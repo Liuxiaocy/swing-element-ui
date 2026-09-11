@@ -51,7 +51,7 @@ public class AstSteps extends AstAbstractComponent {
     private static final int SIMPLE_DOT_D = 8;        // 简洁风格圆点直径
     private static final int SIMPLE_DOT_ACTIVE_D = 10; // 简洁风格进行中圆点直径
     private static final int SIMPLE_LINE_W = 1;       // 简洁风格连线宽
-    private static final int SIMPLE_H = 24;           // 简洁风格横向高度
+    private static final int LABEL_H = 20;            // 标签行高（字号 14 的行高 + 余量），用于预留高度
 
     public AstSteps(List<String> steps) {
         setSteps0(steps);
@@ -155,7 +155,10 @@ public class AstSteps extends AstAbstractComponent {
         int n = steps.size();
         if (direction == Direction.HORIZONTAL) {
             int w = n * NODE_D + (n - 1) * (60 + 2 * NODE_GAP); // 连线 60px
-            return new Dimension(Math.max(w, n * (NODE_D + 80)), simple ? SIMPLE_H : NODE_D + 24);
+            // 高度必须容得下「节点 + LABEL_GAP + 一行标签」。
+            // 此前写死 `NODE_D + 24`（52）与 `SIMPLE_H`（24），而标签基线算到 40 还要再加字高，
+            // 于是标签被容器裁掉；简洁风格 24px 更是把文字整个画到组件外面。
+            return new Dimension(Math.max(w, n * (NODE_D + 80)), labelTopY() + LABEL_H + 2);
         } else {
             int node = simple ? SIMPLE_DOT_D : NODE_D;
             int seg = simple ? 20 : 28;
@@ -163,6 +166,22 @@ public class AstSteps extends AstAbstractComponent {
             return new Dimension(200, h);
         }
     }
+
+    /** 横向布局：节点半径（简洁风格是小圆点，半径更小）。 */
+    private int hNodeRadius() { return simple ? SIMPLE_DOT_ACTIVE_D / 2 : NODE_D / 2; }
+
+    /** 横向布局：节点中心 Y。 */
+    private int hNodeCenterY() { return hNodeRadius() + 4; }
+
+    /** 横向布局：标签文字**顶端** Y（= 节点底 + LABEL_GAP）。注意不是基线。 */
+    private int labelTopY() { return hNodeCenterY() + hNodeRadius() + LABEL_GAP; }
+
+    /**
+     * 横向标签基线 Y。paint 与自检共用同一个来源，保证「文字不与节点圆重叠」这条
+     * 不变量可被断言 —— 之前 paint 直接把「标签顶端」当基线用（漏了 {@code getAscent()}），
+     * 14px 字的上沿落在节点底之上，所以文字压住了圆形。
+     */
+    int hLabelBaseline(FontMetrics fm) { return labelTopY() + fm.getAscent(); }
     @Override public Dimension getMinimumSize() { return new Dimension(NODE_D, NODE_D); }
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
@@ -177,10 +196,11 @@ public class AstSteps extends AstAbstractComponent {
         int w = getWidth();
         int n = steps.size();
         int segW = (n > 1) ? (w - n * NODE_D) / (n - 1) : 0;
-        int centerY = NODE_D / 2 + 4;
+        int centerY = hNodeCenterY();
+        int labelTop = labelTopY();
         for (int i = 0; i < n; i++) {
             int cx = i * (NODE_D + segW) + NODE_D / 2;
-            paintNodeAndLabel(g2, i, cx, centerY, cx - NODE_D / 2, centerY + NODE_D / 2 + LABEL_GAP, true);
+            paintNodeAndLabel(g2, i, cx, centerY, cx, labelTop, true);
             // 连接线（到下一节点）
             if (i < n - 1) {
                 int x1 = cx + NODE_D / 2 + NODE_GAP;
@@ -232,8 +252,10 @@ public class AstSteps extends AstAbstractComponent {
         else assertContrast(theme().getTextPrimary(), Color.WHITE, "AstSteps active label");
         g2.setColor(labelCol);
         if (labelCenter) {
+            // ly 是标签文字的**顶端**，不是基线：必须补 getAscent()，
+            // 否则基线落在节点圆内 → 文字与圆形重叠（本次修复的核心）。
             int tw = fmL.stringWidth(label);
-            g2.drawString(label, lx + (NODE_D - tw) / 2 - (NODE_D / 2), ly);
+            g2.drawString(label, lx - tw / 2, hLabelBaseline(fmL));
         } else {
             g2.drawString(label, lx, ly + fmL.getAscent());
         }
@@ -421,6 +443,54 @@ public class AstSteps extends AstAbstractComponent {
         int hSimple = ss.getPreferredSize().height;
         assert hSimple < hNormal : "simple height smaller, got " + hSimple + " vs " + hNormal;
 
+        // 回归（2026-09-11）：横向标签不得压住节点圆，也不得溢出组件。
+        //   成因：paint 把「标签顶端」当基线用（漏了 getAscent()）→ 文字上沿落进圆内；
+        //   简洁风格更严重（基线算到 40，而首选高只有 24）→ 文字整个画到容器外。
+        //   用**绘制级像素断言**：给节点设一个图标（图标按白色画），这样圆内不会再有
+        //   pickTextColorForBg 算出的深色序号，图里唯一"文字级深色"像素就只剩标签。
+        //   阈值取 0.15 区分「文字深色」与「品牌色」：TEXT_PRIMARY(#303133)≈0.03、
+        //   PRIMARY(#409EFF)≈0.33（WCAG 线性化后）、SUCCESS≈0.42、DANGER≈0.31，界线清晰。
+        AstSteps sh = new AstSteps(Arrays.asList("步骤一"));
+        sh.setCurrent(0);
+        sh.setStepIcon(0, AstIcon.Type.STAR);   // 圆内画白色图标，避免深色序号干扰像素扫描
+
+        // (a) 标签必须"装得下"：基线 + 下延 不得超出首选高度。
+        //     不能用像素扫描做这件事 —— 画布就是按首选高开的，溢出部分会被画布裁掉、扫不到
+        //     （简洁风格以前首选高 24 而基线算到 40，文字整个画到容器外，像素扫描却看不出）。
+        FontMetrics fmL = sh.getFontMetrics(theme().getFontBase().deriveFont((float) FONT_LABEL));
+        int needH = sh.hLabelBaseline(fmL) + fmL.getDescent();
+        assert needH <= sh.getPreferredSize().height
+                : "标签必须容得下：需要 " + needH + "px，而首选高=" + sh.getPreferredSize().height;
+        AstSteps shSimple = new AstSteps(Arrays.asList("步骤一"));
+        shSimple.setSimple(true);
+        int needHS = shSimple.hLabelBaseline(fmL) + fmL.getDescent();
+        assert needHS <= shSimple.getPreferredSize().height
+                : "简洁风格标签必须容得下：需要 " + needHS + "px，而首选高="
+                  + shSimple.getPreferredSize().height;
+
+        // (b) 标签不得压住节点圆（绘制级像素断言）
+        sh.setSize(sh.getPreferredSize());
+        java.awt.image.BufferedImage simg = new java.awt.image.BufferedImage(
+                sh.getWidth(), sh.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D shg = simg.createGraphics();
+        shg.setColor(Color.WHITE);
+        shg.fillRect(0, 0, sh.getWidth(), sh.getHeight());
+        try { sh.paint(shg); } finally { shg.dispose(); }
+        int nodeBottom = sh.hNodeCenterY() + sh.hNodeRadius();
+        int topDark = -1;
+        for (int y = 0; y < simg.getHeight(); y++) {
+            for (int x = 0; x < simg.getWidth(); x++) {
+                int argb = simg.getRGB(x, y);
+                if (((argb >>> 24) & 0xFF) < 8) continue;              // 全透明：跳过
+                if (luminance(new Color(argb, true)) < 0.15f) {
+                    if (topDark < 0) topDark = y;
+                }
+            }
+        }
+        assert topDark >= 0 : "应能探测到标签文字（文字级深色）像素";
+        assert topDark >= nodeBottom
+                : "标签文字不得压住节点圆：最上文字行=" + topDark + "，节点底=" + nodeBottom;
+
         // 五种状态 + 图标 + 简洁风格 的离屏绘制（横 / 竖 两套）
         final Throwable[] err2 = {null};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
@@ -447,8 +517,8 @@ public class AstSteps extends AstAbstractComponent {
             AstSteps ts = new AstSteps(Arrays.asList("a", "b", "c"));
             ts.setSimple(true);
             ts.setCurrent(1);
-            ts.setBounds(0, 0, 400, 24);
-            paintTo(ts, 400, 24);
+            ts.setBounds(0, 0, 400, ts.getPreferredSize().height);
+            paintTo(ts, 400, ts.getPreferredSize().height);
             AstSteps tsv = new AstSteps(Arrays.asList("a", "b", "c"));
             tsv.setDirection(Direction.VERTICAL);
             tsv.setSimple(true);
@@ -459,8 +529,8 @@ public class AstSteps extends AstAbstractComponent {
             tsi.setSimple(true);
             tsi.setStepStatus(0, Status.ERROR);
             tsi.setStepIcon(1, AstIcon.Type.STAR);
-            tsi.setBounds(0, 0, 300, 24);
-            paintTo(tsi, 300, 24);
+            tsi.setBounds(0, 0, 300, tsi.getPreferredSize().height);
+            paintTo(tsi, 300, tsi.getPreferredSize().height);
         }}); } catch (Throwable t) { err2[0] = t; }
         if (err2[0] != null) throw new RuntimeException(err2[0]);
 

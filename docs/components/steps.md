@@ -78,6 +78,22 @@ steps.setCurrent(1);
 steps.setSimple(true);
 ```
 
+## 布局
+
+- **横向**：标签居中绘制在节点**下方**，与圆底保持 8px 间距，不会压住圆形。
+  组件首选高度已预留「节点 + 间距 + 一行标签」，**请让组件使用自己的首选高度**，
+  不要写死 24px 之类的固定值（写死会把标签裁掉）。
+- **竖向**：标签绘制在节点**右侧**并与之垂直居中。
+
+```java
+import org.swelement.ui.AstSteps;
+import java.util.Arrays;
+
+AstSteps steps = new AstSteps(Arrays.asList("填写信息", "确认订单", "支付", "完成"));
+steps.setCurrent(2);
+// 交给布局管理器使用首选尺寸即可（标签已含在内）
+```
+
 ## Steps 属性
 
 | 参数 | 说明 | 类型 | 可选值 | 默认值 |

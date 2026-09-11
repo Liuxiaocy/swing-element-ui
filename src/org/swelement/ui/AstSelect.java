@@ -73,6 +73,10 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
 
         field = filterable ? new JTextField() : null;
         center.setOpaque(false);
+        // tagsPanel 必须设为透明：JPanel 默认 opaque=true，会用 LAF 默认灰底绘制，
+        // 于是多选框上方出现一条灰色遮盖，加了标签后整条标签区都是灰的。
+        // （center / field / display / east / optionList 早已设过，唯独漏了 tagsPanel。）
+        tagsPanel.setOpaque(false);
         if (multiple) center.add(tagsPanel, BorderLayout.NORTH);
         if (filterable) {
             field.setOpaque(false);

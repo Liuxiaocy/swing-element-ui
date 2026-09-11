@@ -31,15 +31,138 @@ import java.awt.geom.*;
  */
 public class AstIcon extends AstDisplayComponent implements Icon {
     // --- Icon type enum (新增 API；序号即旧 int 常量值) ---
+    /**
+     * 图标类型，共 <b>54</b> 个，全部为矢量自绘（线宽随 {@code size} 缩放），下按用途分组：
+     * <ul>
+     *   <li><b>基础操作</b>：{@link #CHECK} {@link #CLOSE} {@link #PLUS} {@link #MINUS}
+     *       {@link #SEARCH} {@link #REFRESH} {@link #EDIT} {@link #DELETE} {@link #COPY}
+     *       {@link #SHARE} {@link #PRINT} {@link #SORT} {@link #FILTER_FILLED}
+     *       {@link #FULL_SCREEN} {@link #MORE} {@link #MENU} {@link #SETTING}
+     *       {@link #LINK} {@link #COLLECTION}</li>
+     *   <li><b>方向箭头</b>：{@link #ARROW_UP} {@link #ARROW_DOWN} {@link #ARROW_LEFT}
+     *       {@link #ARROW_RIGHT}（实心三角）；{@link #CARET_UP} {@link #CARET_DOWN}
+     *       {@link #CARET_LEFT} {@link #CARET_RIGHT}（细箭头，用于展开/收起指示）</li>
+     *   <li><b>状态提示</b>：{@link #INFO} {@link #SUCCESS} {@link #WARNING} {@link #ERROR}
+     *       {@link #QUESTION} {@link #LOADING} {@link #CIRCLE_CHECK} {@link #CIRCLE_CLOSE}
+     *       {@link #CIRCLE_WARNING} {@link #CIRCLE_INFO} {@link #STAR} {@link #STAR_FILLED}</li>
+     *   <li><b>用户与交互</b>：{@link #USER} {@link #EYE} {@link #EYE_OFF} {@link #LOCK}
+     *       {@link #UNLOCK} {@link #BELL} {@link #MESSAGE}</li>
+     *   <li><b>内容与媒体</b>：{@link #CALENDAR} {@link #CLOCK} {@link #CAMERA} {@link #PHONE}
+     *       {@link #LOCATION} {@link #UPLOAD} {@link #DOWNLOAD} {@link #DELETE_FILLED}</li>
+     * </ul>
+     * <p>
+     * 每个常量的中文说明见各自的 javadoc（IDE 悬停 / 补全时可提示）。
+     */
     public enum Type {
-        CHECK, CLOSE, ARROW_UP, ARROW_DOWN, ARROW_LEFT, ARROW_RIGHT,
-        PLUS, MINUS, SEARCH, INFO, SUCCESS, WARNING, ERROR, SETTING,
-        USER, EYE, REFRESH, EDIT, DELETE, EYE_OFF,
-        CALENDAR, CLOCK, STAR, STAR_FILLED, BELL, MESSAGE, MORE, MENU,
-        LINK, LOCATION, PHONE, CAMERA, COLLECTION, UPLOAD, DOWNLOAD,
-        LOCK, UNLOCK, SORT, FILTER_FILLED, FULL_SCREEN, COPY, SHARE, PRINT,
-        CIRCLE_CHECK, CIRCLE_CLOSE, CIRCLE_WARNING, CIRCLE_INFO, QUESTION,
-        LOADING, CARET_UP, CARET_DOWN, CARET_LEFT, CARET_RIGHT, DELETE_FILLED
+        // ---------- 基础操作 ----------
+        /** 对勾：选中态 / 成功确认 */
+        CHECK,
+        /** 关闭：× 号，用于弹窗、标签、抽屉的关闭按钮 */
+        CLOSE,
+        /** 向上箭头（实心三角）：收起 / 上升 */
+        ARROW_UP,
+        /** 向下箭头（实心三角）：展开 / 下降 */
+        ARROW_DOWN,
+        /** 向左箭头（实心三角）：返回 / 后退 */
+        ARROW_LEFT,
+        /** 向右箭头（实心三角）：前进 / 进入 */
+        ARROW_RIGHT,
+        /** 加号：新增 / 放大 */
+        PLUS,
+        /** 减号：移除 / 收起 / 缩小 */
+        MINUS,
+        /** 放大镜：搜索 */
+        SEARCH,
+        /** 信息（i）：普通提示、说明性文案前缀 */
+        INFO,
+        /** 成功（对勾）：操作成功提示 */
+        SUCCESS,
+        /** 警告（感叹号）：需要注意但非致命 */
+        WARNING,
+        /** 错误（叉号）：操作失败 / 校验不通过 */
+        ERROR,
+        /** 齿轮：设置 / 配置 */
+        SETTING,
+        /** 用户头像轮廓：账号、个人中心 */
+        USER,
+        /** 睁眼：可见 / 显示密码 */
+        EYE,
+        /** 循环箭头：刷新 / 重新加载 */
+        REFRESH,
+        /** 铅笔：编辑 / 修改 */
+        EDIT,
+        /** 垃圾桶：删除（空心，常规删除） */
+        DELETE,
+        /** 闭眼（带斜线）：不可见 / 隐藏密码 */
+        EYE_OFF,
+        /** 日历：日期选择、日程 */
+        CALENDAR,
+        /** 时钟：时间选择、耗时 */
+        CLOCK,
+        /** 星标（空心）：未收藏 / 未评分 */
+        STAR,
+        /** 星标（实心）：已收藏 / 已评分 */
+        STAR_FILLED,
+        /** 铃铛：通知 / 提醒 */
+        BELL,
+        /** 消息气泡：消息、留言、会话 */
+        MESSAGE,
+        /** 三个点：更多操作（更多菜单入口） */
+        MORE,
+        /** 三横线（汉堡）：菜单 / 导航展开 */
+        MENU,
+        /** 链条：链接 / 复制链接 */
+        LINK,
+        /** 定位大头针：地址、位置 */
+        LOCATION,
+        /** 电话听筒：联系电话 */
+        PHONE,
+        /** 相机：拍照 / 上传图片 */
+        CAMERA,
+        /** 收藏夹（书签状）：收藏、加入集合 */
+        COLLECTION,
+        /** 上传：箭头向上进入托盘 */
+        UPLOAD,
+        /** 下载：箭头向下离开托盘 */
+        DOWNLOAD,
+        /** 闭合挂锁：已锁定 / 只读 */
+        LOCK,
+        /** 打开挂锁：未锁定 / 可编辑 */
+        UNLOCK,
+        /** 上下双箭头：排序（可按大小切换） */
+        SORT,
+        /** 实心漏斗：筛选（已启用筛选的实心态） */
+        FILTER_FILLED,
+        /** 四角外扩：全屏 / 最大化 */
+        FULL_SCREEN,
+        /** 双页重叠：复制 / 拷贝 */
+        COPY,
+        /** 节点连线：分享 / 转发 */
+        SHARE,
+        /** 打印机：打印 / 导出打印 */
+        PRINT,
+        /** 圆形对勾：步骤已完成、列表项成功（圆形底 + 对勾） */
+        CIRCLE_CHECK,
+        /** 圆形叉号：步骤失败、列表项错误（圆形底 + 叉） */
+        CIRCLE_CLOSE,
+        /** 圆形警告：圆形底 + 感叹号 */
+        CIRCLE_WARNING,
+        /** 圆形信息：圆形底 + i */
+        CIRCLE_INFO,
+        /** 问号：帮助 / 疑问（常用于 tooltip 触发点） */
+        QUESTION,
+        /** 加载弧线：loading 态，可配合 {@code setSpinEnabled(true)} 旋转 */
+        LOADING,
+        /** 细上箭头：展开 / 收起指示（向上，折叠三角） */
+        CARET_UP,
+        /** 细下箭头：展开 / 收起指示（向下，折叠三角，默认方向） */
+        CARET_DOWN,
+        /** 细左箭头：上一页 / 向左翻页 */
+        CARET_LEFT,
+        /** 细右箭头：下一页 / 向右翻页 */
+        CARET_RIGHT,
+        /** 实心垃圾桶：删除（危险操作、强调态） */
+        DELETE_FILLED
     }
 
     private static final Type[] TYPES = Type.values();
@@ -138,7 +261,8 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         repaint();
     }
 
-    /** LOADING 等图标的旋转动画（默认关）。 */
+    /** LOADING 等图标的旋转动画（默认关）。
+     *  @param on true 开启旋转，false 停止旋转并复位相位 */
     public void setSpinEnabled(boolean on) {
         if (on) {
             if (spinTimer == null) {

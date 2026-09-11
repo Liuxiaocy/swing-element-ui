@@ -131,7 +131,7 @@ public class AstStepsDemo {
                         paintTo(basic, 480, 60);
                         paintTo(status, 480, 60);
                         paintTo(icon, 480, 60);
-                        paintTo(simple, 480, 24);
+                        paintTo(simple, 480, simple.getPreferredSize().height);
 
                         jf.dispose();
                     } catch (Throwable t) { err[0] = t; }

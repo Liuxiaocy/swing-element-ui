@@ -198,6 +198,8 @@ public class AstForm extends AstContainerComponent {
         final ValidationRule[] rules;
         final JLabel errorLabel;
         int xOffset = 0;
+        /** 上次已据其布局过的 error 进度。只在进度变化时 revalidate，避免每帧重复重排。 */
+        float laidOutErrorProgress = -1f;
         String initialValue;
         final JPanel labelCell;
         final JLabel lbl;
@@ -269,12 +271,22 @@ public class AstForm extends AstContainerComponent {
             } else {
                 xOffset = 0;
             }
-            // 更新 error 动画
+            // 错误行高度 = 20 * 进度（0 时收起为 0 高）
             float errorProgress = anim.getProgress("error");
             if (errorProgress > 0) {
                 errorLabel.setPreferredSize(new Dimension(0, Math.round(20 * errorProgress)));
                 Color d = theme().getDanger();
                 errorLabel.setForeground(new Color(d.getRed(), d.getGreen(), d.getBlue(), Math.round(255 * errorProgress)));
+            } else if (errorLabel.isVisible()) {
+                errorLabel.setPreferredSize(new Dimension(0, 0)); // 动画归零：收起错误行
+            }
+            // 关键：错误行高度是按动画进度算出来的，而 setPreferredSize **不会**触发布局。
+            // 不显式 revalidate，BorderLayout 的 SOUTH 高度会一直停在 0 —— 红字要等用户
+            // 改变窗口大小（AWT 触发整树 validate）才显示出来。
+            // 用「进度变化」做守卫，只在变化时重排，避免每帧重排。
+            if (errorProgress != laidOutErrorProgress) {
+                laidOutErrorProgress = errorProgress;
+                revalidate();
             }
         }
 
@@ -406,6 +418,59 @@ public class AstForm extends AstContainerComponent {
             jf.dispose();
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
+
+        // 回归（2026-09-11）：校验失败的红字必须"立即"显示，不能等用户改变窗口大小。
+        //   成因：错误行高度由 error 动画进度在 paintComponent 里 setPreferredSize 决定，
+        //   而 setPreferredSize 不触发布局 → BorderLayout 的 SOUTH 高度恒为 0（JLabel 被压成 0 高）。
+        //   用户手动拉窗口 → AWT 触发整树 validate，红字才显示。
+        //   本用例建好窗口后**不再改动窗口尺寸**，只等动画跑完，然后断言错误行确有高度。
+        final AstForm[] fr = {null};
+        final JFrame[] fw = {null};
+        final Throwable[] e2 = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                JFrame jf2 = new JFrame("AstForm 错误行回归");
+                jf2.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+                AstForm fm = new AstForm();
+                fm.addField("姓名", new JTextField("", 20), new RequiredRule());
+                jf2.getContentPane().setLayout(new BorderLayout());
+                jf2.getContentPane().add(fm, BorderLayout.CENTER);
+                jf2.setSize(480, 260);   // 固定尺寸：此后不再改窗口大小
+                jf2.setVisible(true);
+                fm.validateForm();       // 必失败（姓名为空）
+                fr[0] = fm; fw[0] = jf2;
+            } catch (Throwable t) { e2[0] = t; }
+        }}); } catch (Throwable t) { e2[0] = t; }
+        if (e2[0] != null) {
+            if (fw[0] != null) fw[0].dispose();
+            throw new RuntimeException(e2[0]);
+        }
+        try { Thread.sleep(500); } catch (Throwable ignore) {}   // 主线程 sleep：让 200ms 动画跑完
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                FormField f0 = null;
+                for (Component c : fr[0].getComponents()) {
+                    if (c instanceof FormField) { f0 = (FormField) c; break; }
+                }
+                assert f0 != null : "应能定位到字段行";
+                assert f0.errorLabel.isVisible() : "校验失败后错误标签应可见";
+                assert !f0.errorLabel.getText().trim().isEmpty() : "错误标签应有文案";
+                assert f0.errorLabel.getHeight() > 8
+                        : "错误行必须立即有高度（不得等用户改变窗口大小才显示），实际高度="
+                          + f0.errorLabel.getHeight();
+                assert f0.errorLabel.getWidth() > 20
+                        : "错误行必须有宽度，实际=" + f0.errorLabel.getWidth();
+                f0.clearError();   // 收起，别留下运行中的动画
+            } catch (Throwable t) { e2[0] = t; }
+        }}); } catch (Throwable t) { e2[0] = t; }
+        // 无论断言成败都必须 dispose：留下可见窗口会让 AWT 事件线程（非 daemon）一直存活，
+        // 自检 JVM 就永不退出（批量自检表现为超时挂死），断言失败的原因反而看不到。
+        try { Thread.sleep(400); } catch (Throwable ignore) {}
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            if (fw[0] != null) fw[0].dispose();
+        }}); } catch (Throwable t) { if (e2[0] == null) e2[0] = t; }
+        if (e2[0] != null) throw new RuntimeException(e2[0]);
+
         System.out.println("AstForm self-check OK");
     }
 
