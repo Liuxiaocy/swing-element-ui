@@ -10,11 +10,14 @@ import java.awt.image.BufferedImage;
  * AstMenu 综合 Demo — 水平顶栏模式 + 竖向侧栏模式。
  *
  * 交互提示：
- *  - 点击菜单项触发其 action；带子菜单的项点击后弹出子菜单（水平向下、竖向向右）。
- *  - 竖向模式下可用 ↑ / ↓ 方向键在条目间移动激活项（水平模式为 ← / →）。
+ *  - 水平顶栏：点击菜单项触发其 action；带子菜单的项点击后**向下弹出**子菜单浮层。
+ *  - 竖向侧栏：**内联手风琴** —— 点击带子菜单的父项就地展开子项（高度带动画），
+ *    再点一次收起，同一时刻只展开一项；点子项会高亮它（一眼看出当前选的是哪个）。
+ *  - 键盘：竖向用 ↑ / ↓ 在**可见行**（父项 + 已展开子项）间移动；水平为 ← / →。
  *
  * 自检：{@code java -ea -cp out org.swelement.demo.AstMenuDemo --selfcheck}
- * 会离屏构建水平 + 竖向两个菜单并绘制，验证布局（竖向侧栏宽 200、3 行高 120）与渲染不抛异常。
+ * 会离屏构建水平 + 竖向两个菜单并绘制，验证布局（竖向侧栏宽 200、3 行高 120）
+ * 与渲染不抛异常；另断言竖向手风琴（展开态高度含子项、子项可命中）。
  */
 public class AstMenuDemo {
 
@@ -53,6 +56,11 @@ public class AstMenuDemo {
                 () -> System.out.println("点击：权限配置"),
                 () -> System.out.println("点击：操作日志"),
                 () -> System.out.println("点击：数据备份")});
+        v.addSubMenu("帮助中心",
+            new String[]{"常见问题", "联系我们"},
+            new Runnable[]{
+                () -> System.out.println("点击：常见问题"),
+                () -> System.out.println("点击：联系我们")});
         v.addMenuItem("退出", () -> System.out.println("点击：退出"));
         v.setActive(0);
 
@@ -67,7 +75,9 @@ public class AstMenuDemo {
         JPanel body = new JPanel(new BorderLayout(12, 0));
         body.add(sidebar, BorderLayout.WEST);
         JLabel hint = new JLabel("<html><body style='width:360px'>主内容区：点击菜单项 / 子菜单查看交互；"
-            + "竖向菜单可用 <b>↑ / ↓</b> 方向键切换激活项（水平模式为 ← / →）。</body></html>");
+            + "<br>左侧竖向菜单是<b>内联手风琴</b>：点「系统设置」「帮助中心」就地展开子项（带动画），"
+            + "再点一次收起，同一时刻只展开一个；点中的子项会高亮。"
+            + "<br>键盘 <b>↑ / ↓</b> 在可见行间移动（水平模式为 ← / →）。</body></html>");
         hint.setFont(hint.getFont().deriveFont(13f));
         hint.setForeground(new Color(0x606266));
         body.add(hint, BorderLayout.CENTER);

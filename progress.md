@@ -179,7 +179,20 @@
         `h = max(d.height, tier)`，首次选中让高度 32→40，于是**刚打开的下拉被自己关掉**；
         第二次以后高度已稳定故不再收起 —— 精确复现用户描述的
         「空选择时第一次选择自动收起，第二次及以后不会收起」。
-- [ ] B6 `AstMenu` 竖向内联手风琴展开折叠
+- [x] **B6 `AstMenu` 竖向改为内联手风琴展开折叠**（用户选「内联手风琴式」）
+      - 竖向模式下带子菜单的父项：点击**就地展开**子项（内嵌、不再向右弹层），
+        再点一次收起；**手风琴**——同一时刻只展开一项（展开新项自动收起旧项）。
+        父项右侧加展开箭头（收起指右 / 展开指下，随进度旋转）。
+      - 子项：缩进 32px、13px 字号、独立 hover 通道；**选中的子项高亮**（浅主色底 + 主色文字），
+        左侧激活竖条也**对准该子项行** —— 直接满足「方便知道当前选择哪个菜单」。
+      - 高度跟随动画：新增 `subBlockHeight(i)`/`entryExtentV(i)`/`rowY(i)`/`verticalHeight()`，
+        覆写 `getPreferredSize()`（竖向高度动态；用 `isPreferredSizeSet()` 兼容外部显式设置），
+        在 `paintComponent` 里比较 `laidOutH` 触发 `revalidate()`。
+      - 命中判定改为 `hitTest(px,py) → {父项, 子项}`，`entryIndexAt` / `subIndexAt` 均由它派生；
+        方向键改为在**可见行**（父项 + 已展开子项）间移动。
+      - 新 API：`setActive(parent, sub)` / `getActiveSubIndex()` / `setExpanded(int)` /
+        `toggleExpanded(int)` / `getExpandedIndex()` / `isExpanded(int)`。
+        横向模式保持弹层，调用展开 API 无效果。
 - [ ] B7 `AstNotification`/`AstMessage` 改用屏幕级 `JWindow`（先落地，再抽公共层）
 - [ ] B8 `AstSteps` next/prev + 切换动画 + demo 边距
 
@@ -207,6 +220,17 @@
       实为「2 真标签 + `+1`」凑出，因错误理由通过；已加宽测试容器并补
       `getHiddenTagCount()==0` 前置断言。
       `select.md` 新增「多选的展示与收起规则」小节；`SelectDemo` 增加「📦 溢出折叠」示例。
+
+- B6 验证：**4 个反向验证破坏点全部产生真实 `AssertionError`** ——
+      子块高度恒 0（`展开态高度应含 3 个子项, got 120（期望 228）`）、
+      竖向回到弹层（`点击父项应内联展开, got -1`）、
+      子项点击不触发 action（`点击内联子项应触发其 action`）、
+      非手风琴（`手风琴：切换后前一项必须收起, expand_1=1.0`）。
+      **修正了 2 处空转断言**：REV-2 原先只测 `toggleExpanded()` API、没走点击路径 → 补
+      `dispatchEvent(MOUSE_PRESSED)` 的真实点击断言；REV-4 原先手动 `setProgress` 把
+      「旧项是否真的被收起」也抹掉了 → 改为 `sleep(EXPAND_MS+150)` 等动画跑完再断言
+      `expand_1 < 0.01f`（教训同 B5：反向验证通过 ≠ 断言合格）。
+      `AstMenu`/`AstMenuDemo` 自检 rc=0；`menu.md` 补手风琴小节与新 API 表。
 
 ## 备注
 - 真实缺口：新组件 `AstEmpty`/`AstNotification`；缺 Demo 的 8 个；缺文档页的 8 个（见 P5.2）。

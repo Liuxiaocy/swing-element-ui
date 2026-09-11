@@ -29,7 +29,7 @@ menu.setActive(0);
 
 ## 竖向模式（侧栏）
 
-通过 `setMode(AstMenu.MODE_VERTICAL)` 将菜单切换为竖向侧栏：条目自上而下排列、激活项左侧显示主色竖条；点击带子菜单的项时子菜单向**右侧**弹出。可用 ↑ / ↓ 方向键在条目间移动激活项。侧栏宽度默认 200，可用 `setSidebarWidth` 调整。
+通过 `setMode(AstMenu.MODE_VERTICAL)` 将菜单切换为竖向侧栏：条目自上而下排列、激活项左侧显示主色竖条；可用 ↑ / ↓ 方向键在**可见行**（父项 + 已展开的子项）间移动激活项。侧栏宽度默认 200。 200，可用 `setSidebarWidth` 调整。
 
 ```java
 import org.swelement.ui.AstMenu;
@@ -44,7 +44,15 @@ menu.setActive(0);
 
 ## 子菜单
 
-包含下拉子菜单的导航菜单。
+包含下拉子菜单的导航菜单。**两种模式行为不同**：
+
+| 模式 | 子菜单呈现 |
+|------|-----------|
+| 水平顶栏 | 点击父项**向下弹出**浮层 |
+| 竖向侧栏 | **内联手风琴**：点击父项就地展开子项（内嵌、高度带 220ms 动画），再点一次收起；同一时刻只展开一项 |
+
+竖向模式下父项右侧有展开箭头（收起时指向右、展开时指向下），子项缩进显示；
+**选中的子项会高亮**（浅主色底 + 主色文字），激活竖条也会对准该子项行 —— 一眼就能看出当前选的是哪个。
 
 ![子菜单](../screenshots/menu-sub.png)
 
@@ -65,6 +73,26 @@ menu.addSubMenu("文档中心",
 
 menu.setActive(0);
 ```
+
+### 竖向手风琴
+
+```java
+import org.swelement.ui.AstMenu;
+
+AstMenu side = new AstMenu();
+side.setMode(AstMenu.MODE_VERTICAL);
+side.addMenuItem("控制台", () -> System.out.println("控制台"));
+side.addSubMenu("系统设置",
+    new String[]{"权限配置", "操作日志", "数据备份"},
+    new Runnable[]{null, null, null});
+
+side.toggleExpanded(1);                 // 展开第 1 项（再调一次收起）
+int open = side.getExpandedIndex();     // 当前展开的父项；-1 = 全收起
+side.setActive(1, 0);                   // 精确激活到第 1 项的「权限配置」
+```
+
+> 竖向模式下 `setExpanded` / `toggleExpanded` 只对**带子菜单**的项生效；横向模式调用它们无效果
+> （横向子菜单走弹层，没有内联展开态）。
 
 ## 禁用状态
 
@@ -94,7 +122,14 @@ menu.addMenuItem("首页", () -> {
 |--------|------|------|--------|
 | addMenuItem | 添加菜单项 | String label, Runnable action | void |
 | addSubMenu | 添加带子菜单的项 | String label, String[] subLabels, Runnable[] subActions | void |
-| setActive | 设置当前激活项 | int index | void |
+| setActive | 设置当前激活**父项** | int index | void |
+| setActive | 设置激活项（可精确到子项） | int parent, int sub（-1 = 只选父项） | void |
+| getActiveIndex | 当前激活父项索引 | — | int |
+| getActiveSubIndex | 当前激活子项索引（-1 = 未选子项） | — | int |
+| setExpanded | 展开指定父项（手风琴，自动收起其它）；-1 = 全收起。仅竖向有效 | int index | void |
+| toggleExpanded | 切换父项展开态。仅竖向 + 该项有子菜单时有效 | int index | void |
+| getExpandedIndex | 当前展开的父项；-1 = 全收起 | — | int |
+| isExpanded | 指定父项是否展开中 | int index | boolean |
 | setMode | 设置菜单朝向（水平 / 竖向） | int mode | void |
 | isVertical | 是否为竖向模式 | — | boolean |
 | setSidebarWidth | 设置竖向侧栏宽度 | int w | void |

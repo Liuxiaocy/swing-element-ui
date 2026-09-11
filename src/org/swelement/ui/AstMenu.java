@@ -13,13 +13,22 @@ import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * 菜单组件：水平顶栏（{@link #MODE_HORIZONTAL}）与竖向侧栏（{@link #MODE_VERTICAL}）。
+ * <p>
+ * <b>竖向模式为内联手风琴</b>：带子菜单的父项点一下就地展开子项（内嵌在菜单内部，高度随
+ * 动画增长），再点一下收起；同一时刻只展开一项。横向顶栏保持弹层式子菜单。
+ */
 public class AstMenu extends AstInteractiveComponent {
     public static final int MODE_HORIZONTAL = 0;
     public static final int MODE_VERTICAL = 1;
 
     private static final int HEADER_H = 40;
     private static final int ROW_H = HEADER_H;          // 竖向模式行高，沿用 HEADER_H
+    private static final int SUB_ROW_H = 36;            // 竖向内联子项行高
+    private static final int SUB_INDENT = 32;           // 子项文字左缩进
     private static final int DEFAULT_SIDEBAR_W = 200;  // 竖向模式默认侧栏宽
+    private static final int EXPAND_MS = 220;           // 展开/收起动画时长
 
     private class Entry {
         final String label;
@@ -43,10 +52,19 @@ public class AstMenu extends AstInteractiveComponent {
 
     private final List<Entry> entries = new ArrayList<>();
     private int active = -1;
+    /** 当前激活的子项索引（在 {@link #active} 这个父项内）；-1 = 未选子项。 */
+    private int activeSub = -1;
     private int mode = MODE_HORIZONTAL;
     private int sidebarWidth = DEFAULT_SIDEBAR_W;
     private final AnimatedPopup subPopup = new AnimatedPopup();
     private final JPanel subList = new JPanel();
+
+    /** 竖向模式当前展开的父项索引（手风琴：同时只展开一项）；-1 = 全收起。 */
+    private int expanded = -1;
+    /** 上一次据其完成布局的竖向高度：用于在展开动画期间触发 revalidate。 */
+    private float laidOutH = -1f;
+    /** 上一次滑动指示条的目标位置：避免每帧重启动画。 */
+    private float indTargetY = -1f, indTargetH = -1f;
 
     public AstMenu() {
         setFont(UIManager.getFont("Label.font"));
@@ -60,22 +78,37 @@ public class AstMenu extends AstInteractiveComponent {
         addMouseListener(new MouseAdapter() {
             public void mousePressed(MouseEvent e) {
                 if (!isEnabled()) return;
-                int idx = entryIndexAt(e.getX(), e.getY());
-                if (idx < 0) return;
-                onEntryClick(idx, entries.get(idx));
+                int[] hit = hitTest(e.getX(), e.getY());
+                if (hit[0] < 0) return;
+                onEntryClick(hit[0], hit[1], entries.get(hit[0]));
             }
             public void mouseExited(MouseEvent e) {
                 for (int i = 0; i < entries.size(); i++) {
                     anim.go("hover_" + i, anim.getProgress("hover_" + i), 0f);
+                    Entry en = entries.get(i);
+                    if (en.isSub()) {
+                        for (int s = 0; s < en.subLabels.length; s++) {
+                            String ch = "sh_" + i + "_" + s;
+                            if (anim.has(ch)) anim.go(ch, anim.getProgress(ch), 0f);
+                        }
+                    }
                 }
             }
         });
         addMouseMotionListener(new MouseAdapter() {
             public void mouseMoved(MouseEvent e) {
                 if (!isEnabled()) return;
-                int idx = entryIndexAt(e.getX(), e.getY());
+                int[] hit = hitTest(e.getX(), e.getY());
                 for (int i = 0; i < entries.size(); i++) {
-                    anim.go("hover_" + i, anim.getProgress("hover_" + i), i == idx ? 1f : 0f);
+                    anim.go("hover_" + i, anim.getProgress("hover_" + i),
+                            (i == hit[0] && hit[1] < 0) ? 1f : 0f);
+                    Entry en = entries.get(i);
+                    if (!en.isSub()) continue;
+                    for (int s = 0; s < en.subLabels.length; s++) {
+                        String ch = "sh_" + i + "_" + s;
+                        if (!anim.has(ch)) continue;
+                        anim.go(ch, anim.getProgress(ch), (i == hit[0] && s == hit[1]) ? 1f : 0f);
+                    }
                 }
             }
         });
@@ -107,29 +140,107 @@ public class AstMenu extends AstInteractiveComponent {
         int idx = entries.size();
         entries.add(new Entry(label, null, subLabels, subActions, idx));
         anim.register("hover_" + idx, 150, Easing::easeInOut);
+        anim.register("expand_" + idx, EXPAND_MS, Easing::easeInOut);
+        if (subLabels != null) {
+            for (int s = 0; s < subLabels.length; s++) {
+                anim.register("sh_" + idx + "_" + s, 150, Easing::easeInOut);
+            }
+        }
         recomputePreferredSize();
         repaint();
     }
 
-    public void setActive(int index) { active = index; slideIndicator(); repaint(); }
+    public void setActive(int index) { setActive(index, -1); }
 
-    /** 方向键在条目间移动 active（clamp，不回绕）。包内可见，供 selfCheck 行为断言。 */
-    void moveActive(int dir) {
-        if (entries.isEmpty()) return;
-        int n = entries.size();
-        if (active < 0) { setActive(dir > 0 ? 0 : n - 1); return; }
-        int next = active + dir;
-        if (next < 0) next = 0;
-        if (next >= n) next = n - 1;
-        setActive(next);
+    /**
+     * 设置激活项。竖向模式下可精确激活到某个子项（{@code sub >= 0}），
+     * 用于「一眼看出当前选的是哪个菜单」。
+     */
+    public void setActive(int parent, int sub) {
+        this.active = parent;
+        this.activeSub = sub;
+        if (sub >= 0 && mode == MODE_VERTICAL && parent >= 0 && parent < entries.size()
+                && entries.get(parent).isSub() && expanded != parent) {
+            setExpanded(parent);
+        }
+        slideIndicator();
+        repaint();
     }
 
-    /** 当前激活项索引。包内可见，供 selfCheck 行为断言。 */
-    int getActiveIndex() { return active; }
+    /** 当前激活的父项索引（横向模式即唯一索引）。 */
+    public int getActiveIndex() { return active; }
+
+    /** 当前激活的子项索引（在激活父项内）；-1 = 未选子项。 */
+    public int getActiveSubIndex() { return activeSub; }
+
+    /** 竖向模式当前展开的父项索引；-1 = 全部收起。 */
+    public int getExpandedIndex() { return expanded; }
+
+    /** 指定父项是否处于展开态（进度 > 0.5 视为展开）。 */
+    public boolean isExpanded(int index) {
+        if (mode != MODE_VERTICAL) return false;
+        if (index < 0 || index >= entries.size() || !entries.get(index).isSub()) return false;
+        return expanded == index || anim.getProgress("expand_" + index) > 0.5f;
+    }
+
+    /**
+     * 展开指定父项（{@code index < 0} 表示全部收起）。手风琴：展开新项时自动收起旧项。
+     * 横向模式下本方法无效果（横向子菜单走弹层）。
+     */
+    public void setExpanded(int index) {
+        if (mode != MODE_VERTICAL) return;
+        if (index >= 0 && (index >= entries.size() || !entries.get(index).isSub())) return;
+        if (index >= 0 && index == expanded) return;
+        if (expanded >= 0) anim.go("expand_" + expanded, anim.getProgress("expand_" + expanded), 0f);
+        expanded = index;
+        if (expanded >= 0) anim.go("expand_" + expanded, anim.getProgress("expand_" + expanded), 1f);
+        slideIndicator();
+        repaint();
+    }
+
+    /** 切换父项展开态（仅竖向 + 该项确有子菜单时有效）。 */
+    public void toggleExpanded(int index) {
+        if (mode != MODE_VERTICAL) return;
+        if (index < 0 || index >= entries.size() || !entries.get(index).isSub()) return;
+        setExpanded(expanded == index ? -1 : index);
+    }
+
+    /** 方向键在**可见行**（父项 + 已展开的子项）间移动 active（clamp，不回绕）。包内可见，供 selfCheck 行为断言。 */
+    void moveActive(int dir) {
+        if (entries.isEmpty()) return;
+        List<int[]> rows = visibleRows();
+        if (rows.isEmpty()) return;
+        int cur = -1;
+        for (int i = 0; i < rows.size(); i++) {
+            if (rows.get(i)[0] == active && rows.get(i)[1] == activeSub) { cur = i; break; }
+        }
+        int next;
+        if (cur < 0) next = dir > 0 ? 0 : rows.size() - 1;
+        else {
+            next = cur + dir;
+            if (next < 0) next = 0;
+            if (next >= rows.size()) next = rows.size() - 1;
+        }
+        int[] r = rows.get(next);
+        setActive(r[0], r[1]);
+    }
+
+    /** 当前可导航的行（父项行 + 竖向已展开父项下的子项行）。每项为 {父项索引, 子项索引(-1=父项)}。 */
+    private List<int[]> visibleRows() {
+        List<int[]> rows = new ArrayList<>();
+        for (int i = 0; i < entries.size(); i++) {
+            rows.add(new int[]{i, -1});
+            if (mode == MODE_VERTICAL && i == expanded && entries.get(i).isSub()) {
+                for (int s = 0; s < entries.get(i).subLabels.length; s++) rows.add(new int[]{i, s});
+            }
+        }
+        return rows;
+    }
 
     public void setMode(int m) {
         if (m != MODE_HORIZONTAL && m != MODE_VERTICAL) throw new IllegalArgumentException("invalid mode: " + m);
         this.mode = m;
+        if (m != MODE_VERTICAL) { expanded = -1; activeSub = -1; }
         recomputePreferredSize();
         repaint();
     }
@@ -149,39 +260,106 @@ public class AstMenu extends AstInteractiveComponent {
         return 24 + getFontMetrics(getFont()).stringWidth(en.label);
     }
 
-    /** 命中测试：返回指针下的条目索引，越界/空白返回 -1。包内可见，供 selfCheck 行为断言。 */
-    int entryIndexAt(int px, int py) {
-        if (entries.isEmpty()) return -1;
+    // ---------------- 竖向：展开高度几何 ----------------
+
+    /** 第 i 项子块当前高度（动画插值）。非子菜单恒为 0。 */
+    private int subBlockHeight(int i) {
+        if (mode != MODE_VERTICAL) return 0;
+        Entry en = entries.get(i);
+        if (!en.isSub()) return 0;
+        return Math.round(anim.getProgress("expand_" + i) * en.subLabels.length * SUB_ROW_H);
+    }
+
+    /** 竖向第 i 项占据的总高（父行 + 已展开的子块）。 */
+    private int entryExtentV(int i) { return ROW_H + subBlockHeight(i); }
+
+    /** 竖向第 i 项顶端的 y。 */
+    private int rowY(int i) {
+        int y = 0;
+        for (int k = 0; k < i && k < entries.size(); k++) y += entryExtentV(k);
+        return y;
+    }
+
+    /** 竖向模式当前总高（含展开动画中间态）。 */
+    private int verticalHeight() {
+        int h = 0;
+        for (int i = 0; i < entries.size(); i++) h += entryExtentV(i);
+        return h;
+    }
+
+    /** 命中测试：返回 {父项索引, 子项索引}；子项索引 -1 表示命中父项行；未命中为 {-1,-1}。 */
+    int[] hitTest(int px, int py) {
+        int[] miss = {-1, -1};
+        if (entries.isEmpty()) return miss;
         if (mode == MODE_VERTICAL) {
-            if (px < 0 || px >= sidebarWidth) return -1;
-            if (py < 0 || py >= entries.size() * ROW_H) return -1;
-            return py / ROW_H;
+            if (px < 0 || px >= sidebarWidth) return miss;
+            int y = 0;
+            for (int i = 0; i < entries.size(); i++) {
+                if (py >= y && py < y + ROW_H) return new int[]{i, -1};
+                y += ROW_H;
+                Entry en = entries.get(i);
+                if (!en.isSub()) continue;
+                int sh = subBlockHeight(i);
+                if (sh > 0 && py >= y && py < y + sh) {
+                    int s = (py - y) / SUB_ROW_H;
+                    if (s >= en.subLabels.length) s = en.subLabels.length - 1;
+                    return new int[]{i, s};
+                }
+                y += sh;
+            }
+            return miss;
         }
-        if (py < 0 || py >= HEADER_H) return -1;
+        if (py < 0 || py >= HEADER_H) return miss;
         int x = 0;
         for (int i = 0; i < entries.size(); i++) {
             int w = entryExtent(entries.get(i));
-            if (x <= px && px < x + w) return i;
+            if (x <= px && px < x + w) return new int[]{i, -1};
             x += w;
         }
-        return -1;
+        return miss;
     }
+
+    /** 命中测试：返回指针下的条目索引，越界/空白返回 -1。包内可见，供 selfCheck 行为断言。 */
+    int entryIndexAt(int px, int py) { return hitTest(px, py)[0]; }
+
+    /** 命中测试：返回指针下的子项索引；-1 = 未命中子项。包内可见，供 selfCheck 断言。 */
+    int subIndexAt(int px, int py) { return hitTest(px, py)[1]; }
 
     private void recomputePreferredSize() {
-        if (mode == MODE_VERTICAL) {
-            setPreferredSize(new Dimension(sidebarWidth, entries.size() * ROW_H));
-        } else {
-            int total = 0;
-            for (Entry en : entries) total += entryExtent(en);
-            setPreferredSize(new Dimension(total, HEADER_H));
-        }
+        laidOutH = -1f;      // 强制下一帧重新据高度布局
+        revalidate();
+        repaint();
     }
 
-    private void onEntryClick(int i, Entry en) {
-        setActive(i);
+    /**
+     * 首选尺寸：竖向高度随展开动画动态变化，故覆写而非 setPreferredSize
+     * （外部显式 setPreferredSize 仍优先，用 {@link #isPreferredSizeSet()} 兼容）。
+     */
+    @Override
+    public Dimension getPreferredSize() {
+        if (isPreferredSizeSet()) return super.getPreferredSize();
+        if (mode == MODE_VERTICAL) return new Dimension(sidebarWidth, verticalHeight());
+        int total = 0;
+        for (Entry en : entries) total += entryExtent(en);
+        return new Dimension(total, HEADER_H);
+    }
+
+    private void onEntryClick(int i, int sub, Entry en) {
+        if (sub >= 0) {                                   // 点中了内联子项
+            setActive(i, sub);
+            Runnable a = en.subActions != null && sub < en.subActions.length ? en.subActions[sub] : null;
+            if (a != null) a.run();
+            return;
+        }
+        setActive(i, -1);
         if (!en.isSub()) {
             subPopup.setVisible(false);
             if (en.action != null) en.action.run();
+            return;
+        }
+        // 竖向：内联手风琴，不再弹层
+        if (mode == MODE_VERTICAL) {
+            toggleExpanded(i);
             return;
         }
         subList.removeAll();
@@ -191,16 +369,10 @@ public class AstMenu extends AstInteractiveComponent {
             subList.add(item);
         }
         subList.revalidate();
-        if (mode == MODE_VERTICAL) {
-            int y = i * ROW_H;
-            subPopup.getContent().setPreferredSize(new Dimension(160, subList.getPreferredSize().height));
-            subPopup.show(this, getWidth(), y);          // 向右弹出
-        } else {
-            int x = 0;
-            for (int k = 0; k < i; k++) x += entryExtent(entries.get(k));
-            subPopup.getContent().setPreferredSize(new Dimension(140, subList.getPreferredSize().height));
-            subPopup.show(this, x, HEADER_H);            // 向下弹出
-        }
+        int x = 0;
+        for (int k = 0; k < i; k++) x += entryExtent(entries.get(k));
+        subPopup.getContent().setPreferredSize(new Dimension(140, subList.getPreferredSize().height));
+        subPopup.show(this, x, HEADER_H);            // 向下弹出
     }
 
     /** 子菜单项：内部组件，继承 AstInteractiveComponent */
@@ -244,21 +416,38 @@ public class AstMenu extends AstInteractiveComponent {
         protected void selfCheck() { }
     }
 
+    /** 当前激活行（父项行或已展开的子项行）的 {y, 高度}；无激活返回 null。 */
+    private int[] indicatorRect() {
+        if (active < 0 || active >= entries.size()) return null;
+        int base = rowY(active);
+        if (mode == MODE_VERTICAL && activeSub >= 0 && entries.get(active).isSub()
+                && subBlockHeight(active) > 0) {
+            return new int[]{base + ROW_H + activeSub * SUB_ROW_H, SUB_ROW_H};
+        }
+        return new int[]{base, mode == MODE_VERTICAL ? ROW_H : HEADER_H};
+    }
+
     private void slideIndicator() {
-        int off = 0;
-        for (int i = 0; i < entries.size(); i++) {
-            int sz = entryExtent(entries.get(i));
-            if (i == active) {
-                if (mode == MODE_VERTICAL) {
-                    anim.go("indY", anim.getProgress("indY"), off);
-                    anim.go("indH", anim.getProgress("indH"), sz);
-                } else {
+        int[] r = indicatorRect();
+        if (r == null) return;
+        if (mode == MODE_VERTICAL) {
+            if (r[0] == indTargetY && r[1] == indTargetH) return;
+            indTargetY = r[0]; indTargetH = r[1];
+            anim.go("indY", anim.getProgress("indY"), r[0]);
+            anim.go("indH", anim.getProgress("indH"), r[1]);
+        } else {
+            int off = 0;
+            for (int i = 0; i < entries.size(); i++) {
+                int sz = entryExtent(entries.get(i));
+                if (i == active) {
+                    if (off == indTargetY && sz == indTargetH) return;
+                    indTargetY = off; indTargetH = sz;
                     anim.go("indX", anim.getProgress("indX"), off);
                     anim.go("indW", anim.getProgress("indW"), sz);
+                    return;
                 }
-                return;
+                off += sz;
             }
-            off += sz;
         }
     }
 
@@ -267,6 +456,12 @@ public class AstMenu extends AstInteractiveComponent {
         Graphics2D g2 = createGraphics(g);
         FontMetrics fm = g2.getFontMetrics(getFont());
         if (mode == MODE_VERTICAL) {
+            // 高度随展开动画变化：必须在「一定会被绘制」的组件里触发布局（本组件恒被绘制）
+            float h = verticalHeight();
+            if (h != laidOutH) { laidOutH = h; revalidate(); slideIndicator(); }
+
+            Font subFont = getFont().deriveFont(13f);
+            FontMetrics fmSub = g2.getFontMetrics(subFont);
             int y = 0;
             for (int i = 0; i < entries.size(); i++) {
                 Entry en = entries.get(i);
@@ -276,7 +471,29 @@ public class AstMenu extends AstInteractiveComponent {
                 g2.setColor(hover > 0.5f || i == active ? theme().getPrimary() : new Color(0x303133));
                 g2.setFont(getFont());
                 g2.drawString(en.label, 16, y + (ROW_H - fm.getHeight()) / 2f + fm.getAscent());
+                if (en.isSub()) paintCaret(g2, y, anim.getProgress("expand_" + i),
+                        i == active || isExpanded(i));
                 y += ROW_H;
+
+                int sh = subBlockHeight(i);
+                if (sh > 0) {
+                    Shape oldClip = g2.getClip();
+                    g2.setClip(new Rectangle(0, y, sidebarWidth, sh));
+                    for (int s = 0; s < en.subLabels.length; s++) {
+                        int sy = y + s * SUB_ROW_H;
+                        float sh2 = anim.has("sh_" + i + "_" + s) ? anim.getProgress("sh_" + i + "_" + s) : 0f;
+                        boolean sel = i == active && s == activeSub;
+                        g2.setColor(sel ? new Color(0xECF5FF)
+                                : (sh2 > 0 ? lerp(Color.WHITE, new Color(0xF5F7FA), sh2) : Color.WHITE));
+                        g2.fillRect(0, sy, sidebarWidth, SUB_ROW_H);
+                        g2.setColor(sel ? theme().getPrimary() : new Color(0x606266));
+                        g2.setFont(subFont);
+                        g2.drawString(en.subLabels[s], SUB_INDENT,
+                                sy + (SUB_ROW_H - fmSub.getHeight()) / 2f + fmSub.getAscent());
+                    }
+                    g2.setClip(oldClip);
+                    y += sh;
+                }
             }
             if (active >= 0) {
                 g2.setColor(theme().getPrimary());
@@ -301,6 +518,21 @@ public class AstMenu extends AstInteractiveComponent {
             }
         }
         g2.dispose();
+    }
+
+    /** 父项右侧的展开箭头：进度 0 指向右，1 指向下（展开态）。 */
+    private void paintCaret(Graphics2D g2, int rowTopY, float progress, boolean tinted) {
+        int cx = sidebarWidth - 20, cy = rowTopY + ROW_H / 2;
+        Graphics2D cg = (Graphics2D) g2.create();
+        cg.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        cg.rotate(Math.PI / 2 * progress, cx, cy);
+        Polygon p = new Polygon();
+        p.addPoint(cx - 3, cy - 4);
+        p.addPoint(cx + 3, cy);
+        p.addPoint(cx - 3, cy + 4);
+        cg.setColor(tinted ? theme().getPrimary() : new Color(0x909399));
+        cg.fill(p);
+        cg.dispose();
     }
 
     /**
@@ -380,6 +612,101 @@ public class AstMenu extends AstInteractiveComponent {
         threw = false;
         try { vmenu.setSidebarWidth(0); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "setSidebarWidth(0) must throw";
+
+        // 9. 竖向内联手风琴（2026-09-11）
+        AstMenu am = new AstMenu();
+        am.setMode(AstMenu.MODE_VERTICAL);
+        am.addMenuItem("首页", null);
+        am.addSubMenu("系统设置", new String[]{"权限", "日志", "备份"}, new Runnable[]{null, null, null});
+        am.addMenuItem("退出", null);
+
+        int collapsedH = am.getPreferredSize().height;
+        assert collapsedH == 3 * ROW_H : "收起态高度 = 3*ROW_H, got " + collapsedH;
+        assert am.getExpandedIndex() == -1 : "默认无展开";
+        assert !am.isExpanded(1) : "默认未展开";
+
+        am.toggleExpanded(1);
+        assert am.getExpandedIndex() == 1 : "toggleExpanded(1) -> expanded=1, got " + am.getExpandedIndex();
+        am.anim.stopAll();
+        am.anim.setProgress("expand_1", 1f);
+        int expandedH = am.getPreferredSize().height;
+        assert expandedH == 3 * ROW_H + 3 * SUB_ROW_H
+                : "展开态高度应含 3 个子项, got " + expandedH + "（期望 " + (3 * ROW_H + 3 * SUB_ROW_H) + "）";
+
+        // 命中：子项区域 → {父项, 子项}；父项自身行 → {父项, -1}
+        // 子项 1 的父行 y=[40,80)，其子块从 80 开始：[80,116) [116,152) [152,188)
+        int subTop = 2 * ROW_H;
+        int[] hit = am.hitTest(10, subTop + SUB_ROW_H / 2);
+        assert hit[0] == 1 && hit[1] == 0 : "子项第 0 行命中, got (" + hit[0] + "," + hit[1] + ")";
+        hit = am.hitTest(10, subTop + SUB_ROW_H + SUB_ROW_H / 2);
+        assert hit[0] == 1 && hit[1] == 1 : "子项第 1 行命中, got (" + hit[0] + "," + hit[1] + ")";
+        hit = am.hitTest(10, ROW_H / 2);
+        assert hit[0] == 0 && hit[1] == -1 : "第 0 行命中父项, got (" + hit[0] + "," + hit[1] + ")";
+        hit = am.hitTest(10, subTop + 3 * SUB_ROW_H);          // 越过子块 → 下一父项
+        assert hit[0] == 2 && hit[1] == -1 : "子块之后命中下一父项, got (" + hit[0] + "," + hit[1] + ")";
+
+        // 普通项（无子菜单）不可展开
+        am.toggleExpanded(0);
+        assert am.getExpandedIndex() == 1 : "普通项不参与展开, expanded=" + am.getExpandedIndex();
+
+        // 手风琴：展开另一项 → 前一项收起（只算当前展开项的高度）
+        am.addSubMenu("帮助", new String[]{"关于"}, new Runnable[]{null});
+        am.toggleExpanded(3);
+        assert am.getExpandedIndex() == 3 : "手风琴切到 3, got " + am.getExpandedIndex();
+        // 等动画真正跑完再量高度：手动 setProgress 会把「旧项是否真的被收起」也一起抹掉
+        try { Thread.sleep(EXPAND_MS + 150); } catch (InterruptedException ignore) {}
+        am.anim.stopAll();
+        float p1 = am.anim.getProgress("expand_1");
+        assert p1 < 0.01f : "手风琴：切换后前一项必须收起, expand_1=" + p1;
+        int h3 = am.getPreferredSize().height;
+        assert h3 == 4 * ROW_H + SUB_ROW_H : "只累计展开的那一项, got " + h3;
+        // 展开态离屏绘制不抛异常
+        am.setSize(DEFAULT_SIDEBAR_W, h3);
+        java.awt.image.BufferedImage aimg = new java.awt.image.BufferedImage(DEFAULT_SIDEBAR_W, h3, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D ag = aimg.createGraphics();
+        try { am.paint(ag); } finally { ag.dispose(); }
+
+        // 点击子项：触发其 action，并记录 activeSub（"一眼看出选的是哪个"）
+        final boolean[] subClicked = {false};
+        AstMenu cm = new AstMenu();
+        cm.setMode(AstMenu.MODE_VERTICAL);
+        cm.addSubMenu("设置", new String[]{"权限", "日志"},
+                new Runnable[]{() -> subClicked[0] = true, null});
+        cm.toggleExpanded(0);
+        cm.anim.stopAll();
+        cm.anim.setProgress("expand_0", 1f);
+        cm.setSize(DEFAULT_SIDEBAR_W, ROW_H + 2 * SUB_ROW_H);
+        cm.dispatchEvent(new MouseEvent(cm, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(), 0,
+                10, ROW_H + SUB_ROW_H / 2, 1, false));
+        assert subClicked[0] : "点击内联子项应触发其 action";
+        assert cm.getActiveIndex() == 0 && cm.getActiveSubIndex() == 0
+                : "点击后 activeSub 应为 0, got " + cm.getActiveSubIndex();
+
+        // 点击父项（走真实鼠标路径，而非直接调 API）：竖向应就地展开；再点一次收起
+        AstMenu dm = new AstMenu();
+        dm.setMode(AstMenu.MODE_VERTICAL);
+        dm.addMenuItem("首页", null);
+        dm.addSubMenu("设置", new String[]{"权限", "日志"}, new Runnable[]{null, null});
+        dm.setSize(DEFAULT_SIDEBAR_W, 2 * ROW_H + 2 * SUB_ROW_H);
+        dm.dispatchEvent(new MouseEvent(dm, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(), 0,
+                10, ROW_H + ROW_H / 2, 1, false));          // 第 1 行（"设置"）的父行
+        assert dm.getExpandedIndex() == 1 : "点击父项应内联展开, got " + dm.getExpandedIndex();
+        dm.dispatchEvent(new MouseEvent(dm, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(), 0,
+                10, ROW_H + ROW_H / 2, 1, false));          // 再点一次 → 收起
+        assert dm.getExpandedIndex() == -1 : "再次点击父项应收起, got " + dm.getExpandedIndex();
+
+        // 横向模式仍走弹层：toggleExpanded 不改变内联展开态
+        AstMenu hm = new AstMenu();
+        hm.addSubMenu("文档", new String[]{"入门"}, new Runnable[]{null});
+        hm.toggleExpanded(0);
+        assert hm.getExpandedIndex() == -1 : "横向模式不内联展开";
+
+        // 收尾：停掉动画定时器，否则 AWT 事件线程（非 daemon）会让自检 JVM 不退出
+        menu.anim.stopAll();
+        vmenu.anim.stopAll();
+        am.anim.stopAll();
+        cm.anim.stopAll();
+        hm.anim.stopAll();
 
         assertKeyboardAccessible(this, "AstMenu");
         System.out.println("AstMenu self-check OK");
