@@ -9,6 +9,7 @@ import org.swelement.framework.AstInteractiveComponent;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
+import java.awt.event.ActionEvent;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.awt.event.MouseAdapter;
@@ -38,15 +39,32 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     private final List<Option> selected = new ArrayList<>();
     private final JTextField field;
     private final JLabel display = new JLabel();
-    private final JPanel tagsPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 3));
+    /** 多选标签区：单行左对齐 + 垂直居中（见 {@link TagsLayout}）。 */
+    private final JPanel tagsPanel = new JPanel(new TagsLayout());
     private final JPanel center = new JPanel(new BorderLayout());
     private final AnimatedPopup popup = new AnimatedPopup();
     private final JPanel optionList = new JPanel();
+    private final JScrollPane optionScroll;
     private final boolean multiple, filterable;
     private boolean popupShown, fieldFocus;
     // 可清空：hover 淡入手绘 ×（点击清空），隐藏时替换箭头 —— 不用 AstCloseButton（会与上下箭头重叠）
     private boolean hovering;
     private boolean invalid = false;
+
+    /** 标签间距 / 标签区左、右留白 / 右侧（箭头 + 清空 ×）预留宽度。 */
+    private static final int TAG_GAP = 4, TAGS_PAD_L = 12, TAGS_PAD_R = 4, TAGS_RESERVED_R = 28;
+    /** 多选 + 可筛选时给输入框预留的最小宽度。 */
+    private static final int FIELD_MIN_W = 80;
+    /** 多选 + 可筛选时，承载「标签 + 输入框」的那一行（否则为 null）。 */
+    private JPanel tagRow;
+    /** 因宽度不足被折叠的标签数；> 0 时末尾显示 “+N” 指示标签。 */
+    private int hiddenTags = 0;
+    /** 上次据以计算可见标签数的宽度（宽度变化时重算）。 */
+    private int laidOutW = -1;
+    /** 下拉最多显示多少行，超出则滚动（避免选项很多时弹层高于屏幕）。 */
+    private static final int MAX_VISIBLE_ROWS = 6;
+    /** OptionRow 固定行高（与 {@link OptionRow} 的首选高一致，供弹层限高用）。 */
+    private static final int ROW_H = 32;
 
     // --- 尺寸档位（对齐 Element UI，与 AstInput 一致）---
     public static final int SIZE_LARGE = 0, SIZE_DEFAULT = 1, SIZE_SMALL = 2;
@@ -77,21 +95,37 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         // 于是多选框上方出现一条灰色遮盖，加了标签后整条标签区都是灰的。
         // （center / field / display / east / optionList 早已设过，唯独漏了 tagsPanel。）
         tagsPanel.setOpaque(false);
-        if (multiple) center.add(tagsPanel, BorderLayout.NORTH);
+        tagsPanel.setBorder(new EmptyBorder(0, TAGS_PAD_L, 0, TAGS_PAD_R));
+        if (multiple) {
+            // 标签占满 center 的整高，由 TagsLayout 把**单行**标签垂直居中
+            // （原先放 NORTH，标签贴顶、下方留白，即“标签没在框里居中”）。
+            center.add(tagsPanel, BorderLayout.CENTER);
+        }
         if (filterable) {
             field.setOpaque(false);
-            field.setBorder(new EmptyBorder(0, 12, 0, 0));
+            field.setBorder(new EmptyBorder(0, multiple ? 6 : 12, 0, 0));
             field.setFont(theme().getFontBase());
             field.addFocusListener(new FocusAdapter() {
                 public void focusGained(FocusEvent e) { fieldFocus = true; repaint(); }
                 public void focusLost(FocusEvent e) { fieldFocus = false; repaint(); }
             });
-            center.add(field, BorderLayout.CENTER);
+            if (multiple) {
+                // 多选 + 可筛选：标签与输入框同排（标签取自身首选宽，输入框吃剩余宽度）
+                JPanel row = new JPanel(new BorderLayout());
+                row.setOpaque(false);
+                center.remove(tagsPanel);
+                row.add(tagsPanel, BorderLayout.WEST);
+                row.add(field, BorderLayout.CENTER);
+                center.add(row, BorderLayout.CENTER);
+                tagRow = row;
+            } else {
+                center.add(field, BorderLayout.CENTER);
+            }
         } else {
             display.setOpaque(false);
-            display.setBorder(new EmptyBorder(0, 12, 0, 0));
+            display.setBorder(new EmptyBorder(0, multiple ? 6 : 12, 0, 0));
             display.setFont(theme().getFontBase());
-            center.add(display, BorderLayout.CENTER);
+            if (!multiple) center.add(display, BorderLayout.CENTER);
         }
         applyTier();
         add(center, BorderLayout.CENTER);
@@ -121,10 +155,20 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         installPress(display);
         installPress(tagsPanel);
         if (field != null) installPress(field);
+        installFocusDismiss();
 
         optionList.setOpaque(false);
         optionList.setLayout(new BoxLayout(optionList, BoxLayout.Y_AXIS));
-        popup.getContent().add(optionList, BorderLayout.CENTER);
+        // 选项多时弹层纵向滚动，而不是一直长高（长到比屏幕还高就没法用了）——
+        // 做法与 AstInput 的建议弹层一致。
+        optionScroll = new JScrollPane(optionList);
+        optionScroll.setBorder(null);
+        optionScroll.setOpaque(false);
+        optionScroll.getViewport().setOpaque(false);
+        optionScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        optionScroll.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
+        optionScroll.getVerticalScrollBar().setUnitIncrement(ROW_H);
+        popup.getContent().add(optionScroll, BorderLayout.CENTER);
         popup.setDismissListener(() -> {
             if (popupShown) {
                 popupShown = false;
@@ -162,14 +206,46 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         }
     }
 
+    /**
+     * 高度恒为当前档位高度。
+     * <p>
+     * <b>关键</b>：多选时标签区恒为**单行**（放不下的折叠成 “+N”，见 {@link #updateDisplay()}），
+     * 所以高度不会随选择变化。这一点必须成立 —— 弹层挂了「宿主 resize 即关闭」监听
+     * （{@code AnimatedPopup.installContextWatchers()} 的 {@code componentResized → dismiss}），
+     * 一旦首次选中导致高度变化，刚打开的下拉就会被自己关掉：这正是
+     * 「空选择时第一次选择弹层自动收起、第二次以后不再收起」的成因。
+     */
     @Override
     public Dimension getPreferredSize() {
         Dimension d = super.getPreferredSize();
-        // 多选带标签时自然高度已含标签行，取较大值避免裁剪；其余强制档位高度
-        int h = TIER_HEIGHT[tier];
-        if (multiple && tagsPanel.getComponentCount() > 0) h = Math.max(d.height, h);
-        else d.height = h;
-        return new Dimension(d.width, h);
+        d.height = TIER_HEIGHT[tier];
+        return d;
+    }
+
+    /** 宽度变化时重算可见标签数与 “+N”（变窄要折叠，变宽要把折叠的放回来）。 */
+    @Override
+    public void doLayout() {
+        if (multiple && getWidth() > 0 && getWidth() != laidOutW) {
+            laidOutW = getWidth();
+            updateDisplay();
+        }
+        super.doLayout();
+        layoutTagsNow();
+    }
+
+    /**
+     * 同步把标签区排好。
+     * <p>
+     * {@link #updateDisplay()} 会重建标签组件，但它触发的 {@code revalidate()} 是**异步**的
+     * （要等下一轮事件循环才会验证），而当前这一帧的 {@code doLayout()} 已经过了那段；
+     * 不等它的话本帧标签的尺寸/位置仍是 0×0（自检里立刻读就是 0）。
+     * 手动把 {@code center → (row) → tagsPanel} 这一小段链走完即可，代价极低。
+     */
+    private void layoutTagsNow() {
+        if (!multiple) return;
+        center.doLayout();
+        if (tagRow != null) tagRow.doLayout();
+        tagsPanel.doLayout();
     }
 
     /** Convenience constructor: single-select non-filterable with given labels (value = label). */
@@ -234,7 +310,14 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     }
     @Override public void setInvalid(boolean inv) { this.invalid = inv; repaint(); }
 
-    /** 当前多选标签（按已选顺序）。测试与自检用。 */
+    /**
+     * 当前多选标签（按已选顺序）。
+     * <p>
+     * <b>注意</b>：包含末尾的 “+N” 指示标签（若有），因为它同样是 {@link AstTag}。
+     * 判定「真实已选标签数」请用 {@link #getSelectedValue()} 或
+     * {@code getTags().size() - (getHiddenTagCount() > 0 ? 1 : 0) + getHiddenTagCount()}。
+     * 测试与自检用。
+     */
     List<AstTag> getTags() {
         List<AstTag> out = new ArrayList<>();
         for (Component c : tagsPanel.getComponents()) {
@@ -288,19 +371,65 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     }
 
     private void togglePopup() {
-        if (popupShown) {
-            popup.setVisible(false);
-            popupShown = false;
-            anim.go("arrow", anim.getProgress("arrow"), 0f);
-            repaint();
-        } else {
-            rebuildList(filterable ? field.getText() : null);
-            popup.getContent().setPreferredSize(new Dimension(Math.max(180, getWidth()), popup.getContent().getPreferredSize().height));
-            popup.show(this, 0, getHeight());
-            popupShown = true;
-            anim.go("arrow", anim.getProgress("arrow"), 1f);
-            repaint();
-        }
+        if (popupShown) hidePopup();
+        else showPopup();
+    }
+
+    /**
+     * 收起下拉。
+     * <p>
+     * <b>多选模式不会在选择项时调用它</b> —— 按用户要求，多选只在「失焦 / 点击弹层外部 / Esc」
+     * 时才收起（单选仍在选中后立即收起）。
+     */
+    private void hidePopup() {
+        if (!popupShown) return;
+        popup.setVisible(false);
+        popupShown = false;
+        anim.go("arrow", anim.getProgress("arrow"), 0f);
+        repaint();
+    }
+
+    private void showPopup() {
+        rebuildList(filterable ? field.getText() : null);
+        popup.getContent().setPreferredSize(new Dimension(Math.max(180, getWidth()),
+                popup.getContent().getPreferredSize().height));
+        popup.show(this, 0, getHeight());
+        popupShown = true;
+        anim.go("arrow", anim.getProgress("arrow"), 1f);
+        repaint();
+    }
+
+    /**
+     * 焦点离开「选择框 + 弹层」整体时才收起下拉。
+     * <p>
+     * 必须把「弹层内的焦点」也算作仍在组件内：选项行在另一个窗口里，
+     * 若只判断选择框自身，点一下选项就会把下拉关掉。
+     */
+    private void installFocusDismiss() {
+        setFocusable(true);
+        addFocusListener(new FocusAdapter() {
+            @Override public void focusLost(FocusEvent e) {
+                if (e.isTemporary()) return;
+                // 焦点可能落到弹层里的选项行，延后一拍再判断最终焦点归属
+                SwingUtilities.invokeLater(() -> {
+                    if (!popupShown) return;
+                    Component fo = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+                    if (isWithin(fo, AstSelect.this) || isWithin(fo, popup.getContent())) return;
+                    hidePopup();
+                });
+            }
+        });
+        // Esc 收起（键盘可达性；不做焦点环，按项目约定）
+        getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke("ESCAPE"), "astselect-close");
+        getActionMap().put("astselect-close", new AbstractAction() {
+            @Override public void actionPerformed(ActionEvent e) { hidePopup(); }
+        });
+    }
+
+    /** 沿父链判断 c 是否在 root 之内（含 c == root）。 */
+    private static boolean isWithin(Component c, Component root) {
+        for (Component p = c; p != null; p = p.getParent()) if (p == root) return true;
+        return false;
     }
 
     private void rebuildList(String filter) {
@@ -324,8 +453,17 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             empty.setBorder(new EmptyBorder(10, 12, 10, 0));
             optionList.add(empty);
         }
+        capOptionListHeight();
         optionList.revalidate();
         optionList.repaint();
+    }
+
+    /** 给选项列表限高：超过 {@link #MAX_VISIBLE_ROWS} 行就交给滚动条，弹层不再无限长高。 */
+    private void capOptionListHeight() {
+        int total = 0;
+        for (Component c : optionList.getComponents()) total += c.getPreferredSize().height;
+        int cap = MAX_VISIBLE_ROWS * ROW_H;
+        optionList.setPreferredSize(new Dimension(Math.max(180, getWidth()), Math.min(total, cap)));
     }
 
     private void choose(Option o) {
@@ -345,10 +483,31 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         repaint();
     }
 
+    /**
+     * 重建显示区。
+     * <p>
+     * 多选时标签**单行**排布：按当前可用宽度放入尽可能多的标签，放不下的折叠成末尾的
+     * “+N” 指示标签（让用户知道还有多少项没显示），从而保证高度恒定、不会被裁掉。
+     */
     private void updateDisplay() {
         tagsPanel.removeAll();
+        hiddenTags = 0;
         if (multiple) {
-            for (Option o : selected) tagsPanel.add(createTag(o));
+            int avail = tagsAvailWidth();
+            int used = 0, count = 0;
+            for (Option o : selected) {
+                AstTag t = createTag(o);
+                int w = t.getPreferredSize().width;
+                int remain = selected.size() - count - 1;               // 放下这个之后还剩几个
+                int reserve = remain > 0 ? overflowTagWidth(remain) : 0;
+                // 至少显示一个标签，避免宽度极小时整条只剩 “+N”
+                if (count > 0 && used + w + TAG_GAP + reserve > avail) break;
+                tagsPanel.add(t);
+                used += w + TAG_GAP;
+                count++;
+            }
+            hiddenTags = selected.size() - count;
+            if (hiddenTags > 0) tagsPanel.add(createOverflowTag());
         } else {
             display.setText(selected.isEmpty() ? "" : selected.get(0).label);
         }
@@ -356,6 +515,30 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         tagsPanel.repaint();
         updateClear();
     }
+
+    /** 标签区可用宽度（未布局时退回默认宽度）。 */
+    private int tagsAvailWidth() {
+        int w = getWidth() > 0 ? getWidth() : 220;
+        int avail = w - TAGS_PAD_L - TAGS_PAD_R - TAGS_RESERVED_R;
+        if (filterable && multiple) avail -= FIELD_MIN_W;      // 与筛选输入框同排，需给它留位
+        return Math.max(24, avail);
+    }
+
+    /** “+N” 指示标签的首选宽度（含尾随间距，用于预留位置）。 */
+    private int overflowTagWidth(int n) { return overflowTag(n).getPreferredSize().width + TAG_GAP; }
+
+    /** 纯展示的 “+N” 指示标签（不可关闭；点击会冒泡到标签区 → 展开下拉）。 */
+    private AstTag overflowTag(int n) {
+        AstTag t = new AstTag("+" + n, TAG_TYPE, false);
+        t.setEffect(TAG_EFFECT);
+        t.setSize(TIER_TAG[tier]);
+        return t;
+    }
+
+    private AstTag createOverflowTag() { return overflowTag(hiddenTags); }
+
+    /** 当前被折叠（未显示）的标签数；> 0 时末尾有 “+N”。自检用。 */
+    int getHiddenTagCount() { return hiddenTags; }
 
     /**
      * 构造多选已选项的标签（AstTag 可关闭）。
@@ -379,6 +562,54 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             repaint();
         });
         return tag;
+    }
+
+    /**
+     * 多选标签区的布局：从左往右**单行**排布、**垂直居中**。
+     * <p>
+     * 为什么不用 {@code FlowLayout}：
+     * <ol>
+     *   <li>它会在宽度不足时换行，而「需要几行」在 preferred-size 阶段算不准
+     *       （那一刻容器宽度还是 0 或旧值，算出来是一行）→ 容器按一行分配高度，
+     *       真正布局时换出的第二行被裁掉，表现为「标签一多就看不见」；</li>
+     *   <li>它的行是贴顶的，标签区被拉满高度后标签会挤在上沿
+     *       （即用户反馈的「标签没居中放在多选框里」）。</li>
+     * </ol>
+     * 这里改为不换行 + 垂直居中；放不下的由 {@link AstSelect#updateDisplay()} 折叠成 “+N”。
+     */
+    private static class TagsLayout implements LayoutManager {
+        @Override public void addLayoutComponent(String name, Component comp) { }
+        @Override public void removeLayoutComponent(Component comp) { }
+
+        @Override public Dimension preferredLayoutSize(Container parent) {
+            Insets in = parent.getInsets();
+            int w = 0, h = 0, n = 0;
+            for (Component c : parent.getComponents()) {
+                Dimension d = c.getPreferredSize();
+                w += d.width;
+                n++;
+                h = Math.max(h, d.height);
+            }
+            if (n > 1) w += (n - 1) * TAG_GAP;
+            return new Dimension(in.left + w + in.right, in.top + h + in.bottom);
+        }
+
+        @Override public Dimension minimumLayoutSize(Container parent) {
+            Insets in = parent.getInsets();
+            return new Dimension(in.left + in.right, in.top + in.bottom);
+        }
+
+        @Override public void layoutContainer(Container parent) {
+            Insets in = parent.getInsets();
+            int inner = parent.getHeight() - in.top - in.bottom;
+            int x = in.left;
+            for (Component c : parent.getComponents()) {
+                Dimension d = c.getPreferredSize();
+                int y = in.top + Math.max(0, (inner - d.height) / 2);   // 垂直居中
+                c.setBounds(x, y, d.width, d.height);
+                x += d.width + TAG_GAP;
+            }
+        }
     }
 
     @Override
@@ -574,6 +805,124 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         boolean t2 = false;
         try { sz.setSize(9); } catch (IllegalArgumentException e) { t2 = true; }
         assert t2 : "Select invalid tier throws";
+
+        // --- 多选：高度恒定 + 标签单行垂直居中 + 溢出折叠 “+N” + 选中不收起下拉 ---
+        final Throwable[] err4 = {null};
+        final int[] boxH = {-1, -1};            // 空选择 / 选中 3 项 的首选高度
+        final int[] geo = {0, 0, 0};            // tagY / tagH / 框高
+        final int[] hidden = {-1, -1};          // 显示的 AstTag 数 / 折叠数
+        final boolean[] stayedOpen = {false};
+        final boolean[] didGeometry = {false};
+        final JFrame[] holder2 = {null};
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                // 无显示环境（无头）下拿不到真实布局与弹层，跳过几何/交互断言
+                if (GraphicsEnvironment.isHeadless()) return;
+
+                AstSelect mp = new AstSelect(true, false);
+                for (int i = 0; i < 8; i++) mp.addOption(new AstSelect.Option("选项" + i, "v" + i));
+                JFrame f = new JFrame();
+                JPanel p = new JPanel(new BorderLayout());
+                p.setBorder(new EmptyBorder(10, 10, 10, 10));
+                p.add(mp, BorderLayout.NORTH);
+                f.setContentPane(p);
+                 f.setSize(340, 220);        // 需宽到放得下 3 个标签，否则会折叠出 “+N” 干扰居中判定
+                 // 必须可见/可显示才会建立 peer 并真正走布局；
+                // setSize()+validate() 在未显示的窗口上是空操作（peer 为 null）。
+                f.setLocation(-3000, -3000);        // 挪到屏幕外，避免自检时闪窗抢焦点
+                f.setVisible(true);
+                f.validate();
+                holder2[0] = f;
+
+                // (1) 高度不得随选择变化 —— 否则弹层会因「宿主 resize 即关闭」而自己收起来
+                boxH[0] = mp.getPreferredSize().height;
+                mp.setFormValue("v0,v1,v2");
+                boxH[1] = mp.getPreferredSize().height;
+                f.validate();
+
+                // (2) 标签单行且垂直居中（原先放 NORTH → 贴顶）
+                 List<AstTag> ts = mp.getTags();
+                 // 先确认 3 个标签都没被折叠：getTags() 也包含末尾的 “+N” 指示标签，
+                 // 若宽度不够会变成「2 个真标签 + “+1”」，ts.size() 仍是 3 —— 断言会因错误理由通过。
+                 assert mp.getHiddenTagCount() == 0
+                         : "该宽度下 3 个标签应全部显示（未折叠），实际折叠数=" + mp.getHiddenTagCount();
+                 assert ts.size() == 3 : "3 个标签，实际 " + ts.size();
+                AstTag t0 = ts.get(0);
+                geo[0] = t0.getY();
+                geo[1] = t0.getHeight();
+                geo[2] = mp.getHeight();
+                assert mp.getHeight() > 0 : "选择框应已被布局，实际高=" + mp.getHeight();
+                assert t0.getY() == (mp.getHeight() - t0.getHeight()) / 2
+                        : "标签应垂直居中：tagY=" + t0.getY() + "，tagH=" + t0.getHeight()
+                          + "，框高=" + mp.getHeight();
+                assert t0.getY() + t0.getHeight() <= mp.getHeight()
+                        : "标签不得超出选择框底部：tag底=" + (t0.getY() + t0.getHeight())
+                          + "，框高=" + mp.getHeight();
+
+                // (2b) 灰条回归：tagsPanel 若 opaque=true，会用 LAF 灰底铺满整条标签区，
+                //      在选择框白底上形成一条灰色遮盖。取「标签右侧、箭头左侧」的空白处采样：
+                //      那里没有标签、也没有箭头，只可能是选择框白底或 LAF 灰底。
+                java.awt.image.BufferedImage mImg = new java.awt.image.BufferedImage(
+                        mp.getWidth(), mp.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                Graphics2D mg = mImg.createGraphics();
+                try { mg.setColor(Color.WHITE); mg.fillRect(0, 0, mp.getWidth(), mp.getHeight()); mp.paint(mg); }
+                finally { mg.dispose(); }
+                int sx = mp.getWidth() - 34, sy = mp.getHeight() / 2;
+                int sample = mImg.getRGB(sx, sy) & 0xFFFFFF;
+                assert sample == 0xFFFFFF
+                        : "标签区空白处必须是选择框白底（出现灰条 = 某个子容器 opaque），采样(0x"
+                          + Integer.toHexString(sample) + ") @ (" + sx + "," + sy + ")";
+
+                // (3) 多选：选中项后下拉必须仍开着（只有失焦/点外部/Esc 才收起）
+                mp.togglePopup();
+                assert mp.popupShown : "togglePopup 后应已展开";
+                int hBefore = mp.getHeight();
+                mp.choose(mp.getOptions().get(3));
+                assert mp.getHeight() == hBefore
+                        : "选中后选择框高度不得变化：" + hBefore + " -> " + mp.getHeight();
+                stayedOpen[0] = mp.popupShown;
+                mp.hidePopup();
+
+                // (4) 宽度不足 → 折叠为末尾的 “+N”
+                AstSelect nar = new AstSelect(true, false);
+                for (int i = 0; i < 12; i++) {
+                    nar.addOption(new AstSelect.Option("很长的选项名称" + i, "n" + i));
+                }
+                nar.setFormValue("n0,n1,n2,n3,n4,n5,n6,n7,n8,n9,n10,n11");
+                JPanel p2 = new JPanel(new BorderLayout());
+                p2.add(nar, BorderLayout.NORTH);
+                f.setContentPane(p2);
+                f.setSize(200, 170);
+                f.validate();
+                hidden[1] = nar.getHiddenTagCount();
+                hidden[0] = nar.getTags().size();
+                List<AstTag> nts = nar.getTags();
+                assert !nts.isEmpty() : "极窄宽度下也应至少显示一个标签";
+                assert nts.get(nts.size() - 1).getText().startsWith("+")
+                        : "溢出时末尾应为 +N 指示标签，实际=" + nts.get(nts.size() - 1).getText();
+                assert nar.getPreferredSize().height == nar.getHeight()
+                        : "溢出时高度仍应为档位高度：" + nar.getPreferredSize().height
+                          + " vs " + nar.getHeight();
+                didGeometry[0] = true;
+            });
+        } catch (Throwable t) { err4[0] = t; }
+        finally {
+            try { SwingUtilities.invokeAndWait(() -> { if (holder2[0] != null) { holder2[0].dispose(); holder2[0] = null; } }); }
+            catch (Throwable ignored) { /* 不掩盖原始断言错误 */ }
+        }
+        if (err4[0] != null) throw new RuntimeException(err4[0]);
+        assert boxH[0] == boxH[1]
+                : "多选高度不得随选择变化（否则弹层会因宿主 resize 自行关闭）："
+                  + boxH[0] + " -> " + boxH[1];
+        if (didGeometry[0]) {
+            assert stayedOpen[0] : "多选模式选中后下拉不得收起（只有失焦/点击外部/Esc 才收起）";
+            assert geo[1] > 0 && geo[0] > 0
+                    : "标签应被布局到框内（tagY=" + geo[0] + ", tagH=" + geo[1] + "）";
+            assert hidden[1] > 0 : "宽度不足时应折叠出 “+N”，hiddenTags=" + hidden[1];
+            assert hidden[0] - 1 + hidden[1] == 12
+                    : "显示的标签数（不含 +N 指示标签）+ 折叠数 应等于已选总数 12，实际 "
+                      + (hidden[0] - 1) + " + " + hidden[1];
+        }
 
         System.out.println("AstSelect self-check OK");
     }

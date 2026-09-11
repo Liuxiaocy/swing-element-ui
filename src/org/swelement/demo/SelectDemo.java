@@ -139,7 +139,18 @@ public class SelectDemo {
             stackDis.setEnabled(false); // 标签同步灰化，× 不可点
             mg.gridx = 1; p6.add(stackDis, mg);
 
-            mg.gridx = 0; mg.gridy = 2; mg.gridwidth = 2;
+            mg.gridx = 0; mg.gridy = 2;
+            p6.add(new JLabel("📦 溢出折叠"), mg);
+            // 选很多长选项：标签单行放不下 → 折叠成末尾的 “+N”，高度仍保持档位高度
+            AstSelect stackMany = new AstSelect(true, false);
+            for (int i = 0; i < 12; i++) {
+                stackMany.addOption(new AstSelect.Option("很长的选项名称" + i, "n" + i));
+            }
+            stackMany.setPreferredSize(new Dimension(340, 40));
+            stackMany.setFormValue("n0,n1,n2,n3,n4,n5,n6,n7,n8,n9,n10,n11");
+            mg.gridx = 1; p6.add(stackMany, mg);
+
+            mg.gridx = 0; mg.gridy = 3; mg.gridwidth = 2;
             JPanel multiRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 0));
             JLabel multiEcho = new JLabel("（点「查看多选结果」汇总；多选值用逗号连接）");
             multiEcho.setFont(new Font("Microsoft YaHei", Font.PLAIN, 13));

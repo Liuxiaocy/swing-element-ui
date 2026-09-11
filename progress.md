@@ -163,7 +163,22 @@
       - `AstEmptyDemo` 重排为 2×3 六组：默认插图 / AstIcon 插图 / 带按钮 / 表格空状态 /
         表格（清空数据自动切换，含填充-清空按钮）/ 多行描述+按钮；selfCheck 改为
         真实 JFrame + `validate()` 后离屏绘制，并遍历组件树断言「确实存在表格空状态示例」。
-- [ ] B5 `AstSelect` 标签居中 / 溢出省略 / 多选收起时机
+- [x] **B5 `AstSelect` 多选：标签居中 / 溢出 `+N` / 收起时机**
+      - ① **灰条**（用户第 10.1 条）：`tagsPanel` 是全组件唯一漏设 `setOpaque(false)` 的容器 →
+        用 LAF 灰底铺满整条标签区。已补（B1 已修，本批补**绘制级**回归断言）。
+      - ② **标签居中**：原 `center.add(tagsPanel, BorderLayout.NORTH)` 贴顶 → 改 `CENTER` +
+        自定义 `TagsLayout`（单行、左对齐、垂直居中）。
+      - ③ **溢出省略**：`updateDisplay()` 按可用宽度放入尽可能多的标签，放不下的折叠成末尾
+        **“+N” 指示标签**（纯展示、不可关闭）；放标签时**预留** `+N` 的宽度，避免"能放下但
+        加了 +N 又放不下"。`getTags()` 文档化：包含 +N（它也是 `AstTag`）。
+      - ④ **高度恒定**：`getPreferredSize().height` 恒为 `TIER_HEIGHT[tier]`。
+      - ⑤ **收起时机**：多选选中后**不收起**；新增 `installFocusDismiss()`，
+        仅失焦到组件与弹层之外 / Esc 才收起。
+      - **关键根因（`AnimatedPopup` 陷阱）**：`AnimatedPopup.installContextWatchers()` 装了
+        「宿主 `componentResized` → `dismiss`」。旧的 `getPreferredSize()` 在多选有标签时
+        `h = max(d.height, tier)`，首次选中让高度 32→40，于是**刚打开的下拉被自己关掉**；
+        第二次以后高度已稳定故不再收起 —— 精确复现用户描述的
+        「空选择时第一次选择自动收起，第二次及以后不会收起」。
 - [ ] B6 `AstMenu` 竖向内联手风琴展开折叠
 - [ ] B7 `AstNotification`/`AstMessage` 改用屏幕级 `JWindow`（先落地，再抽公共层）
 - [ ] B8 `AstSteps` next/prev + 切换动画 + demo 边距
@@ -180,6 +195,18 @@
       按钮回到钉底（`内容块应整体垂直居中：墨迹中心 y=346，容器中心=260`）、
       空状态切换失效（`数据为空时应用空状态组件替换表体`）。
       `AstEmpty`/`AstTable`/`AstEmptyDemo` 自检 rc=0；全量 70 步自检全绿；`DocSnippetCheck OK（28 篇）`。
+
+- B5 验证：**6 个反向验证破坏点全部产生真实 `AssertionError`** ——
+      `tagsPanel` 恢复 opaque（`采样(0xeeeeee)`，正是 LAF 面板灰 = 用户看到的灰条）、
+      标签回 `NORTH`（`标签应垂直居中：tagY=0，tagH=21，框高=32`）、
+      高度恢复随内容增长（`多选高度不得随选择变化：32 -> 40`）、
+      不再生成 `+N`（`溢出时末尾应为 +N 指示标签，实际=很长的选项名称0`）、
+      溢出不折叠（同上，实际=`很长的选项名称11`）、
+      多选也选中即收起（`多选模式选中后下拉不得收起`）。
+      **修正了一处自己写的空转断言**：`getTags()` 把 `+N` 也计入，原 `ts.size()==3`
+      实为「2 真标签 + `+1`」凑出，因错误理由通过；已加宽测试容器并补
+      `getHiddenTagCount()==0` 前置断言。
+      `select.md` 新增「多选的展示与收起规则」小节；`SelectDemo` 增加「📦 溢出折叠」示例。
 
 ## 备注
 - 真实缺口：新组件 `AstEmpty`/`AstNotification`；缺 Demo 的 8 个；缺文档页的 8 个（见 P5.2）。

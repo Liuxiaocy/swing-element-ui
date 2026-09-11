@@ -60,6 +60,27 @@ for (String s : new String[]{"Java", "Swing", "Maven"}) {
 stack.setSize(AstSelect.SIZE_LARGE);   // LARGE 档用更大的标签
 ```
 
+### 多选的展示与收起规则
+
+| 行为 | 规则 |
+|------|------|
+| 标签位置 | 单行排布、在选择框内**垂直居中**，不贴顶 |
+| 标签放不下 | 折叠为末尾的 **“+N”** 指示标签（纯展示、不可关闭），让用户知道还有多少项没显示 |
+| 选择框高度 | **恒为当前尺寸档位高度**，不随已选数量变化 |
+| 选中后 | 下拉**保持展开**，可继续勾选；只有**失焦 / 点击组件外部 / Esc** 才收起 |
+
+> 高度恒定是硬约束：`AnimatedPopup` 挂了「宿主 resize 即关闭」监听，若首次选中让选择框变高，
+> 刚打开的下拉会被自己关掉（表现为「空选择时第一次选择自动收起，之后又不收起」）。
+
+```java
+import org.swelement.ui.AstSelect;
+
+// 多选：选满一屏也只占一行，放不下的折叠成 “+N”
+AstSelect multi = new AstSelect(true, false);
+for (int i = 0; i < 12; i++) multi.addOption(new AstSelect.Option("选项" + i, "v" + i));
+multi.setFormValue("v0,v1,v2,v3,v4,v5,v6,v7,v8,v9,v10,v11");
+```
+
 ## 可搜索
 
 支持输入搜索的下拉框。
