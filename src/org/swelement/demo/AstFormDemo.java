@@ -1,7 +1,7 @@
 package org.swelement.demo;
 
-import org.swelement.core.ElementTheme;
 import org.swelement.ui.*;
+import org.swelement.core.theme.ThemeManager;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -67,13 +67,13 @@ public class AstFormDemo {
         submit.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 if (form.validateForm()) {
-                    echo.setForeground(ElementTheme.success());
+                    echo.setForeground(ThemeManager.getCurrent().getSuccess());
                     echo.setText("校验通过！用户名=" + username.getFormValue()
                             + " 角色=" + role.getFormValue()
                             + " 生日=" + birthday.getFormValue()
                             + " 数量=" + quantity.getFormValue());
                 } else {
-                    echo.setForeground(ElementTheme.danger());
+                    echo.setForeground(ThemeManager.getCurrent().getDanger());
                     echo.setText("校验未通过：" + form.getErrors().size() + " 个字段有误。");
                 }
             }

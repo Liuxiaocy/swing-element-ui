@@ -1,8 +1,8 @@
 package org.swelement.ui;
 
 import org.swelement.core.Easing;
-import org.swelement.core.ElementTheme;
 import org.swelement.framework.AstInteractiveComponent;
+import org.swelement.core.theme.ThemeManager;
 
 import javax.swing.*;
 import java.awt.*;
@@ -16,8 +16,8 @@ import java.util.List;
  * 用法：
  *   List<AstCarousel.SlidePainter> slides = new ArrayList<>();
  *   slides.add((g, w, h) -> {
- *       g.setColor(ElementTheme.primary()); g.fillRect(0, 0, w, h);
- *       g.setColor(Color.WHITE); g.setFont(ElementTheme.font().deriveFont(Font.BOLD, 28f));
+ *       g.setColor(ThemeManager.getCurrent().getPrimary()); g.fillRect(0, 0, w, h);
+ *       g.setColor(Color.WHITE); g.setFont(ThemeManager.getCurrent().getFontBase().deriveFont(Font.BOLD, 28f));
  *       FontMetrics fm = g.getFontMetrics();
  *       String s = "第一张"; g.drawString(s, (w - fm.stringWidth(s)) / 2, (h - fm.getHeight()) / 2 + fm.getAscent());
  *   });
@@ -231,13 +231,13 @@ public class AstCarousel extends AstInteractiveComponent {
         int sa = (spx >>> 24) & 0xFF;
         assert sa > 120 : "SlidePainter 直接调用应绘制不透明 alpha=" + sa;
         int sred = (spx >> 16) & 0xFF;
-        assert sred == ElementTheme.primary().getRed() : "SlidePainter 应填 PRIMARY 红色分量=" + sred;
+        assert sred == ThemeManager.getCurrent().getPrimary().getRed() : "SlidePainter 应填 PRIMARY 红色分量=" + sred;
         assertKeyboardAccessible(this, "AstCarousel");
         System.out.println("AstCarousel self-check OK");
     }
 
     private static List<SlidePainter> makeSlides(int n) {
-        final Color[] colors = { ElementTheme.primary(), ElementTheme.success(), ElementTheme.warning(), ElementTheme.danger(), ElementTheme.info() };
+        final Color[] colors = { ThemeManager.getCurrent().getPrimary(), ThemeManager.getCurrent().getSuccess(), ThemeManager.getCurrent().getWarning(), ThemeManager.getCurrent().getDanger(), ThemeManager.getCurrent().getInfo() };
         List<SlidePainter> out = new ArrayList<SlidePainter>();
         for (int i = 0; i < n; i++) {
             final int idx = i;
@@ -248,7 +248,7 @@ public class AstCarousel extends AstInteractiveComponent {
                     g.setColor(c);
                     g.fillRect(0, 0, w, h);
                     g.setColor(Color.WHITE);
-                    g.setFont(ElementTheme.font().deriveFont(Font.BOLD, 28f));
+                    g.setFont(ThemeManager.getCurrent().getFontBase().deriveFont(Font.BOLD, 28f));
                     FontMetrics fm = g.getFontMetrics();
                     String s = "幻灯片 " + (idx + 1);
                     g.drawString(s, (w - fm.stringWidth(s)) / 2, (h - fm.getHeight()) / 2 + fm.getAscent());

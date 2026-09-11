@@ -8,65 +8,90 @@ import java.awt.Font;
 /**
  * 颜色与对比度工具类（含 WCAG 断言）。
  * <p>
- * <b>不</b>再承载静态颜色常量，所有外观色均应通过 {@link ThemeManager#getCurrent()} 取得，
- * 以支持运行时主题切换。本类仅保留：
+ * <b>不</b>承载静态颜色常量，所有外观色均应通过 {@link ThemeManager#getCurrent()} 取得，
+ * 以支持运行时主题切换。本类含两组 API，<b>稳定性不同</b>：
  * <ul>
- *   <li>{@code primary/success/...} 一组便捷 getter，<b>委托给 ThemeManager</b>（不再持有固定值）</li>
- *   <li>{@link #lerp(Color, Color, float)}、{@link #luminance(Color)}、
+ *   <li><b>已过时</b>：{@code primary/success/...} 这组便捷 getter。它们只是
+ *       {@link ThemeManager#getCurrent()} 的转发，请直接写
+ *       {@code ThemeManager.getCurrent().getPrimary()}；组件内部更推荐用基类的 {@code theme()}。
+ *       保留仅为兼容旧调用方。</li>
+ *   <li><b>推荐使用</b>：{@link #lerp(Color, Color, float)}、{@link #luminance(Color)}、
  *       {@link #assertContrast(Color, Color, String)}、{@link #pickTextColorForBg(Color)}
- *       等与具体主题无关的纯算法工具</li>
+ *       等与具体主题无关的纯算法工具 —— 无替代实现，静态上下文亦可直接调用。</li>
  * </ul>
  * <p>
  * 旧式 {@code ElementTheme.PRIMARY}/{@code SUCCESS}/{@code FONT} 等静态常量字段已移除。
- * 旧引用必须迁移为 {@code ElementTheme.primary()}，或更推荐的
- * {@code ThemeManager.getCurrent().getPrimary()}。
- *
- * @deprecated 直接使用 {@link ThemeManager#getCurrent()}；本类仅保留便捷 getter。
  */
 public final class ElementTheme {
 
     private ElementTheme() {}
 
-    // ==================== 委托给 ThemeManager 的便捷 getter ====================
+    // ============ 便捷 getter（已过时：统一改用 ThemeManager.getCurrent()） ============
 
     /** 主色（委托当前主题）
-     *  @return 当前主题的主色 */
+     *  @return 当前主题的主色
+     *  @deprecated 改用 {@code ThemeManager.getCurrent().getPrimary()}（组件内用 {@code theme()}） */
+    @Deprecated
     public static Color primary()   { return ThemeManager.getCurrent().getPrimary(); }
     /** 成功色
-     *  @return 当前主题的成功色 */
+     *  @return 当前主题的成功色
+     *  @deprecated 改用 {@code ThemeManager.getCurrent().getSuccess()} */
+    @Deprecated
     public static Color success()   { return ThemeManager.getCurrent().getSuccess(); }
     /** 警告色
-     *  @return 当前主题的警告色 */
+     *  @return 当前主题的警告色
+     *  @deprecated 改用 {@code ThemeManager.getCurrent().getWarning()} */
+    @Deprecated
     public static Color warning()   { return ThemeManager.getCurrent().getWarning(); }
     /** 危险色
-     *  @return 当前主题的危险色 */
+     *  @return 当前主题的危险色
+     *  @deprecated 改用 {@code ThemeManager.getCurrent().getDanger()} */
+    @Deprecated
     public static Color danger()    { return ThemeManager.getCurrent().getDanger(); }
     /** 信息色
-     *  @return 当前主题的信息色 */
+     *  @return 当前主题的信息色
+     *  @deprecated 改用 {@code ThemeManager.getCurrent().getInfo()} */
+    @Deprecated
     public static Color info()      { return ThemeManager.getCurrent().getInfo(); }
     /** 主要文本色（Theme.getTextPrimary）
-     *  @return 当前主题的主要文本色 */
+     *  @return 当前主题的主要文本色
+     *  @deprecated 改用 {@code ThemeManager.getCurrent().getTextPrimary()} */
+    @Deprecated
     public static Color textPrimary() { return ThemeManager.getCurrent().getTextPrimary(); }
     /** 常规文本色
-     *  @return 当前主题的常规文本色 */
+     *  @return 当前主题的常规文本色
+     *  @deprecated 改用 {@code ThemeManager.getCurrent().getTextRegular()} */
+    @Deprecated
     public static Color textRegular() { return ThemeManager.getCurrent().getTextRegular(); }
     /** 占位文本色
-     *  @return 当前主题的占位文本色 */
+     *  @return 当前主题的占位文本色
+     *  @deprecated 改用 {@code ThemeManager.getCurrent().getTextPlaceholder()} */
+    @Deprecated
     public static Color textPlaceholder() { return ThemeManager.getCurrent().getTextPlaceholder(); }
     /** 基础边框色
-     *  @return 当前主题的基础边框色 */
+     *  @return 当前主题的基础边框色
+     *  @deprecated 改用 {@code ThemeManager.getCurrent().getBorderBase()} */
+    @Deprecated
     public static Color borderBase() { return ThemeManager.getCurrent().getBorderBase(); }
     /** 空白填充色
-     *  @return 当前主题的空白填充色 */
+     *  @return 当前主题的空白填充色
+     *  @deprecated 改用 {@code ThemeManager.getCurrent().getFillBlank()} */
+    @Deprecated
     public static Color fillBlank() { return ThemeManager.getCurrent().getFillBlank(); }
     /** 基础填充色
-     *  @return 当前主题的基础填充色 */
+     *  @return 当前主题的基础填充色
+     *  @deprecated 改用 {@code ThemeManager.getCurrent().getFillBase()} */
+    @Deprecated
     public static Color fillBase()  { return ThemeManager.getCurrent().getFillBase(); }
     /** 基础圆角半径
-     *  @return 当前主题的基础圆角半径（px） */
+     *  @return 当前主题的基础圆角半径（px）
+     *  @deprecated 改用 {@code ThemeManager.getCurrent().getRadiusBase()} */
+    @Deprecated
     public static int radius()      { return ThemeManager.getCurrent().getRadiusBase(); }
     /** 基础字号
-     *  @return 当前主题的基础字体 */
+     *  @return 当前主题的基础字体
+     *  @deprecated 改用 {@code ThemeManager.getCurrent().getFontBase()} */
+    @Deprecated
     public static Font font()        { return ThemeManager.getCurrent().getFontBase(); }
 
     // ==================== 与主题无关的工具方法 ====================

@@ -1,6 +1,7 @@
 package org.swelement.demo;
 
 import org.swelement.ui.AstRadio;
+import org.swelement.core.theme.ThemeManager;
 
 import javax.swing.*;
 import java.awt.*;
@@ -117,7 +118,7 @@ public class AstRadioDemo {
                         br.setButtonStyle(true);
 
                         // 按钮态尺寸：height=32，width=文字宽+40
-                        FontMetrics fm = br.getFontMetrics(org.swelement.core.ElementTheme.font());
+                        FontMetrics fm = br.getFontMetrics(org.swelement.core.theme.ThemeManager.getCurrent().getFontBase());
                         int expW = fm.stringWidth("选项") + 40;
                         assert br.getPreferredSize().height == 32
                                 : "demo button height, got " + br.getPreferredSize().height;
@@ -143,7 +144,7 @@ public class AstRadioDemo {
                         try { br.paint(gg); } finally { gg.dispose(); }
                         int px = img.getRGB(8, bh / 2);
                         int alpha = (px >>> 24) & 0xFF;
-                        int primRgb = org.swelement.core.ElementTheme.primary().getRGB() & 0xFFFFFF;
+                        int primRgb = org.swelement.core.theme.ThemeManager.getCurrent().getPrimary().getRGB() & 0xFFFFFF;
                         assert alpha == 255 : "demo button bg opaque, alpha=" + alpha;
                         assert (px & 0xFFFFFF) != primRgb
                                 : "demo unselected button must NOT be primary-filled, got "

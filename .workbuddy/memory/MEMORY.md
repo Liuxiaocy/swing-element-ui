@@ -32,7 +32,14 @@
 - 组件命名两套：`Element*` / `Button` 等老组件，与 `Ast*` 新组件（Ast = 对齐 Element Plus 的自绘实现）。
 - 每个组件自带 `selfCheck()` + `main()` 跑断言；`build.bat` 逐个 `java -ea -cp out <类>` 串联，
   目前 run-checks 共 68 项（67 自检 + 文档一致性）。新增功能必须同步加自检。
-- 主题色 / 动效统一走 `org.swelement.core`（`ElementTheme`、`Animator`、`Easing`）。
+- 主题色 / 动效统一走 `org.swelement.core`（`Animator`、`Easing`、`ThemeManager`/`Theme`）。
+  **取色一律 `ThemeManager.getCurrent().getXxx()`**；组件内（`AstAbstractComponent` 子类）直接用基类
+  `theme()`，并且可直接用基类自带的 `lerp()` / `luminance()` / `assertContrast()` / `pickTextColorForBg()`
+  —— 它们与 `ElementTheme` 的同名工具**功能重复**，组件里不需要 `ElementTheme`。
+  `ElementTheme` 的 13 个便捷 getter（`primary()` / `font()` / `textRegular()` …）已**逐个**标 `@Deprecated`；
+  类本身与 4 个纯算法工具（`lerp`/`luminance`/`assertContrast`/`pickTextColorForBg`，无替代实现）**不过时**。
+  2026-09-11 已全库迁移 67 处引用 → 全量 `javac -Xlint:deprecation` **零警告**。新代码不要再调那些 getter。
+  另注：javac 对**同一最外层类内部**使用自家过时成员不报警告（`ElementTheme.selfCheck()` 因此静默）。
 - 对比度要求 WCAG 2.1 AA，用 `ElementTheme.assertContrast` 断言。
   **例外惯例**：Element 标准的「白字彩底」实心态（AstTag 实心、AstBadge 5 色 type）沿用官方配色，
   不对白字断言（5 色配白字仅 2.2~3.1:1）；只对浅底深字（plain 态）断言。

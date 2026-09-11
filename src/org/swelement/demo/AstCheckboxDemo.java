@@ -1,7 +1,7 @@
 package org.swelement.demo;
 
-import org.swelement.core.ElementTheme;
 import org.swelement.ui.AstCheckbox;
+import org.swelement.core.theme.ThemeManager;
 
 import javax.swing.*;
 import java.awt.*;
@@ -113,7 +113,7 @@ public class AstCheckboxDemo {
                         bc.setButtonStyle(true);
 
                         // 按钮态尺寸：height=32，width=文字宽+40
-                        FontMetrics fm = bc.getFontMetrics(ElementTheme.font());
+                        FontMetrics fm = bc.getFontMetrics(ThemeManager.getCurrent().getFontBase());
                         int expW = fm.stringWidth("选项") + 40;
                         assert bc.getPreferredSize().height == 32
                                 : "demo button height, got " + bc.getPreferredSize().height;
@@ -135,7 +135,7 @@ public class AstCheckboxDemo {
                         try { bc.paint(gg); } finally { gg.dispose(); }
                         int px = img.getRGB(8, bh / 2);
                         int alpha = (px >>> 24) & 0xFF;
-                        int primRgb = ElementTheme.primary().getRGB() & 0xFFFFFF;
+                        int primRgb = ThemeManager.getCurrent().getPrimary().getRGB() & 0xFFFFFF;
                         assert alpha == 255 : "demo button bg opaque, alpha=" + alpha;
                         assert (px & 0xFFFFFF) != primRgb
                                 : "demo unselected button must NOT be primary-filled, got "

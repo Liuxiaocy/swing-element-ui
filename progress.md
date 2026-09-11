@@ -54,6 +54,26 @@
   - 沙箱无法跑 `run-checks.bat`（禁 `cmd.exe`、无 `timeout`）→ 新增 `tools/run-checks.py` 等价运行器
     （解析 bat 逐条执行、每条 120s 超时兜底，支持 `--limit N` 冒烟）。
 
+## 阶段 7 — P0-5 主题体系统一收尾（`ElementTheme` 迁移）✅ 完成（2026-09-11）
+- [x] 全库迁移 `ElementTheme.<便捷getter>()`（13 个）→ `ThemeManager.getCurrent().getXxx()`：
+      **10 个文件 / 67 处引用**。组件侧残留很少 —— `AstAbstractComponent` 本就自带
+      `theme()` / `lerp()` / `assertContrast()` / `luminance()` / `pickTextColorForBg()`，
+      ui 侧只需处理 `AstIcon`(12) / `AstCarousel`(5) / `AstCard`(2)，其余在 demo。
+- [x] `ElementTheme` 注解收紧：删除**类级** `@Deprecated`，改标在 13 个便捷 getter 上
+      → `lerp`/`luminance`/`assertContrast`/`pickTextColorForBg` 这 4 个**无替代实现**的纯算法
+      不再被误报（此前类级注解把它们一起报成过时）。
+- [x] 顺带修复该文件的 Javadoc doclint 缺陷：裸 `<`（`contrast < 4.5:1`）被当 HTML 标签导致
+      `javadoc` RC=1、两处无目标的畸形 `{@link}`、以及自相矛盾的迁移说明
+      （原文「`ElementTheme.primary()` 等静态常量已移除…请迁移为 `ElementTheme.primary()`」，
+      核对 `c23f794^` 后确认被删的是**大写**常量，已改正为 `ElementTheme.PRIMARY`）。
+- 验证：全量 `javac -Xlint:deprecation` **零 deprecation 警告**；探针确认
+      `ElementTheme.primary()` 报**方法级**过时（"ElementTheme中的primary()已过时"）、
+      `ElementTheme.lerp(...)` 不再报、`ThemeManager.getCurrent().getPrimary()` 不报；
+      `javadoc -Xdoclint:all` RC=0 且零输出；全量 **70 步自检全绿**；`DocSnippetCheck OK（28 篇）`。
+- **未迁移（有意）**：`docs/superpowers/**` 是历史过程稿（含早已删除的大写常量 `ElementTheme.PRIMARY`），
+  改写等于伪造历史；而 DocSnippetCheck 的校验范围（`docs/components`、`docs/framework`、`README.md`）
+  本就**无**任一过时 getter 引用，无需改动。
+
 ## 备注
 - 真实缺口：新组件 `AstEmpty`/`AstNotification`；缺 Demo 的 8 个；缺文档页的 8 个（见 P5.2）。
 - `AstBreadcrumb`/`AstTabs`/`AstSteps`/`AstCollapse`/`AstTimeline`/`AstInput`/`AstSelect`/`AstTimePicker`/`AstDatePicker`/`AstMenu`/`AstRadio`/`AstCheckbox` 均**已存在且已有 selfCheck**，本次是增强。
