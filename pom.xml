@@ -46,6 +46,10 @@
     <build>
         <!-- 本项目源码直接放在 src/ 下（非 Maven 标准的 src/main/java），显式声明源码根 -->
         <sourceDirectory>src</sourceDirectory>
+        <!-- 编译输出统一到 out/：与 build.bat / run-checks.bat / README 的 `-cp out` 完全一致。
+             否则 IDEA 以 Maven 模块导入时模块输出默认是 target/classes（空目录），
+             运行 Demo 会报「找不到或无法加载主类」。 -->
+        <outputDirectory>${project.basedir}/out</outputDirectory>
         <plugins>
             <!-- 编译：Java 8 字节码 -->
             <plugin>

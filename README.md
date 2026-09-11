@@ -9,6 +9,13 @@ Element UI 风格的 Java Swing 组件库（JDK 8，零依赖）。
 .\run-checks.bat   # 仅跑全部组件自检（含文档-代码一致性校验）
 ```
 
+> **在 IDEA 中运行**：本项目源码根是 `src/`、编译输出是 `out/`，`pom.xml` 已显式声明
+> `sourceDirectory` / `outputDirectory`（与上面命令行的 `-cp out` 一致）。
+> 首次打开或改过 `pom.xml` 后，点 **Maven 面板 → Reload All Maven Projects**（或右上角刷新图标），
+> 再 `Build → Rebuild Project`，然后对 Demo 的 `main` 右键 Run。
+> 若报「找不到或无法加载主类」，通常是 IDEA 的模块输出还停在 `target/classes`（空目录）——
+> Reload Maven 项目即可恢复为 `out/`。
+
 ## 运行 Demo
 
 ```
