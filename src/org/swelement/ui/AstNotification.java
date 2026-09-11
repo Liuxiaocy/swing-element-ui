@@ -234,6 +234,29 @@ public class AstNotification {
         return new Point(x, y);
     }
 
+    /** 在离屏图里找「类型色墨迹」的包围盒 {minX, minY, maxX, maxY}；一个像素都没有则返回 null。
+     *  只扫左侧 120px（图标在那儿），避免把右上角的关闭 × 也算进来。 */
+    private static int[] typeColorInkBox(BufferedImage img, int w, int h, Color c) {
+        int cr = c.getRed(), cg = c.getGreen(), cb = c.getBlue();
+        int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, maxX = -1, maxY = -1;
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < Math.min(w, 120); x++) {
+                int rgb = img.getRGB(x, y);
+                if ((rgb >>> 24 & 0xFF) < 160) continue;   // 半透明/未绘制区域不算
+                int d = Math.abs(((rgb >> 16) & 0xFF) - cr)
+                      + Math.abs(((rgb >> 8) & 0xFF) - cg)
+                      + Math.abs((rgb & 0xFF) - cb);
+                if (d <= 90) {                              // 90 已能把文字灰(≈147)与白底(≈410)排除
+                    if (x < minX) minX = x;
+                    if (y < minY) minY = y;
+                    if (x > maxX) maxX = x;
+                    if (y > maxY) maxY = y;
+                }
+            }
+        }
+        return maxX < 0 ? null : new int[] {minX, minY, maxX, maxY};
+    }
+
     private static Rectangle screenOf(Window owner) {
         GraphicsConfiguration gc = owner.getGraphicsConfiguration();
         if (gc != null) return gc.getBounds();
@@ -249,6 +272,12 @@ public class AstNotification {
         Runnable onClose;
         private boolean hoverClose;
         private Rectangle closeRect;
+        /** 卡片内边距：图标 / 标题 / 描述统一以此为左边距与上边距。 */
+        static final int PAD = 16;
+        /** 左侧类型图标尺寸。 */
+        static final int ICON_SIZE = 20;
+        /** 图标与文字的水平间距。 */
+        static final int ICON_GAP = 8;
 
         NotificationCard(NotificationType t, Position pos, String title, String message) {
             this.type = t; this.pos = pos; this.title = title; this.message = message;
@@ -278,12 +307,12 @@ public class AstNotification {
 
         @Override public Dimension getPreferredSize() {
             int w = 340;
-            int h = 16 + 22; // padding + title line
+            int h = PAD + 22; // padding + title line
             if (message != null && !message.isEmpty()) {
                 int lines = (message.length() + 27) / 28;
                 h += 8 + lines * 18;
             }
-            h += 16;
+            h += PAD;
             return new Dimension(w, h);
         }
         @Override public Dimension getMinimumSize() { return new Dimension(280, 64); }
@@ -307,18 +336,28 @@ public class AstNotification {
             g2.setColor(bg); g2.fill(rect);
             g2.setColor(border); g2.setStroke(new BasicStroke(1f)); g2.draw(rect);
 
-            // 左侧类型圆点图标
-            int iconX = 16, iconY = 16, iconS = 20;
-            AstIcon.paintIcon(g2, iconTypeFor(type), colorFor(type), iconS, 0f);
+            // 标题字体先算出来：图标要与标题行垂直居中，标题文字紧随图标右侧
+            Font tf = theme().getFontBase().deriveFont(Font.BOLD, 15f);
+            FontMetrics tfm = g2.getFontMetrics(tf);
+            int tx = PAD + ICON_SIZE + ICON_GAP;
+            int ty = PAD + tfm.getAscent();
+
+            // 左侧类型图标
+            // 注意：AstIcon.paintIcon 的坐标原点就是「图标左上角」，它**不会**自己定位 ——
+            // 必须先把画布平移到 (PAD, iconY)。早先这里只算了 iconX/iconY 却没用上，
+            // 结果图标被画在卡片 (0,0)，也就是紧贴左上角边缘。
+            int iconY = Math.max(PAD, PAD + (tfm.getHeight() - ICON_SIZE) / 2);
+            Color typeC = colorFor(type);
+            Graphics2D ig = (Graphics2D) g2.create();
+            ig.translate(PAD, iconY);
+            AstIcon.paintIcon(ig, iconTypeFor(type),
+                    new Color(typeC.getRed(), typeC.getGreen(), typeC.getBlue(), a), ICON_SIZE, 0f);
+            ig.dispose();
 
             // 标题
             assertContrast(theme().getTextPrimary(), Color.WHITE, "AstNotification title");
             g2.setColor(new Color(theme().getTextPrimary().getRed(), theme().getTextPrimary().getGreen(), theme().getTextPrimary().getBlue(), a));
-            Font tf = theme().getFontBase().deriveFont(Font.BOLD, 15f);
             g2.setFont(tf);
-            FontMetrics tfm = g2.getFontMetrics(tf);
-            int tx = iconX + iconS + 8;
-            int ty = 16 + tfm.getAscent();
             g2.drawString(title != null ? title : "", tx, ty);
 
             // 描述
@@ -443,6 +482,18 @@ public class AstNotification {
                 e0.popup.setBounds(oldB);
                 int px = img.getRGB(sz.width / 2, sz.height / 2);
                 assert (px >>> 24 & 0xFF) > 120 : "notification bg opaque; alpha=" + (px >>> 24 & 0xFF);
+
+                // (3b) 图标位置：不得贴在卡片左上角 —— 墨迹必须整体落在内边距之内
+                // （AstIcon.paintIcon 的坐标原点就是图标左上角，忘记平移画布会画到 (0,0)）
+                int[] ink = typeColorInkBox(img, sz.width, sz.height,
+                        e0.card.colorFor(NotificationType.SUCCESS));
+                assert ink != null : "卡片里找不到类型色墨迹（图标可能根本没画出来）";
+                assert ink[0] >= 12
+                        : "图标左边距应 ≥12px，不得紧贴容器左边缘，实际 x=" + ink[0];
+                assert ink[1] >= 12
+                        : "图标上边距应 ≥12px，不得紧贴容器上边缘，实际 y=" + ink[1];
+                assert ink[2] <= 60 && ink[3] <= 60
+                        : "图标应留在卡片左上区域内，实际右下角=(" + ink[2] + "," + ink[3] + ")";
 
                 // (4) 第二条：验证堆叠位置仍在屏幕上（旧实现在小窗口里会被压到不可见）
                 AstNotification.show(jf, NotificationType.INFO, "提示", "第二条通知", 800);
