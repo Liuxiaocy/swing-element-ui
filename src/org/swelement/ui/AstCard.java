@@ -14,10 +14,16 @@ public class AstCard extends AstDisplayComponent {
     /** 阴影模式（Element UI Card 的 shadow 属性）。 */
     public enum Shadow { ALWAYS, HOVER, NEVER }
 
+    /** 内容区相邻组件之间的默认间距（px）。 */
+    public static final int DEFAULT_CONTENT_GAP = 12;
+
     private final String title;
     private final boolean bordered;
     private Shadow shadow = Shadow.HOVER;
     private JComponent content;
+    /** {@link #setContent(JComponent...)} 的入参，contentGap 变化时据此重建纵向堆叠。 */
+    private JComponent[] contentParts;
+    private int contentGap = DEFAULT_CONTENT_GAP;
     private final JPanel headerActions;
 
     @Override
@@ -64,9 +70,67 @@ public class AstCard extends AstDisplayComponent {
 
     public void setContent(JComponent c) {
         if (c == null) throw new IllegalArgumentException("content must not be null");
+        // 单参形式表示"内容由调用方完全接管"，清掉多参形态的记忆
+        contentParts = null;
+        installContent(c);
+    }
+
+    /** 只换内容组件，不动 contentParts（多参 setContent 内部重建时使用）。 */
+    private void installContent(JComponent c) {
         if (content != null) remove(content);
         content = c; add(c); revalidate();
     }
+
+    /**
+     * 一次性放入多个内容组件，按纵向排列并在相邻组件之间插入 {@link #getContentGap()} 间距。
+     * <p>
+     * 直接放一个自建 {@code BoxLayout} 面板时，面板内的子组件彼此是**紧贴**的（没有间距），
+     * 视觉上会黏在一起。本重载把"间距"交给卡片统一管理，避免每个调用点自己写
+     * {@code Box.createVerticalStrut}。需要完全自定义布局时仍用 {@link #setContent(JComponent)}。
+     * <p>
+     * 单参调用 {@code setContent(c)} 解析到 {@link #setContent(JComponent)}（不额外包一层容器），
+     * 行为与历史版本一致。
+     *
+     * @param parts 依次纵向排列的内容组件，均不能为 null，至少一个
+     * @throws IllegalArgumentException parts 为空或含 null 元素
+     */
+    public void setContent(JComponent... parts) {
+        if (parts == null || parts.length == 0) {
+            throw new IllegalArgumentException("parts must not be empty");
+        }
+        for (JComponent p : parts) {
+            if (p == null) throw new IllegalArgumentException("content component must not be null");
+        }
+        contentParts = parts.clone();
+        installContent(buildContentStack(contentParts));
+    }
+
+    /** 按当前 contentGap 把多个组件纵向堆叠为一个透明容器。 */
+    private JComponent buildContentStack(JComponent[] parts) {
+        JPanel stack = new JPanel();
+        stack.setLayout(new BoxLayout(stack, BoxLayout.Y_AXIS));
+        stack.setOpaque(false);
+        for (int i = 0; i < parts.length; i++) {
+            if (i > 0 && contentGap > 0) stack.add(Box.createVerticalStrut(contentGap));
+            stack.add(parts[i]);
+        }
+        return stack;
+    }
+
+    /** 内容区相邻组件的间距（px，默认 {@value #DEFAULT_CONTENT_GAP}），仅对多参 setContent 生效。 */
+    public void setContentGap(int gap) {
+        if (gap < 0) throw new IllegalArgumentException("contentGap must be >= 0");
+        if (this.contentGap == gap) return;
+        this.contentGap = gap;
+        if (contentParts != null) installContent(buildContentStack(contentParts));
+        revalidate();
+        repaint();
+    }
+
+    public int getContentGap() { return contentGap; }
+
+    /** 当前内容区容器（多参 setContent 时是内部堆叠容器，单参时即传入组件本身）。 */
+    public JComponent getContentContainer() { return content; }
 
     public void addHeaderAction(JComponent c) {
         if (c == null) throw new IllegalArgumentException("header action must not be null");
@@ -265,6 +329,43 @@ public class AstCard extends AstDisplayComponent {
                     : "无头卡片 y=48 处不应有分隔线, got " + Integer.toHexString(line);
             }});
         } catch (Throwable t) { throw new RuntimeException(t); }
+        // ---- 内容区间距（多参 setContent）：相邻组件必须被显式间距分开 ----
+        AstCard gapCard = new AstCard("间距");
+        JLabel ga = new JLabel("A"), gb = new JLabel("B");
+        gapCard.setContent(ga, gb);
+        assert gapCard.getContentGap() == AstCard.DEFAULT_CONTENT_GAP
+                : "默认内容间距应为 " + AstCard.DEFAULT_CONTENT_GAP + "，实际 " + gapCard.getContentGap();
+        JComponent stack = gapCard.getContentContainer();
+        assert stack != ga && stack != gb : "多参 setContent 应包一层堆叠容器";
+        assert stack.getComponentCount() == 3
+                : "两个组件 + 一个间距组件 = 3，实际 " + stack.getComponentCount();
+        assert stack.getComponent(0) == ga && stack.getComponent(2) == gb : "内容组件顺序应保持不变";
+        assert ((JComponent) stack.getComponent(1)).getPreferredSize().height == AstCard.DEFAULT_CONTENT_GAP
+                : "间距组件高度应为 " + AstCard.DEFAULT_CONTENT_GAP + "，实际 "
+                  + ((JComponent) stack.getComponent(1)).getPreferredSize().height;
+        gapCard.setContentGap(20);
+        assert gapCard.getContentContainer().getComponentCount() == 3
+                && ((JComponent) gapCard.getContentContainer().getComponent(1)).getPreferredSize().height == 20
+                : "setContentGap 应就地重建间距，实际 count="
+                  + gapCard.getContentContainer().getComponentCount() + " gap="
+                  + ((JComponent) gapCard.getContentContainer().getComponent(1)).getPreferredSize().height;
+        gapCard.setContentGap(0);
+        assert gapCard.getContentContainer().getComponentCount() == 2 : "gap=0 时不应再插入间距组件";
+        boolean threwGap = false;
+        try { gapCard.setContentGap(-1); } catch (IllegalArgumentException e) { threwGap = true; }
+        assert threwGap : "setContentGap(-1) 应抛 IllegalArgumentException";
+        threwGap = false;
+        try { gapCard.setContent(new JComponent[]{ga, null}); } catch (IllegalArgumentException e) { threwGap = true; }
+        assert threwGap : "setContent 含 null 元素应抛 IllegalArgumentException";
+        threwGap = false;
+        try { gapCard.setContent(new JComponent[0]); } catch (IllegalArgumentException e) { threwGap = true; }
+        assert threwGap : "setContent() 空数组应抛 IllegalArgumentException";
+        // 单参 setContent 行为不回退：不额外包容器
+        AstCard singleCard = new AstCard("单参");
+        JPanel sp = new JPanel();
+        singleCard.setContent(sp);
+        assert singleCard.getContentContainer() == sp : "单参 setContent 不应被包装";
+
         System.out.println("AstCard self-check OK");
     }
     public static void main(String[] args) {

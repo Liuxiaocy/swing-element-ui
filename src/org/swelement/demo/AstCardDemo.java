@@ -195,24 +195,19 @@ public class AstCardDemo {
 
         // 1) 图片卡片（AstAvatar 大图 + 标题 + 描述 + 操作）
         AstCard pic = new AstCard("图片卡片", true, AstCard.Shadow.HOVER);
-        JPanel picBody = new JPanel();
-        picBody.setLayout(new BoxLayout(picBody, BoxLayout.Y_AXIS));
-        picBody.setOpaque(false);
         AstAvatar cover = new AstAvatar('山', AstAvatar.SIZE_LARGE, AstAvatar.CIRCLE);
         cover.setPreferredSize(new Dimension(120, 120));
         JPanel coverWrap = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 4));
         coverWrap.setOpaque(false);
         coverWrap.add(cover);
-        picBody.add(coverWrap);
         JLabel picTitle = new JLabel("西湖十景", SwingConstants.CENTER);
         picTitle.setFont(picTitle.getFont().deriveFont(Font.BOLD, 15f));
         picTitle.setAlignmentX(Component.CENTER_ALIGNMENT);
-        picBody.add(picTitle);
         JLabel picDesc = new JLabel("欲把西湖比西子，淡妆浓抹总相宜");
         picDesc.setForeground(new Color(0x909399));
         picDesc.setAlignmentX(Component.CENTER_ALIGNMENT);
-        picBody.add(picDesc);
-        pic.setContent(picBody);
+        // 多参 setContent：三个子件由卡片统一排列并加默认间距（12px），不会再互相紧贴
+        pic.setContent(coverWrap, picTitle, picDesc);
         pic.addHeaderAction(new AstButton("收藏", AstButton.PRIMARY, false));
         row.add(wrapFixed(pic, 280, 300));
 
@@ -241,23 +236,16 @@ public class AstCardDemo {
             {"98%", "好评率", "↑ 1.2%", "0x67C23A"}};
         for (String[] d : data) {
             AstCard sc = new AstCard("", false, AstCard.Shadow.HOVER);
-            JPanel sb = new JPanel();
-            sb.setLayout(new BoxLayout(sb, BoxLayout.Y_AXIS));
-            sb.setOpaque(false);
+            // 统计卡：大数字 / 标签 / 趋势三件由卡片统一排列，卡内更紧凑故用 6px 间距
             JLabel num = new JLabel(d[0]);
             num.setFont(num.getFont().deriveFont(Font.BOLD, 26f));
             num.setForeground(new Color(0x303133));
-            num.setAlignmentX(Component.CENTER_ALIGNMENT);
-            sb.add(num);
             JLabel lb = new JLabel(d[1]);
             lb.setForeground(new Color(0x909399));
-            lb.setAlignmentX(Component.CENTER_ALIGNMENT);
-            sb.add(lb);
             JLabel trend = new JLabel(d[2]);
             trend.setForeground(new Color(Integer.decode(d[3])));
-            trend.setAlignmentX(Component.CENTER_ALIGNMENT);
-            sb.add(trend);
-            sc.setContent(sb);
+            sc.setContentGap(6);
+            sc.setContent(num, lb, trend);
             stats.add(wrapFixed(sc, 170, 180));
         }
         row.add(stats);

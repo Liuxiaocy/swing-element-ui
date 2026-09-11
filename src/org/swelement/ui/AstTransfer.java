@@ -69,6 +69,15 @@ public class AstTransfer extends AstContainerComponent {
     private int rowH = 28;
     private Font cellFont;
 
+    // --- 布局常量 ---
+    /** 与构造器里 {@code new BorderLayout(8, 0)} 的 hgap 一致。 */
+    private static final int GAP_H = 8;
+    private static final int SIDE_PANEL_W = 220;
+    private static final int MIN_SIDE_PANEL_W = 180;
+    /** 转移按钮左右至少留白，保证文字不贴按钮边缘。 */
+    private static final int BTN_MARGIN_H = 10;
+    private static final int MIN_BUTTON_W = 48;
+
     // --- F4: 自定义文案与空态 ---
     private String leftTitle = "列表";
     private String rightTitle = "已选";
@@ -183,7 +192,7 @@ public class AstTransfer extends AstContainerComponent {
     private JComponent buildRightPanel() {
         JPanel p = new JPanel(new BorderLayout());
         p.setOpaque(false);
-        p.setPreferredSize(new Dimension(220, 240));
+        p.setPreferredSize(new Dimension(SIDE_PANEL_W, 240));
         JPanel top = new JPanel(); top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS)); top.setOpaque(false);
         top.add(makeHeader(rightTitle, false));
         rightSearch = new JTextField();
@@ -324,12 +333,18 @@ public class AstTransfer extends AstContainerComponent {
     public String getEmptyText() { return emptyText; }
 
     /**
-     * 同步按钮上限尺寸：AstButton 覆写了 getPreferredSize（按文案自算，外部 setPreferredSize 无效），
-     * 而中间的 BoxLayout 按 maximumSize 夹紧，所以长文案必须同步放宽上限，否则会被压窄截断。
+     * 把按钮的上下限都钉到「文案自算宽度」。
+     * <p>
+     * {@code AstButton} 覆写了 {@code getPreferredSize()}（按文案自算，外部 setPreferredSize 无效），
+     * 而中列是 {@code BoxLayout.Y_AXIS}：容器宽度不足时 BoxLayout 会把子件从 preferred **压向
+     * minimum**（不只是夹到 maximum），实测「添加 / 移除」被压到 34px、文字截断。
+     * 因此 maximum 与 minimum 都要同步放宽 —— 只放宽 maximum 挡不住收缩。
      */
     private void sizeButton(AstButton b, String text) {
         Dimension p = b.getPreferredSize();
-        b.setMaximumSize(new Dimension(Math.max(48, p.width), p.height));
+        Dimension d = new Dimension(Math.max(MIN_BUTTON_W, p.width), p.height);
+        b.setMaximumSize(d);
+        b.setMinimumSize(d);
     }
 
     private void moveRight() {
@@ -378,9 +393,29 @@ public class AstTransfer extends AstContainerComponent {
 
     @Override public Dimension getPreferredSize() {
         int h = 260 + (rowH - 28) * 8; // 基准 260，随档位行高线性缩放
-        return new Dimension(520, h);
+        return new Dimension(2 * SIDE_PANEL_W + 2 * GAP_H + centerColumnWidth(), h);
     }
-    @Override public Dimension getMinimumSize() { return new Dimension(420, 200); }
+
+    @Override public Dimension getMinimumSize() {
+        // 左右面板可压缩到 180，中列必须保住按钮所需宽度（否则文案被夹断）
+        return new Dimension(2 * MIN_SIDE_PANEL_W + 2 * GAP_H + centerColumnWidth(), 200);
+    }
+
+    /**
+     * 由「中间两个转移按钮实际需要多宽」反推整体宽度的中列，而不是把总宽写死。
+     * <p>
+     * 历史问题：总宽写死 520，中列只剩 {@code 520-220-220-2*8 = 64}px；
+     * {@code AstButton} 覆写了 {@code getPreferredSize()}（按文案自算），但 BoxLayout 会用
+     * **容器宽度**把子件夹窄 —— 于是「添加 / 移除」这类中文文案按钮被压到 64px，
+     * 文字紧贴边缘甚至截断。只放宽 maximumSize 不够，必须让容器本身够宽。
+     */
+    public int centerColumnWidth() {
+        int w = MIN_BUTTON_W;
+        for (AstButton b : new AstButton[]{ toRightBtn, toLeftBtn }) {
+            if (b != null) w = Math.max(w, b.getPreferredSize().width + 2 * BTN_MARGIN_H);
+        }
+        return w;
+    }
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
     // --- 尺寸档位（对齐 Element UI）---
@@ -601,6 +636,24 @@ public class AstTransfer extends AstContainerComponent {
         // 核心：上限不得小于 AstButton 自算的宽度，否则 BoxLayout 会夹紧导致文案截断
         assert wLong >= tf4.toRightBtn.getPreferredSize().width
             : "按钮上限 " + wLong + " 小于自算宽度 " + tf4.toRightBtn.getPreferredSize().width + "，文案会被截断";
+
+        // 中列宽度必须由按钮文案反推：只放宽 maximumSize 不够，容器本身也得够宽
+        // （历史问题：总宽写死 520 → 中列 520-220-220-16 = 64px，中文按钮被夹到 64px → 文字贴边/截断）
+        int needBtn = Math.max(tf4.toRightBtn.getPreferredSize().width, tf4.toLeftBtn.getPreferredSize().width);
+        assert tf4.centerColumnWidth() >= needBtn + 2 * BTN_MARGIN_H
+            : "中列宽 " + tf4.centerColumnWidth() + " 不足：按钮需 " + needBtn + "px + 两侧留白 " + (2 * BTN_MARGIN_H);
+        assert tf4.getPreferredSize().width >= 2 * SIDE_PANEL_W + 2 * GAP_H + tf4.centerColumnWidth()
+            : "首选宽度未把中列所需宽度算进去，实际 " + tf4.getPreferredSize().width;
+        // 布局级：按自身首选尺寸铺开后，按钮实际宽度不得小于文案所需宽度
+        AstTransfer tl = new AstTransfer(data);
+        tl.setButtonTexts("添加", "移除");
+        tl.setSize(tl.getPreferredSize());
+        layoutAll(tl);
+        for (AstButton b : new AstButton[]{ tl.toRightBtn, tl.toLeftBtn }) {
+            assert b.getWidth() >= b.getPreferredSize().width
+                : "转移按钮被夹窄：实际宽 " + b.getWidth() + " < 文案所需 " + b.getPreferredSize().width
+                  + "，文字会贴边/截断（按钮文案=\"" + b.getText() + "\"）";
+        }
         threw = false;
         try { tf4.setButtonTexts(null, "x"); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "null 右移文案应抛异常";

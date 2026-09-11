@@ -30,7 +30,7 @@ dp.clear();
 
 ## 区间模式（日期范围选择）
 
-开启区间模式后，触发框显示 `start ~ end`（未选侧显示 placeholder），弹层左右并排两块日历面板（左=起始月，右=起始月+1），各自可独立翻月。
+开启区间模式后，触发框显示 `start  至  end`（**「至」两侧各留两个空格**，把两个日期明显拉开；未选侧显示 placeholder）。表单值仍用机器格式 `start~end`（ASCII 波浪号）——**汉字「至」只用于展示**。弹层左右并排两块日历面板（左=起始月，右=起始月+1），各自可独立翻月。
 
 **选取为「点击-点击」式**：第一次点击设 start，第二次点击设 end（若 end 早于 start 会自动交换保证 start≤end），两者都选后再点开启新一轮。
 
@@ -44,9 +44,11 @@ rp.setDateRange(LocalDate.of(2026, 8, 5), LocalDate.of(2026, 8, 20));  // end<st
 LocalDate[] range = rp.getDateRange();            // {2026-08-05, 2026-08-20}
 boolean isRange = rp.isRangeMode();
 
-// 区间表单值形如 "start~end"，仅选了 start 时为 "start~"
+// 区间表单值恒为机器格式 "start~end"（仅选了 start 时为 "start~"）
 String rv = rp.getFormValue();                    // "2026-08-05~2026-08-20"
 rp.setFormValue("2026-08-01~2026-08-10");
+// setFormValue 同时兼容显示态文案（含「至」与两侧空白）
+rp.setFormValue("2026-08-01  至  2026-08-10");
 ```
 
 区间模式下 `getDate()` 不可用（抛 `IllegalStateException`），请改用 `getDateRange()`；非区间模式下调用 `getDateRange()` 同样抛 `IllegalStateException`。`setDateRange` 传入 null 抛 `IllegalArgumentException`。
@@ -58,8 +60,16 @@ rp.setFormValue("2026-08-01~2026-08-10");
 - **端点**（start / end）：实心 PRIMARY 底 + 白字（Element 标准配色，跳过 AA 对比度断言）。
 - **区间内部**：浅 PRIMARY 底纹 `lerp(WHITE, PRIMARY, 0.10)` + 深色文字（`TEXT_PRIMARY`，做 WCAG 2.1 AA 断言）。
 - **今日**：仅描一圈 PRIMARY 边框，不填充。
+- **悬停格**：浅 PRIMARY 底纹 `lerp(WHITE, PRIMARY, 0.12)` 淡入 + `TEXT_PRIMARY` 文字（做 WCAG 2.1 AA 断言）。
 
 其他月份日期与 disable 态使用静音灰（WCAG inactive 豁免，不做 AA 断言）。
+
+## 悬停动画
+
+- **触发框**：悬停时描边由 `BORDER_BASE` 淡入到 `PRIMARY`（`"boxHover"` 通道，180ms）；静止态**没有**描边，观感与历史版本一致。
+  实现上覆写 `paint`（而不是 `paintComponent`）把它画在触发框**之上** —— 子组件先于 `paintChildren` 绘制，画在 `paintComponent` 里会被完全盖住。
+- **日历格**：见上「悬停格」（`"dayHover"` 通道，120ms）。
+  日历面板会被弹层 reparent，**不在** `AstDatePicker` 的组件树内，因此它持有**自己的** `AnimationManager`（owner = 面板本身）；否则动画 tick 只会重绘外层组件，日历不会刷新。
 
 ## AstDatePicker 属性
 

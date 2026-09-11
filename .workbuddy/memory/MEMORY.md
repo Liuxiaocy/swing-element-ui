@@ -50,7 +50,10 @@
 - 尺寸档位 API 约定：`public static final int SIZE_LARGE=0, SIZE_DEFAULT=1, SIZE_SMALL=2` +
   `setSize(int tier)` / `getSizeTier()`（`JComponent` 无单参 `setSize`，不冲突）。
 - **AstButton 覆写了 `getPreferredSize()`**（按文案自算），外部 `setPreferredSize` 无效；
-  放在 BoxLayout 里时由 **maximumSize** 决定宽度，长文案必须同步放宽 maximum，否则被夹紧截断。
+  **放在 `BoxLayout` 里时 maximum 与 minimum 都要同步放宽**：容器宽度不足时 BoxLayout 会把子件
+  从 preferred **压向 minimum**（不只是夹到 maximum）。只放宽 maximum 挡不住收缩 ——
+  2026-09-11 `AstTransfer` 实测「添加 / 移除」被压到 34px（文案需 68px）而截断；
+  更根本的做法是让**容器**够宽（`AstTransfer` 改为由 `centerColumnWidth()` 反推整体首选宽）。
 - Java 8 语法限制：非 static 内部类不能声明 `static` 方法；`BiFunction` 要 3 个类型参数
   （只用一个入参时用 `Function`）。
 - **便利构造器的「重复建项」坑**：`AstTabs(String[] tabTitles, int initialIndex)` 之类的便利构造器
@@ -83,6 +86,16 @@
 - **高度随动画变化时，`revalidate()` 必须挂在"一定会被绘制"的组件上**：高度为 0 的组件不会被绘制，
   挂在它上面的 revalidate 永不触发（AstCollapse 收起态内容区高 0 → 从收起开始展开会长不高）。
   写法：`paintComponent` 里比较「上次已据其布局的进度 != 当前进度」，用 `!=` 守卫保证终态 1f/0f 也触发一次。
+- **`setPreferredSize()` 不会触发布局**：组件在 `paintComponent` 里按动画进度改自己的 `setPreferredSize`
+  时必须**同时** `revalidate()`，否则父容器（BorderLayout 的 SOUTH 等）行高恒为 0 ——
+  表现为「内容不显示，手动拉窗口后才出现」（2026-09-11 `AstForm` 校验红字）。
+  加进度守卫（`laidOutXxxProgress`）避免每帧重排。
+- **动画的 repaint 目标是 `AnimationManager` 的 owner**：`AnimationManager(owner)` 只在 tick 时
+  `owner.repaint()`。被**弹层 reparent** 的组件（如 `AstDatePicker` 的 `CalendarPanel` 挂在
+  弹层内容里，不在外层组件树中）若复用外层组件的 `anim`，动画 tick 只会重绘外层、自己不会刷新
+  → 必须**自持**一个 `AnimationManager(this)`（短一次性动画的定时器会自行结束，无需手动 dispose）。
+- **画在子组件之上的装饰要覆写 `paint`，不能写 `paintComponent`**：`paintComponent` 先于
+  `paintChildren` 执行，会被子组件完全盖住（`AstDatePicker` 的 hover 描边必须落在触发框之上）。
 
 ## 表格（AstTable / AstTableColumn / AstTableModel）
 
@@ -108,9 +121,7 @@
   ② `{@link}` **不带目标**是畸形标记（doclint 不报，但 IDE 会标）。
   注意「完全没写 javadoc」**不算** doclint 错误；只有「已有 javadoc 但缺 `@param`/`@return`」才报。
 
-### 自检跑 batch 的两个坑
-
-1. **Swing Timer / Animator 未 stop 会让自检 JVM 不退出**（AWT 事件线程非 daemon），表现为批量自检永久卡住。
+### 自检跑 batch 的两个坑1. **Swing Timer / Animator 未 stop 会让自检 JVM 不退出**（AWT 事件线程非 daemon），表现为批量自检永久卡住。
    自检里凡调用过 `setCount` / `setSpinEnabled` 等会启动动画的 API，渲染完必须显式 `stop()`。
    批量跑时给每条加 `timeout 120` 兜底，否则一个卡死就堵住整批。
    **补充（P4.1）**：组件自身的 `anim`（`AnimationManager`）字段是 `protected`，**Demo 类（另一包 `org.swelement.demo`）访问不到**，
@@ -134,6 +145,17 @@
   `\`→`/` 后 `shlex.split(posix=True)` 去掉 exe 路径引号），逐条 `subprocess.run(timeout=120)`
   并汇总 PASS/FAIL —— 比纯 sh 循环稳（逐条超时兜底，不会一个卡死堵住整批）。
   正斜杠替换必须在 shlex 之前（否则 posix shlex 会吃掉 `tools\X.java` 的反斜杠）。
+
+## 编辑工具坑（重要）
+
+- **同一条消息里对同一个文件发两个 Edit 会竞态丢失**：两次编辑各读一次、各写一次，
+  后写的那次覆盖前写的那次 → **第一个编辑被静默丢掉**（返回仍是 "Successfully edited"）。
+  2026-09-11 在 `AstDatePicker` 上连丢 4 处编辑（import、方法体、selfCheck 断言块），
+  编译报「找不到符号」才发现。
+  **规矩：同一文件的多次修改必须串行（一次消息只发一个 Edit）**；
+  或把相邻改动合并成一次 Edit。
+  **写完一批编辑后先做一次「标记串存在性核对」再编译**（脚本 grep 关键标识符），比看编译错误快得多。
+- 文件偶尔会 EBUSY（被 IDE 等占用），重试即可。
 
 ## Git 工作流
 

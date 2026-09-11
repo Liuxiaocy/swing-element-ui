@@ -1,6 +1,8 @@
 package org.swelement.ui;
 
 import org.swelement.core.AnimatedPopup;
+import org.swelement.core.AnimationManager;
+import org.swelement.core.Easing;
 import org.swelement.framework.AstAbstractComponent;
 
 import javax.swing.*;
@@ -26,11 +28,15 @@ import java.util.function.Consumer;
  *   LocalDate[] range = rp.getDateRange();                                 // {start, end}
  *
  * 设计：
- *  - 触发框：AstButton 风格，显示 YYYY-MM-DD（区间模式显示 "start ~ end"，未选侧显示 placeholder）。
+ *  - 触发框：AstButton 风格，显示 YYYY-MM-DD（区间模式显示 "start  至  end"，未选侧显示 placeholder）。
+ *    悬停时触发框描边由 BORDER_BASE 淡入到 PRIMARY（"boxHover" 通道，180ms），与 AstInput 的 hover 观感一致。
  *  - 弹层：单值模式一块日历面板；区间模式左右并排两块（左=起始月，右=起始月+1），各自独立翻月。
+ *    日期格（日历面板）有独立 hover 反馈：悬停格淡入浅 PRIMARY 底纹（"dayHover" 通道，120ms）。
  *  - 区间选取：点击-点击——第一次点设 start，第二次点设 end（end<start 自动交换），两者都选后再点开启新一轮。
  *    联动高亮：start/end 实心 PRIMARY 底白字；两者之间的日期浅 PRIMARY 底纹（TEXT_PRIMARY 文字，做 AA 断言）；
  *    未选 end 时悬浮某天预览 [start, hover] 区间。禁用项/其他月份用静音灰（豁免对比度）。
+ *  - 表单值契约：{@link #getFormValue()} 始终用机器格式 "start~end"（ASCII 波浪号），
+ *    仅**显示**用「至」；{@link #setFormValue(String)} 同时兼容 "~" 与「至」两种分隔符。
  */
 public class AstDatePicker extends AstAbstractComponent implements FormValueProvider, FormInvalidMarker {
     private LocalDate selectedDate;
@@ -60,6 +66,15 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
     private static final int HEADER_H = 40;
     private static final int WEEKDAY_H = 28;
 
+    /** 触发框 hover 描边动画通道名。 */
+    private static final String BOX_HOVER = "boxHover";
+    /** 日历格 hover 底纹动画通道名（由各 CalendarPanel 自己的 AnimationManager 持有）。 */
+    private static final String DAY_HOVER = "dayHover";
+    /** 区间**显示**分隔符（两侧留空以拉开两个日期的视觉距离）。 */
+    private static final String RANGE_SEP_DISPLAY = "  至  ";
+    /** 区间**表单值**分隔符，始终用 ASCII 波浪号，保证机器可解析。 */
+    private static final String RANGE_SEP_VALUE = "~";
+
     /** 默认构造为一个未选中的空日期选择器（表单场景下不应默认填充为今天）。 */
     public AstDatePicker() { this(null); }
 
@@ -75,14 +90,56 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         this.calendarPanel = new CalendarPanel(initial);
         AnimatedPopup.registerGlobal(popup, AnimatedPopup.PopupLayer.POPUP);
         this.invoker.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { toggle(); }});
+        // 触发框 hover：描边 BORDER_BASE → PRIMARY 淡入淡出（"boxHover" 通道）。
+        // 监听器只装在 invoker 上：invoker 铺满整个组件（BorderLayout.CENTER），
+        // 若同时挂在 this 上，指针「父→子」移动会先收到 mouseExited 再收到 mouseEntered 造成闪烁。
+        this.invoker.addMouseListener(new MouseAdapter() {
+            @Override public void mouseEntered(MouseEvent e) { boxHover(true); }
+            @Override public void mouseExited(MouseEvent e)  { boxHover(false); }
+        });
         setLayout(new BorderLayout());
         add(invoker, BorderLayout.CENTER);
         applyTier();
     }
 
+    /** 驱动触发框 hover 动画（只影响描边可见度，不参与布局）。 */
+    private void boxHover(boolean on) {
+        float cur = anim.getProgress(BOX_HOVER);
+        float target = on && isEnabled() ? 1f : 0f;
+        if (cur == target) return;
+        anim.go(BOX_HOVER, cur, target);
+    }
+
+    /** 触发框 hover 描边进度 [0,1]；0 = 完全无描边，静止态观感与历史版本一致。 */
+    float boxHoverProgress() { return anim.getProgress(BOX_HOVER); }
+
+    /**
+     * 触发框 hover 描边：必须画在子组件（invoker）**之上**，所以覆写 {@code paint} 而不是
+     * {@code paintComponent}（后者先于 paintChildren 执行，会被 invoker 完全盖住）。
+     * 描边矩形按 insets 内缩，与 invoker 的圆角外框对齐（setInvalid 会给本组件加 1px 边框）。
+     */
+    @Override public void paint(Graphics g) {
+        super.paint(g);
+        float hp = boxHoverProgress();
+        if (hp <= 0.01f) return;
+        Graphics2D g2 = createGraphics(g);
+        Insets in = getInsets();
+        int w = getWidth() - in.left - in.right;
+        int h = getHeight() - in.top - in.bottom;
+        if (w <= 2 || h <= 2) { g2.dispose(); return; }
+        Color p = theme().getPrimary();
+        int alpha = Math.round(255 * Math.min(1f, hp));
+        g2.setColor(new Color(p.getRed(), p.getGreen(), p.getBlue(), alpha));
+        g2.setStroke(new BasicStroke(1f));
+        float arc = theme().getRadiusBase() * 2f;
+        g2.draw(new RoundRectangle2D.Float(in.left + 0.5f, in.top + 0.5f, w - 1f, h - 1f, arc, arc));
+        g2.dispose();
+    }
+
     @Override
     protected void initComponent() {
         super.initComponent();
+        anim.register(BOX_HOVER, 180, Easing::easeInOut);
     }
 
     // ===================== 区间模式 API =====================
@@ -153,19 +210,20 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
     @Override public String getFormValue() {
         if (rangeMode) {
             if (!startSelected) return "";
-            if (!endSelected) return formatDate(startDate) + "~";
-            return formatDate(startDate) + "~" + formatDate(endDate);
+            if (!endSelected) return formatDate(startDate) + RANGE_SEP_VALUE;
+            return formatDate(startDate) + RANGE_SEP_VALUE + formatDate(endDate);
         }
         return selectedDate == null ? "" : selectedDate.format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE);
     }
     @Override public void setFormValue(String v) {
         if (v == null || v.isEmpty()) { clear(); return; }
         if (rangeMode) {
-            String[] parts = v.split("~");
+            // 显示用「至」、表单值用 "~"：两种分隔符都要能回填；同时容忍显示态两侧的空白
+            String[] parts = (v.indexOf('至') >= 0 ? v.replace('至', '~') : v).split("~");
             try {
-                LocalDate s = LocalDate.parse(parts[0]);
-                if (parts.length > 1 && !parts[1].isEmpty()) {
-                    LocalDate e = LocalDate.parse(parts[1]);
+                LocalDate s = LocalDate.parse(parts[0].trim());
+                if (parts.length > 1 && !parts[1].trim().isEmpty()) {
+                    LocalDate e = LocalDate.parse(parts[1].trim());
                     setDateRange(s, e);
                 } else {
                     startDate = s; startSelected = true; endSelected = false; endDate = null; hoverDate = null;
@@ -174,7 +232,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             } catch (Exception e) { clear(); }
             return;
         }
-        try { setDate(LocalDate.parse(v)); } catch (Exception e) { clear(); }
+        try { setDate(LocalDate.parse(v.trim())); } catch (Exception e) { clear(); }
     }
     @Override public void setInvalid(boolean inv) {
         this.invalid = inv;
@@ -237,11 +295,14 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         if (rangeMode) {
             String s = startSelected ? formatDate(startDate) : placeholder;
             String e = endSelected ? formatDate(endDate) : placeholder;
-            invoker.setText(s + " ~ " + e);
+            invoker.setText(s + RANGE_SEP_DISPLAY + e);
         } else {
             invoker.setText(selectedDate != null ? formatDate(selectedDate) : placeholder);
         }
     }
+
+    /** 触发框当前显示文案（供自检/文档核对「至」分隔符）。 */
+    String getInvokerText() { return invoker.getText(); }
 
     private static String formatDate(LocalDate d) {
         return String.format("%04d-%02d-%02d", d.getYear(), d.getMonthValue(), d.getDayOfMonth());
@@ -295,17 +356,28 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
     // --- Calendar Panel ---
     private final class CalendarPanel extends JPanel {
         LocalDate viewMonth;
+        /** 当前悬停的日期格（null = 无悬停）。 */
+        private LocalDate hoverDay;
+        /**
+         * 本面板**自有**的动画管理器：日历面板会被弹层 reparent，不在 AstDatePicker 的组件树里，
+         * 挂在外部 anim 上的 tick 只会 repaint 外部组件，日历面板不会重绘 —— 所以 owner 必须是本面板。
+         */
+        private final AnimationManager hoverAnim = new AnimationManager(this);
+
         CalendarPanel(LocalDate initialMonth) {
             this.viewMonth = (initialMonth == null ? LocalDate.now() : initialMonth).withDayOfMonth(1);
             setOpaque(false);
             setLayout(new BorderLayout());
+            hoverAnim.register(DAY_HOVER, 120, Easing::easeInOut);
             addMouseListener(new MouseAdapter() {
                 @Override public void mouseClicked(MouseEvent e) { handleClick(e.getX(), e.getY()); }
+                @Override public void mouseExited(MouseEvent e)  { setHoverDay(null); }
             });
             addMouseMotionListener(new MouseMotionAdapter() {
                 @Override public void mouseMoved(MouseEvent e) {
-                    if (!AstDatePicker.this.rangeMode || !AstDatePicker.this.startSelected || AstDatePicker.this.endSelected) return;
                     LocalDate d = dateAt(e.getX(), e.getY());
+                    setHoverDay(d);
+                    if (!AstDatePicker.this.rangeMode || !AstDatePicker.this.startSelected || AstDatePicker.this.endSelected) return;
                     if (d != null && !d.equals(AstDatePicker.this.hoverDate)) {
                         AstDatePicker.this.hoverDate = d;
                         AstDatePicker.this.repaintRangePanels();
@@ -313,6 +385,20 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                 }
             });
         }
+
+        /** 设置悬停格并驱动 hover 动画：进入淡入、离开淡出；格间移动不重新计时。 */
+        void setHoverDay(LocalDate d) {
+            if (d == null ? hoverDay == null : d.equals(hoverDay)) return;
+            hoverDay = d;
+            float cur = hoverAnim.getProgress(DAY_HOVER);
+            hoverAnim.go(DAY_HOVER, cur, d == null ? 0f : 1f);
+            repaint();
+        }
+
+        LocalDate getHoverDay() { return hoverDay; }
+
+        /** 强制把 hover 动画拉到指定进度（自检用，避免等待 120ms）。 */
+        void forceHoverProgress(float p) { hoverAnim.setProgress(DAY_HOVER, p); }
 
         void updateView() { repaint(); }
 
@@ -391,6 +477,9 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                 bandHi = rs.isAfter(re) ? rs : re;
             }
             Color bandTint = lerp(Color.WHITE, AstDatePicker.this.theme().getPrimary(), 0.10f);
+            // 悬停格：浅 PRIMARY 底纹，浓度随 DAY_HOVER 进度淡入淡出
+            LocalDate hoveredDay = hoverDay;
+            float hoverP = hoverAnim.getProgress(DAY_HOVER);
 
             g2.setFont(AstDatePicker.this.theme().getFontBase().deriveFont(Font.PLAIN, 14f));
             FontMetrics dfm = g2.getFontMetrics();
@@ -405,6 +494,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                     boolean isStart = AstDatePicker.this.rangeMode && AstDatePicker.this.startSelected && cellDate.equals(AstDatePicker.this.startDate);
                     boolean isEnd = AstDatePicker.this.rangeMode && AstDatePicker.this.endSelected && cellDate.equals(AstDatePicker.this.endDate);
                     boolean inBand = bandLo != null && !cellDate.isBefore(bandLo) && !cellDate.isAfter(bandHi);
+                    boolean isHovered = hoverP > 0.01f && hoveredDay != null && cellDate.equals(hoveredDay);
 
                     if (isStart || isEnd) {
                         // 端点：实心 PRIMARY 底 + 白字（Element 标准，跳过对比度断言）
@@ -417,6 +507,13 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                         g2.fill(new RoundRectangle2D.Float(cellX + 2, cellY + 2, CELL_W - 4, CELL_H - 4, 4, 4));
                         g2.setColor(AstDatePicker.this.theme().getTextPrimary());
                         AstDatePicker.this.assertContrast(AstDatePicker.this.theme().getTextPrimary(), bandTint, "AstDatePicker range band");
+                    } else if (isHovered) {
+                        // 悬停格：浅 PRIMARY 底纹（浓度随动画淡入）+ TEXT_PRIMARY 文字（做 AA 断言）
+                        Color hvTint = lerp(Color.WHITE, AstDatePicker.this.theme().getPrimary(), 0.12f * hoverP);
+                        g2.setColor(hvTint);
+                        g2.fill(new RoundRectangle2D.Float(cellX + 2, cellY + 2, CELL_W - 4, CELL_H - 4, 4, 4));
+                        g2.setColor(AstDatePicker.this.theme().getTextPrimary());
+                        AstDatePicker.this.assertContrast(AstDatePicker.this.theme().getTextPrimary(), hvTint, "AstDatePicker hover day");
                     } else if (isToday) {
                         g2.setColor(Color.WHITE);
                         g2.fill(new RoundRectangle2D.Float(cellX + 2, cellY + 2, CELL_W - 4, CELL_H - 4, 4, 4));
@@ -664,12 +761,142 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         }
         if (err3[0] != null) throw new RuntimeException(err3[0]);
 
+        // ===== 区间显示：分隔符用「至」+ 两侧留白；表单值仍用 ASCII "~" =====
+        AstDatePicker sdp = new AstDatePicker();
+        sdp.setRangeMode(true);
+        assert sdp.getInvokerText().indexOf('至') >= 0
+                : "区间显示应使用「至」分隔，实际=" + sdp.getInvokerText();
+        assert sdp.getInvokerText().indexOf('~') < 0
+                : "区间显示文案不应再出现波浪号，实际=" + sdp.getInvokerText();
+        sdp.setDateRange(LocalDate.of(2026, 8, 5), LocalDate.of(2026, 8, 20));
+        String shown = sdp.getInvokerText();
+        assert shown.indexOf('至') >= 0 && shown.indexOf('~') < 0 : "区间显示文案，实际=" + shown;
+        assert shown.indexOf("  ") >= 0 : "两个日期之间必须有留白以拉开距离，实际=" + shown;
+        assert sdp.getFormValue().equals("2026-08-05~2026-08-20")
+                : "表单值仍须是 ASCII 波浪号（机器格式），实际=" + sdp.getFormValue();
+        // 回填兼容：显示态文案（含「至」与两侧空白）也必须能解析
+        sdp.clear();
+        sdp.setFormValue(shown);
+        LocalDate[] back = sdp.getDateRange();
+        assert back[0].equals(LocalDate.of(2026, 8, 5)) && back[1].equals(LocalDate.of(2026, 8, 20))
+                : "「至」分隔的显示文案必须能回填，实际=" + back[0] + "~" + back[1];
+
+        // ===== hover 动画：触发框描边 + 日历格底纹（绘制级 + 行为级）=====
+        final Throwable[] err4 = {null};
+        final JFrame[] holder4 = {null};
+        final AstDatePicker[] hoverPicker = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    JFrame jf = new JFrame("DatePicker Hover SC"); holder4[0] = jf; jf.setSize(800, 600); jf.setVisible(true);
+                    AstDatePicker hp = new AstDatePicker(LocalDate.of(2026, 8, 21));
+                    hoverPicker[0] = hp;
+                    JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout());
+                    cp.add(hp); jf.pack();
+
+                    // --- 触发框 hover：静止态无描边；进度到 1 时框边像素必须改变 ---
+                    assert hp.boxHoverProgress() == 0f : "初始不应有 hover 描边, got " + hp.boxHoverProgress();
+                    hp.setSize(hp.getPreferredSize());
+                    hp.doLayout();
+                    java.awt.image.BufferedImage box0 = paintTo(hp);
+                    hp.anim.setProgress(AstDatePicker.BOX_HOVER, 1f);
+                    java.awt.image.BufferedImage box1 = paintTo(hp);
+                    int edgeDiff = 0;
+                    for (int y = hp.getHeight() / 4; y < hp.getHeight() * 3 / 4; y++) {
+                        if (box0.getRGB(0, y) != box1.getRGB(0, y)) edgeDiff++;
+                    }
+                    assert edgeDiff > 0 : "hover 描边必须改变触发框左边缘像素（实际无变化）";
+                    hp.anim.setProgress(AstDatePicker.BOX_HOVER, 0f);
+
+                    // --- 日历格 hover：绘制级像素断言 ---
+                    CalendarPanel cpp = hp.calendarPanel;
+                    cpp.viewMonth = LocalDate.of(2026, 8, 1);
+                    cpp.setSize(CAL_W, HEADER_H + WEEKDAY_H + CELL_H * 6 + 16);
+                    cpp.setHoverDay(null);
+                    cpp.forceHoverProgress(0f);
+                    java.awt.image.BufferedImage d0 = paintTo(cpp);
+                    LocalDate hd = LocalDate.of(2026, 8, 12);
+                    LocalDate gridStart = LocalDate.of(2026, 8, 1)
+                            .minusDays(LocalDate.of(2026, 8, 1).getDayOfWeek().getValue() % 7);
+                    int idx = (int) java.time.temporal.ChronoUnit.DAYS.between(gridStart, hd);
+                    int hCol = idx % 7, hRow = idx / 7;
+                    cpp.setHoverDay(hd);
+                    cpp.forceHoverProgress(1f);
+                    java.awt.image.BufferedImage d1 = paintTo(cpp);
+                    int hx0 = 8 + hCol * CELL_W, hy0 = HEADER_H + WEEKDAY_H + hRow * CELL_H;
+                    int hoveredDiff = countDiff(d0, d1, hx0 + 3, hy0 + 3, hx0 + CELL_W - 3, hy0 + CELL_H - 3);
+                    // 对照组：同一行的下一格未被悬停，不得有任何变化
+                    int cx0 = 8 + ((hCol + 1) % 7) * CELL_W;
+                    int ctrlDiff = countDiff(d0, d1, cx0 + 3, hy0 + 3, cx0 + CELL_W - 3, hy0 + CELL_H - 3);
+                    assert hoveredDiff > 20 : "悬停格必须出现可见底纹，diff=" + hoveredDiff;
+                    assert ctrlDiff == 0 : "未被悬停的格子不得发生变化，diff=" + ctrlDiff;
+                    assert cpp.getHoverDay().equals(hd) : "悬停日期记录错误";
+                    cpp.setHoverDay(null);
+                    cpp.forceHoverProgress(0f);
+                } catch (Throwable t) { err4[0] = t; }
+            }});
+        } catch (Throwable t2) { err4[0] = t2; }
+
+        // 行为级：真实派发 mouseEntered / mouseExited，动画在 EDT 上跑完后进度应到位
+        if (err4[0] == null) {
+            try {
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    hoverPicker[0].invoker.dispatchEvent(new MouseEvent(hoverPicker[0].invoker,
+                            MouseEvent.MOUSE_ENTERED, System.currentTimeMillis(), 0, 5, 5, 0, false));
+                }});
+                try { Thread.sleep(400); } catch (Throwable ignore) {}
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try {
+                        assert hoverPicker[0].boxHoverProgress() > 0.9f
+                                : "mouseEntered 后 180ms 描边应淡入到 1，实际=" + hoverPicker[0].boxHoverProgress();
+                        hoverPicker[0].invoker.dispatchEvent(new MouseEvent(hoverPicker[0].invoker,
+                                MouseEvent.MOUSE_EXITED, System.currentTimeMillis(), 0, 5, 5, 0, false));
+                    } catch (Throwable t) { err4[0] = t; }
+                }});
+                try { Thread.sleep(400); } catch (Throwable ignore) {}
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try {
+                        assert hoverPicker[0].boxHoverProgress() < 0.1f
+                                : "mouseExited 后描边应淡出到 0，实际=" + hoverPicker[0].boxHoverProgress();
+                    } catch (Throwable t) { err4[0] = t; }
+                }});
+            } catch (Throwable t) { err4[0] = t; }
+        }
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                if (holder4[0] != null) { holder4[0].dispose(); holder4[0] = null; }
+            }});
+        } catch (Throwable ignored) {}
+        if (err4[0] != null) throw new RuntimeException(err4[0]);
+
         System.out.println("AstDatePicker self-check OK");
     }
 
     // 供 selfCheck 访问端点/区间判定（包内可见）
     LocalDate getStartDate() { return startDate; }
     LocalDate getEndDate() { return endDate; }
+
+    /** 离屏绘制一个组件（含子组件），返回图像供像素断言使用。 */
+    private static java.awt.image.BufferedImage paintTo(JComponent c) {
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
+                Math.max(1, c.getWidth()), Math.max(1, c.getHeight()),
+                java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        try { c.paint(g); } finally { g.dispose(); }
+        return img;
+    }
+
+    /** 统计矩形区域内两张图像的差异像素数。 */
+    private static int countDiff(java.awt.image.BufferedImage a, java.awt.image.BufferedImage b,
+                                 int x0, int y0, int x1, int y1) {
+        int n = 0;
+        for (int y = Math.max(0, y0); y < Math.min(a.getHeight(), y1); y++) {
+            for (int x = Math.max(0, x0); x < Math.min(a.getWidth(), x1); x++) {
+                if (a.getRGB(x, y) != b.getRGB(x, y)) n++;
+            }
+        }
+        return n;
+    }
 
     public static void main(String[] args) {
         new AstDatePicker().selfCheck();

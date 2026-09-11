@@ -106,6 +106,55 @@
       - **实测区分（真实指针 Robot）**：`mouseEntered/Exited` **不会**因指针移到子组件上而在父容器触发
         → `AstCard` 的 hover 阴影**安全**；只有「按下/点击」才只派给最深组件。故本坑为 `AstCollapse` 独有。
 
+## 阶段 9 — 用户反馈 11 条批量修复（2026-09-11）
+
+一次性修复用户提出的 11 个体验问题，按依赖关系拆成 B1–B8 八个批次。
+
+- [x] **B1 机械修复**（`ff54af1`）
+      - `AstIcon`：54 个图标全部补**中文用途注释**（枚举级总览 + 每常量 javadoc），
+        顺带给 `setSpinEnabled` 补 `@param` 使 `javadoc -Xdoclint:all` 归零。
+      - `AstSelect`：`tagsPanel` 是唯一漏设 `setOpaque(false)` 的容器 → 多选框上方出现
+        整条灰色遮盖（加标签后尤其明显）。补 `setOpaque(false)` 即修复。
+- [x] **B2 Slider 回跳 / Form 红字 / Steps 压圆**（`ff54af1`）
+      - `AstSlider`：拖动/点击时圆点先跳回旧值再动画到新值 —— 新增
+        `setValueFrom(int x, boolean instant)`，**用户主动改值走 `anim.go(t,t)` 立即落位**
+        （`Animator.go` 会同步回调 `update(from)` 并取消在途动画）；仅程序改值/自动演示播放动画。
+      - `AstForm`：校验失败红字不显示（拉大窗口才出现）—— 错误行高在 `paintComponent` 里按
+        `"error"` 进度 `setPreferredSize`，但 `setPreferredSize` **不触发布局**，SOUTH 行高恒为 0。
+        修法：进度变化时 `revalidate()`（`laidOutErrorProgress` 守卫防每帧抖动）。
+      - `AstSteps`：标签压住节点圆 + 简洁风格文字画到容器外 —— paint 把「标签顶端」当基线用
+        （漏 `getAscent()`），且首选高与基线是两套互不约束的算式。抽出
+        `labelTopY()` / `hLabelBaseline(fm)` / `LABEL_H` 统一几何，首选高改为
+        `labelTopY() + LABEL_H + 2`。断言含**绘制级像素**（最上深色文字行 ≥ 节点底）与
+        **解析式容得下**（基线 + descent ≤ 首选高）—— 后者专为修掉"像素扫描看不出溢出"
+        的空转（画布即首选高，溢出会被裁掉）。
+- [x] **B3 Card 间距 / Transfer 按钮 / DatePicker hover 与区间显示**
+      - `AstCard`：新增 `setContent(JComponent...)`（多参）+ `setContentGap(int)`（默认 12px）
+        —— 多个内容组件由卡片统一纵向排列并加间距，不再紧贴；单参 `setContent` 行为不变。
+        内部用 `installContent()` 落地，避免重建时把 `contentParts` 清掉导致 `setContentGap` 失效。
+      - `AstTransfer`：中列宽度改为**由按钮文案反推**（`centerColumnWidth()`），
+        首选/最小宽 = `2*SIDE_PANEL_W + 2*GAP_H + centerColumnWidth()`；
+        并且 `sizeButton` **同时钉住 maximum 与 minimum**（BoxLayout 宽度不足时会把子件
+        从 preferred 压向 minimum，只放宽 maximum 挡不住收缩 —— 实测「添加」被压到 34px）。
+      - `AstDatePicker`：① 触发框 hover 描边 `BORDER_BASE → PRIMARY`（`boxHover` 通道 180ms，
+        静止态无描边）—— 必须覆写 `paint` 画在触发框**之上**，画在 `paintComponent` 会被子组件盖住；
+        ② 日历格 hover 浅 PRIMARY 底纹（`dayHover` 通道 120ms），日历面板**自持**
+        `AnimationManager`（被弹层 reparent，不在外层组件树内，否则 tick 不重绘日历）；
+        ③ 区间显示 `start ~ end` → `start  至  end`（「至」两侧各两空格拉开距离），
+        **表单值仍用 ASCII `~`**，`setFormValue` 同时兼容「至」与两侧空白。
+- [ ] B4 `AstEmpty` 居中 + `AstTable.setEmptyComponent` + 表格空状态 demo
+- [ ] B5 `AstSelect` 标签居中 / 溢出省略 / 多选收起时机
+- [ ] B6 `AstMenu` 竖向内联手风琴展开折叠
+- [ ] B7 `AstNotification`/`AstMessage` 改用屏幕级 `JWindow`（先落地，再抽公共层）
+- [ ] B8 `AstSteps` next/prev + 切换动画 + demo 边距
+
+- B3 验证：**6 个反向验证破坏点全部产生真实 `AssertionError`** ——
+      Transfer 按钮钉住 minimum（`实际宽 34 < 文案所需 68`）、首选宽度写死 520
+      （`未把中列所需宽度算进去，实际 520`）、Card 重建清空 `contentParts`
+      （`gap=0 时不应再插入间距组件`）、日历格 hover 分支失效（`diff=0`）、
+      hover 描边不绘制（`左边缘像素无变化`）、区间分隔符回退 `~`（`应使用「至」分隔`）。
+      全量 70 步自检全绿；`DocSnippetCheck OK（28 篇）`。
+
 ## 备注
 - 真实缺口：新组件 `AstEmpty`/`AstNotification`；缺 Demo 的 8 个；缺文档页的 8 个（见 P5.2）。
 - `AstBreadcrumb`/`AstTabs`/`AstSteps`/`AstCollapse`/`AstTimeline`/`AstInput`/`AstSelect`/`AstTimePicker`/`AstDatePicker`/`AstMenu`/`AstRadio`/`AstCheckbox` 均**已存在且已有 selfCheck**，本次是增强。
