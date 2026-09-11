@@ -74,6 +74,38 @@
   改写等于伪造历史；而 DocSnippetCheck 的校验范围（`docs/components`、`docs/framework`、`README.md`）
   本就**无**任一过时 getter 引用，无需改动。
 
+## 阶段 8 — `AstCollapse` 交互缺陷修复 ✅ 完成（2026-09-11）
+用户报告：折叠项默认像是打开的、点击无收起、无法交互。实测定位到**三个独立缺陷**：
+- [x] **收起项被父容器拉伸**：`CollapseItem.maximumSize` 恒为 `HEADER_H+contentH`，
+      父级 `BoxLayout` 在多出来的高度上按 maximum 分配，`BorderLayout` 又把 CENTER 撑满
+      → 收起项内容区实测高 50（视觉上"默认全展开"）。修法：`getMaximumSize()` 的
+      **纵向上限恒等于当前 `getPreferredSize().height`**（横向仍允许 `Short.MAX_VALUE` 拉伸）。
+- [x] **点击标题文字无响应**：Swing **不做鼠标事件冒泡**（事件只派给**最深**组件），
+      点在标题文字上命中的是 `JLabel`，而监听器只装在 `header`/`arrowPanel` 上。
+      修法：同一个 `MouseAdapter` 同时装到 `lbl`/`header`/`arrowPanel`，header 加手型光标。
+- [x] **首选宽度被撑到 `Short.MAX_VALUE`**：`header`/`contentWrap` 的 preferredSize 宽为 32767，
+      顺 `BorderLayout` 一路把 `CollapseItem`/`AstCollapse` 首选宽度撑爆 → JScrollPane 出现
+      巨型横向滚动区，右侧箭头被推到屏幕外。修法：宽度改 0（交给父容器），
+      并给 `CollapseItem` 实现 `getPreferredSize()`（宽=`max(标题文字+44, 内容宽)`）。
+- [x] **附带修复**：高度重排原挂在 `contentWrap.paintComponent`，但收起态内容区高 0 且**不被绘制**
+      → 从收起态开始展开时永远触发不了 `revalidate`（面板展不开）。改挂 `CollapseItem` 自身，
+      用 `laidOutProgress` 记录上次布局进度，仅在进度变化时重排。
+- 回归断言：复现 Demo 的 `JScrollPane > BoxLayout` 嵌套 + 视口高于内容，断言
+      收起项内容区高 **==0**、真实高度 **==HEADER_H**、首选宽度 **!= Short.MAX_VALUE**、
+      点击标题文字可展开且再次点击可收起、展开后真实高度 **> HEADER_H+20**。
+      **4 个反向验证破坏点均产生真实 `AssertionError`（非挂起）**。
+- 附带：`AstCollapseDemo` 不再预展开（原 `c1.expand(0)`/`c2.expand(0)` 是"默认打开"假象来源之一）；
+      `collapse.md` 补充默认态、点击契约与 220ms 动画说明。
+- 验证：`AstCollapse`/`AstCollapseDemo` 自检 rc=0；全量 **68 步（67 自检 + 文档一致性）全绿**；`DocSnippetCheck OK（28 篇）`。
+- [x] **同类缺陷全库排查（结论：无其他组件受影响）**：
+      - 「首选宽度撑爆」只有 `AstCollapse` 命中；其余 `Integer.MAX_VALUE` 都是**宽度**放开配固定/动态高度
+        （`AstAlert` 高=`computeFixedH(360)`、`AstDropdown` 高=1 是分隔条），无纵向拉伸问题。
+      - `AstAvatar`/`AstCard`/`AstDropdown`/`AstPagination`/`AstPopover`/`AstTimePicker` 里"未挂监听器的
+        JLabel"全是**非交互**文字（计数/占位/后缀/"共 N 条"/装饰字），或所在组件不暴露点击 API；
+        页码类可点击件是**自绘组件**自身处理 `mousePressed`，不经 JLabel。
+      - **实测区分（真实指针 Robot）**：`mouseEntered/Exited` **不会**因指针移到子组件上而在父容器触发
+        → `AstCard` 的 hover 阴影**安全**；只有「按下/点击」才只派给最深组件。故本坑为 `AstCollapse` 独有。
+
 ## 备注
 - 真实缺口：新组件 `AstEmpty`/`AstNotification`；缺 Demo 的 8 个；缺文档页的 8 个（见 P5.2）。
 - `AstBreadcrumb`/`AstTabs`/`AstSteps`/`AstCollapse`/`AstTimeline`/`AstInput`/`AstSelect`/`AstTimePicker`/`AstDatePicker`/`AstMenu`/`AstRadio`/`AstCheckbox` 均**已存在且已有 selfCheck**，本次是增强。

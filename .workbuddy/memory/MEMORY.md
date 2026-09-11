@@ -31,7 +31,10 @@
 
 - 组件命名两套：`Element*` / `Button` 等老组件，与 `Ast*` 新组件（Ast = 对齐 Element Plus 的自绘实现）。
 - 每个组件自带 `selfCheck()` + `main()` 跑断言；`build.bat` 逐个 `java -ea -cp out <类>` 串联，
-  目前 run-checks 共 68 项（67 自检 + 文档一致性）。新增功能必须同步加自检。
+  目前 run-checks 共 **68 步**（**67 自检** + 1 步文档一致性）。新增功能必须同步加自检。
+  **计数口径**：`run-checks.bat` 的分母是 68；而 `tools/run-checks.py` 会打印 "total commands: 70" /
+  "ALL 70 CHECKS PASSED" —— 因为它把 bat 里 2 条 `javac` 编译命令（全量编译 + 编 DocSnippetCheck）也算进去了。
+  两者结果等价，报数时以 **68 步（67 自检 + 文档一致性）** 为准。
 - 主题色 / 动效统一走 `org.swelement.core`（`Animator`、`Easing`、`ThemeManager`/`Theme`）。
   **取色一律 `ThemeManager.getCurrent().getXxx()`**；组件内（`AstAbstractComponent` 子类）直接用基类
   `theme()`，并且可直接用基类自带的 `lerp()` / `luminance()` / `assertContrast()` / `pickTextColorForBg()`
@@ -64,8 +67,12 @@
   但**FOCUS 动画与 `focusProgress()` 必须保留**（`FrameworkDemo` 在用）。
   将来若要焦点可见性，用不侵占布局的轻量提示（如输入框聚焦时边框变色），**不要**外描边。
 - **Swing 布局 / 事件三个必踩坑（2026-09-11 AstCollapse 实测，都是"自检全绿但界面是坏的"）**：
-  1. **鼠标事件不冒泡**：事件只派给**最深**的那个组件。监听器只装在容器（如 header JPanel）上时，
+  1. **鼠标「按下/点击」不冒泡**：事件只派给**最深**的那个组件。监听器只装在容器（如 header JPanel）上时，
      点在子组件（如占满剩余宽度的 JLabel）上完全不会触发。可点区域要把监听器**同时装到子组件**上。
+     **但 `mouseEntered`/`mouseExited`（hover）不受此影响** —— 2026-09-11 用真实指针（`java.awt.Robot`，
+     合成事件会绕过 `LightweightDispatcher` 测不准）实测：指针从容器背景移到子组件上时，
+     容器**不会**收到 `mouseExited`，hover 状态保持（`entered=1 exited=0` 全程）。所以父容器上挂
+     hover 监听器是安全的（`AstCard` 的阴影、`AstDropdown` 等无此问题），**不要**为 hover 去给子组件补监听器。
   2. **`Short.MAX_VALUE` 只能出现在 `getMaximumSize()`，绝不能出现在 `getPreferredSize()`**：
      preferred 宽度写 MAX_VALUE 会沿 BorderLayout → 父 BoxLayout 一路上传，把顶层组件首选宽度算成
      32767 → `JScrollPane` 撑出巨型横向滚动区，并把右侧元素（箭头等）推到屏幕外。
