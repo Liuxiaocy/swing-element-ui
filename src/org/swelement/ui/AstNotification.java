@@ -2,6 +2,7 @@ package org.swelement.ui;
 
 import org.swelement.core.AnimatedPopup;
 import org.swelement.core.Easing;
+import org.swelement.core.ScreenLayer;
 import org.swelement.core.theme.ThemeManager;
 import org.swelement.framework.AstAbstractComponent;
 import java.awt.geom.RoundRectangle2D;
@@ -36,8 +37,14 @@ public class AstNotification {
     public enum NotificationType { INFO, SUCCESS, WARNING, ERROR }
     public enum Position { TOP_RIGHT, TOP_LEFT, BOTTOM_RIGHT, BOTTOM_LEFT }
 
-    private static final IdentityHashMap<Container, List<Entry>> openPerOwner =
-            new IdentityHashMap<Container, List<Entry>>();
+    /**
+     * 每个 owner 窗口当前打开的通知。
+     * <p>
+     * <b>挂在屏幕级 {@link ScreenLayer} 上，而不再是 owner 的 JLayeredPane</b> ——
+     * 原先挂在 JLayeredPane 上会被 owner 窗口边界裁剪，表现为「面板不放大就看不到通知」。
+     */
+    private static final IdentityHashMap<Window, List<Entry>> openPerOwner =
+            new IdentityHashMap<Window, List<Entry>>();
     private static final int OFFSET = 16;       // 同位置相邻通知的间距
     private static final int MARGIN = 20;       // 距屏幕边缘
     private static final int DEFAULT_DURATION = 4500;
@@ -46,9 +53,12 @@ public class AstNotification {
         AnimatedPopup popup;
         NotificationCard card;
         Position pos;
-        Container lp;
-        Entry(AnimatedPopup p, NotificationCard c, Position pos, Container lp) {
-            this.popup = p; this.card = c; this.pos = pos; this.lp = lp;
+        ScreenLayer layer;
+        Window owner;
+        /** 自动关闭定时器：关闭时必须 stop，否则会在自检进程里继续跑并拖住 AWT 线程。 */
+        Timer timer;
+        Entry(AnimatedPopup p, NotificationCard c, Position pos, ScreenLayer layer, Window owner) {
+            this.popup = p; this.card = c; this.pos = pos; this.layer = layer; this.owner = owner;
         }
     }
 
@@ -83,25 +93,26 @@ public class AstNotification {
         popup.setPreferredSize(card.getPreferredSize());
         card.onClose = onClose;
 
-        final JLayeredPane lp = rpc.getLayeredPane();
-        List<Entry> open = openPerOwner.get(lp);
-        if (open == null) { open = new ArrayList<Entry>(); openPerOwner.put(lp, open); }
+        List<Entry> open = openPerOwner.get(owner);
+        if (open == null) { open = new ArrayList<Entry>(); openPerOwner.put(owner, open); }
         final List<Entry> openList = open;
+        purgeDisposed(openList);
         final int idx = sideCount(openList, pos);
-        openList.add(new Entry(popup, card, pos, lp));
+        final ScreenLayer layer = ScreenLayer.forOwner(owner);
+        final Entry entry = new Entry(popup, card, pos, layer, owner);
+        openList.add(entry);
 
         Rectangle screen = screenOf(owner);
         Dimension size = card.getPreferredSize();
         Point pt = cornerPoint(screen, size, pos, idx);
-        Point lpPt = new Point(pt);
-        SwingUtilities.convertPointFromScreen(lpPt, lp);
-        popup.setBounds(lpPt.x, lpPt.y, size.width, size.height);
-        lp.add(popup, JLayeredPane.POPUP_LAYER);
-        lp.moveToFront(popup);
+        layer.setContent(popup, size.width, size.height);
+        layer.setScreenLocation(pt.x, pt.y);     // 屏幕坐标：不再换算进 owner 的 JLayeredPane
+        layer.show();
         card.startIn();
 
         final Timer closeT = new Timer(dur, null);
         closeT.setRepeats(false);
+        entry.timer = closeT;                    // 关闭时统一 stop，避免残留定时器拖住 AWT 线程
         final ActionListener doHide = new ActionListener() { public void actionPerformed(ActionEvent e) {
             closeT.stop();
             hide(card, openList);
@@ -133,8 +144,16 @@ public class AstNotification {
 
     private static void hideFrom(List<Entry> list, int i) {
         final Entry en = list.remove(i);
+        if (en.timer != null) { try { en.timer.stop(); } catch (Throwable ignore) { } }
         if (en.card.onClose != null) { try { en.card.onClose.run(); } catch (Throwable ignore) { } }
-        en.popup.hideWithAnimation(new Runnable() { public void run() { reposition(en.lp, list); } });
+        en.popup.hideWithAnimation(new Runnable() { public void run() {
+            try { en.layer.dispose(); } catch (Throwable ignore) { }
+            reposition(en.owner, list);
+        }});
+        // 兜底：hideWithAnimation 的回调是 185ms 后的异步 Timer，若浮层从未挂载（getParent()==null）
+        // 会同步回调；但若事件队列被拖住，上面的 dispose 可能迟迟不来 —— 这里再兜一次，
+        // 保证屏幕级窗口一定被释放，否则 AWT 事件线程（非 daemon）会让自检进程永不退出。
+        if (en.popup.getParent() == null) { try { en.layer.dispose(); } catch (Throwable ignore) { } }
     }
 
     static void hide(NotificationCard card, List<Entry> openList) {
@@ -143,22 +162,53 @@ public class AstNotification {
         }
     }
 
-    /** 关闭后同位置其余通知重新贴边/补位。 */
-    private static void reposition(Container lp, List<Entry> list) {
-        if (lp == null || !lp.isShowing()) return;
+    /** 关闭后同位置其余通知重新贴边/补位（全部按屏幕坐标，不受 owner 边界影响）。 */
+    private static void reposition(Window owner, List<Entry> list) {
+        if (owner == null) return;
         try {
-            Window w = SwingUtilities.getWindowAncestor(lp);
-            Rectangle screen = screenOf(w);
+            if (!owner.isShowing()) return;
+            Rectangle screen = screenOf(owner);
             int topIdx = 0, botIdx = 0;
             for (Entry en : list) {
+                if (en.layer == null || en.layer.isDisposed()) continue;
                 boolean top = en.pos == Position.TOP_RIGHT || en.pos == Position.TOP_LEFT;
                 int idx = top ? topIdx++ : botIdx++;
-                Point pt = cornerPoint(screen, en.popup.getSize(), en.pos, idx);
-                Point lpPt = new Point(pt);
-                SwingUtilities.convertPointFromScreen(lpPt, lp);
-                en.popup.setLocation(lpPt.x, lpPt.y);
+                Point pt = cornerPoint(screen, en.layer.getSize(), en.pos, idx);
+                en.layer.setScreenLocation(pt.x, pt.y);
             }
         } catch (Throwable ignore) { }
+    }
+
+    /** 清掉已释放/宿主已关的陈旧条目，避免计数与堆叠位置被它们占住。 */
+    private static void purgeDisposed(List<Entry> list) {
+        for (int i = list.size() - 1; i >= 0; i--) {
+            Entry en = list.get(i);
+            boolean dead = en.layer == null || en.layer.isDisposed()
+                    || en.owner == null || !en.owner.isShowing();
+            if (dead) {
+                if (en.timer != null) { try { en.timer.stop(); } catch (Throwable ignore) { } }
+                if (en.layer != null) { try { en.layer.dispose(); } catch (Throwable ignore) { } }
+                list.remove(i);
+            }
+        }
+    }
+
+    /** 仅供自检使用：强制关闭并释放全部通知（否则屏幕级窗口会让 AWT 线程常驻）。 */
+    static void disposeAllForTest() {
+        for (List<Entry> list : openPerOwner.values()) {
+            for (Entry en : list) {
+                if (en.timer != null) { try { en.timer.stop(); } catch (Throwable ignore) { } }
+                if (en.layer != null) { try { en.layer.dispose(); } catch (Throwable ignore) { } }
+            }
+            list.clear();
+        }
+        openPerOwner.clear();
+    }
+
+    /** 自检用：当前该 owner 上仍未释放的通知数。 */
+    static int openCount(Window owner) {
+        List<Entry> l = openPerOwner.get(owner);
+        return l == null ? 0 : l.size();
     }
 
     private static int sideCount(List<Entry> list, Position pos) {
@@ -335,38 +385,85 @@ public class AstNotification {
         try { AstNotification.show(new Window((Frame) null) { }, NotificationType.INFO, "t", "m"); } catch (IllegalArgumentException iae) { threw = true; }
         assert threw : "non-RPC owner";
 
+        if (GraphicsEnvironment.isHeadless()) {
+            System.out.println("AstNotification self-check OK (headless：跳过窗口定位断言)");
+            return;
+        }
+
         final Throwable[] err = {null};
+        final boolean[] asserted = {false};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            JFrame jf = null;
             try {
-                JFrame jf = new JFrame("Notification SC"); jf.setSize(800, 600); jf.setVisible(true);
+                jf = new JFrame("Notification SC");
+                // 关键：刻意把面板缩到很小 —— 这正是用户报的场景「面板不放大就无法看到通知」
+                jf.setSize(240, 160);
+                jf.setLocation(80, 80);
+                jf.setVisible(true);
+
                 AstNotification.show(jf, NotificationType.SUCCESS, "成功", "数据已保存");
                 Thread.sleep(320);
+
+                // (1) 不得再挂进 owner 的 JLayeredPane —— 那里会被窗口边界裁剪
                 JLayeredPane lp = jf.getLayeredPane();
-                AnimatedPopup popup = null;
-                for (int i = 0; i < lp.getComponentCount(); i++) if (lp.getComponent(i) instanceof AnimatedPopup) { popup = (AnimatedPopup) lp.getComponent(i); break; }
-                assert popup != null : "notification popup added";
-                // 强制完全显示状态后离屏绘制
-                Container content = popup.getContent();
-                NotificationCard card = null;
-                for (int ci = 0; ci < content.getComponentCount(); ci++) if (content.getComponent(ci) instanceof NotificationCard) { card = (NotificationCard) content.getComponent(ci); break; }
-                assert card != null : "notification card mounted";
-                card.setInProgress(1f);
-                popup.setBounds(0, 0, card.getPreferredSize().width, card.getPreferredSize().height);
-                BufferedImage img = new BufferedImage(card.getPreferredSize().width, card.getPreferredSize().height, BufferedImage.TYPE_INT_ARGB);
+                int inLp = 0;
+                for (int i = 0; i < lp.getComponentCount(); i++) {
+                    if (lp.getComponent(i) instanceof AnimatedPopup) inLp++;
+                }
+                assert inLp == 0 : "通知不得挂在 owner 的 JLayeredPane 上（会被边界裁剪），实际=" + inLp;
+
+                List<Entry> list = openPerOwner.get(jf);
+                assert list != null && list.size() == 1 : "应有 1 条通知，实际 " + (list == null ? 0 : list.size());
+                final Entry e0 = list.get(0);
+                ScreenLayer sl = e0.layer;
+                assert !sl.isDisposed() : "屏幕层不应已释放";
+                assert sl.isShowing() : "屏幕层窗口应可见";
+
+                // (2) 位置在屏幕角上，且**超出**这个很小的 owner —— 旧实现在这里会被整块裁掉
+                Point loc = sl.getScreenLocation();
+                Dimension sz = sl.getSize();
+                Rectangle scr = screenOf(jf);
+                int expectX = scr.x + scr.width - MARGIN - sz.width;
+                assert Math.abs(loc.x - expectX) <= 2
+                        : "右上角通知 x 应为 " + expectX + "，实际 " + loc.x;
+                int ownerRight = jf.getX() + jf.getWidth();
+                assert loc.x + sz.width > ownerRight
+                        : "通知必须能超出 owner 右边界（否则等于被裁剪）：通知右="
+                          + (loc.x + sz.width) + "，owner 右=" + ownerRight;
+
+                // (3) 离屏绘制：先强制到完全显示态，再画并采样背景不透明度
+                e0.card.setInProgress(1f);
+                Rectangle oldB = e0.popup.getBounds();
+                BufferedImage img = new BufferedImage(sz.width, sz.height, BufferedImage.TYPE_INT_ARGB);
                 Graphics2D gg = img.createGraphics();
-                try { popup.paint(gg); } finally { gg.dispose(); }
-                int px = img.getRGB(card.getPreferredSize().width / 2, card.getPreferredSize().height / 2);
+                try {
+                    e0.popup.setBounds(0, 0, sz.width, sz.height);
+                    e0.popup.paint(gg);
+                } finally { gg.dispose(); }
+                e0.popup.setBounds(oldB);
+                int px = img.getRGB(sz.width / 2, sz.height / 2);
                 assert (px >>> 24 & 0xFF) > 120 : "notification bg opaque; alpha=" + (px >>> 24 & 0xFF);
-                // 第二条：验证堆叠数 ≥ 2
+
+                // (4) 第二条：验证堆叠位置仍在屏幕上（旧实现在小窗口里会被压到不可见）
                 AstNotification.show(jf, NotificationType.INFO, "提示", "第二条通知", 800);
                 Thread.sleep(320);
-                int count = 0;
-                for (int i = 0; i < lp.getComponentCount(); i++) if (lp.getComponent(i) instanceof AnimatedPopup) count++;
-                assert count >= 2 : "at least 2 notifications after 2nd show; count=" + count;
-                jf.dispose();
+                assert openCount(jf) == 2 : "应有 2 条通知，实际 " + openCount(jf);
+                // 注意：期望值不能用 OFFSET 常量自己算（改常量会照样通过），用字面下限；
+                // 且必须扣掉卡片自身高度，否则 OFFSET=0 时「下移了一个卡片高」也会误判为有间距。
+                Entry e1 = openPerOwner.get(jf).get(1);
+                int y1 = e1.layer.getScreenLocation().y;
+                assert y1 - loc.y - sz.height >= 16
+                        : "第二条与第一条的净间距应 ≥16px：dy=" + (y1 - loc.y) + "，卡片高=" + sz.height;
+                asserted[0] = true;
             } catch (Throwable t) { err[0] = t; }
+            finally {
+                disposeAllForTest();
+                if (jf != null) { try { jf.dispose(); } catch (Throwable ignore) { } }
+            }
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
+        assert asserted[0] : "窗口相关断言未执行（不应发生）";
+        disposeAllForTest();
         System.out.println("AstNotification self-check OK");
     }
     public static void main(String[] args) { selfCheck(); }

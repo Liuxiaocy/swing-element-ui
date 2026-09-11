@@ -29,6 +29,8 @@ public class AstNotificationDemo {
             root.add(Box.createVerticalStrut(10));
             root.add(button("信息（右下角，常驻 6s）", () ->
                     AstNotification.show(f, AstNotification.NotificationType.INFO, "提示", "这是一条较长的通知内容，用于演示描述换行", 6000, AstNotification.Position.BOTTOM_RIGHT, null)));
+            root.add(Box.createVerticalStrut(10));
+            root.add(button("小面板也能看到（屏幕级窗口，不受裁剪）", AstNotificationDemo::showFromTinyFrame));
             f.setContentPane(root);
             f.pack();
             f.setSize(440, 360);
@@ -41,6 +43,26 @@ public class AstNotificationDemo {
         AstButton b = new AstButton(label, AstButton.PRIMARY, false);
         b.addActionListener(e -> action.run());
         return b;
+    }
+
+    /**
+     * 打开一个 240×160 的小窗口并从中弹通知。
+     * 通知挂在<b>屏幕级窗口</b>（ScreenLayer）上、按屏幕坐标定位，
+     * 因此会完整显示在屏幕右上角，不会被这个小窗口的边界裁掉 —— 这正是「面板不放大就看不到通知」的修法。
+     */
+    static void showFromTinyFrame() {
+        JFrame tiny = new JFrame("小面板（240×160）");
+        tiny.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+        JPanel p = new JPanel();
+        p.setBackground(Color.WHITE);
+        p.add(new JLabel("<html><body style='width:180px'>这是一个 240×160 的小面板。<br><br>"
+                + "通知挂在<b>屏幕级窗口</b>上，会显示在屏幕右上角，不受本窗口裁剪。</body></html>"));
+        tiny.setContentPane(p);
+        tiny.setSize(240, 160);
+        tiny.setLocation(80, 80);
+        tiny.setVisible(true);
+        AstNotification.show(tiny, AstNotification.NotificationType.INFO,
+                "提示", "面板再小，我也能显示在屏幕上", 6000);
     }
 
     static void selfCheck() {

@@ -193,7 +193,7 @@
       - 新 API：`setActive(parent, sub)` / `getActiveSubIndex()` / `setExpanded(int)` /
         `toggleExpanded(int)` / `getExpandedIndex()` / `isExpanded(int)`。
         横向模式保持弹层，调用展开 API 无效果。
-- [ ] B7 `AstNotification`/`AstMessage` 改用屏幕级 `JWindow`（先落地，再抽公共层）
+- [x] B7 `AstNotification`/`AstMessage` 改用屏幕级 `JWindow`（先落地，再抽公共层）
 - [ ] B8 `AstSteps` next/prev + 切换动画 + demo 边距
 
 - B3 验证：**6 个反向验证破坏点全部产生真实 `AssertionError`** ——
@@ -231,6 +231,18 @@
       「旧项是否真的被收起」也抹掉了 → 改为 `sleep(EXPAND_MS+150)` 等动画跑完再断言
       `expand_1 < 0.01f`（教训同 B5：反向验证通过 ≠ 断言合格）。
       `AstMenu`/`AstMenuDemo` 自检 rc=0；`menu.md` 补手风琴小节与新 API 表。
+
+- B7 验证：**5 个反向验证破坏点全部产生真实 `AssertionError`** ——
+      通知位置改回 owner 内（`右上角通知 x 应为 2200，实际 84`）、屏幕层不 `show()`
+      （`屏幕层窗口应可见`）、通知堆叠间距归零（`净间距应 ≥16px：dy=80，卡片高=80`）、
+      Toast 位置改回 owner 内（`Toast 顶部居中 x 应为 1140，实际 84`）、
+      Toast 堆叠间距归零（`toasts y-offset by ≥40px; diff=0`）。
+      **修正了 1 处自己写的空转断言**：通知堆叠原写 `y1 - loc.y >= 16`，没扣卡片自身高度，
+      `OFFSET=0` 时「下移了一个卡片高」照样通过 → 改为 `y1 - loc.y - sz.height >= 16`。
+      新增 `org.swelement.core.ScreenLayer`（无边框不可聚焦 `JWindow`、屏幕坐标、owner 关闭自动释放）；
+      两个组件均改为「条目持 layer + timer」，收尾显式 dispose（否则 AWT 非 daemon 线程会让自检挂死）。
+      `notification.md` 新增「显示在系统屏幕上（不受窗口裁剪）」小节；
+      `AstNotificationDemo` 增加「小面板也能看到」按钮（开一个 240×160 小窗口演示）。
 
 ## 备注
 - 真实缺口：新组件 `AstEmpty`/`AstNotification`；缺 Demo 的 8 个；缺文档页的 8 个（见 P5.2）。

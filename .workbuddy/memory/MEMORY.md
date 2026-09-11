@@ -114,6 +114,14 @@
   （图标 `top=常量`、按钮 `getHeight()-PAD-h`），否则父容器一拉高就成
   「图标在上、文字居中、按钮掉底」。正确做法是抽出 `blockHeight()` / `blockTop() = max(PAD,(H-blockH)/2)`，
   让 `doLayout()` 与 `paintComponent()` **共用同一算式**（`AstEmpty`）。
+- **通知 / Toast 这类"必须让用户看见"的浮层，要挂屏幕级窗口而不是 owner 的 `JLayeredPane`**。
+  挂在 `JLayeredPane` 上必须把屏幕坐标 `convertPointFromScreen` 换算回去，于是被窗口边界裁掉，
+  表现为「面板不放大就看不到通知」。统一用 `org.swelement.core.ScreenLayer`（无边框、不可聚焦的
+  `JWindow`，纯屏幕坐标，owner 关闭时自动释放）；支持逐像素透明时背景设为 `new Color(0,0,0,0)` 保住圆角/阴影。
+  两个硬约束：① 条目要**同时持有 layer 与自动关闭 Timer**，关闭时先 `timer.stop()` 再 dispose；
+  ② `AnimatedPopup.hideWithAnimation()` 的回调是 **185ms 后的异步 Timer**，不能作为唯一释放点 ——
+  必须在 `getParent()==null` 时补一次 dispose，并在自检末尾显式 `disposeAllForTest()`，
+  否则残留的 `JWindow` 会让 AWT 事件线程（非 daemon）常驻、**自检进程永不退出**。
 
 ## 表格（AstTable / AstTableColumn / AstTableModel）
 

@@ -3,6 +3,7 @@ package org.swelement.ui;
 import org.swelement.core.AnimatedPopup;
 import org.swelement.core.Easing;
 import org.swelement.core.PopupPositioner;
+import org.swelement.core.ScreenLayer;
 import org.swelement.framework.AstAbstractComponent;
 
 import javax.swing.*;
@@ -25,9 +26,22 @@ import java.util.List;
 public class AstMessage {
     public enum MessageType { INFO, SUCCESS, WARNING, ERROR }
 
+    /**
+     * 同一条 Toast 的浮层 / 屏幕级宿主 / 自动关闭定时器。
+     * <p>
+     * <b>宿主是屏幕级 {@link ScreenLayer} 而不再是 owner 的 JLayeredPane</b> ——
+     * 原先挂在 JLayeredPane 上会被 owner 窗口边界裁剪，表现为「面板不放大就看不到消息」。
+     */
+    static final class Toast {
+        AnimatedPopup popup;
+        ScreenLayer layer;
+        Timer timer;
+        Toast(AnimatedPopup p, ScreenLayer l) { popup = p; layer = l; }
+    }
+
     // Track open toasts per owner → next Y position offset
-    private static final IdentityHashMap<Container, List<AnimatedPopup>> openPerOwner =
-            new IdentityHashMap<Container, List<AnimatedPopup>>();
+    private static final IdentityHashMap<Window, List<Toast>> openPerOwner =
+            new IdentityHashMap<Window, List<Toast>>();
     private static final int TOAST_OFFSET = 56; // vertical spacing per stacked toast
     private static final int DEFAULT_DURATION = 3000;
 
@@ -58,39 +72,72 @@ public class AstMessage {
         popup.getContent().add(card, BorderLayout.CENTER);
         popup.setPreferredSize(card.getPreferredSize());
         // Compute Y offset: existing open count × 56
-        Container key = rpc.getLayeredPane();
-        List<AnimatedPopup> open = openPerOwner.get(key);
-        if (open == null) { open = new ArrayList<AnimatedPopup>(); openPerOwner.put(key, open); }
-        int idx = open.size();
-        open.add(popup);
+        List<Toast> open = openPerOwner.get(owner);
+        if (open == null) { open = new ArrayList<Toast>(); openPerOwner.put(owner, open); }
+        final List<Toast> openList = open;
+        purgeDisposed(openList);
+        int idx = openList.size();
         // Positioning: 基于 owner 所在屏幕顶端居中，叠加 idx × TOAST_OFFSET
         Rectangle screen = screenOf(owner);
         PopupPositioner pp = new PopupPositioner(card.getPreferredSize(), screen);
         Rectangle invokerBounds = new Rectangle(owner.getLocationOnScreen(), owner.getSize());
         PopupPositioner.Result r = pp.calc(invokerBounds, AnimatedPopup.Direction.TOP_CENTER);
         Point screenPt = new Point(r.location.x, r.location.y + idx * TOAST_OFFSET);
-        JLayeredPane lp = rpc.getLayeredPane();
-        Point lpPt = new Point(screenPt);
-        SwingUtilities.convertPointFromScreen(lpPt, lp);
-        popup.setBounds(lpPt.x, lpPt.y, card.getPreferredSize().width, card.getPreferredSize().height);
-        lp.add(popup, JLayeredPane.POPUP_LAYER);
-        lp.moveToFront(popup); // 屏幕顶端最前显示
+        final ScreenLayer layer = ScreenLayer.forOwner(owner);
+        final Toast toast = new Toast(popup, layer);
+        layer.setContent(popup, card.getPreferredSize().width, card.getPreferredSize().height);
+        layer.setScreenLocation(screenPt.x, screenPt.y);   // 屏幕坐标：不再换算进 JLayeredPane
+        layer.show();
+        openList.add(toast);
         card.startIn();
         // Auto close timer
         Timer closeT = new Timer(durationMs, null);
         closeT.setRepeats(false);
-        final List<AnimatedPopup> openList = open;
-        final int finalDur = durationMs;
+        toast.timer = closeT;                              // 关闭时统一 stop，避免残留定时器拖住 AWT 线程
         final ActionListener doHide = new ActionListener() { public void actionPerformed(ActionEvent e) {
             closeT.stop();
             popup.hideWithAnimation(new Runnable() { public void run() {
-                openList.remove(popup);
-                // Reposition remaining toasts upward
-                repositionUpward(lp, openList);
+                openList.remove(toast);
+                try { toast.layer.dispose(); } catch (Throwable ignore) { }
+                repositionUpward(owner, openList);
             }});
+            // 兜底：hideWithAnimation 的回调是 185ms 后的异步 Timer，这里保证屏幕级窗口一定被释放，
+            // 否则 AWT 事件线程（非 daemon）会让自检进程永不退出。
+            if (popup.getParent() == null) { try { toast.layer.dispose(); } catch (Throwable ignore) { } }
         }};
         closeT.addActionListener(doHide);
         closeT.start();
+    }
+
+    /** 清掉已释放/宿主已关的陈旧条目，避免堆叠位置被它们占住。 */
+    private static void purgeDisposed(List<Toast> list) {
+        for (int i = list.size() - 1; i >= 0; i--) {
+            Toast t = list.get(i);
+            boolean dead = t.layer == null || t.layer.isDisposed();
+            if (dead) {
+                if (t.timer != null) { try { t.timer.stop(); } catch (Throwable ignore) { } }
+                if (t.layer != null) { try { t.layer.dispose(); } catch (Throwable ignore) { } }
+                list.remove(i);
+            }
+        }
+    }
+
+    /** 仅供自检：强制关闭并释放全部 Toast（否则屏幕级窗口会让 AWT 线程常驻）。 */
+    static void disposeAllForTest() {
+        for (List<Toast> list : openPerOwner.values()) {
+            for (Toast t : list) {
+                if (t.timer != null) { try { t.timer.stop(); } catch (Throwable ignore) { } }
+                if (t.layer != null) { try { t.layer.dispose(); } catch (Throwable ignore) { } }
+            }
+            list.clear();
+        }
+        openPerOwner.clear();
+    }
+
+    /** 自检用：当前该 owner 上仍未释放的 Toast 数。 */
+    static int openCount(Window owner) {
+        List<Toast> l = openPerOwner.get(owner);
+        return l == null ? 0 : l.size();
     }
 
     /** owner 所在屏幕边界（多显示器时定位在窗口所在屏，而非仅主屏）。 */
@@ -100,32 +147,19 @@ public class AstMessage {
         return java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice().getDefaultConfiguration().getBounds();
     }
 
-    private static Rectangle screenOf(Container layeredPane) {
-        Window w = SwingUtilities.getWindowAncestor(layeredPane);
-        if (w != null) {
-            GraphicsConfiguration gc = w.getGraphicsConfiguration();
-            if (gc != null) return gc.getBounds();
-        }
-        return java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice().getDefaultConfiguration().getBounds();
-    }
-
-    private static void repositionUpward(Container layeredPane, List<AnimatedPopup> open) {
-        // For popup index i, its y should be (base TOP_CENTER y) + i*TOAST_OFFSET
-        // Use first popup's X and the current Y base (compute the position as if it were index 0)
+    private static void repositionUpward(Window owner, List<Toast> open) {
+        // For toast index i, its y should be (base TOP_CENTER y) + i*TOAST_OFFSET
         if (open.isEmpty()) return;
-        if (layeredPane == null || !layeredPane.isShowing()) return;
+        if (owner == null || !owner.isShowing()) return;
         try {
-            Rectangle screen = screenOf(layeredPane);
-            int x0, y0;
-            Dimension size = open.get(0).getSize();
+            Rectangle screen = screenOf(owner);
+            Dimension size = open.get(0).layer.getSize();
             int baseX = screen.x + screen.width / 2 - size.width / 2;
             int baseY = screen.y + 20;
-            x0 = baseX; y0 = baseY;
             for (int i = 0; i < open.size(); i++) {
-                AnimatedPopup p = open.get(i);
-                Point lpP = new Point(x0, y0 + i * TOAST_OFFSET);
-                SwingUtilities.convertPointFromScreen(lpP, layeredPane);
-                p.setLocation(lpP.x, lpP.y);
+                Toast t = open.get(i);
+                if (t.layer == null || t.layer.isDisposed()) continue;
+                t.layer.setScreenLocation(baseX, baseY + i * TOAST_OFFSET);   // 屏幕坐标，不做换算
             }
         } catch (Throwable ignore) { }
     }
@@ -248,41 +282,85 @@ public class AstMessage {
         try { AstMessage.show(new Window((Frame)null) { }, MessageType.INFO, "x"); } catch (IllegalArgumentException iae) { threw = true; }
         assert threw : "non-RPC";
 
+        if (GraphicsEnvironment.isHeadless()) {
+            System.out.println("AstMessage self-check OK (headless：跳过窗口定位断言)");
+            return;
+        }
+
         final Throwable[] err = {null};
+        final boolean[] asserted = {false};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
-            JFrame jf = new JFrame("Toast SC"); jf.setSize(800, 600); jf.setVisible(true);
-            AstMessage.show(jf, MessageType.SUCCESS, "保存成功");
-            try { Thread.sleep(320); } catch (InterruptedException ignore) {}
-            JLayeredPane lp = jf.getLayeredPane();
-            AnimatedPopup popup = null;
-            for (int i = 0; i < lp.getComponentCount(); i++) if (lp.getComponent(i) instanceof AnimatedPopup) { popup = (AnimatedPopup) lp.getComponent(i); break; }
-            assert popup != null : "toast popup added";
-            java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(480, 48, java.awt.image.BufferedImage.TYPE_INT_ARGB);
-            popup.setBounds(0, 0, 480, 48);
-            // Force toast card to fully visible state (bypass animation timing)
-            Container content = popup.getContent();
-            for (int ci = 0; ci < content.getComponentCount(); ci++) {
-                Component cc = content.getComponent(ci);
-                if (cc instanceof ToastCard) { ((ToastCard) cc).setInProgress(1f); }
+            JFrame jf = null;
+            try {
+                jf = new JFrame("Toast SC");
+                // 关键：面板刻意缩到很小 —— 用户报的场景「面板不放大就无法看到通知」
+                jf.setSize(240, 160);
+                jf.setLocation(80, 80);
+                jf.setVisible(true);
+
+                AstMessage.show(jf, MessageType.SUCCESS, "保存成功");
+                try { Thread.sleep(320); } catch (InterruptedException ignore) {}
+
+                // (1) 不得再挂进 owner 的 JLayeredPane —— 那里会被窗口边界裁剪
+                JLayeredPane lp = jf.getLayeredPane();
+                int inLp = 0;
+                for (int i = 0; i < lp.getComponentCount(); i++) {
+                    if (lp.getComponent(i) instanceof AnimatedPopup) inLp++;
+                }
+                assert inLp == 0 : "Toast 不得挂在 owner 的 JLayeredPane 上（会被边界裁剪），实际=" + inLp;
+
+                List<Toast> list = openPerOwner.get(jf);
+                assert list != null && list.size() == 1 : "应有 1 条 Toast，实际 " + (list == null ? 0 : list.size());
+                Toast t0 = list.get(0);
+                assert !t0.layer.isDisposed() : "屏幕层不应已释放";
+                assert t0.layer.isShowing() : "屏幕层窗口应可见";
+
+                // (2) 顶部居中，且**在**这个小 owner 之外可达的屏幕位置上（旧实现会被裁掉）
+                Point loc = t0.layer.getScreenLocation();
+                Dimension sz = t0.layer.getSize();
+                Rectangle scr = screenOf(jf);
+                int expectX = scr.x + scr.width / 2 - sz.width / 2;
+                assert Math.abs(loc.x - expectX) <= 2 : "Toast 顶部居中 x 应为 " + expectX + "，实际 " + loc.x;
+                assert loc.x < jf.getX() || loc.x + sz.width > jf.getX() + jf.getWidth()
+                        : "Toast 水平方向应超出这个小 owner（否则等于被裁剪）：Toast=["
+                          + loc.x + "," + (loc.x + sz.width) + "]，owner=["
+                          + jf.getX() + "," + (jf.getX() + jf.getWidth()) + "]";
+
+                // (3) 离屏绘制：强制完全显示态后采样背景不透明度
+                java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
+                        sz.width, sz.height, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                Rectangle oldB = t0.popup.getBounds();
+                Container content = t0.popup.getContent();
+                for (int ci = 0; ci < content.getComponentCount(); ci++) {
+                    Component cc = content.getComponent(ci);
+                    if (cc instanceof ToastCard) { ((ToastCard) cc).setInProgress(1f); }
+                }
+                Graphics2D gg = img.createGraphics();
+                try {
+                    t0.popup.setBounds(0, 0, sz.width, sz.height);
+                    t0.popup.paint(gg);
+                } finally { gg.dispose(); }
+                t0.popup.setBounds(oldB);
+                int a = (img.getRGB(40, Math.min(24, sz.height - 1)) >>> 24) & 0xFF;
+                assert a >= 120 : "toast bg opaque enough; alpha=" + a;
+
+                // (4) 第二条：堆叠偏移仍在屏幕上 > 40px
+                AstMessage.show(jf, MessageType.INFO, "第二条信息", 800);
+                try { Thread.sleep(320); } catch (InterruptedException ignore) {}
+                assert openCount(jf) == 2 : "应有 2 条 Toast，实际 " + openCount(jf);
+                Toast t1 = openPerOwner.get(jf).get(1);
+                int diff = Math.abs(t1.layer.getScreenLocation().y - loc.y);
+                assert diff >= 40 : "toasts y-offset by ≥40px; diff=" + diff;
+                asserted[0] = true;
+            } catch (Throwable t) { err[0] = t; }
+            finally {
+                disposeAllForTest();
+                if (jf != null) { try { jf.dispose(); } catch (Throwable ignore) { } }
             }
-            Graphics2D gg = img.createGraphics();
-            try { popup.paint(gg); } finally { gg.dispose(); }
-            int px = img.getRGB(40, 24); int a = (px >>> 24) & 0xFF;
-            assert a >= 120 : "toast bg opaque enough; alpha="+a;
-            // Show 2nd toast — verify count ≥ 2 and y-offset diff ≥ 40
-            AstMessage.show(jf, MessageType.INFO, "第二条信息", 800);
-            try { Thread.sleep(320); } catch (InterruptedException ignore) {}
-            int count = 0; int[] ys = new int[2]; int yi = 0;
-            for (int i = 0; i < lp.getComponentCount(); i++) {
-                Component c = lp.getComponent(i);
-                if (c instanceof AnimatedPopup && yi < 2) { ys[yi++] = c.getY(); count++; }
-            }
-            assert count >= 2 : "at least 2 toasts after 2nd show";
-            int diff = Math.abs(ys[0] - ys[1]);
-            assert diff >= 40 : "toasts y-offset by ≥40px; diff="+diff;
-            jf.dispose();
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
+        assert asserted[0] : "窗口相关断言未执行（不应发生）";
+        disposeAllForTest();
         System.out.println("AstMessage self-check OK");
     }
     public static void main(String[] args) { selfCheck(); }

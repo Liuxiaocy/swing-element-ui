@@ -20,6 +20,29 @@ AstNotification.show(frame, AstNotification.NotificationType.SUCCESS, "成功", 
 
 通过 `Position` 指定出现在四个角之一：TOP_RIGHT（默认）、TOP_LEFT、BOTTOM_RIGHT、BOTTOM_LEFT。同位置多条通知会自动向下/向上堆叠。
 
+## 显示在系统屏幕上（不受窗口裁剪）
+
+通知与 `AstMessage` 都挂在**屏幕级窗口**（`org.swelement.core.ScreenLayer`，一个无边框、不可聚焦的 `JWindow`）上，
+位置一律使用**屏幕坐标**，因此：
+
+- **即使把面板缩小到很小，通知依然出现在屏幕角上**，不会因为超出窗口边界而被裁掉；
+- 多显示器时定位在 owner 所在的那块屏幕，而不是固定主屏；
+- owner 窗口关闭时，屏幕级窗口随之释放。
+
+```java
+import org.swelement.ui.AstNotification;
+import javax.swing.JFrame;
+import java.awt.Point;
+
+// 面板刻意很小：通知依然完整显示在屏幕右上角
+JFrame small = new JFrame();
+small.setSize(240, 160);
+small.setLocation(80, 80);
+small.setVisible(true);
+
+AstNotification.show(small, AstNotification.NotificationType.INFO, "提示", "面板再小也能看到");
+```
+
 ![不同位置](../screenshots/notification-position.png)
 
 ```java
