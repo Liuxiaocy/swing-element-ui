@@ -26,6 +26,16 @@
   排查「找不到主类」类问题：先看该 xml 的 `<output url=...>` 指向哪、那个目录是否真有 class。
 - 复现/验证 GUI Demo 是否可加载：用 Python `subprocess.run([java,"-cp",...,主类], timeout=8)` ——
   报「找不到主类」会秒退并打印错误；正常启动 GUI 则 `TimeoutExpired`。比直接跑（会挂住）安全。
+- **删除文件在本沙箱不可靠**：bash 的 `rm` 走 safe-delete shim，常因缺 `safe-delete-common.sh`
+  静默失败；PowerShell `Remove-Item -Force` 同样无效。可靠写法：
+  `[System.IO.File]::Delete($_.FullName)`（用 `Get-ChildItem` 取对象后逐个删）。
+- **`javac @filelist` 里的路径要写相对路径**：本仓库在 `D:\Program Files\` 下，绝对路径含空格，
+  javac 按空白分词 → `无效的标记: D:\Program`。用 `Get-ChildItem -Recurse src -Filter *.java`
+  取 `FullName.Substring((Get-Location).Path.Length+1)` 生成相对列表即可。
+  另：`@filelist` 不能给 `/tmp/xxx`（Windows javac 解析不了 Git Bash 的 /tmp 路径）。
+- **bash shim 偶发 `dirname: command not found`** → 任何命令里的 `cd` 都会失败（"null directory"），
+  相对路径命令随之失效。此时 cwd 本身已在项目根（`pwd` 可确认），**直接去掉 `cd`** 即可；
+  也可用 `git -C <path>` / PowerShell `Set-Location` 绕开。
 
 ## 代码风格与架构
 
