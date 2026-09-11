@@ -15,6 +15,17 @@
   **源码根是 `src/`，不是标准 `src/main/java`** → pom 里显式写了
   `<sourceDirectory>src</sourceDirectory>`，别按 Maven 默认布局去挪目录。
   **本机没有 Maven**（`mvn` 不存在），改 pom 后只能做 XML/字段脚本校验，无法真跑 `mvn package`。
+- `pom.xml` 另显式声明了 `<outputDirectory>${project.basedir}/out</outputDirectory>`：
+  **编译产物必须落 `out/`**，与 `build.bat` / `run-checks.bat` / `tools/run-checks.py` / README 的 `-cp out` 统一。
+  若改成 Maven 默认的 `target/classes`，IDEA 以 Maven 模块导入时运行 Demo 会报
+  「找不到或无法加载主类」（运行配置 classpath 指向空的 `target/classes`）。
+- **IDEA 集成注意**：工程按 **Maven** 导入，模块真实定义在**外部存储**
+  `%LOCALAPPDATA%\JetBrains\<IDE><版本>\projects\<项目名>.<hash>\external_build_system\modules\<模块>.xml`
+  （所以项目内可能没有 `.idea/modules.xml`，根目录的 `*.iml` 也可能是过期残留）。
+  改 `pom.xml` 后需在 IDEA 里 **Reload All Maven Projects** 才会生效。
+  排查「找不到主类」类问题：先看该 xml 的 `<output url=...>` 指向哪、那个目录是否真有 class。
+- 复现/验证 GUI Demo 是否可加载：用 Python `subprocess.run([java,"-cp",...,主类], timeout=8)` ——
+  报「找不到主类」会秒退并打印错误；正常启动 GUI 则 `TimeoutExpired`。比直接跑（会挂住）安全。
 
 ## 代码风格与架构
 
@@ -96,6 +107,9 @@
 
 - 功能按批次独立提交（C1…C10 各一个 commit），中文 commit message，正文列实现要点。
 - 快进合并到 main 用 `git branch -f main <分支>`，**不要 `git checkout main`**（沙箱会中断并损坏工作树）。
-- 推送双远程（gitee + origin）用 wincred 凭据 + `http.sslVerify=false`，推完用 `ls-remote` 复核。
+- **远程现状（2026-09-11 起）：仓库只有一个远程 `origin`**
+  = `https://gitee.com/liux1224/swing-element-ui.git`（原独立 `gitee` 远程与 GitHub `origin` 已不在）。
+  推送用 wincred 凭据 + `-c http.sslVerify=false`，推完**必须** `ls-remote origin main` 复核哈希
+  （本地 `[origin/main: ahead N]` 可能是过期跟踪引用，不可信）。
 - **多行中文 message 用 `git commit -F <文件>`**：本沙箱 `cat` 缺失，`git commit -m "$(cat <<'EOF' ...)"`
   会得到空 message 而 abort。改用 Write 工具写 `_msg.txt` 再 `git commit -F _msg.txt`，完事 `git clean -f -- _msg.txt`。
