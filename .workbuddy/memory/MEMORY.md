@@ -116,7 +116,9 @@
   `paintChildren` 执行，会被子组件完全盖住（`AstDatePicker` 的 hover 描边必须落在触发框之上）。
 - **`AstIcon.paintIcon(g2, type, color, size, spin)` 的坐标原点就是「图标左上角」——它不会自己定位**。
   调用方必须先 `g2.create()` + `translate(x, y)`，否则图标被画在当前坐标系原点（通常是 `(0,0)`，
-  即父容器**左上角**）。2026-09-11 `AstEmpty` 就是这样把插图"居中变量算好了却没生效"。
+  即父容器**左上角**）。2026-09-11 `AstEmpty` 就是这样把插图"居中变量算好了却没生效"；
+  2026-09-12 `AstNotification` **又一次**踩同款坑（算了 `iconX/iconY` 却没用上）——
+  **新增绘制调用时把「是否已 translate」当作必查项**。
   另外它对 size 有硬约束 `[8,64]`，超出会抛 `IllegalArgumentException` —— 组件若允许更大的
   `iconSize`（`AstEmpty` 是 [24,160]），**布局与绘制必须共用同一个夹紧后的值**，
   否则会出现「按 72 预留、按 64 实画」的尺寸错位。
@@ -161,6 +163,10 @@
   **做法**：① 看反向验证打印的具体 `AssertionError` 文案，确认命中预期断言；
   ② 对「数量」类断言，用更严的前置条件排除歧义（如先断言 `getHiddenTagCount() == 0`）。
 - 视觉类问题（边框、对齐、颜色）当前模型无法读图核验，只能靠像素采样断言 + 提示用户运行 demo 自查。
+  **例外（2026-09-12 起可用）**：本会话的 Read 工具能直接看 PNG —— 写个一次性小程序用
+  `AstNotification.preview(...)` 这类"渲染好的组件"或离屏 `paint`，`ImageIO.write` 存成 PNG，
+  再用 Read 工具打开就能**亲眼核验视觉效果**（对齐/边距/配色一眼看出），比纯像素断言直观得多；
+  看完记得把临时 .java/.png/.class 删掉。
 - **`docs/components/*.md` 的每个 ```` ```java ```` 代码块被 `tools/DocSnippetCheck.java` 当作独立类逐个编译**
   → **块内必须自包含**：每块都重新 `import` + 声明本例用到的变量；跨块引用变量会「找不到符号」而 FAIL
   （曾因 collapse.md「监听变化」块引用了上一块声明的 `c` 而失败）。`.md` 改了务必重跑 `DocSnippetCheck`。
