@@ -142,7 +142,27 @@
         `AnimationManager`（被弹层 reparent，不在外层组件树内，否则 tick 不重绘日历）；
         ③ 区间显示 `start ~ end` → `start  至  end`（「至」两侧各两空格拉开距离），
         **表单值仍用 ASCII `~`**，`setFormValue` 同时兼容「至」与两侧空白。
-- [ ] B4 `AstEmpty` 居中 + `AstTable.setEmptyComponent` + 表格空状态 demo
+- [x] **B4 `AstEmpty` 居中 + `AstTable.setEmptyComponent` + 表格空状态 demo**
+      - `AstEmpty` 三个独立缺陷：
+        ① `iconType` 路径调用 `AstIcon.paintIcon` 时**未平移画布** —— 该 API 的坐标原点就是
+           「图标左上角」（javadoc 明示，它不会自己定位），所以 ICON 被画在 `(0,0)`，
+           即父容器**左上角**；修法：`g2.create()` 后 `translate(ix, iy)`。
+        ② 图标/文字/按钮**各自算纵向位置**：绘制把图标钉在 `top=12`，`doLayout` 把按钮钉在
+           `getHeight()-PAD-h` → 父容器一拉高就成「图标顶、文字中、按钮底」。
+           修法：抽出 `blockHeight()` / `blockTop()`，三者作为**一个整体垂直居中**，
+           绘制与布局共用同一算式。
+        ③ 布局按 `iconSize` 预留、绘制按 `min(64,iconSize)` 实画 → 尺寸不一致（72 预留/64 实画）；
+           修法：`effIconSize()` 统一夹紧到 AstIcon 上限 64，`imgW()/imgH()` 与绘制共用。
+        另补 `getMaximumSize()`（纵向上限 = 首选高）避免 `BoxLayout` 纵向拉伸；
+        新增类型安全重载 `setIconType(AstIcon.Type)`（`null` 回内置插图）。
+      - `AstTable` 新增 `setEmptyComponent(JComponent)`：0 行时用空状态组件替换**表体**（表头保留），
+        `addRow`/`setRows`/`clearRows`/`setFilter`/`clearFilter` 后自动切换；
+        采用「非空时 BodyView 常驻、仅在空+已设组件时换出」的**最小侵入**方案，
+        因此表体那套两遍绘制 / 冻结列 / 展开行逻辑完全不受影响；
+        `getPreferredSize()` 为空状态留高（至少 3 行）。
+      - `AstEmptyDemo` 重排为 2×3 六组：默认插图 / AstIcon 插图 / 带按钮 / 表格空状态 /
+        表格（清空数据自动切换，含填充-清空按钮）/ 多行描述+按钮；selfCheck 改为
+        真实 JFrame + `validate()` 后离屏绘制，并遍历组件树断言「确实存在表格空状态示例」。
 - [ ] B5 `AstSelect` 标签居中 / 溢出省略 / 多选收起时机
 - [ ] B6 `AstMenu` 竖向内联手风琴展开折叠
 - [ ] B7 `AstNotification`/`AstMessage` 改用屏幕级 `JWindow`（先落地，再抽公共层）
@@ -154,6 +174,12 @@
       （`gap=0 时不应再插入间距组件`）、日历格 hover 分支失效（`diff=0`）、
       hover 描边不绘制（`左边缘像素无变化`）、区间分隔符回退 `~`（`应使用「至」分隔`）。
       全量 70 步自检全绿；`DocSnippetCheck OK（28 篇）`。
+
+- B4 验证：**3 个反向验证破坏点全部产生真实 `AssertionError`** ——
+      图标不平移（`内容应水平居中：墨迹中心 x=123，容器中心=210（图标未平移会被画在左上角）`）、
+      按钮回到钉底（`内容块应整体垂直居中：墨迹中心 y=346，容器中心=260`）、
+      空状态切换失效（`数据为空时应用空状态组件替换表体`）。
+      `AstEmpty`/`AstTable`/`AstEmptyDemo` 自检 rc=0；全量 70 步自检全绿；`DocSnippetCheck OK（28 篇）`。
 
 ## 备注
 - 真实缺口：新组件 `AstEmpty`/`AstNotification`；缺 Demo 的 8 个；缺文档页的 8 个（见 P5.2）。

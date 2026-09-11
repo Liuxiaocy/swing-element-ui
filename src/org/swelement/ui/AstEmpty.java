@@ -21,6 +21,8 @@ import java.awt.image.BufferedImage;
  *
  * 设计：
  *  - 竖向布局：插图（自定义 Icon / AstIcon / 内置默认空插图）→ 描述文字 → 可选操作按钮。
+ *  - 三者作为**一个整体居中**：既水平居中，也在容器内垂直居中（父容器被拉高时不会
+ *    出现「图标钉顶、文字居中、按钮掉底」）。可用 {@link #setIconSize(int)} 调整插图。
  *  - 描述走主题 TEXT_REGULAR（WCAG AA），插图用中性灰，纯装饰不断言对比度。
  *  - 纯展示组件（AstDisplayComponent 子类），默认箭头光标。
  */
@@ -30,6 +32,17 @@ public class AstEmpty extends AstDisplayComponent {
     private int iconSize = 64;
     private String description = "暂无数据";
     private JComponent action;
+
+    /** 四周边距。 */
+    static final int PAD = 12;
+    /** 图标与描述文字之间的间距。 */
+    private static final int GAP_ICON_TEXT = 12;
+    /** 描述文字与操作按钮之间的间距。 */
+    private static final int GAP_TEXT_ACTION = 20;
+    /** 描述文字行高。 */
+    private static final int DESC_LINE_H = 22;
+    /** 插图尺寸允许区间（AstIcon 静态绘制器上限为 64，见 {@link #effIconSize()}）。 */
+    public static final int ICON_MIN_SIZE = 24, ICON_MAX_SIZE = 160;
 
     public AstEmpty() { }
     public AstEmpty(String description) { this.description = description; }
@@ -46,7 +59,13 @@ public class AstEmpty extends AstDisplayComponent {
     /** 用 AstIcon 类型作为插图（覆盖自定义 image）。 */
     public void setIconType(int astIconType) { this.iconType = astIconType; this.image = null; revalidate(); repaint(); }
 
-    public void setIconSize(int s) { this.iconSize = Math.max(24, Math.min(160, s)); revalidate(); repaint(); }
+    /**
+     * 用 {@link AstIcon.Type} 指定插图（类型安全写法，等价于 {@code setIconType(t.ordinal())}）。
+     * 传 {@code null} 回到内置默认空插图。
+     */
+    public void setIconType(AstIcon.Type t) { setIconType(t == null ? -1 : t.ordinal()); }
+
+    public void setIconSize(int s) { this.iconSize = Math.max(ICON_MIN_SIZE, Math.min(ICON_MAX_SIZE, s)); revalidate(); repaint(); }
 
     /** 可选操作区（按钮/链接）。传 null 移除。 */
     public void setAction(JComponent a) {
@@ -59,33 +78,66 @@ public class AstEmpty extends AstDisplayComponent {
 
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
-    private int imgW() { return image != null ? image.getIconWidth() : iconSize; }
-    private int imgH() { return image != null ? image.getIconHeight() : iconSize; }
+    /*
+     * AstIcon 静态绘制器只接受 [8,64] 的边长，且坐标原点即图标左上角。
+     * iconType 路径必须用这个夹紧后的边长，否则「按 iconSize 预留的布局」会与
+     * 「实际绘制的 64px」不一致（曾出现 72 预留 / 64 实画，内容块尺寸算错）。
+     */
+    private int effIconSize() { return Math.max(8, Math.min(64, iconSize)); }
 
-    @Override public Dimension getPreferredSize() {
-        int w = Math.max(imgW(), 200);
-        int descH = descLineCount() * 22 + 6;
-        int h = 12 + imgH() + 10 + descH + 12;
-        if (action != null) {
-            Dimension ps = action.getPreferredSize();
-            h += ps.height + 12;
-            w = Math.max(w, ps.width + 24);
-        }
-        return new Dimension(w, h);
+    private int imgW() {
+        if (image != null) return image.getIconWidth();
+        return iconType >= 0 ? effIconSize() : iconSize;
+    }
+    private int imgH() {
+        if (image != null) return image.getIconHeight();
+        return iconType >= 0 ? effIconSize() : iconSize;
     }
 
-    private int descLineCount() {
+    /** 基础宽度：不含描述折行计算（否则 getPreferredSize 会递归调用自己）。 */
+    private int baseWidth() {
+        int w = Math.max(imgW(), 200);
+        if (action != null) w = Math.max(w, action.getPreferredSize().width + 2 * PAD);
+        return w;
+    }
+    /** 折行计算用的宽度：已布局时用真实宽度，否则退回首选宽度。 */
+    private int wrapWidth() { return getWidth() > 0 ? getWidth() : baseWidth(); }
+
+    private int descLines() {
         if (description == null || description.isEmpty()) return 1;
-        int avail = Math.max(120, getWidth() > 0 ? getWidth() - 24 : 216);
-        int per = Math.max(8, avail / 15);
+        int per = Math.max(8, Math.max(120, wrapWidth() - 2 * PAD) / 15);
         return Math.max(1, (description.length() + per - 1) / per);
+    }
+    private int descHeight() { return descLines() * DESC_LINE_H; }
+
+    /**
+     * 「图标 + 描述 + 按钮」整块的高度。
+     * 三者必须作为**一个整体**参与布局/绘制，否则父容器一拉高就会出现
+     * 「图标钉在顶部、文字居中、按钮掉到最底部」——这正是本次修复的缺陷。
+     */
+    private int blockHeight() {
+        int h = imgH() + GAP_ICON_TEXT + descHeight();
+        if (action != null) h += GAP_TEXT_ACTION + action.getPreferredSize().height;
+        return h;
+    }
+    /** 内容块顶端 y：整体垂直居中；组件比内容还矮时退化为 PAD。 */
+    private int blockTop() { return Math.max(PAD, (getHeight() - blockHeight()) / 2); }
+
+    @Override public Dimension getPreferredSize() {
+        return new Dimension(baseWidth(), 2 * PAD + blockHeight());
+    }
+
+    /** 纵向不应被父容器拉伸（BoxLayout 会读 maximumSize 决定分多少高度）。 */
+    @Override public Dimension getMaximumSize() {
+        Dimension p = getPreferredSize();
+        return new Dimension(Integer.MAX_VALUE, p.height);
     }
 
     @Override public void doLayout() {
         if (action != null) {
             Dimension ps = action.getPreferredSize();
             int ax = (getWidth() - ps.width) / 2;
-            int ay = getHeight() - 12 - ps.height;
+            int ay = blockTop() + imgH() + GAP_ICON_TEXT + descHeight() + GAP_TEXT_ACTION;
             action.setBounds(ax, ay, ps.width, ps.height);
         }
     }
@@ -93,13 +145,21 @@ public class AstEmpty extends AstDisplayComponent {
     @Override protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
         int cx = getWidth() / 2;
-        int top = 12;
         int iw = imgW(), ih = imgH();
-        int ix = cx - iw / 2, iy = top;
+        int ix = cx - iw / 2, iy = blockTop();
         if (image != null) {
             image.paintIcon(this, g2, ix, iy);
         } else if (iconType >= 0 && iconType < AstIcon.Type.values().length) {
-            AstIcon.paintIcon(g2, AstIcon.Type.values()[iconType], theme().getTextRegular(), Math.min(64, iconSize), 0f);
+            // AstIcon.paintIcon 的坐标原点就是「图标左上角」——它**不会**自己定位。
+            // 所以必须先把画布平移到居中位置，否则图标会被画在 (0,0)，
+            // 即父容器左上角（这就是「icon 跑到左上角」的直接成因）。
+            Graphics2D ig = (Graphics2D) g2.create();
+            ig.translate(ix, iy);
+            try {
+                AstIcon.paintIcon(ig, AstIcon.Type.values()[iconType], theme().getTextRegular(), effIconSize(), 0f);
+            } finally {
+                ig.dispose();
+            }
         } else {
             paintDefaultIllustration(g2, ix, iy, iw, ih);
         }
@@ -109,8 +169,8 @@ public class AstEmpty extends AstDisplayComponent {
         Font f = theme().getFontBase().deriveFont(13f);
         g2.setFont(f);
         FontMetrics fm = g2.getFontMetrics(f);
-        int dy = iy + ih + 10;
-        drawWrappedCenter(g2, description, cx, dy, getWidth() - 24, fm);
+        int dy = iy + ih + GAP_ICON_TEXT;
+        drawWrappedCenter(g2, description, cx, dy, getWidth() - 2 * PAD, fm);
         g2.dispose();
     }
 
@@ -143,7 +203,7 @@ public class AstEmpty extends AstDisplayComponent {
         for (String ln : lines) {
             int lw = fm.stringWidth(ln);
             g2.drawString(ln, cx - lw / 2, ly);
-            ly += 22;
+            ly += DESC_LINE_H;
         }
     }
 
@@ -183,6 +243,59 @@ public class AstEmpty extends AstDisplayComponent {
             }
         }
         assert drew : "AstEmpty 默认插图应绘制出像素";
+
+        // 回归（2026-09-11）：内容块必须「水平 + 垂直」整体居中，且图标-文字-按钮紧凑成组。
+        //   缺陷 1：iconType 路径调用 AstIcon.paintIcon 时未平移画布 → 图标画在 (0,0)，跑到左上角。
+        //   缺陷 2：doLayout 把按钮钉在 getHeight()-PAD-h、绘制把图标钉在 top=12 →
+        //          父容器一拉高，三者被拉开成「图标顶、文字中、按钮底」。
+        //   缺陷 3：iconType 路径按 min(64,iconSize) 绘制，而布局按 iconSize 预留 → 尺寸不一致。
+        AstEmpty ec = new AstEmpty("暂无数据");
+        ec.setIconType(AstIcon.INFO);
+        ec.setIconSize(64);
+        ec.setAction(new AstButton("重试", AstButton.PRIMARY, false));
+        final int wideW = 420, tallH = 520;
+        ec.setSize(wideW, tallH);
+        ec.doLayout();
+        BufferedImage cimg = new BufferedImage(wideW, tallH, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D cg = cimg.createGraphics();
+        try { ec.paint(cg); } finally { cg.dispose(); }
+        int minX = Integer.MAX_VALUE, maxX = -1, minY = Integer.MAX_VALUE, maxY = -1;
+        for (int yy = 0; yy < tallH; yy++) {
+            for (int xx = 0; xx < wideW; xx++) {
+                int argb = cimg.getRGB(xx, yy);
+                if (((argb >>> 24) & 0xFF) < 8) continue;              // 透明：无墨迹
+                if ((argb & 0xFFFFFF) == 0xFFFFFF) continue;           // 纯白：背景
+                if (xx < minX) minX = xx;
+                if (xx > maxX) maxX = xx;
+                if (yy < minY) minY = yy;
+                if (yy > maxY) maxY = yy;
+            }
+        }
+        assert maxX >= 0 : "AstEmpty 应绘制出内容墨迹";
+        int inkCx = (minX + maxX) / 2;
+        assert Math.abs(inkCx - wideW / 2) <= 2
+                : "内容应水平居中：墨迹中心 x=" + inkCx + "，容器中心=" + (wideW / 2)
+                  + "（图标未平移会被画在左上角）";
+        assert minY > PAD
+                : "内容块应整体垂直居中而非钉顶：墨迹最高行=" + minY + "（PAD=" + PAD + "）";
+        int inkCy = (minY + maxY) / 2;
+        assert Math.abs(inkCy - tallH / 2) <= 6
+                : "内容块应整体垂直居中：墨迹中心 y=" + inkCy + "，容器中心=" + (tallH / 2);
+        int btnTop = ec.getAction().getY();
+        int btnBottom = btnTop + ec.getAction().getHeight();
+        assert btnTop < minY + ec.blockHeight()
+                : "按钮必须紧随内容块，不得被钉到容器底部：按钮 y=" + btnTop
+                  + "，内容块 [" + minY + ", " + (minY + ec.blockHeight()) + "]";
+        int expectedBtnTop = ec.blockTop() + ec.imgH() + GAP_ICON_TEXT + ec.descHeight() + GAP_TEXT_ACTION;
+        assert btnTop == expectedBtnTop
+                : "按钮应紧接描述文字（间隔 " + GAP_TEXT_ACTION + "px）而非钉底：实际 y=" + btnTop
+                  + "，应为 " + expectedBtnTop + "（按钮底=" + btnBottom + "，容器高=" + tallH + "）";
+        // 布局与绘制必须用同一个夹紧后的插图边长（曾按 iconSize=72 预留、按 64 实画）
+        AstEmpty e72 = new AstEmpty();
+        e72.setIconType(AstIcon.INFO);
+        e72.setIconSize(72);
+        assert e72.imgW() == 64 && e72.imgH() == 64
+                : "iconType 路径插图边长应与 AstIcon 上限一致（64），实际=" + e72.imgW();
 
         System.out.println("AstEmpty self-check OK");
     }

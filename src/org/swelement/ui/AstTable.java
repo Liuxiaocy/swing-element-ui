@@ -51,6 +51,8 @@ public class AstTable extends AstContainerComponent {
     private final BodyView bodyView;
     private final FooterView footerView;
     private Consumer<Integer> rowClickListener;
+    /** 数据为空时替换表体显示的组件（null = 保持「只有空表头」的旧行为）。 */
+    private JComponent emptyComponent;
     private int tier = SIZE_DEFAULT;
     private final java.util.Map<Integer, String> filterQueries = new java.util.HashMap<Integer, String>();
     private java.util.function.Function<Integer, String> expandTextFn = null;
@@ -147,9 +149,9 @@ public class AstTable extends AstContainerComponent {
     public int getTier() { return tier; }
 
     // --- Public API（向后兼容，转发到 model / bodyView）---
-    public void addRow(Object... values) { model.addRow(values); revalidate(); repaint(); }
-    public void setRows(List<Object[]> data) { model.setRows(data); revalidate(); repaint(); }
-    public void clearRows() { model.clearRows(); revalidate(); repaint(); }
+    public void addRow(Object... values) { model.addRow(values); syncEmptyState(); revalidate(); repaint(); }
+    public void setRows(List<Object[]> data) { model.setRows(data); syncEmptyState(); revalidate(); repaint(); }
+    public void clearRows() { model.clearRows(); syncEmptyState(); revalidate(); repaint(); }
     public int getRowCount() { return model.viewRowCount() + model.expandedCount(); }
     public int getColumnCount() { return model.leafCount(); }
     public Object getValueAt(int row, int col) { return model.getValueAtView(row, col); }
@@ -183,9 +185,9 @@ public class AstTable extends AstContainerComponent {
             filterQueries.put(leafCol, q);
             model.filter(r -> String.valueOf(r[col]).contains(q));
         }
-        revalidate(); repaint();
+        syncEmptyState(); revalidate(); repaint();
     }
-    public void clearFilter() { filterQueries.clear(); model.clearFilter(); revalidate(); repaint(); }
+    public void clearFilter() { filterQueries.clear(); model.clearFilter(); syncEmptyState(); revalidate(); repaint(); }
 
     /** 设置展开行文本渲染（按 raw 行返回字符串）。 */
     public void setRowExpandText(java.util.function.Function<Integer, String> fn) {
@@ -216,6 +218,41 @@ public class AstTable extends AstContainerComponent {
         if (l == null) throw new IllegalArgumentException("listener must not be null");
         this.rowClickListener = l;
     }
+
+    // --- 空状态 ---
+
+    /** 当前是否「无数据」（0 个视图行且无展开行）。 */
+    boolean isEmptyData() { return model.viewRowCount() == 0 && model.expandedCount() == 0; }
+
+    /**
+     * 数据为空时用该组件替换表体区域显示，例如 {@code t.setEmptyComponent(new AstEmpty("暂无数据"))}。
+     * 传 {@code null} 移除（回到「只剩空表头」）。表头与表尾不受影响，筛选/清空数据后会自动切换。
+     */
+    public void setEmptyComponent(JComponent c) {
+        if (c == bodyView) throw new IllegalArgumentException("emptyComponent must not be the body view");
+        if (emptyComponent != null && emptyComponent.getParent() == this) remove(emptyComponent);
+        this.emptyComponent = c;
+        syncEmptyState();
+    }
+    public JComponent getEmptyComponent() { return emptyComponent; }
+
+    /**
+     * 同步「表体 ↔ 空状态组件」的切换。
+     * 仅在「数据为空且设置了空状态组件」时把 BodyView 换成空状态组件；其余情况 BodyView 常驻，
+     * 因此非空路径的组件树与既有行为完全一致（不影响表体那套两遍绘制 / 冻结列逻辑）。
+     */
+    private void syncEmptyState() {
+        boolean showEmpty = isEmptyData() && emptyComponent != null;
+        boolean bodyShown = bodyView.getParent() == this;
+        if (showEmpty == !bodyShown) return;                 // 已是目标状态
+        if (showEmpty) { remove(bodyView); add(emptyComponent, BorderLayout.CENTER); }
+        else {
+            if (emptyComponent != null) remove(emptyComponent);
+            add(bodyView, BorderLayout.CENTER);
+        }
+        revalidate(); repaint();
+    }
+
     public int getTotalWidth() {
         int w = 0;
         for (AstTableColumn c : model.getLeafColumns()) w += c.width;
@@ -241,7 +278,12 @@ public class AstTable extends AstContainerComponent {
 
     // --- Layout / paint（容器画白底+外边框，视图画内容）---
     @Override public Dimension getPreferredSize() {
-        int h = headerH + (model.viewRowCount() * rowH + model.expandedCount() * EXPAND_H) + footerView.getPreferredHeight() + 2;
+        int bodyH = model.viewRowCount() * rowH + model.expandedCount() * EXPAND_H;
+        if (bodyH == 0 && emptyComponent != null) {
+            // 无数据时给空状态组件留出高度（至少 3 行，避免空状态被压扁）
+            bodyH = Math.max(rowH * 3, emptyComponent.getPreferredSize().height);
+        }
+        int h = headerH + bodyH + footerView.getPreferredHeight() + 2;
         return new Dimension(getTotalWidth() + selectColW() + 2, h);
     }
     @Override public Dimension getMinimumSize() { return new Dimension(getTotalWidth() + selectColW() + 2, headerH + rowH); }
@@ -1366,6 +1408,48 @@ public class AstTable extends AstContainerComponent {
             } finally { jf.dispose(); }
         }}); } catch (Throwable t){ errB[0] = t; }
         if (errB[0] != null) throw new RuntimeException(errB[0]);
+
+        // --- 空状态（数据 0 行时用 setEmptyComponent 替换表体）---
+        AstTable tn = new AstTable(new AstTableColumn[]{
+            new AstTableColumn("姓名", 120), new AstTableColumn("城市", 120)});
+        assert tn.isEmptyData() : "新建表应为空数据";
+        assert tn.getBodyView().getParent() == tn : "未设空状态组件时表体应常驻";
+        AstEmpty ne = new AstEmpty("暂无数据");
+        tn.setEmptyComponent(ne);
+        assert ne.getParent() == tn && tn.getBodyView().getParent() == null
+                : "数据为空时应用空状态组件替换表体";
+        assert tn.getPreferredSize().height >= ne.getPreferredSize().height
+                : "首选高度应为空状态组件留出空间，实际=" + tn.getPreferredSize().height
+                  + "，空状态首选=" + ne.getPreferredSize().height;
+        tn.addRow("张三", "北京");
+        assert tn.getBodyView().getParent() == tn && ne.getParent() == null
+                : "有数据后表体必须复位、空状态组件移除";
+        tn.clearRows();
+        assert ne.getParent() == tn && tn.getBodyView().getParent() == null
+                : "清空数据后应重新显示空状态组件";
+        boolean nthrew = false;
+        try { tn.setEmptyComponent(tn.getBodyView()); } catch (IllegalArgumentException ex) { nthrew = true; }
+        assert nthrew : "setEmptyComponent(bodyView) 应抛 IllegalArgumentException";
+        tn.setEmptyComponent(null);
+        assert tn.getBodyView().getParent() == tn && tn.getEmptyComponent() == null
+                : "setEmptyComponent(null) 应还原为表体常驻";
+        // 筛选到 0 行同样应触发空状态
+        AstTable tf = new AstTable(new AstTableColumn[]{
+            new AstTableColumn("姓名", 120), new AstTableColumn("城市", 120)});
+        tf.addRow("张三", "北京");
+        tf.setEmptyComponent(new AstEmpty("筛选无结果"));
+        tf.setFilter(0, "查无此人");
+        assert tf.isEmptyData() && tf.getEmptyComponent().getParent() == tf
+                : "筛选到 0 行时应显示空状态";
+        tf.clearFilter();
+        assert tf.getBodyView().getParent() == tf && tf.getEmptyComponent().getParent() == null
+                : "清空筛选后应还原为表体";
+        // 带空状态的表格离屏绘制不抛异常
+        java.awt.image.BufferedImage nimg = new java.awt.image.BufferedImage(
+            Math.max(1, tn.getPreferredSize().width), Math.max(1, tn.getPreferredSize().height),
+            java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D ng2 = nimg.createGraphics();
+        try { tn.paint(ng2); } finally { ng2.dispose(); }
 
         System.out.println("AstTable self-check OK");
     }

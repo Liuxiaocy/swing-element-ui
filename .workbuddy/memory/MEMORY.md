@@ -96,6 +96,16 @@
   → 必须**自持**一个 `AnimationManager(this)`（短一次性动画的定时器会自行结束，无需手动 dispose）。
 - **画在子组件之上的装饰要覆写 `paint`，不能写 `paintComponent`**：`paintComponent` 先于
   `paintChildren` 执行，会被子组件完全盖住（`AstDatePicker` 的 hover 描边必须落在触发框之上）。
+- **`AstIcon.paintIcon(g2, type, color, size, spin)` 的坐标原点就是「图标左上角」——它不会自己定位**。
+  调用方必须先 `g2.create()` + `translate(x, y)`，否则图标被画在当前坐标系原点（通常是 `(0,0)`，
+  即父容器**左上角**）。2026-09-11 `AstEmpty` 就是这样把插图"居中变量算好了却没生效"。
+  另外它对 size 有硬约束 `[8,64]`，超出会抛 `IllegalArgumentException` —— 组件若允许更大的
+  `iconSize`（`AstEmpty` 是 [24,160]），**布局与绘制必须共用同一个夹紧后的值**，
+  否则会出现「按 72 预留、按 64 实画」的尺寸错位。
+- **「图标 + 文字 + 按钮」这类竖向内容块要整体居中**：不要分别钉顶/钉底
+  （图标 `top=常量`、按钮 `getHeight()-PAD-h`），否则父容器一拉高就成
+  「图标在上、文字居中、按钮掉底」。正确做法是抽出 `blockHeight()` / `blockTop() = max(PAD,(H-blockH)/2)`，
+  让 `doLayout()` 与 `paintComponent()` **共用同一算式**（`AstEmpty`）。
 
 ## 表格（AstTable / AstTableColumn / AstTableModel）
 
@@ -105,6 +115,13 @@
 - 公开行索引统一为「视图行」语义（排序/筛选后的下标）。
 - BodyView 两遍绘制：Pass A 铺整行背景，Pass B 按冻结带 clip 画内容（否则合并跨行会被下一行背景覆盖）。
 - 槽位遍历布局（数据行 + 展开块），不能假设行高均匀。
+- **空状态钩子（2026-09-11 新增）**：`setEmptyComponent(JComponent)`（+ `getEmptyComponent()`）——
+  数据 0 行（`viewRowCount() == 0 && expandedCount() == 0`）时用该组件替换**表体**，表头保留；
+  `addRow`/`setRows`/`clearRows`/`setFilter`/`clearFilter` 后由 `syncEmptyState()` 自动切换；
+  `getPreferredSize()` 会为空状态留高（至少 3 行）；传 `bodyView` 会抛 `IllegalArgumentException`。
+  **实现要点**：只在「空 + 已设组件」时才 `remove(bodyView); add(empty, CENTER)`，其余情况
+  BodyView **常驻** —— 这样非空路径的组件树与既有行为完全一致，不影响两遍绘制/冻结列/展开行逻辑。
+  空状态组件放 `BorderLayout.CENTER` 时会被拉伸，所以它自身必须能垂直居中（见 `AstEmpty`）。
 
 ## 验证方法（强制）
 
@@ -121,7 +138,9 @@
   ② `{@link}` **不带目标**是畸形标记（doclint 不报，但 IDE 会标）。
   注意「完全没写 javadoc」**不算** doclint 错误；只有「已有 javadoc 但缺 `@param`/`@return`」才报。
 
-### 自检跑 batch 的两个坑1. **Swing Timer / Animator 未 stop 会让自检 JVM 不退出**（AWT 事件线程非 daemon），表现为批量自检永久卡住。
+### 自检跑 batch 的三个坑
+
+1. **Swing Timer / Animator 未 stop 会让自检 JVM 不退出**（AWT 事件线程非 daemon），表现为批量自检永久卡住。
    自检里凡调用过 `setCount` / `setSpinEnabled` 等会启动动画的 API，渲染完必须显式 `stop()`。
    批量跑时给每条加 `timeout 120` 兜底，否则一个卡死就堵住整批。
    **补充（P4.1）**：组件自身的 `anim`（`AnimationManager`）字段是 `protected`，**Demo 类（另一包 `org.swelement.demo`）访问不到**，
