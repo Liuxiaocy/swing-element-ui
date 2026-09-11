@@ -1,5 +1,6 @@
 package org.swelement.ui;
 
+import org.swelement.core.Easing;
 import org.swelement.framework.AstAbstractComponent;
 
 import javax.swing.*;
@@ -41,6 +42,8 @@ public class AstSteps extends AstAbstractComponent {
     private Direction direction = Direction.HORIZONTAL;
     private boolean simple = false;   // 简洁风格：节点退化为小圆点，不画数字/对勾/图标
     private Consumer<Integer> stepClickListener;
+    /** 切换动画的插值起点（上一次的 current）；-1 表示无需插值。 */
+    private int switchFrom = -1;
 
     private static final int NODE_D = 28;      // 节点直径
     private static final int NODE_GAP = 8;       // 节点与连线间距
@@ -52,9 +55,20 @@ public class AstSteps extends AstAbstractComponent {
     private static final int SIMPLE_DOT_ACTIVE_D = 10; // 简洁风格进行中圆点直径
     private static final int SIMPLE_LINE_W = 1;       // 简洁风格连线宽
     private static final int LABEL_H = 20;            // 标签行高（字号 14 的行高 + 余量），用于预留高度
+    /** 步骤切换动画时长（ms）：节点底色与连接线在这段时间内从旧状态过渡到新状态。 */
+    public static final int SWITCH_MS = 260;
 
     public AstSteps(List<String> steps) {
         setSteps0(steps);
+    }
+
+    @Override
+    protected void initComponent() {
+        super.initComponent();
+        // 初值设为 1f = 「已完成过渡」，这样未发生切换时绘制的就是当前状态本身；
+        // setCurrent 时 go(0→1)，绘制便在「旧 current 的配色」与「新 current 的配色」之间插值。
+        anim.register("switch", SWITCH_MS, Easing::easeOut);
+        anim.setProgress("switch", 1f);
     }
 
     private void setSteps0(List<String> steps) {
@@ -73,15 +87,41 @@ public class AstSteps extends AstAbstractComponent {
         setSteps0(steps);
         // 步骤列表整体替换 → 当前步进含义已变，重置为 0
         this.current = 0;
+        this.switchFrom = -1;
         revalidate(); repaint();
     }
 
     public void setCurrent(int idx) {
         if (idx < 0 || idx >= steps.size())
             throw new IndexOutOfBoundsException("current out of range: " + idx);
-        this.current = idx;
+        if (idx != this.current) {
+            this.switchFrom = this.current;
+            this.current = idx;
+            anim.go("switch", 0f, 1f);   // 0=旧状态配色，1=新状态配色
+        }
         repaint();
     }
+
+    /** 前进到下一步。已经是最后一步时不做任何事并返回 false。 */
+    public boolean next() {
+        if (current >= steps.size() - 1) return false;
+        setCurrent(current + 1);
+        return true;
+    }
+
+    /** 回退到上一步。已经是第一步时不做任何事并返回 false。 */
+    public boolean prev() {
+        if (current <= 0) return false;
+        setCurrent(current - 1);
+        return true;
+    }
+
+    /** 步骤总数。 */
+    public int getStepCount() { return steps.size(); }
+
+    /** 是否还有下一步 / 上一步（便于 Demo 控制按钮可用性）。 */
+    public boolean hasNext() { return current < steps.size() - 1; }
+    public boolean hasPrev() { return current > 0; }
 
     public int getCurrent() { return current; }
 
@@ -138,12 +178,54 @@ public class AstSteps extends AstAbstractComponent {
      * 否则 i&lt;current→FINISH、i==current→PROCESS、i&gt;current→WAIT。
      * 包内可见，供 selfCheck 行为断言。
      */
-    Status resolveStatus(int idx) {
+    Status resolveStatus(int idx) { return resolveStatus(idx, current); }
+
+    /** 按指定的 current 推导状态（切换动画需要用旧 current 再算一次，作为插值起点）。 */
+    Status resolveStatus(int idx, int cur) {
         Status s = statuses.get(idx);
         if (s != null) return s;
-        if (idx < current) return Status.FINISH;
-        if (idx == current) return Status.PROCESS;
+        if (idx < cur) return Status.FINISH;
+        if (idx == cur) return Status.PROCESS;
         return Status.WAIT;
+    }
+
+    /**
+     * 切换动画进度：0=旧状态，1=新状态。
+     * 初始为 1f（未发生切换时绘制当前状态本身），setCurrent 后由 anim 驱动 0→1。
+     */
+    float switchP() { return anim.getProgress("switch"); }
+
+    /** 节点圆底色（按状态）。WAIT 为白底 + 边框，由调用方另行描边。 */
+    private Color nodeFill(Status st) {
+        switch (st) {
+            case FINISH: case SUCCESS: return theme().getSuccess();
+            case PROCESS:              return theme().getPrimary();
+            case ERROR:                return theme().getDanger();
+            default:                   return Color.WHITE;
+        }
+    }
+
+    /** 节点底色（含切换过渡）：从「旧 current 推导的配色」插值到「新 current 的配色」。 */
+    private Color nodeFillFor(int i, Status st) {
+        Color now = nodeFill(st);
+        if (switchFrom < 0 || switchFrom == current) return now;
+        float p = switchP();
+        if (p >= 1f) return now;
+        return lerp(nodeFill(resolveStatus(i, switchFrom)), now, p);
+    }
+
+    private Color lineColor(Status st) {
+        boolean done = st == Status.FINISH || st == Status.SUCCESS;
+        return done ? theme().getSuccess() : theme().getBorderBase();
+    }
+
+    /** 连接线颜色（含切换过渡）。 */
+    private Color lineColorFor(int i) {
+        Color now = lineColor(resolveStatus(i));
+        if (switchFrom < 0 || switchFrom == current) return now;
+        float p = switchP();
+        if (p >= 1f) return now;
+        return lerp(lineColor(resolveStatus(i, switchFrom)), now, p);
     }
 
     private void checkIndex(int idx) {
@@ -205,9 +287,7 @@ public class AstSteps extends AstAbstractComponent {
             if (i < n - 1) {
                 int x1 = cx + NODE_D / 2 + NODE_GAP;
                 int x2 = (i + 1) * (NODE_D + segW) + NODE_D / 2 - NODE_D / 2 - NODE_GAP;
-                Status st = resolveStatus(i);
-                boolean done = st == Status.FINISH || st == Status.SUCCESS;
-                g2.setColor(done ? theme().getSuccess() : theme().getBorderBase());
+                g2.setColor(lineColorFor(i));
                 g2.setStroke(new BasicStroke(simple ? SIMPLE_LINE_W : LINE_W));
                 g2.drawLine(x1, centerY, x2, centerY);
             }
@@ -226,9 +306,7 @@ public class AstSteps extends AstAbstractComponent {
             if (i < n - 1) {
                 int y1 = cy + NODE_D / 2 + NODE_GAP;
                 int y2 = startY + (i + 1) * (NODE_D + segH) - NODE_D / 2 - NODE_GAP;
-                Status st = resolveStatus(i);
-                boolean done = st == Status.FINISH || st == Status.SUCCESS;
-                g2.setColor(done ? theme().getSuccess() : theme().getBorderBase());
+                g2.setColor(lineColorFor(i));
                 g2.setStroke(new BasicStroke(simple ? SIMPLE_LINE_W : LINE_W));
                 g2.drawLine(cx, y1, cx, y2);
             }
@@ -239,7 +317,7 @@ public class AstSteps extends AstAbstractComponent {
         Status st = resolveStatus(i);
         boolean waiting = st == Status.WAIT;
         if (simple) {
-            paintSimpleDot(g2, st, cx, cy);
+            paintSimpleDot(g2, i, st, cx, cy);
         } else {
             paintFullNode(g2, i, st, cx, cy);
         }
@@ -262,41 +340,29 @@ public class AstSteps extends AstAbstractComponent {
     }
 
     /** 简洁风格节点：彩色小圆点，不画数字/对勾/图标。 */
-    private void paintSimpleDot(Graphics2D g2, Status st, int cx, int cy) {
+    private void paintSimpleDot(Graphics2D g2, int i, Status st, int cx, int cy) {
         int d = (st == Status.PROCESS) ? SIMPLE_DOT_ACTIVE_D : SIMPLE_DOT_D;
-        Color c;
-        switch (st) {
-            case FINISH: case SUCCESS: c = theme().getSuccess(); break;
-            case PROCESS:              c = theme().getPrimary(); break;
-            case ERROR:                c = theme().getDanger();  break;
-            default:                   c = theme().getBorderBase(); break;
-        }
-        g2.setColor(c);
+        g2.setColor(nodeFillFor(i, st));
         g2.fill(new Ellipse2D.Float(cx - d / 2f, cy - d / 2f, d, d));
     }
 
     /** 标准节点：圆底 +（图标 / 对勾 / 叉 / 序号）。 */
     private void paintFullNode(Graphics2D g2, int i, Status st, int cx, int cy) {
         float r = NODE_D / 2f;
-        // 光环（仅进行中）
+        // 光环（仅进行中）：切换时随进度「弹出」，让当前步骤的变化看得见
         if (st == Status.PROCESS) {
             Color primary = theme().getPrimary();
+            // switchFrom 有效且动画未跑完时，光环从 0 长到满；其余情况恒为满
+            float grow = 4f * ((switchFrom >= 0 && switchFrom != current) ? switchP() : 1f);
             g2.setColor(new Color(primary.getRed(), primary.getGreen(), primary.getBlue(), 60));
-            g2.fill(new Ellipse2D.Float(cx - r - 4, cy - r - 4, NODE_D + 8, NODE_D + 8));
+            g2.fill(new Ellipse2D.Float(cx - r - grow, cy - r - grow,
+                    NODE_D + 2 * grow, NODE_D + 2 * grow));
         }
-        // 节点圆
-        if (st == Status.FINISH || st == Status.SUCCESS) {
-            g2.setColor(theme().getSuccess());
-            g2.fill(new Ellipse2D.Float(cx - r, cy - r, NODE_D, NODE_D));
-        } else if (st == Status.PROCESS) {
-            g2.setColor(theme().getPrimary());
-            g2.fill(new Ellipse2D.Float(cx - r, cy - r, NODE_D, NODE_D));
-        } else if (st == Status.ERROR) {
-            g2.setColor(theme().getDanger());
-            g2.fill(new Ellipse2D.Float(cx - r, cy - r, NODE_D, NODE_D));
-        } else {
-            g2.setColor(Color.WHITE);
-            g2.fill(new Ellipse2D.Float(cx - r, cy - r, NODE_D, NODE_D));
+        // 节点圆（底色带切换过渡）
+        Color fill = nodeFillFor(i, st);
+        g2.setColor(fill);
+        g2.fill(new Ellipse2D.Float(cx - r, cy - r, NODE_D, NODE_D));
+        if (st == Status.WAIT) {
             g2.setColor(theme().getBorderBase());
             g2.setStroke(new BasicStroke(1.5f));
             g2.draw(new Ellipse2D.Float(cx - r, cy - r, NODE_D, NODE_D));
@@ -534,7 +600,84 @@ public class AstSteps extends AstAbstractComponent {
         }}); } catch (Throwable t) { err2[0] = t; }
         if (err2[0] != null) throw new RuntimeException(err2[0]);
 
+        // --- B8：next/prev 导航 + 步骤切换动画 ---
+        AstSteps nv = new AstSteps(Arrays.asList("一", "二", "三"));
+        assert nv.getStepCount() == 3 : "getStepCount, got " + nv.getStepCount();
+        assert nv.getCurrent() == 0 : "初始 current 应为 0, got " + nv.getCurrent();
+        assert !nv.hasPrev() && nv.hasNext() : "首步：无上一步、有下一步";
+        assert !nv.prev() : "首步 prev() 应返回 false";
+        assert nv.getCurrent() == 0 : "首步 prev() 不得改变 current, got " + nv.getCurrent();
+        assert nv.next() && nv.getCurrent() == 1 : "next() 后应为 1, got " + nv.getCurrent();
+        assert nv.next() && nv.getCurrent() == 2 : "next() 后应为 2, got " + nv.getCurrent();
+        assert !nv.hasNext() : "末步无下一步";
+        assert !nv.next() : "末步 next() 应返回 false";
+        assert nv.getCurrent() == 2 : "末步 next() 不得越界, got " + nv.getCurrent();
+        assert nv.prev() && nv.getCurrent() == 1 : "prev() 后应为 1, got " + nv.getCurrent();
+
+        // 切换动画：通道初值必须为 1（否则未切换时画的是「旧状态」，整体配色会错）
+        AstSteps an = new AstSteps(Arrays.asList("一", "二", "三"));
+        an.setBounds(0, 0, 400, 60);
+        assert an.switchP() == 1f : "未发生切换时 switch 进度应为 1f, got " + an.switchP();
+        an.setCurrent(2);
+        assert an.switchP() < 1f : "setCurrent 后应开始播放切换动画, got " + an.switchP();
+
+        // 绘制级断言：动画起点（p=0，旧状态配色）与终点（p=1，新状态配色）画面必须不同，
+        // 否则说明「切换动画」根本没参与绘制（例如忘了在 paint 里读 switch 进度）。
+        java.awt.image.BufferedImage p0 = renderAt(an, 400, 60, 0f);
+        java.awt.image.BufferedImage p1 = renderAt(an, 400, 60, 1f);
+        int diff = 0;
+        for (int y = 0; y < 60; y++) {
+            for (int x = 0; x < 400; x++) {
+                if (p0.getRGB(x, y) != p1.getRGB(x, y)) diff++;
+            }
+        }
+        assert diff > 0
+                : "步骤切换必须产生可见的画面变化（p=0 与 p=1 应不同），实际差异像素=" + diff;
+
+        // 两条**定点**断言，分别锁住「节点过渡」与「连线过渡」：
+        // 只用上面那条整体 diff 的话，两条路径里任意一条失效都还能被另一条掩盖。
+        // 节点 0 在 setCurrent(2) 后由 PROCESS(主色) 变为 FINISH(成功色) → p=0 与 p=1 圆心必不同色。
+        int nodeX = NODE_D / 2;                       // 第 0 个节点中心 x = 14
+        int nodeY = an.hNodeCenterY() - 11;           // 圆心上方一点：避开圆内数字/对勾笔画
+        int c0 = p0.getRGB(nodeX, nodeY), c1 = p1.getRGB(nodeX, nodeY);
+        assert c0 != c1
+                : "节点必须参与切换过渡：p=0 与 p=1 的节点颜色相同（0x"
+                  + Integer.toHexString(c0) + "）";
+        // 连线（第 0→1 段）由 BORDER_BASE 变为 SUCCESS → 段上取样点必不同色
+        int lineY = an.hNodeCenterY();
+        int lineX = NODE_D / 2 + NODE_D / 2 + NODE_GAP + 40;   // 第 0 段连线中段
+        int l0 = p0.getRGB(lineX, lineY), l1 = p1.getRGB(lineX, lineY);
+        assert l0 != l1
+                : "连接线必须参与切换过渡：p=0 与 p=1 的连线颜色相同（0x"
+                  + Integer.toHexString(l0) + "）";
+
+        // 切换完成后（p=1）配色必须与「直接 setCurrent 到该步」一致 —— 动画不得改变终态
+        AstSteps ref = new AstSteps(Arrays.asList("一", "二", "三"));
+        ref.setBounds(0, 0, 400, 60);
+        ref.setCurrent(2);
+        ref.anim.stopAll();
+        java.awt.image.BufferedImage ref1 = renderAt(ref, 400, 60, 1f);
+        int diffEnd = 0;
+        for (int y = 0; y < 60; y++) {
+            for (int x = 0; x < 400; x++) {
+                if (p1.getRGB(x, y) != ref1.getRGB(x, y)) diffEnd++;
+            }
+        }
+        assert diffEnd == 0 : "动画终态必须与静止态完全一致，实际差异像素=" + diffEnd;
+
         System.out.println("AstSteps self-check OK");
+    }
+
+    /** 把组件画到离屏画布，并强制把切换动画通道设为指定进度。 */
+    private static java.awt.image.BufferedImage renderAt(AstSteps s, int w, int h, float progress) {
+        s.anim.stopAll();
+        s.anim.setProgress("switch", progress);
+        java.awt.image.BufferedImage img =
+                new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D gg = img.createGraphics();
+        gg.setColor(Color.WHITE); gg.fillRect(0, 0, w, h);
+        try { s.paint(gg); } finally { gg.dispose(); }
+        return img;
     }
 
     private static void paintTo(JComponent c, int w, int h) {

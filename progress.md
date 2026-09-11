@@ -194,7 +194,7 @@
         `toggleExpanded(int)` / `getExpandedIndex()` / `isExpanded(int)`。
         横向模式保持弹层，调用展开 API 无效果。
 - [x] B7 `AstNotification`/`AstMessage` 改用屏幕级 `JWindow`（先落地，再抽公共层）
-- [ ] B8 `AstSteps` next/prev + 切换动画 + demo 边距
+- [x] B8 `AstSteps` next/prev + 切换动画 + demo 边距
 
 - B3 验证：**6 个反向验证破坏点全部产生真实 `AssertionError`** ——
       Transfer 按钮钉住 minimum（`实际宽 34 < 文案所需 68`）、首选宽度写死 520
@@ -243,6 +243,19 @@
       两个组件均改为「条目持 layer + timer」，收尾显式 dispose（否则 AWT 非 daemon 线程会让自检挂死）。
       `notification.md` 新增「显示在系统屏幕上（不受窗口裁剪）」小节；
       `AstNotificationDemo` 增加「小面板也能看到」按钮（开一个 240×160 小窗口演示）。
+
+- B8 验证：**4 个反向验证破坏点全部产生真实 `AssertionError`** ——
+      switch 通道初值不是 1f（`未发生切换时 switch 进度应为 1f, got 0.0`）、
+      `next()` 空操作（`next() 后应为 1, got 0`）、
+      节点不过渡（`节点必须参与切换过渡：p=0 与 p=1 的节点颜色相同`）、
+      连线不过渡（`连接线必须参与切换过渡：p=0 与 p=1 的连线颜色相同`）。
+      **主动加了 2 条定点断言**：只用一条「整体 diff > 0」的话，节点与连线两条路径
+      任意一条失效都会被另一条掩盖（REV-C/REV-D 都挖到了各自专属断言）。
+      新增 `next()/prev()/hasNext()/hasPrev()/getStepCount()`；切换动画为
+      「节点底色 + 连接线 双通道 lerp + 进行中节点光环弹出」，时长 `SWITCH_MS=260`。
+      `AstStepsDemo` 新增「步骤切换」分组（上一步/下一步按钮 + 状态标签），
+      自检改为**真实点击按钮**断言 current 变化（防"号称有交互实际没挂"）；
+      各分组补 `EmptyBorder(10,12,12,12)` 边距。
 
 ## 备注
 - 真实缺口：新组件 `AstEmpty`/`AstNotification`；缺 Demo 的 8 个；缺文档页的 8 个（见 P5.2）。

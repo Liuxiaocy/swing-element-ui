@@ -78,6 +78,25 @@ steps.setCurrent(1);
 steps.setSimple(true);
 ```
 
+## 步骤切换（上一步 / 下一步）
+
+`next()` / `prev()` 是 `setCurrent` 的便捷封装，到头时不做任何事并返回 `false`（不会抛异常、不会越界）。
+` AstSteps.SWITCH_MS` 内把**节点底色**与**连接线**从旧状态插值到新状态，进行中节点的光环同步"弹出"，
+所以步骤变化是可见的渐变而不是瞬间跳变。
+
+```java
+import org.swelement.ui.AstSteps;
+import java.util.Arrays;
+
+AstSteps steps = new AstSteps(Arrays.asList("填写信息", "确认订单", "支付", "完成"));
+steps.next();                 // -> 第 2 步（带切换动画）
+steps.next(); steps.next();   // -> 第 4 步
+boolean moved = steps.next(); // 已是最后一步：无动作，moved = false
+steps.prev();                 // -> 第 3 步
+```
+
+配套查询：`hasNext()` / `hasPrev()` / `getStepCount()` 用于控制按钮可用性。
+
 ## 布局
 
 - **横向**：标签居中绘制在节点**下方**，与圆底保持 8px 间距，不会压住圆形。
@@ -109,7 +128,12 @@ steps.setCurrent(2);
 | 方法名 | 说明 | 参数 | 返回值 |
 |--------|------|------|--------|
 | setSteps | 替换步骤列表（重置 current，并清空已设的状态/图标） | List\<String\> steps | void |
-| setCurrent | 设置当前步骤（越界抛 IndexOutOfBoundsException） | int idx | void |
+| setCurrent | 设置当前步骤（变化会播放切换动画；越界抛 IndexOutOfBoundsException） | int idx | void |
+| next | 前进到下一步；已是最后一步则返回 false | — | boolean |
+| prev | 回退到上一步；已是第一步则返回 false | — | boolean |
+| hasNext | 是否还有下一步 | — | boolean |
+| hasPrev | 是否还有上一步 | — | boolean |
+| getStepCount | 步骤总数 | — | int |
 | getCurrent | 获取当前步骤索引 | — | int |
 | setDirection | 设置排列方向（null 抛 IllegalArgumentException） | Direction d | void |
 | setStepClickListener | 设置步骤点击监听（null 抛 IllegalArgumentException） | Consumer\<Integer\> l | void |

@@ -1,5 +1,6 @@
 package org.swelement.demo;
 
+import org.swelement.ui.AstButton;
 import org.swelement.ui.AstIcon;
 import org.swelement.ui.AstSteps;
 
@@ -56,9 +57,15 @@ public class AstStepsDemo {
         simple.setCurrent(1);
         simple.setSimple(true);
 
+        // 5. 步骤切换（上一步 / 下一步 + 切换动画）
+        AstSteps[] navHolder = new AstSteps[1];
+        JPanel navPanel = buildNav(navHolder);
+
         JPanel root = new JPanel();
         root.setLayout(new BoxLayout(root, BoxLayout.Y_AXIS));
         root.setBorder(BorderFactory.createEmptyBorder(14, 16, 14, 16));
+        root.add(section("步骤切换（上一步 / 下一步，变化带动画）", navPanel));
+        root.add(Box.createVerticalStrut(14));
         root.add(section("横向基础（点击步骤）", basic));
         root.add(Box.createVerticalStrut(14));
         root.add(section("含状态（显式 status 覆盖 current：第 2 步 ERROR）", status));
@@ -68,25 +75,74 @@ public class AstStepsDemo {
         root.add(section("简洁风格（小圆点）", simple));
 
         f.setContentPane(new JScrollPane(root));
-        f.setSize(760, 520);
+        f.setSize(780, 620);
         f.setLocationRelativeTo(null);
         f.setVisible(true);
     }
 
-    private static JPanel section(String title, AstSteps steps) {
+    /**
+     * 「步骤切换」分组：上一步 / 下一步 按钮驱动 {@code next()} / {@code prev()}，
+     * 步骤条自身在 {@code SWITCH_MS} 内把节点底色与连接线从旧状态过渡到新状态。
+     *
+     * @param holder 出参：{@code holder[0]} 返回被驱动的步骤条（自检据此断言）
+     */
+    static JPanel buildNav(AstSteps[] holder) {
+        final AstSteps nav = new AstSteps(Arrays.asList("填写信息", "确认订单", "支付", "完成"));
+        nav.setCurrent(0);
+        if (holder != null) holder[0] = nav;
+
+        final JLabel state = new JLabel("当前：第 1 步 / 共 4 步");
+        state.setForeground(new Color(0x606266));
+
+        final AstButton prev = new AstButton("上一步", AstButton.DEFAULT, false);
+        final AstButton next = new AstButton("下一步", AstButton.PRIMARY, false);
+
+        final Runnable sync = new Runnable() { public void run() {
+            state.setText("当前：第 " + (nav.getCurrent() + 1) + " 步 / 共 " + nav.getStepCount() + " 步");
+        }};
+        prev.addActionListener(e -> { nav.prev(); sync.run(); });
+        next.addActionListener(e -> { nav.next(); sync.run(); });
+        // 点击步骤条也能跳转，同样走切换动画
+        nav.setStepClickListener(idx -> { nav.setCurrent(idx); sync.run(); });
+
+        JPanel btns = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        btns.setOpaque(false);
+        btns.setAlignmentX(Component.LEFT_ALIGNMENT);
+        btns.add(prev);
+        btns.add(next);
+        btns.add(Box.createHorizontalStrut(8));
+        btns.add(state);
+
         JPanel p = new JPanel();
         p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
         p.setOpaque(false);
         p.setAlignmentX(Component.LEFT_ALIGNMENT);
+        p.add(nav);
+        p.add(Box.createVerticalStrut(10));
+        p.add(btns);
+        return p;
+    }
+
+    private static JPanel section(String title, JComponent body) {
+        JPanel p = new JPanel();
+        p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
+        p.setOpaque(false);
+        p.setAlignmentX(Component.LEFT_ALIGNMENT);
+        // 每个分组与父容器、相互之间都留出边距，避免文字/节点贴到容器边缘
+        p.setBorder(BorderFactory.createEmptyBorder(10, 12, 12, 12));
         JLabel t = new JLabel(title);
         t.setFont(t.getFont().deriveFont(Font.BOLD, 13f));
         t.setForeground(new Color(0x303133));
         t.setAlignmentX(Component.LEFT_ALIGNMENT);
-        t.setBorder(BorderFactory.createEmptyBorder(4, 0, 6, 0));
-        steps.setAlignmentX(Component.LEFT_ALIGNMENT);
+        t.setBorder(BorderFactory.createEmptyBorder(2, 0, 8, 0));
+        body.setAlignmentX(Component.LEFT_ALIGNMENT);
         p.add(t);
-        p.add(steps);
+        p.add(body);
         return p;
+    }
+
+    private static JPanel section(String title, AstSteps steps) {
+        return section(title, (JComponent) steps);
     }
 
     // ===================== 自检 =====================
@@ -127,11 +183,41 @@ public class AstStepsDemo {
                         int hNormal = new AstSteps(Arrays.asList("a", "b", "c")).getPreferredSize().height;
                         assert hSimple < hNormal : "demo simple height " + hSimple + " < normal " + hNormal;
 
+                        // 「步骤切换」分组：必须真的挂了上一步 / 下一步按钮且能驱动 steps
+                        // （避免 demo 号称有交互、实际没挂 —— 与 AstEmptyDemo 同款校验）
+                        AstSteps[] holder = new AstSteps[1];
+                        JPanel navPanel = buildNav(holder);
+                        AstSteps nav = holder[0];
+                        assert nav != null : "buildNav 应返回被驱动的步骤条";
+                        assert nav.getCurrent() == 0 : "nav 初始在第 1 步, got " + nav.getCurrent();
+                        int found = 0;
+                        for (Component c : navPanel.getComponents()) {
+                            if (!(c instanceof Container)) continue;
+                            for (Component cc : ((Container) c).getComponents()) {
+                                if (cc instanceof AstButton) {
+                                    String txt = ((AstButton) cc).getText();
+                                    if ("上一步".equals(txt) || "下一步".equals(txt)) found++;
+                                }
+                            }
+                        }
+                        assert found == 2 : "demo 应挂上「上一步」「下一步」两个按钮，实际 " + found;
+                        // 真实点击「下一步」：current 必须前进
+                        clickFirst(navPanel, "下一步");
+                        assert nav.getCurrent() == 1 : "点击「下一步」后应为第 2 步, got " + nav.getCurrent();
+                        clickFirst(navPanel, "下一步");
+                        clickFirst(navPanel, "下一步");
+                        assert nav.getCurrent() == 3 : "连点「下一步」应到第 4 步, got " + nav.getCurrent();
+                        clickFirst(navPanel, "下一步");
+                        assert nav.getCurrent() == 3 : "末步再点「下一步」不得越界, got " + nav.getCurrent();
+                        clickFirst(navPanel, "上一步");
+                        assert nav.getCurrent() == 2 : "点击「上一步」后应为第 3 步, got " + nav.getCurrent();
+
                         // 离屏绘制四种，验证不抛异常
                         paintTo(basic, 480, 60);
                         paintTo(status, 480, 60);
                         paintTo(icon, 480, 60);
                         paintTo(simple, 480, simple.getPreferredSize().height);
+                        paintTo(nav, 480, nav.getPreferredSize().height);
 
                         jf.dispose();
                     } catch (Throwable t) { err[0] = t; }
@@ -140,6 +226,19 @@ public class AstStepsDemo {
         } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
         System.out.println("AstStepsDemo self-check OK");
+    }
+
+    /** 在容器树里找到文案匹配的第一个 AstButton 并触发一次点击。 */
+    private static void clickFirst(Container root, String text) {
+        for (Component c : root.getComponents()) {
+            if (c instanceof AstButton && text.equals(((AstButton) c).getText())) {
+                ((AstButton) c).doClick();
+                return;
+            }
+            if (c instanceof Container) {
+                clickFirst((Container) c, text);
+            }
+        }
     }
 
     private static void paintTo(AstSteps c, int w, int h) {
