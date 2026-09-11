@@ -12,12 +12,14 @@ import java.awt.Font;
  * 以支持运行时主题切换。本类仅保留：
  * <ul>
  *   <li>{@code primary/success/...} 一组便捷 getter，<b>委托给 ThemeManager</b>（不再持有固定值）</li>
- *   <li>{@link #lerp}/{@link}、{@link #luminance}/{@link}、{@link #assertContrast}、
- *       {@link #pickTextColorForBg} 等与具体主题无关的纯算法工具</li>
+ *   <li>{@link #lerp(Color, Color, float)}、{@link #luminance(Color)}、
+ *       {@link #assertContrast(Color, Color, String)}、{@link #pickTextColorForBg(Color)}
+ *       等与具体主题无关的纯算法工具</li>
  * </ul>
  * <p>
- * 旧式 {@code ElementTheme.primary()} 等静态常量字段已移除。旧引用必须迁移为
- * {@code ElementTheme.primary()} 或更推荐的 {@code ThemeManager.getCurrent().getPrimary()}。
+ * 旧式 {@code ElementTheme.PRIMARY}/{@code SUCCESS}/{@code FONT} 等静态常量字段已移除。
+ * 旧引用必须迁移为 {@code ElementTheme.primary()}，或更推荐的
+ * {@code ThemeManager.getCurrent().getPrimary()}。
  *
  * @deprecated 直接使用 {@link ThemeManager#getCurrent()}；本类仅保留便捷 getter。
  */
@@ -27,31 +29,44 @@ public final class ElementTheme {
 
     // ==================== 委托给 ThemeManager 的便捷 getter ====================
 
-    /** 主色（委托当前主题） */
+    /** 主色（委托当前主题）
+     *  @return 当前主题的主色 */
     public static Color primary()   { return ThemeManager.getCurrent().getPrimary(); }
-    /** 成功色 */
+    /** 成功色
+     *  @return 当前主题的成功色 */
     public static Color success()   { return ThemeManager.getCurrent().getSuccess(); }
-    /** 警告色 */
+    /** 警告色
+     *  @return 当前主题的警告色 */
     public static Color warning()   { return ThemeManager.getCurrent().getWarning(); }
-    /** 危险色 */
+    /** 危险色
+     *  @return 当前主题的危险色 */
     public static Color danger()    { return ThemeManager.getCurrent().getDanger(); }
-    /** 信息色 */
+    /** 信息色
+     *  @return 当前主题的信息色 */
     public static Color info()      { return ThemeManager.getCurrent().getInfo(); }
-    /** 主要文本色（Theme.getTextPrimary） */
+    /** 主要文本色（Theme.getTextPrimary）
+     *  @return 当前主题的主要文本色 */
     public static Color textPrimary() { return ThemeManager.getCurrent().getTextPrimary(); }
-    /** 常规文本色 */
+    /** 常规文本色
+     *  @return 当前主题的常规文本色 */
     public static Color textRegular() { return ThemeManager.getCurrent().getTextRegular(); }
-    /** 占位文本色 */
+    /** 占位文本色
+     *  @return 当前主题的占位文本色 */
     public static Color textPlaceholder() { return ThemeManager.getCurrent().getTextPlaceholder(); }
-    /** 基础边框色 */
+    /** 基础边框色
+     *  @return 当前主题的基础边框色 */
     public static Color borderBase() { return ThemeManager.getCurrent().getBorderBase(); }
-    /** 空白填充色 */
+    /** 空白填充色
+     *  @return 当前主题的空白填充色 */
     public static Color fillBlank() { return ThemeManager.getCurrent().getFillBlank(); }
-    /** 基础填充色 */
+    /** 基础填充色
+     *  @return 当前主题的基础填充色 */
     public static Color fillBase()  { return ThemeManager.getCurrent().getFillBase(); }
-    /** 基础圆角半径 */
+    /** 基础圆角半径
+     *  @return 当前主题的基础圆角半径（px） */
     public static int radius()      { return ThemeManager.getCurrent().getRadiusBase(); }
-    /** 基础字号 */
+    /** 基础字号
+     *  @return 当前主题的基础字体 */
     public static Font font()        { return ThemeManager.getCurrent().getFontBase(); }
 
     // ==================== 与主题无关的工具方法 ====================
@@ -134,19 +149,28 @@ public final class ElementTheme {
         float vv = v / 255f;
         return vv <= 0.03928f ? vv / 12.92f : (float) Math.pow((vv + 0.055) / 1.055, 2.4);
     }
-    /** Relative luminance per WCAG (approx, range [0,1]) */
+    /** Relative luminance per WCAG (approx, range [0,1])
+     *  @param c 待计算的颜色
+     *  @return 相对亮度，范围 [0,1] */
     public static float luminance(Color c) {
         return 0.2126f * srgb(c.getRed()) + 0.7152f * srgb(c.getGreen()) + 0.0722f * srgb(c.getBlue());
     }
-    /** Fails (AssertionError) when fg vs bg contrast < 4.5:1 (body-text AA) — enabled only with -ea.
-     *  Use `where` string to identify offending component state. */
+    /** Fails (AssertionError) when fg vs bg contrast &lt; 4.5:1 (body-text AA) — enabled only with -ea.
+     *  Use `where` string to identify offending component state.
+     *  @param fg 前景色
+     *  @param bg 背景色
+     *  @param where 出错时用于定位调用点的标识串 */
     public static void assertContrast(Color fg, Color bg, String where) {
         assertContrast(fg, bg, where, 4.5f);
     }
 
     /** Like {@link #assertContrast(Color,Color,String)} but with a caller-supplied minimum ratio.
      *  Use 3.0f for non-text UI elements / graphical markers (WCAG 1.4.11 "non-text contrast"),
-     *  e.g. a required-field asterisk or an accent border whose brand color cannot reach 4.5:1. */
+     *  e.g. a required-field asterisk or an accent border whose brand color cannot reach 4.5:1.
+     *  @param fg 前景色
+     *  @param bg 背景色
+     *  @param where 出错时用于定位调用点的标识串
+     *  @param minRatio 要求的最小对比度（正文 4.5f；非文本图形 3.0f） */
     public static void assertContrast(Color fg, Color bg, String where, float minRatio) {
         float l1 = luminance(fg), l2 = luminance(bg);
         float lighter = Math.max(l1, l2), darker = Math.min(l1, l2);
@@ -162,7 +186,9 @@ public final class ElementTheme {
         return (lighter + 0.05f) / (darker + 0.05f);
     }
 
-    /** Returns WHITE/TEXT_MAIN/BLACK — first that meets WCAG 4.5:1 on bg; tie-break prefers highest contrast. */
+    /** Returns WHITE/TEXT_MAIN/BLACK — first that meets WCAG 4.5:1 on bg; tie-break prefers highest contrast.
+     *  @param bg 背景色
+     *  @return 在 bg 上对比度达标的文字色（白 / textPrimary / 黑） */
     public static Color pickTextColorForBg(Color bg) {
         float lumBg = luminance(bg);
         float rW = contrastRatio(luminance(Color.WHITE), lumBg);

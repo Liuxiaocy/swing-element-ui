@@ -75,6 +75,11 @@
 - **`docs/components/*.md` 的每个 ```` ```java ```` 代码块被 `tools/DocSnippetCheck.java` 当作独立类逐个编译**
   → **块内必须自包含**：每块都重新 `import` + 声明本例用到的变量；跨块引用变量会「找不到符号」而 FAIL
   （曾因 collapse.md「监听变化」块引用了上一块声明的 `c` 而失败）。`.md` 改了务必重跑 `DocSnippetCheck`。
+- **Javadoc 健康度用 `javadoc -Xdoclint:all` 验证**（改注释后也该跑）：
+  `javadoc -quiet -Xdoclint:all -encoding UTF-8 -d _jd -classpath out src/.../X.java` → **RC 非 0 即有问题**，日志给出行号。
+  两个易踩点：① 注释里的**裸 `<`**（如 `contrast < 4.5:1`）会被当 HTML 标签 → 「格式错误的 HTML」**错误**（必须写 `&lt;`）；
+  ② `{@link}` **不带目标**是畸形标记（doclint 不报，但 IDE 会标）。
+  注意「完全没写 javadoc」**不算** doclint 错误；只有「已有 javadoc 但缺 `@param`/`@return`」才报。
 
 ### 自检跑 batch 的两个坑
 
