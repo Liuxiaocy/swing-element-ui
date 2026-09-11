@@ -63,6 +63,19 @@
   `isFocusVisible` 及 `focusVisible` / `pendingMouseFocus` 字段均从 `AstInteractiveComponent` 删除。
   但**FOCUS 动画与 `focusProgress()` 必须保留**（`FrameworkDemo` 在用）。
   将来若要焦点可见性，用不侵占布局的轻量提示（如输入框聚焦时边框变色），**不要**外描边。
+- **Swing 布局 / 事件三个必踩坑（2026-09-11 AstCollapse 实测，都是"自检全绿但界面是坏的"）**：
+  1. **鼠标事件不冒泡**：事件只派给**最深**的那个组件。监听器只装在容器（如 header JPanel）上时，
+     点在子组件（如占满剩余宽度的 JLabel）上完全不会触发。可点区域要把监听器**同时装到子组件**上。
+  2. **`Short.MAX_VALUE` 只能出现在 `getMaximumSize()`，绝不能出现在 `getPreferredSize()`**：
+     preferred 宽度写 MAX_VALUE 会沿 BorderLayout → 父 BoxLayout 一路上传，把顶层组件首选宽度算成
+     32767 → `JScrollPane` 撑出巨型横向滚动区，并把右侧元素（箭头等）推到屏幕外。
+     要"横向撑满"应写 **preferred 宽度取合理值（或 0）+ maximum 宽度放开**。
+  3. **`BoxLayout`(Y_AXIS) 会把多余空间按 `maximumSize` 分给子项**：高度随状态变化的组件若
+     `maximumSize` 是固定值（如满展开高度），收起态会被拉到展开态高度 → 状态"视觉失效"。
+     修法：让 `getMaximumSize().height` **跟随 `getPreferredSize().height`**。
+- **高度随动画变化时，`revalidate()` 必须挂在"一定会被绘制"的组件上**：高度为 0 的组件不会被绘制，
+  挂在它上面的 revalidate 永不触发（AstCollapse 收起态内容区高 0 → 从收起开始展开会长不高）。
+  写法：`paintComponent` 里比较「上次已据其布局的进度 != 当前进度」，用 `!=` 守卫保证终态 1f/0f 也触发一次。
 
 ## 表格（AstTable / AstTableColumn / AstTableModel）
 

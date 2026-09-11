@@ -36,19 +36,17 @@ public class AstCollapseDemo {
         JFrame f = new JFrame("AstCollapse Demo — 基础 / 手风琴 / 交互");
         f.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
 
-        // 1. 基础折叠面板（非手风琴）
+        // 1. 基础折叠面板（非手风琴）—— 默认全部收起，点击标题展开/折叠
         AstCollapse c1 = new AstCollapse(false);
         c1.addItem("标题一", makeContent("内容一内容一内容一内容一内容一内容一内容一内容一内容一内容一内容一内容一内容一内容一内容一"));
         c1.addItem("标题二", makeContent("内容二"));
         c1.addItem("标题三", makeContent("内容三"));
-        c1.expand(0);
 
-        // 2. 手风琴模式
+        // 2. 手风琴模式 —— 同样默认收起；展开某项会自动收起其他项
         AstCollapse c2 = new AstCollapse(true);
         c2.addItem("标题一", makeContent("内容一"));
         c2.addItem("标题二", makeContent("内容二"));
         c2.addItem("标题三", makeContent("内容三"));
-        c2.expand(0);
 
         // 3. 交互（变化监听更新状态）
         AstCollapse c3 = new AstCollapse(false);

@@ -119,6 +119,8 @@ public class AstCollapse extends AstAbstractComponent {
 
         private static final int HEADER_H = 38;
         private int contentH = 100; // 内容首选高度
+        private final int prefW;    // 首选宽度：由标题文字与内容算出，绝不用 Short.MAX_VALUE
+        private float laidOutProgress = -1f; // 上次已据此布局过的 "open" 进度
 
         @Override
         protected void initComponent() {
@@ -152,8 +154,10 @@ public class AstCollapse extends AstAbstractComponent {
                     g2.dispose();
                 }
             };
-            header.setPreferredSize(new Dimension(Short.MAX_VALUE, HEADER_H));
-            header.setMaximumSize(new Dimension(Short.MAX_VALUE, HEADER_H));
+            // 只约束高度（BorderLayout 的 NORTH 取首选高度）；宽度交给父容器决定。
+            // 这里**不能**再写 Short.MAX_VALUE —— 它会顺着 BorderLayout 的首选宽度
+            // 一路把 CollapseItem / AstCollapse 的首选宽度撑到 32767。
+            header.setPreferredSize(new Dimension(0, HEADER_H));
             header.setOpaque(false);
             JLabel lbl = new JLabel(title);
             lbl.setFont(theme().getFontBase().deriveFont(15f));
@@ -186,19 +190,26 @@ public class AstCollapse extends AstAbstractComponent {
             arrowPanel.setPreferredSize(new Dimension(28, HEADER_H));
             arrowPanel.setOpaque(false);
             arrowPanel.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            arrowPanel.addMouseListener(new MouseAdapter() {
+            // 整条标题栏（含标题文字与箭头）都要可点击。
+            // 注意：Swing **不做鼠标事件冒泡** —— 事件只派给最深的那个组件，点在标题文字上时
+            // 命中的是 JLabel 而不是 header，所以监听器必须同时装在 lbl 上，
+            // 否则只有箭头（以及标题栏空白处）能点，点文字毫无反应。
+            MouseAdapter toggle = new MouseAdapter() {
                 @Override public void mousePressed(MouseEvent e) { parent.toggle(index); }
-            });
-            header.addMouseListener(new MouseAdapter() {
-                @Override public void mousePressed(MouseEvent e) { parent.toggle(index); }
-            });
+            };
+            arrowPanel.addMouseListener(toggle);
+            header.addMouseListener(toggle);
+            lbl.addMouseListener(toggle);
+            header.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             header.add(arrowPanel, BorderLayout.EAST);
+            // 首选宽度：标题（已含左侧 16px 内边距）+ 箭头 28 + 右侧留白 16，再与内容取较大者
+            this.prefW = Math.max(lbl.getPreferredSize().width + 44, content.getPreferredSize().width);
             add(header, BorderLayout.NORTH);
             // 内容区
             JPanel contentWrap = new JPanel(new BorderLayout()) {
                 @Override public Dimension getPreferredSize() {
                     int h = Math.round(contentH * anim.getProgress("open"));
-                    return new Dimension(Short.MAX_VALUE, h);
+                    return new Dimension(0, h); // 宽度交给父容器（避免 Short.MAX_VALUE 污染首选宽度）
                 }
                 @Override public Dimension getMaximumSize() { return getPreferredSize(); }
                 @Override public boolean isOptimizedDrawingEnabled() { return false; }
@@ -213,16 +224,48 @@ public class AstCollapse extends AstAbstractComponent {
                     g2.setColor(theme().getFillBase());
                     g2.fillRect(0, 0, getWidth(), getHeight());
                     g2.dispose();
-                    // 动画进行中时重新布局以更新内容高度
-                    if (p > 0f && p < 1f) {
-                        CollapseItem.this.revalidate();
-                    }
                 }
             };
             contentWrap.setOpaque(false);
             contentWrap.add(content, BorderLayout.CENTER);
             add(contentWrap, BorderLayout.CENTER);
-            setMaximumSize(new Dimension(Short.MAX_VALUE, HEADER_H + contentH));
+        }
+
+        /**
+         * 首选高度 = 标题高 + 当前展开进度对应的内容高。
+         * <p>
+         * 首选宽度取「标题文字 + 箭头 + 内边距」与内容宽度的较大者，**不能**返回
+         * {@code Short.MAX_VALUE}：父级 BoxLayout / JScrollPane 会拿它当首选宽度，
+         * 把整块撑到 32767 px —— 撑出巨型横向滚动区，并把右侧箭头推到屏幕外。
+         */
+        @Override public Dimension getPreferredSize() {
+            return new Dimension(prefW, HEADER_H + Math.round(contentH * anim.getProgress("open")));
+        }
+
+        /**
+         * 横向允许被父容器拉伸到任意宽度（撑满），但**纵向上限必须等于当前首选高度**。
+         * <p>
+         * 否则父级 BoxLayout 会把多余高度按 maximumSize 分配给收起项，把它拉到
+         * 「展开态」的高度，BorderLayout 又把 CENTER 撑满 → 收起项内容区高度不为 0，
+         * 视觉上就是"默认全部展开"。
+         */
+        @Override public Dimension getMaximumSize() {
+            return new Dimension(Short.MAX_VALUE, getPreferredSize().height);
+        }
+
+        /**
+         * 展开高度由 "open" 通道驱动，进度每变一次都必须重新布局。
+         * <p>
+         * 这个钩子要挂在本项上、而不是内容区上：收起时内容区高度为 0、**不会被绘制**，
+         * 挂在内容区上会导致「从收起态开始展开」时永远触发不了重新布局（面板展不开）。
+         */
+        @Override protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            float p = anim.getProgress("open");
+            if (p != laidOutProgress) {
+                laidOutProgress = p;
+                revalidate();
+            }
         }
 
         void setOpen(boolean open) {
@@ -300,6 +343,117 @@ public class AstCollapse extends AstAbstractComponent {
 
         // 对比度
         assertContrast(theme().getTextPrimary(), Color.WHITE, "collapse header title on white");
+
+        // ===== 回归（2026-09-11）：折叠项必须"真的收起"，且点击标题必须能切换 =====
+        // 复现 Demo 的容器嵌套 JScrollPane > root(BoxLayout Y) > 分组(BoxLayout Y) > AstCollapse：
+        // 视口明显高于内容时，父级 BoxLayout 会把多余高度分配给子项（最多到 maximumSize）。
+        // 若 CollapseItem 的 maximumSize 不随展开状态变化，收起项也会被拉到 38+contentH，
+        // 而 BorderLayout 又会把 CENTER 撑满 → 内容区实际高度 50（视觉上像"默认展开"）。
+        final AstCollapse[] rc = {null};
+        final JFrame[] rf = {null};
+        final Throwable[] e2 = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    AstCollapse cp = new AstCollapse(false);
+                    cp.addItem("标题一", makeContent("内容一内容一内容一内容一"));
+                    cp.addItem("标题二", makeContent("内容二"));
+                    JPanel grp = new JPanel();
+                    grp.setLayout(new BoxLayout(grp, BoxLayout.Y_AXIS));
+                    grp.setOpaque(false);
+                    grp.add(new JLabel("分组"));
+                    grp.add(cp);
+                    JPanel rt = new JPanel();
+                    rt.setLayout(new BoxLayout(rt, BoxLayout.Y_AXIS));
+                    rt.setBorder(new EmptyBorder(14, 16, 14, 16));
+                    rt.add(grp);
+                    JFrame f = new JFrame("AstCollapse 回归");
+                    f.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+                    f.setContentPane(new JScrollPane(rt));
+                    f.setSize(520, 420);   // 视口远高于内容 → 触发多余高度分配
+                    f.setVisible(true);
+                    f.validate();
+                    rc[0] = cp; rf[0] = f;
+                } catch (Throwable t) { e2[0] = t; }
+            }});
+        } catch (Throwable t) { e2[0] = t; }
+        if (e2[0] != null) throw new RuntimeException(e2[0]);
+        try { Thread.sleep(400); } catch (Throwable ignore) {}   // 主线程 sleep：让 220ms 动画跑完
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    AstCollapse cp = rc[0];
+                    assert cp.getOpenIndices().length == 0 : "默认应全部收起";
+                    CollapseItem it0 = (CollapseItem) cp.getComponents()[0];
+                    // BorderLayout 按加入顺序保存：先 add(header, NORTH)，再 add(contentWrap, CENTER)
+                    Container hd0 = (Container) it0.getComponents()[0];
+                    Container cw0 = (Container) it0.getComponents()[1];
+                    assert hd0.getHeight() == CollapseItem.HEADER_H : "标题栏高度应为 " + CollapseItem.HEADER_H;
+                    assert cw0.getHeight() == 0
+                            : "收起项的内容区高度必须为 0，实际=" + cw0.getHeight();
+                    assert it0.getHeight() == CollapseItem.HEADER_H
+                            : "收起项的真实高度必须等于标题高 " + CollapseItem.HEADER_H + "，实际=" + it0.getHeight()
+                              + "（被父容器拉伸 → 视觉上像展开）";
+                    assert it0.getPreferredSize().width != Short.MAX_VALUE
+                            : "首选宽度不得为 Short.MAX_VALUE（会把 JScrollPane 撑到 32767 宽，"
+                              + "右侧箭头被推到屏幕外）";
+                    assert cp.getPreferredSize().width < 2000
+                            : "AstCollapse 首选宽度不应被撑到超大值，实际=" + cp.getPreferredSize().width;
+
+                    // 点击标题文字必须能切换：真实 AWT 把事件派给**最深**组件，
+                    // 若最深的 JLabel 没有监听器，点击就完全没反应（Swing 不做事件冒泡）。
+                    CollapseItem it1 = (CollapseItem) cp.getComponents()[2];
+                    Container hd1 = (Container) it1.getComponents()[0];
+                    int cx = 40, cy = hd1.getHeight() / 2;
+                    Component hit = SwingUtilities.getDeepestComponentAt(hd1, cx, cy);
+                    assert hit != null : "标题栏上应有可命中的组件";
+                    Point hp = SwingUtilities.convertPoint(hd1, cx, cy, hit);
+                    long now = System.currentTimeMillis();
+                    hit.dispatchEvent(new MouseEvent(hit, MouseEvent.MOUSE_PRESSED, now, 0,
+                            hp.x, hp.y, 1, false, MouseEvent.BUTTON1));
+                    assert cp.isOpen(1)
+                            : "点击标题文字应展开该项；事件实际派给了 " + hit.getClass().getName()
+                              + "，而它没有处理 → 点击无响应";
+                    hit.dispatchEvent(new MouseEvent(hit, MouseEvent.MOUSE_PRESSED, now, 0,
+                            hp.x, hp.y, 1, false, MouseEvent.BUTTON1));
+                    assert !cp.isOpen(1) : "再次点击标题文字应收起该项";
+                } catch (Throwable t) { e2[0] = t; }
+            }});
+        } catch (Throwable t) { e2[0] = t; }
+
+        // 展开后必须真的长高：验证「高度随 open 通道逐帧重新布局」这条链路没断。
+        // （收起时内容区高 0 且不被绘制，所以 revalidate 不能挂在内容区上。）
+        try { Thread.sleep(400); } catch (Throwable ignore) {}
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try { rc[0].expand(1); } catch (Throwable t) { e2[0] = t; }
+            }});
+        } catch (Throwable t) { e2[0] = t; }
+        try { Thread.sleep(400); } catch (Throwable ignore) {}
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    AstCollapse cp = rc[0];
+                    CollapseItem it1 = (CollapseItem) cp.getComponents()[2];
+                    Container cw1 = (Container) it1.getComponents()[1];
+                    assert it1.getHeight() > CollapseItem.HEADER_H + 20
+                            : "展开后该项必须长高，实际高度=" + it1.getHeight()
+                              + "（说明高度没有跟随 open 通道重新布局）";
+                    assert cw1.getHeight() > 20 : "展开后内容区应有高度，实际=" + cw1.getHeight();
+                    cp.collapse(1);   // 收起，别留下动画在跑
+                } catch (Throwable t) { e2[0] = t; }
+            }});
+        } catch (Throwable t) { e2[0] = t; }
+
+        // 无论断言成败都必须 dispose：留下可见窗口会让 AWT 事件线程（非 daemon）一直存活，
+        // selfCheck 就永不退出（批量自检表现为超时挂死），断言失败的原因反而看不到。
+        try { Thread.sleep(400); } catch (Throwable ignore) {}
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                if (rf[0] != null) rf[0].dispose();
+            }});
+        } catch (Throwable t) { if (e2[0] == null) e2[0] = t; }
+        if (e2[0] != null) throw new RuntimeException(e2[0]);
 
         // Paint test on EDT
         final Throwable[] err = {null};
