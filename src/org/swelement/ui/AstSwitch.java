@@ -18,7 +18,7 @@ public class AstSwitch extends AstInteractiveComponent {
     @Override
     protected void onSelectedChanged(boolean selected) {
         super.onSelectedChanged(selected);
-        anim.go("slide", anim.getProgress("slide"), selected ? 1f : 0f);
+        anim.go("slide", anim.getProgress("slide"), selected ? 0.95f : 0.05f);
     }
 
     public AstSwitch() {
@@ -31,10 +31,10 @@ public class AstSwitch extends AstInteractiveComponent {
         int w = getWidth() - 1, h = getHeight() - 1;
         g2.setColor(lerp(new Color(0xDCDFE6), theme().getPrimary(), slide));
         g2.fill(new RoundRectangle2D.Float(0, 0, w, h, h, h));
-        int knob = h - 5;
+        int knob = h - 4;
         int x = Math.round(2 + slide * (w - knob - 3));
         g2.setColor(Color.WHITE);
-        g2.fillOval(x, 3, knob, knob);
+        g2.fillOval(x, 2, knob, knob);
         g2.dispose();
     }
 
