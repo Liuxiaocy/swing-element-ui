@@ -25,8 +25,8 @@ public class Animator {
 
     /** 创建时的基准时长（playTo 缩放的基准）。 */
     private final int baseDurationMs;
-    /** 当前动画实际时长（go 重置为基准；playTo 按剩余路程缩放）。 */
-    private int currentDurationMs;
+    /** 当前动画实际时长（go 重置为基准；playTo 按剩余路程缩放）。包私有便于同包自检断言。 */
+    int currentDurationMs;
     /** 缓动函数 */
     private final Easing easing;
     /** 值更新回调 */
@@ -101,8 +101,10 @@ public class Animator {
     /**
      * 可中断重定目标：从当前值续接到 {@code target}。
      * <p>
-     * 时长按剩余路程缩放（{@code currentDuration = baseDuration × 剩余路程 / 本次总路程}），
-     * 半路反向/改向时速度连续、无跳变。已在目标附近（< 1e-4）时直接落终值并触发 onComplete。
+     * 时长按剩余路程缩放（{@code currentDuration = baseDuration × 剩余路程 / fullDistance}），
+     * 其中 {@code fullDistance} 是本次旅程的全程距离（仅由 {@link #go(float, float)} 设定为
+     * {@code |to - from|}，playTo 不重置）。因此链式 playTo 每次中断反向后，时长都按
+     * "剩余路程 / 全程"递减，保证速度连续、画面无跳变。已在目标附近（< 1e-4）时直接落终值并触发 onComplete。
      *
      * @param target 新目标值
      */
@@ -122,10 +124,7 @@ public class Animator {
         this.from = cur;
         this.to = target;
         this.lastValue = cur;
-        this.fullDistance = remaining;
         this.currentDurationMs = Math.max(1, Math.round(baseDurationMs * remaining / fullDistance));
-        // 注：此处 remaining == fullDistance（go 重放后被中断的场景下二者相同），
-        // 缩放体现在"连续多次 playTo"链上：每次都以剩余路程为新的总路程。
         begin();
     }
 
@@ -203,6 +202,7 @@ public class Animator {
         });
         a.go(0f, 1f);
         assert clock.activeCount() >= 1 : "go 后应注册到时钟";
+        assert a.currentDurationMs == 200 : "go 应重置时长为基准, got " + a.currentDurationMs;
         assert got[0] == 0f : "首帧应输出 from";
         Thread.sleep(60);
         clock.tickAll();
@@ -215,6 +215,8 @@ public class Animator {
         float after = got[0];
         assert Math.abs(after - mid) < 0.15f : "playTo 首帧应从当前值续接, before=" + mid + " after=" + after;
         assert a.isRunning() : "playTo 后应仍在播放";
+        // 时长缩放：剩余路程 = mid，全程 = 1 → duration = 200×mid < 200（杀死"分母被重置为剩余路程"的恒等式回归）
+        assert a.currentDurationMs < 200 : "playTo 时长应按剩余/全程缩放, got " + a.currentDurationMs;
 
         // 3. 等到结束：值收敛、时钟注销、不触发已清除的 onComplete
         final boolean[] fired = {false};
