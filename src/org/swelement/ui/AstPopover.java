@@ -67,7 +67,17 @@ public class AstPopover extends AstAbstractComponent {
         add(invokerBtn, BorderLayout.CENTER);
     }
 
-    /** 使用既有 JComponent 作为触发器（hover/click 由本组件接管监听）。 */
+    /**
+     * 使用已有 JComponent 作为触发器。
+     * <p>将自动接管传入组件的 mouse/keypress 事件以实现 hover/click 触发。</p>
+     *
+     * @param invoker 触发器组件
+     * @param title   气泡卡片标题
+     * @param body    气泡卡片内容
+     * @param dir     弹出方向
+     * @return 配置好的 AstPopover 实例
+     * @throws IllegalArgumentException 当 invoker 为 null 时抛出
+     */
     public static AstPopover wrap(JComponent invoker, String title, JComponent body, AnimatedPopup.Direction dir) {
         if (invoker == null) throw new IllegalArgumentException("invoker must not be null");
         AstPopover p = new AstPopover(title, body, dir);
@@ -79,6 +89,13 @@ public class AstPopover extends AstAbstractComponent {
         return p;
     }
 
+    /**
+     * 安装触发器组件的事件监听器。
+     * <p>根据 trigger 类型分别注册 CLICK（mousePressed/ActionListener）和 HOVER（mouseEntered/Exited + Timer）监听。</p>
+     *
+     * @param c         触发器组件
+     * @param isButton  是否为 AstButton 类型（用于区分事件注册方式）
+     */
     private void installInvoker(final JComponent c, boolean isButton) {
         // CLICK 模式
         if (isButton && c instanceof AstButton) {
@@ -109,29 +126,66 @@ public class AstPopover extends AstAbstractComponent {
         });
     }
 
+    /**
+     * 设置触发方式。
+     *
+     * @param t 触发类型：CLICK（点击触发）或 HOVER（悬停触发）
+     * @throws IllegalArgumentException 当 t 为 null 时抛出
+     */
     public void setTrigger(Trigger t) {
         if (t == null) throw new IllegalArgumentException("trigger must not be null");
         this.trigger = t;
     }
 
+    /**
+     * 获取当前触发方式。
+     *
+     * @return 触发类型
+     */
     public Trigger getTrigger() { return trigger; }
 
+    /**
+     * 设置气泡卡片标题。
+     *
+     * @param t 标题文本
+     * @throws IllegalArgumentException 当 t 为 null 时抛出
+     */
     public void setTitle(String t) {
         if (t == null) throw new IllegalArgumentException("title must not be null");
         this.title = t;
         if (open) updatePopupContent();
     }
 
+    /**
+     * 获取气泡卡片标题。
+     *
+     * @return 标题文本
+     */
     public String getTitle() { return title; }
 
+    /**
+     * 设置气泡卡片内容。
+     *
+     * @param b 内容组件
+     * @throws IllegalArgumentException 当 b 为 null 时抛出
+     */
     public void setBody(JComponent b) {
         if (b == null) throw new IllegalArgumentException("body must not be null");
         this.body = b;
         if (open) updatePopupContent();
     }
 
+    /**
+     * 获取气泡卡片内容。
+     *
+     * @return 内容组件
+     */
     public JComponent getBody() { return body; }
 
+    /**
+     * 显示气泡卡片。
+     * <p>如果已打开则不重复显示。调用后 open 状态变为 true。</p>
+     */
     public void showPopover() {
         if (open) return;
         open = true;
@@ -139,20 +193,37 @@ public class AstPopover extends AstAbstractComponent {
         popup.show(this, dir);
     }
 
+    /**
+     * 隐藏气泡卡片（带动画）。
+     * <p>调用后 open 状态变为 false。</p>
+     */
     public void hidePopover() {
         if (!open) return;
         open = false;
         popup.hideWithAnimation(null);
     }
 
+    /**
+     * 切换气泡卡片的显示/隐藏状态。
+     * <p>如果已打开则隐藏，否则显示。</p>
+     */
     public void toggle() { if (open) hidePopover(); else showPopover(); }
 
+    /**
+     * 获取气泡卡片打开状态。
+     *
+     * @return true 表示已打开，false 表示已关闭
+     */
     public boolean isOpen() { return open; }
 
     @Override public Dimension getPreferredSize() { return invokerComp.getPreferredSize(); }
     @Override public Dimension getMinimumSize() { return invokerComp.getMinimumSize(); }
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
+    /**
+     * 更新弹出卡片的显示内容。
+     * <p>重建 CardPanel（标题栏 + 分隔线 + body 区域）并设置到 popup 中。</p>
+     */
     private void updatePopupContent() {
         Container cc = popup.getContent();
         cc.removeAll();
@@ -161,6 +232,10 @@ public class AstPopover extends AstAbstractComponent {
         popup.setPreferredSize(card.getPreferredSize());
     }
 
+    /**
+     * 调度悬停显示定时器。
+     * <p>延迟 HOVER_SHOW_DELAY（200ms）后显示气泡卡片，期间重复调用会取消前一次调度。</p>
+     */
     private void scheduleHoverShow() {
         cancelHoverShow();
         hoverShowTimer = new Timer(HOVER_SHOW_DELAY, new ActionListener() {
@@ -173,10 +248,17 @@ public class AstPopover extends AstAbstractComponent {
         hoverShowTimer.start();
     }
 
+    /**
+     * 取消悬停显示定时器。
+     */
     private void cancelHoverShow() {
         if (hoverShowTimer != null) { hoverShowTimer.stop(); hoverShowTimer = null; }
     }
 
+    /**
+     * 调度悬停隐藏定时器。
+     * <p>延迟 HOVER_HIDE_DELAY（120ms）后隐藏气泡卡片，期间重复调用会取消前一次调度。</p>
+     */
     private void scheduleHoverHide() {
         cancelHoverHide();
         hoverHideTimer = new Timer(HOVER_HIDE_DELAY, new ActionListener() {
@@ -189,15 +271,28 @@ public class AstPopover extends AstAbstractComponent {
         hoverHideTimer.start();
     }
 
+    /**
+     * 取消悬停隐藏定时器。
+     */
     private void cancelHoverHide() {
         if (hoverHideTimer != null) { hoverHideTimer.stop(); hoverHideTimer = null; }
     }
 
     // --- 卡片面板：标题 + 分隔线 + body ---
+    /**
+     * 气泡卡片面板内部类。
+     * <p>由标题栏（TitleBar）、分隔线、内容区域（body + padding）组成，白底圆角边框。</p>
+     */
     private static final class CardPanel extends AstAbstractComponent {
         private final String title;
         private final JComponent body;
 
+        /**
+         * 创建卡片面板。
+         *
+         * @param title 标题文本
+         * @param body  内容组件
+         */
         CardPanel(String title, JComponent body) {
             this.title = title;
             this.body = body;
@@ -212,15 +307,19 @@ public class AstPopover extends AstAbstractComponent {
 
         @Override protected void selfCheck() {}
 
+        /** 获取首选尺寸，宽度基于 body 宽度计算（最小 240，最大 520），高度基于 body 高度（最大 480）。 */
         @Override public Dimension getPreferredSize() {
             Dimension bp = body.getPreferredSize();
             int w = Math.max(240, bp.width + 32 + 4);
             int h = 36 + bp.height + 32;
             return new Dimension(Math.min(w, 520), Math.min(h, 480));
         }
+
+        /** 获取最小尺寸（240x96）。 */
         @Override public Dimension getMinimumSize() { return new Dimension(240, 96); }
         @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
+        /** 自定义绘制：白底圆角矩形 + BORDER_BASE 边框。 */
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
             int r = theme().getRadiusBase() * 2;
@@ -233,13 +332,25 @@ public class AstPopover extends AstAbstractComponent {
             g2.dispose();
         }
 
+        /**
+         * 标题栏内部类。
+         * <p>白底，底部 1px 分隔线，TITLE_MAIN 粗体文字，支持超长文本省略号截断。</p>
+         */
         private static final class TitleBar extends AstAbstractComponent {
             private final String title;
+
+            /**
+             * 创建标题栏。
+             *
+             * @param title 标题文本
+             */
             TitleBar(String title) { this.title = title; }
             @Override protected void selfCheck() {}
             @Override public Dimension getPreferredSize() { return new Dimension(240, 36); }
             @Override public Dimension getMinimumSize() { return new Dimension(120, 36); }
             @Override public boolean isOptimizedDrawingEnabled() { return false; }
+
+            /** 自定义绘制：白底 + 分隔线 + 粗体标题（支持省略号截断）。 */
             @Override protected void paintComponent(Graphics g) {
                 Graphics2D g2 = createGraphics(g);
                 g2.setColor(Color.WHITE);

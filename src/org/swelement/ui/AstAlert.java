@@ -7,25 +7,79 @@ import org.swelement.framework.AstContainerComponent;
 import javax.swing.*;
 import java.awt.*;
 
+/**
+ * 警告提示组件 — Element UI Alert 的 Java Swing 实现。
+ *
+ * <p>用于页面中展示重要的提示信息，支持四种类型：成功（SUCCESS）、警告（WARNING）、信息（INFO）、错误（ERROR）。</p>
+ *
+ * <h3>功能特性：</h3>
+ * <ul>
+ *   <li>两种模式：精简模式（仅标题）和完整模式（标题 + 描述）</li>
+ *   <li>支持可关闭按钮（closable），点击后触发淡出动画</li>
+ *   <li>入场/退场淡入淡出动画，alpha 通道平滑过渡</li>
+ *   <li>左侧彩色竖条标识告警类型，颜色与主题色联动</li>
+ *   <li>描述文字自动换行（CJK 友好），最多显示 2 行，超出以省略号截断</li>
+ * </ul>
+ *
+ * <h3>用法示例：</h3>
+ * <pre>{@code
+ * // 完整模式（带描述，可关闭）
+ * AstAlert alert = new AstAlert(AstAlert.SUCCESS, "操作成功", "数据已保存到服务器", true);
+ * panel.add(alert);
+ *
+ * // 精简模式（仅标题，无关闭按钮）
+ * AstAlert info = new AstAlert(AstAlert.INFO, "提示", null, false);
+ * panel.add(info);
+ * }</pre>
+ *
+ * <h3>设计要点：</h3>
+ * <ul>
+ *   <li>继承自 {@link AstContainerComponent}，使用绝对布局放置关闭按钮</li>
+ *   <li>固定高度由内容派生（无描述 40px，有描述按行数计算），不随父容器拉伸</li>
+ *   <li>关闭动画期间逐步缩小 preferredSize，复刻 Element UI 的回缩效果</li>
+ *   <li>所有绘制通过 {@code paintComponent} 完成，包含反锯齿和 alpha 混合</li>
+ * </ul>
+ */
 public class AstAlert extends AstContainerComponent {
-    public static final int SUCCESS = 0, WARNING = 1, INFO = 2, ERROR = 3;
+    /** 告警类型常量：成功。 */
+    public static final int SUCCESS = 0, /** 告警类型常量：警告。 */ WARNING = 1,
+        /** 告警类型常量：信息。 */ INFO = 2, /** 告警类型常量：错误。 */ ERROR = 3;
 
+    /** 四种告警类型的背景色：成功绿、警告橙、信息灰、错误红。 */
     private static final Color[] BG = {new Color(0xF0F9EB), new Color(0xFDF6EC), new Color(0xF4F4F5), new Color(0xFEF0F0)};
+    /** 四种告警类型对应的图标字符：√、!、i、×。 */
     private static final String[] ICONS = {"\u221a", "!", "i", "\u00d7"};
 
+    /** 内边距（标题/描述区域的上下留白）。 */
     private static final int PAD = 12;
+    /** 标题行高度（像素）。 */
     private static final int TITLE_LINE_H = 20;
+    /** 描述行高度（像素）。 */
     private static final int DESC_LINE_H = 18;
+    /** 左侧内容区起始偏移（预留图标 + 间距）。 */
     private static final int LEFT_PAD = 40;
+    /** 右侧内容区内边距。 */
     private static final int RIGHT_PAD = 16;
 
+    /** 关闭动画完成后的回调。 */
     private Runnable onClosed;
+    /** 关闭动画前保存的原始宽度和高度。 */
     private int origW, origH;
+    /** 告警类型（SUCCESS/WARNING/INFO/ERROR）。 */
     private final int type;
-    private final String title, desc;
+    /** 标题文本。 */
+    private final String title;
+    /** 描述文本（可为 null，表示精简模式）。 */
+    private final String desc;
+    /** 是否显示关闭按钮。 */
     private final boolean closable;
+    /** 关闭按钮（仅 closable 时创建）。 */
     private AstCloseButton closeBtn;
 
+    /**
+     * 初始化组件，注册入场和退场动画。
+     * <p>入场动画 300ms（easeOut），退场动画 250ms（easeIn）。</p>
+     */
     @Override
     protected void initComponent() {
         super.initComponent();
@@ -33,6 +87,12 @@ public class AstAlert extends AstContainerComponent {
         anim.register("out", 250, Easing::easeIn);
     }
 
+    /**
+     * 根据告警类型返回对应的强调色（主题色）。
+     *
+     * @param t 告警类型常量
+     * @return 对应类型的主题强调色
+     */
     private Color typeColor(int t) {
         Theme theme = theme();
         switch (t) {
@@ -43,6 +103,14 @@ public class AstAlert extends AstContainerComponent {
         }
     }
 
+    /**
+     * 构造告警提示组件。
+     *
+     * @param type    告警类型，使用 {@link #SUCCESS}、{@link #WARNING}、{@link #INFO}、{@link #ERROR} 常量
+     * @param title   标题文本
+     * @param desc    描述文本，传入 {@code null} 时使用精简模式（仅显示标题，高度 40px）
+     * @param closable 是否显示关闭按钮，点击关闭按钮后可触发退场动画
+     */
     public AstAlert(int type, String title, String desc, boolean closable) {
         this.type = type;
         this.title = title;
@@ -58,6 +126,9 @@ public class AstAlert extends AstContainerComponent {
         anim.go("in", 0f, 1f);
     }
 
+    /**
+     * 布局子组件，将关闭按钮定位到右上角。
+     */
     @Override
     public void doLayout() {
         super.doLayout();
@@ -67,7 +138,13 @@ public class AstAlert extends AstContainerComponent {
         }
     }
 
-    /** 固定高度（内容派生，不随父容器拉伸）：无描述 40；有描述按换行行数（≤2 行）。 */
+    /**
+     * 根据可用宽度计算组件的固定高度。
+     * <p>无描述时固定 40px；有描述时按换行行数计算，最多 2 行。</p>
+     *
+     * @param availW 可用宽度（像素）
+     * @return 计算后的固定高度
+     */
     private int computeFixedH(int availW) {
         if (desc == null) return 40;
         int descW = Math.max(20, availW - LEFT_PAD - RIGHT_PAD);
@@ -78,7 +155,9 @@ public class AstAlert extends AstContainerComponent {
     @Override public Dimension getPreferredSize() { return new Dimension(360, computeFixedH(360)); }
     @Override public Dimension getMaximumSize() { return new Dimension(Integer.MAX_VALUE, computeFixedH(360)); }
 
-    /** 淡入淡出动画驱动 AstCloseButton 的 alpha 与可交互性。 */
+    /**
+     * 同步关闭按钮的透明度和可交互性，与淡入淡出动画进度联动。
+     */
     private void syncClose() {
         if (closeBtn == null) return;
         float a = anim.getProgress("in") * (1 - anim.getProgress("out"));
@@ -86,6 +165,11 @@ public class AstAlert extends AstContainerComponent {
         closeBtn.setInteractive(a > 0.5f && isEnabled());
     }
 
+    /**
+     * 关闭告警提示，播放退场动画（高度缩小 + 淡出），动画完成后触发回调。
+     *
+     * @param onClosed 退场动画完成后的回调，可为 {@code null}
+     */
     public void close(Runnable onClosed) {
         this.onClosed = onClosed;
         origW = getPreferredSize().width;
@@ -99,6 +183,12 @@ public class AstAlert extends AstContainerComponent {
         });
     }
 
+    /**
+     * 设置组件启用/禁用状态。
+     * <p>禁用时关闭按钮灰化且不可点击，同时刷新关闭按钮的可交互性。</p>
+     *
+     * @param b {@code true} 启用，{@code false} 禁用
+     */
     @Override
     public void setEnabled(boolean b) {
         super.setEnabled(b);
@@ -106,6 +196,10 @@ public class AstAlert extends AstContainerComponent {
         syncClose(); // 无动画 tick 时也要刷新 × 的可交互性（如淡入完成后才启用）
     }
 
+    /**
+     * 绘制组件，包括背景色、左侧彩色竖条、标题和描述文字。
+     * <p>支持入场（alpha 渐增）和退场（高度缩小 + alpha 渐减）动画效果。</p>
+     */
     @Override
     protected void paintComponent(Graphics g) {
         // 关闭动画期间缩小 preferredSize（复刻原始 outAnim 回调行为）
@@ -157,7 +251,16 @@ public class AstAlert extends AstContainerComponent {
         g2.dispose();
     }
 
-    /** 按宽度折行（CJK 友好），最多 maxLines 行；超出时末行以省略号截断。 */
+    /**
+     * 按宽度自动折行（CJK 友好），返回最多 {@code maxLines} 行的字符串数组。
+     * <p>超出时末行以省略号截断。支持换行符 {@code \n} 强制分行。</p>
+     *
+     * @param fm       字体度量信息
+     * @param text     待折行文本
+     * @param maxW     最大行宽（像素）
+     * @param maxLines 最大行数
+     * @return 折行后的字符串数组，长度不超过 {@code maxLines}
+     */
     private static String[] wrapLines(FontMetrics fm, String text, int maxW, int maxLines) {
         if (text == null || text.isEmpty()) return new String[]{""};
         java.util.List<String> raw = new java.util.ArrayList<String>();
@@ -179,6 +282,14 @@ public class AstAlert extends AstContainerComponent {
         return out;
     }
 
+    /**
+     * 截断字符串，超出宽度时以省略号（…）结尾。
+     *
+     * @param fm   字体度量信息
+     * @param s    原始字符串
+     * @param maxW 最大宽度（像素）
+     * @return 截断后的字符串，带省略号
+     */
     private static String truncate(FontMetrics fm, String s, int maxW) {
         if (s == null) return "";
         if (fm.stringWidth(s) <= maxW) return s;
@@ -188,6 +299,9 @@ public class AstAlert extends AstContainerComponent {
         return s + ell;
     }
 
+    /**
+     * 自检方法：验证组件子组件、关闭回调、长描述截断和绘制效果。
+     */
     @Override
     protected void selfCheck() {
         AstAlert a = new AstAlert(AstAlert.INFO, "标题", "描述文字", true);

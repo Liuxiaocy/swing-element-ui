@@ -189,24 +189,54 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     public static final int DELETE = Type.DELETE.ordinal();
     public static final int EYE_OFF = Type.EYE_OFF.ordinal();
 
+    /** 当前图标类型。 */
     private Type type;
+    /** 图标前景色。 */
     private Color color;
+    /** 图标边长（px），范围 [8, 64]。 */
     private int size;
+    /** 旋转相位（弧度），用于 LOADING 等图标的自旋动画。 */
     private float spinPhase = 0f;
+    /** 旋转动画定时器，仅在 spin 启用时运行。 */
     private Timer spinTimer;
 
+    /**
+     * 使用旧版 int 常量构造图标，默认颜色和 16px 尺寸。
+     *
+     * @param type 图标类型常量（对应 {@link Type} 枚举序号）
+     */
     public AstIcon(int type) {
         this(type, ThemeManager.getCurrent().getTextRegular(), 16);
     }
 
+    /**
+     * 使用旧版 int 常量构造图标，指定颜色和尺寸。
+     *
+     * @param type  图标类型常量
+     * @param color 前景色
+     * @param size  边长（px），范围 [8, 64]
+     */
     public AstIcon(int type, Color color, int size) {
         this(typeOf(type), color, size);
     }
 
+    /**
+     * 使用枚举类型构造图标，默认颜色和 16px 尺寸。
+     *
+     * @param type 图标类型枚举
+     */
     public AstIcon(Type type) {
         this(type, ThemeManager.getCurrent().getTextRegular(), 16);
     }
 
+    /**
+     * 使用枚举类型构造图标，指定颜色和尺寸。
+     *
+     * @param type  图标类型枚举，不能为 null
+     * @param color 前景色，不能为 null
+     * @param size  边长（px），范围 [8, 64]
+     * @throws IllegalArgumentException 参数不合法时抛出
+     */
     public AstIcon(Type type, Color color, int size) {
         if (type == null) throw new IllegalArgumentException("type must not be null");
         if (color == null) throw new IllegalArgumentException("color must not be null");
@@ -216,44 +246,91 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         this.size = size;
     }
 
+    /**
+     * 将旧版 int 常量转换为枚举类型。
+     *
+     * @param t 图标类型序号
+     * @return 对应的 {@link Type} 枚举值
+     * @throws IllegalArgumentException 序号越界时抛出
+     */
     private static Type typeOf(int t) {
         if (t < 0 || t >= TYPES.length)
             throw new IllegalArgumentException("invalid icon type: " + t);
         return TYPES[t];
     }
 
+    /**
+     * 获取图标类型（旧版 int 常量）。
+     *
+     * @return 图标类型序号
+     */
     public int getType() {
         return type.ordinal();
     }
 
+    /**
+     * 获取图标类型枚举。
+     *
+     * @return 当前 {@link Type} 枚举值
+     */
     public Type getTypeEnum() {
         return type;
     }
 
+    /**
+     * 获取图标前景色。
+     *
+     * @return 当前颜色
+     */
     public Color getColor() {
         return color;
     }
 
+    /**
+     * 获取图标边长（px）。
+     *
+     * @return 边长值
+     */
     public int getSizeValue() {
         return size;
     }
 
+    /**
+     * 通过旧版 int 常量设置图标类型。
+     *
+     * @param t 图标类型序号
+     */
     public void setType(int t) {
         setType(typeOf(t));
     }
 
+    /**
+     * 通过枚举设置图标类型，设置后自动重绘。
+     *
+     * @param t 图标类型枚举，不能为 null
+     */
     public void setType(Type t) {
         if (t == null) throw new IllegalArgumentException("type must not be null");
         this.type = t;
         repaint();
     }
 
+    /**
+     * 设置图标前景色，设置后自动重绘。
+     *
+     * @param c 前景色，不能为 null
+     */
     public void setColor(Color c) {
         if (c == null) throw new IllegalArgumentException("color must not be null");
         this.color = c;
         repaint();
     }
 
+    /**
+     * 设置图标边长（px），设置后自动重新布局并重绘。
+     *
+     * @param s 边长值，范围 [8, 64]
+     */
     public void setSizeValue(int s) {
         if (s < 8 || s > 64) throw new IllegalArgumentException("size must be in [8,64]");
         this.size = s;
@@ -280,10 +357,20 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         }
     }
 
+    /**
+     * 判断旋转动画是否正在运行。
+     *
+     * @return 正在旋转返回 true
+     */
     public boolean isSpinRunning() {
         return spinTimer != null && spinTimer.isRunning();
     }
 
+    /**
+     * 获取当前旋转相位（弧度）。
+     *
+     * @return 旋转相位值
+     */
     public float getSpinPhase() {
         return spinPhase;
     }
@@ -1197,6 +1284,11 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         System.out.println("AstIcon self-check OK (" + TYPES.length + " icons)");
     }
 
+    /**
+     * 自检入口：验证构造器参数校验、旧版常量兼容性、图标绘制可见性及旋转动画。
+     *
+     * @param args 命令行参数（未使用）
+     */
     public static void main(String[] args) {
         new AstIcon(CHECK).selfCheck();
     }

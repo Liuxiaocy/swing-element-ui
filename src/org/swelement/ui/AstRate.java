@@ -17,7 +17,7 @@ import java.util.function.Consumer;
  * 用法：
  *   AstRate rate = new AstRate(5, true); // 5星，允许半星
  *   rate.setValue(3.5f);
- *   rate.setValueListener(v -> System.out.println("评分: " + v));
+ *   rate.setValueListener(v -&gt; System.out.println("评分: " + v));
  *
  * 设计：5 边星形自绘；已选星用 WARNING 金色填充，未选为 BORDER_BASE；
  * hover 时实时预览（不改变 value，仅视觉），离开恢复。点击设置 value。
@@ -34,8 +34,27 @@ public class AstRate extends AstInteractiveComponent {
 
     private float hoverValue = -1f; // -1 = no hover
 
+    /**
+     * 创建 5 星评分组件，不允许半星，初始值 0。
+     */
     public AstRate() { this(5, false); }
+
+    /**
+     * 创建指定最大星数的评分组件。
+     *
+     * @param max       最大星数（1~20）
+     * @param allowHalf 是否允许半星评分
+     */
     public AstRate(int max, boolean allowHalf) { this(max, allowHalf, 0f); }
+
+    /**
+     * 创建指定参数的评分组件。
+     *
+     * @param max          最大星数（1~20）
+     * @param allowHalf    是否允许半星评分
+     * @param initialValue 初始值（0~max），半星模式下必须是 0.5 的倍数
+     * @throws IllegalArgumentException 参数不合法时抛出
+     */
     public AstRate(int max, boolean allowHalf, float initialValue) {
         if (max < 1 || max > 20) throw new IllegalArgumentException("max must be in [1,20]");
         if (initialValue < 0 || initialValue > max)
@@ -82,8 +101,19 @@ public class AstRate extends AstInteractiveComponent {
         });
     }
 
+    /**
+     * 获取当前评分值。
+     *
+     * @return 当前评分值
+     */
     public float getValue() { return value; }
 
+    /**
+     * 设置评分值，触发重绘并通知监听器。
+     *
+     * @param v 评分值（0~max），半星模式下必须是 0.5 的倍数
+     * @throws IllegalArgumentException 值超出范围或不符合精度要求时抛出
+     */
     public void setValue(float v) {
         if (v < 0 || v > max) throw new IllegalArgumentException("value out of range");
         if (allowHalf && v * 2 != Math.floor(v * 2))
@@ -102,12 +132,30 @@ public class AstRate extends AstInteractiveComponent {
     @Override
     protected boolean isToggleMode() { return false; }
 
+    /**
+     * 设置评分值变化监听器。
+     *
+     * @param l 监听器，不可为 null
+     * @throws IllegalArgumentException 监听器为 null 时抛出
+     */
     public void setValueListener(Consumer<Float> l) {
         if (l == null) throw new IllegalArgumentException("listener must not be null");
         this.valueListener = l;
     }
 
+    /**
+     * 设置只读模式，只读时用户交互无效。
+     *
+     * @param ro true 设为只读
+     */
     public void setReadOnly(boolean ro) { this.readOnly = ro; repaint(); }
+
+    /**
+     * 设置星星像素大小（12~48）。
+     *
+     * @param s 星星像素大小
+     * @throws IllegalArgumentException 大小超出范围时抛出
+     */
     public void setStarSize(int s) {
         if (s < 12 || s > 48) throw new IllegalArgumentException("starSize must be in [12,48]");
         this.starSize = s; revalidate(); repaint();
@@ -117,12 +165,22 @@ public class AstRate extends AstInteractiveComponent {
     public static final int SIZE_LARGE = 0, SIZE_DEFAULT = 1, SIZE_SMALL = 2;
     private static final int[] TIER_STAR = {30, 24, 18};
 
-    /** 尺寸档位（星星大小 30/24/18 联动）。 */
+    /**
+     * 设置尺寸档位（对齐 Element UI）：星星大小分别为 30/24/18 像素。
+     *
+     * @param t 档位索引：SIZE_LARGE(0) / SIZE_DEFAULT(1) / SIZE_SMALL(2)
+     * @throws IllegalArgumentException 档位超出范围时抛出
+     */
     public void setSize(int t) {
         if (t < SIZE_LARGE || t > SIZE_SMALL) throw new IllegalArgumentException("tier out of range: " + t);
         setStarSize(TIER_STAR[t]);
     }
 
+    /**
+     * 计算首选尺寸：宽度 = 星数 × 星大小 + 间距，高度 = 星大小 + 4。
+     *
+     * @return 首选尺寸
+     */
     @Override public Dimension getPreferredSize() {
         int w = max * starSize + (max - 1) * gap + 4;
         return new Dimension(w, starSize + 4);
@@ -130,6 +188,12 @@ public class AstRate extends AstInteractiveComponent {
     @Override public Dimension getMinimumSize() { return getPreferredSize(); }
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
+    /**
+     * 绘制评分星星：遍历每颗星，根据当前值/hover 值决定填充比例，
+     * 支持半星渲染和 hover 缩放动画。
+     *
+     * @param g 图形上下文
+     */
     @Override protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
         float hoverAnim = anim.getProgress("hover");
@@ -151,6 +215,16 @@ public class AstRate extends AstInteractiveComponent {
         g2.dispose();
     }
 
+    /**
+     * 绘制单颗星星：支持全填充、半填充（左半填充+右半边框）和空星。
+     *
+     * @param g2     图形上下文
+     * @param cx     星星中心 x
+     * @param cy     星星中心 y
+     * @param r      星星外圈半径
+     * @param filled 填充比例：0f 空星、0.5f 半星、1f 全星
+     * @param scale  缩放比例（hover 动画使用）
+     */
     private void drawStar(Graphics2D g2, float cx, float cy, float r, float filled, float scale) {
         Graphics2D g = (Graphics2D) g2.create();
         if (scale != 1f) {
@@ -190,6 +264,14 @@ public class AstRate extends AstInteractiveComponent {
         g.dispose();
     }
 
+    /**
+     * 生成五角星路径：10 个顶点交替使用外圈半径和内圈半径（0.4r）。
+     *
+     * @param cx 中心 x
+     * @param cy 中心 y
+     * @param r  外圈半径
+     * @return 五角星 Path2D
+     */
     private static Path2D starPath(float cx, float cy, float r) {
         Path2D p = new Path2D.Float();
         double outer = r;
@@ -205,6 +287,12 @@ public class AstRate extends AstInteractiveComponent {
         return p;
     }
 
+    /**
+     * 根据鼠标坐标计算对应的评分值（支持半星）。
+     *
+     * @param p 鼠标坐标（组件内坐标）
+     * @return 对应的评分值
+     */
     private float valueAt(Point p) {
         int idx = (p.x - 2) / (starSize + gap);
         if (idx < 0 || idx >= max) return 0f;
@@ -213,7 +301,9 @@ public class AstRate extends AstInteractiveComponent {
         return idx + 1f;
     }
 
-    // --- Self-check ---
+    /**
+     * 自检：验证参数校验、值设置、半星、监听器、尺寸档位、离屏渲染、点击交互等。
+     */
     @Override
     protected void selfCheck() {
         boolean threw = false;
@@ -320,6 +410,11 @@ public class AstRate extends AstInteractiveComponent {
         System.out.println("AstRate self-check OK");
     }
 
+    /**
+     * 自检入口。
+     *
+     * @param args 命令行参数（未使用）
+     */
     public static void main(String[] args) {
         new AstRate(5, true, 2.5f).selfCheck();
     }

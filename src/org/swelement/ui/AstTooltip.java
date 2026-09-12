@@ -20,6 +20,14 @@ import java.util.IdentityHashMap;
  *   AstTooltip.detach(btn);
  */
 public class AstTooltip {
+
+    /**
+     * Tooltip 显示主题效果枚举。
+     * <ul>
+     *   <li>DARK — 深色背景（#303133）+ 白色文字，适用于大多数场景</li>
+     *   <li>LIGHT — 白色背景 + 主题主色文字 + 边框，适用于浅色容器内的 Tooltip</li>
+     * </ul>
+     */
     public enum Effect { DARK, LIGHT }
 
     private static final HashMap<JComponent, Attached> attached = new HashMap<JComponent, Attached>();
@@ -91,21 +99,45 @@ public class AstTooltip {
         AnimatedPopup.registerGlobal(sharedPopup, AnimatedPopup.PopupLayer.TOOL);
     }
 
-    private static final class Attached {
-        final String text;
-        final AnimatedPopup.Direction dir;
-        final Effect effect;
-        Attached(String t, AnimatedPopup.Direction d, Effect e) { text=t; dir=d; effect=e; }
-    }
-
+    /** 私有构造：工具类，禁止实例化。 */
     private AstTooltip() {}
 
+    /**
+     * 为指定的 JComponent 绑定 Tooltip 提示。
+     * 使用默认方向（下方）和深色主题。
+     *
+     * @param target 要绑定 Tooltip 的组件，不能为 null
+     * @param text   Tooltip 显示的文本内容，不能为 null
+     * @throws IllegalArgumentException 如果 target 或 text 为 null
+     */
     public static void attach(JComponent target, String text) {
         attach(target, text, AnimatedPopup.Direction.BELOW, Effect.DARK);
     }
+
+    /**
+     * 为指定的 JComponent 绑定 Tooltip 提示。
+     * 使用指定方向和默认深色主题。
+     *
+     * @param target 要绑定 Tooltip 的组件，不能为 null
+     * @param text   Tooltip 显示的文本内容，不能为 null
+     * @param dir    Tooltip 弹出的方向，不能为 null
+     * @throws IllegalArgumentException 如果 target、text 或 dir 为 null
+     */
     public static void attach(JComponent target, String text, AnimatedPopup.Direction dir) {
         attach(target, text, dir, Effect.DARK);
     }
+
+    /**
+     * 为指定的 JComponent 绑定 Tooltip 提示。
+     * 鼠标悬停时通过 200ms 延迟后显示弹出层，使用共享全局单例 AnimatedPopup 避免频繁创建 HeavyWeight Window。
+     * 如果目标组件已绑定过 Tooltip，会先自动 detach 再重新绑定。
+     *
+     * @param target   要绑定 Tooltip 的组件，不能为 null
+     * @param text     Tooltip 显示的文本内容，不能为 null
+     * @param dir      Tooltip 弹出的方向，不能为 null
+     * @param effect   Tooltip 的主题效果（DARK 深色 / LIGHT 浅色），不能为 null
+     * @throws IllegalArgumentException 如果任意参数为 null
+     */
     public static void attach(JComponent target, String text, AnimatedPopup.Direction dir, Effect effect) {
         if (target == null) throw new IllegalArgumentException("target JComponent must not be null");
         if (text == null) throw new IllegalArgumentException("tooltip text must not be null");
@@ -129,6 +161,13 @@ public class AstTooltip {
         mouseAdapters.put(target, ma);
     }
 
+    /**
+     * 解除目标组件上之前绑定的 Tooltip。
+     * 停止待触发的显示定时器、移除鼠标监听器、隐藏弹出的 Tooltip。
+     *
+     * @param target 要解绑 Tooltip 的组件，不能为 null
+     * @throws IllegalArgumentException 如果 target 为 null
+     */
     public static void detach(JComponent target) {
         if (target == null) throw new IllegalArgumentException("target JComponent must not be null");
         MouseAdapter ma = mouseAdapters.remove(target);
@@ -142,6 +181,15 @@ public class AstTooltip {
         }
     }
 
+    /** 内部类：保存 Tooltip 绑定信息。 */
+    private static final class Attached {
+        final String text;
+        final AnimatedPopup.Direction dir;
+        final Effect effect;
+        Attached(String t, AnimatedPopup.Direction d, Effect e) { text=t; dir=d; effect=e; }
+    }
+
+    /** 延迟指定时间后显示 Tooltip 弹出层。 */
     private static void scheduleShow(final JComponent target) {
         cancelPendingTimer(target);
         Timer tm = new Timer(200, null);
@@ -156,11 +204,13 @@ public class AstTooltip {
         tm.start();
     }
 
+    /** 取消待触发的显示定时器。 */
     private static void cancelPendingTimer(JComponent target) {
         Timer old = pendingTimers.remove(target);
         if (old != null) old.stop();
     }
 
+    /** 取消待触发定时器并立即隐藏当前目标组件的弹出层。 */
     private static void cancelPendingAndHide(JComponent target) {
         cancelPendingTimer(target);
         if (currentInvoker == target) {
@@ -169,6 +219,7 @@ public class AstTooltip {
         }
     }
 
+    /** 为目标组件和绑定信息实际显示弹出层。 */
     private static void showPopupFor(JComponent target, Attached at) {
         if (!target.isShowing()) return;
         currentInvoker = target;
@@ -179,6 +230,7 @@ public class AstTooltip {
         sharedPopup.show(target, at.dir);
     }
 
+    /** 递归遍历容器子组件，按类名包含的片段查找匹配组件，返回第 idx 个匹配项。用于测试场景。 */
     private static Component findChildByName(Container c, String namePart, int idx) {
         if (c == null) return null;
         java.util.ArrayList<Component> out = new java.util.ArrayList<Component>();
@@ -194,6 +246,7 @@ public class AstTooltip {
         return idx < out.size() ? out.get(idx) : null;
     }
 
+    /** 自检方法：校验参数校验逻辑、EDT 下 Tooltip 显示/隐藏流程、DARK/LIGHT 主题渲染等。 */
     static void selfCheck() {
         boolean threw = false;
         try { AstTooltip.attach(null, "x"); } catch (IllegalArgumentException iae) { threw = true; }

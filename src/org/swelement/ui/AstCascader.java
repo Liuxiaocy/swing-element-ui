@@ -14,63 +14,153 @@ import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * 级联选择器 — Element UI Cascader 的 Java 实现。
- * 支持 N 级层级选择（省→市→区），点击后弹出 AnimatedPopup，
- * 内部多个 ColumnPanel 横向并排，每列滚动，选中项驱动下一列。
+ * 级联选择器组件 — Element UI Cascader 的 Java 实现。
  *
- * 用法：
- *   AstCascader.Option root = new AstCascader.Option("广东");
- *   AstCascader.Option gz = new AstCascader.Option("广州");
- *   gz.addChild(new AstCascader.Option("天河区"));
- *   gz.addChild(new AstCascader.Option("越秀区"));
- *   root.addChild(gz);
- *   AstCascader.Option sz = new AstCascader.Option("深圳");
- *   sz.addChild(new AstCascader.Option("南山区"));
- *   sz.addChild(new AstCascader.Option("福田区"));
- *   root.addChild(sz);
- *   List<AstCascader.Option> opts = new ArrayList<AstCascader.Option>();
- *   opts.add(root);
- *   AstCascader cascader = new AstCascader(opts, 3);
- *   cascader.setPlaceholder("请选择城市");
- *   cascader.setSelectionListener(path -> System.out.println("选中: " + path));
+ * <p>支持 N 级层级选择（省→市→区），点击后弹出 AnimatedPopup，
+ * 内部多个 ColumnPanel 横向并排，每列滚动，选中项驱动下一列。</p>
+ *
+ * <h3>用法示例：</h3>
+ * <pre>{@code
+ * AstCascader.Option root = new AstCascader.Option("广东");
+ * AstCascader.Option gz = new AstCascader.Option("广州");
+ * gz.addChild(new AstCascader.Option("天河区"));
+ * gz.addChild(new AstCascader.Option("越秀区"));
+ * root.addChild(gz);
+ * AstCascader.Option sz = new AstCascader.Option("深圳");
+ * sz.addChild(new AstCascader.Option("南山区"));
+ * sz.addChild(new AstCascader.Option("福田区"));
+ * root.addChild(sz);
+ * List<AstCascader.Option> opts = new ArrayList<AstCascader.Option>();
+ * opts.add(root);
+ * AstCascader cascader = new AstCascader(opts, 3);
+ * cascader.setPlaceholder("请选择城市");
+ * cascader.setSelectionListener(path -> System.out.println("选中: " + path));
+ * }</pre>
+ *
+ * <h3>设计要点：</h3>
+ * <ul>
+ *   <li>支持任意层级深度，通过 levels 参数指定最大级数</li>
+ *   <li>弹出面板自动计算大小，超过 8 行时启用滚动</li>
+ *   <li>支持表单集成（FormValueProvider、FormInvalidMarker）</li>
+ *   <li>支持尺寸档位（SIZE_LARGE、SIZE_DEFAULT、SIZE_SMALL）</li>
+ * </ul>
+ *
+ * @author swelement
+ * @version 1.0
+ * @see AstContainerComponent
+ * @see FormValueProvider
+ * @see FormInvalidMarker
  */
 public class AstCascader extends AstContainerComponent implements FormValueProvider, FormInvalidMarker {
-    // --- Option model ---
+    /**
+     * 级联选择器选项模型。
+     *
+     * <p>每个选项包含标签和子选项列表，支持任意层级嵌套。</p>
+     */
     public static final class Option {
+        /** 选项标签文本 */
         public final String label;
+
+        /** 子选项列表 */
         private final List<Option> children = new ArrayList<Option>();
+
+        /**
+         * 创建选项。
+         *
+         * @param label 选项标签，不能为 null
+         * @throws IllegalArgumentException 如果 label 为 null
+         */
         public Option(String label) {
             if (label == null) throw new IllegalArgumentException("label must not be null");
             this.label = label;
         }
+
+        /**
+         * 添加子选项。
+         *
+         * @param c 子选项，不能为 null
+         * @throws IllegalArgumentException 如果 c 为 null
+         */
         public void addChild(Option c) {
             if (c == null) throw new IllegalArgumentException("child must not be null");
             children.add(c);
         }
+
+        /**
+         * 获取子选项列表。
+         *
+         * @return 子选项列表
+         */
         public List<Option> getChildren() { return children; }
+
+        /**
+         * 判断是否有子选项。
+         *
+         * @return 如果有子选项则返回 true
+         */
         public boolean hasChildren() { return !children.isEmpty(); }
     }
 
-    // --- Fields ---
+    /** 根选项列表 */
     private final List<Option> rootOptions;
+
+    /** 最大级联层级数 */
     private final int levels;
+
+    /** 占位符文本 */
     private String placeholder = "请选择";
+
+    /** 选择变更监听器 */
     private Consumer<List<String>> selectionListener;
+
+    /** 当前选中的路径 */
     private final List<Option> selectedPath = new ArrayList<Option>();
+
+    /** 触发器按钮 */
     private final AstButton invoker;
+
+    /** 弹出面板 */
     private final AnimatedPopup popup;
+
+    /** 列容器面板 */
     private final JPanel columnsContainer;
+
+    /** 列面板列表 */
     private final List<ColumnPanel> columns = new ArrayList<ColumnPanel>();
+
+    /** 弹出面板是否打开 */
     private boolean open;
+
+    /** 是否处于无效状态 */
     private boolean invalid = false;
 
-    // --- 尺寸档位（对齐 Element UI，与 AstInput 一致）---
-    public static final int SIZE_LARGE = 0, SIZE_DEFAULT = 1, SIZE_SMALL = 2;
+    /** 尺寸档位：大号（对齐 Element UI，与 AstInput 一致） */
+    public static final int SIZE_LARGE = 0;
+
+    /** 尺寸档位：默认 */
+    public static final int SIZE_DEFAULT = 1;
+
+    /** 尺寸档位：小号 */
+    public static final int SIZE_SMALL = 2;
+
+    /** 当前尺寸档位 */
     private int tier = SIZE_DEFAULT;
+    /** 列宽度（160 像素） */
     private static final int COL_W = 160;
+
+    /** 行高度（32 像素） */
     private static final int ROW_H = 32;
+
+    /** 最大可见行数（超过时启用滚动） */
     private static final int MAX_VISIBLE_ROWS = 8;
 
+    /**
+     * 创建级联选择器组件。
+     *
+     * @param options 根选项列表，不能为 null 或空，且不能包含 null 元素
+     * @param levels  最大级联层级数（必须 &gt;= 1）
+     * @throws IllegalArgumentException 如果参数不满足要求
+     */
     public AstCascader(List<Option> options, int levels) {
         if (options == null) throw new IllegalArgumentException("options must not be null");
         if (options.isEmpty()) throw new IllegalArgumentException("options must have at least one entry");
@@ -91,7 +181,14 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         applyTier();
     }
 
-    /** 尺寸档位（对齐 Element UI）：触发框高度由 invoker(AstButton) 档位驱动。 */
+    /**
+     * 设置尺寸档位（对齐 Element UI）。
+     *
+     * <p>触发框高度由 invoker(AstButton) 档位驱动。</p>
+     *
+     * @param t 尺寸档位（SIZE_LARGE、SIZE_DEFAULT 或 SIZE_SMALL）
+     * @throws IllegalArgumentException 如果档位无效
+     */
     public void setSize(int t) {
         if (t < SIZE_LARGE || t > SIZE_SMALL) throw new IllegalArgumentException("invalid size tier: " + t);
         this.tier = t;
@@ -100,27 +197,50 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         repaint();
     }
 
+    /**
+     * 应用尺寸档位到触发器按钮。
+     */
     private void applyTier() {
         invoker.setSize(tier);
     }
 
+    /**
+     * 设置占位符文本。
+     *
+     * @param s 占位符文本，不能为 null
+     * @throws IllegalArgumentException 如果 s 为 null
+     */
     public void setPlaceholder(String s) {
         if (s == null) throw new IllegalArgumentException("placeholder must not be null");
         this.placeholder = s;
         updateInvokerText();
     }
 
+    /**
+     * 设置选择变更监听器。
+     *
+     * @param l 选择监听器，接收选中路径的标签列表
+     * @throws IllegalArgumentException 如果 l 为 null
+     */
     public void setSelectionListener(Consumer<List<String>> l) {
         if (l == null) throw new IllegalArgumentException("listener must not be null");
         this.selectionListener = l;
     }
 
+    /**
+     * 获取当前选中路径的标签列表。
+     *
+     * @return 选中路径的标签列表，如 ["广东", "广州", "天河区"]
+     */
     public List<String> getSelectedPath() {
         List<String> labels = new ArrayList<String>();
         for (Option o : selectedPath) labels.add(o.label);
         return labels;
     }
 
+    /**
+     * 显示级联选择器弹出面板。
+     */
     public void showCascader() {
         if (open) return;
         open = true;
@@ -129,15 +249,30 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         popup.show(this, AnimatedPopup.Direction.BELOW);
     }
 
+    /**
+     * 隐藏级联选择器弹出面板。
+     */
     public void hideCascader() {
         if (!open) return;
         open = false;
         popup.hideWithAnimation(null);
     }
 
+    /**
+     * 切换弹出面板的显示/隐藏状态。
+     */
     public void toggle() { if (open) hideCascader(); else showCascader(); }
+
+    /**
+     * 判断弹出面板是否打开。
+     *
+     * @return 如果弹出面板打开则返回 true
+     */
     public boolean isOpen() { return open; }
 
+    /**
+     * 清除选中状态，重置为占位符文本。
+     */
     public void clear() {
         selectedPath.clear();
         updateInvokerText();
@@ -145,17 +280,35 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         repaint();
     }
 
+    /**
+     * 获取表单值。
+     *
+     * @return 选中路径的字符串表示，用 " / " 分隔，如 "广东 / 广州 / 天河区"
+     */
     @Override public String getFormValue() {
         List<String> p = getSelectedPath();
         return (p == null || p.isEmpty()) ? "" : String.join(" / ", p);
     }
+    /**
+     * 设置表单值（清除当前选中状态）。
+     *
+     * @param v 表单值（忽略，仅执行清除操作）
+     */
     @Override public void setFormValue(String v) { clear(); }
+    /**
+     * 设置无效状态。
+     *
+     * @param inv 如果为 true 则显示红色边框，否则清除边框
+     */
     @Override public void setInvalid(boolean inv) {
         this.invalid = inv;
         setBorder(inv ? BorderFactory.createLineBorder(theme().getDanger(), 1) : null);
         repaint();
     }
 
+    /**
+     * 更新触发器按钮的文本显示。
+     */
     private void updateInvokerText() {
         if (selectedPath.isEmpty()) {
             invoker.setText(placeholder + "  ▾");
@@ -170,6 +323,12 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         }
     }
 
+    /**
+     * 重建所有列面板。
+     *
+     * <p>根据当前选中路径重新构建列结构，第一列为根选项，
+     * 后续列根据选中项的子选项动态添加。</p>
+     */
     private void rebuildColumns() {
         columnsContainer.removeAll();
         columns.clear();
@@ -202,6 +361,11 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         columnsContainer.repaint();
     }
 
+    /**
+     * 更新弹出面板的大小。
+     *
+     * <p>根据列数和选项数量计算弹出面板大小，超过最大可见行数时启用滚动。</p>
+     */
     private void updatePopupSize() {
         int numCols = columns.size();
         int totalW = numCols * COL_W + (numCols - 1) * 1; // 1px separators
@@ -225,6 +389,14 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         popup.setPreferredSize(new Dimension(totalW, viewH + 4));
     }
 
+    /**
+     * 处理列点击事件。
+     *
+     * <p>更新选中路径，如果点击项有子选项则重建列面板，否则完成选择并关闭弹出面板。</p>
+     *
+     * @param level   点击项所在的层级
+     * @param clicked 被点击的选项
+     */
     void onColumnClick(int level, Option clicked) {
         // Truncate selectedPath to this level
         while (selectedPath.size() > level) selectedPath.remove(selectedPath.size() - 1);
@@ -242,15 +414,39 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         }
     }
 
+    /**
+     * 获取组件的首选大小。
+     *
+     * @return 触发器按钮的首选大小
+     */
     @Override public Dimension getPreferredSize() { return invoker.getPreferredSize(); }
+
+    /**
+     * 获取组件的最小大小。
+     *
+     * @return 触发器按钮的最小大小
+     */
     @Override public Dimension getMinimumSize() { return invoker.getMinimumSize(); }
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
-    // --- ColumnPanel: one vertical list of options ---
+    /**
+     * 列面板内部类。
+     *
+     * <p>表示级联选择器中的一个垂直选项列表，包含层级信息和选项列表。</p>
+     */
     private final class ColumnPanel extends AstContainerComponent {
+        /** 当前列的层级 */
         private final int level;
+
+        /** 当前列的选项列表 */
         private final List<Option> options;
 
+        /**
+         * 创建列面板。
+         *
+         * @param level 层级索引
+         * @param opts  选项列表
+         */
         ColumnPanel(int level, List<Option> opts) {
             this.level = level;
             this.options = opts;
@@ -261,13 +457,29 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             }
         }
 
+        /**
+         * 获取选项数量。
+         *
+         * @return 选项数量
+         */
         int optionCount() { return options.size(); }
 
+        /**
+         * 判断指定选项是否被选中。
+         *
+         * @param o 要检查的选项
+         * @return 如果该选项在当前层级被选中则返回 true
+         */
         boolean isOptionSelected(Option o) {
             if (selectedPath.size() > level) return selectedPath.get(level) == o;
             return false;
         }
 
+        /**
+         * 获取当前层级选中项的行索引。
+         *
+         * @return 选中项的索引，如果未选中则返回 -1
+         */
         int selectedRowIndex() {
             if (selectedPath.size() <= level) return -1;
             Option sel = selectedPath.get(level);
@@ -278,12 +490,28 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         @Override protected void selfCheck() { }
     }
 
-    // --- CascaderRow: single option row ---
+    /**
+     * 级联选择器行内部类。
+     *
+     * <p>表示级联选择器中的一个选项行，包含悬停动画和点击事件处理。</p>
+     */
     private final class CascaderRow extends AstInteractiveComponent {
+        /** 所属列面板 */
         private final ColumnPanel parent;
+
+        /** 对应的选项 */
         private final Option option;
+
+        /** 行索引 */
         private final int index;
 
+        /**
+         * 创建级联选择器行。
+         *
+         * @param parent 所属列面板
+         * @param option 对应的选项
+         * @param index  行索引
+         */
         CascaderRow(ColumnPanel parent, Option option, int index) {
             this.parent = parent;
             this.option = option;
@@ -307,6 +535,13 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             });
         }
 
+        /**
+         * 绘制选项行。
+         *
+         * <p>绘制背景色、标签文本和子选项指示箭头。支持悬停高亮和选中状态。</p>
+         *
+         * @param g 图形上下文
+         */
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
             float hover = anim.getProgress("hover");
@@ -358,7 +593,11 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         @Override protected void selfCheck() { }
     }
 
-    // --- Self-check ---
+    /**
+     * 自检方法，验证组件功能正确性。
+     *
+     * <p>执行一系列断言测试，包括参数验证、级联选择、表单值获取、尺寸档位等。</p>
+     */
     @Override
     protected void selfCheck() {
         // Constructor null guards
@@ -477,6 +716,14 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         System.out.println("AstCascader self-check OK");
     }
 
+    /**
+     * 按类名部分查找子组件。
+     *
+     * @param c        要搜索的容器
+     * @param namePart 类名部分（用于匹配）
+     * @param idx      返回第几个匹配的组件（0-based）
+     * @return 匹配的组件，如果未找到则返回 null
+     */
     private static Component findChildByName(Container c, String namePart, int idx) {
         if (c == null) return null;
         java.util.ArrayList<Component> out = new java.util.ArrayList<Component>();
@@ -492,6 +739,11 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         return idx < out.size() ? out.get(idx) : null;
     }
 
+    /**
+     * 模拟点击行组件。
+     *
+     * @param c 要点击的组件
+     */
     private static void clickRow(Component c) {
         if (c == null) return;
         c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_ENTERED, System.currentTimeMillis(), 0, 10, 10, 0, false));
@@ -500,6 +752,11 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         try { Thread.sleep(20); } catch (Throwable ignore) {}
     }
 
+    /**
+     * 程序入口，执行自检。
+     *
+     * @param args 命令行参数
+     */
     public static void main(String[] args) {
         new AstCascader(java.util.Arrays.asList(new Option("x")), 1).selfCheck();
     }

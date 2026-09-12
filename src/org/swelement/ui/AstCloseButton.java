@@ -16,7 +16,7 @@ import java.util.List;
 /**
  * 公共可点击关闭按钮：矢量 × 符号 + hover 圆形底色淡入。
  * 所有可关闭组件（AstTag/AstAlert/AstInput/AstDialog 等）统一使用，替代"自绘 × + 坐标命中测试"。
- * 对比度：默认色 0x606266 对白底 ≈6.1:1（≥4.5:1，WCAG AA 达标且有余量），hover 色 0x1d6fb5 为 primary 深变体（>= 4.5:1）。
+ * 对比度：默认色 0x606266 对白底 ≈6.1:1（≥4.5:1，WCAG AA 达标且有余量），hover 色 0x1d6fb5 为 primary 深变体（&gt;= 4.5:1）。
  * 禁用态：× 渲染为主题占位文字灰，不响应点击、不拦截父组件事件。
  *        禁用灰对比度低于 AA，但属于 WCAG 1.4.3 明确豁免的"disabled UI"场景，符合规范。
  */
@@ -28,8 +28,16 @@ public class AstCloseButton extends AstInteractiveComponent {
     private boolean interactive = true;
     private final List<ActionListener> listeners = new ArrayList<ActionListener>();
 
+    /**
+     * 使用默认尺寸（24px）构造关闭按钮。
+     */
     public AstCloseButton() { this(24); }
 
+    /**
+     * 使用指定尺寸构造关闭按钮。
+     *
+     * @param size 按钮的宽度和高度（像素），必须为正数
+     */
     public AstCloseButton(int size) {
         this.size = size;
         anim.register("hover", 150, Easing::easeInOut);
@@ -41,18 +49,39 @@ public class AstCloseButton extends AstInteractiveComponent {
         });
     }
 
+    /**
+     * 注册关闭事件监听器。当用户点击关闭按钮时触发。
+     *
+     * @param l 要添加的监听器，不能为 null
+     */
     public void addActionListener(ActionListener l) { listeners.add(l); }
 
-    /** 移除指定关闭监听。 */
+    /**
+     * 移除指定的关闭事件监听器。
+     *
+     * @param l 要移除的监听器
+     */
     public void removeActionListener(ActionListener l) { listeners.remove(l); }
 
-    /** 移除全部关闭监听。 */
+    /**
+     * 移除全部已注册的关闭事件监听器。
+     */
     public void removeAllActionListeners() { listeners.clear(); }
 
-    /** 当前注册的全部关闭监听（Swing 惯例，便于自检）。 */
+    /**
+     * 获取当前已注册的全部关闭事件监听器。
+     * 遵循 Swing 惯例，返回数组副本以便安全遍历和自检。
+     *
+     * @return 关闭事件监听器数组
+     */
     public ActionListener[] getActionListeners() { return listeners.toArray(new ActionListener[0]); }
 
-    /** 设定唯一关闭回调：清空既有监听后注册一个（批次 2 的 AstTabs/AstSelect 清空按钮常用）。 */
+    /**
+     * 设定唯一的关闭回调。先清空所有已有监听器，再注册新的。
+     * 适用于 AstTabs/AstSelect 等组件的清空按钮场景。
+     *
+     * @param r 关闭时执行的回调，传 null 表示清除所有回调
+     */
     public void setOnClose(Runnable r) {
         removeAllActionListeners();
         if (r != null) addActionListener(e -> r.run());
@@ -65,28 +94,54 @@ public class AstCloseButton extends AstInteractiveComponent {
     @Override
     protected boolean isToggleMode() { return false; }
 
-    /** × 符号默认颜色。 */
+    /**
+     * 设置 × 符号的默认颜色。
+     *
+     * @param c 默认颜色，不能为 null
+     */
     public void setColor(Color c) { this.color = c; repaint(); }
 
-    /** hover 时 × 符号颜色。 */
+    /**
+     * 设置鼠标悬停时 × 符号的颜色。
+     *
+     * @param c 悬停颜色，不能为 null
+     */
     public void setHoverColor(Color c) { this.hoverColor = c; repaint(); }
 
-    /** 整体透明度 0~1，供父组件淡入淡出动画驱动。 */
+    /**
+     * 设置整体透明度，范围 0.0~1.0。供父组件淡入淡出动画驱动。
+     *
+     * @param a 透明度值，自动限制在 [0, 1] 范围内
+     */
     public void setAlpha(float a) {
         this.alpha = Math.max(0f, Math.min(1f, a));
         repaint();
     }
 
-    /** false 时不响应点击且不拦截父组件鼠标事件（contains 返回 false）。 */
+    /**
+     * 设置交互状态。false 时不响应点击且不拦截父组件鼠标事件（contains 返回 false）。
+     *
+     * @param b true 为可交互，false 为不可交互
+     */
     public void setInteractive(boolean b) {
         this.interactive = b;
         if (!b) anim.go("hover", anim.getProgress("hover"), 0f);
         repaint();
     }
 
+    /**
+     * 查询当前是否处于可交互状态。
+     *
+     * @return true 表示可交互
+     */
     public boolean isInteractive() { return interactive; }
 
-    /** 运行时调整设计尺寸（首选/最小尺寸），并触发重布局。布局即使拉伸渲染也以实际尺寸为准。 */
+    /**
+     * 运行时调整按钮的设计尺寸（首选/最小尺寸），并触发重新布局。
+     * 即使父容器拉伸，渲染仍以实际尺寸为准。
+     *
+     * @param s 按钮的宽度和高度（像素），必须为正数
+     */
     public void setButtonSize(int s) {
         if (s <= 0) return;
         this.size = s;
@@ -94,6 +149,11 @@ public class AstCloseButton extends AstInteractiveComponent {
         repaint();
     }
 
+    /**
+     * 启用或禁用按钮。禁用时自动取消 hover 高亮。
+     *
+     * @param b true 为启用，false 为禁用
+     */
     @Override
     public void setEnabled(boolean b) {
         super.setEnabled(b);
@@ -101,23 +161,51 @@ public class AstCloseButton extends AstInteractiveComponent {
         repaint();
     }
 
+    /**
+     * 触发关闭事件，通知所有已注册的监听器。
+     * 仅在可交互且启用状态下生效。
+     */
     private void fireClicked() {
         if (!interactive || !isEnabled()) return;
         ActionEvent ev = new ActionEvent(this, ActionEvent.ACTION_PERFORMED, "close");
         for (ActionListener l : new ArrayList<ActionListener>(listeners)) l.actionPerformed(ev);
     }
 
+    /**
+     * 判断指定坐标是否命中按钮区域。禁用或不可交互时始终返回 false，
+     * 避免鼠标事件被父组件捕获后仍触发关闭行为。
+     *
+     * @param x x 坐标
+     * @param y y 坐标
+     * @return true 表示命中
+     */
     @Override
     public boolean contains(int x, int y) {
         return interactive && isEnabled() ? super.contains(x, y) : false;
     }
 
+    /**
+     * 返回首选尺寸，等于当前设定的按钮尺寸。
+     *
+     * @return 首选尺寸
+     */
     @Override
     public Dimension getPreferredSize() { return new Dimension(size, size); }
 
+    /**
+     * 返回最小尺寸，与首选尺寸相同。
+     *
+     * @return 最小尺寸
+     */
     @Override
     public Dimension getMinimumSize() { return getPreferredSize(); }
 
+    /**
+     * 绘制关闭按钮：hover 时显示圆形底色，绘制 × 符号。
+     * 启用态在默认色与 hover 色之间插值；禁用态使用主题占位灰色。
+     *
+     * @param g 图形上下文
+     */
     @Override
     protected void paintComponent(Graphics g) {
         float hover = anim.getProgress("hover");
@@ -144,6 +232,9 @@ public class AstCloseButton extends AstInteractiveComponent {
         g2.dispose();
     }
 
+    /**
+     * 自检方法：验证按钮的尺寸、点击事件、交互状态、透明度、禁用态绘制等功能。
+     */
     @Override
     protected void selfCheck() {
         AstCloseButton cb = this;
@@ -236,6 +327,11 @@ public class AstCloseButton extends AstInteractiveComponent {
         System.out.println("AstCloseButton self-check OK");
     }
 
+    /**
+     * 程序入口：运行自检方法。
+     *
+     * @param args 命令行参数（未使用）
+     */
     public static void main(String[] args) {
         new AstCloseButton().selfCheck();
     }

@@ -15,6 +15,7 @@ import java.util.function.Consumer;
  * Transfer 穿梭框 — 双列多选转移组件，左列为可选数据，右列为已选数据。
  *
  * 用法：
+ * <pre>{@code
  *   List<AstTransfer.Item> data = new ArrayList<>();
  *   data.add(new AstTransfer.Item("1", "选项一"));
  *   data.add(new AstTransfer.Item("2", "选项二"));
@@ -24,6 +25,7 @@ import java.util.function.Consumer;
  *
  *   // 预设已选：
  *   tf.setSelectedKeys(Arrays.asList("2"));
+ * }</pre>
  *
  * 设计：
  *  - 左面板：标题"列表" + 选项列表（JList，每项带勾选框），底部计数 X/Y。
@@ -34,9 +36,18 @@ import java.util.function.Consumer;
  *  - 对比度：面板标题 TEXT_MAIN 白底；计数 TEXT_SECONDARY 白底；勾选框图标 TEXT_REGULAR。
  */
 public class AstTransfer extends AstContainerComponent {
+    /**
+     * 穿梭框数据项。
+     * key 为唯一标识，label 为显示文本。
+     */
     public static final class Item {
         public final String key;
         public final String label;
+        /**
+         * 创建数据项。
+         * @param key 唯一标识，不能为 null
+         * @param label 显示文本，不能为 null
+         */
         public Item(String key, String label) {
             if (key == null) throw new IllegalArgumentException("key must not be null");
             if (label == null) throw new IllegalArgumentException("label must not be null");
@@ -87,6 +98,11 @@ public class AstTransfer extends AstContainerComponent {
     private JLabel leftTitleLbl, rightTitleLbl;
     private AstButton toRightBtn, toLeftBtn;
 
+    /**
+     * 构造函数。
+     * @param items 数据项列表，不能为 null，列表中也不能包含 null 元素
+     * @throws IllegalArgumentException 如果 items 或其中任一 Item 为 null
+     */
     public AstTransfer(List<Item> items) {
         if (items == null) throw new IllegalArgumentException("items must not be null");
         for (Item it : items) {
@@ -103,11 +119,22 @@ public class AstTransfer extends AstContainerComponent {
         refreshModels();
     }
 
+    /**
+     * 设置数据转移变化监听器。
+     * 当用户通过勾选框和转移按钮操作数据时回调。
+     * @param l 监听器回调，不能为 null
+     * @throws IllegalArgumentException 如果 l 为 null
+     */
     public void setChangeListener(Consumer<List<Item>> l) {
         if (l == null) throw new IllegalArgumentException("listener must not be null");
         this.changeListener = l;
     }
 
+    /**
+     * 是否启用搜索过滤功能。
+     * 开启后在左右面板标题下方显示搜索框，可通过输入文本过滤列表。
+     * @param f true 启用过滤，false 禁用
+     */
     public void setFilterable(boolean f) {
         this.filterable = f;
         leftSearch.setVisible(f);
@@ -117,6 +144,14 @@ public class AstTransfer extends AstContainerComponent {
 
     public boolean isFilterable() { return filterable; }
 
+    /**
+     * 预设已选数据项（右面板数据）。
+     * 会清空之前的已选项，只保留传入的 key 对应的数据项。
+     * 无效的 key（不在 allItems 中）会被忽略。
+     *
+     * @param keys 要设为已选的 key 集合，不能为 null
+     * @throws IllegalArgumentException 如果 keys 为 null
+     */
     public void setSelectedKeys(java.util.Collection<String> keys) {
         if (keys == null) throw new IllegalArgumentException("keys must not be null");
         rightKeys.clear();
@@ -128,18 +163,29 @@ public class AstTransfer extends AstContainerComponent {
         fireChange();
     }
 
+    /**
+     * 返回当前已选数据项列表（按 key 顺序）。
+     *
+     * @return 当前已选数据项列表
+     */
     public List<Item> getSelected() {
         List<Item> out = new ArrayList<Item>();
         for (String k : rightKeys) out.add(allItems.get(k));
         return out;
     }
 
+    /**
+     * 返回当前已选数据的 key 列表。
+     *
+     * @return 当前已选数据的 key 列表
+     */
     public List<String> getSelectedKeys() {
         List<String> out = new ArrayList<String>();
         out.addAll(rightKeys);
         return out;
     }
 
+    /** 构建左侧面板：标题、搜索框、选项列表、计数统计。 */
     private JComponent buildLeftPanel() {
         JPanel p = new JPanel(new BorderLayout());
         p.setOpaque(false);
@@ -189,6 +235,7 @@ public class AstTransfer extends AstContainerComponent {
         return p;
     }
 
+    /** 构建右侧面板：标题、搜索框、已选项列表、计数统计。 */
     private JComponent buildRightPanel() {
         JPanel p = new JPanel(new BorderLayout());
         p.setOpaque(false);
@@ -235,6 +282,7 @@ public class AstTransfer extends AstContainerComponent {
         return p;
     }
 
+    /** 构建中间面板：垂直排列"移到右"和"移到左"两个转移按钮。 */
     private JComponent buildCenterPanel() {
         JPanel p = new JPanel(); p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS)); p.setOpaque(false);
         p.add(Box.createVerticalGlue());
@@ -253,6 +301,7 @@ public class AstTransfer extends AstContainerComponent {
         return p;
     }
 
+    /** 创建面板头部组件，包含标题文字。 */
     private JComponent makeHeader(String title, boolean left) {
         JPanel h = new JPanel(new BorderLayout());
         h.setOpaque(false);
@@ -265,7 +314,7 @@ public class AstTransfer extends AstContainerComponent {
         return h;
     }
 
-    /** 列表为空时在列表区居中绘制空态提示。 */
+    /** 创建带空态绘制的 JList，当列表为空时在列表区居中绘制空态提示文本。 */
     private JList<String> makeList(DefaultListModel<String> model) {
         return new JList<String>(model) {
             @Override protected void paintComponent(Graphics g) {
@@ -277,6 +326,7 @@ public class AstTransfer extends AstContainerComponent {
         };
     }
 
+    /** 在列表区空态时居中绘制提示文本，使用 TEXT_REGULAR 颜色保证 WCAG AA 对比度。 */
     private void paintEmptyHint(Graphics g, JList<?> list) {
         // 空态提示是功能性文本，用 TEXT_REGULAR（6.1:1）而非 TEXT_PLACEHOLDER（1.7:1，不达 WCAG AA）
         assertContrast(theme().getTextRegular(), Color.WHITE, "AstTransfer empty hint on white");
@@ -293,7 +343,12 @@ public class AstTransfer extends AstContainerComponent {
 
     // --- F4 公开 API ---
 
-    /** 自定义两侧标题（Element 的 titles）。 */
+    /**
+     * 自定义左右两侧面板的标题文字。
+     * @param left 左侧标题，不能为 null
+     * @param right 右侧标题，不能为 null
+     * @throws IllegalArgumentException 如果任意参数为 null
+     */
     public void setTitles(String left, String right) {
         if (left == null) throw new IllegalArgumentException("left title must not be null");
         if (right == null) throw new IllegalArgumentException("right title must not be null");
@@ -305,10 +360,20 @@ public class AstTransfer extends AstContainerComponent {
         repaint();
     }
 
-    /** 返回 {左标题, 右标题}。 */
+    /**
+     * 返回 {左标题, 右标题}。
+     *
+     * @return 长度为 2 的数组，依次为左、右面板标题
+     */
     public String[] getTitles() { return new String[]{leftTitle, rightTitle}; }
 
-    /** 自定义中间两个转移按钮的文案（Element 的 button-texts）。宽度随文案自适应，避免截断。 */
+    /**
+     * 自定义中间两个转移按钮的显示文案。
+     * 按钮宽度会随文案内容自适应，避免文字截断。
+     * @param toRight 右移按钮文案，不能为 null
+     * @param toLeft 左移按钮文案，不能为 null
+     * @throws IllegalArgumentException 如果任意参数为 null
+     */
     public void setButtonTexts(String toRight, String toLeft) {
         if (toRight == null) throw new IllegalArgumentException("toRight text must not be null");
         if (toLeft == null) throw new IllegalArgumentException("toLeft text must not be null");
@@ -320,25 +385,36 @@ public class AstTransfer extends AstContainerComponent {
         repaint();
     }
 
-    /** 返回 {右移按钮文案, 左移按钮文案}。 */
+    /**
+     * 返回 {右移按钮文案, 左移按钮文案}。
+     *
+     * @return 长度为 2 的数组，依次为右移、左移按钮文案
+     */
     public String[] getButtonTexts() { return new String[]{toRightText, toLeftText}; }
 
-    /** 自定义列表为空时的提示文案，传空串则不显示空态。 */
+
+    /**
+     * 自定义列表为空时的提示文案。
+     * 传入空串则不显示空态提示。
+     * @param t 空态提示文本，不能为 null
+     * @throws IllegalArgumentException 如果 t 为 null
+     */
     public void setEmptyText(String t) {
         if (t == null) throw new IllegalArgumentException("empty text must not be null");
         this.emptyText = t;
         repaint();
     }
 
+    /**
+     * 返回当前空态提示文案。
+     *
+     * @return 当前空态提示文案
+     */
     public String getEmptyText() { return emptyText; }
 
     /**
-     * 把按钮的上下限都钉到「文案自算宽度」。
-     * <p>
-     * {@code AstButton} 覆写了 {@code getPreferredSize()}（按文案自算，外部 setPreferredSize 无效），
-     * 而中列是 {@code BoxLayout.Y_AXIS}：容器宽度不足时 BoxLayout 会把子件从 preferred **压向
-     * minimum**（不只是夹到 maximum），实测「添加 / 移除」被压到 34px、文字截断。
-     * 因此 maximum 与 minimum 都要同步放宽 —— 只放宽 maximum 挡不住收缩。
+     * 将按钮的尺寸约束设置为文案自算宽度，防止 BoxLayout 将按钮压窄导致文字截断。
+     * maximumSize 和 minimumSize 都同步设置，因为 BoxLayout 会从 preferred 压向 minimum。
      */
     private void sizeButton(AstButton b, String text) {
         Dimension p = b.getPreferredSize();
@@ -347,6 +423,7 @@ public class AstTransfer extends AstContainerComponent {
         b.setMinimumSize(d);
     }
 
+    /** 将左面板勾选的项转移到右面板（已选）。 */
     private void moveRight() {
         if (leftChecked.isEmpty()) return;
         for (String k : leftChecked) rightKeys.add(k);
@@ -355,6 +432,7 @@ public class AstTransfer extends AstContainerComponent {
         fireChange();
     }
 
+    /** 将右面板勾选的项转移回左面板（可选）。 */
     private void moveLeft() {
         if (rightChecked.isEmpty()) return;
         for (String k : rightChecked) rightKeys.remove(k);
@@ -363,10 +441,12 @@ public class AstTransfer extends AstContainerComponent {
         fireChange();
     }
 
+    /** 在集合中切换 key 的存在状态（存在则移除，不存在则添加）。 */
     private void toggleSet(java.util.Set<String> set, String key) {
         if (set.contains(key)) set.remove(key); else set.add(key);
     }
 
+    /** 根据当前已选状态和过滤条件刷新左右面板的模型数据。 */
     private void refreshModels() {
         leftModel.clear(); rightModel.clear();
         int leftTotal = 0, rightTotal = 0;
@@ -387,27 +467,34 @@ public class AstTransfer extends AstContainerComponent {
         rightCount.setText(rightChecked.size() + " / " + rightTotal);
     }
 
+    /** 触发变化监听器回调。 */
     private void fireChange() {
         if (changeListener != null) changeListener.accept(getSelected());
     }
 
+    /**
+     * 计算组件的首选尺寸。
+     * 高度随尺寸档位行高线性缩放，宽度为两侧面板 + 中列按钮区域之和。
+     */
     @Override public Dimension getPreferredSize() {
         int h = 260 + (rowH - 28) * 8; // 基准 260，随档位行高线性缩放
         return new Dimension(2 * SIDE_PANEL_W + 2 * GAP_H + centerColumnWidth(), h);
     }
 
+    /**
+     * 计算组件的最小尺寸。
+     * 左右面板可压缩到 180px，中列必须保住按钮所需最小宽度。
+     */
     @Override public Dimension getMinimumSize() {
         // 左右面板可压缩到 180，中列必须保住按钮所需宽度（否则文案被夹断）
         return new Dimension(2 * MIN_SIDE_PANEL_W + 2 * GAP_H + centerColumnWidth(), 200);
     }
 
     /**
-     * 由「中间两个转移按钮实际需要多宽」反推整体宽度的中列，而不是把总宽写死。
-     * <p>
-     * 历史问题：总宽写死 520，中列只剩 {@code 520-220-220-2*8 = 64}px；
-     * {@code AstButton} 覆写了 {@code getPreferredSize()}（按文案自算），但 BoxLayout 会用
-     * **容器宽度**把子件夹窄 —— 于是「添加 / 移除」这类中文文案按钮被压到 64px，
-     * 文字紧贴边缘甚至截断。只放宽 maximumSize 不够，必须让容器本身够宽。
+     * 根据中间两个转移按钮的实际文案宽度反推中列所需宽度。
+     * 确保容器足够宽以容纳按钮文案，防止 BoxLayout 将按钮压窄导致文字截断。
+     *
+     * @return 中列宽度（px）
      */
     public int centerColumnWidth() {
         int w = MIN_BUTTON_W;
@@ -419,6 +506,11 @@ public class AstTransfer extends AstContainerComponent {
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
     // --- 尺寸档位（对齐 Element UI）---
+    /**
+     * 设置组件尺寸档位。
+     * @param tier 尺寸档位：SIZE_LARGE(0)、SIZE_DEFAULT(1)、SIZE_SMALL(2)
+     * @throws IllegalArgumentException 如果 tier 超出范围
+     */
     public void setSize(int tier) {
         if (tier < SIZE_LARGE || tier > SIZE_SMALL) throw new IllegalArgumentException("tier out of range: " + tier);
         this.tier = tier;
@@ -426,6 +518,7 @@ public class AstTransfer extends AstContainerComponent {
         revalidate();
     }
 
+    /** 应用尺寸档位配置：行高、字体大小、可视行数。 */
     private void applyTier() {
         this.rowH = TIER_ROW_H[tier];
         this.cellFont = getFont().deriveFont(TIER_FONT[tier]);
@@ -433,11 +526,27 @@ public class AstTransfer extends AstContainerComponent {
         if (leftList != null) { leftList.setVisibleRowCount(8 - tier); rightList.setVisibleRowCount(8 - tier); }
     }
 
-    // --- CellRenderer：自绘勾选框 + label ---
+    /**
+     * 自定义列表单元格渲染器：绘制勾选框（□/☑）和标签文本。
+     * 选中项使用 PRIMARY 高亮背景，勾选框使用主题主色或边框色。
+     */
     private class TransferCellRenderer implements ListCellRenderer<String> {
         private final boolean leftSide;
+        /**
+         * 创建渲染器实例。
+         * @param left true 表示左面板渲染器，false 表示右面板渲染器
+         */
         TransferCellRenderer(boolean left) { this.leftSide = left; }
 
+        /**
+         * 渲染单元格组件，绘制勾选框和标签。
+         * @param list 关联的 JList
+         * @param key 当前单元格的 key
+         * @param index 当前单元格索引
+         * @param isSelected 当前行是否被选中
+         * @param cellHasFocus 当前单元格是否有焦点
+         * @return 渲染后的 JPanel 组件
+         */
         @Override public java.awt.Component getListCellRendererComponent(JList<? extends String> list, String key, int index, boolean isSelected, boolean cellHasFocus) {
             JPanel row = new JPanel() {
                 @Override protected void paintComponent(Graphics g) {
@@ -486,7 +595,7 @@ public class AstTransfer extends AstContainerComponent {
         }
     }
 
-    /** 离屏渲染整个穿梭框（递归布局后绘制）。 */
+    /** 离屏渲染整个穿梭框组件（递归布局后绘制）。 */
     private static java.awt.image.BufferedImage renderTransfer(AstTransfer t) {
         t.setBounds(0, 0, 520, 260);
         layoutAll(t);
@@ -497,7 +606,7 @@ public class AstTransfer extends AstContainerComponent {
         return img;
     }
 
-    /** 递归布局：doLayout 只作用一层，离屏渲染需要手动铺开整棵子树。 */
+    /** 递归布局：对组件树逐层执行 doLayout，用于离屏渲染时铺展整棵子树。 */
     private static void layoutAll(java.awt.Component c) {
         c.doLayout();
         if (c instanceof java.awt.Container) {
@@ -505,7 +614,7 @@ public class AstTransfer extends AstContainerComponent {
         }
     }
 
-    /** 统计区域内的深色像素（空态文本为 TEXT_REGULAR，白底上明显偏暗）。 */
+    /** 统计指定矩形区域内深色像素数量，用于校验空态文本是否被正确渲染。 */
     private static int countDark(java.awt.image.BufferedImage img, int x0, int y0, int x1, int y1) {
         int n = 0;
         for (int y = Math.max(0, y0); y < Math.min(img.getHeight(), y1); y++) {
@@ -520,7 +629,9 @@ public class AstTransfer extends AstContainerComponent {
         return n;
     }
 
-    // --- Self-check ---
+    /**
+     * 自检方法：覆盖参数校验、数据转移逻辑、过滤功能、尺寸档位、自定义文案、空态渲染等。
+     */
     @Override
     protected void selfCheck() {
         boolean threw = false;

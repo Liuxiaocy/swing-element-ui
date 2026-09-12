@@ -3,42 +3,104 @@ package org.swelement.core.theme;
 import java.awt.Color;
 import java.awt.Font;
 
+/**
+ * Element 浅色主题实现。
+ * <p>
+ * 基于 Element UI 设计规范的浅色主题，提供完整的颜色、字体和尺寸定义。
+ * 这是系统的默认主题，当没有其他主题注册时自动使用。
+ * </p>
+ *
+ * <h3>设计规范</h3>
+ * <ul>
+ *   <li>主色：#409EFF（Element 蓝）</li>
+ *   <li>成功色：#67C23A</li>
+ *   <li>警告色：#E6A23C</li>
+ *   <li>危险色：#F56C6C</li>
+ *   <li>信息色：#909399</li>
+ * </ul>
+ *
+ * @see ThemeManager
+ */
 public class ElementLightTheme implements Theme {
-    // ==================== Constants ====================
-    // Semantic colors
+    // ==================== 常量定义 ====================
+
+    // 语义色常量
+    /** 主色 #409EFF */
     private static final Color PRIMARY = new Color(0x409EFF);
+
+    /** 成功色 #67C23A */
     private static final Color SUCCESS = new Color(0x67C23A);
+
+    /** 警告色 #E6A23C */
     private static final Color WARNING = new Color(0xE6A23C);
+
+    /** 危险色 #F56C6C */
     private static final Color DANGER = new Color(0xF56C6C);
+
+    /** 信息色 #909399 */
     private static final Color INFO = new Color(0x909399);
 
-    // 文字色
+    // 文字色常量
+    /** 主文字色 #303133 */
     private static final Color TEXT_PRIMARY = new Color(0x303133);
+
+    /** 常规文字色 #606266 */
     private static final Color TEXT_REGULAR = new Color(0x606266);
+
+    /** 次要文字色 #909399 */
     private static final Color TEXT_SECONDARY = new Color(0x909399);
+
+    /** 占位文字色 #C0C4CC */
     private static final Color TEXT_PLACEHOLDER = new Color(0xC0C4CC);
+
+    /** 禁用文字色 #C0C4CC */
     private static final Color TEXT_DISABLED = new Color(0xC0C4CC);
 
-    // 边框色
+    // 边框色常量
+    /** 基础边框色 #DCDFE6 */
     private static final Color BORDER_BASE = new Color(0xDCDFE6);
+
+    /** 浅色边框色 #E4E7ED */
     private static final Color BORDER_LIGHT = new Color(0xE4E7ED);
+
+    /** 更浅边框色 #EBEEF5 */
     private static final Color BORDER_LIGHTER = new Color(0xEBEEF5);
 
-    // 填充色
+    // 填充色常量
+    /** 空白填充色 #FFFFFF */
     private static final Color FILL_BLANK = new Color(0xFFFFFF);
+
+    /** 基础填充色 #F5F7FA */
     private static final Color FILL_BASE = new Color(0xF5F7FA);
+
+    /** 浅色填充色 #FAFAFA */
     private static final Color FILL_LIGHT = new Color(0xFAFAFA);
 
-    // 圆角
+    // 圆角常量
+    /** 小圆角 2px */
     private static final int RADIUS_SMALL = 2;
+
+    /** 基础圆角 4px */
     private static final int RADIUS_BASE = 4;
+
+    /** 大圆角 8px */
     private static final int RADIUS_LARGE = 8;
 
-    // 字体
+    // 字体常量
+    /** 小号字体 12px */
     private static final Font FONT_SMALL = new Font("Microsoft YaHei", Font.PLAIN, 12);
+
+    /** 基础字体 14px */
     private static final Font FONT_BASE = new Font("Microsoft YaHei", Font.PLAIN, 14);
+
+    /** 大号字体 16px */
     private static final Font FONT_LARGE = new Font("Microsoft YaHei", Font.PLAIN, 16);
 
+    /**
+     * 获取主题名称。
+     *
+     * @return 主题名称 "element-light"
+     */
     public String getName() {
         return "element-light";
     }
@@ -77,7 +139,17 @@ public class ElementLightTheme implements Theme {
     public Font getFontBase() { return FONT_BASE; }
     public Font getFontLarge() { return FONT_LARGE; }
 
-    // 扩展方法 — 未命中返回 null / -1
+    /**
+     * 根据键名获取颜色值。
+     * <p>
+     * 支持的键名：primary、success、warning、danger、info、
+     * textPrimary、textRegular、textSecondary、textPlaceholder、textDisabled、
+     * borderBase、borderLight、borderLighter、fillBlank、fillBase、fillLight
+     * </p>
+     *
+     * @param key 颜色键名
+     * @return 对应的颜色值，未命中时返回 null
+     */
     public Color getColor(String key) {
         if (key == null) return null;
         if ("primary".equals(key)) return PRIMARY;
@@ -99,6 +171,15 @@ public class ElementLightTheme implements Theme {
         return null;
     }
 
+    /**
+     * 根据键名获取字体。
+     * <p>
+     * 支持的键名：small、base、large
+     * </p>
+     *
+     * @param key 字体键名
+     * @return 对应的字体，未命中时返回 null
+     */
     public Font getFont(String key) {
         if (key == null) return null;
         if ("small".equals(key)) return FONT_SMALL;
@@ -107,6 +188,15 @@ public class ElementLightTheme implements Theme {
         return null;
     }
 
+    /**
+     * 根据键名获取尺寸值。
+     * <p>
+     * 支持的键名：radiusSmall、radiusBase、radiusLarge
+     * </p>
+     *
+     * @param key 尺寸键名
+     * @return 对应的尺寸值，未命中时返回 -1
+     */
     public int getSize(String key) {
         if (key == null) return -1;
         if ("radiusSmall".equals(key)) return RADIUS_SMALL;
@@ -117,6 +207,13 @@ public class ElementLightTheme implements Theme {
 
     // ==================== 自检 ====================
 
+    /**
+     * 自检方法，验证主题常量和方法的正确性。
+     * <p>
+     * 通过断言验证所有颜色、字体、圆角值是否符合 Element UI 设计规范。
+     * 使用方式：java -ea org.swelement.core.theme.ElementLightTheme
+     * </p>
+     */
     static void selfCheck() {
         ElementLightTheme theme = new ElementLightTheme();
 

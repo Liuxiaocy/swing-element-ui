@@ -25,30 +25,74 @@ import java.util.List;
  * 故表单校验方法命名为 validateForm() 以避免返回类型冲突。
  */
 public class AstForm extends AstContainerComponent {
-    public static final int POS_LEFT = 0, POS_TOP = 1, POS_RIGHT = 2;
+    /** 标签位于字段左侧。 */
+    public static final int POS_LEFT = 0;
+    /** 标签位于字段上方。 */
+    public static final int POS_TOP = 1;
+    /** 标签位于字段右侧。 */
+    public static final int POS_RIGHT = 2;
+    /** 标签位置（POS_LEFT / POS_TOP / POS_RIGHT）。 */
     private int labelPosition = POS_LEFT;
+    /** 标签固定宽度（仅 POS_LEFT 时生效）。 */
     private int labelWidth = 100;
 
-    /** 尺寸档位（0=large 1=default 2=small），仅下发到已实现 setSize(int) 的字段组件。 */
+    /**
+     * 尺寸档位常量。
+     * <ul>
+     *   <li>{@link #SIZE_LARGE} = 0（大号，高度 40px）</li>
+     *   <li>{@link #SIZE_DEFAULT} = 1（默认，高度 32px）</li>
+     *   <li>{@link #SIZE_SMALL} = 2（小号，高度 28px）</li>
+     * </ul>
+     * 仅下发到已实现 {@code setSize(int)} 的字段组件（如 AstInput / AstSelect）。
+     */
     public static final int SIZE_LARGE = 0, SIZE_DEFAULT = 1, SIZE_SMALL = 2;
+    /** 当前尺寸档位。 */
     private int sizeTier = SIZE_DEFAULT;
 
     // --- Validation rules ---
+    /**
+     * 字段校验规则接口。
+     * <p>
+     * 实现此接口定义校验逻辑，返回 null 表示校验通过，返回非 null 字符串表示错误提示。
+     */
     public interface ValidationRule {
+        /**
+         * 校验字段值。
+         *
+         * @param value      字段当前值
+         * @param fieldLabel 字段标签文字（用于生成错误提示）
+         * @return null 表示通过，错误提示字符串表示不通过
+         */
         String validate(String value, String fieldLabel);
         // Return null if valid, error message string if invalid
     }
 
+    /**
+     * 必填校验规则：值不能为 null、空字符串或纯空白。
+     */
     public static class RequiredRule implements ValidationRule {
+        /** {@inheritDoc} */
         public String validate(String value, String fieldLabel) {
             if (value == null || value.trim().isEmpty()) return fieldLabel + "不能为空";
             return null;
         }
     }
 
+    /**
+     * 最小长度校验规则。
+     */
     public static class MinLengthRule implements ValidationRule {
+        /** 最小字符数。 */
         private final int min;
+
+        /**
+         * 构造最小长度规则。
+         *
+         * @param min 最小字符数
+         */
         public MinLengthRule(int min) { this.min = min; }
+
+        /** {@inheritDoc} */
         public String validate(String value, String fieldLabel) {
             if (value == null) return fieldLabel + "不能为空";
             if (value.length() < min) return fieldLabel + "至少" + min + "个字符";
@@ -56,18 +100,44 @@ public class AstForm extends AstContainerComponent {
         }
     }
 
+    /**
+     * 最大长度校验规则。
+     */
     public static class MaxLengthRule implements ValidationRule {
+        /** 最大字符数。 */
         private final int max;
+
+        /**
+         * 构造最大长度规则。
+         *
+         * @param max 最大字符数
+         */
         public MaxLengthRule(int max) { this.max = max; }
+
+        /** {@inheritDoc} */
         public String validate(String value, String fieldLabel) {
             if (value != null && value.length() > max) return fieldLabel + "不超过" + max + "个字符";
             return null;
         }
     }
 
+    /**
+     * 正则表达式校验规则。
+     * <p>
+     * 空值不校验（由 RequiredRule 负责），仅对非空值匹配正则。
+     */
     public static class RegexRule implements ValidationRule {
+        /** 编译后的正则表达式。 */
         private final java.util.regex.Pattern pattern;
+        /** 校验失败时的错误提示。 */
         private final String message;
+
+        /**
+         * 构造正则校验规则。
+         *
+         * @param regex   正则表达式
+         * @param message 校验失败时的错误提示
+         */
         public RegexRule(String regex, String message) {
             this.pattern = java.util.regex.Pattern.compile(regex);
             this.message = message;
@@ -79,18 +149,43 @@ public class AstForm extends AstContainerComponent {
         }
     }
 
+    /**
+     * 邮箱格式校验规则。
+     * <p>
+     * 匹配 {@code xxx@xxx.xxx} 格式。
+     */
     public static class EmailRule extends RegexRule {
+        /** 构造邮箱校验规则。 */
         public EmailRule() { super("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$", "邮箱格式不正确"); }
     }
 
+    /**
+     * 中国大陆手机号格式校验规则。
+     * <p>
+     * 匹配 1 开头的 11 位数字。
+     */
     public static class PhoneRule extends RegexRule {
+        /** 构造手机号校验规则。 */
         public PhoneRule() { super("^1[3-9]\\d{9}$", "手机号格式不正确"); }
     }
 
+    /**
+     * 类型校验规则：校验值是否为指定类型（数字或日期）。
+     */
     public static class TypeRule implements ValidationRule {
+        /** 支持的类型枚举。 */
         public enum Kind { NUMBER, DATE }
+        /** 校验类型。 */
         private final Kind kind;
+
+        /**
+         * 构造类型校验规则。
+         *
+         * @param k 要校验的类型
+         */
         public TypeRule(Kind k) { this.kind = k; }
+
+        /** {@inheritDoc} */
         public String validate(String value, String label) {
             if (value == null || value.trim().isEmpty()) return null;
             if (kind == Kind.NUMBER) {
@@ -103,26 +198,42 @@ public class AstForm extends AstContainerComponent {
     }
 
     // --- Form fields ---
+    /** 表单字段列表（保持添加顺序）。 */
     private final List<FormField> fields = new ArrayList<FormField>();
+    /** 校验错误映射（字段标签 → 错误提示）。 */
     private final Map<String, String> errors = new LinkedHashMap<String, String>();
 
+    /** 创建表单，使用纵向 BoxLayout 布局，背景透明。 */
     public AstForm() {
         setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
         setOpaque(false);
     }
 
+    /**
+     * 设置标签位置。
+     *
+     * @param p 位置常量，接受 {@link #POS_LEFT}、{@link #POS_TOP} 或 {@link #POS_RIGHT}
+     * @throws IllegalArgumentException 当 p 不合法时
+     */
     public void setLabelPosition(int p) {
         if (p < POS_LEFT || p > POS_RIGHT) throw new IllegalArgumentException("label position");
         this.labelPosition = p;
     }
 
+    /**
+     * 设置标签固定宽度（仅 POS_LEFT 模式下生效）。
+     *
+     * @param w 标签宽度（像素）
+     * @throws IllegalArgumentException 当 w 为负数时
+     */
     public void setLabelWidth(int w) {
         if (w < 0) throw new IllegalArgumentException("label width");
         this.labelWidth = w;
     }
 
     /** 设置整表尺寸档位：反射调用每个字段组件的 setSize(int)（AstInput/AstSelect 等已实现）。
-     *  未实现该方法的组件（如原生 JTextField）静默跳过；之后新增的字段也自动套用当前档位。 */
+     *  未实现该方法的组件（如原生 JTextField）静默跳过；之后新增的字段也自动套用当前档位。
+     * @param tier 尺寸档位（见 {@code SIZE_SMALL}/{@code SIZE_LARGE}），不在合法范围时抛出异常 */
     public void setSize(int tier) {
         if (tier < SIZE_LARGE || tier > SIZE_SMALL) throw new IllegalArgumentException("size tier: " + tier);
         this.sizeTier = tier;
@@ -131,8 +242,20 @@ public class AstForm extends AstContainerComponent {
         repaint();
     }
 
+    /**
+     * 获取当前尺寸档位。
+     *
+     * @return 尺寸档位常量
+     */
     public int getSizeTier() { return sizeTier; }
 
+    /**
+     * 通过反射调用字段组件的 {@code setSize(int)} 方法下发尺寸档位。
+     * 不支持该方法的组件（如原生 JTextField）会被静默跳过。
+     *
+     * @param input 字段组件
+     * @param tier  尺寸档位
+     */
     private static void applySizeTier(JComponent input, int tier) {
         try {
             java.lang.reflect.Method m = input.getClass().getMethod("setSize", int.class);
@@ -144,6 +267,16 @@ public class AstForm extends AstContainerComponent {
         }
     }
 
+    /**
+     * 添加表单字段（标签 + 输入组件 + 校验规则）。
+     * <p>
+     * 新增字段会自动套用表单当前的尺寸档位。
+     *
+     * @param label 字段标签文字
+     * @param input 输入组件（如 JTextField、AstInput 等）
+     * @param rules 校验规则数组（可变参数，按顺序执行，遇到第一个失败即停止）
+     * @throws IllegalArgumentException 当 label 或 input 为 null 时
+     */
     public void addField(String label, JComponent input, ValidationRule... rules) {
         if (label == null) throw new IllegalArgumentException("label must not be null");
         if (input == null) throw new IllegalArgumentException("input must not be null");
@@ -154,6 +287,13 @@ public class AstForm extends AstContainerComponent {
         add(Box.createVerticalStrut(8));
     }
 
+    /**
+     * 校验整个表单。
+     * <p>
+     * 遍历所有字段，依次执行其校验规则。第一个失败的规则会触发错误动画并记录到 errors 映射中。
+     *
+     * @return true 表示全部通过，false 表示存在校验失败的字段
+     */
     public boolean validateForm() {
         errors.clear();
         boolean allValid = true;
@@ -175,36 +315,72 @@ public class AstForm extends AstContainerComponent {
         return allValid;
     }
 
+    /**
+     * 获取当前所有校验错误（防御性拷贝）。
+     *
+     * @return 字段标签 → 错误提示的有序映射
+     */
     public Map<String, String> getErrors() { return new LinkedHashMap<String, String>(errors); }
 
+    /** 清除所有字段的错误状态和错误提示。 */
     public void clearAllErrors() {
         errors.clear();
         for (FormField f : fields) f.clearError();
     }
 
+    /**
+     * 重置表单：清除所有错误状态，并将每个字段的值恢复到初始值。
+     */
     public void reset() {
         clearAllErrors();
         for (FormField f : fields) f.resetField();
     }
 
+    /**
+     * 从输入组件中提取当前值（委托给静态方法）。
+     *
+     * @param input 输入组件
+     * @return 字符串值
+     */
     private String extractValue(JComponent input) {
         return extractValueStatic(input);
     }
 
     // --- FormField: one row with label + input + error ---
+    /**
+     * 表单字段行组件：包含标签、输入组件和错误提示。
+     * <p>
+     * 支持校验错误动画（错误行展开/收起 + 抖动效果）。
+     */
     private final class FormField extends AstInteractiveComponent {
+        /** 字段标签文字。 */
         final String label;
+        /** 输入组件。 */
         final JComponent input;
+        /** 校验规则数组。 */
         final ValidationRule[] rules;
+        /** 错误提示标签。 */
         final JLabel errorLabel;
+        /** 抖动动画的水平偏移量。 */
         int xOffset = 0;
         /** 上次已据其布局过的 error 进度。只在进度变化时 revalidate，避免每帧重复重排。 */
         float laidOutErrorProgress = -1f;
+        /** 字段初始值（用于 reset）。 */
         String initialValue;
+        /** 标签单元格面板。 */
         final JPanel labelCell;
+        /** 标签文字。 */
         final JLabel lbl;
+        /** 必填标记星号（可为 null）。 */
         final JLabel star;
 
+        /**
+         * 构造表单字段行。
+         *
+         * @param label 标签文字
+         * @param input 输入组件
+         * @param rules 校验规则数组
+         */
         FormField(String label, JComponent input, ValidationRule[] rules) {
             this.label = label;
             this.input = input;
@@ -293,6 +469,11 @@ public class AstForm extends AstContainerComponent {
         @Override
         protected void selfCheck() { }
 
+        /**
+         * 显示校验错误：设置错误文字、触发展开动画和抖动动画。
+         *
+         * @param msg 错误提示信息
+         */
         void showError(String msg) {
             errorLabel.setText(msg);
             errorLabel.setVisible(true);
@@ -305,6 +486,7 @@ public class AstForm extends AstContainerComponent {
             }
         }
 
+        /** 清除校验错误：触发展开收起动画，恢复输入组件边框。 */
         void clearError() {
             anim.stop("error");
             anim.go("error", anim.getProgress("error"), 0f);
@@ -314,6 +496,7 @@ public class AstForm extends AstContainerComponent {
             }
         }
 
+        /** 将字段值重置为初始值。支持 FormValueProvider 和 JTextField。 */
         void resetField() {
             if (input instanceof FormValueProvider) ((FormValueProvider) input).setFormValue(initialValue);
             else if (input instanceof JTextField) ((JTextField) input).setText(initialValue);
@@ -474,7 +657,15 @@ public class AstForm extends AstContainerComponent {
         System.out.println("AstForm self-check OK");
     }
 
-    /** 自检辅助：暴露 extractValue 供静态自检调用。 */
+    /**
+     * 从输入组件中提取当前值（静态方法，支持多种组件类型）。
+     * <p>
+     * 支持的类型：FormValueProvider、JTextField、JTextArea、JComboBox。
+     * 不支持的类型返回空字符串。
+     *
+     * @param input 输入组件
+     * @return 字符串值
+     */
     static String extractValueStatic(JComponent input) {
         if (input instanceof FormValueProvider) return ((FormValueProvider) input).getFormValue();
         if (input instanceof JTextField) return ((JTextField) input).getText();

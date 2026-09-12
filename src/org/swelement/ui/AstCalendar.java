@@ -12,27 +12,53 @@ import java.util.GregorianCalendar;
 import java.util.function.Consumer;
 
 /**
- * Calendar 日历 — 月份网格，可前后翻月、选中日期、高亮"今日"。
+ * 日历组件 — 月份网格，可前后翻月、选中日期、高亮"今日"。
  *
- * 用法：
- *   AstCalendar cal = new AstCalendar();
- *   cal.setDateListener(date -> System.out.println(date[0]+"-"+(date[1]+1)+"-"+date[2]));
- *   frame.add(cal);
+ * <p>提供完整的日历视图，支持月份/年份导航、日期选择、鼠标悬停高亮等功能。
+ * 当前日期会以主色调背景高亮显示，选中日期显示边框，非当月日期以灰色显示。</p>
  *
- * 设计：
- *  - 顶部标题栏：左 ‹ / 右 › 切换月份，中间显示 "YYYY 年 MM 月"。
- *  - 星期表头：日 一 二 三 四 五 六，TEXT_REGULAR 13px。
- *  - 日期网格：6 行 × 7 列，每格 36×36，当日 PRIMARY 填充白字，选中 INFO 边框，
- *    非本月 TEXT_PLACEHOLDER，本月 TEXT_MAIN，hover FILL_BASE。
- *  - 切换月份时整面板淡入（alpha 动画 180ms easeOut）。
- *  - 对比度：日期文字白底断言；当日白字 PRIMARY 底按惯例跳过。
+ * <h3>用法示例：</h3>
+ * <pre>{@code
+ * AstCalendar cal = new AstCalendar();
+ * cal.setDateListener(date -> System.out.println(date[0]+"-"+(date[1]+1)+"-"+date[2]));
+ * frame.add(cal);
+ * }</pre>
+ *
+ * <h3>设计要点：</h3>
+ * <ul>
+ *   <li>顶部标题栏：左 ‹ / 右 › 切换月份，中间显示 "YYYY 年 MM 月"</li>
+ *   <li>星期表头：日 一 二 三 四 五 六，TEXT_REGULAR 13px</li>
+ *   <li>日期网格：6 行 × 7 列，每格 36×36，当日 PRIMARY 填充白字，选中 INFO 边框，
+ *       非本月 TEXT_PLACEHOLDER，本月 TEXT_MAIN，hover FILL_BASE</li>
+ *   <li>切换月份时整面板淡入（alpha 动画 180ms easeOut）</li>
+ *   <li>对比度：日期文字白底断言；当日白字 PRIMARY 底按惯例跳过</li>
+ * </ul>
+ *
+ * @author swelement
+ * @version 1.0
+ * @see AstInteractiveComponent
  */
 public class AstCalendar extends AstInteractiveComponent {
-    private int year, month; // month 0-11
-    private int selDay = -1;
-    private int hoverCell = -1;
-    private Consumer<int[]> dateListener; // [year, month0, day]
+    /** 当前显示的年份 */
+    private int year;
 
+    /** 当前显示的月份（0-11，0 表示一月） */
+    private int month;
+
+    /** 当前选中的日期，-1 表示未选中 */
+    private int selDay = -1;
+
+    /** 鼠标悬停的单元格索引，-1 表示未悬停 */
+    private int hoverCell = -1;
+
+    /** 日期选择监听器，接收 [year, month0, day] 格式的日期数组 */
+    private Consumer<int[]> dateListener;
+
+    /**
+     * 初始化组件，注册淡入动画。
+     *
+     * <p>创建 180ms 的 easeOut 淡入动画，用于月份切换时的视觉过渡效果。</p>
+     */
     @Override
     protected void initComponent() {
         super.initComponent();
@@ -40,13 +66,44 @@ public class AstCalendar extends AstInteractiveComponent {
         anim.setProgress("fade", 1f);
     }
 
+    /** 日期单元格大小（36×36 像素） */
     private static final int CELL = 36;
-    private static final int HEADER_H = 40;
-    private static final int WEEK_H = 24;
-    private static final String[] WEEK = { "日", "一", "二", "三", "四", "五", "六" };
-    private static final int NAV_PREV_YEAR = -4, NAV_PREV_MONTH = -2, NAV_NEXT_MONTH = -3, NAV_NEXT_YEAR = -5;
-    private static final int NB_X = 6, NB_Y = 8, NB_W = 24; // nav button box
 
+    /** 标题栏高度（40 像素） */
+    private static final int HEADER_H = 40;
+
+    /** 星期表头高度（24 像素） */
+    private static final int WEEK_H = 24;
+
+    /** 星期名称数组，从周日开始 */
+    private static final String[] WEEK = { "日", "一", "二", "三", "四", "五", "六" };
+
+    /** 导航按钮标识：上一年 */
+    private static final int NAV_PREV_YEAR = -4;
+
+    /** 导航按钮标识：上一月 */
+    private static final int NAV_PREV_MONTH = -2;
+
+    /** 导航按钮标识：下一月 */
+    private static final int NAV_NEXT_MONTH = -3;
+
+    /** 导航按钮标识：下一年 */
+    private static final int NAV_NEXT_YEAR = -5;
+
+    /** 导航按钮区域：x 起始位置 */
+    private static final int NB_X = 6;
+
+    /** 导航按钮区域：y 起始位置 */
+    private static final int NB_Y = 8;
+
+    /** 导航按钮区域：宽度 */
+    private static final int NB_W = 24;
+
+    /**
+     * 创建日历组件，初始化为当前日期。
+     *
+     * <p>自动获取系统当前日期作为初始显示月份，并注册鼠标事件监听器。</p>
+     */
     public AstCalendar() {
         Calendar now = Calendar.getInstance();
         this.year = now.get(Calendar.YEAR);
@@ -99,11 +156,29 @@ public class AstCalendar extends AstInteractiveComponent {
         });
     }
 
+    /**
+     * 设置日期选择监听器。
+     *
+     * <p>当用户点击日期时，监听器会收到包含年、月（0-11）、日的整型数组。</p>
+     *
+     * @param l 日期选择监听器，接收 int[]{year, month0, day} 格式的日期数组
+     * @throws IllegalArgumentException 如果监听器为 null
+     */
     public void setDateListener(Consumer<int[]> l) {
         if (l == null) throw new IllegalArgumentException("listener must not be null");
         this.dateListener = l;
     }
 
+    /**
+     * 设置选中的日期。
+     *
+     * <p>程序化设置选中日期，如果月份发生变化会触发淡入动画。</p>
+     *
+     * @param y  年份（如 2026）
+     * @param m0 月份（0-11，0 表示一月）
+     * @param d  日期（1-31）
+     * @throws IllegalArgumentException 如果月份超出 0-11 范围或日期超出 1-31 范围
+     */
     public void setSelected(int y, int m0, int d) {
         if (m0 < 0 || m0 > 11) throw new IllegalArgumentException("month out of range: " + m0);
         if (d < 1 || d > 31) throw new IllegalArgumentException("day out of range: " + d);
@@ -112,27 +187,59 @@ public class AstCalendar extends AstInteractiveComponent {
         if (monthChanged) { anim.go("fade", 0f, 1f); }
         else repaint();
     }
-
+    /**
+     * 获取当前选中的日期。
+     *
+     * @return 选中日期的数组 [year, month0, day]，如果未选中则返回 null
+     */
     public int[] getSelected() {
         return selDay > 0 ? new int[]{ year, month, selDay } : null;
     }
 
+    /**
+     * 切换到上一个月。
+     *
+     * <p>如果当前是一月，则切换到上一年的十二月。切换后会清除选中日期并触发淡入动画。</p>
+     */
     public void prevMonth() {
         if (month == 0) { month = 11; year--; } else month--;
         selDay = -1;
         anim.go("fade", 0f, 1f);
     }
 
+    /**
+     * 切换到下一个月。
+     *
+     * <p>如果当前是十二月，则切换到下一年的一月。切换后会清除选中日期并触发淡入动画。</p>
+     */
     public void nextMonth() {
         if (month == 11) { month = 0; year++; } else month++;
         selDay = -1;
         anim.go("fade", 0f, 1f);
     }
 
+    /**
+     * 获取组件的首选大小。
+     *
+     * @return 包含边距的首选尺寸，宽度为 7 个单元格 + 16 像素，高度为标题栏 + 星期表头 + 6 行单元格 + 16 像素
+     */
     @Override public Dimension getPreferredSize() { return new Dimension(7 * CELL + 16, HEADER_H + WEEK_H + 6 * CELL + 16); }
+
+    /**
+     * 获取组件的最小大小。
+     *
+     * @return 不含边距的最小尺寸，宽度为 7 个单元格，高度为标题栏 + 星期表头 + 6 行单元格
+     */
     @Override public Dimension getMinimumSize() { return new Dimension(7 * CELL, HEADER_H + WEEK_H + 6 * CELL); }
+
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
+    /**
+     * 获取当前月份的网格信息。
+     *
+     * @return 数组 [firstWeekday, daysInMonth]，其中 firstWeekday 为本月第一天是星期几（0=周日），
+     *         daysInMonth 为本月总天数
+     */
     private int[] gridInfo() {
         Calendar cal = new GregorianCalendar(year, month, 1);
         int firstWeekday = cal.get(Calendar.DAY_OF_WEEK) - 1; // 0=Sun
@@ -140,6 +247,13 @@ public class AstCalendar extends AstInteractiveComponent {
         return new int[]{ firstWeekday, daysInMonth };
     }
 
+    /**
+     * 获取指定月份的天数。
+     *
+     * @param m 月份（0-11）
+     * @param y 年份
+     * @return 指定月份的天数
+     */
     private int daysInMonth(int m, int y) {
         return new GregorianCalendar(y, m, 1).getActualMaximum(Calendar.DAY_OF_MONTH);
     }
@@ -155,7 +269,14 @@ public class AstCalendar extends AstInteractiveComponent {
         return 0;
     }
 
-    /** 单元格上实际绘制的日期数字（上月/本月/下月补位）。供 self-check 校验。 */
+    /**
+     * 获取指定单元格上实际绘制的日期数字。
+     *
+     * <p>用于 self-check 校验，支持上月/本月/下月补位日期的计算。</p>
+     *
+     * @param cell 单元格索引（0-41）
+     * @return 该单元格显示的日期数字（1-31）
+     */
     int displayedDayForCell(int cell) {
         int[] grid = gridInfo();
         int firstWeekday = grid[0], daysInMonth = grid[1];
@@ -168,16 +289,33 @@ public class AstCalendar extends AstInteractiveComponent {
         return day - daysInMonth;
     }
 
+    /**
+     * 切换到上一年。
+     *
+     * <p>年份减 1，清除选中日期并触发淡入动画。</p>
+     */
     public void prevYear() {
         year--; selDay = -1;
         anim.go("fade", 0f, 1f);
     }
 
+    /**
+     * 切换到下一年。
+     *
+     * <p>年份加 1，清除选中日期并触发淡入动画。</p>
+     */
     public void nextYear() {
         year++; selDay = -1;
         anim.go("fade", 0f, 1f);
     }
 
+    /**
+     * 根据坐标获取单元格索引。
+     *
+     * @param x 像素 x 坐标
+     * @param y 像素 y 坐标
+     * @return 单元格索引（0-41），如果坐标不在网格内则返回 -1
+     */
     private int cellAt(int x, int y) {
         int ox = 8, oy = HEADER_H + WEEK_H + 8;
         int cx = (x - ox) / CELL;
@@ -186,6 +324,14 @@ public class AstCalendar extends AstInteractiveComponent {
         return cy * 7 + cx;
     }
 
+    /**
+     * 绘制日历组件。
+     *
+     * <p>绘制标题栏、导航按钮、星期表头和日期网格。支持鼠标悬停高亮、
+     * 当前日期高亮、选中日期边框等视觉效果。</p>
+     *
+     * @param g 图形上下文
+     */
     @Override protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
         int w = getWidth();
@@ -260,14 +406,32 @@ public class AstCalendar extends AstInteractiveComponent {
     }
 
     /**
-     * 日历不是切换型控件：selected 状态对日历无意义（日期选择由 setSelected(y,m,d) 维护）。
-     * 覆写为 false，避免激活时翻转一个无人消费的状态字段。
+     * 判断是否为切换模式。
+     *
+     * <p>日历不是切换型控件：selected 状态对日历无意义（日期选择由 setSelected(y,m,d) 维护）。
+     * 覆写为 false，避免激活时翻转一个无人消费的状态字段。</p>
+     *
+     * @return 始终返回 false
      */
     @Override
     protected boolean isToggleMode() { return false; }
 
+    /**
+     * 获取背景颜色。
+     *
+     * @return 固定返回白色作为背景色
+     */
     private Color getBackground0() { return Color.WHITE; }
 
+    /**
+     * 绘制导航按钮。
+     *
+     * @param g2    图形上下文
+     * @param x     按钮 x 坐标
+     * @param y     按钮 y 坐标
+     * @param s     按钮文字（如 "‹"、"›"、"‹‹"、"››"）
+     * @param hover 是否处于悬停状态
+     */
     private void drawNavButton(Graphics2D g2, int x, int y, String s, boolean hover) {
         RoundRectangle2D r = new RoundRectangle2D.Float(x, y, 24, 24, 6, 6);
         g2.setColor(hover ? theme().getFillBase() : new Color(0, 0, 0, 0));
@@ -279,6 +443,12 @@ public class AstCalendar extends AstInteractiveComponent {
         g2.drawString(s, x + (24 - fm.stringWidth(s)) / 2, y + (24 - fm.getHeight()) / 2 + fm.getAscent());
     }
 
+    /**
+     * 自检方法，验证组件功能正确性。
+     *
+     * <p>执行一系列断言测试，包括参数验证、网格信息、日期选择、月份/年份切换、
+     * 补位日期计算、离屏绘制对比度断言等。</p>
+     */
     @Override
     protected void selfCheck() {
         boolean threw = false;
@@ -355,6 +525,11 @@ public class AstCalendar extends AstInteractiveComponent {
         assertKeyboardAccessible(this, "AstCalendar");
         System.out.println("AstCalendar self-check OK");
     }
+    /**
+     * 程序入口，执行自检。
+     *
+     * @param args 命令行参数
+     */
     public static void main(String[] args) {
         new AstCalendar().selfCheck();
     }

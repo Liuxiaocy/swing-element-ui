@@ -266,9 +266,12 @@ public abstract class AstAbstractComponent extends JComponent
 
     /**
      * sRGB 线性化转换。
+     * <p>
+     * 将 8 位 sRGB 颜色分量值转换为线性空间值，用于 WCAG 2.1 相对亮度计算。
+     * 低值区间使用线性近似，高值区间使用 gamma 2.4 幂函数。
      *
      * @param v 8 位颜色分量值 [0, 255]
-     * @return 线性化后的分量值
+     * @return 线性化后的分量值 [0, 1]
      */
     private static float srgb(int v) {
         float vv = v / 255f;
@@ -278,7 +281,14 @@ public abstract class AstAbstractComponent extends JComponent
     // ==================== 生命周期 ====================
 
     /**
-     * 组件移除通知：清理主题监听器和动画资源。
+     * 组件从 UI 层次结构中移除时调用。
+     * <p>
+     * 负责清理本组件注册的全局资源，包括：
+     * <ul>
+     *   <li>取消主题变更监听，避免内存泄漏</li>
+     *   <li>释放动画管理器持有的所有动画资源</li>
+     * </ul>
+     * 子类重写此方法时必须调用 {@code super.removeNotify()}。
      */
     @Override
     public void removeNotify() {

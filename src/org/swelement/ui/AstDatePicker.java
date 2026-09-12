@@ -19,12 +19,12 @@ import java.util.function.Consumer;
  * 单值用法：
  *   AstDatePicker dp = new AstDatePicker();
  *   dp.setDate(LocalDate.of(2026, 8, 21));
- *   dp.setDateChangeListener(date -> System.out.println("选中: " + date));
+ *   dp.setDateChangeListener(date -&gt; System.out.println("选中: " + date));
  *
  * 区间模式（日期范围选择）：
  *   AstDatePicker rp = new AstDatePicker();
  *   rp.setRangeMode(true);
- *   rp.setDateRange(LocalDate.of(2026, 8, 5), LocalDate.of(2026, 8, 20));  // end<start 自动交换
+ *   rp.setDateRange(LocalDate.of(2026, 8, 5), LocalDate.of(2026, 8, 20));  // end&lt;start 自动交换
  *   LocalDate[] range = rp.getDateRange();                                 // {start, end}
  *
  * 设计：
@@ -32,7 +32,7 @@ import java.util.function.Consumer;
  *    悬停时触发框描边由 BORDER_BASE 淡入到 PRIMARY（"boxHover" 通道，180ms），与 AstInput 的 hover 观感一致。
  *  - 弹层：单值模式一块日历面板；区间模式左右并排两块（左=起始月，右=起始月+1），各自独立翻月。
  *    日期格（日历面板）有独立 hover 反馈：悬停格淡入浅 PRIMARY 底纹（"dayHover" 通道，120ms）。
- *  - 区间选取：点击-点击——第一次点设 start，第二次点设 end（end<start 自动交换），两者都选后再点开启新一轮。
+ *  - 区间选取：点击-点击——第一次点设 start，第二次点设 end（end&lt;start 自动交换），两者都选后再点开启新一轮。
  *    联动高亮：start/end 实心 PRIMARY 底白字；两者之间的日期浅 PRIMARY 底纹（TEXT_PRIMARY 文字，做 AA 断言）；
  *    未选 end 时悬浮某天预览 [start, hover] 区间。禁用项/其他月份用静音灰（豁免对比度）。
  *  - 表单值契约：{@link #getFormValue()} 始终用机器格式 "start~end"（ASCII 波浪号），
@@ -75,11 +75,16 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
     /** 区间**表单值**分隔符，始终用 ASCII 波浪号，保证机器可解析。 */
     private static final String RANGE_SEP_VALUE = "~";
 
-    /** 默认构造为一个未选中的空日期选择器（表单场景下不应默认填充为今天）。 */
+    /**
+     * 构造一个未选中日期的日期选择器。
+     * 表单场景下不应默认填充为今天。
+     */
     public AstDatePicker() { this(null); }
 
     /**
-     * @param initial 初始选中日期；传 null 表示未选中（空），常用于表单字段。
+     * 使用指定初始日期构造日期选择器。
+     *
+     * @param initial 初始选中日期；传 null 表示未选中（空），常用于表单字段
      */
     public AstDatePicker(LocalDate initial) {
         this.selectedDate = initial;
@@ -143,6 +148,13 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
     }
 
     // ===================== 区间模式 API =====================
+
+    /**
+     * 设置是否启用区间模式（日期范围选择）。
+     * 启用时会重置已选日期。
+     *
+     * @param on true 启用区间模式，false 禁用
+     */
     public void setRangeMode(boolean on) {
         this.rangeMode = on;
         if (on) { startSelected = false; endSelected = false; startDate = null; endDate = null; hoverDate = null; }
@@ -150,8 +162,21 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         repaintPanels();
     }
 
+    /**
+     * 查询当前是否为区间模式。
+     *
+     * @return true 表示区间模式
+     */
     public boolean isRangeMode() { return rangeMode; }
 
+    /**
+     * 设置区间模式下的日期范围。如果 end 早于 start 会自动交换。
+     *
+     * @param start 起始日期
+     * @param end   结束日期
+     * @throws IllegalStateException 如果未启用区间模式
+     * @throws IllegalArgumentException 如果 start 或 end 为 null
+     */
     public void setDateRange(LocalDate start, LocalDate end) {
         if (!rangeMode) throw new IllegalStateException("setDateRange 需先 setRangeMode(true)");
         if (start == null || end == null) throw new IllegalArgumentException("start/end must not be null");
@@ -162,12 +187,24 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         repaintPanels();
     }
 
+    /**
+     * 获取当前区间模式下选中的日期范围。
+     *
+     * @return 包含 [start, end] 的 LocalDate 数组
+     * @throws IllegalStateException 如果未启用区间模式
+     */
     public LocalDate[] getDateRange() {
         if (!rangeMode) throw new IllegalStateException("getDateRange 需先 setRangeMode(true)");
         return new LocalDate[]{ startDate, endDate };
     }
 
-    /** 行为级测试 seam：d 是否落在 [start,end] 区间内（含端点由 isEndpoint 单独判断）。 */
+    /**
+     * 判断指定日期是否在当前区间内（含端点由 isEndpoint 单独判断）。
+     * 用于行为级测试。
+     *
+     * @param d 要判断的日期
+     * @return true 表示在区间内
+     */
     boolean inRange(LocalDate d) {
         if (!rangeMode || !startSelected) return false;
         LocalDate s = startDate;
@@ -178,7 +215,13 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         return !d.isBefore(lo) && !d.isAfter(hi);
     }
 
-    /** 行为级测试 seam：d 是否为区间端点（start 或 end）。 */
+    /**
+     * 判断指定日期是否为区间端点（start 或 end）。
+     * 用于行为级测试。
+     *
+     * @param d 要判断的日期
+     * @return true 表示是端点
+     */
     boolean isEndpoint(LocalDate d) {
         if (!rangeMode) return false;
         if (startSelected && d.equals(startDate)) return true;
@@ -187,6 +230,13 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
     }
 
     // ===================== 单值 API =====================
+
+    /**
+     * 设置选中的日期。
+     *
+     * @param date 要选中的日期，不能为 null
+     * @throws IllegalArgumentException 如果 date 为 null
+     */
     public void setDate(LocalDate date) {
         if (date == null) throw new IllegalArgumentException("date must not be null");
         this.selectedDate = date;
@@ -195,11 +245,20 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         repaintPanels();
     }
 
+    /**
+     * 获取当前选中的日期。
+     *
+     * @return 选中的日期
+     * @throws IllegalStateException 如果处于区间模式（应使用 {@link #getDateRange()}）
+     */
     public LocalDate getDate() {
         if (rangeMode) throw new IllegalStateException("区间模式下请用 getDateRange()");
         return selectedDate;
     }
 
+    /**
+     * 清除选中的日期。区间模式下重置所有区间状态。
+     */
     public void clear() {
         if (rangeMode) { startSelected = false; endSelected = false; startDate = null; endDate = null; hoverDate = null; }
         else { this.selectedDate = null; }
@@ -207,6 +266,11 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         repaintPanels();
     }
 
+    /**
+     * 获取表单值。单值模式返回 "YYYY-MM-DD"，区间模式返回 "start~end"。
+     *
+     * @return 表单值字符串，未选中时返回空字符串
+     */
     @Override public String getFormValue() {
         if (rangeMode) {
             if (!startSelected) return "";
@@ -215,6 +279,11 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         }
         return selectedDate == null ? "" : selectedDate.format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE);
     }
+    /**
+     * 设置表单值。支持 "YYYY-MM-DD" 格式，区间模式支持 "~" 或「至」分隔符。
+     *
+     * @param v 表单值字符串，null 或空字符串表示清除
+     */
     @Override public void setFormValue(String v) {
         if (v == null || v.isEmpty()) { clear(); return; }
         if (rangeMode) {
@@ -234,13 +303,23 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         }
         try { setDate(LocalDate.parse(v.trim())); } catch (Exception e) { clear(); }
     }
+    /**
+     * 设置无效状态（表单校验失败）。显示红色边框。
+     *
+     * @param inv true 为无效状态，false 为正常状态
+     */
     @Override public void setInvalid(boolean inv) {
         this.invalid = inv;
         setBorder(inv ? BorderFactory.createLineBorder(theme().getDanger(), 1) : null);
         repaint();
     }
 
-    /** 尺寸档位（对齐 Element UI）：触发框高度由 invoker(AstButton) 档位驱动，避免裁剪。 */
+    /**
+     * 设置尺寸档位（对齐 Element UI）。触发框高度由 invoker(AstButton) 档位驱动。
+     *
+     * @param t 尺寸档位：{@link #SIZE_LARGE}、{@link #SIZE_DEFAULT} 或 {@link #SIZE_SMALL}
+     * @throws IllegalArgumentException 如果档位无效
+     */
     public void setSize(int t) {
         if (t < SIZE_LARGE || t > SIZE_SMALL) throw new IllegalArgumentException("invalid size tier: " + t);
         this.tier = t;
@@ -253,17 +332,32 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         invoker.setSize(tier);
     }
 
+    /**
+     * 设置占位文字（未选中时显示）。
+     *
+     * @param s 占位文字，不能为 null
+     * @throws IllegalArgumentException 如果 s 为 null
+     */
     public void setPlaceholder(String s) {
         if (s == null) throw new IllegalArgumentException("placeholder must not be null");
         this.placeholder = s;
         updateInvokerText();
     }
 
+    /**
+     * 设置日期变化监听器。单值模式在选中日期时触发，区间模式在两端都选中时触发。
+     *
+     * @param l 监听器，接收选中的日期，不能为 null
+     * @throws IllegalArgumentException 如果 l 为 null
+     */
     public void setDateChangeListener(Consumer<LocalDate> l) {
         if (l == null) throw new IllegalArgumentException("listener must not be null");
         this.dateChangeListener = l;
     }
 
+    /**
+     * 显示日期选择器弹层。如果已打开则不执行任何操作。
+     */
     public void showDatePicker() {
         if (open) return;
         open = true;
@@ -282,15 +376,30 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         popup.show(this, AnimatedPopup.Direction.BELOW);
     }
 
+    /**
+     * 隐藏日期选择器弹层。如果已关闭则不执行任何操作。
+     */
     public void hideDatePicker() {
         if (!open) return;
         open = false;
         popup.hideWithAnimation(null);
     }
 
+    /**
+     * 切换日期选择器弹层的显示/隐藏状态。
+     */
     public void toggle() { if (open) hideDatePicker(); else showDatePicker(); }
+
+    /**
+     * 查询日期选择器弹层是否处于打开状态。
+     *
+     * @return true 表示已打开
+     */
     public boolean isOpen() { return open; }
 
+    /**
+     * 更新触发框显示文案。区间模式显示 "start  至  end"，单值模式显示日期或占位文字。
+     */
     private void updateInvokerText() {
         if (rangeMode) {
             String s = startSelected ? formatDate(startDate) : placeholder;
@@ -304,27 +413,49 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
     /** 触发框当前显示文案（供自检/文档核对「至」分隔符）。 */
     String getInvokerText() { return invoker.getText(); }
 
+    /**
+     * 格式化日期为 "YYYY-MM-DD" 字符串。
+     *
+     * @param d 要格式化的日期
+     * @return 格式化后的字符串
+     */
     private static String formatDate(LocalDate d) {
         return String.format("%04d-%02d-%02d", d.getYear(), d.getMonthValue(), d.getDayOfMonth());
     }
 
+    /**
+     * 获取区间模式的起始月份（用于初始化左右面板的显示月份）。
+     *
+     * @return 起始月份的第一天
+     */
     private LocalDate rangeStartMonth() {
         LocalDate base = startSelected ? startDate : (selectedDate != null ? selectedDate : LocalDate.now());
         return base.withDayOfMonth(1);
     }
 
+    /**
+     * 刷新所有日历面板的显示。
+     */
     private void repaintPanels() {
         if (calendarPanel != null) calendarPanel.repaint();
         if (leftPanel != null) leftPanel.repaint();
         if (rightPanel != null) rightPanel.repaint();
     }
 
+    /**
+     * 仅刷新区间模式的左右面板显示。
+     */
     private void repaintRangePanels() {
         if (leftPanel != null) leftPanel.repaint();
         if (rightPanel != null) rightPanel.repaint();
     }
 
-    /** 点击-点击选取：单值模式直接设 selectedDate；区间模式按 start→end→新一轮 推进。 */
+    /**
+     * 处理日期格点击事件。单值模式直接设 selectedDate；区间模式按 start→end→新一轮 推进。
+     *
+     * @param clicked 被点击的日期
+     * @param src     来源日历面板
+     */
     void onDayClick(LocalDate clicked, CalendarPanel src) {
         if (!rangeMode) {
             selectedDate = clicked;
@@ -354,6 +485,15 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
     // --- Calendar Panel ---
+    /**
+     * 日历面板组件：显示月份视图，支持日期选择、hover 反馈、月份切换。
+     * 单值模式下直接使用；区间模式下左右各一个。
+     * <p>
+     * 本面板持有自己的 {@link AnimationManager}，因为弹层 reparent 后面板不在
+     * AstDatePicker 的组件树里，外部 anim 的 tick 不会触发本面板重绘。
+     * <p>
+     * 布局：顶部月份标题（40px）+ 星期行（28px）+ 6行7列日期格（每格 36×32）+ 底部"今天"按钮。
+     */
     private final class CalendarPanel extends JPanel {
         LocalDate viewMonth;
         /** 当前悬停的日期格（null = 无悬停）。 */
@@ -364,6 +504,11 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
          */
         private final AnimationManager hoverAnim = new AnimationManager(this);
 
+        /**
+         * 构造日历面板。
+         *
+         * @param initialMonth 初始显示的月份，null 则显示当前月份
+         */
         CalendarPanel(LocalDate initialMonth) {
             this.viewMonth = (initialMonth == null ? LocalDate.now() : initialMonth).withDayOfMonth(1);
             setOpaque(false);
@@ -395,17 +540,39 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             repaint();
         }
 
+        /**
+         * 获取当前悬停的日期格。
+         *
+         * @return 悬停日期，无悬停时返回 null
+         */
         LocalDate getHoverDay() { return hoverDay; }
 
-        /** 强制把 hover 动画拉到指定进度（自检用，避免等待 120ms）。 */
+        /**
+         * 强制把 hover 动画拉到指定进度（自检用，避免等待 120ms 动画）。
+         *
+         * @param p 动画进度，0~1
+         */
         void forceHoverProgress(float p) { hoverAnim.setProgress(DAY_HOVER, p); }
 
+        /** 触发重绘以更新日期格显示。 */
         void updateView() { repaint(); }
 
+        /**
+         * 返回日历面板首选尺寸（固定宽高）。
+         *
+         * @return 首选尺寸
+         */
         @Override public Dimension getPreferredSize() {
             return new Dimension(CAL_W, HEADER_H + WEEKDAY_H + CELL_H * 6 + 16);
         }
 
+        /**
+         * 根据坐标计算对应的日期。坐标在标题区或星期行内返回 null。
+         *
+         * @param x x 坐标
+         * @param y y 坐标
+         * @return 对应日期，无命中返回 null
+         */
         private LocalDate dateAt(int x, int y) {
             if (y < HEADER_H) return null;
             int wky = HEADER_H;
@@ -557,6 +724,12 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             return x >= 0 && x < getWidth() && y >= 0 && y < getHeight();
         }
 
+        /**
+         * 处理鼠标点击事件：标题区点击切换月份，日期格点击触发选取。
+         *
+         * @param x 点击 x 坐标
+         * @param y 点击 y 坐标
+         */
         private void handleClick(int x, int y) {
             int W = getWidth();
             if (y < HEADER_H) {
@@ -573,6 +746,10 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
     }
 
     // --- 区间弹层：左右两块日历面板 ---
+    /**
+     * 区间模式弹层面板，左右并排两块日历面板（左=起始月，右=起始月+1），
+     * 各自独立翻月。使用 FlowLayout 水平排列。
+     */
     private final class RangePanel extends JPanel {
         RangePanel() {
             setLayout(new FlowLayout(FlowLayout.CENTER, 12, 8));
@@ -872,11 +1049,17 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         System.out.println("AstDatePicker self-check OK");
     }
 
-    // 供 selfCheck 访问端点/区间判定（包内可见）
+    /** 获取起始日期（供自检/测试访问）。 */
     LocalDate getStartDate() { return startDate; }
+    /** 获取结束日期（供自检/测试访问）。 */
     LocalDate getEndDate() { return endDate; }
 
-    /** 离屏绘制一个组件（含子组件），返回图像供像素断言使用。 */
+    /**
+     * 离屏绘制一个组件（含子组件），返回图像供像素断言使用。
+     *
+     * @param c 要绘制的组件
+     * @return 包含组件渲染结果的 BufferedImage
+     */
     private static java.awt.image.BufferedImage paintTo(JComponent c) {
         java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
                 Math.max(1, c.getWidth()), Math.max(1, c.getHeight()),
@@ -886,7 +1069,17 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         return img;
     }
 
-    /** 统计矩形区域内两张图像的差异像素数。 */
+    /**
+     * 统计矩形区域内两张图像的差异像素数。用于验证动画效果的绘制正确性。
+     *
+     * @param a 第一张图像
+     * @param b 第二张图像
+     * @param x0 矩形左上角 x
+     * @param y0 矩形左上角 y
+     * @param x1 矩形右下角 x
+     * @param y1 矩形右下角 y
+     * @return 差异像素的数量
+     */
     private static int countDiff(java.awt.image.BufferedImage a, java.awt.image.BufferedImage b,
                                  int x0, int y0, int x1, int y1) {
         int n = 0;
@@ -898,6 +1091,11 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         return n;
     }
 
+    /**
+     * 程序入口：运行自检方法。
+     *
+     * @param args 命令行参数（未使用）
+     */
     public static void main(String[] args) {
         new AstDatePicker().selfCheck();
     }

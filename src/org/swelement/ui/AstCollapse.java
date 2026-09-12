@@ -20,7 +20,7 @@ import java.util.function.Consumer;
  *   AstCollapse c = new AstCollapse(true); // 手风琴
  *   c.addItem("标题一", createContentA());
  *   c.addItem("标题二", createContentB());
- *   c.setChangeListener((idx, open) -> System.out.println(idx + " " + (open?"open":"close")));
+ *   c.setChangeListener((idx, open) -&gt; System.out.println(idx + " " + (open?"open":"close")));
  *
  * 设计：每个面板标题栏（38px）+ 内容区。标题栏：白底 + 底部 1px 分隔线，
  * 右侧 ▶/▼ 箭头，展开时旋转 90°（AnimationManager 220ms easeInOut）。
@@ -32,15 +32,42 @@ public class AstCollapse extends AstAbstractComponent {
     private boolean accordion;
     private Consumer<int[]> changeListener; // 当前展开项索引数组
 
+    /**
+     * 使用默认模式（非手风琴）构造折叠面板。
+     */
     public AstCollapse() { this(false); }
+
+    /**
+     * 使用指定模式构造折叠面板。
+     *
+     * @param accordion true 为手风琴模式（同时只展开一项），false 为普通模式
+     */
     public AstCollapse(boolean accordion) {
         this.accordion = accordion;
         setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
     }
 
+    /**
+     * 设置手风琴模式。
+     *
+     * @param a true 为手风琴模式，false 为普通模式
+     */
     public void setAccordion(boolean a) { this.accordion = a; }
+
+    /**
+     * 获取当前是否为手风琴模式。
+     *
+     * @return true 表示手风琴模式
+     */
     public boolean isAccordion() { return accordion; }
 
+    /**
+     * 添加折叠项。
+     *
+     * @param title   标题文字，不能为 null
+     * @param content 内容组件，不能为 null
+     * @throws IllegalArgumentException 如果 title 或 content 为 null
+     */
     public void addItem(String title, JComponent content) {
         if (title == null) throw new IllegalArgumentException("title must not be null");
         if (content == null) throw new IllegalArgumentException("content must not be null");
@@ -51,6 +78,12 @@ public class AstCollapse extends AstAbstractComponent {
         revalidate(); repaint();
     }
 
+    /**
+     * 展开指定索引的折叠项。手风琴模式下会自动折叠其他项。
+     *
+     * @param idx 折叠项索引
+     * @throws IndexOutOfBoundsException 如果索引越界
+     */
     public void expand(int idx) {
         if (idx < 0 || idx >= items.size()) throw new IndexOutOfBoundsException("idx " + idx);
         if (accordion) {
@@ -64,12 +97,24 @@ public class AstCollapse extends AstAbstractComponent {
         fireChange();
     }
 
+    /**
+     * 折叠指定索引的折叠项。
+     *
+     * @param idx 折叠项索引
+     * @throws IndexOutOfBoundsException 如果索引越界
+     */
     public void collapse(int idx) {
         if (idx < 0 || idx >= items.size()) throw new IndexOutOfBoundsException("idx " + idx);
         items.get(idx).setOpen(false);
         fireChange();
     }
 
+    /**
+     * 切换指定索引折叠项的展开/折叠状态。手风琴模式下展开时会自动折叠其他项。
+     *
+     * @param idx 折叠项索引
+     * @throws IndexOutOfBoundsException 如果索引越界
+     */
     public void toggle(int idx) {
         if (idx < 0 || idx >= items.size()) throw new IndexOutOfBoundsException("idx " + idx);
         CollapseItem it = items.get(idx);
@@ -85,13 +130,30 @@ public class AstCollapse extends AstAbstractComponent {
         fireChange();
     }
 
+    /**
+     * 查询指定索引的折叠项是否处于展开状态。
+     *
+     * @param idx 折叠项索引
+     * @return true 表示展开
+     * @throws IndexOutOfBoundsException 如果索引越界
+     */
     public boolean isOpen(int idx) {
         if (idx < 0 || idx >= items.size()) throw new IndexOutOfBoundsException("idx " + idx);
         return items.get(idx).isOpen;
     }
 
+    /**
+     * 获取折叠项总数。
+     *
+     * @return 折叠项数量
+     */
     public int getItemCount() { return items.size(); }
 
+    /**
+     * 获取当前所有展开项的索引数组。
+     *
+     * @return 展开项索引数组，若无展开项则返回空数组
+     */
     public int[] getOpenIndices() {
         java.util.List<Integer> open = new java.util.ArrayList<Integer>();
         for (int i = 0; i < items.size(); i++) if (items.get(i).isOpen) open.add(i);
@@ -100,16 +162,34 @@ public class AstCollapse extends AstAbstractComponent {
         return arr;
     }
 
+    /**
+     * 设置展开/折叠状态变化监听器。
+     *
+     * @param l 监听器，接收当前展开项索引数组，不能为 null
+     * @throws IllegalArgumentException 如果 listener 为 null
+     */
     public void setChangeListener(Consumer<int[]> l) {
         if (l == null) throw new IllegalArgumentException("listener must not be null");
         this.changeListener = l;
     }
 
+    /**
+     * 触发状态变化事件，通知监听器当前展开项索引。
+     */
     void fireChange() {
         if (changeListener != null) changeListener.accept(getOpenIndices());
     }
 
     // --- CollapseItem ---
+    /**
+     * 折叠面板的内部项组件，包含标题栏和内容区。
+     * 标题栏包含标题文字和右侧箭头图标，点击可切换展开/折叠状态。
+     * 内容区高度随动画平滑变化（0 → contentH）。
+     * <p>
+     * 首选宽度取「标题文字 + 箭头 + 内边距」与内容宽度的较大者，不能返回
+     * {@code Short.MAX_VALUE}，否则父级 BoxLayout 会把它当首选宽度撑到 32767 px。
+     * 横向允许被父容器拉伸，但纵向上限必须等于当前首选高度，避免收起项被拉伸。
+     */
     private static final class CollapseItem extends AstAbstractComponent {
         private final AstCollapse parent;
         private final int index;
@@ -134,6 +214,14 @@ public class AstCollapse extends AstAbstractComponent {
             // CollapseItem 的自检由 AstCollapse.selfCheck() 覆盖
         }
 
+        /**
+         * 构造折叠项组件。
+         *
+         * @param parent  父折叠面板
+         * @param index   当前项在父面板中的索引
+         * @param title   标题文字
+         * @param content 内容组件
+         */
         CollapseItem(AstCollapse parent, int index, String title, JComponent content) {
             this.parent = parent;
             this.index = index;
@@ -268,6 +356,11 @@ public class AstCollapse extends AstAbstractComponent {
             }
         }
 
+        /**
+         * 设置展开/折叠状态，并驱动相应的动画。
+         *
+         * @param open true 为展开，false 为折叠
+         */
         void setOpen(boolean open) {
             this.isOpen = open;
             anim.go("open", anim.getProgress("open"), open ? 1f : 0f);
@@ -276,6 +369,9 @@ public class AstCollapse extends AstAbstractComponent {
     }
 
     // --- Self-check ---
+    /**
+     * 自检方法：验证折叠面板的添加、展开、折叠、手风琴模式、监听器、回归测试等功能。
+     */
     @Override
     protected void selfCheck() {
         boolean threw = false;
@@ -481,6 +577,12 @@ public class AstCollapse extends AstAbstractComponent {
         System.out.println("AstCollapse self-check OK");
     }
 
+    /**
+     * 创建测试用的内容组件。
+     *
+     * @param text 显示的文字
+     * @return 包装了文字的 JLabel 组件
+     */
     private JComponent makeContent(String text) {
         JLabel l = new JLabel(text);
         l.setFont(theme().getFontBase().deriveFont(14f));
@@ -488,6 +590,11 @@ public class AstCollapse extends AstAbstractComponent {
         return l;
     }
 
+    /**
+     * 程序入口：运行自检方法。
+     *
+     * @param args 命令行参数（未使用）
+     */
     public static void main(String[] args) {
         new AstCollapse().selfCheck();
     }

@@ -27,10 +27,15 @@ import java.awt.image.BufferedImage;
  *  - 纯展示组件（AstDisplayComponent 子类），默认箭头光标。
  */
 public class AstEmpty extends AstDisplayComponent {
+    /** 自定义插图（最高优先级，覆盖 iconType）。 */
     private Icon image;        // 自定义插图（最高优先）
+    /** AstIcon 序数值（image 为空时绘制；-1 = 内置默认空插图）。 */
     private int iconType = -1; // AstIcon 序数值（image 为空时绘制；-1 = 内置默认空插图）
+    /** 插图尺寸（像素），受 {@link #ICON_MIN_SIZE} 和 {@link #ICON_MAX_SIZE} 钳制。 */
     private int iconSize = 64;
+    /** 描述文字。 */
     private String description = "暂无数据";
+    /** 可选操作区（按钮/链接）。 */
     private JComponent action;
 
     /** 四周边距。 */
@@ -44,36 +49,71 @@ public class AstEmpty extends AstDisplayComponent {
     /** 插图尺寸允许区间（AstIcon 静态绘制器上限为 64，见 {@link #effIconSize()}）。 */
     public static final int ICON_MIN_SIZE = 24, ICON_MAX_SIZE = 160;
 
+    /** 创建默认空状态组件，描述为"暂无数据"。 */
     public AstEmpty() { }
+
+    /**
+     * 创建指定描述文字的空状态组件。
+     *
+     * @param description 描述文字
+     */
     public AstEmpty(String description) { this.description = description; }
 
+    /**
+     * 设置描述文字。
+     *
+     * @param d 描述文字（null 会转换为空字符串）
+     */
     public void setDescription(String d) {
         if (d == null) d = "";
         this.description = d; revalidate(); repaint();
     }
+    /**
+     * 获取当前描述文字。
+     *
+     * @return 描述文字
+     */
     public String getDescription() { return description; }
 
-    /** 自定义插图（Icon）。设置后忽略 iconType。 */
+    /** 自定义插图（Icon）。设置后忽略 iconType。
+     * @param img 自定义插图（Icon），可为 null
+     */
     public void setImage(Icon img) { this.image = img; this.iconType = -1; revalidate(); repaint(); }
 
-    /** 用 AstIcon 类型作为插图（覆盖自定义 image）。 */
+    /** 用 AstIcon 类型作为插图（覆盖自定义 image）。
+     * @param astIconType AstIcon 类型（ordinal 值），-1 表示清除自定义 image
+     */
     public void setIconType(int astIconType) { this.iconType = astIconType; this.image = null; revalidate(); repaint(); }
 
     /**
      * 用 {@link AstIcon.Type} 指定插图（类型安全写法，等价于 {@code setIconType(t.ordinal())}）。
      * 传 {@code null} 回到内置默认空插图。
+     *
+     * @param t AstIcon 类型；传 {@code null} 回到内置默认空插图
      */
     public void setIconType(AstIcon.Type t) { setIconType(t == null ? -1 : t.ordinal()); }
 
+    /**
+     * 设置插图尺寸，值会被钳制在 [{@link #ICON_MIN_SIZE}, {@link #ICON_MAX_SIZE}] 范围内。
+     *
+     * @param s 插图尺寸（像素）
+     */
     public void setIconSize(int s) { this.iconSize = Math.max(ICON_MIN_SIZE, Math.min(ICON_MAX_SIZE, s)); revalidate(); repaint(); }
 
-    /** 可选操作区（按钮/链接）。传 null 移除。 */
+    /** 可选操作区（按钮/链接）。传 null 移除。
+     * @param a 操作区组件，传 null 移除
+     */
     public void setAction(JComponent a) {
         if (this.action != null) remove(this.action);
         this.action = a;
         if (a != null) { a.setAlignmentX(0.5f); add(a); }
         revalidate(); repaint();
     }
+    /**
+     * 获取当前操作区组件。
+     *
+     * @return 操作区组件，未设置返回 null
+     */
     public JComponent getAction() { return action; }
 
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
@@ -83,12 +123,19 @@ public class AstEmpty extends AstDisplayComponent {
      * iconType 路径必须用这个夹紧后的边长，否则「按 iconSize 预留的布局」会与
      * 「实际绘制的 64px」不一致（曾出现 72 预留 / 64 实画，内容块尺寸算错）。
      */
+    /**
+     * 计算实际生效的插图尺寸（iconType 路径钳制到 AstIcon 上限 64px）。
+     *
+     * @return 生效的插图边长
+     */
     private int effIconSize() { return Math.max(8, Math.min(64, iconSize)); }
 
+    /** 获取插图实际绘制宽度。 */
     private int imgW() {
         if (image != null) return image.getIconWidth();
         return iconType >= 0 ? effIconSize() : iconSize;
     }
+    /** 获取插图实际绘制高度。 */
     private int imgH() {
         if (image != null) return image.getIconHeight();
         return iconType >= 0 ? effIconSize() : iconSize;
@@ -142,6 +189,10 @@ public class AstEmpty extends AstDisplayComponent {
         }
     }
 
+    /**
+     * 绘制空状态组件：插图（自定义 Icon / AstIcon / 内置默认插图）→ 描述文字 → 可选操作按钮。
+     * 三者作为整体水平和垂直居中。
+     */
     @Override protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
         int cx = getWidth() / 2;
@@ -174,7 +225,15 @@ public class AstEmpty extends AstDisplayComponent {
         g2.dispose();
     }
 
-    /** 内置默认空插图：一个轻灰圆角「盒子」+ 一条盖线，纯装饰。 */
+    /**
+     * 绘制内置默认空插图：轻灰圆角"盒子" + 一条盖线 + 圆点装饰，纯装饰性。
+     *
+     * @param g2 图形上下文
+     * @param x  插图左上角 x
+     * @param y  插图左上角 y
+     * @param w  插图宽度
+     * @param h  插图高度
+     */
     private void paintDefaultIllustration(Graphics2D g2, int x, int y, int w, int h) {
         Color line = new Color(0xC0, 0xC4, 0xCC);
         g2.setColor(line);
@@ -188,7 +247,16 @@ public class AstEmpty extends AstDisplayComponent {
         g2.fillOval(x + w / 2 - 4, by + bh * 3 / 4, 8, 8);
     }
 
-    /** 居中按宽度折行绘制描述文字。 */
+    /**
+     * 居中按宽度折行绘制描述文字。
+     *
+     * @param g2   图形上下文
+     * @param text 描述文字
+     * @param cx   水平居中 x 坐标
+     * @param top  文字起始 y 坐标
+     * @param maxW 最大行宽
+     * @param fm   字体度量信息
+     */
     private void drawWrappedCenter(Graphics2D g2, String text, int cx, int top, int maxW, FontMetrics fm) {
         if (text == null || text.isEmpty()) return;
         int per = Math.max(8, maxW / 15);

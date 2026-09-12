@@ -20,6 +20,12 @@ import javax.swing.JToggleButton;
  */
 public class StickyToggleModel extends JToggleButton.ToggleButtonModel {
 
+    /**
+     * 设置按钮的武装状态。
+     * 在按下期间忽略解除武装请求，以确保点击操作不会被静默丢弃。
+     *
+     * @param armed true 表示武装，false 表示解除武装
+     */
     @Override
     public void setArmed(boolean armed) {
         if (!armed && isPressed()) return;

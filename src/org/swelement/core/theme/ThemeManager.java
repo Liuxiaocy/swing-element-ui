@@ -4,14 +4,59 @@ import java.util.*;
 import java.awt.Color;
 import java.awt.Font;
 
+/**
+ * 主题管理器，负责主题的注册、切换和监听。
+ * <p>
+ * 采用静态单例模式，提供全局统一的主题管理。支持主题注册、切换、监听变更事件等功能。
+ * </p>
+ *
+ * <h3>用法示例</h3>
+ * <pre>{@code
+ * // 注册自定义主题
+ * ThemeManager.registerTheme(new MyCustomTheme());
+ *
+ * // 切换主题
+ * ThemeManager.setCurrent("my-custom-theme");
+ *
+ * // 监听主题变更
+ * ThemeManager.addThemeChangeListener((oldTheme, newTheme) -> {
+ *     // 更新组件样式
+ * });
+ * }</pre>
+ *
+ * <h3>设计要点</h3>
+ * <ul>
+ *   <li>第一个注册的主题自动成为当前主题</li>
+ *   <li>主题切换通过名称标识，触发所有监听器</li>
+ *   <li>监听器异常不影响其他监听器执行</li>
+ *   <li>懒加载机制确保首次访问时有可用主题</li>
+ * </ul>
+ */
 public final class ThemeManager {
+
+    /** 已注册的主题映射表，按注册顺序排列 */
     private static Map<String, Theme> themes = new LinkedHashMap<String, Theme>();
+
+    /** 主题变更监听器列表 */
     private static List<ThemeChangeListener> listeners = new ArrayList<ThemeChangeListener>();
+
+    /** 当前激活的主题 */
     private static Theme current;
 
+    /** 私有构造函数，防止实例化 */
     private ThemeManager() {}
 
-    /** Register a theme. The first registered theme becomes the default current theme. */
+    /**
+     * 注册主题到管理器。
+     * <p>
+     * 第一个注册的主题会自动成为当前主题。
+     * </p>
+     *
+     * @param theme 要注册的主题实例
+     * @throws IllegalArgumentException 如果 theme 为 null
+     */
+    /** Register a theme. The first registered theme becomes the default current theme.
+     * @param theme 要注册的主题实例 */
     public static void registerTheme(Theme theme) {
         if (theme == null) {
             throw new IllegalArgumentException("theme must not be null");
@@ -22,8 +67,17 @@ public final class ThemeManager {
         }
     }
 
+    /**
+     * 获取当前主题。
+     * <p>
+     * 首次调用时会懒加载注册默认主题（ElementLightTheme），确保始终返回有效主题。
+     * </p>
+     *
+     * @return 当前主题实例
+     */
     /** Get the current theme. Lazily registers the default theme on first access so that
-     *  even callers running before any component has been constructed get a valid theme. */
+     *  even callers running before any component has been constructed get a valid theme.
+     * @return 当前主题实例 */
     public static Theme getCurrent() {
         if (current == null) {
             ensureDefaultTheme();
@@ -31,7 +85,17 @@ public final class ThemeManager {
         return current;
     }
 
-    /** Switch to a different theme by name. Notifies all listeners. @throws IllegalArgumentException if not found */
+    /**
+     * 切换到指定名称的主题。
+     * <p>
+     * 切换成功后会通知所有监听器。如果切换到同名主题，则不触发通知。
+     * </p>
+     *
+     * @param themeName 目标主题名称
+     * @throws IllegalArgumentException 如果 themeName 为 null 或主题未注册
+     */
+    /** Switch to a different theme by name. Notifies all listeners. @throws IllegalArgumentException if not found
+     * @param themeName 目标主题名称 */
     public static void setCurrent(String themeName) {
         if (themeName == null) {
             throw new IllegalArgumentException("themeName must not be null");
@@ -48,23 +112,47 @@ public final class ThemeManager {
         fireThemeChanged(old, target);
     }
 
-    /** Get list of all registered theme names (in registration order). */
+    /**
+     * 获取所有已注册主题的名称列表。
+     *
+     * @return 主题名称列表，按注册顺序排列
+     */
+    /** Get list of all registered theme names (in registration order).
+     * @return 主题名称列表，按注册顺序排列 */
     public static List<String> getAvailableThemes() {
         return new ArrayList<String>(themes.keySet());
     }
 
-    /** Add a theme change listener. Safe to call with null (ignored). */
+    /**
+     * 添加主题变更监听器。
+     *
+     * @param listener 监听器实例，为 null 时忽略
+     */
+    /** Add a theme change listener. Safe to call with null (ignored).
+     * @param listener 监听器实例，为 null 时忽略 */
     public static void addThemeChangeListener(ThemeChangeListener listener) {
         if (listener != null) {
             listeners.add(listener);
         }
     }
 
-    /** Remove a theme change listener. Safe to call with null (ignored). */
+    /**
+     * 移除主题变更监听器。
+     *
+     * @param listener 要移除的监听器实例
+     */
+    /** Remove a theme change listener. Safe to call with null (ignored).
+     * @param listener 要移除的监听器实例 */
     public static void removeThemeChangeListener(ThemeChangeListener listener) {
         listeners.remove(listener);
     }
 
+    /**
+     * 确保默认主题已注册。
+     * <p>
+     * 如果没有任何主题注册，则自动注册 ElementLightTheme 作为默认主题。
+     * </p>
+     */
     /** Ensure default theme is registered. Registers ElementLightTheme if no themes exist yet. */
     public static void ensureDefaultTheme() {
         if (themes.isEmpty()) {
@@ -72,6 +160,12 @@ public final class ThemeManager {
         }
     }
 
+    /**
+     * 触发主题变更事件，通知所有监听器。
+     *
+     * @param oldTheme 旧主题
+     * @param newTheme 新主题
+     */
     private static void fireThemeChanged(Theme oldTheme, Theme newTheme) {
         // 遍历监听器副本，单个监听器异常不影响其他
         List<ThemeChangeListener> snapshot = new ArrayList<ThemeChangeListener>(listeners);
@@ -84,8 +178,21 @@ public final class ThemeManager {
         }
     }
 
+    /**
+     * 主题变更监听器接口。
+     * <p>
+     * 实现此接口以监听主题切换事件，用于更新组件样式。
+     * </p>
+     */
     /** Listener interface for theme change events. */
     public interface ThemeChangeListener {
+
+        /**
+         * 主题变更时调用。
+         *
+         * @param oldTheme 旧主题
+         * @param newTheme 新主题
+         */
         void onThemeChanged(Theme oldTheme, Theme newTheme);
     }
 

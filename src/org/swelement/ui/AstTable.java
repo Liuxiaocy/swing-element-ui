@@ -37,25 +37,54 @@ import java.util.function.Consumer;
  * 斑马纹、hover 高亮、点击选中均经 AstTableModel 视图行。
  */
 public class AstTable extends AstContainerComponent {
-    // --- Align（列对齐，供 AstTableColumn 复用）---
+
+    /**
+     * 列文本对齐方式。
+     */
     public enum Align { LEFT, CENTER, RIGHT }
 
+    /**
+     * 表格列（向后兼容的薄子类）。
+     * 继承 {@link AstTableColumn}，保留旧的 2 参/3 参构造器。
+     */
     public static final class Column extends AstTableColumn {
+        /**
+         * 创建列，左对齐。
+         *
+         * @param title 列标题
+         * @param width 列宽度（≥ 24px）
+         */
         public Column(String title, int width) { super(title, width); }
+        /**
+         * 创建列，指定对齐方式。
+         *
+         * @param title 列标题
+         * @param width 列宽度（≥ 24px）
+         * @param align 对齐方式
+         */
         public Column(String title, int width, Align align) { super(title, width, align); }
     }
 
     // --- Fields ---
+    /** 表格数据模型。 */
     private final AstTableModel model;
+    /** 表头视图。 */
     private final HeaderView headerView;
+    /** 表体视图（数据行 + 视口 + 横向滚动条）。 */
     private final BodyView bodyView;
+    /** 表尾视图（合计行）。 */
     private final FooterView footerView;
+    /** 行点击事件回调。 */
     private Consumer<Integer> rowClickListener;
     /** 数据为空时替换表体显示的组件（null = 保持「只有空表头」的旧行为）。 */
     private JComponent emptyComponent;
+    /** 当前尺寸档位（0=large, 1=default, 2=small）。 */
     private int tier = SIZE_DEFAULT;
+    /** 各列的文本筛选查询条件缓存。 */
     private final java.util.Map<Integer, String> filterQueries = new java.util.HashMap<Integer, String>();
+    /** 展开行文本渲染函数（按 raw 行返回字符串）。 */
     private java.util.function.Function<Integer, String> expandTextFn = null;
+    /** 展开行组件渲染函数（按 raw 行返回 JComponent）。 */
     private java.util.function.Function<Integer, JComponent> expandRenderer = null;
 
     // --- 尺寸档位（对齐 Element UI）---
@@ -90,6 +119,12 @@ public class AstTable extends AstContainerComponent {
     private int selectColW() { return multiSelect() ? SELECT_COL_W : 0; }
 
     // --- Constructors ---
+    /**
+     * 创建表格，使用 {@link AstTableColumn} 列定义。
+     *
+     * @param cols 列定义数组，不能为 null、不能为空、不能包含 null 元素
+     * @throws IllegalArgumentException 如果 cols 为 null、为空或包含 null 元素
+     */
     public AstTable(AstTableColumn[] cols) {
         if (cols == null) throw new IllegalArgumentException("cols must not be null");
         if (cols.length == 0) throw new IllegalArgumentException("cols must have at least one column");
@@ -97,6 +132,12 @@ public class AstTable extends AstContainerComponent {
         this.headerView = new HeaderView(); this.bodyView = new BodyView(); this.footerView = new FooterView();
         init();
     }
+    /**
+     * 创建表格，使用向后兼容的 {@link Column} 列定义。
+     *
+     * @param cols 列定义数组，不能为 null、不能为空
+     * @throws IllegalArgumentException 如果 cols 为 null 或为空
+     */
     public AstTable(Column[] cols) {
         if (cols == null) throw new IllegalArgumentException("cols must not be null");
         if (cols.length == 0) throw new IllegalArgumentException("cols must have at least one column");
@@ -106,6 +147,12 @@ public class AstTable extends AstContainerComponent {
         this.headerView = new HeaderView(); this.bodyView = new BodyView(); this.footerView = new FooterView();
         init();
     }
+    /**
+     * 创建表格，使用已有的 {@link AstTableModel}。
+     *
+     * @param model 数据模型，不能为 null
+     * @throws IllegalArgumentException 如果 model 为 null
+     */
     public AstTable(AstTableModel model) {
         if (model == null) throw new IllegalArgumentException("model must not be null");
         this.model = model;
@@ -113,6 +160,9 @@ public class AstTable extends AstContainerComponent {
         init();
     }
 
+    /**
+     * 初始化容器布局：设置 BorderLayout，添加表头、表体和表尾子视图。
+     */
     private void init() {
         setLayout(new BorderLayout());
         setOpaque(true);
@@ -123,18 +173,48 @@ public class AstTable extends AstContainerComponent {
         add(footerView, BorderLayout.SOUTH);
     }
 
+    /**
+     * 获取表格数据模型。
+     *
+     * @return 数据模型
+     */
     public AstTableModel getModel() { return model; }
+    /**
+     * 获取表头视图。
+     *
+     * @return 表头视图
+     */
     public HeaderView getHeaderView() { return headerView; }
+    /**
+     * 获取表体视图。
+     *
+     * @return 表体视图
+     */
     public BodyView getBodyView() { return bodyView; }
+    /**
+     * 获取表尾视图。
+     *
+     * @return 表尾视图
+     */
     public FooterView getFooterView() { return footerView; }
 
     // --- 尺寸档位 ---
+    /**
+     * 设置表格尺寸档位。
+     * LARGE：表头 44px / 行 40px / 字号 14pt
+     * DEFAULT：表头 36px / 行 32px / 字号 14pt
+     * SMALL：表头 32px / 行 28px / 字号 13pt
+     *
+     * @param tier 尺寸档位（SIZE_LARGE / SIZE_DEFAULT / SIZE_SMALL）
+     * @throws IllegalArgumentException 如果 tier 超出有效范围
+     */
     public void setSize(int tier) {
         if (tier < SIZE_LARGE || tier > SIZE_SMALL) throw new IllegalArgumentException("tier out of range: " + tier);
         this.tier = tier;
         applyTier();
         revalidate(); repaint();
     }
+    /** 应用尺寸档位到所有子视图。 */
     private void applyTier() {
         this.headerH = TIER_HEADER_H[tier];
         this.rowH = TIER_ROW_H[tier];
@@ -144,30 +224,95 @@ public class AstTable extends AstContainerComponent {
         bodyView.applyTier(rowH, cellFont);
         footerView.applyTier(rowH, cellFont);
     }
+    /**
+     * 获取当前表头行高。
+     *
+     * @return 表头行高（px）
+     */
     public int getHeaderHeight() { return headerH; }
+    /**
+     * 获取当前数据行行高。
+     *
+     * @return 数据行行高（px）
+     */
     public int getRowHeight() { return rowH; }
+    /**
+     * 获取当前尺寸档位。
+     *
+     * @return 尺寸档位（0=large, 1=default, 2=small）
+     */
     public int getTier() { return tier; }
 
     // --- Public API（向后兼容，转发到 model / bodyView）---
+    /**
+     * 添加一行数据。
+     *
+     * @param values 行数据值，长度必须匹配叶子列数，不能包含 null 元素
+     */
     public void addRow(Object... values) { model.addRow(values); syncEmptyState(); revalidate(); repaint(); }
+    /**
+     * 设置所有行数据。
+     *
+     * @param data 行数据列表
+     */
     public void setRows(List<Object[]> data) { model.setRows(data); syncEmptyState(); revalidate(); repaint(); }
+    /** 清空所有行数据。 */
     public void clearRows() { model.clearRows(); syncEmptyState(); revalidate(); repaint(); }
+    /**
+     * 获取视图行数（含展开行）。
+     *
+     * @return 总视图行数
+     */
     public int getRowCount() { return model.viewRowCount() + model.expandedCount(); }
+    /**
+     * 获取叶子列数量。
+     *
+     * @return 叶子列数量
+     */
     public int getColumnCount() { return model.leafCount(); }
+    /**
+     * 获取视图行 row、叶子列 col 处的单元格值。
+     *
+     * @param row 视图行索引
+     * @param col 叶子列索引
+     * @return 单元格值
+     * @throws IndexOutOfBoundsException 如果 row 超出范围
+     */
     public Object getValueAt(int row, int col) { return model.getValueAtView(row, col); }
+    /**
+     * 获取选中的视图行索引。
+     *
+     * @return 选中行索引；无选中时返回 -1
+     */
     public int getSelectedRow() { return model.getSelectedViewRow(); }
+    /**
+     * 设置选中的视图行。
+     *
+     * @param row 要选中的视图行索引；-1 表示取消选中
+     * @throws IndexOutOfBoundsException 如果 row 超出有效范围
+     */
     public void setSelectedRow(int row) {
         if (row < -1 || row >= model.viewRowCount()) throw new IndexOutOfBoundsException("row " + row);
         model.setSelectedViewRow(row); repaint();
     }
-    /** 设置选择模式（单选/多选）；切换会清空当前选择。 */
+    /**
+     * 设置选择模式（单选/多选）。
+     * 切换会清空当前选择。
+     *
+     * @param m 选择模式
+     * @throws IllegalArgumentException 如果 mode 为 null
+     */
     public void setSelectionMode(AstTableModel.SelectionMode m) {
         if (m == null) throw new IllegalArgumentException("mode must not be null");
         model.setSelectionMode(m); revalidate(); repaint();
     }
     /**
      * 按叶子列排序（升/降/无）；切换会清空选择。
-     * 必须走本方法（而非直接 model.sort）以保证整表重绘 —— 只 repaint HeaderView 时数据行不会刷新。
+     * 必须走本方法（而非直接 model.sort）以保证整表重绘。
+     *
+     * @param leafCol 叶子列索引
+     * @param dir     排序方向
+     * @throws IllegalArgumentException 如果 dir 为 null
      */
     public void setSort(int leafCol, AstTableModel.SortDir dir) {
         if (dir == null) throw new IllegalArgumentException("dir must not be null");
@@ -176,7 +321,13 @@ public class AstTable extends AstContainerComponent {
     }
     /** 经 {@link #setSort} 应用的排序次数（selfCheck 用于锁定「点击表头必须整表刷新」）。 */
     int sortApplyCount = 0;
-    /** 按叶子列文本子串筛选；空查询清空该列筛选。 */
+    /**
+     * 按叶子列文本子串筛选；空查询清空该列筛选。
+     *
+     * @param leafCol 叶子列索引
+     * @param query   筛选文本
+     * @throws IndexOutOfBoundsException 如果 leafCol 超出范围
+     */
     public void setFilter(int leafCol, String query) {
         if (leafCol < 0 || leafCol >= model.leafCount()) throw new IndexOutOfBoundsException("leafCol " + leafCol);
         if (query == null || query.isEmpty()) { filterQueries.remove(leafCol); model.clearFilter(); }
@@ -187,21 +338,40 @@ public class AstTable extends AstContainerComponent {
         }
         syncEmptyState(); revalidate(); repaint();
     }
+    /** 清除全部筛选条件。 */
     public void clearFilter() { filterQueries.clear(); model.clearFilter(); syncEmptyState(); revalidate(); repaint(); }
 
-    /** 设置展开行文本渲染（按 raw 行返回字符串）。 */
+    /**
+     * 设置展开行文本渲染函数。
+     * 双击行或点击行首三角按钮时展开，按 raw 行索引返回显示文本。
+     *
+     * @param fn 展开文本渲染函数，按 raw 行索引返回字符串
+     * @throws IllegalArgumentException 如果 fn 为 null
+     */
     public void setRowExpandText(java.util.function.Function<Integer, String> fn) {
         if (fn == null) throw new IllegalArgumentException("fn must not be null");
         this.expandTextFn = fn; this.expandRenderer = null; revalidate(); repaint();
     }
-    /** 设置展开行组件渲染（按 raw 行返回 JComponent）。 */
+    /**
+     * 设置展开行组件渲染函数。
+     * 优先级高于 {@link #setRowExpandText(Function)}。
+     *
+     * @param fn 展开组件渲染函数，按 raw 行索引返回 JComponent
+     * @throws IllegalArgumentException 如果 fn 为 null
+     */
     @SuppressWarnings("unchecked")
     public void setRowExpandRenderer(java.util.function.Function<Integer, ? extends JComponent> fn) {
         if (fn == null) throw new IllegalArgumentException("fn must not be null");
         this.expandRenderer = (java.util.function.Function<Integer, JComponent>) fn;
         this.expandTextFn = null; revalidate(); repaint();
     }
-    /** 注册表尾合计聚合器（null 表示默认求和）。有合计时 FooterView 可见。 */
+    /**
+     * 注册表尾合计聚合器。
+     *
+     * @param leafCol 叶子列索引
+     * @param agg     聚合器；为 null 时默认求和
+     * @throws IndexOutOfBoundsException 如果 leafCol 超出范围
+     */
     public void setSummary(int leafCol, AstTableModel.Aggregator agg) {
         if (leafCol < 0 || leafCol >= model.leafCount()) throw new IndexOutOfBoundsException("leafCol " + leafCol);
         model.setSummary(leafCol, agg);
@@ -214,6 +384,12 @@ public class AstTable extends AstContainerComponent {
         footerView.setVisible(false);
         revalidate(); repaint();
     }
+    /**
+     * 设置行点击事件回调。
+     *
+     * @param l 点击回调，接收被点击的视图行索引
+     * @throws IllegalArgumentException 如果 listener 为 null
+     */
     public void setRowClickListener(Consumer<Integer> l) {
         if (l == null) throw new IllegalArgumentException("listener must not be null");
         this.rowClickListener = l;
@@ -221,12 +397,21 @@ public class AstTable extends AstContainerComponent {
 
     // --- 空状态 ---
 
-    /** 当前是否「无数据」（0 个视图行且无展开行）。 */
+    /**
+     * 判断当前是否处于「无数据」状态。
+     *
+     * @return true 如果视图行和展开行均为 0
+     */
     boolean isEmptyData() { return model.viewRowCount() == 0 && model.expandedCount() == 0; }
 
     /**
-     * 数据为空时用该组件替换表体区域显示，例如 {@code t.setEmptyComponent(new AstEmpty("暂无数据"))}。
-     * 传 {@code null} 移除（回到「只剩空表头」）。表头与表尾不受影响，筛选/清空数据后会自动切换。
+     * 设置数据为空时替换表体显示的组件。
+     * 例如 {@code t.setEmptyComponent(new AstEmpty("暂无数据"))}。
+     * 传 null 移除空状态组件（回到「只有空表头」）。
+     * 表头与表尾不受影响，筛选/清空数据后会自动切换显示。
+     *
+     * @param c 空状态组件；不能是 bodyView 本身
+     * @throws IllegalArgumentException 如果 c 是 bodyView
      */
     public void setEmptyComponent(JComponent c) {
         if (c == bodyView) throw new IllegalArgumentException("emptyComponent must not be the body view");
@@ -234,12 +419,17 @@ public class AstTable extends AstContainerComponent {
         this.emptyComponent = c;
         syncEmptyState();
     }
+    /**
+     * 获取当前空状态组件。
+     *
+     * @return 当前空状态组件；可能为 null
+     */
     public JComponent getEmptyComponent() { return emptyComponent; }
 
     /**
      * 同步「表体 ↔ 空状态组件」的切换。
-     * 仅在「数据为空且设置了空状态组件」时把 BodyView 换成空状态组件；其余情况 BodyView 常驻，
-     * 因此非空路径的组件树与既有行为完全一致（不影响表体那套两遍绘制 / 冻结列逻辑）。
+     * 仅在「数据为空且设置了空状态组件」时把 BodyView 换成空状态组件；
+     * 其余情况 BodyView 常驻，因此非空路径的组件树与既有行为完全一致。
      */
     private void syncEmptyState() {
         boolean showEmpty = isEmptyData() && emptyComponent != null;
@@ -253,30 +443,43 @@ public class AstTable extends AstContainerComponent {
         revalidate(); repaint();
     }
 
+    /**
+     * 获取所有叶子列的总宽度。
+     *
+     * @return 总宽度（px）
+     */
     public int getTotalWidth() {
         int w = 0;
         for (AstTableColumn c : model.getLeafColumns()) w += c.width;
         return w;
     }
-    // 冻结列宽度（供 HeaderView/BodyView 三段式 clip 共用）
+    /** 冻结列宽度（供 HeaderView/BodyView 三段式 clip 共用）：所有叶子列宽度之和。 */
     int totalLeafW() {
         int w = 0;
         for (AstTableColumn c : model.getLeafColumns()) w += c.width;
         return w;
     }
+    /** 左侧冻结列总宽度。 */
     int frozenLeftW() {
         int w = 0;
         for (AstTableColumn c : model.getLeafColumns()) if (c.fixed == AstTableColumn.Fixed.LEFT) w += c.width;
         return w;
     }
+    /** 右侧冻结列总宽度。 */
     int frozenRightW() {
         int w = 0;
         for (AstTableColumn c : model.getLeafColumns()) if (c.fixed == AstTableColumn.Fixed.RIGHT) w += c.width;
         return w;
     }
+    /** 派发行点击事件。 */
     void fireRowClick(int viewRow) { if (rowClickListener != null) rowClickListener.accept(viewRow); }
 
     // --- Layout / paint（容器画白底+外边框，视图画内容）---
+    /**
+     * 获取首选尺寸。
+     * 宽度 = 所有列宽 + 选择列宽 + 边框；
+     * 高度 = 表头 + 表体 + 表尾 + 边框。
+     */
     @Override public Dimension getPreferredSize() {
         int bodyH = model.viewRowCount() * rowH + model.expandedCount() * EXPAND_H;
         if (bodyH == 0 && emptyComponent != null) {
@@ -286,8 +489,15 @@ public class AstTable extends AstContainerComponent {
         int h = headerH + bodyH + footerView.getPreferredHeight() + 2;
         return new Dimension(getTotalWidth() + selectColW() + 2, h);
     }
+    /** 获取最小尺寸：至少一列一行 + 边框。 */
     @Override public Dimension getMinimumSize() { return new Dimension(getTotalWidth() + selectColW() + 2, headerH + rowH); }
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
+    /**
+     * 绘制表格容器：白底 + PRIMARY 色外边框。
+     * 子视图（HeaderView / BodyView / FooterView）负责各自区域的内容绘制。
+     *
+     * @param g 图形上下文
+     */
     @Override protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
         g2.setColor(Color.WHITE);
@@ -298,8 +508,16 @@ public class AstTable extends AstContainerComponent {
     }
 
     // ===================== HeaderView =====================
+    /**
+     * 表头视图 — 绘制多级表头、排序箭头、筛选漏斗图标和全选复选框。
+     * 固定在容器顶部（BorderLayout.NORTH）。
+     */
     public class HeaderView extends AstInteractiveComponent {
         private int hH = 36; private Font hf;
+
+        /**
+         * 初始化表头视图：添加鼠标监听器处理排序/筛选点击。
+         */
         HeaderView() {
             addMouseListener(new MouseAdapter() {
                 @Override public void mousePressed(MouseEvent e) {
@@ -330,7 +548,13 @@ public class AstTable extends AstContainerComponent {
                 }
             });
         }
-        /** 命中测试：表头局部 x → 叶子列索引（含选择列偏移/横滚/左冻结）。 */
+        /**
+         * 命中测试：表头局部 x 坐标 → 叶子列索引。
+         * 处理选择列偏移、横向滚动和左冻结列的影响。
+         *
+         * @param x 表头局部 x 坐标
+         * @return 命中的叶子列索引；未命中返回 -1
+         */
         int headerLeafAt(int x) {
             int sx = bodyView.scrollX;
             List<AstTableColumn> leaves = model.getLeafColumns();
@@ -341,7 +565,12 @@ public class AstTable extends AstContainerComponent {
             }
             return -1;
         }
-        /** 点击漏斗：弹出内联文本输入框，回车即按该列文本子串筛选。 */
+        /**
+         * 点击漏斗图标时弹出内联文本输入框，回车即按该列文本子串筛选。
+         *
+         * @param leaf 叶子列索引
+         * @param lx   该列在表头中的 x 坐标
+         */
         private void openFilterPopup(int leaf, int lx) {
             JPopupMenu pm = new JPopupMenu();
             final JTextField tf = new JTextField(filterQueries.getOrDefault(leaf, ""), 12);
@@ -351,9 +580,17 @@ public class AstTable extends AstContainerComponent {
             tf.requestFocusInWindow();
         }
         void applyTier(int h, Font f) { this.hH = h; this.hf = f; }
+        /** 获取表头层级数（多级表头的最大深度）。 */
         int getDepth() { int d = 1; for (AstTableColumn c : model.getColumns()) d = Math.max(d, c.getDepth()); return d; }
+        /** 获取表头总高度。 */
         int getPreferredHeight() { return getDepth() * hH; }
         @Override public Dimension getPreferredSize() { return new Dimension(getTotalWidth(), getPreferredHeight()); }
+        /**
+         * 绘制表头视图。
+         * 绘制顺序：底色 → 分隔线 → 选择列复选框 → 各冻结带表头 → 冻结列分隔线。
+         *
+         * @param g 图形上下文
+         */
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
             int w = getWidth(), hh = getPreferredHeight(), depth = getDepth();
@@ -381,7 +618,18 @@ public class AstTable extends AstContainerComponent {
             if (frw > 0) { g2.setColor(sep); g2.drawLine(w - frw, 0, w - frw, hh); }
             g2.dispose();
         }
-        /** 在 [x0,x1) 带内绘制表头（只画 fixed==which 的叶子列）。 */
+        /**
+         * 在指定 x 带内绘制表头（只画 fixed==which 的叶子列）。
+         * 用于三段式 clip 绘制，避免同一列在视口宽于内容时被重复绘制。
+         *
+         * @param g2     图形上下文
+         * @param hh     表头总高度
+         * @param depth  表头层级数
+         * @param x0     绘制区域左边界
+         * @param x1     绘制区域右边界
+         * @param xOffset X 方向偏移量（横滚/冻结偏移）
+         * @param which  匹配的冻结类型
+         */
         private void drawHeaderBand(Graphics2D g2, int hh, int depth, int x0, int x1, int xOffset, AstTableColumn.Fixed which) {
             if (x1 - x0 <= 0) return;
             g2.clipRect(x0, 0, x1 - x0, hh);
@@ -391,8 +639,16 @@ public class AstTable extends AstContainerComponent {
             g2.setClip(null);
         }
         /**
-         * 递归绘制多级表头：只绘制 fixed==which 的叶子；
+         * 递归绘制多级表头：只绘制 fixed==which 的叶子列。
          * 父列标题跟随其第一个叶子的带，避免跨带重复。
+         *
+         * @param g2     图形上下文
+         * @param fm     字体度量
+         * @param cols   当前层列列表
+         * @param xOffset X 偏移
+         * @param level  当前层级
+         * @param depth  总深度
+         * @param which  匹配的冻结类型
          */
         private void paintHeaderGroups(Graphics2D g2, FontMetrics fm, List<AstTableColumn> cols, int xOffset, int level, int depth, AstTableColumn.Fixed which) {
             int x = xOffset;
@@ -407,7 +663,18 @@ public class AstTable extends AstContainerComponent {
                 x += col.width;
             }
         }
-        /** 表头单元格：叶子列纵向跨到最底层，父列只占当前层。 */
+        /**
+         * 绘制表头单元格：叶子列纵向跨到最底层，父列只占当前层。
+         * 绘制内容：标题文本、排序箭头、筛选漏斗、分隔线。
+         *
+         * @param g2      图形上下文
+         * @param fm      字体度量
+         * @param col     列定义
+         * @param x       单元格左边界
+         * @param groupW  单元格宽度
+         * @param level   当前层级
+         * @param depth   总深度
+         */
         private void drawHeaderCell(Graphics2D g2, FontMetrics fm, AstTableColumn col, int x, int groupW, int level, int depth) {
             int rows = col.isLeaf() ? Math.max(1, depth - level) : 1;
             int cellH = rows * hH, top = level * hH, bottom = top + cellH;
@@ -446,7 +713,13 @@ public class AstTable extends AstContainerComponent {
                 g2.drawLine(x + col.width - 1, top + 4, x + col.width - 1, bottom - 4);
             }
         }
-        /** 叶子列当前左缘 X（自然坐标，不含横滚）。 */
+        /**
+         * 获取叶子列当前左缘 X 坐标（自然坐标，不含横向滚动）。
+         * 包含选择列宽度和左冻结列宽度。
+         *
+         * @param leaf 叶子列索引
+         * @return 左缘 X 坐标
+         */
         int leafX(int leaf) {
             List<AstTableColumn> leaves = model.getLeafColumns();
             int x = selectColW();
@@ -457,12 +730,21 @@ public class AstTable extends AstContainerComponent {
     }
 
     // ===================== BodyView =====================
+    /**
+     * 表体视图 — 绘制数据行、选择列复选框、展开按钮、合并单元格、
+     * 横向滚动条等。
+     * 负责视口管理和鼠标交互（点击、hover、拖拽、滚轮）。
+     * 自管横向滚动（scrollX）和纵向滚动（scrollY）。
+     */
     public class BodyView extends AstInteractiveComponent {
         private int rH = 32; private Font cf;
-        int scrollX = 0;          // 横向滚动（包可见，供 HeaderView 对齐 + selfCheck）
+        /** 横向滚动偏移（包可见，供 HeaderView 对齐 + selfCheck）。 */
+        int scrollX = 0;
+        /** 纵向滚动偏移。 */
         private int scrollY = 0;
+        /** 当前鼠标悬停的视图行索引；-1 表示无悬停。 */
         private int hoverRow = -1;
-        /** 被合并单元格覆盖的格（C9），每次绘制前重算。 */
+        /** 被合并单元格覆盖的格集合（C9），每次绘制前重算。 */
         private java.util.Set<Long> coveredCells = java.util.Collections.emptySet();
         /** 横向滚动条拖拽状态。 */
         private boolean hScrollDrag = false;
@@ -472,9 +754,21 @@ public class AstTable extends AstContainerComponent {
         @Override
         protected void initComponent() {
             super.initComponent();
+            // 注册 hover 动画：hover 行背景色过渡效果
             anim.register("hover", 150, Easing::easeInOut);
         }
 
+        /**
+         * 初始化表体视图：添加鼠标/滚轮监听器处理行选择、展开、横向滚动。
+         * 事件处理：
+         * <ul>
+         *   <li>mousePressed：行选择、展开按钮点击、横向滚动条拖拽</li>
+         *   <li>mouseExited：清除 hover</li>
+         *   <li>mouseDragged：横向滚动条拖拽</li>
+         *   <li>mouseClicked：双击行切换展开</li>
+         *   <li>mouseWheelMoved：纵向/横向滚动</li>
+         * </ul>
+         */
         BodyView() {
             addMouseListener(new MouseAdapter() {
                 @Override public void mouseExited(MouseEvent e) {
@@ -544,39 +838,75 @@ public class AstTable extends AstContainerComponent {
         }
         void applyTier(int h, Font f) { this.rH = h; this.cf = f; }
 
+        /** 获取视口宽度。 */
         int viewportW() { return getWidth(); }
-        /** 是否有横向滚动条（内容宽于视口）。 */
+        /**
+         * 判断是否有横向滚动条（内容宽于视口）。
+         *
+         * @return true 如果需要横向滚动
+         */
         boolean hasHScroll() { return maxScrollX() > 0; }
-        /** 数据行可用高度（排除底部横向滚动条）。 */
+        /**
+         * 获取数据行可用高度（排除底部横向滚动条）。
+         *
+         * @return 可用高度（px）
+         */
         int viewportH() { return getHeight() - (hasHScroll() ? HSCROLL_H : 0); }
+        /**
+         * 获取最大纵向滚动距离。
+         *
+         * @return 最大纵向滚动 px 数
+         */
         int maxScrollY() {
             int total = 0;
             for (int v = 0; v < model.viewRowCount(); v++) { total += rH; if (model.isExpandedView(v)) total += EXPAND_H; }
             return Math.max(0, total - viewportH());
         }
+        /** 获取最大横向滚动距离。 */
         int maxScrollX() { return Math.max(0, totalLeafW() + selectColW() - viewportW()); }
 
         // --- 横向滚动条（自绘，底部 HSCROLL_H 区域）---
+        /** 横向滚动条轨道宽度。 */
         private int hScrollTrackW() { return Math.max(1, getWidth() - 2); }
+        /**
+         * 横向滚动条滑块宽度。
+         * 根据视口宽度与总内容宽度的比例计算。
+         */
         private int hScrollThumbW() {
             int contentW = totalLeafW() + selectColW();
             if (contentW <= 0) return hScrollTrackW();
             int tw = (int) ((double) viewportW() / contentW * hScrollTrackW());
             return Math.max(24, Math.min(tw, hScrollTrackW()));
         }
+        /** 横向滚动条滑块 X 坐标。 */
         private int hScrollThumbX() {
             int max = maxScrollX(), tw = hScrollThumbW(), usable = hScrollTrackW() - tw;
             if (max <= 0 || usable <= 0) return 1;
             return 1 + (int) Math.round((double) scrollX / max * usable);
         }
+        /**
+         * 判断给定点是否命中横向滚动条区域。
+         *
+         * @param p 鼠标坐标
+         * @return true 如果点位于底部 HSCROLL_H 区域内
+         */
         private boolean hScrollHit(Point p) { return hasHScroll() && p.y >= getHeight() - HSCROLL_H; }
-        /** 按滑块中心对齐鼠标位置换算 scrollX，并同步重绘表头。 */
+        /**
+         * 按滑块中心对齐鼠标位置换算 scrollX，并同步重绘表头。
+         *
+         * @param mouseX 鼠标 X 坐标
+         */
         private void setScrollXFromThumb(int mouseX) {
             int max = maxScrollX(), tw = hScrollThumbW(), usable = hScrollTrackW() - tw;
             int rel = mouseX - 1 - tw / 2;
             scrollX = usable <= 0 ? 0 : Math.max(0, Math.min(max, (int) Math.round((double) rel / usable * max)));
             AstTable.this.repaint();
         }
+        /**
+         * 绘制横向滚动条：轨道背景 + 分隔线 + 滑块。
+         *
+         * @param g2 图形上下文
+         */
         private void paintHScrollBar(Graphics2D g2) {
             int w = getWidth(), y = getHeight() - HSCROLL_H;
             g2.setColor(theme().getFillBase());
@@ -586,12 +916,22 @@ public class AstTable extends AstContainerComponent {
             g2.setColor(lerp(theme().getTextPlaceholder(), Color.WHITE, 0.25f));
             g2.fillRoundRect(hScrollThumbX(), y + 1, hScrollThumbW(), HSCROLL_H - 3, 4, 4);
         }
+        /**
+         * 滚动到指定视图行居中显示。
+         *
+         * @param v 目标视图行索引
+         */
         void scrollToRow(int v) {
             int yy = 0;
             for (int i = 0; i < v && i < model.viewRowCount(); i++) { yy += rH; if (model.isExpandedView(i)) yy += EXPAND_H; }
             scrollY = Math.max(0, Math.min(yy - (viewportH() - rH) / 2, maxScrollY()));
             repaint();
         }
+        /**
+         * 获取最后一个可见的视图行索引。
+         *
+         * @return 最后可见行索引；无数据时返回 -1
+         */
         int lastViewRowVisible() {
             if (model.viewRowCount() == 0) return -1;
             int contentY = scrollY + viewportH(), yy = 0, last = -1;
@@ -602,6 +942,12 @@ public class AstTable extends AstContainerComponent {
             }
             return last;
         }
+        /**
+         * 根据鼠标坐标获取对应的视图行索引。
+         *
+         * @param p 鼠标坐标（BodyView 局部坐标）
+         * @return 视图行索引；不在数据行范围内返回 -1
+         */
         private int viewRowAtPoint(Point p) {
             if (p.y < 0) return -1;
             int contentY = p.y + scrollY, yy = 0;
@@ -621,7 +967,12 @@ public class AstTable extends AstContainerComponent {
             for (int i = 0; i < leaf && i < leaves.size(); i++) x += leaves.get(i).width;
             return x;
         }
-        /** 叶子列当前屏幕左缘 X（含冻结/横滚）。 */
+        /**
+         * 获取叶子列当前屏幕左缘 X 坐标（含冻结列偏移和横向滚动）。
+         *
+         * @param leaf 叶子列索引
+         * @return 屏幕左缘 X 坐标；无效索引返回 -1
+         */
         int leafXOnScreen(int leaf) {
             List<AstTableColumn> leaves = model.getLeafColumns();
             if (leaf < 0 || leaf >= leaves.size()) return -1;
@@ -637,6 +988,17 @@ public class AstTable extends AstContainerComponent {
             for (int v = 0; v < model.viewRowCount(); v++) { total += rH; if (model.isExpandedView(v)) total += EXPAND_H; }
             return new Dimension(getTotalWidth() + selectColW(), total);
         }
+        /**
+         * 绘制表体视图。
+         * 绘制流程：
+         * <ol>
+         *   <li>Pass A：行背景（选中/状态/斑马/hover）</li>
+         *   <li>Pass B：单元格内容（按左/中/右冻结带 clip 绘制）</li>
+         *   <li>如有横向滚动条，绘制底部滚动条</li>
+         * </ol>
+         *
+         * @param g 图形上下文
+         */
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
             int h = viewportH(); // 数据行可用高度（底部留给横向滚动条）
@@ -662,7 +1024,13 @@ public class AstTable extends AstContainerComponent {
             if (hasHScroll()) paintHScrollBar(g2);
             g2.dispose();
         }
-        /** 行背景：选中 / 状态 / 斑马 / hover（C9 状态行）。 */
+        /**
+         * 绘制行背景：选中底色、状态行底色、斑马纹、hover 高亮、行底部分隔线。
+         *
+         * @param g2   图形上下文
+         * @param v    视图行索引
+         * @param y    行顶部的 Y 坐标
+         */
         private void paintRowBg(Graphics2D g2, int v, int y) {
             boolean selected = model.isSelectedView(v);
             float hoverAlpha = anim.getProgress("hover");
@@ -692,7 +1060,15 @@ public class AstTable extends AstContainerComponent {
                 g2.drawLine(0, y + rH - 1, getWidth(), y + rH - 1);
             }
         }
-        /** 单元格内容：选择列复选框 + 左/中/右冻结带（含横滚偏移）。 */
+        /**
+         * 绘制行单元格内容：选择列复选框 + 左/中/右冻结带（含横滚偏移）。
+         * 按三段式 clip 分别绘制各冻结带，避免同一列被重复绘制。
+         *
+         * @param g2  图形上下文
+         * @param v   视图行索引
+         * @param y   行顶部 Y 坐标
+         * @param leaves 叶子列列表
+         */
         private void paintRowCells(Graphics2D g2, int v, int y, List<AstTableColumn> leaves) {
             int w = getWidth();
             int scw = selectColW(), flw = frozenLeftW(), frw = frozenRightW(), tlw = totalLeafW();
@@ -727,7 +1103,20 @@ public class AstTable extends AstContainerComponent {
                 g2.setClip(null); g2.drawLine(w - frw, y, w - frw, y + rH);
             }
         }
-        /** 绘制一行内通过 filter 的叶子列文本；被合并覆盖的格跳过，锚点格按 rowspan/colspan 扩展。 */
+        /**
+         * 绘制一行内通过 filter 的叶子列文本；被合并覆盖的格跳过，
+         * 锚点格按 rowspan/colspan 扩展。
+         * 同时绘制：第一列行首展开按钮、单元格文本、列竖分隔线。
+         *
+         * @param g2      图形上下文
+         * @param v       视图行索引
+         * @param y       行顶部 Y 坐标
+         * @param w       视图宽度
+         * @param leaves  叶子列列表
+         * @param xOffset X 偏移（用于处理横滚/冻结列偏移）
+         * @param filter  列过滤器
+         * @param textColor 文字颜色
+         */
         private void drawCells(Graphics2D g2, int v, int y, int w, List<AstTableColumn> leaves, int xOffset,
                                java.util.function.Predicate<AstTableColumn> filter, Color textColor) {
             g2.setColor(textColor); g2.setFont(cf);
@@ -761,7 +1150,13 @@ public class AstTable extends AstContainerComponent {
                 x += col.width;
             }
         }
-        /** 重算被合并单元格覆盖的格集合（视图行 × 叶子列）。 */
+        /**
+         * 重算被合并单元格覆盖的格集合。
+         * 遍历所有视图行和叶子列，对有合并（rowspan > 1 或 colspan > 1）的单元格，
+         * 将其覆盖的格（除锚点外）加入 coveredCells 集合。
+         *
+         * @param leafCount 叶子列数量
+         */
         private void computeCovered(int leafCount) {
             coveredCells = new java.util.HashSet<Long>();
             int rows = model.viewRowCount();
@@ -777,7 +1172,13 @@ public class AstTable extends AstContainerComponent {
                 }
             }
         }
-        /** 该行最大 rowspan（决定合并单元格 clip 高度）。 */
+        /**
+         * 获取该行最大 rowspan（用于决定合并单元格的 clip 高度）。
+         *
+         * @param v         视图行索引
+         * @param leafCount 叶子列数量
+         * @return 该行最大 rowspan 值
+         */
         private int rowSpanRows(int v, int leafCount) {
             int raw = model.rawRowOf(v), max = 1;
             for (int c = 0; c < leafCount; c++) {
@@ -786,8 +1187,15 @@ public class AstTable extends AstContainerComponent {
             }
             return max;
         }
+        /** 将 (视图行, 叶子列) 编码为 long 键，用于 coveredCells 集合。 */
         private long cellKey(int v, int c) { return ((long) v << 16) | c; }
-        /** 绘制展开行区块（C7），整行宽、浅色底。 */
+        /**
+         * 绘制展开行区块（C7）：整行宽、浅色底，文本或组件渲染。
+         *
+         * @param g2 图形上下文
+         * @param v  视图行索引
+         * @param y  区块顶部 Y 坐标
+         */
         private void paintExpandRow(Graphics2D g2, int v, int y) {
             int w = getWidth();
             g2.setColor(theme().getFillBase());
@@ -819,12 +1227,27 @@ public class AstTable extends AstContainerComponent {
     }
 
     // ===================== FooterView（C8 合计行）=====================
+    /**
+     * 表尾视图 — 绘制合计行。
+     * 有合计数据时可见，否则隐藏。
+     * 支持左冻结/中列/右冻结三段式 clip 绘制。
+     */
     public class FooterView extends AstDisplayComponent {
         private int fH = 32; private Font cf;
+
+        /** 创建表尾视图，初始隐藏。 */
         FooterView() { setVisible(false); }
+        /** 应用尺寸档位。 */
         void applyTier(int h, Font f) { this.fH = h; this.cf = f; }
+        /** 获取首选高度：有合计时返回行高，否则 0。 */
         int getPreferredHeight() { return model.hasSummary() ? fH : 0; }
         @Override public Dimension getPreferredSize() { return new Dimension(getTotalWidth() + selectColW(), getPreferredHeight()); }
+        /**
+         * 绘制表尾合计行。
+         * 按三段式 clip 分别绘制各冻结带的合计单元格。
+         *
+         * @param g 图形上下文
+         */
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
             int w = getWidth(), h = getHeight();
@@ -852,6 +1275,16 @@ public class AstTable extends AstContainerComponent {
             }
             g2.dispose();
         }
+        /**
+         * 绘制合计行单元格。
+         *
+         * @param g2     图形上下文
+         * @param fm     字体度量
+         * @param leaves 叶子列列表
+         * @param xOffset X 偏移
+         * @param filter  列过滤器
+         * @param h     合计行高度
+         */
         private void drawSummaryCells(Graphics2D g2, FontMetrics fm, List<AstTableColumn> leaves, int xOffset,
                                       java.util.function.Predicate<AstTableColumn> filter, int h) {
             g2.setColor(theme().getTextPrimary());
@@ -867,7 +1300,13 @@ public class AstTable extends AstContainerComponent {
                 x += col.width;
             }
         }
-        /** 未注册合计的首列显示「合计」标签，其余未注册列留空。 */
+        /**
+         * 获取指定叶子列的合计文本。
+         * 未注册合计的首列显示「合计」标签，其余未注册列留空。
+         *
+         * @param c 叶子列索引
+         * @return 合计显示文本
+         */
         String summaryText(int c) {
             if (!model.hasSummary(c)) return c == 0 ? "合计" : "";
             Object v = model.getSummary(c);
@@ -877,11 +1316,29 @@ public class AstTable extends AstContainerComponent {
     }
 
     // --- 文本/对齐工具 ---
+    /**
+     * 根据对齐方式计算文本左缘 X 坐标。
+     *
+     * @param cellX 单元格左边界
+     * @param cellW 单元格宽度
+     * @param textW 文本宽度
+     * @param align 对齐方式
+     * @param pad   内边距
+     * @return 文本左缘 X 坐标
+     */
     private static int alignX(int cellX, int cellW, int textW, Align align, int pad) {
         if (align == Align.CENTER) return cellX + (cellW - textW) / 2;
         if (align == Align.RIGHT) return cellX + cellW - textW - pad;
         return cellX + pad;
     }
+    /**
+     * 裁剪文本：如果超出最大宽度则截断并追加省略号。
+     *
+     * @param g2      图形上下文
+     * @param text    原始文本
+     * @param maxW    最大宽度（px）
+     * @return 裁剪后的文本
+     */
     private static String clipText(Graphics2D g2, String text, int maxW) {
         FontMetrics fm = g2.getFontMetrics();
         if (fm.stringWidth(text) <= maxW) return text;
@@ -892,9 +1349,17 @@ public class AstTable extends AstContainerComponent {
         while (t.length() > 0 && fm.stringWidth(t) + ellW > maxW) t = t.substring(0, t.length() - 1);
         return t + ell;
     }
-    /** 是否配置了展开内容（决定行首是否显示展开按钮）。 */
+    /** 判断是否配置了展开内容（决定行首是否显示展开按钮）。 */
     private boolean expandable() { return expandTextFn != null || expandRenderer != null; }
-    /** 绘制展开/收起三角：展开为 ▼，收起为 ▶。 */
+    /**
+     * 绘制展开/收起三角：展开为 ▼，收起为 ▶。
+     *
+     * @param g2        图形上下文
+     * @param x         三角形左缘 X 坐标
+     * @param cy        中心 Y 坐标
+     * @param expanded  是否展开
+     * @param color     三角形颜色
+     */
     private void drawExpandButton(Graphics2D g2, int x, int cy, boolean expanded, Color color) {
         g2.setColor(color);
         if (expanded) {
@@ -907,7 +1372,12 @@ public class AstTable extends AstContainerComponent {
             g2.drawLine(x, cy - 4, x, cy + 4);
         }
     }
-    /** 行状态 → 主题色（C9）。 */
+    /**
+     * 行状态 → 主题色映射。
+     *
+     * @param st 行状态
+     * @return 对应的主题颜色
+     */
     private Color statusColor(AstTableModel.Status st) {
         switch (st) {
             case SUCCESS: return theme().getSuccess();
@@ -917,16 +1387,38 @@ public class AstTable extends AstContainerComponent {
             default:      return theme().getPrimary();
         }
     }
-    /** 合并单元格（C9）：锚点 (rawRow, leafCol) 向下跨 rowspan 行、向右跨 colspan 列。 */
+    /**
+     * 设置合并单元格。
+     * 锚点 (rawRow, leafCol) 向下跨 rowspan 行、向右跨 colspan 列。
+     *
+     * @param rawRow   原始行索引
+     * @param leafCol  叶子列索引
+     * @param rowspan  向下跨行数
+     * @param colspan  向右跨列数
+     */
     public void setSpan(int rawRow, int leafCol, int rowspan, int colspan) {
         model.setSpan(rawRow, leafCol, rowspan, colspan); revalidate(); repaint();
     }
-    /** 设置行状态（C9），影响整行底色。 */
+    /**
+     * 设置行状态，影响整行底色。
+     *
+     * @param rawRow 原始行索引
+     * @param st     行状态
+     * @throws IllegalArgumentException 如果 status 为 null
+     */
     public void setRowStatus(int rawRow, AstTableModel.Status st) {
         if (st == null) throw new IllegalArgumentException("status must not be null");
         model.setRowStatus(rawRow, st); repaint();
     }
-    /** 绘制一个 16×16 复选框（白底 + PRIMARY 勾选）。供选择列复用。 */
+    /**
+     * 绘制一个 16×16 复选框：白底 + BORDER_BASE 边框 + PRIMARY 勾选。
+     * 供选择列复用。
+     *
+     * @param g2      图形上下文
+     * @param cx      复选框中心 X
+     * @param cy      复选框中心 Y
+     * @param checked 是否选中
+     */
     private void drawCheckbox(Graphics2D g2, int cx, int cy, boolean checked) {
         int s = 16, x = cx - s / 2, y = cy - s / 2;
         g2.setColor(Color.WHITE); g2.fillRect(x, y, s, s);
@@ -939,6 +1431,11 @@ public class AstTable extends AstContainerComponent {
     }
 
     // --- Self-check ---
+    /**
+     * 运行表格组件的全面自检。
+     * 覆盖：构造器参数校验、基础功能、尺寸档位、
+     * C1~C9 各功能特性、Bugfix 回归、空状态。
+     */
     @Override
     protected void selfCheck() {
         // Constructor null guards
@@ -1454,6 +1951,11 @@ public class AstTable extends AstContainerComponent {
         System.out.println("AstTable self-check OK");
     }
 
+    /**
+     * 入口方法：运行 selfCheck 自检。
+     *
+     * @param args 命令行参数（本方法不使用）
+     */
     public static void main(String[] args) {
         AstTableColumn[] cols = { new AstTableColumn("test", 100) };
         new AstTable(cols).selfCheck();

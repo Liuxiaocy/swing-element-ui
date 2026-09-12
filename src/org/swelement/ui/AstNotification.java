@@ -121,7 +121,14 @@ public class AstNotification {
         closeT.start();
     }
 
-    /** 供文档截图/预览使用：返回一个已渲染（完全显示态）的通知卡片，不挂载到任何窗口。 */
+    /**
+     * 供文档截图/预览使用：返回一个已渲染（完全显示态）的通知卡片，不挂载到任何窗口。
+     *
+     * @param type    通知类型（info / success / warning / error）
+     * @param title   标题
+     * @param message 正文内容
+     * @return 已渲染的通知卡片组件
+     */
     public static JComponent preview(NotificationType type, String title, String message) {
         ThemeManager.ensureDefaultTheme();
         NotificationCard card = new NotificationCard(type, Position.TOP_RIGHT, title, message);

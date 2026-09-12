@@ -11,37 +11,122 @@ import java.awt.event.ActionListener;
 import java.awt.geom.RoundRectangle2D;
 import javax.swing.event.EventListenerList;
 
+/**
+ * 按钮组件 — Element UI Button 的 Java Swing 实现。
+ *
+ * <p>提供多种类型、尺寸和样式的按钮，支持图标、加载状态和文本样式。</p>
+ *
+ * <h3>功能特性：</h3>
+ * <ul>
+ *   <li>6 种类型：DEFAULT、PRIMARY、SUCCESS、WARNING、DANGER、INFO</li>
+ *   <li>3 种尺寸：大号（SIZE_LARGE）、默认（SIZE_DEFAULT）、小号（SIZE_SMALL）</li>
+ *   <li>3 种外观模式：实心（默认）、朴素（plain）、文本（textStyle）</li>
+ *   <li>支持圆形（circle）和圆角（round）按钮</li>
+ *   <li>支持图标（左/右位置）和加载状态（loading）</li>
+ *   <li>支持 ActionListener 事件注册和键盘快捷键（Space/Enter）</li>
+ * </ul>
+ *
+ * <h3>用法示例：</h3>
+ * <pre>{@code
+ * // 基础按钮
+ * AstButton btn = new AstButton("点击");
+ * btn.addActionListener(e -> System.out.println("点击了"));
+ *
+ * // 主题色按钮
+ * AstButton primary = new AstButton("确定", AstButton.PRIMARY, false);
+ *
+ * // 朴素按钮
+ * AstButton plain = new AstButton("取消", AstButton.DEFAULT, true);
+ *
+ * // 带图标的按钮
+ * AstButton iconBtn = new AstButton("上传");
+ * iconBtn.setIcon(new AstIcon(AstIcon.Type.CHECK, Color.WHITE, 16));
+ *
+ * // 加载状态
+ * btn.setLoading(true);
+ * btn.setLoadingText("提交中...");
+ * }</pre>
+ *
+ * <h3>设计要点：</h3>
+ * <ul>
+ *   <li>继承自 {@link AstInteractiveComponent}，自动获得焦点和键盘支持</li>
+ *   <li>颜色计算通过多种私有方法（typeColor、baseBg、hoverBg 等）实现状态渐变</li>
+ *   <li>加载状态通过 {@code load} 动画器实现旋转弧线效果</li>
+ *   <li>首选尺寸根据文字、图标和加载图标的宽度动态计算</li>
+ *   <li>所有状态组合通过对比度断言确保可访问性</li>
+ * </ul>
+ */
 public class AstButton extends AstInteractiveComponent {
-    public static final int DEFAULT = 0, PRIMARY = 1, SUCCESS = 2, WARNING = 3, DANGER = 4, INFO = 5;
-    public static final int SIZE_LARGE = 0, SIZE_DEFAULT = 1, SIZE_SMALL = 2;
-    public static final int ICON_LEFT = 0, ICON_RIGHT = 1;
+    /** 默认类型（灰色）。 */
+    public static final int DEFAULT = 0,
+        /** 主题色类型（蓝色）。 */ PRIMARY = 1,
+        /** 成功类型（绿色）。 */ SUCCESS = 2,
+        /** 警告类型（橙色）。 */ WARNING = 3,
+        /** 危险类型（红色）。 */ DANGER = 4,
+        /** 信息类型（灰色）。 */ INFO = 5;
+    /** 大号尺寸。 */
+    public static final int SIZE_LARGE = 0,
+        /** 默认尺寸。 */ SIZE_DEFAULT = 1,
+        /** 小号尺寸。 */ SIZE_SMALL = 2;
+    /** 图标在文字左侧。 */
+    public static final int ICON_LEFT = 0, /** 图标在文字右侧。 */ ICON_RIGHT = 1;
 
+    /** 各尺寸对应的字体大小（磅）。 */
     private static final float[] SIZE_FONT = {16f, 14f, 12f};
+    /** 各尺寸对应的垂直内边距（像素）。 */
     private static final int[] SIZE_VPAD = {12, 9, 6};
+    /** 各尺寸对应的水平内边距（像素）。 */
     private static final int[] SIZE_HPAD = {24, 20, 12};
+    /** 各尺寸对应的图标与文字间距（像素）。 */
     private static final int[] SIZE_ICON_GAP = {10, 8, 6};
 
+    /** 按钮文字。 */
     private String text;
+    /** 图标（可为 null）。 */
     private Icon icon;
+    /** 图标位置（ICON_LEFT 或 ICON_RIGHT）。 */
     private int iconPosition = ICON_LEFT;
+    /** 按钮类型。 */
     private int type;
+    /** 尺寸档位。 */
     private int size = SIZE_DEFAULT;
+    /** 是否为朴素样式（浅色背景 + 边框）。 */
     private boolean plain;
+    /** 是否为文本样式（无背景/边框，hover 时显示浅色背景）。 */
     private boolean textStyle;
+    /** 是否为圆角按钮。 */
     private boolean round = false;
+    /** 是否为圆形按钮（宽高相等）。 */
     private boolean circle = false;
+    /** 是否处于加载状态。 */
     private boolean loading = false;
+    /** 自定义加载状态文本（为 null 时使用默认 "加载中"）。 */
     private String loadingText = null;
+    /** 加载状态前保存的启用状态。 */
     private boolean savedEnabled;
+    /** 加载状态前保存的文字。 */
     private String savedText;
+    /** ActionListener 事件监听器列表。 */
     private final EventListenerList actionListenerList = new EventListenerList();
 
     // ==================== 构造方法 ====================
 
+    /**
+     * 使用指定文字构造默认类型按钮。
+     *
+     * @param text 按钮文字
+     */
     public AstButton(String text) {
         this(text, DEFAULT, false);
     }
 
+    /**
+     * 使用指定文字、类型和朴素样式构造按钮。
+     *
+     * @param text  按钮文字
+     * @param type  按钮类型，使用 {@link #DEFAULT}、{@link #PRIMARY} 等常量
+     * @param plain 是否为朴素样式
+     */
     public AstButton(String text, int type, boolean plain) {
         super();
         this.text = text;
@@ -52,6 +137,9 @@ public class AstButton extends AstInteractiveComponent {
 
     // ==================== 初始化 ====================
 
+    /**
+     * 初始化组件，注册加载动画（线性 800ms 循环）。
+     */
     @Override
     protected void initComponent() {
         super.initComponent();
@@ -60,11 +148,19 @@ public class AstButton extends AstInteractiveComponent {
 
     // ==================== 模式 ====================
 
+    /**
+     * 按钮不是切换模式，始终返回 {@code false}。
+     *
+     * @return {@code false}
+     */
     @Override
     protected boolean isToggleMode() {
         return false;
     }
 
+    /**
+     * 动作触发时的回调：禁用或加载状态下忽略，否则触发 ActionListener 事件。
+     */
     @Override
     protected void onActionPerformed() {
         super.onActionPerformed();
@@ -74,79 +170,160 @@ public class AstButton extends AstInteractiveComponent {
 
     // ==================== 属性访问 ====================
 
+    /**
+     * 获取按钮文字。
+     *
+     * @return 按钮文字
+     */
     public String getText() {
         return text;
     }
 
+    /**
+     * 设置按钮文字并刷新显示。
+     *
+     * @param text 新的按钮文字
+     */
     public void setText(String text) {
         this.text = text;
         revalidate();
         repaint();
     }
 
+    /**
+     * 获取按钮类型。
+     *
+     * @return 按钮类型常量
+     */
     public int getType() {
         return type;
     }
 
+    /**
+     * 设置按钮类型并刷新绘制。
+     *
+     * @param type 新的按钮类型
+     */
     public void setType(int type) {
         this.type = type;
         repaint();
     }
 
+    /**
+     * 设置尺寸档位并刷新布局和绘制。
+     *
+     * @param size 尺寸档位，使用 {@link #SIZE_LARGE}、{@link #SIZE_DEFAULT} 或 {@link #SIZE_SMALL}
+     */
     public void setSize(int size) {
         this.size = size;
         revalidate();
         repaint();
     }
 
+    /**
+     * 判断是否为朴素样式。
+     *
+     * @return {@code true} 表示朴素样式
+     */
     public boolean isPlain() {
         return plain;
     }
 
+    /**
+     * 设置朴素样式并刷新绘制。
+     *
+     * @param plain {@code true} 启用朴素样式
+     */
     public void setPlain(boolean plain) {
         this.plain = plain;
         repaint();
     }
 
+    /**
+     * 判断是否为文本样式。
+     *
+     * @return {@code true} 表示文本样式
+     */
     public boolean isTextStyle() {
         return textStyle;
     }
 
+    /**
+     * 设置文本样式并刷新绘制。
+     *
+     * @param textStyle {@code true} 启用文本样式
+     */
     public void setTextStyle(boolean textStyle) {
         this.textStyle = textStyle;
         repaint();
     }
 
+    /**
+     * 设置是否为圆角按钮。
+     *
+     * @param round {@code true} 启用圆角
+     */
     public void setRound(boolean round) {
         this.round = round;
         repaint();
     }
 
+    /**
+     * 设置是否为圆形按钮（宽高相等，适合纯图标按钮）。
+     *
+     * @param circle {@code true} 启用圆形
+     */
     public void setCircle(boolean circle) {
         this.circle = circle;
         revalidate();
         repaint();
     }
 
+    /**
+     * 设置按钮图标。
+     *
+     * @param icon 图标，支持 {@link AstIcon} 和标准 {@link Icon}
+     */
     public void setIcon(Icon icon) {
         this.icon = icon;
         revalidate();
         repaint();
     }
 
+    /**
+     * 获取按钮图标。
+     *
+     * @return 图标，可能为 {@code null}
+     */
     public Icon getIcon() {
         return icon;
     }
 
+    /**
+     * 设置图标位置（左/右）。
+     *
+     * @param pos 图标位置，使用 {@link #ICON_LEFT} 或 {@link #ICON_RIGHT}
+     */
     public void setIconPosition(int pos) {
         this.iconPosition = pos;
         repaint();
     }
 
+    /**
+     * 判断按钮是否处于加载状态。
+     *
+     * @return {@code true} 表示加载中
+     */
     public boolean isLoading() {
         return loading;
     }
 
+    /**
+     * 设置加载状态。加载时按钮禁用、文字替换为加载文本、显示旋转弧线动画；
+     * 取消加载时恢复原始状态。
+     *
+     * @param loading {@code true} 进入加载状态，{@code false} 退出
+     */
     public void setLoading(boolean loading) {
         if (this.loading == loading) return;
         this.loading = loading;
@@ -166,6 +343,11 @@ public class AstButton extends AstInteractiveComponent {
         repaint();
     }
 
+    /**
+     * 设置自定义加载状态文本。为 {@code null} 时使用默认 "加载中"。
+     *
+     * @param text 加载状态显示文本
+     */
     public void setLoadingText(String text) {
         this.loadingText = text;
         if (loading) {
@@ -176,14 +358,27 @@ public class AstButton extends AstInteractiveComponent {
 
     // ==================== ActionListener 支持 ====================
 
+    /**
+     * 添加动作事件监听器。按钮被点击时触发。
+     *
+     * @param l 动作监听器
+     */
     public void addActionListener(ActionListener l) {
         actionListenerList.add(ActionListener.class, l);
     }
 
+    /**
+     * 移除动作事件监听器。
+     *
+     * @param l 动作监听器
+     */
     public void removeActionListener(ActionListener l) {
         actionListenerList.remove(ActionListener.class, l);
     }
 
+    /**
+     * 触发动作事件，通知所有已注册的 ActionListener。
+     */
     protected void fireActionPerformed() {
         ActionEvent e = new ActionEvent(this, ActionEvent.ACTION_PERFORMED, text != null ? text : "");
         for (ActionListener l : actionListenerList.getListeners(ActionListener.class)) {
@@ -191,7 +386,9 @@ public class AstButton extends AstInteractiveComponent {
         }
     }
 
-    /** 以编程方式触发点击，等效于用户点击。 */
+    /**
+     * 以编程方式触发点击，等效于用户点击。禁用或加载状态下忽略。
+     */
     public void doClick() {
         if (!isEnabled() || loading) return;
         fireActionPerformed();
@@ -199,6 +396,12 @@ public class AstButton extends AstInteractiveComponent {
 
     // ==================== 颜色计算方法 ====================
 
+    /**
+     * 根据按钮类型返回对应的强调色。
+     *
+     * @param type 按钮类型
+     * @return 对应的主题强调色
+     */
     private Color typeColor(int type) {
         Theme t = theme();
         switch (type) {
@@ -211,6 +414,12 @@ public class AstButton extends AstInteractiveComponent {
         }
     }
 
+    /**
+     * 根据按钮类型返回默认背景色。
+     *
+     * @param type 按钮类型
+     * @return 默认背景色
+     */
     private Color baseBg(int type) {
         Theme t = theme();
         switch (type) {
@@ -223,6 +432,12 @@ public class AstButton extends AstInteractiveComponent {
         }
     }
 
+    /**
+     * 根据按钮类型返回悬停背景色。
+     *
+     * @param type 按钮类型
+     * @return 悬停背景色
+     */
     private Color hoverBg(int type) {
         if (type == DEFAULT) {
             return mixWithWhite(theme().getPrimary(), 0.9f);
@@ -230,6 +445,12 @@ public class AstButton extends AstInteractiveComponent {
         return mixWithWhite(baseBg(type), 0.2f);
     }
 
+    /**
+     * 根据按钮类型返回按下状态背景色。
+     *
+     * @param type 按钮类型
+     * @return 按下状态背景色
+     */
     private Color activeBg(int type) {
         if (type == DEFAULT) {
             return mixWithWhite(theme().getPrimary(), 0.8f);
@@ -237,6 +458,12 @@ public class AstButton extends AstInteractiveComponent {
         return shade(baseBg(type), 0.9f);
     }
 
+    /**
+     * 根据按钮类型返回默认前景色（文字颜色）。
+     *
+     * @param type 按钮类型
+     * @return 默认前景色
+     */
     private Color baseFg(int type) {
         if (type == DEFAULT) {
             return theme().getTextRegular();
@@ -244,6 +471,12 @@ public class AstButton extends AstInteractiveComponent {
         return Color.WHITE;
     }
 
+    /**
+     * 根据按钮类型返回悬停前景色。
+     *
+     * @param type 按钮类型
+     * @return 悬停前景色
+     */
     private Color hoverFg(int type) {
         if (type == DEFAULT) {
             return theme().getPrimary();
@@ -251,6 +484,12 @@ public class AstButton extends AstInteractiveComponent {
         return Color.WHITE;
     }
 
+    /**
+     * 根据按钮类型返回边框颜色。
+     *
+     * @param type 按钮类型
+     * @return 边框颜色
+     */
     private Color borderColor(int type) {
         Theme t = theme();
         switch (type) {
@@ -263,6 +502,12 @@ public class AstButton extends AstInteractiveComponent {
         }
     }
 
+    /**
+     * 根据按钮类型返回朴素样式背景色。
+     *
+     * @param type 按钮类型
+     * @return 朴素样式背景色
+     */
     private Color plainBg(int type) {
         if (type == DEFAULT) {
             return theme().getFillBlank();
@@ -270,6 +515,12 @@ public class AstButton extends AstInteractiveComponent {
         return mixWithWhite(typeColor(type), 0.9f);
     }
 
+    /**
+     * 根据按钮类型返回朴素样式前景色。
+     *
+     * @param type 按钮类型
+     * @return 朴素样式前景色
+     */
     private Color plainFg(int type) {
         if (type == DEFAULT || type == INFO) {
             return theme().getTextRegular();
@@ -277,19 +528,43 @@ public class AstButton extends AstInteractiveComponent {
         return shade(typeColor(type), 0.65f);
     }
 
+    /**
+     * 根据按钮类型返回朴素样式悬停背景色。
+     *
+     * @param type 按钮类型
+     * @return 朴素样式悬停背景色
+     */
     private Color plainHoverBg(int type) {
         return shade(plainBg(type), 0.93f);
     }
 
+    /**
+     * 根据按钮类型返回朴素样式按下背景色。
+     *
+     * @param type 按钮类型
+     * @return 朴素样式按下背景色
+     */
     private Color plainActiveBg(int type) {
         return shade(plainBg(type), 0.84f);
     }
 
+    /**
+     * 根据按钮类型返回朴素样式按下前景色。
+     *
+     * @param type 按钮类型
+     * @return 朴素样式按下前景色
+     */
     private Color plainActiveFg(int type) {
         return shade(plainFg(type), 0.75f);
     }
 
-    /** RGB 通道按比例缩放（变暗）。 */
+    /**
+     * RGB 通道按比例缩放（变暗）。
+     *
+     * @param c 原始颜色
+     * @param f 缩放因子（0~1，越小越暗）
+     * @return 变暗后的颜色
+     */
     private static Color shade(Color c, float f) {
         return new Color(
                 Math.round(c.getRed() * f),
@@ -297,7 +572,13 @@ public class AstButton extends AstInteractiveComponent {
                 Math.round(c.getBlue() * f));
     }
 
-    /** 与白色混合。amount 为白色占比 [0,1]。 */
+    /**
+     * 与白色混合（提亮）。
+     *
+     * @param c      原始颜色
+     * @param amount 白色占比 [0,1]，越大越亮
+     * @return 混合后的颜色
+     */
     private static Color mixWithWhite(Color c, float amount) {
         float baseAmt = 1f - amount;
         return new Color(
@@ -308,6 +589,10 @@ public class AstButton extends AstInteractiveComponent {
 
     // ==================== 绘制 ====================
 
+    /**
+     * 绘制按钮，包括背景、边框、文字、图标和加载动画。
+     * <p>根据状态（禁用、加载、悬停、按下）计算颜色插值，支持朴素/文本/实心等多种样式。</p>
+     */
     @Override
     protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
@@ -424,6 +709,15 @@ public class AstButton extends AstInteractiveComponent {
         g2.dispose();
     }
 
+    /**
+     * 绘制按钮图标。{@link AstIcon} 使用主题色绘制，其他图标使用标准 paintIcon 方法。
+     *
+     * @param g2  图形上下文
+     * @param ic  图标
+     * @param c   图标颜色（仅对 AstIcon 生效）
+     * @param x   绘制 X 坐标
+     * @param y   绘制 Y 坐标
+     */
     private void paintButtonIcon(Graphics2D g2, Icon ic, Color c, int x, int y) {
         if (ic instanceof AstIcon) {
             AstIcon ai = (AstIcon) ic;
@@ -438,6 +732,12 @@ public class AstButton extends AstInteractiveComponent {
 
     // ==================== 布局 ====================
 
+    /**
+     * 计算首选尺寸：根据文字、图标、加载图标的宽度和内边距动态计算。
+     * <p>圆形按钮返回正方形尺寸（宽高中较大值）。</p>
+     *
+     * @return 首选尺寸
+     */
     @Override
     public Dimension getPreferredSize() {
         Font font = theme().getFontBase().deriveFont(SIZE_FONT[size]);
@@ -458,6 +758,9 @@ public class AstButton extends AstInteractiveComponent {
 
     // ==================== 自检 ====================
 
+    /**
+     * 自检方法：验证尺寸、圆形、图标、加载状态、文本样式、对比度和键盘可达性。
+     */
     @Override
     protected void selfCheck() {
         AstButton b = new AstButton("测试");

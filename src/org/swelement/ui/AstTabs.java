@@ -15,8 +15,28 @@ import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * 标签页组件 — 横向/竖向两种模式，支持指示器滑动动画与键盘方向键导航。
+ *
+ * 用法示例：
+ * <pre>{@code
+ * AstTabs tabs = new AstTabs(new String[]{"概览", "配置", "日志"}, 0);
+ * tabs.addTab("详情", new JPanel());
+ * tabs.setSelectedIndex(2);
+ * tabs.addChangeListener(e -> System.out.println(tabs.getSelectedTitle()));
+ * }</pre>
+ *
+ * 设计要点：
+ * - 使用 CardLayout 管理内容面板，切换时播放内容透明度淡入淡出 + 指示器滑动动画。
+ * - 横向模式（MODE_HORIZONTAL）：标签平铺于顶部（HEADER_H=40px），指示器为底部 2px 横条。
+ * - 竖向模式（MODE_VERTICAL）：标签列表于左侧（sidebarWidth 宽），指示器为左侧 2px 竖条。
+ * - 支持键盘方向键：横向左右、竖向上下，clamp 不回绕。
+ * - 对比度：未选中标签名 TEXT_PRIMARY on 白底，选中标签名 PRIMARY on 白底。
+ */
 public class AstTabs extends AstAbstractComponent {
+    /** 横向模式：标签水平排列于组件顶部。 */
     public static final int MODE_HORIZONTAL = 0;
+    /** 竖向模式：标签垂直排列于组件左侧。 */
     public static final int MODE_VERTICAL = 1;
 
     private static final int HEADER_H = 40;
@@ -24,13 +44,21 @@ public class AstTabs extends AstAbstractComponent {
     private static final int DEFAULT_SIDEBAR_W = 200;  // 竖向模式默认侧栏宽
     private static final int CONTENT_W = 280;          // 竖向模式预留内容区宽
 
+    /** 标签标题列表 */
     private final List<String> titles = new ArrayList<String>();
+    /** 监听器列表，用于派发选中变化事件 */
     private final EventListenerList listenerList = new EventListenerList();
+    /** 指示器 X 坐标的起始/目标值（动画插值用） */
     private float indXFrom, indXTo, indWFrom, indWTo;
+    /** 指示器 Y 坐标的起始/目标值（动画插值用） */
     private float indYFrom, indYTo, indHFrom, indHTo;
+    /** 指示器是否已完成首次初始化 */
     private boolean indicatorInit;
+    /** 当前选中的标签索引 */
     private int selected = 0;
+    /** 内容面板的卡片布局管理器 */
     private final CardLayout cards = new CardLayout();
+    /** 内容面板集合，CardLayout 按索引切换显示 */
     private final JPanel cardPanel = new JPanel(cards) {
         @Override
         protected void paintComponent(Graphics g) {
@@ -40,9 +68,12 @@ public class AstTabs extends AstAbstractComponent {
         }
     };
 
+    /** 当前模式：横向或竖向 */
     private int mode = MODE_HORIZONTAL;
+    /** 竖向模式下的侧栏宽度 */
     private int sidebarWidth = DEFAULT_SIDEBAR_W;
 
+    /** 初始化动画寄存器：指示器 X/W/Y/H 平移缩放动画 + 内容透明度淡入淡出动画。 */
     @Override
     protected void initComponent() {
         super.initComponent();
@@ -54,6 +85,10 @@ public class AstTabs extends AstAbstractComponent {
         anim.setProgress("content", 1f);
     }
 
+    /**
+     * 构造一个空的标签页组件，需通过 {@link #addTab(String, JComponent)} 手动添加标签。
+     * 默认初始化为横向模式。
+     */
     public AstTabs() {
         setLayout(new BorderLayout());
         cardPanel.setBackground(Color.WHITE);
@@ -83,7 +118,12 @@ public class AstTabs extends AstAbstractComponent {
         });
     }
 
-    /** Convenience constructor: build tabs with titles + empty content panels. */
+    /**
+     * 便捷构造器：根据标题数组创建标签页并自动添加空内容面板。
+     *
+     * @param tabTitles   标签标题数组
+     * @param initialIndex 初始选中索引，范围为 0 到数组长度-1
+     */
     public AstTabs(String[] tabTitles, int initialIndex) {
         this();
         for (String t : tabTitles) {
@@ -100,6 +140,12 @@ public class AstTabs extends AstAbstractComponent {
         }
     }
 
+    /**
+     * 添加一个标签及其对应的内容面板。
+     *
+     * @param title  标签标题
+     * @param panel  内容面板
+     */
     public void addTab(String title, JComponent panel) {
         titles.add(title);
         cardPanel.add(panel, String.valueOf(titles.size() - 1));
@@ -107,16 +153,37 @@ public class AstTabs extends AstAbstractComponent {
         repaint();
     }
 
+    /**
+     * 获取当前选中的标签索引。
+     *
+     * @return 选中索引，默认 0
+     */
     public int getSelectedIndex() { return selected; }
 
+    /**
+     * 获取当前选中的标签标题。
+     *
+     * @return 选中标题，无选中标签时返回 null
+     */
     public String getSelectedTitle() {
         return (selected >= 0 && selected < titles.size()) ? titles.get(selected) : null;
     }
 
+    /**
+     * 添加选中变化事件监听器。
+     *
+     * @param l 监听器
+     */
     public void addChangeListener(ChangeListener l) { listenerList.add(ChangeListener.class, l); }
 
+    /**
+     * 移除选中变化事件监听器。
+     *
+     * @param l 监听器
+     */
     public void removeChangeListener(ChangeListener l) { listenerList.remove(ChangeListener.class, l); }
 
+    /** 派发选中变化事件给所有已注册的 ChangeListener。 */
     private void fireStateChanged() {
         ChangeListener[] ls = listenerList.getListeners(ChangeListener.class);
         if (ls.length == 0) return;
@@ -124,6 +191,12 @@ public class AstTabs extends AstAbstractComponent {
         for (ChangeListener l : ls) l.stateChanged(ev);
     }
 
+    /**
+     * 设置当前选中的标签索引。
+     *
+     * @param i 目标索引，超出范围或与当前值相同则忽略
+     * @throws IndexOutOfBoundsException 如果 i 为负或 &gt;= 标签数量
+     */
     public void setSelectedIndex(int i) {
         if (i < 0 || i >= titles.size() || i == selected) return;
         selected = i;
@@ -134,6 +207,7 @@ public class AstTabs extends AstAbstractComponent {
         fireStateChanged();
     }
 
+    /** 计算每个标签的 X 坐标位置数组，从左到右排列。 */
     private int[] tabPositions() {
         FontMetrics fm = getFontMetrics(theme().getFontBase());
         int[] xs = new int[titles.size()];
@@ -164,7 +238,11 @@ public class AstTabs extends AstAbstractComponent {
         return -1;
     }
 
-    /** 方向键在标签间移动 selected（clamp，不回绕）。包内可见，供 selfCheck 行为断言。 */
+    /**
+     * 方向键在标签间移动 selected（clamp，不回绕）。
+     *
+     * @param dir 方向，1 表示下一个，-1 表示上一个
+     */
     void moveActive(int dir) {
         if (titles.isEmpty()) return;
         int n = titles.size();
@@ -174,9 +252,15 @@ public class AstTabs extends AstAbstractComponent {
         setSelectedIndex(next);
     }
 
-    /** 当前选中索引。包内可见，供 selfCheck 行为断言。 */
+    /** 获取当前选中索引（包内可见，供 selfCheck 行为断言）。 */
     int getActiveIndex() { return selected; }
 
+    /**
+     * 设置标签排列模式。
+     *
+     * @param m 模式，{@link #MODE_HORIZONTAL} 或 {@link #MODE_VERTICAL}
+     * @throws IllegalArgumentException 如果传入非法模式值
+     */
     public void setMode(int m) {
         if (m != MODE_HORIZONTAL && m != MODE_VERTICAL) throw new IllegalArgumentException("invalid mode: " + m);
         this.mode = m;
@@ -184,9 +268,25 @@ public class AstTabs extends AstAbstractComponent {
         revalidate();
         repaint();
     }
+    /**
+     * 获取当前模式。
+     *
+     * @return 当前模式（MODE_HORIZONTAL 或 MODE_VERTICAL）
+     */
     public int getMode() { return mode; }
+    /**
+     * 判断是否为竖向模式。
+     *
+     * @return 竖向模式返回 true，否则返回 false
+     */
     public boolean isVertical() { return mode == MODE_VERTICAL; }
 
+    /**
+     * 设置竖向模式下的侧栏宽度。
+     *
+     * @param w 侧栏宽度，必须大于 0
+     * @throws IllegalArgumentException 如果 w &lt;= 0
+     */
     public void setSidebarWidth(int w) {
         if (w <= 0) throw new IllegalArgumentException("sidebarWidth must be > 0");
         this.sidebarWidth = w;
@@ -195,6 +295,7 @@ public class AstTabs extends AstAbstractComponent {
         repaint();
     }
 
+    /** 根据当前模式为 cardPanel 设置对应的边距。 */
     private void applyModeBorders() {
         if (mode == MODE_VERTICAL) {
             cardPanel.setBorder(new EmptyBorder(0, sidebarWidth, 0, 0));
@@ -203,6 +304,7 @@ public class AstTabs extends AstAbstractComponent {
         }
     }
 
+    /** 触发动画：将指示器移动到选中标签的位置（滑动效果）。 */
     private void slideIndicator() {
         FontMetrics fm = getFontMetrics(theme().getFontBase());
         if (mode == MODE_VERTICAL) {
@@ -238,6 +340,7 @@ public class AstTabs extends AstAbstractComponent {
         }
     }
 
+    /** 自绘标签标题与滑动指示器。 */
     @Override
     protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
@@ -279,6 +382,7 @@ public class AstTabs extends AstAbstractComponent {
         g2.dispose();
     }
 
+    /** 获取 preferred size，竖向模式根据标签数量计算高度。 */
     @Override
     public Dimension getPreferredSize() {
         if (mode == MODE_VERTICAL) {
@@ -290,6 +394,7 @@ public class AstTabs extends AstAbstractComponent {
 
     // --- Self-check ---
 
+    /** 自检：验证标签增删、选中切换、事件派发、绘制、对比度、竖向模式及边界参数等。 */
     @Override
     protected void selfCheck() {
         // Basic tab operations

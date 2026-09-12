@@ -10,9 +10,53 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
 
+/**
+ * 卡片容器组件 — 用于信息展示和内容组织。
+ *
+ * <p>提供带标题栏、边框、阴影效果的卡片容器，支持单内容和多内容两种模式。
+ * 多内容模式下自动管理组件间距，避免手动布局。</p>
+ *
+ * <h3>用法示例：</h3>
+ * <pre>{@code
+ * // 单内容模式
+ * AstCard card = new AstCard("用户信息");
+ * card.setContent(new JLabel("用户名：张三"));
+ *
+ * // 多内容模式（自动管理间距）
+ * AstCard card2 = new AstCard("详情");
+ * card2.setContent(label1, label2, label3);
+ * card2.setContentGap(16); // 设置间距为 16px
+ *
+ * // 无头卡片（无标题栏）
+ * AstCard headless = new AstCard("", false, Shadow.NEVER);
+ * headless.setContent(contentPanel);
+ * }</pre>
+ *
+ * <h3>设计要点：</h3>
+ * <ul>
+ *   <li>支持三种阴影模式：ALWAYS（始终显示）、HOVER（悬停显示）、NEVER（不显示）</li>
+ *   <li>标题栏高度固定 48px，支持右对齐操作按钮</li>
+ *   <li>无头卡片（标题为空）不绘制标题栏，内容区顶置</li>
+ *   <li>多内容模式下相邻组件间距可通过 {@link #setContentGap(int)} 调整</li>
+ *   <li>标题过长自动省略，显示省略号</li>
+ * </ul>
+ *
+ * @author swelement
+ * @version 1.0
+ * @see AstDisplayComponent
+ */
 public class AstCard extends AstDisplayComponent {
-    /** 阴影模式（Element UI Card 的 shadow 属性）。 */
-    public enum Shadow { ALWAYS, HOVER, NEVER }
+    /**
+     * 阴影模式枚举（对应 Element UI Card 的 shadow 属性）。
+     */
+    public enum Shadow {
+        /** 始终显示阴影 */
+        ALWAYS,
+        /** 鼠标悬停时显示阴影 */
+        HOVER,
+        /** 不显示阴影 */
+        NEVER
+    }
 
     /** 内容区相邻组件之间的默认间距（px）。 */
     public static final int DEFAULT_CONTENT_GAP = 12;
@@ -32,13 +76,31 @@ public class AstCard extends AstDisplayComponent {
         anim.register("hover", 150, Easing::easeInOut);
     }
 
+    /**
+     * 创建带标题的卡片，默认带边框和悬停阴影。
+     *
+     * @param title 卡片标题，如果为 null 或空字符串则显示无头卡片
+     */
     public AstCard(String title) { this(title, true, true); }
 
-    /** 兼容旧构造器：shadowOnHover=true → HOVER，false → NEVER。 */
+    /**
+     * 创建带标题的卡片（兼容旧构造器）。
+     *
+     * @param title         卡片标题
+     * @param bordered      是否显示边框
+     * @param shadowOnHover 是否在悬停时显示阴影（true=HOVER，false=NEVER）
+     */
     public AstCard(String title, boolean bordered, boolean shadowOnHover) {
         this(title, bordered, shadowOnHover ? Shadow.HOVER : Shadow.NEVER);
     }
 
+    /**
+     * 创建带标题的卡片，指定边框和阴影模式。
+     *
+     * @param title    卡片标题
+     * @param bordered 是否显示边框
+     * @param shadow   阴影模式，如果为 null 则默认使用 HOVER
+     */
     public AstCard(String title, boolean bordered, Shadow shadow) {
         this.title = title == null ? "" : title;
         this.bordered = bordered;
@@ -55,7 +117,14 @@ public class AstCard extends AstDisplayComponent {
         }
     }
 
-    /** 阴影模式可运行时切换（HOVER 模式自动注册/复用悬停监听）。 */
+    /**
+     * 设置阴影模式。
+     *
+     * <p>运行时切换阴影模式，HOVER 模式会自动注册/复用悬停监听器。</p>
+     *
+     * @param s 阴影模式
+     * @throws IllegalArgumentException 如果参数为 null
+     */
     public void setShadow(Shadow s) {
         if (s == null) throw new IllegalArgumentException("shadow must not be null");
         this.shadow = s;
@@ -63,11 +132,30 @@ public class AstCard extends AstDisplayComponent {
         repaint();
     }
 
+    /**
+     * 获取当前阴影模式。
+     *
+     * @return 当前阴影模式
+     */
     public Shadow getShadow() { return shadow; }
 
-    /** 无头卡片：title 为空时不绘制标题栏，内容区顶置。 */
+    /**
+     * 判断是否为无头卡片（标题为空）。
+     *
+     * <p>无头卡片不绘制标题栏，内容区顶置。</p>
+     *
+     * @return 如果标题为空则返回 true
+     */
     public boolean isHeadless() { return title.isEmpty(); }
 
+    /**
+     * 设置卡片内容（单组件模式）。
+     *
+     * <p>内容由调用方完全接管，会清掉多参 setContent 的记忆。</p>
+     *
+     * @param c 内容组件
+     * @throws IllegalArgumentException 如果参数为 null
+     */
     public void setContent(JComponent c) {
         if (c == null) throw new IllegalArgumentException("content must not be null");
         // 单参形式表示"内容由调用方完全接管"，清掉多参形态的记忆
@@ -75,7 +163,13 @@ public class AstCard extends AstDisplayComponent {
         installContent(c);
     }
 
-    /** 只换内容组件，不动 contentParts（多参 setContent 内部重建时使用）。 */
+    /**
+     * 安装内容组件（内部方法）。
+     *
+     * <p>只替换内容组件，不更新 contentParts（多参 setContent 内部重建时使用）。</p>
+     *
+     * @param c 要安装的内容组件
+     */
     private void installContent(JComponent c) {
         if (content != null) remove(content);
         content = c; add(c); revalidate();
@@ -105,6 +199,12 @@ public class AstCard extends AstDisplayComponent {
         installContent(buildContentStack(contentParts));
     }
 
+    /**
+     * 按当前 contentGap 把多个组件纵向堆叠为一个透明容器。
+     *
+     * @param parts 要堆叠的组件数组
+     * @return 包含所有组件的透明容器
+     */
     /** 按当前 contentGap 把多个组件纵向堆叠为一个透明容器。 */
     private JComponent buildContentStack(JComponent[] parts) {
         JPanel stack = new JPanel();
@@ -117,7 +217,14 @@ public class AstCard extends AstDisplayComponent {
         return stack;
     }
 
-    /** 内容区相邻组件的间距（px，默认 {@value #DEFAULT_CONTENT_GAP}），仅对多参 setContent 生效。 */
+    /**
+     * 设置内容区相邻组件的间距。
+     *
+     * <p>仅对多参 setContent 生效。修改后会自动重建内容堆叠。</p>
+     *
+     * @param gap 间距像素值（必须 &gt;= 0）
+     * @throws IllegalArgumentException 如果间距为负数
+     */
     public void setContentGap(int gap) {
         if (gap < 0) throw new IllegalArgumentException("contentGap must be >= 0");
         if (this.contentGap == gap) return;
@@ -127,25 +234,73 @@ public class AstCard extends AstDisplayComponent {
         repaint();
     }
 
+    /**
+     * 获取内容区相邻组件的间距。
+     *
+     * @return 间距像素值
+     */
     public int getContentGap() { return contentGap; }
 
-    /** 当前内容区容器（多参 setContent 时是内部堆叠容器，单参时即传入组件本身）。 */
+    /**
+     * 获取当前内容区容器。
+     *
+     * <p>多参 setContent 时返回内部堆叠容器，单参时返回传入的组件本身。</p>
+     *
+     * @return 内容区容器组件
+     */
     public JComponent getContentContainer() { return content; }
 
+    /**
+     * 向标题栏右侧添加操作按钮。
+     *
+     * @param c 操作按钮组件
+     * @throws IllegalArgumentException 如果参数为 null
+     */
     public void addHeaderAction(JComponent c) {
         if (c == null) throw new IllegalArgumentException("header action must not be null");
         headerActions.add(c); revalidate();
     }
 
+    /**
+     * 设置阴影层级（预留接口）。
+     *
+     * <p>当前仅支持二元悬停阴影，此方法保留供未来多级阴影扩展使用。</p>
+     *
+     * @param level 阴影层级
+     */
     public void setShadowElevation(int level) { /* reserved for future multi-level shadow, currently binary hover only */ }
 
+    /**
+     * 获取卡片标题。
+     *
+     * @return 卡片标题字符串
+     */
     public String getTitle() { return title; }
+
+    /**
+     * 判断是否显示边框。
+     *
+     * @return 如果显示边框则返回 true
+     */
     public boolean isBordered() { return bordered; }
+
+    /**
+     * 获取当前内容组件。
+     *
+     * @return 内容组件
+     */
     public JComponent getContent() { return content; }
 
-    @Override public boolean isOptimizedDrawingEnabled() { return false; }
+    @Override
+    public boolean isOptimizedDrawingEnabled() { return false; }
 
-    @Override public void doLayout() {
+    /**
+     * 执行布局计算。
+     *
+     * <p>手动计算标题栏、操作按钮区和内容区的位置和大小。</p>
+     */
+    @Override
+    public void doLayout() {
         Insets in = getInsets();
         int x = in.left, y = in.top, w = getWidth() - in.left - in.right, h = getHeight() - in.top - in.bottom;
         int titleH = isHeadless() ? 0 : 48;
@@ -163,18 +318,40 @@ public class AstCard extends AstDisplayComponent {
         }
     }
 
-    @Override public Dimension getPreferredSize() {
+    /**
+     * 获取组件的首选大小。
+     *
+     * <p>根据标题栏高度和内容组件大小计算，最小宽度 240，最小高度 120。</p>
+     *
+     * @return 首选尺寸
+     */
+    @Override
+    public Dimension getPreferredSize() {
         int titleH = isHeadless() ? 0 : 48;
         int cw = content != null ? content.getPreferredSize().width + 40 : 360;
         int ch = titleH + 32 + (content != null ? content.getPreferredSize().height : 160);
         return new Dimension(Math.max(240, cw), Math.max(120, ch));
     }
 
-    @Override public Dimension getMinimumSize() {
+    /**
+     * 获取组件的最小大小。
+     *
+     * @return 最小尺寸（240×120 像素）
+     */
+    @Override
+    public Dimension getMinimumSize() {
         return new Dimension(240, 120);
     }
 
-    @Override protected void paintComponent(Graphics g) {
+    /**
+     * 绘制卡片组件。
+     *
+     * <p>绘制阴影、背景、边框、标题栏分隔线、标题文字和悬停外发光效果。</p>
+     *
+     * @param g 图形上下文
+     */
+    @Override
+    protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
         Insets in = getInsets();
         int x = in.left, y = in.top;
@@ -238,6 +415,12 @@ public class AstCard extends AstDisplayComponent {
         g2.dispose();
     }
 
+    /**
+     * 自检方法，验证组件功能正确性。
+     *
+     * <p>执行一系列断言测试，包括标题栏绘制、阴影三态、无头卡片、
+     * 内容区间距管理、兼容映射等。</p>
+     */
     @Override
     protected void selfCheck() {
         // Create card with title + content + action, paint off-screen to trigger contrast assertions
@@ -368,6 +551,11 @@ public class AstCard extends AstDisplayComponent {
 
         System.out.println("AstCard self-check OK");
     }
+    /**
+     * 程序入口，执行自检。
+     *
+     * @param args 命令行参数
+     */
     public static void main(String[] args) {
         new AstCard("test").selfCheck();
     }

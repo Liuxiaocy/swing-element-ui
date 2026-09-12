@@ -29,39 +29,115 @@ import java.util.function.Consumer;
  * 连接线：已完成段 SUCCESS 填充，未完成段 BORDER_BASE。
  * 标签：已完成/进行中 TEXT_PRIMARY，等待 TEXT_REGULAR。
  */
+/**
+ * 步骤条组件 — Element UI / Element Plus Steps 的 Java 实现。
+ *
+ * <p>支持横向与纵向两种方向，三种标准状态（完成/进行中/等待），
+ * 以及显式状态覆盖、自定义图标、简洁风格等特性。</p>
+ *
+ * <h3>设计要点</h3>
+ * <ul>
+ *   <li>圆形节点（28px 直径）+ 标签 + 连接线</li>
+ *   <li>切换动画：节点底色与连接线在 {@link #SWITCH_MS} ms 内从旧状态过渡到新状态</li>
+ *   <li>简洁风格（{@link #setSimple(boolean)}）：节点退化为小圆点，不画数字/对勾/图标</li>
+ *   <li>显式状态可覆盖由 {@code current} 自动推导的状态</li>
+ *   <li>对比度自检：进行中数字使用 {@link #pickTextColorForBg(Color)} 自动选择高对比度颜色</li>
+ * </ul>
+ *
+ * <h3>用法示例</h3>
+ * <pre>{@code
+ * List<String> steps = Arrays.asList("填写信息", "确认订单", "支付", "完成");
+ * AstSteps s = new AstSteps(steps);
+ * s.setCurrent(2);                    // 当前在"支付"
+ * s.setStepClickListener(idx -> System.out.println("点击第 " + idx));
+ * s.next();                           // 前进到第 3 步
+ * s.prev();                           // 回退到第 2 步
+ * s.setDirection(Direction.VERTICAL); // 切换为纵向
+ * s.setSimple(true);                  // 切换为简洁风格
+ * s.setStepStatus(0, AstSteps.Status.SUCCESS); // 显式设置第 0 步为已完成（对勾）
+ * s.setStepIcon(1, AstIcon.Type.USER);       // 第 1 步使用用户图标替代序号
+ * }</pre>
+ *
+ * @see AstAbstractComponent
+ * @see AstIcon
+ */
 public class AstSteps extends AstAbstractComponent {
+
+    /** 步骤条方向：横向或纵向。 */
     public enum Direction { HORIZONTAL, VERTICAL }
 
-    /** 单步状态（Element Plus 对齐）。显式设置后覆盖由 {@code current} 推导出的状态。 */
-    public enum Status { WAIT, PROCESS, FINISH, ERROR, SUCCESS }
+    /**
+     * 单步状态（与 Element Plus 对齐）。
+     * 显式设置的状态会覆盖由 {@code current} 自动推导的状态。
+     */
+    public enum Status {
+        /** 等待：白底 + BORDER_BASE 描边 + TEXT_REGULAR 数字 */
+        WAIT,
+        /** 进行中：PRIMARY 填充 + 高对比度数字 + PRIMARY 描边光环 */
+        PROCESS,
+        /** 已完成：SUCCESS 填充 + 白色对勾 */
+        FINISH,
+        /** 步骤出错：DANGER 填充 + 白色叉 */
+        ERROR,
+        /** 成功（同 FINISH 但绘制为对勾） */
+        SUCCESS
+    }
 
     private final List<String> steps = new ArrayList<String>();
     private final List<Status> statuses = new ArrayList<Status>();          // 与 steps 等长，元素可为 null
     private final List<AstIcon.Type> icons = new ArrayList<AstIcon.Type>();  // 与 steps 等长，元素可为 null
-    private int current = 0;          // 当前进行中的步骤索引
+    /** 当前进行中的步骤索引。 */
+    private int current = 0;
+    /** 步骤条方向，默认为横向。 */
     private Direction direction = Direction.HORIZONTAL;
-    private boolean simple = false;   // 简洁风格：节点退化为小圆点，不画数字/对勾/图标
+    /** 简洁风格标志：为 true 时节点退化为小圆点，不画数字/对勾/图标。 */
+    private boolean simple = false;
+    /** 步骤点击事件回调。 */
     private Consumer<Integer> stepClickListener;
-    /** 切换动画的插值起点（上一次的 current）；-1 表示无需插值。 */
+    /** 切换动画的插值起点索引（上一次的 current 值）；-1 表示无需插值。 */
     private int switchFrom = -1;
 
-    private static final int NODE_D = 28;      // 节点直径
-    private static final int NODE_GAP = 8;       // 节点与连线间距
-    private static final int LABEL_GAP = 8;      // 节点与标签间距
-    private static final int FONT_NODE = 14;      // 节点数字
-    private static final int FONT_LABEL = 14;    // 标签
-    private static final int LINE_W = 2;          // 连接线宽
-    private static final int SIMPLE_DOT_D = 8;        // 简洁风格圆点直径
-    private static final int SIMPLE_DOT_ACTIVE_D = 10; // 简洁风格进行中圆点直径
-    private static final int SIMPLE_LINE_W = 1;       // 简洁风格连线宽
-    private static final int LABEL_H = 20;            // 标签行高（字号 14 的行高 + 余量），用于预留高度
-    /** 步骤切换动画时长（ms）：节点底色与连接线在这段时间内从旧状态过渡到新状态。 */
+    /** 节点直径（px）。 */
+    private static final int NODE_D = 28;
+    /** 节点与连接线之间的间距（px）。 */
+    private static final int NODE_GAP = 8;
+    /** 节点与标签文字之间的间距（px）。 */
+    private static final int LABEL_GAP = 8;
+    /** 节点内部数字字号。 */
+    private static final int FONT_NODE = 14;
+    /** 标签文字字号。 */
+    private static final int FONT_LABEL = 14;
+    /** 连接线默认线宽（px）。 */
+    private static final int LINE_W = 2;
+    /** 简洁风格圆点直径（px）。 */
+    private static final int SIMPLE_DOT_D = 8;
+    /** 简洁风格进行中圆点直径（px），比等待状态略大。 */
+    private static final int SIMPLE_DOT_ACTIVE_D = 10;
+    /** 简洁风格连接线宽（px）。 */
+    private static final int SIMPLE_LINE_W = 1;
+    /** 标签行高预留（px），字号 14 的行高 + 余量。 */
+    private static final int LABEL_H = 20;
+    /**
+     * 步骤切换动画时长（ms）。
+     * 节点底色与连接线在此期间从旧状态（current 变化前）的配色平滑过渡到新状态（current 变化后）的配色。
+     */
     public static final int SWITCH_MS = 260;
 
+    /**
+     * 创建步骤条组件。
+     *
+     * @param steps 步骤名称列表，不能为 null、不能为空、不能包含 null 元素
+     * @throws IllegalArgumentException 如果 steps 为 null、为空或包含 null 元素
+     */
     public AstSteps(List<String> steps) {
         setSteps0(steps);
     }
 
+    /**
+     * 初始化组件，注册步骤切换动画。
+     * 动画初始进度设为 1f（已完成过渡），这样未发生切换时绘制当前状态本身；
+     * {@link #setCurrent(int)} 将进度重置为 0f 并驱动至 1f，实现平滑过渡。
+     */
     @Override
     protected void initComponent() {
         super.initComponent();
@@ -71,6 +147,13 @@ public class AstSteps extends AstAbstractComponent {
         anim.setProgress("switch", 1f);
     }
 
+    /**
+     * 设置步骤列表的底层实现。
+     * 整体替换步骤列表时会清空显式状态与图标，长度与新的 steps 对齐。
+     *
+     * @param steps 步骤名称列表
+     * @throws IllegalArgumentException 如果 steps 为 null、为空或包含 null 元素
+     */
     private void setSteps0(List<String> steps) {
         if (steps == null) throw new IllegalArgumentException("steps must not be null");
         if (steps.isEmpty()) throw new IllegalArgumentException("steps must not be empty");
@@ -83,6 +166,14 @@ public class AstSteps extends AstAbstractComponent {
         for (int i = 0; i < steps.size(); i++) { statuses.add(null); icons.add(null); }
     }
 
+    /**
+     * 设置步骤条的步骤列表。
+     * 整体替换步骤列表后，当前步进重置为 0。
+     *
+     * @param steps 步骤名称列表，不能为 null、不能为空、不能包含 null 元素
+     * @throws IllegalArgumentException 如果 steps 为 null、为空或包含 null 元素
+     * @throws IndexOutOfBoundsException 如果步骤数量不足以维持当前 current 值
+     */
     public void setSteps(List<String> steps) {
         setSteps0(steps);
         // 步骤列表整体替换 → 当前步进含义已变，重置为 0
@@ -91,6 +182,13 @@ public class AstSteps extends AstAbstractComponent {
         revalidate(); repaint();
     }
 
+    /**
+     * 设置当前步骤索引，触发切换动画。
+     * 切换动画期间，节点底色与连接线在「旧状态配色」和「新状态配色」之间平滑过渡。
+     *
+     * @param idx 当前步骤索引（从 0 开始）
+     * @throws IndexOutOfBoundsException 如果 idx 超出有效范围
+     */
     public void setCurrent(int idx) {
         if (idx < 0 || idx >= steps.size())
             throw new IndexOutOfBoundsException("current out of range: " + idx);
@@ -102,35 +200,74 @@ public class AstSteps extends AstAbstractComponent {
         repaint();
     }
 
-    /** 前进到下一步。已经是最后一步时不做任何事并返回 false。 */
+    /**
+     * 前进到下一步。
+     *
+     * @return 如果成功前进返回 true；如果已经是最后一步则返回 false，不改变状态
+     */
     public boolean next() {
         if (current >= steps.size() - 1) return false;
         setCurrent(current + 1);
         return true;
     }
 
-    /** 回退到上一步。已经是第一步时不做任何事并返回 false。 */
+    /**
+     * 回退到上一步。
+     *
+     * @return 如果成功回退返回 true；如果已经是第一步则返回 false，不改变状态
+     */
     public boolean prev() {
         if (current <= 0) return false;
         setCurrent(current - 1);
         return true;
     }
 
-    /** 步骤总数。 */
+    /**
+     * 获取步骤总数。
+     *
+     * @return 步骤数量
+     */
     public int getStepCount() { return steps.size(); }
 
-    /** 是否还有下一步 / 上一步（便于 Demo 控制按钮可用性）。 */
+    /**
+     * 判断是否还有下一步。
+     *
+     * @return 如果当前不是最后一步则返回 true
+     */
     public boolean hasNext() { return current < steps.size() - 1; }
+
+    /**
+     * 判断是否还有上一步。
+     *
+     * @return 如果当前不是第一步则返回 true
+     */
     public boolean hasPrev() { return current > 0; }
 
+    /**
+     * 获取当前步骤索引。
+     *
+     * @return 当前步骤索引（从 0 开始）
+     */
     public int getCurrent() { return current; }
 
+    /**
+     * 设置步骤条方向。
+     *
+     * @param d 方向，不能为 null
+     * @throws IllegalArgumentException 如果 direction 为 null
+     */
     public void setDirection(Direction d) {
         if (d == null) throw new IllegalArgumentException("direction must not be null");
         this.direction = d;
         revalidate(); repaint();
     }
 
+    /**
+     * 设置步骤点击事件回调。
+     *
+     * @param l 点击回调，接收被点击的步骤索引（从 0 开始），不能为 null
+     * @throws IllegalArgumentException 如果 listener 为 null
+     */
     public void setStepClickListener(Consumer<Integer> l) {
         if (l == null) throw new IllegalArgumentException("listener must not be null");
         this.stepClickListener = l;
@@ -138,20 +275,40 @@ public class AstSteps extends AstAbstractComponent {
 
     // ---------- P3.3：状态 / 图标 / 简洁风格 ----------
 
-    /** 设置第 idx 步的显式状态；传 {@code null} 表示清空，回落到由 {@code current} 推导。 */
+    /**
+     * 设置第 idx 步的显式状态。
+     * 显式状态覆盖由 {@code current} 自动推导的状态。传入 null 清空显式状态，回落到推导。
+     *
+     * @param idx 步骤索引（从 0 开始）
+     * @param s   状态；为 null 时清空显式状态，后续由 current 推导
+     * @throws IndexOutOfBoundsException 如果 idx 超出有效范围
+     */
     public void setStepStatus(int idx, Status s) {
         checkIndex(idx);
         statuses.set(idx, s);
         repaint();
     }
 
-    /** 获取第 idx 步的显式状态；未设置返回 {@code null}。 */
+    /**
+     * 获取第 idx 步的显式状态。
+     *
+     * @param idx 步骤索引（从 0 开始）
+     * @return 显式状态；未设置时返回 null
+     * @throws IndexOutOfBoundsException 如果 idx 超出有效范围
+     */
     public Status getStepStatus(int idx) {
         checkIndex(idx);
         return statuses.get(idx);
     }
 
-    /** 设置第 idx 步的图标；传 {@code null} 还原为序号/对勾。图标优先于默认内容绘制。 */
+    /**
+     * 设置第 idx 步的自定义图标。
+     * 图标优先于默认内容（序号/对勾/叉）绘制。传入 null 还原为默认内容。
+     *
+     * @param idx 步骤索引（从 0 开始）
+     * @param t   图标类型；为 null 时还原为序号/对勾/叉
+     * @throws IndexOutOfBoundsException 如果 idx 超出有效范围
+     */
     public void setStepIcon(int idx, AstIcon.Type t) {
         checkIndex(idx);
         icons.set(idx, t);
@@ -159,28 +316,56 @@ public class AstSteps extends AstAbstractComponent {
         repaint();
     }
 
-    /** 获取第 idx 步的图标；未设置返回 {@code null}。 */
+    /**
+     * 获取第 idx 步的自定义图标。
+     *
+     * @param idx 步骤索引（从 0 开始）
+     * @return 图标类型；未设置时返回 null
+     * @throws IndexOutOfBoundsException 如果 idx 超出有效范围
+     */
     public AstIcon.Type getStepIcon(int idx) {
         checkIndex(idx);
         return icons.get(idx);
     }
 
-    /** 简洁风格：节点退化为小圆点、连线为细线，不画数字/对勾/图标。 */
+    /**
+     * 设置简洁风格。
+     * 简洁风格下节点退化为小圆点，连线变细，不画数字/对勾/图标。
+     *
+     * @param b true 启用简洁风格，false 关闭
+     */
     public void setSimple(boolean b) {
         this.simple = b;
         revalidate();
         repaint();
     }
+
+    /**
+     * 判断是否启用了简洁风格。
+     *
+     * @return true 如果启用了简洁风格
+     */
     public boolean isSimple() { return simple; }
 
     /**
-     * 解析第 idx 步的最终状态：显式 status 优先（覆盖 current 推导），
-     * 否则 i&lt;current→FINISH、i==current→PROCESS、i&gt;current→WAIT。
-     * 包内可见，供 selfCheck 行为断言。
+     * 解析第 idx 步的最终状态。
+     * 显式设置的 status 优先（覆盖 current 推导），
+     * 否则：i &lt; current → FINISH、i == current → PROCESS、i &gt; current → WAIT。
+     * 包内可见，供 selfCheck 中的行为断言使用。
+     *
+     * @param idx 步骤索引
+     * @return 该步骤的解析后状态
      */
     Status resolveStatus(int idx) { return resolveStatus(idx, current); }
 
-    /** 按指定的 current 推导状态（切换动画需要用旧 current 再算一次，作为插值起点）。 */
+    /**
+     * 按指定的 current 值推导第 idx 步的状态。
+     * 切换动画绘制时，需要以旧 current 值再算一次作为插值起点。
+     *
+     * @param idx 步骤索引
+     * @param cur 当前步进值
+     * @return 该步骤的解析后状态
+     */
     Status resolveStatus(int idx, int cur) {
         Status s = statuses.get(idx);
         if (s != null) return s;
@@ -190,12 +375,21 @@ public class AstSteps extends AstAbstractComponent {
     }
 
     /**
-     * 切换动画进度：0=旧状态，1=新状态。
-     * 初始为 1f（未发生切换时绘制当前状态本身），setCurrent 后由 anim 驱动 0→1。
+     * 获取步骤切换动画的当前进度值。
+     * 初始为 1f（未发生切换时绘制当前状态本身），
+     * {@link #setCurrent(int)} 触发后将动画从 0f 驱动至 1f。
+     *
+     * @return 动画进度，0=旧状态配色，1=新状态配色
      */
     float switchP() { return anim.getProgress("switch"); }
 
-    /** 节点圆底色（按状态）。WAIT 为白底 + 边框，由调用方另行描边。 */
+    /**
+     * 根据状态获取节点圆底色。
+     * FINISH/SUCCESS → SUCCESS 色，PROCESS → PRIMARY 色，ERROR → DANGER 色，WAIT → 白色。
+     *
+     * @param st 步骤状态
+     * @return 节点填充颜色
+     */
     private Color nodeFill(Status st) {
         switch (st) {
             case FINISH: case SUCCESS: return theme().getSuccess();
@@ -205,7 +399,14 @@ public class AstSteps extends AstAbstractComponent {
         }
     }
 
-    /** 节点底色（含切换过渡）：从「旧 current 推导的配色」插值到「新 current 的配色」。 */
+    /**
+     * 获取节点底色（含切换动画过渡）。
+     * 当存在有效切换时，在「旧 current 推导的配色」和「新 current 的配色」之间线性插值。
+     *
+     * @param i  步骤索引
+     * @param st 该步骤的状态
+     * @return 考虑了动画进度的节点底色
+     */
     private Color nodeFillFor(int i, Status st) {
         Color now = nodeFill(st);
         if (switchFrom < 0 || switchFrom == current) return now;
@@ -214,12 +415,24 @@ public class AstSteps extends AstAbstractComponent {
         return lerp(nodeFill(resolveStatus(i, switchFrom)), now, p);
     }
 
+    /**
+     * 根据状态获取连接线颜色。
+     * 已完成（FINISH/SUCCESS）→ SUCCESS 色，其他 → BORDER_BASE 色。
+     *
+     * @param st 步骤状态
+     * @return 连接线颜色
+     */
     private Color lineColor(Status st) {
         boolean done = st == Status.FINISH || st == Status.SUCCESS;
         return done ? theme().getSuccess() : theme().getBorderBase();
     }
 
-    /** 连接线颜色（含切换过渡）。 */
+    /**
+     * 获取连接线颜色（含切换动画过渡）。
+     *
+     * @param i 步骤索引
+     * @return 考虑了动画进度的连接线颜色
+     */
     private Color lineColorFor(int i) {
         Color now = lineColor(resolveStatus(i));
         if (switchFrom < 0 || switchFrom == current) return now;
@@ -228,6 +441,12 @@ public class AstSteps extends AstAbstractComponent {
         return lerp(lineColor(resolveStatus(i, switchFrom)), now, p);
     }
 
+    /**
+     * 校验步骤索引是否在有效范围内。
+     *
+     * @param idx 步骤索引
+     * @throws IndexOutOfBoundsException 如果索引越界
+     */
     private void checkIndex(int idx) {
         if (idx < 0 || idx >= steps.size())
             throw new IndexOutOfBoundsException("step index out of range: " + idx);
@@ -236,6 +455,7 @@ public class AstSteps extends AstAbstractComponent {
     @Override public Dimension getPreferredSize() {
         int n = steps.size();
         if (direction == Direction.HORIZONTAL) {
+            // 横向：总宽度 = 所有节点宽 + 所有连线段宽 + 节点间隙
             int w = n * NODE_D + (n - 1) * (60 + 2 * NODE_GAP); // 连线 60px
             // 高度必须容得下「节点 + LABEL_GAP + 一行标签」。
             // 此前写死 `NODE_D + 24`（52）与 `SIMPLE_H`（24），而标签基线算到 40 还要再加字高，
@@ -249,24 +469,39 @@ public class AstSteps extends AstAbstractComponent {
         }
     }
 
-    /** 横向布局：节点半径（简洁风格是小圆点，半径更小）。 */
+    /**
+     * 获取横向布局下的节点半径（简洁风格为小圆点半径）。
+     */
     private int hNodeRadius() { return simple ? SIMPLE_DOT_ACTIVE_D / 2 : NODE_D / 2; }
 
-    /** 横向布局：节点中心 Y。 */
+    /**
+     * 获取横向布局下节点中心的 Y 坐标。
+     */
     private int hNodeCenterY() { return hNodeRadius() + 4; }
 
-    /** 横向布局：标签文字**顶端** Y（= 节点底 + LABEL_GAP）。注意不是基线。 */
+    /**
+     * 获取横向布局下标签文字顶端 Y 坐标。
+     * 等于节点底端 + LABEL_GAP，注意不是文字基线。
+     */
     private int labelTopY() { return hNodeCenterY() + hNodeRadius() + LABEL_GAP; }
 
     /**
-     * 横向标签基线 Y。paint 与自检共用同一个来源，保证「文字不与节点圆重叠」这条
-     * 不变量可被断言 —— 之前 paint 直接把「标签顶端」当基线用（漏了 {@code getAscent()}），
-     * 14px 字的上沿落在节点底之上，所以文字压住了圆形。
+     * 获取横向布局下标签文字基线 Y 坐标。
+     * 等于标签顶端 Y + 字体上延（ascent），确保文字不与节点圆重叠。
+     *
+     * @param fm 字体度量信息
+     * @return 标签文字基线 Y 坐标
      */
     int hLabelBaseline(FontMetrics fm) { return labelTopY() + fm.getAscent(); }
     @Override public Dimension getMinimumSize() { return new Dimension(NODE_D, NODE_D); }
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
+    /**
+     * 绘制步骤条组件。
+     * 根据方向选择横向或纵向绘制路径。
+     *
+     * @param g 图形上下文
+     */
     @Override protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
         if (direction == Direction.HORIZONTAL) paintHorizontal(g2);
@@ -274,6 +509,12 @@ public class AstSteps extends AstAbstractComponent {
         g2.dispose();
     }
 
+    /**
+     * 绘制横向步骤条。
+     * 遍历所有步骤，依次绘制节点、标签和连接线。
+     *
+     * @param g2 图形上下文
+     */
     private void paintHorizontal(Graphics2D g2) {
         int w = getWidth();
         int n = steps.size();
@@ -294,6 +535,12 @@ public class AstSteps extends AstAbstractComponent {
         }
     }
 
+    /**
+     * 绘制纵向步骤条。
+     * 遍历所有步骤，依次绘制节点、标签（位于节点右侧）和竖向连接线。
+     *
+     * @param g2 图形上下文
+     */
     private void paintVertical(Graphics2D g2) {
         int n = steps.size();
         int cx = NODE_D / 2 + 4;
@@ -313,6 +560,18 @@ public class AstSteps extends AstAbstractComponent {
         }
     }
 
+    /**
+     * 绘制单个步骤的节点与标签。
+     * 根据 simple 标志选择简洁风格或标准风格绘制节点。
+     *
+     * @param g2         图形上下文
+     * @param i          步骤索引
+     * @param cx         节点中心 X 坐标
+     * @param cy         节点中心 Y 坐标
+     * @param lx         标签起始 X 坐标
+     * @param ly         标签起始 Y 坐标
+     * @param labelCenter 标签是否居中（横向布局时为 true）
+     */
     private void paintNodeAndLabel(Graphics2D g2, int i, int cx, int cy, int lx, int ly, boolean labelCenter) {
         Status st = resolveStatus(i);
         boolean waiting = st == Status.WAIT;
@@ -339,14 +598,32 @@ public class AstSteps extends AstAbstractComponent {
         }
     }
 
-    /** 简洁风格节点：彩色小圆点，不画数字/对勾/图标。 */
+    /**
+     * 绘制简洁风格节点：彩色小圆点，不画数字/对勾/图标。
+     * 进行中圆点（SIMPLE_DOT_ACTIVE_D）比等待状态略大。
+     *
+     * @param g2 图形上下文
+     * @param i  步骤索引
+     * @param st 步骤状态
+     * @param cx 中心 X 坐标
+     * @param cy 中心 Y 坐标
+     */
     private void paintSimpleDot(Graphics2D g2, int i, Status st, int cx, int cy) {
         int d = (st == Status.PROCESS) ? SIMPLE_DOT_ACTIVE_D : SIMPLE_DOT_D;
         g2.setColor(nodeFillFor(i, st));
         g2.fill(new Ellipse2D.Float(cx - d / 2f, cy - d / 2f, d, d));
     }
 
-    /** 标准节点：圆底 +（图标 / 对勾 / 叉 / 序号）。 */
+    /**
+     * 绘制标准节点：圆形底色 +（自定义图标 / 对勾 / 叉 / 序号）。
+     * 绘制顺序：光环（进行中）→ 圆形底色（含切换过渡）→ 描边（等待态）→ 内容。
+     *
+     * @param g2 图形上下文
+     * @param i  步骤索引
+     * @param st 步骤状态
+     * @param cx 中心 X 坐标
+     * @param cy 中心 Y 坐标
+     */
     private void paintFullNode(Graphics2D g2, int i, Status st, int cx, int cy) {
         float r = NODE_D / 2f;
         // 光环（仅进行中）：切换时随进度「弹出」，让当前步骤的变化看得见
@@ -668,7 +945,16 @@ public class AstSteps extends AstAbstractComponent {
         System.out.println("AstSteps self-check OK");
     }
 
-    /** 把组件画到离屏画布，并强制把切换动画通道设为指定进度。 */
+    /**
+     * 将组件画到离屏画布，并强制把切换动画通道设为指定进度。
+     * 用于 selfCheck 中验证动画起点和终态的画面差异。
+     *
+     * @param s        步骤条组件
+     * @param w        画布宽度
+     * @param h        画布高度
+     * @param progress 动画进度（0=旧状态，1=新状态）
+     * @return 离屏图像
+     */
     private static java.awt.image.BufferedImage renderAt(AstSteps s, int w, int h, float progress) {
         s.anim.stopAll();
         s.anim.setProgress("switch", progress);
@@ -680,6 +966,13 @@ public class AstSteps extends AstAbstractComponent {
         return img;
     }
 
+    /**
+     * 将指定组件绘制到离屏画布。
+     *
+     * @param c 要绘制的组件
+     * @param w 画布宽度
+     * @param h 画布高度
+     */
     private static void paintTo(JComponent c, int w, int h) {
         java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB);
         Graphics2D gg = img.createGraphics();
@@ -687,6 +980,11 @@ public class AstSteps extends AstAbstractComponent {
         try { c.paint(gg); } finally { gg.dispose(); }
     }
 
+    /**
+     * 入口方法：运行 selfCheck 自检。
+     *
+     * @param args 命令行参数（未使用）
+     */
     public static void main(String[] args) {
         new AstSteps(java.util.Arrays.asList("a", "b")).selfCheck();
     }

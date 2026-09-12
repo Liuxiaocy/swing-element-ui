@@ -56,7 +56,8 @@ public final class ScreenLayer {
 
     public static ScreenLayer forOwner(Window owner) { return new ScreenLayer(owner); }
 
-    /** 当前设备是否支持逐像素透明（不支持时本类退回不透明白底）。 */
+    /** 当前设备是否支持逐像素透明（不支持时本类退回不透明白底）。
+     * @return true 表示当前设备支持逐像素透明 */
     public static boolean supportsPerPixelTransparency() {
         try {
             return GraphicsEnvironment.getLocalGraphicsEnvironment()
@@ -67,11 +68,18 @@ public final class ScreenLayer {
         }
     }
 
+    /** 获取所有者窗口。
+     * @return 所有者窗口，可能为 null */
     public Window getOwner() { return owner; }
 
+    /** 获取底层的 JWindow 实例。
+     * @return 底层的 JWindow 实例 */
     public JWindow getWindow() { return window; }
 
-    /** 放入内容并给定尺寸（窗口与该内容等大）。 */
+    /** 放入内容并给定尺寸（窗口与该内容等大）。
+     * @param c 要放入的内容组件
+     * @param w 窗口宽度
+     * @param h 窗口高度 */
     public void setContent(Component c, int w, int h) {
         window.getContentPane().removeAll();
         c.setBounds(0, 0, w, h);
@@ -79,21 +87,32 @@ public final class ScreenLayer {
         window.setSize(w, h);
     }
 
-    /** 屏幕坐标定位（内部**不做**任何坐标换算 —— 这正是它不被裁剪的原因）。 */
+    /** 屏幕坐标定位（内部**不做**任何坐标换算 —— 这正是它不被裁剪的原因）。
+     * @param x 屏幕横坐标
+     * @param y 屏幕纵坐标 */
     public void setScreenLocation(int x, int y) { window.setLocation(x, y); }
 
+    /** 获取窗口在屏幕上的位置。
+     * @return 窗口的屏幕坐标 */
     public Point getScreenLocation() { return window.getLocationOnScreen(); }
 
+    /** 获取窗口的尺寸。
+     * @return 窗口的尺寸 */
     public Dimension getSize() { return window.getSize(); }
 
+    /** 显示窗口，并将其置于最前。 */
     public void show() {
         if (disposed) return;
         window.setVisible(true);
         try { window.toFront(); } catch (Throwable ignore) { }
     }
 
+    /** 检查窗口是否正在显示。
+     * @return true 表示窗口正在显示 */
     public boolean isShowing() { return !disposed && window.isShowing(); }
 
+    /** 检查窗口是否已释放。
+     * @return true 表示窗口已释放 */
     public boolean isDisposed() { return disposed; }
 
     /** 释放窗口并摘掉 owner 上的监听（必须调用，否则 AWT 线程会让它一直存活）。 */

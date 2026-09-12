@@ -133,6 +133,14 @@ public abstract class AstInteractiveComponent extends AstAbstractComponent
 
     /**
      * 安装交互事件监听器（鼠标、焦点）。
+     * <p>
+     * 注册匿名 {@link MouseAdapter} 和 {@link FocusAdapter}，分别驱动：
+     * <ul>
+     *   <li>hover 状态 — 鼠标进入/离开时启动/停止 hover 动画</li>
+     *   <li>active 状态 — 鼠标按下/释放时启动/停止 active 动画，并触发 sticky 行为</li>
+     *   <li>focus 状态 — 焦点获得/失去时启动/停止 focus 动画</li>
+     * </ul>
+     * 所有事件在组件禁用（!isEnabled()）时均为空操作。
      */
     private void installInteractionListeners() {
         // 鼠标监听：驱动 hover 和 active 状态

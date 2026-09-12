@@ -16,35 +16,83 @@ import java.util.function.Consumer;
  * 用法：
  *   AstInputNumber num = new AstInputNumber(0, 100, 1, 0);
  *   num.setValue(50);
- *   num.setValueListener(v -> System.out.println("值: " + v));
+ *   num.setValueListener(v -&gt; System.out.println("值: " + v));
  *
  * 设计：输入框居中，左右两侧 +/- 按钮。按钮 hover 动画（150ms easeInOut）。
  * 长按按钮 500ms 后每 100ms 自动步进（加速）。键盘上下箭头也可步进。
  * 数值越界 clamp；输入非法字符不更新。
  */
+/**
+ * 数字输入框 — Element UI InputNumber 的 Java 实现。
+ * 带 +/- 步进按钮，长按加速，支持 min/max/step、禁用、小数精度。
+ *
+ * <p>用法：
+ * <pre>
+ *   AstInputNumber num = new AstInputNumber(0, 100, 1, 0);
+ *   num.setValue(50);
+ *   num.setValueListener(v -&gt; System.out.println("值: " + v));
+ * </pre>
+ *
+ * <p>设计：输入框居中，左右两侧 +/- 按钮。按钮 hover 动画（150ms easeInOut）。
+ * 长按按钮 500ms 后每 100ms 自动步进（加速）。键盘上下箭头也可步进。
+ * 数值越界 clamp；输入非法字符不更新。
+ *
+ * <p>实现 {@link FormValueProvider} / {@link FormInvalidMarker} 接口，支持表单集成。
+ * 整数值提交时返回干净整数串（如 "50" 而非 "50.0"）。
+ */
 public class AstInputNumber extends AstAbstractComponent implements FormValueProvider, FormInvalidMarker {
-    private double min, max, step;
+    /** 允许的最小值。 */
+    private double min, /** 允许的最大值。 */ max, /** 步进值。 */ step;
+    /** 小数位数，范围 [0, 6]。 */
     private int precision; // 小数位数
+    /** 当前值（始终在 [min, max] 范围内）。 */
     private double value;
+    /** 是否禁用。 */
     private boolean disabled;
+    /** 值变化监听器。 */
     private Consumer<Double> valueListener;
 
+    /** 内嵌文本框，显示并编辑当前值。 */
     private final JTextField field;
-    private final StepButton minusBtn, plusBtn;
+    /** 减号步进按钮。 */
+    private final StepButton minusBtn, /** 加号步进按钮。 */ plusBtn;
+    /** 长按加速定时器（初始延迟 400ms，之后每 100ms 触发一次）。 */
     private final Timer holdTimer; // 长按加速
+    /** 长按状态标记。 */
     private boolean holdingPlus, holdingMinus;
+    /** 校验无效状态标记。 */
     private boolean invalid = false;
 
+    /** 步进按钮宽度（px）。 */
     private static final int BTN_W = 32;
-    public static final int SIZE_LARGE = 0, SIZE_DEFAULT = 1, SIZE_SMALL = 2;
+    /** 大号尺寸档位常量。 */
+    public static final int SIZE_LARGE = 0, /** 默认尺寸档位常量。 */ SIZE_DEFAULT = 1, /** 小号尺寸档位常量。 */ SIZE_SMALL = 2;
     private static final int[] TIER_HEIGHT = {40, 32, 28};
     private static final float[] TIER_FONT = {14f, 13f, 12f};
     private int tier = SIZE_DEFAULT;
 
+    /**
+     * 构造数字输入框（整数精度）。
+     *
+     * @param min     最小值
+     * @param max     最大值
+     * @param step    步进值（必须 &gt; 0）
+     * @param initial 初始值（超出范围将被 clamp）
+     */
     public AstInputNumber(double min, double max, double step, int initial) {
         this(min, max, step, (double) initial, 0);
     }
 
+    /**
+     * 构造数字输入框，指定小数精度。
+     *
+     * @param min       最小值
+     * @param max       最大值
+     * @param step      步进值（必须 &gt; 0）
+     * @param initial   初始值
+     * @param precision 小数位数，范围 [0, 6]
+     * @throws IllegalArgumentException 参数不合法时抛出
+     */
     public AstInputNumber(double min, double max, double step, double initial, int precision) {
         if (min > max) throw new IllegalArgumentException("min > max");
         if (step <= 0) throw new IllegalArgumentException("step must be > 0");
@@ -81,7 +129,11 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         });
     }
 
-    /** 尺寸档位（对齐 Element UI）：高度 40/32/28，档位联动字体与步进按钮尺寸。 */
+    /**
+     * 设置尺寸档位（对齐 Element UI）：高度 40/32/28，档位联动字体与步进按钮尺寸。
+     *
+     * @param t 尺寸档位（large / default / small）
+     */
     public void setSize(int t) {
         if (t < SIZE_LARGE || t > SIZE_SMALL) throw new IllegalArgumentException("invalid size tier: " + t);
         this.tier = t;
@@ -96,7 +148,19 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         plusBtn.setPreferredSize(new Dimension(BTN_W, TIER_HEIGHT[tier]));
     }
 
+    /**
+     * 获取当前数值。
+     *
+     * @return 当前值
+     */
     public double getValue() { return value; }
+
+    /**
+     * 设置数值，自动 clamp 到 [min, max] 范围内。
+     * 值变化时触发 {@link #setValueListener} 回调。
+     *
+     * @param v 要设置的值
+     */
     public void setValue(double v) {
         double clamped = clamp(v);
         if (clamped == value) { field.setText(format(value)); return; }
@@ -105,27 +169,52 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         if (valueListener != null) valueListener.accept(value);
     }
 
+    /**
+     * 获取表单值。整数值返回干净整数串（如 "50"），小数返回浮点串。
+     *
+     * @return 表单字符串值
+     */
     @Override public String getFormValue() {
         double v = getValue();
         // 整数值返回干净的整数串（"50" 而非 "50.0"），更符合表单提交语义
         if (Double.isFinite(v) && v == Math.rint(v)) return Long.toString((long) v);
         return Double.toString(v);
     }
+    /**
+     * 设置表单值（字符串解析为 double，解析失败则设为 0）。
+     *
+     * @param v 表单值字符串
+     */
     @Override public void setFormValue(String v) {
         try { setValue(v == null || v.isEmpty() ? 0 : Double.parseDouble(v)); }
         catch (NumberFormatException e) { setValue(0); }
     }
+    /**
+     * 设置校验无效状态，无效时显示危险色边框。
+     *
+     * @param inv true 表示校验不通过
+     */
     @Override public void setInvalid(boolean inv) {
         this.invalid = inv;
         setBorder(inv ? BorderFactory.createLineBorder(theme().getDanger(), 1) : null);
         repaint();
     }
 
+    /**
+     * 设置值变化监听器。值变化时回调。
+     *
+     * @param l 监听器，不能为 null
+     */
     public void setValueListener(Consumer<Double> l) {
         if (l == null) throw new IllegalArgumentException("listener must not be null");
         this.valueListener = l;
     }
 
+    /**
+     * 设置禁用状态。禁用时文本框和步进按钮均不可交互。
+     *
+     * @param d true 禁用，false 启用
+     */
     public void setDisabled(boolean d) {
         this.disabled = d;
         field.setEnabled(!d);
@@ -134,6 +223,9 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         repaint();
     }
 
+    /**
+     * 提交文本框内容：解析为 double 并 setValue，解析失败则恢复原值。
+     */
     private void commitText() {
         String t = field.getText().trim();
         try {
@@ -144,6 +236,11 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         }
     }
 
+    /**
+     * 执行一步步进：按 step 增加或减少，并按 precision 舍入。
+     *
+     * @param plus true 加步进，false 减步进
+     */
     private void doStep(boolean plus) {
         if (disabled) return;
         double v = value + (plus ? step : -step);
@@ -153,12 +250,24 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         setValue(v);
     }
 
+    /**
+     * 将值限制在 [min, max] 范围内。
+     *
+     * @param v 原始值
+     * @return clamp 后的值
+     */
     private double clamp(double v) {
         if (v < min) return min;
         if (v > max) return max;
         return v;
     }
 
+    /**
+     * 格式化数值为字符串，精度为 0 时返回整数串。
+     *
+     * @param v 要格式化的值
+     * @return 格式化后的字符串
+     */
     private String format(double v) {
         if (precision == 0) return String.valueOf((long) Math.round(v));
         return String.format("%." + precision + "f", v);
@@ -168,7 +277,10 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
     @Override public Dimension getMinimumSize() { return getPreferredSize(); }
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
-    // --- StepButton ---
+    /**
+     * 步进按钮：+/- 符号，支持长按自动步进加速。
+     * 按下时立即触发一次步进，400ms 后每 100ms 自动步进。
+     */
     private final class StepButton extends AstInteractiveComponent {
         private final boolean plus;
 
@@ -304,6 +416,12 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         System.out.println("AstInputNumber self-check OK");
     }
 
+    /**
+     * 自检入口：验证参数校验、值 clamp、精度格式化、监听器回调、
+     * 尺寸档位及渲染。
+     *
+     * @param args 命令行参数（未使用）
+     */
     public static void main(String[] args) {
         new AstInputNumber(0, 100, 1, 50).selfCheck();
     }

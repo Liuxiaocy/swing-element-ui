@@ -4,6 +4,24 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.*;
 
+/**
+ * 玻璃面板组件，用于在 Swing 应用中显示半透明遮罩层。
+ * 支持淡入淡出动画，常用于模态对话框或抽屉组件的背景遮罩。
+ *
+ * <p>用法示例：</p>
+ * <pre>{@code
+ * GlassPane gp = GlassPane.install(frame);
+ * gp.setActive(true);  // 显示遮罩
+ * gp.setActive(false); // 隐藏遮罩
+ * }</pre>
+ *
+ * <p>设计要点：</p>
+ * <ul>
+ *   <li>使用 Animator 实现平滑的 alpha 动画</li>
+ *   <li>自动处理鼠标和键盘事件，防止用户与底层组件交互</li>
+ *   <li>支持快速开关，通过 hideTimer 避免状态冲突</li>
+ * </ul>
+ */
 public class GlassPane extends JPanel {
     private final Animator.Listener fadeListener = new Animator.Listener() {
         public void update(float v) {
@@ -25,6 +43,11 @@ public class GlassPane extends JPanel {
         setOpaque(false);
     }
 
+    /**
+     * 设置玻璃面板的激活状态。
+     *
+     * @param active true 表示显示遮罩（淡入），false 表示隐藏遮罩（淡出）
+     */
     public void setActive(boolean active) {
         alphaAnim.stop();
         if (hideTimer != null) { hideTimer.stop(); hideTimer = null; }
@@ -50,6 +73,11 @@ public class GlassPane extends JPanel {
         }
     }
 
+    /**
+     * 绘制玻璃面板的半透明遮罩。
+     *
+     * @param g 图形上下文
+     */
     @Override
     protected void paintComponent(Graphics g) {
         Graphics2D g2 = (Graphics2D) g.create();
@@ -58,16 +86,26 @@ public class GlassPane extends JPanel {
         g2.dispose();
     }
 
+    /** 处理鼠标事件，消费事件以防止与底层组件交互。 */
     @Override protected void processMouseEvent(MouseEvent e) { e.consume(); super.processMouseEvent(e); }
+    /** 处理鼠标移动事件，消费事件以防止与底层组件交互。 */
     @Override protected void processMouseMotionEvent(MouseEvent e) { e.consume(); super.processMouseMotionEvent(e); }
+    /** 处理键盘事件，消费事件以防止与底层组件交互。 */
     @Override protected void processKeyEvent(KeyEvent e) { e.consume(); super.processKeyEvent(e); }
 
+    /**
+     * 将玻璃面板安装到指定的根面板容器中。
+     *
+     * @param rpc 根面板容器（如 JFrame、JDialog）
+     * @return 安装的玻璃面板实例
+     */
     public static GlassPane install(RootPaneContainer rpc) {
         GlassPane gp = new GlassPane();
         rpc.getRootPane().setGlassPane(gp);
         return gp;
     }
 
+    /** 自检方法，验证玻璃面板的基本功能。 */
     static void selfCheck() {
         JFrame jf = new JFrame();
         GlassPane gp = install(jf);

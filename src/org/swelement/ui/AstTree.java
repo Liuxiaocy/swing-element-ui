@@ -18,6 +18,7 @@ import java.util.function.Consumer;
  * 支持折叠/展开动画、节点选中、连接线、自定义图标回调。
  *
  * 用法：
+ * <pre>{@code
  *   AstTree.TreeNode root = new AstTree.TreeNode("系统管理");
  *   AstTree.TreeNode users = new AstTree.TreeNode("用户", true);
  *   users.addChild(new AstTree.TreeNode("管理员"));
@@ -26,6 +27,7 @@ import java.util.function.Consumer;
  *   root.addChild(new AstTree.TreeNode("角色管理"));
  *   AstTree tree = new AstTree(root);
  *   tree.setNodeClickListener(node -> System.out.println("点击: " + node.label));
+ * }</pre>
  *
  * 设计要点：
  * - 扁平化渲染：将可见节点（根+已展开祖先的后代）按 DFS 序转为列表，记录 depth。
@@ -36,6 +38,10 @@ import java.util.function.Consumer;
  */
 public class AstTree extends AstInteractiveComponent {
     // --- Node model ---
+    /**
+     * 树节点数据模型。
+     * 支持子节点管理、展开/折叠状态、选中状态以及自由数据字段。
+     */
     public static final class TreeNode {
         public String label;
         private final List<TreeNode> children = new ArrayList<TreeNode>();
@@ -43,19 +49,59 @@ public class AstTree extends AstInteractiveComponent {
         boolean selected;
         public Object userObject; // 自由数据
 
+        /**
+         * 创建树节点。
+         * @param label 节点显示文本，不能为 null
+         * @throws IllegalArgumentException 如果 label 为 null
+         */
         public TreeNode(String label) {
             if (label == null) throw new IllegalArgumentException("label must not be null");
             this.label = label;
         }
+        /**
+         * 添加子节点。
+         * @param c 子节点，不能为 null
+         * @throws IllegalArgumentException 如果 c 为 null
+         */
         public void addChild(TreeNode c) {
             if (c == null) throw new IllegalArgumentException("child must not be null");
             children.add(c);
         }
+        /**
+         * 返回子节点列表（只读）。
+         *
+         * @return 子节点列表
+         */
         public List<TreeNode> getChildren() { return children; }
+        /**
+         * 判断当前节点是否有子节点。
+         *
+         * @return 有子节点返回 true，否则返回 false
+         */
         public boolean hasChildren() { return !children.isEmpty(); }
+        /**
+         * 判断当前节点是否处于展开状态。
+         *
+         * @return 展开状态返回 true，否则返回 false
+         */
         public boolean isExpanded() { return expanded; }
+        /**
+         * 设置当前节点的展开/折叠状态。
+         *
+         * @param e 目标展开状态；true 表示展开、false 表示折叠
+         */
         public void setExpanded(boolean e) { this.expanded = e; }
+        /**
+         * 判断当前节点是否处于选中状态。
+         *
+         * @return 选中状态返回 true，否则返回 false
+         */
         public boolean isSelected() { return selected; }
+        /**
+         * 设置当前节点的选中状态。
+         *
+         * @param s 目标选中状态；true 表示选中、false 表示取消选中
+         */
         public void setSelected(boolean s) { this.selected = s; }
     }
 
@@ -85,12 +131,18 @@ public class AstTree extends AstInteractiveComponent {
     // 实现简化：折叠时立即从扁平列表移除；展开时立即加入。用 alpha 过渡做平滑淡入淡出。
     private final java.util.IdentityHashMap<TreeNode, Float> rowAlpha = new java.util.IdentityHashMap<TreeNode, Float>();
 
+    /** 初始化组件：注册 hover 动画。 */
     @Override
     protected void initComponent() {
         super.initComponent();
         anim.register("hover", 150, Easing::easeInOut);
     }
 
+    /**
+     * 构造函数。
+     * @param root 树根节点，不能为 null
+     * @throws IllegalArgumentException 如果 root 为 null
+     */
     public AstTree(TreeNode root) {
         if (root == null) throw new IllegalArgumentException("root must not be null");
         this.root = root;
@@ -135,8 +187,18 @@ public class AstTree extends AstInteractiveComponent {
     }
 
     // --- Public API ---
+    /**
+     * 返回树根节点。
+     *
+     * @return 树根节点
+     */
     public TreeNode getRoot() { return root; }
 
+    /**
+     * 设置新的树根节点。
+     * @param root 新的根节点，不能为 null
+     * @throws IllegalArgumentException 如果 root 为 null
+     */
     public void setRoot(TreeNode root) {
         if (root == null) throw new IllegalArgumentException("root must not be null");
         this.root = root;
@@ -144,22 +206,36 @@ public class AstTree extends AstInteractiveComponent {
         revalidate(); repaint();
     }
 
+    /**
+     * 设置节点点击监听器。
+     * 点击节点标签区域时回调。
+     * @param l 监听器回调，不能为 null
+     * @throws IllegalArgumentException 如果 l 为 null
+     */
     public void setNodeClickListener(Consumer<TreeNode> l) {
         if (l == null) throw new IllegalArgumentException("listener must not be null");
         this.nodeClickListener = l;
     }
 
+    /**
+     * 设置节点展开/折叠监听器。
+     * 点击展开图标（▶/▼）时回调。
+     * @param l 监听器回调，不能为 null
+     * @throws IllegalArgumentException 如果 l 为 null
+     */
     public void setNodeToggleListener(Consumer<TreeNode> l) {
         if (l == null) throw new IllegalArgumentException("listener must not be null");
         this.nodeToggleListener = l;
     }
 
+    /** 递归展开所有节点。 */
     public void expandAll() {
         expandAllRecursive(root);
         rebuildFlatRows();
         revalidate(); repaint();
     }
 
+    /** 递归折叠所有节点（根节点保持展开）。 */
     public void collapseAll() {
         collapseAllRecursive(root);
         // root 默认展开
@@ -168,6 +244,11 @@ public class AstTree extends AstInteractiveComponent {
         revalidate(); repaint();
     }
 
+    /**
+     * 展开指定节点。
+     * @param n 要展开的节点，不能为 null
+     * @throws IllegalArgumentException 如果 n 为 null
+     */
     public void expandNode(TreeNode n) {
         if (n == null) throw new IllegalArgumentException("node must not be null");
         if (!n.hasChildren()) return;
@@ -176,6 +257,11 @@ public class AstTree extends AstInteractiveComponent {
         revalidate(); repaint();
     }
 
+    /**
+     * 折叠指定节点。
+     * @param n 要折叠的节点，不能为 null
+     * @throws IllegalArgumentException 如果 n 为 null
+     */
     public void collapseNode(TreeNode n) {
         if (n == null) throw new IllegalArgumentException("node must not be null");
         n.setExpanded(false);
@@ -183,6 +269,11 @@ public class AstTree extends AstInteractiveComponent {
         revalidate(); repaint();
     }
 
+    /**
+     * 切换指定节点的展开/折叠状态。
+     * @param n 要切换的节点，不能为 null
+     * @throws IllegalArgumentException 如果 n 为 null
+     */
     public void toggleNode(TreeNode n) {
         if (n == null) throw new IllegalArgumentException("node must not be null");
         if (!n.hasChildren()) return;
@@ -191,6 +282,11 @@ public class AstTree extends AstInteractiveComponent {
         revalidate(); repaint();
     }
 
+    /**
+     * 选中指定节点，同时取消其他所有节点的选中状态。
+     * @param n 要选中的节点，不能为 null
+     * @throws IllegalArgumentException 如果 n 为 null
+     */
     public void selectNode(TreeNode n) {
         if (n == null) throw new IllegalArgumentException("node must not be null");
         clearSelectionRecursive(root);
@@ -198,13 +294,21 @@ public class AstTree extends AstInteractiveComponent {
         repaint();
     }
 
+    /**
+     * 返回当前选中的节点，如果没有选中则返回 null。
+     *
+     * @return 当前选中的节点；无选中时为 null
+     */
     public TreeNode getSelectedNode() {
         TreeNode[] found = new TreeNode[1];
         findSelectedRecursive(root, found);
         return found[0];
     }
 
-    // --- Layout ---
+    /**
+     * 计算组件的首选尺寸。
+     * 高度基于可见行数（最多 12 行）和档位行高计算。
+     */
     @Override public Dimension getPreferredSize() {
         int rows = flatRows.size();
         int visibleRows = Math.min(MAX_VISIBLE_ROWS_DEFAULT, Math.max(1, rows));
@@ -213,9 +317,14 @@ public class AstTree extends AstInteractiveComponent {
         return new Dimension(w, h);
     }
 
+    /** 计算组件的最小尺寸：至少能显示两行。 */
     @Override public Dimension getMinimumSize() { return new Dimension(120, rowH * 2); }
 
-    // --- 尺寸档位（对齐 Element UI）---
+    /**
+     * 设置组件尺寸档位。
+     * @param tier 尺寸档位：SIZE_LARGE(0)、SIZE_DEFAULT(1)、SIZE_SMALL(2)
+     * @throws IllegalArgumentException 如果 tier 超出范围
+     */
     public void setSize(int tier) {
         if (tier < SIZE_LARGE || tier > SIZE_SMALL) throw new IllegalArgumentException("tier out of range: " + tier);
         this.tier = tier;
@@ -223,14 +332,19 @@ public class AstTree extends AstInteractiveComponent {
         revalidate();
     }
 
+    /** 应用尺寸档位配置：行高和节点字体大小。 */
     private void applyTier() {
         this.rowH = TIER_ROW_H[tier];
         this.nodeFont = theme().getFontBase().deriveFont(TIER_FONT[tier]);
     }
 
+    /** 关闭优化绘制以支持自定义渲染。 */
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
-    // --- Paint ---
+    /**
+     * 绘制组件：绘制背景和所有可见行。
+     * 每行绘制背景色（选中/悬停/默认）、连接线、展开图标和标签文本。
+     */
     @Override protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
         // 背景
@@ -247,12 +361,22 @@ public class AstTree extends AstInteractiveComponent {
     }
 
     /**
-     * 树不是切换型控件：组件级 selected 状态无意义（选中行由 TreeNode 维护）。
+     * 树控件不是切换型控件：组件级 selected 状态无意义（选中行由 TreeNode 维护）。
      * 覆写为 false，避免激活时翻转一个无人消费的状态字段。
      */
     @Override
     protected boolean isToggleMode() { return false; }
 
+    /**
+     * 绘制单个树节点行。
+     * 按优先级绘制：选中背景 > 悬停背景 > 默认背景，同时绘制连接线、展开图标和标签文本。
+     *
+     * @param g2 图形上下文
+     * @param row 当前行数据
+     * @param y 行起始 Y 坐标
+     * @param isHovered 当前行是否处于悬停状态
+     * @param hoverAlpha 悬停渐变透明度
+     */
     private void paintRow(Graphics2D g2, FlatRow row, int y, boolean isHovered, float hoverAlpha) {
         int w = getWidth();
         int depth = row.depth;
@@ -310,12 +434,19 @@ public class AstTree extends AstInteractiveComponent {
     }
 
     // --- Flat rows (visible) ---
+    /** 扁平化后的可见行数据，记录节点及其深度层级。 */
     private static final class FlatRow {
         final TreeNode node;
         final int depth;
+        /**
+         * 创建扁平行。
+         * @param node 对应的树节点
+         * @param depth 节点在树中的深度（从 0 开始）
+         */
         FlatRow(TreeNode node, int depth) { this.node = node; this.depth = depth; }
     }
 
+    /** 重新构建可见节点扁平列表，root 默认自动展开。 */
     private void rebuildFlatRows() {
         flatRows.clear();
         // root 默认展开（保证显示）
@@ -323,12 +454,14 @@ public class AstTree extends AstInteractiveComponent {
         flatten(root, 0);
     }
 
+    /** 递归将可见节点按 DFS 序添加至扁平列表。 */
     private void flatten(TreeNode n, int depth) {
         flatRows.add(new FlatRow(n, depth));
         if (!n.hasChildren() || !n.isExpanded()) return;
         for (TreeNode c : n.getChildren()) flatten(c, depth + 1);
     }
 
+    /** 根据 Y 坐标计算对应的行索引。 */
     private int rowAtPoint(Point p) {
         if (p.y < 2) return -1;
         int idx = (p.y - 2) / rowH;
@@ -337,29 +470,36 @@ public class AstTree extends AstInteractiveComponent {
     }
 
     // --- Recursion utilities ---
+
+    /** 递归展开节点及其所有后代。 */
     private void expandAllRecursive(TreeNode n) {
         if (n == null) return;
         if (n.hasChildren()) { n.setExpanded(true); for (TreeNode c : n.getChildren()) expandAllRecursive(c); }
     }
 
+    /** 递归折叠节点及其所有后代。 */
     private void collapseAllRecursive(TreeNode n) {
         if (n == null) return;
         if (n.hasChildren()) { n.setExpanded(false); for (TreeNode c : n.getChildren()) collapseAllRecursive(c); }
     }
 
+    /** 递归清除指定节点及其所有后代的选中状态。 */
     private void clearSelectionRecursive(TreeNode n) {
         if (n == null) return;
         n.setSelected(false);
         for (TreeNode c : n.getChildren()) clearSelectionRecursive(c);
     }
 
+    /** 递归查找已选中的节点，通过 out[0] 返回。 */
     private void findSelectedRecursive(TreeNode n, TreeNode[] out) {
         if (out[0] != null) return;
         if (n.isSelected()) { out[0] = n; return; }
         for (TreeNode c : n.getChildren()) findSelectedRecursive(c, out);
     }
 
-    // --- Self-check ---
+    /**
+     * 自检方法：覆盖参数校验、树结构构建、展开/折叠、选中、点击/切换监听器、尺寸档位、EDT 渲染等。
+     */
     @Override
     protected void selfCheck() {
         // Constructor null guard

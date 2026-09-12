@@ -11,52 +11,78 @@ import java.awt.geom.AffineTransform;
 import java.awt.geom.RoundRectangle2D;
 
 /**
- * AstLoading 组件：
- *  - Mode WRAP：包裹任意 JComponent，调用 showLoading(text)/hideLoading() 显示覆盖层
- *  - Mode FULLSCREEN：作为 JFrame 的 GlassPane，全屏锁定 + 遮罩
- *  - Spinner：12 段弧线旋转指示器（Element UI 经典环形进度）
- *  - Text：可选文字提示（"加载中…"），支持动态更新
- *  - Fade Animator：显隐 220ms opacity 过渡
+ * 全局加载遮罩组件 — Element UI Loading 风格的 Swing 实现。
+ * <p>
+ * 两种模式：
+ * <ul>
+ *   <li>{@link Mode#WRAP} — 包裹任意 JComponent，调用
+ *       {@link #showLoading(String)} / {@link #hideLoading()} 显示覆盖层</li>
+ *   <li>{@link Mode#FULLSCREEN} — 作为 JFrame 的 GlassPane，全屏锁定 + 遮罩</li>
+ * </ul>
  *
- * 使用方式：
- *   // wrap mode
+ * <p>核心特性：
+ * <ul>
+ *   <li>Spinner：12 段弧线旋转指示器（Element UI 经典环形进度）</li>
+ *   <li>Text：可选文字提示（如 "加载中…"），支持动态更新</li>
+ *   <li>Fade Animator：显隐 220ms opacity 过渡</li>
+ *   <li>延迟显示（{@link #setDelay(int)}）：短请求不闪烁</li>
+ *   <li>冻结层：loading 期间拦截鼠标/键盘事件</li>
+ *   <li>可自定义遮罩颜色和指示器尺寸</li>
+ * </ul>
+ *
+ * <p>使用方式：
+ * <pre>
+ *   // wrap 模式
  *   AstLoading loader = new AstLoading(Mode.WRAP, myTargetComp);
  *   loader.showLoading("数据加载中…");
- *   // later
  *   loader.hideLoading();
  *
- *   // fullscreen mode
+ *   // fullscreen 模式
  *   AstLoading loader = new AstLoading(Mode.FULLSCREEN, null);
  *   myFrame.setGlassPane(loader);
- *   loader.showLoading("正在提交请求…");  // calls setVisible(true)
- *   loader.hideLoading();  // calls setVisible(false)
+ *   loader.showLoading("正在提交请求…");
+ *   loader.hideLoading();
+ * </pre>
  */
 public class AstLoading extends AstAbstractComponent {
+    /** 加载模式枚举：WRAP（包裹目标组件）或 FULLSCREEN（全屏 GlassPane）。 */
     public enum Mode { WRAP, FULLSCREEN }
 
+    /** 加载模式。 */
     private final Mode mode;
+    /** WRAP 模式下被包裹的目标组件；FULLSCREEN 模式为 null。 */
     private final JComponent target; // wrap mode target; FULLSCREEN uses null
 
-    // Animation: rotation angle in radians (0..2π), loop driven by Swing Timer
+    /** 旋转动画定时器：驱动 spinner 弧线旋转。 */
     private final Timer spinTimer;
+    /** 当前旋转角度（弧度，0..2π）。 */
     private float angle;  // radians
+    /** 旋转定时器间隔（ms），约 33fps。 */
     private static final int SPIN_INTERVAL = 30;  // ~33 fps
+    /** 旋转速度（弧度/tick），约 2 圈/秒。 */
     private static final float SPIN_SPEED = 0.42f; // radians / tick → ~2 spins/sec
 
+    /** 当前是否处于显示（加载中）状态。 */
     private boolean visible = false;
+    /** 加载提示文字。 */
     private String text = "";
 
-    // --- F3: 可定制遮罩 / 指示器 / 延迟显示 ---
-    /** 默认遮罩底色：FULLSCREEN 半透明浅灰，WRAP 纯白。 */
+    /** 默认遮罩底色（FULLSCREEN 模式）：半透明浅灰。 */
     private static final Color MASK_FULLSCREEN = new Color(0xE9, 0xEB, 0xEF, 0xA0);
+    /** 默认遮罩底色（WRAP 模式）：纯白。 */
     private static final Color MASK_WRAP = Color.WHITE;
-    /** 默认指示器外径（半径 28 + 线长 12 → 外径 68），与 Element UI 环形进度一致。 */
+    /** 默认指示器外径（px），半径 28 + 线长 12 → 外径 68，与 Element UI 环形进度一致。 */
     public static final int DEFAULT_SPINNER_SIZE = 68;
 
+    /** 自定义遮罩底色（含 alpha）。null 表示使用模式默认色。 */
     private Color bgColor;                       // null = 用模式默认色
+    /** 环形指示器外径（px）。默认 68，与 Element UI 环形进度一致。 */
     private int spinnerSize = DEFAULT_SPINNER_SIZE;
+    /** 延迟显示毫秒数（0 = 立即显示）。 */
     private int showDelay;                       // 0 = 立即显示
+    /** 延迟显示计时器（非重复）。 */
     private Timer delayTimer;                     // 延迟显示计时器（非重复）
+    /** 已调用 showLoading 但延迟期未到（尚未淡入）。 */
     private boolean pendingShow;                  // 已 showLoading 但延迟未到（尚未淡入）
 
     /**
@@ -86,12 +112,22 @@ public class AstLoading extends AstAbstractComponent {
     /** 遮罩仍显著（含淡出过程）且逻辑上处于 loading 时视为冻结。 */
     private boolean isFreezing() { return visible || anim.getProgress("fade") > 0.3f; }
 
+    /**
+     * 初始化组件：注册 fade 动画通道。
+     */
     @Override
     protected void initComponent() {
         super.initComponent();
         anim.register("fade", 220, Easing::easeOut);
     }
 
+    /**
+     * 构造加载遮罩组件。
+     *
+     * @param mode   加载模式：{@link Mode#WRAP} 或 {@link Mode#FULLSCREEN}
+     * @param target WRAP 模式下被包裹的目标组件；FULLSCREEN 模式传 null
+     * @throws IllegalArgumentException 参数不合法时抛出
+     */
     public AstLoading(Mode mode, JComponent target) {
         if (mode == null) throw new IllegalArgumentException("mode must not be null");
         this.mode = mode;
@@ -119,37 +155,97 @@ public class AstLoading extends AstAbstractComponent {
                         | AWTEvent.MOUSE_WHEEL_EVENT_MASK | AWTEvent.KEY_EVENT_MASK);
     }
 
+    /**
+     * 获取加载模式。
+     *
+     * @return 当前 {@link Mode}
+     */
     public Mode getMode() { return mode; }
+
+    /**
+     * 获取 WRAP 模式下的目标组件。
+     *
+     * @return 目标组件，FULLSCREEN 模式返回 null
+     */
     public JComponent getTarget() { return target; }
+
+    /**
+     * 获取当前加载提示文字。
+     *
+     * @return 提示文字
+     */
     public String getText() { return text; }
+
+    /**
+     * 判断 loading 遮罩是否处于显示状态。
+     *
+     * @return true 表示正在显示
+     */
     public boolean isLoadingVisible() { return visible; }
+
+    /**
+     * 获取当前遮罩透明度（0.0 ~ 1.0）。
+     *
+     * @return overlay alpha 值
+     */
     public float getOverlayAlpha() { return anim.getProgress("fade"); }
 
-    /** 遮罩底色（含 alpha）。传 null 恢复模式默认；调用 setBgColor 后以自定义色为准。 */
+    /**
+     * 设置自定义遮罩底色（含 alpha）。传 null 恢复模式默认色。
+     *
+     * @param c 遮罩颜色，null 表示使用默认色
+     */
     public void setBgColor(Color c) { bgColor = c; repaint(); }
 
-    /** 返回实际生效的遮罩底色（未自定义时为模式默认色）。 */
+    /**
+     * 返回实际生效的遮罩底色（未自定义时为模式默认色）。
+     *
+     * @return 当前遮罩颜色
+     */
     public Color getBgColor() {
         return bgColor != null ? bgColor : (mode == Mode.FULLSCREEN ? MASK_FULLSCREEN : MASK_WRAP);
     }
 
-    /** 环形指示器外径（px）。弧线长度按默认比例缩放，最小 16。 */
+    /**
+     * 设置环形指示器外径（px）。弧线长度和线宽按比例缩放，最小 16。
+     *
+     * @param px 外径值（px），必须 &gt;= 16
+     */
     public void setSpinnerSize(int px) {
         if (px < 16) throw new IllegalArgumentException("spinner size must be >= 16: " + px);
         spinnerSize = px;
         repaint();
     }
 
+    /**
+     * 获取环形指示器外径（px）。
+     *
+     * @return 外径值
+     */
     public int getSpinnerSize() { return spinnerSize; }
 
-    /** 延迟显示毫秒数：请求在 delay 内结束时完全不显示遮罩，避免短请求闪烁。 */
+    /**
+     * 设置延迟显示毫秒数。请求在 delay 内结束时完全不显示遮罩，避免短请求闪烁。
+     *
+     * @param ms 延迟毫秒数，必须 &gt;= 0
+     */
     public void setDelay(int ms) {
         if (ms < 0) throw new IllegalArgumentException("delay must be >= 0: " + ms);
         showDelay = ms;
     }
 
+    /**
+     * 获取延迟显示毫秒数。
+     *
+     * @return 延迟毫秒数
+     */
     public int getDelay() { return showDelay; }
 
+    /**
+     * 显示加载遮罩。若设置了延迟，则延迟期满后才开始淡入。
+     *
+     * @param loadingText 加载提示文字，null 视为空串
+     */
     public void showLoading(String loadingText) {
         if (loadingText == null) loadingText = "";
         this.text = loadingText;
@@ -172,11 +268,18 @@ public class AstLoading extends AstAbstractComponent {
         beginShow();
     }
 
+    /**
+     * 取消延迟显示计时器。
+     */
     private void cancelDelay() {
         if (delayTimer != null) { delayTimer.stop(); delayTimer = null; }
         pendingShow = false;
     }
 
+    /**
+     * 执行淡入显示：启动旋转定时器、触发 fade 动画。
+     * WRAP 模式在淡入完成后隐藏 target 组件以防止闪烁。
+     */
     private void beginShow() {
         // ensure parent sizing in wrap mode (target size + overlay same size)
         if (mode == Mode.WRAP) {
@@ -208,6 +311,10 @@ public class AstLoading extends AstAbstractComponent {
         requestRepaintAll();
     }
 
+    /**
+     * 隐藏加载遮罩：停止旋转定时器，触发 fade 淡出动画。
+     * WRAP 模式在淡出前恢复 target 组件可见性。
+     */
     public void hideLoading() {
         cancelDelay();
         this.visible = false;
@@ -228,6 +335,9 @@ public class AstLoading extends AstAbstractComponent {
         }});
     }
 
+    /**
+     * 请求自身及父组件重绘。
+     */
     private void requestRepaintAll() {
         repaint();
         if (getParent() != null) getParent().repaint();
@@ -266,7 +376,13 @@ public class AstLoading extends AstAbstractComponent {
         // Wrap mode: component itself has no background; target is painted in paintChildren
     }
 
-    /** 铺遮罩底色：自定义 setBgColor 优先，否则用模式默认色，alpha 再乘淡入进度。 */
+    /**
+     * 铺遮罩底色：自定义 setBgColor 优先，否则用模式默认色，alpha 再乘淡入进度。
+     *
+     * @param g2 目标画布
+     * @param w  宽度
+     * @param h  高度
+     */
     private void paintMask(Graphics2D g2, int w, int h) {
         Color base = getBgColor();
         float overlay = anim.getProgress("fade");
@@ -361,7 +477,14 @@ public class AstLoading extends AstAbstractComponent {
         g2.dispose();
     }
 
-    /** 离屏渲染遮罩（强制 overlay=1 且停掉淡入动画），用于绘制级断言。 */
+    /**
+     * 离屏渲染遮罩（强制 overlay=1 且停掉淡入动画），用于绘制级断言。
+     *
+     * @param l 加载组件实例
+     * @param w 宽度
+     * @param h 高度
+     * @return 渲染后的 BufferedImage
+     */
     private static java.awt.image.BufferedImage renderOverlay(AstLoading l, int w, int h) {
         l.setSize(w, h);
         l.doLayout();
@@ -374,7 +497,13 @@ public class AstLoading extends AstAbstractComponent {
         return img;
     }
 
-    /** 色相像素外接框宽度：hue 0=蓝（PRIMARY 指示器），1=红。 */
+    /**
+     * 计算指定色相像素的外接框宽度。
+     *
+     * @param img  图像
+     * @param hue  色相：0=蓝（PRIMARY 指示器），1=红
+     * @return 外接框宽度（px），无匹配返回 0
+     */
     private static int hueBoxWidth(java.awt.image.BufferedImage img, int hue) {
         int minX = Integer.MAX_VALUE, maxX = -1;
         for (int y = 0; y < img.getHeight(); y++) {
@@ -387,7 +516,13 @@ public class AstLoading extends AstAbstractComponent {
         return maxX < 0 ? 0 : (maxX - minX + 1);
     }
 
-    /** 色相像素总数，用于判断弧线粗细/长度的整体变化。 */
+    /**
+     * 统计指定色相的像素总数。
+     *
+     * @param img  图像
+     * @param hue  色相：0=蓝，1=红
+     * @return 像素总数
+     */
     private static int countHue(java.awt.image.BufferedImage img, int hue) {
         int n = 0;
         for (int y = 0; y < img.getHeight(); y++) {
@@ -398,6 +533,13 @@ public class AstLoading extends AstAbstractComponent {
         return n;
     }
 
+    /**
+     * 判断像素是否属于指定色相。
+     *
+     * @param p   ARGB 像素值
+     * @param hue 色相：0=蓝（b > r+40 && b > g+20），1=红（r > g+40 && r > b+40）
+     * @return 匹配返回 true
+     */
     private static boolean isHue(int p, int hue) {
         int a = (p >>> 24) & 0xFF;
         if (a < 40) return false;
@@ -564,6 +706,12 @@ public class AstLoading extends AstAbstractComponent {
         assert checks[5] : "fs initial text should be empty";
         System.out.println("AstLoading self-check OK");
     }
+    /**
+     * 自检入口：验证构造器参数校验、两种模式的显隐流程、遮罩颜色、
+     * 指示器尺寸缩放及延迟显示逻辑。
+     *
+     * @param args 命令行参数（未使用）
+     */
     public static void main(String[] args) {
         new AstLoading(Mode.WRAP, new JLabel("test")).selfCheck();
     }

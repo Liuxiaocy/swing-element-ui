@@ -7,15 +7,52 @@ import javax.swing.border.EmptyBorder;
 import javax.swing.border.MatteBorder;
 import java.awt.*;
 
+/**
+ * 页面容器组件 — 提供标准的页头、侧边栏、主内容区、页脚布局。
+ * 支持水平（侧边栏在左/右）和垂直（侧边栏在上）两种布局方向。
+ *
+ * 用法：
+ *   AstContainer c = new AstContainer(AstContainer.HORIZONTAL);
+ *   c.setHeader(myHeader);
+ *   c.setAside(mySidebar);
+ *   c.setMain(myContent);
+ *   c.setFooter(myFooter);
+ *
+ * 设计要点：
+ *  - 页头高度固定 64px，页脚高度固定 48px，侧边栏宽度固定 220px（水平模式）
+ *  - 各区域自动设置边框和背景色，与主题保持一致
+ *  - 使用 BorderLayout 组合各区域，主内容区自动填充剩余空间
+ */
 public class AstContainer extends AstContainerComponent {
-    public static final int VERTICAL = 0, HORIZONTAL = 1;
-    public static final int HEADER_H = 64, ASIDE_W = 220, FOOTER_H = 48;
+    /** 垂直布局方向（侧边栏在上方）。 */
+    public static final int VERTICAL = 0;
+    /**
+     * 水平布局方向（侧边栏在左侧）。
+     */
+    public static final int HORIZONTAL = 1;
+    /**
+     * 页头固定高度（像素）。
+     */
+    public static final int HEADER_H = 64;
+    /**
+     * 侧边栏固定宽度（像素）。
+     */
+    public static final int ASIDE_W = 220;
+    /**
+     * 页脚固定高度（像素）。
+     */
+    public static final int FOOTER_H = 48;
 
     private final int direction;
     private JComponent header, aside, mainComp, footer;
     private final JPanel north, south, west, center;
     private final JPanel centerStack;
 
+    /**
+     * 构造页面容器。
+     *
+     * @param direction 布局方向，{@link #VERTICAL} 或 {@link #HORIZONTAL}
+     */
     public AstContainer(int direction) {
         this.direction = direction;
         setBackground(theme().getFillBlank());
@@ -37,6 +74,12 @@ public class AstContainer extends AstContainerComponent {
         }
     }
 
+    /**
+     * 设置页头组件。会自动设置高度、边框和背景色。
+     *
+     * @param h 页头组件，不能为 null
+     * @throws IllegalArgumentException 如果 h 为 null
+     */
     public void setHeader(JComponent h) {
         if (h == null) throw new IllegalArgumentException("header must not be null");
         if (header != null) north.remove(header);
@@ -51,6 +94,13 @@ public class AstContainer extends AstContainerComponent {
         revalidate();
     }
 
+    /**
+     * 设置侧边栏组件。会自动设置宽度/高度、边框和背景色。
+     * 水平模式下宽度为 {@link #ASIDE_W}，垂直模式下高度至少 40px。
+     *
+     * @param a 侧边栏组件，不能为 null
+     * @throws IllegalArgumentException 如果 a 为 null
+     */
     public void setAside(JComponent a) {
         if (a == null) throw new IllegalArgumentException("aside must not be null");
         if (aside != null) west.remove(aside);
@@ -70,6 +120,12 @@ public class AstContainer extends AstContainerComponent {
         revalidate();
     }
 
+    /**
+     * 设置主内容区组件。会自动设置内边距（16px 上下，20px 左右）。
+     *
+     * @param m 主内容组件，不能为 null
+     * @throws IllegalArgumentException 如果 m 为 null
+     */
     public void setMain(JComponent m) {
         if (m == null) throw new IllegalArgumentException("main must not be null");
         if (mainComp != null) center.remove(mainComp);
@@ -79,6 +135,12 @@ public class AstContainer extends AstContainerComponent {
         revalidate();
     }
 
+    /**
+     * 设置页脚组件。会自动设置高度、边框和背景色。
+     *
+     * @param f 页脚组件，不能为 null
+     * @throws IllegalArgumentException 如果 f 为 null
+     */
     public void setFooter(JComponent f) {
         if (f == null) throw new IllegalArgumentException("footer must not be null");
         if (footer != null) south.remove(footer);
@@ -93,8 +155,16 @@ public class AstContainer extends AstContainerComponent {
         revalidate();
     }
 
+    /**
+     * 获取当前布局方向。
+     *
+     * @return {@link #VERTICAL} 或 {@link #HORIZONTAL}
+     */
     public int getDirection() { return direction; }
 
+    /**
+     * 自检方法：验证容器的布局方向、各区域尺寸、组件层级关系等功能。
+     */
     @Override
     protected void selfCheck() {
         final AstContainer c = this;
@@ -151,6 +221,11 @@ public class AstContainer extends AstContainerComponent {
         assert vertHeights[1] >= 40 : "VERTICAL aside height >= 40, got "+vertHeights[1];
         System.out.println("AstContainer self-check OK");
     }
+    /**
+     * 程序入口：运行自检方法。
+     *
+     * @param args 命令行参数（未使用）
+     */
     public static void main(String[] args) {
         new AstContainer(HORIZONTAL).selfCheck();
     }

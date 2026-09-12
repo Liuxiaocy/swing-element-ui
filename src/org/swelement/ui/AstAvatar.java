@@ -11,28 +11,112 @@ import java.awt.event.MouseEvent;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.RoundRectangle2D;
 
+/**
+ * 头像组件 — Element UI Avatar 的 Java Swing 实现。
+ *
+ * <p>用于展示用户头像、首字母或自定义图标，支持圆形和方形两种形状。</p>
+ *
+ * <h3>功能特性：</h3>
+ * <ul>
+ *   <li>三种尺寸：小号（32px）、默认（40px）、大号（64px）</li>
+ *   <li>两种形状：圆形（CIRCLE）和圆角方形（SQUARE）</li>
+ *   <li>三种内容模式：单字符首字母（自动分配背景色）、双字符文本、图片图标</li>
+ *   <li>右上角支持角标（Badge），可显示未读数量或红点</li>
+ *   <li>鼠标悬停时带边框高亮动画</li>
+ * </ul>
+ *
+ * <h3>用法示例：</h3>
+ * <pre>{@code
+ * // 单字符首字母头像（自动分配背景色）
+ * AstAvatar avatar1 = new AstAvatar('张', AstAvatar.SIZE_DEFAULT, AstAvatar.CIRCLE);
+ *
+ * // 双字符文本头像（自定义背景色）
+ * AstAvatar avatar2 = new AstAvatar(new Color(0x409EFF), "AB", AstAvatar.SIZE_DEFAULT, AstAvatar.SQUARE);
+ *
+ * // 图片图标头像
+ * AstAvatar avatar3 = new AstAvatar(new ImageIcon("photo.png"), AstAvatar.SIZE_LARGE, AstAvatar.CIRCLE);
+ *
+ * // 带未读角标
+ * avatar1.setBadgeCount(5);
+ * }</pre>
+ *
+ * <h3>设计要点：</h3>
+ * <ul>
+ *   <li>继承自 {@link AstDisplayComponent}，组件边界比头像大 {@value #BADGE_PAD}px，为角标预留绘制空间</li>
+ *   <li>文本最多显示 2 个字符，居中绘制</li>
+ *   <li>悬停动画通过 hover 进度插值背景亮度和边框透明度</li>
+ *   <li>文字颜色自动选择（深底白字/浅底深字），并通过 {@code assertContrast} 确保对比度达标</li>
+ * </ul>
+ */
 public class AstAvatar extends AstDisplayComponent {
-    public static final int CIRCLE = 0, SQUARE = 1;
-    public static final int SIZE_SMALL = 32, SIZE_DEFAULT = 40, SIZE_LARGE = 64;
-    /** 角标外扩边距：组件边界比头像大一圈，给右上角角标完整的绘制空间，
-     *  否则角标上半部超出组件 bounds 被 Swing 裁剪（只显示下半圆）。 */
+    /** 圆形头像。 */
+    public static final int CIRCLE = 0, /** 圆角方形头像。 */ SQUARE = 1;
+    /** 小号尺寸（32px）。 */
+    public static final int SIZE_SMALL = 32,
+        /** 默认尺寸（40px）。 */ SIZE_DEFAULT = 40,
+        /** 大号尺寸（64px）。 */ SIZE_LARGE = 64;
+    /**
+     * 角标外扩边距：组件边界比头像大一圈，给右上角角标完整的绘制空间。
+     * <p>否则角标上半部超出组件 bounds 被 Swing 裁剪（只显示下半圆）。</p>
+     */
     public static final int BADGE_PAD = 12;
 
-    private final int size, shape;
+    /** 头像尺寸（像素）。 */
+    private final int size;
+    /** 头像形状（CIRCLE 或 SQUARE）。 */
+    private final int shape;
+    /** 背景填充色。 */
     private final Color bg;
+    /** 文本内容（首字母或双字符）。 */
     private final String text;
+    /** 图标（可为 null，表示使用文本模式）。 */
     private final ImageIcon icon;
+    /** 右上角角标组件。 */
     private final AstBadge badge;
 
+    /**
+     * 使用单字符构造头像，自动根据字符分配背景色。
+     *
+     * @param c     用于显示的单个字符（取首字母）
+     * @param size  尺寸，使用 {@link #SIZE_SMALL}、{@link #SIZE_DEFAULT} 或 {@link #SIZE_LARGE}
+     * @param shape 形状，使用 {@link #CIRCLE} 或 {@link #SQUARE}
+     */
     public AstAvatar(char c, int size, int shape) {
         this(ColorFactory.pick(c), String.valueOf(c), null, size, shape);
     }
+
+    /**
+     * 使用自定义文本和背景色构造头像。
+     *
+     * @param bg    背景填充色
+     * @param text  显示文本（最多取前 2 个字符）
+     * @param size  尺寸
+     * @param shape 形状
+     */
     public AstAvatar(Color bg, String text, int size, int shape) {
         this(bg, text, null, size, shape);
     }
+
+    /**
+     * 使用图片图标构造头像。
+     *
+     * @param icon  图片图标
+     * @param size  尺寸
+     * @param shape 形状
+     */
     public AstAvatar(ImageIcon icon, int size, int shape) {
         this(Color.WHITE, "", icon, size, shape);
     }
+
+    /**
+     * 内部统一构造方法，初始化所有字段并配置角标组件。
+     *
+     * @param bg    背景填充色
+     * @param text  显示文本
+     * @param icon  图片图标（可为 null）
+     * @param size  尺寸
+     * @param shape 形状
+     */
     private AstAvatar(Color bg, String text, ImageIcon icon, int size, int shape) {
         this.bg = bg; this.text = text == null ? "" : text; this.icon = icon;
         this.size = size; this.shape = shape;
@@ -46,6 +130,9 @@ public class AstAvatar extends AstDisplayComponent {
         badge.setCount(0);
     }
 
+    /**
+     * 初始化组件，注册悬停动画并添加鼠标事件监听。
+     */
     @Override
     protected void initComponent() {
         super.initComponent();
@@ -62,7 +149,18 @@ public class AstAvatar extends AstDisplayComponent {
         });
     }
 
+    /**
+     * 设置角标显示的未读数量。
+     *
+     * @param n 未读数量，0 表示隐藏角标
+     */
     public void setBadgeCount(int n)    { badge.setCount(n); }
+
+    /**
+     * 设置角标是否显示为红点模式（无数字）。
+     *
+     * @param b {@code true} 显示红点，{@code false} 显示数字
+     */
     public void setBadgeDot(boolean b)  { badge.setDot(b); }
 
     @Override protected void paintComponent(Graphics g) {
@@ -109,6 +207,9 @@ public class AstAvatar extends AstDisplayComponent {
     @Override public Dimension getMinimumSize()   { return new Dimension(size + 2*BADGE_PAD, size + 2*BADGE_PAD); }
     @Override public Dimension getMaximumSize()   { return new Dimension(size + 2*BADGE_PAD, size + 2*BADGE_PAD); }
 
+    /**
+     * 布局子组件：定位角标到头像右上角，并触发角标内部布局。
+     */
     @Override public void doLayout() {
         // AstBadge 内容 insets (top=12, left=12, bottom=0, right=0)，paintBadge 圆心 = (w-12, 12)（badge 坐标系）。
         // 目标：圆心落在头像右上角内侧 (BADGE_PAD + size - 12, BADGE_PAD + 12)（组件坐标系）。
@@ -119,6 +220,9 @@ public class AstAvatar extends AstDisplayComponent {
         badge.doLayout();
     }
 
+    /**
+     * 背景色工厂：根据字符哈希值从预定义调色板中选取颜色。
+     */
     private static final class ColorFactory {
         private static final Color[] POOL = {
                 new Color(0x409EFF), new Color(0x67C23A), new Color(0xE6A23C), new Color(0xF56C6C),
@@ -127,6 +231,9 @@ public class AstAvatar extends AstDisplayComponent {
         static Color pick(char c) { return POOL[(c & 0x7fffffff) % POOL.length]; }
     }
 
+    /**
+     * 自检方法：验证不同尺寸/形状的绘制、角标可见性、对比度检查和首选尺寸。
+     */
     @Override protected void selfCheck() {
         AstAvatar dark = new AstAvatar(new Color(0x111111), "X", 40, CIRCLE);
         java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(80, 80, java.awt.image.BufferedImage.TYPE_INT_ARGB);
@@ -164,7 +271,10 @@ public class AstAvatar extends AstDisplayComponent {
         boolean caughtContrast = false;
         try {
             AstAvatar bad = new AstAvatar(new Color(0x888888), "A", 40, CIRCLE) {
-                @Override protected void paintComponent(Graphics g) {
+    /**
+     * 绘制头像，包括背景形状、悬停边框、文本/图标内容。
+     */
+    @Override protected void paintComponent(Graphics g) {
                     Color same = new Color(0x888888);
                     assertContrast(same, same, "AstAvatar.sameColorTest");
                 }

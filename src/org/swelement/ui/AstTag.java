@@ -8,33 +8,96 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.MouseEvent;
 
+/**
+ * 标签展示组件 — Element UI Tag 移植，支持类型、样式、尺寸及可关闭功能。
+ *
+ * 用法示例：
+ * <pre>{@code
+ * AstTag tag = new AstTag("标记", AstTag.PRIMARY, true);
+ * tag.setOnClosed(() -> parent.remove(tag));
+ * tag.setEffect(AstTag.EFFECT_DARK);
+ * tag.setSize(AstTag.SIZE_SMALL);
+ * frame.add(tag);
+ * }</pre>
+ *
+ * 设计要点：
+ * - 五种类型：PRIMARY(蓝)、SUCCESS(绿)、WARNING(橙)、DANGER(红)、INFO(灰)。
+ * - 三种样式：DARK(深色实底白字)、LIGHT(浅色底深色字+浅色边框)、PLAIN(白底深色字+深色边框)。
+ * - 三种尺寸：LARGE(14px)、DEFAULT(12px)、SMALL(12px)，高度依次递减。
+ * - 可关闭模式：右侧渲染 AstCloseButton，点击触发关闭收缩动画后回调 onClosed。
+ * - 对比度：light/plain 模式下文字使用 DEEP_FG 深色变体，与对应背景对比度 &gt;= 4.5:1（WCAG AA）。
+ */
 public class AstTag extends AstDisplayComponent {
-    public static final int PRIMARY = 0, SUCCESS = 1, WARNING = 2, DANGER = 3, INFO = 4;
-    public static final int EFFECT_DARK = 0, EFFECT_LIGHT = 1, EFFECT_PLAIN = 2;
-    public static final int SIZE_LARGE = 0, SIZE_DEFAULT = 1, SIZE_SMALL = 2;
+    /** 主题类型：蓝色 */
+    public static final int PRIMARY = 0;
+    /** 主题类型：绿色 */
+    public static final int SUCCESS = 1;
+    /** 主题类型：橙色 */
+    public static final int WARNING = 2;
+    /** 主题类型：红色 */
+    public static final int DANGER = 3;
+    /** 主题类型：灰色 */
+    public static final int INFO = 4;
 
+    /** 样式：深色实底白字 */
+    public static final int EFFECT_DARK = 0;
+    /** 样式：浅色背景 + 深色文字 + 浅色边框（默认） */
+    public static final int EFFECT_LIGHT = 1;
+    /** 样式：白色背景 + 深色文字 + 深色边框 */
+    public static final int EFFECT_PLAIN = 2;
+
+    /** 尺寸：大（14px 字号） */
+    public static final int SIZE_LARGE = 0;
+    /** 尺寸：默认（12px 字号） */
+    public static final int SIZE_DEFAULT = 1;
+    /** 尺寸：小（12px 字号） */
+    public static final int SIZE_SMALL = 2;
+
+    /** 各尺寸对应字号 */
     private static final float[] SIZE_FONT = {14f, 12f, 12f};
+    /** 各尺寸对应垂直内边距 */
     private static final int[] SIZE_VPAD = {8, 4, 2};
+    /** 各尺寸对应水平内边距 */
     private static final int[] SIZE_HPAD = {16, 10, 8};
+    /** 各尺寸对应关闭按钮尺寸 */
     private static final int[] CLOSE_SIZE = {16, 14, 12};
+    /** 文字与关闭按钮间距 */
     private static final int CLOSE_GAP = 4;
+    /** 关闭按钮右侧安全距离 */
     private static final int CLOSE_RIGHT = 6;
 
+    /** LIGHT 样式下各类型的浅色背景色 */
     private static final Color[] LIGHT_BG = {new Color(0xECF5FF), new Color(0xF0F9EB), new Color(0xFDF6EC), new Color(0xFEF0F0), new Color(0xF4F4F5)};
+    /** LIGHT 样式下各类型的浅色边框色 */
     private static final Color[] LIGHT_BORDER = {new Color(0xD9ECFF), new Color(0xE1F3D8), new Color(0xFAECD8), new Color(0xFDE2E2), new Color(0xE9E9EB)};
-    // 深色文字变体，浅色/白底上对比度 >= 4.5:1（取值同 Button PLAIN_FG）
+    /** 深色文字变体，浅色/白底上对比度 >= 4.5:1（取值同 Button PLAIN_FG） */
     private static final Color[] DEEP_FG = {new Color(0x1d6fb5), new Color(0x2d6b18), new Color(0x955d12), new Color(0xb83232), new Color(0x606266)};
 
+    /** 关闭回调回调函数 */
     private Runnable onClosed;
+    /** 关闭动画开始时的原始宽度 */
     private int origW, origH;
+    /** 当前样式：DARK / LIGHT / PLAIN */
     private int effect = EFFECT_LIGHT;
+    /** 当前尺寸：LARGE / DEFAULT / SMALL */
     private int size = SIZE_DEFAULT;
+    /** 关闭按钮（可关闭标签才会创建） */
     private AstCloseButton closeBtn;
 
+    /** 标签类型（构造后不可变） */
     private final int type;
+    /** 是否可关闭（构造后不可变） */
     private final boolean closable;
+    /** 标签显示文本 */
     private String text;
 
+    /**
+     * 构造一个标签。
+     *
+     * @param text     标签文本
+     * @param type     类型，{@link #PRIMARY} / {@link #SUCCESS} / {@link #WARNING} / {@link #DANGER} / {@link #INFO}
+     * @param closable 是否可关闭
+     */
     public AstTag(String text, int type, boolean closable) {
         this.text = text;
         this.type = type;
@@ -42,13 +105,19 @@ public class AstTag extends AstDisplayComponent {
         setLayout(null); // AstCloseButton 绝对定位，doLayout 摆放
     }
 
+    /** 初始化动画寄存器：关闭收缩动画。 */
     @Override
     protected void initComponent() {
         super.initComponent();
         anim.register("close", 200, Easing::easeInOut);
     }
 
-    /** 深色背景色（effect=DARK），从主题获取语义色。 */
+    /**
+     * 获取指定类型的深色背景色。
+     *
+     * @param type 类型常量
+     * @return 对应类型的主题色
+     */
     private Color darkBg(int type) {
         Theme t = theme();
         switch (type) {
@@ -60,35 +129,69 @@ public class AstTag extends AstDisplayComponent {
         }
     }
 
+    /**
+     * 设置样式。
+     *
+     * @param effect 样式常量，{@link #EFFECT_DARK} / {@link #EFFECT_LIGHT} / {@link #EFFECT_PLAIN}
+     */
     public void setEffect(int effect) {
         this.effect = effect;
         updateCloseColors();
         repaint();
     }
 
+    /**
+     * 设置启用状态。
+     *
+     * @param enabled 是否启用
+     */
     @Override
     public void setEnabled(boolean enabled) {
         super.setEnabled(enabled);
         if (closeBtn != null) closeBtn.setEnabled(enabled); // 禁用态：关闭 × 灰化且不可点
     }
 
+    /**
+     * 设置尺寸。
+     *
+     * @param size 尺寸常量，{@link #SIZE_LARGE} / {@link #SIZE_DEFAULT} / {@link #SIZE_SMALL}
+     */
     public void setSize(int size) {
         this.size = size;
         revalidate();
         repaint();
     }
 
-    /** × 点击关闭动画完成后的回调（由 Demo 用于从容器移除）。 */
+    /**
+     * 设置关闭动画完成后的回调函数。
+     *
+     * @param r 关闭回调，通常用于从父容器中移除该标签
+     */
     public void setOnClosed(Runnable r) { this.onClosed = r; }
 
+    /**
+     * 设置标签文本。
+     *
+     * @param t 新文本
+     */
     public void setText(String t) {
         text = t;
         revalidate();
         repaint();
     }
 
+    /**
+     * 获取当前标签文本。
+     *
+     * @return 当前标签文本
+     */
     public String getText() { return text; }
 
+    /**
+     * 触发关闭动画：标签宽度收缩至 1px，动画完成后执行回调。
+     *
+     * @param onClosed 关闭完成后的回调函数
+     */
     public void close(Runnable onClosed) {
         this.onClosed = onClosed;
         origW = getPreferredSize().width;
@@ -106,6 +209,7 @@ public class AstTag extends AstDisplayComponent {
         });
     }
 
+    /** 根据当前样式更新关闭按钮的文字颜色。 */
     private void updateCloseColors() {
         if (closeBtn == null) return;
         if (effect == EFFECT_DARK) {
@@ -119,6 +223,7 @@ public class AstTag extends AstDisplayComponent {
         }
     }
 
+    /** 组件入窗口时创建关闭按钮（如可关闭模式）。 */
     @Override
     public void addNotify() {
         super.addNotify();
@@ -134,6 +239,7 @@ public class AstTag extends AstDisplayComponent {
         }
     }
 
+    /** 摆放关闭按钮到右侧。 */
     @Override
     public void doLayout() {
         super.doLayout();
@@ -143,6 +249,7 @@ public class AstTag extends AstDisplayComponent {
         }
     }
 
+    /** 自绘标签：圆角矩形背景 + 边框 + 文字，支持 DARK / PLAIN / LIGHT 三种样式。 */
     @Override
     protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
@@ -181,6 +288,7 @@ public class AstTag extends AstDisplayComponent {
         g2.dispose();
     }
 
+    /** 计算 preferred size：文本宽度 + 内边距 + 关闭按钮（如可关闭）。 */
     @Override
     public Dimension getPreferredSize() {
         if (isPreferredSizeSet()) return super.getPreferredSize();
@@ -192,6 +300,7 @@ public class AstTag extends AstDisplayComponent {
         return new Dimension(w, h);
     }
 
+    /** 自检：验证对比度、预禁用状态同步、preferredSize 尊重、尺寸三档、关闭按钮位置、点击关闭回调等。 */
     @Override
     protected void selfCheck() {
         // 对比度：light 与 plain 各 type 深色文字变体 vs 对应背景

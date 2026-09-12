@@ -29,8 +29,51 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
+/**
+ * 单行文本输入框 — Element UI Input 风格的 Swing 实现。
+ * <p>
+ * 功能特性：
+ * <ul>
+ *   <li>支持文本/密码两种模式（{@link #TEXT} / {@link #PASSWORD}）</li>
+ *   <li>三种尺寸档位（{@link #SIZE_LARGE} / {@link #SIZE_DEFAULT} / {@link #SIZE_SMALL}），
+ *       对应 Element UI 的 large / default / small</li>
+ *   <li>前缀/后缀图标与自定义组件（复合型输入框）</li>
+ *   <li>密码模式下自动提供显示/隐藏密码的眼睛按钮</li>
+ *   <li>可清空按钮（hover/focus 时淡入）</li>
+ *   <li>最大长度限制 + 尾部字数统计</li>
+ *   <li>输入建议下拉浮层（基于 {@link AnimatedPopup}）</li>
+ *   <li>实现 {@link FormValueProvider} / {@link FormInvalidMarker} 接口，支持表单集成</li>
+ * </ul>
+ *
+ * <p>用法示例：
+ * <pre>
+ *   // 基本文本输入
+ *   AstInput input = new AstInput("请输入用户名");
+ *   input.setPrefixIcon(AstIcon.USER);
+ *   input.setColumns(20);
+ *
+ *   // 密码输入
+ *   AstInput pw = new AstInput("请输入密码", AstInput.PASSWORD);
+ *
+ *   // 带最大长度限制
+ *   AstInput limited = new AstInput("最多10个字符");
+ *   limited.setMaxLength(10);
+ *
+ *   // 带输入建议
+ *   AstInput suggest = new AstInput("输入关键字");
+ *   suggest.setSuggestions("apple", "apricot", "banana");
+ * </pre>
+ *
+ * <p>设计要点：
+ * <ul>
+ *   <li>自绘圆角边框，focus/hover 状态通过 {@link Animator} 过渡</li>
+ *   <li>清空按钮 alpha 动画随文本有无和鼠标状态联动</li>
+ *   <li>输入建议浮层使用 {@link AnimatedPopup}，支持方向键导航和回车选择</li>
+ * </ul>
+ */
 public class AstInput extends AstAbstractComponent implements FormValueProvider, FormInvalidMarker {
-    public static final int SIZE_LARGE = 0, SIZE_DEFAULT = 1, SIZE_SMALL = 2;
+    /** 大号尺寸档位常量。 */
+    public static final int SIZE_LARGE = 0, /** 默认尺寸档位常量。 */ SIZE_DEFAULT = 1, /** 小号尺寸档位常量。 */ SIZE_SMALL = 2;
     private static final int[] TIER_HEIGHT = {40, 32, 28};
     private static final float[] TIER_FONT = {14f, 13f, 12f};
     private static final int[] TIER_VPAD = {10, 8, 4};
@@ -39,7 +82,8 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     private static final int ITEM_HEIGHT = 34;
     private int tier = SIZE_DEFAULT;
 
-    public static final int TEXT = 0, PASSWORD = 1;
+    /** 文本模式常量。 */
+    public static final int TEXT = 0, /** 密码模式常量。 */ PASSWORD = 1;
     private static final Color ICON_COLOR = new Color(0x606266);   // ≥7:1
     private static final Color ICON_HOVER = new Color(0x303133);   // hover 加深，对比单调上升
     private final boolean password;
@@ -72,6 +116,9 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     private boolean counterVisible = false;
     private JLabel counterLabel;
 
+    /**
+     * 初始化组件：注册 focus / hover / clear 三个动画通道。
+     */
     @Override
     protected void initComponent() {
         super.initComponent();
@@ -80,8 +127,19 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         anim.register("clear", 150, Easing::easeInOut);
     }
 
+    /**
+     * 以文本模式构造输入框。
+     *
+     * @param placeholder 占位提示文字
+     */
     public AstInput(String placeholder) { this(placeholder, TEXT); }
 
+    /**
+     * 构造输入框，指定模式。
+     *
+     * @param placeholder 占位提示文字
+     * @param type        输入模式：{@link #TEXT} 或 {@link #PASSWORD}
+     */
     public AstInput(String placeholder, int type) {
         this.placeholder = placeholder;
         this.password = (type == PASSWORD);
@@ -173,7 +231,9 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         relayoutEast();
     }
 
-    /** 尺寸档位（对齐 Element UI）：高度 40/32/28，档位联动字体、内边距与清空按钮尺寸。 */
+    /** 尺寸档位（对齐 Element UI）：高度 40/32/28，档位联动字体、内边距与清空按钮尺寸。
+     * @param tier 尺寸档位；不在 {@code SIZE_SMALL}~{@code SIZE_LARGE} 范围时抛出异常
+     */
     public void setSize(int tier) {
         if (tier < SIZE_LARGE || tier > SIZE_SMALL)
             throw new IllegalArgumentException("invalid size tier: " + tier);
@@ -197,7 +257,9 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         return d;
     }
 
-    /** 前缀图标（AstIcon 常量）。静态装饰，不可点。 */
+    /** 前缀图标（AstIcon 常量）。静态装饰，不可点。
+     * @param iconType AstIcon 类型常量
+     */
     public void setPrefixIcon(int iconType) {
         ensureWest();
         if (prefixIcon != null) west.remove(prefixIcon);
@@ -206,7 +268,9 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         relayoutWest();
     }
 
-    /** 后缀图标（AstIcon 常量），显示在复合元素/清空按钮左侧。 */
+    /** 后缀图标（AstIcon 常量），显示在复合元素/清空按钮左侧。
+     * @param iconType AstIcon 类型常量
+     */
     public void setSuffixIcon(int iconType) {
         if (suffixIcon != null) east.remove(suffixIcon);
         suffixIcon = new AstIcon(iconType, ICON_COLOR, 16);
@@ -214,7 +278,9 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         relayoutEast();
     }
 
-    /** 复合型输入框：前缀元素（标签或按钮），置于边框内左侧。与 `setPrefixIcon` 可并存。 */
+    /** 复合型输入框：前缀元素（标签或按钮），置于边框内左侧。与 `setPrefixIcon` 可并存。
+     * @param c 前缀元素（标签或按钮），置于边框内左侧
+     */
     public void setPrefixComponent(JComponent c) {
         ensureWest();
         this.prefixComp = c;
@@ -222,7 +288,9 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         revalidate(); repaint();
     }
 
-    /** 复合型输入框：后缀元素（标签或按钮），置于边框内右侧、清空按钮之前。 */
+    /** 复合型输入框：后缀元素（标签或按钮），置于边框内右侧、清空按钮之前。
+     * @param c 后缀元素（标签或按钮），置于边框内右侧、清空按钮之前
+     */
     public void setSuffixComponent(JComponent c) {
         this.suffixComp = c;
         relayoutEast();
@@ -263,7 +331,9 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
 
     // ===================== 输入建议 =====================
 
-    /** 设置输入建议候选项（自动去重，null 单项忽略）。 */
+    /** 设置输入建议候选项（自动去重，null 单项忽略）。
+     * @param items 输入建议候选项，可为 null 或空
+     */
     public void setSuggestions(String... items) {
         suggestions.clear();
         if (items != null) for (String s : items) if (s != null && !suggestions.contains(s)) suggestions.add(s);
@@ -272,12 +342,16 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         else refreshSuggestions();
     }
 
-    /** 设置输入建议候选项（List 形式）。 */
+    /** 设置输入建议候选项（List 形式）。
+     * @param items 输入建议候选项列表，可为 null
+     */
     public void setSuggestions(List<String> items) {
         setSuggestions(items == null ? new String[0] : items.toArray(new String[0]));
     }
 
-    /** 激活（聚焦）即列出全部建议；否则仅在输入后按内容匹配。默认 false（输入后匹配）。 */
+    /** 激活（聚焦）即列出全部建议；否则仅在输入后按内容匹配。默认 false（输入后匹配）。
+     * @param b 是否激活（聚焦）即列出全部建议
+     */
     public void setShowSuggestionsOnFocus(boolean b) {
         this.showSuggestionsOnFocus = b;
         if (b) refreshSuggestions();
@@ -439,7 +513,9 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
 
     // ===================== 最大长度限制 + 字数统计 =====================
 
-    /** 设置最大输入长度（0 表示不限）。设置后尾部展示「当前/最大」字数统计。 */
+    /** 设置最大输入长度（0 表示不限）。设置后尾部展示「当前/最大」字数统计。
+     * @param max 最大输入长度，0 表示不限
+     */
     public void setMaxLength(int max) {
         this.maxLength = max;
         counterVisible = max > 0;
@@ -562,18 +638,55 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         g2.dispose();
     }
 
+    /**
+     * 获取当前输入文本。密码模式下返回明文。
+     *
+     * @return 输入框中的文本
+     */
     public String getText() {
         return password ? new String(((JPasswordField) field).getPassword()) : field.getText();
     }
 
-    /** 列数（透传给内嵌文本框，决定首选宽度；高度由尺寸档位决定）。 */
+    /**
+     * 设置列数（透传给内嵌文本框，决定首选宽度；高度由尺寸档位决定）。
+     *
+     * @param columns 列数
+     */
     public void setColumns(int columns) { field.setColumns(columns); revalidate(); }
+
+    /**
+     * 设置输入框文本。
+     *
+     * @param t 要设置的文本
+     */
     public void setText(String t) { field.setText(t); }
 
+    /**
+     * 获取表单值（等同于 {@link #getText()}）。
+     *
+     * @return 当前输入文本
+     */
     @Override public String getFormValue() { return getText(); }
+
+    /**
+     * 设置表单值（等同于 {@link #setText(String)}，null 视为空串）。
+     *
+     * @param v 要设置的值
+     */
     @Override public void setFormValue(String v) { setText(v == null ? "" : v); }
+
+    /**
+     * 设置校验无效状态，无效时边框变为危险色。
+     *
+     * @param inv true 表示校验不通过
+     */
     @Override public void setInvalid(boolean inv) { this.invalid = inv; repaint(); }
 
+    /**
+     * 设置启用/禁用状态。禁用时文本框和清空按钮均不可交互。
+     *
+     * @param enabled true 启用，false 禁用
+     */
     @Override
     public void setEnabled(boolean enabled) {
         super.setEnabled(enabled);
@@ -778,6 +891,12 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         return n;
     }
 
+    /**
+     * 自检入口：验证尺寸档位、密码模式、清空按钮、前后缀图标/元素、
+     * 最大长度限制、输入建议、表单值契约及对比度。
+     *
+     * @param args 命令行参数（未使用）
+     */
     public static void main(String[] args) {
         new AstInput("test").selfCheck();
     }

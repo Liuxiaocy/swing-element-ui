@@ -9,21 +9,64 @@ import java.awt.geom.Path2D;
 import java.awt.geom.Rectangle2D;
 import java.awt.geom.RoundRectangle2D;
 
+/**
+ * 复选框组件 — 支持默认勾选框和按钮样式两种模式。
+ *
+ * <p>提供标准的复选框功能，支持勾选/取消勾选、悬停动画、选中动画。
+ * 还支持按钮样式（el-checkbox-button 风格），渲染为直角分段按钮。</p>
+ *
+ * <h3>用法示例：</h3>
+ * <pre>{@code
+ * // 默认勾选框
+ * AstCheckbox checkbox = new AstCheckbox("同意协议");
+ * checkbox.setSelected(true);
+ *
+ * // 按钮样式
+ * AstCheckbox btnCheckbox = new AstCheckbox("选项A");
+ * btnCheckbox.setButtonStyle(true);
+ * }</pre>
+ *
+ * <h3>设计要点：</h3>
+ * <ul>
+ *   <li>默认模式：16×16 勾选框 + 标签文字，选中时主色填充 + 白色对勾动画</li>
+ *   <li>按钮模式：直角矩形按钮，选中=主色填充+白字，未选中=浅底+常规文字</li>
+ *   <li>支持禁用状态，禁用时显示静音灰</li>
+ *   <li>填充和对勾动画均为 200ms easeInOut/easeOut</li>
+ * </ul>
+ *
+ * @author swelement
+ * @version 1.0
+ * @see AstInteractiveComponent
+ */
 public class AstCheckbox extends AstInteractiveComponent {
+    /** 复选框标签文本 */
     private final String text;
-    /** 按钮样式开关：true 时渲染为直角分段按钮（选中=主色填充+白字），false 为默认勾选框。 */
+
+    /** 按钮样式开关：true 时渲染为直角分段按钮（选中=主色填充+白字），false 为默认勾选框 */
     private boolean buttonStyle = false;
 
+    /**
+     * 创建复选框组件。
+     *
+     * @param text 标签文本
+     */
     public AstCheckbox(String text) {
         super();
         this.text = text;
     }
 
+    /**
+     * 获取标签文本。
+     *
+     * @return 标签文本
+     */
     public String getText() { return text; }
 
     /**
-     * 设置按钮样式（el-checkbox-button 风格）：直角分段按钮，选中=主色填充+白字，
-     * 未选中=浅底+常规文字，相邻并排时形成 segmented 外观。按钮态不绘制勾选框/对勾。
+     * 设置按钮样式（el-checkbox-button 风格）。
+     *
+     * <p>直角分段按钮，选中=主色填充+白字，未选中=浅底+常规文字，
+     * 相邻并排时形成 segmented 外观。按钮态不绘制勾选框/对勾。</p>
      *
      * @param on true 启用按钮样式，false 恢复默认勾选框
      */
@@ -34,9 +77,18 @@ public class AstCheckbox extends AstInteractiveComponent {
         repaint();
     }
 
-    /** @return 是否处于按钮样式。 */
+    /**
+     * 判断是否处于按钮样式。
+     *
+     * @return 如果处于按钮样式则返回 true
+     */
     public boolean isButtonStyle() { return buttonStyle; }
 
+    /**
+     * 初始化组件，注册填充和对勾动画。
+     *
+     * <p>注册 200ms 的 fill 动画用于背景色过渡，200ms 的 check 动画用于对勾显示。</p>
+     */
     @Override
     protected void initComponent() {
         super.initComponent();
@@ -44,12 +96,26 @@ public class AstCheckbox extends AstInteractiveComponent {
         anim.register("check", 200, Easing::easeOut);
     }
 
+    /**
+     * 选中状态变更回调。
+     *
+     * <p>触发填充和对勾动画，实现平滑的选中/取消选中视觉效果。</p>
+     *
+     * @param selected 新的选中状态
+     */
     @Override
     protected void onSelectedChanged(boolean selected) {
         anim.go("fill", anim.getProgress("fill"), selected ? 1f : 0f);
         anim.go("check", anim.getProgress("check"), selected ? 1f : 0f);
     }
 
+    /**
+     * 绘制复选框组件。
+     *
+     * <p>根据当前样式（默认或按钮样式）选择相应的绘制方法。</p>
+     *
+     * @param g 图形上下文
+     */
     @Override
     protected void paintComponent(Graphics g) {
         if (buttonStyle) { paintButtonStyle(g); return; }
@@ -92,9 +158,11 @@ public class AstCheckbox extends AstInteractiveComponent {
     }
 
     /**
-     * 按钮样式绘制：直角矩形，1px 边框；选中=主色填充+白字，未选中=浅底+常规文字；
-     * 禁用=静音灰（WCAG 豁免）。背景随 fill 动画在浅底↔主色间平滑过渡（复用现有 fill 通道）。
-     * 不绘制勾选框/对勾——整个按钮即为选中指示器。
+     * 绘制按钮样式复选框。
+     *
+     * <p>直角矩形，1px 边框；选中=主色填充+白字，未选中=浅底+常规文字；
+     * 禁用=静音灰（WCAG 豁免）。背景随 fill 动画在浅底↔主色间平滑过渡。
+     * 不绘制勾选框/对勾——整个按钮即为选中指示器。</p>
      */
     private void paintButtonStyle(Graphics g) {
         Graphics2D g2 = createGraphics(g);
@@ -135,6 +203,14 @@ public class AstCheckbox extends AstInteractiveComponent {
         g2.dispose();
     }
 
+    /**
+     * 获取组件的首选大小。
+     *
+     * <p>默认模式：高度 28，宽度为勾选框 + 间距 + 文字宽度 + 间距。
+     * 按钮模式：高度 32，宽度为文字宽度 + 40（左右各 20 像素内边距）。</p>
+     *
+     * @return 首选尺寸
+     */
     @Override
     public Dimension getPreferredSize() {
         FontMetrics fm = getFontMetrics(theme().getFontBase());
@@ -148,6 +224,12 @@ public class AstCheckbox extends AstInteractiveComponent {
         return new Dimension(w, h);
     }
 
+    /**
+     * 自检方法，验证组件功能正确性。
+     *
+     * <p>执行一系列断言测试，包括选中状态切换、按钮样式切换、尺寸验证、
+     * 对比度断言、离屏绘制校验等。</p>
+     */
     @Override
     protected void selfCheck() {
         AstCheckbox c = new AstCheckbox("选项");
@@ -209,6 +291,11 @@ public class AstCheckbox extends AstInteractiveComponent {
         System.out.println("AstCheckbox self-check OK");
     }
 
+    /**
+     * 程序入口，执行自检。
+     *
+     * @param args 命令行参数
+     */
     public static void main(String[] args) {
         new AstCheckbox("test").selfCheck();
     }

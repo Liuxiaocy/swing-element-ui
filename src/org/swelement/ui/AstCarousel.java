@@ -11,40 +11,85 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Carousel 走马灯 — 横向滑动展示多张幻灯片，支持前后切换、指示点、自动播放。
+ * 走马灯组件 — 横向滑动展示多张幻灯片，支持前后切换、指示点、自动播放。
  *
- * 用法：
- *   List<AstCarousel.SlidePainter> slides = new ArrayList<>();
- *   slides.add((g, w, h) -> {
- *       g.setColor(ThemeManager.getCurrent().getPrimary()); g.fillRect(0, 0, w, h);
- *       g.setColor(Color.WHITE); g.setFont(ThemeManager.getCurrent().getFontBase().deriveFont(Font.BOLD, 28f));
- *       FontMetrics fm = g.getFontMetrics();
- *       String s = "第一张"; g.drawString(s, (w - fm.stringWidth(s)) / 2, (h - fm.getHeight()) / 2 + fm.getAscent());
- *   });
- *   AstCarousel c = new AstCarousel(slides);
- *   c.setAutoplay(true); // 3s 自动切换
- *   frame.add(c);
+ * <p>提供流畅的幻灯片切换体验，支持鼠标悬停暂停自动播放、左右箭头导航、
+ * 底部指示点显示当前页码。</p>
  *
- * 设计：
- *  - 容器：固定高度（默认 220），内部自绘所有 slides，通过 translateX 偏移当前可见区。
- *  - 切换动画：Animator 300ms easeInOut，从当前 offset 滑到目标 offset。
- *  - 左右箭头：hover 时显示半透明圆形按钮（‹/›），点击切换。
- *  - 指示点：底部居中，当前页 PRIMARY 长椭圆，其余 BORDER_BASE 圆点。
- *  - 自动播放：3 秒间隔切换到下一张，循环；鼠标 hover 容器时暂停。
- *  - 对比度：箭头/指示点断言；幻灯片内容由调用方在 SlidePainter 中保证对比度。
+ * <h3>用法示例：</h3>
+ * <pre>{@code
+ * List<AstCarousel.SlidePainter> slides = new ArrayList<>();
+ * slides.add((g, w, h) -> {
+ *     g.setColor(ThemeManager.getCurrent().getPrimary());
+ *     g.fillRect(0, 0, w, h);
+ *     g.setColor(Color.WHITE);
+ *     g.setFont(ThemeManager.getCurrent().getFontBase().deriveFont(Font.BOLD, 28f));
+ *     FontMetrics fm = g.getFontMetrics();
+ *     String s = "第一张";
+ *     g.drawString(s, (w - fm.stringWidth(s)) / 2, (h - fm.getHeight()) / 2 + fm.getAscent());
+ * });
+ * AstCarousel c = new AstCarousel(slides);
+ * c.setAutoplay(true); // 3 秒自动切换
+ * frame.add(c);
+ * }</pre>
+ *
+ * <h3>设计要点：</h3>
+ * <ul>
+ *   <li>容器：固定高度（默认 220），内部自绘所有 slides，通过 translateX 偏移当前可见区</li>
+ *   <li>切换动画：Animator 300ms easeInOut，从当前 offset 滑到目标 offset</li>
+ *   <li>左右箭头：hover 时显示半透明圆形按钮（‹/›），点击切换</li>
+ *   <li>指示点：底部居中，当前页 PRIMARY 长椭圆，其余 BORDER_BASE 圆点</li>
+ *   <li>自动播放：3 秒间隔切换到下一张，循环；鼠标 hover 容器时暂停</li>
+ *   <li>对比度：箭头/指示点断言；幻灯片内容由调用方在 SlidePainter 中保证对比度</li>
+ * </ul>
+ *
+ * @author swelement
+ * @version 1.0
+ * @see AstInteractiveComponent
  */
 public class AstCarousel extends AstInteractiveComponent {
-    /** 幻灯片绘制器：在给定 Graphics2D 上绘制 (w,h) 区域的内容。 */
-    public interface SlidePainter { void paint(Graphics2D g, int w, int h); }
+    /**
+     * 幻灯片绘制器接口。
+     *
+     * <p>调用方实现此接口来绘制幻灯片内容。绘制区域为 (w,h) 大小的矩形。</p>
+     */
+    public interface SlidePainter {
+        /**
+         * 绘制幻灯片内容。
+         *
+         * @param g 图形上下文
+         * @param w 绘制区域宽度
+         * @param h 绘制区域高度
+         */
+        void paint(Graphics2D g, int w, int h);
+    }
 
+    /** 幻灯片列表 */
     private final List<SlidePainter> slides;
+
+    /** 当前显示的幻灯片索引 */
     private int current = 0;
+
+    /** 是否启用自动播放 */
     private boolean autoplay = false;
+
+    /** 鼠标悬停时是否暂停自动播放 */
     private boolean hoverPaused = false;
+
+    /** 自动播放定时器 */
     private Timer autoTimer;
+
+    /** 走马灯默认高度（220 像素） */
     private static final int HEIGHT = 220;
+
+    /** 自动播放间隔（3000 毫秒） */
     private static final long AUTO_INTERVAL = 3000;
 
+    /**
+     * 初始化组件，注册滑动和箭头动画。
+     *
+     * <p>注册 300ms 的 slide 动画用于幻灯片切换，180ms 的 arrow 动画用于箭头显示/隐藏。</p>
+     */
     @Override
     protected void initComponent() {
         super.initComponent();
@@ -52,6 +97,12 @@ public class AstCarousel extends AstInteractiveComponent {
         anim.register("arrow", 180, Easing::easeInOut);
     }
 
+    /**
+     * 创建走马灯组件。
+     *
+     * @param slides 幻灯片列表，不能为 null 或空，且不能包含 null 元素
+     * @throws IllegalArgumentException 如果 slides 为 null、为空或包含 null 元素
+     */
     public AstCarousel(List<SlidePainter> slides) {
         if (slides == null) throw new IllegalArgumentException("slides must not be null");
         if (slides.isEmpty()) throw new IllegalArgumentException("slides must not be empty");
@@ -68,16 +119,40 @@ public class AstCarousel extends AstInteractiveComponent {
         });
     }
 
+    /**
+     * 设置是否启用自动播放。
+     *
+     * @param on 如果为 true 则启用自动播放，否则禁用
+     */
     public void setAutoplay(boolean on) {
         this.autoplay = on;
         if (on) startAutoplay(); else stopAutoplay();
     }
 
+    /**
+     * 判断是否启用自动播放。
+     *
+     * @return 如果启用自动播放则返回 true
+     */
     public boolean isAutoplay() { return autoplay; }
 
+
+    /**
+     * 切换到下一张幻灯片（循环播放）。
+     */
     public void next() { goTo((current + 1) % slides.size()); }
+
+    /**
+     * 切换到上一张幻灯片（循环播放）。
+     */
     public void prev() { goTo((current - 1 + slides.size()) % slides.size()); }
 
+    /**
+     * 切换到指定索引的幻灯片。
+     *
+     * @param idx 目标幻灯片索引（0-based）
+     * @throws IndexOutOfBoundsException 如果索引超出范围
+     */
     public void goTo(int idx) {
         if (idx < 0 || idx >= slides.size()) throw new IndexOutOfBoundsException("slide index out of range: " + idx);
         int old = current;
@@ -88,9 +163,23 @@ public class AstCarousel extends AstInteractiveComponent {
         anim.go("slide", from, to);
     }
 
+    /**
+     * 获取当前显示的幻灯片索引。
+     *
+     * @return 当前索引（0-based）
+     */
     public int getCurrent() { return current; }
+
+    /**
+     * 获取幻灯片总数。
+     *
+     * @return 幻灯片数量
+     */
     public int getSlideCount() { return slides.size(); }
 
+    /**
+     * 启动自动播放定时器。
+     */
     private void startAutoplay() {
         stopAutoplay();
         autoTimer = new Timer((int) AUTO_INTERVAL, new java.awt.event.ActionListener() {
@@ -101,14 +190,35 @@ public class AstCarousel extends AstInteractiveComponent {
         autoTimer.start();
     }
 
+    /**
+     * 停止自动播放定时器。
+     */
     private void stopAutoplay() {
         if (autoTimer != null) { autoTimer.stop(); autoTimer = null; }
     }
 
+    /**
+     * 获取组件的首选大小。
+     *
+     * @return 首选尺寸（480×220 像素）
+     */
     @Override public Dimension getPreferredSize() { return new Dimension(480, HEIGHT); }
+
+    /**
+     * 获取组件的最小大小。
+     *
+     * @return 最小尺寸（280×220 像素）
+     */
     @Override public Dimension getMinimumSize() { return new Dimension(280, HEIGHT); }
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
+    /**
+     * 绘制走马灯组件。
+     *
+     * <p>绘制所有幻灯片（通过偏移量显示当前页）、左右箭头（悬停时显示）和底部指示点。</p>
+     *
+     * @param g 图形上下文
+     */
     @Override protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
         int w = getWidth(), h = getHeight();
@@ -152,12 +262,27 @@ public class AstCarousel extends AstInteractiveComponent {
     }
 
     /**
-     * 走马灯不是切换型控件：selected 状态对走马灯无意义。
-     * 覆写为 false，避免激活时翻转一个无人消费的状态字段。
+     * 判断是否为切换模式。
+     *
+     * <p>走马灯不是切换型控件：selected 状态对走马灯无意义。
+     * 覆写为 false，避免激活时翻转一个无人消费的状态字段。</p>
+     *
+     * @return 始终返回 false
      */
     @Override
     protected boolean isToggleMode() { return false; }
 
+    /**
+     * 绘制导航箭头按钮。
+     *
+     * @param g2    图形上下文
+     * @param x     按钮 x 坐标
+     * @param y     按钮 y 坐标
+     * @param w     按钮宽度
+     * @param h     按钮高度
+     * @param s     箭头符号（"‹" 或 "›"）
+     * @param alpha 透明度（0-255）
+     */
     private void drawArrow(Graphics2D g2, int x, int y, int w, int h, String s, int alpha) {
         Color bg = new Color(0x30, 0x31, 0x33, alpha);
         g2.setColor(bg);
@@ -170,10 +295,23 @@ public class AstCarousel extends AstInteractiveComponent {
         g2.drawString(s, tx, ty);
     }
 
+    /**
+     * 判断指定坐标是否在组件范围内。
+     *
+     * @param x x 坐标
+     * @param y y 坐标
+     * @return 如果坐标在组件内则返回 true
+     */
     @Override public boolean contains(int x, int y) {
         return x >= 0 && x < getWidth() && y >= 0 && y < getHeight();
     }
 
+    /**
+     * 自检方法，验证组件功能正确性。
+     *
+     * <p>执行一系列断言测试，包括参数验证、幻灯片切换、自动播放开关、
+     * 离屏绘制校验等。</p>
+     */
     @Override
     protected void selfCheck() {
         boolean threw = false;
@@ -236,6 +374,12 @@ public class AstCarousel extends AstInteractiveComponent {
         System.out.println("AstCarousel self-check OK");
     }
 
+    /**
+     * 创建测试用幻灯片列表。
+     *
+     * @param n 幻灯片数量
+     * @return 包含指定数量幻灯片的列表
+     */
     private static List<SlidePainter> makeSlides(int n) {
         final Color[] colors = { ThemeManager.getCurrent().getPrimary(), ThemeManager.getCurrent().getSuccess(), ThemeManager.getCurrent().getWarning(), ThemeManager.getCurrent().getDanger(), ThemeManager.getCurrent().getInfo() };
         List<SlidePainter> out = new ArrayList<SlidePainter>();
@@ -257,6 +401,11 @@ public class AstCarousel extends AstInteractiveComponent {
         }
         return out;
     }
+    /**
+     * 程序入口，执行自检。
+     *
+     * @param args 命令行参数
+     */
     public static void main(String[] args) {
         List<SlidePainter> slides = new ArrayList<SlidePainter>();
         slides.add(new SlidePainter() { public void paint(Graphics2D g, int w, int h) {} });

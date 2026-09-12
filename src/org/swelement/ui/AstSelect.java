@@ -18,15 +18,61 @@ import java.awt.geom.RoundRectangle2D;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * 下拉选择组件 — Element UI Select 的 Java Swing 实现。
+ * <p>
+ * 支持单选/多选模式、可筛选（filterable）、下拉弹层动画、尺寸档位联动。
+ * 多选时已选项以 AstTag 标签展示，支持关闭单个标签和溢出折叠（+N）。
+ * 可清空：hover 时淡入手绘 ×，点击清空选择。
+ * </p>
+ *
+ * <p>用法示例：</p>
+ * <pre>{@code
+ * // 单选
+ * AstSelect select = new AstSelect(new String[]{"北京", "上海", "广州"});
+ * select.setSelectedValue("上海");
+ *
+ * // 多选 + 可筛选
+ * AstSelect multi = new AstSelect(true, true);
+ * multi.addOption(new AstSelect.Option("选项A", "a"));
+ * multi.addOption(new AstSelect.Option("选项B", "b"));
+ * }</pre>
+ *
+ * <p>设计要点：</p>
+ * <ul>
+ *   <li>继承 AstAbstractComponent，实现 FormValueProvider/FormInvalidMarker 表单接口</li>
+ *   <li>多选标签单行垂直居中布局（{@link TagsLayout}），宽度不足时折叠为 "+N"</li>
+ *   <li>高度恒定（不随选择变化），避免弹层因宿主 resize 自行关闭</li>
+ *   <li>尺寸档位：SIZE_LARGE(40) / SIZE_DEFAULT(32) / SIZE_SMALL(28)</li>
+ *   <li>焦点管理：失焦/点外部/Esc 收起弹层</li>
+ * </ul>
+ */
 public class AstSelect extends AstAbstractComponent implements FormValueProvider, FormInvalidMarker {
+    /**
+     * 下拉选项数据模型。
+     */
     public static class Option {
         public final String label;
         public final Object value;
         public final String group;
         public final boolean disabled;
 
+        /**
+         * 创建简单选项（无分组，默认启用）。
+         *
+         * @param label 显示文本
+         * @param value 选项值
+         */
         public Option(String label, Object value) { this(label, value, null, false); }
 
+        /**
+         * 创建完整选项。
+         *
+         * @param label    显示文本
+         * @param value    选项值
+         * @param group    分组名称，null 表示不分组
+         * @param disabled 是否禁用
+         */
         public Option(String label, Object value, String group, boolean disabled) {
             this.label = label;
             this.value = value;
@@ -57,7 +103,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     private static final int FIELD_MIN_W = 80;
     /** 多选 + 可筛选时，承载「标签 + 输入框」的那一行（否则为 null）。 */
     private JPanel tagRow;
-    /** 因宽度不足被折叠的标签数；> 0 时末尾显示 “+N” 指示标签。 */
+    /** 因宽度不足被折叠的标签数；&gt; 0 时末尾显示 “+N” 指示标签。 */
     private int hiddenTags = 0;
     /** 上次据以计算可见标签数的宽度（宽度变化时重算）。 */
     private int laidOutW = -1;
@@ -76,6 +122,9 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     private static final int TAG_TYPE = AstTag.INFO, TAG_EFFECT = AstTag.EFFECT_LIGHT;
     private int tier = SIZE_DEFAULT;
 
+    /**
+     * 初始化组件：注册箭头旋转和清空按钮动画通道。
+     */
     @Override
     protected void initComponent() {
         super.initComponent();
@@ -83,6 +132,12 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         anim.register("clear", 150, Easing::easeInOut);
     }
 
+    /**
+     * 创建下拉选择组件。
+     *
+     * @param multiple   是否多选模式
+     * @param filterable 是否支持筛选（输入框过滤选项）
+     */
     public AstSelect(boolean multiple, boolean filterable) {
         this.multiple = multiple;
         this.filterable = filterable;
@@ -178,7 +233,11 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         });
     }
 
-    /** 尺寸档位（对齐 Element UI）：高度 40/32/28，档位联动字体与清空按钮尺寸。 */
+    /**
+     * 设置尺寸档位（对齐 Element UI）：高度 40/32/28，档位联动字体与清空按钮尺寸。
+     *
+     * @param t 尺寸档位（large / default / small）
+     */
     public void setSize(int t) {
         if (t < SIZE_LARGE || t > SIZE_SMALL) throw new IllegalArgumentException("invalid size tier: " + t);
         this.tier = t;
@@ -187,6 +246,9 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         repaint();
     }
 
+    /**
+     * 应用当前尺寸档位：设置字体大小和标签尺寸。
+     */
     private void applyTier() {
         if (display != null) display.setFont(theme().getFontBase().deriveFont(TIER_FONT[tier]));
         if (field != null) field.setFont(theme().getFontBase().deriveFont(TIER_FONT[tier]));
@@ -248,13 +310,21 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         tagsPanel.doLayout();
     }
 
-    /** Convenience constructor: single-select non-filterable with given labels (value = label). */
+    /**
+     * 便捷构造：单选、不可筛选、以标签文本为选项值。
+     *
+     * @param labels 标签数组
+     */
     public AstSelect(String[] labels) {
         this(false, false);
         for (String s : labels) addOption(new Option(s, s));
     }
 
-    /** AstSelect a single option by its value (Object.equals). For single-select mode. */
+    /**
+     * 按值选中选项（Object.equals），适用于单选模式。
+     *
+     * @param value 要选中的值
+     */
     public void setSelectedValue(Object value) {
         selected.clear();
         if (value != null) {
@@ -265,29 +335,54 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         updateDisplay();
     }
 
-    /** Returns the first selected option's value (for single-select mode), or null. */
+    /**
+     * 获取当前选中项的值（单选模式返回第一个选中项的值）。
+     *
+     * @return 选中值，无选中时返回 null
+     */
     public Object getSelectedValue() {
         return selected.isEmpty() ? null : selected.get(0).value;
     }
 
-    /** AstSelect option by index. */
+    /**
+     * 按索引选中选项。
+     *
+     * @param i 选项索引
+     */
     public void setSelectedIndex(int i) {
         selected.clear();
         if (i >= 0 && i < options.size()) selected.add(options.get(i));
         updateDisplay();
     }
 
+    /**
+     * @return 当前选中项的索引，无选中时返回 -1
+     */
     public int getSelectedIndex() {
         if (selected.isEmpty()) return -1;
         return options.indexOf(selected.get(0));
     }
 
+    /**
+     * 添加一个选项。
+     *
+     * @param o 选项
+     */
     public void addOption(Option o) { options.add(o); }
 
+    /**
+     * @return 当前已选选项列表的副本
+     */
     public List<Option> getSelected() { return new ArrayList<>(selected); }
 
+    /**
+     * 清除所有选中项。
+     */
     public void clearSelection() { selected.clear(); updateDisplay(); }
 
+    /**
+     * @return 所有选项列表的副本
+     */
     public List<Option> getOptions() { return new ArrayList<>(options); }
 
     @Override public String getFormValue() {
@@ -326,11 +421,21 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         return out;
     }
 
+    /**
+     * 判断标签是否匹配筛选条件（忽略大小写）。
+     *
+     * @param label  选项标签
+     * @param filter 筛选关键词
+     * @return 是否匹配
+     */
     static boolean matches(String label, String filter) {
         return label.toLowerCase().contains(filter.toLowerCase());
     }
 
     /** 清空单选选择（对应手绘 × 的点击行为，含下拉重建与重绘）。 */
+    /**
+     * 清空单选选择（对应手绘 × 的点击行为）。
+     */
     private void clearOnClick() {
         if (multiple) return;
         selected.clear();
@@ -340,6 +445,13 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     }
 
     /** 命中测试：给定组件坐标，是否落在可清空 ×（区分于展开箭头）区域内。 */
+    /**
+     * 命中测试：给定组件坐标，是否落在可清空 × 区域内。
+     *
+     * @param x 组件 x 坐标
+     * @param y 组件 y 坐标
+     * @return 是否命中清空按钮
+     */
     private boolean isClearHit(int x, int y) {
         if (multiple || selected.isEmpty() || !isEnabled()) return false;
         if (anim.getProgress("clear") < 0.5f) return false;
@@ -348,6 +460,12 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     }
 
     /** 统一的按下处理：命中 × 则清空，否则展开下拉。 */
+    /**
+     * 统一的按下处理：命中 × 则清空，否则展开下拉。
+     *
+     * @param x 组件 x 坐标
+     * @param y 组件 y 坐标
+     */
     private void handlePress(int x, int y) {
         if (!isEnabled()) return;
         if (isClearHit(x, y)) clearOnClick();
@@ -355,6 +473,11 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     }
 
     /** 给指定子区域安装统一按下监听：坐标转换到 AstSelect 后再走 handlePress。 */
+    /**
+     * 给指定子区域安装统一按下监听：坐标转换到 AstSelect 后再走 handlePress。
+     *
+     * @param c 要安装监听的组件
+     */
     private void installPress(Component c) {
         c.addMouseListener(new MouseAdapter() {
             public void mousePressed(MouseEvent e) {
@@ -365,11 +488,17 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         });
     }
 
+    /**
+     * 更新清空按钮（手绘 ×）的淡入动画进度。
+     */
     private void updateClear() {
         float target = (!multiple && !selected.isEmpty() && hovering && isEnabled()) ? 1f : 0f;
         anim.get("clear").go(anim.getProgress("clear"), target, this::repaint);
     }
 
+    /**
+     * 切换下拉弹层显示/隐藏状态。
+     */
     private void togglePopup() {
         if (popupShown) hidePopup();
         else showPopup();
@@ -389,6 +518,9 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         repaint();
     }
 
+    /**
+     * 展开下拉弹层：重建选项列表，播放箭头动画。
+     */
     private void showPopup() {
         rebuildList(filterable ? field.getText() : null);
         popup.getContent().setPreferredSize(new Dimension(Math.max(180, getWidth()),
@@ -427,11 +559,23 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     }
 
     /** 沿父链判断 c 是否在 root 之内（含 c == root）。 */
+    /**
+     * 沿父链判断组件 c 是否在 root 之内（含 c == root）。
+     *
+     * @param c    要判断的组件
+     * @param root 根组件
+     * @return 是否在 root 之内
+     */
     private static boolean isWithin(Component c, Component root) {
         for (Component p = c; p != null; p = p.getParent()) if (p == root) return true;
         return false;
     }
 
+    /**
+     * 重建选项列表：按筛选条件过滤，支持分组标题，无匹配时显示"无匹配数据"。
+     *
+     * @param filter 筛选关键词，null 或空表示不过滤
+     */
     private void rebuildList(String filter) {
         optionList.removeAll();
         String lastGroup = null;
@@ -459,6 +603,9 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     }
 
     /** 给选项列表限高：超过 {@link #MAX_VISIBLE_ROWS} 行就交给滚动条，弹层不再无限长高。 */
+    /**
+     * 给选项列表限高：超过 MAX_VISIBLE_ROWS 行就交给滚动条。
+     */
     private void capOptionListHeight() {
         int total = 0;
         for (Component c : optionList.getComponents()) total += c.getPreferredSize().height;
@@ -466,6 +613,11 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         optionList.setPreferredSize(new Dimension(Math.max(180, getWidth()), Math.min(total, cap)));
     }
 
+    /**
+     * 选择一个选项：多选切换选中/取消，单选直接选中并收起弹层。
+     *
+     * @param o 要选择的选项
+     */
     private void choose(Option o) {
         if (multiple) {
             if (selected.contains(o)) selected.remove(o);
@@ -517,6 +669,11 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     }
 
     /** 标签区可用宽度（未布局时退回默认宽度）。 */
+    /**
+     * 计算标签区可用宽度（扣除内边距、箭头区域和筛选输入框宽度）。
+     *
+     * @return 可用宽度（像素）
+     */
     private int tagsAvailWidth() {
         int w = getWidth() > 0 ? getWidth() : 220;
         int avail = w - TAGS_PAD_L - TAGS_PAD_R - TAGS_RESERVED_R;
@@ -550,6 +707,15 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
      *       {@link #handlePress} → 展开下拉。</li>
      * </ul>
      */
+    /**
+     * 构造多选已选项的标签（AstTag 可关闭）。
+     * <p>
+     * 点击 × → 移除该项；点击标签主体 → 事件上溯到 tagsPanel → 展开下拉。
+     * </p>
+     *
+     * @param o 要展示的选项
+     * @return 可关闭的标签组件
+     */
     private AstTag createTag(Option o) {
         AstTag tag = new AstTag(o.label, TAG_TYPE, true);
         tag.setEffect(TAG_EFFECT);
@@ -576,6 +742,12 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
      *       （即用户反馈的「标签没居中放在多选框里」）。</li>
      * </ol>
      * 这里改为不换行 + 垂直居中；放不下的由 {@link AstSelect#updateDisplay()} 折叠成 “+N”。
+     */
+    /**
+     * 多选标签区布局管理器：从左往右单行排布、垂直居中。
+     * <p>
+     * 不换行，宽度不足时由 {@link AstSelect#updateDisplay()} 折叠为 "+N"。
+     * </p>
      */
     private static class TagsLayout implements LayoutManager {
         @Override public void addLayoutComponent(String name, Component comp) { }
@@ -612,6 +784,11 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         }
     }
 
+    /**
+     * 绘制选择框：圆角边框 + 箭头/清空 ×（根据动画进度切换）。
+     *
+     * @param g 图形上下文
+     */
     @Override
     protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
@@ -651,6 +828,9 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         g2.dispose();
     }
 
+    /**
+     * 下拉选项行组件：支持 hover 高亮、选中态、禁用态。
+     */
     private class OptionRow extends AstInteractiveComponent {
         private final Option option;
 
@@ -691,6 +871,9 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         }
     }
 
+    /**
+     * 自检：验证筛选匹配、对比度、可清空、表单值、多选标签、尺寸档位、溢出折叠等。
+     */
     @Override
     protected void selfCheck() {
         assert matches("Apple", "app");
@@ -927,7 +1110,11 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         System.out.println("AstSelect self-check OK");
     }
 
-    /** 测试辅助：在手绘 × 命中区域派发按下事件（等价于点击清空）。 */
+    /**
+     * 测试辅助：在手绘 × 命中区域派发按下事件（等价于点击清空）。
+     *
+     * @param sel 要测试的选择器
+     */
     private static void clearBtnClickForTest(AstSelect sel) {
         sel.handlePress(sel.getWidth() - 18, sel.getHeight() / 2);
     }
@@ -937,6 +1124,13 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
      * 故组件树里不应出现 AstCloseButton —— 但**多选已选项的 AstTag 内部各有一个**，
      * 所以本断言只对单选实例成立（调用方必须传单选 Select）。
      */
+    /**
+     * 结构性校验：递归检查组件树中是否存在 AstCloseButton 子组件。
+     * 单选 Select 不应包含（清空用手绘 ×），多选的 AstTag 内部各有一个。
+     *
+     * @param root 要检查的根容器
+     * @return 是否包含 AstCloseButton
+     */
     private static boolean hasCloseButton(java.awt.Container root) {
         for (Component c : root.getComponents()) {
             if (c instanceof AstCloseButton) return true;
@@ -945,6 +1139,11 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         return false;
     }
 
+    /**
+     * 自检入口。
+     *
+     * @param args 命令行参数（未使用）
+     */
     public static void main(String[] args) {
         new AstSelect(new String[]{"test"}).selfCheck();
     }

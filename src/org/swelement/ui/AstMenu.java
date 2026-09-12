@@ -14,22 +14,64 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 菜单组件：水平顶栏（{@link #MODE_HORIZONTAL}）与竖向侧栏（{@link #MODE_VERTICAL}）。
+ * 菜单组件 — Element UI Menu 风格的 Swing 实现。
  * <p>
- * <b>竖向模式为内联手风琴</b>：带子菜单的父项点一下就地展开子项（内嵌在菜单内部，高度随
+ * 两种模式：
+ * <ul>
+ *   <li>{@link #MODE_HORIZONTAL} — 水平顶栏，子菜单走弹层</li>
+ *   <li>{@link #MODE_VERTICAL} — 竖向侧栏，带子菜单的父项<strong>内联手风琴</strong>展开</li>
+ * </ul>
+ *
+ * <p>竖向模式为内联手风琴：带子菜单的父项点一下就地展开子项（内嵌在菜单内部，高度随
  * 动画增长），再点一下收起；同一时刻只展开一项。横向顶栏保持弹层式子菜单。
+ *
+ * <p>用法示例：
+ * <pre>
+ *   // 水平菜单
+ *   AstMenu menu = new AstMenu();
+ *   menu.addMenuItem("文件", () -&gt; System.out.println("文件"));
+ *   menu.addMenuItem("编辑", null);
+ *   menu.addSubMenu("帮助", new String[]{"关于"}, new Runnable[]{() -&gt; showAbout()});
+ *   menu.setActive(0);
+ *
+ *   // 竖向侧栏菜单
+ *   AstMenu side = new AstMenu();
+ *   side.setMode(AstMenu.MODE_VERTICAL);
+ *   side.addMenuItem("首页", null);
+ *   side.addSubMenu("设置", new String[]{"权限", "日志"}, new Runnable[]{null, null});
+ *   side.setActive(0);
+ * </pre>
+ *
+ * <p>设计要点：
+ * <ul>
+ *   <li>继承 {@link AstInteractiveComponent}，支持 hover 动画和 toggle 模式控制</li>
+ *   <li>水平模式底部有滑动指示条（animated），竖向模式左侧有竖条指示器</li>
+ *   <li>竖向手风琴展开/收起动画 220ms easeInOut</li>
+ *   <li>键盘支持：方向键在可见行间移动，clamp 不回绕</li>
+ * </ul>
  */
 public class AstMenu extends AstInteractiveComponent {
+    /** 水平模式常量。 */
     public static final int MODE_HORIZONTAL = 0;
+    /** 竖向模式常量。 */
     public static final int MODE_VERTICAL = 1;
 
+    /** 水平模式顶栏行高（px）。 */
     private static final int HEADER_H = 40;
+    /** 竖向模式父项行高（px），沿用 HEADER_H。 */
     private static final int ROW_H = HEADER_H;          // 竖向模式行高，沿用 HEADER_H
+    /** 竖向模式子项行高（px）。 */
     private static final int SUB_ROW_H = 36;            // 竖向内联子项行高
+    /** 子项文字左缩进（px）。 */
     private static final int SUB_INDENT = 32;           // 子项文字左缩进
+    /** 竖向模式默认侧栏宽度（px）。 */
     private static final int DEFAULT_SIDEBAR_W = 200;  // 竖向模式默认侧栏宽
+    /** 展开/收起动画时长（ms）。 */
     private static final int EXPAND_MS = 220;           // 展开/收起动画时长
 
+    /**
+     * 菜单项数据：标签、点击动作、子菜单标签与动作、索引。
+     */
     private class Entry {
         final String label;
         final Runnable action;
@@ -66,6 +108,9 @@ public class AstMenu extends AstInteractiveComponent {
     /** 上一次滑动指示条的目标位置：避免每帧重启动画。 */
     private float indTargetY = -1f, indTargetH = -1f;
 
+    /**
+     * 构造菜单组件：注册动画通道，初始化鼠标/键盘事件监听。
+     */
     public AstMenu() {
         setFont(UIManager.getFont("Label.font"));
         anim.register("indX", 250, Easing::easeInOut);
@@ -128,6 +173,12 @@ public class AstMenu extends AstInteractiveComponent {
         recomputePreferredSize();
     }
 
+    /**
+     * 添加普通菜单项（无子菜单）。
+     *
+     * @param label  菜单项文字
+     * @param action 点击回调，可为 null
+     */
     public void addMenuItem(String label, Runnable action) {
         int idx = entries.size();
         entries.add(new Entry(label, action, idx));
@@ -136,6 +187,13 @@ public class AstMenu extends AstInteractiveComponent {
         repaint();
     }
 
+    /**
+     * 添加带子菜单的父项。
+     *
+     * @param label      父项文字
+     * @param subLabels  子项文字数组
+     * @param subActions 子项点击回调数组（与 subLabels 一一对应，可含 null）
+     */
     public void addSubMenu(String label, String[] subLabels, Runnable[] subActions) {
         int idx = entries.size();
         entries.add(new Entry(label, null, subLabels, subActions, idx));
@@ -150,11 +208,19 @@ public class AstMenu extends AstInteractiveComponent {
         repaint();
     }
 
+    /**
+     * 设置激活项（仅父项级别）。
+     *
+     * @param index 父项索引
+     */
     public void setActive(int index) { setActive(index, -1); }
 
     /**
      * 设置激活项。竖向模式下可精确激活到某个子项（{@code sub >= 0}），
      * 用于「一眼看出当前选的是哪个菜单」。
+     *
+     * @param parent 父项索引（横向模式即唯一索引）
+     * @param sub    子项索引，-1 表示激活父项本身；横向模式忽略
      */
     public void setActive(int parent, int sub) {
         this.active = parent;
@@ -167,16 +233,33 @@ public class AstMenu extends AstInteractiveComponent {
         repaint();
     }
 
-    /** 当前激活的父项索引（横向模式即唯一索引）。 */
+    /**
+     * 获取当前激活的父项索引（横向模式即唯一索引）。
+     *
+     * @return 父项索引，无激活返回 -1
+     */
     public int getActiveIndex() { return active; }
 
-    /** 当前激活的子项索引（在激活父项内）；-1 = 未选子项。 */
+    /**
+     * 获取当前激活的子项索引（在激活父项内）。
+     *
+     * @return 子项索引，-1 表示未选子项
+     */
     public int getActiveSubIndex() { return activeSub; }
 
-    /** 竖向模式当前展开的父项索引；-1 = 全部收起。 */
+    /**
+     * 获取竖向模式当前展开的父项索引。
+     *
+     * @return 展开索引，-1 表示全部收起
+     */
     public int getExpandedIndex() { return expanded; }
 
-    /** 指定父项是否处于展开态（进度 > 0.5 视为展开）。 */
+    /**
+     * 判断指定父项是否处于展开态（进度 &gt; 0.5 视为展开）。
+     *
+     * @param index 父项索引
+     * @return 展开返回 true（竖向模式外始终返回 false）
+     */
     public boolean isExpanded(int index) {
         if (mode != MODE_VERTICAL) return false;
         if (index < 0 || index >= entries.size() || !entries.get(index).isSub()) return false;
@@ -186,6 +269,8 @@ public class AstMenu extends AstInteractiveComponent {
     /**
      * 展开指定父项（{@code index < 0} 表示全部收起）。手风琴：展开新项时自动收起旧项。
      * 横向模式下本方法无效果（横向子菜单走弹层）。
+     *
+     * @param index 要展开的父项索引，-1 表示全部收起
      */
     public void setExpanded(int index) {
         if (mode != MODE_VERTICAL) return;
@@ -198,7 +283,11 @@ public class AstMenu extends AstInteractiveComponent {
         repaint();
     }
 
-    /** 切换父项展开态（仅竖向 + 该项确有子菜单时有效）。 */
+    /**
+     * 切换父项展开态（仅竖向 + 该项确有子菜单时有效）。
+     *
+     * @param index 父项索引
+     */
     public void toggleExpanded(int index) {
         if (mode != MODE_VERTICAL) return;
         if (index < 0 || index >= entries.size() || !entries.get(index).isSub()) return;
@@ -237,6 +326,12 @@ public class AstMenu extends AstInteractiveComponent {
         return rows;
     }
 
+    /**
+     * 设置菜单模式。
+     *
+     * @param m {@link #MODE_HORIZONTAL} 或 {@link #MODE_VERTICAL}
+     * @throws IllegalArgumentException 非法模式值时抛出
+     */
     public void setMode(int m) {
         if (m != MODE_HORIZONTAL && m != MODE_VERTICAL) throw new IllegalArgumentException("invalid mode: " + m);
         this.mode = m;
@@ -244,9 +339,25 @@ public class AstMenu extends AstInteractiveComponent {
         recomputePreferredSize();
         repaint();
     }
+    /**
+     * 获取当前菜单模式。
+     *
+     * @return 模式常量
+     */
     public int getMode() { return mode; }
+
+    /**
+     * 判断当前是否为竖向模式。
+     *
+     * @return 竖向返回 true
+     */
     public boolean isVertical() { return mode == MODE_VERTICAL; }
 
+    /**
+     * 设置竖向模式侧栏宽度。
+     *
+     * @param w 宽度（px），必须 &gt; 0
+     */
     public void setSidebarWidth(int w) {
         if (w <= 0) throw new IllegalArgumentException("sidebarWidth must be > 0");
         this.sidebarWidth = w;
@@ -254,7 +365,12 @@ public class AstMenu extends AstInteractiveComponent {
         repaint();
     }
 
-    /** 主轴上的条目尺寸：水平=宽度，垂直=行高。 */
+    /**
+     * 计算主轴上的条目尺寸：水平=宽度，垂直=行高。
+     *
+     * @param en 菜单项
+     * @return 尺寸（px）
+     */
     private int entryExtent(Entry en) {
         if (mode == MODE_VERTICAL) return ROW_H;
         return 24 + getFontMetrics(getFont()).stringWidth(en.label);
@@ -262,7 +378,12 @@ public class AstMenu extends AstInteractiveComponent {
 
     // ---------------- 竖向：展开高度几何 ----------------
 
-    /** 第 i 项子块当前高度（动画插值）。非子菜单恒为 0。 */
+    /**
+     * 计算竖向模式第 i 项子块当前高度（动画插值）。非子菜单恒为 0。
+     *
+     * @param i 菜单项索引
+     * @return 子块高度（px）
+     */
     private int subBlockHeight(int i) {
         if (mode != MODE_VERTICAL) return 0;
         Entry en = entries.get(i);
@@ -270,17 +391,31 @@ public class AstMenu extends AstInteractiveComponent {
         return Math.round(anim.getProgress("expand_" + i) * en.subLabels.length * SUB_ROW_H);
     }
 
-    /** 竖向第 i 项占据的总高（父行 + 已展开的子块）。 */
+    /**
+     * 竖向第 i 项占据的总高（父行 + 已展开的子块）。
+     *
+     * @param i 菜单项索引
+     * @return 总高度（px）
+     */
     private int entryExtentV(int i) { return ROW_H + subBlockHeight(i); }
 
-    /** 竖向第 i 项顶端的 y。 */
+    /**
+     * 竖向第 i 项顶端的 y 坐标。
+     *
+     * @param i 菜单项索引
+     * @return y 坐标（px）
+     */
     private int rowY(int i) {
         int y = 0;
         for (int k = 0; k < i && k < entries.size(); k++) y += entryExtentV(k);
         return y;
     }
 
-    /** 竖向模式当前总高（含展开动画中间态）。 */
+    /**
+     * 竖向模式当前总高（含展开动画中间态）。
+     *
+     * @return 总高度（px）
+     */
     private int verticalHeight() {
         int h = 0;
         for (int i = 0; i < entries.size(); i++) h += entryExtentV(i);
@@ -712,6 +847,12 @@ public class AstMenu extends AstInteractiveComponent {
         System.out.println("AstMenu self-check OK");
     }
 
+    /**
+     * 自检入口：验证基础构造、菜单项添加、激活设置、渲染、子菜单、
+     * 禁用态、竖向模式、手风琴展开/收起、命中测试及键盘导航。
+     *
+     * @param args 命令行参数（未使用）
+     */
     public static void main(String[] args) {
         new AstMenu().selfCheck();
     }

@@ -29,21 +29,46 @@ import java.awt.geom.RoundRectangle2D;
  * 设计：
  *  - 基于 GlassPane 全屏遮罩 + 一张抽屉卡片（白底、BORDER_BASE 边框，方向侧圆角）。
  *  - 标题栏 48px：TEXT_MAIN 粗体 16，BORDER_BASE 下分隔线，右上角 ×（AstIcon CLOSE）。
- *  - body 区域 padding 24，可滚动（>视口高度自动 JScrollPane）。
+ *  - body 区域 padding 24，可滚动（&gt;视口高度自动 JScrollPane）。
  *  - 滑入/滑出动画：AnimationManager easeInOut 240ms，translateX/translateY 从全宽偏移到 0。
  *  - 关闭：点 ×、点击遮罩外区域、Esc、或调用 close()。
  *  - 宽度/高度可配置：水平方向传 width（默认 360，钳制 [240, ownerW*0.6]）；
  *    垂直方向传 height（默认 280，钳制 [160, ownerH*0.6]）。
  */
 public class AstDrawer {
+    /** 抽屉滑出方向枚举。 */
     public enum Direction { LEFT, RIGHT, TOP, BOTTOM }
+    /** GlassPane 缓存键，用于复用宿主窗口的 GlassPane。 */
     private static final String GP_KEY = AstDrawer.class.getName() + ".gp";
+    /** 当前抽屉卡片缓存键，存储在 RootPane 的 ClientProperty 中。 */
     private static final String CARD_KEY = AstDrawer.class.getName() + ".card";
 
+    /**
+     * 以默认尺寸显示抽屉（无关闭回调）。
+     *
+     * @param owner 宿主窗口
+     * @param dir   滑出方向
+     * @param title 标题栏文字
+     * @param body  抽屉内容面板
+     */
     public static void show(Window owner, Direction dir, String title, JComponent body) {
         show(owner, dir, title, body, -1, null);
     }
 
+    /**
+     * 显示抽屉，可指定尺寸和关闭回调。
+     * <p>
+     * 在宿主窗口的 GlassPane 上叠加半透明遮罩和抽屉卡片。
+     * 如果已有抽屉打开，会立即关闭旧抽屉并触发其 onClosed 回调，然后打开新抽屉。
+     *
+     * @param owner    宿主窗口（必须实现 RootPaneContainer）
+     * @param dir      滑出方向（LEFT / RIGHT / TOP / BOTTOM）
+     * @param title    标题栏文字
+     * @param body     抽屉内容面板
+     * @param size     尺寸（水平方向为宽度，垂直方向为高度；传 -1 使用默认值）
+     * @param onClosed 抽屉关闭后的回调（可为 null）
+     * @throws IllegalArgumentException 当参数为 null 或 owner 不支持 RootPaneContainer 时
+     */
     public static void show(final Window owner, final Direction dir, final String title, final JComponent body,
                             final int size, final Runnable onClosed) {
         if (owner == null) throw new IllegalArgumentException("owner must not be null");
@@ -79,6 +104,20 @@ public class AstDrawer {
         openNew(gp, rpc, owner, dir, title, body, size, onClosed);
     }
 
+    /**
+     * 创建并显示新的抽屉卡片。
+     * <p>
+     * 安装点击遮罩关闭监听器、Esc 键关闭快捷键，启动滑入动画。
+     *
+     * @param gp       宿主 GlassPane
+     * @param rpc      宿主 RootPaneContainer
+     * @param owner    宿主窗口
+     * @param dir      滑出方向
+     * @param title    标题栏文字
+     * @param body     内容面板
+     * @param size     尺寸
+     * @param onClosed 关闭回调
+     */
     private static void openNew(final GlassPane gp, final RootPaneContainer rpc, Window owner, final Direction dir,
                                final String title, final JComponent body, final int size, final Runnable onClosed) {
         final DrawerPanel[] holder = new DrawerPanel[1];
@@ -153,6 +192,17 @@ public class AstDrawer {
          */
         MouseListener maskCloser;
 
+        /**
+         * 构造抽屉卡片面板。
+         *
+         * @param dir          滑出方向
+         * @param title        标题文字
+         * @param body         内容面板
+         * @param size         尺寸（宽度或高度）
+         * @param ownerSize    宿主窗口尺寸
+         * @param onClose      内部关闭回调（执行滑出动画）
+         * @param userOnClosed 用户关闭回调
+         */
         DrawerPanel(Direction dir, String title, JComponent body, int size, Dimension ownerSize, Runnable onClose, Runnable userOnClosed) {
             this.dir = dir;
             this.title = title;
@@ -166,6 +216,12 @@ public class AstDrawer {
             buildLayout();
         }
 
+        /**
+         * 根据 GlassPane 尺寸计算抽屉卡片的位置和大小。
+         * 宽度/高度会被钳制在合理范围内（最小值、最大值为宿主的 60%）。
+         *
+         * @param glassSize GlassPane 的当前尺寸
+         */
         void placeIn(Dimension glassSize) {
             boolean horiz = (dir == Direction.LEFT || dir == Direction.RIGHT);
             int dim = size > 0 ? size : (horiz ? 360 : 280);
@@ -186,6 +242,7 @@ public class AstDrawer {
             repositionOffscreen();
         }
 
+        /** 根据动画进度将卡片偏移到屏外位置（progress=0 时完全隐藏，progress=1 时完全显示）。 */
         private void repositionOffscreen() {
             // progress 0 → 全部在屏外；1 → 在 placedX/placedY
             int dx = 0, dy = 0;
@@ -199,23 +256,32 @@ public class AstDrawer {
             setLocation(placedX + offsetX, placedY + offsetY);
         }
 
+        /** 启动滑入动画（从屏外滑入到目标位置）。 */
         void startSlideIn() {
             slide.stop();
             progress = 0f;
             slide.go(0f, 1f);
         }
 
+        /**
+         * 启动滑出动画，动画完成后执行 after 回调。
+         *
+         * @param after 滑出动画完成后的回调
+         */
         void startSlideOut(final Runnable after) {
             slide.stop();
             slide.go(progress, 0f, new Runnable() { public void run() { if (after != null) after.run(); }});
         }
 
+        /** 停止当前滑入/滑出动画。 */
         void stopSlide() { slide.stop(); }
 
+        /** 关闭抽屉，触发内部关闭回调（执行滑出动画）。 */
         void close() {
             if (onClose != null) onClose.run();
         }
 
+        /** 构建抽屉内部布局：标题栏（标题文字 + 关闭按钮）+ 内容区域（可滚动）。 */
         private void buildLayout() {
             setLayout(new BorderLayout());
             AstDisplayComponent titleBar = new AstDisplayComponent() {
@@ -298,12 +364,18 @@ public class AstDrawer {
             add(bodyWrap, BorderLayout.CENTER);
         }
 
+        /**
+         * 计算首选尺寸，基于布局时确定的 placedW / placedH。
+         *
+         * @return 首选尺寸
+         */
         @Override public Dimension getPreferredSize() {
             return new Dimension(placedW > 0 ? placedW : 360, placedH > 0 ? placedH : 480);
         }
         @Override public Dimension getMinimumSize() { return new Dimension(240, 120); }
         @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
+        /** 绘制抽屉卡片背景（白色圆角矩形）和边框，透明度随动画进度变化。 */
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
             float progress = this.progress;
@@ -325,6 +397,13 @@ public class AstDrawer {
         @Override protected void selfCheck() { }
     }
 
+    /**
+     * 在容器树中递归查找指定文字的 JLabel。
+     *
+     * @param c    起始容器
+     * @param text 要匹配的文字
+     * @return 找到的 JLabel，未找到返回 null
+     */
     private static JLabel findLabel(Container c, String text) {
         if (c == null) return null;
         for (int i = 0; i < c.getComponentCount(); i++) {

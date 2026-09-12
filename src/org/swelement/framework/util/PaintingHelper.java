@@ -187,10 +187,10 @@ public final class PaintingHelper {
     /**
      * 颜色变暗。
      * <p>
-     * 各通道乘以 factor，factor < 1 变暗。
+     * 各通道乘以 factor，factor &lt; 1 变暗。
      *
      * @param color  原始颜色
-     * @param factor 变暗因子（< 1 变暗，= 1 不变）
+     * @param factor 变暗因子（&lt; 1 变暗，= 1 不变）
      * @return 变暗后的颜色
      */
     public static Color darken(Color color, float factor) {

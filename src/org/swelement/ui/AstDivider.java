@@ -19,20 +19,53 @@ import java.awt.*;
  * 对比度由 assertContrast 校验（仅水平带文字模式）。
  */
 public class AstDivider extends AstDisplayComponent {
-    public static final int HORIZONTAL = 0, VERTICAL = 1;
-    public static final int ALIGN_LEFT = 0, ALIGN_CENTER = 1, ALIGN_RIGHT = 2;
+    /** 水平方向常量。 */
+    public static final int HORIZONTAL = 0;
+    /** 垂直方向常量。 */
+    public static final int VERTICAL = 1;
+    /** 左对齐常量。 */
+    public static final int ALIGN_LEFT = 0;
+    /** 居中对齐常量。 */
+    public static final int ALIGN_CENTER = 1;
+    /** 右对齐常量。 */
+    public static final int ALIGN_RIGHT = 2;
 
+    /** 分割线方向（HORIZONTAL 或 VERTICAL）。 */
     private final int direction;
+    /** 分割线上的文字（仅水平方向有效）。 */
     private String text;
+    /** 文字对齐方式（ALIGN_LEFT / ALIGN_CENTER / ALIGN_RIGHT）。 */
     private int align;
+    /** 是否使用虚线模式。 */
     private boolean dashed;
+    /** 线条颜色。 */
     private Color lineColor;
+    /** 文字颜色。 */
     private Color textColor;
 
+    /**
+     * 创建水平或垂直方向的分割线，无文字，居中对齐。
+     *
+     * @param direction 方向，仅接受 {@link #HORIZONTAL} 或 {@link #VERTICAL}
+     */
     public AstDivider(int direction) { this(direction, null, ALIGN_CENTER); }
 
+    /**
+     * 创建带文字的水平分割线，居中对齐。
+     *
+     * @param direction 方向
+     * @param text      分割线上的文字
+     */
     public AstDivider(int direction, String text) { this(direction, text, ALIGN_CENTER); }
 
+    /**
+     * 创建指定方向、文字和对齐方式的分割线。
+     *
+     * @param direction 方向，仅接受 {@link #HORIZONTAL} 或 {@link #VERTICAL}
+     * @param text      分割线上的文字（可为 null，表示纯线条无文字）
+     * @param align     对齐方式，接受 {@link #ALIGN_LEFT}、{@link #ALIGN_CENTER} 或 {@link #ALIGN_RIGHT}
+     * @throws IllegalArgumentException 当 direction 或 align 不合法时
+     */
     public AstDivider(int direction, String text, int align) {
         if (direction != HORIZONTAL && direction != VERTICAL)
             throw new IllegalArgumentException("direction must be HORIZONTAL or VERTICAL");
@@ -43,6 +76,7 @@ public class AstDivider extends AstDisplayComponent {
         this.align = align;
     }
 
+    /** 初始化组件，从主题中加载线条颜色和文字颜色。 */
     @Override
     protected void initComponent() {
         super.initComponent();
@@ -50,22 +84,59 @@ public class AstDivider extends AstDisplayComponent {
         textColor = theme().getTextRegular();
     }
 
+    /**
+     * 设置分割线上的文字，设置后自动重绘。
+     *
+     * @param t 文字内容（可为 null，表示纯线条无文字）
+     */
     public void setText(String t) { this.text = t; repaint(); }
+
+    /**
+     * 设置文字对齐方式。
+     *
+     * @param a 对齐方式，接受 {@link #ALIGN_LEFT}、{@link #ALIGN_CENTER} 或 {@link #ALIGN_RIGHT}
+     * @throws IllegalArgumentException 当 a 不合法时
+     */
     public void setAlign(int a) {
         if (a != ALIGN_LEFT && a != ALIGN_CENTER && a != ALIGN_RIGHT)
             throw new IllegalArgumentException("align must be ALIGN_LEFT/CENTER/RIGHT");
         this.align = a; repaint();
     }
+
+    /**
+     * 设置是否使用虚线模式。
+     *
+     * @param d true 为虚线，false 为实线
+     */
     public void setDashed(boolean d) { this.dashed = d; repaint(); }
+
+    /**
+     * 设置线条颜色。
+     *
+     * @param c 线条颜色，不能为 null
+     * @throws IllegalArgumentException 当 c 为 null 时
+     */
     public void setLineColor(Color c) {
         if (c == null) throw new IllegalArgumentException("lineColor must not be null");
         this.lineColor = c; repaint();
     }
+
+    /**
+     * 设置文字颜色。
+     *
+     * @param c 文字颜色，不能为 null
+     * @throws IllegalArgumentException 当 c 为 null 时
+     */
     public void setTextColor(Color c) {
         if (c == null) throw new IllegalArgumentException("textColor must not be null");
         this.textColor = c; repaint();
     }
 
+    /**
+     * 计算组件首选尺寸。水平方向无文字时高 1px，有文字时高 24px；垂直方向宽 1px。
+     *
+     * @return 首选尺寸
+     */
     @Override public Dimension getPreferredSize() {
         if (direction == HORIZONTAL) {
             int h = (text == null || text.isEmpty()) ? 1 : 24;
@@ -78,6 +149,7 @@ public class AstDivider extends AstDisplayComponent {
 
     @Override public Dimension getMinimumSize() { return getPreferredSize(); }
 
+    /** 绘制分割线。水平方向：无文字画横线，有文字时文字打断线并按对齐方式排列；垂直方向画竖线。 */
     @Override protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
         int w = getWidth(), h = getHeight();
@@ -124,6 +196,15 @@ public class AstDivider extends AstDisplayComponent {
         g2.dispose();
     }
 
+    /**
+     * 绘制线段，根据 dashed 属性决定使用虚线或实线。
+     *
+     * @param g2  图形上下文
+     * @param x1  起点 x
+     * @param y1  起点 y
+     * @param x2  终点 x
+     * @param y2  终点 y
+     */
     private void drawLine(Graphics2D g2, int x1, int y1, int x2, int y2) {
         if (dashed) {
             Stroke old = g2.getStroke();
@@ -135,6 +216,14 @@ public class AstDivider extends AstDisplayComponent {
         }
     }
 
+    /**
+     * 将文字裁剪到指定宽度，超出部分以省略号（…）替代。
+     *
+     * @param g2    图形上下文（用于获取 FontMetrics）
+     * @param text  原始文字
+     * @param maxW  最大宽度（像素）
+     * @return 裁剪后的文字
+     */
     private static String clipText(Graphics2D g2, String text, int maxW) {
         FontMetrics fm = g2.getFontMetrics();
         if (fm.stringWidth(text) <= maxW) return text;
@@ -185,6 +274,13 @@ public class AstDivider extends AstDisplayComponent {
         System.out.println("AstDivider self-check OK");
     }
 
+    /**
+     * 自检辅助：将组件绘制到离屏 BufferedImage，用于校验绘制逻辑。
+     *
+     * @param c 待绘制的组件
+     * @param w 图像宽度
+     * @param h 图像高度
+     */
     private static void paintTo(JComponent c, int w, int h) {
         java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB);
         Graphics2D gg = img.createGraphics();

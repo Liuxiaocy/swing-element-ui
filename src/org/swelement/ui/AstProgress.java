@@ -9,28 +9,76 @@ import java.awt.*;
 import javax.swing.event.ChangeListener;
 import javax.swing.event.EventListenerList;
 
+/**
+ * 进度条组件 — Element UI Progress 的 Java Swing 实现。
+ * <p>
+ * 显示一个带平滑填充动画的进度条，支持数值文字显示。
+ * 进度值范围为 0~100，超出范围自动钳制。
+ * </p>
+ *
+ * <p>用法示例：</p>
+ * <pre>{@code
+ * AstProgress progress = new AstProgress(60);
+ * progress.setShowText(true);
+ * progress.addChangeListener(e -> System.out.println("进度: " + progress.getValue()));
+ * progress.setValue(80); // 带动画过渡到 80%
+ * }</pre>
+ *
+ * <p>设计要点：</p>
+ * <ul>
+ *   <li>继承 AstDisplayComponent，使用框架统一的主题与动画系统</li>
+ *   <li>填充动画 300ms easeOut，视觉平滑</li>
+ *   <li>默认尺寸 320×20，可通过 preferredSize 自定义</li>
+ *   <li>所有状态满足 WCAG 2.1 AA 对比度要求</li>
+ * </ul>
+ */
 public class AstProgress extends AstDisplayComponent {
+    /** 状态变化监听器列表。 */
     private final EventListenerList listenerList = new EventListenerList();
+    /** 当前进度值（0~100）。 */
     private int value;
+    /** 是否在进度条右侧显示百分比文字。 */
     private boolean showText = true;
 
+    /**
+     * 初始化组件：注册填充动画通道。
+     */
     @Override
     protected void initComponent() {
         super.initComponent();
         anim.register("fill", 300, Easing::easeOut);
     }
 
+    /**
+     * 创建默认进度条，初始值为 0。
+     */
     public AstProgress() {
         setPreferredSize(new Dimension(320, 20));
     }
 
+    /**
+     * 创建指定初始值的进度条。
+     *
+     * @param initialValue 初始进度值（0~100），超出范围自动钳制
+     */
     public AstProgress(int initialValue) {
         this();
         setValue(initialValue);
     }
 
+    /**
+     * 获取当前进度值。
+     *
+     * @return 当前进度值（0~100）
+     */
     public int getValue() { return value; }
 
+    /**
+     * 设置进度值，自动钳制到 0~100 范围，并触发平滑动画过渡。
+     * 值变化时通知所有 ChangeListener。
+     *
+     * @param v 目标进度值
+     */
     public void setValue(int v) {
         int old = value;
         value = Math.max(0, Math.min(100, v));
@@ -39,14 +87,35 @@ public class AstProgress extends AstDisplayComponent {
         if (old != value) fireStateChanged();
     }
 
+    /**
+     * 设置是否显示百分比文字。
+     *
+     * @param b true 显示，false 隐藏
+     */
     public void setShowText(boolean b) { showText = b; repaint(); }
 
+    /**
+     * @return 是否显示百分比文字
+     */
     public boolean isShowText() { return showText; }
 
+    /**
+     * 添加进度变化监听器。
+     *
+     * @param l 变化监听器
+     */
     public void addChangeListener(ChangeListener l) { listenerList.add(ChangeListener.class, l); }
 
+    /**
+     * 移除进度变化监听器。
+     *
+     * @param l 要移除的监听器
+     */
     public void removeChangeListener(ChangeListener l) { listenerList.remove(ChangeListener.class, l); }
 
+    /**
+     * 触发状态变化事件，通知所有已注册的 ChangeListener。
+     */
     private void fireStateChanged() {
         ChangeListener[] ls = listenerList.getListeners(ChangeListener.class);
         if (ls.length == 0) return;
@@ -54,6 +123,11 @@ public class AstProgress extends AstDisplayComponent {
         for (ChangeListener l : ls) l.stateChanged(ev);
     }
 
+    /**
+     * 绘制进度条：背景轨道 + 填充条 + 可选百分比文字。
+     *
+     * @param g 图形上下文
+     */
     @Override
     protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
@@ -76,6 +150,9 @@ public class AstProgress extends AstDisplayComponent {
         g2.dispose();
     }
 
+    /**
+     * 自检：验证尺寸、值钳制、对比度等。
+     */
     @Override
     protected void selfCheck() {
         AstProgress p = new AstProgress();
@@ -91,6 +168,11 @@ public class AstProgress extends AstDisplayComponent {
         System.out.println("AstProgress self-check OK");
     }
 
+    /**
+     * 自检入口。
+     *
+     * @param args 命令行参数（未使用）
+     */
     public static void main(String[] args) {
         new AstProgress().selfCheck();
     }

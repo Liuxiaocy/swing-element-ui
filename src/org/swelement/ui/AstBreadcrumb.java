@@ -12,36 +12,74 @@ import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * 面包屑导航 — Element UI Breadcrumb 的 Java 实现。
- * 路径式导航，分隔符为 "/"，每段可点击（最后一段为当前页不可点）。
+ * 面包屑导航 — Element UI Breadcrumb 的 Java Swing 实现。
  *
- * 用法：
- *   AstBreadcrumb bc = new AstBreadcrumb(Arrays.asList("首页", "用户管理", "详情"));
- *   bc.setSeparator("/");
- *   bc.setItemClickListener(idx -> System.out.println("点击第 " + idx + " 段"));
+ * <p>路径式导航组件，分隔符为 "/"，每段可点击（最后一段为当前页不可点）。</p>
  *
- * 设计：水平排列，每段文字 TEXT_MAIN，hover 时变 PRIMARY 并带上划线动画；
- * 最后一段 TEXT_PLACEHOLDER（不可点）。分隔符 TEXT_PLACEHOLDER。
- * 文字超宽省略 …。
+ * <h3>功能特性：</h3>
+ * <ul>
+ *   <li>水平排列的路径导航，每段文字为 TEXT_MAIN 色</li>
+ *   <li>鼠标悬停时变 PRIMARY 色并带下划线动画（最后一段除外）</li>
+ *   <li>最后一段为 TEXT_PLACEHOLDER 色（不可点击，表示当前页）</li>
+ *   <li>分隔符为 TEXT_PLACEHOLDER 色</li>
+ *   <li>文字超宽自动省略（…）</li>
+ *   <li>支持点击事件回调</li>
+ * </ul>
+ *
+ * <h3>用法示例：</h3>
+ * <pre>{@code
+ * AstBreadcrumb bc = new AstBreadcrumb(Arrays.asList("首页", "用户管理", "详情"));
+ * bc.setSeparator("/");
+ * bc.setItemClickListener(idx -> System.out.println("点击第 " + idx + " 段"));
+ * }</pre>
+ *
+ * <h3>设计要点：</h3>
+ * <ul>
+ *   <li>继承自 {@link AstAbstractComponent}，自定义绘制</li>
+ *   <li>hover 动画通过 {@code hover} 动画器（150ms easeInOut）实现颜色和下划线渐变</li>
+ *   <li>通过 {@code isOptimizedDrawingEnabled} 返回 false 允许子组件绘制重叠</li>
+ *   <li>各段文字最大宽度 200px，超出以省略号截断</li>
+ * </ul>
  */
 public class AstBreadcrumb extends AstAbstractComponent {
+    /** 面包屑路径项列表。 */
     private final List<String> items = new ArrayList<String>();
+    /** 分隔符文本，默认为 "/"。 */
     private String separator = "/";
+    /** 点击事件监听器，接收被点击项的索引。 */
     private Consumer<Integer> itemClickListener;
+    /** 当前鼠标悬停的项索引，-1 表示无悬停。 */
     private int hoverIndex = -1;
 
+    /** 字体大小（磅）。 */
     private static final int FONT_SIZE = 14;
-    private static final int ITEM_PAD = 8;       // 文字左右内边距
-    private static final int SEP_PAD = 6;        // 分隔符左右间距
+    /** 文字左右内边距（像素）。 */
+    private static final int ITEM_PAD = 8;
+    /** 分隔符左右间距（像素）。 */
+    private static final int SEP_PAD = 6;
+    /** 行高（像素）。 */
     private static final int ROW_H = 24;
 
+    /**
+     * 初始化组件，注册 hover 动画。
+     */
     @Override
     protected void initComponent() {
         super.initComponent();
         anim.register("hover", 150, Easing::easeInOut);
     }
 
+    /**
+     * 构造空面包屑导航。
+     */
     public AstBreadcrumb() { this(new ArrayList<String>()); }
+
+    /**
+     * 使用指定路径项构造面包屑导航。
+     *
+     * @param items 路径项列表，不能包含 {@code null} 元素
+     * @throws IllegalArgumentException 当 {@code items} 为 {@code null} 或包含 {@code null} 时抛出
+     */
     public AstBreadcrumb(List<String> items) { setItems0(items);
         addMouseListener(new MouseAdapter() {
             @Override public void mouseExited(MouseEvent e) {
@@ -66,6 +104,12 @@ public class AstBreadcrumb extends AstAbstractComponent {
         });
     }
 
+    /**
+     * 内部设置路径项，执行参数校验。
+     *
+     * @param items 路径项列表
+     * @throws IllegalArgumentException 当参数为 {@code null} 或包含 {@code null} 时抛出
+     */
     private void setItems0(List<String> items) {
         if (items == null) throw new IllegalArgumentException("items must not be null");
         for (String s : items) if (s == null) throw new IllegalArgumentException("item must not be null");
@@ -73,25 +117,52 @@ public class AstBreadcrumb extends AstAbstractComponent {
         this.items.addAll(items);
     }
 
+    /**
+     * 设置路径项列表并刷新显示。
+     *
+     * @param items 新的路径项列表
+     */
     public void setItems(List<String> items) {
         setItems0(items);
         hoverIndex = -1;
         revalidate(); repaint();
     }
 
+    /**
+     * 设置分隔符文本。
+     *
+     * @param s 分隔符文本，不能为 {@code null}
+     * @throws IllegalArgumentException 当 {@code s} 为 {@code null} 时抛出
+     */
     public void setSeparator(String s) {
         if (s == null) throw new IllegalArgumentException("separator must not be null");
         this.separator = s;
         revalidate(); repaint();
     }
 
+    /**
+     * 设置点击事件监听器。点击非最后一段时触发，回调参数为被点击项的索引。
+     *
+     * @param l 点击监听器，不能为 {@code null}
+     * @throws IllegalArgumentException 当 {@code l} 为 {@code null} 时抛出
+     */
     public void setItemClickListener(Consumer<Integer> l) {
         if (l == null) throw new IllegalArgumentException("listener must not be null");
         this.itemClickListener = l;
     }
 
+    /**
+     * 获取路径项列表的副本。
+     *
+     * @return 路径项列表
+     */
     public List<String> getItems() { return new ArrayList<String>(items); }
 
+    /**
+     * 计算首选尺寸：所有路径项和分隔符的水平宽度之和，高度固定为 24px。
+     *
+     * @return 首选尺寸
+     */
     @Override public Dimension getPreferredSize() {
         Graphics g = getGraphics();
         FontMetrics fm = (g == null) ? null : g.getFontMetrics(theme().getFontBase().deriveFont((float) FONT_SIZE));
@@ -106,9 +177,23 @@ public class AstBreadcrumb extends AstAbstractComponent {
         }
         return new Dimension(Math.max(w, 40), ROW_H);
     }
+    /**
+     * 获取最小尺寸：最小宽度 40px，高度固定 24px。
+     *
+     * @return 最小尺寸
+     */
     @Override public Dimension getMinimumSize() { return new Dimension(40, ROW_H); }
+
+    /**
+     * 禁用优化绘制，允许子组件绘制重叠（hover 下划线可能超出文字边界）。
+     *
+     * @return 始终返回 {@code false}
+     */
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
+    /**
+     * 绘制面包屑：依次绘制各路径项文字、hover 下划线和分隔符。
+     */
     @Override protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
         float hoverAlpha = anim.getProgress("hover");
@@ -155,6 +240,12 @@ public class AstBreadcrumb extends AstAbstractComponent {
         g2.dispose();
     }
 
+    /**
+     * 根据点击坐标计算被点击的路径项索引。
+     *
+     * @param p 点击坐标（组件坐标系）
+     * @return 路径项索引，未命中任何项时返回 -1
+     */
     private int itemIndexAt(Point p) {
         Graphics g = getGraphics();
         if (g == null) return -1;
@@ -175,6 +266,14 @@ public class AstBreadcrumb extends AstAbstractComponent {
         return idx;
     }
 
+    /**
+     * 截断字符串，超出宽度时以省略号（…）结尾。
+     *
+     * @param fm   字体度量信息
+     * @param text 原始字符串
+     * @param maxW 最大宽度（像素）
+     * @return 截断后的字符串
+     */
     private static String clip(FontMetrics fm, String text, int maxW) {
         if (fm.stringWidth(text) <= maxW) return text;
         String ell = "\u2026";
@@ -186,6 +285,9 @@ public class AstBreadcrumb extends AstAbstractComponent {
     }
 
     // --- Self-check ---
+    /**
+     * 自检方法：验证参数校验、路径项管理、对比度和点击事件。
+     */
     @Override
     protected void selfCheck() {
         boolean threw = false;

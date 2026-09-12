@@ -15,6 +15,36 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntConsumer;
 
+/**
+ * 分页组件，模仿 Element UI 的分页器样式与行为。
+ * <p>
+ * 功能包括：
+ * <ul>
+ *   <li>显示页码按钮（当前页高亮、 prev/next 箭头按钮）</li>
+ *   <li>智能页码窗口（当前页前后各显示 2 页，超出部分以省略号代替）</li>
+ *   <li>跳页输入框（"前往 X 页"）</li>
+ *   <li>总条数提示（"共 N 条"）</li>
+ *   <li>三种尺寸：large / default / small</li>
+ * </ul>
+ *
+ * 用法示例：
+ * <pre>{@code
+ * AstPagination pagination = new AstPagination(100, 10, 1);
+ * pagination.addPageChangeListener(page -> System.out.println("当前页：" + page));
+ * frame.add(pagination);
+ * }</pre>
+ *
+ * 设计要点：
+ * <ul>
+ *   <li>内部使用 FlowLayout 居中排列页码按钮和跳页控件</li>
+ *   <li>页码按钮继承自 AstInteractiveComponent，支持 hover 渐变背景</li>
+ *   <li>通过 pageWindow() 静态方法计算可见页码范围，-1 表示省略号</li>
+ *   <li>提供两种监听器：IntConsumer 函数式接口和标准 ChangeListener</li>
+ * </ul>
+ *
+ * @see AstInteractiveComponent
+ * @see AstAbstractComponent
+ */
 public class AstPagination extends AstAbstractComponent {
     public static final int SIZE_LARGE = 0, SIZE_DEFAULT = 1, SIZE_SMALL = 2;
     /** 按钮宽高 / 字号随档位。 */
@@ -29,6 +59,10 @@ public class AstPagination extends AstAbstractComponent {
     private final JPanel row = new JPanel(new FlowLayout(FlowLayout.CENTER, 4, 4));
     private final JTextField jumper = new JTextField(3);
 
+    /**
+     * 默认构造器。
+     * <p>使用默认 total=0、pageSize=10、current=1 初始化，需在后续调用 setTotal 等方法设置有效值。</p>
+     */
     public AstPagination() {
         setLayout(new BorderLayout());
         row.setOpaque(false);
@@ -38,7 +72,12 @@ public class AstPagination extends AstAbstractComponent {
         jumper.addActionListener(this::onJump);
     }
 
-    /** 尺寸档位（Element UI size：large/default/small），按钮与跳页框联动。 */
+    /**
+     * 设置分页组件尺寸档位，同时更新按钮大小和跳页框字体。
+     *
+     * @param t 尺寸档位，可选值：{@link #SIZE_LARGE}、{@link #SIZE_DEFAULT}、{@link #SIZE_SMALL}
+     * @throws IllegalArgumentException 当 t 不在有效范围内时抛出
+     */
     public void setSize(int t) {
         if (t < SIZE_LARGE || t > SIZE_SMALL) throw new IllegalArgumentException("tier out of range: " + t);
         tier = t;
@@ -46,8 +85,20 @@ public class AstPagination extends AstAbstractComponent {
         rebuild();
     }
 
+    /**
+     * 获取当前尺寸档位。
+     *
+     * @return 当前档位：SIZE_LARGE / SIZE_DEFAULT / SIZE_SMALL
+     */
     public int getSizeTier() { return tier; }
 
+    /**
+     * 带初始参数的构造器。
+     *
+     * @param totalCount  数据总条数（≥0）
+     * @param pageSize    每页条数（≥1）
+     * @param initialPage 初始页码（将从 1 开始自动修正）
+     */
     public AstPagination(int totalCount, int pageSize, int initialPage) {
         this();
         this.total = Math.max(0, totalCount);
@@ -57,18 +108,54 @@ public class AstPagination extends AstAbstractComponent {
         setCurrentPage(initialPage);
     }
 
+    /**
+     * 获取数据总条数。
+     *
+     * @return 总条数
+     */
     public int getTotalCount() { return total; }
 
+    /**
+     * 获取每页条数。
+     *
+     * @return 每页条数
+     */
     public int getPageSize() { return pageSize; }
 
+    /**
+     * 获取总页数。
+     *
+     * @return 总页数（至少为 1）
+     */
     public int getTotalPages() { return pages(); }
 
+    /**
+     * 设置数据总条数并重新构建分页 UI。
+     *
+     * @param t 总条数（自动修正为 ≥0）
+     */
     public void setTotal(int t) { total = Math.max(0, t); rebuild(); }
 
+    /**
+     * 设置每页条数并重新构建分页 UI。
+     *
+     * @param s 每页条数（自动修正为 ≥1）
+     */
     public void setPageSize(int s) { pageSize = Math.max(1, s); rebuild(); }
 
+    /**
+     * 获取当前页码。
+     *
+     * @return 当前页码（从 1 开始）
+     */
     public int getCurrentPage() { return current; }
 
+    /**
+     * 设置当前页码，触发页码变更事件并重新构建 UI。
+     * <p>页码会自动修正到有效范围 [1, totalPages]。</p>
+     *
+     * @param v 目标页码
+     */
     public void setCurrentPage(int v) {
         int pages = pages();
         current = Math.max(1, Math.min(pages, v));
@@ -81,14 +168,43 @@ public class AstPagination extends AstAbstractComponent {
         }
     }
 
+    /**
+     * 添加页码变更监听器（函数式接口）。
+     * <p>当当前页码变化时，回调将接收新的页码值。</p>
+     *
+     * @param l 监听器，接收页码 int 值
+     */
     public void addPageChangeListener(IntConsumer l) { listeners.add(l); }
 
+    /**
+     * 添加标准 Swing ChangeListener。
+     *
+     * @param l 变更监听器
+     */
     public void addChangeListener(ChangeListener l) { swingListeners.add(ChangeListener.class, l); }
 
+    /**
+     * 移除 ChangeListener。
+     *
+     * @param l 要移除的变更监听器
+     */
     public void removeChangeListener(ChangeListener l) { swingListeners.remove(ChangeListener.class, l); }
 
+    /**
+     * 计算总页数。
+     *
+     * @return 总页数（total=0 时返回 1）
+     */
     private int pages() { return total == 0 ? 1 : (total + pageSize - 1) / pageSize; }
 
+    /**
+     * 计算可见页码窗口。
+     * <p>算法：始终显示第一页和最后一页，当前页前后各 2 页，其余以省略号（-1）代替。</p>
+     *
+     * @param cur   当前页码
+     * @param pages 总页数
+     * @return 页码列表，其中 -1 表示省略号（…）
+     */
     static List<Integer> pageWindow(int cur, int pages) {
         List<Integer> out = new ArrayList<>();
         for (int p = 1; p <= pages; p++) {
@@ -98,6 +214,10 @@ public class AstPagination extends AstAbstractComponent {
         return out;
     }
 
+    /**
+     * 重新构建分页 UI 组件树。
+     * <p>包括：上一页按钮、页码按钮（含省略号）、下一页按钮、总条数提示、跳页输入框。</p>
+     */
     private void rebuild() {
         row.removeAll();
         row.add(new PageButton("\u2039", current > 1 ? current - 1 : -1));     // ‹
@@ -123,10 +243,20 @@ public class AstPagination extends AstAbstractComponent {
         row.repaint();
     }
 
+    /**
+     * 分页按钮内部类，继承自 AstInteractiveComponent。
+     * <p>支持 hover 渐变背景、当前页高亮、禁用状态（prev/next 不可用）。</p>
+     */
     private class PageButton extends AstInteractiveComponent {
         private final int page;
         private final String text;
 
+        /**
+         * 创建分页按钮。
+         *
+         * @param text 按钮显示文本
+         * @param page 目标页码，≤0 表示禁用按钮（如 prev/next 在首尾页）
+         */
         PageButton(String text, int page) {
             this.text = text;
             this.page = page;
@@ -145,6 +275,7 @@ public class AstPagination extends AstAbstractComponent {
         @Override
         protected void selfCheck() {}
 
+        /** 自定义绘制：hover 渐变背景 + 当前页高亮 + 居中文字。 */
         @Override
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
@@ -162,6 +293,11 @@ public class AstPagination extends AstAbstractComponent {
         }
     }
 
+    /**
+     * 处理跳页输入框的回车事件。
+     *
+     * @param e 动作事件
+     */
     private void onJump(ActionEvent e) {
         try {
             int p = Integer.parseInt(jumper.getText().trim());

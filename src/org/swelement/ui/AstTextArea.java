@@ -13,15 +13,34 @@ import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
 
 /**
- * 多行文本输入 — Element UI textarea 移植。
+ * 多行文本输入框 — Element UI textarea 移植。
  * 透明 JScrollPane 包 JTextArea（自动换行），复用 AstInput 的边框/聚焦光晕/占位符配方。
+ *
+ * 用法示例：
+ * <pre>{@code
+ * AstTextArea ta = new AstTextArea("请输入内容", 3, 20);
+ * ta.setText("初始文本");
+ * frame.add(ta);
+ * }</pre>
+ *
+ * 设计要点：
+ * - JTextArea 置于透明 JScrollPane 内，滚动条由外层容器控制。
+ * - 无文本且未聚焦时显示占位符文本。
+ * - 聚焦时边框变 PRIMARY 色 + 外发光（4px 半透明色块）。
+ * - Hover 时背景在 FILL_BLANK 与 FILL_BASE 间过渡。
+ * - 禁用态：边框固定为 #E4E7ED，背景为 FILL_BASE。
  */
 public class AstTextArea extends AstAbstractComponent {
+    /** 底层 JTextArea 实例 */
     private final JTextArea area;
+    /** 包裹 JTextArea 的透明 JScrollPane */
     private final JScrollPane scroll;
+    /** 文本区域是否有输入内容（用于占位符显示判断） */
     private boolean hasText;
+    /** 占位符文本 */
     private final String placeholder;
 
+    /** 初始化动画寄存器：聚焦光晕与 hover 过渡动画。 */
     @Override
     protected void initComponent() {
         super.initComponent();
@@ -29,6 +48,13 @@ public class AstTextArea extends AstAbstractComponent {
         anim.register("hover", 200, Easing::easeInOut);
     }
 
+    /**
+     * 构造多行文本输入框。
+     *
+     * @param placeholder 占位符文本
+     * @param rows        显示行数
+     * @param columns     显示列数（字符数）
+     */
     public AstTextArea(String placeholder, int rows, int columns) {
         this.placeholder = placeholder;
         setLayout(new BorderLayout());
@@ -74,6 +100,7 @@ public class AstTextArea extends AstAbstractComponent {
         scroll.addMouseListener(m);
     }
 
+    /** 自绘边框：圆角矩形，支持聚焦光晕、hover 背景过渡、禁用态。 */
     @Override
     protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
@@ -98,15 +125,31 @@ public class AstTextArea extends AstAbstractComponent {
         g2.dispose();
     }
 
+    /**
+     * 获取输入框文本内容。
+     *
+     * @return 输入框当前文本内容
+     */
     public String getText() { return area.getText(); }
+    /**
+     * 设置输入框文本内容。
+     *
+     * @param t 要设置的文本内容
+     */
     public void setText(String t) { area.setText(t); }
 
+    /**
+     * 设置启用状态，联动底层 JTextArea。
+     *
+     * @param enabled 是否启用
+     */
     @Override
     public void setEnabled(boolean enabled) {
         super.setEnabled(enabled);
         area.setEnabled(enabled);
     }
 
+    /** 自检：验证文本设置/获取、行数高度关系、禁用联动、对比度、离屏绘制。 */
     @Override
     protected void selfCheck() {
         AstTextArea ta = new AstTextArea("请输入内容", 3, 20);

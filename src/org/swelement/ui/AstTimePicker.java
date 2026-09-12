@@ -18,6 +18,7 @@ import java.util.function.Consumer;
  * TimePicker 时间选择器 — 点击触发框弹出三列（时/分/秒）可滚动选择面板。
  *
  * 用法：
+ * <pre>{@code
  *   AstTimePicker tp = new AstTimePicker();
  *   tp.setTime(14, 30, 0);
  *   tp.setTimeChangeListener(hms -> System.out.println(hms[0]+":"+hms[1]+":"+hms[2]));
@@ -31,6 +32,7 @@ import java.util.function.Consumer;
  *   rp.setRangeMode(true);
  *   rp.setTimeRange(9, 0, 0, 14, 30, 0);          // start 必须严格早于 end
  *   int[][] range = rp.getTimeRange();            // {{9,0,0},{14,30,0}}
+ * }</pre>
  *
  * 设计：
  *  - 触发框：自绘 AstInput 风格，显示 HH:mm:ss（关闭秒列显示 HH:mm），右侧时钟图标；
@@ -44,22 +46,39 @@ import java.util.function.Consumer;
  *    禁用项静音灰，WCAG 2.1 豁免 inactive 组件对比度，不做 AA 断言。
  */
 public class AstTimePicker extends AstInteractiveComponent {
+    /** 当前选中的小时（0-23） */
     private int hour = 0, minute = 0, second = 0;
-    // 区间模式状态
+    /** 区间模式标志 */
     private boolean rangeMode = false;
+    /** 区间模式：开始时间 */
     private int startHour = 0, startMinute = 0, startSecond = 0;
+    /** 区间模式：结束时间 */
     private int endHour = 0, endMinute = 0, endSecond = 0;
+    /** 区间模式：开始/结束时间是否已设置 */
     private boolean startSet = false, endSet = false;
+    /** 各列最大值：时 24、分 60、秒 60 */
     private static final int[] HMS_MAX = { 24, 60, 60 };
+    /** 是否显示秒列 */
     private final boolean showSeconds;
+    /** 时间变化监听器 */
     private Consumer<int[]> timeChangeListener;
+    /** 弹出面板（AnimatedPopup） */
     private final AnimatedPopup popup;
+    /** 弹出面板是否可见 */
     private boolean open;
+    /** 触发框高度 */
     private static final int FIELD_H = 36;
+    /** 图标尺寸 */
     private static final int ICON_SIZE = 16;
 
+    /** 构造秒列开启的时间选择器。 */
     public AstTimePicker() { this(true); }
 
+    /**
+     * 构造时间选择器。
+     *
+     * @param showSeconds 是否显示秒列
+     */
     public AstTimePicker(boolean showSeconds) {
         this.showSeconds = showSeconds;
         this.popup = new AnimatedPopup();
@@ -75,6 +94,14 @@ public class AstTimePicker extends AstInteractiveComponent {
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
     }
 
+    /**
+     * 设置选中时间。
+     *
+     * @param h 小时（0-23）
+     * @param m 分钟（0-59）
+     * @param s 秒（0-59）
+     * @throws IllegalArgumentException 如果时间值超出合法范围
+     */
     public void setTime(int h, int m, int s) {
         if (h < 0 || h > 23) throw new IllegalArgumentException("hour out of range: " + h);
         if (m < 0 || m > 59) throw new IllegalArgumentException("minute out of range: " + m);
@@ -83,25 +110,60 @@ public class AstTimePicker extends AstInteractiveComponent {
         repaint();
     }
 
+    /**
+     * 获取当前选中时间。
+     *
+     * @return 时/分/秒数组，区间模式下抛出 IllegalStateException
+     * @throws IllegalStateException 如果处于区间模式
+     */
     public int[] getTime() {
         if (rangeMode) throw new IllegalStateException("区间模式下请用 getTimeRange()");
         return new int[]{ hour, minute, second };
     }
 
+    /**
+     * 设置时间变化监听器。
+     *
+     * @param l 监听器，传入 int[] {小时, 分钟, 秒}
+     * @throws IllegalArgumentException 如果 l 为 null
+     */
     public void setTimeChangeListener(Consumer<int[]> l) {
         if (l == null) throw new IllegalArgumentException("listener must not be null");
         this.timeChangeListener = l;
     }
 
     // --- 区间模式 API ---
+
+    /**
+     * 开启/关闭区间模式。
+     *
+     * @param on true 开启区间模式
+     */
     public void setRangeMode(boolean on) {
         this.rangeMode = on;
         if (on) { startSet = false; endSet = false; }
         repaint();
     }
 
+    /**
+     * 判断是否处于区间模式。
+     *
+     * @return 区间模式返回 true，否则返回 false
+     */
     public boolean isRangeMode() { return rangeMode; }
 
+    /**
+     * 设置区间模式的起止时间。
+     *
+     * @param sh 开始小时
+     * @param sm 开始分钟
+     * @param ss 开始秒
+     * @param eh 结束小时
+     * @param em 结束分钟
+     * @param es 结束秒
+     * @throws IllegalStateException 如果未开启区间模式
+     * @throws IllegalArgumentException 如果结束时间不严格晚于开始时间
+     */
     public void setTimeRange(int sh, int sm, int ss, int eh, int em, int es) {
         if (!rangeMode) throw new IllegalStateException("setTimeRange 需先 setRangeMode(true)");
         checkRange(sh, sm, ss); checkRange(eh, em, es);
@@ -112,22 +174,31 @@ public class AstTimePicker extends AstInteractiveComponent {
         repaint();
     }
 
+    /**
+     * 获取区间模式的起止时间。
+     *
+     * @return 二维数组 {{startH, startM, startS}, {endH, endM, endS}}
+     * @throws IllegalStateException 如果未开启区间模式
+     */
     public int[][] getTimeRange() {
         if (!rangeMode) throw new IllegalStateException("getTimeRange 需先 setRangeMode(true)");
         return new int[][]{{ startHour, startMinute, startSecond }, { endHour, endMinute, endSecond }};
     }
 
+    /** 校验时间值的合法性。 */
     private static void checkRange(int h, int m, int s) {
         if (h < 0 || h > 23 || m < 0 || m > 59 || s < 0 || s > 59)
             throw new IllegalArgumentException("time out of range: " + h + ":" + m + ":" + s);
     }
 
+    /** 比较两个时间的先后（返回负数表示 h1<m1<s1 早于 h2<m2<s2）。 */
     private static int compare(int h1, int m1, int s1, int h2, int m2, int s2) {
         if (h1 != h2) return Integer.compare(h1, h2);
         if (m1 != m2) return Integer.compare(m1, m2);
         return Integer.compare(s1, s2);
     }
 
+    /** 显示弹出选择面板。 */
     public void showPicker() {
         if (open) return;
         open = true;
@@ -135,19 +206,30 @@ public class AstTimePicker extends AstInteractiveComponent {
         popup.show(this, AnimatedPopup.Direction.BELOW);
     }
 
+    /** 隐藏弹出面板（带动画）。 */
     public void hidePicker() {
         if (!open) return;
         open = false;
         popup.hideWithAnimation(null);
     }
 
+    /** 切换弹出面板的显示/隐藏。 */
     public void toggle() { if (open) hidePicker(); else showPicker(); }
+    /**
+     * 判断弹出面板是否可见。
+     *
+     * @return 弹出面板可见返回 true，否则返回 false
+     */
     public boolean isOpen() { return open; }
 
+    /** 获取首选尺寸。 */
     @Override public Dimension getPreferredSize() { return new Dimension(180, FIELD_H); }
+    /** 获取最小尺寸。 */
     @Override public Dimension getMinimumSize() { return new Dimension(140, FIELD_H); }
+    /** 禁用优化绘制以确保动画过渡正确。 */
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
+    /** 构建弹出面板内容：单值模式构建 TimePanel，区间模式构建 RangePanel。 */
     private void buildPanel() {
         Container cc = popup.getContent();
         cc.removeAll();
@@ -169,6 +251,7 @@ public class AstTimePicker extends AstInteractiveComponent {
         }
     }
 
+    /** 自绘触发框：白底 + 边框 + 时间文字 + 时钟图标。 */
     @Override protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
         float hover = anim.getProgress("hover");
@@ -215,10 +298,21 @@ public class AstTimePicker extends AstInteractiveComponent {
     /**
      * 时间选择器不是切换型控件：selected 状态对它无意义。
      * 覆写为 false，避免激活时翻转一个无人消费的状态字段。
+     *
+     * @return false
      */
     @Override
     protected boolean isToggleMode() { return false; }
 
+    /**
+     * 绘制时钟图标。
+     *
+     * @param g2  图形上下文
+     * @param x   X 坐标
+     * @param y   Y 坐标
+     * @param s   图标尺寸
+     * @param c   图标颜色
+     */
     private static void drawClockIcon(Graphics2D g2, int x, int y, int s, Color c) {
         Graphics2D g = (Graphics2D) g2.create();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
@@ -234,26 +328,60 @@ public class AstTimePicker extends AstInteractiveComponent {
     }
 
     // --- 弹出面板：三列可滚动列表 ---
+
+    /** 时间选择弹出面板：包含三列（时/分/秒）JList + 底部确定按钮。 */
     static final class TimePanel extends AstContainerComponent {
+        /** 选择回调接口 */
         interface Callback { void onPick(int h, int m, int s); void onConfirm(); }
+        /** 是否显示秒列 */
         private final boolean showSeconds;
+        /** 当前选中的时 */
         private int hour, minute, second;
+        /** 回调对象 */
         private final Callback cb;
+        /** 每行高度 */
         private static final int ROW_H = 28;
+        /** 可见行数 */
         private static final int VISIBLE_ROWS = 7;
+        /** 每列宽度 */
         private static final int COL_W = 56;
-        // 区间结束面板：每列禁用遮罩 + 当前已选值（用于级联判定）
+        /** 是否为区间模式的结束面板 */
         private final boolean endMode;
+        /** 禁用遮罩矩阵 [列][值]；非结束面板为 null */
         private final boolean[][] disabled; // [col][value]；非结束面板为 null
+        /** 当前选中的时 */
         private int curH, curM, curS;
+        /** 各列的 JList 实例 */
         private final JList<String>[] lists = new JList[3];
+        /** 是否抑制 selection 事件（回退选中时触发） */
         private boolean suppress = false;
+        /** 区间模式下，获取开始时间的 supplier */
         private java.util.function.Supplier<int[]> startSupplier;
 
+        /**
+         * 构造单值模式的时间选择面板。
+         *
+         * @param showSeconds 是否显示秒列
+         * @param h           初始小时
+         * @param m           初始分钟
+         * @param s           初始秒
+         * @param cb          回调
+         */
         TimePanel(boolean showSeconds, int h, int m, int s, Callback cb) {
             this(showSeconds, h, m, s, cb, false, null);
         }
 
+        /**
+         * 构造时间选择面板（支持区间模式结束面板）。
+         *
+         * @param showSeconds   是否显示秒列
+         * @param h             初始小时
+         * @param m             初始分钟
+         * @param s             初始秒
+         * @param cb            回调
+         * @param endMode       是否为区间模式结束面板
+         * @param startSupplier 开始时间 supplier（区间模式使用）
+         */
         TimePanel(boolean showSeconds, int h, int m, int s, Callback cb, boolean endMode, java.util.function.Supplier<int[]> startSupplier) {
             this.showSeconds = showSeconds;
             this.hour = h; this.minute = m; this.second = s;
@@ -276,7 +404,9 @@ public class AstTimePicker extends AstInteractiveComponent {
             add(footer, BorderLayout.SOUTH);
         }
 
-        /** 结束面板：按 start 与当前 end 的其它列，级联重算三列禁用遮罩（Element 风格）。 */
+        /**
+         * 重新计算禁用遮罩：根据开始时间和当前已选值级联禁用结束面板的备选项。
+         */
         void recomputeDisabled() {
             if (!endMode || startSupplier == null) return;
             int[] start = startSupplier.get();
@@ -289,6 +419,7 @@ public class AstTimePicker extends AstInteractiveComponent {
         }
 
         // (h,m,s) <= start ?
+        /** 判断时间 (h,m,s) 是否早于或等于 start。 */
         private static boolean le(int h, int m, int s, int[] start) {
             if (h < start[0]) return true;
             if (h > start[0]) return false;
@@ -297,6 +428,7 @@ public class AstTimePicker extends AstInteractiveComponent {
             return s <= start[2];
         }
 
+        /** 构建三列（或两列）JList 面板。 */
         private JComponent buildColumns() {
             JPanel cols = new JPanel(new FlowLayout(FlowLayout.CENTER, 4, 8));
             cols.setOpaque(false);
@@ -313,8 +445,19 @@ public class AstTimePicker extends AstInteractiveComponent {
             return cols;
         }
 
+        /** 列选择回调接口。 */
         private interface ColumnCb { void onSel(int v); }
 
+        /**
+         * 构建单列 JList 组件（含列标题）。
+         *
+         * @param col       列索引（0=时, 1=分, 2=秒）
+         * @param max       最大值（时=24, 分/秒=60）
+         * @param current   当前选中值
+         * @param label     列标题
+         * @param cb        选择回调
+         * @return 包含列标题和 JList 的面板
+         */
         private JComponent makeColumn(final int col, int max, int current, String label, final ColumnCb cb) {
             JPanel wrap = new JPanel(new BorderLayout());
             wrap.setOpaque(false);
@@ -375,6 +518,7 @@ public class AstTimePicker extends AstInteractiveComponent {
             return wrap;
         }
 
+        /** 应用列选择：更新选中值，结束模式下列联重算禁用遮罩。 */
         private void applySelection(int col, int v) {
             if (endMode && disabled[col][v]) { revert(col); return; }
             if (col == 0) { hour = v; curH = v; }
@@ -384,18 +528,23 @@ public class AstTimePicker extends AstInteractiveComponent {
             cb.onPick(hour, minute, second);
         }
 
+        /** 回退选中：将列恢复到最后的有效值。 */
         private void revert(int col) {
             int idx = (col == 0) ? curH : (col == 1) ? curM : curS;
             JList<String> l = lists[col];
             if (l != null) { suppress = true; l.setSelectedIndex(Math.max(0, idx)); suppress = false; }
         }
 
-        // 自检驱动：模拟点击某列某值；禁用项会被拦截（cur 不变）
+        /** 自检驱动：模拟点击某列某值；禁用项会被拦截（cur 不变）。 */
         void selectColumn(int col, int v) { applySelection(col, v); }
+        /** 获取当前选中的时。 */
         int getSelectedHour() { return curH; }
+        /** 获取当前选中的分。 */
         int getSelectedMinute() { return curM; }
+        /** 获取当前选中的秒。 */
         int getSelectedSecond() { return curS; }
 
+        /** 计算 TimePanel 的首选尺寸。 */
         @Override public Dimension getPreferredSize() {
             int cols = showSeconds ? 3 : 2;
             int w = cols * (COL_W + 4) + 12;
@@ -403,12 +552,22 @@ public class AstTimePicker extends AstInteractiveComponent {
             return new Dimension(w, h);
         }
 
+        /** TimePanel 无需自检。 */
         @Override protected void selfCheck() { }
     }
 
     // --- 区间弹层：起始 + 结束 两块时间面板并排 ---
+
+    /** 区间模式的弹出面板：起始 + 结束 两块时间面板并排。 */
     final class RangePanel extends AstContainerComponent {
+        /** 起始时间选择面板 */
         private final TimePanel startPanel, endPanel;
+        /**
+         * 构造区间模式弹出面板。
+         *
+         * @param showSeconds 是否显示秒列
+         * @param picker      父级 AstTimePicker 实例
+         */
         RangePanel(boolean showSeconds, final AstTimePicker picker) {
             setLayout(new FlowLayout(FlowLayout.CENTER, 12, 8));
             setOpaque(false);
@@ -433,15 +592,22 @@ public class AstTimePicker extends AstInteractiveComponent {
             add(startPanel);
             add(endPanel);
         }
+        /** 获取 RangePanel 的首选尺寸（两倍 TimePanel 宽度 + 间距）。 */
         @Override public Dimension getPreferredSize() {
             Dimension d = startPanel.getPreferredSize();
             return new Dimension(d.width * 2 + 28, d.height);
         }
 
+        /** RangePanel 无需自检。 */
         @Override protected void selfCheck() { }
     }
 
     // --- Self-check ---
+
+    /**
+     * 自检：验证参数合法性校验、get/set 往返、弹出面板挂载与结构、
+     * 区间模式、禁用项拦截、离屏绘制与对比度断言等。
+     */
     @Override
     protected void selfCheck() {
         boolean threw = false;
@@ -617,6 +783,11 @@ public class AstTimePicker extends AstInteractiveComponent {
         assertKeyboardAccessible(this, "AstTimePicker");
         System.out.println("AstTimePicker self-check OK");
     }
+    /**
+     * 主入口：运行自检。
+     *
+     * @param args 命令行参数（本方法不使用）
+     */
     public static void main(String[] args) {
         new AstTimePicker().selfCheck();
     }

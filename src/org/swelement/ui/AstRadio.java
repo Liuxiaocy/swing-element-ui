@@ -5,11 +5,40 @@ import org.swelement.framework.AstInteractiveComponent;
 
 import java.awt.*;
 
+/**
+ * 单选按钮组件 — Element UI Radio 的 Java Swing 实现。
+ * <p>
+ * 支持两种外观模式：默认圆形单选按钮和按钮样式（el-radio-button 风格）。
+ * 圆形模式：选中时显示主色圆点 + 边框高亮，未选中为灰色边框。
+ * 按钮模式：选中时主色填充 + 白字，未选中为浅底 + 常规文字。
+ * </p>
+ *
+ * <p>用法示例：</p>
+ * <pre>{@code
+ * AstRadio radio = new AstRadio("选项A");
+ * AstRadio.Group group = new AstRadio.Group();
+ * group.add(radio);
+ * group.add(new AstRadio("选项B"));
+ * radio.setSelected(true);
+ * }</pre>
+ *
+ * <p>设计要点：</p>
+ * <ul>
+ *   <li>继承 AstInteractiveComponent，支持键盘焦点与悬停动画</li>
+ *   <li>Group 内部类管理互斥选中逻辑</li>
+ *   <li>按钮模式与圆形模式共享动画通道（dot/border/fill），互不干扰</li>
+ *   <li>所有状态满足 WCAG 2.1 AA 对比度要求（disabled 状态除外）</li>
+ * </ul>
+ */
 public class AstRadio extends AstInteractiveComponent {
+    /** 按钮文本。 */
     private final String text;
     /** 按钮样式开关：true 时渲染为直角分段按钮（选中=主色填充+白字），false 为默认圆形单选。 */
     private boolean buttonStyle = false;
 
+    /**
+     * 初始化组件：注册圆点、边框、填充三个动画通道。
+     */
     @Override
     protected void initComponent() {
         super.initComponent();
@@ -19,6 +48,11 @@ public class AstRadio extends AstInteractiveComponent {
         anim.register("fill", 200, Easing::easeInOut);
     }
 
+    /**
+     * 选中状态变化时触发对应动画。
+     *
+     * @param selected 当前选中状态
+     */
     @Override
     protected void onSelectedChanged(boolean selected) {
         super.onSelectedChanged(selected);
@@ -41,22 +75,43 @@ public class AstRadio extends AstInteractiveComponent {
         repaint();
     }
 
-    /** @return 是否处于按钮样式。 */
+    /**
+     * @return 是否处于按钮样式
+     */
     public boolean isButtonStyle() { return buttonStyle; }
 
+    /**
+     * 创建指定文本的单选按钮。
+     *
+     * @param text 按钮显示文本
+     */
     public AstRadio(String text) {
         this.text = text;
     }
 
+    /**
+     * 获取按钮文本。
+     *
+     * @return 按钮文本
+     */
     public String getText() { return text; }
 
     /**
      * 单选按钮分组：组内同一时间只有一个被选中。
+     * <p>
+     * 通过 {@link #add(AstRadio)} 添加按钮，自动管理互斥选中逻辑。
+     * 选中变化通过 {@link AstRadio#selectionChangeHook} 回调触发。
+     * </p>
      */
     public static class Group {
         private final java.util.List<AstRadio> radios = new java.util.ArrayList<AstRadio>();
         private AstRadio selected;
 
+        /**
+         * 将单选按钮添加到分组，自动监听选中变化。
+         *
+         * @param radio 要添加的单选按钮，null 时忽略
+         */
         public void add(final AstRadio radio) {
             if (radio == null) return;
             radios.add(radio);
@@ -75,6 +130,11 @@ public class AstRadio extends AstInteractiveComponent {
             };
         }
 
+        /**
+         * 处理组内按钮选中变化：取消旧选中，更新当前选中。
+         *
+         * @param radio 新选中的按钮
+         */
         void onRadioSelected(AstRadio radio) {
             if (radio.isSelected() && selected != radio) {
                 AstRadio old = selected;
@@ -83,8 +143,14 @@ public class AstRadio extends AstInteractiveComponent {
             }
         }
 
+        /**
+         * @return 当前组内选中的按钮，无选中时返回 null
+         */
         public AstRadio getSelected() { return selected; }
 
+        /**
+         * 清除组内所有按钮的选中状态。
+         */
         public void clearSelection() {
             if (selected != null) { selected.setSelected(false); selected = null; }
         }
@@ -93,6 +159,11 @@ public class AstRadio extends AstInteractiveComponent {
     /** 内部使用：选中变化钩子，供 Group 等外部机制监听。 */
     Runnable selectionChangeHook;
 
+    /**
+     * 绘制圆形单选按钮或按钮样式，根据 {@link #buttonStyle} 分派。
+     *
+     * @param g 图形上下文
+     */
     @Override
     protected void paintComponent(Graphics g) {
         if (buttonStyle) { paintButtonStyle(g); return; }
@@ -164,6 +235,11 @@ public class AstRadio extends AstInteractiveComponent {
         g2.dispose();
     }
 
+    /**
+     * 根据按钮样式返回首选尺寸：按钮态 32 高 + 文字宽+40，圆形态 28 高。
+     *
+     * @return 首选尺寸
+     */
     @Override
     public Dimension getPreferredSize() {
         FontMetrics fm = getFontMetrics(theme().getFontBase());
@@ -177,6 +253,9 @@ public class AstRadio extends AstInteractiveComponent {
         return new Dimension(w, h);
     }
 
+    /**
+     * 自检：验证尺寸、选中状态切换、按钮样式、对比度、离屏渲染等。
+     */
     @Override
     protected void selfCheck() {
         AstRadio r = new AstRadio("选项");
@@ -238,6 +317,11 @@ public class AstRadio extends AstInteractiveComponent {
         System.out.println("AstRadio self-check OK");
     }
 
+    /**
+     * 自检入口。
+     *
+     * @param args 命令行参数（未使用）
+     */
     public static void main(String[] args) {
         new AstRadio("test").selfCheck();
     }

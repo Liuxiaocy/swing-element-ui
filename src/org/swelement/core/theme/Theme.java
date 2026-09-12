@@ -3,45 +3,226 @@ package org.swelement.core.theme;
 import java.awt.Color;
 import java.awt.Font;
 
+/**
+ * 主题接口，定义 Swing 组件库的视觉样式规范。
+ * <p>
+ * 所有主题必须实现此接口，提供语义色、文字色、边框色、填充色、圆角和字体等设计 token。
+ * 组件通过 {@link ThemeManager} 获取当前主题实例来应用样式。
+ * </p>
+ *
+ * <h3>用法示例</h3>
+ * <pre>{@code
+ * Theme theme = ThemeManager.getCurrent();
+ * Color primaryColor = theme.getPrimary();
+ * int radius = theme.getRadiusBase();
+ * }</pre>
+ *
+ * <h3>设计要点</h3>
+ * <ul>
+ *   <li>语义色（Primary/Success/Warning/Danger/Info）用于组件状态和反馈</li>
+ *   <li>文字色分五个层级：Primary、Regular、Secondary、Placeholder、Disabled</li>
+ *   <li>边框色和填充色提供视觉层次</li>
+ *   <li>扩展方法支持动态查询非预定义的设计 token</li>
+ * </ul>
+ */
 public interface Theme {
+
+    /**
+     * 获取主题名称，用于主题注册和切换。
+     *
+     * @return 主题唯一标识名称
+     */
     String getName();
 
     // 语义色
+
+    /**
+     * 获取主色调，用于主要按钮、链接、聚焦状态等。
+     *
+     * @return 主色
+     */
     Color getPrimary();
+
+    /**
+     * 获取成功色，用于成功状态提示、完成操作等。
+     *
+     * @return 成功色
+     */
     Color getSuccess();
+
+    /**
+     * 获取警告色，用于警告状态提示、需注意操作等。
+     *
+     * @return 警告色
+     */
     Color getWarning();
+
+    /**
+     * 获取危险色，用于错误状态、删除操作、危险提示等。
+     *
+     * @return 危险色
+     */
     Color getDanger();
+
+    /**
+     * 获取信息色，用于信息提示、中性状态等。
+     *
+     * @return 信息色
+     */
     Color getInfo();
 
     // 文字色
+
+    /**
+     * 获取主文字色，用于标题、重要信息等。
+     *
+     * @return 主文字色
+     */
     Color getTextPrimary();
+
+    /**
+     * 获取常规文字色，用于正文内容。
+     *
+     * @return 常规文字色
+     */
     Color getTextRegular();
+
+    /**
+     * 获取次要文字色，用于辅助说明、时间戳等。
+     *
+     * @return 次要文字色
+     */
     Color getTextSecondary();
+
+    /**
+     * 获取占位文字色，用于输入框占位文本等。
+     *
+     * @return 占位文字色
+     */
     Color getTextPlaceholder();
+
+    /**
+     * 获取禁用文字色，用于禁用状态的文本。
+     *
+     * @return 禁用文字色
+     */
     Color getTextDisabled();
 
     // 边框色
+
+    /**
+     * 获取基础边框色，用于常规边框。
+     *
+     * @return 基础边框色
+     */
     Color getBorderBase();
+
+    /**
+     * 获取浅色边框色，用于分割线、次级边框等。
+     *
+     * @return 浅色边框色
+     */
     Color getBorderLight();
+
+    /**
+     * 获取更浅边框色，用于极淡分割线、背景边框等。
+     *
+     * @return 更浅边框色
+     */
     Color getBorderLighter();
 
     // 填充色
+
+    /**
+     * 获取空白填充色，用于卡片、弹窗等背景。
+     *
+     * @return 空白填充色
+     */
     Color getFillBlank();
+
+    /**
+     * 获取基础填充色，用于表格斑马纹、次级背景等。
+     *
+     * @return 基础填充色
+     */
     Color getFillBase();
+
+    /**
+     * 获取浅色填充色，用于悬停状态、选中状态等。
+     *
+     * @return 浅色填充色
+     */
     Color getFillLight();
 
     // 圆角
+
+    /**
+     * 获取小圆角值，用于小尺寸组件如标签、徽章等。
+     *
+     * @return 小圆角像素值
+     */
     int getRadiusSmall();
+
+    /**
+     * 获取基础圆角值，用于常规按钮、输入框等。
+     *
+     * @return 基础圆角像素值
+     */
     int getRadiusBase();
+
+    /**
+     * 获取大圆角值，用于卡片、弹窗等大尺寸组件。
+     *
+     * @return 大圆角像素值
+     */
     int getRadiusLarge();
 
     // 字体
+
+    /**
+     * 获取小号字体，用于辅助文字、说明文字等。
+     *
+     * @return 小号字体
+     */
     Font getFontSmall();
+
+    /**
+     * 获取基础字体，用于正文内容。
+     *
+     * @return 基础字体
+     */
     Font getFontBase();
+
+    /**
+     * 获取大号字体，用于标题、强调文字等。
+     *
+     * @return 大号字体
+     */
     Font getFontLarge();
 
     // 扩展方法
-    Color getColor(String key);     // 未命中返回 null
-    Font getFont(String key);      // 未命中返回 null
-    int getSize(String key);       // 未命中返回 -1
+
+    /**
+     * 根据键名获取颜色值，支持动态查询非预定义的设计 token。
+     *
+     * @param key 颜色键名，如 "primary"、"textPrimary" 等
+     * @return 对应的颜色值，未命中时返回 null
+     */
+    Color getColor(String key);
+
+    /**
+     * 根据键名获取字体，支持动态查询非预定义的设计 token。
+     *
+     * @param key 字体键名，如 "small"、"base"、"large" 等
+     * @return 对应的字体，未命中时返回 null
+     */
+    Font getFont(String key);
+
+    /**
+     * 根据键名获取尺寸值，支持动态查询非预定义的设计 token。
+     *
+     * @param key 尺寸键名，如 "radiusSmall"、"radiusBase" 等
+     * @return 对应的尺寸值，未命中时返回 -1
+     */
+    int getSize(String key);
 }

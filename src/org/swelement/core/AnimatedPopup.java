@@ -14,11 +14,36 @@ import java.awt.event.HierarchyListener;
 import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
 
+/**
+ * 带动画效果的弹出浮层组件。
+ * <p>
+ * 支持淡入/淡出动画，可相对于宿主组件在指定坐标或方向上弹出。
+ * 当宿主移动、祖先 JScrollPane 滚动或窗口缩放时自动关闭弹层（与 Element Plus 行为一致），
+ * 避免浮层与宿主脱钩。
+ * <p>
+ * 浮层通过 {@link JLayeredPane} 管理层级，支持 {@link PopupLayer} 分层：
+ * POPUP（默认）、TOOL（工具层）、MODAL（模态层）。
+ * <p>
+ * 典型用法：
+ * <pre>{@code
+ * AnimatedPopup popup = new AnimatedPopup();
+ * popup.getContent().add(new JLabel("内容"));
+ * popup.show(invokerButton, 0, invokerButton.getHeight());
+ * }</pre>
+ *
+ * @see PopupLayer
+ * @see Direction
+ */
 public class AnimatedPopup extends JComponent {
+
+    /** 弹出方向枚举 */
     public enum Direction { ABOVE, BELOW, LEFT, RIGHT, TOP_CENTER, BOTTOM_RIGHT_CORNER }
+    /** 弹层层级枚举，决定 z-order 叠放顺序 */
     public enum PopupLayer { POPUP, TOOL, MODAL }
+    /** 全局弹层栈，用于管理所有存活的弹层实例 */
     private static final java.util.List<AnimatedPopup> globalStack =
             java.util.Collections.synchronizedList(new java.util.ArrayList<AnimatedPopup>());
+    /** 各 PopupLayer 对应的 z-order 偏移量 */
     private static final java.util.IdentityHashMap<PopupLayer,Integer> layerZ =
             new java.util.IdentityHashMap<PopupLayer,Integer>() {{
                 put(PopupLayer.POPUP, 0);
@@ -26,20 +51,28 @@ public class AnimatedPopup extends JComponent {
                 put(PopupLayer.MODAL, 200);
             }};
 
+    /** 关闭动画器：控制淡出效果 */
     private final Animator closeAnim = new Animator(180, new org.swelement.core.Easing() {
         public float apply(float t) { return org.swelement.core.Easing.easeIn(t); }
     }, new Animator.Listener() {
         public void update(float v) { alpha = 1f - v; repaint(); }
     });
 
+    /** 打开动画器：控制淡入效果 */
     private final Animator openAnim;
     /** 待触发的隐藏定时器句柄：hideWithAnimation 原本只持局部引用，无法取消 */
     private Timer hideTimer;
+    /** 当前透明度，0=完全透明，1=完全不透明 */
     private float alpha;
+    /** 内容面板，承载弹层的实际内容 */
     private final JPanel content;
+    /** 弹层的宿主组件 */
     private Component invoker;
+    /** 弹层关闭后的回调 */
     private Runnable dismissListener;
+    /** 当前分配的弹层层级 */
     private PopupLayer assignedLayer = PopupLayer.POPUP;
+    /** 是否在点击弹层外部时自动关闭，默认 true */
     private boolean dismissOnOutsideClick = true;
 
     /**
@@ -69,6 +102,11 @@ public class AnimatedPopup extends JComponent {
         }
     };
 
+    /**
+     * 创建弹出浮层，初始化内容面板和打开/关闭动画。
+     * <p>
+     * 构造时会注册全局 AWT 事件监听器，用于处理点击弹层外部时的自动关闭。
+     */
     public AnimatedPopup() {
         setOpaque(false);
         setLayout(new BorderLayout());
@@ -97,14 +135,26 @@ public class AnimatedPopup extends JComponent {
         Toolkit.getDefaultToolkit().addAWTEventListener(awtDismissListener, AWTEvent.MOUSE_EVENT_MASK);
     }
 
+    /**
+     * 获取内容面板，用于向弹层中添加自定义组件。
+     *
+     * @return 弹层的内容面板
+     */
     public JPanel getContent() { return content; }
 
+    /**
+     * 设置弹层关闭后的回调。
+     *
+     * @param r 关闭回调，可为 null
+     */
     public void setDismissListener(Runnable r) { dismissListener = r; }
 
     /**
      * 是否在弹层外部按下时自动关闭。默认 true。
      * Toast 一类靠计时器自行消失的浮层应设为 false，否则任何一次点击都会把它打掉，
      * 且绕过 hideWithAnimation 的簿记回调，导致调用方的开启列表出现僵尸条目。
+     *
+     * @param b true 表示在弹层外部按下时自动关闭，false 表示关闭该行为
      */
     public void setDismissOnOutsideClick(boolean b) { dismissOnOutsideClick = b; }
 
@@ -124,6 +174,16 @@ public class AnimatedPopup extends JComponent {
         if (!v) hidePopup();
     }
 
+    /**
+     * 在指定坐标位置显示弹层。
+     * <p>
+     * 坐标相对于宿主组件，会自动转换为分层面板坐标。
+     * 显示前会先关闭已有弹层，并安装上下文监听器。
+     *
+     * @param invoker 宿主组件
+     * @param x       相对于宿主的 x 坐标
+     * @param y       相对于宿主的 y 坐标
+     */
     public void show(Component invoker, int x, int y) {
         this.invoker = invoker;
         hidePopup();
@@ -142,10 +202,8 @@ public class AnimatedPopup extends JComponent {
         openAnim.go(0f, 1f);
     }
 
+    /** 立即关闭弹层：停止所有动画和定时器，从父容器移除，卸载上下文监听。 */
     private void hidePopup() {
-        // 先停掉待触发的隐藏定时器与动画：运行中的 Swing Timer / Animator 会让 AWT 事件线程
-        // 一直存活（非 daemon），自检 JVM 无法退出，表现为批量自检超时挂死。
-        // 同时避免"先 hideWithAnimation 再 show"时，上一轮残留的定时器把新的弹层摘掉。
         if (hideTimer != null) { hideTimer.stop(); hideTimer = null; }
         openAnim.stop();
         closeAnim.stop();
@@ -203,12 +261,14 @@ public class AnimatedPopup extends JComponent {
         invoker.addHierarchyListener(invokerHierarchyListener);
     }
 
+    /** 上下文变化时（宿主移动/滚动/缩放）关闭弹层并触发 dismissListener。 */
     private void dismissForContextChange() {
         if (getParent() == null) return;
         hidePopup();
         if (dismissListener != null) dismissListener.run();
     }
 
+    /** 卸载宿主和 viewport 上的上下文监听器，避免内存泄漏。 */
     private void uninstallContextWatchers() {
         if (invoker != null) {
             if (invokerMoveListener != null) {
@@ -227,6 +287,12 @@ public class AnimatedPopup extends JComponent {
         }
     }
 
+    /**
+     * 沿祖先链查找最近的 JScrollPane。
+     *
+     * @param c 起始组件
+     * @return 最近的 JScrollPane 祖先，未找到返回 null
+     */
     private static JScrollPane findAncestorScrollPane(Component c) {
         Container p = c.getParent();
         while (p != null) {
@@ -236,6 +302,14 @@ public class AnimatedPopup extends JComponent {
         return null;
     }
 
+    /**
+     * 相对于宿主组件按指定方向显示弹层。
+     * <p>
+     * 使用 {@link PopupPositioner} 计算弹层位置，自动处理屏幕边界约束。
+     *
+     * @param invoker 宿主组件
+     * @param dir     弹出方向
+     */
     public void show(Component invoker, Direction dir) {
         this.invoker = invoker;
         hidePopup();
@@ -258,6 +332,14 @@ public class AnimatedPopup extends JComponent {
         if (openAnim != null) openAnim.go(0f, 1f);
     }
 
+    /**
+     * 带淡出动画关闭弹层。
+     * <p>
+     * 动画结束后从父容器移除弹层，并执行 {@code afterHidden} 回调。
+     * 如果弹层当前未显示，则直接执行回调。
+     *
+     * @param afterHidden 弹层完全隐藏后的回调，可为 null
+     */
     public void hideWithAnimation(final Runnable afterHidden) {
         if (getParent() == null) { if (afterHidden != null) afterHidden.run(); return; }
         globalStack.remove(this);
@@ -284,12 +366,23 @@ public class AnimatedPopup extends JComponent {
         t.start();
     }
 
+    /**
+     * 将弹层注册到全局栈并分配层级。
+     * <p>
+     * 注册后的弹层在显示时会使用指定层级的 z-order。
+     *
+     * @param p     弹层实例
+     * @param layer 弹层层级
+     */
     public static void registerGlobal(AnimatedPopup p, PopupLayer layer) {
         p.assignedLayer = layer;
         globalStack.add(p);
     }
 
-    // ---- self-check：弹层跟随上下文 —— 滚动 / 宿主移动 / 窗口缩放时自动关闭，且监听器无泄漏 ----
+    /**
+     * 自检：验证弹层在宿主移动、viewport 滚动、窗口缩放时自动关闭，且监听器无泄漏。
+     * 仅在 -ea 开启时生效。
+     */
     static void selfCheck() {
         final JFrame[] frameHolder = {null};
         final JButton[] invokerHolder = {null};
@@ -382,6 +475,7 @@ public class AnimatedPopup extends JComponent {
         System.out.println("AnimatedPopup self-check OK");
     }
 
+    /** 自检辅助：断言上下文监听器在弹层关闭后已正确卸载，无泄漏。 */
     private static void assertNoWatcherLeak(JButton invoker, JViewport vp, int[] baseline, String where) {
         assert invoker.getComponentListeners().length == baseline[0]
                 : where + "关闭后 ComponentListener 未卸载（泄漏）";
@@ -391,6 +485,7 @@ public class AnimatedPopup extends JComponent {
                 : where + "关闭后 viewport ChangeListener 未卸载（泄漏）";
     }
 
+    /** 在 EDT 上同步执行 Runnable，异常时包装为 RuntimeException 抛出。 */
     private static void onEDT(Runnable r) {
         try {
             SwingUtilities.invokeAndWait(r);

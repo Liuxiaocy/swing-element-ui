@@ -24,16 +24,50 @@ import java.util.Queue;
  *   });
  */
 public class AstDialog {
+    /** 用户点击"确定"按钮的返回码。 */
     public static final int RESULT_OK = 1;
+    /** 用户点击"取消"按钮或关闭对话框的返回码。 */
     public static final int RESULT_CANCEL = 2;
     private static final String GP_KEY = AstDialog.class.getName() + ".gp";
     private static final String CARD_KEY = AstDialog.class.getName() + ".card";
-    public interface ResultCallback { void onResult(int resultCode); }
 
+    /**
+     * 对话框结果回调接口。用户点击按钮或关闭对话框时触发。
+     */
+    public interface ResultCallback {
+        /**
+         * 当用户做出选择时被调用。
+         *
+         * @param resultCode 结果码，{@link #RESULT_OK} 或 {@link #RESULT_CANCEL}
+         */
+        void onResult(int resultCode);
+    }
+
+    /**
+     * 显示模态对话框（使用默认"确定"/"取消"按钮文字）。
+     *
+     * @param owner 对话框所属的父窗口（JFrame/JDialog 等）
+     * @param title 对话框标题
+     * @param body  对话框内容区组件
+     * @param cb    结果回调，用户点击按钮或关闭时触发
+     * @throws IllegalArgumentException 如果 owner 或 title 为 null，或 owner 不是 RootPaneContainer
+     */
     public static void show(Window owner, String title, JComponent body, final ResultCallback cb) {
         show(owner, title, "确定", "取消", body, cb);
     }
 
+    /**
+     * 显示模态对话框（自定义按钮文字）。
+     * 在 GlassPane 上显示全屏遮罩 + 居中圆角卡片，阻塞用户与其他窗口交互。
+     *
+     * @param owner    对话框所属的父窗口
+     * @param title    对话框标题
+     * @param okText   确定按钮文字
+     * @param cancelText 取消按钮文字，传 null 或空字符串则不显示取消按钮
+     * @param body     对话框内容区组件
+     * @param cb       结果回调，用户点击按钮或关闭时触发
+     * @throws IllegalArgumentException 如果 owner、title、okText 为 null，或 owner 不是 RootPaneContainer
+     */
     public static void show(final Window owner, final String title, final String okText, final String cancelText,
                             final JComponent body, final ResultCallback cb) {
         if (owner == null) throw new IllegalArgumentException("owner must not be null");
@@ -83,13 +117,30 @@ public class AstDialog {
         dcp.startFadeIn();
     }
 
-    /** Package/public helper used by AstMessageBox. */
+    /**
+     * 创建对话框卡片面板。供 AstMessageBox 等子组件复用。
+     *
+     * @param title     标题文字
+     * @param okText    确定按钮文字
+     * @param cancelText 取消按钮文字，可为 null
+     * @param body      内容区组件
+     * @param cb        结果回调，可为 null
+     * @param onClosed  卡片关闭动画完成后的回调
+     * @return 对话框卡片面板组件
+     */
     public static JComponent makeCard(String title, String okText, String cancelText, JComponent body, final ResultCallback cb, final Runnable onClosed) {
         return new DialogCardPanel(title, okText, cancelText, body, cb, onClosed);
     }
 
     // --- Inner classes -----------------------------------------------------
 
+    /**
+     * 对话框卡片面板组件。包含标题栏（含关闭按钮）、内容区、底部按钮栏。
+     * 整卡通过 "fade" 动画通道统一淡入淡出，避免各部分消失不同步。
+     * <p>
+     * 布局：BorderLayout，标题栏（NORTH，48px）、内容区（CENTER，24px 内边距）、
+     * 按钮栏（SOUTH，64px）。卡片背景为白色圆角矩形，带 1px 边框。
+     */
     public static final class DialogCardPanel extends AstAbstractComponent {
         private final String title;
         final JComponent body;
@@ -106,6 +157,16 @@ public class AstDialog {
         @Override
         protected void selfCheck() {}
 
+        /**
+         * 构造对话框卡片面板。
+         *
+         * @param title     标题文字
+         * @param okText    确定按钮文字
+         * @param cancelText 取消按钮文字，可为 null
+         * @param body      内容区组件，传 null 则使用空面板
+         * @param cb        结果回调
+         * @param onClosed  卡片关闭动画完成后的回调
+         */
         DialogCardPanel(final String title, final String okText, final String cancelText, JComponent body, final ResultCallback cb, final Runnable onClosed) {
             this.title = title;
             this.okText = okText;
@@ -116,19 +177,30 @@ public class AstDialog {
             buildLayout();
         }
 
+        /** 设置卡片整体透明度（0~1）。 */
         void setCardAlpha(float v) { anim.setProgress("fade", v); }
+        /** 获取当前卡片整体透明度。 */
         float getCardAlpha() { return anim.getProgress("fade"); }
 
+        /** 启动淡入动画。 */
         void startFadeIn() {
             anim.go("fade", anim.getProgress("fade"), 1f);
         }
 
+        /**
+         * 启动淡出动画，动画完成后执行指定回调。
+         *
+         * @param after 淡出动画完成后的回调，可为 null
+         */
         void startFadeOut(final Runnable after) {
             anim.get("fade").go(anim.getProgress("fade"), 0f, new Runnable() { public void run() {
                 if (after != null) after.run();
             }});
         }
 
+        /**
+         * 构建卡片内部布局：标题栏、内容区、按钮栏。
+         */
         private void buildLayout() {
             setLayout(new BorderLayout());
             setBorder(new EmptyBorder(0, 0, 0, 0));
@@ -197,6 +269,11 @@ public class AstDialog {
             add(footer, BorderLayout.SOUTH);
         }
 
+        /**
+         * 用户点击按钮后触发：调用结果回调，然后启动淡出动画并执行清理。
+         *
+         * @param resultCode 结果码（RESULT_OK 或 RESULT_CANCEL）
+         */
         private void finish(int resultCode) {
             if (resultCallback != null) {
                 try { resultCallback.onResult(resultCode); } catch (Throwable ignore) { /* swallow — never leak up to dialog internals */ }
@@ -208,6 +285,12 @@ public class AstDialog {
             }});
         }
 
+        /**
+         * 返回卡片首选尺寸。宽度取内容与最小宽度的较大值（上限 720px），
+         * 高度包含标题栏、按钮栏、内容区和内边距（上限 640px）。
+         *
+         * @return 首选尺寸
+         */
         @Override public Dimension getPreferredSize() {
             Dimension bp = body.getPreferredSize();
             int w = Math.max(320, Math.max(480, bp.width + 48 + 40));
@@ -217,6 +300,11 @@ public class AstDialog {
             h = Math.min(h, 640);
             return new Dimension(w, h);
         }
+        /**
+         * 返回卡片最小尺寸。
+         *
+         * @return 最小尺寸（320×260）
+         */
         @Override public Dimension getMinimumSize() { return new Dimension(320, 260); }
 
         @Override public boolean isOptimizedDrawingEnabled() { return false; }
@@ -250,6 +338,14 @@ public class AstDialog {
     }
 
     // --- Helpers used by self-check and MessageBox sub-components ---
+
+    /**
+     * 在组件树中递归查找指定文字的子组件（支持 JLabel、AstButton、AbstractButton）。
+     *
+     * @param c    根容器
+     * @param text 要匹配的文字
+     * @return 匹配的组件，未找到返回 null
+     */
     private static Component findChildByText(Container c, String text) {
         if (c == null || text == null) return null;
         Queue<Container> q = new LinkedList<Container>(); q.add(c);
@@ -270,6 +366,12 @@ public class AstDialog {
         return null;
     }
 
+    /**
+     * 获取容器中第一个有子组件的面板子组件。用于自检时定位卡片。
+     *
+     * @param c 根容器
+     * @return 第一个非空面板子组件，未找到返回 null
+     */
     private static Component firstPanelChild(Container c) {
         if (c == null) return null;
         for (int i = 0; i < c.getComponentCount(); i++) {
@@ -279,6 +381,12 @@ public class AstDialog {
         return null;
     }
 
+    /**
+     * 模拟点击组件（发送 MOUSE_PRESSED/RELEASED/CLICKED 事件）。
+     * 用于自检时触发按钮点击。
+     *
+     * @param c 要点击的组件
+     */
     private static void clickComponent(Component c) {
         if (c == null) return;
         if (c instanceof AbstractButton) {
@@ -296,6 +404,9 @@ public class AstDialog {
         try { Thread.sleep(15); } catch (Throwable ignore) {}
     }
 
+    /**
+     * 自检方法：验证对话框的参数校验、按钮显示、关闭交互、重新打开等功能。
+     */
     static void selfCheck() {
         ThemeManager.ensureDefaultTheme();
         // Constructor argument validation: null owner → IAE, null title → IAE, owner not RPC → IAE
@@ -386,5 +497,10 @@ public class AstDialog {
         assert a > 120 : "card bg painted opaque alpha="+a;
         System.out.println("AstDialog self-check OK");
     }
+    /**
+     * 程序入口：运行自检方法。
+     *
+     * @param args 命令行参数（未使用）
+     */
     public static void main(String[] args) { selfCheck(); }
 }

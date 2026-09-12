@@ -96,6 +96,14 @@ public final class ElementTheme {
 
     // ==================== 与主题无关的工具方法 ====================
 
+    /**
+     * 在两个颜色之间进行线性插值。
+     *
+     * @param a 起始颜色
+     * @param b 目标颜色
+     * @param t 插值因子，范围 {@code [0, 1]}，0 返回 a，1 返回 b
+     * @return 插值后的颜色
+     */
     public static Color lerp(Color a, Color b, float t) {
         return new Color(
             lerp(a.getRed(), b.getRed(), t),
@@ -103,10 +111,30 @@ public final class ElementTheme {
             lerp(a.getBlue(), b.getBlue(), t));
     }
 
+    /**
+     * 浮点数线性插值。
+     *
+     * @param a 起始值
+     * @param b 目标值
+     * @param t 插值因子，范围 {@code [0, 1]}
+     * @return 插值结果
+     */
     public static float lerp(float a, float b, float t) { return a + (b - a) * t; }
 
+    /**
+     * 整数线性插值（四舍五入取整）。
+     *
+     * @param a 起始值
+     * @param b 目标值
+     * @param t 插值因子，范围 {@code [0, 1]}
+     * @return 插值并四舍五入后的整数
+     */
     public static int lerp(int a, int b, float t) { return Math.round(lerp((float) a, (float) b, t)); }
 
+    /**
+     * 自检：验证颜色插值、亮度计算、对比度断言以及主题切换联动。
+     * 仅在 -ea 开启时生效。
+     */
     static void selfCheck() {
         assert lerp(Color.WHITE, Color.BLACK, 0f).equals(Color.WHITE);
         assert lerp(Color.WHITE, Color.BLACK, 1f).equals(Color.BLACK);
@@ -167,35 +195,53 @@ public final class ElementTheme {
         System.out.println("ElementTheme self-check OK");
     }
 
+    /**
+     * 主方法，运行自检。
+     *
+     * @param args 命令行参数
+     */
     public static void main(String[] args) { selfCheck(); }
 
-    // === P1 additions: WCAG contrast utilities ===
+    // ============ WCAG 对比度工具 ============
+    /** sRGB 伽马校正：将 0-255 的 sRGB 值转换为线性亮度空间。 */
     private static float srgb(int v) {
         float vv = v / 255f;
         return vv <= 0.03928f ? vv / 12.92f : (float) Math.pow((vv + 0.055) / 1.055, 2.4);
     }
-    /** Relative luminance per WCAG (approx, range [0,1])
-     *  @param c 待计算的颜色
-     *  @return 相对亮度，范围 [0,1] */
+    /**
+     * 计算颜色的相对亮度（WCAG 2.1 标准，近似值，范围 [0,1]）。
+     *
+     * @param c 待计算的颜色
+     * @return 相对亮度，范围 [0,1]
+     */
     public static float luminance(Color c) {
         return 0.2126f * srgb(c.getRed()) + 0.7152f * srgb(c.getGreen()) + 0.0722f * srgb(c.getBlue());
     }
-    /** Fails (AssertionError) when fg vs bg contrast &lt; 4.5:1 (body-text AA) — enabled only with -ea.
-     *  Use `where` string to identify offending component state.
-     *  @param fg 前景色
-     *  @param bg 背景色
-     *  @param where 出错时用于定位调用点的标识串 */
+    /**
+     * 断言前景色与背景色的对比度 ≥ 4.5:1（WCAG AA 级正文对比度）。
+     * <p>
+     * 仅在 {@code java -ea} 模式下生效，不满足时抛出 {@link AssertionError}。
+     * 使用 {@code where} 字符串标识失败时的调用点，便于定位问题。
+     *
+     * @param fg    前景色
+     * @param bg    背景色
+     * @param where 出错时用于定位调用点的标识串
+     */
     public static void assertContrast(Color fg, Color bg, String where) {
         assertContrast(fg, bg, where, 4.5f);
     }
 
-    /** Like {@link #assertContrast(Color,Color,String)} but with a caller-supplied minimum ratio.
-     *  Use 3.0f for non-text UI elements / graphical markers (WCAG 1.4.11 "non-text contrast"),
-     *  e.g. a required-field asterisk or an accent border whose brand color cannot reach 4.5:1.
-     *  @param fg 前景色
-     *  @param bg 背景色
-     *  @param where 出错时用于定位调用点的标识串
-     *  @param minRatio 要求的最小对比度（正文 4.5f；非文本图形 3.0f） */
+    /**
+     * 断言前景色与背景色的对比度 ≥ 指定最小值。
+     * <p>
+     * 与 {@link #assertContrast(Color, Color, String)} 类似，但允许自定义最小对比度。
+     * 非文本 UI 元素（如必填字段星号、强调边框）使用 3.0f（WCAG 1.4.11 非文本对比度）。
+     *
+     * @param fg       前景色
+     * @param bg       背景色
+     * @param where    出错时用于定位调用点的标识串
+     * @param minRatio 要求的最小对比度（正文 4.5f；非文本图形 3.0f）
+     */
     public static void assertContrast(Color fg, Color bg, String where, float minRatio) {
         float l1 = luminance(fg), l2 = luminance(bg);
         float lighter = Math.max(l1, l2), darker = Math.min(l1, l2);
@@ -206,14 +252,21 @@ public final class ElementTheme {
                 + " bg=RGB(" + bg.getRed() + "," + bg.getGreen() + "," + bg.getBlue() + ")";
     }
 
+    /** 计算两个亮度值的对比度。 */
     private static float contrastRatio(float lum1, float lum2) {
         float lighter = Math.max(lum1, lum2), darker = Math.min(lum1, lum2);
         return (lighter + 0.05f) / (darker + 0.05f);
     }
 
-    /** Returns WHITE/TEXT_MAIN/BLACK — first that meets WCAG 4.5:1 on bg; tie-break prefers highest contrast.
-     *  @param bg 背景色
-     *  @return 在 bg 上对比度达标的文字色（白 / textPrimary / 黑） */
+    /**
+     * 为指定背景色自动选择对比度达标的文字颜色。
+     * <p>
+     * 按优先级尝试：WHITE → textPrimary → BLACK，返回第一个满足 WCAG 4.5:1 的颜色；
+     * 若均不满足，则返回对比度最高的颜色。
+     *
+     * @param bg 背景色
+     * @return 在 bg 上对比度达标的文字色（白 / textPrimary / 黑）
+     */
     public static Color pickTextColorForBg(Color bg) {
         float lumBg = luminance(bg);
         float rW = contrastRatio(luminance(Color.WHITE), lumBg);
@@ -222,7 +275,7 @@ public final class ElementTheme {
         if (rW >= 4.5f && rW >= rT && rW >= rB) return Color.WHITE;
         if (rT >= 4.5f && rT >= rB) return textPrimary();
         if (rB >= 4.5f) return Color.BLACK;
-        // None meets threshold → pick highest contrast
+        // 三者均不满足阈值，选择对比度最高的
         if (rW >= rT && rW >= rB) return Color.WHITE;
         if (rT >= rB) return textPrimary();
         return Color.BLACK;

@@ -64,7 +64,12 @@ public class AstMessageBox {
         return "消息";
     }
 
-    /** Package-public helper used by self-check to test each icon paint. */
+    /**
+     * 供自检使用：生成并返回某种类型的图标面板（打包可见的辅助方法）。
+     *
+     * @param t 消息框类型
+     * @return 对应类型的图标面板组件
+     */
     public static JComponent makeIconPanel(MessageBoxType t) { return new IconPanel(t); }
 
     private static JComponent buildBody(MessageBoxType type, String message) {
