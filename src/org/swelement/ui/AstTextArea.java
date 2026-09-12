@@ -45,7 +45,7 @@ public class AstTextArea extends AstAbstractComponent {
     protected void initComponent() {
         super.initComponent();
         anim.register("focus", 200, Easing::easeInOut);
-        anim.register("hover", 200, Easing::easeInOut);
+        anim.register("hover", 150, Easing::easeInOut);
     }
 
     /**

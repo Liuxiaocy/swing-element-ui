@@ -123,7 +123,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     protected void initComponent() {
         super.initComponent();
         anim.register("focus", 200, Easing::easeInOut);
-        anim.register("hover", 200, Easing::easeInOut);
+        anim.register("hover", 150, Easing::easeInOut);
         anim.register("clear", 150, Easing::easeInOut);
     }
 
