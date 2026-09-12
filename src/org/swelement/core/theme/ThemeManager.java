@@ -107,9 +107,12 @@ public final class ThemeManager {
         if (current != null && current.getName().equals(themeName)) {
             return; // 同名不触发通知
         }
-        Theme old = current;
-        current = target;
-        fireThemeChanged(old, target);
+        final Theme oldTheme = current;
+        final Theme newTheme = target;
+        ThemeTransition.crossFade(new Runnable() { public void run() {
+            current = newTheme;
+            fireThemeChanged(oldTheme, newTheme);
+        }});
     }
 
     /**
