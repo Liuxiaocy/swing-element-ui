@@ -97,10 +97,13 @@ public class Animator {
     /**
      * 可中断重定目标：从当前值续接到 {@code target}。
      * <p>
-     * 时长按剩余路程缩放（{@code currentDuration = baseDuration × 剩余路程 / fullDistance}），
-     * 其中 {@code fullDistance} 是本次旅程的全程距离（仅由 {@link #go(float, float)} 设定为
-     * {@code |to - from|}，playTo 不重置）。因此链式 playTo 每次中断反向后，时长都按
-     * "剩余路程 / 全程"递减，保证速度连续、画面无跳变。已在目标附近（< 1e-4）时直接落终值并触发 onComplete。
+     * 时长按剩余路程缩放并封顶基准时长（{@code currentDuration = baseDuration × 剩余路程 /
+     * max(fullDistance, 剩余路程)}），其中 {@code fullDistance} 是本次旅程的全程距离（仅由
+     * {@link #go(float, float)} 设定为 {@code |to - from|}，playTo 不重置）。链式 playTo 每次中断
+     * 反向后（剩余 < 全程）时长按"剩余/全程"递减，保证速度连续、画面无跳变；分母取
+     * {@code max(fullDistance, 剩余路程)} 使时长不会超过 base——退化 {@code go(x, x)}（fullDistance
+     * 被钳到下限 1e-6）后续接退化为正常动画而非天文数字时长，目标超出原旅程时也不拉长。
+     * 已在目标附近（< 1e-4）时直接落终值并触发 onComplete。
      * <p>
      * playTo 是"向最终状态的续接"而非重启：未触发的 onComplete 会被保留并结转，在本次续接
      * 完成时触发；只有 {@link #go(float, float, Runnable)}（显式重启）和 {@link #stop()}（显式取消）才清除回调。
@@ -123,7 +126,7 @@ public class Animator {
         this.from = cur;
         this.to = target;
         this.lastValue = cur;
-        this.currentDurationMs = Math.max(1, Math.round(baseDurationMs * remaining / fullDistance));
+        this.currentDurationMs = Math.max(1, Math.round(baseDurationMs * remaining / Math.max(fullDistance, remaining)));
         this.onComplete = pending;
         begin();
     }
@@ -314,6 +317,22 @@ public class Animator {
         } finally {
             Animator.setAnimationsEnabled(prev2);
         }
+
+        // 10. 退化 go(x,x) 后续接：fullDistance 被钳到 1e-6，时长必须封顶 base（而非 base×remaining/1e-6 天文数字）
+        final float[] got6 = {Float.NaN};
+        Animator h = new Animator(200, Easing::linear, new Animator.Listener() {
+            public void update(float v) { got6[0] = v; }
+        });
+        h.go(0.5f, 0.5f);
+        assert h.currentDurationMs == 200 : "go 应重置时长为基准, got " + h.currentDurationMs;
+        h.playTo(1f);
+        assert h.currentDurationMs == 200 : "退化 fullDistance 下 playTo 时长应封顶 base, got " + h.currentDurationMs;
+        assert h.isRunning() : "退化后续接应正常播放";
+        assert got6[0] == 0.5f : "续接首帧应从当前值起步, got " + got6[0];
+        Thread.sleep(300);
+        clock.tickAll();
+        assert !h.isRunning() : "退化后续接应正常结束";
+        assert got6[0] == 1f : "退化后续接终值应为 1, got " + got6[0];
 
         System.out.println("Animator self-check OK");
     }
