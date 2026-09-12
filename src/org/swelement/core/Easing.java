@@ -59,9 +59,26 @@ public interface Easing {
      */
     static float easeInOut(float t) { return t < 0.5f ? 4f * t * t * t : 1f - (float) Math.pow(-2f * t + 2f, 3) / 2f; }
 
+    /**
+     * 临界阻尼弹簧缓动（macOS 风格）：无过冲、末端平滑收敛。
+     * 公式：{@code s(t) = 1 - e^(-6t)(1 + 6t)}，按 {@code s(1) = 1 - 7e^-6} 归一化到 [0,1]。
+     * <p>
+     * 故意只提供临界阻尼：欠阻尼（过冲回弹）会违反本接口
+     * "单调递增、值域 [0,1]" 的契约；Switch 拨块等需要回弹的元素
+     * 应等后续基于物理积分的动画器，而不是放宽此契约。
+     *
+     * @param t 线性进度，范围 {@code [0, 1]}
+     * @return 缓动后的值
+     */
+    static float spring(float t) {
+        double s = 1.0 - Math.exp(-6.0 * t) * (1.0 + 6.0 * t);
+        double norm = 1.0 - 7.0 * Math.exp(-6.0);
+        return (float) (s / norm);
+    }
+
     /** 自检：验证所有内置缓动函数的值域、单调性和端点正确性。 */
     static void selfCheck() {
-        for (Easing e : new Easing[]{Easing::linear, Easing::easeIn, Easing::easeOut, Easing::easeInOut}) {
+        for (Easing e : new Easing[]{Easing::linear, Easing::easeIn, Easing::easeOut, Easing::easeInOut, Easing::spring}) {
             float prev = -1f;
             for (int i = 0; i <= 100; i++) {
                 float v = e.apply(i / 100f);
