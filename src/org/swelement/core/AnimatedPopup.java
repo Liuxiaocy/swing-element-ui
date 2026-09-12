@@ -1,6 +1,7 @@
 package org.swelement.core;
 
 import javax.swing.*;
+import javax.swing.border.EmptyBorder;
 import javax.swing.event.ChangeListener;
 import java.awt.*;
 import java.awt.image.BufferedImage;
@@ -74,6 +75,8 @@ public class AnimatedPopup extends JComponent {
     BufferedImage snapshot;
     /** 快照缩放原点（朝宿主方向），取值 [0,1]，由实际弹出方向决定。 */
     float originX = 0.5f, originY = 0f;
+    /** 阴影外扩量（四边）。 */
+    private static final int SHADOW_PAD = PopupShadow.pad();
 
     /**
      * 宿主/祖先滚动/缩放监听。
@@ -109,6 +112,8 @@ public class AnimatedPopup extends JComponent {
      */
     public AnimatedPopup() {
         setOpaque(false);
+        // 阴影外扩：内容经由边框内缩 PAD，bounds 随之放大，位置补偿保证内容对位不变
+        setBorder(new EmptyBorder(SHADOW_PAD, SHADOW_PAD, SHADOW_PAD, SHADOW_PAD));
         setLayout(new BorderLayout());
         content = new JPanel() {
             @Override
@@ -155,9 +160,9 @@ public class AnimatedPopup extends JComponent {
         }
     }
 
-    /** 把 content 离屏渲染成快照（要求已完成布局）。 */
+    /** 把 content 离屏渲染成快照（要求已完成布局）。快照 = 内容区，不含阴影。 */
     private void captureSnapshot() {
-        int w = getWidth(), h = getHeight();
+        int w = content.getWidth(), h = content.getHeight();
         if (w <= 0 || h <= 0) return;
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = img.createGraphics();
@@ -190,17 +195,20 @@ public class AnimatedPopup extends JComponent {
 
     @Override
     protected void paintComponent(Graphics g) {
-        if (snapshot == null) return;
         Graphics2D g2 = (Graphics2D) g.create();
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-        g2.setComposite(AlphaComposite.SrcOver.derive(Math.max(0f, Math.min(1f, alpha))));
-        float s = 0.96f + 0.04f * alpha;
-        int w = getWidth(), h = getHeight();
-        int dw = Math.max(1, Math.round(w * s)), dh = Math.max(1, Math.round(h * s));
-        int tx = Math.round((w - dw) * originX);
-        int ty = Math.round((h - dh) * originY);
-        g2.drawImage(snapshot, tx, ty, dw, dh, null);
+        int w = getWidth() - 2 * SHADOW_PAD, h = getHeight() - 2 * SHADOW_PAD;
+        if (w <= 0 || h <= 0) { g2.dispose(); return; }
+        g2.drawImage(PopupShadow.get(w, h, 8), 0, 0, null);
+        if (snapshot != null) {
+            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g2.setComposite(AlphaComposite.SrcOver.derive(Math.max(0f, Math.min(1f, alpha))));
+            float s = 0.96f + 0.04f * alpha;
+            int dw = Math.max(1, Math.round(w * s)), dh = Math.max(1, Math.round(h * s));
+            int tx = SHADOW_PAD + Math.round((w - dw) * originX);
+            int ty = SHADOW_PAD + Math.round((h - dh) * originY);
+            g2.drawImage(snapshot, tx, ty, dw, dh, null);
+        }
         g2.dispose();
     }
 
@@ -254,9 +262,9 @@ public class AnimatedPopup extends JComponent {
         JLayeredPane lp = ((RootPaneContainer) w).getLayeredPane();
         Point p = SwingUtilities.convertPoint(invoker, x, y, lp);
         Dimension size = getPreferredSize();
-        setBounds(p.x, p.y, size.width, size.height);
+        setBounds(p.x - SHADOW_PAD, p.y - SHADOW_PAD, size.width, size.height);
         lp.add(this, JLayeredPane.POPUP_LAYER, 0);
-        lp.repaint(p.x, p.y, size.width, size.height);
+        lp.repaint(getBounds());
         ensureDismissListenerRegistered();
         installContextWatchers();
         beginOpen(null);
@@ -384,9 +392,9 @@ public class AnimatedPopup extends JComponent {
         JLayeredPane lp = ((RootPaneContainer) w).getLayeredPane();
         Point p = new Point(r.location);
         SwingUtilities.convertPointFromScreen(p, lp);
-        setBounds(p.x, p.y, getPreferredSize().width, getPreferredSize().height);
+        setBounds(p.x - SHADOW_PAD, p.y - SHADOW_PAD, getPreferredSize().width, getPreferredSize().height);
         lp.add(this, JLayeredPane.POPUP_LAYER, layerZ.get(assignedLayer));
-        lp.repaint(p.x, p.y, getWidth(), getHeight());
+        lp.repaint(getBounds());
         ensureDismissListenerRegistered();
         installContextWatchers();
         beginOpen(r.actualDirection);
