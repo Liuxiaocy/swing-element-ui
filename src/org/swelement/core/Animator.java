@@ -1,7 +1,5 @@
 package org.swelement.core;
 
-import java.util.logging.Logger;
-
 /**
  * 核心动画引擎：基于共享时钟 + 缓动插值的定时动画器，支持完成回调与中断续接。
  * <p>
@@ -20,8 +18,6 @@ import java.util.logging.Logger;
  * @see AnimationClock
  */
 public class Animator {
-
-    private static final Logger LOG = Logger.getLogger(Animator.class.getName());
 
     /** 创建时的基准时长（playTo 缩放的基准）。 */
     private final int baseDurationMs;
@@ -44,7 +40,7 @@ public class Animator {
     /** 全局动画开关（默认读系统属性 swelement.animation）。 */
     private static boolean enabled = !Boolean.getBoolean("swelement.animation");
 
-    /** 全局启用/禁用动画（无障碍、远程桌面、自动化测试）。禁用时动画直接跳终值。 */
+    /** 全局启用/禁用动画（无障碍、远程桌面、自动化测试）。禁用时动画直接跳终值。须在 EDT 上调用（非线程安全）。 */
     public static void setAnimationsEnabled(boolean b) { enabled = b; }
 
     public static boolean isAnimationsEnabled() { return enabled; }
@@ -105,19 +101,22 @@ public class Animator {
      * 其中 {@code fullDistance} 是本次旅程的全程距离（仅由 {@link #go(float, float)} 设定为
      * {@code |to - from|}，playTo 不重置）。因此链式 playTo 每次中断反向后，时长都按
      * "剩余路程 / 全程"递减，保证速度连续、画面无跳变。已在目标附近（< 1e-4）时直接落终值并触发 onComplete。
+     * <p>
+     * playTo 是"向最终状态的续接"而非重启：未触发的 onComplete 会被保留并结转，在本次续接
+     * 完成时触发；只有 {@link #go(float, float, Runnable)}（显式重启）和 {@link #stop()}（显式取消）才清除回调。
      *
      * @param target 新目标值
      */
     public void playTo(float target) {
+        Runnable pending = onComplete; // 结转：playTo 是续接而非重启，保留未触发的回调
         float cur = Float.isNaN(lastValue) ? target : lastValue;
         float remaining = Math.abs(target - cur);
         if (remaining < 1e-4f) {
             stop();
             lastValue = target;
             listener.update(target);
-            Runnable cb = onComplete;
             onComplete = null;
-            if (cb != null) cb.run();
+            if (pending != null) pending.run();
             return;
         }
         stop();
@@ -125,6 +124,7 @@ public class Animator {
         this.to = target;
         this.lastValue = cur;
         this.currentDurationMs = Math.max(1, Math.round(baseDurationMs * remaining / fullDistance));
+        this.onComplete = pending;
         begin();
     }
 
@@ -165,6 +165,7 @@ public class Animator {
         long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
         float t = Math.min(1f, (float) elapsedMs / (float) Math.max(1, currentDurationMs));
         float v = from + (to - from) * easing.apply(t);
+        if (t >= 1f) v = to; // 末帧严格落终值（自定义缓动可能不精确到达 1）
         lastValue = v;
         listener.update(v);
         if (t >= 1f) {
@@ -218,13 +219,13 @@ public class Animator {
         // 时长缩放：剩余路程 = mid，全程 = 1 → duration = 200×mid < 200（杀死"分母被重置为剩余路程"的恒等式回归）
         assert a.currentDurationMs < 200 : "playTo 时长应按剩余/全程缩放, got " + a.currentDurationMs;
 
-        // 3. 等到结束：值收敛、时钟注销、不触发已清除的 onComplete
+        // 3. 等到结束：值收敛、时钟注销
         final boolean[] fired = {false};
         Thread.sleep(300);
         clock.tickAll();
         assert !a.isRunning() : "超时后应结束";
         assert got[0] == 0f : "结束值应为 0, got " + got[0];
-        assert clock.activeCount() == 0 || !containsRunning(a) : "结束后应从时钟注销";
+        assert clock.activeCount() == 0 || !a.isRunning() : "结束后应从时钟注销";
 
         // 4. go(from,to,cb) 正常完成回调
         Animator b = new Animator(80, Easing::linear, new Animator.Listener() {
@@ -262,10 +263,60 @@ public class Animator {
         d.playTo(0.5f);
         assert got3[0] == 0.5f : "未启动实例 playTo 应直接落终值";
 
+        // 7. playTo 结转 pending onComplete：中途反向续接，完成时回调仍触发
+        final float[] got4 = {Float.NaN};
+        final boolean[] fired3 = {false};
+        Animator e = new Animator(200, Easing::easeOut, new Animator.Listener() {
+            public void update(float v) { got4[0] = v; }
+        });
+        e.go(0f, 1f, new Runnable() { public void run() { fired3[0] = true; } });
+        Thread.sleep(60);
+        clock.tickAll();
+        e.playTo(0f);
+        Thread.sleep(400);
+        clock.tickAll();
+        assert fired3[0] : "playTo 续接应结转并在完成时触发 onComplete";
+        assert got4[0] == 0f : "playTo 续接最终值应为 0, got " + got4[0];
+        assert !e.isRunning() : "playTo 续接完成后应停止";
+
+        // 8. 禁用模式下 playTo 触发结转的 pending：
+        //    go 时仍启用（回调 pending 且已注册时钟），随后禁用并 playTo —— 跳终值并触发 pending。
+        //    注：审查稿"先禁用再 go(cb)"的字面序列不可达 pending——禁用 go 的同步完成会立即
+        //    消费并清空回调（fire-once，go 语义现状保持），playTo 时 pending 必为 null，见场景 9。
+        final float[] got5 = {Float.NaN};
+        final boolean[] fired4 = {false};
+        Animator f = new Animator(200, Easing::linear, new Animator.Listener() {
+            public void update(float v) { got5[0] = v; }
+        });
+        f.go(0f, 1f, new Runnable() { public void run() { fired4[0] = true; } });
+        assert clock.activeCount() >= 1 : "启用的 go 应注册时钟";
+        boolean prev2 = Animator.isAnimationsEnabled();
+        try {
+            Animator.setAnimationsEnabled(false);
+            f.playTo(0.5f);
+            assert fired4[0] : "禁用模式下 playTo 应触发结转的 pending onComplete";
+            assert got5[0] == 0.5f : "禁用模式 playTo 应落终值, got " + got5[0];
+            assert !f.isRunning() : "禁用模式 playTo 不应进入播放态";
+
+            // 9. 完全禁用下的 playTo（审查 b 字面设置 + c）：
+            //    先禁用再 go(cb)——回调被 go 的同步完成消费一次；随后的 playTo 不重复触发、不注册时钟。
+            final int[] fired5 = {0};
+            Animator g = new Animator(200, Easing::linear, new Animator.Listener() {
+                public void update(float v) { }
+            });
+            g.go(0f, 1f, new Runnable() { public void run() { fired5[0]++; } });
+            assert fired5[0] == 1 : "禁用 go 应同步触发一次回调, got " + fired5[0];
+            int before = clock.activeCount();
+            g.playTo(0.5f);
+            assert fired5[0] == 1 : "playTo 不应重复触发已被 go 消费的回调（fire-once）, got " + fired5[0];
+            assert clock.activeCount() == before : "禁用 playTo 不应注册时钟";
+            assert !g.isRunning() : "禁用 playTo 不应进入播放态";
+        } finally {
+            Animator.setAnimationsEnabled(prev2);
+        }
+
         System.out.println("Animator self-check OK");
     }
-
-    private static boolean containsRunning(Animator a) { return a.isRunning(); }
 
     public static void main(String[] args) throws Exception { selfCheck(); }
 }
