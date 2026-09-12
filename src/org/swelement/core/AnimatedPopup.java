@@ -1,12 +1,10 @@
 package org.swelement.core;
 
 import javax.swing.*;
-import javax.swing.border.EmptyBorder;
 import javax.swing.event.ChangeListener;
 import java.awt.*;
+import java.awt.image.BufferedImage;
 import java.awt.event.AWTEventListener;
-import java.awt.event.ActionEvent;
-import java.awt.event.ActionListener;
 import java.awt.event.ComponentEvent;
 import java.awt.event.ComponentListener;
 import java.awt.event.HierarchyEvent;
@@ -60,8 +58,6 @@ public class AnimatedPopup extends JComponent {
 
     /** 打开动画器：控制淡入效果 */
     private final Animator openAnim;
-    /** 待触发的隐藏定时器句柄：hideWithAnimation 原本只持局部引用，无法取消 */
-    private Timer hideTimer;
     /** 当前透明度，0=完全透明，1=完全不透明 */
     private float alpha;
     /** 内容面板，承载弹层的实际内容 */
@@ -74,6 +70,10 @@ public class AnimatedPopup extends JComponent {
     private PopupLayer assignedLayer = PopupLayer.POPUP;
     /** 是否在点击弹层外部时自动关闭，默认 true */
     private boolean dismissOnOutsideClick = true;
+    /** 内容快照：开/关动画期间的离屏渲染，动画结束置 null（包私有供自检与 PopupShadow 集成）。 */
+    BufferedImage snapshot;
+    /** 快照缩放原点（朝宿主方向），取值 [0,1]，由实际弹出方向决定。 */
+    float originX = 0.5f, originY = 0f;
 
     /**
      * 宿主/祖先滚动/缩放监听。
@@ -129,7 +129,6 @@ public class AnimatedPopup extends JComponent {
         add(content);
         openAnim = new Animator(200, Easing::easeOut, v -> {
             alpha = v;
-            content.setBorder(new EmptyBorder(Math.round(8 * (1 - v)), 0, 0, 0));
             repaint();
         });
         Toolkit.getDefaultToolkit().addAWTEventListener(awtDismissListener, AWTEvent.MOUSE_EVENT_MASK);
@@ -141,6 +140,68 @@ public class AnimatedPopup extends JComponent {
      * @return 弹层的内容面板
      */
     public JPanel getContent() { return content; }
+
+    /** 方向 → 快照缩放原点（内容坐标系 [0,1]，指向宿主一侧）。 */
+    private static float[] originFor(Direction d) {
+        if (d == null) return new float[]{0.5f, 0f};
+        switch (d) {
+            case ABOVE:  return new float[]{0.5f, 1f};
+            case BELOW:  return new float[]{0.5f, 0f};
+            case LEFT:   return new float[]{1f, 0.5f};
+            case RIGHT:  return new float[]{0f, 0.5f};
+            case TOP_CENTER: return new float[]{0.5f, 0f};
+            case BOTTOM_RIGHT_CORNER: return new float[]{1f, 1f};
+            default: return new float[]{0.5f, 0f};
+        }
+    }
+
+    /** 把 content 离屏渲染成快照（要求已完成布局）。 */
+    private void captureSnapshot() {
+        int w = getWidth(), h = getHeight();
+        if (w <= 0 || h <= 0) return;
+        BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        content.paint(g);
+        g.dispose();
+        snapshot = img;
+    }
+
+    /** 退出快照模式：丢弃快照、恢复内容可见。 */
+    private void endSnapshotMode() {
+        if (snapshot != null) { snapshot.flush(); snapshot = null; }
+        content.setVisible(true);
+        repaint();
+    }
+
+    /** 开动画启动：布局 → 截快照 → 内容不可见 → 纯合成淡入（原点朝宿主）。 */
+    private void beginOpen(Direction d) {
+        float[] o = originFor(d);
+        originX = o[0]; originY = o[1];
+        validate();
+        captureSnapshot();
+        if (snapshot == null) { content.setVisible(true); alpha = 1f; repaint(); return; }
+        content.setVisible(false);
+        alpha = 0f;
+        repaint();
+        openAnim.go(0f, 1f, new Runnable() { public void run() { endSnapshotMode(); } });
+    }
+
+    @Override
+    protected void paintComponent(Graphics g) {
+        if (snapshot == null) return;
+        Graphics2D g2 = (Graphics2D) g.create();
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        g2.setComposite(AlphaComposite.SrcOver.derive(Math.max(0f, Math.min(1f, alpha))));
+        float s = 0.96f + 0.04f * alpha;
+        int w = getWidth(), h = getHeight();
+        int dw = Math.max(1, Math.round(w * s)), dh = Math.max(1, Math.round(h * s));
+        int tx = Math.round((w - dw) * originX);
+        int ty = Math.round((h - dh) * originY);
+        g2.drawImage(snapshot, tx, ty, dw, dh, null);
+        g2.dispose();
+    }
 
     /**
      * 设置弹层关闭后的回调。
@@ -193,20 +254,19 @@ public class AnimatedPopup extends JComponent {
         Point p = SwingUtilities.convertPoint(invoker, x, y, lp);
         Dimension size = getPreferredSize();
         setBounds(p.x, p.y, size.width, size.height);
-        alpha = 0f;
-        content.setBorder(new EmptyBorder(8, 0, 0, 0));
         lp.add(this, JLayeredPane.POPUP_LAYER, 0);
         lp.repaint(p.x, p.y, size.width, size.height);
         ensureDismissListenerRegistered();
         installContextWatchers();
-        openAnim.go(0f, 1f);
+        beginOpen(null);
     }
 
     /** 立即关闭弹层：停止所有动画和定时器，从父容器移除，卸载上下文监听。 */
     private void hidePopup() {
-        if (hideTimer != null) { hideTimer.stop(); hideTimer = null; }
         openAnim.stop();
         closeAnim.stop();
+        if (snapshot != null) { snapshot.flush(); snapshot = null; }
+        if (!content.isVisible()) content.setVisible(true);
         if (getParent() == null) return;
         uninstallContextWatchers();
         Container parent = getParent();
@@ -323,13 +383,11 @@ public class AnimatedPopup extends JComponent {
         Point p = new Point(r.location);
         SwingUtilities.convertPointFromScreen(p, lp);
         setBounds(p.x, p.y, getPreferredSize().width, getPreferredSize().height);
-        alpha = 0f;
-        if (content != null) content.setBorder(new javax.swing.border.EmptyBorder(8, 0, 0, 0));
         lp.add(this, JLayeredPane.POPUP_LAYER, layerZ.get(assignedLayer));
         lp.repaint(p.x, p.y, getWidth(), getHeight());
         ensureDismissListenerRegistered();
         installContextWatchers();
-        if (openAnim != null) openAnim.go(0f, 1f);
+        beginOpen(r.actualDirection);
     }
 
     /**
@@ -346,24 +404,20 @@ public class AnimatedPopup extends JComponent {
         openAnim.stop();
         closeAnim.stop();
         alpha = 1f;
-        closeAnim.go(0f, 1f);
         final Container parent = getParent();
         final Rectangle r = getBounds();
-        if (hideTimer != null) { hideTimer.stop(); hideTimer = null; }
-        Timer t = new Timer(185, new ActionListener() {
-            public void actionPerformed(ActionEvent e) {
-                ((Timer)e.getSource()).stop();
-                if (hideTimer == e.getSource()) hideTimer = null;
-                parent.remove(AnimatedPopup.this);
-                parent.repaint(r.x, r.y, r.width, r.height);
-                Toolkit.getDefaultToolkit().removeAWTEventListener(awtDismissListener);
-                uninstallContextWatchers();
-                if (afterHidden != null) afterHidden.run();
-            }
-        });
-        t.setRepeats(false);
-        hideTimer = t;
-        t.start();
+        validate();
+        captureSnapshot();
+        content.setVisible(false);
+        repaint();
+        closeAnim.go(0f, 1f, new Runnable() { public void run() {
+            if (snapshot != null) { snapshot.flush(); snapshot = null; }
+            parent.remove(AnimatedPopup.this);
+            parent.repaint(r.x, r.y, r.width, r.height);
+            Toolkit.getDefaultToolkit().removeAWTEventListener(awtDismissListener);
+            uninstallContextWatchers();
+            if (afterHidden != null) afterHidden.run();
+        }});
     }
 
     /**
@@ -418,6 +472,8 @@ public class AnimatedPopup extends JComponent {
             baseline[2] = vp.getChangeListeners().length;
             popup.show(invoker, 0, invoker.getHeight());
             assert popup.getParent() != null : "popup 未挂到 layered pane";
+            assert popup.snapshot != null : "show 后应已生成内容快照";
+            assert !popup.getContent().isVisible() : "快照动画期间内容应不可见";
 
             frameHolder[0] = frame; invokerHolder[0] = invoker;
             popupHolder[0] = popup; vpHolder[0] = vp;
@@ -471,7 +527,28 @@ public class AnimatedPopup extends JComponent {
             frameHolder[0].dispose();
         }});
 
-        globalStack.remove(popupHolder[0]);
+        // Phase 8: 快照生命周期——动画结束后快照置 null、内容恢复可见、border 无逐帧突变
+        onEDT(new Runnable() { public void run() {
+            AnimatedPopup p = popupHolder[0];
+            p.show(invokerHolder[0], 0, invokerHolder[0].getHeight());
+            Object before = p.getContent().getBorder();
+            try { Thread.sleep(60); } catch (InterruptedException ignored) { }
+            org.swelement.core.AnimationClock.getInstance().tickAll();
+            assert p.getContent().getBorder() == before : "动画期间不得逐帧改 border";
+            try { Thread.sleep(300); } catch (InterruptedException ignored) { }
+            org.swelement.core.AnimationClock.getInstance().tickAll();
+            assert p.snapshot == null : "开动画结束后快照应置 null";
+            assert p.getContent().isVisible() : "动画结束后内容应恢复可见";
+            p.hideWithAnimation(new Runnable() { public void run() { } });
+            try { Thread.sleep(60); } catch (InterruptedException ignored) { }
+            org.swelement.core.AnimationClock.getInstance().tickAll();
+            assert p.getContent().getBorder() == before : "关动画期间同样不得改 border";
+            try { Thread.sleep(300); } catch (InterruptedException ignored) { }
+            org.swelement.core.AnimationClock.getInstance().tickAll();
+            assert p.snapshot == null : "关动画结束后快照应置 null";
+            assert p.getParent() == null : "关动画结束后应从父容器移除";
+        }});
+        popupHolder[0] = null; // Phase 8 已自行清理
         System.out.println("AnimatedPopup self-check OK");
     }
 
