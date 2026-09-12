@@ -191,9 +191,9 @@ ElementTheme.assertContrast(disabledFg, disabledBg, "Xxx disabled");
 
 | 维度 | 约定 |
 |---|---|
-| 时长 | 微交互（hover/focus/press）100–150ms；弹层/下拉 180–250ms；Dialog/Drawer 250–300ms |
+| 时长 | hover/press 100–150ms；focus/selected 150–200ms；弹层/下拉 180–250ms；Dialog/Drawer 250–300ms |
 | 曲线 | 进场 easeOut / Easing.spring（临界阻尼）；退场 easeIn；循环 linear |
-| 可中断 | 所有状态动画必须支持中途反向续接（`AnimationManager.start/stop` 已基于 `Animator.playTo`），禁止闪回重播 |
+| 可中断 | 新代码的状态动画必须支持中途反向续接（`AnimationManager.start/stop` 已基于 `Animator.playTo`）；存量 anim.go 直驱调用点的迁移分期进行（Phase B backlog）；禁止新增闪回重播 |
 | 帧节拍 | 所有动画统一走 AnimationClock 共享时钟，禁止组件私建 `javax.swing.Timer` 做动画 |
 | 降级 | 全局开关：系统属性 `swelement.animation=false` 或 `Animator.setAnimationsEnabled(false)`，动画跳终值 |
 | 资源 | 弹层动画用快照合成（规划中 O2），禁止逐帧改布局属性；阴影一律预烘焙缓存 |

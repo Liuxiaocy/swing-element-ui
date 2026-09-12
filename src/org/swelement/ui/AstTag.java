@@ -382,7 +382,8 @@ public class AstTag extends AstDisplayComponent {
         } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
         // 点击 AstCloseButton 触发关闭动画并回调 onClosed（primary close 路径）
-        // 注意：基类 removeNotify 会 dispose 动画管理器，故需在动画完成后再 dispose 窗口
+        // 注意：基类 removeNotify 现为 stopAll（保留注册），dispose 需显式调用；
+        // 本组件关闭时仍需在动画完成后再 dispose 窗口
         final Throwable[] err2 = {null};
         final boolean[] closed = {false};
         final JFrame[] holder = {null};

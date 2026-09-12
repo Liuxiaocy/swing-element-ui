@@ -57,6 +57,7 @@ public class AnimationManager {
      * <p>
      * 动画回调会自动更新进度映射并触发 owner.repaint()。
      * 如果名称已存在，将覆盖原有动画。
+     * <p>名称已存在时：停止旧 Animator（含从共享时钟注销）并替换，保留同名进度值，重置该名称的连续性基线（下次 start 视为首次驱动）。
      *
      * @param name       动画名称
      * @param durationMs 动画持续时间（毫秒）

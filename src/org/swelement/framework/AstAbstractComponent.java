@@ -17,7 +17,7 @@ import java.awt.geom.RoundRectangle2D;
  *   <li>主题系统的自动接入与变更监听</li>
  *   <li>抗锯齿 Graphics2D 创建</li>
  *   <li>颜色插值、圆角矩形绘制、居中文本绘制等通用绘制辅助</li>
- *   <li>组件销毁时的资源清理（主题监听、动画资源）</li>
+ *   <li>移出显示层级时停止动画（removeNotify→stopAll，保留注册与进度）；明确销毁由调用方显式调用 dispose</li>
  * </ul>
  * <p>
  * 子类必须实现 {@link #selfCheck()} 自检方法。

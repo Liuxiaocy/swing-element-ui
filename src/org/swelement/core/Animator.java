@@ -12,6 +12,8 @@ package org.swelement.core;
  * <p>
  * 全局开关：{@link #setAnimationsEnabled(boolean)} 或系统属性 {@code swelement.animation=false}
  * （无障碍/远程桌面），禁用时动画直接跳终值。
+ * <p>
+ * 所有公开方法必须在 EDT 上调用（动画回调亦在 EDT）。
  *
  * @see Easing
  * @see AnimationManager
