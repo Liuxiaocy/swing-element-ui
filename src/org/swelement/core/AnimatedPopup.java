@@ -179,6 +179,7 @@ public class AnimatedPopup extends JComponent {
         float[] o = originFor(d);
         originX = o[0]; originY = o[1];
         validate();
+        alpha = 1f; // 快照必须烘焙满透明度背景（content 背景按当时 alpha 绘制）
         captureSnapshot();
         if (snapshot == null) { content.setVisible(true); alpha = 1f; repaint(); return; }
         content.setVisible(false);
@@ -265,6 +266,7 @@ public class AnimatedPopup extends JComponent {
     private void hidePopup() {
         openAnim.stop();
         closeAnim.stop();
+        alpha = 1f; // 复位透明度，避免残留中间值影响下次 show 的快照烘焙
         if (snapshot != null) { snapshot.flush(); snapshot = null; }
         if (!content.isVisible()) content.setVisible(true);
         if (getParent() == null) return;
@@ -412,6 +414,7 @@ public class AnimatedPopup extends JComponent {
         repaint();
         closeAnim.go(0f, 1f, new Runnable() { public void run() {
             if (snapshot != null) { snapshot.flush(); snapshot = null; }
+            content.setVisible(true);
             parent.remove(AnimatedPopup.this);
             parent.repaint(r.x, r.y, r.width, r.height);
             Toolkit.getDefaultToolkit().removeAWTEventListener(awtDismissListener);
