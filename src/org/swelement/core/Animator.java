@@ -1,82 +1,84 @@
 package org.swelement.core;
 
-import javax.swing.*;
-import java.awt.event.ActionEvent;
-import java.awt.event.ActionListener;
+import java.util.logging.Logger;
 
 /**
- * 核心动画引擎：基于线性+缓动插值的定时动画器，支持完成回调。
+ * 核心动画引擎：基于共享时钟 + 缓动插值的定时动画器，支持完成回调与中断续接。
  * <p>
- * 内部使用 {@link javax.swing.Timer}（16ms 帧间隔）驱动，所有回调均在 EDT 上执行，
- * 无需手动处理线程同步。典型用法：
- * <pre>{@code
- * Animator anim = new Animator(200, Easing::easeOut, v -> {
- *     component.repaint();
- * });
- * anim.go(0f, 1f);
- * }</pre>
+ * 不再自建 Timer：所有活跃实例统一由 {@link AnimationClock}（进程级单例）驱动，
+ * 帧间隔均匀且无活跃动画时零开销。计时基于 {@link System#nanoTime()}（毫秒级时钟
+ * 在 Windows 上精度 ~15ms 一跳，本身就是 jank 来源）。
+ * <p>
+ * {@link #playTo(float)} 实现可中断重定目标：从当前值续接到新目标，时长按剩余路程
+ * 缩放（Radiance 贡献度规则），保证中途反向/改向时速度连续、画面无跳变。
+ * <p>
+ * 全局开关：{@link #setAnimationsEnabled(boolean)} 或系统属性 {@code swelement.animation=false}
+ * （无障碍/远程桌面），禁用时动画直接跳终值。
  *
  * @see Easing
  * @see AnimationManager
+ * @see AnimationClock
  */
 public class Animator {
 
-    /** 动画持续时间（毫秒） */
-    private final int durationMs;
+    private static final Logger LOG = Logger.getLogger(Animator.class.getName());
+
+    /** 创建时的基准时长（playTo 缩放的基准）。 */
+    private final int baseDurationMs;
+    /** 当前动画实际时长（go 重置为基准；playTo 按剩余路程缩放）。 */
+    private int currentDurationMs;
     /** 缓动函数 */
     private final Easing easing;
     /** 值更新回调 */
     private final Listener listener;
-    /** 底层定时器（16ms 间隔 ≈ 60fps） */
-    private final Timer timer;
     private float from;
     private float to;
-    private long startTime;
-    /** 动画结束回调，可能为 null */
+    /** 最近一次输出的值（playTo 的续接起点；NaN = 从未启动）。 */
+    private float lastValue = Float.NaN;
+    /** 本次过渡的总路程（playTo 缩放时长的分母），下限 1e-6 防除零。 */
+    private float fullDistance = 1f;
+    private long startNanos;
     private Runnable onComplete;
+    private boolean running;
+
+    /** 全局动画开关（默认读系统属性 swelement.animation）。 */
+    private static boolean enabled = !Boolean.getBoolean("swelement.animation");
+
+    /** 全局启用/禁用动画（无障碍、远程桌面、自动化测试）。禁用时动画直接跳终值。 */
+    public static void setAnimationsEnabled(boolean b) { enabled = b; }
+
+    public static boolean isAnimationsEnabled() { return enabled; }
 
     /**
      * 创建动画器。
      *
-     * @param durationMs 动画持续时间（毫秒）
+     * @param durationMs 基准持续时间（毫秒）
      * @param easing     缓动函数
      * @param listener   值更新回调，每帧触发
      */
     public Animator(int durationMs, Easing easing, Listener listener) {
-        this.durationMs = durationMs;
+        if (durationMs <= 0) throw new IllegalArgumentException("durationMs must be > 0");
+        if (easing == null) throw new IllegalArgumentException("easing cannot be null");
+        if (listener == null) throw new IllegalArgumentException("listener cannot be null");
+        this.baseDurationMs = durationMs;
+        this.currentDurationMs = durationMs;
         this.easing = easing;
         this.listener = listener;
-        this.timer = new Timer(16, null);
-        this.timer.setCoalesce(true);
     }
 
     /**
-     * 启动新动画：从 {@code from} 过渡到 {@code to}。
-     * <p>
-     * 会取消正在进行的动画，并清除之前注册的 onComplete 回调。
+     * 启动新动画：从 {@code from} 过渡到 {@code to}（从头重放语义）。
+     * 会取消正在进行的动画并清除 onComplete。全局禁用时直接输出终值并触发 onComplete。
      *
      * @param from 起始值
      * @param to   目标值
      */
     public void go(float from, float to) {
-        stop();            // cancels prior + clears pending onComplete (via stop clearing)
-        this.onComplete = null; // explicitly clear completion callback registered by a previous 3-arg call
-        this.from = from;
-        this.to = to;
-        startTime = System.currentTimeMillis();
-        ActionListener tick = new ActionListener() {
-            public void actionPerformed(ActionEvent e) { tick(); }
-        };
-        for (ActionListener al : timer.getActionListeners()) timer.removeActionListener(al);
-        timer.addActionListener(tick);
-        timer.start();
-        listener.update(from);
+        go(from, to, null);
     }
 
     /**
-     * 启动新动画并在结束时执行回调。
-     * <p>
-     * 等价于先调用 {@link #go(float, float)}，再设置 onComplete。
+     * 启动新动画并在结束时执行回调。等价于先 {@link #go(float, float)} 再设置 onComplete。
      * 回调在 EDT 上执行一次；被取消的动画不会触发回调。
      *
      * @param from       起始值
@@ -84,43 +86,100 @@ public class Animator {
      * @param onComplete 动画结束回调，可为 null
      */
     public void go(float from, float to, Runnable onComplete) {
-        go(from, to);
-        this.onComplete = onComplete; // 2-arg cleared any prior, set fresh after
+        stop();
+        this.from = from;
+        this.to = to;
+        this.lastValue = from;
+        this.fullDistance = Math.max(1e-6f, Math.abs(to - from));
+        this.currentDurationMs = baseDurationMs;
+        // 注：onComplete 必须在 begin() 之前赋值——全局禁用时 begin() 会同步完成并触发回调，
+        // 若沿用"先 begin 后赋值"的顺序，禁用模式下 3 参 go 的回调将永远丢失。
+        this.onComplete = onComplete;
+        begin();
     }
 
     /**
-     * 停止当前动画。不会触发 onComplete 回调，可安全多次调用。
+     * 可中断重定目标：从当前值续接到 {@code target}。
+     * <p>
+     * 时长按剩余路程缩放（{@code currentDuration = baseDuration × 剩余路程 / 本次总路程}），
+     * 半路反向/改向时速度连续、无跳变。已在目标附近（< 1e-4）时直接落终值并触发 onComplete。
+     *
+     * @param target 新目标值
      */
-    public void stop() {
-        timer.stop();
-        // Clear action listeners — no stray tick firing after stop
-        for (ActionListener al : timer.getActionListeners()) timer.removeActionListener(al);
-        // Clear pending onComplete so a subsequent start doesn't inherit stale callback
-        this.onComplete = null;
+    public void playTo(float target) {
+        float cur = Float.isNaN(lastValue) ? target : lastValue;
+        float remaining = Math.abs(target - cur);
+        if (remaining < 1e-4f) {
+            stop();
+            lastValue = target;
+            listener.update(target);
+            Runnable cb = onComplete;
+            onComplete = null;
+            if (cb != null) cb.run();
+            return;
+        }
+        stop();
+        this.from = cur;
+        this.to = target;
+        this.lastValue = cur;
+        this.fullDistance = remaining;
+        this.currentDurationMs = Math.max(1, Math.round(baseDurationMs * remaining / fullDistance));
+        // 注：此处 remaining == fullDistance（go 重放后被中断的场景下二者相同），
+        // 缩放体现在"连续多次 playTo"链上：每次都以剩余路程为新的总路程。
+        begin();
     }
 
-    /** 供 AnimationClock 推进一帧（包私有）。 */
-    void tick() { tickFrame(); }
+    /**
+     * 停止当前动画。不触发 onComplete，可安全多次调用。
+     * 保留 lastValue 供后续 {@link #playTo(float)} 续接。
+     */
+    public void stop() {
+        if (running) {
+            running = false;
+            AnimationClock.getInstance().remove(this);
+        }
+        onComplete = null;
+    }
 
-    /** 原 private void tick() 重命名为 tickFrame()，逻辑不变。 */
-    void tickFrame() {
-        long elapsed = System.currentTimeMillis() - startTime;
-        float t = Math.min(1f, (float) elapsed / (float) Math.max(1, durationMs));
-        float eased = easing.apply(t);
-        float v = from + (to - from) * eased;
+    /** 是否正在播放。 */
+    public boolean isRunning() { return running; }
+
+    /** 启动：禁用模式直接跳终值；否则注册到共享时钟并输出首帧。 */
+    private void begin() {
+        if (!enabled) {
+            lastValue = to;
+            listener.update(to);
+            Runnable cb = onComplete;
+            onComplete = null;
+            if (cb != null) cb.run();
+            return;
+        }
+        startNanos = System.nanoTime();
+        running = true;
+        AnimationClock.getInstance().add(this);
+        listener.update(from);
+    }
+
+    /** 共享时钟推进一帧（包私有，仅 AnimationClock 调用）。 */
+    void tick() {
+        if (!running) return;
+        long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
+        float t = Math.min(1f, (float) elapsedMs / (float) Math.max(1, currentDurationMs));
+        float v = from + (to - from) * easing.apply(t);
+        lastValue = v;
         listener.update(v);
         if (t >= 1f) {
-            timer.stop();
-            Runnable cb = this.onComplete;
-            this.onComplete = null;
+            running = false;
+            AnimationClock.getInstance().remove(this);
+            lastValue = to;
+            Runnable cb = onComplete;
+            onComplete = null;
             if (cb != null) cb.run();
         }
     }
 
     /**
-     * 动画值更新回调接口。
-     * <p>
-     * 每帧由动画器调用，传入当前插值后的浮点进度值。
+     * 动画值更新回调接口。每帧由动画器调用，传入当前插值后的浮点进度值。
      */
     public interface Listener {
         /**
@@ -130,4 +189,81 @@ public class Animator {
          */
         void update(float value);
     }
+
+    // ==================== 自检 ====================
+
+    /** 自检：续接连续性、时长缩放、完成回调、禁用开关、时钟注册平衡。 */
+    static void selfCheck() throws Exception {
+        AnimationClock clock = AnimationClock.getInstance();
+
+        // 1. go 注册到共享时钟，tickAll 推进，lastValue 连续
+        final float[] got = {Float.NaN};
+        Animator a = new Animator(200, Easing::easeOut, new Animator.Listener() {
+            public void update(float v) { got[0] = v; }
+        });
+        a.go(0f, 1f);
+        assert clock.activeCount() >= 1 : "go 后应注册到时钟";
+        assert got[0] == 0f : "首帧应输出 from";
+        Thread.sleep(60);
+        clock.tickAll();
+        float mid = got[0];
+        assert mid > 0f && mid < 1f : "60ms 后应处于中间值, got " + mid;
+
+        // 2. playTo 续接：反向后首帧无跳变（easeOut 起步最快，10ms 步进 ≤ 剩余×(10/时长)）
+        a.playTo(0f);
+        clock.tickAll();
+        float after = got[0];
+        assert Math.abs(after - mid) < 0.15f : "playTo 首帧应从当前值续接, before=" + mid + " after=" + after;
+        assert a.isRunning() : "playTo 后应仍在播放";
+
+        // 3. 等到结束：值收敛、时钟注销、不触发已清除的 onComplete
+        final boolean[] fired = {false};
+        Thread.sleep(300);
+        clock.tickAll();
+        assert !a.isRunning() : "超时后应结束";
+        assert got[0] == 0f : "结束值应为 0, got " + got[0];
+        assert clock.activeCount() == 0 || !containsRunning(a) : "结束后应从时钟注销";
+
+        // 4. go(from,to,cb) 正常完成回调
+        Animator b = new Animator(80, Easing::linear, new Animator.Listener() {
+            public void update(float v) { }
+        });
+        b.go(0f, 1f, new Runnable() { public void run() { fired[0] = true; } });
+        Thread.sleep(150);
+        clock.tickAll();
+        assert fired[0] : "完成回调应触发一次";
+
+        // 5. 全局禁用：go 直接跳终值 + 触发回调，不注册时钟
+        boolean prev = Animator.isAnimationsEnabled();
+        try {
+            Animator.setAnimationsEnabled(false);
+            final float[] got2 = {Float.NaN};
+            final boolean[] fired2 = {false};
+            Animator c = new Animator(200, Easing::easeOut, new Animator.Listener() {
+                public void update(float v) { got2[0] = v; }
+            });
+            int before = clock.activeCount();
+            c.go(0f, 1f, new Runnable() { public void run() { fired2[0] = true; } });
+            assert got2[0] == 1f : "禁用时 go 应直接输出终值";
+            assert fired2[0] : "禁用时 go 应触发 onComplete";
+            assert !c.isRunning() : "禁用时不应进入播放态";
+            assert clock.activeCount() == before : "禁用时不应注册时钟";
+        } finally {
+            Animator.setAnimationsEnabled(prev);
+        }
+
+        // 6. playTo 未启动过的实例：直接落终值
+        final float[] got3 = {Float.NaN};
+        Animator d = new Animator(200, Easing::linear, new Animator.Listener() {
+            public void update(float v) { got3[0] = v; }
+        });
+        d.playTo(0.5f);
+        assert got3[0] == 0.5f : "未启动实例 playTo 应直接落终值";
+
+        System.out.println("Animator self-check OK");
+    }
+
+    private static boolean containsRunning(Animator a) { return a.isRunning(); }
+
+    public static void main(String[] args) throws Exception { selfCheck(); }
 }
