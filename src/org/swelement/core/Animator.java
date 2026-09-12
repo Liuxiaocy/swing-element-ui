@@ -99,8 +99,11 @@ public class Animator {
         this.onComplete = null;
     }
 
-    /** 定时器回调：计算当前帧的插值并通知 listener，动画结束时触发 onComplete。 */
-    private void tick() {
+    /** 供 AnimationClock 推进一帧（包私有）。 */
+    void tick() { tickFrame(); }
+
+    /** 原 private void tick() 重命名为 tickFrame()，逻辑不变。 */
+    void tickFrame() {
         long elapsed = System.currentTimeMillis() - startTime;
         float t = Math.min(1f, (float) elapsed / (float) Math.max(1, durationMs));
         float eased = easing.apply(t);
