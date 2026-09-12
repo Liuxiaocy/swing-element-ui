@@ -286,7 +286,7 @@ public abstract class AstAbstractComponent extends JComponent
      * 负责清理本组件注册的全局资源，包括：
      * <ul>
      *   <li>取消主题变更监听，避免内存泄漏</li>
-     *   <li>释放动画管理器持有的所有动画资源</li>
+     *   <li>停止所有进行中的动画（保留注册与进度，移出再加回后可继续播放；明确销毁由调用方显式调用 dispose）</li>
      * </ul>
      * 子类重写此方法时必须调用 {@code super.removeNotify()}。
      */
@@ -294,7 +294,7 @@ public abstract class AstAbstractComponent extends JComponent
     public void removeNotify() {
         super.removeNotify();
         ThemeManager.removeThemeChangeListener(this);
-        anim.dispose();
+        anim.stopAll();
     }
 
     // ==================== 自检 ====================
@@ -306,4 +306,55 @@ public abstract class AstAbstractComponent extends JComponent
      * 仅在 -ea（开启断言）时生效。
      */
     protected abstract void selfCheck();
+
+    // ==================== 生命周期自检 ====================
+
+    /**
+     * 自检：removeNotify 后动画注册保留（stopAll 语义），re-add 后 hover 仍可播放。
+     * 背景：曾用 anim.dispose() 清空注册，组件移出显示层级再加回（JTabbedPane 切换、
+     * 动态表单重挂）后所有动画永久失效（见设计文档 §7.1）。
+     */
+    static void selfCheckRemoveNotify() throws Exception {
+        final java.util.concurrent.atomic.AtomicReference<AstInteractiveComponent> compRef =
+                new java.util.concurrent.atomic.AtomicReference<AstInteractiveComponent>();
+        final javax.swing.JFrame[] frameHolder = new javax.swing.JFrame[1];
+        javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            AstInteractiveComponent comp = new AstInteractiveComponent() {
+                @Override protected void selfCheck() { }
+            };
+            javax.swing.JFrame frame = new javax.swing.JFrame("removeNotify self-check");
+            frame.setDefaultCloseOperation(javax.swing.JFrame.DISPOSE_ON_CLOSE);
+            frame.getContentPane().add(comp);
+            frame.setSize(200, 100);
+            frame.setVisible(true);
+            compRef.set(comp);
+            frameHolder[0] = frame;
+        }});
+
+        AstInteractiveComponent comp = compRef.get();
+        assert comp.anim.has(AnimationManager.HOVER) : "add 后基类应已注册 HOVER";
+
+        // remove：注册必须保留（原 dispose 语义会清空）
+        javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            frameHolder[0].getContentPane().remove(compRef.get());
+        }});
+        assert comp.anim.has(AnimationManager.HOVER) : "removeNotify 后动画注册不应被清空";
+        assert !comp.anim.get(AnimationManager.HOVER).isRunning() : "removeNotify 后动画应已停止";
+
+        // re-add：hover 仍可播放
+        javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            frameHolder[0].getContentPane().add(compRef.get());
+            frameHolder[0].revalidate();
+        }});
+        comp.anim.start(AnimationManager.HOVER);
+        assert comp.anim.get(AnimationManager.HOVER).isRunning() : "re-add 后 hover 动画应可播放";
+        comp.anim.stopAll();
+
+        javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            frameHolder[0].dispose();
+        }});
+        System.out.println("AstAbstractComponent self-check OK");
+    }
+
+    public static void main(String[] args) throws Exception { selfCheckRemoveNotify(); }
 }
