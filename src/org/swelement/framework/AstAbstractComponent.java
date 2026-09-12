@@ -286,7 +286,9 @@ public abstract class AstAbstractComponent extends JComponent
      * 负责清理本组件注册的全局资源，包括：
      * <ul>
      *   <li>取消主题变更监听，避免内存泄漏</li>
-     *   <li>停止所有进行中的动画（保留注册与进度，移出再加回后可继续播放；明确销毁由调用方显式调用 dispose）</li>
+     *   <li>停止所有进行中的动画，并复位瞬态状态（hover/active/press/focus）进度，
+     *       持久状态（selected 等）保留；移出再加回后可继续播放，且无半程底色残留；
+     *       明确销毁由调用方显式调用 dispose</li>
      * </ul>
      * 子类重写此方法时必须调用 {@code super.removeNotify()}。
      */
@@ -295,6 +297,11 @@ public abstract class AstAbstractComponent extends JComponent
         super.removeNotify();
         ThemeManager.removeThemeChangeListener(this);
         anim.stopAll();
+        // 瞬态指针/焦点状态复位：re-add 后不得残留半程底色（SELECTED 等持久状态保留）
+        anim.setProgress(AnimationManager.HOVER, 0f);
+        anim.setProgress(AnimationManager.ACTIVE, 0f);
+        anim.setProgress(AnimationManager.PRESS, 0f);
+        anim.setProgress(AnimationManager.FOCUS, 0f);
     }
 
     // ==================== 自检 ====================
@@ -349,6 +356,18 @@ public abstract class AstAbstractComponent extends JComponent
         comp.anim.start(AnimationManager.HOVER);
         assert comp.anim.get(AnimationManager.HOVER).isRunning() : "re-add 后 hover 动画应可播放";
         comp.anim.stopAll();
+
+        // removeNotify 复位瞬态状态：hover 进行中移除 → 进度归零（SELECTED 保留）
+        javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            compRef.get().anim.setProgress(AnimationManager.SELECTED, 1f);
+            compRef.get().anim.setProgress(AnimationManager.HOVER, 0.5f); // 模拟 hover 已进行到半程
+            compRef.get().anim.start(AnimationManager.HOVER);
+        }});
+        javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            frameHolder[0].getContentPane().remove(compRef.get());
+        }});
+        assert comp.anim.getProgress(AnimationManager.HOVER) == 0f : "移除后 hover 进度应复位为 0";
+        assert comp.anim.getProgress(AnimationManager.SELECTED) == 1f : "持久状态 SELECTED 不得复位";
 
         javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             frameHolder[0].dispose();
