@@ -2,7 +2,9 @@ package org.swelement.core;
 
 import javax.swing.JComponent;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 动画管理器，统一管理组件的所有命名动画。
@@ -29,6 +31,8 @@ public class AnimationManager {
     private final JComponent owner;
     private final Map<String, Animator> animations;
     private final Map<String, Float> progress;
+    /** 已被驱动过（监听器已输出过帧）的动画名：有连续性，start/stop 走 playTo 续接。 */
+    private final Set<String> driven;
     private boolean disposed;
 
     /**
@@ -44,6 +48,7 @@ public class AnimationManager {
         this.owner = owner;
         this.animations = new HashMap<String, Animator>();
         this.progress = new HashMap<String, Float>();
+        this.driven = new HashSet<String>();
         this.disposed = false;
     }
 
@@ -61,11 +66,16 @@ public class AnimationManager {
     public Animator register(final String name, int durationMs, Easing easing) {
         Animator anim = new Animator(durationMs, easing, new Animator.Listener() {
             public void update(float value) {
+                driven.add(name);
                 progress.put(name, value);
                 owner.repaint();
             }
         });
-        animations.put(name, anim);
+        Animator old = animations.put(name, anim);
+        if (old != null) {
+            old.stop(); // 覆盖时停掉旧动画器，避免其残帧继续污染同名进度
+        }
+        driven.remove(name); // 新动画器尚未驱动，无连续性
         if (!progress.containsKey(name)) {
             progress.put(name, 0f);
         }
@@ -104,31 +114,38 @@ public class AnimationManager {
     }
 
     /**
-     * 驱动动画到 1（进入状态）。
-     * 从当前进度开始过渡到 1。
+     * 驱动动画续接到 1（进入状态，可中断重定目标）。
+     * 动画已被驱动过时，从当前进度出发续接过渡到 1，时长按剩余路程缩放，
+     * 速度连续、画面无跳变；从未驱动过时，从当前进度开始一次完整过渡。
      *
      * @param name 动画名称
      */
     public void start(String name) {
         Animator anim = animations.get(name);
-        if (anim != null) {
-            float current = getProgress(name);
-            anim.go(current, 1f);
+        if (anim == null) return;
+        if (driven.contains(name)) {
+            anim.playTo(1f);
+        } else {
+            anim.go(getProgress(name), 1f);
         }
     }
 
     /**
-     * 驱动动画到 0（退出状态）。
-     * 从当前进度开始过渡到 0。
+     * 驱动动画续接到 0（退出状态，可中断重定目标）。
+     * 动画已被驱动过时，从当前进度出发续接过渡到 0，时长按剩余路程缩放，
+     * 速度连续、画面无跳变；从未驱动过且进度非零时，从当前进度开始一次完整过渡。
      *
      * @param name 动画名称
      */
     public void stop(String name) {
         Animator anim = animations.get(name);
-        if (anim != null) {
-            float current = getProgress(name);
-            anim.go(current, 0f);
+        if (anim == null) return;
+        if (driven.contains(name)) {
+            anim.playTo(0f);
+        } else if (getProgress(name) > 0f) {
+            anim.go(getProgress(name), 0f);
         }
+        // 未驱动且进度为 0：本就停在 0，无需动画
     }
 
     /**
@@ -158,6 +175,7 @@ public class AnimationManager {
         if (anim != null) {
             anim.stop();
         }
+        driven.remove(name); // 位置被硬重置，旧续接基线作废，下次 start/stop 从新进度起全程过渡
         progress.put(name, clamped);
         owner.repaint();
     }
@@ -179,6 +197,7 @@ public class AnimationManager {
         stopAll();
         animations.clear();
         progress.clear();
+        driven.clear();
         disposed = true;
     }
 
@@ -242,6 +261,29 @@ public class AnimationManager {
         } catch (IllegalArgumentException expected) {
             // ok
         }
+
+        // 中途反向续接：stop 后首帧应从当前进度出发，无跳变（线性缓动 10ms 步进 = 0.05 恒速）
+        AnimationManager mgr2 = new AnimationManager(comp);
+        mgr2.register("ret", 200, Easing::linear);
+        mgr2.start("ret");
+        try { Thread.sleep(40); } catch (InterruptedException ignored) { }
+        AnimationClock.getInstance().tickAll();
+        float p1 = mgr2.getProgress("ret");
+        assert p1 > 0f && p1 < 1f : "40ms 后应处于中间进度, got " + p1;
+        mgr2.stop("ret");
+        AnimationClock.getInstance().tickAll();
+        float p2 = mgr2.getProgress("ret");
+        assert Math.abs(p2 - p1) <= 0.06f : "反向续接首帧无跳变, before=" + p1 + " after=" + p2;
+        // 连续 tick 后进度应严格向 0 收敛（恒速）
+        float p3 = p2;
+        for (int i = 0; i < 3; i++) {
+            try { Thread.sleep(10); } catch (InterruptedException ignored) { }
+            AnimationClock.getInstance().tickAll();
+            float pn = mgr2.getProgress("ret");
+            assert pn < p3 : "反向续接后应持续收敛, " + p3 + " -> " + pn;
+            p3 = pn;
+        }
+        mgr2.stopAll();
 
         System.out.println("AnimationManager self-check OK");
     }
