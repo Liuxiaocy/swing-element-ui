@@ -57,7 +57,7 @@ public abstract class AstInteractiveComponent extends AstAbstractComponent
     protected void initComponent() {
         super.initComponent();
         // 注册三个标准动画
-        anim.register(AnimationManager.HOVER, 200, Easing::easeInOut);
+        anim.register(AnimationManager.HOVER, 150, Easing::easeInOut);
         anim.register(AnimationManager.ACTIVE, 120, Easing::easeInOut);
         anim.register(AnimationManager.FOCUS, 200, Easing::easeInOut);
         anim.register(AnimationManager.SELECTED, 200, Easing::easeInOut);
