@@ -47,7 +47,7 @@ final class PopupShadow {
         int layers = 6;
         for (int i = layers; i >= 1; i--) {
             int grow = PAD * i / layers;
-            int alpha = 18 / i; // 内层最浓 18，外层 3，中心累计 ≈ 23% 黑
+            int alpha = 18 / i; // 内层最浓 18，外层 3，中心累计 ≈ 16% 黑（SrcOver 逐层叠加实测）
             g.setColor(new java.awt.Color(0, 0, 0, alpha));
             g.fill(new RoundRectangle2D.Float(
                     PAD - grow, PAD - grow, w + 2f * grow, h + 2f * grow,

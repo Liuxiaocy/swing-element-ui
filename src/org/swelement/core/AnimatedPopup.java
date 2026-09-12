@@ -67,6 +67,8 @@ public class AnimatedPopup extends JComponent {
     private Component invoker;
     /** 弹层关闭后的回调 */
     private Runnable dismissListener;
+    /** hideWithAnimation 暂存的 afterHidden：淡出被 hidePopup 打断时由兜底路径执行。 */
+    private Runnable pendingAfterHidden;
     /** 当前分配的弹层层级 */
     private PopupLayer assignedLayer = PopupLayer.POPUP;
     /** 是否在点击弹层外部时自动关闭，默认 true */
@@ -77,6 +79,16 @@ public class AnimatedPopup extends JComponent {
     float originX = 0.5f, originY = 0f;
     /** 阴影外扩量（四边）。 */
     private static final int SHADOW_PAD = PopupShadow.pad();
+
+    /**
+     * 阴影四边外扩像素（弹层窗口尺寸需比内容大 2×此值）。
+     * <p>
+     * ScreenLayer 一类自行设置弹层窗口 bounds 的调用方，须把窗口尺寸放大
+     * 2×此值，内容才不被阴影边框压缩；PopupPositioner 路径已在 show 内补偿。
+     *
+     * @return 阴影四边外扩像素数
+     */
+    public static int shadowPad() { return SHADOW_PAD; }
 
     /**
      * 宿主/祖先滚动/缩放监听。
@@ -284,6 +296,11 @@ public class AnimatedPopup extends JComponent {
         parent.remove(this);
         parent.repaint(r.x, r.y, r.width, r.height);
         Toolkit.getDefaultToolkit().removeAWTEventListener(awtDismissListener);
+        // 淡出动画被本次 hidePopup 打断（closeAnim 已被上方 stop 清掉 onComplete）时，
+        // hideWithAnimation 暂存的 afterHidden 在此兜底执行，避免回调永久丢失
+        Runnable cb = pendingAfterHidden;
+        pendingAfterHidden = null;
+        if (cb != null) cb.run();
     }
 
     /**
@@ -405,6 +422,7 @@ public class AnimatedPopup extends JComponent {
      * <p>
      * 动画结束后从父容器移除弹层，并执行 {@code afterHidden} 回调。
      * 如果弹层当前未显示，则直接执行回调。
+     * 淡出被外部关闭（hidePopup）打断时回调仍会执行（兜底）。
      *
      * @param afterHidden 弹层完全隐藏后的回调，可为 null
      */
@@ -419,6 +437,7 @@ public class AnimatedPopup extends JComponent {
         validate();
         captureSnapshot();
         content.setVisible(false);
+        pendingAfterHidden = afterHidden;
         repaint();
         closeAnim.go(0f, 1f, new Runnable() { public void run() {
             if (snapshot != null) { snapshot.flush(); snapshot = null; }
@@ -427,7 +446,10 @@ public class AnimatedPopup extends JComponent {
             parent.repaint(r.x, r.y, r.width, r.height);
             Toolkit.getDefaultToolkit().removeAWTEventListener(awtDismissListener);
             uninstallContextWatchers();
-            if (afterHidden != null) afterHidden.run();
+            // 先取局部引用再置空，防重入导致回调执行两次
+            Runnable cb = pendingAfterHidden;
+            pendingAfterHidden = null;
+            if (cb != null) cb.run();
         }});
     }
 

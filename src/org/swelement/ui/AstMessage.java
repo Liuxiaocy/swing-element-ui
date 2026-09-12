@@ -78,14 +78,20 @@ public class AstMessage {
         purgeDisposed(openList);
         int idx = openList.size();
         // Positioning: 基于 owner 所在屏幕顶端居中，叠加 idx × TOAST_OFFSET
+        // 阴影补偿：AnimatedPopup 自带 shadowPad 外扩边框，窗口须比卡片大 2×shadowPad()，
+        // 卡片才以其完整 preferred size 渲染（与无阴影边框时逐像素一致）；
+        // 定位以含阴影的窗口为基准，与 repositionUpward 使用的 layer.getSize() 保持一致。
         Rectangle screen = screenOf(owner);
-        PopupPositioner pp = new PopupPositioner(card.getPreferredSize(), screen);
+        int pad = AnimatedPopup.shadowPad();
+        Dimension winSize = new Dimension(card.getPreferredSize().width + 2 * pad,
+                                          card.getPreferredSize().height + 2 * pad);
+        PopupPositioner pp = new PopupPositioner(winSize, screen);
         Rectangle invokerBounds = new Rectangle(owner.getLocationOnScreen(), owner.getSize());
         PopupPositioner.Result r = pp.calc(invokerBounds, AnimatedPopup.Direction.TOP_CENTER);
         Point screenPt = new Point(r.location.x, r.location.y + idx * TOAST_OFFSET);
         final ScreenLayer layer = ScreenLayer.forOwner(owner);
         final Toast toast = new Toast(popup, layer);
-        layer.setContent(popup, card.getPreferredSize().width, card.getPreferredSize().height);
+        layer.setContent(popup, winSize.width, winSize.height);
         layer.setScreenLocation(screenPt.x, screenPt.y);   // 屏幕坐标：不再换算进 JLayeredPane
         layer.show();
         openList.add(toast);
@@ -101,7 +107,8 @@ public class AstMessage {
                 try { toast.layer.dispose(); } catch (Throwable ignore) { }
                 repositionUpward(owner, openList);
             }});
-            // 兜底：hideWithAnimation 的回调是 185ms 后的异步 Timer，这里保证屏幕级窗口一定被释放，
+            // 兜底：hideWithAnimation 的回调在 180ms 关闭动画的 onComplete（或淡出被
+            // 打断时的兜底路径）里执行，这里保证屏幕级窗口一定被释放，
             // 否则 AWT 事件线程（非 daemon）会让自检进程永不退出。
             if (popup.getParent() == null) { try { toast.layer.dispose(); } catch (Throwable ignore) { } }
         }};

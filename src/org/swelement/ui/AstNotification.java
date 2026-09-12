@@ -104,8 +104,13 @@ public class AstNotification {
 
         Rectangle screen = screenOf(owner);
         Dimension size = card.getPreferredSize();
-        Point pt = cornerPoint(screen, size, pos, idx);
-        layer.setContent(popup, size.width, size.height);
+        // 阴影补偿：AnimatedPopup 自带 shadowPad 外扩边框，窗口须比卡片大 2×shadowPad()，
+        // 卡片才以其完整 preferred size 渲染（与无阴影边框时逐像素一致）；
+        // 定位以含阴影的窗口为基准，与 reposition 使用的 layer.getSize() 保持一致。
+        int pad = AnimatedPopup.shadowPad();
+        Dimension winSize = new Dimension(size.width + 2 * pad, size.height + 2 * pad);
+        Point pt = cornerPoint(screen, winSize, pos, idx);
+        layer.setContent(popup, winSize.width, winSize.height);
         layer.setScreenLocation(pt.x, pt.y);     // 屏幕坐标：不再换算进 owner 的 JLayeredPane
         layer.show();
         card.startIn();
@@ -157,8 +162,8 @@ public class AstNotification {
             try { en.layer.dispose(); } catch (Throwable ignore) { }
             reposition(en.owner, list);
         }});
-        // 兜底：hideWithAnimation 的回调是 185ms 后的异步 Timer，若浮层从未挂载（getParent()==null）
-        // 会同步回调；但若事件队列被拖住，上面的 dispose 可能迟迟不来 —— 这里再兜一次，
+        // 兜底：hideWithAnimation 的回调在 180ms 关闭动画的 onComplete（或淡出被打断时的
+        // 兜底路径）执行；若浮层从未挂载（getParent()==null）则同步回调。这里再兜一次，
         // 保证屏幕级窗口一定被释放，否则 AWT 事件线程（非 daemon）会让自检进程永不退出。
         if (en.popup.getParent() == null) { try { en.layer.dispose(); } catch (Throwable ignore) { } }
     }
