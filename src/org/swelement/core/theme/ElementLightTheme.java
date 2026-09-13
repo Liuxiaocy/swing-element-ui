@@ -3,6 +3,8 @@ package org.swelement.core.theme;
 import java.awt.Color;
 import java.awt.Font;
 
+import org.swelement.core.ElementTheme;
+
 /**
  * Element 浅色主题实现。
  * <p>
@@ -273,6 +275,14 @@ public class ElementLightTheme implements Theme {
         assert theme.getFont(null) == null : "getFont(null) should return null";
         assert theme.getSize("nonexistent") == -1 : "getSize(nonexistent) should return -1";
         assert theme.getSize(null) == -1 : "getSize(null) should return -1";
+
+        // 派生公式契约：hover=20% 提亮、press=90% 压暗（Radiance 体块感模型，文字/边框 token 不参与）
+        Color probe = new Color(0x40, 0x9E, 0xFF);
+        assert theme.hoverSurface(probe).equals(ElementTheme.lighten(probe, 0.2f)) : "hoverSurface 契约";
+        assert theme.pressSurface(probe).equals(ElementTheme.darken(probe, 0.9f)) : "pressSurface 契约";
+        // 体块感派生不得改变文字 token 的可用性：派生后仍应与深色文字保持对比度
+        ElementTheme.assertContrast(theme.getTextRegular(), theme.hoverSurface(Color.WHITE), "textRegular on hoverSurface");
+        ElementTheme.assertContrast(theme.getTextRegular(), theme.pressSurface(Color.WHITE), "textRegular on pressSurface");
 
         System.out.println("ElementLightTheme self-check OK");
     }

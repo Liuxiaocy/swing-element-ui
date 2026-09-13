@@ -225,4 +225,29 @@ public interface Theme {
      * @return 对应的尺寸值，未命中时返回 -1
      */
     int getSize(String key);
+
+    // 状态派生（体块感公式）
+
+    /**
+     * 未选中表面色的悬停态：向亮提携 20%（Radiance 体块感模型）。
+     * <p>仅改变"体块感"；文字（onContainer）与边框（outline）token 不参与派生，
+     * 文字对比度不受 hover 影响。dark 主题可覆写为向暗插值。
+     *
+     * @param surface 表面基准色
+     * @return 悬停态表面色
+     */
+    default Color hoverSurface(Color surface) {
+        return org.swelement.core.ElementTheme.lighten(surface, 0.2f);
+    }
+
+    /**
+     * 未选中表面色的按下态：等比压暗 10%。
+     * <p>体块感公式的暗向操作；dark 主题可覆写。
+     *
+     * @param surface 表面基准色
+     * @return 按下态表面色
+     */
+    default Color pressSurface(Color surface) {
+        return org.swelement.core.ElementTheme.darken(surface, 0.9f);
+    }
 }
