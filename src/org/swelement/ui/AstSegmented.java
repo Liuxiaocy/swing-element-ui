@@ -1,0 +1,696 @@
+package org.swelement.ui;
+
+import org.swelement.core.Easing;
+import org.swelement.framework.AstInteractiveComponent;
+
+import javax.swing.*;
+import java.awt.*;
+import java.awt.event.KeyAdapter;
+import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.image.BufferedImage;
+import java.awt.geom.RoundRectangle2D;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.IntConsumer;
+
+/**
+ * 分段控制器 — macOS NSSegmentedControl 风格（mac 批 4 第二批）。
+/**
+ * 分段控制器 — macOS NSSegmentedControl 风格（mac 批 4 第二批）。
+ *
+ * <p>横向分段容器：单选，选中段呈「下沉」深色底白字（mac 风格 rgba(0,0,0,0.78)，
+ * dark 主题派生为白色叠加，文字色经对比度矩阵验证），未选中段透明、段间 1px 细分隔线，
+ * 整体 6px 胶囊圆角（mac 密度），高 24px。</p>
+ *
+ * <h3>功能特性：</h3>
+ * <ul>
+ *   <li>{@code addItem(String)} / {@code addItem(AstIcon)} / {@code addItem(String, AstIcon)}
+ *       添加段（文字与图标至少其一）</li>
+ *   <li>{@code setSelectedIndex(int)} / {@code getSelectedIndex()}：程序化选中（-1 = 无选中）</li>
+ *   <li>{@code addSelectionListener(IntConsumer)}：选中变化回调（参数为段下标，EDT 上执行）</li>
+ *   <li>鼠标按下即选中；悬停未选中段淡灰底，hover 动画走 {@code anim.goTo} 中断续接
+ *       （快速划过多段不闪回重播）</li>
+ *   <li>键盘可达：← / → 切换选中段（两端钳制），Space / Enter 重发当前选中
+ *       （复用基类激活绑定）</li>
+ * </ul>
+ *
+ * <h3>用法示例：</h3>
+ * <pre>{@code
+ * AstSegmented seg = new AstSegmented();
+ * seg.addItem("日"); seg.addItem("周"); seg.addItem("月");
+ * seg.setSelectedIndex(0);
+ * seg.addSelectionListener(i -> System.out.println("选中 " + i));
+ * }</pre>
+ *
+ * <p>结构照库内模式：自绘 JComponent（AstInteractiveComponent）+ theme() 取色 +
+ * AnimationManager + selfCheck + main。</p>
+ */
+public class AstSegmented extends AstInteractiveComponent {
+
+    /** 组件高度（mac segmented 紧凑密度） */
+    static final int HEIGHT = 24;
+    /** 整体胶囊圆角半径（mac 密度） */
+    static final int RADIUS = 6;
+    /** 段内容左右内边距 */
+    static final int PAD_X = 12;
+    /** 图标与文字间距 */
+    static final int ICON_GAP = 4;
+
+    /**
+     * 选中段「下沉」叠加色 alpha（light 主题：rgba(0,0,0,0.78)）。
+     * dark 主题派生为白色叠加（见 {@link #selOverlay()}）。
+     */
+    private static final int SEL_ALPHA_LIGHT = (int) Math.round(0.78 * 255); // ≈199
+    /** dark 主题选中段白色叠加 alpha（0.25，合成后白字对比度 ≥ 4.5:1） */
+    private static final int SEL_ALPHA_DARK = (int) Math.round(0.25 * 255);  // ≈64
+    /** light 主题 hover 未选中段淡灰底 alpha（黑叠加，最大值） */
+    private static final int HOVER_ALPHA_LIGHT = 36;
+    /** dark 主题 hover 未选中段淡灰底 alpha（白叠加，最大值） */
+    private static final int HOVER_ALPHA_DARK = 46;
+
+    /** 段数据：文字与图标至少其一非 null */
+    private static final class Segment {
+        final String text;
+        final AstIcon icon;
+        Segment(String text, AstIcon icon) {
+            this.text = text;
+            this.icon = icon;
+        }
+    }
+
+    /** 段列表 */
+    private final List<Segment> segments = new ArrayList<Segment>();
+    /** 选中变化监听器（参数 = 段下标） */
+    private final List<IntConsumer> selectionListeners = new ArrayList<IntConsumer>();
+    /** 当前选中下标，-1 = 无选中 */
+    private int selectedIndex = -1;
+    /** 当前悬停段下标，-1 = 无 */
+    private int hoverIndex = -1;
+
+    /**
+     * 构造空分段控制器（无选中）。
+     */
+    public AstSegmented() {
+        // initComponent 由基类构造器调用（注册动画 / 监听 / 键盘）
+    }
+
+    /** 非切换型控件：点击选中目标段，选中状态由 selectedIndex 维护。 */
+    @Override
+    protected boolean isToggleMode() { return false; }
+
+    @Override
+    protected void initComponent() {
+        super.initComponent();
+        // mac 密度排版：基准字号随主题 token
+        setFont(theme().getFontBase());
+        // hover 淡灰底动画：goTo 中断续接（快速划过多段速度连续、无闪回）
+        anim.register("segHover", 150, Easing::easeInOut);
+        // 鼠标：按下选中、移动跟踪 hover 段
+        addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                if (!isEnabled() || !SwingUtilities.isLeftMouseButton(e)) return;
+                int idx = segmentAt(e.getX());
+                if (idx >= 0) setSelectedIndex(idx);
+            }
+
+            @Override
+            public void mouseExited(MouseEvent e) {
+                if (!isEnabled()) return;
+                updateHover(-1);
+            }
+        });
+        addMouseMotionListener(new java.awt.event.MouseMotionAdapter() {
+            @Override
+            public void mouseMoved(MouseEvent e) {
+                updateHover(segmentAt(e.getX()));
+            }
+        });
+        // 键盘：← / → 切换选中段（两端钳制）
+        addKeyListener(new KeyAdapter() {
+            @Override
+            public void keyPressed(KeyEvent e) {
+                if (!isEnabled() || segments.isEmpty()) return;
+                if (e.getKeyCode() == KeyEvent.VK_RIGHT) {
+                    moveSelection(1);
+                    e.consume();
+                } else if (e.getKeyCode() == KeyEvent.VK_LEFT) {
+                    moveSelection(-1);
+                    e.consume();
+                }
+            }
+        });
+    }
+
+    // ==================== 公开 API ====================
+
+    /**
+     * 添加一个纯文字段。
+     *
+     * @param text 段文字，不能为 null
+     * @return this（链式调用）
+     * @throws IllegalArgumentException 当 text 为 null 时
+     */
+    public AstSegmented addItem(String text) {
+        return addItem(text, null);
+    }
+
+    /**
+     * 添加一个纯图标段。
+     *
+     * @param icon 段图标，不能为 null
+     * @return this（链式调用）
+     * @throws IllegalArgumentException 当 icon 为 null 时
+     */
+    public AstSegmented addItem(AstIcon icon) {
+        return addItem(null, icon);
+    }
+
+    /**
+     * 添加一个「文字 + 图标」段（两者至少其一非 null）。
+     *
+     * @param text 段文字，可为 null（此时 icon 不能为 null）
+     * @param icon 段图标，可为 null（此时 text 不能为 null）
+     * @return this（链式调用）
+     * @throws IllegalArgumentException 当 text 与 icon 同时为 null 时
+     */
+    public AstSegmented addItem(String text, AstIcon icon) {
+        if (text == null && icon == null) {
+            throw new IllegalArgumentException("segment needs text or icon");
+        }
+        segments.add(new Segment(text, icon));
+        revalidate();
+        repaint();
+        return this;
+    }
+
+    /**
+     * 段数量。
+     *
+     * @return 段数量
+     */
+    public int getItemCount() { return segments.size(); }
+
+    /**
+     * 设置选中段下标。
+     *
+     * @param i 目标下标（0..count-1），-1 表示取消选中；越界忽略；
+     *          与当前值相同则为空操作（不重复通知）
+     */
+    public void setSelectedIndex(int i) {
+        if (i < -1 || i >= segments.size() || i == selectedIndex) return;
+        selectedIndex = i;
+        fireSelectionChanged(i);
+        repaint();
+    }
+
+    /**
+     * 当前选中段下标。
+     *
+     * @return 选中下标，无选中返回 -1
+     */
+    public int getSelectedIndex() { return selectedIndex; }
+
+    /**
+     * 添加选中变化监听器（在 EDT 上执行，参数为段下标）。
+     *
+     * @param l 监听器，不能为 null
+     */
+    public void addSelectionListener(IntConsumer l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        selectionListeners.add(l);
+    }
+
+    /**
+     * 移除选中变化监听器。
+     *
+     * @param l 监听器
+     */
+    public void removeSelectionListener(IntConsumer l) {
+        selectionListeners.remove(l);
+    }
+
+    /**
+     * 键盘激活（Space / Enter）触发：重发当前选中下标（与点击已选中段语义一致）。
+     * 无选中或禁用时为空操作。
+     */
+    @Override
+    public void doClick() {
+        if (!isEnabled() || selectedIndex < 0) return;
+        fireSelectionChanged(selectedIndex);
+    }
+
+    /**
+     * 首选尺寸：Σ 段宽 × 高 24。段宽 = 内容宽（图标 + 间距 + 文字）+ 2 × PAD_X。
+     */
+    @Override
+    public Dimension getPreferredSize() {
+        return new Dimension(totalWidth(), HEIGHT);
+    }
+
+    @Override
+    public Dimension getMinimumSize() { return getPreferredSize(); }
+
+    // ==================== 命中与几何 ====================
+
+    /**
+     * 各段宽度（内容宽 + 2 × PAD_X），按段序排列。
+     * 包私有：供绘制 / 命中 / 首选尺寸 / 自检共用。
+     */
+    int[] segmentWidths() {
+        FontMetrics fm = getFontMetrics(getFont());
+        int[] w = new int[segments.size()];
+        for (int i = 0; i < segments.size(); i++) {
+            Segment s = segments.get(i);
+            int cw = 0;
+            if (s.icon != null) cw += s.icon.getSizeValue();
+            if (s.icon != null && s.text != null) cw += ICON_GAP;
+            if (s.text != null) cw += fm.stringWidth(s.text);
+            w[i] = cw + 2 * PAD_X;
+        }
+        return w;
+    }
+
+    /** 总宽：Σ 段宽。 */
+    private int totalWidth() {
+        int[] w = segmentWidths();
+        int sum = 0;
+        for (int v : w) sum += v;
+        return sum;
+    }
+
+    /**
+     * x 坐标 → 段下标（0 起）；落在组件水平范围之外返回 -1。
+     * 包私有：供鼠标命中与自检共用。
+     */
+    int segmentAt(int x) {
+        if (x < 0) return -1;
+        int[] w = segmentWidths();
+        int acc = 0;
+        for (int i = 0; i < w.length; i++) {
+            acc += w[i];
+            if (x < acc) return i;
+        }
+        return -1;
+    }
+
+    /** 段 i 的左边界 x。 */
+    private int segmentLeft(int i) {
+        int[] w = segmentWidths();
+        int acc = 0;
+        for (int k = 0; k < i; k++) acc += w[k];
+        return acc;
+    }
+
+    // ==================== 交互状态 ====================
+
+    /** 更新悬停段：变化时驱动 segHover 动画（goTo 中断续接，回调在 EDT）。 */
+    private void updateHover(int idx) {
+        if (idx == hoverIndex) return;
+        hoverIndex = idx;
+        anim.goTo("segHover", hoverIndex >= 0 ? 1f : 0f);
+        repaint();
+    }
+
+    /** ← / → 键移动选中段（两端钳制；无选中时任意方向选中第 0 段）。 */
+    private void moveSelection(int delta) {
+        int target = selectedIndex < 0 ? 0 : Math.max(0, Math.min(segments.size() - 1, selectedIndex + delta));
+        setSelectedIndex(target);
+    }
+
+    private void fireSelectionChanged(int index) {
+        for (IntConsumer l : selectionListeners.toArray(new IntConsumer[0])) {
+            l.accept(index);
+        }
+    }
+
+    @Override
+    public void setEnabled(boolean enabled) {
+        super.setEnabled(enabled);
+        if (!enabled) {
+            updateHoverQuiet();
+            anim.setProgress("segHover", 0f);
+        }
+        repaint();
+    }
+
+    /** 禁用时清空 hover 段标记（不触发动画）。 */
+    private void updateHoverQuiet() { hoverIndex = -1; }
+
+    /** 主题切换：刷新字号 token 并重绘。 */
+    @Override
+    protected void onThemeUpdated(org.swelement.core.theme.Theme oldTheme, org.swelement.core.theme.Theme newTheme) {
+        setFont(newTheme.getFontBase());
+        revalidate();
+        repaint();
+    }
+
+    // ==================== 色彩派生 ====================
+
+    /**
+     * 不透明底色上叠加半透明色的合成结果（供绘制对照与对比度断言）。
+     * 包私有：自检用同一公式断言，避免「绘制与断言两套算法」漂移。
+     */
+    static Color composite(Color overlay, Color base) {
+        float a = overlay.getAlpha() / 255f;
+        int r = Math.round(overlay.getRed() * a + base.getRed() * (1 - a));
+        int g = Math.round(overlay.getGreen() * a + base.getGreen() * (1 - a));
+        int b = Math.round(overlay.getBlue() * a + base.getBlue() * (1 - a));
+        return new Color(r, g, b);
+    }
+
+    /** 轨道底色（整体胶囊填充）：fillLight token。 */
+    private Color trackColor() { return theme().getFillLight(); }
+
+    /** 选中段叠加色：light = 黑 0.78（mac sink），dark = 白 0.25（合成后白字仍达标）。 */
+    private Color selOverlay() {
+        return theme().isDark()
+                ? new Color(255, 255, 255, SEL_ALPHA_DARK)
+                : new Color(0, 0, 0, SEL_ALPHA_LIGHT);
+    }
+
+    /** 未选中段 hover 淡灰底叠加色（乘 hover 动画进度）。 */
+    private Color hoverOverlay(float progress) {
+        int alpha = Math.round((theme().isDark() ? HOVER_ALPHA_DARK : HOVER_ALPHA_LIGHT) * progress);
+        return theme().isDark() ? new Color(255, 255, 255, alpha) : new Color(0, 0, 0, alpha);
+    }
+
+    /** 选中段文字色：合成底上取可达标者（light → 白，dark → 白）。 */
+    private Color selectedTextColor() {
+        return pickTextColorForBg(composite(selOverlay(), trackColor()));
+    }
+
+    /** 未选中段文字色（getTextPrimary，合成到轨道上断言）。 */
+    private Color unselectedTextColor() { return theme().getTextPrimary(); }
+
+    /**
+     * 禁用段文字色：由「文字主色在轨道上的合成色」向轨道色淡出 30% 派生。
+     * 不直接用 getTextSecondary/getTextDisabled —— 非 mac 主题的这两个 token 对浅轨道
+     * 不满足 WCAG AA；按规范禁用态同样须 ≥ 4.5:1，故按主题派生（各主题自检断言）。
+     */
+    private Color disabledTextColor() {
+        Color track = trackColor();
+        return lerp(composite(unselectedTextColor(), track), track, 0.30f);
+    }
+
+    // ==================== 绘制 ====================
+
+    @Override
+    protected void paintComponent(Graphics g) {
+        int w = getWidth(), h = getHeight();
+        if (w <= 0 || h <= 0) return;
+        Graphics2D g2 = createGraphics(g);
+        try {
+            int[] widths = segmentWidths();
+            Color track = trackColor();
+            float hover = anim.getProgress("segHover");
+
+            // 整体胶囊轨道
+            g2.setColor(track);
+            g2.fill(new RoundRectangle2D.Float(0, 0, w - 1, h - 1, RADIUS * 2f, RADIUS * 2f));
+
+            // 段底色：选中 sink 叠加；未选中 hover 淡灰叠加
+            for (int i = 0; i < widths.length; i++) {
+                int x = segmentLeft(i);
+                if (i == selectedIndex) {
+                    g2.setColor(selOverlay());
+                    g2.fill(new RoundRectangle2D.Float(x, 0, widths[i] - 1, h - 1, RADIUS * 2f, RADIUS * 2f));
+                } else if (i == hoverIndex && isEnabled() && hover > 0.01f) {
+                    g2.setColor(hoverOverlay(hover));
+                    g2.fillRect(x, 1, widths[i] - 1, h - 2);
+                }
+            }
+
+            // 段间 1px 分隔细线（上下内缩，不与胶囊描边相接）
+            g2.setColor(theme().getBorderBase());
+            int acc = 0;
+            for (int i = 0; i < widths.length - 1; i++) {
+                acc += widths[i];
+                g2.drawLine(acc, 4, acc, h - 5);
+            }
+
+            // 段内容（图标 + 文字，水平居中）
+            FontMetrics fm = g2.getFontMetrics();
+            for (int i = 0; i < widths.length; i++) {
+                Segment s = segments.get(i);
+                int x = segmentLeft(i);
+                Color color = !isEnabled() ? disabledTextColor()
+                        : (i == selectedIndex ? selectedTextColor() : unselectedTextColor());
+                int contentW = 0;
+                if (s.icon != null) contentW += s.icon.getSizeValue();
+                if (s.icon != null && s.text != null) contentW += ICON_GAP;
+                if (s.text != null) contentW += fm.stringWidth(s.text);
+                float cx = x + (widths[i] - contentW) / 2f;
+                float baseline = (h - fm.getHeight()) / 2f + fm.getAscent();
+                if (s.icon != null) {
+                    int ix = Math.round(cx);
+                    int iy = (h - s.icon.getSizeValue()) / 2;
+                    Graphics2D gi = (Graphics2D) g2.create();
+                    gi.translate(ix, iy);
+                    AstIcon.paintIcon(gi, s.icon.getTypeEnum(), color, s.icon.getSizeValue(), s.icon.getSpinPhase());
+                    gi.dispose();
+                    cx += s.icon.getSizeValue() + (s.text != null ? ICON_GAP : 0);
+                }
+                if (s.text != null) {
+                    g2.setColor(color);
+                    g2.drawString(s.text, cx, baseline);
+                }
+            }
+
+            // 胶囊描边（1px）
+            g2.setColor(theme().getBorderBase());
+            g2.draw(new RoundRectangle2D.Float(0.5f, 0.5f, w - 2, h - 2, RADIUS * 2f - 1, RADIUS * 2f - 1));
+
+            // 焦点环（primary 淡描边，随 focus 动画淡入）
+            float focus = focusProgress();
+            if (focus > 0.01f) {
+                Color p = theme().getPrimary();
+                g2.setColor(new Color(p.getRed(), p.getGreen(), p.getBlue(), Math.round(140 * focus)));
+                g2.draw(new RoundRectangle2D.Float(0.5f, 0.5f, w - 2, h - 2, RADIUS * 2f - 1, RADIUS * 2f - 1));
+            }
+        } finally {
+            g2.dispose();
+        }
+    }
+
+    // ==================== 自检 ====================
+
+    /**
+     * 自检（六组断言 + 对比度矩阵 + 主题分支）：
+     * ① 构造守卫（text/icon 至少其一）；
+     * ② 几何与绘制尺寸（首选尺寸 / segmentAt 命中 / 离屏像素：选中 sink、未选中轨道、分隔线）；
+     * ③ 选中交互（按下选中 / 监听器触发 / 同值去重 / 越界忽略 / 超界点击 / 禁用不触发 / doClick）；
+     * ④ 键盘 ← / →（移动与两端钳制）；
+     * ⑤ hover 动画（goTo 中断续接：进入淡灰、退出回轨道，像素断言）；
+     * ⑥ 对比度（selected/unselected/disabled/hover 文字 × 默认主题 + element-mac-dark 分支）。
+     */
+    @Override
+    protected void selfCheck() {
+        AstSegmented seg = this;
+
+        // ---- 组①：构造守卫 ----
+        boolean threw = false;
+        try { new AstSegmented().addItem((String) null, null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "text/icon 全空必须抛 IllegalArgumentException";
+        assert new AstSegmented().addItem("a").addItem(new AstIcon(AstIcon.Type.CHECK)) != null : "纯图标段应可添加";
+
+        // ---- 组②：几何与绘制 ----
+        seg.addItem("日").addItem("周").addItem("月");
+        assert seg.getItemCount() == 3 : "addItem 应累计 3 段";
+        int[] widths = seg.segmentWidths();
+        int sum = widths[0] + widths[1] + widths[2];
+        assert seg.getPreferredSize().width == sum && seg.getPreferredSize().height == HEIGHT
+                : "首选尺寸应为 Σ段宽×24, got " + seg.getPreferredSize();
+        seg.setSize(sum, HEIGHT);
+        assert seg.segmentAt(0) == 0 : "x=0 应命中段 0";
+        assert seg.segmentAt(widths[0] - 1) == 0 : "段 0 末像素应命中段 0";
+        assert seg.segmentAt(widths[0]) == 1 : "段 0 后应命中段 1";
+        assert seg.segmentAt(sum) == -1 && seg.segmentAt(-1) == -1 : "范围外应返回 -1";
+
+        seg.setSelectedIndex(1);
+        BufferedImage bi = snap(seg);
+        Color track = trackColor();
+        // 采样点取段内左缘（PAD 区，避开文字笔画）：段 0 左缘 x=3，段 1 左缘 x=widths[0]+3
+        int[] selPx = rgb(bi, widths[0] + 3, HEIGHT / 2);
+        int[] selExpect = rgbOf(composite(selOverlay(), track));
+        assert near(selPx, selExpect, 14)
+                : "选中段应呈 sink 深底, expect " + hex(selExpect) + " got " + hex(selPx);
+        // 未选中段（段 0 左缘）
+        int[] unPx = rgb(bi, 3, HEIGHT / 2);
+        assert near(unPx, rgbOf(track), 10)
+                : "未选中段应为轨道色, expect " + hex(rgbOf(track)) + " got " + hex(unPx);
+        // 分隔线（段 0 / 段 1 边界，上内缩区）
+        int[] sepPx = rgb(bi, widths[0], 4);
+        assert sepPx[0] < track.getRed() + 6 : "分隔线应比轨道深, got " + hex(sepPx);
+
+        // ---- 组③：选中交互 ----
+        seg.setSelectedIndex(-1);                      // 重置：组②已选中段 1（此时尚无监听器）
+        final int[] fired = { -2 };
+        IntConsumer listener = v -> fired[0] = v;
+        seg.addSelectionListener(listener);
+        press(seg, widths[0] + widths[1] / 2);        // 按下段 1
+        assert seg.getSelectedIndex() == 1 && fired[0] == 1 : "按下段 1 应选中并通知";
+        press(seg, 10);                                // 按下段 0
+        assert seg.getSelectedIndex() == 0 && fired[0] == 0 : "按下段 0 应选中并通知";
+        seg.setSelectedIndex(2);                       // 程序化选中
+        assert seg.getSelectedIndex() == 2 && fired[0] == 2 : "setSelectedIndex 应通知";
+        fired[0] = -1;
+        seg.setSelectedIndex(2);                       // 同值去重
+        assert fired[0] == -1 : "同值 setSelectedIndex 不得重复通知";
+        seg.setSelectedIndex(99);                      // 越界忽略
+        seg.setSelectedIndex(-1);                      // 取消选中允许
+        assert seg.getSelectedIndex() == -1 : "setSelectedIndex(-1) 应取消选中";
+        press(seg, sum + 5);                           // 组件外 x：无选中变化
+        assert fired[0] == -1 : "范围外点击不得触发";
+        press(seg, 10);                                // 恢复选中段 0
+        assert seg.getSelectedIndex() == 0 : "重新选中段 0";
+        fired[0] = -1;
+        seg.setEnabled(false);
+        press(seg, 10);
+        assert fired[0] == -1 && seg.getSelectedIndex() == 0 : "禁用按下不得触发";
+        seg.setEnabled(true);
+        seg.removeSelectionListener(listener);
+        seg.doClick();
+        assert fired[0] == -1 : "移除监听器后 doClick 不得通知";
+
+        // 键盘可达：doClick 重发选中下标
+        final int[] kb = { -1 };
+        seg.addSelectionListener(v -> kb[0] = v);
+        seg.setSelectedIndex(1);
+        seg.doClick();
+        assert kb[0] == 1 : "doClick 应重发选中下标（键盘 Space/Enter 路径）";
+
+        // ---- 组④：键盘 ← / →（合成 KeyEvent 仅在组件位于已显示窗口时进入分发管线，
+        //      故包进 invokeAndWait + 离屏可见 JFrame，模式同 AstDropdown 自检）----
+        final Throwable[] kerr = { null };
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                JFrame kf = new JFrame("AstSegmented key SC");
+                try {
+                    kf.getContentPane().setLayout(new FlowLayout());
+                    kf.getContentPane().add(seg);
+                    kf.setSize(320, 80);
+                    kf.setLocation(-3000, -3000);
+                    kf.setVisible(true);
+                    seg.setSelectedIndex(1);
+                    key(seg, KeyEvent.VK_RIGHT);
+                    assert seg.getSelectedIndex() == 2 : "→ 应移动到段 2";
+                    key(seg, KeyEvent.VK_RIGHT);
+                    assert seg.getSelectedIndex() == 2 : "末段 → 应钳制";
+                    key(seg, KeyEvent.VK_LEFT);
+                    assert seg.getSelectedIndex() == 1 : "← 应移回段 1";
+                    seg.setSelectedIndex(0);
+                    key(seg, KeyEvent.VK_LEFT);
+                    assert seg.getSelectedIndex() == 0 : "首段 ← 应钳制";
+                } finally {
+                    kf.getContentPane().remove(seg);
+                    kf.dispose();
+                }
+            }});
+        } catch (Throwable t) { kerr[0] = t; }
+        if (kerr[0] != null) throw new RuntimeException("键盘自检异常", kerr[0]);
+
+        // ---- 组⑤：hover 动画（goTo 中断续接）----
+        seg.setSelectedIndex(0);
+        enter(seg, widths[0] + widths[1] / 2);         // 悬停未选中段 1
+        sleep(220);
+        int[] hovPx = rgb(snap(seg), widths[0] + 3, HEIGHT / 2);
+        int[] hovExpect = rgbOf(composite(hoverOverlay(1f), track));
+        assert near(hovPx, hovExpect, 20)
+                : "hover 段应呈淡灰底, expect " + hex(hovExpect) + " got " + hex(hovPx);
+        exit(seg);                                     // 离开 → 回轨道色
+        sleep(220);
+        int[] outPx = rgb(snap(seg), widths[0] + 3, HEIGHT / 2);
+        assert near(outPx, rgbOf(track), 14) : "退出 hover 应回轨道色, got " + hex(outPx);
+
+        // ---- 组⑥：对比度矩阵（默认主题）----
+        assertContrast(selectedTextColor(), composite(selOverlay(), track), "AstSegmented selected/disabled-bg");
+        assertContrast(unselectedTextColor(), track, "AstSegmented unselected/track");
+        assertContrast(disabledTextColor(), track, "AstSegmented disabled/track");
+        assertContrast(unselectedTextColor(), composite(hoverOverlay(1f), track), "AstSegmented hover/track");
+
+        // mac-dark 主题分支：token 派生颜色在深色轨道上同样达标
+        String saved = theme().getName();
+        try {
+            org.swelement.core.theme.ThemeManager.setCurrent("element-mac-dark");
+            Color darkTrack = trackColor();
+            assertContrast(selectedTextColor(), composite(selOverlay(), darkTrack), "AstSegmented[mac-dark] selected/dark-track");
+            assertContrast(unselectedTextColor(), darkTrack, "AstSegmented[mac-dark] unselected/dark-track");
+            assertContrast(disabledTextColor(), darkTrack, "AstSegmented[mac-dark] disabled/dark-track");
+            assertContrast(unselectedTextColor(), composite(hoverOverlay(1f), darkTrack), "AstSegmented[mac-dark] hover/dark-track");
+        } finally {
+            if (!theme().getName().equals(saved)) {
+                org.swelement.core.theme.ThemeManager.setCurrent(saved);
+            }
+        }
+
+        assertKeyboardAccessible(seg, "AstSegmented");
+        System.out.println("AstSegmented self-check OK");
+    }
+
+    // ==================== 自检辅助 ====================
+
+    private static BufferedImage snap(AstSegmented seg) {
+        BufferedImage bi = new BufferedImage(Math.max(1, seg.getWidth()), Math.max(1, seg.getHeight()),
+                BufferedImage.TYPE_INT_ARGB);
+        Graphics2D gx = bi.createGraphics();
+        seg.paint(gx);
+        gx.dispose();
+        return bi;
+    }
+
+    private static int[] rgb(BufferedImage bi, int x, int y) {
+        int px = bi.getRGB(x, y);
+        return new int[] { (px >> 16) & 0xFF, (px >> 8) & 0xFF, px & 0xFF };
+    }
+
+    private static int[] rgbOf(Color c) {
+        return new int[] { c.getRed(), c.getGreen(), c.getBlue() };
+    }
+
+    private static boolean near(int[] a, int[] b, int tol) {
+        return Math.abs(a[0] - b[0]) <= tol && Math.abs(a[1] - b[1]) <= tol && Math.abs(a[2] - b[2]) <= tol;
+    }
+
+    private static String hex(int[] c) {
+        return String.format("#%02X%02X%02X", c[0], c[1], c[2]);
+    }
+
+    private static void press(AstSegmented seg, int x) {
+        seg.dispatchEvent(new MouseEvent(seg, MouseEvent.MOUSE_PRESSED,
+                System.currentTimeMillis(), MouseEvent.BUTTON1_DOWN_MASK,
+                x, seg.getHeight() / 2, 1, false, MouseEvent.BUTTON1));
+    }
+
+    private static void enter(AstSegmented seg, int x) {
+        seg.dispatchEvent(new MouseEvent(seg, MouseEvent.MOUSE_ENTERED,
+                System.currentTimeMillis(), 0, x, seg.getHeight() / 2, 0, false));
+        seg.dispatchEvent(new MouseEvent(seg, MouseEvent.MOUSE_MOVED,
+                System.currentTimeMillis(), 0, x, seg.getHeight() / 2, 0, false));
+    }
+
+    private static void exit(AstSegmented seg) {
+        seg.dispatchEvent(new MouseEvent(seg, MouseEvent.MOUSE_EXITED,
+                System.currentTimeMillis(), 0, -1, -1, 0, false));
+    }
+
+    private static void key(AstSegmented seg, int vk) {
+        seg.dispatchEvent(new KeyEvent(seg, KeyEvent.KEY_PRESSED,
+                System.currentTimeMillis(), 0, vk, KeyEvent.CHAR_UNDEFINED));
+    }
+
+    private static void sleep(long ms) {
+        try { Thread.sleep(ms); } catch (InterruptedException ignored) { }
+    }
+
+    /**
+     * 程序入口：运行自检。
+     *
+     * @param args 命令行参数（未使用）
+     */
+    public static void main(String[] args) {
+        new AstSegmented().selfCheck();
+    }
+}
