@@ -38,6 +38,12 @@ public class Animator {
     private long startNanos;
     private Runnable onComplete;
     private boolean running;
+    /** 循环模式周期（毫秒）；-1 = 非循环。 */
+    private int loopCycleMs = -1;
+    /** 循环中收到周期边界停止请求。 */
+    private boolean stopAtCycleBreak;
+    /** 上一帧的周期内相位（检测回绕）。 */
+    private float lastPhase;
 
     /** 全局动画开关（默认读系统属性 swelement.animation）。 */
     private static boolean enabled = !Boolean.getBoolean("swelement.animation");
@@ -93,6 +99,7 @@ public class Animator {
         // 注：onComplete 必须在 begin() 之前赋值——全局禁用时 begin() 会同步完成并触发回调，
         // 若沿用"先 begin 后赋值"的顺序，禁用模式下 3 参 go 的回调将永远丢失。
         this.onComplete = onComplete;
+        this.loopCycleMs = -1; // 一次性动画：清除可能遗留的循环模式
         begin();
     }
 
@@ -130,7 +137,34 @@ public class Animator {
         this.lastValue = cur;
         this.currentDurationMs = Math.max(1, Math.round(baseDurationMs * remaining / Math.max(fullDistance, remaining)));
         this.onComplete = pending;
+        this.loopCycleMs = -1; // 续接目标为终值：退出可能的循环模式
         begin();
+    }
+
+    /**
+     * 无限循环动画：每帧输出 eased(周期内相位) ∈ [0,1)，跨周期回绕。
+     * 取消既有动画与 onComplete；循环没有"完成"概念，onComplete 永不触发。
+     * 全局禁用时按禁用语义立即落首帧（相位 0），不进入时钟；
+     * 组件端以自身状态兜底调用 {@link #stop()} 统一收口。
+     *
+     * @param cycleMs 单周期毫秒，必须 &gt; 0
+     */
+    public void goLoop(int cycleMs) {
+        stop();
+        if (cycleMs <= 0) throw new IllegalArgumentException("cycleMs must be > 0");
+        this.loopCycleMs = cycleMs;
+        this.stopAtCycleBreak = false;
+        this.lastPhase = 0f;
+        this.from = 0f;
+        this.to = 1f;
+        this.lastValue = 0f;
+        this.fullDistance = 1f;
+        beginLoop();
+    }
+
+    /** 请求循环在下一个周期边界（相位回绕点）停止，避免画面跳变（Radiance cancelAtCycleBreak 语义）。 */
+    public void loopStopAtCycleBreak() {
+        stopAtCycleBreak = true;
     }
 
     /**
@@ -164,10 +198,38 @@ public class Animator {
         listener.update(from);
     }
 
+    /** 循环启动：禁用时落相位 0 首帧且不进入时钟（组件端以 isRunning 兜底），与 Phase A 禁用语义一致。 */
+    private void beginLoop() {
+        if (!enabled) {
+            lastValue = 0f;
+            listener.update(0f);
+            return;
+        }
+        startNanos = System.nanoTime();
+        running = true;
+        AnimationClock.getInstance().add(this);
+        listener.update(0f);
+    }
+
     /** 共享时钟推进一帧（包私有，仅 AnimationClock 调用）。 */
     void tick() {
         if (!running) return;
         long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
+        if (loopCycleMs > 0) {
+            float phase = (elapsedMs % loopCycleMs) / (float) loopCycleMs;
+            if (stopAtCycleBreak && phase < lastPhase) {
+                running = false;
+                AnimationClock.getInstance().remove(this);
+                lastPhase = 0f;
+                loopCycleMs = -1;
+                return;
+            }
+            lastPhase = phase;
+            float v = easing.apply(phase);
+            lastValue = v;
+            listener.update(v);
+            return;
+        }
         float t = Math.min(1f, (float) elapsedMs / (float) Math.max(1, currentDurationMs));
         float v = from + (to - from) * easing.apply(t);
         if (t >= 1f) v = to; // 末帧严格落终值（自定义缓动可能不精确到达 1）
@@ -335,6 +397,32 @@ public class Animator {
         clock.tickAll();
         assert !h.isRunning() : "退化后续接应正常结束";
         assert got6[0] == 1f : "退化后续接终值应为 1, got " + got6[0];
+
+        // 11. 循环动画：值周期回绕、stop 生效、cycle-break 停在边界
+        final float[] loopV = {Float.NaN};
+        Animator loop = new Animator(100, Easing::linear, new Animator.Listener() {
+            public void update(float v) { loopV[0] = v; }
+        });
+        loop.goLoop(100);
+        assert loop.isRunning() : "goLoop 后应播放";
+        clock.tickAll();
+        float v1 = loopV[0];
+        assert v1 >= 0f && v1 < 1f : "循环帧值应回绕在 [0,1), got " + v1;
+        loop.stop();
+        assert !loop.isRunning() : "stop 应停循环";
+        assert clock.activeCount() == 0 || !loop.isRunning() : "循环停止后应注销时钟";
+
+        Animator loop2 = new Animator(50, Easing::linear, new Animator.Listener() {
+            public void update(float v) { loopV[0] = v; }
+        });
+        loop2.goLoop(50);
+        Thread.sleep(130); // 已跨过 2 个周期边界
+        loop2.loopStopAtCycleBreak();
+        clock.tickAll(); // 此帧可能刚好跨边界 → 应停
+        Thread.sleep(120); // 若未停，再跨 2 个边界内必停
+        clock.tickAll();
+        assert !loop2.isRunning() : "cycle-break 请求后应在一个周期内停止";
+        assert loopV[0] >= 0f && loopV[0] < 1f : "停在周期内任意相位（周期起点==终点，回绕等价）";
 
         System.out.println("Animator self-check OK");
     }

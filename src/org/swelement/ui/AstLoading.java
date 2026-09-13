@@ -1,5 +1,6 @@
 package org.swelement.ui;
 
+import org.swelement.core.Animator;
 import org.swelement.core.Easing;
 import org.swelement.framework.AstAbstractComponent;
 
@@ -53,14 +54,16 @@ public class AstLoading extends AstAbstractComponent {
     /** WRAP 模式下被包裹的目标组件；FULLSCREEN 模式为 null。 */
     private final JComponent target; // wrap mode target; FULLSCREEN uses null
 
-    /** 旋转动画定时器：驱动 spinner 弧线旋转。 */
-    private final Timer spinTimer;
+    /** 旋转循环动画（共享时钟 Animator）：驱动 spinner 弧线旋转。 */
+    private final Animator spinLoop;
     /** 当前旋转角度（弧度，0..2π）。 */
     private float angle;  // radians
     /** 旋转定时器间隔（ms），约 33fps。 */
     private static final int SPIN_INTERVAL = 30;  // ~33 fps
     /** 旋转速度（弧度/tick），约 2 圈/秒。 */
     private static final float SPIN_SPEED = 0.42f; // radians / tick → ~2 spins/sec
+    /** 旋转周期（ms）= SPIN_INTERVAL × (2π / SPIN_SPEED)：与旧 30ms×0.42rad/tick 转速逐毫秒一致。 */
+    private static final int SPIN_CYCLE_MS = Math.round(2f * (float) Math.PI / SPIN_SPEED * SPIN_INTERVAL);
 
     /** 当前是否处于显示（加载中）状态。 */
     private boolean visible = false;
@@ -142,14 +145,15 @@ public class AstLoading extends AstAbstractComponent {
         } else {
             setLayout(null);
         }
-        spinTimer = new Timer(SPIN_INTERVAL, new ActionListener() { public void actionPerformed(ActionEvent e) {
-            if (anim.getProgress("fade") > 0.01f) {
-                angle = (angle + SPIN_SPEED) % (2f * (float) Math.PI);
-                repaint();
+        // 旋转收编共享时钟：angle 由循环相位 v∈[0,1) 映射为 0..2π（旧实现 angle 从任意相位继续，
+        // 新实现每轮从 0 起步——旋转是周期的，视觉等价；angle 无外部依赖）。
+        // fade 门控保留旧 spinTimer 语义：遮罩 alpha ≤ 0.01（淡出后）不重绘。
+        spinLoop = new Animator(SPIN_CYCLE_MS, Easing::linear, new Animator.Listener() {
+            public void update(float v) {
+                angle = v * 2f * (float) Math.PI;
+                if (anim.getProgress("fade") > 0.01f) repaint();
             }
-        }});
-        spinTimer.setRepeats(true);
-        spinTimer.setCoalesce(true);
+        });
         Toolkit.getDefaultToolkit().addAWTEventListener(freezeListener,
                 AWTEvent.MOUSE_EVENT_MASK | AWTEvent.MOUSE_MOTION_EVENT_MASK
                         | AWTEvent.MOUSE_WHEEL_EVENT_MASK | AWTEvent.KEY_EVENT_MASK);
@@ -299,7 +303,7 @@ public class AstLoading extends AstAbstractComponent {
         } else {
             anim.go("fade", anim.getProgress("fade"), 1f);
         }
-        if (!spinTimer.isRunning()) spinTimer.start();
+        if (!spinLoop.isRunning()) spinLoop.goLoop(SPIN_CYCLE_MS);
         // For FULLSCREEN GlassPane usage: we become visible
         if (mode == Mode.FULLSCREEN) {
             setVisible(true);
@@ -325,7 +329,7 @@ public class AstLoading extends AstAbstractComponent {
             revalidate();
             doLayout();
         }
-        if (spinTimer.isRunning()) spinTimer.stop();
+        if (spinLoop.isRunning()) spinLoop.stop();
         anim.get("fade").stop();
         anim.get("fade").go(anim.getProgress("fade"), 0f, new Runnable() { public void run() {
             if (mode == Mode.FULLSCREEN) {
@@ -578,6 +582,7 @@ public class AstLoading extends AstAbstractComponent {
                 wrap.setSize(640, 480);
                 wrap.doLayout();
                 wrap.showLoading("加载中…");
+                assert wrap.spinLoop.isRunning() : "showLoading 后 spin 循环应运行（共享时钟）";
                 // Bypass fade animation: force overlay=1, stop anim timer
                 wrap.anim.get("fade").stop();
                 wrap.anim.setProgress("fade", 1f);
@@ -595,6 +600,7 @@ public class AstLoading extends AstAbstractComponent {
                 assert tlA > 100 : "wrap overlay alpha should be opaqueish after showLoading, got " + tlA
                     + " (W=" + wrap.getWidth() + " H=" + wrap.getHeight() + " overlay=" + wrap.getOverlayAlpha() + ")";
                 wrap.hideLoading();
+                assert !wrap.spinLoop.isRunning() : "hideLoading 后 spin 循环应停止";
                 wrap.anim.get("fade").stop();
                 wrap.anim.setProgress("fade", 0f);
 
@@ -704,6 +710,11 @@ public class AstLoading extends AstAbstractComponent {
         assert checks[3] : "fs mode != FULLSCREEN";
         assert checks[4] : "fs target should be null";
         assert checks[5] : "fs initial text should be empty";
+
+        // 特征断言：spin 周期与旧 Timer 转速逐毫秒一致（30ms tick × 0.42 rad/tick → 449ms/圈）
+        assert SPIN_CYCLE_MS == Math.round(2f * (float) Math.PI / 0.42f * 30)
+            : "spin 周期须等于旧 SPIN_INTERVAL×(2π/SPIN_SPEED), got " + SPIN_CYCLE_MS;
+        assert SPIN_CYCLE_MS == 449 : "spin 周期应为 449ms, got " + SPIN_CYCLE_MS;
         System.out.println("AstLoading self-check OK");
     }
     /**

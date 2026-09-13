@@ -1,11 +1,12 @@
 package org.swelement.ui;
 
 import org.swelement.framework.AstDisplayComponent;
+import org.swelement.core.Animator;
+import org.swelement.core.Easing;
 import org.swelement.core.theme.ThemeManager;
 
 import javax.swing.*;
 import java.awt.*;
-import java.awt.event.ActionListener;
 import java.awt.geom.*;
 
 /**
@@ -197,8 +198,10 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     private int size;
     /** 旋转相位（弧度），用于 LOADING 等图标的自旋动画。 */
     private float spinPhase = 0f;
-    /** 旋转动画定时器，仅在 spin 启用时运行。 */
-    private Timer spinTimer;
+    /** 旋转循环动画（共享时钟 Animator），仅在 spin 启用时运行。 */
+    private final Animator spinLoop;
+    /** 旋转周期（ms）= 40ms × 16 步（每步 π/8 rad）：与旧 40ms×π/8rad/tick 转速逐毫秒一致。 */
+    private static final int SPIN_CYCLE_MS = 640;
 
     /**
      * 使用旧版 int 常量构造图标，默认颜色和 16px 尺寸。
@@ -244,6 +247,14 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         this.type = type;
         this.color = color;
         this.size = size;
+        // 旋转收编共享时钟：spinPhase 由循环相位 v∈[0,1) 映射为 0..2π，
+        // 周期 640ms 与旧 40ms×π/8 逐步等速；每轮从 0 起步（旋转周期性 → 视觉等价）。
+        spinLoop = new Animator(SPIN_CYCLE_MS, Easing::linear, new Animator.Listener() {
+            public void update(float v) {
+                spinPhase = v * 2f * (float) Math.PI;
+                repaint();
+            }
+        });
     }
 
     /**
@@ -342,18 +353,10 @@ public class AstIcon extends AstDisplayComponent implements Icon {
      *  @param on true 开启旋转，false 停止旋转并复位相位 */
     public void setSpinEnabled(boolean on) {
         if (on) {
-            if (spinTimer == null) {
-                spinTimer = new Timer(40, new ActionListener() {
-                    public void actionPerformed(java.awt.event.ActionEvent e) {
-                        spinPhase += (float) (Math.PI / 8);
-                        if (spinPhase > Math.PI * 2) spinPhase -= Math.PI * 2;
-                        repaint();
-                    }
-                });
-            }
-            if (!spinTimer.isRunning()) spinTimer.start();
-        } else if (spinTimer != null) {
-            spinTimer.stop();
+            spinLoop.goLoop(SPIN_CYCLE_MS);
+        } else {
+            spinLoop.stop();
+            spinPhase = 0f; // 复位相位（goLoop 起步也从 0，语义闭环）
         }
     }
 
@@ -363,7 +366,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
      * @return 正在旋转返回 true
      */
     public boolean isSpinRunning() {
-        return spinTimer != null && spinTimer.isRunning();
+        return spinLoop.isRunning();
     }
 
     /**
@@ -1260,8 +1263,12 @@ public class AstIcon extends AstDisplayComponent implements Icon {
                     assert !ld.isSpinRunning() : "spin default off";
                     ld.setSpinEnabled(true);
                     assert ld.isSpinRunning() : "spin should start";
+                    assert ld.getSpinPhase() == 0f : "spin 起步相位应为 0, got " + ld.getSpinPhase();
                     ld.setSpinEnabled(false);
                     assert !ld.isSpinRunning() : "spin should stop";
+                    assert ld.getSpinPhase() == 0f : "stop 应复位相位为 0, got " + ld.getSpinPhase();
+                    // 特征断言：spin 周期 640ms = 旧 40ms tick × 16 步（每步 π/8 rad），转速逐毫秒一致
+                    assert SPIN_CYCLE_MS == 640 : "spin 周期应为 640ms, got " + SPIN_CYCLE_MS;
                 }
             });
         } catch (Throwable t) {
