@@ -311,4 +311,4 @@ AnimatedPopup 的使用方共 **11 个组件**（DatePicker/Notification/Menu/Dr
 | O4.2 HiDPI 两条坑（paintAtScale1x、非整数缩放整组件重绘） | ⏸ 关闭为条件任务：仅在实际出现"1px 线条发虚/动画残影"症状时启动（spec 原注） |
 | i18n / RTL | ⏸ 关闭为条件任务：国际化需求出现时启动（spec 原注）；启动时按 WebLaF 注册式方案（§3.3） |
 | O5 剩余组件（AstCloseButton 等） | ✅ 已裁定：常量 token 带对比度断言，保留不迁 |
-| 91 处 go 直驱 | ✅ Phase E：状态类迁移 goTo，效果重放类保留并登记 |
+| 90 处 go 直驱 | ✅ Phase E：状态类迁移 goTo，效果重放类保留并登记 |
