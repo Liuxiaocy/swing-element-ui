@@ -132,6 +132,33 @@ public final class ElementTheme {
     public static int lerp(int a, int b, float t) { return Math.round(lerp((float) a, (float) b, t)); }
 
     /**
+     * 向白色提亮（Radiance 体块感派生的亮向操作）。
+     * <p>与旧组件私有 mixWithWhite 逐位一致：{@code round(c*(1-amount) + 255*amount)}。
+     *
+     * @param c      原始颜色
+     * @param amount 白色占比 [0,1]，越大越亮
+     * @return 提亮后的颜色
+     */
+    public static Color lighten(Color c, float amount) {
+        return lerp(c, Color.WHITE, amount);
+    }
+
+    /**
+     * 通道等比压暗（Radiance 体块感派生的暗向操作）。
+     * <p>与旧组件私有 shade 逐位一致：{@code round(channel * factor)}。
+     *
+     * @param c      原始颜色
+     * @param factor 缩放因子 (0,1]，越小越暗
+     * @return 压暗后的颜色
+     */
+    public static Color darken(Color c, float factor) {
+        return new Color(
+                Math.round(c.getRed() * factor),
+                Math.round(c.getGreen() * factor),
+                Math.round(c.getBlue() * factor));
+    }
+
+    /**
      * 自检：验证颜色插值、亮度计算、对比度断言以及主题切换联动。
      * 仅在 -ea 开启时生效。
      */
@@ -147,6 +174,17 @@ public final class ElementTheme {
             assertContrast(Color.WHITE, Color.WHITE, "bad");
             assert false : "should have thrown";
         } catch (AssertionError expected) { /* ok */ }
+        // lighten/darken：与组件旧私有实现逐位一致（迁移零漂移的数学基础）
+        Color probe = new Color(0x40, 0x9E, 0xFF);
+        Color light = lighten(probe, 0.2f);
+        assert light.getRed() == Math.round(0x40 * 0.8f + 255 * 0.2f) : "lighten R";
+        assert light.getGreen() == Math.round(0x9E * 0.8f + 255 * 0.2f) : "lighten G";
+        assert light.getBlue() == Math.round(0xFF * 0.8f + 255 * 0.2f) : "lighten B";
+        assert lighten(probe, 0f).equals(probe) && lighten(probe, 1f).equals(Color.WHITE) : "lighten 端点";
+        Color dark = darken(probe, 0.9f);
+        assert dark.getRed() == Math.round(0x40 * 0.9f) : "darken R";
+        assert dark.getBlue() == Math.round(0xFF * 0.9f) : "darken B";
+        assert darken(probe, 1f).equals(probe) : "darken 恒等端点";
         assertContrast(textPrimary(), fillBlank(), "textPrimary on fillBlank must pass");
         // 行为级断言：便捷 getter 必须跟随 ThemeManager.setCurrent() 实时切换
         org.swelement.core.theme.Theme original =
