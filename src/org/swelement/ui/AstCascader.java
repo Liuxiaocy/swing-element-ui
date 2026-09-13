@@ -365,6 +365,11 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
      * 更新弹出面板的大小。
      *
      * <p>根据列数和选项数量计算弹出面板大小，超过最大可见行数时启用滚动。</p>
+     *
+     * <p><b>注意</b>：不得对 popup 本身 {@code setPreferredSize} ——
+     * {@link AnimatedPopup#show} 把弹层首选尺寸当作含 2×阴影外扩（8px）的总 bounds 使用，
+     * 显式设置会把内容区每边压缩 {@code AnimatedPopup.shadowPad()}，列内容右/下截断。
+     * 弹层总尺寸由布局自动累加：内容首选尺寸（totalW × viewH）+ 2×阴影外扩。</p>
      */
     private void updatePopupSize() {
         int numCols = columns.size();
@@ -386,7 +391,6 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             columnsContainer.setPreferredSize(new Dimension(totalW, viewH));
             cc.add(columnsContainer, BorderLayout.CENTER);
         }
-        popup.setPreferredSize(new Dimension(totalW, viewH + 4));
     }
 
     /**
@@ -651,6 +655,16 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             AnimatedPopup popup = null;
             for (int i = 0; i < lp.getComponentCount(); i++) if (lp.getComponent(i) instanceof AnimatedPopup) { popup = (AnimatedPopup) lp.getComponent(i); break; }
             assert popup != null : "popup found";
+            // --- 回归：弹层尺寸 = 内容首选 + 2×阴影外扩（阴影外扩不得压缩内容区，列内容不截断）---
+            int pad = AnimatedPopup.shadowPad();
+            Dimension colPref = cascader.columnsContainer.getPreferredSize();
+            assert popup.getWidth() == colPref.width + 2 * pad && popup.getHeight() == colPref.height + 2 * pad
+                    : "Cascader popup size should be content pref + 2×shadowPad; got "
+                      + popup.getWidth() + "x" + popup.getHeight()
+                      + ", expected " + (colPref.width + 2 * pad) + "x" + (colPref.height + 2 * pad);
+            assert cascader.columnsContainer.getWidth() == colPref.width && cascader.columnsContainer.getHeight() == colPref.height
+                    : "Cascader columns laid out at full pref size (no shadow squeeze); got "
+                      + cascader.columnsContainer.getSize() + ", pref " + colPref;
             // Find first column's first row (广东)
             Component row0 = findChildByName(popup, "AstCascader$CascaderRow", 0);
             assert row0 != null : "first row found";
