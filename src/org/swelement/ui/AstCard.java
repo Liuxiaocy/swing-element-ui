@@ -2,12 +2,11 @@ package org.swelement.ui;
 
 import org.swelement.core.Easing;
 import org.swelement.framework.AstDisplayComponent;
+import org.swelement.framework.HoverFadeBehavior;
 import org.swelement.core.theme.ThemeManager;
 
 import javax.swing.*;
 import java.awt.*;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
 
 /**
@@ -110,10 +109,10 @@ public class AstCard extends AstDisplayComponent {
         setLayout(null); // manual layout in doLayout
         add(headerActions);
         if (this.shadow == Shadow.HOVER) {
-            addMouseListener(new MouseAdapter() {
-                public void mouseEntered(MouseEvent e) { if (isEnabled()) { anim.goTo("hover", 1f); } }
-                public void mouseExited(MouseEvent e)  { if (isEnabled()) { anim.goTo("hover", 0f); } }
-            });
+            // isEnabled() 守卫由行为承担（guardEnabled=true）：JDK 对禁用轻量组件仍派发
+            // enter/exit，禁用卡片的悬停阴影/描边不得"复活"，守卫是承重语义不可省。
+            // enter→start(HOVER)、exit→stop(HOVER) 与原 goTo(1f)/goTo(0f) 同为中断续接语义。
+            HoverFadeBehavior.attach(this, anim, true);
         }
     }
 
