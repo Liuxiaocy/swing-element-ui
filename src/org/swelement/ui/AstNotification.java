@@ -403,6 +403,10 @@ public class AstNotification {
         Runnable onClose;
         private boolean hoverClose;
         private Rectangle closeRect;
+        /** mac 交通灯：RED=关闭（走 hideCard 既有路径），YELLOW/GREEN 默认隐藏。非 mac 模式下不可见。 */
+        private MacTrafficLights lights;
+        /** 当前头部模式：true = mac 交通灯，false = 右上角自绘关闭 ×。 */
+        private boolean macHeader;
         /** 卡片内边距：图标 / 标题 / 描述统一以此为左边距与上边距。 */
         static final int PAD = 16;
         /** 左侧类型图标尺寸。 */
@@ -430,6 +434,58 @@ public class AstNotification {
                     if (hoverClose) { hoverClose = false; repaint(); }
                 }
             });
+
+            // mac 交通灯：RED=手动关闭（走 hideCard 既有路径），YELLOW/GREEN 默认隐藏（可配）。
+            // 非 mac 模式下不可见：头部关闭件仍是 paintComponent 自绘 ×（逐像素不变）。
+            lights = new MacTrafficLights();
+            lights.setLampAction(MacTrafficLights.Lamp.RED, new Runnable() { public void run() {
+                hideCard(NotificationCard.this);
+            }});
+            lights.setLampVisible(MacTrafficLights.Lamp.YELLOW, false);
+            lights.setLampVisible(MacTrafficLights.Lamp.GREEN, false);
+            macHeader = theme().isMacStyle();
+            lights.setVisible(macHeader);
+            add(lights);
+        }
+
+        /**
+         * 主题切换联动：切换 mac / 非 mac 头部模式（交通灯 vs 自绘关闭 ×），
+         * 其余绘制差异交给既有主题重绘路径。
+         */
+        @Override
+        protected void onThemeUpdated(org.swelement.core.theme.Theme oldTheme, org.swelement.core.theme.Theme newTheme) {
+            super.onThemeUpdated(oldTheme, newTheme);
+            boolean mac = newTheme.isMacStyle();
+            if (mac != macHeader) {
+                macHeader = mac;
+                if (lights != null) lights.setVisible(mac);
+                revalidate();
+                repaint();
+            }
+        }
+
+        /** 交通灯与非 mac 关闭 × 同位替换（右缘对齐 × 槽位，垂直居中 y=20）。 */
+        @Override public void doLayout() {
+            super.doLayout();
+            if (lights != null) {
+                Dimension ld = lights.getPreferredSize();
+                lights.setBounds(getWidth() - 16 - ld.width, 20 - ld.height / 2, ld.width, ld.height);
+            }
+        }
+
+        /**
+         * 入场滑动期间子组件与卡片自绘内容同步平移：paintComponent 的 translate
+         * 只作用于卡片自身绘制，不作用于 paintChildren，故这里按同一公式补平移。
+         * 稳态（进度=1）直接透传；非 mac 模式下无可见子组件，像素零变化。
+         */
+        @Override protected void paintChildren(Graphics g) {
+            float p = anim.getProgress("in");
+            int slide = (int) (16f * (1f - p));
+            if (slide == 0) { super.paintChildren(g); return; }
+            int dy = (pos == Position.TOP_RIGHT || pos == Position.TOP_LEFT) ? -slide : slide;
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.translate(0, dy);
+            try { super.paintChildren(g2); } finally { g2.dispose(); }
         }
 
         void startIn() { anim.go("in", 0f, 1f); }
@@ -509,18 +565,22 @@ public class AstNotification {
                 }
             }
 
-            // 关闭 ×
-            int cw = 20, cxr = getWidth() - 12 - cw, cyr = 10;
-            closeRect = new Rectangle(cxr, cyr, cw, cw);
-            if (hoverClose) {
-                g2.setColor(theme().getFillBase());
-                g2.fillOval(cxr + 2, cyr + 2, cw - 4, cw - 4);
+            // 关闭件：mac 模式由子组件 MacTrafficLights 接管（见 initComponent/doLayout），不自绘 ×
+            if (macHeader) {
+                closeRect = null;   // mac 模式下坐标命中区失效，点击由交通灯组件接管
+            } else {
+                int cw = 20, cxr = getWidth() - 12 - cw, cyr = 10;
+                closeRect = new Rectangle(cxr, cyr, cw, cw);
+                if (hoverClose) {
+                    g2.setColor(theme().getFillBase());
+                    g2.fillOval(cxr + 2, cyr + 2, cw - 4, cw - 4);
+                }
+                g2.setColor(theme().getTextRegular());
+                g2.setStroke(new BasicStroke(1.6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                int m = cxr + 6, mx = cxr + cw - 6;
+                g2.drawLine(m, cyr + 6, mx, cyr + cw - 6);
+                g2.drawLine(m, cyr + cw - 6, mx, cyr + 6);
             }
-            g2.setColor(theme().getTextRegular());
-            g2.setStroke(new BasicStroke(1.6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-            int m = cxr + 6, mx = cxr + cw - 6;
-            g2.drawLine(m, cyr + 6, mx, cyr + cw - 6);
-            g2.drawLine(m, cyr + cw - 6, mx, cyr + 6);
             g2.dispose();
         }
 
@@ -542,6 +602,27 @@ public class AstNotification {
                 default:      return AstIcon.Type.CIRCLE_INFO;
             }
         }
+    }
+
+    /**
+     * 在组件树中递归查找第一个 {@link MacTrafficLights} 实例（自检用）。
+     *
+     * @param c 根容器
+     * @return 匹配的组件，未找到返回 null
+     */
+    private static MacTrafficLights findMacLights(Container c) {
+        if (c == null) return null;
+        java.util.ArrayDeque<Container> q = new java.util.ArrayDeque<Container>();
+        q.add(c);
+        while (!q.isEmpty()) {
+            Container cur = q.poll();
+            for (int i = 0; i < cur.getComponentCount(); i++) {
+                Component ch = cur.getComponent(i);
+                if (ch instanceof MacTrafficLights) return (MacTrafficLights) ch;
+                if (ch instanceof Container) q.add((Container) ch);
+            }
+        }
+        return null;
     }
 
     // ---------------- self-check ----------------
@@ -612,6 +693,10 @@ public class AstNotification {
                 ScreenLayer sl = e0.layer;
                 assert !sl.isDisposed() : "屏幕层不应已释放";
                 assert sl.isShowing() : "屏幕层窗口应可见";
+
+                // 非 mac：交通灯组件可挂载（为主题切换联动预留）但必须不可见
+                MacTrafficLights nl0 = findMacLights(e0.card);
+                assert nl0 == null || !nl0.isVisible() : "非 mac 下通知头部不得显示交通灯";
 
                 // (2) 位置在屏幕角上，且**超出**这个很小的 owner —— 旧实现在这里会被整块裁掉
                 Point loc = sl.getScreenLocation();
@@ -841,6 +926,61 @@ public class AstNotification {
         }}); } catch (Throwable t) { cerr[0] = t; }
         if (cerr[0] != null) throw new RuntimeException(cerr[0]);
         setMaxVisible(4);   // 恢复默认
+        disposeAllForTest();
+
+        // ---- mac 分支（element-mac）：头部交通灯（RED=关闭走既有路径）+ 主题切换联动 ----
+        final String savedTheme = ThemeManager.getCurrent().getName();
+        final Throwable[] merr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            JFrame mjf = null;
+            try {
+                mjf = new JFrame("Notification mac SC");
+                mjf.setSize(400, 300);
+                mjf.setLocation(60, 60);
+                mjf.setVisible(true);
+                ThemeManager.setCurrent("element-mac");
+
+                // mac 下新建通知：头部应有可见交通灯（仅 RED）
+                AstNotification.show(mjf, NotificationType.INFO, "mac 通知", "交通灯关闭测试", 5000);
+                Thread.sleep(320);
+                List<Entry> ml = openPerOwner.get(mjf);
+                assert ml != null && ml.size() == 1 : "mac 分支应有 1 条通知";
+                NotificationCard mc = ml.get(0).card;
+                final MacTrafficLights tl = findMacLights(mc);
+                assert tl != null && tl.isVisible() : "mac 下通知头部应有可见交通灯";
+                assert tl.isLampVisible(MacTrafficLights.Lamp.RED) : "RED 灯应可见";
+                assert !tl.isLampVisible(MacTrafficLights.Lamp.YELLOW)
+                        && !tl.isLampVisible(MacTrafficLights.Lamp.GREEN)
+                        : "YELLOW/GREEN 默认隐藏";
+
+                // RED 灯按下 → hideCard 既有路径（关闭动画收尾后完全释放）
+                tl.dispatchEvent(new MouseEvent(tl, MouseEvent.MOUSE_PRESSED,
+                        System.currentTimeMillis(), MouseEvent.BUTTON1_DOWN_MASK, 6, 6, 1, false, MouseEvent.BUTTON1));
+                Thread.sleep(700);
+                assert openCount(mjf) == 0 : "RED 灯应关闭通知, 实际=" + openCount(mjf);
+
+                // 主题切换联动：mac 卡片切回原主题后交通灯隐藏
+                AstNotification.show(mjf, NotificationType.INFO, "mac 通知2", "联动测试", 5000);
+                Thread.sleep(320);
+                NotificationCard mc2 = openPerOwner.get(mjf).get(0).card;
+                MacTrafficLights tl2 = findMacLights(mc2);
+                assert tl2 != null && tl2.isVisible() : "第二条 mac 通知应有可见交通灯";
+                ThemeManager.setCurrent(savedTheme);
+                Thread.sleep(120);
+                assert !tl2.isVisible() : "切回非 mac 后交通灯应隐藏";
+            } catch (Throwable t) { merr[0] = t; }
+            finally {
+                disposeAllForTest();
+                if (mjf != null) { try { mjf.dispose(); } catch (Throwable ignore) { } }
+            }
+        }}); } catch (Throwable t) { merr[0] = t; }
+        if (merr[0] != null) {
+            // 兜底：无论自检成败都恢复原主题
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                if (!savedTheme.equals(ThemeManager.getCurrent().getName())) ThemeManager.setCurrent(savedTheme);
+            }}); } catch (Throwable ignore) { }
+            throw new RuntimeException(merr[0]);
+        }
         disposeAllForTest();
 
         System.out.println("AstNotification self-check OK");
