@@ -118,14 +118,14 @@ public class AstNotification {
         final Entry entry = new Entry(popup, card, pos, layer, owner);
         openList.add(entry);
 
-        Rectangle screen = screenOf(owner);
+        Rectangle avail = usableOf(owner);
         Dimension size = card.getPreferredSize();
         // 阴影补偿：AnimatedPopup 自带 shadowPad 外扩边框，窗口须比卡片大 2×shadowPad()，
         // 卡片才以其完整 preferred size 渲染（与无阴影边框时逐像素一致）；
         // 定位以含阴影的窗口为基准，与 reposition 使用的 layer.getSize() 保持一致。
         int pad = AnimatedPopup.shadowPad();
         Dimension winSize = new Dimension(size.width + 2 * pad, size.height + 2 * pad);
-        Point pt = cornerPoint(screen, winSize, pos, idx);
+        Point pt = cornerPoint(avail, winSize, pos, idx);
         layer.setContent(popup, winSize.width, winSize.height);
         layer.setScreenLocation(pt.x, pt.y);     // 屏幕坐标：不再换算进 owner 的 JLayeredPane
         layer.show();
@@ -251,18 +251,18 @@ public class AstNotification {
         }
     }
 
-    /** 关闭后同位置其余通知重新贴边/补位（全部按屏幕坐标，不受 owner 边界影响）。 */
+    /** 关闭后同位置其余通知重新贴边/补位（全部按屏幕坐标，不受 owner 边界影响；行号按角独立）。 */
     private static void reposition(Window owner, List<Entry> list) {
         if (owner == null) return;
         try {
             if (!owner.isShowing()) return;
-            Rectangle screen = screenOf(owner);
-            int topIdx = 0, botIdx = 0;
+            Rectangle avail = usableOf(owner);
+            // 行号按 Position 独立：每个角各自计数，与 sideCount 的口径一致
+            int[] idxByPos = new int[Position.values().length];
             for (Entry en : list) {
                 if (en.layer == null || en.layer.isDisposed()) continue;
-                boolean top = en.pos == Position.TOP_RIGHT || en.pos == Position.TOP_LEFT;
-                int idx = top ? topIdx++ : botIdx++;
-                Point pt = cornerPoint(screen, en.layer.getSize(), en.pos, idx);
+                int idx = idxByPos[en.pos.ordinal()]++;
+                Point pt = cornerPoint(avail, en.layer.getSize(), en.pos, idx);
                 en.layer.setScreenLocation(pt.x, pt.y);
             }
         } catch (Throwable ignore) { }
@@ -320,25 +320,35 @@ public class AstNotification {
         return l == null ? 0 : l.size();
     }
 
+    /**
+     * 行号按 (owner, Position) 维度独立计数：四个角（TOP_LEFT/TOP_RIGHT/BOTTOM_LEFT/
+     * BOTTOM_RIGHT）各自从 0 起算，互不影响。owner 维度由 openPerOwner 的 per-owner
+     * 列表天然保证，这里只需按精确 Position 统计。
+     * <p>
+     * 旧实现把四个角折叠成 top/bottom 两类计数（TOP_LEFT 与 TOP_RIGHT 共用一个行号
+     * 序列），导致左上角有通知时右上角首条被排到第二行。
+     */
     private static int sideCount(List<Entry> list, Position pos) {
         int n = 0;
-        boolean top = pos == Position.TOP_RIGHT || pos == Position.TOP_LEFT;
         for (Entry e : list) {
-            boolean et = e.pos == Position.TOP_RIGHT || e.pos == Position.TOP_LEFT;
-            if (et == top) n++;
+            if (e.pos == pos) n++;
         }
         return n;
     }
 
-    private static Point cornerPoint(Rectangle screen, Dimension size, Position pos, int idx) {
+    /**
+     * 在可用区 {@code avail}（已扣除任务栏等屏幕 insets，见 {@link #usableOf}）内计算
+     * 第 {@code idx} 条通知（含阴影的窗口尺寸 {@code size}）的屏幕坐标。
+     */
+    static Point cornerPoint(Rectangle avail, Dimension size, Position pos, int idx) {
         int x = (pos == Position.TOP_LEFT || pos == Position.BOTTOM_LEFT)
-                ? screen.x + MARGIN
-                : screen.x + screen.width - MARGIN - size.width;
+                ? avail.x + MARGIN
+                : avail.x + avail.width - MARGIN - size.width;
         int y;
         if (pos == Position.TOP_RIGHT || pos == Position.TOP_LEFT) {
-            y = screen.y + MARGIN + idx * (size.height + OFFSET);
+            y = avail.y + MARGIN + idx * (size.height + OFFSET);
         } else {
-            y = screen.y + screen.height - MARGIN - size.height - idx * (size.height + OFFSET);
+            y = avail.y + avail.height - MARGIN - size.height - idx * (size.height + OFFSET);
         }
         return new Point(x, y);
     }
@@ -366,10 +376,22 @@ public class AstNotification {
         return maxX < 0 ? null : new int[] {minX, minY, maxX, maxY};
     }
 
-    private static Rectangle screenOf(Window owner) {
-        GraphicsConfiguration gc = owner.getGraphicsConfiguration();
-        if (gc != null) return gc.getBounds();
-        return java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice().getDefaultConfiguration().getBounds();
+    /**
+     * 通知可用的屏幕区域：以 owner 所在 GraphicsConfiguration 的 bounds 为准（多显示器下
+     * 通知就落在这个屏内），扣除任务栏等系统保留区 insets。行内断言与自检直接用该纯函数。
+     */
+    static Rectangle usableOf(GraphicsConfiguration gc) {
+        if (gc == null) gc = GraphicsEnvironment.getLocalGraphicsEnvironment()
+                .getDefaultScreenDevice().getDefaultConfiguration();
+        Rectangle b = gc.getBounds();
+        Insets si = Toolkit.getDefaultToolkit().getScreenInsets(gc);
+        return new Rectangle(b.x + si.left, b.y + si.top,
+                b.width - si.left - si.right, b.height - si.top - si.bottom);
+    }
+
+    /** {@link #usableOf(GraphicsConfiguration)} 的 owner 便捷重载。 */
+    static Rectangle usableOf(Window owner) {
+        return usableOf(owner.getGraphicsConfiguration());
     }
 
     // ---------------- NotificationCard ----------------
@@ -533,6 +555,30 @@ public class AstNotification {
         try { AstNotification.show(new Window((Frame) null) { }, NotificationType.INFO, "t", "m"); } catch (IllegalArgumentException iae) { threw = true; }
         assert threw : "non-RPC owner";
 
+        // ---- Bug 8 回归 · 纯计算部分（headless 也可跑）：cornerPoint 以「扣除 insets 后的
+        //      可用区」为基准，四个角的行号按 Position 独立互不影响 ----
+        Rectangle fakeAvail = new Rectangle(100, 200, 1200, 700);   // 模拟已扣除 insets 的可用区
+        Dimension csz = new Dimension(340, 80);
+        Point pTL0 = cornerPoint(fakeAvail, csz, Position.TOP_LEFT, 0);
+        Point pTR0 = cornerPoint(fakeAvail, csz, Position.TOP_RIGHT, 0);
+        assert pTL0.y == pTR0.y : "纯计算：TOP_LEFT/TOP_RIGHT 首条 y 应相同，实际 "
+                + pTL0.y + " vs " + pTR0.y;
+        assert pTL0.x == fakeAvail.x + MARGIN
+                : "纯计算：TOP_LEFT 应贴可用区左边+" + MARGIN + "，实际 x=" + pTL0.x;
+        assert pTR0.x + csz.width == fakeAvail.x + fakeAvail.width - MARGIN
+                : "纯计算：TOP_RIGHT 应贴可用区右边缘-" + MARGIN + "，实际右=" + (pTR0.x + csz.width);
+        Point pBR0 = cornerPoint(fakeAvail, csz, Position.BOTTOM_RIGHT, 0);
+        assert pBR0.y + csz.height == fakeAvail.y + fakeAvail.height - MARGIN
+                : "纯计算：BOTTOM_RIGHT 首条底边应贴可用区底-" + MARGIN + "，实际底=" + (pBR0.y + csz.height);
+        assert pBR0.x + csz.width == fakeAvail.x + fakeAvail.width - MARGIN
+                : "纯计算：BOTTOM_RIGHT 应贴可用区右边缘，实际右=" + (pBR0.x + csz.width);
+        // 行号按 Position 独立：TOP_LEFT 的第 2 条只相对自己下移，不受 TOP_RIGHT 计数影响
+        assert cornerPoint(fakeAvail, csz, Position.TOP_LEFT, 1).y - pTL0.y == csz.height + OFFSET
+                : "纯计算：TOP_LEFT 第 2 条应相对首条下移卡片高+" + OFFSET;
+        assert cornerPoint(fakeAvail, csz, Position.TOP_LEFT, 1).y
+                == cornerPoint(fakeAvail, csz, Position.TOP_RIGHT, 1).y
+                : "纯计算：两个 TOP 角同序号 y 应一致（行号按角独立）";
+
         if (GraphicsEnvironment.isHeadless()) {
             System.out.println("AstNotification self-check OK (headless：跳过窗口定位断言)");
             return;
@@ -570,7 +616,7 @@ public class AstNotification {
                 // (2) 位置在屏幕角上，且**超出**这个很小的 owner —— 旧实现在这里会被整块裁掉
                 Point loc = sl.getScreenLocation();
                 Dimension sz = sl.getSize();
-                Rectangle scr = screenOf(jf);
+                Rectangle scr = usableOf(jf);   // 与 show 的落点计算同一可用区口径
                 int expectX = scr.x + scr.width - MARGIN - sz.width;
                 assert Math.abs(loc.x - expectX) <= 2
                         : "右上角通知 x 应为 " + expectX + "，实际 " + loc.x;
@@ -736,6 +782,67 @@ public class AstNotification {
         if (rerr[0] != null) throw new RuntimeException(rerr[0]);
         setMaxVisible(4);   // 恢复默认
         disposeAllForTest();
+
+        // ---- Bug 8 回归 · 窗口部分：四角行号按 (owner, Position) 独立 + BOTTOM_* 避让任务栏 ----
+        setMaxVisible(8);   // 本阶段要同屏 5 条（默认上限 4 会把第 5 条排队），结束恢复
+        final Throwable[] cerr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            JFrame cf = null;
+            try {
+                cf = new JFrame("corner-bench");
+                cf.setSize(300, 300);
+                cf.setLocation(60, 60);
+                cf.setVisible(true);
+
+                // (a) TOP_LEFT 与 TOP_RIGHT 各放一条：y 必须相同（旧实现共用 topIdx，第二条会掉到第二行）
+                AstNotification.show(cf, NotificationType.INFO, "L1", "m", 5000, Position.TOP_LEFT);
+                AstNotification.show(cf, NotificationType.INFO, "R1", "m", 5000, Position.TOP_RIGHT);
+                List<Entry> cl = openPerOwner.get(cf);
+                assert cl != null && cl.size() == 2 : "应有 2 条通知，实际 " + (cl == null ? 0 : cl.size());
+                Entry el = cl.get(0), er = cl.get(1);
+                int yl = el.layer.getScreenLocation().y;
+                int yr = er.layer.getScreenLocation().y;
+                assert yl == yr : "TOP_LEFT 与 TOP_RIGHT 首条 y 应相同（行号按角独立），实际 TL="
+                        + yl + " TR=" + yr;
+
+                // (b) TOP_LEFT 放第二条：相对自己下移一个卡片高+间距，x 不变，且不受对角影响
+                AstNotification.show(cf, NotificationType.INFO, "L2", "m", 5000, Position.TOP_LEFT);
+                Entry el2 = openPerOwner.get(cf).get(2);
+                int yl2 = el2.layer.getScreenLocation().y;
+                int h2 = el2.layer.getSize().height;
+                assert yl2 - yl - h2 >= 16
+                        : "TOP_LEFT 第二条应相对首条下移卡片高+" + OFFSET + "：dy=" + (yl2 - yl)
+                          + "，卡片高=" + h2;
+                assert el2.layer.getScreenLocation().x == el.layer.getScreenLocation().x
+                        : "TOP_LEFT 两条应同 x（同角同列）";
+
+                // (c) BOTTOM_* 首条不落入任务栏 insets 区域（以通知落点所在 gc 的可用区为准）
+                AstNotification.show(cf, NotificationType.INFO, "B1", "m", 5000, Position.BOTTOM_LEFT);
+                Entry eb = openPerOwner.get(cf).get(3);
+                Point bp = eb.layer.getScreenLocation();
+                Dimension bs = eb.layer.getSize();
+                Rectangle avail = usableOf(cf);
+                assert bp.y + bs.height <= avail.y + avail.height
+                        : "BOTTOM_LEFT 首条底边不应落入任务栏 insets：bottom=" + (bp.y + bs.height)
+                          + "，可用区底=" + (avail.y + avail.height);
+                assert bp.x >= avail.x : "BOTTOM_LEFT 首条 x 不应落入左侧 insets，x=" + bp.x;
+
+                // (d) BOTTOM_RIGHT 与 BOTTOM_LEFT 行号独立（互不共用 botIdx）
+                AstNotification.show(cf, NotificationType.INFO, "B2", "m", 5000, Position.BOTTOM_RIGHT);
+                Entry eb2 = openPerOwner.get(cf).get(4);
+                assert eb2.layer.getScreenLocation().y == eb.layer.getScreenLocation().y
+                        : "BOTTOM_LEFT 与 BOTTOM_RIGHT 首条 y 应相同（行号按角独立），实际 BL="
+                          + eb.layer.getScreenLocation().y + " BR=" + eb2.layer.getScreenLocation().y;
+            } catch (Throwable t) { cerr[0] = t; }
+            finally {
+                disposeAllForTest();
+                if (cf != null) { try { cf.dispose(); } catch (Throwable ignore) { } }
+            }
+        }}); } catch (Throwable t) { cerr[0] = t; }
+        if (cerr[0] != null) throw new RuntimeException(cerr[0]);
+        setMaxVisible(4);   // 恢复默认
+        disposeAllForTest();
+
         System.out.println("AstNotification self-check OK");
     }
     public static void main(String[] args) { selfCheck(); }
