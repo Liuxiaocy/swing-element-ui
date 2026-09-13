@@ -236,7 +236,10 @@ public class AstTimePicker extends AstInteractiveComponent {
         if (rangeMode) {
             RangePanel rp = new RangePanel(showSeconds, this);
             cc.add(rp, BorderLayout.CENTER);
-            popup.setPreferredSize(rp.getPreferredSize());
+            // 弹层总尺寸 = 内容首选 + 2×shadowPad，由布局自动累加（AnimatedPopup 自带阴影外扩边框）。
+            // 禁止 popup.setPreferredSize(内容首选)：AnimatedPopup.show 把该值当作含 2×8px
+            // 阴影外扩的总 bounds，内容区被压缩 16px，FlowLayout 放不下最后一列/最后一块面板，
+            // 会折行到不可见的第二行（秒列/分列丢失、区间结束面板丢失的根因）。
         } else {
             TimePanel tp = new TimePanel(showSeconds, hour, minute, second, new TimePanel.Callback() {
                 public void onPick(int h, int m, int s) {
@@ -247,7 +250,6 @@ public class AstTimePicker extends AstInteractiveComponent {
                 public void onConfirm() { hidePicker(); }
             });
             cc.add(tp, BorderLayout.CENTER);
-            popup.setPreferredSize(tp.getPreferredSize());
         }
     }
 
@@ -544,13 +546,9 @@ public class AstTimePicker extends AstInteractiveComponent {
         /** 获取当前选中的秒。 */
         int getSelectedSecond() { return curS; }
 
-        /** 计算 TimePanel 的首选尺寸。 */
-        @Override public Dimension getPreferredSize() {
-            int cols = showSeconds ? 3 : 2;
-            int w = cols * (COL_W + 4) + 12;
-            int h = 16 /*label*/ + VISIBLE_ROWS * ROW_H + 16 + 46 /*footer*/;
-            return new Dimension(w, h);
-        }
+        /** 首选尺寸不手工指定：由 BorderLayout（列区 FlowLayout + 底部按钮）自动累加。
+         *  旧手算值（3×(COL_W+4)+12 宽、274 高）小于布局实际需求（FlowLayout 自身 hgap/vgap 余量），
+         *  曾与阴影外扩压缩叠加导致最后一列折行丢失。 */
 
         /** TimePanel 无需自检。 */
         @Override protected void selfCheck() { }
@@ -592,11 +590,8 @@ public class AstTimePicker extends AstInteractiveComponent {
             add(startPanel);
             add(endPanel);
         }
-        /** 获取 RangePanel 的首选尺寸（两倍 TimePanel 宽度 + 间距）。 */
-        @Override public Dimension getPreferredSize() {
-            Dimension d = startPanel.getPreferredSize();
-            return new Dimension(d.width * 2 + 28, d.height);
-        }
+        /** 首选尺寸不手工指定：由 FlowLayout（起始 + 结束两块面板并排）自动累加，
+         *  避免手算值小于布局需求导致结束面板折行到不可见的第二行。 */
 
         /** RangePanel 无需自检。 */
         @Override protected void selfCheck() { }
@@ -665,6 +660,29 @@ public class AstTimePicker extends AstInteractiveComponent {
                         }
                     }
                     assert listFound : "面板内含 JList";
+                    // 回归断言（阴影外扩压缩）：3 列（时/分/秒）滚动区必须同排且完整落在
+                    // 弹层内容区（阴影 pad 内侧）——修复前最后一列（秒）折行到不可见第二行
+                    int pad = AnimatedPopup.shadowPad();
+                    java.util.List<JScrollPane> cols = new java.util.ArrayList<JScrollPane>();
+                    java.util.Queue<Container> qc = new java.util.LinkedList<Container>(); qc.add(found);
+                    while (!qc.isEmpty()) {
+                        Container cur = qc.poll();
+                        for (int i = 0; i < cur.getComponentCount(); i++) {
+                            Component ch = cur.getComponent(i);
+                            if (ch instanceof JScrollPane) cols.add((JScrollPane) ch);
+                            if (ch instanceof Container) qc.add((Container) ch);
+                        }
+                    }
+                    assert cols.size() == 3 : "基本模式（含秒列）应有 3 个滚动列，实际=" + cols.size();
+                    int rowY = -1;
+                    for (JScrollPane spc : cols) {
+                        Rectangle rb = javax.swing.SwingUtilities.convertRectangle(spc.getParent(), spc.getBounds(), found);
+                        assert rb.x >= pad && rb.x + rb.width <= found.getWidth() - pad
+                                : "列必须完整落在内容区: x=" + rb.x + " w=" + rb.width + " popupW=" + found.getWidth();
+                        assert rb.y >= pad && rb.y + rb.height <= found.getHeight() - pad
+                                : "列必须完整落在内容区(纵向): y=" + rb.y + " h=" + rb.height + " popupH=" + found.getHeight();
+                        if (rowY < 0) rowY = rb.y; else assert rb.y == rowY : "三列必须同一排（不得折行）";
+                    }
                     tp2.hidePicker();
                     try { Thread.sleep(50); } catch (Throwable ignore) {}
                     assert !tp2.isOpen() : "hidePicker 后 open=false";
@@ -715,6 +733,32 @@ public class AstTimePicker extends AstInteractiveComponent {
         assert btnCount == 1 : "TimePanel 应含 1 个确定按钮，实际=" + btnCount;
         assert panel.getPreferredSize().width > 0 && panel.getPreferredSize().height > 0 : "TimePanel preferredSize 合理";
 
+        // 回归断言（hideSeconds）：关闭秒列后“分”列不得丢失——按首选尺寸离屏布局，
+        // 2 列滚动区必须同排且完整落在面板内（修复前宽度被压缩 16px，分列折行丢失）
+        TimePanel panel2col = new TimePanel(false, 14, 30, 0, new TimePanel.Callback() {
+            public void onPick(int h, int m, int s) {}
+            public void onConfirm() {}
+        });
+        panel2col.setSize(panel2col.getPreferredSize());
+        panel2col.doLayout();
+        java.util.List<JScrollPane> cols2h = new java.util.ArrayList<JScrollPane>();
+        java.util.Queue<Container> q2h = new java.util.LinkedList<Container>(); q2h.add(panel2col);
+        while (!q2h.isEmpty()) {
+            Container cur = q2h.poll();
+            for (int i = 0; i < cur.getComponentCount(); i++) {
+                Component ch = cur.getComponent(i);
+                if (ch instanceof JScrollPane) cols2h.add((JScrollPane) ch);
+                if (ch instanceof Container) q2h.add((Container) ch);
+            }
+        }
+        assert cols2h.size() == 2 : "关闭秒列后应仍有 2 列（时/分），实际=" + cols2h.size();
+        int rowY2 = -1;
+        for (JScrollPane spc : cols2h) {
+            assert spc.getX() >= 0 && spc.getX() + spc.getWidth() <= panel2col.getWidth()
+                    : "分列必须完整落在面板内: x=" + spc.getX() + " w=" + spc.getWidth() + " panelW=" + panel2col.getWidth();
+            if (rowY2 < 0) rowY2 = spc.getY(); else assert spc.getY() == rowY2 : "时/分两列必须同一排（不得折行）";
+        }
+
         // --- 区间模式自检 ---
         AstTimePicker rp = new AstTimePicker(true);
         rp.setRangeMode(true);
@@ -762,6 +806,21 @@ public class AstTimePicker extends AstInteractiveComponent {
                     }
                     assert listCount2 == 6 : "区间(秒列)应含 6 个 JList，实际=" + listCount2;
                     assert tps.size() == 2 : "区间应含 2 个 TimePanel(起/止)，实际=" + tps.size();
+                    // 回归断言（阴影外扩压缩）：起/止两块面板必须并排且完整落在内容区
+                    // （修复前结束面板折行到不可见第二行，只看到起始面板）
+                    int padR = AnimatedPopup.shadowPad();
+                    int rowYR = -1;
+                    for (TimePanel t : tps) {
+                        Rectangle rb = javax.swing.SwingUtilities.convertRectangle(t.getParent(), t.getBounds(), foundP);
+                        assert rb.x >= padR && rb.x + rb.width <= foundP.getWidth() - padR
+                                : "区间面板必须完整落在内容区: x=" + rb.x + " w=" + rb.width + " popupW=" + foundP.getWidth();
+                        assert rb.y >= padR && rb.y + rb.height <= foundP.getHeight() - padR
+                                : "区间面板必须完整落在内容区(纵向): y=" + rb.y + " h=" + rb.height;
+                        if (rowYR < 0) rowYR = rb.y; else assert rb.y == rowYR : "起/止面板必须并排（不得折行）";
+                    }
+                    assert javax.swing.SwingUtilities.convertRectangle(tps.get(0).getParent(), tps.get(0).getBounds(), foundP).x
+                            < javax.swing.SwingUtilities.convertRectangle(tps.get(1).getParent(), tps.get(1).getBounds(), foundP).x
+                            : "起始面板必须在左侧、结束面板在右侧";
                     TimePanel endTp = tps.get(1);
                     int beforeH = endTp.getSelectedHour(); // 14
                     endTp.selectColumn(0, 8); // h=8 ≤ start(09:00:00) 应禁用，不变
