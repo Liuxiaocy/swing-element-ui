@@ -29,7 +29,7 @@ import java.util.Map;
  * hover 行（{@code BodyView.hoverRow}，private）通过向表体分发合成
  * {@code MOUSE_MOVED} 事件走公开事件路径设置，与真实交互一致。
  * <p>
- * 运行：{@code java -cp out org.swelement.benchmark.BenchRunner [--out 文件]}
+ * 运行：{@code java -cp out org.swelement.framework.BenchRunner [--out 文件]}
  * （需显示环境；不要加入 run-checks——性能数字不是断言。）
  */
 public final class BenchRunner {

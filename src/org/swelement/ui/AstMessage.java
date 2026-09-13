@@ -71,7 +71,7 @@ public class AstMessage {
         // 上限排队（O8.1）：可见数已达 maxVisible 时把入参打包进 per-owner FIFO 队列，
         // 直接返回不显示；任一可见项关闭的动画收尾处 drain() 弹出队首一个。
         List<Toast> cur = openPerOwner.get(owner);
-        if (cur != null) purgeDisposed(cur);
+        if (cur != null) purgeDisposed(cur, owner);
         if (cur != null && cur.size() >= maxVisible) {
             ArrayDeque<Pending> q = pendingPerOwner.get(owner);
             if (q == null) { q = new ArrayDeque<Pending>(); pendingPerOwner.put(owner, q); }
@@ -91,7 +91,7 @@ public class AstMessage {
         List<Toast> open = openPerOwner.get(owner);
         if (open == null) { open = new ArrayList<Toast>(); openPerOwner.put(owner, open); }
         final List<Toast> openList = open;
-        purgeDisposed(openList);
+        purgeDisposed(openList, owner);
         int idx = openList.size();
         // Positioning: 基于 owner 所在屏幕顶端居中，叠加 idx × TOAST_OFFSET
         // 阴影补偿：AnimatedPopup 自带 shadowPad 外扩边框，窗口须比卡片大 2×shadowPad()，
@@ -167,7 +167,12 @@ public class AstMessage {
         if (owner == null) return;
         ArrayDeque<Pending> q = pendingPerOwner.get(owner);
         if (q == null || q.isEmpty()) return;
-        if (!owner.isShowing()) { pendingPerOwner.remove(owner); return; }
+        if (!owner.isShowing()) {
+            pendingPerOwner.remove(owner);
+            List<Toast> stale = openPerOwner.get(owner);
+            if (stale != null) purgeDisposed(stale, owner);   // 顺带清掉 openPerOwner 里的死条目（幂等）
+            return;
+        }
         List<Toast> open = openPerOwner.get(owner);
         int visible = open == null ? 0 : open.size();
         if (visible >= maxVisible) return;   // 如 maxVisible 被调小：队首留在队列，等下次移除
@@ -188,8 +193,15 @@ public class AstMessage {
         void showNow() { AstMessage.show(owner, type, text, durationMs); }
     }
 
-    /** 清掉已释放/宿主已关的陈旧条目，避免堆叠位置被它们占住。 */
-    private static void purgeDisposed(List<Toast> list) {
+    /**
+     * 清掉已释放/宿主已关的陈旧条目，避免堆叠位置被它们占住。
+     * <p>
+     * 每移除一个死条目后同步推进/清理该 owner 的待显示队列：可见项经其它路径死亡
+     * （如宿主移动触发 AnimatedPopup 自动关闭、ScreenLayer 被 dispose）时不会走
+     * 自动到期 doHide 的 drain 收尾，若不在 purge 时补一次 drain，FIFO 队列会永久
+     * 滞留，pendingPerOwner 对已 dispose Window 的强引用也永不释放。
+     */
+    private static void purgeDisposed(List<Toast> list, Window owner) {
         for (int i = list.size() - 1; i >= 0; i--) {
             Toast t = list.get(i);
             boolean dead = t.layer == null || t.layer.isDisposed();
@@ -197,6 +209,10 @@ public class AstMessage {
                 if (t.timer != null) { try { t.timer.stop(); } catch (Throwable ignore) { } }
                 if (t.layer != null) { try { t.layer.dispose(); } catch (Throwable ignore) { } }
                 list.remove(i);
+                if (owner != null && pendingPerOwner.containsKey(owner)) {
+                    if (!owner.isShowing()) pendingPerOwner.remove(owner);
+                    else drain(owner);   // 队列项得以弹出（FIFO 弹一个，语义与关闭收尾一致）
+                }
             }
         }
     }
