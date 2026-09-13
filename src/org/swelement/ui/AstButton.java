@@ -1,6 +1,7 @@
 package org.swelement.ui;
 
 import org.swelement.core.Easing;
+import org.swelement.core.ElementTheme;
 import org.swelement.core.theme.Theme;
 import org.swelement.framework.AstInteractiveComponent;
 
@@ -440,9 +441,9 @@ public class AstButton extends AstInteractiveComponent {
      */
     private Color hoverBg(int type) {
         if (type == DEFAULT) {
-            return mixWithWhite(theme().getPrimary(), 0.9f);
+            return ElementTheme.lighten(theme().getPrimary(), 0.9f);
         }
-        return mixWithWhite(baseBg(type), 0.2f);
+        return theme().hoverSurface(baseBg(type));
     }
 
     /**
@@ -453,9 +454,9 @@ public class AstButton extends AstInteractiveComponent {
      */
     private Color activeBg(int type) {
         if (type == DEFAULT) {
-            return mixWithWhite(theme().getPrimary(), 0.8f);
+            return ElementTheme.lighten(theme().getPrimary(), 0.8f);
         }
-        return shade(baseBg(type), 0.9f);
+        return theme().pressSurface(baseBg(type));
     }
 
     /**
@@ -512,7 +513,7 @@ public class AstButton extends AstInteractiveComponent {
         if (type == DEFAULT) {
             return theme().getFillBlank();
         }
-        return mixWithWhite(typeColor(type), 0.9f);
+        return ElementTheme.lighten(typeColor(type), 0.9f);
     }
 
     /**
@@ -525,7 +526,7 @@ public class AstButton extends AstInteractiveComponent {
         if (type == DEFAULT || type == INFO) {
             return theme().getTextRegular();
         }
-        return shade(typeColor(type), 0.65f);
+        return ElementTheme.darken(typeColor(type), 0.65f);
     }
 
     /**
@@ -535,7 +536,7 @@ public class AstButton extends AstInteractiveComponent {
      * @return 朴素样式悬停背景色
      */
     private Color plainHoverBg(int type) {
-        return shade(plainBg(type), 0.93f);
+        return ElementTheme.darken(plainBg(type), 0.93f);
     }
 
     /**
@@ -545,7 +546,7 @@ public class AstButton extends AstInteractiveComponent {
      * @return 朴素样式按下背景色
      */
     private Color plainActiveBg(int type) {
-        return shade(plainBg(type), 0.84f);
+        return ElementTheme.darken(plainBg(type), 0.84f);
     }
 
     /**
@@ -555,36 +556,7 @@ public class AstButton extends AstInteractiveComponent {
      * @return 朴素样式按下前景色
      */
     private Color plainActiveFg(int type) {
-        return shade(plainFg(type), 0.75f);
-    }
-
-    /**
-     * RGB 通道按比例缩放（变暗）。
-     *
-     * @param c 原始颜色
-     * @param f 缩放因子（0~1，越小越暗）
-     * @return 变暗后的颜色
-     */
-    private static Color shade(Color c, float f) {
-        return new Color(
-                Math.round(c.getRed() * f),
-                Math.round(c.getGreen() * f),
-                Math.round(c.getBlue() * f));
-    }
-
-    /**
-     * 与白色混合（提亮）。
-     *
-     * @param c      原始颜色
-     * @param amount 白色占比 [0,1]，越大越亮
-     * @return 混合后的颜色
-     */
-    private static Color mixWithWhite(Color c, float amount) {
-        float baseAmt = 1f - amount;
-        return new Color(
-                Math.round(c.getRed() * baseAmt + 255 * amount),
-                Math.round(c.getGreen() * baseAmt + 255 * amount),
-                Math.round(c.getBlue() * baseAmt + 255 * amount));
+        return ElementTheme.darken(plainFg(type), 0.75f);
     }
 
     // ==================== 绘制 ====================
@@ -828,6 +800,24 @@ public class AstButton extends AstInteractiveComponent {
         AstButton tb = new AstButton("文本按钮");
         tb.setTextStyle(true);
         assert tb.getPreferredSize().width > 0 : "text button should have positive width";
+
+        // 零漂移护栏：迁移后公式输出必须与旧手调数学逐位一致
+        Color probe = new Color(0x40, 0x9E, 0xFF);
+        assert hoverBg(PRIMARY).equals(ElementTheme.lighten(baseBg(PRIMARY), 0.2f)) : "hoverBg 公式漂移";
+        assert hoverBg(PRIMARY).equals(theme().hoverSurface(baseBg(PRIMARY))) : "hoverSurface 与 lighten(0.2) 漂移";
+        assert activeBg(PRIMARY).equals(ElementTheme.darken(baseBg(PRIMARY), 0.9f)) : "activeBg 公式漂移";
+        assert activeBg(PRIMARY).equals(theme().pressSurface(baseBg(PRIMARY))) : "pressSurface 与 darken(0.9) 漂移";
+        assert plainBg(PRIMARY).equals(ElementTheme.lighten(typeColor(PRIMARY), 0.9f)) : "plainBg 公式漂移";
+        assert ElementTheme.lighten(probe, 0.2f).equals(
+                new Color(
+                        Math.round(probe.getRed() * 0.8f + 255 * 0.2f),
+                        Math.round(probe.getGreen() * 0.8f + 255 * 0.2f),
+                        Math.round(probe.getBlue() * 0.8f + 255 * 0.2f))) : "lighten 求值顺序漂移";
+        assert ElementTheme.darken(probe, 0.9f).equals(
+                new Color(
+                        Math.round(probe.getRed() * 0.9f),
+                        Math.round(probe.getGreen() * 0.9f),
+                        Math.round(probe.getBlue() * 0.9f))) : "darken 求值顺序漂移";
 
         // Contrast checks: text must be readable against background in all states
         for (int t = 0; t < 6; t++) {
