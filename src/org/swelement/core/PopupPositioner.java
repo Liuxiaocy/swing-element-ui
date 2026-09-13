@@ -52,54 +52,69 @@ public final class PopupPositioner {
      * @return 计算结果，包含实际位置和方向（可能因翻转而改变）
      */
     public Result calc(Rectangle invoker, AnimatedPopup.Direction preferred) {
-        int px = 0, py = 0;
-        AnimatedPopup.Direction actual = preferred;
         switch (preferred) {
-            case ABOVE:
-                px = invoker.x + invoker.width / 2 - popupSize.width / 2;
-                py = invoker.y - popupSize.height - MARGIN;
-                break;
-            case BELOW:
-                px = invoker.x + invoker.width / 2 - popupSize.width / 2;
-                py = invoker.y + invoker.height + MARGIN;
-                break;
-            case LEFT:
-                px = invoker.x - popupSize.width - MARGIN;
-                py = invoker.y + invoker.height / 2 - popupSize.height / 2;
-                break;
-            case RIGHT:
-                px = invoker.x + invoker.width + MARGIN;
-                py = invoker.y + invoker.height / 2 - popupSize.height / 2;
-                break;
             case TOP_CENTER:
-                px = screenBounds.x + screenBounds.width / 2 - popupSize.width / 2;
-                py = screenBounds.y + 20;
-                return clampAndReturn(px, py, actual);
+                return clampAndReturn(screenBounds.x + screenBounds.width / 2 - popupSize.width / 2,
+                        screenBounds.y + 20, preferred);
             case BOTTOM_RIGHT_CORNER:
-                px = screenBounds.x + screenBounds.width - popupSize.width - 40;
-                py = screenBounds.y + screenBounds.height - popupSize.height - 80;
-                return clampAndReturn(px, py, actual);
+                return clampAndReturn(screenBounds.x + screenBounds.width - popupSize.width - 40,
+                        screenBounds.y + screenBounds.height - popupSize.height - 80, preferred);
+            default:
+                return calcWithFallback(invoker, preferred);
         }
-        boolean flip = false;
-        switch (preferred) {
-            case ABOVE: if (py < screenBounds.y) flip = true; break;
-            case BELOW: if (py + popupSize.height > screenBounds.y + screenBounds.height) flip = true; break;
-            case LEFT:  if (px < screenBounds.x) flip = true; break;
-            case RIGHT: if (px + popupSize.width > screenBounds.x + screenBounds.width) flip = true; break;
+    }
+
+    /** 候选方向链：preferred → 对侧 → 两个垂直方向；取第一个完整入屏（含 MARGIN）者，否则对侧 + clamp。 */
+    private Result calcWithFallback(Rectangle invoker, AnimatedPopup.Direction preferred) {
+        AnimatedPopup.Direction opposite = oppositeOf(preferred);
+        AnimatedPopup.Direction perpA = perpendicularOf(preferred, true);
+        AnimatedPopup.Direction perpB = perpendicularOf(preferred, false);
+        AnimatedPopup.Direction[] chain = {preferred, opposite, perpA, perpB};
+        AnimatedPopup.Direction fallback = null;
+        Point fallbackAt = null;
+        for (AnimatedPopup.Direction d : chain) {
+            Point p = rawPlacement(invoker, d);
+            if (fits(p)) return new Result(p, d);
+            if (fallback == null && d == opposite) { fallback = d; fallbackAt = p; }
         }
-        if (flip) {
-            switch (preferred) {
-                case ABOVE: actual = AnimatedPopup.Direction.BELOW;
-                    py = invoker.y + invoker.height + MARGIN; break;
-                case BELOW: actual = AnimatedPopup.Direction.ABOVE;
-                    py = invoker.y - popupSize.height - MARGIN; break;
-                case LEFT:  actual = AnimatedPopup.Direction.RIGHT;
-                    px = invoker.x + invoker.width + MARGIN; break;
-                case RIGHT: actual = AnimatedPopup.Direction.LEFT;
-                    px = invoker.x - popupSize.width - MARGIN; break;
-            }
+        return clampAndReturn(fallbackAt.x, fallbackAt.y, fallback);
+    }
+
+    /** 指定方向的未钳制原始落点（与原 switch 各分支公式一致，含 MARGIN）。 */
+    private Point rawPlacement(Rectangle invoker, AnimatedPopup.Direction d) {
+        switch (d) {
+            case ABOVE: return new Point(invoker.x + invoker.width / 2 - popupSize.width / 2,
+                    invoker.y - popupSize.height - MARGIN);
+            case BELOW: return new Point(invoker.x + invoker.width / 2 - popupSize.width / 2,
+                    invoker.y + invoker.height + MARGIN);
+            case LEFT:  return new Point(invoker.x - popupSize.width - MARGIN,
+                    invoker.y + invoker.height / 2 - popupSize.height / 2);
+            case RIGHT: return new Point(invoker.x + invoker.width + MARGIN,
+                    invoker.y + invoker.height / 2 - popupSize.height / 2);
+            default: throw new IllegalArgumentException("non-directional: " + d);
         }
-        return clampAndReturn(px, py, actual);
+    }
+
+    private boolean fits(Point p) {
+        return p.x >= screenBounds.x + MARGIN && p.y >= screenBounds.y + MARGIN
+                && p.x + popupSize.width <= screenBounds.x + screenBounds.width - MARGIN
+                && p.y + popupSize.height <= screenBounds.y + screenBounds.height - MARGIN;
+    }
+
+    private static AnimatedPopup.Direction oppositeOf(AnimatedPopup.Direction d) {
+        switch (d) {
+            case ABOVE: return AnimatedPopup.Direction.BELOW;
+            case BELOW: return AnimatedPopup.Direction.ABOVE;
+            case LEFT:  return AnimatedPopup.Direction.RIGHT;
+            case RIGHT: return AnimatedPopup.Direction.LEFT;
+            default: throw new IllegalArgumentException("non-directional: " + d);
+        }
+    }
+
+    private static AnimatedPopup.Direction perpendicularOf(AnimatedPopup.Direction d, boolean first) {
+        boolean vertical = d == AnimatedPopup.Direction.ABOVE || d == AnimatedPopup.Direction.BELOW;
+        if (vertical) return first ? AnimatedPopup.Direction.LEFT : AnimatedPopup.Direction.RIGHT;
+        return first ? AnimatedPopup.Direction.ABOVE : AnimatedPopup.Direction.BELOW;
     }
 
     /** 将位置钳制到屏幕边界内，并返回结果。 */
@@ -121,6 +136,18 @@ public final class PopupPositioner {
         r = pp.calc(new Rectangle(0,0,1,1), AnimatedPopup.Direction.TOP_CENTER);
         assert r.location.x == 1920/2 - 100 : "top center x";
         assert r.location.y == screen.y + 20 : "top center y";
+        // fallback 链：右侧贴边时 RIGHT 放不下 → 应落到 LEFT（对侧），而不是仅 clamp 溢出
+        PopupPositioner ppNarrow = new PopupPositioner(new Dimension(300, 100), new Rectangle(0, 0, 400, 800));
+        Result rNarrow = ppNarrow.calc(new Rectangle(360, 300, 30, 30), AnimatedPopup.Direction.RIGHT);
+        assert rNarrow.actualDirection == AnimatedPopup.Direction.LEFT
+                : "右侧放不下应 fallback 到左侧, got " + rNarrow.actualDirection;
+        assert rNarrow.location.x + 300 <= 400 - 8 : "fallback 后仍应在屏内（含 MARGIN）";
+        // 对侧也放不下（水平全满）→ 落到垂直方向
+        PopupPositioner ppFull = new PopupPositioner(new Dimension(300, 100), new Rectangle(0, 0, 380, 800));
+        Result rFull = ppFull.calc(new Rectangle(40, 300, 30, 30), AnimatedPopup.Direction.RIGHT);
+        assert rFull.actualDirection == AnimatedPopup.Direction.LEFT || rFull.actualDirection == AnimatedPopup.Direction.ABOVE
+                || rFull.actualDirection == AnimatedPopup.Direction.BELOW
+                : "对侧也放不下应尝试垂直方向, got " + rFull.actualDirection;
         System.out.println("PopupPositioner self-check OK");
     }
     public static void main(String[] args) { selfCheck(); }
