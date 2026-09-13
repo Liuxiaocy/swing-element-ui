@@ -11,14 +11,145 @@ import java.io.File;
  * 离屏渲染组件截图，写入 docs/screenshots/，供组件文档引用。
  * 可重复执行；主题或组件更新后重跑即可刷新全部截图。
  * 用法：java -cp out DocScreenshotGen
+ * <p>
+ * 可选参数（不传时行为与旧版完全一致）：
+ * <ul>
+ *   <li>{@code --theme <name>} — 切换到已注册主题（如 element-mac / element-mac-dark）再渲染</li>
+ *   <li>{@code --dir <path>}   — 截图输出目录（默认 docs/screenshots）</li>
+ *   <li>{@code --bg <rrggbb>}  — 截图底色十六进制（默认 ffffff）</li>
+ *   <li>{@code --set mac}      — 只渲染 mac 验收截图集（Button/Input/Dialog/Notification + demo 主要组件）；
+ *       不传则渲染默认全量组件集</li>
+ * </ul>
+ * 示例：java -cp out DocScreenshotGen --set mac --theme element-mac --dir docs/screenshots/mac/element-mac
  */
 public class DocScreenshotGen {
 
-    static final String DIR = "docs/screenshots";
+    static String DIR = "docs/screenshots";
+    /** 截图底色（--bg 可覆盖，默认白，行为不变）。 */
+    static Color BG = Color.WHITE;
+
+    /** 读取 {@code --key value} 形式的参数值，缺省返回 null。 */
+    static String argValue(String[] args, String key) {
+        for (int i = 0; i < args.length - 1; i++) {
+            if (key.equals(args[i])) return args[i + 1];
+        }
+        return null;
+    }
 
     public static void main(String[] args) throws Exception {
+        String dir = argValue(args, "--dir");
+        String bg = argValue(args, "--bg");
+        String theme = argValue(args, "--theme");
+        String set = argValue(args, "--set");
+        if (dir != null) DIR = dir;
+        if (bg != null) BG = new Color(Integer.parseInt(bg, 16));
         ThemeManager.ensureDefaultTheme();
+        if (theme != null) ThemeManager.setCurrent(theme);
         new File(DIR).mkdirs();
+
+        if ("mac".equals(set)) {
+            macSet();
+        } else {
+            defaultSet();
+        }
+        System.out.println("DocScreenshotGen OK");
+    }
+
+    /** mac 验收截图集：Button/Input/Dialog/Notification + demo 主要组件 + 批 3 新组件。 */
+    static void macSet() {
+        // AstButton
+        render("button-default.png", new AstButton("默认按钮"));
+        render("button-plain.png", new AstButton("朴素 主要", AstButton.PRIMARY, true));
+        AstButton dis = new AstButton("禁用-默认", AstButton.DEFAULT, false); dis.setEnabled(false);
+        render("button-disabled.png", dis);
+
+        // AstInput
+        render("input-default.png", wideInput(new AstInput("请输入内容")));
+        AstInput clr = new AstInput("请输入内容"); clr.setText("已输入文本");
+        render("input-clearable.png", wideInput(clr));
+        AstInput din = new AstInput("请输入内容"); din.setEnabled(false);
+        render("input-disabled.png", wideInput(din));
+
+        // AstDialog 卡片（mac 主题下标题栏为交通灯）
+        JPanel dlgBody = new JPanel(new BorderLayout(0, 16));
+        JLabel dlgMsg = new JLabel("此操作将永久删除该文件，是否继续？");
+        dlgMsg.setBorder(new javax.swing.border.EmptyBorder(8, 4, 0, 4));
+        dlgBody.add(dlgMsg, BorderLayout.NORTH);
+        JPanel dlgForm = new JPanel(new BorderLayout(0, 8));
+        dlgForm.setOpaque(false);
+        dlgForm.add(new JLabel("备注"), BorderLayout.WEST);
+        dlgForm.add(new AstInput("请输入备注"), BorderLayout.CENTER);
+        dlgBody.add(dlgForm, BorderLayout.SOUTH);
+        try {
+            JComponent card = AstDialog.makeCard("删除文件", "确 定", "取 消", dlgBody, null, null);
+            java.lang.reflect.Method setAlpha = card.getClass().getDeclaredMethod("setCardAlpha", float.class);
+            setAlpha.setAccessible(true);
+            setAlpha.invoke(card, 1.0f); // 卡片 fade 通道初值为 0（不可见），截图前置为不透明
+            renderPanel("dialog-card.png", card);
+        } catch (Exception e) {
+            throw new RuntimeException("渲染 dialog-card 失败", e);
+        }
+
+        // AstNotification
+        renderPanel("notification-success.png",
+                AstNotification.preview(AstNotification.NotificationType.SUCCESS, "成功", "数据已保存"));
+        renderPanel("notification-warning.png",
+                AstNotification.preview(AstNotification.NotificationType.WARNING, "警告", "表单存在未填写项"));
+        renderPanel("notification-error.png",
+                AstNotification.preview(AstNotification.NotificationType.ERROR, "错误", "网络连接失败"));
+
+        // demo 主要组件
+        AstTabs tabs = new AstTabs(new String[]{"用户管理", "配置管理", "角色管理"}, 0);
+        render("tabs-default.png", tabs);
+        AstMenu menu = new AstMenu();
+        menu.addMenuItem("首页", () -> {});
+        menu.addMenuItem("新闻", () -> {});
+        menu.addMenuItem("关于", () -> {});
+        menu.setActive(0);
+        menu.setSize(menu.getPreferredSize());
+        render("menu-default.png", menu);
+        render("switch-default.png", new AstSwitch());
+        render("select-default.png", new AstSelect(new String[]{"黄金糕", "双皮奶", "蚵仔煎"}));
+        render("slider-default.png", new AstSlider(0, 100, 50));
+        AstProgress pt = new AstProgress(60); pt.setShowText(true);
+        render("progress-text.png", pt);
+        AstAlert macAlert = new AstAlert(AstAlert.SUCCESS, "成功提示", "这是一段描述信息", false);
+        setAnim(macAlert, "in", 1f); // 淡入通道初值 0，直接渲染会空白
+        renderPanel("alert-default.png", macAlert);
+        render("tag-default.png",
+                new AstTag("标签一", AstTag.PRIMARY, false),
+                new AstTag("标签二", AstTag.SUCCESS, false),
+                new AstTag("标签三", AstTag.WARNING, false));
+        render("checkbox-default.png",
+                new AstCheckbox("选项A"), new AstCheckbox("选项B"));
+        render("radio-default.png", new AstRadio("选项A"), new AstRadio("选项B"));
+        render("pagination-default.png", new AstPagination(100, 10, 1));
+        AstBadge badge = new AstBadge();
+        badge.setContent(new JButton("消息")); badge.setCount(12);
+        render("badge-default.png", badge);
+        java.util.List<String> stepNames = new java.util.ArrayList<String>();
+        stepNames.add("步骤一"); stepNames.add("步骤二"); stepNames.add("步骤三");
+        AstSteps steps = new AstSteps(stepNames); steps.setCurrent(1);
+        settle(400); // 等待步骤切换动画（260ms）播完
+        setAnim(steps, "switch", 1f);
+        renderPanel("steps-default.png", steps);
+
+        // mac 批 3 新组件
+        render("traffic-lights.png", new MacTrafficLights());
+        AstTriStateCheckBox ts1 = new AstTriStateCheckBox(); ts1.setState(AstTriStateCheckBox.State.UNSELECTED);
+        AstTriStateCheckBox ts2 = new AstTriStateCheckBox(); ts2.setState(AstTriStateCheckBox.State.INDETERMINATE);
+        AstTriStateCheckBox ts3 = new AstTriStateCheckBox(); ts3.setState(AstTriStateCheckBox.State.SELECTED);
+        settle(400); // 等待 check/dash 标记动画（180ms）播完
+        setAnim(ts2, "dash", 1f); setAnim(ts3, "check", 1f);
+        render("tri-state-checkbox.png", ts1, ts2, ts3);
+        AstCircularProgress cp = new AstCircularProgress(); cp.setValue(70);
+        settle(500); // 等待 fill 角度插值动画（300ms）播完
+        setAnim(cp, "fill", 0.7f);
+        render("circular-progress.png", cp);
+    }
+
+    /** 默认全量组件集（与旧版行为一致）。 */
+    static void defaultSet() {
 
         // AstBadge
         AstBadge badge = new AstBadge();
@@ -41,11 +172,11 @@ public class DocScreenshotGen {
         render("checkbox-disabled.png", cd);
 
         // AstInput
-        render("input-default.png", new AstInput("请输入内容"));
+        render("input-default.png", wideInput(new AstInput("请输入内容")));
         AstInput clr = new AstInput("请输入内容"); clr.setText("已输入文本");
-        render("input-clearable.png", clr);
+        render("input-clearable.png", wideInput(clr));
         AstInput din = new AstInput("请输入内容"); din.setEnabled(false);
-        render("input-disabled.png", din);
+        render("input-disabled.png", wideInput(din));
 
         // AstMenu
         AstMenu menu = new AstMenu();
@@ -101,18 +232,23 @@ public class DocScreenshotGen {
         AstTag tagc = new AstTag("可关闭标签", AstTag.PRIMARY, true); tagc.close(() -> {});
         render("tag-closable.png", tagc);
 
-        // AstAlert
+        // AstAlert（淡入通道初值 0，需置 1 后再渲染，否则截图全黑/空白）
         JPanel alerts = new JPanel();
         alerts.setLayout(new BoxLayout(alerts, BoxLayout.Y_AXIS));
-        alerts.add(new AstAlert(AstAlert.SUCCESS, "成功提示", null, false));
-        alerts.add(new AstAlert(AstAlert.WARNING, "警告提示", null, false));
-        alerts.add(new AstAlert(AstAlert.INFO, "信息提示", null, false));
-        alerts.add(new AstAlert(AstAlert.ERROR, "错误提示", null, false));
+        AstAlert aSucc = new AstAlert(AstAlert.SUCCESS, "成功提示", null, false);
+        AstAlert aWarn = new AstAlert(AstAlert.WARNING, "警告提示", null, false);
+        AstAlert aInfo = new AstAlert(AstAlert.INFO, "信息提示", null, false);
+        AstAlert aErr = new AstAlert(AstAlert.ERROR, "错误提示", null, false);
+        AstAlert[] all = { aSucc, aWarn, aInfo, aErr };
+        for (AstAlert a : all) setAnim(a, "in", 1f);
+        alerts.add(aSucc); alerts.add(aWarn); alerts.add(aInfo); alerts.add(aErr);
         renderPanel("alert-default.png", alerts);
-        renderPanel("alert-desc.png",
-                new AstAlert(AstAlert.SUCCESS, "成功提示", "这是一段描述信息", false));
-        renderPanel("alert-closable.png",
-                new AstAlert(AstAlert.SUCCESS, "成功提示", "这是一段描述信息", true));
+        AstAlert aDesc = new AstAlert(AstAlert.SUCCESS, "成功提示", "这是一段描述信息", false);
+        setAnim(aDesc, "in", 1f);
+        renderPanel("alert-desc.png", aDesc);
+        AstAlert aClose = new AstAlert(AstAlert.SUCCESS, "成功提示", "这是一段描述信息", true);
+        setAnim(aClose, "in", 1f);
+        renderPanel("alert-closable.png", aClose);
 
         // AstEmpty
         renderPanel("empty-default.png", new AstEmpty("暂无数据"));
@@ -127,8 +263,6 @@ public class DocScreenshotGen {
                 AstNotification.preview(AstNotification.NotificationType.SUCCESS, "成功", "数据已保存"));
         renderPanel("notification-position.png",
                 AstNotification.preview(AstNotification.NotificationType.WARNING, "警告", "表单存在未填写项"));
-
-        System.out.println("DocScreenshotGen OK");
     }
 
     /** 多个组件横向排列渲染。 */
@@ -139,11 +273,58 @@ public class DocScreenshotGen {
         renderPanel(file, p);
     }
 
+    /** 反射向上查找名字为 name 的字段（含父类）。 */
+    static java.lang.reflect.Field findField(Class<?> k, String name) {
+        for (Class<?> c = k; c != null; c = c.getSuperclass()) {
+            try { return c.getDeclaredField(name); } catch (NoSuchFieldException ignored) { }
+        }
+        throw new IllegalArgumentException("field not found: " + name);
+    }
+
+    /**
+     * 把组件某动画通道进度硬置为 v（截图用：AstAlert/AstDialog 等淡入通道初值为 0，
+     * 不驱动动画直接渲染会得到全黑/空白图）。
+     */
+    static void setAnim(JComponent c, String channel, float v) {
+        try {
+            java.lang.reflect.Field f = findField(c.getClass(), "anim");
+            f.setAccessible(true);
+            org.swelement.core.AnimationManager m = (org.swelement.core.AnimationManager) f.get(c);
+            m.setProgress(channel, v);
+        } catch (IllegalAccessException e) {
+            throw new RuntimeException("setAnim(" + channel + ") 失败", e);
+        }
+    }
+
+    /** 等待异步标记动画（如三态勾选 180ms、步骤切换 260ms）播完。 */
+    static void settle(long ms) {
+        try { Thread.sleep(ms); } catch (InterruptedException ignored) { }
+    }
+
+    /** 给输入框一个合理的截图宽度（AstInput 裸构造的首选宽过窄，离屏下显示为碎字）。 */
+    static AstInput wideInput(AstInput in, int w) {
+        Dimension p = in.getPreferredSize();
+        in.setPreferredSize(new Dimension(Math.max(p.width, w), p.height));
+        return in;
+    }
+
+    static AstInput wideInput(AstInput in) { return wideInput(in, 220); }
+
+    /** 复用的隐藏宿主窗口：pack() 让嵌套容器（对话框卡片等）完成完整布局。 */
+    static JFrame host;
+
     /** 直接渲染一个面板（用于纵向布局 / 单个大组件）。 */
     static void renderPanel(String file, JComponent root) {
-        root.setBackground(Color.WHITE);
-        root.setSize(root.getPreferredSize());
-        root.doLayout();
+        root.setBackground(BG);
+        // 借隐藏窗口 pack 完成整棵组件树布局（嵌套子容器、绝对定位子件都会就位）
+        if (host == null) {
+            host = new JFrame();
+            host.setUndecorated(true);
+            host.setLayout(new BorderLayout());
+        }
+        host.getContentPane().removeAll();
+        host.getContentPane().add(root, BorderLayout.CENTER);
+        host.pack();
         BufferedImage img = new BufferedImage(
                 Math.max(1, root.getWidth()), Math.max(1, root.getHeight()), BufferedImage.TYPE_INT_RGB);
         Graphics2D g = img.createGraphics();
@@ -151,6 +332,9 @@ public class DocScreenshotGen {
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         root.paint(g);
         g.dispose();
+        host.getContentPane().removeAll();
+        host.dispose(); // 释放窗口资源，避免 AWT 线程挂住 JVM 退出
+        host = null;
         try {
             ImageIO.write(img, "png", new File(DIR, file));
         } catch (Exception e) {
