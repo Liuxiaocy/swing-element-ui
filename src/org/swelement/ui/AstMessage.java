@@ -13,6 +13,7 @@ import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.RoundRectangle2D;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -42,6 +43,11 @@ public class AstMessage {
     // Track open toasts per owner → next Y position offset
     private static final IdentityHashMap<Window, List<Toast>> openPerOwner =
             new IdentityHashMap<Window, List<Toast>>();
+    /** 每 owner 可见上限（O8.1）：超出的 show 进入 FIFO 队列，任一可见项关闭后弹出队首。 */
+    private static int maxVisible = 4;
+    /** per-owner 待显示队列（与 openPerOwner 平行，键为同一 Window 实例）。 */
+    private static final IdentityHashMap<Window, ArrayDeque<Pending>> pendingPerOwner =
+            new IdentityHashMap<Window, ArrayDeque<Pending>>();
     private static final int TOAST_OFFSET = 56; // vertical spacing per stacked toast
     private static final int DEFAULT_DURATION = 3000;
 
@@ -62,6 +68,16 @@ public class AstMessage {
             return;
         }
         final RootPaneContainer rpc = (RootPaneContainer) owner;
+        // 上限排队（O8.1）：可见数已达 maxVisible 时把入参打包进 per-owner FIFO 队列，
+        // 直接返回不显示；任一可见项关闭的动画收尾处 drain() 弹出队首一个。
+        List<Toast> cur = openPerOwner.get(owner);
+        if (cur != null) purgeDisposed(cur);
+        if (cur != null && cur.size() >= maxVisible) {
+            ArrayDeque<Pending> q = pendingPerOwner.get(owner);
+            if (q == null) { q = new ArrayDeque<Pending>(); pendingPerOwner.put(owner, q); }
+            q.addLast(new Pending(owner, type, text, durationMs));
+            return;
+        }
         final ToastCard card = new ToastCard(type, text);
         final AnimatedPopup popup = new AnimatedPopup();
         // Toast 靠计时器自行消失，不参与「外部点击关闭」，否则触发按钮的 MOUSE_PRESSED
@@ -106,6 +122,7 @@ public class AstMessage {
                 openList.remove(toast);
                 try { toast.layer.dispose(); } catch (Throwable ignore) { }
                 repositionUpward(owner, openList);
+                drain(owner);   // 移除收尾（自动到期路径）：弹出该 owner 队首待显示项
             }});
             // 兜底：hideWithAnimation 的回调在 180ms 关闭动画的 onComplete（或淡出被
             // 打断时的兜底路径）里执行，这里保证屏幕级窗口一定被释放，
@@ -114,6 +131,61 @@ public class AstMessage {
         }};
         closeT.addActionListener(doHide);
         closeT.start();
+    }
+
+    /** 每 owner 可见 Toast 上限（默认 4）。仅对之后的 show 生效，已在队列中的项不受影响。 */
+    public static void setMaxVisible(int max) {
+        if (max <= 0) throw new IllegalArgumentException("max must be > 0");
+        maxVisible = max;
+    }
+
+    /** 当前该 owner 上可见（仍在 openPerOwner 中）的 Toast 数。 */
+    public static int getVisibleCount(Window owner) {
+        List<Toast> l = openPerOwner.get(owner);
+        return l == null ? 0 : l.size();
+    }
+
+    /** 自检用：该 owner 待显示队列深度。 */
+    static int pendingCount(Window owner) {
+        ArrayDeque<Pending> q = pendingPerOwner.get(owner);
+        return q == null ? 0 : q.size();
+    }
+
+    /** 自检用：该 owner 第 i 个可见 Toast 的文本（越界返回 null）。 */
+    static String toastTextAt(Window owner, int i) {
+        List<Toast> l = openPerOwner.get(owner);
+        if (l == null || i < 0 || i >= l.size()) return null;
+        return ((ToastCard) l.get(i).popup.getContent().getComponent(0)).text;
+    }
+
+    /**
+     * 可见项移除动画收尾处调用（自动到期 doHide 的 hideWithAnimation 回调）：
+     * 弹出该 owner 队列队首一个待显示项，按入队时的参数走既有 show 路径正常显示（含动画）；
+     * owner 已不可见（disposed/隐藏）则清空其队列，避免残留引用。
+     */
+    private static void drain(Window owner) {
+        if (owner == null) return;
+        ArrayDeque<Pending> q = pendingPerOwner.get(owner);
+        if (q == null || q.isEmpty()) return;
+        if (!owner.isShowing()) { pendingPerOwner.remove(owner); return; }
+        List<Toast> open = openPerOwner.get(owner);
+        int visible = open == null ? 0 : open.size();
+        if (visible >= maxVisible) return;   // 如 maxVisible 被调小：队首留在队列，等下次移除
+        Pending next = q.poll();
+        if (q.isEmpty()) pendingPerOwner.remove(owner);
+        next.showNow();
+    }
+
+    /** 队列项：入队时的 show 参数快照（duration 已钳位），drain 时按原参数重建显示。 */
+    private static final class Pending {
+        final Window owner;
+        final MessageType type;
+        final String text;
+        final int durationMs;
+        Pending(Window owner, MessageType type, String text, int durationMs) {
+            this.owner = owner; this.type = type; this.text = text; this.durationMs = durationMs;
+        }
+        void showNow() { AstMessage.show(owner, type, text, durationMs); }
     }
 
     /** 清掉已释放/宿主已关的陈旧条目，避免堆叠位置被它们占住。 */
@@ -139,6 +211,7 @@ public class AstMessage {
             list.clear();
         }
         openPerOwner.clear();
+        pendingPerOwner.clear();
     }
 
     /** 自检用：当前该 owner 上仍未释放的 Toast 数。 */
@@ -367,6 +440,67 @@ public class AstMessage {
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
         assert asserted[0] : "窗口相关断言未执行（不应发生）";
+        disposeAllForTest();
+
+        // ---- 上限排队（O8.1）：MAX=2 时第 3/4 个 show 入队不显示；可见项关闭后队首按 FIFO
+        //      弹出；全部关闭后可见数与队列都清空。 ----
+        // 注：AstMessage 无手动关闭 API，移除路径只有自动到期定时器（与 purge 兜底），
+        // 因此全部用 durationMs=1（钳到 500ms）走自动到期触发 drain，相位间主线程 sleep
+        //（EDT 空闲处理定时器与 180ms 关闭动画回调），再 invokeAndWait 屏障同步后断言。
+        setMaxVisible(2);
+        final Throwable[] qerr = {null};
+        final int[] qphase = {0};
+        final Window[] qfHolder = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                JFrame qf = new JFrame("queue-bench");
+                qf.setSize(300, 300);
+                qf.setLocation(60, 60);
+                qf.setVisible(true);
+                qfHolder[0] = qf;
+                AstMessage.show(qf, MessageType.INFO, "m1", 1);
+                AstMessage.show(qf, MessageType.INFO, "m2", 1);
+                AstMessage.show(qf, MessageType.INFO, "m3", 1);
+                AstMessage.show(qf, MessageType.INFO, "m4", 1);
+                // 断言①：超限不显示 —— 可见数 == max，多出的按 FIFO 入队
+                assert getVisibleCount(qf) == 2
+                        : "超出上限的 show 应排队不显示，实际可见=" + getVisibleCount(qf);
+                assert pendingCount(qf) == 2 : "应入队 2 条待显示，实际=" + pendingCount(qf);
+                qphase[0] = 1;
+            } catch (Throwable t) { if (qerr[0] == null) qerr[0] = t; }
+        }}); } catch (Throwable t) { if (qerr[0] == null) qerr[0] = t; }
+        // 等 m1/m2 自动到期（500ms）并走完 180ms 关闭动画收尾 → 两次 drain 弹出 m3/m4
+        try { Thread.sleep(900); } catch (InterruptedException ignore) { }
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                Window qf = qfHolder[0];
+                // 断言②：可见项关闭后队首 m3/m4 按 FIFO 依次弹出，队列清空
+                assert getVisibleCount(qf) == 2
+                        : "m1/m2 关闭后队首应弹出，实际可见=" + getVisibleCount(qf);
+                assert "m3".equals(toastTextAt(qf, 0)) && "m4".equals(toastTextAt(qf, 1))
+                        : "弹出的应是队首 m3/m4（FIFO），实际可见="
+                          + toastTextAt(qf, 0) + "," + toastTextAt(qf, 1);
+                assert pendingCount(qf) == 0 : "m3/m4 弹出后队列应清空，实际=" + pendingCount(qf);
+                qphase[0] = 2;
+            } catch (Throwable t) { if (qerr[0] == null) qerr[0] = t; }
+        }}); } catch (Throwable t) { if (qerr[0] == null) qerr[0] = t; }
+        // 等 m3/m4 自动到期并走完关闭动画收尾
+        try { Thread.sleep(1300); } catch (InterruptedException ignore) { }
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                Window qf = qfHolder[0];
+                // 断言③：全部关闭后可见数与队列都清空
+                assert getVisibleCount(qf) == 0
+                        : "全部关闭后可见数应为 0，实际=" + getVisibleCount(qf);
+                assert pendingCount(qf) == 0 : "全部关闭后队列应清空，实际=" + pendingCount(qf);
+                disposeAllForTest();
+                if (qf != null) { try { qf.dispose(); } catch (Throwable ignore) { } }
+                qphase[0] = 3;
+            } catch (Throwable t) { if (qerr[0] == null) qerr[0] = t; }
+        }}); } catch (Throwable t) { if (qerr[0] == null) qerr[0] = t; }
+        if (qerr[0] != null) throw new RuntimeException(qerr[0]);
+        assert qphase[0] == 3 : "排队断言未全部执行（不应发生）";
+        setMaxVisible(4);   // 恢复默认
         disposeAllForTest();
         System.out.println("AstMessage self-check OK");
     }

@@ -15,6 +15,7 @@ import java.awt.event.ActionListener;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -45,6 +46,11 @@ public class AstNotification {
      */
     private static final IdentityHashMap<Window, List<Entry>> openPerOwner =
             new IdentityHashMap<Window, List<Entry>>();
+    /** 每 owner 可见上限（O8.1）：超出的 show 进入 FIFO 队列，任一可见项关闭后弹出队首。 */
+    private static int maxVisible = 4;
+    /** per-owner 待显示队列（与 openPerOwner 平行，键为同一 Window 实例）。 */
+    private static final IdentityHashMap<Window, ArrayDeque<Pending>> pendingPerOwner =
+            new IdentityHashMap<Window, ArrayDeque<Pending>>();
     private static final int OFFSET = 16;       // 同位置相邻通知的间距
     private static final int MARGIN = 20;       // 距屏幕边缘
     private static final int DEFAULT_DURATION = 4500;
@@ -84,6 +90,16 @@ public class AstNotification {
             return;
         }
         final RootPaneContainer rpc = (RootPaneContainer) owner;
+        // 上限排队（O8.1）：可见数已达 maxVisible 时把入参打包进 per-owner FIFO 队列，
+        // 直接返回不显示；任一可见项关闭的动画收尾处 drain() 弹出队首一个。
+        List<Entry> cur = openPerOwner.get(owner);
+        if (cur != null) purgeDisposed(cur);
+        if (cur != null && cur.size() >= maxVisible) {
+            ArrayDeque<Pending> q = pendingPerOwner.get(owner);
+            if (q == null) { q = new ArrayDeque<Pending>(); pendingPerOwner.put(owner, q); }
+            q.addLast(new Pending(owner, type, title, message, dur, pos, onClose));
+            return;
+        }
         final NotificationCard card = new NotificationCard(type, pos, title, message);
         final AnimatedPopup popup = new AnimatedPopup();
         popup.setDismissOnOutsideClick(false); // 避免触发按钮的 MOUSE_PRESSED 立刻打掉刚弹出的通知
@@ -126,6 +142,61 @@ public class AstNotification {
         closeT.start();
     }
 
+    /** 每 owner 可见通知上限（默认 4）。仅对之后的 show 生效，已在队列中的项不受影响。 */
+    public static void setMaxVisible(int max) {
+        if (max <= 0) throw new IllegalArgumentException("max must be > 0");
+        maxVisible = max;
+    }
+
+    /** 当前该 owner 上可见（仍在 openPerOwner 中）的通知数。 */
+    public static int getVisibleCount(Window owner) {
+        List<Entry> l = openPerOwner.get(owner);
+        return l == null ? 0 : l.size();
+    }
+
+    /** 自检用：该 owner 待显示队列深度。 */
+    static int pendingCount(Window owner) {
+        ArrayDeque<Pending> q = pendingPerOwner.get(owner);
+        return q == null ? 0 : q.size();
+    }
+
+    /**
+     * 可见项移除动画收尾处调用（hideFrom 的 hideWithAnimation 回调，自动到期/手动 × 共用）：
+     * 弹出该 owner 队列队首一个待显示项，按入队时的参数走既有 show 路径正常显示（含动画）；
+     * owner 已不可见（disposed/隐藏）则清空其队列，避免残留引用。
+     */
+    private static void drain(Window owner) {
+        if (owner == null) return;
+        ArrayDeque<Pending> q = pendingPerOwner.get(owner);
+        if (q == null || q.isEmpty()) return;
+        if (!owner.isShowing()) { pendingPerOwner.remove(owner); return; }
+        List<Entry> open = openPerOwner.get(owner);
+        int visible = open == null ? 0 : open.size();
+        if (visible >= maxVisible) return;   // 如 maxVisible 被调小：队首留在队列，等下次移除
+        Pending next = q.poll();
+        if (q.isEmpty()) pendingPerOwner.remove(owner);
+        next.showNow();
+    }
+
+    /** 队列项：入队时的 show 参数快照（duration 已钳位），drain 时按原参数重建显示。 */
+    private static final class Pending {
+        final Window owner;
+        final NotificationType type;
+        final String title;
+        final String message;
+        final int durationMs;
+        final Position pos;
+        final Runnable onClose;
+        Pending(Window owner, NotificationType type, String title, String message,
+                int durationMs, Position pos, Runnable onClose) {
+            this.owner = owner; this.type = type; this.title = title; this.message = message;
+            this.durationMs = durationMs; this.pos = pos; this.onClose = onClose;
+        }
+        void showNow() {
+            AstNotification.show(owner, type, title, message, durationMs, pos, onClose);
+        }
+    }
+
     /**
      * 供文档截图/预览使用：返回一个已渲染（完全显示态）的通知卡片，不挂载到任何窗口。
      *
@@ -161,6 +232,7 @@ public class AstNotification {
         en.popup.hideWithAnimation(new Runnable() { public void run() {
             try { en.layer.dispose(); } catch (Throwable ignore) { }
             reposition(en.owner, list);
+            drain(en.owner);   // 移除收尾（自动/手动路径共用）：弹出该 owner 队首待显示项
         }});
         // 兜底：hideWithAnimation 的回调在 180ms 关闭动画的 onComplete（或淡出被打断时的
         // 兜底路径）执行；若浮层从未挂载（getParent()==null）则同步回调。这里再兜一次，
@@ -215,6 +287,7 @@ public class AstNotification {
             list.clear();
         }
         openPerOwner.clear();
+        pendingPerOwner.clear();
     }
 
     /** 自检用：当前该 owner 上仍未释放的通知数。 */
@@ -526,6 +599,84 @@ public class AstNotification {
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
         assert asserted[0] : "窗口相关断言未执行（不应发生）";
+        disposeAllForTest();
+
+        // ---- 上限排队（O8.1）：MAX=2 时第 3/4 个 show 入队不显示；可见项关闭（自动到期/手动 ×）
+        //      后队首按 FIFO 弹出；全部关闭后可见数与队列都清空。 ----
+        setMaxVisible(2);
+        final Throwable[] qerr = {null};
+        final int[] qphase = {0};
+        final Window[] qfHolder = {null};
+        // 确定性：n1 用 durationMs=1（钳到 500ms）走自动到期路径，n2/n3 走手动关闭路径
+        //（× 的同一入口 hideCard），n4 由 drain 弹出后手动关闭。各断言相位之间在主线程
+        // sleep，EDT 空闲处理自动关闭定时器与 180ms 关闭动画回调（动画回调只在 EDT），
+        // 再用 invokeAndWait 屏障同步后断言。
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                JFrame qf = new JFrame("queue-bench");
+                qf.setSize(300, 300);
+                qf.setLocation(60, 60);
+                qf.setVisible(true);
+                qfHolder[0] = qf;
+                AstNotification.show(qf, NotificationType.INFO, "n1", "m", 1);
+                AstNotification.show(qf, NotificationType.INFO, "n2", "m", 5000);
+                AstNotification.show(qf, NotificationType.INFO, "n3", "m", 5000);
+                AstNotification.show(qf, NotificationType.INFO, "n4", "m", 5000);
+                // 断言①：超限不显示 —— 可见数 == max，多出的按 FIFO 入队
+                assert getVisibleCount(qf) == 2
+                        : "超出上限的 show 应排队不显示，实际可见=" + getVisibleCount(qf);
+                assert pendingCount(qf) == 2 : "应入队 2 条待显示，实际=" + pendingCount(qf);
+                qphase[0] = 1;
+            } catch (Throwable t) { if (qerr[0] == null) qerr[0] = t; }
+        }}); } catch (Throwable t) { if (qerr[0] == null) qerr[0] = t; }
+        // 等 n1 自动到期（500ms）并走完 180ms 关闭动画收尾 → drain 弹出队首
+        try { Thread.sleep(1100); } catch (InterruptedException ignore) { }
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                Window qf = qfHolder[0];
+                // 断言②：可见项（n1 自动到期）关闭后队首 n3 弹出，n4 仍在队列（FIFO 次序）
+                List<Entry> vis = openPerOwner.get(qf);
+                assert vis != null && vis.size() == 2
+                        : "n1 自动到期后队首应弹出，实际可见=" + getVisibleCount(qf);
+                assert "n2".equals(vis.get(0).card.title) && "n3".equals(vis.get(1).card.title)
+                        : "弹出的应是队首 n3（FIFO），实际可见="
+                          + vis.get(0).card.title + "," + vis.get(1).card.title;
+                assert pendingCount(qf) == 1 : "n4 应仍在队列，实际=" + pendingCount(qf);
+                // 手动关闭路径：关掉 n2、n3 → 两次移除收尾 drain 弹出 n4
+                Entry c2 = vis.get(0), c3 = vis.get(1);
+                hideCard(c2.card);
+                hideCard(c3.card);
+                qphase[0] = 2;
+            } catch (Throwable t) { if (qerr[0] == null) qerr[0] = t; }
+        }}); } catch (Throwable t) { if (qerr[0] == null) qerr[0] = t; }
+        try { Thread.sleep(600); } catch (InterruptedException ignore) { }  // 等两次关闭动画收尾 drain
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                Window qf = qfHolder[0];
+                Entry c4 = openPerOwner.get(qf).get(0);
+                assert getVisibleCount(qf) == 1 && "n4".equals(c4.card.title)
+                        : "n2/n3 关闭后应弹出队首 n4，实际可见=" + getVisibleCount(qf);
+                assert pendingCount(qf) == 0 : "n4 弹出后队列应清空，实际=" + pendingCount(qf);
+                hideCard(c4.card);   // 关掉最后一个可见项
+                qphase[0] = 3;
+            } catch (Throwable t) { if (qerr[0] == null) qerr[0] = t; }
+        }}); } catch (Throwable t) { if (qerr[0] == null) qerr[0] = t; }
+        try { Thread.sleep(600); } catch (InterruptedException ignore) { }
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                Window qf = qfHolder[0];
+                // 断言③：全部关闭后可见数与队列都清空
+                assert getVisibleCount(qf) == 0
+                        : "全部关闭后可见数应为 0，实际=" + getVisibleCount(qf);
+                assert pendingCount(qf) == 0 : "全部关闭后队列应清空，实际=" + pendingCount(qf);
+                disposeAllForTest();
+                if (qf != null) { try { qf.dispose(); } catch (Throwable ignore) { } }
+                qphase[0] = 4;
+            } catch (Throwable t) { if (qerr[0] == null) qerr[0] = t; }
+        }}); } catch (Throwable t) { if (qerr[0] == null) qerr[0] = t; }
+        if (qerr[0] != null) throw new RuntimeException(qerr[0]);
+        assert qphase[0] == 4 : "排队断言未全部执行（不应发生）";
+        setMaxVisible(4);   // 恢复默认
         disposeAllForTest();
         System.out.println("AstNotification self-check OK");
     }
