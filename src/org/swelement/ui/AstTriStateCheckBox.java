@@ -1,0 +1,398 @@
+package org.swelement.ui;
+
+import org.swelement.core.Easing;
+import org.swelement.framework.AstInteractiveComponent;
+
+import javax.swing.*;
+import java.awt.*;
+import java.awt.event.ItemEvent;
+import java.awt.event.ItemListener;
+import java.awt.geom.RoundRectangle2D;
+import java.awt.image.BufferedImage;
+
+/**
+ * 三态复选框 — FlatLaf/Radiance TriStateCheckBox 的 Swing 自绘实现（mac 批 3）。
+ * <p>
+ * 三态循环：{@link State#UNSELECTED} → {@link State#INDETERMINATE} → {@link State#SELECTED} →
+ * {@link State#UNSELECTED}。点击（鼠标释放 / Space / Enter / {@link #doClick()}）按此顺序循环；
+ * 也可通过 {@link #setState(State)} 直接设置任意状态。
+ * <p>
+ * <b>视觉：</b>
+ * <ul>
+ *   <li>未选：主题 {@code fillBlank} 底 + {@code borderBase} 圆角描边，无符号</li>
+ *   <li>半选（indeterminate）：填充"加深 primary"底 + 白色短横线（macOS 混选语义）</li>
+ *   <li>选中：填充"加深 primary"底 + 白色对勾</li>
+ *   <li>符号与填充走 180ms alpha 过渡（check/dash 双通道），切换无跳变</li>
+ * </ul>
+ * <p>
+ * <b>对比度（WCAG 2.1 AA）：</b>对勾/横线为白色符号，若直接画在主题 primary 上
+ * （如浅色主题 #409EFF 上白色仅 2.55:1）不达标，因此填充底色由
+ * {@code theme().getPrimary()} 程序化加深（逐级 ×0.9）直至白符号对比度 ≥ 4.5:1，
+ * 保持主题派生、跨主题（含 element-mac）成立；selfCheck 逐符号断言。
+ * 禁用态灰化不画符号，属 WCAG 1.4.3 豁免的 disabled 场景（同 AstCloseButton）。
+ * <p>
+ * <b>交互：</b>继承 {@link AstInteractiveComponent} 复用 hover/active/focus 动画与键盘可达；
+ * 非切换模式（{@link #isToggleMode()} = false，基类二值 selected 翻转不适用三态），
+ * 状态循环在 {@link #onActionPerformed()} 中驱动。
+ */
+public class AstTriStateCheckBox extends AstInteractiveComponent {
+
+    /** 三态枚举：未选 / 半选（indeterminate）/ 选中 */
+    public enum State { UNSELECTED, INDETERMINATE, SELECTED }
+
+    /** 方框边长（px），与 AstCheckbox 一致 */
+    static final int BOX = 16;
+    /** 组件四周留白（px） */
+    private static final int INSET = 2;
+
+    /** 符号 alpha 过渡时长（ms） */
+    private static final int MARK_TRANSITION_MS = 180;
+
+    /** 当前状态 */
+    private State state = State.UNSELECTED;
+
+    /**
+     * 构造三态复选框，初始状态为 {@link State#UNSELECTED}。
+     */
+    public AstTriStateCheckBox() {
+        super();
+    }
+
+    /**
+     * 初始化：注册对勾（check）与横线（dash）两条 alpha 过渡动画通道。
+     */
+    @Override
+    protected void initComponent() {
+        super.initComponent();
+        anim.register("check", MARK_TRANSITION_MS, Easing::easeInOut);
+        anim.register("dash", MARK_TRANSITION_MS, Easing::easeInOut);
+    }
+
+    /**
+     * 三态复选框不走基类二值 selected 翻转：点击循环在
+     * {@link #onActionPerformed()} 中按三态顺序推进。
+     */
+    @Override
+    protected boolean isToggleMode() { return false; }
+
+    // ==================== 状态 API ====================
+
+    /**
+     * 获取当前状态。
+     *
+     * @return 当前三态，不为 null
+     */
+    public State getState() { return state; }
+
+    /**
+     * 直接设置状态（绕过点击循环）。null 视为空操作。
+     * 状态变化时对勾/横线做 alpha 过渡并通知 ItemListener
+     * （SELECTED 映射为 ItemEvent.SELECTED，其余映射为 DESELECTED）。
+     *
+     * @param s 目标状态，null 忽略
+     */
+    public void setState(State s) {
+        if (s == null || s == state) return;
+        state = s;
+        syncMarkAnimations();
+        fireItemStateChanged(s == State.SELECTED);
+    }
+
+    /**
+     * 是否处于选中态。
+     * 覆写基类二值语义：仅 {@link State#SELECTED} 返回 true。
+     */
+    @Override
+    public boolean isSelected() { return state == State.SELECTED; }
+
+    /**
+     * 是否处于半选（indeterminate）态。
+     *
+     * @return true 表示半选
+     */
+    public boolean isIndeterminate() { return state == State.INDETERMINATE; }
+
+    /**
+     * 兼容基类二值 API：true 映射 {@link State#SELECTED}，false 映射 {@link State#UNSELECTED}。
+     * 需要表达半选时请使用 {@link #setState(State)}。
+     *
+     * @param selected true 选中，false 取消选中
+     */
+    @Override
+    public void setSelected(boolean selected) {
+        setState(selected ? State.SELECTED : State.UNSELECTED);
+    }
+
+    /**
+     * 点击循环推进：UNSELECTED → INDETERMINATE → SELECTED → UNSELECTED。
+     * 鼠标释放与键盘激活（Space/Enter）共用基类 performAction 路径到达此处。
+     */
+    @Override
+    protected void onActionPerformed() {
+        State next = State.values()[(state.ordinal() + 1) % State.values().length];
+        setState(next);
+    }
+
+    /** 同步符号动画通道：选中 → check 淡入，半选 → dash 淡入，其余淡出。 */
+    private void syncMarkAnimations() {
+        anim.goTo("check", state == State.SELECTED ? 1f : 0f);
+        anim.goTo("dash", state == State.INDETERMINATE ? 1f : 0f);
+    }
+
+    // ==================== 颜色 ====================
+
+    /**
+     * 计算符号底色：从主题 primary 出发逐级加深（×0.9），直至白色符号对比度 ≥ 4.5:1。
+     * primary 本身达标（深色主题）时原样返回，不改变视觉。
+     *
+     * @return 加深后的填充底色
+     */
+    private Color checkedFill() {
+        Color c = theme().getPrimary();
+        int guard = 0;
+        while (contrastRatio(Color.WHITE, c) < 4.5f && guard++ < 12) {
+            c = new Color(Math.max(0, Math.round(c.getRed() * 0.9f)),
+                    Math.max(0, Math.round(c.getGreen() * 0.9f)),
+                    Math.max(0, Math.round(c.getBlue() * 0.9f)));
+        }
+        return c;
+    }
+
+    // ==================== 绘制 ====================
+
+    /**
+     * 返回首选尺寸：方框 16px + 四周 2px 留白 = 20×20。
+     */
+    @Override
+    public Dimension getPreferredSize() { return new Dimension(BOX + INSET * 2, BOX + INSET * 2); }
+
+    @Override
+    public Dimension getMinimumSize() { return getPreferredSize(); }
+
+    /**
+     * 绘制三态复选框：圆角方框 + 状态符号（对勾/短横线），符号 alpha 随动画过渡。
+     */
+    @Override
+    protected void paintComponent(Graphics g) {
+        int w = getWidth(), h = getHeight();
+        if (w <= 0 || h <= 0) return;
+        Graphics2D g2 = createGraphics(g);
+        int x = (w - BOX) / 2, y = (h - BOX) / 2;
+        int arc = Math.max(4, theme().getRadiusSmall() * 2);
+        RoundRectangle2D box = new RoundRectangle2D.Float(x, y, BOX, BOX, arc, arc);
+
+        boolean enabled = isEnabled();
+        float check = enabled ? anim.getProgress("check") : 0f;
+        float dash = enabled ? anim.getProgress("dash") : 0f;
+
+        // 底色：启用时按状态在 fillBlank ↔ 加深 primary 间插值（取 check/dash 较大者）；
+        // 禁用态灰化（fillBase 底，同 AstCheckbox disabled 处理）
+        float fill = Math.max(check, dash);
+        Color bg = enabled
+                ? lerp(theme().getFillBlank(), checkedFill(), fill)
+                : theme().getFillBase();
+        g2.setColor(bg);
+        g2.fill(box);
+
+        // 符号：仅启用且对应 alpha > 0 时绘制；禁用态不画符号（避免低对比度灰符号）
+        if (enabled) {
+            g2.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            if (check > 0f) {
+                g2.setColor(new Color(255, 255, 255, Math.round(255 * check)));
+                drawCheck(g2, x, y);
+            }
+            if (dash > 0f) {
+                g2.setColor(new Color(255, 255, 255, Math.round(255 * dash)));
+                drawDash(g2, x, y);
+            }
+        }
+
+        // 描边：跟随底色（未选时 borderBase，选中/半选时随填充色保持锐利）
+        Color border = enabled
+                ? lerp(theme().getBorderBase(), checkedFill(), fill)
+                : theme().getBorderBase();
+        g2.setColor(border);
+        g2.setStroke(new BasicStroke(1f));
+        g2.draw(box);
+        g2.dispose();
+    }
+
+    /** 画对勾（短臂折线，16px 盒内居中）。 */
+    private void drawCheck(Graphics2D g2, int x, int y) {
+        int[] px = { x + 4, x + 7, x + 12 };
+        int[] py = { y + 8, y + 11, y + 5 };
+        for (int i = 0; i < 2; i++) {
+            g2.drawLine(px[i], py[i], px[i + 1], py[i + 1]);
+        }
+    }
+
+    /**
+     * 画半选短横线：2px 高圆角条（macOS 混选样式）。
+     * 整数像素边界内填充保证符号核心为纯白（描边线落在像素边界上会因 AA 丢失纯白核心）。
+     */
+    private void drawDash(Graphics2D g2, int x, int y) {
+        g2.fill(new RoundRectangle2D.Float(x + 4, y + BOX / 2 - 1, BOX - 8, 2, 2, 2));
+    }
+
+    // ==================== 自检 ====================
+
+    /**
+     * 自检（四组断言 + 对比度 + 键盘可达）：
+     * ① 点击循环顺序 UNSELECTED → INDETERMINATE → SELECTED → UNSELECTED（doClick 真实动作路径）；
+     * ② setState 直设 / isSelected / isIndeterminate / setSelected 兼容映射 / null 忽略 / ItemListener；
+     * ③ 绘制级断言（离屏渲染：选中白对勾、半选白横线、未选无填充、禁用无符号）；
+     * ④ 对比度（白对勾/白横线 vs 加深 primary 底 ≥ 4.5:1，含 element-mac 跨主题）。
+     */
+    @Override
+    protected void selfCheck() {
+        AstTriStateCheckBox cb = this;
+
+        // ---- 组①：点击循环顺序 ----
+        cb.setState(State.UNSELECTED);
+        assert cb.getState() == State.UNSELECTED : "初始应为 UNSELECTED";
+        cb.doClick();
+        assert cb.getState() == State.INDETERMINATE
+                : "第 1 次点击应为 INDETERMINATE, got " + cb.getState();
+        cb.doClick();
+        assert cb.getState() == State.SELECTED
+                : "第 2 次点击应为 SELECTED, got " + cb.getState();
+        cb.doClick();
+        assert cb.getState() == State.UNSELECTED
+                : "第 3 次点击应回到 UNSELECTED, got " + cb.getState();
+        assert !cb.isSelected() && !cb.isIndeterminate() : "UNSELECTED 态两个布尔均 false";
+
+        // ---- 组②：setState 直设与布尔语义 ----
+        cb.setState(State.INDETERMINATE);
+        assert cb.isIndeterminate() && !cb.isSelected()
+                : "INDETERMINATE: isIndeterminate=true, isSelected=false";
+        cb.setState(State.SELECTED);
+        assert cb.isSelected() && !cb.isIndeterminate()
+                : "SELECTED: isSelected=true, isIndeterminate=false";
+        cb.setState(State.SELECTED); // 幂等
+        assert cb.getState() == State.SELECTED : "setState 幂等";
+        cb.setState(null);
+        assert cb.getState() == State.SELECTED : "setState(null) 应忽略";
+        cb.setSelected(false);
+        assert cb.getState() == State.UNSELECTED : "setSelected(false) → UNSELECTED";
+        cb.setSelected(true);
+        assert cb.isSelected() : "setSelected(true) → SELECTED";
+
+        // ItemListener 通知：进入 SELECTED → SELECTED 事件，离开 → DESELECTED 事件
+        cb.setState(State.UNSELECTED); // 先回未选，保证后续 setState 均为真实状态变化
+        final int[] selectedEvents = {0}, deselectedEvents = {0};
+        ItemListener il = new ItemListener() {
+            public void itemStateChanged(ItemEvent e) {
+                if (e.getStateChange() == ItemEvent.SELECTED) selectedEvents[0]++;
+                else deselectedEvents[0]++;
+            }
+        };
+        cb.addItemListener(il);
+        cb.setState(State.SELECTED);
+        cb.setState(State.INDETERMINATE);
+        cb.setState(State.UNSELECTED);
+        assert selectedEvents[0] == 1 && deselectedEvents[0] == 2
+                : "ItemListener 事件数不符, selected=" + selectedEvents[0]
+                + " deselected=" + deselectedEvents[0];
+        cb.removeItemListener(il);
+        cb.setState(State.UNSELECTED);
+
+        // ---- 组③：绘制级断言（离屏渲染）----
+        cb.setSize(cb.getPreferredSize());
+        BufferedImage bi = new BufferedImage(20, 20, BufferedImage.TYPE_INT_ARGB);
+        Color fill = checkedFill();
+
+        // SELECTED：白色对勾笔画存在 + 底色填充为加深 primary
+        cb.setState(State.SELECTED);
+        cb.anim.setProgress("check", 1f);
+        cb.anim.setProgress("dash", 0f);
+        paintOffscreen(cb, bi);
+        assert countPureWhite(bi) >= 6
+                : "SELECTED 应绘制白色对勾, white px=" + countPureWhite(bi);
+        assert countNear(bi, fill, 8) >= 60
+                : "SELECTED 底应为加深 primary 填充, near=" + countNear(bi, fill, 8);
+
+        // INDETERMINATE：白色横线存在 + 同款填充
+        cb.setState(State.INDETERMINATE);
+        cb.anim.setProgress("check", 0f);
+        cb.anim.setProgress("dash", 1f);
+        paintOffscreen(cb, bi);
+        assert countPureWhite(bi) >= 6
+                : "INDETERMINATE 应绘制白色横线, white px=" + countPureWhite(bi);
+        assert countNear(bi, fill, 8) >= 60 : "INDETERMINATE 底应为加深 primary 填充";
+
+        // UNSELECTED：无 primary 填充（fillBlank 底）
+        cb.setState(State.UNSELECTED);
+        cb.anim.setProgress("dash", 0f);
+        paintOffscreen(cb, bi);
+        assert countNear(bi, fill, 8) == 0
+                : "UNSELECTED 不应出现 primary 填充, near=" + countNear(bi, fill, 8);
+
+        // 禁用态：不绘制白色符号（灰化，无 255 纯白像素）
+        cb.setState(State.SELECTED);
+        cb.setEnabled(false);
+        paintOffscreen(cb, bi);
+        assert countPureWhite(bi) == 0
+                : "禁用态不应绘制白色对勾, white px=" + countPureWhite(bi);
+        cb.setEnabled(true);
+
+        // ---- 组④：对比度（白对勾/白横线 vs 加深 primary 底 ≥ 4.5:1）----
+        assertContrast(Color.WHITE, fill, "AstTriStateCheckBox 白对勾 vs 加深 primary 底");
+        assertContrast(Color.WHITE, fill, "AstTriStateCheckBox 白横线 vs 加深 primary 底");
+        // 跨主题（element-mac）：加深逻辑应自动成立
+        String savedTheme = theme().getName();
+        try {
+            org.swelement.core.theme.ThemeManager.setCurrent("element-mac");
+            assert theme().isMacStyle() : "应切换到 element-mac";
+            assertContrast(Color.WHITE, checkedFill(), "AstTriStateCheckBox mac 主题白符号 vs 底");
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedTheme);
+        }
+        assert savedTheme.equals(theme().getName()) : "mac 自检应恢复原主题现场";
+
+        // ---- 键盘可达（非切换模式：校验绑定；doClick 动作路径已由组①验证）----
+        assertKeyboardAccessible(cb, "AstTriStateCheckBox");
+
+        System.out.println("AstTriStateCheckBox self-check OK");
+    }
+
+    /** 离屏渲染组件到指定图像。 */
+    private static void paintOffscreen(AstTriStateCheckBox cb, BufferedImage bi) {
+        Graphics2D gx = bi.createGraphics();
+        try { cb.paint(gx); } finally { gx.dispose(); }
+    }
+
+    /** 统计近纯白像素数（对勾/横线笔画核心）。 */
+    private static int countPureWhite(BufferedImage img) {
+        int n = 0;
+        for (int y = 0; y < img.getHeight(); y++)
+            for (int x = 0; x < img.getWidth(); x++) {
+                int px = img.getRGB(x, y);
+                int r = (px >> 16) & 0xFF, g = (px >> 8) & 0xFF, b = px & 0xFF;
+                if (((px >>> 24) & 0xFF) > 200 && r >= 250 && g >= 250 && b >= 250) n++;
+            }
+        return n;
+    }
+
+    /** 统计与目标色接近（通道容差内）且不透明像素数。 */
+    private static int countNear(BufferedImage img, Color c, int tol) {
+        int n = 0;
+        for (int y = 0; y < img.getHeight(); y++)
+            for (int x = 0; x < img.getWidth(); x++) {
+                int px = img.getRGB(x, y);
+                if (((px >>> 24) & 0xFF) < 200) continue;
+                int r = (px >> 16) & 0xFF, g = (px >> 8) & 0xFF, b = px & 0xFF;
+                if (Math.abs(r - c.getRed()) <= tol && Math.abs(g - c.getGreen()) <= tol
+                        && Math.abs(b - c.getBlue()) <= tol) n++;
+            }
+        return n;
+    }
+
+    /**
+     * 程序入口：运行自检。
+     *
+     * @param args 命令行参数（未使用）
+     */
+    public static void main(String[] args) {
+        new AstTriStateCheckBox().selfCheck();
+    }
+}
