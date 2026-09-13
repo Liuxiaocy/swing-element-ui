@@ -223,6 +223,9 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         optionScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         optionScroll.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
         optionScroll.getVerticalScrollBar().setUnitIncrement(ROW_H);
+        // 弹层内容区与边缘留白（对齐 Element Plus el-select-dropdown 的 padding: 6px 0）：
+        // 上下 6px 空白，选项文字不贴弹层边缘。左/右为 0 —— 选项行自带 12px 左内距。
+        popup.getContent().setBorder(new EmptyBorder(6, 0, 6, 0));
         popup.getContent().add(optionScroll, BorderLayout.CENTER);
         popup.setDismissListener(() -> {
             if (popupShown) {
@@ -602,15 +605,23 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         optionList.repaint();
     }
 
-    /** 给选项列表限高：超过 {@link #MAX_VISIBLE_ROWS} 行就交给滚动条，弹层不再无限长高。 */
     /**
-     * 给选项列表限高：超过 MAX_VISIBLE_ROWS 行就交给滚动条。
+     * 给选项列表限高：超过 MAX_VISIBLE_ROWS 行就交给滚动条，弹层不再无限长高。
+     * <p>
+     * <b>限高必须加在 JScrollPane 上，而不是 optionList 上</b>：
+     * 若把 optionList 的首选高强行压到 cap，viewport extent == view 首选高，
+     * JScrollPane 认为「不需要滚动条」，同时 BoxLayout 会把子行压扁塞进 192px
+     * （12 行 × 32px 被压成每行 16px）——即用户看到的「没有滚动条、所有项目互相堆叠」。
+     * 正确做法：optionList 保持自然高度（子行首选高之和），只把「弹层里可见部分」
+     * （optionScroll 的首选高）限制在 cap；这样 view 首选高 &gt; viewport extent，
+     * 滚动条按 AS_NEEDED 出现，行高不再被压缩。
      */
     private void capOptionListHeight() {
         int total = 0;
         for (Component c : optionList.getComponents()) total += c.getPreferredSize().height;
         int cap = MAX_VISIBLE_ROWS * ROW_H;
-        optionList.setPreferredSize(new Dimension(Math.max(180, getWidth()), Math.min(total, cap)));
+        optionList.setPreferredSize(null);   // 恢复自然高度（BoxLayout 按子项累加），滚动才成立
+        optionScroll.setPreferredSize(new Dimension(Math.max(180, getWidth()), Math.min(total, cap)));
     }
 
     /**
@@ -1105,6 +1116,81 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             assert hidden[0] - 1 + hidden[1] == 12
                     : "显示的标签数（不含 +N 指示标签）+ 折叠数 应等于已选总数 12，实际 "
                       + (hidden[0] - 1) + " + " + hidden[1];
+        }
+
+        // --- 回归：选项多时弹层限高、滚动条出现、行不被压扁堆叠、下拉有 6px 上下留白 ---
+        final Throwable[] err5 = {null};
+        final int[] bigGeom = {-1, -1, -1};     // scrollPrefH / optionListPrefH / optionList 实际高
+        final boolean[] vsbShown = {false};
+        final boolean[] rowsClean = {false};
+        final int[] padTB = {-1, -1};           // 弹层内容区上/下留白
+        final JFrame[] holder3 = {null};
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                if (GraphicsEnvironment.isHeadless()) return;
+                AstSelect big = new AstSelect(new String[0]);
+                for (int i = 0; i < 12; i++) big.addOption(new AstSelect.Option("选项" + i, "v" + i));
+                JFrame f = new JFrame();
+                JPanel p = new JPanel(new BorderLayout());
+                p.add(big, BorderLayout.NORTH);
+                f.setContentPane(p);
+                f.setSize(340, 220);
+                f.setLocation(-3000, -3000);
+                f.setVisible(true);
+                f.validate();
+                holder3[0] = f;
+                // 展开下拉（按下非清空区 → togglePopup → showPopup）
+                big.dispatchEvent(new java.awt.event.MouseEvent(big, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                        System.currentTimeMillis(), 0, 10, 10, 0, false));
+                // 找到弹层里的 optionScroll
+                JLayeredPane lp = f.getLayeredPane();
+                JComponent pop = null;
+                for (int i = 0; i < lp.getComponentCount(); i++) {
+                    Component c = lp.getComponent(i);
+                    if (c.getClass().getName().contains("AnimatedPopup")) { pop = (JComponent) c; break; }
+                }
+                if (pop == null) return;
+                Container content = (Container) pop.getComponent(0);
+                JScrollPane sp = null;
+                for (Component c : content.getComponents()) if (c instanceof JScrollPane) sp = (JScrollPane) c;
+                if (sp == null) return;
+                Container list = (Container) sp.getViewport().getView();
+
+                // (1) 限高加在 JScrollPane 上：可视高 = 6 行；列表自然高 = 12 行（滚动条件成立）
+                bigGeom[0] = sp.getPreferredSize().height;
+                bigGeom[1] = list.getPreferredSize().height;
+                bigGeom[2] = list.getHeight();
+                // (2) 滚动条出现
+                vsbShown[0] = sp.getVerticalScrollBar().isVisible();
+                // (3) 行不被压扁：每行 32px、自上而下依次排列、互不重叠
+                int expectY = 0, ok = list.getComponentCount() > 0 ? 1 : 0;
+                for (Component c : list.getComponents()) {
+                    if (c.getY() != expectY || c.getHeight() != ROW_H) { ok = 0; break; }
+                    expectY += ROW_H;
+                }
+                rowsClean[0] = ok == 1 && expectY == 12 * ROW_H;
+                // (4) 弹层内容区上下留白 6px（对齐 Element Plus el-select-dropdown）
+                Insets cin = content.getInsets();
+                padTB[0] = cin.top;
+                padTB[1] = cin.bottom;
+            });
+        } catch (Throwable t) { err5[0] = t; }
+        finally {
+            try { SwingUtilities.invokeAndWait(() -> { if (holder3[0] != null) { holder3[0].dispose(); holder3[0] = null; } }); }
+            catch (Throwable ignored) { /* 不掩盖原始断言错误 */ }
+        }
+        if (err5[0] != null) throw new RuntimeException(err5[0]);
+        if (bigGeom[0] >= 0) {
+            assert bigGeom[0] == MAX_VISIBLE_ROWS * ROW_H
+                    : "弹层可视高应限在 6 行，实际 scrollPrefH=" + bigGeom[0];
+            assert bigGeom[1] == 12 * ROW_H
+                    : "选项列表首选高应为自然高度 12 行（限高加在滚动面板上），实际=" + bigGeom[1];
+            assert bigGeom[2] == 12 * ROW_H
+                    : "选项列表实际高不得被压扁（堆叠回归），实际=" + bigGeom[2];
+            assert vsbShown[0] : "12 个选项超出 6 行可视高，垂直滚动条应出现";
+            assert rowsClean[0] : "选项行应按 32px 行高依次排列、互不重叠（堆叠回归）";
+            assert padTB[0] == 6 && padTB[1] == 6
+                    : "下拉弹层内容区上下留白应为 6px，实际 top=" + padTB[0] + " bottom=" + padTB[1];
         }
 
         System.out.println("AstSelect self-check OK");
