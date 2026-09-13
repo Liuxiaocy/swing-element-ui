@@ -164,6 +164,29 @@ public class AnimationManager {
     }
 
     /**
+     * 中断续接：从当前进度过渡到 target（{@link Animator#playTo} 语义）。
+     * <p>与 {@link #go(String, float, float)}（从头重放）相对——状态类动画
+     * （hover/focus 等）应使用本方法，满足动效规范"禁止闪回重播"。
+     * <p>动画已被驱动过（监听器输出过帧）时走 {@link Animator#playTo} 从当前值续接；
+     * 否则（从未驱动，含 {@link #setProgress} 硬重置后）从管理器记录的当前进度起一次
+     * 完整过渡——与 {@link #start}/{@link #stop} 的连续性判定一致，避免 Animator 内部
+     * lastValue（NaN 或旧值）与进度映射脱节后续接起点错误。
+     * 未注册名称安全跳过。
+     *
+     * @param name   动画名称
+     * @param target 目标进度
+     */
+    public void goTo(String name, float target) {
+        Animator anim = animations.get(name);
+        if (anim == null) return;
+        if (driven.contains(name)) {
+            anim.playTo(target);
+        } else {
+            anim.go(getProgress(name), target);
+        }
+    }
+
+    /**
      * 立即设置进度（不带动画，停止当前动画）。
      * 值会自动钳制到 [0, 1] 范围。
      *
@@ -285,6 +308,17 @@ public class AnimationManager {
             p3 = pn;
         }
         mgr2.stopAll();
+
+        // goTo：中断续接透传（未注册安全、已注册走 playTo 语义）
+        mgr2.goTo("no-such", 1f); // 未注册不抛异常
+        AnimationManager mgr3 = new AnimationManager(comp);
+        mgr3.register("gt", 200, Easing::linear);
+        mgr3.setProgress("gt", 0.5f);
+        mgr3.goTo("gt", 1f);
+        AnimationClock.getInstance().tickAll();
+        float gp = mgr3.getProgress("gt");
+        assert gp >= 0.5f && gp <= 0.6f : "goTo 应从当前进度续接, got " + gp;
+        mgr3.stopAll();
 
         System.out.println("AnimationManager self-check OK");
     }
