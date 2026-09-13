@@ -1,6 +1,7 @@
 package org.swelement.ui;
 
 import org.swelement.core.Easing;
+import org.swelement.core.theme.ThemeManager;
 import org.swelement.framework.AstAbstractComponent;
 
 import javax.swing.*;
@@ -31,7 +32,7 @@ import java.util.List;
  * - 横向模式（MODE_HORIZONTAL）：标签平铺于顶部（HEADER_H=40px），指示器为底部 2px 横条。
  * - 竖向模式（MODE_VERTICAL）：标签列表于左侧（sidebarWidth 宽），指示器为左侧 2px 竖条。
  * - 支持键盘方向键：横向左右、竖向上下，clamp 不回绕。
- * - 对比度：未选中标签名 TEXT_PRIMARY on 白底，选中标签名 PRIMARY on 白底。
+ * - 对比度：未选中标签名 TEXT_PRIMARY on fillBlank 卡片底（主题 token，light=白/dark=#282828）。
  */
 public class AstTabs extends AstAbstractComponent {
     /** 横向模式：标签水平排列于组件顶部。 */
@@ -91,7 +92,8 @@ public class AstTabs extends AstAbstractComponent {
      */
     public AstTabs() {
         setLayout(new BorderLayout());
-        cardPanel.setBackground(Color.WHITE);
+        // 卡片底走主题 token：light 下 fillBlank=白色（逐像素不变），mac-dark 下为 #282828
+        cardPanel.setBackground(theme().getFillBlank());
         cardPanel.setOpaque(false);
         applyModeBorders();
         add(cardPanel, BorderLayout.CENTER);
@@ -348,14 +350,15 @@ public class AstTabs extends AstAbstractComponent {
         float indW = indWFrom + (indWTo - indWFrom) * anim.getProgress("indW");
         float indY = indYFrom + (indYTo - indYFrom) * anim.getProgress("indY");
         float indH = indHFrom + (indHTo - indHFrom) * anim.getProgress("indH");
-        g2.setColor(Color.WHITE);
+        // 卡片底走主题 token：light 下 fillBlank=白色（逐像素不变），mac-dark 下为 #282828
+        g2.setColor(theme().getFillBlank());
         g2.fillRect(0, 0, getWidth(), getHeight());
         g2.setFont(theme().getFontBase());
         FontMetrics fm = g2.getFontMetrics();
         int[] xs = tabPositions();
         for (int i = 0; i < titles.size(); i++) {
             g2.setColor(i == selected ? theme().getPrimary() : theme().getTextPrimary());
-            assertContrast(theme().getTextPrimary(), Color.WHITE, "AstTabs unselected text on white");
+            assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstTabs unselected text on fillBlank");
             if (mode == MODE_VERTICAL) {
                 g2.drawString(titles.get(i), 12, i * ROW_H + (ROW_H - fm.getHeight()) / 2f + fm.getAscent());
             } else {
@@ -446,8 +449,44 @@ public class AstTabs extends AstAbstractComponent {
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
 
-        // Contrast: unselected tab text on white background
-        assertContrast(theme().getTextPrimary(), Color.WHITE, "AstTabs unselected text on white");
+        // Contrast: unselected tab text on themed card background (light: fillBlank=white, 不变)
+        assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstTabs unselected text on fillBlank");
+
+        // --- mac-dark 分支（回归：卡片底/未选中标签文字曾硬编码白色，深色主题下不可见）---
+        // 修复后卡片底 = theme().getFillBlank()（mac-dark #282828）、文字 = textPrimary：
+        // 切深色主题后重跑对比度断言与离屏绘制，采样标签区底色像素 == fillBlank，finally 恢复。
+        String savedDarkTheme = ThemeManager.getCurrent().getName();
+        try {
+            ThemeManager.setCurrent("element-mac-dark");
+            assertContrast(theme().getTextPrimary(), theme().getFillBlank(),
+                    "AstTabs unselected text on fillBlank (mac-dark)");
+            // 注：选中标签 primary 色对 fillBlank 约 4.0:1，为亮/暗主题共有的存量问题，
+            // 与本缺陷（未选中标签不可见）无关，不在本批范围内断言。
+            final Throwable[] derr = {null};
+            final java.awt.image.BufferedImage[] dimgHolder = {null};
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                AstTabs dt = new AstTabs(new String[]{"A", "B"}, 0);
+                dt.setBounds(0, 0, 400, 240);
+                dt.setSelectedIndex(1);
+                java.awt.image.BufferedImage dimg = new java.awt.image.BufferedImage(
+                        400, 240, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                Graphics2D dgg = dimg.createGraphics();
+                try { dt.paint(dgg); } finally { dgg.dispose(); }
+                dimgHolder[0] = dimg;
+            }}); } catch (Throwable t) { derr[0] = t; }
+            if (derr[0] != null) throw new RuntimeException(derr[0]);
+            // 离屏绘制同时触发 paint 路径内的 assertContrast；采样底色像素应为 fillBlank
+            java.awt.image.BufferedImage dimg = dimgHolder[0];
+            Color dfb = ThemeManager.getCurrent().getFillBlank();
+            int px = dimg.getRGB(200, 120);
+            int dSample = Math.abs(((px >> 16) & 0xFF) - dfb.getRed())
+                    + Math.abs(((px >> 8) & 0xFF) - dfb.getGreen())
+                    + Math.abs((px & 0xFF) - dfb.getBlue());
+            assert dSample <= 6 : "dark tabs bg should equal fillBlank, px=" + px
+                    + " fillBlank=" + dfb.getRGB();
+        } finally {
+            ThemeManager.setCurrent(savedDarkTheme);
+        }
 
         // --- 竖向模式（与 AstMenu 同一 setMode 形状）---
         AstTabs vtabs = new AstTabs(new String[]{"Tab1", "Tab2", "Tab3"}, 0);
