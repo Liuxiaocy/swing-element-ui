@@ -382,7 +382,7 @@ public class AstCalendar extends AstInteractiveComponent {
             Color fg;
             Color bg = null;
             if (isToday) { bg = theme().getPrimary(); fg = Color.WHITE; }
-            else if (isSel) { fg = theme().getPrimary(); bg = new Color(theme().getPrimary().getRed(), theme().getPrimary().getGreen(), theme().getPrimary().getBlue(), 30); }
+            else if (isSel) { fg = theme().getTextPrimary(); }
             else if (isHover) { bg = theme().getFillBase(); fg = theme().getTextPrimary(); }
             else if (!inMonth) { fg = theme().getTextPlaceholder(); }
             else { fg = theme().getTextPrimary(); }
@@ -400,6 +400,15 @@ public class AstCalendar extends AstInteractiveComponent {
             int sx = x + (CELL - fm2.stringWidth(s)) / 2;
             int sy = y + (CELL - fm2.getHeight()) / 2 + fm2.getAscent();
             g2.drawString(s, sx, sy);
+            // 选中态：INFO 色圆角边框（与类文档一致）。此前实现为主色文字 + 主色 30 alpha
+            // 底色——真实重绘时 assertContrast 忽略 alpha，fg/bg 原始 RGB 相同（比率 1.0）
+            // 抛 AssertionError 中断 paintComponent，用户看到"点击不选中"；且该配色本身
+            // 也不满足 WCAG AA（主色文字主色调底 ~3:1）。边框为非文字装饰，不适用文字对比度。
+            if (isSel && !isToday) {
+                g2.setColor(theme().getInfo());
+                g2.setStroke(new BasicStroke(2f));
+                g2.draw(new RoundRectangle2D.Float(x + 1, y + 1, CELL - 3, CELL - 3, 6, 6));
+            }
         }
         g2.setComposite(oldComp);
         g2.dispose();
@@ -522,6 +531,32 @@ public class AstCalendar extends AstInteractiveComponent {
             }
         }
         assert anyPainted : "calendar 应绘制出非透明像素";
+
+        // 回归（Bug 6）：选中态必须能真实绘制。此前选中样式为主色文字 + 主色 30-alpha 底色，
+        // assertContrast 忽略 alpha 后 fg/bg 原始 RGB 相同（比率 1.0），真实重绘时在
+        // paintComponent 内抛 AssertionError 中断绘制 → 用户看到"点击日期格子没有选择"。
+        // 现选中态 = TEXT_PRIMARY 文字 + INFO 圆角边框，离屏绘制不得抛断言，且须画出行边框。
+        java.util.Calendar todayCal = java.util.Calendar.getInstance();
+        int selDayForTest = 15;
+        if (todayCal.get(java.util.Calendar.YEAR) == 2026 && todayCal.get(java.util.Calendar.MONTH) == 7
+                && todayCal.get(java.util.Calendar.DAY_OF_MONTH) == 15) selDayForTest = 16;
+        cal2.selDay = selDayForTest;
+        java.awt.image.BufferedImage selImg = new java.awt.image.BufferedImage(
+                cal2.getWidth(), cal2.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D sg = selImg.createGraphics();
+        try { cal2.paint(sg); } finally { sg.dispose(); }
+        int selCell = cal2.gridInfo()[0] + selDayForTest - 1;
+        int bx = 8 + (selCell % 7) * CELL, by = HEADER_H + WEEK_H + 8 + (selCell / 7) * CELL;
+        int infoRgb = theme().getInfo().getRGB() & 0xFFFFFF;
+        boolean borderPainted = false;
+        outer2:
+        for (int y = by; y < by + CELL; y++) {
+            for (int x = bx; x < bx + CELL; x++) {
+                if ((selImg.getRGB(x, y) & 0xFFFFFF) == infoRgb) { borderPainted = true; break outer2; }
+            }
+        }
+        assert borderPainted : "选中日期应绘制 INFO 色边框（Bug 6 回归）";
+        cal2.selDay = -1;
         assertKeyboardAccessible(this, "AstCalendar");
         System.out.println("AstCalendar self-check OK");
     }
