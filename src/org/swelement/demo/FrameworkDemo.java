@@ -73,6 +73,12 @@ public class FrameworkDemo {
                 // 显示友好名称
                 if ("element-light".equals(name)) {
                     themeCombo.addItem("Element Light");
+                } else if ("element-dark".equals(name)) {
+                    themeCombo.addItem("Element Dark");
+                } else if ("element-mac".equals(name)) {
+                    themeCombo.addItem("Element Mac (macOS Light)");
+                } else if ("element-mac-dark".equals(name)) {
+                    themeCombo.addItem("Element Mac Dark (macOS Dark)");
                 } else if ("purple-indigo".equals(name)) {
                     themeCombo.addItem("Purple Indigo (自定义)");
                 } else {
@@ -92,6 +98,12 @@ public class FrameworkDemo {
                     String themeName;
                     if (displayName.startsWith("Element Light")) {
                         themeName = "element-light";
+                    } else if (displayName.startsWith("Element Dark")) {
+                        themeName = "element-dark";
+                    } else if (displayName.startsWith("Element Mac Dark")) {
+                        themeName = "element-mac-dark";
+                    } else if (displayName.startsWith("Element Mac")) {
+                        themeName = "element-mac";
                     } else if (displayName.startsWith("Purple Indigo")) {
                         themeName = "purple-indigo";
                     } else {
