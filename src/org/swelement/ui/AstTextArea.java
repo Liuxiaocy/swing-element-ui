@@ -40,6 +40,10 @@ public class AstTextArea extends AstAbstractComponent {
     /** 占位符文本 */
     private final String placeholder;
 
+    // ---- mac 密度分支（isMacStyle=true 时覆盖圆角；行数驱动的高度不变；非 mac 逐像素零变化）----
+    /** mac 输入圆角（覆盖主题基础圆角×2）。 */
+    private static final int MAC_RADIUS = 6;
+
     /** 初始化动画寄存器：聚焦光晕与 hover 过渡动画。 */
     @Override
     protected void initComponent() {
@@ -109,7 +113,7 @@ public class AstTextArea extends AstAbstractComponent {
         Color border = lerp(theme().getBorderBase(), theme().getPrimary(), Math.max(focus, hover));
         if (!isEnabled()) border = new Color(0xE4E7ED);
         Color bg = isEnabled() ? lerp(theme().getFillBlank(), theme().getFillBase(), hover) : theme().getFillBase();
-        int radius = theme().getRadiusBase() * 2;
+        int radius = borderRadius();
         Shape shape = new RoundRectangle2D.Float(0, 0, getWidth() - 1, getHeight() - 1, radius, radius);
         g2.setColor(bg);
         g2.fill(shape);
@@ -123,6 +127,15 @@ public class AstTextArea extends AstAbstractComponent {
             g2.draw(shape);
         }
         g2.dispose();
+    }
+
+    /**
+     * 边框圆角：mac 密度风格固定 {@value #MAC_RADIUS}px；非 mac 沿用主题基础圆角×2（逐像素零变化）。
+     *
+     * @return 圆角半径（像素）
+     */
+    private int borderRadius() {
+        return theme().isMacStyle() ? MAC_RADIUS : theme().getRadiusBase() * 2;
     }
 
     /**
@@ -168,6 +181,22 @@ public class AstTextArea extends AstAbstractComponent {
         assert ta.isEnabled() && ta.area.isEnabled() : "re-enabled";
         // 对比度：文字 vs 背景
         assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "textarea text on bg");
+
+        // ---- mac 密度分支（element-mac）：圆角 6（行数驱动的高度不变）；切回原主题恢复现场 ----
+        String savedMacTheme = theme().getName();
+        try {
+            org.swelement.core.theme.ThemeManager.setCurrent("element-mac");
+            assert theme().isMacStyle() : "should switch to element-mac";
+            AstTextArea mta = new AstTextArea("mac", 3, 20);
+            assert mta.borderRadius() == MAC_RADIUS
+                    : "mac 文本域圆角应为 6, got " + mta.borderRadius();
+            assert mta.getPreferredSize().height >= 60
+                    : "mac 下行数仍驱动高度，3 行 >= 60px, got " + mta.getPreferredSize().height;
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedMacTheme);
+        }
+        assert savedMacTheme.equals(theme().getName()) : "mac 自检应恢复原主题现场";
+
         // 离屏绘制不抛异常（含占位符路径）
         final Throwable[] err = {null};
         try { SwingUtilities.invokeAndWait(() -> {

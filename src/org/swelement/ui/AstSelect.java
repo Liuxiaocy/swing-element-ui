@@ -116,6 +116,12 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     public static final int SIZE_LARGE = 0, SIZE_DEFAULT = 1, SIZE_SMALL = 2;
     private static final int[] TIER_HEIGHT = {40, 32, 28};
     private static final float[] TIER_FONT = {14f, 13f, 12f};
+
+    // ---- mac 密度分支（isMacStyle=true 时覆盖 tier 高度/圆角；非 mac 逐像素零变化）----
+    /** mac 控件高度（覆盖各尺寸档位高度，统一 28）。 */
+    private static final int MAC_HEIGHT = 28;
+    /** mac 选择框圆角（覆盖非 mac 硬编码 8px）。 */
+    private static final int MAC_RADIUS = 6;
     /** 档位 → 多选标签尺寸：档位越高标签越大，小档位统一取 SMALL 以免撑破输入框高度。 */
     private static final int[] TIER_TAG = {AstTag.SIZE_DEFAULT, AstTag.SIZE_SMALL, AstTag.SIZE_SMALL};
     /** 多选已选项标签配色：INFO + light（浅灰底深灰字，与输入框白底协调且对比度达标）。 */
@@ -283,7 +289,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     @Override
     public Dimension getPreferredSize() {
         Dimension d = super.getPreferredSize();
-        d.height = TIER_HEIGHT[tier];
+        d.height = theme().isMacStyle() ? MAC_HEIGHT : TIER_HEIGHT[tier];
         return d;
     }
 
@@ -807,7 +813,8 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         boolean highlighted = popupShown || fieldFocus;
         Color border = isEnabled() ? (highlighted ? theme().getPrimary() : new Color(0xDCDFE6)) : new Color(0xE4E7ED);
         if (invalid) border = theme().getDanger();
-        int radius = 8; // hardcoded for now (Element UI select has fixed 8px radius, slightly different from base)
+        // 非 mac 硬编码 8px（Element UI select 固定圆角）；mac 密度固定 6px
+        int radius = borderRadius();
         Shape shape = new RoundRectangle2D.Float(0, 0, getWidth() - 1, getHeight() - 1, radius, radius);
         g2.setColor(isEnabled() ? Color.WHITE : theme().getFillBase());
         g2.fill(shape);
@@ -837,6 +844,15 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         }
 
         g2.dispose();
+    }
+
+    /**
+     * 边框圆角：mac 密度风格固定 {@value #MAC_RADIUS}px；非 mac 沿用 Element UI 固定 8px（逐像素零变化）。
+     *
+     * @return 圆角半径（像素）
+     */
+    private int borderRadius() {
+        return theme().isMacStyle() ? MAC_RADIUS : 8;
     }
 
     /**
@@ -1192,6 +1208,27 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             assert padTB[0] == 6 && padTB[1] == 6
                     : "下拉弹层内容区上下留白应为 6px，实际 top=" + padTB[0] + " bottom=" + padTB[1];
         }
+
+        // ---- mac 密度分支（element-mac）：各档位高度统一 28、圆角 6；切回原主题恢复现场 ----
+        String savedMacTheme = theme().getName();
+        try {
+            org.swelement.core.theme.ThemeManager.setCurrent("element-mac");
+            assert theme().isMacStyle() : "should switch to element-mac";
+            AstSelect md = new AstSelect(new String[]{"甲", "乙"});
+            assert md.getPreferredSize().height == MAC_HEIGHT
+                    : "mac DEFAULT height 28, got " + md.getPreferredSize().height;
+            md.setSize(SIZE_LARGE);
+            assert md.getPreferredSize().height == MAC_HEIGHT
+                    : "mac LARGE height 28, got " + md.getPreferredSize().height;
+            md.setSize(SIZE_SMALL);
+            assert md.getPreferredSize().height == MAC_HEIGHT
+                    : "mac SMALL height 28, got " + md.getPreferredSize().height;
+            assert md.borderRadius() == MAC_RADIUS
+                    : "mac 选择框圆角应为 6, got " + md.borderRadius();
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedMacTheme);
+        }
+        assert savedMacTheme.equals(theme().getName()) : "mac 自检应恢复原主题现场";
 
         System.out.println("AstSelect self-check OK");
     }

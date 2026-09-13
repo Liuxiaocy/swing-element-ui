@@ -21,6 +21,12 @@ import java.util.List;
  *        禁用灰对比度低于 AA，但属于 WCAG 1.4.3 明确豁免的"disabled UI"场景，符合规范。
  */
 public class AstCloseButton extends AstInteractiveComponent {
+    // ---- mac 分支（isMacStyle=true；非 mac 逐像素零变化）----
+    /** mac × 线宽：固定细线 1.2（非 mac 为 max(1.2, eff/16)，24px 时 1.5）。 */
+    private static final float MAC_STROKE = 1.2f;
+    /** mac hover 圆形灰底：rgba(0,0,0,0.08) → alpha 20（非 mac 约 6% 黑 = 16）。 */
+    private static final int MAC_HOVER_BG_ALPHA = 20;
+
     private int size;
     private Color color = new Color(0x606266);
     private Color hoverColor = new Color(0x1d6fb5);
@@ -215,8 +221,9 @@ public class AstCloseButton extends AstInteractiveComponent {
         if (w <= 0 || h <= 0) return;
         Graphics2D g2 = createGraphics(g);
         boolean enabled = isEnabled();
-        if (enabled && hover > 0) { // hover 圆形底色淡入（约 6% 黑），禁用态不画
-            g2.setColor(new Color(0, 0, 0, Math.round(16 * hover * alpha)));
+        boolean mac = theme().isMacStyle();
+        if (enabled && hover > 0) { // hover 圆形底色淡入（mac 8% 黑 / 非 mac 约 6% 黑），禁用态不画
+            g2.setColor(new Color(0, 0, 0, Math.round((mac ? MAC_HOVER_BG_ALPHA : 16) * hover * alpha)));
             g2.fillOval(0, 0, w - 1, h - 1);
         }
         // × 颜色：启用态在 color↔hoverColor 间插值；禁用态用主题占位灰
@@ -226,10 +233,25 @@ public class AstCloseButton extends AstInteractiveComponent {
         int eff = Math.min(w, h);
         float len = eff * 0.34f; // × 半臂长，约占盒子 1/3，留白克制
         float cx = w / 2f, cy = h / 2f;
-        g2.setStroke(new BasicStroke(Math.max(1.2f, eff / 16f)));
+        g2.setStroke(new BasicStroke(mac ? MAC_STROKE : Math.max(1.2f, eff / 16f)));
         g2.drawLine(Math.round(cx - len), Math.round(cy - len), Math.round(cx + len), Math.round(cy + len));
         g2.drawLine(Math.round(cx - len), Math.round(cy + len), Math.round(cx + len), Math.round(cy - len));
         g2.dispose();
+    }
+
+    /**
+     * 统计图像 alpha 通道总覆盖（≈绘制墨量，抗锯齿按比例计入）。
+     * 用于 × 线宽的面积级断言（线宽 1.2 vs 1.5 → 覆盖差约 20%）。
+     *
+     * @param img 离屏渲染结果
+     * @return alpha 通道总和（0~255×像素数）
+     */
+    private static int inkCoverage(BufferedImage img) {
+        int sum = 0;
+        for (int y = 0; y < img.getHeight(); y++)
+            for (int x = 0; x < img.getWidth(); x++)
+                sum += (img.getRGB(x, y) >>> 24);
+        return sum;
     }
 
     /**
@@ -324,6 +346,53 @@ public class AstCloseButton extends AstInteractiveComponent {
         sg.dispose();
 
         assertKeyboardAccessible(this, "AstCloseButton");
+
+        // ---- mac 分支（element-mac）：× 线宽 1.2（细于非 mac 24px 档的 1.5）、hover 圆形灰底 rgba(0,0,0,0.08) ----
+        String savedMacTheme = theme().getName();
+        try {
+            // 非 mac 基线：无 hover（仅 ×）的总覆盖面积 + hover=1 时的底色 alpha
+            AstCloseButton base0 = new AstCloseButton(24);
+            base0.setSize(24, 24);
+            BufferedImage bimg0 = new BufferedImage(24, 24, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D bg0 = bimg0.createGraphics();
+            try { base0.paint(bg0); } finally { bg0.dispose(); }
+            int baseInk = inkCoverage(bimg0);
+            AstCloseButton baseH = new AstCloseButton(24);
+            baseH.setSize(24, 24);
+            baseH.anim.setProgress("hover", 1f);
+            BufferedImage bimgH = new BufferedImage(24, 24, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D bgH = bimgH.createGraphics();
+            try { baseH.paint(bgH); } finally { bgH.dispose(); }
+            int baseBgAlpha = (bimgH.getRGB(6, 12) >>> 24);
+
+            org.swelement.core.theme.ThemeManager.setCurrent("element-mac");
+            assert theme().isMacStyle() : "should switch to element-mac";
+            // 线宽 1.2 vs 非 mac 1.5：同尺寸 × 的总覆盖面积应明显更小（0.8 倍，取 0.9 容差）
+            AstCloseButton mcb0 = new AstCloseButton(24);
+            mcb0.setSize(24, 24);
+            BufferedImage mimg0 = new BufferedImage(24, 24, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D mg0 = mimg0.createGraphics();
+            try { mcb0.paint(mg0); } finally { mg0.dispose(); }
+            int macInk = inkCoverage(mimg0);
+            assert macInk * 10 < baseInk * 9
+                    : "mac × 线宽应细于非 mac（1.2 vs 1.5），macInk=" + macInk + " baseInk=" + baseInk;
+            // hover 圆形灰底：mac alpha=20（rgba(0,0,0,0.08)），非 mac 为 16
+            AstCloseButton mcbH = new AstCloseButton(24);
+            mcbH.setSize(24, 24);
+            mcbH.anim.setProgress("hover", 1f);
+            BufferedImage mimgH = new BufferedImage(24, 24, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D mgH = mimgH.createGraphics();
+            try { mcbH.paint(mgH); } finally { mgH.dispose(); }
+            int macBgAlpha = (mimgH.getRGB(6, 12) >>> 24);
+            assert Math.abs(macBgAlpha - MAC_HOVER_BG_ALPHA) <= 1
+                    : "mac hover 底应为 rgba(0,0,0,0.08)（alpha=20），got " + macBgAlpha;
+            assert Math.abs(baseBgAlpha - 16) <= 1
+                    : "非 mac hover 底应保持约 6% 黑（alpha=16），got " + baseBgAlpha;
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedMacTheme);
+        }
+        assert savedMacTheme.equals(theme().getName()) : "mac 自检应恢复原主题现场";
+
         System.out.println("AstCloseButton self-check OK");
     }
 

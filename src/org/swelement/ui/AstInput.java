@@ -80,6 +80,13 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     private static final int[] TIER_HPAD = {16, 12, 8};
     private static final int[] TIER_CLEAR = {18, 16, 14};
     private static final int ITEM_HEIGHT = 34;
+
+    // ---- mac 密度分支（isMacStyle=true 时覆盖 tier 高度/圆角；非 mac 逐像素零变化）----
+    /** mac 控件高度（覆盖各尺寸档位高度，统一 28）。 */
+    private static final int MAC_HEIGHT = 28;
+    /** mac 输入圆角（覆盖主题基础圆角×2）。 */
+    private static final int MAC_RADIUS = 6;
+
     private int tier = SIZE_DEFAULT;
 
     /** 文本模式常量。 */
@@ -253,7 +260,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     @Override
     public Dimension getPreferredSize() {
         Dimension d = super.getPreferredSize();
-        d.height = TIER_HEIGHT[tier];
+        d.height = theme().isMacStyle() ? MAC_HEIGHT : TIER_HEIGHT[tier];
         return d;
     }
 
@@ -622,7 +629,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         if (!isEnabled()) border = new Color(0xE4E7ED);
         if (invalid) border = theme().getDanger();
         Color bg = isEnabled() ? lerp(theme().getFillBlank(), theme().getFillBase(), hover) : theme().getFillBase();
-        int radius = theme().getRadiusBase() * 2;
+        int radius = borderRadius();
         Shape shape = new RoundRectangle2D.Float(0, 0, getWidth() - 1, getHeight() - 1, radius, radius);
         g2.setColor(bg);
         g2.fill(shape);
@@ -636,6 +643,15 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
             g2.draw(shape);
         }
         g2.dispose();
+    }
+
+    /**
+     * 边框圆角：mac 密度风格固定 {@value #MAC_RADIUS}px；非 mac 沿用主题基础圆角×2（逐像素零变化）。
+     *
+     * @return 圆角半径（像素）
+     */
+    private int borderRadius() {
+        return theme().isMacStyle() ? MAC_RADIUS : theme().getRadiusBase() * 2;
     }
 
     /**
@@ -834,6 +850,27 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         // 对比度：文字 vs 背景
         assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "input text on bg");
         assertContrast(theme().getTextRegular(), theme().getFillBlank(), "input counter");
+
+        // ---- mac 密度分支（element-mac）：各档位高度统一 28、圆角 6；切回原主题恢复现场 ----
+        String savedMacTheme = theme().getName();
+        try {
+            org.swelement.core.theme.ThemeManager.setCurrent("element-mac");
+            assert theme().isMacStyle() : "should switch to element-mac";
+            AstInput md = new AstInput("mac");
+            assert md.getPreferredSize().height == MAC_HEIGHT
+                    : "mac DEFAULT height 28, got " + md.getPreferredSize().height;
+            md.setSize(SIZE_LARGE);
+            assert md.getPreferredSize().height == MAC_HEIGHT
+                    : "mac LARGE height 28, got " + md.getPreferredSize().height;
+            md.setSize(SIZE_SMALL);
+            assert md.getPreferredSize().height == MAC_HEIGHT
+                    : "mac SMALL height 28, got " + md.getPreferredSize().height;
+            assert md.borderRadius() == MAC_RADIUS
+                    : "mac 输入圆角应为 6, got " + md.borderRadius();
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedMacTheme);
+        }
+        assert savedMacTheme.equals(theme().getName()) : "mac 自检应恢复原主题现场";
 
         System.out.println("AstInput self-check OK");
     }
