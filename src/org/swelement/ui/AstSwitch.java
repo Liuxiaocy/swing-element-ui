@@ -1,10 +1,13 @@
 package org.swelement.ui;
 
+import org.swelement.core.AnimationManager;
+import org.swelement.core.Animator;
 import org.swelement.core.Easing;
 import org.swelement.framework.AstInteractiveComponent;
 
 import javax.swing.*;
 import java.awt.*;
+import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
 
 /**
@@ -20,6 +23,9 @@ import java.awt.geom.RoundRectangle2D;
  *   <li>轨道背景在灰色（未选中）和 PRIMARY 色（选中）之间插值过渡</li>
  *   <li>白色圆形滑块在轨道内滑动</li>
  *   <li>继承 {@link AstInteractiveComponent}，支持键盘操作和鼠标点击</li>
+ *   <li>滑块拖动（Radiance JSwitch selection-factor 参考）：按住滑块拖动时
+ *       位置连续跟手（拖动因子 0-1），松开按过半判定开/关并动画归位；
+ *       点击（无位移）切换行为与键盘操作不变</li>
  * </ul>
  *
  * <h3>对比度说明</h3>
@@ -37,6 +43,15 @@ import java.awt.geom.RoundRectangle2D;
  */
 public class AstSwitch extends AstInteractiveComponent {
 
+    /** 是否处于滑块拖动态（按住滑块后连续跟手）。 */
+    private boolean dragging;
+    /** 拖动因子 [0,1]：0 = 全关位，1 = 全开位（selection-factor）。 */
+    private float dragFactor;
+    /** 本次按下后是否发生过有效拖动位移（区分点击与拖动）。 */
+    private boolean dragMoved;
+    /** 按下时的鼠标 x（用于判定是否发生位移）。 */
+    private int pressX;
+
     /**
      * 初始化组件，注册滑杆切换动画。
      * 动画使用 easeInOut 缓动，时长 300ms。
@@ -45,18 +60,118 @@ public class AstSwitch extends AstInteractiveComponent {
     protected void initComponent() {
         super.initComponent();
         anim.register("slide", 300, Easing::easeInOut);
+        // 启用鼠标拖动事件：基类只注册了 MouseListener，MOUSE_DRAGGED
+        // （走 processMouseMotionEvent）默认不派发，须显式开启 motion 事件掩码
+        enableEvents(AWTEvent.MOUSE_MOTION_EVENT_MASK);
     }
 
     /**
      * 选中状态变化回调。
-     * 触发动画：选中时滑块从 0.05 滑到 0.95，未选中时从 0.95 滑回 0.05。
+     * 触发动画：选中时滑块从当前位置续接到 0.95，未选中时续接到 0.05。
+     * 走 goTo（Animator.playTo 语义）中断续接通道：从当前进度平滑归位，
+     * 拖动松手后不会闪回旧位置重播。
      *
      * @param selected 新的选中状态
      */
     @Override
     protected void onSelectedChanged(boolean selected) {
         super.onSelectedChanged(selected);
-        anim.go("slide", anim.getProgress("slide"), selected ? 0.95f : 0.05f);
+        anim.goTo("slide", selected ? 0.95f : 0.05f);
+    }
+
+    // ==================== 滑块拖动（Radiance JSwitch selection-factor 参考） ====================
+
+    /**
+     * 拦截滑块（thumb）上的按下/释放事件实现拖动：
+     * <ul>
+     *   <li>按下 thumb：进入拖动态，因子落位到当前 thumb 位置（跟手，不播动画）</li>
+     *   <li>释放：发生过位移时按因子过半（&gt;0.5）判定开/关；无位移视为点击，
+     *       切换选中（点击行为回归不变）。两种情况都经 goTo/playTo 通道动画归位</li>
+     * </ul>
+     * 非 thumb 区域的事件照常走基类监听器（点击切换不变）。
+     * 注意：拦截在 {@code processMouseEvent} 层完成（消费后不再派发给基类监听器），
+     * 基类的 sticky toggle 不会与拖动判定叠加。
+     */
+    @Override
+    protected void processMouseEvent(MouseEvent e) {
+        if (isEnabled() && SwingUtilities.isLeftMouseButton(e)) {
+            int id = e.getID();
+            if (id == MouseEvent.MOUSE_PRESSED && inThumb(e.getX(), e.getY())) {
+                dragging = true;
+                dragMoved = false;
+                pressX = e.getX();
+                updateDragFactor(e.getX());
+                anim.start(AnimationManager.ACTIVE);
+                onActiveChanged(true);
+                requestFocusInWindow();
+                e.consume();
+                return;
+            }
+            if (id == MouseEvent.MOUSE_RELEASED && dragging) {
+                dragging = false;
+                anim.stop(AnimationManager.ACTIVE);
+                onActiveChanged(false);
+                boolean target = dragMoved ? dragFactor > 0.5f : !isSelected();
+                if (target != isSelected()) {
+                    setSelected(target); // onSelectedChanged → goTo 动画归位
+                } else {
+                    // 未改变状态（拖回原侧/原位松手）：也要从拖动位置动画归位
+                    anim.goTo("slide", target ? 0.95f : 0.05f);
+                }
+                e.consume();
+                return;
+            }
+        }
+        super.processMouseEvent(e);
+    }
+
+    /** 拖动态下拦截 {@code MOUSE_DRAGGED}：滑块位置连续跟手（因子 0-1 硬置进度）。 */
+    @Override
+    protected void processMouseMotionEvent(MouseEvent e) {
+        if (dragging && isEnabled() && e.getID() == MouseEvent.MOUSE_DRAGGED) {
+            if (Math.abs(e.getX() - pressX) > 2) dragMoved = true;
+            updateDragFactor(e.getX());
+            e.consume();
+            return;
+        }
+        super.processMouseMotionEvent(e);
+    }
+
+    /** 判断组件内坐标是否落在滑块（thumb）圆形区域内。 */
+    private boolean inThumb(int mx, int my) {
+        int w = Math.max(0, getWidth() - 1), h = Math.max(0, getHeight() - 1);
+        int knob = h - 4;
+        if (knob <= 0) return false;
+        float slide = anim.getProgress("slide");
+        int tx = Math.round(2 + slide * (w - knob - 3));
+        return mx >= tx && mx <= tx + knob && my >= 0 && my <= getHeight();
+    }
+
+    /**
+     * 把鼠标 x 坐标映射为拖动因子 [0,1] 并立即落到 "slide" 通道。
+     * 映射：thumb 中心跟随鼠标，左极限 2px，右极限 w-knob-3（与 paintComponent 一致）。
+     * {@code anim.setProgress} 会停掉在飞动画并硬置进度（须在 EDT 上调用），
+     * 保证拖动中位置严格连续跟手、无动画插值。
+     */
+    private void updateDragFactor(int mouseX) {
+        int w = Math.max(0, getWidth() - 1), h = Math.max(0, getHeight() - 1);
+        int knob = h - 4;
+        int min = 2, max = w - knob - 3;
+        float t = max > min ? (mouseX - knob / 2f - min) / (max - min) : 0f;
+        dragFactor = Math.max(0f, Math.min(1f, t));
+        anim.setProgress("slide", dragFactor);
+    }
+
+    /**
+     * 禁用时终止拖动态，避免拖到一半被程序禁用后状态残留。
+     */
+    @Override
+    public void setEnabled(boolean enabled) {
+        super.setEnabled(enabled);
+        if (!enabled) {
+            dragging = false;
+            dragMoved = false;
+        }
     }
 
     /**
@@ -113,6 +228,108 @@ public class AstSwitch extends AstInteractiveComponent {
         // 滑块为图形元素，WCAG 2.1 非文本对比度要求 3:1
         // Element UI 原生设计下对比度约 2.78:1，略低于 3:1，为保持设计一致性接受此值
         assertContrast(Color.WHITE, theme().getPrimary(), "switch knob on track (graphic)", 2.5f);
+        // ---- 拖动增强自检（Radiance JSwitch selection-factor 参考）----
+        // 禁用全局动画：goTo/go 直接跳终值，归位断言确定性（跑完恢复原开关）
+        boolean prevAnim = Animator.isAnimationsEnabled();
+        Animator.setAnimationsEnabled(false);
+        try {
+            AstSwitch d = new AstSwitch();
+            d.setSize(44, 22); // w=43, h=21, knob=17, thumb 左右极限 2 / 23
+            long now = System.currentTimeMillis();
+            MouseEvent press, release, drag;
+            press = new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, 40, 11, 1, false, MouseEvent.BUTTON1);
+            release = new MouseEvent(d, MouseEvent.MOUSE_RELEASED, now, 0, 40, 11, 1, false, MouseEvent.BUTTON1);
+
+            // 点击回归：非 thumb 区域（轨道右侧）按下释放 → 切换（行为不变）
+            d.dispatchEvent(press);
+            d.dispatchEvent(release);
+            assert d.isSelected() : "轨道区点击应切换为开（行为回归）";
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, 40, 11, 1, false, MouseEvent.BUTTON1));
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_RELEASED, now, 0, 40, 11, 1, false, MouseEvent.BUTTON1));
+            assert !d.isSelected() : "轨道区点击应切换为关（行为回归）";
+
+            // thumb 点击（无位移）→ 切换（slide=0.05 → thumb 中心 ≈ x=11）
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, 11, 11, 1, false, MouseEvent.BUTTON1));
+            assert d.dragging : "按下 thumb 应进入拖动态";
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_RELEASED, now, 0, 11, 11, 1, false, MouseEvent.BUTTON1));
+            assert !d.dragging : "释放后应退出拖动态";
+            assert d.isSelected() : "thumb 无位移点击应切换为开";
+
+            // 拖动：因子 0→1 连续跟手（slide 通道硬置进度，逐点线性映射精确断言）
+            d.setSelected(false); // 复位（动画禁用立即到 0.05）
+            int knob = 17, minX = 2, maxX = 43 - knob - 3;
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, 11, 11, 1, false, MouseEvent.BUTTON1));
+            assert Math.abs(d.dragFactor - 0.05f) <= 0.03f
+                    : "按下位置应对应当前因子, got " + d.dragFactor;
+            float prevFactor = -1f;
+            for (int x = 0; x <= 43; x += 1) {
+                d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_DRAGGED, now, 0, x, 11, 1, false, MouseEvent.BUTTON1));
+                float expect = Math.max(0f, Math.min(1f, (x - knob / 2f - minX) / (maxX - minX)));
+                float got = d.anim.getProgress("slide");
+                assert Math.abs(got - expect) <= 1e-4f
+                        : "拖动因子应连续跟手 x=" + x + " expect=" + expect + " got=" + got;
+                assert got >= prevFactor - 1e-6f
+                        : "拖动因子应随 x 单调不减 x=" + x;
+                prevFactor = got;
+            }
+            // 越界钳制：far right → 1，far left → 0
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_DRAGGED, now, 0, 500, 11, 1, false, MouseEvent.BUTTON1));
+            assert d.anim.getProgress("slide") == 1f : "越界右侧因子应钳制为 1";
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_DRAGGED, now, 0, -50, 11, 1, false, MouseEvent.BUTTON1));
+            assert d.anim.getProgress("slide") == 0f : "越界左侧因子应钳制为 0";
+
+            // 松开过半判定：拖到 0.8 松开 → 开，且动画归位到开位（0.95）
+            int x80 = minX + Math.round(0.8f * (maxX - minX)) + knob / 2;
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_DRAGGED, now, 0, x80, 11, 1, false, MouseEvent.BUTTON1));
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_RELEASED, now, 0, x80, 11, 1, false, MouseEvent.BUTTON1));
+            assert d.isSelected() : "拖过半程（0.8）松开应为开";
+            assert Math.abs(d.anim.getProgress("slide") - 0.95f) <= 0.01f
+                    : "松开后应动画归位到开位 0.95, got " + d.anim.getProgress("slide");
+
+            // 反向：从开拖回不足半程松开 → 关，归位到关位（0.05）
+            // slide=0.95 → thumb 中心 ≈ x=32
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, 32, 11, 1, false, MouseEvent.BUTTON1));
+            assert d.dragging : "开位按下 thumb 应进入拖动态";
+            int x20 = minX + Math.round(0.2f * (maxX - minX)) + knob / 2;
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_DRAGGED, now, 0, x20, 11, 1, false, MouseEvent.BUTTON1));
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_RELEASED, now, 0, x20, 11, 1, false, MouseEvent.BUTTON1));
+            assert !d.isSelected() : "拖回不足半程（0.2）松开应为关";
+            assert Math.abs(d.anim.getProgress("slide") - 0.05f) <= 0.01f
+                    : "松开后应动画归位到关位 0.05, got " + d.anim.getProgress("slide");
+
+            // 未过半回弹：从关拖到 0.4 松开 → 仍关，归位回关位
+            int x40 = minX + Math.round(0.4f * (maxX - minX)) + knob / 2;
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, 11, 11, 1, false, MouseEvent.BUTTON1));
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_DRAGGED, now, 0, x40, 11, 1, false, MouseEvent.BUTTON1));
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_RELEASED, now, 0, x40, 11, 1, false, MouseEvent.BUTTON1));
+            assert !d.isSelected() : "未过半（0.4）松开应保持关";
+            assert Math.abs(d.anim.getProgress("slide") - 0.05f) <= 0.01f
+                    : "未过半松开应动画归位回关位 0.05, got " + d.anim.getProgress("slide");
+
+            // 过半上翻：从关拖到 0.6 松开 → 开（与上一条对称覆盖 >0.5 判定）
+            int x60 = minX + Math.round(0.6f * (maxX - minX)) + knob / 2;
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, 11, 11, 1, false, MouseEvent.BUTTON1));
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_DRAGGED, now, 0, x60, 11, 1, false, MouseEvent.BUTTON1));
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_RELEASED, now, 0, x60, 11, 1, false, MouseEvent.BUTTON1));
+            assert d.isSelected() : "拖过半程（0.6）松开应为开";
+
+            // 恰好半程（0.5）：判定为关（严格 > 0.5 才开）
+            d.setSelected(false);
+            int x50 = minX + Math.round(0.5f * (maxX - minX)) + knob / 2;
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, 11, 11, 1, false, MouseEvent.BUTTON1));
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_DRAGGED, now, 0, x50, 11, 1, false, MouseEvent.BUTTON1));
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_RELEASED, now, 0, x50, 11, 1, false, MouseEvent.BUTTON1));
+            assert !d.isSelected() : "恰好半程（0.5）松开应为关（严格 >0.5 判定）";
+
+            // 禁用打断：拖动中 setEnabled(false) 应终止拖动态
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, 11, 11, 1, false, MouseEvent.BUTTON1));
+            d.setEnabled(false);
+            assert !d.dragging : "禁用应终止拖动态";
+            d.setEnabled(true);
+        } finally {
+            Animator.setAnimationsEnabled(prevAnim);
+        }
+
         assertKeyboardAccessible(this, "AstSwitch");
         System.out.println("AstSwitch self-check OK");
     }
