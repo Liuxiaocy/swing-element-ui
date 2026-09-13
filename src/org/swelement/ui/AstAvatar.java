@@ -140,11 +140,11 @@ public class AstAvatar extends AstDisplayComponent {
         addMouseListener(new MouseAdapter() {
             public void mouseEntered(MouseEvent e) {
                 if (isEnabled()) {
-                    anim.go("hover", anim.getProgress("hover"), 1f);
+                    anim.goTo("hover", 1f);
                 }
             }
             public void mouseExited(MouseEvent e) {
-                anim.go("hover", anim.getProgress("hover"), 0f);
+                anim.goTo("hover", 0f);
             }
         });
     }

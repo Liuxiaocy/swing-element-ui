@@ -56,9 +56,9 @@ public class AstRadio extends AstInteractiveComponent {
     @Override
     protected void onSelectedChanged(boolean selected) {
         super.onSelectedChanged(selected);
-        anim.go("border", anim.getProgress("border"), selected ? 1f : 0f);
-        anim.go("dot", anim.getProgress("dot"), selected ? 1f : 0f);
-        anim.go("fill", anim.getProgress("fill"), selected ? 1f : 0f);
+        anim.goTo("border", selected ? 1f : 0f);
+        anim.goTo("dot", selected ? 1f : 0f);
+        anim.goTo("fill", selected ? 1f : 0f);
         if (selectionChangeHook != null) selectionChangeHook.run();
     }
 

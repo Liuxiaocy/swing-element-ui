@@ -184,7 +184,7 @@ public class AstDialog {
 
         /** 启动淡入动画。 */
         void startFadeIn() {
-            anim.go("fade", anim.getProgress("fade"), 1f);
+            anim.goTo("fade", 1f);
         }
 
         /**

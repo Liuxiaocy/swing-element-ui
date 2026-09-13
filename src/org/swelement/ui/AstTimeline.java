@@ -152,7 +152,7 @@ public class AstTimeline extends AstDisplayComponent {
                 for (int i = 0; i < AstTimeline.this.items.size(); i++) {
                     float target = (i == hovered) ? 1f : 0f;
                     if (Math.abs(anim.getProgress("hover_" + i) - target) > 0.01f) {
-                        anim.go("hover_" + i, anim.getProgress("hover_" + i), target);
+                        anim.goTo("hover_" + i, target);
                     }
                 }
             }
@@ -160,7 +160,7 @@ public class AstTimeline extends AstDisplayComponent {
         addMouseListener(new java.awt.event.MouseAdapter() {
             @Override public void mouseExited(java.awt.event.MouseEvent e) {
                 for (int i = 0; i < items.size(); i++) {
-                    anim.go("hover_" + i, anim.getProgress("hover_" + i), 0f);
+                    anim.goTo("hover_" + i, 0f);
                 }
             }
         });

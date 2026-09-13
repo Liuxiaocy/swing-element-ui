@@ -111,8 +111,8 @@ public class AstCard extends AstDisplayComponent {
         add(headerActions);
         if (this.shadow == Shadow.HOVER) {
             addMouseListener(new MouseAdapter() {
-                public void mouseEntered(MouseEvent e) { if (isEnabled()) { anim.go("hover", anim.getProgress("hover"), 1f); } }
-                public void mouseExited(MouseEvent e)  { if (isEnabled()) { anim.go("hover", anim.getProgress("hover"), 0f); } }
+                public void mouseEntered(MouseEvent e) { if (isEnabled()) { anim.goTo("hover", 1f); } }
+                public void mouseExited(MouseEvent e)  { if (isEnabled()) { anim.goTo("hover", 0f); } }
             });
         }
     }

@@ -75,7 +75,7 @@ public class AstRate extends AstInteractiveComponent {
                 if (hv != hoverValue) {
                     hoverValue = hv;
                     anim.stop("hover");
-                    anim.go("hover", anim.getProgress("hover"), 1f);
+                    anim.goTo("hover", 1f);
                     repaint();
                 }
             }
@@ -85,7 +85,7 @@ public class AstRate extends AstInteractiveComponent {
                 if (readOnly) return;
                 hoverValue = -1f;
                 anim.stop("hover");
-                anim.go("hover", anim.getProgress("hover"), 0f);
+                anim.goTo("hover", 0f);
                 repaint();
             }
             @Override public void mousePressed(MouseEvent e) {

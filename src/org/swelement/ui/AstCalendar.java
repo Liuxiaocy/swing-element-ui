@@ -184,7 +184,7 @@ public class AstCalendar extends AstInteractiveComponent {
         if (d < 1 || d > 31) throw new IllegalArgumentException("day out of range: " + d);
         boolean monthChanged = (y != year || m0 != month);
         this.year = y; this.month = m0; this.selDay = d;
-        if (monthChanged) { anim.go("fade", 0f, 1f); }
+        if (monthChanged) { anim.goTo("fade", 1f); }
         else repaint();
     }
     /**
@@ -204,7 +204,7 @@ public class AstCalendar extends AstInteractiveComponent {
     public void prevMonth() {
         if (month == 0) { month = 11; year--; } else month--;
         selDay = -1;
-        anim.go("fade", 0f, 1f);
+        anim.goTo("fade", 1f);
     }
 
     /**
@@ -215,7 +215,7 @@ public class AstCalendar extends AstInteractiveComponent {
     public void nextMonth() {
         if (month == 11) { month = 0; year++; } else month++;
         selDay = -1;
-        anim.go("fade", 0f, 1f);
+        anim.goTo("fade", 1f);
     }
 
     /**
@@ -296,7 +296,7 @@ public class AstCalendar extends AstInteractiveComponent {
      */
     public void prevYear() {
         year--; selDay = -1;
-        anim.go("fade", 0f, 1f);
+        anim.goTo("fade", 1f);
     }
 
     /**
@@ -306,7 +306,7 @@ public class AstCalendar extends AstInteractiveComponent {
      */
     public void nextYear() {
         year++; selDay = -1;
-        anim.go("fade", 0f, 1f);
+        anim.goTo("fade", 1f);
     }
 
     /**

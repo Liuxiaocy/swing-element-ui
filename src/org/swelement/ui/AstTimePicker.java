@@ -87,8 +87,8 @@ public class AstTimePicker extends AstInteractiveComponent {
         anim.register("hover", 150, Easing::easeInOut);
         setFont(UIManager.getFont("Label.font"));
         addMouseListener(new MouseAdapter() {
-            @Override public void mouseEntered(MouseEvent e) { anim.stop("hover"); anim.go("hover", anim.getProgress("hover"), 1f); }
-            @Override public void mouseExited(MouseEvent e) { anim.stop("hover"); anim.go("hover", anim.getProgress("hover"), 0f); }
+            @Override public void mouseEntered(MouseEvent e) { anim.stop("hover"); anim.goTo("hover", 1f); }
+            @Override public void mouseExited(MouseEvent e) { anim.stop("hover"); anim.goTo("hover", 0f); }
             @Override public void mousePressed(MouseEvent e) { toggle(); }
         });
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));

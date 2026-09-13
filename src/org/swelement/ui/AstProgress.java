@@ -82,7 +82,7 @@ public class AstProgress extends AstDisplayComponent {
     public void setValue(int v) {
         int old = value;
         value = Math.max(0, Math.min(100, v));
-        anim.go("fill", anim.getProgress("fill"), value / 100f);
+        anim.goTo("fill", value / 100f);
         repaint();
         if (old != value) fireStateChanged();
     }

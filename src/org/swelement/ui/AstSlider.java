@@ -58,8 +58,8 @@ public class AstSlider extends AstInteractiveComponent {
             public void mousePressed(MouseEvent e)  { if (!isEnabled()) return; dragging = true; setValueFrom(e.getX()); }
             public void mouseDragged(MouseEvent e)  { if (!isEnabled()) return; setValueFrom(e.getX()); }
             public void mouseReleased(MouseEvent e) { dragging = false; }
-            public void mouseEntered(MouseEvent e)  { if (isEnabled()) anim.go("hover", anim.getProgress("hover"), 1f); }
-            public void mouseExited(MouseEvent e)   { anim.go("hover", anim.getProgress("hover"), 0f); }
+            public void mouseEntered(MouseEvent e)  { if (isEnabled()) anim.goTo("hover", 1f); }
+            public void mouseExited(MouseEvent e)   { anim.goTo("hover", 0f); }
         };
         addMouseListener(m);
         addMouseMotionListener(m);
@@ -98,6 +98,7 @@ public class AstSlider extends AstInteractiveComponent {
      * 不能用 {@code anim.setProgress}：它会把值钳制到 [0,1]，而本通道承载的是**像素坐标**
      * （约 6..224），会被压成 1。改用 {@code go(x, x)}：{@code Animator.go} 一进来就
      * {@code listener.update(from)}，既立刻写入目标值，又能取消在飞的动画。
+     * 注意：本方法是「立即落位」惯用法而非状态过渡，Phase E goTo 迁移中刻意保留 go。
      */
     private void snapThumb() {
         int tx = thumbTargetX();
@@ -176,12 +177,12 @@ public class AstSlider extends AstInteractiveComponent {
         if (Float.isNaN(lastTarget)) {
             cx = thumbTarget;
             lastTarget = thumbTarget;
-            anim.go("thumb", thumbTarget, thumbTarget); // 初始化到目标位置
+            anim.go("thumb", thumbTarget, thumbTarget); // 初始化到目标位置（立即落位，非状态过渡）
         } else if (dragging) {
             cx = thumbTarget; // 拖动中严格跟手（通道已由 snapThumb 落位，松手后不会补播动画）
         } else if (thumbTarget != lastTarget) {
             // 程序改值 / 自动演示：从当前进度平滑过渡到目标（用户按拖已由 snapThumb 拦截）
-            anim.go("thumb", anim.getProgress("thumb"), thumbTarget);
+            anim.goTo("thumb", thumbTarget);
             lastTarget = thumbTarget;
             cx = Math.round(thumbProgress);
         } else {

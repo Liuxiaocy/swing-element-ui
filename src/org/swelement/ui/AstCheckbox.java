@@ -105,8 +105,8 @@ public class AstCheckbox extends AstInteractiveComponent {
      */
     @Override
     protected void onSelectedChanged(boolean selected) {
-        anim.go("fill", anim.getProgress("fill"), selected ? 1f : 0f);
-        anim.go("check", anim.getProgress("check"), selected ? 1f : 0f);
+        anim.goTo("fill", selected ? 1f : 0f);
+        anim.goTo("check", selected ? 1f : 0f);
     }
 
     /**

@@ -318,10 +318,10 @@ public class AstDrawer {
                     setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
                     addMouseListener(new java.awt.event.MouseAdapter() {
                         @Override public void mouseEntered(java.awt.event.MouseEvent e) {
-                            anim.stop("hover"); anim.go("hover", anim.getProgress("hover"), 1f);
+                            anim.stop("hover"); anim.goTo("hover", 1f);
                         }
                         @Override public void mouseExited(java.awt.event.MouseEvent e) {
-                            anim.stop("hover"); anim.go("hover", anim.getProgress("hover"), 0f);
+                            anim.stop("hover"); anim.goTo("hover", 0f);
                         }
                         @Override public void mousePressed(java.awt.event.MouseEvent e) { close(); }
                     });

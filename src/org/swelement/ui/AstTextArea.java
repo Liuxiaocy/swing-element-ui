@@ -89,12 +89,12 @@ public class AstTextArea extends AstAbstractComponent {
         add(scroll, BorderLayout.CENTER);
 
         area.addFocusListener(new FocusAdapter() {
-            public void focusGained(FocusEvent e) { anim.go("focus", anim.getProgress("focus"), 1f); }
-            public void focusLost(FocusEvent e)   { anim.go("focus", anim.getProgress("focus"), 0f); }
+            public void focusGained(FocusEvent e) { anim.goTo("focus", 1f); }
+            public void focusLost(FocusEvent e)   { anim.goTo("focus", 0f); }
         });
         MouseAdapter m = new MouseAdapter() {
-            public void mouseEntered(MouseEvent e) { anim.go("hover", anim.getProgress("hover"), 1f); }
-            public void mouseExited(MouseEvent e)  { anim.go("hover", anim.getProgress("hover"), 0f); }
+            public void mouseEntered(MouseEvent e) { anim.goTo("hover", 1f); }
+            public void mouseExited(MouseEvent e)  { anim.goTo("hover", 0f); }
         };
         addMouseListener(m);
         scroll.addMouseListener(m);

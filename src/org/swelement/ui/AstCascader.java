@@ -523,10 +523,10 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             setFont(UIManager.getFont("Label.font"));
             addMouseListener(new MouseAdapter() {
                 @Override public void mouseEntered(MouseEvent e) {
-                    if (isEnabled()) { anim.stop("hover"); anim.go("hover", anim.getProgress("hover"), 1f); }
+                    if (isEnabled()) { anim.stop("hover"); anim.goTo("hover", 1f); }
                 }
                 @Override public void mouseExited(MouseEvent e) {
-                    if (isEnabled()) { anim.stop("hover"); anim.go("hover", anim.getProgress("hover"), 0f); }
+                    if (isEnabled()) { anim.stop("hover"); anim.goTo("hover", 0f); }
                 }
                 @Override public void mousePressed(MouseEvent e) {
                     if (!isEnabled()) return;

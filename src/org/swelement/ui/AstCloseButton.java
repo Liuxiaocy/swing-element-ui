@@ -43,8 +43,8 @@ public class AstCloseButton extends AstInteractiveComponent {
         anim.register("hover", 150, Easing::easeInOut);
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         addMouseListener(new MouseAdapter() {
-            public void mouseEntered(MouseEvent e) { if (interactive && isEnabled()) anim.go("hover", anim.getProgress("hover"), 1f); }
-            public void mouseExited(MouseEvent e)  { anim.go("hover", anim.getProgress("hover"), 0f); }
+            public void mouseEntered(MouseEvent e) { if (interactive && isEnabled()) anim.goTo("hover", 1f); }
+            public void mouseExited(MouseEvent e)  { anim.goTo("hover", 0f); }
             public void mousePressed(MouseEvent e) { fireClicked(); }
         });
     }
@@ -125,7 +125,7 @@ public class AstCloseButton extends AstInteractiveComponent {
      */
     public void setInteractive(boolean b) {
         this.interactive = b;
-        if (!b) anim.go("hover", anim.getProgress("hover"), 0f);
+        if (!b) anim.goTo("hover", 0f);
         repaint();
     }
 
@@ -157,7 +157,7 @@ public class AstCloseButton extends AstInteractiveComponent {
     @Override
     public void setEnabled(boolean b) {
         super.setEnabled(b);
-        if (!b) anim.go("hover", anim.getProgress("hover"), 0f); // 禁用时取消 hover 高亮
+        if (!b) anim.goTo("hover", 0f); // 禁用时取消 hover 高亮
         repaint();
     }
 

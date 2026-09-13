@@ -109,8 +109,8 @@ public class AstCarousel extends AstInteractiveComponent {
         for (SlidePainter s : slides) if (s == null) throw new IllegalArgumentException("slide must not be null");
         this.slides = new ArrayList<SlidePainter>(slides);
         addMouseListener(new java.awt.event.MouseAdapter() {
-            @Override public void mouseEntered(java.awt.event.MouseEvent e) { hoverPaused = true; anim.go("arrow", anim.getProgress("arrow"), 1f); }
-            @Override public void mouseExited(java.awt.event.MouseEvent e) { hoverPaused = false; anim.go("arrow", anim.getProgress("arrow"), 0f); }
+            @Override public void mouseEntered(java.awt.event.MouseEvent e) { hoverPaused = true; anim.goTo("arrow", 1f); }
+            @Override public void mouseExited(java.awt.event.MouseEvent e) { hoverPaused = false; anim.goTo("arrow", 0f); }
             @Override public void mousePressed(java.awt.event.MouseEvent e) {
                 int w = getWidth();
                 if (e.getX() < 44) prev();

@@ -197,7 +197,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         field.addFocusListener(new FocusAdapter() {
             public void focusGained(FocusEvent e) {
                 focused = true;
-                anim.go("focus", anim.getProgress("focus"), 1f);
+                anim.goTo("focus", 1f);
                 updateClear();
                 // 仅在组件仍附着于可见窗口时调度刷新建议，避免 dispose 后 invokeLater 触发空引用
                 if (suggestionsEnabled && isShowing()) {
@@ -211,14 +211,14 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
             }
             public void focusLost(FocusEvent e) {
                 focused = false;
-                anim.go("focus", anim.getProgress("focus"), 0f);
+                anim.goTo("focus", 0f);
                 updateClear();
                 hideSuggestions();
             }
         });
         MouseAdapter m = new MouseAdapter() {
-            public void mouseEntered(MouseEvent e) { hovering = true;  anim.go("hover", anim.getProgress("hover"), 1f); updateClear(); }
-            public void mouseExited(MouseEvent e)  { hovering = false; anim.go("hover", anim.getProgress("hover"), 0f); updateClear(); }
+            public void mouseEntered(MouseEvent e) { hovering = true;  anim.goTo("hover", 1f); updateClear(); }
+            public void mouseExited(MouseEvent e)  { hovering = false; anim.goTo("hover", 0f); updateClear(); }
         };
         hoverKeeper = m;
         field.addMouseListener(m);   // field 铺满面板，鼠标事件落在 field 上

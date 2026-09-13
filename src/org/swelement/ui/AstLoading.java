@@ -301,7 +301,7 @@ public class AstLoading extends AstAbstractComponent {
                 }
             }});
         } else {
-            anim.go("fade", anim.getProgress("fade"), 1f);
+            anim.goTo("fade", 1f);
         }
         if (!spinLoop.isRunning()) spinLoop.goLoop(SPIN_CYCLE_MS);
         // For FULLSCREEN GlassPane usage: we become visible

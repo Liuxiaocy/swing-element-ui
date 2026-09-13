@@ -152,7 +152,7 @@ public class AstTree extends AstInteractiveComponent {
         addMouseListener(new MouseAdapter() {
             @Override public void mouseExited(MouseEvent e) {
                 hoverIndex = -1;
-                anim.go("hover", anim.getProgress("hover"), 0f);
+                anim.goTo("hover", 0f);
             }
         });
         addMouseMotionListener(new MouseMotionAdapter() {
@@ -160,7 +160,7 @@ public class AstTree extends AstInteractiveComponent {
                 int idx = rowAtPoint(e.getPoint());
                 if (idx != hoverIndex) {
                     hoverIndex = idx;
-                    anim.go("hover", anim.getProgress("hover"), idx >= 0 ? 1f : 0f);
+                    anim.goTo("hover", idx >= 0 ? 1f : 0f);
                 }
             }
         });

@@ -129,12 +129,12 @@ public class AstMenu extends AstInteractiveComponent {
             }
             public void mouseExited(MouseEvent e) {
                 for (int i = 0; i < entries.size(); i++) {
-                    anim.go("hover_" + i, anim.getProgress("hover_" + i), 0f);
+                    anim.goTo("hover_" + i, 0f);
                     Entry en = entries.get(i);
                     if (en.isSub()) {
                         for (int s = 0; s < en.subLabels.length; s++) {
                             String ch = "sh_" + i + "_" + s;
-                            if (anim.has(ch)) anim.go(ch, anim.getProgress(ch), 0f);
+                            if (anim.has(ch)) anim.goTo(ch, 0f);
                         }
                     }
                 }
@@ -145,14 +145,14 @@ public class AstMenu extends AstInteractiveComponent {
                 if (!isEnabled()) return;
                 int[] hit = hitTest(e.getX(), e.getY());
                 for (int i = 0; i < entries.size(); i++) {
-                    anim.go("hover_" + i, anim.getProgress("hover_" + i),
+                    anim.goTo("hover_" + i,
                             (i == hit[0] && hit[1] < 0) ? 1f : 0f);
                     Entry en = entries.get(i);
                     if (!en.isSub()) continue;
                     for (int s = 0; s < en.subLabels.length; s++) {
                         String ch = "sh_" + i + "_" + s;
                         if (!anim.has(ch)) continue;
-                        anim.go(ch, anim.getProgress(ch), (i == hit[0] && s == hit[1]) ? 1f : 0f);
+                        anim.goTo(ch, (i == hit[0] && s == hit[1]) ? 1f : 0f);
                     }
                 }
             }
@@ -276,9 +276,9 @@ public class AstMenu extends AstInteractiveComponent {
         if (mode != MODE_VERTICAL) return;
         if (index >= 0 && (index >= entries.size() || !entries.get(index).isSub())) return;
         if (index >= 0 && index == expanded) return;
-        if (expanded >= 0) anim.go("expand_" + expanded, anim.getProgress("expand_" + expanded), 0f);
+        if (expanded >= 0) anim.goTo("expand_" + expanded, 0f);
         expanded = index;
-        if (expanded >= 0) anim.go("expand_" + expanded, anim.getProgress("expand_" + expanded), 1f);
+        if (expanded >= 0) anim.goTo("expand_" + expanded, 1f);
         slideIndicator();
         repaint();
     }
@@ -522,8 +522,8 @@ public class AstMenu extends AstInteractiveComponent {
             setPreferredSize(new Dimension(140, 32));
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             addMouseListener(new MouseAdapter() {
-                public void mouseEntered(MouseEvent e) { if (isEnabled()) anim.go("hover", anim.getProgress("hover"), 1f); }
-                public void mouseExited(MouseEvent e) { anim.go("hover", anim.getProgress("hover"), 0f); }
+                public void mouseEntered(MouseEvent e) { if (isEnabled()) anim.goTo("hover", 1f); }
+                public void mouseExited(MouseEvent e) { anim.goTo("hover", 0f); }
                 public void mousePressed(MouseEvent e) {
                     if (!isEnabled()) return;
                     subPopup.setVisible(false);

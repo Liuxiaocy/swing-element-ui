@@ -772,7 +772,7 @@ public class AstTable extends AstContainerComponent {
         BodyView() {
             addMouseListener(new MouseAdapter() {
                 @Override public void mouseExited(MouseEvent e) {
-                    hoverRow = -1; anim.go("hover", anim.getProgress("hover"), 0f);
+                    hoverRow = -1; anim.goTo("hover", 0f);
                 }
                 @Override public void mousePressed(MouseEvent e) {
                     // 1) 底部横向滚动条：开始拖拽
@@ -814,7 +814,7 @@ public class AstTable extends AstContainerComponent {
                     int idx = viewRowAtPoint(e.getPoint());
                     if (idx != hoverRow) {
                         hoverRow = idx;
-                        anim.go("hover", anim.getProgress("hover"), idx >= 0 ? 1f : 0f);
+                        anim.goTo("hover", idx >= 0 ? 1f : 0f);
                     }
                 }
                 @Override public void mouseDragged(MouseEvent e) {

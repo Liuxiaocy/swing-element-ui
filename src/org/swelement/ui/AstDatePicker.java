@@ -112,7 +112,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         float cur = anim.getProgress(BOX_HOVER);
         float target = on && isEnabled() ? 1f : 0f;
         if (cur == target) return;
-        anim.go(BOX_HOVER, cur, target);
+        anim.goTo(BOX_HOVER, target);
     }
 
     /** 触发框 hover 描边进度 [0,1]；0 = 完全无描边，静止态观感与历史版本一致。 */

@@ -364,7 +364,7 @@ public class AstCollapse extends AstAbstractComponent {
         void setOpen(boolean open) {
             this.isOpen = open;
             anim.go("open", anim.getProgress("open"), open ? 1f : 0f);
-            anim.go("arrow", anim.getProgress("arrow"), open ? 1f : 0f);
+            anim.goTo("arrow", open ? 1f : 0f);
         }
     }
 

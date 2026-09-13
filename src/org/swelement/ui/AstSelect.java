@@ -227,7 +227,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         popup.setDismissListener(() -> {
             if (popupShown) {
                 popupShown = false;
-                anim.go("arrow", anim.getProgress("arrow"), 0f);
+                anim.goTo("arrow", 0f);
                 repaint();
             }
         });
@@ -514,7 +514,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         if (!popupShown) return;
         popup.setVisible(false);
         popupShown = false;
-        anim.go("arrow", anim.getProgress("arrow"), 0f);
+        anim.goTo("arrow", 0f);
         repaint();
     }
 
@@ -527,7 +527,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                 popup.getContent().getPreferredSize().height));
         popup.show(this, 0, getHeight());
         popupShown = true;
-        anim.go("arrow", anim.getProgress("arrow"), 1f);
+        anim.goTo("arrow", 1f);
         repaint();
     }
 
@@ -628,7 +628,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             if (filterable) field.setText(o.label);
             popup.setVisible(false);
             popupShown = false;
-            anim.go("arrow", anim.getProgress("arrow"), 0f);
+            anim.goTo("arrow", 0f);
         }
         updateDisplay();
         rebuildList(null);

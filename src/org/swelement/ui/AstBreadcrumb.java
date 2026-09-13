@@ -83,7 +83,7 @@ public class AstBreadcrumb extends AstAbstractComponent {
     public AstBreadcrumb(List<String> items) { setItems0(items);
         addMouseListener(new MouseAdapter() {
             @Override public void mouseExited(MouseEvent e) {
-                hoverIndex = -1; anim.go("hover", anim.getProgress("hover"), 0f);
+                hoverIndex = -1; anim.goTo("hover", 0f);
             }
             @Override public void mousePressed(MouseEvent e) {
                 int idx = itemIndexAt(e.getPoint());
@@ -98,7 +98,7 @@ public class AstBreadcrumb extends AstAbstractComponent {
                     hoverIndex = idx;
                     // 末段不 hover 高亮
                     if (idx == items.size() - 1) idx = -1;
-                    anim.go("hover", anim.getProgress("hover"), idx >= 0 ? 1f : 0f);
+                    anim.goTo("hover", idx >= 0 ? 1f : 0f);
                 }
             }
         });
