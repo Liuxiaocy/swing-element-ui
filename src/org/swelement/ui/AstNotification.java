@@ -505,7 +505,16 @@ public class AstNotification {
         @Override public Dimension getMinimumSize() { return new Dimension(280, 64); }
         @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
-        @Override protected void selfCheck() { }
+        @Override protected void selfCheck() {
+            assertCardContrast();
+        }
+
+        /** 自检辅助：断言当前主题下标题/正文文字与卡片底（fillBlank token）对比度达标。 */
+        void assertCardContrast() {
+            Color fb = theme().getFillBlank();
+            assertContrast(theme().getTextPrimary(), fb, "AstNotification title on card bg");
+            assertContrast(theme().getTextRegular(), fb, "AstNotification message on card bg");
+        }
 
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
@@ -515,7 +524,9 @@ public class AstNotification {
             int dy = (pos == Position.TOP_RIGHT || pos == Position.TOP_LEFT) ? -slide : slide;
             g2.translate(0, dy);
 
-            Color bg = new Color(0xFF, 0xFF, 0xFF, a);
+            // 卡片底走主题 token：light 下 fillBlank=白色（逐像素不变），mac-dark 下为 #282828
+            Color fillBlank = theme().getFillBlank();
+            Color bg = new Color(fillBlank.getRed(), fillBlank.getGreen(), fillBlank.getBlue(), a);
             Color borderBase = theme().getBorderBase();
             Color border = new Color(borderBase.getRed(), borderBase.getGreen(), borderBase.getBlue(), a);
             int r = theme().getRadiusBase();
@@ -541,15 +552,15 @@ public class AstNotification {
                     new Color(typeC.getRed(), typeC.getGreen(), typeC.getBlue(), a), ICON_SIZE, 0f);
             ig.dispose();
 
-            // 标题
-            assertContrast(theme().getTextPrimary(), Color.WHITE, "AstNotification title");
+            // 标题（卡片底为 fillBlank token：light=白 / mac-dark=#282828）
+            assertContrast(theme().getTextPrimary(), fillBlank, "AstNotification title");
             g2.setColor(new Color(theme().getTextPrimary().getRed(), theme().getTextPrimary().getGreen(), theme().getTextPrimary().getBlue(), a));
             g2.setFont(tf);
             g2.drawString(title != null ? title : "", tx, ty);
 
             // 描述
             if (message != null && !message.isEmpty()) {
-                assertContrast(theme().getTextRegular(), Color.WHITE, "AstNotification message");
+                assertContrast(theme().getTextRegular(), fillBlank, "AstNotification message");
                 g2.setColor(new Color(theme().getTextRegular().getRed(), theme().getTextRegular().getGreen(), theme().getTextRegular().getBlue(), a));
                 Font mf = theme().getFontBase().deriveFont(13f);
                 g2.setFont(mf);
@@ -981,6 +992,42 @@ public class AstNotification {
             }}); } catch (Throwable ignore) { }
             throw new RuntimeException(merr[0]);
         }
+        disposeAllForTest();
+
+        // ---- mac-dark 分支（回归：卡片底/标题/正文曾硬编码白色，深色主题下白字白底不可见）----
+        // 修复后卡片底 = theme().getFillBlank()（mac-dark #282828）、文字 = textPrimary/Regular：
+        // 断言当前主题 token 对比度达标，并离屏绘制采样卡片中心像素 == fillBlank。
+        final String savedDarkTheme = ThemeManager.getCurrent().getName();
+        final Throwable[] derr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                ThemeManager.setCurrent("element-mac-dark");
+                NotificationCard dcard = (NotificationCard) AstNotification.preview(
+                        NotificationType.SUCCESS, "深色通知", "mac-dark 卡片可见性");
+                // 对比度断言（mac-dark：文字 token 对 fillBlank 卡片底）
+                dcard.assertCardContrast();
+                // 离屏绘制（同时触发 paint 路径内的 assertContrast）并采样：卡片中心应为深色 fillBlank
+                Dimension dsz = dcard.getPreferredSize();
+                dcard.setSize(dsz);
+                BufferedImage dimg = new BufferedImage(dsz.width, dsz.height, BufferedImage.TYPE_INT_ARGB);
+                Graphics2D dgg = dimg.createGraphics();
+                try { dcard.paint(dgg); } finally { dgg.dispose(); }
+                Color fb = ThemeManager.getCurrent().getFillBlank();
+                int px = dimg.getRGB(dsz.width / 2, dsz.height / 2);
+                int dSample = Math.abs(((px >> 16) & 0xFF) - fb.getRed())
+                        + Math.abs(((px >> 8) & 0xFF) - fb.getGreen())
+                        + Math.abs((px & 0xFF) - fb.getBlue());
+                assert ((px >>> 24) & 0xFF) > 200 : "dark notification bg painted, alpha=" + ((px >>> 24) & 0xFF);
+                assert dSample <= 6 : "dark notification bg should equal fillBlank, px=" + px
+                        + " fillBlank=" + fb.getRGB();
+            } catch (Throwable t) { derr[0] = t; }
+            finally { disposeAllForTest(); }
+        }}); } catch (Throwable t) { derr[0] = t; }
+        // finally 恢复原主题（无论成败）
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            if (!savedDarkTheme.equals(ThemeManager.getCurrent().getName())) ThemeManager.setCurrent(savedDarkTheme);
+        }}); } catch (Throwable ignore) { }
+        if (derr[0] != null) throw new RuntimeException(derr[0]);
         disposeAllForTest();
 
         System.out.println("AstNotification self-check OK");
