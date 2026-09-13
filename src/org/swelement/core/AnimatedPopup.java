@@ -50,8 +50,8 @@ public class AnimatedPopup extends JComponent {
                 put(PopupLayer.MODAL, 200);
             }};
 
-    /** 关闭动画器：控制淡出效果 */
-    private final Animator closeAnim = new Animator(180, new org.swelement.core.Easing() {
+    /** 关闭动画器：控制淡出效果（mac 调优：250ms，与弹层"从容感"节奏一致） */
+    private final Animator closeAnim = new Animator(250, new org.swelement.core.Easing() {
         public float apply(float t) { return org.swelement.core.Easing.easeIn(t); }
     }, new Animator.Listener() {
         public void update(float v) { alpha = 1f - v; repaint(); }
@@ -144,7 +144,7 @@ public class AnimatedPopup extends JComponent {
         content.setOpaque(false);
         content.setLayout(new BorderLayout());
         add(content);
-        openAnim = new Animator(200, Easing::easeOut, v -> {
+        openAnim = new Animator(300, Easing::easeOut, v -> {
             alpha = v;
             repaint();
         });
@@ -568,7 +568,8 @@ public class AnimatedPopup extends JComponent {
             try { Thread.sleep(60); } catch (InterruptedException ignored) { }
             org.swelement.core.AnimationClock.getInstance().tickAll();
             assert p.getContent().getBorder() == before : "动画期间不得逐帧改 border";
-            try { Thread.sleep(300); } catch (InterruptedException ignored) { }
+            // 开动画 300ms：睡眠须 ≥ 动画时长，tickAll 才能推进到 onComplete
+            try { Thread.sleep(450); } catch (InterruptedException ignored) { }
             org.swelement.core.AnimationClock.getInstance().tickAll();
             assert p.snapshot == null : "开动画结束后快照应置 null";
             assert p.getContent().isVisible() : "动画结束后内容应恢复可见";
@@ -576,7 +577,8 @@ public class AnimatedPopup extends JComponent {
             try { Thread.sleep(60); } catch (InterruptedException ignored) { }
             org.swelement.core.AnimationClock.getInstance().tickAll();
             assert p.getContent().getBorder() == before : "关动画期间同样不得改 border";
-            try { Thread.sleep(300); } catch (InterruptedException ignored) { }
+            // 关动画 250ms：睡眠相应加长，保证 onComplete（快照置 null / 移除父容器）已执行
+            try { Thread.sleep(450); } catch (InterruptedException ignored) { }
             org.swelement.core.AnimationClock.getInstance().tickAll();
             assert p.snapshot == null : "关动画结束后快照应置 null";
             assert p.getParent() == null : "关动画结束后应从父容器移除";
