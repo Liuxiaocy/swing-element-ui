@@ -271,25 +271,33 @@ public class AstNotification {
     /**
      * 清掉已释放/宿主已关的陈旧条目，避免计数与堆叠位置被它们占住。
      * <p>
-     * 每移除一个死条目后同步推进/清理该 owner 的待显示队列：可见项经其它路径死亡
+     * 处理完死条目后同步推进/清理该 owner 的待显示队列：可见项经其它路径死亡
      * （如宿主移动触发 AnimatedPopup 自动关闭、ScreenLayer 被 dispose）时不会走
      * hideFrom 的 drain 收尾，若不在 purge 时补一次 drain，FIFO 队列会永久滞留，
      * pendingPerOwner 对已 dispose Window 的强引用也永不释放。
+     * <p>
+     * <b>必须先收集死条目再统一移除、队列只处理一次</b>：drain 的 showNow → show
+     * 会嵌套调用 purgeDisposed 收缩同一 list，边遍历边移除会让外层索引失效
+     * （IndexOutOfBoundsException）；先收集后移除则嵌套 show 看到的 list 已干净
+     * （无死条目直接返回），从根上消除重入。
      */
     private static void purgeDisposed(List<Entry> list, Window owner) {
-        for (int i = list.size() - 1; i >= 0; i--) {
-            Entry en = list.get(i);
-            boolean dead = en.layer == null || en.layer.isDisposed()
-                    || en.owner == null || !en.owner.isShowing();
-            if (dead) {
-                if (en.timer != null) { try { en.timer.stop(); } catch (Throwable ignore) { } }
-                if (en.layer != null) { try { en.layer.dispose(); } catch (Throwable ignore) { } }
-                list.remove(i);
-                if (owner != null && pendingPerOwner.containsKey(owner)) {
-                    if (!owner.isShowing()) pendingPerOwner.remove(owner);
-                    else drain(owner);   // 队列项得以弹出（FIFO 弹一个，语义与关闭收尾一致）
-                }
+        List<Entry> dead = new ArrayList<Entry>();
+        for (Entry en : list) {
+            if (en.layer == null || en.layer.isDisposed()
+                    || en.owner == null || !en.owner.isShowing()) {
+                dead.add(en);
             }
+        }
+        if (dead.isEmpty()) return;
+        for (Entry en : dead) {
+            if (en.timer != null) { try { en.timer.stop(); } catch (Throwable ignore) { } }
+            if (en.layer != null) { try { en.layer.dispose(); } catch (Throwable ignore) { } }
+            list.remove(en);
+        }
+        if (owner != null && pendingPerOwner.containsKey(owner)) {
+            if (!owner.isShowing()) pendingPerOwner.remove(owner);
+            else drain(owner);   // 一次性弹出队首一个（FIFO，语义与关闭收尾一致）
         }
     }
 
@@ -692,6 +700,40 @@ public class AstNotification {
         }}); } catch (Throwable t) { if (qerr[0] == null) qerr[0] = t; }
         if (qerr[0] != null) throw new RuntimeException(qerr[0]);
         assert qphase[0] == 4 : "排队断言未全部执行（不应发生）";
+
+        // ---- 回归（purge 重入修复）：4 可见 + 1 排队，4 个可见 layer 批量 dispose
+        //      （模拟宿主移动自动关闭导致 ScreenLayer 死亡）后再 show —— 旧实现 purge
+        //      边遍历边 drain，嵌套 show 会收缩同一 list 使外层索引失效抛
+        //      IndexOutOfBoundsException；修复后先收集后统一移除，不抛异常、可见数
+        //      恢复、队列按预期弹出。 ----
+        final Throwable[] rerr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                setMaxVisible(4);
+                JFrame rf = new JFrame("purge-regression");
+                rf.setSize(300, 300);
+                rf.setLocation(60, 60);
+                rf.setVisible(true);
+                AstNotification.show(rf, NotificationType.INFO, "r1", "m", 5000);
+                AstNotification.show(rf, NotificationType.INFO, "r2", "m", 5000);
+                AstNotification.show(rf, NotificationType.INFO, "r3", "m", 5000);
+                AstNotification.show(rf, NotificationType.INFO, "r4", "m", 5000);
+                AstNotification.show(rf, NotificationType.INFO, "r5", "m", 5000);   // 第 5 个入队
+                assert getVisibleCount(rf) == 4 && pendingCount(rf) == 1
+                        : "前置：应 4 可见 + 1 排队，实际 visible=" + getVisibleCount(rf)
+                          + " pending=" + pendingCount(rf);
+                List<Entry> vis = openPerOwner.get(rf);
+                for (Entry en : vis) en.layer.dispose();   // 模拟宿主移动批量死亡
+                AstNotification.show(rf, NotificationType.INFO, "r6", "m", 5000);   // 触发 purge→drain
+                assert getVisibleCount(rf) == 2
+                        : "批量死亡后再 show 不应抛异常，可见数应为 2（r5+r6），实际=" + getVisibleCount(rf);
+                assert pendingCount(rf) == 0
+                        : "排队项 r5 应在 purge→drain 中弹出，实际=" + pendingCount(rf);
+                disposeAllForTest();
+                rf.dispose();
+            } catch (Throwable t) { rerr[0] = t; }
+        }}); } catch (Throwable t) { rerr[0] = t; }
+        if (rerr[0] != null) throw new RuntimeException(rerr[0]);
         setMaxVisible(4);   // 恢复默认
         disposeAllForTest();
         System.out.println("AstNotification self-check OK");
