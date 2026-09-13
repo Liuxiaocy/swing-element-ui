@@ -505,6 +505,10 @@ public class AstButton extends AstInteractiveComponent {
 
     /**
      * 根据按钮类型返回朴素样式背景色。
+     * <p>
+     * dark 分支：向暗基面派生（fillBase 混入 15% 类型色做淡染面板底），
+     * 避免 light 的 lighten 公式在深色主题下产生浅底浅字倒挂。
+     * </p>
      *
      * @param type 按钮类型
      * @return 朴素样式背景色
@@ -513,16 +517,29 @@ public class AstButton extends AstInteractiveComponent {
         if (type == DEFAULT) {
             return theme().getFillBlank();
         }
+        if (theme().isDark()) {
+            return ElementTheme.lerp(theme().getFillBase(), typeColor(type), 0.15f);
+        }
         return ElementTheme.lighten(typeColor(type), 0.9f);
     }
 
     /**
      * 根据按钮类型返回朴素样式前景色。
+     * <p>
+     * dark 分支：非 DEFAULT 类型用 {@link ElementTheme#pickTextColorForBg} 在 dark
+     * 染色底上选白（含 hover/press 派生面均 ≥4.5:1）；DEFAULT 保持 textRegular。
+     * </p>
      *
      * @param type 按钮类型
      * @return 朴素样式前景色
      */
     private Color plainFg(int type) {
+        if (theme().isDark()) {
+            if (type == DEFAULT) {
+                return theme().getTextRegular();
+            }
+            return ElementTheme.pickTextColorForBg(plainBg(type));
+        }
         if (type == DEFAULT || type == INFO) {
             return theme().getTextRegular();
         }
@@ -531,31 +548,49 @@ public class AstButton extends AstInteractiveComponent {
 
     /**
      * 根据按钮类型返回朴素样式悬停背景色。
+     * <p>
+     * dark 分支：hoverSurface 在暗底上向亮 20%（Radiance dark 语义）。
+     * </p>
      *
      * @param type 按钮类型
      * @return 朴素样式悬停背景色
      */
     private Color plainHoverBg(int type) {
+        if (theme().isDark()) {
+            return theme().hoverSurface(plainBg(type));
+        }
         return ElementTheme.darken(plainBg(type), 0.93f);
     }
 
     /**
      * 根据按钮类型返回朴素样式按下背景色。
+     * <p>
+     * dark 分支：pressSurface 在暗底上等比压暗 10%。
+     * </p>
      *
      * @param type 按钮类型
      * @return 朴素样式按下背景色
      */
     private Color plainActiveBg(int type) {
+        if (theme().isDark()) {
+            return theme().pressSurface(plainBg(type));
+        }
         return ElementTheme.darken(plainBg(type), 0.84f);
     }
 
     /**
      * 根据按钮类型返回朴素样式按下前景色。
+     * <p>
+     * dark 分支：亮色文字保持不变（白色已到上限），按压反馈由背景变暗承担。
+     * </p>
      *
      * @param type 按钮类型
      * @return 朴素样式按下前景色
      */
     private Color plainActiveFg(int type) {
+        if (theme().isDark()) {
+            return plainFg(type);
+        }
         return ElementTheme.darken(plainFg(type), 0.75f);
     }
 
@@ -838,7 +873,14 @@ public class AstButton extends AstInteractiveComponent {
             assert hoverBg(PRIMARY).equals(theme().hoverSurface(baseBg(PRIMARY))) : "dark 下 hoverSurface 漂移";
             assert activeBg(PRIMARY).equals(ElementTheme.darken(baseBg(PRIMARY), 0.9f)) : "dark 下 activeBg 公式漂移";
             assert activeBg(PRIMARY).equals(theme().pressSurface(baseBg(PRIMARY))) : "dark 下 pressSurface 漂移";
-            assert plainBg(PRIMARY).equals(ElementTheme.lighten(typeColor(PRIMARY), 0.9f)) : "dark 下 plainBg 公式漂移";
+            assert plainBg(PRIMARY).equals(ElementTheme.lerp(theme().getFillBase(), typeColor(PRIMARY), 0.15f)) : "dark 下 plainBg 公式漂移";
+            // dark plain 全状态对比度：六类型 fg/bg / hover / active 均 ≥4.5:1
+            // （修复 plain 系列 light-only 公式在 dark 下的浅底浅字倒挂）
+            for (int t = 0; t < 6; t++) {
+                assertContrast(plainFg(t), plainBg(t), "dark plain type=" + t);
+                assertContrast(plainActiveFg(t), plainHoverBg(t), "dark plain hover fg type=" + t);
+                assertContrast(plainActiveFg(t), plainActiveBg(t), "dark plain active fg type=" + t);
+            }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedThemeName);
         }

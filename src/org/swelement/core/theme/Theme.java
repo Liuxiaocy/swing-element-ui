@@ -229,6 +229,18 @@ public interface Theme {
     // 状态派生（体块感公式）
 
     /**
+     * 是否为深色主题。
+     * <p>
+     * 组件内部的状态派生公式（如按钮 plain 系列的 hover/active 背景）在浅色主题下向白提亮、
+     * 在深色主题下应向暗基面派生，通过本标记分支。默认 false（浅色语义）。
+     *
+     * @return 深色主题返回 true，浅色主题返回 false
+     */
+    default boolean isDark() {
+        return false;
+    }
+
+    /**
      * 未选中表面色的悬停态：向亮提携 20%（Radiance 体块感模型）。
      * <p>仅改变"体块感"；文字（onContainer）与边框（outline）token 不参与派生，
      * 文字对比度不受 hover 影响。dark 主题可覆写为向暗插值。

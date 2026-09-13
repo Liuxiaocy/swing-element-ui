@@ -128,6 +128,9 @@ public class ElementDarkTheme implements Theme {
     public Color getDanger() { return DANGER; }
     public Color getInfo() { return INFO; }
 
+    /** 深色主题标记（组件状态派生公式据此分支）。 */
+    public boolean isDark() { return true; }
+
     // 文字色
     public Color getTextPrimary() { return TEXT_PRIMARY; }
     public Color getTextRegular() { return TEXT_REGULAR; }
@@ -232,8 +235,9 @@ public class ElementDarkTheme implements Theme {
     static void selfCheck() {
         ElementDarkTheme theme = new ElementDarkTheme();
 
-        // 主题名称
+        // 主题名称与深色标记
         assert "element-dark".equals(theme.getName()) : "theme name should be element-dark";
+        assert theme.isDark() : "dark theme should report isDark() == true";
 
         // 关键颜色 RGB 值
         assert theme.getPrimary().getRGB() == new Color(0x409EFF).getRGB() : "PRIMARY mismatch";
