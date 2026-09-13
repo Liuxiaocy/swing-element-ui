@@ -26,6 +26,10 @@ echo [ 2/73] Checking AnimationClock...
 "%JRUN%" -ea -cp out org.swelement.core.AnimationClock || set /a FAILED+=1
 set /a TOTAL+=1
 
+echo [ 3/76] Checking ElementDarkTheme...
+"%JRUN%" -ea -cp out org.swelement.core.theme.ElementDarkTheme || set /a FAILED+=1
+set /a TOTAL+=1
+
 echo [ 3/73] Checking PopupShadow...
 "%JRUN%" -ea -cp out org.swelement.core.PopupShadow || set /a FAILED+=1
 set /a TOTAL+=1

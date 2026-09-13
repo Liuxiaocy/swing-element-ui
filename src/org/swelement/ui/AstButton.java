@@ -828,6 +828,22 @@ public class AstButton extends AstInteractiveComponent {
         assertContrast(new Color(0x606266), new Color(0xF5F7FA), "disabled on gray");
         assertContrast(new Color(0x606266), Color.WHITE, "disabled on white");
 
+        // 双主题护栏复验：切到 element-dark 复验零漂移护栏（默认 hover/press 公式在 dark 上不覆写、
+        // 逐位一致），再切回原主题恢复现场（主题切换自检详见 ThemeManager.selfCheck）
+        String savedThemeName = theme().getName();
+        try {
+            org.swelement.core.theme.ThemeManager.setCurrent("element-dark");
+            assert "element-dark".equals(theme().getName()) : "should switch to element-dark";
+            assert hoverBg(PRIMARY).equals(ElementTheme.lighten(baseBg(PRIMARY), 0.2f)) : "dark 下 hoverBg 公式漂移";
+            assert hoverBg(PRIMARY).equals(theme().hoverSurface(baseBg(PRIMARY))) : "dark 下 hoverSurface 漂移";
+            assert activeBg(PRIMARY).equals(ElementTheme.darken(baseBg(PRIMARY), 0.9f)) : "dark 下 activeBg 公式漂移";
+            assert activeBg(PRIMARY).equals(theme().pressSurface(baseBg(PRIMARY))) : "dark 下 pressSurface 漂移";
+            assert plainBg(PRIMARY).equals(ElementTheme.lighten(typeColor(PRIMARY), 0.9f)) : "dark 下 plainBg 公式漂移";
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedThemeName);
+        }
+        assert savedThemeName.equals(theme().getName()) : "selfCheck 应恢复原主题现场";
+
         // ActionListener test
         final boolean[] fired = {false};
         AstButton ab = new AstButton("动作");

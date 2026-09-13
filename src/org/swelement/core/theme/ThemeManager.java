@@ -153,13 +153,19 @@ public final class ThemeManager {
     /**
      * 确保默认主题已注册。
      * <p>
-     * 如果没有任何主题注册，则自动注册 ElementLightTheme 作为默认主题。
+     * 幂等注册 light + dark 两个内置主题（{@link ElementLightTheme} 与
+     * {@link ElementDarkTheme}）：缺失哪个就补注册哪个，已注册的不动，
+     * current 始终保持为第一个注册的主题（element-light）。
      * </p>
      */
-    /** Ensure default theme is registered. Registers ElementLightTheme if no themes exist yet. */
+    /** Ensure default themes are registered. Idempotently registers both built-in themes
+     *  (element-light + element-dark); missing ones are added, existing ones untouched. */
     public static void ensureDefaultTheme() {
-        if (themes.isEmpty()) {
+        if (!themes.containsKey("element-light")) {
             registerTheme(new ElementLightTheme());
+        }
+        if (!themes.containsKey("element-dark")) {
+            registerTheme(new ElementDarkTheme());
         }
     }
 
@@ -296,16 +302,33 @@ public final class ThemeManager {
             removeThemeChangeListener(badListener);
             removeThemeChangeListener(goodListener);
 
-            // 测试11: ensureDefaultTheme 注册默认主题
+            // 测试11: ensureDefaultTheme 幂等注册 light + dark 双主题
             themes.clear();
             current = null;
             ensureDefaultTheme();
             assert getCurrent() != null : "ensureDefaultTheme should register a theme";
-            assert "element-light".equals(getCurrent().getName()) : "default theme name should be element-light";
+            assert "element-light".equals(getCurrent().getName()) : "default current theme should be element-light";
+            assert themes.containsKey("element-light") : "element-light should be registered";
+            assert themes.containsKey("element-dark") : "element-dark should be registered";
+            assert themes.size() == 2 : "ensureDefaultTheme should register exactly light+dark";
             // 再次调用不重复注册
             int sizeBefore = themes.size();
             ensureDefaultTheme();
             assert themes.size() == sizeBefore : "ensureDefaultTheme should not register again";
+            // 部分缺失时只补注册缺失的那个（幂等语义）
+            themes.remove("element-dark");
+            current = themes.get("element-light");
+            ensureDefaultTheme();
+            assert themes.size() == 2 && themes.containsKey("element-dark")
+                    : "ensureDefaultTheme should re-register only the missing theme";
+            assert getCurrent() == themes.get("element-light")
+                    : "ensureDefaultTheme must not change current when light exists";
+
+            // 测试12: 双主题 setCurrent 往返
+            setCurrent("element-dark");
+            assert "element-dark".equals(getCurrent().getName()) : "should switch to element-dark";
+            setCurrent("element-light");
+            assert "element-light".equals(getCurrent().getName()) : "should switch back to element-light";
 
             System.out.println("ThemeManager self-check OK");
         } finally {
