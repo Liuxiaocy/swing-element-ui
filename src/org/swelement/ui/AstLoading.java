@@ -58,12 +58,12 @@ public class AstLoading extends AstAbstractComponent {
     private final Animator spinLoop;
     /** 当前旋转角度（弧度，0..2π）。 */
     private float angle;  // radians
-    /** 旋转定时器间隔（ms），约 33fps。 */
-    private static final int SPIN_INTERVAL = 30;  // ~33 fps
-    /** 旋转速度（弧度/tick），约 2 圈/秒。 */
-    private static final float SPIN_SPEED = 0.42f; // radians / tick → ~2 spins/sec
-    /** 旋转周期（ms）= SPIN_INTERVAL × (2π / SPIN_SPEED)：与旧 30ms×0.42rad/tick 转速逐毫秒一致。 */
-    private static final int SPIN_CYCLE_MS = Math.round(2f * (float) Math.PI / SPIN_SPEED * SPIN_INTERVAL);
+    /**
+     * 旋转周期（ms/圈）：Element UI 常规节奏约 1s 一圈。
+     * Bug 10：旧实现 449ms/圈（30ms tick × 0.42 rad/tick ≈ 2 圈/秒），用户长期反馈过快，
+     * Phase D 迁移 Animator.goLoop 时逐毫秒保留了旧速——本修复只改传入周期参数，不动 Animator。
+     */
+    private static final int SPIN_CYCLE_MS = 1000;
 
     /** 当前是否处于显示（加载中）状态。 */
     private boolean visible = false;
@@ -711,10 +711,8 @@ public class AstLoading extends AstAbstractComponent {
         assert checks[4] : "fs target should be null";
         assert checks[5] : "fs initial text should be empty";
 
-        // 特征断言：spin 周期与旧 Timer 转速逐毫秒一致（30ms tick × 0.42 rad/tick → 449ms/圈）
-        assert SPIN_CYCLE_MS == Math.round(2f * (float) Math.PI / 0.42f * 30)
-            : "spin 周期须等于旧 SPIN_INTERVAL×(2π/SPIN_SPEED), got " + SPIN_CYCLE_MS;
-        assert SPIN_CYCLE_MS == 449 : "spin 周期应为 449ms, got " + SPIN_CYCLE_MS;
+        // 特征断言：旋转周期 ~1000ms/圈（Bug 10：旧 449ms/圈用户反馈过快，调整为 Element UI 常规节奏）
+        assert SPIN_CYCLE_MS == 1000 : "spin 周期应为 1000ms, got " + SPIN_CYCLE_MS;
         System.out.println("AstLoading self-check OK");
     }
     /**
