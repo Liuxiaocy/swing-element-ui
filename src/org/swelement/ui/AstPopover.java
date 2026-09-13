@@ -223,13 +223,18 @@ public class AstPopover extends AstAbstractComponent {
     /**
      * 更新弹出卡片的显示内容。
      * <p>重建 CardPanel（标题栏 + 分隔线 + body 区域）并设置到 popup 中。</p>
+     * <p>
+     * <b>注意</b>：不得对 popup 调 {@code setPreferredSize(card 首选尺寸)} ——
+     * {@link AnimatedPopup#show} 把弹层首选尺寸当作含 2×阴影外扩（8px）的总 bounds 使用，
+     * 显式设置会把卡片每边压缩 8px（实测 body 高 18px 被压成 2px，正文截断）。
+     * 弹层总尺寸由布局自动累加：卡片首选尺寸 + 2×阴影外扩。
+     * </p>
      */
     private void updatePopupContent() {
         Container cc = popup.getContent();
         cc.removeAll();
         CardPanel card = new CardPanel(title, body);
         cc.add(card, BorderLayout.CENTER);
-        popup.setPreferredSize(card.getPreferredSize());
     }
 
     /**
@@ -415,6 +420,20 @@ public class AstPopover extends AstAbstractComponent {
                     if (c instanceof AnimatedPopup) { found = (AnimatedPopup) c; break; }
                 }
                 assert found != null : "popup 已挂载到 layered pane";
+                // --- 回归：卡片按首选尺寸完整布局（阴影外扩不得压缩内容区，正文不截断）---
+                int shadowPad = AnimatedPopup.shadowPad();
+                Container cardShown = (Container) ((Container) found.getComponent(0)).getComponent(0);
+                Dimension cardPref = cardShown.getPreferredSize();
+                assert found.getWidth() == cardPref.width + 2 * shadowPad && found.getHeight() == cardPref.height + 2 * shadowPad
+                        : "弹层尺寸应为 卡片首选 + 2×阴影外扩，实际=" + found.getWidth() + "x" + found.getHeight()
+                          + " 期望=" + (cardPref.width + 2 * shadowPad) + "x" + (cardPref.height + 2 * shadowPad);
+                assert cardShown.getWidth() == cardPref.width && cardShown.getHeight() == cardPref.height
+                        : "卡片应按首选尺寸完整布局（正文不得被截断），实际=" + cardShown.getWidth() + "x" + cardShown.getHeight()
+                          + " 首选=" + cardPref.width + "x" + cardPref.height;
+                // bodyWrap padding 16（popover 内容与弹层边缘留白，Element Plus popover padding 12px 级别）
+                Insets bin = ((Container) cardShown.getComponent(1)).getInsets();
+                assert bin.top == 16 && bin.left == 16
+                        : "popover body 留白应为 16px，实际 top=" + bin.top + " left=" + bin.left;
                 // 卡片应含标题"提示标题"
                 boolean hasTitle = false;
                 if (found != null) {
