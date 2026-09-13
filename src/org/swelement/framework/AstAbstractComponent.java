@@ -7,6 +7,8 @@ import org.swelement.core.theme.ThemeManager;
 import javax.swing.JComponent;
 import java.awt.*;
 import java.awt.geom.RoundRectangle2D;
+import java.awt.Toolkit;
+import java.util.Map;
 
 /**
  * Swing Element UI 组件顶层基类。
@@ -93,6 +95,10 @@ public abstract class AstAbstractComponent extends JComponent
      *   <li>KEY_STROKE_CONTROL → VALUE_STROKE_PURE（描边精度控制）</li>
      * </ul>
      * <p>
+     * 文字抗锯齿优先级：若系统桌面提供了 {@code awt.font.desktophints}
+     * （如 Windows 的 LCD 亚像素渲染），则以系统提示覆盖上述灰度默认值；
+     * 桌面提示不可用（headless 等）时静默保持灰度 AA 默认值。
+     * <p>
      * 调用者使用完毕后必须调用 dispose() 释放资源。
      *
      * @param g 原始 Graphics 对象
@@ -103,6 +109,17 @@ public abstract class AstAbstractComponent extends JComponent
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+        // 系统桌面文字 AA（LCD 亚像素）优先——覆盖上面的灰度默认值；不可用环境静默回落
+        Object desktopHints = Toolkit.getDefaultToolkit().getDesktopProperty("awt.font.desktophints");
+        if (desktopHints instanceof Map) {
+            try {
+                @SuppressWarnings("unchecked")
+                Map<RenderingHints.Key, Object> hints = (Map<RenderingHints.Key, Object>) desktopHints;
+                g2.addRenderingHints(hints);
+            } catch (ClassCastException ignored) {
+                // 非 JDK 期望的 map 类型，保持默认
+            }
+        }
         return g2;
     }
 
@@ -375,5 +392,38 @@ public abstract class AstAbstractComponent extends JComponent
         System.out.println("AstAbstractComponent self-check OK");
     }
 
-    public static void main(String[] args) throws Exception { selfCheckRemoveNotify(); }
+    /**
+     * 自检：createGraphics 应用系统桌面文字 AA 提示（LCD 亚像素），无则回落灰度 AA。
+     */
+    static void selfCheckGraphics() {
+        AstInteractiveComponent comp = new AstInteractiveComponent() {
+            @Override protected void selfCheck() { }
+        };
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(10, 10, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        java.awt.Graphics2D g2 = comp.createGraphics(img.getGraphics());
+        try {
+            Object hints = java.awt.Toolkit.getDefaultToolkit().getDesktopProperty("awt.font.desktophints");
+            Object actual = g2.getRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING);
+            if (hints instanceof java.util.Map) {
+                @SuppressWarnings("unchecked")
+                java.util.Map<java.awt.RenderingHints.Key, Object> map = (java.util.Map<java.awt.RenderingHints.Key, Object>) hints;
+                Object expected = map.get(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING);
+                if (expected != null) {
+                    assert expected.equals(actual) : "desktophints 存在时文字 AA 应取系统值, expected=" + expected + " actual=" + actual;
+                } else {
+                    assert java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON.equals(actual) : "无 TEXT 键时回落 ON";
+                }
+            } else {
+                assert java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON.equals(actual) : "无 desktophints 时回落 ON";
+            }
+        } finally {
+            g2.dispose();
+        }
+        System.out.println("AstAbstractComponent graphics self-check OK");
+    }
+
+    public static void main(String[] args) throws Exception {
+        selfCheckGraphics();
+        selfCheckRemoveNotify();
+    }
 }
