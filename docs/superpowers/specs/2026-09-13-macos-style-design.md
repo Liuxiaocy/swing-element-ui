@@ -81,16 +81,29 @@ Skeleton 骨架屏、Result 结果页、Statistic 统计、Descriptions 描述�
 ### 不做（显式排除）
 Ribbon 全家桶（Office 式界面，工作量大且与 mac/Element 定位不符）、DocumentPane/DockablePane（IDE 式）、FileChooser/ColorChooser（JDK 自带可主题化后用）。
 
-## 5. 分批实施计划
+## 5. 表格组件重做（AstTable 2.0，用户专项）
+
+**痛点根源**（已勘察）：现 AstTable 为 1963 行纯手写实现（自制 AstTableModel/HeaderView/BodyView/FooterView + sort/filter/expand/summary），未基于 JTable——键盘导航、单元格编辑、列宽拖拽、无障碍、标准选择行为全部缺失或手感不对，且维护成本极高。
+
+**重做架构（四框架方式）**：**AstTable 2.0 = JTable 门面（composition）+ mac 绘制层**。
+- 内部持真实 `JTable` + `TableRowSorter`（排序/过滤）、`DefaultTableColumnModel`（列宽拖拽）、标准编辑器体系（单元格编辑免费获得）；
+- 公开 API 保持兼容（Column/setRows/setSort/setFilter/selection/expand/summary 等签名不变，语义映射到 JTable 体系；expand 行/summary 聚合行为自研保留）；
+- 绘制按 Radiance 分层：斑马纹/行 hover/选中高亮在表 UI 绘制层统一画，渲染器只画内容；mac 风格：无竖网格线、1px 水平分隔线（半透明）、行高 28、选中 = 全行 accent 淡底、圆角选区；
+- 表头自绘：macOS 风格表头（无边框、底部 1px 分隔、排序指示 chevron、可拖列宽）；
+- 键盘导航（方向键/Tab/Home/End/PgUp/PgDn）、Ctrl/Shift 多选、双击编辑、右键菜单钩子——JTable 原生提供。
+
+**分期**：作为独立 track 与 mac 主题批 2 并行（表格不依赖主题先行）；2.0 落地后旧实现删除。
+
+## 6. 分批实施计划
 
 | 批 | 内容 | 验收 |
 |---|---|---|
 | 批 1 | ElementMacTheme/Dark（色彩/形状/排版 token + isMacStyle）+ 注册 + Demo 切换 | 截图对比；BenchRunner theme.switch 首次出数 |
-| 批 2 | 核心组件 mac 化：Button/Input/Select/Dialog/Notification + MacTrafficLights + AstCloseButton mac 化 | 截图对比 + selfCheck |
+| 批 2 | 核心组件 mac 化：Button/Input/Select/Dialog/Notification + MacTrafficLights + AstCloseButton mac 化；AstTable 2.0（JTable 门面重做，独立 track 并行） | 截图对比 + selfCheck |
 | 批 3 | AstIcon SF Symbols 重绘 + 第一批新组件（交通灯外 5 项） | 截图 + selfCheck |
 | 批 4 | 第二批新组件 + 动效参数调优 + 全量组件截图验收 | 全量截图 + 76+ 自检 |
 
-## 6. 明确不做
+## 7. 明确不做
 - 字体嵌入（Inter/SF）：D2 已裁定排版优先。
 - Ribbon/DockablePane/DocumentPane/FileChooser：定位不符或可复用 JDK。
 - 涟漪效果：Material 语义，与 mac 语言不符（mac 用亮度/尺寸反馈）。
