@@ -33,6 +33,12 @@ public class AstTooltip {
     private static final HashMap<JComponent, Attached> attached = new HashMap<JComponent, Attached>();
     private static final IdentityHashMap<JComponent, MouseAdapter> mouseAdapters = new IdentityHashMap<JComponent, MouseAdapter>();
     private static final IdentityHashMap<JComponent, Timer> pendingTimers = new IdentityHashMap<JComponent, Timer>();
+    /**
+     * 气泡内边距：上下 6px / 左右 12px。
+     * 参照 Element Plus tooltip 的内容留白（6px 上下 / 8px 左右级别）：
+     * 文本不得贴气泡边（bug 回归：显示框与文本高度一样）。
+     */
+    private static final int PAD_X = 12, PAD_Y = 6;
     private static final AnimatedPopup sharedPopup;
     private static final AstAbstractComponent balloon;
     private static String currentText;
@@ -66,29 +72,29 @@ public class AstTooltip {
                     g2.setStroke(new BasicStroke(1f));
                     g2.draw(rect);
                 }
-                // Centered single-line text at x=12, y=height/2 baseline
+                // Centered single-line text at x=PAD_X, y=height/2 baseline
                 g2.setColor(fg);
                 g2.setFont(theme().getFontBase().deriveFont(14f));
                 FontMetrics fm = g2.getFontMetrics();
                 int baseY = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
                 String t = currentText == null ? "" : currentText;
-                if (fm.stringWidth(t) > getWidth() - 24) {
+                if (fm.stringWidth(t) > getWidth() - 2 * PAD_X) {
                     // ellipsize
                     String ellipsis = "\u2026";
                     int ellW = fm.stringWidth(ellipsis);
-                    while (t.length() > 0 && fm.stringWidth(t) + ellW > getWidth() - 24) {
+                    while (t.length() > 0 && fm.stringWidth(t) + ellW > getWidth() - 2 * PAD_X) {
                         t = t.substring(0, t.length() - 1);
                     }
                     t = t + ellipsis;
                 }
-                g2.drawString(t, 12, baseY);
+                g2.drawString(t, PAD_X, baseY);
                 g2.dispose();
             }
             @Override public Dimension getPreferredSize() {
                 Font f = theme().getFontBase().deriveFont(14f);
                 FontMetrics fm = getFontMetrics(f);
-                int w = 24 + fm.stringWidth(currentText == null ? "" : currentText);
-                int h = fm.getHeight() + 12;
+                int w = 2 * PAD_X + fm.stringWidth(currentText == null ? "" : currentText);
+                int h = fm.getHeight() + 2 * PAD_Y;
                 w = Math.min(320, Math.max(48, w));
                 return new Dimension(w, h);
             }
@@ -225,8 +231,14 @@ public class AstTooltip {
         currentInvoker = target;
         currentText = at.text;
         currentEffect = at.effect;
+        // 注意：不得对 sharedPopup 调 setPreferredSize(balloon 首选尺寸) ——
+        // AnimatedPopup.show 把弹层首选尺寸当作含 2×阴影外扩(8px)的总 bounds 使用，
+        // 显式设置会把 balloon 每边压缩 8px（实测文本高 18px 时 balloon 只剩 15px，
+        // 垂直留白 -3px，文本被裁、气泡框和文字一样高）。
+        // 正确做法：不设置，弹层总尺寸由布局自动累加
+        // （balloon 首选尺寸 fm.height+12 × 文本宽+24 + 2×阴影外扩），
+        // 气泡实际留白即 getPreferredSize 里的 6px 上下 / 12px 左右。
         balloon.setSize(balloon.getPreferredSize());
-        sharedPopup.setPreferredSize(balloon.getPreferredSize());
         sharedPopup.show(target, at.dir);
     }
 
@@ -285,11 +297,22 @@ public class AstTooltip {
         try {
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 JLayeredPane lp = jfHolder[0].getLayeredPane();
+                AnimatedPopup shown = null;
                 for (int i = 0; i < lp.getComponentCount(); i++) {
                     Component c = lp.getComponent(i);
-                    if (c instanceof AnimatedPopup) { foundHolder[0] = true; break; }
+                    if (c instanceof AnimatedPopup) { foundHolder[0] = true; shown = (AnimatedPopup) c; break; }
                 }
                 assert foundHolder[0] : "tooltip popup not added after 200ms delay";
+                // --- 回归：气泡留白不被阴影外扩吞掉（bug：显示框与文本高度一样）---
+                // 弹层总尺寸 = balloon 首选尺寸 + 2×阴影外扩；balloon 按首选尺寸完整布局，
+                // 内边距（上下 6 / 左右 12）原样保留。
+                int shadowPad = AnimatedPopup.shadowPad();
+                assert shown.getHeight() == balloon.getPreferredSize().height + 2 * shadowPad
+                        : "弹层高应为 balloon 首选高 + 2×阴影外扩，实际=" + shown.getHeight()
+                          + " 期望=" + (balloon.getPreferredSize().height + 2 * shadowPad);
+                assert balloon.getHeight() == balloon.getPreferredSize().height
+                        : "balloon 应按首选高完整布局（留白不得被压缩），实际=" + balloon.getHeight()
+                          + " 首选=" + balloon.getPreferredSize().height;
                 JButton b = btnHolder[0];
                 b.dispatchEvent(new MouseEvent(b, MouseEvent.MOUSE_EXITED, System.currentTimeMillis(), 0, 2, 2, 0, false));
                 AstTooltip.detach(b);
@@ -309,6 +332,29 @@ public class AstTooltip {
                 int lightPx = img.getRGB(10, Math.max(1, balloon.getHeight()/2));
                 int lightAlpha = (lightPx >>> 24) & 0xFF;
                 assert lightAlpha > 120 : "light balloon painted; alpha="+lightAlpha;
+
+                // --- 回归（像素级）：文本上下留白 ≈ PAD_Y(6px)，不得与气泡边齐平 ---
+                currentText = "Ag"; currentEffect = Effect.DARK;
+                Dimension bp = balloon.getPreferredSize();
+                balloon.setSize(bp);
+                java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(
+                        bp.width, bp.height, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                Graphics2D bg2 = bi.createGraphics();
+                try { balloon.paint(bg2); } finally { bg2.dispose(); }
+                int top = -1, bot = -1;
+                for (int y = 0; y < bp.height; y++) {
+                    boolean textRow = false;
+                    for (int x = 0; x < bp.width; x++) {
+                        int p = bi.getRGB(x, y);
+                        if (((p >> 16) & 0xFF) > 200 && ((p >> 8) & 0xFF) > 200 && (p & 0xFF) > 200) { textRow = true; break; }
+                    }
+                    if (textRow) { if (top < 0) top = y; bot = y; }
+                }
+                assert top >= PAD_Y - 1 && bp.height - 1 - bot >= PAD_Y - 1
+                        : "气泡文本上下留白应≈6px（bug 回归：显示框与文本高度一样）：top=" + top
+                          + " bottom=" + (bp.height - 1 - bot) + " h=" + bp.height;
+                currentText = "Hi tooltip!";
+
                 // 收尾：强制收起共享弹层（会停掉 openAnim/closeAnim 与待触发的 185ms 隐藏定时器）。
                 // 否则这些 Swing Timer 会让 AWT 事件线程一直存活（非 daemon），自检 JVM 无法退出，
                 // 在批量自检里表现为超时挂死（rc=124）。
