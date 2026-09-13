@@ -367,11 +367,13 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         if (rangeMode) {
             RangePanel rp = new RangePanel();
             cc.add(rp, BorderLayout.CENTER);
-            popup.setPreferredSize(new Dimension(CAL_W * 2 + 28, HEADER_H + WEEKDAY_H + CELL_H * 6 + 16 + 8));
+            // 弹层总尺寸 = 内容首选 + 2×shadowPad，由布局自动累加（AnimatedPopup 自带阴影外扩边框）。
+            // 禁止 popup.setPreferredSize(内容首选)：AnimatedPopup.show 把该值当作含 2×8px
+            // 阴影外扩的总 bounds，内容区被压缩 16px —— 单值模式日历右侧 8px 被裁掉
+            // （左边距 8px、右边贴边的不对称观感）；区间模式右面板折行到不可见第二行。
         } else {
             calendarPanel.updateView();
             cc.add(calendarPanel, BorderLayout.CENTER);
-            popup.setPreferredSize(new Dimension(CAL_W, HEADER_H + WEEKDAY_H + CELL_H * 6 + 16));
         }
         popup.show(this, AnimatedPopup.Direction.BELOW);
     }
@@ -759,9 +761,9 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             add(leftPanel);
             add(rightPanel);
         }
-        @Override public Dimension getPreferredSize() {
-            return new Dimension(CAL_W * 2 + 28, HEADER_H + WEEKDAY_H + CELL_H * 6 + 16 + 8);
-        }
+        /** 首选尺寸不手工指定：由 FlowLayout（左右两块日历面板并排）自动累加。
+         *  旧手算值（CAL_W×2+28 宽）小于布局实际需求（含 FlowLayout 自身 hgap/vgap 余量），
+         *  曾与阴影外扩压缩叠加导致右（结束）面板折行到不可见的第二行。 */
     }
 
     // --- Self-check ---
@@ -801,6 +803,16 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                     AnimatedPopup popup = null;
                     for (int i = 0; i < lp.getComponentCount(); i++) if (lp.getComponent(i) instanceof AnimatedPopup) { popup = (AnimatedPopup) lp.getComponent(i); break; }
                     assert popup != null : "popup found";
+                    // 回归断言（阴影外扩压缩）：弹层总尺寸 = 日历首选 + 2×阴影外扩，
+                    // 日历面板按完整首选宽布局 —— 修复前被压缩 16px，网格左侧 8px 留白、
+                    // 右侧 8px 被裁（左右边距不对称）
+                    int padDp = AnimatedPopup.shadowPad();
+                    assert popup.getWidth() == CAL_W + 2 * padDp
+                            : "弹层宽 = CAL_W + 2×阴影外扩, got " + popup.getWidth();
+                    assert popup.getHeight() == (HEADER_H + WEEKDAY_H + CELL_H * 6 + 16) + 2 * padDp
+                            : "弹层高 = 日历首选高 + 2×阴影外扩, got " + popup.getHeight();
+                    // 网格绘制区 x∈[8, 8+7×CELL_W]，左右留白各 8px 对称
+                    assert CAL_W - (8 + 7 * CELL_W) == 8 : "日历网格左右留白应对称（各 8px）";
                     Component calPanel = null;
                     for (int i = 0; i < popup.getComponentCount(); i++) {
                         Component c = popup.getComponent(i);
@@ -920,6 +932,35 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                         }
                     }
                     assert calCount == 2 : "区间弹层应含 2 个 CalendarPanel，实际=" + calCount;
+                    // 回归断言（阴影外扩压缩）：左右两块日历面板必须并排、完整落在
+                    // 弹层内容区（阴影 pad 内侧），且各占完整首选宽 —— 修复前右面板
+                    // 折行到不可见第二行，左面板右缘 8px 被裁
+                    java.util.List<Component> rangeCals = new java.util.ArrayList<Component>();
+                    java.util.Queue<Container> qc2 = new java.util.LinkedList<Container>(); qc2.add(popup3);
+                    while (!qc2.isEmpty()) {
+                        Container cur2 = qc2.poll();
+                        for (int i = 0; i < cur2.getComponentCount(); i++) {
+                            Component ch2 = cur2.getComponent(i);
+                            if (ch2 instanceof CalendarPanel) rangeCals.add(ch2);
+                            if (ch2 instanceof Container) qc2.add((Container) ch2);
+                        }
+                    }
+                    int padRg = AnimatedPopup.shadowPad();
+                    int rowYRg = -1;
+                    for (Component c : rangeCals) {
+                        Rectangle rb = javax.swing.SwingUtilities.convertRectangle(c.getParent(), c.getBounds(), popup3);
+                        assert rb.x >= padRg && rb.x + rb.width <= popup3.getWidth() - padRg
+                                : "区间面板必须完整落在内容区: x=" + rb.x + " w=" + rb.width + " popupW=" + popup3.getWidth();
+                        assert rb.y >= padRg && rb.y + rb.height <= popup3.getHeight() - padRg
+                                : "区间面板必须完整落在内容区(纵向): y=" + rb.y + " h=" + rb.height;
+                        assert c.getWidth() == CAL_W : "日历面板应占完整首选宽(含对称 8px 边距), got " + c.getWidth();
+                        if (rowYRg < 0) rowYRg = rb.y; else assert rb.y == rowYRg : "左右面板必须并排（不得折行）";
+                    }
+                    assert rangeCals.size() == 2 && javax.swing.SwingUtilities.convertRectangle(
+                            rangeCals.get(0).getParent(), rangeCals.get(0).getBounds(), popup3).x
+                            < javax.swing.SwingUtilities.convertRectangle(
+                            rangeCals.get(1).getParent(), rangeCals.get(1).getBounds(), popup3).x
+                            : "起始面板必须在左、结束面板在右";
                     // 离屏绘制左面板（含区间高亮），确认不抛异常且表头已绘制
                     rpp.leftPanel.setSize(CAL_W, HEADER_H + WEEKDAY_H + CELL_H * 6 + 16);
                     java.awt.image.BufferedImage img3 = new java.awt.image.BufferedImage(CAL_W, HEADER_H + WEEKDAY_H + CELL_H * 6 + 16, java.awt.image.BufferedImage.TYPE_INT_ARGB);
