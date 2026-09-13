@@ -7,6 +7,7 @@ import org.swelement.framework.AstInteractiveComponent;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.*;
+import java.awt.geom.RoundRectangle2D;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -16,6 +17,9 @@ import java.util.function.Consumer;
  * 树形控件 — Element UI Tree 的 Java 实现。
  * TreeNode 模型（带 children、expanded、selected），递归绘制；▶/▼ 展开图标。
  * 支持折叠/展开动画、节点选中、连接线、自定义图标回调。
+ * 可选复选模式（{@link #setCheckable(boolean)}，WebLaF TreeCheckingModel 语义）：
+ * 每行前三态复选框，勾父全选子、子全勾父自动勾、部分子勾 = 父半选；勾选状态
+ * 独立于节点数据模型（外部集合登记，不写 {@link TreeNode} 字段）。
  *
  * 用法：
  * <pre>{@code
@@ -127,6 +131,25 @@ public class AstTree extends AstInteractiveComponent {
 
     private int hoverIndex = -1;
 
+    // --- 复选模式（WebLaF TreeCheckingModel 语义，mac 批 4） ---
+    /** 复选框边长（px），与 AstTriStateCheckBox.BOX 一致 */
+    static final int CHECK_BOX = 16;
+    /** 复选框与展开图标 / 标签的间距（px） */
+    private static final int CHECK_GAP = 4;
+    /** 是否开启复选模式（默认关闭，关闭时行为与原版逐像素零变化） */
+    private boolean checkable = false;
+    /**
+     * 已勾选节点集合（IdentityHashSet 语义——TreeNode 未覆写 equals）。
+     * 独立于 TreeNode 数据模型：仅叶子/被显式勾选的子树成员在此登记，
+     * 父节点状态一律由子节点派生（见 {@link #checkStateOf}）。
+     */
+    private final java.util.HashSet<TreeNode> checkedNodes = new java.util.HashSet<TreeNode>();
+    /** 勾选变化监听器列表 */
+    private final List<Consumer<TreeNode>> checkListeners = new ArrayList<Consumer<TreeNode>>();
+
+    /** 节点勾选三态：未选 / 半选（部分子节点勾选）/ 已选 */
+    enum CheckState { UNCHECKED, PARTIAL, CHECKED }
+
     // 行背景动画：当节点折叠/展开时，对应行的过渡 (高度从 0→1 或 1→0)
     // 实现简化：折叠时立即从扁平列表移除；展开时立即加入。用 alpha 过渡做平滑淡入淡出。
     private final java.util.IdentityHashMap<TreeNode, Float> rowAlpha = new java.util.IdentityHashMap<TreeNode, Float>();
@@ -172,6 +195,14 @@ public class AstTree extends AstInteractiveComponent {
                 FlatRow row = flatRows.get(idx);
                 int expX = LEFT_PAD + row.depth * INDENT;
                 int expW = EXPANDER_W;
+                // 复选模式：复选框命中优先于展开/选中（仅 checkable 开启时，关闭零变化）
+                if (checkable) {
+                    int cbX = checkboxX(row.depth);
+                    if (p.x >= cbX && p.x <= cbX + CHECK_BOX) {
+                        toggleCheck(row.node);
+                        return;
+                    }
+                }
                 boolean clickedExpander = row.node.hasChildren()
                     && p.x >= expX && p.x <= expX + expW;
                 if (clickedExpander) {
@@ -305,6 +336,141 @@ public class AstTree extends AstInteractiveComponent {
         return found[0];
     }
 
+    // --- 复选模式 API（WebLaF TreeCheckingModel 语义） ---
+
+    /**
+     * 开启/关闭复选模式。开启后每行节点前绘制三态复选框，点击切换勾选并按
+     * TreeCheckingModel 语义父子传播：勾父全选子、子全勾父自动勾、部分子勾 = 父半选。
+     * 勾选状态独立于节点数据模型（外部集合登记，不写 {@link TreeNode} 字段）。
+     *
+     * @param b true 开启复选模式；false 关闭（行为与未开启时完全一致）
+     */
+    public void setCheckable(boolean b) {
+        this.checkable = b;
+        repaint();
+    }
+
+    /**
+     * 是否处于复选模式。
+     *
+     * @return 复选模式开启返回 true
+     */
+    public boolean isCheckable() { return checkable; }
+
+    /**
+     * 添加勾选变化监听器。用户点击复选框或编程式设置勾选后回调，
+     * 参数为触发本次变化的节点。
+     *
+     * @param l 监听器回调，不能为 null
+     * @throws IllegalArgumentException 如果 l 为 null
+     */
+    public void addCheckListener(Consumer<TreeNode> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        checkListeners.add(l);
+    }
+
+    /**
+     * 移除勾选变化监听器。
+     *
+     * @param l 要移除的监听器
+     */
+    public void removeCheckListener(Consumer<TreeNode> l) {
+        checkListeners.remove(l);
+    }
+
+    /**
+     * 返回当前处于「已勾选」状态的可见行号（半选父节点不计入）。
+     * 复选模式未开启时恒返回空数组。
+     *
+     * @return 已勾选行号数组（按行序升序）
+     */
+    public int[] getCheckedRows() {
+        if (!checkable) return new int[0];
+        List<Integer> rows = new ArrayList<Integer>();
+        for (int i = 0; i < flatRows.size(); i++) {
+            if (checkStateOf(flatRows.get(i).node) == CheckState.CHECKED) rows.add(i);
+        }
+        int[] out = new int[rows.size()];
+        for (int i = 0; i < out.length; i++) out[i] = rows.get(i);
+        return out;
+    }
+
+    /**
+     * 批量设置已勾选行（替换语义：先清空全部勾选，再勾选指定行及其全部后代）。
+     * 勾选完成后触发一次勾选变化监听（首个被勾选行对应节点；空数组不触发）。
+     *
+     * @param rows 行号数组，不能为 null，行号须在可见行范围内
+     * @throws IllegalArgumentException 如果 rows 为 null 或行号越界
+     */
+    public void setCheckedRows(int[] rows) {
+        if (rows == null) throw new IllegalArgumentException("rows must not be null");
+        for (int r : rows) {
+            if (r < 0 || r >= flatRows.size()) throw new IllegalArgumentException("row out of range: " + r);
+        }
+        checkedNodes.clear();
+        TreeNode first = null;
+        for (int r : rows) {
+            TreeNode n = flatRows.get(r).node;
+            if (first == null) first = n;
+            setSubtreeChecked(n, true);
+        }
+        if (first != null) fireCheckListeners(first);
+        repaint();
+    }
+
+    /**
+     * 设置单个节点的勾选状态（编程式入口，语义与点击复选框一致）：
+     * 勾选该节点及其全部后代；父节点状态由子节点派生自动更新。
+     * 触发一次勾选变化监听。
+     *
+     * @param n       目标节点，不能为 null
+     * @param checked true 勾选子树，false 取消勾选子树
+     * @throws IllegalArgumentException 如果 n 为 null
+     */
+    public void setNodeChecked(TreeNode n, boolean checked) {
+        if (n == null) throw new IllegalArgumentException("node must not be null");
+        setSubtreeChecked(n, checked);
+        fireCheckListeners(n);
+        repaint();
+    }
+
+    /**
+     * 派生节点勾选三态：叶子节点取登记集合；父节点由子节点派生——
+     * 全部子节点勾选 → CHECKED，部分勾选或存在半选子节点 → PARTIAL，否则 UNCHECKED。
+     *
+     * @param n 目标节点
+     * @return 三态结果，不为 null
+     */
+    CheckState checkStateOf(TreeNode n) {
+        if (!n.hasChildren()) return checkedNodes.contains(n) ? CheckState.CHECKED : CheckState.UNCHECKED;
+        boolean any = false, all = true;
+        for (TreeNode c : n.getChildren()) {
+            CheckState s = checkStateOf(c);
+            if (s == CheckState.PARTIAL) return CheckState.PARTIAL;
+            if (s == CheckState.CHECKED) any = true;
+            else all = false;
+        }
+        if (all) return CheckState.CHECKED;
+        return any ? CheckState.PARTIAL : CheckState.UNCHECKED;
+    }
+
+    /** 点击复选框切换：已选 → 取消子树；未选/半选 → 勾选子树。 */
+    private void toggleCheck(TreeNode n) {
+        setNodeChecked(n, checkStateOf(n) != CheckState.CHECKED);
+    }
+
+    /** 递归登记/清除节点及其全部后代的勾选状态。 */
+    private void setSubtreeChecked(TreeNode n, boolean checked) {
+        if (checked) checkedNodes.add(n);
+        else checkedNodes.remove(n);
+        for (TreeNode c : n.getChildren()) setSubtreeChecked(c, checked);
+    }
+
+    /** 通知全部勾选变化监听器。 */
+    private void fireCheckListeners(TreeNode n) {
+        for (Consumer<TreeNode> l : checkListeners) l.accept(n);
+    }
+
     /**
      * 计算组件的首选尺寸。
      * 高度基于可见行数（最多 12 行）和档位行高计算。
@@ -421,6 +587,11 @@ public class AstTree extends AstInteractiveComponent {
         g2.setFont(nodeFont);
         FontMetrics fm = g2.getFontMetrics();
         int labelX = expX + EXPANDER_W + 4;
+        // 复选模式：展开图标与标签之间绘制三态复选框
+        if (checkable) {
+            paintCheckBox(g2, row.node, checkboxX(depth), y + (rowH - CHECK_BOX) / 2);
+            labelX += CHECK_BOX + CHECK_GAP;
+        }
         int labelY = y + (rowH - fm.getHeight()) / 2 + fm.getAscent();
         String label = row.node.label;
         int maxW = w - labelX - 8;
@@ -431,6 +602,77 @@ public class AstTree extends AstInteractiveComponent {
             label = label + ell;
         }
         g2.drawString(label, labelX, labelY);
+    }
+
+    // --- 复选框绘制（三态，视觉规范对齐 AstTriStateCheckBox） ---
+
+    /** 指定深度行的复选框左缘 X 坐标（紧随展开图标，命中测试与绘制共用）。 */
+    private int checkboxX(int depth) {
+        return LEFT_PAD + depth * INDENT + EXPANDER_W + 2;
+    }
+
+    /**
+     * 计算勾选符号底色：从主题 primary 出发逐级加深（×0.9），直至白色符号对比度 ≥ 4.5:1
+     * （同 AstTriStateCheckBox.checkedFill，保证浅色主题上白对勾/白横线可达 WCAG AA）。
+     */
+    private Color checkedFill() {
+        Color c = theme().getPrimary();
+        int guard = 0;
+        while (contrastRatio(Color.WHITE, c) < 4.5f && guard++ < 12) {
+            c = new Color(Math.max(0, Math.round(c.getRed() * 0.9f)),
+                    Math.max(0, Math.round(c.getGreen() * 0.9f)),
+                    Math.max(0, Math.round(c.getBlue() * 0.9f)));
+        }
+        return c;
+    }
+
+    /**
+     * 绘制单行复选框：圆角方框 + 状态符号。
+     * 未选 = fillBlank 底 + borderBase 描边；半选 = 加深 primary 底 + 白色短横线；
+     * 已选 = 加深 primary 底 + 白色对勾；禁用态灰化不画符号。
+     *
+     * @param g2 图形上下文
+     * @param n  该行节点（状态由此派生）
+     * @param x  方框左缘 X
+     * @param y  方框上缘 Y
+     */
+    private void paintCheckBox(Graphics2D g2, TreeNode n, int x, int y) {
+        CheckState st = checkStateOf(n);
+        boolean enabled = isEnabled();
+        Color fill = checkedFill();
+        int arc = Math.max(4, theme().getRadiusSmall() * 2);
+        RoundRectangle2D box = new RoundRectangle2D.Float(x, y, CHECK_BOX, CHECK_BOX, arc, arc);
+        // 底色：启用按状态着色；禁用灰化
+        Color bg = enabled && st != CheckState.UNCHECKED ? fill : theme().getFillBlank();
+        if (!enabled) bg = theme().getFillBase();
+        g2.setColor(bg);
+        g2.fill(box);
+        // 符号：仅启用态绘制（禁用灰化不画符号，同 AstTriStateCheckBox）
+        if (enabled) {
+            g2.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g2.setColor(Color.WHITE);
+            if (st == CheckState.CHECKED) drawCheck(g2, x, y);
+            else if (st == CheckState.PARTIAL) drawDash(g2, x, y);
+        }
+        // 描边
+        Color border = enabled && st != CheckState.UNCHECKED ? fill : theme().getBorderBase();
+        g2.setColor(border);
+        g2.setStroke(new BasicStroke(1f));
+        g2.draw(box);
+    }
+
+    /** 画对勾（短臂折线，16px 盒内居中，同 AstTriStateCheckBox）。 */
+    private void drawCheck(Graphics2D g2, int x, int y) {
+        int[] px = { x + 4, x + 7, x + 12 };
+        int[] py = { y + 8, y + 11, y + 5 };
+        for (int i = 0; i < 2; i++) {
+            g2.drawLine(px[i], py[i], px[i + 1], py[i + 1]);
+        }
+    }
+
+    /** 画半选短横线：2px 高圆角条（macOS 混选样式，整数像素边界保证纯白核心）。 */
+    private void drawDash(Graphics2D g2, int x, int y) {
+        g2.fill(new RoundRectangle2D.Float(x + 4, y + CHECK_BOX / 2 - 1, CHECK_BOX - 8, 2, 2, 2));
     }
 
     // --- Flat rows (visible) ---
@@ -664,8 +906,179 @@ public class AstTree extends AstInteractiveComponent {
         try { t3.setSize(9); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "AstTree 非法档位应抛异常";
 
+        // ==================== 复选模式（mac 批 4） ====================
+        // 参数校验
+        threw = false;
+        try { new AstTree(new TreeNode("x")).addCheckListener(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "null check listener"; threw = false;
+        try { new AstTree(new TreeNode("x")).setNodeChecked(null, true); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "null setNodeChecked"; threw = false;
+        try { new AstTree(new TreeNode("x")).setCheckedRows(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "null setCheckedRows"; threw = false;
+        try { new AstTree(new TreeNode("x")).setCheckedRows(new int[]{3}); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setCheckedRows 越界应抛异常";
+
+        // 结构：R > CA(CA1,CA2) + CB(CB1)
+        TreeNode croot = new TreeNode("R");
+        TreeNode ca = new TreeNode("CA");
+        TreeNode ca1 = new TreeNode("CA1");
+        TreeNode ca2 = new TreeNode("CA2");
+        ca.addChild(ca1); ca.addChild(ca2);
+        TreeNode cb = new TreeNode("CB");
+        TreeNode cb1 = new TreeNode("CB1");
+        cb.addChild(cb1);
+        croot.addChild(ca); croot.addChild(cb);
+        AstTree ct = new AstTree(croot);
+        ct.expandAll();
+        // 可见行：R(0) CA(1) CA1(2) CA2(3) CB(4) CB1(5)
+        assert ct.flatRows.size() == 6 : "复选结构 flat=6; actual=" + ct.flatRows.size();
+
+        // 开关关闭：getCheckedRows 恒空、不污染数据模型、初始全空
+        assert !ct.isCheckable() : "默认不开复选";
+        assert ct.getCheckedRows().length == 0 : "未开启时 getCheckedRows 恒空";
+        assert ct.checkStateOf(croot) == AstTree.CheckState.UNCHECKED : "初始全未勾选";
+        assert !ca1.isSelected() && !ca.isSelected() : "勾选状态不写 TreeNode.selected";
+
+        // 开启 + setCheckedRows：勾父 → 子全勾（行 1 = CA）
+        ct.setCheckable(true);
+        assert ct.isCheckable() : "setCheckable(true) 生效";
+        ct.setCheckedRows(new int[]{1});
+        assert ct.checkStateOf(ca) == AstTree.CheckState.CHECKED : "勾父后 CA CHECKED";
+        assert ct.checkStateOf(ca1) == AstTree.CheckState.CHECKED : "勾父 → 子 CA1 全勾";
+        assert ct.checkStateOf(ca2) == AstTree.CheckState.CHECKED : "勾父 → 子 CA2 全勾";
+        assert ct.checkStateOf(croot) == AstTree.CheckState.PARTIAL : "CA 勾 CB 空 → R 半选";
+        assert ct.checkStateOf(cb) == AstTree.CheckState.UNCHECKED : "CB 未受影响";
+        int[] checked = ct.getCheckedRows();
+        assert checked.length == 3 : "getCheckedRows = CA/CA1/CA2 三行, got " + checked.length;
+        assert checked[0] == 1 && checked[1] == 2 && checked[2] == 3 : "getCheckedRows 行号 1/2/3";
+
+        // 子取消 → 父半选；全子取消 → 父空
+        ct.setNodeChecked(ca1, false);
+        assert ct.checkStateOf(ca1) == AstTree.CheckState.UNCHECKED : "CA1 已取消";
+        assert ct.checkStateOf(ca) == AstTree.CheckState.PARTIAL : "子取消 → CA 半选";
+        assert ct.checkStateOf(croot) == AstTree.CheckState.PARTIAL : "半选向上传播 → R 半选";
+        checked = ct.getCheckedRows();
+        assert checked.length == 1 && checked[0] == 3 : "仅 CA2 仍勾选（行 3）";
+        ct.setNodeChecked(ca2, false);
+        assert ct.checkStateOf(ca) == AstTree.CheckState.UNCHECKED : "全子取消 → CA 空";
+        assert ct.checkStateOf(croot) == AstTree.CheckState.UNCHECKED : "R 回到未选";
+
+        // 子全勾 → 父自动勾
+        ct.setNodeChecked(cb1, true);
+        assert ct.checkStateOf(cb) == AstTree.CheckState.CHECKED : "唯一子勾 → CB 自动勾";
+        ct.setNodeChecked(ca1, true);
+        ct.setNodeChecked(ca2, true);
+        assert ct.checkStateOf(ca) == AstTree.CheckState.CHECKED : "子全勾 → CA 自动勾";
+        assert ct.checkStateOf(croot) == AstTree.CheckState.CHECKED : "子全勾 → R 自动勾";
+        assert ct.getCheckedRows().length == 6 : "全树勾选 → 6 行";
+
+        // 半选父节点点击 → 全选子树；已选点击 → 全不选
+        ct.setNodeChecked(ca1, false);
+        assert ct.checkStateOf(ca) == AstTree.CheckState.PARTIAL : "CA 回到半选";
+        ct.toggleCheck(ca); // 包内可见，模拟复选框点击路径
+        assert ct.checkStateOf(ca1) == AstTree.CheckState.CHECKED : "半选点击 → 子全勾";
+        ct.toggleCheck(ca);
+        assert ct.checkStateOf(ca) == AstTree.CheckState.UNCHECKED : "已选点击 → 子全不选";
+
+        // setCheckedRows 替换语义：先清空再设置
+        ct.setCheckedRows(new int[]{5});
+        assert ct.checkStateOf(ca) == AstTree.CheckState.UNCHECKED : "替换语义：旧勾选被清";
+        assert ct.checkStateOf(cb1) == AstTree.CheckState.CHECKED : "行 5 = CB1 勾选";
+
+        // 监听器：用户/编程式勾选触发一次，参数为触发节点
+        final TreeNode[] checkFired = {null};
+        Consumer<TreeNode> cl = n -> checkFired[0] = n;
+        ct.addCheckListener(cl);
+        ct.setNodeChecked(ca1, true);
+        assert checkFired[0] == ca1 : "setNodeChecked 触发监听";
+        checkFired[0] = null;
+        ct.setCheckedRows(new int[]{0});
+        assert checkFired[0] == croot : "setCheckedRows 触发监听（首个节点）";
+        checkFired[0] = null;
+        ct.removeCheckListener(cl);
+        ct.setNodeChecked(ca2, true);
+        assert checkFired[0] == null : "removeCheckListener 后不再回调";
+
+        // 复选框点击（EDT + 真实窗口）：复选框命中切换、标签区仍走选中
+        final Throwable[] ckErr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            JFrame jf2 = new JFrame("Tree Check SC");
+            jf2.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+            jf2.setSize(400, 500);
+            try {
+                TreeNode cr = new TreeNode("r");
+                TreeNode px = new TreeNode("px");
+                px.addChild(new TreeNode("p1"));
+                px.addChild(new TreeNode("p2"));
+                cr.addChild(px);
+                cr.addChild(new TreeNode("q"));
+                AstTree t4 = new AstTree(cr);
+                t4.expandAll();
+                t4.setCheckable(true);
+                JPanel cp2 = (JPanel) jf2.getContentPane(); cp2.setLayout(new BorderLayout());
+                cp2.add(t4, BorderLayout.CENTER); jf2.pack();
+                // 复选模式下离屏渲染触发绘制路径（含复选框三态）
+                java.awt.image.BufferedImage img2 = new java.awt.image.BufferedImage(320, 200, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                Graphics2D gg2 = img2.createGraphics();
+                try { t4.paint(gg2); } finally { gg2.dispose(); }
+                // 行 1 = px；点复选框 → 勾选子树；标签区点击 → 选中（不触发勾选）
+                int rowY = 2 + 1 * t4.rowH + t4.rowH / 2;
+                int cbx = t4.checkboxX(1) + CHECK_BOX / 2;
+                t4.dispatchEvent(new MouseEvent(t4, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(), 0, cbx, rowY, 1, false));
+                assert t4.checkStateOf(px) == AstTree.CheckState.CHECKED : "复选框点击 → px 子树勾选";
+                assert !px.isSelected() : "复选框点击不改变行选中";
+                int lbx = t4.checkboxX(1) + CHECK_BOX + 8;
+                t4.dispatchEvent(new MouseEvent(t4, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(), 0, lbx, rowY, 1, false));
+                assert px.isSelected() : "标签区点击仍走行选中";
+                assert t4.checkStateOf(px) == AstTree.CheckState.CHECKED : "标签点击不影响勾选";
+            } finally {
+                jf2.dispose();
+            }
+        }}); } catch (Throwable t) { ckErr[0] = t; }
+        if (ckErr[0] != null) throw new RuntimeException(ckErr[0]);
+
+        // 开关关闭零变化：getCheckedRows 恒空、点击行为回退为选中/展开、复选集合不再外显
+        ct.setCheckable(false);
+        assert !ct.isCheckable() : "setCheckable(false) 生效";
+        assert ct.getCheckedRows().length == 0 : "关闭后 getCheckedRows 恒空";
+        ct.collapseAll(); ct.expandAll();
+        assert ct.flatRows.size() == 6 : "关闭复选后展开行为零变化";
+        ct.selectNode(ca1);
+        assert ca1.isSelected() && ct.getSelectedNode() == ca1 : "关闭复选后选中行为零变化";
+        // 关闭态离屏渲染：无复选框符号（不出现勾选填充色）
+        AstTree ctPlain = new AstTree(croot);
+        ctPlain.setSize(320, 200);
+        java.awt.image.BufferedImage img3 = new java.awt.image.BufferedImage(320, 200, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D gg3 = img3.createGraphics();
+        try { ctPlain.paint(gg3); } finally { gg3.dispose(); }
+        assert countNear(img3, ctPlain.checkedFill(), 8) == 0 : "未开启复选不应出现勾选填充色";
+
+        // 对比度：白符号 vs 加深 primary 底（三态复选框同规范）+ element-mac 跨主题
+        assertContrast(Color.WHITE, ct.checkedFill(), "AstTree 复选白符号 vs 勾选底");
+        String savedTreeTheme = theme().getName();
+        try {
+            org.swelement.core.theme.ThemeManager.setCurrent("element-mac");
+            assertContrast(Color.WHITE, ct.checkedFill(), "AstTree 复选白符号 vs 勾选底 (element-mac)");
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedTreeTheme);
+        }
+
         assertKeyboardAccessible(this, "AstTree");
         System.out.println("AstTree self-check OK");
+    }
+
+    /** 统计与目标色接近（通道容差内）且不透明像素数（自检辅助，同 AstTriStateCheckBox）。 */
+    private static int countNear(java.awt.image.BufferedImage img, Color c, int tol) {
+        int n = 0;
+        for (int y = 0; y < img.getHeight(); y++)
+            for (int x = 0; x < img.getWidth(); x++) {
+                int px = img.getRGB(x, y);
+                if (((px >>> 24) & 0xFF) < 200) continue;
+                int r = (px >> 16) & 0xFF, g = (px >> 8) & 0xFF, b = px & 0xFF;
+                if (Math.abs(r - c.getRed()) <= tol && Math.abs(g - c.getGreen()) <= tol
+                        && Math.abs(b - c.getBlue()) <= tol) n++;
+            }
+        return n;
     }
 
     public static void main(String[] args) {
