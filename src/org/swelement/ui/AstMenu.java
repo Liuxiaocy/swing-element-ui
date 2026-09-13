@@ -22,8 +22,11 @@ import java.util.List;
  *   <li>{@link #MODE_VERTICAL} — 竖向侧栏，带子菜单的父项<strong>内联手风琴</strong>展开</li>
  * </ul>
  *
- * <p>竖向模式为内联手风琴：带子菜单的父项点一下就地展开子项（内嵌在菜单内部，高度随
- * 动画增长），再点一下收起；同一时刻只展开一项。横向顶栏保持弹层式子菜单。
+ * <p>竖向模式子菜单内联展开：带子菜单的父项点一下就地展开子项（内嵌在菜单内部，高度随
+ * 动画增长），再点一下收起。默认允许多个父项同时展开（与 Element Plus 的
+ * {@code unique-opened=false} 一致）；{@link #setUniqueOpen(boolean)} 设为 true
+ * 切换为手风琴语义——展开新项时自动收起已展开项，同一时刻只展开一项。
+ * 横向顶栏保持弹层式子菜单。
  *
  * <p>用法示例：
  * <pre>
@@ -101,8 +104,10 @@ public class AstMenu extends AstInteractiveComponent {
     private final AnimatedPopup subPopup = new AnimatedPopup();
     private final JPanel subList = new JPanel();
 
-    /** 竖向模式当前展开的父项索引（手风琴：同时只展开一项）；-1 = 全收起。 */
-    private int expanded = -1;
+    /** 竖向模式当前展开的父项索引集合（默认多开，可同时含多项）；空 = 全收起。 */
+    private final java.util.Set<Integer> expandedSet = new java.util.LinkedHashSet<Integer>();
+    /** 手风琴开关（Bug 9）：true = 同时只展开一项，展开新项自动收起旧项；false = 可多开。默认 false。 */
+    private boolean uniqueOpen = false;
     /** 上一次据其完成布局的竖向高度：用于在展开动画期间触发 revalidate。 */
     private float laidOutH = -1f;
     /** 上一次滑动指示条的目标位置：避免每帧重启动画。 */
@@ -226,7 +231,7 @@ public class AstMenu extends AstInteractiveComponent {
         this.active = parent;
         this.activeSub = sub;
         if (sub >= 0 && mode == MODE_VERTICAL && parent >= 0 && parent < entries.size()
-                && entries.get(parent).isSub() && expanded != parent) {
+                && entries.get(parent).isSub() && !expandedSet.contains(parent)) {
             setExpanded(parent);
         }
         slideIndicator();
@@ -250,9 +255,36 @@ public class AstMenu extends AstInteractiveComponent {
     /**
      * 获取竖向模式当前展开的父项索引。
      *
-     * @return 展开索引，-1 表示全部收起
+     * @return 首个展开项索引（多开时仅返回第一个）；全收起返回 -1
      */
-    public int getExpandedIndex() { return expanded; }
+    public int getExpandedIndex() {
+        return expandedSet.isEmpty() ? -1 : expandedSet.iterator().next();
+    }
+
+    /**
+     * 获取竖向模式当前展开的全部父项索引（多开时可含多项）。
+     *
+     * @return 展开索引快照集合（副本），全收起为空集合
+     */
+    public java.util.Set<Integer> getExpandedIndexes() {
+        return new java.util.LinkedHashSet<Integer>(expandedSet);
+    }
+
+    /**
+     * 设置手风琴开关（Bug 9，对齐 Element Plus {@code unique-opened}）。
+     * <p>true = 同一时刻只展开一项，展开新项时自动收起已展开项；
+     * false（默认）= 不同父项可同时展开。
+     *
+     * @param b true 启用手风琴互斥，false 允许多开
+     */
+    public void setUniqueOpen(boolean b) { uniqueOpen = b; }
+
+    /**
+     * 查询手风琴开关状态。
+     *
+     * @return true 表示同时只展开一项；false 表示可多开（默认）
+     */
+    public boolean isUniqueOpen() { return uniqueOpen; }
 
     /**
      * 判断指定父项是否处于展开态（进度 &gt; 0.5 视为展开）。
@@ -263,11 +295,13 @@ public class AstMenu extends AstInteractiveComponent {
     public boolean isExpanded(int index) {
         if (mode != MODE_VERTICAL) return false;
         if (index < 0 || index >= entries.size() || !entries.get(index).isSub()) return false;
-        return expanded == index || anim.getProgress("expand_" + index) > 0.5f;
+        return expandedSet.contains(index) || anim.getProgress("expand_" + index) > 0.5f;
     }
 
     /**
-     * 展开指定父项（{@code index < 0} 表示全部收起）。手风琴：展开新项时自动收起旧项。
+     * 展开指定父项（{@code index < 0} 表示全部收起）。
+     * {@code uniqueOpen == true}（手风琴）时展开新项自动收起旧项；
+     * 默认多开模式下其他已展开项保持不变。
      * 横向模式下本方法无效果（横向子菜单走弹层）。
      *
      * @param index 要展开的父项索引，-1 表示全部收起
@@ -275,23 +309,43 @@ public class AstMenu extends AstInteractiveComponent {
     public void setExpanded(int index) {
         if (mode != MODE_VERTICAL) return;
         if (index >= 0 && (index >= entries.size() || !entries.get(index).isSub())) return;
-        if (index >= 0 && index == expanded) return;
-        if (expanded >= 0) anim.goTo("expand_" + expanded, 0f);
-        expanded = index;
-        if (expanded >= 0) anim.goTo("expand_" + expanded, 1f);
+        if (index >= 0 && expandedSet.contains(index)) return;
+        if (uniqueOpen) {
+            for (int old : new java.util.ArrayList<Integer>(expandedSet)) {
+                anim.goTo("expand_" + old, 0f);
+            }
+            expandedSet.clear();
+        } else if (index < 0) {
+            for (int old : new java.util.ArrayList<Integer>(expandedSet)) {
+                anim.goTo("expand_" + old, 0f);
+            }
+            expandedSet.clear();
+        }
+        if (index >= 0) {
+            expandedSet.add(index);
+            anim.goTo("expand_" + index, 1f);
+        }
         slideIndicator();
         repaint();
     }
 
     /**
      * 切换父项展开态（仅竖向 + 该项确有子菜单时有效）。
+     * 多开模式下再点已展开项只收起该项本身，不影响其他展开项。
      *
      * @param index 父项索引
      */
     public void toggleExpanded(int index) {
         if (mode != MODE_VERTICAL) return;
         if (index < 0 || index >= entries.size() || !entries.get(index).isSub()) return;
-        setExpanded(expanded == index ? -1 : index);
+        if (expandedSet.contains(index)) {
+            expandedSet.remove(index);
+            anim.goTo("expand_" + index, 0f);
+            slideIndicator();
+            repaint();
+        } else {
+            setExpanded(index);
+        }
     }
 
     /** 方向键在**可见行**（父项 + 已展开的子项）间移动 active（clamp，不回绕）。包内可见，供 selfCheck 行为断言。 */
@@ -319,7 +373,7 @@ public class AstMenu extends AstInteractiveComponent {
         List<int[]> rows = new ArrayList<>();
         for (int i = 0; i < entries.size(); i++) {
             rows.add(new int[]{i, -1});
-            if (mode == MODE_VERTICAL && i == expanded && entries.get(i).isSub()) {
+            if (mode == MODE_VERTICAL && expandedSet.contains(i) && entries.get(i).isSub()) {
                 for (int s = 0; s < entries.get(i).subLabels.length; s++) rows.add(new int[]{i, s});
             }
         }
@@ -335,7 +389,7 @@ public class AstMenu extends AstInteractiveComponent {
     public void setMode(int m) {
         if (m != MODE_HORIZONTAL && m != MODE_VERTICAL) throw new IllegalArgumentException("invalid mode: " + m);
         this.mode = m;
-        if (m != MODE_VERTICAL) { expanded = -1; activeSub = -1; }
+        if (m != MODE_VERTICAL) { expandedSet.clear(); activeSub = -1; }
         recomputePreferredSize();
         repaint();
     }
@@ -784,22 +838,48 @@ public class AstMenu extends AstInteractiveComponent {
         am.toggleExpanded(0);
         assert am.getExpandedIndex() == 1 : "普通项不参与展开, expanded=" + am.getExpandedIndex();
 
-        // 手风琴：展开另一项 → 前一项收起（只算当前展开项的高度）
+        // 多开（Bug 9，默认 uniqueOpen=false）：展开另一项 → 前一项保持展开
         am.addSubMenu("帮助", new String[]{"关于"}, new Runnable[]{null});
         am.toggleExpanded(3);
-        assert am.getExpandedIndex() == 3 : "手风琴切到 3, got " + am.getExpandedIndex();
-        // 等动画真正跑完再量高度：手动 setProgress 会把「旧项是否真的被收起」也一起抹掉
         try { Thread.sleep(EXPAND_MS + 150); } catch (InterruptedException ignore) {}
         am.anim.stopAll();
         float p1 = am.anim.getProgress("expand_1");
-        assert p1 < 0.01f : "手风琴：切换后前一项必须收起, expand_1=" + p1;
+        assert p1 > 0.99f : "多开：前一项必须保持展开, expand_1=" + p1;
+        assert am.isExpanded(1) && am.isExpanded(3) : "多开：不同父项应可同时展开";
         int h3 = am.getPreferredSize().height;
-        assert h3 == 4 * ROW_H + SUB_ROW_H : "只累计展开的那一项, got " + h3;
+        assert h3 == 4 * ROW_H + 4 * SUB_ROW_H
+                : "多开高度应累计所有展开项, got " + h3 + "（期望 " + (4 * ROW_H + 4 * SUB_ROW_H) + "）";
+        // 再点已展开项：只收起该项本身，不影响其他展开项
+        am.toggleExpanded(3);
+        am.anim.stopAll();
+        am.anim.setProgress("expand_3", 0f);
+        assert !am.isExpanded(3) && am.isExpanded(1) : "再点已展开项只收起该项本身";
         // 展开态离屏绘制不抛异常
+        h3 = am.getPreferredSize().height;
         am.setSize(DEFAULT_SIDEBAR_W, h3);
         java.awt.image.BufferedImage aimg = new java.awt.image.BufferedImage(DEFAULT_SIDEBAR_W, h3, java.awt.image.BufferedImage.TYPE_INT_ARGB);
         Graphics2D ag = aimg.createGraphics();
         try { am.paint(ag); } finally { ag.dispose(); }
+
+        // 手风琴（setUniqueOpen(true)，对齐 Element Plus unique-opened）：展开新项 → 旧项自动收起
+        AstMenu um = new AstMenu();
+        um.setMode(AstMenu.MODE_VERTICAL);
+        um.addSubMenu("系统", new String[]{"权限"}, new Runnable[]{null});
+        um.addSubMenu("帮助", new String[]{"关于"}, new Runnable[]{null});
+        um.setUniqueOpen(true);
+        assert um.isUniqueOpen() : "isUniqueOpen 应回读 true";
+        um.toggleExpanded(0);
+        um.anim.stopAll();
+        um.anim.setProgress("expand_0", 1f);
+        um.toggleExpanded(1);
+        try { Thread.sleep(EXPAND_MS + 150); } catch (InterruptedException ignore) {}
+        um.anim.stopAll();
+        assert um.isExpanded(1) : "手风琴：新项应展开";
+        assert !um.isExpanded(0) : "手风琴：前一项应自动收起";
+        assert um.getExpandedIndex() == 1 : "手风琴：唯一展开项应为 1";
+        int uh = um.getPreferredSize().height;
+        assert uh == 2 * ROW_H + SUB_ROW_H : "手风琴高度只累计一项, got " + uh;
+        um.anim.stopAll();
 
         // 点击子项：触发其 action，并记录 activeSub（"一眼看出选的是哪个"）
         final boolean[] subClicked = {false};
