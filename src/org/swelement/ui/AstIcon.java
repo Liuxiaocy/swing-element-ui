@@ -28,7 +28,9 @@ import java.awt.geom.*;
  * PHONE, CAMERA, COLLECTION, UPLOAD, DOWNLOAD, LOCK, UNLOCK, SORT, FILTER_FILLED,
  * FULL_SCREEN, COPY, SHARE, PRINT, CIRCLE_CHECK, CIRCLE_CLOSE, CIRCLE_WARNING,
  * CIRCLE_INFO, QUESTION, LOADING, CARET_UP/DOWN/LEFT/RIGHT, DELETE_FILLED。
- * stroke 线宽随 size 缩放，端点圆角；LOADING 可配合 spin 相位旋转。
+ * SF Symbols 风格线条语言：笔画宽统一 max(1.2, s×0.075) 随 size 缩放，
+ * 圆头线帽（CAP_ROUND）+ 圆角连接（JOIN_ROUND），直角/尖角转折用 arc/quad 曲线圆角化；
+ * LOADING 可配合 spin 相位旋转。
  */
 public class AstIcon extends AstDisplayComponent implements Icon {
     // --- Icon type enum (新增 API；序号即旧 int 常量值) ---
@@ -508,56 +510,65 @@ public class AstIcon extends AstDisplayComponent implements Icon {
 
     // ============ 原有 20 图标 ============
 
-    private static void stroke(Graphics2D g2, float w) {
-        g2.setStroke(new BasicStroke(w, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+    /**
+     * SF Symbols 风格统一笔画宽度：随图标尺寸 s 缩放（s×0.075），下限 1.2px。
+     *
+     * @param s 图标边长
+     * @return 笔画宽度（px）
+     */
+    private static float strokeW(float s) {
+        return Math.max(1.2f, s * 0.075f);
+    }
+
+    /** 统一画笔：{@link #strokeW} 宽度 + 圆头线帽 + 圆角连接（SF 风格核心参数）。 */
+    private static void stroke(Graphics2D g2, float s) {
+        g2.setStroke(new BasicStroke(strokeW(s), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
     }
 
     private static void drawCheck(Graphics2D g2, float s) {
-        stroke(g2, s * 0.125f);
+        stroke(g2, s);
         Path2D p = new Path2D.Float();
-        p.moveTo(s * 0.18f, s * 0.5f);
-        p.lineTo(s * 0.42f, s * 0.74f);
+        p.moveTo(s * 0.18f, s * 0.52f);
+        p.lineTo(s * 0.40f, s * 0.72f);
+        // 勾的拐点用二次曲线圆角化（SF 风格）
+        p.quadTo(s * 0.44f, s * 0.76f, s * 0.48f, s * 0.72f);
         p.lineTo(s * 0.82f, s * 0.26f);
         g2.draw(p);
     }
 
     private static void drawClose(Graphics2D g2, float s) {
-        stroke(g2, s * 0.125f);
+        stroke(g2, s);
         float m = s * 0.25f, mx = s * 0.75f;
         g2.draw(new Line2D.Float(m, m, mx, mx));
         g2.draw(new Line2D.Float(m, mx, mx, m));
     }
 
     private static void drawArrow(Graphics2D g2, float s, int dir) {
-        stroke(g2, s * 0.1f);
+        stroke(g2, s);
         Path2D p = new Path2D.Float();
-        // dir: 0=up,1=down,2=left,3=right
-        float cx = s * 0.5f;
+        // dir: 0=up,1=down,2=left,3=right（连续折线绘制，JOIN_ROUND 圆化箭头尖角）
+        float cx = cx(s);
         if (dir == 0) {
-            p.moveTo(cx, s * 0.2f);
-            p.lineTo(s * 0.2f, s * 0.55f);
-            p.moveTo(cx, s * 0.2f);
+            p.moveTo(s * 0.2f, s * 0.55f);
+            p.lineTo(cx, s * 0.2f);
             p.lineTo(s * 0.8f, s * 0.55f);
             g2.draw(p);
             g2.draw(new Line2D.Float(cx, s * 0.2f, cx, s * 0.8f));
         } else if (dir == 1) {
-            p.moveTo(cx, s * 0.8f);
-            p.lineTo(s * 0.2f, s * 0.45f);
-            p.moveTo(cx, s * 0.8f);
+            p.moveTo(s * 0.2f, s * 0.45f);
+            p.lineTo(cx, s * 0.8f);
             p.lineTo(s * 0.8f, s * 0.45f);
             g2.draw(p);
             g2.draw(new Line2D.Float(cx, s * 0.2f, cx, s * 0.8f));
         } else if (dir == 2) {
-            p.moveTo(s * 0.2f, cx);
-            p.lineTo(s * 0.55f, s * 0.2f);
-            p.moveTo(s * 0.2f, cx);
+            p.moveTo(s * 0.55f, s * 0.2f);
+            p.lineTo(s * 0.2f, cx);
             p.lineTo(s * 0.55f, s * 0.8f);
             g2.draw(p);
             g2.draw(new Line2D.Float(s * 0.2f, cx, s * 0.8f, cx));
         } else {
-            p.moveTo(s * 0.8f, cx);
-            p.lineTo(s * 0.45f, s * 0.2f);
-            p.moveTo(s * 0.8f, cx);
+            p.moveTo(s * 0.45f, s * 0.2f);
+            p.lineTo(s * 0.8f, cx);
             p.lineTo(s * 0.45f, s * 0.8f);
             g2.draw(p);
             g2.draw(new Line2D.Float(s * 0.2f, cx, s * 0.8f, cx));
@@ -565,7 +576,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     }
 
     private static void drawPlusMinus(Graphics2D g2, float s, boolean plus) {
-        stroke(g2, s * 0.1f);
+        stroke(g2, s);
         float m = s * 0.2f, mx = s * 0.8f, cy = s * 0.5f;
         g2.draw(new Line2D.Float(m, cy, mx, cy));
         if (plus) g2.draw(new Line2D.Float(cx(s), m, cx(s), mx));
@@ -575,8 +586,44 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         return s * 0.5f;
     }
 
+    /**
+     * 多边形顶点圆角化（SF 风格转折圆角）：每个顶点沿两边各收缩 {@code cut} 像素，
+     * 再用二次曲线过原顶点连接，把直角/尖角转折变为圆角。
+     *
+     * @param s   图标边长（坐标为 0..1 归一化值 ×s）
+     * @param cut 圆角收缩量（px）
+     * @param xy  归一化顶点序列 x1,y1,x2,y2,...
+     * @return 圆角化后的闭合路径
+     */
+    private static Path2D rounded(float s, float cut, float... xy) {
+        float[] abs = new float[xy.length];
+        for (int i = 0; i < xy.length; i++) abs[i] = xy[i] * s;
+        return roundedAbs(cut, abs);
+    }
+
+    /** 同 {@link #rounded(float, float, float...)}，但顶点为绝对坐标。 */
+    private static Path2D roundedAbs(float cut, float... xy) {
+        int n = xy.length / 2;
+        Path2D p = new Path2D.Float();
+        for (int i = 0; i <= n; i++) {
+            int cur = i % n, prev = (i - 1 + n) % n, next = (i + 1) % n;
+            float vx = xy[2 * cur], vy = xy[2 * cur + 1];
+            float ax = xy[2 * prev] - vx, ay = xy[2 * prev + 1] - vy;
+            float bx = xy[2 * next] - vx, by = xy[2 * next + 1] - vy;
+            float al = (float) Math.hypot(ax, ay), bl = (float) Math.hypot(bx, by);
+            float a2 = Math.min(cut, al * 0.5f), b2 = Math.min(cut, bl * 0.5f);
+            float x1 = vx + ax / al * a2, y1 = vy + ay / al * a2;
+            float x2 = vx + bx / bl * b2, y2 = vy + by / bl * b2;
+            if (i == 0) p.moveTo(x1, y1);
+            else p.lineTo(x1, y1);
+            p.quadTo(vx, vy, x2, y2);
+        }
+        p.closePath();
+        return p;
+    }
+
     private static void drawSearch(Graphics2D g2, float s) {
-        stroke(g2, s * 0.1f);
+        stroke(g2, s);
         float r = s * 0.28f;
         float cx = s * 0.42f, cy = s * 0.42f;
         g2.draw(new Ellipse2D.Float(cx - r, cy - r, r * 2, r * 2));
@@ -600,7 +647,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
 
     private static void drawCheckWhite(Graphics2D g2, float s) {
         g2.setColor(Color.WHITE);
-        stroke(g2, s * 0.12f);
+        stroke(g2, s);
         Path2D p = new Path2D.Float();
         p.moveTo(s * 0.3f, s * 0.52f);
         p.lineTo(s * 0.45f, s * 0.66f);
@@ -610,7 +657,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
 
     private static void drawXWhite(Graphics2D g2, float s) {
         g2.setColor(Color.WHITE);
-        stroke(g2, s * 0.12f);
+        stroke(g2, s);
         g2.draw(new Line2D.Float(s * 0.34f, s * 0.34f, s * 0.66f, s * 0.66f));
         g2.draw(new Line2D.Float(s * 0.34f, s * 0.66f, s * 0.66f, s * 0.34f));
     }
@@ -618,12 +665,8 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     private static void drawTriangle(Graphics2D g2, float s, Color bg) {
         Color save = g2.getColor();
         g2.setColor(bg);
-        Path2D p = new Path2D.Float();
-        p.moveTo(cx(s), s * 0.1f);
-        p.lineTo(s * 0.92f, s * 0.84f);
-        p.lineTo(s * 0.08f, s * 0.84f);
-        p.closePath();
-        g2.fill(p);
+        // 警示三角三顶点圆角化（SF 风格）
+        g2.fill(rounded(s, s * 0.07f, 0.5f, 0.1f, 0.92f, 0.84f, 0.08f, 0.84f));
         g2.setColor(Color.WHITE);
         g2.fill(new RoundRectangle2D.Float(cx(s) - s * 0.05f, s * 0.34f, s * 0.1f, s * 0.26f, s * 0.1f, s * 0.1f));
         g2.fill(new Ellipse2D.Float(cx(s) - s * 0.05f, s * 0.66f, s * 0.1f, s * 0.1f));
@@ -631,26 +674,24 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     }
 
     private static void drawSetting(Graphics2D g2, float s) {
-        stroke(g2, s * 0.09f);
+        stroke(g2, s);
         float cx = cx(s), cy = cx(s);
         float rOut = s * 0.38f, rIn = s * 0.16f;
         int teeth = 8;
-        Path2D p = new Path2D.Float();
+        float[] xy = new float[teeth * 2 * 2];
         for (int i = 0; i < teeth * 2; i++) {
             double ang = (Math.PI * i) / teeth;
             float r = (i % 2 == 0) ? rOut : rOut * 0.78f;
-            float x = cx + (float) Math.cos(ang) * r;
-            float y = cy + (float) Math.sin(ang) * r;
-            if (i == 0) p.moveTo(x, y);
-            else p.lineTo(x, y);
+            xy[2 * i] = cx + (float) Math.cos(ang) * r;
+            xy[2 * i + 1] = cy + (float) Math.sin(ang) * r;
         }
-        p.closePath();
-        g2.draw(p);
+        // 齿尖圆角化（SF 风格齿轮）
+        g2.draw(roundedAbs(s * 0.025f, xy));
         g2.draw(new Ellipse2D.Float(cx - rIn, cy - rIn, rIn * 2, rIn * 2));
     }
 
     private static void drawUser(Graphics2D g2, float s) {
-        stroke(g2, s * 0.09f);
+        stroke(g2, s);
         float cx = cx(s);
         // head
         float hr = s * 0.16f;
@@ -663,7 +704,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     }
 
     private static void drawEye(Graphics2D g2, float s) {
-        stroke(g2, s * 0.09f);
+        stroke(g2, s);
         float cy = cx(s);
         Path2D p = new Path2D.Float();
         p.moveTo(s * 0.1f, cy);
@@ -675,7 +716,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     }
 
     private static void drawEyeOff(Graphics2D g2, float s) {
-        stroke(g2, s * 0.09f);
+        stroke(g2, s);
         float cy = cx(s);
         Path2D p = new Path2D.Float();
         p.moveTo(s * 0.1f, cy);
@@ -687,7 +728,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     }
 
     private static void drawRefresh(Graphics2D g2, float s) {
-        stroke(g2, s * 0.1f);
+        stroke(g2, s);
         float cx = cx(s), cy = cx(s);
         double r = s * 0.32f;
         // arc 270°
@@ -705,31 +746,39 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     }
 
     private static void drawEdit(Graphics2D g2, float s) {
-        stroke(g2, s * 0.09f);
-        // pencil: diagonal
-        g2.draw(new Line2D.Float(s * 0.18f, s * 0.86f, s * 0.16f, s * 0.66f));
-        g2.draw(new Line2D.Float(s * 0.16f, s * 0.66f, s * 0.49f, s * 0.14f));
-        g2.draw(new Line2D.Float(s * 0.49f, s * 0.14f, s * 0.72f, s * 0.27f));
-        g2.draw(new Line2D.Float(s * 0.72f, s * 0.27f, s * 0.38f, s * 0.78f));
-        g2.draw(new Line2D.Float(s * 0.38f, s * 0.78f, s * 0.18f, s * 0.86f));
+        stroke(g2, s);
+        // 铅笔轮廓：单一闭合路径，JOIN_ROUND 圆化所有折角
+        Path2D p = new Path2D.Float();
+        p.moveTo(s * 0.18f, s * 0.86f);
+        p.lineTo(s * 0.16f, s * 0.66f);
+        p.lineTo(s * 0.49f, s * 0.14f);
+        p.lineTo(s * 0.72f, s * 0.27f);
+        p.lineTo(s * 0.38f, s * 0.78f);
+        p.closePath();
+        g2.draw(p);
 
         g2.draw(new Line2D.Float(s * 0.41f, s * 0.26f, s * 0.63f, s * 0.39f));
         g2.draw(new Line2D.Float(s * 0.48f, s * 0.87f, s * 0.89f, s * 0.87f));
     }
 
     private static void drawDelete(Graphics2D g2, float s) {
-        stroke(g2, s * 0.09f);
-        float cx = cx(s);
-        // lid
+        stroke(g2, s);
+        // 盖
         g2.draw(new Line2D.Float(s * 0.2f, s * 0.24f, s * 0.8f, s * 0.24f));
-        // handle
-        g2.draw(new Line2D.Float(s * 0.4f, s * 0.24f, s * 0.4f, s * 0.16f));
-        g2.draw(new Line2D.Float(s * 0.6f, s * 0.24f, s * 0.6f, s * 0.16f));
-        g2.draw(new Line2D.Float(s * 0.4f, s * 0.16f, s * 0.6f, s * 0.16f));
-        // body sides
-        g2.draw(new Line2D.Float(s * 0.28f, s * 0.24f, s * 0.32f, s * 0.84f));
-        g2.draw(new Line2D.Float(s * 0.72f, s * 0.24f, s * 0.68f, s * 0.84f));
-        g2.draw(new Line2D.Float(s * 0.32f, s * 0.84f, s * 0.68f, s * 0.84f));
+        // 提手（连续折线，圆角连接）
+        Path2D h = new Path2D.Float();
+        h.moveTo(s * 0.4f, s * 0.24f);
+        h.lineTo(s * 0.4f, s * 0.16f);
+        h.lineTo(s * 0.6f, s * 0.16f);
+        h.lineTo(s * 0.6f, s * 0.24f);
+        g2.draw(h);
+        // 桶身（连续折线，底部转折圆角化）
+        Path2D b = new Path2D.Float();
+        b.moveTo(s * 0.28f, s * 0.24f);
+        b.lineTo(s * 0.32f, s * 0.84f);
+        b.lineTo(s * 0.68f, s * 0.84f);
+        b.lineTo(s * 0.72f, s * 0.24f);
+        g2.draw(b);
         // inner lines
         g2.draw(new Line2D.Float(s * 0.42f, s * 0.36f, s * 0.42f, s * 0.72f));
         g2.draw(new Line2D.Float(s * 0.58f, s * 0.36f, s * 0.58f, s * 0.72f));
@@ -738,7 +787,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     // ============ 新增 34 图标（0..1 归一化坐标） ============
 
     private static void drawCalendar(Graphics2D g2, float s) {
-        stroke(g2, s * 0.09f);
+        stroke(g2, s);
         // 外框
         g2.draw(new RoundRectangle2D.Float(s * 0.1f, s * 0.16f, s * 0.8f, s * 0.74f, s * 0.08f, s * 0.08f));
         // 顶部两个挂环
@@ -755,7 +804,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     }
 
     private static void drawClock(Graphics2D g2, float s) {
-        stroke(g2, s * 0.09f);
+        stroke(g2, s);
         float r = s * 0.38f;
         g2.draw(new Ellipse2D.Float(cx(s) - r, cx(s) - r, r * 2, r * 2));
         // 指针
@@ -764,27 +813,26 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     }
 
     private static void drawStar(Graphics2D g2, float s, boolean filled) {
-        Path2D p = new Path2D.Float();
         float cx = cx(s), cy = cx(s);
         float outer = s * 0.4f, inner = s * 0.17f;
+        float[] xy = new float[20];
         for (int i = 0; i < 10; i++) {
             double ang = -Math.PI / 2 + i * Math.PI / 5;
             float r = (i % 2 == 0) ? outer : inner;
-            float x = cx + (float) Math.cos(ang) * r;
-            float y = cy + (float) Math.sin(ang) * r;
-            if (i == 0) p.moveTo(x, y);
-            else p.lineTo(x, y);
+            xy[2 * i] = cx + (float) Math.cos(ang) * r;
+            xy[2 * i + 1] = cy + (float) Math.sin(ang) * r;
         }
-        p.closePath();
+        // 五角尖圆角化（SF 风格星标）
+        Path2D p = roundedAbs(s * 0.035f, xy);
         if (filled) g2.fill(p);
         else {
-            stroke(g2, s * 0.08f);
+            stroke(g2, s);
             g2.draw(p);
         }
     }
 
     private static void drawBell(Graphics2D g2, float s) {
-        stroke(g2, s * 0.09f);
+        stroke(g2, s);
         // 钟身
         Path2D p = new Path2D.Float();
         p.moveTo(s * 0.2f, s * 0.72f);
@@ -798,7 +846,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     }
 
     private static void drawMessage(Graphics2D g2, float s) {
-        stroke(g2, s * 0.09f);
+        stroke(g2, s);
         // 气泡 + 尾巴
         Path2D p = new Path2D.Float();
         p.moveTo(s * 0.2f, s * 0.2f);
@@ -828,14 +876,14 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     }
 
     private static void drawMenu(Graphics2D g2, float s) {
-        stroke(g2, s * 0.1f);
+        stroke(g2, s);
         g2.draw(new Line2D.Float(s * 0.14f, s * 0.28f, s * 0.86f, s * 0.28f));
         g2.draw(new Line2D.Float(s * 0.14f, s * 0.5f, s * 0.86f, s * 0.5f));
         g2.draw(new Line2D.Float(s * 0.14f, s * 0.72f, s * 0.86f, s * 0.72f));
     }
 
     private static void drawLink(Graphics2D g2, float s) {
-        stroke(g2, s * 0.09f);
+        stroke(g2, s);
         // 两个斜向链环
         Path2D ring = new Path2D.Float();
         ring.moveTo(s * 0.58f, s * 0.18f);
@@ -878,7 +926,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     }
 
     private static void drawPhone(Graphics2D g2, float s) {
-        stroke(g2, s * 0.09f);
+        stroke(g2, s);
         // 话筒
         Path2D p = new Path2D.Float();
         p.moveTo(s * 0.2f, s * 0.32f);
@@ -895,7 +943,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     }
 
     private static void drawCamera(Graphics2D g2, float s) {
-        stroke(g2, s * 0.09f);
+        stroke(g2, s);
         // 机身
         g2.draw(new RoundRectangle2D.Float(s * 0.1f, s * 0.28f, s * 0.8f, s * 0.6f, s * 0.08f, s * 0.08f));
         // 顶部取景窗
@@ -906,43 +954,29 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     }
 
     private static void drawCollection(Graphics2D g2, float s) {
-        // 书签（收藏）
-        Path2D p = new Path2D.Float();
-        p.moveTo(s * 0.24f, s * 0.1f);
-        p.lineTo(s * 0.76f, s * 0.1f);
-        p.lineTo(s * 0.76f, s * 0.92f);
-        p.lineTo(s * 0.5f, s * 0.68f);
-        p.lineTo(s * 0.24f, s * 0.92f);
-        p.closePath();
-        g2.fill(p);
+        // 书签（收藏），顶点圆角化（SF 风格）
+        g2.fill(rounded(s, s * 0.045f,
+            0.24f, 0.1f, 0.76f, 0.1f, 0.76f, 0.92f, 0.5f, 0.68f, 0.24f, 0.92f));
     }
 
     private static void drawUploadDownload(Graphics2D g2, float s, boolean up) {
-        stroke(g2, s * 0.1f);
-        // 箭头
+        stroke(g2, s);
+        // 箭头（连续折线，尖角由 JOIN_ROUND 圆化）
         Path2D a = new Path2D.Float();
-        if (up) {
-            a.moveTo(cx(s), s * 0.12f);
-            a.lineTo(s * 0.28f, s * 0.42f);
-            a.moveTo(cx(s), s * 0.12f);
-            a.lineTo(s * 0.72f, s * 0.42f);
-            g2.draw(a);
-            g2.draw(new Line2D.Float(cx(s), s * 0.12f, cx(s), s * 0.62f));
-        } else {
-            a.moveTo(cx(s), s * 0.62f);
-            a.lineTo(s * 0.28f, s * 0.32f);
-            a.moveTo(cx(s), s * 0.62f);
-            a.lineTo(s * 0.72f, s * 0.32f);
-            g2.draw(a);
-            g2.draw(new Line2D.Float(cx(s), s * 0.12f, cx(s), s * 0.62f));
-        }
+        float tip = up ? s * 0.12f : s * 0.62f;
+        float wing = up ? s * 0.42f : s * 0.32f;
+        a.moveTo(s * 0.28f, wing);
+        a.lineTo(cx(s), tip);
+        a.lineTo(s * 0.72f, wing);
+        g2.draw(a);
+        g2.draw(new Line2D.Float(cx(s), tip, cx(s), s * 0.62f));
         // 托盘
         g2.draw(new Line2D.Float(s * 0.16f, s * 0.78f, s * 0.34f, s * 0.78f));
         g2.draw(new Line2D.Float(s * 0.66f, s * 0.78f, s * 0.84f, s * 0.78f));
     }
 
     private static void drawLock(Graphics2D g2, float s, boolean open) {
-        stroke(g2, s * 0.09f);
+        stroke(g2, s);
         // 锁体
         g2.draw(new RoundRectangle2D.Float(s * 0.22f, s * 0.44f, s * 0.56f, s * 0.44f, s * 0.06f, s * 0.06f));
         // 锁梁
@@ -962,57 +996,53 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     }
 
     private static void drawSort(Graphics2D g2, float s) {
-        stroke(g2, s * 0.08f);
+        stroke(g2, s);
         // 左侧两横线
         g2.draw(new Line2D.Float(s * 0.08f, s * 0.3f, s * 0.5f, s * 0.3f));
         g2.draw(new Line2D.Float(s * 0.08f, s * 0.62f, s * 0.36f, s * 0.62f));
-        // 右侧上下三角
-        Path2D up = new Path2D.Float();
-        up.moveTo(s * 0.74f, s * 0.08f);
-        up.lineTo(s * 0.62f, s * 0.26f);
-        up.lineTo(s * 0.86f, s * 0.26f);
-        up.closePath();
-        g2.fill(up);
-        Path2D down = new Path2D.Float();
-        down.moveTo(s * 0.74f, s * 0.92f);
-        down.lineTo(s * 0.62f, s * 0.74f);
-        down.lineTo(s * 0.86f, s * 0.74f);
-        down.closePath();
-        g2.fill(down);
+        // 右侧上下三角（顶点圆角化）
+        g2.fill(rounded(s, s * 0.02f, 0.74f, 0.08f, 0.62f, 0.26f, 0.86f, 0.26f));
+        g2.fill(rounded(s, s * 0.02f, 0.74f, 0.92f, 0.62f, 0.74f, 0.86f, 0.74f));
     }
 
     private static void drawFilterFilled(Graphics2D g2, float s) {
-        // 实心漏斗
-        Path2D p = new Path2D.Float();
-        p.moveTo(s * 0.08f, s * 0.14f);
-        p.lineTo(s * 0.92f, s * 0.14f);
-        p.lineTo(s * 0.62f, s * 0.5f);
-        p.lineTo(s * 0.62f, s * 0.9f);
-        p.lineTo(s * 0.38f, s * 0.78f);
-        p.lineTo(s * 0.38f, s * 0.5f);
-        p.closePath();
-        g2.fill(p);
+        // 实心漏斗（顶点圆角化）
+        g2.fill(rounded(s, s * 0.035f,
+            0.08f, 0.14f, 0.92f, 0.14f, 0.62f, 0.5f, 0.62f, 0.9f, 0.38f, 0.78f, 0.38f, 0.5f));
     }
 
     private static void drawFullScreen(Graphics2D g2, float s) {
-        stroke(g2, s * 0.1f);
-        float m = s * 0.1f, mx = s * 0.9f, arm = s * 0.22f;
-        // 左上
-        g2.draw(new Line2D.Float(m, m + arm, m, m));
-        g2.draw(new Line2D.Float(m, m, m + arm, m));
-        // 右上
-        g2.draw(new Line2D.Float(mx - arm, m, mx, m));
-        g2.draw(new Line2D.Float(mx, m, mx, m + arm));
-        // 左下
-        g2.draw(new Line2D.Float(m, mx - arm, m, mx));
-        g2.draw(new Line2D.Float(m, mx, m + arm, mx));
-        // 右下
-        g2.draw(new Line2D.Float(mx - arm, mx, mx, mx));
-        g2.draw(new Line2D.Float(mx, mx - arm, mx, mx));
+        stroke(g2, s);
+        float m = s * 0.1f, mx = s * 0.9f, arm = s * 0.22f, k = arm * 0.4f;
+        // 四角括号：直角转折用二次曲线圆角化
+        Path2D tl = new Path2D.Float();
+        tl.moveTo(m, m + arm);
+        tl.lineTo(m, m + k);
+        tl.quadTo(m, m, m + k, m);
+        tl.lineTo(m + arm, m);
+        g2.draw(tl);
+        Path2D tr = new Path2D.Float();
+        tr.moveTo(mx - arm, m);
+        tr.lineTo(mx - k, m);
+        tr.quadTo(mx, m, mx, m + k);
+        tr.lineTo(mx, m + arm);
+        g2.draw(tr);
+        Path2D bl = new Path2D.Float();
+        bl.moveTo(m, mx - arm);
+        bl.lineTo(m, mx - k);
+        bl.quadTo(m, mx, m + k, mx);
+        bl.lineTo(m + arm, mx);
+        g2.draw(bl);
+        Path2D br = new Path2D.Float();
+        br.moveTo(mx - arm, mx);
+        br.lineTo(mx - k, mx);
+        br.quadTo(mx, mx, mx, mx - k);
+        br.lineTo(mx, mx - arm);
+        g2.draw(br);
     }
 
     private static void drawCopy(Graphics2D g2, float s) {
-        stroke(g2, s * 0.09f);
+        stroke(g2, s);
         // 后卡
         g2.draw(new RoundRectangle2D.Float(s * 0.3f, s * 0.08f, s * 0.6f, s * 0.6f, s * 0.06f, s * 0.06f));
         // 前卡
@@ -1023,7 +1053,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     }
 
     private static void drawShare(Graphics2D g2, float s) {
-        stroke(g2, s * 0.07f);
+        stroke(g2, s);
         float r = s * 0.11f;
         float[][] nodes = {{s * 0.5f, s * 0.14f}, {s * 0.16f, s * 0.7f}, {s * 0.84f, s * 0.7f}};
         // 连线
@@ -1035,7 +1065,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     }
 
     private static void drawPrint(Graphics2D g2, float s) {
-        stroke(g2, s * 0.09f);
+        stroke(g2, s);
         // 出纸
         g2.draw(new RoundRectangle2D.Float(s * 0.24f, s * 0.08f, s * 0.52f, s * 0.24f, s * 0.04f, s * 0.04f));
         // 机身
@@ -1047,16 +1077,16 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         g2.fill(new Ellipse2D.Float(s * 0.76f - d / 2, s * 0.42f - d / 2, d, d));
     }
 
-    /** 带圆圈的状态图标。glyph: 0=√ 1=× 2=! 3=i（前景色线条版）。 */
+    /** 带圆圈的状态图标。glyph: 0=√ 1=× 2=! 3=i（前景色线条版，统一笔画）。 */
     private static void drawCircleGlyph(Graphics2D g2, float s, int glyph) {
-        stroke(g2, s * 0.08f);
+        stroke(g2, s);
         float r = s * 0.4f;
         g2.draw(new Ellipse2D.Float(cx(s) - r, cx(s) - r, r * 2, r * 2));
-        stroke(g2, s * 0.1f);
-        if (glyph == 0) { // √
+        if (glyph == 0) { // √（拐点圆角化）
             Path2D p = new Path2D.Float();
             p.moveTo(s * 0.34f, s * 0.52f);
-            p.lineTo(s * 0.46f, s * 0.64f);
+            p.lineTo(s * 0.445f, s * 0.625f);
+            p.quadTo(s * 0.46f, s * 0.64f, s * 0.475f, s * 0.625f);
             p.lineTo(s * 0.68f, s * 0.36f);
             g2.draw(p);
         } else if (glyph == 1) { // ×
@@ -1074,7 +1104,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     }
 
     private static void drawQuestion(Graphics2D g2, float s) {
-        stroke(g2, s * 0.08f);
+        stroke(g2, s);
         float r = s * 0.4f;
         g2.draw(new Ellipse2D.Float(cx(s) - r, cx(s) - r, r * 2, r * 2));
         // 问号钩
@@ -1082,53 +1112,38 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         p.moveTo(s * 0.38f, s * 0.42f);
         p.curveTo(s * 0.38f, s * 0.26f, s * 0.62f, s * 0.26f, s * 0.62f, s * 0.42f);
         p.curveTo(s * 0.62f, s * 0.54f, s * 0.5f, s * 0.52f, s * 0.5f, s * 0.62f);
-        stroke(g2, s * 0.1f);
         g2.draw(p);
         float d = s * 0.09f;
         g2.fill(new Ellipse2D.Float(cx(s) - d / 2, s * 0.68f, d, d));
     }
 
     private static void drawLoading(Graphics2D g2, float s) {
-        stroke(g2, s * 0.1f);
+        stroke(g2, s);
         float r = s * 0.36f;
         // 270° 开口环（配合 spin 相位旋转）
         g2.draw(new Arc2D.Float(cx(s) - r, cx(s) - r, r * 2, r * 2, 0, 270, Arc2D.OPEN));
     }
 
-    /** 实心小三角（表格排序指示等）。dir: 0=up 1=down 2=left 3=right。 */
+    /** 实心小三角（表格排序指示等），顶点圆角化。dir: 0=up 1=down 2=left 3=right。 */
     private static void drawCaret(Graphics2D g2, float s, int dir) {
-        Path2D p = new Path2D.Float();
         float cx = cx(s), cy = cx(s), w = s * 0.3f, h = s * 0.22f;
+        Path2D p;
         if (dir == 0) {
-            p.moveTo(cx, cy - h);
-            p.lineTo(cx - w, cy + h);
-            p.lineTo(cx + w, cy + h);
+            p = roundedAbs(s * 0.03f, cx, cy - h, cx - w, cy + h, cx + w, cy + h);
         } else if (dir == 1) {
-            p.moveTo(cx, cy + h);
-            p.lineTo(cx - w, cy - h);
-            p.lineTo(cx + w, cy - h);
+            p = roundedAbs(s * 0.03f, cx, cy + h, cx - w, cy - h, cx + w, cy - h);
         } else if (dir == 2) {
-            p.moveTo(cx - h, cy);
-            p.lineTo(cx + h, cy - w);
-            p.lineTo(cx + h, cy + w);
+            p = roundedAbs(s * 0.03f, cx - h, cy, cx + h, cy - w, cx + h, cy + w);
         } else {
-            p.moveTo(cx + h, cy);
-            p.lineTo(cx - h, cy - w);
-            p.lineTo(cx - h, cy + w);
+            p = roundedAbs(s * 0.03f, cx + h, cy, cx - h, cy - w, cx - h, cy + w);
         }
-        p.closePath();
         g2.fill(p);
     }
 
     private static void drawDeleteFilled(Graphics2D g2, float s) {
-        // 实心垃圾桶
-        Path2D body = new Path2D.Float();
-        body.moveTo(s * 0.28f, s * 0.26f);
-        body.lineTo(s * 0.72f, s * 0.26f);
-        body.lineTo(s * 0.68f, s * 0.9f);
-        body.lineTo(s * 0.32f, s * 0.9f);
-        body.closePath();
-        g2.fill(body);
+        // 实心垃圾桶（顶部两角圆角化）
+        g2.fill(rounded(s, s * 0.03f,
+            0.28f, 0.26f, 0.72f, 0.26f, 0.68f, 0.9f, 0.32f, 0.9f));
         // 盖
         g2.fill(new RoundRectangle2D.Float(s * 0.2f, s * 0.14f, s * 0.6f, s * 0.1f, s * 0.05f, s * 0.05f));
         g2.fill(new RoundRectangle2D.Float(s * 0.42f, s * 0.06f, s * 0.16f, s * 0.1f, s * 0.04f, s * 0.04f));
@@ -1253,6 +1268,73 @@ public class AstIcon extends AstDisplayComponent implements Icon {
             err[0] = t;
         }
         if (err[0] != null) throw new RuntimeException(err[0]);
+
+        // SF 风格守护 1：统一笔画宽度公式 max(1.2, s×0.075)
+        assert Math.abs(strokeW(8) - 1.2f) < 1e-4f : "strokeW(8) should hit 1.2px floor";
+        assert Math.abs(strokeW(16) - 1.2f) < 1e-4f : "strokeW(16) should be 1.2px";
+        assert Math.abs(strokeW(24) - 1.8f) < 1e-4f : "strokeW(24) should be 1.8px";
+        assert Math.abs(strokeW(32) - 2.4f) < 1e-4f : "strokeW(32) should be 2.4px";
+
+        // SF 风格守护 2：笔画粗细抽样 —— MINUS 水平线中线竖直切片的着色厚度
+        // 应 ≈ strokeW(size)（含抗锯齿容差），且随尺寸增大不减（均匀笔画）。
+        // CLOSE / CHECK 语义轮廓抽测：以纯红前景渲染，断言描边像素颜色命中（渲染无异常且非空白）。
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() {
+                public void run() {
+                    int[] sizes = {16, 24, 32};
+                    int prevThick = 0;
+                    for (int sz : sizes) {
+                        java.awt.image.BufferedImage img =
+                            new java.awt.image.BufferedImage(sz, sz, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                        Graphics2D gg = img.createGraphics();
+                        gg.setColor(Color.WHITE);
+                        gg.fillRect(0, 0, sz, sz);
+                        try {
+                            paintIcon(gg, Type.MINUS, Color.BLACK, sz, 0f);
+                        } finally {
+                            gg.dispose();
+                        }
+                        int thick = 0;
+                        for (int y = 0; y < sz; y++) {
+                            int p = img.getRGB(sz / 2, y);
+                            int lum = (((p >> 16) & 0xFF) + ((p >> 8) & 0xFF) + (p & 0xFF)) / 3;
+                            if (lum < 160) thick++;
+                        }
+                        float expect = strokeW(sz);
+                        assert thick >= 1 : "MINUS stroke should hit pixels at size " + sz;
+                        assert thick <= expect + 1.5f
+                            : "MINUS stroke too thick at size " + sz + ": " + thick + " vs " + expect;
+                        assert thick >= expect - 1.5f
+                            : "MINUS stroke too thin at size " + sz + ": " + thick + " vs " + expect;
+                        assert thick >= prevThick
+                            : "stroke width must not shrink as size grows: " + thick + " < " + prevThick;
+                        prevThick = thick;
+                    }
+                    // CLOSE / CHECK 颜色命中（描边像素应接近前景色）
+                    for (Type t : new Type[]{Type.CHECK, Type.CLOSE}) {
+                        java.awt.image.BufferedImage img =
+                            new java.awt.image.BufferedImage(24, 24, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                        Graphics2D gg = img.createGraphics();
+                        gg.setColor(Color.WHITE);
+                        gg.fillRect(0, 0, 24, 24);
+                        try {
+                            paintIcon(gg, t, Color.RED, 24, 0f);
+                        } finally {
+                            gg.dispose();
+                        }
+                        int hits = 0;
+                        for (int x = 0; x < 24; x++)
+                            for (int y = 0; y < 24; y++) {
+                                int p = img.getRGB(x, y);
+                                if (((p >> 16) & 0xFF) > 200 && ((p >> 8) & 0xFF) < 80 && (p & 0xFF) < 80) hits++;
+                            }
+                        assert hits > 3 : "icon " + t + " should paint stroke-colored pixels, hits=" + hits;
+                    }
+                }
+            });
+        } catch (Throwable t) {
+            throw new RuntimeException(t);
+        }
 
         // spin：启用后相位推进（LOADING 旋转）
         try {
