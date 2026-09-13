@@ -94,6 +94,9 @@ public class AstDropdown extends AstInteractiveComponent {
         this.dir = dir;
         this.invoker = new AstButton(invokerLabel + "  ▾", AstButton.PRIMARY, false);
         this.popup = new AnimatedPopup();
+        // 菜单内容与弹层边缘留白（对齐 Element Plus el-dropdown-menu 的 padding: 6px 0）：
+        // 上下 6px，菜单项不贴弹层顶/底边。左/右为 0 —— 菜单项行自带 14px 左右内距。
+        popup.getContent().setBorder(BorderFactory.createEmptyBorder(6, 0, 6, 0));
         popup.setDismissListener(new Runnable() { public void run() { open = false; }});
         this.scrollView = new JPanel();
         scrollView.setLayout(new BoxLayout(scrollView, BoxLayout.Y_AXIS));
@@ -187,11 +190,23 @@ public class AstDropdown extends AstInteractiveComponent {
 
     /**
      * 更新弹出菜单的首选尺寸。
-     * 当菜单项超过 {@link #MAX_VISIBLE} 个时自动包裹 JScrollPane。
+     * <p>
+     * 宽度跟随内容：菜单项首选宽（label + 左右 14px 内距）超过触发器宽度时按内容加宽，
+     * 否则长菜单项文字被截断（用户反馈「内容文字被截断、没有根据内容调整大小」）。
+     * 当菜单项超过 {@link #MAX_VISIBLE} 个时自动包裹 JScrollPane（限高加在滚动面板上）。
+     * <p>
+     * <b>注意</b>：不得对 popup 本身 {@code setPreferredSize} ——
+     * {@link AnimatedPopup#show} 把弹层首选尺寸当作「含 2×阴影外扩」的总 bounds 使用，
+     * 显式设置会把内容区每边压缩 {@code AnimatedPopup.shadowPad()}（=8px），
+     * 造成文字右/下截断。上下 6px 留白由构造器里的内容边框给出，
+     * 弹层总尺寸由布局自动累加（内容首选尺寸 + 边框 insets + 阴影外扩）。
      */
     private void updatePopupPrefSize() {
         int invokerW = Math.max(140, getWidth());
         invokerW = Math.min(360, invokerW);
+        int maxRowW = 0;
+        for (ItemRow r : rows) maxRowW = Math.max(maxRowW, r.getPreferredSize().width);
+        int w = Math.max(invokerW, maxRowW);
         int totalRows = rows.size();
         // add separators: totalRows - 1 of 1px each
         int separators = Math.max(0, totalRows - 1);
@@ -205,13 +220,12 @@ public class AstDropdown extends AstInteractiveComponent {
             JScrollPane sp = new JScrollPane(scrollView, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
             sp.setBorder(null); sp.setOpaque(false);
             sp.getViewport().setOpaque(false);
-            sp.setPreferredSize(new Dimension(invokerW, visibleH));
+            sp.setPreferredSize(new Dimension(w, visibleH));
             cc.add(sp, BorderLayout.CENTER);
         } else {
-            scrollView.setPreferredSize(new Dimension(invokerW, visibleH));
+            scrollView.setPreferredSize(new Dimension(w, visibleH));
             cc.add(scrollView, BorderLayout.CENTER);
         }
-        popup.setPreferredSize(new Dimension(invokerW, visibleH + 4));
     }
 
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
@@ -438,6 +452,63 @@ public class AstDropdown extends AstInteractiveComponent {
             jf.dispose(); jf2.dispose();
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
+        // --- 回归：弹层尺寸随内容调整（阴影外扩不得压缩内容区，长菜单项不截断）---
+        final Throwable[] err2 = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            if (GraphicsEnvironment.isHeadless()) return;
+            final JFrame[] f3 = {null};
+            try {
+                int n = 4;
+                AstDropdown.Item[] longItems = new AstDropdown.Item[n];
+                for (int i = 0; i < n; i++) longItems[i] = new AstDropdown.Item("这是一个非常非常长的菜单项文字内容测试" + i, null);
+                AstDropdown ddL = new AstDropdown("长项", longItems);
+                JFrame jf3 = new JFrame("AstDropdown size SC");
+                f3[0] = jf3;
+                jf3.getContentPane().setLayout(new FlowLayout());
+                jf3.getContentPane().add(ddL);
+                jf3.pack();
+                jf3.setLocation(-3000, -3000);
+                jf3.setVisible(true);
+                ddL.showDropdown();
+                JLayeredPane lp3 = jf3.getLayeredPane();
+                AnimatedPopup p3 = null;
+                for (int i = 0; i < lp3.getComponentCount(); i++)
+                    if (lp3.getComponent(i) instanceof AnimatedPopup) { p3 = (AnimatedPopup) lp3.getComponent(i); break; }
+                assert p3 != null : "popup found after showDropdown";
+                int shadowPad = AnimatedPopup.shadowPad();
+                // content → scrollView（4 行 ≤ MAX_VISIBLE，不包滚动）
+                Container scv = (Container) p3.getContent().getComponent(0);
+                int maxRowW = 0, sumRowH = 0, sepH = 0;
+                for (Component c : scv.getComponents()) {
+                    if (c.getClass().getName().contains("ItemRow")) {
+                        maxRowW = Math.max(maxRowW, c.getPreferredSize().width);
+                        sumRowH += c.getPreferredSize().height;
+                    } else {
+                        sepH += c.getPreferredSize().height;   // 行间 1px 分隔线
+                    }
+                }
+                assert maxRowW > 300 : "长菜单项行首选宽应明显大于触发器宽（内容驱动），实际=" + maxRowW;
+                // show() 时按「弹层首选尺寸 = 内容首选 + 上下 6px 留白 + 四周阴影外扩」定 bounds；
+                // 断言读 bounds（show 后 content 因快照动画不可见，此时再读首选尺寸只会得到 insets）。
+                assert p3.getWidth() >= maxRowW + 2 * shadowPad
+                        : "弹层宽应覆盖最宽菜单项 + 阴影外扩，实际=" + p3.getWidth() + " vs " + (maxRowW + 2 * shadowPad);
+                assert p3.getHeight() == sumRowH + sepH + 12 + 2 * shadowPad
+                        : "弹层高应为 行高和+12(上下留白)+2*阴影外扩，实际=" + p3.getHeight()
+                          + " 期望=" + (sumRowH + sepH + 12 + 2 * shadowPad);
+                // 显示后内容区不得被阴影外扩压缩（截断回归）
+                assert scv.getWidth() >= maxRowW
+                        : "显示后 scrollView 宽应 ≥ 最宽菜单项（内容不被截断），实际=" + scv.getWidth() + " vs " + maxRowW;
+                assert scv.getHeight() >= sumRowH + sepH
+                        : "显示后 scrollView 高应容纳所有菜单项，实际=" + scv.getHeight() + " vs " + (sumRowH + sepH);
+                Insets cin = p3.getContent().getInsets();
+                assert cin.top == 6 && cin.bottom == 6
+                        : "菜单弹层上下留白应为 6px，实际 top=" + cin.top + " bottom=" + cin.bottom;
+                ddL.hideDropdown();
+            } finally {
+                if (f3[0] != null) f3[0].dispose();   // 断言失败也必须收窗，否则 AWT 线程挂死自检 JVM
+            }
+        }}); } catch (Throwable t) { err2[0] = t; }
+        if (err2[0] != null) throw new RuntimeException(err2[0]);
         System.out.println("AstDropdown self-check OK");
     }
     public static void main(String[] args) {
