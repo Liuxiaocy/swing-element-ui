@@ -198,3 +198,10 @@ ElementTheme.assertContrast(disabledFg, disabledBg, "Xxx disabled");
 | 降级 | 全局开关：系统属性 `swelement.animation=false` 或 `Animator.setAnimationsEnabled(false)`，动画跳终值 |
 | 资源 | 弹层动画用快照合成（规划中 O2），禁止逐帧改布局属性；阴影一律预烘焙缓存 |
 | 对比度 | hover/press 不得降低文字对比度；WCAG AA（≥4.5:1）恒成立，selfCheck 必须断言 |
+
+## HiDPI 注意事项（条件任务：症状出现时实施）
+
+以下两条坑来自 spec O4.2（2026-09-12-smoothness-optimization-design.md），现阶段仅备案不实施；实际出现对应症状时按此防护落地：
+
+- **动画残影**：HiDPI 非整数缩放（如 125%/150%）下，逐帧动画若做脏区重绘（`repaint(dirtyRect)`），小数像素映射会在旧帧边界留下残影——防护：动画期间改整组件重绘（`repaint()`），动画结束再恢复脏区优化。
+- **1px 线条发虚**：非整数缩放下逻辑 1px 线条落在两个物理像素之间，渲染发虚——防护：按物理像素画（FlatLaf `HiDPIUtils.paintAtScale1x` 思想：先平移到整数物理像素坐标再绘制边框/分隔线，保证锐利）。

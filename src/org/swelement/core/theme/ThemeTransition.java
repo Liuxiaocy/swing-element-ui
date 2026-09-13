@@ -10,6 +10,9 @@ import java.awt.Graphics2D;
  * 淡化进行中再有切换请求时直接执行（新 UI 在旧快照淡出覆盖之下重绘即可，无需叠第二层快照）；
  * 无可见窗口或动画被禁用时退化为直接执行。
  * <p>
+ * 被覆盖/中途清理的覆盖层没有收尾回调：switcher 抛异常走兜底 dispose 时，覆盖层从未
+ * 完成淡出即被移除，不触发任何 onClose 类回调（淡出 onComplete 是唯一收尾路径）。
+ * <p>
  * 有可见窗口时必须在 EDT 上调用（快照绘制与动画回调均在 EDT）。
  */
 final class ThemeTransition {

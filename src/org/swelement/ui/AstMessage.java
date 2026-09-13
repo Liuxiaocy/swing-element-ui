@@ -127,6 +127,8 @@ public class AstMessage {
             // 兜底：hideWithAnimation 的回调在 180ms 关闭动画的 onComplete（或淡出被
             // 打断时的兜底路径）里执行，这里保证屏幕级窗口一定被释放，
             // 否则 AWT 事件线程（非 daemon）会让自检进程永不退出。
+            // 该形态（回调未执行、popup 已无父容器）产生的死 Toast 条目依赖
+            // purgeDisposed 统一清理（openPerOwner 陈旧条目 + 定时器残留）。
             if (popup.getParent() == null) { try { toast.layer.dispose(); } catch (Throwable ignore) { } }
         }};
         closeT.addActionListener(doHide);
