@@ -66,9 +66,35 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
     private static final int CAL_W = CELL_W * 7 + 16; // 7 cols + padding
     private static final int HEADER_H = 40;
     private static final int WEEKDAY_H = 28;
+    /** 底部「点击今天」栏高度：与 handleClick 的命中条带（footerTopY..footerTopY+FOOTER_H）一致。 */
+    private static final int FOOTER_H = 24;
+
+    /** 底部栏顶端 Y（绘制 / 点击命中 / 自检断言共用，避免多套公式漂移）。 */
+    static int footerTopY() { return HEADER_H + WEEKDAY_H + CELL_H * 6 + 4; }
+
+    /** 底部栏文字基线 Y（绘制 / 自检断言共用）：在底栏条带内垂直居中，保证 ascent+descent 都在面板内。 */
+    static int footerBaselineY(FontMetrics ffm) { return footerTopY() + (FOOTER_H - ffm.getHeight()) / 2 + ffm.getAscent(); }
 
     /** 触发框 hover 描边动画通道名。 */
     private static final String BOX_HOVER = "boxHover";
+    /**
+     * 本组件自管的「点击弹层外部关闭」监听（show 时挂、关闭时摘）。
+     * <p>为什么不用 AnimatedPopup 内置的那份：内置监听把「按下弹层壳自身」当作外部点击 ——
+     * 而弹层打开后的入场动画（快照合成，约 300ms）期间内容被临时隐藏，
+     * Swing 命中测试跳过不可见组件，弹层范围内的按下会命中最外层壳，于是用户落在日期格上的
+     * 第一次点击被「吞掉」且弹层被误关 —— 区间模式起止两点要多点 2-3 次。
+     * 这里接管后：弹层范围（含壳）内的按下不关弹层；触发框上的按下交给 {@link #toggle()}。
+     */
+    private final java.awt.event.AWTEventListener outsideClickCloser = new java.awt.event.AWTEventListener() {
+        @Override public void eventDispatched(AWTEvent event) {
+            if (event.getID() != MouseEvent.MOUSE_PRESSED || !open) return;
+            Component src = ((MouseEvent) event).getComponent();
+            if (src == null) return;
+            if (src == popup || popup.isAncestorOf(src)) return;                    // 弹层范围（含壳自身）
+            if (src == AstDatePicker.this || AstDatePicker.this.isAncestorOf(src)) return; // 触发框：toggle 自理
+            hideDatePicker();
+        }
+    };
     /** 日历格 hover 底纹动画通道名（由各 CalendarPanel 自己的 AnimationManager 持有）。 */
     private static final String DAY_HOVER = "dayHover";
     /** 区间**显示**分隔符（两侧留空以拉开两个日期的视觉距离）。 */
@@ -92,7 +118,10 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         this.invoker = new AstButton((initial == null ? placeholder : formatDate(initial)), AstButton.DEFAULT, false);
         invoker.setIcon(new AstIcon(AstIcon.Type.CALENDAR));
         this.popup = new AnimatedPopup();
-        popup.setDismissListener(new Runnable() { public void run() { open = false; }});
+        popup.setDismissListener(new Runnable() { public void run() { onPopupClosed(); }});
+        // 外部点击关闭改由 outsideClickCloser 接管（见其 javadoc）：内置监听在开动画
+        // 快照期间会把「点弹层壳」误判为外部点击而误关弹层。
+        popup.setDismissOnOutsideClick(false);
         this.calendarPanel = new CalendarPanel(initial);
         AnimatedPopup.registerGlobal(popup, AnimatedPopup.PopupLayer.POPUP);
         this.invoker.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { toggle(); }});
@@ -377,6 +406,10 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             cc.add(calendarPanel, BorderLayout.CENTER);
         }
         popup.show(this, AnimatedPopup.Direction.BELOW);
+        // 外部点击关闭监听：先摘再挂，避免重复注册（与 AnimatedPopup 同款幂等手法）
+        Toolkit tk = Toolkit.getDefaultToolkit();
+        tk.removeAWTEventListener(outsideClickCloser);
+        tk.addAWTEventListener(outsideClickCloser, AWTEvent.MOUSE_EVENT_MASK);
     }
 
     /**
@@ -384,8 +417,14 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
      */
     public void hideDatePicker() {
         if (!open) return;
-        open = false;
+        onPopupClosed(); // 先摘监听：淡出动画期间弹层已进入关闭流程，不再响应外部点击
         popup.hideWithAnimation(null);
+    }
+
+    /** 弹层已关闭的收尾：复位 open 并摘掉外部点击关闭监听（所有关闭路径的汇聚点）。 */
+    private void onPopupClosed() {
+        open = false;
+        Toolkit.getDefaultToolkit().removeAWTEventListener(outsideClickCloser);
     }
 
     /**
@@ -566,7 +605,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
          * @return 首选尺寸
          */
         @Override public Dimension getPreferredSize() {
-            return new Dimension(CAL_W, HEADER_H + WEEKDAY_H + CELL_H * 6 + 16);
+            return new Dimension(CAL_W, footerTopY() + FOOTER_H);
         }
 
         /**
@@ -712,13 +751,13 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             }
 
             // Footer: "今天" button area
-            int footY = wky + WEEKDAY_H + 6 * CELL_H + 4;
+            int footY = footerTopY();
             g2.setColor(AstDatePicker.this.theme().getTextRegular());
             g2.setFont(AstDatePicker.this.theme().getFontBase().deriveFont(Font.PLAIN, 13f));
             FontMetrics ffm = g2.getFontMetrics();
             String footText = "点击今天: " + formatDate(today);
             int fx = (W - ffm.stringWidth(footText)) / 2;
-            int fy = footY + ffm.getAscent();
+            int fy = footerBaselineY(ffm);
             g2.drawString(footText, fx, fy);
 
             g2.dispose();
@@ -745,9 +784,8 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             }
             LocalDate d = dateAt(x, y);
             if (d != null) { AstDatePicker.this.onDayClick(d, this); return; }
-            int wky = HEADER_H;
-            int footY = wky + WEEKDAY_H + 6 * CELL_H + 4;
-            if (y >= footY && y < footY + 24) { AstDatePicker.this.onDayClick(LocalDate.now(), this); }
+            int footY = footerTopY();
+            if (y >= footY && y < footY + FOOTER_H) { AstDatePicker.this.onDayClick(LocalDate.now(), this); }
         }
     }
 
@@ -829,7 +867,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                     int padDp = AnimatedPopup.shadowPad();
                     assert popup.getWidth() == CAL_W + 2 * padDp
                             : "弹层宽 = CAL_W + 2×阴影外扩, got " + popup.getWidth();
-                    assert popup.getHeight() == (HEADER_H + WEEKDAY_H + CELL_H * 6 + 16) + 2 * padDp
+                    assert popup.getHeight() == (footerTopY() + FOOTER_H) + 2 * padDp
                             : "弹层高 = 日历首选高 + 2×阴影外扩, got " + popup.getHeight();
                     // 网格绘制区 x∈[8, 8+7×CELL_W]，左右留白各 8px 对称
                     assert CAL_W - (8 + 7 * CELL_W) == 8 : "日历网格左右留白应对称（各 8px）";
@@ -843,8 +881,8 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                         for (int i = 0; i < cc.getComponentCount(); i++) if (cc.getComponent(i) instanceof JPanel) { calPanel = cc.getComponent(i); break; }
                     }
                     assert calPanel != null : "calendar panel found";
-                    calPanel.setSize(CAL_W, HEADER_H + WEEKDAY_H + CELL_H * 6 + 16);
-                    java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(CAL_W, HEADER_H + WEEKDAY_H + CELL_H * 6 + 16, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    calPanel.setSize(CAL_W, footerTopY() + FOOTER_H);
+                    java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(CAL_W, footerTopY() + FOOTER_H, java.awt.image.BufferedImage.TYPE_INT_ARGB);
                     Graphics2D gg = img.createGraphics();
                     try { calPanel.paint(gg); } finally { gg.dispose(); }
                     int headerPx = img.getRGB(CAL_W / 2, 20);
@@ -853,6 +891,19 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                     int dayPx = img.getRGB(8 + 3 * CELL_W + CELL_W / 2, HEADER_H + WEEKDAY_H + 2 * CELL_H + CELL_H / 2);
                     int da = (dayPx >>> 24) & 0xFF;
                     assert da > 100 : "day cell rendered; alpha=" + da;
+                    // 内容完整可见（2026-09-13）：底部「点击今天: YYYY-MM-DD」文字（含 ascent/descent）
+                    // 必须带 padding 完整落在面板内 —— 此前面板首选高未计入底部栏完整高度，
+                    // 文字基线正好压在面板底边，下半被裁（只见上半截）。
+                    FontMetrics ffmF = calPanel.getFontMetrics(
+                            AstDatePicker.this.theme().getFontBase().deriveFont(Font.PLAIN, 13f));
+                    int fby = footerBaselineY(ffmF);
+                    int footTop = footerTopY();
+                    assert fby - ffmF.getAscent() >= footTop
+                            : "底部栏文字必须落在日期网格之下: 文字顶=" + (fby - ffmF.getAscent())
+                              + " 底栏顶=" + footTop;
+                    assert fby + ffmF.getDescent() <= footerTopY() + FOOTER_H - 2
+                            : "底部栏文字(含下延)必须完整在面板内: 文字底=" + (fby + ffmF.getDescent())
+                              + " 面板高=" + (footerTopY() + FOOTER_H);
                     // 移入(contains)不得选中；点击(handleClick)才选中
                     LocalDate beforeRe = dp.getDate();
                     boolean hitRe = dp.calendarPanel.contains(134, 148);
@@ -926,6 +977,8 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         // 区间弹层：含 2 个 CalendarPanel
         final Throwable[] err3 = {null};
         final JFrame[] holder3 = {null};
+        final AstDatePicker[] rppRef = {null};
+        final AnimatedPopup[] popup3Ref = {null};
         try {
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 try {
@@ -941,6 +994,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                     AnimatedPopup popup3 = null;
                     for (int i = 0; i < lp3.getComponentCount(); i++) if (lp3.getComponent(i) instanceof AnimatedPopup) { popup3 = (AnimatedPopup) lp3.getComponent(i); break; }
                     assert popup3 != null : "区间 popup 已挂载";
+                    rppRef[0] = rpp; popup3Ref[0] = popup3;
                     int calCount = 0;
                     java.util.Queue<Container> q = new java.util.LinkedList<Container>(); q.add(popup3);
                     while (!q.isEmpty()) {
@@ -982,13 +1036,37 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                             rangeCals.get(1).getParent(), rangeCals.get(1).getBounds(), popup3).x
                             : "起始面板必须在左、结束面板在右";
                     // 离屏绘制左面板（含区间高亮），确认不抛异常且表头已绘制
-                    rpp.leftPanel.setSize(CAL_W, HEADER_H + WEEKDAY_H + CELL_H * 6 + 16);
-                    java.awt.image.BufferedImage img3 = new java.awt.image.BufferedImage(CAL_W, HEADER_H + WEEKDAY_H + CELL_H * 6 + 16, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    rpp.leftPanel.setSize(CAL_W, footerTopY() + FOOTER_H);
+                    java.awt.image.BufferedImage img3 = new java.awt.image.BufferedImage(CAL_W, footerTopY() + FOOTER_H, java.awt.image.BufferedImage.TYPE_INT_ARGB);
                     Graphics2D gg3 = img3.createGraphics();
                     try { rpp.leftPanel.paint(gg3); } finally { gg3.dispose(); }
                     int ph = (img3.getRGB(CAL_W / 2, 20) >>> 24) & 0xFF;
                     assert ph > 100 : "区间左面板表头已绘制; alpha=" + ph;
-                    rpp.hideDatePicker();
+                    // 内容完整可点（2026-09-13）：弹层内按下（含开动画快照期间按到弹层壳自身）
+                    // 不得误关弹层 —— 此前 AnimatedPopup 内置外部点击关闭把「点弹层壳」当作
+                    // 外部点击，区间模式第一次点日期格即被吞掉且弹层消失，起止要 2-3 次才能选中。
+                    java.awt.event.MouseEvent insidePress = new java.awt.event.MouseEvent(
+                            popup3, java.awt.event.MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(), 0,
+                            popup3.getWidth() / 2, popup3.getHeight() / 2, 1, false);
+                    Toolkit.getDefaultToolkit().getSystemEventQueue().postEvent(insidePress);
+                } catch (Throwable t) { err3[0] = t; }
+            }});
+            // 泵队列：让上面 postEvent 的 MOUSE_PRESSED 先于本块派发
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    assert popup3Ref[0].getParent() != null : "弹层内按下后弹层仍应挂载（不得误关）";
+                    assert rppRef[0].isOpen() : "弹层内按下后 isOpen 应保持 true";
+                    // 弹层外按下（内容面板左下角，避开弹层与触发框）必须照常关闭
+                    Container content3 = holder3[0].getContentPane();
+                    java.awt.event.MouseEvent outsidePress = new java.awt.event.MouseEvent(
+                            content3, java.awt.event.MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(), 0,
+                            5, content3.getHeight() - 5, 1, false);
+                    Toolkit.getDefaultToolkit().getSystemEventQueue().postEvent(outsidePress);
+                } catch (Throwable t) { err3[0] = t; }
+            }});
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    assert !rppRef[0].isOpen() : "弹层外按下必须关闭弹层";
                 } catch (Throwable t) { err3[0] = t; }
             }});
         } catch (Throwable t2) { err3[0] = t2; }
@@ -1049,7 +1127,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                     // --- 日历格 hover：绘制级像素断言 ---
                     CalendarPanel cpp = hp.calendarPanel;
                     cpp.viewMonth = LocalDate.of(2026, 8, 1);
-                    cpp.setSize(CAL_W, HEADER_H + WEEKDAY_H + CELL_H * 6 + 16);
+                    cpp.setSize(CAL_W, footerTopY() + FOOTER_H);
                     cpp.setHoverDay(null);
                     cpp.forceHoverProgress(0f);
                     java.awt.image.BufferedImage d0 = paintTo(cpp);
