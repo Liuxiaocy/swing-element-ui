@@ -2,6 +2,7 @@ package org.swelement.ui;
 
 import org.swelement.core.AnimatedPopup;
 import org.swelement.core.Easing;
+import org.swelement.core.ElementTheme;
 import org.swelement.framework.AstContainerComponent;
 import org.swelement.framework.AstInteractiveComponent;
 
@@ -557,13 +558,14 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             Color bg = Color.WHITE;
             Color textColor = theme().getTextPrimary();
             if (selected) {
-                bg = theme().getPrimary();
+                bg = selectedBg();
                 textColor = Color.WHITE;
+                assertContrast(Color.WHITE, bg, "AstCascader selected row");
             } else if (hover > 0.01f) {
                 int a = Math.round(18 * hover);
                 Color p = theme().getPrimary();
                 bg = new Color(p.getRed(), p.getGreen(), p.getBlue(), a);
-                textColor = lerp(theme().getTextPrimary(), theme().getPrimary(), hover);
+                textColor = lerp(theme().getTextPrimary(), hoverInk(), hover);
                 assertContrast(theme().getTextPrimary(), Color.WHITE, "AstCascader hover row");
             } else {
                 assertContrast(theme().getTextPrimary(), Color.WHITE, "AstCascader idle row");
@@ -599,6 +601,27 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
         @Override protected void selfCheck() { }
+    }
+
+    // ==================== 颜色派生（包私有：自检用同一公式断言，避免绘制与断言两套算法漂移）====================
+
+    /**
+     * 选中行底色：主色沿"远离白字"方向加深到白字 ≥ 4.5:1（AstPagination activeFill 同式）。
+     * <p>原实现选中行直接主色底配白字：2.78:1（light/dark）、4.02:1（mac）、3.65:1（mac-dark），
+     * 全不达 AA —— 列表选中行不是按钮实心，不适用 guidelines 的"实心按钮白字"例外。
+     * 派生底保留主色相（#409EFF→#3077BF、#0A84FF→#0974DF），视觉变化仅色值微调。</p>
+     */
+    Color selectedBg() { return ElementTheme.ensureContrast(theme().getPrimary(), Color.WHITE, 4.5f); }
+
+    /**
+     * hover 末态墨：主色对"满 hover 淡染合成面"（α18 主色叠白色行底 ≈ #F2F8FF）派生到 ≥ 4.5:1。
+     * <p>原实现 hover 文字 lerp 终点为生主色（对白 2.78:1，light/dark 不达 AA）；
+     * lerp 两端点（textPrimary 与本墨）均达标时整条渐变路径单调可达标。</p>
+     */
+    Color hoverInk() {
+        Color p = theme().getPrimary();
+        Color hoverFill = ElementTheme.composite(new Color(p.getRed(), p.getGreen(), p.getBlue(), 18), Color.WHITE);
+        return ElementTheme.ensureContrast(p, hoverFill, 4.5f);
     }
 
     /**
@@ -751,6 +774,19 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         boolean czT = false;
         try { cz.setSize(9); } catch (IllegalArgumentException e) { czT = true; }
         assert czT : "Cascader invalid tier throws";
+
+        // ---- 四主题对比度矩阵：选中行白字 / hover 末态墨（对绘制实际使用的色断言）----
+        String savedCascTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(Color.WHITE, selectedBg(), tn + " Cascader 选中行白字 on 选中底");
+                assertContrast(hoverInk(), Color.WHITE, tn + " Cascader hover 末态墨 on 白色行底");
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedCascTheme);
+        }
+        assert savedCascTheme.equals(theme().getName()) : "Cascader 自检应恢复原主题现场";
 
         System.out.println("AstCascader self-check OK");
     }

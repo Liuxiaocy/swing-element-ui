@@ -2,6 +2,7 @@ package org.swelement.ui;
 
 import org.swelement.core.AnimatedPopup;
 import org.swelement.core.Easing;
+import org.swelement.core.ElementTheme;
 import org.swelement.framework.AstInteractiveComponent;
 
 import javax.swing.*;
@@ -71,6 +72,13 @@ public class AstMenu extends AstInteractiveComponent {
     private static final int DEFAULT_SIDEBAR_W = 200;  // 竖向模式默认侧栏宽
     /** 展开/收起动画时长（ms）。 */
     private static final int EXPAND_MS = 220;           // 展开/收起动画时长
+
+    /**
+     * 激活/hover 行淡染底：Element light-blue 惯例色。
+     * <p>竖向/水平 hover 行、竖向选中子项底共用（原实现以此字面量内联三处，提为常量；
+     * 也是 {@link #activeInk()} 派生墨的对照面）。</p>
+     */
+    static final Color ACTIVE_FILL = new Color(0xEC, 0xF5, 0xFF);
 
     /**
      * 菜单项数据：标签、点击动作、子菜单标签与动作、索引。
@@ -655,9 +663,9 @@ public class AstMenu extends AstInteractiveComponent {
             for (int i = 0; i < entries.size(); i++) {
                 Entry en = entries.get(i);
                 float hover = anim.getProgress("hover_" + i);
-                g2.setColor(hover > 0 ? lerp(Color.WHITE, new Color(0xECF5FF), hover) : Color.WHITE);
+                g2.setColor(hover > 0 ? lerp(Color.WHITE, ACTIVE_FILL, hover) : Color.WHITE);
                 g2.fillRect(0, y, sidebarWidth, ROW_H);
-                g2.setColor(hover > 0.5f || i == active ? theme().getPrimary() : new Color(0x303133));
+                g2.setColor(hover > 0.5f || i == active ? activeInk() : new Color(0x303133));
                 g2.setFont(getFont());
                 g2.drawString(en.label, 16, y + (ROW_H - fm.getHeight()) / 2f + fm.getAscent());
                 if (en.isSub()) paintCaret(g2, y, anim.getProgress("expand_" + i),
@@ -672,10 +680,10 @@ public class AstMenu extends AstInteractiveComponent {
                         int sy = y + s * SUB_ROW_H;
                         float sh2 = anim.has("sh_" + i + "_" + s) ? anim.getProgress("sh_" + i + "_" + s) : 0f;
                         boolean sel = i == active && s == activeSub;
-                        g2.setColor(sel ? new Color(0xECF5FF)
+                        g2.setColor(sel ? ACTIVE_FILL
                                 : (sh2 > 0 ? lerp(Color.WHITE, new Color(0xF5F7FA), sh2) : Color.WHITE));
                         g2.fillRect(0, sy, sidebarWidth, SUB_ROW_H);
-                        g2.setColor(sel ? theme().getPrimary() : new Color(0x606266));
+                        g2.setColor(sel ? activeInk() : new Color(0x606266));
                         g2.setFont(subFont);
                         g2.drawString(en.subLabels[s], SUB_INDENT,
                                 sy + (SUB_ROW_H - fmSub.getHeight()) / 2f + fmSub.getAscent());
@@ -685,7 +693,7 @@ public class AstMenu extends AstInteractiveComponent {
                 }
             }
             if (active >= 0) {
-                g2.setColor(theme().getPrimary());
+                g2.setColor(activeInk()); // 指示条为非文字元素（≥3.0），被文字级派生墨覆盖
                 g2.fillRect(0, Math.round(anim.getProgress("indY")), 2, Math.round(anim.getProgress("indH")));
             }
         } else {
@@ -694,15 +702,15 @@ public class AstMenu extends AstInteractiveComponent {
                 Entry en = entries.get(i);
                 int w = entryExtent(en);
                 float hover = anim.getProgress("hover_" + i);
-                g2.setColor(hover > 0 ? lerp(Color.WHITE, new Color(0xECF5FF), hover) : Color.WHITE);
+                g2.setColor(hover > 0 ? lerp(Color.WHITE, ACTIVE_FILL, hover) : Color.WHITE);
                 g2.fillRect(x, 0, w, HEADER_H);
-                g2.setColor(hover > 0.5f || i == active ? theme().getPrimary() : new Color(0x303133));
+                g2.setColor(hover > 0.5f || i == active ? activeInk() : new Color(0x303133));
                 g2.setFont(getFont());
                 g2.drawString(en.label, x + 12, (HEADER_H - fm.getHeight()) / 2f + fm.getAscent());
                 x += w;
             }
             if (active >= 0) {
-                g2.setColor(theme().getPrimary());
+                g2.setColor(activeInk()); // 指示条为非文字元素（≥3.0），被文字级派生墨覆盖
                 g2.fillRect(Math.round(anim.getProgress("indX")), HEADER_H - 2, Math.round(anim.getProgress("indW")), 2);
             }
         }
@@ -719,7 +727,7 @@ public class AstMenu extends AstInteractiveComponent {
         p.addPoint(cx - 3, cy - 4);
         p.addPoint(cx + 3, cy);
         p.addPoint(cx - 3, cy + 4);
-        cg.setColor(tinted ? theme().getPrimary() : new Color(0x909399));
+        cg.setColor(tinted ? activeInk() : new Color(0x909399));
         cg.fill(p);
         cg.dispose();
     }
@@ -731,6 +739,17 @@ public class AstMenu extends AstInteractiveComponent {
     @Override
     protected boolean isToggleMode() { return false; }
 
+
+    // ==================== 颜色派生（包私有：自检用同一公式断言，避免绘制与断言两套算法漂移）====================
+
+    /**
+     * 激活墨：主色对最不利淡染底 {@link #ACTIVE_FILL}（#ECF5FF）派生到 ≥ 4.5:1
+     * （AstTabs.selectedInk 同族公式；对白色底同样达标——白比 #ECF5FF 更亮，深墨对比更高）。
+     * <p>原实现激活/hover 文字、选中子项文字、指示条、caret 直接用生主色：
+     * 对 #ECF5FF 仅 2.53:1（light/dark）、3.65:1（mac）、3.31:1（mac-dark），文字全不达 AA，
+     * 指示条（非文字 3.0 下限）在 light/dark 也只有 2.78:1。</p>
+     */
+    Color activeInk() { return ElementTheme.ensureContrast(theme().getPrimary(), ACTIVE_FILL, 4.5f); }
     @Override
     protected void selfCheck() {
         // 1. 基础构造
@@ -924,6 +943,21 @@ public class AstMenu extends AstInteractiveComponent {
         hm.anim.stopAll();
 
         assertKeyboardAccessible(this, "AstMenu");
+
+        // ---- 四主题对比度矩阵：激活/hover 文字、选中子项文字、指示条（对绘制实际使用的色断言）----
+        String savedMenuInkTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(activeInk(), ACTIVE_FILL, tn + " AstMenu 激活/选中文字 on 淡染底");
+                assertContrast(activeInk(), Color.WHITE, tn + " AstMenu 激活文字 on 白底");
+                assertContrast(activeInk(), ACTIVE_FILL, tn + " AstMenu 指示条/caret（非文字 3.0）", 3.0f);
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedMenuInkTheme);
+        }
+        assert savedMenuInkTheme.equals(theme().getName()) : "Menu 对比度矩阵后主题现场应恢复";
+
         System.out.println("AstMenu self-check OK");
     }
 

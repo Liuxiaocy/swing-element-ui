@@ -451,7 +451,12 @@ public class AstButton extends AstInteractiveComponent {
      */
     private Color hoverBg(int type) {
         if (type == DEFAULT) {
-            return ElementTheme.lighten(theme().getPrimary(), 0.9f);
+            // 原 lighten(primary, 0.9)（#ECF5FF 淡染）不分主题：dark 下是"暗钮亮底浅字"倒挂
+            // （textRegular #CFD3DC 对 #ECF5FF 仅 1.4:1）。与 AstPagination hoverFill 同口径：
+            // dark 走主题 hover 面，light 保持 #ECF5FF 惯例（逐像素不变）。
+            return theme().isDark()
+                    ? theme().hoverSurface(baseBg(type))
+                    : ElementTheme.lighten(theme().getPrimary(), 0.9f);
         }
         return theme().hoverSurface(baseBg(type));
     }
@@ -464,7 +469,11 @@ public class AstButton extends AstInteractiveComponent {
      */
     private Color activeBg(int type) {
         if (type == DEFAULT) {
-            return ElementTheme.lighten(theme().getPrimary(), 0.8f);
+            // 同 hoverBg：dark 下原 lighten(primary, 0.8)（#D8ECFF）是亮斑按压态，改主题 press 面；
+            // light 保持 #D8ECFF 惯例（逐像素不变）。
+            return theme().isDark()
+                    ? theme().pressSurface(baseBg(type))
+                    : ElementTheme.lighten(theme().getPrimary(), 0.8f);
         }
         return theme().pressSurface(baseBg(type));
     }
@@ -490,9 +499,21 @@ public class AstButton extends AstInteractiveComponent {
      */
     private Color hoverFg(int type) {
         if (type == DEFAULT) {
-            return theme().getPrimary();
+            return defaultInk();
         }
         return Color.WHITE;
+    }
+
+    /**
+     * DEFAULT 型按钮 hover/按下共用墨：primary 作文字色沿"远离最不利面"方向派生到 ≥ 4.5:1。
+     * <p>最不利面取更暗者（深墨对暗底对比更低）：light = 按下淡染面 #D8ECFF（hover 面 #ECF5FF
+     * 更亮，达标即覆盖）；dark = hover 提亮面（press 面更暗，同理被覆盖）。原实现直接用生
+     * primary：对 #ECF5FF 仅 2.53:1、对 #D8ECFF 2.15:1（light），mac-dark 对 hover 面 3.2:1，
+     * 均不达 AA。</p>
+     */
+    private Color defaultInk() {
+        Color ref = theme().isDark() ? hoverBg(DEFAULT) : activeBg(DEFAULT);
+        return ElementTheme.ensureContrast(theme().getPrimary(), ref, 4.5f);
     }
 
     /**
@@ -511,6 +532,35 @@ public class AstButton extends AstInteractiveComponent {
             case INFO: return t.getInfo();
             default: return t.getBorderBase(); // DEFAULT
         }
+    }
+
+    /**
+     * 文字按钮 hover 淡染底：light = #ECF5FF（Element 惯例，α 随 hover 淡入）；
+     * dark = α18 主色淡染（深色卡上的 hover 惯例，与 AstCascader/AstDropdown 行 hover 同语）。
+     *
+     * @param hover hover 动画进度 [0,1]
+     * @return 淡染底色（带 alpha）
+     */
+    private Color textStyleFill(float hover) {
+        if (theme().isDark()) {
+            Color p = theme().getPrimary();
+            return new Color(p.getRed(), p.getGreen(), p.getBlue(), Math.round(18 * hover));
+        }
+        return new Color(0xEC, 0xF5, 0xFF, Math.round(255 * hover));
+    }
+
+    /**
+     * 文字按钮墨：primary 作文字色（链接语义）对满 hover 淡染合成面派生到 ≥ 4.5:1。
+     * <p>light：对照面 = #ECF5FF（#409EFF→#2D6FB3，对白/淡染双达标；原生 primary 对白仅
+     * 2.78:1）；dark：对照面 = α18 主色叠 fillBlank 的合成面（mac-dark 派生 ≈ #2F96FF，
+     * element-dark primary 本达标 6.63:1 原样返回）。</p>
+     */
+    private Color textStyleFg() {
+        Color p = theme().getPrimary();
+        Color ref = theme().isDark()
+                ? ElementTheme.composite(new Color(p.getRed(), p.getGreen(), p.getBlue(), 18), theme().getFillBlank())
+                : new Color(0xEC, 0xF5, 0xFF);
+        return ElementTheme.ensureContrast(p, ref, 4.5f);
     }
 
     /**
@@ -641,9 +691,10 @@ public class AstButton extends AstInteractiveComponent {
                 fg = theme().getTextRegular();
                 border = new Color(0, 0, 0, 0);
             } else {
-                int alpha = Math.round(255 * hover);
-                bg = new Color(0xEC, 0xF5, 0xFF, alpha);
-                fg = theme().getPrimary();
+                // hover 淡染底：light 保持 #ECF5FF 惯例（逐像素不变）；dark 改 α18 主色淡染
+                // （原 #ECF5FF 在深色卡上是亮斑，且生 primary 墨对它仅 2.53:1）
+                bg = textStyleFill(hover);
+                fg = textStyleFg();
                 border = new Color(0, 0, 0, 0);
             }
         } else if (loading) {
@@ -893,6 +944,23 @@ public class AstButton extends AstInteractiveComponent {
         }
         assertContrast(new Color(0x606266), new Color(0xF5F7FA), "disabled on gray");
         assertContrast(new Color(0x606266), Color.WHITE, "disabled on white");
+
+        // ---- 四主题 primary 文字态矩阵：DEFAULT hover 文字 与 文字按钮墨 ----
+        // （对绘制实际使用的色断言：现状 DEFAULT hover 文字/文字按钮均为生 primary）
+        String savedBtnInkTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(hoverFg(DEFAULT), hoverBg(DEFAULT), tn + " AstButton DEFAULT hover 文字 on hover 底");
+                assertContrast(hoverFg(DEFAULT), activeBg(DEFAULT), tn + " AstButton DEFAULT 按下文字 on 按下底");
+                assertContrast(textStyleFg(),
+                        ElementTheme.composite(textStyleFill(1f), theme().getFillBlank()),
+                        tn + " AstButton 文字按钮墨 on 满 hover 淡染底");
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedBtnInkTheme);
+        }
+        assert savedBtnInkTheme.equals(theme().getName()) : "Button 对比度矩阵后主题现场应恢复";
 
         // 双主题护栏复验：切到 element-dark 复验零漂移护栏（默认 hover/press 公式在 dark 上不覆写、
         // 逐位一致），再切回原主题恢复现场（主题切换自检详见 ThemeManager.selfCheck）

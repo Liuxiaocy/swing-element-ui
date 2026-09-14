@@ -552,14 +552,15 @@ public class AstTree extends AstInteractiveComponent {
         Color bg = theme().getFillBlank();
         Color textColor = theme().getTextPrimary();
         if (row.node.isSelected()) {
-            bg = theme().getPrimary();
-            textColor = Color.WHITE; // primary 底上的白字：light/dark 主题 primary 均为蓝系，视觉一致
-            // selected 行跳过对比度断言（遵循 AstCascader/Button 惯例，保证视觉一致）
+            bg = selectedBg(); // 主色加深变体：白字 ≥4.5:1（列表选中行，非按钮实心例外范畴）
+            textColor = Color.WHITE;
+            assertContrast(Color.WHITE, bg, "AstTree selected row");
         } else if (isHovered && hoverAlpha > 0.01f) {
             int a = Math.round(18 * hoverAlpha);
             bg = new Color(theme().getPrimary().getRed(), theme().getPrimary().getGreen(), theme().getPrimary().getBlue(), a);
-            textColor = lerp(theme().getTextPrimary(), theme().getPrimary(), hoverAlpha * 0.7f);
+            textColor = lerp(theme().getTextPrimary(), hoverInk(), hoverAlpha * 0.7f);
             assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstTree hover row");
+            assertContrast(hoverInk(), theme().getFillBlank(), "AstTree hover 末态墨 on 行底");
         } else {
             assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstTree idle row");
         }
@@ -742,6 +743,26 @@ public class AstTree extends AstInteractiveComponent {
     /**
      * 自检方法：覆盖参数校验、树结构构建、展开/折叠、选中、点击/切换监听器、尺寸档位、EDT 渲染等。
      */
+    // ==================== 颜色派生（包私有：自检用同一公式断言，避免绘制与断言两套算法漂移）====================
+
+    /**
+     * 选中行底色：主色沿"远离白字"方向加深到白字 ≥ 4.5:1（AstCascader/AstPagination 同式）。
+     * <p>原实现选中行主色底配白字 2.78:1（light/dark）、4.02:1（mac）、3.65:1（mac-dark），
+     * 且注释声明"跳过对比度断言"——列表选中行非按钮实心，不适用 guidelines 的实心按钮白字例外。</p>
+     */
+    Color selectedBg() { return ElementTheme.ensureContrast(theme().getPrimary(), Color.WHITE, 4.5f); }
+
+    /**
+     * hover 末态墨：主色对"满 hover 淡染合成面"（α18 主色叠 fillBlank 行底）派生到 ≥ 4.5:1
+     * （AstTabs.selectedInk 同族公式，对照面取实际行底）。深色主题 primary 本达标时原样返回。
+     */
+    Color hoverInk() {
+        Color p = theme().getPrimary();
+        Color hoverFill = ElementTheme.composite(
+                new Color(p.getRed(), p.getGreen(), p.getBlue(), 18), theme().getFillBlank());
+        return ElementTheme.ensureContrast(p, hoverFill, 4.5f);
+    }
+
     @Override
     protected void selfCheck() {
         // Constructor null guard
@@ -1046,6 +1067,9 @@ public class AstTree extends AstInteractiveComponent {
         ct.selectNode(ca1);
         assert ca1.isSelected() && ct.getSelectedNode() == ca1 : "关闭复选后选中行为零变化";
         // 关闭态离屏渲染：无复选框符号（不出现勾选填充色）
+        // 先清选中：TreeNode 选中态在共享模型上，选中行的派生选中底与 checkedFill 同为
+        // "primary 加深到 AA"的相邻色，会误触本断言（本断言只关心复选框填充）
+        ca1.setSelected(false);
         AstTree ctPlain = new AstTree(croot);
         ctPlain.setSize(320, 200);
         java.awt.image.BufferedImage img3 = new java.awt.image.BufferedImage(320, 200, java.awt.image.BufferedImage.TYPE_INT_ARGB);
@@ -1111,6 +1135,20 @@ public class AstTree extends AstInteractiveComponent {
         assert savedDarkTheme.equals(theme().getName()) : "dark 分支后主题现场应恢复";
 
         assertKeyboardAccessible(this, "AstTree");
+
+        // ---- 四主题对比度矩阵：选中行白字 / hover 末态墨（对绘制实际使用的色断言）----
+        String savedTreeInkTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(Color.WHITE, selectedBg(), tn + " AstTree 选中行白字 on 选中底");
+                assertContrast(hoverInk(), theme().getFillBlank(), tn + " AstTree hover 末态墨 on 行底");
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedTreeInkTheme);
+        }
+        assert savedTreeInkTheme.equals(theme().getName()) : "Tree 对比度矩阵后主题现场应恢复";
+
         System.out.println("AstTree self-check OK");
     }
 

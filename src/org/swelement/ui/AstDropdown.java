@@ -2,6 +2,7 @@ package org.swelement.ui;
 
 import org.swelement.core.AnimatedPopup;
 import org.swelement.core.Easing;
+import org.swelement.core.ElementTheme;
 import org.swelement.framework.AstDisplayComponent;
 import org.swelement.framework.AstInteractiveComponent;
 
@@ -298,8 +299,8 @@ public class AstDropdown extends AstInteractiveComponent {
                 int a = Math.round(18 * hover);
                 Color p = theme().getPrimary();
                 bg = new Color(p.getRed(), p.getGreen(), p.getBlue(), a);
-                // Blend text color toward PRIMARY by hover
-                textColor = lerp(theme().getTextPrimary(), theme().getPrimary(), hover);
+                // Blend text color toward primary 加深变体（生主色末态对白 2.78:1 不达 AA）
+                textColor = lerp(theme().getTextPrimary(), hoverInk(), hover);
             }
             assertContrast(theme().getTextPrimary(), Color.WHITE, "AstDropdown.ItemRow idle");
             assertContrast(textColor, Color.WHITE, "AstDropdown.ItemRow hover-text");
@@ -368,6 +369,20 @@ public class AstDropdown extends AstInteractiveComponent {
         return null;
     }
 
+
+    // ==================== 颜色派生（包私有：自检用同一公式断言，避免绘制与断言两套算法漂移）====================
+
+    /**
+     * hover 末态墨：主色对"满 hover 淡染合成面"（α18 主色叠白色行底 ≈ #F2F8FF）派生到 ≥ 4.5:1
+     * （AstBreadcrumb.hoverInk 同族公式，对照面取实际行底合成色）。
+     * <p>原实现 hover 文字 lerp 终点为生主色：对白 2.78:1（light/dark）、4.02:1（mac）、
+     * 3.65:1（mac-dark），全不达 AA。</p>
+     */
+    Color hoverInk() {
+        Color p = theme().getPrimary();
+        Color hoverFill = ElementTheme.composite(new Color(p.getRed(), p.getGreen(), p.getBlue(), 18), Color.WHITE);
+        return ElementTheme.ensureContrast(p, hoverFill, 4.5f);
+    }
     // --- Self-check ---
     @Override
     protected void selfCheck() {
@@ -509,6 +524,19 @@ public class AstDropdown extends AstInteractiveComponent {
             }
         }}); } catch (Throwable t) { err2[0] = t; }
         if (err2[0] != null) throw new RuntimeException(err2[0]);
+
+        // ---- 四主题对比度矩阵：hover 末态墨（lerp 终点色）on 白色行底（对绘制实际使用的色断言）----
+        String savedDdInkTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(hoverInk(), Color.WHITE, tn + " AstDropdown hover 末态墨 on 白色行底");
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedDdInkTheme);
+        }
+        assert savedDdInkTheme.equals(theme().getName()) : "Dropdown 对比度矩阵后主题现场应恢复";
+
         System.out.println("AstDropdown self-check OK");
     }
     public static void main(String[] args) {
