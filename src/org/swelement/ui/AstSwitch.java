@@ -23,9 +23,10 @@ import java.awt.geom.RoundRectangle2D;
  *   <li>轨道背景在灰色（未选中）和 PRIMARY 色（选中）之间插值过渡</li>
  *   <li>白色圆形滑块在轨道内滑动</li>
  *   <li>继承 {@link AstInteractiveComponent}，支持键盘操作和鼠标点击</li>
- *   <li>滑块拖动（Radiance JSwitch selection-factor 参考）：按住滑块拖动时
- *       位置连续跟手（拖动因子 0-1），松开按过半判定开/关并动画归位；
- *       点击（无位移）切换行为与键盘操作不变</li>
+ *   <li>滑块拖动默认<b>关闭</b>（mac 批 3 反馈裁定不需要拖动）：{@link #setDraggable(boolean)}
+ *       传 true 才启用——按住滑块拖动时位置连续跟手（拖动因子 0-1），松开按过半判定
+ *       开/关并动画归位；关闭时拖动手势不进入拖动逻辑，按下/释放按普通点击处理，
+ *       点击切换与键盘操作始终不变</li>
  * </ul>
  *
  * <h3>对比度说明</h3>
@@ -51,6 +52,8 @@ public class AstSwitch extends AstInteractiveComponent {
     private boolean dragMoved;
     /** 按下时的鼠标 x（用于判定是否发生位移）。 */
     private int pressX;
+    /** 是否启用滑块拖动手势。默认 false（mac 批 3 反馈裁定）。 */
+    private boolean draggable = false;
 
     /**
      * 初始化组件，注册滑杆切换动画。
@@ -79,10 +82,32 @@ public class AstSwitch extends AstInteractiveComponent {
         anim.goTo("slide", selected ? 0.95f : 0.05f);
     }
 
-    // ==================== 滑块拖动（Radiance JSwitch selection-factor 参考） ====================
+    // ==================== 滑块拖动（Radiance JSwitch selection-factor 参考，默认关闭） ====================
 
     /**
-     * 拦截滑块（thumb）上的按下/释放事件实现拖动：
+     * 设置是否启用滑块拖动手势。默认 false。
+     * <p>
+     * 关闭时拖动手势（按住滑块移动）不进入拖动逻辑，按下/释放按普通点击处理，
+     * 点击切换与键盘操作不受影响；启用后按住滑块连续跟手，松开按过半判定开/关。
+     *
+     * @param b true 启用拖动手势
+     */
+    public void setDraggable(boolean b) {
+        if (draggable == b) return;
+        draggable = b;
+        if (!b && dragging) {
+            // 拖动中关闭：终止拖动态，避免状态残留（与 setEnabled(false) 同款处理）
+            dragging = false;
+            dragMoved = false;
+        }
+    }
+
+    /** 查询是否启用滑块拖动手势（默认 false）。 */
+    public boolean isDraggable() { return draggable; }
+
+    /**
+     * 拦截滑块（thumb）上的按下/释放事件实现拖动（仅 {@link #setDraggable(boolean)}
+     * 启用后生效，默认关闭时事件照常走基类监听器——点击切换不变）：
      * <ul>
      *   <li>按下 thumb：进入拖动态，因子落位到当前 thumb 位置（跟手，不播动画）</li>
      *   <li>释放：发生过位移时按因子过半（&gt;0.5）判定开/关；无位移视为点击，
@@ -94,7 +119,7 @@ public class AstSwitch extends AstInteractiveComponent {
      */
     @Override
     protected void processMouseEvent(MouseEvent e) {
-        if (isEnabled() && SwingUtilities.isLeftMouseButton(e)) {
+        if (isEnabled() && draggable && SwingUtilities.isLeftMouseButton(e)) {
             int id = e.getID();
             if (id == MouseEvent.MOUSE_PRESSED && inThumb(e.getX(), e.getY())) {
                 dragging = true;
@@ -125,10 +150,11 @@ public class AstSwitch extends AstInteractiveComponent {
         super.processMouseEvent(e);
     }
 
-    /** 拖动态下拦截 {@code MOUSE_DRAGGED}：滑块位置连续跟手（因子 0-1 硬置进度）。 */
+    /** 拖动态下拦截 {@code MOUSE_DRAGGED}：滑块位置连续跟手（因子 0-1 硬置进度）。
+     *  draggable=false（默认）时拖动手势不进入拖动逻辑。 */
     @Override
     protected void processMouseMotionEvent(MouseEvent e) {
-        if (dragging && isEnabled() && e.getID() == MouseEvent.MOUSE_DRAGGED) {
+        if (draggable && dragging && isEnabled() && e.getID() == MouseEvent.MOUSE_DRAGGED) {
             if (Math.abs(e.getX() - pressX) > 2) dragMoved = true;
             updateDragFactor(e.getX());
             e.consume();
@@ -240,6 +266,23 @@ public class AstSwitch extends AstInteractiveComponent {
             press = new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, 40, 11, 1, false, MouseEvent.BUTTON1);
             release = new MouseEvent(d, MouseEvent.MOUSE_RELEASED, now, 0, 40, 11, 1, false, MouseEvent.BUTTON1);
 
+            // ---- 拖动默认禁用（mac 批 3 反馈裁定）：不 setDraggable(true) 时拖动手势不进入拖动逻辑 ----
+            assert !d.isDraggable() : "拖动应默认禁用";
+            // thumb 按下：不进入拖动态、不改写 slide 进度（新构造组件 slide 停在初始 0）
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, 11, 11, 1, false, MouseEvent.BUTTON1));
+            assert !d.dragging : "默认禁用拖动时按下 thumb 不得进入拖动态";
+            assert d.anim.getProgress("slide") == 0f
+                    : "默认禁用拖动时按下 thumb 不得改写 slide 进度, got " + d.anim.getProgress("slide");
+            // 拖动手势不跟手
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_DRAGGED, now, 0, 40, 11, 1, false, MouseEvent.BUTTON1));
+            assert d.anim.getProgress("slide") == 0f
+                    : "默认禁用拖动时 MOUSE_DRAGGED 不得改写 slide 进度, got " + d.anim.getProgress("slide");
+            // 释放按普通点击处理：切换不变
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_RELEASED, now, 0, 40, 11, 1, false, MouseEvent.BUTTON1));
+            assert !d.dragging && d.isSelected()
+                    : "默认禁用拖动时 thumb 按下/释放应按普通点击切换为开";
+            d.setSelected(false); // 复位，后续点击回归断言沿用原有序列
+
             // 点击回归：非 thumb 区域（轨道右侧）按下释放 → 切换（行为不变）
             d.dispatchEvent(press);
             d.dispatchEvent(release);
@@ -247,6 +290,10 @@ public class AstSwitch extends AstInteractiveComponent {
             d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, 40, 11, 1, false, MouseEvent.BUTTON1));
             d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_RELEASED, now, 0, 40, 11, 1, false, MouseEvent.BUTTON1));
             assert !d.isSelected() : "轨道区点击应切换为关（行为回归）";
+
+            // 启用拖动：以下拖动/过半判定断言均在 setDraggable(true) 前置下运行
+            d.setDraggable(true);
+            assert d.isDraggable() : "setDraggable(true) 应生效";
 
             // thumb 点击（无位移）→ 切换（slide=0.05 → thumb 中心 ≈ x=11）
             d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, 11, 11, 1, false, MouseEvent.BUTTON1));
