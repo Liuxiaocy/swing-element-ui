@@ -455,12 +455,13 @@ public class AstSteps extends AstAbstractComponent {
     @Override public Dimension getPreferredSize() {
         int n = steps.size();
         if (direction == Direction.HORIZONTAL) {
-            // 横向：总宽度 = 所有节点宽 + 所有连线段宽 + 节点间隙
-            int w = n * NODE_D + (n - 1) * (60 + 2 * NODE_GAP); // 连线 60px
+            // 横向：两端标签边距 + 所有节点宽 + 所有连线段宽 + 节点间隙。
+            // 宽度随实际标签自适应（hLabelEdgePad），保证首/末标签不越出组件边界。
+            int w = 2 * hLabelEdgePad() + n * NODE_D + (n - 1) * (60 + 2 * NODE_GAP); // 连线 60px
             // 高度必须容得下「节点 + LABEL_GAP + 一行标签」。
             // 此前写死 `NODE_D + 24`（52）与 `SIMPLE_H`（24），而标签基线算到 40 还要再加字高，
             // 于是标签被容器裁掉；简洁风格 24px 更是把文字整个画到组件外面。
-            return new Dimension(Math.max(w, n * (NODE_D + 80)), labelTopY() + LABEL_H + 2);
+            return new Dimension(w, labelTopY() + LABEL_H + 2);
         } else {
             int node = simple ? SIMPLE_DOT_D : NODE_D;
             int seg = simple ? 20 : 28;
@@ -484,6 +485,34 @@ public class AstSteps extends AstAbstractComponent {
      * 等于节点底端 + LABEL_GAP，注意不是文字基线。
      */
     private int labelTopY() { return hNodeCenterY() + hNodeRadius() + LABEL_GAP; }
+
+    /**
+     * 横向布局两端预留的标签边距：标签以节点为中心绘制，两端必须各留出
+     * 「最大标签宽的一半 + 2px 呼吸边距」与节点半径的较大者 —— 此前首节点中心
+     * 固定在 NODE_D/2=14，任何宽于 28px 的标签左半都溢出组件边界被裁
+     * （demo 里「填写信息」只显示「写信息」）。包私有：自检断言共用同一公式。
+     */
+    int hLabelEdgePad() {
+        FontMetrics fm = getFontMetrics(theme().getFontBase().deriveFont(Font.BOLD, (float) FONT_LABEL));
+        int maxW = 0;
+        for (String s : steps) maxW = Math.max(maxW, fm.stringWidth(s));
+        return Math.max(NODE_D / 2, (maxW + 1) / 2 + 2);
+    }
+
+    /**
+     * 横向布局第 i 个节点中心的 X 坐标（绘制 / 自检断言共用，避免两套公式漂移）。
+     * 首个节点中心 = hLabelEdgePad() + NODE_D/2，末个对称 —— 保证所有标签完整落在组件内。
+     *
+     * @param i     步骤索引
+     * @param width 组件当前宽度
+     * @return 节点中心 x
+     */
+    int hNodeCenterX(int i, int width) {
+        int n = steps.size();
+        int pad = hLabelEdgePad();
+        int segW = (n > 1) ? Math.max(0, (width - 2 * pad - n * NODE_D) / (n - 1)) : 0;
+        return pad + i * (NODE_D + segW) + NODE_D / 2;
+    }
 
     /**
      * 获取横向布局下标签文字基线 Y 坐标。
@@ -518,16 +547,15 @@ public class AstSteps extends AstAbstractComponent {
     private void paintHorizontal(Graphics2D g2) {
         int w = getWidth();
         int n = steps.size();
-        int segW = (n > 1) ? (w - n * NODE_D) / (n - 1) : 0;
         int centerY = hNodeCenterY();
         int labelTop = labelTopY();
         for (int i = 0; i < n; i++) {
-            int cx = i * (NODE_D + segW) + NODE_D / 2;
+            int cx = hNodeCenterX(i, w);
             paintNodeAndLabel(g2, i, cx, centerY, cx, labelTop, true);
             // 连接线（到下一节点）
             if (i < n - 1) {
                 int x1 = cx + NODE_D / 2 + NODE_GAP;
-                int x2 = (i + 1) * (NODE_D + segW) + NODE_D / 2 - NODE_D / 2 - NODE_GAP;
+                int x2 = hNodeCenterX(i + 1, w) - NODE_D / 2 - NODE_GAP;
                 g2.setColor(lineColorFor(i));
                 g2.setStroke(new BasicStroke(simple ? SIMPLE_LINE_W : LINE_W));
                 g2.drawLine(x1, centerY, x2, centerY);
@@ -744,6 +772,24 @@ public class AstSteps extends AstAbstractComponent {
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
 
+        // ===== 内容完整可见（2026-09-13）：横向步骤标签必须带 padding 完整落在组件内 =====
+        // 复现：首节点中心固定在 NODE_D/2=14，标签以节点为中心绘制，任何宽于 28px 的
+        // 标签左半都溢出组件边界被裁 —— demo 里「填写信息」只显示「写信息」。
+        java.util.List<String> fitLabels = Arrays.asList("填写信息", "确认订单", "支付", "完成");
+        AstSteps fit = new AstSteps(fitLabels);
+        FontMetrics fmFit = fit.getFontMetrics(theme().getFontBase().deriveFont(Font.BOLD, (float) FONT_LABEL));
+        int[] fitWidths = { fit.getPreferredSize().width, 736 }; // 首选宽 + demo BoxLayout 拉伸宽
+        for (int wt : fitWidths) {
+            for (int i = 0; i < fit.getStepCount(); i++) {
+                int cx = fit.hNodeCenterX(i, wt);
+                int tw = fmFit.stringWidth(fitLabels.get(i));
+                assert cx - tw / 2 >= 2
+                        : "步骤 " + i + " 标签左缘 " + (cx - tw / 2) + " 越出组件左边界（w=" + wt + "）";
+                assert cx + tw - tw / 2 <= wt - 2
+                        : "步骤 " + i + " 标签右缘 " + (cx + tw - tw / 2) + " 越出组件右边界（w=" + wt + "）";
+            }
+        }
+
         // ===== P3.3：状态 / 图标 / 简洁风格 =====
         AstSteps st = new AstSteps(Arrays.asList("步骤一", "步骤二", "步骤三", "步骤四"));
         st.setCurrent(2);
@@ -914,7 +960,7 @@ public class AstSteps extends AstAbstractComponent {
         // 两条**定点**断言，分别锁住「节点过渡」与「连线过渡」：
         // 只用上面那条整体 diff 的话，两条路径里任意一条失效都还能被另一条掩盖。
         // 节点 0 在 setCurrent(2) 后由 PROCESS(主色) 变为 FINISH(成功色) → p=0 与 p=1 圆心必不同色。
-        int nodeX = NODE_D / 2;                       // 第 0 个节点中心 x = 14
+        int nodeX = an.hNodeCenterX(0, 400);          // 第 0 个节点中心 x（含两端标签边距）
         int nodeY = an.hNodeCenterY() - 11;           // 圆心上方一点：避开圆内数字/对勾笔画
         int c0 = p0.getRGB(nodeX, nodeY), c1 = p1.getRGB(nodeX, nodeY);
         assert c0 != c1
@@ -922,7 +968,9 @@ public class AstSteps extends AstAbstractComponent {
                   + Integer.toHexString(c0) + "）";
         // 连线（第 0→1 段）由 BORDER_BASE 变为 SUCCESS → 段上取样点必不同色
         int lineY = an.hNodeCenterY();
-        int lineX = NODE_D / 2 + NODE_D / 2 + NODE_GAP + 40;   // 第 0 段连线中段
+        int lineStartX = an.hNodeCenterX(0, 400) + NODE_D / 2 + NODE_GAP;
+        int lineEndX   = an.hNodeCenterX(1, 400) - NODE_D / 2 - NODE_GAP;
+        int lineX = (lineStartX + lineEndX) / 2;               // 第 0 段连线中段
         int l0 = p0.getRGB(lineX, lineY), l1 = p1.getRGB(lineX, lineY);
         assert l0 != l1
                 : "连接线必须参与切换过渡：p=0 与 p=1 的连线颜色相同（0x"
