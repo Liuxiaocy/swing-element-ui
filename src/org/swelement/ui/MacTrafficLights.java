@@ -19,7 +19,8 @@ import java.awt.image.BufferedImage;
  *   <li>灯填充色：红 {@code #FF5F57}、黄 {@code #FEBC2E}、绿 {@code #28C840}</li>
  *   <li>非 hover 时为各色实心圆点；hover 时整组显示语义符号：
  *       RED = ×（关闭）、YELLOW = −（最小化）、GREEN = ⤢（对角双向箭头，全屏/扩大，
- *       简化为「斜线 + 两端箭头」的矢量画法）</li>
+ *       简化为「斜线 + 两端箭头」的矢量画法）。符号跨距半幅 = 灯径 ×0.25，
+ *       含笔画墨迹后外缘距灯心 ≤ R−1 —— 符号与圆外缘恒有 ≥1px 空隙（不得贴边/超出）</li>
  * </ul>
  * <p>
  * <b>hover 符号色调整记录：</b>简报给定的深色系 {@code #99201B / #9A6700 / #1A7F37}
@@ -227,12 +228,17 @@ public class MacTrafficLights extends AstInteractiveComponent {
 
     /**
      * 绘制 hover 语义符号：RED = ×、YELLOW = −、GREEN = ⤢（斜线 + 两端外向箭头）。
+     * <p>
+     * 几何约束（mac 批反馈：符号不得与圆点贴边/超出）：跨距半幅取灯径 ×0.25，
+     * × 端点距灯心 = 3.0×√2 ≈ 4.24，加 1.2f 笔画的圆头端帽半径 0.6，
+     * 墨迹外缘 ≈ 4.84 ≤ R−1 = 5 —— 符号墨迹与圆外缘恒有 ≥1px 空隙
+     * （半幅再大如 0.30 时墨迹外缘 ≈ 6.29 > R=6，会贴边甚至溢出，selfCheck 像素断言护栏）。
      */
     private void drawSymbol(Graphics2D g2, int i, int lampX, int top) {
         g2.setColor(SYMBOLS[i]);
         g2.setStroke(new BasicStroke(1.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         float cx = lampX + DIAMETER / 2f, cy = top + DIAMETER / 2f;
-        float half = DIAMETER * 0.30f;
+        float half = DIAMETER * 0.25f;
         if (i == 0) { // ×
             g2.drawLine(Math.round(cx - half), Math.round(cy - half), Math.round(cx + half), Math.round(cy + half));
             g2.drawLine(Math.round(cx - half), Math.round(cy + half), Math.round(cx + half), Math.round(cy - half));
@@ -252,11 +258,12 @@ public class MacTrafficLights extends AstInteractiveComponent {
     // ==================== 自检 ====================
 
     /**
-     * 自检（四组断言 + 对比度 + 键盘可达）：
+     * 自检（五组断言 + 对比度 + 键盘可达）：
      * ① 绘制尺寸（默认/逐灯隐藏的首选尺寸 + 离屏填充像素）；
      * ② 回调触发（各灯鼠标按下 / 隐藏灯不触发 / 禁用不触发 / 键盘 doClick 走 RED）；
      * ③ 灰点模式（非 hover 灰点像素、hover 恢复彩色 + 符号）；
-     * ④ 可见性开关（isLampVisible、尺寸联动、隐藏槽位不命中、无回调不抛异常）。
+     * ④ 可见性开关（isLampVisible、尺寸联动、隐藏槽位不命中、无回调不抛异常）；
+     * ⑤ hover 符号墨迹与圆外缘 ≥1px 空隙（逐灯像素断言）。
      */
     @Override
     protected void selfCheck() {
@@ -330,6 +337,13 @@ public class MacTrafficLights extends AstInteractiveComponent {
         press(tl, 46);
         assert green[0] == gBefore : "无回调点击应静默";
 
+        // ---- 组⑤：hover 符号与圆外缘空隙（mac 批反馈：符号不得贴边/超出）----
+        tl.dispatchEvent(new MouseEvent(tl, MouseEvent.MOUSE_ENTERED,
+                System.currentTimeMillis(), 0, 6, 6, 0, false));
+        assertSymbolGap(tl, "hover 符号墨迹须完全在圆内且与圆外缘有 ≥1px 空隙");
+        tl.dispatchEvent(new MouseEvent(tl, MouseEvent.MOUSE_EXITED,
+                System.currentTimeMillis(), 0, -1, -1, 0, false));
+
         // ---- 对比度：hover 符号色对各自灯底色 ≥ 4.5:1 ----
         for (int i = 0; i < 3; i++) {
             assertContrast(SYMBOLS[i], FILLS[i], "MacTrafficLights " + LAMP_ORDER[i] + " 符号/灯底");
@@ -393,6 +407,44 @@ public class MacTrafficLights extends AstInteractiveComponent {
         assert r + g + b < 300
                 : where + "，got rgb=" + r + "," + g + "," + b;
     }
+
+    /**
+     * 断言 hover 符号墨迹与圆外缘有 ≥1px 空隙（逐灯扫描 12×12 灯盒）。
+     * <p>
+     * 墨迹判定：不透明（α≥250）且颜色更接近符号色而非灯底色（50% 混合为中点，
+     * 排除符号笔画与灯底间的抗锯齿过渡像素）。几何保证：× 端点距灯心 3.0×√2 ≈ 4.24，
+     * 加圆头端帽 0.6 → 墨迹外缘 ≈ 4.84 ≤ R−1 = 5；断言再加 0.5px 抗锯齿/像素取整容差
+     * （旧实现半幅 0.30 时墨迹外缘 ≈ 6.29，检测值 ≥5.7，必被本断言拦截）。
+     */
+    private void assertSymbolGap(MacTrafficLights tl, String where) {
+        BufferedImage bi = snap(tl);
+        int[][] fill = { { 255, 95, 87 }, { 254, 188, 46 }, { 40, 200, 64 } };
+        double limit = (DIAMETER / 2.0) - 1 + 0.5;
+        for (int i = 0; i < 3; i++) {
+            int x0 = i * (DIAMETER + SPACING);
+            double cx = x0 + DIAMETER / 2.0, cy = DIAMETER / 2.0;
+            double max = 0;
+            for (int y = 0; y < DIAMETER; y++) {
+                for (int x = x0; x < x0 + DIAMETER; x++) {
+                    int px = bi.getRGB(x, y);
+                    if (((px >>> 24) & 0xFF) < 250) continue;
+                    int r = (px >> 16) & 0xFF, g = (px >> 8) & 0xFF, b = px & 0xFF;
+                    double dSym = sq(r - SYMBOLS[i].getRed()) + sq(g - SYMBOLS[i].getGreen())
+                            + sq(b - SYMBOLS[i].getBlue());
+                    double dFill = sq(r - fill[i][0]) + sq(g - fill[i][1]) + sq(b - fill[i][2]);
+                    if (dSym < dFill) {
+                        double d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy);
+                        if (d > max) max = d;
+                    }
+                }
+            }
+            assert max <= limit : where + "：" + LAMP_ORDER[i]
+                    + " 符号墨迹外缘距灯心 " + String.format("%.2f", max)
+                    + " 超过限值 " + limit;
+        }
+    }
+
+    private static double sq(double v) { return v * v; }
 
     /** 离屏绘制，返回三灯在纵向 y 采样处的 RGB（组件需已 setSize 且三灯可见）。 */
     private int[][] sampleLampCenters(MacTrafficLights tl, int sampleY) {
