@@ -317,6 +317,9 @@ public class AstMessage {
             g2.setColor(bg); g2.fill(rect);
             g2.setColor(border); g2.setStroke(new BasicStroke(1f)); g2.draw(rect);
             // Left accent stripe 4px: type color, alpha = a
+            // WCAG 1.4.11 豁免（装饰/冗余）：左侧强调条与类型徽章为同一信息的视觉重复，
+            // toast 正文文字承载全部信息；徽章为实心语义色小徽章家族（AstBadge/AstTag 同族例外，
+            // 徽章内白色 glyph 为文字态，另有既有断言）。
             Color accent = colorFor(type);
             Color accentA = new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), a);
             g2.setColor(accentA);

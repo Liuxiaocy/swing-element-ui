@@ -678,6 +678,9 @@ public class AstTable extends AstContainerComponent {
         private void drawHeaderCell(Graphics2D g2, FontMetrics fm, AstTableColumn col, int x, int groupW, int level, int depth) {
             int rows = col.isLeaf() ? Math.max(1, depth - level) : 1;
             int cellH = rows * hH, top = level * hH, bottom = top + cellH;
+            // WCAG 1.4.11 豁免：实心 primary 表头（含白字标题/白色排序箭头/筛选漏斗/深组分隔线）
+            // 属「实心彩底」家族（AstButton 实心态/AstTag EFFECT_DARK 同族既有裁定），
+            // 白色排序箭头与白字标题同墨同底，不单独按 3.0 断言；分隔线为结构性非必需图形。
             Color sep = lerp(theme().getPrimary(), Color.BLACK, 0.15f);
             g2.setColor(Color.WHITE);
             String text = clipText(g2, col.title, groupW - 2 * CELL_PAD_X);
@@ -1414,8 +1417,8 @@ public class AstTable extends AstContainerComponent {
         model.setRowStatus(rawRow, st); repaint();
     }
     /**
-     * 绘制一个 16×16 复选框：白底 + BORDER_BASE 边框 + PRIMARY 勾选。
-     * 供选择列复用。
+     * 绘制一个 16×16 复选框：白底 + BORDER_BASE 边框 + PRIMARY 派生 ink 勾选
+     * （对白底 ≥3.0:1，WCAG 1.4.11）。供选择列复用。
      *
      * @param g2      图形上下文
      * @param cx      复选框中心 X
@@ -1427,7 +1430,7 @@ public class AstTable extends AstContainerComponent {
         g2.setColor(Color.WHITE); g2.fillRect(x, y, s, s);
         g2.setColor(theme().getBorderBase()); g2.drawRect(x, y, s, s);
         if (checked) {
-            g2.setColor(theme().getPrimary());
+            g2.setColor(checkInk());
             g2.drawLine(x + 3, cy, x + 6, y + s - 4);
             g2.drawLine(x + 6, y + s - 4, x + s - 3, y + 3);
         }
@@ -1453,6 +1456,12 @@ public class AstTable extends AstContainerComponent {
      * （AstTree.hoverInk 同族公式；对照面达标即覆盖更亮的白行底与状态淡染底）。
      */
     Color hoverInk() { return ElementTheme.ensureContrast(theme().getPrimary(), theme().getFillBase(), 4.5f); }
+
+    /**
+     * 选择列勾选框 ink（primary 对勾）：对白底派生到 ≥ 3.0:1（WCAG 1.4.11 非文字对比度；
+     * 勾选状态图形载体。AstTree.checkedFill ×0.9 加深同族）。
+     */
+    Color checkInk() { return ElementTheme.ensureContrast(theme().getPrimary(), Color.WHITE, 3.0f); }
 
     @Override
     protected void selfCheck() {
@@ -1978,6 +1987,20 @@ public class AstTable extends AstContainerComponent {
             org.swelement.core.theme.ThemeManager.setCurrent(savedTableTheme);
         }
         assert savedTableTheme.equals(theme().getName()) : "Table 对比度矩阵后主题现场应恢复";
+
+        // ---- 四主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：选择列勾选框（对绘制实际使用的色断言）----
+        // primary 对勾为勾选状态图形载体（白底 + borderBase 边框）→ 须 ≥3.0。
+        // 表头分隔线/排序箭头豁免见 drawHeaderCell 注释（实心彩底表头家族 + 结构线）。
+        String savedTableCheckTheme = theme().getName();
+        try {
+            for (String tm : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tm);
+                assertContrast(checkInk(), Color.WHITE, tm + " AstTable 选择列对勾 on 白底", 3.0f);
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedTableCheckTheme);
+        }
+        assert savedTableCheckTheme.equals(theme().getName()) : "Table 勾选框矩阵后主题现场应恢复";
 
         System.out.println("AstTable self-check OK");
     }

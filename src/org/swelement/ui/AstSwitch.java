@@ -251,8 +251,9 @@ public class AstSwitch extends AstInteractiveComponent {
         s.setSelected(false);
         assert !s.isSelected() : "setSelected false";
         // 对比度：白色滑块 vs 选中轨道色（PRIMARY）
-        // 滑块为图形元素，WCAG 2.1 非文本对比度要求 3:1
+        // 滑块为图形元素，WCAG 2.1 非文本对比度（1.4.11）要求 3:1
         // Element UI 原生设计下对比度约 2.78:1，略低于 3:1，为保持设计一致性接受此值
+        //（既有裁定豁免：与 AstCheckbox 白符号 2.5f 同口径；开关状态另有滑块位置承载）
         assertContrast(Color.WHITE, theme().getPrimary(), "switch knob on track (graphic)", 2.5f);
         // ---- 拖动增强自检（Radiance JSwitch selection-factor 参考）----
         // 禁用全局动画：goTo/go 直接跳终值，归位断言确定性（跑完恢复原开关）

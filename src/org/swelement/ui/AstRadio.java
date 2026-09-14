@@ -160,6 +160,18 @@ public class AstRadio extends AstInteractiveComponent {
     Runnable selectionChangeHook;
 
     /**
+     * 选中态 ink（圆形样式选中描边 + 内点）：primary 派生到对白底 ≥3.0:1
+     * （WCAG 1.4.11 非文字对比度；选中状态图形载体，底面 fillBlank）。
+     * <p>按钮样式选中态（实心彩底白字）遵循 Element 惯例，属既有文字态家族例外，不走本公式。</p>
+     *
+     * @return 派生后的选中 ink
+     */
+    private Color checkInk() {
+        return org.swelement.core.ElementTheme.ensureContrast(
+                theme().getPrimary(), theme().getFillBlank(), 3.0f);
+    }
+
+    /**
      * 绘制圆形单选按钮或按钮样式，根据 {@link #buttonStyle} 分派。
      *
      * @param g 图形上下文
@@ -174,7 +186,7 @@ public class AstRadio extends AstInteractiveComponent {
         int cy = getHeight() / 2;
         int r = 8;
         int cx = r + 2;
-        Color borderColor = lerp(theme().getBorderBase(), theme().getPrimary(), Math.max(border, hover));
+        Color borderColor = lerp(theme().getBorderBase(), checkInk(), Math.max(border, hover));
         g2.setColor(theme().getFillBlank());
         g2.fillOval(cx - r, cy - r, r * 2, r * 2);
         g2.setColor(borderColor);
@@ -182,7 +194,7 @@ public class AstRadio extends AstInteractiveComponent {
         g2.drawOval(cx - r, cy - r, r * 2, r * 2);
         if (dot > 0.01f) {
             int innerR = (int) (4 * Math.sqrt(dot));
-            g2.setColor(theme().getPrimary());
+            g2.setColor(checkInk());
             g2.fillOval(cx - innerR, cy - innerR, innerR * 2, innerR * 2);
         }
         g2.setColor(theme().getTextRegular());
@@ -313,6 +325,21 @@ public class AstRadio extends AstInteractiveComponent {
         br.anim.stopAll();
         r.anim.stopAll();
         anim.stopAll();
+
+        // ---- 四主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：选中描边 + 内点（对绘制实际使用的色断言）----
+        // 圆形样式选中态的 primary 描边与内点是选中状态的图形载体 → 须 ≥3.0（底面 fillBlank）。
+        // 按钮样式选中态（实心彩底白字）遵循 Element 惯例，属既有文字态家族例外，不在本矩阵。
+        // 未选中描边 borderBase 为结构边界（非 primary 状态色），按既有 Element 惯例保留。
+        String savedRadioTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(checkInk(), theme().getFillBlank(), tn + " AstRadio 选中描边/内点 on 白底", 3.0f);
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedRadioTheme);
+        }
+        assert savedRadioTheme.equals(theme().getName()) : "AstRadio 自检应恢复原主题现场";
 
         System.out.println("AstRadio self-check OK");
     }

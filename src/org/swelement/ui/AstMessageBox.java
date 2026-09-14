@@ -110,6 +110,9 @@ public class AstMessageBox {
 
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
+            // WCAG 1.4.11 豁免：48px 实心类型色圆为「实心语义色小徽章」家族（AstBadge/AstTag 同族例外）；
+            // 类型信息由圆内 glyph（文字态，fg/bg 已有 4.5 断言）与对话框正文文字承载，
+            // 圆形边界非理解内容的必需图形。
             Color bg = colorFor(type);
             Color fg = pickTextColorForBg(bg);
             assertContrast(fg, bg, "AstMessageBox icon "+type);

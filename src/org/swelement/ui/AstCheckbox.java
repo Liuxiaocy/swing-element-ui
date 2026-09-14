@@ -240,6 +240,8 @@ public class AstCheckbox extends AstInteractiveComponent {
         c.setSelected(false);
         assert !c.isSelected() : "setSelected false";
         assertContrast(theme().getTextRegular(), theme().getFillBlank(), "checkbox text on fill");
+        // 实心 primary 选中填充上的白色对勾 ≈2.78:1（WCAG 1.4.11 既有裁定豁免：
+        // 实心语义控件家族与 AstSwitch 同口径；选中状态另有填充面积变化承载）
         assertContrast(Color.WHITE, theme().getPrimary(), "checkbox check on fill (graphic)", 2.5f);
 
         // ===== P4.2：按钮样式（setButtonStyle）=====

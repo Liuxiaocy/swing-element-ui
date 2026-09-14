@@ -213,6 +213,19 @@ public class AstCarousel extends AstInteractiveComponent {
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
     /**
+     * 活动指示点 ink：primary 派生到对主题标准面 ≥3.0:1（WCAG 1.4.11 非文字对比度）。
+     * <p>活动点是「当前页」状态的唯一图形载体；对照面取 fillBase（浅色主题最不利标准面），
+     * 对 WHITE 自动达标。幻灯片内容为用户自绘（任意像素），不在组件可控范围内。
+     * 未选指示点（borderBase）为结构/计数冗余（幻灯片条带可见全部页），豁免。</p>
+     *
+     * @return 派生后的活动点 ink
+     */
+    private Color activeDotInk() {
+        return org.swelement.core.ElementTheme.ensureContrast(
+                theme().getPrimary(), theme().getFillBase(), 3.0f);
+    }
+
+    /**
      * 绘制走马灯组件。
      *
      * <p>绘制所有幻灯片（通过偏移量显示当前页）、左右箭头（悬停时显示）和底部指示点。</p>
@@ -251,7 +264,7 @@ public class AstCarousel extends AstInteractiveComponent {
         for (int i = 0; i < slides.size(); i++) {
             int cx = dx0 + i * (dotR * 2 + dotGap) + dotR;
             if (i == current) {
-                g2.setColor(theme().getPrimary());
+                g2.setColor(activeDotInk());
                 g2.fillRoundRect(cx - dotR - 5, dy - dotR, dotR * 2 + 10, dotR * 2, dotR, dotR);
             } else {
                 g2.setColor(theme().getBorderBase());
@@ -371,6 +384,24 @@ public class AstCarousel extends AstInteractiveComponent {
         int sred = (spx >> 16) & 0xFF;
         assert sred == ThemeManager.getCurrent().getPrimary().getRed() : "SlidePainter 应填 PRIMARY 红色分量=" + sred;
         assertKeyboardAccessible(this, "AstCarousel");
+
+        // ---- 四主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：活动指示点（对绘制实际使用的色断言）----
+        // 活动指示点是当前页状态的唯一图形载体 → 须 ≥3.0。
+        // 未选指示点（borderBase）为结构/计数冗余：幻灯片条带本身可见全部页，状态由活动点 + 箭头承载（豁免）。
+        // 幻灯片内容为用户自绘（任意像素），按主题标准面（fillBase/WHITE）作对照面。
+        String savedCarouselTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(activeDotInk(), theme().getFillBase(), tn + " carousel 活动点 on fillBase", 3.0f);
+                // fillBlank：light=白卡片，dark=暗卡片（标准卡面）
+                assertContrast(activeDotInk(), theme().getFillBlank(), tn + " carousel 活动点 on 卡片面", 3.0f);
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedCarouselTheme);
+        }
+        assert savedCarouselTheme.equals(theme().getName()) : "AstCarousel 自检应恢复原主题现场";
+
         System.out.println("AstCarousel self-check OK");
     }
 

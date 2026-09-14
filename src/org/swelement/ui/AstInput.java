@@ -619,15 +619,34 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         clearBtn.setInteractive(isEnabled() && anim.getProgress("clear") > 0.5f);
     }
 
+    /**
+     * 焦点描边 ink：primary 派生到对底面 ≥3.0:1（WCAG 1.4.11 非文字对比度）。
+     * <p>2px 描边是焦点状态的图形载体（4px α 淡环为装饰性附加）；
+     * 底色 hover 时 lerp(fillBlank→fillBase)，对照面取最不利 fillBase。
+     * 禁用描边 #E4E7ED 豁免（WCAG 不要求禁用控件）。</p>
+     *
+     * @return 派生后的焦点描边 ink
+     */
+    private Color focusInk() {
+        return org.swelement.core.ElementTheme.ensureContrast(
+                theme().getPrimary(), theme().getFillBase(), 3.0f);
+    }
+
+    /** invalid 描边 ink：danger 派生到对 fillBase ≥3.0:1（light danger 对白仅 2.90）。 */
+    private Color invalidInk() {
+        return org.swelement.core.ElementTheme.ensureContrast(
+                theme().getDanger(), theme().getFillBase(), 3.0f);
+    }
+
     @Override
     protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
         syncClear();
         float focus = anim.getProgress("focus");
         float hover = anim.getProgress("hover");
-        Color border = lerp(theme().getBorderBase(), theme().getPrimary(), Math.max(focus, hover));
+        Color border = lerp(theme().getBorderBase(), focusInk(), Math.max(focus, hover));
         if (!isEnabled()) border = new Color(0xE4E7ED);
-        if (invalid) border = theme().getDanger();
+        if (invalid) border = invalidInk();
         Color bg = isEnabled() ? lerp(theme().getFillBlank(), theme().getFillBase(), hover) : theme().getFillBase();
         int radius = borderRadius();
         Shape shape = new RoundRectangle2D.Float(0, 0, getWidth() - 1, getHeight() - 1, radius, radius);
@@ -871,6 +890,23 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
             org.swelement.core.theme.ThemeManager.setCurrent(savedMacTheme);
         }
         assert savedMacTheme.equals(theme().getName()) : "mac 自检应恢复原主题现场";
+
+        // ---- 四主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：焦点描边 + invalid 描边（对绘制实际使用的色断言）----
+        // 2px 描边是焦点状态的图形载体（4px α 淡环为装饰性附加，不作断言对象）；
+        // 底色 hover 时 lerp(fillBlank→fillBase)，最不利相邻面取 fillBase。
+        // 禁用描边 #E4E7ED：WCAG 1.4.11 豁免禁用控件，不断言。
+        String savedInputBorderTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(focusInk(), theme().getFillBase(), tn + " AstInput 焦点描边 on fillBase 底", 3.0f);
+                assertContrast(focusInk(), theme().getFillBlank(), tn + " AstInput 焦点描边 on 白底", 3.0f);
+                assertContrast(invalidInk(), theme().getFillBase(), tn + " AstInput invalid 描边 on fillBase 底", 3.0f);
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedInputBorderTheme);
+        }
+        assert savedInputBorderTheme.equals(theme().getName()) : "AstInput 非文字矩阵后主题现场应恢复";
 
         System.out.println("AstInput self-check OK");
     }

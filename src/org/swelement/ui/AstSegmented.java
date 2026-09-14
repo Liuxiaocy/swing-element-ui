@@ -463,11 +463,14 @@ public class AstSegmented extends AstInteractiveComponent {
             g2.setColor(theme().getBorderBase());
             g2.draw(new RoundRectangle2D.Float(0.5f, 0.5f, w - 2, h - 2, RADIUS * 2f - 1, RADIUS * 2f - 1));
 
-            // 焦点环（primary 淡描边，随 focus 动画淡入）
+            // 焦点环（primary 派生 ink，随 focus 动画淡入至全不透明）
+            // 本组件唯一焦点指示（胶囊描边不随焦点变化）→ 满环对轨道面须 ≥3.0（WCAG 1.4.11）
             float focus = focusProgress();
             if (focus > 0.01f) {
-                Color p = theme().getPrimary();
-                g2.setColor(new Color(p.getRed(), p.getGreen(), p.getBlue(), Math.round(140 * focus)));
+                Color ink = org.swelement.core.ElementTheme.ensureContrast(
+                        theme().getPrimary(), theme().getFillLight(), 3.0f);
+                g2.setColor(new Color(ink.getRed(), ink.getGreen(), ink.getBlue(),
+                        Math.round(255 * focus)));
                 g2.draw(new RoundRectangle2D.Float(0.5f, 0.5f, w - 2, h - 2, RADIUS * 2f - 1, RADIUS * 2f - 1));
             }
         } finally {
@@ -627,6 +630,24 @@ public class AstSegmented extends AstInteractiveComponent {
         }
 
         assertKeyboardAccessible(seg, "AstSegmented");
+
+        // ---- 四主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：焦点环（对绘制实际使用的色断言）----
+        // 焦点环是本组件唯一的焦点指示（胶囊描边不随焦点变化）→ 满环须 ≥3.0。
+        // 轨道为 fillLight，是最不利相邻面。
+        String savedSegRingTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(
+                        org.swelement.core.ElementTheme.ensureContrast(
+                                theme().getPrimary(), theme().getFillLight(), 3.0f),
+                        theme().getFillLight(), tn + " AstSegmented 焦点环 on 轨道面", 3.0f);
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedSegRingTheme);
+        }
+        assert savedSegRingTheme.equals(theme().getName()) : "AstSegmented 非文字矩阵后主题现场应恢复";
+
         System.out.println("AstSegmented self-check OK");
     }
 

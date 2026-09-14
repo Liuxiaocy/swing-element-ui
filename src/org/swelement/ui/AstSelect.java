@@ -860,8 +860,8 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         Graphics2D g2 = createGraphics(g);
         float arrowAngle = anim.getProgress("arrow");
         boolean highlighted = popupShown || fieldFocus;
-        Color border = isEnabled() ? (highlighted ? theme().getPrimary() : new Color(0xDCDFE6)) : new Color(0xE4E7ED);
-        if (invalid) border = theme().getDanger();
+        Color border = isEnabled() ? (highlighted ? borderInk() : new Color(0xDCDFE6)) : new Color(0xE4E7ED);
+        if (invalid) border = invalidInk();
         // 非 mac 硬编码 8px（Element UI select 固定圆角）；mac 密度固定 6px
         int radius = borderRadius();
         Shape shape = new RoundRectangle2D.Float(0, 0, getWidth() - 1, getHeight() - 1, radius, radius);
@@ -963,6 +963,16 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
      * 3.39:1（mac-dark），全不达 AA。</p>
      */
     Color selectedInk() { return ElementTheme.ensureContrast(theme().getPrimary(), OPTION_HOVER_FILL, 4.5f); }
+
+    /**
+     * 焦点/展开描边 ink：primary 派生到对白色面板底 ≥3.0:1（WCAG 1.4.11 非文字对比度）。
+     * <p>highlighted = popupShown || fieldFocus：描边同时是焦点状态指示（2px）。
+     * 禁用描边 #E4E7ED 豁免（WCAG 不要求禁用控件）。</p>
+     */
+    Color borderInk() { return ElementTheme.ensureContrast(theme().getPrimary(), Color.WHITE, 3.0f); }
+
+    /** invalid 描边 ink：danger 派生到对白底 ≥3.0:1（light danger 对白仅 2.90）。 */
+    Color invalidInk() { return ElementTheme.ensureContrast(theme().getDanger(), Color.WHITE, 3.0f); }
 
     @Override
     protected void selfCheck() {
@@ -1411,6 +1421,21 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             org.swelement.core.theme.ThemeManager.setCurrent(savedSelTheme);
         }
         assert savedSelTheme.equals(theme().getName()) : "Select 对比度矩阵后主题现场应恢复";
+
+        // ---- 四主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：焦点/展开描边 + invalid 描边（对绘制实际使用的色断言）----
+        // highlighted = popupShown || fieldFocus：描边同时是焦点状态指示 → 须 ≥3.0。
+        // 禁用描边 #E4E7ED：WCAG 1.4.11 豁免禁用控件，不断言。
+        String savedSelBorderTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(borderInk(), Color.WHITE, tn + " AstSelect 焦点/展开描边 on 白底", 3.0f);
+                assertContrast(invalidInk(), Color.WHITE, tn + " AstSelect invalid 描边 on 白底", 3.0f);
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedSelBorderTheme);
+        }
+        assert savedSelBorderTheme.equals(theme().getName()) : "Select 非文字矩阵后主题现场应恢复";
 
         System.out.println("AstSelect self-check OK");
     }

@@ -211,6 +211,20 @@ public class AstLoading extends AstAbstractComponent {
     }
 
     /**
+     * 旋转指示器前导段 ink：primary 派生到对遮罩合成面 ≥3.0:1（WCAG 1.4.11 非文字对比度）。
+     * <p>12 段沿旋转方向做 alpha 尾迹淡化（0.12~1.0，运动语义，淡化段不作断言对象），
+     * 达标对象为前导全不透明段；「加载中」文字与指示器表达同一状态（冗余），
+     * 但 text 为空时指示器是唯一指示，故统一按达标派生。</p>
+     *
+     * @return 派生后的指示器 ink
+     */
+    private Color spinInk() {
+        return org.swelement.core.ElementTheme.ensureContrast(
+                theme().getPrimary(),
+                org.swelement.core.ElementTheme.composite(getBgColor(), Color.WHITE), 3.0f);
+    }
+
+    /**
      * 设置环形指示器外径（px）。弧线长度和线宽按比例缩放，最小 16。
      *
      * @param px 外径值（px），必须 &gt;= 16
@@ -442,7 +456,7 @@ public class AstLoading extends AstAbstractComponent {
         float strokeW = Math.max(2f, 4.5f * scale); // 弧线粗细同步缩放，小尺寸不至于糊成一团
         float spinOffset = angle;
 
-        Color primary = theme().getPrimary();
+        Color primary = spinInk();
         for (int i = 0; i < 12; i++) {
             float baseT = (float) i / 12f;  // 0..1 going around
             float theta = spinOffset + baseT * 2f * (float) Math.PI;
@@ -713,6 +727,22 @@ public class AstLoading extends AstAbstractComponent {
 
         // 特征断言：旋转周期 ~1000ms/圈（Bug 10：旧 449ms/圈用户反馈过快，调整为 Element UI 常规节奏）
         assert SPIN_CYCLE_MS == 1000 : "spin 周期应为 1000ms, got " + SPIN_CYCLE_MS;
+
+        // ---- 四主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：旋转指示器（对绘制实际使用的色断言）----
+        // 指示器 12 段沿旋转方向做 alpha 尾迹淡化（0.12~1.0，运动语义，无断言意义）；
+        // 断言对象为前导全不透明段的实际颜色 vs 遮罩合成面。
+        String savedLoadingTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                Color maskRef = org.swelement.core.ElementTheme.composite(getBgColor(), Color.WHITE);
+                assertContrast(spinInk(), maskRef, tn + " loading 指示器前导段 on 遮罩", 3.0f);
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedLoadingTheme);
+        }
+        assert savedLoadingTheme.equals(theme().getName()) : "AstLoading 自检应恢复原主题现场";
+
         System.out.println("AstLoading self-check OK");
     }
     /**

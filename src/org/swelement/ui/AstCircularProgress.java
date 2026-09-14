@@ -163,6 +163,22 @@ public class AstCircularProgress extends AstDisplayComponent {
 
     // ==================== 绘制 ====================
 
+    /** 轨道对照面：borderLight（mac-dark 带 alpha）合成到卡片面（fillBlank）后的实际可见色。 */
+    private Color trackRef() {
+        return org.swelement.core.ElementTheme.composite(
+                theme().getBorderLight(), theme().getFillBlank());
+    }
+
+    /**
+     * 弧段 ink：primary 派生到对轨道 ≥3.0:1（WCAG 1.4.11 非文字对比度）。
+     * <p>弧段角度是进度值的唯一载体（本组件无文字）→ 图形必需元素。</p>
+     *
+     * @return 派生后的弧段 ink
+     */
+    private Color arcInk() {
+        return org.swelement.core.ElementTheme.ensureContrast(theme().getPrimary(), trackRef(), 3.0f);
+    }
+
     /**
      * 返回首选尺寸：环外径 + 四周 2px 余量。
      */
@@ -193,9 +209,9 @@ public class AstCircularProgress extends AstDisplayComponent {
         g2.draw(new Arc2D.Float(bounds.x, bounds.y, bounds.width, bounds.height, 0, 360,
                 Arc2D.OPEN));
 
-        // 主色弧段（primary）
+        // 主色弧段（arcInk 派生色：对轨道 ≥3.0:1）
         g2.setStroke(new BasicStroke(strokeW, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-        g2.setColor(theme().getPrimary());
+        g2.setColor(arcInk());
         if (indeterminate) {
             float phase = anim.getProgress("spin"); // [0,1) 循环相位
             float start = 90f - phase * 360f;       // 12 点钟起顺时针旋转
@@ -305,6 +321,20 @@ public class AstCircularProgress extends AstDisplayComponent {
         assert cp.getStroke() == 6 : "setStroke(6) 生效";
         cp.setDiameter(40); // 恢复默认
 
+        // ---- 四主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：主色弧段 vs 相邻轨道（对绘制实际使用的色断言）----
+        // 轨道 token 在 mac-dark 带_alpha，先合成到卡片面（fillBlank）再作对照面
+        String savedCpTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                Color trackRef = cp.trackRef();
+                assertContrast(cp.arcInk(), trackRef, tn + " progress 弧段 on 轨道", 3.0f);
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedCpTheme);
+        }
+        assert savedCpTheme.equals(theme().getName()) : "AstCircularProgress 自检应恢复原主题现场";
+
         System.out.println("AstCircularProgress self-check OK");
     }
 
@@ -322,9 +352,9 @@ public class AstCircularProgress extends AstDisplayComponent {
         return bi;
     }
 
-    /** 统计接近主题主色且不透明的像素数（弧段，抗锯齿按容差计入）。 */
+    /** 统计接近弧段实际绘制色（arcInk 派生色）且不透明的像素数（抗锯齿按容差计入）。 */
     private static int countPrimary(AstCircularProgress cp, BufferedImage img) {
-        Color p = cp.theme().getPrimary();
+        Color p = cp.arcInk();
         int n = 0;
         for (int y = 0; y < img.getHeight(); y++)
             for (int x = 0; x < img.getWidth(); x++) {

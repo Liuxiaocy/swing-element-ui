@@ -1,6 +1,7 @@
 package org.swelement.demo;
 
 import org.swelement.core.Animator;
+import org.swelement.core.ElementTheme;
 import org.swelement.core.theme.ThemeManager;
 import org.swelement.ui.AstCircularProgress;
 
@@ -264,7 +265,10 @@ public class AstCircularProgressDemo {
 
     /** 统计接近当前主题主色且不透明的像素数（弧段，抗锯齿按容差计入）。 */
     private static int countPrimary(BufferedImage img) {
-        Color p = ThemeManager.getCurrent().getPrimary();
+        // 弧段实际绘制色为 arcInk 派生色（WCAG 1.4.11 非文字 ≥3.0），匹配同步派生公式
+        Color arcRef = ElementTheme.composite(ThemeManager.getCurrent().getBorderLight(),
+                ThemeManager.getCurrent().getFillBlank());
+        Color p = ElementTheme.ensureContrast(ThemeManager.getCurrent().getPrimary(), arcRef, 3.0f);
         int n = 0;
         for (int y = 0; y < img.getHeight(); y++)
             for (int x = 0; x < img.getWidth(); x++) {

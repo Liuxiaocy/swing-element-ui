@@ -157,6 +157,20 @@ public class AstSlider extends AstInteractiveComponent {
         for (ChangeListener l : listenerList.getListeners(ChangeListener.class)) l.stateChanged(e);
     }
 
+    /** 未选轨道底色（Element 惯例浅灰，也是已选填充的最不利相邻面）。 */
+    private static final Color TRACK_REST = new Color(0xE4E7ED);
+
+    /**
+     * 已选轨道/滑块描边 ink：primary 派生到对未选轨道 ≥3.0:1（WCAG 1.4.11 非文字对比度）。
+     * <p>对照面取更暗的 {@link #TRACK_REST}（比 WHITE 更严），派生结果对白色圆点自动达标。
+     * 禁用态轨道 #C0C4CC 豁免（WCAG 1.4.11 不要求禁用控件）。</p>
+     *
+     * @return 派生后的轨道 ink
+     */
+    private Color trackInk() {
+        return org.swelement.core.ElementTheme.ensureContrast(theme().getPrimary(), TRACK_REST, 3.0f);
+    }
+
     /**
      * 绘制滑块：轨道（圆角矩形）+ 填充条 + 圆点。
      * 圆点位置根据拖动状态决定：拖动中跟手，程序改值时平滑过渡。
@@ -189,8 +203,8 @@ public class AstSlider extends AstInteractiveComponent {
             cx = Math.round(thumbProgress);
         }
 
-        Color trackColor = isEnabled() ? theme().getPrimary() : new Color(0xC0C4CC);
-        g2.setColor(new Color(0xE4E7ED));
+        Color trackColor = isEnabled() ? trackInk() : new Color(0xC0C4CC);
+        g2.setColor(TRACK_REST);
         g2.fill(new RoundRectangle2D.Float(left, trackY, right - left, trackH, trackH, trackH));
         int fillW = Math.max(0, Math.min(right - left, cx - left));
         g2.setColor(trackColor);
@@ -327,6 +341,22 @@ public class AstSlider extends AstInteractiveComponent {
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(animPrev);
         }
+        // 12. 四主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：已选轨道/滑块描边（对绘制实际使用的色断言）。
+        //     禁用态轨道 #C0C4CC：WCAG 1.4.11 明确豁免禁用控件，不做断言。
+        String savedSliderTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                // 已选轨道填充 vs 相邻的未选轨道 #E4E7ED
+                assertContrast(trackInk(), TRACK_REST, tn + " slider 已选轨道 on 未选轨道", 3.0f);
+                // 滑块白色圆点上的描边（与轨道同 ink）
+                assertContrast(trackInk(), Color.WHITE, tn + " slider 滑块描边 on 白色圆点", 3.0f);
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedSliderTheme);
+        }
+        assert savedSliderTheme.equals(theme().getName()) : "AstSlider 自检应恢复原主题现场";
+
         System.out.println("AstSlider self-check OK");
     }
 

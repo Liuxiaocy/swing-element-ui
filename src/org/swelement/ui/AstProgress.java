@@ -123,6 +123,20 @@ public class AstProgress extends AstDisplayComponent {
         for (ChangeListener l : ls) l.stateChanged(ev);
     }
 
+    /** 轨道底色（Element 惯例，也是填充条的最不利相邻面）。 */
+    private static final Color TRACK = new Color(0xEBEEF5);
+
+    /**
+     * 填充条 ink：primary 派生到对轨道 ≥3.0:1（WCAG 1.4.11 非文字对比度）。
+     * <p>showText 时百分比文字与填充条表达同一信息（冗余豁免口径），
+     * 但 showText(false) 时填充条是唯一进度指示，故统一按达标派生。</p>
+     *
+     * @return 派生后的填充条 ink
+     */
+    private Color barInk() {
+        return org.swelement.core.ElementTheme.ensureContrast(theme().getPrimary(), TRACK, 3.0f);
+    }
+
     /**
      * 绘制进度条：背景轨道 + 填充条 + 可选百分比文字。
      *
@@ -135,10 +149,10 @@ public class AstProgress extends AstDisplayComponent {
         int textW = showText ? 46 : 0;
         int trackW = getWidth() - textW;
         int y = (getHeight() - 6) / 2;
-        g2.setColor(new Color(0xEBEEF5));
+        g2.setColor(TRACK);
         g2.fillRoundRect(0, y, trackW, 6, 6, 6);
         int fillW = Math.round(trackW * shown);
-        g2.setColor(theme().getPrimary());
+        g2.setColor(barInk());
         g2.fillRoundRect(0, y, fillW, 6, 6, 6);
         if (showText) {
             g2.setColor(new Color(0x606266));
@@ -165,6 +179,19 @@ public class AstProgress extends AstDisplayComponent {
         p.setValue(-10);
         assert p.getValue() == 0 : "setValue clamps to 0";
         assertContrast(new Color(0x606266), new Color(0xEBEEF5), "progress text on track");
+
+        // ---- 四主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：进度条填充 vs 相邻轨道（对绘制实际使用的色断言）----
+        String savedProgressTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(barInk(), TRACK, tn + " progress 填充条 on 轨道", 3.0f);
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedProgressTheme);
+        }
+        assert savedProgressTheme.equals(theme().getName()) : "AstProgress 自检应恢复原主题现场";
+
         System.out.println("AstProgress self-check OK");
     }
 

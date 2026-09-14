@@ -89,6 +89,17 @@ public class AstTransfer extends AstContainerComponent {
     private static final int BTN_MARGIN_H = 10;
     private static final int MIN_BUTTON_W = 48;
 
+    /**
+     * 勾选框 ink（勾选态边框 + 对勾）：primary 派生到对白底 ≥3.0:1
+     * （WCAG 1.4.11 非文字对比度；勾选状态的图形载体。AstTree.checkedFill ×0.9 加深同族）。
+     *
+     * @return 派生后的勾选框 ink
+     */
+    private static Color checkInk() {
+        return org.swelement.core.ElementTheme.ensureContrast(
+                org.swelement.core.theme.ThemeManager.getCurrent().getPrimary(), Color.WHITE, 3.0f);
+    }
+
     // --- F4: 自定义文案与空态 ---
     private String leftTitle = "列表";
     private String rightTitle = "已选";
@@ -560,13 +571,14 @@ public class AstTransfer extends AstContainerComponent {
                         g2.setColor(theme().getFillBase());
                         g2.fillRect(0, 0, getWidth(), getHeight());
                     }
-                    // 勾选框 □/☑
+                    // 勾选框 □/☑（勾选态边框与对勾用派生 ink：对白底 ≥3.0，WCAG 1.4.11）
+                    Color checkInk = checkInk();
                     int bx = 10, by = (getHeight() - 14) / 2, bs = 14;
-                    g2.setColor(checked ? theme().getPrimary() : theme().getBorderBase());
+                    g2.setColor(checked ? checkInk : theme().getBorderBase());
                     g2.setStroke(new BasicStroke(1.4f));
                     g2.drawRoundRect(bx, by, bs, bs, 2, 2);
                     if (checked) {
-                        g2.setColor(theme().getPrimary());
+                        g2.setColor(checkInk);
                         g2.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                         g2.drawLine(bx+3, by+7, bx+6, by+10);
                         g2.drawLine(bx+6, by+10, bx+11, by+4);
@@ -785,6 +797,19 @@ public class AstTransfer extends AstContainerComponent {
         threw = false;
         try { tf5.setEmptyText(null); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "null 空态文案应抛异常";
+
+        // ---- 四主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：勾选框（对绘制实际使用的色断言）----
+        // 勾选框边框 + 对勾均为 primary 状态色（勾选状态的图形载体）→ 须 ≥3.0（白底行）。
+        String savedXferTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(checkInk(), Color.WHITE, tn + " AstTransfer 勾选框 on 白底", 3.0f);
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedXferTheme);
+        }
+        assert savedXferTheme.equals(theme().getName()) : "AstTransfer 自检应恢复原主题现场";
 
         System.out.println("AstTransfer self-check OK");
     }

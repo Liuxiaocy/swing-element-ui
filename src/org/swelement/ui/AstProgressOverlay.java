@@ -257,6 +257,17 @@ public final class AstProgressOverlay {
                     : new Dimension(SPINNER_SIZE + 32, SPINNER_SIZE + 32);
         }
 
+        /**
+         * 旋转指示器前导段 ink：primary 派生到对遮罩底面 ≥3.0:1（WCAG 1.4.11 非文字对比度）。
+         * <p>12 段尾迹 alpha 淡化为运动语义，达标/断言对象为前导全不透明段。</p>
+         *
+         * @return 派生后的指示器 ink
+         */
+        private Color spinInk() {
+            Color base = theme().isDark() ? theme().getFillBase() : Color.WHITE;
+            return org.swelement.core.ElementTheme.ensureContrast(theme().getPrimary(), base, 3.0f);
+        }
+
         {
             // 遮罩期间拦截落在其上的鼠标事件（空白监听器即接管事件流，不再下传 target）
             MouseAdapter blocker = new MouseAdapter() { };
@@ -279,10 +290,10 @@ public final class AstProgressOverlay {
                     Math.round(MASK_ALPHA * fade)));
             g2.fillRect(0, 0, w, h);
 
-            // 12 段旋转指示器（AstLoading 风格，主色，相位回绕）
+            // 12 段旋转指示器（AstLoading 风格，spinInk 派生色，相位回绕）
             int spinner = Math.min(SPINNER_SIZE, Math.min(w, h) - 8);
             if (spinner >= 16) {
-                Color primary = theme().getPrimary();
+                Color primary = spinInk();
                 int cx = w / 2, cy = h / 2;
                 int lineLen = Math.max(4, Math.round(spinner * 12f / AstLoading.DEFAULT_SPINNER_SIZE));
                 int r = Math.max(lineLen / 2 + 1, spinner / 2 - lineLen / 2);
@@ -423,6 +434,25 @@ public final class AstProgressOverlay {
         } catch (Throwable t) { throw new RuntimeException(t); }
 
         assert SPIN_CYCLE_MS == 1000 : "旋转周期应与 AstLoading 一致（1000ms）";
+
+        // ---- 四主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：旋转指示器（对绘制实际使用的色断言）----
+        // 静态自检：按 spinInk() 同一公式直接走 ThemeManager（本类自检为 static 上下文）。
+        // 尾迹 alpha 淡化为运动语义不断言，断言对象为前导全不透明段 vs 遮罩底面。
+        String savedOverlayTheme = org.swelement.core.theme.ThemeManager.getCurrent().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                org.swelement.core.theme.Theme t =
+                        org.swelement.core.theme.ThemeManager.getCurrent();
+                Color base = t.isDark() ? t.getFillBase() : Color.WHITE;
+                Color ink = org.swelement.core.ElementTheme.ensureContrast(t.getPrimary(), base, 3.0f);
+                org.swelement.core.ElementTheme.assertContrast(
+                        ink, base, tn + " progress-overlay 指示器前导段 on 遮罩", 3.0f);
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedOverlayTheme);
+        }
+
         System.out.println("AstProgressOverlay self-check OK");
     }
 

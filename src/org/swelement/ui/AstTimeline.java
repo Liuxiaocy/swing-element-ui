@@ -221,6 +221,9 @@ public class AstTimeline extends AstDisplayComponent {
                 AstIcon.paintIcon(ig, it.icon, Color.WHITE, ICON_SIZE, 0f);
                 ig.dispose();
             } else {
+                // 素节点：类型色小圆点（实心语义色小点家族，同 AstBadge/AstTag 例外口径）。
+                // WCAG 1.4.11 豁免：节点为竖线上的位置标记，条目信息由相邻卡片文字
+                // （标题/时间戳/描述）承载；类型色为补充强调，非理解内容的必需图形。
                 Ellipse2D node = new Ellipse2D.Float(NODE_X - NODE_D/2f, top + ROW_H/2f - NODE_D/2f, NODE_D, NODE_D);
                 g2.setColor(tc);
                 g2.fill(node);

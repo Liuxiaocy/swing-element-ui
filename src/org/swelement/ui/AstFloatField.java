@@ -314,11 +314,27 @@ public class AstFloatField extends AstAbstractComponent {
         return contrastRatio(darker, bg) >= contrastRatio(lighter, bg) ? darker : lighter;
     }
 
-    /** 边框色：错误态 danger 红描边；否则 base→primary 随焦点插值。 */
+    /** 边框色：错误态 danger 派生红描边；否则 base→焦点 ink 随焦点插值。 */
     private Color borderColor() {
-        if (error != null) return theme().getDanger();
+        if (error != null) return errorInk();
         if (!isEnabled()) return theme().getBorderBase();
-        return lerp(theme().getBorderBase(), theme().getPrimary(), focusProgress());
+        return lerp(theme().getBorderBase(), focusInk(), focusProgress());
+    }
+
+    /**
+     * 焦点描边 ink：primary 派生到对白底 ≥3.0:1（WCAG 1.4.11 非文字对比度）。
+     * <p>2px 描边是焦点状态图形载体；底面为 fillBlank。
+     * 禁用描边 borderBase 豁免（WCAG 不要求禁用控件）。</p>
+     */
+    private Color focusInk() {
+        return org.swelement.core.ElementTheme.ensureContrast(
+                theme().getPrimary(), theme().getFillBlank(), 3.0f);
+    }
+
+    /** 错误描边 ink：danger 派生到对白底 ≥3.0:1（light danger 对白仅 2.90）。 */
+    private Color errorInk() {
+        return org.swelement.core.ElementTheme.ensureContrast(
+                theme().getDanger(), theme().getFillBlank(), 3.0f);
     }
 
     /** 焦点进度（field 焦点 → 1）。 */
@@ -554,6 +570,20 @@ public class AstFloatField extends AstAbstractComponent {
             }
         }
         assert saved.equals(theme().getName()) : "mac-dark 自检应恢复原主题现场";
+
+        // ---- 四主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：焦点/错误描边（对绘制实际使用的色断言）----
+        // 底面为 fillBlank；禁用描边 borderBase：WCAG 1.4.11 豁免禁用控件，不断言。
+        String savedFfBorderTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(focusInk(), theme().getFillBlank(), tn + " AstFloatField 焦点描边 on 白底", 3.0f);
+                assertContrast(errorInk(), theme().getFillBlank(), tn + " AstFloatField 错误描边 on 白底", 3.0f);
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedFfBorderTheme);
+        }
+        assert savedFfBorderTheme.equals(theme().getName()) : "AstFloatField 非文字矩阵后主题现场应恢复";
 
         System.out.println("AstFloatField self-check OK");
     }

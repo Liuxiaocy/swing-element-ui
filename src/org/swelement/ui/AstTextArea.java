@@ -104,13 +104,26 @@ public class AstTextArea extends AstAbstractComponent {
         scroll.addMouseListener(m);
     }
 
+    /**
+     * 焦点描边 ink：primary 派生到对底面 ≥3.0:1（WCAG 1.4.11 非文字对比度）。
+     * <p>2px 描边是焦点状态的图形载体（4px α 淡环为装饰性附加）；
+     * 底色 hover 时 lerp(fillBlank→fillBase)，对照面取最不利 fillBase。
+     * 禁用描边 #E4E7ED 豁免（WCAG 不要求禁用控件）。</p>
+     *
+     * @return 派生后的焦点描边 ink
+     */
+    private Color focusInk() {
+        return org.swelement.core.ElementTheme.ensureContrast(
+                theme().getPrimary(), theme().getFillBase(), 3.0f);
+    }
+
     /** 自绘边框：圆角矩形，支持聚焦光晕、hover 背景过渡、禁用态。 */
     @Override
     protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
         float focus = anim.getProgress("focus");
         float hover = anim.getProgress("hover");
-        Color border = lerp(theme().getBorderBase(), theme().getPrimary(), Math.max(focus, hover));
+        Color border = lerp(theme().getBorderBase(), focusInk(), Math.max(focus, hover));
         if (!isEnabled()) border = new Color(0xE4E7ED);
         Color bg = isEnabled() ? lerp(theme().getFillBlank(), theme().getFillBase(), hover) : theme().getFillBase();
         int radius = borderRadius();
@@ -208,6 +221,23 @@ public class AstTextArea extends AstAbstractComponent {
             try { p.paint(gg); } finally { gg.dispose(); }
         }); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
+
+        // ---- 四主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：焦点描边（对绘制实际使用的色断言）----
+        // 2px 描边是焦点状态的图形载体（4px α 淡环为装饰性附加，不作断言对象）；
+        // 底色 hover 时 lerp(fillBlank→fillBase)，最不利相邻面取 fillBase。
+        // 禁用描边 #E4E7ED：WCAG 1.4.11 豁免禁用控件，不断言。
+        String savedTaBorderTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(focusInk(), theme().getFillBase(), tn + " AstTextArea 焦点描边 on fillBase 底", 3.0f);
+                assertContrast(focusInk(), theme().getFillBlank(), tn + " AstTextArea 焦点描边 on 白底", 3.0f);
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedTaBorderTheme);
+        }
+        assert savedTaBorderTheme.equals(theme().getName()) : "AstTextArea 非文字矩阵后主题现场应恢复";
+
         System.out.println("AstTextArea self-check OK");
     }
 

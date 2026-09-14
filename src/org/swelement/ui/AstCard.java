@@ -393,6 +393,8 @@ public class AstCard extends AstDisplayComponent {
         int h = getHeight() - in.top - in.bottom;
         w = Math.max(0, w); h = Math.max(0, h);
         float hover = anim.getProgress("hover");
+        // WCAG 1.4.11 豁免：hover 描边/光晕环为瞬时悬停反馈，与指针位置冗余（指针在卡上即悬停），
+        // 且卡片本体非键盘可操作控件（无焦点指示需求）；故不按非文字 3.0 派生。
         Color bg = Color.WHITE;
         Color borderColor = bordered
                 ? lerp(theme().getBorderBase(), theme().getPrimary(), hover)
