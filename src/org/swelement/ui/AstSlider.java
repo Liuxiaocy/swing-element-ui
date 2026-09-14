@@ -58,9 +58,9 @@ public class AstSlider extends AstInteractiveComponent {
             public void mousePressed(MouseEvent e)  { if (!isEnabled()) return; dragging = true; setValueFrom(e.getX()); }
             public void mouseDragged(MouseEvent e)  { if (!isEnabled()) return; setValueFrom(e.getX()); }
             public void mouseReleased(MouseEvent e) { dragging = false; }
-            public void mouseEntered(MouseEvent e)  { if (isEnabled()) anim.goTo("hover", 1f); }
-            public void mouseExited(MouseEvent e)   { anim.goTo("hover", 0f); }
         };
+        // hover（进入/离开）由基类 AstInteractiveComponent.installInteractionListeners()
+        // 统一驱动 HOVER 通道，此处不再重复挂监听（"hover" 通道名与基类 HOVER 相同）。
         addMouseListener(m);
         addMouseMotionListener(m);
     }
@@ -307,6 +307,26 @@ public class AstSlider extends AstInteractiveComponent {
                   + "，实际=" + sd.anim.getProgress("thumb") + "）";
 
         assertKeyboardAccessible(this, "AstSlider");
+
+        // 11. hover 回归（2026-09-13）：组件内重复的 mouseEntered/Exited 已删除，
+        //     进入/离开必须由基类 installInteractionListeners() 继续驱动 HOVER 通道。
+        //     断言确定性：临时关闭全局动画 → 直接落终值，无需等时钟（同 HoverFadeBehavior 自检）。
+        boolean animPrev = org.swelement.core.Animator.isAnimationsEnabled();
+        org.swelement.core.Animator.setAnimationsEnabled(false);
+        try {
+            AstSlider hs = new AstSlider(0, 100, 50);
+            hs.setSize(240, 32);
+            hs.dispatchEvent(new MouseEvent(hs, MouseEvent.MOUSE_ENTERED,
+                    System.currentTimeMillis(), 0, 120, 16, 0, false));
+            assert hs.anim.getProgress("hover") == 1f
+                    : "MOUSE_ENTERED 应驱动 hover=1（基类接管），got " + hs.anim.getProgress("hover");
+            hs.dispatchEvent(new MouseEvent(hs, MouseEvent.MOUSE_EXITED,
+                    System.currentTimeMillis(), 0, 120, 16, 0, false));
+            assert hs.anim.getProgress("hover") == 0f
+                    : "MOUSE_EXITED 应回落 hover=0，got " + hs.anim.getProgress("hover");
+        } finally {
+            org.swelement.core.Animator.setAnimationsEnabled(animPrev);
+        }
         System.out.println("AstSlider self-check OK");
     }
 

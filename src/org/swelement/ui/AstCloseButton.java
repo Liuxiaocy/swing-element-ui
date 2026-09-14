@@ -48,9 +48,10 @@ public class AstCloseButton extends AstInteractiveComponent {
         this.size = size;
         anim.register("hover", 150, Easing::easeInOut);
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        // hover（进入/离开）由基类 AstInteractiveComponent.installInteractionListeners()
+        // 统一驱动 HOVER 通道（start/stop 语义与 goTo(1/0) 等价），此处不再重复挂监听；
+        // 只保留本组件特有的点击语义。
         addMouseListener(new MouseAdapter() {
-            public void mouseEntered(MouseEvent e) { if (interactive && isEnabled()) anim.goTo("hover", 1f); }
-            public void mouseExited(MouseEvent e)  { anim.goTo("hover", 0f); }
             public void mousePressed(MouseEvent e) { fireClicked(); }
         });
     }
@@ -346,6 +347,31 @@ public class AstCloseButton extends AstInteractiveComponent {
         sg.dispose();
 
         assertKeyboardAccessible(this, "AstCloseButton");
+
+        // ---- hover 回归：基类统一接管（组件内重复的 mouseEntered/Exited 已删除）----
+        // 断言确定性：临时关闭全局动画 → go/playTo 直接落终值，无需等时钟（同 HoverFadeBehavior 自检）。
+        // 注：非交互态经 contains()==false 不参与命中测试，基类无 interactive 守卫不影响可达路径。
+        boolean animPrev = org.swelement.core.Animator.isAnimationsEnabled();
+        org.swelement.core.Animator.setAnimationsEnabled(false);
+        try {
+            AstCloseButton hb = new AstCloseButton(24);
+            hb.setSize(24, 24);
+            hb.dispatchEvent(new MouseEvent(hb, MouseEvent.MOUSE_ENTERED,
+                    System.currentTimeMillis(), 0, 12, 12, 0, false));
+            assert hb.anim.getProgress("hover") == 1f
+                    : "MOUSE_ENTERED 应驱动 hover=1（基类接管），got " + hb.anim.getProgress("hover");
+            hb.dispatchEvent(new MouseEvent(hb, MouseEvent.MOUSE_EXITED,
+                    System.currentTimeMillis(), 0, 12, 12, 0, false));
+            assert hb.anim.getProgress("hover") == 0f
+                    : "MOUSE_EXITED 应回落 hover=0，got " + hb.anim.getProgress("hover");
+            hb.setEnabled(false);
+            hb.dispatchEvent(new MouseEvent(hb, MouseEvent.MOUSE_ENTERED,
+                    System.currentTimeMillis(), 0, 12, 12, 0, false));
+            assert hb.anim.getProgress("hover") == 0f
+                    : "禁用时 enter 不应驱动 hover，got " + hb.anim.getProgress("hover");
+        } finally {
+            org.swelement.core.Animator.setAnimationsEnabled(animPrev);
+        }
 
         // ---- mac 分支（element-mac）：× 线宽 1.2（细于非 mac 24px 档的 1.5）、hover 圆形灰底 rgba(0,0,0,0.08) ----
         String savedMacTheme = theme().getName();
