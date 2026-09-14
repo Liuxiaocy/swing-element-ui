@@ -1,6 +1,7 @@
 package org.swelement.ui;
 
 import org.swelement.core.Easing;
+import org.swelement.core.ElementTheme;
 import org.swelement.framework.AstAbstractComponent;
 import org.swelement.framework.AstInteractiveComponent;
 
@@ -10,6 +11,7 @@ import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.image.BufferedImage;
 import javax.swing.event.ChangeListener;
 import java.util.ArrayList;
 import java.util.List;
@@ -63,7 +65,21 @@ public class AstPagination extends AstAbstractComponent {
     private final List<IntConsumer> listeners = new ArrayList<>();
     private final javax.swing.event.EventListenerList swingListeners = new javax.swing.event.EventListenerList();
     private final JPanel row = new JPanel(new FlowLayout(FlowLayout.CENTER, 4, 4));
-    private final JTextField jumper = new JTextField(3);
+    /**
+     * 跳页输入框。
+     * <p>
+     * 自绘底色与边框：LAF 默认外观的 {@code TextField.background/foreground} 是固定白底
+     * {@code #333333} 字（与主题无关），在 mac-dark 弹层里是一块刺眼白框，且 {@code #333333}
+     * 对 {@code #282828} 卡片底仅 1.17:1。底色/文字/边框分别走 fillBlank / textRegular /
+     * borderBase token，随主题实时切换。</p>
+     */
+    private final JTextField jumper = new JTextField(3) {
+        @Override
+        protected void paintComponent(Graphics g) {
+            paintJumper(g, this);
+            super.paintComponent(g); // 字段已 setOpaque(false)：UI 只画文字，不再铺 LAF 白底
+        }
+    };
 
     /**
      * 默认构造器。
@@ -73,9 +89,27 @@ public class AstPagination extends AstAbstractComponent {
         setLayout(new BorderLayout());
         row.setOpaque(false);
         add(row, BorderLayout.CENTER);
-        jumper.setFont(theme().getFontBase().deriveFont(TIER_FONT[tier]));
+        jumper.setOpaque(false);
         jumper.setBorder(new EmptyBorder(2, 4, 2, 4));
+        applyJumperTokens();
         jumper.addActionListener(this::onJump);
+    }
+
+    /** 跳页框 token 应用：字体随档位，前景/光标走 textRegular（主题切换后须重新 apply）。 */
+    private void applyJumperTokens() {
+        jumper.setFont(theme().getFontBase().deriveFont(TIER_FONT[tier]));
+        jumper.setForeground(regularInk());
+        jumper.setCaretColor(regularInk());
+    }
+
+    /** 跳页框自绘：fillBlank 底 + borderBase 1px 边框（LAF 固定白底黑字与主题脱钩，见字段注释）。 */
+    private void paintJumper(Graphics g, JComponent c) {
+        Graphics2D g2 = createGraphics(g);
+        g2.setColor(cardBg());
+        g2.fillRect(0, 0, c.getWidth(), c.getHeight());
+        g2.setColor(jumperBorder());
+        g2.drawRect(0, 0, c.getWidth() - 1, c.getHeight() - 1);
+        g2.dispose();
     }
 
     /**
@@ -87,7 +121,6 @@ public class AstPagination extends AstAbstractComponent {
     public void setSize(int t) {
         if (t < SIZE_LARGE || t > SIZE_SMALL) throw new IllegalArgumentException("tier out of range: " + t);
         tier = t;
-        jumper.setFont(theme().getFontBase().deriveFont(TIER_FONT[tier]));
         rebuild();
     }
 
@@ -220,6 +253,50 @@ public class AstPagination extends AstAbstractComponent {
         return out;
     }
 
+    // ==================== 颜色派生（包私有：自检用同一公式断言，避免绘制与断言两套算法漂移）====================
+
+    /** 行/卡片底色基准：fillBlank token（跳页框自绘底色，也是全部文字块的对比度基准面）。 */
+    Color cardBg() { return theme().getFillBlank(); }
+
+    /**
+     * 常规墨：textRegular token —— 页码按钮文字与跳页框文字共用。
+     * <p>原页码按钮文字硬编码 {@code #606266}：对 mac-dark 卡片底 {@code #282828} 仅 2.41:1
+     * （对 element-dark 仅 3.01:1），必须随主题取 token。</p>
+     */
+    Color regularInk() { return theme().getTextRegular(); }
+
+    /**
+     * 当前页底色：主色沿"远离白字"方向加深到白字 ≥ 4.5:1。
+     * <p>直接用主色作底时白字仅 2.78:1（light/dark）、4.02:1（mac）、3.65:1（mac-dark），
+     * 全部不达 AA；加深量与主题无关地由 {@link ElementTheme#ensureContrast} 反推。</p>
+     */
+    Color activeFill() { return ElementTheme.ensureContrast(theme().getPrimary(), Color.WHITE, 4.5f); }
+
+    /** 当前页文字色：白（底色由 {@link #activeFill()} 按"白字可达标"派生，二者成对）。 */
+    Color activeInk() { return Color.WHITE; }
+
+    /**
+     * prev/next 在首尾页的禁用墨：由 textRegular 向卡片底淡到 4.5:1 的极限。
+     * <p>浅灰 token 直接当墨必然违规（{@code textDisabled #C0C4CC} 对白底 1.75:1），
+     * 而 AA 对禁用态同样要求 ≥ 4.5:1，故取"尽可能淡且仍达标"的派生色。</p>
+     */
+    Color disabledInk() { return ElementTheme.fadeUntilContrast(theme().getTextRegular(), cardBg(), 4.5f); }
+
+    /**
+     * 页码按钮 hover 底色：从卡片底渐变到主题 hover 面。
+     * <p>原实现硬编码 {@code white → #F5F7FA}：深色主题下是"白底浅灰"，hover 时文字
+     * 对比度掉到 1.4:1（mac-dark 的白字墨落在浅灰上几乎不可见）。</p>
+     *
+     * @param progress hover 动画进度 [0,1]
+     */
+    Color hoverFill(float progress) {
+        Color hover = theme().isDark() ? theme().hoverSurface(theme().getFillBase()) : theme().getFillBase();
+        return lerp(cardBg(), hover, progress);
+    }
+
+    /** 跳页框边框色：borderBase token（与文字/底色同批 token 化）。 */
+    Color jumperBorder() { return theme().getBorderBase(); }
+
     /**
      * 重新构建分页 UI 组件树。
      * <p>包括：上一页按钮、页码按钮（含省略号）、下一页按钮、总条数提示、跳页输入框。</p>
@@ -249,7 +326,7 @@ public class AstPagination extends AstAbstractComponent {
         go.setForeground(theme().getTextRegular());
         go.setBorder(new EmptyBorder(0, INFO_GAP, 0, 0));
         row.add(go);
-        jumper.setFont(theme().getFontBase().deriveFont(TIER_FONT[tier]));
+        applyJumperTokens();
         row.add(jumper);
         JLabel page = new JLabel("页");
         page.setForeground(theme().getTextRegular());
@@ -310,11 +387,12 @@ public class AstPagination extends AstAbstractComponent {
             float hover = hoverProgress();
             boolean active = page == current && page > 0;
             if (active || hover > 0) {
-                g2.setColor(active ? theme().getPrimary() : lerp(Color.WHITE, new Color(0xF5F7FA), hover));
+                g2.setColor(active ? activeFill() : hoverFill(hover));
                 g2.fillRoundRect(0, 0, getWidth(), getHeight(), 4, 4);
             }
             g2.setFont(theme().getFontBase().deriveFont(TIER_FONT[tier]));
-            g2.setColor(active ? Color.WHITE : (page > 0 ? new Color(0x606266) : new Color(0xC0C4CC)));
+            // 全部走 token 派生：硬编码 #606266 / #C0C4CC 与 white/primary 对在深色主题下均不达 AA
+            g2.setColor(active ? activeInk() : (page > 0 ? regularInk() : disabledInk()));
             FontMetrics fm = g2.getFontMetrics();
             g2.drawString(text, (getWidth() - fm.stringWidth(text)) / 2f, (getHeight() - fm.getHeight()) / 2f + fm.getAscent());
             g2.dispose();
@@ -359,8 +437,8 @@ public class AstPagination extends AstAbstractComponent {
         try { pg.setSize(9); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "invalid tier must throw";
 
-        // 对比度
-        assertContrast(new Color(0x606266), Color.WHITE, "pagination btn text on white");
+        // 对比度（历史断言：浅色下 0x606266 对白底 6.11:1）—— 现按主题 token 派生，见下方四主题矩阵
+        assertContrast(new Color(0x606266), Color.WHITE, "pagination btn text on white (light 基线)");
 
         // --- 主题矩阵：文字块对比度达标 + 各区块 bounds 不交叠（mac-dark "共 100 条"/"前往"重叠回归）---
         // 背景：mac-dark 下信息文字曾沿用 LAF 默认前景 0x333333（对 #282828 仅 1.17:1，视觉上与
@@ -410,12 +488,58 @@ public class AstPagination extends AstAbstractComponent {
                 assert idxToInfo >= INFO_GAP
                         : "[" + themeName + "] 页码簇与信息簇视觉间隙不足: " + idxToInfo;
 
-                // ④ 文字块对比度（底色取主题 fillBlank）——四主题全覆盖
+                // ④ 文字块对比度（底色取主题 fillBlank）——四主题全覆盖。
+                //    mac 主题的文字 token 带 alpha，须先按底色合成（否则亮度计算忽略 alpha，虚高 21:1）。
                 Color bg = theme().getFillBlank();
-                assertContrast(info.getForeground(), bg, themeName + " 共 N 条");
-                assertContrast(labelByText(r, "前往").getForeground(), bg, themeName + " 前往");
-                assertContrast(labelByText(r, "页").getForeground(), bg, themeName + " 页");
-                assertContrast(labelByText(r, "\u2026").getForeground(), bg, themeName + " 省略号");
+                assertContrast(ElementTheme.composite(info.getForeground(), bg), bg, themeName + " 共 N 条");
+                assertContrast(ElementTheme.composite(goL.getForeground(), bg), bg, themeName + " 前往");
+                assertContrast(ElementTheme.composite(labelByText(r, "页").getForeground(), bg), bg, themeName + " 页");
+                assertContrast(ElementTheme.composite(labelByText(r, "\u2026").getForeground(), bg), bg, themeName + " 省略号");
+
+                // ⑤ 跳页框 / 页码按钮 / 当前页：token 派生 + 全状态对比度（本批 B：三处 AA 违规回归）---
+                org.swelement.core.theme.Theme th = org.swelement.core.theme.ThemeManager.getCurrent();
+                Color blank = t.cardBg();
+                assert blank.equals(th.getFillBlank()) : "[" + themeName + "] 底色基准应取 fillBlank token";
+
+                // ① 跳页框：LAF 默认外观是固定白底 #333333 字（TextField.background/foreground 与主题无关），
+                //    在 mac-dark 里是一块刺眼白框、文字对 #282828 仅 1.17:1 →
+                //    底色/文字/边框分别改走 fillBlank / textRegular / borderBase。
+                assert !t.jumper.isOpaque() : "[" + themeName + "] 跳页框须自绘底色（否则铺 LAF 白底）";
+                assert t.jumper.getForeground().equals(t.regularInk())
+                        : "[" + themeName + "] 跳页框文字应取 textRegular token";
+                assert t.jumper.getCaretColor().equals(t.regularInk())
+                        : "[" + themeName + "] 跳页框光标应与文字同 token（深色底上黑光标不可见）";
+                assert t.jumperBorder().equals(th.getBorderBase())
+                        : "[" + themeName + "] 跳页框边框应取 borderBase token";
+                assertContrast(ElementTheme.composite(t.regularInk(), blank), blank, themeName + " 跳页框文字");
+
+                // ② 页码按钮文字：硬编码 0x606266 对 mac-dark 2.41:1 / element-dark 3.01:1 → textRegular
+                assertContrast(ElementTheme.composite(t.regularInk(), blank), blank, themeName + " 页码文字");
+
+                // ③ prev/next 禁用墨：AA 对禁用态同样要求 ≥ 4.5，而 textDisabled #C0C4CC 对白底仅 1.75:1
+                assertContrast(t.disabledInk(), blank, themeName + " 禁用箭头");
+
+                // ④ hover 面：硬编码 white→#F5F7FA 在深色主题下是"浅底浅字"（mac-dark hover 仅 1.4:1）
+                assertContrast(ElementTheme.composite(t.regularInk(), t.hoverFill(1f)), t.hoverFill(1f),
+                        themeName + " 页码 hover");
+
+                // ⑤ 当前页：白字对原主色仅 2.78:1（light/dark）、4.02:1（mac）、3.65:1（mac-dark）→ 底色加深
+                assertContrast(t.activeInk(), t.activeFill(), themeName + " 当前页白字");
+                assertContrast(t.activeFill(), blank, themeName + " 当前页块与卡片底（非文字元素）", 3.0f);
+
+                // 像素级印证：跳页框不再残留 LAF 白底、当前页块确为派生底色
+                BufferedImage shot = snap(t);
+                int[] jpx = rgbAt(shot, t, t.jumper, 3, 3);
+                assert jpx[0] == 255 : "[" + themeName + "] 跳页框底色应已绘制, alpha=" + jpx[0];
+                assert near(jpx, rgbOf(blank), 6)
+                        : "[" + themeName + "] 跳页框底色应为 fillBlank " + hex(rgbOf(blank)) + ", got " + hex(jpx);
+                Component activeBtn = null;
+                for (Component c : blocks) if (c instanceof PageButton && ((PageButton) c).page == 1) activeBtn = c;
+                assert activeBtn != null : "[" + themeName + "] 未找到当前页按钮";
+                int[] apx = rgbAt(shot, t, activeBtn, activeBtn.getWidth() / 2, 2);
+                assert near(apx, rgbOf(t.activeFill()), 6)
+                        : "[" + themeName + "] 当前页底色应为加深主色 " + hex(rgbOf(t.activeFill()))
+                          + ", got " + hex(apx);
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedTheme);
@@ -445,6 +569,37 @@ public class AstPagination extends AstAbstractComponent {
         javax.swing.border.Border b = c instanceof JComponent ? ((JComponent) c).getBorder() : null;
         return b == null ? 0 : b.getBorderInsets(c).left;
     }
+
+    /** 离屏渲染整棵树（ARGB：未绘制处 alpha=0，可与"真画了该色"区分开）。 */
+    private static BufferedImage snap(Component root) {
+        BufferedImage img = new BufferedImage(Math.max(1, root.getWidth()), Math.max(1, root.getHeight()),
+                BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        try {
+            root.paint(g);
+        } finally {
+            g.dispose();
+        }
+        return img;
+    }
+
+    /** 取 {@code child} 内 (x,y) 点在整树快照中的像素，返回 {a, r, g, b}。 */
+    private static int[] rgbAt(BufferedImage img, Component root, Component child, int x, int y) {
+        Point p = SwingUtilities.convertPoint(child, x, y, root);
+        int v = img.getRGB(p.x, p.y);
+        return new int[]{(v >>> 24) & 0xFF, (v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF};
+    }
+
+    /** 颜色 → {r, g, b}。 */
+    private static int[] rgbOf(Color c) { return new int[]{c.getRed(), c.getGreen(), c.getBlue()}; }
+
+    /** 逐通道容差比较（自检：绘制像素 vs 期望色）。 */
+    private static boolean near(int[] a, int[] b, int tol) {
+        return Math.abs(a[1] - b[0]) <= tol && Math.abs(a[2] - b[1]) <= tol && Math.abs(a[3] - b[2]) <= tol;
+    }
+
+    /** {a,r,g,b} → 可读串（失败信息用）。 */
+    private static String hex(int[] c) { return String.format("#%02X%02X%02X", c[1], c[2], c[3]); }
 
     public static void main(String[] args) {
         new AstPagination(100, 10, 1).selfCheck();

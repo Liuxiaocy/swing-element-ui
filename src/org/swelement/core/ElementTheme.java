@@ -15,9 +15,11 @@ import java.awt.Font;
  *       {@link ThemeManager#getCurrent()} 的转发，请直接写
  *       {@code ThemeManager.getCurrent().getPrimary()}；组件内部更推荐用基类的 {@code theme()}。
  *       保留仅为兼容旧调用方。</li>
- *   <li><b>推荐使用</b>：{@link #lerp(Color, Color, float)}、{@link #luminance(Color)}、
- *       {@link #assertContrast(Color, Color, String)}、{@link #pickTextColorForBg(Color)}
- *       等与具体主题无关的纯算法工具 —— 无替代实现，静态上下文亦可直接调用。</li>
+     *   <li><b>推荐使用</b>：{@link #lerp(Color, Color, float)}、{@link #luminance(Color)}、
+     *       {@link #assertContrast(Color, Color, String)}、{@link #pickTextColorForBg(Color)}、
+     *       {@link #composite(Color, Color)}、{@link #ensureContrast(Color, Color, float)}、
+     *       {@link #fadeUntilContrast(Color, Color, float)}
+     *       等与具体主题无关的纯算法工具 —— 无替代实现，静态上下文亦可直接调用。</li>
  * </ul>
  * <p>
  * 旧式 {@code ElementTheme.PRIMARY}/{@code SUCCESS}/{@code FONT} 等静态常量字段已移除。
@@ -186,6 +188,39 @@ public final class ElementTheme {
         assert dark.getBlue() == Math.round(0xFF * 0.9f) : "darken B";
         assert darken(probe, 1f).equals(probe) : "darken 恒等端点";
         assertContrast(textPrimary(), fillBlank(), "textPrimary on fillBlank must pass");
+
+        // ---- composite：alpha 合成（mac token 带 alpha，亮度计算前必须先合成）----
+        Color halfWhite = new Color(255, 255, 255, 166);
+        assert composite(halfWhite, new Color(0x282828)).equals(new Color(0xB4B4B4))
+                : "composite 半透明合成, got " + composite(halfWhite, new Color(0x282828));
+        assert composite(Color.BLACK, Color.WHITE).equals(Color.BLACK) : "composite 不透明叠加应恒等";
+
+        // ---- ensureContrast：把色推进到 AA 下限（远离 reference 方向自动分支）----
+        Color epBlue = new Color(0x409EFF);
+        Color deepen = ensureContrast(epBlue, Color.WHITE, 4.5f);
+        assertContrast(deepen, Color.WHITE, "ensureContrast(primary, white) 加深后白字");
+        assert luminance(deepen) < luminance(epBlue)
+                : "reference 为亮面时应向暗调整（浅色主题的主色底加深）";
+        assert !deepen.equals(epBlue) : "2.78:1 未达标不得原样返回";
+        assert ensureContrast(Color.WHITE, Color.BLACK, 4.5f).equals(Color.WHITE)
+                : "已达标色原样返回";
+        Color lighten = ensureContrast(new Color(0x0A84FF), new Color(0x282828), 4.5f);
+        assertContrast(lighten, new Color(0x282828), "ensureContrast(primary, mac-dark card)");
+        assert luminance(lighten) > luminance(new Color(0x0A84FF))
+                : "reference 为暗面时应向亮调整（深色主题的选中墨提亮）";
+        assert ensureContrast(epBlue, Color.WHITE, 2.5f).equals(epBlue)
+                : "阈值低于现有对比度（2.78）时原色即达标，不得调整";
+
+        // ---- fadeUntilContrast：淡到刚好达标（禁用/次级态语义 + AA 双满足）----
+        Color faded = fadeUntilContrast(new Color(0x606266), Color.WHITE, 4.5f);
+        assertContrast(faded, Color.WHITE, "fadeUntilContrast(regular, white)");
+        assert luminance(faded) > luminance(new Color(0x606266)) : "淡出应更浅";
+        // 反证：色板里的浅灰 token 直接当墨必然违规（light textDisabled #C0C4CC 对白底仅 1.75:1）
+        // —— 这正是"淡到刚好达标"派生存在的理由
+        assert ratio(new Color(0xC0C4CC), Color.WHITE) < 4.5f
+                : "light textDisabled 对白底应 < 4.5:1，got " + ratio(new Color(0xC0C4CC), Color.WHITE);
+        assert fadeUntilContrast(new Color(0xC0C4CC), Color.WHITE, 4.5f).equals(new Color(0xC0C4CC))
+                : "本就低于阈值的墨原样返回（不冒名顶替为达标色）";
         // 行为级断言：便捷 getter 必须跟随 ThemeManager.setCurrent() 实时切换
         org.swelement.core.theme.Theme original =
                 org.swelement.core.theme.ThemeManager.getCurrent();
@@ -317,5 +352,93 @@ public final class ElementTheme {
         if (rW >= rT && rW >= rB) return Color.WHITE;
         if (rT >= rB) return textPrimary();
         return Color.BLACK;
+    }
+
+    // ============ 达标色派生（把任意色推进到 AA 下限） ============
+
+    /** 派生扫描步数：每步 1/40 = 2.5% 的插值粒度。 */
+    private static final int STEPS = 40;
+
+    /** 两色的 WCAG 对比度（{@link #assertContrast} 的判定口径）。 */
+    private static float ratio(Color a, Color b) {
+        return contrastRatio(luminance(a), luminance(b));
+    }
+
+    /** 去 alpha（派生结果一律返回不透明色，避免"墨再叠一层 alpha"导致双重淡化）。 */
+    private static Color opaque(Color c) {
+        return c.getAlpha() == 255 ? c : new Color(c.getRed(), c.getGreen(), c.getBlue());
+    }
+
+    /**
+     * 把半透明色叠加在不透明底色上，得到"实际可见色"（alpha 合成）。
+     * <p>
+     * mac 主题的文字 token 带 alpha（如 {@code textRegular = rgba(255,255,255,166)}），
+     * 直接送 {@link #luminance(Color)} 会忽略 alpha，算出虚高的对比度
+     * （mac 禁用文字与主要文字曾因忽略 alpha 双双报 21.00:1）；要判断
+     * "这枚墨落在该底色上实际多亮"，先经本方法合成。
+     *
+     * @param overlay 叠加色（可带 alpha）
+     * @param base    不透明底色
+     * @return 合成后的不透明色
+     */
+    public static Color composite(Color overlay, Color base) {
+        float a = overlay.getAlpha() / 255f;
+        return new Color(
+                Math.round(overlay.getRed() * a + base.getRed() * (1 - a)),
+                Math.round(overlay.getGreen() * a + base.getGreen() * (1 - a)),
+                Math.round(overlay.getBlue() * a + base.getBlue() * (1 - a)));
+    }
+
+    /**
+     * 把 {@code color} 沿"远离 {@code reference}"的方向逐级调整（每步 2.5%，至多 40 步），
+     * 直到二者对比度 ≥ {@code minRatio}；已达标时原样返回（仅去 alpha）。
+     * <p>
+     * 同一公式覆盖两个方向，靠 {@code reference} 的明暗自动分支：
+     * <ul>
+     *   <li>作为"底"：{@code ensureContrast(primary, WHITE, 4.5f)} —— 主色加深到白字可读
+     *       （Element UI 蓝 #409EFF 直接配白字仅 2.78:1）；</li>
+     *   <li>作为"墨"：{@code ensureContrast(primary, fillBlank, 4.5f)} —— 深色主题下改向亮派生
+     *       （mac-dark #0A84FF 对 #282828 仅 4.04:1）。</li>
+     * </ul>
+     *
+     * @param color     待调整色（可带 alpha，先按 reference 合成）
+     * @param reference 对照面（底或墨，须不透明）
+     * @param minRatio  要求的最小对比度（正文 4.5f；非文字图形 3.0f）
+     * @return 调整后的不透明色；40 步内仍不达标时返回最后一步（最接近者）
+     */
+    public static Color ensureContrast(Color color, Color reference, float minRatio) {
+        Color base = composite(color, reference);
+        if (ratio(base, reference) >= minRatio) return opaque(base);
+        Color target = luminance(reference) >= 0.5f ? Color.BLACK : Color.WHITE;
+        Color out = opaque(base);
+        for (int i = 1; i <= STEPS; i++) {
+            out = opaque(lerp(base, target, i / (float) STEPS));
+            if (ratio(out, reference) >= minRatio) return out;
+        }
+        return out;
+    }
+
+    /**
+     * 把 {@code color} 向 {@code reference} 淡出"尽可能多"（每步 2.5%，至多 40 步），
+     * 只要对比度仍 ≥ {@code minRatio}；返回最后一个达标色。
+     * <p>
+     * 用于禁用/次级态：AA 要求禁用态同样 ≥ 4.5:1，而色板里的浅灰 token 必然违规
+     * （{@code textDisabled #C0C4CC} 对白底仅 1.75:1），故按"淡到刚好达标"派生：
+     * 既保留"比常规文字更淡"的禁用语义，又不越线。
+     *
+     * @param color     待淡出的墨（可带 alpha，先按 reference 合成）
+     * @param reference 底色（须不透明）
+     * @param minRatio  要求的最小对比度
+     * @return 淡出到对比度下限的不透明色；{@code color} 本已低于阈值时原样返回
+     */
+    public static Color fadeUntilContrast(Color color, Color reference, float minRatio) {
+        Color base = composite(color, reference);
+        Color out = opaque(base);
+        for (int i = 1; i <= STEPS; i++) {
+            Color c = opaque(lerp(base, reference, i / (float) STEPS));
+            if (ratio(c, reference) < minRatio) break;
+            out = c;
+        }
+        return out;
     }
 }
