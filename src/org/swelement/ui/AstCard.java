@@ -33,7 +33,9 @@ import java.awt.geom.RoundRectangle2D;
  *
  * <h3>设计要点：</h3>
  * <ul>
- *   <li>支持三种阴影模式：ALWAYS（始终显示）、HOVER（悬停显示）、NEVER（不显示）</li>
+ *   <li>三种阴影模式可明确区分：ALWAYS（恒定浅阴影，静止即可见）、
+ *       HOVER（静止无阴影，悬停时深阴影 + PRIMARY 描边，同 Element UI）、NEVER（无阴影）。
+ *       阴影画在本体下方 {@link #SHADOW_BAND} 像素带内渐变淡出（组件 bounds 内，不被裁剪）</li>
  *   <li>标题栏高度固定 48px，支持右对齐操作按钮</li>
  *   <li>无头卡片（标题为空）不绘制标题栏，内容区顶置</li>
  *   <li>多内容模式下相邻组件间距可通过 {@link #setContentGap(int)} 调整</li>
@@ -60,6 +62,13 @@ public class AstCard extends AstDisplayComponent {
     /** 内容区相邻组件之间的默认间距（px）。 */
     public static final int DEFAULT_CONTENT_GAP = 12;
 
+    /**
+     * 阴影带高（px）：卡片本体底部上收此高度，露出的带画投影。
+     * 阴影必须落在组件 bounds 内——旧实现把同尺寸矩形整体下移 3px 画在本体之下，
+     * 超出组件的部分被裁剪、其余几乎全被本体盖住，真实渲染肉眼不可见。
+     */
+    static final int SHADOW_BAND = 6;
+
     private final String title;
     private final boolean bordered;
     private Shadow shadow = Shadow.HOVER;
@@ -68,6 +77,8 @@ public class AstCard extends AstDisplayComponent {
     private JComponent[] contentParts;
     private int contentGap = DEFAULT_CONTENT_GAP;
     private final JPanel headerActions;
+    /** HOVER 模式的悬停监听句柄：运行时切走 HOVER 时要能摘除。 */
+    private HoverFadeBehavior hoverFade;
 
     @Override
     protected void initComponent() {
@@ -112,14 +123,15 @@ public class AstCard extends AstDisplayComponent {
             // isEnabled() 守卫由行为承担（guardEnabled=true）：JDK 对禁用轻量组件仍派发
             // enter/exit，禁用卡片的悬停阴影/描边不得"复活"，守卫是承重语义不可省。
             // enter→start(HOVER)、exit→stop(HOVER) 与原 goTo(1f)/goTo(0f) 同为中断续接语义。
-            HoverFadeBehavior.attach(this, anim, true);
+            hoverFade = HoverFadeBehavior.attach(this, anim, true);
         }
     }
 
     /**
      * 设置阴影模式。
      *
-     * <p>运行时切换阴影模式，HOVER 模式会自动注册/复用悬停监听器。</p>
+     * <p>运行时切换阴影模式：切到 HOVER 会自动补挂悬停监听器（与构造器同款禁用守卫），
+     * 切离 HOVER 摘除监听并复位 hover 进度。</p>
      *
      * @param s 阴影模式
      * @throws IllegalArgumentException 如果参数为 null
@@ -127,6 +139,12 @@ public class AstCard extends AstDisplayComponent {
     public void setShadow(Shadow s) {
         if (s == null) throw new IllegalArgumentException("shadow must not be null");
         this.shadow = s;
+        if (s == Shadow.HOVER) {
+            if (hoverFade == null) hoverFade = HoverFadeBehavior.attach(this, anim, true);
+        } else if (hoverFade != null) {
+            hoverFade.detach();
+            hoverFade = null;
+        }
         if (s != Shadow.HOVER && anim.getProgress("hover") > 0.01f) { anim.setProgress("hover", 0f); }
         repaint();
     }
@@ -364,26 +382,33 @@ public class AstCard extends AstDisplayComponent {
                 : new Color(0, 0, 0, 0);
         assertContrast(theme().getTextPrimary(), bg, "AstCard.body");
         int r = theme().getRadiusBase() * 2;
-        // 阴影：ALWAYS 恒定 / HOVER 随悬停插值 / NEVER 无（画在卡片底、向下偏移 3px 露出下缘）
+        int bodyH = Math.max(0, h - SHADOW_BAND);
+        // 阴影三态（mac 批反馈：三态须有明确可感知差异）：
+        // NEVER — 恒无阴影；ALWAYS — 恒定浅阴影（静止即可见）；HOVER — 悬停深阴影（静止无，同 Element UI）。
+        // 阴影画在本体下方 bounds 内的 SHADOW_BAND 像素带里，带内自上而下渐变淡出：
+        // 旧实现是同尺寸矩形整体下移 3px 垫在本体之下，超出组件被裁、其余被本体盖住，
+        // 三态参数又相同（单层 α=50），真实渲染肉眼不可分辨。
         float shadowFactor = shadow == Shadow.ALWAYS ? 1f : shadow == Shadow.HOVER ? hover : 0f;
-        if (shadowFactor > 0.01f && w > 2 && h > 2) {
-            int sa = Math.round(50 * shadowFactor);
-            g2.setColor(new Color(0x30, 0x31, 0x33, sa));
-            g2.fill(new RoundRectangle2D.Float(x, y + 3f, w - 1f, h, r, r));
+        if (shadowFactor > 0.01f && w > 2 && h > SHADOW_BAND + 2) {
+            int peak = Math.round((shadow == Shadow.HOVER ? 90 : 46) * shadowFactor);
+            int bandTop = y + h - SHADOW_BAND;
+            g2.setPaint(new GradientPaint(x, bandTop, new Color(0x30, 0x31, 0x33, peak),
+                    x, y + h, new Color(0x30, 0x31, 0x33, 0)));
+            g2.fill(new RoundRectangle2D.Float(x, bandTop, w - 1f, SHADOW_BAND, r, r));
         }
-        RoundRectangle2D rect = new RoundRectangle2D.Float(x + 0.5f, y + 0.5f, w - 1.5f, h - 1.5f, r, r);
+        RoundRectangle2D rect = new RoundRectangle2D.Float(x + 0.5f, y + 0.5f, w - 1.5f, bodyH - 1.5f, r, r);
         g2.setColor(bg); g2.fill(rect);
         if (bordered) {
             g2.setColor(borderColor);
             g2.setStroke(new BasicStroke(1f));
             g2.draw(rect);
         }
-        // Hover outer glow ring: PRIMARY translucent stroke 1.5px
-        if (hover > 0.01f && w > 2 && h > 2) {
+        // Hover outer glow ring: PRIMARY translucent stroke 1.5px（随本体上收，与底缘对齐）
+        if (hover > 0.01f && w > 2 && bodyH > 2) {
             int a = Math.round(36 * hover);
             g2.setColor(new Color(theme().getPrimary().getRed(), theme().getPrimary().getGreen(), theme().getPrimary().getBlue(), a));
             g2.setStroke(new BasicStroke(1.5f));
-            g2.draw(new RoundRectangle2D.Float(x + 1f, y + 1f, w - 2.5f, h - 2.5f, r, r));
+            g2.draw(new RoundRectangle2D.Float(x + 1f, y + 1f, w - 2.5f, bodyH - 2.5f, r, r));
         }
         // 无头卡片：不绘制标题栏（分隔线 + 标题文字）
         if (isHeadless()) { g2.dispose(); return; }
@@ -412,6 +437,16 @@ public class AstCard extends AstDisplayComponent {
             g2.drawString(shown, x + 20, titleBaseline);
         }
         g2.dispose();
+    }
+
+    /** 离屏绘制卡片并返回指定坐标像素的 α 值（阴影带采样用，须在 EDT 上调用）。 */
+    private static int paintBandAlpha(AstCard card, int x, int y) {
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
+                Math.max(1, card.getWidth()), Math.max(1, card.getHeight()),
+                java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D gg = img.createGraphics();
+        try { card.paintComponent(gg); } finally { gg.dispose(); }
+        return (img.getRGB(x, y) >>> 24) & 0xFF;
     }
 
     /**
@@ -471,27 +506,53 @@ public class AstCard extends AstDisplayComponent {
                 // 兼容映射：旧布尔构造器 true→HOVER，false→NEVER
                 assert new AstCard("a", true, true).getShadow() == Shadow.HOVER : "compat true→HOVER";
                 assert new AstCard("a", true, false).getShadow() == Shadow.NEVER : "compat false→NEVER";
-                // 阴影像素断言：卡片右下缘下方 2px 处，ALWAYS 有阴影灰像素、NEVER 无
-                AstCard sa = new AstCard("阴影", true, Shadow.ALWAYS);
+                // ---- 阴影三态像素断言（mac 批反馈：三态须有明确可感知差异）----
+                // 阴影画在组件 bounds 内本体下方的 SHADOW_BAND 像素带（离屏绘制即可代表真实渲染，
+                // 不存在裁剪差）。采样带内一行（300x200 卡片：本体 0..193 行、阴影带 194..199 行）：
+                // NEVER α==0；ALWAYS 恒定浅阴影 α>0；HOVER 静止 α==0、悬停 α>0 且深于 ALWAYS。
+                AstCard sa = new AstCard("浅影", true, Shadow.ALWAYS);
                 AstCard sn = new AstCard("无影", true, Shadow.NEVER);
-                sa.setBounds(0, 0, 300, 200); sn.setBounds(0, 0, 300, 200);
-                JPanel bb = new JPanel(); sa.setContent(bb); sn.setContent(bb);
-                sa.doLayout(); sn.doLayout();
-                java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(300, 210, java.awt.image.BufferedImage.TYPE_INT_ARGB);
-                Graphics2D gg = img.createGraphics();
-                try { sa.paintComponent(gg); } finally { gg.dispose(); }
-                // 阴影画在 (x, y+3, w-1, h)，卡片本体覆盖其上；采样卡片底边正下方 2px（避开边框描边与圆角）：
-                int px = img.getRGB(250, 201);
-                assert ((px >>> 24) & 0xFF) > 0 : "ALWAYS 阴影应产生可见投影, got " + Integer.toHexString(px);
-                img = new java.awt.image.BufferedImage(300, 210, java.awt.image.BufferedImage.TYPE_INT_ARGB);
-                gg = img.createGraphics();
-                try { sn.paintComponent(gg); } finally { gg.dispose(); }
-                px = img.getRGB(250, 201);
-                assert ((px >>> 24) & 0xFF) == 0 : "NEVER 不应有投影, got " + Integer.toHexString(px);
+                AstCard sh = new AstCard("悬影", true, Shadow.HOVER);
+                JPanel bb = new JPanel();
+                sa.setContent(bb); sn.setContent(bb); sh.setContent(bb);
+                sa.setBounds(0, 0, 300, 200); sn.setBounds(0, 0, 300, 200); sh.setBounds(0, 0, 300, 200);
+                sa.doLayout(); sn.doLayout(); sh.doLayout();
+                final int sx = 250, sy = 200 - AstCard.SHADOW_BAND / 2 - 1; // 带内靠下：196 行
+                final int bandTop = 200 - AstCard.SHADOW_BAND;              // 本体底缘：194 行
+                int aSa = paintBandAlpha(sa, sx, sy);
+                int aSaTop = paintBandAlpha(sa, sx, bandTop);
+                int aSn = paintBandAlpha(sn, sx, sy);
+                int aShIdle = paintBandAlpha(sh, sx, sy);
+                sh.anim.setProgress("hover", 1f);
+                int aShHover = paintBandAlpha(sh, sx, sy);
+                sh.anim.setProgress("hover", 0f);
+                assert aSa > 10 : "ALWAYS 应有可见浅阴影, α=" + aSa;
+                assert aSn == 0 : "NEVER 不应有投影, α=" + aSn;
+                assert aShIdle == 0 : "HOVER 静止态不应有投影, α=" + aShIdle;
+                assert aShHover > aSa : "HOVER 悬停深阴影应深于 ALWAYS 浅阴影: "
+                        + aShHover + " vs " + aSa;
+                assert aSaTop > aSa : "阴影应自本体底缘向下渐变衰减: "
+                        + aSaTop + " vs " + aSa;
                 // setShadow 参数校验
                 boolean threw = false;
                 try { sn.setShadow(null); } catch (IllegalArgumentException e) { threw = true; }
                 assert threw : "setShadow(null) should throw";
+                // 运行时切到 HOVER 应补挂悬停监听（enter 驱动 hover 进度），切离 HOVER 摘除并复位
+                org.swelement.core.Animator.setAnimationsEnabled(false);
+                try {
+                    sn.setShadow(Shadow.HOVER);
+                    sn.dispatchEvent(new java.awt.event.MouseEvent(sn, java.awt.event.MouseEvent.MOUSE_ENTERED,
+                            System.currentTimeMillis(), 0, 5, 5, 0, false));
+                    assert sn.anim.getProgress("hover") == 1f
+                            : "setShadow(HOVER) 后应响应悬停, got " + sn.anim.getProgress("hover");
+                    sn.setShadow(Shadow.NEVER);
+                    assert sn.anim.getProgress("hover") == 0f : "切离 HOVER 应复位 hover 进度";
+                    sn.dispatchEvent(new java.awt.event.MouseEvent(sn, java.awt.event.MouseEvent.MOUSE_ENTERED,
+                            System.currentTimeMillis(), 0, 5, 5, 0, false));
+                    assert sn.anim.getProgress("hover") == 0f : "切离 HOVER 应摘除悬停监听";
+                } finally {
+                    org.swelement.core.Animator.setAnimationsEnabled(true);
+                }
                 // 无头卡片：高度更小（无 48 标题栏），且绘制不含分隔线（y=48 处应为白）
                 JPanel tall = new JPanel();
                 tall.setPreferredSize(new java.awt.Dimension(200, 200));
@@ -503,8 +564,8 @@ public class AstCard extends AstDisplayComponent {
                 assert pH == tt.getPreferredSize().height - 48 : "无头卡片高度应少 48, got " + pH + " vs " + tt.getPreferredSize().height;
                 assert hl.isHeadless() && !tt.isHeadless();
                 hl.setBounds(0, 0, 300, 200); hl.doLayout();
-                img = new java.awt.image.BufferedImage(300, 210, java.awt.image.BufferedImage.TYPE_INT_ARGB);
-                gg = img.createGraphics();
+                java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(300, 210, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                Graphics2D gg = img.createGraphics();
                 try { hl.paintComponent(gg); } finally { gg.dispose(); }
                 int line = img.getRGB(150, 48);
                 assert ((line >> 16) & 0xFF) > 240 && ((line >> 8) & 0xFF) > 240 && (line & 0xFF) > 240
