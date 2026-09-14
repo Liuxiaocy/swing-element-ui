@@ -146,6 +146,22 @@ public class DocScreenshotGen {
         settle(500); // 等待 fill 角度插值动画（300ms）播完
         setAnim(cp, "fill", 0.7f);
         render("circular-progress.png", cp);
+
+        // mac 批 4：AstTree 复选模式（token 化卡片底，深色主题下可见）
+        AstTree.TreeNode treeRoot = new AstTree.TreeNode("权限管理");
+        AstTree.TreeNode treeUsers = new AstTree.TreeNode("用户");
+        treeUsers.addChild(new AstTree.TreeNode("管理员"));
+        treeUsers.addChild(new AstTree.TreeNode("普通用户"));
+        AstTree.TreeNode treeRoles = new AstTree.TreeNode("角色");
+        treeRoles.addChild(new AstTree.TreeNode("运营"));
+        treeRoles.addChild(new AstTree.TreeNode("客服"));
+        treeRoot.addChild(treeUsers);
+        treeRoot.addChild(treeRoles);
+        AstTree tree = new AstTree(treeRoot);
+        tree.expandAll();
+        tree.setCheckable(true);
+        tree.setNodeChecked(treeUsers, true); // 用户子树勾选、根半选
+        render("checkbox-tree.png", tree);
     }
 
     /** 默认全量组件集（与旧版行为一致）。 */

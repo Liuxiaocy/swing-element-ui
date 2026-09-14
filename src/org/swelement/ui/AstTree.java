@@ -513,8 +513,8 @@ public class AstTree extends AstInteractiveComponent {
      */
     @Override protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
-        // 背景
-        g2.setColor(Color.WHITE);
+        // 背景（主题 token：light 下 fillBlank=白色（逐像素不变），dark/mac-dark 下为深色底）
+        g2.setColor(theme().getFillBlank());
         g2.fillRect(0, 0, getWidth(), getHeight());
         // 绘制每一可见行
         float hoverAlpha = anim.getProgress("hover");
@@ -548,20 +548,20 @@ public class AstTree extends AstInteractiveComponent {
         int depth = row.depth;
         int expX = LEFT_PAD + depth * INDENT;
         int expW = EXPANDER_W;
-        // 背景：selected > hover > 默认
-        Color bg = Color.WHITE;
+        // 背景：selected > hover > 默认（默认底走主题 token：light=白（逐像素不变）/dark=深色）
+        Color bg = theme().getFillBlank();
         Color textColor = theme().getTextPrimary();
         if (row.node.isSelected()) {
             bg = theme().getPrimary();
-            textColor = Color.WHITE;
+            textColor = Color.WHITE; // primary 底上的白字：light/dark 主题 primary 均为蓝系，视觉一致
             // selected 行跳过对比度断言（遵循 AstCascader/Button 惯例，保证视觉一致）
         } else if (isHovered && hoverAlpha > 0.01f) {
             int a = Math.round(18 * hoverAlpha);
             bg = new Color(theme().getPrimary().getRed(), theme().getPrimary().getGreen(), theme().getPrimary().getBlue(), a);
             textColor = lerp(theme().getTextPrimary(), theme().getPrimary(), hoverAlpha * 0.7f);
-            assertContrast(theme().getTextPrimary(), Color.WHITE, "AstTree hover row");
+            assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstTree hover row");
         } else {
-            assertContrast(theme().getTextPrimary(), Color.WHITE, "AstTree idle row");
+            assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstTree idle row");
         }
         g2.setColor(bg);
         g2.fillRect(0, y, w, rowH);
@@ -1062,6 +1062,53 @@ public class AstTree extends AstInteractiveComponent {
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedTreeTheme);
         }
+
+        // ---- dark 分支（回归：行背景/行文字曾硬编码白色，深色主题下白底浅字不可见）----
+        // 修复后行底 = theme().getFillBlank()（element-dark #141414 / mac-dark #282828）、
+        // 行文字 = textPrimary：切深色主题后重跑对比度断言与离屏绘制，采样行底像素 == fillBlank，
+        // finally 恢复原主题（无论成败）。
+        final String savedDarkTheme = theme().getName();
+        final Throwable[] darkErr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                String[] darkThemes = { "element-dark", "element-mac-dark" };
+                for (final String dark : darkThemes) {
+                    org.swelement.core.theme.ThemeManager.setCurrent(dark);
+                    // 对比度断言（dark：textPrimary 对 fillBlank 行底）
+                    assertContrast(theme().getTextPrimary(), theme().getFillBlank(),
+                            "AstTree idle row (" + dark + ")");
+                    // 离屏绘制触发 paint 路径内全部 assertContrast，并采样行底像素 == fillBlank
+                    AstTree dt = new AstTree(croot);
+                    dt.expandAll();
+                    dt.setCheckable(true);
+                    Dimension dps = dt.getPreferredSize();
+                    dt.setSize(dps.width, dps.height);
+                    java.awt.image.BufferedImage dimg = new java.awt.image.BufferedImage(
+                            dps.width, dps.height, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D dgg = dimg.createGraphics();
+                    try { dt.paint(dgg); } finally { dgg.dispose(); }
+                    Color dfb = theme().getFillBlank();
+                    // 首行中部像素（避开展开图标/复选框，纯行底区域）
+                    int px = dimg.getRGB(dps.width - 20, dt.rowH / 2 + 2);
+                    int dSample = Math.abs(((px >> 16) & 0xFF) - dfb.getRed())
+                            + Math.abs(((px >> 8) & 0xFF) - dfb.getGreen())
+                            + Math.abs((px & 0xFF) - dfb.getBlue());
+                    assert dSample <= 6 : dark + " 行底应为 fillBlank, px=" + px
+                            + " fillBlank=" + dfb.getRGB();
+                    // 文字像素可见性：末行文字区应出现大量接近 textPrimary 的不透明像素
+                    int textPixels = countNear(dimg, theme().getTextPrimary(), 60);
+                    assert textPixels > 0 : dark + " 行文字应可见（textPrimary 像素缺失）";
+                }
+            } catch (Throwable t) { darkErr[0] = t; }
+        }}); } catch (Throwable t) { darkErr[0] = t; }
+        // finally 恢复原主题（无论成败）
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            if (!savedDarkTheme.equals(org.swelement.core.theme.ThemeManager.getCurrent().getName())) {
+                org.swelement.core.theme.ThemeManager.setCurrent(savedDarkTheme);
+            }
+        }}); } catch (Throwable ignore) { }
+        if (darkErr[0] != null) throw new RuntimeException(darkErr[0]);
+        assert savedDarkTheme.equals(theme().getName()) : "dark 分支后主题现场应恢复";
 
         assertKeyboardAccessible(this, "AstTree");
         System.out.println("AstTree self-check OK");

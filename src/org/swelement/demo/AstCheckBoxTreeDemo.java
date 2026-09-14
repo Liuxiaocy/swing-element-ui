@@ -25,7 +25,7 @@ import java.util.function.Consumer;
  * 勾父 → 子全勾 + 根半选（不计入）、子部分勾 → 父半选、全子取消 → 父清空、唯一子勾 →
  * 父自动勾、全树勾 → 根自动勾、清根 → 全清；监听器触发次数与触发节点；
  * setCheckedRows 替换语义与越界异常；关闭复选后 getCheckedRows 恒空；
- * 勾选态离屏渲染（含 element-mac 分支 + 现场恢复）。逐条断言后打印 OK。
+ * 勾选态离屏渲染（含 element-mac / element-dark / element-mac-dark 分支 + 现场恢复）。逐条断言后打印 OK。
  */
 public class AstCheckBoxTreeDemo {
 
@@ -154,7 +154,7 @@ public class AstCheckBoxTreeDemo {
      *    removeCheckListener 后不再回调；
      * ⑥ setCheckedRows 替换语义（旧勾选清空）与越界 / null 参数异常；
      * ⑦ setCheckable(false) 后 getCheckedRows 恒空，重开 + 离屏渲染
-     *    （含 element-mac 分支 + 现场恢复）。
+     *    （含 element-mac / element-dark / element-mac-dark 分支 + 现场恢复）。
      */
     static void selfCheck() {
         final Throwable[] err = { null };
@@ -250,13 +250,16 @@ public class AstCheckBoxTreeDemo {
                         Graphics2D g = bi.createGraphics();
                         try { tree.paint(g); } finally { g.dispose(); }
 
-                        // element-mac 主题绘制分支（finally 恢复现场）。
-                        // 注意：AstTree 行背景/文字断言硬编码 Color.WHITE（浅色语境），
-                        // 深色主题（element-dark / element-mac-dark）下整树绘制会触发
-                        // 对比度断言失败——属组件层既有限制，demo 只对浅色系主题做绘制断言。
+                        // 跨主题绘制分支（element-mac / element-dark / element-mac-dark，finally 恢复现场）。
+                        // AstTree 行背景/文字已 token 化（fillBlank/textPrimary）：深色主题下
+                        // 离屏绘制应正常触发绘制路径内对比度断言且不抛异常（回归：曾硬编码白色）。
                         String saved = ThemeManager.getCurrent().getName();
                         try {
                             ThemeManager.setCurrent("element-mac");
+                            paintQuiet(tree);
+                            ThemeManager.setCurrent("element-dark");
+                            paintQuiet(tree);
+                            ThemeManager.setCurrent("element-mac-dark");
                             paintQuiet(tree);
                         } finally {
                             if (!ThemeManager.getCurrent().getName().equals(saved)) {
