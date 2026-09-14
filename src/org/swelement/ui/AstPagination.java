@@ -51,6 +51,12 @@ public class AstPagination extends AstAbstractComponent {
     private static final int[] TIER_BTN_H = {32, 28, 24};
     private static final int[] TIER_BTN_W = {32, 28, 24};
     private static final float[] TIER_FONT = {14f, 12f, 12f};
+    /**
+     * 分区间隙：页码簇 → 信息簇、以及"共 N 条"→"前往"之间的最小视觉间距。
+     * <p>以左侧 {@link EmptyBorder} 承载，因此计入首选宽度（行总宽度必须容纳该段）；
+     * mac 密度下相邻 CJK 文字块若仅靠 FlowLayout 的 4px hgap 相隔，墨迹几乎贴死。</p>
+     */
+    private static final int INFO_GAP = 8;
     private int tier = SIZE_DEFAULT;
 
     private int total, pageSize = 10, current = 1;
@@ -217,6 +223,9 @@ public class AstPagination extends AstAbstractComponent {
     /**
      * 重新构建分页 UI 组件树。
      * <p>包括：上一页按钮、页码按钮（含省略号）、下一页按钮、总条数提示、跳页输入框。</p>
+     * <p>所有文字块（省略号 / "共 N 条" / "前往" / "页"）的前景与字体均取自当前主题 token：
+     * 硬编码浅色文字在深色主题（尤其 mac-dark）下对比度不足，且"共 N 条"沿用 LAF 默认前景会
+     * 与背景同色（≈1.2:1），视觉上被误读为与相邻文字块重叠。</p>
      */
     private void rebuild() {
         row.removeAll();
@@ -224,23 +233,42 @@ public class AstPagination extends AstAbstractComponent {
         for (int p : pageWindow(current, pages())) {
             if (p == -1) {
                 JLabel dots = new JLabel("…");
-                dots.setForeground(new Color(0x909399));
+                dots.setForeground(theme().getTextRegular());
                 row.add(dots);
             } else {
                 row.add(new PageButton(String.valueOf(p), p));
             }
         }
         row.add(new PageButton("\u203a", current < pages() ? current + 1 : -1)); // ›
-        row.add(new JLabel("共 " + total + " 条"));
+        // 信息簇：左侧 INFO_GAP 分区间隙（计入首选宽度），前景走主题 textPrimary
+        JLabel info = new JLabel("共 " + total + " 条");
+        info.setForeground(theme().getTextPrimary());
+        info.setBorder(new EmptyBorder(0, INFO_GAP, 0, 0));
+        row.add(info);
         JLabel go = new JLabel("前往");
-        go.setForeground(new Color(0x606266));
+        go.setForeground(theme().getTextRegular());
+        go.setBorder(new EmptyBorder(0, INFO_GAP, 0, 0));
         row.add(go);
+        jumper.setFont(theme().getFontBase().deriveFont(TIER_FONT[tier]));
         row.add(jumper);
         JLabel page = new JLabel("页");
-        page.setForeground(new Color(0x606266));
+        page.setForeground(theme().getTextRegular());
         row.add(page);
         row.revalidate();
         row.repaint();
+    }
+
+    /**
+     * 主题切换：按新主题 token 重建文字块（前景/字体），使"共 N 条"/"前往"/"页"等
+     * 在运行时切到深色或 mac 主题后依然对比度达标、间距正确。
+     *
+     * @param oldTheme 旧主题
+     * @param newTheme 新主题
+     */
+    @Override
+    protected void onThemeUpdated(org.swelement.core.theme.Theme oldTheme,
+                                  org.swelement.core.theme.Theme newTheme) {
+        rebuild();
     }
 
     /**
@@ -334,6 +362,66 @@ public class AstPagination extends AstAbstractComponent {
         // 对比度
         assertContrast(new Color(0x606266), Color.WHITE, "pagination btn text on white");
 
+        // --- 主题矩阵：文字块对比度达标 + 各区块 bounds 不交叠（mac-dark "共 100 条"/"前往"重叠回归）---
+        // 背景：mac-dark 下信息文字曾沿用 LAF 默认前景 0x333333（对 #282828 仅 1.17:1，视觉上与
+        // 相邻"前往"糊成一块，被报为"重叠"），"前往"/"页" 的硬编码 0x606266 亦仅 2.41:1。
+        // 根因：文字块未走主题 token，且行总宽度未计入信息簇与页码簇之间的分区间隙。
+        String savedTheme = theme().getName();
+        try {
+            for (String themeName : new String[]{"element-light", "element-dark",
+                    "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(themeName);
+                AstPagination t = new AstPagination(100, 10, 1);
+                Dimension tp = t.getPreferredSize();
+                t.setSize(tp.width, tp.height);
+                t.doLayout();
+                JComponent r = (JComponent) t.getComponent(0);
+                r.doLayout();
+                Component[] blocks = r.getComponents();
+
+                // ① 行首选宽度必须计入每个区块 + 区块间 hgap（"总宽度未计入某段"回归防护）
+                int sum = 0;
+                for (Component c : blocks) sum += c.getPreferredSize().width;
+                int need = sum + (blocks.length - 1) * 4;
+                assert r.getPreferredSize().width >= need
+                        : "[" + themeName + "] 行首选宽度未计入全部区块与间隙: row="
+                          + r.getPreferredSize().width + " need=" + need;
+
+                // ② 各区块 bounds 两两不交叠
+                for (int i = 0; i < blocks.length; i++) {
+                    for (int j = i + 1; j < blocks.length; j++) {
+                        assert !blocks[i].getBounds().intersects(blocks[j].getBounds())
+                                : "[" + themeName + "] 区块 bounds 交叠: [" + i + "]"
+                                  + blocks[i].getBounds() + " x [" + j + "]" + blocks[j].getBounds();
+                    }
+                }
+
+                // ③ 文字块之间留出分区间隙（"共 N 条"与"前往"曾仅隔 4px hgap，墨迹贴死）。
+                //    分区间隙由后续块的左边距承载（计入首选宽度但不改变 bounds 间距），故按"文字起点"计。
+                JLabel info = labelByText(r, "共 100 条");
+                JLabel goL = labelByText(r, "前往");
+                int infoToGo = (goL.getBounds().x + leftInset(goL)) - (info.getBounds().x + info.getBounds().width);
+                assert infoToGo >= INFO_GAP
+                        : "[" + themeName + "] \"共 N 条\"与\"前往\"视觉间隙不足: " + infoToGo;
+                Component lastBtn = null;
+                for (Component c : blocks) if (c instanceof PageButton) lastBtn = c;
+                int idxToInfo = (info.getBounds().x + leftInset(info))
+                        - (lastBtn.getBounds().x + lastBtn.getBounds().width);
+                assert idxToInfo >= INFO_GAP
+                        : "[" + themeName + "] 页码簇与信息簇视觉间隙不足: " + idxToInfo;
+
+                // ④ 文字块对比度（底色取主题 fillBlank）——四主题全覆盖
+                Color bg = theme().getFillBlank();
+                assertContrast(info.getForeground(), bg, themeName + " 共 N 条");
+                assertContrast(labelByText(r, "前往").getForeground(), bg, themeName + " 前往");
+                assertContrast(labelByText(r, "页").getForeground(), bg, themeName + " 页");
+                assertContrast(labelByText(r, "\u2026").getForeground(), bg, themeName + " 省略号");
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedTheme);
+        }
+        assert savedTheme.equals(theme().getName()) : "主题自检应恢复原主题现场";
+
         System.out.println("AstPagination self-check OK");
     }
 
@@ -342,6 +430,20 @@ public class AstPagination extends AstAbstractComponent {
             if (c instanceof PageButton) return (PageButton) c;
         }
         throw new AssertionError("no PageButton found");
+    }
+
+    /** 按文本查找行内 JLabel（自检用，兼作"该文字块确实挂在行上"的结构断言）。 */
+    private static JLabel labelByText(JComponent row, String text) {
+        for (Component c : row.getComponents()) {
+            if (c instanceof JLabel && text.equals(((JLabel) c).getText())) return (JLabel) c;
+        }
+        throw new AssertionError("row 上找不到文字块: " + text);
+    }
+
+    /** 组件左边距（承载分区间隙；已计入首选宽度，但落在 bounds 之内）。 */
+    private static int leftInset(Component c) {
+        javax.swing.border.Border b = c instanceof JComponent ? ((JComponent) c).getBorder() : null;
+        return b == null ? 0 : b.getBorderInsets(c).left;
     }
 
     public static void main(String[] args) {
