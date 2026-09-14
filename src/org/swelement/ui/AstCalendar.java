@@ -381,12 +381,14 @@ public class AstCalendar extends AstInteractiveComponent {
             boolean isHover = (i == hoverCell);
             Color fg;
             Color bg = null;
-            if (isToday) { bg = theme().getPrimary(); fg = Color.WHITE; }
+            if (isToday) { bg = todayBg(); fg = Color.WHITE; }
             else if (isSel) { fg = theme().getTextPrimary(); }
             else if (isHover) { bg = theme().getFillBase(); fg = theme().getTextPrimary(); }
             else if (!inMonth) { fg = theme().getTextPlaceholder(); }
             else { fg = theme().getTextPrimary(); }
-            if (!isToday && inMonth) {
+            if (isToday) {
+                assertContrast(fg, bg, "AstCalendar today chip");
+            } else if (inMonth) {
                 assertContrast(fg, bg != null ? bg : getBackground0(), "AstCalendar day " + day);
             }
             if (bg != null) {
@@ -458,6 +460,16 @@ public class AstCalendar extends AstInteractiveComponent {
      * <p>执行一系列断言测试，包括参数验证、网格信息、日期选择、月份/年份切换、
      * 补位日期计算、离屏绘制对比度断言等。</p>
      */
+
+    // ==================== 颜色派生（包私有：自检用同一公式断言，避免绘制与断言两套算法漂移）====================
+
+    /**
+     * 今日格底色：主色沿"远离白字"方向加深到白字 ≥ 4.5:1（AstCascader/AstPagination 同式）。
+     * <p>原实现今日格主色底配白字 2.78:1（light/dark）、4.02:1（mac）、3.65:1（mac-dark），
+     * 且原自检断言显式跳过今日格。</p>
+     */
+    Color todayBg() { return ElementTheme.ensureContrast(theme().getPrimary(), Color.WHITE, 4.5f); }
+
     @Override
     protected void selfCheck() {
         boolean threw = false;
@@ -558,6 +570,19 @@ public class AstCalendar extends AstInteractiveComponent {
         assert borderPainted : "选中日期应绘制 INFO 色边框（Bug 6 回归）";
         cal2.selDay = -1;
         assertKeyboardAccessible(this, "AstCalendar");
+
+        // ---- 四主题对比度矩阵：今日格白字 on 主色底（对绘制实际使用的色断言）----
+        String savedCalTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(Color.WHITE, todayBg(), tn + " AstCalendar 今日格白字 on 今日底");
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedCalTheme);
+        }
+        assert savedCalTheme.equals(theme().getName()) : "Calendar 对比度矩阵后主题现场应恢复";
+
         System.out.println("AstCalendar self-check OK");
     }
     /**

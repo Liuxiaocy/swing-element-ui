@@ -3,6 +3,7 @@ package org.swelement.ui;
 import org.swelement.core.AnimatedPopup;
 import org.swelement.core.AnimationManager;
 import org.swelement.core.Easing;
+import org.swelement.core.ElementTheme;
 import org.swelement.framework.AstAbstractComponent;
 
 import javax.swing.*;
@@ -666,10 +667,12 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                     boolean isHovered = hoverP > 0.01f && hoveredDay != null && cellDate.equals(hoveredDay);
 
                     if (isStart || isEnd) {
-                        // 端点：实心 PRIMARY 底 + 白字（Element 标准，跳过对比度断言）
-                        g2.setColor(AstDatePicker.this.theme().getPrimary());
+                        // 端点：实心主色加深变体底 + 白字（列表选中格，非按钮实心例外范畴）
+                        Color endpointBg = AstDatePicker.this.endpointBg();
+                        g2.setColor(endpointBg);
                         g2.fill(new RoundRectangle2D.Float(cellX + 2, cellY + 2, CELL_W - 4, CELL_H - 4, 4, 4));
                         g2.setColor(Color.WHITE);
+                        AstDatePicker.this.assertContrast(Color.WHITE, endpointBg, "AstDatePicker range endpoint");
                     } else if (inBand) {
                         // 区间内部：浅 PRIMARY 底纹 + TEXT_PRIMARY（做 AA 断言，底纹近白应满足）
                         g2.setColor(bandTint);
@@ -689,7 +692,8 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                         g2.setColor(AstDatePicker.this.theme().getPrimary());
                         g2.setStroke(new BasicStroke(1.5f));
                         g2.draw(new RoundRectangle2D.Float(cellX + 2.5f, cellY + 2.5f, CELL_W - 5, CELL_H - 5, 4, 4));
-                        g2.setColor(AstDatePicker.this.theme().getPrimary());
+                        g2.setColor(AstDatePicker.this.todayInk());
+                        AstDatePicker.this.assertContrast(AstDatePicker.this.todayInk(), Color.WHITE, "AstDatePicker today text");
                     } else if (isCurrentMonth) {
                         g2.setColor(Color.WHITE);
                         g2.fill(new RoundRectangle2D.Float(cellX + 2, cellY + 2, CELL_W - 4, CELL_H - 4, 4, 4));
@@ -767,6 +771,22 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
     }
 
     // --- Self-check ---
+
+    // ==================== 颜色派生（包私有：自检用同一公式断言，避免绘制与断言两套算法漂移）====================
+
+    /**
+     * 区间端点实心底：主色沿"远离白字"方向加深到白字 ≥ 4.5:1（AstCascader/AstPagination 同式）。
+     * <p>原实现端点实心主色底配白字 2.78:1（light/dark）、4.02:1（mac）、3.65:1（mac-dark），
+     * 且注释声明"跳过对比度断言"——日期选中格非按钮实心，不适用 guidelines 的实心按钮白字例外。</p>
+     */
+    Color endpointBg() { return ElementTheme.ensureContrast(theme().getPrimary(), Color.WHITE, 4.5f); }
+
+    /**
+     * 今日格文字墨：主色对白底派生到 ≥ 4.5:1。
+     * <p>原实现今日格数字直接用生主色（对白 2.78:1，light/dark 不达 AA 且无断言）。</p>
+     */
+    Color todayInk() { return ElementTheme.ensureContrast(theme().getPrimary(), Color.WHITE, 4.5f); }
+
     @Override
     protected void selfCheck() {
         // Constructor: null initial → empty (no selection) picker, not an error
@@ -1086,6 +1106,19 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             }});
         } catch (Throwable ignored) {}
         if (err4[0] != null) throw new RuntimeException(err4[0]);
+
+        // ---- 四主题对比度矩阵：区间端点白字 on 主色底 / 今日格主色文字 on 白底（现状绘制色）----
+        String savedDpTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(Color.WHITE, endpointBg(), tn + " AstDatePicker 端点白字 on 端点底");
+                assertContrast(todayInk(), Color.WHITE, tn + " AstDatePicker 今日格文字 on 白底");
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedDpTheme);
+        }
+        assert savedDpTheme.equals(theme().getName()) : "DatePicker 对比度矩阵后主题现场应恢复";
 
         System.out.println("AstDatePicker self-check OK");
     }

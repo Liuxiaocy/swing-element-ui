@@ -1038,7 +1038,10 @@ public class AstTable extends AstContainerComponent {
             boolean zebra = (v % 2 == 1);
             AstTableModel.Status st = model.getRowStatus(model.rawRowOf(v));
             Color bg = Color.WHITE;
-            if (selected) bg = theme().getPrimary();
+            if (selected) {
+                bg = selectedBg(); // 主色加深变体：白字 ≥4.5:1（列表选中行）
+                assertContrast(Color.WHITE, bg, "AstTable selected row");
+            }
             else if (st != AstTableModel.Status.DEFAULT) {
                 bg = lerp(statusColor(st), Color.WHITE, 0.85f);
                 assertContrast(theme().getTextPrimary(), bg, "AstTable status row");
@@ -1080,7 +1083,7 @@ public class AstTable extends AstContainerComponent {
             boolean isHovered = (v == hoverRow) && hoverAlpha > 0.01f;
             Color textColor = theme().getTextPrimary();
             if (selected) textColor = Color.WHITE;
-            else if (isHovered) textColor = lerp(theme().getTextPrimary(), theme().getPrimary(), hoverAlpha * 0.7f);
+            else if (isHovered) textColor = lerp(theme().getTextPrimary(), hoverInk(), hoverAlpha * 0.7f);
             if (leftBand > 0) {
                 g2.clipRect(0, y, leftBand, spanH);
                 drawCells(g2, v, y, w, leaves, scw, PRED_LEFT, textColor);
@@ -1436,6 +1439,21 @@ public class AstTable extends AstContainerComponent {
      * 覆盖：构造器参数校验、基础功能、尺寸档位、
      * C1~C9 各功能特性、Bugfix 回归、空状态。
      */
+
+    // ==================== 颜色派生（包私有：自检用同一公式断言，避免绘制与断言两套算法漂移）====================
+
+    /**
+     * 选中行底色：主色沿"远离白字"方向加深到白字 ≥ 4.5:1（AstCascader/AstPagination 同式）。
+     * <p>原实现选中行主色底配白字 2.78:1（light/dark）、4.02:1（mac）、3.65:1（mac-dark）。</p>
+     */
+    Color selectedBg() { return ElementTheme.ensureContrast(theme().getPrimary(), Color.WHITE, 4.5f); }
+
+    /**
+     * hover 末态墨：主色对斑马底（fillBase，行底中最暗公共面）派生到 ≥ 4.5:1
+     * （AstTree.hoverInk 同族公式；对照面达标即覆盖更亮的白行底与状态淡染底）。
+     */
+    Color hoverInk() { return ElementTheme.ensureContrast(theme().getPrimary(), theme().getFillBase(), 4.5f); }
+
     @Override
     protected void selfCheck() {
         // Constructor null guards
@@ -1947,6 +1965,19 @@ public class AstTable extends AstContainerComponent {
             java.awt.image.BufferedImage.TYPE_INT_ARGB);
         Graphics2D ng2 = nimg.createGraphics();
         try { tn.paint(ng2); } finally { ng2.dispose(); }
+
+        // ---- 四主题对比度矩阵：选中行白字/hover 末态墨（对绘制实际使用的色断言）----
+        String savedTableTheme = theme().getName();
+        try {
+            for (String tm : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tm);
+                assertContrast(Color.WHITE, selectedBg(), tm + " AstTable 选中行白字 on 选中底");
+                assertContrast(hoverInk(), theme().getFillBase(), tm + " AstTable hover 末态墨 on 斑马底");
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedTableTheme);
+        }
+        assert savedTableTheme.equals(theme().getName()) : "Table 对比度矩阵后主题现场应恢复";
 
         System.out.println("AstTable self-check OK");
     }

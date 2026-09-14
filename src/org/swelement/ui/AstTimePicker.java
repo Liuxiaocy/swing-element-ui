@@ -2,6 +2,7 @@ package org.swelement.ui;
 
 import org.swelement.core.AnimatedPopup;
 import org.swelement.core.Easing;
+import org.swelement.core.ElementTheme;
 import org.swelement.framework.AstContainerComponent;
 import org.swelement.framework.AstInteractiveComponent;
 
@@ -476,7 +477,7 @@ public class AstTimePicker extends AstInteractiveComponent {
             };
             lists[col] = list;
             list.setFont(getFont().deriveFont(13f));
-            list.setSelectionBackground(theme().getPrimary());
+            list.setSelectionBackground(selectionBg()); // 主色加深变体：白字 ≥4.5:1
             list.setSelectionForeground(Color.WHITE);
             list.setForeground(theme().getTextPrimary());
             list.setBackground(Color.WHITE);
@@ -550,6 +551,18 @@ public class AstTimePicker extends AstInteractiveComponent {
          *  旧手算值（3×(COL_W+4)+12 宽、274 高）小于布局实际需求（FlowLayout 自身 hgap/vgap 余量），
          *  曾与阴影外扩压缩叠加导致最后一列折行丢失。 */
 
+        // ==================== 颜色派生（静态：TimePanel 为 static 类，自检跨类用同一公式断言）====================
+
+        /**
+         * 列表选区底色：主色沿"远离白字"方向加深到白字 ≥ 4.5:1（AstCascader/AstPagination 同式）。
+         * <p>原实现 selectionBackground 直接用主色，选中行白字 2.78:1（light/dark）、4.02:1（mac）、
+         * 3.65:1（mac-dark），全不达 AA（列表选中行非按钮实心）。</p>
+         */
+        static Color selectionBg() {
+            return ElementTheme.ensureContrast(
+                    org.swelement.core.theme.ThemeManager.getCurrent().getPrimary(), Color.WHITE, 4.5f);
+        }
+
         /** TimePanel 无需自检。 */
         @Override protected void selfCheck() { }
     }
@@ -603,6 +616,7 @@ public class AstTimePicker extends AstInteractiveComponent {
      * 自检：验证参数合法性校验、get/set 往返、弹出面板挂载与结构、
      * 区间模式、禁用项拦截、离屏绘制与对比度断言等。
      */
+
     @Override
     protected void selfCheck() {
         boolean threw = false;
@@ -840,6 +854,19 @@ public class AstTimePicker extends AstInteractiveComponent {
         if (err2[0] != null) throw new RuntimeException(err2[0]);
 
         assertKeyboardAccessible(this, "AstTimePicker");
+
+        // ---- 四主题对比度矩阵：选中行白字 on selectionBackground 主色（对绘制实际使用的色断言）----
+        String savedTpTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(Color.WHITE, TimePanel.selectionBg(), tn + " AstTimePicker 选中行白字 on 选区底");
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedTpTheme);
+        }
+        assert savedTpTheme.equals(theme().getName()) : "TimePicker 对比度矩阵后主题现场应恢复";
+
         System.out.println("AstTimePicker self-check OK");
     }
     /**

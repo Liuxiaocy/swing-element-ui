@@ -3,6 +3,7 @@ package org.swelement.ui;
 import org.swelement.core.Animator;
 import org.swelement.core.AnimatedPopup;
 import org.swelement.core.Easing;
+import org.swelement.core.ElementTheme;
 import org.swelement.framework.AstAbstractComponent;
 import org.swelement.framework.AstInteractiveComponent;
 
@@ -890,7 +891,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             boolean isSel = selected.contains(option);
             g2.setFont(theme().getFontBase());
             g2.setColor(option.disabled ? new Color(0xC0C4CC)
-                    : (isSel ? theme().getPrimary() : theme().getTextRegular()));
+                    : (isSel ? selectedInk() : theme().getTextRegular()));
             FontMetrics fm = g2.getFontMetrics();
             String text = option.label + (multiple && isSel ? "  \u221a" : "");
             g2.drawString(text, 12, (getHeight() - fm.getHeight()) / 2f + fm.getAscent());
@@ -901,6 +902,20 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     /**
      * 自检：验证筛选匹配、对比度、可清空、表单值、多选标签、尺寸档位、溢出折叠等。
      */
+
+    // ==================== 颜色派生（包私有：自检用同一公式断言，避免绘制与断言两套算法漂移）====================
+
+    /** 下拉面板 hover 淡染底（选项行 hover 渐变的较暗端，也是选中墨的对照面）。 */
+    static final Color OPTION_HOVER_FILL = new Color(0xF5, 0xF7, 0xFA);
+
+    /**
+     * 选中项文字墨：主色沿"远离 hover 面"方向加深到 ≥ 4.5:1（AstMenu.activeInk 同族公式，
+     * 对照面取 hover 渐变较暗端 #F5F7FA——达标即覆盖白色面板底）。
+     * <p>原实现选中项文字直接用生主色：对 #F5F7FA 仅 2.59:1（light/dark）、3.74:1（mac）、
+     * 3.39:1（mac-dark），全不达 AA。</p>
+     */
+    Color selectedInk() { return ElementTheme.ensureContrast(theme().getPrimary(), OPTION_HOVER_FILL, 4.5f); }
+
     @Override
     protected void selfCheck() {
         assert matches("Apple", "app");
@@ -1229,6 +1244,18 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             org.swelement.core.theme.ThemeManager.setCurrent(savedMacTheme);
         }
         assert savedMacTheme.equals(theme().getName()) : "mac 自检应恢复原主题现场";
+
+        // ---- 四主题对比度矩阵：选中项 primary 文字 on 白/hover 底（对绘制实际使用的色断言）----
+        String savedSelTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(selectedInk(), OPTION_HOVER_FILL, tn + " AstSelect 选中项文字 on hover 底");
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedSelTheme);
+        }
+        assert savedSelTheme.equals(theme().getName()) : "Select 对比度矩阵后主题现场应恢复";
 
         System.out.println("AstSelect self-check OK");
     }
