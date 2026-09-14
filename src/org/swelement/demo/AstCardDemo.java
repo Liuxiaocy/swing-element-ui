@@ -172,10 +172,11 @@ public class AstCardDemo {
         JPanel sec = new JPanel();
         sec.setLayout(new BoxLayout(sec, BoxLayout.Y_AXIS));
 
-        // 阴影三态对比（同内容并排）
+        // 阴影三态对比（同内容并排）+ 默认构造卡片（默认 NEVER 无阴影）
         JPanel shadows = new JPanel(new FlowLayout(FlowLayout.LEFT, 16, 16));
-        shadows.setBorder(new TitledBorder("阴影三态：ALWAYS / HOVER / NEVER（悬停中间卡片对比）"));
-        String desc = "Element UI Card 的 shadow 属性。\nALWAYS 恒定投影，HOVER 悬停时出现，NEVER 无。";
+        shadows.setBorder(new TitledBorder("阴影三态：ALWAYS / HOVER / NEVER（默认 NEVER，本体占满卡片）— 悬停 HOVER 卡片对比"));
+        String desc = "Element UI Card 的 shadow 属性。\nALWAYS 恒定投影，HOVER 悬停时出现，NEVER 无。\n"
+                + "默认 NEVER：无阴影且本体占满卡片；ALWAYS/HOVER 本体底部上收 6px 露出渐变带。";
         for (AstCard.Shadow s : new AstCard.Shadow[]{AstCard.Shadow.ALWAYS, AstCard.Shadow.HOVER, AstCard.Shadow.NEVER}) {
             AstCard card = new AstCard("shadow=" + s, true, s);
             JTextArea ta = new JTextArea(desc);
@@ -187,6 +188,16 @@ public class AstCardDemo {
             w.add(card, BorderLayout.CENTER);
             shadows.add(w);
         }
+        // 默认构造（不传 shadow）：默认 NEVER，无阴影
+        AstCard dflt = new AstCard("shadow=默认");
+        JTextArea dfltTa = new JTextArea(desc + "\n本卡片为默认构造（未传 shadow）。");
+        dfltTa.setEditable(false); dfltTa.setLineWrap(true); dfltTa.setWrapStyleWord(true);
+        dfltTa.setOpaque(false); dfltTa.setForeground(new Color(0x606266));
+        dflt.setContent(dfltTa);
+        JPanel dfltW = new JPanel(new BorderLayout());
+        dfltW.setPreferredSize(new Dimension(300, 190));
+        dfltW.add(dflt, BorderLayout.CENTER);
+        shadows.add(dfltW);
         sec.add(shadows);
 
         // 模板行：图片卡片 / 列表卡片 / 统计卡片
