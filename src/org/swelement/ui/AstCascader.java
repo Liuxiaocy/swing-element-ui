@@ -276,7 +276,7 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
     public void clear() {
         selectedPath.clear();
         updateInvokerText();
-        if (open) { rebuildColumns(); updatePopupSize(); }
+        if (open) { rebuildColumns(); updatePopupSize(); popup.relayout(); }
         repaint();
     }
 
@@ -409,7 +409,11 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         if (clicked.hasChildren() && level < levels - 1) {
             rebuildColumns();
             updatePopupSize();
-            popup.revalidate(); popup.repaint();
+            // 弹层窗口 bounds 在 show() 时按当时首选尺寸固化（绝对定位组件不参与上层布局），
+            // 新增列只改内容首选尺寸不会撑宽窗口 → 必须 relayout 重算并重新定位。
+            popup.relayout();
+            popup.revalidate();
+            popup.repaint();
         } else {
             // Leaf or max level reached → selection complete
             updateInvokerText();
@@ -643,8 +647,10 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         final Throwable[] err = {null};
         final List<String> selected = new ArrayList<String>();
         cascader.setSelectionListener(path -> { selected.clear(); selected.addAll(path); });
+        final JFrame[] scFrame = {null};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             JFrame jf = new JFrame("Cascader SC"); jf.setSize(800, 600); jf.setVisible(true);
+            scFrame[0] = jf;
             JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout());
             cp.add(cascader); jf.pack();
             // Open cascader
@@ -671,6 +677,21 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             // Click 广东
             clickRow(row0);
             try { Thread.sleep(50); } catch (Throwable ignore) {}
+            // --- 回归：新增列必须立即撑宽弹层 ---
+            // 此前弹层 bounds 在 show() 时按单列首选尺寸固化（分层窗格里的绝对定位组件不参与上层布局），
+            // 第 2 列被压缩在旧窗口里（列内容截断）；现由 AnimatedPopup.relayout() 重算 bounds。
+            assert cascader.columns.size() == 2 : "点击 广东 后应有 2 列, got " + cascader.columns.size();
+            int expectW = 2 * COL_W + 1; // 两列 + 1px 分隔
+            assert cascader.columnsContainer.getPreferredSize().width == expectW
+                    : "列容器首选宽度应为 " + expectW + ", got " + cascader.columnsContainer.getPreferredSize().width;
+            assert popup.getWidth() == expectW + 2 * pad
+                    && popup.getHeight() == cascader.columnsContainer.getPreferredSize().height + 2 * pad
+                    : "relayout 后弹层宽度应随列数撑开: got " + popup.getWidth() + "x" + popup.getHeight()
+                      + ", expect " + (expectW + 2 * pad) + "x"
+                      + (cascader.columnsContainer.getPreferredSize().height + 2 * pad);
+            assert cascader.columnsContainer.getWidth() == expectW
+                    : "新增列后列容器应铺满新宽度（不被旧 bounds 压缩）, got "
+                      + cascader.columnsContainer.getWidth();
             // Now column 1 should show 广东's children (广州, 深圳)
             // Click 广州 (find 2nd column's first row)
             Component row1 = findChildByName(popup, "AstCascader$CascaderRow", 2); // after column0's 2 rows
@@ -708,6 +729,10 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             c2.hideCascader();
             jf.dispose();
         }}); } catch (Throwable t) { err[0] = t; }
+        finally { // 断言失败也必须释放窗口，否则 AWT 非守护线程会撑住 JVM（表现为假挂起）
+            final JFrame f = scFrame[0];
+            if (f != null) try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { f.dispose(); } }); } catch (Throwable ignored) { }
+        }
         if (err[0] != null) throw new RuntimeException(err[0]);
         // FormValueProvider 取值契约
         AstCascader cc2 = new AstCascader(java.util.Arrays.asList(new AstCascader.Option("x")), 1);

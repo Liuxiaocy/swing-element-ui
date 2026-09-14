@@ -80,6 +80,11 @@ public class AnimatedPopup extends JComponent {
     /** 阴影外扩量（四边）。 */
     private static final int SHADOW_PAD = PopupShadow.pad();
 
+    /** 最近一次 show 的定位规格：坐标模式记 {@link #anchorX}/{@link #anchorY}，方向模式记 {@link #anchorDir}。 */
+    private boolean anchorByDirection;
+    private int anchorX, anchorY;
+    private Direction anchorDir;
+
     /**
      * 阴影四边外扩像素（弹层窗口尺寸需比内容大 2×此值）。
      * <p>
@@ -268,6 +273,9 @@ public class AnimatedPopup extends JComponent {
      */
     public void show(Component invoker, int x, int y) {
         this.invoker = invoker;
+        anchorByDirection = false;
+        anchorX = x;
+        anchorY = y;
         hidePopup();
         Window w = SwingUtilities.getWindowAncestor(invoker);
         if (!(w instanceof RootPaneContainer)) return;
@@ -280,6 +288,82 @@ public class AnimatedPopup extends JComponent {
         ensureDismissListenerRegistered();
         installContextWatchers();
         beginOpen(null);
+    }
+
+    /**
+     * 内容尺寸变化后按原锚点重新定界（重算首选尺寸 + 重新定位，不重播入场动画）。
+     * <p>
+     * 为什么需要：{@link #show} 只在展示那一刻把 {@code getPreferredSize()} 固化成窗口 bounds
+     * （弹层是分层窗格里的绝对定位组件，不参与上层布局），之后调用方（如级联选择器新增一列）
+     * 即使改了内容首选尺寸，窗口 bounds 也不会变，新增内容被压缩/截断。
+     * <p>
+     * 语义边界：
+     * <ul>
+     *   <li>锚点沿用最近一次 show 的规格 —— 坐标模式用 (x, y) 做宿主→分层窗格的相对换算
+     *       （宿主是否在屏上不影响）；方向模式用原方向重跑 {@link PopupPositioner}
+     *       （屏幕边界约束随之重算），宿主已不可见时无法取屏幕坐标，直接忽略本次重排；</li>
+     *   <li>不碰开/关动画：不在快照模式（动画已结束）时只做布局与重绘；在动画进行中
+     *       （快照驱动）时按新尺寸重焙快照，并把快照缩放原点更新为新方向，避免用旧尺寸的
+     *       画面被拉伸；</li>
+     *   <li>未展示（{@link #getParent()} 为 null）或已不在原分层窗格时静默返回。</li>
+     * </ul>
+     *
+     * @see #show(Component, int, int)
+     * @see #show(Component, Direction)
+     */
+    public void relayout() {
+        if (invoker == null || getParent() == null) return;
+        Window w = SwingUtilities.getWindowAncestor(invoker);
+        if (!(w instanceof RootPaneContainer)) return;
+        JLayeredPane lp = ((RootPaneContainer) w).getLayeredPane();
+        if (lp != getParent()) return; // 已不在原分层窗格：坐标基准不再成立，宁可不重排
+        // 快照动画期间 content 被临时置为不可见，而 Swing 的首选尺寸计算与布局（BorderLayout）
+        // 都会跳过不可见子组件 —— 不临时恢复可见，测量只会得到 2×SHADOW_PAD 的空壳（曾把动画中
+        // 的级联弹层缩成 16x16），布局也不会把 content 铺到新 bounds。整个重排区间保持可见，
+        // 结束再还原隐藏；期间在 EDT 上同步执行，无中间重绘，动画画的是快照而非 content，视觉不受影响。
+        boolean snapshotHidesContent = snapshot != null && !content.isVisible();
+        if (snapshotHidesContent) content.setVisible(true);
+        Dimension size = getPreferredSize();
+        Point p;
+        if (anchorByDirection) {
+            if (!invoker.isShowing()) return; // 方向模式要取屏幕坐标，宿主不可见时无从计算
+            PopupPositioner pp = new PopupPositioner(size, screenBounds());
+            Rectangle inv = new Rectangle(invoker.getLocationOnScreen(), invoker.getSize());
+            PopupPositioner.Result r = pp.calc(inv, anchorDir);
+            p = new Point(r.location);
+            SwingUtilities.convertPointFromScreen(p, lp);
+            if (snapshot != null) { // 动画进行中：缩放原点跟随实际方向
+                float[] o = originFor(r.actualDirection);
+                originX = o[0];
+                originY = o[1];
+            }
+        } else {
+            // 坐标模式只用到宿主-分层窗格的相对换算，宿主是否在屏上不影响结果
+            p = SwingUtilities.convertPoint(invoker, anchorX, anchorY, lp);
+        }
+        Rectangle old = getBounds();
+        setBounds(p.x - SHADOW_PAD, p.y - SHADOW_PAD, size.width, size.height);
+        if (snapshot != null) {
+            // 快照必须烘满脸不透明度背景（content 背景按当时 alpha 绘制），否则 paintComponent
+            // 的合成会再乘一次 alpha 导致弹层发灰；烘完恢复当前进度，动画视觉不中断。
+            // （content 在方法开头已临时恢复可见，validate 才能把它布局到新 bounds。）
+            float keep = alpha;
+            alpha = 1f;
+            validate();
+            captureSnapshot();
+            alpha = keep;
+        } else {
+            validate();
+        }
+        if (snapshotHidesContent) content.setVisible(false); // 还原快照模式的隐藏态
+        Rectangle dirty = old.union(getBounds());
+        lp.repaint(dirty.x, dirty.y, dirty.width, dirty.height);
+    }
+
+    /** 默认屏幕设备可视边界（位置计算用）。 */
+    private static Rectangle screenBounds() {
+        return GraphicsEnvironment.getLocalGraphicsEnvironment()
+                .getDefaultScreenDevice().getDefaultConfiguration().getBounds();
     }
 
     /** 立即关闭弹层：停止所有动画和定时器，从父容器移除，卸载上下文监听。 */
@@ -399,11 +483,12 @@ public class AnimatedPopup extends JComponent {
      */
     public void show(Component invoker, Direction dir) {
         this.invoker = invoker;
+        anchorByDirection = true;
+        anchorDir = dir;
         hidePopup();
         Window w = SwingUtilities.getWindowAncestor(invoker);
         if (!(w instanceof RootPaneContainer)) return;
-        PopupPositioner pp = new PopupPositioner(getPreferredSize(),
-                GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice().getDefaultConfiguration().getBounds());
+        PopupPositioner pp = new PopupPositioner(getPreferredSize(), screenBounds());
         Rectangle inv = new Rectangle(invoker.getLocationOnScreen(), invoker.getSize());
         PopupPositioner.Result r = pp.calc(inv, dir);
         JLayeredPane lp = ((RootPaneContainer) w).getLayeredPane();
@@ -467,7 +552,9 @@ public class AnimatedPopup extends JComponent {
     }
 
     /**
-     * 自检：验证弹层在宿主移动、viewport 滚动、窗口缩放时自动关闭，且监听器无泄漏。
+     * 自检：验证弹层在宿主移动、viewport 滚动、窗口缩放时自动关闭，且监听器无泄漏；
+     * 另覆盖 {@link #relayout()} 的两种锚点模式（bounds 跟随首选尺寸、位置不漂移、
+     * 不重播入场动画、幂等、未展示时空操作）。
      * 仅在 -ea 开启时生效。
      */
     static void selfCheck() {
@@ -582,6 +669,90 @@ public class AnimatedPopup extends JComponent {
             org.swelement.core.AnimationClock.getInstance().tickAll();
             assert p.snapshot == null : "关动画结束后快照应置 null";
             assert p.getParent() == null : "关动画结束后应从父容器移除";
+        }});
+        // Phase 9: relayout —— 坐标模式：内容变大后按原 show 锚点重定界
+        //          （bounds 随首选尺寸更新、位置不变、不重播入场动画）
+        onEDT(new Runnable() { public void run() {
+            AnimatedPopup p = popupHolder[0];
+            JButton invoker = invokerHolder[0];
+            p.show(invoker, 0, invoker.getHeight());
+            try { Thread.sleep(450); } catch (InterruptedException ignored) { }
+            org.swelement.core.AnimationClock.getInstance().tickAll();
+            assert p.snapshot == null && p.getContent().isVisible()
+                    : "relayout 断言前提：入场动画已结束（快照置 null、内容可见）";
+            Rectangle before = new Rectangle(p.getBounds());
+
+            JLabel wide = new JLabel("内容变宽变高");
+            wide.setPreferredSize(new Dimension(300, 160));
+            p.getContent().removeAll();
+            p.getContent().add(wide);
+            p.relayout();
+
+            Rectangle after = new Rectangle(p.getBounds());
+            assert p.getContent().getPreferredSize().equals(new Dimension(300, 160))
+                    : "内容首选尺寸应已更新, got " + p.getContent().getPreferredSize();
+            assert after.width == 300 + 2 * SHADOW_PAD && after.height == 160 + 2 * SHADOW_PAD
+                    : "relayout 后 bounds 未跟随首选尺寸: " + after + " (旧 " + before + ")";
+            assert after.x == before.x && after.y == before.y
+                    : "坐标模式的锚点不得漂移: before=" + before + " after=" + after;
+            assert p.snapshot == null && p.getContent().isVisible()
+                    : "relayout 不得重播入场动画（不应重新进入快照模式）";
+            // 幂等：再调一次不应继续变化
+            p.relayout();
+            assert p.getBounds().width == after.width && p.getBounds().height == after.height
+                    : "relayout 应幂等, got " + p.getBounds();
+        }});
+
+        // Phase 10: relayout —— 方向模式：与"用同样内容重新 show 一次"的结果逐点等价。
+        // 方向定位要取宿主屏幕坐标，故单起一个可见窗口（前序窗口已在 Phase 7 释放）。
+        onEDT(new Runnable() { public void run() {
+            JFrame jf = new JFrame("AnimatedPopup relayout-direction");
+            JButton inv = new JButton("dir-invoker");
+            JPanel holder = new JPanel(null);
+            holder.setPreferredSize(new Dimension(300, 300));
+            inv.setBounds(40, 40, 120, 30);
+            holder.add(inv);
+            jf.add(holder);
+            jf.pack();
+            jf.setVisible(true);
+
+            AnimatedPopup p = popupHolder[0];
+            JLabel small = new JLabel("小内容");
+            small.setPreferredSize(new Dimension(200, 60));
+            p.getContent().removeAll();
+            p.getContent().add(small);
+            p.show(inv, AnimatedPopup.Direction.BELOW);
+            try { Thread.sleep(450); } catch (InterruptedException ignored) { }
+            org.swelement.core.AnimationClock.getInstance().tickAll();
+            assert p.snapshot == null : "方向模式：入场动画应已结束";
+
+            JLabel bigger = new JLabel("放大后的内容");
+            bigger.setPreferredSize(new Dimension(360, 200));
+            p.getContent().removeAll();
+            p.getContent().add(bigger);
+            p.relayout();
+            Rectangle got = new Rectangle(p.getBounds());
+            assert got.width == 360 + 2 * SHADOW_PAD && got.height == 200 + 2 * SHADOW_PAD
+                    : "方向模式 relayout 后 bounds 未跟随首选尺寸: " + got;
+            assert p.snapshot == null && p.getContent().isVisible()
+                    : "方向模式 relayout 不得重播入场动画";
+
+            AnimatedPopup ref = new AnimatedPopup();
+            JLabel mirror = new JLabel(bigger.getText());
+            mirror.setPreferredSize(bigger.getPreferredSize());
+            ref.getContent().add(mirror);
+            ref.show(inv, AnimatedPopup.Direction.BELOW);
+            assert got.equals(ref.getBounds())
+                    : "方向模式 relayout 应等价于按新尺寸重新 show: got=" + got + " fresh=" + ref.getBounds();
+            ref.hideWithAnimation(new Runnable() { public void run() { } });
+
+            p.hideWithAnimation(new Runnable() { public void run() { } });
+            try { Thread.sleep(450); } catch (InterruptedException ignored) { }
+            org.swelement.core.AnimationClock.getInstance().tickAll();
+            // 未展示（已关闭）时 relayout 为空操作：不得把自己重新挂回分层窗格
+            p.relayout();
+            assert p.getParent() == null : "未展示的弹层 relayout 不应重新挂载";
+            jf.dispose();
         }});
         popupHolder[0] = null; // Phase 8 已自行清理
         System.out.println("AnimatedPopup self-check OK");
