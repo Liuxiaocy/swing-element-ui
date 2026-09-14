@@ -1,6 +1,7 @@
 package org.swelement.ui;
 
 import org.swelement.core.Easing;
+import org.swelement.core.ElementTheme;
 import org.swelement.core.theme.ThemeManager;
 import org.swelement.framework.AstAbstractComponent;
 
@@ -32,7 +33,9 @@ import java.util.List;
  * - 横向模式（MODE_HORIZONTAL）：标签平铺于顶部（HEADER_H=40px），指示器为底部 2px 横条。
  * - 竖向模式（MODE_VERTICAL）：标签列表于左侧（sidebarWidth 宽），指示器为左侧 2px 竖条。
  * - 支持键盘方向键：横向左右、竖向上下，clamp 不回绕。
- * - 对比度：未选中标签名 TEXT_PRIMARY on fillBlank 卡片底（主题 token，light=白/dark=#282828）。
+ * - 对比度：未选中标签名 TEXT_PRIMARY on fillBlank 卡片底（主题 token，light=白/dark=#282828）；
+ *   选中标签文字与指示器用 {@link #selectedInk()}——primary 沿"远离卡片底"方向推进到
+ *   ≥ 4.5:1 的主题派生色（原直用 primary 对卡片底 light 仅 2.78:1 / mac 4.02:1 / mac-dark 4.04:1）。
  */
 public class AstTabs extends AstAbstractComponent {
     /** 横向模式：标签水平排列于组件顶部。 */
@@ -357,7 +360,7 @@ public class AstTabs extends AstAbstractComponent {
         FontMetrics fm = g2.getFontMetrics();
         int[] xs = tabPositions();
         for (int i = 0; i < titles.size(); i++) {
-            g2.setColor(i == selected ? theme().getPrimary() : theme().getTextPrimary());
+            g2.setColor(i == selected ? selectedInk() : theme().getTextPrimary());
             assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstTabs unselected text on fillBlank");
             if (mode == MODE_VERTICAL) {
                 g2.drawString(titles.get(i), 12, i * ROW_H + (ROW_H - fm.getHeight()) / 2f + fm.getAscent());
@@ -376,13 +379,29 @@ public class AstTabs extends AstAbstractComponent {
             indHFrom = ROW_H;
             indHTo = ROW_H;
         }
-        g2.setColor(theme().getPrimary());
+        g2.setColor(selectedInk());
         if (mode == MODE_VERTICAL) {
             g2.fillRect(0, Math.round(indY), 2, Math.round(indH));
         } else {
             g2.fillRect(Math.round(indX), HEADER_H - 2, Math.round(indW), 2);
         }
         g2.dispose();
+    }
+
+    // ==================== 颜色派生（包私有：自检用同一公式断言，避免绘制与断言两套算法漂移）====================
+
+    /**
+     * 选中标签墨色（同时用于选中标签文字与指示器）：主色沿"远离卡片底"方向推进到
+     * ≥ 4.5:1 的主题派生色。
+     * <p>原实现直接用 {@code primary} 画选中标签与指示器，对卡片底（fillBlank）
+     * light 仅 2.78:1、mac 4.02:1、mac-dark 4.04:1 —— 文字全不达 AA（4.5），light 连
+     * 非文字元素的 3.0 都不到（dark 6.63:1 达标）。借
+     * {@link ElementTheme#ensureContrast(Color, Color, float)} 按对照面明暗自动定向：
+     * 浅色主题向黑加深、深色主题向白提亮，四主题派生后均 ≥ 4.5:1（指示器作为非文字
+     * 元素 ≥ 3.0:1 的下限被同一派生色覆盖）。</p>
+     */
+    Color selectedInk() {
+        return ElementTheme.ensureContrast(theme().getPrimary(), theme().getFillBlank(), 4.5f);
     }
 
     /** 获取 preferred size，竖向模式根据标签数量计算高度。 */
@@ -442,10 +461,16 @@ public class AstTabs extends AstAbstractComponent {
             AstTabs t = new AstTabs(new String[]{"A", "B"}, 0);
             t.setBounds(0, 0, 400, 240);
             t.setSelectedIndex(1);
+            t.anim.setProgress("indX", 1f); t.anim.setProgress("indW", 1f); // 指示器归位（自检不走时钟）
             java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(400, 240, java.awt.image.BufferedImage.TYPE_INT_ARGB);
             Graphics2D gg = img.createGraphics();
             gg.setColor(Color.WHITE); gg.fillRect(0, 0, 400, 240);
             try { t.paint(gg); } finally { gg.dispose(); }
+            // 指示器（非文字元素）对卡片底 ≥ 3.0:1：采样选中标签指示器条内一点实测。
+            // 进度置 1 后指示器位于 (xs[1]..+w, HEADER_H-2..HEADER_H)，采样 (xs[1]+4, HEADER_H-1)。
+            int indX1 = 24 + t.getFontMetrics(theme().getFontBase()).stringWidth("A");
+            Color ind = new Color(img.getRGB(indX1 + 4, HEADER_H - 1), true);
+            assertContrast(ind, theme().getFillBlank(), "AstTabs indicator on fillBlank (non-text)", 3.0f);
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
 
@@ -460,8 +485,6 @@ public class AstTabs extends AstAbstractComponent {
             ThemeManager.setCurrent("element-mac-dark");
             assertContrast(theme().getTextPrimary(), theme().getFillBlank(),
                     "AstTabs unselected text on fillBlank (mac-dark)");
-            // 注：选中标签 primary 色对 fillBlank 约 4.0:1，为亮/暗主题共有的存量问题，
-            // 与本缺陷（未选中标签不可见）无关，不在本批范围内断言。
             final Throwable[] derr = {null};
             final java.awt.image.BufferedImage[] dimgHolder = {null};
             try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
@@ -486,6 +509,51 @@ public class AstTabs extends AstAbstractComponent {
                     + " fillBlank=" + dfb.getRGB();
         } finally {
             ThemeManager.setCurrent(savedDarkTheme);
+        }
+
+        // --- 选中标签墨色/指示器：四主题对比度矩阵 ---
+        // 背景：选中标签文字与指示器曾直接用 primary —— 对卡片底（fillBlank）light 2.78:1 /
+        // mac 4.02:1 / mac-dark 4.04:1，文字全不达 AA 4.5（light 连非文字 3.0 都不到；dark
+        // 6.63:1 达标）。修复为 selectedInk() 主题派生后，逐主题断言派生色 ≥ 4.5:1，并采样
+        // 指示器像素印证"绘制确实使用了派生色"（文字与指示器同一派生色，4.5 覆盖非文字 3.0）。
+        String savedInkTheme = theme().getName();
+        try {
+            for (String themeName : new String[]{"element-light", "element-dark",
+                    "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(themeName);
+                Color ink = selectedInk();
+                assertContrast(ink, theme().getFillBlank(),
+                        "AstTabs selectedInk on fillBlank [" + themeName + "]", 4.5f);
+                final String fName = themeName;
+                final java.awt.image.BufferedImage[] iimgHolder = {null};
+                final Throwable[] ierr = {null};
+                try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    AstTabs it = new AstTabs(new String[]{"A", "B"}, 0);
+                    it.setBounds(0, 0, 400, 240);
+                    it.setSelectedIndex(1);
+                    it.anim.setProgress("indX", 1f); it.anim.setProgress("indW", 1f);
+                    java.awt.image.BufferedImage iimg = new java.awt.image.BufferedImage(
+                            400, 240, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D igg = iimg.createGraphics();
+                    try { it.paint(igg); } finally { igg.dispose(); }
+                    iimgHolder[0] = iimg;
+                }}); } catch (Throwable x) { ierr[0] = x; }
+                if (ierr[0] != null) throw new RuntimeException(ierr[0]);
+                // 指示器（选中标签 1）起点 = xs[1] = 24 + width("A")，条内采样
+                int sx = 24 + getFontMetrics(theme().getFontBase()).stringWidth("A") + 4;
+                Color sampled = new Color(iimgHolder[0].getRGB(sx, HEADER_H - 1), true);
+                int dSample = Math.abs(sampled.getRed() - ink.getRed())
+                        + Math.abs(sampled.getGreen() - ink.getGreen())
+                        + Math.abs(sampled.getBlue() - ink.getBlue());
+                assert dSample <= 6 : "[" + fName + "] 指示器应使用派生墨色, expect "
+                        + ink + " got " + sampled;
+                assertContrast(sampled, theme().getFillBlank(),
+                        "AstTabs indicator pixel on fillBlank [" + fName + "]", 4.5f);
+            }
+        } finally {
+            if (!theme().getName().equals(savedInkTheme)) {
+                ThemeManager.setCurrent(savedInkTheme);
+            }
         }
 
         // --- 竖向模式（与 AstMenu 同一 setMode 形状）---
