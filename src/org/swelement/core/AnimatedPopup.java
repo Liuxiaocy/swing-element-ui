@@ -170,6 +170,10 @@ public class AnimatedPopup extends JComponent {
             alpha = v;
             repaint();
         });
+        // 快照期点击命中透传的前提：壳必须接收鼠标事件。覆写 processMouseEvent 本身不会
+        // 启用事件分发——没有监听器且不 enableEvents 时 newEventsOnly=false，
+        // LightweightDispatcher 派发给壳的鼠标事件在进入 processEvent 之前就被丢弃。
+        enableEvents(AWTEvent.MOUSE_EVENT_MASK);
         Toolkit.getDefaultToolkit().addAWTEventListener(awtDismissListener, AWTEvent.MOUSE_EVENT_MASK);
     }
 
@@ -211,6 +215,75 @@ public class AnimatedPopup extends JComponent {
         if (snapshot != null) { snapshot.flush(); snapshot = null; }
         content.setVisible(true);
         repaint();
+    }
+
+    /**
+     * 是否处于快照动画期（开/关动画进行中，content 被临时隐藏）。
+     * <p>
+     * 运行时是点击命中透传的开关条件；公开供弹层组件自检断言快照窗口。
+     *
+     * @return true 表示快照动画仍在进行
+     */
+    public boolean isSnapshotAnimating() { return snapshot != null && !content.isVisible(); }
+
+    /**
+     * 快照动画期间点击命中透传。
+     * <p>
+     * 开/关快照动画期间 {@code content} 被临时隐藏（{@link #beginOpen}/{@link #hideWithAnimation}），
+     * 而 Swing 命中测试（{@code SwingUtilities.getDeepestComponentAt} / LightweightDispatcher）
+     * 跳过不可见组件——弹层范围内的 PRESSED/RELEASED/CLICKED 全部派发给最深层"可见"组件，
+     * 即弹层壳自身；content 子树里的日期格/菜单项/列表项收不到任何事件，首击被吞
+     * （AstDatePicker 区间模式"点 2-3 次才选中"的剩余一半根因）。
+     * <p>
+     * 这里把壳收到的点击按坐标透传给 content 子树中"假如 content 可见"的最深组件：
+     * 只有 content 本身豁免可见性检查（快照期唯一被隐藏的就是它），其子孙按真实可见性参与命中；
+     * 事件坐标经 {@link SwingUtilities#convertMouseEvent} 换算后直达目标，与正常派发路径完全同构。
+     * <p>
+     * 无重入/递归风险：{@code dispatchEvent} 直达目标组件，不经 Toolkit 级 AWTEventListener
+     * （外部点击判定不会重复处理），事件也不会冒泡回弹层壳再次进入本方法。
+     */
+    @Override
+    protected void processMouseEvent(MouseEvent e) {
+        if (isSnapshotAnimating()) forwardSnapshotClick(e);
+        super.processMouseEvent(e);
+    }
+
+    /**
+     * 快照期点击转发：仅转发 PRESSED/RELEASED/CLICKED（与正常派发序列一致——同目标
+     * press/release 后系统会合成 CLICKED，三个都转发才对齐语义且不会双触发）；
+     * 落在阴影壳上（content 区域之外）的事件不转发。
+     */
+    private void forwardSnapshotClick(MouseEvent e) {
+        int id = e.getID();
+        if (id != MouseEvent.MOUSE_PRESSED && id != MouseEvent.MOUSE_RELEASED
+                && id != MouseEvent.MOUSE_CLICKED) return;
+        int x = e.getX() - content.getX(), y = e.getY() - content.getY();
+        if (x < 0 || y < 0 || x >= content.getWidth() || y >= content.getHeight()) return;
+        Component target = deepestVisibleEquivalent(content, x, y);
+        if (target == null) return;
+        target.dispatchEvent(SwingUtilities.convertMouseEvent(this, e, target));
+    }
+
+    /**
+     * 在 comp 子树内按"comp 可见"的假设找最深命中组件，comp 的子孙按真实可见性参与命中。
+     * <p>
+     * 遍历顺序（前向、首个 contains 即下钻）镜像 {@code SwingUtilities.getDeepestComponentAt}，
+     * 仅去掉对 comp 自身的可见性检查——快照期唯一被隐藏的就是 content，其子孙的真实
+     * 可见性保持原样，普通命中语义仍然成立（本来就隐藏的悬浮层不会被误命中）。
+     */
+    private static Component deepestVisibleEquivalent(Component comp, int x, int y) {
+        if (!comp.contains(x, y)) return null;
+        if (comp instanceof Container) {
+            Component[] children = ((Container) comp).getComponents();
+            for (int i = 0; i < children.length; i++) {
+                Component child = children[i];
+                if (child == null || !child.isVisible()) continue;
+                Point loc = child.getLocation();
+                Component hit = deepestVisibleEquivalent(child, x - loc.x, y - loc.y);
+                if (hit != null) return hit;
+            }
+        }
+        return comp;
     }
 
     /** 开动画启动：布局 → 截快照 → 内容不可见 → 纯合成淡入（原点朝宿主）。 */
@@ -811,6 +884,62 @@ public class AnimatedPopup extends JComponent {
             assert p.getParent() == null : "弹层外按下应正常关闭弹层";
             assert dismissed[0] : "弹层外按下应触发 dismiss 回调";
             jf.dispose();
+        }});
+
+        // Phase 12: 快照期点击命中透传——开/关动画期间 content 被临时隐藏，Swing 命中测试
+        //          跳过不可见组件，事件全部派发给最深层"可见"组件=弹层壳本身，content 子树
+        //          （日期格/菜单项/列表项）收不到任何事件，首击被吞。壳上收到的
+        //          PRESSED/RELEASED/CLICKED 必须按坐标透传给 content 子树中
+        //          "假如 content 可见"的最深组件（关闭动画期间同样透传）。
+        onEDT(new Runnable() { public void run() {
+            final JFrame jf = new JFrame("AnimatedPopup passthrough");
+            // 断言失败也要释放窗口，否则 AWT 线程挂住 JVM，失败信息看不到
+            try {
+                JPanel holder = new JPanel(null);
+                holder.setPreferredSize(new Dimension(400, 300));
+                JButton inv = new JButton("pass-invoker");
+                inv.setBounds(10, 10, 100, 30);
+                holder.add(inv);
+                jf.add(holder);
+                jf.pack();
+                jf.setVisible(true);
+
+                AnimatedPopup p = popupHolder[0];
+                p.getContent().removeAll();
+                final int[] fired = {0};
+                JButton btn = new JButton("click-me");
+                btn.addActionListener(new java.awt.event.ActionListener() {
+                    public void actionPerformed(java.awt.event.ActionEvent e) { fired[0]++; }
+                });
+                p.getContent().add(btn);
+                p.show(inv, 10, inv.getHeight());
+                assert p.snapshot != null && !p.getContent().isVisible() : "前提：show 后仍在开动画快照期";
+                // 模拟 LightweightDispatcher：快照期最深层可见组件是弹层壳，事件直接派发给壳；
+                // 按钮中心坐标经纯几何换算到弹层坐标系
+                Point at = SwingUtilities.convertPoint(btn, btn.getWidth() / 2, btn.getHeight() / 2, p);
+                // at 已是弹层坐标系（getBounds() 是父容器坐标系，不能直接 contains）
+                assert at.x >= 0 && at.y >= 0 && at.x < p.getWidth() && at.y < p.getHeight() : "前提：采样点应在弹层内";
+                long when = System.currentTimeMillis();
+                p.dispatchEvent(new MouseEvent(p, MouseEvent.MOUSE_PRESSED, when, 0, at.x, at.y, 1, false, MouseEvent.BUTTON1));
+                p.dispatchEvent(new MouseEvent(p, MouseEvent.MOUSE_RELEASED, when, 0, at.x, at.y, 1, false, MouseEvent.BUTTON1));
+                p.dispatchEvent(new MouseEvent(p, MouseEvent.MOUSE_CLICKED, when, 0, at.x, at.y, 1, false, MouseEvent.BUTTON1));
+                assert fired[0] == 1 : "开动画快照期点击必须透传到弹层内按钮且只触发一次, got " + fired[0];
+                // 关闭动画期间同样透传
+                p.hideWithAnimation(new Runnable() { public void run() { } });
+                assert p.snapshot != null && !p.getContent().isVisible() : "前提：关闭动画进行中";
+                p.dispatchEvent(new MouseEvent(p, MouseEvent.MOUSE_PRESSED, when, 0, at.x, at.y, 1, false, MouseEvent.BUTTON1));
+                p.dispatchEvent(new MouseEvent(p, MouseEvent.MOUSE_RELEASED, when, 0, at.x, at.y, 1, false, MouseEvent.BUTTON1));
+                p.dispatchEvent(new MouseEvent(p, MouseEvent.MOUSE_CLICKED, when, 0, at.x, at.y, 1, false, MouseEvent.BUTTON1));
+                assert fired[0] == 2 : "关动画快照期点击同样必须透传, got " + fired[0];
+                // 收尾：让关动画走完（快照置 null、从父容器移除），不留悬挂动画
+                try { Thread.sleep(450); } catch (InterruptedException ignored) { }
+                org.swelement.core.AnimationClock.getInstance().tickAll();
+                assert p.getParent() == null : "关动画结束后应从父容器移除";
+            } finally {
+                AnimatedPopup p = popupHolder[0];
+                if (p != null) { p.openAnim.stop(); p.closeAnim.stop(); }
+                jf.dispose();
+            }
         }});
         popupHolder[0] = null; // Phase 8 已自行清理
         System.out.println("AnimatedPopup self-check OK");

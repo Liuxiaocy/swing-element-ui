@@ -220,4 +220,4 @@ ElementTheme.assertContrast(disabledFg, disabledBg, "Xxx disabled");
 - 文本空间不足时用省略号截断 + tooltip 提供完整内容，禁止硬裁剪半个字；
 - 文本与可点击附件（关闭 ×/箭头）之间必须有几何契约（预留边距，selfCheck 断言无交叠）；
 - 组件首选高度必须容纳全部内容行（含 descender），面板分区高度计算含 padding；
-- 点击命中区与绘制区必须一致；弹层快照动画期间点击不得被误关（已落地：几何判定豁免）。已知待修：快照期点击仍被吞（内容不可见无法命中），后续在核心侧做命中透传。
+- 点击命中区与绘制区必须一致；弹层快照动画期间点击不得被误关（已落地：几何判定豁免），也不得被吞（已落地：AnimatedPopup 在壳上把快照期的 PRESSED/RELEASED/CLICKED 按坐标透传给 content 子树中"假如 content 可见"的最深组件，开/关动画均覆盖，selfCheck 断言快照期点击一次命中）。

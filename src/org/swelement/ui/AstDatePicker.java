@@ -1069,6 +1069,47 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         }
         if (err3[0] != null) throw new RuntimeException(err3[0]);
 
+        // ===== 区间弹层快照期点击透传：开动画快照期间（content 不可见）点日期格必须一次选中 =====
+        // 此前「误关」已由 AnimatedPopup 外部点击几何判定修复，本断言锚定剩余一半根因：
+        // Swing 命中测试跳过不可见组件，点击事件全部落在弹层壳上，CalendarPanel 收不到
+        // mouseClicked —— 弹层壳必须把 PRESSED/RELEASED/CLICKED 透传回 content 子树。
+        final Throwable[] err5 = {null};
+        final JFrame[] holder5 = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    JFrame jf = new JFrame("DatePicker Passthrough SC"); holder5[0] = jf; jf.setSize(900, 600); jf.setVisible(true);
+                    AstDatePicker pt = new AstDatePicker();
+                    pt.setRangeMode(true);
+                    JPanel cpt = (JPanel) jf.getContentPane(); cpt.setLayout(new FlowLayout());
+                    cpt.add(pt);
+                    jf.validate();
+                    pt.showDatePicker();
+                    AnimatedPopup popup5 = pt.popup;
+                    assert popup5.isSnapshotAnimating()
+                            : "前提：show 后仍在开动画快照期";
+                    // 左面板固定显示 2026-08，格中心 (134,148) = 2026-08-12（与单值 handleClick 断言同格）
+                    pt.leftPanel.viewMonth = LocalDate.of(2026, 8, 1);
+                    Point at = javax.swing.SwingUtilities.convertPoint(pt.leftPanel, 134, 148, popup5);
+                    long when = System.currentTimeMillis();
+                    // 模拟 LightweightDispatcher：快照期最深层可见组件是弹层壳，事件派发给壳
+                    popup5.dispatchEvent(new java.awt.event.MouseEvent(popup5, java.awt.event.MouseEvent.MOUSE_PRESSED, when, 0, at.x, at.y, 1, false));
+                    popup5.dispatchEvent(new java.awt.event.MouseEvent(popup5, java.awt.event.MouseEvent.MOUSE_RELEASED, when, 0, at.x, at.y, 1, false));
+                    popup5.dispatchEvent(new java.awt.event.MouseEvent(popup5, java.awt.event.MouseEvent.MOUSE_CLICKED, when, 0, at.x, at.y, 1, false));
+                    assert pt.startSelected && LocalDate.of(2026, 8, 12).equals(pt.getStartDate())
+                            : "快照期点击日期格必须直接选中（首击不吞）, start=" + pt.getStartDate();
+                    assert popup5.getParent() != null : "区间模式首击只设 start，弹层应保持打开";
+                    pt.hideDatePicker();
+                } catch (Throwable t) { err5[0] = t; }
+            }});
+        } catch (Throwable t2) { err5[0] = t2; }
+        finally {
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                if (holder5[0] != null) { holder5[0].dispose(); holder5[0] = null; }
+            }}); } catch (Throwable ignored) {}
+        }
+        if (err5[0] != null) throw new RuntimeException(err5[0]);
+
         // ===== 区间显示：分隔符用「至」+ 两侧留白；表单值仍用 ASCII "~" =====
         AstDatePicker sdp = new AstDatePicker();
         sdp.setRangeMode(true);
