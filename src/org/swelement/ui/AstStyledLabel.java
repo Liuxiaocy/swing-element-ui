@@ -463,6 +463,12 @@ public class AstStyledLabel extends AstDisplayComponent {
         BufferedImage lb = snap(longLabel);
         assert lb.getWidth() == 50 && lb.getHeight() == singleH : "窄容器内不折行（高度不变）";
 
+        // ---- 组⑤b：内容完整可见（首选高必须容得下 ascent + descent + 上下内边距）----
+        AstStyledLabel padCheck = new AstStyledLabel("Ay");
+        FontMetrics pfm = padCheck.getFontMetrics(padCheck.getBaseFont());
+        assert padCheck.getPreferredSize().height >= PAD_Y * 2 + pfm.getAscent() + pfm.getDescent()
+                : "首选高必须容得下完整字形与上下内边距, got " + padCheck.getPreferredSize().height;
+
         // ---- 组⑥：对比度（默认主题）----
         Color bgc = theme().getFillBlank();
         assertContrast(theme().getTextRegular(), bgc, "AstStyledLabel default-text");

@@ -55,6 +55,23 @@ public class AstStyledLabelDemo {
     private static void start() {
         JFrame f = new JFrame("AstStyledLabel Demo — 富文本标签");
         f.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        f.setContentPane(buildContent());
+        // 内容完整可见：此前写死 setSize(680, 320)，而内容首选高 ~288px 高于窗口可用高，
+        // GridBagLayout 会把每行面板压到首选高以下（实测 37px→26px），行内 FlowLayout 垂直居中
+        // 的富文本标签上下被裁、与相邻行交叠 —— 窗口手动拉高后才恢复。
+        // pack() 按内容首选尺寸开窗并设为最小尺寸，任何字体/DPI 环境下都不压缩行高。
+        f.pack();
+        f.setMinimumSize(f.getSize());
+        f.setLocationRelativeTo(null);
+        f.setVisible(true);
+    }
+
+    /**
+     * 构建 demo 内容面板。GUI 展示与自检共用同一构建路径，保证自检测到的就是用户看到的。
+     *
+     * @return demo 根面板（GridBagLayout，每行一条用例）
+     */
+    static JPanel buildContent() {
 
         // 用例 1：搜索命中高亮（bold + 反白背景段）
         ThemedStyledLabel search = new ThemedStyledLabel("大小写敏感匹配") {
@@ -108,10 +125,7 @@ public class AstStyledLabelDemo {
         hint.setForeground(new Color(0x606266));
         gc.gridy = 5; root.add(hint, gc);
 
-        f.setContentPane(root);
-        f.setSize(680, 320);
-        f.setLocationRelativeTo(null);
-        f.setVisible(true);
+        return root;
     }
 
     private static JPanel row(String title, JComponent comp) {
@@ -267,6 +281,34 @@ public class AstStyledLabelDemo {
                             }
                         }
                         assert saved.equals(ThemeManager.getCurrent().getName()) : "主题现场应恢复";
+
+                        // ---- ⑤ 回归（2026-09-13）：每行必须拿到至少首选高（内容完整可见）----
+                        // 成因：旧 demo 写死 setSize(680, 320)，内容首选高 ~288px 高于窗口可用高，
+                        // GridBagLayout 把每行面板从 37px 压到 26px，行内 FlowLayout 垂直居中的
+                        // 富文本标签上下被裁、与相邻行交叠 —— 窗口手动拉高后才恢复正常。
+                        // 修复：start() 用 pack()。此处沿 buildContent 同一构建路径守卫。
+                        JFrame vf = new JFrame("AstStyledLabelDemo SC pack");
+                        JPanel contentRoot = buildContent();
+                        vf.setContentPane(contentRoot);
+                        vf.pack();
+                        vf.setVisible(true);
+                        for (int i = 0; i < contentRoot.getComponentCount(); i++) {
+                            Component rowComp = contentRoot.getComponent(i);
+                            assert rowComp.getHeight() >= rowComp.getPreferredSize().height
+                                    : "demo 第 " + i + " 行被压缩: 实际 " + rowComp.getHeight()
+                                      + " < 首选 " + rowComp.getPreferredSize().height;
+                            if (rowComp instanceof Container) {
+                                for (Component child : ((Container) rowComp).getComponents()) {
+                                    if (child instanceof AstStyledLabel) {
+                                        int prefH = child.getPreferredSize().height;
+                                        assert child.getHeight() >= prefH
+                                                : "富文本标签被压缩（文字将被裁）: 实际 " + child.getHeight()
+                                                  + " < 首选 " + prefH;
+                                    }
+                                }
+                            }
+                        }
+                        vf.dispose();
                     } catch (Throwable t) { err[0] = t; }
                 }
             });
