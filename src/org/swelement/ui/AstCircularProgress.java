@@ -20,6 +20,11 @@ import java.awt.image.BufferedImage;
  *       循环旋转一段固定弧（共享 AnimationClock 驱动，回调在 EDT）</li>
  * </ul>
  * <p>
+ * <b>旋转不自停</b>：{@code goLoop} 是无限循环，组件不会自行停止，停止一律走组件 API
+ * （{@link #setIndeterminate(boolean)} 关）。全局动画禁用时（{@code Animator.setAnimationsEnabled(false)}
+ * 或系统属性 {@code swelement.animation=false}）循环只落静态首帧（相位 0）、不进入共享时钟，
+ * 同样不会自停，仍须经组件 API 收口。</p>
+ * <p>
  * 颜色全部取主题 token：弧段 {@code theme().getPrimary()}，轨道
  * {@code theme().getBorderLight()}；环无圆角概念，isMacStyle 无需特判。
  * 非文字图形（环弧），不做 WCAG 4.5:1 文字对比度断言（规范豁免，同 AstLoading 指示器）。

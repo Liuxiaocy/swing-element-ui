@@ -117,13 +117,30 @@ public class AstFloatFieldDemo {
     // ===================== 自检 =====================
 
     /**
-     * 程序化驱动并逐条断言（公开 API + 离屏像素）：
-     * ① 文本 / 占位 / 图标 API 往返；② 错误态（首选高度 +16、getError、红描边 + 底部红字
+     * 程序化驱动并逐条断言（公开 API + 离屏像素）。
+     * <p>全部 Swing 操作在 EDT 上执行（{@link SwingUtilities#invokeAndWait}）；
+     * ③ 的浮动动画以全局动画开关直落终值，无需等待时钟。</p>
+     * <p>断言项：① 文本 / 占位 / 图标 API 往返；② 错误态（首选高度 +16、getError、红描边 + 底部红字
      * 像素、clearError 复原）；③ setText 后 label 浮起（顶部 label 行 y∈[3,10] 出现深色
      * 文字像素），setText("") 后回落（该带内无像素）；④ 离屏绘制不抛异常
-     * （默认主题 + element-mac 分支）。
+     * （默认主题 + element-mac 分支）。</p>
      */
     static void selfCheck() {
+        // Swing 单线程模型：组件创建/属性读写/离屏绘制/主题切换全部收在 EDT 上执行
+        // （原先在 main 线程直接操作 Swing，属线程不安全用法）。
+        // 动画用全局开关直落终值替代"等 150ms 落定"，断言确定性且无需阻塞 EDT。
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() {
+                public void run() { selfCheckOnEdt(); }
+            });
+        } catch (Exception e) {
+            throw new RuntimeException("AstFloatFieldDemo selfCheck 调度到 EDT 失败", e);
+        }
+        System.out.println("AstFloatFieldDemo self-check OK");
+    }
+
+    /** 自检主体，必须在 EDT 上执行。 */
+    private static void selfCheckOnEdt() {
         // ---- ① API 往返 ----
         AstFloatField f = new AstFloatField("用户名");
         assert "用户名".equals(f.getPlaceholder()) : "getPlaceholder 应回读";
@@ -151,20 +168,23 @@ public class AstFloatFieldDemo {
         f.clearError();
         assert f.getError() == null && f.getPreferredSize().height == 44 : "clearError 应复原高度与错误文字";
 
-        // ---- ③ setText 后 label 浮起（动画 150ms，等落定后像素断言）----
+        // ---- ③ setText 后 label 浮起（禁用全局动画 → goTo 直落终值，像素断言无需等时钟）----
         f.setSize(240, 44);
-        // 空且未聚焦：label 居中占位，顶部带 y∈[3,10] 不应有 label 文字像素
-        sleep(350); // 等此前 setText/clearError 触发的浮动动画落定
-        BufferedImage idle = snap(f);
-        assert !hasDarkPixelInBand(idle, 3, 10) : "空且未聚焦时顶部带不应有 label 像素（居中占位）";
-        f.setText("abc"); // 有内容 → label 保持浮起
-        sleep(350);
-        BufferedImage floated = snap(f);
-        assert hasDarkPixelInBand(floated, 3, 10) : "setText 后 label 应浮起（顶部带 y∈[3,10] 应有文字像素）";
-        f.setText(""); // 清空（未聚焦）→ 回落
-        sleep(350);
-        BufferedImage collapsed = snap(f);
-        assert !hasDarkPixelInBand(collapsed, 3, 10) : "清空且未聚焦后 label 应回落居中";
+        boolean prevAnim = org.swelement.core.Animator.isAnimationsEnabled();
+        org.swelement.core.Animator.setAnimationsEnabled(false);
+        try {
+            // 空且未聚焦：label 居中占位，顶部带 y∈[3,10] 不应有 label 文字像素
+            BufferedImage idle = snap(f);
+            assert !hasDarkPixelInBand(idle, 3, 10) : "空且未聚焦时顶部带不应有 label 像素（居中占位）";
+            f.setText("abc"); // 有内容 → label 保持浮起
+            BufferedImage floated = snap(f);
+            assert hasDarkPixelInBand(floated, 3, 10) : "setText 后 label 应浮起（顶部带 y∈[3,10] 应有文字像素）";
+            f.setText(""); // 清空（未聚焦）→ 回落
+            BufferedImage collapsed = snap(f);
+            assert !hasDarkPixelInBand(collapsed, 3, 10) : "清空且未聚焦后 label 应回落居中";
+        } finally {
+            org.swelement.core.Animator.setAnimationsEnabled(prevAnim);
+        }
 
         // ---- ④ 离屏绘制不抛异常（默认主题 + element-mac 分支）----
         paint(f);
@@ -180,8 +200,6 @@ public class AstFloatFieldDemo {
             }
         }
         assert saved.equals(ThemeManager.getCurrent().getName()) : "主题现场应恢复";
-
-        System.out.println("AstFloatFieldDemo self-check OK");
     }
 
     // ===================== 自检辅助 =====================
@@ -225,9 +243,5 @@ public class AstFloatFieldDemo {
             }
         }
         return false;
-    }
-
-    private static void sleep(long ms) {
-        try { Thread.sleep(ms); } catch (InterruptedException ignored) { }
     }
 }

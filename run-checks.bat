@@ -378,6 +378,7 @@ set /a TOTAL+=1
 echo [90/98] Checking AstTableDemo...
 "%JRUN%" -ea -cp out org.swelement.demo.AstTableDemo --selfcheck || set /a FAILED+=1
 set /a TOTAL+=1
+
 echo [91/98] Checking AstTriStateCheckBoxDemo...
 "%JRUN%" -ea -cp out org.swelement.demo.AstTriStateCheckBoxDemo --selfcheck || set /a FAILED+=1
 set /a TOTAL+=1
