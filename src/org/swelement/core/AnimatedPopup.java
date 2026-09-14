@@ -116,11 +116,28 @@ public class AnimatedPopup extends JComponent {
                 if (AnimatedPopup.this.getParent() == null) return;
                 if (AnimatedPopup.this.isAncestorOf(src)) return;
                 if (invoker != null && (src == invoker || (invoker instanceof Container && ((Container)invoker).isAncestorOf(src)))) return;
+                // 点击点落在弹层 bounds 内的一律不算外部点击（无论快照状态）。
+                // 开场快照动画期间 content 不可见，Swing 命中测试跳过不可见组件，
+                // 弹层范围内的按下会命中最外层壳或弹层下面的组件（isAncestorOf 拦不住），
+                // 曾把「点弹层」误判为外部点击导致弹层被误关、首击被吞；
+                // 该几何判定同时覆盖任何时刻按在弹层边缘壳上的情况。
+                if (isPointInsidePopup(me)) return;
                 hidePopup();
                 if (dismissListener != null) dismissListener.run();
             }
         }
     };
+
+    /**
+     * 点击点（屏幕坐标）是否落在弹层 bounds 内（含阴影壳边缘）。
+     * 弹层未显示时返回 false；按下点在弹层外则坐标转换后不在 [0,w)×[0,h) 内。
+     */
+    private boolean isPointInsidePopup(MouseEvent me) {
+        if (!isShowing()) return false;
+        Point p = new Point(me.getXOnScreen(), me.getYOnScreen());
+        SwingUtilities.convertPointFromScreen(p, AnimatedPopup.this);
+        return p.x >= 0 && p.y >= 0 && p.x < getWidth() && p.y < getHeight();
+    }
 
     /**
      * 创建弹出浮层，初始化内容面板和打开/关闭动画。
@@ -554,7 +571,8 @@ public class AnimatedPopup extends JComponent {
     /**
      * 自检：验证弹层在宿主移动、viewport 滚动、窗口缩放时自动关闭，且监听器无泄漏；
      * 另覆盖 {@link #relayout()} 的两种锚点模式（bounds 跟随首选尺寸、位置不漂移、
-     * 不重播入场动画、幂等、未展示时空操作）。
+     * 不重播入场动画、幂等、未展示时空操作），以及快照动画期间按在弹层 bounds 内
+     * 不误关、按在弹层外正常关闭（外部点击判定）。
      * 仅在 -ea 开启时生效。
      */
     static void selfCheck() {
@@ -752,6 +770,46 @@ public class AnimatedPopup extends JComponent {
             // 未展示（已关闭）时 relayout 为空操作：不得把自己重新挂回分层窗格
             p.relayout();
             assert p.getParent() == null : "未展示的弹层 relayout 不应重新挂载";
+            jf.dispose();
+        }});
+
+        // Phase 11: 快照期误关——show 后立即（快照动画进行中）按在弹层 bounds 内不得关闭
+        //          （事件目标是弹层下面的组件，复现快照期 content 不可见时的真实命中路径）；
+        //          按在弹层外才正常关闭。锚定「开场动画首击被吞」的修复。
+        onEDT(new Runnable() { public void run() {
+            JFrame jf = new JFrame("AnimatedPopup snapshot-click");
+            JPanel holder = new JPanel(null);
+            holder.setPreferredSize(new Dimension(400, 300));
+            JButton inv = new JButton("snap-invoker");
+            inv.setBounds(10, 10, 100, 30);
+            holder.add(inv);
+            jf.add(holder);
+            jf.pack();
+            jf.setVisible(true);
+
+            AnimatedPopup p = popupHolder[0];
+            final boolean[] dismissed = {false};
+            p.setDismissListener(new Runnable() { public void run() { dismissed[0] = true; } });
+            p.show(inv, 10, inv.getHeight());
+            assert p.snapshot != null && !p.getContent().isVisible() : "前提：show 后仍在快照动画期";
+            // 弹层内按下：快照期 content 不可见，真实命中目标是弹层下面的分层窗格；
+            // 事件坐标取弹层中心（必然落在弹层 bounds 内，含阴影壳）
+            JLayeredPane lp = jf.getLayeredPane();
+            Point inside = new Point(p.getWidth() / 2, p.getHeight() / 2);
+            SwingUtilities.convertPointToScreen(inside, p);
+            SwingUtilities.convertPointFromScreen(inside, lp);
+            assert p.getBounds().contains(inside) : "前提：采样点应在弹层 bounds 内";
+            p.awtDismissListener.eventDispatched(new MouseEvent(lp, MouseEvent.MOUSE_PRESSED,
+                    System.currentTimeMillis(), 0, inside.x, inside.y, 1, false));
+            assert p.getParent() != null : "快照期按在弹层内不得关闭弹层";
+            assert !dismissed[0] : "快照期按在弹层内不得触发 dismiss 回调";
+            // 弹层外按下：分层窗格左上角（弹层锚在 invoker 下方，不会盖到这里）→ 照常关闭
+            Point outside = new Point(1, 1);
+            assert !p.getBounds().contains(outside) : "前提：采样点应在弹层 bounds 外";
+            p.awtDismissListener.eventDispatched(new MouseEvent(lp, MouseEvent.MOUSE_PRESSED,
+                    System.currentTimeMillis(), 0, outside.x, outside.y, 1, false));
+            assert p.getParent() == null : "弹层外按下应正常关闭弹层";
+            assert dismissed[0] : "弹层外按下应触发 dismiss 回调";
             jf.dispose();
         }});
         popupHolder[0] = null; // Phase 8 已自行清理

@@ -77,24 +77,6 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
 
     /** 触发框 hover 描边动画通道名。 */
     private static final String BOX_HOVER = "boxHover";
-    /**
-     * 本组件自管的「点击弹层外部关闭」监听（show 时挂、关闭时摘）。
-     * <p>为什么不用 AnimatedPopup 内置的那份：内置监听把「按下弹层壳自身」当作外部点击 ——
-     * 而弹层打开后的入场动画（快照合成，约 300ms）期间内容被临时隐藏，
-     * Swing 命中测试跳过不可见组件，弹层范围内的按下会命中最外层壳，于是用户落在日期格上的
-     * 第一次点击被「吞掉」且弹层被误关 —— 区间模式起止两点要多点 2-3 次。
-     * 这里接管后：弹层范围（含壳）内的按下不关弹层；触发框上的按下交给 {@link #toggle()}。
-     */
-    private final java.awt.event.AWTEventListener outsideClickCloser = new java.awt.event.AWTEventListener() {
-        @Override public void eventDispatched(AWTEvent event) {
-            if (event.getID() != MouseEvent.MOUSE_PRESSED || !open) return;
-            Component src = ((MouseEvent) event).getComponent();
-            if (src == null) return;
-            if (src == popup || popup.isAncestorOf(src)) return;                    // 弹层范围（含壳自身）
-            if (src == AstDatePicker.this || AstDatePicker.this.isAncestorOf(src)) return; // 触发框：toggle 自理
-            hideDatePicker();
-        }
-    };
     /** 日历格 hover 底纹动画通道名（由各 CalendarPanel 自己的 AnimationManager 持有）。 */
     private static final String DAY_HOVER = "dayHover";
     /** 区间**显示**分隔符（两侧留空以拉开两个日期的视觉距离）。 */
@@ -119,9 +101,9 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         invoker.setIcon(new AstIcon(AstIcon.Type.CALENDAR));
         this.popup = new AnimatedPopup();
         popup.setDismissListener(new Runnable() { public void run() { onPopupClosed(); }});
-        // 外部点击关闭改由 outsideClickCloser 接管（见其 javadoc）：内置监听在开动画
-        // 快照期间会把「点弹层壳」误判为外部点击而误关弹层。
-        popup.setDismissOnOutsideClick(false);
+        // 外部点击关闭走 AnimatedPopup 内置机制（默认开启）：其判定已按「按下点是否落在
+        // 弹层 bounds 内」几何判定（修复了快照动画期间把点弹层误判为外部点击的问题），
+        // 无需再自管监听。触发框上的按下被内置 invoker 豁免，交给 {@link #toggle()}。
         this.calendarPanel = new CalendarPanel(initial);
         AnimatedPopup.registerGlobal(popup, AnimatedPopup.PopupLayer.POPUP);
         this.invoker.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { toggle(); }});
@@ -406,10 +388,6 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             cc.add(calendarPanel, BorderLayout.CENTER);
         }
         popup.show(this, AnimatedPopup.Direction.BELOW);
-        // 外部点击关闭监听：先摘再挂，避免重复注册（与 AnimatedPopup 同款幂等手法）
-        Toolkit tk = Toolkit.getDefaultToolkit();
-        tk.removeAWTEventListener(outsideClickCloser);
-        tk.addAWTEventListener(outsideClickCloser, AWTEvent.MOUSE_EVENT_MASK);
     }
 
     /**
@@ -421,10 +399,9 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         popup.hideWithAnimation(null);
     }
 
-    /** 弹层已关闭的收尾：复位 open 并摘掉外部点击关闭监听（所有关闭路径的汇聚点）。 */
+    /** 弹层已关闭的收尾：复位 open（所有关闭路径的汇聚点，含内置外部点击关闭）。 */
     private void onPopupClosed() {
         open = false;
-        Toolkit.getDefaultToolkit().removeAWTEventListener(outsideClickCloser);
     }
 
     /**
@@ -987,7 +964,14 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                     rpp.setRangeMode(true);
                     rpp.setDateRange(LocalDate.of(2026, 8, 5), LocalDate.of(2026, 8, 20));
                     JPanel cpn = (JPanel) jf.getContentPane(); cpn.setLayout(new FlowLayout());
-                    cpn.add(rpp); jf.pack();
+                    cpn.add(rpp);
+                    // 必须先同步布局再 showDatePicker（但不得 pack()）：
+                    //  - 不布局直接 show，rpp 边界尚未定，show 之后排队的 validate 会移动宿主，
+                    //    触发弹层「宿主移动自动关闭」watcher，弹层在按下采样前就被关掉；
+                    //  - pack() 会把窗口压成首选小尺寸，弹层经 PopupPositioner 翻转后盖满整个
+                    //    内容面板，后面的「弹层外采样点」将不存在（外部点击判定是几何判定——
+                    //    按在弹层 bounds 内不算外部点击，采样点必须在弹层之外才有意义）。
+                    jf.validate();
                     rpp.showDatePicker();
                     try { Thread.sleep(60); } catch (Throwable ignore) {}
                     JLayeredPane lp3 = jf.getLayeredPane();
@@ -1043,8 +1027,9 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                     int ph = (img3.getRGB(CAL_W / 2, 20) >>> 24) & 0xFF;
                     assert ph > 100 : "区间左面板表头已绘制; alpha=" + ph;
                     // 内容完整可点（2026-09-13）：弹层内按下（含开动画快照期间按到弹层壳自身）
-                    // 不得误关弹层 —— 此前 AnimatedPopup 内置外部点击关闭把「点弹层壳」当作
-                    // 外部点击，区间模式第一次点日期格即被吞掉且弹层消失，起止要 2-3 次才能选中。
+                    // 不得误关弹层 —— AnimatedPopup 的外部点击判定按「按下点是否落在弹层
+                    // bounds 内」几何判定（修复前快照期 content 不可见，命中测试落到弹层下面
+                    // 的组件，区间模式第一次点日期格即被吞掉且弹层消失，起止要 2-3 次才能选中）。
                     java.awt.event.MouseEvent insidePress = new java.awt.event.MouseEvent(
                             popup3, java.awt.event.MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(), 0,
                             popup3.getWidth() / 2, popup3.getHeight() / 2, 1, false);
@@ -1056,11 +1041,18 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                 try {
                     assert popup3Ref[0].getParent() != null : "弹层内按下后弹层仍应挂载（不得误关）";
                     assert rppRef[0].isOpen() : "弹层内按下后 isOpen 应保持 true";
-                    // 弹层外按下（内容面板左下角，避开弹层与触发框）必须照常关闭
+                    // 弹层外按下（内容面板左下角，须真正落在弹层 bounds 之外——判定是几何判定）
+                    // 必须照常关闭
                     Container content3 = holder3[0].getContentPane();
+                    java.awt.Rectangle pbc = javax.swing.SwingUtilities.convertRectangle(
+                            popup3Ref[0].getParent(), popup3Ref[0].getBounds(), content3);
+                    int ox = 5, oy = content3.getHeight() - 5;                    // 左下角
+                    if (pbc.contains(ox, oy)) { ox = content3.getWidth() - 5; }   // 右下角兜底
+                    if (pbc.contains(ox, oy)) { oy = 5; }                          // 右上角兜底
+                    assert !pbc.contains(ox, oy) : "前提：弹层外采样点不得落在弹层 bounds 内";
                     java.awt.event.MouseEvent outsidePress = new java.awt.event.MouseEvent(
                             content3, java.awt.event.MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(), 0,
-                            5, content3.getHeight() - 5, 1, false);
+                            ox, oy, 1, false);
                     Toolkit.getDefaultToolkit().getSystemEventQueue().postEvent(outsidePress);
                 } catch (Throwable t) { err3[0] = t; }
             }});
