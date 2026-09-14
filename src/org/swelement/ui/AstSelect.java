@@ -85,7 +85,27 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     private final List<Option> options = new ArrayList<>();
     private final List<Option> selected = new ArrayList<>();
     private final JTextField field;
-    private final JLabel display = new JLabel();
+    /**
+     * 单选显示区：文字超出可用宽时省略号截断（不在组件边缘硬裁剪），完整内容经 tooltip 可见。
+     * <p>右侧预留 {@link #TEXT_RESERVE_R} 间距——文字绘制右界收在 width-32，清除 × 左缘
+     * width-25、箭头左缘 width-22，任何状态下文字都不得顶进 × / 箭头绘制区。</p>
+     */
+    private final JLabel display = new JLabel() {
+        @Override
+        protected void paintComponent(Graphics g) {
+            String text = getText();
+            if (text.isEmpty() || getWidth() <= 0) return;
+            Graphics2D g2 = createGraphics(g);
+            Insets in = getInsets();
+            g2.setFont(getFont());
+            g2.setColor(theme().getTextRegular());
+            FontMetrics fm = g2.getFontMetrics();
+            int maxW = Math.max(0, getWidth() - in.left - TEXT_RESERVE_R);
+            String s = ellipsize(fm, text, maxW);
+            g2.drawString(s, in.left, (getHeight() - fm.getHeight()) / 2f + fm.getAscent());
+            g2.dispose();
+        }
+    };
     /** 多选标签区：单行左对齐 + 垂直居中（见 {@link TagsLayout}）。 */
     private final JPanel tagsPanel = new JPanel(new TagsLayout());
     private final JPanel center = new JPanel(new BorderLayout());
@@ -100,6 +120,8 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
 
     /** 标签间距 / 标签区左、右留白 / 右侧（箭头 + 清空 ×）预留宽度。 */
     private static final int TAG_GAP = 4, TAGS_PAD_L = 12, TAGS_PAD_R = 4, TAGS_RESERVED_R = 28;
+    /** 单选显示文字与右侧（箭头 / 清空 ×）的间距：文字右界收在 width-32，× 左缘 width-25，净距 7px。 */
+    private static final int TEXT_RESERVE_R = 20;
     /** 多选 + 可筛选时给输入框预留的最小宽度。 */
     private static final int FIELD_MIN_W = 80;
     /** 多选 + 可筛选时，承载「标签 + 输入框」的那一行（否则为 null）。 */
@@ -165,7 +187,8 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         }
         if (filterable) {
             field.setOpaque(false);
-            field.setBorder(new EmptyBorder(0, multiple ? 6 : 12, 0, 0));
+            // 右侧同样预留 × / 箭头间距：输入文本在 inset 内滚动，任何状态下不顶进 × / 箭头绘制区
+            field.setBorder(new EmptyBorder(0, multiple ? 6 : 12, 0, TEXT_RESERVE_R));
             field.setFont(theme().getFontBase());
             field.addFocusListener(new FocusAdapter() {
                 public void focusGained(FocusEvent e) { fieldFocus = true; repaint(); }
@@ -443,6 +466,25 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     }
 
     /**
+     * 省略号截断（项目统一公式，同 AstBreadcrumb.clip）：文本超出 maxW 时以 …（U+2026）结尾。
+     * <p>绘制与自检共用本方法，避免「绘制一套算法、断言一套算法」漂移。</p>
+     *
+     * @param fm   字体度量
+     * @param text 原始文本
+     * @param maxW 最大可用宽度（像素）
+     * @return 截断后的文本
+     */
+    static String ellipsize(FontMetrics fm, String text, int maxW) {
+        if (fm.stringWidth(text) <= maxW) return text;
+        String ell = "\u2026";
+        int ellW = fm.stringWidth(ell);
+        if (maxW <= ellW) return ell;
+        String t = text;
+        while (t.length() > 0 && fm.stringWidth(t) + ellW > maxW) t = t.substring(0, t.length() - 1);
+        return t + ell;
+    }
+
+    /**
      * 清空单选选择（对应手绘 × 的点击行为）。
      * <p>
      * <b>只清数据，组件必须留在原地</b>：本回调不得做任何组件树操作（remove/dispose/reparent）。
@@ -684,6 +726,8 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             if (hiddenTags > 0) tagsPanel.add(createOverflowTag());
         } else {
             display.setText(selected.isEmpty() ? "" : selected.get(0).label);
+            // 显示区在空间不足时会省略号截断：完整内容必须经 tooltip 可见
+            display.setToolTipText(selected.isEmpty() ? null : selected.get(0).label);
         }
         tagsPanel.revalidate();
         tagsPanel.repaint();
@@ -1006,6 +1050,56 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         assert selValF[0] == null : "filterable clear should empty selection, got " + selValF[0];
         assert fieldText[0].isEmpty()
                 : "filterable × 清空后输入框文本必须一并清空，got '" + fieldText[0] + "'";
+
+        // --- 窄父容器（②）：宽度收缩时文字与清除 × 的几何契约 ---
+        // 项目硬规则：内容不得被截断遮挡——空间不足时省略号 + 完整内容经 tooltip 可见；
+        // × 与文字必须有间距。父容器收窄后（BorderLayout NORTH 跟随收缩）长文本不得
+        // 顶进 × / 箭头绘制区。
+        final Throwable[] errN = {null};
+        final boolean[] narrowOk = {false};
+        final Rectangle[] textB = {null};
+        final String[] painted = {null};
+        final String[] tip = {null};
+        final int[] clearLeft = {0};
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                if (GraphicsEnvironment.isHeadless()) return;
+                AstSelect nar = new AstSelect(new String[]{"一个非常非常长的城市名称字符串用来测试省略号"});
+                nar.setSelectedIndex(0);
+                JPanel p = new JPanel(new BorderLayout());
+                p.setBorder(new EmptyBorder(10, 10, 10, 10));
+                p.add(nar, BorderLayout.NORTH);
+                JFrame f = new JFrame();
+                f.setContentPane(p);
+                f.setSize(160, 160);
+                f.setLocation(-3000, -3000);
+                f.setVisible(true);
+                f.validate();
+                try {
+                    // 前置：父容器确实窄于内容首选宽（组件被收缩）
+                    assert nar.getWidth() > 0 && nar.getWidth() < nar.getPreferredSize().width
+                            : "前置：选择框应被窄父容器收缩, w=" + nar.getWidth()
+                              + " prefW=" + nar.getPreferredSize().width;
+                    textB[0] = nar.displayTextBounds();
+                    painted[0] = nar.displayPaintedText();
+                    tip[0] = nar.display.getToolTipText();
+                    clearLeft[0] = nar.getWidth() - 25;     // × 绘制中心 width-18、臂长 7 → 左缘 width-25
+                    narrowOk[0] = true;
+                } finally {
+                    f.dispose();
+                }
+            });
+        } catch (Throwable t) { errN[0] = t; }
+        if (errN[0] != null) throw new RuntimeException(errN[0]);
+        if (narrowOk[0]) {
+            assert textB[0].getMaxX() < clearLeft[0]
+                    : "窄父容器下文字绘制区不得与清除 × 交叠（需有间距）：textMaxX=" + textB[0].getMaxX()
+                      + " ×左缘=" + clearLeft[0];
+            assert painted[0].endsWith("\u2026")
+                    : "文字过长应省略号截断（不得硬裁剪遮挡），实际绘制文本='" + painted[0] + "'";
+            assert tip[0] != null && tip[0].contains("省略号")
+                    : "完整内容必须经 tooltip 可见，tooltip=" + tip[0];
+        }
 
         // FormValueProvider 取值契约（单选 + 多选）
         AstSelect ss = new AstSelect(new String[]{"a", "b", "c"});
@@ -1348,6 +1442,34 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             if (c instanceof java.awt.Container && hasCloseButton((java.awt.Container) c)) return true;
         }
         return false;
+    }
+
+    /**
+     * 单选显示区实际绘制的文本（与 {@code display.paintComponent} 同一公式，自检断言省略号用）。
+     * 测试与自检用。
+     */
+    String displayPaintedText() {
+        if (multiple || display.getWidth() <= 0) return "";
+        Insets in = display.getInsets();
+        FontMetrics fm = display.getFontMetrics(display.getFont());
+        return ellipsize(fm, display.getText(),
+                Math.max(0, display.getWidth() - in.left - TEXT_RESERVE_R));
+    }
+
+    /**
+     * 单选显示文字的实际绘制区（选择框坐标，与绘制同一公式；自检断言与清除 × 无交叠用）。
+     * 测试与自检用。
+     */
+    Rectangle displayTextBounds() {
+        if (multiple || display.getWidth() <= 0) return new Rectangle();
+        Insets in = display.getInsets();
+        FontMetrics fm = display.getFontMetrics(display.getFont());
+        int maxW = Math.max(0, display.getWidth() - in.left - TEXT_RESERVE_R);
+        String s = ellipsize(fm, display.getText(), maxW);
+        int w = Math.min(fm.stringWidth(s), maxW);
+        int h = fm.getHeight();
+        return new Rectangle(display.getX() + in.left,
+                display.getY() + Math.max(0, (display.getHeight() - h) / 2), w, h);
     }
 
     /**
