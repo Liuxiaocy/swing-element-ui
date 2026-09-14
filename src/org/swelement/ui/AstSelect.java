@@ -442,13 +442,17 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         return label.toLowerCase().contains(filter.toLowerCase());
     }
 
-    /** 清空单选选择（对应手绘 × 的点击行为，含下拉重建与重绘）。 */
     /**
      * 清空单选选择（对应手绘 × 的点击行为）。
+     * <p>
+     * <b>只清数据，组件必须留在原地</b>：本回调不得做任何组件树操作（remove/dispose/reparent）。
+     * 清的数据包括可筛选输入框的展示文本——它同属已选值的展示，漏掉会造成
+     * 「点了 × 值已空、框里仍显示旧选中项」的清空不完整。
      */
     private void clearOnClick() {
         if (multiple) return;
         selected.clear();
+        if (field != null) field.setText("");
         updateDisplay();
         rebuildList(null);
         repaint();
@@ -927,24 +931,81 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         // 对比度
         assertContrast(theme().getTextRegular(), Color.WHITE, "select text on white");
 
-        // 可清空：hover 淡入 ×，点击清空选择（复用 AstInput 的测试配方）
+        // 可清空：hover 淡入 ×，点击清空选择（复用 AstInput 的测试配方）。
+        // 选择框必须挂在真实父容器里测：清空的契约是「只清数据，组件留在原地」——
+        // 组件游离在组件树外时，本断言无法暴露「清除回调误删组件」这类回归。
         final AstSelect sel = new AstSelect(new String[]{"北京", "上海", "广州"});
         sel.setSelectedIndex(1);
         assert "上海".equals(sel.getSelectedValue());
         final Throwable[] err = {null};
+        final boolean[] frameCreated = {false};
+        final Container[] afterParent = {null};
+        final boolean[] afterShowing = {false};
+        final JFrame[] clearHolder = {null};
         try {
             SwingUtilities.invokeAndWait(() -> {
-                sel.setSize(280, 40);
-                sel.doLayout();
+                if (GraphicsEnvironment.isHeadless()) return;
+                JPanel p = new JPanel(new BorderLayout());
+                p.setBorder(new EmptyBorder(10, 10, 10, 10));
+                p.add(sel, BorderLayout.NORTH);
+                JFrame f = new JFrame();
+                f.setContentPane(p);
+                f.setSize(320, 160);
+                f.setLocation(-3000, -3000);        // 屏幕外，避免自检闪窗抢焦点
+                f.setVisible(true);
+                f.validate();
+                clearHolder[0] = f;
+                frameCreated[0] = true;
                 sel.dispatchEvent(new java.awt.event.MouseEvent(sel, java.awt.event.MouseEvent.MOUSE_ENTERED,
                         System.currentTimeMillis(), 0, 10, 10, 0, false));
             });
             Thread.sleep(300);
             SwingUtilities.invokeAndWait(() -> clearBtnClickForTest(sel));
             Thread.sleep(50);
+            // 组件树状态必须在 dispose 前捕获——dispose 后 isShowing 恒为 false，断言会失真
+            SwingUtilities.invokeAndWait(() -> { afterParent[0] = sel.getParent(); afterShowing[0] = sel.isShowing(); });
         } catch (Throwable t) { err[0] = t; }
+        finally {
+            try { SwingUtilities.invokeAndWait(() -> { if (clearHolder[0] != null) { clearHolder[0].dispose(); clearHolder[0] = null; } }); }
+            catch (Throwable ignored) { /* 不掩盖原始断言错误 */ }
+        }
         if (err[0] != null) throw new RuntimeException(err[0]);
         assert sel.getSelectedValue() == null : "clear should empty selection, got " + sel.getSelectedValue();
+        if (frameCreated[0]) {
+            assert afterParent[0] != null && afterShowing[0]
+                    : "点击清除后选择框必须仍挂在父容器且可见（清空只清数据，组件留在原地），parent="
+                      + afterParent[0] + " showing=" + afterShowing[0];
+        } else {
+            assert GraphicsEnvironment.isHeadless() : "clear 自检窗口应已创建";
+        }
+
+        // 可清空 ①b：filterable 单选清空必须一并清掉筛选输入框文本——
+        // 展示文本同属「数据」，× 清空后框里仍留着旧值 = 清空不完整。
+        final AstSelect fs = new AstSelect(false, true);
+        fs.addOption(new AstSelect.Option("北京", "bj"));
+        fs.addOption(new AstSelect.Option("上海", "sh"));
+        final Throwable[] errF = {null};
+        final String[] fieldText = {null};
+        final Object[] selValF = {new Object()};
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                fs.setSize(280, 40);
+                fs.doLayout();
+                fs.choose(fs.getOptions().get(0));   // 模拟下拉选中：单选可筛选时选中项文本同步进输入框
+                assert "北京".equals(fs.field.getText())
+                        : "前置：filterable 选中后输入框应显示北京, got '" + fs.field.getText() + "'";
+                fs.dispatchEvent(new java.awt.event.MouseEvent(fs, java.awt.event.MouseEvent.MOUSE_ENTERED,
+                        System.currentTimeMillis(), 0, 10, 10, 0, false));
+            });
+            Thread.sleep(300);
+            SwingUtilities.invokeAndWait(() -> clearBtnClickForTest(fs));
+            Thread.sleep(50);
+            SwingUtilities.invokeAndWait(() -> { fieldText[0] = fs.field.getText(); selValF[0] = fs.getSelectedValue(); });
+        } catch (Throwable t) { errF[0] = t; }
+        if (errF[0] != null) throw new RuntimeException(errF[0]);
+        assert selValF[0] == null : "filterable clear should empty selection, got " + selValF[0];
+        assert fieldText[0].isEmpty()
+                : "filterable × 清空后输入框文本必须一并清空，got '" + fieldText[0] + "'";
 
         // FormValueProvider 取值契约（单选 + 多选）
         AstSelect ss = new AstSelect(new String[]{"a", "b", "c"});
