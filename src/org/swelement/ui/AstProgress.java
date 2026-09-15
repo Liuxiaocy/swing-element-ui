@@ -145,6 +145,28 @@ public class AstProgress extends AstDisplayComponent {
     }
 
     /**
+     * 百分比文字 ink：textRegular token。
+     * <p>light 主题该 token 即 {@code #606266}，与旧硬编码逐像素一致（零变化）；
+     * dark 系主题自然取到亮文字（旧硬编码 #606266 对 #141414 仅 3.07:1，
+     * 低于 WCAG AA 正文 4.5:1，此即本次 token 化的动因）。
+     * mac 系 token 带 alpha，绘制时直接合成在卡片面上（同 AstCircularProgress 口径）。</p>
+     *
+     * @return 当前主题的百分比文字色
+     */
+    private Color textInk() { return theme().getTextRegular(); }
+
+    /**
+     * 百分比文字对照面：textRegular 合成到 fillBlank（卡片面）后的实际可见色。
+     * <p>mac 系 textRegular 带 alpha，直接算亮度会虚高，断言前必须先合成
+     * （口径同 {@link #trackRef()} 与 ElementTheme.composite 的 javadoc）。</p>
+     *
+     * @return 文字的实际可见色（不透明）
+     */
+    private Color textRef() {
+        return org.swelement.core.ElementTheme.composite(theme().getTextRegular(), theme().getFillBlank());
+    }
+
+    /**
      * 填充条 ink：primary 派生到对轨道 ≥3.0:1（WCAG 1.4.11 非文字对比度）。
      * <p>showText 时百分比文字与填充条表达同一信息（冗余豁免口径），
      * 但 showText(false) 时填充条是唯一进度指示，故统一按达标派生。</p>
@@ -173,7 +195,7 @@ public class AstProgress extends AstDisplayComponent {
         g2.setColor(barInk());
         g2.fillRoundRect(0, y, fillW, 6, 6, 6);
         if (showText) {
-            g2.setColor(new Color(0x606266));
+            g2.setColor(textInk());
             Font f = theme().getFontBase().deriveFont(12f);
             g2.setFont(f);
             FontMetrics fm = g2.getFontMetrics();
@@ -196,19 +218,23 @@ public class AstProgress extends AstDisplayComponent {
         assert p.getValue() == 100 : "setValue clamps to 100";
         p.setValue(-10);
         assert p.getValue() == 0 : "setValue clamps to 0";
-        assertContrast(new Color(0x606266), new Color(0xEBEEF5), "progress text on track");
 
-        // ---- 四主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：进度条填充 vs 相邻轨道
-        //      （对照面用 trackRef 实际可见色；dark 系轨道随主题变暗后 ink 重派生）----
+        // ---- 四主题对比度矩阵：非文字（WCAG 1.4.11 ≥3.0）进度条填充 vs 相邻轨道
+        //      （对照面用 trackRef 实际可见色；dark 系轨道随主题变暗后 ink 重派生）；
+        //      正文（WCAG AA 4.5）百分比文字 vs 卡片面（textRef 先合成 alpha）----
         String savedProgressTheme = theme().getName();
         try {
             for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(barInk(), trackRef(), tn + " progress 填充条 on 轨道", 3.0f);
+                // 百分比文字对卡片面 ≥4.5:1（mac 系 textRegular 带 alpha，先合成再断言）
+                assertContrast(textRef(), theme().getFillBlank(), tn + " progress 百分比文字 on 卡片面");
                 if (tn.equals("element-light")) {
-                    // light 零变化契约：token 即旧硬编码 #EBEEF5，逐像素一致
+                    // light 零变化契约：轨道/文字 token 即旧硬编码，逐像素一致
                     assert trackColor().getRGB() == new Color(0xEBEEF5).getRGB()
                             : "element-light 轨道底应等于旧硬编码 #EBEEF5（零变化），got " + trackColor();
+                    assert theme().getTextRegular().getRGB() == new Color(0x606266).getRGB()
+                            : "element-light textRegular 应等于旧硬编码 #606266（零变化），got " + theme().getTextRegular();
                 } else {
                     // dark/mac 系必须真的走 token，不得残留 light 硬编码浅灰
                     assert trackColor().getRGB() != new Color(0xEBEEF5).getRGB()
