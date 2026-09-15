@@ -579,10 +579,10 @@ public class AstForm extends AstContainerComponent {
             boolean ok2 = form.validateForm();
             assert ok2 : "validate passes after fixes";
             assert form.getErrors().isEmpty() : "no errors after fix";
-            // --- 尺寸档位下发：AstInput 高度随档位（40/32/28），原生 JTextField 静默跳过 ---
+            // --- 尺寸档位下发：AstInput 高度随档位（40/34/30；跟随 0032de7 视觉重设计：默认档 32→34、小档 28→30），原生 JTextField 静默跳过 ---
             AstInput tierInput = new AstInput("");
             form.addField("档位", tierInput); // 三个原生 JTextField 字段同时验证"跳过不炸"
-            assert tierInput.getPreferredSize().height == 32 : "default input h=" + tierInput.getPreferredSize().height;
+            assert tierInput.getPreferredSize().height == 34 : "default input h=" + tierInput.getPreferredSize().height; // 跟随 0032de7 视觉重设计：默认档 32→34
             form.setSize(SIZE_LARGE);
             assert form.getSizeTier() == SIZE_LARGE : "form tier";
             assert tierInput.getPreferredSize().height == 40 : "large input h=" + tierInput.getPreferredSize().height;
@@ -590,7 +590,7 @@ public class AstForm extends AstContainerComponent {
             form.addField("后加", laterInput);
             assert laterInput.getPreferredSize().height == 40 : "later field inherits tier, h=" + laterInput.getPreferredSize().height;
             form.setSize(SIZE_SMALL);
-            assert tierInput.getPreferredSize().height == 28 : "small input h=" + tierInput.getPreferredSize().height;
+            assert tierInput.getPreferredSize().height == 30 : "small input h=" + tierInput.getPreferredSize().height; // 跟随 0032de7 视觉重设计：小档 28→30
             boolean tierThrew = false;
             try { form.setSize(9); } catch (IllegalArgumentException e) { tierThrew = true; }
             assert tierThrew : "invalid tier must throw";
