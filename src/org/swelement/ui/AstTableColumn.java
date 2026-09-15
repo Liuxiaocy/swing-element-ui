@@ -13,15 +13,20 @@ import java.util.List;
  * <ul>
  *   <li><b>叶子列（Leaf）</b>：承载数据的最终列，children 为 null 或空</li>
  *   <li><b>父列（Group）</b>：多级表头的分组标题，通过 children 管理子列</li>
- *   <li><b>冻结列（Fixed）</b>：冻结位置元数据，支持 LEFT / RIGHT / NONE（2.0 渲染层
- *       未实现冻结视觉，见下文「2.0 边界」）</li>
+ *   <li><b>冻结列（Fixed）</b>：冻结位置，支持 LEFT / RIGHT / NONE（2.0 特性补齐 T3
+ *       起驱动内核冻结渲染，见下文「冻结列」）</li>
  * </ul>
  *
- * <h3>2.0 边界：冻结列仅为元数据</h3>
- * <p>冻结位置（{@link Fixed}）在 2.0 <b>仅作为元数据保留</b>：门面构造时读取并存储，
- * 但 2.0 渲染层<b>未实现冻结视觉</b>——标记为 {@link Fixed#LEFT} / {@link Fixed#RIGHT}
- * 的列与普通列一样参与水平滚动，既不固定也不悬浮。{@link Fixed} 各常量及其它位置关于
- * 「水平滚动时固定/保持可见」的表述均属 1.x 语义，以本段口径为准。</p>
+ * <h3>冻结列（2.0 特性补齐 T3 起）</h3>
+ * <p>冻结位置（{@link Fixed}）驱动内核渲染：{@link Fixed#LEFT} 列固定在视口左缘、
+ * {@link Fixed#RIGHT} 列固定在右缘，水平滚动时保持可见（内核经「冻结覆盖层 + 命中
+ * 重定向」实现，见 {@code AstTableCore} 类 javadoc）。最小语义：</p>
+ * <ul>
+ *   <li>冻结集合 = 按<b>叶子列序</b>带 LEFT / RIGHT 标记的<b>最大连续前缀 / 后缀</b>，
+ *       与边缘被非冻结列隔开的冻结标记列按普通滚动列处理；</li>
+ *   <li>冻结列实际宽度可拖动，拖动不改变冻结集合；</li>
+ *   <li>无冻结标记列时冻结路径整体旁路，逐像素零变化。</li>
+ * </ul>
  *
  * <h3>用法示例</h3>
  * <pre>{@code
@@ -34,7 +39,7 @@ import java.util.List;
  * AstTableColumn streetCol = new AstTableColumn("街道", 160);
  * AstTableColumn addrCol = new AstTableColumn("地址", Arrays.asList(cityCol, streetCol));
  *
- * // 冻结列（冻结位置元数据；2.0 渲染层未实现冻结视觉）
+ * // 冻结列（LEFT 固定在左缘 / RIGHT 固定在右缘，水平滚动时保持可见）
  * AstTableColumn opCol = new AstTableColumn("操作", 100, Align.CENTER, false, Fixed.RIGHT, false);
  * }</pre>
  *

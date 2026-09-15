@@ -10,20 +10,24 @@ import javax.swing.border.EmptyBorder;
 import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
 
 /**
  * AstTable 综合 Demo — 演示 P4-C 的 9 类表格能力 + 综合示例。
  *
  * 标签页：
- *   C1 固定表头 + 纵向滚动     C2 冻结列元数据 + 横向滚动
- *   C3 多级表头               C4 单选 / 多选
+ *   C1 固定表头 + 纵向滚动     C2 冻结列（Fixed.LEFT/RIGHT）
+ *   C3 多级表头               C4 单选 / 多选（含批量 API）
  *   C5 排序（升/降/无）        C6 筛选（列文本过滤）
  *   C7 展开行                 C8 表尾合计行
  *   C9 合并数据 + 状态行       综合示例
  *
  * 2.0 能力边界（demo 文案与之一致，避免误读）：
- *   - 冻结列（{@link AstTableColumn.Fixed}）与合并单元格（{@code setSpan}）<b>数据 API 保留、
- *     2.0 内核暂不渲染视觉</b>（冻结列按普通列横向滚动、合并按普通单元格显示）。
+ *   - 冻结列（{@link AstTableColumn.Fixed}）自 2.0 特性补齐 T3 起由内核<b>真实渲染</b>：
+ *     LEFT 列固定视口左缘、RIGHT 列固定右缘，横向滚动时保持可见（带间 1px 分隔线，
+ *     选择/排序/编辑/展开全语义参与）。
+ *   - 合并单元格（{@code setSpan}）仍为<b>数据 API 保留、内核暂不渲染合并视觉</b>。
  *   - 表头筛选漏斗 UI 未随 2.0 重实现，筛选入口为 {@code setFilter} API（见 C6 按钮）。
  *
  * 交互提示（AstTable 2.0：选择/展开等 UI 状态在表格内核侧，双击为单元格编辑）：
@@ -34,8 +38,11 @@ import java.util.Arrays;
  *   - 多选模式：单击置选中（替换），Ctrl+单击 加选/取消，Shift+单击 扩展区间，Ctrl+A 全选。
  *
  * 自检：{@code java -ea -cp out org.swelement.demo.AstTableDemo --selfcheck}
- * 会离屏构建并绘制全部标签页（验证不抛异常），并对 C4/C7 demo 真实表格断言
- * 2.0 门面选择 API（getSelectedRow/setSelectedRow/模式镜像）与行数口径。
+ * 会离屏构建并绘制全部标签页（验证不抛异常），并对 C2/C3/C4/C7 demo 真实表格断言
+ * 2.0 门面 API：C2 冻结带存在与滚动不变性（横向滚动前后左/右冻结带逐像素不变、
+ * 中间滚动列变化）；C3 组表两段式表头（高度 2× 单行）与叶子顺序；C4 批量选择 API
+ * （setSelectedRows/getSelectedRows 往返 + 模型镜像 + clearRowSelection）与
+ * getSelectedRow/setSelectedRow 读写；C7 行数口径。
  */
 public class AstTableDemo {
 
@@ -51,7 +58,7 @@ public class AstTableDemo {
 
         JTabbedPane tabs = new JTabbedPane();
         tabs.addTab("C1 固定表头/滚动", new JScrollPane(section1()));
-        tabs.addTab("C2 冻结列元数据", new JScrollPane(section2()));
+        tabs.addTab("C2 冻结列", new JScrollPane(section2()));
         tabs.addTab("C3 多级表头", new JScrollPane(section3()));
         tabs.addTab("C4 单选/多选", new JScrollPane(section4()));
         tabs.addTab("C5 排序", new JScrollPane(section5()));
@@ -105,9 +112,9 @@ public class AstTableDemo {
                 "上海市浦东新区张江高科技园区博云路 " + i + " 号", "138001380" + (i % 10), "编辑 删除");
         // 宿主宽 430 窄于总宽(740) → 可横向滚动（视口约束经显式 setPreferredSize 生效）
         t.setPreferredSize(new Dimension(430, 210));
-        return section("C2 冻结列元数据（Fixed.LEFT/RIGHT）— 总宽 740px 而视口仅 430px：底部出现<b>横向滚动条</b>"
-            + "（可直接拖拽滑块），也可 <b>Shift+滚轮</b> 滚动；2.0 内核<b>暂不渲染冻结带</b>，"
-            + "「姓名 / 操作」列按普通列参与横向滚动。", t);
+        return section("C2 冻结列（Fixed.LEFT/RIGHT）— 总宽 740px 而视口仅 430px：「姓名」列<b>固定左缘</b>、"
+            + "「操作」列<b>固定右缘</b>，拖底部横向滚动条（或 <b>Shift+滚轮</b>）滚动中间列时，两带保持可见，"
+            + "带间画 1px 分隔线；冻结列照常参与点选/排序/编辑。", t);
     }
 
     // ============ C3 多级表头 ============
@@ -120,8 +127,9 @@ public class AstTableDemo {
         t.addRow("张三", "上海市", "浦东新区张江路 100 号", 28);
         t.addRow("李四", "北京市", "海淀区中关村大街 1 号", 34);
         t.addRow("王五", "广州市", "天河区珠江新城 8 号", 22);
-        return section("C3 多级表头 — 父列「地址」跨「城市 / 街道」两列居中显示，"
-            + "表头占两行高度，叶子顺序仍为 姓名 → 城市 → 街道 → 年龄。", t);
+        return section("C3 多级表头 — 父列「地址」跨「城市 / 街道」两列居中显示（两段式表头：组行 + 叶子行，"
+            + "表头占两行高度，叶子行画子列自身标题），叶子顺序仍为 姓名 → 城市 → 街道 → 年龄；"
+            + "组行点击不触发排序，子列表头点击照常排序。", t);
     }
 
     // ============ C4 单选 / 多选 ============
@@ -153,12 +161,26 @@ public class AstTableDemo {
             info.setText(had ? "已 setSelectedRow(-1) 清空选择"
                 : "已 setSelectedRow(0) 选中首行，getSelectedRow() = " + t.getSelectedRow());
         });
-        AstButton readBtn = new AstButton("读取选中行", AstButton.INFO, false);
-        readBtn.addActionListener(e -> info.setText("getSelectedRow() = " + t.getSelectedRow()
-            + (t.getSelectedRow() < 0 ? "（无选中）" : "（数据视图行号，0 起）")));
+        AstButton readBtn = new AstButton("读取选中集合", AstButton.INFO, false);
+        readBtn.addActionListener(e -> info.setText("getSelectedRows() = " + Arrays.toString(t.getSelectedRows())
+            + " · getSelectedRow() = " + t.getSelectedRow()
+            + (t.getSelectedRows().length == 0 ? "（无选中）" : "（数据视图行号，0 起，升序）")));
+        AstButton batchBtn = new AstButton("批量选中 1/3/5 行", AstButton.PRIMARY, false);
+        batchBtn.addActionListener(e -> {
+            t.setSelectedRows(new int[]{0, 2, 4});
+            info.setText("已 setSelectedRows({0,2,4})，getSelectedRows() = "
+                + Arrays.toString(t.getSelectedRows()));
+        });
+        AstButton clearBtn = new AstButton("清空多选", AstButton.DEFAULT, false);
+        clearBtn.addActionListener(e -> {
+            t.clearRowSelection();
+            info.setText("已 clearRowSelection() 清空，getSelectedRows().length = " + t.getSelectedRows().length);
+        });
         return section("C4 单选 / 多选 — 单选：点击行选中；多选：<b>Ctrl+单击</b> 加选/取消、"
-            + "<b>Shift+单击</b> 扩展区间、<b>Ctrl+A</b> 全选。2.0 选择状态由内核维护，"
-            + "业务经门面 getSelectedRow / setSelectedRow 读写。", t, info, buttonRow(modeBtn, selBtn, readBtn));
+            + "<b>Shift+单击</b> 扩展区间、<b>Ctrl+A</b> 全选。2.0 选择状态由内核维护："
+            + "单行经 getSelectedRow / setSelectedRow 读写，批量经 "
+            + "<b>getSelectedRows / setSelectedRows / clearRowSelection</b> 读写（数据视图行口径、升序）。"
+            , t, info, buttonRow(modeBtn, selBtn, readBtn, batchBtn, clearBtn));
     }
 
     // ============ C5 排序 ============
@@ -299,7 +321,7 @@ public class AstTableDemo {
         t.setRowStatus(2, AstTableModel.Status.INFO);      // C9
 
         final JLabel info = tipLabel("已启用：多级表头 + 多选 + 年龄排序 + 城市筛选 + 行首 ▶ 展开 + 月薪合计 + 状态行"
-            + "（姓名列带 Fixed.LEFT 冻结元数据，2.0 不渲染冻结带）。");
+            + "（姓名列 Fixed.LEFT 冻结左缘，横向滚动时保持可见）。");
         t.setRowClickListener(row -> info.setText("点击第 " + (row + 1) + " 行「" + t.getValueAt(row, 0)
             + "」，getSelectedRow() = " + t.getSelectedRow() + "，月薪合计 " + t.getModel().getSummary(3)));
         AstButton ascBtn = new AstButton("年龄升序", AstButton.PRIMARY, false);
@@ -311,8 +333,8 @@ public class AstTableDemo {
             t.clearFilter(); t.setSort(2, AstTableModel.SortDir.NONE);
             info.setText("已重置筛选与排序，共 " + t.getRowCount() + " 行，合计 " + t.getModel().getSummary(3));
         });
-        return section("综合示例 — 一张表同时叠加 C3~C9 能力：多级表头、多选、排序、筛选、展开行、合计行、状态行"
-            + "（C2 冻结列 / C9 合并视觉 2.0 未实现，仅数据 API 保留）。",
+        return section("综合示例 — 一张表同时叠加 C2~C9 能力：冻结列、多级表头、多选、排序、筛选、展开行、合计行、状态行"
+            + "（C9 合并视觉 2.0 未实现，仅数据 API 保留）。",
             t, info, buttonRow(ascBtn, filterBtn, clearBtn));
     }
 
@@ -396,9 +418,50 @@ public class AstTableDemo {
         return null;
     }
 
+    /** 在容器树中定位第一个 JScrollPane（demo 层公开 Swing 遍历，取内核视口/横向滚动条用）。 */
+    private static JScrollPane findScrollPane(Container c) {
+        for (Component comp : c.getComponents()) {
+            if (comp instanceof JScrollPane) return (JScrollPane) comp;
+            if (comp instanceof Container) {
+                JScrollPane sp = findScrollPane((Container) comp);
+                if (sp != null) return sp;
+            }
+        }
+        return null;
+    }
+
+    /** 递归布局子树（无窗口离屏几何断言用，组件 selfCheck 同式）。 */
+    private static void layoutDeep(Container c) {
+        c.doLayout();
+        for (int i = 0; i < c.getComponentCount(); i++) {
+            Component ch = c.getComponent(i);
+            if (ch instanceof Container) layoutDeep((Container) ch);
+        }
+    }
+
+    /** 离屏绘制组件并返回图像（含内核冻结覆盖层在内整棵子树的当前状态）。 */
+    private static BufferedImage paintImage(JComponent c) {
+        BufferedImage img = new BufferedImage(Math.max(1, c.getWidth()), Math.max(1, c.getHeight()),
+            BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        try { c.paint(g); } finally { g.dispose(); }
+        return img;
+    }
+
+    /** 两图指定区域（含端点）逐像素一致（冻结带滚动不变性断言用，组件 selfCheck 同口径）。 */
+    private static boolean regionsEqual(BufferedImage a, BufferedImage b, int x0, int y0, int x1, int y1) {
+        for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++)
+                if (a.getRGB(x, y) != b.getRGB(x, y)) return false;
+        return true;
+    }
+
     /**
      * 离屏构建并绘制全部标签页，验证各能力组合不抛异常；
-     * 并对 demo 真实组件断言 2.0 门面等价 API 的行为（选择经内核读写、行数口径）。
+     * 并对 demo 真实组件断言 2.0 门面 API 的行为（T4 同步）：
+     * C2 冻结带存在与滚动不变性（横向滚动前后左/右冻结带逐像素不变、中间滚动列变化）、
+     * C3 组表两段式表头（高度 2× 单行）与叶子顺序、C4 批量选择 API（setSelectedRows/
+     * getSelectedRows 往返 + 模型镜像 + clearRowSelection）与单行读写、C7 行数口径。
      */
     static void selfCheck() {
         final Throwable[] err = {null};
@@ -424,6 +487,54 @@ public class AstTableDemo {
                         }
                         assert sections.length == 10 : "AstTableDemo 应有 10 个标签页";
 
+                        // C2 断言（对 demo 真实表格，T4）：T3 起内核真实渲染冻结带 ——
+                        // 冻结带存在 + 滚动不变性：横向滚动前后左/右冻结带逐像素不变、
+                        // 中间滚动列变化（证明滚动真实发生）。经公开 Swing 遍历取内核
+                        // JScrollPane（视口 + 横向滚动条），冻结带宽 = 首列「姓名」100px /
+                        // 末列「操作」110px 声明宽（内核冻结集合 = 连续前缀/后缀，demo 列声明即口径）
+                        AstTable t2f = findTable(sections[1]);
+                        assert t2f != null && t2f.getColumnCount() == 5 : "C2 冻结 demo 表应定位且 5 列";
+                        t2f.setSize(t2f.getPreferredSize());
+                        layoutDeep(t2f);
+                        JScrollPane sp2 = findScrollPane(t2f);
+                        assert sp2 != null : "C2 内核滚动容器应定位";
+                        JScrollBar hsb2 = sp2.getHorizontalScrollBar();
+                        int vw2 = sp2.getViewport().getWidth();
+                        final int FLW = 100, FRW = 110;     // 左/右冻结带宽度（首/末叶子列声明宽）
+                        assert hsb2.getMaximum() > hsb2.getVisibleAmount()
+                            : "C2 前置：内容 740px 超视口，横向滚动条应就位";
+                        assert vw2 > FLW + FRW && vw2 < t2f.getTotalWidth()
+                            : "C2 前置：视口窄于总宽且容纳两带, vw=" + vw2;
+                        BufferedImage pa2 = paintImage(t2f);
+                        hsb2.setValue(hsb2.getMaximum());   // 横向滚动到最右（组件 scrollHorizontalTo 同路径）
+                        BufferedImage pb2 = paintImage(t2f);
+                        // 比较区 = 表头 + 数据区（视口底缘以上）：横向滚动条本身画在 facade
+                        // 底部条带内，其滑块位置随滚动改变，不属冻结语义，须排除
+                        Rectangle vpB2 = SwingUtilities.convertRectangle(
+                            sp2, sp2.getViewport().getBounds(), t2f);
+                        int y2 = vpB2.y + vpB2.height - 1;
+                        assert !regionsEqual(pa2, pb2, FLW + 1, 0, vw2 - FRW - 2, y2)
+                            : "C2 中间滚动列随横向滚动变化（滚动真实发生）";
+                        assert regionsEqual(pa2, pb2, 0, 0, FLW - 1, y2)
+                            : "C2 左冻结带（含表头）滚动逐像素不变";
+                        assert regionsEqual(pa2, pb2, vw2 - FRW, 0, vw2 - 1, y2)
+                            : "C2 右冻结带（含表头）滚动逐像素不变";
+                        hsb2.setValue(0);
+
+                        // C3 断言（对 demo 真实表格，T4）：组表两段式表头 —— 高度 = 2× 单行表头
+                        // （与 C1 无组表对照），叶子顺序 姓名→城市→街道→年龄；两段式渲染
+                        // 已由上方逐页离屏绘制冒烟覆盖
+                        AstTable t3d = findTable(sections[2]);
+                        AstTable t1d = findTable(sections[0]);
+                        assert t3d != null && t1d != null : "C3/C1 demo 表应定位";
+                        assert t3d.getColumnCount() == 4 : "C3 叶子列数 4, got " + t3d.getColumnCount();
+                        assert t3d.getHeaderHeight() == 2 * t1d.getHeaderHeight()
+                            : "C3 组表表头 = 2×单行表头, got " + t3d.getHeaderHeight()
+                              + " vs 单行 " + t1d.getHeaderHeight();
+                        List<AstTableColumn> leaves3 = t3d.getModel().getLeafColumns();
+                        assert leaves3.size() == 4 && "城市".equals(leaves3.get(1).title)
+                            && "街道".equals(leaves3.get(2).title) : "C3 叶子顺序 姓名→城市→街道→年龄";
+
                         // C4 断言（对 demo 真实表格）：选择状态由内核维护，经门面 getSelectedRow/
                         // setSelectedRow 读写一致；模式镜像（demo 点击读数与按钮切互的口径）
                         AstTable t4 = findTable(sections[3]);
@@ -438,6 +549,21 @@ public class AstTableDemo {
                             : "C4 模式应镜像到模型（demo 点击读数口径）";
                         t4.setSelectionMode(AstTable.SELECTION_SINGLE);
                         assert t4.getSelectedRow() == -1 : "C4 切回单选清空选择";
+
+                        // C4 批量 API 断言（T4，demo「批量选中/读取集合/清空多选」按钮同口径）：
+                        // setSelectedRows 往返 + 模型镜像 + clearRowSelection 双侧清空
+                        t4.setSelectionMode(AstTable.SELECTION_MULTIPLE);
+                        t4.setSelectedRows(new int[]{0, 2, 4});
+                        assert Arrays.equals(t4.getSelectedRows(), new int[]{0, 2, 4})
+                            : "C4 批量选中往返 {0,2,4}, got " + Arrays.toString(t4.getSelectedRows());
+                        assert t4.getModel().getSelectedViewRows().equals(
+                            new HashSet<Integer>(Arrays.asList(0, 2, 4)))
+                            : "C4 批量选中镜像到模型 {0,2,4}, got " + t4.getModel().getSelectedViewRows();
+                        t4.clearRowSelection();
+                        assert t4.getSelectedRows().length == 0 && t4.getSelectedRow() == -1
+                            && t4.getModel().getSelectedViewRows().isEmpty()
+                            : "C4 clearRowSelection 双侧清空";
+                        t4.setSelectionMode(AstTable.SELECTION_SINGLE);   // 复位为 demo 初始口径
 
                         // C7 断言（对 demo 真实表格）：展开文本已配置、getRowCount = 数据行数
                         // （1.x 口径：未展开时不含详情行；展开交互由内核自检覆盖，demo 层无公开切换 API）

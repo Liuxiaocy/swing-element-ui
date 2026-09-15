@@ -23,8 +23,10 @@ import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -83,22 +85,28 @@ import java.util.function.Function;
  *
  * <h3>模型侧状态 API（1.x 遗留）与 UI 状态的关系（2.0 申报）</h3>
  * <p>{@link AstTableModel} 自带的选择/展开状态口是 1.x 的模型侧状态，2.0 明确其与 UI 状态的
- * 关系如下（避免误以为直改模型能驱动界面）：</p>
+ * 关系如下：</p>
  * <ul>
- *   <li><b>选择（解耦，UI → 模型单向镜像）</b>：2.0 的 UI 选择状态以内核为准，读写走
- *       {@link #getSelectedRow()} / {@link #setSelectedRow(int)} /
- *       {@link #setSelectionMode(AstTableModel.SelectionMode)}。内核选择变化经
- *       {@code ListSelectionListener} <b>镜像</b>到 {@link AstTableModel#setSelectedViewRow(int)}
- *       （多选时镜像最小选中视图行；清空镜像 -1），故 1.x 模型口
- *       {@code getSelectedViewRow / isSelectedView / getSelectedViewRows} 仍可读到当前选择。
- *       反向<b>不成立</b>：直改模型侧选择（{@code setSelectedViewRow / toggleSelectedViewRow /
- *       toggleSelectAll}）不会更新 UI（模型无任何变更通知，内核视图不动）。
+ *   <li><b>选择（双向镜像，2.0 特性补齐 T1 恢复 1.x 模型侧语义）</b>：UI 选择状态以内核为准，
+ *       读写走 {@link #getSelectedRow()} / {@link #setSelectedRow(int)} /
+ *       {@link #getSelectedRows()} / {@link #setSelectedRows(int[])} /
+ *       {@link #clearRowSelection()} / {@link #setSelectionMode(AstTableModel.SelectionMode)}。
+ *       <b>UI → 模型</b>：内核选择变化经 {@code ListSelectionListener} <b>完整镜像</b>为模型侧
+ *       选中视图行集合——1.x 模型口 {@code getSelectedViewRow / isSelectedView /
+ *       getSelectedViewRows} 与 UI 读数一致（含多选全部行）。
+ *       <b>模型 → UI</b>：模型侧选择写入口（{@code setSelectedViewRow /
+ *       toggleSelectedViewRow / toggleSelectAll}）经 2.0 新增的
+ *       {@link AstTableModel.SelectionListener} 轻量回调驱动内核选择
+ *       （展开详情行与被筛选隐藏的行不可选，跳过；两个同步方向均有重入守卫，
+ *       不会来回回灌）。数据重建（addRow/setRows/sort/filter/clearRows）清空模型侧选择时
+ *       同步清空 UI 选择（1.x 口径）。
  *       <br><b>索引口径</b>：镜像值为<b>模型视图行（src 空间）</b>；筛选场景下与门面
- *       {@link #getSelectedRow()} <b>可能不等</b>（门面为数据视图行口径）。</li>
+ *       {@link #getSelectedRow()} / {@link #getSelectedRows()}（数据视图行口径）
+ *       <b>可能不等</b>。</li>
  *   <li><b>展开（数据源在模型，门面无程序化 API）</b>：展开状态的唯一数据源是模型的 expanded
  *       集合（桥按 {@code isExpandedView} 交错出展开详情行），2.0 门面<b>没有程序化展开 API</b>——
  *       展开仅由第一列行首 chevron 点击触发。直改 {@code model.toggleExpanded(raw)} 同样不会
- *       刷新内核视图（模型静默无通知；门面的 refresh 只在自身写 API 内调用）。</li>
+ *       刷新内核视图（模型展开状态无变更通知；门面的 refresh 只在自身写 API 内调用）。</li>
  * </ul>
  *
  * <h3>主题同步</h3>
@@ -118,7 +126,12 @@ import java.util.function.Function;
  *   table.addRow("张三", 28, "北京市朝阳区");
  * }</pre>
  *
- * <p>线程模型：仅 EDT。设计要点：表头行高 44/36/32、数据行高 40/32/28（尺寸档位 R1）。</p>
+ * <p>线程模型：仅 EDT。设计要点：表头行高 44/36/32、数据行高 40/32/28（尺寸档位 R1）；
+ * 有组列（带子列的列，{@link AstTableColumn#getChildren()} 非空）时表头渲染为两段式
+ * ——组行（组单元格跨其全部子列宽、标题居中）+ 叶子行（叶子列标题 + 排序 chevron），
+ * 行间 1px 分隔 token，表头总高度 = 2 × 行高（{@link #getHeaderHeight()}）；
+ * 无组列时单行表头与既有像素完全一致。组列不支持排序（组行点击无效果，最小语义），
+ * 组列所在叶子位置在叶子行画其子列自身标题、不重复画组标题（2.0 特性补齐 T2）。</p>
  *
  * @see AstTableCore
  * @see AstTableBridgeModel
@@ -177,6 +190,8 @@ public class AstTable extends AstContainerComponent {
     private JComponent emptyComponent;
     /** 门面筛选条件缓存（与内核 RowFilter 同源镜像；用于 getRowCount 的活派生）。 */
     private final Map<Integer, String> filterQueries = new HashMap<Integer, String>();
+    /** 选择双向同步重入守卫：任一方向同步进行期间抑制反方向回灌（仅 EDT，单标志即可）。 */
+    private boolean syncingSelection = false;
 
     // --- Constructors ---
     /**
@@ -233,29 +248,107 @@ public class AstTable extends AstContainerComponent {
     }
 
     /**
-     * 初始化容器布局：内核居中、表尾（合计行）置底；装配选择镜像监听。
+     * 初始化容器布局：内核居中、表尾（合计行）置底；装配选择双向镜像
+     * （UI → 模型完整镜像 + 模型 API → 驱动内核，2.0 特性补齐 T1 恢复 1.x 模型侧语义）。
      */
     private void init() {
         setLayout(new BorderLayout());
         add(core, BorderLayout.CENTER);
         add(footer, BorderLayout.SOUTH);
         applyFooterTier();
-        // M1：内核选择变化单向镜像到模型侧选择口（1.x 模型口保持可读；模型静默无通知，不回灌 UI）
+        // T1：内核选择变化 → 完整镜像到模型侧多选集合（getSelectedViewRows/isSelectedView 与 UI 一致）
         core.getTable().getSelectionModel().addListSelectionListener(e -> {
             if (!e.getValueIsAdjusting()) mirrorSelectionToModel();
+        });
+        // T1：模型侧选择写入口（toggleSelectAll 等）→ 驱动内核选择（1.x「模型口驱动 UI」语义恢复）
+        model.addSelectionListener(new AstTableModel.SelectionListener() {
+            public void selectionChanged() { applyModelSelectionToCore(); }
         });
     }
 
     /**
-     * 把内核当前选择镜像到 {@link AstTableModel#setSelectedViewRow(int)}（多选镜像最小选中行，
-     * 无选中镜像 -1）。只写不读（模型无通知，不存在回灌）；数据源被直改后选中行可能越界，
-     * 此时跳过不写。
+     * 把内核当前选择<b>完整镜像</b>到模型侧选择状态（T1，取代旧「最小行镜像」）：
+     * 选中桥行 → src 视图行集合写入 {@link AstTableModel}（单选写 {@code selectedViewRow}、
+     * 多选写整个集合），使 1.x 模型口 {@code getSelectedViewRows / isSelectedView} 读数与
+     * UI 一致。镜像写入期间由 {@link #syncingSelection} 守卫，模型回调不会回灌内核；
+     * 与模型侧现状等值时跳过（免写免回调）。数据源被直改后选中行可能越界，越界行跳过不写。
      */
     private void mirrorSelectionToModel() {
-        int br = core.getSelectedRow();
-        int v = br < 0 ? -1 : core.bridge.viewRowOf(br);
-        if (v >= model.viewRowCount() || v == model.getSelectedViewRow()) return;
-        model.setSelectedViewRow(v);
+        if (syncingSelection) return;
+        Set<Integer> sel = new HashSet<Integer>();
+        try {
+            for (int br : core.getSelectedRows()) {
+                if (core.bridge.isExpandedRow(br)) continue;    // 展开详情行不可选，防御性跳过
+                int v = core.bridge.viewRowOf(br);
+                if (v >= 0 && v < model.viewRowCount()) sel.add(v);
+            }
+        } catch (IndexOutOfBoundsException stale) {
+            return;   // 行集被直改而内核视图未刷新（模型静默直改窗口），内核读数不可信，跳过本事件
+        }
+        if (model.getSelectedViewRows().equals(sel)) return;    // 已一致（含同为空）
+        syncingSelection = true;
+        try {
+            model.setSelectedViewRow(-1);                       // 先清（合法值，不抛）
+            for (Integer v : sel) model.toggleSelectedViewRow(v);
+        } finally {
+            syncingSelection = false;
+        }
+    }
+
+    /**
+     * 把模型侧选择状态驱动到内核选择（模型 → UI 方向，1.x「模型口驱动 UI」语义恢复）。
+     * 由 {@link AstTableModel.SelectionListener} 回调触发（{@code toggleSelectAll} 等
+     * 模型侧写入口，以及数据重建清空选择的路径）。内核当前选择与模型一致时跳过
+     * （镜像回写场景零干扰，不重置内核 anchor/lead）；驱动期间由
+     * {@link #syncingSelection} 守卫抑制镜像回灌。
+     *
+     * <p>内核选择读数可能落在「行集被直改而内核视图未刷新」的陈旧窗口
+     * （{@code DefaultRowSorter.convertRowIndexToModel} 按实时桥行数校验陈旧选中行号会抛
+     * {@link IndexOutOfBoundsException}）：此时等值快路径不可判，直接走写入
+     * （信任模型侧状态——数据重建后模型选择为空，写入即清空内核选择，1.x 口径）。</p>
+     */
+    private void applyModelSelectionToCore() {
+        if (syncingSelection) return;
+        Set<Integer> want = model.getSelectedViewRows();
+        Set<Integer> cur = new HashSet<Integer>();
+        boolean readable = true;
+        try {
+            for (int br : core.getSelectedRows()) {
+                if (core.bridge.isExpandedRow(br) || !bridgeRowVisible(br)) continue;
+                cur.add(core.bridge.viewRowOf(br));
+            }
+        } catch (IndexOutOfBoundsException stale) {
+            readable = false;
+        }
+        if (readable && cur.equals(want)) return;
+        syncingSelection = true;
+        try {
+            int[] brs = new int[want.size()];
+            int n = 0;
+            for (Integer v : want) {
+                int br = bridgeRowOfSrcViewRow(v);
+                if (br >= 0) brs[n++] = br;      // 越界/不可见行跳过（数据源直改后防御）
+            }
+            core.setSelectedRows(Arrays.copyOf(brs, n));
+        } finally {
+            syncingSelection = false;
+        }
+    }
+
+    /**
+     * src 视图行 → 桥行（其数据行的桥位置 = v + 前面已展开数据行数）。
+     * 越界、落点是展开详情行或被门面筛选隐藏时返回 -1（调用方跳过）。
+     *
+     * @param v src 视图行号
+     * @return 对应桥行号；不可达返回 -1
+     */
+    private int bridgeRowOfSrcViewRow(int v) {
+        if (v < 0 || v >= model.viewRowCount()) return -1;
+        int extra = 0;
+        for (int i = 0; i < v; i++) if (model.isExpandedView(i)) extra++;
+        int br = v + extra;
+        if (br >= core.bridge.getRowCount() || core.bridge.isExpandedRow(br)) return -1;
+        return bridgeRowVisible(br) ? br : -1;
     }
 
     /**
@@ -274,6 +367,8 @@ public class AstTable extends AstContainerComponent {
      * LARGE：表头 44px / 行 40px / 字号 14pt
      * DEFAULT：表头 36px / 行 32px / 字号 14pt
      * SMALL：表头 32px / 行 28px / 字号 13pt
+     * <p>表头高度指单行高度；有组列时表头为两段式（组行 + 叶子行，
+     * {@link #getHeaderHeight()} 返回 2 × 该值，2.0 特性补齐 T2）。</p>
      *
      * @param tier 尺寸档位（SIZE_LARGE / SIZE_DEFAULT / SIZE_SMALL）
      * @throws IllegalArgumentException 如果 tier 超出有效范围
@@ -283,15 +378,18 @@ public class AstTable extends AstContainerComponent {
         applyFooterTier();
         revalidate(); repaint();
     }
-    /** 按当前档位同步表尾字体/行高。 */
+    /**
+     * 按当前档位同步表尾字体/行高。
+     */
     private void applyFooterTier() {
         Font f = theme().getFontBase().deriveFont(TIER_FONT[core.getTier()]);
         footer.applyTier(core.rowHeight(), f);
     }
     /**
-     * 获取当前表头行高。
+     * 获取当前表头总高度（2.0 特性补齐 T2）：
+     * 无组列 = 表头行高（单行表头）；有组列 = 2 × 表头行高（组行 + 叶子行两段式）。
      *
-     * @return 表头行高（px）
+     * @return 表头总高度（px）
      */
     public int getHeaderHeight() { return core.headerHeight(); }
     /**
@@ -387,6 +485,51 @@ public class AstTable extends AstContainerComponent {
         if (row == -1) { core.setSelectedRow(-1); return; }
         core.setSelectedRow(bridgeRowOfDataRow(row));   // 越界抛 IndexOutOfBoundsException（旧口径）
     }
+
+    /**
+     * 获取所有选中的数据视图行（多选批量读取口，2.0 特性补齐 T1）。
+     * 展开详情行不可选故不在其中；被筛选隐藏的行不占数据行号也不会出现。
+     * 模型侧镜像同步更新（{@code model.getSelectedViewRows()} 与本读数在无筛选时一致）。
+     *
+     * @return 选中数据视图行数组（升序）；无选中返回空数组
+     */
+    public int[] getSelectedRows() {
+        int[] brs = core.getSelectedRows();             // 桥行号，已升序
+        int[] out = new int[brs.length];
+        int n = 0;
+        for (int br : brs) {
+            if (core.bridge.isExpandedRow(br) || !bridgeRowVisible(br)) continue;
+            out[n++] = dataRowOfBridgeRow(br);
+        }
+        if (n < brs.length) out = Arrays.copyOf(out, n);
+        Arrays.sort(out);                               // 防御性升序（映射本就单调）
+        return out;
+    }
+
+    /**
+     * 批量设置选中的数据视图行（多选批量设置口，2.0 特性补齐 T1）。
+     * 替换式：先清空再选中给定全部行；模型侧镜像经选择监听同步更新。
+     * 单选模式下仅保留最后一行（Swing 单选语义）。
+     *
+     * @param rows 数据视图行数组；null 抛 IllegalArgumentException；空数组清空选择
+     * @throws IllegalArgumentException 如果 rows 为 null
+     * @throws IndexOutOfBoundsException 如果任一行越出可见数据行范围（与
+     *         {@link #setSelectedRow(int)} 同口径；校验先于任何选择变更，批量原子）
+     */
+    public void setSelectedRows(int[] rows) {
+        if (rows == null) throw new IllegalArgumentException("rows must not be null");
+        int[] brs = new int[rows.length];
+        for (int i = 0; i < rows.length; i++) brs[i] = bridgeRowOfDataRow(rows[i]);
+        core.setSelectedRows(brs);
+    }
+
+    /**
+     * 清空行选择（2.0 特性补齐 T1；模型侧镜像经选择监听同步清空）。
+     */
+    public void clearRowSelection() {
+        core.clearSelection();
+    }
+
     /**
      * 设置选择模式（单选/多选）。切换会清空当前选择。
      * <p>注意 2.0 多选语义：单击置选中（替换），Ctrl+单击 toggle，Shift 扩展区间
@@ -807,7 +950,12 @@ public class AstTable extends AstContainerComponent {
      * 覆盖：构造器参数校验、数据 API（addRow/setRows/getRowCount/getValueAt/selection）、
      * 尺寸档位、排序（model.sort + 表头点击循环）、筛选（model.filter + 门面 RowFilter 双路径）、
      * 展开（chevron 点击 + 键盘跳过展开行）、编辑（双击提交/取消 + 覆盖层取值）、
-     * 多选语义（Ctrl toggle / 单击替换 + 选择镜像到模型侧）、合计行、合并/状态模型 API、空状态、
+     * 多选语义（Ctrl toggle / 单击替换 + 选择完整镜像到模型侧）、
+     * 模型侧多选恢复（getSelectedViewRows/isSelectedView 与 UI 一致、toggleSelectAll 驱动内核、
+     * 展开行排除）与门面批量 API（getSelectedRows/setSelectedRows/clearRowSelection）、
+     * 合计行、合并/状态模型 API、空状态、
+     * 多级表头（两段式：组行跨子列居中 + 叶子行标题/chevron，高度翻倍、组行点击不排序、
+     * 无组单行回归、与多选/展开/排序/筛选兼容，2.0 特性补齐 T2）、
      * 显式 setPreferredSize/setMinimumSize 兼容 + 无显式值时 1.x 自然首选/最小公式、
      * 四主题同步与离屏绘制（内核绘制内含对比度断言）。
      */
@@ -960,18 +1108,137 @@ public class AstTable extends AstContainerComponent {
 
         // --- C3: 多级表头（叶子顺序为模型口径；getDepth 为列口径）---
         AstTableColumn c3name = new AstTableColumn("姓名", 100);
-        AstTableColumn c3city = new AstTableColumn("城市", 120);
+        AstTableColumn c3city = new AstTableColumn("城市", 120, Align.LEFT, true, AstTableColumn.Fixed.NONE, null);
         AstTableColumn c3street = new AstTableColumn("街道", 160);
         AstTableColumn c3addr = new AstTableColumn("地址", Arrays.asList(c3city, c3street));
-        AstTableColumn c3age = new AstTableColumn("年龄", 80);
+        AstTableColumn c3age = new AstTableColumn("年龄", 80, Align.CENTER, true, AstTableColumn.Fixed.NONE, null);
         AstTable t3 = new AstTable(new AstTableColumn[]{c3name, c3addr, c3age});
         assert c3addr.getDepth() == 2 : "C3 地址组层级=2";
         assert t3.getColumnCount() == 4 : "C3 叶子列数=4";
         List<AstTableColumn> c3leaves = t3.getModel().getLeafColumns();
         assert c3leaves.size() == 4 : "C3 叶子=4";
         assert c3leaves.get(1) == c3city && c3leaves.get(2) == c3street : "C3 叶子顺序 城市→街道";
-        // 多级表头离屏绘制不抛异常（内核装配）
-        paintOffscreen(t3, 400, 200);
+
+        // --- T2: 多级表头渲染（两段式：组行 + 叶子行；2.0 特性补齐）---
+        // 高度口径：有组 = 2×表头行高；无组 = 单行行高（回归）
+        AstTable t3plain = new AstTable(new Column[]{ new Column("姓名", 100), new Column("年龄", 80) });
+        assert t3plain.getHeaderHeight() == 36 : "T2 无组表头单行 36, got " + t3plain.getHeaderHeight();
+        assert t3.getHeaderHeight() == 2 * t3plain.getHeaderHeight()
+            : "T2 有组表头 = 2×单行, got " + t3.getHeaderHeight();
+        assert t3.getPreferredSize().equals(new Dimension(t3.getTotalWidth() + 2, 72 + 2))
+            : "T2 组表 0 行自然首选含两行表头, got " + t3.getPreferredSize();
+        assert t3.getMinimumSize().height == 72 + t3.getRowHeight() : "T2 组表自然最小含两行表头";
+        assert t3plain.getPreferredSize().height == 36 + 2 : "T2 无组 0 行首选高不变（单行回归）";
+        // 表头像素断言：组单元格跨子列范围、叶子标题位置、两行分隔线、chevron 在叶子行
+        JTable jtg = t3.core.getTable();
+        jtg.setSize(t3.getTotalWidth(), 96);
+        jtg.doLayout();
+        javax.swing.table.JTableHeader hd3 = jtg.getTableHeader();
+        javax.swing.table.TableColumnModel cm3 = hd3.getColumnModel();
+        int[] xs = new int[5];                          // 叶子列 x 累计（实际列宽口径）
+        for (int i = 0; i < 4; i++) xs[i + 1] = xs[i] + cm3.getColumn(i).getWidth();
+        assert xs[4] == t3.getTotalWidth() : "T2 列宽 = 声明宽, got " + xs[4];
+        int gh = t3.core.groupRowHeight();              // 36
+        int hh = t3.getHeaderHeight();                  // 72
+        hd3.setSize(xs[4], hh);
+        java.awt.image.BufferedImage gimg =
+            new java.awt.image.BufferedImage(xs[4], hh, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D gg = gimg.createGraphics();
+        hd3.paint(gg);
+        Color hbg = t3.core.headerBg(), hsep = t3.core.headerSeparator();
+        // 组行：顶层叶子位置留白，组单元格标题有墨且水平居中于子列范围
+        assert allBg(gimg, xs[0] + 2, 2, xs[1] - 2, gh - 3, hbg) : "T2 组行叶子位置留白（姓名上方）";
+        assert allBg(gimg, xs[3] + 2, 2, xs[4] - 2, gh - 3, hbg) : "T2 组行叶子位置留白（年龄上方无标题/chevron）";
+        assert hasInk(gimg, xs[1] + 2, 2, xs[3] - 2, gh - 3, hbg) : "T2 组行「地址」标题有墨";
+        int inkMinX = -1, inkMaxX = -1;
+        for (int x = xs[1]; x <= xs[3]; x++)
+            for (int y = 2; y <= gh - 3; y++)
+                if (!rgbNear(gimg.getRGB(x, y), hbg)) { if (inkMinX < 0) inkMinX = x; inkMaxX = x; }
+        assert inkMinX >= 0 && Math.abs((inkMinX + inkMaxX) / 2 - (xs[1] + xs[3]) / 2) <= 5
+            : "T2 组标题水平居中, ink=" + inkMinX + ".." + inkMaxX;
+        // 叶子行：全部叶子标题都有墨（组列所在叶子位置画子列自身标题，不重复组标题）
+        assert hasInk(gimg, xs[0] + 2, gh + 2, xs[1] - 2, hh - 3, hbg) : "T2 叶子行「姓名」标题";
+        assert hasInk(gimg, xs[1] + 2, gh + 2, xs[2] - 2, hh - 3, hbg) : "T2 叶子行「城市」子列标题";
+        assert hasInk(gimg, xs[2] + 2, gh + 2, xs[3] - 2, hh - 3, hbg) : "T2 叶子行「街道」子列标题";
+        assert hasInk(gimg, xs[3] + 2, gh + 2, xs[4] - 2, hh - 3, hbg) : "T2 叶子行「年龄」标题";
+        // 组行/叶子行 1px 分隔 token + 表头底部 1px 分隔 token
+        assert rgbNear(gimg.getRGB(xs[2], gh - 1), hsep) : "T2 组行/叶子行分隔 token";
+        assert rgbNear(gimg.getRGB(xs[2], hh - 1), hsep) : "T2 表头底部 1px 分隔 token";
+        // 排序 chevron 在叶子行（年龄可排序，中性 chevron 恒画；年龄上方组行已断言留白）
+        int chX = xs[4] - 14, chY = gh + (hh - gh) / 2;
+        assert hasInk(gimg, chX - 6, chY - 4, chX + 6, chY + 4, hbg) : "T2 排序 chevron 在叶子行";
+        gg.dispose();
+        // 组行点击：无排序效果（组列不可排序，最小语义）
+        press(hd3, (xs[1] + xs[3]) / 2, gh / 2, 1, 0);
+        assert t3.getModel().getSortLeaf() == -1 : "T2 组行点击不排序（初始无排序）";
+        t3.setSort(1, AstTableModel.SortDir.ASC);       // 城市（组子列）经 API 排序照常
+        assert t3.core.sortApplyCount == 1 : "T2 组子列 setSort 正常";
+        press(hd3, (xs[1] + xs[3]) / 2, gh / 2, 1, 0);
+        assert t3.getModel().getSortLeaf() == 1 && t3.getModel().getSortDir() == AstTableModel.SortDir.ASC
+            : "T2 组行点击不改变已有排序";
+        // 叶子行点击排序照旧：城市 升 → 降 → 无（chevron 所在行即命中行）
+        press(hd3, (xs[1] + xs[2]) / 2, gh + gh / 2, 1, 0);
+        assert t3.getModel().getSortDir() == AstTableModel.SortDir.DESC : "T2 叶子行点击排序循环不变（降）";
+        press(hd3, (xs[1] + xs[2]) / 2, gh + gh / 2, 1, 0);
+        assert t3.getModel().getSortDir() == AstTableModel.SortDir.NONE : "T2 排序循环至无";
+        // 组表与 T1 多选 / 展开 / 排序 / 筛选全兼容（回归）
+        t3.addRow("张三", "上海市", "浦东新区", 28);
+        t3.addRow("李四", "北京市", "海淀区", 34);
+        t3.addRow("王五", "广州市", "天河区", 22);
+        t3.setSort(1, AstTableModel.SortDir.ASC);
+        assert "上海市".equals(t3.getValueAt(0, 1)) : "T2 组子列排序生效（城市 Unicode 升序：上<北<广）, got "
+            + t3.getValueAt(0, 1);
+        t3.setFilter(1, "京");
+        assert t3.getRowCount() == 1 && "北京市".equals(t3.getValueAt(0, 1)) : "T2 组子列筛选生效";
+        t3.clearFilter();
+        assert t3.getRowCount() == 3 : "T2 清筛选还原 3 行";
+        t3.setRowExpandText(r -> "详情#" + r);
+        t3.getModel().toggleExpanded(0);
+        t3.core.refresh();
+        assert t3.getRowCount() == 4 : "T2 组表展开行照常";
+        t3.setSelectionMode(AstTable.SELECTION_MULTIPLE);
+        t3.setSelectedRows(new int[]{0, 2});
+        assert Arrays.equals(t3.getSelectedRows(), new int[]{0, 2}) : "T2 组表多选批量 API 照常";
+        assert t3.getModel().getSelectedViewRows().equals(new HashSet<Integer>(Arrays.asList(0, 2)))
+            : "T2 组表多选镜像照常（T1 兼容）";
+        assert t3.getHeaderHeight() == 72 : "T2 组表全程表头两行高不变";
+        // 组表整表离屏绘制不抛异常（含两段式表头对比度断言）
+        paintOffscreen(t3, t3.getTotalWidth() + 2, 200);
+
+        // --- T3: 列冻结（门面装配 + 冻结带像素 + 表头排序；2.0 特性补齐）---
+        AstTable tfr = new AstTable(new AstTableColumn[]{
+            new AstTableColumn("F0", 100, AstTable.Align.LEFT, true, AstTableColumn.Fixed.LEFT, null),
+            new AstTableColumn("M1", 200),
+            new AstTableColumn("M2", 200),
+            new AstTableColumn("F3", 100, AstTable.Align.LEFT, true, AstTableColumn.Fixed.RIGHT, null)});
+        tfr.addRow("a0", "b0", "c0", "d0");
+        tfr.addRow("a1", "b1", "c1", "d1");
+        tfr.addRow("a2", "b2", "c2", "d2");
+        assert tfr.core.hasFrozen() && tfr.core.frozenLeftCount() == 1 && tfr.core.frozenRightCount() == 1
+            : "T3 门面冻结集合 = 左前缀 1 + 右后缀 1";
+        paintOffscreen(tfr, 300, 200);                  // 冻结覆盖层整表绘制冒烟（含对比度断言）
+        tfr.setSize(300, 200);
+        layoutDeep(tfr);                        // 递归布局：视口/滚动条就位后冻结几何才成立
+        int fvw = tfr.core.getTable().getVisibleRect().width;
+        assert fvw > 100 && fvw <= 300 : "T3 前置：视口就位, got " + fvw;
+        int flw = tfr.core.frozenLeftWidth();
+        java.awt.image.BufferedImage fa =
+            new java.awt.image.BufferedImage(300, 200, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D fga = fa.createGraphics();
+        tfr.paint(fga);
+        fga.dispose();
+        tfr.core.scrollHorizontalTo(150);
+        java.awt.image.BufferedImage fb =
+            new java.awt.image.BufferedImage(300, 200, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D fgb = fb.createGraphics();
+        tfr.paint(fgb);
+        fgb.dispose();
+        assert AstTableCore.regionEquals(fa, fb, 0, 0, flw - 1, 150) : "T3 门面滚动后左冻结带逐像素不变";
+        assert AstTableCore.regionEquals(fa, fb, fvw - 100, 0, 299, 150) : "T3 门面滚动后右冻结带逐像素不变";
+        press(tfr.core.getTable().getTableHeader(), flw / 2 + 150, tfr.getHeaderHeight() / 2, 1, 0);
+        assert tfr.core.sortApplyCount == 1 && tfr.getModel().getSortLeaf() == 0
+            : "T3 门面冻结列表头点击排序";
+        tfr.setSort(0, AstTableModel.SortDir.NONE);
 
         // --- C4: 单选 / 多选（2.0 语义：单击替换、Ctrl toggle、Shift 扩展）---
         AstTable t4 = new AstTable(new AstTableColumn[]{
@@ -997,7 +1264,11 @@ public class AstTable extends AstContainerComponent {
         assert t4.core.getSelectedRows().length == 2
             && t4.core.getSelectedRows()[0] == 2 && t4.core.getSelectedRows()[1] == 3
             : "C4 Ctrl+单击累加 {2,3}, got " + Arrays.toString(t4.core.getSelectedRows());
-        assert t4.getModel().getSelectedViewRow() == 2 : "M1 多选镜像最小选中行";
+        // T1：模型镜像从「最小行」升级为完整选中集合（getSelectedViewRows/isSelectedView 与 UI 一致）
+        assert t4.getModel().getSelectedViewRows().equals(new HashSet<Integer>(Arrays.asList(2, 3)))
+            : "M1/T1 多选镜像完整集合 {2,3}, got " + t4.getModel().getSelectedViewRows();
+        assert t4.getModel().isSelectedView(2) && t4.getModel().isSelectedView(3)
+            && !t4.getModel().isSelectedView(4) : "M1/T1 isSelectedView 与 UI 一致";
         t4.setSelectionMode(AstTable.SELECTION_SINGLE);
         assert jt4.getSelectionModel().getSelectionMode() == javax.swing.ListSelectionModel.SINGLE_SELECTION
             : "C4 SINGLE 映射 SINGLE_SELECTION";
@@ -1007,6 +1278,77 @@ public class AstTable extends AstContainerComponent {
         assert t4.getSelectedRow() == 1 && t4.core.getSelectedRows().length == 1 : "C4 单选互斥";
         // 离屏绘制不抛异常（含选中行）
         paintOffscreen(t4, 300, 200);
+
+        // --- T1: 模型侧多选恢复 + 门面批量 API（2.0 特性补齐；双向镜像 + 展开行排除）---
+        AstTable tsel = new AstTable(new AstTableColumn[]{
+            new AstTableColumn("姓名", 120), new AstTableColumn("年龄", 80)});
+        for (int i = 0; i < 4; i++) tsel.addRow("m" + i, i);
+        tsel.setRowExpandText(r -> "详情#" + r);
+        tsel.getModel().toggleExpanded(1);          // raw1 展开：桥行 0,1,2(展开),3,4
+        tsel.core.refresh();
+        assert tsel.getRowCount() == 5 : "T1 前置：4 数据行 + 1 展开行, got " + tsel.getRowCount();
+        JTable jtsel = tsel.core.getTable();
+        jtsel.setSize(300, 5 * tsel.getRowHeight() + AstTableCore.EXPAND_H);   // 含展开行 80px
+        jtsel.doLayout();
+        int rhS = tsel.getRowHeight();
+        tsel.setSelectionMode(AstTable.SELECTION_MULTIPLE);
+        // UI 多选（Ctrl+点击合成，跨展开行）→ 模型 getSelectedViewRows/isSelectedView 一致
+        // 视图行布局：vr0/vr1 各 32px，vr2 为展开行 80px，vr3/vr4 各 32px
+        press(jtsel, 30, rhS / 2, 1, 0);                                        // 数据行 0（桥行 0）
+        press(jtsel, 30, rhS + rhS / 2, 1, InputEvent.CTRL_DOWN_MASK | InputEvent.CTRL_MASK);      // +数据行 1
+        press(jtsel, 30, 3 * rhS + AstTableCore.EXPAND_H + rhS / 2, 1,
+            InputEvent.CTRL_DOWN_MASK | InputEvent.CTRL_MASK);                                     // +数据行 3（桥行 4）
+        assert Arrays.equals(tsel.getSelectedRows(), new int[]{0, 1, 3})
+            : "T1 门面多选读取 {0,1,3}, got " + Arrays.toString(tsel.getSelectedRows());
+        assert tsel.getModel().getSelectedViewRows().equals(new HashSet<Integer>(Arrays.asList(0, 1, 3)))
+            : "T1 UI→模型镜像完整多选集合, got " + tsel.getModel().getSelectedViewRows();
+        assert tsel.getModel().isSelectedView(0) && tsel.getModel().isSelectedView(1)
+            && tsel.getModel().isSelectedView(3) : "T1 isSelectedView 选中行 true";
+        assert !tsel.getModel().isSelectedView(2) && !tsel.getModel().isSelectedView(4)
+            : "T1 isSelectedView 未选中行 false";
+        // 批量设置往返：setSelectedRows({0,2}) → getSelectedRows()
+        tsel.setSelectedRows(new int[]{0, 2});
+        assert Arrays.equals(tsel.getSelectedRows(), new int[]{0, 2})
+            : "T1 setSelectedRows 往返, got " + Arrays.toString(tsel.getSelectedRows());
+        assert tsel.getModel().getSelectedViewRows().equals(new HashSet<Integer>(Arrays.asList(0, 2)))
+            : "T1 批量设置镜像到模型 {0,2}";
+        // 模型 toggleSelectAll → 驱动内核选择 = 全部数据行（展开行排除）
+        tsel.getModel().toggleSelectAll();
+        assert Arrays.equals(tsel.core.getSelectedRows(), new int[]{0, 1, 3, 4})
+            : "T1 toggleSelectAll 内核选中全部数据行(桥行, 展开行2排除), got "
+              + Arrays.toString(tsel.core.getSelectedRows());
+        assert !tsel.core.isRowSelected(2) : "T1 展开详情行不被选中";
+        assert Arrays.equals(tsel.getSelectedRows(), new int[]{0, 1, 2, 3})
+            : "T1 门面读数 = 全部数据视图行, got " + Arrays.toString(tsel.getSelectedRows());
+        assert tsel.getModel().getSelectedViewRows().size() == 4 : "T1 模型读数 = 全部视图行";
+        tsel.getModel().toggleSelectAll();          // 再 toggle → 全清（模型驱动 UI）
+        assert tsel.getSelectedRows().length == 0 && tsel.getSelectedRow() == -1
+            : "T1 再 toggle 全清（UI）";
+        assert tsel.getModel().getSelectedViewRows().isEmpty() : "T1 再 toggle 全清（模型）";
+        // clearRowSelection：双侧清空
+        tsel.setSelectedRows(new int[]{1, 3});
+        assert Arrays.equals(tsel.getSelectedRows(), new int[]{1, 3}) : "T1 前置 {1,3}";
+        tsel.clearRowSelection();
+        assert tsel.getSelectedRows().length == 0 && tsel.getSelectedRow() == -1
+            && tsel.getModel().getSelectedViewRows().isEmpty() : "T1 clearRowSelection 双侧清空";
+        // 越界口径与 null 守卫（与 setSelectedRow 同口径；校验先于任何选择变更）
+        threw = false;
+        try { tsel.setSelectedRows(new int[]{0, 99}); } catch (IndexOutOfBoundsException e) { threw = true; }
+        assert threw : "T1 setSelectedRows 越界应抛 IndexOutOfBoundsException";
+        assert tsel.getSelectedRows().length == 0 : "T1 越界校验失败时无部分选择";
+        threw = false;
+        try { tsel.setSelectedRows(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "T1 setSelectedRows(null) 应抛 IAE";
+        // 单选模式下批量设置仅保留最后一行（Swing 单选语义）
+        tsel.setSelectionMode(AstTable.SELECTION_SINGLE);
+        tsel.setSelectedRows(new int[]{0, 2});
+        assert Arrays.equals(tsel.getSelectedRows(), new int[]{2})
+            : "T1 单选批量设置保留最后一行, got " + Arrays.toString(tsel.getSelectedRows());
+        // 模型侧 setSelectedViewRow 直接驱动 UI（1.x 模型口语义恢复）
+        tsel.getModel().setSelectedViewRow(1);
+        assert tsel.getSelectedRow() == 1 && tsel.getSelectedRows().length == 1
+            : "T1 模型 setSelectedViewRow 驱动内核, got " + tsel.getSelectedRow();
+        paintOffscreen(tsel, 300, 200);
 
         // --- C5: 排序（升/降/无，model.sort 数据口径）---
         AstTable t5 = new AstTable(new AstTableColumn[]{
@@ -1301,11 +1643,24 @@ public class AstTable extends AstContainerComponent {
                 paintOffscreen(tn, 300, 240);   // 空状态表
                 paintOffscreen(t8, 300, 200);   // 合计行表（触发表尾对比度断言）
                 paintOffscreen(t9, 220, 160);   // 状态行表（触发内核行底对比度断言）
+                paintOffscreen(t3, 470, 220);   // 组表（T2 两段式表头；触发组行/叶子行对比度断言）
+                paintOffscreen(tfr, 300, 200);  // 冻结表（T3 冻结覆盖层；触发冻结分隔线对比度断言）
+                ElementTheme.assertContrast(t3.core.headerInk(), t3.core.headerBg(),
+                    tm + " T2 组表头文字 vs 表头底");
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedTableTheme);
         }
         assert savedTableTheme.equals(theme().getName()) : "Table 四主题矩阵后主题现场应恢复";
+    }
+
+    /** 递归布局子树（自检冻结像素断言用；内核 layoutTree 同式）。 */
+    private static void layoutDeep(java.awt.Container c) {
+        c.doLayout();
+        for (int i = 0; i < c.getComponentCount(); i++) {
+            java.awt.Component ch = c.getComponent(i);
+            if (ch instanceof java.awt.Container) layoutDeep((java.awt.Container) ch);
+        }
     }
 
     /** 离屏构建并绘制门面整组件（触发内核绘制路径内全部对比度断言）。 */
@@ -1316,6 +1671,26 @@ public class AstTable extends AstContainerComponent {
             new java.awt.image.BufferedImage(Math.max(1, w), Math.max(1, h), java.awt.image.BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = img.createGraphics();
         try { t.paint(g); } finally { g.dispose(); }
+    }
+
+    /** 采样色与期望色的通道差和 ≤ 6 视为一致（内核同口径）。 */
+    private static boolean rgbNear(int rgb, Color c) {
+        return Math.abs(((rgb >> 16) & 0xFF) - c.getRed())
+            + Math.abs(((rgb >> 8) & 0xFF) - c.getGreen())
+            + Math.abs((rgb & 0xFF) - c.getBlue()) <= 6;
+    }
+
+    /** 矩形内是否存在异于底色的墨迹像素（文字/图形判定；抗锯齿边缘像素即算命中）。 */
+    private static boolean hasInk(java.awt.image.BufferedImage img, int x0, int y0, int x1, int y1, Color bg) {
+        for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++)
+                if (!rgbNear(img.getRGB(x, y), bg)) return true;
+        return false;
+    }
+
+    /** 矩形内全部像素与底色一致（留白/空白断言）。 */
+    private static boolean allBg(java.awt.image.BufferedImage img, int x0, int y0, int x1, int y1, Color bg) {
+        return !hasInk(img, x0, y0, x1, y1, bg);
     }
 
     /** 合成鼠标按下/释放/点击（组件局部坐标；并入 BUTTON1 与新旧修饰位 = 真实 AWT 口径）。 */

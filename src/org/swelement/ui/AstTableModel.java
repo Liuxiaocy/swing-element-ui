@@ -34,6 +34,9 @@ import java.util.function.Predicate;
  *   <li>C7：展开行（每行可展开/收起详情区块）</li>
  *   <li>C8：表尾合计行（数值聚合：求和/平均/计数）</li>
  *   <li>C9：合并单元格（rowspan/colspan）、行状态（SUCCESS/WARNING/DANGER/INFO）</li>
+ *   <li>2.0 最小扩展：模型侧选择变更回调 {@link SelectionListener}——1.x 模型无任何通知机制
+ *       （静默变更），为恢复「模型侧选择驱动 UI」的 1.x 语义而新增；未注册监听器时
+ *       与 1.x 行为完全一致（静默）。</li>
  * </ul>
  *
  * @see AstTable
@@ -79,6 +82,28 @@ public class AstTableModel {
         INFO
     }
 
+    /**
+     * 模型侧选择变更监听器（2.0 最小扩展）。
+     *
+     * <p>1.x 的 {@code AstTableModel} 没有任何变更通知机制（读源结论：无 listener 字段、
+     * 无 fire 方法，所有变更静默），因此 2.0 内核化后「直改模型侧选择不会驱动 UI」。
+     * 为恢复 1.x 的模型侧语义，本回调在模型侧选择写入口变更选择状态后触发，
+     * 门面（{@link AstTable}）借此把模型侧选择驱动到 UI 内核。</p>
+     *
+     * <p>触发点（均为选择状态真正被写入的路径）：{@link #setSelectionMode}、
+     * {@link #setSelectedViewRow(int)}、{@link #toggleSelectedViewRow(int)}、
+     * {@link #toggleSelectAll()}，以及清空选择的内部路径（数据重建
+     * {@code rebuildView}：addRow/setRows/sort/filter，与 {@link #clearRows()}）。
+     * 回调无参数，监听器经 {@link #getSelectedViewRow()} /
+     * {@link #getSelectedViewRows()} / {@link #isSelectedView(int)} 读取最新状态。</p>
+     */
+    public interface SelectionListener {
+        /**
+         * 模型侧选择状态变更后回调（仅 EDT）。
+         */
+        void selectionChanged();
+    }
+
     /** 列定义列表。 */
     private final List<AstTableColumn> columns;
     /** 原始行数据。 */
@@ -118,6 +143,10 @@ public class AstTableModel {
 
     /** 选择模式。 */
     private SelectionMode selectionMode = SelectionMode.SINGLE;
+
+    // --- 2.0 最小扩展：模型侧选择变更回调（见 SelectionListener javadoc）---
+    /** 选择变更监听列表（未注册时模型保持 1.x 静默行为）。 */
+    private final List<SelectionListener> selectionListeners = new ArrayList<SelectionListener>();
 
     /**
      * 创建表格数据视图模型。
@@ -208,6 +237,7 @@ public class AstTableModel {
         view.clear();
         selectedViewRow = -1;
         selectedViewRows.clear();
+        fireSelectionChanged();
     }
 
     // --- 视图查询 ---
@@ -530,7 +560,8 @@ public class AstTableModel {
     /**
      * 依据当前 filter + sort 重建视图索引。
      * 步骤：先筛选 raw → 得到 base 列表 → 在 base 上排序 → 赋值给 view。
-     * 清空当前选择（单选和多选）。
+     * 清空当前选择（单选和多选），并通知选择监听（2.0：addRow/setRows/sort/filter
+     * 经此路径清空选择时，门面得以同步清空 UI 侧选择，1.x 口径）。
      */
     private void rebuildView() {
         List<Integer> base = new ArrayList<Integer>();
@@ -549,6 +580,7 @@ public class AstTableModel {
         view = base;
         selectedViewRow = -1;
         selectedViewRows.clear();
+        fireSelectionChanged();
     }
 
     /**
@@ -573,7 +605,7 @@ public class AstTableModel {
 
     /**
      * 设置选择模式。
-     * 切换模式时会清空当前所有选择。
+     * 切换模式时会清空当前所有选择，并通知选择监听（2.0）。
      *
      * @param m 选择模式
      */
@@ -581,6 +613,7 @@ public class AstTableModel {
         this.selectionMode = m;
         selectedViewRow = -1;
         selectedViewRows.clear();
+        fireSelectionChanged();
     }
 
     /**
@@ -593,6 +626,7 @@ public class AstTableModel {
     /**
      * 设置选中的视图行。
      * 在多选模式下会清空多选集合。
+     * 变更后通知选择监听（2.0；门面借此把模型侧选择驱动到 UI 内核）。
      *
      * @param v 视图行索引；-1 表示取消选中
      * @throws IndexOutOfBoundsException 如果 v 超出有效范围（v &lt; -1 或 v &gt;= view.size()）
@@ -602,6 +636,7 @@ public class AstTableModel {
         this.selectedViewRow = v;
         selectedViewRows.clear();
         if (v >= 0) selectedViewRows.add(v);
+        fireSelectionChanged();
     }
 
     /**
@@ -629,6 +664,7 @@ public class AstTableModel {
      * 切换指定视图行的选中状态。
      * 单选模式下：如果已选中则取消，否则选中该行。
      * 多选模式下：如果已选中则取消，否则加入选中集合。
+     * 状态实际变更（v 在有效范围内）后通知选择监听（2.0）。
      *
      * @param v 视图行索引
      */
@@ -637,16 +673,19 @@ public class AstTableModel {
         if (selectionMode == SelectionMode.SINGLE) selectedViewRow = (v == selectedViewRow) ? -1 : v;
         else if (selectedViewRows.contains(v)) selectedViewRows.remove(v);
         else selectedViewRows.add(v);
+        fireSelectionChanged();
     }
 
     /**
      * 切换全选状态（仅多选模式有效）。
      * 如果所有行都已选中则取消全选，否则选中所有行。
+     * 状态变更后通知选择监听（2.0；门面借此把全选驱动到 UI 内核，展开详情行不选）。
      */
     public void toggleSelectAll() {
         if (selectionMode != SelectionMode.MULTIPLE) return;
         if (selectedViewRows.size() == view.size()) selectedViewRows.clear();
         else for (int i = 0; i < view.size(); i++) selectedViewRows.add(i);
+        fireSelectionChanged();
     }
 
     /**
@@ -659,5 +698,37 @@ public class AstTableModel {
         java.util.Set<Integer> s = new java.util.HashSet<Integer>(selectedViewRows);
         if (selectionMode != SelectionMode.MULTIPLE && selectedViewRow >= 0) s.add(selectedViewRow);
         return s;
+    }
+
+    // --- 2.0 最小扩展：选择变更监听（见 SelectionListener javadoc；触发点均已接入）---
+
+    /**
+     * 注册模型侧选择变更监听（2.0 新增；1.x 模型静默无通知，本回调为恢复
+     * 「模型侧选择驱动 UI」语义的最小扩展）。
+     *
+     * @param l 监听器，不能为 null
+     * @throws IllegalArgumentException 如果 l 为 null
+     */
+    public void addSelectionListener(SelectionListener l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        selectionListeners.add(l);
+    }
+
+    /**
+     * 移除模型侧选择变更监听。
+     *
+     * @param l 监听器，不能为 null
+     * @throws IllegalArgumentException 如果 l 为 null
+     */
+    public void removeSelectionListener(SelectionListener l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        selectionListeners.remove(l);
+    }
+
+    /** 通知所有选择监听（索引循环，容忍监听器在回调中自我移除）。 */
+    private void fireSelectionChanged() {
+        for (int i = 0; i < selectionListeners.size(); i++) {
+            selectionListeners.get(i).selectionChanged();
+        }
     }
 }
