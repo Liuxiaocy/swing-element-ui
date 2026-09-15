@@ -162,8 +162,7 @@ public class AstRate extends AstInteractiveComponent {
     }
 
     // --- 尺寸档位 ---
-    public static final int SIZE_LARGE = 0, SIZE_DEFAULT = 1, SIZE_SMALL = 2;
-    private static final int[] TIER_STAR = {30, 24, 18};
+    public static final int SIZE_LARGE = 0, SIZE_DEFAULT = 1, SIZE_SMALL = 2;    private static final int[] TIER_STAR = {30, 24, 18};
 
     /**
      * 设置尺寸档位（对齐 Element UI）：星星大小分别为 30/24/18 像素。
@@ -174,6 +173,18 @@ public class AstRate extends AstInteractiveComponent {
     public void setSize(int t) {
         if (t < SIZE_LARGE || t > SIZE_SMALL) throw new IllegalArgumentException("tier out of range: " + t);
         setStarSize(TIER_STAR[t]);
+    }
+
+    /**
+     * 星形"已选"ink（满星/半星填充与同色细描边，画在白色星底上）：
+     * warning 派生到对白 ≥3.0:1（WCAG 1.4.11 非文字对比度）。
+     * <p>对照面是 drawStar 里硬编码的白色星底圆；组件内没有数字评分文字
+     * 承担同一信息（WCAG 1.4.11 冗余豁免不成立），故按达标派生而非豁免。</p>
+     *
+     * @return 派生后的星形 ink
+     */
+    private Color starInk() {
+        return org.swelement.core.ElementTheme.ensureContrast(theme().getWarning(), Color.WHITE, 3.0f);
     }
 
     /**
@@ -233,14 +244,15 @@ public class AstRate extends AstInteractiveComponent {
             g.translate(-cx, -cy);
         }
         Path2D star = starPath(cx, cy, r);
-        Color fillCol = (filled > 0f) ? theme().getWarning() : Color.WHITE;
-        Color borderCol = (filled > 0f) ? theme().getWarning() : theme().getBorderBase();
+        Color ink = starInk();
+        Color fillCol = (filled > 0f) ? ink : Color.WHITE;
+        Color borderCol = (filled > 0f) ? ink : theme().getBorderBase();
         // 背景：白底圆（避免穿透）
         g.setColor(Color.WHITE);
         g.fill(star);
         if (filled == 0.5f) {
             // 半星：左半填充
-            g.setColor(theme().getWarning());
+            g.setColor(ink);
             g.setClip(new Rectangle2D.Float(cx - r, cy - r, r, r * 2));
             g.fill(star);
             g.setClip(null);
@@ -406,6 +418,27 @@ public class AstRate extends AstInteractiveComponent {
             }
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
+
+        // ---- 四主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：满星/半星填充与同色描边
+        //      画在白色星底上，是"已选"信息的唯一载体（组件内无数字评分文字冗余，
+        //      豁免不成立）→ warning 必须派生到达标（对绘制实际使用的色断言）----
+        String savedRateTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(starInk(), Color.WHITE, tn + " rate 满星填充 on 白色星底", 3.0f);
+                // 色相语义守护：warning 派生只许向黑推进、保留"红>绿>蓝"的金色相，
+                // 偏离明显（蓝反超绿/红）即视为派生失败，应改走豁免裁定
+                Color ink = starInk();
+                assert ink.getRed() > ink.getGreen() && ink.getGreen() > ink.getBlue()
+                        : tn + " rate warning 派生色相偏离金色语义: RGB(" + ink.getRed()
+                          + "," + ink.getGreen() + "," + ink.getBlue() + ")";
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedRateTheme);
+        }
+        assert savedRateTheme.equals(theme().getName()) : "AstRate 自检应恢复原主题现场";
+
         assertKeyboardAccessible(this, "AstRate");
         System.out.println("AstRate self-check OK");
     }
