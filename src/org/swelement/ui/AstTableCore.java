@@ -1,0 +1,1468 @@
+package org.swelement.ui;
+
+import org.swelement.core.ElementTheme;
+import org.swelement.core.theme.Theme;
+import org.swelement.core.theme.ThemeManager;
+
+import javax.swing.*;
+import javax.swing.event.RowSorterEvent;
+import javax.swing.event.RowSorterListener;
+import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.table.JTableHeader;
+import javax.swing.table.TableColumn;
+import javax.swing.table.TableRowSorter;
+
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.Point;
+import java.awt.Rectangle;
+import java.awt.event.ActionEvent;
+import java.awt.event.InputEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.event.MouseMotionAdapter;
+import java.awt.image.BufferedImage;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+import java.util.function.Function;
+
+/**
+ * AstTable 2.0 内核：真实 {@link JTable} + TableRowSorter 装配 + mac 渲染层（Task 2/4）。
+ *
+ * <p>包私有组件（extends JComponent，内含 {@link JScrollPane} 包裹 {@link JTable}）。
+ * 门面（Task 3 的 AstTable）持本内核对外提供数据 API。数据通路：
+ * {@link AstTableModel}（src，唯一数据源）→ {@link AstTableBridgeModel}（桥）→ JTable。</p>
+ *
+ * <h3>行号语义（控制器裁定，全内核统一）</h3>
+ * <p>本内核内 viewRow 一律指<b>桥的交错行号</b>（数据行与展开详情行交错；无筛选时等于
+ * JTable 视图行号，有筛选时经 {@code convertRowIndexToModel} 换算）；
+ * {@code getValueAt(row,col)} 走桥。公开的行参数（选择/监听回调）均为桥行号。</p>
+ *
+ * <h3>排序（控制器裁定：排序走 src.sort）</h3>
+ * <p>TableRowSorter 装配但所有列 {@code setSortable(false)}——防止展开详情行被 sorter
+ * 拆散（Task 1 报告结论 1）。表头点击由内核自管监听器处理：走本内核
+ * {@link #setSort(int, AstTableModel.SortDir)} 循环 升→降→无，内部经
+ * {@code src.sort} + 桥 {@code syncFromSource()}；表头箭头由自定义 header renderer
+ * 绘制（读 AstTableModel 当前排序状态）。RowFilter 仅用于<b>列过滤</b>
+ * （旧 filterQueries 语义：列包含匹配、多列 AND）。</p>
+ *
+ * <h3>展开详情行（控制器裁定）</h3>
+ * <ul>
+ *   <li>数据行高按 tier（40/32/28），展开行 {@code setRowHeight(viewRow, 80)} 对齐旧 EXPAND_H；</li>
+ *   <li>展开行 renderer：column 0 放展开 JComponent/文本，其余列空白；</li>
+ *   <li><b>选择层排除展开行</b>：覆写 {@code changeSelection}（键盘导航按方向跳过）+
+ *       守卫 ListSelectionModel（区间选择拆段）+ 吞掉展开区鼠标按下
+ *       （旧 {@code viewRowAtPoint} 对展开区返回 -1 的语义）。</li>
+ * </ul>
+ *
+ * <h3>mac 渲染层（Radiance 分层纪律：行底统一画，渲染器只画内容）</h3>
+ * <ul>
+ *   <li>表 setOpaque(false)；paintComponent 先铺底色与行底（斑马/状态/选中/hover），
+ *       再 super.paintComponent 画单元格（renderer 透明），最后行分隔线；</li>
+ *   <li>表头：无边框、fillBase 底、底部 1px 分隔 token、排序 chevron；</li>
+ *   <li>无竖网格线（{@code setShowGrid(false)} + 0 间距）；表头拖宽列 min 40
+ *       （列实际宽度因此 ≥ 40，即使声明宽更小）。</li>
+ * </ul>
+ *
+ * <h3>编辑（2.0 新增能力，默认开启）</h3>
+ * <p>双击进入编辑（DefaultCellEditor，clickCountToStart=2），Enter 提交、Esc 取消为
+ * JTable 原生行为。AstTableModel 无单元格写 API 且本体不可改（Task 约束），提交值写入
+ * 内核<b>编辑覆盖层</b>（raw 行 × 叶子列 → 值），本内核所有取值口（渲染/过滤取值/
+ * {@code getValueAt}）覆盖层优先；另经 {@link CellEditListener} 通知门面做持久化。</p>
+ *
+ * <h3>线程模型</h3>
+ * <p>仅 EDT（与 AstTableModel/JTable 一致）。</p>
+ *
+ * @see AstTableBridgeModel
+ * @see AstTableModel
+ */
+class AstTableCore extends JComponent {
+
+    // --- 常量（对齐旧 AstTable）---
+    /** 展开详情行区块高度（旧 EXPAND_H）。 */
+    static final int EXPAND_H = 80;
+    /** 展开指示按钮宽度（第一列行首 chevron 命中区）。 */
+    private static final int EXPAND_BTN_W = 16;
+    /** 单元格水平内边距（旧 CELL_PAD_X）。 */
+    private static final int CELL_PAD_X = 12;
+    /** 表头拖宽列下限（plan 全局约束）。 */
+    private static final int COL_MIN_W = 40;
+    /** 表头行高（large/default/small）。 */
+    private static final int[] TIER_HEADER_H = {44, 36, 32};
+    /** 数据行高。 */
+    private static final int[] TIER_ROW_H = {40, 32, 28};
+    /** 字号。 */
+    private static final float[] TIER_FONT = {14f, 14f, 13f};
+    /** 选中行淡 accent 底的 primary alpha（mac 全行 accent 淡底；四主题实测 ≥8.9:1）。 */
+    private static final int SELECT_ALPHA = 51;      // 0.20
+    /** hover 行 primary alpha（旧 hover 18/255）。 */
+    private static final int HOVER_ALPHA = 18;
+    /** 状态行淡染比例（旧 0.85，基色从硬编码 WHITE 改为主题 fillBlank）。 */
+    private static final float STATUS_FADE = 0.85f;
+
+    // --- 状态 ---
+    /** 数据源模型（唯一数据源）。 */
+    final AstTableModel src;
+    /** Swing TableModel 桥。 */
+    final AstTableBridgeModel bridge;
+    /** 内核表格（mac 渲染层覆写点）。 */
+    final CoreTable table;
+    /** 排序/过滤装配（所有列 setSortable(false)，仅用其 RowFilter）。 */
+    private final TableRowSorter<AstTableBridgeModel> sorter;
+    /** 滚动容器。 */
+    private final JScrollPane scroll;
+    /** 尺寸档位（0=large, 1=default, 2=small）。 */
+    private int tier = AstTable.SIZE_DEFAULT;
+    /** 单元格字体。 */
+    private Font cellFont;
+    /** 表头字体（加粗）。 */
+    private Font headerFont;
+    /** 行点击回调（参数 = 桥行号）。 */
+    private Consumer<Integer> rowClickListener;
+    /** 展开文本函数（按 raw 行）。 */
+    private Function<Integer, String> expandTextFn;
+    /** 展开组件函数（按 raw 行，优先于文本）。 */
+    private Function<Integer, JComponent> expandRenderer;
+    /** 列筛选查询缓存：叶子列 → 包含文本（多列 AND）。 */
+    private final Map<Integer, String> filterQueries = new HashMap<Integer, String>();
+    /** 编辑覆盖层：(raw 行 << 16) | 叶子列 → 编辑提交值。 */
+    private final Map<Long, Object> editOverlay = new HashMap<Long, Object>();
+    /** 单元格编辑提交监听（门面持久化钩子）。 */
+    private CellEditListener cellEditListener;
+    /** 是否允许编辑（2.0 默认开启）。 */
+    private boolean editingEnabled = true;
+    /** 当前 hover 的表格视图行；-1 无。 */
+    int hoverRow = -1;
+
+    /**
+     * 单元格编辑提交监听（编辑覆盖层写入后回调，门面可做持久化）。
+     */
+    interface CellEditListener {
+        /**
+         * 单元格编辑提交。
+         *
+         * @param rawRow  数据源原始行号
+         * @param leafCol 叶子列索引
+         * @param oldVal  编辑前值（覆盖层 + 桥合成口径）
+         * @param newVal  编辑后值
+         */
+        void cellEdited(int rawRow, int leafCol, Object oldVal, Object newVal);
+    }
+
+    /**
+     * 创建内核。
+     *
+     * @param src 数据源模型，不能为 null
+     * @throws IllegalArgumentException 如果 src 为 null
+     */
+    AstTableCore(AstTableModel src) {
+        if (src == null) throw new IllegalArgumentException("src must not be null");
+        this.src = src;
+        this.bridge = new AstTableBridgeModel(src);
+        this.table = new CoreTable();
+        this.sorter = new TableRowSorter<AstTableBridgeModel>(bridge);
+        for (int i = 0; i < bridge.getColumnCount(); i++) sorter.setSortable(i, false);
+        table.setRowSorter(sorter);
+        sorter.addRowSorterListener(new RowSorterListener() {
+            @Override public void sorterChanged(RowSorterEvent e) {
+                if (e.getType() == RowSorterEvent.Type.SORTED) applyRowHeights();
+            }
+        });
+        configureColumns();
+        this.scroll = new JScrollPane(table);
+        scroll.setColumnHeaderView(table.getTableHeader());
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.getViewport().setBackground(fillBlank());
+        setLayout(new java.awt.BorderLayout());
+        add(scroll, java.awt.BorderLayout.CENTER);
+        applyTier();
+        installTableListeners();
+    }
+
+    // --- 装配 ---
+
+    /** 按叶子列定义配置 TableColumn（宽度 / 拖宽 min 40 / 渲染器走 table 默认）。 */
+    private void configureColumns() {
+        List<AstTableColumn> leaves = src.getLeafColumns();
+        for (int i = 0; i < table.getColumnCount() && i < leaves.size(); i++) {
+            TableColumn tc = table.getColumnModel().getColumn(i);
+            tc.setPreferredWidth(leaves.get(i).width);
+            tc.setMinWidth(COL_MIN_W);
+            tc.setResizable(true);
+        }
+    }
+
+    /** 表格级监听：hover 追踪 + 行点击回调 + 表头点击排序。 */
+    private void installTableListeners() {
+        table.addMouseMotionListener(new MouseMotionAdapter() {
+            @Override public void mouseMoved(MouseEvent e) {
+                int r = table.rowAtPoint(e.getPoint());
+                if (r >= 0 && isExpandedDetailViewRow(r)) r = -1;  // 旧语义：展开区无 hover
+                if (r != hoverRow) { hoverRow = r; table.repaint(); }
+            }
+        });
+        table.addMouseListener(new MouseAdapter() {
+            @Override public void mouseExited(MouseEvent e) {
+                if (hoverRow != -1) { hoverRow = -1; table.repaint(); }
+            }
+            @Override public void mousePressed(MouseEvent e) {
+                if (rowClickListener == null) return;
+                int r = table.rowAtPoint(e.getPoint());
+                if (r < 0 || isExpandedDetailViewRow(r)) return;
+                rowClickListener.accept(table.convertRowIndexToModel(r));
+            }
+        });
+        table.getTableHeader().addMouseListener(new MouseAdapter() {
+            @Override public void mousePressed(MouseEvent e) {
+                JTableHeader h = (JTableHeader) e.getSource();
+                if (h.getResizingColumn() != null || h.getDraggedColumn() != null) return; // 拖宽/拖列优先
+                int viewCol = h.columnAtPoint(e.getPoint());
+                if (viewCol < 0) return;
+                int leaf = h.getTable().convertColumnIndexToModel(viewCol);
+                if (leaf < 0 || leaf >= src.leafCount() || !src.getLeafColumns().get(leaf).sortable) return;
+                AstTableModel.SortDir cur =
+                    (src.getSortLeaf() == leaf) ? src.getSortDir() : AstTableModel.SortDir.NONE;
+                AstTableModel.SortDir next = (cur == AstTableModel.SortDir.NONE) ? AstTableModel.SortDir.ASC
+                    : (cur == AstTableModel.SortDir.ASC) ? AstTableModel.SortDir.DESC : AstTableModel.SortDir.NONE;
+                setSort(leaf, next);
+            }
+        });
+    }
+
+    /** 应用尺寸档位（行高/字体/表头高度）。 */
+    private void applyTier() {
+        Theme th = ThemeManager.getCurrent();
+        cellFont = th.getFontBase().deriveFont(TIER_FONT[tier]);
+        headerFont = th.getFontBase().deriveFont(Font.BOLD, TIER_FONT[tier]);
+        table.setFont(cellFont);
+        table.setRowHeight(TIER_ROW_H[tier]);
+        table.getTableHeader().setPreferredSize(
+            new Dimension(Math.max(1, totalLeafWidth()), TIER_HEADER_H[tier]));
+        table.getTableHeader().setBackground(fillBase());
+        table.getTableHeader().setForeground(headerInk());
+        applyRowHeights();
+    }
+
+    /** 全部叶子列宽之和。 */
+    private int totalLeafWidth() {
+        int w = 0;
+        for (AstTableColumn c : src.getLeafColumns()) w += c.width;
+        return w;
+    }
+
+    /**
+     * 重铺行高：数据行 = tier 行高，展开详情行 = {@link #EXPAND_H}。
+     * 每次 src 变更 / 排序 / 过滤后调用（行序变化后逐行覆写，覆盖 JTable 残留的旧行高）。
+     */
+    private void applyRowHeights() {
+        int data = TIER_ROW_H[tier];
+        int n = table.getRowCount();
+        for (int vr = 0; vr < n; vr++) {
+            int mr = table.convertRowIndexToModel(vr);
+            int h = bridge.isExpandedRow(mr) ? EXPAND_H : data;
+            if (table.getRowHeight(vr) != h) table.setRowHeight(vr, h);
+        }
+    }
+
+    /**
+     * src 变更后的统一刷新口（门面在每次修改 src 之后调用，时机等价旧各写方法末尾的
+     * {@code revalidate(); repaint();}）：桥 syncFromSource + 重铺行高 + 重绘。
+     */
+    void refresh() {
+        bridge.syncFromSource();
+        applyRowHeights();
+        revalidate();
+        repaint();
+    }
+
+    // --- 门面 API ---
+
+    /** 获取内核 JTable（门面只读用途）。 */
+    JTable getTable() { return table; }
+
+    /** 获取当前尺寸档位。 */
+    int getTier() { return tier; }
+
+    /**
+     * 设置尺寸档位。
+     *
+     * @param t 档位（AstTable.SIZE_LARGE/SIZE_DEFAULT/SIZE_SMALL）
+     * @throws IllegalArgumentException 如果 t 超出范围
+     */
+    void setTier(int t) {
+        if (t < AstTable.SIZE_LARGE || t > AstTable.SIZE_SMALL)
+            throw new IllegalArgumentException("tier out of range: " + t);
+        tier = t;
+        applyTier();
+        revalidate();
+        repaint();
+    }
+
+    /** 当前数据行行高（tier 行高）。 */
+    int rowHeight() { return TIER_ROW_H[tier]; }
+
+    /** 当前表头行高。 */
+    int headerHeight() { return TIER_HEADER_H[tier]; }
+
+    /**
+     * 设置行点击回调（参数 = 桥行号；展开指示点击与展开区点击不触发，旧行为）。
+     *
+     * @param l 回调；null 清除
+     */
+    void setRowClickListener(Consumer<Integer> l) { this.rowClickListener = l; }
+
+    /**
+     * 设置选择模式（SINGLE↔SINGLE_SELECTION、MULTIPLE↔MULTIPLE_INTERVAL_SELECTION）。
+     * 同步镜像到 src（保持 src 选择状态口径一致）；切换清空选择（旧语义）。
+     *
+     * @param m 选择模式，不能为 null
+     * @throws IllegalArgumentException 如果 m 为 null
+     */
+    void setSelectionMode(AstTableModel.SelectionMode m) {
+        if (m == null) throw new IllegalArgumentException("mode must not be null");
+        src.setSelectionMode(m);
+        table.clearSelection();
+        table.setSelectionMode(m == AstTableModel.SelectionMode.MULTIPLE
+            ? ListSelectionModel.MULTIPLE_INTERVAL_SELECTION
+            : ListSelectionModel.SINGLE_SELECTION);
+        repaint();
+    }
+
+    /** 当前选中行（桥行号）；无选中返回 -1。多选模式返回最小桥行号。 */
+    int getSelectedRow() {
+        int r = table.getSelectedRow();
+        return r < 0 ? -1 : table.convertRowIndexToModel(r);
+    }
+
+    /** 全部选中行（桥行号，升序）。 */
+    int[] getSelectedRows() {
+        int[] vr = table.getSelectedRows();
+        int[] out = new int[vr.length];
+        for (int i = 0; i < vr.length; i++) out[i] = table.convertRowIndexToModel(vr[i]);
+        Arrays.sort(out);
+        return out;
+    }
+
+    /**
+     * 选中指定桥行（-1 清空）。展开详情行不可选（静默忽略，旧展开区点击语义）；
+     * 被筛选隐藏的行不可见也不选。
+     *
+     * @param bridgeRow 桥行号；-1 清空
+     * @throws IndexOutOfBoundsException 如果 bridgeRow 越界
+     */
+    void setSelectedRow(int bridgeRow) {
+        if (bridgeRow < -1 || bridgeRow >= bridge.getRowCount())
+            throw new IndexOutOfBoundsException("row " + bridgeRow);
+        if (bridgeRow == -1) { table.clearSelection(); return; }
+        if (bridge.isExpandedRow(bridgeRow)) return;
+        int vr = viewRowOfBridge(bridgeRow);
+        if (vr >= 0) table.setRowSelectionInterval(vr, vr);
+    }
+
+    /** 判断桥行是否被选中（展开详情行恒 false）。 */
+    boolean isRowSelected(int bridgeRow) {
+        int vr = viewRowOfBridge(bridgeRow);
+        return vr >= 0 && table.isRowSelected(vr);
+    }
+
+    /** 清空选择。 */
+    void clearSelection() { table.clearSelection(); }
+
+    /** 桥行 → 当前表格视图行；被筛选隐藏返回 -1。 */
+    int viewRowOfBridge(int bridgeRow) {
+        for (int vr = 0; vr < table.getRowCount(); vr++)
+            if (table.convertRowIndexToModel(vr) == bridgeRow) return vr;
+        return -1;
+    }
+
+    /** 可见行数（含展开详情行；筛选后口径）。 */
+    int getVisibleRowCount() { return table.getRowCount(); }
+
+    /**
+     * 取单元格值（桥行号寻址；编辑覆盖层优先，其余走桥）。
+     *
+     * @param bridgeRow 桥行号
+     * @param leafCol   叶子列索引
+     * @return 单元格值
+     */
+    Object getValueAt(int bridgeRow, int leafCol) { return cellValueAt(bridgeRow, leafCol); }
+
+    /**
+     * 设置编辑开关（2.0 默认开启；关闭后双击/F2 不再进入编辑）。
+     *
+     * @param on true 允许编辑
+     */
+    void setEditingEnabled(boolean on) { this.editingEnabled = on; }
+
+    /** 设置单元格编辑提交监听。 */
+    void setCellEditListener(CellEditListener l) { this.cellEditListener = l; }
+
+    /**
+     * 清空编辑覆盖层并重绘。门面在整体替换数据（setRows/clearRows）后调用——
+     * 覆盖层按 raw 行键控，数据整体替换后残留值会错挂到同号新行上
+     * （与旧模型 expanded/spans 按 raw 行残留的怪癖同族，门面显式清理）。
+     */
+    void clearEditOverlay() {
+        editOverlay.clear();
+        table.repaint();
+    }
+
+    // --- 排序（控制器裁定：走 src.sort）---
+
+    /**
+     * 按叶子列排序（表头点击循环的落点；门面 setSort 委托本方法）。
+     * 走 {@code src.sort} + 桥 {@code syncFromSource}；切换排序清空选择（旧语义）。
+     *
+     * @param leafCol 叶子列索引
+     * @param dir     排序方向，不能为 null
+     * @throws IllegalArgumentException 如果 dir 为 null
+     */
+    void setSort(int leafCol, AstTableModel.SortDir dir) {
+        if (dir == null) throw new IllegalArgumentException("dir must not be null");
+        src.sort(leafCol, dir);
+        sortApplyCount++;
+        refresh();
+        table.clearSelection();
+        if (table.getTableHeader() != null) table.getTableHeader().repaint();
+    }
+
+    /** 经 {@link #setSort} 应用的排序次数（门面 selfCheck 用，口径同旧 sortApplyCount）。 */
+    int sortApplyCount = 0;
+
+    // --- 过滤（RowFilter 列过滤，filterQueries 语义）---
+
+    /**
+     * 按叶子列文本子串筛选；空查询清空该列条件；多列 AND。
+     * 展开详情行跟随其数据行（数据行被滤掉则展开行同隐）。
+     *
+     * @param leafCol 叶子列索引
+     * @param query   筛选文本；null 或空 = 清除该列条件
+     * @throws IndexOutOfBoundsException 如果 leafCol 越界
+     */
+    void setFilter(int leafCol, String query) {
+        if (leafCol < 0 || leafCol >= bridge.getColumnCount())
+            throw new IndexOutOfBoundsException("leafCol " + leafCol);
+        if (query == null || query.isEmpty()) filterQueries.remove(leafCol);
+        else filterQueries.put(leafCol, query);
+        applyFilter();
+        revalidate();
+        repaint();
+    }
+
+    /** 清除全部筛选条件。 */
+    void clearFilter() {
+        filterQueries.clear();
+        applyFilter();
+        revalidate();
+        repaint();
+    }
+
+    /** 是否有筛选条件生效。 */
+    boolean isFilterActive() { return !filterQueries.isEmpty(); }
+
+    private void applyFilter() {
+        sorter.setRowFilter(buildRowFilter());
+        applyRowHeights();
+        table.clearSelection();   // 旧 setFilter → model.filter → rebuildView 清空选择
+    }
+
+    /** 构造列过滤 RowFilter（多列 AND；展开详情行并入其数据行判定）。 */
+    private RowFilter<AstTableBridgeModel, Integer> buildRowFilter() {
+        if (filterQueries.isEmpty()) return null;
+        final Map<Integer, String> qs = new HashMap<Integer, String>(filterQueries);
+        return new RowFilter<AstTableBridgeModel, Integer>() {
+            @Override public boolean include(Entry<? extends AstTableBridgeModel, ? extends Integer> entry) {
+                int row = entry.getIdentifier();
+                if (bridge.isExpandedRow(row)) return match(row - 1);   // 展开行紧随其数据行
+                return match(row);
+            }
+            private boolean match(int row) {
+                if (row < 0 || row >= bridge.getRowCount()) return false;
+                for (Map.Entry<Integer, String> q : qs.entrySet()) {
+                    if (!String.valueOf(cellValueAt(row, q.getKey())).contains(q.getValue())) return false;
+                }
+                return true;
+            }
+        };
+    }
+
+    // --- 展开 ---
+
+    /**
+     * 设置展开行文本渲染函数（等价旧 setRowExpandText；按 raw 行）。
+     *
+     * @param fn 展开文本函数，不能为 null
+     * @throws IllegalArgumentException 如果 fn 为 null
+     */
+    void setRowExpandText(Function<Integer, String> fn) {
+        if (fn == null) throw new IllegalArgumentException("fn must not be null");
+        this.expandTextFn = fn;
+        this.expandRenderer = null;
+        bridge.setExpandText(fn);
+        refresh();
+    }
+
+    /**
+     * 设置展开行组件渲染函数（优先于文本；等价旧 setRowExpandRenderer）。
+     *
+     * @param fn 展开组件函数，不能为 null
+     * @throws IllegalArgumentException 如果 fn 为 null
+     */
+    @SuppressWarnings("unchecked")
+    void setRowExpandRenderer(Function<Integer, ? extends JComponent> fn) {
+        if (fn == null) throw new IllegalArgumentException("fn must not be null");
+        this.expandRenderer = (Function<Integer, JComponent>) fn;
+        this.expandTextFn = null;
+        bridge.setExpandText(null);
+        refresh();
+    }
+
+    /** 是否配置了展开内容（决定第一列行首 chevron 显示）。 */
+    boolean expandable() { return expandTextFn != null || expandRenderer != null; }
+
+    /** 切换指定表格视图行的展开状态。 */
+    void toggleExpandedAtViewRow(int viewRow) {
+        if (viewRow < 0 || viewRow >= table.getRowCount()) return;
+        int mr = table.convertRowIndexToModel(viewRow);
+        if (mr < 0 || bridge.isExpandedRow(mr)) return;
+        src.toggleExpanded(bridge.rawRowOf(mr));
+        refresh();
+    }
+
+    // --- 行映射 / 取值（桥行号口径）---
+
+    /** 表格视图行是否为展开详情行。 */
+    boolean isExpandedDetailViewRow(int viewRow) {
+        if (viewRow < 0 || viewRow >= table.getRowCount()) return false;
+        int mr = table.convertRowIndexToModel(viewRow);
+        return mr >= 0 && bridge.isExpandedRow(mr);
+    }
+
+    /** 命中展开指示区（第一列行首 {@link #EXPAND_BTN_W} 像素，仅 expandable 时）。 */
+    boolean hitExpandIndicator(int viewRow, Point p) {
+        if (!expandable() || viewRow < 0 || viewRow >= table.getRowCount()) return false;
+        Rectangle r = table.getCellRect(viewRow, 0, false);
+        return p.x >= r.x && p.x < r.x + EXPAND_BTN_W;
+    }
+
+    /** 桥行 × 叶子列取值（编辑覆盖层优先）。 */
+    Object cellValueAt(int bridgeRow, int leafCol) {
+        if (bridge.isExpandedRow(bridgeRow)) return bridge.getValueAt(bridgeRow, leafCol);
+        Object v = editOverlay.get(((long) bridge.rawRowOf(bridgeRow) << 16) | leafCol);
+        return v != null ? v : bridge.getValueAt(bridgeRow, leafCol);
+    }
+
+    /** 编辑提交（JTable setValueAt 落点）：写覆盖层 + 通知监听。 */
+    void commitEdit(int viewRow, int leafCol, Object value) {
+        if (viewRow < 0 || viewRow >= table.getRowCount()) return;
+        int mr = table.convertRowIndexToModel(viewRow);
+        if (mr < 0 || bridge.isExpandedRow(mr)) return;
+        Object old = cellValueAt(mr, leafCol);
+        int raw = bridge.rawRowOf(mr);
+        editOverlay.put(((long) raw << 16) | leafCol, value);
+        if (cellEditListener != null) cellEditListener.cellEdited(raw, leafCol, old, value);
+        int vc = table.convertColumnIndexToView(leafCol);
+        if (vc >= 0) table.repaint(table.getCellRect(viewRow, vc, true));
+        else table.repaint();
+    }
+
+    // ===================== mac 渲染层颜色派生（绘制与断言同一口径）=====================
+
+    private static Theme th() { return ThemeManager.getCurrent(); }
+    Color fillBlank() { return th().getFillBlank(); }
+    Color fillBase() { return th().getFillBase(); }
+
+    /** 选中行底：primary 淡 accent 叠 fillBlank（mac 全行 accent 淡底）。 */
+    Color selectedBg() {
+        Color p = th().getPrimary();
+        return ElementTheme.composite(
+            new Color(p.getRed(), p.getGreen(), p.getBlue(), SELECT_ALPHA), fillBlank());
+    }
+
+    /** hover 叠加末态（对当前行底合成）。 */
+    Color hoverOverlay(Color base) {
+        Color p = th().getPrimary();
+        return ElementTheme.composite(
+            new Color(p.getRed(), p.getGreen(), p.getBlue(), HOVER_ALPHA), base);
+    }
+
+    /** 状态行淡染底（向 fillBlank 淡 85%，替代旧硬编码 WHITE，深色主题同样成立）。 */
+    Color statusBg(AstTableModel.Status st) {
+        Color c;
+        switch (st) {
+            case SUCCESS: c = th().getSuccess(); break;
+            case WARNING: c = th().getWarning(); break;
+            case DANGER:  c = th().getDanger(); break;
+            case INFO:    c = th().getInfo(); break;
+            default:      c = th().getPrimary(); break;
+        }
+        return ElementTheme.lerp(c, fillBlank(), STATUS_FADE);
+    }
+
+    /** 行分隔线 token（borderBase 对 fillBlank 半透明合成）。 */
+    Color rowSeparator() { return ElementTheme.composite(th().getBorderBase(), fillBlank()); }
+
+    /** 表头底 token。 */
+    Color headerBg() { return fillBase(); }
+
+    /** 表头文字墨（mac 主题 textPrimary 带 alpha，先合成再断言）。 */
+    Color headerInk() {
+        Color ink = ElementTheme.composite(th().getTextPrimary(), headerBg());
+        ElementTheme.assertContrast(ink, headerBg(), "AstTableCore 表头文字 vs 表头底");
+        return ink;
+    }
+
+    /** 表头底部分隔 token。 */
+    Color headerSeparator() { return ElementTheme.composite(th().getBorderBase(), headerBg()); }
+
+    /** 表格视图行的行底（选中 &gt; 展开行 fillBase &gt; 状态淡染 &gt; 斑马 fillBase &gt; fillBlank）。 */
+    Color rowBackground(int viewRow) {
+        if (viewRow < 0 || viewRow >= table.getRowCount()) return fillBlank();
+        int mr = table.convertRowIndexToModel(viewRow);
+        if (table.isRowSelected(viewRow)) return selectedBg();
+        if (bridge.isExpandedRow(mr)) return fillBase();
+        int raw = bridge.rawRowOf(mr);
+        AstTableModel.Status st = src.getRowStatus(raw);
+        if (st != AstTableModel.Status.DEFAULT) return statusBg(st);
+        if (bridge.viewRowOf(mr) % 2 == 1) return fillBase();
+        return fillBlank();
+    }
+
+    /** 行底 + hover 叠加的实效底色。 */
+    Color effectiveRowBg(int viewRow) {
+        Color bg = rowBackground(viewRow);
+        return viewRow == hoverRow ? hoverOverlay(bg) : bg;
+    }
+
+    /** 行文字墨：textPrimary 对实效行底合成（含断言；所有状态的对比度在此统一把关）。 */
+    Color rowInk(int viewRow) {
+        Color bg = effectiveRowBg(viewRow);
+        Color ink = ElementTheme.composite(th().getTextPrimary(), bg);
+        ElementTheme.assertContrast(ink, bg, "AstTableCore 行文字 vs 行底");
+        return ink;
+    }
+
+    /** 数据行是否画底部分隔线（旧规则：非选中、非状态、非斑马行）。 */
+    boolean hasRowSeparator(int viewRow) {
+        if (viewRow < 0 || viewRow >= table.getRowCount()) return false;
+        if (table.isRowSelected(viewRow)) return false;
+        int mr = table.convertRowIndexToModel(viewRow);
+        if (bridge.isExpandedRow(mr)) return false;
+        if (src.getRowStatus(bridge.rawRowOf(mr)) != AstTableModel.Status.DEFAULT) return false;
+        return bridge.viewRowOf(mr) % 2 == 0;
+    }
+
+    // ===================== CoreTable（渲染层 + 交互覆写点）=====================
+
+    /** 内核表格：mac 绘制层 + 选择守卫 + 编辑回写 + 展开交互。 */
+    class CoreTable extends JTable {
+        CoreTable() {
+            super(AstTableCore.this.bridge);
+            setOpaque(false);                                   // 行底由本类 paintComponent 前置绘制
+            setShowGrid(false);
+            setIntercellSpacing(new Dimension(0, 0));
+            setAutoResizeMode(JTable.AUTO_RESIZE_OFF);          // 列宽固定 + 横向滚动（旧表格语义）
+            setFillsViewportHeight(true);
+            setDefaultRenderer(Object.class, new MacCellRenderer());
+            setDefaultEditor(Object.class, new MacCellEditor());
+            setSelectionModel(new GuardedSelectionModel());
+            JTableHeader hd = getTableHeader();
+            hd.setReorderingAllowed(false);                     // 旧表格无列拖动重排
+            hd.setDefaultRenderer(new MacHeaderRenderer());
+        }
+
+        /** 渲染层：底色 → 行底（斑马/状态/选中/hover）→ super 画单元格 → 行分隔线。 */
+        @Override protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            paintRowBackgrounds(g2);
+            g2.dispose();
+            super.paintComponent(g);   // setOpaque(false)：UI 只画单元格，不铺自己的底
+            Graphics2D gs = (Graphics2D) g.create();
+            paintRowSeparators(gs);
+            gs.dispose();
+        }
+
+        private void paintRowBackgrounds(Graphics2D g2) {
+            Rectangle clip = g2.getClipBounds();
+            g2.setColor(fillBlank());
+            g2.fillRect(clip.x, clip.y, clip.width, clip.height);
+            int n = getRowCount();
+            if (n == 0) return;
+            int start = Math.max(0, rowAtPoint(new Point(0, clip.y)));
+            for (int vr = start; vr < n; vr++) {
+                Rectangle r = getCellRect(vr, 0, false);
+                if (r.y > clip.y + clip.height) break;
+                Color bg = rowBackground(vr);
+                g2.setColor(bg);
+                g2.fillRect(0, r.y, getWidth(), r.height);
+                if (vr == hoverRow) {
+                    g2.setColor(hoverOverlay(bg));
+                    g2.fillRect(0, r.y, getWidth(), r.height);
+                }
+            }
+        }
+
+        private void paintRowSeparators(Graphics2D g2) {
+            Rectangle clip = g2.getClipBounds();
+            int n = getRowCount();
+            g2.setColor(rowSeparator());
+            for (int vr = 0; vr < n; vr++) {
+                Rectangle r = getCellRect(vr, 0, false);
+                if (r.y + r.height < clip.y) continue;
+                if (r.y > clip.y + clip.height) break;
+                boolean expanded = bridge.isExpandedRow(convertRowIndexToModel(vr));
+                if (expanded || hasRowSeparator(vr))
+                    g2.drawLine(0, r.y + r.height - 1, getWidth(), r.y + r.height - 1);
+            }
+        }
+
+        @Override public Object getValueAt(int viewRow, int viewCol) {
+            if (viewRow < 0 || viewRow >= getRowCount()) throw new IndexOutOfBoundsException("row " + viewRow);
+            return cellValueAt(convertRowIndexToModel(viewRow), convertColumnIndexToModel(viewCol));
+        }
+
+        @Override public boolean isCellEditable(int viewRow, int viewCol) {
+            if (!editingEnabled) return false;
+            if (viewRow < 0 || viewRow >= getRowCount()) return false;
+            return !isExpandedDetailViewRow(viewRow);
+        }
+
+        @Override public void setValueAt(Object value, int viewRow, int viewCol) {
+            commitEdit(viewRow, convertColumnIndexToModel(viewCol), value);
+        }
+
+        /**
+         * 选择守卫（键盘导航）：展开详情行不可选。按导航方向跳过——目标行在当前
+         * 锚点/前导上方时向上找最近数据行，否则向下找（UP/DOWN 均正确）。
+         * 鼠标按下在展开行已被 processMouseEvent 吞掉，不经此路。
+         */
+        @Override public void changeSelection(int rowIndex, int columnIndex, boolean toggle, boolean extend) {
+            if (isExpandedDetailViewRow(rowIndex)) {
+                int anchor = getSelectionModel().getAnchorSelectionIndex();
+                int from = (anchor >= 0 && anchor <= rowIndex) ? anchor
+                    : getSelectionModel().getLeadSelectionIndex();
+                int target = (from > rowIndex) ? prevDataRow(rowIndex) : nextDataRow(rowIndex);
+                if (target >= 0) super.changeSelection(target, columnIndex, toggle, extend);
+                return;
+            }
+            super.changeSelection(rowIndex, columnIndex, toggle, extend);
+        }
+
+        /** row 起（含）向下第一个数据行；无则 -1。 */
+        private int nextDataRow(int row) {
+            for (int r = row; r < getRowCount(); r++) if (!isExpandedDetailViewRow(r)) return r;
+            return -1;
+        }
+
+        /** row 起（含）向上第一个数据行；无则 -1。 */
+        private int prevDataRow(int row) {
+            for (int r = row; r >= 0; r--) if (!isExpandedDetailViewRow(r)) return r;
+            return -1;
+        }
+
+        /**
+         * 展开区/展开指示区的鼠标按下拦截（旧 viewRowAtPoint 展开区 -1 语义 + 指示点击切换）：
+         * 吞掉事件不派发给 UI 监听器（不选、不编辑），保持焦点。
+         */
+        @Override protected void processMouseEvent(MouseEvent e) {
+            if (e.getID() == MouseEvent.MOUSE_PRESSED) {
+                Point p = e.getPoint();
+                int row = rowAtPoint(p);
+                if (row >= 0) {
+                    if (isFocusable()) requestFocusInWindow();
+                    if (isExpandedDetailViewRow(row)) return;
+                    if (hitExpandIndicator(row, p)) { toggleExpandedAtViewRow(row); return; }
+                }
+            }
+            super.processMouseEvent(e);
+        }
+
+        // --- 文本对齐映射 ---
+        int swingAlign(AstTableColumn c) {
+            if (c.align == AstTable.Align.CENTER) return SwingConstants.CENTER;
+            if (c.align == AstTable.Align.RIGHT) return SwingConstants.RIGHT;
+            return SwingConstants.LEFT;
+        }
+
+        // --- 文本裁剪（同旧 clipText）---
+        String clipText(Graphics2D g2, String text, int maxW) {
+            if (text == null) text = "";
+            if (g2.getFontMetrics().stringWidth(text) <= maxW) return text;
+            String ell = "\u2026";
+            int ellW = g2.getFontMetrics().stringWidth(ell);
+            if (maxW <= ellW) return ell;
+            String t = text;
+            while (t.length() > 0 && g2.getFontMetrics().stringWidth(t) + ellW > maxW)
+                t = t.substring(0, t.length() - 1);
+            return t + ell;
+        }
+
+        /** 守卫选择模型：任何区间选择拆掉展开详情行（区间两端/中间均不落选）。 */
+        class GuardedSelectionModel extends DefaultListSelectionModel {
+            @Override public void setSelectionInterval(int index0, int index1) {
+                splitRuns(index0, index1, true);
+            }
+            @Override public void addSelectionInterval(int index0, int index1) {
+                splitRuns(index0, index1, false);
+            }
+
+            /** 把 [i0,i1]（保方向）拆成数据行极大段：首段 set、其余 add；无数据行则不动。 */
+            private void splitRuns(int i0, int i1, boolean set) {
+                boolean first = true;
+                if (i0 <= i1) {
+                    int run = -1;
+                    for (int i = i0; i <= i1 + 1; i++) {
+                        boolean data = i <= i1 && selectable(i);
+                        if (data && run < 0) run = i;
+                        if (!data && run >= 0) { dispatch(set, first, run, i - 1); first = false; run = -1; }
+                    }
+                } else {
+                    int run = -1;
+                    for (int i = i0; i >= i1 - 1; i--) {
+                        boolean data = i >= i1 && selectable(i);
+                        if (data && run < 0) run = i;
+                        if (!data && run >= 0) { dispatch(set, first, i + 1, run); first = false; run = -1; }
+                    }
+                }
+            }
+
+            private void dispatch(boolean set, boolean first, int a, int b) {
+                if (set && first) super.setSelectionInterval(a, b);
+                else super.addSelectionInterval(a, b);
+            }
+
+            private boolean selectable(int viewRow) {
+                return viewRow >= 0 && viewRow < getRowCount() && !isExpandedDetailViewRow(viewRow);
+            }
+        }
+
+        /** 展开指示 chevron（旧三角：收起 ▶ / 展开 ▼）。 */
+        void drawExpandChevron(Graphics2D g, int x, int cy, boolean expanded, Color c) {
+            g.setColor(c);
+            if (expanded) {
+                g.drawLine(x, cy - 3, x + 8, cy - 3);
+                g.drawLine(x, cy - 3, x + 4, cy + 3);
+                g.drawLine(x + 8, cy - 3, x + 4, cy + 3);
+            } else {
+                g.drawLine(x, cy - 4, x + 6, cy);
+                g.drawLine(x + 6, cy, x, cy + 4);
+                g.drawLine(x, cy - 4, x, cy + 4);
+            }
+        }
+    }
+
+    // ===================== 内容渲染器（只画内容，行底在 UI 层）=====================
+
+    /** mac 单元格渲染器：透明底 + 行墨 + 对齐 + 省略号/tooltip + 展开行/指示列。 */
+    private class MacCellRenderer extends DefaultTableCellRenderer {
+        private boolean paintChevron;
+        private boolean chevronExpanded;
+        private final ExpandContent expandContent = new ExpandContent();
+
+        MacCellRenderer() {
+            setOpaque(false);
+            setBorder(BorderFactory.createEmptyBorder(0, CELL_PAD_X, 0, CELL_PAD_X));
+        }
+
+        @Override public Component getTableCellRendererComponent(JTable t, Object value,
+                boolean isSelected, boolean hasFocus, int row, int column) {
+            CoreTable ct = (CoreTable) t;
+            int mr = ct.convertRowIndexToModel(row);
+            int mc = ct.convertColumnIndexToModel(column);
+            paintChevron = false;
+            if (bridge.isExpandedRow(mr)) {
+                if (mc == 0) return expandContent.configure(ct, row);
+                super.getTableCellRendererComponent(t, "", false, false, row, column);
+                configureDataCell(ct, row, mc);
+                setText("");
+                setToolTipText(null);
+                return this;
+            }
+            String text = value == null ? "" : String.valueOf(value);
+            super.getTableCellRendererComponent(t, text, isSelected, hasFocus, row, column);
+            configureDataCell(ct, row, mc);
+            setText(text);
+            paintChevron = expandable() && mc == 0;
+            chevronExpanded = paintChevron && src.isExpanded(bridge.rawRowOf(mr));
+            setBorder(BorderFactory.createEmptyBorder(0,
+                CELL_PAD_X + (paintChevron ? EXPAND_BTN_W : 0), 0, CELL_PAD_X));
+            setToolTipText(getPreferredSize().width > t.getColumnModel().getColumn(column).getWidth()
+                - 2 * CELL_PAD_X - (paintChevron ? EXPAND_BTN_W : 0) ? text : null);
+            return this;
+        }
+
+        private void configureDataCell(CoreTable ct, int row, int mc) {
+            setOpaque(false);
+            setBackground(null);
+            setFont(cellFont);
+            setForeground(rowInk(row));
+            setHorizontalAlignment(ct.swingAlign(src.getLeafColumns().get(mc)));
+        }
+
+        @Override protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            if (paintChevron)
+                table.drawExpandChevron((Graphics2D) g, 2, getHeight() / 2, chevronExpanded, getForeground());
+        }
+    }
+
+    /** 展开详情行内容（column 0）：文本或直接绘制组件（旧 paintExpandRow 方式）。 */
+    private class ExpandContent extends JComponent {
+        private JComponent inner;
+        private String text;
+
+        ExpandContent configure(CoreTable ct, int viewRow) {
+            int raw = bridge.rawRowOf(ct.convertRowIndexToModel(viewRow));
+            setOpaque(false);
+            setFont(cellFont);
+            setForeground(rowInk(viewRow));
+            if (expandRenderer != null) {
+                inner = expandRenderer.apply(raw);
+                text = null;
+            } else {
+                inner = null;
+                text = expandTextFn != null ? expandTextFn.apply(raw) : "";
+            }
+            return this;
+        }
+
+        @Override public Dimension getPreferredSize() { return new Dimension(100, EXPAND_H); }
+
+        @Override protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g;
+            if (inner != null) {
+                int w = Math.max(0, getWidth() - 2 * CELL_PAD_X);
+                int h = Math.max(0, getHeight() - 8);
+                inner.setBounds(CELL_PAD_X, 4, w, h);
+                Graphics cg = g2.create(CELL_PAD_X, 4, w, h);
+                inner.paint(cg);
+                cg.dispose();
+                return;
+            }
+            if (text == null || text.isEmpty()) return;
+            g2.setFont(cellFont);
+            g2.setColor(getForeground());
+            String clipped = table.clipText(g2, text, Math.max(0, getWidth() - 2 * CELL_PAD_X));
+            int ty = (getHeight() - g2.getFontMetrics().getHeight()) / 2
+                + g2.getFontMetrics().getAscent();
+            g2.drawString(clipped, CELL_PAD_X, ty);
+        }
+    }
+
+    /** 单元格编辑器（双击进入；主题化 JTextField；Enter 提交 / Esc 取消为原生行为）。 */
+    private class MacCellEditor extends DefaultCellEditor {
+        MacCellEditor() { super(new JTextField()); setClickCountToStart(2); }
+
+        /**
+         * 提交值类型重建：JTextField 文本在原值为 Number 时按原类型重建
+         * （等价 JTable 默认 GenericEditor 的构造器转换），保持模型值类型稳定。
+         */
+        @Override public Object getCellEditorValue() {
+            Object v = super.getCellEditorValue();   // String
+            try {
+                int er = table.getEditingRow(), ec = table.getEditingColumn();
+                if (er >= 0 && ec >= 0 && v instanceof String) {
+                    Object cur = table.getValueAt(er, ec);
+                    if (cur != null && cur instanceof Number) {
+                        java.lang.reflect.Constructor<?> ctor =
+                            cur.getClass().getConstructor(String.class);
+                        Object rebuilt = ctor.newInstance((String) v);
+                        if (rebuilt != null) return rebuilt;
+                    }
+                }
+            } catch (Exception ignore) {
+                // 转换失败按原字符串提交（GenericEditor 宽松版）
+            }
+            return v;
+        }
+
+        @Override public Component getTableCellEditorComponent(JTable t, Object value,
+                boolean isSelected, int row, int column) {
+            JTextField tf = (JTextField) super.getTableCellEditorComponent(t, value, isSelected, row, column);
+            Theme theme = th();
+            tf.setFont(cellFont);
+            tf.setBackground(theme.getFillBlank());
+            tf.setForeground(ElementTheme.composite(theme.getTextPrimary(), theme.getFillBlank()));
+            tf.setCaretColor(ElementTheme.composite(theme.getTextPrimary(), theme.getFillBlank()));
+            tf.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(theme.getPrimary(), 1),
+                BorderFactory.createEmptyBorder(0, CELL_PAD_X - 2, 0, CELL_PAD_X - 2)));
+            return tf;
+        }
+    }
+
+    /** mac 表头渲染器：无边框、fillBase 底、底 1px 分隔、排序 chevron（读 src 排序态）。 */
+    private class MacHeaderRenderer extends DefaultTableCellRenderer {
+        private int leafForPaint = -1;
+
+        MacHeaderRenderer() {
+            setOpaque(true);
+            setBorder(BorderFactory.createEmptyBorder(0, CELL_PAD_X, 0, CELL_PAD_X));
+        }
+
+        @Override public Component getTableCellRendererComponent(JTable t, Object value,
+                boolean isSelected, boolean hasFocus, int row, int column) {
+            super.getTableCellRendererComponent(t, value, isSelected, hasFocus, row, column);
+            setFont(headerFont);
+            setBackground(headerBg());
+            setForeground(headerInk());
+            leafForPaint = t.convertColumnIndexToModel(column);
+            setHorizontalAlignment(((CoreTable) t).swingAlign(src.getLeafColumns().get(leafForPaint)));
+            setToolTipText(null);
+            return this;
+        }
+
+        @Override protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            Graphics2D g2 = (Graphics2D) g;
+            int w = getWidth(), h = getHeight();
+            g2.setColor(headerSeparator());
+            g2.drawLine(0, h - 1, w, h - 1);
+            if (leafForPaint < 0 || leafForPaint >= src.leafCount()) return;
+            AstTableColumn leaf = src.getLeafColumns().get(leafForPaint);
+            if (!leaf.sortable) return;
+            AstTableModel.SortDir d = (src.getSortLeaf() == leafForPaint)
+                ? src.getSortDir() : AstTableModel.SortDir.NONE;
+            int cx = w - 14, cy = h / 2;
+            if (d == AstTableModel.SortDir.ASC) {
+                g2.setColor(headerInk());
+                g2.drawLine(cx - 4, cy + 2, cx, cy - 2);
+                g2.drawLine(cx, cy - 2, cx + 4, cy + 2);
+            } else if (d == AstTableModel.SortDir.DESC) {
+                g2.setColor(headerInk());
+                g2.drawLine(cx - 4, cy - 2, cx, cy + 2);
+                g2.drawLine(cx, cy + 2, cx + 4, cy - 2);
+            } else {
+                // 中性 chevron（非活动态；WCAG inactive 组件豁免，与旧表头浅箭头同裁定）
+                g2.setColor(ElementTheme.lerp(headerInk(), headerBg(), 0.55f));
+                g2.drawLine(cx - 4, cy - 2, cx, cy + 2);
+                g2.drawLine(cx, cy + 2, cx + 4, cy - 2);
+            }
+        }
+    }
+
+    // ===================== Self-check =====================
+
+    /** 四主题矩阵。 */
+    private static final String[] ALL_THEMES = {
+        "element-light", "element-dark", "element-mac", "element-mac-dark"
+    };
+
+    /**
+     * 运行内核自检（需 {@code java -ea}，EDT 上执行）。
+     * 覆盖：构造守卫、基础装配、键盘导航（合成方向键）、Ctrl/Shift 多选（合成事件）、
+     * 双击编辑 + Enter 回写 + Esc 取消、排序（表头点击循环 + setSort API +
+     * 排序后展开行仍紧跟其数据行）、过滤（可见行数 + RowFilter 语义 + 展开行跟随）、
+     * 展开（指示点击 → 展开行出现且行高 80、展开行不可选）、
+     * 斑马纹/选中/分隔线/表头像素断言、四主题对比度矩阵 + 深色主题离屏绘制。
+     */
+    static void selfCheck() {
+        final Throwable[] err = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try { runSelfCheck(); } catch (Throwable t) { err[0] = t; }
+            }});
+        } catch (Throwable t) {
+            err[0] = t;
+        }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        System.out.println("AstTableCore self-check OK");
+    }
+
+    private static void runSelfCheck() {
+        // --- 构造守卫 ---
+        boolean threw = false;
+        try { new AstTableCore(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "null src 应抛 IllegalArgumentException";
+        threw = false;
+        try { new AstTableCore(m1()).setSort(0, null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "null dir 应抛";
+        threw = false;
+        try { new AstTableCore(m1()).setSelectionMode(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "null mode 应抛";
+        threw = false;
+        try { new AstTableCore(m1()).setRowExpandText(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "null expandText 应抛";
+        threw = false;
+        try { new AstTableCore(m1()).setRowExpandRenderer(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "null expandRenderer 应抛";
+        threw = false;
+        try { new AstTableCore(m1()).setFilter(9, "x"); } catch (IndexOutOfBoundsException e) { threw = true; }
+        assert threw : "setFilter 越界应抛";
+        threw = false;
+        try { new AstTableCore(m1()).setSelectedRow(99); } catch (IndexOutOfBoundsException e) { threw = true; }
+        assert threw : "setSelectedRow 越界应抛";
+
+        // --- 基础装配 ---
+        AstTableModel m = m3();
+        final AstTableCore core = new AstTableCore(m);
+        CoreTable t = core.table;
+        core.refresh();
+        assert t.getRowCount() == 3 : "3 数据行, got " + t.getRowCount();
+        assert t.getColumnCount() == 3 : "3 列";
+        assert "张三".equals(t.getValueAt(0, 0)) && Integer.valueOf(34).equals(t.getValueAt(1, 1))
+            : "值经桥";
+        assert t.getRowHeight() == 32 && t.getRowHeight(0) == 32 : "默认档行高 32";
+        assert !t.getShowHorizontalLines() && !t.getShowVerticalLines() : "无网格线";
+        assert t.getIntercellSpacing().width == 0 && t.getIntercellSpacing().height == 0 : "0 间距";
+        assert t.getFillsViewportHeight() : "fillsViewportHeight";
+        assert core.getSelectedRow() == -1 : "初始无选中";
+        assert t.getTableHeader().getDefaultRenderer() != null : "mac 表头渲染器已装";
+        for (int c = 0; c < 3; c++) assert !core.sorterIsSortable(c) : "所有列 sorter setSortable(false)";
+
+        // 尺寸/布局（像素与鼠标事件的前提）
+        t.setSize(500, 96);
+        t.doLayout();
+        JTableHeader hd = t.getTableHeader();
+        hd.setSize(500, 36);
+
+        // --- 键盘导航（合成方向键 → 同一 Action 路径）---
+        core.setSelectedRow(0);
+        assert core.getSelectedRow() == 0;
+        key(t, "DOWN", "selectNextRow");
+        assert core.getSelectedRow() == 1 : "DOWN 后选中桥行 1, got " + core.getSelectedRow();
+        key(t, "UP", "selectPreviousRow");
+        assert core.getSelectedRow() == 0 : "UP 后回桥行 0";
+        key(t, "ctrl DOWN", "selectNextRowChangeLead");
+        assert core.getSelectedRow() == 0 : "Ctrl+Down 移动前导不改选中";
+
+        // --- Ctrl/Shift 多选（合成事件）---
+        core.setSelectionMode(AstTableModel.SelectionMode.MULTIPLE);
+        assert t.getSelectionModel().getSelectionMode() == ListSelectionModel.MULTIPLE_INTERVAL_SELECTION
+            : "MULTIPLE 映射 MULTIPLE_INTERVAL_SELECTION";
+        core.setSelectionMode(AstTableModel.SelectionMode.SINGLE);
+        assert t.getSelectionModel().getSelectionMode() == ListSelectionModel.SINGLE_SELECTION
+            : "SINGLE 映射 SINGLE_SELECTION";
+        core.setSelectionMode(AstTableModel.SelectionMode.MULTIPLE);
+        core.setSelectedRow(0);
+        key(t, "shift DOWN", "selectNextRowExtendSelection");
+        key(t, "shift DOWN", "selectNextRowExtendSelection");
+        assert Arrays.equals(core.getSelectedRows(), new int[]{0, 1, 2})
+            : "Shift+Down 连续扩展到全选, got " + Arrays.toString(core.getSelectedRows());
+        // Ctrl+点击（合成鼠标事件，toggle 语义；新旧修饰位并集 = 真实 AWT 事件口径）
+        press(t, 460, 2 * 32 + 16, 1, InputEvent.CTRL_DOWN_MASK | InputEvent.CTRL_MASK);
+        assert Arrays.equals(core.getSelectedRows(), new int[]{0, 1})
+            : "Ctrl 点已选行 2 = 取消勾选, got " + Arrays.toString(core.getSelectedRows());
+        press(t, 460, 2 * 32 + 16, 1, InputEvent.CTRL_DOWN_MASK | InputEvent.CTRL_MASK);
+        assert Arrays.equals(core.getSelectedRows(), new int[]{0, 1, 2}) : "Ctrl 再点行 2 恢复勾选";
+        core.clearSelection();
+
+        // --- 编辑：双击进入 + Enter 回写 + Esc 取消 ---
+        final int[] editEvents = {0};
+        final Object[] editArgs = new Object[4];
+        core.setCellEditListener(new CellEditListener() {
+            public void cellEdited(int rawRow, int leafCol, Object oldVal, Object newVal) {
+                editEvents[0]++;
+                editArgs[0] = rawRow; editArgs[1] = leafCol; editArgs[2] = oldVal; editArgs[3] = newVal;
+            }
+        });
+        press(t, 260, 1 * 32 + 16, 1, 0);
+        assert !t.isEditing() : "单击不进入编辑";
+        press(t, 260, 1 * 32 + 16, 2, 0);
+        assert t.isEditing() : "双击进入编辑";
+        assert t.getEditorComponent() instanceof JTextField : "默认编辑器为文本框";
+        JTextField etf = (JTextField) t.getEditorComponent();
+        assert "34".equals(etf.getText()) : "编辑器显示当前值, got " + etf.getText();
+        etf.setText("36");
+        t.getCellEditor().stopCellEditing();   // Enter 的提交路径（DefaultCellEditor.stopCellEditing）
+        assert !t.isEditing() : "Enter 后退出编辑";
+        assert Integer.valueOf(36).equals(t.getValueAt(1, 1)) : "提交后取值 = 新值（覆盖层）";
+        assert Integer.valueOf(34).equals(m.getValueAtView(1, 1))
+            : "AstTableModel 本体不变（无写 API，覆盖层语义）";
+        assert editEvents[0] == 1 && Integer.valueOf(1).equals(editArgs[0])
+            && Integer.valueOf(1).equals(editArgs[1]) && Integer.valueOf(34).equals(editArgs[2])
+            && Integer.valueOf(36).equals(editArgs[3]) : "编辑监听收到 raw 行/列/新旧值";
+        // Esc 取消
+        press(t, 260, 1 * 32 + 16, 2, 0);
+        assert t.isEditing() : "再次双击进入编辑";
+        etf = (JTextField) t.getEditorComponent();
+        etf.setText("999");
+        t.getCellEditor().cancelCellEditing();  // Esc 的取消路径
+        assert !t.isEditing() : "Esc 后退出编辑";
+        assert Integer.valueOf(36).equals(t.getValueAt(1, 1)) : "Esc 不回写";
+        assert editEvents[0] == 1 : "Esc 不触发提交监听";
+        core.setEditingEnabled(false);
+        assert !t.isCellEditable(0, 0) : "编辑开关关闭";
+        core.setEditingEnabled(true);
+
+        // --- 排序：表头点击循环 升→降→无 ---
+        int col1Center = 300;   // 列 1（age，200..400）中部
+        press(hd, col1Center, 18, 1, 0);
+        assert m.getSortLeaf() == 1 && m.getSortDir() == AstTableModel.SortDir.ASC
+            : "表头点击 1 次 → 升序, got " + m.getSortLeaf() + "/" + m.getSortDir();
+        assert Integer.valueOf(22).equals(t.getValueAt(0, 1)) : "升序首行年龄 22";
+        assert core.sortApplyCount == 1 : "sortApplyCount 经表头点击累计";
+        press(hd, col1Center, 18, 1, 0);
+        assert m.getSortDir() == AstTableModel.SortDir.DESC : "第 2 次 → 降序";
+        assert Integer.valueOf(36).equals(t.getValueAt(0, 1)) : "降序首行年龄 36（李四，已编辑值参与排序视图）";
+        press(hd, col1Center, 18, 1, 0);
+        assert m.getSortDir() == AstTableModel.SortDir.NONE : "第 3 次 → 无排序";
+        assert "张三".equals(t.getValueAt(0, 0)) : "无序还原插入序";
+        // setSort API（门面路径）
+        core.setSort(1, AstTableModel.SortDir.ASC);
+        assert core.sortApplyCount == 4 && Integer.valueOf(22).equals(t.getValueAt(0, 1));
+        // 不可排序列点击无效
+        press(hd, 100, 18, 1, 0);
+        assert m.getSortLeaf() == 1 : "不可排序列（列 0）点击不改变排序";
+
+        // --- 展开：指示点击 → 展开行出现、行高 80、不可选（全新内核，隔离排序/编辑副作用）---
+        AstTableModel m2 = m3();
+        final AstTableCore core2 = new AstTableCore(m2);
+        CoreTable t2 = core2.table;
+        core2.refresh();
+        t2.setSize(500, 96);
+        t2.doLayout();
+        core2.setRowExpandText(new Function<Integer, String>() {
+            public String apply(Integer r) { return "展开#" + r; }
+        });
+        assert core2.expandable();
+        press(t2, 4, 16, 1, 0);   // 桥行 0（张三）列 0 行首指示区
+        assert t2.getRowCount() == 4 : "展开后 4 行, got " + t2.getRowCount();
+        assert core2.bridge.isExpandedRow(1) : "桥行 1 为展开详情行";
+        assert t2.getRowHeight(1) == 80 : "展开行高 80, got " + t2.getRowHeight(1);
+        assert t2.getRowHeight(0) == 32 && t2.getRowHeight(2) == 32 : "数据行高仍 32";
+        assert "展开#0".equals(t2.getValueAt(1, 0)) : "展开文本经桥取值";
+        assert "".equals(t2.getValueAt(1, 2)) : "展开行非 0 列空白";
+        assert core2.getSelectedRow() == -1 : "指示点击不产生选中（旧语义）";
+        // 点击展开区：吞掉（不选不编辑）
+        core2.setSelectedRow(0);
+        press(t2, 100, 32 + 40, 1, 0);
+        assert core2.getSelectedRow() == 0 : "展开区点击不改选中";
+        // 展开行不可选：直接选/区间选/键盘按方向跳过
+        core2.clearSelection();
+        core2.setSelectedRow(1);
+        assert core2.getSelectedRow() == -1 : "选中展开详情行被忽略";
+        core2.setSelectedRow(0);
+        key(t2, "DOWN", "selectNextRow");
+        assert core2.getSelectedRow() == 2 : "DOWN 跳过展开行到桥行 2, got " + core2.getSelectedRow();
+        key(t2, "UP", "selectPreviousRow");
+        assert core2.getSelectedRow() == 0 : "UP 向上跳过展开行回桥行 0";
+        core2.setSelectionMode(AstTableModel.SelectionMode.MULTIPLE);
+        t2.addRowSelectionInterval(0, 2);
+        assert Arrays.equals(core2.getSelectedRows(), new int[]{0, 2})
+            : "区间选择拆掉展开行, got " + Arrays.toString(core2.getSelectedRows());
+        core2.clearSelection();
+        // 排序后展开行仍紧跟其数据行
+        core2.setSort(1, AstTableModel.SortDir.DESC);
+        assert expandAdjacencyHolds(core2) : "排序后展开详情行必须紧跟其数据行";
+        core2.setSort(1, AstTableModel.SortDir.NONE);
+        assert expandAdjacencyHolds(core2) : "无序时展开详情行紧跟其数据行";
+        // 组件 renderer 路径
+        core2.setRowExpandRenderer(new Function<Integer, JComponent>() {
+            public JComponent apply(Integer r) { return new JLabel("组件#" + r); }
+        });
+        assert t2.getRowCount() == 4 && core2.bridge.isExpandedRow(1) : "组件 renderer 下展开行仍在";
+        core2.setRowExpandText(new Function<Integer, String>() {
+            public String apply(Integer r) { return "展开#" + r; }
+        });
+        press(t2, 4, 16, 1, 0);   // 收起
+        assert t2.getRowCount() == 3 : "指示点击收起";
+
+        // --- 过滤：可见行数 + RowFilter 语义（列包含、多列 AND、展开行跟随）---
+        press(t2, 4, 16, 1, 0);   // 重新展开桥行 0（张三 28）
+        assert t2.getRowCount() == 4;
+        core2.setFilter(1, "2");
+        assert t2.getRowCount() == 3 : "年龄含 2 = 张三28/王五22 + 张三展开行, got " + t2.getRowCount();
+        assert "张三".equals(t2.getValueAt(0, 0)) && "展开#0".equals(t2.getValueAt(1, 0))
+            && "王五".equals(t2.getValueAt(2, 0)) : "过滤后行序与展开行位置";
+        core2.setFilter(0, "王");
+        assert t2.getRowCount() == 1 : "多列 AND：只剩王五, got " + t2.getRowCount();
+        assert !core2.bridge.isExpandedRow(t2.convertRowIndexToModel(0)) : "可见行为数据行（张三展开行随隐）";
+        core2.setFilter(0, "张");
+        assert t2.getRowCount() == 2 : "只留张三 + 其展开行";
+        assert core2.bridge.isExpandedRow(t2.convertRowIndexToModel(1)) : "展开详情行随数据行可见";
+        core2.setFilter(0, null);
+        assert core2.isFilterActive() && t2.getRowCount() == 3 : "null 查询清除该列条件后仍按年龄过滤";
+        core2.clearFilter();
+        assert !core2.isFilterActive() && t2.getRowCount() == 4 : "清筛选还原 4 行";
+        assert expandAdjacencyHolds(core2) : "过滤解除后展开行仍紧跟";
+
+        // --- 斑马纹 / 选中 / 分隔线 / 表头 像素断言（element-light）---
+        AstTableModel pm = new AstTableModel(Arrays.asList(
+            new AstTableColumn("A", 200), new AstTableColumn("B", 200)));
+        pm.addRow("r0", "x");
+        pm.addRow("r1", "x");
+        pm.addRow("r2", "x");
+        AstTableCore pc = new AstTableCore(pm);
+        pc.refresh();
+        CoreTable pt = pc.table;
+        pt.setSize(400, 96);
+        pt.doLayout();
+        Color blank = pc.fillBlank(), zebra = pc.fillBase();
+        BufferedImage img = new BufferedImage(400, 96, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g2 = img.createGraphics();
+        pt.paint(g2);
+        assert rgbNear(img.getRGB(180, 16), blank) : "行 0 底 = fillBlank（斑马偶数行）";
+        assert rgbNear(img.getRGB(180, 48), zebra) : "行 1 底 = fillBase（斑马纹）";
+        Color sep = pc.rowSeparator();
+        assert rgbNear(img.getRGB(180, 31), sep) : "行底 1px 分隔线";
+        assert !rgbNear(img.getRGB(180, 63), sep) : "斑马行底无分隔线（旧规则）";
+        // 选中行淡 accent 底
+        pc.setSelectedRow(1);
+        pt.paint(g2);
+        assert rgbNear(img.getRGB(180, 48), pc.selectedBg()) : "选中行底 = primary 淡 accent";
+        // hover 叠加
+        pc.hoverRow = 0;
+        pt.paint(g2);
+        assert rgbNear(img.getRGB(180, 16), pc.hoverOverlay(blank)) : "hover 行底叠加";
+        pc.hoverRow = -1;
+        // 表头像素：fillBase 底 + 底部 1px 分隔 token
+        JTableHeader ph = pt.getTableHeader();
+        ph.setSize(400, 36);
+        BufferedImage himg = new BufferedImage(400, 36, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D hg = himg.createGraphics();
+        ph.paint(hg);
+        assert rgbNear(himg.getRGB(10, 10), pc.headerBg()) : "表头底 = fillBase";
+        assert rgbNear(himg.getRGB(10, 35), pc.headerSeparator()) : "表头底 1px 分隔 token";
+        // 整内核（scroll 装配）离屏冒烟
+        pc.setSize(400, 150);
+        layoutTree(pc);
+        BufferedImage cimg = new BufferedImage(400, 150, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D cg = cimg.createGraphics();
+        pc.paint(cg);
+        assert rgbNear(cimg.getRGB(200, 10), pc.headerBg()) : "scroll 装配后表头可见";
+        assert rgbNear(cimg.getRGB(200, 50), pc.fillBlank()) : "scroll 装配后行区可见";
+        // 展开行像素：fillBase 底 + 底线
+        pm.clearRows();
+        pm.addRow("e0", "x");
+        pc.setRowExpandText(new Function<Integer, String>() {
+            public String apply(Integer r) { return "EXPAND-CONTENT"; }
+        });
+        pc.refresh();
+        pt.setSize(400, 32 + 80);
+        pt.doLayout();
+        pc.toggleExpandedAtViewRow(0);
+        BufferedImage eimg = new BufferedImage(400, 112, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D eg = eimg.createGraphics();
+        pt.paint(eg);
+        assert rgbNear(eimg.getRGB(200, 40), zebra) : "展开区块底 = fillBase";
+        assert rgbNear(eimg.getRGB(200, 111), sep) : "展开区块底线";
+        g2.dispose(); hg.dispose(); cg.dispose(); eg.dispose();
+
+        // --- 四主题对比度矩阵（绘制同口径派生方法）---
+        String saved = ThemeManager.getCurrent().getName();
+        try {
+            for (String tn : ALL_THEMES) {
+                ThemeManager.setCurrent(tn);
+                AstTableModel tm = new AstTableModel(Arrays.asList(
+                    new AstTableColumn("N", 100, AstTable.Align.LEFT, true, AstTableColumn.Fixed.NONE, null),
+                    new AstTableColumn("V", 100)));
+                tm.addRow("a", "1");
+                tm.addRow("b", "2");
+                tm.addRow("c", "3");
+                tm.setRowStatus(2, AstTableModel.Status.WARNING);
+                AstTableCore tc = new AstTableCore(tm);
+                tc.refresh();
+                tc.table.setSize(200, 96);
+                tc.table.doLayout();
+                // 选中行文字 vs 选中底 / 表头文字 vs 表头底（brief 指定两项）
+                tc.setSelectedRow(0);
+                ElementTheme.assertContrast(tc.rowInk(0), tc.effectiveRowBg(0), tn + " 选中行文字 vs 选中底");
+                ElementTheme.assertContrast(tc.headerInk(), tc.headerBg(), tn + " 表头文字 vs 表头底");
+                // 斑马/hover/状态行（rowInk 内部亦断言；此处显式留矩阵失败信息）
+                ElementTheme.assertContrast(tc.rowInk(1), tc.effectiveRowBg(1), tn + " 斑马行文字");
+                tc.hoverRow = 1;
+                ElementTheme.assertContrast(tc.rowInk(1), tc.effectiveRowBg(1), tn + " hover 行文字");
+                tc.hoverRow = -1;
+                ElementTheme.assertContrast(tc.rowInk(2), tc.effectiveRowBg(2), tn + " 状态行文字");
+                // 深色主题离屏绘制（触发绘制路径内全部断言 + 各状态行底采样）
+                if (tn.equals("element-mac-dark")) {
+                    tc.setSelectedRow(-1);   // 采样行底前清选中：行0 素底/行1 斑马/行2 状态
+                    BufferedImage dimg = new BufferedImage(200, 96, BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D dg = dimg.createGraphics();
+                    tc.table.paint(dg);
+                    assert rgbNear(dimg.getRGB(100, 16), tc.fillBlank()) : "mac-dark 素行底 = fillBlank";
+                    assert rgbNear(dimg.getRGB(100, 48), tc.fillBase()) : "mac-dark 斑马底 = fillBase";
+                    assert rgbNear(dimg.getRGB(100, 80), tc.statusBg(AstTableModel.Status.WARNING))
+                        : "mac-dark 状态行底 = 淡染 token";
+                    dg.dispose();
+                }
+                tc.setSelectedRow(-1);
+            }
+        } finally {
+            ThemeManager.setCurrent(saved);
+        }
+        assert saved.equals(ThemeManager.getCurrent().getName()) : "对比度矩阵后主题现场应恢复";
+    }
+
+    /** 断言：每个展开详情行的前一视图行都是其数据行（raw 一致）。 */
+    private static boolean expandAdjacencyHolds(AstTableCore core) {
+        CoreTable t = core.table;
+        for (int vr = 1; vr < t.getRowCount(); vr++) {
+            int mr = t.convertRowIndexToModel(vr);
+            if (core.bridge.isExpandedRow(mr)) {
+                if (core.bridge.isExpandedRow(mr - 1)) return false;
+                if (core.bridge.rawRowOf(mr) != core.bridge.rawRowOf(mr - 1)) return false;
+            }
+        }
+        return true;
+    }
+
+    /** 单列小模型（构造守卫用）。 */
+    private static AstTableModel m1() {
+        return new AstTableModel(Arrays.asList(new AstTableColumn("N", 100)));
+    }
+
+    /** 3 行测试模型（姓名/年龄/地址；仅年龄列可排序）。 */
+    private static AstTableModel m3() {
+        AstTableModel m = new AstTableModel(Arrays.asList(
+            new AstTableColumn("姓名", 200),
+            new AstTableColumn("年龄", 200, AstTable.Align.CENTER, true, AstTableColumn.Fixed.NONE, null),
+            new AstTableColumn("地址", 100)));
+        m.addRow("张三", 28, "北京");
+        m.addRow("李四", 34, "上海");
+        m.addRow("王五", 22, "深圳");
+        return m;
+    }
+
+    /** 供 selfCheck 检查 sorter 列排序开关。 */
+    private boolean sorterIsSortable(int col) { return sorter.isSortable(col); }
+
+    /** 合成按键：按 InputMap 解析 stroke 对应 Action 并执行（与真实按键同一路径）。 */
+    private static void key(JTable t, String stroke, String fallbackAction) {
+        KeyStroke ks = KeyStroke.getKeyStroke(stroke);
+        Object k = t.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).get(ks);
+        Action a = k == null ? null : t.getActionMap().get(k);
+        if (a == null) a = t.getActionMap().get(fallbackAction);
+        assert a != null : "无按键动作: " + stroke;
+        int mods = 0;
+        if (stroke.contains("ctrl")) mods |= InputEvent.CTRL_DOWN_MASK;
+        if (stroke.contains("shift")) mods |= InputEvent.SHIFT_DOWN_MASK;
+        a.actionPerformed(new ActionEvent(t, ActionEvent.ACTION_PERFORMED, stroke, mods));
+    }
+
+    /** 合成鼠标左键按下/释放/点击（组件局部坐标；并入 BUTTON1 与新旧修饰位 = 真实 AWT 口径）。 */
+    private static void press(Component c, int x, int y, int clickCount, int modifiers) {
+        int mods = modifiers | InputEvent.BUTTON1_DOWN_MASK | InputEvent.BUTTON1_MASK;
+        long now = System.currentTimeMillis();
+        c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_PRESSED, now, mods, x, y, clickCount, false));
+        c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_RELEASED, now + 10, mods, x, y, clickCount, false));
+        c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_CLICKED, now + 10, mods, x, y, clickCount, false));
+    }
+
+    /** 采样色与期望色的通道差 ≤ 6 视为一致。 */
+    private static boolean rgbNear(int rgb, Color c) {
+        return Math.abs(((rgb >> 16) & 0xFF) - c.getRed())
+            + Math.abs(((rgb >> 8) & 0xFF) - c.getGreen())
+            + Math.abs((rgb & 0xFF) - c.getBlue()) <= 6;
+    }
+
+    /** 无窗口递归布局（自检离屏绘制用）。 */
+    private static void layoutTree(Container c) {
+        c.doLayout();
+        for (Component ch : c.getComponents()) if (ch instanceof Container) layoutTree((Container) ch);
+    }
+
+    /** 自检入口（{@code java -ea -cp out org.swelement.ui.AstTableCore}）。 */
+    public static void main(String[] args) {
+        selfCheck();
+    }
+}
