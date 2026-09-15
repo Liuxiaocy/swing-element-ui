@@ -170,10 +170,13 @@ public class AnimatedPopup extends JComponent {
             alpha = v;
             repaint();
         });
-        // 快照期点击命中透传的前提：壳必须接收鼠标事件。覆写 processMouseEvent 本身不会
+        // 快照期点击/hover 命中透传的前提：壳必须接收鼠标事件。覆写 processMouseEvent 本身不会
         // 启用事件分发——没有监听器且不 enableEvents 时 newEventsOnly=false，
         // LightweightDispatcher 派发给壳的鼠标事件在进入 processEvent 之前就被丢弃。
-        enableEvents(AWTEvent.MOUSE_EVENT_MASK);
+        // MOUSE_MOVED/DRAGGED 走 MOUSE_MOTION_EVENT_MASK（另一条 processMouseMotionEvent
+        // 通路），只开 MOUSE_EVENT_MASK 时 motion 事件同样在 processEvent 前被丢弃，
+        // 故两个 mask 都要 enable。
+        enableEvents(AWTEvent.MOUSE_EVENT_MASK | AWTEvent.MOUSE_MOTION_EVENT_MASK);
         Toolkit.getDefaultToolkit().addAWTEventListener(awtDismissListener, AWTEvent.MOUSE_EVENT_MASK);
     }
 
@@ -210,9 +213,10 @@ public class AnimatedPopup extends JComponent {
         snapshot = img;
     }
 
-    /** 退出快照模式：丢弃快照、恢复内容可见。 */
+    /** 退出快照模式：丢弃快照、恢复内容可见、复位快照期 hover 目标。 */
     private void endSnapshotMode() {
         if (snapshot != null) { snapshot.flush(); snapshot = null; }
+        lastSnapshotHoverTarget = null;
         content.setVisible(true);
         repaint();
     }
@@ -227,15 +231,16 @@ public class AnimatedPopup extends JComponent {
     public boolean isSnapshotAnimating() { return snapshot != null && !content.isVisible(); }
 
     /**
-     * 快照动画期间点击命中透传。
+     * 快照动画期间鼠标事件命中透传。
      * <p>
      * 开/关快照动画期间 {@code content} 被临时隐藏（{@link #beginOpen}/{@link #hideWithAnimation}），
      * 而 Swing 命中测试（{@code SwingUtilities.getDeepestComponentAt} / LightweightDispatcher）
-     * 跳过不可见组件——弹层范围内的 PRESSED/RELEASED/CLICKED 全部派发给最深层"可见"组件，
+     * 跳过不可见组件——弹层范围内的鼠标事件全部派发给最深层"可见"组件，
      * 即弹层壳自身；content 子树里的日期格/菜单项/列表项收不到任何事件，首击被吞
-     * （AstDatePicker 区间模式"点 2-3 次才选中"的剩余一半根因）。
+     * （AstDatePicker 区间模式"点 2-3 次才选中"的剩余一半根因），hover 反馈同样失效
+     * （快照期菜单项不随指针高亮）。
      * <p>
-     * 这里把壳收到的点击按坐标透传给 content 子树中"假如 content 可见"的最深组件：
+     * 这里把壳收到的鼠标事件按坐标透传给 content 子树中"假如 content 可见"的最深组件：
      * 只有 content 本身豁免可见性检查（快照期唯一被隐藏的就是它），其子孙按真实可见性参与命中；
      * 事件坐标经 {@link SwingUtilities#convertMouseEvent} 换算后直达目标，与正常派发路径完全同构。
      * <p>
@@ -244,25 +249,54 @@ public class AnimatedPopup extends JComponent {
      */
     @Override
     protected void processMouseEvent(MouseEvent e) {
-        if (isSnapshotAnimating()) forwardSnapshotClick(e);
+        if (isSnapshotAnimating()) forwardSnapshotMouse(e);
         super.processMouseEvent(e);
     }
 
+    /** 快照动画期间鼠标拖动/移动事件命中透传（MOUSE_MOTION_EVENT_MASK 通路，见 processMouseEvent）。 */
+    @Override
+    protected void processMouseMotionEvent(MouseEvent e) {
+        if (isSnapshotAnimating()) forwardSnapshotMouse(e);
+        super.processMouseMotionEvent(e);
+    }
+
     /**
-     * 快照期点击转发：仅转发 PRESSED/RELEASED/CLICKED（与正常派发序列一致——同目标
-     * press/release 后系统会合成 CLICKED，三个都转发才对齐语义且不会双触发）；
-     * 落在阴影壳上（content 区域之外）的事件不转发。
+     * 快照期鼠标事件转发：PRESSED/RELEASED/CLICKED（与正常派发序列一致——同目标
+     * press/release 后系统会合成 CLICKED，三个都转发才对齐语义且不会双触发）+
+     * ENTERED/EXITED/MOVED/DRAGGED（快照期 hover 反馈：菜单项高亮、滑块跟手等）；
+     * 落在阴影壳上（content 区域之外）的按下类事件不转发；EXITED 落在 content 外时
+     * 向最近一次透传目标补发，避免 hover 高亮粘滞在最后一个菜单项上。
      */
-    private void forwardSnapshotClick(MouseEvent e) {
+    private void forwardSnapshotMouse(MouseEvent e) {
         int id = e.getID();
         if (id != MouseEvent.MOUSE_PRESSED && id != MouseEvent.MOUSE_RELEASED
-                && id != MouseEvent.MOUSE_CLICKED) return;
+                && id != MouseEvent.MOUSE_CLICKED
+                && id != MouseEvent.MOUSE_ENTERED && id != MouseEvent.MOUSE_EXITED
+                && id != MouseEvent.MOUSE_MOVED && id != MouseEvent.MOUSE_DRAGGED) return;
         int x = e.getX() - content.getX(), y = e.getY() - content.getY();
-        if (x < 0 || y < 0 || x >= content.getWidth() || y >= content.getHeight()) return;
+        boolean insideContent = x >= 0 && y >= 0 && x < content.getWidth() && y < content.getHeight();
+        if (!insideContent) {
+            // 指针离开 content 区域：给最近透传过的目标补一个 EXITED，复位其 hover 态
+            if (id == MouseEvent.MOUSE_EXITED && lastSnapshotHoverTarget != null) {
+                lastSnapshotHoverTarget.dispatchEvent(
+                        SwingUtilities.convertMouseEvent(this, e, lastSnapshotHoverTarget));
+                lastSnapshotHoverTarget = null;
+            }
+            return;
+        }
         Component target = deepestVisibleEquivalent(content, x, y);
         if (target == null) return;
+        if (id == MouseEvent.MOUSE_ENTERED || id == MouseEvent.MOUSE_MOVED
+                || id == MouseEvent.MOUSE_DRAGGED) {
+            lastSnapshotHoverTarget = target;
+        } else if (id == MouseEvent.MOUSE_EXITED) {
+            lastSnapshotHoverTarget = null;
+        }
         target.dispatchEvent(SwingUtilities.convertMouseEvent(this, e, target));
     }
+
+    /** 快照期最近一次收到 ENTERED/MOVED/DRAGGED 透传的 content 子组件（hover 复位用）。 */
+    private Component lastSnapshotHoverTarget;
 
     /**
      * 在 comp 子树内按"comp 可见"的假设找最深命中组件，comp 的子孙按真实可见性参与命中。
@@ -462,6 +496,7 @@ public class AnimatedPopup extends JComponent {
         closeAnim.stop();
         alpha = 1f; // 复位透明度，避免残留中间值影响下次 show 的快照烘焙
         if (snapshot != null) { snapshot.flush(); snapshot = null; }
+        lastSnapshotHoverTarget = null;
         if (!content.isVisible()) content.setVisible(true);
         if (getParent() == null) return;
         uninstallContextWatchers();
@@ -616,6 +651,7 @@ public class AnimatedPopup extends JComponent {
         repaint();
         closeAnim.go(0f, 1f, new Runnable() { public void run() {
             if (snapshot != null) { snapshot.flush(); snapshot = null; }
+            lastSnapshotHoverTarget = null;
             content.setVisible(true);
             parent.remove(AnimatedPopup.this);
             parent.repaint(r.x, r.y, r.width, r.height);
@@ -924,6 +960,24 @@ public class AnimatedPopup extends JComponent {
                 p.dispatchEvent(new MouseEvent(p, MouseEvent.MOUSE_RELEASED, when, 0, at.x, at.y, 1, false, MouseEvent.BUTTON1));
                 p.dispatchEvent(new MouseEvent(p, MouseEvent.MOUSE_CLICKED, when, 0, at.x, at.y, 1, false, MouseEvent.BUTTON1));
                 assert fired[0] == 1 : "开动画快照期点击必须透传到弹层内按钮且只触发一次, got " + fired[0];
+                // 快照期 hover 透传：ENTERED/MOVED/EXITED 按坐标透传给 content 子树最深组件
+                // （菜单项高亮等 hover 反馈的前提）。MOVED 走 processMouseMotionEvent 通路，
+                // 只有同时 enable MOUSE_MOTION_EVENT_MASK 才收得到——此断言同时守住该前提。
+                final int[] entered = {0}, moved = {0}, exited = {0};
+                java.awt.event.MouseAdapter hoverL = new java.awt.event.MouseAdapter() {
+                    public void mouseEntered(MouseEvent e) { entered[0]++; }
+                    public void mouseExited(MouseEvent e) { exited[0]++; }
+                };
+                btn.addMouseListener(hoverL);
+                btn.addMouseMotionListener(new java.awt.event.MouseMotionAdapter() {
+                    public void mouseMoved(MouseEvent e) { moved[0]++; }
+                });
+                p.dispatchEvent(new MouseEvent(p, MouseEvent.MOUSE_ENTERED, when, 0, at.x, at.y, 0, false));
+                assert entered[0] == 1 : "开动画快照期 ENTERED 必须透传到弹层内按钮, got " + entered[0];
+                p.dispatchEvent(new MouseEvent(p, MouseEvent.MOUSE_MOVED, when, 0, at.x, at.y, 0, false));
+                assert moved[0] == 1 : "开动画快照期 MOVED 必须透传到弹层内按钮, got " + moved[0];
+                p.dispatchEvent(new MouseEvent(p, MouseEvent.MOUSE_EXITED, when, 0, at.x, at.y, 0, false));
+                assert exited[0] == 1 : "快照期 EXITED（content 内）必须透传到弹层内按钮, got " + exited[0];
                 // 关闭动画期间同样透传
                 p.hideWithAnimation(new Runnable() { public void run() { } });
                 assert p.snapshot != null && !p.getContent().isVisible() : "前提：关闭动画进行中";
