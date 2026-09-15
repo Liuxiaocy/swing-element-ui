@@ -21,13 +21,16 @@ import java.util.Arrays;
  *   C7 展开行                 C8 表尾合计行
  *   C9 合并行/列 + 状态行      综合示例
  *
- * 交互提示：
+ * 交互提示（AstTable 2.0：选择/展开等 UI 状态在表格内核侧，双击为单元格编辑）：
  *   - 滚轮纵向滚动；Shift+滚轮横向滚动。
- *   - 可排序列点表头循环「无 → 升 → 降 → 无」，可筛选列点表头最右漏斗输入文本。
- *   - 设置了展开内容的表格，双击行展开/收起。
+ *   - 可排序列点表头循环「无 → 升 → 降 → 无」；方向键移动行选中（自动跳过展开详情行）。
+ *   - 设置了展开内容的表格，点击第一列行首 ▶/▼ 展开/收起；双击单元格进入编辑
+ *     （Enter 提交 / Esc 取消，2.0 新增）。
+ *   - 多选模式：单击置选中（替换），Ctrl+单击 加选/取消，Shift+单击 扩展区间，Ctrl+A 全选。
  *
  * 自检：{@code java -ea -cp out org.swelement.demo.AstTableDemo --selfcheck}
- * 会离屏构建并绘制全部标签页，验证不抛异常。
+ * 会离屏构建并绘制全部标签页（验证不抛异常），并对 C4/C7 demo 真实表格断言
+ * 2.0 门面选择 API（getSelectedRow/setSelectedRow/模式镜像）与行数口径。
  */
 public class AstTableDemo {
 
@@ -73,13 +76,12 @@ public class AstTableDemo {
         String[] depts = {"平台研发部", "产品设计部", "运营部", "市场部"};
         for (int i = 1; i <= 20; i++)
             t.addRow("员工" + i, 1000 + i, depts[i % depts.length], "2023-0" + (i % 9 + 1) + "-15");
-        // 固定高度：表头吸顶，body 内部滚动（不套 JScrollPane）
-        t.setPreferredSize(new Dimension(482, 200));
+        // 固定高度：表头吸顶，body 内部滚动（不套 JScrollPane）——视口约束经 tableHost 生效
         final JLabel info = tipLabel("滚轮在表格内滚动，表头保持不动。");
         t.setRowClickListener(row -> info.setText("点击第 " + (row + 1) + " 行："
             + t.getValueAt(row, 0) + " · 工号 " + t.getValueAt(row, 1) + " · " + t.getValueAt(row, 2)));
         return section("C1 固定表头 + 纵向滚动 — 20 行数据、视口仅约 165px；"
-            + "表头始终吸顶，滚轮在表格内纵向滚动。", t, info);
+            + "表头始终吸顶，滚轮在表格内纵向滚动。", tableHost(t, 482, 200), info);
     }
 
     // ============ C2 左/右冻结列 + 横向滚动 ============
@@ -94,9 +96,9 @@ public class AstTableDemo {
         for (int i = 1; i <= 10; i++)
             t.addRow("员工" + i, depts[i % depts.length],
                 "上海市浦东新区张江高科技园区博云路 " + i + " 号", "138001380" + (i % 10), "编辑 删除");
-        t.setPreferredSize(new Dimension(430, 210)); // 窄于总宽(740) → 可横向滚动
+        // 宿主宽 430 窄于总宽(740) → 可横向滚动（视口约束经 tableHost 生效）
         return section("C2 左/右冻结列 — 总宽 740px 而视口仅 430px：底部出现<b>横向滚动条</b>（可直接拖拽滑块），"
-            + "也可 <b>Shift+滚轮</b> 滚动；「姓名」列左冻结、「操作」列右冻结，滚动时始终固定可见。", t);
+            + "也可 <b>Shift+滚轮</b> 滚动；「姓名」列左冻结、「操作」列右冻结，滚动时始终固定可见。", tableHost(t, 430, 210));
     }
 
     // ============ C3 多级表头 ============
@@ -110,7 +112,7 @@ public class AstTableDemo {
         t.addRow("李四", "北京市", "海淀区中关村大街 1 号", 34);
         t.addRow("王五", "广州市", "天河区珠江新城 8 号", 22);
         return section("C3 多级表头 — 父列「地址」跨「城市 / 街道」两列居中显示，"
-            + "表头占两行高度，叶子顺序仍为 姓名 → 城市 → 街道 → 年龄。", t);
+            + "表头占两行高度，叶子顺序仍为 姓名 → 城市 → 街道 → 年龄。", tableHost(t));
     }
 
     // ============ C4 单选 / 多选 ============
@@ -121,26 +123,33 @@ public class AstTableDemo {
             new AstTableColumn("年龄", 90, AstTable.Align.CENTER),
         });
         addEmployees(t, 6);
-        final JLabel info = tipLabel("当前：单选 — 点击行选中（再点同一行取消）");
+        final JLabel info = tipLabel("当前：单选 — 点击行选中（选择状态由表格内核维护）");
         t.setRowClickListener(row -> info.setText(
             (t.getModel().getSelectionMode() == AstTableModel.SelectionMode.MULTIPLE ? "多选" : "单选")
-            + "：点击第 " + (row + 1) + " 行「" + t.getValueAt(row, 0) + "」，当前已选 "
-            + t.getModel().getSelectedViewRows().size() + " 行"));
+            + "：点击第 " + (row + 1) + " 行「" + t.getValueAt(row, 0) + "」，getSelectedRow() = "
+            + t.getSelectedRow()));
 
         final AstButton modeBtn = new AstButton("切换为多选", AstButton.PRIMARY, false);
         modeBtn.addActionListener(e -> {
             boolean multi = t.getModel().getSelectionMode() == AstTableModel.SelectionMode.MULTIPLE;
             t.setSelectionMode(multi ? AstTable.SELECTION_SINGLE : AstTable.SELECTION_MULTIPLE);
             modeBtn.setText(multi ? "切换为多选" : "切换为单选");
-            info.setText("已切换为" + (multi ? "单选" : "多选") + " — 多选时首列为复选框，点表头复选框可全选");
-            t.repaint();
+            info.setText("已切换为" + (multi ? "单选" : "多选")
+                + " — 多选时单击置选中（替换），Ctrl+单击 加选/取消，Shift+单击 扩展区间");
         });
-        AstButton allBtn = new AstButton("全选 / 清空", AstButton.DEFAULT, false);
-        allBtn.addActionListener(e -> { t.getModel().toggleSelectAll(); t.repaint(); });
+        AstButton selBtn = new AstButton("选中首行 / 清空", AstButton.DEFAULT, false);
+        selBtn.addActionListener(e -> {
+            boolean had = t.getSelectedRow() != -1;
+            t.setSelectedRow(had ? -1 : 0);
+            info.setText(had ? "已 setSelectedRow(-1) 清空选择"
+                : "已 setSelectedRow(0) 选中首行，getSelectedRow() = " + t.getSelectedRow());
+        });
         AstButton readBtn = new AstButton("读取选中行", AstButton.INFO, false);
-        readBtn.addActionListener(e -> info.setText("已选视图行：" + t.getModel().getSelectedViewRows()));
-        return section("C4 单选 / 多选 — 多选模式首列插入冻结复选框列，表头复选框全选；点击整行即切换选中。",
-            t, info, buttonRow(modeBtn, allBtn, readBtn));
+        readBtn.addActionListener(e -> info.setText("getSelectedRow() = " + t.getSelectedRow()
+            + (t.getSelectedRow() < 0 ? "（无选中）" : "（数据视图行号，0 起）")));
+        return section("C4 单选 / 多选 — 单选：点击行选中；多选：<b>Ctrl+单击</b> 加选/取消、"
+            + "<b>Shift+单击</b> 扩展区间、<b>Ctrl+A</b> 全选。2.0 选择状态由内核维护，"
+            + "业务经门面 getSelectedRow / setSelectedRow 读写。", tableHost(t), info, buttonRow(modeBtn, selBtn, readBtn));
     }
 
     // ============ C5 排序 ============
@@ -160,7 +169,7 @@ public class AstTableDemo {
         descBtn.addActionListener(e -> { t.setSort(1, AstTableModel.SortDir.DESC); info.setText("年龄降序：45, 34, 28, 22"); });
         noneBtn.addActionListener(e -> { t.setSort(1, AstTableModel.SortDir.NONE); info.setText("已取消排序，恢复原始行序"); });
         return section("C5 排序 — 可排序列（姓名/年龄）表头右侧画方向箭头，点击循环切换；"
-            + "数值按大小、文本按字典序比较。", t, info, buttonRow(ascBtn, descBtn, noneBtn));
+            + "数值按大小、文本按字典序比较。", tableHost(t), info, buttonRow(ascBtn, descBtn, noneBtn));
     }
 
     // ============ C6 筛选 ============
@@ -173,7 +182,7 @@ public class AstTableDemo {
         t.addRow("王五", "广州市", 150);
         t.addRow("赵六", "上海市", 90);
         final JTextField qf = new JTextField(10);
-        final JLabel info = tipLabel("点击「城市」列头最右侧的漏斗图标可弹出输入框，回车即筛选。");
+        final JLabel info = tipLabel("输入关键词后点「按城市筛选」即过滤；2.0 表头漏斗入口由 setFilter API 取代。");
         AstButton applyBtn = new AstButton("按城市筛选", AstButton.PRIMARY, false);
         applyBtn.addActionListener(e -> {
             String q = qf.getText().trim();
@@ -183,8 +192,8 @@ public class AstTableDemo {
         });
         AstButton clearBtn = new AstButton("清空筛选", AstButton.DEFAULT, false);
         clearBtn.addActionListener(e -> { qf.setText(""); t.clearFilter(); info.setText("已清空筛选，恢复 " + t.getRowCount() +  " 行"); });
-        return section("C6 筛选 — 可筛选列（城市）表头最右画漏斗图标；筛选后视图行重建，合计/排序均基于筛选结果。",
-            t, info, buttonRow(labeled("关键词：", qf), applyBtn, clearBtn));
+        return section("C6 筛选 — 按叶子列文本子串过滤（多列 AND），筛选后视图行重建，合计/排序均基于筛选结果；"
+            + "筛选到 0 行时显示空状态。", tableHost(t), info, buttonRow(labeled("关键词：", qf), applyBtn, clearBtn));
     }
 
     // ============ C7 展开行 ============
@@ -200,16 +209,13 @@ public class AstTableDemo {
         for (int i = 0; i < names.length; i++) t.addRow(names[i], depts[i], ages[i]);
         t.setRowExpandText(raw -> "第 " + (raw + 1) + " 行详情 — " + names[raw] + " · " + depts[raw]
             + " · 年龄 " + ages[raw] + " · 工位 A-" + (100 + raw) + " · 直属上级：部门负责人");
-        final JLabel info = tipLabel("点击第一列行首的 ▶ 按钮（或双击行）展开/收起详情；展开区块整行宽、浅色底。");
-        AstButton expandBtn = new AstButton("展开第 1 行", AstButton.PRIMARY, false);
-        expandBtn.addActionListener(e -> { t.getModel().toggleExpanded(0); t.revalidate(); t.repaint(); });
-        AstButton collapseBtn = new AstButton("全部收起", AstButton.DEFAULT, false);
-        collapseBtn.addActionListener(e -> {
-            for (int i = 0; i < t.getModel().rawRowCount(); i++) if (t.getModel().isExpanded(i)) t.getModel().toggleExpanded(i);
-            t.revalidate(); t.repaint();
-        });
-        return section("C7 展开行 — 每行第一列行首有 ▶/▼ 展开按钮，点击即切换（也可双击行）；"
-            + "展开时该行下方插入 80px 详情区块，滚动高度与视图行数同步扩展。", t, info, buttonRow(expandBtn, collapseBtn));
+        final JLabel info = tipLabel("点击第一列行首的 ▶ 按钮展开/收起详情（展开状态由表格内核维护）；"
+            + "2.0 双击单元格已改为进入编辑，展开只经行首按钮。");
+        AstButton countBtn = new AstButton("读取行数", AstButton.INFO, false);
+        countBtn.addActionListener(e -> info.setText("getRowCount() = " + t.getRowCount()
+            + "（数据 " + names.length + " 行 + 已展开详情 " + Math.max(0, t.getRowCount() - names.length) + " 行，1.x 同口径含展开行）"));
+        return section("C7 展开行 — 每行第一列行首有 ▶/▼ 展开按钮，点击即切换；"
+            + "展开时该行下方插入 80px 详情区块（视口按未展开高度约束，展开后表格内滚动）。", tableHost(t), info, buttonRow(countBtn));
     }
 
     // ============ C8 表尾合计行 ============
@@ -233,7 +239,7 @@ public class AstTableDemo {
         AstButton hideBtn = new AstButton("隐藏合计行", AstButton.DEFAULT, false);
         hideBtn.addActionListener(e -> { t.clearSummary(); info.setText("已隐藏表尾合计行"); });
         return section("C8 表尾合计行 — 注册聚合器后表尾合计行自动显示；"
-            + "合计基于<b>当前筛选后的行</b>，筛选变化会实时重算。", t, info, buttonRow(sumBtn, avgBtn, hideBtn));
+            + "合计基于<b>当前筛选后的行</b>，筛选变化会实时重算。", tableHost(t), info, buttonRow(sumBtn, avgBtn, hideBtn));
     }
 
     // ============ C9 合并行/列 + 状态行 ============
@@ -259,7 +265,7 @@ public class AstTableDemo {
         AstButton mergeCityBtn = new AstButton("合并城市列首两格", AstButton.DEFAULT, false);
         mergeCityBtn.addActionListener(e -> { t.setSpan(0, 1, 1, 2); info.setText("城市列第 1 行已横向合并 2 列"); });
         return section("C9 合并行/列 + 带状态表格 — 锚点格按 rowspan/colspan 扩展、被覆盖格跳过；"
-            + "状态行用主题色的浅色底 + 主文本色（满足 WCAG 对比度）。", t, info, buttonRow(addDangerBtn, mergeCityBtn));
+            + "状态行用主题色的浅色底 + 主文本色（满足 WCAG 对比度）。", tableHost(t), info, buttonRow(addDangerBtn, mergeCityBtn));
     }
 
     // ============ 综合示例 ============
@@ -282,7 +288,7 @@ public class AstTableDemo {
 
         final JLabel info = tipLabel("已启用：左冻结姓名 + 多级表头 + 多选 + 年龄排序 + 城市筛选 + 行首 ▶ 展开 + 月薪合计 + 状态行。");
         t.setRowClickListener(row -> info.setText("点击第 " + (row + 1) + " 行「" + t.getValueAt(row, 0)
-            + "」，已选 " + t.getModel().getSelectedViewRows().size() + " 行，月薪合计 " + t.getModel().getSummary(3)));
+            + "」，getSelectedRow() = " + t.getSelectedRow() + "，月薪合计 " + t.getModel().getSummary(3)));
         AstButton ascBtn = new AstButton("年龄升序", AstButton.PRIMARY, false);
         ascBtn.addActionListener(e -> { t.setSort(2, AstTableModel.SortDir.ASC); info.setText("按年龄升序（叶子列 2）；合计仍为 " + t.getModel().getSummary(3)); });
         AstButton filterBtn = new AstButton("只看上海", AstButton.SUCCESS, false);
@@ -293,7 +299,7 @@ public class AstTableDemo {
             info.setText("已重置筛选与排序，共 " + t.getRowCount() + " 行，合计 " + t.getModel().getSummary(3));
         });
         return section("综合示例 — 一张表同时叠加 C1~C9 全部能力：冻结列、多级表头、多选、排序、筛选、展开行、合计行、状态行。",
-            t, info, buttonRow(ascBtn, filterBtn, clearBtn));
+            tableHost(t), info, buttonRow(ascBtn, filterBtn, clearBtn));
     }
 
     // ===================== 工具方法 =====================
@@ -326,9 +332,29 @@ public class AstTableDemo {
         return p;
     }
 
+    /**
+     * 表格宿主面板：固定首选尺寸约束视口。
+     * 2.0 门面 getPreferredSize 委托内核——未显示过的 Swing 表格自然首选是与行数无关的
+     * 450×436 兜底值，且门面覆写忽略 {@code setPreferredSize}；demo 用固定首选尺寸的
+     * 宿主面板把表格压进目标视口，保持 1.x「表格紧贴数据」的观感与 C1/C2 的视口约束演示。
+     */
+    private static JPanel tableHost(final JComponent table, final int w, final int h) {
+        JPanel p = new JPanel(new BorderLayout()) {
+            @Override public Dimension getPreferredSize() { return new Dimension(w, h); }
+        };
+        p.add(table, BorderLayout.CENTER);
+        return p;
+    }
+
+    /** 表格宿主（紧贴内容）：宽 = 叶子列总和，高 = 表头 + 可见数据行 × 行高 +（有合计时）表尾。 */
+    private static JPanel tableHost(AstTable t) {
+        int h = t.getHeaderHeight() + t.getRowCount() * t.getRowHeight();
+        if (t.getModel().hasSummary()) h += t.getRowHeight();   // 表尾合计行余量
+        return tableHost(t, t.getTotalWidth(), h);
+    }
+
     /** 构造一个标签页主体：说明文字 + 表格（保持自然高度） + 可选控件行。 */
-    private static JPanel section(String tip, JComponent table, JComponent... extras) {
-        JPanel p = new JPanel(new BorderLayout(0, 10));
+    private static JPanel section(String tip, JComponent table, JComponent... extras) {        JPanel p = new JPanel(new BorderLayout(0, 10));
         p.setBorder(new EmptyBorder(14, 16, 14, 16));
         JLabel l = new JLabel("<html><body style='width:640px'>" + tip + "</body></html>");
         l.setFont(l.getFont().deriveFont(12f));
@@ -357,7 +383,22 @@ public class AstTableDemo {
             section6(), section7(), section8(), section9(), sectionAll()};
     }
 
-    /** 离屏构建并绘制全部标签页，验证各能力组合不抛异常。 */
+    /** 在容器树中定位第一个 AstTable（自检断言 demo 真实组件用）。 */
+    private static AstTable findTable(Container c) {
+        for (Component comp : c.getComponents()) {
+            if (comp instanceof AstTable) return (AstTable) comp;
+            if (comp instanceof Container) {
+                AstTable t = findTable((Container) comp);
+                if (t != null) return t;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 离屏构建并绘制全部标签页，验证各能力组合不抛异常；
+     * 并对 demo 真实组件断言 2.0 门面等价 API 的行为（选择经内核读写、行数口径）。
+     */
     static void selfCheck() {
         final Throwable[] err = {null};
         try {
@@ -381,6 +422,28 @@ public class AstTableDemo {
                             try { p.paint(g); } finally { g.dispose(); }
                         }
                         assert sections.length == 10 : "AstTableDemo 应有 10 个标签页";
+
+                        // C4 断言（对 demo 真实表格）：选择状态由内核维护，经门面 getSelectedRow/
+                        // setSelectedRow 读写一致；模式镜像（demo 点击读数与按钮切互的口径）
+                        AstTable t4 = findTable(sections[3]);
+                        assert t4 != null && t4.getRowCount() == 6 : "C4 demo 表应定位且有 6 行";
+                        assert t4.getSelectedRow() == -1 : "C4 初始无选中";
+                        t4.setSelectedRow(2);
+                        assert t4.getSelectedRow() == 2 : "C4 setSelectedRow(2) 读回应为 2, got " + t4.getSelectedRow();
+                        t4.setSelectedRow(-1);
+                        assert t4.getSelectedRow() == -1 : "C4 setSelectedRow(-1) 清空选择";
+                        t4.setSelectionMode(AstTable.SELECTION_MULTIPLE);
+                        assert t4.getModel().getSelectionMode() == AstTableModel.SelectionMode.MULTIPLE
+                            : "C4 模式应镜像到模型（demo 点击读数口径）";
+                        t4.setSelectionMode(AstTable.SELECTION_SINGLE);
+                        assert t4.getSelectedRow() == -1 : "C4 切回单选清空选择";
+
+                        // C7 断言（对 demo 真实表格）：展开文本已配置、getRowCount = 数据行数
+                        // （1.x 口径：未展开时不含详情行；展开交互由内核自检覆盖，demo 层无公开切换 API）
+                        AstTable t7 = findTable(sections[6]);
+                        assert t7 != null && t7.getRowCount() == 5
+                            : "C7 demo 表应定位且 getRowCount=5, got " + (t7 == null ? -1 : t7.getRowCount());
+                        assert t7.getModel().rawRowCount() == 5 : "C7 模型原始行数 5";
                     } finally {
                         jf.dispose();
                     }

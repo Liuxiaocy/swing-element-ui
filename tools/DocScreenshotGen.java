@@ -162,6 +162,50 @@ public class DocScreenshotGen {
         tree.setCheckable(true);
         tree.setNodeChecked(treeUsers, true); // 用户子树勾选、根半选
         render("checkbox-tree.png", tree);
+
+        // AstTable 2.0（JTable 内核）：排序 chevron + 选中行 / 表尾合计行 / 空状态
+        // （未显示过的 Swing 表格自然首选是与行数无关的 450×436 兜底值，且门面 getPreferredSize
+        // 委托内核、忽略 setPreferredSize；用固定首选尺寸的宿主面板让截图紧贴内容）
+        AstTable tbl = new AstTable(new AstTableColumn[]{
+            new AstTableColumn("姓名", 120),
+            new AstTableColumn("部门", 160),
+            new AstTableColumn("年龄", 90, AstTable.Align.CENTER)});
+        tbl.addRow("张三", "平台研发部", 28);
+        tbl.addRow("李四", "产品设计部", 34);
+        tbl.addRow("王五", "运营部", 22);
+        tbl.addRow("赵六", "市场部", 45);
+        tbl.setSort(2, AstTableModel.SortDir.ASC);   // 先排序（setSort 清选择），再置选中
+        tbl.setSelectedRow(0);
+        renderPanel("table-default.png", fixedHost(tbl,
+            tbl.getTotalWidth(), tbl.getHeaderHeight() + 4 * tbl.getRowHeight()));
+
+        AstTable tblSum = new AstTable(new AstTableColumn[]{
+            new AstTableColumn("姓名", 120),
+            new AstTableColumn("部门", 160),
+            new AstTableColumn("月薪", 110, AstTable.Align.RIGHT)});
+        tblSum.addRow("张三", "平台研发部", 18000);
+        tblSum.addRow("李四", "产品设计部", 15000);
+        tblSum.addRow("王五", "运营部", 12000);
+        tblSum.setSummary(2, null);   // null → 默认求和，表格下方独立表尾
+        renderPanel("table-summary.png", fixedHost(tblSum, tblSum.getTotalWidth(),
+            tblSum.getHeaderHeight() + 3 * tblSum.getRowHeight() + tblSum.getRowHeight()));
+
+        AstTable tblEmpty = new AstTable(new AstTableColumn[]{
+            new AstTableColumn("姓名", 120),
+            new AstTableColumn("部门", 160)});
+        tblEmpty.setEmptyComponent(new AstEmpty("暂无数据"));   // 视口中央空状态
+        renderPanel("table-empty.png", fixedHost(tblEmpty, tblEmpty.getTotalWidth(),
+            tblEmpty.getHeaderHeight() + Math.max(3 * tblEmpty.getRowHeight(),
+                tblEmpty.getEmptyComponent().getPreferredSize().height)));
+    }
+
+    /** 固定首选尺寸的表格宿主面板（2.0 表格自然首选失真，见调用处注释）。 */
+    static JPanel fixedHost(final JComponent c, final int w, final int h) {
+        JPanel p = new JPanel(new BorderLayout()) {
+            @Override public Dimension getPreferredSize() { return new Dimension(w, h); }
+        };
+        p.add(c, BorderLayout.CENTER);
+        return p;
     }
 
     /** 默认全量组件集（与旧版行为一致）。 */
