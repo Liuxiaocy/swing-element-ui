@@ -164,8 +164,8 @@ public class DocScreenshotGen {
         render("checkbox-tree.png", tree);
 
         // AstTable 2.0（JTable 内核）：排序 chevron + 选中行 / 表尾合计行 / 空状态
-        // （未显示过的 Swing 表格自然首选是与行数无关的 450×436 兜底值，且门面 getPreferredSize
-        // 委托内核、忽略 setPreferredSize；用固定首选尺寸的宿主面板让截图紧贴内容）
+        // （2.0 门面尊重显式 setPreferredSize，无显式值时按 1.x 公式自然派生列宽/行数尺寸；
+        // 截图用显式首选尺寸定格表格大小，让画面紧贴内容）
         AstTable tbl = new AstTable(new AstTableColumn[]{
             new AstTableColumn("姓名", 120),
             new AstTableColumn("部门", 160),
@@ -176,8 +176,9 @@ public class DocScreenshotGen {
         tbl.addRow("赵六", "市场部", 45);
         tbl.setSort(2, AstTableModel.SortDir.ASC);   // 先排序（setSort 清选择），再置选中
         tbl.setSelectedRow(0);
-        renderPanel("table-default.png", fixedHost(tbl,
+        tbl.setPreferredSize(new Dimension(
             tbl.getTotalWidth(), tbl.getHeaderHeight() + 4 * tbl.getRowHeight()));
+        renderPanel("table-default.png", tbl);
 
         AstTable tblSum = new AstTable(new AstTableColumn[]{
             new AstTableColumn("姓名", 120),
@@ -187,25 +188,18 @@ public class DocScreenshotGen {
         tblSum.addRow("李四", "产品设计部", 15000);
         tblSum.addRow("王五", "运营部", 12000);
         tblSum.setSummary(2, null);   // null → 默认求和，表格下方独立表尾
-        renderPanel("table-summary.png", fixedHost(tblSum, tblSum.getTotalWidth(),
+        tblSum.setPreferredSize(new Dimension(tblSum.getTotalWidth(),
             tblSum.getHeaderHeight() + 3 * tblSum.getRowHeight() + tblSum.getRowHeight()));
+        renderPanel("table-summary.png", tblSum);
 
         AstTable tblEmpty = new AstTable(new AstTableColumn[]{
             new AstTableColumn("姓名", 120),
             new AstTableColumn("部门", 160)});
         tblEmpty.setEmptyComponent(new AstEmpty("暂无数据"));   // 视口中央空状态
-        renderPanel("table-empty.png", fixedHost(tblEmpty, tblEmpty.getTotalWidth(),
+        tblEmpty.setPreferredSize(new Dimension(tblEmpty.getTotalWidth(),
             tblEmpty.getHeaderHeight() + Math.max(3 * tblEmpty.getRowHeight(),
                 tblEmpty.getEmptyComponent().getPreferredSize().height)));
-    }
-
-    /** 固定首选尺寸的表格宿主面板（2.0 表格自然首选失真，见调用处注释）。 */
-    static JPanel fixedHost(final JComponent c, final int w, final int h) {
-        JPanel p = new JPanel(new BorderLayout()) {
-            @Override public Dimension getPreferredSize() { return new Dimension(w, h); }
-        };
-        p.add(c, BorderLayout.CENTER);
-        return p;
+        renderPanel("table-empty.png", tblEmpty);
     }
 
     /** 默认全量组件集（与旧版行为一致）。 */

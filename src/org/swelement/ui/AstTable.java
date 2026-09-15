@@ -608,29 +608,48 @@ public class AstTable extends AstContainerComponent {
 
     // --- Layout ---
     /**
-     * 获取首选尺寸：调用方经 {@code setPreferredSize(...)} 设过显式值时按标准
-     * JComponent 契约返回显式值（1.x 公开 API 兼容——否则未显示的内核返回与
-     * 行数无关的兜底值，显式设定静默失效）；否则委托内核（表头 + 表体视口）
-     * + 表尾高度；空状态时给空状态组件留出高度（至少 3 行，避免被压扁，1.x 同口径）。
+     * 当前可见数据行数（不含展开详情行；口径同 {@link #getRowCount()} 的内核列筛选）。
+     *
+     * @return 可见数据行数
+     */
+    private int visibleDataRowCount() {
+        int n = 0;
+        for (int r = 0, m = core.bridge.getRowCount(); r < m; r++)
+            if (bridgeRowVisible(r) && !core.bridge.isExpandedRow(r)) n++;
+        return n;
+    }
+
+    /**
+     * 获取首选尺寸（1.x 公式，无显式 {@code setPreferredSize} 时）：
+     * 宽 = 各叶子列宽之和 + 2；高 = 表头 + 可见数据行 × 行高 + 展开详情行 × 80
+     * （{@link AstTableCore#EXPAND_H}）+ 表尾合计行 + 2；无可见数据行且设了空状态组件时，
+     * 表体高度给空状态组件留出（至少 3 行，避免被压扁，1.x 同口径）。
+     *
+     * <p>显式 {@code setPreferredSize(...)} 过时按标准 JComponent 契约返回显式值
+     * （1.x 公开 API 兼容——否则显式设定静默失效）。</p>
+     *
+     * @return 首选尺寸
      */
     @Override public Dimension getPreferredSize() {
         if (isPreferredSizeSet()) return super.getPreferredSize();
-        Dimension d = core.getPreferredSize();
-        int h = d.height;
-        if (isEmptyData() && emptyComponent != null) {
-            h = core.headerHeight()
-                + Math.max(core.rowHeight() * 3, emptyComponent.getPreferredSize().height);
+        int dataRows = visibleDataRowCount();
+        int bodyH = dataRows * core.rowHeight()
+            + (getRowCount() - dataRows) * AstTableCore.EXPAND_H;
+        if (bodyH == 0 && emptyComponent != null) {
+            bodyH = Math.max(core.rowHeight() * 3, emptyComponent.getPreferredSize().height);
         }
-        if (footer.isVisible()) h += footer.getPreferredSize().height;
-        return new Dimension(d.width, h);
+        return new Dimension(getTotalWidth() + 2,
+            core.headerHeight() + bodyH + footer.getPreferredHeight() + 2);
     }
     /**
-     * 获取最小尺寸：与 {@link #getPreferredSize()} 同口径——显式 {@code setMinimumSize}
-     * 优先，否则委托内核。
+     * 获取最小尺寸（1.x 公式，无显式 {@code setMinimumSize} 时）：至少一列一行 + 2。
+     * 显式 {@code setMinimumSize(...)} 过时按标准 JComponent 契约返回显式值。
+     *
+     * @return 最小尺寸
      */
     @Override public Dimension getMinimumSize() {
         if (isMinimumSizeSet()) return super.getMinimumSize();
-        return core.getMinimumSize();
+        return new Dimension(getTotalWidth() + 2, core.headerHeight() + core.rowHeight());
     }
 
     // ===================== SummaryFooter（合计行，表格下方独立 JComponent）=====================
@@ -1096,7 +1115,9 @@ public class AstTable extends AstContainerComponent {
         assert (Integer) t8.getModel().getSummary(1) == 84 : "C8 合计=84";
         assert t8.footer.isVisible() : "C8 有合计时表尾可见";
         assert t8.footer.getPreferredHeight() > 0 : "C8 表尾高度>0";
-        assert t8.getPreferredSize().height > t8.core.getPreferredSize().height : "C8 门面首选高度含表尾";
+        assert t8.getPreferredSize().height == t8.getHeaderHeight() + 3 * t8.getRowHeight()
+            + t8.footer.getPreferredHeight() + 2
+            : "C8 门面首选高度 = 表头+3 行+表尾+2，实际=" + t8.getPreferredSize().height;
         // 合计随筛选变化：仅留一行时合计=34
         t8.getModel().filter(r -> Integer.valueOf(34).equals(r[1]));
         assert (Integer) t8.getModel().getSummary(1) == 34 : "C8 合计随筛选变化=34";
@@ -1130,12 +1151,13 @@ public class AstTable extends AstContainerComponent {
         // 合并 + 状态行离屏绘制不抛异常（状态行底色走内核 token 路径）
         paintOffscreen(t9, 220, 160);
 
-        // --- C10: 显式 setPreferredSize/setMinimumSize 兼容（Task 4 回归修复）---
+        // --- C10: 显式 setPreferredSize/setMinimumSize 兼容 + 自然首选/最小（1.x 公式）---
         // 1.x 调用方依赖 JComponent 公开 API 设定首选/最小尺寸；门面覆写曾无条件委托
         // 内核，未显示内核返回与行数无关的 450×436 兜底值，显式设定静默失效。
+        // 无显式值时按 1.x 公式自然派生：宽 = 各叶子列宽和 + 2；高 = 表头 + 可见数据行 ×
+        // 行高 + 展开详情行 × 80 + 表尾合计行 + 2；最小 = 一列一行 + 2。
         AstTable t10 = new AstTable(new AstTableColumn[]{
             new AstTableColumn("姓名", 120), new AstTableColumn("年龄", 80)});
-        t10.addRow("张三", 28); t10.addRow("李四", 34);
         t10.setPreferredSize(new Dimension(600, 200));
         assert t10.isPreferredSizeSet() : "C10 setPreferredSize 应置显式标志";
         assert t10.getPreferredSize().equals(new Dimension(600, 200))
@@ -1144,14 +1166,41 @@ public class AstTable extends AstContainerComponent {
         assert t10.isMinimumSizeSet() : "C10 setMinimumSize 应置显式标志";
         assert t10.getMinimumSize().equals(new Dimension(400, 100))
                 : "C10 getMinimumSize 应返回显式设定值，实际=" + t10.getMinimumSize();
-        // 清除显式值（setPreferredSize(null)）→ 恢复委托内核（表尾隐藏/有数据时门面=内核）
+        // 清除显式值（setPreferredSize(null)）→ 恢复 1.x 自然首选/最小公式
         t10.setPreferredSize(null);
         t10.setMinimumSize(null);
         assert !t10.isPreferredSizeSet() && !t10.isMinimumSizeSet() : "C10 清除后不应有显式标志";
-        assert t10.getPreferredSize().equals(t10.core.getPreferredSize())
-                : "C10 清除后首选应委托内核，门面=" + t10.getPreferredSize()
-                  + "，内核=" + t10.core.getPreferredSize();
-        assert t10.getMinimumSize().equals(t10.core.getMinimumSize()) : "C10 清除后最小应委托内核";
+        int hdr10 = t10.getHeaderHeight(), rh10 = t10.getRowHeight();   // 36 / 32
+        int w10 = t10.getTotalWidth() + 2;                             // 120+80+2 = 202
+        assert t10.getPreferredSize().equals(new Dimension(w10, hdr10 + 2))
+            : "C10 0 行自然首选 = " + w10 + "×" + (hdr10 + 2) + "，实际=" + t10.getPreferredSize();
+        assert t10.getMinimumSize().equals(new Dimension(w10, hdr10 + rh10))
+            : "C10 自然最小 = " + w10 + "×" + (hdr10 + rh10) + "，实际=" + t10.getMinimumSize();
+        t10.addRow("张三", 28); t10.addRow("李四", 34); t10.addRow("王五", 22);
+        assert t10.getPreferredSize().equals(new Dimension(w10, hdr10 + 3 * rh10 + 2))
+            : "C10 3 行自然首选 = " + w10 + "×" + (hdr10 + 3 * rh10 + 2)
+              + "，实际=" + t10.getPreferredSize();
+        // 展开详情行按 80px 计入自然首选（1.x：expandedCount × EXPAND_H）
+        t10.setRowExpandText(r -> "详情#" + r);
+        t10.getModel().toggleExpanded(0);
+        assert t10.getPreferredSize().equals(new Dimension(w10, hdr10 + 3 * rh10 + 80 + 2))
+            : "C10 带 1 个展开行自然首选 = " + w10 + "×" + (hdr10 + 3 * rh10 + 80 + 2)
+              + "，实际=" + t10.getPreferredSize();
+        t10.getModel().toggleExpanded(0);
+        // 表尾合计行计入自然首选（+ 行高）
+        t10.setSummary(1, null);
+        assert t10.getPreferredSize().equals(new Dimension(w10, hdr10 + 3 * rh10 + rh10 + 2))
+            : "C10 带表尾自然首选 = " + w10 + "×" + (hdr10 + 3 * rh10 + rh10 + 2)
+              + "，实际=" + t10.getPreferredSize();
+        // 空状态：无可见数据行时表体给空状态组件留出（至少 3 行，1.x 同口径）
+        AstTable t10e = new AstTable(new AstTableColumn[]{
+            new AstTableColumn("姓名", 120), new AstTableColumn("年龄", 80)});
+        AstEmpty e10 = new AstEmpty("暂无数据");
+        t10e.setEmptyComponent(e10);
+        int body10e = Math.max(3 * t10e.getRowHeight(), e10.getPreferredSize().height);
+        assert t10e.getPreferredSize().equals(new Dimension(w10, t10e.getHeaderHeight() + body10e + 2))
+            : "C10 空状态自然首选 = " + w10 + "×" + (t10e.getHeaderHeight() + body10e + 2)
+              + "，实际=" + t10e.getPreferredSize();
 
         // --- 空状态（rows==0 → 空状态组件显示于视口中央，表头仍可见）---
         AstTable tn = new AstTable(new AstTableColumn[]{
