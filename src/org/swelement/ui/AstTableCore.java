@@ -368,6 +368,29 @@ class AstTableCore extends JComponent {
         if (vr >= 0) table.setRowSelectionInterval(vr, vr);
     }
 
+    /**
+     * 批量选中桥行（2.0 特性补齐 T1，替换式：先清空再逐行加入）。
+     * 展开详情行跳过（不可选，旧语义）；被筛选隐藏的行跳过（不可见）。
+     * 单选模式下仅保留最后一行（Swing 单选语义：SINGLE_SELECTION 只保留 lead）。
+     *
+     * @param bridgeRows 桥行号数组；null 抛 IllegalArgumentException；空数组清空选择
+     * @throws IllegalArgumentException 如果 bridgeRows 为 null
+     * @throws IndexOutOfBoundsException 如果任一桥行号越界（与 {@link #setSelectedRow(int)} 同口径）
+     */
+    void setSelectedRows(int[] bridgeRows) {
+        if (bridgeRows == null) throw new IllegalArgumentException("rows must not be null");
+        for (int br : bridgeRows) {
+            if (br < 0 || br >= bridge.getRowCount())
+                throw new IndexOutOfBoundsException("row " + br);
+        }
+        table.clearSelection();
+        for (int br : bridgeRows) {
+            if (bridge.isExpandedRow(br)) continue;
+            int vr = viewRowOfBridge(br);
+            if (vr >= 0) table.addRowSelectionInterval(vr, vr);
+        }
+    }
+
     /** 判断桥行是否被选中（展开详情行恒 false）。 */
     boolean isRowSelected(int bridgeRow) {
         int vr = viewRowOfBridge(bridgeRow);
@@ -1245,6 +1268,20 @@ class AstTableCore extends JComponent {
         assert Arrays.equals(core.getSelectedRows(), new int[]{0, 1, 2}) : "Ctrl 再点行 2 恢复勾选";
         core.clearSelection();
 
+        // --- 批量选择 setSelectedRows（2.0 特性补齐 T1）---
+        core.setSelectedRows(new int[]{0, 2});
+        assert Arrays.equals(core.getSelectedRows(), new int[]{0, 2})
+            : "批量选择 {0,2}, got " + Arrays.toString(core.getSelectedRows());
+        core.setSelectedRows(new int[]{});
+        assert core.getSelectedRow() == -1 && core.getSelectedRows().length == 0 : "空数组清空选择";
+        threw = false;
+        try { core.setSelectedRows(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setSelectedRows(null) 应抛 IAE";
+        threw = false;
+        try { core.setSelectedRows(new int[]{0, 99}); } catch (IndexOutOfBoundsException e) { threw = true; }
+        assert threw : "setSelectedRows 越界应抛";
+        core.clearSelection();
+
         // --- 编辑：双击进入 + Enter 回写 + Esc 取消 ---
         final int[] editEvents = {0};
         final Object[] editArgs = new Object[4];
@@ -1339,6 +1376,12 @@ class AstTableCore extends JComponent {
         t2.addRowSelectionInterval(0, 2);
         assert Arrays.equals(core2.getSelectedRows(), new int[]{0, 2})
             : "区间选择拆掉展开行, got " + Arrays.toString(core2.getSelectedRows());
+        core2.clearSelection();
+        // 批量选择跳过展开详情行（2.0 T1）
+        core2.setSelectedRows(new int[]{0, 1, 3});
+        assert Arrays.equals(core2.getSelectedRows(), new int[]{0, 3})
+            : "批量选择跳过展开详情行(桥行1), got " + Arrays.toString(core2.getSelectedRows());
+        assert !core2.isRowSelected(1) : "批量选择后展开详情行仍未选中";
         core2.clearSelection();
         // Ctrl+A 全选：数据行全选、展开行仍被排除（M3-5）
         key(t2, "ctrl A", "selectAll");
