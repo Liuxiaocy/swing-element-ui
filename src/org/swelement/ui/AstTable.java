@@ -1205,6 +1205,41 @@ public class AstTable extends AstContainerComponent {
         // 组表整表离屏绘制不抛异常（含两段式表头对比度断言）
         paintOffscreen(t3, t3.getTotalWidth() + 2, 200);
 
+        // --- T3: 列冻结（门面装配 + 冻结带像素 + 表头排序；2.0 特性补齐）---
+        AstTable tfr = new AstTable(new AstTableColumn[]{
+            new AstTableColumn("F0", 100, AstTable.Align.LEFT, true, AstTableColumn.Fixed.LEFT, null),
+            new AstTableColumn("M1", 200),
+            new AstTableColumn("M2", 200),
+            new AstTableColumn("F3", 100, AstTable.Align.LEFT, true, AstTableColumn.Fixed.RIGHT, null)});
+        tfr.addRow("a0", "b0", "c0", "d0");
+        tfr.addRow("a1", "b1", "c1", "d1");
+        tfr.addRow("a2", "b2", "c2", "d2");
+        assert tfr.core.hasFrozen() && tfr.core.frozenLeftCount() == 1 && tfr.core.frozenRightCount() == 1
+            : "T3 门面冻结集合 = 左前缀 1 + 右后缀 1";
+        paintOffscreen(tfr, 300, 200);                  // 冻结覆盖层整表绘制冒烟（含对比度断言）
+        tfr.setSize(300, 200);
+        layoutDeep(tfr);                        // 递归布局：视口/滚动条就位后冻结几何才成立
+        int fvw = tfr.core.getTable().getVisibleRect().width;
+        assert fvw > 100 && fvw <= 300 : "T3 前置：视口就位, got " + fvw;
+        int flw = tfr.core.frozenLeftWidth();
+        java.awt.image.BufferedImage fa =
+            new java.awt.image.BufferedImage(300, 200, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D fga = fa.createGraphics();
+        tfr.paint(fga);
+        fga.dispose();
+        tfr.core.scrollHorizontalTo(150);
+        java.awt.image.BufferedImage fb =
+            new java.awt.image.BufferedImage(300, 200, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D fgb = fb.createGraphics();
+        tfr.paint(fgb);
+        fgb.dispose();
+        assert AstTableCore.regionEquals(fa, fb, 0, 0, flw - 1, 150) : "T3 门面滚动后左冻结带逐像素不变";
+        assert AstTableCore.regionEquals(fa, fb, fvw - 100, 0, 299, 150) : "T3 门面滚动后右冻结带逐像素不变";
+        press(tfr.core.getTable().getTableHeader(), flw / 2 + 150, tfr.getHeaderHeight() / 2, 1, 0);
+        assert tfr.core.sortApplyCount == 1 && tfr.getModel().getSortLeaf() == 0
+            : "T3 门面冻结列表头点击排序";
+        tfr.setSort(0, AstTableModel.SortDir.NONE);
+
         // --- C4: 单选 / 多选（2.0 语义：单击替换、Ctrl toggle、Shift 扩展）---
         AstTable t4 = new AstTable(new AstTableColumn[]{
             new AstTableColumn("姓名", 120), new AstTableColumn("年龄", 80)});
@@ -1609,6 +1644,7 @@ public class AstTable extends AstContainerComponent {
                 paintOffscreen(t8, 300, 200);   // 合计行表（触发表尾对比度断言）
                 paintOffscreen(t9, 220, 160);   // 状态行表（触发内核行底对比度断言）
                 paintOffscreen(t3, 470, 220);   // 组表（T2 两段式表头；触发组行/叶子行对比度断言）
+                paintOffscreen(tfr, 300, 200);  // 冻结表（T3 冻结覆盖层；触发冻结分隔线对比度断言）
                 ElementTheme.assertContrast(t3.core.headerInk(), t3.core.headerBg(),
                     tm + " T2 组表头文字 vs 表头底");
             }
@@ -1616,6 +1652,15 @@ public class AstTable extends AstContainerComponent {
             org.swelement.core.theme.ThemeManager.setCurrent(savedTableTheme);
         }
         assert savedTableTheme.equals(theme().getName()) : "Table 四主题矩阵后主题现场应恢复";
+    }
+
+    /** 递归布局子树（自检冻结像素断言用；内核 layoutTree 同式）。 */
+    private static void layoutDeep(java.awt.Container c) {
+        c.doLayout();
+        for (int i = 0; i < c.getComponentCount(); i++) {
+            java.awt.Component ch = c.getComponent(i);
+            if (ch instanceof java.awt.Container) layoutDeep((java.awt.Container) ch);
+        }
     }
 
     /** 离屏构建并绘制门面整组件（触发内核绘制路径内全部对比度断言）。 */

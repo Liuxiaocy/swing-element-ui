@@ -24,12 +24,15 @@ import java.awt.Graphics2D;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
+import java.awt.event.AdjustmentEvent;
+import java.awt.event.AdjustmentListener;
 import java.awt.event.InputEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseMotionAdapter;
 import java.awt.image.BufferedImage;
 import java.util.Arrays;
+import java.util.EventObject;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -81,6 +84,20 @@ import java.util.function.Function;
  * JTable 原生行为。AstTableModel 无单元格写 API 且本体不可改（Task 约束），提交值写入
  * 内核<b>编辑覆盖层</b>（raw 行 × 叶子列 → 值），本内核所有取值口（渲染/过滤取值/
  * {@code getValueAt}）覆盖层优先；另经 {@link CellEditListener} 通知门面做持久化。</p>
+ *
+ * <h3>列冻结（2.0 特性补齐 T3：冻结覆盖层 + 事件平移命中重定向）</h3>
+ * <p>{@code Fixed.LEFT/RIGHT} 列在水平滚动时固定在视口左/右缘。冻结集合 = 按叶子列序
+ * 带 LEFT/RIGHT 标记的<b>最大连续前缀/后缀</b>（最小语义：与边缘被非冻结列隔开的冻结
+ * 标记列按普通滚动列处理）；冻结列实际宽度可拖，拖动不改变冻结集合。</p>
+ * <p>实现路径（Task 3 两方案评估后择优，评估见 {@code .superpowers/report-t3.md}）：
+ * 内核仍是<b>单表单模型单选择单编辑器</b>，按底层列几何正常滚动；正常绘制完成后把左右
+ * 冻结带在<b>视觉位置</b>整带重绘（行底/斑马/选中/hover/行分隔/单元格内容与滚动列同
+ * token 同口径，冻结带与滚动带之间画 1px 分隔线，非文本对比度 ≥3.0）；鼠标事件在进入
+ * UI 与监听器前<b>平移回底层列几何</b>，因此选择/编辑/排序/拖宽全部命中测试与无冻结
+ * 时同口径。编辑器经 {@code editCellAt} 重定位到冻结列视觉位置并随横向滚动跟随。冻结
+ * 列全语义参与：排序/过滤/展开/选择/编辑/hover/斑马纹与滚动列完全一致；垂直滚动共用
+ * 同一组件天然同步。全部钩子以 {@link #hasFrozen()} 门控——<b>无 Fixed 列时冻结路径
+ * 整体旁路，像素与交互零变化（回归口径）</b>。</p>
  *
  * <h3>线程模型</h3>
  * <p>仅 EDT（与 AstTableModel/JTable 一致）。</p>
@@ -189,6 +206,7 @@ class AstTableCore extends JComponent {
         add(scroll, java.awt.BorderLayout.CENTER);
         applyTier();
         installTableListeners();
+        installFrozenSync();   // T3：横向滚动时冻结带全量重绘 + 冻结编辑器跟随（无冻结时监听体为空操作）
     }
 
     // --- 装配 ---
@@ -494,6 +512,157 @@ class AstTableCore extends JComponent {
      */
     Color scrollViewportBackground() { return scroll.getViewport().getBackground(); }
 
+    // ===================== 列冻结（2.0 特性补齐 T3）=====================
+
+    /**
+     * 左侧冻结叶子列数：叶子列序中带 {@link AstTableColumn.Fixed#LEFT} 标记的
+     * <b>最大连续前缀</b>（最小语义：与左缘被非冻结列隔开的冻结标记列按普通滚动列处理）。
+     *
+     * @return 左冻结叶子列数（0 = 无左冻结带）
+     */
+    int frozenLeftCount() {
+        int n = 0;
+        for (AstTableColumn c : src.getLeafColumns()) {
+            if (c.fixed != AstTableColumn.Fixed.LEFT) break;
+            n++;
+        }
+        return n;
+    }
+
+    /**
+     * 右侧冻结叶子列数：叶子列序倒序中带 {@link AstTableColumn.Fixed#RIGHT} 标记的
+     * <b>最大连续后缀</b>（口径同左）。
+     *
+     * @return 右冻结叶子列数（0 = 无右冻结带）
+     */
+    int frozenRightCount() {
+        List<AstTableColumn> leaves = src.getLeafColumns();
+        int n = 0;
+        for (int i = leaves.size() - 1; i >= 0; i--) {
+            if (leaves.get(i).fixed != AstTableColumn.Fixed.RIGHT) break;
+            n++;
+        }
+        return n;
+    }
+
+    /** 是否有冻结列。覆盖绘制/命中重定向/滚动同步全部以此门控：无 Fixed 列时冻结路径整体旁路。 */
+    boolean hasFrozen() { return frozenLeftCount() > 0 || frozenRightCount() > 0; }
+
+    /** 左冻结带实际总宽（读 TableColumn 当前宽，随拖宽变化；拖宽不改变冻结集合）。 */
+    int frozenLeftWidth() { return bandWidth(0, frozenLeftCount()); }
+
+    /** 右冻结带实际总宽。 */
+    int frozenRightWidth() {
+        int n = frozenRightCount();
+        return n == 0 ? 0 : bandWidth(table.getColumnCount() - n, table.getColumnCount());
+    }
+
+    /** TableColumn 当前宽求和（[from, to) 视图列）。 */
+    private int bandWidth(int from, int to) {
+        TableColumnModel cm = table.getColumnModel();
+        int w = 0;
+        for (int i = from; i < to; i++) w += cm.getColumn(i).getWidth();
+        return w;
+    }
+
+    /** 全部叶子列当前实际总宽（底层列几何总宽）。 */
+    private int totalColumnsWidth() {
+        TableColumnModel cm = table.getColumnModel();
+        int w = 0;
+        for (int i = 0; i < cm.getColumnCount(); i++) w += cm.getColumn(i).getWidth();
+        return w;
+    }
+
+    /**
+     * 内核表头/表格<b>局部坐标 x → 底层列几何 x</b> 的平移增量（命中重定向核心）。
+     * 事件坐标平移回底层几何后再派发给 UI 与监听器，选择/编辑/排序/拖宽的命中测试
+     * 全部与无冻结同口径；视觉位置由冻结覆盖层保证。约定：左带内 视觉 x = 底层 x
+     * （delta = -dx）；中带 delta = 0；右带按其底层位置反推。
+     *
+     * @param localX 表头或表格局部坐标 x
+     * @return 平移增量（底层 x = localX + delta）
+     */
+    int underlyingDelta(int localX) {
+        if (!hasFrozen() || localX < 0) return 0;
+        Rectangle vis = table.getVisibleRect();
+        int dx = vis.x, vw = vis.width;
+        int visualX = localX - dx;                       // 视口相对 x
+        int lw = frozenLeftWidth();
+        if (lw > 0 && visualX < lw) return -dx;          // 左冻结带
+        int rw = frozenRightWidth();
+        if (rw > 0 && visualX >= vw - rw)                // 右冻结带
+            return (totalColumnsWidth() - rw) - (dx + vw - rw);
+        return 0;                                        // 中间滚动列
+    }
+
+    /**
+     * 单元格<b>视觉矩形</b>（表局部坐标；冻结列移位到冻结带的视觉位置，滚动列与底层
+     * 一致）。编辑器定位/提交重绘区域统一走本口径。
+     *
+     * @param viewRow 表格视图行
+     * @param viewCol 表格视图列
+     * @return 表局部坐标下的视觉矩形
+     */
+    Rectangle visualRect(int viewRow, int viewCol) {
+        Rectangle r = table.getCellRect(viewRow, viewCol, false);
+        if (!table.isFrozenViewColumn(viewCol)) return r;
+        Rectangle vis = table.getVisibleRect();
+        if (viewCol < frozenLeftCount())
+            return new Rectangle(r.x + vis.x, r.y, r.width, r.height);
+        int rw = frozenRightWidth();
+        int bandX = vis.x + vis.width - rw;              // 右带起点（局部坐标）
+        int rightStartX = totalColumnsWidth() - rw;      // 右带起点（底层坐标）
+        return new Rectangle(bandX + (r.x - rightStartX), r.y, r.width, r.height);
+    }
+
+    /**
+     * 冻结带横向滚动同步：冻结带视觉内容依赖滚动偏移，滚动条步进只重绘暴露区
+     * （viewport blit），带内会滞留旧像素，故滚动时整表 + 表头重绘；编辑中的冻结
+     * 单元格编辑器跟随视觉位置。以 {@link #hasFrozen()} 门控（无 Fixed 列空操作）。
+     */
+    private void installFrozenSync() {
+        scroll.getHorizontalScrollBar().addAdjustmentListener(new AdjustmentListener() {
+            @Override public void adjustmentValueChanged(AdjustmentEvent e) {
+                if (!hasFrozen()) return;
+                table.repaint();
+                table.getTableHeader().repaint();
+                repositionFrozenEditor();
+            }
+        });
+    }
+
+    /** 编辑冻结列时编辑器随横向滚动跟随视觉位置（视觉锚定不随内容滚动）。 */
+    private void repositionFrozenEditor() {
+        if (!table.isEditing()) return;
+        int er = table.getEditingRow(), ec = table.getEditingColumn();
+        if (er < 0 || ec < 0 || !table.isFrozenViewColumn(ec)) return;
+        Component ed = table.getEditorComponent();
+        if (ed != null) ed.setBounds(visualRect(er, ec));
+    }
+
+    /** 横向滚动到指定偏移（selfCheck 断言用）。 */
+    void scrollHorizontalTo(int dx) { scroll.getHorizontalScrollBar().setValue(dx); }
+
+    /** 当前横向滚动偏移（selfCheck 断言用）。 */
+    int horizontalScroll() { return scroll.getHorizontalScrollBar().getValue(); }
+
+    /**
+     * 冻结/滚动带 1px 分隔线 token（WCAG 1.4.11 非文本 ≥3.0）：行文字墨向素行底
+     * 轻度混色作基调，经 {@link ElementTheme#ensureContrast} 对 fillBlank 兜底推进，
+     * 并以 assertContrast 断言对 fillBlank / fillBase 两类行底全部达标（四主题矩阵
+     * 在 selfCheck 显式复核）。
+     */
+    Color freezeSeparator() {
+        Color bg = fillBlank();
+        Color ink = ElementTheme.composite(th().getTextPrimary(), bg);
+        Color c = ElementTheme.lerp(ink, bg, 0.30f);
+        c = ElementTheme.ensureContrast(c, bg, 3.0f);
+        ElementTheme.assertContrast(c, bg, "AstTableCore 冻结分隔线 vs fillBlank", 3.0f);
+        ElementTheme.assertContrast(c, fillBase(), "AstTableCore 冻结分隔线 vs fillBase", 3.0f);
+        return c;
+    }
+
+
     // --- 排序（控制器裁定：走 src.sort）---
 
     /**
@@ -665,7 +834,7 @@ class AstTableCore extends JComponent {
         editOverlay.put(((long) raw << 16) | leafCol, value);
         if (cellEditListener != null) cellEditListener.cellEdited(raw, leafCol, old, value);
         int vc = table.convertColumnIndexToView(leafCol);
-        if (vc >= 0) table.repaint(table.getCellRect(viewRow, vc, true));
+        if (vc >= 0) table.repaint(visualRect(viewRow, vc));   // T3：冻结列按视觉口径重绘（底层矩形已滚出视口）
         else table.repaint();
     }
 
@@ -761,8 +930,13 @@ class AstTableCore extends JComponent {
 
     // ===================== CoreTable（渲染层 + 交互覆写点）=====================
 
-    /** 内核表格：mac 绘制层 + 选择守卫 + 编辑回写 + 展开交互。 */
+    /** 内核表格：mac 绘制层 + 选择守卫 + 编辑回写 + 展开交互 + 冻结覆盖层（T3）。 */
     class CoreTable extends JTable {
+        /** 冻结带单元格绘制面板（自身不画，T3）。 */
+        private final CellRendererPane overlayPane = new CellRendererPane();
+        /** 冻结带专用单元格渲染器实例（与默认渲染器分离，避免父容器在两 pane 间反复漂移）。 */
+        private final MacCellRenderer frozenCellRenderer = new MacCellRenderer();
+
         CoreTable() {
             super(AstTableCore.this.bridge);
             setOpaque(false);                                   // 行底由本类 paintComponent 前置绘制
@@ -777,9 +951,10 @@ class AstTableCore extends JComponent {
             JTableHeader hd = getTableHeader();
             hd.setReorderingAllowed(false);                     // 旧表格无列拖动重排
             hd.setDefaultRenderer(new MacHeaderRenderer());
+            add(overlayPane);                                   // T3：冻结带单元格绘制面板（自身不画）
         }
 
-        /** 渲染层：底色 → 行底（斑马/状态/选中/hover）→ super 画单元格 → 行分隔线。 */
+        /** 渲染层：底色 → 行底（斑马/状态/选中/hover）→ super 画单元格 → 行分隔线 → 冻结覆盖层。 */
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
             paintRowBackgrounds(g2);
@@ -788,6 +963,11 @@ class AstTableCore extends JComponent {
             Graphics2D gs = (Graphics2D) g.create();
             paintRowSeparators(gs);
             gs.dispose();
+            if (hasFrozen()) {   // T3：冻结带最后整带重绘（门控：无 Fixed 列零改动）
+                Graphics2D gf = (Graphics2D) g.create();
+                paintFrozenOverlay(gf);
+                gf.dispose();
+            }
         }
 
         private void paintRowBackgrounds(Graphics2D g2) {
@@ -880,10 +1060,22 @@ class AstTableCore extends JComponent {
         /**
          * 展开区/展开指示区的鼠标按下拦截（旧 viewRowAtPoint 展开区 -1 语义 + 指示点击切换）：
          * 吞掉事件不派发给 UI 监听器（不选、不编辑），保持焦点。
+         *
+         * <p>T3 冻结命中重定向：按下/释放/点击事件先按 {@link #underlyingDelta} 平移回
+         * 底层列几何再处理与派发——本类的展开拦截与 BasicTableUI 的选择/编辑命中测试
+         * 全部与无冻结同口径（视觉位置由冻结覆盖层保证）。无冻结时平移增量为 0、事件
+         * 原样（零改动口径）。</p>
          */
         @Override protected void processMouseEvent(MouseEvent e) {
-            if (e.getID() == MouseEvent.MOUSE_PRESSED) {
-                Point p = e.getPoint();
+            MouseEvent te = e;
+            int id = e.getID();
+            if (id == MouseEvent.MOUSE_PRESSED || id == MouseEvent.MOUSE_RELEASED
+                    || id == MouseEvent.MOUSE_CLICKED) {
+                int d = underlyingDelta(e.getX());
+                if (d != 0) te = shiftEvent(e, d);
+            }
+            if (te.getID() == MouseEvent.MOUSE_PRESSED) {
+                Point p = te.getPoint();
                 if (p.x < 0 || p.y < 0) return;   // 行区域外的按下整体吞掉（含 BasicTableUI 的负 y 误选，见 rowAtPointClamped）
                 int row = rowAtPoint(p);
                 if (row >= 0) {
@@ -892,7 +1084,134 @@ class AstTableCore extends JComponent {
                     if (hitExpandIndicator(row, p)) { toggleExpandedAtViewRow(row); return; }
                 }
             }
-            super.processMouseEvent(e);
+            super.processMouseEvent(te);
+        }
+
+        /** 事件坐标平移（同组件同事件类型，仅改 x；仅 EDT 单线程使用，无共享状态）。 */
+        private MouseEvent shiftEvent(MouseEvent e, int dx) {
+            return new MouseEvent(e.getComponent(), e.getID(), e.getWhen(), e.getModifiers(),
+                e.getX() + dx, e.getY(), e.getClickCount(), e.isPopupTrigger());
+        }
+
+        // --- 列冻结（T3）：冻结带判定 / 编辑器视觉定位 / 滚动进可见抑制 / 覆盖层绘制 ---
+
+        /** 视图列是否在冻结集合内（左前缀或右后缀）。 */
+        boolean isFrozenViewColumn(int viewCol) {
+            if (!hasFrozen() || viewCol < 0 || viewCol >= getColumnCount()) return false;
+            return viewCol < frozenLeftCount() || viewCol >= getColumnCount() - frozenRightCount();
+        }
+
+        /**
+         * 编辑开始后把编辑器定位到冻结列视觉矩形（super 落在底层矩形，横向滚动后
+         * 偏离视口；无冻结时两者一致）。编辑器为子组件，天然绘制在冻结覆盖层之上。
+         */
+        @Override public boolean editCellAt(int row, int column, EventObject e) {
+            boolean ok = super.editCellAt(row, column, e);
+            if (ok && isFrozenViewColumn(column)) {
+                Component ed = getEditorComponent();
+                if (ed != null) ed.setBounds(visualRect(row, column));
+            }
+            return ok;
+        }
+
+        /**
+         * 冻结感知的滚动进可见：目标单元格在冻结带内时水平方向恒可见，保持横向滚动
+         * 不变只做纵向滚动（否则键盘导航进冻结列会把横向滚动吸回其底层位置）。
+         */
+        @Override public void scrollRectToVisible(Rectangle aRect) {
+            if (aRect != null && hasFrozen()
+                    && isFrozenViewColumn(getColumnModel().getColumnIndexAtX(aRect.x))) {
+                Rectangle vis = getVisibleRect();
+                aRect = new Rectangle(vis.x, aRect.y, vis.width, aRect.height);
+            }
+            super.scrollRectToVisible(aRect);
+        }
+
+        /**
+         * 冻结覆盖层：正常绘制完成后把左/右冻结带在视觉位置整带重绘（行底 → 单元格
+         * 内容 → 冻结分隔线），盖住滚入带内的中间列。带内行底/斑马/选中/hover/行分隔
+         * 与滚动列同 token 同口径（冻结列全语义参与）。
+         */
+        private void paintFrozenOverlay(Graphics2D g2) {
+            Rectangle clip = g2.getClipBounds();
+            if (clip == null) clip = getVisibleRect();
+            if (frozenLeftWidth() > 0) paintFrozenBand(g2, clip, true);
+            if (frozenRightWidth() > 0) paintFrozenBand(g2, clip, false);
+        }
+
+        /**
+         * 绘制一条冻结带。@param left true = 左带（锚视口左缘），false = 右带（锚可见
+         * 区右缘；无横向溢出时即底层位置，覆盖层与默认绘制重合）。
+         * 全程绝对坐标（不做外层 create 平移嵌套）：单元格交给 rendererPane 后其内部
+         * 单级 {@code g.create(x, y, w, h)} 裁剪到单元格，与默认绘制路径完全同式
+         * （嵌套 create 在 JDK8 SunGraphics2D 下 clip 语义错乱，实测修复项）。
+         */
+        private void paintFrozenBand(Graphics2D g2, Rectangle clip, boolean left) {
+            int bandW = left ? frozenLeftWidth() : frozenRightWidth();
+            Rectangle vis = getVisibleRect();
+            int bandX = left ? vis.x : vis.x + vis.width - bandW;   // 带起点（局部坐标）
+            int colFrom = left ? 0 : getColumnCount() - frozenRightCount();
+            int colTo = left ? frozenLeftCount() : getColumnCount();
+            int y1 = clip.y + clip.height;
+            int n = getRowCount();
+            int start = Math.max(0, rowAtPoint(new Point(0, clip.y)));
+            // 1) 行底 + hover + 行分隔（与滚动区同 token）
+            for (int vr = start; vr < n; vr++) {
+                Rectangle r = getCellRect(vr, 0, false);
+                if (r.y > y1) break;
+                Color bg = rowBackground(vr);
+                g2.setColor(bg);
+                g2.fillRect(bandX, r.y, bandW, r.height);
+                if (vr == hoverRow) {
+                    g2.setColor(hoverOverlay(bg));
+                    g2.fillRect(bandX, r.y, bandW, r.height);
+                }
+                boolean expanded = bridge.isExpandedRow(convertRowIndexToModel(vr));
+                if (expanded || hasRowSeparator(vr)) {
+                    g2.setColor(rowSeparator());
+                    g2.drawLine(bandX, r.y + r.height - 1, bandX + bandW - 1, r.y + r.height - 1);
+                }
+            }
+            // 2) 冻结单元格内容：与滚动列同一渲染器口径（含展开行 column 0 内容/指示 chevron）
+            TableColumnModel cm = getColumnModel();
+            int cx = bandX;
+            for (int vc = colFrom; vc < colTo; vc++) {
+                TableColumn tc = cm.getColumn(vc);
+                int w = tc.getWidth();
+                for (int vr = start; vr < n; vr++) {
+                    Rectangle r = getCellRect(vr, 0, false);
+                    if (r.y > y1) break;
+                    Component comp = prepareRenderer(frozenCellRenderer, vr, vc);
+                    paintOverlayCell(g2, comp, cx, r.y, w, r.height);
+                }
+                cx += w;
+            }
+            // 3) 冻结/滚动带 1px 分隔线（带内侧边缘，非文本对比度 ≥3.0 token）
+            g2.setColor(freezeSeparator());
+            int sx = left ? bandX + bandW - 1 : bandX;
+            g2.drawLine(sx, clip.y, sx, y1);
+        }
+
+        /**
+         * 冻结带单元格安全绘制：显式 {@code create() + translate + clipRect} 后直绘渲染器
+         * （不经过 {@link CellRendererPane#paintComponent}——其内部 {@code g.create(x, y, w, h)}
+         * 走 SunGraphics2D.constrain 语义，实测在部分几何组合下产出负宽裁剪区导致单元格
+         * 丢失；显式三步组合为 Swing 全域使用的可靠路径）。
+         */
+        private void paintOverlayCell(Graphics g, Component comp, int x, int y, int w, int h) {
+            if (comp.getParent() != overlayPane) overlayPane.add(comp);
+            comp.setBounds(x, y, w, h);
+            boolean db = comp instanceof JComponent && ((JComponent) comp).isDoubleBuffered();
+            if (db) ((JComponent) comp).setDoubleBuffered(false);
+            Graphics cg = g.create();
+            cg.translate(x, y);
+            cg.clipRect(0, 0, w, h);
+            try {
+                comp.paint(cg);
+            } finally {
+                cg.dispose();
+            }
+            if (db) ((JComponent) comp).setDoubleBuffered(true);
         }
 
         // --- 文本对齐映射 ---
@@ -1012,23 +1331,58 @@ class AstTableCore extends JComponent {
      * 其叶子照常拍平到叶子行（本组件列模型暂无三级以上用法）。</p>
      */
     class CoreHeader extends JTableHeader {
+        /** 冻结带表头单元格绘制面板（自身不画，T3）。 */
+        private final CellRendererPane headerPane = new CellRendererPane();
+        /** 冻结带专用表头渲染器实例（与默认渲染器分离，避免父容器在两 pane 间反复漂移）。 */
+        private final MacHeaderRenderer frozenHeaderRenderer = new MacHeaderRenderer();
+        /** 冻结事件平移增量：按下时按按下点所在带锁定，拖动期间保持（拖宽相对位移口径一致）。 */
+        private int gestureDelta;
+
         /** @param cm 内核表格列模型（与表格共享同一实例，JTable.createDefaultTableHeader 同口径） */
         CoreHeader(TableColumnModel cm) {
             super(cm);
             setReorderingAllowed(false);
+            add(headerPane);
+        }
+
+        /**
+         * T3 冻结命中重定向（表头）：鼠标事件平移回底层列几何后再进入 UI 与监听器——
+         * 表头点击排序与 BasicTableHeaderUI 的拖宽命中/光标反馈全部与无冻结同口径。
+         * 按下时按按下点所在带重算增量并在手势期间保持；悬停按事件点所在带平移
+         * （边缘光标反馈）。无冻结时增量为 0、事件原样（零改动口径）。
+         */
+        @Override protected void processMouseEvent(MouseEvent e) {
+            super.processMouseEvent(translateEvent(e, e.getID() == MouseEvent.MOUSE_PRESSED));
+        }
+
+        @Override protected void processMouseMotionEvent(MouseEvent e) {
+            super.processMouseMotionEvent(translateEvent(e, e.getID() != MouseEvent.MOUSE_DRAGGED));
+        }
+
+        /** 按增量平移表头事件坐标（recompute = 是否按事件点所在带重算增量）。 */
+        private MouseEvent translateEvent(MouseEvent e, boolean recompute) {
+            int d = recompute ? AstTableCore.this.underlyingDelta(e.getX()) : gestureDelta;
+            gestureDelta = d;
+            if (d == 0) return e;
+            return new MouseEvent(e.getComponent(), e.getID(), e.getWhen(), e.getModifiers(),
+                e.getX() + d, e.getY(), e.getClickCount(), e.isPopupTrigger());
         }
 
         /**
          * 绘制：先走默认 UI 画叶子行（renderer 组件铺满全高底色、文字/chevron 经顶部
          * 边距 {@link MacHeaderRenderer} 偏移到叶子行带内），再叠加组行
-         * （底色已由 renderer 铺好，此处补行间分隔线与组标题）。
+         * （底色已由 renderer 铺好，此处补行间分隔线与组标题），最后叠加冻结带
+         * （T3：冻结列在视觉位置整带重绘；无冻结列时此步旁路）。
          *
          * @param g 图形上下文
          */
         @Override public void paint(Graphics g) {
             super.paint(g);
             int groupH = groupRowHeight();
-            if (groupH == 0) return;                       // 无组列：单行路径零改动（回归口径）
+            if (groupH == 0) {                             // 无组列：单行路径零改动（回归口径）
+                if (hasFrozen()) paintFrozenOverlay(g);
+                return;
+            }
             Graphics2D g2 = (Graphics2D) g.create();
             try {
                 g2.setColor(headerSeparator());
@@ -1053,6 +1407,89 @@ class AstTableCore extends JComponent {
             } finally {
                 g2.dispose();
             }
+            if (hasFrozen()) paintFrozenOverlay(g);
+        }
+
+        /**
+         * 冻结表头覆盖层：把左/右冻结带在视觉位置整带重绘——叶子表头单元格
+         * （同一 {@link MacHeaderRenderer}：底色/底部 1px 分隔/排序 chevron 同口径）、
+         * 带内完整组列的组标题（与正常组遍历同式）、组/叶子行分隔线、冻结分隔线。
+         * 全程绝对坐标（不做外层 create 平移嵌套，单元格由 pane 内部单级 create
+         * 裁剪，与默认绘制路径同式；见本文件 {@code paintFrozenBand} 同款实测注记）。
+         */
+        private void paintFrozenOverlay(Graphics g) {
+            Rectangle clip = g.getClipBounds();
+            if (clip == null) clip = getVisibleRect();
+            Rectangle vis = AstTableCore.this.table.getVisibleRect();
+            for (int side = 0; side < 2; side++) {
+                boolean left = side == 0;
+                int bandW = left ? frozenLeftWidth() : frozenRightWidth();
+                if (bandW <= 0) continue;
+                int bandX = left ? vis.x : vis.x + vis.width - bandW;
+                int colFrom = left ? 0 : getColumnModel().getColumnCount() - frozenRightCount();
+                int colTo = left ? frozenLeftCount() : getColumnModel().getColumnCount();
+                // 叶子表头单元格（视觉位置重绘，与滚动列同一渲染器口径）
+                TableColumnModel cm = getColumnModel();
+                int cx = bandX;
+                for (int vc = colFrom; vc < colTo; vc++) {
+                    TableColumn col = cm.getColumn(vc);
+                    // 先铺单元格底：DefaultTableCellRenderer.isOpaque() 在背景色与表头一致时
+                    // 返回 false（省底优化），偏移重绘时其下的滚动列内容会透出
+                    g.setColor(headerBg());
+                    g.fillRect(cx, 0, col.getWidth(), getHeight());
+                    Component comp = frozenHeaderRenderer.getTableCellRendererComponent(
+                        getTable(), col.getHeaderValue(), false, false, -1, vc);
+                    paintHeaderCell(g, comp, cx, 0, col.getWidth(), getHeight());
+                    cx += col.getWidth();
+                }
+                int groupH = groupRowHeight();
+                if (groupH > 0) {
+                    // 带内完整组列的组标题（叶子范围全部落在带内的组；跨带组按最小语义留在滚动区）
+                    g.setFont(headerFont);
+                    g.setColor(headerInk());
+                    FontMetrics fm = g.getFontMetrics();
+                    int ty = (groupH - fm.getHeight()) / 2 + fm.getAscent();
+                    int leafCursor = 0;
+                    for (AstTableColumn top : src.getColumns()) {
+                        int leafStart = leafCursor, span = 0;
+                        for (int k = 0; k < top.getLeafCount() && leafCursor < cm.getColumnCount(); k++)
+                            span += cm.getColumn(leafCursor++).getWidth();
+                        boolean inBand = !top.isLeaf() && span > 0
+                            && leafStart >= colFrom && leafCursor <= colTo;
+                        if (inBand) {
+                            int bx = bandX;
+                            for (int i = colFrom; i < leafStart; i++) bx += cm.getColumn(i).getWidth();
+                            String text = AstTableCore.this.table.clipText((Graphics2D) g, top.title,
+                                span - 2 * CELL_PAD_X);
+                            int tx = bx + (span - fm.stringWidth(text)) / 2;
+                            g.drawString(text, tx, ty);
+                        }
+                    }
+                    g.setColor(headerSeparator());
+                    g.drawLine(bandX, groupH - 1, bandX + bandW - 1, groupH - 1);   // 组行/叶子行分隔（带内）
+                }
+                // 冻结/滚动带 1px 分隔线（带内侧边缘）
+                g.setColor(freezeSeparator());
+                int sx = left ? bandX + bandW - 1 : bandX;
+                g.drawLine(sx, clip.y, sx, clip.y + clip.height);
+            }
+        }
+
+        /** 冻结带表头单元格安全绘制（同表体 {@code paintOverlayCell} 的规避口径）。 */
+        private void paintHeaderCell(Graphics g, Component comp, int x, int y, int w, int h) {
+            if (comp.getParent() != headerPane) headerPane.add(comp);
+            comp.setBounds(x, y, w, h);
+            boolean db = comp instanceof JComponent && ((JComponent) comp).isDoubleBuffered();
+            if (db) ((JComponent) comp).setDoubleBuffered(false);
+            Graphics cg = g.create();
+            cg.translate(x, y);
+            cg.clipRect(0, 0, w, h);
+            try {
+                comp.paint(cg);
+            } finally {
+                cg.dispose();
+            }
+            if (db) ((JComponent) comp).setDoubleBuffered(true);
         }
     }
 
@@ -1673,6 +2110,116 @@ class AstTableCore extends JComponent {
         assert zc.hasRowSeparator(0) && !zc.hasRowSeparator(1) : "分隔线口径与斑马一致";
         zc.clearFilter();
 
+        // --- T3: 列冻结（冻结覆盖层 + 命中重定向；冻结带像素/交互/回归断言）---
+        AstTableModel fsm = new AstTableModel(Arrays.asList(
+            new AstTableColumn("F0", 120, AstTable.Align.LEFT, true, AstTableColumn.Fixed.LEFT, null),
+            new AstTableColumn("F1", 100, AstTable.Align.LEFT, false, AstTableColumn.Fixed.LEFT, null),
+            new AstTableColumn("M2", 200),
+            new AstTableColumn("M3", 200),
+            new AstTableColumn("M4", 200),
+            new AstTableColumn("F5", 120, AstTable.Align.LEFT, true, AstTableColumn.Fixed.RIGHT, null)));
+        fsm.addRow("a0", "b0", "c0", "d0", "e0", "f0");
+        fsm.addRow("a1", "b1", "c1", "d1", "e1", "f1");
+        fsm.addRow("a2", "b2", "c2", "d2", "e2", "f2");
+        final AstTableCore fc = new AstTableCore(fsm);
+        fc.refresh();
+        assert fc.hasFrozen() && fc.frozenLeftCount() == 2 && fc.frozenRightCount() == 1
+            : "T3 冻结集合 = 左前缀 2 + 右后缀 1";
+        assert !fc.table.isFrozenViewColumn(2) && fc.table.isFrozenViewColumn(5)
+            : "T3 冻结列判定（中列否 / 右冻结列是）";
+        // 滚动装配：视口宽 440 < 表宽 940 → 可横向滚动；高 170 保证无竖滚动条干扰
+        fc.setSize(440, 170);
+        layoutTree(fc);
+        JTableHeader fh = fc.table.getTableHeader();
+        int vw = fc.table.getVisibleRect().width;
+        int sepL = fc.frozenLeftWidth() - 1;             // 左带内缘（视觉 x）
+        int bandR = vw - fc.frozenRightWidth();          // 右带视觉起点
+        assert fc.frozenLeftWidth() == 220 && fc.frozenRightWidth() == 120 : "T3 冻结带宽 = 声明宽";
+        assert vw < 940 && vw > 300 : "T3 前置：视口宽 440（实际 " + vw + "）";
+        BufferedImage imgA = new BufferedImage(440, 170, BufferedImage.TYPE_INT_ARGB);
+        BufferedImage imgB = new BufferedImage(440, 170, BufferedImage.TYPE_INT_ARGB);
+        BufferedImage imgC = new BufferedImage(440, 170, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D fgg = imgA.createGraphics();
+        fc.paint(fgg);   // dx = 0
+        fgg.dispose();
+        assert rgbNear(imgA.getRGB(sepL, 60), fc.freezeSeparator()) : "T3 左冻结分隔线像素";
+        assert rgbNear(imgA.getRGB(bandR, 60), fc.freezeSeparator()) : "T3 右冻结分隔线像素";
+        // 横向滚动 → 冻结带逐像素不变（像素断言范围避开底部滚动条区）+ 中带确实滚动
+        fc.scrollHorizontalTo(200);
+        assert fc.horizontalScroll() == 200 : "T3 横向滚动到位";
+        fgg = imgB.createGraphics();
+        fc.paint(fgg);   // dx = 200
+        fgg.dispose();
+        assert regionEquals(imgA, imgB, 0, 0, sepL, 131) : "T3 滚动后左冻结带逐像素不变（含表头）";
+        assert regionEquals(imgA, imgB, bandR, 0, 439, 131) : "T3 滚动后右冻结带逐像素不变（含表头）";
+        assert !regionEquals(imgA, imgB, 240, 40, 300, 100) : "T3 中间滚动列随滚动移动（滚动真实发生）";
+        // 滚到底右冻结带仍稳定
+        fc.scrollHorizontalTo(500);
+        fgg = imgC.createGraphics();
+        fc.paint(fgg);
+        fgg.dispose();
+        assert regionEquals(imgB, imgC, bandR, 0, 439, 131) : "T3 右冻结带在滚动全程逐像素不变";
+        // 选择联动：冻结区/滚动区/右冻结区点击同一选择口径（事件局部坐标 = 视觉 + dx）
+        fc.scrollHorizontalTo(200);
+        press(fc.table, 100 + 200, 32 + 16, 1, 0);          // 视觉 100 ∈ 左带，y=48 = 桥行 1
+        assert fc.getSelectedRow() == 1 : "T3 冻结区点击选中桥行 1, got " + fc.getSelectedRow();
+        press(fc.table, 260 + 200, 2 * 32 + 16, 1, 0);      // 视觉 260 ∈ 中带，y=80 = 桥行 2
+        assert fc.getSelectedRow() == 2 : "T3 滚动区点击选中桥行 2（跨区联动）";
+        BufferedImage imgS = new BufferedImage(440, 170, BufferedImage.TYPE_INT_ARGB);
+        fgg = imgS.createGraphics();
+        fc.paint(fgg);
+        fgg.dispose();
+        // 行区采样按内核坐标（+36 表头偏移）：桥行 2 的行底在冻结带与滚动带同为选中底
+        assert rgbNear(imgS.getRGB(100, 36 + 2 * 32 + 16), fc.selectedBg()) : "T3 选中行底覆盖冻结带";
+        assert rgbNear(imgS.getRGB(260, 36 + 2 * 32 + 16), fc.selectedBg()) : "T3 选中行底覆盖滚动带";
+        press(fc.table, bandR + 60 + 200, 32 + 16, 1, 0);   // 视觉 bandR+60 ∈ 右带
+        assert fc.getSelectedRow() == 1 : "T3 右冻结区点击选中桥行 1";
+        fc.clearSelection();
+        // 冻结列编辑：双击（视觉坐标）→ 编辑器落在视觉矩形 → 提交回写
+        press(fc.table, 100 + 200, 32 + 16, 2, 0);
+        assert fc.table.isEditing() && fc.table.getEditingColumn() == 0 : "T3 冻结列双击进入编辑";
+        Rectangle edb = fc.table.getEditorComponent().getBounds();
+        assert edb.x == 200 && edb.width == 120 : "T3 编辑器位于冻结列视觉矩形, got " + edb;
+        JTextField ftf = (JTextField) fc.table.getEditorComponent();
+        ftf.setText("A9");
+        fc.table.getCellEditor().stopCellEditing();
+        assert "A9".equals(fc.table.getValueAt(1, 0)) : "T3 冻结列编辑回写（覆盖层）";
+        assert "a1".equals(fsm.getValueAtView(1, 0)) : "T3 模型本体不变（覆盖层语义）";
+        // 编辑冻结列时横向滚动 → 编辑器跟随视觉位置
+        press(fc.table, 100 + 200, 32 + 16, 2, 0);
+        assert fc.table.isEditing() : "T3 再次进入冻结列编辑";
+        fc.scrollHorizontalTo(0);
+        assert fc.table.getEditorComponent().getX() == 0 : "T3 冻结编辑器随滚动跟随视觉位置";
+        fc.table.getCellEditor().cancelCellEditing();
+        // 冻结列表头点击排序（左带 / 右带）
+        fc.scrollHorizontalTo(200);
+        press(fh, 100 + 200, 18, 1, 0);                     // 视觉 100 = F0 表头
+        assert fsm.getSortLeaf() == 0 && fsm.getSortDir() == AstTableModel.SortDir.ASC
+            : "T3 冻结列表头点击升序";
+        press(fh, bandR + 60 + 200, 18, 1, 0);              // 视觉 bandR+60 = F5 表头
+        assert fsm.getSortLeaf() == 5 : "T3 右冻结列表头点击排序";
+        fc.setSort(0, AstTableModel.SortDir.NONE);
+        // 冻结列行首展开指示（视觉坐标）
+        fc.setRowExpandText(new Function<Integer, String>() {
+            public String apply(Integer r) { return "X" + r; }
+        });
+        press(fc.table, 4 + 200, 16, 1, 0);
+        assert fc.table.getRowCount() == 4 : "T3 冻结列 0 行首指示点击展开";
+        press(fc.table, 4 + 200, 16, 1, 0);
+        assert fc.table.getRowCount() == 3 : "T3 冻结列 0 行首指示点击收起";
+        // 冻结列滚动进可见不吸走横向滚动
+        fc.scrollHorizontalTo(200);
+        fc.table.scrollRectToVisible(new Rectangle(50, 0, 10, 10));   // 底层矩形落在冻结列内
+        assert fc.horizontalScroll() == 200 : "T3 冻结列 scrollRectToVisible 不改变横向滚动";
+
+        // 无 Fixed 列回归口径：冻结路径整体旁路
+        AstTableModel nfm = m3();
+        AstTableCore nfc = new AstTableCore(nfm);
+        nfc.refresh();
+        assert !nfc.hasFrozen() && nfc.frozenLeftCount() == 0 && nfc.frozenRightCount() == 0
+            && !nfc.table.isFrozenViewColumn(0)
+            : "T3 无 Fixed 列：冻结路径旁路（零变化回归口径）";
+
         // --- 四主题对比度矩阵（绘制同口径派生方法）---
         String saved = ThemeManager.getCurrent().getName();
         try {
@@ -1712,6 +2259,34 @@ class AstTableCore extends JComponent {
                     dg.dispose();
                 }
                 tc.setSelectedRow(-1);
+                // T3：冻结分隔线对比度（vs 素行底/斑马底/选中底）+ 冻结绘制路径离屏触发
+                AstTableModel tfm = new AstTableModel(Arrays.asList(
+                    new AstTableColumn("FL", 80, AstTable.Align.LEFT, false, AstTableColumn.Fixed.LEFT, null),
+                    new AstTableColumn("V", 100),
+                    new AstTableColumn("FR", 80, AstTable.Align.LEFT, false, AstTableColumn.Fixed.RIGHT, null)));
+                tfm.addRow("l0", "1", "r0");
+                tfm.addRow("l1", "2", "r1");
+                tfm.addRow("l2", "3", "r2");
+                AstTableCore tfc = new AstTableCore(tfm);
+                tfc.refresh();
+                ElementTheme.assertContrast(tfc.freezeSeparator(), tfc.fillBlank(),
+                    tn + " 冻结分隔线 vs fillBlank", 3.0f);
+                ElementTheme.assertContrast(tfc.freezeSeparator(), tfc.fillBase(),
+                    tn + " 冻结分隔线 vs fillBase", 3.0f);
+                tfc.setSelectedRow(0);
+                ElementTheme.assertContrast(tfc.freezeSeparator(), tfc.selectedBg(),
+                    tn + " 冻结分隔线 vs 选中底", 3.0f);
+                tfc.setSize(180, 190);
+                layoutTree(tfc);
+                BufferedImage fim = new BufferedImage(180, 190, BufferedImage.TYPE_INT_ARGB);
+                Graphics2D fgd = fim.createGraphics();
+                tfc.paint(fgd);
+                fgd.dispose();
+                assert rgbNear(fim.getRGB(tfc.frozenLeftWidth() - 1, 60), tfc.freezeSeparator())
+                    : tn + " 左冻结分隔线像素";
+                assert rgbNear(fim.getRGB(tfc.table.getVisibleRect().width - tfc.frozenRightWidth(), 60),
+                    tfc.freezeSeparator()) : tn + " 右冻结分隔线像素";
+                tfc.setSelectedRow(-1);
             }
         } finally {
             ThemeManager.setCurrent(saved);
@@ -1790,6 +2365,14 @@ class AstTableCore extends JComponent {
         return Math.abs(((rgb >> 16) & 0xFF) - c.getRed())
             + Math.abs(((rgb >> 8) & 0xFF) - c.getGreen())
             + Math.abs((rgb & 0xFF) - c.getBlue()) <= 6;
+    }
+
+    /** 两图指定区域（含端点）逐像素一致（T3 冻结带像素稳定断言；门面 selfCheck 复用）。 */
+    static boolean regionEquals(BufferedImage a, BufferedImage b, int x0, int y0, int x1, int y1) {
+        for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++)
+                if (a.getRGB(x, y) != b.getRGB(x, y)) return false;
+        return true;
     }
 
     /** 无窗口递归布局（自检离屏绘制用）。 */
