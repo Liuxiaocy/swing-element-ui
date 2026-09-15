@@ -279,6 +279,7 @@ class AstTableCore extends JComponent {
     void refresh() {
         bridge.syncFromSource();
         applyRowHeights();
+        hoverRow = -1;   // M2-2：结构变更后行集/行序变化，旧 hover 行号会错挂到别的行，统一重置
         revalidate();
         repaint();
     }
@@ -430,6 +431,7 @@ class AstTableCore extends JComponent {
         src.sort(leafCol, dir);
         sortApplyCount++;
         refresh();
+        hoverRow = -1;   // M2-2：显式保持「结构变更即重置 hover」不变式（refresh 已重置，防将来改道）
         table.clearSelection();
         if (table.getTableHeader() != null) table.getTableHeader().repaint();
     }
@@ -471,7 +473,9 @@ class AstTableCore extends JComponent {
     private void applyFilter() {
         sorter.setRowFilter(buildRowFilter());
         applyRowHeights();
+        hoverRow = -1;   // M2-2：过滤改变可见行集，重置 hover（本方法不经 refresh）
         table.clearSelection();   // 旧 setFilter → model.filter → rebuildView 清空选择
+        table.repaint();
     }
 
     /** 构造列过滤 RowFilter（多列 AND；展开详情行并入其数据行判定）。 */
@@ -805,7 +809,12 @@ class AstTableCore extends JComponent {
             return t + ell;
         }
 
-        /** 守卫选择模型：任何区间选择拆掉展开详情行（区间两端/中间均不落选）。 */
+        /** 守卫选择模型：任何区间选择拆掉展开详情行（区间两端/中间均不落选）。
+         *  拆段后把 anchor 恢复为区间原起点——JDK 8 JTable 的 Shift 扩展走
+         *  {@code setSelectionInterval(anchor, lead)}（替换式区间），anchor 若被拆段
+         *  挪到最后一个数据段末尾，后续 Shift 扩展会以错误基点重选。
+         *  （lead 停在最后数据段末尾：不指向不可选行；{@code setLeadSelectionIndex}
+         *  会按 anchor..lead 重铺选择把展开行选回去，禁用。） */
         class GuardedSelectionModel extends DefaultListSelectionModel {
             @Override public void setSelectionInterval(int index0, int index1) {
                 splitRuns(index0, index1, true);
@@ -816,22 +825,23 @@ class AstTableCore extends JComponent {
 
             /** 把 [i0,i1]（保方向）拆成数据行极大段：首段 set、其余 add；无数据行则不动。 */
             private void splitRuns(int i0, int i1, boolean set) {
-                boolean first = true;
+                boolean any = false, first = true;
                 if (i0 <= i1) {
                     int run = -1;
                     for (int i = i0; i <= i1 + 1; i++) {
                         boolean data = i <= i1 && selectable(i);
                         if (data && run < 0) run = i;
-                        if (!data && run >= 0) { dispatch(set, first, run, i - 1); first = false; run = -1; }
+                        if (!data && run >= 0) { dispatch(set, first, run, i - 1); first = false; any = true; run = -1; }
                     }
                 } else {
                     int run = -1;
                     for (int i = i0; i >= i1 - 1; i--) {
                         boolean data = i >= i1 && selectable(i);
                         if (data && run < 0) run = i;
-                        if (!data && run >= 0) { dispatch(set, first, i + 1, run); first = false; run = -1; }
+                        if (!data && run >= 0) { dispatch(set, first, i + 1, run); first = false; any = true; run = -1; }
                     }
                 }
+                if (any) super.setAnchorSelectionIndex(i0);   // anchor = 区间原起点
             }
 
             private void dispatch(boolean set, boolean first, int a, int b) {
@@ -1249,6 +1259,21 @@ class AstTableCore extends JComponent {
         t2.addRowSelectionInterval(0, 2);
         assert Arrays.equals(core2.getSelectedRows(), new int[]{0, 2})
             : "区间选择拆掉展开行, got " + Arrays.toString(core2.getSelectedRows());
+        core2.clearSelection();
+        // Ctrl+A 全选：数据行全选、展开行仍被排除（M3-5）
+        key(t2, "ctrl A", "selectAll");
+        assert Arrays.equals(core2.getSelectedRows(), new int[]{0, 2, 3})
+            : "Ctrl+A 全选数据行且排除展开行, got " + Arrays.toString(core2.getSelectedRows());
+        assert !core2.isRowSelected(1) : "Ctrl+A 后展开详情行不可被选中";
+        core2.clearSelection();
+        // Shift 跨展开行区间：数据行连续选中、展开行被排除（M3-5，经真实 Action 路径）
+        core2.setSelectedRow(0);
+        key(t2, "shift DOWN", "selectNextRowExtendSelection");
+        assert Arrays.equals(core2.getSelectedRows(), new int[]{0, 2})
+            : "Shift 跨展开行区间选中 {0,2}, got " + Arrays.toString(core2.getSelectedRows());
+        key(t2, "shift DOWN", "selectNextRowExtendSelection");
+        assert Arrays.equals(core2.getSelectedRows(), new int[]{0, 2, 3})
+            : "Shift 继续扩展到 {0,2,3}, got " + Arrays.toString(core2.getSelectedRows());
         core2.clearSelection();
         // 排序后展开行仍紧跟其数据行
         core2.setSort(1, AstTableModel.SortDir.DESC);
