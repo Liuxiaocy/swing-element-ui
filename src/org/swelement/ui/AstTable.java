@@ -608,10 +608,13 @@ public class AstTable extends AstContainerComponent {
 
     // --- Layout ---
     /**
-     * 获取首选尺寸：委托内核（表头 + 表体视口）+ 表尾高度；
-     * 空状态时给空状态组件留出高度（至少 3 行，避免被压扁，1.x 同口径）。
+     * 获取首选尺寸：调用方经 {@code setPreferredSize(...)} 设过显式值时按标准
+     * JComponent 契约返回显式值（1.x 公开 API 兼容——否则未显示的内核返回与
+     * 行数无关的兜底值，显式设定静默失效）；否则委托内核（表头 + 表体视口）
+     * + 表尾高度；空状态时给空状态组件留出高度（至少 3 行，避免被压扁，1.x 同口径）。
      */
     @Override public Dimension getPreferredSize() {
+        if (isPreferredSizeSet()) return super.getPreferredSize();
         Dimension d = core.getPreferredSize();
         int h = d.height;
         if (isEmptyData() && emptyComponent != null) {
@@ -621,8 +624,14 @@ public class AstTable extends AstContainerComponent {
         if (footer.isVisible()) h += footer.getPreferredSize().height;
         return new Dimension(d.width, h);
     }
-    /** 获取最小尺寸：委托内核。 */
-    @Override public Dimension getMinimumSize() { return core.getMinimumSize(); }
+    /**
+     * 获取最小尺寸：与 {@link #getPreferredSize()} 同口径——显式 {@code setMinimumSize}
+     * 优先，否则委托内核。
+     */
+    @Override public Dimension getMinimumSize() {
+        if (isMinimumSizeSet()) return super.getMinimumSize();
+        return core.getMinimumSize();
+    }
 
     // ===================== SummaryFooter（合计行，表格下方独立 JComponent）=====================
     /**
@@ -741,6 +750,7 @@ public class AstTable extends AstContainerComponent {
      * 尺寸档位、排序（model.sort + 表头点击循环）、筛选（model.filter + 门面 RowFilter 双路径）、
      * 展开（chevron 点击 + 键盘跳过展开行）、编辑（双击提交/取消 + 覆盖层取值）、
      * 多选语义（Ctrl toggle / 单击替换）、合计行、合并/状态模型 API、空状态、
+     * 显式 setPreferredSize/setMinimumSize 兼容（清除后委托内核）、
      * 四主题同步与离屏绘制（内核绘制内含对比度断言）。
      */
     @Override
@@ -1119,6 +1129,29 @@ public class AstTable extends AstContainerComponent {
         assert threw : "C9 null status 应抛异常";
         // 合并 + 状态行离屏绘制不抛异常（状态行底色走内核 token 路径）
         paintOffscreen(t9, 220, 160);
+
+        // --- C10: 显式 setPreferredSize/setMinimumSize 兼容（Task 4 回归修复）---
+        // 1.x 调用方依赖 JComponent 公开 API 设定首选/最小尺寸；门面覆写曾无条件委托
+        // 内核，未显示内核返回与行数无关的 450×436 兜底值，显式设定静默失效。
+        AstTable t10 = new AstTable(new AstTableColumn[]{
+            new AstTableColumn("姓名", 120), new AstTableColumn("年龄", 80)});
+        t10.addRow("张三", 28); t10.addRow("李四", 34);
+        t10.setPreferredSize(new Dimension(600, 200));
+        assert t10.isPreferredSizeSet() : "C10 setPreferredSize 应置显式标志";
+        assert t10.getPreferredSize().equals(new Dimension(600, 200))
+                : "C10 getPreferredSize 应返回显式设定值，实际=" + t10.getPreferredSize();
+        t10.setMinimumSize(new Dimension(400, 100));
+        assert t10.isMinimumSizeSet() : "C10 setMinimumSize 应置显式标志";
+        assert t10.getMinimumSize().equals(new Dimension(400, 100))
+                : "C10 getMinimumSize 应返回显式设定值，实际=" + t10.getMinimumSize();
+        // 清除显式值（setPreferredSize(null)）→ 恢复委托内核（表尾隐藏/有数据时门面=内核）
+        t10.setPreferredSize(null);
+        t10.setMinimumSize(null);
+        assert !t10.isPreferredSizeSet() && !t10.isMinimumSizeSet() : "C10 清除后不应有显式标志";
+        assert t10.getPreferredSize().equals(t10.core.getPreferredSize())
+                : "C10 清除后首选应委托内核，门面=" + t10.getPreferredSize()
+                  + "，内核=" + t10.core.getPreferredSize();
+        assert t10.getMinimumSize().equals(t10.core.getMinimumSize()) : "C10 清除后最小应委托内核";
 
         // --- 空状态（rows==0 → 空状态组件显示于视口中央，表头仍可见）---
         AstTable tn = new AstTable(new AstTableColumn[]{
