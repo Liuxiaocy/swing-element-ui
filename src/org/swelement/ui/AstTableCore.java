@@ -10,6 +10,7 @@ import javax.swing.event.RowSorterListener;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.JTableHeader;
 import javax.swing.table.TableColumn;
+import javax.swing.table.TableColumnModel;
 import javax.swing.table.TableRowSorter;
 
 import java.awt.Color;
@@ -17,6 +18,7 @@ import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Point;
@@ -67,7 +69,9 @@ import java.util.function.Function;
  * <ul>
  *   <li>表 setOpaque(false)；paintComponent 先铺底色与行底（斑马/状态/选中/hover），
  *       再 super.paintComponent 画单元格（renderer 透明），最后行分隔线；</li>
- *   <li>表头：无边框、fillBase 底、底部 1px 分隔 token、排序 chevron；</li>
+ *   <li>表头：无边框、fillBase 底、底部 1px 分隔 token、排序 chevron；有组列时
+ *       两段式（组行跨子列居中 + 叶子行标题/chevron，行间 1px 分隔 token，T2），
+ *       无组列时单行且绘制路径与默认 JTableHeader 一致；</li>
  *   <li>无竖网格线（{@code setShowGrid(false)} + 0 间距）；表头拖宽列 min 40
  *       （列实际宽度因此 ≥ 40，即使声明宽更小）。</li>
  * </ul>
@@ -224,6 +228,7 @@ class AstTableCore extends JComponent {
             @Override public void mousePressed(MouseEvent e) {
                 JTableHeader h = (JTableHeader) e.getSource();
                 if (h.getResizingColumn() != null || h.getDraggedColumn() != null) return; // 拖宽/拖列优先
+                if (e.getY() < groupRowHeight()) return;   // T2：组行点击无排序效果（组列不可排序，最小语义）
                 int viewCol = h.columnAtPoint(e.getPoint());
                 if (viewCol < 0) return;
                 int leaf = h.getTable().convertColumnIndexToModel(viewCol);
@@ -245,7 +250,7 @@ class AstTableCore extends JComponent {
         table.setFont(cellFont);
         table.setRowHeight(TIER_ROW_H[tier]);
         table.getTableHeader().setPreferredSize(
-            new Dimension(Math.max(1, totalLeafWidth()), TIER_HEADER_H[tier]));
+            new Dimension(Math.max(1, totalLeafWidth()), headerHeight()));   // T2：有组列时两行高
         table.getTableHeader().setBackground(fillBase());
         table.getTableHeader().setForeground(headerInk());
         applyRowHeights();
@@ -310,8 +315,23 @@ class AstTableCore extends JComponent {
     /** 当前数据行行高（tier 行高）。 */
     int rowHeight() { return TIER_ROW_H[tier]; }
 
-    /** 当前表头行高。 */
-    int headerHeight() { return TIER_HEADER_H[tier]; }
+    /**
+     * 当前表头总高度（2.0 特性补齐 T2）：有组列时为 2 × 表头行高（组行 + 叶子行），
+     * 无组列时为表头行高（与单行表头一致）。门面 {@code getHeaderHeight()} 与
+     * 首选/最小尺寸公式均经本方法取值，自动同步。
+     *
+     * @return 表头总高度（px）
+     */
+    int headerHeight() { return hasGroups() ? 2 * TIER_HEADER_H[tier] : TIER_HEADER_H[tier]; }
+
+    /** 组行高度：有组列时 = 表头行高，否则 0（叶子行内容相对表头顶部的偏移量）。 */
+    int groupRowHeight() { return hasGroups() ? TIER_HEADER_H[tier] : 0; }
+
+    /** 是否有组列（任一顶层列有子列）→ 表头渲染为两段式。 */
+    boolean hasGroups() {
+        for (AstTableColumn c : src.getColumns()) if (!c.isLeaf()) return true;
+        return false;
+    }
 
     /**
      * 设置行点击回调（参数 = 桥行号；展开指示点击与展开区点击不触发，旧行为）。
@@ -753,6 +773,7 @@ class AstTableCore extends JComponent {
             setDefaultRenderer(Object.class, new MacCellRenderer());
             setDefaultEditor(Object.class, new MacCellEditor());
             setSelectionModel(new GuardedSelectionModel());
+            setTableHeader(new CoreHeader(getColumnModel()));   // T2：两段式表头（无组列时绘制与默认 JTableHeader 一致）
             JTableHeader hd = getTableHeader();
             hd.setReorderingAllowed(false);                     // 旧表格无列拖动重排
             hd.setDefaultRenderer(new MacHeaderRenderer());
@@ -972,6 +993,69 @@ class AstTableCore extends JComponent {
         }
     }
 
+    // ===================== CoreHeader（两段式表头，2.0 特性补齐 T2）=====================
+
+    /**
+     * 内核表头：有组列时在叶子行之上绘制<b>组行</b>（组单元格跨其全部子列宽、标题居中），
+     * 无组列时绘制路径与默认 {@link JTableHeader} 完全一致（单行，零像素差异）。
+     *
+     * <p>两段式布局（T2 契约）：</p>
+     * <ul>
+     *   <li><b>组行</b>（高 = 表头行高）：组列标题居中画在其子列宽范围内；顶层叶子列
+     *       上方留白（不重复画任何标题）；组行与叶子行之间画 1px 分隔 token；</li>
+     *   <li><b>叶子行</b>（高 = 表头行高）：全部叶子列标题 + 排序 chevron
+     *       （组列所在叶子位置画其<b>子列自身标题</b>，不重复画组标题）；</li>
+     *   <li>组行点击无排序效果（组列不可排序，最小语义）；叶子行点击排序循环不变。</li>
+     * </ul>
+     *
+     * <p>视觉边界：仅支持两级视觉（组行 + 叶子行）；更深层嵌套组不渲染独立行，
+     * 其叶子照常拍平到叶子行（本组件列模型暂无三级以上用法）。</p>
+     */
+    class CoreHeader extends JTableHeader {
+        /** @param cm 内核表格列模型（与表格共享同一实例，JTable.createDefaultTableHeader 同口径） */
+        CoreHeader(TableColumnModel cm) {
+            super(cm);
+            setReorderingAllowed(false);
+        }
+
+        /**
+         * 绘制：先走默认 UI 画叶子行（renderer 组件铺满全高底色、文字/chevron 经顶部
+         * 边距 {@link MacHeaderRenderer} 偏移到叶子行带内），再叠加组行
+         * （底色已由 renderer 铺好，此处补行间分隔线与组标题）。
+         *
+         * @param g 图形上下文
+         */
+        @Override public void paint(Graphics g) {
+            super.paint(g);
+            int groupH = groupRowHeight();
+            if (groupH == 0) return;                       // 无组列：单行路径零改动（回归口径）
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.setColor(headerSeparator());
+                g2.drawLine(0, groupH - 1, getWidth(), groupH - 1);   // 组行/叶子行 1px 分隔 token
+                g2.setFont(headerFont);
+                g2.setColor(headerInk());
+                FontMetrics fm = g2.getFontMetrics();
+                int ty = (groupH - fm.getHeight()) / 2 + fm.getAscent();
+                TableColumnModel cm = getColumnModel();
+                int leaf = 0, x = 0;
+                for (AstTableColumn top : src.getColumns()) {
+                    int span = 0;
+                    for (int k = 0; k < top.getLeafCount() && leaf < cm.getColumnCount(); k++)
+                        span += cm.getColumn(leaf++).getWidth();      // 实际列宽（可被拖宽，非声明宽）
+                    if (!top.isLeaf() && span > 0) {
+                        String text = AstTableCore.this.table.clipText(g2, top.title, span - 2 * CELL_PAD_X);
+                        int tx = x + (span - fm.stringWidth(text)) / 2;   // 组标题在子列范围内居中
+                        g2.drawString(text, tx, ty);
+                    }
+                    x += span;
+                }
+            } finally {
+                g2.dispose();
+            }
+        }
+    }
+
     // ===================== 内容渲染器（只画内容，行底在 UI 层）=====================
 
     /** mac 单元格渲染器：透明底 + 行墨 + 对齐 + 省略号/tooltip + 展开行/指示列。 */
@@ -1112,7 +1196,8 @@ class AstTableCore extends JComponent {
         }
     }
 
-    /** mac 表头渲染器：无边框、fillBase 底、底 1px 分隔、排序 chevron（读 src 排序态）。 */
+    /** mac 表头渲染器：无边框、fillBase 底、底 1px 分隔、排序 chevron（读 src 排序态）；
+     *  有组列时标题与 chevron 下移到叶子行带（组行由 {@link CoreHeader} 叠加绘制）。 */
     private class MacHeaderRenderer extends DefaultTableCellRenderer {
         private int leafForPaint = -1;
 
@@ -1129,6 +1214,8 @@ class AstTableCore extends JComponent {
             setForeground(headerInk());
             leafForPaint = t.convertColumnIndexToModel(column);
             setHorizontalAlignment(((CoreTable) t).swingAlign(src.getLeafColumns().get(leafForPaint)));
+            // T2：有组列时顶部让出组行高度，默认垂直居中的标题/文字落位到叶子行带
+            setBorder(BorderFactory.createEmptyBorder(groupRowHeight(), CELL_PAD_X, 0, CELL_PAD_X));
             setToolTipText(null);
             return this;
         }
@@ -1144,7 +1231,8 @@ class AstTableCore extends JComponent {
             if (!leaf.sortable) return;
             AstTableModel.SortDir d = (src.getSortLeaf() == leafForPaint)
                 ? src.getSortDir() : AstTableModel.SortDir.NONE;
-            int cx = w - 14, cy = h / 2;
+            int cy = groupRowHeight() + (h - groupRowHeight()) / 2;   // T2：chevron 画在叶子行带内
+            int cx = w - 14;
             if (d == AstTableModel.SortDir.ASC) {
                 g2.setColor(headerInk());
                 g2.drawLine(cx - 4, cy + 2, cx, cy - 2);
@@ -1175,7 +1263,8 @@ class AstTableCore extends JComponent {
      * 双击编辑 + Enter 回写 + Esc 取消、排序（表头点击循环 + setSort API +
      * 排序后展开行仍紧跟其数据行）、过滤（可见行数 + RowFilter 语义 + 展开行跟随）、
      * 展开（指示点击 → 展开行出现且行高 80、展开行不可选）、
-     * 斑马纹/选中/分隔线/表头像素断言、四主题对比度矩阵 + 深色主题离屏绘制。
+     * 斑马纹/选中/分隔线/表头像素断言、多级表头装配（有组两行高/无组单行，T2）、
+     * 四主题对比度矩阵 + 深色主题离屏绘制。
      */
     static void selfCheck() {
         final Throwable[] err = {null};
@@ -1230,6 +1319,23 @@ class AstTableCore extends JComponent {
         assert core.getSelectedRow() == -1 : "初始无选中";
         assert t.getTableHeader().getDefaultRenderer() != null : "mac 表头渲染器已装";
         for (int c = 0; c < 3; c++) assert !core.sorterIsSortable(c) : "所有列 sorter setSortable(false)";
+        // T2 回归口径：无组列表头单行（高度 = tier 行高，组行高 0）
+        assert !core.hasGroups() && core.headerHeight() == 36 && core.groupRowHeight() == 0
+            : "T2 无组列表头单行（高度 = 行高 36）, got " + core.headerHeight();
+
+        // --- T2: 多级表头内核装配（组列 → 表头两行高；像素/交互断言在门面 selfCheck）---
+        AstTableModel gm = new AstTableModel(Arrays.asList(
+            new AstTableColumn("N", 100),
+            new AstTableColumn("G", Arrays.asList(new AstTableColumn("a", 100), new AstTableColumn("b", 80)))));
+        AstTableCore gc = new AstTableCore(gm);
+        gc.refresh();
+        assert gc.hasGroups() : "T2 组列识别";
+        assert gc.headerHeight() == 72 && gc.groupRowHeight() == 36
+            : "T2 有组表头高度 = 2×行高, got " + gc.headerHeight();
+        assert gc.table.getTableHeader().getPreferredSize().height == 72 : "T2 表头 preferred 高度同步";
+        assert gc.table.getTableHeader() instanceof CoreHeader : "T2 内核装配 CoreHeader";
+        gc.setSort(1, AstTableModel.SortDir.ASC);   // 组子列排序照常（叶子列口径不变）
+        assert gm.getSortLeaf() == 1 : "T2 组子列经 setSort 可排序（叶子口径不变）";
 
         // 尺寸/布局（像素与鼠标事件的前提）
         t.setSize(500, 96);

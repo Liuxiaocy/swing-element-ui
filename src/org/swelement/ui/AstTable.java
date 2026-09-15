@@ -126,7 +126,12 @@ import java.util.function.Function;
  *   table.addRow("张三", 28, "北京市朝阳区");
  * }</pre>
  *
- * <p>线程模型：仅 EDT。设计要点：表头行高 44/36/32、数据行高 40/32/28（尺寸档位 R1）。</p>
+ * <p>线程模型：仅 EDT。设计要点：表头行高 44/36/32、数据行高 40/32/28（尺寸档位 R1）；
+ * 有组列（带子列的列，{@link AstTableColumn#getChildren()} 非空）时表头渲染为两段式
+ * ——组行（组单元格跨其全部子列宽、标题居中）+ 叶子行（叶子列标题 + 排序 chevron），
+ * 行间 1px 分隔 token，表头总高度 = 2 × 行高（{@link #getHeaderHeight()}）；
+ * 无组列时单行表头与既有像素完全一致。组列不支持排序（组行点击无效果，最小语义），
+ * 组列所在叶子位置在叶子行画其子列自身标题、不重复画组标题（2.0 特性补齐 T2）。</p>
  *
  * @see AstTableCore
  * @see AstTableBridgeModel
@@ -362,6 +367,8 @@ public class AstTable extends AstContainerComponent {
      * LARGE：表头 44px / 行 40px / 字号 14pt
      * DEFAULT：表头 36px / 行 32px / 字号 14pt
      * SMALL：表头 32px / 行 28px / 字号 13pt
+     * <p>表头高度指单行高度；有组列时表头为两段式（组行 + 叶子行，
+     * {@link #getHeaderHeight()} 返回 2 × 该值，2.0 特性补齐 T2）。</p>
      *
      * @param tier 尺寸档位（SIZE_LARGE / SIZE_DEFAULT / SIZE_SMALL）
      * @throws IllegalArgumentException 如果 tier 超出有效范围
@@ -371,15 +378,18 @@ public class AstTable extends AstContainerComponent {
         applyFooterTier();
         revalidate(); repaint();
     }
-    /** 按当前档位同步表尾字体/行高。 */
+    /**
+     * 按当前档位同步表尾字体/行高。
+     */
     private void applyFooterTier() {
         Font f = theme().getFontBase().deriveFont(TIER_FONT[core.getTier()]);
         footer.applyTier(core.rowHeight(), f);
     }
     /**
-     * 获取当前表头行高。
+     * 获取当前表头总高度（2.0 特性补齐 T2）：
+     * 无组列 = 表头行高（单行表头）；有组列 = 2 × 表头行高（组行 + 叶子行两段式）。
      *
-     * @return 表头行高（px）
+     * @return 表头总高度（px）
      */
     public int getHeaderHeight() { return core.headerHeight(); }
     /**
@@ -944,6 +954,8 @@ public class AstTable extends AstContainerComponent {
      * 模型侧多选恢复（getSelectedViewRows/isSelectedView 与 UI 一致、toggleSelectAll 驱动内核、
      * 展开行排除）与门面批量 API（getSelectedRows/setSelectedRows/clearRowSelection）、
      * 合计行、合并/状态模型 API、空状态、
+     * 多级表头（两段式：组行跨子列居中 + 叶子行标题/chevron，高度翻倍、组行点击不排序、
+     * 无组单行回归、与多选/展开/排序/筛选兼容，2.0 特性补齐 T2）、
      * 显式 setPreferredSize/setMinimumSize 兼容 + 无显式值时 1.x 自然首选/最小公式、
      * 四主题同步与离屏绘制（内核绘制内含对比度断言）。
      */
@@ -1096,18 +1108,102 @@ public class AstTable extends AstContainerComponent {
 
         // --- C3: 多级表头（叶子顺序为模型口径；getDepth 为列口径）---
         AstTableColumn c3name = new AstTableColumn("姓名", 100);
-        AstTableColumn c3city = new AstTableColumn("城市", 120);
+        AstTableColumn c3city = new AstTableColumn("城市", 120, Align.LEFT, true, AstTableColumn.Fixed.NONE, null);
         AstTableColumn c3street = new AstTableColumn("街道", 160);
         AstTableColumn c3addr = new AstTableColumn("地址", Arrays.asList(c3city, c3street));
-        AstTableColumn c3age = new AstTableColumn("年龄", 80);
+        AstTableColumn c3age = new AstTableColumn("年龄", 80, Align.CENTER, true, AstTableColumn.Fixed.NONE, null);
         AstTable t3 = new AstTable(new AstTableColumn[]{c3name, c3addr, c3age});
         assert c3addr.getDepth() == 2 : "C3 地址组层级=2";
         assert t3.getColumnCount() == 4 : "C3 叶子列数=4";
         List<AstTableColumn> c3leaves = t3.getModel().getLeafColumns();
         assert c3leaves.size() == 4 : "C3 叶子=4";
         assert c3leaves.get(1) == c3city && c3leaves.get(2) == c3street : "C3 叶子顺序 城市→街道";
-        // 多级表头离屏绘制不抛异常（内核装配）
-        paintOffscreen(t3, 400, 200);
+
+        // --- T2: 多级表头渲染（两段式：组行 + 叶子行；2.0 特性补齐）---
+        // 高度口径：有组 = 2×表头行高；无组 = 单行行高（回归）
+        AstTable t3plain = new AstTable(new Column[]{ new Column("姓名", 100), new Column("年龄", 80) });
+        assert t3plain.getHeaderHeight() == 36 : "T2 无组表头单行 36, got " + t3plain.getHeaderHeight();
+        assert t3.getHeaderHeight() == 2 * t3plain.getHeaderHeight()
+            : "T2 有组表头 = 2×单行, got " + t3.getHeaderHeight();
+        assert t3.getPreferredSize().equals(new Dimension(t3.getTotalWidth() + 2, 72 + 2))
+            : "T2 组表 0 行自然首选含两行表头, got " + t3.getPreferredSize();
+        assert t3.getMinimumSize().height == 72 + t3.getRowHeight() : "T2 组表自然最小含两行表头";
+        assert t3plain.getPreferredSize().height == 36 + 2 : "T2 无组 0 行首选高不变（单行回归）";
+        // 表头像素断言：组单元格跨子列范围、叶子标题位置、两行分隔线、chevron 在叶子行
+        JTable jtg = t3.core.getTable();
+        jtg.setSize(t3.getTotalWidth(), 96);
+        jtg.doLayout();
+        javax.swing.table.JTableHeader hd3 = jtg.getTableHeader();
+        javax.swing.table.TableColumnModel cm3 = hd3.getColumnModel();
+        int[] xs = new int[5];                          // 叶子列 x 累计（实际列宽口径）
+        for (int i = 0; i < 4; i++) xs[i + 1] = xs[i] + cm3.getColumn(i).getWidth();
+        assert xs[4] == t3.getTotalWidth() : "T2 列宽 = 声明宽, got " + xs[4];
+        int gh = t3.core.groupRowHeight();              // 36
+        int hh = t3.getHeaderHeight();                  // 72
+        hd3.setSize(xs[4], hh);
+        java.awt.image.BufferedImage gimg =
+            new java.awt.image.BufferedImage(xs[4], hh, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D gg = gimg.createGraphics();
+        hd3.paint(gg);
+        Color hbg = t3.core.headerBg(), hsep = t3.core.headerSeparator();
+        // 组行：顶层叶子位置留白，组单元格标题有墨且水平居中于子列范围
+        assert allBg(gimg, xs[0] + 2, 2, xs[1] - 2, gh - 3, hbg) : "T2 组行叶子位置留白（姓名上方）";
+        assert allBg(gimg, xs[3] + 2, 2, xs[4] - 2, gh - 3, hbg) : "T2 组行叶子位置留白（年龄上方无标题/chevron）";
+        assert hasInk(gimg, xs[1] + 2, 2, xs[3] - 2, gh - 3, hbg) : "T2 组行「地址」标题有墨";
+        int inkMinX = -1, inkMaxX = -1;
+        for (int x = xs[1]; x <= xs[3]; x++)
+            for (int y = 2; y <= gh - 3; y++)
+                if (!rgbNear(gimg.getRGB(x, y), hbg)) { if (inkMinX < 0) inkMinX = x; inkMaxX = x; }
+        assert inkMinX >= 0 && Math.abs((inkMinX + inkMaxX) / 2 - (xs[1] + xs[3]) / 2) <= 5
+            : "T2 组标题水平居中, ink=" + inkMinX + ".." + inkMaxX;
+        // 叶子行：全部叶子标题都有墨（组列所在叶子位置画子列自身标题，不重复组标题）
+        assert hasInk(gimg, xs[0] + 2, gh + 2, xs[1] - 2, hh - 3, hbg) : "T2 叶子行「姓名」标题";
+        assert hasInk(gimg, xs[1] + 2, gh + 2, xs[2] - 2, hh - 3, hbg) : "T2 叶子行「城市」子列标题";
+        assert hasInk(gimg, xs[2] + 2, gh + 2, xs[3] - 2, hh - 3, hbg) : "T2 叶子行「街道」子列标题";
+        assert hasInk(gimg, xs[3] + 2, gh + 2, xs[4] - 2, hh - 3, hbg) : "T2 叶子行「年龄」标题";
+        // 组行/叶子行 1px 分隔 token + 表头底部 1px 分隔 token
+        assert rgbNear(gimg.getRGB(xs[2], gh - 1), hsep) : "T2 组行/叶子行分隔 token";
+        assert rgbNear(gimg.getRGB(xs[2], hh - 1), hsep) : "T2 表头底部 1px 分隔 token";
+        // 排序 chevron 在叶子行（年龄可排序，中性 chevron 恒画；年龄上方组行已断言留白）
+        int chX = xs[4] - 14, chY = gh + (hh - gh) / 2;
+        assert hasInk(gimg, chX - 6, chY - 4, chX + 6, chY + 4, hbg) : "T2 排序 chevron 在叶子行";
+        gg.dispose();
+        // 组行点击：无排序效果（组列不可排序，最小语义）
+        press(hd3, (xs[1] + xs[3]) / 2, gh / 2, 1, 0);
+        assert t3.getModel().getSortLeaf() == -1 : "T2 组行点击不排序（初始无排序）";
+        t3.setSort(1, AstTableModel.SortDir.ASC);       // 城市（组子列）经 API 排序照常
+        assert t3.core.sortApplyCount == 1 : "T2 组子列 setSort 正常";
+        press(hd3, (xs[1] + xs[3]) / 2, gh / 2, 1, 0);
+        assert t3.getModel().getSortLeaf() == 1 && t3.getModel().getSortDir() == AstTableModel.SortDir.ASC
+            : "T2 组行点击不改变已有排序";
+        // 叶子行点击排序照旧：城市 升 → 降 → 无（chevron 所在行即命中行）
+        press(hd3, (xs[1] + xs[2]) / 2, gh + gh / 2, 1, 0);
+        assert t3.getModel().getSortDir() == AstTableModel.SortDir.DESC : "T2 叶子行点击排序循环不变（降）";
+        press(hd3, (xs[1] + xs[2]) / 2, gh + gh / 2, 1, 0);
+        assert t3.getModel().getSortDir() == AstTableModel.SortDir.NONE : "T2 排序循环至无";
+        // 组表与 T1 多选 / 展开 / 排序 / 筛选全兼容（回归）
+        t3.addRow("张三", "上海市", "浦东新区", 28);
+        t3.addRow("李四", "北京市", "海淀区", 34);
+        t3.addRow("王五", "广州市", "天河区", 22);
+        t3.setSort(1, AstTableModel.SortDir.ASC);
+        assert "上海市".equals(t3.getValueAt(0, 1)) : "T2 组子列排序生效（城市 Unicode 升序：上<北<广）, got "
+            + t3.getValueAt(0, 1);
+        t3.setFilter(1, "京");
+        assert t3.getRowCount() == 1 && "北京市".equals(t3.getValueAt(0, 1)) : "T2 组子列筛选生效";
+        t3.clearFilter();
+        assert t3.getRowCount() == 3 : "T2 清筛选还原 3 行";
+        t3.setRowExpandText(r -> "详情#" + r);
+        t3.getModel().toggleExpanded(0);
+        t3.core.refresh();
+        assert t3.getRowCount() == 4 : "T2 组表展开行照常";
+        t3.setSelectionMode(AstTable.SELECTION_MULTIPLE);
+        t3.setSelectedRows(new int[]{0, 2});
+        assert Arrays.equals(t3.getSelectedRows(), new int[]{0, 2}) : "T2 组表多选批量 API 照常";
+        assert t3.getModel().getSelectedViewRows().equals(new HashSet<Integer>(Arrays.asList(0, 2)))
+            : "T2 组表多选镜像照常（T1 兼容）";
+        assert t3.getHeaderHeight() == 72 : "T2 组表全程表头两行高不变";
+        // 组表整表离屏绘制不抛异常（含两段式表头对比度断言）
+        paintOffscreen(t3, t3.getTotalWidth() + 2, 200);
 
         // --- C4: 单选 / 多选（2.0 语义：单击替换、Ctrl toggle、Shift 扩展）---
         AstTable t4 = new AstTable(new AstTableColumn[]{
@@ -1512,6 +1608,9 @@ public class AstTable extends AstContainerComponent {
                 paintOffscreen(tn, 300, 240);   // 空状态表
                 paintOffscreen(t8, 300, 200);   // 合计行表（触发表尾对比度断言）
                 paintOffscreen(t9, 220, 160);   // 状态行表（触发内核行底对比度断言）
+                paintOffscreen(t3, 470, 220);   // 组表（T2 两段式表头；触发组行/叶子行对比度断言）
+                ElementTheme.assertContrast(t3.core.headerInk(), t3.core.headerBg(),
+                    tm + " T2 组表头文字 vs 表头底");
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedTableTheme);
@@ -1527,6 +1626,26 @@ public class AstTable extends AstContainerComponent {
             new java.awt.image.BufferedImage(Math.max(1, w), Math.max(1, h), java.awt.image.BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = img.createGraphics();
         try { t.paint(g); } finally { g.dispose(); }
+    }
+
+    /** 采样色与期望色的通道差和 ≤ 6 视为一致（内核同口径）。 */
+    private static boolean rgbNear(int rgb, Color c) {
+        return Math.abs(((rgb >> 16) & 0xFF) - c.getRed())
+            + Math.abs(((rgb >> 8) & 0xFF) - c.getGreen())
+            + Math.abs((rgb & 0xFF) - c.getBlue()) <= 6;
+    }
+
+    /** 矩形内是否存在异于底色的墨迹像素（文字/图形判定；抗锯齿边缘像素即算命中）。 */
+    private static boolean hasInk(java.awt.image.BufferedImage img, int x0, int y0, int x1, int y1, Color bg) {
+        for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++)
+                if (!rgbNear(img.getRGB(x, y), bg)) return true;
+        return false;
+    }
+
+    /** 矩形内全部像素与底色一致（留白/空白断言）。 */
+    private static boolean allBg(java.awt.image.BufferedImage img, int x0, int y0, int x1, int y1, Color bg) {
+        return !hasInk(img, x0, y0, x1, y1, bg);
     }
 
     /** 合成鼠标按下/释放/点击（组件局部坐标；并入 BUTTON1 与新旧修饰位 = 真实 AWT 口径）。 */
