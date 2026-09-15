@@ -19,8 +19,11 @@ import java.io.File;
  *   <li>{@code --bg <rrggbb>}  — 截图底色十六进制（默认 ffffff）</li>
  *   <li>{@code --set mac}      — 只渲染 mac 验收截图集（Button/Input/Dialog/Notification + demo 主要组件）；
  *       不传则渲染默认全量组件集</li>
+ *   <li>{@code --set table}    — 只渲染 AstTable 2.0 特性补齐截图集（冻结列 + 多级表头），
+ *       配合 {@code --theme}/{@code --dir} 可出 light / element-mac / element-mac-dark 三主题</li>
  * </ul>
  * 示例：java -cp out DocScreenshotGen --set mac --theme element-mac --dir docs/screenshots/mac/element-mac
+ * <br>示例：java -cp out DocScreenshotGen --set table --theme element-mac-dark --dir docs/screenshots/mac/element-mac-dark
  */
 public class DocScreenshotGen {
 
@@ -49,10 +52,52 @@ public class DocScreenshotGen {
 
         if ("mac".equals(set)) {
             macSet();
+        } else if ("table".equals(set)) {
+            tableSet();
         } else {
             defaultSet();
         }
         System.out.println("DocScreenshotGen OK");
+    }
+
+    /**
+     * AstTable 2.0 特性补齐截图集（T4）：冻结列 + 多级表头。
+     * 配合 {@code --theme <name> --dir <path>} 分别出 light / element-mac / element-mac-dark。
+     */
+    static void tableSet() {
+        // 冻结列：「姓名」Fixed.LEFT 固定左缘、「操作」Fixed.RIGHT 固定右缘；总宽 740px
+        // 而视口仅 430px，横向滚动中间列后（滚动条置中段）两带仍完整可见、带间画 1px 分隔
+        AstTable fr = new AstTable(new AstTableColumn[]{
+            new AstTableColumn("姓名", 100, AstTable.Align.LEFT, false, AstTableColumn.Fixed.LEFT, null),
+            new AstTableColumn("部门", 160),
+            new AstTableColumn("办公地址", 220),
+            new AstTableColumn("手机号", 150, AstTable.Align.CENTER),
+            new AstTableColumn("操作", 110, AstTable.Align.CENTER, false, AstTableColumn.Fixed.RIGHT, null)});
+        String[] depts = {"平台研发部", "产品设计部", "运营部"};
+        for (int i = 1; i <= 5; i++)
+            fr.addRow("员工" + i, depts[i % depts.length],
+                "上海市浦东新区张江高科技园区博云路 " + i + " 号", "138001380" + (i % 10), "编辑 删除");
+        fr.setPreferredSize(new Dimension(430, fr.getHeaderHeight() + 5 * fr.getRowHeight()));
+        JScrollPane frSp = findScrollPane(fr);
+        fr.setSize(fr.getPreferredSize());
+        layoutDeep(fr);
+        JScrollBar frHsb = frSp.getHorizontalScrollBar();
+        frHsb.setValue((frHsb.getMaximum() - frHsb.getVisibleAmount()) / 2);   // 滚到中段：中列被两侧裁切
+        renderPanel("table-frozen.png", fr);
+
+        // 多级表头：两段式表头 —— 父列「地址」跨「城市/街道」两列居中，叶子行画子列标题
+        AstTableColumn city = new AstTableColumn("城市", 120);
+        AstTableColumn street = new AstTableColumn("街道", 180);
+        AstTableColumn addr = new AstTableColumn("地址", java.util.Arrays.asList(city, street));
+        AstTable mh = new AstTable(new AstTableColumn[]{
+            new AstTableColumn("姓名", 110), addr, new AstTableColumn("年龄", 90, AstTable.Align.CENTER)});
+        mh.addRow("张三", "上海市", "浦东新区张江路 100 号", 28);
+        mh.addRow("李四", "北京市", "海淀区中关村大街 1 号", 34);
+        mh.addRow("王五", "广州市", "天河区珠江新城 8 号", 22);
+        mh.addRow("赵六", "上海市", "徐汇区漕溪北路 25 号", 45);
+        mh.setSelectedRow(1);
+        mh.setPreferredSize(new Dimension(mh.getTotalWidth(), mh.getHeaderHeight() + 4 * mh.getRowHeight()));
+        renderPanel("table-multi-header.png", mh);
     }
 
     /** mac 验收截图集：Button/Input/Dialog/Notification + demo 主要组件 + 批 3 新组件。 */
@@ -366,6 +411,27 @@ public class DocScreenshotGen {
 
     /** 复用的隐藏宿主窗口：pack() 让嵌套容器（对话框卡片等）完成完整布局。 */
     static JFrame host;
+
+    /** 在容器树中定位第一个 JScrollPane（AstTable 冻结列截图取内核横向滚动条用）。 */
+    static JScrollPane findScrollPane(Container c) {
+        for (Component comp : c.getComponents()) {
+            if (comp instanceof JScrollPane) return (JScrollPane) comp;
+            if (comp instanceof Container) {
+                JScrollPane sp = findScrollPane((Container) comp);
+                if (sp != null) return sp;
+            }
+        }
+        return null;
+    }
+
+    /** 递归布局子树（视口/滚动条几何就位；AstTable 冻结截图先布局再置滚动偏移）。 */
+    static void layoutDeep(Container c) {
+        c.doLayout();
+        for (int i = 0; i < c.getComponentCount(); i++) {
+            Component ch = c.getComponent(i);
+            if (ch instanceof Container) layoutDeep((Container) ch);
+        }
+    }
 
     /** 直接渲染一个面板（用于纵向布局 / 单个大组件）。 */
     static void renderPanel(String file, JComponent root) {
