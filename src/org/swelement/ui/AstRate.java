@@ -189,6 +189,22 @@ public class AstRate extends AstInteractiveComponent {
     }
 
     /**
+     * 空星边框 ink（画在白色星底上）：borderBase 派生到对白 ≥3.0:1（WCAG 1.4.11）。
+     * <p>空星是"未选中"语义、已选星已传达同一信息（冗余装饰可豁免），但
+     * borderBase 对白仅 ~1.4:1（light {@code #DCDFE6}=1.29 / mac 系合成
+     * {@code #C6C6C8}=1.71 / mac-dark 合成为纯白=1.00，描边几乎不可见），
+     * 视觉上也影响可用性，故仍按达标派生。mac 系 token 带 alpha，
+     * {@link org.swelement.core.ElementTheme#ensureContrast} 内部先合成到
+     * 星底再向黑推进，落点为刚好达标的中间灰（light ≈ {@code #95979B}），
+     * 视觉上仍是"浅灰描边的空星"（selfCheck 有中性灰守护断言）。</p>
+     *
+     * @return 派生后的空星边框色（不透明）
+     */
+    private Color emptyStarInk() {
+        return org.swelement.core.ElementTheme.ensureContrast(theme().getBorderBase(), Color.WHITE, 3.0f);
+    }
+
+    /**
      * 计算首选尺寸：宽度 = 星数 × 星大小 + 间距，高度 = 星大小 + 4。
      *
      * @return 首选尺寸
@@ -247,7 +263,7 @@ public class AstRate extends AstInteractiveComponent {
         Path2D star = starPath(cx, cy, r);
         Color ink = starInk();
         Color fillCol = (filled > 0f) ? ink : Color.WHITE;
-        Color borderCol = (filled > 0f) ? ink : theme().getBorderBase();
+        Color borderCol = (filled > 0f) ? ink : emptyStarInk();
         // 背景：白底圆（避免穿透）
         g.setColor(Color.WHITE);
         g.fill(star);
@@ -434,6 +450,14 @@ public class AstRate extends AstInteractiveComponent {
                 assert ink.getRed() > ink.getGreen() && ink.getGreen() > ink.getBlue()
                         : tn + " rate warning 派生色相偏离金色语义: RGB(" + ink.getRed()
                           + "," + ink.getGreen() + "," + ink.getBlue() + ")";
+                // 空星边框（对白色星底）≥3.0（WCAG 1.4.11）：borderBase 原值仅 ~1.4:1，
+                // 派生落点须仍是中性灰系（浅灰描边空星语义），不许突兀偏色
+                Color emptyInk = emptyStarInk();
+                assertContrast(emptyInk, Color.WHITE, tn + " rate 空星边框 on 白色星底", 3.0f);
+                int spread = Math.max(emptyInk.getRed(), Math.max(emptyInk.getGreen(), emptyInk.getBlue()))
+                           - Math.min(emptyInk.getRed(), Math.min(emptyInk.getGreen(), emptyInk.getBlue()));
+                assert spread <= 8 : tn + " rate 空星边框派生偏离中性灰: RGB("
+                        + emptyInk.getRed() + "," + emptyInk.getGreen() + "," + emptyInk.getBlue() + ")";
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedRateTheme);
