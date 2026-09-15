@@ -11,3 +11,4 @@ worktrees/
 # 临时/草稿文件
 _c.txt
 _f.txt
+.worktrees/
