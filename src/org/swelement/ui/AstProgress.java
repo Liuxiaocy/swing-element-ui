@@ -123,8 +123,26 @@ public class AstProgress extends AstDisplayComponent {
         for (ChangeListener l : ls) l.stateChanged(ev);
     }
 
-    /** 轨道底色（Element 惯例，也是填充条的最不利相邻面）。 */
-    private static final Color TRACK = new Color(0xEBEEF5);
+    /**
+     * 轨道底色：borderLighter token（Element 惯例轨道色，也是填充条的最不利相邻面）。
+     * <p>light 主题该 token 即 {@code #EBEEF5}，与旧硬编码逐像素一致（零变化）；
+     * dark 系主题自然取到深色轨道，不再出现"暗面板上一条浅灰"的突兀感。
+     * mac 系 token 带 alpha，直接绘制合成在底色上（同 AstCircularProgress 口径）。</p>
+     *
+     * @return 当前主题的轨道底色
+     */
+    private Color trackColor() { return theme().getBorderLighter(); }
+
+    /**
+     * 轨道对照面：borderLighter 合成到 fillBlank（卡片面）后的实际可见色。
+     * <p>填充条 ink 派生与 selfCheck 断言共用本口径——mac 系 token 带 alpha，
+     * 直接算亮度会虚高/虚低，必须先合成（同 AstCircularProgress.trackRef）。</p>
+     *
+     * @return 轨道的实际可见色（不透明）
+     */
+    private Color trackRef() {
+        return org.swelement.core.ElementTheme.composite(theme().getBorderLighter(), theme().getFillBlank());
+    }
 
     /**
      * 填充条 ink：primary 派生到对轨道 ≥3.0:1（WCAG 1.4.11 非文字对比度）。
@@ -134,7 +152,7 @@ public class AstProgress extends AstDisplayComponent {
      * @return 派生后的填充条 ink
      */
     private Color barInk() {
-        return org.swelement.core.ElementTheme.ensureContrast(theme().getPrimary(), TRACK, 3.0f);
+        return org.swelement.core.ElementTheme.ensureContrast(theme().getPrimary(), trackRef(), 3.0f);
     }
 
     /**
@@ -149,7 +167,7 @@ public class AstProgress extends AstDisplayComponent {
         int textW = showText ? 46 : 0;
         int trackW = getWidth() - textW;
         int y = (getHeight() - 6) / 2;
-        g2.setColor(TRACK);
+        g2.setColor(trackColor());
         g2.fillRoundRect(0, y, trackW, 6, 6, 6);
         int fillW = Math.round(trackW * shown);
         g2.setColor(barInk());
@@ -180,12 +198,22 @@ public class AstProgress extends AstDisplayComponent {
         assert p.getValue() == 0 : "setValue clamps to 0";
         assertContrast(new Color(0x606266), new Color(0xEBEEF5), "progress text on track");
 
-        // ---- 四主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：进度条填充 vs 相邻轨道（对绘制实际使用的色断言）----
+        // ---- 四主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：进度条填充 vs 相邻轨道
+        //      （对照面用 trackRef 实际可见色；dark 系轨道随主题变暗后 ink 重派生）----
         String savedProgressTheme = theme().getName();
         try {
             for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
-                assertContrast(barInk(), TRACK, tn + " progress 填充条 on 轨道", 3.0f);
+                assertContrast(barInk(), trackRef(), tn + " progress 填充条 on 轨道", 3.0f);
+                if (tn.equals("element-light")) {
+                    // light 零变化契约：token 即旧硬编码 #EBEEF5，逐像素一致
+                    assert trackColor().getRGB() == new Color(0xEBEEF5).getRGB()
+                            : "element-light 轨道底应等于旧硬编码 #EBEEF5（零变化），got " + trackColor();
+                } else {
+                    // dark/mac 系必须真的走 token，不得残留 light 硬编码浅灰
+                    assert trackColor().getRGB() != new Color(0xEBEEF5).getRGB()
+                            : tn + " 轨道底不得残留 light 硬编码 #EBEEF5";
+                }
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedProgressTheme);

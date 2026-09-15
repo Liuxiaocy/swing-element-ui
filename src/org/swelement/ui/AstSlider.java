@@ -157,18 +157,38 @@ public class AstSlider extends AstInteractiveComponent {
         for (ChangeListener l : listenerList.getListeners(ChangeListener.class)) l.stateChanged(e);
     }
 
-    /** 未选轨道底色（Element 惯例浅灰，也是已选填充的最不利相邻面）。 */
-    private static final Color TRACK_REST = new Color(0xE4E7ED);
+    /**
+     * 未选轨道底色：borderLight token（Element 惯例轨道色，也是已选填充的最不利相邻面）。
+     * <p>light 主题该 token 即 {@code #E4E7ED}，与旧硬编码逐像素一致（零变化）；
+     * dark 系主题自然取到深色轨道，不再出现"暗面板上一条浅灰"的突兀感。
+     * mac 系 token 带 alpha，直接绘制合成在底色上（同 AstCircularProgress 口径）。</p>
+     *
+     * @return 当前主题的未选轨道底色
+     */
+    private Color trackRestColor() { return theme().getBorderLight(); }
 
     /**
-     * 已选轨道/滑块描边 ink：primary 派生到对未选轨道 ≥3.0:1（WCAG 1.4.11 非文字对比度）。
-     * <p>对照面取更暗的 {@link #TRACK_REST}（比 WHITE 更严），派生结果对白色圆点自动达标。
-     * 禁用态轨道 #C0C4CC 豁免（WCAG 1.4.11 不要求禁用控件）。</p>
+     * 未选轨道对照面：borderLight 合成到 fillBlank（面板底）后的实际可见色。
+     * <p>已选轨道 ink 派生与 selfCheck 断言共用本口径——mac 系 token 带 alpha，
+     * 直接算亮度会虚高/虚低，必须先合成（同 AstCircularProgress.trackRef）。</p>
+     *
+     * @return 未选轨道的实际可见色（不透明）
+     */
+    private Color trackRef() {
+        return org.swelement.core.ElementTheme.composite(theme().getBorderLight(), theme().getFillBlank());
+    }
+
+    /**
+     * 已选轨道/滑块描边 ink：primary 派生到对未选轨道与白色圆点都 ≥3.0:1（WCAG 1.4.11）。
+     * <p>两步派生：先对轨道实际可见色达标，再对白色圆点保一次——dark 系轨道变暗后
+     * primary（如 #409EFF 对 #414243 = 3.6:1）可能原样达标，但对白色圆点仅 2.8:1；
+     * 两个对照面都要覆盖。禁用态轨道 #C0C4CC 豁免（WCAG 1.4.11 不要求禁用控件）。</p>
      *
      * @return 派生后的轨道 ink
      */
     private Color trackInk() {
-        return org.swelement.core.ElementTheme.ensureContrast(theme().getPrimary(), TRACK_REST, 3.0f);
+        Color ink = org.swelement.core.ElementTheme.ensureContrast(theme().getPrimary(), trackRef(), 3.0f);
+        return org.swelement.core.ElementTheme.ensureContrast(ink, Color.WHITE, 3.0f);
     }
 
     /**
@@ -204,7 +224,7 @@ public class AstSlider extends AstInteractiveComponent {
         }
 
         Color trackColor = isEnabled() ? trackInk() : new Color(0xC0C4CC);
-        g2.setColor(TRACK_REST);
+        g2.setColor(trackRestColor());
         g2.fill(new RoundRectangle2D.Float(left, trackY, right - left, trackH, trackH, trackH));
         int fillW = Math.max(0, Math.min(right - left, cx - left));
         g2.setColor(trackColor);
@@ -343,14 +363,24 @@ public class AstSlider extends AstInteractiveComponent {
         }
         // 12. 四主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：已选轨道/滑块描边（对绘制实际使用的色断言）。
         //     禁用态轨道 #C0C4CC：WCAG 1.4.11 明确豁免禁用控件，不做断言。
+        //     轨道随主题变暗（borderLight token）后 ink 对轨道与白色圆点双重重派生。
         String savedSliderTheme = theme().getName();
         try {
             for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
-                // 已选轨道填充 vs 相邻的未选轨道 #E4E7ED
-                assertContrast(trackInk(), TRACK_REST, tn + " slider 已选轨道 on 未选轨道", 3.0f);
+                // 已选轨道填充 vs 相邻的未选轨道（实际可见色）
+                assertContrast(trackInk(), trackRef(), tn + " slider 已选轨道 on 未选轨道", 3.0f);
                 // 滑块白色圆点上的描边（与轨道同 ink）
                 assertContrast(trackInk(), Color.WHITE, tn + " slider 滑块描边 on 白色圆点", 3.0f);
+                if (tn.equals("element-light")) {
+                    // light 零变化契约：token 即旧硬编码 #E4E7ED，逐像素一致
+                    assert trackRestColor().getRGB() == new Color(0xE4E7ED).getRGB()
+                            : "element-light 未选轨道应等于旧硬编码 #E4E7ED（零变化），got " + trackRestColor();
+                } else {
+                    // dark/mac 系必须真的走 token，不得残留 light 硬编码浅灰
+                    assert trackRestColor().getRGB() != new Color(0xE4E7ED).getRGB()
+                            : tn + " 未选轨道不得残留 light 硬编码 #E4E7ED";
+                }
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedSliderTheme);
