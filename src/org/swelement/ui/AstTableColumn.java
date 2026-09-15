@@ -7,14 +7,21 @@ import java.util.List;
  * 表格列模型（P4-C）。
  *
  * <p>叶子列承载实际数据；父列通过 {@code children} 描述多级表头结构。
- * 支持列冻结（左侧/右侧）、排序、筛选等特性。</p>
+ * 支持冻结位置、排序、筛选等列元数据声明。</p>
  *
  * <h3>核心概念</h3>
  * <ul>
  *   <li><b>叶子列（Leaf）</b>：承载数据的最终列，children 为 null 或空</li>
  *   <li><b>父列（Group）</b>：多级表头的分组标题，通过 children 管理子列</li>
- *   <li><b>冻结列（Fixed）</b>：水平滚动时固定位置的列，支持 LEFT / RIGHT / NONE</li>
+ *   <li><b>冻结列（Fixed）</b>：冻结位置元数据，支持 LEFT / RIGHT / NONE（2.0 渲染层
+ *       未实现冻结视觉，见下文「2.0 边界」）</li>
  * </ul>
+ *
+ * <h3>2.0 边界：冻结列仅为元数据</h3>
+ * <p>冻结位置（{@link Fixed}）在 2.0 <b>仅作为元数据保留</b>：门面构造时读取并存储，
+ * 但 2.0 渲染层<b>未实现冻结视觉</b>——标记为 {@link Fixed#LEFT} / {@link Fixed#RIGHT}
+ * 的列与普通列一样参与水平滚动，既不固定也不悬浮。{@link Fixed} 各常量及其它位置关于
+ * 「水平滚动时固定/保持可见」的表述均属 1.x 语义，以本段口径为准。</p>
  *
  * <h3>用法示例</h3>
  * <pre>{@code
@@ -27,7 +34,7 @@ import java.util.List;
  * AstTableColumn streetCol = new AstTableColumn("街道", 160);
  * AstTableColumn addrCol = new AstTableColumn("地址", Arrays.asList(cityCol, streetCol));
  *
- * // 冻结列
+ * // 冻结列（冻结位置元数据；2.0 渲染层未实现冻结视觉）
  * AstTableColumn opCol = new AstTableColumn("操作", 100, Align.CENTER, false, Fixed.RIGHT, false);
  * }</pre>
  *

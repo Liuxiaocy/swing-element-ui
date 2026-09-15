@@ -51,7 +51,7 @@ public class AstTableDemo {
 
         JTabbedPane tabs = new JTabbedPane();
         tabs.addTab("C1 固定表头/滚动", new JScrollPane(section1()));
-        tabs.addTab("C2 冻结列", new JScrollPane(section2()));
+        tabs.addTab("C2 冻结列元数据", new JScrollPane(section2()));
         tabs.addTab("C3 多级表头", new JScrollPane(section3()));
         tabs.addTab("C4 单选/多选", new JScrollPane(section4()));
         tabs.addTab("C5 排序", new JScrollPane(section5()));

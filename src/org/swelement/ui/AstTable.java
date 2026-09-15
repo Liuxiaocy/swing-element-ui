@@ -92,7 +92,9 @@ import java.util.function.Function;
  *       （多选时镜像最小选中视图行；清空镜像 -1），故 1.x 模型口
  *       {@code getSelectedViewRow / isSelectedView / getSelectedViewRows} 仍可读到当前选择。
  *       反向<b>不成立</b>：直改模型侧选择（{@code setSelectedViewRow / toggleSelectedViewRow /
- *       toggleSelectAll}）不会更新 UI（模型无任何变更通知，内核视图不动）。</li>
+ *       toggleSelectAll}）不会更新 UI（模型无任何变更通知，内核视图不动）。
+ *       <br><b>索引口径</b>：镜像值为<b>模型视图行（src 空间）</b>；筛选场景下与门面
+ *       {@link #getSelectedRow()} <b>可能不等</b>（门面为数据视图行口径）。</li>
  *   <li><b>展开（数据源在模型，门面无程序化 API）</b>：展开状态的唯一数据源是模型的 expanded
  *       集合（桥按 {@code isExpandedView} 交错出展开详情行），2.0 门面<b>没有程序化展开 API</b>——
  *       展开仅由第一列行首 chevron 点击触发。直改 {@code model.toggleExpanded(raw)} 同样不会
