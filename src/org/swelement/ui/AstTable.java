@@ -486,6 +486,7 @@ public class AstTable extends AstContainerComponent {
      * 设置数据为空时显示于视口中央的组件。
      * 例如 {@code t.setEmptyComponent(new AstEmpty("暂无数据"))}。
      * 传 null 移除空状态组件（回到「只有空表头」）。
+     * 空态显示中重复调用可随时更换组件（立即重装生效）。
      * 表头与表尾不受影响；筛选/清空数据后自动切换显示。
      * <p>2.0 变化：组件显示于内核滚动视口中央（表头仍可见）；1.x 为替换表体。</p>
      *
@@ -497,6 +498,9 @@ public class AstTable extends AstContainerComponent {
             throw new IllegalArgumentException("emptyComponent must not be the table kernel");
         if (emptyComponent != null) emptyHost.remove(emptyComponent);
         this.emptyComponent = c;
+        // Task 4 顺手修：空态激活中换组件必须强制重装（先还原视口，syncEmptyState 再装新组件），
+        // 否则 syncEmptyState 判定「已是空态」提前返回，视口停在已被移除旧组件的空宿主上（1.x 既有怪癖）
+        if (core.getViewportView() == emptyHost) core.setViewportView(core.getTable());
         syncEmptyState();
     }
     /**
@@ -1135,6 +1139,12 @@ public class AstTable extends AstContainerComponent {
         tn.clearRows();
         assert tn.core.getViewportView() == tn.emptyHost
                 : "清空数据后应重新显示空状态组件";
+        // Task 4 顺手修回归：空态激活中 setEmptyComponent(newC) 必须立即重装新组件
+        // （1.x 既有怪癖被移植：旧实现只换引用不重装视口，激活中换组件显示空白）
+        AstEmpty neSwap = new AstEmpty("换一个空态");
+        tn.setEmptyComponent(neSwap);
+        assert tn.getEmptyComponent() == neSwap && neSwap.getParent() == tn.emptyHost
+                : "空态激活中 setEmptyComponent(newC) 应立即重装新组件";
         boolean nthrew = false;
         try { tn.setEmptyComponent(tn.core.getTable()); } catch (IllegalArgumentException ex) { nthrew = true; }
         assert nthrew : "setEmptyComponent(内核表格) 应抛 IllegalArgumentException";
