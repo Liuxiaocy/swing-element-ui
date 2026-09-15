@@ -1,6 +1,5 @@
 package org.swelement.framework;
 
-import org.swelement.core.AnimationManager;
 import org.swelement.ui.AstTable;
 import org.swelement.ui.AstTableColumn;
 
@@ -23,11 +22,12 @@ import java.util.Map;
  * <p>
  * <b>包位置说明：</b>本类依赖 {@code AstAbstractComponent.anim}（protected，
  * 声明于 {@code org.swelement.framework}）。protected 成员对声明类所在包内代码可达，
- * 故 BenchRunner 置于本包以获得同包访问权，从而按「setProgress 后 paint」的确定性
- * 方法论驱动 hover 进度——无需反射、不修改任何库代码。
+ * 故 BenchRunner 置于本包以获得同包访问权（AstTable 2.0 前用于驱动 hover 动画进度；
+ * 2.0 内核 hover 为无动画即时路径，场景 2 改经公开 mouseMoved 事件驱动）。
  * <p>
- * hover 行（{@code BodyView.hoverRow}，private）通过向表体分发合成
- * {@code MOUSE_MOVED} 事件走公开事件路径设置，与真实交互一致。
+ * hover 行经向内核 JTable 分发合成 {@code MOUSE_MOVED} 事件走公开事件路径设置，
+ * 与真实交互一致（AstTable 2.0：内核为 {@code AstTableCore} 内的 {@link JTable}，
+ * 经组件树遍历取得）。
  * <p>
  * 运行：{@code java -cp out org.swelement.framework.BenchRunner [--out 文件]}
  * （需显示环境；不要加入 run-checks——性能数字不是断言。）
@@ -99,10 +99,11 @@ public final class BenchRunner {
         table.revalidate();
         table.repaint();
 
-        final AstTable.BodyView body = table.getBodyView();
+        // 定位 2.0 内核真实 JTable（AstTable → AstTableCore → JScrollPane → JTable）
+        final JTable jtable = findTable(table);
 
-        // 场景 2 前置：经公开事件路径设置 hover 行（hoverRow 为 private，只能由 mouseMoved 监听器写入）
-        body.dispatchEvent(new MouseEvent(body, MouseEvent.MOUSE_MOVED,
+        // 场景 2 前置：经公开事件路径设置 hover 行（内核 mouseMoved 监听器写入 hoverRow）
+        jtable.dispatchEvent(new MouseEvent(jtable, MouseEvent.MOUSE_MOVED,
                 System.currentTimeMillis(), 0, 10, 16, 0, false));
 
         BufferedImage img = new BufferedImage(table.getWidth(), table.getHeight(), BufferedImage.TYPE_INT_ARGB);
@@ -117,15 +118,16 @@ public final class BenchRunner {
         }
         record("table.static.frame", staticNanos);
 
-        // 场景 2：行 hover 动态渲染（progress 0→1 步进 paint，动态场景比静态更值得优化）
+        // 场景 2：行 hover 动态渲染（2.0 hover 为无动画即时路径：两行间交替 mouseMoved
+        // 驱动真实 hover 切换路径，动态场景比静态更值得优化）
+        int rh = jtable.getRowHeight();
         for (int i = 0; i < WARMUP; i++) {
-            body.anim.setProgress(AnimationManager.HOVER, i / (float) WARMUP);
+            moveHover(jtable, rh, i);
             paintFrame(table, img);
         }
         long[] hoverNanos = new long[MEASURE];
         for (int i = 0; i < MEASURE; i++) {
-            float p = i / (float) (MEASURE - 1);
-            body.anim.setProgress(AnimationManager.HOVER, p);
+            moveHover(jtable, rh, i);
             long t0 = System.nanoTime();
             paintFrame(table, img);
             hoverNanos[i] = System.nanoTime() - t0;
@@ -158,6 +160,25 @@ public final class BenchRunner {
         } finally {
             g.dispose();
         }
+    }
+
+    /** 在偶/奇帧间切换 hover 行（合成 MOUSE_MOVED，行 0 ↔ 行 1 交替）。 */
+    private static void moveHover(JTable t, int rowH, int frame) {
+        int y = (frame % 2) * rowH + rowH / 2;
+        t.dispatchEvent(new MouseEvent(t, MouseEvent.MOUSE_MOVED,
+                System.currentTimeMillis(), 0, 10, y, 0, false));
+    }
+
+    /** 深度优先查找组件树内的第一个 JTable（AstTable 2.0 内核表格）。 */
+    private static JTable findTable(java.awt.Container c) {
+        for (java.awt.Component ch : c.getComponents()) {
+            if (ch instanceof JTable) return (JTable) ch;
+            if (ch instanceof java.awt.Container) {
+                JTable found = findTable((java.awt.Container) ch);
+                if (found != null) return found;
+            }
+        }
+        return null;
     }
 
     private static void writeJson(String path) throws IOException {

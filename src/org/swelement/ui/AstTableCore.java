@@ -204,7 +204,7 @@ class AstTableCore extends JComponent {
     private void installTableListeners() {
         table.addMouseMotionListener(new MouseMotionAdapter() {
             @Override public void mouseMoved(MouseEvent e) {
-                int r = table.rowAtPoint(e.getPoint());
+                int r = rowAtPointClamped(e.getPoint());
                 if (r >= 0 && isExpandedDetailViewRow(r)) r = -1;  // 旧语义：展开区无 hover
                 if (r != hoverRow) { hoverRow = r; table.repaint(); }
             }
@@ -215,7 +215,7 @@ class AstTableCore extends JComponent {
             }
             @Override public void mousePressed(MouseEvent e) {
                 if (rowClickListener == null) return;
-                int r = table.rowAtPoint(e.getPoint());
+                int r = rowAtPointClamped(e.getPoint());
                 if (r < 0 || isExpandedDetailViewRow(r)) return;
                 rowClickListener.accept(table.convertRowIndexToModel(r));
             }
@@ -416,6 +416,41 @@ class AstTableCore extends JComponent {
         table.repaint();
     }
 
+    // --- 主题/视口同步（门面 Task 3 装配用）---
+
+    /**
+     * 主题切换后的内核同步（门面 {@code onThemeUpdated} 调用）：
+     * viewport 背景与表头底色在构造时只设一次，主题切换必须显式重置，
+     * 否则滞留旧色（T2 审查强制项 2），最后整内核重绘。
+     */
+    void themeSync() {
+        scroll.getViewport().setBackground(fillBlank());
+        table.getTableHeader().setBackground(fillBase());
+        revalidate();
+        repaint();
+    }
+
+    /**
+     * 切换内核滚动视口内容（门面空状态装配用：rows==0 时把视口内容换成空状态宿主）。
+     *
+     * @param c 新的视口内容组件
+     */
+    void setViewportView(Component c) { scroll.getViewport().setView(c); }
+
+    /**
+     * 获取当前滚动视口内容（门面空状态同步/断言用）。
+     *
+     * @return 当前视口内容组件
+     */
+    Component getViewportView() { return scroll.getViewport().getView(); }
+
+    /**
+     * 获取滚动视口当前背景色（门面四主题断言用：主题切换后不滞留旧色）。
+     *
+     * @return 视口背景色
+     */
+    Color scrollViewportBackground() { return scroll.getViewport().getBackground(); }
+
     // --- 排序（控制器裁定：走 src.sort）---
 
     /**
@@ -555,6 +590,19 @@ class AstTableCore extends JComponent {
         if (!expandable() || viewRow < 0 || viewRow >= table.getRowCount()) return false;
         Rectangle r = table.getCellRect(viewRow, 0, false);
         return p.x >= r.x && p.x < r.x + EXPAND_BTN_W;
+    }
+
+    /**
+     * {@code table.rowAtPoint} 的负坐标钳制：JDK 8 的 rowAtPoint 对 y&lt;0 不设防、
+     * 返回行 0，会误触发 hover/行点击/选中（旧 AstTable 语义：行区域外的点击
+     * 不产生任何行事件，1.x {@code viewRowAtPoint} 对 y&lt;0 返回 -1）。
+     *
+     * @param p 表格局部坐标
+     * @return 行号；坐标越界返回 -1
+     */
+    private int rowAtPointClamped(Point p) {
+        if (p.y < 0 || p.x < 0) return -1;
+        return table.rowAtPoint(p);
     }
 
     /** 桥行 × 叶子列取值（编辑覆盖层优先）。 */
@@ -779,6 +827,7 @@ class AstTableCore extends JComponent {
         @Override protected void processMouseEvent(MouseEvent e) {
             if (e.getID() == MouseEvent.MOUSE_PRESSED) {
                 Point p = e.getPoint();
+                if (p.x < 0 || p.y < 0) return;   // 行区域外的按下整体吞掉（含 BasicTableUI 的负 y 误选，见 rowAtPointClamped）
                 int row = rowAtPoint(p);
                 if (row >= 0) {
                     if (isFocusable()) requestFocusInWindow();

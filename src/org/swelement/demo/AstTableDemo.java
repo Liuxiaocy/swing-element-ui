@@ -232,7 +232,7 @@ public class AstTableDemo {
         avgBtn.addActionListener(e -> { t.setSummary(2, AstTableModel.AVG); info.setText("月薪平均 = " + t.getModel().getSummary(2)); });
         AstButton hideBtn = new AstButton("隐藏合计行", AstButton.DEFAULT, false);
         hideBtn.addActionListener(e -> { t.clearSummary(); info.setText("已隐藏表尾合计行"); });
-        return section("C8 表尾合计行 — 注册聚合器后 FooterView 自动显示；"
+        return section("C8 表尾合计行 — 注册聚合器后表尾合计行自动显示；"
             + "合计基于<b>当前筛选后的行</b>，筛选变化会实时重算。", t, info, buttonRow(sumBtn, avgBtn, hideBtn));
     }
 
