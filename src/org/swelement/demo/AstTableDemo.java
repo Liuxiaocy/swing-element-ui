@@ -15,11 +15,16 @@ import java.util.Arrays;
  * AstTable 综合 Demo — 演示 P4-C 的 9 类表格能力 + 综合示例。
  *
  * 标签页：
- *   C1 固定表头 + 纵向滚动     C2 左/右冻结列 + 横向滚动
+ *   C1 固定表头 + 纵向滚动     C2 冻结列元数据 + 横向滚动
  *   C3 多级表头               C4 单选 / 多选
  *   C5 排序（升/降/无）        C6 筛选（列文本过滤）
  *   C7 展开行                 C8 表尾合计行
- *   C9 合并行/列 + 状态行      综合示例
+ *   C9 合并数据 + 状态行       综合示例
+ *
+ * 2.0 能力边界（demo 文案与之一致，避免误读）：
+ *   - 冻结列（{@link AstTableColumn.Fixed}）与合并单元格（{@code setSpan}）<b>数据 API 保留、
+ *     2.0 内核暂不渲染视觉</b>（冻结列按普通列横向滚动、合并按普通单元格显示）。
+ *   - 表头筛选漏斗 UI 未随 2.0 重实现，筛选入口为 {@code setFilter} API（见 C6 按钮）。
  *
  * 交互提示（AstTable 2.0：选择/展开等 UI 状态在表格内核侧，双击为单元格编辑）：
  *   - 滚轮纵向滚动；Shift+滚轮横向滚动。
@@ -53,7 +58,7 @@ public class AstTableDemo {
         tabs.addTab("C6 筛选", new JScrollPane(section6()));
         tabs.addTab("C7 展开行", new JScrollPane(section7()));
         tabs.addTab("C8 合计行", new JScrollPane(section8()));
-        tabs.addTab("C9 合并/状态", new JScrollPane(section9()));
+        tabs.addTab("C9 合并数据/状态", new JScrollPane(section9()));
         tabs.addTab("综合示例", new JScrollPane(sectionAll()));
 
         JPanel root = new JPanel(new BorderLayout());
@@ -86,7 +91,7 @@ public class AstTableDemo {
             + "表头始终吸顶，滚轮在表格内纵向滚动。", t, info);
     }
 
-    // ============ C2 左/右冻结列 + 横向滚动 ============
+    // ============ C2 冻结列元数据 + 横向滚动 ============
     private static JPanel section2() {
         AstTableColumn name = new AstTableColumn("姓名", 100, AstTable.Align.LEFT, false, AstTableColumn.Fixed.LEFT, null);
         AstTableColumn dept = new AstTableColumn("部门", 160);
@@ -246,7 +251,7 @@ public class AstTableDemo {
             + "合计基于<b>当前筛选后的行</b>，筛选变化会实时重算。", t, info, buttonRow(sumBtn, avgBtn, hideBtn));
     }
 
-    // ============ C9 合并行/列 + 状态行 ============
+    // ============ C9 合并数据 + 状态行 ============
     private static JPanel section9() {
         AstTable t = new AstTable(new AstTableColumn[]{
             new AstTableColumn("区域", 100, AstTable.Align.CENTER),
@@ -257,19 +262,22 @@ public class AstTableDemo {
         t.addRow("华东", "杭州市", 90);
         t.addRow("华南", "广州市", 80);
         t.addRow("华南", "深圳市", 110);
-        // 「区域」列纵向合并：华东跨 2 行、华南跨 2 行
+        // 「区域」列纵向合并数据：华东跨 2 行、华南跨 2 行（2.0 内核暂不渲染合并视觉，API 保留）
         t.setSpan(0, 0, 2, 1);
         t.setSpan(2, 0, 2, 1);
         // 状态行：整行着色
         t.setRowStatus(1, AstTableModel.Status.SUCCESS);
         t.setRowStatus(3, AstTableModel.Status.WARNING);
-        final JLabel info = tipLabel("「区域」列已纵向合并（华东/华南各跨 2 行）；第 2 行成功绿、第 4 行警告橙。");
+        final JLabel info = tipLabel("「区域」列已注册纵向合并数据（2.0 未实现合并视觉，API 保留）；"
+            + "第 2 行成功绿、第 4 行警告橙。");
         AstButton addDangerBtn = new AstButton("标记第 3 行为危险", AstButton.DANGER, false);
         addDangerBtn.addActionListener(e -> { t.setRowStatus(2, AstTableModel.Status.DANGER); info.setText("第 3 行已标记为「危险」红色底"); });
-        AstButton mergeCityBtn = new AstButton("合并城市列首两格", AstButton.DEFAULT, false);
-        mergeCityBtn.addActionListener(e -> { t.setSpan(0, 1, 1, 2); info.setText("城市列第 1 行已横向合并 2 列"); });
-        return section("C9 合并行/列 + 带状态表格 — 锚点格按 rowspan/colspan 扩展、被覆盖格跳过；"
-            + "状态行用主题色的浅色底 + 主文本色（满足 WCAG 对比度）。", t, info, buttonRow(addDangerBtn, mergeCityBtn));
+        AstButton mergeCityBtn = new AstButton("注册城市列横向合并", AstButton.DEFAULT, false);
+        mergeCityBtn.addActionListener(e -> { t.setSpan(0, 1, 1, 2);
+            info.setText("城市列第 1 行已注册横向合并 2 列（2.0 未实现合并视觉，API 保留，画面不变）"); });
+        return section("C9 合并数据 + 带状态表格 — 合并经 setSpan 注册（锚点/跨行跨列数据与校验行为保留，"
+            + "2.0 内核暂不渲染合并视觉）；状态行用主题色的浅色底 + 主文本色（满足 WCAG 对比度）。",
+            t, info, buttonRow(addDangerBtn, mergeCityBtn));
     }
 
     // ============ 综合示例 ============
@@ -287,10 +295,11 @@ public class AstTableDemo {
         t.addRow("赵六", "上海市", "徐汇区漕溪北路 25 号", 45, 26000);
         t.setSelectionMode(AstTable.SELECTION_MULTIPLE);   // C4
         t.setSummary(3, null);                             // C8：叶子列 3 = 月薪
-        t.setRowExpandText(raw -> "综合示例 · 第 " + (raw + 1) + " 行：支持冻结列 / 多级表头 / 多选 / 排序 / 筛选 / 展开 / 合计");
+        t.setRowExpandText(raw -> "综合示例 · 第 " + (raw + 1) + " 行：多级表头 / 多选 / 排序 / 筛选 / 展开 / 合计 / 状态行均可用");
         t.setRowStatus(2, AstTableModel.Status.INFO);      // C9
 
-        final JLabel info = tipLabel("已启用：左冻结姓名 + 多级表头 + 多选 + 年龄排序 + 城市筛选 + 行首 ▶ 展开 + 月薪合计 + 状态行。");
+        final JLabel info = tipLabel("已启用：多级表头 + 多选 + 年龄排序 + 城市筛选 + 行首 ▶ 展开 + 月薪合计 + 状态行"
+            + "（姓名列带 Fixed.LEFT 冻结元数据，2.0 不渲染冻结带）。");
         t.setRowClickListener(row -> info.setText("点击第 " + (row + 1) + " 行「" + t.getValueAt(row, 0)
             + "」，getSelectedRow() = " + t.getSelectedRow() + "，月薪合计 " + t.getModel().getSummary(3)));
         AstButton ascBtn = new AstButton("年龄升序", AstButton.PRIMARY, false);
@@ -302,7 +311,8 @@ public class AstTableDemo {
             t.clearFilter(); t.setSort(2, AstTableModel.SortDir.NONE);
             info.setText("已重置筛选与排序，共 " + t.getRowCount() + " 行，合计 " + t.getModel().getSummary(3));
         });
-        return section("综合示例 — 一张表同时叠加 C1~C9 全部能力：冻结列、多级表头、多选、排序、筛选、展开行、合计行、状态行。",
+        return section("综合示例 — 一张表同时叠加 C3~C9 能力：多级表头、多选、排序、筛选、展开行、合计行、状态行"
+            + "（C2 冻结列 / C9 合并视觉 2.0 未实现，仅数据 API 保留）。",
             t, info, buttonRow(ascBtn, filterBtn, clearBtn));
     }
 

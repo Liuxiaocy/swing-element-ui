@@ -675,7 +675,11 @@ class AstTableCore extends JComponent {
     /** 表头底部分隔 token。 */
     Color headerSeparator() { return ElementTheme.composite(th().getBorderBase(), headerBg()); }
 
-    /** 表格视图行的行底（选中 &gt; 展开行 fillBase &gt; 状态淡染 &gt; 斑马 fillBase &gt; fillBlank）。 */
+    /**
+     * 表格视图行的行底（选中 &gt; 展开行 fillBase &gt; 状态淡染 &gt; 斑马 fillBase &gt; fillBlank）。
+     * 斑马纹按<b>可见行序</b>（当前表格视图行号，含展开详情行占位）奇偶——筛选/排序后
+     * 可见行的斑马纹仍逐行交替（若按 src 视图行号取奇偶，筛掉若干行后会出现连续同色行）。
+     */
     Color rowBackground(int viewRow) {
         if (viewRow < 0 || viewRow >= table.getRowCount()) return fillBlank();
         int mr = table.convertRowIndexToModel(viewRow);
@@ -684,7 +688,7 @@ class AstTableCore extends JComponent {
         int raw = bridge.rawRowOf(mr);
         AstTableModel.Status st = src.getRowStatus(raw);
         if (st != AstTableModel.Status.DEFAULT) return statusBg(st);
-        if (bridge.viewRowOf(mr) % 2 == 1) return fillBase();
+        if (viewRow % 2 == 1) return fillBase();
         return fillBlank();
     }
 
@@ -702,14 +706,14 @@ class AstTableCore extends JComponent {
         return ink;
     }
 
-    /** 数据行是否画底部分隔线（旧规则：非选中、非状态、非斑马行）。 */
+    /** 数据行是否画底部分隔线（旧规则：非选中、非状态、非斑马行；斑马口径同 {@link #rowBackground}）。 */
     boolean hasRowSeparator(int viewRow) {
         if (viewRow < 0 || viewRow >= table.getRowCount()) return false;
         if (table.isRowSelected(viewRow)) return false;
         int mr = table.convertRowIndexToModel(viewRow);
         if (bridge.isExpandedRow(mr)) return false;
         if (src.getRowStatus(bridge.rawRowOf(mr)) != AstTableModel.Status.DEFAULT) return false;
-        return bridge.viewRowOf(mr) % 2 == 0;
+        return viewRow % 2 == 0;
     }
 
     // ===================== CoreTable（渲染层 + 交互覆写点）=====================
@@ -1502,6 +1506,23 @@ class AstTableCore extends JComponent {
         assert rgbNear(eimg.getRGB(200, 40), zebra) : "展开区块底 = fillBase";
         assert rgbNear(eimg.getRGB(200, 111), sep) : "展开区块底线";
         g2.dispose(); hg.dispose(); cg.dispose(); eg.dispose();
+
+        // 斑马纹按可见行序奇偶（M2-3）：筛掉中间行后可见行仍逐行交替，不出现连续同色行
+        AstTableModel zm = new AstTableModel(Arrays.asList(
+            new AstTableColumn("K", 100), new AstTableColumn("V", 100)));
+        zm.addRow("a", "x");
+        zm.addRow("b", "");
+        zm.addRow("c", "x");
+        zm.addRow("d", "");
+        AstTableCore zc = new AstTableCore(zm);
+        zc.refresh();
+        zc.setFilter(1, "x");   // 可见 = src 视图行 0、2（同奇偶）
+        assert zc.getVisibleRowCount() == 2 : "斑马前置：筛选后可见 2 行";
+        assert zc.rowBackground(0).equals(zc.fillBlank()) : "斑马：可见行 0 = fillBlank";
+        assert zc.rowBackground(1).equals(zc.fillBase())
+            : "斑马：筛选后可见行 1 仍为斑马底（可见行序奇偶，非 src 视图行号奇偶）";
+        assert zc.hasRowSeparator(0) && !zc.hasRowSeparator(1) : "分隔线口径与斑马一致";
+        zc.clearFilter();
 
         // --- 四主题对比度矩阵（绘制同口径派生方法）---
         String saved = ThemeManager.getCurrent().getName();

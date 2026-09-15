@@ -81,6 +81,24 @@ import java.util.function.Function;
  *       表头 fillBase 底），light 主题允许与旧表有差异（重做裁定）。</li>
  * </ul>
  *
+ * <h3>模型侧状态 API（1.x 遗留）与 UI 状态的关系（2.0 申报）</h3>
+ * <p>{@link AstTableModel} 自带的选择/展开状态口是 1.x 的模型侧状态，2.0 明确其与 UI 状态的
+ * 关系如下（避免误以为直改模型能驱动界面）：</p>
+ * <ul>
+ *   <li><b>选择（解耦，UI → 模型单向镜像）</b>：2.0 的 UI 选择状态以内核为准，读写走
+ *       {@link #getSelectedRow()} / {@link #setSelectedRow(int)} /
+ *       {@link #setSelectionMode(AstTableModel.SelectionMode)}。内核选择变化经
+ *       {@code ListSelectionListener} <b>镜像</b>到 {@link AstTableModel#setSelectedViewRow(int)}
+ *       （多选时镜像最小选中视图行；清空镜像 -1），故 1.x 模型口
+ *       {@code getSelectedViewRow / isSelectedView / getSelectedViewRows} 仍可读到当前选择。
+ *       反向<b>不成立</b>：直改模型侧选择（{@code setSelectedViewRow / toggleSelectedViewRow /
+ *       toggleSelectAll}）不会更新 UI（模型无任何变更通知，内核视图不动）。</li>
+ *   <li><b>展开（数据源在模型，门面无程序化 API）</b>：展开状态的唯一数据源是模型的 expanded
+ *       集合（桥按 {@code isExpandedView} 交错出展开详情行），2.0 门面<b>没有程序化展开 API</b>——
+ *       展开仅由第一列行首 chevron 点击触发。直改 {@code model.toggleExpanded(raw)} 同样不会
+ *       刷新内核视图（模型静默无通知；门面的 refresh 只在自身写 API 内调用）。</li>
+ * </ul>
+ *
  * <h3>主题同步</h3>
  * <p>沿用库内既定模式（{@link org.swelement.framework.AstAbstractComponent} 构造时注册
  * {@link ThemeManager.ThemeChangeListener}、{@code removeNotify} 时移除）：
@@ -213,17 +231,36 @@ public class AstTable extends AstContainerComponent {
     }
 
     /**
-     * 初始化容器布局：内核居中、表尾（合计行）置底。
+     * 初始化容器布局：内核居中、表尾（合计行）置底；装配选择镜像监听。
      */
     private void init() {
         setLayout(new BorderLayout());
         add(core, BorderLayout.CENTER);
         add(footer, BorderLayout.SOUTH);
         applyFooterTier();
+        // M1：内核选择变化单向镜像到模型侧选择口（1.x 模型口保持可读；模型静默无通知，不回灌 UI）
+        core.getTable().getSelectionModel().addListSelectionListener(e -> {
+            if (!e.getValueIsAdjusting()) mirrorSelectionToModel();
+        });
+    }
+
+    /**
+     * 把内核当前选择镜像到 {@link AstTableModel#setSelectedViewRow(int)}（多选镜像最小选中行，
+     * 无选中镜像 -1）。只写不读（模型无通知，不存在回灌）；数据源被直改后选中行可能越界，
+     * 此时跳过不写。
+     */
+    private void mirrorSelectionToModel() {
+        int br = core.getSelectedRow();
+        int v = br < 0 ? -1 : core.bridge.viewRowOf(br);
+        if (v >= model.viewRowCount() || v == model.getSelectedViewRow()) return;
+        model.setSelectedViewRow(v);
     }
 
     /**
      * 获取表格数据模型（2.0 仍返回 src；内核经桥消费它）。
+     * <p>注意：直接改模型（{@code addRow/sort/filter/toggleExpanded…}）<b>不会刷新内核视图</b>
+     * （模型无变更通知机制）——数据增删/排序/筛选请走门面 API（门面每次修改后调内核 refresh）；
+     * 模型侧选择/展开 API 与 UI 状态的关系见类 javadoc「模型侧状态 API」一节。</p>
      *
      * @return 数据模型
      */
@@ -768,8 +805,8 @@ public class AstTable extends AstContainerComponent {
      * 覆盖：构造器参数校验、数据 API（addRow/setRows/getRowCount/getValueAt/selection）、
      * 尺寸档位、排序（model.sort + 表头点击循环）、筛选（model.filter + 门面 RowFilter 双路径）、
      * 展开（chevron 点击 + 键盘跳过展开行）、编辑（双击提交/取消 + 覆盖层取值）、
-     * 多选语义（Ctrl toggle / 单击替换）、合计行、合并/状态模型 API、空状态、
-     * 显式 setPreferredSize/setMinimumSize 兼容（清除后委托内核）、
+     * 多选语义（Ctrl toggle / 单击替换 + 选择镜像到模型侧）、合计行、合并/状态模型 API、空状态、
+     * 显式 setPreferredSize/setMinimumSize 兼容 + 无显式值时 1.x 自然首选/最小公式、
      * 四主题同步与离屏绘制（内核绘制内含对比度断言）。
      */
     @Override
@@ -948,18 +985,22 @@ public class AstTable extends AstContainerComponent {
         // 2.0 语义变化：单击替换选中（1.x 单击即 toggle 累加）
         press(jt4, 30, 2 * rh4 + rh4 / 2, 1, 0);
         assert t4.getSelectedRow() == 2 : "C4 单击置选中行 2";
+        assert t4.getModel().getSelectedViewRow() == 2 : "M1 选择变化镜像到模型侧（最小选中视图行）";
         press(jt4, 30, 3 * rh4 + rh4 / 2, 1, 0);
         assert t4.getSelectedRow() == 3 && t4.core.getSelectedRows().length == 1
             : "C4 2.0 单击替换（不再累加）";
+        assert t4.getModel().getSelectedViewRow() == 3 : "M1 镜像跟随最新选择";
         // Ctrl+单击 toggle（2.0 惯例）
         press(jt4, 30, 2 * rh4 + rh4 / 2, 1, InputEvent.CTRL_DOWN_MASK | InputEvent.CTRL_MASK);
         assert t4.core.getSelectedRows().length == 2
             && t4.core.getSelectedRows()[0] == 2 && t4.core.getSelectedRows()[1] == 3
             : "C4 Ctrl+单击累加 {2,3}, got " + Arrays.toString(t4.core.getSelectedRows());
+        assert t4.getModel().getSelectedViewRow() == 2 : "M1 多选镜像最小选中行";
         t4.setSelectionMode(AstTable.SELECTION_SINGLE);
         assert jt4.getSelectionModel().getSelectionMode() == javax.swing.ListSelectionModel.SINGLE_SELECTION
             : "C4 SINGLE 映射 SINGLE_SELECTION";
         assert t4.getSelectedRow() == -1 : "C4 切换模式清空选择";
+        assert t4.getModel().getSelectedViewRow() == -1 : "M1 清空选择镜像 -1";
         press(jt4, 30, 1 * rh4 + rh4 / 2, 1, 0);
         assert t4.getSelectedRow() == 1 && t4.core.getSelectedRows().length == 1 : "C4 单选互斥";
         // 离屏绘制不抛异常（含选中行）
@@ -1152,8 +1193,8 @@ public class AstTable extends AstContainerComponent {
         paintOffscreen(t9, 220, 160);
 
         // --- C10: 显式 setPreferredSize/setMinimumSize 兼容 + 自然首选/最小（1.x 公式）---
-        // 1.x 调用方依赖 JComponent 公开 API 设定首选/最小尺寸；门面覆写曾无条件委托
-        // 内核，未显示内核返回与行数无关的 450×436 兜底值，显式设定静默失效。
+        // 1.x 调用方依赖 JComponent 公开 API 设定首选/最小尺寸；门面覆写曾无条件忽略显式值
+        // 并委托内核（内核返回与行数无关的 Swing 兜底尺寸），显式设定静默失效。
         // 无显式值时按 1.x 公式自然派生：宽 = 各叶子列宽和 + 2；高 = 表头 + 可见数据行 ×
         // 行高 + 展开详情行 × 80 + 表尾合计行 + 2；最小 = 一列一行 + 2。
         AstTable t10 = new AstTable(new AstTableColumn[]{
@@ -1263,8 +1304,6 @@ public class AstTable extends AstContainerComponent {
             org.swelement.core.theme.ThemeManager.setCurrent(savedTableTheme);
         }
         assert savedTableTheme.equals(theme().getName()) : "Table 四主题矩阵后主题现场应恢复";
-
-        System.out.println("AstTable self-check OK");
     }
 
     /** 离屏构建并绘制门面整组件（触发内核绘制路径内全部对比度断言）。 */
