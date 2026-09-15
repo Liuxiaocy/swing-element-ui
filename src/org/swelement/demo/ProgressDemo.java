@@ -38,7 +38,7 @@ public class ProgressDemo {
                 AstProgress p = new AstProgress();
                 p.setPreferredSize(new Dimension(460, 22));
                 final JLabel vLbl = new JLabel("0 %");
-                vLbl.setFont(new Font("Segoe UI", Font.BOLD, 12));
+                vLbl.setFont(new Font("Segoe UI", Font.BOLD, 13));
                 vLbl.setPreferredSize(new Dimension(54, 22));
                 vLbl.setHorizontalAlignment(JLabel.RIGHT);
                 p.addChangeListener(e -> vLbl.setText(p.getValue() + " %"));

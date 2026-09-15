@@ -74,12 +74,12 @@ import java.util.List;
 public class AstInput extends AstAbstractComponent implements FormValueProvider, FormInvalidMarker {
     /** 大号尺寸档位常量。 */
     public static final int SIZE_LARGE = 0, /** 默认尺寸档位常量。 */ SIZE_DEFAULT = 1, /** 小号尺寸档位常量。 */ SIZE_SMALL = 2;
-    private static final int[] TIER_HEIGHT = {40, 32, 28};
-    private static final float[] TIER_FONT = {14f, 13f, 12f};
-    private static final int[] TIER_VPAD = {10, 8, 4};
-    private static final int[] TIER_HPAD = {16, 12, 8};
+    private static final int[] TIER_HEIGHT = {40, 34, 30};
+    private static final float[] TIER_FONT = {14f, 13f, 13f};
+    private static final int[] TIER_VPAD = {10, 8, 6};
+    private static final int[] TIER_HPAD = {16, 12, 10};
     private static final int[] TIER_CLEAR = {18, 16, 14};
-    private static final int ITEM_HEIGHT = 34;
+    private static final int ITEM_HEIGHT = 36;
 
     // ---- mac 密度分支（isMacStyle=true 时覆盖 tier 高度/圆角；非 mac 逐像素零变化）----
     /** mac 控件高度（覆盖各尺寸档位高度，统一 28）。 */
@@ -733,13 +733,13 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     @Override
     protected void selfCheck() {
         AstInput df = new AstInput("默认");
-        assert df.getPreferredSize().height == 32 : "DEFAULT height 32, got " + df.getPreferredSize().height;
+        assert df.getPreferredSize().height == 34 : "DEFAULT height 34, got " + df.getPreferredSize().height;
         AstInput lg = new AstInput("大");
         lg.setSize(AstInput.SIZE_LARGE);
         assert lg.getPreferredSize().height == 40 : "LARGE height 40, got " + lg.getPreferredSize().height;
         AstInput sm = new AstInput("小");
         sm.setSize(AstInput.SIZE_SMALL);
-        assert sm.getPreferredSize().height == 28 : "SMALL height 28, got " + sm.getPreferredSize().height;
+        assert sm.getPreferredSize().height == 30 : "SMALL height 30, got " + sm.getPreferredSize().height;
         boolean threw = false;
         try { sm.setSize(9); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "invalid tier must throw";

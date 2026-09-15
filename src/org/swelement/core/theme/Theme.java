@@ -200,6 +200,64 @@ public interface Theme {
      */
     Font getFontLarge();
 
+    // 间距 / 控件内边距（默认实现，主题可覆写）
+
+    /**
+     * 极小间距 4px（图标与文字、紧凑元素间）。
+     *
+     * @return 4
+     */
+    default int getSpacingXs() { return 4; }
+
+    /**
+     * 小间距 8px（同组元素、标签与控件）。
+     *
+     * @return 8
+     */
+    default int getSpacingSm() { return 8; }
+
+    /**
+     * 中间距 12px（组间、行间距）。
+     *
+     * @return 12
+     */
+    default int getSpacingMd() { return 12; }
+
+    /**
+     * 大间距 16px（区块间、卡片内边距）。
+     *
+     * @return 16
+     */
+    default int getSpacingLg() { return 16; }
+
+    /**
+     * 极大间距 24px（页面区块、弹窗内边距）。
+     *
+     * @return 24
+     */
+    default int getSpacingXl() { return 24; }
+
+    /**
+     * 控件垂直内边距（按钮、输入框等上下留白），默认 8px。
+     *
+     * @return 控件垂直内边距（px）
+     */
+    default int getControlVPad() { return 8; }
+
+    /**
+     * 控件水平内边距（按钮、输入框等左右留白），默认 14px。
+     *
+     * @return 控件水平内边距（px）
+     */
+    default int getControlHPad() { return 14; }
+
+    /**
+     * 图标与文字间距，默认 6px。
+     *
+     * @return 图标文字间距（px）
+     */
+    default int getIconTextGap() { return 6; }
+
     // 扩展方法
 
     /**

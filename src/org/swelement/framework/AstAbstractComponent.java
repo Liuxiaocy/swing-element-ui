@@ -107,18 +107,24 @@ public abstract class AstAbstractComponent extends JComponent
     protected Graphics2D createGraphics(Graphics g) {
         Graphics2D g2 = (Graphics2D) g.create();
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
-        // 系统桌面文字 AA（LCD 亚像素）优先——覆盖上面的灰度默认值；不可用环境静默回落
+        // 文字抗锯齿：优先系统桌面提示（Windows ClearType 亚像素）；缺失时回落 LCD_HRGB，
+        // 避免灰度 VALUE_TEXT_ANTIALIAS_ON 在小字号下锯齿明显。
         Object desktopHints = Toolkit.getDefaultToolkit().getDesktopProperty("awt.font.desktophints");
+        boolean hasTextAA = false;
         if (desktopHints instanceof Map) {
             try {
                 @SuppressWarnings("unchecked")
                 Map<RenderingHints.Key, Object> hints = (Map<RenderingHints.Key, Object>) desktopHints;
                 g2.addRenderingHints(hints);
+                hasTextAA = hints.containsKey(RenderingHints.KEY_TEXT_ANTIALIASING);
             } catch (ClassCastException ignored) {
                 // 非 JDK 期望的 map 类型，保持默认
             }
+        }
+        if (!hasTextAA) {
+            g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
+                    RenderingHints.VALUE_TEXT_ANTIALIAS_LCD_HRGB);
         }
         return g2;
     }
@@ -411,10 +417,10 @@ public abstract class AstAbstractComponent extends JComponent
                 if (expected != null) {
                     assert expected.equals(actual) : "desktophints 存在时文字 AA 应取系统值, expected=" + expected + " actual=" + actual;
                 } else {
-                    assert java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON.equals(actual) : "无 TEXT 键时回落 ON";
+                    assert java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_LCD_HRGB.equals(actual) : "无 TEXT 键时回落 LCD_HRGB";
                 }
             } else {
-                assert java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON.equals(actual) : "无 desktophints 时回落 ON";
+                assert java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_LCD_HRGB.equals(actual) : "无 desktophints 时回落 LCD_HRGB";
             }
         } finally {
             g2.dispose();

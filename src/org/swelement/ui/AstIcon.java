@@ -196,7 +196,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     private Type type;
     /** 图标前景色。 */
     private Color color;
-    /** 图标边长（px），范围 [8, 64]。 */
+    /** 图标边长（px），范围 [12, 64]。 */
     private int size;
     /** 旋转相位（弧度），用于 LOADING 等图标的自旋动画。 */
     private float spinPhase = 0f;
@@ -219,7 +219,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
      *
      * @param type  图标类型常量
      * @param color 前景色
-     * @param size  边长（px），范围 [8, 64]
+     * @param size  边长（px），范围 [12, 64]
      */
     public AstIcon(int type, Color color, int size) {
         this(typeOf(type), color, size);
@@ -239,13 +239,13 @@ public class AstIcon extends AstDisplayComponent implements Icon {
      *
      * @param type  图标类型枚举，不能为 null
      * @param color 前景色，不能为 null
-     * @param size  边长（px），范围 [8, 64]
+     * @param size  边长（px），范围 [12, 64]
      * @throws IllegalArgumentException 参数不合法时抛出
      */
     public AstIcon(Type type, Color color, int size) {
         if (type == null) throw new IllegalArgumentException("type must not be null");
         if (color == null) throw new IllegalArgumentException("color must not be null");
-        if (size < 8 || size > 64) throw new IllegalArgumentException("size must be in [8,64]");
+        if (size < 12 || size > 64) throw new IllegalArgumentException("size must be in [12,64]");
         this.type = type;
         this.color = color;
         this.size = size;
@@ -342,10 +342,10 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     /**
      * 设置图标边长（px），设置后自动重新布局并重绘。
      *
-     * @param s 边长值，范围 [8, 64]
+     * @param s 边长值，范围 [12, 64]
      */
     public void setSizeValue(int s) {
-        if (s < 8 || s > 64) throw new IllegalArgumentException("size must be in [8,64]");
+        if (s < 12 || s > 64) throw new IllegalArgumentException("size must be in [12,64]");
         this.size = s;
         revalidate();
         repaint();
@@ -419,14 +419,14 @@ public class AstIcon extends AstDisplayComponent implements Icon {
      * @param g    目标画布（调用方坐标原点即图标左上角）
      * @param t    图标类型
      * @param c    前景色（INFO/SUCCESS/WARNING/ERROR 状态图标底色固定走主题色）
-     * @param size 边长 [8,64]
+     * @param size 边长 [12,64]
      * @param spin 旋转相位（弧度，绕图标中心；LOADING 自旋用，通常传 0）
      */
     public static void paintIcon(Graphics2D g, Type t, Color c, int size, float spin) {
         if (g == null) throw new IllegalArgumentException("graphics must not be null");
         if (t == null) throw new IllegalArgumentException("type must not be null");
         if (c == null) throw new IllegalArgumentException("color must not be null");
-        if (size < 8 || size > 64) throw new IllegalArgumentException("size must be in [8,64]");
+        if (size < 12 || size > 64) throw new IllegalArgumentException("size must be in [12,64]");
         Graphics2D g2 = (Graphics2D) g.create();
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
@@ -517,7 +517,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
      * @return 笔画宽度（px）
      */
     private static float strokeW(float s) {
-        return Math.max(1.2f, s * 0.075f);
+        return Math.max(1.0f, s * 0.0625f);
     }
 
     /** 统一画笔：{@link #strokeW} 宽度 + 圆头线帽 + 圆角连接（SF 风格核心参数）。 */
@@ -1269,11 +1269,11 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         }
         if (err[0] != null) throw new RuntimeException(err[0]);
 
-        // SF 风格守护 1：统一笔画宽度公式 max(1.2, s×0.075)
-        assert Math.abs(strokeW(8) - 1.2f) < 1e-4f : "strokeW(8) should hit 1.2px floor";
-        assert Math.abs(strokeW(16) - 1.2f) < 1e-4f : "strokeW(16) should be 1.2px";
-        assert Math.abs(strokeW(24) - 1.8f) < 1e-4f : "strokeW(24) should be 1.8px";
-        assert Math.abs(strokeW(32) - 2.4f) < 1e-4f : "strokeW(32) should be 2.4px";
+        // SF 风格守护 1：统一笔画宽度公式 max(1.0, s×0.0625)（细笔画，小尺寸不再糊成一团）
+        assert Math.abs(strokeW(12) - 1.0f) < 1e-4f : "strokeW(12) should hit 1.0px floor";
+        assert Math.abs(strokeW(16) - 1.0f) < 1e-4f : "strokeW(16) should be 1.0px";
+        assert Math.abs(strokeW(24) - 1.5f) < 1e-4f : "strokeW(24) should be 1.5px";
+        assert Math.abs(strokeW(32) - 2.0f) < 1e-4f : "strokeW(32) should be 2.0px";
 
         // SF 风格守护 2：笔画粗细抽样 —— MINUS 水平线中线竖直切片的着色厚度
         // 应 ≈ strokeW(size)（含抗锯齿容差），且随尺寸增大不减（均匀笔画）。

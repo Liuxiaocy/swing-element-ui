@@ -47,6 +47,19 @@ public final class ThemeManager {
     private ThemeManager() {}
 
     /**
+     * 全局文字抗锯齿：在任何组件绘制前启用系统级 ClearType（LCD 亚像素），
+     * 解决小字号锯齿问题。必须早于 L&F 与组件创建执行。
+     */
+    static {
+        if (System.getProperty("awt.useSystemAAFontSettings") == null) {
+            System.setProperty("awt.useSystemAAFontSettings", "on");
+        }
+        if (System.getProperty("swing.aatext") == null) {
+            System.setProperty("swing.aatext", "true");
+        }
+    }
+
+    /**
      * 注册主题到管理器。
      * <p>
      * 第一个注册的主题会自动成为当前主题。
@@ -393,9 +406,9 @@ public final class ThemeManager {
         public int getRadiusSmall() { return 2; }
         public int getRadiusBase() { return 4; }
         public int getRadiusLarge() { return 8; }
-        public Font getFontSmall() { return new Font("Dialog", Font.PLAIN, 12); }
+        public Font getFontSmall() { return new Font("Dialog", Font.PLAIN, 13); }
         public Font getFontBase() { return new Font("Dialog", Font.PLAIN, 14); }
-        public Font getFontLarge() { return new Font("Dialog", Font.PLAIN, 16); }
+        public Font getFontLarge() { return new Font("Dialog", Font.PLAIN, 17); }
         public Color getColor(String key) { return null; }
         public Font getFont(String key) { return null; }
         public int getSize(String key) { return -1; }

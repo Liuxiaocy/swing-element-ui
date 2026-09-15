@@ -65,11 +65,11 @@ public class AstCard extends AstDisplayComponent {
     public static final int DEFAULT_CONTENT_GAP = 12;
 
     /**
-     * 阴影带高（px）：卡片本体底部上收此高度，露出的带画投影。
-     * 阴影必须落在组件 bounds 内——旧实现把同尺寸矩形整体下移 3px 画在本体之下，
-     * 超出组件的部分被裁剪、其余几乎全被本体盖住，真实渲染肉眼不可见。
+     * 阴影外边距（px）：带阴影态卡片本体四周内缩此值，留出的环带画柔和多层投影。
+     * <p>重设计：旧底部单条渐变带（仅底缘有阴影、看起来像色条）改为环绕式软投影，
+     * 多层圆角矩形由内向外 alpha 递减，模拟真实漫反射投影，视觉更轻盈大气。</p>
      */
-    static final int SHADOW_BAND = 6;
+    static final int SHADOW_PAD = 10;
 
     private final String title;
     private final boolean bordered;
@@ -83,12 +83,11 @@ public class AstCard extends AstDisplayComponent {
     private HoverFadeBehavior hoverFade;
 
     /**
-     * 当前阴影带高（px）：ALWAYS/HOVER 为 {@link #SHADOW_BAND}，NEVER 为 0。
-     * 几何契约：带阴影态本体底部上收阴影带，露出的带画渐变投影；NEVER 无阴影，
-     * 本体占满 bounds（不得留 6px 透明带）。doLayout / getPreferredSize / paintComponent
-     * 均以此为准，setShadow 在 NEVER ⇄ 带阴影态之间切换时同步两种几何。
+     * 当前阴影外边距（px）：ALWAYS/HOVER 为 {@link #SHADOW_PAD}，NEVER 为 0。
+     * 几何契约：带阴影态本体四周内缩此值留出环带画投影；NEVER 本体占满 bounds。
+     * doLayout / getPreferredSize / paintComponent 均以此为准。
      */
-    private int shadowBandPx() { return shadow == Shadow.NEVER ? 0 : SHADOW_BAND; }
+    private int shadowPadPx() { return shadow == Shadow.NEVER ? 0 : SHADOW_PAD; }
 
     @Override
     protected void initComponent() {
@@ -150,7 +149,7 @@ public class AstCard extends AstDisplayComponent {
      */
     public void setShadow(Shadow s) {
         if (s == null) throw new IllegalArgumentException("shadow must not be null");
-        int oldBand = shadowBandPx();
+        int oldPad = shadowPadPx();
         this.shadow = s;
         if (s == Shadow.HOVER) {
             if (hoverFade == null) hoverFade = HoverFadeBehavior.attach(this, anim, true);
@@ -159,8 +158,8 @@ public class AstCard extends AstDisplayComponent {
             hoverFade = null;
         }
         if (s != Shadow.HOVER && anim.getProgress("hover") > 0.01f) { anim.setProgress("hover", 0f); }
-        // 几何切换（NEVER ⇄ 带阴影态）：本体高度/内容区/首选尺寸随阴影带变化，需重跑布局
-        if (shadowBandPx() != oldBand) revalidate();
+        // 几何切换（NEVER ⇄ 带阴影态）：本体内缩/首选尺寸随阴影外边距变化，需重跑布局
+        if (shadowPadPx() != oldPad) revalidate();
         repaint();
     }
 
@@ -334,8 +333,11 @@ public class AstCard extends AstDisplayComponent {
     @Override
     public void doLayout() {
         Insets in = getInsets();
-        int x = in.left, y = in.top, w = getWidth() - in.left - in.right, h = getHeight() - in.top - in.bottom;
-        int band = shadowBandPx(); // NEVER=0：内容区直达本体底缘；带阴影态：内容底缘距上收后的本体底缘 padTB
+        int pad = shadowPadPx(); // 带阴影态本体四周内缩，留出环带画投影
+        int x = in.left + pad, y = in.top + pad;
+        int w = getWidth() - in.left - in.right - 2 * pad;
+        int h = getHeight() - in.top - in.bottom - 2 * pad;
+        w = Math.max(0, w); h = Math.max(0, h);
         int titleH = isHeadless() ? 0 : 48;
         // headerActions align to the right; use full width minus 8+8 from edges, full 48 title bar height
         headerActions.setBounds(x, y, Math.max(0, w), titleH);
@@ -344,7 +346,7 @@ public class AstCard extends AstDisplayComponent {
         if (content != null) {
             int padTB = 16, padLR = 20;
             int contentY = y + titleH + padTB;
-            int contentH = Math.max(0, h - band - titleH - 2 * padTB);
+            int contentH = Math.max(0, h - titleH - 2 * padTB);
             int contentX = x + padLR;
             int contentW = Math.max(0, w - 2 * padLR);
             content.setBounds(contentX, contentY, contentW, contentH);
@@ -361,9 +363,9 @@ public class AstCard extends AstDisplayComponent {
     @Override
     public Dimension getPreferredSize() {
         int titleH = isHeadless() ? 0 : 48;
-        int band = shadowBandPx(); // 带阴影态的首选高包含阴影带，保证内容在 preferred 尺寸下不被上收挤压
-        int cw = content != null ? content.getPreferredSize().width + 40 : 360;
-        int ch = titleH + 32 + band + (content != null ? content.getPreferredSize().height : 160);
+        int pad = shadowPadPx(); // 带阴影态首选尺寸含四周阴影外边距
+        int cw = content != null ? content.getPreferredSize().width + 40 + 2 * pad : 360;
+        int ch = titleH + 32 + (content != null ? content.getPreferredSize().height : 160) + 2 * pad;
         return new Dimension(Math.max(240, cw), Math.max(120, ch));
     }
 
@@ -401,50 +403,55 @@ public class AstCard extends AstDisplayComponent {
                 : new Color(0, 0, 0, 0);
         assertContrast(theme().getTextPrimary(), bg, "AstCard.body");
         int r = theme().getRadiusBase() * 2;
-        // NEVER：本体占满 bounds；ALWAYS/HOVER：本体底部上收 SHADOW_BAND 露出渐变带
-        int bodyH = Math.max(0, h - shadowBandPx());
-        // 阴影三态（mac 批反馈：三态须有明确可感知差异）：
-        // NEVER — 恒无阴影且本体占满 bounds；ALWAYS — 恒定浅阴影（静止即可见）；
-        // HOVER — 悬停深阴影（静止无，同 Element UI）。
-        // 阴影画在本体下方 bounds 内的 SHADOW_BAND 像素带里，带内自上而下渐变淡出：
-        // 旧实现是同尺寸矩形整体下移 3px 垫在本体之下，超出组件被裁、其余被本体盖住，
-        // 三态参数又相同（单层 α=50），真实渲染肉眼不可分辨。
+        int pad = shadowPadPx();
+        // 本体区域：NEVER 占满 bounds；ALWAYS/HOVER 四周内缩 SHADOW_PAD 留出环带画投影
+        int bx = x + pad, by = y + pad, bw = w - 2 * pad, bh = h - 2 * pad;
+        bw = Math.max(0, bw); bh = Math.max(0, bh);
+        // 阴影三态：NEVER 无；ALWAYS 恒定浅投影；HOVER 悬停时投影加深。
+        // 环绕式软投影：多层圆角矩形由内向外（每层外扩 2px），alpha 逐层递减，
+        // 模拟漫反射投影，取代旧底部单条渐变带。
         float shadowFactor = shadow == Shadow.ALWAYS ? 1f : shadow == Shadow.HOVER ? hover : 0f;
-        if (shadowFactor > 0.01f && w > 2 && h > SHADOW_BAND + 2) {
-            int peak = Math.round((shadow == Shadow.HOVER ? 90 : 46) * shadowFactor);
-            int bandTop = y + h - SHADOW_BAND;
-            g2.setPaint(new GradientPaint(x, bandTop, new Color(0x30, 0x31, 0x33, peak),
-                    x, y + h, new Color(0x30, 0x31, 0x33, 0)));
-            g2.fill(new RoundRectangle2D.Float(x, bandTop, w - 1f, SHADOW_BAND, r, r));
+        if (shadowFactor > 0.01f && bw > 4 && bh > 4) {
+            int baseAlpha = shadow == Shadow.HOVER ? 52 : 30;
+            int layers = 4;
+            for (int i = layers; i >= 1; i--) {
+                int grow = pad * i / layers;       // 外扩量
+                int alpha = Math.round(baseAlpha * shadowFactor / i); // 外层更淡
+                g2.setColor(new Color(0, 0, 0, Math.max(0, Math.min(255, alpha))));
+                g2.fill(new RoundRectangle2D.Float(
+                        bx - grow + 0.5f, by - grow + 0.5f,
+                        bw + 2f * grow - 1f, bh + 2f * grow - 1f,
+                        r + grow, r + grow));
+            }
         }
-        RoundRectangle2D rect = new RoundRectangle2D.Float(x + 0.5f, y + 0.5f, w - 1.5f, bodyH - 1.5f, r, r);
+        RoundRectangle2D rect = new RoundRectangle2D.Float(bx + 0.5f, by + 0.5f, bw - 1.5f, bh - 1.5f, r, r);
         g2.setColor(bg); g2.fill(rect);
         if (bordered) {
             g2.setColor(borderColor);
             g2.setStroke(new BasicStroke(1f));
             g2.draw(rect);
         }
-        // Hover outer glow ring: PRIMARY translucent stroke 1.5px（随本体上收，与底缘对齐）
-        if (hover > 0.01f && w > 2 && bodyH > 2) {
+        // Hover outer glow ring: PRIMARY translucent stroke 1.5px（贴合本体外轮廓）
+        if (hover > 0.01f && bw > 2 && bh > 2) {
             int a = Math.round(36 * hover);
             g2.setColor(new Color(theme().getPrimary().getRed(), theme().getPrimary().getGreen(), theme().getPrimary().getBlue(), a));
             g2.setStroke(new BasicStroke(1.5f));
-            g2.draw(new RoundRectangle2D.Float(x + 1f, y + 1f, w - 2.5f, bodyH - 2.5f, r, r));
+            g2.draw(new RoundRectangle2D.Float(bx + 1f, by + 1f, bw - 2.5f, bh - 2.5f, r, r));
         }
         // 无头卡片：不绘制标题栏（分隔线 + 标题文字）
         if (isHeadless()) { g2.dispose(); return; }
-        // Title bar separator at y+48 (1px, BORDER_BASE)
+        // Title bar separator at by+48 (1px, BORDER_BASE)
         g2.setColor(theme().getBorderBase());
-        g2.drawLine(x, y + 48, x + w, y + 48);
-        // Title string: bold 16px, x+20, baseline vertically centered in 48px title bar
+        g2.drawLine(bx, by + 48, bx + bw, by + 48);
+        // Title string: bold 16px, bx+20, baseline vertically centered in 48px title bar
         g2.setColor(theme().getTextPrimary());
         assertContrast(theme().getTextPrimary(), bg, "AstCard.title");
         g2.setFont(theme().getFontBase().deriveFont(Font.BOLD, 16f));
         FontMetrics fm = g2.getFontMetrics();
-        int titleBaseline = y + (48 - fm.getHeight()) / 2 + fm.getAscent();
+        int titleBaseline = by + (48 - fm.getHeight()) / 2 + fm.getAscent();
         // Don't paint title on top of right-justified headerActions (max title width: width - actions.width - 28px)
         int actionsW = headerActions.getPreferredSize().width + 28;
-        int availableW = Math.max(10, w - actionsW);
+        int availableW = Math.max(10, bw - actionsW);
         String shown = title;
         if (availableW > 20 && fm.stringWidth(shown) > availableW) {
             String ellipsis = "\u2026";
@@ -455,7 +462,7 @@ public class AstCard extends AstDisplayComponent {
             shown = shown + ellipsis;
         }
         if (availableW > 20) {
-            g2.drawString(shown, x + 20, titleBaseline);
+            g2.drawString(shown, bx + 20, titleBaseline);
         }
         g2.dispose();
     }
@@ -527,11 +534,9 @@ public class AstCard extends AstDisplayComponent {
                 // 兼容映射：旧布尔构造器 true→HOVER，false→NEVER
                 assert new AstCard("a", true, true).getShadow() == Shadow.HOVER : "compat true→HOVER";
                 assert new AstCard("a", true, false).getShadow() == Shadow.NEVER : "compat false→NEVER";
-                // ---- 阴影三态像素断言（mac 批反馈：三态须有明确可感知差异）----
-                // 阴影画在组件 bounds 内本体下方的 SHADOW_BAND 像素带（离屏绘制即可代表真实渲染，
-                // 不存在裁剪差）。采样带内一行（300x200 卡片：带阴影态本体 0..193 行、阴影带 194..199 行；
-                // NEVER 无阴影，本体占满 0..199 行，原带区为白体）：
-                // ALWAYS 恒定浅阴影 α>0；HOVER 静止 α==0、悬停 α>0 且深于 ALWAYS。
+                // ---- 阴影三态像素断言（重设计：环绕式软投影，本体四周内缩 SHADOW_PAD）----
+                // 300x200 卡片：带阴影态本体位于 [10,10]-[290,190]，四周 10px 环带画多层投影。
+                // 采样点 (5,5) 在左上阴影环带内：NEVER 为白体（本体占满），ALWAYS 有阴影 α>0。
                 AstCard sa = new AstCard("浅影", true, Shadow.ALWAYS);
                 AstCard sn = new AstCard("无影", true, Shadow.NEVER);
                 AstCard sh = new AstCard("悬影", true, Shadow.HOVER);
@@ -539,39 +544,35 @@ public class AstCard extends AstDisplayComponent {
                 sa.setContent(bb); sn.setContent(bb); sh.setContent(bb);
                 sa.setBounds(0, 0, 300, 200); sn.setBounds(0, 0, 300, 200); sh.setBounds(0, 0, 300, 200);
                 sa.doLayout(); sn.doLayout(); sh.doLayout();
-                final int sx = 250, sy = 200 - AstCard.SHADOW_BAND / 2 - 1; // 带内靠下：196 行
-                final int bandTop = 200 - AstCard.SHADOW_BAND;              // 本体底缘：194 行
-                int aSa = paintBandAlpha(sa, sx, sy);
-                int aSaTop = paintBandAlpha(sa, sx, bandTop);
-                int aSn = paintBandAlpha(sn, sx, sy);
-                int aShIdle = paintBandAlpha(sh, sx, sy);
+                final int shadowX = 150, shadowY = 3;     // 顶边阴影环带中点（投影最集中处）
+                final int bodyX = 150, bodyY = 100;       // 本体中心
+                int aSa = paintBandAlpha(sa, shadowX, shadowY);
+                int aSn = paintBandAlpha(sn, shadowX, shadowY);
+                int aShIdle = paintBandAlpha(sh, shadowX, shadowY);
                 sh.anim.setProgress("hover", 1f);
-                int aShHover = paintBandAlpha(sh, sx, sy);
+                int aShHover = paintBandAlpha(sh, shadowX, shadowY);
                 sh.anim.setProgress("hover", 0f);
                 assert aSa > 10 : "ALWAYS 应有可见浅阴影, α=" + aSa;
-                assert aSn > 200 : "NEVER 本体应占满 bounds（原带区为白体而非透明带/阴影）, α=" + aSn;
+                assert aSn > 200 : "NEVER 本体应占满 bounds（环带区为白体）, α=" + aSn;
                 assert aShIdle == 0 : "HOVER 静止态不应有投影, α=" + aShIdle;
                 assert aShHover > aSa : "HOVER 悬停深阴影应深于 ALWAYS 浅阴影: "
                         + aShHover + " vs " + aSa;
-                assert aSaTop > aSa : "阴影应自本体底缘向下渐变衰减: "
-                        + aSaTop + " vs " + aSa;
-                // ---- 默认无阴影：默认构造 NEVER，本体占满 bounds（无 6px 透明带）----
+                // 本体中心三态均应为不透明白体
+                assert paintBandAlpha(sa, bodyX, bodyY) > 200 : "ALWAYS 本体中心应为白体";
+                assert paintBandAlpha(sn, bodyX, bodyY) > 200 : "NEVER 本体中心应为白体";
+                // ---- 默认无阴影：默认构造 NEVER，本体占满 bounds ----
                 AstCard dflt = new AstCard("默认");
                 assert dflt.getShadow() == Shadow.NEVER
                         : "默认 shadow 应为 NEVER, got " + dflt.getShadow();
                 assert new AstCard("n", true, (Shadow) null).getShadow() == Shadow.NEVER
                         : "shadow=null 应回落默认 NEVER";
-                JPanel dfltBody = new JPanel(); // 首选高 200：避开 preferred 高度 120 下限钳制，让 6px 带差可断言
+                JPanel dfltBody = new JPanel();
                 dfltBody.setPreferredSize(new java.awt.Dimension(100, 200));
                 dflt.setContent(dfltBody);
                 dflt.setBounds(0, 0, 300, 200);
                 dflt.doLayout();
-                final int probeY = 200 - AstCard.SHADOW_BAND / 2 - 1; // 带阴影态的渐变带内采样行（196）
-                final int bodyProbeY = 200 - 3;                       // 占满 bounds 时应为白体的行（197）
-                assert paintBandAlpha(dflt, 250, probeY) > 200
-                        : "默认态原带区应为白体（本体占满 bounds，无透明带/阴影）";
-                assert paintBandAlpha(dflt, 250, bodyProbeY) > 200
-                        : "默认态本体应占满 bounds（底部为白体）";
+                assert paintBandAlpha(dflt, shadowX, shadowY) > 200
+                        : "默认态环带区应为白体（本体占满 bounds，无阴影）";
                 // setShadow 参数校验
                 boolean threw = false;
                 try { sn.setShadow(null); } catch (IllegalArgumentException e) { threw = true; }
@@ -589,7 +590,7 @@ public class AstCard extends AstDisplayComponent {
                     sn.dispatchEvent(new java.awt.event.MouseEvent(sn, java.awt.event.MouseEvent.MOUSE_ENTERED,
                             System.currentTimeMillis(), 0, 5, 5, 0, false));
                     assert sn.anim.getProgress("hover") == 0f : "切离 HOVER 应摘除悬停监听";
-                    // 默认构造不挂 HOVER 监听；NEVER ⇄ ALWAYS 运行时切换两种几何都同步
+                    // 默认构造不挂 HOVER 监听；NEVER ⇄ ALWAYS 运行时切换几何同步
                     dflt.dispatchEvent(new java.awt.event.MouseEvent(dflt, java.awt.event.MouseEvent.MOUSE_ENTERED,
                             System.currentTimeMillis(), 0, 5, 5, 0, false));
                     assert dflt.anim.getProgress("hover") == 0f : "默认 NEVER 不应挂悬停监听";
@@ -597,18 +598,19 @@ public class AstCard extends AstDisplayComponent {
                     int contentNever = dflt.getContent().getHeight();
                     dflt.setShadow(Shadow.ALWAYS);
                     dflt.doLayout(); // revalidate 异步，测试内手动重跑布局验证几何同步
-                    assert paintBandAlpha(dflt, 250, probeY) > 10 : "切到 ALWAYS 应恢复阴影";
-                    assert paintBandAlpha(dflt, 250, bodyProbeY) < 100
-                            : "带阴影态本体应上收 6px（原带区为渐变带）";
-                    assert dflt.getContent().getHeight() == contentNever - 6
-                            : "切 ALWAYS 后内容区应随本体上收 6px, got " + dflt.getContent().getHeight();
-                    assert dflt.getPreferredSize().height == prefNever + 6
-                            : "带阴影态首选高应含阴影带 6px";
+                    assert paintBandAlpha(dflt, shadowX, shadowY) > 10 : "切到 ALWAYS 应恢复阴影";
+                    assert paintBandAlpha(dflt, bodyX, bodyY) > 200 : "带阴影态本体中心仍为白体";
+                    // 带阴影态内容区高 = NEVER 内容高 - 2*SHADOW_PAD（上下各内缩 10）
+                    assert dflt.getContent().getHeight() == contentNever - 2 * AstCard.SHADOW_PAD
+                            : "切 ALWAYS 后内容区应随本体内缩 2*SHADOW_PAD, got " + dflt.getContent().getHeight();
+                    // 带阴影态首选高 = NEVER 首选高 + 2*SHADOW_PAD
+                    assert dflt.getPreferredSize().height == prefNever + 2 * AstCard.SHADOW_PAD
+                            : "带阴影态首选高应含 2*SHADOW_PAD";
                     dflt.setShadow(Shadow.NEVER);
                     dflt.doLayout();
-                    assert paintBandAlpha(dflt, 250, probeY) > 200
+                    assert paintBandAlpha(dflt, shadowX, shadowY) > 200
                             : "切回 NEVER 本体应重新占满 bounds";
-                    assert paintBandAlpha(dflt, 250, bodyProbeY) > 200 : "切回 NEVER 底部应为白体";
+                    assert paintBandAlpha(dflt, bodyX, bodyY) > 200 : "切回 NEVER 本体中心应为白体";
                     assert dflt.getContent().getHeight() == contentNever : "切回 NEVER 内容区应还原";
                     assert dflt.getPreferredSize().height == prefNever : "切回 NEVER 首选高应还原";
                 } finally {

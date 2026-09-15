@@ -89,7 +89,7 @@ public class AstPopupDemo {
         // 2c Right direction dropdown with 4 items + action echo
         JPanel col3 = titled("右侧方向下拉 (Action Echo 右面板)");
         final JTextArea echoArea = new JTextArea("点击菜单项后，这里记录动作日志\n");
-        echoArea.setFont(new Font("Microsoft YaHei", Font.PLAIN, 12)); echoArea.setEditable(false);
+        echoArea.setFont(new Font("Microsoft YaHei", Font.PLAIN, 13)); echoArea.setEditable(false);
         echoArea.setForeground(ThemeManager.getCurrent().getTextRegular());
         echoArea.setOpaque(false);
         JScrollPane ep = new JScrollPane(echoArea); ep.setBorder(null);

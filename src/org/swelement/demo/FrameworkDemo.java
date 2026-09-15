@@ -175,7 +175,7 @@ public class FrameworkDemo {
 
                     // 居中文本
                     g2.setColor(Color.WHITE);
-                    g2.setFont(new Font("Microsoft YaHei", Font.PLAIN, 12));
+                    g2.setFont(new Font("Microsoft YaHei", Font.PLAIN, 13));
                     PaintingHelper.drawTextInCenter(g2, "圆角", 10, 10, 80, 60);
 
                     g2.setColor(Color.WHITE);
@@ -214,7 +214,7 @@ public class FrameworkDemo {
 
                     // 文字
                     g2.setColor(Color.WHITE);
-                    g2.setFont(new Font("Microsoft YaHei", Font.PLAIN, 12));
+                    g2.setFont(new Font("Microsoft YaHei", Font.PLAIN, 13));
                     PaintingHelper.drawTextInCenter(g2, "发光", 120, 20, 90, 40);
 
                     g2.dispose();
@@ -296,7 +296,7 @@ public class FrameworkDemo {
 
             // ========== 底部说明 ==========
             JLabel tip = new JLabel("提示：鼠标悬停按钮查看 hover 动画，点击按钮查看 active 动画，Tab 键切换焦点查看 focus 动画");
-            tip.setFont(new Font("Microsoft YaHei", Font.PLAIN, 12));
+            tip.setFont(new Font("Microsoft YaHei", Font.PLAIN, 13));
             tip.setForeground(new Color(0x909399));
             tip.setAlignmentX(Component.LEFT_ALIGNMENT);
             root.add(tip);
@@ -342,9 +342,9 @@ public class FrameworkDemo {
         private static final int RADIUS_BASE = 6;
         private static final int RADIUS_LARGE = 10;
 
-        private static final Font FONT_SMALL = new Font("Microsoft YaHei", Font.PLAIN, 12);
+        private static final Font FONT_SMALL = new Font("Microsoft YaHei", Font.PLAIN, 13);
         private static final Font FONT_BASE = new Font("Microsoft YaHei", Font.PLAIN, 14);
-        private static final Font FONT_LARGE = new Font("Microsoft YaHei", Font.PLAIN, 16);
+        private static final Font FONT_LARGE = new Font("Microsoft YaHei", Font.PLAIN, 17);
 
         public String getName() {
             return "purple-indigo";

@@ -99,15 +99,15 @@ public class ElementMacDarkTheme implements Theme {
     /** 大圆角 12px */
     private static final int RADIUS_LARGE = 12;
 
-    // 字体常量（与 mac 浅色主题一致）
-    /** 小号字体 11px */
-    private static final Font FONT_SMALL = new Font("Microsoft YaHei", Font.PLAIN, 11);
+    // 字体常量（与 mac 浅色主题一致：13/14/17）
+    /** 小号字体 13px */
+    private static final Font FONT_SMALL = new Font("Microsoft YaHei", Font.PLAIN, 13);
 
-    /** 基础字体 13px */
-    private static final Font FONT_BASE = new Font("Microsoft YaHei", Font.PLAIN, 13);
+    /** 基础字体 14px */
+    private static final Font FONT_BASE = new Font("Microsoft YaHei", Font.PLAIN, 14);
 
-    /** 大号字体 15px 加粗 */
-    private static final Font FONT_LARGE = new Font("Microsoft YaHei", Font.BOLD, 15);
+    /** 大号字体 17px 加粗 */
+    private static final Font FONT_LARGE = new Font("Microsoft YaHei", Font.BOLD, 17);
 
     /**
      * 获取主题名称。
@@ -268,15 +268,15 @@ public class ElementMacDarkTheme implements Theme {
 
         // 字体
         assert "Microsoft YaHei".equals(theme.getFontSmall().getName()) : "fontSmall name mismatch";
-        assert theme.getFontSmall().getSize() == 11 : "fontSmall size should be 11";
+        assert theme.getFontSmall().getSize() == 13 : "fontSmall size should be 13";
         assert theme.getFontSmall().getStyle() == Font.PLAIN : "fontSmall style should be PLAIN";
 
         assert "Microsoft YaHei".equals(theme.getFontBase().getName()) : "fontBase name mismatch";
-        assert theme.getFontBase().getSize() == 13 : "fontBase size should be 13";
+        assert theme.getFontBase().getSize() == 14 : "fontBase size should be 14";
         assert theme.getFontBase().getStyle() == Font.PLAIN : "fontBase style should be PLAIN";
 
         assert "Microsoft YaHei".equals(theme.getFontLarge().getName()) : "fontLarge name mismatch";
-        assert theme.getFontLarge().getSize() == 15 : "fontLarge size should be 15";
+        assert theme.getFontLarge().getSize() == 17 : "fontLarge size should be 17";
         assert theme.getFontLarge().getStyle() == Font.BOLD : "fontLarge style should be BOLD";
 
         // 扩展方法 — 命中

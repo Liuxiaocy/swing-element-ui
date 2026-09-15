@@ -88,15 +88,15 @@ public class ElementLightTheme implements Theme {
     /** 大圆角 8px */
     private static final int RADIUS_LARGE = 8;
 
-    // 字体常量
-    /** 小号字体 12px */
-    private static final Font FONT_SMALL = new Font("Microsoft YaHei", Font.PLAIN, 12);
+    // 字体常量（视觉升级：小字 12→13 消除廉价感，大号 16→17 拉开层次）
+    /** 小号字体 13px */
+    private static final Font FONT_SMALL = new Font("Microsoft YaHei", Font.PLAIN, 13);
 
     /** 基础字体 14px */
     private static final Font FONT_BASE = new Font("Microsoft YaHei", Font.PLAIN, 14);
 
-    /** 大号字体 16px */
-    private static final Font FONT_LARGE = new Font("Microsoft YaHei", Font.PLAIN, 16);
+    /** 大号字体 17px */
+    private static final Font FONT_LARGE = new Font("Microsoft YaHei", Font.PLAIN, 17);
 
     /**
      * 获取主题名称。
@@ -250,7 +250,7 @@ public class ElementLightTheme implements Theme {
 
         // 字体
         assert "Microsoft YaHei".equals(theme.getFontSmall().getName()) : "fontSmall name mismatch";
-        assert theme.getFontSmall().getSize() == 12 : "fontSmall size should be 12";
+        assert theme.getFontSmall().getSize() == 13 : "fontSmall size should be 13";
         assert theme.getFontSmall().getStyle() == Font.PLAIN : "fontSmall style should be PLAIN";
 
         assert "Microsoft YaHei".equals(theme.getFontBase().getName()) : "fontBase name mismatch";
@@ -258,7 +258,7 @@ public class ElementLightTheme implements Theme {
         assert theme.getFontBase().getStyle() == Font.PLAIN : "fontBase style should be PLAIN";
 
         assert "Microsoft YaHei".equals(theme.getFontLarge().getName()) : "fontLarge name mismatch";
-        assert theme.getFontLarge().getSize() == 16 : "fontLarge size should be 16";
+        assert theme.getFontLarge().getSize() == 17 : "fontLarge size should be 17";
         assert theme.getFontLarge().getStyle() == Font.PLAIN : "fontLarge style should be PLAIN";
 
         // 扩展方法 — 命中

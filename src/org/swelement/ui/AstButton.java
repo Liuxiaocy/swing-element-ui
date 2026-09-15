@@ -73,11 +73,11 @@ public class AstButton extends AstInteractiveComponent {
     public static final int ICON_LEFT = 0, /** 图标在文字右侧。 */ ICON_RIGHT = 1;
 
     /** 各尺寸对应的字体大小（磅）。 */
-    private static final float[] SIZE_FONT = {16f, 14f, 12f};
+    private static final float[] SIZE_FONT = {17f, 14f, 13f};
     /** 各尺寸对应的垂直内边距（像素）。 */
-    private static final int[] SIZE_VPAD = {12, 9, 6};
+    private static final int[] SIZE_VPAD = {14, 10, 8};
     /** 各尺寸对应的水平内边距（像素）。 */
-    private static final int[] SIZE_HPAD = {24, 20, 12};
+    private static final int[] SIZE_HPAD = {24, 20, 14};
     /** 各尺寸对应的图标与文字间距（像素）。 */
     private static final int[] SIZE_ICON_GAP = {10, 8, 6};
 
