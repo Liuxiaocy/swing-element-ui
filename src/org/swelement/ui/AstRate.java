@@ -162,7 +162,8 @@ public class AstRate extends AstInteractiveComponent {
     }
 
     // --- 尺寸档位 ---
-    public static final int SIZE_LARGE = 0, SIZE_DEFAULT = 1, SIZE_SMALL = 2;    private static final int[] TIER_STAR = {30, 24, 18};
+    public static final int SIZE_LARGE = 0, SIZE_DEFAULT = 1, SIZE_SMALL = 2;
+    private static final int[] TIER_STAR = {30, 24, 18};
 
     /**
      * 设置尺寸档位（对齐 Element UI）：星星大小分别为 30/24/18 像素。

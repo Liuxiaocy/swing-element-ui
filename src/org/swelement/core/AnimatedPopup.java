@@ -264,8 +264,9 @@ public class AnimatedPopup extends JComponent {
      * 快照期鼠标事件转发：PRESSED/RELEASED/CLICKED（与正常派发序列一致——同目标
      * press/release 后系统会合成 CLICKED，三个都转发才对齐语义且不会双触发）+
      * ENTERED/EXITED/MOVED/DRAGGED（快照期 hover 反馈：菜单项高亮、滑块跟手等）；
-     * 落在阴影壳上（content 区域之外）的按下类事件不转发；EXITED 落在 content 外时
-     * 向最近一次透传目标补发，避免 hover 高亮粘滞在最后一个菜单项上。
+     * 落在阴影壳上（content 区域之外）的按下类事件不转发；EXITED 落在 content 外、
+     * 或 MOVED/DRAGGED 切到新目标时，向旧目标补发合成 EXITED，
+     * 避免 hover 高亮粘滞在最后一个菜单项上。
      */
     private void forwardSnapshotMouse(MouseEvent e) {
         int id = e.getID();
@@ -288,6 +289,13 @@ public class AnimatedPopup extends JComponent {
         if (target == null) return;
         if (id == MouseEvent.MOUSE_ENTERED || id == MouseEvent.MOUSE_MOVED
                 || id == MouseEvent.MOUSE_DRAGGED) {
+            // 指针移到新目标：给旧目标补一个合成 EXITED，复位其 hover 态
+            if (lastSnapshotHoverTarget != null && lastSnapshotHoverTarget != target) {
+                MouseEvent exit = new MouseEvent(this, MouseEvent.MOUSE_EXITED, e.getWhen(),
+                        e.getModifiers(), e.getX(), e.getY(), e.getClickCount(), e.isPopupTrigger());
+                lastSnapshotHoverTarget.dispatchEvent(
+                        SwingUtilities.convertMouseEvent(this, exit, lastSnapshotHoverTarget));
+            }
             lastSnapshotHoverTarget = target;
         } else if (id == MouseEvent.MOUSE_EXITED) {
             lastSnapshotHoverTarget = null;
