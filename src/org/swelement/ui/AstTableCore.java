@@ -792,16 +792,25 @@ class AstTableCore extends JComponent {
         }
 
         /**
-         * 选择守卫（键盘导航）：展开详情行不可选。按导航方向跳过——目标行在当前
-         * 锚点/前导上方时向上找最近数据行，否则向下找（UP/DOWN 均正确）。
+         * 选择守卫（键盘导航）：展开详情行不可选。按导航方向跳过——<b>方向以 lead 为准</b>
+         * （JDK 的扩展动作以 {@code lead ± 1} 计算目标行，见 {@link GuardedSelectionModel}
+         * 的 lead 语义）：目标行在前导上方则向上找最近数据行，下方则向下找；目标行与前导
+         * 同一行（理论不可达，防御）时按锚点判定。
+         *
+         * <p>修复前按 anchor 判方向：上行收缩时 anchor 恒在区间起点（如 0），
+         * {@code anchor <= rowIndex} 判成「向下」→ 永远 nextDataRow 回到展开行下方同一行，
+         * Shift+Up 在展开行处永久卡死（H1）。</p>
+         *
          * 鼠标按下在展开行已被 processMouseEvent 吞掉，不经此路。
          */
         @Override public void changeSelection(int rowIndex, int columnIndex, boolean toggle, boolean extend) {
             if (isExpandedDetailViewRow(rowIndex)) {
-                int anchor = getSelectionModel().getAnchorSelectionIndex();
-                int from = (anchor >= 0 && anchor <= rowIndex) ? anchor
-                    : getSelectionModel().getLeadSelectionIndex();
-                int target = (from > rowIndex) ? prevDataRow(rowIndex) : nextDataRow(rowIndex);
+                ListSelectionModel sm = getSelectionModel();
+                int lead = sm.getLeadSelectionIndex();
+                int target;
+                if (rowIndex < lead) target = prevDataRow(rowIndex);
+                else if (rowIndex > lead) target = nextDataRow(rowIndex);
+                else target = (rowIndex >= sm.getAnchorSelectionIndex()) ? nextDataRow(rowIndex) : prevDataRow(rowIndex);
                 if (target >= 0) super.changeSelection(target, columnIndex, toggle, extend);
                 return;
             }
@@ -859,11 +868,15 @@ class AstTableCore extends JComponent {
         }
 
         /** 守卫选择模型：任何区间选择拆掉展开详情行（区间两端/中间均不落选）。
-         *  拆段后把 anchor 恢复为区间原起点——JDK 8 JTable 的 Shift 扩展走
-         *  {@code setSelectionInterval(anchor, lead)}（替换式区间），anchor 若被拆段
-         *  挪到最后一个数据段末尾，后续 Shift 扩展会以错误基点重选。
-         *  （lead 停在最后数据段末尾：不指向不可选行；{@code setLeadSelectionIndex}
-         *  会按 anchor..lead 重铺选择把展开行选回去，禁用。） */
+         *  拆段后把 anchor 恢复为区间原起点、把 lead 落到区间终点对应的数据行——
+         *  JDK 8 JTable 的 Shift 扩展走 {@code setSelectionInterval(anchor, lead)}（替换式区间），
+         *  且扩展动作以 {@code lead ± 1} 计算下一步目标行（BasicTableUI.Actions）：
+         *  anchor 若被拆段挪到最后一个数据段末尾，后续 Shift 扩展会以错误基点重选；
+         *  lead 若停在「最后派发的数据段末尾」，上行收缩/上行扩展时 lead 不再随扩展端移动，
+         *  下一步目标行恒为同一行 → Shift+Up 在展开行处卡死（H1）。
+         *  lead 一律落可选数据行：不指向不可选行，绘制焦点框不落在展开详情行上。
+         *  （{@code setLeadSelectionIndex} 会按 anchor..lead 重铺选择把展开行选回去，禁用；
+         *  {@code moveLeadSelectionIndex} 只移动 lead/anchor、不动选中集合，用它。） */
         class GuardedSelectionModel extends DefaultListSelectionModel {
             @Override public void setSelectionInterval(int index0, int index1) {
                 splitRuns(index0, index1, true);
@@ -890,7 +903,11 @@ class AstTableCore extends JComponent {
                         if (!data && run >= 0) { dispatch(set, first, i + 1, run); first = false; any = true; run = -1; }
                     }
                 }
-                if (any) super.setAnchorSelectionIndex(i0);   // anchor = 区间原起点
+                if (any) {
+                    super.setAnchorSelectionIndex(i0);                          // anchor = 区间原起点
+                    int lead = leadOnDataRow(i0, i1);                           // lead = 区间终点侧最近数据行
+                    if (lead >= 0 && lead != getLeadSelectionIndex()) super.moveLeadSelectionIndex(lead);
+                }
             }
 
             private void dispatch(boolean set, boolean first, int a, int b) {
@@ -900,6 +917,16 @@ class AstTableCore extends JComponent {
 
             private boolean selectable(int viewRow) {
                 return viewRow >= 0 && viewRow < getRowCount() && !isExpandedDetailViewRow(viewRow);
+            }
+
+            /**
+             * 区间终点 i1 侧的最近数据行（lead 落点）：i1 为数据行即自身；为展开详情行时
+             * 沿区间方向回退一个数据行——上行区间（i0 &gt; i1，终点在下）向下找、
+             * 下行区间（i0 ≤ i1，终点在上）向上找；无数据行返回 -1。
+             */
+            private int leadOnDataRow(int i0, int i1) {
+                if (selectable(i1)) return i1;
+                return (i0 > i1) ? nextDataRow(i1) : prevDataRow(i1);
             }
         }
 
@@ -1340,6 +1367,61 @@ class AstTableCore extends JComponent {
         press(t2, 4, 16, 1, 0);   // 收起
         assert t2.getRowCount() == 3 : "指示点击收起";
 
+        // --- Shift 扩展/收缩跨展开详情行（H1 终审修复回归；4 数据行 + raw1 展开 → 详情行在桥行 2）---
+        // 失败现场（修复前）：内核把 lead 钉在「最后一个数据段末尾」且 changeSelection 按 anchor
+        // 判方向，JTable 的 selectPreviousRowExtendSelection 用 lead-1 定位，故 Shift+Up 收缩
+        // 永远撞回同一行（[0,1,3,4] → [0,1,3] 后卡死）。
+        AstTableModel m4 = m4();
+        final AstTableCore core4 = new AstTableCore(m4);
+        CoreTable t4 = core4.table;
+        core4.refresh();
+        t4.setSize(500, 5 * 32);
+        t4.doLayout();
+        core4.setRowExpandText(new Function<Integer, String>() {
+            public String apply(Integer r) { return "D" + r; }
+        });
+        m4.toggleExpanded(1);
+        core4.refresh();
+        assert t4.getRowCount() == 5 && core4.bridge.isExpandedRow(2)
+            : "4 数据行 + raw1 展开：详情行在桥行 2, got rows=" + t4.getRowCount();
+        core4.setSelectionMode(AstTableModel.SelectionMode.MULTIPLE);
+        core4.setSelectedRow(0);
+        key(t4, "shift DOWN", "selectNextRowExtendSelection");
+        key(t4, "shift DOWN", "selectNextRowExtendSelection");
+        key(t4, "shift DOWN", "selectNextRowExtendSelection");
+        assert Arrays.equals(core4.getSelectedRows(), new int[]{0, 1, 3, 4})
+            : "Shift+Down ×3 跨展开行到 {0,1,3,4}, got " + Arrays.toString(core4.getSelectedRows());
+        key(t4, "shift UP", "selectPreviousRowExtendSelection");
+        assert Arrays.equals(core4.getSelectedRows(), new int[]{0, 1, 3})
+            : "Shift+Up 收缩到 {0,1,3}, got " + Arrays.toString(core4.getSelectedRows());
+        key(t4, "shift UP", "selectPreviousRowExtendSelection");
+        assert Arrays.equals(core4.getSelectedRows(), new int[]{0, 1})
+            : "Shift+Up 继续收缩跨展开行到 {0,1}（不得卡死）, got " + Arrays.toString(core4.getSelectedRows());
+        key(t4, "shift UP", "selectPreviousRowExtendSelection");
+        assert Arrays.equals(core4.getSelectedRows(), new int[]{0})
+            : "Shift+Up 收缩到 {0}, got " + Arrays.toString(core4.getSelectedRows());
+        key(t4, "shift UP", "selectPreviousRowExtendSelection");
+        assert Arrays.equals(core4.getSelectedRows(), new int[]{0}) : "Shift+Up 顶部钳制不动";
+        // 从下方上行扩展跨展开行（lead 须随扩展端上移，否则每步都重算回同一区间）
+        core4.clearSelection();
+        core4.setSelectedRow(4);
+        assert Arrays.equals(core4.getSelectedRows(), new int[]{4})
+            : "选中桥行 4, got " + Arrays.toString(core4.getSelectedRows());
+        key(t4, "shift UP", "selectPreviousRowExtendSelection");
+        assert Arrays.equals(core4.getSelectedRows(), new int[]{3, 4})
+            : "Shift+Up 上行扩展到 {3,4}, got " + Arrays.toString(core4.getSelectedRows());
+        key(t4, "shift UP", "selectPreviousRowExtendSelection");
+        assert Arrays.equals(core4.getSelectedRows(), new int[]{1, 3, 4})
+            : "Shift+Up 跨展开行扩展到 {1,3,4}, got " + Arrays.toString(core4.getSelectedRows());
+        key(t4, "shift UP", "selectPreviousRowExtendSelection");
+        assert Arrays.equals(core4.getSelectedRows(), new int[]{0, 1, 3, 4})
+            : "Shift+Up 扩展到 {0,1,3,4}, got " + Arrays.toString(core4.getSelectedRows());
+        key(t4, "shift UP", "selectPreviousRowExtendSelection");
+        assert Arrays.equals(core4.getSelectedRows(), new int[]{0, 1, 3, 4}) : "Shift+Up 顶部钳制不越界";
+        // 展开行仍不可选（新 lead 语义下不变量保持）
+        assert !core4.isRowSelected(2) : "展开详情行仍不可选";
+        core4.clearSelection();
+
         // --- 过滤：可见行数 + RowFilter 语义（列包含、多列 AND、展开行跟随）---
         press(t2, 4, 16, 1, 0);   // 重新展开桥行 0（张三 28）
         assert t2.getRowCount() == 4;
@@ -1494,6 +1576,17 @@ class AstTableCore extends JComponent {
         m.addRow("张三", 28, "北京");
         m.addRow("李四", 34, "上海");
         m.addRow("王五", 22, "深圳");
+        return m;
+    }
+
+    /** 4 行测试模型（H1 键盘导航回归用：展开 raw1 后详情行落在桥行 2，两侧都有数据行）。 */
+    private static AstTableModel m4() {
+        AstTableModel m = new AstTableModel(Arrays.asList(
+            new AstTableColumn("A", 200), new AstTableColumn("B", 200)));
+        m.addRow("r0", 10);
+        m.addRow("r1", 11);
+        m.addRow("r2", 12);
+        m.addRow("r3", 13);
         return m;
     }
 
