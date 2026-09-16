@@ -61,6 +61,88 @@ public class DocScreenshotGen {
     }
 
     /**
+     * 字号统一修复批（font-scale 审查）：受影响组件的目检截图集。
+     * <p>light 集与 mac 集共用，三主题下各出一份：Input 三档（mac 下三档高度统一 28，
+     * 16pt 正文不得被内边距裁切）、Menu 主项/子项层次、Pagination 文字块字体、
+     * Message 徽章字形、InputNumber 步进符号、Carousel 幻灯片大标题。</p>
+     */
+    static void fontFixSet() {
+        // AstInput 三档：mac 密度分支下三档高度统一 28，文字须完整（可见区不得小于墨迹）
+        AstInput iL = wideInput(new AstInput("大号输入框"), 200); iL.setSize(AstInput.SIZE_LARGE);
+        AstInput iD = wideInput(new AstInput("默认输入框"), 200);
+        AstInput iS = wideInput(new AstInput("小号输入框"), 200); iS.setSize(AstInput.SIZE_SMALL);
+        render("input-tiers.png", iL, iD, iS);
+
+        // AstMenu 竖向 + 内联手风琴展开：主项 base 16pt、内联子项 small 14pt（层次目检；
+        // 改前主项走 LAF Label.font 12pt，比 14pt 子项还小）
+        AstMenu vmenu = new AstMenu();
+        vmenu.setMode(AstMenu.MODE_VERTICAL);
+        vmenu.addMenuItem("首页", () -> {});
+        vmenu.addSubMenu("文档中心", new String[]{"快速入门", "开发者指南", "API 手册"},
+                new Runnable[]{null, null, null});
+        vmenu.setActive(1, 0);
+        vmenu.toggleExpanded(1);
+        setAnim(vmenu, "expand_1", 1f);   // 展开通道初值 0，不置 1 会渲染成收起态（定时器随即收尾）
+        renderPanel("menu-sub.png", vmenu);
+
+        // AstInputNumber：步进按钮 +/− 为规则 C 符号字形（固定 16pt，不随档位走 large 18pt）
+        AstInputNumber num = new AstInputNumber(0, 10, 1, 3);
+        num.setPreferredSize(new Dimension(160, 32));
+        render("inputnumber-default.png", num);
+
+        // AstMessage Toast 卡片：徽章 √/!/× 为规则 C 符号字形（固定 14pt，24px 圆内）
+        render("message-success.png", toastCard(AstMessage.MessageType.SUCCESS, "保存成功！"));
+        render("message-error.png", toastCard(AstMessage.MessageType.ERROR, "网络连接失败，请重试"));
+
+        // AstCarousel：幻灯片大标题为显示级（large 档 × 1.4，见 AstCarousel.slideTitleFont）
+        renderPanel("carousel-default.png", carousel());
+    }
+
+    /**
+     * AstMessage 的 Toast 卡片：包内可见内部类，反射构造 + 淡入通道置 1（通道初值 0，
+     * 不驱动直接渲染会得到全透明图）。与 {@link #setAnim} 同属截图夹具的反射入口。
+     */
+    static JComponent toastCard(AstMessage.MessageType type, String text) {
+        try {
+            Class<?> k = Class.forName("org.swelement.ui.AstMessage$ToastCard");
+            java.lang.reflect.Constructor<?> ctor =
+                    k.getDeclaredConstructor(AstMessage.MessageType.class, String.class);
+            ctor.setAccessible(true);
+            JComponent card = (JComponent) ctor.newInstance(type, text);
+            java.lang.reflect.Method setIn = k.getDeclaredMethod("setInProgress", float.class);
+            setIn.setAccessible(true);
+            setIn.invoke(card, 1f);
+            return card;
+        } catch (Exception e) {
+            throw new RuntimeException("构造 AstMessage ToastCard 失败", e);
+        }
+    }
+
+    /** AstCarousel 截图夹具：三张幻灯片，标题用 {@link AstCarousel#slideTitleFont()}（显示级）。 */
+    static AstCarousel carousel() {
+        final Color[] cs = {new Color(0x409EFF), new Color(0x67C23A), new Color(0xE6A23C)};
+        final String[] names = {"第一张：蓝色幻灯片", "第二张：绿色幻灯片", "第三张：橙色幻灯片"};
+        java.util.List<AstCarousel.SlidePainter> slides = new java.util.ArrayList<AstCarousel.SlidePainter>();
+        for (int i = 0; i < 3; i++) {
+            final Color c = cs[i];
+            final String name = names[i];
+            slides.add((g, w, h) -> {
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                g.setColor(c);
+                g.fillRect(0, 0, w, h);
+                g.setColor(Color.WHITE);
+                g.setFont(AstCarousel.slideTitleFont());
+                FontMetrics fm = g.getFontMetrics();
+                g.drawString(name, (w - fm.stringWidth(name)) / 2, (h - fm.getHeight()) / 2 + fm.getAscent());
+            });
+        }
+        AstCarousel car = new AstCarousel(slides);
+        car.setPreferredSize(new Dimension(520, 220));
+        return car;
+    }
+
+    /**
      * AstTable 2.0 特性补齐截图集（T4）：冻结列 + 多级表头。
      * 配合 {@code --theme <name> --dir <path>} 分别出 light / element-mac / element-mac-dark。
      */
@@ -259,6 +341,8 @@ public class DocScreenshotGen {
             tblEmpty.getHeaderHeight() + Math.max(3 * tblEmpty.getRowHeight(),
                 tblEmpty.getEmptyComponent().getPreferredSize().height)));
         renderPanel("table-empty.png", tblEmpty);
+
+        fontFixSet();
     }
 
     /** 默认全量组件集（与旧版行为一致）。 */
@@ -308,7 +392,9 @@ public class DocScreenshotGen {
         menu.addMenuItem("关于", () -> {});
         menu.setActive(0);
         render("menu-default.png", menu);
-        menu.setSize(menu.getPreferredSize()); render("menu-sub.png", menu);
+        menu.setSize(menu.getPreferredSize());
+        render("menu-default.png", menu);
+        // menu-sub.png（竖向内联手风琴：主项 base / 子项 small）由 fontFixSet() 统一出图
 
         // AstPagination
         render("pagination-default.png", new AstPagination(100, 10, 1));
@@ -386,6 +472,8 @@ public class DocScreenshotGen {
                 AstNotification.preview(AstNotification.NotificationType.SUCCESS, "成功", "数据已保存"));
         renderPanel("notification-position.png",
                 AstNotification.preview(AstNotification.NotificationType.WARNING, "警告", "表单存在未填写项"));
+
+        fontFixSet();
     }
 
     /** 多个组件横向排列渲染。 */

@@ -169,21 +169,21 @@ public class AstP2P3Demo {
         List<AstCarousel.SlidePainter> slides = new ArrayList<AstCarousel.SlidePainter>();
         slides.add((g, w, h) -> {
             g.setColor(new Color(0x40, 0x9E, 0xFF)); g.fillRect(0, 0, w, h);
-            g.setColor(Color.WHITE); g.setFont(ThemeManager.getCurrent().getFontLarge().deriveFont(Font.BOLD));
+            g.setColor(Color.WHITE); g.setFont(AstCarousel.slideTitleFont());   // 幻灯片大标题：large 档 × 1.4（显示级）
             FontMetrics fm = g.getFontMetrics();
             String s = "第一张：蓝色幻灯片";
             g.drawString(s, (w - fm.stringWidth(s)) / 2, (h - fm.getHeight()) / 2 + fm.getAscent());
         });
         slides.add((g, w, h) -> {
             g.setColor(new Color(0x67, 0xC2, 0x3A)); g.fillRect(0, 0, w, h);
-            g.setColor(Color.WHITE); g.setFont(ThemeManager.getCurrent().getFontLarge().deriveFont(Font.BOLD));
+            g.setColor(Color.WHITE); g.setFont(AstCarousel.slideTitleFont());   // 幻灯片大标题：large 档 × 1.4（显示级）
             FontMetrics fm = g.getFontMetrics();
             String s = "第二张：绿色幻灯片";
             g.drawString(s, (w - fm.stringWidth(s)) / 2, (h - fm.getHeight()) / 2 + fm.getAscent());
         });
         slides.add((g, w, h) -> {
             g.setColor(new Color(0xE6, 0xA2, 0x3C)); g.fillRect(0, 0, w, h);
-            g.setColor(Color.WHITE); g.setFont(ThemeManager.getCurrent().getFontLarge().deriveFont(Font.BOLD));
+            g.setColor(Color.WHITE); g.setFont(AstCarousel.slideTitleFont());   // 幻灯片大标题：large 档 × 1.4（显示级）
             FontMetrics fm = g.getFontMetrics();
             String s = "第三张：橙色幻灯片";
             g.drawString(s, (w - fm.stringWidth(s)) / 2, (h - fm.getHeight()) / 2 + fm.getAscent());

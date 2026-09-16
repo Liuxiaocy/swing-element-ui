@@ -23,7 +23,7 @@ import java.util.List;
  *     g.setColor(ThemeManager.getCurrent().getPrimary());
  *     g.fillRect(0, 0, w, h);
  *     g.setColor(Color.WHITE);
- *     g.setFont(ThemeManager.getCurrent().getFontLarge().deriveFont(Font.BOLD));
+ *     g.setFont(AstCarousel.slideTitleFont());   // 幻灯片大标题：large 档 × 1.4（显示级）
  *     FontMetrics fm = g.getFontMetrics();
  *     String s = "第一张";
  *     g.drawString(s, (w - fm.stringWidth(s)) / 2, (h - fm.getHeight()) / 2 + fm.getAscent());
@@ -48,6 +48,21 @@ import java.util.List;
  * @see AstInteractiveComponent
  */
 public class AstCarousel extends AstInteractiveComponent {
+    /**
+     * 幻灯片大标题字体（BOLD，主题族）：文字级「显示档」= 主题 large 档 × 1.4。
+     * <p>幻灯片文案是整块画面的大标题，不属正文排版：原实现硬编码 {@code 28f}，按规则 A
+     * 收编到 large 档（18pt）后在 640×300 幻灯片上仅占 25% 宽、观感退化成小字说明
+     * （原 28pt 占 39%）；故按规则 B「以比例派生、不引入新固定字号」取 large 档的 1.4 倍
+     * （≈25pt，占宽 35%），随主题档位缩放。调用方在 {@link SlidePainter#paint} 里直接用本方法
+     * 即可与组件内建幻灯片（自检夹具）保持一致。</p>
+     *
+     * @return 幻灯片标题字体
+     */
+    public static Font slideTitleFont() {
+        Font large = ThemeManager.getCurrent().getFontLarge();
+        return large.deriveFont(Font.BOLD, large.getSize2D() * 1.4f);
+    }
+
     /**
      * 幻灯片绘制器接口。
      *
@@ -383,6 +398,27 @@ public class AstCarousel extends AstInteractiveComponent {
         assert sa > 120 : "SlidePainter 直接调用应绘制不透明 alpha=" + sa;
         int sred = (spx >> 16) & 0xFF;
         assert sred == ThemeManager.getCurrent().getPrimary().getRed() : "SlidePainter 应填 PRIMARY 红色分量=" + sred;
+
+        // ---- 幻灯片大标题档位（P4 审查项：28 → large 档后观感偏小，按下述语义有意调整）----
+        // 语义为「幻灯片大标题」（非正文），故取显示级：large 档 × 1.4，且随主题缩放、
+        // 不引入固定字号字面量（规则 B）。此处守住档位与画布实况（自检夹具用同一字体）。
+        float titleSize = slideTitleFont().getSize2D();
+        assert titleSize > theme().getFontBase().getSize2D()
+                : "幻灯片大标题应为显示级（> base 档）: " + titleSize;
+        assert Math.abs(titleSize - theme().getFontLarge().getSize2D() * 1.4f) < 0.05f
+                : "幻灯片大标题应由 large 档 × 1.4 派生: " + titleSize;
+        assert slideTitleFont().getStyle() == Font.BOLD : "幻灯片大标题应为粗体";
+        int titleInk = 0, titleTop = -1, titleBottom = -1;
+        for (int y = 0; y < slideImg.getHeight(); y++) {
+            boolean white = false;
+            for (int x = 0; x < slideImg.getWidth(); x++) {
+                int p = slideImg.getRGB(x, y);
+                if (((p >> 16) & 0xFF) > 200 && ((p >> 8) & 0xFF) > 200 && (p & 0xFF) > 200) { white = true; break; }
+            }
+            if (white) { if (titleTop < 0) titleTop = y; titleBottom = y; }
+        }
+        titleInk = titleTop < 0 ? 0 : titleBottom - titleTop + 1;
+        assert titleInk >= 20 : "幻灯片大标题墨迹高应达显示级（≥20px），got " + titleInk;
         assertKeyboardAccessible(this, "AstCarousel");
 
         // ---- 四主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：活动指示点（对绘制实际使用的色断言）----
@@ -423,7 +459,7 @@ public class AstCarousel extends AstInteractiveComponent {
                     g.setColor(c);
                     g.fillRect(0, 0, w, h);
                     g.setColor(Color.WHITE);
-                    g.setFont(ThemeManager.getCurrent().getFontLarge().deriveFont(Font.BOLD));
+                    g.setFont(slideTitleFont());   // 幻灯片大标题（显示级，见 slideTitleFont）
                     FontMetrics fm = g.getFontMetrics();
                     String s = "幻灯片 " + (idx + 1);
                     g.drawString(s, (w - fm.stringWidth(s)) / 2, (h - fm.getHeight()) / 2 + fm.getAscent());
