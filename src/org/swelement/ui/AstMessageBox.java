@@ -110,27 +110,34 @@ public class AstMessageBox {
 
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
-            // WCAG 1.4.11 豁免：48px 实心类型色圆为「实心语义色小徽章」家族（AstBadge/AstTag 同族例外）；
-            // 类型信息由圆内 glyph（文字态，fg/bg 已有 4.5 断言）与对话框正文文字承载，
-            // 圆形边界非理解内容的必需图形。
-            Color bg = colorFor(type);
-            Color fg = pickTextColorForBg(bg);
-            assertContrast(fg, bg, "AstMessageBox icon "+type);
             int cx = getWidth() / 2;
             int topY = (getHeight() - 48) / 2;
-            Ellipse2D circ = new Ellipse2D.Float(cx - 24, topY, 48, 48);
-            g2.setColor(bg); g2.fill(circ);
-            g2.setColor(new Color(255, 255, 255, 60));
-            g2.setStroke(new BasicStroke(1f));
-            g2.draw(circ);
-            String glyph = glyphFor(type);
-            Font f = getFont().deriveFont(Font.BOLD, 28f);
-            g2.setFont(f);
-            FontMetrics fm = g2.getFontMetrics();
-            int baseY = topY + (48 - fm.getHeight()) / 2 + fm.getAscent();
-            int textX = cx - fm.stringWidth(glyph) / 2;
-            g2.setColor(fg);
-            g2.drawString(glyph, textX, baseY);
+            // WCAG 1.4.11 豁免：类型图标为实心语义色徽章家族（AstBadge/AstTag 同族例外），
+            // 类型信息由对话框正文文字承载；圆内白色符号为矢量图形非文字。
+            // INFO/SUCCESS/WARNING/ERROR：AstIcon 矢量整绘（实心类型色圆底/三角 + 白色符号），
+            // 替代原「48px 实心圆 + i/√/!/× drawString 字形」；48px 下圆底可视直径 ≈45px(0.94s)，
+            // WARNING 为实心三角（Element WarningFilled 同构）。
+            if (type == MessageBoxType.QUESTION) {
+                // QUESTION：保留实心类型色圆底（Element QuestionFilled 视觉），
+                // 白色问号用 AstIcon.Type.QUESTION（细圆环 + ?）叠绘于圆心。
+                Color bg = colorFor(type);
+                Color fg = pickTextColorForBg(bg);
+                assertContrast(fg, bg, "AstMessageBox icon "+type);
+                Ellipse2D circ = new Ellipse2D.Float(cx - 24, topY, 48, 48);
+                g2.setColor(bg); g2.fill(circ);
+                g2.setColor(new Color(255, 255, 255, 60));
+                g2.setStroke(new BasicStroke(1f));
+                g2.draw(circ);
+                Graphics2D qg = (Graphics2D) g2.create();
+                qg.translate(cx - 14, topY + 10);
+                AstIcon.paintIcon(qg, AstIcon.Type.QUESTION, fg, 28, 0f);
+                qg.dispose();
+            } else {
+                Graphics2D ig = (Graphics2D) g2.create();
+                ig.translate(cx - 24, topY);
+                AstIcon.paintIcon(ig, typeIcon(type), colorFor(type), 48, 0f);
+                ig.dispose();
+            }
             g2.dispose();
         }
 
@@ -143,15 +150,21 @@ public class AstMessageBox {
             }
             return theme().getPrimary();
         }
-        static String glyphFor(MessageBoxType t) {
+        /**
+         * 对话框类型 → AstIcon 矢量图标（替代原 i/√/!/×/? 字符串字形）。
+         *
+         * @param t 对话框类型
+         * @return 对应的 {@link AstIcon.Type}
+         */
+        static AstIcon.Type typeIcon(MessageBoxType t) {
             switch (t) {
-                case INFO: return "i";
-                case SUCCESS: return "√";
-                case WARNING: return "!";
-                case ERROR: return "×";
-                case QUESTION: return "?";
+                case INFO: return AstIcon.Type.INFO;
+                case SUCCESS: return AstIcon.Type.SUCCESS;
+                case WARNING: return AstIcon.Type.WARNING;
+                case ERROR: return AstIcon.Type.ERROR;
+                case QUESTION: return AstIcon.Type.QUESTION;
             }
-            return "i";
+            return AstIcon.Type.INFO;
         }
 
         @Override protected void selfCheck() { }
