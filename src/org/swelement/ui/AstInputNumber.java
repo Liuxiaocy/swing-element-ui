@@ -325,8 +325,8 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
             // 符号
             g2.setColor(isEnabled() ? theme().getTextPrimary() : theme().getTextPlaceholder());
             if (isEnabled()) assertContrast(theme().getTextPrimary(), bg, "AstInputNumber btn");
-            // 步进按钮的 +/− 字形，属规则 C「图标/符号字形」：尺寸保持原固定值 16pt 不改
-            // （随档位走 large 18pt 会顶到按钮上下边缘，且非文字排版口径）
+            // 步进按钮的 +/− 字形，属规则 C「图标/符号字形」：尺寸不改，保持原固定值 16pt
+            // （按钮内符号的标尺，非文字排版口径，不随档位走 large 18pt）
             g2.setFont(theme().getFontBase().deriveFont(Font.BOLD, 16f));
             FontMetrics fm = g2.getFontMetrics();
             String sym = plus ? "+" : "−";

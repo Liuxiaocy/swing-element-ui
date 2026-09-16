@@ -332,8 +332,8 @@ public class AstMessage {
             Ellipse2D circ = new Ellipse2D.Float(iconX, iconY, 24, 24);
             g2.setColor(iconBg); g2.fill(circ);
             String glyph = glyphFor(type);
-            // 符号字形（√ / ! / ×）绘制于 24px 圆内，属规则 C「图标/符号字形」：尺寸保持
-            // 原固定值 14pt 不改（升到 base 档 16pt 会顶破圆环，且非文字排版口径）
+            // 符号字形（√ / ! / ×）绘制于 24px 圆内，属规则 C「图标/符号字形」：尺寸不改，
+            // 保持原固定值 14pt（徽章图形的标尺，非文字排版口径，不随正文三档缩放）
             Font f = theme().getFontBase().deriveFont(Font.BOLD, 14f);
             g2.setFont(f);
             FontMetrics fm = g2.getFontMetrics(f);
