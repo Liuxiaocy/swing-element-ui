@@ -26,7 +26,7 @@ import java.util.function.Consumer;
  *
  * <h3>设计要点：</h3>
  * <ul>
- *   <li>顶部标题栏：左 ‹ / 右 › 切换月份，中间显示 "YYYY 年 MM 月"</li>
+ *   <li>顶部标题栏：左 ‹ / 右 › 切换月份（AstIcon CHEVRON 矢量箭头），中间显示 "YYYY 年 MM 月"</li>
  *   <li>星期表头：日 一 二 三 四 五 六，TEXT_REGULAR 13px</li>
  *   <li>日期网格：6 行 × 7 列，每格 36×36，当日 PRIMARY 填充白字，选中 INFO 边框，
  *       非本月 TEXT_PLACEHOLDER，本月 TEXT_MAIN，hover FILL_BASE</li>
@@ -346,11 +346,11 @@ public class AstCalendar extends AstInteractiveComponent {
         assertContrast(theme().getTextPrimary(), getBackground0(), "AstCalendar title");
         int titleX = (w - fm.stringWidth(title)) / 2;
         g2.drawString(title, titleX, 26);
-        // 翻年/翻月按钮：‹‹  ‹      ›  ››
-        drawNavButton(g2, NB_X, NB_Y, "‹‹", hoverCell == NAV_PREV_YEAR);
-        drawNavButton(g2, NB_X + 28, NB_Y, "‹", hoverCell == NAV_PREV_MONTH);
-        drawNavButton(g2, w - NB_X - 28 - NB_W, NB_Y, "›", hoverCell == NAV_NEXT_MONTH);
-        drawNavButton(g2, w - NB_X - NB_W, NB_Y, "››", hoverCell == NAV_NEXT_YEAR);
+        // 翻年/翻月按钮：‹‹  ‹      ›  ››（AstIcon 双 V/单 V 细箭头）
+        drawNavButton(g2, NB_X, NB_Y, AstIcon.Type.DOUBLE_CHEVRON_LEFT, hoverCell == NAV_PREV_YEAR);
+        drawNavButton(g2, NB_X + 28, NB_Y, AstIcon.Type.CHEVRON_LEFT, hoverCell == NAV_PREV_MONTH);
+        drawNavButton(g2, w - NB_X - 28 - NB_W, NB_Y, AstIcon.Type.CHEVRON_RIGHT, hoverCell == NAV_NEXT_MONTH);
+        drawNavButton(g2, w - NB_X - NB_W, NB_Y, AstIcon.Type.DOUBLE_CHEVRON_RIGHT, hoverCell == NAV_NEXT_YEAR);
         // 星期表头
         int ox = 8, oy = HEADER_H + 8;
         g2.setFont(theme().getFontSmall());
@@ -434,24 +434,29 @@ public class AstCalendar extends AstInteractiveComponent {
      */
     private Color getBackground0() { return theme().getFillBlank(); }
 
+    /** 导航按钮内 AstIcon 箭头尺寸（px）：居中于 24px 按钮内。 */
+    private static final int NAV_ICON = 14;
+
     /**
-     * 绘制导航按钮。
+     * 绘制导航按钮：hover 时圆角底高亮 + AstIcon 细 V 形箭头
+     * （CHEVRON_LEFT/RIGHT、DOUBLE_CHEVRON_LEFT/RIGHT，替代原 ‹/›/‹‹/›› 字符串字形）。
      *
      * @param g2    图形上下文
      * @param x     按钮 x 坐标
      * @param y     按钮 y 坐标
-     * @param s     按钮文字（如 "‹"、"›"、"‹‹"、"››"）
+     * @param icon  箭头图标类型
      * @param hover 是否处于悬停状态
      */
-    private void drawNavButton(Graphics2D g2, int x, int y, String s, boolean hover) {
+    private void drawNavButton(Graphics2D g2, int x, int y, AstIcon.Type icon, boolean hover) {
         RoundRectangle2D r = new RoundRectangle2D.Float(x, y, 24, 24, 6, 6);
         g2.setColor(hover ? theme().getFillBase() : new Color(0, 0, 0, 0));
         if (hover) g2.fill(r);
         g2.setColor(theme().getTextRegular());
         assertContrast(theme().getTextRegular(), getBackground0(), "AstCalendar nav");
-        g2.setFont(theme().getFontLarge().deriveFont(Font.BOLD));
-        FontMetrics fm = g2.getFontMetrics();
-        g2.drawString(s, x + (24 - fm.stringWidth(s)) / 2, y + (24 - fm.getHeight()) / 2 + fm.getAscent());
+        Graphics2D ig = (Graphics2D) g2.create();
+        ig.translate(x + (24 - NAV_ICON) / 2, y + (24 - NAV_ICON) / 2);
+        AstIcon.paintIcon(ig, icon, theme().getTextRegular(), NAV_ICON, 0f);
+        ig.dispose();
     }
 
     /**
