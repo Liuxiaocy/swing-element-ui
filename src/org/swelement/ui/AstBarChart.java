@@ -4,7 +4,6 @@ import org.swelement.chart.CategoryScale;
 import org.swelement.chart.ChartData;
 import org.swelement.chart.LinearScale;
 import org.swelement.chart.Series;
-import org.swelement.core.ElementTheme;
 
 import javax.swing.*;
 import java.awt.*;
@@ -68,8 +67,21 @@ public class AstBarChart extends AstChart {
             left = capFm.stringWidth(LinearScale.formatTick(ticks[ticks.length - 1], ticks[1] - ticks[0]))
                     + theme().getSpaceXs();
         }
+        // 横向：类目文字画在 plot.x − spaceXs − lw（右对齐），须预留最宽类目标签宽，
+        // 否则 CJK 两字标签起始 x 为负被裁剪（与纵向按值轴刻度估宽同一口径）
+        int catLeft = 0;
+        if (horizontal) {
+            ChartData d = getChartData();
+            if (d != null) {
+                for (String label : d.getCategories()) {
+                    catLeft = Math.max(catLeft, capFm.stringWidth(label));
+                }
+            }
+            catLeft += theme().getSpaceXs();
+        }
         int bottom = capFm.getHeight() + theme().getSpaceXs();
-        return new Point(horizontal ? 0 : left, horizontal ? capFm.getHeight() + theme().getSpaceXs() : bottom);
+        return new Point(horizontal ? catLeft : left,
+                horizontal ? capFm.getHeight() + theme().getSpaceXs() : bottom);
     }
 
     @Override
@@ -131,9 +143,11 @@ public class AstBarChart extends AstChart {
                         int h = Math.abs(yV - zeroY);
                         if (h > 0) {
                             recordingCategory = c;
-                            recordingSeries = getChartData().getSeries().indexOf(series.get(si));
+                            // 高亮与登记统一用绝对系列索引（存在隐藏系列时可见序会错位）
+                            int absSi = getChartData().getSeries().indexOf(series.get(si));
+                            recordingSeries = absSi;
                             Color color = seriesColorAt(series, si, c);
-                            Color fill = (hoverCategory == c && hoverSeries == si)
+                            Color fill = (hoverCategory == c && hoverSeries == absSi)
                                     ? theme().hoverSurface(color) : color;
                             paintBar(g2, new Rectangle(x, top, barW, h), fill, v > 0, false);
                         }
@@ -148,9 +162,9 @@ public class AstBarChart extends AstChart {
             int visibleCount = ps.size();
             for (int c = 0; c < n; c++) {
                 double bandPx = cs.bandExtent() * plot.height;
-                int barH = (int) Math.min(MAX_BAR_W, bandPx * BAR_BAND_RATIO / visibleCount);
                 double bandCenterPy = cs.bandCenter(c) * plot.height;
                 if (!stacked) {
+                    int barH = (int) Math.min(MAX_BAR_W, bandPx * BAR_BAND_RATIO / visibleCount);
                     int groupH = barH * visibleCount + GROUP_GAP * (visibleCount - 1);
                     int startY = (int) (plot.y + bandCenterPy - groupH / 2d);
                     for (int si = 0; si < ps.size(); si++) {
@@ -162,14 +176,18 @@ public class AstBarChart extends AstChart {
                         int w = Math.abs(xV - zeroX);
                         if (w > 0) {
                             recordingCategory = c;
-                            recordingSeries = getChartData().getSeries().indexOf(series.get(si));
+                            // 高亮与登记统一用绝对系列索引（存在隐藏系列时可见序会错位）
+                            int absSi = getChartData().getSeries().indexOf(series.get(si));
+                            recordingSeries = absSi;
                             Color color = seriesColorAt(series, si, c);
-                            Color fill = (hoverCategory == c && hoverSeries == si)
+                            Color fill = (hoverCategory == c && hoverSeries == absSi)
                                     ? theme().hoverSurface(color) : color;
                             paintBar(g2, new Rectangle(left, y, w, barH), fill, false, v > 0);
                         }
                     }
                 } else {
+                    // 堆叠厚度 = 带宽 × 0.6（不除以系列数——与纵向堆叠同口径）
+                    int barH = (int) Math.min(MAX_BAR_W, bandPx * BAR_BAND_RATIO);
                     double posRun = 0d, negRun = 0d;
                     for (int si = 0; si < ps.size(); si++) {
                         double v = valAt(ps.get(si), c);
@@ -411,9 +429,12 @@ public class AstBarChart extends AstChart {
             bar.hoverCategory = 0;
             bar.hoverSeries = 0;
             img = render(bar);
-            Color hi = ElementTheme.lighten(effectiveColorOf(bar, 0), 0.2f);
-            assert colorNear(img, hx, hy, effectiveColorOf(bar, 0)) || colorNear(img, hx, hy, hi)
-                    : "hover 态柱应为原色或提亮色";
+            // 高亮色取与绘制同一来源（theme().hoverSurface）；探针必须命中高亮色——
+            // 不保留原色命中分支（否则高亮路径完全失效时原色命中仍使断言空通过）
+            Color hi = theme().hoverSurface(effectiveColorOf(bar, 0));
+            assert !colorNear(img, hx, hy, effectiveColorOf(bar, 0))
+                    : "hover 态探针不应仍为原色";
+            assert colorNear(img, hx, hy, hi) : "hover 态柱应为 hoverSurface 提亮色";
             bar.hoverCategory = -1;
             bar.hoverSeries = -1;
 
