@@ -37,7 +37,7 @@ import java.util.List;
  * <ul>
  *   <li>容器：固定高度（默认 220），内部自绘所有 slides，通过 translateX 偏移当前可见区</li>
  *   <li>切换动画：Animator 300ms easeInOut，从当前 offset 滑到目标 offset</li>
- *   <li>左右箭头：hover 时显示半透明圆形按钮（‹/›），点击切换</li>
+ *   <li>左右箭头：hover 时显示半透明圆形按钮（AstIcon CHEVRON_LEFT/RIGHT 矢量箭头），点击切换</li>
  *   <li>指示点：底部居中，当前页 PRIMARY 长椭圆，其余 BORDER_BASE 圆点</li>
  *   <li>自动播放：3 秒间隔切换到下一张，循环；鼠标 hover 容器时暂停</li>
  *   <li>对比度：箭头/指示点断言；幻灯片内容由调用方在 SlidePainter 中保证对比度</li>
@@ -267,8 +267,8 @@ public class AstCarousel extends AstInteractiveComponent {
             int aw = 32, ah = 32;
             int ay = (h - ah) / 2;
             int a = Math.round(180 * arrowHover);
-            drawArrow(g2, 12, ay, aw, ah, "‹", a);
-            drawArrow(g2, w - aw - 12, ay, aw, ah, "›", a);
+            drawArrow(g2, 12, ay, aw, ah, true, a);
+            drawArrow(g2, w - aw - 12, ay, aw, ah, false, a);
         }
         // 指示点
         int dotR = 4;
@@ -300,27 +300,32 @@ public class AstCarousel extends AstInteractiveComponent {
     @Override
     protected boolean isToggleMode() { return false; }
 
+    /** 箭头图标尺寸（px）：居中于 32px 圆角按钮内。 */
+    private static final int ARROW_ICON = 20;
+
     /**
-     * 绘制导航箭头按钮。
+     * 绘制导航箭头按钮：半透明深色圆角底 + AstIcon 细 V 形箭头（CHEVRON_LEFT/RIGHT，
+     * 替代原 ‹/› 字符串字形；白色符号对深色底为图形冗余——点击区域与幻灯片切换语义
+     * 由键盘/滑动承载，豁免 1.4.11 文字对比度）。
      *
      * @param g2    图形上下文
      * @param x     按钮 x 坐标
      * @param y     按钮 y 坐标
      * @param w     按钮宽度
      * @param h     按钮高度
-     * @param s     箭头符号（"‹" 或 "›"）
+     * @param left  true 画左箭头（CHEVRON_LEFT），false 画右箭头（CHEVRON_RIGHT）
      * @param alpha 透明度（0-255）
      */
-    private void drawArrow(Graphics2D g2, int x, int y, int w, int h, String s, int alpha) {
+    private void drawArrow(Graphics2D g2, int x, int y, int w, int h, boolean left, int alpha) {
         Color bg = new Color(0x30, 0x31, 0x33, alpha);
         g2.setColor(bg);
         g2.fill(new RoundRectangle2D.Float(x, y, w, h, 16, 16));
-        g2.setColor(new Color(0xFF, 0xFF, 0xFF, alpha));
-        g2.setFont(theme().getFontBase().deriveFont(Font.BOLD, 20f));
-        FontMetrics fm = g2.getFontMetrics();
-        int tx = x + (w - fm.stringWidth(s)) / 2;
-        int ty = y + (h - fm.getHeight()) / 2 + fm.getAscent();
-        g2.drawString(s, tx, ty);
+        Graphics2D ig = (Graphics2D) g2.create();
+        ig.setComposite(java.awt.AlphaComposite.SrcOver.derive(alpha / 255f));
+        ig.translate(x + (w - ARROW_ICON) / 2, y + (h - ARROW_ICON) / 2);
+        AstIcon.paintIcon(ig, left ? AstIcon.Type.CHEVRON_LEFT : AstIcon.Type.CHEVRON_RIGHT,
+                Color.WHITE, ARROW_ICON, 0f);
+        ig.dispose();
     }
 
     /**
