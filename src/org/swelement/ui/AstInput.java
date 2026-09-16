@@ -75,7 +75,9 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     /** 大号尺寸档位常量。 */
     public static final int SIZE_LARGE = 0, /** 默认尺寸档位常量。 */ SIZE_DEFAULT = 1, /** 小号尺寸档位常量。 */ SIZE_SMALL = 2;
     private static final int[] TIER_HEIGHT = {40, 34, 30};
-    private static final float[] TIER_FONT = {14f, 13f, 13f};
+    private Font tierFont(int t) {
+        return t == SIZE_LARGE ? theme().getFontBase() : theme().getFontSmall();
+    }
     private static final int[] TIER_VPAD = {10, 8, 6};
     private static final int[] TIER_HPAD = {16, 12, 10};
     private static final int[] TIER_CLEAR = {18, 16, 14};
@@ -249,10 +251,10 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     }
 
     private void applyTier() {
-        field.setFont(theme().getFontBase().deriveFont(TIER_FONT[tier]));
+        field.setFont(tierFont(tier));
         field.setBorder(BorderFactory.createEmptyBorder(TIER_VPAD[tier], TIER_HPAD[tier], TIER_VPAD[tier], 8));
         clearBtn.setButtonSize(TIER_CLEAR[tier]);
-        if (counterLabel != null) counterLabel.setFont(theme().getFontBase().deriveFont(TIER_FONT[tier]));
+        if (counterLabel != null) counterLabel.setFont(tierFont(tier));
         if (west != null) relayoutWest();
         revalidate();
     }
@@ -511,7 +513,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
                 g2.fillRect(0, 0, getWidth(), getHeight());
             }
             g2.setColor(theme().getTextRegular());
-            g2.setFont(theme().getFontBase().deriveFont(13f));
+            g2.setFont(theme().getFontSmall());
             FontMetrics fm = g2.getFontMetrics();
             g2.drawString(value, 12, (getHeight() - fm.getHeight()) / 2f + fm.getAscent());
             g2.dispose();
@@ -528,7 +530,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         counterVisible = max > 0;
         if (counterVisible && counterLabel == null) {
             counterLabel = new JLabel();
-            counterLabel.setFont(theme().getFontBase().deriveFont(TIER_FONT[tier]));
+            counterLabel.setFont(tierFont(tier));
             counterLabel.setForeground(theme().getTextRegular());
         }
         if (counterLabel != null) counterLabel.setVisible(counterVisible);

@@ -535,7 +535,7 @@ public class AstNotification {
             g2.setColor(border); g2.setStroke(new BasicStroke(1f)); g2.draw(rect);
 
             // 标题字体先算出来：图标要与标题行垂直居中，标题文字紧随图标右侧
-            Font tf = theme().getFontBase().deriveFont(Font.BOLD, 15f);
+            Font tf = theme().getFontBase().deriveFont(Font.BOLD);
             FontMetrics tfm = g2.getFontMetrics(tf);
             int tx = PAD + ICON_SIZE + ICON_GAP;
             int ty = PAD + tfm.getAscent();
@@ -562,7 +562,7 @@ public class AstNotification {
             if (message != null && !message.isEmpty()) {
                 assertContrast(theme().getTextRegular(), fillBlank, "AstNotification message");
                 g2.setColor(new Color(theme().getTextRegular().getRed(), theme().getTextRegular().getGreen(), theme().getTextRegular().getBlue(), a));
-                Font mf = theme().getFontBase().deriveFont(13f);
+                Font mf = theme().getFontSmall();
                 g2.setFont(mf);
                 FontMetrics mfm = g2.getFontMetrics(mf);
                 int my = ty + 8 + mfm.getAscent();

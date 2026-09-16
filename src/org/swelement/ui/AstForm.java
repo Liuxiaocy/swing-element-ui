@@ -400,11 +400,11 @@ public class AstForm extends AstContainerComponent {
             if (required) {
                 s = new JLabel("*");
                 s.setForeground(theme().getDanger());
-                s.setFont(getFont().deriveFont(14f));
+                s.setFont(theme().getFontBase());
             }
             star = s;
             lbl = new JLabel(label + suffix);
-            lbl.setFont(getFont().deriveFont(14f));
+            lbl.setFont(theme().getFontBase());
             lbl.setForeground(theme().getTextRegular());
             assertContrast(theme().getTextRegular(), Color.WHITE, "AstForm label");
             labelCell = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
@@ -417,7 +417,7 @@ public class AstForm extends AstContainerComponent {
             add(input, BorderLayout.CENTER);
             // Error label: SOUTH, hidden initially
             errorLabel = new JLabel(" ");
-            errorLabel.setFont(getFont().deriveFont(12f));
+            errorLabel.setFont(theme().getFontSmall());
             errorLabel.setForeground(theme().getDanger());
             errorLabel.setPreferredSize(new Dimension(0, 0)); // collapsed
             errorLabel.setVisible(false);

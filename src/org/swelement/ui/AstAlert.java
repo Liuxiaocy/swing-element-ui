@@ -148,7 +148,7 @@ public class AstAlert extends AstContainerComponent {
     private int computeFixedH(int availW) {
         if (desc == null) return 40;
         int descW = Math.max(20, availW - LEFT_PAD - RIGHT_PAD);
-        int lines = wrapLines(getFontMetrics(theme().getFontBase().deriveFont(13f)), desc, descW, 2).length;
+        int lines = wrapLines(getFontMetrics(theme().getFontSmall()), desc, descW, 2).length;
         return Math.max(40, PAD + TITLE_LINE_H + 4 + lines * DESC_LINE_H + PAD);
     }
 
@@ -225,7 +225,7 @@ public class AstAlert extends AstContainerComponent {
         Font baseFont = theme().getFontBase();
         if (desc == null) {
             // 精简模式（高40）：图标与标题垂直居中
-            g2.setFont(baseFont.deriveFont(Font.BOLD, 16f));
+            g2.setFont(baseFont.deriveFont(Font.BOLD));
             FontMetrics fm = g2.getFontMetrics();
             g2.drawString(ICONS[type], 16, (boxH - fm.getHeight()) / 2f + fm.getAscent());
             g2.setFont(baseFont.deriveFont(Font.BOLD));
@@ -233,11 +233,11 @@ public class AstAlert extends AstContainerComponent {
             g2.drawString(truncate(tfm, title, availW), LEFT_PAD, (boxH - tfm.getHeight()) / 2f + tfm.getAscent());
         } else {
             // 完整模式：标题上、描述下（描述最多 2 行，超出省略号截断）
-            g2.setFont(baseFont.deriveFont(Font.BOLD, 16f));
+            g2.setFont(baseFont.deriveFont(Font.BOLD));
             FontMetrics tfm = g2.getFontMetrics();
             g2.drawString(ICONS[type], 16, PAD + (TITLE_LINE_H - tfm.getHeight()) / 2f + tfm.getAscent());
             g2.drawString(truncate(tfm, title, availW), LEFT_PAD, PAD + (TITLE_LINE_H - tfm.getHeight()) / 2f + tfm.getAscent());
-            g2.setFont(baseFont.deriveFont(13f));
+            g2.setFont(theme().getFontSmall());
             FontMetrics dfm = g2.getFontMetrics();
             Color descColor = new Color(0x606266);
             g2.setColor(new Color(descColor.getRed(), descColor.getGreen(), descColor.getBlue(), a));

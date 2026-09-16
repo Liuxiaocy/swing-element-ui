@@ -56,10 +56,10 @@ public class AstFloatField extends AstAbstractComponent {
     static final int RADIUS = 6;
     /** 错误文字行高（setError 后首选高度增量） */
     static final int ERROR_ROW = 16;
-    /** label 待机字号 */
-    static final float FONT_IDLE = 14f;
-    /** label 浮起字号 */
-    static final float FONT_FLOAT = 11f;
+    /** label 待机字号（主题 base 档 16） */
+    float fontIdleSize() { return theme().getFontBase().getSize2D(); }
+    /** label 浮起字号（主题 small 档 14） */
+    float fontFloatSize() { return theme().getFontSmall().getSize2D(); }
     /** 浮动动画时长（ms） */
     static final int FLOAT_MS = 150;
     /** 前导图标尺寸 */
@@ -69,8 +69,6 @@ public class AstFloatField extends AstAbstractComponent {
 
     /** 浮动动画通道名 */
     private static final String FLOAT = "float";
-    /** 输入框字号 */
-    private static final float FIELD_FONT = 13f;
 
     /** 内嵌输入框（占据下部输入行） */
     private final JTextField field;
@@ -94,7 +92,7 @@ public class AstFloatField extends AstAbstractComponent {
         field = new JTextField();
         field.setOpaque(false);
         field.setBorder(BorderFactory.createEmptyBorder());
-        field.setFont(theme().getFontBase().deriveFont(FIELD_FONT));
+        field.setFont(theme().getFontSmall());
         field.setForeground(theme().getTextPrimary());
         field.setCaretColor(theme().getTextPrimary());
         add(field);
@@ -250,16 +248,16 @@ public class AstFloatField extends AstAbstractComponent {
     /** label 当前基线 y：y + 字号随浮动进度插值。包私有：自检「动画后位置断言」用。 */
     float labelBaselineY() {
         float p = floatProgress();
-        Font idleF = theme().getFontBase().deriveFont(FONT_IDLE);
-        Font floatF = theme().getFontBase().deriveFont(FONT_FLOAT);
+        Font idleF = theme().getFontBase();
+        Font floatF = theme().getFontSmall();
         float idleBaseline = (HEIGHT - fmHeight(idleF)) / 2f + fmAscent(idleF);
         float floatBaseline = (LABEL_ROW - fmHeight(floatF)) / 2f + fmAscent(floatF);
         return idleBaseline + (floatBaseline - idleBaseline) * p;
     }
 
-    /** label 当前字号：14f → 11f 插值。包私有：自检字号插值断言用。 */
+    /** label 当前字号：base 档 16 → small 档 14 插值。包私有：自检字号插值断言用。 */
     float labelFontSize() {
-        return FONT_IDLE + (FONT_FLOAT - FONT_IDLE) * floatProgress();
+        return fontIdleSize() + (fontFloatSize() - fontIdleSize()) * floatProgress();
     }
 
     /** 输入框文本左缘 x（label 与之对齐）。包私有：自检几何断言用。 */
@@ -385,7 +383,7 @@ public class AstFloatField extends AstAbstractComponent {
 
             // 错误文字（底部红字，位于边框下方 ERROR_ROW 行内）
             if (error != null) {
-                g2.setFont(theme().getFontBase().deriveFont(FONT_FLOAT));
+                g2.setFont(theme().getFontSmall());
                 g2.setColor(errorTextColor());
                 FontMetrics efm = g2.getFontMetrics();
                 g2.drawString(error, PAD_X, HEIGHT + (ERROR_ROW - efm.getHeight()) / 2f + efm.getAscent());
@@ -398,7 +396,7 @@ public class AstFloatField extends AstAbstractComponent {
     /** 主题切换：刷新输入框字体 token 并重绘。 */
     @Override
     protected void onThemeUpdated(org.swelement.core.theme.Theme oldTheme, org.swelement.core.theme.Theme newTheme) {
-        field.setFont(newTheme.getFontBase().deriveFont(FIELD_FONT));
+        field.setFont(newTheme.getFontSmall());
         field.setForeground(isEnabled() ? newTheme.getTextPrimary() : dimmedTextColor());
         revalidate();
         repaint();
@@ -446,7 +444,7 @@ public class AstFloatField extends AstAbstractComponent {
 
         // ---- 组②：空 + 未聚焦 label 居中 ----
         assert f.floatProgress() == 0f : "初始浮动进度应为 0";
-        Font idleF = theme().getFontBase().deriveFont(FONT_IDLE);
+        Font idleF = theme().getFontBase();
         float idleBaseline = (HEIGHT - fmHeight(idleF)) / 2f + fmAscent(idleF);
         assert Math.abs(f.labelBaselineY() - idleBaseline) < 0.01f
                 : "空+未聚焦 label 应居中, got " + f.labelBaselineY() + " expect " + idleBaseline;
@@ -481,12 +479,12 @@ public class AstFloatField extends AstAbstractComponent {
         f.applyFocus(true);
         sleep(300); // 150ms 动画 + 余量
         assert f.floatProgress() == 1f : "聚焦后浮动进度应为 1, got " + f.floatProgress();
-        Font floatF = theme().getFontBase().deriveFont(FONT_FLOAT);
+        Font floatF = theme().getFontSmall();
         float floatBaseline = (LABEL_ROW - fmHeight(floatF)) / 2f + fmAscent(floatF);
         assert Math.abs(f.labelBaselineY() - floatBaseline) < 0.01f
                 : "聚焦后 label 基线应到顶部, got " + f.labelBaselineY() + " expect " + floatBaseline;
-        assert Math.abs(f.labelFontSize() - FONT_FLOAT) < 0.01f
-                : "聚焦后 label 字号应缩小到 11f, got " + f.labelFontSize();
+        assert Math.abs(f.labelFontSize() - f.fontFloatSize()) < 0.01f
+                : "聚焦后 label 字号应缩小到 small 档, got " + f.labelFontSize();
         // 像素：浮起 label 顶部行有文字像素、输入行中部（居中位）无 label 像素
         BufferedImage fi = snap(f);
         assert hasDarkPixel(fi, textLeftX(), 1, LABEL_ROW - 1) : "浮起后 label 应在顶部行";

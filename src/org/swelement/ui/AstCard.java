@@ -446,7 +446,7 @@ public class AstCard extends AstDisplayComponent {
         // Title string: bold 16px, bx+20, baseline vertically centered in 48px title bar
         g2.setColor(theme().getTextPrimary());
         assertContrast(theme().getTextPrimary(), bg, "AstCard.title");
-        g2.setFont(theme().getFontBase().deriveFont(Font.BOLD, 16f));
+        g2.setFont(theme().getFontLarge().deriveFont(Font.BOLD));
         FontMetrics fm = g2.getFontMetrics();
         int titleBaseline = by + (48 - fm.getHeight()) / 2 + fm.getAscent();
         // Don't paint title on top of right-justified headerActions (max title width: width - actions.width - 28px)

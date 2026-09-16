@@ -52,7 +52,9 @@ public class AstPagination extends AstAbstractComponent {
     /** 按钮宽高 / 字号随档位。 */
     private static final int[] TIER_BTN_H = {32, 28, 24};
     private static final int[] TIER_BTN_W = {32, 28, 24};
-    private static final float[] TIER_FONT = {14f, 12f, 12f};
+    private Font tierFont(int t) {
+        return t == SIZE_LARGE ? theme().getFontBase() : theme().getFontSmall();
+    }
     /**
      * 分区间隙：页码簇 → 信息簇、以及"共 N 条"→"前往"之间的最小视觉间距。
      * <p>以左侧 {@link EmptyBorder} 承载，因此计入首选宽度（行总宽度必须容纳该段）；
@@ -97,7 +99,7 @@ public class AstPagination extends AstAbstractComponent {
 
     /** 跳页框 token 应用：字体随档位，前景/光标走 textRegular（主题切换后须重新 apply）。 */
     private void applyJumperTokens() {
-        jumper.setFont(theme().getFontBase().deriveFont(TIER_FONT[tier]));
+        jumper.setFont(tierFont(tier));
         jumper.setForeground(regularInk());
         jumper.setCaretColor(regularInk());
     }
@@ -366,7 +368,7 @@ public class AstPagination extends AstAbstractComponent {
             this.text = text;
             this.page = page;
             setPreferredSize(new Dimension(page > 0 ? TIER_BTN_W[tier] : TIER_BTN_W[tier] - 4, TIER_BTN_H[tier]));
-            setFont(theme().getFontBase().deriveFont(TIER_FONT[tier]));
+            setFont(tierFont(tier));
             if (page > 0) {
                 addMouseListener(new MouseAdapter() {
                     public void mousePressed(MouseEvent e) { if (!isEnabled()) return; setCurrentPage(page); }
@@ -390,7 +392,7 @@ public class AstPagination extends AstAbstractComponent {
                 g2.setColor(active ? activeFill() : hoverFill(hover));
                 g2.fillRoundRect(0, 0, getWidth(), getHeight(), 4, 4);
             }
-            g2.setFont(theme().getFontBase().deriveFont(TIER_FONT[tier]));
+            g2.setFont(tierFont(tier));
             // 全部走 token 派生：硬编码 #606266 / #C0C4CC 与 white/primary 对在深色主题下均不达 AA
             g2.setColor(active ? activeInk() : (page > 0 ? regularInk() : disabledInk()));
             FontMetrics fm = g2.getFontMetrics();
@@ -426,11 +428,11 @@ public class AstPagination extends AstAbstractComponent {
         assert firstPageButton(pg).getPreferredSize().height == 28
             : "default btn h=" + firstPageButton(pg).getPreferredSize().height;
         pg.setSize(SIZE_LARGE);
-        assert pg.jumper.getFont().getSize2D() == 14f : "large jumper font=" + pg.jumper.getFont().getSize2D();
+        assert pg.jumper.getFont().getSize2D() == 16f : "large jumper font=" + pg.jumper.getFont().getSize2D();
         assert firstPageButton(pg).getPreferredSize().height == 32
             : "large btn h=" + firstPageButton(pg).getPreferredSize().height;
         pg.setSize(SIZE_SMALL);
-        assert pg.jumper.getFont().getSize2D() == 12f : "small jumper font=" + pg.jumper.getFont().getSize2D();
+        assert pg.jumper.getFont().getSize2D() == 14f : "small jumper font=" + pg.jumper.getFont().getSize2D();
         assert firstPageButton(pg).getPreferredSize().height == 24
             : "small btn h=" + firstPageButton(pg).getPreferredSize().height;
         boolean threw = false;

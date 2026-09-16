@@ -120,7 +120,9 @@ public class AstTree extends AstInteractiveComponent {
 
     public static final int SIZE_LARGE = 0, SIZE_DEFAULT = 1, SIZE_SMALL = 2;
     private static final int[] TIER_ROW_H = {34, 26, 22};
-    private static final float[] TIER_FONT = {14f, 13f, 12f};
+    private Font tierFont(int t) {
+        return t == SIZE_LARGE ? theme().getFontBase() : theme().getFontSmall();
+    }
     private int tier = SIZE_DEFAULT;
     private int rowH = 26;
     private Font nodeFont;
@@ -501,7 +503,7 @@ public class AstTree extends AstInteractiveComponent {
     /** 应用尺寸档位配置：行高和节点字体大小。 */
     private void applyTier() {
         this.rowH = TIER_ROW_H[tier];
-        this.nodeFont = theme().getFontBase().deriveFont(TIER_FONT[tier]);
+        this.nodeFont = tierFont(tier);
     }
 
     /** 关闭优化绘制以支持自定义渲染。 */

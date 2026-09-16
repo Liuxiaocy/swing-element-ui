@@ -192,7 +192,7 @@ public class AstAvatar extends AstDisplayComponent {
             icon.paintIcon(this, g2, (size - iw) / 2, (size - ih) / 2);
         } else if (text.length() > 0) {
             g2.setColor(fg);
-            Font f = theme().getFontBase().deriveFont(Font.BOLD, Math.max(10f, size * 0.4f));
+            Font f = theme().getFontSmall().deriveFont(Font.BOLD, Math.max(theme().getFontSmall().getSize2D() * 0.7f, size * 0.4f));
             g2.setFont(f);
             FontMetrics fm = g2.getFontMetrics(f);
             String txt = text.length() > 2 ? text.substring(0, 2) : text;

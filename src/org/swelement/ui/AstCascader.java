@@ -574,7 +574,7 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             g2.fillRect(0, 0, getWidth(), getHeight());
             // Label: left padding 16px, vertical center
             g2.setColor(textColor);
-            g2.setFont(getFont().deriveFont(14f));
+            g2.setFont(theme().getFontBase());
             FontMetrics fm = g2.getFontMetrics();
             int baseY = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
             String label = option.label;

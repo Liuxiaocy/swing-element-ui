@@ -340,7 +340,7 @@ public class AstCalendar extends AstInteractiveComponent {
         g2.setComposite(java.awt.AlphaComposite.SrcOver.derive(Math.max(0.15f, anim.getProgress("fade"))));
         // 标题栏
         String title = String.format("%d 年 %02d 月", year, month + 1);
-        g2.setFont(theme().getFontBase().deriveFont(Font.BOLD, 16f));
+        g2.setFont(theme().getFontLarge().deriveFont(Font.BOLD));
         FontMetrics fm = g2.getFontMetrics();
         g2.setColor(theme().getTextPrimary());
         assertContrast(theme().getTextPrimary(), getBackground0(), "AstCalendar title");
@@ -353,7 +353,7 @@ public class AstCalendar extends AstInteractiveComponent {
         drawNavButton(g2, w - NB_X - NB_W, NB_Y, "››", hoverCell == NAV_NEXT_YEAR);
         // 星期表头
         int ox = 8, oy = HEADER_H + 8;
-        g2.setFont(theme().getFontBase().deriveFont(13f));
+        g2.setFont(theme().getFontSmall());
         fm = g2.getFontMetrics();
         g2.setColor(theme().getTextRegular());
         for (int i = 0; i < 7; i++) {
@@ -396,7 +396,7 @@ public class AstCalendar extends AstInteractiveComponent {
                 g2.fill(new RoundRectangle2D.Float(x+1, y+1, CELL-2, CELL-2, 6, 6));
             }
             g2.setColor(fg);
-            g2.setFont(theme().getFontBase().deriveFont(13f));
+            g2.setFont(theme().getFontSmall());
             FontMetrics fm2 = g2.getFontMetrics();
             String s = String.valueOf(shown);
             int sx = x + (CELL - fm2.stringWidth(s)) / 2;
@@ -449,7 +449,7 @@ public class AstCalendar extends AstInteractiveComponent {
         if (hover) g2.fill(r);
         g2.setColor(theme().getTextRegular());
         assertContrast(theme().getTextRegular(), Color.WHITE, "AstCalendar nav");
-        g2.setFont(theme().getFontBase().deriveFont(Font.BOLD, 18f));
+        g2.setFont(theme().getFontLarge().deriveFont(Font.BOLD));
         FontMetrics fm = g2.getFontMetrics();
         g2.drawString(s, x + (24 - fm.stringWidth(s)) / 2, y + (24 - fm.getHeight()) / 2 + fm.getAscent());
     }

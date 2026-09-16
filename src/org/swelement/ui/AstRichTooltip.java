@@ -171,7 +171,7 @@ public class AstRichTooltip {
             g2.setStroke(new BasicStroke(1f));
             g2.draw(rect);
             // 标题
-            Font titleFont = theme().getFontBase().deriveFont(Font.BOLD, 14f);
+            Font titleFont = theme().getFontBase().deriveFont(Font.BOLD);
             g2.setFont(titleFont);
             g2.setColor(titleFg);
             FontMetrics tfm = g2.getFontMetrics();
@@ -184,7 +184,7 @@ public class AstRichTooltip {
                 g2.setColor(theme().getBorderLight());
                 g2.drawLine(PAD_X + SEP_INSET, y, w - PAD_X - SEP_INSET, y);
                 y += 1 + SECTION_GAP;
-                Font descFont = theme().getFontBase().deriveFont(Font.PLAIN, 13f);
+                Font descFont = theme().getFontSmall();
                 g2.setFont(descFont);
                 g2.setColor(descFg);
                 FontMetrics dfm = g2.getFontMetrics();
@@ -200,8 +200,8 @@ public class AstRichTooltip {
 
         @Override
         public Dimension getPreferredSize() {
-            Font titleFont = theme().getFontBase().deriveFont(Font.BOLD, 14f);
-            Font descFont = theme().getFontBase().deriveFont(Font.PLAIN, 13f);
+            Font titleFont = theme().getFontBase().deriveFont(Font.BOLD);
+            Font descFont = theme().getFontSmall();
             FontMetrics tfm = getFontMetrics(titleFont);
             FontMetrics dfm = getFontMetrics(descFont);
             int textW = tfm.stringWidth(title);

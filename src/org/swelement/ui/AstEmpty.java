@@ -217,7 +217,7 @@ public class AstEmpty extends AstDisplayComponent {
         // 描述
         g2.setColor(theme().getTextRegular());
         assertContrast(theme().getTextRegular(), Color.WHITE, "AstEmpty description");
-        Font f = theme().getFontBase().deriveFont(13f);
+        Font f = theme().getFontSmall();
         g2.setFont(f);
         FontMetrics fm = g2.getFontMetrics(f);
         int dy = iy + ih + GAP_ICON_TEXT;

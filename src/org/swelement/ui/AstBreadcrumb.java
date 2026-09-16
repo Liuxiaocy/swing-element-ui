@@ -52,8 +52,6 @@ public class AstBreadcrumb extends AstAbstractComponent {
     /** 当前鼠标悬停的项索引，-1 表示无悬停。 */
     private int hoverIndex = -1;
 
-    /** 字体大小（磅）。 */
-    private static final int FONT_SIZE = 14;
     /** 文字左右内边距（像素）。 */
     private static final int ITEM_PAD = 8;
     /** 分隔符左右间距（像素）。 */
@@ -166,7 +164,7 @@ public class AstBreadcrumb extends AstAbstractComponent {
      */
     @Override public Dimension getPreferredSize() {
         Graphics g = getGraphics();
-        FontMetrics fm = (g == null) ? null : g.getFontMetrics(theme().getFontBase().deriveFont((float) FONT_SIZE));
+        FontMetrics fm = (g == null) ? null : g.getFontMetrics(theme().getFontBase());
         int w = 0;
         for (int i = 0; i < items.size(); i++) {
             int itemW = (fm == null) ? items.get(i).length() * 14 + 2 * ITEM_PAD : fm.stringWidth(items.get(i)) + 2 * ITEM_PAD;
@@ -198,7 +196,7 @@ public class AstBreadcrumb extends AstAbstractComponent {
     @Override protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
         float hoverAlpha = anim.getProgress("hover");
-        g2.setFont(theme().getFontBase().deriveFont((float) FONT_SIZE));
+        g2.setFont(theme().getFontBase());
         FontMetrics fm = g2.getFontMetrics();
         int x = 0;
         int y = (ROW_H - fm.getHeight()) / 2 + fm.getAscent();
@@ -251,7 +249,7 @@ public class AstBreadcrumb extends AstAbstractComponent {
         Graphics g = getGraphics();
         if (g == null) return -1;
         Graphics2D g2 = (Graphics2D) g.create();
-        g2.setFont(theme().getFontBase().deriveFont((float) FONT_SIZE));
+        g2.setFont(theme().getFontBase());
         FontMetrics fm = g2.getFontMetrics();
         int x = 0;
         int idx = -1;

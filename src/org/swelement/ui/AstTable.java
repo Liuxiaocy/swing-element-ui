@@ -172,8 +172,11 @@ public class AstTable extends AstContainerComponent {
     public static final AstTableModel.SelectionMode SELECTION_SINGLE = AstTableModel.SelectionMode.SINGLE;
     public static final AstTableModel.SelectionMode SELECTION_MULTIPLE = AstTableModel.SelectionMode.MULTIPLE;
 
-    /** 各档位字号（表尾字体沿用；表头/单元格字体在内核）。 */
-    private static final float[] TIER_FONT = {14f, 14f, 13f};
+    /** 各档位字体：大号/默认 base(16)、小号 small(14)（表尾字体沿用；表头/单元格字体在内核）。 */
+    private Font tierFont(int t) {
+        return t == SIZE_SMALL ? theme().getFontSmall() : theme().getFontBase();
+    }
+
     /** 单元格水平内边距（表尾与内核同口径）。 */
     private static final int CELL_PAD_X = 12;
 
@@ -384,9 +387,9 @@ public class AstTable extends AstContainerComponent {
     // --- 尺寸档位 ---
     /**
      * 设置表格尺寸档位。
-     * LARGE：表头 44px / 行 40px / 字号 14pt
-     * DEFAULT：表头 36px / 行 32px / 字号 14pt
-     * SMALL：表头 32px / 行 28px / 字号 13pt
+     * LARGE：表头 44px / 行 40px / 字号 base 16
+     * DEFAULT：表头 36px / 行 32px / 字号 base 16
+     * SMALL：表头 32px / 行 28px / 字号 small 14
      * <p>表头高度指单行高度；有组列时表头为两段式（组行 + 叶子行，
      * {@link #getHeaderHeight()} 返回 2 × 该值，2.0 特性补齐 T2）。</p>
      *
@@ -402,7 +405,7 @@ public class AstTable extends AstContainerComponent {
      * 按当前档位同步表尾字体/行高。
      */
     private void applyFooterTier() {
-        Font f = theme().getFontBase().deriveFont(TIER_FONT[core.getTier()]);
+        Font f = tierFont(core.getTier());
         footer.applyTier(core.rowHeight(), f);
     }
     /**
@@ -867,7 +870,7 @@ public class AstTable extends AstContainerComponent {
         /** 创建表尾合计行，初始隐藏。 */
         SummaryFooter() {
             setVisible(false);
-            this.cellFont = theme().getFontBase().deriveFont(TIER_FONT[SIZE_DEFAULT]);
+            this.cellFont = tierFont(SIZE_DEFAULT);
         }
 
         /** 应用尺寸档位（行高/字体）。 */

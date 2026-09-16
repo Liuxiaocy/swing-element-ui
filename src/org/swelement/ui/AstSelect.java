@@ -124,6 +124,11 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     private static final int TEXT_RESERVE_R = 20;
     /** 多选 + 可筛选时给输入框预留的最小宽度。 */
     private static final int FIELD_MIN_W = 80;
+    /**
+     * 默认宽度（px）。三档字号统一到 14/16/18 后，默认档标签宽 62px，
+     * 显示区需容纳 3 个标签（3×66=198）再叠加左/右留白与右侧预留区 → 248。
+     */
+    private static final int DEFAULT_W = 248;
     /** 多选 + 可筛选时，承载「标签 + 输入框」的那一行（否则为 null）。 */
     private JPanel tagRow;
     /** 因宽度不足被折叠的标签数；&gt; 0 时末尾显示 “+N” 指示标签。 */
@@ -138,7 +143,9 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     // --- 尺寸档位（对齐 Element UI，与 AstInput 一致）---
     public static final int SIZE_LARGE = 0, SIZE_DEFAULT = 1, SIZE_SMALL = 2;
     private static final int[] TIER_HEIGHT = {40, 32, 28};
-    private static final float[] TIER_FONT = {14f, 13f, 12f};
+    private Font tierFont(int t) {
+        return t == SIZE_LARGE ? theme().getFontBase() : theme().getFontSmall();
+    }
 
     // ---- mac 密度分支（isMacStyle=true 时覆盖 tier 高度/圆角；非 mac 逐像素零变化）----
     /** mac 控件高度（覆盖各尺寸档位高度，统一 28）。 */
@@ -171,7 +178,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         this.multiple = multiple;
         this.filterable = filterable;
         setLayout(new BorderLayout());
-        setPreferredSize(new Dimension(220, 40));
+        setPreferredSize(new Dimension(DEFAULT_W, 40));
 
         field = filterable ? new JTextField() : null;
         center.setOpaque(false);
@@ -283,8 +290,8 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
      * 应用当前尺寸档位：设置字体大小和标签尺寸。
      */
     private void applyTier() {
-        if (display != null) display.setFont(theme().getFontBase().deriveFont(TIER_FONT[tier]));
-        if (field != null) field.setFont(theme().getFontBase().deriveFont(TIER_FONT[tier]));
+        if (display != null) display.setFont(tierFont(tier));
+        if (field != null) field.setFont(tierFont(tier));
         // AstTag 按自身 size 档位取字号，改档位而非 setFont（setFont 对自绘标签无效）
         for (Component c : tagsPanel.getComponents()) {
             if (c instanceof AstTag) ((AstTag) c).setSize(TIER_TAG[tier]);
@@ -641,7 +648,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                 lastGroup = o.group;
                 JLabel g = new JLabel(o.group);
                 g.setForeground(new Color(0x909399));
-                g.setFont(theme().getFontBase().deriveFont(Font.PLAIN, 12f));
+                g.setFont(theme().getFontSmall());
                 g.setBorder(new EmptyBorder(6, 12, 4, 0));
                 optionList.add(g);
             }
@@ -741,7 +748,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
      * @return 可用宽度（像素）
      */
     private int tagsAvailWidth() {
-        int w = getWidth() > 0 ? getWidth() : 220;
+        int w = getWidth() > 0 ? getWidth() : DEFAULT_W;
         int avail = w - TAGS_PAD_L - TAGS_PAD_R - TAGS_RESERVED_R;
         if (filterable && multiple) avail -= FIELD_MIN_W;      // 与筛选输入框同排，需给它留位
         return Math.max(24, avail);

@@ -248,7 +248,7 @@ public class AstCollapse extends AstAbstractComponent {
             header.setPreferredSize(new Dimension(0, HEADER_H));
             header.setOpaque(false);
             JLabel lbl = new JLabel(title);
-            lbl.setFont(theme().getFontBase().deriveFont(15f));
+            lbl.setFont(theme().getFontBase());
             lbl.setForeground(theme().getTextPrimary());
             assertContrast(theme().getTextPrimary(), Color.WHITE, "AstCollapse header title");
             lbl.setBorder(new EmptyBorder(0, 16, 0, 0));
@@ -585,7 +585,7 @@ public class AstCollapse extends AstAbstractComponent {
      */
     private JComponent makeContent(String text) {
         JLabel l = new JLabel(text);
-        l.setFont(theme().getFontBase().deriveFont(14f));
+        l.setFont(theme().getFontBase());
         l.setBorder(new EmptyBorder(16, 16, 16, 16));
         return l;
     }

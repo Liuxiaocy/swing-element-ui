@@ -80,7 +80,7 @@ public class AstMessageBox {
         icon.setMinimumSize(new Dimension(64, 80));
         wrap.add(icon, BorderLayout.WEST);
         JLabel msg = new JLabel("<html><div style='width:360px;'>" + escapeHtml(message) + "</div></html>", JLabel.LEFT);
-        msg.setFont(UIManager.getFont("Label.font").deriveFont(14f));
+        msg.setFont(ThemeManager.getCurrent().getFontBase());
         msg.setForeground(ThemeManager.getCurrent().getTextRegular());
         wrap.add(msg, BorderLayout.CENTER);
         return wrap;

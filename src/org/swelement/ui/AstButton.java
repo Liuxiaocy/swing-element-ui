@@ -72,8 +72,13 @@ public class AstButton extends AstInteractiveComponent {
     /** 图标在文字左侧。 */
     public static final int ICON_LEFT = 0, /** 图标在文字右侧。 */ ICON_RIGHT = 1;
 
-    /** 各尺寸对应的字体大小（磅）。 */
-    private static final float[] SIZE_FONT = {17f, 14f, 13f};
+    /** 各尺寸对应的主题字体：大号 large(18)、默认 base(16)、小号 small(14)。 */
+    private Font sizeFont(int size) {
+        if (size == SIZE_LARGE) return theme().getFontLarge();
+        if (size == SIZE_DEFAULT) return theme().getFontBase();
+        return theme().getFontSmall();
+    }
+
     /** 各尺寸对应的垂直内边距（像素）。 */
     private static final int[] SIZE_VPAD = {14, 10, 8};
     /** 各尺寸对应的水平内边距（像素）。 */
@@ -743,7 +748,7 @@ public class AstButton extends AstInteractiveComponent {
         }
 
         g2.setColor(fg);
-        Font btnFont = theme().getFontBase().deriveFont(SIZE_FONT[size]);
+        Font btnFont = sizeFont(size);
         g2.setFont(btnFont);
         FontMetrics fm = g2.getFontMetrics(btnFont);
         String displayText = text != null ? text : "";
@@ -827,7 +832,7 @@ public class AstButton extends AstInteractiveComponent {
      */
     @Override
     public Dimension getPreferredSize() {
-        Font font = theme().getFontBase().deriveFont(SIZE_FONT[size]);
+        Font font = sizeFont(size);
         FontMetrics fm = getFontMetrics(font);
         String displayText = text != null ? text : "";
         int textW = fm.stringWidth(displayText);

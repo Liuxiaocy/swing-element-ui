@@ -196,7 +196,7 @@ public class AstProgress extends AstDisplayComponent {
         g2.fillRoundRect(0, y, fillW, 6, 6, 6);
         if (showText) {
             g2.setColor(textInk());
-            Font f = theme().getFontBase().deriveFont(12f);
+            Font f = theme().getFontSmall();
             g2.setFont(f);
             FontMetrics fm = g2.getFontMetrics();
             g2.drawString(value + "%", trackW + 6, (getHeight() - fm.getHeight()) / 2f + fm.getAscent());

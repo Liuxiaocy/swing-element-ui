@@ -242,20 +242,20 @@ public class AstTimeline extends AstDisplayComponent {
             g2.setStroke(new BasicStroke(1f));
             g2.drawRoundRect(CARD_X, cardY, cardW, cardH, theme().getRadiusBase(), theme().getRadiusBase());
             // 文字
-            g2.setFont(theme().getFontBase().deriveFont(Font.BOLD, 14f));
+            g2.setFont(theme().getFontBase().deriveFont(Font.BOLD));
             FontMetrics fm = g2.getFontMetrics();
             g2.setColor(theme().getTextPrimary());
             assertContrast(theme().getTextPrimary(), bg, "AstTimeline title");
             g2.drawString(ellipsize(g2, fm, it.title, cardW - 2 * CARD_PAD), CARD_X + CARD_PAD, cardY + 22);
             // 时间戳
-            g2.setFont(theme().getFontBase().deriveFont(12f));
+            g2.setFont(theme().getFontSmall());
             fm = g2.getFontMetrics();
             g2.setColor(theme().getTextRegular());
             assertContrast(theme().getTextRegular(), bg, "AstTimeline timestamp");
             g2.drawString(ellipsize(g2, fm, it.timestamp, cardW - 2 * CARD_PAD), CARD_X + CARD_PAD, cardY + ROW_H - 12);
             // 描述（如有）
             if (it.description != null) {
-                g2.setFont(theme().getFontBase().deriveFont(13f));
+                g2.setFont(theme().getFontSmall());
                 fm = g2.getFontMetrics();
                 g2.setColor(theme().getTextRegular());
                 String desc = ellipsize(g2, fm, it.description, cardW - 2 * CARD_PAD);

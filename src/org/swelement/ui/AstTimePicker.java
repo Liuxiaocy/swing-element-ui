@@ -288,7 +288,7 @@ public class AstTimePicker extends AstInteractiveComponent {
         }
         g2.setColor(theme().getTextPrimary());
         assertContrast(theme().getTextPrimary(), Color.WHITE, "AstTimePicker field text");
-        g2.setFont(getFont().deriveFont(14f));
+        g2.setFont(theme().getFontBase());
         FontMetrics fm = g2.getFontMetrics();
         int baseY = (h - fm.getHeight()) / 2 + fm.getAscent();
         g2.drawString(text, 12, baseY);
@@ -465,7 +465,7 @@ public class AstTimePicker extends AstInteractiveComponent {
             JPanel wrap = new JPanel(new BorderLayout());
             wrap.setOpaque(false);
             JLabel lbl = new JLabel(label, JLabel.CENTER);
-            lbl.setFont(getFont().deriveFont(12f));
+            lbl.setFont(theme().getFontSmall());
             lbl.setForeground(theme().getTextRegular());
             lbl.setBorder(BorderFactory.createEmptyBorder(0, 0, 4, 0));
             wrap.add(lbl, BorderLayout.NORTH);
@@ -476,7 +476,7 @@ public class AstTimePicker extends AstInteractiveComponent {
                 @Override public boolean isOptimizedDrawingEnabled() { return false; }
             };
             lists[col] = list;
-            list.setFont(getFont().deriveFont(13f));
+            list.setFont(theme().getFontSmall());
             list.setSelectionBackground(selectionBg()); // 主色加深变体：白字 ≥4.5:1
             list.setSelectionForeground(Color.WHITE);
             list.setForeground(theme().getTextPrimary());

@@ -345,7 +345,7 @@ public class AstAutoComplete extends AstAbstractComponent {
                 g2.setColor(theme().getFillLight());
                 g2.fillRect(0, 0, getWidth(), getHeight());
             }
-            Font plain = theme().getFontBase().deriveFont(13f);
+            Font plain = theme().getFontSmall();
             Font bold = plain.deriveFont(Font.BOLD);
             FontMetrics fm = g2.getFontMetrics(plain);
             int baseline = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();

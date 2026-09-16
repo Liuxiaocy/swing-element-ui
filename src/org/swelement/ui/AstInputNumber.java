@@ -68,7 +68,9 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
     /** 大号尺寸档位常量。 */
     public static final int SIZE_LARGE = 0, /** 默认尺寸档位常量。 */ SIZE_DEFAULT = 1, /** 小号尺寸档位常量。 */ SIZE_SMALL = 2;
     private static final int[] TIER_HEIGHT = {40, 32, 28};
-    private static final float[] TIER_FONT = {14f, 13f, 12f};
+    private Font tierFont(int t) {
+        return t == SIZE_LARGE ? theme().getFontBase() : theme().getFontSmall();
+    }
     private int tier = SIZE_DEFAULT;
 
     /**
@@ -101,7 +103,7 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         this.value = clamp(initial);
         this.field = new JTextField(format(value));
         this.field.setHorizontalAlignment(JTextField.CENTER);
-        this.field.setFont(theme().getFontBase().deriveFont(TIER_FONT[tier]));
+        this.field.setFont(tierFont(tier));
         this.field.setBorder(new EmptyBorder(0, 4, 0, 4));
         this.minusBtn = new StepButton("-", false);
         this.plusBtn = new StepButton("+", true);
@@ -143,7 +145,7 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
     }
 
     private void applyTier() {
-        field.setFont(theme().getFontBase().deriveFont(TIER_FONT[tier]));
+        field.setFont(tierFont(tier));
         minusBtn.setPreferredSize(new Dimension(BTN_W, TIER_HEIGHT[tier]));
         plusBtn.setPreferredSize(new Dimension(BTN_W, TIER_HEIGHT[tier]));
     }
@@ -323,7 +325,7 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
             // 符号
             g2.setColor(isEnabled() ? theme().getTextPrimary() : theme().getTextPlaceholder());
             if (isEnabled()) assertContrast(theme().getTextPrimary(), bg, "AstInputNumber btn");
-            g2.setFont(theme().getFontBase().deriveFont(Font.BOLD, 16f));
+            g2.setFont(theme().getFontLarge().deriveFont(Font.BOLD));
             FontMetrics fm = g2.getFontMetrics();
             String sym = plus ? "+" : "−";
             int tx = (w - fm.stringWidth(sym)) / 2;

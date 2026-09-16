@@ -293,7 +293,7 @@ public class AstDrawer {
                     g2.drawLine(0, getHeight()-1, getWidth(), getHeight()-1);
                     g2.setColor(theme().getTextPrimary());
                     assertContrast(theme().getTextPrimary(), Color.WHITE, "AstDrawer title");
-                    g2.setFont(getFont().deriveFont(Font.BOLD, 16f));
+                    g2.setFont(theme().getFontLarge().deriveFont(Font.BOLD));
                     FontMetrics fm = g2.getFontMetrics();
                     int baseY = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
                     String t = title; int maxW = getWidth() - 56;

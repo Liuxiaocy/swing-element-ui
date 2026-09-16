@@ -74,7 +74,7 @@ public class AstTooltip {
                 }
                 // Centered single-line text at x=PAD_X, y=height/2 baseline
                 g2.setColor(fg);
-                g2.setFont(theme().getFontBase().deriveFont(14f));
+                g2.setFont(theme().getFontBase());
                 FontMetrics fm = g2.getFontMetrics();
                 int baseY = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
                 String t = currentText == null ? "" : currentText;
@@ -91,7 +91,7 @@ public class AstTooltip {
                 g2.dispose();
             }
             @Override public Dimension getPreferredSize() {
-                Font f = theme().getFontBase().deriveFont(14f);
+                Font f = theme().getFontBase();
                 FontMetrics fm = getFontMetrics(f);
                 int w = 2 * PAD_X + fm.stringWidth(currentText == null ? "" : currentText);
                 int h = fm.getHeight() + 2 * PAD_Y;

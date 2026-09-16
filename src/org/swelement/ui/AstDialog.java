@@ -261,7 +261,7 @@ public class AstDialog {
                     g2.drawLine(0, getHeight()-1, getWidth(), getHeight()-1);
                     g2.setColor(theme().getTextPrimary());
                     assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstDialog title");
-                    g2.setFont(theme().getFontBase().deriveFont(Font.BOLD, 16f));
+                    g2.setFont(theme().getFontLarge().deriveFont(Font.BOLD));
                     FontMetrics fm = g2.getFontMetrics();
                     int baseY = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
                     g2.drawString(title, 24, baseY);
@@ -500,7 +500,7 @@ public class AstDialog {
             JFrame jf = new JFrame("Dialog self-check"); jf.setSize(800, 600); jf.setVisible(true);
             JPanel body = new JPanel(new BorderLayout());
             JLabel info = new JLabel("<html>内容区<br>多行文字信息<br>第三行</html>", JLabel.CENTER);
-            info.setFont(info.getFont().deriveFont(13f)); info.setForeground(ThemeManager.getCurrent().getTextRegular());
+            info.setFont(ThemeManager.getCurrent().getFontSmall()); info.setForeground(ThemeManager.getCurrent().getTextRegular());
             body.add(info, BorderLayout.CENTER);
             AstDialog.show(jf, "对话框标题", "保存", "取消", body, new AstDialog.ResultCallback() {
                 public void onResult(int resultCode) { res[0] = resultCode; }

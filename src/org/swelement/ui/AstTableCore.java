@@ -120,8 +120,11 @@ class AstTableCore extends JComponent {
     private static final int[] TIER_HEADER_H = {44, 36, 32};
     /** 数据行高。 */
     private static final int[] TIER_ROW_H = {40, 32, 28};
-    /** 字号。 */
-    private static final float[] TIER_FONT = {14f, 14f, 13f};
+    /** 各档位字体：large/default → base(16)，small → small(14)。 */
+    private static Font tierFont(int t) {
+        Theme th = ThemeManager.getCurrent();
+        return t == AstTable.SIZE_SMALL ? th.getFontSmall() : th.getFontBase();
+    }
     /** 选中行淡 accent 底的 primary alpha（mac 全行 accent 淡底；四主题实测 ≥8.9:1）。 */
     private static final int SELECT_ALPHA = 51;      // 0.20
     /** hover 行 primary alpha（旧 hover 18/255）。 */
@@ -263,8 +266,8 @@ class AstTableCore extends JComponent {
     /** 应用尺寸档位（行高/字体/表头高度）。 */
     private void applyTier() {
         Theme th = ThemeManager.getCurrent();
-        cellFont = th.getFontBase().deriveFont(TIER_FONT[tier]);
-        headerFont = th.getFontBase().deriveFont(Font.BOLD, TIER_FONT[tier]);
+        cellFont = tierFont(tier);
+        headerFont = tierFont(tier).deriveFont(Font.BOLD);
         table.setFont(cellFont);
         table.setRowHeight(TIER_ROW_H[tier]);
         table.getTableHeader().setPreferredSize(

@@ -158,7 +158,7 @@ public class AstDivider extends AstDisplayComponent {
             if (text == null || text.isEmpty()) {
                 drawLine(g2, 0, h / 2, w, h / 2);
             } else {
-                g2.setFont(theme().getFontBase().deriveFont(14f));
+                g2.setFont(theme().getFontBase());
                 FontMetrics fm = g2.getFontMetrics();
                 String clipped = clipText(g2, text, w - 32);
                 int tw = fm.stringWidth(clipped);

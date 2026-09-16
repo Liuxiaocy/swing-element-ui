@@ -281,7 +281,7 @@ public class AstDropdown extends AstInteractiveComponent {
             });
             // Label: left-padding via EmptyBorder
             lbl = new JLabel(item.label);
-            lbl.setFont(getFont().deriveFont(14f));
+            lbl.setFont(theme().getFontBase());
             lbl.setBorder(BorderFactory.createEmptyBorder(0, 14, 0, 14));
             add(lbl, BorderLayout.CENTER);
         }

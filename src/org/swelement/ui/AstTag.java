@@ -46,15 +46,17 @@ public class AstTag extends AstDisplayComponent {
     /** 样式：白色背景 + 深色文字 + 深色边框 */
     public static final int EFFECT_PLAIN = 2;
 
-    /** 尺寸：大（14px 字号） */
+    /** 尺寸：大（主题 base 档 16） */
     public static final int SIZE_LARGE = 0;
-    /** 尺寸：默认（12px 字号） */
+    /** 尺寸：默认（主题 small 档 14） */
     public static final int SIZE_DEFAULT = 1;
-    /** 尺寸：小（12px 字号） */
+    /** 尺寸：小（主题 small 档 14） */
     public static final int SIZE_SMALL = 2;
 
-    /** 各尺寸对应字号 */
-    private static final float[] SIZE_FONT = {14f, 12f, 12f};
+    /** 各尺寸对应主题字体：大号 base(16)，默认/小号 small(14) */
+    private Font sizeFont(int size) {
+        return size == SIZE_LARGE ? theme().getFontBase() : theme().getFontSmall();
+    }
     /** 各尺寸对应垂直内边距 */
     private static final int[] SIZE_VPAD = {8, 4, 2};
     /** 各尺寸对应水平内边距 */
@@ -277,7 +279,7 @@ public class AstTag extends AstDisplayComponent {
         g2.setColor(border);
         g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 4, 4);
         g2.setColor(fg);
-        Font f = theme().getFontBase().deriveFont(SIZE_FONT[size]);
+        Font f = sizeFont(size);
         g2.setFont(f);
         FontMetrics fm = g2.getFontMetrics(f);
         int rightInset = closable ? CLOSE_GAP + CLOSE_SIZE[size] + CLOSE_RIGHT : SIZE_HPAD[size];
@@ -292,7 +294,7 @@ public class AstTag extends AstDisplayComponent {
     @Override
     public Dimension getPreferredSize() {
         if (isPreferredSizeSet()) return super.getPreferredSize();
-        Font f = theme().getFontBase().deriveFont(SIZE_FONT[size]);
+        Font f = sizeFont(size);
         FontMetrics fm = getFontMetrics(f);
         int w = SIZE_HPAD[size] + fm.stringWidth(text)
                 + (closable ? CLOSE_GAP + CLOSE_SIZE[size] + CLOSE_RIGHT : SIZE_HPAD[size]);

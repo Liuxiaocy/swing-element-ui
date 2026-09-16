@@ -64,11 +64,9 @@ public class AstBadge extends AstDisplayComponent {
     public static final int SIZE_SMALL = 2;
 
     /** 各档位角标高度（像素）。 */
-    private static final int[] TIER_BADGE_H = {20, 18, 16};
+    private static final int[] TIER_BADGE_H = {22, 20, 18};
     /** 各档位红点直径（像素）。 */
     private static final int[] TIER_DOT = {12, 10, 8};
-    /** 各档位字体大小（磅）。 */
-    private static final float[] TIER_FONT = {13f, 12f, 11f};
     /** 内边距：角标偏移量。 */
     private static final int PAD = 12;
 
@@ -119,7 +117,7 @@ public class AstBadge extends AstDisplayComponent {
      */
     public AstBadge() {
         setLayout(new FillLayout());
-        setFont(theme().getFontBase().deriveFont(Font.BOLD, TIER_FONT[SIZE_DEFAULT]));
+        setFont(theme().getFontSmall().deriveFont(Font.BOLD));
         setBorder(new EmptyBorder(PAD, 0, 0, PAD));
         add(overlay, 0); // index 0 = 最后绘制 = 最上层
     }
@@ -224,7 +222,7 @@ public class AstBadge extends AstDisplayComponent {
     public boolean isHidden() { return hidden; }
 
     /**
-     * 设置尺寸档位，联动更新角标高度、红点直径和字体大小。
+     * 设置尺寸档位，联动更新角标高度与红点直径（字号统一取主题 small 档 14）。
      *
      * @param t 尺寸档位，使用 {@link #SIZE_LARGE}、{@link #SIZE_DEFAULT} 或 {@link #SIZE_SMALL}
      * @throws IllegalArgumentException 当档位值无效时抛出
@@ -234,7 +232,7 @@ public class AstBadge extends AstDisplayComponent {
         tier = t;
         badgeH = TIER_BADGE_H[t];
         dotSize = TIER_DOT[t];
-        setFont(theme().getFontBase().deriveFont(Font.BOLD, TIER_FONT[t]));
+        setFont(theme().getFontSmall().deriveFont(Font.BOLD));
         repaint();
     }
 
@@ -281,7 +279,7 @@ public class AstBadge extends AstDisplayComponent {
         if (hidden) return;
         if (count <= 0 && !dot) return;
         Graphics2D g2 = createGraphics(g);
-        Font badgeFont = theme().getFontBase().deriveFont(Font.BOLD, TIER_FONT[tier]);
+        Font badgeFont = theme().getFontSmall().deriveFont(Font.BOLD);
         g2.setFont(badgeFont);
         FontMetrics fm = g2.getFontMetrics();
         String text = badgeText(count, max);
@@ -372,18 +370,18 @@ public class AstBadge extends AstDisplayComponent {
      */
     @Override
     protected void selfCheck() {
-        // 档位基础：默认档、字体联动、非法档位抛异常
+        // 档位基础：默认档、字号恒为 small 档、非法档位抛异常
         AstBadge b = new AstBadge();
         assert b.getSizeTier() == SIZE_DEFAULT : "default tier";
-        assert b.getFont().getSize2D() == 12f : "default font=" + b.getFont().getSize2D();
+        assert b.getFont().getSize2D() == 14f : "default font=" + b.getFont().getSize2D();
         boolean threw = false;
         try { b.setSize(5); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "invalid tier must throw";
         b.setSize(SIZE_LARGE);
         assert b.getSizeTier() == SIZE_LARGE : "large tier";
-        assert b.getFont().getSize2D() == 13f : "large font=" + b.getFont().getSize2D();
+        assert b.getFont().getSize2D() == 14f : "large font=" + b.getFont().getSize2D();
         b.setSize(SIZE_SMALL);
-        assert b.getFont().getSize2D() == 11f : "small font=" + b.getFont().getSize2D();
+        assert b.getFont().getSize2D() == 14f : "small font=" + b.getFont().getSize2D();
 
         // 绘制级：dot 模式红点直径随档位变化（12 / 8，允许 ±1 抗锯齿误差）
         int dLarge = dotDiameterPx(SIZE_LARGE);
@@ -392,11 +390,11 @@ public class AstBadge extends AstDisplayComponent {
         assert Math.abs(dSmall - 8) <= 1 : "small dot ~8, got " + dSmall;
         assert dLarge > dSmall : "large dot must be bigger";
 
-        // 绘制级：count 模式圆角标高度随档位变化（20 / 16）
+        // 绘制级：count 模式圆角标高度随档位变化（22 / 18，随 FONT_SMALL=14 上调 2px）
         int hLarge = countBadgeHeightPx(SIZE_LARGE);
         int hSmall = countBadgeHeightPx(SIZE_SMALL);
-        assert Math.abs(hLarge - 20) <= 1 : "large count badge h ~20, got " + hLarge;
-        assert Math.abs(hSmall - 16) <= 1 : "small count badge h ~16, got " + hSmall;
+        assert Math.abs(hLarge - 22) <= 1 : "large count badge h ~22, got " + hLarge;
+        assert Math.abs(hSmall - 18) <= 1 : "small count badge h ~18, got " + hSmall;
 
         // --- F2: max / hidden / type ---
 

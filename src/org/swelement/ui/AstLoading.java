@@ -426,7 +426,7 @@ public class AstLoading extends AstAbstractComponent {
         // Compute centered 360×360 card for spinner + text (Element UI look)
         int cardW = 220, cardH = 160;
         if (!text.isEmpty()) {
-            FontMetrics fm = g2.getFontMetrics(theme().getFontBase().deriveFont(14f));
+            FontMetrics fm = g2.getFontMetrics(theme().getFontBase());
             int tw = Math.min(200, fm.stringWidth(text) + 24);
             cardW = Math.max(220, tw + 40);
         }
@@ -484,7 +484,7 @@ public class AstLoading extends AstAbstractComponent {
             Color textRegular = theme().getTextRegular();
             Color tc = new Color(textRegular.getRed(), textRegular.getGreen(), textRegular.getBlue(), Math.min(255, Math.max(0, aText)));
             g2.setColor(tc);
-            Font f = theme().getFontBase().deriveFont(14f);
+            Font f = theme().getFontBase();
             g2.setFont(f);
             FontMetrics fm = g2.getFontMetrics();
             int tb = cyBase + r + 22 + fm.getAscent();
@@ -580,7 +580,7 @@ public class AstLoading extends AstAbstractComponent {
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 // WRAP mode: wrap a JLabel
                 JLabel lbl = new JLabel("target content");
-                lbl.setFont(new Font("Dialog", Font.PLAIN, 14));
+                lbl.setFont(theme().getFontBase());
                 AstLoading wrap = new AstLoading(Mode.WRAP, lbl);
                 checks[0] = (wrap.getMode() == Mode.WRAP);
                 checks[1] = (wrap.getTarget() == lbl);

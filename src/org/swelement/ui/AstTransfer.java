@@ -67,15 +67,13 @@ public class AstTransfer extends AstContainerComponent {
 
     private JList<String> leftList, rightList;
     private DefaultListModel<String> leftModel, rightModel;
-    /** 列表区空态文本的垂直居中基线偏移（渲染与断言共用同一布局算法）。 */
-    private static final int EMPTY_HINT_FONT_SIZE = 13;
     private JLabel leftCount, rightCount;
     private JTextField leftSearch, rightSearch;
 
     // --- 尺寸档位（对齐 Element UI）---
     public static final int SIZE_LARGE = 0, SIZE_DEFAULT = 1, SIZE_SMALL = 2;
+    /** 各档位行高（px）：与 small 档 14px 字号配套。 */
     private static final int[] TIER_ROW_H = {32, 28, 24};
-    private static final float[] TIER_FONT = {13f, 13f, 12f};
     private int tier = SIZE_DEFAULT;
     private int rowH = 28;
     private Font cellFont;
@@ -121,7 +119,7 @@ public class AstTransfer extends AstContainerComponent {
             allItems.put(it.key, it);
         }
         setFont(UIManager.getFont("Label.font"));
-        cellFont = getFont().deriveFont(13f);
+        cellFont = theme().getFontSmall();
         applyTier();
         setLayout(new BorderLayout(8, 0));
         add(buildLeftPanel(), BorderLayout.WEST);
@@ -203,7 +201,7 @@ public class AstTransfer extends AstContainerComponent {
         p.setPreferredSize(new Dimension(220, 240));
         p.setBorder(new EmptyBorder(0, 0, 0, 0));
         leftSearch = new JTextField();
-        leftSearch.setFont(getFont().deriveFont(13f));
+        leftSearch.setFont(theme().getFontSmall());
         leftSearch.setBorder(BorderFactory.createCompoundBorder(
             BorderFactory.createLineBorder(theme().getBorderBase()),
             BorderFactory.createEmptyBorder(2, 6, 2, 6)));
@@ -221,7 +219,7 @@ public class AstTransfer extends AstContainerComponent {
         leftModel = new DefaultListModel<String>();
         leftList = makeList(leftModel);
         leftList.setCellRenderer(new TransferCellRenderer(true));
-        leftList.setFont(getFont().deriveFont(13f));
+        leftList.setFont(theme().getFontSmall());
         leftList.setBackground(Color.WHITE);
         leftList.setSelectionBackground(theme().getFillBase());
         leftList.setSelectionForeground(theme().getTextPrimary());
@@ -239,7 +237,7 @@ public class AstTransfer extends AstContainerComponent {
         sp.setBorder(BorderFactory.createLineBorder(theme().getBorderBase()));
         p.add(sp, BorderLayout.CENTER);
         leftCount = new JLabel("0 / 0");
-        leftCount.setFont(getFont().deriveFont(12f));
+        leftCount.setFont(theme().getFontSmall());
         leftCount.setForeground(theme().getTextRegular());
         leftCount.setBorder(new EmptyBorder(4, 4, 0, 0));
         p.add(leftCount, BorderLayout.SOUTH);
@@ -254,7 +252,7 @@ public class AstTransfer extends AstContainerComponent {
         JPanel top = new JPanel(); top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS)); top.setOpaque(false);
         top.add(makeHeader(rightTitle, false));
         rightSearch = new JTextField();
-        rightSearch.setFont(getFont().deriveFont(13f));
+        rightSearch.setFont(theme().getFontSmall());
         rightSearch.setBorder(BorderFactory.createCompoundBorder(
             BorderFactory.createLineBorder(theme().getBorderBase()),
             BorderFactory.createEmptyBorder(2, 6, 2, 6)));
@@ -268,7 +266,7 @@ public class AstTransfer extends AstContainerComponent {
         rightModel = new DefaultListModel<String>();
         rightList = makeList(rightModel);
         rightList.setCellRenderer(new TransferCellRenderer(false));
-        rightList.setFont(getFont().deriveFont(13f));
+        rightList.setFont(theme().getFontSmall());
         rightList.setBackground(Color.WHITE);
         rightList.setSelectionBackground(theme().getFillBase());
         rightList.setSelectionForeground(theme().getTextPrimary());
@@ -286,7 +284,7 @@ public class AstTransfer extends AstContainerComponent {
         sp.setBorder(BorderFactory.createLineBorder(theme().getBorderBase()));
         p.add(sp, BorderLayout.CENTER);
         rightCount = new JLabel("0 / 0");
-        rightCount.setFont(getFont().deriveFont(12f));
+        rightCount.setFont(theme().getFontSmall());
         rightCount.setForeground(theme().getTextRegular());
         rightCount.setBorder(new EmptyBorder(4, 4, 0, 0));
         p.add(rightCount, BorderLayout.SOUTH);
@@ -317,7 +315,7 @@ public class AstTransfer extends AstContainerComponent {
         JPanel h = new JPanel(new BorderLayout());
         h.setOpaque(false);
         JLabel lbl = new JLabel(title);
-        lbl.setFont(getFont().deriveFont(Font.BOLD, 14f));
+        lbl.setFont(theme().getFontBase().deriveFont(Font.BOLD));
         lbl.setForeground(theme().getTextPrimary());
         lbl.setBorder(new EmptyBorder(0, 0, 8, 0));
         h.add(lbl, BorderLayout.WEST);
@@ -343,7 +341,7 @@ public class AstTransfer extends AstContainerComponent {
         assertContrast(theme().getTextRegular(), Color.WHITE, "AstTransfer empty hint on white");
         Graphics2D g2 = (Graphics2D) g.create();
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        g2.setFont(getFont().deriveFont((float) EMPTY_HINT_FONT_SIZE));
+        g2.setFont(theme().getFontSmall());
         FontMetrics fm = g2.getFontMetrics();
         g2.setColor(theme().getTextRegular());
         g2.drawString(emptyText,
@@ -532,7 +530,7 @@ public class AstTransfer extends AstContainerComponent {
     /** 应用尺寸档位配置：行高、字体大小、可视行数。 */
     private void applyTier() {
         this.rowH = TIER_ROW_H[tier];
-        this.cellFont = getFont().deriveFont(TIER_FONT[tier]);
+        this.cellFont = theme().getFontSmall();
         // JList 可视行数随档位调整（整体高度同步变化）
         if (leftList != null) { leftList.setVisibleRowCount(8 - tier); rightList.setVisibleRowCount(8 - tier); }
     }

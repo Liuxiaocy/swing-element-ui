@@ -657,7 +657,7 @@ public class AstMenu extends AstInteractiveComponent {
             float h = verticalHeight();
             if (h != laidOutH) { laidOutH = h; revalidate(); slideIndicator(); }
 
-            Font subFont = getFont().deriveFont(13f);
+            Font subFont = theme().getFontSmall();
             FontMetrics fmSub = g2.getFontMetrics(subFont);
             int y = 0;
             for (int i = 0; i < entries.size(); i++) {

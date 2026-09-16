@@ -293,7 +293,7 @@ public class AstMessage {
         float getInProgress() { return anim.getProgress("in"); }
 
         @Override public Dimension getPreferredSize() {
-            Font f = theme().getFontBase().deriveFont(14f);
+            Font f = theme().getFontBase();
             FontMetrics fm = getFontMetrics(f);
             int textW = fm.stringWidth(text);
             int w = 32 + 12 + 8 + textW + 32; // icon 32x32 + 12 icon pad + 8 gap + textW + 32 right pad
@@ -332,7 +332,7 @@ public class AstMessage {
             Ellipse2D circ = new Ellipse2D.Float(iconX, iconY, 24, 24);
             g2.setColor(iconBg); g2.fill(circ);
             String glyph = glyphFor(type);
-            Font f = theme().getFontBase().deriveFont(Font.BOLD, 14f);
+            Font f = theme().getFontBase().deriveFont(Font.BOLD);
             g2.setFont(f);
             FontMetrics fm = g2.getFontMetrics(f);
             int gx = iconX + 12 - fm.stringWidth(glyph)/2;
@@ -344,7 +344,7 @@ public class AstMessage {
             Color textMain = theme().getTextPrimary();
             Color tc = new Color(textMain.getRed(), textMain.getGreen(), textMain.getBlue(), a);
             g2.setColor(tc);
-            Font tf = theme().getFontBase().deriveFont(14f);
+            Font tf = theme().getFontBase();
             g2.setFont(tf);
             FontMetrics tm = g2.getFontMetrics(tf);
             int ty = (getHeight() - tm.getHeight())/2 + tm.getAscent();

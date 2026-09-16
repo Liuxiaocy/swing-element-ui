@@ -23,7 +23,7 @@ import java.util.List;
  *     g.setColor(ThemeManager.getCurrent().getPrimary());
  *     g.fillRect(0, 0, w, h);
  *     g.setColor(Color.WHITE);
- *     g.setFont(ThemeManager.getCurrent().getFontBase().deriveFont(Font.BOLD, 28f));
+ *     g.setFont(ThemeManager.getCurrent().getFontLarge().deriveFont(Font.BOLD));
  *     FontMetrics fm = g.getFontMetrics();
  *     String s = "第一张";
  *     g.drawString(s, (w - fm.stringWidth(s)) / 2, (h - fm.getHeight()) / 2 + fm.getAscent());
@@ -423,7 +423,7 @@ public class AstCarousel extends AstInteractiveComponent {
                     g.setColor(c);
                     g.fillRect(0, 0, w, h);
                     g.setColor(Color.WHITE);
-                    g.setFont(ThemeManager.getCurrent().getFontBase().deriveFont(Font.BOLD, 28f));
+                    g.setFont(ThemeManager.getCurrent().getFontLarge().deriveFont(Font.BOLD));
                     FontMetrics fm = g.getFontMetrics();
                     String s = "幻灯片 " + (idx + 1);
                     g.drawString(s, (w - fm.stringWidth(s)) / 2, (h - fm.getHeight()) / 2 + fm.getAscent());

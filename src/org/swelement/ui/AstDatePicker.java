@@ -625,13 +625,13 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             String headerText = viewMonth.getYear() + " 年 " + viewMonth.getMonthValue() + " 月";
             g2.setColor(AstDatePicker.this.theme().getTextPrimary());
             AstDatePicker.this.assertContrast(AstDatePicker.this.theme().getTextPrimary(), Color.WHITE, "AstDatePicker header");
-            g2.setFont(AstDatePicker.this.theme().getFontBase().deriveFont(Font.BOLD, 15f));
+            g2.setFont(AstDatePicker.this.theme().getFontBase().deriveFont(Font.BOLD));
             FontMetrics hfm = g2.getFontMetrics();
             int hx = (W - hfm.stringWidth(headerText)) / 2;
             int hy = headerY + (HEADER_H - hfm.getHeight()) / 2 + hfm.getAscent();
             g2.drawString(headerText, hx, hy);
 
-            g2.setFont(AstDatePicker.this.theme().getFontBase().deriveFont(Font.BOLD, 16f));
+            g2.setFont(AstDatePicker.this.theme().getFontLarge().deriveFont(Font.BOLD));
             FontMetrics afm = g2.getFontMetrics();
             g2.setColor(AstDatePicker.this.theme().getTextRegular());
             g2.drawString("‹", 16, headerY + (HEADER_H - afm.getHeight()) / 2 + afm.getAscent());
@@ -639,7 +639,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
 
             // Weekday row
             int wky = HEADER_H;
-            g2.setFont(AstDatePicker.this.theme().getFontBase().deriveFont(Font.PLAIN, 12f));
+            g2.setFont(AstDatePicker.this.theme().getFontSmall());
             FontMetrics wfm = g2.getFontMetrics();
             for (int i = 0; i < 7; i++) {
                 int cx = 8 + i * CELL_W + (CELL_W - wfm.stringWidth(WEEKDAYS[i])) / 2;
@@ -667,7 +667,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             LocalDate hoveredDay = hoverDay;
             float hoverP = hoverAnim.getProgress(DAY_HOVER);
 
-            g2.setFont(AstDatePicker.this.theme().getFontBase().deriveFont(Font.PLAIN, 14f));
+            g2.setFont(AstDatePicker.this.theme().getFontBase());
             FontMetrics dfm = g2.getFontMetrics();
             for (int row = 0; row < 6; row++) {
                 for (int col = 0; col < 7; col++) {
@@ -730,7 +730,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             // Footer: "今天" button area
             int footY = footerTopY();
             g2.setColor(AstDatePicker.this.theme().getTextRegular());
-            g2.setFont(AstDatePicker.this.theme().getFontBase().deriveFont(Font.PLAIN, 13f));
+            g2.setFont(AstDatePicker.this.theme().getFontSmall());
             FontMetrics ffm = g2.getFontMetrics();
             String footText = "点击今天: " + formatDate(today);
             int fx = (W - ffm.stringWidth(footText)) / 2;
@@ -872,7 +872,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                     // 必须带 padding 完整落在面板内 —— 此前面板首选高未计入底部栏完整高度，
                     // 文字基线正好压在面板底边，下半被裁（只见上半截）。
                     FontMetrics ffmF = calPanel.getFontMetrics(
-                            AstDatePicker.this.theme().getFontBase().deriveFont(Font.PLAIN, 13f));
+                            AstDatePicker.this.theme().getFontSmall());
                     int fby = footerBaselineY(ffmF);
                     int footTop = footerTopY();
                     assert fby - ffmF.getAscent() >= footTop
