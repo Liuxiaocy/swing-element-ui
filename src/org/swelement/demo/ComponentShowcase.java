@@ -1,0 +1,1782 @@
+package org.swelement.demo;
+
+import org.swelement.core.AnimatedPopup;
+import org.swelement.core.ElementTheme;
+import org.swelement.core.theme.Theme;
+import org.swelement.core.theme.ThemeManager;
+import org.swelement.ui.AstAlert;
+import org.swelement.ui.AstAutoComplete;
+import org.swelement.ui.AstAvatar;
+import org.swelement.ui.AstBadge;
+import org.swelement.ui.AstBreadcrumb;
+import org.swelement.ui.AstButton;
+import org.swelement.ui.AstCalendar;
+import org.swelement.ui.AstCard;
+import org.swelement.ui.AstCarousel;
+import org.swelement.ui.AstCascader;
+import org.swelement.ui.AstCheckbox;
+import org.swelement.ui.AstCircularProgress;
+import org.swelement.ui.AstCloseButton;
+import org.swelement.ui.AstCollapse;
+import org.swelement.ui.AstContainer;
+import org.swelement.ui.AstDatePicker;
+import org.swelement.ui.AstDialog;
+import org.swelement.ui.AstDivider;
+import org.swelement.ui.AstDrawer;
+import org.swelement.ui.AstDropdown;
+import org.swelement.ui.AstEmpty;
+import org.swelement.ui.AstFloatField;
+import org.swelement.ui.AstForm;
+import org.swelement.ui.AstIcon;
+import org.swelement.ui.AstInput;
+import org.swelement.ui.AstInputNumber;
+import org.swelement.ui.AstLoading;
+import org.swelement.ui.AstMenu;
+import org.swelement.ui.AstMessage;
+import org.swelement.ui.AstMessageBox;
+import org.swelement.ui.AstNotification;
+import org.swelement.ui.AstPagination;
+import org.swelement.ui.AstPopover;
+import org.swelement.ui.AstProgress;
+import org.swelement.ui.AstProgressOverlay;
+import org.swelement.ui.AstRadio;
+import org.swelement.ui.AstRate;
+import org.swelement.ui.AstRichTooltip;
+import org.swelement.ui.AstRichTooltipManager;
+import org.swelement.ui.AstSegmented;
+import org.swelement.ui.AstSelect;
+import org.swelement.ui.AstSlider;
+import org.swelement.ui.AstSplitButton;
+import org.swelement.ui.AstSteps;
+import org.swelement.ui.AstStyledLabel;
+import org.swelement.ui.AstSwitch;
+import org.swelement.ui.AstTable;
+import org.swelement.ui.AstTableColumn;
+import org.swelement.ui.AstTabs;
+import org.swelement.ui.AstTag;
+import org.swelement.ui.AstTextArea;
+import org.swelement.ui.AstTimePicker;
+import org.swelement.ui.AstTimeline;
+import org.swelement.ui.AstTooltip;
+import org.swelement.ui.AstTransfer;
+import org.swelement.ui.AstTree;
+import org.swelement.ui.AstTriStateCheckBox;
+import org.swelement.ui.MacTrafficLights;
+
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Supplier;
+
+/**
+ * 组件展示中心（Component Showcase）— 类前端组件框架官网的全组件展示面板。
+ *
+ * <p>展示面板本身完全由本框架自己的组件搭建：
+ * <ul>
+ *   <li>整体骨架：{@link AstContainer}（HORIZONTAL：header 工具条 + aside 菜单 + main 内容区）</li>
+ *   <li>左侧导航：{@link AstMenu} 竖向菜单，分类分组（基础/输入/数据展示/反馈/导航/其他），
+ *       使用 2.0 的子菜单多开能力（{@code setUniqueOpen(false)}），多个分类可同时展开</li>
+ *   <li>顶部工具条：{@link AstInput} 搜索框（150ms 轮询实时过滤菜单项——按组件名/关键词
+ *       匹配，无匹配的分类整体隐藏）+ {@link AstSegmented} 主题切换
+ *       （element-light / element-dark / element-mac / element-mac-dark 四主题即时切换）
+ *       + {@link AstStyledLabel} 标题</li>
+ *   <li>中央内容区：{@link JScrollPane} 包裹的示例面板，点菜单项切换</li>
+ * </ul>
+ *
+ * <p>注册表驱动：{@link #REGISTRY} 为 {@code LinkedHashMap<分类, List<Entry>>}，
+ * {@link Entry} = {组件名, 关键词, Supplier&lt;JComponent&gt; 示例工厂}。
+ * 覆盖 ui 包全部 56 个公开组件（AstTableColumn / AstTableModel 等模型支撑类
+ * 通过 AstTable 示例真实实例化，不单列 Entry），每个组件至少一条 Entry 且
+ * 示例工厂真实实例化该组件并展示核心状态（正常 / 禁用 / 主要变体）。
+ * {@link AstMessage} / {@link AstNotification} 等静态弹出型组件提供触发按钮。
+ *
+ * <p>默认首页为「全部组件概览」：按分类网格列出所有组件名，点击跳转对应示例。
+ *
+ * <p>双模式约定（同 AstTabsDemo / AstSegmentedDemo）：
+ * <ul>
+ *   <li>无参：GUI 展示（EDT 启动）</li>
+ *   <li>{@code --selfcheck}：无头构建注册表全部示例面板（invokeAndWait）+
+ *       断言注册表条目数 ≥ {@link #MIN_REGISTRY}(45) 且 ≥ 覆盖清单
+ *       {@link #EXPECTED_COMPONENTS} 的每一项、每条工厂无异常实例化并离屏绘制、
+ *       菜单过滤行数、四主题 setCurrent 往返不抛异常，打印 OK 后退出</li>
+ * </ul>
+ *
+ * 自检：{@code java -ea -cp out org.swelement.demo.ComponentShowcase --selfcheck}
+ */
+public class ComponentShowcase {
+
+    // ==================== 注册表 ====================
+
+    /** 注册表条目数下限（验收硬指标：≥ ui 包公开组件数）。 */
+    static final int MIN_REGISTRY = 45;
+
+    /** 覆盖核对清单：ui 包全部公开组件（模型支撑类除外）。 */
+    static final String[] EXPECTED_COMPONENTS = {
+            // 基础组件
+            "AstButton", "AstIcon", "AstStyledLabel", "AstTag", "AstDivider", "AstCard",
+            "AstAvatar", "AstBadge", "AstContainer",
+            // 输入组件
+            "AstInput", "AstTextArea", "AstFloatField", "AstInputNumber", "AstSelect",
+            "AstAutoComplete", "AstCheckbox", "AstRadio", "AstTriStateCheckBox", "AstSwitch",
+            "AstSlider", "AstRate", "AstDatePicker", "AstTimePicker", "AstCalendar",
+            "AstCascader", "AstTransfer", "AstForm",
+            // 数据展示
+            "AstTable", "AstCollapse", "AstCarousel", "AstTimeline", "AstTree",
+            "AstProgress", "AstCircularProgress",
+            // 反馈
+            "AstAlert", "AstMessage", "AstNotification", "AstMessageBox", "AstDialog",
+            "AstDrawer", "AstLoading", "AstProgressOverlay", "AstPopover", "AstTooltip",
+            "AstRichTooltip",
+            // 导航
+            "AstMenu", "AstTabs", "AstBreadcrumb", "AstPagination", "AstDropdown",
+            "AstSplitButton", "AstSteps", "AstSegmented",
+            // 其他
+            "AstEmpty", "AstCloseButton", "MacTrafficLights",
+    };
+
+    /** 示例条目：组件名 + 搜索关键词 + 示例面板工厂。 */
+    static final class Entry {
+        /** 组件名（同时是导航键，必须唯一）。 */
+        final String name;
+        /** 搜索关键词（空格分隔，匹配时不区分大小写）。 */
+        final String keywords;
+        /** 示例面板工厂：真实实例化该组件并排布核心状态。 */
+        final Supplier<JComponent> factory;
+
+        Entry(String name, String keywords, Supplier<JComponent> factory) {
+            this.name = name;
+            this.keywords = keywords;
+            this.factory = factory;
+        }
+    }
+
+    /** 六大分类名（顺序即菜单顺序）。 */
+    private static final String CAT_BASIC = "基础组件";
+    private static final String CAT_INPUT = "输入组件";
+    private static final String CAT_DATA = "数据展示";
+    private static final String CAT_FEEDBACK = "反馈";
+    private static final String CAT_NAV = "导航";
+    private static final String CAT_OTHER = "其他";
+
+    /**
+     * 注册表：分类 → 条目列表（LinkedHashMap 保持插入顺序）。
+     */
+    private static final LinkedHashMap<String, List<Entry>> REGISTRY = new LinkedHashMap<String, List<Entry>>();
+    /** 组件名 → 所属分类（reg() 时同步维护，供详情页面包屑文案）。 */
+    private static final Map<String, String> ENTRY_CATEGORY = new LinkedHashMap<String, String>();
+
+    /** 取/建分类桶。 */
+    private static List<Entry> cat(String category) {
+        List<Entry> l = REGISTRY.get(category);
+        if (l == null) {
+            l = new ArrayList<Entry>();
+            REGISTRY.put(category, l);
+        }
+        return l;
+    }
+
+    /** 注册一条 Entry。 */
+    private static void reg(String category, String name, String keywords, Supplier<JComponent> factory) {
+        cat(category).add(new Entry(name, keywords, factory));
+        ENTRY_CATEGORY.put(name, category);
+    }
+
+    /** 全部条目（跨分类扁平、按注册顺序）。 */
+    static List<Entry> allEntries() {
+        List<Entry> all = new ArrayList<Entry>();
+        for (List<Entry> l : REGISTRY.values()) all.addAll(l);
+        return all;
+    }
+
+    /** 注册表条目总数。 */
+    static int totalEntries() { return allEntries().size(); }
+
+    /** 按组件名查找 Entry；无则 null。 */
+    static Entry findEntry(String name) {
+        for (Entry e : allEntries()) if (e.name.equals(name)) return e;
+        return null;
+    }
+
+    /** 关键词归一化：小写、去首尾空白。 */
+    private static String normalize(String q) {
+        return q == null ? "" : q.trim().toLowerCase();
+    }
+
+    /** 匹配规则：组件名或关键词包含查询串（不区分大小写；空串匹配全部）。 */
+    static boolean matches(Entry e, String query) {
+        String q = normalize(query);
+        if (q.isEmpty()) return true;
+        return e.name.toLowerCase().contains(q) || e.keywords.toLowerCase().contains(q);
+    }
+
+    static {
+        buildRegistry();
+    }
+
+    /** 构建全量注册表（56 条，覆盖 ui 包全部公开组件）。 */
+    private static void buildRegistry() {
+        // ---------- 基础组件 ----------
+        reg(CAT_BASIC, "AstButton", "button 按钮 click primary success warning danger plain round circle loading",
+                new Supplier<JComponent>() { public JComponent get() { return demoButton(); } });
+        reg(CAT_BASIC, "AstIcon", "icon 图标 vector check search setting",
+                new Supplier<JComponent>() { public JComponent get() { return demoIcon(); } });
+        reg(CAT_BASIC, "AstStyledLabel", "styled label 富文本 标签 文字",
+                new Supplier<JComponent>() { public JComponent get() { return demoStyledLabel(); } });
+        reg(CAT_BASIC, "AstTag", "tag 标签 closable plain",
+                new Supplier<JComponent>() { public JComponent get() { return demoTag(); } });
+        reg(CAT_BASIC, "AstDivider", "divider 分割线 分隔",
+                new Supplier<JComponent>() { public JComponent get() { return demoDivider(); } });
+        reg(CAT_BASIC, "AstCard", "card 卡片 shadow 阴影",
+                new Supplier<JComponent>() { public JComponent get() { return demoCard(); } });
+        reg(CAT_BASIC, "AstAvatar", "avatar 头像 circle square",
+                new Supplier<JComponent>() { public JComponent get() { return demoAvatar(); } });
+        reg(CAT_BASIC, "AstBadge", "badge 徽标 角标 dot count",
+                new Supplier<JComponent>() { public JComponent get() { return demoBadge(); } });
+        reg(CAT_BASIC, "AstContainer", "container 布局容器 layout header aside main footer",
+                new Supplier<JComponent>() { public JComponent get() { return demoContainer(); } });
+
+        // ---------- 输入组件 ----------
+        reg(CAT_INPUT, "AstInput", "input 输入框 text password search 搜索",
+                new Supplier<JComponent>() { public JComponent get() { return demoInput(); } });
+        reg(CAT_INPUT, "AstTextArea", "textarea 多行输入 文本域",
+                new Supplier<JComponent>() { public JComponent get() { return demoTextArea(); } });
+        reg(CAT_INPUT, "AstFloatField", "float field 浮动标签输入",
+                new Supplier<JComponent>() { public JComponent get() { return demoFloatField(); } });
+        reg(CAT_INPUT, "AstInputNumber", "input number 数字输入 计数器 step",
+                new Supplier<JComponent>() { public JComponent get() { return demoInputNumber(); } });
+        reg(CAT_INPUT, "AstSelect", "select 选择器 下拉 multiple filterable",
+                new Supplier<JComponent>() { public JComponent get() { return demoSelect(); } });
+        reg(CAT_INPUT, "AstAutoComplete", "autocomplete 自动补全 候选",
+                new Supplier<JComponent>() { public JComponent get() { return demoAutoComplete(); } });
+        reg(CAT_INPUT, "AstCheckbox", "checkbox 多选 复选框 button",
+                new Supplier<JComponent>() { public JComponent get() { return demoCheckbox(); } });
+        reg(CAT_INPUT, "AstRadio", "radio 单选 group",
+                new Supplier<JComponent>() { public JComponent get() { return demoRadio(); } });
+        reg(CAT_INPUT, "AstTriStateCheckBox", "tri state 三态 复选 indeterminate",
+                new Supplier<JComponent>() { public JComponent get() { return demoTriStateCheckBox(); } });
+        reg(CAT_INPUT, "AstSwitch", "switch 开关 toggle draggable",
+                new Supplier<JComponent>() { public JComponent get() { return demoSwitch(); } });
+        reg(CAT_INPUT, "AstSlider", "slider 滑块 滑杆",
+                new Supplier<JComponent>() { public JComponent get() { return demoSlider(); } });
+        reg(CAT_INPUT, "AstRate", "rate 评分 star 星级 half",
+                new Supplier<JComponent>() { public JComponent get() { return demoRate(); } });
+        reg(CAT_INPUT, "AstDatePicker", "date picker 日期选择 calendar range",
+                new Supplier<JComponent>() { public JComponent get() { return demoDatePicker(); } });
+        reg(CAT_INPUT, "AstTimePicker", "time picker 时间选择 seconds",
+                new Supplier<JComponent>() { public JComponent get() { return demoTimePicker(); } });
+        reg(CAT_INPUT, "AstCalendar", "calendar 日历 面板 month",
+                new Supplier<JComponent>() { public JComponent get() { return demoCalendar(); } });
+        reg(CAT_INPUT, "AstCascader", "cascader 级联选择 path",
+                new Supplier<JComponent>() { public JComponent get() { return demoCascader(); } });
+        reg(CAT_INPUT, "AstTransfer", "transfer 穿梭框 穿梭 双栏",
+                new Supplier<JComponent>() { public JComponent get() { return demoTransfer(); } });
+        reg(CAT_INPUT, "AstForm", "form 表单 校验 validate rule",
+                new Supplier<JComponent>() { public JComponent get() { return demoForm(); } });
+
+        // ---------- 数据展示 ----------
+        reg(CAT_DATA, "AstTable", "table 表格 data grid 列",
+                new Supplier<JComponent>() { public JComponent get() { return demoTable(); } });
+        reg(CAT_DATA, "AstCollapse", "collapse 折叠面板 accordion 手风琴",
+                new Supplier<JComponent>() { public JComponent get() { return demoCollapse(); } });
+        reg(CAT_DATA, "AstCarousel", "carousel 走马灯 轮播 slide",
+                new Supplier<JComponent>() { public JComponent get() { return demoCarousel(); } });
+        reg(CAT_DATA, "AstTimeline", "timeline 时间线 活动",
+                new Supplier<JComponent>() { public JComponent get() { return demoTimeline(); } });
+        reg(CAT_DATA, "AstTree", "tree 树形节点 hierarchy",
+                new Supplier<JComponent>() { public JComponent get() { return demoTree(); } });
+        reg(CAT_DATA, "AstProgress", "progress 进度条 linear",
+                new Supplier<JComponent>() { public JComponent get() { return demoProgress(); } });
+        reg(CAT_DATA, "AstCircularProgress", "circular progress 环形进度 indeterminate",
+                new Supplier<JComponent>() { public JComponent get() { return demoCircularProgress(); } });
+
+        // ---------- 反馈 ----------
+        reg(CAT_FEEDBACK, "AstAlert", "alert 警告 提示条 closable",
+                new Supplier<JComponent>() { public JComponent get() { return demoAlert(); } });
+        reg(CAT_FEEDBACK, "AstMessage", "message 消息提示 toast 全局",
+                new Supplier<JComponent>() { public JComponent get() { return demoMessage(); } });
+        reg(CAT_FEEDBACK, "AstNotification", "notification 通知 角落",
+                new Supplier<JComponent>() { public JComponent get() { return demoNotification(); } });
+        reg(CAT_FEEDBACK, "AstMessageBox", "message box 弹框 alert confirm",
+                new Supplier<JComponent>() { public JComponent get() { return demoMessageBox(); } });
+        reg(CAT_FEEDBACK, "AstDialog", "dialog 对话框 modal 模态",
+                new Supplier<JComponent>() { public JComponent get() { return demoDialog(); } });
+        reg(CAT_FEEDBACK, "AstDrawer", "drawer 抽屉 滑出",
+                new Supplier<JComponent>() { public JComponent get() { return demoDrawer(); } });
+        reg(CAT_FEEDBACK, "AstLoading", "loading 加载 遮罩 spinner wrap",
+                new Supplier<JComponent>() { public JComponent get() { return demoLoading(); } });
+        reg(CAT_FEEDBACK, "AstProgressOverlay", "progress overlay 进度遮罩 全屏",
+                new Supplier<JComponent>() { public JComponent get() { return demoProgressOverlay(); } });
+        reg(CAT_FEEDBACK, "AstPopover", "popover 弹出卡片 点击",
+                new Supplier<JComponent>() { public JComponent get() { return demoPopover(); } });
+        reg(CAT_FEEDBACK, "AstTooltip", "tooltip 文字提示 hover",
+                new Supplier<JComponent>() { public JComponent get() { return demoTooltip(); } });
+        reg(CAT_FEEDBACK, "AstRichTooltip", "rich tooltip 富提示 标题描述",
+                new Supplier<JComponent>() { public JComponent get() { return demoRichTooltip(); } });
+
+        // ---------- 导航 ----------
+        reg(CAT_NAV, "AstMenu", "menu 菜单 导航 vertical unique-open",
+                new Supplier<JComponent>() { public JComponent get() { return demoMenu(); } });
+        reg(CAT_NAV, "AstTabs", "tabs 标签页 选项卡 vertical",
+                new Supplier<JComponent>() { public JComponent get() { return demoTabs(); } });
+        reg(CAT_NAV, "AstBreadcrumb", "breadcrumb 面包屑 路径",
+                new Supplier<JComponent>() { public JComponent get() { return demoBreadcrumb(); } });
+        reg(CAT_NAV, "AstPagination", "pagination 分页 页码",
+                new Supplier<JComponent>() { public JComponent get() { return demoPagination(); } });
+        reg(CAT_NAV, "AstDropdown", "dropdown 下拉菜单",
+                new Supplier<JComponent>() { public JComponent get() { return demoDropdown(); } });
+        reg(CAT_NAV, "AstSplitButton", "split button 拆分按钮",
+                new Supplier<JComponent>() { public JComponent get() { return demoSplitButton(); } });
+        reg(CAT_NAV, "AstSteps", "steps 步骤条 流程",
+                new Supplier<JComponent>() { public JComponent get() { return demoSteps(); } });
+        reg(CAT_NAV, "AstSegmented", "segmented 分段控制器 segment",
+                new Supplier<JComponent>() { public JComponent get() { return demoSegmented(); } });
+
+        // ---------- 其他 ----------
+        reg(CAT_OTHER, "AstEmpty", "empty 空状态 无数据",
+                new Supplier<JComponent>() { public JComponent get() { return demoEmpty(); } });
+        reg(CAT_OTHER, "AstCloseButton", "close button 关闭按钮",
+                new Supplier<JComponent>() { public JComponent get() { return demoCloseButton(); } });
+        reg(CAT_OTHER, "MacTrafficLights", "mac traffic lights 红绿灯 窗口控制",
+                new Supplier<JComponent>() { public JComponent get() { return demoMacTrafficLights(); } });
+    }
+
+    // ==================== 四主题 ====================
+
+    private static final String[] THEME_NAMES = {
+            "element-light", "element-dark", "element-mac", "element-mac-dark",
+    };
+    private static final String[] THEME_LABELS = { "Element", "Dark", "Mac", "Mac Dark" };
+
+    // ==================== UI 状态 ====================
+
+    private static final String HOME_KEY = "@home";
+
+    private static JFrame frame;
+    private static AstContainer rootContainer;
+    private static JPanel toolbar;
+    private static JPanel menuHost;
+    private static AstMenu menu;
+    private static JScrollPane centerScroll;
+    private static JPanel centerHost;
+    private static AstInput searchBox;
+    private static AstSegmented themeSeg;
+    private static javax.swing.Timer searchTimer;
+
+    /** 当前生效的搜索过滤串（已应用进菜单的）。 */
+    private static String appliedFilter = "";
+    /** 当前显示的导航键：{@link #HOME_KEY} 或组件名。 */
+    private static String currentKey = HOME_KEY;
+    /** 当前菜单里 可导航键 → {父项索引, 子项索引}（buildMenu 时同步重建）。 */
+    private static final Map<String, int[]> navPositions = new LinkedHashMap<String, int[]>();
+
+    // ==================== 入口 ====================
+
+    public static void main(String[] args) {
+        if (args.length > 0 && "--selfcheck".equals(args[0])) { selfCheck(); return; }
+        try { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()); } catch (Throwable ignore) {}
+        SwingUtilities.invokeLater(new Runnable() { public void run() { start(); } });
+    }
+
+    /** GUI 模式：EDT 构建展示窗口。 */
+    private static void start() {
+        frame = new JFrame("Swing Element UI · 组件展示中心");
+        frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        frame.setContentPane(buildRoot());
+        frame.setSize(1200, 760);
+        frame.setLocationRelativeTo(null);
+        frame.setVisible(true);
+
+        // 搜索实时过滤：AstInput 未暴露文档监听，用 150ms EDT Timer 轮询比对文本
+        searchTimer = new javax.swing.Timer(150, new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) { pollSearch(); }
+        });
+        searchTimer.start();
+
+        // 主题切换后整体重建 chrome + 当前示例，保证所有自绘文本立即随主题
+        ThemeManager.addThemeChangeListener(new ThemeManager.ThemeChangeListener() {
+            public void onThemeChanged(Theme oldTheme, Theme newTheme) {
+                SwingUtilities.invokeLater(new Runnable() { public void run() {
+                    if (frame == null) return;
+                    frame.setContentPane(buildRoot());
+                    frame.validate();
+                    frame.repaint();
+                }});
+            }
+        });
+    }
+
+    // ==================== 骨架搭建 ====================
+
+    /**
+     * 构建整体骨架：AstContainer(HORIZONTAL) = header 工具条 + aside 菜单 + main 内容区。
+     * 包私有可见：selfcheck 复用。
+     */
+    static JComponent buildRoot() {
+        rootContainer = new AstContainer(AstContainer.HORIZONTAL);
+
+        rootContainer.setHeader(buildToolbar());
+
+        // 左侧：AstMenu 竖向导航（2.0 多开：多个分类可同时展开）
+        menuHost = new JPanel(new BorderLayout());
+        menuHost.setBackground(ThemeManager.getCurrent().getFillBlank());
+        JScrollPane menuScroll = new JScrollPane(menuHost,
+                ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
+                ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        menuScroll.setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1,
+                ThemeManager.getCurrent().getBorderBase()));
+        menuScroll.getViewport().setBackground(ThemeManager.getCurrent().getFillBlank());
+        rootContainer.setAside(menuScroll);
+
+        // 中央：JScrollPane 包裹示例面板
+        centerHost = new JPanel(new BorderLayout());
+        centerHost.setBackground(ThemeManager.getCurrent().getFillBlank());
+        centerScroll = new JScrollPane(centerHost);
+        centerScroll.setBorder(null);
+        centerScroll.getVerticalScrollBar().setUnitIncrement(20);
+        rootContainer.setMain(centerScroll);
+
+        rebuildMenu();
+        navigate(HOME_KEY);
+        return rootContainer;
+    }
+
+    /** 顶部工具条：标题 + 搜索框 + 主题分段切换。 */
+    private static JComponent buildToolbar() {
+        toolbar = new JPanel(new BorderLayout(16, 0));
+        toolbar.setBorder(new EmptyBorder(0, 16, 0, 16));
+
+        // 左：AstStyledLabel 标题（主色加粗 + 默认正文）
+        AstStyledLabel title = new AstStyledLabel("Swing Element UI 组件展示");
+        title.addStyleRange(0, 16, AstStyledLabel.StyleRange.builder()
+                .fg(ThemeManager.getCurrent().getPrimary()).bold().build());
+        JPanel west = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        west.setOpaque(false);
+        west.add(title);
+        toolbar.add(west, BorderLayout.WEST);
+
+        // 中：搜索框（实时过滤菜单项）
+        searchBox = new AstInput("搜索组件名或关键词…");
+        searchBox.setPrefixIcon(AstIcon.SEARCH);
+        searchBox.setColumns(18);
+        if (!appliedFilter.isEmpty()) searchBox.setText(appliedFilter);
+        JPanel center = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        center.setOpaque(false);
+        center.add(searchBox);
+        toolbar.add(center, BorderLayout.CENTER);
+
+        // 右：主题切换（AstSegmented 四段）
+        themeSeg = new AstSegmented();
+        for (String label : THEME_LABELS) themeSeg.addItem(label);
+        themeSeg.setSelectedIndex(Math.max(0, Arrays.asList(THEME_NAMES)
+                .indexOf(ThemeManager.getCurrent().getName())));
+        themeSeg.addSelectionListener(new java.util.function.IntConsumer() {
+            public void accept(int index) {
+                if (index >= 0 && index < THEME_NAMES.length) ThemeManager.setCurrent(THEME_NAMES[index]);
+            }
+        });
+        JPanel east = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        east.setOpaque(false);
+        JLabel themeTip = lbl("主题");
+        east.add(themeTip);
+        east.add(themeSeg);
+        toolbar.add(east, BorderLayout.EAST);
+
+        applyToolbarTheme();
+        return toolbar;
+    }
+
+    /** 工具条/菜单宿主/内容区的主题底色（buildRoot 与主题监听共用）。 */
+    private static void applyToolbarTheme() {
+        Theme t = ThemeManager.getCurrent();
+        toolbar.setBackground(t.getFillLight());
+        if (menuHost != null) menuHost.setBackground(t.getFillBlank());
+        if (centerHost != null) centerHost.setBackground(t.getFillBlank());
+    }
+
+    // ==================== 菜单与导航 ====================
+
+    /** 搜索轮询：文本变化才重建菜单。 */
+    private static void pollSearch() {
+        if (searchBox == null) return;
+        String q = searchBox.getText().trim();
+        if (!q.equals(appliedFilter)) rebuildMenuWith(q);
+    }
+
+    /** 用当前过滤串重建菜单。 */
+    private static void rebuildMenu() { rebuildMenuWith(appliedFilter); }
+
+    /** 用指定过滤串重建左侧菜单（过滤后无匹配的分类整体隐藏）。 */
+    private static void rebuildMenuWith(String filter) {
+        appliedFilter = normalize(filter);
+        menu = buildMenu(appliedFilter);
+        if (menuHost != null) {
+            menuHost.removeAll();
+            menuHost.add(menu, BorderLayout.NORTH);
+            menuHost.revalidate();
+            menuHost.repaint();
+        }
+        syncMenuActive(currentKey);
+    }
+
+    /**
+     * 按注册表 + 过滤串构建竖向菜单。
+     * 第 0 项固定为「全部组件概览」；其后每个有匹配条目的分类一个子菜单父项。
+     * 多开：{@code setUniqueOpen(false)}（2.0 能力，多个分类同时展开）。
+     */
+    private static AstMenu buildMenu(String filter) {
+        AstMenu m = new AstMenu();
+        m.setMode(AstMenu.MODE_VERTICAL);
+        m.setUniqueOpen(false);
+        navPositions.clear();
+        navPositions.put(HOME_KEY, new int[]{0, -1});
+        m.addMenuItem("全部组件概览", new Runnable() { public void run() { navigate(HOME_KEY); } });
+
+        int parent = 0;
+        for (Map.Entry<String, List<Entry>> c : REGISTRY.entrySet()) {
+            List<Entry> hits = new ArrayList<Entry>();
+            for (Entry e : c.getValue()) if (matches(e, filter)) hits.add(e);
+            if (hits.isEmpty()) continue;               // 无匹配分类隐藏
+            parent++;
+            String[] labels = new String[hits.size()];
+            Runnable[] actions = new Runnable[hits.size()];
+            int sub = 0;
+            for (Entry e : hits) {
+                final String key = e.name;
+                labels[sub] = key;
+                actions[sub] = new Runnable() { public void run() { navigate(key); } };
+                navPositions.put(key, new int[]{parent, sub});
+                sub++;
+            }
+            m.addSubMenu(c.getKey() + "（" + hits.size() + "）", labels, actions);
+        }
+        return m;
+    }
+
+    /**
+     * 菜单结构（供 selfcheck 断言行数）：{分类父项数, 匹配子项总数}。
+     */
+    static int[] menuStructure(String filter) {
+        int parents = 0, subs = 0;
+        for (List<Entry> l : REGISTRY.values()) {
+            int n = 0;
+            for (Entry e : l) if (matches(e, filter)) n++;
+            if (n > 0) { parents++; subs += n; }
+        }
+        return new int[]{parents, subs};
+    }
+
+    /** 同步菜单激活项到指定导航键（键被过滤掉时仅清除高亮）。 */
+    private static void syncMenuActive(String key) {
+        if (menu == null) return;
+        int[] pos = navPositions.get(key);
+        if (pos != null) menu.setActive(pos[0], pos[1]);
+        else menu.setActive(-1);
+    }
+
+    /** 切换中央内容区到指定导航键。 */
+    private static void navigate(String key) {
+        currentKey = key;
+        Entry e = HOME_KEY.equals(key) ? null : findEntry(key);
+        JComponent content = e == null ? buildOverview() : buildSection(e);
+        if (centerHost != null) {
+            centerHost.removeAll();
+            centerHost.add(content, BorderLayout.CENTER);
+            centerHost.revalidate();
+            centerHost.repaint();
+            if (centerScroll != null) centerScroll.getVerticalScrollBar().setValue(0);
+        }
+        syncMenuActive(key);
+    }
+
+    // ==================== 页面构建 ====================
+
+    /** 首页「全部组件概览」：按分类网格列出所有组件名，点击跳转。 */
+    private static JComponent buildOverview() {
+        Theme t = ThemeManager.getCurrent();
+        JPanel p = vstack();
+        JLabel title = new JLabel("全部组件概览");
+        title.setFont(t.getFontLarge().deriveFont(Font.BOLD));
+        title.setForeground(t.getTextPrimary());
+        title.setAlignmentX(Component.LEFT_ALIGNMENT);
+        p.add(title);
+        JLabel desc = lbl("共 " + totalEntries() + " 个组件 · 点击组件名查看示例 · 顶部搜索框可实时过滤左侧菜单");
+        desc.setBorder(new EmptyBorder(4, 0, 4, 0));
+        desc.setAlignmentX(Component.LEFT_ALIGNMENT);
+        p.add(desc);
+        for (Map.Entry<String, List<Entry>> c : REGISTRY.entrySet()) {
+            p.add(caption(c.getKey() + "（" + c.getValue().size() + "）"));
+            JPanel grid = new JPanel(new GridLayout(0, 4, 8, 8));
+            grid.setOpaque(false);
+            grid.setAlignmentX(Component.LEFT_ALIGNMENT);
+            for (final Entry e : c.getValue()) {
+                AstButton b = new AstButton(e.name);
+                b.setTextStyle(true);
+                b.addActionListener(new java.awt.event.ActionListener() {
+                    public void actionPerformed(java.awt.event.ActionEvent ev) { navigate(e.name); }
+                });
+                grid.add(b);
+            }
+            p.add(grid);
+        }
+        return p;
+    }
+
+    /** 单组件示例页：大标题 + 分类路径 + 工厂面板。 */
+    private static JComponent buildSection(Entry e) {
+        Theme t = ThemeManager.getCurrent();
+        JPanel p = vstack();
+        JLabel title = new JLabel(e.name);
+        title.setFont(t.getFontLarge().deriveFont(Font.BOLD));
+        title.setForeground(t.getTextPrimary());
+        title.setAlignmentX(Component.LEFT_ALIGNMENT);
+        p.add(title);
+        JLabel path = lbl("分类：" + ENTRY_CATEGORY.get(e.name) + " · 关键词：" + e.keywords);
+        path.setBorder(new EmptyBorder(2, 0, 8, 0));
+        path.setAlignmentX(Component.LEFT_ALIGNMENT);
+        p.add(path);
+        JComponent demo = e.factory.get();
+        demo.setAlignmentX(Component.LEFT_ALIGNMENT);
+        p.add(demo);
+        return p;
+    }
+
+    // ==================== 通用小部件 ====================
+
+    /** 垂直排布容器（透明、主题由宿主决定）。 */
+    private static JPanel vstack() {
+        JPanel p = new JPanel();
+        p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
+        p.setOpaque(false);
+        p.setBorder(new EmptyBorder(12, 16, 16, 16));
+        return p;
+    }
+
+    /** 一行（可选说明前缀）：FlowLayout 左对齐。 */
+    private static JPanel row(Object caption, JComponent... cs) {
+        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 6));
+        p.setOpaque(false);
+        p.setAlignmentX(Component.LEFT_ALIGNMENT);
+        if (caption instanceof String) p.add(lbl((String) caption));
+        for (JComponent c : cs) p.add(c);
+        return p;
+    }
+
+    /** 小节标题。 */
+    private static JLabel caption(String text) {
+        JLabel l = new JLabel(text);
+        l.setFont(ThemeManager.getCurrent().getFontBase().deriveFont(Font.BOLD));
+        l.setForeground(ThemeManager.getCurrent().getTextPrimary());
+        l.setBorder(new EmptyBorder(10, 0, 2, 0));
+        l.setAlignmentX(Component.LEFT_ALIGNMENT);
+        return l;
+    }
+
+    /** 主题正文色小标签（构建时取当前主题色；主题切换会整页重建）。 */
+    private static JLabel lbl(String text) {
+        JLabel l = new JLabel(text);
+        l.setForeground(ThemeManager.getCurrent().getTextRegular());
+        l.setFont(ThemeManager.getCurrent().getFontSmall());
+        return l;
+    }
+
+    /** 固定首选尺寸。 */
+    private static JComponent fixed(JComponent c, int w, int h) {
+        c.setPreferredSize(new Dimension(w, h));
+        return c;
+    }
+
+    // ==================== 示例工厂（每组件一个，展示核心状态） ====================
+
+    private static JComponent demoButton() {
+        JPanel p = vstack();
+        p.add(caption("类型（default / primary / success / warning / danger / info）"));
+        p.add(row(null, new AstButton("Default"),
+                new AstButton("Primary", AstButton.PRIMARY, false),
+                new AstButton("Success", AstButton.SUCCESS, false),
+                new AstButton("Warning", AstButton.WARNING, false),
+                new AstButton("Danger", AstButton.DANGER, false),
+                new AstButton("Info", AstButton.INFO, false)));
+        p.add(caption("朴素 plain 与文本 text"));
+        JPanel plainRow = row(null,
+                new AstButton("Plain", AstButton.PRIMARY, true),
+                new AstButton("Plain", AstButton.SUCCESS, true),
+                new AstButton("Plain", AstButton.DANGER, true));
+        AstButton textStyle = new AstButton("Text Button");
+        textStyle.setTextStyle(true);
+        plainRow.add(textStyle);
+        p.add(plainRow);
+        p.add(caption("尺寸 / 圆角 / 图标 / 状态"));
+        AstButton large = new AstButton("Large", AstButton.PRIMARY, false);
+        large.setSize(AstButton.SIZE_LARGE);
+        AstButton small = new AstButton("Small", AstButton.PRIMARY, false);
+        small.setSize(AstButton.SIZE_SMALL);
+        AstButton round = new AstButton("Round", AstButton.PRIMARY, false);
+        round.setRound(true);
+        AstButton circle = new AstButton("", AstButton.PRIMARY, false);
+        circle.setCircle(true);
+        circle.setIcon(new AstIcon(AstIcon.Type.PLUS));
+        AstButton disabled = new AstButton("禁用", AstButton.PRIMARY, false);
+        disabled.setEnabled(false);
+        AstButton loading = new AstButton("加载中", AstButton.PRIMARY, false);
+        loading.setLoading(true);
+        p.add(row(null, large, small, round, circle, disabled, loading));
+        return p;
+    }
+
+    private static JComponent demoIcon() {
+        JPanel p = vstack();
+        p.add(caption("基础图标（默认色 / 主题色 / 语义色）"));
+        JPanel r1 = row(null, new AstIcon(AstIcon.Type.CHECK), new AstIcon(AstIcon.Type.CLOSE),
+                new AstIcon(AstIcon.Type.PLUS), new AstIcon(AstIcon.Type.MINUS),
+                new AstIcon(AstIcon.Type.SEARCH), new AstIcon(AstIcon.Type.SETTING),
+                new AstIcon(AstIcon.Type.USER), new AstIcon(AstIcon.Type.EDIT),
+                new AstIcon(AstIcon.Type.DELETE), new AstIcon(AstIcon.Type.REFRESH));
+        p.add(r1);
+        p.add(caption("语义色 + 尺寸 + 旋转"));
+        Theme t = ThemeManager.getCurrent();
+        JPanel r2 = row(null,
+                new AstIcon(AstIcon.Type.SUCCESS, t.getSuccess(), 20),
+                new AstIcon(AstIcon.Type.WARNING, t.getWarning(), 20),
+                new AstIcon(AstIcon.Type.ERROR, t.getDanger(), 20),
+                new AstIcon(AstIcon.Type.INFO, t.getInfo(), 28),
+                new AstIcon(AstIcon.Type.ARROW_UP, t.getTextRegular(), 16),
+                new AstIcon(AstIcon.Type.ARROW_DOWN, t.getTextRegular(), 16));
+        AstIcon spin = new AstIcon(AstIcon.Type.REFRESH, t.getPrimary(), 20);
+        spin.setSpinEnabled(true);
+        r2.add(lbl("← 旋转中"));
+        r2.add(spin);
+        p.add(r2);
+        return p;
+    }
+
+    private static JComponent demoStyledLabel() {
+        JPanel p = vstack();
+        p.add(caption("富文本区间（fg / bg / 粗体 / 下划线）"));
+        AstStyledLabel l1 = new AstStyledLabel("Swing Element UI — 组件总览");
+        l1.addStyleRange(0, 16, AstStyledLabel.StyleRange.builder()
+                .fg(ThemeManager.getCurrent().getPrimary()).bold().build());
+        l1.addStyleRange(19, 4, AstStyledLabel.StyleRange.builder().underline().build());
+        AstStyledLabel l2 = new AstStyledLabel("警告：磁盘空间不足（高亮背景）");
+        l2.addStyleRange(0, 2, AstStyledLabel.StyleRange.builder()
+                .fg(ThemeManager.getCurrent().getDanger()).bold().build());
+        l2.addStyleRange(11, 9, AstStyledLabel.StyleRange.builder()
+                .bg(ThemeManager.getCurrent().getWarning()).build());
+        p.add(row(null, l1));
+        p.add(row(null, l2));
+        return p;
+    }
+
+    private static JComponent demoTag() {
+        JPanel p = vstack();
+        p.add(caption("五种类型 + plain 效果"));
+        p.add(row(null, new AstTag("Primary", AstTag.PRIMARY, false),
+                new AstTag("Success", AstTag.SUCCESS, false),
+                new AstTag("Warning", AstTag.WARNING, false),
+                new AstTag("Danger", AstTag.DANGER, false),
+                new AstTag("Info", AstTag.INFO, false)));
+        p.add(caption("plain / closable / 禁用"));
+        AstTag plain = new AstTag("Plain", AstTag.PRIMARY, false);
+        plain.setEffect(AstTag.EFFECT_PLAIN);
+        AstTag closable = new AstTag("可关闭", AstTag.DANGER, true);
+        AstTag disabled = new AstTag("禁用", AstTag.INFO, false);
+        disabled.setEnabled(false);
+        p.add(row(null, plain, closable, disabled));
+        return p;
+    }
+
+    private static JComponent demoDivider() {
+        JPanel p = vstack();
+        p.add(caption("水平分割线（文字左 / 中 / 右对齐）"));
+        p.add(row(null, fixed(new AstDivider(AstDivider.HORIZONTAL, "左对齐", AstDivider.ALIGN_LEFT), 280, 24)));
+        p.add(row(null, fixed(new AstDivider(AstDivider.HORIZONTAL, "居中"), 280, 24)));
+        p.add(row(null, fixed(new AstDivider(AstDivider.HORIZONTAL, "右对齐", AstDivider.ALIGN_RIGHT), 280, 24)));
+        p.add(caption("垂直分割线"));
+        p.add(row(null, new AstButton("上一页"), new AstDivider(AstDivider.VERTICAL),
+                new AstButton("下一页"), new AstDivider(AstDivider.VERTICAL),
+                new AstButton("刷新")));
+        return p;
+    }
+
+    private static JComponent demoCard() {
+        JPanel p = vstack();
+        p.add(caption("基础卡片 / hover 阴影卡片"));
+        AstCard simple = new AstCard("基础卡片");
+        JPanel sc = new JPanel(new GridLayout(2, 1, 0, 4));
+        sc.setOpaque(false);
+        sc.add(lbl("近 30 天订单量 1,024 单"));
+        sc.add(lbl("较上周增长 12%"));
+        simple.setContent(sc);
+        AstCard hover = new AstCard("Hover 阴影", true, AstCard.Shadow.HOVER);
+        JPanel hc = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
+        hc.setOpaque(false);
+        hc.add(new AstButton("操作", AstButton.PRIMARY, true));
+        hc.add(new AstButton("详情", AstButton.DEFAULT, false));
+        hover.setContent(hc);
+        p.add(row(null, fixed(simple, 260, 140), fixed(hover, 260, 140)));
+        return p;
+    }
+
+    private static JComponent demoAvatar() {
+        JPanel p = vstack();
+        p.add(caption("形状与尺寸（circle / square）"));
+        p.add(row(null, new AstAvatar('S', 48, AstAvatar.CIRCLE),
+                new AstAvatar(new Color(0x67C23A), "El", 48, AstAvatar.SQUARE),
+                new AstAvatar('U', 32, AstAvatar.CIRCLE),
+                new AstAvatar(new Color(0xE6A23C), "Admin", 64, AstAvatar.SQUARE)));
+        return p;
+    }
+
+    private static JComponent demoBadge() {
+        JPanel p = vstack();
+        p.add(caption("数字徽标 / 圆点徽标 / 超上限"));
+        AstBadge count = new AstBadge();
+        count.setContent(new AstButton("评论"));
+        count.setCount(12);
+        AstBadge dot = new AstBadge();
+        dot.setContent(new AstButton("消息"));
+        dot.setDot(true);
+        AstBadge overflow = new AstBadge();
+        overflow.setContent(new AstButton("待办"));
+        overflow.setMax(9);
+        overflow.setCount(99);
+        AstBadge avatarBadge = new AstBadge();
+        avatarBadge.setContent(new AstAvatar('A', 48, AstAvatar.CIRCLE));
+        avatarBadge.setCount(6);
+        p.add(row(null, count, dot, overflow, avatarBadge));
+        return p;
+    }
+
+    private static JComponent demoContainer() {
+        JPanel p = vstack();
+        p.add(caption("布局容器（header / aside / main / footer）— 本展示页骨架即由它搭建"));
+        AstContainer c = new AstContainer(AstContainer.HORIZONTAL);
+        JLabel head = lbl("Header 页头");
+        head.setHorizontalAlignment(SwingConstants.CENTER);
+        c.setHeader(head);
+        JLabel aside = lbl("Aside 侧栏");
+        aside.setHorizontalAlignment(SwingConstants.CENTER);
+        c.setAside(aside);
+        JLabel main = lbl("Main 主内容区");
+        main.setHorizontalAlignment(SwingConstants.CENTER);
+        c.setMain(main);
+        JLabel foot = lbl("Footer 页脚");
+        foot.setHorizontalAlignment(SwingConstants.CENTER);
+        c.setFooter(foot);
+        p.add(fixed(c, 660, 320));
+        return p;
+    }
+
+    private static JComponent demoInput() {
+        JPanel p = vstack();
+        p.add(caption("尺寸档位 / 密码 / 前缀图标"));
+        AstInput large = new AstInput("大号输入框");
+        large.setSize(AstInput.SIZE_LARGE);
+        large.setColumns(14);
+        AstInput def = new AstInput("默认输入框");
+        def.setColumns(14);
+        AstInput small = new AstInput("小号输入框");
+        small.setSize(AstInput.SIZE_SMALL);
+        small.setColumns(14);
+        p.add(row(null, large, def, small));
+        AstInput pwd = new AstInput("请输入密码", AstInput.PASSWORD);
+        pwd.setColumns(14);
+        AstInput search = new AstInput("搜索关键词");
+        search.setPrefixIcon(AstIcon.SEARCH);
+        search.setColumns(14);
+        AstInput disabled = new AstInput("禁用状态");
+        disabled.setColumns(14);
+        disabled.setEnabled(false);
+        p.add(row(null, pwd, search, disabled));
+        return p;
+    }
+
+    private static JComponent demoTextArea() {
+        JPanel p = vstack();
+        p.add(caption("多行文本（正常 / 禁用）"));
+        AstTextArea disabled = new AstTextArea("禁用状态", 4, 20);
+        disabled.setEnabled(false);
+        p.add(row(null, new AstTextArea("请输入多行内容", 4, 24), fixed(disabled, 240, 90)));
+        return p;
+    }
+
+    private static JComponent demoFloatField() {
+        JPanel p = vstack();
+        p.add(caption("浮动标签输入（聚焦/有值时标签上浮）"));
+        AstFloatField f1 = new AstFloatField("用户名");
+        f1.setText("element");
+        p.add(row(null, f1, new AstFloatField("请输入邮箱")));
+        return p;
+    }
+
+    private static JComponent demoInputNumber() {
+        JPanel p = vstack();
+        p.add(caption("数字输入（步进 / 精度 / 禁用）"));
+        AstInputNumber n1 = new AstInputNumber(0, 100, 1, 10);
+        AstInputNumber n2 = new AstInputNumber(0, 10, 0.1, 1.5, 1);
+        AstInputNumber n3 = new AstInputNumber(0, 100, 1, 0);
+        n3.setEnabled(false);
+        p.add(row(null, n1, n2, n3, lbl("min=0 max=100 step=1 · 精度 1 位小数 · 禁用")));
+        return p;
+    }
+
+    private static JComponent demoSelect() {
+        JPanel p = vstack();
+        p.add(caption("单选（默认选中）"));
+        AstSelect single = new AstSelect(new String[]{"北京", "上海", "广州", "深圳"});
+        single.setSelectedValue("上海");
+        p.add(row(null, single, lbl("← 点击展开下拉")));
+        p.add(caption("多选 + 可过滤 + 禁用项"));
+        AstSelect multi = new AstSelect(true, true);
+        multi.addOption(new AstSelect.Option("Java", "java"));
+        multi.addOption(new AstSelect.Option("Kotlin", "kotlin"));
+        multi.addOption(new AstSelect.Option("Groovy", "groovy", null, true));
+        multi.addOption(new AstSelect.Option("Scala", "scala"));
+        p.add(row(null, multi));
+        return p;
+    }
+
+    private static JComponent demoAutoComplete() {
+        JPanel p = vstack();
+        p.add(caption("自动补全（输入触发候选浮层，↑↓ 选择 Enter 回写）"));
+        AstInput input = new AstInput("请输入框架名");
+        input.setColumns(18);
+        AstAutoComplete ac = new AstAutoComplete(input);
+        ac.setSuggestions("Swing", "SWT", "JavaFX", "Element UI", "Element Plus", "FlatLaf");
+        ac.addCompletionListener(new java.util.function.Consumer<String>() {
+            public void accept(String v) { System.out.println("[ComponentShowcase] AutoComplete 选中: " + v); }
+        });
+        p.add(row(null, ac));
+        return p;
+    }
+
+    private static JComponent demoCheckbox() {
+        JPanel p = vstack();
+        p.add(caption("多选框（选中 / 未选 / 禁用 / 按钮样式）"));
+        AstCheckbox c1 = new AstCheckbox("备选项");
+        AstCheckbox c2 = new AstCheckbox("选中项");
+        c2.setSelected(true);
+        AstCheckbox c3 = new AstCheckbox("禁用");
+        c3.setEnabled(false);
+        AstCheckbox c4 = new AstCheckbox("按钮样式");
+        c4.setButtonStyle(true);
+        AstCheckbox c5 = new AstCheckbox("按钮选中");
+        c5.setButtonStyle(true);
+        c5.setSelected(true);
+        p.add(row(null, c1, c2, c3, c4, c5));
+        return p;
+    }
+
+    private static JComponent demoRadio() {
+        JPanel p = vstack();
+        p.add(caption("单选组（Group 互斥）"));
+        AstRadio.Group g1 = new AstRadio.Group();
+        AstRadio r1 = new AstRadio("上海");
+        AstRadio r2 = new AstRadio("北京");
+        AstRadio r3 = new AstRadio("广州");
+        r2.setSelected(true);
+        g1.add(r1);
+        g1.add(r2);
+        g1.add(r3);
+        p.add(row(null, r1, r2, r3));
+        p.add(caption("按钮样式单选组"));
+        AstRadio.Group g2 = new AstRadio.Group();
+        AstRadio b1 = new AstRadio("日");
+        AstRadio b2 = new AstRadio("周");
+        AstRadio b3 = new AstRadio("月");
+        b1.setButtonStyle(true);
+        b2.setButtonStyle(true);
+        b3.setButtonStyle(true);
+        b2.setSelected(true);
+        g2.add(b1);
+        g2.add(b2);
+        g2.add(b3);
+        p.add(row(null, b1, b2, b3));
+        return p;
+    }
+
+    private static JComponent demoTriStateCheckBox() {
+        JPanel p = vstack();
+        p.add(caption("三态复选（未选 / 半选 / 全选）"));
+        AstTriStateCheckBox t1 = new AstTriStateCheckBox();
+        AstTriStateCheckBox t2 = new AstTriStateCheckBox();
+        t2.setState(AstTriStateCheckBox.State.INDETERMINATE);
+        AstTriStateCheckBox t3 = new AstTriStateCheckBox();
+        t3.setState(AstTriStateCheckBox.State.SELECTED);
+        p.add(row(null, t1, lbl("未选"), t2, lbl("半选"), t3, lbl("全选")));
+        return p;
+    }
+
+    private static JComponent demoSwitch() {
+        JPanel p = vstack();
+        p.add(caption("开关（开 / 关 / 禁用 / 可拖拽）"));
+        AstSwitch on = new AstSwitch();
+        on.setSelected(true);
+        AstSwitch off = new AstSwitch();
+        AstSwitch dis = new AstSwitch();
+        dis.setEnabled(false);
+        AstSwitch drag = new AstSwitch();
+        drag.setDraggable(true);
+        drag.setSelected(true);
+        p.add(row(null, on, lbl("开"), off, lbl("关"), dis, lbl("禁用"), drag, lbl("可拖拽")));
+        return p;
+    }
+
+    private static JComponent demoSlider() {
+        JPanel p = vstack();
+        p.add(caption("滑块（正常 / 禁用）"));
+        AstSlider s1 = new AstSlider(0, 100, 40);
+        AstSlider s2 = new AstSlider(0, 100, 70);
+        s2.setEnabled(false);
+        p.add(row(null, fixed(s1, 220, 36), fixed(s2, 220, 36), lbl("0–100")));
+        return p;
+    }
+
+    private static JComponent demoRate() {
+        JPanel p = vstack();
+        p.add(caption("评分（整数 / 半星 / 只读 / 大号）"));
+        AstRate r1 = new AstRate();
+        r1.setValue(3f);
+        AstRate r2 = new AstRate(5, true, 3.5f);
+        AstRate r3 = new AstRate(5, false, 5f);
+        r3.setReadOnly(true);
+        AstRate r4 = new AstRate(5, false, 2f);
+        r4.setSize(AstRate.SIZE_LARGE);
+        p.add(row(null, r1, r2, r3, lbl("只读"), r4, lbl("大号")));
+        return p;
+    }
+
+    private static JComponent demoDatePicker() {
+        JPanel p = vstack();
+        p.add(caption("日期选择（默认 / 带初值 / 小号）"));
+        AstDatePicker d1 = new AstDatePicker();
+        AstDatePicker d2 = new AstDatePicker(LocalDate.now().plusDays(7));
+        AstDatePicker d3 = new AstDatePicker();
+        d3.setSize(AstDatePicker.SIZE_SMALL);
+        p.add(row(null, d1, d2, d3, lbl("← 点击展开日历面板")));
+        return p;
+    }
+
+    private static JComponent demoTimePicker() {
+        JPanel p = vstack();
+        p.add(caption("时间选择（含秒 / 不含秒）"));
+        p.add(row(null, new AstTimePicker(true), new AstTimePicker(false),
+                lbl("← 点击展开时间列表")));
+        return p;
+    }
+
+    private static JComponent demoCalendar() {
+        JPanel p = vstack();
+        p.add(caption("日历面板（默认选中今天）"));
+        AstCalendar cal = new AstCalendar();
+        java.util.Calendar now = java.util.Calendar.getInstance();
+        cal.setSelected(now.get(java.util.Calendar.YEAR),
+                now.get(java.util.Calendar.MONTH), now.get(java.util.Calendar.DAY_OF_MONTH));
+        p.add(row(null, cal));
+        return p;
+    }
+
+    private static JComponent demoCascader() {
+        JPanel p = vstack();
+        p.add(caption("级联选择（三级）"));
+        AstCascader.Option east = new AstCascader.Option("华东");
+        AstCascader.Option sh = new AstCascader.Option("上海");
+        sh.addChild(new AstCascader.Option("浦东新区"));
+        sh.addChild(new AstCascader.Option("徐汇区"));
+        east.addChild(sh);
+        east.addChild(new AstCascader.Option("杭州"));
+        AstCascader.Option south = new AstCascader.Option("华南");
+        AstCascader.Option gz = new AstCascader.Option("广州");
+        gz.addChild(new AstCascader.Option("天河区"));
+        south.addChild(gz);
+        south.addChild(new AstCascader.Option("深圳"));
+        List<AstCascader.Option> opts = new ArrayList<AstCascader.Option>();
+        opts.add(east);
+        opts.add(south);
+        p.add(row(null, new AstCascader(opts, 3), lbl("← 逐级点选")));
+        return p;
+    }
+
+    private static JComponent demoTransfer() {
+        JPanel p = vstack();
+        p.add(caption("穿梭框（可过滤 + 预选）"));
+        List<AstTransfer.Item> items = new ArrayList<AstTransfer.Item>();
+        String[] names = {"设计稿", "需求文档", "接口定义", "单元测试", "部署脚本", "监控面板"};
+        for (int i = 0; i < names.length; i++) items.add(new AstTransfer.Item("k" + i, names[i]));
+        AstTransfer tr = new AstTransfer(items);
+        tr.setTitles("全部条目", "已选条目");
+        tr.setFilterable(true);
+        tr.setSelectedKeys(Arrays.asList("k0", "k2"));
+        p.add(row(null, tr));
+        return p;
+    }
+
+    private static JComponent demoForm() {
+        JPanel p = vstack();
+        p.add(caption("表单 + 校验规则（必填 / 最小长度 / 邮箱）"));
+        final AstForm form = new AstForm();
+        AstInput username = new AstInput("请输入用户名");
+        username.setColumns(16);
+        form.addField("用户名", username, new AstForm.RequiredRule(), new AstForm.MinLengthRule(3));
+        AstInput email = new AstInput("请输入邮箱");
+        email.setColumns(16);
+        form.addField("邮箱", email, new AstForm.RequiredRule(), new AstForm.EmailRule());
+        final JLabel echo = lbl("点击「校验」查看结果");
+        AstButton validate = new AstButton("校验", AstButton.PRIMARY, false);
+        validate.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                echo.setText(form.validateForm() ? "校验通过" : "校验失败：" + form.getErrors());
+            }
+        });
+        p.add(row(null, form, validate, echo));
+        return p;
+    }
+
+    private static JComponent demoTable() {
+        JPanel p = vstack();
+        p.add(caption("小型数据表（4 列 × 6 行）"));
+        AstTable table = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("姓名", 110),
+                new AstTableColumn("工号", 90, AstTable.Align.CENTER),
+                new AstTableColumn("部门", 150),
+                new AstTableColumn("入职日期", 130, AstTable.Align.CENTER),
+        });
+        String[] depts = {"平台研发", "业务中台", "基础架构", "质量保障"};
+        for (int i = 1; i <= 6; i++) {
+            table.addRow("员工" + i, 1000 + i, depts[i % depts.length], "2023-0" + (i % 9 + 1) + "-15");
+        }
+        fixed(table, 500, 190);
+        p.add(row(null, table, lbl("点击行选中 / 点列头排序（完整能力见 AstTableDemo）")));
+        return p;
+    }
+
+    private static JComponent demoCollapse() {
+        JPanel p = vstack();
+        p.add(caption("折叠面板（多开 / 手风琴）"));
+        AstCollapse c = new AstCollapse(false);
+        c.addItem("一致性 Consistency", lbl("与现实生活一致、与平台一致。"));
+        c.addItem("反馈 Feedback", lbl("通过样式与动效给用户明确的反馈。"));
+        c.addItem("效率 Efficiency", lbl("简化流程、清晰意图。"));
+        c.expand(0);
+        AstCollapse acc = new AstCollapse(true);
+        acc.setAccordion(true);
+        acc.addItem("手风琴 A", lbl("同一时刻只展开一项。"));
+        acc.addItem("手风琴 B", lbl("展开新项自动收起旧项。"));
+        JPanel pair = new JPanel(new GridLayout(1, 2, 16, 0));
+        pair.setOpaque(false);
+        pair.add(fixed(c, 300, 160));
+        pair.add(fixed(acc, 300, 160));
+        p.add(pair);
+        return p;
+    }
+
+    private static JComponent demoCarousel() {
+        JPanel p = vstack();
+        p.add(caption("走马灯（圆点指示器 / 左右箭头 / autoplay 关闭）"));
+        List<AstCarousel.SlidePainter> slides = new ArrayList<AstCarousel.SlidePainter>();
+        Color[] bgs = {new Color(0x409EFF), new Color(0x67C23A), new Color(0xE6A23C)};
+        for (int i = 0; i < 3; i++) {
+            final int idx = i;
+            final Color bg = bgs[i];
+            slides.add(new AstCarousel.SlidePainter() {
+                public void paint(Graphics2D g, int w, int h) {
+                    g.setColor(bg);
+                    g.fillRect(0, 0, w, h);
+                    g.setColor(Color.WHITE);
+                    g.setFont(ThemeManager.getCurrent().getFontLarge().deriveFont(Font.BOLD));
+                    g.drawString("Slide " + (idx + 1), 32, h / 2 + 8);
+                }
+            });
+        }
+        AstCarousel car = new AstCarousel(slides);
+        car.setAutoplay(false);
+        p.add(row(null, fixed(car, 560, 200)));
+        return p;
+    }
+
+    private static JComponent demoTimeline() {
+        JPanel p = vstack();
+        p.add(caption("时间线（类型色节点）"));
+        List<AstTimeline.Item> items = Arrays.asList(
+                new AstTimeline.Item("2026-09-01", "发布 2.0", AstTimeline.Type.PRIMARY),
+                new AstTimeline.Item("2026-08-20", "修复暗色主题回归", AstTimeline.Type.SUCCESS),
+                new AstTimeline.Item("2026-08-10", "性能优化：共享动画时钟", AstTimeline.Type.INFO),
+                new AstTimeline.Item("2026-07-30", "发现内存泄漏", AstTimeline.Type.DANGER));
+        AstTimeline tl = new AstTimeline(items);
+        p.add(row(null, fixed(tl, 360, 240)));
+        return p;
+    }
+
+    private static JComponent demoTree() {
+        JPanel p = vstack();
+        p.add(caption("树形节点（默认展开）"));
+        AstTree.TreeNode root = new AstTree.TreeNode("组件库");
+        AstTree.TreeNode basic = new AstTree.TreeNode("基础组件");
+        basic.addChild(new AstTree.TreeNode("AstButton"));
+        basic.addChild(new AstTree.TreeNode("AstTag"));
+        AstTree.TreeNode data = new AstTree.TreeNode("数据展示");
+        data.addChild(new AstTree.TreeNode("AstTable"));
+        data.addChild(new AstTree.TreeNode("AstTree"));
+        root.addChild(basic);
+        root.addChild(data);
+        AstTree tree = new AstTree(root);
+        tree.expandAll();
+        p.add(row(null, fixed(tree, 280, 220)));
+        return p;
+    }
+
+    private static JComponent demoProgress() {
+        JPanel p = vstack();
+        p.add(caption("线性进度条（带文本 / 禁用）"));
+        AstProgress p1 = new AstProgress(70);
+        p1.setShowText(true);
+        AstProgress p2 = new AstProgress(30);
+        p2.setShowText(true);
+        p2.setEnabled(false);
+        p.add(row(null, fixed(p1, 240, 20), fixed(p2, 240, 20), lbl("70% / 30%（禁用）")));
+        return p;
+    }
+
+    private static JComponent demoCircularProgress() {
+        JPanel p = vstack();
+        p.add(caption("环形进度（75% / 不确定态）"));
+        AstCircularProgress c1 = new AstCircularProgress();
+        c1.setValue(75);
+        c1.setDiameter(72);
+        AstCircularProgress c2 = new AstCircularProgress();
+        c2.setIndeterminate(true);
+        c2.setDiameter(72);
+        p.add(row(null, c1, c2, lbl("75% / 不确定")));
+        return p;
+    }
+
+    private static JComponent demoAlert() {
+        JPanel p = vstack();
+        p.add(caption("四种类型 + 可关闭"));
+        p.add(row(null, fixed(new AstAlert(AstAlert.SUCCESS, "成功提示", "操作已成功完成", false), 560, 72)));
+        p.add(row(null, fixed(new AstAlert(AstAlert.WARNING, "警告提示", "磁盘空间即将耗尽", false), 560, 72)));
+        p.add(row(null, fixed(new AstAlert(AstAlert.INFO, "信息提示", "新版本可用，请及时升级", false), 560, 72)));
+        p.add(row(null, fixed(new AstAlert(AstAlert.ERROR, "错误提示", "网络连接失败，请重试（可关闭）", true), 560, 72)));
+        return p;
+    }
+
+    /** 静态弹出型组件的触发按钮。 */
+    private static AstButton trigger(String text, final Runnable action) {
+        AstButton b = new AstButton(text, AstButton.PRIMARY, false);
+        b.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) { action.run(); }
+        });
+        return b;
+    }
+
+    private static JComponent demoMessage() {
+        JPanel p = vstack();
+        p.add(caption("全局消息提示（点击触发，右上角浮现自动消失）"));
+        p.add(row(null,
+                trigger("Info", new Runnable() { public void run() {
+                    if (frame != null) AstMessage.show(frame, AstMessage.MessageType.INFO, "这是一条信息提示");
+                }}),
+                trigger("Success", new Runnable() { public void run() {
+                    if (frame != null) AstMessage.show(frame, AstMessage.MessageType.SUCCESS, "保存成功");
+                }}),
+                trigger("Warning", new Runnable() { public void run() {
+                    if (frame != null) AstMessage.show(frame, AstMessage.MessageType.WARNING, "请注意操作风险");
+                }}),
+                trigger("Error", new Runnable() { public void run() {
+                    if (frame != null) AstMessage.show(frame, AstMessage.MessageType.ERROR, "操作失败");
+                }})));
+        return p;
+    }
+
+    private static JComponent demoNotification() {
+        JPanel p = vstack();
+        p.add(caption("通知（点击触发 + 静态预览卡）"));
+        p.add(row(null,
+                trigger("弹出 Success 通知", new Runnable() { public void run() {
+                    if (frame != null) AstNotification.show(frame, AstNotification.NotificationType.SUCCESS,
+                            "构建成功", "module-swing 2.0 已发布");
+                }}),
+                trigger("弹出 Error 通知", new Runnable() { public void run() {
+                    if (frame != null) AstNotification.show(frame, AstNotification.NotificationType.ERROR,
+                            "构建失败", "请查看 CI 日志");
+                }})));
+        JPanel previews = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 4));
+        previews.setOpaque(false);
+        previews.setAlignmentX(Component.LEFT_ALIGNMENT);
+        previews.add(AstNotification.preview(AstNotification.NotificationType.INFO, "信息", "静态预览卡（不弹出）"));
+        previews.add(AstNotification.preview(AstNotification.NotificationType.WARNING, "警告", "静态预览卡（不弹出）"));
+        p.add(previews);
+        return p;
+    }
+
+    private static JComponent demoMessageBox() {
+        JPanel p = vstack();
+        p.add(caption("弹框（alert / confirm，点击触发）"));
+        p.add(row(null,
+                trigger("Alert", new Runnable() { public void run() {
+                    if (frame != null) AstMessageBox.alert(frame, "这是一条 Alert 提示");
+                }}),
+                trigger("Confirm", new Runnable() { public void run() {
+                    if (frame != null) AstMessageBox.confirm(frame, "确认删除该条记录？",
+                            new AstMessageBox.ConfirmCallback() {
+                                public void onConfirm() {
+                                    if (frame != null) AstMessage.show(frame, AstMessage.MessageType.SUCCESS, "已删除");
+                                }
+                            });
+                }})));
+        p.add(caption("四类型图标"));
+        p.add(row(null,
+                AstMessageBox.makeIconPanel(AstMessageBox.MessageBoxType.INFO),
+                AstMessageBox.makeIconPanel(AstMessageBox.MessageBoxType.SUCCESS),
+                AstMessageBox.makeIconPanel(AstMessageBox.MessageBoxType.WARNING),
+                AstMessageBox.makeIconPanel(AstMessageBox.MessageBoxType.ERROR)));
+        return p;
+    }
+
+    private static JComponent demoDialog() {
+        JPanel p = vstack();
+        p.add(caption("对话框（点击触发，模态 + OK/Cancel 回调）"));
+        p.add(row(null, trigger("打开对话框", new Runnable() { public void run() {
+            if (frame == null) return;
+            JPanel body = new JPanel(new BorderLayout(0, 6));
+            body.setOpaque(false);
+            body.add(lbl("请在下方填写备注："), BorderLayout.NORTH);
+            body.add(new AstTextArea("备注内容…", 3, 22), BorderLayout.CENTER);
+            AstDialog.show(frame, "自定义对话框", body, new AstDialog.ResultCallback() {
+                public void onResult(int resultCode) {
+                    System.out.println("[ComponentShowcase] Dialog result=" + resultCode);
+                }
+            });
+        }})));
+        return p;
+    }
+
+    private static JComponent demoDrawer() {
+        JPanel p = vstack();
+        p.add(caption("抽屉（点击触发，从右侧滑出）"));
+        p.add(row(null, trigger("打开右侧抽屉", new Runnable() { public void run() {
+            if (frame == null) return;
+            JPanel body = new JPanel(new GridLayout(0, 1, 0, 8));
+            body.setOpaque(false);
+            body.add(lbl("抽屉标题：设置"));
+            body.add(new AstCheckbox("启用动画"));
+            body.add(new AstCheckbox("跟随主题"));
+            body.add(new AstSwitch());
+            AstDrawer.show(frame, AstDrawer.Direction.RIGHT, "设置", body);
+        }}), lbl("另支持 LEFT / TOP / BOTTOM 方向")));
+        return p;
+    }
+
+    private static JComponent demoLoading() {
+        JPanel p = vstack();
+        p.add(caption("局部加载遮罩（WRAP 模式，show / hide 切换）"));
+        AstCard target = new AstCard("数据面板");
+        JPanel tc = new JPanel(new GridLayout(2, 1, 0, 4));
+        tc.setOpaque(false);
+        tc.add(lbl("订单量 1,024"));
+        tc.add(lbl("转化率 3.2%"));
+        target.setContent(tc);
+        final AstLoading loading = new AstLoading(AstLoading.Mode.WRAP, target);
+        p.add(row(null, fixed(loading, 260, 130),
+                trigger("开始加载", new Runnable() { public void run() { loading.showLoading("拼命加载中…"); }}),
+                trigger("停止加载", new Runnable() { public void run() { loading.hideLoading(); }})));
+        return p;
+    }
+
+    private static JComponent demoProgressOverlay() {
+        JPanel p = vstack();
+        p.add(caption("进度遮罩（install / remove，2.5s 自动移除）"));
+        final JPanel target = new JPanel(new GridLayout(2, 1, 0, 4));
+        target.setBackground(ThemeManager.getCurrent().getFillBase());
+        target.add(lbl("导出任务运行中…"));
+        target.add(lbl("点击「安装遮罩」观察冻结效果"));
+        fixed(target, 300, 90);
+        final AstProgressOverlay.Handle[] handle = {null};
+        p.add(row(null, target,
+                trigger("安装遮罩", new Runnable() { public void run() {
+                    if (handle[0] != null) return;      // 幂等：已装则忽略
+                    handle[0] = AstProgressOverlay.install(target);
+                    new javax.swing.Timer(2500, new java.awt.event.ActionListener() {
+                        public void actionPerformed(java.awt.event.ActionEvent e) {
+                            if (handle[0] != null && handle[0].isInstalled()) handle[0].remove();
+                            handle[0] = null;
+                        }
+                    }).start();
+                }}),
+                lbl("组件需已挂到窗口层级（JLayeredPane 祖先）")));
+        return p;
+    }
+
+    private static JComponent demoPopover() {
+        JPanel p = vstack();
+        p.add(caption("弹出卡片（点击触发器展开）"));
+        JPanel body = new JPanel(new GridLayout(2, 1, 0, 4));
+        body.setOpaque(false);
+        body.add(lbl("这里是 Popover 正文。"));
+        body.add(lbl("点击外部区域关闭。"));
+        AstPopover pop = new AstPopover("提示", body, AnimatedPopup.Direction.BELOW, "点我展开 Popover");
+        p.add(row(null, pop));
+        return p;
+    }
+
+    private static JComponent demoTooltip() {
+        JPanel p = vstack();
+        p.add(caption("文字提示（悬停 500ms 弹出）"));
+        AstButton b1 = new AstButton("保存");
+        AstTooltip.attach(b1, "保存当前文档（Ctrl+S）");
+        AstButton b2 = new AstButton("删除");
+        AstTooltip.attach(b2, "删除选中记录，不可恢复");
+        p.add(row(null, b1, b2));
+        return p;
+    }
+
+    private static JComponent demoRichTooltip() {
+        JPanel p = vstack();
+        p.add(caption("富文本提示（标题 + 描述，AstRichTooltipManager 注册）"));
+        AstRichTooltipManager mgr = AstRichTooltipManager.getInstance();
+        AstButton save = new AstButton("保存");
+        mgr.register(save, new AstRichTooltip("保存文档", "Ctrl + S 保存当前文档到本地"));
+        AstButton shortcut = new AstButton("命令面板");
+        mgr.register(shortcut, new AstRichTooltip("命令面板", "Ctrl + Shift + P 打开，输入命令名快速执行"));
+        p.add(row(null, save, shortcut));
+        return p;
+    }
+
+    private static JComponent demoMenu() {
+        JPanel p = vstack();
+        p.add(caption("水平菜单（子菜单弹层）"));
+        AstMenu h = new AstMenu();
+        h.addMenuItem("处理中心", null);
+        h.addMenuItem("我的工作台", null);
+        h.addSubMenu("消息", new String[]{"未读", "已读"}, new Runnable[]{null, null});
+        h.setActive(0);
+        p.add(row(null, h));
+        p.add(caption("竖向菜单（子菜单内联手风琴，本页左侧导航的同族）"));
+        AstMenu v = new AstMenu();
+        v.setMode(AstMenu.MODE_VERTICAL);
+        v.addMenuItem("首页", null);
+        v.addSubMenu("组件", new String[]{"基础", "输入", "反馈"}, new Runnable[]{null, null, null});
+        v.addMenuItem("设置", null);
+        v.setExpanded(1);
+        p.add(row(null, fixed(v, 220, 6 * 40)));
+        return p;
+    }
+
+    private static JComponent demoTabs() {
+        JPanel p = vstack();
+        p.add(caption("水平标签页"));
+        AstTabs h = new AstTabs();
+        h.addTab("用户管理", lbl("用户管理：增删改查。"));
+        h.addTab("角色权限", lbl("角色权限：RBAC 模型。"));
+        h.addTab("操作日志", lbl("操作日志：审计追踪。"));
+        p.add(row(null, fixed(h, 480, 160)));
+        p.add(caption("竖向标签页"));
+        AstTabs v = new AstTabs();
+        v.setMode(AstTabs.MODE_VERTICAL);
+        v.setSidebarWidth(160);
+        v.addTab("概览", lbl("概览内容。"));
+        v.addTab("订单", lbl("订单内容。"));
+        p.add(row(null, fixed(v, 420, 140)));
+        return p;
+    }
+
+    private static JComponent demoBreadcrumb() {
+        JPanel p = vstack();
+        p.add(caption("面包屑（分隔符 + 点击回调）"));
+        final JLabel echo = lbl("点击：—");
+        AstBreadcrumb bc = new AstBreadcrumb(new ArrayList<String>(Arrays.asList("首页", "组件", "AstBreadcrumb")));
+        bc.setSeparator("/");
+        bc.setItemClickListener(new java.util.function.Consumer<Integer>() {
+            public void accept(Integer idx) { echo.setText("点击：index " + idx); }
+        });
+        p.add(row(null, bc, echo));
+        return p;
+    }
+
+    private static JComponent demoPagination() {
+        JPanel p = vstack();
+        p.add(caption("分页（默认 / 小号，页码变化回显）"));
+        final JLabel echo = lbl("当前页：3");
+        AstPagination p1 = new AstPagination(200, 10, 3);
+        p1.addPageChangeListener(new java.util.function.IntConsumer() {
+            public void accept(int page) { echo.setText("当前页：" + page); }
+        });
+        AstPagination p2 = new AstPagination(120, 10, 2);
+        p2.setSize(AstPagination.SIZE_SMALL);
+        p.add(row(null, p1, echo));
+        p.add(row(null, p2, lbl("SIZE_SMALL")));
+        return p;
+    }
+
+    private static JComponent demoDropdown() {
+        JPanel p = vstack();
+        p.add(caption("下拉菜单（点击触发器展开）"));
+        AstDropdown dd = new AstDropdown("更多操作", new AstDropdown.Item[]{
+                new AstDropdown.Item("导入数据", new java.awt.event.ActionListener() {
+                    public void actionPerformed(java.awt.event.ActionEvent e) { System.out.println("导入"); }}),
+                new AstDropdown.Item("导出数据", new java.awt.event.ActionListener() {
+                    public void actionPerformed(java.awt.event.ActionEvent e) { System.out.println("导出"); }}),
+                new AstDropdown.Item("归档", new java.awt.event.ActionListener() {
+                    public void actionPerformed(java.awt.event.ActionEvent e) { System.out.println("归档"); }}),
+        });
+        p.add(row(null, dd));
+        return p;
+    }
+
+    private static JComponent demoSplitButton() {
+        JPanel p = vstack();
+        p.add(caption("拆分按钮（主动作 + 菜单区）"));
+        AstSplitButton sb = new AstSplitButton("保存");
+        sb.setAction(new Runnable() { public void run() { System.out.println("[ComponentShowcase] split 主动作"); }});
+        sb.setMenuSupplier(new Supplier<JComponent>() {
+            public JComponent get() {
+                JPanel m = new JPanel(new GridLayout(0, 1, 0, 2));
+                m.add(new AstButton("另存为…", AstButton.DEFAULT, false));
+                m.add(new AstButton("导出 PDF", AstButton.DEFAULT, false));
+                m.add(new AstButton("打印预览", AstButton.DEFAULT, false));
+                return m;
+            }
+        });
+        p.add(row(null, sb));
+        return p;
+    }
+
+    private static JComponent demoSteps() {
+        JPanel p = vstack();
+        p.add(caption("步骤条（当前第 2 步）"));
+        AstSteps s = new AstSteps(Arrays.asList("注册账号", "完善信息", "验证邮箱", "完成"));
+        s.setCurrent(1);
+        p.add(row(null, s));
+        p.add(caption("简单模式（simple）"));
+        AstSteps simple = new AstSteps(Arrays.asList("提交订单", "支付", "发货", "签收"));
+        simple.setSimple(true);
+        simple.setCurrent(2);
+        p.add(row(null, simple));
+        return p;
+    }
+
+    private static JComponent demoSegmented() {
+        JPanel p = vstack();
+        p.add(caption("分段控制器（文字 / 图标 / 禁用）— 顶部主题切换即它"));
+        final JLabel echo = lbl("选中：日（index 0）");
+        AstSegmented seg = new AstSegmented();
+        seg.addItem("日").addItem("周").addItem("月");
+        seg.setSelectedIndex(0);
+        seg.addSelectionListener(new java.util.function.IntConsumer() {
+            public void accept(int index) { echo.setText("选中：index " + index); }
+        });
+        AstSegmented icons = new AstSegmented();
+        icons.addItem(new AstIcon(AstIcon.Type.CHECK))
+             .addItem("新建", new AstIcon(AstIcon.Type.PLUS))
+             .addItem("查找", new AstIcon(AstIcon.Type.SEARCH));
+        icons.setSelectedIndex(1);
+        AstSegmented disabled = new AstSegmented();
+        disabled.addItem("列表").addItem("看板").addItem("日历");
+        disabled.setSelectedIndex(2);
+        disabled.setEnabled(false);
+        p.add(row(null, seg, echo));
+        p.add(row(null, icons, disabled, lbl("图标段 / 禁用")));
+        return p;
+    }
+
+    private static JComponent demoEmpty() {
+        JPanel p = vstack();
+        p.add(caption("空状态（默认 / 自定义图标 + 动作按钮）"));
+        AstEmpty e1 = new AstEmpty("暂无数据");
+        AstEmpty e2 = new AstEmpty("还没有项目，创建一个吧");
+        e2.setIconType(AstIcon.Type.SEARCH);
+        AstButton create = new AstButton("立即创建", AstButton.PRIMARY, false);
+        e2.setAction(create);
+        p.add(row(null, fixed(e1, 280, 200), fixed(e2, 280, 200)));
+        return p;
+    }
+
+    private static JComponent demoCloseButton() {
+        JPanel p = vstack();
+        p.add(caption("关闭按钮（默认 24 / 大号 32）"));
+        p.add(row(null, new AstCloseButton(), new AstCloseButton(32)));
+        return p;
+    }
+
+    private static JComponent demoMacTrafficLights() {
+        JPanel p = vstack();
+        p.add(caption("macOS 窗口红绿灯（正常 / 禁用）"));
+        MacTrafficLights lights = new MacTrafficLights();
+        MacTrafficLights disabled = new MacTrafficLights();
+        disabled.setEnabled(false);
+        p.add(row(null, lights, disabled, lbl("hover 提亮彩色 / 禁用置灰")));
+        return p;
+    }
+
+    // ==================== 自检 =====================
+
+    /** 离屏绘制组件（断言渲染不抛异常；尺寸钳制防止超大面板）。 */
+    private static void paintOffscreen(JComponent c) {
+        Dimension d = c.getPreferredSize();
+        int w = Math.max(1, Math.min(d.width <= 0 ? 320 : d.width, 900));
+        int h = Math.max(1, Math.min(d.height <= 0 ? 120 : d.height, 720));
+        c.setSize(w, h);
+        BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        try { c.paint(g); } finally { g.dispose(); }
+    }
+
+    /**
+     * 无头自检（{@code java -ea -cp out org.swelement.demo.ComponentShowcase --selfcheck}）：
+     * ① 注册表完整性（条目数 ≥ {@link #MIN_REGISTRY}、覆盖 {@link #EXPECTED_COMPONENTS} 全集、
+     * 名字唯一、每分类非空）；② 全量示例工厂无异常实例化 + 离屏绘制；③ 首页概览构建；
+     * ④ 菜单过滤行数（全量 / 命中 / 无匹配只剩概览行）；⑤ AstProgressOverlay 真实安装/移除；
+     * ⑥ 根骨架离屏绘制；⑦ 四主题 setCurrent 往返不抛异常 + 正文/底色对比度。
+     * 全部通过打印 OK 后 {@code System.exit(0)}。
+     */
+    static void selfCheck() {
+        final Throwable[] err = {null};
+        // 跨 EDT 阶段共享：根骨架 / 全量菜单结构 / 进度遮罩句柄
+        final JComponent[] rootRef = {null};
+        final int[] all = {0, 0};
+        final AstProgressOverlay.Handle[] overlayRef = {null};
+
+        // ============ 阶段 A：构建 + 注册表断言 + 收起态菜单 + 展开全部分类 ============
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    // ---- ① 注册表完整性 ----
+                    int total = 0;
+                    Set<String> names = new LinkedHashSet<String>();
+                    for (Map.Entry<String, List<Entry>> c : REGISTRY.entrySet()) {
+                        assert !c.getValue().isEmpty() : "分类不得为空: " + c.getKey();
+                        for (Entry e : c.getValue()) {
+                            total++;
+                            names.add(e.name);
+                            assert e.keywords != null : "keywords 不得为 null: " + e.name;
+                            assert e.factory != null : "factory 不得为 null: " + e.name;
+                        }
+                    }
+                    assert total >= MIN_REGISTRY
+                            : "注册表条目数须 ≥ " + MIN_REGISTRY + ", got " + total;
+                    assert names.size() == total : "组件名必须唯一: names=" + names.size() + " total=" + total;
+                    assert REGISTRY.size() >= 5 : "分类数须 ≥ 5, got " + REGISTRY.size();
+                    for (String expect : EXPECTED_COMPONENTS) {
+                        assert findEntry(expect) != null : "缺少组件 Entry: " + expect;
+                    }
+                    assert totalEntries() == total : "totalEntries 与遍历计数一致";
+
+                    // ---- ② 根骨架 + 宿主窗口（ProgressOverlay 需要 JLayeredPane 祖先）----
+                    frame = new JFrame("ComponentShowcase SC");
+                    frame.setSize(1160, 720);
+                    rootRef[0] = buildRoot();
+                    frame.setContentPane(rootRef[0]);
+                    frame.setVisible(true);
+
+                    // ---- ③ 全量工厂实例化 + 离屏绘制（每条工厂真实实例化组件）----
+                    for (Entry e : allEntries()) {
+                        JComponent panel = e.factory.get();     // 抛异常即失败
+                        paintOffscreen(panel);
+                    }
+
+                    // ---- ④ 首页概览 ----
+                    paintOffscreen(buildOverview());
+
+                    // ---- ⑤ 菜单（收起态）：AstMenu 竖向收起高度 = (1 概览 + 分类父项) × 40 ----
+                    rebuildMenu();
+                    all[0] = menuStructure("")[0];
+                    all[1] = menuStructure("")[1];
+                    assert all[0] >= 5 && all[1] >= MIN_REGISTRY : "全量结构: " + Arrays.toString(all);
+                    assert menu.getPreferredSize().height == (1 + all[0]) * 40
+                            : "收起态菜单 = 1 概览行 + 分类父项行, got " + menu.getPreferredSize().height
+                            + "（期望 " + (1 + all[0]) * 40 + "）";
+                    // 展开全部分类（2.0 多开）；动画走完后的展开态高度在阶段 B 断言
+                    for (int i = 1; i <= all[0]; i++) menu.setExpanded(i);
+
+                    // ---- ⑥ AstProgressOverlay 真实安装 + 触发移除（需窗口层级）----
+                    // remove() 走 200ms 淡出，isInstalled 在淡出收尾才翻 false → 阶段 B 断言
+                    AstProgressOverlay.Handle h = AstProgressOverlay.install(centerHost);
+                    assert h.isInstalled() : "overlay 应处于安装态";
+                    h.remove();
+                    overlayRef[0] = h;
+
+                    // ---- ⑦ 根骨架离屏绘制 ----
+                    rootRef[0].setSize(1100, 680);
+                    rootRef[0].invalidate();
+                    rootRef[0].validate();
+                    paintOffscreen(rootRef[0]);
+                } catch (Throwable t) { err[0] = t; }
+            }});
+        } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) failSelfCheck(err[0]);
+
+        // 主线程等待：EDT 保持空闲事件循环，AstMenu 展开（220ms）动画得以走完
+        try { Thread.sleep(600); } catch (InterruptedException ignore) {}
+
+        // ============ 阶段 B：展开态高度 + 搜索过滤 + 四主题往返 ============
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    // ---- ⑤b 展开态：高度应累计全部子项行 ----
+                    // AstMenu 竖向行高：父项/概览行 40px，内联子项行 36px（SUB_ROW_H，见 AstMenu）
+                    assert menu.getPreferredSize().height == (1 + all[0]) * 40 + all[1] * 36
+                            : "展开态菜单应累计全部子项, got " + menu.getPreferredSize().height
+                            + "（期望 " + ((1 + all[0]) * 40 + all[1] * 36) + "）";
+
+                    // ---- ⑥b 进度遮罩淡出（200ms）应已在阶段间完成收尾 ----
+                    assert !overlayRef[0].isInstalled()
+                            : "remove 后遮罩应已完成移除";
+
+                    // ---- ⑤c 搜索过滤 ----
+                    rebuildMenuWith("table");
+                    int[] f = menuStructure("table");
+                    assert f[0] >= 1 && f[1] >= 1 : "table 过滤应命中: " + Arrays.toString(f);
+                    assert menu.getPreferredSize().height == (1 + f[0]) * 40
+                            : "过滤后收起态行数, got " + menu.getPreferredSize().height
+                            + "（期望 " + (1 + f[0]) * 40 + "）";
+                    assert navPositions.size() == 1 + f[1] : "过滤后导航键 = 概览 + 命中组件";
+                    rebuildMenuWith("no-such-component-zzz");
+                    assert menu.getPreferredSize().height == 40
+                            : "无匹配只剩概览一行, got " + menu.getPreferredSize().height;
+                    assert navPositions.size() == 1 : "无匹配时只有概览可导航";
+                    rebuildMenuWith("");
+                    assert navPositions.size() == 1 + totalEntries() : "全量导航键应含概览+全部组件";
+
+                    // ---- ⑧ 四主题切换往返（setCurrent 即时生效 + 绘制 + 对比度）----
+                    String saved = ThemeManager.getCurrent().getName();
+                    for (String tn : THEME_NAMES) {
+                        ThemeManager.setCurrent(tn);            // 不抛异常即通过（要求 5）
+                        assert tn.equals(ThemeManager.getCurrent().getName())
+                                : "主题应即时切换到 " + tn;
+                        rootRef[0].invalidate();
+                        rootRef[0].validate();
+                        paintOffscreen(rootRef[0]);
+                        ElementTheme.assertContrast(ThemeManager.getCurrent().getTextRegular(),
+                                ThemeManager.getCurrent().getFillBlank(),
+                                tn + " 正文/底色");
+                    }
+                    ThemeManager.setCurrent(saved);
+                    assert saved.equals(ThemeManager.getCurrent().getName()) : "主题现场应恢复";
+
+                    frame.dispose();
+                    frame = null;
+                } catch (Throwable t) { err[0] = t; }
+            }});
+        } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) failSelfCheck(err[0]);
+        System.out.println("ComponentShowcase self-check OK — registry entries=" + totalEntries()
+                + ", components covered=" + EXPECTED_COMPONENTS.length + "/" + EXPECTED_COMPONENTS.length
+                + " (min required " + MIN_REGISTRY + "), categories=" + REGISTRY.size());
+        System.exit(0);
+    }
+
+    /** 自检失败收尾：无条件退出（EDT 非 daemon，普通抛出可能挂住进程）。 */
+    private static void failSelfCheck(Throwable cause) {
+        cause.printStackTrace();
+        System.err.println("ComponentShowcase self-check FAILED");
+        Runtime.getRuntime().halt(1);
+    }
+}
