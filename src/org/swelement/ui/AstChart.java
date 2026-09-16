@@ -64,8 +64,10 @@ public abstract class AstChart extends AstDisplayComponent {
     /** 本次 tween 的起点（dataChanged 时从 lastTargets 捕获）。 */
     private double[][] tweenFrom;
 
-    /** 最近一次图例切换的系列与方向（alpha 过渡用），null=无过渡中。 */
-    private LegendItem fadeItem;
+    /** 最近一次图例切换的图例项名（alpha 过渡用），null=无过渡中。
+     *  必须按名称匹配而非实例身份：{@link #legendItems()} 每次调用重构建全新 LegendItem
+     *  实例，身份比较永不命中（曾致 200ms fade 沦为死代码，T4 评审修复）。 */
+    private String fadeName;
     private boolean fadeOut;
 
     /** hover 状态（子类 locateHover 产出；-1 = 无）。 */
@@ -298,11 +300,7 @@ public abstract class AstChart extends AstDisplayComponent {
                     int tw = capFm.stringWidth(it.name);
                     Rectangle r = new Rectangle(x, y, SWATCH + theme().getSpaceXs() + tw, LEGEND_ROW_H);
                     legendItemRects.add(r);
-                    float a = it.on ? 1f : OFF_ALPHA;
-                    if (it == fadeItem) {
-                        float t = fadeOut ? 1f - legendP : legendP;
-                        a = OFF_ALPHA + (1f - OFF_ALPHA) * t;
-                    }
+                    float a = legendAlpha(it, legendP);
                     Color sw = withAlpha(it.color, a);
                     g2.setColor(sw);
                     fillRoundRect(g2, r.x, r.y + (LEGEND_ROW_H - SWATCH) / 2, SWATCH, SWATCH,
@@ -400,6 +398,31 @@ public abstract class AstChart extends AstDisplayComponent {
         return items;
     }
 
+    /** 图例项当前 alpha：on=1 / off=OFF_ALPHA；被切换项（按 {@code fadeName} 名称匹配，
+     *  legendItems() 重建实例后仍命中）在两态间随 legendP 插值。 */
+    float legendAlpha(LegendItem it, float legendP) {
+        float a = it.on ? 1f : OFF_ALPHA;
+        if (it.name.equals(fadeName)) {
+            float t = fadeOut ? 1f - legendP : legendP;
+            a = OFF_ALPHA + (1f - OFF_ALPHA) * t;
+        }
+        return a;
+    }
+
+    /**
+     * 启动图例项 alpha 过渡（A_LEGEND，200ms）：paint 时按名称匹配 legendItems() 中的项，
+     * fadingOut=true 由当前态渐隐至 OFF_ALPHA，否则渐显至 1；完成回调清 fadeName。
+     * 子类自定义图例（如饼图按类目出项）的点击切换复用本方法驱动过渡。
+     */
+    protected void startLegendFade(String itemName, boolean fadingOut) {
+        fadeOut = fadingOut;
+        fadeName = itemName;
+        anim.get(A_LEGEND).go(0f, 1f, new Runnable() {
+            public void run() { fadeName = null; repaint(); }
+        });
+        repaint();
+    }
+
     private void toggleSeries(Series s) {
         boolean target = !s.isVisible();
         if (!target) {
@@ -407,18 +430,9 @@ public abstract class AstChart extends AstDisplayComponent {
             for (Series o : data.getSeries()) if (o.isVisible()) vis++;
             if (vis <= 1) return; // 至少保留一个可见系列
         }
-        fadeOut = !target;
+        boolean out = !target;
         s.setVisible(target);
-        fadeItem = findItem(s);
-        anim.get(A_LEGEND).go(0f, 1f, new Runnable() {
-            public void run() { fadeItem = null; repaint(); }
-        });
-        repaint();
-    }
-
-    private LegendItem findItem(Series s) {
-        for (LegendItem it : legendItems()) if (it.on == s.isVisible() && it.name.equals(s.getName())) return it;
-        return null;
+        startLegendFade(s.getName(), out);
     }
 
     /** 图例点击：命中图例项则触发其 onToggle（顺序与 legendItemRects 一致）。 */
@@ -606,6 +620,17 @@ public abstract class AstChart extends AstDisplayComponent {
         assert !d.getSeries().get(0).isVisible() : "恢复可再次隐藏";
         d.getSeries().get(0).setVisible(true);
         c.anim.get(A_LEGEND).stop();
+
+        // ③b 图例 fade 过渡真实生效：切换后被切换项 alpha 应处于过渡中间值。
+        // 若按实例身份匹配 fadeItem，legendItems() 重建的全新实例恒失配、alpha 恒走终值
+        // （fade 沦为死代码），本断言失败。
+        c.onLegendClickForTest(new java.awt.Point(first.x + 2, first.y + 2)); // 隐藏系列 A，启动 fadeOut
+        c.anim.setProgress(A_LEGEND, 0.5f); // 硬置过渡中点（停动画、进度=0.5，确定性）
+        java.util.List<LegendItem> li = c.legendItems();
+        float fadeA = c.legendAlpha(li.get(0), c.anim.getProgress(A_LEGEND));
+        assert fadeA > OFF_ALPHA && fadeA < 1f : "被切换图例项 alpha 应处于中间值, got " + fadeA;
+        assert c.legendAlpha(li.get(1), 0.5f) == 1f : "未切换项 alpha 不受影响";
+        d.getSeries().get(0).setVisible(true); // 恢复双系列可见（④ 依赖 snap.size()==2）
 
         // ④ tween：数据变更→快照起点→禁用动画直接落终值
         boolean prev = org.swelement.core.Animator.isAnimationsEnabled();
