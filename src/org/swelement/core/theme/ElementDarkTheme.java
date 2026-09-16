@@ -102,15 +102,15 @@ public class ElementDarkTheme implements Theme {
     /** 大圆角 8px */
     private static final int RADIUS_LARGE = 8;
 
-    // 字体常量（与浅色主题一致：13/14/17）
-    /** 小号字体 13px */
-    private static final Font FONT_SMALL = new Font("Microsoft YaHei", Font.PLAIN, 13);
+    // 字体常量（与浅色主题一致：14/16/18）
+    /** 小号字体 14px */
+    private static final Font FONT_SMALL = new Font("Microsoft YaHei", Font.PLAIN, 14);
 
-    /** 基础字体 14px */
-    private static final Font FONT_BASE = new Font("Microsoft YaHei", Font.PLAIN, 14);
+    /** 基础字体 16px */
+    private static final Font FONT_BASE = new Font("Microsoft YaHei", Font.PLAIN, 16);
 
-    /** 大号字体 17px */
-    private static final Font FONT_LARGE = new Font("Microsoft YaHei", Font.PLAIN, 17);
+    /** 大号字体 18px */
+    private static final Font FONT_LARGE = new Font("Microsoft YaHei", Font.PLAIN, 18);
 
     /**
      * 获取主题名称。
@@ -267,15 +267,15 @@ public class ElementDarkTheme implements Theme {
 
         // 字体
         assert "Microsoft YaHei".equals(theme.getFontSmall().getName()) : "fontSmall name mismatch";
-        assert theme.getFontSmall().getSize() == 13 : "fontSmall size should be 13";
+        assert theme.getFontSmall().getSize() == 14 : "fontSmall size should be 14";
         assert theme.getFontSmall().getStyle() == Font.PLAIN : "fontSmall style should be PLAIN";
 
         assert "Microsoft YaHei".equals(theme.getFontBase().getName()) : "fontBase name mismatch";
-        assert theme.getFontBase().getSize() == 14 : "fontBase size should be 14";
+        assert theme.getFontBase().getSize() == 16 : "fontBase size should be 16";
         assert theme.getFontBase().getStyle() == Font.PLAIN : "fontBase style should be PLAIN";
 
         assert "Microsoft YaHei".equals(theme.getFontLarge().getName()) : "fontLarge name mismatch";
-        assert theme.getFontLarge().getSize() == 17 : "fontLarge size should be 17";
+        assert theme.getFontLarge().getSize() == 18 : "fontLarge size should be 18";
         assert theme.getFontLarge().getStyle() == Font.PLAIN : "fontLarge style should be PLAIN";
 
         // 扩展方法 — 命中

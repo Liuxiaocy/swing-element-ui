@@ -10,7 +10,7 @@ import org.swelement.core.ElementTheme;
  * <p>
  * 采用 macOS 系统色板（Apple HIG 语义色）与 mac 密度排版：
  * 文字与边框使用带 alpha 的半透明黑（label 85% / 65% / 55% 分层），
- * 卡片纯白、窗口底 #F5F5F7，字体整体缩小一档（11/13/15），圆角 6/6/12。
+ * 卡片纯白、窗口底 #F5F5F7，字体三档统一 14/16/18，圆角 6/6/12。
  * 可通过 {@code ThemeManager.setCurrent("element-mac")} 切换。
  * </p>
  *
@@ -97,15 +97,15 @@ public class ElementMacTheme implements Theme {
     /** 大圆角 12px */
     private static final int RADIUS_LARGE = 12;
 
-    // 字体常量（mac 密度取消缩档，统一 13/14/17，LARGE 保留加粗）
-    /** 小号字体 13px */
-    private static final Font FONT_SMALL = new Font("Microsoft YaHei", Font.PLAIN, 13);
+    // 字体常量（mac 密度取消缩档，统一 14/16/18，LARGE 保留加粗）
+    /** 小号字体 14px */
+    private static final Font FONT_SMALL = new Font("Microsoft YaHei", Font.PLAIN, 14);
 
-    /** 基础字体 14px */
-    private static final Font FONT_BASE = new Font("Microsoft YaHei", Font.PLAIN, 14);
+    /** 基础字体 16px */
+    private static final Font FONT_BASE = new Font("Microsoft YaHei", Font.PLAIN, 16);
 
-    /** 大号字体 17px 加粗 */
-    private static final Font FONT_LARGE = new Font("Microsoft YaHei", Font.BOLD, 17);
+    /** 大号字体 18px 加粗 */
+    private static final Font FONT_LARGE = new Font("Microsoft YaHei", Font.BOLD, 18);
 
     /**
      * 获取主题名称。
@@ -263,15 +263,15 @@ public class ElementMacTheme implements Theme {
 
         // 字体
         assert "Microsoft YaHei".equals(theme.getFontSmall().getName()) : "fontSmall name mismatch";
-        assert theme.getFontSmall().getSize() == 13 : "fontSmall size should be 13";
+        assert theme.getFontSmall().getSize() == 14 : "fontSmall size should be 14";
         assert theme.getFontSmall().getStyle() == Font.PLAIN : "fontSmall style should be PLAIN";
 
         assert "Microsoft YaHei".equals(theme.getFontBase().getName()) : "fontBase name mismatch";
-        assert theme.getFontBase().getSize() == 14 : "fontBase size should be 14";
+        assert theme.getFontBase().getSize() == 16 : "fontBase size should be 16";
         assert theme.getFontBase().getStyle() == Font.PLAIN : "fontBase style should be PLAIN";
 
         assert "Microsoft YaHei".equals(theme.getFontLarge().getName()) : "fontLarge name mismatch";
-        assert theme.getFontLarge().getSize() == 17 : "fontLarge size should be 17";
+        assert theme.getFontLarge().getSize() == 18 : "fontLarge size should be 18";
         assert theme.getFontLarge().getStyle() == Font.BOLD : "fontLarge style should be BOLD";
 
         // 扩展方法 — 命中
