@@ -47,8 +47,9 @@ public class AstAlert extends AstContainerComponent {
 
     /** 四种告警类型的背景色：成功绿、警告橙、信息灰、错误红。 */
     private static final Color[] BG = {new Color(0xF0F9EB), new Color(0xFDF6EC), new Color(0xF4F4F5), new Color(0xFEF0F0)};
-    /** 四种告警类型对应的图标字符：√、!、i、×。 */
-    private static final String[] ICONS = {"\u221a", "!", "i", "\u00d7"};
+
+    /** 类型图标尺寸（px）：位于左侧 16px 处，占位宽度 < LEFT_PAD(40)。 */
+    private static final int ICON_SIZE = 16;
 
     /** 内边距（标题/描述区域的上下留白）。 */
     private static final int PAD = 12;
@@ -101,6 +102,39 @@ public class AstAlert extends AstContainerComponent {
             case INFO: return theme.getInfo();
             default: return theme.getDanger();
         }
+    }
+
+    /**
+     * 根据告警类型返回对应的 AstIcon 矢量图标类型（替代原 √/!/i/× 字符串字形）。
+     *
+     * @param t 告警类型常量
+     * @return 对应的 {@link AstIcon.Type}（SUCCESS/WARNING/INFO/ERROR）
+     */
+    private static AstIcon.Type typeIcon(int t) {
+        switch (t) {
+            case SUCCESS: return AstIcon.Type.SUCCESS;
+            case WARNING: return AstIcon.Type.WARNING;
+            case INFO: return AstIcon.Type.INFO;
+            default: return AstIcon.Type.ERROR;
+        }
+    }
+
+    /**
+     * 绘制左侧类型图标（AstIcon 矢量：实心类型色圆底/三角 + 白色符号）。
+     * <p>图标随入场/退场动画整体淡入淡出（AlphaComposite 与组件 alpha 联动）。
+     * 对比度豁免（WCAG 1.4.11）：图标为类型信息的冗余视觉——左侧类型色竖条与标题/正文
+     * 文字已承载全部语义；圆内白色符号为图形非文字，不适用 ≥4.5:1 文字对比度。</p>
+     *
+     * @param g2  目标画布
+     * @param y   图标左上角 y（按精简/完整模式分别对齐内容垂直中线）
+     * @param a   当前动画 alpha（0-255）
+     */
+    private void paintTypeIcon(Graphics2D g2, int y, int a) {
+        Graphics2D ig = (Graphics2D) g2.create();
+        ig.setComposite(java.awt.AlphaComposite.SrcOver.derive(a / 255f));
+        ig.translate(16, y);
+        AstIcon.paintIcon(ig, typeIcon(type), typeColor(type), ICON_SIZE, 0f);
+        ig.dispose();
     }
 
     /**
@@ -225,14 +259,13 @@ public class AstAlert extends AstContainerComponent {
         Font baseFont = theme().getFontBase();
         if (desc == null) {
             // 精简模式（高40）：图标与标题垂直居中
-            g2.setFont(baseFont.deriveFont(Font.BOLD));
-            FontMetrics fm = g2.getFontMetrics();
-            g2.drawString(ICONS[type], 16, (boxH - fm.getHeight()) / 2f + fm.getAscent());
+            paintTypeIcon(g2, (boxH - ICON_SIZE) / 2, a);
             g2.setFont(baseFont.deriveFont(Font.BOLD));
             FontMetrics tfm = g2.getFontMetrics();
             g2.drawString(truncate(tfm, title, availW), LEFT_PAD, (boxH - tfm.getHeight()) / 2f + tfm.getAscent());
         } else {
             // 完整模式：标题上、描述下（描述最多 2 行，超出省略号截断）
+            paintTypeIcon(g2, PAD + (TITLE_LINE_H - ICON_SIZE) / 2, a);
             g2.setFont(baseFont.deriveFont(Font.BOLD));
             FontMetrics tfm = g2.getFontMetrics();
             g2.drawString(ICONS[type], 16, PAD + (TITLE_LINE_H - tfm.getHeight()) / 2f + tfm.getAscent());
@@ -299,6 +332,12 @@ public class AstAlert extends AstContainerComponent {
         return s + ell;
     }
 
+    /** 两颜色 RGB 欧氏距离平方（自检判定像素属于图标墨还是盒体底色用）。 */
+    private static double dist2(Color a, Color b) {
+        int dr = a.getRed() - b.getRed(), dg = a.getGreen() - b.getGreen(), db = a.getBlue() - b.getBlue();
+        return (double) dr * dr + (double) dg * dg + (double) db * db;
+    }
+
     /**
      * 自检方法：验证组件子组件、关闭回调、长描述截断和绘制效果。
      */
@@ -336,6 +375,17 @@ public class AstAlert extends AstContainerComponent {
                 try { longA.paint(gg); } finally { gg.dispose(); }
                 int aa = (img.getRGB(20, longA.getHeight() / 2) >>> 24) & 0xFF;
                 assert aa > 120 : "long desc alert box painted, alpha=" + aa;
+                // 类型图标（AstIcon.Type.INFO 矢量绘制）应出现在左侧图标位 (16..32, 14..30)：
+                // 图标中心像素应为主题 info 色系（非盒体浅底 tint），且图标区非底色像素足够多
+                java.awt.Color infoInk = AstAlert.this.theme().getInfo();
+                java.awt.Color bgTint = BG[AstAlert.INFO];
+                int iconHits = 0;
+                for (int x = 16; x < 32; x++)
+                    for (int y = 14; y < 30; y++) {
+                        java.awt.Color p = new java.awt.Color(img.getRGB(x, y), true);
+                        if (dist2(p, infoInk) < dist2(p, bgTint)) iconHits++;
+                    }
+                assert iconHits > 30 : "INFO 图标应为类型色圆底（AstIcon 绘制），iconHits=" + iconHits;
             }});
         } catch (Throwable t) { err2[0] = t; }
         if (err2[0] != null) throw new RuntimeException(err2[0]);
