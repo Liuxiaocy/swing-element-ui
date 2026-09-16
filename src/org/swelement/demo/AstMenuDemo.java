@@ -5,6 +5,7 @@ import org.swelement.ui.AstMenu;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.image.BufferedImage;
+import org.swelement.core.theme.ThemeManager;
 
 /**
  * AstMenu 综合 Demo — 水平顶栏模式 + 竖向侧栏模式。
@@ -78,7 +79,7 @@ public class AstMenuDemo {
             + "<br>左侧竖向菜单是<b>内联手风琴</b>：点「系统设置」「帮助中心」就地展开子项（带动画），"
             + "再点一次收起，同一时刻只展开一个；点中的子项会高亮。"
             + "<br>键盘 <b>↑ / ↓</b> 在可见行间移动（水平模式为 ← / →）。</body></html>");
-        hint.setFont(hint.getFont().deriveFont(13f));
+        hint.setFont(ThemeManager.getCurrent().getFontSmall());
         hint.setForeground(new Color(0x606266));
         body.add(hint, BorderLayout.CENTER);
         root.add(body, BorderLayout.CENTER);

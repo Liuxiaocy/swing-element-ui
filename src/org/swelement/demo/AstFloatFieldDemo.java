@@ -87,7 +87,7 @@ public class AstFloatFieldDemo {
         JLabel hint = new JLabel("<html><body style='width:420px'>交互：点击输入框聚焦 —— 空字段时 label "
             + "居中占位，聚焦或输入内容后 label <b>上浮缩小</b>；错误态为红描边 + 底部红字。"
             + "「切换错误态」按钮演示 setError / clearError。</body></html>");
-        hint.setFont(hint.getFont().deriveFont(13f));
+        hint.setFont(ThemeManager.getCurrent().getFontSmall());
         hint.setForeground(new Color(0x606266));
         gc.gridy = 3; root.add(hint, gc);
 

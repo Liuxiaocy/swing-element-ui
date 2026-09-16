@@ -9,6 +9,7 @@ import javax.swing.border.TitledBorder;
 import java.awt.*;
 import java.util.ArrayList;
 import java.util.List;
+import org.swelement.core.theme.ThemeManager;
 
 public class CheckboxDemo {
     public static void main(String[] args) {
@@ -55,7 +56,7 @@ public class CheckboxDemo {
             JPanel p3 = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 4));
             p3.setBorder(new TitledBorder("操作区"));
             final JLabel result = new JLabel("（点击下方按钮观察勾选结果）");
-            result.setFont(new Font("Microsoft YaHei", Font.PLAIN, 13));
+            result.setFont(ThemeManager.getCurrent().getFontSmall());
             result.setForeground(new Color(0x606266));
 
             AstButton selAll = new AstButton("全选", AstButton.DEFAULT, true);

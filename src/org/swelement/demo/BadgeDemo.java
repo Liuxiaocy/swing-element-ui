@@ -9,6 +9,7 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.border.TitledBorder;
 import java.awt.*;
+import org.swelement.core.theme.ThemeManager;
 
 public class BadgeDemo {
     public static void main(String[] args) {
@@ -100,7 +101,7 @@ public class BadgeDemo {
             // AstCheckbox 角标（带勾选状态指示）
             AstBadge onCheckbox = new AstBadge();
             JCheckBox cb = new JCheckBox("新功能上线");
-            cb.setFont(new Font("Microsoft YaHei", Font.PLAIN, 14));
+            cb.setFont(ThemeManager.getCurrent().getFontBase());
             cb.setPreferredSize(new Dimension(140, 28));
             onCheckbox.setContent(cb);
             onCheckbox.setDot(true);
@@ -111,11 +112,11 @@ public class BadgeDemo {
                 @Override
                 public void paintComponent(Graphics g) {
                     g.setColor(new Color(0x909399));
-                    g.setFont(new Font("Microsoft YaHei", Font.BOLD, 14));
+                    g.setFont(ThemeManager.getCurrent().getFontBase().deriveFont(Font.BOLD));
                     super.paintComponent(g);
                 }
             };
-            textLabel.setFont(new Font("Microsoft YaHei", Font.BOLD, 14));
+            textLabel.setFont(ThemeManager.getCurrent().getFontBase().deriveFont(Font.BOLD));
             textLabel.setForeground(new Color(0x303133));
             textLabel.setPreferredSize(new Dimension(120, 28));
             onLabel.setContent(textLabel);
@@ -282,7 +283,7 @@ public class BadgeDemo {
         wrap.add(Box.createVerticalStrut(4));
         JLabel l = new JLabel(desc, SwingConstants.CENTER);
         l.setForeground(new Color(0x909399));
-        l.setFont(l.getFont().deriveFont(11f));
+        l.setFont(ThemeManager.getCurrent().getFontSmall());
         l.setAlignmentX(Component.CENTER_ALIGNMENT);
         wrap.add(l);
         return wrap;

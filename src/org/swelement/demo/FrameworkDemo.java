@@ -43,14 +43,14 @@ public class FrameworkDemo {
 
             // ========== 标题 ==========
             JLabel title = new JLabel("Framework 框架特性演示");
-            title.setFont(new Font("Microsoft YaHei", Font.BOLD, 20));
+            title.setFont(ThemeManager.getCurrent().getFontLarge().deriveFont(Font.BOLD));
             title.setForeground(new Color(0x303133));
             title.setAlignmentX(Component.LEFT_ALIGNMENT);
             root.add(title);
             root.add(Box.createVerticalStrut(4));
 
             JLabel subtitle = new JLabel("展示主题系统、动画管理器、绘制工具类、交互基类等核心能力");
-            subtitle.setFont(new Font("Microsoft YaHei", Font.PLAIN, 13));
+            subtitle.setFont(ThemeManager.getCurrent().getFontSmall());
             subtitle.setForeground(new Color(0x909399));
             subtitle.setAlignmentX(Component.LEFT_ALIGNMENT);
             root.add(subtitle);
@@ -63,11 +63,11 @@ public class FrameworkDemo {
             themePanel.setAlignmentX(Component.LEFT_ALIGNMENT);
 
             JLabel themeLabel = new JLabel("选择主题：");
-            themeLabel.setFont(new Font("Microsoft YaHei", Font.PLAIN, 14));
+            themeLabel.setFont(ThemeManager.getCurrent().getFontBase());
             themeLabel.setForeground(new Color(0x606266));
 
             JComboBox<String> themeCombo = new JComboBox<String>();
-            themeCombo.setFont(new Font("Microsoft YaHei", Font.PLAIN, 14));
+            themeCombo.setFont(ThemeManager.getCurrent().getFontBase());
             themeCombo.setPreferredSize(new Dimension(200, 32));
             for (String name : ThemeManager.getAvailableThemes()) {
                 // 显示友好名称
@@ -89,7 +89,7 @@ public class FrameworkDemo {
 
             // 当前主题信息标签
             final JLabel themeInfo = new JLabel("当前主题：Element Light");
-            themeInfo.setFont(new Font("Microsoft YaHei", Font.PLAIN, 14));
+            themeInfo.setFont(ThemeManager.getCurrent().getFontBase());
             themeInfo.setForeground(new Color(0x67C23A));
 
             themeCombo.addItemListener(e -> {
@@ -175,7 +175,7 @@ public class FrameworkDemo {
 
                     // 居中文本
                     g2.setColor(Color.WHITE);
-                    g2.setFont(new Font("Microsoft YaHei", Font.PLAIN, 13));
+                    g2.setFont(ThemeManager.getCurrent().getFontSmall());
                     PaintingHelper.drawTextInCenter(g2, "圆角", 10, 10, 80, 60);
 
                     g2.setColor(Color.WHITE);
@@ -214,7 +214,7 @@ public class FrameworkDemo {
 
                     // 文字
                     g2.setColor(Color.WHITE);
-                    g2.setFont(new Font("Microsoft YaHei", Font.PLAIN, 13));
+                    g2.setFont(ThemeManager.getCurrent().getFontSmall());
                     PaintingHelper.drawTextInCenter(g2, "发光", 120, 20, 90, 40);
 
                     g2.dispose();
@@ -296,7 +296,7 @@ public class FrameworkDemo {
 
             // ========== 底部说明 ==========
             JLabel tip = new JLabel("提示：鼠标悬停按钮查看 hover 动画，点击按钮查看 active 动画，Tab 键切换焦点查看 focus 动画");
-            tip.setFont(new Font("Microsoft YaHei", Font.PLAIN, 13));
+            tip.setFont(ThemeManager.getCurrent().getFontSmall());
             tip.setForeground(new Color(0x909399));
             tip.setAlignmentX(Component.LEFT_ALIGNMENT);
             root.add(tip);
@@ -342,9 +342,10 @@ public class FrameworkDemo {
         private static final int RADIUS_BASE = 6;
         private static final int RADIUS_LARGE = 10;
 
-        private static final Font FONT_SMALL = new Font("Microsoft YaHei", Font.PLAIN, 13);
-        private static final Font FONT_BASE = new Font("Microsoft YaHei", Font.PLAIN, 14);
-        private static final Font FONT_LARGE = new Font("Microsoft YaHei", Font.PLAIN, 17);
+        // 字体常量（与核心四主题一致：三档统一 14/16/18）
+        private static final Font FONT_SMALL = new Font("Microsoft YaHei", Font.PLAIN, 14);
+        private static final Font FONT_BASE = new Font("Microsoft YaHei", Font.PLAIN, 16);
+        private static final Font FONT_LARGE = new Font("Microsoft YaHei", Font.PLAIN, 18);
 
         public String getName() {
             return "purple-indigo";

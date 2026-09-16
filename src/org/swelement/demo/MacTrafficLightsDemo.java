@@ -84,7 +84,7 @@ public class MacTrafficLightsDemo {
         JLabel hint = new JLabel("<html><body style='width:420px'>交互：点击灯触发回调（计数回显）；"
             + "<b>hover</b> 灯组显示语义符号 —— 红 = ×（关闭）、黄 = −（最小化）、绿 = ⤢（全屏）；"
             + "灰点组非 hover 时为 #D0D0D0 灰点，hover 恢复彩色。键盘 <b>Space / Enter</b> 触发红灯。</body></html>");
-        hint.setFont(hint.getFont().deriveFont(13f));
+        hint.setFont(ThemeManager.getCurrent().getFontSmall());
         hint.setForeground(new Color(0x606266));
         gc.gridy = 4; root.add(hint, gc);
 

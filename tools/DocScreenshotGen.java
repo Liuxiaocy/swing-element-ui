@@ -115,6 +115,20 @@ public class DocScreenshotGen {
         AstInput din = new AstInput("请输入内容"); din.setEnabled(false);
         render("input-disabled.png", wideInput(din));
 
+        // AstFloatField（浮动 label：待机 base 档 / 输入与浮起 small 档，用于目检两档层次）
+        AstFloatField ffIdle = new AstFloatField("请输入内容");
+        ffIdle.setPreferredSize(new Dimension(260, 44));
+        render("floatfield-default.png", ffIdle);
+        AstFloatField ffFilled = new AstFloatField("请输入内容");
+        ffFilled.setText("已输入文本");
+        ffFilled.setPreferredSize(new Dimension(260, 44));
+        setAnim(ffFilled, "float", 1f); // 浮动通道初值 0，截图前置 1（有内容时 label 应已上浮）
+        render("floatfield-filled.png", ffFilled);
+        AstFloatField ffError = new AstFloatField("请输入内容");
+        ffError.setError("格式不正确");
+        ffError.setPreferredSize(new Dimension(260, 60));
+        render("floatfield-error.png", ffError);
+
         // AstDialog 卡片（mac 主题下标题栏为交通灯）
         JPanel dlgBody = new JPanel(new BorderLayout(0, 16));
         JLabel dlgMsg = new JLabel("此操作将永久删除该文件，是否继续？");
@@ -276,6 +290,16 @@ public class DocScreenshotGen {
         render("input-clearable.png", wideInput(clr));
         AstInput din = new AstInput("请输入内容"); din.setEnabled(false);
         render("input-disabled.png", wideInput(din));
+
+        // AstFloatField（浮动 label：待机 base 档 / 输入与浮起 small 档，用于目检两档层次）
+        AstFloatField ffIdle = new AstFloatField("请输入内容");
+        ffIdle.setPreferredSize(new Dimension(260, 44));
+        render("floatfield-default.png", ffIdle);
+        AstFloatField ffFilled = new AstFloatField("请输入内容");
+        ffFilled.setText("已输入文本");
+        ffFilled.setPreferredSize(new Dimension(260, 44));
+        setAnim(ffFilled, "float", 1f); // 浮动通道初值 0，截图前置 1（有内容时 label 应已上浮）
+        render("floatfield-filled.png", ffFilled);
 
         // AstMenu
         AstMenu menu = new AstMenu();

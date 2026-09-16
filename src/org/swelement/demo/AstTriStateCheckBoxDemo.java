@@ -77,7 +77,7 @@ public class AstTriStateCheckBoxDemo {
         JLabel hint = new JLabel("<html><body style='width:420px'>交互：点击（或 <b>Space / Enter</b>）按 "
             + "未选 → 半选 → 选中 → 未选 循环；半选为「加深 primary」底 + 白色短横线，"
             + "选中为白色对勾，符号带 180ms alpha 过渡。顶部按钮切换主题观察 mac 配色。</body></html>");
-        hint.setFont(hint.getFont().deriveFont(13f));
+        hint.setFont(ThemeManager.getCurrent().getFontSmall());
         hint.setForeground(new Color(0x606266));
         gc.gridy = 6; root.add(hint, gc);
 

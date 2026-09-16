@@ -7,6 +7,7 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.border.TitledBorder;
 import java.awt.*;
+import org.swelement.core.theme.ThemeManager;
 
 public class RadioDemo {
     public static void main(String[] args) {
@@ -51,7 +52,7 @@ public class RadioDemo {
                 gbc.gridx = 0; gbc.gridy = i;
                 p2.add(radios[i], gbc);
                 JLabel price = new JLabel(opts[i][1]);
-                price.setFont(new Font("Microsoft YaHei", Font.BOLD, 13));
+                price.setFont(ThemeManager.getCurrent().getFontSmall().deriveFont(Font.BOLD));
                 price.setForeground(new Color(0xF56C6C));
                 gbc.gridx = 1;
                 p2.add(price, gbc);
@@ -62,7 +63,7 @@ public class RadioDemo {
             JPanel p3 = new JPanel(new FlowLayout(FlowLayout.LEFT, 15, 8));
             p3.setBorder(new TitledBorder("结果"));
             JLabel payRes = new JLabel("（点击「提交选择」查看结果）");
-            payRes.setFont(new Font("Microsoft YaHei", Font.PLAIN, 13));
+            payRes.setFont(ThemeManager.getCurrent().getFontSmall());
             payRes.setForeground(new Color(0x606266));
             AstButton submit = new AstButton("提交选择", AstButton.PRIMARY, false);
             submit.addActionListener(e -> {

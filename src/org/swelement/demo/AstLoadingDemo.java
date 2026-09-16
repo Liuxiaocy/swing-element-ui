@@ -10,6 +10,7 @@ import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import org.swelement.core.theme.ThemeManager;
 
 public class AstLoadingDemo {
     public static void main(String[] args) {
@@ -40,7 +41,7 @@ public class AstLoadingDemo {
         JLabel joinedAt = new JLabel("入职：2021-03-15");
         for (JComponent row : new JComponent[]{name, email, dept, role, joinedAt}) {
             row.setForeground(new Color(0x606266));
-            row.setFont(row.getFont().deriveFont(13f));
+            row.setFont(ThemeManager.getCurrent().getFontSmall());
             body1.add(row); body1.add(Box.createVerticalStrut(4));
         }
         AstProgress perf = new AstProgress(66); perf.setBorder(new EmptyBorder(8, 0, 0, 0));
@@ -73,7 +74,7 @@ public class AstLoadingDemo {
         AstButton showWrap2 = new AstButton("刷新数据", AstButton.PRIMARY, false);
         AstButton hideWrap2 = new AstButton("停止加载", AstButton.DEFAULT, false);
         final JLabel timeStampLbl = new JLabel("最近刷新：未刷新", JLabel.LEFT);
-        timeStampLbl.setFont(timeStampLbl.getFont().deriveFont(12f));
+        timeStampLbl.setFont(ThemeManager.getCurrent().getFontSmall());
         timeStampLbl.setForeground(new Color(0x909399));
         JPanel timeStuff = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 8)); // 控制行在 wrap 外
         timeStuff.add(showWrap2); timeStuff.add(hideWrap2); timeStuff.add(timeStampLbl);
@@ -162,7 +163,7 @@ public class AstLoadingDemo {
         final JButton startProg = new JButton("▶ 开始模拟上传任务");
         final JButton cancelProg = new JButton("■ 取消任务"); cancelProg.setEnabled(false);
         final JLabel progressEcho = new JLabel("任务状态：待开始", JLabel.LEFT);
-        progressEcho.setFont(progressEcho.getFont().deriveFont(12f));
+        progressEcho.setFont(ThemeManager.getCurrent().getFontSmall());
         progressEcho.setForeground(new Color(0x909399));
         // 控制行放 wrap 外：loading 冻结期间按钮仍可点击（取消任务可用）
         JPanel topRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 6));
@@ -209,7 +210,7 @@ public class AstLoadingDemo {
         for (int i = 0; i < 3; i++) {
             final int idx = i;
             JLabel body = new JLabel(customText[i], JLabel.CENTER);
-            body.setFont(body.getFont().deriveFont(13f));
+            body.setFont(ThemeManager.getCurrent().getFontSmall());
             body.setPreferredSize(new Dimension(220, 120));
             body.setBorder(BorderFactory.createLineBorder(new Color(0xDCDFE6)));
             final AstLoading cl = new AstLoading(AstLoading.Mode.WRAP, body);

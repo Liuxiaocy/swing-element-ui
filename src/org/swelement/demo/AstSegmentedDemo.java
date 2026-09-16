@@ -86,7 +86,7 @@ public class AstSegmentedDemo {
         JLabel hint = new JLabel("<html><body style='width:420px'>交互：点击段选中（选中段「下沉」深底白字）；"
             + "键盘 <b>← / →</b> 切换段（两端钳制），<b>Space / Enter</b> 重发当前选中；"
             + "hover 未选中段有淡灰底。顶部按钮切换主题观察 mac 配色。</body></html>");
-        hint.setFont(hint.getFont().deriveFont(13f));
+        hint.setFont(ThemeManager.getCurrent().getFontSmall());
         hint.setForeground(new Color(0x606266));
         gc.gridy = 4; root.add(hint, gc);
 

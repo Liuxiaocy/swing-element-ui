@@ -12,6 +12,7 @@ import java.awt.image.BufferedImage;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import org.swelement.core.theme.ThemeManager;
 
 /**
  * AstTable 综合 Demo — 演示 P4-C 的 9 类表格能力 + 综合示例。
@@ -350,7 +351,7 @@ public class AstTableDemo {
 
     private static JLabel tipLabel(String text) {
         JLabel l = new JLabel(text);
-        l.setFont(l.getFont().deriveFont(12f));
+        l.setFont(ThemeManager.getCurrent().getFontSmall());
         l.setForeground(new Color(0x606266));
         return l;
     }
@@ -380,7 +381,7 @@ public class AstTableDemo {
         JPanel p = new JPanel(new BorderLayout(0, 10));
         p.setBorder(new EmptyBorder(14, 16, 14, 16));
         JLabel l = new JLabel("<html><body style='width:640px'>" + tip + "</body></html>");
-        l.setFont(l.getFont().deriveFont(12f));
+        l.setFont(ThemeManager.getCurrent().getFontSmall());
         l.setBorder(new EmptyBorder(0, 0, 4, 0));
         p.add(l, BorderLayout.NORTH);
 

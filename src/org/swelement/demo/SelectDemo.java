@@ -7,6 +7,7 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.border.TitledBorder;
 import java.awt.*;
+import org.swelement.core.theme.ThemeManager;
 
 public class SelectDemo {
     public static void main(String[] args) {
@@ -64,7 +65,7 @@ public class SelectDemo {
             JPanel p3 = new JPanel(new FlowLayout(FlowLayout.LEFT, 15, 8));
             p3.setBorder(new TitledBorder("结果"));
             JLabel echo = new JLabel("（点击「查看选择」汇总所有选择结果）");
-            echo.setFont(new Font("Microsoft YaHei", Font.PLAIN, 13));
+            echo.setFont(ThemeManager.getCurrent().getFontSmall());
             echo.setForeground(new Color(0x606266));
             AstButton check = new AstButton("查看当前选择", AstButton.PRIMARY, false);
             check.addActionListener(e -> {
@@ -104,7 +105,7 @@ public class SelectDemo {
             clearable.setPreferredSize(new Dimension(280, 40));
             clearable.setSelectedIndex(1);
             JLabel clearEcho = new JLabel("当前值：上海");
-            clearEcho.setFont(new Font("Microsoft YaHei", Font.PLAIN, 13));
+            clearEcho.setFont(ThemeManager.getCurrent().getFontSmall());
             clearEcho.setForeground(new Color(0x606266));
             AstButton showVal = new AstButton("查看当前值", AstButton.DEFAULT, true);
             showVal.addActionListener(e -> {
@@ -153,7 +154,7 @@ public class SelectDemo {
             mg.gridx = 0; mg.gridy = 3; mg.gridwidth = 2;
             JPanel multiRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 0));
             JLabel multiEcho = new JLabel("（点「查看多选结果」汇总；多选值用逗号连接）");
-            multiEcho.setFont(new Font("Microsoft YaHei", Font.PLAIN, 13));
+            multiEcho.setFont(ThemeManager.getCurrent().getFontSmall());
             multiEcho.setForeground(new Color(0x606266));
             AstButton showMulti = new AstButton("查看多选结果", AstButton.PRIMARY, true);
             showMulti.addActionListener(e -> {

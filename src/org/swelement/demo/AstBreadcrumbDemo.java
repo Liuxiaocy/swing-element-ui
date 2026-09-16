@@ -7,6 +7,7 @@ import java.awt.*;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.util.Arrays;
+import org.swelement.core.theme.ThemeManager;
 
 /**
  * AstBreadcrumb 综合 Demo — 默认分隔符 + 自定义分隔符 + 点击交互。
@@ -68,7 +69,7 @@ public class AstBreadcrumbDemo {
         p.setOpaque(false);
         p.setAlignmentX(Component.LEFT_ALIGNMENT);
         JLabel t = new JLabel(title);
-        t.setFont(t.getFont().deriveFont(Font.BOLD, 13f));
+        t.setFont(ThemeManager.getCurrent().getFontSmall().deriveFont(Font.BOLD));
         t.setForeground(new Color(0x303133));
         t.setAlignmentX(Component.LEFT_ALIGNMENT);
         t.setBorder(BorderFactory.createEmptyBorder(4, 0, 8, 0));

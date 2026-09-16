@@ -8,6 +8,7 @@ import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
+import org.swelement.core.theme.ThemeManager;
 
 /**
  * AstTimeline 综合 Demo — 基础时间线 + 带图标时间线（混合）。
@@ -64,7 +65,7 @@ public class AstTimelineDemo {
         p.setOpaque(false);
         p.setAlignmentX(Component.LEFT_ALIGNMENT);
         JLabel t = new JLabel(title);
-        t.setFont(t.getFont().deriveFont(Font.BOLD, 13f));
+        t.setFont(ThemeManager.getCurrent().getFontSmall().deriveFont(Font.BOLD));
         t.setForeground(new Color(0x303133));
         t.setAlignmentX(Component.LEFT_ALIGNMENT);
         t.setBorder(BorderFactory.createEmptyBorder(4, 0, 8, 0));

@@ -5,6 +5,7 @@ import org.swelement.ui.AstMenu;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
+import org.swelement.core.theme.ThemeManager;
 
 public class MenuDemo {
     public static void main(String[] args) {
@@ -18,7 +19,7 @@ public class MenuDemo {
             AstMenu menu = new AstMenu();
             final JTextArea log = new JTextArea();
             log.setEditable(false);
-            log.setFont(new Font("Microsoft YaHei", Font.PLAIN, 13));
+            log.setFont(ThemeManager.getCurrent().getFontSmall());
             log.setBorder(new EmptyBorder(8, 8, 8, 8));
             log.append("【操作日志】\n");
 

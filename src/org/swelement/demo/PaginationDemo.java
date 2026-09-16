@@ -7,6 +7,7 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.border.TitledBorder;
 import java.awt.*;
+import org.swelement.core.theme.ThemeManager;
 
 public class PaginationDemo {
     public static void main(String[] args) {
@@ -24,7 +25,7 @@ public class PaginationDemo {
             p1.setBorder(new TitledBorder("主分页（共 100 条 / 每页 8 条 → 共 13 页。点击页码观察当前页高亮；点击前后箭头翻页）"));
 
             JLabel info = new JLabel();
-            info.setFont(new Font("Microsoft YaHei", Font.PLAIN, 13));
+            info.setFont(ThemeManager.getCurrent().getFontSmall());
             info.setForeground(new Color(0x606266));
             info.setBorder(new EmptyBorder(4, 16, 8, 16));
 
@@ -36,7 +37,7 @@ public class PaginationDemo {
             // 数据展示区（模拟页数据）
             final JTextArea dataArea = new JTextArea(12, 72);
             dataArea.setEditable(false);
-            dataArea.setFont(new Font("Consolas", Font.PLAIN, 13));
+            dataArea.setFont(new Font("Consolas", Font.PLAIN, ThemeManager.getCurrent().getFontSmall().getSize()));
             dataArea.setBorder(new EmptyBorder(10, 14, 10, 14));
             JScrollPane sp = new JScrollPane(dataArea);
             sp.setBorder(new EmptyBorder(6, 16, 6, 16));
@@ -112,7 +113,7 @@ public class PaginationDemo {
             small.setBorder(new TitledBorder("小数据分页（共 12 条 / 每页 3 条 → 共 4 页，展示前后箭头禁用态）"));
             AstPagination spg = new AstPagination(12, 3, 1);
             JLabel sgLbl = new JLabel();
-            sgLbl.setFont(new Font("Microsoft YaHei", Font.PLAIN, 13));
+            sgLbl.setFont(ThemeManager.getCurrent().getFontSmall());
             sgLbl.setForeground(new Color(0x606266));
             sgLbl.setBorder(new EmptyBorder(4, 16, 8, 16));
             spg.addChangeListener(e -> sgLbl.setText("当前第 " + spg.getCurrentPage() + " 页，共 " + spg.getTotalPages() + " 页（总 " + spg.getTotalCount() + " 条，每页 " + spg.getPageSize() + " 条）"));

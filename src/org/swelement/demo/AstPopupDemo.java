@@ -89,7 +89,7 @@ public class AstPopupDemo {
         // 2c Right direction dropdown with 4 items + action echo
         JPanel col3 = titled("右侧方向下拉 (Action Echo 右面板)");
         final JTextArea echoArea = new JTextArea("点击菜单项后，这里记录动作日志\n");
-        echoArea.setFont(new Font("Microsoft YaHei", Font.PLAIN, 13)); echoArea.setEditable(false);
+        echoArea.setFont(ThemeManager.getCurrent().getFontSmall()); echoArea.setEditable(false);
         echoArea.setForeground(ThemeManager.getCurrent().getTextRegular());
         echoArea.setOpaque(false);
         JScrollPane ep = new JScrollPane(echoArea); ep.setBorder(null);
@@ -186,7 +186,7 @@ public class AstPopupDemo {
         JPanel confirmRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 16, 16));
         confirmRow.setBorder(new EmptyBorder(4, 8, 12, 8));
         final JLabel confirmLabel = new JLabel("等待操作", JLabel.LEFT);
-        confirmLabel.setFont(confirmLabel.getFont().deriveFont(12f)); confirmLabel.setForeground(ThemeManager.getCurrent().getTextRegular());
+        confirmLabel.setFont(ThemeManager.getCurrent().getFontSmall()); confirmLabel.setForeground(ThemeManager.getCurrent().getTextRegular());
         JButton confirmBtn = new JButton("Confirm — 确认删除？（QUESTION）"); confirmBtn.setForeground(Color.WHITE); confirmBtn.setBackground(ThemeManager.getCurrent().getPrimary());
         JButton confirmType = new JButton("Confirm — 是否启用？（WARNING）"); confirmType.setForeground(Color.WHITE); confirmType.setBackground(ThemeManager.getCurrent().getWarning());
         confirmBtn.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) {
@@ -237,7 +237,7 @@ public class AstPopupDemo {
             btn.setForeground(Color.WHITE);
             btn.setBackground((Color) t[2]);
             btn.setFocusPainted(false); btn.setOpaque(true); btn.setBorderPainted(false);
-            btn.setFont(btn.getFont().deriveFont(Font.BOLD, 13f));
+            btn.setFont(ThemeManager.getCurrent().getFontSmall().deriveFont(Font.BOLD));
             btn.setPreferredSize(new Dimension(160, 40));
             btn.setActionCommand((String) t[1]);
             btn.addActionListener(toast);
@@ -357,7 +357,7 @@ public class AstPopupDemo {
         JPanel bottom = new JPanel(new BorderLayout());
         bottom.setBorder(new TitledBorder("日志输出（所有动作最终都在下面打印一行）"));
         echo = new JLabel("（等待操作…）", JLabel.LEFT);
-        echo.setForeground(ThemeManager.getCurrent().getTextRegular()); echo.setFont(echo.getFont().deriveFont(12f));
+        echo.setForeground(ThemeManager.getCurrent().getTextRegular()); echo.setFont(ThemeManager.getCurrent().getFontSmall());
         bottom.add(echo, BorderLayout.CENTER);
         root.add(bottom);
 
@@ -402,7 +402,7 @@ public class AstPopupDemo {
             Color fg = ElementTheme.pickTextColorForBg(bg());
             b.setForeground(fg); b.setBackground(bg());
             b.setFocusPainted(false); b.setOpaque(true); b.setBorderPainted(false);
-            b.setFont(b.getFont().deriveFont(Font.BOLD, 13f));
+            b.setFont(ThemeManager.getCurrent().getFontSmall().deriveFont(Font.BOLD));
             b.setPreferredSize(new Dimension(160, 40));
             b.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { onClick(); }});
             return b;

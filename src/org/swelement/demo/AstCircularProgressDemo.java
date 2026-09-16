@@ -113,7 +113,7 @@ public class AstCircularProgressDemo {
         JLabel hint = new JLabel("<html><body style='width:420px'>说明：确定态弧段从 12 点钟方向顺时针"
             + "按角度插值（300ms easeOut，可中断续接）；不确定态以 goLoop 循环旋转一段固定弧。"
             + "弧段取主题 primary、轨道取 borderLight。顶部按钮切换主题观察配色。</body></html>");
-        hint.setFont(hint.getFont().deriveFont(13f));
+        hint.setFont(ThemeManager.getCurrent().getFontSmall());
         hint.setForeground(new Color(0x606266));
         gc.gridy = 3; root.add(hint, gc);
 

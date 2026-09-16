@@ -46,7 +46,7 @@ public class AstP2P3Demo {
         ctrl.setBorder(new TitledBorder("控制区（TimePicker + Popover/Drawer 触发）"));
         final JLabel echo = new JLabel("就绪。请操作下方各组件观察动画与交互。");
         echo.setForeground(new Color(0x606266));
-        echo.setFont(echo.getFont().deriveFont(13f));
+        echo.setFont(ThemeManager.getCurrent().getFontSmall());
         ctrl.add(echo);
         ctrl.add(Box.createHorizontalStrut(16));
         // TimePicker
@@ -61,7 +61,7 @@ public class AstP2P3Demo {
         popBody.setOpaque(false);
         JLabel popInfo = new JLabel("<html>这是一个气泡卡片（Popover），<br>可承载任意富内容组件。</html>");
         popInfo.setForeground(ThemeManager.getCurrent().getTextRegular());
-        popInfo.setFont(popInfo.getFont().deriveFont(13f));
+        popInfo.setFont(ThemeManager.getCurrent().getFontSmall());
         popBody.add(popInfo, BorderLayout.CENTER);
         final AstPopover popover = new AstPopover("提示标题", popBody, AnimatedPopup.Direction.BELOW, "Pop 气泡卡片");
         popover.setTrigger(AstPopover.Trigger.CLICK);
@@ -75,7 +75,7 @@ public class AstP2P3Demo {
             for (int i = 1; i <= 4; i++) {
                 JLabel row = new JLabel("抽屉内容项 " + i + " — 可放置任意设置/详情/表单组件");
                 row.setForeground(ThemeManager.getCurrent().getTextRegular());
-                row.setFont(row.getFont().deriveFont(13f));
+                row.setFont(ThemeManager.getCurrent().getFontSmall());
                 body.add(row);
             }
             AstDrawer.show(f, AstDrawer.Direction.RIGHT, "抽屉详情", body, 360, new Runnable() { public void run() {
@@ -169,21 +169,21 @@ public class AstP2P3Demo {
         List<AstCarousel.SlidePainter> slides = new ArrayList<AstCarousel.SlidePainter>();
         slides.add((g, w, h) -> {
             g.setColor(new Color(0x40, 0x9E, 0xFF)); g.fillRect(0, 0, w, h);
-            g.setColor(Color.WHITE); g.setFont(ThemeManager.getCurrent().getFontBase().deriveFont(Font.BOLD, 28f));
+            g.setColor(Color.WHITE); g.setFont(ThemeManager.getCurrent().getFontLarge().deriveFont(Font.BOLD));
             FontMetrics fm = g.getFontMetrics();
             String s = "第一张：蓝色幻灯片";
             g.drawString(s, (w - fm.stringWidth(s)) / 2, (h - fm.getHeight()) / 2 + fm.getAscent());
         });
         slides.add((g, w, h) -> {
             g.setColor(new Color(0x67, 0xC2, 0x3A)); g.fillRect(0, 0, w, h);
-            g.setColor(Color.WHITE); g.setFont(ThemeManager.getCurrent().getFontBase().deriveFont(Font.BOLD, 28f));
+            g.setColor(Color.WHITE); g.setFont(ThemeManager.getCurrent().getFontLarge().deriveFont(Font.BOLD));
             FontMetrics fm = g.getFontMetrics();
             String s = "第二张：绿色幻灯片";
             g.drawString(s, (w - fm.stringWidth(s)) / 2, (h - fm.getHeight()) / 2 + fm.getAscent());
         });
         slides.add((g, w, h) -> {
             g.setColor(new Color(0xE6, 0xA2, 0x3C)); g.fillRect(0, 0, w, h);
-            g.setColor(Color.WHITE); g.setFont(ThemeManager.getCurrent().getFontBase().deriveFont(Font.BOLD, 28f));
+            g.setColor(Color.WHITE); g.setFont(ThemeManager.getCurrent().getFontLarge().deriveFont(Font.BOLD));
             FontMetrics fm = g.getFontMetrics();
             String s = "第三张：橙色幻灯片";
             g.drawString(s, (w - fm.stringWidth(s)) / 2, (h - fm.getHeight()) / 2 + fm.getAscent());

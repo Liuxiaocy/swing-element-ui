@@ -5,6 +5,7 @@ import org.swelement.ui.AstTabs;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.image.BufferedImage;
+import org.swelement.core.theme.ThemeManager;
 
 /**
  * AstTabs 综合 Demo — 水平顶栏标签 + 竖向侧栏标签。
@@ -55,7 +56,7 @@ public class AstTabsDemo {
         body.add(sidebar, BorderLayout.WEST);
         JLabel hint = new JLabel("<html><body style='width:360px'>主内容区：点击标签切换内容；"
             + "竖向标签可用 <b>↑ / ↓</b> 方向键切换选中项（水平模式为 ← / →）。</body></html>");
-        hint.setFont(hint.getFont().deriveFont(13f));
+        hint.setFont(ThemeManager.getCurrent().getFontSmall());
         hint.setForeground(new Color(0x606266));
         body.add(hint, BorderLayout.CENTER);
         root.add(body, BorderLayout.CENTER);

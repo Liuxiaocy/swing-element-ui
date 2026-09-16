@@ -7,6 +7,7 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.border.TitledBorder;
 import java.awt.*;
+import org.swelement.core.theme.ThemeManager;
 
 public class ProgressDemo {
     public static void main(String[] args) {
@@ -33,12 +34,12 @@ public class ProgressDemo {
                 row.setOpaque(true);
                 row.setBackground(Color.WHITE);
                 JLabel lbl = new JLabel("任务 " + (i + 1));
-                lbl.setFont(new Font("Microsoft YaHei", Font.PLAIN, 13));
+                lbl.setFont(ThemeManager.getCurrent().getFontSmall());
                 lbl.setPreferredSize(new Dimension(70, 22));
                 AstProgress p = new AstProgress();
                 p.setPreferredSize(new Dimension(460, 22));
                 final JLabel vLbl = new JLabel("0 %");
-                vLbl.setFont(new Font("Segoe UI", Font.BOLD, 13));
+                vLbl.setFont(ThemeManager.getCurrent().getFontSmall().deriveFont(Font.BOLD));
                 vLbl.setPreferredSize(new Dimension(54, 22));
                 vLbl.setHorizontalAlignment(JLabel.RIGHT);
                 p.addChangeListener(e -> vLbl.setText(p.getValue() + " %"));
@@ -57,7 +58,7 @@ public class ProgressDemo {
             AstProgress main = new AstProgress(0);
             main.setPreferredSize(new Dimension(600, 24));
             JLabel mLbl = new JLabel("0 %");
-            mLbl.setFont(new Font("Segoe UI", Font.BOLD, 14));
+            mLbl.setFont(ThemeManager.getCurrent().getFontBase().deriveFont(Font.BOLD));
             mLbl.setForeground(new Color(0x409EFF));
             main.addChangeListener(e -> mLbl.setText(main.getValue() + " %"));
 
@@ -68,7 +69,7 @@ public class ProgressDemo {
             inner.setBackground(Color.WHITE);
             inner.setBorder(new EmptyBorder(10, 12, 10, 12));
             JLabel prefix = new JLabel("🚀 上传：");
-            prefix.setFont(new Font("Microsoft YaHei", Font.PLAIN, 14));
+            prefix.setFont(ThemeManager.getCurrent().getFontBase());
             inner.add(prefix, BorderLayout.WEST);
             inner.add(main, BorderLayout.CENTER);
             inner.add(mLbl, BorderLayout.EAST);
@@ -122,7 +123,7 @@ public class ProgressDemo {
             AstProgress once = new AstProgress(0);
             once.setPreferredSize(new Dimension(600, 20));
             JLabel oLbl = new JLabel("0 %");
-            oLbl.setFont(new Font("Segoe UI", Font.BOLD, 13));
+            oLbl.setFont(ThemeManager.getCurrent().getFontSmall().deriveFont(Font.BOLD));
             oLbl.setForeground(new Color(0x67C23A));
             once.addChangeListener(e -> oLbl.setText(once.getValue() + " %"));
             JPanel onceRow = new JPanel(new BorderLayout(10, 0));

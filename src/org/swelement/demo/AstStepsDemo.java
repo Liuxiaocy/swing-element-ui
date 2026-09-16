@@ -8,6 +8,7 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.util.Arrays;
+import org.swelement.core.theme.ThemeManager;
 
 /**
  * AstSteps 综合 Demo — 横向基础 / 含状态 / 带图标 / 简洁风格。
@@ -131,7 +132,7 @@ public class AstStepsDemo {
         // 每个分组与父容器、相互之间都留出边距，避免文字/节点贴到容器边缘
         p.setBorder(BorderFactory.createEmptyBorder(10, 12, 12, 12));
         JLabel t = new JLabel(title);
-        t.setFont(t.getFont().deriveFont(Font.BOLD, 13f));
+        t.setFont(ThemeManager.getCurrent().getFontSmall().deriveFont(Font.BOLD));
         t.setForeground(new Color(0x303133));
         t.setAlignmentX(Component.LEFT_ALIGNMENT);
         t.setBorder(BorderFactory.createEmptyBorder(2, 0, 8, 0));

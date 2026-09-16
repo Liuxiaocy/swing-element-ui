@@ -88,7 +88,7 @@ public class AstProgressOverlayDemo {
         JLabel hint = new JLabel("<html><body style='width:420px'>交互：点击「开始加载」对内容面板 "
             + "install 遮罩（半透明底 + 旋转指示器，拦截鼠标）；再点「完成加载」remove，"
             + "淡出后摘除且无泄漏。遮罩随面板移动/缩放自动同步。顶部按钮切换主题观察遮罩底色。</body></html>");
-        hint.setFont(hint.getFont().deriveFont(13f));
+        hint.setFont(ThemeManager.getCurrent().getFontSmall());
         hint.setForeground(new Color(0x606266));
         gc.gridy = 3; gc.fill = GridBagConstraints.NONE; gc.weightx = 0;
         root.add(hint, gc);

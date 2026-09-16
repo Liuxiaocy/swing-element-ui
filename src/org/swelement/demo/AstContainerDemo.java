@@ -8,6 +8,7 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.border.TitledBorder;
 import java.awt.*;
+import org.swelement.core.theme.ThemeManager;
 
 public class AstContainerDemo {
     public static void main(String[] args) {
@@ -44,7 +45,7 @@ public class AstContainerDemo {
 
                 JPanel headerBox = new JPanel(new BorderLayout());
                 JLabel title = new JLabel("  Admin Console — 后台管理系统");
-                title.setFont(new Font("Microsoft YaHei", Font.BOLD, 16));
+                title.setFont(ThemeManager.getCurrent().getFontLarge().deriveFont(Font.BOLD));
                 title.setForeground(new Color(0x303133));
                 headerBox.add(title, BorderLayout.WEST);
                 JPanel hdrRight = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 12));
@@ -57,7 +58,7 @@ public class AstContainerDemo {
                 for (String s : new String[]{"📊 数据总览", "👥 用户管理", "📦 商品管理", "💳 订单管理", "⚙️ 系统设置"})
                     lm.addElement(s);
                 JList<String> asideBox = new JList<String>(lm);
-                asideBox.setFont(new Font("Microsoft YaHei", Font.PLAIN, 14));
+                asideBox.setFont(ThemeManager.getCurrent().getFontBase());
                 asideBox.setFixedCellHeight(36);
                 asideBox.setBorder(new EmptyBorder(8, 8, 8, 8));
                 asideBox.setBackground(new Color(0xFAFAFA));

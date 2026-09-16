@@ -114,7 +114,7 @@ public class AstCheckBoxTreeDemo {
             + "勾选父节点会勾选全部子孙；子节点全部勾选后父节点自动勾选；部分子节点勾选时"
             + "父节点呈半选（短横线）。勾选状态与行选中（点击标签）相互独立。"
             + "顶部按钮切换主题观察配色。</body></html>");
-        hint.setFont(hint.getFont().deriveFont(13f));
+        hint.setFont(ThemeManager.getCurrent().getFontSmall());
         hint.setForeground(new Color(0x606266));
         gc.gridy = 3; root.add(hint, gc);
 

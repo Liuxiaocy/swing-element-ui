@@ -8,6 +8,7 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.border.TitledBorder;
 import java.awt.*;
+import org.swelement.core.theme.ThemeManager;
 
 public class InputDemo {
     public static void main(String[] args) {
@@ -57,7 +58,7 @@ public class InputDemo {
             AstInput target = new AstInput("在左侧输入框内编辑任意内容");
             target.setColumns(18);
             JLabel echo = new JLabel("（值将显示在这里）");
-            echo.setFont(new Font("Microsoft YaHei", Font.PLAIN, 13));
+            echo.setFont(ThemeManager.getCurrent().getFontSmall());
             echo.setForeground(new Color(0x606266));
             JButton readBtn = new JButton("读取值 →");
             readBtn.addActionListener(e -> {

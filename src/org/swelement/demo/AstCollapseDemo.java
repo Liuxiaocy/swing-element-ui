@@ -5,6 +5,7 @@ import org.swelement.ui.AstCollapse;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.image.BufferedImage;
+import org.swelement.core.theme.ThemeManager;
 
 /**
  * AstCollapse 综合 Demo — 基础折叠面板 + 手风琴模式 + 点击交互。
@@ -79,7 +80,7 @@ public class AstCollapseDemo {
         p.setOpaque(false);
         p.setAlignmentX(Component.LEFT_ALIGNMENT);
         JLabel t = new JLabel(title);
-        t.setFont(t.getFont().deriveFont(Font.BOLD, 13f));
+        t.setFont(ThemeManager.getCurrent().getFontSmall().deriveFont(Font.BOLD));
         t.setForeground(new Color(0x303133));
         t.setAlignmentX(Component.LEFT_ALIGNMENT);
         t.setBorder(BorderFactory.createEmptyBorder(4, 0, 8, 0));

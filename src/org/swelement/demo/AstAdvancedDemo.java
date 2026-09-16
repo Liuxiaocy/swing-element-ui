@@ -9,6 +9,7 @@ import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.util.Map;
+import org.swelement.core.theme.ThemeManager;
 
 /**
  * 高级组件综合 Demo — 集成 AstForm（表单校验）、AstTree（树形）、AstTable（表格）。
@@ -41,7 +42,7 @@ public class AstAdvancedDemo {
         ctrl.setBorder(new TitledBorder("控制区（点击下方按钮观察动画与交互）"));
         final JLabel echo = new JLabel("就绪。请操作左侧树形、中间表格或右侧表单。");
         echo.setForeground(new Color(0x606266));
-        echo.setFont(echo.getFont().deriveFont(13f));
+        echo.setFont(ThemeManager.getCurrent().getFontSmall());
         ctrl.add(echo);
 
         // --- 左：AstTree ---

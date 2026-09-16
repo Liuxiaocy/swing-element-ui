@@ -121,7 +121,7 @@ public class AstStyledLabelDemo {
             + "StyleRange) 对区间应用前景/背景/粗体/下划线，重叠区间后添加者胜出；"
             + "单行组件不折行。本 demo 的样式色均由主题 token 派生并保证 AA 对比度，"
             + "切换主题时区间自动重建。</body></html>");
-        hint.setFont(hint.getFont().deriveFont(13f));
+        hint.setFont(ThemeManager.getCurrent().getFontSmall());
         hint.setForeground(new Color(0x606266));
         gc.gridy = 5; root.add(hint, gc);
 

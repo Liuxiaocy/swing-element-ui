@@ -85,7 +85,7 @@ public class AstRichTooltipDemo {
             + "「网络状态」/ 快捷键输入框上 500ms，弹出富文本气泡（标题 + 分隔线 + 多段描述），"
             + "移开即消失；「手动显示」按钮立即弹出（无延迟），「手动隐藏」立即收起。"
             + "顶部按钮切换主题观察气泡配色。</body></html>");
-        hint.setFont(hint.getFont().deriveFont(13f));
+        hint.setFont(ThemeManager.getCurrent().getFontSmall());
         hint.setForeground(new Color(0x606266));
         gc.gridy = 3; root.add(hint, gc);
 

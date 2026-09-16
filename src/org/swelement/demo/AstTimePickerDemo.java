@@ -5,6 +5,7 @@ import org.swelement.ui.AstTimePicker;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.image.BufferedImage;
+import org.swelement.core.theme.ThemeManager;
 
 /**
  * AstTimePicker 综合 Demo — 基本（含秒列）+ 关闭秒列 + 区间模式 + 选择变化监听。
@@ -77,7 +78,7 @@ public class AstTimePickerDemo {
         p.setOpaque(false);
         p.setAlignmentX(Component.LEFT_ALIGNMENT);
         JLabel t = new JLabel(title);
-        t.setFont(t.getFont().deriveFont(Font.BOLD, 13f));
+        t.setFont(ThemeManager.getCurrent().getFontSmall().deriveFont(Font.BOLD));
         t.setForeground(new Color(0x303133));
         t.setAlignmentX(Component.LEFT_ALIGNMENT);
         t.setBorder(BorderFactory.createEmptyBorder(4, 0, 8, 0));

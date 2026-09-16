@@ -10,6 +10,7 @@ import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.swelement.core.theme.ThemeManager;
 
 public class AstAvatarDemo {
     public static void main(String[] args) {
@@ -32,7 +33,7 @@ public class AstAvatarDemo {
             wrap.add(a); wrap.add(Box.createVerticalStrut(4));
             JLabel l = new JLabel(String.valueOf(c), SwingConstants.CENTER);
             l.setForeground(new Color(0x909399));
-            l.setFont(l.getFont().deriveFont(11f));
+            l.setFont(ThemeManager.getCurrent().getFontSmall());
             l.setAlignmentX(Component.CENTER_ALIGNMENT);
             wrap.add(l);
             p1.add(wrap);
@@ -53,7 +54,7 @@ public class AstAvatarDemo {
                 JPanel wrap = new JPanel(); wrap.setLayout(new BoxLayout(wrap, BoxLayout.Y_AXIS));
                 wrap.add(a); wrap.add(Box.createVerticalStrut(4));
                 JLabel l = new JLabel(labels[i] + (sh==AstAvatar.CIRCLE?" 圆":" 方"), SwingConstants.CENTER);
-                l.setForeground(new Color(0x909399)); l.setFont(l.getFont().deriveFont(11f));
+                l.setForeground(new Color(0x909399)); l.setFont(ThemeManager.getCurrent().getFontSmall());
                 l.setAlignmentX(Component.CENTER_ALIGNMENT); wrap.add(l);
                 p2.add(wrap);
             }

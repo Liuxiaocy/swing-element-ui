@@ -79,7 +79,7 @@ public class AstSplitButtonDemo {
         JLabel hint = new JLabel("<html><body style='width:420px'>交互：点击左区触发主动作（计数回显）；"
             + "点击右区 <b>▾</b> 弹出次级菜单，再次点击收起。键盘 <b>Space / Enter</b> 触发主动作，"
             + "<b>↓</b> 打开 / 收起菜单。</body></html>");
-        hint.setFont(hint.getFont().deriveFont(13f));
+        hint.setFont(ThemeManager.getCurrent().getFontSmall());
         hint.setForeground(new Color(0x606266));
         gc.gridy = 4; root.add(hint, gc);
 

@@ -61,7 +61,7 @@ public class AstFormDemo {
         JPanel btnRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 8));
         final JLabel echo = new JLabel("填写表单后点击「提交校验」。");
         echo.setForeground(new Color(0x606266));
-        echo.setFont(echo.getFont().deriveFont(13f));
+        echo.setFont(ThemeManager.getCurrent().getFontSmall());
 
         AstButton submit = new AstButton("提交校验", AstButton.PRIMARY, false);
         submit.addActionListener(new ActionListener() {

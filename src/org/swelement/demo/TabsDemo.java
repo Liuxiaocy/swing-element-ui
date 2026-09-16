@@ -7,6 +7,7 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.border.TitledBorder;
 import java.awt.*;
+import org.swelement.core.theme.ThemeManager;
 
 public class TabsDemo {
     public static void main(String[] args) {
@@ -42,7 +43,7 @@ public class TabsDemo {
             // Tab 2：3个简单 tab + 控制按钮
             AstTabs tabs2 = new AstTabs(new String[]{"Tab A", "Tab B", "Tab C"}, 1);
             JLabel tab2Echo = new JLabel("当前：Tab B");
-            tab2Echo.setFont(new Font("Microsoft YaHei", Font.BOLD, 14));
+            tab2Echo.setFont(ThemeManager.getCurrent().getFontBase().deriveFont(Font.BOLD));
             tab2Echo.setForeground(new Color(0x409EFF));
             tabs2.addChangeListener(e -> tab2Echo.setText("当前：" + tabs2.getSelectedTitle()));
 
@@ -116,7 +117,7 @@ public class TabsDemo {
             p.add(k, gbc);
             gbc.gridx = 1;
             JLabel v = new JLabel(String.valueOf(rows[i][1]));
-            v.setFont(new Font("Microsoft YaHei", Font.BOLD, 13));
+            v.setFont(ThemeManager.getCurrent().getFontSmall().deriveFont(Font.BOLD));
             p.add(v, gbc);
         }
         return p;
@@ -130,7 +131,7 @@ public class TabsDemo {
         String[] labels = {"🌞 明亮模式", "🌙 夜间模式", "🎨 跟随系统", "🔊 声音开启", "🔕 静音模式"};
         for (String s : labels) {
             JCheckBox cb = new JCheckBox(s);
-            cb.setFont(new Font("Microsoft YaHei", Font.PLAIN, 13));
+            cb.setFont(ThemeManager.getCurrent().getFontSmall());
             p.add(cb);
         }
         return p;
@@ -151,7 +152,7 @@ public class TabsDemo {
         };
         for (String s : items) {
             JLabel l = new JLabel("•  " + s);
-            l.setFont(new Font("Microsoft YaHei", Font.PLAIN, 13));
+            l.setFont(ThemeManager.getCurrent().getFontSmall());
             l.setBorder(new EmptyBorder(4, 0, 4, 0));
             p.add(l);
         }
@@ -173,7 +174,7 @@ public class TabsDemo {
         };
         JTable t = new JTable(data, cols);
         t.setRowHeight(26);
-        t.setFont(new Font("Microsoft YaHei", Font.PLAIN, 13));
+        t.setFont(ThemeManager.getCurrent().getFontSmall());
         p.add(new JScrollPane(t), BorderLayout.CENTER);
         return p;
     }

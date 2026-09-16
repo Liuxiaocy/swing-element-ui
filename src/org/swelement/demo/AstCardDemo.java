@@ -33,7 +33,7 @@ public class AstCardDemo {
         ctrl.add(hoverOn); ctrl.add(borderOn); ctrl.add(addCardBtn);
         final JLabel echo = new JLabel(" ");
         echo.setForeground(new Color(0x909399));
-        echo.setFont(echo.getFont().deriveFont(12f));
+        echo.setFont(ThemeManager.getCurrent().getFontSmall());
         ctrl.add(echo);
 
         // Horizontal row: 3 cards side-by-side
@@ -75,7 +75,7 @@ public class AstCardDemo {
         for (Object[] pair : new Object[][]{ {"需求开发", p1}, {"接口联调", p2}, {"上线部署", p3} }) {
             JPanel line = new JPanel(new BorderLayout(12, 4));
             JLabel lbl = new JLabel((String) pair[0]);
-            lbl.setFont(lbl.getFont().deriveFont(12f)); lbl.setForeground(new Color(0x606266));
+            lbl.setFont(ThemeManager.getCurrent().getFontSmall()); lbl.setForeground(new Color(0x606266));
             line.add(lbl, BorderLayout.WEST);
             line.add((JComponent) pair[1], BorderLayout.CENTER);
             line.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
@@ -99,7 +99,7 @@ public class AstCardDemo {
         ta.setEditable(false);
         ta.setLineWrap(true);
         ta.setWrapStyleWord(true);
-        ta.setFont(new Font("Microsoft YaHei", Font.PLAIN, 13));
+        ta.setFont(ThemeManager.getCurrent().getFontSmall());
         ta.setOpaque(false);
         ta.setForeground(new Color(0x606266));
         c3.setContent(ta);
@@ -134,7 +134,7 @@ public class AstCardDemo {
                 AstCard card = new AstCard("动态卡片 #" + (seq++), true, hoverOn.isSelected());
                 JPanel inner = new JPanel(new BorderLayout());
                 JLabel tip = new JLabel("  这是第 " + (seq-1) + " 张新增的卡片。鼠标悬停可观察 hover 边框高亮动画。", SwingConstants.LEFT);
-                tip.setForeground(new Color(0x909399)); tip.setFont(tip.getFont().deriveFont(12f));
+                tip.setForeground(new Color(0x909399)); tip.setFont(ThemeManager.getCurrent().getFontSmall());
                 inner.add(tip, BorderLayout.CENTER);
                 AstProgress prog = new AstProgress((int)(Math.random() * 80) + 20);
                 inner.add(prog, BorderLayout.SOUTH);
@@ -212,7 +212,7 @@ public class AstCardDemo {
         coverWrap.setOpaque(false);
         coverWrap.add(cover);
         JLabel picTitle = new JLabel("西湖十景", SwingConstants.CENTER);
-        picTitle.setFont(picTitle.getFont().deriveFont(Font.BOLD, 15f));
+        picTitle.setFont(ThemeManager.getCurrent().getFontBase().deriveFont(Font.BOLD));
         picTitle.setAlignmentX(Component.CENTER_ALIGNMENT);
         JLabel picDesc = new JLabel("欲把西湖比西子，淡妆浓抹总相宜");
         picDesc.setForeground(new Color(0x909399));
@@ -249,7 +249,7 @@ public class AstCardDemo {
             AstCard sc = new AstCard("", false, AstCard.Shadow.HOVER);
             // 统计卡：大数字 / 标签 / 趋势三件由卡片统一排列，卡内更紧凑故用 6px 间距
             JLabel num = new JLabel(d[0]);
-            num.setFont(num.getFont().deriveFont(Font.BOLD, 26f));
+            num.setFont(ThemeManager.getCurrent().getFontLarge().deriveFont(Font.BOLD));
             num.setForeground(new Color(0x303133));
             JLabel lb = new JLabel(d[1]);
             lb.setForeground(new Color(0x909399));
@@ -273,7 +273,7 @@ public class AstCardDemo {
 
     private static JLabel newFieldLabel(String s) {
         JLabel l = new JLabel(s);
-        l.setFont(l.getFont().deriveFont(12f));
+        l.setFont(ThemeManager.getCurrent().getFontSmall());
         l.setForeground(new Color(0x909399));
         return l;
     }

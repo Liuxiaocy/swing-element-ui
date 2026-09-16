@@ -9,6 +9,7 @@ import javax.swing.border.TitledBorder;
 import java.awt.*;
 import java.util.ArrayList;
 import java.util.List;
+import org.swelement.core.theme.ThemeManager;
 
 public class TagDemo {
     public static void main(String[] args) {
@@ -77,7 +78,7 @@ public class TagDemo {
             JPanel p3 = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 0));
             p3.setBorder(new TitledBorder("动态添加标签（点击按钮添加，类型循环）"));
             JTextField tf = new JTextField(16);
-            tf.setFont(new Font("Microsoft YaHei", Font.PLAIN, 13));
+            tf.setFont(ThemeManager.getCurrent().getFontSmall());
             tf.setText("新标签");
             AstButton add = new AstButton("+ 添加可关闭标签", AstButton.PRIMARY, false);
             final int[] addIdx = {0};

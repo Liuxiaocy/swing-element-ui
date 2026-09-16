@@ -7,6 +7,7 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.border.TitledBorder;
 import java.awt.*;
+import org.swelement.core.theme.ThemeManager;
 
 public class SliderDemo {
     public static void main(String[] args) {
@@ -30,7 +31,7 @@ public class SliderDemo {
             AstSlider vol = new AstSlider(0, 100, 40);
             vol.setPreferredSize(new Dimension(380, 32));
             JLabel volLbl = new JLabel("40 %");
-            volLbl.setFont(new Font("Microsoft YaHei", Font.BOLD, 14));
+            volLbl.setFont(ThemeManager.getCurrent().getFontBase().deriveFont(Font.BOLD));
             volLbl.setPreferredSize(new Dimension(60, 24));
             vol.addChangeListener(e -> volLbl.setText(vol.getValue() + " %"));
             gbc.gridx = 1; p1.add(vol, gbc);
@@ -41,7 +42,7 @@ public class SliderDemo {
             AstSlider bright = new AstSlider(0, 100, 75);
             bright.setPreferredSize(new Dimension(380, 32));
             JLabel brLbl = new JLabel("75 %");
-            brLbl.setFont(new Font("Microsoft YaHei", Font.BOLD, 14));
+            brLbl.setFont(ThemeManager.getCurrent().getFontBase().deriveFont(Font.BOLD));
             brLbl.setPreferredSize(new Dimension(60, 24));
             bright.addChangeListener(e -> brLbl.setText(bright.getValue() + " %"));
             gbc.gridx = 1; p1.add(bright, gbc);
@@ -68,7 +69,7 @@ public class SliderDemo {
             AstSlider temp = new AstSlider(-20, 40, 25);
             temp.setPreferredSize(new Dimension(440, 32));
             JLabel tempLbl = new JLabel("25 ℃");
-            tempLbl.setFont(new Font("Microsoft YaHei", Font.BOLD, 14));
+            tempLbl.setFont(ThemeManager.getCurrent().getFontBase().deriveFont(Font.BOLD));
             tempLbl.setForeground(new Color(0xF56C6C));
             temp.addChangeListener(e -> {
                 int v = temp.getValue();
@@ -98,7 +99,7 @@ public class SliderDemo {
             final AstSlider demoSlider = new AstSlider(0, 100, 0);
             demoSlider.setPreferredSize(new Dimension(420, 32));
             JLabel demoLbl = new JLabel("0 %");
-            demoLbl.setFont(new Font("Microsoft YaHei", Font.BOLD, 14));
+            demoLbl.setFont(ThemeManager.getCurrent().getFontBase().deriveFont(Font.BOLD));
             demoSlider.addChangeListener(e -> demoLbl.setText(demoSlider.getValue() + " %"));
             new Timer(50, e -> {
                 cur[0] += dir[0];

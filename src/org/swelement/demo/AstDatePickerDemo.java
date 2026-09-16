@@ -7,6 +7,7 @@ import java.awt.*;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.time.LocalDate;
+import org.swelement.core.theme.ThemeManager;
 
 /**
  * AstDatePicker 综合 Demo — 基本（已选日期）+ 空值/占位符 + 区间模式 + 尺寸档位 + 选择变化监听。
@@ -94,7 +95,7 @@ public class AstDatePickerDemo {
         p.setOpaque(false);
         p.setAlignmentX(Component.LEFT_ALIGNMENT);
         JLabel t = new JLabel(title);
-        t.setFont(t.getFont().deriveFont(Font.BOLD, 13f));
+        t.setFont(ThemeManager.getCurrent().getFontSmall().deriveFont(Font.BOLD));
         t.setForeground(new Color(0x303133));
         t.setAlignmentX(Component.LEFT_ALIGNMENT);
         t.setBorder(BorderFactory.createEmptyBorder(4, 0, 8, 0));

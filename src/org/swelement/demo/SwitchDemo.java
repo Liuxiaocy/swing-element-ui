@@ -8,6 +8,7 @@ import javax.swing.border.EmptyBorder;
 import javax.swing.border.TitledBorder;
 import java.awt.*;
 import java.awt.event.ItemListener;
+import org.swelement.core.theme.ThemeManager;
 
 public class SwitchDemo {
     public static void main(String[] args) {
@@ -77,7 +78,7 @@ public class SwitchDemo {
         JPanel row = new JPanel(new BorderLayout(10, 0));
         row.setBorder(new EmptyBorder(8, 12, 8, 12));
         JLabel left = new JLabel(baseLabel + "  ——  " + (init ? "✅ 已开启" : "⛔ 已关闭"));
-        left.setFont(new Font("Microsoft YaHei", Font.PLAIN, 14));
+        left.setFont(ThemeManager.getCurrent().getFontBase());
         row.add(left, BorderLayout.WEST);
         AstSwitch sw = new AstSwitch();
         sw.setSelected(init);
@@ -121,7 +122,7 @@ public class SwitchDemo {
         p.add(Box.createVerticalStrut(4));
         JLabel l = new JLabel(label);
         l.setForeground(new Color(0x909399));
-        l.setFont(l.getFont().deriveFont(11f));
+        l.setFont(ThemeManager.getCurrent().getFontSmall());
         l.setAlignmentX(Component.CENTER_ALIGNMENT);
         p.add(l);
         return p;
