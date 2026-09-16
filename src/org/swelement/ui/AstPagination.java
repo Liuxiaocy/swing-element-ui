@@ -311,7 +311,7 @@ public class AstPagination extends AstAbstractComponent {
      */
     private void rebuild() {
         row.removeAll();
-        row.add(new PageButton("\u2039", current > 1 ? current - 1 : -1));     // ‹
+        row.add(new PageButton(AstIcon.Type.CHEVRON_LEFT, current > 1 ? current - 1 : -1));     // ‹ prev
         for (int p : pageWindow(current, pages())) {
             if (p == -1) {
                 JLabel dots = new JLabel("…");
@@ -322,7 +322,7 @@ public class AstPagination extends AstAbstractComponent {
                 row.add(new PageButton(String.valueOf(p), p));
             }
         }
-        row.add(new PageButton("\u203a", current < pages() ? current + 1 : -1)); // ›
+        row.add(new PageButton(AstIcon.Type.CHEVRON_RIGHT, current < pages() ? current + 1 : -1)); // › next
         // 信息簇：左侧 INFO_GAP 分区间隙（计入首选宽度），前景走主题 textPrimary
         JLabel info = new JLabel("共 " + total + " 条");
         info.setForeground(theme().getTextPrimary());
@@ -364,6 +364,8 @@ public class AstPagination extends AstAbstractComponent {
     private class PageButton extends AstInteractiveComponent {
         private final int page;
         private final String text;
+        /** 箭头图标（prev/next）：非 null 时绘制 AstIcon 矢量箭头而非 {@link #text}。 */
+        private final AstIcon.Type icon;
 
         /**
          * 创建分页按钮。
@@ -373,9 +375,28 @@ public class AstPagination extends AstAbstractComponent {
          */
         PageButton(String text, int page) {
             this.text = text;
+            this.icon = null;
             this.page = page;
             setPreferredSize(new Dimension(page > 0 ? TIER_BTN_W[tier] : TIER_BTN_W[tier] - 4, TIER_BTN_H[tier]));
             setFont(tierFont(tier));
+            if (page > 0) {
+                addMouseListener(new MouseAdapter() {
+                    public void mousePressed(MouseEvent e) { if (!isEnabled()) return; setCurrentPage(page); }
+                });
+            }
+        }
+
+        /**
+         * 创建箭头按钮（prev/next）：AstIcon 细 V 形矢量图标替代 ‹/› 字符串字形。
+         *
+         * @param icon 箭头图标类型（CHEVRON_LEFT / CHEVRON_RIGHT）
+         * @param page 目标页码，≤0 表示禁用按钮（prev/next 在首尾页）
+         */
+        PageButton(AstIcon.Type icon, int page) {
+            this.text = null;
+            this.icon = icon;
+            this.page = page;
+            setPreferredSize(new Dimension(page > 0 ? TIER_BTN_W[tier] : TIER_BTN_W[tier] - 4, TIER_BTN_H[tier]));
             if (page > 0) {
                 addMouseListener(new MouseAdapter() {
                     public void mousePressed(MouseEvent e) { if (!isEnabled()) return; setCurrentPage(page); }
@@ -389,7 +410,7 @@ public class AstPagination extends AstAbstractComponent {
         @Override
         protected void selfCheck() {}
 
-        /** 自定义绘制：hover 渐变背景 + 当前页高亮 + 居中文字。 */
+        /** 自定义绘制：hover 渐变背景 + 当前页高亮 + 居中文字/箭头图标。 */
         @Override
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
@@ -399,11 +420,21 @@ public class AstPagination extends AstAbstractComponent {
                 g2.setColor(active ? activeFill() : hoverFill(hover));
                 g2.fillRoundRect(0, 0, getWidth(), getHeight(), 4, 4);
             }
-            g2.setFont(tierFont(tier));
             // 全部走 token 派生：硬编码 #606266 / #C0C4CC 与 white/primary 对在深色主题下均不达 AA
-            g2.setColor(active ? activeInk() : (page > 0 ? regularInk() : disabledInk()));
-            FontMetrics fm = g2.getFontMetrics();
-            g2.drawString(text, (getWidth() - fm.stringWidth(text)) / 2f, (getHeight() - fm.getHeight()) / 2f + fm.getAscent());
+            Color ink = active ? activeInk() : (page > 0 ? regularInk() : disabledInk());
+            if (icon != null) {
+                // prev/next 箭头：AstIcon 细 V 形矢量，墨色与页码文字同 token（含禁用态派生）
+                int isz = 14;
+                Graphics2D ig = (Graphics2D) g2.create();
+                ig.translate((getWidth() - isz) / 2, (getHeight() - isz) / 2);
+                AstIcon.paintIcon(ig, icon, ink, isz, 0f);
+                ig.dispose();
+            } else {
+                g2.setFont(tierFont(tier));
+                g2.setColor(ink);
+                FontMetrics fm = g2.getFontMetrics();
+                g2.drawString(text, (getWidth() - fm.stringWidth(text)) / 2f, (getHeight() - fm.getHeight()) / 2f + fm.getAscent());
+            }
             g2.dispose();
         }
     }
