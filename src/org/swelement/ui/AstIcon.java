@@ -21,13 +21,14 @@ import java.awt.geom.*;
  * 零组件复用（任意 JComponent 内部直接绘制）：
  * AstIcon.paintIcon(g, Type.CARET_DOWN, ThemeManager.getCurrent().getTextRegular(), 12, 0f);
  * <p>
- * 图标清单（54 个，0..1 归一化坐标 ×size）：
+ * 图标清单（60 个，0..1 归一化坐标 ×size）：
  * CHECK, CLOSE, ARROW_UP/DOWN/LEFT/RIGHT, PLUS, MINUS, SEARCH, INFO, SUCCESS,
  * WARNING, ERROR, SETTING, USER, EYE, REFRESH, EDIT, DELETE, EYE_OFF,
  * CALENDAR, CLOCK, STAR, STAR_FILLED, BELL, MESSAGE, MORE, MENU, LINK, LOCATION,
  * PHONE, CAMERA, COLLECTION, UPLOAD, DOWNLOAD, LOCK, UNLOCK, SORT, FILTER_FILLED,
  * FULL_SCREEN, COPY, SHARE, PRINT, CIRCLE_CHECK, CIRCLE_CLOSE, CIRCLE_WARNING,
- * CIRCLE_INFO, QUESTION, LOADING, CARET_UP/DOWN/LEFT/RIGHT, DELETE_FILLED。
+ * CIRCLE_INFO, QUESTION, LOADING, CARET_UP/DOWN/LEFT/RIGHT,
+ * CHEVRON_UP/DOWN/LEFT/RIGHT, DOUBLE_CHEVRON_LEFT/RIGHT, DELETE_FILLED。
  * SF Symbols 风格线条语言：笔画宽统一 max(1.2, s×0.075) 随 size 缩放，
  * 圆头线帽（CAP_ROUND）+ 圆角连接（JOIN_ROUND），直角/尖角转折用 arc/quad 曲线圆角化；
  * LOADING 可配合 spin 相位旋转。
@@ -35,7 +36,7 @@ import java.awt.geom.*;
 public class AstIcon extends AstDisplayComponent implements Icon {
     // --- Icon type enum (新增 API；序号即旧 int 常量值) ---
     /**
-     * 图标类型，共 <b>54</b> 个，全部为矢量自绘（线宽随 {@code size} 缩放），下按用途分组：
+     * 图标类型，共 <b>60</b> 个，全部为矢量自绘（线宽随 {@code size} 缩放），下按用途分组：
      * <ul>
      *   <li><b>基础操作</b>：{@link #CHECK} {@link #CLOSE} {@link #PLUS} {@link #MINUS}
      *       {@link #SEARCH} {@link #REFRESH} {@link #EDIT} {@link #DELETE} {@link #COPY}
@@ -44,7 +45,11 @@ public class AstIcon extends AstDisplayComponent implements Icon {
      *       {@link #LINK} {@link #COLLECTION}</li>
      *   <li><b>方向箭头</b>：{@link #ARROW_UP} {@link #ARROW_DOWN} {@link #ARROW_LEFT}
      *       {@link #ARROW_RIGHT}（实心三角）；{@link #CARET_UP} {@link #CARET_DOWN}
-     *       {@link #CARET_LEFT} {@link #CARET_RIGHT}（细箭头，用于展开/收起指示）</li>
+     *       {@link #CARET_LEFT} {@link #CARET_RIGHT}（细箭头，用于展开/收起指示）；
+     *       {@link #CHEVRON_UP} {@link #CHEVRON_DOWN} {@link #CHEVRON_LEFT}
+     *       {@link #CHEVRON_RIGHT}（细 V 形折线，翻页/轻量导航）；
+     *       {@link #DOUBLE_CHEVRON_LEFT} {@link #DOUBLE_CHEVRON_RIGHT}
+     *       （双 V 形，翻年/快进快退）</li>
      *   <li><b>状态提示</b>：{@link #INFO} {@link #SUCCESS} {@link #WARNING} {@link #ERROR}
      *       {@link #QUESTION} {@link #LOADING} {@link #CIRCLE_CHECK} {@link #CIRCLE_CLOSE}
      *       {@link #CIRCLE_WARNING} {@link #CIRCLE_INFO} {@link #STAR} {@link #STAR_FILLED}</li>
@@ -164,6 +169,18 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         CARET_LEFT,
         /** 细右箭头：下一页 / 向右翻页 */
         CARET_RIGHT,
+        /** 细 V 形上箭头（chevron）：收起 / 向上轻量导航（区别于实心三角 ARROW_UP 与实心小三角 CARET_UP） */
+        CHEVRON_UP,
+        /** 细 V 形下箭头（chevron）：展开 / 下拉轻量指示 */
+        CHEVRON_DOWN,
+        /** 细 V 形左箭头（chevron）：上一张 / 上一页（走马灯、日历、分页的轻量返回） */
+        CHEVRON_LEFT,
+        /** 细 V 形右箭头（chevron）：下一张 / 下一页（走马灯、级联、分页的轻量前进） */
+        CHEVRON_RIGHT,
+        /** 双 V 形左箭头（‹‹）：翻到上一年 / 快退（日历年导航） */
+        DOUBLE_CHEVRON_LEFT,
+        /** 双 V 形右箭头（››）：翻到下一年 / 快进（日历年导航） */
+        DOUBLE_CHEVRON_RIGHT,
         /** 实心垃圾桶：删除（危险操作、强调态） */
         DELETE_FILLED
     }
@@ -503,6 +520,12 @@ public class AstIcon extends AstDisplayComponent implements Icon {
             case CARET_DOWN: drawCaret(g2, s, 1); break;
             case CARET_LEFT: drawCaret(g2, s, 2); break;
             case CARET_RIGHT: drawCaret(g2, s, 3); break;
+            case CHEVRON_UP: drawChevron(g2, s, 0); break;
+            case CHEVRON_DOWN: drawChevron(g2, s, 1); break;
+            case CHEVRON_LEFT: drawChevron(g2, s, 2); break;
+            case CHEVRON_RIGHT: drawChevron(g2, s, 3); break;
+            case DOUBLE_CHEVRON_LEFT: drawDoubleChevron(g2, s, 2); break;
+            case DOUBLE_CHEVRON_RIGHT: drawDoubleChevron(g2, s, 3); break;
             case DELETE_FILLED: drawDeleteFilled(g2, s); break;
             default: break;
         }
@@ -1140,6 +1163,54 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         g2.fill(p);
     }
 
+    /**
+     * 细 V 形箭头（chevron）：单一折线，转折由 JOIN_ROUND 圆化（SF 风格轻量导航符号）。
+     * dir: 0=up 1=down 2=left 3=right（与 {@link #drawArrow}/​{@link #drawCaret} 方向序一致）。
+     */
+    private static void drawChevron(Graphics2D g2, float s, int dir) {
+        stroke(g2, s);
+        Path2D p = new Path2D.Float();
+        if (dir == 2 || dir == 3) {
+            // 水平 V：顶点在 0.32s（左）或 0.68s（右），两臂展开至 0.22s..0.78s
+            float tipX = (dir == 2) ? s * 0.32f : s * 0.68f;
+            float armX = (dir == 2) ? s * 0.68f : s * 0.32f;
+            p.moveTo(armX, s * 0.22f);
+            p.lineTo(tipX, s * 0.5f);
+            p.lineTo(armX, s * 0.78f);
+        } else {
+            // 垂直 V：顶点在 0.32s（上）或 0.68s（下），两臂展开至 0.22s..0.78s
+            float tipY = (dir == 0) ? s * 0.32f : s * 0.68f;
+            float armY = (dir == 0) ? s * 0.68f : s * 0.32f;
+            p.moveTo(s * 0.22f, armY);
+            p.lineTo(s * 0.5f, tipY);
+            p.lineTo(s * 0.78f, armY);
+        }
+        g2.draw(p);
+    }
+
+    /**
+     * 双 V 形箭头（‹‹ / ››）：两道同向 chevron 沿指向方向排布，
+     * 用于「大步长」导航（日历翻年、快进快退）。dir: 2=left 3=right（水平用法）。
+     */
+    private static void drawDoubleChevron(Graphics2D g2, float s, int dir) {
+        stroke(g2, s);
+        Path2D p = new Path2D.Float();
+        // 两道 V 顶点相距 0.27s，臂展 0.15s，整体居中（0.29s..0.71s）
+        float t1, t2;
+        if (dir == 2) { t1 = s * 0.29f; t2 = s * 0.56f; }
+        else          { t1 = s * 0.71f; t2 = s * 0.44f; }
+        float arm = s * 0.15f;
+        // 第一道（指向侧）
+        p.moveTo(t1 + arm, s * 0.22f);
+        p.lineTo(t1, s * 0.5f);
+        p.lineTo(t1 + arm, s * 0.78f);
+        // 第二道（跟随侧）
+        p.moveTo(t2 + arm, s * 0.22f);
+        p.lineTo(t2, s * 0.5f);
+        p.lineTo(t2 + arm, s * 0.78f);
+        g2.draw(p);
+    }
+
     private static void drawDeleteFilled(Graphics2D g2, float s) {
         // 实心垃圾桶（顶部两角圆角化）
         g2.fill(rounded(s, s * 0.03f,
@@ -1236,7 +1307,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         // 旧 int 构造器与枚举构造器等价
         assert new AstIcon(CLOSE).getTypeEnum() == Type.CLOSE : "int ctor must map to enum";
         assert new AstIcon(Type.LOADING).getType() == Type.LOADING.ordinal() : "enum ctor ordinal";
-        assert TYPES.length == 54 : "icon count, got " + TYPES.length;
+        assert TYPES.length == 60 : "icon count, got " + TYPES.length;
 
         // 每个图标绘制非空（对比白底，非白像素 > 3）
         final Throwable[] err = {null};
@@ -1310,8 +1381,11 @@ public class AstIcon extends AstDisplayComponent implements Icon {
                             : "stroke width must not shrink as size grows: " + thick + " < " + prevThick;
                         prevThick = thick;
                     }
-                    // CLOSE / CHECK 颜色命中（描边像素应接近前景色）
-                    for (Type t : new Type[]{Type.CHECK, Type.CLOSE}) {
+                    // CLOSE / CHECK / CHEVRON 家族颜色命中（描边像素应接近前景色；
+                    // 新增 chevron 图标在此获得非空白 + 前景色双重断言）
+                    for (Type t : new Type[]{Type.CHECK, Type.CLOSE, Type.CHEVRON_UP,
+                            Type.CHEVRON_DOWN, Type.CHEVRON_LEFT, Type.CHEVRON_RIGHT,
+                            Type.DOUBLE_CHEVRON_LEFT, Type.DOUBLE_CHEVRON_RIGHT}) {
                         java.awt.image.BufferedImage img =
                             new java.awt.image.BufferedImage(24, 24, java.awt.image.BufferedImage.TYPE_INT_ARGB);
                         Graphics2D gg = img.createGraphics();
