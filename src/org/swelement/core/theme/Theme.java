@@ -200,42 +200,94 @@ public interface Theme {
      */
     Font getFontLarge();
 
-    // 间距 / 控件内边距（默认实现，主题可覆写）
+    // 排版预设（default 派生方法，基于三档字体的语义组合；主题可覆写）
 
     /**
-     * 极小间距 4px（图标与文字、紧凑元素间）。
+     * 主标题字体：页面主标题、弹窗标题。
+     * <p>
+     * 默认派生自 {@link #getFontLarge()}（18px 档），字号来源唯一。
+     * 字重约定：跟随 large 档本色（Element 系 PLAIN、Mac 系 BOLD），
+     * 不在此层二次加粗，保证各风格主题的主标题气质一致。
+     *
+     * @return 主标题字体
+     */
+    default Font getFontTitle() { return getFontLarge(); }
+
+    /**
+     * 副标题字体：区块标题、卡片标题、表单分组标题。
+     * <p>
+     * 默认派生自 {@link #getFontBase()} 加粗（{@code deriveFont(Font.BOLD)}，16px 档），
+     * 与正文同字号、靠字重区分层级。字重约定：BOLD。
+     *
+     * @return 副标题字体（基础字号 + 加粗）
+     */
+    default Font getFontSubtitle() { return getFontBase().deriveFont(Font.BOLD); }
+
+    /**
+     * 正文字体：主体内容、输入控件文字、列表行。
+     * <p>
+     * 默认等于 {@link #getFontBase()}（16px 档）。字重约定：PLAIN，
+     * 需要强调时改用 {@link #getFontSubtitle()} 而非就地加粗。
+     *
+     * @return 正文字体
+     */
+    default Font getFontBody() { return getFontBase(); }
+
+    /**
+     * 辅助/说明字体：辅助说明文字、时间戳、占位提示、脚注。
+     * <p>
+     * 默认等于 {@link #getFontSmall()}（14px 档）。字重约定：PLAIN。
+     *
+     * @return 辅助/说明字体
+     */
+    default Font getFontCaption() { return getFontSmall(); }
+
+    // 间距 token（语义间距体系，默认实现，主题禁止覆写为栅格外取值）
+    // 全主题统一值、不随明暗变化：4/8pt 栅格对齐、Airbnb 式克制集（6 档）。
+    // 语义层级由小到大：xs < sm < md < lg < xl < xxl，间距差异本身承载信息架构
+    //（邻近法则：组内间距 ≤ 组间间距的 50%，见 component-design-guidelines「间距与排版 token」）。
+
+    /**
+     * 极小间距 4px：图标与文字间隙、紧凑元素微调。
      *
      * @return 4
      */
-    default int getSpacingXs() { return 4; }
+    default int getSpaceXs() { return 4; }
 
     /**
-     * 小间距 8px（同组元素、标签与控件）。
+     * 小间距 8px：组内元素间距（标签与输入框、按钮组内部等同一语义组的元素之间）。
      *
      * @return 8
      */
-    default int getSpacingSm() { return 8; }
+    default int getSpaceSm() { return 8; }
 
     /**
-     * 中间距 12px（组间、行间距）。
-     *
-     * @return 12
-     */
-    default int getSpacingMd() { return 12; }
-
-    /**
-     * 大间距 16px（区块间、卡片内边距）。
+     * 中间距 16px：组件内边距基准（卡片/弹窗/面板内边距的下限基准）。
      *
      * @return 16
      */
-    default int getSpacingLg() { return 16; }
+    default int getSpaceMd() { return 16; }
 
     /**
-     * 极大间距 24px（页面区块、弹窗内边距）。
+     * 大间距 24px：组间间距（表单两组之间、卡片与卡片之间）。
      *
      * @return 24
      */
-    default int getSpacingXl() { return 24; }
+    default int getSpaceLg() { return 24; }
+
+    /**
+     * 特大间距 32px：区块间距（页面内相邻大区块之间）。
+     *
+     * @return 32
+     */
+    default int getSpaceXl() { return 32; }
+
+    /**
+     * 超大间距 48px：区块分隔（表单区块、页面一级分区之间的分隔留白）。
+     *
+     * @return 48
+     */
+    default int getSpaceXxl() { return 48; }
 
     /**
      * 控件垂直内边距（按钮、输入框等上下留白），默认 8px。

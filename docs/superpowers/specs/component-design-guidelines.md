@@ -221,3 +221,46 @@ ElementTheme.assertContrast(disabledFg, disabledBg, "Xxx disabled");
 - 文本与可点击附件（关闭 ×/箭头）之间必须有几何契约（预留边距，selfCheck 断言无交叠）；
 - 组件首选高度必须容纳全部内容行（含 descender），面板分区高度计算含 padding；
 - 点击命中区与绘制区必须一致；弹层快照动画期间点击不得被误关（已落地：几何判定豁免），也不得被吞（已落地：AnimatedPopup 在壳上把快照期的 PRESSED/RELEASED/CLICKED 按坐标透传给 content 子树中"假如 content 可见"的最深组件，开/关动画均覆盖，selfCheck 断言快照期点击一次命中）。
+
+## 间距与排版 token（2026-09-15 增，设计原则落地轮 T1）
+
+来源：`docs/设计原则.md` 留白/排版规范、`2026-09-16-principles-gap-analysis.md` §四。
+落地接口：`org.swelement.core.theme.Theme` default 方法（间距取值全主题统一，不随明暗/mac 风格变化）。
+
+### 间距 token 语义表
+
+| token | 值 | 语义 | 典型场景 |
+|---|---|---|---|
+| `getSpaceXs()` | 4 | 图标与文字间隙 | 图标+文字组合、紧凑元素微调 |
+| `getSpaceSm()` | 8 | 组内元素间距 | 标签与输入框、按钮组内部 |
+| `getSpaceMd()` | 16 | 组件内边距基准 | 卡片/弹窗/面板内边距下限 |
+| `getSpaceLg()` | 24 | 组间间距 | 表单两组之间、卡片与卡片之间 |
+| `getSpaceXl()` | 32 | 区块间距 | 页面内相邻大区块之间 |
+| `getSpaceXxl()` | 48 | 区块分隔 | 表单区块、页面一级分区之间 |
+
+- 4/8pt 栅格对齐、Airbnb 式克制集：只提供这 6 档，不增加更密的选项（16 与 20 之间的选择没有信息量）。
+- 全主题统一：间距不随明暗变化，任何主题不得覆写为栅格外取值；token 值由 ThemeManager selfCheck 精确断言。
+
+### 邻近法则（间距即信息架构）
+
+1. **组内间距 ≤ 组间间距的 50%**。彼此靠近的元素被感知为同一组，间距的层级差异本身就是信息架构。token 体系下的标准层级：组内 `sm`(8) / 组间 `lg`(24)（8 ≤ 24×50% ✓）/ 区块分隔 `xxl`(48)（24 ≤ 48×50% ✓）。若所有间距相等，用户将无法判断"哪些信息是一起的"。
+2. **栏间距 > 行间距 > 字间距**。段落/组之间的距离必须大于行距，行距必须大于字距，形成从宏观到微观递减的清晰节奏；禁止倒挂（如行距大于组间距）。
+3. **优先用留白分组，而非分割线**；留白量与信息密度匹配——内容密集处克制，内容稀疏处慷慨，不是越大越好。
+
+### 排版预设
+
+| 预设 | 派生 | 使用场景 | 字重约定 |
+|---|---|---|---|
+| `getFontTitle()` | `getFontLarge()`（18 档） | 页面主标题、弹窗主标题 | 跟随 large 档本色（Element 系 PLAIN / Mac 系 BOLD） |
+| `getFontSubtitle()` | `getFontBase()` 加粗（16 档） | 区块标题、卡片标题、表单分组标题 | BOLD |
+| `getFontBody()` | `getFontBase()`（16 档） | 正文、输入控件文字、列表行 | PLAIN |
+| `getFontCaption()` | `getFontSmall()`（14 档） | 辅助说明、时间戳、占位提示 | PLAIN |
+
+- 字号来源唯一：预设一律从三档（14/16/18）派生，禁止引入第四档字号。
+- 强调层级靠字重而非新字号：需要区块级强调用 `getFontSubtitle()`，禁止在正文上就地 `deriveFont(Font.BOLD)` 造成字重语义漂移。
+
+### 新组件硬规则
+
+- **禁止魔法常量间距**：新组件的 padding/gap/margin 一律取间距 token（`ThemeManager.getCurrent().getSpaceXs()` …），禁止 13、7、42 这类栅格外字面量；同一组件禁止不对称 padding（如 16/17）。
+- 排版同理：文字一律从四个排版预设中选取，禁止手动组合字号与字重。
+- 存量组件的魔法常量在改动时逐步 token 化（T3 起以 AstForm/AstCard/AstMenu 为样板，验证后全库推广）。

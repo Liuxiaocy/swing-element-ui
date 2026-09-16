@@ -363,6 +363,40 @@ public final class ThemeManager {
             setCurrent("element-light");
             assert "element-light".equals(getCurrent().getName()) : "should switch back to element-light";
 
+            // 测试13: 间距 token 体系 —— 接口 default 值精确断言（4/8pt 栅格、Airbnb 式克制集，
+            // 全主题统一值、不随明暗变化，不覆写即继承）
+            Theme mock = new MockTheme("token-probe");
+            assert mock.getSpaceXs() == 4 : "spaceXs should be 4";
+            assert mock.getSpaceSm() == 8 : "spaceSm should be 8";
+            assert mock.getSpaceMd() == 16 : "spaceMd should be 16";
+            assert mock.getSpaceLg() == 24 : "spaceLg should be 24";
+            assert mock.getSpaceXl() == 32 : "spaceXl should be 32";
+            assert mock.getSpaceXxl() == 48 : "spaceXxl should be 48";
+            // 四个内置主题间距 token 必须与接口默认值逐一相同（明暗一致、mac 一致）
+            for (Theme t : themes.values()) {
+                assert t.getSpaceXs() == 4 && t.getSpaceSm() == 8 && t.getSpaceMd() == 16
+                        && t.getSpaceLg() == 24 && t.getSpaceXl() == 32 && t.getSpaceXxl() == 48
+                        : "spacing tokens must be uniform across themes: " + t.getName();
+            }
+
+            // 测试14: 排版预设 —— 派生自三档字体（14/16/18），不做第二套字号来源
+            assert mock.getFontTitle().equals(mock.getFontLarge()) : "fontTitle should derive from fontLarge";
+            assert mock.getFontSubtitle().equals(mock.getFontBase().deriveFont(Font.BOLD))
+                    : "fontSubtitle should be fontBase bolded";
+            assert mock.getFontSubtitle().getStyle() == Font.BOLD : "fontSubtitle style should be BOLD";
+            assert mock.getFontBody().equals(mock.getFontBase()) : "fontBody should equal fontBase";
+            assert mock.getFontBody().getStyle() == Font.PLAIN : "fontBody style should be PLAIN";
+            assert mock.getFontCaption().equals(mock.getFontSmall()) : "fontCaption should equal fontSmall";
+            // 内置主题（含 mac 系 large=BOLD）的预设派生关系一致
+            for (Theme t : themes.values()) {
+                assert t.getFontTitle().equals(t.getFontLarge()) : "fontTitle derivation: " + t.getName();
+                assert t.getFontSubtitle().equals(t.getFontBase().deriveFont(Font.BOLD))
+                        : "fontSubtitle derivation: " + t.getName();
+                assert t.getFontSubtitle().getStyle() == Font.BOLD : "fontSubtitle BOLD: " + t.getName();
+                assert t.getFontBody().equals(t.getFontBase()) : "fontBody derivation: " + t.getName();
+                assert t.getFontCaption().equals(t.getFontSmall()) : "fontCaption derivation: " + t.getName();
+            }
+
             System.out.println("ThemeManager self-check OK");
         } finally {
             // 恢复现场
