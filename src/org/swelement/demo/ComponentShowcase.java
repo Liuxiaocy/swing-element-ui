@@ -85,15 +85,16 @@ import java.util.function.Supplier;
  *   <li>整体骨架：{@link AstContainer}（HORIZONTAL：header 工具条 + aside 菜单 + main 内容区）</li>
  *   <li>左侧导航：{@link AstMenu} 竖向菜单，分类分组（基础/输入/数据展示/反馈/导航/其他），
  *       使用 2.0 的子菜单多开能力（{@code setUniqueOpen(false)}），多个分类可同时展开</li>
- *   <li>顶部工具条：{@link AstInput} 搜索框（150ms 轮询实时过滤菜单项——按组件名/关键词
- *       匹配，无匹配的分类整体隐藏）+ {@link AstSegmented} 主题切换
+ *   <li>顶部工具条：{@link AstInput} 搜索框（150ms 轮询实时过滤菜单项——按中文显示名/英文类名/
+ *       关键词匹配，无匹配的分类整体隐藏）+ {@link AstSegmented} 主题切换
  *       （element-light / element-dark / element-mac / element-mac-dark 四主题即时切换）
  *       + {@link AstStyledLabel} 标题</li>
  *   <li>中央内容区：{@link JScrollPane} 包裹的示例面板，点菜单项切换</li>
  * </ul>
  *
  * <p>注册表驱动：{@link #REGISTRY} 为 {@code LinkedHashMap<分类, List<Entry>>}，
- * {@link Entry} = {组件名, 关键词, Supplier&lt;JComponent&gt; 示例工厂}。
+ * {@link Entry} = {英文类名（导航键）, 中文显示名, 关键词, Supplier&lt;JComponent&gt; 示例工厂}。
+ * 菜单/概览网格/详情页标题显示中文组件名（按钮、输入框、级联选择器……）。
  * 覆盖 ui 包全部 56 个公开组件（AstTableColumn / AstTableModel 等模型支撑类
  * 通过 AstTable 示例真实实例化，不单列 Entry），每个组件至少一条 Entry 且
  * 示例工厂真实实例化该组件并展示核心状态（正常 / 禁用 / 主要变体）。
@@ -149,17 +150,20 @@ public class ComponentShowcase {
     //   AstTable 真实实例化（包私有 AstTableCore / AstTableBridgeModel 同随）；
     // - FormValueProvider / FormInvalidMarker：接口，非组件。
 
-    /** 示例条目：组件名 + 搜索关键词 + 示例面板工厂。 */
+    /** 示例条目：组件类名 + 中文显示名 + 搜索关键词 + 示例面板工厂。 */
     static final class Entry {
-        /** 组件名（同时是导航键，必须唯一）。 */
+        /** 组件类名（导航键，必须唯一）。 */
         final String name;
+        /** 菜单/概览/详情页显示的中文名（如「按钮」「级联选择器」）。 */
+        final String displayName;
         /** 搜索关键词（空格分隔，匹配时不区分大小写）。 */
         final String keywords;
         /** 示例面板工厂：真实实例化该组件并排布核心状态。 */
         final Supplier<JComponent> factory;
 
-        Entry(String name, String keywords, Supplier<JComponent> factory) {
+        Entry(String name, String displayName, String keywords, Supplier<JComponent> factory) {
             this.name = name;
+            this.displayName = displayName;
             this.keywords = keywords;
             this.factory = factory;
         }
@@ -190,9 +194,9 @@ public class ComponentShowcase {
         return l;
     }
 
-    /** 注册一条 Entry。 */
-    private static void reg(String category, String name, String keywords, Supplier<JComponent> factory) {
-        cat(category).add(new Entry(name, keywords, factory));
+    /** 注册一条 Entry（name = 类名导航键；displayName = 菜单/概览显示的中文名）。 */
+    private static void reg(String category, String name, String displayName, String keywords, Supplier<JComponent> factory) {
+        cat(category).add(new Entry(name, displayName, keywords, factory));
         ENTRY_CATEGORY.put(name, category);
     }
 
@@ -217,141 +221,143 @@ public class ComponentShowcase {
         return q == null ? "" : q.trim().toLowerCase();
     }
 
-    /** 匹配规则：组件名或关键词包含查询串（不区分大小写；空串匹配全部）。 */
+    /** 匹配规则：中文名、英文名或关键词包含查询串（不区分大小写；空串匹配全部）。 */
     static boolean matches(Entry e, String query) {
         String q = normalize(query);
         if (q.isEmpty()) return true;
-        return e.name.toLowerCase().contains(q) || e.keywords.toLowerCase().contains(q);
+        return e.displayName.toLowerCase().contains(q)
+                || e.name.toLowerCase().contains(q)
+                || e.keywords.toLowerCase().contains(q);
     }
 
     static {
         buildRegistry();
     }
 
-    /** 构建全量注册表（56 条，覆盖 ui 包全部公开组件）。 */
+    /** 构建全量注册表（56 条，覆盖 ui 包全部公开组件；displayName = 菜单/概览显示中文名）。 */
     private static void buildRegistry() {
         // ---------- 基础组件 ----------
-        reg(CAT_BASIC, "AstButton", "button 按钮 click primary success warning danger plain round circle loading",
+        reg(CAT_BASIC, "AstButton", "按钮", "button 按钮 click primary success warning danger plain round circle loading",
                 new Supplier<JComponent>() { public JComponent get() { return demoButton(); } });
-        reg(CAT_BASIC, "AstIcon", "icon 图标 vector check search setting",
+        reg(CAT_BASIC, "AstIcon", "图标", "icon 图标 vector check search setting",
                 new Supplier<JComponent>() { public JComponent get() { return demoIcon(); } });
-        reg(CAT_BASIC, "AstStyledLabel", "styled label 富文本 标签 文字",
+        reg(CAT_BASIC, "AstStyledLabel", "富文本标签", "styled label 富文本 标签 文字",
                 new Supplier<JComponent>() { public JComponent get() { return demoStyledLabel(); } });
-        reg(CAT_BASIC, "AstTag", "tag 标签 closable plain",
+        reg(CAT_BASIC, "AstTag", "标签", "tag 标签 closable plain",
                 new Supplier<JComponent>() { public JComponent get() { return demoTag(); } });
-        reg(CAT_BASIC, "AstDivider", "divider 分割线 分隔",
+        reg(CAT_BASIC, "AstDivider", "分割线", "divider 分割线 分隔",
                 new Supplier<JComponent>() { public JComponent get() { return demoDivider(); } });
-        reg(CAT_BASIC, "AstCard", "card 卡片 shadow 阴影",
+        reg(CAT_BASIC, "AstCard", "卡片", "card 卡片 shadow 阴影",
                 new Supplier<JComponent>() { public JComponent get() { return demoCard(); } });
-        reg(CAT_BASIC, "AstAvatar", "avatar 头像 circle square",
+        reg(CAT_BASIC, "AstAvatar", "头像", "avatar 头像 circle square",
                 new Supplier<JComponent>() { public JComponent get() { return demoAvatar(); } });
-        reg(CAT_BASIC, "AstBadge", "badge 徽标 角标 dot count",
+        reg(CAT_BASIC, "AstBadge", "徽标", "badge 徽标 角标 dot count",
                 new Supplier<JComponent>() { public JComponent get() { return demoBadge(); } });
-        reg(CAT_BASIC, "AstContainer", "container 布局容器 layout header aside main footer",
+        reg(CAT_BASIC, "AstContainer", "布局容器", "container 布局容器 layout header aside main footer",
                 new Supplier<JComponent>() { public JComponent get() { return demoContainer(); } });
 
         // ---------- 输入组件 ----------
-        reg(CAT_INPUT, "AstInput", "input 输入框 text password search 搜索",
+        reg(CAT_INPUT, "AstInput", "输入框", "input 输入框 text password search 搜索",
                 new Supplier<JComponent>() { public JComponent get() { return demoInput(); } });
-        reg(CAT_INPUT, "AstTextArea", "textarea 多行输入 文本域",
+        reg(CAT_INPUT, "AstTextArea", "多行输入框", "textarea 多行输入 文本域",
                 new Supplier<JComponent>() { public JComponent get() { return demoTextArea(); } });
-        reg(CAT_INPUT, "AstFloatField", "float field 浮动标签输入",
+        reg(CAT_INPUT, "AstFloatField", "浮动标签输入框", "float field 浮动标签输入",
                 new Supplier<JComponent>() { public JComponent get() { return demoFloatField(); } });
-        reg(CAT_INPUT, "AstInputNumber", "input number 数字输入 计数器 step",
+        reg(CAT_INPUT, "AstInputNumber", "数字输入框", "input number 数字输入 计数器 step",
                 new Supplier<JComponent>() { public JComponent get() { return demoInputNumber(); } });
-        reg(CAT_INPUT, "AstSelect", "select 选择器 下拉 multiple filterable",
+        reg(CAT_INPUT, "AstSelect", "选择器", "select 选择器 下拉 multiple filterable",
                 new Supplier<JComponent>() { public JComponent get() { return demoSelect(); } });
-        reg(CAT_INPUT, "AstAutoComplete", "autocomplete 自动补全 候选",
+        reg(CAT_INPUT, "AstAutoComplete", "自动补全", "autocomplete 自动补全 候选",
                 new Supplier<JComponent>() { public JComponent get() { return demoAutoComplete(); } });
-        reg(CAT_INPUT, "AstCheckbox", "checkbox 多选 复选框 button",
+        reg(CAT_INPUT, "AstCheckbox", "多选框", "checkbox 多选 复选框 button",
                 new Supplier<JComponent>() { public JComponent get() { return demoCheckbox(); } });
-        reg(CAT_INPUT, "AstRadio", "radio 单选 group",
+        reg(CAT_INPUT, "AstRadio", "单选框", "radio 单选 group",
                 new Supplier<JComponent>() { public JComponent get() { return demoRadio(); } });
-        reg(CAT_INPUT, "AstTriStateCheckBox", "tri state 三态 复选 indeterminate",
+        reg(CAT_INPUT, "AstTriStateCheckBox", "三态复选框", "tri state 三态 复选 indeterminate",
                 new Supplier<JComponent>() { public JComponent get() { return demoTriStateCheckBox(); } });
-        reg(CAT_INPUT, "AstSwitch", "switch 开关 toggle draggable",
+        reg(CAT_INPUT, "AstSwitch", "开关", "switch 开关 toggle draggable",
                 new Supplier<JComponent>() { public JComponent get() { return demoSwitch(); } });
-        reg(CAT_INPUT, "AstSlider", "slider 滑块 滑杆",
+        reg(CAT_INPUT, "AstSlider", "滑动输入条", "slider 滑块 滑杆 滑动输入条",
                 new Supplier<JComponent>() { public JComponent get() { return demoSlider(); } });
-        reg(CAT_INPUT, "AstRate", "rate 评分 star 星级 half",
+        reg(CAT_INPUT, "AstRate", "评分", "rate 评分 star 星级 half",
                 new Supplier<JComponent>() { public JComponent get() { return demoRate(); } });
-        reg(CAT_INPUT, "AstDatePicker", "date picker 日期选择 calendar range",
+        reg(CAT_INPUT, "AstDatePicker", "日期选择器", "date picker 日期选择 calendar range",
                 new Supplier<JComponent>() { public JComponent get() { return demoDatePicker(); } });
-        reg(CAT_INPUT, "AstTimePicker", "time picker 时间选择 seconds",
+        reg(CAT_INPUT, "AstTimePicker", "时间选择器", "time picker 时间选择 seconds",
                 new Supplier<JComponent>() { public JComponent get() { return demoTimePicker(); } });
-        reg(CAT_INPUT, "AstCalendar", "calendar 日历 面板 month",
+        reg(CAT_INPUT, "AstCalendar", "日历", "calendar 日历 面板 month",
                 new Supplier<JComponent>() { public JComponent get() { return demoCalendar(); } });
-        reg(CAT_INPUT, "AstCascader", "cascader 级联选择 path",
+        reg(CAT_INPUT, "AstCascader", "级联选择器", "cascader 级联选择 级联选择器 path",
                 new Supplier<JComponent>() { public JComponent get() { return demoCascader(); } });
-        reg(CAT_INPUT, "AstTransfer", "transfer 穿梭框 穿梭 双栏",
+        reg(CAT_INPUT, "AstTransfer", "穿梭框", "transfer 穿梭框 穿梭 双栏",
                 new Supplier<JComponent>() { public JComponent get() { return demoTransfer(); } });
-        reg(CAT_INPUT, "AstForm", "form 表单 校验 validate rule",
+        reg(CAT_INPUT, "AstForm", "表单", "form 表单 校验 validate rule",
                 new Supplier<JComponent>() { public JComponent get() { return demoForm(); } });
 
         // ---------- 数据展示 ----------
-        reg(CAT_DATA, "AstTable", "table 表格 data grid 列",
+        reg(CAT_DATA, "AstTable", "表格", "table 表格 data grid 列",
                 new Supplier<JComponent>() { public JComponent get() { return demoTable(); } });
-        reg(CAT_DATA, "AstCollapse", "collapse 折叠面板 accordion 手风琴",
+        reg(CAT_DATA, "AstCollapse", "折叠面板", "collapse 折叠面板 accordion 手风琴",
                 new Supplier<JComponent>() { public JComponent get() { return demoCollapse(); } });
-        reg(CAT_DATA, "AstCarousel", "carousel 走马灯 轮播 slide",
+        reg(CAT_DATA, "AstCarousel", "走马灯", "carousel 走马灯 轮播 slide",
                 new Supplier<JComponent>() { public JComponent get() { return demoCarousel(); } });
-        reg(CAT_DATA, "AstTimeline", "timeline 时间线 活动",
+        reg(CAT_DATA, "AstTimeline", "时间线", "timeline 时间线 活动",
                 new Supplier<JComponent>() { public JComponent get() { return demoTimeline(); } });
-        reg(CAT_DATA, "AstTree", "tree 树形节点 hierarchy",
+        reg(CAT_DATA, "AstTree", "树形控件", "tree 树形节点 树形控件 hierarchy",
                 new Supplier<JComponent>() { public JComponent get() { return demoTree(); } });
-        reg(CAT_DATA, "AstProgress", "progress 进度条 linear",
+        reg(CAT_DATA, "AstProgress", "进度条", "progress 进度条 linear",
                 new Supplier<JComponent>() { public JComponent get() { return demoProgress(); } });
-        reg(CAT_DATA, "AstCircularProgress", "circular progress 环形进度 indeterminate",
+        reg(CAT_DATA, "AstCircularProgress", "进度环", "circular progress 环形进度 进度环 indeterminate",
                 new Supplier<JComponent>() { public JComponent get() { return demoCircularProgress(); } });
 
         // ---------- 反馈 ----------
-        reg(CAT_FEEDBACK, "AstAlert", "alert 警告 提示条 closable",
+        reg(CAT_FEEDBACK, "AstAlert", "警告提示", "alert 警告 提示条 警告提示 closable",
                 new Supplier<JComponent>() { public JComponent get() { return demoAlert(); } });
-        reg(CAT_FEEDBACK, "AstMessage", "message 消息提示 toast 全局",
+        reg(CAT_FEEDBACK, "AstMessage", "消息提示", "message 消息提示 toast 全局",
                 new Supplier<JComponent>() { public JComponent get() { return demoMessage(); } });
-        reg(CAT_FEEDBACK, "AstNotification", "notification 通知 角落",
+        reg(CAT_FEEDBACK, "AstNotification", "通知", "notification 通知 角落",
                 new Supplier<JComponent>() { public JComponent get() { return demoNotification(); } });
-        reg(CAT_FEEDBACK, "AstMessageBox", "message box 弹框 alert confirm",
+        reg(CAT_FEEDBACK, "AstMessageBox", "弹框", "message box 弹框 alert confirm",
                 new Supplier<JComponent>() { public JComponent get() { return demoMessageBox(); } });
-        reg(CAT_FEEDBACK, "AstDialog", "dialog 对话框 modal 模态",
+        reg(CAT_FEEDBACK, "AstDialog", "对话框", "dialog 对话框 modal 模态",
                 new Supplier<JComponent>() { public JComponent get() { return demoDialog(); } });
-        reg(CAT_FEEDBACK, "AstDrawer", "drawer 抽屉 滑出",
+        reg(CAT_FEEDBACK, "AstDrawer", "抽屉", "drawer 抽屉 滑出",
                 new Supplier<JComponent>() { public JComponent get() { return demoDrawer(); } });
-        reg(CAT_FEEDBACK, "AstLoading", "loading 加载 遮罩 spinner wrap",
+        reg(CAT_FEEDBACK, "AstLoading", "加载中", "loading 加载 加载中 遮罩 spinner wrap",
                 new Supplier<JComponent>() { public JComponent get() { return demoLoading(); } });
-        reg(CAT_FEEDBACK, "AstProgressOverlay", "progress overlay 进度遮罩 全屏",
+        reg(CAT_FEEDBACK, "AstProgressOverlay", "进度遮罩", "progress overlay 进度遮罩 全屏",
                 new Supplier<JComponent>() { public JComponent get() { return demoProgressOverlay(); } });
-        reg(CAT_FEEDBACK, "AstPopover", "popover 弹出卡片 点击",
+        reg(CAT_FEEDBACK, "AstPopover", "弹出卡片", "popover 弹出卡片 点击",
                 new Supplier<JComponent>() { public JComponent get() { return demoPopover(); } });
-        reg(CAT_FEEDBACK, "AstTooltip", "tooltip 文字提示 hover",
+        reg(CAT_FEEDBACK, "AstTooltip", "文字提示", "tooltip 文字提示 hover",
                 new Supplier<JComponent>() { public JComponent get() { return demoTooltip(); } });
-        reg(CAT_FEEDBACK, "AstRichTooltip", "rich tooltip 富提示 标题描述",
+        reg(CAT_FEEDBACK, "AstRichTooltip", "富文本提示", "rich tooltip 富提示 富文本提示 标题描述",
                 new Supplier<JComponent>() { public JComponent get() { return demoRichTooltip(); } });
 
         // ---------- 导航 ----------
-        reg(CAT_NAV, "AstMenu", "menu 菜单 导航 vertical unique-open",
+        reg(CAT_NAV, "AstMenu", "菜单", "menu 菜单 导航 vertical unique-open",
                 new Supplier<JComponent>() { public JComponent get() { return demoMenu(); } });
-        reg(CAT_NAV, "AstTabs", "tabs 标签页 选项卡 vertical",
+        reg(CAT_NAV, "AstTabs", "标签页", "tabs 标签页 选项卡 vertical",
                 new Supplier<JComponent>() { public JComponent get() { return demoTabs(); } });
-        reg(CAT_NAV, "AstBreadcrumb", "breadcrumb 面包屑 路径",
+        reg(CAT_NAV, "AstBreadcrumb", "面包屑", "breadcrumb 面包屑 路径",
                 new Supplier<JComponent>() { public JComponent get() { return demoBreadcrumb(); } });
-        reg(CAT_NAV, "AstPagination", "pagination 分页 页码",
+        reg(CAT_NAV, "AstPagination", "分页", "pagination 分页 页码",
                 new Supplier<JComponent>() { public JComponent get() { return demoPagination(); } });
-        reg(CAT_NAV, "AstDropdown", "dropdown 下拉菜单",
+        reg(CAT_NAV, "AstDropdown", "下拉菜单", "dropdown 下拉菜单",
                 new Supplier<JComponent>() { public JComponent get() { return demoDropdown(); } });
-        reg(CAT_NAV, "AstSplitButton", "split button 拆分按钮",
+        reg(CAT_NAV, "AstSplitButton", "拆分按钮", "split button 拆分按钮",
                 new Supplier<JComponent>() { public JComponent get() { return demoSplitButton(); } });
-        reg(CAT_NAV, "AstSteps", "steps 步骤条 流程",
+        reg(CAT_NAV, "AstSteps", "步骤条", "steps 步骤条 流程",
                 new Supplier<JComponent>() { public JComponent get() { return demoSteps(); } });
-        reg(CAT_NAV, "AstSegmented", "segmented 分段控制器 segment",
+        reg(CAT_NAV, "AstSegmented", "分段控制器", "segmented 分段控制器 segment",
                 new Supplier<JComponent>() { public JComponent get() { return demoSegmented(); } });
 
         // ---------- 其他 ----------
-        reg(CAT_OTHER, "AstEmpty", "empty 空状态 无数据",
+        reg(CAT_OTHER, "AstEmpty", "空状态", "empty 空状态 无数据",
                 new Supplier<JComponent>() { public JComponent get() { return demoEmpty(); } });
-        reg(CAT_OTHER, "AstCloseButton", "close button 关闭按钮",
+        reg(CAT_OTHER, "AstCloseButton", "关闭按钮", "close button 关闭按钮",
                 new Supplier<JComponent>() { public JComponent get() { return demoCloseButton(); } });
-        reg(CAT_OTHER, "MacTrafficLights", "mac traffic lights 红绿灯 窗口控制",
+        reg(CAT_OTHER, "MacTrafficLights", "红绿灯", "mac traffic lights 红绿灯 窗口控制",
                 new Supplier<JComponent>() { public JComponent get() { return demoMacTrafficLights(); } });
     }
 
@@ -562,7 +568,7 @@ public class ComponentShowcase {
             int sub = 0;
             for (Entry e : hits) {
                 final String key = e.name;
-                labels[sub] = key;
+                labels[sub] = e.displayName;            // 菜单显示中文组件名
                 actions[sub] = new Runnable() { public void run() { navigate(key); } };
                 navPositions.put(key, new int[]{parent, sub});
                 sub++;
@@ -629,7 +635,7 @@ public class ComponentShowcase {
             grid.setOpaque(false);
             grid.setAlignmentX(Component.LEFT_ALIGNMENT);
             for (final Entry e : c.getValue()) {
-                AstButton b = new AstButton(e.name);
+                AstButton b = new AstButton(e.displayName);    // 概览网格同步中文组件名
                 b.setTextStyle(true);
                 b.addActionListener(new java.awt.event.ActionListener() {
                     public void actionPerformed(java.awt.event.ActionEvent ev) { navigate(e.name); }
@@ -641,16 +647,16 @@ public class ComponentShowcase {
         return p;
     }
 
-    /** 单组件示例页：大标题 + 分类路径 + 工厂面板。 */
+    /** 单组件示例页：中文大标题（含英文类名）+ 分类路径 + 工厂面板。 */
     private static JComponent buildSection(Entry e) {
         Theme t = ThemeManager.getCurrent();
         JPanel p = vstack();
-        JLabel title = new JLabel(e.name);
+        JLabel title = new JLabel(e.displayName);
         title.setFont(t.getFontLarge().deriveFont(Font.BOLD));
         title.setForeground(t.getTextPrimary());
         title.setAlignmentX(Component.LEFT_ALIGNMENT);
         p.add(title);
-        JLabel path = lbl("分类：" + ENTRY_CATEGORY.get(e.name) + " · 关键词：" + e.keywords);
+        JLabel path = lbl(e.name + " · 分类：" + ENTRY_CATEGORY.get(e.name) + " · 关键词：" + e.keywords);
         path.setBorder(new EmptyBorder(2, 0, 8, 0));
         path.setAlignmentX(Component.LEFT_ALIGNMENT);
         p.add(path);
@@ -1719,7 +1725,9 @@ public class ComponentShowcase {
     /**
      * 无头自检（{@code java -ea -cp out org.swelement.demo.ComponentShowcase --selfcheck}）：
      * ① 注册表完整性（条目数 ≥ {@link #MIN_REGISTRY}、覆盖 {@link #EXPECTED_COMPONENTS} 全集、
-     * 名字唯一、每分类非空）；② 全量示例工厂无异常实例化 + 离屏绘制；③ 首页概览构建；
+     * 名字唯一、每分类非空、中文显示名全量合规 + 抽样 5 个中文名 + 中文/英文搜索命中）；
+     * ② 全量示例工厂无异常实例化 + 离屏绘制；③ 首页概览构建 + AstIcon 方块网格
+     * （60 格 / 每格图标墨迹 + 中文名 / 抽样 3 格中文名正确）；
      * ④ 菜单过滤行数（全量 / 命中 / 无匹配只剩概览行）；⑤ AstProgressOverlay 真实安装/移除；
      * ⑥ 根骨架离屏绘制；⑦ 四主题 setCurrent 往返不抛异常 + 正文/底色对比度。
      * 全部通过打印 OK 后 {@code System.exit(0)}。
@@ -1755,6 +1763,37 @@ public class ComponentShowcase {
                         assert findEntry(expect) != null : "缺少组件 Entry: " + expect;
                     }
                     assert totalEntries() == total : "totalEntries 与遍历计数一致";
+
+                    // ---- ①b 菜单中文化：displayName 全量合规 + 抽样 5 个中文名 + 中文/英文搜索命中 ----
+                    Set<String> dispNames = new LinkedHashSet<String>();
+                    for (Entry e : allEntries()) {
+                        assert e.displayName != null && !e.displayName.isEmpty()
+                                : "displayName 不得为空: " + e.name;
+                        assert !e.displayName.startsWith("Ast")
+                                : "菜单显示名应为中文组件名（非类名）: " + e.name + " → " + e.displayName;
+                        dispNames.add(e.displayName);
+                    }
+                    assert dispNames.size() == total
+                            : "中文显示名必须唯一: " + dispNames.size() + " vs " + total;
+                    String[][] sampleZh = {
+                            {"AstButton", "按钮"}, {"AstCascader", "级联选择器"}, {"AstSlider", "滑动输入条"},
+                            {"AstCircularProgress", "进度环"}, {"AstLoading", "加载中"},
+                    };
+                    for (String[] s : sampleZh) {
+                        Entry e = findEntry(s[0]);
+                        assert e != null && s[1].equals(e.displayName)
+                                : "抽样中文名: " + s[0] + " 应为「" + s[1]
+                                  + "」, got " + (e == null ? "null" : e.displayName);
+                    }
+                    // 搜索匹配：中文名 / 英文类名 / 关键词 三者任一包含即命中
+                    buildMenu("按钮");
+                    assert navPositions.containsKey("AstButton") : "搜索「按钮」应命中 AstButton 条目";
+                    assert menuStructure("按钮")[1] >= 1 : "搜索「按钮」应至少命中一条";
+                    buildMenu("级联");
+                    assert navPositions.containsKey("AstCascader") : "搜索「级联」应命中 AstCascader";
+                    buildMenu("AstButton");
+                    assert navPositions.containsKey("AstButton") : "搜索英文类名应仍命中 AstButton";
+                    buildMenu("");                         // 恢复全量导航键（⑤ 重建菜单会再次覆盖）
 
                     // ---- ② 根骨架 + 宿主窗口（ProgressOverlay 需要 JLayeredPane 祖先）----
                     frame = new JFrame("ComponentShowcase SC");
@@ -1821,15 +1860,15 @@ public class ComponentShowcase {
                         assert ink >= 3 : "第 " + i + " 格（" + expect + "）方块内应检出图标墨迹, ink=" + ink;
                     }
                     // 抽样 3 格中文名文字正确（独立字面量，防映射数组整体错位）
-                    int[] sampleIdx = {0, 8, 59};
-                    String[] sampleZh = {"对勾", "搜索", "实心删除"};
-                    for (int si = 0; si < sampleIdx.length; si++) {
-                        IconGridCell cell = (IconGridCell) iconGrid.getComponent(sampleIdx[si]);
-                        assert cell.type == AstIcon.Type.values()[sampleIdx[si]]
-                                : "抽样格类型应按枚举序: #" + sampleIdx[si];
+                    int[] iconSampleIdx = {0, 8, 59};
+                    String[] iconSampleZh = {"对勾", "搜索", "实心删除"};
+                    for (int si = 0; si < iconSampleIdx.length; si++) {
+                        IconGridCell cell = (IconGridCell) iconGrid.getComponent(iconSampleIdx[si]);
+                        assert cell.type == AstIcon.Type.values()[iconSampleIdx[si]]
+                                : "抽样格类型应按枚举序: #" + iconSampleIdx[si];
                         JLabel nameLbl = (JLabel) cell.getComponent(1);
-                        assert sampleZh[si].equals(nameLbl.getText())
-                                : "抽样格 " + sampleIdx[si] + " 中文名应为「" + sampleZh[si]
+                        assert iconSampleZh[si].equals(nameLbl.getText())
+                                : "抽样格 " + iconSampleIdx[si] + " 中文名应为「" + iconSampleZh[si]
                                   + "」, got「" + nameLbl.getText() + "」";
                     }
 
