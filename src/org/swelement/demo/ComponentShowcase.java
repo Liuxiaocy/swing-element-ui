@@ -743,15 +743,91 @@ public class ComponentShowcase {
         return p;
     }
 
+    // ==================== AstIcon 方块网格 ====================
+
+    /** 图标方块边长（px，72-80 视觉规格取 76）。 */
+    static final int ICON_TILE = 76;
+
+    /** 方块内图标绘制边长（px，28-32 规格取 30）。 */
+    static final int ICON_SIZE = 30;
+
+    /**
+     * 全部 60 枚图标的中文显示名（下标即 {@link AstIcon.Type} 枚举序）。
+     * <p>文案取自 AstIcon.java 各枚举常量的中文 javadoc。</p>
+     */
+    static final String[] ICON_NAMES_ZH = {
+            // 基础操作
+            "对勾", "关闭", "向上箭头", "向下箭头", "向左箭头", "向右箭头",
+            "加号", "减号", "搜索", "信息", "成功", "警告", "错误", "设置", "用户",
+            "查看", "刷新", "编辑", "删除", "隐藏",
+            // 内容与媒体 / 状态（枚举序）
+            "日历", "时钟", "星标", "实心星标", "铃铛", "消息", "更多", "菜单", "链接", "定位",
+            "电话", "相机", "收藏夹", "上传", "下载", "锁定", "解锁", "排序", "筛选", "全屏",
+            "复制", "分享", "打印", "圆形对勾", "圆形叉号", "圆形警告", "圆形信息", "问号", "加载", "细上箭头",
+            // 细箭头 / V 形 / 双 V 形 / 实心删除
+            "细下箭头", "细左箭头", "细右箭头", "V形上箭头", "V形下箭头", "V形左箭头", "V形右箭头",
+            "双V形左箭头", "双V形右箭头", "实心删除",
+    };
+
+    /** 图标中文名（Type → 中文映射）。 */
+    static String iconNameZh(AstIcon.Type t) { return ICON_NAMES_ZH[t.ordinal()]; }
+
+    /**
+     * 图标方块格：76px 浅底描边方块（fillLight 底 + borderLighter 描边 token）
+     * 内居中绘制 30px 图标，下方中文名（fontSmall + textSecondary，页面底色上对比度达标）。
+     */
+    private static final class IconGridCell extends JPanel {
+        final AstIcon.Type type;
+
+        IconGridCell(AstIcon.Type type) {
+            super(new BorderLayout(0, 4));
+            this.type = type;
+            setOpaque(false);
+            JComponent tile = new JComponent() {
+                @Override public Dimension getPreferredSize() { return new Dimension(ICON_TILE, ICON_TILE); }
+                @Override public Dimension getMinimumSize() { return getPreferredSize(); }
+                @Override public Dimension getMaximumSize() { return getPreferredSize(); }
+                @Override protected void paintComponent(Graphics g) {
+                    Theme th = ThemeManager.getCurrent();
+                    Graphics2D g2 = (Graphics2D) g.create();
+                    g2.setColor(th.getFillLight());
+                    g2.fillRect(0, 0, getWidth(), getHeight());
+                    g2.setColor(th.getBorderLighter());
+                    g2.drawRect(0, 0, getWidth() - 1, getHeight() - 1);
+                    AstIcon.paintIcon(g2, IconGridCell.this.type, th.getTextRegular(), ICON_SIZE, 0f);
+                    g2.dispose();
+                }
+            };
+            JLabel name = new JLabel(iconNameZh(type), SwingConstants.CENTER);
+            Theme t = ThemeManager.getCurrent();
+            name.setFont(t.getFontSmall());
+            // 中文名用 textRegular：textSecondary 对 fillBlank 仅 3.08:1（light）不达 AA 4.5:1，
+            // 对比度是最高优先级 → 取四主题均已断言达标的正文 token（与 lbl() 同口径）
+            name.setForeground(t.getTextRegular());
+            add(tile, BorderLayout.CENTER);
+            add(name, BorderLayout.SOUTH);
+        }
+    }
+
+    /**
+     * 构建全部 60 枚图标的方块网格（FlowLayout 横向换行，外层 JScrollPane 滚动可见）。
+     * demoIcon 与 selfcheck 共用。
+     */
+    static JComponent buildIconGrid() {
+        AstIcon.Type[] types = AstIcon.Type.values();
+        if (ICON_NAMES_ZH.length != types.length)
+            throw new IllegalStateException("ICON_NAMES_ZH 与 AstIcon.Type 数量不一致: "
+                    + ICON_NAMES_ZH.length + " vs " + types.length);
+        JPanel grid = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 8));
+        grid.setOpaque(false);
+        for (AstIcon.Type t : types) grid.add(new IconGridCell(t));
+        return grid;
+    }
+
     private static JComponent demoIcon() {
         JPanel p = vstack();
-        p.add(caption("基础图标（默认色 / 主题色 / 语义色）"));
-        JPanel r1 = row(null, new AstIcon(AstIcon.Type.CHECK), new AstIcon(AstIcon.Type.CLOSE),
-                new AstIcon(AstIcon.Type.PLUS), new AstIcon(AstIcon.Type.MINUS),
-                new AstIcon(AstIcon.Type.SEARCH), new AstIcon(AstIcon.Type.SETTING),
-                new AstIcon(AstIcon.Type.USER), new AstIcon(AstIcon.Type.EDIT),
-                new AstIcon(AstIcon.Type.DELETE), new AstIcon(AstIcon.Type.REFRESH));
-        p.add(r1);
+        p.add(caption("全部图标（" + AstIcon.Type.values().length + " 枚 · 方块网格 · 中文名对照）"));
+        p.add(buildIconGrid());
         p.add(caption("语义色 + 尺寸 + 旋转"));
         Theme t = ThemeManager.getCurrent();
         JPanel r2 = row(null,
@@ -1696,6 +1772,67 @@ public class ComponentShowcase {
                     // ---- ④ 首页概览 ----
                     paintOffscreen(buildOverview());
 
+                    // ---- ④b AstIcon 方块网格：格数 = 60、每格图标墨迹 + 中文名、抽样 3 格中文名正确 ----
+                    JComponent iconGrid = buildIconGrid();
+                    assert AstIcon.Type.values().length == 60 && ICON_NAMES_ZH.length == 60
+                            : "图标总数应为 60, got types=" + AstIcon.Type.values().length
+                              + " names=" + ICON_NAMES_ZH.length;
+                    assert iconGrid.getComponentCount() == 60
+                            : "图标网格格数应 = 60, got " + iconGrid.getComponentCount();
+                    // 离屏布局（无 peer，validate 不生效 → doLayout 两层级联：格 → 方块+中文名）
+                    int gridW = 5 * (ICON_TILE + 8) + 40;   // 宽度预算：FlowLayout 自动换行
+                    iconGrid.setSize(gridW, 4000);
+                    iconGrid.doLayout();
+                    int maxBottom = 0;
+                    for (int i = 0; i < iconGrid.getComponentCount(); i++) {
+                        Component cell = iconGrid.getComponent(i);
+                        cell.doLayout();                    // 格内 BorderLayout：方块 + 中文名
+                        maxBottom = Math.max(maxBottom, cell.getY() + cell.getHeight());
+                    }
+                    assert maxBottom > 0 : "图标格应已布局出非零高度";
+                    iconGrid.setSize(gridW, maxBottom + 8);
+                    iconGrid.doLayout();
+                    for (int i = 0; i < iconGrid.getComponentCount(); i++)
+                        iconGrid.getComponent(i).doLayout();
+                    BufferedImage gridImg = new BufferedImage(gridW, iconGrid.getHeight(), BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D ggi = gridImg.createGraphics();
+                    try { iconGrid.paint(ggi); } finally { ggi.dispose(); }
+                    Color tileBg = ThemeManager.getCurrent().getFillLight();
+                    for (int i = 0; i < iconGrid.getComponentCount(); i++) {
+                        IconGridCell cell = (IconGridCell) iconGrid.getComponent(i);
+                        assert cell.getComponentCount() == 2 : "每格应含「方块 + 中文名」两个子组件: #" + i;
+                        JLabel nameLbl = (JLabel) cell.getComponent(1);
+                        String expect = iconNameZh(cell.type);
+                        assert expect != null && !expect.isEmpty() && expect.equals(nameLbl.getText())
+                                : "第 " + i + " 格中文名应为「" + expect + "」, got「" + nameLbl.getText() + "」";
+                        // 图标墨迹：方块内部（避开 1px 描边与外部透明区）应检出与 fillLight 色差 > 24 的像素
+                        Component tileComp = cell.getComponent(0);
+                        Rectangle tb = tileComp.getBounds();
+                        tb.translate(cell.getX(), cell.getY());
+                        int ink = 0;
+                        for (int y = tb.y + 2; y < tb.y + tb.height - 2 && ink < 3; y++)
+                            for (int x = tb.x + 2; x < tb.x + tb.width - 2 && ink < 3; x++) {
+                                int p = gridImg.getRGB(x, y);
+                                int d = Math.abs(((p >> 16) & 0xFF) - tileBg.getRed())
+                                        + Math.abs(((p >> 8) & 0xFF) - tileBg.getGreen())
+                                        + Math.abs((p & 0xFF) - tileBg.getBlue());
+                                if (d > 24) ink++;
+                            }
+                        assert ink >= 3 : "第 " + i + " 格（" + expect + "）方块内应检出图标墨迹, ink=" + ink;
+                    }
+                    // 抽样 3 格中文名文字正确（独立字面量，防映射数组整体错位）
+                    int[] sampleIdx = {0, 8, 59};
+                    String[] sampleZh = {"对勾", "搜索", "实心删除"};
+                    for (int si = 0; si < sampleIdx.length; si++) {
+                        IconGridCell cell = (IconGridCell) iconGrid.getComponent(sampleIdx[si]);
+                        assert cell.type == AstIcon.Type.values()[sampleIdx[si]]
+                                : "抽样格类型应按枚举序: #" + sampleIdx[si];
+                        JLabel nameLbl = (JLabel) cell.getComponent(1);
+                        assert sampleZh[si].equals(nameLbl.getText())
+                                : "抽样格 " + sampleIdx[si] + " 中文名应为「" + sampleZh[si]
+                                  + "」, got「" + nameLbl.getText() + "」";
+                    }
+
                     // ---- ⑤ 菜单（收起态）：AstMenu 竖向收起高度 = (1 概览 + 分类父项) × 40 ----
                     rebuildMenu();
                     all[0] = menuStructure("")[0];
@@ -1784,6 +1921,13 @@ public class ComponentShowcase {
                         ElementTheme.assertContrast(ThemeManager.getCurrent().getTextRegular(),
                                 ThemeManager.getCurrent().getFillBlank(),
                                 tn + " 正文/底色");
+                        // 图标方块网格：中文名（textRegular on 页面底色）与图标墨（textRegular on 方块浅底）
+                        ElementTheme.assertContrast(ThemeManager.getCurrent().getTextRegular(),
+                                ThemeManager.getCurrent().getFillBlank(),
+                                tn + " 图标格中文名/页面底色");
+                        ElementTheme.assertContrast(ThemeManager.getCurrent().getTextRegular(),
+                                ThemeManager.getCurrent().getFillLight(),
+                                tn + " 图标墨/方块浅底");
                     }
                     ThemeManager.setCurrent(saved);
                     assert saved.equals(ThemeManager.getCurrent().getName()) : "主题现场应恢复";
