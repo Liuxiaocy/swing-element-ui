@@ -159,7 +159,11 @@ public class AnimatedPopup extends JComponent {
                 Color fb = org.swelement.core.theme.ThemeManager.getCurrent().getFillBlank();
                 g2.setColor(new Color(fb.getRed(), fb.getGreen(), fb.getBlue(), a));
                 g2.fill(new RoundRectangle2D.Float(0, 0, getWidth() - 1, getHeight() - 1, 8, 8));
-                g2.setColor(new Color(228, 231, 237, a));
+                // 描边 = popupBorderColor()（light 浅灰历史值零变化；dark 由 borderBase 派生）。
+                // token 自带 alpha（mac-dark borderBase=白 α31）须与弹层透明度 a 相乘，不能丢弃
+                Color bd = popupBorderColor();
+                g2.setColor(new Color(bd.getRed(), bd.getGreen(), bd.getBlue(),
+                        Math.round(a * bd.getAlpha() / 255f)));
                 g2.setStroke(new BasicStroke(1f));
                 g2.draw(new RoundRectangle2D.Float(0, 0, getWidth() - 1, getHeight() - 1, 8, 8));
                 g2.dispose();
@@ -188,6 +192,18 @@ public class AnimatedPopup extends JComponent {
      * @return 弹层的内容面板
      */
     public JPanel getContent() { return content; }
+
+    /**
+     * 弹层描边色：light 惯例浅灰 #E4E7ED（历史值，light 两主题零变化）；
+     * dark 从 borderBase 派生（dark 下浅灰描边成为刺眼亮边框）。
+     * 包私有供自检用同一公式断言，避免绘制与断言两套算法漂移。
+     *
+     * @return 当前主题的弹层描边色
+     */
+    static Color popupBorderColor() {
+        org.swelement.core.theme.Theme t = org.swelement.core.theme.ThemeManager.getCurrent();
+        return t.isDark() ? t.getBorderBase() : new Color(228, 231, 237);
+    }
 
     /** 方向 → 快照缩放原点（内容坐标系 [0,1]，指向宿主一侧）。 */
     private static float[] originFor(Direction d) {
@@ -1002,6 +1018,71 @@ public class AnimatedPopup extends JComponent {
             } finally {
                 AnimatedPopup p = popupHolder[0];
                 if (p != null) { p.openAnim.stop(); p.closeAnim.stop(); }
+                jf.dispose();
+            }
+        }});
+        // Phase 13: 弹层描边 token 化——light 浅灰 228,231,237 历史值零变化（light 像素必亮）；
+        //          dark 由 borderBase 派生（dark 像素不亮；旧硬编码亮灰在 dark 必不达标）。
+        //          采样点 (0, h/2)：左缘直线段中点，1px 描边约 50% 覆盖，混合像素亮度仍可分辨。
+        onEDT(new Runnable() { public void run() {
+            final JFrame jf = new JFrame("AnimatedPopup border theme");
+            try {
+                JPanel holder = new JPanel(null);
+                holder.setPreferredSize(new Dimension(400, 300));
+                JButton inv = new JButton("border-invoker");
+                inv.setBounds(10, 10, 100, 30);
+                holder.add(inv);
+                jf.add(holder);
+                jf.pack();
+                jf.setVisible(true);
+                AnimatedPopup p = popupHolder[0];
+                // 内容须不落笔（空透明面板）：采样点只含面板底与描边，不被文字像素污染
+                JPanel spacer = new JPanel();
+                spacer.setOpaque(false);
+                p.getContent().removeAll();
+                p.getContent().add(spacer);
+                String savedBorderTheme = org.swelement.core.theme.ThemeManager.getCurrent().getName();
+                try {
+                    for (final String tn : new String[]{"element-light", "element-mac",
+                            "element-dark", "element-mac-dark"}) {
+                        org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                        org.swelement.core.theme.Theme cur = org.swelement.core.theme.ThemeManager.getCurrent();
+                        Color token = popupBorderColor();
+                        if (cur.isDark()) {
+                            assert token.equals(cur.getBorderBase()) : tn + " dark 描边应= borderBase";
+                        } else {
+                            assert token.getRed() == 228 && token.getGreen() == 231 && token.getBlue() == 237
+                                    : tn + " light 描边应保持 228,231,237（零变化）";
+                        }
+                        p.show(inv, 10, inv.getHeight());
+                        try { Thread.sleep(450); } catch (InterruptedException ignored) { }
+                        org.swelement.core.AnimationClock.getInstance().tickAll();
+                        assert p.snapshot == null && p.getContent().isVisible() : "前提：入场动画已结束";
+                        int w = p.getContent().getWidth(), h = p.getContent().getHeight();
+                        java.awt.image.BufferedImage img =
+                                new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                        Graphics2D gg = img.createGraphics();
+                        try { p.getContent().paint(gg); } finally { gg.dispose(); }
+                        int px = img.getRGB(0, h / 2);
+                        float lum = org.swelement.core.ElementTheme.luminance(new Color(
+                                (px >>> 16) & 0xFF, (px >>> 8) & 0xFF, px & 0xFF));
+                        if (cur.isDark()) {
+                            assert lum < 0.12f : tn + " dark 描边像素不应亮（旧亮灰必不达标）, px="
+                                    + Integer.toHexString(px) + " lum=" + lum;
+                        } else {
+                            assert lum > 0.5f : tn + " light 描边像素应为浅色历史值, px=" + Integer.toHexString(px);
+                        }
+                        p.hideWithAnimation(new Runnable() { public void run() { } });
+                        try { Thread.sleep(450); } catch (InterruptedException ignored) { }
+                        org.swelement.core.AnimationClock.getInstance().tickAll();
+                        assert p.getParent() == null : tn + " 关闭动画应已走完";
+                    }
+                } finally {
+                    org.swelement.core.theme.ThemeManager.setCurrent(savedBorderTheme);
+                    AnimatedPopup pp = popupHolder[0];
+                    if (pp != null) { pp.openAnim.stop(); pp.closeAnim.stop(); }
+                }
+            } finally {
                 jf.dispose();
             }
         }});
