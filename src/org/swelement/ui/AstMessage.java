@@ -326,23 +326,17 @@ public class AstMessage {
             Color accentA = new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), a);
             g2.setColor(accentA);
             g2.fillRect(0, 0, 4, getHeight());
-            // AstBadge icon 24x24, left=16, vertical center
+            // 类型图标 24x24, left=20, vertical center：AstIcon 矢量绘制（实心类型色圆底/
+            // 三角 + 白色符号），替代原「实心圆 + √/!/×/i 字符串字形」；WARNING 为实心三角
+            // （Element WarningFilled 同构）。图标随入场动画整体淡入淡出。
+            // 对比度豁免（WCAG 1.4.11 装饰/冗余）：左侧强调条与正文文字承载类型与内容语义，
+            // 符号为图形非文字，不适用 ≥4.5:1 文字对比度。
             int iconX = 20, iconY = (getHeight() - 24) / 2;
-            Color iconBg = accentA;
-            Color fg = pickTextColorForBg(accent);
-            assertContrast(fg, accent, "AstMessage toast badge "+type);
-            Ellipse2D circ = new Ellipse2D.Float(iconX, iconY, 24, 24);
-            g2.setColor(iconBg); g2.fill(circ);
-            String glyph = glyphFor(type);
-            // 符号字形（√ / ! / ×）绘制于 24px 圆内，属规则 C「图标/符号字形」：尺寸不改，
-            // 保持原固定值 14pt（徽章图形的标尺，非文字排版口径，不随正文三档缩放）
-            Font f = theme().getFontBase().deriveFont(Font.BOLD, 14f);
-            g2.setFont(f);
-            FontMetrics fm = g2.getFontMetrics(f);
-            int gx = iconX + 12 - fm.stringWidth(glyph)/2;
-            int gy = iconY + (24 - fm.getHeight())/2 + fm.getAscent();
-            g2.setColor(new Color(fg.getRed(), fg.getGreen(), fg.getBlue(), a));
-            g2.drawString(glyph, gx, gy);
+            Graphics2D ig = (Graphics2D) g2.create();
+            ig.setComposite(java.awt.AlphaComposite.SrcOver.derive(a / 255f));
+            ig.translate(iconX, iconY);
+            AstIcon.paintIcon(ig, typeIcon(type), accent, 24, 0f);
+            ig.dispose();
             // Text right of icon, at x = 20 + 24 + 8 = 52
             int tx = 52;
             Color textMain = theme().getTextPrimary();
@@ -372,14 +366,20 @@ public class AstMessage {
             }
             return theme().getPrimary();
         }
-        static String glyphFor(MessageType t) {
+        /**
+         * 消息类型 → AstIcon 矢量图标（替代原 i/√/!/× 字符串字形）。
+         *
+         * @param t 消息类型
+         * @return 对应的 {@link AstIcon.Type}
+         */
+        static AstIcon.Type typeIcon(MessageType t) {
             switch (t) {
-                case INFO: return "i";
-                case SUCCESS: return "√";
-                case WARNING: return "!";
-                case ERROR: return "×";
+                case INFO: return AstIcon.Type.INFO;
+                case SUCCESS: return AstIcon.Type.SUCCESS;
+                case WARNING: return AstIcon.Type.WARNING;
+                case ERROR: return AstIcon.Type.ERROR;
             }
-            return "i";
+            return AstIcon.Type.INFO;
         }
     }
 
