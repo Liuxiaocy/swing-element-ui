@@ -632,11 +632,20 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             int hy = headerY + (HEADER_H - hfm.getHeight()) / 2 + hfm.getAscent();
             g2.drawString(headerText, hx, hy);
 
-            g2.setFont(AstDatePicker.this.theme().getFontLarge().deriveFont(Font.BOLD));
-            FontMetrics afm = g2.getFontMetrics();
+            // 月份导航：AstIcon 细 V 形箭头（替代原 ‹/› 字符串字形），墨色 textRegular
             g2.setColor(AstDatePicker.this.theme().getTextRegular());
-            g2.drawString("‹", 16, headerY + (HEADER_H - afm.getHeight()) / 2 + afm.getAscent());
-            g2.drawString("›", W - 16 - afm.stringWidth("›"), headerY + (HEADER_H - afm.getHeight()) / 2 + afm.getAscent());
+            int navSize = 14;
+            int navY = headerY + (HEADER_H - navSize) / 2;
+            Graphics2D lg = (Graphics2D) g2.create();
+            lg.translate(16, navY);
+            AstIcon.paintIcon(lg, AstIcon.Type.CHEVRON_LEFT,
+                    AstDatePicker.this.theme().getTextRegular(), navSize, 0f);
+            lg.dispose();
+            Graphics2D rg = (Graphics2D) g2.create();
+            rg.translate(W - 16 - navSize, navY);
+            AstIcon.paintIcon(rg, AstIcon.Type.CHEVRON_RIGHT,
+                    AstDatePicker.this.theme().getTextRegular(), navSize, 0f);
+            rg.dispose();
 
             // Weekday row
             int wky = HEADER_H;
