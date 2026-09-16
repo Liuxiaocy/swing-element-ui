@@ -696,6 +696,7 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             assert cascader.columnsContainer.getWidth() == colPref.width && cascader.columnsContainer.getHeight() == colPref.height
                     : "Cascader columns laid out at full pref size (no shadow squeeze); got "
                       + cascader.columnsContainer.getSize() + ", pref " + colPref;
+            final int initialPopupW = popup.getWidth(); // 备案项 3：初始（单列）弹层宽基线
             // Find first column's first row (广东)
             Component row0 = findChildByName(popup, "AstCascader$CascaderRow", 0);
             assert row0 != null : "first row found";
@@ -717,6 +718,17 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             assert cascader.columnsContainer.getWidth() == expectW
                     : "新增列后列容器应铺满新宽度（不被旧 bounds 压缩）, got "
                       + cascader.columnsContainer.getWidth();
+            // --- 备案项 3 断言口径补强：弹层宽 > 初始宽；新列完整可见（不被旧 bounds 裁掉）---
+            // （relayout 不重播入场动画由 AnimatedPopup selfCheck Phase 9/10 既有断言守护。）
+            assert popup.getWidth() > initialPopupW
+                    : "展开第二列后弹层宽应大于初始宽: " + popup.getWidth() + " vs " + initialPopupW;
+            Component col1 = cascader.columns.get(1);
+            assert col1.getX() + col1.getWidth() <= cascader.columnsContainer.getWidth()
+                    : "第二列右缘应落在列容器宽度内（容器不被裁切）: col1.x+w="
+                      + (col1.getX() + col1.getWidth()) + " containerW=" + cascader.columnsContainer.getWidth();
+            assert pad + col1.getX() + col1.getWidth() <= popup.getWidth()
+                    : "第二列右缘应完整落在弹层窗口内（不被裁）: right="
+                      + (pad + col1.getX() + col1.getWidth()) + " popupW=" + popup.getWidth();
             // Now column 1 should show 广东's children (广州, 深圳)
             // Click 广州 (find 2nd column's first row)
             Component row1 = findChildByName(popup, "AstCascader$CascaderRow", 2); // after column0's 2 rows
