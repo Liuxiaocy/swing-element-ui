@@ -291,24 +291,32 @@ public interface Theme {
 
     /**
      * 控件垂直内边距（按钮、输入框等上下留白），默认 8px。
+     * <p>T3 备注：取值已与 {@link #getSpaceSm()} 一致（8），待后续按钮/输入框试点时一并
+     * 正式迁移到间距 token 体系，此处暂保留独立语义名。</p>
      *
      * @return 控件垂直内边距（px）
      */
     default int getControlVPad() { return 8; }
 
     /**
-     * 控件水平内边距（按钮、输入框等左右留白），默认 14px。
+     * 控件水平内边距（按钮、输入框等左右留白）。
      *
      * @return 控件水平内边距（px）
+     * @deprecated 语义与 {@link #getSpaceMd()}（组件内边距基准）重叠，T3 起迁移到间距
+     *             token 体系（14→16；全库无调用方，零视觉影响）。新代码请直接用 getSpaceMd()。
      */
-    default int getControlHPad() { return 14; }
+    @Deprecated
+    default int getControlHPad() { return getSpaceMd(); }
 
     /**
-     * 图标与文字间距，默认 6px。
+     * 图标与文字间距。
      *
      * @return 图标文字间距（px）
+     * @deprecated 语义与 {@link #getSpaceXs()}（极小间距：图标与文字间隙）完全重叠，T3 起
+     *             迁移到间距 token 体系（6→4；全库无调用方，零视觉影响）。新代码请直接用 getSpaceXs()。
      */
-    default int getIconTextGap() { return 6; }
+    @Deprecated
+    default int getIconTextGap() { return getSpaceXs(); }
 
     // 扩展方法
 

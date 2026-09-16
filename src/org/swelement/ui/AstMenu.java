@@ -66,12 +66,17 @@ public class AstMenu extends AstInteractiveComponent {
     private static final int ROW_H = HEADER_H;          // 竖向模式行高，沿用 HEADER_H
     /** 竖向模式子项行高（px）。 */
     private static final int SUB_ROW_H = 36;            // 竖向内联子项行高
-    /** 子项文字左缩进（px）。 */
-    private static final int SUB_INDENT = 32;           // 子项文字左缩进
     /** 竖向模式默认侧栏宽度（px）。 */
     private static final int DEFAULT_SIDEBAR_W = 200;  // 竖向模式默认侧栏宽
     /** 展开/收起动画时长（ms）。 */
     private static final int EXPAND_MS = 220;           // 展开/收起动画时长
+
+    /**
+     * 子项文字左缩进（px）= {@code getSpaceXl()}（32）。
+     * <p>T3 间距 token 化：原魔法数 32 数值锚定 xl 档，零视觉变化；父项行内边距
+     * （md 档）之上再缩进一档 xl，维持「子项比父项更深一层」的层级暗示。</p>
+     */
+    private int subIndent() { return theme().getSpaceXl(); }
 
     /**
      * 激活/hover 行淡染底：Element light-blue 惯例色。
@@ -438,8 +443,9 @@ public class AstMenu extends AstInteractiveComponent {
      */
     private int entryExtent(Entry en) {
         if (mode == MODE_VERTICAL) return ROW_H;
-        // 宽度按主项实际绘制字体（主题 base 档）度量，否则主项文字会顶出条目宽度
-        return 24 + getFontMetrics(theme().getFontBase()).stringWidth(en.label);
+        // 宽度按主项实际绘制字体（主题 base 档）度量，否则主项文字会顶出条目宽度；
+        // 行内边距 = 左右各一档 md（T3 间距 token 化，原 12+12 魔法数，+4px/侧记录于报告）
+        return 2 * theme().getSpaceMd() + getFontMetrics(theme().getFontBase()).stringWidth(en.label);
     }
 
     // ---------------- 竖向：展开高度几何 ----------------
@@ -612,7 +618,8 @@ public class AstMenu extends AstInteractiveComponent {
             g2.setFont(theme().getFontSmall());
             g2.setColor(isEnabled() ? theme().getTextRegular() : new Color(0xC0C4CC));
             FontMetrics fm = g2.getFontMetrics();
-            g2.drawString(text, 16, (getHeight() - fm.getHeight()) / 2f + fm.getAscent());
+            // 行内边距 = md 档（T3 间距 token 化；原 16 与 token 本就一致，零视觉变化）
+            g2.drawString(text, theme().getSpaceMd(), (getHeight() - fm.getHeight()) / 2f + fm.getAscent());
             g2.dispose();
         }
 
@@ -678,7 +685,8 @@ public class AstMenu extends AstInteractiveComponent {
                 // 行文字 = textPrimary（原硬编码 0x303133 系 light 值，行底 token 化后随主题）
                 g2.setColor(hover > 0.5f || i == active ? activeInk() : theme().getTextPrimary());
                 g2.setFont(mainFont);
-                g2.drawString(en.label, 16, y + (ROW_H - fm.getHeight()) / 2f + fm.getAscent());
+                // 行内边距 = md 档（T3 间距 token 化；原 16 与 token 本就一致，零视觉变化）
+                g2.drawString(en.label, theme().getSpaceMd(), y + (ROW_H - fm.getHeight()) / 2f + fm.getAscent());
                 if (en.isSub()) paintCaret(g2, y, anim.getProgress("expand_" + i),
                         i == active || isExpanded(i));
                 y += ROW_H;
@@ -698,7 +706,7 @@ public class AstMenu extends AstInteractiveComponent {
                         // 子行文字 = textRegular（原硬编码 0x606266 系 light 值，行底 token 化后随主题）
                         g2.setColor(sel ? activeInk() : theme().getTextRegular());
                         g2.setFont(subFont);
-                        g2.drawString(en.subLabels[s], SUB_INDENT,
+                        g2.drawString(en.subLabels[s], subIndent(),
                                 sy + (SUB_ROW_H - fmSub.getHeight()) / 2f + fmSub.getAscent());
                     }
                     g2.setClip(oldClip);
@@ -721,7 +729,8 @@ public class AstMenu extends AstInteractiveComponent {
                 // 行文字 = textPrimary（原硬编码 0x303133 系 light 值，行底 token 化后随主题）
                 g2.setColor(hover > 0.5f || i == active ? activeInk() : theme().getTextPrimary());
                 g2.setFont(mainFont);
-                g2.drawString(en.label, x + 12, (HEADER_H - fm.getHeight()) / 2f + fm.getAscent());
+                // 行内边距 = md 档（T3 间距 token 化，与竖向行统一；原 12 魔法数，+4px 记录于报告）
+                g2.drawString(en.label, x + theme().getSpaceMd(), (HEADER_H - fm.getHeight()) / 2f + fm.getAscent());
                 x += w;
             }
             if (active >= 0) {
@@ -734,7 +743,8 @@ public class AstMenu extends AstInteractiveComponent {
 
     /** 父项右侧的展开箭头：进度 0 指向右，1 指向下（展开态）。 */
     private void paintCaret(Graphics2D g2, int rowTopY, float progress, boolean tinted) {
-        int cx = sidebarWidth - 20, cy = rowTopY + ROW_H / 2;
+        // 箭头右缩进 = md 档（T3 间距 token 化；原 20 魔法数，-4px 记录于报告）
+        int cx = sidebarWidth - theme().getSpaceMd(), cy = rowTopY + ROW_H / 2;
         Graphics2D cg = (Graphics2D) g2.create();
         cg.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         cg.rotate(Math.PI / 2 * progress, cx, cy);
@@ -978,10 +988,25 @@ public class AstMenu extends AstInteractiveComponent {
         fmG.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         try { fmMenu.paint(fmG); } finally { fmG.dispose(); }
         int mainInk = inkHeightIn(fmImg, 16, 0, 120, ROW_H);                       // 主项（主题 base 档）
-        int subInk = inkHeightIn(fmImg, SUB_INDENT, ROW_H, 120, SUB_ROW_H);        // 子项（主题 small 档）
+        int subInk = inkHeightIn(fmImg, subIndent(), ROW_H, 120, SUB_ROW_H);       // 子项（主题 small 档）
         assert mainInk > 0 && subInk > 0 : "主/子项墨迹采样应有文字: main=" + mainInk + " sub=" + subInk;
         assert mainInk > subInk : "主项字号须大于子项（层次倒置回归）: main=" + mainInk + " sub=" + subInk;
         assert mainInk <= ROW_H - 2 : "主项文字被行高裁切: ink=" + mainInk + " rowH=" + ROW_H;
+        // ---- T3-3 行内边距 token 几何断言：行文字左缘必须落在 token 档位上 ----
+        // （AA 抗锯齿使首个墨迹列可能右偏 1-2px，故断言 ≥ 档位且 ≤ 档位+2；
+        //   关键性质是档位左侧不得出现墨迹——行内边距不得小于 token）
+        int mainLeft = minInkX(fmImg, 0, 0, 120, ROW_H);
+        assert mainLeft >= theme().getSpaceMd() && mainLeft <= theme().getSpaceMd() + 2
+                : "竖向父项行文字左缘应在 getSpaceMd()=" + theme().getSpaceMd()
+                  + "（AA +2 容差）, got " + mainLeft;
+        int subLeft = minInkX(fmImg, 0, ROW_H, 120, SUB_ROW_H);
+        assert subLeft >= subIndent() && subLeft <= subIndent() + 2
+                : "子项行文字左缘应在 getSpaceXl()=" + theme().getSpaceXl()
+                  + "（AA +2 容差）, got " + subLeft;
+        // 横向模式：条目宽 = 文本宽 + 左右各一档 md（行内边距 token 化）
+        int entryW = entryExtent(menu.entries.get(0));
+        int expectW = 2 * theme().getSpaceMd() + getFontMetrics(theme().getFontBase()).stringWidth("File");
+        assert entryW == expectW : "横向条目宽应为 文本宽+2×getSpaceMd()=" + expectW + ", got " + entryW;
         fmMenu.anim.stopAll();
 
         // 收尾：停掉动画定时器，否则 AWT 事件线程（非 daemon）会让自检 JVM 不退出
@@ -1100,6 +1125,29 @@ public class AstMenu extends AstInteractiveComponent {
             }
         }
         return top < 0 ? 0 : bottom - top + 1;
+    }
+
+    /**
+     * 自检采样：离屏渲染图中 {@code (x0,y0,w,h)} 区域内文字墨迹的最小 x（无墨迹返回 -1）。
+     * <p>口径与 {@link #inkHeightIn} 一致：亮度 &lt; 140 判为墨迹；用于断言行文字左缘
+     * 恰好落在间距 token 档位上（T3 行内边距 token 化）。</p>
+     *
+     * @param img 离屏渲染图
+     * @param x0  区域左上 x
+     * @param y0  区域左上 y
+     * @param w   区域宽
+     * @param h   区域高
+     * @return 最小墨迹 x（像素）
+     */
+    private static int minInkX(java.awt.image.BufferedImage img, int x0, int y0, int w, int h) {
+        for (int x = x0; x < x0 + w && x < img.getWidth(); x++) {
+            for (int y = y0; y < y0 + h && y < img.getHeight(); y++) {
+                int rgb = img.getRGB(x, y) & 0xFFFFFF;
+                int lum = (((rgb >> 16) & 0xFF) * 299 + ((rgb >> 8) & 0xFF) * 587 + (rgb & 0xFF) * 114) / 1000;
+                if (lum < 140) return x;
+            }
+        }
+        return -1;
     }
 
     /**
