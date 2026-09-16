@@ -70,8 +70,10 @@ public class AstLoading extends AstAbstractComponent {
     /** 加载提示文字。 */
     private String text = "";
 
-    /** 默认遮罩底色（FULLSCREEN 模式）：半透明浅灰。 */
+    /** 默认遮罩底色（FULLSCREEN 模式，light 惯例）：半透明浅灰亮纱。dark 走 defaultFullscreenMask() 深纱。 */
     private static final Color MASK_FULLSCREEN = new Color(0xE9, 0xEB, 0xEF, 0xA0);
+    /** dark 深纱 alpha：须显著高于亮纱的 0xA0，才能在暗页面上压住内容、突出 spinner。 */
+    private static final int MASK_ALPHA_DARK = 0xE0;
     /** 默认指示器外径（px），半径 28 + 线长 12 → 外径 68，与 Element UI 环形进度一致。 */
     public static final int DEFAULT_SPINNER_SIZE = 68;
 
@@ -202,13 +204,37 @@ public class AstLoading extends AstAbstractComponent {
     /**
      * 返回实际生效的遮罩底色（未自定义时为模式默认色）。
      * <p>WRAP 默认 = 主题 fillBlank（light #FFFFFF 与旧白一致；dark 下不再白罩刺眼）；
-     * FULLSCREEN 默认 = 半透明浅灰（历史值，dark 下亮罩属遗留设计，另行治理）。</p>
+     * FULLSCREEN 默认 = 亮纱/深纱随主题（见 {@link #defaultFullscreenMask()}）。</p>
      *
      * @return 当前遮罩颜色
      */
     public Color getBgColor() {
         return bgColor != null ? bgColor
-                : (mode == Mode.FULLSCREEN ? MASK_FULLSCREEN : theme().getFillBlank());
+                : (mode == Mode.FULLSCREEN ? defaultFullscreenMask() : theme().getFillBlank());
+    }
+
+    /**
+     * FULLSCREEN 模式默认纱罩：light 亮纱（历史值 0xE9EBEF α0xA0，零变化）；
+     * dark 深纱（fillBase α0xE0）——全屏纱在暗页面上应偏暗，亮纱刺眼且压不住内容。
+     * alpha 取高值：半透明深纱会透出纱下亮内容（与亮纱同病）。
+     *
+     * @return 当前主题的 FULLSCREEN 默认纱色
+     */
+    private Color defaultFullscreenMask() {
+        if (!theme().isDark()) return MASK_FULLSCREEN;
+        Color fb = theme().getFillBase();
+        return new Color(fb.getRed(), fb.getGreen(), fb.getBlue(), MASK_ALPHA_DARK);
+    }
+
+    /**
+     * 遮罩之下宿主面的合成参考（spin ink 的 composite 基准）：light 惯例白页面（历史值，
+     * 零变化）；dark 取 fillBlank —— 全屏 glassPane 之下即应用页面，页面底≈fillBlank。
+     * 对不透明纱（WRAP/dark 深纱高 α）合成结果≈纱色本身，参考面仅对半透明纱起作用。
+     *
+     * @return 宿主参考面
+     */
+    private Color maskHostRef() {
+        return theme().isDark() ? theme().getFillBlank() : Color.WHITE;
     }
 
     /**
@@ -222,7 +248,7 @@ public class AstLoading extends AstAbstractComponent {
     private Color spinInk() {
         return org.swelement.core.ElementTheme.ensureContrast(
                 theme().getPrimary(),
-                org.swelement.core.ElementTheme.composite(getBgColor(), Color.WHITE), 3.0f);
+                org.swelement.core.ElementTheme.composite(getBgColor(), maskHostRef()), 3.0f);
     }
 
     /**
@@ -739,7 +765,7 @@ public class AstLoading extends AstAbstractComponent {
         try {
             for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
-                Color maskRef = org.swelement.core.ElementTheme.composite(getBgColor(), Color.WHITE);
+                Color maskRef = org.swelement.core.ElementTheme.composite(getBgColor(), maskHostRef());
                 assertContrast(spinInk(), maskRef, tn + " loading 指示器前导段 on 遮罩", 3.0f);
             }
         } finally {
@@ -776,6 +802,39 @@ public class AstLoading extends AstAbstractComponent {
         }}); } catch (Throwable ignore) { }
         if (loadDarkErr[0] != null) throw new RuntimeException(loadDarkErr[0]);
         assert savedLoadDarkTheme.equals(theme().getName()) : "AstLoading dark 分支后主题现场应恢复";
+
+        // ---- dark 白底回归（C 类裁定）：FULLSCREEN 默认纱罩 dark 应偏暗（fillBase 高 α）----
+        // light 亮纱保持历史值（零变化证据）；dark 离屏整幅绘制采样 (10,10)（中央卡之外，纯纱）：
+        // 纱像素近乎不透明且 RGB 偏暗，旧亮纱 0xE9EBEF 必不达标。
+        String savedFsTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                AstLoading fsx = new AstLoading(Mode.FULLSCREEN, null);
+                if (!theme().isDark()) {
+                    assert fsx.getBgColor().equals(MASK_FULLSCREEN)
+                            : tn + " FULLSCREEN 亮纱应保持历史值（零变化）";
+                    continue;
+                }
+                Color fb = theme().getFillBase();
+                Color m = fsx.getBgColor();
+                int mS = Math.abs(m.getRed() - fb.getRed()) + Math.abs(m.getGreen() - fb.getGreen())
+                        + Math.abs(m.getBlue() - fb.getBlue());
+                assert mS <= 6 && m.getAlpha() > 200
+                        : tn + " FULLSCREEN 深纱应为 fillBase 高α, got " + m;
+                fsx.showLoading("加载");
+                java.awt.image.BufferedImage fimg = renderOverlay(fsx, 320, 240);
+                int mp = fimg.getRGB(10, 10);
+                int lumSum = ((mp >> 16) & 0xFF) + ((mp >> 8) & 0xFF) + (mp & 0xFF);
+                assert ((mp >>> 24) & 0xFF) > 180 : tn + " 深纱应近乎不透明, px=" + Integer.toHexString(mp);
+                assert lumSum < 0xE0 : tn + " 深纱合成像素应偏暗, px=" + Integer.toHexString(mp);
+                fsx.hideLoading();
+                fsx.anim.get("fade").stop();
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedFsTheme);
+        }
+        assert savedFsTheme.equals(theme().getName()) : "AstLoading FULLSCREEN 回归后主题现场应恢复";
 
         System.out.println("AstLoading self-check OK");
     }
