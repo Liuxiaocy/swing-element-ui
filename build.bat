@@ -14,14 +14,23 @@ if exist "%JAVA8%\bin\javac.exe" (
 if not exist out mkdir out
 
 rem ---- 动态收集 src 下的所有 .java 源文件（避免手工清单遗漏/失效）----
-set "SOURCES="
-for /r src %%f in (*.java) do set "SOURCES=!SOURCES! "%%f""
+rem NOTE: too many files can exceed the cmd 8191-char command line limit,
+rem so write a javac argfile instead. Use relative paths with forward
+rem slashes to avoid quoted-space-path and backslash-escaping problems.
+set "ARGFILE=out\sources.txt"
+type nul > "%ARGFILE%"
+for /r src %%f in (*.java) do (
+  set "rp=%%f"
+  set "rp=!rp:%CD%\=!"
+  set "rp=!rp:\=/!"
+  >>"%ARGFILE%" echo !rp!
+)
 
 rem JDK 1.8 直接编译即可（默认 -source/-target 8）；若回退到高版本 JDK 则用 --release 8 兜底
-"%JAVAC%" -encoding UTF-8 -d out %SOURCES%
+"%JAVAC%" -encoding UTF-8 -d out "@%ARGFILE%"
 if errorlevel 1 (
   echo retry with --release 8
-  "%JAVAC%" -encoding UTF-8 --release 8 -d out %SOURCES%
+  "%JAVAC%" -encoding UTF-8 --release 8 -d out "@%ARGFILE%"
 )
 if errorlevel 1 (echo BUILD FAILED & exit /b 1)
 echo BUILD OK
