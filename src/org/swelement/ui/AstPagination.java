@@ -305,6 +305,9 @@ public class AstPagination extends AstAbstractComponent {
      * <p>所有文字块（省略号 / "共 N 条" / "前往" / "页"）的前景与字体均取自当前主题 token：
      * 硬编码浅色文字在深色主题（尤其 mac-dark）下对比度不足，且"共 N 条"沿用 LAF 默认前景会
      * 与背景同色（≈1.2:1），视觉上被误读为与相邻文字块重叠。</p>
+     * <p>字体取 {@link #tierFont(int)}（LARGE→base 16、其余 small 14），与同排页码按钮、
+     * 跳页框保持同档：此前四个 JLabel 只设前景未设字体，落 LAF 默认 12pt，与 14pt 页码
+     * 数字在同一行内不一致。</p>
      */
     private void rebuild() {
         row.removeAll();
@@ -313,6 +316,7 @@ public class AstPagination extends AstAbstractComponent {
             if (p == -1) {
                 JLabel dots = new JLabel("…");
                 dots.setForeground(theme().getTextRegular());
+                dots.setFont(tierFont(tier));
                 row.add(dots);
             } else {
                 row.add(new PageButton(String.valueOf(p), p));
@@ -322,16 +326,19 @@ public class AstPagination extends AstAbstractComponent {
         // 信息簇：左侧 INFO_GAP 分区间隙（计入首选宽度），前景走主题 textPrimary
         JLabel info = new JLabel("共 " + total + " 条");
         info.setForeground(theme().getTextPrimary());
+        info.setFont(tierFont(tier));
         info.setBorder(new EmptyBorder(0, INFO_GAP, 0, 0));
         row.add(info);
         JLabel go = new JLabel("前往");
         go.setForeground(theme().getTextRegular());
+        go.setFont(tierFont(tier));
         go.setBorder(new EmptyBorder(0, INFO_GAP, 0, 0));
         row.add(go);
         applyJumperTokens();
         row.add(jumper);
         JLabel page = new JLabel("页");
         page.setForeground(theme().getTextRegular());
+        page.setFont(tierFont(tier));
         row.add(page);
         row.revalidate();
         row.repaint();
@@ -439,6 +446,24 @@ public class AstPagination extends AstAbstractComponent {
         try { pg.setSize(9); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "invalid tier must throw";
 
+        // --- 文字块（… / 共 N 条 / 前往 / 页）字体随档位、且四个都在行上 ---
+        // 改前四个 JLabel 只设前景未设字体 → 落 LAF 默认 12pt，与同排 14pt 页码数字不一致
+        for (int t : new int[]{SIZE_LARGE, SIZE_DEFAULT, SIZE_SMALL}) {
+            pg.setSize(t);
+            float want = tierFont(t).getSize2D();
+            int n = 0;
+            for (Component c : pg.row.getComponents()) {
+                if (!(c instanceof JLabel)) continue;
+                JLabel l = (JLabel) c;
+                n++;
+                assert l.getFont().getSize2D() == want
+                    : "文字块「" + l.getText() + "」字体未随档位 " + t + ": "
+                      + l.getFont().getSize2D() + " != " + want;
+            }
+            assert n == 4 : "档位 " + t + " 应有 4 个文字块（…/共 N 条/前往/页），got " + n;
+        }
+        pg.setSize(SIZE_DEFAULT);
+
         // 对比度（历史断言：浅色下 0x606266 对白底 6.11:1）—— 现按主题 token 派生，见下方四主题矩阵
         assertContrast(new Color(0x606266), Color.WHITE, "pagination btn text on white (light 基线)");
 
@@ -497,6 +522,16 @@ public class AstPagination extends AstAbstractComponent {
                 assertContrast(ElementTheme.composite(goL.getForeground(), bg), bg, themeName + " 前往");
                 assertContrast(ElementTheme.composite(labelByText(r, "页").getForeground(), bg), bg, themeName + " 页");
                 assertContrast(ElementTheme.composite(labelByText(r, "\u2026").getForeground(), bg), bg, themeName + " 省略号");
+
+                // ④b 文字块字体：四个 JLabel 均与同排页码/跳页框同档（改前只设前景未设字体 → LAF 12pt）；
+                //     按当前主题重建后仍须成立（onThemeUpdated → rebuild 内重新取 tierFont）
+                float wantSize = t.tierFont(t.getSizeTier()).getSize2D();
+                for (String txt : new String[]{"共 100 条", "前往", "页", "\u2026"}) {
+                    JLabel block = labelByText(r, txt);
+                    assert block.getFont().getSize2D() == wantSize
+                            : "[" + themeName + "] 文字块「" + txt + "」字体未随档位: "
+                              + block.getFont().getSize2D() + " != " + wantSize;
+                }
 
                 // ⑤ 跳页框 / 页码按钮 / 当前页：token 派生 + 全状态对比度（本批 B：三处 AA 违规回归）---
                 org.swelement.core.theme.Theme th = org.swelement.core.theme.ThemeManager.getCurrent();

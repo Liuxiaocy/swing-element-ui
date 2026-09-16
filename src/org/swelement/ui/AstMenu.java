@@ -125,7 +125,10 @@ public class AstMenu extends AstInteractiveComponent {
      * 构造菜单组件：注册动画通道，初始化鼠标/键盘事件监听。
      */
     public AstMenu() {
-        setFont(UIManager.getFont("Label.font"));
+        // 组件字体走主题 base 档（原 UIManager.getFont("Label.font") = 12pt/LAF 族）：
+        // 主项文字层级须高于子项（子项已用主题 small 档 14pt），LAF 字体使主项反而
+        // 比子项小、且族与主题不一致；改后子项 SubMenuItem 显式走 small 档，不再继承。
+        setFont(theme().getFontBase());
         anim.register("indX", 250, Easing::easeInOut);
         anim.register("indW", 250, Easing::easeInOut);
         anim.register("indY", 250, Easing::easeInOut);   // 竖向模式指示器（左竖条）
@@ -435,7 +438,8 @@ public class AstMenu extends AstInteractiveComponent {
      */
     private int entryExtent(Entry en) {
         if (mode == MODE_VERTICAL) return ROW_H;
-        return 24 + getFontMetrics(getFont()).stringWidth(en.label);
+        // 宽度按主项实际绘制字体（主题 base 档）度量，否则主项文字会顶出条目宽度
+        return 24 + getFontMetrics(theme().getFontBase()).stringWidth(en.label);
     }
 
     // ---------------- 竖向：展开高度几何 ----------------
@@ -602,7 +606,9 @@ public class AstMenu extends AstInteractiveComponent {
                 g2.setColor(lerp(Color.WHITE, new Color(0xECF5FF), hover));
                 g2.fillRect(0, 0, getWidth(), getHeight());
             }
-            g2.setFont(getFont());
+            // 弹出子菜单项与竖向内联子项同级：统一走主题 small 档（原 getFont() 继承
+            // 组件字体，改前是 LAF 12pt、若非显式覆盖会随主项一起变 base 档而层级错乱）
+            g2.setFont(theme().getFontSmall());
             g2.setColor(isEnabled() ? theme().getTextRegular() : new Color(0xC0C4CC));
             FontMetrics fm = g2.getFontMetrics();
             g2.drawString(text, 16, (getHeight() - fm.getHeight()) / 2f + fm.getAscent());
@@ -651,7 +657,9 @@ public class AstMenu extends AstInteractiveComponent {
     @Override
     protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
-        FontMetrics fm = g2.getFontMetrics(getFont());
+        // 主项（父项）字体 = 主题 base 档；子项（内联/弹出）走 small 档，构成「主 > 子」层级
+        Font mainFont = theme().getFontBase();
+        FontMetrics fm = g2.getFontMetrics(mainFont);
         if (mode == MODE_VERTICAL) {
             // 高度随展开动画变化：必须在「一定会被绘制」的组件里触发布局（本组件恒被绘制）
             float h = verticalHeight();
@@ -666,7 +674,7 @@ public class AstMenu extends AstInteractiveComponent {
                 g2.setColor(hover > 0 ? lerp(Color.WHITE, ACTIVE_FILL, hover) : Color.WHITE);
                 g2.fillRect(0, y, sidebarWidth, ROW_H);
                 g2.setColor(hover > 0.5f || i == active ? activeInk() : new Color(0x303133));
-                g2.setFont(getFont());
+                g2.setFont(mainFont);
                 g2.drawString(en.label, 16, y + (ROW_H - fm.getHeight()) / 2f + fm.getAscent());
                 if (en.isSub()) paintCaret(g2, y, anim.getProgress("expand_" + i),
                         i == active || isExpanded(i));
@@ -705,7 +713,7 @@ public class AstMenu extends AstInteractiveComponent {
                 g2.setColor(hover > 0 ? lerp(Color.WHITE, ACTIVE_FILL, hover) : Color.WHITE);
                 g2.fillRect(x, 0, w, HEADER_H);
                 g2.setColor(hover > 0.5f || i == active ? activeInk() : new Color(0x303133));
-                g2.setFont(getFont());
+                g2.setFont(mainFont);
                 g2.drawString(en.label, x + 12, (HEADER_H - fm.getHeight()) / 2f + fm.getAscent());
                 x += w;
             }
@@ -935,6 +943,29 @@ public class AstMenu extends AstInteractiveComponent {
         hm.toggleExpanded(0);
         assert hm.getExpandedIndex() == -1 : "横向模式不内联展开";
 
+        // 字号层级（改前主项用 LAF Label.font 12pt、子项小 14pt：层次倒置）：
+        // 离屏渲染采样主项与子项（同一字形文本）的墨迹高，主项必须更高且不被行高裁切。
+        AstMenu fmMenu = new AstMenu();
+        fmMenu.setMode(AstMenu.MODE_VERTICAL);
+        fmMenu.addSubMenu("设置", new String[]{"设置"}, new Runnable[]{null});   // 同一文本，排除字形差异
+        fmMenu.toggleExpanded(0);
+        fmMenu.anim.stopAll();
+        fmMenu.anim.setProgress("expand_0", 1f);
+        fmMenu.setSize(DEFAULT_SIDEBAR_W, ROW_H + SUB_ROW_H);
+        java.awt.image.BufferedImage fmImg = new java.awt.image.BufferedImage(
+                DEFAULT_SIDEBAR_W, ROW_H + SUB_ROW_H, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        Graphics2D fmG = fmImg.createGraphics();
+        fmG.setColor(Color.WHITE);
+        fmG.fillRect(0, 0, DEFAULT_SIDEBAR_W, ROW_H + SUB_ROW_H);
+        fmG.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        try { fmMenu.paint(fmG); } finally { fmG.dispose(); }
+        int mainInk = inkHeightIn(fmImg, 16, 0, 120, ROW_H);                       // 主项（主题 base 档）
+        int subInk = inkHeightIn(fmImg, SUB_INDENT, ROW_H, 120, SUB_ROW_H);        // 子项（主题 small 档）
+        assert mainInk > 0 && subInk > 0 : "主/子项墨迹采样应有文字: main=" + mainInk + " sub=" + subInk;
+        assert mainInk > subInk : "主项字号须大于子项（层次倒置回归）: main=" + mainInk + " sub=" + subInk;
+        assert mainInk <= ROW_H - 2 : "主项文字被行高裁切: ink=" + mainInk + " rowH=" + ROW_H;
+        fmMenu.anim.stopAll();
+
         // 收尾：停掉动画定时器，否则 AWT 事件线程（非 daemon）会让自检 JVM 不退出
         menu.anim.stopAll();
         vmenu.anim.stopAll();
@@ -959,6 +990,30 @@ public class AstMenu extends AstInteractiveComponent {
         assert savedMenuInkTheme.equals(theme().getName()) : "Menu 对比度矩阵后主题现场应恢复";
 
         System.out.println("AstMenu self-check OK");
+    }
+
+    /**
+     * 自检采样：离屏渲染图中 {@code (x0,y0,w,h)} 区域内文字墨迹的像素高（无墨迹返回 0）。
+     * <p>口径：亮度 &lt; 140 判为墨迹。行底色为白、文字墨为 0x303133（主项）/
+     * 0x606266（子项），亮度 < 100，与该阈值留有充足余量；指示条在 x&lt;2，采样区不含。</p>
+     *
+     * @param img 离屏渲染图
+     * @param x0  区域左上 x
+     * @param y0  区域左上 y
+     * @param w   区域宽
+     * @param h   区域高
+     * @return 墨迹高（像素）
+     */
+    private static int inkHeightIn(java.awt.image.BufferedImage img, int x0, int y0, int w, int h) {
+        int top = -1, bottom = -1;
+        for (int y = y0; y < y0 + h && y < img.getHeight(); y++) {
+            for (int x = x0; x < x0 + w && x < img.getWidth(); x++) {
+                int rgb = img.getRGB(x, y) & 0xFFFFFF;
+                int lum = (((rgb >> 16) & 0xFF) * 299 + ((rgb >> 8) & 0xFF) * 587 + (rgb & 0xFF) * 114) / 1000;
+                if (lum < 140) { if (top < 0) top = y; bottom = y; break; }
+            }
+        }
+        return top < 0 ? 0 : bottom - top + 1;
     }
 
     /**
