@@ -754,8 +754,17 @@ public class ComponentShowcase {
     /** 图标方块边长（px，72-80 视觉规格取 76）。 */
     static final int ICON_TILE = 76;
 
-    /** 方块内图标绘制边长（px，28-32 规格取 30）。 */
+    /** 方块内图标绘制边长（px，28-32 规格取 30，GridBagLayout 居中放置）。 */
     static final int ICON_SIZE = 30;
+
+    /** 每行图标格数：固定 10 枚，满 10 换行（竖向滚动浏览，消灭横向滚动条）。 */
+    static final int ICON_GRID_COLS = 10;
+
+    /** 图标格名义宽度（px）：76 方块 + 两侧留白，中文名可完整显示。 */
+    static final int ICON_GRID_CELL_W = 96;
+
+    /** 网格区块可视行数：JScrollPane 内一屏展示 3 行，余下纵向滚动。 */
+    static final int ICON_GRID_VISIBLE_ROWS = 3;
 
     /**
      * 全部 60 枚图标的中文显示名（下标即 {@link AstIcon.Type} 枚举序）。
@@ -779,16 +788,22 @@ public class ComponentShowcase {
     static String iconNameZh(AstIcon.Type t) { return ICON_NAMES_ZH[t.ordinal()]; }
 
     /**
-     * 图标方块格：76px 浅底描边方块（fillLight 底 + borderLighter 描边 token）
-     * 内居中绘制 30px 图标，下方中文名（fontSmall + textSecondary，页面底色上对比度达标）。
+     * 图标方块格：76px 浅底描边方块（fillLight 底 + borderLighter 描边 token）内以
+     * GridBagLayout（weight 双 1）四向等距居中放置 30px 图标，下方中文名
+     * （fontSmall 14px + textRegular，页面底色上对比度达标）；
+     * 格内方块与中文名间距取 {@code spaceSm} token。
      */
     private static final class IconGridCell extends JPanel {
         final AstIcon.Type type;
 
         IconGridCell(AstIcon.Type type) {
-            super(new BorderLayout(0, 4));
+            super(new GridBagLayout());
             this.type = type;
             setOpaque(false);
+            Theme t = ThemeManager.getCurrent();
+
+            // 方块：固定 76×76，自身只绘制浅底 + 描边；30px 图标作为子组件由 GridBag 居中
+            // （修复：旧实现 AstIcon.paintIcon 以方块原点起绘，图标贴左上角无留白）
             JComponent tile = new JComponent() {
                 @Override public Dimension getPreferredSize() { return new Dimension(ICON_TILE, ICON_TILE); }
                 @Override public Dimension getMinimumSize() { return getPreferredSize(); }
@@ -800,40 +815,106 @@ public class ComponentShowcase {
                     g2.fillRect(0, 0, getWidth(), getHeight());
                     g2.setColor(th.getBorderLighter());
                     g2.drawRect(0, 0, getWidth() - 1, getHeight() - 1);
-                    AstIcon.paintIcon(g2, IconGridCell.this.type, th.getTextRegular(), ICON_SIZE, 0f);
                     g2.dispose();
                 }
             };
+            tile.setOpaque(false);
+            tile.setLayout(new GridBagLayout());    // JComponent 默认布局为 null，须显式 GridBag
+            GridBagConstraints tileC = new GridBagConstraints();
+            tileC.gridx = 0;
+            tileC.gridy = 0;
+            tileC.weightx = 1.0;                        // 水平 weight 1 → 水平居中
+            tileC.weighty = 1.0;                        // 垂直 weight 1 → 垂直居中
+            tile.add(new AstIcon(type, t.getTextRegular(), ICON_SIZE), tileC);
+
             JLabel name = new JLabel(iconNameZh(type), SwingConstants.CENTER);
-            Theme t = ThemeManager.getCurrent();
-            name.setFont(t.getFontSmall());
             // 中文名用 textRegular：textSecondary 对 fillBlank 仅 3.08:1（light）不达 AA 4.5:1，
-            // 对比度是最高优先级 → 取四主题均已断言达标的正文 token（与 lbl() 同口径）
+            // 对比度是最高优先级 → 取四主题均已断言达标的正文 token
+            name.setFont(t.getFontSmall());
             name.setForeground(t.getTextRegular());
-            add(tile, BorderLayout.CENTER);
-            add(name, BorderLayout.SOUTH);
+            GridBagConstraints nameC = new GridBagConstraints();
+            nameC.gridx = 0;
+            nameC.gridy = 1;
+            nameC.weightx = 1.0;
+            nameC.insets = new Insets(t.getSpaceSm(), 0, 0, 0);   // 格内间距 token：方块 ↔ 中文名
+            add(tile, tileC);
+            add(name, nameC);
+            // 名义格宽 96（76 方块 + 两侧留白）；格高 = 方块 + 格内间距 + 中文名行高
+            setPreferredSize(new Dimension(ICON_GRID_CELL_W,
+                    ICON_TILE + t.getSpaceSm() + name.getPreferredSize().height));
         }
     }
 
     /**
-     * 构建全部 60 枚图标的方块网格（FlowLayout 横向换行，外层 JScrollPane 滚动可见）。
-     * demoIcon 与 selfcheck 共用。
+     * 构建全部 60 枚图标的方块网格面板：{@code GridLayout(0, 10, spaceSm, spaceSm)}
+     * 固定每行 10 枚、满 10 换行（60 枚 = 6 行）；网格宽随容器均分格宽
+     * （832-1032px 区间格宽在 76-96 间自适应），preferred 宽下限 = 方块可容宽，
+     * 容器更窄时才降级出现横向滚动。demoIcon 与 selfcheck 共用。
      */
-    static JComponent buildIconGrid() {
+    static JPanel createIconGrid() {
         AstIcon.Type[] types = AstIcon.Type.values();
         if (ICON_NAMES_ZH.length != types.length)
             throw new IllegalStateException("ICON_NAMES_ZH 与 AstIcon.Type 数量不一致: "
                     + ICON_NAMES_ZH.length + " vs " + types.length);
-        JPanel grid = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 8));
+        final int gap = ThemeManager.getCurrent().getSpaceSm();               // 格间距 token
+        // 方块可容下限：10 × 76 + 9 × 8 = 832，低于此宽方块被裁 → 降级横向滚动
+        final int minGridW = ICON_GRID_COLS * ICON_TILE + (ICON_GRID_COLS - 1) * gap;
+        JPanel grid = new JPanel(new GridLayout(0, ICON_GRID_COLS, gap, gap)) {
+            @Override public Dimension getPreferredSize() {
+                Dimension sup = super.getPreferredSize();
+                // 已布局 → 网格宽随视口（下限 832，消灭横向滚动条）；未布局 → 名义最小宽
+                return new Dimension(Math.max(minGridW, Math.max(getWidth(), 0)), sup.height);
+            }
+            @Override public Dimension getMinimumSize() {
+                return new Dimension(minGridW, super.getMinimumSize().height);
+            }
+        };
         grid.setOpaque(false);
         for (AstIcon.Type t : types) grid.add(new IconGridCell(t));
         return grid;
     }
 
+    /**
+     * 构建图标网格展示区块：网格（每行 10 枚）经 GridBag wrapper 水平铺满视口、
+     * 垂直居中，外包 JScrollPane —— 一屏可视 {@link #ICON_GRID_VISIBLE_ROWS} 行，
+     * 余下纵向滚动；容器窄于方块可容下限时才降级出现横向滚动。
+     * demoIcon 与 selfcheck 共用。
+     */
+    static JComponent buildIconGrid() {
+        Theme t = ThemeManager.getCurrent();
+        JPanel grid = createIconGrid();
+        JPanel wrapper = new JPanel(new GridBagLayout());
+        wrapper.setOpaque(false);
+        GridBagConstraints gc = new GridBagConstraints();
+        gc.gridx = 0;
+        gc.gridy = 0;
+        gc.weightx = 1.0;
+        gc.weighty = 1.0;
+        gc.fill = GridBagConstraints.HORIZONTAL;     // 网格宽 = 视口宽（格宽随容器均分）
+        gc.anchor = GridBagConstraints.CENTER;
+        wrapper.add(grid, gc);
+
+        JScrollPane scroll = new JScrollPane(wrapper);
+        scroll.setBorder(null);
+        scroll.getViewport().setBackground(t.getFillBlank());
+        scroll.getVerticalScrollBar().setUnitIncrement(20);
+        // 一屏可视 3 行（方块 + 中文名 + 格间距），余下纵向滚动
+        int cellH = grid.getComponentCount() > 0
+                ? grid.getComponent(0).getPreferredSize().height : ICON_TILE;
+        int rows = Math.min(ICON_GRID_VISIBLE_ROWS, grid.getComponentCount());
+        scroll.setPreferredSize(new Dimension(grid.getPreferredSize().width,
+                rows * cellH + (rows - 1) * t.getSpaceSm()));
+        return scroll;
+    }
+
     private static JComponent demoIcon() {
         JPanel p = vstack();
-        p.add(caption("全部图标（" + AstIcon.Type.values().length + " 枚 · 方块网格 · 中文名对照）"));
-        p.add(buildIconGrid());
+        p.add(caption("全部图标（" + AstIcon.Type.values().length + " 枚 · 每行 10 枚 · 中文名对照）"));
+        // 区块标题与网格间距 token（spaceMd = 16）
+        p.add(Box.createVerticalStrut(ThemeManager.getCurrent().getSpaceMd()));
+        JComponent iconGrid = buildIconGrid();
+        iconGrid.setAlignmentX(Component.LEFT_ALIGNMENT);
+        p.add(iconGrid);
         p.add(caption("语义色 + 尺寸 + 旋转"));
         Theme t = ThemeManager.getCurrent();
         JPanel r2 = row(null,
@@ -1727,7 +1808,7 @@ public class ComponentShowcase {
      * ① 注册表完整性（条目数 ≥ {@link #MIN_REGISTRY}、覆盖 {@link #EXPECTED_COMPONENTS} 全集、
      * 名字唯一、每分类非空、中文显示名全量合规 + 抽样 5 个中文名 + 中文/英文搜索命中）；
      * ② 全量示例工厂无异常实例化 + 离屏绘制；③ 首页概览构建 + AstIcon 方块网格
-     * （60 格 / 每格图标墨迹 + 中文名 / 抽样 3 格中文名正确）；
+     * （60 格 / 每行恰好 10 枚换行 / 图标格内四向等距居中 / 无横向溢出 / 每格中文名 / 抽样 3 格）；
      * ④ 菜单过滤行数（全量 / 命中 / 无匹配只剩概览行）；⑤ AstProgressOverlay 真实安装/移除；
      * ⑥ 根骨架离屏绘制；⑦ 四主题 setCurrent 往返不抛异常 + 正文/底色对比度。
      * 全部通过打印 OK 后 {@code System.exit(0)}。
@@ -1811,32 +1892,74 @@ public class ComponentShowcase {
                     // ---- ④ 首页概览 ----
                     paintOffscreen(buildOverview());
 
-                    // ---- ④b AstIcon 方块网格：格数 = 60、每格图标墨迹 + 中文名、抽样 3 格中文名正确 ----
-                    JComponent iconGrid = buildIconGrid();
+                    // ---- ④b AstIcon 方块网格：60 格 / 每行 10 枚换行 / 图标格内四向居中 / 无横向溢出 ----
+                    JPanel iconGrid = createIconGrid();
                     assert AstIcon.Type.values().length == 60 && ICON_NAMES_ZH.length == 60
                             : "图标总数应为 60, got types=" + AstIcon.Type.values().length
                               + " names=" + ICON_NAMES_ZH.length;
                     assert iconGrid.getComponentCount() == 60
                             : "图标网格格数应 = 60, got " + iconGrid.getComponentCount();
-                    // 离屏布局（无 peer，validate 不生效 → doLayout 两层级联：格 → 方块+中文名）
-                    int gridW = 5 * (ICON_TILE + 8) + 40;   // 宽度预算：FlowLayout 自动换行
-                    iconGrid.setSize(gridW, 4000);
+                    Theme thm = ThemeManager.getCurrent();
+                    GridLayout iconLayout = (GridLayout) iconGrid.getLayout();
+                    assert iconLayout.getHgap() == thm.getSpaceSm() && iconLayout.getVgap() == thm.getSpaceSm()
+                            : "网格格间距应用 spaceSm token, got "
+                              + iconLayout.getHgap() + "/" + iconLayout.getVgap();
+                    // 离屏布局（无 peer）：标准容器宽 = 默认 1200 窗口主区内容宽（1200 − aside 220 − vstack 左右留白 32）。
+                    // 两遍布局（先量总高再定高重排），逐层 doLayout 级联：网格 → 格(GridBag) → 方块(GridBag)
+                    int stdW = 1200 - AstContainer.ASIDE_W - 32;
+                    iconGrid.setSize(stdW, 4000);
                     iconGrid.doLayout();
                     int maxBottom = 0;
                     for (int i = 0; i < iconGrid.getComponentCount(); i++) {
                         Component cell = iconGrid.getComponent(i);
-                        cell.doLayout();                    // 格内 BorderLayout：方块 + 中文名
                         maxBottom = Math.max(maxBottom, cell.getY() + cell.getHeight());
                     }
                     assert maxBottom > 0 : "图标格应已布局出非零高度";
-                    iconGrid.setSize(gridW, maxBottom + 8);
+                    iconGrid.setSize(stdW, maxBottom);
                     iconGrid.doLayout();
-                    for (int i = 0; i < iconGrid.getComponentCount(); i++)
-                        iconGrid.getComponent(i).doLayout();
-                    BufferedImage gridImg = new BufferedImage(gridW, iconGrid.getHeight(), BufferedImage.TYPE_INT_ARGB);
+                    for (int i = 0; i < iconGrid.getComponentCount(); i++) {
+                        JComponent cell = (JComponent) iconGrid.getComponent(i);
+                        cell.doLayout();                    // 格内 GridBagLayout：方块 + 中文名
+                        cell.getComponent(0).doLayout();    // 方块内 GridBagLayout：30px 图标定位
+                    }
+
+                    // 竖向换行：每行恰好 10 枚——同 y 为同行，每逢 10 枚 y 跳增（60 枚 = 6 行）
+                    int rowCount = 0;
+                    for (int i = 0; i < iconGrid.getComponentCount(); i++) {
+                        Component cell = iconGrid.getComponent(i);
+                        if (i % ICON_GRID_COLS == 0) {
+                            rowCount++;
+                            if (i > 0) {
+                                Component prevRowHead = iconGrid.getComponent(i - ICON_GRID_COLS);
+                                assert cell.getY() > prevRowHead.getY()
+                                        : "第 " + i + " 枚应换行（y 须大于上一行首枚）";
+                            }
+                        } else {
+                            assert cell.getY() == iconGrid.getComponent(i - 1).getY()
+                                    : "第 " + i + " 枚应与前一枚同行（不满 10 不换行）";
+                        }
+                    }
+                    assert rowCount == 6 : "60 枚 ÷ 每行 10 枚应得 6 行, got " + rowCount;
+
+                    // 无横向溢出：网格 preferred 宽 ≤ 视口宽（标准容器），网格宽 = 容器宽，全部格落在网格内
+                    assert iconGrid.getPreferredSize().width <= stdW
+                            : "网格 preferred 宽应 ≤ 视口宽（消灭横向滚动条）, got "
+                              + iconGrid.getPreferredSize().width + " vs " + stdW;
+                    assert iconGrid.getWidth() == stdW
+                            : "网格宽应随容器宽（格宽均分）, got " + iconGrid.getWidth() + " vs " + stdW;
+                    for (int i = 0; i < iconGrid.getComponentCount(); i++) {
+                        Component cell = iconGrid.getComponent(i);
+                        assert cell.getX() >= 0 && cell.getX() + cell.getWidth() <= iconGrid.getWidth()
+                                : "第 " + i + " 格横向溢出网格: x=" + cell.getX()
+                                  + " right=" + (cell.getX() + cell.getWidth())
+                                  + " gridW=" + iconGrid.getWidth();
+                    }
+
+                    // 离屏绘制一遍：每格「2 子组件、图标 30px 四向等距居中、中文名正确、墨迹落在方块内」
+                    BufferedImage gridImg = new BufferedImage(stdW, iconGrid.getHeight(), BufferedImage.TYPE_INT_ARGB);
                     Graphics2D ggi = gridImg.createGraphics();
                     try { iconGrid.paint(ggi); } finally { ggi.dispose(); }
-                    Color tileBg = ThemeManager.getCurrent().getFillLight();
+                    Color tileBg = thm.getFillLight();
                     for (int i = 0; i < iconGrid.getComponentCount(); i++) {
                         IconGridCell cell = (IconGridCell) iconGrid.getComponent(i);
                         assert cell.getComponentCount() == 2 : "每格应含「方块 + 中文名」两个子组件: #" + i;
@@ -1844,8 +1967,21 @@ public class ComponentShowcase {
                         String expect = iconNameZh(cell.type);
                         assert expect != null && !expect.isEmpty() && expect.equals(nameLbl.getText())
                                 : "第 " + i + " 格中文名应为「" + expect + "」, got「" + nameLbl.getText() + "」";
+                        // 图标居中：方块内唯一子组件（30px 图标）四向留白对称（±2px，布局舍入容差）
+                        JComponent tileComp = (JComponent) cell.getComponent(0);
+                        assert tileComp.getComponentCount() == 1 : "方块内应仅含图标一个子组件: #" + i;
+                        Component iconComp = tileComp.getComponent(0);
+                        assert iconComp.getWidth() == ICON_SIZE && iconComp.getHeight() == ICON_SIZE
+                                : "图标绘制尺寸应保持 " + ICON_SIZE + "px, got "
+                                  + iconComp.getWidth() + "x" + iconComp.getHeight() + " #" + i;
+                        int padL = iconComp.getX();
+                        int padR = tileComp.getWidth() - iconComp.getX() - iconComp.getWidth();
+                        int padT = iconComp.getY();
+                        int padB = tileComp.getHeight() - iconComp.getY() - iconComp.getHeight();
+                        assert Math.abs(padL - padR) <= 2 && Math.abs(padT - padB) <= 2
+                                : "第 " + i + " 格（" + expect + "）图标应水平+垂直居中（等距留白 ±2px）"
+                                  + ": L" + padL + " R" + padR + " T" + padT + " B" + padB;
                         // 图标墨迹：方块内部（避开 1px 描边与外部透明区）应检出与 fillLight 色差 > 24 的像素
-                        Component tileComp = cell.getComponent(0);
                         Rectangle tb = tileComp.getBounds();
                         tb.translate(cell.getX(), cell.getY());
                         int ink = 0;
@@ -1871,6 +2007,32 @@ public class ComponentShowcase {
                                 : "抽样格 " + iconSampleIdx[si] + " 中文名应为「" + iconSampleZh[si]
                                   + "」, got「" + nameLbl.getText() + "」";
                     }
+
+                    // 横向滚动仅降级：容器窄于「方块可容下限」时网格宽守住下限（此时才出现横向滚动条）；
+                    // 600px 标准窄容器验证：格仍全部落在网格内，网格不越出容器
+                    int narrowW = 600;
+                    iconGrid.setSize(narrowW, 4000);
+                    iconGrid.doLayout();
+                    int minGridW = ICON_GRID_COLS * ICON_TILE + (ICON_GRID_COLS - 1) * thm.getSpaceSm();
+                    assert iconGrid.getPreferredSize().width == minGridW
+                            : "过窄容器(" + narrowW + "px)网格 preferred 宽应守住方块可容下限 "
+                              + minGridW + "（降级出横向滚动）, got " + iconGrid.getPreferredSize().width;
+                    for (int i = 0; i < iconGrid.getComponentCount(); i++) {
+                        Component cell = iconGrid.getComponent(i);
+                        assert cell.getX() >= 0 && cell.getX() + cell.getWidth() <= narrowW
+                                : "窄容器下第 " + i + " 格仍不得溢出网格: right="
+                                  + (cell.getX() + cell.getWidth()) + " vs " + narrowW;
+                    }
+
+                    // 纵向滚动包裹：JScrollPane 可视 3 行（余下纵向滚动），区块 pref 宽 ≤ 页面内容宽
+                    JComponent iconGridScroll = buildIconGrid();
+                    assert iconGridScroll instanceof JScrollPane : "图标网格应以 JScrollPane 包裹（纵向滚动）";
+                    JScrollPane iconScroll = (JScrollPane) iconGridScroll;
+                    assert iconScroll.getPreferredSize().width <= stdW - 32
+                            : "网格区块 preferred 宽应 ≤ 页面内容宽（外层页面不出现横向滚动条）, got "
+                              + iconScroll.getPreferredSize().width;
+                    assert iconScroll.getPreferredSize().height < iconGrid.getPreferredSize().height
+                            : "可视高度应小于网格总高（纵向滚动生效）";
 
                     // ---- ⑤ 菜单（收起态）：AstMenu 竖向收起高度 = (1 概览 + 分类父项) × 40 ----
                     rebuildMenu();
