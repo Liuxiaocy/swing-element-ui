@@ -72,8 +72,6 @@ public class AstLoading extends AstAbstractComponent {
 
     /** 默认遮罩底色（FULLSCREEN 模式）：半透明浅灰。 */
     private static final Color MASK_FULLSCREEN = new Color(0xE9, 0xEB, 0xEF, 0xA0);
-    /** 默认遮罩底色（WRAP 模式）：纯白。 */
-    private static final Color MASK_WRAP = Color.WHITE;
     /** 默认指示器外径（px），半径 28 + 线长 12 → 外径 68，与 Element UI 环形进度一致。 */
     public static final int DEFAULT_SPINNER_SIZE = 68;
 
@@ -203,11 +201,14 @@ public class AstLoading extends AstAbstractComponent {
 
     /**
      * 返回实际生效的遮罩底色（未自定义时为模式默认色）。
+     * <p>WRAP 默认 = 主题 fillBlank（light #FFFFFF 与旧白一致；dark 下不再白罩刺眼）；
+     * FULLSCREEN 默认 = 半透明浅灰（历史值，dark 下亮罩属遗留设计，另行治理）。</p>
      *
      * @return 当前遮罩颜色
      */
     public Color getBgColor() {
-        return bgColor != null ? bgColor : (mode == Mode.FULLSCREEN ? MASK_FULLSCREEN : MASK_WRAP);
+        return bgColor != null ? bgColor
+                : (mode == Mode.FULLSCREEN ? MASK_FULLSCREEN : theme().getFillBlank());
     }
 
     /**
@@ -436,7 +437,9 @@ public class AstLoading extends AstAbstractComponent {
         // Fullscreen mode: draw subtle rounded card
         if (mode == Mode.FULLSCREEN) {
             int aCard = Math.round(0xFF * overlay);
-            g2.setColor(new Color(0xFF, 0xFF, 0xFF, aCard));
+            // 全屏模式卡片底 = 主题 fillBlank（light #FFFFFF 零变化；dark 下不再白卡）
+            Color fbCard = theme().getFillBlank();
+            g2.setColor(new Color(fbCard.getRed(), fbCard.getGreen(), fbCard.getBlue(), aCard));
             int radius = theme().getRadiusBase();
             RoundRectangle2D card = new RoundRectangle2D.Float(cardX, cardY, cardW, cardH, radius * 2, radius * 2);
             g2.fill(card);
@@ -444,7 +447,7 @@ public class AstLoading extends AstAbstractComponent {
             g2.setColor(new Color(borderBase.getRed(), borderBase.getGreen(), borderBase.getBlue(), Math.round(0xFF * overlay)));
             g2.setStroke(new BasicStroke(1f));
             g2.draw(card);
-            assertContrast(theme().getTextRegular(), Color.WHITE, "AstLoading fullscreen card text on white bg");
+            assertContrast(theme().getTextRegular(), fbCard, "AstLoading fullscreen card text on fillBlank");
         }
 
         // Spinner: 12-segment rotating arcs (Element UI ring indicator)
@@ -648,7 +651,8 @@ public class AstLoading extends AstAbstractComponent {
                 assert wrap.getMinimumSize() != null;
 
                 // --- F3: setBgColor（绘制级）---
-                assert wrap.getBgColor().equals(Color.WHITE) : "WRAP default mask is white, got " + wrap.getBgColor();
+                assert wrap.getBgColor().equals(theme().getFillBlank())
+                        : "WRAP default mask should be theme fillBlank, got " + wrap.getBgColor();
                 java.awt.image.BufferedImage plain = renderOverlay(wrap, 320, 240);
                 int plainPx = plain.getRGB(6, 6);
                 assert ((plainPx >>> 16) & 0xFF) > 240 && ((plainPx >>> 8) & 0xFF) > 240 && (plainPx & 0xFF) > 240
@@ -659,7 +663,7 @@ public class AstLoading extends AstAbstractComponent {
                 assert ((redPx >>> 16) & 0xFF) > 240 && ((redPx >>> 8) & 0xFF) < 20 && (redPx & 0xFF) < 20
                     : "custom bg color must paint red mask at (6,6), got " + Integer.toHexString(redPx);
                 wrap.setBgColor(null);
-                assert wrap.getBgColor().equals(Color.WHITE) : "setBgColor(null) restores mode default";
+                assert wrap.getBgColor().equals(theme().getFillBlank()) : "setBgColor(null) restores mode default";
                 boolean threwSize = false;
                 try { wrap.setSpinnerSize(8); } catch (IllegalArgumentException iae) { threwSize = true; }
                 assert threwSize : "spinner size < 16 must throw";
@@ -742,6 +746,36 @@ public class AstLoading extends AstAbstractComponent {
             org.swelement.core.theme.ThemeManager.setCurrent(savedLoadingTheme);
         }
         assert savedLoadingTheme.equals(theme().getName()) : "AstLoading 自检应恢复原主题现场";
+
+        // ---- dark 白底回归：WRAP 遮罩默认底 token 化后，深色主题下遮罩应为 fillBlank ----
+        // （WRAP 默认遮罩曾硬编码纯白，dark 下白罩刺眼；离屏采样验证 → finally 恢复主题）
+        String savedLoadDarkTheme = theme().getName();
+        final Throwable[] loadDarkErr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                    org.swelement.core.theme.ThemeManager.setCurrent(dark);
+                    Color dfb = theme().getFillBlank();
+                    AstLoading dwrap = new AstLoading(Mode.WRAP, new JLabel("test"));
+                    dwrap.showLoading(null);
+                    java.awt.image.BufferedImage dimg = renderOverlay(dwrap, 320, 240); // 内部置 fade=1f
+                    int dpx = dimg.getRGB(6, 6);
+                    int dSample = Math.abs(((dpx >> 16) & 0xFF) - dfb.getRed())
+                            + Math.abs(((dpx >> 8) & 0xFF) - dfb.getGreen())
+                            + Math.abs((dpx & 0xFF) - dfb.getBlue());
+                    assert dSample <= 6 : dark + " WRAP 遮罩默认底应为 fillBlank, px=" + dpx;
+                    dwrap.hideLoading();
+                    dwrap.anim.get("fade").stop();
+                }
+            } catch (Throwable t) { loadDarkErr[0] = t; }
+        }}); } catch (Throwable t) { loadDarkErr[0] = t; }
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            if (!savedLoadDarkTheme.equals(org.swelement.core.theme.ThemeManager.getCurrent().getName())) {
+                org.swelement.core.theme.ThemeManager.setCurrent(savedLoadDarkTheme);
+            }
+        }}); } catch (Throwable ignore) { }
+        if (loadDarkErr[0] != null) throw new RuntimeException(loadDarkErr[0]);
+        assert savedLoadDarkTheme.equals(theme().getName()) : "AstLoading dark 分支后主题现场应恢复";
 
         System.out.println("AstLoading self-check OK");
     }

@@ -163,29 +163,29 @@ public class AstDivider extends AstDisplayComponent {
                 String clipped = clipText(g2, text, w - 32);
                 int tw = fm.stringWidth(clipped);
                 int ty = (h - fm.getHeight()) / 2 + fm.getAscent();
-                // 文字背景填充（白色，避免线条穿过文字）
-                g2.setColor(getBackground() == null ? Color.WHITE : getBackground());
-                // 若背景未知，用 Component 不透明色；此处用白色（Divider 通常用于白底）
-                g2.setColor(Color.WHITE);
+                // 文字挖底：显式背景优先，否则主题 fillBlank（light #FFFFFF 零变化；
+                // dark 下不再白底挖空），避免线条穿过文字
+                Color knockout = getBackground() != null ? getBackground() : theme().getFillBlank();
+                g2.setColor(knockout);
                 int padX = 20;
                 int textX;
                 if (align == ALIGN_LEFT) {
                     textX = padX;
-                    g2.setColor(Color.WHITE); g2.fillRect(textX - 4, 0, tw + 8, h);
+                    g2.setColor(knockout); g2.fillRect(textX - 4, 0, tw + 8, h);
                     g2.setColor(lineColor); drawLine(g2, textX + tw + 4, h / 2, w, h / 2);
                 } else if (align == ALIGN_RIGHT) {
                     textX = w - padX - tw;
-                    g2.setColor(Color.WHITE); g2.fillRect(textX - 4, 0, tw + 8, h);
+                    g2.setColor(knockout); g2.fillRect(textX - 4, 0, tw + 8, h);
                     g2.setColor(lineColor); drawLine(g2, 0, h / 2, textX - 4, h / 2);
                 } else {
                     textX = (w - tw) / 2;
-                    g2.setColor(Color.WHITE); g2.fillRect(textX - 4, 0, tw + 8, h);
+                    g2.setColor(knockout); g2.fillRect(textX - 4, 0, tw + 8, h);
                     g2.setColor(lineColor);
                     drawLine(g2, 0, h / 2, textX - 4, h / 2);
                     drawLine(g2, textX + tw + 4, h / 2, w, h / 2);
                 }
                 // 文字
-                assertContrast(textColor, Color.WHITE, "AstDivider text");
+                assertContrast(textColor, knockout, "AstDivider text");
                 g2.setColor(textColor);
                 g2.drawString(clipped, textX, ty);
             }
@@ -271,6 +271,44 @@ public class AstDivider extends AstDisplayComponent {
             v0.setDashed(true); paintTo(v0, 1, 200);
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
+
+        // ---- dark 白底回归：文字挖底 token 化后，深色主题下挖底应为 fillBlank ----
+        // （挖底曾硬编码 Color.WHITE，dark 下白底挖空带；离屏绘制统计 fillBlank 像素验证 → finally 恢复主题）
+        String savedDivTheme = theme().getName();
+        final Throwable[] divDarkErr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                    org.swelement.core.theme.ThemeManager.setCurrent(dark);
+                    Color dfb = theme().getFillBlank();
+                    AstDivider dh = new AstDivider(HORIZONTAL, "标题文字", ALIGN_CENTER);
+                    dh.setBounds(0, 0, 200, 24);
+                    java.awt.image.BufferedImage dimg = new java.awt.image.BufferedImage(
+                            200, 24, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D dgg = dimg.createGraphics();
+                    try { dh.paint(dgg); } finally { dgg.dispose(); }
+                    // 挖底带（约 (tw+8)*24）应大面积为 fillBlank（画在白画布上可精确区分）
+                    int fbCount = 0;
+                    for (int y = 0; y < dimg.getHeight(); y++)
+                        for (int x = 0; x < dimg.getWidth(); x++) {
+                            int p = dimg.getRGB(x, y);
+                            int dS = Math.abs(((p >> 16) & 0xFF) - dfb.getRed())
+                                    + Math.abs(((p >> 8) & 0xFF) - dfb.getGreen())
+                                    + Math.abs((p & 0xFF) - dfb.getBlue());
+                            if (((p >>> 24) & 0xFF) > 200 && dS <= 6) fbCount++;
+                        }
+                    assert fbCount > 300 : dark + " 文字挖底应为 fillBlank, fbCount=" + fbCount;
+                }
+            } catch (Throwable t) { divDarkErr[0] = t; }
+        }}); } catch (Throwable t) { divDarkErr[0] = t; }
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            if (!savedDivTheme.equals(org.swelement.core.theme.ThemeManager.getCurrent().getName())) {
+                org.swelement.core.theme.ThemeManager.setCurrent(savedDivTheme);
+            }
+        }}); } catch (Throwable ignore) { }
+        if (divDarkErr[0] != null) throw new RuntimeException(divDarkErr[0]);
+        assert savedDivTheme.equals(theme().getName()) : "Divider dark 分支后主题现场应恢复";
+
         System.out.println("AstDivider self-check OK");
     }
 

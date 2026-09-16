@@ -287,12 +287,13 @@ public class AstDrawer {
             AstDisplayComponent titleBar = new AstDisplayComponent() {
                 @Override protected void paintComponent(Graphics g) {
                     Graphics2D g2 = createGraphics(g);
-                    g2.setColor(Color.WHITE);
+                    // 标题栏底 = 主题 fillBlank（light #FFFFFF 零变化；dark 下不再白底浅字）
+                    g2.setColor(theme().getFillBlank());
                     g2.fillRect(0, 0, getWidth(), getHeight()-1);
                     g2.setColor(theme().getBorderBase());
                     g2.drawLine(0, getHeight()-1, getWidth(), getHeight()-1);
                     g2.setColor(theme().getTextPrimary());
-                    assertContrast(theme().getTextPrimary(), Color.WHITE, "AstDrawer title");
+                    assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstDrawer title");
                     g2.setFont(theme().getFontLarge().deriveFont(Font.BOLD));
                     FontMetrics fm = g2.getFontMetrics();
                     int baseY = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
@@ -375,12 +376,13 @@ public class AstDrawer {
         @Override public Dimension getMinimumSize() { return new Dimension(240, 120); }
         @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
-        /** 绘制抽屉卡片背景（白色圆角矩形）和边框，透明度随动画进度变化。 */
+        /** 绘制抽屉卡片背景（fillBlank 圆角矩形，light #FFFFFF 零变化；dark 下不再白底浅字）和边框，透明度随动画进度变化。 */
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
             float progress = this.progress;
             int a = Math.min(255, Math.max(0, Math.round(255f * progress)));
-            Color bg = new Color(0xFF, 0xFF, 0xFF, a);
+            Color fb = theme().getFillBlank();
+            Color bg = new Color(fb.getRed(), fb.getGreen(), fb.getBlue(), a);
             // 仅在朝向屏幕外的一侧画圆角；朝向屏幕内的一侧直角
             int r = theme().getRadiusBase() * 2;
             // 简化处理：左右方向时左侧/右侧 2 个圆角，上下方向时顶/底 2 个圆角
@@ -543,6 +545,43 @@ public class AstDrawer {
         try { card.paint(gg); } finally { gg.dispose(); }
         int px = img.getRGB(10, 10); int a = (px >>> 24) & 0xFF;
         assert a > 120 : "DrawerPanel 绘制不透明 alpha=" + a;
+
+        // ---- dark 白底回归：卡片底 token 化后，深色主题下抽屉卡片底应为 fillBlank ----
+        // （抽屉卡片/标题栏底曾硬编码白色，dark 下白底浅字；离屏采样验证 → finally 恢复主题）
+        String savedDrTheme = org.swelement.core.theme.ThemeManager.getCurrent().getName();
+        final Throwable[] drDarkErr = {null};
+        try { javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                    org.swelement.core.theme.ThemeManager.setCurrent(dark);
+                    Color dfb = org.swelement.core.theme.ThemeManager.getCurrent().getFillBlank();
+                    DrawerPanel dcard = new DrawerPanel(Direction.RIGHT, "标题", new JLabel("body"),
+                            360, new Dimension(800, 600), null, null);
+                    dcard.placeIn(new Dimension(800, 600));
+                    dcard.progress = 1f;
+                    dcard.setSize(dcard.placedW, dcard.placedH);
+                    dcard.setLocation(dcard.placedX, dcard.placedY);
+                    java.awt.image.BufferedImage dimg = new java.awt.image.BufferedImage(
+                            Math.max(1, dcard.placedW), Math.max(1, dcard.placedH),
+                            java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D dgg = dimg.createGraphics();
+                    try { dcard.paint(dgg); } finally { dgg.dispose(); }
+                    // 标题栏左缘底色区（标题文字自 x=24 起）采样 == fillBlank
+                    int dpx = dimg.getRGB(10, 10);
+                    int dSample = Math.abs(((dpx >> 16) & 0xFF) - dfb.getRed())
+                            + Math.abs(((dpx >> 8) & 0xFF) - dfb.getGreen())
+                            + Math.abs((dpx & 0xFF) - dfb.getBlue());
+                    assert dSample <= 6 : dark + " 抽屉卡片底应为 fillBlank, px=" + dpx;
+                }
+            } catch (Throwable t) { drDarkErr[0] = t; }
+        }}); } catch (Throwable t) { drDarkErr[0] = t; }
+        if (!savedDrTheme.equals(org.swelement.core.theme.ThemeManager.getCurrent().getName())) {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedDrTheme);
+        }
+        if (drDarkErr[0] != null) throw new RuntimeException(drDarkErr[0]);
+        assert savedDrTheme.equals(org.swelement.core.theme.ThemeManager.getCurrent().getName())
+                : "Drawer dark 分支后主题现场应恢复";
+
         System.out.println("AstDrawer self-check OK");
     }
     public static void main(String[] args) { selfCheck(); }

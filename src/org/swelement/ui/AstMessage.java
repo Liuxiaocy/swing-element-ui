@@ -306,12 +306,14 @@ public class AstMessage {
 
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
-            // Toast card: white bg with 8px corner; light 1px BORDER_BASE; left accent stripe of type color 4px wide
+            // Toast card: fillBlank bg with 8px corner（light #FFFFFF 零变化；dark 下不再白卡）;
+            // light 1px BORDER_BASE; left accent stripe of type color 4px wide
             int a = Math.min(255, Math.max(0, Math.round(255 * anim.getProgress("in"))));
-            Color bg = new Color(0xFF, 0xFF, 0xFF, a);
+            Color fb = theme().getFillBlank();
+            Color bg = new Color(fb.getRed(), fb.getGreen(), fb.getBlue(), a);
             Color borderBase = theme().getBorderBase();
             Color border = new Color(borderBase.getRed(), borderBase.getGreen(), borderBase.getBlue(), a);
-            assertContrast(theme().getTextPrimary(), Color.WHITE, "AstMessage toast text");
+            assertContrast(theme().getTextPrimary(), fb, "AstMessage toast text");
             int r = theme().getRadiusBase();
             RoundRectangle2D rect = new RoundRectangle2D.Float(0.5f, 0.5f, getWidth()-1.5f, getHeight()-1.5f, r, r);
             g2.setColor(bg); g2.fill(rect);
@@ -567,6 +569,39 @@ public class AstMessage {
         if (rerr[0] != null) throw new RuntimeException(rerr[0]);
         setMaxVisible(4);   // 恢复默认
         disposeAllForTest();
+
+        // ---- dark 白底回归：toast 卡底 token 化后，深色主题下卡底像素应为 fillBlank ----
+        // （toast 卡底曾硬编码白色，dark 下白底浅字；离屏采样验证 → finally 恢复主题）
+        String savedMsgTheme = org.swelement.core.theme.ThemeManager.getCurrent().getName();
+        final Throwable[] msgDarkErr = {null};
+        try { javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                    org.swelement.core.theme.ThemeManager.setCurrent(dark);
+                    Color dfb = org.swelement.core.theme.ThemeManager.getCurrent().getFillBlank();
+                    ToastCard dc = new ToastCard(MessageType.INFO, "dark 回归");
+                    dc.setSize(dc.getPreferredSize());
+                    dc.setInProgress(1f);
+                    java.awt.image.BufferedImage dimg = new java.awt.image.BufferedImage(
+                            dc.getWidth(), dc.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D dgg = dimg.createGraphics();
+                    try { dc.paint(dgg); } finally { dgg.dispose(); }
+                    // 右侧文字留白区（避开图标/强调条/正文）：x = 宽-16, y = 高/2
+                    int dpx = dimg.getRGB(dc.getWidth() - 16, dc.getHeight() / 2);
+                    int dSample = Math.abs(((dpx >> 16) & 0xFF) - dfb.getRed())
+                            + Math.abs(((dpx >> 8) & 0xFF) - dfb.getGreen())
+                            + Math.abs((dpx & 0xFF) - dfb.getBlue());
+                    assert dSample <= 6 : dark + " toast 卡底应为 fillBlank, px=" + dpx;
+                }
+            } catch (Throwable t) { msgDarkErr[0] = t; }
+        }}); } catch (Throwable t) { msgDarkErr[0] = t; }
+        if (!savedMsgTheme.equals(org.swelement.core.theme.ThemeManager.getCurrent().getName())) {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedMsgTheme);
+        }
+        if (msgDarkErr[0] != null) throw new RuntimeException(msgDarkErr[0]);
+        assert savedMsgTheme.equals(org.swelement.core.theme.ThemeManager.getCurrent().getName())
+                : "Message dark 分支后主题现场应恢复";
+
         System.out.println("AstMessage self-check OK");
     }
     public static void main(String[] args) { selfCheck(); }

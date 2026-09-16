@@ -324,12 +324,12 @@ public class AstPopover extends AstAbstractComponent {
         @Override public Dimension getMinimumSize() { return new Dimension(240, 96); }
         @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
-        /** 自定义绘制：白底圆角矩形 + BORDER_BASE 边框。 */
+        /** 自定义绘制：fillBlank 底圆角矩形（light #FFFFFF 零变化；dark 下不再白底）+ BORDER_BASE 边框。 */
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
             int r = theme().getRadiusBase() * 2;
             RoundRectangle2D rect = new RoundRectangle2D.Float(0.5f, 0.5f, getWidth()-1.5f, getHeight()-1.5f, r, r);
-            g2.setColor(Color.WHITE);
+            g2.setColor(theme().getFillBlank());
             g2.fill(rect);
             g2.setColor(theme().getBorderBase());
             g2.setStroke(new BasicStroke(1f));
@@ -355,15 +355,15 @@ public class AstPopover extends AstAbstractComponent {
             @Override public Dimension getMinimumSize() { return new Dimension(120, 36); }
             @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
-            /** 自定义绘制：白底 + 分隔线 + 粗体标题（支持省略号截断）。 */
+            /** 自定义绘制：fillBlank 底（light #FFFFFF 零变化；dark 下不再白底）+ 分隔线 + 粗体标题（支持省略号截断）。 */
             @Override protected void paintComponent(Graphics g) {
                 Graphics2D g2 = createGraphics(g);
-                g2.setColor(Color.WHITE);
+                g2.setColor(theme().getFillBlank());
                 g2.fillRect(0, 0, getWidth(), getHeight()-1);
                 g2.setColor(theme().getBorderBase());
                 g2.drawLine(0, getHeight()-1, getWidth(), getHeight()-1);
                 g2.setColor(theme().getTextPrimary());
-                assertContrast(theme().getTextPrimary(), Color.WHITE, "AstPopover title");
+                assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstPopover title");
                 g2.setFont(theme().getFontBase().deriveFont(Font.BOLD));
                 FontMetrics fm = g2.getFontMetrics();
                 int baseY = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
@@ -477,6 +477,41 @@ public class AstPopover extends AstAbstractComponent {
         try { card.paint(gg); } finally { gg.dispose(); }
         int px = img.getRGB(10, 10); int a = (px >>> 24) & 0xFF;
         assert a > 120 : "CardPanel 绘制不透明 alpha=" + a;
+
+        // ---- dark 白底回归：卡片底 token 化后，深色主题下卡片底像素应为 fillBlank ----
+        // （卡片/标题栏底曾硬编码 Color.WHITE，dark 下白底浅字；离屏采样验证 → finally 恢复主题）
+        String savedPopTheme = theme().getName();
+        final Throwable[] popDarkErr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                    org.swelement.core.theme.ThemeManager.setCurrent(dark);
+                    Color dfb = theme().getFillBlank();
+                    assertContrast(theme().getTextPrimary(), dfb, "AstPopover title (" + dark + ")");
+                    JLabel dbody = new JLabel("正文"); dbody.setForeground(theme().getTextRegular());
+                    CardPanel dcard = new CardPanel("标题", dbody);
+                    dcard.setSize(dcard.getPreferredSize());
+                    java.awt.image.BufferedImage dimg = new java.awt.image.BufferedImage(
+                            Math.max(1, dcard.getWidth()), Math.max(1, dcard.getHeight()),
+                            java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D dgg = dimg.createGraphics();
+                    try { dcard.paint(dgg); } finally { dgg.dispose(); }
+                    int dpx = dimg.getRGB(10, 10); // 标题栏左侧底色区（避开文字）
+                    int dSample = Math.abs(((dpx >> 16) & 0xFF) - dfb.getRed())
+                            + Math.abs(((dpx >> 8) & 0xFF) - dfb.getGreen())
+                            + Math.abs((dpx & 0xFF) - dfb.getBlue());
+                    assert dSample <= 6 : dark + " 卡片底应为 fillBlank, px=" + dpx;
+                }
+            } catch (Throwable t) { popDarkErr[0] = t; }
+        }}); } catch (Throwable t) { popDarkErr[0] = t; }
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            if (!savedPopTheme.equals(org.swelement.core.theme.ThemeManager.getCurrent().getName())) {
+                org.swelement.core.theme.ThemeManager.setCurrent(savedPopTheme);
+            }
+        }}); } catch (Throwable ignore) { }
+        if (popDarkErr[0] != null) throw new RuntimeException(popDarkErr[0]);
+        assert savedPopTheme.equals(theme().getName()) : "Popover dark 分支后主题现场应恢复";
+
         System.out.println("AstPopover self-check OK");
     }
     public static void main(String[] args) {

@@ -234,7 +234,8 @@ public class AstCollapse extends AstAbstractComponent {
             JPanel header = new JPanel(new BorderLayout()) {
                 @Override protected void paintComponent(Graphics g) {
                     Graphics2D g2 = createGraphics(g);
-                    g2.setColor(Color.WHITE);
+                    // 标题栏底 = 主题 fillBlank（light #FFFFFF 零变化；dark 下不再白底浅字）
+                    g2.setColor(theme().getFillBlank());
                     g2.fillRect(0, 0, getWidth(), getHeight());
                     // 底部分隔线（除展开状态顶部有内容外）
                     g2.setColor(theme().getBorderBase());
@@ -250,7 +251,7 @@ public class AstCollapse extends AstAbstractComponent {
             JLabel lbl = new JLabel(title);
             lbl.setFont(theme().getFontBase());
             lbl.setForeground(theme().getTextPrimary());
-            assertContrast(theme().getTextPrimary(), Color.WHITE, "AstCollapse header title");
+            assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstCollapse header title");
             lbl.setBorder(new EmptyBorder(0, 16, 0, 0));
             header.add(lbl, BorderLayout.CENTER);
             // 箭头图标面板（自绘）
@@ -438,7 +439,7 @@ public class AstCollapse extends AstAbstractComponent {
         assert lastCount[0] == 1 : "listener fired";
 
         // 对比度
-        assertContrast(theme().getTextPrimary(), Color.WHITE, "collapse header title on white");
+        assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "collapse header title on fillBlank");
 
         // ===== 回归（2026-09-11）：折叠项必须"真的收起"，且点击标题必须能切换 =====
         // 复现 Demo 的容器嵌套 JScrollPane > root(BoxLayout Y) > 分组(BoxLayout Y) > AstCollapse：
@@ -574,6 +575,55 @@ public class AstCollapse extends AstAbstractComponent {
             }
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
+
+        // ---- dark 白底回归：标题栏底 token 化后，深色主题下标题栏底像素应为 fillBlank ----
+        // （标题栏底曾硬编码 Color.WHITE，dark 下白底浅字；离屏绘制统计 → finally 恢复主题）
+        String savedColTheme = theme().getName();
+        final Throwable[] colDarkErr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                    org.swelement.core.theme.ThemeManager.setCurrent(dark);
+                    Color dfb = theme().getFillBlank();
+                    assertContrast(theme().getTextPrimary(), dfb, "AstCollapse header title (" + dark + ")");
+                    AstCollapse dcp = new AstCollapse(true);
+                    dcp.addItem("面板一", makeContent("内容一"));
+                    JFrame djf = new JFrame();
+                    djf.getContentPane().setLayout(new BorderLayout());
+                    djf.getContentPane().add(dcp, BorderLayout.NORTH);
+                    djf.pack();
+                    java.awt.image.BufferedImage dimg = new java.awt.image.BufferedImage(
+                            Math.max(1, dcp.getWidth()), Math.max(1, dcp.getHeight()),
+                            java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D dgg = dimg.createGraphics();
+                    try { dcp.paint(dgg); } finally { dgg.dispose(); }
+                    djf.dispose();
+                    // 标题栏左缘 0..8px 为留白：逐行采样应 == fillBlank。
+                    // 首行为容器顶边、末两行为标题栏 1px 分隔线（borderBase 边框墨，非白底回归对象）。
+                    int fbCount = 0, sampled = 0;
+                    for (int y = 1; y < Math.min(CollapseItem.HEADER_H - 2, dimg.getHeight()); y++) {
+                        for (int x = 0; x < 8 && x < dimg.getWidth(); x++) {
+                            int p = dimg.getRGB(x, y);
+                            sampled++;
+                            int dS = Math.abs(((p >> 16) & 0xFF) - dfb.getRed())
+                                    + Math.abs(((p >> 8) & 0xFF) - dfb.getGreen())
+                                    + Math.abs((p & 0xFF) - dfb.getBlue());
+                            if (dS <= 6) fbCount++;
+                        }
+                    }
+                    assert sampled > 0 && fbCount == sampled
+                            : dark + " 标题栏左缘应为 fillBlank, fbCount=" + fbCount + "/" + sampled;
+                }
+            } catch (Throwable t) { colDarkErr[0] = t; }
+        }}); } catch (Throwable t) { colDarkErr[0] = t; }
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            if (!savedColTheme.equals(org.swelement.core.theme.ThemeManager.getCurrent().getName())) {
+                org.swelement.core.theme.ThemeManager.setCurrent(savedColTheme);
+            }
+        }}); } catch (Throwable ignore) { }
+        if (colDarkErr[0] != null) throw new RuntimeException(colDarkErr[0]);
+        assert savedColTheme.equals(theme().getName()) : "Collapse dark 分支后主题现场应恢复";
+
         System.out.println("AstCollapse self-check OK");
     }
 

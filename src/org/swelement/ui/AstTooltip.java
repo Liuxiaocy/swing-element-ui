@@ -59,7 +59,8 @@ public class AstTooltip {
                     fg = Color.WHITE;
                     borderC = null;
                 } else {
-                    bg = Color.WHITE;
+                    // plain 气泡底 = 主题 fillBlank（light #FFFFFF 零变化；dark 下不再白底浅字）
+                    bg = theme().getFillBlank();
                     fg = theme().getTextPrimary();
                     borderC = theme().getBorderBase();
                 }
@@ -332,6 +333,32 @@ public class AstTooltip {
                 int lightPx = img.getRGB(10, Math.max(1, balloon.getHeight()/2));
                 int lightAlpha = (lightPx >>> 24) & 0xFF;
                 assert lightAlpha > 120 : "light balloon painted; alpha="+lightAlpha;
+
+                // --- dark 白底回归：plain 气泡底 token 化后，深色主题下气泡底应为 fillBlank ---
+                // （plain 气泡底曾硬编码 Color.WHITE，dark 下白底浅字；离屏采样验证 → finally 恢复主题）
+                String savedTipTheme = org.swelement.core.theme.ThemeManager.getCurrent().getName();
+                try {
+                    for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                        org.swelement.core.theme.ThemeManager.setCurrent(dark);
+                        Color dfb = org.swelement.core.theme.ThemeManager.getCurrent().getFillBlank();
+                        currentText = "plain 气泡 dark 回归"; currentEffect = Effect.LIGHT;
+                        balloon.setSize(balloon.getPreferredSize());
+                        java.awt.image.BufferedImage dimg = new java.awt.image.BufferedImage(
+                                Math.max(1, balloon.getWidth()), Math.max(1, balloon.getHeight()),
+                                java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                        Graphics2D dgg = dimg.createGraphics();
+                        try { balloon.paint(dgg); } finally { dgg.dispose(); }
+                        int dpx = dimg.getRGB(10, Math.max(1, balloon.getHeight()/2));
+                        int dSample = Math.abs(((dpx >> 16) & 0xFF) - dfb.getRed())
+                                + Math.abs(((dpx >> 8) & 0xFF) - dfb.getGreen())
+                                + Math.abs((dpx & 0xFF) - dfb.getBlue());
+                        assert dSample <= 6 : dark + " plain 气泡底应为 fillBlank, px=" + dpx;
+                    }
+                } finally {
+                    if (!savedTipTheme.equals(org.swelement.core.theme.ThemeManager.getCurrent().getName())) {
+                        org.swelement.core.theme.ThemeManager.setCurrent(savedTipTheme);
+                    }
+                }
 
                 // --- 回归（像素级）：文本上下留白 ≈ PAD_Y(6px)，不得与气泡边齐平 ---
                 currentText = "Ag"; currentEffect = Effect.DARK;

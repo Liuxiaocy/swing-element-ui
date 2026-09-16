@@ -397,7 +397,8 @@ public class AstCard extends AstDisplayComponent {
         float hover = anim.getProgress("hover");
         // WCAG 1.4.11 豁免：hover 描边/光晕环为瞬时悬停反馈，与指针位置冗余（指针在卡上即悬停），
         // 且卡片本体非键盘可操作控件（无焦点指示需求）；故不按非文字 3.0 派生。
-        Color bg = Color.WHITE;
+        // 卡片底 = 主题 fillBlank（light #FFFFFF 零变化；dark 下不再白底浅字）
+        Color bg = theme().getFillBlank();
         Color borderColor = bordered
                 ? lerp(theme().getBorderBase(), theme().getPrimary(), hover)
                 : new Color(0, 0, 0, 0);
@@ -671,6 +672,41 @@ public class AstCard extends AstDisplayComponent {
         JPanel sp = new JPanel();
         singleCard.setContent(sp);
         assert singleCard.getContentContainer() == sp : "单参 setContent 不应被包装";
+
+        // ---- dark 白底回归：卡片底 token 化后，深色主题下本体像素应为 fillBlank ----
+        // （卡片底曾硬编码 Color.WHITE，dark 下白底浅字不可见；参照 AstTree 修复模式：
+        //   setCurrent 深色主题 → 离屏绘制采样本体中心 == fillBlank + 对比度断言 → finally 恢复主题）
+        String savedCardTheme = theme().getName();
+        final Throwable[] cardDarkErr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                    org.swelement.core.theme.ThemeManager.setCurrent(dark);
+                    Color dfb = theme().getFillBlank();
+                    assertContrast(theme().getTextPrimary(), dfb, "AstCard.body (" + dark + ")");
+                    AstCard dc = new AstCard("暗色卡片");
+                    dc.setContent(new JPanel());
+                    dc.setBounds(0, 0, 300, 200);
+                    dc.doLayout();
+                    java.awt.image.BufferedImage dimg = new java.awt.image.BufferedImage(
+                            300, 200, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D dgg = dimg.createGraphics();
+                    try { dc.paintComponent(dgg); } finally { dgg.dispose(); }
+                    int px = dimg.getRGB(150, 100); // NEVER 本体中心
+                    int dSample = Math.abs(((px >> 16) & 0xFF) - dfb.getRed())
+                            + Math.abs(((px >> 8) & 0xFF) - dfb.getGreen())
+                            + Math.abs((px & 0xFF) - dfb.getBlue());
+                    assert dSample <= 6 : dark + " 卡片本体应为 fillBlank, px=" + px;
+                }
+            } catch (Throwable t) { cardDarkErr[0] = t; }
+        }}); } catch (Throwable t) { cardDarkErr[0] = t; }
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            if (!savedCardTheme.equals(org.swelement.core.theme.ThemeManager.getCurrent().getName())) {
+                org.swelement.core.theme.ThemeManager.setCurrent(savedCardTheme);
+            }
+        }}); } catch (Throwable ignore) { }
+        if (cardDarkErr[0] != null) throw new RuntimeException(cardDarkErr[0]);
+        assert savedCardTheme.equals(theme().getName()) : "Card dark 分支后主题现场应恢复";
 
         System.out.println("AstCard self-check OK");
     }
