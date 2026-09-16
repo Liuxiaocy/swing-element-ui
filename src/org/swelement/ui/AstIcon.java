@@ -29,7 +29,7 @@ import java.awt.geom.*;
  * FULL_SCREEN, COPY, SHARE, PRINT, CIRCLE_CHECK, CIRCLE_CLOSE, CIRCLE_WARNING,
  * CIRCLE_INFO, QUESTION, LOADING, CARET_UP/DOWN/LEFT/RIGHT,
  * CHEVRON_UP/DOWN/LEFT/RIGHT, DOUBLE_CHEVRON_LEFT/RIGHT, DELETE_FILLED。
- * SF Symbols 风格线条语言：笔画宽统一 max(1.2, s×0.075) 随 size 缩放，
+ * SF Symbols 风格线条语言：笔画宽统一 max(1.0, s×0.0625) 随 size 缩放，
  * 圆头线帽（CAP_ROUND）+ 圆角连接（JOIN_ROUND），直角/尖角转折用 arc/quad 曲线圆角化；
  * LOADING 可配合 spin 相位旋转。
  */
@@ -534,7 +534,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     // ============ 原有 20 图标 ============
 
     /**
-     * SF Symbols 风格统一笔画宽度：随图标尺寸 s 缩放（s×0.075），下限 1.2px。
+     * SF Symbols 风格统一笔画宽度：随图标尺寸 s 缩放（s×0.0625），下限 1.0px。
      *
      * @param s 图标边长
      * @return 笔画宽度（px）
@@ -1196,18 +1196,17 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         stroke(g2, s);
         Path2D p = new Path2D.Float();
         // 两道 V 顶点相距 0.27s，臂展 0.15s，整体居中（0.29s..0.71s）
-        float t1, t2;
-        if (dir == 2) { t1 = s * 0.29f; t2 = s * 0.56f; }
-        else          { t1 = s * 0.71f; t2 = s * 0.44f; }
-        float arm = s * 0.15f;
+        float t1, t2, armSign;
+        if (dir == 2) { t1 = s * 0.29f; t2 = s * 0.56f; armSign = s * 0.15f; }   // 左向：臂向右展开
+        else          { t1 = s * 0.71f; t2 = s * 0.44f; armSign = -s * 0.15f; }  // 右向：臂向左展开（镜像）
         // 第一道（指向侧）
-        p.moveTo(t1 + arm, s * 0.22f);
+        p.moveTo(t1 + armSign, s * 0.22f);
         p.lineTo(t1, s * 0.5f);
-        p.lineTo(t1 + arm, s * 0.78f);
+        p.lineTo(t1 + armSign, s * 0.78f);
         // 第二道（跟随侧）
-        p.moveTo(t2 + arm, s * 0.22f);
+        p.moveTo(t2 + armSign, s * 0.22f);
         p.lineTo(t2, s * 0.5f);
-        p.lineTo(t2 + arm, s * 0.78f);
+        p.lineTo(t2 + armSign, s * 0.78f);
         g2.draw(p);
     }
 
@@ -1410,6 +1409,45 @@ public class AstIcon extends AstDisplayComponent implements Icon {
             throw new RuntimeException(t);
         }
 
+        // SF 风格守护 3：方向类图标（CHEVRON / DOUBLE_CHEVRON）LEFT↔RIGHT 成对镜像对称 ——
+        // RIGHT 墨迹 bbox 绕自身中心水平镜像后与 LEFT 的像素重合率 ≥95%
+        //（防朝向回归：臂展开方向写反、整体偏心等），并断言墨迹 bbox 水平居中。
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() {
+                public void run() {
+                    Type[][] pairs = {{Type.CHEVRON_LEFT, Type.CHEVRON_RIGHT},
+                                      {Type.DOUBLE_CHEVRON_LEFT, Type.DOUBLE_CHEVRON_RIGHT}};
+                    int sz = 32;
+                    for (Type[] pair : pairs) {
+                        boolean[][] lm = renderInkMask(pair[0], sz);
+                        boolean[][] rm = renderInkMask(pair[1], sz);
+                        int lc = 0, rc = 0, lx0 = sz, lx1 = -1, rx0 = sz, rx1 = -1;
+                        for (int x = 0; x < sz; x++)
+                            for (int y = 0; y < sz; y++) {
+                                if (lm[x][y]) { lc++; lx0 = Math.min(lx0, x); lx1 = Math.max(lx1, x); }
+                                if (rm[x][y]) { rc++; rx0 = Math.min(rx0, x); rx1 = Math.max(rx1, x); }
+                            }
+                        assert lc > 0 && rc > 0 : pair[0] + "/" + pair[1] + " must paint ink pixels";
+                        // bbox 水平居中：中心偏离画布中线 ≤1.5px
+                        assert Math.abs((lx0 + lx1) / 2.0 - (sz - 1) / 2.0) <= 1.5
+                            : pair[0] + " ink bbox not centered: [" + lx0 + ".." + lx1 + "]";
+                        assert Math.abs((rx0 + rx1) / 2.0 - (sz - 1) / 2.0) <= 1.5
+                            : pair[1] + " ink bbox not centered: [" + rx0 + ".." + rx1 + "]";
+                        // RIGHT 墨迹 bbox 水平镜像（x → rx0+rx1−x）后与 LEFT 像素重合率 ≥95%
+                        int hit = 0;
+                        for (int x = rx0; x <= rx1; x++)
+                            for (int y = 0; y < sz; y++)
+                                if (rm[x][y] && lm[rx0 + rx1 - x][y]) hit++;
+                        float ratio = hit / (float) Math.min(lc, rc);
+                        assert ratio >= 0.95f : pair[0] + "/" + pair[1] + " mirror overlap only "
+                            + Math.round(ratio * 1000f) / 10f + "% (< 95%)";
+                    }
+                }
+            });
+        } catch (Throwable t) {
+            throw new RuntimeException(t);
+        }
+
         // spin：启用后相位推进（LOADING 旋转）
         try {
             SwingUtilities.invokeAndWait(new Runnable() {
@@ -1445,6 +1483,34 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         }
 
         System.out.println("AstIcon self-check OK (" + TYPES.length + " icons)");
+    }
+
+    /**
+     * selfCheck 辅助：离屏渲染图标为墨迹掩码（白底 + 黑前景，亮度阈值 160）。
+     *
+     * @param t  图标类型
+     * @param sz 渲染边长（px）
+     * @return {@code mask[x][y]}，{@code true} 表示该像素为墨迹
+     */
+    private static boolean[][] renderInkMask(Type t, int sz) {
+        java.awt.image.BufferedImage img =
+            new java.awt.image.BufferedImage(sz, sz, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D gg = img.createGraphics();
+        gg.setColor(Color.WHITE);
+        gg.fillRect(0, 0, sz, sz);
+        try {
+            paintIcon(gg, t, Color.BLACK, sz, 0f);
+        } finally {
+            gg.dispose();
+        }
+        boolean[][] mask = new boolean[sz][sz];
+        for (int x = 0; x < sz; x++)
+            for (int y = 0; y < sz; y++) {
+                int p = img.getRGB(x, y);
+                int lum = (((p >> 16) & 0xFF) + ((p >> 8) & 0xFF) + (p & 0xFF)) / 3;
+                mask[x][y] = lum < 160;
+            }
+        return mask;
     }
 
     /**

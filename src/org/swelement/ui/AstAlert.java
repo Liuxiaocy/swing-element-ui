@@ -268,7 +268,6 @@ public class AstAlert extends AstContainerComponent {
             paintTypeIcon(g2, PAD + (TITLE_LINE_H - ICON_SIZE) / 2, a);
             g2.setFont(baseFont.deriveFont(Font.BOLD));
             FontMetrics tfm = g2.getFontMetrics();
-            g2.drawString(ICONS[type], 16, PAD + (TITLE_LINE_H - tfm.getHeight()) / 2f + tfm.getAscent());
             g2.drawString(truncate(tfm, title, availW), LEFT_PAD, PAD + (TITLE_LINE_H - tfm.getHeight()) / 2f + tfm.getAscent());
             g2.setFont(theme().getFontSmall());
             FontMetrics dfm = g2.getFontMetrics();
