@@ -1,0 +1,486 @@
+package org.swelement.ui;
+
+import org.swelement.chart.CategoryScale;
+import org.swelement.chart.ChartData;
+import org.swelement.chart.LinearScale;
+import org.swelement.chart.Series;
+
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.FontMetrics;
+import java.awt.Graphics2D;
+import java.awt.Point;
+import java.awt.Rectangle;
+import java.awt.geom.Path2D;
+import java.awt.image.BufferedImage;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 折线图（设计文档 §8.2）：直线（默认）/平滑（setSmooth，二次贝塞尔中点法）/
+ * 面积（setArea，系列色 15% alpha 平铺填充）三态可叠加；空缺值（null）断线不跨连；
+ * 值域取可见系列极值 ±8% padding（不强制 0 基线）；入场=自左向右 clip 揭示，
+ * 数据变更=tween 插值（基类通道）；hover 类目时显示各系列数据点标记。
+ */
+public class AstLineChart extends AstChart {
+
+    /** 线宽（px）：主题不管的图形量，spec §8.2 固定 2px。 */
+    private static final int LINE_W = 2;
+    /** 面积填充 alpha：系列色 15% 平铺（spec §8.2）。 */
+    private static final float AREA_ALPHA = 0.15f;
+    /** 值域两端留白比例：极值 ±8%（spec §8.2，不强制零基线）。 */
+    private static final double DOMAIN_PAD = 0.08;
+
+    /** 平滑曲线：二次贝塞尔中点法。 */
+    private boolean smooth;
+    /** 面积填充。 */
+    private boolean area;
+
+    public AstLineChart() { }
+
+    public AstLineChart(ChartData d) { setChartData(d); }
+
+    public void setSmooth(boolean b) {
+        smooth = b;
+        repaint();
+    }
+
+    public boolean isSmooth() { return smooth; }
+
+    public void setArea(boolean b) {
+        area = b;
+        repaint();
+    }
+
+    public boolean isArea() { return area; }
+
+    // ==================== 绘制 ====================
+
+    @Override
+    protected Point axisInsets(FontMetrics capFm) {
+        // 估算值轴最大刻度文字宽：末档刻度格式化宽度 + 间隙（与 AstBarChart 同口径）
+        double[] dm = domain();
+        double[] ticks = LinearScale.niceTicks(dm[0], dm[1], 5);
+        int left = 0;
+        if (ticks.length > 1) {
+            left = capFm.stringWidth(LinearScale.formatTick(ticks[ticks.length - 1], ticks[1] - ticks[0]))
+                    + theme().getSpaceXs();
+        }
+        return new Point(left, capFm.getHeight() + theme().getSpaceXs());
+    }
+
+    /** 值域：可见系列极值 ± 8% padding（不强制 0 基线，spec §8.2）。 */
+    private double[] domain() {
+        double dmin = Double.MAX_VALUE, dmax = -Double.MAX_VALUE;
+        ChartData d = getChartData();
+        if (d == null) return new double[]{0d, 1d};
+        for (double[] arr : paintSeries()) {
+            for (double v : arr) {
+                if (Double.isNaN(v)) continue;
+                dmin = Math.min(dmin, v);
+                dmax = Math.max(dmax, v);
+            }
+        }
+        if (dmin > dmax) return new double[]{0d, 1d}; // 无有效值
+        if (dmax - dmin < 1e-12) {
+            // 全部等值：上下各扩 10%+1，避免退化 domain（normalize 恒 0.5）
+            dmin -= Math.abs(dmin) * 0.1d + 1d;
+            dmax += Math.abs(dmax) * 0.1d + 1d;
+        }
+        double pad = (dmax - dmin) * DOMAIN_PAD;
+        return new double[]{dmin - pad, dmax + pad};
+    }
+
+    @Override
+    protected void paintPlot(Graphics2D g2, Rectangle plot, float enterP, float tweenP) {
+        ChartData d = getChartData();
+        if (d == null || d.getCategoryCount() < 2) return; // 折线至少需要 2 个类目
+        List<double[]> ps = paintSeries();
+        List<Series> series = visibleSeries();
+        if (ps.isEmpty()) return;
+        double[] dm = domain();
+        LinearScale vs = new LinearScale(dm[0], dm[1]);
+        CategoryScale cs = new CategoryScale(d.getCategoryCount());
+        paintYAxis(g2, plot, vs, LinearScale.niceTicks(dm[0], dm[1], 5));
+        paintXLabels(g2, plot, cs, d.getCategories());
+        float enter = Math.max(0f, Math.min(1f, enterP));
+        boolean clipEnter = enter < 1f;
+        if (clipEnter) {
+            // 入场=自左向右揭示（轴/网格不参与，已画完）
+            g2 = (Graphics2D) g2.create();
+            g2.clip(new Rectangle(plot.x, plot.y, (int) (plot.width * enter), plot.height));
+        }
+        for (int si = 0; si < ps.size(); si++) {
+            Series s = series.get(si);
+            Color color = effectiveColor(s);
+            Path2D path = buildPath(ps.get(si), cs, vs, plot);
+            if (path == null) continue;
+            if (area) {
+                // 面积=折线闭合到绘图区底边，系列色 15% alpha 平铺
+                Path2D fill = (Path2D) path.clone();
+                fill.lineTo(lastX(ps.get(si), cs, plot), plot.y + plot.height);
+                fill.lineTo(firstX(ps.get(si), cs, plot), plot.y + plot.height);
+                fill.closePath();
+                g2.setColor(withAlpha(color, AREA_ALPHA));
+                g2.fill(fill);
+            }
+            g2.setColor(color);
+            g2.setStroke(new BasicStroke(LINE_W, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g2.draw(path);
+            // hover 数据点标记（仅 hover 类目时显示；陈旧索引防御——基类 dataChanged
+            // 不重置 hoverCategory（T4 已知 minor，立案勿顺手修），数据变短后可能越界）
+            if (hoverCategory >= 0 && hoverCategory < cs.getCount()
+                    && hoverCategory < ps.get(si).length) {
+                double v = ps.get(si)[hoverCategory];
+                if (!Double.isNaN(v)) {
+                    int mx = firstXlike(ps.get(si), cs, plot, hoverCategory);
+                    int my = plotY(vs, plot, v);
+                    g2.setColor(theme().getFillBlank()); // 白边描圈，压线上仍可辨
+                    g2.fillOval(mx - 4, my - 4, 8, 8);
+                    g2.setColor(color);
+                    g2.fillOval(mx - 3, my - 3, 6, 6);
+                }
+            }
+        }
+        if (clipEnter) g2.dispose();
+    }
+
+    @Override
+    protected HoverInfo locateHover(int px, int py) {
+        ChartData d = getChartData();
+        if (d == null || d.getCategoryCount() < 2) return null;
+        Rectangle plot = lastPlotRect();
+        if (plot == null || !plot.contains(px, py)) return null;
+        CategoryScale cs = new CategoryScale(d.getCategoryCount());
+        int cat = -1;
+        double best = Double.MAX_VALUE;
+        for (int c = 0; c < d.getCategoryCount(); c++) {
+            double center = plot.x + cs.bandCenter(c) * plot.width;
+            double dist = Math.abs(px - center);
+            if (dist < best) { best = dist; cat = c; }
+        }
+        List<double[]> ps = paintSeries();
+        List<Series> series = visibleSeries();
+        double[] dm = domain();
+        LinearScale vs = new LinearScale(dm[0], dm[1]);
+        // 命中 12px 内最近数据点；hitSeries 记绝对系列索引（T5 评审统一语义：
+        // hoverSeries 为 getChartData().getSeries() 下标，存在隐藏系列时可见序会错位）
+        int hitSeries = -1;
+        double bestD = 12;
+        for (int si = 0; si < ps.size(); si++) {
+            if (cat >= ps.get(si).length) continue;
+            double v = ps.get(si)[cat];
+            if (Double.isNaN(v)) continue;
+            double dx = px - (plot.x + cs.bandCenter(cat) * plot.width);
+            double dy = py - plotY(vs, plot, v);
+            double dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist < bestD) {
+                bestD = dist;
+                hitSeries = d.getSeries().indexOf(series.get(si));
+            }
+        }
+        List<TipRow> rows = new ArrayList<TipRow>();
+        for (int si = 0; si < ps.size(); si++) {
+            double v = cat < ps.get(si).length ? ps.get(si)[cat] : Double.NaN;
+            if (Double.isNaN(v)) continue;
+            // tooltip 展示原始数据值：0.001 步长给至多 3 位小数并去尾零（与柱状图同口径）
+            rows.add(new TipRow(effectiveColor(series.get(si)), series.get(si).getName(),
+                    LinearScale.formatTick(v, 0.001d)));
+        }
+        if (rows.isEmpty()) return null;
+        return new HoverInfo(cat, hitSeries,
+                cat < d.getCategories().size() ? d.getCategories().get(cat) : "", rows);
+    }
+
+    // ==================== 私有辅助 ====================
+
+    /**
+     * 折线路径：空缺（NaN）抬笔分段；smooth 时段内以二次贝塞尔中点法平滑——
+     * 数据点为控制点、相邻点中点为锚（首段控制点=起点、末段直线收尾均为该法固有
+     * 形态；曲线过中点、不超调）。中点需向前看一点，故按段收集坐标后统一出路径。
+     * 返回 null = 无可画点。
+     * <p>实现注：任务简报片段「quadTo(ctrl=prev, mid) + quadTo(end=cur)」两段分别
+     * 退化为直线（控制点=起点 / 控制点=终点），几何与折线完全一致（实测像素级相同），
+     * smooth 开关形同虚设——本实现按标准中点法修正，selfCheck ② 的形状变化断言防回归。
+     */
+    private Path2D buildPath(double[] vals, CategoryScale cs, LinearScale vs, Rectangle plot) {
+        Path2D.Float path = new Path2D.Float();
+        boolean any = false;
+        int n = Math.min(vals.length, cs.getCount()); // 值多于类目时越界部分无处安放，跳过
+        double[] runX = new double[n + 1];
+        double[] runY = new double[n + 1];
+        int run = 0;
+        for (int i = 0; i <= n; i++) {
+            if (i < n && !Double.isNaN(vals[i])) {
+                runX[run] = plot.x + cs.bandCenter(i) * plot.width;
+                runY[run] = plotY(vs, plot, vals[i]);
+                run++;
+                continue;
+            }
+            if (run == 0) continue; // 段首或连续空缺
+            any = true;
+            path.moveTo(runX[0], runY[0]);
+            if (smooth && run > 2) {
+                for (int c = 0; c < run - 1; c++) {
+                    path.quadTo(runX[c], runY[c],
+                            (runX[c] + runX[c + 1]) / 2d, (runY[c] + runY[c + 1]) / 2d);
+                }
+                path.lineTo(runX[run - 1], runY[run - 1]); // 末段直线收尾（该法固有）
+            } else {
+                for (int j = 1; j < run; j++) path.lineTo(runX[j], runY[j]);
+            }
+            run = 0;
+        }
+        return any ? path : null;
+    }
+
+    /** 第 i 点像素 x 坐标（调用方保证 i 为已检查的合法类目）。 */
+    private int firstXlike(double[] vals, CategoryScale cs, Rectangle plot, int i) {
+        return (int) Math.round(plot.x + cs.bandCenter(i) * plot.width);
+    }
+
+    /** 首个非空缺点的像素 x（面积闭合左边；与 buildPath 抬笔语义一致跳过 NaN）。 */
+    private int firstX(double[] vals, CategoryScale cs, Rectangle plot) {
+        int n = Math.min(vals.length, cs.getCount());
+        for (int i = 0; i < n; i++) {
+            if (!Double.isNaN(vals[i])) return firstXlike(vals, cs, plot, i);
+        }
+        return plot.x;
+    }
+
+    /** 末个非空缺点的像素 x（面积闭合右边）。 */
+    private int lastX(double[] vals, CategoryScale cs, Rectangle plot) {
+        int n = Math.min(vals.length, cs.getCount());
+        for (int i = n - 1; i >= 0; i--) {
+            if (!Double.isNaN(vals[i])) return firstXlike(vals, cs, plot, i);
+        }
+        return plot.x;
+    }
+
+    /** withAlpha 私有副本（基类同名方法为 private 不可见）。 */
+    private static Color withAlpha(Color c, float a) {
+        return new Color(c.getRed(), c.getGreen(), c.getBlue(),
+                Math.round(Math.max(0f, Math.min(1f, a)) * 255f));
+    }
+
+    // ==================== 自检 ====================
+
+    @Override
+    protected void selfCheck() {
+        super.selfCheck(); // 基类行为全量复验
+
+        // 注：必须在禁用动画之后再 setChartData（T5 同款教训）——构造内 go(A_ENTER)
+        // 会真实起播（400ms 从 0 爬升），离屏渲染发生在数毫秒内、enter≈0，左侧 clip
+        // 把数据点裁掉，① 像素断言非确定性红。
+        boolean prev = org.swelement.core.Animator.isAnimationsEnabled();
+        try {
+            org.swelement.core.Animator.setAnimationsEnabled(false);
+            AstLineChart line = new AstLineChart(sample());
+            line.setSize(480, 320);
+
+            // ① 线经过数据点：点坐标附近应存在系列色像素（r=4 邻域，2px 线宽 + AA）
+            BufferedImage img = render(line);
+            Rectangle plot = line.lastPlotRect();
+            CategoryScale cs = new CategoryScale(3);
+            double[] dm = line.domainForTest();
+            org.swelement.chart.LinearScale vs =
+                    new org.swelement.chart.LinearScale(dm[0], dm[1]);
+            int px = (int) (plot.x + cs.bandCenter(1) * plot.width);
+            int py = line.plotYForTest(vs, plot, 200d); // 系列 A 第 2 点值 200
+            assert hasColorNear(img, px, py, colorOf(line, 0), 4)
+                    : "折线应经过 (二月, 200) 数据点";
+
+            // ② 平滑模式不抛异常、有系列色、且确实改变了折线形状（对照直线渲染，
+            // 防平滑开关静默失效时 countColor 仍被直线满足的空通过）
+            BufferedImage straight = render(line);
+            line.setSmooth(true);
+            img = render(line);
+            assert countColor(img, colorOf(line, 0)) > 0 : "平滑折线应有系列色";
+            assert countChangedNear(straight, img, px, py, 40) > 0 : "平滑应改变折线形状";
+            line.setSmooth(false);
+
+            // ③ 面积填充：绘图区内应出现带 alpha 的系列色染色像素（0.15 平铺）。
+            // 阈值取 plot 宽：线缘 AA 溢出进该 alpha 带实测 ~146px（area=off 亦 >0），
+            // 填充为数千级（480×320 实测 21514）——>0 会被线缘空通过（T5 ⑦ 同款教训）
+            line.setArea(true);
+            img = render(line);
+            assert countAreaTint(img, colorOf(line, 0), plot) > plot.width
+                    : "面积图应有染色像素, got " + countAreaTint(img, colorOf(line, 0), plot);
+            line.setArea(false);
+
+            // ④ 空缺断线：null 值处无线段（中间断开不抛异常）
+            ChartData dgap = new ChartData(java.util.Arrays.asList("一", "二", "三", "四"));
+            // 注：Series 变参构造为 double...，字面 null 无法经 varargs 传入，走 List 构造
+            Series sgap = new Series("G", java.util.Arrays.asList(10d, null, 30d, 20d));
+            dgap.addSeries(sgap);
+            AstLineChart lgap = new AstLineChart(dgap);
+            lgap.setSize(480, 320);
+            render(lgap); // 不抛异常即通过
+
+            // ⑤ hover 数据点标记：hover 前后该点邻域像素必须发生改变（标记含 fillBlank
+            // 外圈、落在折线之外——若标记未画，仅探系列色会被折线本身空满足），且点
+            // 附近仍应存在系列色（标记内圈）
+            img = render(line);
+            plot = line.lastPlotRect();
+            BufferedImage plain = img;
+            line.hoverCategory = 1;
+            img = render(line);
+            int px2 = (int) (plot.x + new CategoryScale(3).bandCenter(1) * plot.width);
+            int py2 = line.plotYForTest(vs, plot, 200d);
+            assert countChangedNear(plain, img, px2, py2, 7) >= 8 : "hover 点应有标记";
+            assert hasColorNear(img, px2, py2, colorOf(line, 0), 7) : "hover 点应有系列色内圈";
+            line.hoverCategory = -1;
+
+            // ⑤b locateHover 语义：hitSeries 为绝对系列索引（T5 评审统一）——
+            // 隐藏系列 A 后 B 的可见序变 0，但命中结果仍必须是绝对索引 1
+            double[] dm1 = line.domainForTest();
+            org.swelement.chart.LinearScale vs1 =
+                    new org.swelement.chart.LinearScale(dm1[0], dm1[1]);
+            int yB = line.plotYForTest(vs1, plot, 130d); // 系列 B 在类目 1 的值
+            HoverInfo hit = line.locateHover(px2, yB + 1);
+            assert hit != null && hit.category == 1 : "应命中类目 1";
+            assert hit.series == 1 : "B 的绝对索引应为 1, got " + hit.series;
+            line.getChartData().getSeries().get(0).setVisible(false); // 隐藏 A
+            render(line);
+            plot = line.lastPlotRect(); // 隐藏 A 改变值域/轴宽 → plot 需刷新
+            double[] dm2 = line.domainForTest();
+            org.swelement.chart.LinearScale vs2 =
+                    new org.swelement.chart.LinearScale(dm2[0], dm2[1]);
+            int pxB = (int) (plot.x + new CategoryScale(3).bandCenter(1) * plot.width);
+            int yB2 = line.plotYForTest(vs2, plot, 130d);
+            hit = line.locateHover(pxB, yB2 + 1);
+            assert hit != null && hit.series == 1
+                    : "隐藏 A 后 B 的绝对索引仍应为 1（非可见序 0）, got " + hit.series;
+            line.getChartData().getSeries().get(0).setVisible(true);
+            render(line);
+            plot = line.lastPlotRect(); // 恢复 A 可见后的布局基准
+
+            // ⑤c 入场 clip：enter=0.5 时折线只揭示左半，右半不得出现系列色像素
+            line.anim.setProgress(A_ENTER, 0.5f);
+            img = render(line);
+            Color c0 = colorOf(line, 0);
+            int mid = plot.x + plot.width / 2;
+            int right = 0;
+            for (int y = plot.y; y < plot.y + plot.height; y++) {
+                for (int x = mid + 8; x < plot.x + plot.width; x++) { // +8: 线缘 AA 余量
+                    int p = img.getRGB(x, y);
+                    if (((p >>> 24) & 0xFF) < 200) continue;
+                    int r = (p >> 16) & 0xFF, g = (p >> 8) & 0xFF, b = p & 0xFF;
+                    if (Math.abs(r - c0.getRed()) <= 30 && Math.abs(g - c0.getGreen()) <= 30
+                            && Math.abs(b - c0.getBlue()) <= 30) {
+                        right++;
+                    }
+                }
+            }
+            assert right == 0 : "入场中途右半不应出现折线像素, got " + right;
+            line.anim.setProgress(A_ENTER, 1f);
+
+            // ⑥ 空数据安全
+            render(new AstLineChart());
+        } finally {
+            org.swelement.core.Animator.setAnimationsEnabled(prev);
+        }
+        System.out.println("AstLineChart self-check OK");
+    }
+
+    private ChartData sample() {
+        ChartData d = new ChartData(java.util.Arrays.asList("一月", "二月", "三月"));
+        d.addSeries(new Series("销量A", 120d, 200d, 150d));
+        d.addSeries(new Series("销量B", 90d, 130d, 110d));
+        return d;
+    }
+
+    /** 自检辅助：系列生效色（覆盖色 > 色板按绝对系列序，与绘制同源）。 */
+    private static Color colorOf(AstLineChart line, int seriesIdx) {
+        Series s = line.getChartData().getSeries().get(seriesIdx);
+        return s.getOverrideColor() != null ? s.getOverrideColor()
+                : line.palette().seriesColor(seriesIdx);
+    }
+
+    /** 自检辅助：当前值域（与绘制同源，复刻基类 plotY 公式所需）。 */
+    double[] domainForTest() { return domain(); }
+
+    /** 自检辅助：基类 plotY 公式（值 → 绘图区像素 y）。 */
+    int plotYForTest(LinearScale vs, Rectangle plot, double v) {
+        return plotY(vs, plot, v);
+    }
+
+    /** (x,y) 半径 r 邻域内是否存在系列色像素（细线/小标记的探针，逐点采会漏）。 */
+    private boolean hasColorNear(BufferedImage img, int x, int y, Color c, int r) {
+        for (int dy = -r; dy <= r; dy++) {
+            for (int dx = -r; dx <= r; dx++) {
+                if (colorNear(img, x + dx, y + dy, c)) return true;
+            }
+        }
+        return false;
+    }
+
+    /** 两幅渲染在 (x,y) 半径 r 邻域内的差异像素数（RGBA 任一通道不同即计）。
+     *  用于「此状态必须改变渲染」类断言（hover 标记/平滑开关），比探色更能识破
+     *  空通过——被探颜色可能被折线等既有元素预先满足。 */
+    private static int countChangedNear(BufferedImage a, BufferedImage b, int x, int y, int r) {
+        int n = 0;
+        for (int dy = -r; dy <= r; dy++) {
+            int yy = y + dy;
+            if (yy < 0 || yy >= a.getHeight() || yy >= b.getHeight()) continue;
+            for (int dx = -r; dx <= r; dx++) {
+                int xx = x + dx;
+                if (xx < 0 || xx >= a.getWidth() || xx >= b.getWidth()) continue;
+                if (a.getRGB(xx, yy) != b.getRGB(xx, yy)) n++;
+            }
+        }
+        return n;
+    }
+
+    /** 统计绘图区内带 alpha 的系列色染色像素（面积填充）。组件非透明、离屏底为
+     *  透明：填充内像素 alpha≈0.15×255=38、RGB=系列色，不依赖背景合成，确定性。 */
+    private int countAreaTint(BufferedImage img, Color c, Rectangle plot) {
+        int n = 0;
+        int x0 = Math.max(0, plot.x), x1 = Math.min(img.getWidth(), plot.x + plot.width);
+        int y0 = Math.max(0, plot.y), y1 = Math.min(img.getHeight(), plot.y + plot.height);
+        for (int y = y0; y < y1; y++) {
+            for (int x = x0; x < x1; x++) {
+                int px = img.getRGB(x, y);
+                int a = (px >>> 24) & 0xFF;
+                if (a < 20 || a > 70) continue; // 只认 0.15 填充带，排除不透明线/网格/文字
+                int r = (px >> 16) & 0xFF, g = (px >> 8) & 0xFF, b = px & 0xFF;
+                if (Math.abs(r - c.getRed()) <= 30 && Math.abs(g - c.getGreen()) <= 30
+                        && Math.abs(b - c.getBlue()) <= 30) {
+                    n++;
+                }
+            }
+        }
+        return n;
+    }
+
+    private boolean colorNear(BufferedImage img, int x, int y, Color c) {
+        return colorNear(img, x, y, c, 30);
+    }
+
+    private boolean colorNear(BufferedImage img, int x, int y, Color c, int tol) {
+        if (x < 0 || y < 0 || x >= img.getWidth() || y >= img.getHeight()) return false;
+        int px = img.getRGB(x, y);
+        if (((px >>> 24) & 0xFF) < 200) return false;
+        int r = (px >> 16) & 0xFF, g = (px >> 8) & 0xFF, b = px & 0xFF;
+        return Math.abs(r - c.getRed()) <= tol && Math.abs(g - c.getGreen()) <= tol
+                && Math.abs(b - c.getBlue()) <= tol;
+    }
+
+    private int countColor(BufferedImage img, Color c) {
+        int n = 0;
+        for (int y = 0; y < img.getHeight(); y++)
+            for (int x = 0; x < img.getWidth(); x++)
+                if (colorNear(img, x, y, c)) n++;
+        return n;
+    }
+
+    private static BufferedImage render(AstLineChart c) {
+        BufferedImage bi = new BufferedImage(Math.max(1, c.getWidth()),
+                Math.max(1, c.getHeight()), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = bi.createGraphics();
+        try { c.paint(g); } finally { g.dispose(); }
+        return bi;
+    }
+
+    public static void main(String[] args) { new AstLineChart().selfCheck(); }
+}
