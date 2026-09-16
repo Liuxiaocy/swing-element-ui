@@ -1,0 +1,206 @@
+package org.swelement.ui;
+
+import org.swelement.core.Easing;
+import org.swelement.framework.AstDisplayComponent;
+
+import javax.swing.*;
+import java.awt.*;
+import java.awt.geom.Path2D;
+import java.awt.image.BufferedImage;
+import java.util.Arrays;
+
+/**
+ * 迷你图（设计文档 §8.4）：无轴无标签的微图表，尺寸跟随组件。
+ * LINE（默认，淡面积）/ BAR 两型；颜色默认跟随主题 primary（显式 setColor 优先）。
+ * 动画：值变更 400ms tween（可中断续接）；入场不单独做（嵌入表格场景频繁重建，无意义）。
+ * 设计目标场景：AstTable 单元格、AstStatistic 底部（嵌入机制实现期核对，spec §13）。
+ */
+public class AstSparkline extends AstDisplayComponent {
+
+    /** 迷你图类型。 */
+    public enum SparklineType { LINE, BAR }
+
+    /** 线宽（px，主题不管的图形量）。 */
+    private static final int LINE_W = 2;
+    /** 绘制内缩（px），防 AA 裁边。 */
+    private static final int INSET = 2;
+    /** 面积填充 alpha。 */
+    private static final float AREA_ALPHA = 0.15f;
+
+    private double[] values = new double[0];
+    private double[] tweenFrom;
+    private SparklineType type = SparklineType.LINE;
+    private Color color; // null = 主题 primary
+
+    public AstSparkline(double... values) {
+        anim.register("tween", 400, Easing::easeInOut);
+        setValues(values);
+    }
+
+    public void setValues(double... values) {
+        // 当前显示值（可能处于上次 tween 中点）作为新起点，保证续接连续
+        this.tweenFrom = displayed();
+        this.values = values == null ? new double[0] : Arrays.copyOf(values, values.length);
+        anim.go("tween", 0f, 1f);
+        repaint();
+    }
+
+    public double[] getValues() { return Arrays.copyOf(values, values.length); }
+
+    public void setType(SparklineType t) {
+        if (t == null) throw new IllegalArgumentException("type cannot be null");
+        type = t;
+        repaint();
+    }
+
+    public SparklineType getType() { return type; }
+
+    /** null = 跟随主题 primary。 */
+    public void setColor(Color c) {
+        color = c;
+        repaint();
+    }
+
+    public Color getColor() { return color; }
+
+    private Color effectiveColor() {
+        return color != null ? color : theme().getPrimary();
+    }
+
+    /** 当前显示值（tween 插值后）。 */
+    private double[] displayed() {
+        float p = anim.getProgress("tween");
+        double[] out = new double[values.length];
+        for (int i = 0; i < values.length; i++) {
+            double v = values[i];
+            if (p < 1f && tweenFrom != null && i < tweenFrom.length) v = tweenFrom[i] + (v - tweenFrom[i]) * p;
+            out[i] = v;
+        }
+        return out;
+    }
+
+    @Override
+    public Dimension getPreferredSize() { return new Dimension(80, 24); }
+
+    @Override
+    protected void paintComponent(Graphics g) {
+        super.paintComponent(g);
+        int w = getWidth(), h = getHeight();
+        if (w <= 0 || h <= 0) return;
+        Graphics2D g2 = createGraphics(g);
+        try {
+            double[] vals = displayed();
+            if (vals.length == 0) return;
+            double min = Double.MAX_VALUE, max = -Double.MAX_VALUE;
+            for (double v : vals) { min = Math.min(min, v); max = Math.max(max, v); }
+            if (max - min < 1e-12) { min -= 1d; max += 1d; }
+            Color c = effectiveColor();
+            if (type == SparklineType.BAR) {
+                int n = vals.length;
+                double slot = (double) (w - INSET * 2) / n;
+                int barW = Math.max(1, (int) (slot * 0.7));
+                int zeroY = (int) (INSET + (h - INSET * 2) * (max / (max - min)));
+                for (int i = 0; i < n; i++) {
+                    int x = INSET + (int) (i * slot + (slot - barW) / 2);
+                    int yv = INSET + (int) ((h - INSET * 2) * (1 - (vals[i] - min) / (max - min)));
+                    int top = Math.min(zeroY, yv);
+                    int bh = Math.max(1, Math.abs(yv - zeroY));
+                    g2.setColor(c);
+                    g2.fillRect(x, top, barW, bh);
+                }
+            } else {
+                double spanX = w - INSET * 2;
+                double spanY = h - INSET * 2;
+                Path2D.Float path = new Path2D.Float();
+                for (int i = 0; i < vals.length; i++) {
+                    double x = INSET + (vals.length == 1 ? spanX / 2 : spanX * i / (vals.length - 1d));
+                    double y = INSET + spanY * (1 - (vals[i] - min) / (max - min));
+                    if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
+                }
+                // 淡面积
+                Path2D.Float fill = (Path2D.Float) path.clone();
+                fill.lineTo(INSET + spanX, INSET + spanY);
+                fill.lineTo(INSET, INSET + spanY);
+                fill.closePath();
+                g2.setColor(new Color(c.getRed(), c.getGreen(), c.getBlue(),
+                        Math.round(AREA_ALPHA * 255f)));
+                g2.fill(fill);
+                g2.setColor(c);
+                g2.setStroke(new BasicStroke(LINE_W, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g2.draw(path);
+            }
+        } finally {
+            g2.dispose();
+        }
+    }
+
+    // ==================== 自检 ====================
+
+    @Override
+    protected void selfCheck() {
+        AstSparkline sp = new AstSparkline(1, 3, 2, 5, 4);
+        sp.setSize(80, 24);
+        Color c = sp.effectiveColor();
+
+        // ① LINE：有主题 primary 色像素
+        BufferedImage img = render(sp);
+        assert countColor(img, c) > 0 : "LINE 应有 primary 色像素";
+
+        // ② BAR：同样有像素，且 setValues 触发过渡（禁用动画直接落终值）
+        sp.setType(SparklineType.BAR);
+        img = render(sp);
+        assert countColor(img, c) > 0 : "BAR 应有 primary 色像素";
+        boolean prev = org.swelement.core.Animator.isAnimationsEnabled();
+        try {
+            org.swelement.core.Animator.setAnimationsEnabled(false);
+            sp.setValues(5, 5, 5);
+            assert sp.getValues()[0] == 5d : "setValues 生效";
+            img = render(sp);
+            assert countColor(img, c) > 0 : "新值渲染不抛异常且有像素";
+        } finally {
+            org.swelement.core.Animator.setAnimationsEnabled(prev);
+        }
+
+        // ③ 显式色优先于主题色
+        Color custom = Color.MAGENTA;
+        sp.setColor(custom);
+        img = render(sp);
+        assert countColor(img, custom) > 0 : "显式色应生效";
+
+        // ④ 空值安全 + setType(null) 抛异常
+        new AstSparkline().setSize(80, 24);
+        render(new AstSparkline());
+        boolean threw = false;
+        try { sp.setType(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setType(null) 应抛异常";
+
+        System.out.println("AstSparkline self-check OK");
+    }
+
+    private static BufferedImage render(AstSparkline c) {
+        BufferedImage bi = new BufferedImage(Math.max(1, c.getWidth()),
+                Math.max(1, c.getHeight()), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = bi.createGraphics();
+        try { c.paint(g); } finally { g.dispose(); }
+        return bi;
+    }
+
+    private boolean colorNear(BufferedImage img, int x, int y, Color c) {
+        if (x < 0 || y < 0 || x >= img.getWidth() || y >= img.getHeight()) return false;
+        int px = img.getRGB(x, y);
+        if (((px >>> 24) & 0xFF) < 40) return false; // 面积 alpha 低，放宽下限
+        int r = (px >> 16) & 0xFF, g = (px >> 8) & 0xFF, b = px & 0xFF;
+        return Math.abs(r - c.getRed()) <= 40 && Math.abs(g - c.getGreen()) <= 40
+                && Math.abs(b - c.getBlue()) <= 40;
+    }
+
+    private int countColor(BufferedImage img, Color c) {
+        int n = 0;
+        for (int y = 0; y < img.getHeight(); y++)
+            for (int x = 0; x < img.getWidth(); x++)
+                if (colorNear(img, x, y, c)) n++;
+        return n;
+    }
+
+    public static void main(String[] args) { new AstSparkline(1, 2, 3).selfCheck(); }
+}
