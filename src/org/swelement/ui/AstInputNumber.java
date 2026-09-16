@@ -105,8 +105,8 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         this.field.setHorizontalAlignment(JTextField.CENTER);
         this.field.setFont(tierFont(tier));
         this.field.setBorder(new EmptyBorder(0, 4, 0, 4));
-        this.minusBtn = new StepButton("-", false);
-        this.plusBtn = new StepButton("+", true);
+        this.minusBtn = new StepButton(false);
+        this.plusBtn = new StepButton(true);
         this.holdTimer = new Timer(100, e -> {
             if (holdingPlus) doStep(true);
             else if (holdingMinus) doStep(false);
@@ -280,13 +280,13 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
     /**
-     * 步进按钮：+/- 符号，支持长按自动步进加速。
+     * 步进按钮：AstIcon 加/减矢量符号，支持长按自动步进加速。
      * 按下时立即触发一次步进，400ms 后每 100ms 自动步进。
      */
     private final class StepButton extends AstInteractiveComponent {
         private final boolean plus;
 
-        StepButton(String label, boolean plus) {
+        StepButton(boolean plus) {
             this.plus = plus;
             setPreferredSize(new Dimension(BTN_W, TIER_HEIGHT[tier]));
             addMouseListener(new MouseAdapter() {
@@ -325,17 +325,15 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
             g2.setColor(theme().getBorderBase());
             if (plus) g2.drawLine(0, 0, 0, h);
             else g2.drawLine(w - 1, 0, w - 1, h);
-            // 符号
-            g2.setColor(isEnabled() ? theme().getTextPrimary() : theme().getTextPlaceholder());
+            // 符号：AstIcon 加/减矢量绘制（替代原 +/− drawString 字形），
+            // 12px 居中于 32px 宽步进按钮，墨色随启用态联动
+            Color ink = isEnabled() ? theme().getTextPrimary() : theme().getTextPlaceholder();
             if (isEnabled()) assertContrast(theme().getTextPrimary(), bg, "AstInputNumber btn");
-            // 步进按钮的 +/− 字形，属规则 C「图标/符号字形」：尺寸不改，保持原固定值 16pt
-            // （按钮内符号的标尺，非文字排版口径，不随档位走 large 18pt）
-            g2.setFont(theme().getFontBase().deriveFont(Font.BOLD, 16f));
-            FontMetrics fm = g2.getFontMetrics();
-            String sym = plus ? "+" : "−";
-            int tx = (w - fm.stringWidth(sym)) / 2;
-            int ty = (h - fm.getHeight()) / 2 + fm.getAscent();
-            g2.drawString(sym, tx, ty);
+            int isz = 12;
+            Graphics2D ig = (Graphics2D) g2.create();
+            ig.translate((w - isz) / 2, (h - isz) / 2);
+            AstIcon.paintIcon(ig, plus ? AstIcon.Type.PLUS : AstIcon.Type.MINUS, ink, isz, 0f);
+            ig.dispose();
             g2.dispose();
         }
 
