@@ -65,7 +65,7 @@ public class AstAvatar extends AstDisplayComponent {
     private final int size;
     /** 头像形状（CIRCLE 或 SQUARE）。 */
     private final int shape;
-    /** 背景填充色。 */
+    /** 背景填充色；null = 主题占位底（fillBase，paint 期解析，随主题运行时切换）。 */
     private final Color bg;
     /** 文本内容（首字母或双字符）。 */
     private final String text;
@@ -99,13 +99,15 @@ public class AstAvatar extends AstDisplayComponent {
 
     /**
      * 使用图片图标构造头像。
+     * <p>背景填充色取主题占位底（{@code fillBase}）：图片完整覆盖时底色不可见，
+     * 只在图片缺失/透明像素处露出（无图占位态）；dark 下不再使用旧硬编码白底。</p>
      *
      * @param icon  图片图标
      * @param size  尺寸
      * @param shape 形状
      */
     public AstAvatar(ImageIcon icon, int size, int shape) {
-        this(Color.WHITE, "", icon, size, shape);
+        this(null, "", icon, size, shape); // null bg = 主题占位底，paint 期解析（随主题切换）
     }
 
     /**
@@ -167,7 +169,12 @@ public class AstAvatar extends AstDisplayComponent {
         Graphics2D g2 = createGraphics(g);
         g2.translate(BADGE_PAD, BADGE_PAD);
         float hover = anim.getProgress("hover");
-        Color bgLift = lerp(bg, lerp(bg, Color.WHITE, 0.15f), hover * 0.5f);
+        // 占位底解析：显式 bg 优先；null（图像头像默认）= 主题 fillBase。
+        // 旧值 Color.WHITE 硬编码在 dark 下突兀；fillBase 的"次级背景"语义即占位
+        // （light 两主题为 #F5F7FA/#F5F5F7 浅灰，仅无图占位态可见，真实图片不受影响）。
+        // hover 提亮沿用旧 lerp 相对端点（对实际底提亮 15% 再按 hover 半程），相对关系不变。
+        Color bgBase = bg != null ? bg : theme().getFillBase();
+        Color bgLift = lerp(bgBase, lerp(bgBase, Color.WHITE, 0.15f), hover * 0.5f);
         Color bgPaint = new Color(bgLift.getRGB());
         Shape s;
         int rad = radius() * 2;
@@ -290,6 +297,44 @@ public class AstAvatar extends AstDisplayComponent {
         }
         // 停掉 setBadgeCount 触发的 badge pop 动画 Timer，否则自检 JVM 无法退出
         a2.removeNotify();
+        // ---- dark 白底回归（C 类裁定）：图像头像默认占位底随主题 fillBase，不再硬编码白 ----
+        // 无图占位态用 null-icon 构造（不落图片/文字 → 纯占位底块）；hover 提亮沿旧 lerp
+        // 相对端点：任何底色上 hover 后都应相对提亮（light/dark 相对关系不变）。
+        String savedAvTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                Color fillB = theme().getFillBase();
+                AstAvatar ph = new AstAvatar((ImageIcon) null, 40, CIRCLE);
+                ph.setSize(ph.getPreferredSize());
+                ph.doLayout();
+                int cxA = BADGE_PAD + 20, cyA = BADGE_PAD + 20; // 头像圆心（组件坐标系）
+                java.awt.image.BufferedImage idle = new java.awt.image.BufferedImage(
+                        ph.getWidth(), ph.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                Graphics2D ag1 = idle.createGraphics();
+                try { ph.anim.setProgress("hover", 0f); ph.paintComponent(ag1); } finally { ag1.dispose(); }
+                java.awt.image.BufferedImage hov = new java.awt.image.BufferedImage(
+                        ph.getWidth(), ph.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                Graphics2D ag2 = hov.createGraphics();
+                try { ph.anim.setProgress("hover", 1f); ph.paintComponent(ag2); } finally { ag2.dispose(); }
+                ph.anim.setProgress("hover", 0f);
+                int pIdle = idle.getRGB(cxA, cyA), pHov = hov.getRGB(cxA, cyA);
+                int dS = Math.abs(((pIdle >> 16) & 0xFF) - fillB.getRed())
+                        + Math.abs(((pIdle >> 8) & 0xFF) - fillB.getGreen())
+                        + Math.abs((pIdle & 0xFF) - fillB.getBlue());
+                assert (pIdle >>> 24) > 200 && dS <= 6 : tn + " 图像头像占位底应为 fillBase, px="
+                        + Integer.toHexString(pIdle) + " fillBase=" + fillB;
+                assert luminance(new Color(pHov)) > luminance(new Color(pIdle))
+                        : tn + " hover 应保持相对提亮, idle=" + Integer.toHexString(pIdle)
+                        + " hover=" + Integer.toHexString(pHov);
+                if (theme().isDark()) {
+                    assert (pIdle & 0xFFFFFF) != 0xFFFFFF : tn + " 占位底不应残留纯白";
+                }
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedAvTheme);
+        }
+        assert savedAvTheme.equals(theme().getName()) : "AstAvatar dark 回归后主题现场应恢复";
         System.out.println("AstAvatar self-check OK");
     }
     public static void main(String[] args) {
