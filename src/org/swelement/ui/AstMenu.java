@@ -603,7 +603,8 @@ public class AstMenu extends AstInteractiveComponent {
             Graphics2D g2 = createGraphics(g);
             float hover = anim.getProgress("hover");
             if (hover > 0) {
-                g2.setColor(lerp(Color.WHITE, new Color(0xECF5FF), hover));
+                // 悬停淡染：行底 fillBlank → activeFill（light 与旧 白→#ECF5FF 逐像素一致）
+                g2.setColor(lerp(rowFill(), activeFill(), hover));
                 g2.fillRect(0, 0, getWidth(), getHeight());
             }
             // 弹出子菜单项与竖向内联子项同级：统一走主题 small 档（原 getFont() 继承
@@ -671,9 +672,11 @@ public class AstMenu extends AstInteractiveComponent {
             for (int i = 0; i < entries.size(); i++) {
                 Entry en = entries.get(i);
                 float hover = anim.getProgress("hover_" + i);
-                g2.setColor(hover > 0 ? lerp(Color.WHITE, ACTIVE_FILL, hover) : Color.WHITE);
+                // 行底 = fillBlank；悬停淡染 → activeFill（light 与旧 白→ACTIVE_FILL 逐像素一致）
+                g2.setColor(hover > 0 ? lerp(rowFill(), activeFill(), hover) : rowFill());
                 g2.fillRect(0, y, sidebarWidth, ROW_H);
-                g2.setColor(hover > 0.5f || i == active ? activeInk() : new Color(0x303133));
+                // 行文字 = textPrimary（原硬编码 0x303133 系 light 值，行底 token 化后随主题）
+                g2.setColor(hover > 0.5f || i == active ? activeInk() : theme().getTextPrimary());
                 g2.setFont(mainFont);
                 g2.drawString(en.label, 16, y + (ROW_H - fm.getHeight()) / 2f + fm.getAscent());
                 if (en.isSub()) paintCaret(g2, y, anim.getProgress("expand_" + i),
@@ -688,10 +691,12 @@ public class AstMenu extends AstInteractiveComponent {
                         int sy = y + s * SUB_ROW_H;
                         float sh2 = anim.has("sh_" + i + "_" + s) ? anim.getProgress("sh_" + i + "_" + s) : 0f;
                         boolean sel = i == active && s == activeSub;
-                        g2.setColor(sel ? ACTIVE_FILL
-                                : (sh2 > 0 ? lerp(Color.WHITE, new Color(0xF5F7FA), sh2) : Color.WHITE));
+                        // 子行底 = fillBlank，悬停渐变 → fillBase（light 与旧 白→#F5F7FA 逐像素一致）
+                        g2.setColor(sel ? activeFill()
+                                : (sh2 > 0 ? lerp(rowFill(), theme().getFillBase(), sh2) : rowFill()));
                         g2.fillRect(0, sy, sidebarWidth, SUB_ROW_H);
-                        g2.setColor(sel ? activeInk() : new Color(0x606266));
+                        // 子行文字 = textRegular（原硬编码 0x606266 系 light 值，行底 token 化后随主题）
+                        g2.setColor(sel ? activeInk() : theme().getTextRegular());
                         g2.setFont(subFont);
                         g2.drawString(en.subLabels[s], SUB_INDENT,
                                 sy + (SUB_ROW_H - fmSub.getHeight()) / 2f + fmSub.getAscent());
@@ -710,9 +715,11 @@ public class AstMenu extends AstInteractiveComponent {
                 Entry en = entries.get(i);
                 int w = entryExtent(en);
                 float hover = anim.getProgress("hover_" + i);
-                g2.setColor(hover > 0 ? lerp(Color.WHITE, ACTIVE_FILL, hover) : Color.WHITE);
+                // 行底 = fillBlank；悬停淡染 → activeFill（light 与旧 白→ACTIVE_FILL 逐像素一致）
+                g2.setColor(hover > 0 ? lerp(rowFill(), activeFill(), hover) : rowFill());
                 g2.fillRect(x, 0, w, HEADER_H);
-                g2.setColor(hover > 0.5f || i == active ? activeInk() : new Color(0x303133));
+                // 行文字 = textPrimary（原硬编码 0x303133 系 light 值，行底 token 化后随主题）
+                g2.setColor(hover > 0.5f || i == active ? activeInk() : theme().getTextPrimary());
                 g2.setFont(mainFont);
                 g2.drawString(en.label, x + 12, (HEADER_H - fm.getHeight()) / 2f + fm.getAscent());
                 x += w;
@@ -751,13 +758,24 @@ public class AstMenu extends AstInteractiveComponent {
     // ==================== 颜色派生（包私有：自检用同一公式断言，避免绘制与断言两套算法漂移）====================
 
     /**
-     * 激活墨：主色对最不利淡染底 {@link #ACTIVE_FILL}（#ECF5FF）派生到 ≥ 4.5:1
-     * （AstTabs.selectedInk 同族公式；对白色底同样达标——白比 #ECF5FF 更亮，深墨对比更高）。
+     * 行底：主题 fillBlank（light #FFFFFF 与旧硬编码白一致；dark 下随主题不再白底浅字）。
+     */
+    Color rowFill() { return theme().getFillBlank(); }
+
+    /**
+     * 激活/悬停淡染底：light 为主色淡染 #ECF5FF（Element 规范），dark 为 fillLight 深色面
+     * （light 逐像素不变；dark 不再亮蓝染白行）。
+     */
+    Color activeFill() { return theme().isDark() ? theme().getFillLight() : ACTIVE_FILL; }
+
+    /**
+     * 激活墨：主色对激活/悬停淡染底 {@link #activeFill()} 派生到 ≥ 4.5:1
+     * （AstTabs.selectedInk 同族公式；light 下白底同样达标——白比 #ECF5FF 更亮，深墨对比更高）。
      * <p>原实现激活/hover 文字、选中子项文字、指示条、caret 直接用生主色：
      * 对 #ECF5FF 仅 2.53:1（light/dark）、3.65:1（mac）、3.31:1（mac-dark），文字全不达 AA，
      * 指示条（非文字 3.0 下限）在 light/dark 也只有 2.78:1。</p>
      */
-    Color activeInk() { return ElementTheme.ensureContrast(theme().getPrimary(), ACTIVE_FILL, 4.5f); }
+    Color activeInk() { return ElementTheme.ensureContrast(theme().getPrimary(), activeFill(), 4.5f); }
     @Override
     protected void selfCheck() {
         // 1. 基础构造
@@ -980,22 +998,90 @@ public class AstMenu extends AstInteractiveComponent {
         try {
             for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
-                assertContrast(activeInk(), ACTIVE_FILL, tn + " AstMenu 激活/选中文字 on 淡染底");
-                assertContrast(activeInk(), Color.WHITE, tn + " AstMenu 激活文字 on 白底");
-                assertContrast(activeInk(), ACTIVE_FILL, tn + " AstMenu 指示条/caret（非文字 3.0）", 3.0f);
+                assertContrast(activeInk(), activeFill(), tn + " AstMenu 激活/选中文字 on 淡染底");
+                assertContrast(activeInk(), rowFill(), tn + " AstMenu 激活文字 on 行底");
+                assertContrast(activeInk(), activeFill(), tn + " AstMenu 指示条/caret（非文字 3.0）", 3.0f);
+                // 行底 token 化后 idle 文字随主题：主项 textPrimary / 子项 textRegular 对行底
+                assertContrast(theme().getTextPrimary(), rowFill(), tn + " AstMenu 主项文字 on 行底");
+                assertContrast(theme().getTextRegular(), rowFill(), tn + " AstMenu 子项文字 on 行底");
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedMenuInkTheme);
         }
         assert savedMenuInkTheme.equals(theme().getName()) : "Menu 对比度矩阵后主题现场应恢复";
 
+        // ---- dark 白底回归：行底 token 化后，深色主题下行底像素应为 fillBlank 且文字可见 ----
+        // （主/子菜单行底曾硬编码 Color.WHITE、行文字硬编码 light 墨，dark 下白底浅字不可见；
+        //   参照 AstTree 修复模式：setCurrent 深色主题 → 离屏绘制采样行底 == fillBlank
+        //   + 文字墨迹像素存在 → finally 恢复主题）
+        String savedMenuDarkTheme = theme().getName();
+        final Throwable[] menuDarkErr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                    org.swelement.core.theme.ThemeManager.setCurrent(dark);
+                    Color dfb = theme().getFillBlank();
+                    AstMenu dvm = new AstMenu();
+                    dvm.setMode(AstMenu.MODE_VERTICAL);
+                    dvm.addMenuItem("首页", null);
+                    dvm.addSubMenu("设置", new String[]{"通用"}, new Runnable[]{null});
+                    dvm.anim.stopAll();
+                    dvm.anim.setProgress("expand_0", 1f);
+                    java.awt.Dimension dms = dvm.getPreferredSize();
+                    dvm.setSize(200, dms.height);
+                    java.awt.image.BufferedImage dimg = new java.awt.image.BufferedImage(
+                            200, Math.max(1, dms.height), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D dgg = dimg.createGraphics();
+                    try { dvm.paint(dgg); } finally { dgg.dispose(); }
+                    int fbCount = 0, whiteCount = 0;
+                    for (int y = 0; y < dimg.getHeight(); y++)
+                        for (int x = 0; x < dimg.getWidth(); x++) {
+                            int p = dimg.getRGB(x, y);
+                            if ((p >>> 24) < 8) continue;
+                            int dS = Math.abs(((p >> 16) & 0xFF) - dfb.getRed())
+                                    + Math.abs(((p >> 8) & 0xFF) - dfb.getGreen())
+                                    + Math.abs((p & 0xFF) - dfb.getBlue());
+                            if (dS <= 6) fbCount++;
+                            if ((p & 0xFFFFFF) == 0xFFFFFF) whiteCount++;
+                        }
+                    assert fbCount > 500 : dark + " 行底应大面积为 fillBlank, fbCount=" + fbCount;
+                    assert whiteCount < 50 : dark + " 不应残留纯白行底, whiteCount=" + whiteCount;
+                    // 行文字可见：dark 墨（textPrimary）像素应存在
+                    assert countNear(dimg, theme().getTextPrimary(), 60) > 0
+                            : dark + " 行文字应可见（textPrimary 像素缺失）";
+                }
+            } catch (Throwable t) { menuDarkErr[0] = t; }
+        }}); } catch (Throwable t) { menuDarkErr[0] = t; }
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            if (!savedMenuDarkTheme.equals(org.swelement.core.theme.ThemeManager.getCurrent().getName())) {
+                org.swelement.core.theme.ThemeManager.setCurrent(savedMenuDarkTheme);
+            }
+        }}); } catch (Throwable ignore) { }
+        if (menuDarkErr[0] != null) throw new RuntimeException(menuDarkErr[0]);
+        assert savedMenuDarkTheme.equals(theme().getName()) : "Menu dark 分支后主题现场应恢复";
+
         System.out.println("AstMenu self-check OK");
+    }
+
+    /** 统计与目标色接近（通道容差内）且不透明像素数（自检辅助，同 AstTree）。 */
+    private static int countNear(java.awt.image.BufferedImage img, Color c, int tol) {
+        int n = 0;
+        for (int y = 0; y < img.getHeight(); y++)
+            for (int x = 0; x < img.getWidth(); x++) {
+                int px = img.getRGB(x, y);
+                if (((px >>> 24) & 0xFF) < 200) continue;
+                int r = (px >> 16) & 0xFF, g = (px >> 8) & 0xFF, b = px & 0xFF;
+                if (Math.abs(r - c.getRed()) <= tol && Math.abs(g - c.getGreen()) <= tol
+                        && Math.abs(b - c.getBlue()) <= tol) n++;
+            }
+        return n;
     }
 
     /**
      * 自检采样：离屏渲染图中 {@code (x0,y0,w,h)} 区域内文字墨迹的像素高（无墨迹返回 0）。
-     * <p>口径：亮度 &lt; 140 判为墨迹。行底色为白、文字墨为 0x303133（主项）/
-     * 0x606266（子项），亮度 < 100，与该阈值留有充足余量；指示条在 x&lt;2，采样区不含。</p>
+     * <p>口径：亮度 &lt; 140 判为墨迹。本段自检在浅色主题下运行（画布补白底）：行底白、
+     * 文字墨为 textPrimary（light #303133）/ textRegular（light #606266），亮度 &lt; 100，
+     * 与该阈值留有充足余量；指示条在 x&lt;2，采样区不含。</p>
      *
      * @param img 离屏渲染图
      * @param x0  区域左上 x

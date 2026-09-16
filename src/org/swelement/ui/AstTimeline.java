@@ -235,7 +235,8 @@ public class AstTimeline extends AstDisplayComponent {
             int cardY = top;
             int cardH = ROW_H;
             int cardW = getWidth() - CARD_X - 4;
-            Color bg = lerp(Color.WHITE, theme().getFillBase(), hover);
+            // 卡片底 = fillBlank → fillBase 悬停渐变（light #FFFFFF 与旧硬编码白逐像素一致）
+            Color bg = lerp(theme().getFillBlank(), theme().getFillBase(), hover);
             g2.setColor(bg);
             g2.fillRoundRect(CARD_X, cardY, cardW, cardH, theme().getRadiusBase(), theme().getRadiusBase());
             g2.setColor(theme().getBorderBase());
@@ -352,6 +353,39 @@ public class AstTimeline extends AstDisplayComponent {
         int px1 = mimg.getRGB(NODE_X + 8, (ROW_H + GAP) + ROW_H / 2);
         boolean painted1 = ((px1 >>> 24) & 0xFF) > 120 && (px1 & 0xFFFFFF) == infoRgb;
         assert !painted1 : "plain node must stay 12px (nothing painted at r=8)";
+
+        // ---- dark 白底回归：卡片底 token 化后，深色主题下卡片底像素应为 fillBlank ----
+        // （卡片底曾硬编码 Color.WHITE，dark 下白底浅字；参照 AstTree 修复模式 → finally 恢复主题）
+        String savedTlTheme = theme().getName();
+        final Throwable[] tlDarkErr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                    org.swelement.core.theme.ThemeManager.setCurrent(dark);
+                    Color dfb = theme().getFillBlank();
+                    assertContrast(theme().getTextPrimary(), dfb, "AstTimeline title (" + dark + ")");
+                    AstTimeline dtl = new AstTimeline(items);
+                    dtl.setSize(440, dtl.getPreferredSize().height);
+                    java.awt.image.BufferedImage dimg = new java.awt.image.BufferedImage(
+                            440, dtl.getPreferredSize().height, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D dgg = dimg.createGraphics();
+                    try { dtl.paint(dgg); } finally { dgg.dispose(); }
+                    // 首行卡片内部右侧无文字区（标题/时间戳起于 x=60，右侧留白）
+                    int px = dimg.getRGB(400, 40);
+                    int dSample = Math.abs(((px >> 16) & 0xFF) - dfb.getRed())
+                            + Math.abs(((px >> 8) & 0xFF) - dfb.getGreen())
+                            + Math.abs((px & 0xFF) - dfb.getBlue());
+                    assert dSample <= 6 : dark + " 卡片底应为 fillBlank, px=" + px;
+                }
+            } catch (Throwable t) { tlDarkErr[0] = t; }
+        }}); } catch (Throwable t) { tlDarkErr[0] = t; }
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            if (!savedTlTheme.equals(org.swelement.core.theme.ThemeManager.getCurrent().getName())) {
+                org.swelement.core.theme.ThemeManager.setCurrent(savedTlTheme);
+            }
+        }}); } catch (Throwable ignore) { }
+        if (tlDarkErr[0] != null) throw new RuntimeException(tlDarkErr[0]);
+        assert savedTlTheme.equals(theme().getName()) : "Timeline dark 分支后主题现场应恢复";
 
         System.out.println("AstTimeline self-check OK");
     }

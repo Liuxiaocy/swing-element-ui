@@ -381,7 +381,7 @@ public class AstSteps extends AstAbstractComponent {
 
     /**
      * 根据状态获取节点圆底色。
-     * FINISH/SUCCESS → SUCCESS 色，PROCESS → PRIMARY 色，ERROR → DANGER 色，WAIT → 白色。
+     * FINISH/SUCCESS → SUCCESS 色，PROCESS → PRIMARY 色，ERROR → DANGER 色，WAIT → fillBlank。
      *
      * @param st 步骤状态
      * @return 节点填充颜色
@@ -391,7 +391,7 @@ public class AstSteps extends AstAbstractComponent {
             case FINISH: case SUCCESS: return theme().getSuccess();
             case PROCESS:              return theme().getPrimary();
             case ERROR:                return theme().getDanger();
-            default:                   return Color.WHITE;
+            default:                   return theme().getFillBlank(); // light #FFFFFF 与旧白一致；dark 随主题
         }
     }
 
@@ -609,8 +609,9 @@ public class AstSteps extends AstAbstractComponent {
         FontMetrics fmL = g2.getFontMetrics();
         String label = steps.get(i);
         Color labelCol = waiting ? theme().getTextRegular() : theme().getTextPrimary();
-        if (waiting) assertContrast(theme().getTextRegular(), Color.WHITE, "AstSteps waiting label");
-        else assertContrast(theme().getTextPrimary(), Color.WHITE, "AstSteps active label");
+        // 标签贴宿主面板底（fillBlank；light #FFFFFF 与旧白一致）
+        if (waiting) assertContrast(theme().getTextRegular(), theme().getFillBlank(), "AstSteps waiting label");
+        else assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstSteps active label");
         g2.setColor(labelCol);
         if (labelCenter) {
             // ly 是标签文字的**顶端**，不是基线：必须补 getAscent()，
@@ -711,7 +712,7 @@ public class AstSteps extends AstAbstractComponent {
             int tx = cx - fm.stringWidth(num) / 2;
             int ty = cy - fm.getHeight() / 2 + fm.getAscent();
             g2.setColor(theme().getTextRegular());
-            assertContrast(theme().getTextRegular(), Color.WHITE, "AstSteps waiting node");
+            assertContrast(theme().getTextRegular(), theme().getFillBlank(), "AstSteps waiting node");
             g2.drawString(num, tx, ty);
         }
     }
@@ -744,8 +745,8 @@ public class AstSteps extends AstAbstractComponent {
 
         // 对比度：进行中节点文字 vs 主色背景
         assertContrast(pickTextColorForBg(theme().getPrimary()), theme().getPrimary(), "Steps active node text on primary");
-        // 对比度：等待节点文字 vs 白色背景
-        assertContrast(theme().getTextRegular(), Color.WHITE, "Steps waiting text on white");
+        // 对比度：等待节点文字 vs fillBlank 节点底（light #FFFFFF 与旧白一致）
+        assertContrast(theme().getTextRegular(), theme().getFillBlank(), "Steps waiting text on fillBlank");
 
         // paint both directions
         final Throwable[] err = {null};
@@ -985,6 +986,37 @@ public class AstSteps extends AstAbstractComponent {
             }
         }
         assert diffEnd == 0 : "动画终态必须与静止态完全一致，实际差异像素=" + diffEnd;
+
+        // ---- dark 白底回归：WAIT 节点底 token 化后，深色主题下节点圆底应为 fillBlank ----
+        // （WAIT 节点圆底曾硬编码 Color.WHITE，dark 下白色圆点刺眼；离屏采样圆心上方
+        //   避开数字笔画验证 → finally 恢复主题）
+        String savedStTheme = theme().getName();
+        final Throwable[] stDarkErr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                    org.swelement.core.theme.ThemeManager.setCurrent(dark);
+                    Color dfb = theme().getFillBlank();
+                    AstSteps ds = new AstSteps(Arrays.asList("一", "二", "三"));
+                    ds.setBounds(0, 0, 400, 60);
+                    java.awt.image.BufferedImage dimg = renderAt(ds, 400, 60, 0f);
+                    int wx = ds.hNodeCenterX(2, 400);      // 末步（WAIT）节点圆心 x
+                    int wy = ds.hNodeCenterY() - 11;       // 圆心上方：避开数字笔画
+                    int dpx = dimg.getRGB(wx, wy);
+                    int dSample = Math.abs(((dpx >> 16) & 0xFF) - dfb.getRed())
+                            + Math.abs(((dpx >> 8) & 0xFF) - dfb.getGreen())
+                            + Math.abs((dpx & 0xFF) - dfb.getBlue());
+                    assert dSample <= 6 : dark + " WAIT 节点底应为 fillBlank, px=" + dpx;
+                }
+            } catch (Throwable t) { stDarkErr[0] = t; }
+        }}); } catch (Throwable t) { stDarkErr[0] = t; }
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            if (!savedStTheme.equals(org.swelement.core.theme.ThemeManager.getCurrent().getName())) {
+                org.swelement.core.theme.ThemeManager.setCurrent(savedStTheme);
+            }
+        }}); } catch (Throwable ignore) { }
+        if (stDarkErr[0] != null) throw new RuntimeException(stDarkErr[0]);
+        assert savedStTheme.equals(theme().getName()) : "Steps dark 分支后主题现场应恢复";
 
         System.out.println("AstSteps self-check OK");
     }

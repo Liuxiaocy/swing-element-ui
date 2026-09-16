@@ -177,31 +177,32 @@ public class AstRate extends AstInteractiveComponent {
     }
 
     /**
-     * 星形"已选"ink（满星/半星填充与同色细描边，画在白色星底上）：
-     * warning 派生到对白 ≥3.0:1（WCAG 1.4.11 非文字对比度）。
-     * <p>对照面是 drawStar 里硬编码的白色星底圆；组件内没有数字评分文字
-     * 承担同一信息（WCAG 1.4.11 冗余豁免不成立），故按达标派生而非豁免。</p>
+     * 星形"已选"ink（满星/半星填充与同色细描边，画在 fillBlank 星底上）：
+     * warning 派生到对星底 ≥3.0:1（WCAG 1.4.11 非文字对比度）。
+     * <p>对照面是 drawStar 里的星底圆（fillBlank：light #FFFFFF 与旧白底一致，dark 随主题）；
+     * 组件内没有数字评分文字承担同一信息（WCAG 1.4.11 冗余豁免不成立），
+     * 故按达标派生而非豁免。</p>
      *
      * @return 派生后的星形 ink
      */
     private Color starInk() {
-        return org.swelement.core.ElementTheme.ensureContrast(theme().getWarning(), Color.WHITE, 3.0f);
+        return org.swelement.core.ElementTheme.ensureContrast(theme().getWarning(), theme().getFillBlank(), 3.0f);
     }
 
     /**
-     * 空星边框 ink（画在白色星底上）：borderBase 派生到对白 ≥3.0:1（WCAG 1.4.11）。
+     * 空星边框 ink（画在 fillBlank 星底上）：borderBase 派生到对星底 ≥3.0:1（WCAG 1.4.11）。
      * <p>空星是"未选中"语义、已选星已传达同一信息（冗余装饰可豁免），但
-     * borderBase 对白仅 ~1.4:1（light {@code #DCDFE6}=1.33 / mac 系合成
+     * borderBase 对底仅 ~1.4:1（light {@code #DCDFE6}=1.33 / mac 系合成
      * {@code #C6C6C8}=1.71 / mac-dark 合成为纯白=1.00，描边几乎不可见），
      * 视觉上也影响可用性，故仍按达标派生。mac 系 token 带 alpha，
      * {@link org.swelement.core.ElementTheme#ensureContrast} 内部先合成到
-     * 星底再向黑推进，落点为刚好达标的中间灰（light ≈ {@code #8F9196}），
+     * 星底再推进，落点为刚好达标的中间灰（light ≈ {@code #8F9196}），
      * 视觉上仍是"浅灰描边的空星"（selfCheck 有中性灰守护断言）。</p>
      *
      * @return 派生后的空星边框色（不透明）
      */
     private Color emptyStarInk() {
-        return org.swelement.core.ElementTheme.ensureContrast(theme().getBorderBase(), Color.WHITE, 3.0f);
+        return org.swelement.core.ElementTheme.ensureContrast(theme().getBorderBase(), theme().getFillBlank(), 3.0f);
     }
 
     /**
@@ -262,10 +263,12 @@ public class AstRate extends AstInteractiveComponent {
         }
         Path2D star = starPath(cx, cy, r);
         Color ink = starInk();
-        Color fillCol = (filled > 0f) ? ink : Color.WHITE;
+        // 星底 = fillBlank（light #FFFFFF 与旧白底逐像素一致；dark 下不再白色星底）
+        Color starBase = theme().getFillBlank();
+        Color fillCol = (filled > 0f) ? ink : starBase;
         Color borderCol = (filled > 0f) ? ink : emptyStarInk();
-        // 背景：白底圆（避免穿透）
-        g.setColor(Color.WHITE);
+        // 背景：星底圆（避免穿透）
+        g.setColor(starBase);
         g.fill(star);
         if (filled == 0.5f) {
             // 半星：左半填充
@@ -437,23 +440,23 @@ public class AstRate extends AstInteractiveComponent {
         if (err[0] != null) throw new RuntimeException(err[0]);
 
         // ---- 四主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：满星/半星填充与同色描边
-        //      画在白色星底上，是"已选"信息的唯一载体（组件内无数字评分文字冗余，
+        //      画在 fillBlank 星底上，是"已选"信息的唯一载体（组件内无数字评分文字冗余，
         //      豁免不成立）→ warning 必须派生到达标（对绘制实际使用的色断言）----
         String savedRateTheme = theme().getName();
         try {
             for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
-                assertContrast(starInk(), Color.WHITE, tn + " rate 满星填充 on 白色星底", 3.0f);
+                assertContrast(starInk(), theme().getFillBlank(), tn + " rate 满星填充 on 星底", 3.0f);
                 // 色相语义守护：warning 派生只许向黑推进、保留"红>绿>蓝"的金色相，
                 // 偏离明显（蓝反超绿/红）即视为派生失败，应改走豁免裁定
                 Color ink = starInk();
                 assert ink.getRed() > ink.getGreen() && ink.getGreen() > ink.getBlue()
                         : tn + " rate warning 派生色相偏离金色语义: RGB(" + ink.getRed()
                           + "," + ink.getGreen() + "," + ink.getBlue() + ")";
-                // 空星边框（对白色星底）≥3.0（WCAG 1.4.11）：borderBase 原值仅 ~1.4:1，
+                // 空星边框（对星底）≥3.0（WCAG 1.4.11）：borderBase 原值仅 ~1.4:1，
                 // 派生落点须仍是中性灰系（浅灰描边空星语义），不许突兀偏色
                 Color emptyInk = emptyStarInk();
-                assertContrast(emptyInk, Color.WHITE, tn + " rate 空星边框 on 白色星底", 3.0f);
+                assertContrast(emptyInk, theme().getFillBlank(), tn + " rate 空星边框 on 星底", 3.0f);
                 int spread = Math.max(emptyInk.getRed(), Math.max(emptyInk.getGreen(), emptyInk.getBlue()))
                            - Math.min(emptyInk.getRed(), Math.min(emptyInk.getGreen(), emptyInk.getBlue()));
                 assert spread <= 8 : tn + " rate 空星边框派生偏离中性灰: RGB("
@@ -463,6 +466,42 @@ public class AstRate extends AstInteractiveComponent {
             org.swelement.core.theme.ThemeManager.setCurrent(savedRateTheme);
         }
         assert savedRateTheme.equals(theme().getName()) : "AstRate 自检应恢复原主题现场";
+
+        // ---- dark 白底回归：星底 token 化后，深色主题下空星底应为 fillBlank 而非纯白 ----
+        // （星底圆曾硬编码 Color.WHITE，dark 下白色星底刺眼；离屏采样末星中心验证 → finally 恢复主题）
+        String savedRateDarkTheme = theme().getName();
+        final Throwable[] rateDarkErr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                    org.swelement.core.theme.ThemeManager.setCurrent(dark);
+                    Color dfb = theme().getFillBlank();
+                    AstRate drt = new AstRate(5, true, 0);
+                    drt.setSize(drt.getPreferredSize());
+                    java.awt.image.BufferedImage dimg = new java.awt.image.BufferedImage(
+                            drt.getPreferredSize().width, drt.getPreferredSize().height,
+                            java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D dgg = dimg.createGraphics();
+                    try { drt.paint(dgg); } finally { dgg.dispose(); }
+                    // 末星（index 4，空星）中心：x = 2 + 4*(starSize+gap) + starSize/2, y = 高度中心
+                    int ss = drt.starSize, gp = drt.gap;
+                    int sx = 2 + 4 * (ss + gp) + ss / 2, sy = dimg.getHeight() / 2;
+                    int dpx = dimg.getRGB(sx, sy);
+                    assert ((dpx >>> 24) & 0xFF) > 200 : dark + " 空星应绘制星底, px=" + dpx;
+                    int dSample = Math.abs(((dpx >> 16) & 0xFF) - dfb.getRed())
+                            + Math.abs(((dpx >> 8) & 0xFF) - dfb.getGreen())
+                            + Math.abs((dpx & 0xFF) - dfb.getBlue());
+                    assert dSample <= 6 : dark + " 空星底应为 fillBlank, px=" + dpx;
+                }
+            } catch (Throwable t) { rateDarkErr[0] = t; }
+        }}); } catch (Throwable t) { rateDarkErr[0] = t; }
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            if (!savedRateDarkTheme.equals(org.swelement.core.theme.ThemeManager.getCurrent().getName())) {
+                org.swelement.core.theme.ThemeManager.setCurrent(savedRateDarkTheme);
+            }
+        }}); } catch (Throwable ignore) { }
+        if (rateDarkErr[0] != null) throw new RuntimeException(rateDarkErr[0]);
+        assert savedRateDarkTheme.equals(theme().getName()) : "Rate dark 分支后主题现场应恢复";
 
         assertKeyboardAccessible(this, "AstRate");
         System.out.println("AstRate self-check OK");

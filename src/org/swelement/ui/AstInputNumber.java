@@ -314,8 +314,11 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
             Graphics2D g2 = createGraphics(g);
             int w = getWidth(), h = getHeight();
             float hover = hoverProgress();
-            // 背景：白底，hover 时 FILL_BASE
-            Color bg = isEnabled() ? (hover > 0.01f ? lerp(Color.WHITE, theme().getFillBase(), hover) : Color.WHITE) : theme().getFillBase();
+            // 背景：fillBlank 底（light #FFFFFF 零变化；dark 下不再白底），hover 时渐变到 FILL_BASE
+            Color bg = isEnabled()
+                    ? (hover > 0.01f ? lerp(theme().getFillBlank(), theme().getFillBase(), hover)
+                                     : theme().getFillBlank())
+                    : theme().getFillBase();
             g2.setColor(bg);
             g2.fillRect(0, 0, w, h);
             // 左/右边框
@@ -343,8 +346,8 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
     // --- Self-check ---
     @Override
     protected void selfCheck() {
-        // 对比度：步进按钮文字 vs 背景
-        assertContrast(theme().getTextPrimary(), Color.WHITE, "InputNumber btn text on white");
+        // 对比度：步进按钮文字 vs 按钮底（fillBlank，light #FFFFFF 与旧白底一致）
+        assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "InputNumber btn text on fillBlank");
 
         boolean threw = false;
         try { new AstInputNumber(10, 1, 1, 0); } catch (IllegalArgumentException e) { threw = true; }
@@ -416,6 +419,52 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         boolean t4 = false;
         try { sz.setSize(9); } catch (IllegalArgumentException e) { t4 = true; }
         assert t4 : "InputNumber invalid tier throws";
+
+        // ---- dark 白底回归：步进按钮底 token 化后，深色主题下底色不再为纯白 ----
+        // （按钮底曾硬编码 Color.WHITE，dark 下白底浅字；离屏绘制统计验证 → finally 恢复主题）
+        String savedInDarkTheme = theme().getName();
+        final Throwable[] inDarkErr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                    org.swelement.core.theme.ThemeManager.setCurrent(dark);
+                    Color dfb = theme().getFillBlank();
+                    assertContrast(theme().getTextPrimary(), dfb, "InputNumber btn text (" + dark + ")");
+                    AstInputNumber dn = new AstInputNumber(0, 100, 1, 50);
+                    dn.setSize(140, 32);
+                    dn.doLayout();
+                    java.awt.image.BufferedImage dimg = new java.awt.image.BufferedImage(
+                            140, 32, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D dgg = dimg.createGraphics();
+                    try { dn.paint(dgg); } finally { dgg.dispose(); }
+                    // 只统计左右步进按钮列（中央 JTextField 底为 LAF 面，不在本治理范围）：
+                    // 按钮底应大面积为 fillBlank 且不残留纯白底
+                    int fbCount = 0, whiteCount = 0, total = 0;
+                    for (int y = 0; y < 32; y++)
+                        for (int x = 0; x < 140; x++) {
+                            if (x >= BTN_W && x < 140 - BTN_W) continue;
+                            int p = dimg.getRGB(x, y);
+                            if ((p >>> 24) < 8) continue;
+                            total++;
+                            int dS = Math.abs(((p >> 16) & 0xFF) - dfb.getRed())
+                                    + Math.abs(((p >> 8) & 0xFF) - dfb.getGreen())
+                                    + Math.abs((p & 0xFF) - dfb.getBlue());
+                            if (dS <= 6) fbCount++;
+                            if ((p & 0xFFFFFF) == 0xFFFFFF) whiteCount++;
+                        }
+                    assert fbCount * 2 > total
+                            : dark + " 步进按钮底应大面积为 fillBlank, fbCount=" + fbCount + "/" + total;
+                    assert whiteCount < 50 : dark + " 步进按钮不应残留纯白底, whiteCount=" + whiteCount;
+                }
+            } catch (Throwable t) { inDarkErr[0] = t; }
+        }}); } catch (Throwable t) { inDarkErr[0] = t; }
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            if (!savedInDarkTheme.equals(org.swelement.core.theme.ThemeManager.getCurrent().getName())) {
+                org.swelement.core.theme.ThemeManager.setCurrent(savedInDarkTheme);
+            }
+        }}); } catch (Throwable ignore) { }
+        if (inDarkErr[0] != null) throw new RuntimeException(inDarkErr[0]);
+        assert savedInDarkTheme.equals(theme().getName()) : "InputNumber dark 分支后主题现场应恢复";
 
         System.out.println("AstInputNumber self-check OK");
     }

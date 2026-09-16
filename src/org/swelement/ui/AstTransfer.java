@@ -88,14 +88,16 @@ public class AstTransfer extends AstContainerComponent {
     private static final int MIN_BUTTON_W = 48;
 
     /**
-     * 勾选框 ink（勾选态边框 + 对勾）：primary 派生到对白底 ≥3.0:1
-     * （WCAG 1.4.11 非文字对比度；勾选状态的图形载体。AstTree.checkedFill ×0.9 加深同族）。
+     * 勾选框 ink（勾选态边框 + 对勾）：primary 派生到对行底 fillBlank ≥3.0:1
+     * （WCAG 1.4.11 非文字对比度；勾选状态的图形载体。AstTree.checkedFill ×0.9 加深同族；
+     *   light fillBlank #FFFFFF 与旧白底一致）。
      *
      * @return 派生后的勾选框 ink
      */
     private static Color checkInk() {
         return org.swelement.core.ElementTheme.ensureContrast(
-                org.swelement.core.theme.ThemeManager.getCurrent().getPrimary(), Color.WHITE, 3.0f);
+                org.swelement.core.theme.ThemeManager.getCurrent().getPrimary(),
+                org.swelement.core.theme.ThemeManager.getCurrent().getFillBlank(), 3.0f);
     }
 
     // --- F4: 自定义文案与空态 ---
@@ -220,7 +222,7 @@ public class AstTransfer extends AstContainerComponent {
         leftList = makeList(leftModel);
         leftList.setCellRenderer(new TransferCellRenderer(true));
         leftList.setFont(theme().getFontSmall());
-        leftList.setBackground(Color.WHITE);
+        leftList.setBackground(theme().getFillBlank());
         leftList.setSelectionBackground(theme().getFillBase());
         leftList.setSelectionForeground(theme().getTextPrimary());
         leftList.setVisibleRowCount(8);
@@ -267,7 +269,7 @@ public class AstTransfer extends AstContainerComponent {
         rightList = makeList(rightModel);
         rightList.setCellRenderer(new TransferCellRenderer(false));
         rightList.setFont(theme().getFontSmall());
-        rightList.setBackground(Color.WHITE);
+        rightList.setBackground(theme().getFillBlank());
         rightList.setSelectionBackground(theme().getFillBase());
         rightList.setSelectionForeground(theme().getTextPrimary());
         rightList.setVisibleRowCount(8);
@@ -338,7 +340,7 @@ public class AstTransfer extends AstContainerComponent {
     /** 在列表区空态时居中绘制提示文本，使用 TEXT_REGULAR 颜色保证 WCAG AA 对比度。 */
     private void paintEmptyHint(Graphics g, JList<?> list) {
         // 空态提示是功能性文本，用 TEXT_REGULAR（6.1:1）而非 TEXT_PLACEHOLDER（1.7:1，不达 WCAG AA）
-        assertContrast(theme().getTextRegular(), Color.WHITE, "AstTransfer empty hint on white");
+        assertContrast(theme().getTextRegular(), theme().getFillBlank(), "AstTransfer empty hint on fillBlank");
         Graphics2D g2 = (Graphics2D) g.create();
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g2.setFont(theme().getFontSmall());
@@ -562,14 +564,15 @@ public class AstTransfer extends AstContainerComponent {
                     Graphics2D g2 = (Graphics2D) g.create();
                     g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                     boolean checked = (leftSide && leftChecked.contains(key)) || (!leftSide && rightChecked.contains(key));
-                    // 始终填充白底（保证文字对比度断言成立 + 行不透明）
-                    g2.setColor(Color.WHITE);
+                    // 始终填充行底（fillBlank：light #FFFFFF 零变化、dark 下不再白底浅字；
+                    // 保证文字对比度断言成立 + 行不透明）
+                    g2.setColor(theme().getFillBlank());
                     g2.fillRect(0, 0, getWidth(), getHeight());
                     if (isSelected) {
                         g2.setColor(theme().getFillBase());
                         g2.fillRect(0, 0, getWidth(), getHeight());
                     }
-                    // 勾选框 □/☑（勾选态边框与对勾用派生 ink：对白底 ≥3.0，WCAG 1.4.11）
+                    // 勾选框 □/☑（勾选态边框与对勾用派生 ink：对行底 fillBlank ≥3.0，WCAG 1.4.11）
                     Color checkInk = checkInk();
                     int bx = 10, by = (getHeight() - 14) / 2, bs = 14;
                     g2.setColor(checked ? checkInk : theme().getBorderBase());
@@ -585,7 +588,7 @@ public class AstTransfer extends AstContainerComponent {
                     Item it = allItems.get(key);
                     String label = it == null ? key : it.label;
                     g2.setColor(theme().getTextPrimary());
-                    assertContrast(theme().getTextPrimary(), Color.WHITE, "AstTransfer cell text");
+                    assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstTransfer cell text");
                     g2.setFont(cellFont);
                     FontMetrics fm = g2.getFontMetrics();
                     int baseY = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
@@ -637,6 +640,17 @@ public class AstTransfer extends AstContainerComponent {
             }
         }
         return n;
+    }
+
+    /**
+     * 主题切换时刷新列表底色：left/right JList 的 setBackground 是构建期快照属性，
+     * 不随 paint 读取 token，需在此同步（dark 下不得残留构建期的白色列表底）。
+     */
+    @Override
+    protected void onThemeUpdated(org.swelement.core.theme.Theme oldTheme, org.swelement.core.theme.Theme newTheme) {
+        super.onThemeUpdated(oldTheme, newTheme);
+        if (leftList != null) leftList.setBackground(newTheme.getFillBlank());
+        if (rightList != null) rightList.setBackground(newTheme.getFillBlank());
     }
 
     /**
@@ -797,17 +811,50 @@ public class AstTransfer extends AstContainerComponent {
         assert threw : "null 空态文案应抛异常";
 
         // ---- 四主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：勾选框（对绘制实际使用的色断言）----
-        // 勾选框边框 + 对勾均为 primary 状态色（勾选状态的图形载体）→ 须 ≥3.0（白底行）。
+        // 勾选框边框 + 对勾均为 primary 状态色（勾选状态的图形载体）→ 须 ≥3.0（fillBlank 行底）。
         String savedXferTheme = theme().getName();
         try {
             for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
-                assertContrast(checkInk(), Color.WHITE, tn + " AstTransfer 勾选框 on 白底", 3.0f);
+                assertContrast(checkInk(), theme().getFillBlank(), tn + " AstTransfer 勾选框 on 行底", 3.0f);
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedXferTheme);
         }
         assert savedXferTheme.equals(theme().getName()) : "AstTransfer 自检应恢复原主题现场";
+
+        // ---- dark 白底回归：列表行底 token 化后，深色主题下行底应为 fillBlank 且文字可见 ----
+        // （列表/渲染行底曾硬编码 Color.WHITE，dark 下白底浅字；离屏整框渲染统计 → finally 恢复主题）
+        String savedXferDarkTheme = theme().getName();
+        final Throwable[] xferDarkErr = {null};
+        try { javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                    org.swelement.core.theme.ThemeManager.setCurrent(dark);
+                    Color dfb = theme().getFillBlank();
+                    assertContrast(theme().getTextPrimary(), dfb, "AstTransfer cell text (" + dark + ")");
+                    assert leftList.getBackground().equals(dfb) && rightList.getBackground().equals(dfb)
+                            : dark + " 列表 setBackground 应为 fillBlank";
+                    java.awt.image.BufferedImage dimg = renderTransfer(AstTransfer.this);
+                    int fbCount = 0, whiteCount = 0;
+                    for (int y = 0; y < dimg.getHeight(); y++)
+                        for (int x = 0; x < dimg.getWidth(); x++) {
+                            int p = dimg.getRGB(x, y);
+                            if ((p >>> 24) < 8) continue;
+                            int dS = Math.abs(((p >> 16) & 0xFF) - dfb.getRed())
+                                    + Math.abs(((p >> 8) & 0xFF) - dfb.getGreen())
+                                    + Math.abs((p & 0xFF) - dfb.getBlue());
+                            if (dS <= 6) fbCount++;
+                            if ((p & 0xFFFFFF) == 0xFFFFFF) whiteCount++;
+                        }
+                    assert fbCount > 5000 : dark + " 列表行底应大面积为 fillBlank, fbCount=" + fbCount;
+                    assert whiteCount < 50 : dark + " 不应残留纯白行底, whiteCount=" + whiteCount;
+                }
+            } catch (Throwable t) { xferDarkErr[0] = t; }
+        }}); } catch (Throwable t) { xferDarkErr[0] = t; }
+        org.swelement.core.theme.ThemeManager.setCurrent(savedXferDarkTheme);
+        if (xferDarkErr[0] != null) throw new RuntimeException(xferDarkErr[0]);
+        assert savedXferDarkTheme.equals(theme().getName()) : "AstTransfer dark 分支后主题现场应恢复";
 
         System.out.println("AstTransfer self-check OK");
     }
