@@ -149,8 +149,19 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
     /** 列宽度（160 像素） */
     private static final int COL_W = 160;
 
-    /** 行高度（32 像素） */
-    private static final int ROW_H = 32;
+    /** 行内文字区高度（32 像素，对齐 Element Plus 级联节点行高） */
+    private static final int ROW_TEXT_H = 32;
+
+    /** 行上下留白（各 5 像素）：选项之间的可见间距，视觉对齐 Element Plus 级联面板 */
+    static final int ROW_V_PAD = 5;
+
+    /**
+     * 行高（文字区 + 上下留白 = 42 像素）。
+     *
+     * <p>行组件边界即点击命中区间，绘制（行内基线/箭头定位）与布局（列高/弹层高）
+     * 共用本常量 —— 同一套几何，点击不会与所见错位。</p>
+     */
+    static final int ROW_H = ROW_TEXT_H + 2 * ROW_V_PAD;
 
     /** 最大可见行数（超过时启用滚动） */
     private static final int MAX_VISIBLE_ROWS = 8;
@@ -525,7 +536,11 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             this.parent = parent;
             this.option = option;
             this.index = index;
-            setLayout(new BorderLayout());
+            // 不设布局管理器：本组件零子组件、整行自绘。
+            // 此前设 BorderLayout（无子组件 → 默认 minimum 0x0），BoxLayout Y_AXIS 的
+            // 对齐宽度算法把行钳到半宽 80px —— 行背景/文字只画了左半列，
+            // 右半列点击无响应（命中区与视觉错位）。min=pref=max 同一几何常量，布局确定。
+            setMinimumSize(new Dimension(COL_W, ROW_H));
             setPreferredSize(new Dimension(COL_W, ROW_H));
             setMaximumSize(new Dimension(COL_W, ROW_H));
             anim.register("hover", 150, Easing::easeInOut);
@@ -573,11 +588,11 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             }
             g2.setColor(bg);
             g2.fillRect(0, 0, getWidth(), getHeight());
-            // Label: left padding 16px, vertical center
+            // Label: left padding 16px, vertically centered (shared baseline geometry, see rowTextBaselineY)
             g2.setColor(textColor);
             g2.setFont(theme().getFontBase());
             FontMetrics fm = g2.getFontMetrics();
-            int baseY = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
+            int baseY = rowTextBaselineY(getHeight(), fm);
             String label = option.label;
             int maxW = getWidth() - 32;
             if (fm.stringWidth(label) > maxW) {
@@ -603,6 +618,25 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
         @Override protected void selfCheck() { }
+    }
+
+    // ==================== 行几何（包私有：绘制与 selfCheck 断言共用同一公式，避免两套算法漂移）====================
+
+    /**
+     * 行内文字基线 y：按字体 ascent+descent 在行内垂直居中。
+     *
+     * <p>忽略 leading —— 部分字体（尤其中文字体）leading 偏大，直接用
+     * {@code fm.getHeight()} 居中会让墨迹整体偏上、视觉贴顶。绘制
+     * （{@link CascaderRow#paintComponent}）与 selfCheck 墨迹居中断言共用本公式；
+     * 点击命中区间即行组件 bounds（{@link #ROW_H}），与绘制同一套几何。</p>
+     *
+     * @param rowHeight 行高（px）
+     * @param fm        行内文字的字体度量
+     * @return drawString 使用的基线 y
+     */
+    static int rowTextBaselineY(int rowHeight, FontMetrics fm) {
+        int textH = fm.getAscent() + fm.getDescent();
+        return (rowHeight - textH) / 2 + fm.getAscent();
     }
 
     // ==================== 颜色派生（包私有：自检用同一公式断言，避免绘制与断言两套算法漂移）====================
@@ -763,6 +797,51 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             try { r.paint(gg); } finally { gg.dispose(); }
             int px = img.getRGB(10, 16); int a = (px >>> 24) & 0xFF;
             assert a > 100 : "row painted opaque";
+            // ---- 交互打磨：行内文字垂直居中 + 选项行间距（断言与绘制共用 rowTextBaselineY/ROW_H 同一几何）----
+            // 离屏绘制首列（广东 / 上海 两行），逐扫描线找文字墨迹（x 限定文字区 [16, COL_W-40)，避开右侧箭头；
+            // 墨迹 = 与 fillBlank 色差和 > 24 的像素）：
+            // ① 首行墨迹在 ROW_H 行区间内垂直居中：上下留白各 ≥3px（不贴行缘/不贴顶）且对称（允差 ≤4px）；
+            // ② 相邻两行墨迹区间之间有 ≥2px 纯背景带（行间距可见，墨迹不贴连）。
+            java.awt.image.BufferedImage colImg = new java.awt.image.BufferedImage(
+                    COL_W, 2 * ROW_H, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            ColumnPanel col0 = c2.columns.get(0);
+            col0.setSize(COL_W, 2 * ROW_H);
+            col0.doLayout();
+            Graphics2D cg = colImg.createGraphics();
+            try { col0.paint(cg); } finally { cg.dispose(); }
+            // 行组件必须铺满整列宽、按 ROW_H 顺序紧密堆叠（命中区=绘制区同一几何，点击不与所见错位；
+            // 回归：行曾有 BorderLayout 空布局致默认 minimum 0x0，被 BoxLayout 钳到半宽 80px）
+            for (int ri = 0; ri < col0.getComponentCount(); ri++) {
+                Component rc = col0.getComponent(ri);
+                assert rc.getWidth() == COL_W
+                        : "行组件必须铺满列宽（命中区=整列，避免点击错位）: row" + ri + "=" + rc.getBounds();
+                assert rc.getHeight() == ROW_H && rc.getY() == ri * ROW_H
+                        : "行组件应按 ROW_H 顺序堆叠: row" + ri + "=" + rc.getBounds();
+            }
+            Color fb = theme().getFillBlank();
+            boolean[] inkLine = new boolean[2 * ROW_H];
+            for (int y = 0; y < 2 * ROW_H; y++)
+                for (int x = 16; x < COL_W - 40; x++) {
+                    int p = colImg.getRGB(x, y);
+                    int d = Math.abs(((p >> 16) & 0xFF) - fb.getRed())
+                            + Math.abs(((p >> 8) & 0xFF) - fb.getGreen())
+                            + Math.abs((p & 0xFF) - fb.getBlue());
+                    if (d > 24) { inkLine[y] = true; break; }
+                }
+            int b0Top = -1, b0Bot = -1, b1Top = -1, b1Bot = -1;
+            for (int y = 0; y < ROW_H; y++) if (inkLine[y]) { if (b0Top < 0) b0Top = y; b0Bot = y; }
+            for (int y = ROW_H; y < 2 * ROW_H; y++) if (inkLine[y]) { if (b1Top < 0) b1Top = y; b1Bot = y; }
+            assert b0Top >= 0 && b1Top >= 0
+                    : "两行都应检出文字墨迹: b0Top=" + b0Top + " b1Top=" + b1Top;
+            int gapTop = b0Top, gapBot = ROW_H - 1 - b0Bot;
+            assert gapTop >= 3 && gapBot >= 3
+                    : "首行文字墨迹不应贴行缘: topGap=" + gapTop + " botGap=" + gapBot;
+            assert Math.abs(gapTop - gapBot) <= 4
+                    : "首行文字墨迹应垂直居中于行区间（上下留白允差±4px）: topGap=" + gapTop + " botGap=" + gapBot;
+            int bandGap = b1Top - b0Bot - 1;
+            assert bandGap >= 2
+                    : "相邻两行墨迹间应有可见行间距（≥2px 纯背景，不贴连）: gap=" + bandGap
+                      + " [b0=" + b0Top + ".." + b0Bot + " b1=" + b1Top + ".." + b1Bot + "]";
             c2.hideCascader();
             jf.dispose();
         }}); } catch (Throwable t) { err[0] = t; }
