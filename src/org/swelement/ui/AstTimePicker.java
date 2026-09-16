@@ -259,12 +259,12 @@ public class AstTimePicker extends AstInteractiveComponent {
         Graphics2D g2 = createGraphics(g);
         float hover = anim.getProgress("hover");
         int w = getWidth(), h = getHeight();
-        // 触发框：白底 + BORDER_BASE 边框（hover 时 PRIMARY）
+        // 触发框：fillBlank 底 + BORDER_BASE 边框（hover 时 PRIMARY；light 与旧白底一致）
         Color borderC = hover > 0.01f
             ? lerp(theme().getBorderBase(), theme().getPrimary(), hover)
             : theme().getBorderBase();
         RoundRectangle2D rect = new RoundRectangle2D.Float(0.5f, 0.5f, w-1.5f, h-1.5f, theme().getRadiusBase(), theme().getRadiusBase());
-        g2.setColor(Color.WHITE);
+        g2.setColor(theme().getFillBlank());
         g2.fill(rect);
         g2.setColor(borderC);
         g2.setStroke(new BasicStroke(1f));
@@ -287,7 +287,7 @@ public class AstTimePicker extends AstInteractiveComponent {
                 : String.format("%02d:%02d", hour, minute);
         }
         g2.setColor(theme().getTextPrimary());
-        assertContrast(theme().getTextPrimary(), Color.WHITE, "AstTimePicker field text");
+        assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstTimePicker field text");
         g2.setFont(theme().getFontBase());
         FontMetrics fm = g2.getFontMetrics();
         int baseY = (h - fm.getHeight()) / 2 + fm.getAscent();
@@ -480,7 +480,8 @@ public class AstTimePicker extends AstInteractiveComponent {
             list.setSelectionBackground(selectionBg()); // 主色加深变体：白字 ≥4.5:1
             list.setSelectionForeground(Color.WHITE);
             list.setForeground(theme().getTextPrimary());
-            list.setBackground(Color.WHITE);
+            // 行底 = 主题 fillBlank（light #FFFFFF 零变化；dark 下不再白底浅字）
+            list.setBackground(theme().getFillBlank());
             list.setFixedCellHeight(ROW_H);
             list.setVisibleRowCount(VISIBLE_ROWS);
             list.setSelectedIndex(current);
@@ -509,7 +510,7 @@ public class AstTimePicker extends AstInteractiveComponent {
             sp.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
             sp.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
             sp.setBorder(null);
-            sp.getViewport().setBackground(Color.WHITE);
+            sp.getViewport().setBackground(theme().getFillBlank());
             // 确保选中项可见
             int cell = current;
             if (cell >= 0) {
@@ -866,6 +867,104 @@ public class AstTimePicker extends AstInteractiveComponent {
             org.swelement.core.theme.ThemeManager.setCurrent(savedTpTheme);
         }
         assert savedTpTheme.equals(theme().getName()) : "TimePicker 对比度矩阵后主题现场应恢复";
+
+        // ---- dark 白底回归：触发框/列表行底 token 化后，深色主题下底色像素应为 fillBlank ----
+        // （触发框行底曾硬编码 Color.WHITE，dark 下白底浅字不可见；参照 AstTree 修复模式，
+        //   setCurrent 深色主题 → 离屏绘制采样 == fillBlank + 对比度断言 → finally 恢复主题）
+        String savedTpDarkTheme = theme().getName();
+        final Throwable[] tpDarkErr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                    org.swelement.core.theme.ThemeManager.setCurrent(dark);
+                    Color dfb = theme().getFillBlank();
+                    assertContrast(theme().getTextPrimary(), dfb, "AstTimePicker field text (" + dark + ")");
+                    // 触发框：离屏绘制统计（避开文字墨迹）：底色应大面积为 fillBlank。
+                    // 不做"无纯白像素"扫描：mac-dark 的 textPrimary 即纯白（合法文字墨）。
+                    AstTimePicker dtv = new AstTimePicker();
+                    dtv.setSize(dtv.getPreferredSize());
+                    java.awt.image.BufferedImage dimg = new java.awt.image.BufferedImage(
+                            Math.max(1, dtv.getWidth()), Math.max(1, dtv.getHeight()),
+                            java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D dgg = dimg.createGraphics();
+                    try { dtv.paint(dgg); } finally { dgg.dispose(); }
+                    int fFb = 0, fTotal = 0;
+                    for (int y = 0; y < dimg.getHeight(); y++)
+                        for (int x = 0; x < dimg.getWidth(); x++) {
+                            int p = dimg.getRGB(x, y);
+                            if ((p >>> 24) < 8) continue;
+                            fTotal++;
+                            int dS = Math.abs(((p >> 16) & 0xFF) - dfb.getRed())
+                                    + Math.abs(((p >> 8) & 0xFF) - dfb.getGreen())
+                                    + Math.abs((p & 0xFF) - dfb.getBlue());
+                            if (dS <= 6) fFb++;
+                        }
+                    assert fFb * 2 > fTotal : dark + " 触发框底应大面积为 fillBlank, fFb=" + fFb + "/" + fTotal;
+                    // 下拉列表面板：入窗布局（嵌套 JList 需 validate）后离屏绘制，
+                    // 统计列表行底：应大面积为 fillBlank，且不残留纯白行底
+                    TimePanel dtp = new TimePanel(false, 8, 30, 0, new TimePanel.Callback() {
+                        public void onPick(int h, int m, int s) {}
+                        public void onConfirm() {}
+                    });
+                    JFrame dholder = new JFrame();
+                    try {
+                        dholder.getContentPane().add(dtp);
+                        dholder.pack(); // 使层级 displayable 并递归 validate 布局
+                        Dimension dtps = dtp.getSize();
+                        java.awt.image.BufferedImage dpimg = new java.awt.image.BufferedImage(
+                                Math.max(1, dtps.width), Math.max(1, dtps.height),
+                                java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                        Graphics2D dpg = dpimg.createGraphics();
+                        try { dtp.paint(dpg); } finally { dpg.dispose(); }
+                        Color dfb2 = org.swelement.core.theme.ThemeManager.getCurrent().getFillBlank();
+                        // 列表行底断言（两口径）：
+                        // a) JList/viewport 的 background 属性 == fillBlank（空视口区域的实际底色）
+                        int listCount = 0;
+                        java.util.Queue<Container> dq = new java.util.LinkedList<Container>(); dq.add(dtp);
+                        while (!dq.isEmpty()) {
+                            Container cur = dq.poll();
+                            for (int i = 0; i < cur.getComponentCount(); i++) {
+                                Component ch = cur.getComponent(i);
+                                if (ch instanceof JList) {
+                                    JList<?> jl = (JList<?>) ch;
+                                    assert jl.getBackground().equals(dfb2)
+                                            : dark + " JList 底应为 fillBlank, got " + jl.getBackground();
+                                    listCount++;
+                                }
+                                if (ch instanceof JScrollPane) {
+                                    assert ((JScrollPane) ch).getViewport().getBackground().equals(dfb2)
+                                            : dark + " viewport 底应为 fillBlank";
+                                }
+                                if (ch instanceof Container) dq.add((Container) ch);
+                            }
+                        }
+                        assert listCount == 2 : dark + " 应有 2 个 JList, got " + listCount;
+                        // b) 绘制级：行底应大面积为 fillBlank。注意选中行前景为白字（白字彩底
+                        //    的合法语义墨），故不做"无纯白像素"扫描，避免误伤文字墨。
+                        int fbCount = 0;
+                        for (int y = 0; y < dpimg.getHeight(); y++)
+                            for (int x = 0; x < dpimg.getWidth(); x++) {
+                                int p = dpimg.getRGB(x, y);
+                                if ((p >>> 24) < 8) continue;
+                                int dS = Math.abs(((p >> 16) & 0xFF) - dfb2.getRed())
+                                        + Math.abs(((p >> 8) & 0xFF) - dfb2.getGreen())
+                                        + Math.abs((p & 0xFF) - dfb2.getBlue());
+                                if (dS <= 6) fbCount++;
+                            }
+                        assert fbCount > 500 : dark + " 列表行底应大面积为 fillBlank, fbCount=" + fbCount;
+                    } finally {
+                        dholder.dispose();
+                    }
+                }
+            } catch (Throwable dtp) { tpDarkErr[0] = dtp; }
+        }}); } catch (Throwable dte) { tpDarkErr[0] = dte; }
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            if (!savedTpDarkTheme.equals(org.swelement.core.theme.ThemeManager.getCurrent().getName())) {
+                org.swelement.core.theme.ThemeManager.setCurrent(savedTpDarkTheme);
+            }
+        }}); } catch (Throwable ignore) { }
+        if (tpDarkErr[0] != null) throw new RuntimeException(tpDarkErr[0]);
+        assert savedTpDarkTheme.equals(theme().getName()) : "TimePicker dark 分支后主题现场应恢复";
 
         System.out.println("AstTimePicker self-check OK");
     }

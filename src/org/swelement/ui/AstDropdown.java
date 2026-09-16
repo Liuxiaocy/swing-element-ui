@@ -292,7 +292,8 @@ public class AstDropdown extends AstInteractiveComponent {
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
             float hover = anim.getProgress("hover");
-            Color bg = Color.WHITE;
+            // 行底 = 主题 fillBlank（light #FFFFFF 零变化；dark 下不再白底浅字）
+            Color bg = theme().getFillBlank();
             Color textColor = theme().getTextPrimary();
             if (hover > 0.01f) {
                 // Primary tinted background, alpha based on hover
@@ -302,8 +303,8 @@ public class AstDropdown extends AstInteractiveComponent {
                 // Blend text color toward primary 加深变体（生主色末态对白 2.78:1 不达 AA）
                 textColor = lerp(theme().getTextPrimary(), hoverInk(), hover);
             }
-            assertContrast(theme().getTextPrimary(), Color.WHITE, "AstDropdown.ItemRow idle");
-            assertContrast(textColor, Color.WHITE, "AstDropdown.ItemRow hover-text");
+            assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstDropdown.ItemRow idle");
+            assertContrast(textColor, bg, "AstDropdown.ItemRow hover-text");
             g2.setColor(bg);
             g2.fillRect(0, 0, getWidth(), getHeight());
             // Update JLabel foreground so text matches hover lerp
@@ -373,14 +374,14 @@ public class AstDropdown extends AstInteractiveComponent {
     // ==================== 颜色派生（包私有：自检用同一公式断言，避免绘制与断言两套算法漂移）====================
 
     /**
-     * hover 末态墨：主色对"满 hover 淡染合成面"（α18 主色叠白色行底 ≈ #F2F8FF）派生到 ≥ 4.5:1
+     * hover 末态墨：主色对"满 hover 淡染合成面"（α18 主色叠 fillBlank 行底，light ≈ #F2F8FF）派生到 ≥ 4.5:1
      * （AstBreadcrumb.hoverInk 同族公式，对照面取实际行底合成色）。
      * <p>原实现 hover 文字 lerp 终点为生主色：对白 2.78:1（light/dark）、4.02:1（mac）、
      * 3.65:1（mac-dark），全不达 AA。</p>
      */
     Color hoverInk() {
         Color p = theme().getPrimary();
-        Color hoverFill = ElementTheme.composite(new Color(p.getRed(), p.getGreen(), p.getBlue(), 18), Color.WHITE);
+        Color hoverFill = ElementTheme.composite(new Color(p.getRed(), p.getGreen(), p.getBlue(), 18), theme().getFillBlank());
         return ElementTheme.ensureContrast(p, hoverFill, 4.5f);
     }
     // --- Self-check ---
@@ -525,17 +526,46 @@ public class AstDropdown extends AstInteractiveComponent {
         }}); } catch (Throwable t) { err2[0] = t; }
         if (err2[0] != null) throw new RuntimeException(err2[0]);
 
-        // ---- 四主题对比度矩阵：hover 末态墨（lerp 终点色）on 白色行底（对绘制实际使用的色断言）----
+        // ---- 四主题对比度矩阵：hover 末态墨（lerp 终点色）on fillBlank 行底（对绘制实际使用的色断言）----
         String savedDdInkTheme = theme().getName();
         try {
             for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
-                assertContrast(hoverInk(), Color.WHITE, tn + " AstDropdown hover 末态墨 on 白色行底");
+                assertContrast(hoverInk(), theme().getFillBlank(), tn + " AstDropdown hover 末态墨 on fillBlank 行底");
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedDdInkTheme);
         }
         assert savedDdInkTheme.equals(theme().getName()) : "Dropdown 对比度矩阵后主题现场应恢复";
+
+        // ---- dark 白底回归：行底 token 化后，深色主题下行底像素应为 fillBlank ----
+        String savedDdDarkTheme = theme().getName();
+        final Throwable[] ddDarkErr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                    org.swelement.core.theme.ThemeManager.setCurrent(dark);
+                    assertContrast(theme().getTextPrimary(), theme().getFillBlank(),
+                            "AstDropdown idle row (" + dark + ")");
+                    AstDropdown ddm = new AstDropdown("菜单", new Item[]{ new Item("操作1", null), new Item("操作2", null) });
+                    ItemRow row = ddm.new ItemRow(new Item("操作1", null));
+                    row.setSize(row.getPreferredSize());
+                    java.awt.image.BufferedImage dimg = new java.awt.image.BufferedImage(
+                            row.getWidth(), row.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D dgg = dimg.createGraphics();
+                    try { row.paint(dgg); } finally { dgg.dispose(); }
+                    Color dfb = theme().getFillBlank();
+                    int px = dimg.getRGB(4, row.getHeight() / 2);
+                    int dSample = Math.abs(((px >> 16) & 0xFF) - dfb.getRed())
+                            + Math.abs(((px >> 8) & 0xFF) - dfb.getGreen())
+                            + Math.abs((px & 0xFF) - dfb.getBlue());
+                    assert dSample <= 6 : dark + " 行底应为 fillBlank, px=" + px;
+                }
+            } catch (Throwable t) { ddDarkErr[0] = t; }
+        }}); } catch (Throwable t) { ddDarkErr[0] = t; }
+        org.swelement.core.theme.ThemeManager.setCurrent(savedDdDarkTheme);
+        if (ddDarkErr[0] != null) throw new RuntimeException(ddDarkErr[0]);
+        assert savedDdDarkTheme.equals(theme().getName()) : "Dropdown dark 分支后主题现场应恢复";
 
         System.out.println("AstDropdown self-check OK");
     }

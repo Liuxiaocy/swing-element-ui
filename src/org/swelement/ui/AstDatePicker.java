@@ -613,7 +613,8 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
             int W = getWidth(), H = getHeight();
-            Color bg = Color.WHITE;
+            // 面板底 = 主题 fillBlank（light #FFFFFF 零变化；dark 下不再白底浅字）
+            Color bg = AstDatePicker.this.theme().getFillBlank();
             Color borderC = AstDatePicker.this.theme().getBorderBase();
             int r = AstDatePicker.this.theme().getRadiusBase() * 2;
             RoundRectangle2D rect = new RoundRectangle2D.Float(0.5f, 0.5f, W-1.5f, H-1.5f, r, r);
@@ -624,7 +625,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             int headerY = 0;
             String headerText = viewMonth.getYear() + " 年 " + viewMonth.getMonthValue() + " 月";
             g2.setColor(AstDatePicker.this.theme().getTextPrimary());
-            AstDatePicker.this.assertContrast(AstDatePicker.this.theme().getTextPrimary(), Color.WHITE, "AstDatePicker header");
+            AstDatePicker.this.assertContrast(AstDatePicker.this.theme().getTextPrimary(), bg, "AstDatePicker header");
             g2.setFont(AstDatePicker.this.theme().getFontBase().deriveFont(Font.BOLD));
             FontMetrics hfm = g2.getFontMetrics();
             int hx = (W - hfm.stringWidth(headerText)) / 2;
@@ -662,7 +663,8 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                 bandLo = rs.isBefore(re) ? rs : re;
                 bandHi = rs.isAfter(re) ? rs : re;
             }
-            Color bandTint = lerp(Color.WHITE, AstDatePicker.this.theme().getPrimary(), 0.10f);
+            // 格子底纹对照面 = 面板底 fillBlank（light 与旧白底一致）
+            Color bandTint = lerp(bg, AstDatePicker.this.theme().getPrimary(), 0.10f);
             // 悬停格：浅 PRIMARY 底纹，浓度随 DAY_HOVER 进度淡入淡出
             LocalDate hoveredDay = hoverDay;
             float hoverP = hoverAnim.getProgress(DAY_HOVER);
@@ -697,26 +699,26 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                         AstDatePicker.this.assertContrast(AstDatePicker.this.theme().getTextPrimary(), bandTint, "AstDatePicker range band");
                     } else if (isHovered) {
                         // 悬停格：浅 PRIMARY 底纹（浓度随动画淡入）+ TEXT_PRIMARY 文字（做 AA 断言）
-                        Color hvTint = lerp(Color.WHITE, AstDatePicker.this.theme().getPrimary(), 0.12f * hoverP);
+                        Color hvTint = lerp(bg, AstDatePicker.this.theme().getPrimary(), 0.12f * hoverP);
                         g2.setColor(hvTint);
                         g2.fill(new RoundRectangle2D.Float(cellX + 2, cellY + 2, CELL_W - 4, CELL_H - 4, 4, 4));
                         g2.setColor(AstDatePicker.this.theme().getTextPrimary());
                         AstDatePicker.this.assertContrast(AstDatePicker.this.theme().getTextPrimary(), hvTint, "AstDatePicker hover day");
                     } else if (isToday) {
-                        g2.setColor(Color.WHITE);
+                        g2.setColor(bg);
                         g2.fill(new RoundRectangle2D.Float(cellX + 2, cellY + 2, CELL_W - 4, CELL_H - 4, 4, 4));
                         g2.setColor(AstDatePicker.this.theme().getPrimary());
                         g2.setStroke(new BasicStroke(1.5f));
                         g2.draw(new RoundRectangle2D.Float(cellX + 2.5f, cellY + 2.5f, CELL_W - 5, CELL_H - 5, 4, 4));
                         g2.setColor(AstDatePicker.this.todayInk());
-                        AstDatePicker.this.assertContrast(AstDatePicker.this.todayInk(), Color.WHITE, "AstDatePicker today text");
+                        AstDatePicker.this.assertContrast(AstDatePicker.this.todayInk(), bg, "AstDatePicker today text");
                     } else if (isCurrentMonth) {
-                        g2.setColor(Color.WHITE);
+                        g2.setColor(bg);
                         g2.fill(new RoundRectangle2D.Float(cellX + 2, cellY + 2, CELL_W - 4, CELL_H - 4, 4, 4));
                         g2.setColor(AstDatePicker.this.theme().getTextPrimary());
-                        AstDatePicker.this.assertContrast(AstDatePicker.this.theme().getTextPrimary(), Color.WHITE, "AstDatePicker normal day");
+                        AstDatePicker.this.assertContrast(AstDatePicker.this.theme().getTextPrimary(), bg, "AstDatePicker normal day");
                     } else {
-                        g2.setColor(Color.WHITE);
+                        g2.setColor(bg);
                         g2.fill(new RoundRectangle2D.Float(cellX + 2, cellY + 2, CELL_W - 4, CELL_H - 4, 4, 4));
                         g2.setColor(AstDatePicker.this.theme().getTextPlaceholder());
                     }
@@ -797,10 +799,10 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
     Color endpointBg() { return ElementTheme.ensureContrast(theme().getPrimary(), Color.WHITE, 4.5f); }
 
     /**
-     * 今日格文字墨：主色对白底派生到 ≥ 4.5:1。
+     * 今日格文字墨：主色对面板底 fillBlank 派生到 ≥ 4.5:1（light 与旧白底一致）。
      * <p>原实现今日格数字直接用生主色（对白 2.78:1，light/dark 不达 AA 且无断言）。</p>
      */
-    Color todayInk() { return ElementTheme.ensureContrast(theme().getPrimary(), Color.WHITE, 4.5f); }
+    Color todayInk() { return ElementTheme.ensureContrast(theme().getPrimary(), theme().getFillBlank(), 4.5f); }
 
     @Override
     protected void selfCheck() {
@@ -1218,18 +1220,72 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         } catch (Throwable ignored) {}
         if (err4[0] != null) throw new RuntimeException(err4[0]);
 
-        // ---- 四主题对比度矩阵：区间端点白字 on 主色底 / 今日格主色文字 on 白底（现状绘制色）----
+        // ---- 四主题对比度矩阵：区间端点白字 on 主色底 / 今日格主色文字 on fillBlank 面板底（现状绘制色）----
         String savedDpTheme = theme().getName();
         try {
             for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(Color.WHITE, endpointBg(), tn + " AstDatePicker 端点白字 on 端点底");
-                assertContrast(todayInk(), Color.WHITE, tn + " AstDatePicker 今日格文字 on 白底");
+                assertContrast(todayInk(), theme().getFillBlank(), tn + " AstDatePicker 今日格文字 on fillBlank 底");
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedDpTheme);
         }
         assert savedDpTheme.equals(theme().getName()) : "DatePicker 对比度矩阵后主题现场应恢复";
+
+        // ---- dark 白底回归：面板底 token 化后，深色主题下面板底像素应为 fillBlank ----
+        // （走真实 show 路径取日历面板离屏绘制；直接 paint 字段无弹层 alpha，采样必为透明）
+        String savedDpDarkTheme = theme().getName();
+        final Throwable[] dpDarkErr = {null};
+        final JFrame[] dpDarkHolder = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                    org.swelement.core.theme.ThemeManager.setCurrent(dark);
+                    AstDatePicker dp = new AstDatePicker(java.time.LocalDate.of(2026, 8, 21));
+                    JFrame jfd = new JFrame("DatePicker dark SC"); dpDarkHolder[0] = jfd;
+                    jfd.setSize(800, 600); jfd.setVisible(true);
+                    JPanel cpd = (JPanel) jfd.getContentPane(); cpd.setLayout(new FlowLayout());
+                    cpd.add(dp); jfd.pack();
+                    dp.showDatePicker();
+                    JLayeredPane lpd = jfd.getLayeredPane();
+                    AnimatedPopup popupD = null;
+                    for (int i = 0; i < lpd.getComponentCount(); i++) if (lpd.getComponent(i) instanceof AnimatedPopup) { popupD = (AnimatedPopup) lpd.getComponent(i); break; }
+                    assert popupD != null : dark + " popup found";
+                    Component calPanelD = null;
+                    for (int i = 0; i < popupD.getComponentCount(); i++) {
+                        Component c = popupD.getComponent(i);
+                        if (c instanceof JPanel) { calPanelD = c; break; }
+                    }
+                    if (calPanelD == null) {
+                        Container ccd = popupD.getContent();
+                        for (int i = 0; i < ccd.getComponentCount(); i++) if (ccd.getComponent(i) instanceof JPanel) { calPanelD = ccd.getComponent(i); break; }
+                    }
+                    assert calPanelD != null : dark + " calendar panel found";
+                    calPanelD.setSize(CAL_W, footerTopY() + FOOTER_H);
+                    java.awt.image.BufferedImage dimg = new java.awt.image.BufferedImage(
+                            CAL_W, footerTopY() + FOOTER_H, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D dgg = dimg.createGraphics();
+                    try { calPanelD.paint(dgg); } finally { dgg.dispose(); }
+                    Color dfb = theme().getFillBlank();
+                    // 头部左侧空白区（避开标题文字与 ‹ › 按钮）
+                    int px = dimg.getRGB(70, 14);
+                    int dSample = Math.abs(((px >> 16) & 0xFF) - dfb.getRed())
+                            + Math.abs(((px >> 8) & 0xFF) - dfb.getGreen())
+                            + Math.abs((px & 0xFF) - dfb.getBlue());
+                    assert dSample <= 6 : dark + " 日期面板底应为 fillBlank, px=" + px;
+                    dp.hideDatePicker();
+                    jfd.dispose(); dpDarkHolder[0] = null;
+                }
+            } catch (Throwable t) { dpDarkErr[0] = t; }
+        }}); } catch (Throwable t) { dpDarkErr[0] = t; }
+        finally {
+            final JFrame f = dpDarkHolder[0];
+            if (f != null) try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { f.dispose(); } }); } catch (Throwable ignored) { }
+        }
+        org.swelement.core.theme.ThemeManager.setCurrent(savedDpDarkTheme);
+        if (dpDarkErr[0] != null) throw new RuntimeException(dpDarkErr[0]);
+        assert savedDpDarkTheme.equals(theme().getName()) : "DatePicker dark 分支后主题现场应恢复";
 
         System.out.println("AstDatePicker self-check OK");
     }

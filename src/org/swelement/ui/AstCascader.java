@@ -555,7 +555,8 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             Graphics2D g2 = createGraphics(g);
             float hover = anim.getProgress("hover");
             boolean selected = parent.isOptionSelected(option);
-            Color bg = Color.WHITE;
+            // 行底 = 主题 fillBlank（light #FFFFFF 零变化；dark 下不再白底浅字）
+            Color bg = theme().getFillBlank();
             Color textColor = theme().getTextPrimary();
             if (selected) {
                 bg = selectedBg();
@@ -566,9 +567,9 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
                 Color p = theme().getPrimary();
                 bg = new Color(p.getRed(), p.getGreen(), p.getBlue(), a);
                 textColor = lerp(theme().getTextPrimary(), hoverInk(), hover);
-                assertContrast(theme().getTextPrimary(), Color.WHITE, "AstCascader hover row");
+                assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstCascader hover row");
             } else {
-                assertContrast(theme().getTextPrimary(), Color.WHITE, "AstCascader idle row");
+                assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstCascader idle row");
             }
             g2.setColor(bg);
             g2.fillRect(0, 0, getWidth(), getHeight());
@@ -614,13 +615,13 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
     Color selectedBg() { return ElementTheme.ensureContrast(theme().getPrimary(), Color.WHITE, 4.5f); }
 
     /**
-     * hover 末态墨：主色对"满 hover 淡染合成面"（α18 主色叠白色行底 ≈ #F2F8FF）派生到 ≥ 4.5:1。
+     * hover 末态墨：主色对"满 hover 淡染合成面"（α18 主色叠 fillBlank 行底，light ≈ #F2F8FF）派生到 ≥ 4.5:1。
      * <p>原实现 hover 文字 lerp 终点为生主色（对白 2.78:1，light/dark 不达 AA）；
      * lerp 两端点（textPrimary 与本墨）均达标时整条渐变路径单调可达标。</p>
      */
     Color hoverInk() {
         Color p = theme().getPrimary();
-        Color hoverFill = ElementTheme.composite(new Color(p.getRed(), p.getGreen(), p.getBlue(), 18), Color.WHITE);
+        Color hoverFill = ElementTheme.composite(new Color(p.getRed(), p.getGreen(), p.getBlue(), 18), theme().getFillBlank());
         return ElementTheme.ensureContrast(p, hoverFill, 4.5f);
     }
 
@@ -781,12 +782,65 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(Color.WHITE, selectedBg(), tn + " Cascader 选中行白字 on 选中底");
-                assertContrast(hoverInk(), Color.WHITE, tn + " Cascader hover 末态墨 on 白色行底");
+                assertContrast(hoverInk(), theme().getFillBlank(), tn + " Cascader hover 末态墨 on fillBlank 行底");
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedCascTheme);
         }
         assert savedCascTheme.equals(theme().getName()) : "Cascader 自检应恢复原主题现场";
+
+        // ---- dark 白底回归：行底 token 化后，深色主题下行底像素应为 fillBlank ----
+        final String savedCascDarkTheme = theme().getName();
+        final Throwable[] cascDarkErr = {null};
+        try { javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            JFrame dcf = null;
+            try {
+                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                    org.swelement.core.theme.ThemeManager.setCurrent(dark);
+                    assertContrast(theme().getTextPrimary(), theme().getFillBlank(),
+                            "AstCascader idle row (" + dark + ")");
+                    // 真实弹层行离屏绘制：行底应大面积为 fillBlank，且不再出现旧硬编码的纯白行底
+                    AstCascader dc = new AstCascader(roots, 3);
+                    dcf = new JFrame("Cascader dark SC"); dcf.setSize(800, 600); dcf.setVisible(true);
+                    JPanel dcp = (JPanel) dcf.getContentPane(); dcp.setLayout(new FlowLayout());
+                    dcp.add(dc); dcf.pack();
+                    dc.showCascader();
+                    JLayeredPane dlp = dcf.getLayeredPane();
+                    AnimatedPopup dp2 = null;
+                    for (int i = 0; i < dlp.getComponentCount(); i++) if (dlp.getComponent(i) instanceof AnimatedPopup) { dp2 = (AnimatedPopup) dlp.getComponent(i); break; }
+                    assert dp2 != null : dark + " popup found";
+                    Component dr = findChildByName(dp2, "AstCascader$CascaderRow", 0);
+                    assert dr != null : dark + " row found";
+                    dr.setBounds(0, 0, COL_W, ROW_H);
+                    java.awt.image.BufferedImage dimg = new java.awt.image.BufferedImage(
+                            COL_W, ROW_H, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D dgg = dimg.createGraphics();
+                    try { dr.paint(dgg); } finally { dgg.dispose(); }
+                    Color dfb = theme().getFillBlank();
+                    int fbCount = 0, whiteCount = 0;
+                    for (int y = 0; y < dimg.getHeight(); y++)
+                        for (int x = 0; x < dimg.getWidth(); x++) {
+                            int p = dimg.getRGB(x, y);
+                            if ((p >>> 24) < 8) continue;
+                            int dS = Math.abs(((p >> 16) & 0xFF) - dfb.getRed())
+                                    + Math.abs(((p >> 8) & 0xFF) - dfb.getGreen())
+                                    + Math.abs((p & 0xFF) - dfb.getBlue());
+                            if (dS <= 6) fbCount++;
+                            if ((p & 0xFFFFFF) == 0xFFFFFF) whiteCount++;
+                        }
+                    assert fbCount > 500 : dark + " 行底应大面积为 fillBlank, fbCount=" + fbCount;
+                    assert whiteCount < 50 : dark + " 不应残留纯白行底, whiteCount=" + whiteCount;
+                    dc.hideCascader();
+                    dcf.dispose(); dcf = null;
+                }
+            } catch (Throwable t) { cascDarkErr[0] = t; }
+            finally {
+                if (dcf != null) dcf.dispose();
+            }
+        }}); } catch (Throwable t) { cascDarkErr[0] = t; }
+        org.swelement.core.theme.ThemeManager.setCurrent(savedCascDarkTheme);
+        if (cascDarkErr[0] != null) throw new RuntimeException(cascDarkErr[0]);
+        assert savedCascDarkTheme.equals(theme().getName()) : "Cascader dark 分支后主题现场应恢复";
 
         System.out.println("AstCascader self-check OK");
     }

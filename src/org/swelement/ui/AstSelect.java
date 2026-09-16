@@ -872,7 +872,8 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         // 非 mac 硬编码 8px（Element UI select 固定圆角）；mac 密度固定 6px
         int radius = borderRadius();
         Shape shape = new RoundRectangle2D.Float(0, 0, getWidth() - 1, getHeight() - 1, radius, radius);
-        g2.setColor(isEnabled() ? Color.WHITE : theme().getFillBase());
+        // 字段底 = 主题 fillBlank（light #FFFFFF 零变化；dark 下不再白底浅字）
+        g2.setColor(isEnabled() ? theme().getFillBlank() : theme().getFillBase());
         g2.fill(shape);
         g2.setColor(border);
         g2.setStroke(new BasicStroke(highlighted ? 2f : 1f));
@@ -940,7 +941,8 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
             if (!option.disabled) {
-                g2.setColor(lerp(Color.WHITE, new Color(0xF5F7FA), hoverProgress()));
+                // 行底渐变：fillBlank → fillBase（light 与旧 #FFFFFF→#F5F7FA 逐像素一致；dark 下随主题）
+                g2.setColor(lerp(theme().getFillBlank(), theme().getFillBase(), hoverProgress()));
                 g2.fillRect(0, 0, getWidth(), getHeight());
             }
             boolean isSel = selected.contains(option);
@@ -960,26 +962,23 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
 
     // ==================== 颜色派生（包私有：自检用同一公式断言，避免绘制与断言两套算法漂移）====================
 
-    /** 下拉面板 hover 淡染底（选项行 hover 渐变的较暗端，也是选中墨的对照面）。 */
-    static final Color OPTION_HOVER_FILL = new Color(0xF5, 0xF7, 0xFA);
-
     /**
      * 选中项文字墨：主色沿"远离 hover 面"方向加深到 ≥ 4.5:1（AstMenu.activeInk 同族公式，
-     * 对照面取 hover 渐变较暗端 #F5F7FA——达标即覆盖白色面板底）。
+     * 对照面取 hover 渐变较暗端 fillBase——light #F5F7FA 与旧硬编码一致，达标即覆盖面板底）。
      * <p>原实现选中项文字直接用生主色：对 #F5F7FA 仅 2.59:1（light/dark）、3.74:1（mac）、
      * 3.39:1（mac-dark），全不达 AA。</p>
      */
-    Color selectedInk() { return ElementTheme.ensureContrast(theme().getPrimary(), OPTION_HOVER_FILL, 4.5f); }
+    Color selectedInk() { return ElementTheme.ensureContrast(theme().getPrimary(), theme().getFillBase(), 4.5f); }
 
     /**
-     * 焦点/展开描边 ink：primary 派生到对白色面板底 ≥3.0:1（WCAG 1.4.11 非文字对比度）。
+     * 焦点/展开描边 ink：primary 派生到对 fillBlank 面板底 ≥3.0:1（WCAG 1.4.11 非文字对比度）。
      * <p>highlighted = popupShown || fieldFocus：描边同时是焦点状态指示（2px）。
      * 禁用描边 #E4E7ED 豁免（WCAG 不要求禁用控件）。</p>
      */
-    Color borderInk() { return ElementTheme.ensureContrast(theme().getPrimary(), Color.WHITE, 3.0f); }
+    Color borderInk() { return ElementTheme.ensureContrast(theme().getPrimary(), theme().getFillBlank(), 3.0f); }
 
-    /** invalid 描边 ink：danger 派生到对白底 ≥3.0:1（light danger 对白仅 2.90）。 */
-    Color invalidInk() { return ElementTheme.ensureContrast(theme().getDanger(), Color.WHITE, 3.0f); }
+    /** invalid 描边 ink：danger 派生到对 fillBlank 面板底 ≥3.0:1（light danger 对白仅 2.90）。 */
+    Color invalidInk() { return ElementTheme.ensureContrast(theme().getDanger(), theme().getFillBlank(), 3.0f); }
 
     @Override
     protected void selfCheck() {
@@ -989,8 +988,8 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         assert !matches("Apple", "pear");
         assert !matches("", "a");
 
-        // 对比度
-        assertContrast(theme().getTextRegular(), Color.WHITE, "select text on white");
+        // 对比度（面 = fillBlank：light 与旧白底一致，dark 下随主题）
+        assertContrast(theme().getTextRegular(), theme().getFillBlank(), "select text on fillBlank");
 
         // 可清空：hover 淡入 ×，点击清空选择（复用 AstInput 的测试配方）。
         // 选择框必须挂在真实父容器里测：清空的契约是「只清数据，组件留在原地」——
@@ -1258,16 +1257,17 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
 
                 // (2b) 灰条回归：tagsPanel 若 opaque=true，会用 LAF 灰底铺满整条标签区，
                 //      在选择框白底上形成一条灰色遮盖。取「标签右侧、箭头左侧」的空白处采样：
-                //      那里没有标签、也没有箭头，只可能是选择框白底或 LAF 灰底。
+                //      那里没有标签、也没有箭头，只可能是选择框 fillBlank 底或 LAF 灰底。
                 java.awt.image.BufferedImage mImg = new java.awt.image.BufferedImage(
                         mp.getWidth(), mp.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
                 Graphics2D mg = mImg.createGraphics();
-                try { mg.setColor(Color.WHITE); mg.fillRect(0, 0, mp.getWidth(), mp.getHeight()); mp.paint(mg); }
+                Color fieldBg = theme().getFillBlank();
+                try { mg.setColor(fieldBg); mg.fillRect(0, 0, mp.getWidth(), mp.getHeight()); mp.paint(mg); }
                 finally { mg.dispose(); }
                 int sx = mp.getWidth() - 34, sy = mp.getHeight() / 2;
                 int sample = mImg.getRGB(sx, sy) & 0xFFFFFF;
-                assert sample == 0xFFFFFF
-                        : "标签区空白处必须是选择框白底（出现灰条 = 某个子容器 opaque），采样(0x"
+                assert sample == (fieldBg.getRGB() & 0xFFFFFF)
+                        : "标签区空白处必须是选择框 fillBlank 底（出现灰条 = 某个子容器 opaque），采样(0x"
                           + Integer.toHexString(sample) + ") @ (" + sx + "," + sy + ")";
 
                 // (3) 多选：选中项后下拉必须仍开着（只有失焦/点外部/Esc 才收起）
@@ -1422,7 +1422,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         try {
             for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
-                assertContrast(selectedInk(), OPTION_HOVER_FILL, tn + " AstSelect 选中项文字 on hover 底");
+                assertContrast(selectedInk(), theme().getFillBase(), tn + " AstSelect 选中项文字 on hover 底");
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedSelTheme);
@@ -1436,13 +1436,41 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         try {
             for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
-                assertContrast(borderInk(), Color.WHITE, tn + " AstSelect 焦点/展开描边 on 白底", 3.0f);
-                assertContrast(invalidInk(), Color.WHITE, tn + " AstSelect invalid 描边 on 白底", 3.0f);
+                assertContrast(borderInk(), theme().getFillBlank(), tn + " AstSelect 焦点/展开描边 on fillBlank", 3.0f);
+                assertContrast(invalidInk(), theme().getFillBlank(), tn + " AstSelect invalid 描边 on fillBlank", 3.0f);
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedSelBorderTheme);
         }
         assert savedSelBorderTheme.equals(theme().getName()) : "Select 非文字矩阵后主题现场应恢复";
+
+        // ---- dark 白底回归：字段底 token 化后，深色主题下字段底像素应为 fillBlank ----
+        String savedSelDarkTheme = theme().getName();
+        final Throwable[] selDarkErr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                    org.swelement.core.theme.ThemeManager.setCurrent(dark);
+                    assertContrast(theme().getTextRegular(), theme().getFillBlank(),
+                            "AstSelect field text (" + dark + ")");
+                    AstSelect dsel = new AstSelect(new String[]{"北京", "上海"});
+                    dsel.setSize(dsel.getPreferredSize());
+                    java.awt.image.BufferedImage dimg = new java.awt.image.BufferedImage(
+                            dsel.getWidth(), dsel.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D dgg = dimg.createGraphics();
+                    try { dsel.paint(dgg); } finally { dgg.dispose(); }
+                    Color dfb = theme().getFillBlank();
+                    int px = dimg.getRGB(dsel.getWidth() / 3, dsel.getHeight() / 2);
+                    int dSample = Math.abs(((px >> 16) & 0xFF) - dfb.getRed())
+                            + Math.abs(((px >> 8) & 0xFF) - dfb.getGreen())
+                            + Math.abs((px & 0xFF) - dfb.getBlue());
+                    assert dSample <= 6 : dark + " 选择框底应为 fillBlank, px=" + px;
+                }
+            } catch (Throwable t) { selDarkErr[0] = t; }
+        }}); } catch (Throwable t) { selDarkErr[0] = t; }
+        org.swelement.core.theme.ThemeManager.setCurrent(savedSelDarkTheme);
+        if (selDarkErr[0] != null) throw new RuntimeException(selDarkErr[0]);
+        assert savedSelDarkTheme.equals(theme().getName()) : "Select dark 分支后主题现场应恢复";
 
         System.out.println("AstSelect self-check OK");
     }
