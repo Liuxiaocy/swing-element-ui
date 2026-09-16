@@ -836,17 +836,17 @@ public class ComponentShowcase {
             nameC.gridx = 0;
             nameC.gridy = 1;
             nameC.weightx = 1.0;
-            nameC.insets = new Insets(t.getSpaceSm(), 0, 0, 0);   // 格内间距 token：方块 ↔ 中文名
+            nameC.insets = new Insets(t.getSpaceInline(), 0, 0, 0); // 格内行内间距（语义层 inline）：方块 ↔ 中文名一眼读为一组
             add(tile, tileC);
             add(name, nameC);
-            // 名义格宽 96（76 方块 + 两侧留白）；格高 = 方块 + 格内间距 + 中文名行高
+            // 名义格宽 96（76 方块 + 两侧留白）；格高 = 方块 + 格内行间距(inline) + 中文名行高
             setPreferredSize(new Dimension(ICON_GRID_CELL_W,
-                    ICON_TILE + t.getSpaceSm() + name.getPreferredSize().height));
+                    ICON_TILE + t.getSpaceInline() + name.getPreferredSize().height));
         }
     }
 
     /**
-     * 构建全部 60 枚图标的方块网格面板：{@code GridLayout(0, 10, spaceSm, spaceSm)}
+     * 构建全部 60 枚图标的方块网格面板：{@code GridLayout(0, 10, spaceInline, spaceInline)}
      * 固定每行 10 枚、满 10 换行（60 枚 = 6 行）；网格宽随容器均分格宽
      * （832-1032px 区间格宽在 76-96 间自适应），preferred 宽下限 = 方块可容宽，
      * 容器更窄时才降级出现横向滚动。demoIcon 与 selfcheck 共用。
@@ -856,7 +856,7 @@ public class ComponentShowcase {
         if (ICON_NAMES_ZH.length != types.length)
             throw new IllegalStateException("ICON_NAMES_ZH 与 AstIcon.Type 数量不一致: "
                     + ICON_NAMES_ZH.length + " vs " + types.length);
-        final int gap = ThemeManager.getCurrent().getSpaceSm();               // 格间距 token
+        final int gap = ThemeManager.getCurrent().getSpaceInline();  // 格间距（语义层 inline：同一图标网格内条目之间的组内间距）
         // 方块可容下限：10 × 76 + 9 × 8 = 832，低于此宽方块被裁 → 降级横向滚动
         final int minGridW = ICON_GRID_COLS * ICON_TILE + (ICON_GRID_COLS - 1) * gap;
         JPanel grid = new JPanel(new GridLayout(0, ICON_GRID_COLS, gap, gap)) {
@@ -903,14 +903,16 @@ public class ComponentShowcase {
                 ? grid.getComponent(0).getPreferredSize().height : ICON_TILE;
         int rows = Math.min(ICON_GRID_VISIBLE_ROWS, grid.getComponentCount());
         scroll.setPreferredSize(new Dimension(grid.getPreferredSize().width,
-                rows * cellH + (rows - 1) * t.getSpaceSm()));
+                rows * cellH + (rows - 1) * t.getSpaceInline()));
         return scroll;
     }
 
     private static JComponent demoIcon() {
         JPanel p = vstack();
         p.add(caption("全部图标（" + AstIcon.Type.values().length + " 枚 · 每行 10 枚 · 中文名对照）"));
-        // 区块标题与网格间距 token（spaceMd = 16）
+        // 小节标题 ↔ 内容间距：语义层暂无对应用途（非内边距 element / 组间 group / 区块 section，
+        // 改用任一语义档要么改变数值、要么让语义名失真），按 guidelines「间距使用规则 2」保留
+        // 尺码层 md 档并在此说明，作为语义层扩充候补（标题-内容间距）。
         p.add(Box.createVerticalStrut(ThemeManager.getCurrent().getSpaceMd()));
         JComponent iconGrid = buildIconGrid();
         iconGrid.setAlignmentX(Component.LEFT_ALIGNMENT);
