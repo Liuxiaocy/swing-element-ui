@@ -1612,7 +1612,7 @@ public class ComponentShowcase {
 
     private static JComponent demoCloseButton() {
         JPanel p = vstack();
-        p.add(caption("关闭按钮（默认 24 / 大号 32）"));
+        p.add(caption("关闭按钮（默认 20 / 大号 32）"));
         p.add(row(null, new AstCloseButton(), new AstCloseButton(32)));
         return p;
     }
