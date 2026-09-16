@@ -53,6 +53,7 @@ java -cp out org.swelement.demo.AstLoadingDemo
 java -cp out org.swelement.demo.AstPopupDemo
 java -cp out org.swelement.demo.AstTableDemo
 java -cp out org.swelement.demo.AstAdvancedDemo
+java -cp out org.swelement.demo.AstChartDemo
 java -cp out org.swelement.demo.FrameworkDemo
 ```
 
@@ -81,6 +82,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | Alert 提示 | [文档](docs/components/alert.md) | AlertDemo |
 | Avatar 头像 | — | AstAvatarDemo |
 | Badge 角标 | [文档](docs/components/badge.md) | BadgeDemo |
+| BarChart 柱状图 | [文档](docs/components/barchart.md) | AstChartDemo |
 | Breadcrumb 面包屑 | [文档](docs/components/breadcrumb.md) | AstBreadcrumbDemo |
 | Button 按钮 | [文档](docs/components/button.md) | ButtonDemo |
 | Calendar 日历 | — | — |
@@ -100,17 +102,21 @@ java -ea -cp out org.swelement.ui.AstPagination
 | Icon 图标 | — | AstIconDemo |
 | Input 输入框 | [文档](docs/components/input.md) | InputDemo |
 | InputNumber 数字输入 | — | — |
+| LineChart 折线图 | [文档](docs/components/linechart.md) | AstChartDemo |
 | Loading 加载 | — | AstLoadingDemo |
 | Menu 导航菜单 | [文档](docs/components/menu.md) | AstMenuDemo |
 | Message 消息 | — | — |
 | MessageBox 弹框 | — | — |
 | Pagination 分页 | [文档](docs/components/pagination.md) | PaginationDemo |
+| PieChart 饼图 | [文档](docs/components/piechart.md) | AstChartDemo |
 | Popover 弹出框 | — | AstPopupDemo |
 | Progress 进度条 | [文档](docs/components/progress.md) | ProgressDemo |
 | Radio 单选框 | [文档](docs/components/radio.md) | AstRadioDemo |
 | Rate 评分 | — | — |
 | Select 选择器 | [文档](docs/components/select.md) | SelectDemo |
 | Slider 滑块 | [文档](docs/components/slider.md) | SliderDemo |
+| Sparkline 迷你图 | [文档](docs/components/sparkline.md) | AstChartDemo |
+| Statistic 统计数值 | [文档](docs/components/statistic.md) | AstChartDemo |
 | Steps 步骤条 | [文档](docs/components/steps.md) | AstStepsDemo |
 | Switch 开关 | [文档](docs/components/switch.md) | SwitchDemo |
 | Table 表格 | — | AstTableDemo |

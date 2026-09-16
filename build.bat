@@ -275,6 +275,46 @@ echo --- AstButton self-check ---
 "%JRUN%" -ea -cp out org.swelement.ui.AstButton
 if %ERRORLEVEL% NEQ 0 ( echo AstButton self-check FAILED & exit /b 1 )
 
+echo --- LinearScale self-check ---
+"%JRUN%" -ea -cp out org.swelement.chart.LinearScale
+if %ERRORLEVEL% NEQ 0 ( echo LinearScale self-check FAILED & exit /b 1 )
+
+echo --- CategoryScale self-check ---
+"%JRUN%" -ea -cp out org.swelement.chart.CategoryScale
+if %ERRORLEVEL% NEQ 0 ( echo CategoryScale self-check FAILED & exit /b 1 )
+
+echo --- ChartData self-check ---
+"%JRUN%" -ea -cp out org.swelement.chart.ChartData
+if %ERRORLEVEL% NEQ 0 ( echo ChartData self-check FAILED & exit /b 1 )
+
+echo --- Series self-check ---
+"%JRUN%" -ea -cp out org.swelement.chart.Series
+if %ERRORLEVEL% NEQ 0 ( echo Series self-check FAILED & exit /b 1 )
+
+echo --- ChartPalette self-check ---
+"%JRUN%" -ea -cp out org.swelement.chart.ChartPalette
+if %ERRORLEVEL% NEQ 0 ( echo ChartPalette self-check FAILED & exit /b 1 )
+
+echo --- AstChart base self-check ---
+"%JRUN%" -ea -cp out org.swelement.ui.AstChart
+if %ERRORLEVEL% NEQ 0 ( echo AstChart self-check FAILED & exit /b 1 )
+
+echo --- AstBarChart/AstLineChart/AstPieChart/AstSparkline/AstStatistic self-check ---
+"%JRUN%" -ea -cp out org.swelement.ui.AstBarChart
+if %ERRORLEVEL% NEQ 0 ( echo AstBarChart self-check FAILED & exit /b 1 )
+"%JRUN%" -ea -cp out org.swelement.ui.AstLineChart
+if %ERRORLEVEL% NEQ 0 ( echo AstLineChart self-check FAILED & exit /b 1 )
+"%JRUN%" -ea -cp out org.swelement.ui.AstPieChart
+if %ERRORLEVEL% NEQ 0 ( echo AstPieChart self-check FAILED & exit /b 1 )
+"%JRUN%" -ea -cp out org.swelement.ui.AstSparkline
+if %ERRORLEVEL% NEQ 0 ( echo AstSparkline self-check FAILED & exit /b 1 )
+"%JRUN%" -ea -cp out org.swelement.ui.AstStatistic
+if %ERRORLEVEL% NEQ 0 ( echo AstStatistic self-check FAILED & exit /b 1 )
+
+echo --- AstChartDemo self-check ---
+"%JRUN%" -ea -cp out org.swelement.demo.AstChartDemo --selfcheck
+if %ERRORLEVEL% NEQ 0 ( echo AstChartDemo self-check FAILED & exit /b 1 )
+
 echo --- Docs consistency (snippets / links / commands) ---
 "%JAVAC%" -encoding UTF-8 -cp out -d out tools\DocSnippetCheck.java
 if %ERRORLEVEL% NEQ 0 ( echo DocSnippetCheck compile FAILED & exit /b 1 )
