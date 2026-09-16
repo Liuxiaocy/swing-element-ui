@@ -62,7 +62,7 @@ public class AstChartDemo {
         JPanel toggles2 = row(new JLabel("平滑"), smooth, new JLabel("面积"), area);
         JPanel toggles3 = row(new JLabel("环形"), donut);
 
-        JPanel charts = new JPanel(new GridLayout(2, 3, 12, 12));
+        JPanel charts = new JPanel(new GridLayout(1, 3, 12, 12));
         charts.add(withToggles(bar, toggles1));
         charts.add(withToggles(line, toggles2));
         charts.add(withToggles(pie, toggles3));
@@ -90,8 +90,9 @@ public class AstChartDemo {
         root.add(bottom, BorderLayout.SOUTH);
 
         f.setContentPane(root);
-        f.setSize(1180, 760);
-        f.setMinimumSize(new Dimension(980, 640));
+        // 单行三图（约 320 高 + 开关行）+ 底部迷你图/统计区：620 高恰好，760 会纵向留白
+        f.setSize(1180, 620);
+        f.setMinimumSize(new Dimension(980, 520));
         f.setLocationRelativeTo(null);
         f.setVisible(true);
     }
