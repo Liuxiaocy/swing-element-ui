@@ -1188,6 +1188,75 @@ public class AstTable extends AstContainerComponent {
         int chX = xs[4] - 14, chY = gh + (hh - gh) / 2;
         assert hasInk(gimg, chX - 6, chY - 4, chX + 6, chY + 4, hbg) : "T2 排序 chevron 在叶子行";
         gg.dispose();
+
+        // --- 组宽语义锁定（多级表头回归）：2 组 × 2 子列表 —— 组标题居中绘制于
+        // 「该组子列宽度之和」范围（tx = x + span/2，故中心命中子列范围中点 ⟺ 组单元格
+        // 绘制跨列宽度 == 子列宽度和）；组行恰有 2 个标题墨迹段（组标题不跨全部列、
+        // 顶层叶子位置留白）；拖宽子列后组中心跟随新的子列宽度和（绘制读实时列宽，
+        // setWidth 即 BasicTableHeaderUI 拖宽手势的最终入口）。
+        AstTableColumn gwA = new AstTableColumn("甲", 100);
+        AstTableColumn gwB = new AstTableColumn("乙", 140);
+        AstTableColumn gwC = new AstTableColumn("丙", 120);
+        AstTableColumn gwD = new AstTableColumn("丁", 160);
+        AstTable tgw = new AstTable(new AstTableColumn[]{
+            new AstTableColumn("组一", Arrays.asList(gwA, gwB)),
+            new AstTableColumn("组二", Arrays.asList(gwC, gwD))});
+        tgw.addRow("1", "2", "3", "4");
+        JTable jtgw = tgw.core.getTable();
+        javax.swing.table.JTableHeader hgw = jtgw.getTableHeader();
+        int gwTotal = tgw.getTotalWidth();                       // 100+140+120+160 = 520
+        jtgw.setSize(gwTotal, 96);
+        jtgw.doLayout();
+        hgw.setSize(gwTotal, tgw.getHeaderHeight());
+        java.awt.image.BufferedImage gimg2 = new java.awt.image.BufferedImage(
+            gwTotal, tgw.getHeaderHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D ggw = gimg2.createGraphics();
+        hgw.paint(ggw);
+        ggw.dispose();
+        Color hbg2 = tgw.core.headerBg();
+        int gh2 = tgw.getHeaderHeight() / 2;
+        // 组行墨迹段扫描（y ∈ [1, gh2-3]，组行/叶子行分隔线 y=gh2-1 不计入）
+        java.util.List<int[]> gwSegs = new ArrayList<int[]>();
+        int gwRun = -1;
+        for (int x = 0; x < gimg2.getWidth(); x++) {
+            boolean ink = false;
+            for (int y = 1; y <= gh2 - 3 && !ink; y++) if (!rgbNear(gimg2.getRGB(x, y), hbg2)) ink = true;
+            if (ink && gwRun < 0) gwRun = x;
+            if ((!ink || x == gimg2.getWidth() - 1) && gwRun >= 0) { gwSegs.add(new int[]{gwRun, x}); gwRun = -1; }
+        }
+        assert gwSegs.size() == 2 : "T2 组行恰有 2 个组标题墨迹段（组标题不跨全部列）, got " + gwSegs.size();
+        int gwC1 = (gwSegs.get(0)[0] + gwSegs.get(0)[1]) / 2;
+        int gwC2 = (gwSegs.get(1)[0] + gwSegs.get(1)[1]) / 2;
+        assert Math.abs(gwC1 - 120) <= 3 : "T2 组一标题居中于子列范围 [0,240)（宽=100+140）, center=" + gwC1;
+        assert Math.abs(gwC2 - 380) <= 3 : "T2 组二标题居中于子列范围 [240,520)（宽=120+160）, center=" + gwC2;
+        // 拖宽子列「乙」+60（140→200）：拖宽手势 = setWidth（BasicTableHeaderUI.changeColumnWidth
+        // 的入口）+ preferred 重定基（doLayout 的 setWidthsFromPreferredWidths(true) 落点），
+        // 否则下一次布局会把实际宽打回声明宽（JTable 布局契约）。组一中心跟随至 [0,300) 中点
+        // 150，组二平移至 [300,580) 中点 440 —— 组宽绘制读实时列宽，跟随拖宽。
+        javax.swing.table.TableColumn gwColB = hgw.getColumnModel().getColumn(1);
+        gwColB.setWidth(200);
+        gwColB.setPreferredWidth(200);
+        jtgw.setSize(gwTotal + 60, 96);   // 表组件跟随新首选宽（视口按可滚动首选宽布局，不挤压列宽）
+        jtgw.doLayout();
+        java.awt.image.BufferedImage gimg3 = new java.awt.image.BufferedImage(
+            gwTotal + 60, tgw.getHeaderHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D ggw2 = gimg3.createGraphics();
+        hgw.setSize(gwTotal + 60, tgw.getHeaderHeight());
+        hgw.paint(ggw2);
+        ggw2.dispose();
+        java.util.List<int[]> gwSegs2 = new ArrayList<int[]>();
+        gwRun = -1;
+        for (int x = 0; x < gimg3.getWidth(); x++) {
+            boolean ink = false;
+            for (int y = 1; y <= gh2 - 3 && !ink; y++) if (!rgbNear(gimg3.getRGB(x, y), hbg2)) ink = true;
+            if (ink && gwRun < 0) gwRun = x;
+            if ((!ink || x == gimg3.getWidth() - 1) && gwRun >= 0) { gwSegs2.add(new int[]{gwRun, x}); gwRun = -1; }
+        }
+        assert gwSegs2.size() == 2 : "T2 拖宽后组行仍恰有 2 个组标题墨迹段, got " + gwSegs2.size();
+        int gwC1b = (gwSegs2.get(0)[0] + gwSegs2.get(0)[1]) / 2;
+        int gwC2b = (gwSegs2.get(1)[0] + gwSegs2.get(1)[1]) / 2;
+        assert Math.abs(gwC1b - 150) <= 3 : "T2 拖宽后组一中心跟随子列宽度和 [0,300) 中点 150, center=" + gwC1b;
+        assert Math.abs(gwC2b - 440) <= 3 : "T2 拖宽后组二中心跟随平移 [300,580) 中点 440, center=" + gwC2b;
         // 组行点击：无排序效果（组列不可排序，最小语义）
         press(hd3, (xs[1] + xs[3]) / 2, gh / 2, 1, 0);
         assert t3.getModel().getSortLeaf() == -1 : "T2 组行点击不排序（初始无排序）";
