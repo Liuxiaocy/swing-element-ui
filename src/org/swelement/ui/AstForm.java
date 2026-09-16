@@ -284,7 +284,9 @@ public class AstForm extends AstContainerComponent {
         FormField field = new FormField(label, input, rules);
         fields.add(field);
         add(field);
-        add(Box.createVerticalStrut(8));
+        // 邻近法则（T3 间距 token 化）：字段与字段之间是「组间」间距，取 lg 档（24），
+        // 保证 组间 ≥ 2 × 组内（标签-输入框 sm=8），让间距差异本身承载分组信息。
+        add(Box.createVerticalStrut(theme().getSpaceLg()));
     }
 
     /**
@@ -385,7 +387,13 @@ public class AstForm extends AstContainerComponent {
             this.label = label;
             this.input = input;
             this.rules = rules == null ? new ValidationRule[0] : rules;
-            setLayout(new BorderLayout(12, 4));
+            // 邻近法则（T3 间距 token 化）三档层级：
+            //   组内（标签-输入框）= sm(8)：hgap 承载 POS_LEFT/RIGHT 的标签与输入框间距；
+            //   错误行-输入框 = xs(4)：vgap 承载 SOUTH 错误行与输入框的间距；
+            //   组间（字段-字段）= lg(24)：见 addField 的 strut。
+            // POS_TOP 模式下 NORTH 标签与 CENTER 输入框共用 vgap(xs)，不足 sm 档的差值
+            // 由标签单元格底部空边框 (sm-xs) 补足，保持「组内 = sm」的层级不变。
+            setLayout(new BorderLayout(theme().getSpaceSm(), theme().getSpaceXs()));
             setFont(UIManager.getFont("Label.font"));
 
             anim.register("error", 200, Easing::easeOut);
@@ -409,6 +417,12 @@ public class AstForm extends AstContainerComponent {
             assertContrast(theme().getTextRegular(), Color.WHITE, "AstForm label");
             labelCell = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
             labelCell.setOpaque(false);
+            if (pos == POS_TOP) {
+                // vgap 只有 xs 档（错误行用），POS_TOP 标签-输入框要凑足组内 sm 档：
+                // 差值 (sm-xs) 放在标签单元格底部空边框，实际视觉间距 = xs + (sm-xs) = sm。
+                labelCell.setBorder(BorderFactory.createEmptyBorder(
+                        0, 0, theme().getSpaceSm() - theme().getSpaceXs(), 0));
+            }
             if (star != null) labelCell.add(star);
             labelCell.add(lbl);
             if (pos == POS_LEFT) labelCell.setPreferredSize(new Dimension(AstForm.this.labelWidth, 28));
@@ -579,6 +593,24 @@ public class AstForm extends AstContainerComponent {
             boolean ok2 = form.validateForm();
             assert ok2 : "validate passes after fixes";
             assert form.getErrors().isEmpty() : "no errors after fix";
+            // --- T3-1 邻近法则间距层级（间距 token 化样板）：组内 sm / 组间 lg / 错误行 xs ---
+            // 组间：字段与字段之间的 strut 必须取 lg 档
+            for (int i = 1; i < form.getComponentCount(); i += 2) {
+                int strutH = ((JComponent) form.getComponent(i)).getPreferredSize().height;
+                assert strutH == theme().getSpaceLg()
+                        : "字段间距(组间)应为 getSpaceLg()=" + theme().getSpaceLg() + ", got " + strutH;
+            }
+            // 组内：标签-输入框 hgap = sm；错误行-输入框 vgap = xs
+            BorderLayout fieldLayout = (BorderLayout) ((JComponent) form.getComponent(0)).getLayout();
+            assert fieldLayout.getHgap() == theme().getSpaceSm()
+                    : "标签-输入框间距(组内)应为 getSpaceSm()=" + theme().getSpaceSm()
+                      + ", got " + fieldLayout.getHgap();
+            assert fieldLayout.getVgap() == theme().getSpaceXs()
+                    : "错误行-输入框间距应为 getSpaceXs()=" + theme().getSpaceXs()
+                      + ", got " + fieldLayout.getVgap();
+            // 邻近法则 50% 规则：组间距 ≥ 2 × 组内间距
+            assert theme().getSpaceLg() >= 2 * theme().getSpaceSm()
+                    : "邻近法则：组间(getSpaceLg())应 ≥ 2×组内(getSpaceSm())";
             // --- 尺寸档位下发：AstInput 高度随档位（40/34/30；跟随 0032de7 视觉重设计：默认档 32→34、小档 28→30），原生 JTextField 静默跳过 ---
             AstInput tierInput = new AstInput("");
             form.addField("档位", tierInput); // 三个原生 JTextField 字段同时验证"跳过不炸"
@@ -598,6 +630,19 @@ public class AstForm extends AstContainerComponent {
             java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(400, 200, java.awt.image.BufferedImage.TYPE_INT_ARGB);
             Graphics2D gg = img.createGraphics();
             try { form.paint(gg); } finally { gg.dispose(); }
+            // --- T3-1 POS_TOP 组内间距几何断言：标签文字底 → 输入框顶的实际间距 = sm ---
+            AstForm topForm = new AstForm();
+            topForm.setLabelPosition(POS_TOP);
+            JTextField topField = new JTextField("", 10);
+            topForm.addField("顶部标签", topField, new RequiredRule());
+            jf.getContentPane().add(topForm, BorderLayout.CENTER); // 顶替 form 占位
+            jf.pack();
+            FormField topRow = (FormField) topForm.getComponent(0);
+            int labelBottomAbs = topRow.labelCell.getY() + topRow.lbl.getY() + topRow.lbl.getHeight();
+            int topGap = topField.getY() - labelBottomAbs;
+            assert topGap == theme().getSpaceSm()
+                    : "POS_TOP 标签-输入框几何间距应为 getSpaceSm()=" + theme().getSpaceSm()
+                      + ", got " + topGap;
             jf.dispose();
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
