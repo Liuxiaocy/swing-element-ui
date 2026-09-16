@@ -58,13 +58,18 @@ public class AstLineChart extends AstChart {
 
     @Override
     protected Point axisInsets(FontMetrics capFm) {
-        // 估算值轴最大刻度文字宽：末档刻度格式化宽度 + 间隙（与 AstBarChart 同口径）
+        // 估算值轴最大刻度文字宽：遍历全部刻度取最宽（与 T5 横向类目标签同一口径）。
+        // 只量末档会低估——负值域的末档常为 0/正数短标签，而 "-2500000" 带负号明显
+        // 更宽，标签右对齐于 plot.x − gap 绘制时会左溢出组件被裁
         double[] dm = domain();
         double[] ticks = LinearScale.niceTicks(dm[0], dm[1], 5);
         int left = 0;
         if (ticks.length > 1) {
-            left = capFm.stringWidth(LinearScale.formatTick(ticks[ticks.length - 1], ticks[1] - ticks[0]))
-                    + theme().getSpaceXs();
+            double step = ticks[1] - ticks[0];
+            for (double t : ticks) {
+                left = Math.max(left, capFm.stringWidth(LinearScale.formatTick(t, step)));
+            }
+            left += theme().getSpaceXs();
         }
         return new Point(left, capFm.getHeight() + theme().getSpaceXs());
     }
@@ -113,16 +118,16 @@ public class AstLineChart extends AstChart {
         for (int si = 0; si < ps.size(); si++) {
             Series s = series.get(si);
             Color color = effectiveColor(s);
-            Path2D path = buildPath(ps.get(si), cs, vs, plot);
+            List<double[]> runs = collectRuns(ps.get(si), cs, vs, plot);
+            Path2D path = buildStrokePath(runs);
             if (path == null) continue;
             if (area) {
-                // 面积=折线闭合到绘图区底边，系列色 15% alpha 平铺
-                Path2D fill = (Path2D) path.clone();
-                fill.lineTo(lastX(ps.get(si), cs, plot), plot.y + plot.height);
-                fill.lineTo(firstX(ps.get(si), cs, plot), plot.y + plot.height);
-                fill.closePath();
+                // 面积=每段 run 各自闭合到绘图区底边，系列色 15% alpha 平铺。
+                // 注：不能整条 path 一次闭合——Path2D 填充只隐式闭合各 moveTo 子路径，
+                // 非末段 run 会「折线+首末连线」成弦多边形（2 点 run 面积归零），
+                // 末段还会带着全系列首末点沿基线越过 gap 外扩
                 g2.setColor(withAlpha(color, AREA_ALPHA));
-                g2.fill(fill);
+                g2.fill(buildFillPath(runs, plot));
             }
             g2.setColor(color);
             g2.setStroke(new BasicStroke(LINE_W, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
@@ -195,18 +200,13 @@ public class AstLineChart extends AstChart {
     // ==================== 私有辅助 ====================
 
     /**
-     * 折线路径：空缺（NaN）抬笔分段；smooth 时段内以二次贝塞尔中点法平滑——
-     * 数据点为控制点、相邻点中点为锚（首段控制点=起点、末段直线收尾均为该法固有
-     * 形态；曲线过中点、不超调）。中点需向前看一点，故按段收集坐标后统一出路径。
-     * 返回 null = 无可画点。
-     * <p>实现注：任务简报片段「quadTo(ctrl=prev, mid) + quadTo(end=cur)」两段分别
-     * 退化为直线（控制点=起点 / 控制点=终点），几何与折线完全一致（实测像素级相同），
-     * smooth 开关形同虚设——本实现按标准中点法修正，selfCheck ② 的形状变化断言防回归。
+     * 收集连续非空缺段的点坐标：每段一个 [x0,y0,x1,y1,…] 数组（像素坐标）。
+     * 空缺（NaN）抬笔分段；值多于类目时越界部分无处安放，跳过。
      */
-    private Path2D buildPath(double[] vals, CategoryScale cs, LinearScale vs, Rectangle plot) {
-        Path2D.Float path = new Path2D.Float();
-        boolean any = false;
-        int n = Math.min(vals.length, cs.getCount()); // 值多于类目时越界部分无处安放，跳过
+    private List<double[]> collectRuns(double[] vals, CategoryScale cs,
+                                       LinearScale vs, Rectangle plot) {
+        List<double[]> runs = new ArrayList<double[]>();
+        int n = Math.min(vals.length, cs.getCount());
         double[] runX = new double[n + 1];
         double[] runY = new double[n + 1];
         int run = 0;
@@ -217,44 +217,72 @@ public class AstLineChart extends AstChart {
                 run++;
                 continue;
             }
-            if (run == 0) continue; // 段首或连续空缺
-            any = true;
-            path.moveTo(runX[0], runY[0]);
-            if (smooth && run > 2) {
-                for (int c = 0; c < run - 1; c++) {
-                    path.quadTo(runX[c], runY[c],
-                            (runX[c] + runX[c + 1]) / 2d, (runY[c] + runY[c + 1]) / 2d);
+            if (run > 0) {
+                double[] pts = new double[run * 2];
+                for (int k = 0; k < run; k++) {
+                    pts[2 * k] = runX[k];
+                    pts[2 * k + 1] = runY[k];
                 }
-                path.lineTo(runX[run - 1], runY[run - 1]); // 末段直线收尾（该法固有）
-            } else {
-                for (int j = 1; j < run; j++) path.lineTo(runX[j], runY[j]);
+                runs.add(pts);
+                run = 0;
             }
-            run = 0;
         }
-        return any ? path : null;
+        return runs;
+    }
+
+    /**
+     * 折线描边路径：每段 run 一个子路径；smooth 时段内以二次贝塞尔中点法平滑——
+     * 数据点为控制点、相邻点中点为锚（首段控制点=起点、末段直线收尾均为该法固有
+     * 形态；曲线过中点、不超调）。
+     * <p>实现注：任务简报片段「quadTo(ctrl=prev, mid) + quadTo(end=cur)」两段分别
+     * 退化为直线（控制点=起点 / 控制点=终点），几何与折线完全一致（实测像素级相同），
+     * smooth 开关形同虚设——本实现按标准中点法修正，selfCheck ② 的形状变化断言防回归。
+     * 返回 null = 无可画点。
+     */
+    private Path2D buildStrokePath(List<double[]> runs) {
+        if (runs.isEmpty()) return null;
+        Path2D.Float path = new Path2D.Float();
+        for (double[] pts : runs) appendRunSubpath(path, pts);
+        return path;
+    }
+
+    /**
+     * 面积填充路径：每段 run 各自「折线 → (末点 x, 底边) → (首点 x, 底边) → 闭合」，
+     * 逐段落到基线——前段 run 不因隐式闭合面积归零/成弦多边形，也不越过 gap 外扩。
+     * 返回 null = 无可画点。
+     */
+    private Path2D buildFillPath(List<double[]> runs, Rectangle plot) {
+        if (runs.isEmpty()) return null;
+        Path2D.Float fill = new Path2D.Float();
+        int bottom = plot.y + plot.height;
+        for (double[] pts : runs) {
+            appendRunSubpath(fill, pts);
+            fill.lineTo(pts[pts.length - 2], bottom);
+            fill.lineTo(pts[0], bottom);
+            fill.closePath();
+        }
+        return fill;
+    }
+
+    /** 将一个 run 的折线/平滑子路径追加到 path（自 moveTo 起，不含闭合）。 */
+    private void appendRunSubpath(Path2D.Float path, double[] pts) {
+        int m = pts.length / 2;
+        path.moveTo(pts[0], pts[1]);
+        if (smooth && m > 2) {
+            for (int c = 0; c < m - 1; c++) {
+                path.quadTo(pts[2 * c], pts[2 * c + 1],
+                        (pts[2 * c] + pts[2 * c + 2]) / 2d,
+                        (pts[2 * c + 1] + pts[2 * c + 3]) / 2d);
+            }
+            path.lineTo(pts[2 * (m - 1)], pts[2 * (m - 1) + 1]); // 末段直线收尾（该法固有）
+        } else {
+            for (int j = 1; j < m; j++) path.lineTo(pts[2 * j], pts[2 * j + 1]);
+        }
     }
 
     /** 第 i 点像素 x 坐标（调用方保证 i 为已检查的合法类目）。 */
     private int firstXlike(double[] vals, CategoryScale cs, Rectangle plot, int i) {
         return (int) Math.round(plot.x + cs.bandCenter(i) * plot.width);
-    }
-
-    /** 首个非空缺点的像素 x（面积闭合左边；与 buildPath 抬笔语义一致跳过 NaN）。 */
-    private int firstX(double[] vals, CategoryScale cs, Rectangle plot) {
-        int n = Math.min(vals.length, cs.getCount());
-        for (int i = 0; i < n; i++) {
-            if (!Double.isNaN(vals[i])) return firstXlike(vals, cs, plot, i);
-        }
-        return plot.x;
-    }
-
-    /** 末个非空缺点的像素 x（面积闭合右边）。 */
-    private int lastX(double[] vals, CategoryScale cs, Rectangle plot) {
-        int n = Math.min(vals.length, cs.getCount());
-        for (int i = n - 1; i >= 0; i--) {
-            if (!Double.isNaN(vals[i])) return firstXlike(vals, cs, plot, i);
-        }
-        return plot.x;
     }
 
     /** withAlpha 私有副本（基类同名方法为 private 不可见）。 */
@@ -309,13 +337,35 @@ public class AstLineChart extends AstChart {
             line.setArea(false);
 
             // ④ 空缺断线：null 值处无线段（中间断开不抛异常）
-            ChartData dgap = new ChartData(java.util.Arrays.asList("一", "二", "三", "四"));
+            ChartData dgap = new ChartData(java.util.Arrays.asList("一", "二", "三", "四", "五"));
             // 注：Series 变参构造为 double...，字面 null 无法经 varargs 传入，走 List 构造
-            Series sgap = new Series("G", java.util.Arrays.asList(10d, null, 30d, 20d));
+            Series sgap = new Series("G", java.util.Arrays.asList(10d, 20d, null, 30d, 40d));
             dgap.addSeries(sgap);
             AstLineChart lgap = new AstLineChart(dgap);
             lgap.setSize(480, 320);
             render(lgap); // 不抛异常即通过
+
+            // ④b gap+area：每段 run 须各自闭合到基线——前段 run 靠基线处应有填充色、
+            // 空缺 gap 带中心处基线附近不得有填充色、末段 run 靠基线处应有填充色
+            // （若整体闭合：前段 run 隐式闭合面积归零，末段沿基线越过 gap 向左外扩）
+            Series s0g = dgap.getSeries().get(0);
+            Color c0g = s0g.getOverrideColor() != null ? s0g.getOverrideColor()
+                    : lgap.palette().seriesColor(0);
+            lgap.setArea(true);
+            BufferedImage imgG = render(lgap);
+            Rectangle plotG = lgap.lastPlotRect();
+            CategoryScale csG = new CategoryScale(5);
+            int bottomG = plotG.y + plotG.height;
+            int xRun1 = plotG.x + (int) ((csG.bandCenter(0) + csG.bandCenter(1)) / 2d * plotG.width);
+            int xGap = plotG.x + (int) (csG.bandCenter(2) * plotG.width);
+            int xRun2 = plotG.x + (int) ((csG.bandCenter(3) + csG.bandCenter(4)) / 2d * plotG.width);
+            boolean run1Fill = scanTintDown(imgG, xRun1, bottomG - 2, bottomG - 16, c0g);
+            boolean gapFill = scanTintDown(imgG, xGap, bottomG - 2, bottomG - 16, c0g);
+            boolean run2Fill = scanTintDown(imgG, xRun2, bottomG - 2, bottomG - 16, c0g);
+            assert run1Fill : "前段 run 靠基线处应有面积填充（隐式闭合会使其归零）";
+            assert !gapFill : "面积填充不得越过空缺 gap（末段沿基线外扩）";
+            assert run2Fill : "末段 run 靠基线处应有面积填充";
+            lgap.setArea(false);
 
             // ⑤ hover 数据点标记：hover 前后该点邻域像素必须发生改变（标记含 fillBlank
             // 外圈、落在折线之外——若标记未画，仅探系列色会被折线本身空满足），且点
@@ -375,7 +425,43 @@ public class AstLineChart extends AstChart {
             assert right == 0 : "入场中途右半不应出现折线像素, got " + right;
             line.anim.setProgress(A_ENTER, 1f);
 
-            // ⑥ 空数据安全
+            // ⑥ 负值域：最宽刻度是带负号的长标签（如 -2500000），只量末档（0）会低估
+            // left inset，标签左溢出组件被裁——断言 axisInsets ≥ 最宽标签 + gap，
+            // 且标签区确有文字像素、组件左缘 2px 内无文字像素（左溢裁切特征）
+            ChartData dneg = new ChartData(java.util.Arrays.asList("甲", "乙"));
+            dneg.addSeries(new Series("N", -2_000_000d, -500_000d));
+            AstLineChart lneg = new AstLineChart(dneg);
+            lneg.setSize(480, 320);
+            BufferedImage imgN = render(lneg);
+            Rectangle plotN = lneg.lastPlotRect();
+            java.awt.Graphics2D tmpG = imgN.createGraphics();
+            java.awt.FontMetrics fmN = tmpG.getFontMetrics(theme().getFontCaption());
+            tmpG.dispose();
+            double[] dmN = lneg.domainForTest();
+            double[] ticksN = LinearScale.niceTicks(dmN[0], dmN[1], 5);
+            double stepN = ticksN[1] - ticksN[0];
+            int widestN = 0;
+            for (double t : ticksN) {
+                widestN = Math.max(widestN, fmN.stringWidth(LinearScale.formatTick(t, stepN)));
+            }
+            assert lneg.axisInsets(fmN).x >= widestN + theme().getSpaceXs()
+                    : "left inset 应覆盖最宽刻度标签（含负号）, inset="
+                      + lneg.axisInsets(fmN).x + " widest=" + widestN;
+            boolean labelSeen = false, edgeClipped = false;
+            for (int y = plotN.y; y < plotN.y + plotN.height; y++) {
+                for (int x = 0; x < plotN.x - 2; x++) {
+                    int p = imgN.getRGB(x, y);
+                    if (((p >>> 24) & 0xFF) < 200) continue;
+                    int r = (p >> 16) & 0xFF, g = (p >> 8) & 0xFF, b = p & 0xFF;
+                    if (Math.max(r, Math.max(g, b)) >= 150) continue; // 只认深色文字像素
+                    labelSeen = true;
+                    if (x < 2) edgeClipped = true;
+                }
+            }
+            assert labelSeen : "负值域左侧应绘有轴刻度标签";
+            assert !edgeClipped : "轴刻度标签不应贴组件左缘（左溢裁切特征）";
+
+            // ⑦ 空数据安全
             render(new AstLineChart());
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
@@ -440,17 +526,30 @@ public class AstLineChart extends AstChart {
         int y0 = Math.max(0, plot.y), y1 = Math.min(img.getHeight(), plot.y + plot.height);
         for (int y = y0; y < y1; y++) {
             for (int x = x0; x < x1; x++) {
-                int px = img.getRGB(x, y);
-                int a = (px >>> 24) & 0xFF;
-                if (a < 20 || a > 70) continue; // 只认 0.15 填充带，排除不透明线/网格/文字
-                int r = (px >> 16) & 0xFF, g = (px >> 8) & 0xFF, b = px & 0xFF;
-                if (Math.abs(r - c.getRed()) <= 30 && Math.abs(g - c.getGreen()) <= 30
-                        && Math.abs(b - c.getBlue()) <= 30) {
-                    n++;
-                }
+                if (isTintPixel(img, x, y, c)) n++;
             }
         }
         return n;
+    }
+
+    /** 单像素是否为面积填充染色：alpha 落 0.15 带（20~70）且 RGB 接近系列色——
+     *  不透明线/网格/文字（alpha 255）与透明底（alpha 0）均被排除。 */
+    private boolean isTintPixel(BufferedImage img, int x, int y, Color c) {
+        if (x < 0 || y < 0 || x >= img.getWidth() || y >= img.getHeight()) return false;
+        int px = img.getRGB(x, y);
+        int a = (px >>> 24) & 0xFF;
+        if (a < 20 || a > 70) return false;
+        int r = (px >> 16) & 0xFF, g = (px >> 8) & 0xFF, b = px & 0xFF;
+        return Math.abs(r - c.getRed()) <= 30 && Math.abs(g - c.getGreen()) <= 30
+                && Math.abs(b - c.getBlue()) <= 30;
+    }
+
+    /** 在 x 列 [yFrom,yTo]（向上扫描）内是否存在面积填充染色像素。 */
+    private boolean scanTintDown(BufferedImage img, int x, int yFrom, int yTo, Color c) {
+        for (int y = yFrom; y >= yTo; y--) {
+            if (isTintPixel(img, x, y, c)) return true;
+        }
+        return false;
     }
 
     private boolean colorNear(BufferedImage img, int x, int y, Color c) {
