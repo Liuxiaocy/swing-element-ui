@@ -587,14 +587,15 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
                 label = label + ell;
             }
             g2.drawString(label, 16, baseY);
-            // If has children: draw right arrow ">" at right side
+            // If has children: draw right chevron (AstIcon 矢量，替代原 ">" 字符串字形)
             if (option.hasChildren()) {
-                g2.setFont(getFont().deriveFont(Font.BOLD, 12f));
-                FontMetrics fm2 = g2.getFontMetrics();
-                String arrow = ">";
-                int ax = getWidth() - fm2.stringWidth(arrow) - 12;
-                int ay = (getHeight() - fm2.getHeight()) / 2 + fm2.getAscent();
-                g2.drawString(arrow, ax, ay);
+                int isz = 12;
+                int ax = getWidth() - isz - 12;
+                int ay = (getHeight() - isz) / 2;
+                Graphics2D ag = (Graphics2D) g2.create();
+                ag.translate(ax, ay);
+                AstIcon.paintIcon(ag, AstIcon.Type.CHEVRON_RIGHT, textColor, isz, 0f);
+                ag.dispose();
             }
             g2.dispose();
         }
