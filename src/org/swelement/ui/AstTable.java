@@ -297,10 +297,15 @@ public class AstTable extends AstContainerComponent {
 
     /**
      * 把模型侧选择状态驱动到内核选择（模型 → UI 方向，1.x「模型口驱动 UI」语义恢复）。
-     * 由 {@link AstTableModel.SelectionListener} 回调触发（{@code toggleSelectAll} 等
-     * 模型侧写入口，以及数据重建清空选择的路径）。内核当前选择与模型一致时跳过
-     * （镜像回写场景零干扰，不重置内核 anchor/lead）；驱动期间由
-     * {@link #syncingSelection} 守卫抑制镜像回灌。
+     * 由 {@link AstTableModel.SelectionListener} 回调触发（{@code toggleSelectAll} /
+     * {@code setSelectedViewRow} / {@code setSelectionMode} 等模型侧写入口，以及数据重建
+     * 清空选择的路径）。内核当前选择与模型一致时跳过（镜像回写场景零干扰，不重置内核
+     * anchor/lead）；驱动期间由 {@link #syncingSelection} 守卫抑制镜像回灌。
+     *
+     * <p><b>选择模式同样属于模型侧选择状态</b>（多选回归修复）：模型口
+     * {@code setSelectionMode} 写入时经此处驱动内核 Swing 选择模式——否则内核停留
+     * SINGLE_SELECTION，Ctrl+点击经 {@code DefaultListSelectionModel} 的单选规则通道化
+     * （add→set），永远只能选中一行（合成事件与真实 AWT 派发同经 BasicTableUI，行为一致）。</p>
      *
      * <p>内核选择读数可能落在「行集被直改而内核视图未刷新」的陈旧窗口
      * （{@code DefaultRowSorter.convertRowIndexToModel} 按实时桥行数校验陈旧选中行号会抛
@@ -309,6 +314,21 @@ public class AstTable extends AstContainerComponent {
      */
     private void applyModelSelectionToCore() {
         if (syncingSelection) return;
+        // 模式驱动（多选回归修复）：模型口切模式必须同步内核 Swing 选择模式。
+        // core.setSelectionMode 内部 fire 被 guard 抑制；切换清空选择（旧语义）。
+        AstTableModel.SelectionMode wantMode = model.getSelectionMode();
+        int curMode = core.getTable().getSelectionModel().getSelectionMode();
+        int targetMode = wantMode == AstTableModel.SelectionMode.MULTIPLE
+            ? javax.swing.ListSelectionModel.MULTIPLE_INTERVAL_SELECTION
+            : javax.swing.ListSelectionModel.SINGLE_SELECTION;
+        if (curMode != targetMode) {
+            syncingSelection = true;
+            try {
+                core.setSelectionMode(wantMode);
+            } finally {
+                syncingSelection = false;
+            }
+        }
         Set<Integer> want = model.getSelectedViewRows();
         Set<Integer> cur = new HashSet<Integer>();
         boolean readable = true;
@@ -1349,6 +1369,41 @@ public class AstTable extends AstContainerComponent {
         assert tsel.getSelectedRow() == 1 && tsel.getSelectedRows().length == 1
             : "T1 模型 setSelectedViewRow 驱动内核, got " + tsel.getSelectedRow();
         paintOffscreen(tsel, 300, 200);
+
+        // --- 多选回归（模型口 setSelectionMode 驱动内核 Swing 选择模式）---
+        // 根因：模式也是模型侧选择状态，但 T1 镜像只驱动选择集合不驱动模式——模型口
+        // setSelectionMode(MULTIPLE) 后内核停留 SINGLE_SELECTION，Ctrl+点击经
+        // DefaultListSelectionModel 单选规则通道化（add→set）永远只选中一行。
+        // 断言走 press() 真实事件序列（BasicTableUI：setValueIsAdjusting 括弧 +
+        // changeSelection toggle 分支，与真实 AWT 派发同路径）。
+        AstTable tmode = new AstTable(new AstTableColumn[]{
+            new AstTableColumn("姓名", 100), new AstTableColumn("年龄", 60)});
+        for (int i = 0; i < 4; i++) tmode.addRow("m" + i, i);
+        JTable jtmode = tmode.core.getTable();
+        jtmode.setSize(220, 4 * tmode.getRowHeight());
+        jtmode.doLayout();
+        int rhm = tmode.getRowHeight();
+        tmode.setSelectionMode(AstTable.SELECTION_SINGLE);   // 显式单选起点（消除 JTable 默认 MULTIPLE 的巧合掩盖）
+        tmode.getModel().setSelectionMode(AstTableModel.SelectionMode.MULTIPLE);   // 1.x 模型口切多选（不经门面）
+        assert jtmode.getSelectionModel().getSelectionMode()
+            == javax.swing.ListSelectionModel.MULTIPLE_INTERVAL_SELECTION
+            : "模型口 MULTIPLE 驱动内核 Swing 选择模式, got "
+              + jtmode.getSelectionModel().getSelectionMode();
+        press(jtmode, 30, rhm / 2, 1, 0);                                          // 单击行 0
+        press(jtmode, 30, rhm + rhm / 2, 1, InputEvent.CTRL_DOWN_MASK | InputEvent.CTRL_MASK);   // Ctrl+行 1
+        assert Arrays.equals(tmode.getSelectedRows(), new int[]{0, 1})
+            : "模型口多选下 Ctrl+点击第二行两行都选中, got " + Arrays.toString(tmode.getSelectedRows());
+        assert tmode.getModel().getSelectedViewRows().equals(new HashSet<Integer>(Arrays.asList(0, 1)))
+            : "模型口多选 Ctrl 镜像保持完整集合, got " + tmode.getModel().getSelectedViewRows();
+        // 模型口切回单选：内核模式跟随且选择清空
+        tmode.getModel().setSelectionMode(AstTableModel.SelectionMode.SINGLE);
+        assert jtmode.getSelectionModel().getSelectionMode()
+            == javax.swing.ListSelectionModel.SINGLE_SELECTION
+            : "模型口 SINGLE 驱动内核 Swing 选择模式";
+        assert tmode.getSelectedRows().length == 0 : "模型口切单选清空选择";
+        press(jtmode, 30, rhm / 2, 1, 0);
+        assert Arrays.equals(tmode.getSelectedRows(), new int[]{0}) : "模型口单选点击仅一行";
+        paintOffscreen(tmode, 220, 200);
 
         // --- C5: 排序（升/降/无，model.sort 数据口径）---
         AstTable t5 = new AstTable(new AstTableColumn[]{
