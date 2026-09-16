@@ -22,7 +22,8 @@ import java.awt.event.MouseEvent;
  *
  * 设计要点：
  * - 五种类型：PRIMARY(蓝)、SUCCESS(绿)、WARNING(橙)、DANGER(红)、INFO(灰)。
- * - 三种样式：DARK(深色实底白字)、LIGHT(浅色底深色字+浅色边框)、PLAIN(白底深色字+深色边框)。
+ * - 三种样式：DARK(类型色实底白字)、LIGHT(浅色底深色字+浅色边框)、PLAIN(页面底色芯片+类型色字/边框；
+ *   light 下页面底色即白，与历史白底逐像素一致；dark 下芯片底随 fillBlank，文字派生类型色亮变体保可读)。
  * - 三种尺寸：LARGE(14px)、DEFAULT(12px)、SMALL(12px)，高度依次递减。
  * - 可关闭模式：右侧渲染 AstCloseButton，点击触发关闭收缩动画后回调 onClosed。
  * - 对比度：light/plain 模式下文字使用 DEEP_FG 深色变体，与对应背景对比度 &gt;= 4.5:1（WCAG AA）。
@@ -43,7 +44,7 @@ public class AstTag extends AstDisplayComponent {
     public static final int EFFECT_DARK = 0;
     /** 样式：浅色背景 + 深色文字 + 浅色边框（默认） */
     public static final int EFFECT_LIGHT = 1;
-    /** 样式：白色背景 + 深色文字 + 深色边框 */
+    /** 样式：页面底色芯片（light=白，dark=fillBlank）+ 类型色文字/边框 */
     public static final int EFFECT_PLAIN = 2;
 
     /** 尺寸：大（主题 base 档 16） */
@@ -129,6 +130,20 @@ public class AstTag extends AstDisplayComponent {
             case DANGER: return t.getDanger();
             default: return t.getInfo();
         }
+    }
+
+    /**
+     * plain 样式文字/关闭钮墨（绘制与自检共用同一公式，避免两套算法漂移）。
+     * <p>plain 语义 = 页面底色芯片：light 下芯片底即白（fillBlank=#FFFFFF，与历史硬编码
+     * 白底逐像素一致），沿用深色文字变体（历史值零变化）；dark 下芯片底随 fillBlank 变深，
+     * DEEP_FG 深色变体对深底不可读，改从类型色沿"远离芯片底"方向派生亮变体（≥4.5:1）。</p>
+     *
+     * @return 当前主题下 plain 芯片的前景墨
+     */
+    Color plainFg() {
+        if (!theme().isDark()) return DEEP_FG[type];
+        return org.swelement.core.ElementTheme.ensureContrast(
+                darkBg(type), theme().getFillBlank(), 4.5f);
     }
 
     /**
@@ -219,8 +234,8 @@ public class AstTag extends AstDisplayComponent {
             closeBtn.setColor(Color.WHITE);
             closeBtn.setHoverColor(Color.WHITE);
         } else {
-            // light: 深色变体 × 对应浅色底；plain: 深色变体 × 白底。hover 统一 TEXT_PRIMARY
-            closeBtn.setColor(DEEP_FG[type]);
+            // light: 深色变体 × 对应浅色底；plain: 与芯片文字同源墨（light 深变体/dark 亮变体）。hover 统一 TEXT_PRIMARY
+            closeBtn.setColor(effect == EFFECT_PLAIN ? plainFg() : DEEP_FG[type]);
             closeBtn.setHoverColor(theme().getTextPrimary());
         }
     }
@@ -251,6 +266,17 @@ public class AstTag extends AstDisplayComponent {
         }
     }
 
+    /**
+     * 主题运行时切换：重刷关闭钮墨（AstCloseButton 颜色是构建期快照属性，
+     * 不随 paint 期读 token 的芯片本体自动跟随，参照 AstTransfer 对 JList 底色的处理）。
+     */
+    @Override
+    protected void onThemeUpdated(Theme oldTheme, Theme newTheme) {
+        super.onThemeUpdated(oldTheme, newTheme);
+        if (closeBtn != null) updateCloseColors();
+        repaint();
+    }
+
     /** 自绘标签：圆角矩形背景 + 边框 + 文字，支持 DARK / PLAIN / LIGHT 三种样式。 */
     @Override
     protected void paintComponent(Graphics g) {
@@ -268,7 +294,8 @@ public class AstTag extends AstDisplayComponent {
                 bg = darkBg(type); fg = Color.WHITE; border = darkBg(type); // 白字彩底：Element 标准实心，对比度例外
                 break;
             case EFFECT_PLAIN:
-                bg = Color.WHITE; fg = DEEP_FG[type]; border = darkBg(type);
+                // 芯片底 = 页面底色 fillBlank（light=#FFFFFF 与旧硬编码白逐像素一致；dark 不再白芯片刺眼）
+                bg = theme().getFillBlank(); fg = plainFg(); border = darkBg(type);
                 break;
             default: // EFFECT_LIGHT（默认，向后兼容）
                 bg = LIGHT_BG[type]; fg = DEEP_FG[type]; border = LIGHT_BORDER[type];
@@ -311,6 +338,40 @@ public class AstTag extends AstDisplayComponent {
             assertContrast(DEEP_FG[t], Color.WHITE, "tag plain type=" + t);
             assertContrast(theme().getTextPrimary(), LIGHT_BG[t], "tag hover-x on light type=" + t);
         }
+        // ---- plain 芯片底 token 化回归（dark 白底治理 C 类裁定）----
+        // 芯片底随 fillBlank：light 两主题 fillBlank=#FFFFFF ⇒ 与旧硬编码白逐像素一致（零变化证据）；
+        // dark 下芯片底=fillBlank 且不再纯白，前景经 plainFg() 派生（与绘制同一公式）对芯片底 ≥4.5:1。
+        // 采样点 (3, h/2)：4px 圆角与 1px 描边之外、文字（SIZE_HPAD=10 起）之前，必为芯片填充底。
+        String savedTagTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                Color fb = theme().getFillBlank();
+                for (int t = 0; t < 5; t++) {
+                    AstTag plainTag = new AstTag("标记", t, false);
+                    plainTag.setEffect(AstTag.EFFECT_PLAIN);
+                    Dimension pref = plainTag.getPreferredSize();
+                    plainTag.setSize(pref); // 离屏绘制不走布局，须显式给 bounds
+                    java.awt.image.BufferedImage timg = new java.awt.image.BufferedImage(
+                            pref.width, pref.height, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D tg = timg.createGraphics();
+                    try { plainTag.paintComponent(tg); } finally { tg.dispose(); }
+                    int tp = timg.getRGB(3, timg.getHeight() / 2);
+                    int dS = Math.abs(((tp >> 16) & 0xFF) - fb.getRed())
+                            + Math.abs(((tp >> 8) & 0xFF) - fb.getGreen())
+                            + Math.abs((tp & 0xFF) - fb.getBlue());
+                    assert (tp >>> 24) > 200 && dS <= 6 : tn + " plain 芯片底应为 fillBlank, type=" + t
+                            + " px=" + Integer.toHexString(tp) + " fb=" + fb;
+                    if (theme().isDark()) {
+                        assert (tp & 0xFFFFFF) != 0xFFFFFF : tn + " plain 芯片不应残留纯白底, type=" + t;
+                        assertContrast(plainTag.plainFg(), fb, tn + " tag plain 亮变体 fg type=" + t);
+                    }
+                }
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedTagTheme);
+        }
+        assert savedTagTheme.equals(theme().getName()) : "AstTag plain 回归后主题现场应恢复";
         // 挂载前禁用：addNotify 创建的 × 必须同步禁用态（否则禁用标签上出现可点的 ×）
         // 场景：容器先 setEnabled(false) 再入窗口（AstSelect 禁用态多选即如此）
         final Throwable[] errPre = {null};
