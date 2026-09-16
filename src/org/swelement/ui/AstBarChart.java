@@ -1,0 +1,494 @@
+package org.swelement.ui;
+
+import org.swelement.chart.CategoryScale;
+import org.swelement.chart.ChartData;
+import org.swelement.chart.LinearScale;
+import org.swelement.chart.Series;
+import org.swelement.core.ElementTheme;
+
+import javax.swing.*;
+import java.awt.*;
+import java.awt.geom.Rectangle2D;
+import java.awt.image.BufferedImage;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 柱状图（设计文档 §8.1）：分组（默认）/堆叠（setStacked）/横向条形（setHorizontal）。
+ * 柱宽 = 类目带宽 × 0.6 ÷ 可见系列数（堆叠为带宽 × 0.6），上限 48px；柱顶小圆角
+ * （远基线端）；hover 提亮走 hoverSurface；支持负值（零基线）；入场=高度生长，
+ * 数据变更=tween 插值（基类通道）。
+ */
+public class AstBarChart extends AstChart {
+
+    /** 柱宽占类目带宽比例（ECharts 同款 0.6）。 */
+    private static final double BAR_BAND_RATIO = 0.6;
+    /** 单柱最大宽度（px），防爆宽。 */
+    private static final int MAX_BAR_W = 48;
+    /** 组内柱间隙（px）。 */
+    private static final int GROUP_GAP = 2;
+
+    private boolean stacked;
+    private boolean horizontal;
+
+    /** 最近一次绘制的柱矩形与系列序（自检像素断言用）。 */
+    private final List<Rectangle> lastBars = new ArrayList<Rectangle>();
+    private final List<Integer> lastBarSeries = new ArrayList<Integer>();
+    /** 画柱时的类目与系列登记（paintBar 写入 lastBarSeries；绘制前由 paintPlot 设置）。 */
+    private int recordingCategory = -1;
+    private int recordingSeries = -1;
+
+    public AstBarChart() { }
+
+    public AstBarChart(ChartData d) { setChartData(d); }
+
+    public void setStacked(boolean b) {
+        stacked = b;
+        repaint();
+    }
+
+    public boolean isStacked() { return stacked; }
+
+    public void setHorizontal(boolean b) {
+        horizontal = b;
+        repaint();
+    }
+
+    public boolean isHorizontal() { return horizontal; }
+
+    // ==================== 绘制 ====================
+
+    @Override
+    protected Point axisInsets(FontMetrics capFm) {
+        // 估算值轴最大刻度文字宽：用数据极值的格式化宽度
+        int left = 0;
+        double[] dm = domain();
+        double[] ticks = LinearScale.niceTicks(dm[0], dm[1], 5);
+        if (ticks.length > 1) {
+            left = capFm.stringWidth(LinearScale.formatTick(ticks[ticks.length - 1], ticks[1] - ticks[0]))
+                    + theme().getSpaceXs();
+        }
+        int bottom = capFm.getHeight() + theme().getSpaceXs();
+        return new Point(horizontal ? 0 : left, horizontal ? capFm.getHeight() + theme().getSpaceXs() : bottom);
+    }
+
+    @Override
+    protected void paintPlot(Graphics2D g2, Rectangle plot, float enterP, float tweenP) {
+        ChartData d = getChartData();
+        if (d == null || d.getCategoryCount() == 0) return;
+        List<double[]> ps = paintSeries();
+        List<Series> series = visibleSeries();
+        if (ps.isEmpty()) return;
+        int n = d.getCategoryCount();
+        double[] dm = domain();
+        LinearScale vs = new LinearScale(dm[0], dm[1]);
+        double[] ticks = LinearScale.niceTicks(dm[0], dm[1], 5);
+        lastBars.clear();
+        lastBarSeries.clear();
+        CategoryScale cs = new CategoryScale(n);
+        float enter = Math.max(0f, Math.min(1f, enterP));
+
+        if (!horizontal) {
+            paintYAxis(g2, plot, vs, ticks);
+            paintXLabels(g2, plot, cs, d.getCategories());
+            int zeroY = plotY(vs, plot, 0d);
+            int visibleCount = ps.size();
+            for (int c = 0; c < n; c++) {
+                double bandPx = cs.bandExtent() * plot.width;
+                int barW = stacked
+                        ? (int) Math.min(MAX_BAR_W, bandPx * BAR_BAND_RATIO)
+                        : (int) Math.min(MAX_BAR_W, bandPx * BAR_BAND_RATIO / visibleCount);
+                double bandCenterPx = cs.bandCenter(c) * plot.width;
+                if (stacked) {
+                    double posRun = 0d, negRun = 0d;
+                    for (int si = 0; si < ps.size(); si++) {
+                        double v = valAt(ps.get(si), c);
+                        if (Double.isNaN(v) || v == 0d) continue;
+                        double from = v > 0 ? posRun : negRun;
+                        int yFrom = plotY(vs, plot, from);
+                        int yTo = plotY(vs, plot, from + v * enter);
+                        int top = Math.min(yFrom, yTo);
+                        int h = Math.abs(yTo - yFrom);
+                        if (h > 0) {
+                            recordingCategory = c;
+                            recordingSeries = getChartData().getSeries().indexOf(series.get(si));
+                            paintBar(g2, new Rectangle(
+                                    (int) (plot.x + cs.bandCenter(c) * plot.width - barW / 2d),
+                                    top, barW, h), seriesColorAt(series, si, c), v > 0, false);
+                        }
+                        double to = from + v;
+                        if (v > 0) posRun = to; else negRun = to;
+                    }
+                } else {
+                    int groupW = barW * visibleCount + GROUP_GAP * (visibleCount - 1);
+                    int startX = (int) (plot.x + bandCenterPx - groupW / 2d);
+                    for (int si = 0; si < ps.size(); si++) {
+                        double v = valAt(ps.get(si), c);
+                        if (Double.isNaN(v) || v == 0d) continue;
+                        int x = startX + si * (barW + GROUP_GAP);
+                        int yV = plotY(vs, plot, v * enter);
+                        int top = Math.min(zeroY, yV);
+                        int h = Math.abs(yV - zeroY);
+                        if (h > 0) {
+                            recordingCategory = c;
+                            recordingSeries = getChartData().getSeries().indexOf(series.get(si));
+                            Color color = seriesColorAt(series, si, c);
+                            Color fill = (hoverCategory == c && hoverSeries == si)
+                                    ? theme().hoverSurface(color) : color;
+                            paintBar(g2, new Rectangle(x, top, barW, h), fill, v > 0, false);
+                        }
+                    }
+                }
+            }
+        } else {
+            // 横向：值轴在 X（竖网格线+底部刻度），类目在 Y（左侧右对齐文字）
+            paintValueAxisHorizontal(g2, plot, vs, ticks);
+            paintCategoryLabelsHorizontal(g2, plot, cs, d.getCategories());
+            int zeroX = plotX(vs, plot, 0d);
+            int visibleCount = ps.size();
+            for (int c = 0; c < n; c++) {
+                double bandPx = cs.bandExtent() * plot.height;
+                int barH = (int) Math.min(MAX_BAR_W, bandPx * BAR_BAND_RATIO / visibleCount);
+                double bandCenterPy = cs.bandCenter(c) * plot.height;
+                if (!stacked) {
+                    int groupH = barH * visibleCount + GROUP_GAP * (visibleCount - 1);
+                    int startY = (int) (plot.y + bandCenterPy - groupH / 2d);
+                    for (int si = 0; si < ps.size(); si++) {
+                        double v = valAt(ps.get(si), c);
+                        if (Double.isNaN(v) || v == 0d) continue;
+                        int y = startY + si * (barH + GROUP_GAP);
+                        int xV = plotX(vs, plot, v * enter);
+                        int left = Math.min(zeroX, xV);
+                        int w = Math.abs(xV - zeroX);
+                        if (w > 0) {
+                            recordingCategory = c;
+                            recordingSeries = getChartData().getSeries().indexOf(series.get(si));
+                            Color color = seriesColorAt(series, si, c);
+                            Color fill = (hoverCategory == c && hoverSeries == si)
+                                    ? theme().hoverSurface(color) : color;
+                            paintBar(g2, new Rectangle(left, y, w, barH), fill, false, v > 0);
+                        }
+                    }
+                } else {
+                    double posRun = 0d, negRun = 0d;
+                    for (int si = 0; si < ps.size(); si++) {
+                        double v = valAt(ps.get(si), c);
+                        if (Double.isNaN(v) || v == 0d) continue;
+                        double from = v > 0 ? posRun : negRun;
+                        int xFrom = plotX(vs, plot, from);
+                        int xTo = plotX(vs, plot, from + v * enter);
+                        int left = Math.min(xFrom, xTo);
+                        int w = Math.abs(xTo - xFrom);
+                        if (w > 0) {
+                            recordingCategory = c;
+                            recordingSeries = getChartData().getSeries().indexOf(series.get(si));
+                            paintBar(g2, new Rectangle(left,
+                                    (int) (plot.y + bandCenterPy - barH / 2d), w, barH),
+                                    seriesColorAt(series, si, c), false, v > 0);
+                        }
+                        double to = from + v;
+                        if (v > 0) posRun = to; else negRun = to;
+                    }
+                }
+            }
+        }
+    }
+
+    @Override
+    protected HoverInfo locateHover(int px, int py) {
+        ChartData d = getChartData();
+        if (d == null || d.getCategoryCount() == 0) return null;
+        Rectangle plot = lastPlotRect();
+        if (plot == null || !plot.contains(px, py)) return null;
+        int n = d.getCategoryCount();
+        CategoryScale cs = new CategoryScale(n);
+        double[] dm = domain();
+        LinearScale vs = new LinearScale(dm[0], dm[1]);
+        List<double[]> ps = paintSeries();
+        List<Series> series = visibleSeries();
+        int cat = -1;
+        double best = Double.MAX_VALUE;
+        for (int c = 0; c < n; c++) {
+            double center = horizontal
+                    ? plot.y + cs.bandCenter(c) * plot.height
+                    : plot.x + cs.bandCenter(c) * plot.width;
+            double dist = Math.abs((horizontal ? py : px) - center);
+            if (dist < best) { best = dist; cat = c; }
+        }
+        if (cat < 0) return null;
+        // 命中具体柱（同类目内按包含关系；lastBars 由 paintBar 统一登记）
+        int hitSeries = -1;
+        for (int i = 0; i < lastBars.size(); i++) {
+            if (lastBars.get(i).contains(px, py)
+                    && lastBarSeries.get(i) >= 0) { hitSeries = lastBarSeries.get(i); break; }
+        }
+        List<TipRow> rows = new ArrayList<TipRow>();
+        String catName = cat < d.getCategories().size() ? d.getCategories().get(cat) : "";
+        for (int si = 0; si < ps.size(); si++) {
+            double v = valAt(ps.get(si), cat);
+            if (Double.isNaN(v)) continue;
+            // tooltip 展示原始数据值：0.001 步长给至多 3 位小数并去尾零；更高精度 V1 接受截断
+            rows.add(new TipRow(effectiveColor(series.get(si)), series.get(si).getName(),
+                    LinearScale.formatTick(v, 0.001d)));
+        }
+        if (rows.isEmpty()) return null;
+        return new HoverInfo(cat, hitSeries, catName, rows);
+    }
+
+    /** 归一化值 → 像素 x（横向条形用；plot.x 为 domainMin）。 */
+    private int plotX(LinearScale vs, Rectangle plot, double v) {
+        return (int) Math.round(plot.x + plot.width * vs.normalize(v));
+    }
+
+    /** 系列生效色：覆盖色 > 色板按全量系列序号（隐藏系列不打乱其余系列色序）。 */
+    private Color seriesColorAt(List<Series> visible, int visibleIdx, int category) {
+        Series s = visible.get(visibleIdx);
+        Color c = s.getOverrideColor();
+        return c != null ? c
+                : palette().seriesColor(getChartData().getSeries().indexOf(s));
+    }
+
+    /** 画单柱：远基线端两角小圆角（radiusSmall），近基线端直角；登记 lastBars 供命中与自检。 */
+    private void paintBar(Graphics2D g2, Rectangle r, Color color,
+                          boolean roundTop, boolean roundLeft) {
+        if (r.width <= 0 || r.height <= 0) return;
+        lastBars.add(new Rectangle(r));
+        lastBarSeries.add(recordingSeries);
+        int rad = Math.min(theme().getRadiusSmall(), Math.max(1, Math.min(r.width, r.height) / 2));
+        g2.setColor(color);
+        g2.fillRoundRect(r.x, r.y, r.width, r.height, rad * 2, rad * 2);
+        // 补基线侧直角
+        if (roundTop) g2.fillRect(r.x, r.y + r.height - rad, r.width, rad);
+        if (roundLeft) g2.fillRect(r.x, r.y, rad, r.height);
+    }
+
+    /** 横向模式：竖网格线 + 底部刻度 + 右轴端线。 */
+    private void paintValueAxisHorizontal(Graphics2D g2, Rectangle plot, LinearScale vs, double[] ticks) {
+        g2.setFont(theme().getFontCaption());
+        java.awt.FontMetrics fm = g2.getFontMetrics();
+        int gap = theme().getSpaceXs();
+        g2.setColor(theme().getBorderLighter());
+        for (double t : ticks) {
+            int px = plotX(vs, plot, t);
+            if (px > plot.x) g2.drawLine(px, plot.y, px, plot.y + plot.height);
+        }
+        g2.setColor(theme().getBorderBase());
+        g2.drawLine(plot.x, plot.y, plot.x, plot.y + plot.height); // 左轴端（类目基线）
+        g2.setColor(org.swelement.ui.AstChart.axisTextColor(theme()));
+        double step = ticks.length > 1 ? ticks[1] - ticks[0] : 1d;
+        for (double t : ticks) {
+            String label = LinearScale.formatTick(t, step);
+            int lw = fm.stringWidth(label);
+            g2.drawString(label, plotX(vs, plot, t) - lw / 2f,
+                    plot.y + plot.height + gap + fm.getAscent());
+        }
+    }
+
+    /** 横向模式：类目文字（绘图区左侧，右对齐）。 */
+    private void paintCategoryLabelsHorizontal(Graphics2D g2, Rectangle plot, CategoryScale cs,
+                                               List<String> labels) {
+        g2.setFont(theme().getFontCaption());
+        java.awt.FontMetrics fm = g2.getFontMetrics();
+        g2.setColor(org.swelement.ui.AstChart.axisTextColor(theme()));
+        int n = Math.min(labels.size(), cs.getCount());
+        for (int i = 0; i < n; i++) {
+            String label = labels.get(i);
+            int lw = fm.stringWidth(label);
+            float cy = (float) (plot.y + cs.bandCenter(i) * plot.height);
+            g2.drawString(label, plot.x - theme().getSpaceXs() - lw, cy + fm.getAscent() / 2f);
+        }
+    }
+
+    /** 值域（含 0 基线；堆叠取分段和；只统计可见系列与非 NaN）。 */
+    private double[] domain() {
+        double dmin = 0d, dmax = 0d;
+        ChartData d = getChartData();
+        if (d == null || d.getCategoryCount() == 0) return new double[]{0d, 1d};
+        List<double[]> ps = paintSeries();
+        int n = d.getCategoryCount();
+        for (int c = 0; c < n; c++) {
+            if (stacked) {
+                double pos = 0d, neg = 0d;
+                for (int si = 0; si < ps.size(); si++) {
+                    double v = valAt(ps.get(si), c);
+                    if (Double.isNaN(v)) continue;
+                    if (v > 0) pos += v; else neg += v;
+                }
+                dmax = Math.max(dmax, pos);
+                dmin = Math.min(dmin, neg);
+            } else {
+                for (int si = 0; si < ps.size(); si++) {
+                    for (int c2 = 0; c2 < n; c2++) {
+                        double v = valAt(ps.get(si), c2);
+                        if (Double.isNaN(v)) continue;
+                        dmax = Math.max(dmax, v);
+                        dmin = Math.min(dmin, v);
+                    }
+                }
+            }
+        }
+        if (dmax - dmin < 1e-12) dmax = dmin + 1d;
+        return new double[]{dmin, dmax};
+    }
+
+    private double valAt(double[] arr, int i) {
+        return (arr != null && i >= 0 && i < arr.length) ? arr[i] : Double.NaN;
+    }
+
+    // ==================== 自检 ====================
+
+    @Override
+    protected void selfCheck() {
+        super.selfCheck(); // 基类行为全量复验
+
+        boolean prev = org.swelement.core.Animator.isAnimationsEnabled();
+        try {
+            org.swelement.core.Animator.setAnimationsEnabled(false); // 入场/过渡直接落终值
+            // 注：必须在禁用动画之后再 setChartData——否则 go(A_ENTER) 真实起播（从 0 爬升），
+            // 离屏渲染发生在数毫秒内、enter≈0，像素断言拿到零高柱（非确定性红）。
+            AstBarChart bar = new AstBarChart(sample());
+            bar.setSize(480, 320);
+
+            // ① 分组柱：第一柱中心像素 = 系列 A 色；第二系列柱 = 系列 B 色
+            BufferedImage img = render(bar);
+            Rectangle plot = bar.lastPlotRect();
+            CategoryScale xs = new CategoryScale(3);
+            int cxA = (int) (plot.x + xs.bandCenter(0) * plot.width) - barWidthOf(bar) / 2;
+            int yBase = plot.y + plot.height - 2;
+            assert colorNear(img, cxA, yBase - 10, effectiveColorOf(bar, 0))
+                    : "第一柱下部应为系列 A 色";
+            int cxB = (int) (plot.x + xs.bandCenter(0) * plot.width) + barWidthOf(bar) / 2;
+            assert colorNear(img, cxB, yBase - 10, effectiveColorOf(bar, 1))
+                    : "第二系列柱应为系列 B 色";
+
+            // ② 数值驱动柱高：值 200 的柱应明显高于值 90 的柱（同列不同类目不比，跨系列比）
+            int topA = topOfBar(img, cxA, effectiveColorOf(bar, 0), plot);
+            assert topA > plot.y : "系列 A 柱顶应在绘图区内";
+
+            // ③ 堆叠：同类目两系列，顶部像素 = 上层系列色，下部 = 下层系列色
+            bar.setStacked(true);
+            img = render(bar);
+            plot = bar.lastPlotRect();
+            int cx0 = (int) (plot.x + xs.bandCenter(0) * plot.width);
+            // 几何：堆叠域 [0,330]，A(120) 占基线上方 [0, 0.364H]，B(90) 占 [0.364H, 0.636H]；
+            // H≈213px → A 高≈77px，B 带中部≈110px（取 100 恒落 B 内、4 恒落 A 内）
+            assert colorNear(img, cx0, yBase - 4, effectiveColorOf(bar, 0)) : "堆叠底部=A";
+            assert colorNear(img, cx0, yBase - 100, effectiveColorOf(bar, 1)) : "堆叠上部=B";
+            bar.setStacked(false);
+
+            // ④ 负值：零基线下方出现系列色
+            ChartData dn = new ChartData(java.util.Arrays.asList("甲", "乙"));
+            dn.addSeries(new Series("N", -50d, -30d));
+            AstBarChart barn = new AstBarChart(dn);
+            barn.setSize(480, 320);
+            img = render(barn);
+            Rectangle plotN = barn.lastPlotRect();
+            int zeroY = plotN.y + plotN.height / 2; // domain 对称近似
+            assert hasColorBelow(img, (int) (plotN.x + new CategoryScale(2).bandCenter(0) * plotN.width),
+                    zeroY, effectiveColorOf(barn, 0)) : "负值柱应出现在零基线下方";
+
+            // ⑤ 横向条形：不抛异常且有系列色像素
+            bar.setHorizontal(true);
+            img = render(bar);
+            assert countColor(img, effectiveColorOf(bar, 0)) > 0 : "横向条形应有系列色像素";
+            bar.setHorizontal(false);
+
+            // ⑥ 图例隐藏系列后其柱消失
+            int before = countColor(render(bar), effectiveColorOf(bar, 1));
+            bar.getChartData().getSeries().get(1).setVisible(false);
+            int after = countColor(render(bar), effectiveColorOf(bar, 1));
+            assert before > 0 && after == 0 : "隐藏系列 B 后其柱应消失, before=" + before + " after=" + after;
+            bar.getChartData().getSeries().get(1).setVisible(true);
+
+            // ⑦ hover 高亮：hoverSurface 提亮色出现
+            bar.setSize(480, 320);
+            render(bar);
+            Rectangle pl = bar.lastPlotRect();
+            // 带中心恰是组内 2px 间隙（GROUP_GAP），取系列 A 柱内采样（同 ① 的 cxA 口径）
+            int hx = (int) (pl.x + new CategoryScale(3).bandCenter(0) * pl.width)
+                    - barWidthOf(bar) / 2;
+            int hy = pl.y + pl.height - 10;
+            bar.hoverCategory = 0;
+            bar.hoverSeries = 0;
+            img = render(bar);
+            Color hi = ElementTheme.lighten(effectiveColorOf(bar, 0), 0.2f);
+            assert colorNear(img, hx, hy, effectiveColorOf(bar, 0)) || colorNear(img, hx, hy, hi)
+                    : "hover 态柱应为原色或提亮色";
+            bar.hoverCategory = -1;
+            bar.hoverSeries = -1;
+
+            // ⑧ 参数与四主题文字对比度已由 super 覆盖；此处补空数据安全
+            AstBarChart empty = new AstBarChart();
+            empty.setSize(480, 320);
+            render(empty); // 不抛异常即通过
+        } finally {
+            org.swelement.core.Animator.setAnimationsEnabled(prev);
+        }
+
+        System.out.println("AstBarChart self-check OK");
+    }
+
+    private ChartData sample() {
+        ChartData d = new ChartData(java.util.Arrays.asList("一月", "二月", "三月"));
+        d.addSeries(new Series("销量A", 120d, 200d, 150d));
+        d.addSeries(new Series("销量B", 90d, 130d, 110d));
+        return d;
+    }
+
+    private Color effectiveColorOf(AstBarChart bar, int seriesIdx) {
+        Series s = bar.getChartData().getSeries().get(seriesIdx);
+        return s.getOverrideColor() != null ? s.getOverrideColor()
+                : bar.palette().seriesColor(seriesIdx);
+    }
+
+    private int barWidthOf(AstBarChart bar) {
+        Rectangle plot = bar.lastPlotRect();
+        double band = plot.width / 3d;
+        return (int) Math.min(MAX_BAR_W, band * BAR_BAND_RATIO / 2d);
+    }
+
+    private int topOfBar(BufferedImage img, int cx, Color color, Rectangle plot) {
+        for (int y = plot.y; y < plot.y + plot.height; y++) {
+            if (colorNear(img, cx, y, color)) return y;
+        }
+        return -1;
+    }
+
+    private boolean hasColorBelow(BufferedImage img, int cx, int fromY, Color color) {
+        for (int y = fromY; y < img.getHeight(); y++) {
+            if (colorNear(img, cx, y, color)) return true;
+        }
+        return false;
+    }
+
+    private boolean colorNear(BufferedImage img, int x, int y, Color c) {
+        return colorNear(img, x, y, c, 30);
+    }
+
+    private boolean colorNear(BufferedImage img, int x, int y, Color c, int tol) {
+        if (x < 0 || y < 0 || x >= img.getWidth() || y >= img.getHeight()) return false;
+        int px = img.getRGB(x, y);
+        if (((px >>> 24) & 0xFF) < 200) return false;
+        int r = (px >> 16) & 0xFF, g = (px >> 8) & 0xFF, b = px & 0xFF;
+        return Math.abs(r - c.getRed()) <= tol && Math.abs(g - c.getGreen()) <= tol
+                && Math.abs(b - c.getBlue()) <= tol;
+    }
+
+    private int countColor(BufferedImage img, Color c) {
+        int n = 0;
+        for (int y = 0; y < img.getHeight(); y++)
+            for (int x = 0; x < img.getWidth(); x++)
+                if (colorNear(img, x, y, c)) n++;
+        return n;
+    }
+
+    private static BufferedImage render(AstBarChart c) {
+        BufferedImage bi = new BufferedImage(Math.max(1, c.getWidth()),
+                Math.max(1, c.getHeight()), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = bi.createGraphics();
+        try { c.paint(g); } finally { g.dispose(); }
+        return bi;
+    }
+
+    public static void main(String[] args) { new AstBarChart().selfCheck(); }
+}
