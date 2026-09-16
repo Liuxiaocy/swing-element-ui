@@ -286,12 +286,13 @@ public class AstBreadcrumb extends AstAbstractComponent {
     // ==================== 颜色派生（包私有：自检用同一公式断言，避免绘制与断言两套算法漂移）====================
 
     /**
-     * hover 末态墨：主色沿"远离白底"方向加深到 ≥ 4.5:1（AstTabs.selectedInk 同式，对照面为白底）。
+     * hover 末态墨：主色沿"远离页面底"方向加深到 ≥ 4.5:1（AstTabs.selectedInk 同式，
+     * 对照面为宿主页面底 fillBlank——light #FFFFFF 与旧白底一致，dark 下随主题）。
      * <p>原实现 hover 文字与下划线直接用生主色：对白 2.78:1（light/dark）、4.02:1（mac）、
      * 3.65:1（mac-dark），文字全不达 AA，下划线也低于非文字 3.0 下限（light/dark）。
      * 派生墨保留主色相（#409EFF→#3077BF、#0A84FF→#0974DF），视觉变化仅色值微调。</p>
      */
-    Color hoverInk() { return ElementTheme.ensureContrast(theme().getPrimary(), Color.WHITE, 4.5f); }
+    Color hoverInk() { return ElementTheme.ensureContrast(theme().getPrimary(), theme().getFillBlank(), 4.5f); }
 
     // --- Self-check ---
     /**
@@ -348,12 +349,12 @@ public class AstBreadcrumb extends AstAbstractComponent {
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
 
-        // ---- 四主题对比度矩阵：hover 末态墨（lerp 终点色）on 白底（对绘制实际使用的色断言）----
+        // ---- 四主题对比度矩阵：hover 末态墨（lerp 终点色）on fillBlank 页面底（对绘制实际使用的色断言）----
         String savedBcInkTheme = theme().getName();
         try {
             for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
-                assertContrast(hoverInk(), Color.WHITE, tn + " AstBreadcrumb hover 末态墨 on 白底");
+                assertContrast(hoverInk(), theme().getFillBlank(), tn + " AstBreadcrumb hover 末态墨 on 页面底");
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedBcInkTheme);

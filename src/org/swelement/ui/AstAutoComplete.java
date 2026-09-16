@@ -1,6 +1,7 @@
 package org.swelement.ui;
 
 import org.swelement.core.AnimatedPopup;
+import org.swelement.core.ElementTheme;
 import org.swelement.core.PopupPositioner;
 import org.swelement.framework.AstAbstractComponent;
 
@@ -299,18 +300,13 @@ public class AstAutoComplete extends AstAbstractComponent {
     // ==================== 候选行 ====================
 
     /**
-     * 计算高亮前缀色：从主题 primary 出发逐级加深（×0.9），直至对白色弹层底
-     * 对比度 ≥ 4.5:1（WCAG AA；primary 自达标时原样返回）。
+     * 计算高亮前缀色：从主题 primary 出发按"远离弹层底"方向派生（ensureContrast 同族公式，
+     * AstBreadcrumb.hoverInk 同式）到对弹层底（fillBlank，light #FFFFFF 与旧白底一致，dark 随主题）
+     * 对比度 ≥ 4.5:1（WCAG AA）。原 ×0.9 逐级加深循环只能加深、dark 下会把 primary 推成
+     * 更深的蓝（对深底 1.04:1 不可读），故改用方向自适应的主题派生。
      */
     private Color prefixHighlight() {
-        Color c = theme().getPrimary();
-        int guard = 0;
-        while (contrastRatio(Color.WHITE, c) < 4.5f && guard++ < 12) {
-            c = new Color(Math.max(0, Math.round(c.getRed() * 0.9f)),
-                    Math.max(0, Math.round(c.getGreen() * 0.9f)),
-                    Math.max(0, Math.round(c.getBlue() * 0.9f)));
-        }
-        return c;
+        return ElementTheme.ensureContrast(theme().getPrimary(), theme().getFillBlank(), 4.5f);
     }
 
     /**
@@ -496,19 +492,34 @@ public class AstAutoComplete extends AstAbstractComponent {
         }
         if (err[0] != null) throw new RuntimeException(err[0]);
 
-        // ---- 对比度：高亮前缀/正文 vs 白色弹层底（≥ 4.5:1） ----
-        assertContrast(ac.prefixHighlight(), Color.WHITE, "AstAutoComplete 高亮前缀 vs 弹层白底");
-        assertContrast(theme().getTextRegular(), Color.WHITE, "AstAutoComplete 候选正文 vs 弹层白底");
+        // ---- 对比度：高亮前缀/正文 vs 弹层底 fillBlank（≥ 4.5:1；light #FFFFFF 与旧白底一致） ----
+        assertContrast(ac.prefixHighlight(), theme().getFillBlank(), "AstAutoComplete 高亮前缀 vs 弹层底");
+        assertContrast(theme().getTextRegular(), theme().getFillBlank(), "AstAutoComplete 候选正文 vs 弹层底");
         // element-mac 跨主题：加深派生仍达标，且恢复现场
         String savedTheme = theme().getName();
         try {
             org.swelement.core.theme.ThemeManager.setCurrent("element-mac");
             assert theme().isMacStyle() : "应切换到 element-mac";
-            assertContrast(ac.prefixHighlight(), Color.WHITE, "AstAutoComplete 高亮前缀 vs 弹层白底 (element-mac)");
+            assertContrast(ac.prefixHighlight(), theme().getFillBlank(), "AstAutoComplete 高亮前缀 vs 弹层底 (element-mac)");
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedTheme);
         }
         assert savedTheme.equals(theme().getName()) : "自检应恢复原主题现场";
+
+        // ---- dark 白底回归：弹层底已 token 化（AnimatedPopup fillBlank），深色主题下
+        //      前缀高亮/正文派生必须对 fillBlank 达标（否则 dark 下弹层浅字不可读）----
+        String savedAcDarkTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-dark", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(ac.prefixHighlight(), theme().getFillBlank(), tn + " AstAutoComplete 高亮前缀 vs 弹层底");
+                assertContrast(theme().getTextRegular(), theme().getFillBlank(), tn + " AstAutoComplete 候选正文 vs 弹层底");
+                assertContrast(theme().getTextPrimary(), theme().getFillBlank(), tn + " AstAutoComplete 输入框文字 vs 字段底");
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedAcDarkTheme);
+        }
+        assert savedAcDarkTheme.equals(theme().getName()) : "AutoComplete dark 分支后主题现场应恢复";
 
         System.out.println("AstAutoComplete self-check OK");
     }

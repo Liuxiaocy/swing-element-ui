@@ -428,11 +428,11 @@ public class AstCalendar extends AstInteractiveComponent {
     protected boolean isToggleMode() { return false; }
 
     /**
-     * 获取背景颜色。
+     * 获取背景颜色（组件所贴面板底：主题 fillBlank）。
      *
-     * @return 固定返回白色作为背景色
+     * @return 主题 fillBlank（light #FFFFFF 与旧硬编码白一致；dark 下随主题）
      */
-    private Color getBackground0() { return Color.WHITE; }
+    private Color getBackground0() { return theme().getFillBlank(); }
 
     /**
      * 绘制导航按钮。
@@ -448,7 +448,7 @@ public class AstCalendar extends AstInteractiveComponent {
         g2.setColor(hover ? theme().getFillBase() : new Color(0, 0, 0, 0));
         if (hover) g2.fill(r);
         g2.setColor(theme().getTextRegular());
-        assertContrast(theme().getTextRegular(), Color.WHITE, "AstCalendar nav");
+        assertContrast(theme().getTextRegular(), getBackground0(), "AstCalendar nav");
         g2.setFont(theme().getFontLarge().deriveFont(Font.BOLD));
         FontMetrics fm = g2.getFontMetrics();
         g2.drawString(s, x + (24 - fm.stringWidth(s)) / 2, y + (24 - fm.getHeight()) / 2 + fm.getAscent());
@@ -582,6 +582,49 @@ public class AstCalendar extends AstInteractiveComponent {
             org.swelement.core.theme.ThemeManager.setCurrent(savedCalTheme);
         }
         assert savedCalTheme.equals(theme().getName()) : "Calendar 对比度矩阵后主题现场应恢复";
+
+        // ---- dark 白底回归：面板底基线 token 化后，深色主题下文字/网格应随主题可读 ----
+        // （面板底基线曾硬编码 Color.WHITE；日历本体不绘制底色、随宿主面板，dark 下宿主为
+        //   fillBlank。切深色主题重跑对比度断言与离屏绘制，验证主题文字墨大量可见 →
+        //   finally 恢复主题。注意：mac-dark 的 textPrimary 即纯白，故不能以"纯白像素数"
+        //   作为残留白面指标——白色在深色主题下是合法文字墨。）
+        String savedCalDarkTheme = theme().getName();
+        final Throwable[] calDarkErr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                    org.swelement.core.theme.ThemeManager.setCurrent(dark);
+                    Color dfb = theme().getFillBlank();
+                    Color ink = theme().getTextPrimary();
+                    assertContrast(ink, dfb, "AstCalendar title (" + dark + ")");
+                    AstCalendar dcal = new AstCalendar();
+                    dcal.year = 2026; dcal.month = 7;
+                    dcal.setSize(dcal.getPreferredSize());
+                    java.awt.image.BufferedImage dimg = new java.awt.image.BufferedImage(
+                            dcal.getWidth(), dcal.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D dgg = dimg.createGraphics();
+                    try { dcal.paint(dgg); } finally { dgg.dispose(); }
+                    // 主题文字墨可见性：日期网格应出现大量接近 textPrimary 的不透明像素
+                    int inkPixels = 0;
+                    for (int y = 0; y < dimg.getHeight(); y++)
+                        for (int x = 0; x < dimg.getWidth(); x++) {
+                            int p = dimg.getRGB(x, y);
+                            if (((p >>> 24) & 0xFF) < 200) continue;
+                            if (Math.abs(((p >> 16) & 0xFF) - ink.getRed()) <= 24
+                                    && Math.abs(((p >> 8) & 0xFF) - ink.getGreen()) <= 24
+                                    && Math.abs((p & 0xFF) - ink.getBlue()) <= 24) inkPixels++;
+                        }
+                    assert inkPixels > 300 : dark + " 日期文字应可见（textPrimary 像素缺失）, inkPixels=" + inkPixels;
+                }
+            } catch (Throwable t) { calDarkErr[0] = t; }
+        }}); } catch (Throwable t) { calDarkErr[0] = t; }
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            if (!savedCalDarkTheme.equals(org.swelement.core.theme.ThemeManager.getCurrent().getName())) {
+                org.swelement.core.theme.ThemeManager.setCurrent(savedCalDarkTheme);
+            }
+        }}); } catch (Throwable ignore) { }
+        if (calDarkErr[0] != null) throw new RuntimeException(calDarkErr[0]);
+        assert savedCalDarkTheme.equals(theme().getName()) : "Calendar dark 分支后主题现场应恢复";
 
         System.out.println("AstCalendar self-check OK");
     }
