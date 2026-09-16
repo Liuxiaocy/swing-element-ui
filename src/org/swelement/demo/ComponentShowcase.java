@@ -119,7 +119,7 @@ public class ComponentShowcase {
     /** 注册表条目数下限（验收硬指标：≥ ui 包公开组件数）。 */
     static final int MIN_REGISTRY = 45;
 
-    /** 覆盖核对清单：ui 包全部公开组件（模型支撑类除外）。 */
+    /** 覆盖核对清单：ui 包全部公开 widget 组件（56 项）。 */
     static final String[] EXPECTED_COMPONENTS = {
             // 基础组件
             "AstButton", "AstIcon", "AstStyledLabel", "AstTag", "AstDivider", "AstCard",
@@ -142,6 +142,12 @@ public class ComponentShowcase {
             // 其他
             "AstEmpty", "AstCloseButton", "MacTrafficLights",
     };
+    // 豁免（非 widget，不入清单，终审账面补记）：
+    // - AstRichTooltipManager：管理器单例（非组件），已由 demoRichTooltip 经
+    //   getInstance().register(...) 真实调用；
+    // - AstTableColumn / AstTableModel：表格列/模型支撑类，已由 demoTable 随
+    //   AstTable 真实实例化（包私有 AstTableCore / AstTableBridgeModel 同随）；
+    // - FormValueProvider / FormInvalidMarker：接口，非组件。
 
     /** 示例条目：组件名 + 搜索关键词 + 示例面板工厂。 */
     static final class Entry {
@@ -373,6 +379,8 @@ public class ComponentShowcase {
 
     /** 当前生效的搜索过滤串（已应用进菜单的）。 */
     private static String appliedFilter = "";
+    /** 菜单重建计数（selfcheck 用于断言归一化后不逐 tick 重建）。 */
+    private static int rebuildCounter = 0;
     /** 当前显示的导航键：{@link #HOME_KEY} 或组件名。 */
     private static String currentKey = HOME_KEY;
     /** 当前菜单里 可导航键 → {父项索引, 子项索引}（buildMenu 时同步重建）。 */
@@ -507,7 +515,9 @@ public class ComponentShowcase {
     /** 搜索轮询：文本变化才重建菜单。 */
     private static void pollSearch() {
         if (searchBox == null) return;
-        String q = searchBox.getText().trim();
+        // 与 appliedFilter 同口径归一（trim + 小写）：否则含大写的查询每个 tick 都误判
+        // 「有变化」→ 整个 AstMenu 逐周期重建、展开态被反复清空（终审 Medium 修复）
+        String q = normalize(searchBox.getText());
         if (!q.equals(appliedFilter)) rebuildMenuWith(q);
     }
 
@@ -517,6 +527,7 @@ public class ComponentShowcase {
     /** 用指定过滤串重建左侧菜单（过滤后无匹配的分类整体隐藏）。 */
     private static void rebuildMenuWith(String filter) {
         appliedFilter = normalize(filter);
+        rebuildCounter++;
         menu = buildMenu(appliedFilter);
         if (menuHost != null) {
             menuHost.removeAll();
@@ -1744,6 +1755,22 @@ public class ComponentShowcase {
                     assert navPositions.size() == 1 : "无匹配时只有概览可导航";
                     rebuildMenuWith("");
                     assert navPositions.size() == 1 + totalEntries() : "全量导航键应含概览+全部组件";
+
+                    // ---- ⑤d 搜索归一：混合大小写查询归一后稳定，同一文本不逐 tick 重建 ----
+                    rebuildCounter = 0;
+                    searchBox.setText("TaBle");
+                    pollSearch();
+                    assert "table".equals(appliedFilter) : "查询应归一化后入 appliedFilter";
+                    assert rebuildCounter == 1 : "归一化变化应恰好重建一次, got " + rebuildCounter;
+                    pollSearch();                       // 第二个轮询周期：同一文本
+                    assert rebuildCounter == 1 : "混合大小写同一查询不得重复重建（大小写归一回归）, got "
+                            + rebuildCounter;
+                    searchBox.setText("");
+                    pollSearch();
+                    assert "".equals(appliedFilter) && rebuildCounter == 2
+                            : "清空应恢复全量且恰好再重建一次, appliedFilter=" + appliedFilter
+                            + " rebuildCounter=" + rebuildCounter;
+                    assert navPositions.size() == 1 + totalEntries() : "清空后导航键应恢复全量";
 
                     // ---- ⑧ 四主题切换往返（setCurrent 即时生效 + 绘制 + 对比度）----
                     String saved = ThemeManager.getCurrent().getName();
