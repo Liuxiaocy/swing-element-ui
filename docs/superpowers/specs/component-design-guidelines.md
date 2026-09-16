@@ -241,6 +241,35 @@ ElementTheme.assertContrast(disabledFg, disabledBg, "Xxx disabled");
 - 4/8pt 栅格对齐、Airbnb 式克制集：只提供这 6 档，不增加更密的选项（16 与 20 之间的选择没有信息量）。
 - 全主题统一：间距不随明暗变化，任何主题不得覆写为栅格外取值；token 值由 ThemeManager selfCheck 精确断言。
 
+### 三层架构（2026-09-16 增，spacing-semantic T1；方法论：design-tokens-structure + spacing-scale）
+
+间距 token 分三层，引用方向单向向下：
+
+| 层 | 承载 | 内容 | 消费方 |
+|---|---|---|---|
+| **尺码层**（primitive，原始值族） | `Theme` default 方法 | `getSpaceXs/Sm/Md/Lg/Xl/Xxl`：上下文无关的 4/8pt 栅格取值（T 恤命名只表达"尺码"，不表达用途） | 仅语义层引用；例外场景须说明理由 |
+| **语义层**（semantic，用途命名） | `Theme` default 方法 | `getSpaceInline()`（组内元素间距）→ Sm、`getSpaceElement()`（组件内边距基准）→ Md、`getSpaceGroup()`（组间间距）→ Lg、`getSpaceSection()`（区块间距）→ Xxl——**只引用尺码层** | **组件消费的主入口** |
+| **组件级**（component） | 组件内常量 + 注释 | 复杂组件的局部间距（引用语义层派生）；暂不设独立 `Theme` 方法，待出现跨组件复用需求再提升 | 组件自身 |
+
+- 语义层映射关系（而非像素值）由 ThemeManager selfCheck 断言：`Inline==Sm`、`Element==Md`、`Group==Lg`、`Section==Xxl`，全主题统一继承、不得覆写。
+- 语义名用用途命名，**不得泄露视觉信息**：`getSpaceGroup` 合法，`getSpace24px`/`getSpaceMedium` 式命名非法。
+- 尺码层的 T 恤命名属"尺码层"记号（spacing-scale 方法论），不是语义：`sm` 不意味着"应该小"，只标记栅格第 2 档。
+
+### 间距反模式表
+
+| 反模式 | 为什么错 | 正确做法 |
+|---|---|---|
+| 组件直接用尺码层（`getSpaceMd()` 当内边距） | 组件耦合到"档位"而非"用途"，换主题/调档时无法按用途重映射；存量试点（AstForm/AstCard/AstMenu，T3 写入）已迁移，新代码禁止 | 用语义层 `getSpaceElement()` |
+| 语义引用语义（如 `getSpaceGroup()` 返回 `getSpaceInline()`） | 引用链成环或串长后，改一处档位会级联不可控 | 语义层只引用尺码层 |
+| 语义名泄露视觉信息（`getSpace24px`、`getSpaceMedium`） | 视觉信息变了名字就撒谎，用途命名永不撒谎 | 用途命名（inline/element/group/section） |
+| 魔法数字间距（`13`、`7`、`42` 等栅格外字面量） | 绕过 token 体系，间距层级失去信息架构含义 | 取语义层 token；确无对应用途时取尺码层并注释说明 |
+
+### 间距使用规则
+
+1. **新组件一律优先语义层**（`getSpaceInline/Element/Group/Section`），按"用途"对号入座：紧邻元素用 inline、组件内边距用 element、组与组之间用 group、区块之间用 section。
+2. **尺码层仅在语义层无对应用途时使用**（如 AstForm 错误行的"紧凑提示间距"用 xs），且必须在代码注释说明该用途语义，作为未来语义层扩充的候补清单。
+3. 层级缩进（如菜单子项缩进）是结构关系而非间距，语义层不强行收编；暂以尺码层 + javadoc 备注承载，出现第二个消费方时再考虑 `getSpaceIndent()`。
+
 ### 邻近法则（间距即信息架构）
 
 1. **组内间距 ≤ 组间间距的 50%**。彼此靠近的元素被感知为同一组，间距的层级差异本身就是信息架构。token 体系下的标准层级：组内 `sm`(8) / 组间 `lg`(24)（8 ≤ 24×50% ✓）/ 区块分隔 `xxl`(48)（24 ≤ 48×50% ✓）。若所有间距相等，用户将无法判断"哪些信息是一起的"。
@@ -261,6 +290,6 @@ ElementTheme.assertContrast(disabledFg, disabledBg, "Xxx disabled");
 
 ### 新组件硬规则
 
-- **禁止魔法常量间距**：新组件的 padding/gap/margin 一律取间距 token（`ThemeManager.getCurrent().getSpaceXs()` …），禁止 13、7、42 这类栅格外字面量；同一组件禁止不对称 padding（如 16/17）。
+- **禁止魔法常量间距**：新组件的 padding/gap/margin 一律取间距语义 token（`ThemeManager.getCurrent().getSpaceInline()/getSpaceElement()/getSpaceGroup()/getSpaceSection()`，用途对号见上表；尺码层仅限语义层无对应用途时使用并说明），禁止 13、7、42 这类栅格外字面量；同一组件禁止不对称 padding（如 16/17）。
 - 排版同理：文字一律从四个排版预设中选取，禁止手动组合字号与字重。
 - 存量组件的魔法常量在改动时逐步 token 化（T3 起以 AstForm/AstCard/AstMenu 为样板，验证后全库推广）。

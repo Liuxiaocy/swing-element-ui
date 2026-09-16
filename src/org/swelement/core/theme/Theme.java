@@ -242,9 +242,16 @@ public interface Theme {
      */
     default Font getFontCaption() { return getFontSmall(); }
 
-    // 间距 token（语义间距体系，默认实现，主题禁止覆写为栅格外取值）
-    // 全主题统一值、不随明暗变化：4/8pt 栅格对齐、Airbnb 式克制集（6 档）。
-    // 语义层级由小到大：xs < sm < md < lg < xl < xxl，间距差异本身承载信息架构
+    // 间距 token 体系（三层架构，见 .agents/skills/design-tokens-structure 与
+    // component-design-guidelines「间距与排版 token」；默认实现，主题禁止覆写为栅格外取值）：
+    //   尺码层（primitive 原始值族）—— getSpaceXs..Xxl：上下文无关的 4/8pt 栅格取值，
+    //       Airbnb 式克制集（6 档），只被语义层引用或例外场景（须说明理由），组件不得直接消费；
+    //   语义层（semantic 用途命名）—— getSpaceInline/Element/Group/Section：只引用尺码层
+    //       （semantic → primitive，禁止语义引用语义），是组件消费间距的主入口，
+    //       语义名不得泄露视觉信息（禁止 "24px" 式命名）；
+    //   组件级（component）—— 暂不设 Theme 方法，以组件内常量 + 注释承载（引用语义层）。
+    // 全主题统一值、不随明暗变化：4/8pt 栅格对齐。
+    // 语义层级由小到大：inline < element < group < section，间距差异本身承载信息架构
     //（邻近法则：组内间距 ≤ 组间间距的 50%，见 component-design-guidelines「间距与排版 token」）。
 
     /**
@@ -288,6 +295,50 @@ public interface Theme {
      * @return 48
      */
     default int getSpaceXxl() { return 48; }
+
+    // 语义间距层（default 派生方法）：用途命名、只引用尺码层，组件消费间距的主入口。
+    // 与排版预设（getFontTitle 等）同构：语义层聚合尺码层，调用方不再感知具体档位。
+
+    /**
+     * 行内间距：同一语义组内紧邻元素之间的留白——标签与输入框、图标与文字等
+     * 「一眼读为一组」的元素间距。
+     * <p>语义层 token（用途命名，全主题统一，不随明暗变化）。
+     * 三层映射：{@code getSpaceInline()}（语义）→ {@link #getSpaceSm()}（尺码层）→ 8px。
+     *
+     * @return 行内间距（px）
+     */
+    default int getSpaceInline() { return getSpaceSm(); }
+
+    /**
+     * 元素内边距基准：组件内容与自身边缘之间的留白——按钮、卡片、输入框等
+     * 组件内边距的下限基准，组件级内边距常量应引用本 token 派生。
+     * <p>语义层 token（用途命名，全主题统一，不随明暗变化）。
+     * 三层映射：{@code getSpaceElement()}（语义）→ {@link #getSpaceMd()}（尺码层）→ 16px。
+     *
+     * @return 元素内边距基准（px）
+     */
+    default int getSpaceElement() { return getSpaceMd(); }
+
+    /**
+     * 组间间距：语义组与语义组之间的留白——表单字段与字段、组与组之间。
+     * <p>邻近法则：组间间距应 ≥ 2 × 组内间距（{@link #getSpaceInline()}），
+     * 让间距差异本身承载「哪些信息是一起的」。
+     * <p>语义层 token（用途命名，全主题统一，不随明暗变化）。
+     * 三层映射：{@code getSpaceGroup()}（语义）→ {@link #getSpaceLg()}（尺码层）→ 24px。
+     *
+     * @return 组间间距（px）
+     */
+    default int getSpaceGroup() { return getSpaceLg(); }
+
+    /**
+     * 区块间距：大区块与大区块之间的分隔留白——表单区块之间、页面一级分区之间。
+     * <p>邻近法则：区块间距应 ≥ 2 × 组间间距（{@link #getSpaceGroup()}）。
+     * <p>语义层 token（用途命名，全主题统一，不随明暗变化）。
+     * 三层映射：{@code getSpaceSection()}（语义）→ {@link #getSpaceXxl()}（尺码层）→ 48px。
+     *
+     * @return 区块间距（px）
+     */
+    default int getSpaceSection() { return getSpaceXxl(); }
 
     /**
      * 控件垂直内边距（按钮、输入框等上下留白），默认 8px。

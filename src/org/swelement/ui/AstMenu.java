@@ -74,7 +74,12 @@ public class AstMenu extends AstInteractiveComponent {
     /**
      * 子项文字左缩进（px）= {@code getSpaceXl()}（32）。
      * <p>T3 间距 token 化：原魔法数 32 数值锚定 xl 档，零视觉变化；父项行内边距
-     * （md 档）之上再缩进一档 xl，维持「子项比父项更深一层」的层级暗示。</p>
+     * （element 档）之上再缩进一档 xl，维持「子项比父项更深一层」的层级暗示。</p>
+     * <p>语义备注（spacing-semantic T1）：这里是<b>层级缩进</b>而非元素间距——
+     * 表达「子项从属于父项」的结构关系，不参与「组内/组间」的邻近法则分层，
+     * 与现有语义 token（inline/element/group/section）的用途均不重合。
+     * 曾评估新增 {@code getSpaceIndent()}：当前全库仅此一处消费，不足以支撑
+     * 语义层抽象，故保留尺码层 xl 档 + 本备注；待出现第二个缩进消费方再提升。</p>
      */
     private int subIndent() { return theme().getSpaceXl(); }
 
@@ -444,8 +449,9 @@ public class AstMenu extends AstInteractiveComponent {
     private int entryExtent(Entry en) {
         if (mode == MODE_VERTICAL) return ROW_H;
         // 宽度按主项实际绘制字体（主题 base 档）度量，否则主项文字会顶出条目宽度；
-        // 行内边距 = 左右各一档 md（T3 间距 token 化，原 12+12 魔法数，+4px/侧记录于报告）
-        return 2 * theme().getSpaceMd() + getFontMetrics(theme().getFontBase()).stringWidth(en.label);
+        // 行内边距 = 左右各一档 element（语义层：组件内边距基准，→ md 档；T3 间距 token 化，
+        // 原 12+12 魔法数，+4px/侧记录于报告）
+        return 2 * theme().getSpaceElement() + getFontMetrics(theme().getFontBase()).stringWidth(en.label);
     }
 
     // ---------------- 竖向：展开高度几何 ----------------
@@ -618,8 +624,9 @@ public class AstMenu extends AstInteractiveComponent {
             g2.setFont(theme().getFontSmall());
             g2.setColor(isEnabled() ? theme().getTextRegular() : new Color(0xC0C4CC));
             FontMetrics fm = g2.getFontMetrics();
-            // 行内边距 = md 档（T3 间距 token 化；原 16 与 token 本就一致，零视觉变化）
-            g2.drawString(text, theme().getSpaceMd(), (getHeight() - fm.getHeight()) / 2f + fm.getAscent());
+            // 行内边距 = element 档（语义层：组件内边距基准，→ md 档；T3 间距 token 化；
+            // 原 16 与 token 本就一致，零视觉变化）
+            g2.drawString(text, theme().getSpaceElement(), (getHeight() - fm.getHeight()) / 2f + fm.getAscent());
             g2.dispose();
         }
 
@@ -685,8 +692,9 @@ public class AstMenu extends AstInteractiveComponent {
                 // 行文字 = textPrimary（原硬编码 0x303133 系 light 值，行底 token 化后随主题）
                 g2.setColor(hover > 0.5f || i == active ? activeInk() : theme().getTextPrimary());
                 g2.setFont(mainFont);
-                // 行内边距 = md 档（T3 间距 token 化；原 16 与 token 本就一致，零视觉变化）
-                g2.drawString(en.label, theme().getSpaceMd(), y + (ROW_H - fm.getHeight()) / 2f + fm.getAscent());
+                // 行内边距 = element 档（语义层：组件内边距基准，→ md 档；T3 间距 token 化；
+                // 原 16 与 token 本就一致，零视觉变化）
+                g2.drawString(en.label, theme().getSpaceElement(), y + (ROW_H - fm.getHeight()) / 2f + fm.getAscent());
                 if (en.isSub()) paintCaret(g2, y, anim.getProgress("expand_" + i),
                         i == active || isExpanded(i));
                 y += ROW_H;
@@ -729,8 +737,9 @@ public class AstMenu extends AstInteractiveComponent {
                 // 行文字 = textPrimary（原硬编码 0x303133 系 light 值，行底 token 化后随主题）
                 g2.setColor(hover > 0.5f || i == active ? activeInk() : theme().getTextPrimary());
                 g2.setFont(mainFont);
-                // 行内边距 = md 档（T3 间距 token 化，与竖向行统一；原 12 魔法数，+4px 记录于报告）
-                g2.drawString(en.label, x + theme().getSpaceMd(), (HEADER_H - fm.getHeight()) / 2f + fm.getAscent());
+                // 行内边距 = element 档（语义层：组件内边距基准，→ md 档；T3 间距 token 化，与竖向行统一；
+                // 原 12 魔法数，+4px 记录于报告）
+                g2.drawString(en.label, x + theme().getSpaceElement(), (HEADER_H - fm.getHeight()) / 2f + fm.getAscent());
                 x += w;
             }
             if (active >= 0) {
@@ -743,8 +752,9 @@ public class AstMenu extends AstInteractiveComponent {
 
     /** 父项右侧的展开箭头：进度 0 指向右，1 指向下（展开态）。 */
     private void paintCaret(Graphics2D g2, int rowTopY, float progress, boolean tinted) {
-        // 箭头右缩进 = md 档（T3 间距 token 化；原 20 魔法数，-4px 记录于报告）
-        int cx = sidebarWidth - theme().getSpaceMd(), cy = rowTopY + ROW_H / 2;
+        // 箭头右缩进 = element 档（语义层：组件内边距基准，→ md 档；T3 间距 token 化；
+        // 原 20 魔法数，-4px 记录于报告）
+        int cx = sidebarWidth - theme().getSpaceElement(), cy = rowTopY + ROW_H / 2;
         Graphics2D cg = (Graphics2D) g2.create();
         cg.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         cg.rotate(Math.PI / 2 * progress, cx, cy);

@@ -378,6 +378,18 @@ public final class ThemeManager {
                         && t.getSpaceLg() == 24 && t.getSpaceXl() == 32 && t.getSpaceXxl() == 48
                         : "spacing tokens must be uniform across themes: " + t.getName();
             }
+            // 语义间距层（spacing-semantic T1）：用途命名，只引用尺码层（semantic → primitive）。
+            // 断言映射关系本身（而非像素值），尺码层取值已由上方断言精确锚定
+            assert mock.getSpaceInline() == mock.getSpaceSm() : "spaceInline should alias spaceSm";
+            assert mock.getSpaceElement() == mock.getSpaceMd() : "spaceElement should alias spaceMd";
+            assert mock.getSpaceGroup() == mock.getSpaceLg() : "spaceGroup should alias spaceLg";
+            assert mock.getSpaceSection() == mock.getSpaceXxl() : "spaceSection should alias spaceXxl";
+            // 内置主题同样继承语义映射（不覆写 = 全主题统一）
+            for (Theme t : themes.values()) {
+                assert t.getSpaceInline() == t.getSpaceSm() && t.getSpaceElement() == t.getSpaceMd()
+                        && t.getSpaceGroup() == t.getSpaceLg() && t.getSpaceSection() == t.getSpaceXxl()
+                        : "semantic spacing must alias scale tokens uniformly: " + t.getName();
+            }
 
             // 测试14: 排版预设 —— 派生自三档字体（14/16/18），不做第二套字号来源
             assert mock.getFontTitle().equals(mock.getFontLarge()) : "fontTitle should derive from fontLarge";

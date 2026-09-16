@@ -342,11 +342,12 @@ public class AstCard extends AstDisplayComponent {
         // headerActions align to the right; use full width minus 8+8 from edges, full 48 title bar height
         headerActions.setBounds(x, y, Math.max(0, w), titleH);
         headerActions.setVisible(titleH > 0);
-        // content body padded getSpaceMd() token top/bottom/left/right (T3 间距 token 化：
-        // 上下 16 与 token 本就一致零变化；左右 20→16 统一到 md 基准，标题左缘同步对齐)，
+        // content body padded 语义 token getSpaceElement() top/bottom/left/right（语义层：
+        // 组件内边距基准，三层映射 element → 尺码层 md 档 → 16px。T3 间距 token 化时
+        // 上下 16 零变化；左右 20→16 统一到 element 基准，标题左缘同步对齐），
         // below title bar separator line (drawn at y+titleH)
         if (content != null) {
-            int padTB = theme().getSpaceMd(), padLR = theme().getSpaceMd();
+            int padTB = theme().getSpaceElement(), padLR = theme().getSpaceElement();
             int contentY = y + titleH + padTB;
             int contentH = Math.max(0, h - titleH - 2 * padTB);
             int contentX = x + padLR;
@@ -366,9 +367,9 @@ public class AstCard extends AstDisplayComponent {
     public Dimension getPreferredSize() {
         int titleH = isHeadless() ? 0 : 48;
         int pad = shadowPadPx(); // 带阴影态首选尺寸含四周阴影外边距
-        int padMd = theme().getSpaceMd(); // 内容区内边距 token（左右 + 上下各一档 md）
-        int cw = content != null ? content.getPreferredSize().width + 2 * padMd + 2 * pad : 360;
-        int ch = titleH + 2 * padMd + (content != null ? content.getPreferredSize().height : 160) + 2 * pad;
+        int padEl = theme().getSpaceElement(); // 内容区内边距语义 token（左右 + 上下各一档 element → md 档）
+        int cw = content != null ? content.getPreferredSize().width + 2 * padEl + 2 * pad : 360;
+        int ch = titleH + 2 * padEl + (content != null ? content.getPreferredSize().height : 160) + 2 * pad;
         return new Dimension(Math.max(240, cw), Math.max(120, ch));
     }
 
@@ -466,7 +467,7 @@ public class AstCard extends AstDisplayComponent {
             shown = shown + ellipsis;
         }
         if (availableW > 20) {
-            g2.drawString(shown, bx + theme().getSpaceMd(), titleBaseline); // 与内容区左缘同一档 md 对齐
+            g2.drawString(shown, bx + theme().getSpaceElement(), titleBaseline); // 与内容区左缘同一档（element → md）对齐
         }
         g2.dispose();
     }

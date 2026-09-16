@@ -284,9 +284,10 @@ public class AstForm extends AstContainerComponent {
         FormField field = new FormField(label, input, rules);
         fields.add(field);
         add(field);
-        // 邻近法则（T3 间距 token 化）：字段与字段之间是「组间」间距，取 lg 档（24），
-        // 保证 组间 ≥ 2 × 组内（标签-输入框 sm=8），让间距差异本身承载分组信息。
-        add(Box.createVerticalStrut(theme().getSpaceLg()));
+        // 邻近法则（间距语义层）：字段与字段之间是「组间」间距，取语义 token getSpaceGroup()
+        //（三层映射：group → 尺码层 lg 档 → 24px），保证 组间 ≥ 2 × 组内（标签-输入框
+        // getSpaceInline()，→ sm 档 8px），让间距差异本身承载分组信息。
+        add(Box.createVerticalStrut(theme().getSpaceGroup()));
     }
 
     /**
@@ -387,13 +388,16 @@ public class AstForm extends AstContainerComponent {
             this.label = label;
             this.input = input;
             this.rules = rules == null ? new ValidationRule[0] : rules;
-            // 邻近法则（T3 间距 token 化）三档层级：
-            //   组内（标签-输入框）= sm(8)：hgap 承载 POS_LEFT/RIGHT 的标签与输入框间距；
-            //   错误行-输入框 = xs(4)：vgap 承载 SOUTH 错误行与输入框的间距；
-            //   组间（字段-字段）= lg(24)：见 addField 的 strut。
-            // POS_TOP 模式下 NORTH 标签与 CENTER 输入框共用 vgap(xs)，不足 sm 档的差值
-            // 由标签单元格底部空边框 (sm-xs) 补足，保持「组内 = sm」的层级不变。
-            setLayout(new BorderLayout(theme().getSpaceSm(), theme().getSpaceXs()));
+            // 邻近法则（间距语义层）三档层级：
+            //   组内（标签-输入框）= getSpaceInline()：hgap 承载 POS_LEFT/RIGHT 的标签与输入框间距
+            //       （三层映射：inline → 尺码层 sm 档 → 8px）；
+            //   错误行-输入框 = getSpaceXs()：vgap 承载 SOUTH 错误行与输入框的间距——语义是
+            //       「紧凑提示间距」，语义层暂无对应 token，按规范保留尺码层 xs 档并在此说明
+            //       （改用 inline 会使 4→8 破坏数值零变化，已在报告备案）；
+            //   组间（字段-字段）= getSpaceGroup()：见 addField 的 strut。
+            // POS_TOP 模式下 NORTH 标签与 CENTER 输入框共用 vgap(xs)，不足组内档的差值
+            // 由标签单元格底部空边框 (inline-xs) 补足，保持「组内 = inline」的层级不变。
+            setLayout(new BorderLayout(theme().getSpaceInline(), theme().getSpaceXs()));
             setFont(UIManager.getFont("Label.font"));
 
             anim.register("error", 200, Easing::easeOut);
@@ -418,10 +422,10 @@ public class AstForm extends AstContainerComponent {
             labelCell = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
             labelCell.setOpaque(false);
             if (pos == POS_TOP) {
-                // vgap 只有 xs 档（错误行用），POS_TOP 标签-输入框要凑足组内 sm 档：
-                // 差值 (sm-xs) 放在标签单元格底部空边框，实际视觉间距 = xs + (sm-xs) = sm。
+                // vgap 只有 xs 档（错误行用），POS_TOP 标签-输入框要凑足组内档（inline）：
+                // 差值 (inline-xs) 放在标签单元格底部空边框，实际视觉间距 = xs + (inline-xs) = inline。
                 labelCell.setBorder(BorderFactory.createEmptyBorder(
-                        0, 0, theme().getSpaceSm() - theme().getSpaceXs(), 0));
+                        0, 0, theme().getSpaceInline() - theme().getSpaceXs(), 0));
             }
             if (star != null) labelCell.add(star);
             labelCell.add(lbl);
