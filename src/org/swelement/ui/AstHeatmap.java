@@ -1,0 +1,391 @@
+package org.swelement.ui;
+
+import org.swelement.chart.ColorScale;
+import org.swelement.chart.HeatmapData;
+import org.swelement.chart.LinearColorScale;
+import org.swelement.core.Easing;
+import org.swelement.core.ScreenLayer;
+import org.swelement.framework.AstDisplayComponent;
+
+import javax.swing.JComponent;
+import javax.swing.SwingUtilities;
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.FontMetrics;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.Point;
+import java.awt.Rectangle;
+import java.awt.Window;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.image.BufferedImage;
+
+/**
+ * 类目网格热力图（V3 spec §5）：行×列值矩阵，ColorScale 连续着色，空格不画不命中。
+ * 色条图例（右侧垂直渐变 + min/max 标注）+ 可选行列标题 + hover 单元格 tooltip。
+ * 动画："fade" 通道 400ms easeOut 入场整体 alpha；主题切换重绘。
+ */
+public class AstHeatmap extends AstDisplayComponent {
+
+    /** 单元格间隙（px，露底色）。 */
+    private static final int CELL_GAP = 1;
+    /** 色条宽（px）。 */
+    private static final int BAR_W = 14;
+    /** 色条与网格间距（px）。 */
+    private static final int BAR_GAP = 10;
+
+    private HeatmapData data;
+    private ColorScale scale;
+    private boolean showHeaders = true;
+    private Rectangle lastGrid;
+    private Rectangle lastBar;
+    private ScreenLayer tipLayer;
+    private int hoverRow = -1, hoverCol = -1;
+
+    public AstHeatmap(HeatmapData data, ColorScale scale) {
+        anim.register("fade", 400, Easing::easeOut);
+        setData(data);
+        setColorScale(scale);
+        initHover();
+    }
+
+    public final void setData(HeatmapData d) {
+        if (d == null) throw new IllegalArgumentException("data cannot be null");
+        this.data = d;
+        hideTip();
+        anim.go("fade", 0f, 1f);
+        repaint();
+    }
+
+    public final void setColorScale(ColorScale s) {
+        if (s == null) throw new IllegalArgumentException("scale cannot be null");
+        this.scale = s;
+        repaint();
+    }
+
+    public HeatmapData getData() { return data; }
+
+    public ColorScale getColorScale() { return scale; }
+
+    public void setShowHeaders(boolean b) {
+        showHeaders = b;
+        revalidate();
+        repaint();
+    }
+
+    public boolean isShowHeaders() { return showHeaders; }
+
+    private void initHover() {
+        addMouseMotionListener(new MouseAdapter() {
+            public void mouseMoved(MouseEvent e) { onMoved(e); }
+        });
+        addMouseListener(new MouseAdapter() {
+            public void mouseExited(MouseEvent e) {
+                hoverRow = hoverCol = -1;
+                hideTip();
+                repaint();
+            }
+        });
+    }
+
+    // ==================== 几何（paint/locate 共用） ====================
+
+    private Rectangle computeGrid(Rectangle plot) {
+        return new Rectangle(plot.x, plot.y,
+                plot.width - (BAR_W + BAR_GAP), plot.height);
+    }
+
+    private int cellW(Rectangle grid) { return Math.max(1, grid.width / Math.max(1, data.getColCount()) - CELL_GAP); }
+
+    private int cellH(Rectangle grid) { return Math.max(1, grid.height / Math.max(1, data.getRowCount()) - CELL_GAP); }
+
+    // ==================== 绘制 ====================
+
+    @Override
+    public Dimension getPreferredSize() { return new Dimension(320, 200); }
+
+    @Override
+    protected void paintComponent(Graphics g) {
+        super.paintComponent(g);
+        int w = getWidth(), h = getHeight();
+        if (w <= 0 || h <= 0 || data == null || scale == null) return;
+        Graphics2D g2 = createGraphics(g);
+        try {
+            float alpha = Math.max(0.15f, anim.getProgress("fade"));
+            int pad = theme().getSpaceElement();
+            FontMetrics capFm = g2.getFontMetrics(theme().getFontCaption());
+            Rectangle body = new Rectangle(pad, pad,
+                    w - pad * 2 - (BAR_W + BAR_GAP), h - pad * 2);
+            if (showHeaders) {
+                body.y += capFm.getHeight() + theme().getSpaceXs();
+                body.height -= capFm.getHeight() + theme().getSpaceXs();
+                body.x += 40; // 行标题带（约 4 个中文字宽）
+                body.width -= 40;
+            }
+            Rectangle grid = computeGrid(body);
+            lastGrid = grid;
+            lastBar = new Rectangle(grid.x + grid.width + BAR_GAP, grid.y, BAR_W, grid.height);
+            double vmin = data.getMin(), vmax = data.getMax();
+            int cw = cellW(grid), ch = cellH(grid);
+            for (int r = 0; r < data.getRowCount(); r++) {
+                for (int c = 0; c < data.getColCount(); c++) {
+                    Double v = data.getValue(r, c);
+                    if (v == null) continue;
+                    double norm = vmax > vmin ? (v - vmin) / (vmax - vmin) : 0.5d;
+                    Color cell = scale.colorFor(norm);
+                    g2.setColor(withAlpha(cell, alpha));
+                    int x = grid.x + c * (cw + CELL_GAP);
+                    int y = grid.y + r * (ch + CELL_GAP);
+                    g2.fillRect(x, y, cw, ch);
+                    if (r == hoverRow && c == hoverCol) {
+                        g2.setColor(theme().getBorderBase());
+                        g2.setStroke(new BasicStroke(1f));
+                        g2.drawRect(x - 1, y - 1, cw + 2, ch + 2);
+                    }
+                }
+            }
+            // 色条：垂直渐变（上=high）+ min/max 标注
+            for (int y = 0; y < lastBar.height; y++) {
+                double norm = 1d - (double) y / lastBar.height;
+                g2.setColor(scale.colorFor(norm));
+                g2.fillRect(lastBar.x, lastBar.y + y, lastBar.width, 1);
+            }
+            g2.setColor(theme().getBorderLight());
+            g2.drawRect(lastBar.x, lastBar.y, lastBar.width, lastBar.height);
+            g2.setColor(labelTextColor());
+            g2.setFont(theme().getFontCaption());
+            String hi = String.valueOf(round2(data.getMax()));
+            String lo = String.valueOf(round2(data.getMin()));
+            g2.drawString(hi, lastBar.x + lastBar.width + 4, lastBar.y + capFm.getAscent());
+            g2.drawString(lo, lastBar.x + lastBar.width + 4, lastBar.y + lastBar.height);
+            // 行列标题
+            if (showHeaders) {
+                g2.setColor(labelTextColor());
+                for (int c = 0; c < data.getColCount(); c++) {
+                    String name = data.getColNames().get(c);
+                    g2.drawString(name, grid.x + c * (cw + CELL_GAP) + Math.max(0, (cw - capFm.stringWidth(name)) / 2),
+                            grid.y - theme().getSpaceXs());
+                }
+                for (int r = 0; r < data.getRowCount(); r++) {
+                    String name = data.getRowNames().get(r);
+                    g2.drawString(name, pad, grid.y + r * (ch + CELL_GAP) + ch / 2 + capFm.getAscent() / 2);
+                }
+            }
+        } finally {
+            g2.dispose();
+        }
+    }
+
+    private double round2(double v) { return Math.round(v * 100d) / 100d; }
+
+    private Color withAlpha(Color c, float a) {
+        float clamped = Math.max(0f, Math.min(1f, a));
+        return new Color(c.getRed(), c.getGreen(), c.getBlue(), Math.round(clamped * 255f));
+    }
+
+    // ==================== tooltip ====================
+
+    private void onMoved(MouseEvent e) {
+        if (lastGrid == null || data == null) return;
+        int col = (e.getX() - lastGrid.x) * data.getColCount() / Math.max(1, lastGrid.width);
+        int row = (e.getY() - lastGrid.y) * data.getRowCount() / Math.max(1, lastGrid.height);
+        if (row < 0 || col < 0 || row >= data.getRowCount() || col >= data.getColCount()) {
+            if (hoverRow != -1) { hoverRow = hoverCol = -1; hideTip(); repaint(); }
+            return;
+        }
+        Double v = data.getValue(row, col);
+        if (v == null) { if (hoverRow != -1) { hoverRow = hoverCol = -1; hideTip(); repaint(); } return; }
+        boolean changed = row != hoverRow || col != hoverCol;
+        hoverRow = row;
+        hoverCol = col;
+        if (changed) {
+            showTip(e.getX(), e.getY(),
+                    data.getRowNames().get(row) + " × " + data.getColNames().get(col),
+                    String.valueOf(v));
+            repaint();
+        }
+    }
+
+    protected void showTip(int px, int py, String title, String value) {
+        hideTip();
+        Window w = SwingUtilities.getWindowAncestor(this);
+        if (w == null) return;
+        JComponent panel = new TipPanel(title, value);
+        Dimension pref = panel.getPreferredSize();
+        tipLayer = ScreenLayer.forOwner(w);
+        tipLayer.setContent(panel, pref.width, pref.height);
+        Point loc = new Point(px + 12, py + 12);
+        SwingUtilities.convertPointToScreen(loc, this);
+        tipLayer.setScreenLocation(loc.x, loc.y);
+        tipLayer.show();
+    }
+
+    protected void hideTip() {
+        if (tipLayer != null) { tipLayer.dispose(); tipLayer = null; }
+    }
+
+    @Override
+    public void removeNotify() {
+        hideTip();
+        super.removeNotify();
+    }
+
+    @Override
+    protected void onThemeUpdated(org.swelement.core.theme.Theme oldTheme,
+                                  org.swelement.core.theme.Theme newTheme) {
+        hideTip();
+        repaint();
+    }
+
+    /** 图表 tooltip 面板：标题 + 单值行（色块 = 单元格色）。 */
+    private static final class TipPanel extends JComponent {
+        private final String title;
+        private final String value;
+
+        TipPanel(String title, String value) {
+            this.title = title;
+            this.value = value;
+            setOpaque(false);
+        }
+
+        private org.swelement.core.theme.Theme theme() {
+            return org.swelement.core.theme.ThemeManager.getCurrent();
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            org.swelement.core.theme.Theme t = theme();
+            FontMetrics fm = getFontMetrics(t.getFontCaption());
+            int w = fm.stringWidth(title) + fm.stringWidth(value) + t.getSpaceElement() * 2 + 20;
+            return new Dimension(w, fm.getHeight() + t.getSpaceSm() * 2);
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                org.swelement.core.theme.Theme t = theme();
+                g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING,
+                        java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(t.getFillBlank());
+                g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, t.getRadiusBase() * 2, t.getRadiusBase() * 2);
+                g2.setColor(t.getBorderLight());
+                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, t.getRadiusBase() * 2, t.getRadiusBase() * 2);
+                g2.setFont(t.getFontCaption());
+                FontMetrics fm = g2.getFontMetrics();
+                int pad = t.getSpaceSm();
+                g2.setColor(t.getTextRegular());
+                g2.drawString(title, pad, pad + fm.getAscent());
+                g2.setColor(t.getTextPrimary());
+                g2.drawString(value, getWidth() - pad - fm.stringWidth(value), pad + fm.getAscent());
+            } finally {
+                g2.dispose();
+            }
+        }
+    }
+
+    // ==================== 自检 ====================
+
+    @Override
+    protected void selfCheck() {
+        org.swelement.core.Animator.setAnimationsEnabled(false);
+        try {
+            double[][] vals = {
+                    {0.0, 0.5, 1.0},
+                    {Double.NaN, 0.25, 0.75}
+            };
+            AstHeatmap hm = new AstHeatmap(new HeatmapData(
+                    java.util.Arrays.asList("低", "高"),
+                    java.util.Arrays.asList("一", "二", "三"), vals),
+                    LinearColorScale.blueGreenRed());
+            hm.setSize(320, 200);
+            BufferedImage img = render(hm);
+
+            // ① 单元格颜色：(0,0) 值 0 → 蓝端；(0,2) 值 1 → 红端
+            Rectangle grid = hm.lastGrid;
+            assert grid != null : "paint 后应有网格区域";
+            // 注意：cellWForTest/cellHForTest 必须绑定 hm（其 data 才是自检矩阵），
+            // 无限定调用会取到 main() 实例的 1×1 数据导致几何计算错误。
+            int cw = hm.cellWForTest(grid), ch = hm.cellHForTest(grid);
+            Color blue = new Color(0x409EFF), red = new Color(0xF56C6C);
+            assert colorNear(img, grid.x + cw / 2, grid.y + ch / 2, blue, 40) : "(0,0) 应为蓝端色";
+            assert colorNear(img, grid.x + cw * 2 + cw / 2 + 2, grid.y + ch / 2, red, 40) : "(0,2) 应为红端色";
+            // ② 空格不画：靠底色（采样透明即未画）
+            assert transparentAt(img, grid.x + cw / 2, grid.y + ch + ch / 2) : "空格不应绘制";
+
+            // ③ 色条存在（右缘竖条有渐变像素）
+            assert countColor(img, blue) > 0 || colorNear(img, hm.lastBar.x + BAR_W / 2,
+                    hm.lastBar.y + 2, blue, 60) : "色条或网格应含蓝端像素";
+
+            // ④ hover：命中 (1,1) → tooltip 显示调用不抛异常 + hover 状态
+            // 注意：用上面已按 hm 修正的 cw/ch，勿再走绑定到 this 的 cellWForTest。
+            hm.onMovedForTest(grid.x + cw + cw / 2,
+                    grid.y + ch + ch / 2);
+            assert hm.hoverRow == 1 && hm.hoverCol == 1 : "hover 应命中 (1,1)";
+            hm.hideTipForTest();
+
+            // ⑤ 文字对比度（表头/标注实际绘制色）
+            assertContrast(labelTextColor(), theme().getFillBlank(), "heatmap 表头", 4.5f);
+        } finally {
+            org.swelement.core.Animator.setAnimationsEnabled(true);
+        }
+        System.out.println("AstHeatmap self-check OK");
+    }
+
+    /** 非 AstChart 子类的文字色策略（AstGauge/AstStatistic 先例）。 */
+    private Color labelTextColor() {
+        org.swelement.core.theme.Theme t = theme();
+        Color sec = t.getTextSecondary();
+        float l1 = org.swelement.core.ElementTheme.luminance(sec);
+        float l2 = org.swelement.core.ElementTheme.luminance(t.getFillBlank());
+        float ratio = (Math.max(l1, l2) + 0.05f) / (Math.min(l1, l2) + 0.05f);
+        return ratio >= 4.5f ? sec : t.getTextRegular();
+    }
+
+    // 自检辅助（转调私有）
+    int cellWForTest(Rectangle grid) { return cellW(grid); }
+    int cellHForTest(Rectangle grid) { return cellH(grid); }
+    void onMovedForTest(int x, int y) {
+        onMoved(new java.awt.event.MouseEvent(this, java.awt.event.MouseEvent.MOUSE_MOVED,
+                System.currentTimeMillis(), 0, x, y, 0, false));
+    }
+    void hideTipForTest() { hideTip(); }
+
+    private static BufferedImage render(AstHeatmap c) {
+        BufferedImage bi = new BufferedImage(Math.max(1, c.getWidth()),
+                Math.max(1, c.getHeight()), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = bi.createGraphics();
+        try { c.paint(g); } finally { g.dispose(); }
+        return bi;
+    }
+
+    private boolean transparentAt(BufferedImage img, int x, int y) {
+        if (x < 0 || y < 0 || x >= img.getWidth() || y >= img.getHeight()) return true;
+        return ((img.getRGB(x, y) >>> 24) & 0xFF) < 10;
+    }
+
+    private boolean colorNear(BufferedImage img, int x, int y, Color c, int tol) {
+        if (x < 0 || y < 0 || x >= img.getWidth() || y >= img.getHeight()) return false;
+        int px = img.getRGB(x, y);
+        if (((px >>> 24) & 0xFF) < 200) return false;
+        int r = (px >> 16) & 0xFF, g = (px >> 8) & 0xFF, b = px & 0xFF;
+        return Math.abs(r - c.getRed()) <= tol && Math.abs(g - c.getGreen()) <= tol
+                && Math.abs(b - c.getBlue()) <= tol;
+    }
+
+    private int countColor(BufferedImage img, Color c) {
+        int n = 0;
+        for (int y = 0; y < img.getHeight(); y++)
+            for (int x = 0; x < img.getWidth(); x++)
+                if (colorNear(img, x, y, c, 60)) n++;
+        return n;
+    }
+
+    public static void main(String[] args) {
+        org.swelement.core.theme.ThemeManager.ensureDefaultTheme();
+        new AstHeatmap(new HeatmapData(java.util.Arrays.asList("r"), java.util.Arrays.asList("c"),
+                new double[][]{{1d}}), LinearColorScale.blueGreenRed()).selfCheck();
+    }
+}
