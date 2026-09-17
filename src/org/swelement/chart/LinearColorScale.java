@@ -1,0 +1,93 @@
+package org.swelement.chart;
+
+import java.awt.Color;
+
+/**
+ * 线性色标（V3 spec §4）：low→mid→high 三段（或 low→high 两段）线性插值。
+ * 颜色由调用方按主题传入（本类无主题感知）；V1 spec §3.1 纯数学件，selfCheck headless。
+ */
+public final class LinearColorScale implements ColorScale {
+
+    private final Color low;
+    private final Color mid;
+    private final Color high;
+    private final boolean threeStop;
+
+    public LinearColorScale(Color low, Color mid, Color high) {
+        if (low == null || mid == null || high == null) {
+            throw new IllegalArgumentException("colors cannot be null");
+        }
+        this.low = low;
+        this.mid = mid;
+        this.high = high;
+        this.threeStop = true;
+    }
+
+    public LinearColorScale(Color low, Color high) {
+        if (low == null || high == null) {
+            throw new IllegalArgumentException("colors cannot be null");
+        }
+        this.low = low;
+        this.mid = null;
+        this.high = high;
+        this.threeStop = false;
+    }
+
+    /** 预设：Element 语义色系（primary → success → danger）。 */
+    public static LinearColorScale blueGreenRed() {
+        return new LinearColorScale(new Color(0x409EFF), new Color(0x67C23A), new Color(0xF56C6C));
+    }
+
+    @Override
+    public Color colorFor(double normalized) {
+        if (Double.isNaN(normalized)) return low;
+        double t = Math.max(0d, Math.min(1d, normalized));
+        if (!threeStop) return lerp(low, high, t);
+        return t <= 0.5d ? lerp(low, mid, t * 2d) : lerp(mid, high, (t - 0.5d) * 2d);
+    }
+
+    private static Color lerp(Color a, Color b, double t) {
+        return new Color(
+                (int) Math.round(a.getRed() + (b.getRed() - a.getRed()) * t),
+                (int) Math.round(a.getGreen() + (b.getGreen() - a.getGreen()) * t),
+                (int) Math.round(a.getBlue() + (b.getBlue() - a.getBlue()) * t));
+    }
+
+    // ==================== 自检 ====================
+
+    static void selfCheck() {
+        Color l = new Color(0x000000), m = new Color(0x808080), h = new Color(0xFFFFFF);
+        LinearColorScale three = new LinearColorScale(l, m, h);
+        assert three.colorFor(0d).equals(l) : "0 → low";
+        assert three.colorFor(1d).equals(h) : "1 → high";
+        Color midC = three.colorFor(0.5d);
+        assert Math.abs(midC.getRed() - 128) <= 1 && Math.abs(midC.getGreen() - 128) <= 1
+                && Math.abs(midC.getBlue() - 128) <= 1 : "三段 0.5 → mid 附近, got " + midC;
+        // 单调性（红通道）
+        double prev = -1;
+        for (int i = 0; i <= 10; i++) {
+            double v = three.colorFor(i / 10d).getRed();
+            assert v >= prev : "红通道应单调不减";
+            prev = v;
+        }
+        // 越界钳制 + NaN
+        assert three.colorFor(-1d).equals(l) && three.colorFor(2d).equals(h) : "越界钳制";
+        assert three.colorFor(Double.NaN).equals(l) : "NaN 走 low";
+        // 两段
+        LinearColorScale two = new LinearColorScale(l, h);
+        Color half = two.colorFor(0.5d);
+        assert Math.abs(half.getRed() - 128) <= 1 : "两段 0.5 中点";
+        // null 参数
+        boolean threw = false;
+        try { new LinearColorScale(null, m, h); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "null 色应抛 IllegalArgumentException";
+        // 预设端点
+        LinearColorScale p = blueGreenRed();
+        assert p.colorFor(0d).equals(new Color(0x409EFF)) : "预设 low";
+        assert p.colorFor(1d).equals(new Color(0xF56C6C)) : "预设 high";
+
+        System.out.println("LinearColorScale self-check OK");
+    }
+
+    public static void main(String[] args) { selfCheck(); }
+}
