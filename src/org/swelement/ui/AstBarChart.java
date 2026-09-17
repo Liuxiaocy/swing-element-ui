@@ -5,9 +5,7 @@ import org.swelement.chart.ChartData;
 import org.swelement.chart.LinearScale;
 import org.swelement.chart.Series;
 
-import javax.swing.*;
 import java.awt.*;
-import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
@@ -33,8 +31,7 @@ public class AstBarChart extends AstChart {
     /** 最近一次绘制的柱矩形与系列序（自检像素断言用）。 */
     private final List<Rectangle> lastBars = new ArrayList<Rectangle>();
     private final List<Integer> lastBarSeries = new ArrayList<Integer>();
-    /** 画柱时的类目与系列登记（paintBar 写入 lastBarSeries；绘制前由 paintPlot 设置）。 */
-    private int recordingCategory = -1;
+    /** 画柱时的系列登记（paintBar 写入 lastBarSeries；绘制前由 paintPlot 设置）。 */
     private int recordingSeries = -1;
 
     public AstBarChart() { }
@@ -59,13 +56,18 @@ public class AstBarChart extends AstChart {
 
     @Override
     protected Point axisInsets(FontMetrics capFm) {
-        // 估算值轴最大刻度文字宽：用数据极值的格式化宽度
+        // 估算值轴最大刻度文字宽：遍历全部刻度取最宽（与 AstLineChart 同一口径）。
+        // 只量末档会低估——负值域的末档常为 0/正数短标签，而 "-2500000" 带负号明显
+        // 更宽，标签右对齐于 plot.x − gap 绘制时会左溢出组件被裁
         int left = 0;
         double[] dm = domain();
         double[] ticks = LinearScale.niceTicks(dm[0], dm[1], 5);
         if (ticks.length > 1) {
-            left = capFm.stringWidth(LinearScale.formatTick(ticks[ticks.length - 1], ticks[1] - ticks[0]))
-                    + theme().getSpaceXs();
+            double step = ticks[1] - ticks[0];
+            for (double t : ticks) {
+                left = Math.max(left, capFm.stringWidth(LinearScale.formatTick(t, step)));
+            }
+            left += theme().getSpaceXs();
         }
         // 横向：类目文字画在 plot.x − spaceXs − lw（右对齐），须预留最宽类目标签宽，
         // 否则 CJK 两字标签起始 x 为负被裁剪（与纵向按值轴刻度估宽同一口径）
@@ -122,11 +124,15 @@ public class AstBarChart extends AstChart {
                         int top = Math.min(yFrom, yTo);
                         int h = Math.abs(yTo - yFrom);
                         if (h > 0) {
-                            recordingCategory = c;
-                            recordingSeries = getChartData().getSeries().indexOf(series.get(si));
+                            // 高亮与登记统一用绝对系列索引（存在隐藏系列时可见序会错位）
+                            int absSi = getChartData().getSeries().indexOf(series.get(si));
+                            recordingSeries = absSi;
+                            Color color = seriesColorAt(series, si, c);
+                            Color fill = (hoverCategory == c && hoverSeries == absSi)
+                                    ? theme().hoverSurface(color) : color;
                             paintBar(g2, new Rectangle(
                                     (int) (plot.x + cs.bandCenter(c) * plot.width - barW / 2d),
-                                    top, barW, h), seriesColorAt(series, si, c), v > 0, false);
+                                    top, barW, h), fill, v > 0, false);
                         }
                         double to = from + v;
                         if (v > 0) posRun = to; else negRun = to;
@@ -142,7 +148,6 @@ public class AstBarChart extends AstChart {
                         int top = Math.min(zeroY, yV);
                         int h = Math.abs(yV - zeroY);
                         if (h > 0) {
-                            recordingCategory = c;
                             // 高亮与登记统一用绝对系列索引（存在隐藏系列时可见序会错位）
                             int absSi = getChartData().getSeries().indexOf(series.get(si));
                             recordingSeries = absSi;
@@ -175,7 +180,6 @@ public class AstBarChart extends AstChart {
                         int left = Math.min(zeroX, xV);
                         int w = Math.abs(xV - zeroX);
                         if (w > 0) {
-                            recordingCategory = c;
                             // 高亮与登记统一用绝对系列索引（存在隐藏系列时可见序会错位）
                             int absSi = getChartData().getSeries().indexOf(series.get(si));
                             recordingSeries = absSi;
@@ -198,11 +202,15 @@ public class AstBarChart extends AstChart {
                         int left = Math.min(xFrom, xTo);
                         int w = Math.abs(xTo - xFrom);
                         if (w > 0) {
-                            recordingCategory = c;
-                            recordingSeries = getChartData().getSeries().indexOf(series.get(si));
+                            // 高亮与登记统一用绝对系列索引（存在隐藏系列时可见序会错位）
+                            int absSi = getChartData().getSeries().indexOf(series.get(si));
+                            recordingSeries = absSi;
+                            Color color = seriesColorAt(series, si, c);
+                            Color fill = (hoverCategory == c && hoverSeries == absSi)
+                                    ? theme().hoverSurface(color) : color;
                             paintBar(g2, new Rectangle(left,
                                     (int) (plot.y + bandCenterPy - barH / 2d), w, barH),
-                                    seriesColorAt(series, si, c), false, v > 0);
+                                    fill, false, v > 0);
                         }
                         double to = from + v;
                         if (v > 0) posRun = to; else negRun = to;
@@ -404,6 +412,29 @@ public class AstBarChart extends AstChart {
             int zeroY = plotN.y + plotN.height / 2; // domain 对称近似
             assert hasColorBelow(img, (int) (plotN.x + new CategoryScale(2).bandCenter(0) * plotN.width),
                     zeroY, effectiveColorOf(barn, 0)) : "负值柱应出现在零基线下方";
+
+            // ④b 负值域轴内边距：只量末档刻度（此处末档为 0）会低估 left inset——带负号的
+            // 长标签（如 -2500000）右对齐于 plot.x − gap 绘制时会左溢出组件被裁
+            // （与 AstLineChart selfCheck ⑥ 同构，防 T6 同源缺陷回归）
+            ChartData dbig = new ChartData(java.util.Arrays.asList("甲", "乙"));
+            dbig.addSeries(new Series("N", -2_500_000d, -500_000d));
+            AstBarChart barBig = new AstBarChart(dbig);
+            barBig.setSize(480, 320);
+            BufferedImage imgBig = render(barBig); // 不抛异常即通过
+            java.awt.Graphics2D tmpG = imgBig.createGraphics();
+            java.awt.FontMetrics fmBig = tmpG.getFontMetrics(theme().getFontCaption());
+            tmpG.dispose();
+            double[] dmBig = barBig.domain();
+            double[] ticksBig = LinearScale.niceTicks(dmBig[0], dmBig[1], 5);
+            double stepBig = ticksBig[1] - ticksBig[0];
+            int widestBig = 0;
+            for (double t : ticksBig) {
+                widestBig = Math.max(widestBig,
+                        fmBig.stringWidth(LinearScale.formatTick(t, stepBig)));
+            }
+            assert barBig.axisInsets(fmBig).x >= widestBig + theme().getSpaceXs()
+                    : "left inset 应覆盖最宽刻度标签（含负号）, inset=" + barBig.axisInsets(fmBig).x
+                      + " widest=" + widestBig;
 
             // ⑤ 横向条形：不抛异常且有系列色像素
             bar.setHorizontal(true);
