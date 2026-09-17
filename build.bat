@@ -315,6 +315,36 @@ echo --- AstChartDemo self-check ---
 "%JRUN%" -ea -cp out org.swelement.demo.AstChartDemo --selfcheck
 if %ERRORLEVEL% NEQ 0 ( echo AstChartDemo self-check FAILED & exit /b 1 )
 
+echo --- PolarCoord self-check ---
+"%JRUN%" -ea -cp out org.swelement.chart.PolarCoord
+if %ERRORLEVEL% NEQ 0 ( echo PolarCoord self-check FAILED & exit /b 1 )
+
+echo --- XYSeries/XYChartData self-check ---
+"%JRUN%" -ea -cp out org.swelement.chart.XYSeries
+if %ERRORLEVEL% NEQ 0 ( echo XYSeries self-check FAILED & exit /b 1 )
+"%JRUN%" -ea -cp out org.swelement.chart.XYChartData
+if %ERRORLEVEL% NEQ 0 ( echo XYChartData self-check FAILED & exit /b 1 )
+
+echo --- AstRadarChart self-check ---
+"%JRUN%" -ea -cp out org.swelement.ui.AstRadarChart
+if %ERRORLEVEL% NEQ 0 ( echo AstRadarChart self-check FAILED & exit /b 1 )
+
+echo --- AstScatterChart self-check ---
+"%JRUN%" -ea -cp out org.swelement.ui.AstScatterChart
+if %ERRORLEVEL% NEQ 0 ( echo AstScatterChart self-check FAILED & exit /b 1 )
+
+echo --- AstGauge self-check ---
+"%JRUN%" -ea -cp out org.swelement.ui.AstGauge
+if %ERRORLEVEL% NEQ 0 ( echo AstGauge self-check FAILED & exit /b 1 )
+
+echo --- AstTable self-check（V2 renderer 注入）---
+"%JRUN%" -ea -cp out org.swelement.ui.AstTable
+if %ERRORLEVEL% NEQ 0 ( echo AstTable self-check FAILED & exit /b 1 )
+
+echo --- AstChartDemo self-check（V2 扩展）---
+"%JRUN%" -ea -cp out org.swelement.demo.AstChartDemo --selfcheck
+if %ERRORLEVEL% NEQ 0 ( echo AstChartDemo self-check FAILED & exit /b 1 )
+
 echo --- Docs consistency (snippets / links / commands) ---
 "%JAVAC%" -encoding UTF-8 -cp out -d out tools\DocSnippetCheck.java
 if %ERRORLEVEL% NEQ 0 ( echo DocSnippetCheck compile FAILED & exit /b 1 )

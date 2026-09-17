@@ -82,6 +82,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | Alert 提示 | [文档](docs/components/alert.md) | AlertDemo |
 | Avatar 头像 | — | AstAvatarDemo |
 | Badge 角标 | [文档](docs/components/badge.md) | BadgeDemo |
+| Gauge 仪表盘 | [文档](docs/components/gauge.md) | AstChartDemo |
 | BarChart 柱状图 | [文档](docs/components/barchart.md) | AstChartDemo |
 | Breadcrumb 面包屑 | [文档](docs/components/breadcrumb.md) | AstBreadcrumbDemo |
 | Button 按钮 | [文档](docs/components/button.md) | ButtonDemo |
@@ -112,8 +113,10 @@ java -ea -cp out org.swelement.ui.AstPagination
 | Popover 弹出框 | — | AstPopupDemo |
 | Progress 进度条 | [文档](docs/components/progress.md) | ProgressDemo |
 | Radio 单选框 | [文档](docs/components/radio.md) | AstRadioDemo |
+| RadarChart 雷达图 | [文档](docs/components/radarchart.md) | AstChartDemo |
 | Rate 评分 | — | — |
 | Select 选择器 | [文档](docs/components/select.md) | SelectDemo |
+| ScatterChart 散点图 | [文档](docs/components/scatterchart.md) | AstChartDemo |
 | Slider 滑块 | [文档](docs/components/slider.md) | SliderDemo |
 | Sparkline 迷你图 | [文档](docs/components/sparkline.md) | AstChartDemo |
 | Statistic 统计数值 | [文档](docs/components/statistic.md) | AstChartDemo |

@@ -271,3 +271,12 @@
 - [x] 组件：AstChart 基类（布局/动画通道/hover tooltip/图例）、AstBarChart、AstLineChart、AstPieChart、AstSparkline、AstStatistic
 - [x] Demo：AstChartDemo（统一展示 + --selfcheck）；文档 ×5；README/build.bat/run-checks.bat 接入
 - 备注：AstTable 单元格嵌入 Sparkline 与 V2 组件（散点/雷达/仪表盘等）见 spec §12 路线图
+
+## 数据可视化组件 V2（2026-09-17 设计，spec: 2026-09-17-data-visualization-v2-design.md）
+
+- [x] 引擎：PolarCoord（极角数学）、XYSeries/XYChartData（点集模型）
+- [x] 组件：AstRadarChart（复用 ChartData）、AstScatterChart（XY 双值轴+气泡）、AstGauge（独立轻量）
+- [x] 集成：AstTable.setColumnRenderer 注入口 + sparkline 嵌入示例
+- [x] 搭车修：饼图负值 clamp-0、Statistic 按内容测宽
+- [x] Demo 扩展（雷达/散点/仪表盘/表格趋势列）；文档 ×3 + sparkline.md 增补；README/bat/progress 接入
+- 备注：饼图引导线标签、热力图（色标）、漏斗、K线等留 V3（spec §14）
