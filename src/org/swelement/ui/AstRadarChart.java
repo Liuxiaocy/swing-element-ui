@@ -173,10 +173,12 @@ public class AstRadarChart extends AstChart {
         double[] maxima = dimMaxima(ps, d.getCategoryCount());
         List<TipRow> rows = new ArrayList<TipRow>();
         for (int si = 0; si < ps.size(); si++) {
-            double v = cat < ps.get(si).length ? ps.get(si)[cat] : 0d;
+            double v = cat < ps.get(si).length ? ps.get(si)[cat] : Double.NaN;
+            if (Double.isNaN(v) || Double.isInfinite(v)) continue; // 非有限值不入 tooltip（BigDecimal 拒 ∞/NaN）
             rows.add(new TipRow(effectiveColor(series.get(si)), series.get(si).getName(),
                     LinearScale.formatTick(v, 0.001d)));
         }
+        if (rows.isEmpty()) return null; // 该维无任何有效值 → 不出提示（与折线图同口径）
         return new HoverInfo(cat, -1,
                 cat < d.getCategories().size() ? d.getCategories().get(cat) : "", rows);
     }
@@ -198,7 +200,7 @@ public class AstRadarChart extends AstChart {
         return Math.max(20, Math.min(plot.width, plot.height) / 2 - capFm.getHeight() - theme().getSpaceXs());
     }
 
-    /** 各维值域上界：maxOverride 优先，否则可见数据该维最大值向上 nice（无数据为 1）。 */
+    /** 各维值域上界：maxOverride 优先，否则可见数据该维最大值向上 nice（无有效数据为 1）。 */
     private double[] dimMaxima(List<double[]> ps, int n) {
         double[] maxima = new double[n];
         for (int i = 0; i < n; i++) {
@@ -206,7 +208,8 @@ public class AstRadarChart extends AstChart {
             double m = 0d;
             for (double[] arr : ps) {
                 double v = i < arr.length ? arr[i] : Double.NaN;
-                if (!Double.isNaN(v)) m = Math.max(m, v);
+                // 非有限值（NaN/±∞）当无数据跳过：∞ 入 niceTicks 会 (int)round(∞)→负数组长度
+                if (!Double.isNaN(v) && !Double.isInfinite(v)) m = Math.max(m, v);
             }
             maxima[i] = niceCeil(m);
         }
@@ -256,9 +259,11 @@ public class AstRadarChart extends AstChart {
             assert colorNear(img, cx, vy, colorOf(radar, 0), 40)
                     : "第一维顶点附近应有系列 A 描边色";
 
-            // ② 网格最外环与轴线有像素（borderLighter/borderBase 灰系，取样圆周 0° 点）
-            assert !transparentAt(img, cx, cy - r) || colorNear(img, cx, cy - r, theme().getBorderLighter(), 40)
+            // ② 网格最外环顶点应为网格灰系（borderLighter/borderBase）——颜色分支必须先验：
+            // 若 !transparentAt 在前，两个 colorNear（均要求 alpha≥200）会被短路成死断言
+            assert colorNear(img, cx, cy - r, theme().getBorderLighter(), 40)
                     || colorNear(img, cx, cy - r, theme().getBorderBase(), 40)
+                    || !transparentAt(img, cx, cy - r)
                     : "最外环顶点应有网格或描边像素";
 
             // ③ hover 标记：hoverCategory=0 → A 顶点处标记（blank 底 + 系列色内核）
@@ -293,6 +298,21 @@ public class AstRadarChart extends AstChart {
             render(radar);
             assert radar.axisMaxForTest(0) == 500d : "setMax 应锁定值域上界, got " + radar.axisMaxForTest(0);
             radar.clearMax();
+
+            // ⑥b 非有限数据值（+∞）不得进入值域计算：dimMaxima 跳过非有限值 → 该维上界回落 nice。
+            // 修复前 niceCeil(+∞)→niceTicks(0,∞) 产生 NaN 档（round(NaN)=0 → 单元素 [NaN]），
+            // 上界与顶点坐标静默变 NaN；实测亦可能因实现路径演化为 NegativeArraySizeException
+            ChartData inf = new ChartData(java.util.Arrays.asList("甲", "乙", "丙", "丁"));
+            inf.addSeries(new Series("INF", 1d, Double.POSITIVE_INFINITY, 3d, 2d));
+            AstRadarChart infChart = new AstRadarChart(inf);
+            infChart.setSize(480, 400);
+            render(infChart); // 执行到下一行即证明 paint 路径未抛异常
+            assert infChart.axisMaxForTest(1) == 1d
+                    : "仅含 ∞ 的维度上界应回落 1, got " + infChart.axisMaxForTest(1);
+            Rectangle ip = infChart.lastPlotRect();
+            int ir = infChart.radarRadiusForTest(ip, capFm);
+            assert infChart.locateHover(ip.x + ip.width / 2 + ir / 2, ip.y + ip.height / 2) == null
+                    : "hover 到仅含非有限值的维度应安全返回 null 而非抛异常";
 
             // ⑦ 维度标签/提示文字对比度（当前主题；基类 ⑦ 已测四主题矩阵）
             assertContrast(radar.axisTextColorForTest(), theme().getFillBlank(), "radar 维度标签", 4.5f);
