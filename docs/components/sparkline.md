@@ -38,6 +38,7 @@ import org.swelement.ui.AstTable;
 AstTable table = new AstTable(new AstTable.Column[] {
         new AstTable.Column("名称", 120),
         new AstTable.Column("趋势", 140),
+        new AstTable.Column("数值", 80, AstTable.Align.RIGHT),
 });
 table.addRow("季度销售", new double[]{3, 5, 4, 8, 7, 10, 12, 11}, 128);
 table.setColumnRenderer("趋势", new DefaultTableCellRenderer() {
