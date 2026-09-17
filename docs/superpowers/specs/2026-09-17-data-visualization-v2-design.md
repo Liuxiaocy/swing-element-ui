@@ -52,7 +52,7 @@ public final class PolarCoord {
 - 绘制：N 边同心网格（默认 `GRID_RINGS = 4`，borderLighter）+ 轴线（borderLighter）+ 维度标签（`axisTextColor` 语义，见 V1 裁定）+ 系列多边形（顶点 = PolarCoord(axis i) 方向、半径 = 归一值×R；`withAlpha(系列色, 0.15)` 填充 + 2px 描边）；点标记仅 hover 维度显示（r=4）。
 - 动画：入场半径 × enterP；tween/图例/hover 走基类通道。
 - hover：命中最近维度（按鼠标角）→ tooltip「维度名标题 + 各可见系列值行」；hoverSeries 传绝对系列索引（V1 语义）。
-- 网格档位标签：每环数值沿第一轴标注（caption 字体、axisTextColor），空间不足时只标最外环。
+- 网格档位标签：每环数值沿第一轴标注（caption 字体、axisTextColor）；V2 全环标注，紧凑回退（空间不足时只标最外环）留 V3。
 
 ## 6. XY 散点：XYSeries / XYChartData / AstScatterChart
 
@@ -151,7 +151,7 @@ column.setCellRenderer(sparkRenderer);   // 列值为 double[]（行数据直接
 
 ## 14. V3 路线图（方向性）
 
-饼图引导线标签；热力图（连续色标 ColorScale 基础设施 + 类目×类目网格 + 日历热力图）；漏斗图；K 线/瀑布/箱线/Treemap/Sankey；dataZoom 缩放与框选。
+饼图引导线标签；热力图（连续色标 ColorScale 基础设施 + 类目×类目网格 + 日历热力图）；漏斗图；K 线/瀑布/箱线/Treemap/Sankey；dataZoom 缩放与框选；雷达负值语义表态（多边形钳圆心/tooltip 显原值的现状需产品决策）；散点大点集（>2000）性能探针与缓存点图层；雷达多维（8/12）标签遮挡目检。
 
 ## 15. 风险与开放问题
 

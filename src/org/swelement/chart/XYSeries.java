@@ -49,7 +49,7 @@ public final class XYSeries {
         this.name = name;
     }
 
-    /** 不可变视图；元素为内部数组的拷贝。 */
+    /** 不可变视图；元素为内部数组的活引用，需拷贝用 {@link #getPoint(int)}。 */
     public List<double[]> getPoints() { return Collections.unmodifiableList(points); }
 
     public int size() { return points.size(); }

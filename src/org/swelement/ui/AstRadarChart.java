@@ -208,7 +208,7 @@ public class AstRadarChart extends AstChart {
             double m = 0d;
             for (double[] arr : ps) {
                 double v = i < arr.length ? arr[i] : Double.NaN;
-                // 非有限值（NaN/±∞）当无数据跳过：∞ 入 niceTicks 会 (int)round(∞)→负数组长度
+                // 非有限值（NaN/±∞）当无数据跳过：∞ 入 niceTicks 会 round(NaN)=0 → 单元素 [NaN]，上界 NaN
                 if (!Double.isNaN(v) && !Double.isInfinite(v)) m = Math.max(m, v);
             }
             maxima[i] = niceCeil(m);
