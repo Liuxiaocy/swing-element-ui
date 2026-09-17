@@ -12,17 +12,18 @@ import java.awt.image.BufferedImage;
 import java.util.Locale;
 
 /**
- * 仪表盘（V2 spec §7）：240° 弧形色带（图表角 150°→−90°，即右下 5 点钟 → 左 9 点钟
- * 经顶部，值增大逆时针扫；留 120° 开口放数值）+ 指针 + 中心当前值大数字 + 弧带刻度。
+ * 仪表盘（V2 spec §7）：240° 弧形色带（图表角 240°→480°，即左下 8 点钟 → 右下 4 点钟
+ * 经顶部，值增大顺时针扫，ECharts 惯例；留底部 120° 开口放数值）+ 指针 + 中心当前值
+ * 大数字 + 弧带刻度。
  * 默认三段语义色（success/warning/danger，阈值可配），setColor 切单色。
  * 独立轻量组件（extends AstDisplayComponent）：单值指标无系列/图例/tooltip。
  * 动画："count" 通道 400ms easeOut 滚动（同 AstStatistic 模式）；全局禁用直接落终值。
  */
 public class AstGauge extends AstDisplayComponent {
 
-    /** 弧带起始图表角（度，12 点钟=0 顺时针）：150° = 右下 5 点钟方向（min 值端）。 */
-    private static final float START_ANGLE = 150f;
-    /** 弧带总扫角（度）：240°，留 120° 开口（左下象限）放数值与标签。 */
+    /** 弧带起始图表角（度，12 点钟=0 顺时针）：240° = 左下 8 点钟方向（min 值端）。 */
+    private static final float START_ANGLE = 240f;
+    /** 弧带总扫角（度）：240°，留底部 120° 开口放数值。 */
     private static final float SWEEP_ANGLE = 240f;
     /** 弧带厚度（px，主题不管的图形量）。 */
     private static final int STROKE = 12;
@@ -97,10 +98,12 @@ public class AstGauge extends AstDisplayComponent {
 
     public String getLabel() { return label; }
 
-    /** 值 → 图表角（度）：min→150°，max→150°−240°=−90°（值增大逆时针经 3 点钟、12 点钟到左 9 点钟）。 */
+    /** 值 → 图表角（度）：min→240°，max→240°+240°=480°≡120°（值增大顺时针经顶部）。
+     * ≥360° 保留原值不取模——PolarCoord.toCartesian 与 Arc2D 对角度均周期安全，
+     * 取模反而引入浮点噪声。 */
     double angleOf(double v) {
         double frac = (v - min) / (max - min);
-        return START_ANGLE - frac * SWEEP_ANGLE;
+        return START_ANGLE + frac * SWEEP_ANGLE;
     }
 
     @Override
@@ -126,13 +129,13 @@ public class AstGauge extends AstDisplayComponent {
         Graphics2D g2 = createGraphics(g);
         try {
             updateDisplayed();
-            // 圆心取 h/2、半径由短边（高）推导：色带两端（图表角 150°/−90°）与最外刻度
-            // 恰好落在 160×130 首选尺寸内（h/2+10 布局会把 5 点钟端与 0 刻度推出画布）
-            int cx = w / 2, cy = h / 2;
-            int r = Math.min(w / 2, h / 2) - STROKE / 2 - 4;
-            // 色带：三段或单色。图表角 θ → Arc2D 数学角 = 90 − θ；值增方向为逆时针扫 → extent 取正
+            // 圆心 h/2+10、半径按高推导：色带只占上半 240°（8 点钟→4 点钟经顶部），
+            // 下压的圆心让顶部弧带与底部数值/标签在 160×130 首选尺寸内都有留白
+            int cx = w / 2, cy = h / 2 + 10;
+            int r = Math.min(w / 2, h / 2 + 10) - STROKE / 2 - 4;
+            // 色带：三段或单色。图表角 θ → Arc2D 数学角 = 90 − θ；值增方向为顺时针扫 → extent 取负
             float bandStart = START_ANGLE;
-            float bandEnd = START_ANGLE - SWEEP_ANGLE; // = −90
+            float bandEnd = START_ANGLE + SWEEP_ANGLE; // = 480（≡120°，右下 4 点钟）
             if (singleColor != null) {
                 paintBand(g2, cx, cy, r, bandStart, bandEnd, singleColor);
             } else {
@@ -165,29 +168,30 @@ public class AstGauge extends AstDisplayComponent {
                     (int) Math.round(cy - py * NEEDLE_BASE)};
             g2.setColor(theme().getTextSecondary());
             g2.fillPolygon(xs, ys, 3);
-            // 中心当前值 + 标签（基线偏移 26：含标签时整组仍落在 130 高度内）
+            // 中心当前值 + 标签（基线偏移 12：按 fontTitle 24/caption 19 实测度量，
+            // 含标签时末行基线 128px，仍落在 130 高度内）
             String text = formatValue(displayed);
             g2.setColor(theme().getTextPrimary());
             g2.setFont(theme().getFontTitle());
             FontMetrics big = g2.getFontMetrics();
-            g2.drawString(text, cx - big.stringWidth(text) / 2f, cy + 26 + big.getAscent());
+            g2.drawString(text, cx - big.stringWidth(text) / 2f, cy + 12 + big.getAscent());
             if (label != null && !label.isEmpty()) {
                 g2.setColor(labelTextColor());
                 g2.setFont(theme().getFontCaption());
                 FontMetrics cap = g2.getFontMetrics();
                 g2.drawString(label, cx - cap.stringWidth(label) / 2f,
-                        cy + 26 + big.getHeight() + 2 + cap.getAscent());
+                        cy + 12 + big.getHeight() + 2 + cap.getAscent());
             }
         } finally {
             g2.dispose();
         }
     }
 
-    /** 一段弧带（chartStart > chartEnd，逆时针扫——与 angleOf 值增方向一致）。 */
+    /** 一段弧带（chartStart < chartEnd，顺时针扫——与 angleOf 值增方向一致）。 */
     private void paintBand(Graphics2D g2, int cx, int cy, int r, double chartStart, double chartEnd, Color color) {
         float start = (float) (90 - chartStart);
-        float extent = (float) (chartStart - chartEnd);
-        if (extent <= 0f || extent >= 360f) return;
+        float extent = (float) -(chartEnd - chartStart);
+        if (extent >= 0f || extent <= -360f) return;
         g2.setColor(color);
         g2.setStroke(new BasicStroke(STROKE, BasicStroke.CAP_BUTT, BasicStroke.JOIN_BEVEL));
         g2.draw(new Arc2D.Float(cx - r, cy - r, r * 2f, r * 2f, start, extent, Arc2D.OPEN));
@@ -212,12 +216,13 @@ public class AstGauge extends AstDisplayComponent {
         gauge.setSize(160, 130);
         assert gauge.getMin() == 0d && gauge.getMax() == 100d : "域读写";
 
-        // ① 角度数学：min→150°、max→−90°、中值→30°
-        assert Math.abs(gauge.angleOf(0) - 150d) < 1e-9 : "min → 150°";
-        assert Math.abs(gauge.angleOf(100) + 90d) < 1e-9 : "max → −90°";
-        assert Math.abs(gauge.angleOf(50) - 30d) < 1e-9 : "中值 → 30°";
+        // ① 角度数学：min→240°（8 点钟）、max→480°（≡120°=4 点钟，保留原值比较）、
+        // 中值→360°（≡0°=12 点钟）；angleOf 不取模（周期安全，见方法注释）
+        assert Math.abs(gauge.angleOf(0) - 240d) < 1e-9 : "min → 240°";
+        assert Math.abs(gauge.angleOf(100) - 480d) < 1e-9 : "max → 480°≡120°";
+        assert Math.abs(gauge.angleOf(50) - 360d) < 1e-9 : "中值 → 360°≡0°";
 
-        // ② 三段色带：v=30（success 段）在 angleOf(30)=78° 弧带上应为 success 色
+        // ② 三段色带：v=30（success 段）在 angleOf(30)=312° 弧带上应为 success 色
         BufferedImage img = render(gauge);
         assert colorOnArc(img, gauge, 30d, theme().getSuccess()) : "success 段弧带应为 success 色";
         assert colorOnArc(img, gauge, 92d, theme().getDanger()) : "danger 段弧带应为 danger 色";
@@ -264,8 +269,8 @@ public class AstGauge extends AstDisplayComponent {
     /** 弧带上 v 值对应角度处采样，应接近期望色（cy/r 与 paintComponent 同一公式）。 */
     private boolean colorOnArc(BufferedImage img, AstGauge gauge, double v, Color expect) {
         int w = gauge.getWidth(), h = gauge.getHeight();
-        int cx = w / 2, cy = h / 2;
-        int r = Math.min(w / 2, h / 2) - STROKE / 2 - 4;
+        int cx = w / 2, cy = h / 2 + 10;
+        int r = Math.min(w / 2, h / 2 + 10) - STROKE / 2 - 4;
         double[] xy = PolarCoord.toCartesian(cx, cy, r, gauge.angleOf(v));
         int x = (int) Math.round(xy[0]), y = (int) Math.round(xy[1]);
         for (int ddy = -3; ddy <= 3; ddy++)
@@ -277,7 +282,7 @@ public class AstGauge extends AstDisplayComponent {
     /** 值方向 r/2 处应有 textSecondary 近似色（指针）。 */
     private boolean needlePixelPresent(BufferedImage img, AstGauge gauge) {
         int w = gauge.getWidth(), h = gauge.getHeight();
-        int cx = w / 2, cy = h / 2;
+        int cx = w / 2, cy = h / 2 + 10;
         double[] xy = PolarCoord.toCartesian(cx, cy, 20, gauge.angleOf(gauge.getDisplayed()));
         int x = (int) Math.round(xy[0]), y = (int) Math.round(xy[1]);
         Color c = gauge.theme().getTextSecondary();
