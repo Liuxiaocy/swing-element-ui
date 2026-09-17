@@ -30,9 +30,13 @@ public final class CalendarHeatmapData {
     public double getMax() { return extreme(false); }
 
     private double extreme(boolean min) {
-        double best = min ? Double.MAX_VALUE : -Double.MAX_VALUE;
-        for (double v : values.values()) best = min ? Math.min(best, v) : Math.max(best, v);
-        return best == Double.MAX_VALUE || best == -Double.MAX_VALUE ? 0d : best;
+        double best = 0d;
+        boolean found = false;
+        for (double v : values.values()) {
+            best = !found ? v : (min ? Math.min(best, v) : Math.max(best, v));
+            found = true;
+        }
+        return found ? best : 0d;
     }
 
     public int size() { return values.size(); }
@@ -54,6 +58,11 @@ public final class CalendarHeatmapData {
         boolean threw = false;
         try { d.put(null, 1d); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "null 日期应抛异常";
+        // 哨兵边界：真实值恰为 ±Double.MAX_VALUE 应作为合法极值返回（而非误判全空 0）
+        CalendarHeatmapData ext = new CalendarHeatmapData();
+        ext.put(LocalDate.of(2026, 3, 1), Double.MAX_VALUE);
+        ext.put(LocalDate.of(2026, 3, 2), -Double.MAX_VALUE);
+        assert ext.getMax() == Double.MAX_VALUE && ext.getMin() == -Double.MAX_VALUE : "±MAX_VALUE 应为合法极值";
         CalendarHeatmapData empty = new CalendarHeatmapData();
         assert empty.getMinDate() == null && empty.getMin() == 0d && empty.getMax() == 0d : "空数据";
         System.out.println("CalendarHeatmapData self-check OK");

@@ -21,10 +21,15 @@ public final class HeatmapData {
         if (colNames == null || colNames.isEmpty()) {
             throw new IllegalArgumentException("colNames cannot be null or empty");
         }
-        if (values == null || values.length != rowNames.size()
-                || (values.length > 0 && values[0].length != colNames.size())) {
+        if (values == null || values.length != rowNames.size()) {
             throw new IllegalArgumentException("values must be rows x cols: "
                     + rowNames.size() + "x" + colNames.size());
+        }
+        for (double[] row : values) {
+            if (row == null || row.length != colNames.size()) {
+                throw new IllegalArgumentException("values must be rows x cols: "
+                        + rowNames.size() + "x" + colNames.size());
+            }
         }
         this.rowNames = new ArrayList<String>(rowNames);
         this.colNames = new ArrayList<String>(colNames);
@@ -59,13 +64,15 @@ public final class HeatmapData {
     public double getMax() { return extreme(false); }
 
     private double extreme(boolean min) {
-        double best = min ? Double.MAX_VALUE : -Double.MAX_VALUE;
+        double best = 0d;
+        boolean found = false;
         for (double[] row : values)
             for (double v : row) {
                 if (Double.isNaN(v)) continue;
-                best = min ? Math.min(best, v) : Math.max(best, v);
+                best = !found ? v : (min ? Math.min(best, v) : Math.max(best, v));
+                found = true;
             }
-        return best == Double.MAX_VALUE || best == -Double.MAX_VALUE ? 0d : best;
+        return found ? best : 0d;
     }
 
     // ==================== 自检 ====================
@@ -105,6 +112,25 @@ public final class HeatmapData {
         try { new HeatmapData(java.util.Arrays.asList("行一"), java.util.Arrays.asList("列一"), vals); }
         catch (IllegalArgumentException e) { threw = true; }
         assert threw : "尺寸不符应抛异常";
+        // 哨兵边界：真实值恰为 ±Double.MAX_VALUE 应作为合法极值返回（而非误判全空 0）
+        HeatmapData ext = new HeatmapData(
+                java.util.Arrays.asList("r1", "r2"), java.util.Arrays.asList("c1", "c2"),
+                new double[][]{{Double.MAX_VALUE, Double.NaN}, {1d, -Double.MAX_VALUE}});
+        assert ext.getMax() == Double.MAX_VALUE : "MAX_VALUE 应为合法最大值";
+        assert ext.getMin() == -Double.MAX_VALUE : "-MAX_VALUE 应为合法最小值";
+        // null 行 / 锯齿行应在构造期抛 IAE
+        threw = false;
+        try { new HeatmapData(java.util.Arrays.asList("r1", "r2"),
+                java.util.Arrays.asList("c1", "c2"),
+                new double[][]{{1d, 2d}, null}); }
+        catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "null 行应抛异常";
+        threw = false;
+        try { new HeatmapData(java.util.Arrays.asList("r1", "r2"),
+                java.util.Arrays.asList("c1", "c2"),
+                new double[][]{{1d, 2d}, {3d}}); }
+        catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "锯齿行应抛异常";
         // 全空格极值
         HeatmapData empty = new HeatmapData(
                 java.util.Arrays.asList("r"), java.util.Arrays.asList("c"),
