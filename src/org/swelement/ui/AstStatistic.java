@@ -111,9 +111,20 @@ public class AstStatistic extends AstDisplayComponent {
 
     @Override
     public Dimension getPreferredSize() {
-        int w = 160;
         FontMetrics cap = getFontMetrics(theme().getFontCaption());
         FontMetrics big = getFontMetrics(theme().getFontTitle());
+        // 宽按内容测量（V2 T7：原固定 160 会截断长数值）：label 行与「数值+角标」行的
+        // 较大者 + 左右内边距；sparkline 挂载时保留 160 最小展示宽（过窄迷你图无意义）
+        int w = theme().getSpaceElement() * 2;
+        String text = format.format(displayed); // 与 paintComponent 同源
+        int valueW = big.stringWidth(text);
+        if (delta != null && delta != 0d) {
+            // 与 paintComponent 角标排版同构：spaceXs + 三角(TRI) + spaceXs + 百分比文字
+            valueW += theme().getSpaceXs() + TRI + theme().getSpaceXs()
+                    + cap.stringWidth(String.format(Locale.CHINA, "%.1f%%", Math.abs(delta)));
+        }
+        w += Math.max(cap.stringWidth(label == null ? "" : label), valueW);
+        if (sparkline != null) w = Math.max(w, 160);
         // 角标与数值同行，不增高；label 为空时标题行也不占高（与 paint 一致）
         boolean hasLabel = label != null && !label.isEmpty();
         int h = theme().getSpaceElement() * 2 + big.getHeight() + (hasLabel ? cap.getHeight() : 0);
@@ -229,6 +240,19 @@ public class AstStatistic extends AstDisplayComponent {
         // ⑥ 文字对比度（fillBlank 面）：标签色按可访问性策略解析后须达标
         assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "statistic 数值", 4.5f);
         assertContrast(st.labelTextColor(), theme().getFillBlank(), "statistic 标签", 4.5f);
+
+        // ⑦ 按内容测宽（V2 T7）：长数值首选宽应大于短数值
+        AstStatistic longV = new AstStatistic("指标", 1234567890.12);
+        longV.setFormat(new java.text.DecimalFormat("#,##0.##"));
+        AstStatistic shortV = new AstStatistic("指标", 5);
+        assert longV.getPreferredSize().width > shortV.getPreferredSize().width
+                : "长数值应更宽, long=" + longV.getPreferredSize().width
+                        + " short=" + shortV.getPreferredSize().width;
+        // sparkline 挂载时保留 160 最小展示宽
+        AstStatistic tiny = new AstStatistic("指标", 5);
+        tiny.attachSparkline(new AstSparkline(1, 3, 2, 5));
+        assert tiny.getPreferredSize().width >= 160
+                : "sparkline 挂载时首选宽不应小于 160, got " + tiny.getPreferredSize().width;
 
         System.out.println("AstStatistic self-check OK");
     }

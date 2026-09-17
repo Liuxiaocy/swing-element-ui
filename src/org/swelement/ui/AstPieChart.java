@@ -78,11 +78,7 @@ public class AstPieChart extends AstChart {
         int n = Math.min(d.getCategoryCount(), vals.length);
         // 类目可见性（图例逐项开关；默认全开）。越界防御：基类 dataChanged 不重置
         // hoverCategory（T4 已知 minor），只在 0~n-1 循环内比较，陈旧索引自然失配。
-        double total = 0d;
-        for (int i = 0; i < n; i++) {
-            if (!itemOn(i)) continue;
-            if (!Double.isNaN(vals[i])) total += vals[i];
-        }
+        double total = visibleTotalForTest(); // 负值按 0 跳过（Excel 策略，V2 spec §9）
         if (total <= 1e-12) {
             g2.setFont(theme().getFontCaption());
             // 占位文字不用 textPlaceholder（对 fillBlank 仅 ~1.6:1，违反 WCAG AA；
@@ -101,7 +97,8 @@ public class AstPieChart extends AstChart {
         double start = 90d;
         BasicStroke separator = new BasicStroke(1f);
         for (int i = 0; i < n; i++) {
-            double v = (!itemOn(i) || Double.isNaN(vals[i])) ? 0d : vals[i];
+            double v = vals[i];
+            if (!itemOn(i) || Double.isNaN(v) || v < 0) continue; // 负值按 0：不画扇区（Excel 策略，V2 spec §9）
             double sweep = total > 1e-12 ? (v / total) * 360d * enter : 0d;
             if (sweep <= MIN_SWEEP) continue;
             Color color = palette().seriesColor(i);
@@ -155,8 +152,7 @@ public class AstPieChart extends AstChart {
         if (ps.isEmpty()) return null;
         double[] vals = ps.get(0);
         int n = Math.min(d.getCategoryCount(), vals.length);
-        double total = 0d;
-        for (int i = 0; i < n; i++) if (itemOn(i) && !Double.isNaN(vals[i])) total += vals[i];
+        double total = visibleTotalForTest(); // 与 paintPlot 同口径：负值按 0（V2 spec §9）
         int slice = locateSlice(deg, total, vals, n);
         if (slice < 0 || slice >= n) return null; // 陈旧数据防御（T4 已知 hover 不重置）
         double v = vals[slice];
@@ -210,6 +206,21 @@ public class AstPieChart extends AstChart {
 
     private boolean itemOn(int i) { return !itemVisible.get(i); }
 
+    /** 可见项正值和（paint/locate/自检共用口径；负值按 0 跳过——Excel 策略，V2 spec §9）。 */
+    double visibleTotalForTest() {
+        List<double[]> ps = paintSeries();
+        if (ps.isEmpty()) return 0d;
+        double[] vals = ps.get(0);
+        double total = 0d;
+        ChartData d = getChartData();
+        int n = d == null ? 0 : Math.min(d.getCategoryCount(), vals.length);
+        for (int i = 0; i < n; i++) {
+            if (!itemOn(i) || Double.isNaN(vals[i]) || vals[i] < 0) continue;
+            total += vals[i];
+        }
+        return total;
+    }
+
     // ==================== 角度数学 ====================
 
     /** 图表角（度，12 点钟=0 顺时针）→ 扇区索引；未命中返回 -1。 */
@@ -219,7 +230,7 @@ public class AstPieChart extends AstChart {
         if (lastVis < 0) return -1;
         double acc = 0d;
         for (int i = 0; i < n; i++) {
-            if (!itemOn(i) || Double.isNaN(vals[i])) continue;
+            if (!itemOn(i) || Double.isNaN(vals[i]) || vals[i] < 0) continue; // 负值不画不命中
             double sweep = vals[i] / total * 360d;
             if (deg < acc + sweep || i == lastVis) {
                 if (deg <= acc + sweep) return i;
@@ -232,7 +243,7 @@ public class AstPieChart extends AstChart {
 
     private int lastVisibleIndex(double[] vals, int n) {
         int last = -1;
-        for (int i = 0; i < n; i++) if (itemOn(i) && !Double.isNaN(vals[i])) last = i;
+        for (int i = 0; i < n; i++) if (itemOn(i) && !Double.isNaN(vals[i]) && vals[i] >= 0) last = i;
         return last;
     }
 
@@ -243,9 +254,8 @@ public class AstPieChart extends AstChart {
         List<double[]> ps = pie.paintSeries();
         if (ps.isEmpty()) return -1;
         double[] vals = ps.get(0);
-        double total = 0d;
-        for (int i = 0; i < vals.length; i++) if (!Double.isNaN(vals[i])) total += vals[i];
-        return pie.locateSlice(deg, total, vals, Math.min(d.getCategoryCount(), vals.length));
+        return pie.locateSlice(deg, pie.visibleTotalForTest(), vals,
+                Math.min(d.getCategoryCount(), vals.length));
     }
 
     // ==================== 自检 ====================
@@ -341,6 +351,18 @@ public class AstPieChart extends AstChart {
             // ⑧ 占位文字对比度：绘制用 axisTextColor（各主题对 fillBlank ≥4.5，基类 ⑦ 已四主题
             //    断言同一色对），此处显式绑定占位用途，防止回退到不达 AA 的 textPlaceholder
             assertContrast(axisTextColor(theme()), theme().getFillBlank(), "饼图占位文字", 4.5f);
+
+            // ⑨ 负值 clamp-0：混合符号数据只画正值项，角度按正值和归一（Excel 策略，V2 spec §9；
+            //    动画已在本方法开头禁用，构造即全量扫角）
+            ChartData dm = new ChartData(java.util.Arrays.asList("甲", "乙", "丙"));
+            dm.addSeries(new Series("M", 100d, -20d, 60d));
+            AstPieChart pm = new AstPieChart(dm);
+            pm.setSize(480, 320);
+            render(pm);
+            assert pm.visibleTotalForTest() == 160d
+                    : "total 应只含正值 160, got " + pm.visibleTotalForTest();
+            assert locateSliceForTest(pm, 10d) == 0 : "10° 属甲（100/160）";
+            assert locateSliceForTest(pm, 300d) == 2 : "300° 属丙（60/160 段 225°~360°）";
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }
