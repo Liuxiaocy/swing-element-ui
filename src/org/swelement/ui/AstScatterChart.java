@@ -1,0 +1,542 @@
+package org.swelement.ui;
+
+import org.swelement.chart.LinearScale;
+import org.swelement.chart.XYChartData;
+import org.swelement.chart.XYSeries;
+
+import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * XY 散点图（V2 spec §6.2）：双值轴（niceTicks + 横竖网格）、系列色实心点（r=4）、
+ * 可选气泡模式（第三维 size → 半径 4~14）、hover 最近点 tooltip、图例显隐。
+ * 数据走 setXYData（XYSeries/XYChartData），布局/动画/hover/tooltip 框架复用 AstChart。
+ * tween：新旧点集同长度时逐点插值，长度变化直接落终值（spec §6.2）。
+ * <p>hover 语义（与 V1 类目轴不同）：{@link AstChart.HoverInfo#category} 对散点 =
+ * 命中点在该系列内的点索引；{@link AstChart.HoverInfo#series} =
+ * {@code xyData.getXYSeries()} 全量绝对系列索引（存在隐藏系列时可见序会错位，
+ * 同 AstLineChart T5 评审裁定）。tooltip 标题为系列名。
+ * <p>非有限值（NaN/±∞）数据点跳过绘制与命中：∞/NaN 入 niceTicks 产生 NaN 档、
+ * formatTick 的 BigDecimal 拒绝非有限值（T3 雷达 dimMaxima 同源裁定）。
+ */
+public class AstScatterChart extends AstChart {
+
+    /** 点半径（px，非气泡）。 */
+    private static final int POINT_R = 4;
+    /** 气泡最小/最大半径（px）。 */
+    private static final int BUBBLE_MIN = 4;
+    private static final int BUBBLE_MAX = 14;
+    /** hover 命中距离（px）。 */
+    private static final int HIT_R = 12;
+    /** 值域 padding 比例（同 AstLineChart 先例）。 */
+    private static final double DOMAIN_PAD = 0.08;
+
+    private XYChartData xyData;
+    private boolean bubble;
+    private String xLabel, yLabel;
+    private final List<double[][]> lastTargets = new ArrayList<double[][]>();
+    private List<double[][]> tweenFrom;
+    private final List<double[][]> paintSnapshot = new ArrayList<double[][]>();
+
+    private final XYChartData.XYDataListener dataListener = new XYChartData.XYDataListener() {
+        public void dataChanged() {
+            tweenFrom = lastTargets.isEmpty() ? null : snapshot(lastTargets);
+            hideChartTip();
+            anim.go(A_TWEEN, 0f, 1f);
+            repaint();
+        }
+    };
+
+    public AstScatterChart() { }
+
+    public AstScatterChart(XYChartData d) { setXYData(d); }
+
+    /** null = 清空（解挂监听）。非 null = 挂监听 + enter 入场。 */
+    public void setXYData(XYChartData d) {
+        if (xyData != null) xyData.removeListener(dataListener);
+        xyData = d;
+        lastTargets.clear();
+        tweenFrom = null;
+        hideChartTip();
+        if (xyData != null) {
+            xyData.addListener(dataListener);
+            anim.go(A_ENTER, 0f, 1f);
+        }
+        repaint();
+    }
+
+    public XYChartData getXYData() { return xyData; }
+
+    /** 气泡模式开关（默认 false）：第三维 size → 半径 [BUBBLE_MIN, BUBBLE_MAX] 线性映射。 */
+    public void setBubbleEnabled(boolean b) {
+        bubble = b;
+        repaint();
+    }
+
+    public boolean isBubbleEnabled() { return bubble; }
+
+    /** 轴名（null = 不显示；Y 轴名旋转 90° 绘制）。 */
+    public void setAxisLabels(String x, String y) {
+        xLabel = x;
+        yLabel = y;
+        repaint();
+    }
+
+    public String getXLabel() { return xLabel; }
+
+    public String getYLabel() { return yLabel; }
+
+    // ==================== 数据与 tween ====================
+
+    /** 目标快照（每系列一个 double[][]，含隐藏系列）。 */
+    private List<double[][]> snapshot(List<double[][]> src) {
+        List<double[][]> out = new ArrayList<double[][]>();
+        for (double[][] s : src) {
+            double[][] copy = new double[s.length][];
+            for (int i = 0; i < s.length; i++) copy[i] = s[i].clone();
+            out.add(copy);
+        }
+        return out;
+    }
+
+    /**
+     * 当前绘制快照：可见系列的点集（tween 同长度逐点插值；隐藏系列不在结果中）。
+     * 同时把全部系列的原始目标值记录为下次 tween 起点（含隐藏系列）。
+     * 注：XYSeries.getPoints() 元素为内部数组活引用——此处只读并 clone，不回写。
+     */
+    private List<double[][]> paintPoints() {
+        paintSnapshot.clear();
+        if (xyData == null) return paintSnapshot;
+        float p = anim.getProgress(A_TWEEN);
+        List<XYSeries> all = xyData.getXYSeries();
+        for (int si = 0; si < all.size(); si++) {
+            XYSeries s = all.get(si);
+            if (!s.isVisible()) continue;
+            List<double[]> pts = s.getPoints();
+            double[][] arr = new double[pts.size()][];
+            for (int i = 0; i < pts.size(); i++) {
+                double[] cur = pts.get(i);
+                double[] out = cur.clone();
+                if (p < 1f && tweenFrom != null && si < tweenFrom.size()
+                        && i < tweenFrom.get(si).length
+                        && tweenFrom.get(si)[i].length == cur.length) {
+                    double[] from = tweenFrom.get(si)[i];
+                    for (int k = 0; k < cur.length; k++) out[k] = from[k] + (cur[k] - from[k]) * p;
+                }
+                arr[i] = out;
+            }
+            paintSnapshot.add(arr);
+        }
+        // 记录目标快照（供下次 tween 起点；含隐藏系列）
+        lastTargets.clear();
+        for (XYSeries s : all) {
+            List<double[]> pts = s.getPoints();
+            double[][] arr = new double[pts.size()][];
+            for (int i = 0; i < pts.size(); i++) arr[i] = pts.get(i).clone();
+            lastTargets.add(arr);
+        }
+        return paintSnapshot;
+    }
+
+    /** 与 paintPoints 同序的可见系列元数据。 */
+    private List<XYSeries> visibleSeriesXY() {
+        List<XYSeries> out = new ArrayList<XYSeries>();
+        if (xyData == null) return out;
+        for (XYSeries s : xyData.getXYSeries()) if (s.isVisible()) out.add(s);
+        return out;
+    }
+
+    // ==================== 绘制 ====================
+
+    @Override
+    public Dimension getPreferredSize() { return new Dimension(480, 320); }
+
+    @Override
+    protected Point axisInsets(FontMetrics capFm) {
+        // 左：Y 轴最宽刻度 + （旋转的 yLabel 占一个行高）；下：X 轴刻度行高 + （xLabel 行高）
+        double[] yd = domainForTest(false);
+        double[] yTicks = LinearScale.niceTicks(yd[0], yd[1], 5);
+        int left = 0;
+        if (yTicks.length > 1) {
+            double step = yTicks[1] - yTicks[0];
+            for (double t : yTicks) left = Math.max(left, capFm.stringWidth(LinearScale.formatTick(t, step)));
+            left += theme().getSpaceXs();
+        }
+        if (yLabel != null) left += capFm.getHeight() + theme().getSpaceXs();
+        int bottom = capFm.getHeight() + theme().getSpaceXs();
+        if (xLabel != null) bottom += capFm.getHeight() + theme().getSpaceXs();
+        return new Point(left, bottom);
+    }
+
+    @Override
+    protected void paintPlot(Graphics2D g2, Rectangle plot, float enterP, float tweenP) {
+        if (xyData == null) return;
+        List<double[][]> ps = paintPoints();
+        List<XYSeries> series = visibleSeriesXY();
+        if (ps.isEmpty()) return;
+        double[] xd = domainForTest(true), yd = domainForTest(false);
+        LinearScale xs = new LinearScale(xd[0], xd[1]);
+        LinearScale ys = new LinearScale(yd[0], yd[1]);
+        paintYAxis(g2, plot, ys, LinearScale.niceTicks(yd[0], yd[1], 5)); // 横网格 + 左刻度 + 底轴线（基类）
+        paintXValueAxis(g2, plot, xs, LinearScale.niceTicks(xd[0], xd[1], 5)); // 竖网格 + 底刻度 + 左轴线（本类）
+        paintAxisLabels(g2, plot, capFm(g2));
+        float alpha = Math.max(0.15f, enterP); // 入场整体淡入（下限 0.15 保证可辨识）
+        // 气泡半径映射的 size 域（可见点集 size 维最大值，仅取有限值）
+        double sizeMax = 0d;
+        for (double[][] arr : ps) {
+            for (double[] p : arr) {
+                if (p.length == 3 && isFinite(p[2])) sizeMax = Math.max(sizeMax, p[2]);
+            }
+        }
+        for (int si = 0; si < ps.size(); si++) {
+            XYSeries s = series.get(si);
+            Color color = s.getOverrideColor() != null ? s.getOverrideColor()
+                    : palette().seriesColor(xyData.getXYSeries().indexOf(s));
+            Color fill = withAlpha(color, alpha);
+            for (double[] p : ps.get(si)) {
+                // 非有限值（NaN/±∞）跳过绘制（T3 同源裁定；长度 <2 为防御）
+                if (p.length < 2 || !isFinite(p[0]) || !isFinite(p[1])) continue;
+                int cx = plotX(xs, plot, p[0]);
+                int cy = plotY(ys, plot, p[1]);
+                int r = POINT_R;
+                if (bubble && p.length == 3 && sizeMax > 0 && isFinite(p[2])) {
+                    r = BUBBLE_MIN + (int) Math.round((BUBBLE_MAX - BUBBLE_MIN) * (p[2] / sizeMax));
+                }
+                g2.setColor(fill);
+                g2.fillOval(cx - r, cy - r, r * 2, r * 2);
+            }
+        }
+    }
+
+    @Override
+    protected HoverInfo locateHover(int px, int py) {
+        if (xyData == null) return null;
+        Rectangle plot = lastPlotRect();
+        if (plot == null) return null;
+        List<double[][]> ps = paintPoints();
+        List<XYSeries> series = visibleSeriesXY();
+        if (ps.isEmpty()) return null;
+        double[] xd = domainForTest(true), yd = domainForTest(false);
+        LinearScale xs = new LinearScale(xd[0], xd[1]);
+        LinearScale ys = new LinearScale(yd[0], yd[1]);
+        // 最近点命中（欧氏距离 ≤ HIT_R；气泡不放大命中区——spec §6.2 固定 HIT_R）
+        int bestSi = -1, bestPi = -1;
+        double bestDist = HIT_R;
+        for (int si = 0; si < ps.size(); si++) {
+            for (int pi = 0; pi < ps.get(si).length; pi++) {
+                double[] p = ps.get(si)[pi];
+                if (p.length < 2 || !isFinite(p[0]) || !isFinite(p[1])) continue; // 非有限值不命中
+                int cx = plotX(xs, plot, p[0]);
+                int cy = plotY(ys, plot, p[1]);
+                double dist = Math.hypot(px - cx, py - cy);
+                if (dist < bestDist) { bestDist = dist; bestSi = si; bestPi = pi; }
+            }
+        }
+        if (bestSi < 0) return null;
+        XYSeries s = series.get(bestSi);
+        double[] p = ps.get(bestSi)[bestPi];
+        List<TipRow> rows = new ArrayList<TipRow>();
+        Color color = s.getOverrideColor() != null ? s.getOverrideColor()
+                : palette().seriesColor(xyData.getXYSeries().indexOf(s));
+        rows.add(new TipRow(color, "x", LinearScale.formatTick(p[0], 0.001d)));
+        rows.add(new TipRow(color, "y", LinearScale.formatTick(p[1], 0.001d)));
+        // size 行仅有限值（BigDecimal 拒绝 NaN/±∞，防 NFE）
+        if (p.length == 3 && isFinite(p[2])) {
+            rows.add(new TipRow(color, "size", LinearScale.formatTick(p[2], 0.001d)));
+        }
+        // category = 点在系列内的索引；series = xyData 全量绝对索引（类 javadoc）
+        return new HoverInfo(bestPi, xyData.getXYSeries().indexOf(s), s.getName(), rows);
+    }
+
+    /** 自检专用：转调 locateHover。 */
+    HoverInfo locateHoverForTest(int px, int py) { return locateHover(px, py); }
+
+    // ==================== 绘制辅助 ====================
+
+    private FontMetrics capFm(Graphics2D g2) { return g2.getFontMetrics(theme().getFontCaption()); }
+
+    /** 值有限（非 NaN/±∞）——数据点可绘制/可命中的门槛（T3 同源裁定）。 */
+    private static boolean isFinite(double v) {
+        return !Double.isNaN(v) && !Double.isInfinite(v);
+    }
+
+    /** 竖网格线 + 底部刻度 + 左轴线（双值轴 X 侧；Y 侧网格/刻度由基类 paintYAxis 承担）。 */
+    private void paintXValueAxis(Graphics2D g2, Rectangle plot, LinearScale xs, double[] ticks) {
+        g2.setFont(theme().getFontCaption());
+        FontMetrics fm = capFm(g2);
+        int gap = theme().getSpaceXs();
+        g2.setColor(theme().getBorderLighter());
+        for (double t : ticks) {
+            int x = plotX(xs, plot, t);
+            if (x > plot.x) g2.drawLine(x, plot.y, x, plot.y + plot.height);
+        }
+        g2.setColor(theme().getBorderBase());
+        g2.drawLine(plot.x, plot.y, plot.x, plot.y + plot.height); // 左轴线
+        g2.setColor(axisTextColor(theme()));
+        double step = ticks.length > 1 ? ticks[1] - ticks[0] : 1d;
+        for (double t : ticks) {
+            String label = LinearScale.formatTick(t, step);
+            int lw = fm.stringWidth(label);
+            g2.drawString(label, plotX(xs, plot, t) - lw / 2f,
+                    plot.y + plot.height + gap + fm.getAscent());
+        }
+    }
+
+    private int plotX(LinearScale xs, Rectangle plot, double v) {
+        return (int) Math.round(plot.x + xs.normalize(v) * plot.width);
+    }
+
+    /** 轴名（X 底部居中；Y 左侧旋转 90°）。 */
+    private void paintAxisLabels(Graphics2D g2, Rectangle plot, FontMetrics fm) {
+        g2.setColor(axisTextColor(theme()));
+        int gap = theme().getSpaceXs();
+        if (xLabel != null) {
+            int y = plot.y + plot.height + gap + fm.getHeight() + gap + fm.getAscent();
+            g2.drawString(xLabel, plot.x + (plot.width - fm.stringWidth(xLabel)) / 2f, y);
+        }
+        if (yLabel != null) {
+            Graphics2D g3 = (Graphics2D) g2.create();
+            try {
+                int x = plot.x - gap - fm.getHeight() + fm.getAscent(); // 旋转后基线
+                g3.translate(x, plot.y + plot.height / 2f);
+                g3.rotate(-Math.PI / 2);
+                g3.drawString(yLabel, -fm.stringWidth(yLabel) / 2f, 0f);
+            } finally {
+                g3.dispose();
+            }
+        }
+    }
+
+    /** withAlpha 私有副本（基类同名方法为 private 不可见，V1 同款处理）。 */
+    private Color withAlpha(Color c, float a) {
+        float clamped = Math.max(0f, Math.min(1f, a));
+        return new Color(c.getRed(), c.getGreen(), c.getBlue(), Math.round(clamped * 255f));
+    }
+
+    @Override
+    protected List<LegendItem> legendItems() {
+        List<LegendItem> items = new ArrayList<LegendItem>();
+        if (xyData == null) return items;
+        List<XYSeries> list = xyData.getXYSeries();
+        for (int i = 0; i < list.size(); i++) {
+            final XYSeries s = list.get(i);
+            items.add(new LegendItem(s.getName(), effectiveColorXY(s, i), s.isVisible(),
+                    new Runnable() { public void run() { toggleXY(s); } }));
+        }
+        return items;
+    }
+
+    /** 系列生效色：显式覆盖色 > 色板按绝对系列序号。 */
+    private Color effectiveColorXY(XYSeries s, int absoluteIdx) {
+        return s.getOverrideColor() != null ? s.getOverrideColor()
+                : palette().seriesColor(absoluteIdx);
+    }
+
+    /** 图例点击切换显隐（保留至少一个可见系列；名称匹配 startLegendFade）。 */
+    private void toggleXY(XYSeries s) {
+        boolean target = !s.isVisible();
+        if (!target) {
+            int vis = 0;
+            for (XYSeries o : xyData.getXYSeries()) if (o.isVisible()) vis++;
+            if (vis <= 1) return; // 至少保留一个可见系列
+        }
+        startLegendFade(s.getName(), !target);
+        s.setVisible(target);
+        repaint();
+    }
+
+    // ==================== 值域（自检共用） ====================
+
+    /**
+     * 指定轴值域：可见点 min/max ±8% padding；极值相等时对称外扩（±|v|×0.1+1，
+     * 同 AstLineChart 先例）。isX=true 取 p[0]，否则 p[1]。
+     * 非有限值（NaN/±∞）当无数据跳过：∞/NaN 入 niceTicks 产生 NaN 档（T3 同源裁定）。
+     */
+    double[] domainForTest(boolean isX) {
+        double dmin = Double.MAX_VALUE, dmax = -Double.MAX_VALUE;
+        if (xyData != null) {
+            for (XYSeries s : xyData.getXYSeries()) {
+                if (!s.isVisible()) continue;
+                for (double[] p : s.getPoints()) {
+                    if (p.length < 2) continue;
+                    double v = isX ? p[0] : p[1];
+                    if (Double.isNaN(v) || Double.isInfinite(v)) continue;
+                    dmin = Math.min(dmin, v);
+                    dmax = Math.max(dmax, v);
+                }
+            }
+        }
+        if (dmin > dmax) return new double[]{0d, 1d};
+        if (dmax - dmin < 1e-12) {
+            dmin -= Math.abs(dmin) * 0.1d + 1d;
+            dmax += Math.abs(dmax) * 0.1d + 1d;
+        }
+        double pad = (dmax - dmin) * DOMAIN_PAD;
+        return new double[]{dmin - pad, dmax + pad};
+    }
+
+    /** paint 后查询 X 轴值域（自检用）。 */
+    double[] xDomainForTest() { return domainForTest(true); }
+
+    /** paint 后查询 Y 轴值域（自检用）。 */
+    double[] yDomainForTest() { return domainForTest(false); }
+
+    // ==================== 自检 ====================
+
+    @Override
+    protected void selfCheck() {
+        super.selfCheck();
+        // 构造在禁用动画后（A_ENTER 竞态教训：禁用下 go() 同步落 to=1，确定性）
+        boolean prev = org.swelement.core.Animator.isAnimationsEnabled();
+        try {
+            org.swelement.core.Animator.setAnimationsEnabled(false);
+            XYChartData data = sample(); // 两系列：A(3点 {x,y}) B(2点 {x,y,size})
+            AstScatterChart sc = new AstScatterChart(data);
+            sc.setSize(480, 320);
+            render(sc);
+
+            // ① 点位像素：系列 A 第 0 点 (10, 20) 应落在其归一化坐标附近
+            Rectangle plot = sc.lastPlotRect();
+            double[] xd = sc.xDomainForTest(), yd = sc.yDomainForTest();
+            double nx = (10d - xd[0]) / (xd[1] - xd[0]);
+            double ny = (20d - yd[0]) / (yd[1] - yd[0]);
+            int px = (int) (plot.x + nx * plot.width);
+            int py = (int) (plot.y + (1 - ny) * plot.height);
+            assert hasColorNear(img(), px, py, colorOf(sc, 0), 6) : "数据点 (10,20) 附近应有系列 A 色";
+
+            // ② 气泡：开气泡后 size 大的点着色像素更多
+            int plainCount = countColor(render(sc), colorOf(sc, 1));
+            sc.setBubbleEnabled(true);
+            int bubbleCount = countColor(render(sc), colorOf(sc, 1));
+            assert bubbleCount > plainCount : "气泡模式 B 系列着色应更多, plain=" + plainCount + " bubble=" + bubbleCount;
+            sc.setBubbleEnabled(false);
+
+            // ③ 轴名：设置后 axisInsets 相应增长（左/下各 + 行高 + 间距），渲染不抛异常
+            java.awt.Graphics2D tmpG = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB).createGraphics();
+            FontMetrics fmC = tmpG.getFontMetrics(theme().getFontCaption());
+            tmpG.dispose();
+            Point ins0 = sc.axisInsets(fmC);
+            sc.setAxisLabels("月份", "销量");
+            Point ins1 = sc.axisInsets(fmC);
+            assert ins1.x == ins0.x + fmC.getHeight() + theme().getSpaceXs() : "y 轴名应增加左 inset";
+            assert ins1.y == ins0.y + fmC.getHeight() + theme().getSpaceXs() : "x 轴名应增加下 inset";
+            render(sc); // 带轴名绘制路径不抛异常
+            sc.setAxisLabels(null, null);
+
+            // ④ 图例隐藏 B 后其点消失
+            int beforeB = countColor(render(sc), colorOf(sc, 1));
+            data.getXYSeries().get(1).setVisible(false);
+            int afterB = countColor(render(sc), colorOf(sc, 1));
+            assert beforeB > 0 && afterB == 0 : "隐藏 B 后其点应消失";
+            data.getXYSeries().get(1).setVisible(true);
+
+            // ④b 图例 onToggle（toggleXY 路径）：可隐藏/恢复，且唯一可见系列不可被隐藏
+            sc.legendItems().get(1).onToggle.run(); // 隐藏 B
+            assert !data.getXYSeries().get(1).isVisible() : "图例 onToggle 应隐藏 B";
+            sc.legendItems().get(0).onToggle.run(); // A 为唯一可见 → 应被忽略
+            assert data.getXYSeries().get(0).isVisible() : "唯一可见系列不可被隐藏";
+            sc.legendItems().get(1).onToggle.run(); // 恢复 B
+            assert data.getXYSeries().get(1).isVisible() : "再次 onToggle 应恢复 B";
+
+            // ⑤ hover 命中：最近点 tooltip 行含 x/y，series 为绝对索引
+            render(sc);
+            plot = sc.lastPlotRect();
+            // 用系列 A 第 1 点 (25, 40) 的屏幕坐标模拟命中
+            double nx2 = (25d - xd[0]) / (xd[1] - xd[0]);
+            double ny2 = (40d - yd[0]) / (yd[1] - yd[0]);
+            HoverInfo hit = sc.locateHoverForTest(
+                    (int) (plot.x + nx2 * plot.width), (int) (plot.y + (1 - ny2) * plot.height));
+            assert hit != null : "(25,40) 附近应命中数据点";
+            assert hit.series == 0 : "命中应属系列 A（绝对索引 0）";
+            boolean hasX = false, hasY = false;
+            for (TipRow row : hit.tipRows) {
+                if (row.name.equals("x")) hasX = true;
+                if (row.name.equals("y")) hasY = true;
+            }
+            assert hasX && hasY : "tooltip 应含 x/y 行";
+
+            // ⑥ 空数据 / 单点域安全
+            render(new AstScatterChart());
+            XYChartData single = new XYChartData();
+            single.addXYSeries(new XYSeries("S", new double[]{7, 7}));
+            AstScatterChart s1 = new AstScatterChart(single);
+            s1.setSize(480, 320);
+            render(s1); // 极值相等对称外扩，不抛异常
+
+            // ⑥b 非有限值（NaN/±∞）点：跳过绘制与命中，不抛异常（T3 dimMaxima 同源裁定）
+            XYChartData inf = new XYChartData();
+            inf.addXYSeries(new XYSeries("INF",
+                    new double[]{Double.NaN, 20}, new double[]{30, Double.POSITIVE_INFINITY}));
+            AstScatterChart infChart = new AstScatterChart(inf);
+            infChart.setSize(480, 320);
+            render(infChart); // 绘制路径不抛异常（formatTick 拒绝非有限值）
+            Rectangle infPlot = infChart.lastPlotRect();
+            assert infChart.locateHoverForTest(infPlot.x + infPlot.width / 2,
+                    infPlot.y + infPlot.height / 2) == null : "非有限值点不应命中";
+
+            // ⑦ 轴刻度/轴名文字对比度（当前主题；基类 ⑦ 已测四主题矩阵）
+            assertContrast(axisTextColor(theme()), theme().getFillBlank(),
+                    "scatter 轴刻度/轴名文字", 4.5f);
+        } finally {
+            org.swelement.core.Animator.setAnimationsEnabled(prev);
+        }
+        System.out.println("AstScatterChart self-check OK");
+    }
+
+    private XYChartData sample() {
+        XYChartData d = new XYChartData();
+        d.addXYSeries(new XYSeries("A", new double[]{10, 20}, new double[]{25, 40}, new double[]{40, 15}));
+        d.addXYSeries(new XYSeries("B", new double[]{15, 30, 5}, new double[]{35, 10, 2}));
+        return d;
+    }
+
+    private Color colorOf(AstScatterChart sc, int seriesIdx) {
+        XYSeries s = sc.getXYData().getXYSeries().get(seriesIdx);
+        return s.getOverrideColor() != null ? s.getOverrideColor()
+                : sc.palette().seriesColor(seriesIdx);
+    }
+
+    private BufferedImage lastImg;
+
+    private BufferedImage img() {
+        if (lastImg == null) throw new AssertionError("先调用 render() 生成 lastImg");
+        return lastImg;
+    }
+
+    private BufferedImage render(AstScatterChart c) {
+        BufferedImage bi = new BufferedImage(Math.max(1, c.getWidth()),
+                Math.max(1, c.getHeight()), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = bi.createGraphics();
+        try { c.paint(g); } finally { g.dispose(); }
+        lastImg = bi;
+        return bi;
+    }
+
+    private boolean hasColorNear(BufferedImage img, int x, int y, Color c, int radius) {
+        for (int dy = -radius; dy <= radius; dy++)
+            for (int dx = -radius; dx <= radius; dx++)
+                if (colorNear(img, x + dx, y + dy, c, 40)) return true;
+        return false;
+    }
+
+    private boolean colorNear(BufferedImage img, int x, int y, Color c, int tol) {
+        if (x < 0 || y < 0 || x >= img.getWidth() || y >= img.getHeight()) return false;
+        int px = img.getRGB(x, y);
+        if (((px >>> 24) & 0xFF) < 200) return false;
+        int r = (px >> 16) & 0xFF, g = (px >> 8) & 0xFF, b = px & 0xFF;
+        return Math.abs(r - c.getRed()) <= tol && Math.abs(g - c.getGreen()) <= tol
+                && Math.abs(b - c.getBlue()) <= tol;
+    }
+
+    private int countColor(BufferedImage img, Color c) {
+        int n = 0;
+        for (int y = 0; y < img.getHeight(); y++)
+            for (int x = 0; x < img.getWidth(); x++)
+                if (colorNear(img, x, y, c, 30)) n++;
+        return n;
+    }
+
+    public static void main(String[] args) { new AstScatterChart().selfCheck(); }
+}
