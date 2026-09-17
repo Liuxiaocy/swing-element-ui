@@ -469,9 +469,10 @@ class AstTableCore extends JComponent {
      *
      * @param title    列标题（AstTableColumn.title）
      * @param renderer 自定义 renderer；null 恢复默认
-     * @throws IllegalArgumentException 如果 title 未命中任何叶子列
+     * @throws IllegalArgumentException 如果 title 为 null 或未命中任何叶子列
      */
     void setColumnRenderer(String title, javax.swing.table.TableCellRenderer renderer) {
+        if (title == null) throw new IllegalArgumentException("title cannot be null");
         java.util.Enumeration<TableColumn> cols = table.getColumnModel().getColumns();
         while (cols.hasMoreElements()) {
             TableColumn c = cols.nextElement();

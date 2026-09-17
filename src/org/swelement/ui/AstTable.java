@@ -628,7 +628,7 @@ public class AstTable extends AstContainerComponent {
      *
      * @param title    列标题（AstTableColumn.title）
      * @param renderer 自定义 renderer；null 恢复默认
-     * @throws IllegalArgumentException 如果 title 未命中任何叶子列
+     * @throws IllegalArgumentException 如果 title 为 null 或未命中任何叶子列
      */
     public void setColumnRenderer(String title, javax.swing.table.TableCellRenderer renderer) {
         core.setColumnRenderer(title, renderer);
@@ -1812,6 +1812,9 @@ public class AstTable extends AstContainerComponent {
             boolean threw6 = false;
             try { t.setColumnRenderer("不存在的列", sparkRenderer); } catch (IllegalArgumentException e) { threw6 = true; }
             assert threw6 : "未知列 title 应抛 IllegalArgumentException";
+            threw6 = false;
+            try { t.setColumnRenderer(null, sparkRenderer); } catch (IllegalArgumentException e) { threw6 = true; }
+            assert threw6 : "null title 应抛 IllegalArgumentException（文档契约）";
         }
 
         // ---- 四主题矩阵：主题同步（viewport 底色不滞留旧色）+ 离屏绘制（内核内含对比度断言）----
