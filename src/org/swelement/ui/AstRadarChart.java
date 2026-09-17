@@ -1,0 +1,350 @@
+package org.swelement.ui;
+
+import org.swelement.chart.ChartData;
+import org.swelement.chart.LinearScale;
+import org.swelement.chart.PolarCoord;
+import org.swelement.chart.Series;
+
+import javax.swing.*;
+import java.awt.*;
+import java.awt.geom.Path2D;
+import java.awt.image.BufferedImage;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 雷达图（V2 spec §5）：N 维等角（N≥3），数据=ChartData（类目=维度名、系列=对象）。
+ * 同心多边形网格 + 轴线 + 维度标签 + 系列多边形（alpha 0.15 填充 + 2px 描边）；
+ * 入场半径生长（enter）、数据过渡（tween）、图例显隐、hover 维度 tooltip 全走基类通道。
+ * 每维值域默认取可见系列该维最大值向上 nice，setMax 可全局锁定。
+ */
+public class AstRadarChart extends AstChart {
+
+    /** 网格环数（含最外环）。 */
+    private static final int GRID_RINGS = 4;
+    /** 多边形填充 alpha。 */
+    private static final float POLY_ALPHA = 0.15f;
+    /** hover 点标记半径（px）。 */
+    private static final int MARK_R = 4;
+    /** 多边形描边宽（px，主题不管的图形量）。 */
+    private static final float STROKE_W = 2f;
+
+    private Double maxOverride;
+
+    public AstRadarChart() { }
+
+    public AstRadarChart(ChartData d) { setChartData(d); }
+
+    /** 全局锁定各维最大值（>0 且有限）。 */
+    public void setMax(double max) {
+        if (max <= 0 || Double.isNaN(max) || Double.isInfinite(max)) {
+            throw new IllegalArgumentException("max must be > 0 and finite: " + max);
+        }
+        maxOverride = max;
+        repaint();
+    }
+
+    public void clearMax() {
+        maxOverride = null;
+        repaint();
+    }
+
+    // ==================== 绘制 ====================
+
+    @Override
+    protected Point axisInsets(FontMetrics capFm) {
+        return new Point(0, 0); // 标签画在绘图区内（R 已为标签留 margin）
+    }
+
+    @Override
+    protected void paintPlot(Graphics2D g2, Rectangle plot, float enterP, float tweenP) {
+        ChartData d = getChartData();
+        if (d == null || d.getCategoryCount() < 3) {
+            // 雷达至少 3 维才能成多边形
+            g2.setColor(axisTextColor(theme()));
+            g2.setFont(theme().getFontCaption());
+            FontMetrics fm = g2.getFontMetrics();
+            String msg = d != null && d.getCategoryCount() > 0 ? "雷达图至少需要 3 个维度" : "暂无数据";
+            g2.drawString(msg, plot.x + (plot.width - fm.stringWidth(msg)) / 2f,
+                    plot.y + plot.height / 2f + fm.getAscent() / 2f);
+            return;
+        }
+        List<double[]> ps = paintSeries();
+        List<Series> series = visibleSeries();
+        if (ps.isEmpty()) return;
+        int n = d.getCategoryCount();
+        PolarCoord polar = new PolarCoord(n);
+        FontMetrics capFm = g2.getFontMetrics(theme().getFontCaption());
+        int cx = plot.x + plot.width / 2, cy = plot.y + plot.height / 2;
+        int r = radarRadius(plot, capFm);
+        double[] maxima = dimMaxima(ps, n);
+        float enter = Math.max(0f, Math.min(1f, enterP));
+
+        // 同心多边形网格（GRID_RINGS 环）
+        g2.setColor(theme().getBorderLighter());
+        g2.setStroke(new BasicStroke(1f));
+        for (int ring = 1; ring <= GRID_RINGS; ring++) {
+            Path2D poly = new Path2D.Float();
+            for (int i = 0; i < n; i++) {
+                double[] xy = PolarCoord.toCartesian(cx, cy, r * ring / (double) GRID_RINGS, polar.axisAngle(i));
+                if (i == 0) poly.moveTo(xy[0], xy[1]); else poly.lineTo(xy[0], xy[1]);
+            }
+            poly.closePath();
+            g2.draw(poly);
+        }
+        // 轴线 + 维度标签
+        for (int i = 0; i < n; i++) {
+            double ang = polar.axisAngle(i);
+            double[] tip = PolarCoord.toCartesian(cx, cy, r, ang);
+            g2.setColor(theme().getBorderLighter());
+            g2.drawLine(cx, cy, (int) Math.round(tip[0]), (int) Math.round(tip[1]));
+            double[] lp = PolarCoord.toCartesian(cx, cy, r + theme().getSpaceXs(), ang);
+            String label = i < d.getCategories().size() ? d.getCategories().get(i) : ("维度 " + i);
+            g2.setColor(axisTextColor(theme()));
+            g2.drawString(label, (float) (lp[0] - capFm.stringWidth(label) / 2.0),
+                    (float) (lp[1] + capFm.getAscent() / 2.0));
+        }
+        // 环档数值沿第一轴（12 点钟）向上标注
+        g2.setColor(axisTextColor(theme()));
+        double step0 = maxima[0] / GRID_RINGS;
+        for (int ring = 1; ring <= GRID_RINGS; ring++) {
+            double v = maxima[0] * ring / (double) GRID_RINGS;
+            double[] lp = PolarCoord.toCartesian(cx, cy, r * ring / (double) GRID_RINGS, 0d);
+            g2.drawString(LinearScale.formatTick(v, step0), (float) lp[0] + 2, (float) lp[1] - 2);
+        }
+        // 系列多边形
+        for (int si = 0; si < ps.size(); si++) {
+            Series s = series.get(si);
+            Color color = s.getOverrideColor() != null ? s.getOverrideColor()
+                    : palette().seriesColor(getChartData().getSeries().indexOf(s));
+            Path2D poly = new Path2D.Float();
+            for (int i = 0; i < n; i++) {
+                double v = i < ps.get(si).length ? ps.get(si)[i] : 0d;
+                if (Double.isNaN(v)) v = 0d;
+                double frac = Math.max(0d, Math.min(1d, maxima[i] <= 0 ? 0 : v / maxima[i])) * enter;
+                double[] xy = PolarCoord.toCartesian(cx, cy, r * frac, polar.axisAngle(i));
+                if (i == 0) poly.moveTo(xy[0], xy[1]); else poly.lineTo(xy[0], xy[1]);
+            }
+            poly.closePath();
+            g2.setColor(withAlpha(color, POLY_ALPHA));
+            g2.fill(poly);
+            g2.setColor(color);
+            g2.setStroke(new BasicStroke(STROKE_W, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g2.draw(poly);
+            // hover 维度点标记（blank 底 + 系列色内核）
+            if (hoverCategory >= 0 && hoverCategory < n) {
+                double v = hoverCategory < ps.get(si).length ? ps.get(si)[hoverCategory] : 0d;
+                if (Double.isNaN(v)) v = 0d;
+                double frac = Math.max(0d, Math.min(1d, maxima[hoverCategory] <= 0 ? 0 : v / maxima[hoverCategory])) * enter;
+                double[] pt = PolarCoord.toCartesian(cx, cy, r * frac, polar.axisAngle(hoverCategory));
+                g2.setColor(theme().getFillBlank());
+                g2.fillOval((int) pt[0] - MARK_R, (int) pt[1] - MARK_R, MARK_R * 2, MARK_R * 2);
+                g2.setColor(color);
+                g2.fillOval((int) pt[0] - MARK_R + 1, (int) pt[1] - MARK_R + 1, MARK_R * 2 - 2, MARK_R * 2 - 2);
+            }
+        }
+    }
+
+    @Override
+    protected HoverInfo locateHover(int px, int py) {
+        ChartData d = getChartData();
+        if (d == null || d.getCategoryCount() < 3) return null;
+        Rectangle plot = lastPlotRect();
+        if (plot == null) return null;
+        FontMetrics capFm = getFontMetrics(theme().getFontCaption());
+        int cx = plot.x + plot.width / 2, cy = plot.y + plot.height / 2;
+        int r = radarRadius(plot, capFm);
+        int dx = px - cx, dy = py - cy;
+        double dist = Math.sqrt(dx * dx + (double) dy * dy);
+        if (dist > r + capFm.getHeight()) return null; // 圆外（含标签带）不命中
+        double deg = Math.toDegrees(Math.atan2(dx, -dy));
+        if (deg < 0) deg += 360d;
+        PolarCoord polar = new PolarCoord(d.getCategoryCount());
+        int cat = 0;
+        double best = Double.MAX_VALUE;
+        for (int i = 0; i < d.getCategoryCount(); i++) {
+            double diff = Math.abs(deg - polar.axisAngle(i));
+            diff = Math.min(diff, 360d - diff);
+            if (diff < best) { best = diff; cat = i; }
+        }
+        List<double[]> ps = paintSeries();
+        List<Series> series = visibleSeries();
+        if (ps.isEmpty()) return null;
+        double[] maxima = dimMaxima(ps, d.getCategoryCount());
+        List<TipRow> rows = new ArrayList<TipRow>();
+        for (int si = 0; si < ps.size(); si++) {
+            double v = cat < ps.get(si).length ? ps.get(si)[cat] : 0d;
+            rows.add(new TipRow(effectiveColor(series.get(si)), series.get(si).getName(),
+                    LinearScale.formatTick(v, 0.001d)));
+        }
+        return new HoverInfo(cat, -1,
+                cat < d.getCategories().size() ? d.getCategories().get(cat) : "", rows);
+    }
+
+    // 自检辅助（转调）
+    int radarRadiusForTest(Rectangle plot, FontMetrics capFm) { return radarRadius(plot, capFm); }
+    Color axisTextColorForTest() { return axisTextColor(theme()); }
+
+    /** 私有副本（基类 withAlpha 为 private）。 */
+    private Color withAlpha(Color c, float a) {
+        float clamped = Math.max(0f, Math.min(1f, a));
+        return new Color(c.getRed(), c.getGreen(), c.getBlue(), Math.round(clamped * 255f));
+    }
+
+    // ==================== 几何（paint/locate 共用） ====================
+
+    /** 雷达半径：绘图区内切圆半径 − 标签 margin。 */
+    private int radarRadius(Rectangle plot, FontMetrics capFm) {
+        return Math.max(20, Math.min(plot.width, plot.height) / 2 - capFm.getHeight() - theme().getSpaceXs());
+    }
+
+    /** 各维值域上界：maxOverride 优先，否则可见数据该维最大值向上 nice（无数据为 1）。 */
+    private double[] dimMaxima(List<double[]> ps, int n) {
+        double[] maxima = new double[n];
+        for (int i = 0; i < n; i++) {
+            if (maxOverride != null) { maxima[i] = maxOverride; continue; }
+            double m = 0d;
+            for (double[] arr : ps) {
+                double v = i < arr.length ? arr[i] : Double.NaN;
+                if (!Double.isNaN(v)) m = Math.max(m, v);
+            }
+            maxima[i] = niceCeil(m);
+        }
+        return maxima;
+    }
+
+    /** 值向上取 nice 刻度末档（无正值为 1）。 */
+    private double niceCeil(double v) {
+        if (v <= 0) return 1d;
+        double[] ticks = LinearScale.niceTicks(0, v, GRID_RINGS);
+        return ticks[ticks.length - 1];
+    }
+
+    /** paint 后查询第 dim 维值域上界（自检用）。 */
+    double axisMaxForTest(int dim) {
+        ChartData d = getChartData();
+        List<double[]> ps = paintSeries();
+        return dimMaxima(ps, d == null ? 0 : d.getCategoryCount())[dim];
+    }
+
+    // ==================== 自检 ====================
+
+    @Override
+    protected void selfCheck() {
+        super.selfCheck();
+
+        // 构造须在禁用动画后（V1 教训：A_ENTER 竞态使 enter≈0 裁掉绘制）
+        boolean prev = org.swelement.core.Animator.isAnimationsEnabled();
+        try {
+            org.swelement.core.Animator.setAnimationsEnabled(false);
+            ChartData data = sample(); // 4 维（产品/价格/服务/速度），系列 A/B
+            AstRadarChart radar = new AstRadarChart(data);
+            radar.setSize(480, 400);
+
+            // ① 第一维顶点：A 第 0 维值 = 该维最大，顶点在 12 点钟方向 frac·R 处——
+            // 值域上界向上 nice（axisMaxForTest(0)=500>420），frac = 值/上界 ≤ 1、不必恰为 R。
+            // 2px 描边半宽 1 + 顶点圆角连接：round(frac·R) 行像素必被 100% 覆盖 → 应为 A 纯色
+            //（顶点角错位一轴时该处只剩 alpha≈0.15 填充，alpha 门拒之 → 本断言即反向验证探针）
+            BufferedImage img = render(radar);
+            Rectangle plot = radar.lastPlotRect();
+            int cx = plot.x + plot.width / 2, cy = plot.y + plot.height / 2;
+            FontMetrics capFm = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB)
+                    .createGraphics().getFontMetrics(theme().getFontCaption());
+            int r = radar.radarRadiusForTest(plot, capFm);
+            double a0 = data.getSeries().get(0).getValues().get(0); // 禁动画时快照=目标值
+            int vy = cy - (int) Math.round(r * a0 / radar.axisMaxForTest(0));
+            assert colorNear(img, cx, vy, colorOf(radar, 0), 40)
+                    : "第一维顶点附近应有系列 A 描边色";
+
+            // ② 网格最外环与轴线有像素（borderLighter/borderBase 灰系，取样圆周 0° 点）
+            assert !transparentAt(img, cx, cy - r) || colorNear(img, cx, cy - r, theme().getBorderLighter(), 40)
+                    || colorNear(img, cx, cy - r, theme().getBorderBase(), 40)
+                    : "最外环顶点应有网格或描边像素";
+
+            // ③ hover 标记：hoverCategory=0 → A 顶点处标记（blank 底 + 系列色内核）
+            radar.hoverCategory = 0;
+            img = render(radar);
+            assert colorNear(img, cx, vy, colorOf(radar, 0), 40) : "hover 维度顶点应有标记";
+            radar.hoverCategory = -1;
+
+            // ④ 图例隐藏系列 B 后其描边消失
+            int before = countColor(render(radar), colorOf(radar, 1));
+            data.getSeries().get(1).setVisible(false);
+            int after = countColor(render(radar), colorOf(radar, 1));
+            assert before > 0 && after == 0 : "隐藏系列 B 后其描边应消失, before=" + before + " after=" + after;
+            data.getSeries().get(1).setVisible(true);
+
+            // ⑤ 维度 <3 → 「暂无数据」提示（axisTextColor 实际绘制色像素）
+            ChartData two = new ChartData(java.util.Arrays.asList("甲", "乙"));
+            two.addSeries(new Series("S", 1d, 2d));
+            AstRadarChart small = new AstRadarChart(two);
+            small.setSize(480, 400);
+            img = render(small);
+            assert countColor(img, radar.axisTextColorForTest()) > 0 : "维度不足应绘制提示文字";
+
+            // ⑥ setMax：非法抛异常 + 生效（axisMaxForTest 锁定值）
+            boolean threw = false;
+            try { radar.setMax(0); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "setMax(0) 应抛异常";
+            threw = false;
+            try { radar.setMax(-5); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "setMax(-5) 应抛异常";
+            radar.setMax(500);
+            render(radar);
+            assert radar.axisMaxForTest(0) == 500d : "setMax 应锁定值域上界, got " + radar.axisMaxForTest(0);
+            radar.clearMax();
+
+            // ⑦ 维度标签/提示文字对比度（当前主题；基类 ⑦ 已测四主题矩阵）
+            assertContrast(radar.axisTextColorForTest(), theme().getFillBlank(), "radar 维度标签", 4.5f);
+        } finally {
+            org.swelement.core.Animator.setAnimationsEnabled(prev);
+        }
+
+        System.out.println("AstRadarChart self-check OK");
+    }
+
+    private ChartData sample() {
+        ChartData d = new ChartData(java.util.Arrays.asList("产品", "价格", "服务", "速度"));
+        d.addSeries(new Series("A", 420d, 300d, 380d, 350d));
+        d.addSeries(new Series("B", 350d, 380d, 300d, 400d));
+        return d;
+    }
+
+    private Color colorOf(AstRadarChart radar, int seriesIdx) {
+        Series s = radar.getChartData().getSeries().get(seriesIdx);
+        return s.getOverrideColor() != null ? s.getOverrideColor()
+                : radar.palette().seriesColor(seriesIdx);
+    }
+
+    private static BufferedImage render(AstRadarChart c) {
+        BufferedImage bi = new BufferedImage(Math.max(1, c.getWidth()),
+                Math.max(1, c.getHeight()), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = bi.createGraphics();
+        try { c.paint(g); } finally { g.dispose(); }
+        return bi;
+    }
+
+    private boolean transparentAt(BufferedImage img, int x, int y) {
+        if (x < 0 || y < 0 || x >= img.getWidth() || y >= img.getHeight()) return true;
+        return ((img.getRGB(x, y) >>> 24) & 0xFF) < 200;
+    }
+
+    private boolean colorNear(BufferedImage img, int x, int y, Color c, int tol) {
+        if (x < 0 || y < 0 || x >= img.getWidth() || y >= img.getHeight()) return false;
+        int px = img.getRGB(x, y);
+        if (((px >>> 24) & 0xFF) < 200) return false;
+        int rr = (px >> 16) & 0xFF, gg = (px >> 8) & 0xFF, bb = px & 0xFF;
+        return Math.abs(rr - c.getRed()) <= tol && Math.abs(gg - c.getGreen()) <= tol
+                && Math.abs(bb - c.getBlue()) <= tol;
+    }
+
+    private int countColor(BufferedImage img, Color c) {
+        int n = 0;
+        for (int y = 0; y < img.getHeight(); y++)
+            for (int x = 0; x < img.getWidth(); x++)
+                if (colorNear(img, x, y, c, 30)) n++;
+        return n;
+    }
+
+    public static void main(String[] args) { new AstRadarChart().selfCheck(); }
+}
