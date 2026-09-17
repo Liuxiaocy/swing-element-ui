@@ -1,0 +1,308 @@
+package org.swelement.ui;
+
+import org.swelement.chart.LinearScale;
+import org.swelement.chart.PolarCoord;
+import org.swelement.core.Easing;
+import org.swelement.framework.AstDisplayComponent;
+
+import javax.swing.*;
+import java.awt.*;
+import java.awt.geom.Arc2D;
+import java.awt.image.BufferedImage;
+import java.util.Locale;
+
+/**
+ * 仪表盘（V2 spec §7）：240° 弧形色带（图表角 150°→−90°，即右下 5 点钟 → 左 9 点钟
+ * 经顶部，值增大逆时针扫；留 120° 开口放数值）+ 指针 + 中心当前值大数字 + 弧带刻度。
+ * 默认三段语义色（success/warning/danger，阈值可配），setColor 切单色。
+ * 独立轻量组件（extends AstDisplayComponent）：单值指标无系列/图例/tooltip。
+ * 动画："count" 通道 400ms easeOut 滚动（同 AstStatistic 模式）；全局禁用直接落终值。
+ */
+public class AstGauge extends AstDisplayComponent {
+
+    /** 弧带起始图表角（度，12 点钟=0 顺时针）：150° = 右下 5 点钟方向（min 值端）。 */
+    private static final float START_ANGLE = 150f;
+    /** 弧带总扫角（度）：240°，留 120° 开口（左下象限）放数值与标签。 */
+    private static final float SWEEP_ANGLE = 240f;
+    /** 弧带厚度（px，主题不管的图形量）。 */
+    private static final int STROKE = 12;
+    /** 刻度档数。 */
+    private static final int TICK_COUNT = 5;
+    /** 指针基座半宽（px）。 */
+    private static final int NEEDLE_BASE = 5;
+
+    private double min, max;
+    private double value;
+    private double displayed;
+    /** 本次滚动起点（setValue 时的 displayed），先于 value 赋值。 */
+    private double tweenFromValue;
+    private double warn, danger;
+    private Color singleColor;
+    private String label;
+
+    public AstGauge(double value, double min, double max) {
+        if (min >= max) throw new IllegalArgumentException("min must be < max: " + min + " >= " + max);
+        anim.register("count", 400, Easing::easeOut);
+        this.min = min;
+        this.max = max;
+        this.warn = min + (max - min) * 0.6d;
+        this.danger = min + (max - min) * 0.85d;
+        setValue(value);
+    }
+
+    public void setValue(double v) {
+        tweenFromValue = displayed;
+        value = Math.max(min, Math.min(max, v));
+        anim.go("count", 0f, 1f);
+        updateDisplayed(); // 禁动画时 go 同步落 1，此处立即落终值；开动画时为起点值
+        repaint();
+    }
+
+    private void updateDisplayed() {
+        displayed = tweenFromValue + (value - tweenFromValue) * anim.getProgress("count");
+    }
+
+    public double getValue() { return value; }
+
+    /** 当前显示值（滚动插值后）。 */
+    public double getDisplayed() { return displayed; }
+
+    public double getMin() { return min; }
+
+    public double getMax() { return max; }
+
+    /** 分段阈值：绝对值，按 [min,max] 钳制后须 warn < danger（NaN 钳制不消解，须拒绝）。 */
+    public void setThresholds(double warn, double danger) {
+        double w = Math.max(min, Math.min(max, warn));
+        double d = Math.max(min, Math.min(max, danger));
+        if (Double.isNaN(w) || Double.isNaN(d) || w >= d)
+            throw new IllegalArgumentException("warn must be < danger after clamp: " + w + " >= " + d);
+        this.warn = w;
+        this.danger = d;
+        repaint();
+    }
+
+    /** null = 回三段语义色。 */
+    public void setColor(Color c) {
+        singleColor = c;
+        repaint();
+    }
+
+    public Color getColor() { return singleColor; }
+
+    public void setLabel(String label) {
+        this.label = label;
+        repaint();
+    }
+
+    public String getLabel() { return label; }
+
+    /** 值 → 图表角（度）：min→150°，max→150°−240°=−90°（值增大逆时针经 3 点钟、12 点钟到左 9 点钟）。 */
+    double angleOf(double v) {
+        double frac = (v - min) / (max - min);
+        return START_ANGLE - frac * SWEEP_ANGLE;
+    }
+
+    @Override
+    public Dimension getPreferredSize() { return new Dimension(160, 130); }
+
+    /**
+     * 刻度/标签文字色：spec 指定 textSecondary，但 WCAG AA（≥4.5:1）为最高优先级——
+     * element-light 的 #909399 对 fillBlank 仅 3.08:1，不达标时回退 textRegular（5.90:1）。
+     * AstGauge 非 AstChart 子类，按 {@link AstStatistic#labelTextColor} 先例本地实现同一策略
+     * （与 AstChart#axisTextColor 语义一致）。
+     */
+    private Color labelTextColor() {
+        Color secondary = theme().getTextSecondary();
+        return contrastRatio(secondary, theme().getFillBlank()) >= 4.5f
+                ? secondary : theme().getTextRegular();
+    }
+
+    @Override
+    protected void paintComponent(Graphics g) {
+        super.paintComponent(g);
+        int w = getWidth(), h = getHeight();
+        if (w <= 0 || h <= 0) return;
+        Graphics2D g2 = createGraphics(g);
+        try {
+            updateDisplayed();
+            // 圆心取 h/2、半径由短边（高）推导：色带两端（图表角 150°/−90°）与最外刻度
+            // 恰好落在 160×130 首选尺寸内（h/2+10 布局会把 5 点钟端与 0 刻度推出画布）
+            int cx = w / 2, cy = h / 2;
+            int r = Math.min(w / 2, h / 2) - STROKE / 2 - 4;
+            // 色带：三段或单色。图表角 θ → Arc2D 数学角 = 90 − θ；值增方向为逆时针扫 → extent 取正
+            float bandStart = START_ANGLE;
+            float bandEnd = START_ANGLE - SWEEP_ANGLE; // = −90
+            if (singleColor != null) {
+                paintBand(g2, cx, cy, r, bandStart, bandEnd, singleColor);
+            } else {
+                paintBand(g2, cx, cy, r, angleOf(min), angleOf(warn), theme().getSuccess());
+                paintBand(g2, cx, cy, r, angleOf(warn), angleOf(danger), theme().getWarning());
+                paintBand(g2, cx, cy, r, angleOf(danger), angleOf(max), theme().getDanger());
+            }
+            // 刻度：TICK_COUNT 档数值标签
+            double[] ticks = LinearScale.niceTicks(min, max, TICK_COUNT);
+            g2.setFont(theme().getFontCaption());
+            FontMetrics fm = g2.getFontMetrics();
+            g2.setColor(labelTextColor());
+            double step = ticks.length > 1 ? ticks[1] - ticks[0] : 1d;
+            for (double t : ticks) {
+                double[] lp = PolarCoord.toCartesian(cx, cy, r + STROKE / 2 + gap4(), angleOf(t));
+                String s = LinearScale.formatTick(t, step);
+                g2.drawString(s, (float) (lp[0] - fm.stringWidth(s) / 2.0),
+                        (float) (lp[1] + fm.getAscent() / 2.0));
+            }
+            // 指针：三角（尖端 r−10，基座 ±NEEDLE_BASE 垂直偏移），textSecondary 非文字豁免
+            double theta = Math.toRadians(angleOf(displayed));
+            double dx = Math.sin(theta), dy = -Math.cos(theta);
+            double px = Math.cos(theta), py = Math.sin(theta);
+            int tipR = r - 10;
+            int[] xs = {(int) Math.round(cx + dx * tipR),
+                    (int) Math.round(cx + px * NEEDLE_BASE),
+                    (int) Math.round(cx - px * NEEDLE_BASE)};
+            int[] ys = {(int) Math.round(cy + dy * tipR),
+                    (int) Math.round(cy + py * NEEDLE_BASE),
+                    (int) Math.round(cy - py * NEEDLE_BASE)};
+            g2.setColor(theme().getTextSecondary());
+            g2.fillPolygon(xs, ys, 3);
+            // 中心当前值 + 标签（基线偏移 26：含标签时整组仍落在 130 高度内）
+            String text = formatValue(displayed);
+            g2.setColor(theme().getTextPrimary());
+            g2.setFont(theme().getFontTitle());
+            FontMetrics big = g2.getFontMetrics();
+            g2.drawString(text, cx - big.stringWidth(text) / 2f, cy + 26 + big.getAscent());
+            if (label != null && !label.isEmpty()) {
+                g2.setColor(labelTextColor());
+                g2.setFont(theme().getFontCaption());
+                FontMetrics cap = g2.getFontMetrics();
+                g2.drawString(label, cx - cap.stringWidth(label) / 2f,
+                        cy + 26 + big.getHeight() + 2 + cap.getAscent());
+            }
+        } finally {
+            g2.dispose();
+        }
+    }
+
+    /** 一段弧带（chartStart > chartEnd，逆时针扫——与 angleOf 值增方向一致）。 */
+    private void paintBand(Graphics2D g2, int cx, int cy, int r, double chartStart, double chartEnd, Color color) {
+        float start = (float) (90 - chartStart);
+        float extent = (float) (chartStart - chartEnd);
+        if (extent <= 0f || extent >= 360f) return;
+        g2.setColor(color);
+        g2.setStroke(new BasicStroke(STROKE, BasicStroke.CAP_BUTT, BasicStroke.JOIN_BEVEL));
+        g2.draw(new Arc2D.Float(cx - r, cy - r, r * 2f, r * 2f, start, extent, Arc2D.OPEN));
+    }
+
+    private int gap4() { return theme().getSpaceXs(); } // 刻度与弧带间距（token 引用）
+
+    private String formatValue(double v) {
+        double range = max - min;
+        if (range >= 1000 || (v == Math.floor(v) && !Double.isInfinite(v) && Math.abs(v) < 1e6
+                && (max == Math.floor(max)))) {
+            return String.format(Locale.CHINA, "%.0f", v);
+        }
+        return String.format(Locale.CHINA, "%.1f", v);
+    }
+
+    // ==================== 自检 ====================
+
+    @Override
+    protected void selfCheck() {
+        AstGauge gauge = new AstGauge(30, 0, 100);
+        gauge.setSize(160, 130);
+        assert gauge.getMin() == 0d && gauge.getMax() == 100d : "域读写";
+
+        // ① 角度数学：min→150°、max→−90°、中值→30°
+        assert Math.abs(gauge.angleOf(0) - 150d) < 1e-9 : "min → 150°";
+        assert Math.abs(gauge.angleOf(100) + 90d) < 1e-9 : "max → −90°";
+        assert Math.abs(gauge.angleOf(50) - 30d) < 1e-9 : "中值 → 30°";
+
+        // ② 三段色带：v=30（success 段）在 angleOf(30)=78° 弧带上应为 success 色
+        BufferedImage img = render(gauge);
+        assert colorOnArc(img, gauge, 30d, theme().getSuccess()) : "success 段弧带应为 success 色";
+        assert colorOnArc(img, gauge, 92d, theme().getDanger()) : "danger 段弧带应为 danger 色";
+
+        // ③ 指针：值方向内侧应有 textSecondary 像素
+        assert needlePixelPresent(img, gauge) : "值方向应有指针像素";
+
+        // ④ 单色模式
+        Color orange = Color.ORANGE;
+        gauge.setColor(orange);
+        img = render(gauge);
+        assert colorOnArc(img, gauge, 30d, orange) && colorOnArc(img, gauge, 92d, orange)
+                : "单色模式整条弧带应为该色";
+        gauge.setColor(null);
+
+        // ⑤ 滚动（禁动画直接落终值）+ 越界钳制
+        boolean prev = org.swelement.core.Animator.isAnimationsEnabled();
+        try {
+            org.swelement.core.Animator.setAnimationsEnabled(false);
+            gauge.setValue(999);
+            assert gauge.getValue() == 100d : "越界钳制到 max";
+            assert gauge.getDisplayed() == 100d : "禁动画应立即落终值";
+        } finally {
+            org.swelement.core.Animator.setAnimationsEnabled(prev);
+        }
+
+        // ⑥ 参数校验
+        boolean threw = false;
+        try { new AstGauge(0, 100, 0); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "min>=max 应抛异常";
+        threw = false;
+        try { gauge.setThresholds(90, 20); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "warn>=danger 应抛异常";
+        threw = false;
+        try { gauge.setThresholds(Double.NaN, 90); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "warn NaN 钳制后不应通过校验";
+
+        // ⑦ 数值文字对比度
+        assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "gauge 数值", 4.5f);
+
+        System.out.println("AstGauge self-check OK");
+    }
+
+    /** 弧带上 v 值对应角度处采样，应接近期望色（cy/r 与 paintComponent 同一公式）。 */
+    private boolean colorOnArc(BufferedImage img, AstGauge gauge, double v, Color expect) {
+        int w = gauge.getWidth(), h = gauge.getHeight();
+        int cx = w / 2, cy = h / 2;
+        int r = Math.min(w / 2, h / 2) - STROKE / 2 - 4;
+        double[] xy = PolarCoord.toCartesian(cx, cy, r, gauge.angleOf(v));
+        int x = (int) Math.round(xy[0]), y = (int) Math.round(xy[1]);
+        for (int ddy = -3; ddy <= 3; ddy++)
+            for (int ddx = -3; ddx <= 3; ddx++)
+                if (colorNear(img, x + ddx, y + ddy, expect, 40)) return true;
+        return false;
+    }
+
+    /** 值方向 r/2 处应有 textSecondary 近似色（指针）。 */
+    private boolean needlePixelPresent(BufferedImage img, AstGauge gauge) {
+        int w = gauge.getWidth(), h = gauge.getHeight();
+        int cx = w / 2, cy = h / 2;
+        double[] xy = PolarCoord.toCartesian(cx, cy, 20, gauge.angleOf(gauge.getDisplayed()));
+        int x = (int) Math.round(xy[0]), y = (int) Math.round(xy[1]);
+        Color c = gauge.theme().getTextSecondary();
+        for (int ddy = -4; ddy <= 4; ddy++)
+            for (int ddx = -4; ddx <= 4; ddx++)
+                if (colorNear(img, x + ddx, y + ddy, c, 40)) return true;
+        return false;
+    }
+
+    private boolean colorNear(BufferedImage img, int x, int y, Color c, int tol) {
+        if (x < 0 || y < 0 || x >= img.getWidth() || y >= img.getHeight()) return false;
+        int px = img.getRGB(x, y);
+        if (((px >>> 24) & 0xFF) < 200) return false;
+        int r = (px >> 16) & 0xFF, g = (px >> 8) & 0xFF, b = px & 0xFF;
+        return Math.abs(r - c.getRed()) <= tol && Math.abs(g - c.getGreen()) <= tol
+                && Math.abs(b - c.getBlue()) <= tol;
+    }
+
+    private static BufferedImage render(AstGauge c) {
+        BufferedImage bi = new BufferedImage(Math.max(1, c.getWidth()),
+                Math.max(1, c.getHeight()), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = bi.createGraphics();
+        try { c.paint(g); } finally { g.dispose(); }
+        return bi;
+    }
+
+    public static void main(String[] args) { new AstGauge(50, 0, 100).selfCheck(); }
+}
