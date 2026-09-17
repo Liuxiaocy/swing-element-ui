@@ -619,6 +619,21 @@ public class AstTable extends AstContainerComponent {
         core.setRowExpandRenderer(fn);
     }
     /**
+     * 为指定列注入自定义单元格 renderer（V2 spec §8：AstTable 嵌入 Sparkline 的官方通道）。
+     * <p>title 按 AstTableColumn.title 匹配（JTable 列的 identifier/headerValue——内核列由
+     * 桥模型自动建出，identifier 与 headerValue 均为列标题）。未命中抛
+     * IllegalArgumentException；renderer 传 null 恢复默认 Mac 渲染。
+     * <p>注意：冻结列的冻结侧渲染固定使用内置 renderer（内核冻结带走专用
+     * {@code MacCellRenderer} 重绘），自定义 renderer 生效于滚动主区。
+     *
+     * @param title    列标题（AstTableColumn.title）
+     * @param renderer 自定义 renderer；null 恢复默认
+     * @throws IllegalArgumentException 如果 title 未命中任何叶子列
+     */
+    public void setColumnRenderer(String title, javax.swing.table.TableCellRenderer renderer) {
+        core.setColumnRenderer(title, renderer);
+    }
+    /**
      * 注册表尾合计聚合器（合计行为表格下方独立 JComponent，token 取色）。
      *
      * @param leafCol 叶子列索引
@@ -980,7 +995,8 @@ public class AstTable extends AstContainerComponent {
      * 多级表头（两段式：组行跨子列居中 + 叶子行标题/chevron，高度翻倍、组行点击不排序、
      * 无组单行回归、与多选/展开/排序/筛选兼容，2.0 特性补齐 T2）、
      * 显式 setPreferredSize/setMinimumSize 兼容 + 无显式值时 1.x 自然首选/最小公式、
-     * 四主题同步与离屏绘制（内核绘制内含对比度断言）。
+     * 四主题同步与离屏绘制（内核绘制内含对比度断言）、
+     * setColumnRenderer 注入自定义 renderer（V2 T6：sparkline 列 primary 像素 + 未知列抛 IAE）。
      */
     @Override
     protected void selfCheck() {
@@ -1760,6 +1776,44 @@ public class AstTable extends AstContainerComponent {
         tn.setEmptyComponent(ne);
         paintOffscreen(tn, 300, 240);
 
+        // ---- V2 T6：setColumnRenderer 注入 sparkline renderer ----
+        {
+            AstTable t = buildTableForRendererTest();
+            t.setSize(600, 200);
+            layoutDeep(t);                          // 递归布局：无布局时子组件无界，整表绘制为空
+            javax.swing.table.DefaultTableCellRenderer sparkRenderer =
+                    new javax.swing.table.DefaultTableCellRenderer() {
+                        private final AstSparkline spark = new AstSparkline();
+                        { spark.setOpaque(false); }
+                        @Override
+                        public java.awt.Component getTableCellRendererComponent(javax.swing.JTable table,
+                                Object value, boolean isSelected, boolean hasFocus, int row, int column) {
+                            if (value instanceof double[]) spark.setValues((double[]) value);
+                            return spark;
+                        }
+                    };
+            t.setColumnRenderer("趋势", sparkRenderer);
+            java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(
+                600, 200, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D gg6 = bi.createGraphics();
+            try { t.paint(gg6); } finally { gg6.dispose(); }
+            // sparkline 默认色 = theme primary：全表采样应有 primary 近似像素（趋势列）
+            Color primary = theme().getPrimary();
+            int hits = 0;
+            for (int y = 0; y < bi.getHeight(); y++)
+                for (int x = 0; x < bi.getWidth(); x++) {
+                    int p = bi.getRGB(x, y);
+                    if (((p >>> 24) & 0xFF) < 200) continue;
+                    int r = (p >> 16) & 0xFF, g2 = (p >> 8) & 0xFF, b = p & 0xFF;
+                    if (Math.abs(r - primary.getRed()) <= 40 && Math.abs(g2 - primary.getGreen()) <= 40
+                            && Math.abs(b - primary.getBlue()) <= 40) hits++;
+                }
+            assert hits > 10 : "趋势列应渲染 sparkline（primary 像素）, hits=" + hits;
+            boolean threw6 = false;
+            try { t.setColumnRenderer("不存在的列", sparkRenderer); } catch (IllegalArgumentException e) { threw6 = true; }
+            assert threw6 : "未知列 title 应抛 IllegalArgumentException";
+        }
+
         // ---- 四主题矩阵：主题同步（viewport 底色不滞留旧色）+ 离屏绘制（内核内含对比度断言）----
         String savedTableTheme = theme().getName();
         try {
@@ -1798,6 +1852,20 @@ public class AstTable extends AstContainerComponent {
             new java.awt.image.BufferedImage(Math.max(1, w), Math.max(1, h), java.awt.image.BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = img.createGraphics();
         try { t.paint(g); } finally { g.dispose(); }
+    }
+
+    /** renderer 注入断言用：名称/趋势(double[])/数值 三列表（V2 T6）。 */
+    private AstTable buildTableForRendererTest() {
+        AstTableColumn[] cols = {
+            new AstTableColumn("名称", 120),
+            new AstTableColumn("趋势", 140),
+            new AstTableColumn("数值", 80, AstTable.Align.RIGHT)};
+        AstTable t = new AstTable(cols);
+        java.util.List<Object[]> rows = new java.util.ArrayList<Object[]>();
+        rows.add(new Object[]{"项目一", new double[]{3, 5, 4, 8, 7, 10}, 120});
+        rows.add(new Object[]{"项目二", new double[]{8, 6, 9, 5, 11, 9}, 98});
+        t.setRows(rows);
+        return t;
     }
 
     /** 采样色与期望色的通道差和 ≤ 6 视为一致（内核同口径）。 */

@@ -461,6 +461,30 @@ class AstTableCore extends JComponent {
     Object getValueAt(int bridgeRow, int leafCol) { return cellValueAt(bridgeRow, leafCol); }
 
     /**
+     * 按列标题注入自定义 renderer（title 匹配 identifier 或 headerValue）。
+     * <p>内核列由桥模型自动建出（{@code createDefaultColumnsFromModel}）：
+     * headerValue = {@code AstTableColumn.title}，identifier 未显式设置（取值回落 headerValue），
+     * 两口径均按列标题命中。冻结带的绘制走专用 {@code MacCellRenderer}
+     * （见 {@code paintFrozenBand}），不受本注入影响。
+     *
+     * @param title    列标题（AstTableColumn.title）
+     * @param renderer 自定义 renderer；null 恢复默认
+     * @throws IllegalArgumentException 如果 title 未命中任何叶子列
+     */
+    void setColumnRenderer(String title, javax.swing.table.TableCellRenderer renderer) {
+        java.util.Enumeration<TableColumn> cols = table.getColumnModel().getColumns();
+        while (cols.hasMoreElements()) {
+            TableColumn c = cols.nextElement();
+            if (title.equals(c.getIdentifier()) || title.equals(c.getHeaderValue())) {
+                c.setCellRenderer(renderer);
+                table.repaint();
+                return;
+            }
+        }
+        throw new IllegalArgumentException("no column titled: " + title);
+    }
+
+    /**
      * 设置编辑开关（2.0 默认开启；关闭后双击/F2 不再进入编辑）。
      *
      * @param on true 允许编辑
