@@ -315,12 +315,18 @@ public class AstHeatmap extends AstDisplayComponent {
             // ② 空格不画：靠底色（采样透明即未画）
             assert transparentAt(img, grid.x + cw / 2, grid.y + ch + ch / 2) : "空格不应绘制";
 
-            // ③ 色条存在（右缘竖条有渐变像素）
-            assert countColor(img, blue) > 0 || colorNear(img, hm.lastBar.x + BAR_W / 2,
-                    hm.lastBar.y + 2, blue, 60) : "色条或网格应含蓝端像素";
+            // ③ 色条真实受验：渐变下端 = norm 0 = 蓝端（low），上端 = norm 1 = 红端（high）。
+            // 不再用 countColor 全图扫描——网格 (0,0) 的蓝端像素会掩盖色条未绘制的情况。
+            assert colorNear(img, hm.lastBar.x + BAR_W / 2,
+                    hm.lastBar.y + hm.lastBar.height - 2, blue, 60) : "色条底端应为蓝端色";
+            assert colorNear(img, hm.lastBar.x + BAR_W / 2,
+                    hm.lastBar.y + 2, red, 60) : "色条顶端应为红端色";
 
             // ④ hover：命中 (1,1) → tooltip 显示调用不抛异常 + hover 状态
             // 注意：用上面已按 hm 修正的 cw/ch，勿再走绑定到 this 的 cellWForTest。
+            // 局限：tooltip 的 ScreenLayer 路径无法离屏执行——hm 无 Window 祖先，
+            // showTip 在创建 ScreenLayer 前即早退，本断言只覆盖 hover 状态机；
+            // ScreenLayer 浮层本身的显示效果需人工目检（走 AstChartDemo）。
             hm.onMovedForTest(grid.x + cw + cw / 2,
                     grid.y + ch + ch / 2);
             assert hm.hoverRow == 1 && hm.hoverCol == 1 : "hover 应命中 (1,1)";
@@ -373,14 +379,6 @@ public class AstHeatmap extends AstDisplayComponent {
         int r = (px >> 16) & 0xFF, g = (px >> 8) & 0xFF, b = px & 0xFF;
         return Math.abs(r - c.getRed()) <= tol && Math.abs(g - c.getGreen()) <= tol
                 && Math.abs(b - c.getBlue()) <= tol;
-    }
-
-    private int countColor(BufferedImage img, Color c) {
-        int n = 0;
-        for (int y = 0; y < img.getHeight(); y++)
-            for (int x = 0; x < img.getWidth(); x++)
-                if (colorNear(img, x, y, c, 60)) n++;
-        return n;
     }
 
     public static void main(String[] args) {
