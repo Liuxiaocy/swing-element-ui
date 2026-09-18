@@ -14,6 +14,8 @@ import java.awt.geom.Arc2D;
 import java.awt.geom.Area;
 import java.awt.geom.Ellipse2D;
 import java.awt.image.BufferedImage;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
@@ -34,6 +36,14 @@ public class AstPieChart extends AstChart {
     private static final int RADIUS_INSET = 4;
     /** 扫角小于该值（度）的扇区不绘制（避免 0 扇区描边闪点）。 */
     private static final double MIN_SWEEP = 0.01d;
+    /** 标签启用时饼半径收缩比例（腾出标签带）。 */
+    private static final double LABEL_R_SHRINK = 0.72d;
+    /** 引导线延伸长度（px，labelLineLength 默认值）。 */
+    private static final int LABEL_LINE = 14;
+    /** 引导线长度范围（钳制）。 */
+    private static final int LABEL_LINE_MIN = 6, LABEL_LINE_MAX = 40;
+    /** 薄扇区不画标签的扫角下限（度）。 */
+    private static final double MIN_LABELED_SWEEP = 6d;
 
     /** 环形模式（默认 false）。 */
     private boolean donut;
@@ -41,6 +51,14 @@ public class AstPieChart extends AstChart {
     private float donutRatio = 0.6f;
     /** 类目可见性：未设置位 = 可见（BitSet 默认 false → 未设置即开）。 */
     private final BitSet itemVisible = new BitSet();
+    /** 引导线标签开关（默认 false：关闭时行为与 V1 完全一致）。 */
+    private boolean labelEnabled;
+    /** 引导线延伸长度（px，钳制 [LABEL_LINE_MIN, LABEL_LINE_MAX]）。 */
+    private int labelLineLength = LABEL_LINE;
+    /** 最近一次 paint 的标签命中区（与 {@link #labelIndex} 一一对应）。 */
+    private final List<Rectangle> labelRects = new ArrayList<Rectangle>();
+    /** 标签命中区对应的类目索引。 */
+    private final List<Integer> labelIndex = new ArrayList<Integer>();
 
     public AstPieChart() { }
 
@@ -60,6 +78,130 @@ public class AstPieChart extends AstChart {
     }
 
     public float getDonutRatio() { return donutRatio; }
+
+    @Override
+    protected void initComponent() {
+        super.initComponent();
+        // 标签点击：独立 MouseListener（不干扰基类图例点击/ hover——AWT 多播各自触发，
+        // 基类 onLegendClick 只命中图例矩形，标签在绘图区不会误触）
+        addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                for (int k = 0; k < labelRects.size(); k++) {
+                    if (labelRects.get(k).contains(e.getPoint())) {
+                        toggleItem(labelIndex.get(k));
+                        return;
+                    }
+                }
+            }
+        });
+    }
+
+    // ==================== 引导线标签（V3 T6） ====================
+
+    /** 开关引导线标签：启用后饼半径收缩至原值的 {@link #LABEL_R_SHRINK}，扇区外侧
+     *  绘制引导线 + 「类目名 百分比」标签，点击标签可切换该项显隐（与图例联动）。 */
+    public void setLabelEnabled(boolean b) {
+        labelEnabled = b;
+        labelRects.clear();
+        repaint();
+    }
+
+    public boolean isLabelEnabled() { return labelEnabled; }
+
+    /** 引导线延伸长度（px），越界钳制 [6, 40]。 */
+    public void setLabelLineLength(int len) {
+        labelLineLength = Math.max(LABEL_LINE_MIN, Math.min(LABEL_LINE_MAX, len));
+        repaint();
+    }
+
+    public int getLabelLineLength() { return labelLineLength; }
+
+    /** 绘制与命中共用的有效半径：标签启用时收缩腾出标签带（paint/locate 一致性——
+     *  二者必须同走此方法，否则标签开启后命中错位）；关闭时等于 {@link #radiusOf}。 */
+    private int effectiveRadius(Rectangle plot) {
+        int base = radiusOf(plot);
+        return labelEnabled ? (int) Math.round(base * LABEL_R_SHRINK) : base;
+    }
+
+    /** 引导线标签绘制（扇区循环后调用一次，独立重扫一遍）：total/vals/enter 与主循环
+     *  同参，扫角公式与主循环一致（12 点钟起顺时针、total 同源 visibleTotalForTest），
+     *  保证标签锚点与扇区绘制一致。sweep &lt; 6° 的薄扇区不标。 */
+    private void drawGuideLabels(Graphics2D g2, Rectangle plot, int cx, int cy, int r,
+                                 double total, double[] vals, int n, float enter) {
+        labelRects.clear();
+        labelIndex.clear();
+        g2.setFont(theme().getFontCaption());
+        FontMetrics fm = g2.getFontMetrics();
+        g2.setColor(axisTextColor(theme()));
+        g2.setStroke(new BasicStroke(1f));
+        double start = 90d;
+        // 左右分侧收集：a = {外点x, 外点y, 折点y（compressByY 可调）, 侧向(+1右/-1左)}
+        List<double[]> right = new ArrayList<double[]>(), left = new ArrayList<double[]>();
+        List<Integer> rightIdx = new ArrayList<Integer>(), leftIdx = new ArrayList<Integer>();
+        for (int i = 0; i < n; i++) {
+            double v = vals[i];
+            double sweep = (itemOn(i) && !Double.isNaN(v) && v >= 0 && total > 1e-12)
+                    ? v / total * 360d * enter : 0d;
+            if (sweep < MIN_LABELED_SWEEP) { start -= sweep; continue; }
+            double midDeg = start - sweep / 2d; // 扇区角分线（与主循环同一公式）
+            double rad = Math.toRadians(midDeg);
+            double dx = Math.sin(rad), dy = -Math.cos(rad); // 屏幕系：y 向下取负
+            int ex = (int) Math.round(cx + dx * (r + labelLineLength));
+            int ey = (int) Math.round(cy + dy * (r + labelLineLength));
+            String text = textFor(i, vals, total);
+            boolean isRight = (ex + fm.stringWidth(text) / 2.0) >= cx;
+            double[] a = {ex, ey, ey, isRight ? 1 : -1};
+            (isRight ? right : left).add(a);
+            (isRight ? rightIdx : leftIdx).add(i);
+            start -= sweep;
+        }
+        compressByY(right);
+        compressByY(left);
+        drawSide(g2, right, rightIdx, fm, cx, r, total, true, vals);
+        drawSide(g2, left, leftIdx, fm, cx, r, total, false, vals);
+    }
+
+    /** 同侧标签按外点 y 排序后步进压缩（最小间距 = 行高）。 */
+    private void compressByY(List<double[]> side) {
+        side.sort((a, b) -> Double.compare(a[2], b[2]));
+        for (int i = 1; i < side.size(); i++) {
+            double minY = side.get(i - 1)[2] + fmRowHeight();
+            if (side.get(i)[2] < minY) side.get(i)[2] = minY;
+        }
+    }
+
+    /** 单侧标签绘制：外点 → 水平折点的单斜段引导线 + 文本 + 命中区。
+     *  ECharts labelLine 的「径向段+水平段」两段式在 swing 像素级实现为单斜段
+     *  （外点→折点连线）——观感等价且省一次防重叠联动（V3 计划裁定简化）。 */
+    private void drawSide(Graphics2D g2, List<double[]> side, List<Integer> idx,
+                          FontMetrics fm, int cx, int r, double total, boolean right,
+                          double[] vals) {
+        for (int k = 0; k < side.size(); k++) {
+            double[] a = side.get(k);
+            int ex = (int) Math.round(a[0]), ey = (int) Math.round(a[1]);
+            int ly = (int) Math.round(a[2]);
+            int dir = (int) a[3];
+            int elbowX = cx + dir * (r + labelLineLength);
+            g2.drawLine(ex, ey, elbowX, ly); // 角分线外点 → 水平折点（两段合一的斜引导）
+            String text = textFor(idx.get(k), vals, total);
+            int textX = right ? elbowX + 4 : elbowX - 4 - fm.stringWidth(text);
+            g2.drawString(text, textX, ly + fm.getAscent() / 2f);
+            labelRects.add(new Rectangle(Math.min(textX, elbowX), ly - fm.getAscent() / 2,
+                    Math.abs(textX - elbowX) + fm.stringWidth(text) + 4, fm.getHeight()));
+            labelIndex.add(idx.get(k));
+        }
+    }
+
+    /** 标签文本：类目名 + 占比百分比（占比口径与 tooltip 一致：v/total，负值按 0）。 */
+    private String textFor(int i, double[] vals, double total) {
+        double pct = total > 1e-12 ? (vals[i] < 0 ? 0 : vals[i]) / total * 100d : 0d;
+        return legendName(i) + " " + String.format(java.util.Locale.CHINA, "%.1f%%", pct);
+    }
+
+    private int fmRowHeight() {
+        return getFontMetrics(theme().getFontCaption()).getHeight();
+    }
 
     // ==================== 绘制 ====================
 
@@ -91,7 +233,7 @@ public class AstPieChart extends AstChart {
             return;
         }
         int cx = plot.x + plot.width / 2, cy = plot.y + plot.height / 2;
-        int R = radiusOf(plot);
+        int R = effectiveRadius(plot); // 标签启用时收缩腾出标签带（与 locateHover 同口径）
         float enter = Math.max(0f, Math.min(1f, enterP));
         // 累计扫角（12 点钟顺时针；Arc2D 角逆时针为正 → 用负 extent）
         double start = 90d;
@@ -132,6 +274,11 @@ public class AstPieChart extends AstChart {
             }
             start -= sweep;
         }
+        // 引导线标签（V3 T6）：扇区循环后独立重扫一遍，total/vals/enter 与主循环同参，
+        // 扫角公式一致，保证标签锚点与扇区绘制/命中一致
+        if (labelEnabled) {
+            drawGuideLabels(g2, plot, cx, cy, R, total, vals, n, enter);
+        }
     }
 
     @Override
@@ -142,7 +289,7 @@ public class AstPieChart extends AstChart {
         if (plot == null) return null;
         int cx = plot.x + plot.width / 2, cy = plot.y + plot.height / 2;
         int dx = px - cx, dy = py - cy;
-        int R = radiusOf(plot);
+        int R = effectiveRadius(plot); // 与 paintPlot 同口径（标签开启时同样收缩）
         double r = Math.sqrt(dx * dx + (double) dy * dy);
         if (r > R || r < (donut ? R * donutRatio : 0d)) return null; // 环形镂空区不命中
         // 屏幕角 → 图表角（12 点钟=0°，顺时针增）：atan2(x, −y)
@@ -363,6 +510,41 @@ public class AstPieChart extends AstChart {
                     : "total 应只含正值 160, got " + pm.visibleTotalForTest();
             assert locateSliceForTest(pm, 10d) == 0 : "10° 属甲（100/160）";
             assert locateSliceForTest(pm, 300d) == 2 : "300° 属丙（60/160 段 225°~360°）";
+
+            // ⑩ 引导线标签（V3 T6）：启用后标签带（收缩半径外、绘图区内）存在引导线/
+            //    文字的不透明像素；关闭为默认态，行为与 V1 完全一致（effectiveRadius==radiusOf）
+            AstPieChart labeled = new AstPieChart(sample()); // 3 类目：100/60/40 三正值扇区
+            labeled.setSize(480, 320);
+            BufferedImage without = render(labeled); // 关闭标签基线（V1 现状）
+            labeled.setLabelEnabled(true);
+            BufferedImage withLabels = render(labeled);
+            Rectangle lp = labeled.lastPlotRect();
+            int rFull = radiusOf(lp);
+            int rSmall = (int) Math.round(rFull * LABEL_R_SHRINK);
+            boolean labelInkOutside = false;
+            int bandDiff = 0;
+            for (int x = lp.x; x < lp.x + lp.width; x++)
+                for (int y = lp.y; y < lp.y + lp.height; y++) {
+                    double dist = Math.hypot(x - (lp.x + lp.width / 2.0),
+                            y - (lp.y + lp.height / 2.0));
+                    if (dist <= rSmall + 6 || dist >= lp.width / 2.0) continue;
+                    if (((withLabels.getRGB(x, y) >>> 24) & 0xFF) >= 200) {
+                        labelInkOutside = true; // 标签带（收缩半径外）存在引导线/文字像素
+                    }
+                    if (withLabels.getRGB(x, y) != without.getRGB(x, y)) {
+                        bandDiff++; // 与关闭基线逐像素对比：标签带出现新增/变化像素
+                    }
+                }
+            assert labelInkOutside : "启用标签后标签带应有像素（引导线/文字）";
+            assert bandDiff > 0 : "启用标签后标签带应相对关闭基线出现新增像素"
+                    + "（半径收缩 + 引导线/文字）";
+            // 防重叠步进：compressByY 直测——同侧两标签压缩到最小行距
+            java.util.List<double[]> side = new java.util.ArrayList<double[]>();
+            side.add(new double[]{0, 0, 10, 1});
+            side.add(new double[]{0, 0, 12, 1});
+            compressByY(side);
+            assert side.get(1)[2] - side.get(0)[2] >= fmRowHeight()
+                    : "同侧标签应被压缩到最小行距";
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }
