@@ -23,7 +23,14 @@ public class AstBarChart extends AstChart {
     /** 单柱最大宽度（px），防爆宽。 */
     private static final int MAX_BAR_W = 48;
     /** 组内柱间隙（px）。 */
-    private static final int GROUP_GAP = 2;
+    /** 组内柱间隙系数：评审批 D = 柱宽 × 0.2（原固定 2px，多系列时柱子挤成一片；
+     *  ECharts 惯例 10-30% 柱宽）。 */
+    private static final double GROUP_GAP_RATIO = 0.2;
+
+    /** 组内间隙（px）= 柱宽 × {@link #GROUP_GAP_RATIO}，下限 1px。 */
+    private static int groupGapPx(int barW) {
+        return Math.max(1, (int) Math.round(barW * GROUP_GAP_RATIO));
+    }
 
     private boolean stacked;
     private boolean horizontal;
@@ -138,12 +145,13 @@ public class AstBarChart extends AstChart {
                         if (v > 0) posRun = to; else negRun = to;
                     }
                 } else {
-                    int groupW = barW * visibleCount + GROUP_GAP * (visibleCount - 1);
+                    int gapPx = groupGapPx(barW);
+                    int groupW = barW * visibleCount + gapPx * (visibleCount - 1);
                     int startX = (int) (plot.x + bandCenterPx - groupW / 2d);
                     for (int si = 0; si < ps.size(); si++) {
                         double v = valAt(ps.get(si), c);
                         if (Double.isNaN(v) || v == 0d) continue;
-                        int x = startX + si * (barW + GROUP_GAP);
+                        int x = startX + si * (barW + gapPx);
                         int yV = plotY(vs, plot, v * enter);
                         int top = Math.min(zeroY, yV);
                         int h = Math.abs(yV - zeroY);
@@ -170,12 +178,12 @@ public class AstBarChart extends AstChart {
                 double bandCenterPy = cs.bandCenter(c) * plot.height;
                 if (!stacked) {
                     int barH = (int) Math.min(MAX_BAR_W, bandPx * BAR_BAND_RATIO / visibleCount);
-                    int groupH = barH * visibleCount + GROUP_GAP * (visibleCount - 1);
+                    int groupH = barH * visibleCount + groupGapPx(barH) * (visibleCount - 1);
                     int startY = (int) (plot.y + bandCenterPy - groupH / 2d);
                     for (int si = 0; si < ps.size(); si++) {
                         double v = valAt(ps.get(si), c);
                         if (Double.isNaN(v) || v == 0d) continue;
-                        int y = startY + si * (barH + GROUP_GAP);
+                        int y = startY + si * (barH + groupGapPx(barH));
                         int xV = plotX(vs, plot, v * enter);
                         int left = Math.min(zeroX, xV);
                         int w = Math.abs(xV - zeroX);
@@ -280,7 +288,8 @@ public class AstBarChart extends AstChart {
         if (r.width <= 0 || r.height <= 0) return;
         lastBars.add(new Rectangle(r));
         lastBarSeries.add(recordingSeries);
-        int rad = Math.min(theme().getRadiusSmall(), Math.max(1, Math.min(r.width, r.height) / 2));
+        // 评审批 D：柱顶圆角 2→4（radiusSmall=2 几乎不可见），仍钳制到短边一半
+        int rad = Math.min(4, Math.max(1, Math.min(r.width, r.height) / 2));
         g2.setColor(color);
         g2.fillRoundRect(r.x, r.y, r.width, r.height, rad * 2, rad * 2);
         // 补基线侧直角
@@ -453,7 +462,7 @@ public class AstBarChart extends AstChart {
             bar.setSize(480, 320);
             render(bar);
             Rectangle pl = bar.lastPlotRect();
-            // 带中心恰是组内 2px 间隙（GROUP_GAP），取系列 A 柱内采样（同 ① 的 cxA 口径）
+            // 取系列 A 柱内采样（同 ① 的 cxA 口径；组内间隙 = 柱宽×0.2，探针仍在柱内）
             int hx = (int) (pl.x + new CategoryScale(3).bandCenter(0) * pl.width)
                     - barWidthOf(bar) / 2;
             int hy = pl.y + pl.height - 10;

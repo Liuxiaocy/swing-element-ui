@@ -26,8 +26,8 @@ public class AstLineChart extends AstChart {
 
     /** 线宽（px）：主题不管的图形量，spec §8.2 固定 2px。 */
     private static final int LINE_W = 2;
-    /** 面积填充 alpha：系列色 15% 平铺（spec §8.2）。 */
-    private static final float AREA_ALPHA = 0.15f;
+    /** 面积填充 alpha：系列色 20% 平铺（评审批 D：0.15→0.2，ECharts 面积惯例 ~0.25 取整档）。 */
+    private static final float AREA_ALPHA = 0.2f;
     /** 值域两端留白比例：极值 ±8%（spec §8.2，不强制零基线）。 */
     private static final double DOMAIN_PAD = 0.08;
 

@@ -28,6 +28,26 @@ public class AstScatterChart extends AstChart {
     /** 气泡最小/最大半径（px）。 */
     private static final int BUBBLE_MIN = 4;
     private static final int BUBBLE_MAX = 14;
+    /** tooltip 行名（评审批 D：可配置，默认中文；原硬编码 "x"/"y"/"size"）。 */
+    private String tipLabelX = "X";
+    /** tooltip Y 行名。 */
+    private String tipLabelY = "Y";
+    /** tooltip 气泡 size 行名。 */
+    private String tipLabelSize = "大小";
+
+    /**
+     * 设置 tooltip 行名（评审批 D）。传 null 的槽位保持原值。
+     *
+     * @param x    X 行名（默认 "X"）
+     * @param y    Y 行名（默认 "Y"）
+     * @param size 气泡 size 行名（默认 "大小"）
+     */
+    public void setTipLabels(String x, String y, String size) {
+        if (x != null) tipLabelX = x;
+        if (y != null) tipLabelY = y;
+        if (size != null) tipLabelSize = size;
+    }
+
     /** hover 命中距离（px）。 */
     private static final int HIT_R = 12;
     /** 值域 padding 比例（同 AstLineChart 先例）。 */
@@ -192,10 +212,12 @@ public class AstScatterChart extends AstChart {
         }
         for (int si = 0; si < ps.size(); si++) {
             XYSeries s = series.get(si);
+            int absIdx = xyData.getXYSeries().indexOf(s);
             Color color = s.getOverrideColor() != null ? s.getOverrideColor()
-                    : palette().seriesColor(xyData.getXYSeries().indexOf(s));
+                    : palette().seriesColor(absIdx);
             Color fill = withAlpha(color, alpha);
-            for (double[] p : ps.get(si)) {
+            for (int pi = 0; pi < ps.get(si).length; pi++) {
+                double[] p = ps.get(si)[pi];
                 // 非有限值（NaN/±∞）跳过绘制（T3 同源裁定；长度 <2 为防御）
                 if (p.length < 2 || !isFinite(p[0]) || !isFinite(p[1])) continue;
                 int cx = plotX(xs, plot, p[0]);
@@ -204,8 +226,16 @@ public class AstScatterChart extends AstChart {
                 if (bubble && p.length == 3 && sizeMax > 0 && isFinite(p[2])) {
                     r = BUBBLE_MIN + (int) Math.round((BUBBLE_MAX - BUBBLE_MIN) * (p[2] / sizeMax));
                 }
+                // 命中点强调（评审批 D）：hover 点放大 r+2 并加系列色描边
+                boolean hovered = hoverCategory == pi && hoverSeries == absIdx;
+                int rr = hovered ? r + 2 : r;
                 g2.setColor(fill);
-                g2.fillOval(cx - r, cy - r, r * 2, r * 2);
+                g2.fillOval(cx - rr, cy - rr, rr * 2, rr * 2);
+                if (hovered) {
+                    g2.setColor(color);
+                    g2.setStroke(new BasicStroke(1.5f));
+                    g2.drawOval(cx - rr, cy - rr, rr * 2, rr * 2);
+                }
             }
         }
     }
@@ -240,11 +270,12 @@ public class AstScatterChart extends AstChart {
         List<TipRow> rows = new ArrayList<TipRow>();
         Color color = s.getOverrideColor() != null ? s.getOverrideColor()
                 : palette().seriesColor(xyData.getXYSeries().indexOf(s));
-        rows.add(new TipRow(color, "x", LinearScale.formatTick(p[0], 0.001d)));
-        rows.add(new TipRow(color, "y", LinearScale.formatTick(p[1], 0.001d)));
+        // 评审批 D：tooltip 行名可配置（原硬编码英文 "x"/"y"/"size"，全库中文语境）
+        rows.add(new TipRow(color, tipLabelX, LinearScale.formatTick(p[0], 0.001d)));
+        rows.add(new TipRow(color, tipLabelY, LinearScale.formatTick(p[1], 0.001d)));
         // size 行仅有限值（BigDecimal 拒绝 NaN/±∞，防 NFE）
         if (p.length == 3 && isFinite(p[2])) {
-            rows.add(new TipRow(color, "size", LinearScale.formatTick(p[2], 0.001d)));
+            rows.add(new TipRow(color, tipLabelSize, LinearScale.formatTick(p[2], 0.001d)));
         }
         // category = 点在系列内的索引；series = xyData 全量绝对索引（类 javadoc）
         return new HoverInfo(bestPi, xyData.getXYSeries().indexOf(s), s.getName(), rows);
@@ -452,10 +483,10 @@ public class AstScatterChart extends AstChart {
             assert hit.series == 0 : "命中应属系列 A（绝对索引 0）";
             boolean hasX = false, hasY = false;
             for (TipRow row : hit.tipRows) {
-                if (row.name.equals("x")) hasX = true;
-                if (row.name.equals("y")) hasY = true;
+                if (row.name.equals("X")) hasX = true;
+                if (row.name.equals("Y")) hasY = true;
             }
-            assert hasX && hasY : "tooltip 应含 x/y 行";
+            assert hasX && hasY : "tooltip 应含 X/Y 行（评审批 D 中文行名）";
 
             // ⑥ 空数据 / 单点域安全
             render(new AstScatterChart());

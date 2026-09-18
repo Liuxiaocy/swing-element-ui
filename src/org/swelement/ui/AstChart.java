@@ -36,10 +36,10 @@ import java.util.List;
  */
 public abstract class AstChart extends AstDisplayComponent {
 
-    /** 图例行高（px）：色块 10 + 上下留白。 */
-    private static final int LEGEND_ROW_H = 20;
-    /** 图例色块边长（px）。 */
-    private static final int SWATCH = 10;
+    /** 图例行高（px）：色块 12 + 上下留白（评审批 D：20→24，ECharts 惯例）。 */
+    private static final int LEGEND_ROW_H = 24;
+    /** 图例色块边长（px）。评审批 D：10→12。 */
+    private static final int SWATCH = 12;
     /** tooltip 相对命中点的屏幕偏移（px）。 */
     private static final int TIP_OFFSET = 12;
     /** 隐藏系列图例的弱化 alpha。 */
@@ -347,8 +347,9 @@ public abstract class AstChart extends AstDisplayComponent {
                 g2.drawLine(plot.x, py, plot.x + plot.width, py);
             }
         }
-        // 底部轴线
-        g2.setColor(theme().getBorderBase());
+        // 底部轴线（评审批 D：borderBase→borderLighter——ECharts/EP 惯例轴线与网格同色或更浅，
+        // 原「底轴一条重线压着浅网格」观感）
+        g2.setColor(theme().getBorderLighter());
         g2.drawLine(plot.x, plot.y + plot.height, plot.x + plot.width, plot.y + plot.height);
         // 左侧刻度文字
         g2.setColor(axisTextColor(theme()));

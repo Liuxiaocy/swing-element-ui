@@ -32,6 +32,8 @@ public class AstPieChart extends AstChart {
 
     /** hover 扇区沿角平分线外扩距离（px）。 */
     private static final double HOVER_OFFSET = 4d;
+    /** hover 外扩动画通道最近一次目标（1=有 hover，0=无；评审批 D：外扩 150ms 过渡）。 */
+    private float lastPieHoverTarget = -1f;
     /** 半径 = 绘图区短边一半的收缩量（px）。 */
     private static final int RADIUS_INSET = 4;
     /** 扫角小于该值（度）的扇区不绘制（避免 0 扇区描边闪点）。 */
@@ -82,6 +84,8 @@ public class AstPieChart extends AstChart {
     @Override
     protected void initComponent() {
         super.initComponent();
+        // 评审批 D：hover 外扩 150ms 过渡（原瞬时无动画）
+        anim.register("pieHover", theme().getAnimFast(), Easing::easeInOut);
         // 标签点击：独立 MouseListener（不干扰基类图例点击/ hover——AWT 多播各自触发，
         // 基类 onLegendClick 只命中图例矩形，标签在绘图区不会误触）
         addMouseListener(new MouseAdapter() {
@@ -237,6 +241,12 @@ public class AstPieChart extends AstChart {
         float enter = Math.max(0f, Math.min(1f, enterP));
         // 累计扫角（12 点钟顺时针；Arc2D 角逆时针为正 → 用负 extent）
         double start = 90d;
+        // hover 目标变化 → 驱动外扩过渡（评审批 D）
+        float pieHoverTarget = hoverCategory >= 0 ? 1f : 0f;
+        if (pieHoverTarget != lastPieHoverTarget) {
+            lastPieHoverTarget = pieHoverTarget;
+            anim.goTo("pieHover", pieHoverTarget);
+        }
         BasicStroke separator = new BasicStroke(1f);
         for (int i = 0; i < n; i++) {
             double v = vals[i];
@@ -244,12 +254,14 @@ public class AstPieChart extends AstChart {
             double sweep = total > 1e-12 ? (v / total) * 360d * enter : 0d;
             if (sweep <= MIN_SWEEP) continue;
             Color color = palette().seriesColor(i);
-            // hover 外扩：沿扇区角平分线偏移 4px（Arc2D 角 y 向上、屏幕 y 向下 → oy 取负）
+            // hover 外扩：沿扇区角平分线偏移 4px × pieHover 过渡（评审批 D：原瞬时无动画；
+            // Arc2D 角 y 向上、屏幕 y 向下 → oy 取负）
             int ox = 0, oy = 0;
             if (hoverCategory == i) {
+                float hp = anim.getProgress("pieHover");
                 double mid = Math.toRadians(start - sweep / 2d);
-                ox = (int) Math.round(Math.cos(mid) * HOVER_OFFSET);
-                oy = (int) -Math.round(Math.sin(mid) * HOVER_OFFSET);
+                ox = (int) Math.round(Math.cos(mid) * HOVER_OFFSET * hp);
+                oy = (int) -Math.round(Math.sin(mid) * HOVER_OFFSET * hp);
             }
             Arc2D.Float slice = new Arc2D.Float(cx - R + ox, cy - R + oy, R * 2f, R * 2f,
                     (float) start, (float) -sweep, Arc2D.PIE);
@@ -548,6 +560,10 @@ public class AstPieChart extends AstChart {
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }
+        // 评审批 D：外扩过渡 = fast 档（150ms）
+        assert anim.get("pieHover") != null : "pieHover 通道应已注册";
+        assert anim.get("pieHover").getBaseDurationMs() == theme().getAnimFast()
+                : "hover 外扩过渡应为 fast 档, got " + anim.get("pieHover").getBaseDurationMs();
         System.out.println("AstPieChart self-check OK");
     }
 

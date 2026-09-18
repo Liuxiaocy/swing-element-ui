@@ -168,24 +168,38 @@ public class AstGauge extends AstDisplayComponent {
                     (int) Math.round(cy - py * NEEDLE_BASE)};
             g2.setColor(theme().getTextSecondary());
             g2.fillPolygon(xs, ys, 3);
-            // 中心当前值 + 标签（基线偏移 12：按 fontTitle 24/caption 19 实测度量，
-            // 含标签时末行基线 128px，仍落在 130 高度内）
+            // 基座圆钮（评审批 D）：6px 半径 textSecondary 填充 + fillBlank 1.5px 描边
+            //（ECharts 惯例，指针不再像悬浮的针）
+            g2.setColor(theme().getTextSecondary());
+            g2.fillOval(cx - 6, cy - 6, 12, 12);
+            g2.setColor(theme().getFillBlank());
+            g2.setStroke(new BasicStroke(1.5f));
+            g2.drawOval(cx - 6, cy - 6, 12, 12);
+            // 中心当前值 + 标签（评审批 D：基线偏移按 FontMetrics 派生 = 行高一半，
+            // 原硬编码 cy+12 按实测度量写死、字号变化即错位）
             String text = formatValue(displayed);
             g2.setColor(theme().getTextPrimary());
             g2.setFont(theme().getFontTitle());
             FontMetrics big = g2.getFontMetrics();
-            g2.drawString(text, cx - big.stringWidth(text) / 2f, cy + 12 + big.getAscent());
+            int valueTop = cy + valueTopOffset(big);
+            g2.drawString(text, cx - big.stringWidth(text) / 2f, valueTop + big.getAscent());
             if (label != null && !label.isEmpty()) {
                 g2.setColor(labelTextColor());
                 g2.setFont(theme().getFontCaption());
                 FontMetrics cap = g2.getFontMetrics();
                 g2.drawString(label, cx - cap.stringWidth(label) / 2f,
-                        cy + 12 + big.getHeight() + 2 + cap.getAscent());
+                        valueTop + big.getHeight() + 2 + cap.getAscent());
             }
         } finally {
             g2.dispose();
         }
     }
+
+    /**
+     * 中心数值文本顶相对表盘中心的偏移：行高一半（评审批 D，FontMetrics 派生替代
+     * 硬编码 12px，字号变化时随度量缩放）。包私有供 selfCheck 断言。
+     */
+    int valueTopOffset(FontMetrics big) { return Math.round(big.getHeight() * 0.5f); }
 
     /** 一段弧带（chartStart < chartEnd，顺时针扫——与 angleOf 值增方向一致）。 */
     private void paintBand(Graphics2D g2, int cx, int cy, int r, double chartStart, double chartEnd, Color color) {
@@ -263,6 +277,14 @@ public class AstGauge extends AstDisplayComponent {
         // ⑦ 数值文字对比度
         assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "gauge 数值", 4.5f);
 
+        // 评审批 D：数值基线 FontMetrics 派生（不再硬编码 12）
+        {
+            FontMetrics vm = getFontMetrics(theme().getFontTitle());
+            assert valueTopOffset(vm) == Math.round(vm.getHeight() * 0.5f)
+                    : "数值顶偏移应为行高一半, got " + valueTopOffset(vm);
+            assert valueTopOffset(vm) != 12 || vm.getHeight() == 24
+                    : "偏移应随字体度量缩放（非固定 12）";
+        }
         System.out.println("AstGauge self-check OK");
     }
 
