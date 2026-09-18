@@ -42,6 +42,23 @@ import java.util.function.Consumer;
  * - 折叠/展开带高度过渡动画（每行 alpha + 位移），200ms easeOut。
  */
 public class AstTree extends AstInteractiveComponent {
+
+    /** 层级虚线连接线开关（评审批 D）：默认关闭（EP 默认无连接线）。 */
+    private boolean showGuideLines = false;
+
+    /**
+     * 设置层级虚线连接线开关（评审批 D）。默认关闭；开启后每行左侧绘制 2×2 虚线连接线。
+     *
+     * @param b true 显示虚线连接线
+     */
+    public void setShowGuideLines(boolean b) { this.showGuideLines = b; repaint(); }
+
+    /**
+     * 查询层级虚线连接线开关。
+     *
+     * @return true 显示虚线
+     */
+    public boolean isShowGuideLines() { return showGuideLines; }
     // --- Node model ---
     /**
      * 树节点数据模型。
@@ -577,14 +594,17 @@ public class AstTree extends AstInteractiveComponent {
             g2.setColor(indicatorInk());
             g2.fillRect(0, y, 2, rowH);
         }
-        // 连接线（dashed 竖线）
-        g2.setColor(theme().getBorderBase());
-        g2.setStroke(new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, new float[]{2f, 2f}, 0f));
-        for (int d = 0; d <= depth; d++) {
-            int lx = LEFT_PAD + d * INDENT + EXPANDER_W / 2;
-            g2.drawLine(lx, y, lx, y + rowH);
+        // 连接线（dashed 竖线，评审批 D：层级虚线提供开关、默认关闭——EP 默认无连接线，
+        // 深层级下左侧一片虚线属视觉噪点）
+        if (showGuideLines) {
+            g2.setColor(theme().getBorderBase());
+            g2.setStroke(new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, new float[]{2f, 2f}, 0f));
+            for (int d = 0; d <= depth; d++) {
+                int lx = LEFT_PAD + d * INDENT + EXPANDER_W / 2;
+                g2.drawLine(lx, y, lx, y + rowH);
+            }
+            g2.setStroke(new BasicStroke(1f));
         }
-        g2.setStroke(new BasicStroke(1f));
         // 展开图标 ▶/▼
         if (row.node.hasChildren()) {
             AstIcon caret = row.node.isExpanded()
@@ -1201,6 +1221,13 @@ public class AstTree extends AstInteractiveComponent {
         }
         assert savedTreeInkTheme.equals(theme().getName()) : "Tree 对比度矩阵后主题现场应恢复";
 
+        // 评审批 D：层级虚线开关默认关闭
+        {
+            AstTree gt = new AstTree();
+            assert !gt.isShowGuideLines() : "虚线连接线应默认关闭（评审批 D）";
+            gt.setShowGuideLines(true);
+            assert gt.isShowGuideLines() : "setShowGuideLines(true) 应生效";
+        }
         System.out.println("AstTree self-check OK");
     }
 

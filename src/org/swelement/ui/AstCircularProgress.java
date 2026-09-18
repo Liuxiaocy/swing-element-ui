@@ -161,10 +161,11 @@ public class AstCircularProgress extends AstDisplayComponent {
 
     // ==================== 绘制 ====================
 
-    /** 轨道对照面：borderLight（mac-dark 带 alpha）合成到卡片面（fillBlank）后的实际可见色。 */
+    /** 轨道对照面：borderLighter（mac-dark 带 alpha）合成到卡片面（fillBlank）后的实际可见色。
+     *  <p>评审批 D：轨道 token 与 AstProgress 统一为 borderLighter（原 borderLight 两档并存）。</p> */
     private Color trackRef() {
         return org.swelement.core.ElementTheme.composite(
-                theme().getBorderLight(), theme().getFillBlank());
+                theme().getBorderLighter(), theme().getFillBlank());
     }
 
     /**
@@ -201,8 +202,8 @@ public class AstCircularProgress extends AstDisplayComponent {
         Rectangle2D.Float bounds = new Rectangle2D.Float(
                 cx - radius, cy - radius, radius * 2f, radius * 2f);
 
-        // 轨道整圆（borderLight）
-        g2.setColor(theme().getBorderLight());
+        // 轨道整圆（borderLighter，评审批 D：与 AstProgress 统一）
+        g2.setColor(theme().getBorderLighter());
         g2.setStroke(new BasicStroke(strokeW, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND));
         g2.draw(new Arc2D.Float(bounds.x, bounds.y, bounds.width, bounds.height, 0, 360,
                 Arc2D.OPEN));

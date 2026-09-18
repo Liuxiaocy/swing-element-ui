@@ -99,6 +99,21 @@ public class AstStatistic extends AstDisplayComponent {
     public boolean hasSparkline() { return sparkline != null; }
 
     /**
+     * 数值字体：fontLarge ×1.4 ≈ 25px BOLD（评审批 D：原 fontTitle 18 作为指标卡核心
+     * 数字偏小，EP 生态惯例 24-28px；派生自 fontLarge 保持主题字号联动）。
+     * 包私有供 selfCheck 断言。
+     */
+    Font valueFont() {
+        Font large = theme().getFontLarge();
+        return large.deriveFont(Font.BOLD, large.getSize2D() * 1.4f);
+    }
+
+    /**
+     * 标签字体：fontSmall 14（评审批 D：原 fontCaption 12，层级拉开）。
+     */
+    Font labelFont() { return theme().getFontSmall(); }
+
+    /**
      * 标签文字色：设计 spec §8.5 指定 textSecondary，但 WCAG AA（≥4.5:1）为规范最高
      * 优先级——element-light 的 #909399 对 fillBlank 仅 3.08:1，不达标时回退
      * textRegular（#606266，5.90:1）。与 {@link AstChart#axisTextColor} 同一策略。
@@ -111,8 +126,8 @@ public class AstStatistic extends AstDisplayComponent {
 
     @Override
     public Dimension getPreferredSize() {
-        FontMetrics cap = getFontMetrics(theme().getFontCaption());
-        FontMetrics big = getFontMetrics(theme().getFontTitle());
+        FontMetrics cap = getFontMetrics(labelFont());
+        FontMetrics big = getFontMetrics(valueFont());
         // 宽按内容测量（V2 T7：原固定 160 会截断长数值）：label 行与「数值+角标」行的
         // 较大者 + 左右内边距；sparkline 挂载时保留 160 最小展示宽（过窄迷你图无意义）
         int w = theme().getSpaceElement() * 2;
@@ -141,19 +156,19 @@ public class AstStatistic extends AstDisplayComponent {
         try {
             int pad = theme().getSpaceElement();
             updateDisplayed();
-            FontMetrics cap = g2.getFontMetrics(theme().getFontCaption());
-            FontMetrics big = g2.getFontMetrics(theme().getFontTitle());
+            FontMetrics cap = g2.getFontMetrics(labelFont());
+            FontMetrics big = g2.getFontMetrics(valueFont());
             int y = pad;
             if (label != null && !label.isEmpty()) {
                 g2.setColor(labelTextColor());
-                g2.setFont(theme().getFontCaption());
+                g2.setFont(labelFont());
                 g2.drawString(label, pad, y + cap.getAscent());
                 y += cap.getHeight();
             }
             // 数值 + 角标同行
             String text = format.format(displayed);
             g2.setColor(theme().getTextPrimary());
-            g2.setFont(theme().getFontTitle());
+            g2.setFont(valueFont());
             g2.drawString(text, pad, y + big.getAscent());
             int textW = big.stringWidth(text);
             if (delta != null && delta != 0d) {
@@ -174,7 +189,7 @@ public class AstStatistic extends AstDisplayComponent {
                 }
                 tri.closePath();
                 g2.fill(tri);
-                g2.setFont(theme().getFontCaption());
+                g2.setFont(labelFont());
                 g2.drawString(String.format(Locale.CHINA, "%.1f%%", Math.abs(delta)),
                         tx + TRI + theme().getSpaceXs(), triCy + cap.getAscent() / 2f);
             }
@@ -254,6 +269,15 @@ public class AstStatistic extends AstDisplayComponent {
         assert tiny.getPreferredSize().width >= 160
                 : "sparkline 挂载时首选宽不应小于 160, got " + tiny.getPreferredSize().width;
 
+        // 评审批 D：数值 ≈ fontLarge×1.4 BOLD、label fontSmall 14
+        {
+            Font vf = valueFont();
+            assert vf.isBold() : "数值字重应为 BOLD";
+            assert Math.abs(vf.getSize2D() - theme().getFontLarge().getSize2D() * 1.4f) < 0.01f
+                    : "数值字号应为 fontLarge×1.4, got " + vf.getSize2D();
+            assert labelFont().equals(theme().getFontSmall()) : "label 应为 fontSmall 14";
+            assert vf.getSize2D() > labelFont().getSize2D() * 1.5f : "数值/label 层级应拉开";
+        }
         System.out.println("AstStatistic self-check OK");
     }
 

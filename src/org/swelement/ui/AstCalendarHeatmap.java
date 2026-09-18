@@ -28,11 +28,45 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
 
     private CalendarHeatmapData data;
     private ColorScale scale;
+    /** hover 命中格（列/行），null = 无（评审批 D：补 hover 描边，对照 AstHeatmap）。 */
+    private Point hoverCell;
+    /** Less/More 图例开关（评审批 D：补齐 AstHeatmap 同款图例）。 */
+    private boolean legendEnabled = true;
 
     public AstCalendarHeatmap(CalendarHeatmapData data, ColorScale scale) {
         anim.register("fade", theme().getAnimSlow(), Easing::easeOut);
         setData(data);
         setColorScale(scale);
+        // 评审批 D：hover 单元格描边（对照 AstHeatmap 的 hover 反馈）
+        addMouseMotionListener(new java.awt.event.MouseMotionAdapter() {
+            @Override public void mouseMoved(java.awt.event.MouseEvent e) {
+                Point hit = cellAt(e.getX(), e.getY());
+                if (hit == null ? hoverCell != null : !hit.equals(hoverCell)) {
+                    hoverCell = hit;
+                    repaint();
+                }
+            }
+        });
+        addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override public void mouseExited(java.awt.event.MouseEvent e) {
+                if (hoverCell != null) { hoverCell = null; repaint(); }
+            }
+        });
+    }
+
+    /** 图例开关。 */
+    public void setLegendEnabled(boolean b) { this.legendEnabled = b; repaint(); }
+    public boolean isLegendEnabled() { return legendEnabled; }
+
+    /** 组件坐标 → 命中格（列/行），网格外或未 paint 前返回 null。 */
+    private Point cellAt(int x, int y) {
+        if (gridOrigin == null) return null;
+        int col = (x - gridOrigin.x) / (CELL + GAP);
+        int row = (y - gridOrigin.y) / (CELL + GAP);
+        if (col < 0 || row < 0 || row > 6) return null;
+        if (x - gridOrigin.x > col * (CELL + GAP) + CELL) return null;
+        if (y - gridOrigin.y > row * (CELL + GAP) + CELL) return null;
+        return new Point(col, row);
     }
 
     public final void setData(CalendarHeatmapData d) {
@@ -60,7 +94,8 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
     @Override
     public Dimension getPreferredSize() {
         int weeks = 20; // 基准展示宽度（20 周），容器可拉伸按实际数据铺满
-        return new Dimension(8 + weeks * (CELL + GAP) + 24, 14 + 7 * (CELL + GAP) + 18);
+        // 高度含 Less/More 图例带（评审批 D）：7 行格 + 图例 16px
+        return new Dimension(8 + weeks * (CELL + GAP) + 24, 14 + 7 * (CELL + GAP) + 18 + 16);
     }
 
     @Override
@@ -112,6 +147,32 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
                 if (names[row].isEmpty()) continue;
                 g2.drawString(names[row], theme().getSpaceElement(),
                         gy + row * (CELL + GAP) + fm.getAscent());
+            }
+            // hover 单元格描边（评审批 D）：文本 ink ≥4.5:1，覆盖非文本 3:1 下限
+            if (hoverCell != null) {
+                int hx = gx + hoverCell.x * (CELL + GAP);
+                int hy = gy + hoverCell.y * (CELL + GAP);
+                g2.setColor(labelTextColor());
+                g2.setStroke(new BasicStroke(1f));
+                g2.drawRect(hx - 1, hy - 1, CELL + 2, CELL + 2);
+            }
+            // Less/More 图例（评审批 D，对照 AstHeatmap 色条图例）：底部 5 档渐变小格
+            if (legendEnabled) {
+                int ly = gy + 7 * (CELL + GAP) + 6;
+                int sw = 10;
+                int lx = gx;
+                g2.setFont(theme().getFontCaption());
+                FontMetrics lfm = g2.getFontMetrics();
+                g2.setColor(labelTextColor());
+                g2.drawString("Less", lx, ly + lfm.getAscent());
+                lx += lfm.stringWidth("Less") + 6;
+                for (int i = 0; i < 5; i++) {
+                    g2.setColor(withAlpha(scale.colorFor(i / 4d), alpha));
+                    g2.fillRect(lx, ly, sw, sw);
+                    lx += sw + 2;
+                }
+                g2.setColor(labelTextColor());
+                g2.drawString("More", lx + 4, ly + lfm.getAscent());
             }
         } finally {
             g2.dispose();
@@ -167,6 +228,27 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
             // ③ 月份/星期标签像素（labelTextColor）
             assert countTextPixels(img) > 0 : "应有月份/星期标签像素";
             assertContrast(cal.labelTextColorForTest(), theme().getFillBlank(), "calendar 标签", 4.5f);
+
+            // ④ 评审批 D：Less/More 图例（网格下方应有图例墨迹）
+            {
+                int legendY = origin.y + 7 * (CELL + GAP) + 6;
+                int legendInk = 0;
+                for (int y = legendY; y < legendY + 10 && y < img.getHeight(); y++)
+                    for (int x = origin.x; x < img.getWidth(); x++)
+                        if (hasInk(img, x, y)) legendInk++;
+                assert legendInk > 20 : "Less/More 图例应有像素, got " + legendInk;
+                // hover 描边：命中首格 → 外扩 1px 描边像素出现
+                java.awt.event.MouseEvent mv = new java.awt.event.MouseEvent(cal,
+                        java.awt.event.MouseEvent.MOUSE_MOVED, System.currentTimeMillis(), 0,
+                        origin.x + 5, origin.y + 5, 0, false);
+                cal.dispatchEvent(mv);
+                BufferedImage himg = render(cal);
+                int borderX = origin.x - 1, borderY = origin.y - 1;
+                assert hasInk(himg, Math.max(0, borderX), Math.max(0, borderY))
+                        : "hover 描边应在命中格左上外沿出现";
+                cal.dispatchEvent(new java.awt.event.MouseEvent(cal,
+                        java.awt.event.MouseEvent.MOUSE_EXITED, System.currentTimeMillis(), 0, -1, -1, 0, false));
+            }
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }

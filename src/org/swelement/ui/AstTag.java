@@ -64,8 +64,8 @@ public class AstTag extends AstDisplayComponent {
     private static final int[] SIZE_VPAD = {8, 4, 2};
     /** 各尺寸对应水平内边距 */
     private static final int[] SIZE_HPAD = {16, 10, 8};
-    /** 各尺寸对应关闭按钮尺寸 */
-    private static final int[] CLOSE_SIZE = {16, 14, 12};
+    /** 各尺寸对应关闭按钮尺寸（评审批 D S-14：关闭钮热区偏小，下限统一 18） */
+    private static final int[] CLOSE_SIZE = {18, 18, 18};
     /** 文字与关闭按钮间距 */
     private static final int CLOSE_GAP = 4;
     /** 关闭按钮右侧安全距离 */

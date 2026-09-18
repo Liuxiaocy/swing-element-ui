@@ -158,8 +158,9 @@ public class AstHeatmap extends AstDisplayComponent {
             g2.setFont(theme().getFontCaption());
             String hi = String.valueOf(round2(data.getMax()));
             String lo = String.valueOf(round2(data.getMin()));
-            g2.drawString(hi, lastBar.x + lastBar.width + 4, lastBar.y + capFm.getAscent());
-            g2.drawString(lo, lastBar.x + lastBar.width + 4, lastBar.y + lastBar.height);
+            // 评审批 D：标注与色条间距 4→8
+            g2.drawString(hi, lastBar.x + lastBar.width + 8, lastBar.y + capFm.getAscent());
+            g2.drawString(lo, lastBar.x + lastBar.width + 8, lastBar.y + lastBar.height);
             // 行列标题
             if (showHeaders) {
                 g2.setColor(labelTextColor());
@@ -170,12 +171,28 @@ public class AstHeatmap extends AstDisplayComponent {
                 }
                 for (int r = 0; r < data.getRowCount(); r++) {
                     String name = data.getRowNames().get(r);
-                    g2.drawString(name, pad, grid.y + r * (ch + CELL_GAP) + ch / 2 + capFm.getAscent() / 2);
+                    // 评审批 D：行标题省略号截断（原固定 40px 行标题带无裁剪，长行名重叠出界）
+                    String clipped = ellipsize(g2, capFm, name, 40 - theme().getSpaceXs());
+                    g2.drawString(clipped, pad, grid.y + r * (ch + CELL_GAP) + ch / 2 + capFm.getAscent() / 2);
                 }
             }
         } finally {
             g2.dispose();
         }
+    }
+
+    /**
+     * 文本省略号截断（评审批 D：行标题带固定宽内裁剪）。宽度足够时原样返回。
+     */
+    private static String ellipsize(Graphics2D g2, FontMetrics fm, String text, int maxW) {
+        if (text == null || text.isEmpty()) return text;
+        if (fm.stringWidth(text) <= maxW) return text;
+        String ell = "…";
+        String t = text;
+        while (t.length() > 0 && fm.stringWidth(t) + fm.stringWidth(ell) > maxW) {
+            t = t.substring(0, t.length() - 1);
+        }
+        return t + ell;
     }
 
     private double round2(double v) { return Math.round(v * 100d) / 100d; }

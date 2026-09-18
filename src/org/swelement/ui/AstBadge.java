@@ -63,10 +63,10 @@ public class AstBadge extends AstDisplayComponent {
     /** 小号档位。 */
     public static final int SIZE_SMALL = 2;
 
-    /** 各档位角标高度（像素）。 */
-    private static final int[] TIER_BADGE_H = {22, 20, 18};
-    /** 各档位红点直径（像素）。 */
-    private static final int[] TIER_DOT = {12, 10, 8};
+    /** 各档位角标高度（像素）。评审批 D：{22,20,18}→{20,18,16}（EP 惯例 18） */
+    private static final int[] TIER_BADGE_H = {20, 18, 16};
+    /** 各档位红点直径（像素）。评审批 D：{12,10,8}→{10,8,6}（EP 惯例 8） */
+    private static final int[] TIER_DOT = {10, 8, 6};
     /** 内边距：角标偏移量。 */
     private static final int PAD = 12;
 
@@ -117,7 +117,7 @@ public class AstBadge extends AstDisplayComponent {
      */
     public AstBadge() {
         setLayout(new FillLayout());
-        setFont(theme().getFontSmall().deriveFont(Font.BOLD));
+        setFont(theme().getFontSmall()); // 评审批 D：字重 BOLD→PLAIN（EP 12 常规）
         setBorder(new EmptyBorder(PAD, 0, 0, PAD));
         add(overlay, 0); // index 0 = 最后绘制 = 最上层
     }
@@ -232,7 +232,7 @@ public class AstBadge extends AstDisplayComponent {
         tier = t;
         badgeH = TIER_BADGE_H[t];
         dotSize = TIER_DOT[t];
-        setFont(theme().getFontSmall().deriveFont(Font.BOLD));
+        setFont(theme().getFontSmall()); // 评审批 D：字重 BOLD→PLAIN（EP 12 常规）
         repaint();
     }
 
@@ -279,7 +279,7 @@ public class AstBadge extends AstDisplayComponent {
         if (hidden) return;
         if (count <= 0 && !dot) return;
         Graphics2D g2 = createGraphics(g);
-        Font badgeFont = theme().getFontSmall().deriveFont(Font.BOLD);
+        Font badgeFont = theme().getFontSmall(); // 评审批 D：字重 BOLD→PLAIN
         g2.setFont(badgeFont);
         FontMetrics fm = g2.getFontMetrics();
         String text = badgeText(count, max);
@@ -383,18 +383,20 @@ public class AstBadge extends AstDisplayComponent {
         b.setSize(SIZE_SMALL);
         assert b.getFont().getSize2D() == 14f : "small font=" + b.getFont().getSize2D();
 
-        // 绘制级：dot 模式红点直径随档位变化（12 / 8，允许 ±1 抗锯齿误差）
+        // 绘制级：dot 模式红点直径随档位变化（评审批 D {10,8,6}：10 / 6，允许 ±1 抗锯齿误差）
         int dLarge = dotDiameterPx(SIZE_LARGE);
         int dSmall = dotDiameterPx(SIZE_SMALL);
-        assert Math.abs(dLarge - 12) <= 1 : "large dot ~12, got " + dLarge;
-        assert Math.abs(dSmall - 8) <= 1 : "small dot ~8, got " + dSmall;
+        assert Math.abs(dLarge - 10) <= 1 : "large dot ~10, got " + dLarge;
+        assert Math.abs(dSmall - 6) <= 1 : "small dot ~6, got " + dSmall;
         assert dLarge > dSmall : "large dot must be bigger";
 
-        // 绘制级：count 模式圆角标高度随档位变化（22 / 18，随 FONT_SMALL=14 上调 2px）
+        // 绘制级：count 模式圆角标高度随档位变化（评审批 D {20,18,16}：20 / 16）
         int hLarge = countBadgeHeightPx(SIZE_LARGE);
         int hSmall = countBadgeHeightPx(SIZE_SMALL);
-        assert Math.abs(hLarge - 22) <= 1 : "large count badge h ~22, got " + hLarge;
-        assert Math.abs(hSmall - 18) <= 1 : "small count badge h ~18, got " + hSmall;
+        assert Math.abs(hLarge - 20) <= 1 : "large count badge h ~20, got " + hLarge;
+        assert Math.abs(hSmall - 16) <= 1 : "small count badge h ~16, got " + hSmall;
+        // 字重 PLAIN（评审批 D）：角标字体不再 BOLD
+        assert !b.getFont().isBold() : "badge 字重应为 PLAIN";
 
         // --- F2: max / hidden / type ---
 

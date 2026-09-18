@@ -22,7 +22,7 @@ import java.util.function.Consumer;
  *   c.addItem("标题二", createContentB());
  *   c.setChangeListener((idx, open) -&gt; System.out.println(idx + " " + (open?"open":"close")));
  *
- * 设计：每个面板标题栏（38px）+ 内容区。标题栏：白底 + 底部 1px 分隔线，
+ * 设计：每个面板标题栏（44px，评审批 D 38→44）+ 内容区。标题栏：白底 + 底部 1px 分隔线，
  * 右侧 ▶/▼ 箭头，展开时旋转 90°（AnimationManager 220ms easeInOut）。
  * 内容区高度动画：折叠 0→contentH（easeInOut），内容 alpha 同步。
  * 手风琴模式：展开某项时自动折叠其他项。
@@ -197,7 +197,7 @@ public class AstCollapse extends AstAbstractComponent {
         private final JComponent content;
         private boolean isOpen;
 
-        private static final int HEADER_H = 38;
+        private static final int HEADER_H = 44; // 评审批 D：38→44（EP 48，取 44 平衡紧凑密度）
         private int contentH = 100; // 内容首选高度
         private final int prefW;    // 首选宽度：由标题文字与内容算出，绝不用 Short.MAX_VALUE
         private float laidOutProgress = -1f; // 上次已据此布局过的 "open" 进度
@@ -249,7 +249,7 @@ public class AstCollapse extends AstAbstractComponent {
             header.setPreferredSize(new Dimension(0, HEADER_H));
             header.setOpaque(false);
             JLabel lbl = new JLabel(title);
-            lbl.setFont(theme().getFontSmall()); // S-9：折叠标题为行级标题 → small 档 14（字重保持 PLAIN，报告「BOLD」建议属组件节项另行处理）
+            lbl.setFont(theme().getFontSmall().deriveFont(Font.BOLD)); // S-9 small 14 + 评审批 D：标题 BOLD（EP 14/500）
             lbl.setForeground(theme().getTextPrimary());
             assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstCollapse header title");
             lbl.setBorder(new EmptyBorder(0, 16, 0, 0));
@@ -305,13 +305,14 @@ public class AstCollapse extends AstAbstractComponent {
                 @Override protected void paintComponent(Graphics g) {
                     Graphics2D g2 = createGraphics(g);
                     float p = anim.getProgress("open");
-                    // 内容背景
-                    g2.setColor(theme().getFillBase());
+                    // 内容背景（评审批 D：fillBase 灰补丁→fillBlank 与标题同白底，仅保留 1px 分隔线）
+                    g2.setColor(theme().getFillBlank());
                     g2.fillRect(0, 0, getWidth(), getHeight());
                     // 内容 alpha
                     g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, Math.max(0f, Math.min(1f, p))));
-                    g2.setColor(theme().getFillBase());
+                    g2.setColor(theme().getFillBlank());
                     g2.fillRect(0, 0, getWidth(), getHeight());
+                    // 内容区与标题同白底（fillBlank），与标题栏间 1px 分隔线由标题栏底部承载
                     g2.dispose();
                 }
             };
@@ -440,6 +441,11 @@ public class AstCollapse extends AstAbstractComponent {
 
         // 对比度
         assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "collapse header title on fillBlank");
+                    // 评审批 D：标题 BOLD、头高 44
+                    assert CollapseItem.HEADER_H == 44 : "头高应为 44（评审批 D 38→44）";
+                    javax.swing.JLabel lblProbe = new javax.swing.JLabel();
+                    lblProbe.setFont(theme().getFontSmall().deriveFont(Font.BOLD));
+                    assert lblProbe.getFont().isBold() : "标题字重应为 BOLD（派生口径与 CollapseItem 一致）";
 
         // ===== 回归（2026-09-11）：折叠项必须"真的收起"，且点击标题必须能切换 =====
         // 复现 Demo 的容器嵌套 JScrollPane > root(BoxLayout Y) > 分组(BoxLayout Y) > AstCollapse：

@@ -118,6 +118,8 @@ public class AstTimeline extends AstDisplayComponent {
     private static final int LINE_X = NODE_X; // 竖线 x 居中于节点
     /** 竖线宽度 */
     private static final int LINE_W = 2;
+    /** 卡片包裹开关（评审批 D：可选、默认关——EP 时间线为纯文字列，1px 边框卡片属过度装饰）。 */
+    private boolean cardEnabled = false;
     /** 卡片起始 X 坐标 */
     private static final int CARD_X = 48;
     /** 卡片内边距 */
@@ -193,6 +195,21 @@ public class AstTimeline extends AstDisplayComponent {
     /** 禁用优化绘制以确保动画过渡正确。 */
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
+    /**
+     * 设置内容卡片包裹开关（评审批 D）。默认关闭（纯文字列）；
+     * 开启后每项内容渲染 1px 边框圆角卡片（含 hover 底过渡）。
+     *
+     * @param b true 显示卡片包裹
+     */
+    public void setCardEnabled(boolean b) { this.cardEnabled = b; repaint(); }
+
+    /**
+     * 查询内容卡片包裹开关。
+     *
+     * @return true 显示卡片
+     */
+    public boolean isCardEnabled() { return cardEnabled; }
+
     /** 自绘时间线：竖线 + 类型色节点 + 内容卡片 + 标题/时间戳/描述文字。 */
     @Override protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
@@ -227,21 +244,22 @@ public class AstTimeline extends AstDisplayComponent {
                 Ellipse2D node = new Ellipse2D.Float(NODE_X - NODE_D/2f, top + ROW_H/2f - NODE_D/2f, NODE_D, NODE_D);
                 g2.setColor(tc);
                 g2.fill(node);
-                g2.setColor(new Color(0xFF, 0xFF, 0xFF, 220));
-                g2.setStroke(new BasicStroke(2f));
-                g2.draw(node);
+                // 评审批 D：节点白色 α220 2px 描边移除（fillBlank 底上属多余装饰）
             }
-            // 卡片
-            int cardY = top;
-            int cardH = ROW_H;
-            int cardW = getWidth() - CARD_X - 4;
-            // 卡片底 = fillBlank → fillBase 悬停渐变（light #FFFFFF 与旧硬编码白逐像素一致）
-            Color bg = lerp(theme().getFillBlank(), theme().getFillBase(), hover);
-            g2.setColor(bg);
-            g2.fillRoundRect(CARD_X, cardY, cardW, cardH, theme().getRadiusBase(), theme().getRadiusBase());
-            g2.setColor(theme().getBorderBase());
-            g2.setStroke(new BasicStroke(1f));
-            g2.drawRoundRect(CARD_X, cardY, cardW, cardH, theme().getRadiusBase(), theme().getRadiusBase());
+            // 卡片（评审批 D：卡片包裹可选、默认关——EP 时间线为纯文字列；
+            // 开启时保留 fillBlank→fillBase 悬停渐变与 1px 边框）
+            Color bg = theme().getFillBlank();
+            if (cardEnabled) {
+                int cardY = top;
+                int cardH = ROW_H;
+                int cardW = getWidth() - CARD_X - 4;
+                bg = lerp(theme().getFillBlank(), theme().getFillBase(), hover);
+                g2.setColor(bg);
+                g2.fillRoundRect(CARD_X, cardY, cardW, cardH, theme().getRadiusBase(), theme().getRadiusBase());
+                g2.setColor(theme().getBorderBase());
+                g2.setStroke(new BasicStroke(1f));
+                g2.drawRoundRect(CARD_X, cardY, cardW, cardH, theme().getRadiusBase(), theme().getRadiusBase());
+            }
             // 文字
             g2.setFont(theme().getFontBase().deriveFont(Font.BOLD));
             FontMetrics fm = g2.getFontMetrics();
@@ -387,6 +405,13 @@ public class AstTimeline extends AstDisplayComponent {
         if (tlDarkErr[0] != null) throw new RuntimeException(tlDarkErr[0]);
         assert savedTlTheme.equals(theme().getName()) : "Timeline dark 分支后主题现场应恢复";
 
+        // 评审批 D：卡片默认关、节点无白描边
+        {
+            AstTimeline tt = new AstTimeline();
+            assert !tt.isCardEnabled() : "卡片包裹应默认关闭（评审批 D）";
+            tt.setCardEnabled(true);
+            assert tt.isCardEnabled() : "setCardEnabled(true) 应生效";
+        }
         System.out.println("AstTimeline self-check OK");
     }
     /**

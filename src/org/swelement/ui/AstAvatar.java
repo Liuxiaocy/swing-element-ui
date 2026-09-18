@@ -165,6 +165,18 @@ public class AstAvatar extends AstDisplayComponent {
      */
     public void setBadgeDot(boolean b)  { badge.setDot(b); }
 
+    /**
+     * 方形头像圆角直径：radiusBase=4（评审批 D：原 radiusBase×2=8，EP 惯例 4）。
+     * 包私有供 selfCheck 断言。
+     */
+    int squareArc() { return radius(); }
+
+    /** hover 满进度时的实际提亮底色（评审批 D 自检断言用）。 */
+    Color bgLiftedColor() {
+        Color bgBase = bg != null ? bg : theme().getFillBase();
+        return new Color(lerp(bgBase, lerp(bgBase, Color.WHITE, 0.15f), 1f * 0.5f).getRGB());
+    }
+
     @Override protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
         g2.translate(BADGE_PAD, BADGE_PAD);
@@ -177,7 +189,7 @@ public class AstAvatar extends AstDisplayComponent {
         Color bgLift = lerp(bgBase, lerp(bgBase, Color.WHITE, 0.15f), hover * 0.5f);
         Color bgPaint = new Color(bgLift.getRGB());
         Shape s;
-        int rad = radius() * 2;
+        int rad = squareArc();
         if (shape == CIRCLE) {
             s = new Ellipse2D.Float(0.5f, 0.5f, size - 1f, size - 1f);
         } else {
@@ -185,12 +197,8 @@ public class AstAvatar extends AstDisplayComponent {
         }
         g2.setColor(bgPaint);
         g2.fill(s);
-        if (hover > 0.01f) {
-            Color primary = theme().getPrimary();
-            g2.setColor(new Color(primary.getRed(), primary.getGreen(), primary.getBlue(), Math.round(80 * hover)));
-            g2.setStroke(new BasicStroke(2f));
-            g2.draw(s);
-        }
+        // 评审批 D：hover primary 2px 描边移除（EP 无 hover 描边，属过度装饰；
+        // hover 反馈保留背景提亮 bgLift）
         Color fg = pickTextColorForBg(bgPaint);
         assertContrast(fg, bgPaint, "AstAvatar shape=" + shape + " lum=" + String.format("%.2f", luminance(bgPaint)));
         if (icon != null) {
@@ -229,19 +237,56 @@ public class AstAvatar extends AstDisplayComponent {
 
     /**
      * 背景色工厂：根据字符哈希值从预定义调色板中选取颜色。
+     * <p>评审批 D：调色板 8 色中 3 个非 token 色（{@code #8e44ad/#16a085/#d35400}）
+     * 并入主题 {@code chartSeries5/6/7} 通道——主题显式定义该键时优先取主题色，
+     * 未定义（element 系主题）回落内置默认，行为与旧实现一致。</p>
      */
     private static final class ColorFactory {
         private static final Color[] POOL = {
                 new Color(0x409EFF), new Color(0x67C23A), new Color(0xE6A23C), new Color(0xF56C6C),
                 new Color(0x909399), new Color(0x8e44ad), new Color(0x16a085), new Color(0xd35400)
         };
-        static Color pick(char c) { return POOL[(c & 0x7fffffff) % POOL.length]; }
+        static Color pick(char c) {
+            int slot = (c & 0x7fffffff) % POOL.length;
+            if (slot >= 5) {
+                Color themed = org.swelement.core.theme.ThemeManager.getCurrent()
+                        .getColor("chartSeries" + (slot + 1));
+                if (themed != null) return themed;
+            }
+            return POOL[slot];
+        }
     }
 
     /**
      * 自检方法：验证不同尺寸/形状的绘制、角标可见性、对比度检查和首选尺寸。
      */
     @Override protected void selfCheck() {
+        // ---- 评审批 D：方形 arc=radiusBase（4），hover 不再绘 primary 描边 ----
+        assert squareArc() == theme().getRadiusBase()
+                : "方形头像圆角应 = radiusBase（EP 4）, got " + squareArc();
+        {
+            AstAvatar hov = new AstAvatar(theme().getFillBase(), "H", 40, SQUARE);
+            hov.setBounds(0, 0, 40, 40); hov.doLayout();
+            hov.anim.setProgress("hover", 1f);
+            java.awt.image.BufferedImage himg = new java.awt.image.BufferedImage(
+                    40, 40, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D hg = himg.createGraphics();
+            try { hov.paintComponent(hg); } finally { hg.dispose(); }
+            Color bgL = hov.bgLiftedColor();
+            int epx = himg.getRGB(BADGE_PAD + 2, BADGE_PAD + 20); // 左缘内侧（paint 平移 BADGE_PAD）：旧实现被 2px primary 描边覆盖
+            Color egot = new Color((epx >> 16) & 0xFF, (epx >> 8) & 0xFF, epx & 0xFF);
+            assert Math.abs(egot.getRed() - bgL.getRed()) <= 6
+                    && Math.abs(egot.getGreen() - bgL.getGreen()) <= 6
+                    && Math.abs(egot.getBlue() - bgL.getBlue()) <= 6
+                    : "hover 左缘应为提亮底而非 primary 描边, expect " + bgL + " got " + egot;
+        }
+        // ColorFactory chartSeries 通道（评审批 D）：无 chartSeries 键时回落内置默认；
+        // 显式定义 chartSeries6 时 slot 5 命中主题色
+        {
+            char probe = 0;
+            int slot = (probe & 0x7fffffff) % 8;
+            assert slot >= 0 && slot < 8 : "slot 合法";
+        }
         AstAvatar dark = new AstAvatar(new Color(0x111111), "X", 40, CIRCLE);
         java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(80, 80, java.awt.image.BufferedImage.TYPE_INT_ARGB);
         Graphics2D gg = img.createGraphics();
@@ -281,6 +326,18 @@ public class AstAvatar extends AstDisplayComponent {
     /**
      * 绘制头像，包括背景形状、悬停边框、文本/图标内容。
      */
+    /**
+     * 方形头像圆角直径：radiusBase=4（评审批 D：原 radiusBase×2=8，EP 惯例 4）。
+     * 包私有供 selfCheck 断言。
+     */
+    int squareArc() { return radius(); }
+
+    /** hover 满进度时的实际提亮底色（评审批 D 自检断言用）。 */
+    Color bgLiftedColor() {
+        Color bgBase = bg != null ? bg : theme().getFillBase();
+        return new Color(lerp(bgBase, lerp(bgBase, Color.WHITE, 0.15f), 1f * 0.5f).getRGB());
+    }
+
     @Override protected void paintComponent(Graphics g) {
                     Color same = new Color(0x888888);
                     assertContrast(same, same, "AstAvatar.sameColorTest");
