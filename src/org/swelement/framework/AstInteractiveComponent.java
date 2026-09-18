@@ -57,10 +57,10 @@ public abstract class AstInteractiveComponent extends AstAbstractComponent
     protected void initComponent() {
         super.initComponent();
         // 注册三个标准动画
-        anim.register(AnimationManager.HOVER, 150, Easing::easeInOut);
-        anim.register(AnimationManager.ACTIVE, 120, Easing::easeInOut);
-        anim.register(AnimationManager.FOCUS, 200, Easing::easeInOut);
-        anim.register(AnimationManager.SELECTED, 200, Easing::easeInOut);
+        anim.register(AnimationManager.HOVER, theme().getAnimFast(), Easing::easeInOut);
+        anim.register(AnimationManager.ACTIVE, theme().getAnimFast(), Easing::easeInOut);
+        anim.register(AnimationManager.FOCUS, theme().getAnimBase(), Easing::easeInOut);
+        anim.register(AnimationManager.SELECTED, theme().getAnimBase(), Easing::easeInOut);
         // 安装事件监听
         installInteractionListeners();
         // 键盘可达性：企业应用硬需求，所有交互组件默认可聚焦且可用键盘激活

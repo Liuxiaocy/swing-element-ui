@@ -139,7 +139,7 @@ public class AstTimeline extends AstDisplayComponent {
         for (Item it : items) if (it == null) throw new IllegalArgumentException("item must not be null");
         this.items = new ArrayList<Item>(items);
         for (int i = 0; i < this.items.size(); i++) {
-            anim.register("hover_" + i, 150, Easing::easeInOut);
+            anim.register("hover_" + i, theme().getAnimFast(), Easing::easeInOut);
         }
         addMouseMotionListener(new java.awt.event.MouseMotionAdapter() {
             @Override public void mouseMoved(java.awt.event.MouseEvent e) {

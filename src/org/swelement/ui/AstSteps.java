@@ -38,7 +38,7 @@ import java.util.function.Consumer;
  * <h3>设计要点</h3>
  * <ul>
  *   <li>圆形节点（28px 直径）+ 标签 + 连接线</li>
- *   <li>切换动画：节点底色与连接线在 {@link #SWITCH_MS} ms 内从旧状态过渡到新状态</li>
+ *   <li>切换动画：节点底色与连接线在 base 档（getAnimBase()=220ms，S-10）内从旧状态过渡到新状态</li>
  *   <li>简洁风格（{@link #setSimple(boolean)}）：节点退化为小圆点，不画数字/对勾/图标</li>
  *   <li>显式状态可覆盖由 {@code current} 自动推导的状态</li>
  *   <li>对比度自检：进行中数字使用 {@link #pickTextColorForBg(Color)} 自动选择高对比度颜色</li>
@@ -113,11 +113,7 @@ public class AstSteps extends AstAbstractComponent {
     private static final int SIMPLE_LINE_W = 1;
     /** 标签行高预留（px），字号 14 的行高 + 余量。 */
     private static final int LABEL_H = 20;
-    /**
-     * 步骤切换动画时长（ms）。
-     * 节点底色与连接线在此期间从旧状态（current 变化前）的配色平滑过渡到新状态（current 变化后）的配色。
-     */
-    public static final int SWITCH_MS = 260;
+    // S-10：步骤切换动画走主题 base 档（原 SWITCH_MS=260 → 220）；SWITCH_MS 常量随之移除。
 
     /**
      * 创建步骤条组件。
@@ -139,7 +135,7 @@ public class AstSteps extends AstAbstractComponent {
         super.initComponent();
         // 初值设为 1f = 「已完成过渡」，这样未发生切换时绘制的就是当前状态本身；
         // setCurrent 时 go(0→1)，绘制便在「旧 current 的配色」与「新 current 的配色」之间插值。
-        anim.register("switch", SWITCH_MS, Easing::easeOut);
+         anim.register("switch", theme().getAnimBase(), Easing::easeOut); // S-10：步骤切换=base（原 260）
         anim.setProgress("switch", 1f);
     }
 

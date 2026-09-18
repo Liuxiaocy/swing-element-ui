@@ -50,12 +50,14 @@ public class AnimatedPopup extends JComponent {
                 put(PopupLayer.MODAL, 200);
             }};
 
-    /** 关闭动画器：控制淡出效果（mac 调优：250ms，与弹层"从容感"节奏一致） */
-    private final Animator closeAnim = new Animator(250, new org.swelement.core.Easing() {
-        public float apply(float t) { return org.swelement.core.Easing.easeIn(t); }
-    }, new Animator.Listener() {
-        public void update(float v) { alpha = 1f - v; repaint(); }
-    });
+    /** 关闭动画器：控制淡出效果（S-10：时长走主题 base 档 220，原 mac 调优 250 就近归档） */
+    private final Animator closeAnim = new Animator(
+            org.swelement.core.theme.ThemeManager.getCurrent().getAnimBase(),
+            new org.swelement.core.Easing() {
+                public float apply(float t) { return org.swelement.core.Easing.easeIn(t); }
+            }, new Animator.Listener() {
+                public void update(float v) { alpha = 1f - v; repaint(); }
+            });
 
     /** 打开动画器：控制淡入效果 */
     private final Animator openAnim;
@@ -175,7 +177,8 @@ public class AnimatedPopup extends JComponent {
         content.setOpaque(false);
         content.setLayout(new BorderLayout());
         add(content);
-        openAnim = new Animator(300, Easing::easeOut, v -> {
+        openAnim = new Animator(org.swelement.core.theme.ThemeManager.getCurrent().getAnimSlow(),
+                Easing::easeOut, v -> {
             alpha = v;
             repaint();
         });

@@ -52,8 +52,8 @@ public class AstSlider extends AstInteractiveComponent {
      */
     public AstSlider(int min, int max, int value) {
         this.min = min; this.max = max; this.value = value;
-        anim.register("thumb", 200, Easing::easeOut);
-        anim.register("hover", 150, Easing::easeInOut);
+        anim.register("thumb", theme().getAnimBase(), Easing::easeOut);
+        anim.register("hover", theme().getAnimFast(), Easing::easeInOut);
         MouseAdapter m = new MouseAdapter() {
             public void mousePressed(MouseEvent e)  { if (!isEnabled()) return; dragging = true; setValueFrom(e.getX()); }
             public void mouseDragged(MouseEvent e)  { if (!isEnabled()) return; setValueFrom(e.getX()); }

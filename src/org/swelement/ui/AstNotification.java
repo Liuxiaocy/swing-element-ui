@@ -421,7 +421,7 @@ public class AstNotification {
         @Override
         protected void initComponent() {
             super.initComponent();
-            anim.register("in", 260, Easing::easeOut);
+            anim.register("in", theme().getAnimBase(), Easing::easeOut);
             addMouseListener(new MouseAdapter() {
                 @Override public void mousePressed(MouseEvent e) {
                     if (closeRect != null && closeRect.contains(e.getPoint())) hideCard(NotificationCard.this);

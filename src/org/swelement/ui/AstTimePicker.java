@@ -85,7 +85,7 @@ public class AstTimePicker extends AstInteractiveComponent {
         this.popup = new AnimatedPopup();
         this.popup.setDismissListener(new Runnable() { public void run() { open = false; }});
         AnimatedPopup.registerGlobal(popup, AnimatedPopup.PopupLayer.POPUP);
-        anim.register("hover", 150, Easing::easeInOut);
+        anim.register("hover", theme().getAnimFast(), Easing::easeInOut);
         setFont(theme().getFontSmall()); // S-9：触发框时间文字走主题字体（原 LAF 字体），small 档 14
         addMouseListener(new MouseAdapter() {
             @Override public void mouseEntered(MouseEvent e) { anim.stop("hover"); anim.goTo("hover", 1f); }

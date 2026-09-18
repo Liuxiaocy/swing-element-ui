@@ -105,8 +105,8 @@ public class AstSplitButton extends AstInteractiveComponent {
         super.initComponent();
         setFont(theme().getFontBase());
         // hover / press 动画：goTo 中断续接（区间切换速度连续、无闪回）
-        anim.register("hover", 150, Easing::easeInOut);
-        anim.register("press", 120, Easing::easeInOut);
+        anim.register("hover", theme().getAnimFast(), Easing::easeInOut);
+        anim.register("press", theme().getAnimFast(), Easing::easeInOut);
         // 次级弹层：AstMenu 等普通 JComponent 路径（基类构造期调用，此处才可安全赋值）
         popup = new AnimatedPopup();
         popup.setDismissListener(new Runnable() { public void run() { menuOpen = false; }});

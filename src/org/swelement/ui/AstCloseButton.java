@@ -53,7 +53,7 @@ public class AstCloseButton extends AstInteractiveComponent {
         // S-1 token 化：默认墨在构造期从当前主题派生（此后仍可被宿主组件 setColor/setHoverColor 覆盖）。
         this.color = theme().getTextRegular();
         this.hoverColor = defaultHoverInk();
-        anim.register("hover", 150, Easing::easeInOut);
+        anim.register("hover", theme().getAnimFast(), Easing::easeInOut);
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         // hover（进入/离开）由基类 AstInteractiveComponent.installInteractionListeners()
         // 统一驱动 HOVER 通道（start/stop 语义与 goTo(1/0) 等价），此处不再重复挂监听；

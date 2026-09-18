@@ -128,7 +128,7 @@ public class AstBadge extends AstDisplayComponent {
     @Override
     protected void initComponent() {
         super.initComponent();
-        anim.register("pop", 200, Easing::easeOut);
+        anim.register("pop", theme().getAnimBase(), Easing::easeOut);
         anim.setProgress("pop", 1f); // 默认全显（对应原 scale=1f），dot/未触发 pop 时为满尺寸
     }
 

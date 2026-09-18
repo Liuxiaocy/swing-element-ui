@@ -279,7 +279,7 @@ public class AstMessage {
         @Override
         protected void initComponent() {
             super.initComponent();
-            anim.register("in", 220, Easing::easeOut);
+            anim.register("in", theme().getAnimBase(), Easing::easeOut);
         }
 
         @Override

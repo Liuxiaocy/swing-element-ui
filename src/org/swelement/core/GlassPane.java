@@ -29,9 +29,12 @@ public class GlassPane extends JPanel {
             repaint();
         }
     };
-    private final Animator alphaAnim = new Animator(200, new org.swelement.core.Easing() {
-        public float apply(float t) { return org.swelement.core.Easing.easeOut(t); }
-    }, fadeListener);
+    // S-10：遮罩淡入淡出时长走主题 base 档（原 200）
+    private final Animator alphaAnim = new Animator(
+            org.swelement.core.theme.ThemeManager.getCurrent().getAnimBase(),
+            new org.swelement.core.Easing() {
+                public float apply(float t) { return org.swelement.core.Easing.easeOut(t); }
+            }, fadeListener);
     private int startAlpha = 0;
     private boolean fadeDirectionOut = false;
     private int alpha;

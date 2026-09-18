@@ -211,7 +211,7 @@ public class AstDrawer {
             this.ownerSize = ownerSize == null ? new Dimension(800, 600) : ownerSize;
             this.onClose = onClose;
             this.userOnClosed = userOnClosed;
-            slide = new Animator(240, new Easing() { public float apply(float t) { return Easing.easeInOut(t); }},
+            slide = new Animator(theme().getAnimBase(), new Easing() { public float apply(float t) { return Easing.easeInOut(t); }},
                 new Animator.Listener() { public void update(float v) { progress = v; repositionOffscreen(); repaint(); }});
             buildLayout();
         }
@@ -315,7 +315,7 @@ public class AstDrawer {
             // 关闭按钮：自绘 36x36 区域，hover 变 FILL_BASE
             AstInteractiveComponent closeBtn = new AstInteractiveComponent() {
                 {
-                    anim.register("hover", 150, Easing::easeInOut);
+                    anim.register("hover", theme().getAnimFast(), Easing::easeInOut);
                     setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
                     addMouseListener(new java.awt.event.MouseAdapter() {
                         @Override public void mouseEntered(java.awt.event.MouseEvent e) {

@@ -32,7 +32,7 @@ public class AstStatistic extends AstDisplayComponent {
     private AstSparkline sparkline;
 
     public AstStatistic(String label, double value) {
-        anim.register("count", 400, Easing::easeOut);
+        anim.register("count", theme().getAnimSlow(), Easing::easeOut);
         this.label = label;
         this.value = value;
         this.displayed = value;

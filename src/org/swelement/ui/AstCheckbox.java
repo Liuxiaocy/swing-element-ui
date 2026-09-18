@@ -92,8 +92,8 @@ public class AstCheckbox extends AstInteractiveComponent {
     @Override
     protected void initComponent() {
         super.initComponent();
-        anim.register("fill", 200, Easing::easeInOut);
-        anim.register("check", 200, Easing::easeOut);
+        anim.register("fill", theme().getAnimBase(), Easing::easeInOut);
+        anim.register("check", theme().getAnimBase(), Easing::easeOut);
     }
 
     /**

@@ -121,7 +121,7 @@ public class AstLoading extends AstAbstractComponent {
     @Override
     protected void initComponent() {
         super.initComponent();
-        anim.register("fade", 220, Easing::easeOut);
+        anim.register("fade", theme().getAnimBase(), Easing::easeOut);
     }
 
     /**

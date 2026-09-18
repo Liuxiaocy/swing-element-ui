@@ -159,7 +159,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
     @Override
     protected void initComponent() {
         super.initComponent();
-        anim.register(BOX_HOVER, 180, Easing::easeInOut);
+        anim.register(BOX_HOVER, theme().getAnimFast(), Easing::easeInOut); // S-10：触发框 hover=fast（原 180）
     }
 
     // ===================== 区间模式 API =====================
@@ -535,7 +535,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             this.viewMonth = (initialMonth == null ? LocalDate.now() : initialMonth).withDayOfMonth(1);
             setOpaque(false);
             setLayout(new BorderLayout());
-            hoverAnim.register(DAY_HOVER, 120, Easing::easeInOut);
+            hoverAnim.register(DAY_HOVER, theme().getAnimFast(), Easing::easeInOut); // S-10：格 hover=fast（原 120）
             addMouseListener(new MouseAdapter() {
                 @Override public void mouseClicked(MouseEvent e) { handleClick(e.getX(), e.getY()); }
                 @Override public void mouseExited(MouseEvent e)  { setHoverDay(null); }

@@ -44,8 +44,6 @@ public final class AstProgressOverlay {
     /** target 上记录活动 Handle 的 client property 键 */
     private static final String CLIENT_KEY = "swelement.progressOverlay.handle";
 
-    /** 遮罩淡入淡出时长（ms） */
-    private static final int FADE_MS = 200;
     /** 指示器旋转周期（ms/圈），与 AstLoading 节奏一致 */
     private static final int SPIN_CYCLE_MS = 1000;
     /** 指示器默认外径（px） */
@@ -164,7 +162,7 @@ public final class AstProgressOverlay {
         @Override
         protected void initComponent() {
             super.initComponent();
-            anim.register("fade", FADE_MS, Easing::easeOut);
+            anim.register("fade", theme().getAnimBase(), Easing::easeOut); // S-10：遮罩淡入淡出=base（原 200）
             anim.register("spin", SPIN_CYCLE_MS, Easing::linear);
         }
 
@@ -411,7 +409,7 @@ public final class AstProgressOverlay {
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 handleRef[0].remove(); // 淡出后摘除
             }});
-            Thread.sleep(FADE_MS + 250); // 等待淡出 + detach 回调（EDT）
+            Thread.sleep(org.swelement.core.theme.ThemeManager.getCurrent().getAnimBase() + 250); // 等待淡出 + detach 回调（EDT）
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 Handle h = handleRef[0];
                 assert !h.isInstalled() : "remove 后 isInstalled 应为 false";
@@ -427,7 +425,7 @@ public final class AstProgressOverlay {
                 assert h2 != h && h2.isInstalled() : "remove 后应可重新 install";
                 h2.remove();
             }});
-            Thread.sleep(FADE_MS + 250);
+            Thread.sleep(org.swelement.core.theme.ThemeManager.getCurrent().getAnimBase() + 250);
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 frameRef[0].dispose();
             }});

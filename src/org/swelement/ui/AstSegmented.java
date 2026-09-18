@@ -106,7 +106,7 @@ public class AstSegmented extends AstInteractiveComponent {
         // mac 密度排版：基准字号随主题 token
         setFont(theme().getFontBase());
         // hover 淡灰底动画：goTo 中断续接（快速划过多段速度连续、无闪回）
-        anim.register("segHover", 150, Easing::easeInOut);
+        anim.register("segHover", theme().getAnimFast(), Easing::easeInOut);
         // 鼠标：按下选中、移动跟踪 hover 段
         addMouseListener(new MouseAdapter() {
             @Override

@@ -46,7 +46,7 @@ public class AstProgress extends AstDisplayComponent {
     @Override
     protected void initComponent() {
         super.initComponent();
-        anim.register("fill", 300, Easing::easeOut);
+        anim.register("fill", theme().getAnimSlow(), Easing::easeOut);
     }
 
     /**

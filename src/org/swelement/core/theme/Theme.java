@@ -242,6 +242,41 @@ public interface Theme {
      */
     default Font getFontCaption() { return getFontSmall(); }
 
+    // 动画时长 token（与排版/间距预设同构：语义档聚合具体毫秒值，全主题统一、不随明暗变化）：
+    //   fast 150ms —— hover/微反馈（hover 高亮、按下、勾选填充、箭头/清空淡入等瞬时交互反馈）；
+    //   base 220ms —— 展开/入场/状态切换（弹层开关、指示器滑动、焦点描边、内容切换、抽屉推入）；
+    //   slow 300ms —— 页面级滑移/大幅过渡（轮播滑动、开关滑块、告警入场、数字滚动、进度填充）。
+    // 缓动约定在组件注册处声明（hover/状态类 easeInOut，入场类 easeOut）；
+    // 例外保留：spinner/循环类动画为周期（spin/load），不是过渡时长，不归档。
+
+    /**
+     * 动画快档 150ms：hover/微反馈类过渡。
+     * <p>语义层 token（用途命名，全主题统一，不随明暗变化）。
+     * 三层映射：{@code getAnimFast()}（语义）→ 150ms。
+     *
+     * @return 快档时长（毫秒）
+     */
+    default int getAnimFast() { return 150; }
+
+    /**
+     * 动画基准档 220ms：展开/入场/状态切换类过渡。
+     * <p>语义层 token（用途命名，全主题统一，不随明暗变化）。
+     * 三层映射：{@code getAnimBase()}（语义）→ 220ms。
+     *
+     * @return 基准档时长（毫秒）
+     */
+    default int getAnimBase() { return 220; }
+
+    /**
+     * 动画慢档 300ms：页面级滑移/大幅过渡。
+     * <p>语义层 token（用途命名，全主题统一，不随明暗变化）。
+     * 三层映射：{@code getAnimSlow()}（语义）→ 300ms。
+     * mac「从容感」弹层节奏（300ms 级）即落在本档，无冲突。
+     *
+     * @return 慢档时长（毫秒）
+     */
+    default int getAnimSlow() { return 300; }
+
     // 间距 token 体系（三层架构，见 .agents/skills/design-tokens-structure 与
     // component-design-guidelines「间距与排版 token」；默认实现，主题禁止覆写为栅格外取值）：
     //   尺码层（primitive 原始值族）—— getSpaceXs..Xxl：上下文无关的 4/8pt 栅格取值，

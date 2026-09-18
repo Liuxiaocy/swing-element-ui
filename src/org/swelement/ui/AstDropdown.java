@@ -262,7 +262,7 @@ public class AstDropdown extends AstInteractiveComponent {
         ItemRow(final Item item) {
             this.item = item;
             setLayout(new BorderLayout());
-            anim.register("hover", 150, Easing::easeInOut);
+            anim.register("hover", theme().getAnimFast(), Easing::easeInOut);
             setFont(theme().getFontSmall()); // S-9：菜单行文字走主题字体（原 LAF 字体），small 档 14
             addMouseListener(new MouseAdapter() {
                 @Override public void mouseEntered(MouseEvent e) {

@@ -30,7 +30,7 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
     private ColorScale scale;
 
     public AstCalendarHeatmap(CalendarHeatmapData data, ColorScale scale) {
-        anim.register("fade", 400, Easing::easeOut);
+        anim.register("fade", theme().getAnimSlow(), Easing::easeOut);
         setData(data);
         setColorScale(scale);
     }

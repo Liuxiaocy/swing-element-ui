@@ -62,7 +62,7 @@ public class AstSwitch extends AstInteractiveComponent {
     @Override
     protected void initComponent() {
         super.initComponent();
-        anim.register("slide", 300, Easing::easeInOut);
+        anim.register("slide", theme().getAnimSlow(), Easing::easeInOut);
         // 启用鼠标拖动事件：基类只注册了 MouseListener，MOUSE_DRAGGED
         // （走 processMouseMotionEvent）默认不派发，须显式开启 motion 事件掩码
         enableEvents(AWTEvent.MOUSE_MOTION_EVENT_MASK);
@@ -271,6 +271,9 @@ public class AstSwitch extends AstInteractiveComponent {
      */
     @Override
     protected void selfCheck() {
+        // S-10 时长 token：滑块滑移 = slow 档（页面级滑移）
+        assert anim.get("slide").getBaseDurationMs() == theme().getAnimSlow()
+                : "Switch slide 时长应为 slow 档, got " + anim.get("slide").getBaseDurationMs();
         AstSwitch s = new AstSwitch();
         assert s.getPreferredSize().width == 44 : "default width, got " + s.getPreferredSize().width;
         assert s.getPreferredSize().height == 22 : "default height, got " + s.getPreferredSize().height;

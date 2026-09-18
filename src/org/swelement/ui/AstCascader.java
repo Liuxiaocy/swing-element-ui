@@ -543,7 +543,7 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             setMinimumSize(new Dimension(COL_W, ROW_H));
             setPreferredSize(new Dimension(COL_W, ROW_H));
             setMaximumSize(new Dimension(COL_W, ROW_H));
-            anim.register("hover", 150, Easing::easeInOut);
+            anim.register("hover", theme().getAnimFast(), Easing::easeInOut);
             setFont(theme().getFontSmall()); // S-9：选项行文字走主题字体（原 LAF 字体），small 档 14
             addMouseListener(new MouseAdapter() {
                 @Override public void mouseEntered(MouseEvent e) {

@@ -64,7 +64,7 @@ public class AstCalendar extends AstInteractiveComponent {
     @Override
     protected void initComponent() {
         super.initComponent();
-        anim.register("fade", 180, Easing::easeOut);
+        anim.register("fade", theme().getAnimBase(), Easing::easeOut); // S-10：翻月过渡=base（原 180）
         anim.setProgress("fade", 1f);
     }
 

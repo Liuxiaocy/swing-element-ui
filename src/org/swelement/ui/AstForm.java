@@ -400,8 +400,8 @@ public class AstForm extends AstContainerComponent {
             setLayout(new BorderLayout(theme().getSpaceInline(), theme().getSpaceXs()));
             setFont(UIManager.getFont("Label.font"));
 
-            anim.register("error", 200, Easing::easeOut);
-            anim.register("shake", 300, Easing::easeInOut);
+            anim.register("error", theme().getAnimBase(), Easing::easeOut);
+            anim.register("shake", theme().getAnimSlow(), Easing::easeInOut);
 
             boolean required = false;
             for (ValidationRule r : rules) if (r instanceof RequiredRule) { required = true; break; }

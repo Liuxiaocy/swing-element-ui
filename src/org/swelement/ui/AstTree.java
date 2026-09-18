@@ -161,7 +161,7 @@ public class AstTree extends AstInteractiveComponent {
     @Override
     protected void initComponent() {
         super.initComponent();
-        anim.register("hover", 150, Easing::easeInOut);
+        anim.register("hover", theme().getAnimFast(), Easing::easeInOut);
     }
 
     /**

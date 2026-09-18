@@ -144,9 +144,9 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     @Override
     protected void initComponent() {
         super.initComponent();
-        anim.register("focus", 200, Easing::easeInOut);
-        anim.register("hover", 150, Easing::easeInOut);
-        anim.register("clear", 150, Easing::easeInOut);
+        anim.register("focus", theme().getAnimBase(), Easing::easeInOut);
+        anim.register("hover", theme().getAnimFast(), Easing::easeInOut);
+        anim.register("clear", theme().getAnimFast(), Easing::easeInOut);
     }
 
     /**
@@ -779,6 +779,11 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
 
     @Override
     protected void selfCheck() {
+        // S-10 时长 token：focus 状态过渡 = base 档（原 200）、hover/clear = fast 档
+        assert anim.get("focus").getBaseDurationMs() == theme().getAnimBase()
+                : "Input focus 时长应为 base 档, got " + anim.get("focus").getBaseDurationMs();
+        assert anim.get("hover").getBaseDurationMs() == theme().getAnimFast()
+                : "Input hover 时长应为 fast 档, got " + anim.get("hover").getBaseDurationMs();
         AstInput df = new AstInput("默认");
         assert df.getPreferredSize().height == 32 : "DEFAULT height 32, got " + df.getPreferredSize().height;
         AstInput lg = new AstInput("大");

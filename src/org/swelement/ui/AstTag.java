@@ -114,7 +114,7 @@ public class AstTag extends AstDisplayComponent {
     @Override
     protected void initComponent() {
         super.initComponent();
-        anim.register("close", 200, Easing::easeInOut);
+        anim.register("close", theme().getAnimBase(), Easing::easeInOut);
     }
 
     /**

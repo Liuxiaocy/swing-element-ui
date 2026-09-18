@@ -96,8 +96,8 @@ public class AstAlert extends AstContainerComponent {
     @Override
     protected void initComponent() {
         super.initComponent();
-        anim.register("in", 300, Easing::easeOut);
-        anim.register("out", 250, Easing::easeIn);
+        anim.register("in", theme().getAnimSlow(), Easing::easeOut);
+        anim.register("out", theme().getAnimBase(), Easing::easeIn);
     }
 
     /**
@@ -363,6 +363,11 @@ public class AstAlert extends AstContainerComponent {
      */
     @Override
     protected void selfCheck() {
+        // S-10 时长 token：入场 = slow 档、退场 = base 档
+        assert anim.get("in").getBaseDurationMs() == theme().getAnimSlow()
+                : "Alert in 时长应为 slow 档, got " + anim.get("in").getBaseDurationMs();
+        assert anim.get("out").getBaseDurationMs() == theme().getAnimBase()
+                : "Alert out 时长应为 base 档, got " + anim.get("out").getBaseDurationMs();
         // S-9 字号映射：Alert 标题字体 = small 档 14 + BOLD（与绘制共用 alertTitleFont 公式）
         assert alertTitleFont().getSize2D() == 14f && alertTitleFont().isBold()
                 : "Alert 标题字体应为 small 14 BOLD, got " + alertTitleFont().getSize2D();

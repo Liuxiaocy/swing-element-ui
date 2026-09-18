@@ -45,9 +45,6 @@ public class AstTriStateCheckBox extends AstInteractiveComponent {
     /** 组件四周留白（px） */
     private static final int INSET = 2;
 
-    /** 符号 alpha 过渡时长（ms） */
-    private static final int MARK_TRANSITION_MS = 180;
-
     /** 当前状态 */
     private State state = State.UNSELECTED;
 
@@ -64,8 +61,8 @@ public class AstTriStateCheckBox extends AstInteractiveComponent {
     @Override
     protected void initComponent() {
         super.initComponent();
-        anim.register("check", MARK_TRANSITION_MS, Easing::easeInOut);
-        anim.register("dash", MARK_TRANSITION_MS, Easing::easeInOut);
+         anim.register("check", theme().getAnimFast(), Easing::easeInOut); // S-10：勾选微反馈=fast（原 180）
+         anim.register("dash", theme().getAnimFast(), Easing::easeInOut);
     }
 
     /**

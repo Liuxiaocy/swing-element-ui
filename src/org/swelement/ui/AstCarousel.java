@@ -108,8 +108,8 @@ public class AstCarousel extends AstInteractiveComponent {
     @Override
     protected void initComponent() {
         super.initComponent();
-        anim.register("slide", 300, Easing::easeInOut);
-        anim.register("arrow", 180, Easing::easeInOut);
+        anim.register("slide", theme().getAnimSlow(), Easing::easeInOut);
+        anim.register("arrow", theme().getAnimFast(), Easing::easeInOut); // S-10：箭头 hover=fast（原 180）
     }
 
     /**

@@ -35,7 +35,7 @@ public class AstFunnel extends AstDisplayComponent {
 
     public AstFunnel(ChartData data) {
         if (data == null) throw new IllegalArgumentException("data cannot be null");
-        anim.register("enter", 400, org.swelement.core.Easing::easeOut);
+        anim.register("enter", theme().getAnimSlow(), org.swelement.core.Easing::easeOut);
         palette = ChartPalette.resolve(theme());
         setData(data);
         MouseAdapter hover = new MouseAdapter() {

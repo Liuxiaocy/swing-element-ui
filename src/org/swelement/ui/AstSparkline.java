@@ -33,7 +33,7 @@ public class AstSparkline extends AstDisplayComponent {
     private Color color; // null = 主题 primary
 
     public AstSparkline(double... values) {
-        anim.register("tween", 400, Easing::easeInOut);
+        anim.register("tween", theme().getAnimSlow(), Easing::easeInOut);
         setValues(values);
     }
 

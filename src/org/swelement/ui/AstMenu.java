@@ -68,8 +68,6 @@ public class AstMenu extends AstInteractiveComponent {
     private static final int SUB_ROW_H = 36;            // 竖向内联子项行高
     /** 竖向模式默认侧栏宽度（px）。 */
     private static final int DEFAULT_SIDEBAR_W = 200;  // 竖向模式默认侧栏宽
-    /** 展开/收起动画时长（ms）。 */
-    private static final int EXPAND_MS = 220;           // 展开/收起动画时长
 
     /**
      * 子项文字左缩进（px）= {@code getSpaceXl()}（32）。
@@ -139,10 +137,10 @@ public class AstMenu extends AstInteractiveComponent {
         // 主/子同档与 Element Plus 菜单一致，层级由缩进/指示条承载，不再靠字号区分）：
         // 原 UIManager.getFont("Label.font") = 12pt/LAF 族已先行 token 化。
         setFont(theme().getFontSmall());
-        anim.register("indX", 250, Easing::easeInOut);
-        anim.register("indW", 250, Easing::easeInOut);
-        anim.register("indY", 250, Easing::easeInOut);   // 竖向模式指示器（左竖条）
-        anim.register("indH", 250, Easing::easeInOut);
+        anim.register("indX", theme().getAnimBase(), Easing::easeInOut);
+        anim.register("indW", theme().getAnimBase(), Easing::easeInOut);
+        anim.register("indY", theme().getAnimBase(), Easing::easeInOut);   // 竖向模式指示器（左竖条）
+        anim.register("indH", theme().getAnimBase(), Easing::easeInOut);
         subList.setOpaque(false);
         subList.setLayout(new BoxLayout(subList, BoxLayout.Y_AXIS));
         subPopup.getContent().add(subList, BorderLayout.CENTER);
@@ -208,7 +206,7 @@ public class AstMenu extends AstInteractiveComponent {
     public void addMenuItem(String label, Runnable action) {
         int idx = entries.size();
         entries.add(new Entry(label, action, idx));
-        anim.register("hover_" + idx, 150, Easing::easeInOut);
+        anim.register("hover_" + idx, theme().getAnimFast(), Easing::easeInOut);
         recomputePreferredSize();
         repaint();
     }
@@ -223,11 +221,11 @@ public class AstMenu extends AstInteractiveComponent {
     public void addSubMenu(String label, String[] subLabels, Runnable[] subActions) {
         int idx = entries.size();
         entries.add(new Entry(label, null, subLabels, subActions, idx));
-        anim.register("hover_" + idx, 150, Easing::easeInOut);
-        anim.register("expand_" + idx, EXPAND_MS, Easing::easeInOut);
+        anim.register("hover_" + idx, theme().getAnimFast(), Easing::easeInOut);
+         anim.register("expand_" + idx, theme().getAnimBase(), Easing::easeInOut); // S-10：展开=base（原 EXPAND_MS 220）
         if (subLabels != null) {
             for (int s = 0; s < subLabels.length; s++) {
-                anim.register("sh_" + idx + "_" + s, 150, Easing::easeInOut);
+                anim.register("sh_" + idx + "_" + s, theme().getAnimFast(), Easing::easeInOut);
             }
         }
         recomputePreferredSize();
@@ -596,7 +594,7 @@ public class AstMenu extends AstInteractiveComponent {
         SubMenuItem(String text, Runnable action) {
             this.text = text;
             this.action = action;
-            anim.register("hover", 150, Easing::easeInOut);
+            anim.register("hover", theme().getAnimFast(), Easing::easeInOut);
             setPreferredSize(new Dimension(140, 32));
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             addMouseListener(new MouseAdapter() {
@@ -944,7 +942,7 @@ public class AstMenu extends AstInteractiveComponent {
         // 多开（Bug 9，默认 uniqueOpen=false）：展开另一项 → 前一项保持展开
         am.addSubMenu("帮助", new String[]{"关于"}, new Runnable[]{null});
         am.toggleExpanded(3);
-        try { Thread.sleep(EXPAND_MS + 150); } catch (InterruptedException ignore) {}
+        try { Thread.sleep(theme().getAnimBase() + 150); } catch (InterruptedException ignore) {}
         am.anim.stopAll();
         float p1 = am.anim.getProgress("expand_1");
         assert p1 > 0.99f : "多开：前一项必须保持展开, expand_1=" + p1;
@@ -975,7 +973,7 @@ public class AstMenu extends AstInteractiveComponent {
         um.anim.stopAll();
         um.anim.setProgress("expand_0", 1f);
         um.toggleExpanded(1);
-        try { Thread.sleep(EXPAND_MS + 150); } catch (InterruptedException ignore) {}
+        try { Thread.sleep(theme().getAnimBase() + 150); } catch (InterruptedException ignore) {}
         um.anim.stopAll();
         assert um.isExpanded(1) : "手风琴：新项应展开";
         assert !um.isExpanded(0) : "手风琴：前一项应自动收起";

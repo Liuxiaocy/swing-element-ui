@@ -34,8 +34,6 @@ import java.awt.image.BufferedImage;
  */
 public class AstCircularProgress extends AstDisplayComponent {
 
-    /** 弧段角度插值时长（ms） */
-    private static final int FILL_MS = 300;
     /** 不确定态旋转周期（ms/圈） */
     private static final int SPIN_CYCLE_MS = 1000;
     /** 不确定态弧段跨度（度） */
@@ -58,7 +56,7 @@ public class AstCircularProgress extends AstDisplayComponent {
     @Override
     protected void initComponent() {
         super.initComponent();
-        anim.register("fill", FILL_MS, Easing::easeOut);
+        anim.register("fill", theme().getAnimSlow(), Easing::easeOut); // S-10：弧段插值=slow（原 300）
         anim.register("spin", SPIN_CYCLE_MS, Easing::linear);
     }
 

@@ -66,7 +66,7 @@ public class AstRate extends AstInteractiveComponent {
         this.max = max;
         this.allowHalf = allowHalf;
         this.value = initialValue;
-        anim.register("hover", 150, Easing::easeInOut);
+        anim.register("hover", theme().getAnimFast(), Easing::easeInOut);
         // 焦点由基类 AstInteractiveComponent.installKeyboardSupport() 统一设置
         addMouseMotionListener(new MouseMotionAdapter() {
             @Override public void mouseMoved(MouseEvent e) {

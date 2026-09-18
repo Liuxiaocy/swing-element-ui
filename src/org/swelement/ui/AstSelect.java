@@ -164,8 +164,8 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     @Override
     protected void initComponent() {
         super.initComponent();
-        anim.register("arrow", 200, Easing::easeInOut);
-        anim.register("clear", 150, Easing::easeInOut);
+        anim.register("arrow", theme().getAnimBase(), Easing::easeInOut);
+        anim.register("clear", theme().getAnimFast(), Easing::easeInOut);
     }
 
     /**

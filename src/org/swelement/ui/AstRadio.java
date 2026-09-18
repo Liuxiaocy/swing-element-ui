@@ -43,10 +43,10 @@ public class AstRadio extends AstInteractiveComponent {
     @Override
     protected void initComponent() {
         super.initComponent();
-        anim.register("dot", 200, Easing::easeOut);
-        anim.register("border", 200, Easing::easeInOut);
+        anim.register("dot", theme().getAnimBase(), Easing::easeOut);
+        anim.register("border", theme().getAnimBase(), Easing::easeInOut);
         // 按钮态背景填充动画（未选中=浅底，选中=主色），与圆形态 dot/border 共存互不干扰
-        anim.register("fill", 200, Easing::easeInOut);
+        anim.register("fill", theme().getAnimBase(), Easing::easeInOut);
     }
 
     /**

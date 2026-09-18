@@ -27,6 +27,15 @@ public class Animator {
     int currentDurationMs;
     /** 缓动函数 */
     private final Easing easing;
+
+    /**
+     * 基准时长（毫秒）：注册时传入的时长 token 值（S-10 三档收敛的断言入口；
+     * playTo 缩放用的是内部 currentDurationMs，不影响本值）。
+     *
+     * @return 基准时长（毫秒）
+     */
+    public int getBaseDurationMs() { return baseDurationMs; }
+
     /** 值更新回调 */
     private final Listener listener;
     private float from;

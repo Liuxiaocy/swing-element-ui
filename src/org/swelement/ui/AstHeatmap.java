@@ -45,7 +45,7 @@ public class AstHeatmap extends AstDisplayComponent {
     private int hoverRow = -1, hoverCol = -1;
 
     public AstHeatmap(HeatmapData data, ColorScale scale) {
-        anim.register("fade", 400, Easing::easeOut);
+        anim.register("fade", theme().getAnimSlow(), Easing::easeOut);
         setData(data);
         setColorScale(scale);
         initHover();

@@ -205,8 +205,8 @@ public class AstCollapse extends AstAbstractComponent {
         @Override
         protected void initComponent() {
             super.initComponent();
-            anim.register("open", 220, Easing::easeInOut);
-            anim.register("arrow", 220, Easing::easeInOut);
+            anim.register("open", theme().getAnimBase(), Easing::easeInOut);
+            anim.register("arrow", theme().getAnimBase(), Easing::easeInOut);
         }
 
         @Override

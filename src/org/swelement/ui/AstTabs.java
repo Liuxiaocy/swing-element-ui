@@ -81,11 +81,11 @@ public class AstTabs extends AstAbstractComponent {
     @Override
     protected void initComponent() {
         super.initComponent();
-        anim.register("indX", 250, Easing::easeInOut);
-        anim.register("indW", 250, Easing::easeInOut);
-        anim.register("indY", 250, Easing::easeInOut);   // 竖向模式指示器（左侧竖条）
-        anim.register("indH", 250, Easing::easeInOut);
-        anim.register("content", 200, Easing::easeInOut);
+        anim.register("indX", theme().getAnimBase(), Easing::easeInOut);
+        anim.register("indW", theme().getAnimBase(), Easing::easeInOut);
+        anim.register("indY", theme().getAnimBase(), Easing::easeInOut);   // 竖向模式指示器（左侧竖条）
+        anim.register("indH", theme().getAnimBase(), Easing::easeInOut);
+        anim.register("content", theme().getAnimBase(), Easing::easeInOut);
         anim.setProgress("content", 1f);
     }
 
@@ -426,6 +426,10 @@ public class AstTabs extends AstAbstractComponent {
                 : "标签宽度度量应基于 small 档 14, xs[1]=" + xs[1];
         assert theme().getFontSmall().getSize2D() == 14f
                 : "标签字号应为 small 档 14, got " + theme().getFontSmall().getSize2D();
+        // S-10 时长 token：指示器滑动（indX/indH）= base 档
+        assert f9.anim.get("indX").getBaseDurationMs() == theme().getAnimBase()
+                : "Tabs 指示器时长应为 base 档, got " + f9.anim.get("indX").getBaseDurationMs();
+        assert theme().getAnimBase() == 220 : "base 档应为 220ms";
 
         // Basic tab operations
         AstTabs tabs = new AstTabs(new String[]{"Tab1", "Tab2", "Tab3"}, 0);
