@@ -21,7 +21,7 @@ import java.util.function.Consumer;
  * <ul>
  *   <li>水平排列的路径导航，每段文字为 TEXT_MAIN 色</li>
  *   <li>鼠标悬停时变 PRIMARY 色并带下划线动画（最后一段除外）</li>
- *   <li>最后一段为 TEXT_PLACEHOLDER 色（不可点击，表示当前页）</li>
+ *   <li>最后一段为当前页：TEXT_PRIMARY 色 + BOLD（S-4 修复，原 textPlaceholder 对比度不达标；不可点击）</li>
  *   <li>分隔符为 TEXT_PLACEHOLDER 色</li>
  *   <li>文字超宽自动省略（…）</li>
  *   <li>支持点击事件回调</li>
@@ -165,12 +165,15 @@ public class AstBreadcrumb extends AstAbstractComponent {
     @Override public Dimension getPreferredSize() {
         Graphics g = getGraphics();
         FontMetrics fm = (g == null) ? null : g.getFontMetrics(theme().getFontBase());
+        FontMetrics fmLast = (g == null) ? null : g.getFontMetrics(lastSegmentFont()); // S-4：末段 BOLD 度量
         int w = 0;
         for (int i = 0; i < items.size(); i++) {
-            int itemW = (fm == null) ? items.get(i).length() * 14 + 2 * ITEM_PAD : fm.stringWidth(items.get(i)) + 2 * ITEM_PAD;
+            boolean isLast = (i == items.size() - 1);
+            FontMetrics m = isLast ? fmLast : fm;
+            int itemW = (m == null) ? items.get(i).length() * 14 + 2 * ITEM_PAD : m.stringWidth(items.get(i)) + 2 * ITEM_PAD;
             w += itemW;
             if (i < items.size() - 1) {
-                int sepW = (fm == null) ? separator.length() * 8 + 2 * SEP_PAD : fm.stringWidth(separator) + 2 * SEP_PAD;
+                int sepW = (m == null) ? separator.length() * 8 + 2 * SEP_PAD : m.stringWidth(separator) + 2 * SEP_PAD;
                 w += sepW;
             }
         }
@@ -205,7 +208,11 @@ public class AstBreadcrumb extends AstAbstractComponent {
             boolean isHovered = (i == hoverIndex && !isLast && hoverAlpha > 0.01f);
             Color textColor;
             if (isLast) {
-                textColor = theme().getTextPlaceholder();
+                // S-4 修复：末段（当前页）= textPrimary + BOLD（EP 惯例）。
+                // 原实现 textPlaceholder #C0C4CC 对白底仅 ~1.9:1——当前页是用户最需确认的信息，
+                // 却是全行最淡的字。
+                textColor = theme().getTextPrimary();
+                assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstBreadcrumb 末段（当前页）");
             } else if (isHovered) {
                 textColor = lerp(theme().getTextPrimary(), hoverInk(), hoverAlpha);
                 assertContrast(theme().getTextPrimary(), Color.WHITE, "AstBreadcrumb idle item");
@@ -215,12 +222,16 @@ public class AstBreadcrumb extends AstAbstractComponent {
             }
             String label = items.get(i);
             int maxItemW = 200;
-            String clipped = clip(fm, label, maxItemW);
+            // S-4：末段用 BOLD 字体与其度量（裁剪/宽度累计一致，避免 BOLD 渲染溢出预算）
+            Font segFont = isLast ? lastSegmentFont() : theme().getFontBase();
+            g2.setFont(segFont);
+            FontMetrics segFm = g2.getFontMetrics(segFont);
+            String clipped = clip(segFm, label, maxItemW);
             g2.setColor(textColor);
             g2.drawString(clipped, x + ITEM_PAD, y);
             // hover 下划线
             if (isHovered) {
-                int tw = fm.stringWidth(clipped);
+                int tw = segFm.stringWidth(clipped);
                 int uy = y + 2;
                 Color primary = hoverInk(); // 下划线与文字同墨：非文字元素 ≥3.0 由文字级派生覆盖
                 Color under = new Color(primary.getRed(), primary.getGreen(), primary.getBlue(), Math.round(255 * hoverAlpha));
@@ -228,12 +239,12 @@ public class AstBreadcrumb extends AstAbstractComponent {
                 g2.setStroke(new BasicStroke(1f));
                 g2.drawLine(x + ITEM_PAD, uy, x + ITEM_PAD + tw, uy);
             }
-            x += fm.stringWidth(clipped) + 2 * ITEM_PAD;
+            x += segFm.stringWidth(clipped) + 2 * ITEM_PAD;
             // separator
             if (!isLast) {
                 g2.setColor(theme().getTextPlaceholder());
                 g2.drawString(separator, x + SEP_PAD, y);
-                x += fm.stringWidth(separator) + 2 * SEP_PAD;
+                x += segFm.stringWidth(separator) + 2 * SEP_PAD;
             }
         }
         g2.dispose();
@@ -254,12 +265,14 @@ public class AstBreadcrumb extends AstAbstractComponent {
         int x = 0;
         int idx = -1;
         for (int i = 0; i < items.size(); i++) {
-            String clipped = clip(fm, items.get(i), 200);
-            int itemW = fm.stringWidth(clipped) + 2 * ITEM_PAD;
+            boolean isLast = (i == items.size() - 1);
+            FontMetrics m = isLast ? g2.getFontMetrics(lastSegmentFont()) : fm; // S-4：末段 BOLD 度量
+            String clipped = clip(m, items.get(i), 200);
+            int itemW = m.stringWidth(clipped) + 2 * ITEM_PAD;
             int segEnd = x + itemW;
             if (p.x >= x && p.x < segEnd && p.y >= 0 && p.y < ROW_H) { idx = i; break; }
             x = segEnd;
-            if (i < items.size() - 1) x += fm.stringWidth(separator) + 2 * SEP_PAD;
+            if (i < items.size() - 1) x += m.stringWidth(separator) + 2 * SEP_PAD;
         }
         g2.dispose();
         return idx;
@@ -293,6 +306,12 @@ public class AstBreadcrumb extends AstAbstractComponent {
      * 派生墨保留主色相（#409EFF→#3077BF、#0A84FF→#0974DF），视觉变化仅色值微调。</p>
      */
     Color hoverInk() { return ElementTheme.ensureContrast(theme().getPrimary(), theme().getFillBlank(), 4.5f); }
+
+    /**
+     * 末段（当前页）字体：{@code fontBase + BOLD}（S-4，EP 惯例——当前页加粗强调）。
+     * <p>绘制与自检共用同一公式；常规段仍用 {@code fontBase} 常规字重（非 BOLD 回归断言兜底）。</p>
+     */
+    Font lastSegmentFont() { return theme().getFontBase().deriveFont(Font.BOLD); }
 
     // --- Self-check ---
     /**
@@ -355,11 +374,45 @@ public class AstBreadcrumb extends AstAbstractComponent {
             for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(hoverInk(), theme().getFillBlank(), tn + " AstBreadcrumb hover 末态墨 on 页面底");
+                // S-4：末段（当前页）textPrimary + BOLD——对页面底 ≥4.5:1（原 textPlaceholder 仅 ~1.9:1）
+                assertContrast(theme().getTextPrimary(), theme().getFillBlank(),
+                        tn + " AstBreadcrumb 末段（当前页）");
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedBcInkTheme);
         }
         assert savedBcInkTheme.equals(theme().getName()) : "Breadcrumb 对比度矩阵后主题现场应恢复";
+
+        // ---- S-4 回归：末段 BOLD + 非 BOLD 回归 + 离屏末段墨迹为 textPrimary 系 ----
+        assert lastSegmentFont().isBold() : "末段（当前页）必须为 BOLD（EP 惯例）";
+        assert !theme().getFontBase().isBold() : "常规段必须保持非 BOLD（回归检查）";
+        final Throwable[] bcErr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                AstBreadcrumb b4 = new AstBreadcrumb(Arrays.asList("首页", "用户管理", "详情"));
+                JFrame jf4 = new JFrame("BC S4 SC");
+                jf4.getContentPane().setLayout(new FlowLayout());
+                jf4.getContentPane().add(b4); jf4.pack();
+                int w4 = b4.getPreferredSize().width;
+                java.awt.image.BufferedImage img4 = new java.awt.image.BufferedImage(w4, 24, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                Graphics2D gg4 = img4.createGraphics();
+                gg4.setColor(Color.WHITE); gg4.fillRect(0, 0, w4, 24);
+                try { b4.paint(gg4); } finally { gg4.dispose(); }
+                // 末段区域（右侧 60px）应存在 textPrimary 系墨迹（修复前为 textPlaceholder 浅灰）
+                Color tp = theme().getTextPrimary();
+                int inkHits = 0;
+                for (int x = Math.max(0, w4 - 60); x < w4; x++)
+                    for (int y = 0; y < 24; y++) {
+                        Color p = new Color(img4.getRGB(x, y));
+                        int d = Math.abs(p.getRed() - tp.getRed()) + Math.abs(p.getGreen() - tp.getGreen())
+                                + Math.abs(p.getBlue() - tp.getBlue());
+                        if (d <= 60) inkHits++;
+                    }
+                assert inkHits > 5 : "末段墨迹应为 textPrimary 系, hits=" + inkHits + " tp=" + tp;
+                jf4.dispose();
+            } catch (Throwable t) { bcErr[0] = t; }
+        }}); } catch (Throwable t) { bcErr[0] = t; }
+        if (bcErr[0] != null) throw new RuntimeException(bcErr[0]);
 
         System.out.println("AstBreadcrumb self-check OK");
     }
