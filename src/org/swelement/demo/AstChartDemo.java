@@ -1,11 +1,17 @@
 package org.swelement.demo;
 
+import org.swelement.chart.CalendarHeatmapData;
 import org.swelement.chart.ChartData;
+import org.swelement.chart.HeatmapData;
+import org.swelement.chart.LinearColorScale;
 import org.swelement.chart.Series;
 import org.swelement.chart.XYChartData;
 import org.swelement.chart.XYSeries;
 import org.swelement.ui.AstBarChart;
+import org.swelement.ui.AstCalendarHeatmap;
+import org.swelement.ui.AstFunnel;
 import org.swelement.ui.AstGauge;
+import org.swelement.ui.AstHeatmap;
 import org.swelement.ui.AstLineChart;
 import org.swelement.ui.AstPieChart;
 import org.swelement.ui.AstRadarChart;
@@ -18,11 +24,14 @@ import org.swelement.ui.AstTable;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.image.BufferedImage;
+import java.time.LocalDate;
 
 /**
- * 数据可视化 V2 统一 Demo：两行六图 — 柱状（分组/堆叠）、折线（平滑/面积）、
- * 饼图/环形（V1 三格）+ 雷达、散点/气泡、仪表盘（V2 三格）；
- * 底部为迷你图行、三张 Statistic 与 AstTable 表格趋势面板（趋势列 sparkline renderer）。
+ * 数据可视化 V3 统一 Demo：三行九图 — 柱状（分组/堆叠）、折线（平滑/面积）、
+ * 饼图/环形（V1 三格，引导线标签）+ 雷达、散点/气泡、仪表盘（V2 三格）+
+ * 漏斗、热力图、日历热力图（V3 第三行）；
+ * 底部为迷你图行、12 维雷达目检面板、三张 Statistic 与 AstTable 表格趋势面板
+ * （趋势列 sparkline renderer）。
  * 开关用 {@link AstSwitch} + {@code addItemListener}（AstCheckbox 无addActionListener）。
  *
  * 自检：java -ea -cp out org.swelement.demo.AstChartDemo --selfcheck
@@ -36,7 +45,7 @@ public class AstChartDemo {
     }
 
     private static void start() {
-        JFrame f = new JFrame("AstChart Demo — 数据可视化 V2");
+        JFrame f = new JFrame("AstChart Demo — 数据可视化 V3");
         f.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
 
         // ---- 第一行（V1 三格，带开关）----
@@ -63,6 +72,8 @@ public class AstChartDemo {
         pieData.addSeries(new Series("访问量", 335d, 310d, 234d, 400d));
         final AstPieChart pie = new AstPieChart(pieData);
         pie.setTitle("流量来源");
+        pie.setLabelEnabled(true);      // V3：引导线标签
+        pie.setLabelLineLength(14);
         final AstSwitch donut = new AstSwitch();
         donut.addItemListener(e -> pie.setDonut(donut.isSelected()));
 
@@ -91,13 +102,46 @@ public class AstChartDemo {
         AstGauge gauge = new AstGauge(72, 0, 100);
         gauge.setLabel("完成率");
 
-        JPanel charts = new JPanel(new GridLayout(2, 3, 12, 12));
+        // ---- 第三行（V3 三格：漏斗/热力图/日历热力图，无内置标题 → TitledBorder 外框）----
+        ChartData funnelData = new ChartData(java.util.Arrays.asList("访问", "咨询", "成交"));
+        funnelData.addSeries(new Series("转化", 100d, 60d, 30d));
+        AstFunnel funnel = new AstFunnel(funnelData);
+
+        HeatmapData heatData = new HeatmapData(
+                java.util.Arrays.asList("周一", "周三", "周五"),
+                java.util.Arrays.asList("9点", "11点", "14点", "17点"),
+                new double[][]{{5d, 12d, 8d, 3d}, {9d, Double.NaN, 14d, 6d}, {2d, 7d, 11d, 16d}});
+        AstHeatmap heat = new AstHeatmap(heatData, LinearColorScale.blueGreenRed());
+
+        CalendarHeatmapData calData = new CalendarHeatmapData();
+        LocalDate today = LocalDate.now();
+        for (int i = 55; i >= 0; i--) {   // 近 8 周（56 天）
+            LocalDate d = today.minusDays(i);
+            // 工作日活跃随周内变化，周末低值 → 目检可辨色阶梯度
+            calData.put(d, d.getDayOfWeek().getValue() >= 6 ? 0.5d : 2d + (i % 7) * 1.8d);
+        }
+        AstCalendarHeatmap calendar = new AstCalendarHeatmap(calData, LinearColorScale.blueGreenRed());
+
+        JPanel charts = new JPanel(new GridLayout(3, 3, 12, 12));
         charts.add(withToggles(bar, toggles1));
         charts.add(withToggles(line, toggles2));
         charts.add(withToggles(pie, toggles3));
         charts.add(radar);
         charts.add(scatter);
         charts.add(gauge);
+        charts.add(titledCell("转化漏斗", funnel));
+        charts.add(titledCell("访问热力", heat));
+        charts.add(titledCell("近 8 周活跃", calendar));
+
+        // ---- 12 维雷达（bottom 区独立行，供人工目检）----
+        ChartData radar12Data = new ChartData(java.util.Arrays.asList(
+                "攻击", "防御", "速度", "技巧", "体力", "精神",
+                "命中", "闪避", "暴击", "格挡", "回复", "抗性"));
+        radar12Data.addSeries(new Series("全域评估",
+                82d, 64d, 77d, 58d, 90d, 71d, 66d, 73d, 85d, 60d, 79d, 68d));
+        AstRadarChart radar12 = new AstRadarChart(radar12Data);
+        radar12.setMax(100);
+        radar12.setPreferredSize(new Dimension(460, 190));
 
         AstSparkline spark = new AstSparkline(5, 8, 6, 11, 9, 14, 12, 17);
         spark.setPreferredSize(new Dimension(160, 32));
@@ -127,7 +171,10 @@ public class AstChartDemo {
         root.setBorder(BorderFactory.createEmptyBorder(14, 16, 14, 16));
         root.add(charts, BorderLayout.CENTER);
         JPanel bottom = new JPanel(new BorderLayout(0, 8));
-        bottom.add(row(new JLabel("迷你图："), spark), BorderLayout.NORTH);
+        JPanel topBlock = new JPanel(new BorderLayout(0, 8));
+        topBlock.add(row(new JLabel("迷你图："), spark), BorderLayout.NORTH);
+        topBlock.add(row(new JLabel("12 维雷达（12 类目 × 1 系列）："), radar12), BorderLayout.SOUTH);
+        bottom.add(topBlock, BorderLayout.NORTH);
         bottom.add(stats, BorderLayout.CENTER);
         JPanel trendPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         trendPanel.add(trendTable);
@@ -135,11 +182,21 @@ public class AstChartDemo {
         root.add(bottom, BorderLayout.SOUTH);
 
         f.setContentPane(root);
-        // 两行六图（每行 ≈320 高 + 开关行）+ 底部迷你图/统计/趋势表（≈300）+ 边距
-        f.setSize(1180, 1000);
-        f.setMinimumSize(new Dimension(980, 860));
+        // 三行九图（第三行≈240 高）+ 底部迷你图/12维雷达/统计/趋势表（≈500）+ 边距
+        f.setSize(1180, 1320);
+        f.setMinimumSize(new Dimension(980, 1180));
         f.setLocationRelativeTo(null);
         f.setVisible(true);
+    }
+
+    /** V3 新组件（漏斗/热力/日历）无内置标题：TitledBorder 外框包裹，与上两行内置标题视觉对齐。 */
+    private static JPanel titledCell(String title, JComponent c) {
+        JPanel p = new JPanel(new BorderLayout());
+        p.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createTitledBorder(title),
+                BorderFactory.createEmptyBorder(2, 2, 2, 2)));
+        p.add(c, BorderLayout.CENTER);
+        return p;
     }
 
     /** T6 官方示例写法：趋势列 renderer — 列值 double[] → 复用单个透明 AstSparkline。 */
@@ -186,6 +243,11 @@ public class AstChartDemo {
             check("AstScatterChart-bubble", buildScatter());
             check("AstGauge", buildGauge());
             check("AstTable-sparkline", trendTable());
+            // V3 新组件：漏斗 / 热力图（含 NaN 空格）/ 日历热力图 / 12 维雷达
+            check("AstFunnel", buildFunnel());
+            check("AstHeatmap", buildHeatmap());
+            check("AstCalendarHeatmap", buildCalendar());
+            check("AstRadarChart-12dim", buildRadar12());
             // 深色主题渲染（动画已禁用 → ThemeManager.setCurrent 同步生效）
             String saved = org.swelement.core.theme.ThemeManager.getCurrent().getName();
             try {
@@ -252,6 +314,46 @@ public class AstChartDemo {
         g.setLabel("完成率");
         g.setSize(180, 150);
         return g;
+    }
+
+    private static JComponent buildFunnel() {
+        ChartData d = new ChartData(java.util.Arrays.asList("访问", "咨询", "成交"));
+        d.addSeries(new Series("转化", 100d, 60d, 30d));
+        AstFunnel c = new AstFunnel(d);
+        c.setSize(320, 240);
+        return c;
+    }
+
+    private static JComponent buildHeatmap() {
+        HeatmapData d = new HeatmapData(
+                java.util.Arrays.asList("一", "二", "三"),
+                java.util.Arrays.asList("A", "B", "C", "D"),
+                new double[][]{{5d, 12d, 8d, 3d}, {9d, Double.NaN, 14d, 6d}, {2d, 7d, 11d, 16d}});
+        AstHeatmap c = new AstHeatmap(d, LinearColorScale.blueGreenRed());
+        c.setSize(320, 240);
+        return c;
+    }
+
+    private static JComponent buildCalendar() {
+        CalendarHeatmapData d = new CalendarHeatmapData();
+        LocalDate today = LocalDate.now();
+        for (int i = 55; i >= 0; i--) {   // 近 8 周
+            LocalDate day = today.minusDays(i);
+            d.put(day, day.getDayOfWeek().getValue() >= 6 ? 0.5d : 2d + (i % 7) * 1.8d);
+        }
+        AstCalendarHeatmap c = new AstCalendarHeatmap(d, LinearColorScale.blueGreenRed());
+        c.setSize(320, 120);
+        return c;
+    }
+
+    private static JComponent buildRadar12() {
+        ChartData d = new ChartData(java.util.Arrays.asList(
+                "攻", "防", "速", "巧", "体", "精", "命", "闪", "暴", "格", "愈", "抗"));
+        d.addSeries(new Series("评估", 82d, 64d, 77d, 58d, 90d, 71d, 66d, 73d, 85d, 60d, 79d, 68d));
+        AstRadarChart c = new AstRadarChart(d);
+        c.setMax(100);
+        c.setSize(320, 240);
+        return c;
     }
 
     private static JComponent trendTable() {
