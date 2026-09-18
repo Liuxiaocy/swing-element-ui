@@ -647,7 +647,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             if (o.group != null && !o.group.equals(lastGroup)) {
                 lastGroup = o.group;
                 JLabel g = new JLabel(o.group);
-                g.setForeground(new Color(0x909399));
+                g.setForeground(theme().getTextSecondary()); // S-1：原硬编码 0x909399 系 light 值
                 g.setFont(theme().getFontSmall());
                 g.setBorder(new EmptyBorder(6, 12, 4, 0));
                 optionList.add(g);
@@ -656,7 +656,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         }
         if (optionList.getComponentCount() == 0) {
             JLabel empty = new JLabel("无匹配数据");
-            empty.setForeground(new Color(0x909399));
+            empty.setForeground(theme().getTextSecondary()); // S-1：原硬编码 0x909399 系 light 值
             empty.setBorder(new EmptyBorder(10, 12, 10, 0));
             optionList.add(empty);
         }
@@ -867,7 +867,8 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         Graphics2D g2 = createGraphics(g);
         float arrowAngle = anim.getProgress("arrow");
         boolean highlighted = popupShown || fieldFocus;
-        Color border = isEnabled() ? (highlighted ? borderInk() : new Color(0xDCDFE6)) : new Color(0xE4E7ED);
+        // S-1：默认边框 borderBase（light=#DCDFE6 与旧硬编码逐位一致）、禁用边框 borderLight（light=#E4E7ED 一致）
+        Color border = isEnabled() ? (highlighted ? borderInk() : theme().getBorderBase()) : theme().getBorderLight();
         if (invalid) border = invalidInk();
         // 非 mac 硬编码 8px（Element UI select 固定圆角）；mac 密度固定 6px
         int radius = borderRadius();
@@ -884,7 +885,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         if (clearP < 0.5f) {
             Graphics2D a2 = (Graphics2D) g2.create();
             a2.rotate(Math.PI * arrowAngle, ax, ay);
-            a2.setColor(new Color(0xC0C4CC));
+            a2.setColor(theme().getTextPlaceholder()); // S-1：原硬编码 0xC0C4CC 系 light 值
             a2.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             a2.drawLine(Math.round(ax - 4), Math.round(ay - 1), Math.round(ax), Math.round(ay + 2));
             a2.drawLine(Math.round(ax + 4), Math.round(ay - 1), Math.round(ax), Math.round(ay + 2));
@@ -893,7 +894,8 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             // 手绘 ×：替代 AstCloseButton（避免与上下箭头重叠、遮挡点击），随 clear 进度淡入
             int alphaInt = Math.min(255, Math.round((clearP - 0.5f) * 2f * 255f));
             Graphics2D c2 = (Graphics2D) g2.create();
-            c2.setColor(new Color(0x90, 0x93, 0x99, alphaInt));
+            Color xInk = theme().getTextSecondary(); // S-1：原硬编码 0x909399 系 light 值
+            c2.setColor(new Color(xInk.getRed(), xInk.getGreen(), xInk.getBlue(), alphaInt));
             c2.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             c2.drawLine(Math.round(ax - 3), Math.round(ay - 3), Math.round(ax + 3), Math.round(ay + 3));
             c2.drawLine(Math.round(ax + 3), Math.round(ay - 3), Math.round(ax - 3), Math.round(ay + 3));
@@ -947,7 +949,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             }
             boolean isSel = selected.contains(option);
             g2.setFont(theme().getFontBase());
-            g2.setColor(option.disabled ? new Color(0xC0C4CC)
+            g2.setColor(option.disabled ? disabledInk()
                     : (isSel ? selectedInk() : theme().getTextRegular()));
             FontMetrics fm = g2.getFontMetrics();
             String text = option.label + (multiple && isSel ? "  \u221a" : "");
@@ -979,6 +981,17 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
 
     /** invalid 描边 ink：danger 派生到对 fillBlank 面板底 ≥3.0:1（light danger 对白仅 2.90）。 */
     Color invalidInk() { return ElementTheme.ensureContrast(theme().getDanger(), theme().getFillBlank(), 3.0f); }
+
+    /**
+     * 禁用项文字墨（S-1 token 化）：light 主题保留历史值 #C0C4CC（零变化硬约束——无
+     * 与之逐位相等的达标 token，fadeUntilContrast 直替会使 light 变深，故 light 不动）；
+     * dark 派生 {@code fadeUntilContrast(textRegular, fillBlank, 4.5)} —— 原硬编码浅灰
+     * 在深底上不可读，派生后保留"比常规文字淡"的禁用语义且 ≥4.5:1。
+     */
+    Color disabledInk() {
+        if (!theme().isDark()) return new Color(0xC0C4CC);
+        return ElementTheme.fadeUntilContrast(theme().getTextRegular(), theme().getFillBlank(), 4.5f);
+    }
 
     @Override
     protected void selfCheck() {
@@ -1471,6 +1484,73 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         org.swelement.core.theme.ThemeManager.setCurrent(savedSelDarkTheme);
         if (selDarkErr[0] != null) throw new RuntimeException(selDarkErr[0]);
         assert savedSelDarkTheme.equals(theme().getName()) : "Select dark 分支后主题现场应恢复";
+
+        // ---- S-1 回归：边框/箭头/×/分组标题/禁用项 token 化 ----
+        // 1) light 零变化证据：token 值必须与旧硬编码逐位一致（可直替的前提）
+        String savedSelS1 = theme().getName();
+        try {
+            org.swelement.core.theme.ThemeManager.setCurrent("element-light");
+            assert theme().getBorderBase().getRGB() == new Color(0xDCDFE6).getRGB()
+                    : "light borderBase 必须等于旧硬编码 #DCDFE6, got " + theme().getBorderBase();
+            assert theme().getBorderLight().getRGB() == new Color(0xE4E7ED).getRGB()
+                    : "light borderLight 必须等于旧硬编码 #E4E7ED, got " + theme().getBorderLight();
+            assert theme().getTextPlaceholder().getRGB() == new Color(0xC0C4CC).getRGB()
+                    : "light textPlaceholder 必须等于旧硬编码 #C0C4CC, got " + theme().getTextPlaceholder();
+            assert theme().getTextSecondary().getRGB() == new Color(0x909399).getRGB()
+                    : "light textSecondary 必须等于旧硬编码 #909399, got " + theme().getTextSecondary();
+            assert disabledInk().getRGB() == new Color(0xC0C4CC).getRGB()
+                    : "light 禁用项墨必须保留历史值 #C0C4CC（零变化）, got " + disabledInk();
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedSelS1);
+        }
+        assert savedSelS1.equals(theme().getName()) : "Select S-1 light 断言后主题现场应恢复";
+        // 2) dark：分组标题/无匹配文字走 textSecondary；禁用项墨 fadeUntilContrast 派生 ≥4.5:1；
+        //    箭头以 textPlaceholder 实际绘制（离屏采样）
+        String savedSelS1Dark = theme().getName();
+        final Throwable[] selS1Err = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                    org.swelement.core.theme.ThemeManager.setCurrent(dark);
+                    // 禁用项墨：派生后对 fillBlank ≥4.5:1 且非浅灰
+                    Color din = disabledInk();
+                    assertContrast(din, theme().getFillBlank(), dark + " AstSelect 禁用项墨");
+                    assert (din.getRGB() & 0xFFFFFF) != 0xC0C4CC : dark + " 禁用项墨不得残留 #C0C4CC";
+                    // 分组标题/空态文字：重建列表后 JLabel 前景 == textSecondary
+                    AstSelect gsel = new AstSelect(new String[]{"北京", "上海"});
+                    gsel.rebuildList("无匹配关键词xyz");
+                    boolean emptyFgOk = false;
+                    for (Component c : gsel.optionList.getComponents()) {
+                        if (c instanceof JLabel && "无匹配数据".equals(((JLabel) c).getText())) {
+                            emptyFgOk = ((JLabel) c).getForeground().equals(theme().getTextSecondary());
+                        }
+                    }
+                    assert emptyFgOk : dark + " 空态文字前景应为 textSecondary";
+                    // 箭头离屏采样：字段右侧箭头区出现 textPlaceholder 系像素
+                    AstSelect asel = new AstSelect(new String[]{"北京", "上海"});
+                    asel.setSize(asel.getPreferredSize());
+                    java.awt.image.BufferedImage aimg = new java.awt.image.BufferedImage(
+                            asel.getWidth(), asel.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D ag = aimg.createGraphics();
+                    try { asel.paint(ag); } finally { ag.dispose(); }
+                    Color ph = org.swelement.core.ElementTheme.composite(
+                            theme().getTextPlaceholder(), theme().getFillBlank()); // mac 系 token 带 alpha，先合成实际可见色
+                    int arrowHits = 0;
+                    for (int y = asel.getHeight() / 2 - 4; y <= asel.getHeight() / 2 + 4; y++)
+                        for (int x = asel.getWidth() - 24; x <= asel.getWidth() - 12; x++) {
+                            Color p = new Color(aimg.getRGB(x, y));
+                            int d = Math.abs(p.getRed() - ph.getRed())
+                                    + Math.abs(p.getGreen() - ph.getGreen())
+                                    + Math.abs(p.getBlue() - ph.getBlue());
+                            if (d <= 60) arrowHits++;
+                        }
+                    assert arrowHits >= 2 : dark + " 箭头应以 textPlaceholder 绘制, hits=" + arrowHits;
+                }
+            } catch (Throwable t) { selS1Err[0] = t; }
+        }}); } catch (Throwable t) { selS1Err[0] = t; }
+        org.swelement.core.theme.ThemeManager.setCurrent(savedSelS1Dark);
+        if (selS1Err[0] != null) throw new RuntimeException(selS1Err[0]);
+        assert savedSelS1Dark.equals(theme().getName()) : "Select S-1 dark 断言后主题现场应恢复";
 
         System.out.println("AstSelect self-check OK");
     }

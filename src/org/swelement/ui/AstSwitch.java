@@ -207,6 +207,19 @@ public class AstSwitch extends AstInteractiveComponent {
     }
 
     /**
+     * 关态轨道色（S-1 token 化）：light 主题保持历史值 #DCDFE6（EP borderBase 系，零变化；
+     * mac-light 的 borderBase 为半透明色与历史值不一致，故 light 统一返回历史字面量）；
+     * dark 派生 {@code lerp(fillBase, composite(borderBase, fillBase), 0.5)} —— 深色轨道
+     * 不再整条浅灰，白滑块对比度大幅高于 3:1。
+     */
+    Color trackOff() {
+        if (!theme().isDark()) return new Color(0xDCDFE6);
+        return lerp(theme().getFillBase(),
+                org.swelement.core.ElementTheme.composite(theme().getBorderBase(), theme().getFillBase()),
+                0.5f);
+    }
+
+    /**
      * 绘制开关组件。
      * 绘制顺序：渐变轨道（灰色→PRIMARY）→ 白色圆形滑块。
      * 滑块的 X 坐标由动画进度控制，实现平滑滑动效果。
@@ -218,8 +231,8 @@ public class AstSwitch extends AstInteractiveComponent {
         Graphics2D g2 = createGraphics(g);
         float slide = anim.getProgress("slide");
         int w = getWidth() - 1, h = getHeight() - 1;
-        // 轨道颜色：灰色（未选中）到 PRIMARY（选中）之间插值
-        g2.setColor(lerp(new Color(0xDCDFE6), theme().getPrimary(), slide));
+        // 轨道颜色：关态轨道色（token 派生，S-1）到 PRIMARY 之间插值
+        g2.setColor(lerp(trackOff(), theme().getPrimary(), slide));
         g2.fill(new RoundRectangle2D.Float(0, 0, w, h, h, h));
         // 滑块：白色圆形
         int knob = h - 4;
@@ -255,6 +268,55 @@ public class AstSwitch extends AstInteractiveComponent {
         // Element UI 原生设计下对比度约 2.78:1，略低于 3:1，为保持设计一致性接受此值
         //（既有裁定豁免：与 AstCheckbox 白符号 2.5f 同口径；开关状态另有滑块位置承载）
         assertContrast(Color.WHITE, theme().getPrimary(), "switch knob on track (graphic)", 2.5f);
+        // ---- S-1 回归：关态轨道 token 化 ----
+        // 1) light 零变化证据：element-light 下 trackOff() 必须与旧硬编码 #DCDFE6 逐位一致
+        String savedSwitchTheme = theme().getName();
+        try {
+            org.swelement.core.theme.ThemeManager.setCurrent("element-light");
+            assert trackOff().getRGB() == new Color(0xDCDFE6).getRGB()
+                    : "light 关态轨道必须与旧硬编码 #DCDFE6 逐位一致, got " + trackOff();
+            // 2) dark：派生轨道为深色面（不再整条浅灰），白滑块对比度 ≥ 3:1（非文本）
+            for (String tn : new String[]{"element-dark", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                Color off = trackOff();
+                assert org.swelement.core.ElementTheme.luminance(off) < 0.2f
+                        : tn + " 关态轨道应为深色面, luminance=" + org.swelement.core.ElementTheme.luminance(off);
+                assertContrast(Color.WHITE, off, tn + " 白滑块 on 关态轨道", 3.0f);
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedSwitchTheme);
+        }
+        assert savedSwitchTheme.equals(theme().getName()) : "Switch 轨道回归后主题现场应恢复";
+        // 3) dark 离屏渲染：关态（slide=0）轨道右端像素 == trackOff() 派生值（避开左侧滑块）
+        final Throwable[] swErr = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    String savedDark = AstSwitch.this.theme().getName();
+                    try {
+                        org.swelement.core.theme.ThemeManager.setCurrent("element-dark");
+                        AstSwitch ds = new AstSwitch();
+                        ds.setSize(ds.getPreferredSize());
+                        java.awt.image.BufferedImage swimg = new java.awt.image.BufferedImage(
+                                ds.getWidth(), ds.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                        Graphics2D sg = swimg.createGraphics();
+                        try { ds.paintComponent(sg); } finally { sg.dispose(); }
+                        // slide 初始为 0 → 轨道色即 trackOff()；滑块在左侧，采样右端 (w-4, h/2)
+                        Color got = new Color(swimg.getRGB(ds.getWidth() - 4, ds.getHeight() / 2));
+                        Color expect = ds.trackOff();
+                        int d3 = Math.abs(got.getRed() - expect.getRed())
+                                + Math.abs(got.getGreen() - expect.getGreen())
+                                + Math.abs(got.getBlue() - expect.getBlue());
+                        assert d3 <= 6 : "dark 关态轨道像素应为派生值, got=" + got + " expect=" + expect;
+                        assert (got.getRGB() & 0xFFFFFF) != 0xDCDFE6
+                                : "dark 关态轨道不得残留浅色硬编码 #DCDFE6";
+                    } finally {
+                        org.swelement.core.theme.ThemeManager.setCurrent(savedDark);
+                    }
+                } catch (Throwable t) { swErr[0] = t; }
+            }});
+        } catch (Throwable t) { swErr[0] = t; }
+        if (swErr[0] != null) throw new RuntimeException(swErr[0]);
         // ---- 拖动增强自检（Radiance JSwitch selection-factor 参考）----
         // 禁用全局动画：goTo/go 直接跳终值，归位断言确定性（跑完恢复原开关）
         boolean prevAnim = Animator.isAnimationsEnabled();

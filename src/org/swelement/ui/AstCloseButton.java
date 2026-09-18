@@ -18,7 +18,8 @@ import java.util.List;
  * 设计变更（3e2f59f"优化关闭按钮大小"）：默认尺寸 24→20px；hover 圆形灰底绘制整体移除，
  * hover 反馈仅保留 × 颜色插值（color↔hoverColor）。
  * 所有可关闭组件（AstTag/AstAlert/AstInput/AstDialog 等）统一使用，替代"自绘 × + 坐标命中测试"。
- * 对比度：默认色 0x606266 对白底 ≈6.1:1（≥4.5:1，WCAG AA 达标且有余量），hover 色 0x1d6fb5 为 primary 深变体（&gt;= 4.5:1）。
+ * 对比度：默认色取主题 textRegular（light #606266 对白底 ≈6.1:1，与旧硬编码逐位一致），
+ * hover 色 light 保留历史 primary 深变体 0x1d6fb5、dark 派生 ensureContrast(primary, fillBlank, 4.5)（&gt;= 4.5:1）。
  * 禁用态：× 渲染为主题占位文字灰，不响应点击、不拦截父组件事件。
  *        禁用灰对比度低于 AA，但属于 WCAG 1.4.3 明确豁免的"disabled UI"场景，符合规范。
  */
@@ -31,8 +32,8 @@ public class AstCloseButton extends AstInteractiveComponent {
     private static final int MAC_HOVER_BG_ALPHA = 20;
 
     private int size;
-    private Color color = new Color(0x606266);
-    private Color hoverColor = new Color(0x1d6fb5);
+    private Color color;
+    private Color hoverColor;
     private float alpha = 1f;
     private boolean interactive = true;
     private final List<ActionListener> listeners = new ArrayList<ActionListener>();
@@ -49,6 +50,9 @@ public class AstCloseButton extends AstInteractiveComponent {
      */
     public AstCloseButton(int size) {
         this.size = size;
+        // S-1 token 化：默认墨在构造期从当前主题派生（此后仍可被宿主组件 setColor/setHoverColor 覆盖）。
+        this.color = theme().getTextRegular();
+        this.hoverColor = defaultHoverInk();
         anim.register("hover", 150, Easing::easeInOut);
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         // hover（进入/离开）由基类 AstInteractiveComponent.installInteractionListeners()
@@ -57,6 +61,18 @@ public class AstCloseButton extends AstInteractiveComponent {
         addMouseListener(new MouseAdapter() {
             public void mousePressed(MouseEvent e) { fireClicked(); }
         });
+    }
+
+    /**
+     * 默认 hover 墨（S-1 token 化）：light 主题保留历史值 #1d6fb5（零变化硬约束——
+     * 该值为 primary 深变体字面量，无逐位相等的派生 token；dark 下该色对深底仅 ~2.9:1，
+     * 改派生 {@code ensureContrast(primary, fillBlank, 4.5)}（深色主题下向亮派生的浅变体）。
+     * 宿主组件（AstTag/AstAlert 等）设置的颜色不受本默认值影响。
+     */
+    private Color defaultHoverInk() {
+        if (!theme().isDark()) return new Color(0x1d6fb5);
+        return org.swelement.core.ElementTheme.ensureContrast(
+                theme().getPrimary(), theme().getFillBlank(), 4.5f);
     }
 
     /**
@@ -291,9 +307,33 @@ public class AstCloseButton extends AstInteractiveComponent {
         cb.setAlpha(2f); assert true; // 不抛异常即通过（内部 clamp）
         cb.setAlpha(-1f);
 
-        // 对比度：默认色与 hover 色对白底（浅色场景）达标
-        assertContrast(new Color(0x606266), Color.WHITE, "AstCloseButton default on white");
-        assertContrast(new Color(0x1d6fb5), Color.WHITE, "AstCloseButton hover on white");
+        // 对比度：默认墨/hover 墨对页面底 fillBlank（S-1 token 化后对绘制实际使用的色断言）
+        assertContrast(cb.color, theme().getFillBlank(), "AstCloseButton default on fillBlank");
+        assertContrast(cb.hoverColor, theme().getFillBlank(), "AstCloseButton hover on fillBlank");
+        // light 零变化证据：默认墨 == textRegular（light #606266 与旧硬编码一致）、hover 墨保留历史 #1d6fb5
+        String savedCbTheme = theme().getName();
+        try {
+            org.swelement.core.theme.ThemeManager.setCurrent("element-light");
+            AstCloseButton cbLight = new AstCloseButton();
+            assert cbLight.color.getRGB() == theme().getTextRegular().getRGB()
+                    && cbLight.color.getRGB() == new Color(0x606266).getRGB()
+                    : "light 默认墨必须等于旧硬编码 #606266（textRegular 直替）, got " + cbLight.color;
+            assert cbLight.hoverColor.getRGB() == new Color(0x1d6fb5).getRGB()
+                    : "light hover 墨必须保留历史值 #1d6fb5（零变化）, got " + cbLight.hoverColor;
+            // dark：默认墨 == textRegular（浅色）；hover 墨派生且 ≥4.5:1
+            for (String tn : new String[]{"element-dark", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                AstCloseButton cbDark = new AstCloseButton();
+                assert cbDark.color.getRGB() == theme().getTextRegular().getRGB()
+                        : tn + " 默认墨应为 textRegular 派生, got " + cbDark.color;
+                assert org.swelement.core.ElementTheme.luminance(cbDark.color) > 0.5f
+                        : tn + " 默认墨应为浅色墨, got " + cbDark.color;
+                assertContrast(cbDark.hoverColor, theme().getFillBlank(), tn + " hover 墨 on fillBlank");
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedCbTheme);
+        }
+        assert savedCbTheme.equals(theme().getName()) : "CloseButton 主题矩阵后现场应恢复";
 
         // --- 新增：setButtonSize / 移除监听 / setOnClose / 禁用灰化 ---
         AstCloseButton sz = new AstCloseButton(20);
@@ -390,10 +430,10 @@ public class AstCloseButton extends AstInteractiveComponent {
         try { hOff.paint(gOff); } finally { gOff.dispose(); }
         assert (imgOff.getRGB(2, 10) >>> 24) == 0 : "hover=0 时空白采样区不应有墨";
         int cOff = imgOff.getRGB(10, 10);
-        assert Math.abs(((cOff >> 16) & 0xFF) - 0x60) <= 10
-                && Math.abs(((cOff >> 8) & 0xFF) - 0x62) <= 10
-                && Math.abs((cOff & 0xFF) - 0x66) <= 10
-                : "hover=0 时 × 中心应为默认色 0x606266，got " + Integer.toHexString(cOff);
+        assert Math.abs(((cOff >> 16) & 0xFF) - hOff.color.getRed()) <= 10
+                && Math.abs(((cOff >> 8) & 0xFF) - hOff.color.getGreen()) <= 10
+                && Math.abs((cOff & 0xFF) - hOff.color.getBlue()) <= 10
+                : "hover=0 时 × 中心应为默认墨 " + hOff.color + "，got " + Integer.toHexString(cOff);
 
         AstCloseButton hOn = new AstCloseButton(20);
         hOn.setSize(20, 20);
@@ -404,10 +444,10 @@ public class AstCloseButton extends AstInteractiveComponent {
         assert (imgOn.getRGB(2, 10) >>> 24) == 0
                 : "hover 时不应绘制圆形底色（3e2f59f 已移除），(2,10) alpha=" + (imgOn.getRGB(2, 10) >>> 24);
         int cOn = imgOn.getRGB(10, 10);
-        assert Math.abs(((cOn >> 16) & 0xFF) - 0x1d) <= 10
-                && Math.abs(((cOn >> 8) & 0xFF) - 0x6f) <= 10
-                && Math.abs((cOn & 0xFF) - 0xb5) <= 10
-                : "hover=1 时 × 中心应为 hoverColor 0x1d6fb5（颜色插值保留），got " + Integer.toHexString(cOn);
+        assert Math.abs(((cOn >> 16) & 0xFF) - hOn.hoverColor.getRed()) <= 10
+                && Math.abs(((cOn >> 8) & 0xFF) - hOn.hoverColor.getGreen()) <= 10
+                && Math.abs((cOn & 0xFF) - hOn.hoverColor.getBlue()) <= 10
+                : "hover=1 时 × 中心应为 hoverColor " + hOn.hoverColor + "（颜色插值保留），got " + Integer.toHexString(cOn);
 
         // ---- mac 分支（element-mac）：× 线宽 1.2（细于非 mac 20px 档的 max(1.2, 20/16)=1.25）、无 hover 圆底 ----
         String savedMacTheme = theme().getName();

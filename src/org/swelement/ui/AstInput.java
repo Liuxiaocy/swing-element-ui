@@ -94,8 +94,19 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
 
     /** 文本模式常量。 */
     public static final int TEXT = 0, /** 密码模式常量。 */ PASSWORD = 1;
-    private static final Color ICON_COLOR = new Color(0x606266);   // ≥7:1
-    private static final Color ICON_HOVER = new Color(0x303133);   // hover 加深，对比单调上升
+    /**
+     * 前/后缀/眼睛图标墨（S-1 token 化）：textRegular。
+     * <p>light=#606266 与旧硬编码 ICON_COLOR 逐位一致（零变化）；dark=#CFD3DC 浅灰图标。</p>
+     */
+    private Color iconInk() { return theme().getTextRegular(); }
+
+    /**
+     * 图标 hover 墨（S-1 token 化）：textPrimary。
+     * <p>light=#303133 与旧硬编码 ICON_HOVER 逐位一致（零变化）；hover 加深语义保留
+     * （dark 下 textPrimary #E5EAF3 比 textRegular 更亮，对比单调上升方向不变）。</p>
+     */
+    private Color iconHoverInk() { return theme().getTextPrimary(); }
+
     private final boolean password;
     private JPanel eyeBtn;
     private AstIcon eyeIcon;
@@ -186,7 +197,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         // 右留 8px、左留 4px，使清空按钮与输入框右边缘及文字均保持间距，不顶边
         east.setBorder(BorderFactory.createEmptyBorder(0, 4, 0, 8));
         if (password) {
-            eyeIcon = new AstIcon(AstIcon.EYE, ICON_COLOR, 16);
+            eyeIcon = new AstIcon(AstIcon.EYE, iconInk(), 16);
             eyeBtn = new JPanel(new GridBagLayout());
             eyeBtn.setOpaque(false);
             eyeBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
@@ -197,8 +208,8 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
                     ((JPasswordField) field).setEchoChar(pwVisible ? (char) 0 : '\u25cf');
                     eyeIcon.setType(pwVisible ? AstIcon.EYE_OFF : AstIcon.EYE);
                 }
-                public void mouseEntered(MouseEvent e) { eyeIcon.setColor(ICON_HOVER); }
-                public void mouseExited(MouseEvent e)  { eyeIcon.setColor(ICON_COLOR); }
+                public void mouseEntered(MouseEvent e) { eyeIcon.setColor(iconHoverInk()); }
+                public void mouseExited(MouseEvent e)  { eyeIcon.setColor(iconInk()); }
             });
         }
         east.add(clearBtn);
@@ -293,7 +304,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     public void setPrefixIcon(int iconType) {
         ensureWest();
         if (prefixIcon != null) west.remove(prefixIcon);
-        prefixIcon = new AstIcon(iconType, ICON_COLOR, 16);
+        prefixIcon = new AstIcon(iconType, iconInk(), 16);
         west.add(prefixIcon);
         relayoutWest();
     }
@@ -303,9 +314,21 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
      */
     public void setSuffixIcon(int iconType) {
         if (suffixIcon != null) east.remove(suffixIcon);
-        suffixIcon = new AstIcon(iconType, ICON_COLOR, 16);
+        suffixIcon = new AstIcon(iconType, iconInk(), 16);
         east.add(suffixIcon, 0);
         relayoutEast();
+    }
+
+    /**
+     * 主题运行时切换：重刷前后缀/眼睛图标墨（AstIcon 颜色是构建期快照属性，
+     * 参照 AstTag 对 AstCloseButton 的处理；S-1 token 化后 dark 下不再是浅色时代硬编码）。
+     */
+    @Override
+    protected void onThemeUpdated(org.swelement.core.theme.Theme oldTheme, org.swelement.core.theme.Theme newTheme) {
+        super.onThemeUpdated(oldTheme, newTheme);
+        if (eyeIcon != null) eyeIcon.setColor(iconInk());
+        if (prefixIcon != null) prefixIcon.setColor(iconInk());
+        if (suffixIcon != null) suffixIcon.setColor(iconInk());
     }
 
     /** 复合型输入框：前缀元素（标签或按钮），置于边框内左侧。与 `setPrefixIcon` 可并存。
@@ -948,6 +971,75 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
             org.swelement.core.theme.ThemeManager.setCurrent(savedInputBorderTheme);
         }
         assert savedInputBorderTheme.equals(theme().getName()) : "AstInput 非文字矩阵后主题现场应恢复";
+
+        // ---- S-1 回归：前/后缀/眼睛图标墨 token 化 ----
+        // 1) light 零变化证据：element-light 下 iconInk/iconHoverInk 与旧硬编码逐位一致
+        String savedInputIconTheme = theme().getName();
+        try {
+            org.swelement.core.theme.ThemeManager.setCurrent("element-light");
+            assert iconInk().getRGB() == new Color(0x606266).getRGB()
+                    : "light 图标墨必须与旧硬编码 #606266 逐位一致, got " + iconInk();
+            assert iconHoverInk().getRGB() == new Color(0x303133).getRGB()
+                    : "light 图标 hover 墨必须与旧硬编码 #303133 逐位一致, got " + iconHoverInk();
+            // 2) 全主题对比度：图标墨对字段底 fillBlank ≥ 4.5:1
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(iconInk(), theme().getFillBlank(), tn + " AstInput 图标墨");
+                assertContrast(iconHoverInk(), theme().getFillBlank(), tn + " AstInput 图标 hover 墨");
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedInputIconTheme);
+        }
+        assert savedInputIconTheme.equals(theme().getName()) : "AstInput 图标矩阵后主题现场应恢复";
+        // 3) dark 离屏渲染：密码框眼睛图标实际以派生墨绘制（扫描出 iconInk 系像素）
+        final Throwable[] iconErr = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    String savedDark = AstInput.this.theme().getName();
+                    try {
+                        org.swelement.core.theme.ThemeManager.setCurrent("element-dark");
+                        AstInput pin = new AstInput("密码", AstInput.PASSWORD);
+                        pin.setSize(pin.getPreferredSize());
+                        pin.doLayout(); // 离屏不走布局：须显式递归排布子组件（east→eyeBtn→eyeIcon 才有 bounds）
+                        java.util.Queue<Component> lq = new java.util.LinkedList<Component>();
+                        lq.add(pin);
+                        while (!lq.isEmpty()) {
+                            Component lc = lq.poll();
+                            if (lc instanceof Container) {
+                                ((Container) lc).doLayout();
+                                for (Component lcc : ((Container) lc).getComponents()) lq.add(lcc);
+                            } else if (lc instanceof JComponent) {
+                                lc.setSize(lc.getPreferredSize());
+                            }
+                        }
+                        java.awt.image.BufferedImage pimg = new java.awt.image.BufferedImage(
+                                pin.getWidth(), pin.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                        Graphics2D pg = pimg.createGraphics();
+                        try { pin.paint(pg); } finally { pg.dispose(); }
+                        Color ink = pin.iconInk();
+                        assert pin.eyeIcon.getColor().equals(ink)
+                                : "dark 眼睛图标墨应为 iconInk() 派生值, got " + pin.eyeIcon.getColor();
+                        int hits = 0;
+                        for (int y = 0; y < pimg.getHeight(); y++)
+                            for (int x = 0; x < pimg.getWidth(); x++) {
+                                Color p = new Color(pimg.getRGB(x, y));
+                                int d = Math.abs(p.getRed() - ink.getRed())
+                                        + Math.abs(p.getGreen() - ink.getGreen())
+                                        + Math.abs(p.getBlue() - ink.getBlue());
+                                if (d <= 60) hits++; // 16px 抗锯齿图标：核心笔画邻近带即可判别
+                            }
+                        assert hits > 2 : "dark 眼睛图标应以派生墨绘制, hits=" + hits + " ink=" + ink;
+                        // dark 图标墨为浅色（不再残留深色时代硬编码 #606266）
+                        assert org.swelement.core.ElementTheme.luminance(ink) > 0.5f
+                                : "dark 图标墨应为浅色, luminance=" + org.swelement.core.ElementTheme.luminance(ink);
+                    } finally {
+                        org.swelement.core.theme.ThemeManager.setCurrent(savedDark);
+                    }
+                } catch (Throwable t) { iconErr[0] = t; }
+            }});
+        } catch (Throwable t) { iconErr[0] = t; }
+        if (iconErr[0] != null) throw new RuntimeException(iconErr[0]);
 
         System.out.println("AstInput self-check OK");
     }
