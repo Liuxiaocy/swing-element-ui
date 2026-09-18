@@ -383,6 +383,9 @@ public class AstCard extends AstDisplayComponent {
         return new Dimension(240, 120);
     }
 
+    /** 卡片圆角直径（arc=直径口径，包私有供 selfCheck 断言，避免绘制与断言两套算法漂移）。 */
+    int cardArc() { return theme().getRadiusBase() * 2; }
+
     /**
      * 绘制卡片组件。
      *
@@ -407,7 +410,11 @@ public class AstCard extends AstDisplayComponent {
                 ? lerp(theme().getBorderBase(), theme().getPrimary(), hover)
                 : new Color(0, 0, 0, 0);
         assertContrast(theme().getTextPrimary(), bg, "AstCard.body");
-        int r = theme().getRadiusBase() * 2;
+        // S-6 圆角语义：卡片档保持 arc=radiusBase*2（light/dark arc 8 → 半径 4px，mac arc 12 → 半径 6px）。
+        // 评审报告建议卡片改 EP 4——按 arc=直径口径本卡视觉半径已是 4px（报告把 arc 数值记作半径），
+        // 故维持现状不采纳；mac 卡片随主题 radiusBase=6 得到更圆润的 6px 半径（「卡片 8/浮层 12」体系即
+        // light/mac 的 arc 口径），selfCheck 有圆角几何断言兜底（cardArc()）。
+        int r = cardArc();
         int pad = shadowPadPx();
         // 本体区域：NEVER 占满 bounds；ALWAYS/HOVER 四周内缩 SHADOW_PAD 留出环带画投影
         int bx = x + pad, by = y + pad, bw = w - 2 * pad, bh = h - 2 * pad;
@@ -490,6 +497,9 @@ public class AstCard extends AstDisplayComponent {
      */
     @Override
     protected void selfCheck() {
+        // S-6 圆角几何：卡片档 arc = radiusBase*2（直径语义；light 8 / mac 12）
+        assert new AstCard("圆角").cardArc() == theme().getRadiusBase() * 2
+                : "卡片圆角应保持 radiusBase*2（arc 口径）";
         // Create card with title + content + action, paint off-screen to trigger contrast assertions
         final AstCard c = new AstCard("用户信息");
         JPanel body = new JPanel();

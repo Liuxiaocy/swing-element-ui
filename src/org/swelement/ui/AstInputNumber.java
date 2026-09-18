@@ -2,10 +2,12 @@ package org.swelement.ui;
 
 import org.swelement.framework.AstAbstractComponent;
 import org.swelement.framework.AstInteractiveComponent;
+import org.swelement.core.theme.Theme;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
+import java.awt.geom.RoundRectangle2D;
 import java.awt.event.*;
 import java.util.function.Consumer;
 
@@ -36,6 +38,9 @@ import java.util.function.Consumer;
  * <p>设计：输入框居中，左右两侧 +/- 按钮。按钮 hover 动画（150ms easeInOut）。
  * 长按按钮 500ms 后每 100ms 自动步进（加速）。键盘上下箭头也可步进。
  * 数值越界 clamp；输入非法字符不更新。
+ * S-6 圆角语义统一：整体补 4px 圆角外框（arc=直径语义，radiusBase*2；mac 密度 arc 6），
+ * 步进按钮只保留内侧 1px 分隔线；内嵌 LAF JTextField 显式同步主题 token 底色（不透明度关闭，
+ * 由外层圆角底透出，dark 下不再出现 LAF 白底黑字）。
  *
  * <p>实现 {@link FormValueProvider} / {@link FormInvalidMarker} 接口，支持表单集成。
  * 整数值提交时返回干净整数串（如 "50" 而非 "50.0"）。
@@ -65,6 +70,8 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
 
     /** 步进按钮宽度（px）。 */
     private static final int BTN_W = 32;
+    /** mac 密度风格外框圆角（arc=直径语义 → 半径 3px，与 AstInput/AstSelect mac 分支一致）。 */
+    private static final int MAC_RADIUS = 6;
     /** 大号尺寸档位常量。 */
     public static final int SIZE_LARGE = 0, /** 默认尺寸档位常量。 */ SIZE_DEFAULT = 1, /** 小号尺寸档位常量。 */ SIZE_SMALL = 2;
     private static final int[] TIER_HEIGHT = {40, 32, 28};
@@ -105,6 +112,7 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         this.field.setHorizontalAlignment(JTextField.CENTER);
         this.field.setFont(tierFont(tier));
         this.field.setBorder(new EmptyBorder(0, 4, 0, 4));
+        syncFieldLook();
         this.minusBtn = new StepButton(false);
         this.plusBtn = new StepButton(true);
         this.holdTimer = new Timer(100, e -> {
@@ -151,6 +159,84 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
     }
 
     /**
+     * 显式同步内嵌 LAF JTextField 的 token 配色（S-6 组件节最小方案）：
+     * 输入区不透明度关闭、由外层圆角底透出（dark 下不再出现 LAF 白底黑字），
+     * 文字/光标走主题 token；主题切换与禁用切换时重新同步。
+     */
+    private void syncFieldLook() {
+        field.setOpaque(false);
+        field.setBackground(isEnabled() ? theme().getFillBlank() : theme().getFillBase());
+        field.setForeground(isEnabled() ? theme().getTextPrimary() : theme().getTextDisabled());
+        field.setCaretColor(theme().getTextPrimary());
+    }
+
+    /**
+     * 主题变更：重绘外框/圆角底并重新同步内嵌输入区 token 配色。
+     */
+    @Override
+    protected void onThemeUpdated(Theme oldTheme, Theme newTheme) {
+        super.onThemeUpdated(oldTheme, newTheme);
+        syncFieldLook();
+    }
+
+    /**
+     * 外框圆角（S-6 圆角语义统一，arc=直径语义）：非 mac {@code radiusBase*2}（半径 4px，
+     * 与输入家族一致）；mac 密度风格固定 {@value #MAC_RADIUS}px（半径 3px）。
+     *
+     * @return 圆角直径（像素，arc 语义）
+     */
+    private float borderRadius() {
+        return theme().isMacStyle() ? MAC_RADIUS : theme().getRadiusBase() * 2f;
+    }
+
+    /** 外框底色：启用 fillBlank（light #FFFFFF 与旧白底一致）、禁用 fillBase。 */
+    private Color shellBg() {
+        return isEnabled() ? theme().getFillBlank() : theme().getFillBase();
+    }
+
+    /** 外框描边 ink：启用 borderBase、禁用 borderLight；invalid 时 danger 派生到 ≥3.0:1。 */
+    private Color borderInk() {
+        if (invalid) {
+            return org.swelement.core.ElementTheme.ensureContrast(
+                    theme().getDanger(), theme().getFillBlank(), 3.0f);
+        }
+        return isEnabled() ? theme().getBorderBase() : theme().getBorderLight();
+    }
+
+    /**
+     * 绘制整体圆角底（步进按钮与输入区都透出该底色）。
+     * 圆角外框在 {@link #paintChildren} 末尾叠画，避免被子组件底色覆盖。
+     */
+    @Override
+    protected void paintComponent(Graphics g) {
+        Graphics2D g2 = createGraphics(g);
+        float arc = borderRadius();
+        g2.setColor(shellBg());
+        g2.fill(new RoundRectangle2D.Float(0, 0, getWidth(), getHeight(), arc, arc));
+        g2.dispose();
+    }
+
+    /**
+     * 子组件（步进按钮/输入区）先裁剪进圆角轮廓再绘制，随后叠画 1px 圆角外框——
+     * 外框画在子组件之上，步进按钮只保留内侧 1px 分隔线（S-6）。
+     */
+    @Override
+    protected void paintChildren(Graphics g) {
+        float arc = borderRadius();
+        Graphics2D g2 = (Graphics2D) g.create();
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g2.clip(new RoundRectangle2D.Float(0, 0, getWidth(), getHeight(), arc, arc));
+        super.paintChildren(g2);
+        g2.dispose();
+        Graphics2D b = (Graphics2D) g.create();
+        b.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        b.setColor(borderInk());
+        b.setStroke(new BasicStroke(1f));
+        b.draw(new RoundRectangle2D.Float(0.5f, 0.5f, getWidth() - 1, getHeight() - 1, arc, arc));
+        b.dispose();
+    }
+
+    /**
      * 获取当前数值。
      *
      * @return 当前值
@@ -192,13 +278,12 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         catch (NumberFormatException e) { setValue(0); }
     }
     /**
-     * 设置校验无效状态，无效时显示危险色边框。
+     * 设置校验无效状态，无效时外框变为危险色（与 AstInput 同族：danger 派生到对 fillBlank ≥3.0:1）。
      *
      * @param inv true 表示校验不通过
      */
     @Override public void setInvalid(boolean inv) {
         this.invalid = inv;
-        setBorder(inv ? BorderFactory.createLineBorder(theme().getDanger(), 1) : null);
         repaint();
     }
 
@@ -222,6 +307,7 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         field.setEnabled(!d);
         minusBtn.setEnabled(!d);
         plusBtn.setEnabled(!d);
+        syncFieldLook();
         repaint();
     }
 
@@ -399,6 +485,53 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
             }
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
+
+        // ---- S-6 圆角外框：边框走 arc=直径语义（radiusBase*2），边框画在子组件之上、四角圆润 ----
+        final Throwable[] s6Err = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                AstInputNumber rn = new AstInputNumber(0, 100, 1, 50);
+                rn.setBounds(0, 0, 140, 32);
+                rn.doLayout();
+                // 断言 1：非 mac 圆角档 = radiusBase*2（arc 语义）
+                assert rn.borderRadius() == theme().getRadiusBase() * 2f
+                        : "InputNumber 外框圆角应为 radiusBase*2, got " + rn.borderRadius();
+                java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
+                        140, 32, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                Graphics2D gg = img.createGraphics();
+                gg.setColor(Color.WHITE); gg.fillRect(0, 0, 140, 32);
+                try { rn.paint(gg); } finally { gg.dispose(); }
+                Color bb = theme().getBorderBase();
+                // 断言 2：左缘中点应出现 1px borderBase 外框（画在步进按钮底色之上）
+                int edge = img.getRGB(0, 16);
+                int dEdge = Math.abs(((edge >> 16) & 0xFF) - bb.getRed())
+                        + Math.abs(((edge >> 8) & 0xFF) - bb.getGreen())
+                        + Math.abs((edge & 0xFF) - bb.getBlue());
+                assert dEdge <= 6 : "左缘中点应为 borderBase 外框, px=" + Integer.toHexString(edge);
+                // 断言 3：左上角 (0,0) 在圆角轮廓外，应为画布白（直角外框时代该点为按钮底/边界色）
+                int corner = img.getRGB(0, 0);
+                assert (corner & 0xFFFFFF) == 0xFFFFFF
+                        : "外框四角应为圆角（角点落在轮廓外=画布色）, px=" + Integer.toHexString(corner);
+                // 断言 4：invalid 外框 = danger 派生（≥3.0:1），且与常规 borderBase 不同
+                rn.setInvalid(true);
+                Graphics2D gi2 = img.createGraphics();
+                gi2.setColor(Color.WHITE); gi2.fillRect(0, 0, 140, 32);
+                try { rn.paint(gi2); } finally { gi2.dispose(); }
+                int invEdge = img.getRGB(0, 16);
+                assert invEdge != edge : "invalid 外框颜色应区别于常规 borderBase";
+            } catch (Throwable t) { s6Err[0] = t; }
+        }}); } catch (Throwable t) { s6Err[0] = t; }
+        if (s6Err[0] != null) throw new RuntimeException(s6Err[0]);
+        // mac 密度分支：外框圆角 arc 6（半径 3px）
+        String savedS6Theme = theme().getName();
+        try {
+            org.swelement.core.theme.ThemeManager.setCurrent("element-mac");
+            AstInputNumber mn = new AstInputNumber(0, 100, 1, 50);
+            assert mn.borderRadius() == 6f : "mac InputNumber 外框圆角应为 6, got " + mn.borderRadius();
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedS6Theme);
+        }
+        assert savedS6Theme.equals(theme().getName()) : "S-6 mac 分支后主题现场应恢复";
         // FormValueProvider 取值契约
         AstInputNumber fn2 = new AstInputNumber(0, 100, 1, 50);
         assert fn2.getFormValue().equals("50") : "AstInputNumber.getFormValue";

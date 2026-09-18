@@ -51,8 +51,8 @@ public class AstSplitButton extends AstInteractiveComponent {
 
     /** 组件高度（mac 按钮紧凑密度） */
     static final int HEIGHT = 28;
-    /** 圆角半径（主区左 / 次区右） */
-    static final int RADIUS = 6;
+    /** 圆角半径（主区左 / 次区右）：S-6 控件档收敛 6→4（与 AstButton 非 mac 半径 4px 对齐；arc=直径语义绘制为 RADIUS*2） */
+    static final int RADIUS = 4;
     /** 次级下拉区宽度 */
     static final int SEC_W = 26;
     /** 主区文字左右内边距 */

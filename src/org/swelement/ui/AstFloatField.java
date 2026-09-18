@@ -54,8 +54,8 @@ public class AstFloatField extends AstAbstractComponent {
     static final int FIELD_ROW = HEIGHT - LABEL_ROW;
     /** 水平内边距 */
     static final int PAD_X = 12;
-    /** mac 密度圆角半径 */
-    static final int RADIUS = 6;
+    /** 圆角半径：S-6 控件档收敛 6→4（与输入家族半径 4px 对齐；arc=直径语义绘制为 RADIUS*2） */
+    static final int RADIUS = 4;
     /** 错误文字行高（setError 后首选高度增量） */
     static final int ERROR_ROW = 16;
     /** label 待机字号（主题 base 档 16） */

@@ -51,8 +51,8 @@ public class AstSegmented extends AstInteractiveComponent {
 
     /** 组件高度（mac segmented 紧凑密度） */
     static final int HEIGHT = 24;
-    /** 整体胶囊圆角半径（mac 密度） */
-    static final int RADIUS = 6;
+    /** 整体胶囊圆角半径：S-6 控件档收敛 6→4（与 AstButton 非 mac 半径 4px 对齐；arc=直径语义绘制为 RADIUS*2） */
+    static final int RADIUS = 4;
     /** 段内容左右内边距 */
     static final int PAD_X = 12;
     /** 图标与文字间距 */

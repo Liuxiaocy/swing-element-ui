@@ -263,7 +263,10 @@ public class AstTimePicker extends AstInteractiveComponent {
         Color borderC = hover > 0.01f
             ? lerp(theme().getBorderBase(), theme().getPrimary(), hover)
             : theme().getBorderBase();
-        RoundRectangle2D rect = new RoundRectangle2D.Float(0.5f, 0.5f, w-1.5f, h-1.5f, theme().getRadiusBase(), theme().getRadiusBase());
+        // S-6 圆角语义统一：控件档 arc=直径语义——非 mac radiusBase*2（半径 4px，与输入家族一致），
+        // mac 密度固定 arc 6（半径 3px，与 AstInput mac 分支一致，mac 原值零变化）
+        int arc = theme().isMacStyle() ? 6 : theme().getRadiusBase() * 2;
+        RoundRectangle2D rect = new RoundRectangle2D.Float(0.5f, 0.5f, w-1.5f, h-1.5f, arc, arc);
         g2.setColor(theme().getFillBlank());
         g2.fill(rect);
         g2.setColor(borderC);

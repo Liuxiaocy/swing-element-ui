@@ -3,8 +3,10 @@ package org.swelement.ui;
 import org.swelement.framework.AstContainerComponent;
 
 import javax.swing.*;
+import javax.swing.border.AbstractBorder;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
+import java.awt.geom.RoundRectangle2D;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.util.ArrayList;
@@ -205,7 +207,7 @@ public class AstTransfer extends AstContainerComponent {
         leftSearch = new JTextField();
         leftSearch.setFont(theme().getFontSmall());
         leftSearch.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createLineBorder(theme().getBorderBase()),
+            roundedBorder(),
             BorderFactory.createEmptyBorder(2, 6, 2, 6)));
         leftSearch.setVisible(false);
         leftSearch.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) {
@@ -236,7 +238,7 @@ public class AstTransfer extends AstContainerComponent {
             }
         });
         JScrollPane sp = new JScrollPane(leftList);
-        sp.setBorder(BorderFactory.createLineBorder(theme().getBorderBase()));
+        sp.setBorder(roundedBorder()); // S-6：列表外框圆角 4（控件档）
         p.add(sp, BorderLayout.CENTER);
         leftCount = new JLabel("0 / 0");
         leftCount.setFont(theme().getFontSmall());
@@ -256,7 +258,7 @@ public class AstTransfer extends AstContainerComponent {
         rightSearch = new JTextField();
         rightSearch.setFont(theme().getFontSmall());
         rightSearch.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createLineBorder(theme().getBorderBase()),
+            roundedBorder(),
             BorderFactory.createEmptyBorder(2, 6, 2, 6)));
         rightSearch.setVisible(false);
         rightSearch.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) {
@@ -283,7 +285,7 @@ public class AstTransfer extends AstContainerComponent {
             }
         });
         JScrollPane sp = new JScrollPane(rightList);
-        sp.setBorder(BorderFactory.createLineBorder(theme().getBorderBase()));
+        sp.setBorder(roundedBorder()); // S-6：列表外框圆角 4（控件档）
         p.add(sp, BorderLayout.CENTER);
         rightCount = new JLabel("0 / 0");
         rightCount.setFont(theme().getFontSmall());
@@ -311,6 +313,30 @@ public class AstTransfer extends AstContainerComponent {
         p.add(Box.createVerticalGlue());
         return p;
     }
+
+    /**
+     * S-6 圆角语义统一：1px 圆角线框（控件档——非 mac 半径 4px（radiusBase，arc=直径 8），
+     * mac 密度半径 3px（arc 6））。替代原直角 {@code LineBorder}，与输入家族外观一致；
+     * 描边色绘制时实时取主题 borderBase（主题切换免重建）。
+     */
+    private final class RoundedLineBorder extends AbstractBorder {
+        @Override public Insets getBorderInsets(Component c) { return new Insets(1, 1, 1, 1); }
+        @Override public boolean isBorderOpaque() { return false; }
+        /** 圆角半径（px）：非 mac radiusBase（4）、mac 3。 */
+        float radius() { return theme().isMacStyle() ? 3f : theme().getRadiusBase(); }
+        @Override public void paintBorder(Component c, Graphics g, int x, int y, int w, int h) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(theme().getBorderBase());
+            g2.setStroke(new BasicStroke(1f));
+            float r = radius();
+            g2.draw(new RoundRectangle2D.Float(x + 0.5f, y + 0.5f, w - 1f, h - 1f, r * 2f, r * 2f));
+            g2.dispose();
+        }
+    }
+
+    /** S-6：统一圆角线框工厂（左右列表滚动面板与搜索框共用）。 */
+    private RoundedLineBorder roundedBorder() { return new RoundedLineBorder(); }
 
     /** 创建面板头部组件，包含标题文字。 */
     private JComponent makeHeader(String title, boolean left) {
@@ -667,6 +693,21 @@ public class AstTransfer extends AstContainerComponent {
         assert threw : "null listener must throw"; threw = false;
         try { new AstTransfer(new ArrayList<Item>()).setSelectedKeys(null); } catch (IllegalArgumentException iae) { threw = true; }
         assert threw : "null keys must throw";
+
+        // S-6 圆角线框：半径 = radiusBase（arc=直径语义 → 4px，mac 3px），角点无像素、边缘有描边
+        AstTransfer rbOwner = new AstTransfer(new ArrayList<Item>());
+        RoundedLineBorder rb = rbOwner.roundedBorder();
+        assert rb.radius() == theme().getRadiusBase()
+                : "Transfer 列表外框圆角应为 radiusBase, got " + rb.radius();
+        Insets rbi2 = rb.getBorderInsets(rbOwner);
+        assert rbi2.top == 1 && rbi2.left == 1 && rbi2.bottom == 1 && rbi2.right == 1
+                : "Transfer 圆角框 insets 应为 1px, got " + rbi2;
+        java.awt.image.BufferedImage rbi = new java.awt.image.BufferedImage(
+                40, 20, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D rbg = rbi.createGraphics();
+        try { rb.paintBorder(rbOwner, rbg, 0, 0, 40, 20); } finally { rbg.dispose(); }
+        assert ((rbi.getRGB(0, 0) >>> 24) & 0xFF) < 8 : "Transfer 圆角框角点应无像素（圆角）";
+        assert ((rbi.getRGB(0, 10) >>> 24) & 0xFF) > 200 : "Transfer 圆角框左缘中点应有描边";
 
         List<Item> data = new ArrayList<Item>();
         data.add(new Item("1", "苹果"));

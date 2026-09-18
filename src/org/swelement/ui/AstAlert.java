@@ -7,6 +7,7 @@ import org.swelement.framework.AstContainerComponent;
 
 import javax.swing.*;
 import java.awt.*;
+import java.awt.geom.RoundRectangle2D;
 
 /**
  * 警告提示组件 — Element UI Alert 的 Java Swing 实现。
@@ -55,6 +56,9 @@ public class AstAlert extends AstContainerComponent {
 
     /** 类型图标尺寸（px）：位于左侧 16px 处，占位宽度 < LEFT_PAD(40)。 */
     private static final int ICON_SIZE = 16;
+
+    /** mac 密度风格圆角（S-6 arc=直径语义 → 半径 3px；非 mac 用 radiusBase*2 → 半径 4px）。 */
+    private static final int MAC_RADIUS = 6;
 
     /** 内边距（标题/描述区域的上下留白）。 */
     private static final int PAD = 12;
@@ -254,11 +258,18 @@ public class AstAlert extends AstContainerComponent {
         Graphics2D g2 = createGraphics(g);
         int w = getWidth();
         int boxH = Math.min(getHeight(), computeFixedH(w));
+        // S-6 圆角语义统一：告警条整体 4px 圆角（arc=直径语义 radiusBase*2；mac 密度 arc 6），
+        // 左侧类型竖条裁剪进同一圆角轮廓，避免直角穿出圆角外
+        float arc = theme().isMacStyle() ? MAC_RADIUS : theme().getRadiusBase() * 2f;
+        RoundRectangle2D shell = new RoundRectangle2D.Float(0, 0, w, boxH, arc, arc);
+        Shape oldClip = g2.getClip();
+        g2.clip(shell);
         g2.setColor(new Color(bgTint(type).getRed(), bgTint(type).getGreen(), bgTint(type).getBlue(), a));
-        g2.fillRect(0, 0, w, boxH);
+        g2.fillRoundRect(0, 0, w, boxH, Math.round(arc), Math.round(arc));
         Color tc = typeColor(type);
         g2.setColor(new Color(tc.getRed(), tc.getGreen(), tc.getBlue(), a));
         g2.fillRect(0, 0, 4, boxH);
+        g2.setClip(oldClip);
 
         int availW = Math.max(20, w - LEFT_PAD - RIGHT_PAD);
         Font baseFont = theme().getFontBase();
@@ -445,6 +456,11 @@ public class AstAlert extends AstContainerComponent {
                         // dark 下 tint 不应为浅色（旧硬编码 #FEF0F0 亮度极高）
                         assert ElementTheme.luminance(got) < 0.35f
                                 : "dark tint 应为深色面, luminance=" + ElementTheme.luminance(got);
+                        // S-6 圆角：角点 (0,0) 落在圆角轮廓外（无像素着色），顶边中点在轮廓内
+                        int cornerA = (dimg.getRGB(0, 0) >>> 24) & 0xFF;
+                        assert cornerA < 8 : "告警条四角应为圆角（角点无像素）, alpha=" + cornerA;
+                        int topMidA = (dimg.getRGB(da.getWidth() / 2, 0) >>> 24) & 0xFF;
+                        assert topMidA > 200 : "顶边中点应在圆角轮廓内, alpha=" + topMidA;
                     } finally {
                         org.swelement.core.theme.ThemeManager.setCurrent(savedDark);
                     }

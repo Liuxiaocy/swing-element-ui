@@ -315,18 +315,22 @@ public class AstMessage {
             Color borderBase = theme().getBorderBase();
             Color border = new Color(borderBase.getRed(), borderBase.getGreen(), borderBase.getBlue(), a);
             assertContrast(theme().getTextPrimary(), fb, "AstMessage toast text");
-            int r = theme().getRadiusBase();
+            // S-6 圆角语义统一：浮层档 arc=直径语义 radiusBase*2（半径 4px，与 Dialog/Popover 一致；mac 12=半径 6）
+            int r = theme().getRadiusBase() * 2;
             RoundRectangle2D rect = new RoundRectangle2D.Float(0.5f, 0.5f, getWidth()-1.5f, getHeight()-1.5f, r, r);
             g2.setColor(bg); g2.fill(rect);
             g2.setColor(border); g2.setStroke(new BasicStroke(1f)); g2.draw(rect);
-            // Left accent stripe 4px: type color, alpha = a
+            // Left accent stripe 4px: type color, alpha = a（S-6：裁剪进圆角轮廓，不穿出圆角外）
             // WCAG 1.4.11 豁免（装饰/冗余）：左侧强调条与类型徽章为同一信息的视觉重复，
             // toast 正文文字承载全部信息；徽章为实心语义色小徽章家族（AstBadge/AstTag 同族例外，
             // 徽章内白色 glyph 为文字态，另有既有断言）。
             Color accent = colorFor(type);
             Color accentA = new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), a);
             g2.setColor(accentA);
+            Shape oldMsgClip = g2.getClip();
+            g2.clip(rect);
             g2.fillRect(0, 0, 4, getHeight());
+            g2.setClip(oldMsgClip);
             // 类型图标 24x24, left=20, vertical center：AstIcon 矢量绘制（实心类型色圆底/
             // 三角 + 白色符号），替代原「实心圆 + √/!/×/i 字符串字形」；WARNING 为实心三角
             // （Element WarningFilled 同构）。图标随入场动画整体淡入淡出。

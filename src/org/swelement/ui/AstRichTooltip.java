@@ -162,7 +162,8 @@ public class AstRichTooltip {
             // 对比度硬约束：任何状态下文字与背景 ≥ 4.5:1（WCAG 2.1 AA）
             assertContrast(titleFg, bg, "AstRichTooltip title");
             if (paragraphs.length > 0) assertContrast(descFg, bg, "AstRichTooltip description");
-            int r = theme().getRadiusBase();
+            // S-6 圆角语义统一：浮层档 arc=直径语义 radiusBase*2（半径 4px，与 Dialog/Popover 一致；mac 12=半径 6）
+            int r = theme().getRadiusBase() * 2;
             RoundRectangle2D.Float rect =
                     new RoundRectangle2D.Float(0.5f, 0.5f, w - 1.5f, h - 1.5f, r, r);
             g2.setColor(bg);

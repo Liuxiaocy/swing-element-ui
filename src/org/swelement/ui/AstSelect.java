@@ -870,7 +870,8 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         // S-1：默认边框 borderBase（light=#DCDFE6 与旧硬编码逐位一致）、禁用边框 borderLight（light=#E4E7ED 一致）
         Color border = isEnabled() ? (highlighted ? borderInk() : theme().getBorderBase()) : theme().getBorderLight();
         if (invalid) border = invalidInk();
-        // 非 mac 硬编码 8px（Element UI select 固定圆角）；mac 密度固定 6px
+        // S-6：非 mac 走主题圆角 token（arc=直径语义，radiusBase*2 → 半径 4px，与输入家族一致，
+        // light/dark 下与旧硬编码 8 逐像素零变化）；mac 密度固定 arc 6（半径 3px）
         int radius = borderRadius();
         Shape shape = new RoundRectangle2D.Float(0, 0, getWidth() - 1, getHeight() - 1, radius, radius);
         // 字段底 = 主题 fillBlank（light #FFFFFF 零变化；dark 下不再白底浅字）
@@ -906,12 +907,14 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     }
 
     /**
-     * 边框圆角：mac 密度风格固定 {@value #MAC_RADIUS}px；非 mac 沿用 Element UI 固定 8px（逐像素零变化）。
+     * 边框圆角（S-6 圆角语义统一）：mac 密度风格固定 {@value #MAC_RADIUS}px（arc=直径 → 半径 3px）；
+     * 非 mac 走主题圆角 token {@code radiusBase*2}（arc=直径 → 半径 4px，与 AstInput/AstButton 家族一致；
+     * light/dark 下与旧硬编码 8 逐像素零变化）。
      *
-     * @return 圆角半径（像素）
+     * @return 圆角直径（像素，arc 语义）
      */
     private int borderRadius() {
-        return theme().isMacStyle() ? MAC_RADIUS : 8;
+        return theme().isMacStyle() ? MAC_RADIUS : theme().getRadiusBase() * 2;
     }
 
     /**
@@ -1003,6 +1006,11 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
 
         // 对比度（面 = fillBlank：light 与旧白底一致，dark 下随主题）
         assertContrast(theme().getTextRegular(), theme().getFillBlank(), "select text on fillBlank");
+
+        // S-6 圆角语义：非 mac 边框圆角走主题 token（arc=直径 → radiusBase*2，light/dark=8），
+        // 不再硬编码；mac 分支断言见下方 element-mac 段
+        assert new AstSelect(new String[]{"圆角"}).borderRadius() == theme().getRadiusBase() * 2
+                : "非 mac 选择框圆角应为 radiusBase*2, got " + new AstSelect(new String[]{"圆角"}).borderRadius();
 
         // 可清空：hover 淡入 ×，点击清空选择（复用 AstInput 的测试配方）。
         // 选择框必须挂在真实父容器里测：清空的契约是「只清数据，组件留在原地」——
