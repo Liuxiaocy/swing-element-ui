@@ -312,43 +312,9 @@ public class AstDrawer {
                 @Override protected void selfCheck() { }
             };
             titleBar.setLayout(new BorderLayout());
-            // 关闭按钮：自绘 36x36 区域，hover 变 FILL_BASE
-            AstInteractiveComponent closeBtn = new AstInteractiveComponent() {
-                {
-                    anim.register("hover", theme().getAnimFast(), Easing::easeInOut);
-                    setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-                    addMouseListener(new java.awt.event.MouseAdapter() {
-                        @Override public void mouseEntered(java.awt.event.MouseEvent e) {
-                            anim.stop("hover"); anim.goTo("hover", 1f);
-                        }
-                        @Override public void mouseExited(java.awt.event.MouseEvent e) {
-                            anim.stop("hover"); anim.goTo("hover", 0f);
-                        }
-                        @Override public void mousePressed(java.awt.event.MouseEvent e) { close(); }
-                    });
-                }
-                @Override public Dimension getPreferredSize() { return new Dimension(36, 36); }
-                @Override public Dimension getMinimumSize() { return new Dimension(36, 36); }
-                @Override public boolean isOptimizedDrawingEnabled() { return false; }
-                @Override protected void paintComponent(Graphics g) {
-                    Graphics2D g2 = createGraphics(g);
-                    float hover = anim.getProgress("hover");
-                    if (hover > 0.01f) {
-                        int a = Math.round(255 * hover);
-                        Color fb = theme().getFillBase();
-                        g2.setColor(new Color(fb.getRed(), fb.getGreen(), fb.getBlue(), a));
-                        g2.fillOval(0, 0, 35, 35);
-                    }
-                    // 自绘 ×（两条对角线，stroke 圆角）
-                    g2.setColor(theme().getTextRegular());
-                    g2.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                    float m = 11, mx = 25;
-                    g2.draw(new Line2D.Float(m, m, mx, mx));
-                    g2.draw(new Line2D.Float(m, mx, mx, m));
-                    g2.dispose();
-                }
-                @Override protected void selfCheck() { }
-            };
+            // 关闭件（评审批 D）：自绘 36×36 × → 统一 AstCloseButton 20px（Dialog 同款）
+            AstCloseButton closeBtn = new AstCloseButton(20);
+            closeBtn.setOnClose(new Runnable() { public void run() { close(); }});
             titleBar.add(closeBtn, BorderLayout.EAST);
             JPanel leftFill = new JPanel(); leftFill.setOpaque(false); leftFill.setPreferredSize(new Dimension(6, 36));
             titleBar.add(leftFill, BorderLayout.WEST);
@@ -383,17 +349,41 @@ public class AstDrawer {
             int a = Math.min(255, Math.max(0, Math.round(255f * progress)));
             Color fb = theme().getFillBlank();
             Color bg = new Color(fb.getRed(), fb.getGreen(), fb.getBlue(), a);
-            // 仅在朝向屏幕外的一侧画圆角；朝向屏幕内的一侧直角
+            // 贴边侧两角直角、朝内容一侧两角圆角（评审查报告：注释称仅外侧圆角、实际四角全圆，
+            // 贴屏幕边的圆角露出背后页面破坏「抽屉从边缘滑出」隐喻）
             int r = theme().getRadiusBase() * 2;
-            // 简化处理：左右方向时左侧/右侧 2 个圆角，上下方向时顶/底 2 个圆角
-            RoundRectangle2D rect = new RoundRectangle2D.Float(0.5f, 0.5f, getWidth()-1.5f, getHeight()-1.5f, r, r);
+            Shape shape = cardShape(0.5f, 0.5f, getWidth() - 1.5f, getHeight() - 1.5f, r, dir);
             g2.setColor(bg);
-            g2.fill(rect);
+            g2.fill(shape);
             Color bb = theme().getBorderBase();
             g2.setColor(new Color(bb.getRed(), bb.getGreen(), bb.getBlue(), a));
             g2.setStroke(new BasicStroke(1f));
-            g2.draw(rect);
+            g2.draw(shape);
             g2.dispose();
+        }
+
+        /**
+         * 抽屉卡片轮廓：贴屏幕边的两个角直角，另一侧两个角圆角（评审批 D）。
+         * RIGHT=右缘贴边（左两角圆）、LEFT=左缘贴边（右两角圆）、TOP=顶缘贴边（下两角圆）、
+         * BOTTOM=底缘贴边（上两角圆）。包私有供 selfCheck 像素断言。
+         */
+        static Shape cardShape(float x, float y, float w, float h, float r, Direction dir) {
+            boolean leftRound = dir == Direction.RIGHT;
+            boolean rightRound = dir == Direction.LEFT;
+            boolean topRound = dir == Direction.BOTTOM;
+            boolean bottomRound = dir == Direction.TOP;
+            java.awt.geom.Path2D p = new java.awt.geom.Path2D.Float();
+            p.moveTo(x + (leftRound ? r : 0), y);
+            p.lineTo(x + w - (rightRound ? r : 0), y);
+            if (rightRound) { p.quadTo(x + w, y, x + w, y + r); } else { p.lineTo(x + w, y); }
+            p.lineTo(x + w, y + h - (bottomRound ? r : 0));
+            if (bottomRound) { p.quadTo(x + w, y + h, x + w - r, y + h); } else { p.lineTo(x + w, y + h); }
+            p.lineTo(x + (leftRound ? r : 0), y + h);
+            if (leftRound) { p.quadTo(x, y + h, x, y + h - r); } else { p.lineTo(x, y + h); }
+            p.lineTo(x, y + (topRound ? r : 0));
+            if (topRound) { p.quadTo(x, y, x + r, y); } else { p.lineTo(x, y); }
+            p.closePath();
+            return p;
         }
 
         @Override protected void selfCheck() { }
@@ -441,6 +431,15 @@ public class AstDrawer {
         assert threw : "null body"; threw = false;
         try { AstDrawer.show(new Window((Frame)null) {}, Direction.RIGHT, "x", new JPanel()); } catch (IllegalArgumentException iae) { threw = true; }
         assert threw : "non-RPC owner";
+
+        // 评审批 D：贴边侧两角直角（几何断言：RIGHT 卡片右上角 (w-2,2) 在轮廓内、左上角 (2,2) 在圆角外）
+        {
+            java.awt.geom.Rectangle2D bounds = new java.awt.geom.Rectangle2D.Float(0, 0, 100, 200);
+            Shape rightCard = DrawerPanel.cardShape(0.5f, 0.5f, 99.5f, 199.5f, 4, Direction.RIGHT);
+            assert rightCard.contains(97, 2) : "RIGHT 卡片右上角应直角（贴边侧）";
+            assert !rightCard.contains(2, 2) : "RIGHT 卡片左上角应圆角（r=4 时 (2,2) 在轮廓外）";
+            assert rightCard.contains(2, 2 + 4 + 1) : "RIGHT 卡片左缘圆角下方应覆盖";
+        }
 
         final Throwable[] err = {null};
         final boolean[] closed = {false};

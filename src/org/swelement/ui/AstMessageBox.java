@@ -100,22 +100,23 @@ public class AstMessageBox {
         return sb.toString();
     }
 
-    // --- Icon panel: circle 48x48 centered, glyph drawn centered inside ---
+    // --- Icon panel: 28px 类型图标居中（评审批 D 48→28）---
     static final class IconPanel extends AstDisplayComponent {
         final MessageBoxType type;
         IconPanel(MessageBoxType t) { type = t; setFont(UIManager.getFont("Label.font")); }
 
-        @Override public Dimension getPreferredSize() { return new Dimension(64, 80); }
-        @Override public Dimension getMinimumSize() { return new Dimension(64, 80); }
+        // 评审批 D：图标 48→28（原 48px 占 64×80 面板，比正文抢眼一倍；EP 24-28）
+        @Override public Dimension getPreferredSize() { return new Dimension(64, 48); }
+        @Override public Dimension getMinimumSize() { return new Dimension(64, 48); }
 
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
             int cx = getWidth() / 2;
-            int topY = (getHeight() - 48) / 2;
+            int topY = (getHeight() - 28) / 2;
             // WCAG 1.4.11 豁免：类型图标为实心语义色徽章家族（AstBadge/AstTag 同族例外），
             // 类型信息由对话框正文文字承载；圆内白色符号为矢量图形非文字。
             // INFO/SUCCESS/WARNING/ERROR：AstIcon 矢量整绘（实心类型色圆底/三角 + 白色符号），
-            // 替代原「48px 实心圆 + i/√/!/× drawString 字形」；48px 下圆底可视直径 ≈45px(0.94s)，
+            // 替代原「实心圆 + i/√/!/× drawString 字形」；评审批 D 图标 48→28，
             // WARNING 为实心三角（Element WarningFilled 同构）。
             if (type == MessageBoxType.QUESTION) {
                 // QUESTION：保留实心类型色圆底（Element QuestionFilled 视觉），
@@ -123,19 +124,19 @@ public class AstMessageBox {
                 Color bg = colorFor(type);
                 Color fg = pickTextColorForBg(bg);
                 assertContrast(fg, bg, "AstMessageBox icon "+type);
-                Ellipse2D circ = new Ellipse2D.Float(cx - 24, topY, 48, 48);
+                Ellipse2D circ = new Ellipse2D.Float(cx - 14, topY, 28, 28);
                 g2.setColor(bg); g2.fill(circ);
                 g2.setColor(new Color(255, 255, 255, 60));
                 g2.setStroke(new BasicStroke(1f));
                 g2.draw(circ);
                 Graphics2D qg = (Graphics2D) g2.create();
-                qg.translate(cx - 14, topY + 10);
-                AstIcon.paintIcon(qg, AstIcon.Type.QUESTION, fg, 28, 0f);
+                qg.translate(cx - 8, topY + 6);
+                AstIcon.paintIcon(qg, AstIcon.Type.QUESTION, fg, 16, 0f);
                 qg.dispose();
             } else {
                 Graphics2D ig = (Graphics2D) g2.create();
-                ig.translate(cx - 24, topY);
-                AstIcon.paintIcon(ig, typeIcon(type), colorFor(type), 48, 0f);
+                ig.translate(cx - 14, topY);
+                AstIcon.paintIcon(ig, typeIcon(type), colorFor(type), 28, 0f);
                 ig.dispose();
             }
             g2.dispose();

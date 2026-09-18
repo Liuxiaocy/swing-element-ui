@@ -75,12 +75,12 @@ public class AstLoading extends AstAbstractComponent {
     private static final Color MASK_FULLSCREEN = new Color(0xE9, 0xEB, 0xEF, 0xB2);
     /** dark 深纱 alpha：须显著高于亮纱（0xE0=88%，保持），才能在暗页面上压住内容、突出 spinner。 */
     private static final int MASK_ALPHA_DARK = 0xE0;
-    /** 默认指示器外径（px），半径 28 + 线长 12 → 外径 68，与 Element UI 环形进度一致。 */
-    public static final int DEFAULT_SPINNER_SIZE = 68;
+    /** 默认指示器外径（px）。评审批 D：68→48（与 AstProgressOverlay 统一，原同族两档）。 */
+    public static final int DEFAULT_SPINNER_SIZE = 48;
 
     /** 自定义遮罩底色（含 alpha）。null 表示使用模式默认色。 */
     private Color bgColor;                       // null = 用模式默认色
-    /** 环形指示器外径（px）。默认 68，与 Element UI 环形进度一致。 */
+    /** 环形指示器外径（px）。默认 48（评审批 D，与 AstProgressOverlay 统一）。 */
     private int spinnerSize = DEFAULT_SPINNER_SIZE;
     /** 延迟显示毫秒数（0 = 立即显示）。 */
     private int showDelay;                       // 0 = 立即显示
@@ -451,7 +451,7 @@ public class AstLoading extends AstAbstractComponent {
         // Background mask
         paintMask(g2, W, H);
 
-        // Compute centered 360×360 card for spinner + text (Element UI look)
+        // 居中卡片：220×160（spinner + 文字，Element UI 观感；注释原「360×360」失真已修正——评审批 D 文档失真项）
         int cardW = 220, cardH = 160;
         if (!text.isEmpty()) {
             FontMetrics fm = g2.getFontMetrics(theme().getFontBase());

@@ -37,8 +37,10 @@ import java.util.List;
  * <ul>
  *   <li>容器：固定高度（默认 220），内部自绘所有 slides，通过 translateX 偏移当前可见区</li>
  *   <li>切换动画：Animator 300ms easeInOut，从当前 offset 滑到目标 offset</li>
- *   <li>左右箭头：hover 时显示半透明圆形按钮（AstIcon CHEVRON_LEFT/RIGHT 矢量箭头），点击切换</li>
- *   <li>指示点：底部居中，当前页 PRIMARY 长椭圆，其余 BORDER_BASE 圆点</li>
+ *   <li>左右箭头：hover 时显示圆形按钮（36px，fillBlank 底 + textRegular 矢量箭头，
+ *       评审批 D 由深色圆角方块改 EP 白底圆形惯例），点击切换</li>
+ *   <li>指示点：底部居中（幻灯片内侧——评审批 D 文档明示：EP 默认外侧，本组件保留内侧
+ *       设计以贴合固定高容器；当前页 PRIMARY 长椭圆，其余 BORDER_BASE 圆点）</li>
  *   <li>自动播放：3 秒间隔切换到下一张，循环；鼠标 hover 容器时暂停</li>
  *   <li>对比度：箭头/指示点断言；幻灯片内容由调用方在 SlidePainter 中保证对比度</li>
  * </ul>
@@ -261,10 +263,10 @@ public class AstCarousel extends AstInteractiveComponent {
             sg.dispose();
             sx += w;
         }
-        // 左右箭头（hover 时显示）
+        // 左右箭头（hover 时显示）：圆形 36px（评审批 D：原 32px 圆角方块 arc16）
         float arrowHover = anim.getProgress("arrow");
         if (arrowHover > 0.01f) {
-            int aw = 32, ah = 32;
+            int aw = 36, ah = 36;
             int ay = (h - ah) / 2;
             int a = Math.round(180 * arrowHover);
             drawArrow(g2, 12, ay, aw, ah, true, a);
@@ -317,18 +319,21 @@ public class AstCarousel extends AstInteractiveComponent {
      * @param alpha 透明度（0-255）
      */
     private void drawArrow(Graphics2D g2, int x, int y, int w, int h, boolean left, int alpha) {
-        // S-1 token 化：箭头底 = textPrimary 半透明 scrim（light #303133 与旧硬编码逐位一致）；
-        // 箭头墨 = fillBlank（light=#FFFFFF 与旧 Color.WHITE 逐位一致；dark 下 textPrimary 为浅色
-        // scrim、fillBlank 为深墨，对比方向自动翻转，EP 惯例同向）。
-        Color tp = theme().getTextPrimary();
-        Color bg = new Color(tp.getRed(), tp.getGreen(), tp.getBlue(), alpha);
-        g2.setColor(bg);
-        g2.fill(new RoundRectangle2D.Float(x, y, w, h, 16, 16));
+        // 评审批 D：EP 惯例白底圆形浅灰箭头——底 = fillBlank（light 白、dark 随主题深面），
+        // 箭头墨 = textRegular（light #606266）；原 textPrimary 深色圆角方块改圆形 36px。
+        Color bgc = theme().getFillBlank();
+        g2.setColor(new Color(bgc.getRed(), bgc.getGreen(), bgc.getBlue(), alpha));
+        g2.fillOval(x, y, w, h);
+        // 细描边保证浅色幻灯片上白底圆可见
+        Color bc = theme().getBorderBase();
+        g2.setColor(new Color(bc.getRed(), bc.getGreen(), bc.getBlue(), alpha));
+        g2.setStroke(new BasicStroke(1f));
+        g2.drawOval(x, y, w, h);
         Graphics2D ig = (Graphics2D) g2.create();
         ig.setComposite(java.awt.AlphaComposite.SrcOver.derive(alpha / 255f));
         ig.translate(x + (w - ARROW_ICON) / 2, y + (h - ARROW_ICON) / 2);
         AstIcon.paintIcon(ig, left ? AstIcon.Type.CHEVRON_LEFT : AstIcon.Type.CHEVRON_RIGHT,
-                theme().getFillBlank(), ARROW_ICON, 0f);
+                theme().getTextRegular(), ARROW_ICON, 0f);
         ig.dispose();
     }
 

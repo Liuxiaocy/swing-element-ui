@@ -19,7 +19,7 @@ import java.awt.geom.RoundRectangle2D;
  *   <li>两种模式：精简模式（仅标题）和完整模式（标题 + 描述）</li>
  *   <li>支持可关闭按钮（closable），点击后触发淡出动画</li>
  *   <li>入场/退场淡入淡出动画，alpha 通道平滑过渡</li>
- *   <li>左侧彩色竖条标识告警类型，颜色与主题色联动</li>
+ *   <li>类型语义由左侧矢量图标色承载（评审批 D：竖条已移除，反馈家族统一）</li>
  *   <li>描述文字自动换行（CJK 友好），最多显示 2 行，超出以省略号截断</li>
  * </ul>
  *
@@ -54,8 +54,9 @@ public class AstAlert extends AstContainerComponent {
      */
     private Color bgTint(int t) { return ElementTheme.lerp(typeColor(t), theme().getFillBlank(), 0.9f); }
 
-    /** 类型图标尺寸（px）：位于左侧 16px 处，占位宽度 < LEFT_PAD(40)。 */
-    private static final int ICON_SIZE = 16;
+    /** 类型图标尺寸（px）：位于左侧 16px 处，占位宽度 < LEFT_PAD(40)。
+     *  评审批 D：16→20（与 14px BOLD 标题同行，精简模式更醒目）。 */
+    private static final int ICON_SIZE = 20;
 
     /** S-9：告警标题字体 = small 档 14 + BOLD（行内强调；绘制与 selfCheck 共用同一公式）。 */
     Font alertTitleFont() { return theme().getFontSmall().deriveFont(Font.BOLD); }
@@ -134,7 +135,7 @@ public class AstAlert extends AstContainerComponent {
     /**
      * 绘制左侧类型图标（AstIcon 矢量：实心类型色圆底/三角 + 白色符号）。
      * <p>图标随入场/退场动画整体淡入淡出（AlphaComposite 与组件 alpha 联动）。
-     * 对比度豁免（WCAG 1.4.11）：图标为类型信息的冗余视觉——左侧类型色竖条与标题/正文
+     * 对比度豁免（WCAG 1.4.11）：图标为类型信息的冗余视觉——标题/正文
      * 文字已承载全部语义；圆内白色符号为图形非文字，不适用 ≥4.5:1 文字对比度。</p>
      *
      * @param g2  目标画布
@@ -154,7 +155,7 @@ public class AstAlert extends AstContainerComponent {
      *
      * @param type    告警类型，使用 {@link #SUCCESS}、{@link #WARNING}、{@link #INFO}、{@link #ERROR} 常量
      * @param title   标题文本
-     * @param desc    描述文本，传入 {@code null} 时使用精简模式（仅显示标题，高度 40px）
+     * @param desc    描述文本，传入 {@code null} 时使用精简模式（仅显示标题，高度 36px）
      * @param closable 是否显示关闭按钮，点击关闭按钮后可触发退场动画
      */
     public AstAlert(int type, String title, String desc, boolean closable) {
@@ -162,7 +163,7 @@ public class AstAlert extends AstContainerComponent {
         this.title = title;
         this.desc = desc;
         this.closable = closable;
-        setPreferredSize(new Dimension(360, desc == null ? 40 : 56));
+        setPreferredSize(new Dimension(360, desc == null ? 36 : 56)); // 评审批 D：精简高 40→36
         setLayout(null); // AstCloseButton 绝对定位
         if (closable) {
             closeBtn = new AstCloseButton(20);
@@ -186,16 +187,16 @@ public class AstAlert extends AstContainerComponent {
 
     /**
      * 根据可用宽度计算组件的固定高度。
-     * <p>无描述时固定 40px；有描述时按换行行数计算，最多 2 行。</p>
+     * <p>无描述时固定 36px（评审批 D 40→36）；有描述时按换行行数计算，最多 2 行。</p>
      *
      * @param availW 可用宽度（像素）
      * @return 计算后的固定高度
      */
     private int computeFixedH(int availW) {
-        if (desc == null) return 40;
+        if (desc == null) return 36; // 评审批 D：精简高 40→36
         int descW = Math.max(20, availW - LEFT_PAD - RIGHT_PAD);
         int lines = wrapLines(getFontMetrics(theme().getFontSmall()), desc, descW, 2).length;
-        return Math.max(40, PAD + TITLE_LINE_H + 4 + lines * DESC_LINE_H + PAD);
+        return Math.max(36, PAD + TITLE_LINE_H + 4 + lines * DESC_LINE_H + PAD);
     }
 
     @Override public Dimension getPreferredSize() { return new Dimension(360, computeFixedH(360)); }
@@ -243,7 +244,7 @@ public class AstAlert extends AstContainerComponent {
     }
 
     /**
-     * 绘制组件，包括背景色、左侧彩色竖条、标题和描述文字。
+     * 绘制组件，包括背景色、类型图标、标题和描述文字（评审批 D：无竖条）。
      * <p>支持入场（alpha 渐增）和退场（高度缩小 + alpha 渐减）动画效果。</p>
      */
     @Override
@@ -261,17 +262,15 @@ public class AstAlert extends AstContainerComponent {
         Graphics2D g2 = createGraphics(g);
         int w = getWidth();
         int boxH = Math.min(getHeight(), computeFixedH(w));
-        // S-6 圆角语义统一：告警条整体 4px 圆角（arc=直径语义 radiusBase*2；mac 密度 arc 6），
-        // 左侧类型竖条裁剪进同一圆角轮廓，避免直角穿出圆角外
+        // S-6 圆角语义统一：告警条整体 4px 圆角（arc=直径语义 radiusBase*2；mac 密度 arc 6）
         float arc = theme().isMacStyle() ? MAC_RADIUS : theme().getRadiusBase() * 2f;
         RoundRectangle2D shell = new RoundRectangle2D.Float(0, 0, w, boxH, arc, arc);
         Shape oldClip = g2.getClip();
         g2.clip(shell);
         g2.setColor(new Color(bgTint(type).getRed(), bgTint(type).getGreen(), bgTint(type).getBlue(), a));
         g2.fillRoundRect(0, 0, w, boxH, Math.round(arc), Math.round(arc));
-        Color tc = typeColor(type);
-        g2.setColor(new Color(tc.getRed(), tc.getGreen(), tc.getBlue(), a));
-        g2.fillRect(0, 0, 4, boxH);
+        // 评审批 D：左侧 4px 类型竖条移除——语义由图标色承载（反馈家族统一无竖条），
+        // EP Alert 为 4px 圆角无竖条
         g2.setClip(oldClip);
 
         int availW = Math.max(20, w - LEFT_PAD - RIGHT_PAD);

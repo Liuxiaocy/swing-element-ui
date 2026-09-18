@@ -137,7 +137,7 @@ public class AstTooltip {
 
     /**
      * 为指定的 JComponent 绑定 Tooltip 提示。
-     * 鼠标悬停时通过 200ms 延迟后显示弹出层，使用共享全局单例 AnimatedPopup 避免频繁创建 HeavyWeight Window。
+     * 鼠标悬停时通过 300ms 延迟后显示弹出层（评审批 D 200→300），使用共享全局单例 AnimatedPopup 避免频繁创建 HeavyWeight Window。
      * 如果目标组件已绑定过 Tooltip，会先自动 detach 再重新绑定。
      *
      * @param target   要绑定 Tooltip 的组件，不能为 null
@@ -197,10 +197,13 @@ public class AstTooltip {
         Attached(String t, AnimatedPopup.Direction d, Effect e) { text=t; dir=d; effect=e; }
     }
 
+    /** 显示延迟（ms）：评审批 D 200→300，与 AstRichTooltipManager（500ms）统一到 300-500 区间下限。 */
+    static final int SHOW_DELAY_MS = 300;
+
     /** 延迟指定时间后显示 Tooltip 弹出层。 */
     private static void scheduleShow(final JComponent target) {
         cancelPendingTimer(target);
-        Timer tm = new Timer(200, null);
+        Timer tm = new Timer(SHOW_DELAY_MS, null); // 评审批 D：200→300（与 RichTooltip 统一 300-500）
         tm.setRepeats(false);
         final Attached at = attached.get(target);
         if (at == null) return;
@@ -304,7 +307,7 @@ public class AstTooltip {
                     Component c = lp.getComponent(i);
                     if (c instanceof AnimatedPopup) { foundHolder[0] = true; shown = (AnimatedPopup) c; break; }
                 }
-                assert foundHolder[0] : "tooltip popup not added after 200ms delay";
+                assert foundHolder[0] : "tooltip popup not added after show delay";
                 // --- 回归：气泡留白不被阴影外扩吞掉（bug：显示框与文本高度一样）---
                 // 弹层总尺寸 = balloon 首选尺寸 + 2×阴影外扩；balloon 按首选尺寸完整布局，
                 // 内边距（上下 6 / 左右 12）原样保留。

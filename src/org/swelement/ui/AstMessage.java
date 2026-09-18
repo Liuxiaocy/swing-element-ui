@@ -327,17 +327,14 @@ public class AstMessage {
             // WCAG 1.4.11 豁免（装饰/冗余）：左侧强调条与类型徽章为同一信息的视觉重复，
             // toast 正文文字承载全部信息；徽章为实心语义色小徽章家族（AstBadge/AstTag 同族例外，
             // 徽章内白色 glyph 为文字态，另有既有断言）。
+            // 评审批 D：左侧 4px 强调竖条移除——类型语义由矢量图标色承载（反馈家族统一无竖条）
             Color accent = colorFor(type);
             Color accentA = new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), a);
             g2.setColor(accentA);
-            Shape oldMsgClip = g2.getClip();
-            g2.clip(rect);
-            g2.fillRect(0, 0, 4, getHeight());
-            g2.setClip(oldMsgClip);
             // 类型图标 24x24, left=20, vertical center：AstIcon 矢量绘制（实心类型色圆底/
             // 三角 + 白色符号），替代原「实心圆 + √/!/×/i 字符串字形」；WARNING 为实心三角
             // （Element WarningFilled 同构）。图标随入场动画整体淡入淡出。
-            // 对比度豁免（WCAG 1.4.11 装饰/冗余）：左侧强调条与正文文字承载类型与内容语义，
+            // 对比度豁免（WCAG 1.4.11 装饰/冗余）：正文文字承载类型与内容语义，
             // 符号为图形非文字，不适用 ≥4.5:1 文字对比度。
             int iconX = 20, iconY = (getHeight() - 24) / 2;
             Graphics2D ig = (Graphics2D) g2.create();

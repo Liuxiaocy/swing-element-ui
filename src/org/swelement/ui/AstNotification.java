@@ -403,6 +403,8 @@ public class AstNotification {
         Runnable onClose;
         private boolean hoverClose;
         private Rectangle closeRect;
+        /** 非 mac 头部关闭件（评审批 D：自绘 × → 统一 AstCloseButton 20px）。 */
+        private final AstCloseButton closeBtn = new AstCloseButton(20);
         /** mac 交通灯：RED=关闭（走 hideCard 既有路径），YELLOW/GREEN 默认隐藏。非 mac 模式下不可见。 */
         private MacTrafficLights lights;
         /** 当前头部模式：true = mac 交通灯，false = 右上角自绘关闭 ×。 */
@@ -446,6 +448,10 @@ public class AstNotification {
             macHeader = theme().isMacStyle();
             lights.setVisible(macHeader);
             add(lights);
+            // 评审批 D：关闭件统一 AstCloseButton（自绘 × 移除）
+            closeBtn.setOnClose(new Runnable() { public void run() { hideCard(NotificationCard.this); }});
+            closeBtn.setVisible(!macHeader);
+            add(closeBtn);
         }
 
         /**
@@ -459,6 +465,7 @@ public class AstNotification {
             if (mac != macHeader) {
                 macHeader = mac;
                 if (lights != null) lights.setVisible(mac);
+                if (closeBtn != null) closeBtn.setVisible(!mac);
                 revalidate();
                 repaint();
             }
@@ -470,6 +477,9 @@ public class AstNotification {
             if (lights != null) {
                 Dimension ld = lights.getPreferredSize();
                 lights.setBounds(getWidth() - 16 - ld.width, 20 - ld.height / 2, ld.width, ld.height);
+            }
+            if (closeBtn != null && closeBtn.isVisible()) {
+                closeBtn.setBounds(getWidth() - 12 - 20, 10, 20, 20); // 原自绘 × 槽位
             }
         }
 
@@ -493,10 +503,12 @@ public class AstNotification {
         float getInProgress() { return anim.getProgress("in"); }
 
         @Override public Dimension getPreferredSize() {
-            int w = 340;
+            int w = 330; // 评审批 D：340→330（EP 惯例 330）
             int h = PAD + 22; // padding + title line
             if (message != null && !message.isEmpty()) {
-                int lines = (message.length() + 27) / 28;
+                // 评审批 D：高度封顶 3 行——绘制只画前 3 行（见 paintComponent），估算行数须同步封顶，
+                // 否则长文本时卡片比内容高出一截空白
+                int lines = Math.min(3, (message.length() + 27) / 28);
                 h += 8 + lines * 18;
             }
             h += PAD;
@@ -529,9 +541,8 @@ public class AstNotification {
             Color bg = new Color(fillBlank.getRed(), fillBlank.getGreen(), fillBlank.getBlue(), a);
             Color borderBase = theme().getBorderBase();
             Color border = new Color(borderBase.getRed(), borderBase.getGreen(), borderBase.getBlue(), a);
-            // S-6 圆角语义统一：浮层档 arc=直径语义 radiusBase*2（半径 4px，与 Dialog/Popover 一致；mac 12=半径 6；
-            // 报告原建议「圆角 8」按 arc 口径即本档，视觉由 2px 半径增至 4px）
-            int r = theme().getRadiusBase() * 2;
+            // 评审批 D：圆角 4→8（EP Notification 浮层卡片档；arc=直径语义 radiusBase*4=16）
+            int r = theme().getRadiusBase() * 4;
             RoundRectangle2D rect = new RoundRectangle2D.Float(0.5f, 0.5f, getWidth() - 1.5f, getHeight() - 1.5f, r, r);
             g2.setColor(bg); g2.fill(rect);
             g2.setColor(border); g2.setStroke(new BasicStroke(1f)); g2.draw(rect);
@@ -578,22 +589,9 @@ public class AstNotification {
                 }
             }
 
-            // 关闭件：mac 模式由子组件 MacTrafficLights 接管（见 initComponent/doLayout），不自绘 ×
-            if (macHeader) {
-                closeRect = null;   // mac 模式下坐标命中区失效，点击由交通灯组件接管
-            } else {
-                int cw = 20, cxr = getWidth() - 12 - cw, cyr = 10;
-                closeRect = new Rectangle(cxr, cyr, cw, cw);
-                if (hoverClose) {
-                    g2.setColor(theme().getFillBase());
-                    g2.fillOval(cxr + 2, cyr + 2, cw - 4, cw - 4);
-                }
-                g2.setColor(theme().getTextRegular());
-                g2.setStroke(new BasicStroke(1.6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                int m = cxr + 6, mx = cxr + cw - 6;
-                g2.drawLine(m, cyr + 6, mx, cyr + cw - 6);
-                g2.drawLine(m, cyr + cw - 6, mx, cyr + 6);
-            }
+            // 关闭件（评审批 D）：mac 模式由 MacTrafficLights 接管、非 mac 由子组件
+            // AstCloseButton 接管（见 initComponent/doLayout），不再自绘 ×
+            closeRect = null;
             g2.dispose();
         }
 
