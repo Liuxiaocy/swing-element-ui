@@ -172,9 +172,10 @@ public class AstTable extends AstContainerComponent {
     public static final AstTableModel.SelectionMode SELECTION_SINGLE = AstTableModel.SelectionMode.SINGLE;
     public static final AstTableModel.SelectionMode SELECTION_MULTIPLE = AstTableModel.SelectionMode.MULTIPLE;
 
-    /** 各档位字体：大号/默认 base(16)、小号 small(14)（表尾字体沿用；表头/单元格字体在内核）。 */
+    /** 各档位字体（S-9）：单元格/表尾为正文行文字 → 统一 small(14)，与 EP 表格 14px 对齐；
+     *  表头字体在内核（同档 BOLD）。档位差异由行高/表头高承载，不再靠字号。 */
     private Font tierFont(int t) {
-        return t == SIZE_SMALL ? theme().getFontSmall() : theme().getFontBase();
+        return theme().getFontSmall();
     }
 
     /** 单元格水平内边距（表尾与内核同口径）。 */
@@ -1014,6 +1015,12 @@ public class AstTable extends AstContainerComponent {
 
     /** selfCheck 主体（EDT 上执行）。 */
     private void runSelfCheck() {
+        // S-9 字号映射：表格单元格为正文行文字 → small 档 14（与内核 tierFont 同一公式）
+        AstTable f9 = new AstTable(new Column[]{ new Column("甲", 80) });
+        f9.core.doLayout();
+        assert f9.core.cellFont() != null && f9.core.cellFont().getSize2D() == 14f
+                : "表格单元格字体应为 small 档 14, got " + (f9.core.cellFont() == null ? "null" : f9.core.cellFont().getSize2D());
+
         // Constructor null guards（1.x 断言原样保留）
         boolean threw = false;
         try { new AstTable((Column[]) null); } catch (IllegalArgumentException e) { threw = true; }

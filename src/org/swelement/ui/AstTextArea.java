@@ -77,7 +77,7 @@ public class AstTextArea extends AstAbstractComponent {
         area.setOpaque(false);
         area.setLineWrap(true);
         area.setWrapStyleWord(true);
-        area.setFont(theme().getFontBase());
+        area.setFont(theme().getFontSmall()); // S-9：多行输入正文 → small 档 14（与 AstInput default 一致）
         area.setForeground(theme().getTextPrimary());
         area.setBorder(new EmptyBorder(8, 12, 8, 8));
         area.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {

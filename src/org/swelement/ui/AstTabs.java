@@ -214,7 +214,7 @@ public class AstTabs extends AstAbstractComponent {
 
     /** 计算每个标签的 X 坐标位置数组，从左到右排列。 */
     private int[] tabPositions() {
-        FontMetrics fm = getFontMetrics(theme().getFontBase());
+        FontMetrics fm = getFontMetrics(theme().getFontSmall());
         int[] xs = new int[titles.size()];
         int x = 0;
         for (int i = 0; i < titles.size(); i++) {
@@ -234,7 +234,7 @@ public class AstTabs extends AstAbstractComponent {
         }
         if (py < 0 || py >= HEADER_H) return -1;
         int x = 0;
-        FontMetrics fm = getFontMetrics(theme().getFontBase());
+        FontMetrics fm = getFontMetrics(theme().getFontSmall());
         for (int i = 0; i < titles.size(); i++) {
             int w = 24 + fm.stringWidth(titles.get(i));
             if (px >= x && px < x + w) return i;
@@ -311,7 +311,7 @@ public class AstTabs extends AstAbstractComponent {
 
     /** 触发动画：将指示器移动到选中标签的位置（滑动效果）。 */
     private void slideIndicator() {
-        FontMetrics fm = getFontMetrics(theme().getFontBase());
+        FontMetrics fm = getFontMetrics(theme().getFontSmall());
         if (mode == MODE_VERTICAL) {
             int y = 0;
             for (int i = 0; i < titles.size(); i++) {
@@ -356,7 +356,7 @@ public class AstTabs extends AstAbstractComponent {
         // 卡片底走主题 token：light 下 fillBlank=白色（逐像素不变），mac-dark 下为 #282828
         g2.setColor(theme().getFillBlank());
         g2.fillRect(0, 0, getWidth(), getHeight());
-        g2.setFont(theme().getFontBase());
+        g2.setFont(theme().getFontSmall()); // S-9：标签为行文字 → small 档 14
         FontMetrics fm = g2.getFontMetrics();
         int[] xs = tabPositions();
         for (int i = 0; i < titles.size(); i++) {
@@ -419,6 +419,14 @@ public class AstTabs extends AstAbstractComponent {
     /** 自检：验证标签增删、选中切换、事件派发、绘制、对比度、竖向模式及边界参数等。 */
     @Override
     protected void selfCheck() {
+        // S-9 字号映射：标签行文字 = small 档 14（tabPositions 度量与 token 绑定）
+        AstTabs f9 = new AstTabs(new String[]{"Tab1", "Tab2"}, 0);
+        int[] xs = f9.tabPositions();
+        assert xs[1] == 24 + f9.getFontMetrics(theme().getFontSmall()).stringWidth("Tab1")
+                : "标签宽度度量应基于 small 档 14, xs[1]=" + xs[1];
+        assert theme().getFontSmall().getSize2D() == 14f
+                : "标签字号应为 small 档 14, got " + theme().getFontSmall().getSize2D();
+
         // Basic tab operations
         AstTabs tabs = new AstTabs(new String[]{"Tab1", "Tab2", "Tab3"}, 0);
         assert tabs.getSelectedIndex() == 0 : "initial index 0";
@@ -468,7 +476,7 @@ public class AstTabs extends AstAbstractComponent {
             try { t.paint(gg); } finally { gg.dispose(); }
             // 指示器（非文字元素）对卡片底 ≥ 3.0:1：采样选中标签指示器条内一点实测。
             // 进度置 1 后指示器位于 (xs[1]..+w, HEADER_H-2..HEADER_H)，采样 (xs[1]+4, HEADER_H-1)。
-            int indX1 = 24 + t.getFontMetrics(theme().getFontBase()).stringWidth("A");
+            int indX1 = 24 + t.getFontMetrics(theme().getFontSmall()).stringWidth("A");
             Color ind = new Color(img.getRGB(indX1 + 4, HEADER_H - 1), true);
             assertContrast(ind, theme().getFillBlank(), "AstTabs indicator on fillBlank (non-text)", 3.0f);
         }}); } catch (Throwable t) { err[0] = t; }
@@ -540,7 +548,7 @@ public class AstTabs extends AstAbstractComponent {
                 }}); } catch (Throwable x) { ierr[0] = x; }
                 if (ierr[0] != null) throw new RuntimeException(ierr[0]);
                 // 指示器（选中标签 1）起点 = xs[1] = 24 + width("A")，条内采样
-                int sx = 24 + getFontMetrics(theme().getFontBase()).stringWidth("A") + 4;
+                int sx = 24 + getFontMetrics(theme().getFontSmall()).stringWidth("A") + 4;
                 Color sampled = new Color(iimgHolder[0].getRGB(sx, HEADER_H - 1), true);
                 int dSample = Math.abs(sampled.getRed() - ink.getRed())
                         + Math.abs(sampled.getGreen() - ink.getGreen())

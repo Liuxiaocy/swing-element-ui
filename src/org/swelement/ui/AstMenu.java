@@ -135,10 +135,10 @@ public class AstMenu extends AstInteractiveComponent {
      * 构造菜单组件：注册动画通道，初始化鼠标/键盘事件监听。
      */
     public AstMenu() {
-        // 组件字体走主题 base 档（原 UIManager.getFont("Label.font") = 12pt/LAF 族）：
-        // 主项文字层级须高于子项（子项已用主题 small 档 14pt），LAF 字体使主项反而
-        // 比子项小、且族与主题不一致；改后子项 SubMenuItem 显式走 small 档，不再继承。
-        setFont(theme().getFontBase());
+        // S-9 字号映射：主项为导航行文字 → 主题 small 档 14（原 base 16；子项本就是 small 档，
+        // 主/子同档与 Element Plus 菜单一致，层级由缩进/指示条承载，不再靠字号区分）：
+        // 原 UIManager.getFont("Label.font") = 12pt/LAF 族已先行 token 化。
+        setFont(theme().getFontSmall());
         anim.register("indX", 250, Easing::easeInOut);
         anim.register("indW", 250, Easing::easeInOut);
         anim.register("indY", 250, Easing::easeInOut);   // 竖向模式指示器（左竖条）
@@ -448,10 +448,10 @@ public class AstMenu extends AstInteractiveComponent {
      */
     private int entryExtent(Entry en) {
         if (mode == MODE_VERTICAL) return ROW_H;
-        // 宽度按主项实际绘制字体（主题 base 档）度量，否则主项文字会顶出条目宽度；
+        // 宽度按主项实际绘制字体（S-9：主题 small 档）度量，否则主项文字会顶出条目宽度；
         // 行内边距 = 左右各一档 element（语义层：组件内边距基准，→ md 档；T3 间距 token 化，
         // 原 12+12 魔法数，+4px/侧记录于报告）
-        return 2 * theme().getSpaceElement() + getFontMetrics(theme().getFontBase()).stringWidth(en.label);
+        return 2 * theme().getSpaceElement() + getFontMetrics(theme().getFontSmall()).stringWidth(en.label);
     }
 
     // ---------------- 竖向：展开高度几何 ----------------
@@ -672,8 +672,8 @@ public class AstMenu extends AstInteractiveComponent {
     @Override
     protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
-        // 主项（父项）字体 = 主题 base 档；子项（内联/弹出）走 small 档，构成「主 > 子」层级
-        Font mainFont = theme().getFontBase();
+        // 主项（父项）字体 = S-9 主题 small 档（与子项同档，层级由缩进/指示条承载）；子项（内联/弹出）走 small 档
+        Font mainFont = theme().getFontSmall();
         FontMetrics fm = g2.getFontMetrics(mainFont);
         if (mode == MODE_VERTICAL) {
             // 高度随展开动画变化：必须在「一定会被绘制」的组件里触发布局（本组件恒被绘制）
@@ -1035,10 +1035,12 @@ public class AstMenu extends AstInteractiveComponent {
         fmG.fillRect(0, 0, DEFAULT_SIDEBAR_W, ROW_H + SUB_ROW_H);
         fmG.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         try { fmMenu.paint(fmG); } finally { fmG.dispose(); }
-        int mainInk = inkHeightIn(fmImg, 16, 0, 120, ROW_H);                       // 主项（主题 base 档）
+        int mainInk = inkHeightIn(fmImg, 16, 0, 120, ROW_H);                       // 主项（S-9：small 档）
         int subInk = inkHeightIn(fmImg, subIndent(), ROW_H, 120, SUB_ROW_H);       // 子项（主题 small 档）
         assert mainInk > 0 && subInk > 0 : "主/子项墨迹采样应有文字: main=" + mainInk + " sub=" + subInk;
-        assert mainInk > subInk : "主项字号须大于子项（层次倒置回归）: main=" + mainInk + " sub=" + subInk;
+        // S-9 字号映射：主项从 base 16 收敛为 small 14，与子项同档（EP 菜单惯例，层级由缩进/指示条
+        // 承载）——原「主项字号须大于子项」断言随映射口径失效，替换为更强的同档相等断言：
+        assert mainInk == subInk : "主/子项应同档 14（S-9 映射）: main=" + mainInk + " sub=" + subInk;
         assert mainInk <= ROW_H - 2 : "主项文字被行高裁切: ink=" + mainInk + " rowH=" + ROW_H;
         // ---- T3-3 行内边距 token 几何断言：行文字左缘必须落在 token 档位上 ----
         // （AA 抗锯齿使首个墨迹列可能右偏 1-2px，故断言 ≥ 档位且 ≤ 档位+2；
@@ -1053,7 +1055,7 @@ public class AstMenu extends AstInteractiveComponent {
                   + "（AA +2 容差）, got " + subLeft;
         // 横向模式：条目宽 = 文本宽 + 左右各一档 md（行内边距 token 化）
         int entryW = entryExtent(menu.entries.get(0));
-        int expectW = 2 * theme().getSpaceMd() + getFontMetrics(theme().getFontBase()).stringWidth("File");
+        int expectW = 2 * theme().getSpaceMd() + getFontMetrics(theme().getFontSmall()).stringWidth("File");
         assert entryW == expectW : "横向条目宽应为 文本宽+2×getSpaceMd()=" + expectW + ", got " + entryW;
         fmMenu.anim.stopAll();
 

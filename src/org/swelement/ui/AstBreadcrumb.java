@@ -164,7 +164,7 @@ public class AstBreadcrumb extends AstAbstractComponent {
      */
     @Override public Dimension getPreferredSize() {
         Graphics g = getGraphics();
-        FontMetrics fm = (g == null) ? null : g.getFontMetrics(theme().getFontBase());
+        FontMetrics fm = (g == null) ? null : g.getFontMetrics(theme().getFontSmall());
         FontMetrics fmLast = (g == null) ? null : g.getFontMetrics(lastSegmentFont()); // S-4：末段 BOLD 度量
         int w = 0;
         for (int i = 0; i < items.size(); i++) {
@@ -199,7 +199,7 @@ public class AstBreadcrumb extends AstAbstractComponent {
     @Override protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
         float hoverAlpha = anim.getProgress("hover");
-        g2.setFont(theme().getFontBase());
+        g2.setFont(theme().getFontSmall()); // S-9：面包屑行文字 → small 档 14
         FontMetrics fm = g2.getFontMetrics();
         int x = 0;
         int y = (ROW_H - fm.getHeight()) / 2 + fm.getAscent();
@@ -222,8 +222,8 @@ public class AstBreadcrumb extends AstAbstractComponent {
             }
             String label = items.get(i);
             int maxItemW = 200;
-            // S-4：末段用 BOLD 字体与其度量（裁剪/宽度累计一致，避免 BOLD 渲染溢出预算）
-            Font segFont = isLast ? lastSegmentFont() : theme().getFontBase();
+            // S-4：末段用 BOLD 字体与其度量（裁剪/宽度累计一致，避免 BOLD 渲染溢出预算）；S-9：行文字 → small 档
+            Font segFont = isLast ? lastSegmentFont() : theme().getFontSmall();
             g2.setFont(segFont);
             FontMetrics segFm = g2.getFontMetrics(segFont);
             String clipped = clip(segFm, label, maxItemW);
@@ -260,7 +260,7 @@ public class AstBreadcrumb extends AstAbstractComponent {
         Graphics g = getGraphics();
         if (g == null) return -1;
         Graphics2D g2 = (Graphics2D) g.create();
-        g2.setFont(theme().getFontBase());
+        g2.setFont(theme().getFontSmall());
         FontMetrics fm = g2.getFontMetrics();
         int x = 0;
         int idx = -1;
@@ -308,10 +308,10 @@ public class AstBreadcrumb extends AstAbstractComponent {
     Color hoverInk() { return ElementTheme.ensureContrast(theme().getPrimary(), theme().getFillBlank(), 4.5f); }
 
     /**
-     * 末段（当前页）字体：{@code fontBase + BOLD}（S-4，EP 惯例——当前页加粗强调）。
-     * <p>绘制与自检共用同一公式；常规段仍用 {@code fontBase} 常规字重（非 BOLD 回归断言兜底）。</p>
+     * 末段（当前页）字体：{@code fontSmall + BOLD}（S-4 强调字重 + S-9 行文字 small 档 14，EP 惯例——当前页加粗强调）。
+     * <p>绘制与自检共用同一公式；常规段仍用 {@code fontSmall} 常规字重（非 BOLD 回归断言兜底）。</p>
      */
-    Font lastSegmentFont() { return theme().getFontBase().deriveFont(Font.BOLD); }
+    Font lastSegmentFont() { return theme().getFontSmall().deriveFont(Font.BOLD); }
 
     // --- Self-check ---
     /**
@@ -385,7 +385,12 @@ public class AstBreadcrumb extends AstAbstractComponent {
 
         // ---- S-4 回归：末段 BOLD + 非 BOLD 回归 + 离屏末段墨迹为 textPrimary 系 ----
         assert lastSegmentFont().isBold() : "末段（当前页）必须为 BOLD（EP 惯例）";
-        assert !theme().getFontBase().isBold() : "常规段必须保持非 BOLD（回归检查）";
+        assert !theme().getFontSmall().isBold() : "常规段必须保持非 BOLD（回归检查）";
+        // S-9 字号映射：面包屑行文字 = small 档（末段 BOLD 同档 14px）
+        assert theme().getFontSmall().getSize2D() == 14f
+                : "面包屑行文字应为 small 档 14px, got " + theme().getFontSmall().getSize2D();
+        assert lastSegmentFont().getSize2D() == 14f
+                : "末段字体应为 small 档 14px, got " + lastSegmentFont().getSize2D();
         final Throwable[] bcErr = {null};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {

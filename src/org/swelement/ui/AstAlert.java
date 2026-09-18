@@ -57,6 +57,9 @@ public class AstAlert extends AstContainerComponent {
     /** 类型图标尺寸（px）：位于左侧 16px 处，占位宽度 < LEFT_PAD(40)。 */
     private static final int ICON_SIZE = 16;
 
+    /** S-9：告警标题字体 = small 档 14 + BOLD（行内强调；绘制与 selfCheck 共用同一公式）。 */
+    Font alertTitleFont() { return theme().getFontSmall().deriveFont(Font.BOLD); }
+
     /** mac 密度风格圆角（S-6 arc=直径语义 → 半径 3px；非 mac 用 radiusBase*2 → 半径 4px）。 */
     private static final int MAC_RADIUS = 6;
 
@@ -272,17 +275,17 @@ public class AstAlert extends AstContainerComponent {
         g2.setClip(oldClip);
 
         int availW = Math.max(20, w - LEFT_PAD - RIGHT_PAD);
-        Font baseFont = theme().getFontBase();
+        // S-9 字号映射：Alert 标题为告警行内强调文字 → small 档 14（BOLD 字重保留）；描述字本就走 small 档
         if (desc == null) {
             // 精简模式（高40）：图标与标题垂直居中
             paintTypeIcon(g2, (boxH - ICON_SIZE) / 2, a);
-            g2.setFont(baseFont.deriveFont(Font.BOLD));
+            g2.setFont(alertTitleFont());
             FontMetrics tfm = g2.getFontMetrics();
             g2.drawString(truncate(tfm, title, availW), LEFT_PAD, (boxH - tfm.getHeight()) / 2f + tfm.getAscent());
         } else {
             // 完整模式：标题上、描述下（描述最多 2 行，超出省略号截断）
             paintTypeIcon(g2, PAD + (TITLE_LINE_H - ICON_SIZE) / 2, a);
-            g2.setFont(baseFont.deriveFont(Font.BOLD));
+            g2.setFont(alertTitleFont());
             FontMetrics tfm = g2.getFontMetrics();
             g2.drawString(truncate(tfm, title, availW), LEFT_PAD, PAD + (TITLE_LINE_H - tfm.getHeight()) / 2f + tfm.getAscent());
             g2.setFont(theme().getFontSmall());
@@ -360,6 +363,9 @@ public class AstAlert extends AstContainerComponent {
      */
     @Override
     protected void selfCheck() {
+        // S-9 字号映射：Alert 标题字体 = small 档 14 + BOLD（与绘制共用 alertTitleFont 公式）
+        assert alertTitleFont().getSize2D() == 14f && alertTitleFont().isBold()
+                : "Alert 标题字体应为 small 14 BOLD, got " + alertTitleFont().getSize2D();
         AstAlert a = new AstAlert(AstAlert.INFO, "标题", "描述文字", true);
         assert a.getComponentCount() == 1 && a.getComponent(0) instanceof AstCloseButton
                 : "closable alert has AstCloseButton child, count=" + a.getComponentCount();

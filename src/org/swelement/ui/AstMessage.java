@@ -290,11 +290,14 @@ public class AstMessage {
         }
         void startIn() { anim.go("in", 0f, 1f); }
 
+        /** S-9：toast 正文字体（small 档 14，正文行文字）；绘制/度量与 selfCheck 共用同一公式。 */
+        Font bodyFont() { return theme().getFontSmall(); }
+
         void setInProgress(float v) { anim.setProgress("in", v); }
         float getInProgress() { return anim.getProgress("in"); }
 
         @Override public Dimension getPreferredSize() {
-            Font f = theme().getFontBase();
+            Font f = bodyFont(); // S-9：toast 正文行文字 → small 档 14（与绘制同度量）
             FontMetrics fm = getFontMetrics(f);
             int textW = fm.stringWidth(text);
             int w = 32 + 12 + 8 + textW + 32; // icon 32x32 + 12 icon pad + 8 gap + textW + 32 right pad
@@ -347,7 +350,7 @@ public class AstMessage {
             Color textMain = theme().getTextPrimary();
             Color tc = new Color(textMain.getRed(), textMain.getGreen(), textMain.getBlue(), a);
             g2.setColor(tc);
-            Font tf = theme().getFontBase();
+            Font tf = bodyFont(); // S-9：toast 正文行文字 → small 档 14
             g2.setFont(tf);
             FontMetrics tm = g2.getFontMetrics(tf);
             int ty = (getHeight() - tm.getHeight())/2 + tm.getAscent();
@@ -412,6 +415,9 @@ public class AstMessage {
             try {
                 ToastCard info = new ToastCard(MessageType.INFO, "提示");
                 org.swelement.core.theme.Theme cur = org.swelement.core.theme.ThemeManager.getCurrent();
+                // S-9 字号映射：toast 正文 = small 档 14（与绘制/度量共用 bodyFont 公式）
+                assert info.bodyFont().getSize2D() == 14f
+                        : "toast 正文字体应为 small 档 14, got " + info.bodyFont().getSize2D();
                 assert info.colorFor(MessageType.INFO).getRGB()
                         == cur.getInfo().getRGB()
                         : "S-7 INFO colorFor 应为 info token, got " + info.colorFor(MessageType.INFO);

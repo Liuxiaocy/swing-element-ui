@@ -263,7 +263,7 @@ public class AstDropdown extends AstInteractiveComponent {
             this.item = item;
             setLayout(new BorderLayout());
             anim.register("hover", 150, Easing::easeInOut);
-            setFont(UIManager.getFont("Label.font"));
+            setFont(theme().getFontSmall()); // S-9：菜单行文字走主题字体（原 LAF 字体），small 档 14
             addMouseListener(new MouseAdapter() {
                 @Override public void mouseEntered(MouseEvent e) {
                     if (isEnabled()) { anim.stop("hover"); anim.goTo("hover", 1f); }
@@ -281,7 +281,7 @@ public class AstDropdown extends AstInteractiveComponent {
             });
             // Label: left-padding via EmptyBorder
             lbl = new JLabel(item.label);
-            lbl.setFont(theme().getFontBase());
+            lbl.setFont(theme().getFontSmall()); // S-9：菜单行文字 → small 档 14
             lbl.setBorder(BorderFactory.createEmptyBorder(0, 14, 0, 14));
             add(lbl, BorderLayout.CENTER);
         }

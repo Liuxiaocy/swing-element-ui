@@ -122,7 +122,7 @@ public class AstTransfer extends AstContainerComponent {
             if (it == null) throw new IllegalArgumentException("item must not be null");
             allItems.put(it.key, it);
         }
-        setFont(UIManager.getFont("Label.font"));
+        setFont(theme().getFontSmall()); // S-9：容器字体走主题（原 LAF 字体）；单元格/搜索/计数本就显式 small 档
         cellFont = theme().getFontSmall();
         applyTier();
         setLayout(new BorderLayout(8, 0));

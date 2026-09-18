@@ -120,10 +120,10 @@ class AstTableCore extends JComponent {
     private static final int[] TIER_HEADER_H = {44, 36, 32};
     /** 数据行高。 */
     private static final int[] TIER_ROW_H = {40, 32, 28};
-    /** 各档位字体：large/default → base(16)，small → small(14)。 */
+    /** 各档位字体（S-9）：单元格为正文行文字 → 统一 small(14)（表头同档 BOLD），与 EP 表格 14px 对齐。 */
     private static Font tierFont(int t) {
         Theme th = ThemeManager.getCurrent();
-        return t == AstTable.SIZE_SMALL ? th.getFontSmall() : th.getFontBase();
+        return th.getFontSmall();
     }
     /** 选中行淡 accent 底的 primary alpha（mac 全行 accent 淡底；四主题实测 ≥8.9:1）。 */
     private static final int SELECT_ALPHA = 51;      // 0.20
@@ -149,6 +149,9 @@ class AstTableCore extends JComponent {
     private Font cellFont;
     /** 表头字体（加粗）。 */
     private Font headerFont;
+
+    /** S-9：单元格字体（small 档 14，正文行文字；供 selfCheck 断言，与绘制同一 tierFont 公式）。 */
+    Font cellFont() { return cellFont; }
     /** 行点击回调（参数 = 桥行号）。 */
     private Consumer<Integer> rowClickListener;
     /** 展开文本函数（按 raw 行）。 */

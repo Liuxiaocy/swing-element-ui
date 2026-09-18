@@ -249,7 +249,7 @@ public class AstCollapse extends AstAbstractComponent {
             header.setPreferredSize(new Dimension(0, HEADER_H));
             header.setOpaque(false);
             JLabel lbl = new JLabel(title);
-            lbl.setFont(theme().getFontBase());
+            lbl.setFont(theme().getFontSmall()); // S-9：折叠标题为行级标题 → small 档 14（字重保持 PLAIN，报告「BOLD」建议属组件节项另行处理）
             lbl.setForeground(theme().getTextPrimary());
             assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstCollapse header title");
             lbl.setBorder(new EmptyBorder(0, 16, 0, 0));
@@ -635,7 +635,7 @@ public class AstCollapse extends AstAbstractComponent {
      */
     private JComponent makeContent(String text) {
         JLabel l = new JLabel(text);
-        l.setFont(theme().getFontBase());
+        l.setFont(theme().getFontSmall()); // S-9：折叠内容为正文行文字 → small 档 14
         l.setBorder(new EmptyBorder(16, 16, 16, 16));
         return l;
     }

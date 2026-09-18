@@ -544,7 +544,7 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             setPreferredSize(new Dimension(COL_W, ROW_H));
             setMaximumSize(new Dimension(COL_W, ROW_H));
             anim.register("hover", 150, Easing::easeInOut);
-            setFont(UIManager.getFont("Label.font"));
+            setFont(theme().getFontSmall()); // S-9：选项行文字走主题字体（原 LAF 字体），small 档 14
             addMouseListener(new MouseAdapter() {
                 @Override public void mouseEntered(MouseEvent e) {
                     if (isEnabled()) { anim.stop("hover"); anim.goTo("hover", 1f); }
@@ -590,7 +590,7 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             g2.fillRect(0, 0, getWidth(), getHeight());
             // Label: left padding 16px, vertically centered (shared baseline geometry, see rowTextBaselineY)
             g2.setColor(textColor);
-            g2.setFont(theme().getFontBase());
+            g2.setFont(theme().getFontSmall()); // S-9：级联选项行文字 → small 档 14
             FontMetrics fm = g2.getFontMetrics();
             int baseY = rowTextBaselineY(getHeight(), fm);
             String label = option.label;
