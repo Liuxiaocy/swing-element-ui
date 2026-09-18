@@ -38,12 +38,16 @@ public class AstFunnel extends AstDisplayComponent {
         anim.register("enter", 400, org.swelement.core.Easing::easeOut);
         palette = ChartPalette.resolve(theme());
         setData(data);
-        addMouseListener(new MouseAdapter() {
+        MouseAdapter hover = new MouseAdapter() {
             public void mouseMoved(MouseEvent e) { onMoved(e); }
             public void mouseExited(MouseEvent e) {
                 if (hoverIndex != -1) { hoverIndex = -1; repaint(); }
             }
-        });
+        };
+        // MOUSE_MOVED 只派发给 addMouseMotionListener 注册的监听器（enableEvents 只保证
+        // 事件到达组件 process 层、不改派发目标），故同一 adapter 须注册两类监听
+        addMouseListener(hover);
+        addMouseMotionListener(hover);
         // MouseAdapter 默认不接收 motion 事件，必须启用掩码 mouseMoved 才触发
         enableEvents(java.awt.AWTEvent.MOUSE_MOTION_EVENT_MASK);
     }
@@ -54,6 +58,7 @@ public class AstFunnel extends AstDisplayComponent {
         this.data.addListener(new ChartData.ChartDataListener() {
             public void dataChanged() { repaint(); }
         });
+        hoverIndex = -1; // 数据变更后旧 hover 索引可能指向错误层（V1 陈旧索引教训）
         anim.go("enter", 0f, 1f);
         repaint();
     }
@@ -202,6 +207,11 @@ public class AstFunnel extends AstDisplayComponent {
             assert colorNear(imgH, top.x + top.width / 2, top.y + top.height / 2, hi, 40)
                     : "hover 层必须为提亮色";
             funnel.hoverIndex = -1;
+
+            // ⑤b motion 接线：mouseMoved 必须挂在 addMouseMotionListener 注册的监听器上
+            //    （MOUSE_MOVED 只派发给 motion listener，enableEvents 不改派发目标）——
+            //    若误只 addMouseListener，此数组为空，能真实抓住接线缺陷
+            assert funnel.getMouseMotionListeners().length >= 1 : "应有 motion 监听器接线";
 
             // ⑥ 空数据安全
             new AstFunnel(new ChartData()).setSize(280, 240);
