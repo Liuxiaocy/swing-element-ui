@@ -36,6 +36,7 @@ import java.util.function.Consumer;
  *  - 区间选取：点击-点击——第一次点设 start，第二次点设 end（end&lt;start 自动交换），两者都选后再点开启新一轮。
  *    联动高亮：start/end 实心 PRIMARY 底白字；两者之间的日期浅 PRIMARY 底纹（TEXT_PRIMARY 文字，做 AA 断言）；
  *    未选 end 时悬浮某天预览 [start, hover] 区间。禁用项/其他月份用静音灰（豁免对比度）。
+ *  - 单值选中（S-2 修复）：选中日与区间端点同一视觉语言——实心 endpointBg 圆角块（arc 4，内缩 2px）+ 白字。
  *  - 表单值契约：{@link #getFormValue()} 始终用机器格式 "start~end"（ASCII 波浪号），
  *    仅**显示**用「至」；{@link #setFormValue(String)} 同时兼容 "~" 与「至」两种分隔符。
  */
@@ -692,9 +693,13 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                     boolean isEnd = AstDatePicker.this.rangeMode && AstDatePicker.this.endSelected && cellDate.equals(AstDatePicker.this.endDate);
                     boolean inBand = bandLo != null && !cellDate.isBefore(bandLo) && !cellDate.isAfter(bandHi);
                     boolean isHovered = hoverP > 0.01f && hoveredDay != null && cellDate.equals(hoveredDay);
+                    // S-2 修复：单值模式选中日与区间端点同一视觉语言——实心 endpointBg 圆角块 + 白字
+                    boolean isSelectedSingle = !AstDatePicker.this.rangeMode
+                            && AstDatePicker.this.selectedDate != null
+                            && cellDate.equals(AstDatePicker.this.selectedDate);
 
-                    if (isStart || isEnd) {
-                        // 端点：实心主色加深变体底 + 白字（列表选中格，非按钮实心例外范畴）
+                    if (isStart || isEnd || isSelectedSingle) {
+                        // 端点/单值选中：实心主色加深变体底 + 白字（列表选中格，非按钮实心例外范畴）
                         Color endpointBg = AstDatePicker.this.endpointBg();
                         g2.setColor(endpointBg);
                         g2.fill(new RoundRectangle2D.Float(cellX + 2, cellY + 2, CELL_W - 4, CELL_H - 4, 4, 4));
@@ -802,7 +807,8 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
 
     /**
      * 区间端点实心底：主色沿"远离白字"方向加深到白字 ≥ 4.5:1（AstCascader/AstPagination 同式）。
-     * <p>原实现端点实心主色底配白字 2.78:1（light/dark）、4.02:1（mac）、3.65:1（mac-dark），
+     * <p>S-2 修复后单值模式选中日共用此色（与端点同一视觉语言）。
+     * 原实现端点实心主色底配白字 2.78:1（light/dark）、4.02:1（mac）、3.65:1（mac-dark），
      * 且注释声明"跳过对比度断言"——日期选中格非按钮实心，不适用 guidelines 的实心按钮白字例外。</p>
      */
     Color endpointBg() { return ElementTheme.ensureContrast(theme().getPrimary(), Color.WHITE, 4.5f); }
@@ -879,6 +885,33 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                     int dayPx = img.getRGB(8 + 3 * CELL_W + CELL_W / 2, HEADER_H + WEEKDAY_H + 2 * CELL_H + CELL_H / 2);
                     int da = (dayPx >>> 24) & 0xFF;
                     assert da > 100 : "day cell rendered; alpha=" + da;
+                    // ===== S-2 回归：单值选中日期必须有实心主色加深块（endpointBg 同一语言）=====
+                    // 修复前单值 selectedDate 不参与绘制，选中格与普通格无异。
+                    LocalDate selD = LocalDate.of(2026, 8, 21); // 初始选中日（本块 dp 的 selectedDate）
+                    LocalDate sGridStart = LocalDate.of(2026, 8, 1)
+                            .minusDays(LocalDate.of(2026, 8, 1).getDayOfWeek().getValue() % 7);
+                    int sIdx = (int) java.time.temporal.ChronoUnit.DAYS.between(sGridStart, selD);
+                    int sCol = sIdx % 7, sRow = sIdx / 7;
+                    int selCx = 8 + sCol * CELL_W + CELL_W / 2;
+                    int selCy = HEADER_H + WEEKDAY_H + sRow * CELL_H + CELL_H / 2;
+                    Color selPx = new Color(img.getRGB(selCx, selCy));
+                    Color selExpected = dp.endpointBg();
+                    int sDiff = Math.abs(selPx.getRed() - selExpected.getRed())
+                            + Math.abs(selPx.getGreen() - selExpected.getGreen())
+                            + Math.abs(selPx.getBlue() - selExpected.getBlue());
+                    assert sDiff <= 6 : "单值选中格中心应为 endpointBg 实心底, px=" + selPx + " expected=" + selExpected;
+                    // 选中格内必须存在白色文字笔画（数字以白色绘制）
+                    boolean whiteInk = false;
+                    for (int wy = HEADER_H + WEEKDAY_H + sRow * CELL_H + 4;
+                         wy < HEADER_H + WEEKDAY_H + (sRow + 1) * CELL_H - 4 && !whiteInk; wy++) {
+                        for (int wx = 8 + sCol * CELL_W + 4;
+                             wx < 8 + (sCol + 1) * CELL_W - 4; wx++) {
+                            Color wc = new Color(img.getRGB(wx, wy));
+                            if (wc.getRed() >= 250 && wc.getGreen() >= 250 && wc.getBlue() >= 250) { whiteInk = true; break; }
+                        }
+                    }
+                    assert whiteInk : "单值选中格内应存在白色数字笔画";
+                    AstDatePicker.this.assertContrast(Color.WHITE, selExpected, "单值选中格白字 on endpointBg");
                     // 内容完整可见（2026-09-13）：底部「点击今天: YYYY-MM-DD」文字（含 ascent/descent）
                     // 必须带 padding 完整落在面板内 —— 此前面板首选高未计入底部栏完整高度，
                     // 文字基线正好压在面板底边，下半被裁（只见上半截）。
@@ -1283,6 +1316,19 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                             + Math.abs(((px >> 8) & 0xFF) - dfb.getGreen())
                             + Math.abs((px & 0xFF) - dfb.getBlue());
                     assert dSample <= 6 : dark + " 日期面板底应为 fillBlank, px=" + px;
+                    // S-2 dark 回归：单值选中格中心同样为 endpointBg 实心底（跨主题证据）
+                    LocalDate dSel = LocalDate.of(2026, 8, 21); // 本块 dp 的 selectedDate
+                    LocalDate dGS = LocalDate.of(2026, 8, 1)
+                            .minusDays(LocalDate.of(2026, 8, 1).getDayOfWeek().getValue() % 7);
+                    int dIdx = (int) java.time.temporal.ChronoUnit.DAYS.between(dGS, dSel);
+                    Color dSelPx = new Color(dimg.getRGB(
+                            8 + (dIdx % 7) * CELL_W + CELL_W / 2,
+                            HEADER_H + WEEKDAY_H + (dIdx / 7) * CELL_H + CELL_H / 2));
+                    Color dExp = dp.endpointBg();
+                    int dSelDiff = Math.abs(dSelPx.getRed() - dExp.getRed())
+                            + Math.abs(dSelPx.getGreen() - dExp.getGreen())
+                            + Math.abs(dSelPx.getBlue() - dExp.getBlue());
+                    assert dSelDiff <= 6 : dark + " 单值选中格中心应为 endpointBg, px=" + dSelPx + " expected=" + dExp;
                     dp.hideDatePicker();
                     jfd.dispose(); dpDarkHolder[0] = null;
                 }
