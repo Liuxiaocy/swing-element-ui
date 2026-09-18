@@ -83,7 +83,8 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     private static final int[] TIER_VPAD = {10, 8, 6};
     private static final int[] TIER_HPAD = {16, 12, 10};
     private static final int[] TIER_CLEAR = {18, 16, 14};
-    private static final int ITEM_HEIGHT = 36;
+    /** 输入建议候选行高（px）：S-12 选项行高统一 32（原 36，与 Select/Cascader/AutoComplete 同档）。 */
+    private static final int ITEM_HEIGHT = 32;
 
     // ---- mac 密度分支（isMacStyle=true 时覆盖 tier 高度/圆角；非 mac 逐像素零变化）----
     /** mac 控件高度（覆盖各尺寸档位高度，统一 28）。 */
@@ -779,6 +780,8 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
 
     @Override
     protected void selfCheck() {
+        // S-12 行高统一：输入建议候选行 = 32（原 36）
+        assert ITEM_HEIGHT == 32 : "输入建议候选行高应为 32, got " + ITEM_HEIGHT;
         // S-10 时长 token：focus 状态过渡 = base 档（原 200）、hover/clear = fast 档
         assert anim.get("focus").getBaseDurationMs() == theme().getAnimBase()
                 : "Input focus 时长应为 base 档, got " + anim.get("focus").getBaseDurationMs();

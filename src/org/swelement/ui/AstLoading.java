@@ -70,9 +70,10 @@ public class AstLoading extends AstAbstractComponent {
     /** 加载提示文字。 */
     private String text = "";
 
-    /** 默认遮罩底色（FULLSCREEN 模式，light 惯例）：半透明浅灰亮纱。dark 走 defaultFullscreenMask() 深纱。 */
-    private static final Color MASK_FULLSCREEN = new Color(0xE9, 0xEB, 0xEF, 0xA0);
-    /** dark 深纱 alpha：须显著高于亮纱的 0xA0，才能在暗页面上压住内容、突出 spinner。 */
+    /** 默认遮罩底色（FULLSCREEN 模式，light 惯例）：半透明浅灰亮纱。
+     *  S-11 遮罩统一：alpha 0xA0(63%)→0xB2(178，70%)，与 AstProgressOverlay 非模态加载纱同档。 */
+    private static final Color MASK_FULLSCREEN = new Color(0xE9, 0xEB, 0xEF, 0xB2);
+    /** dark 深纱 alpha：须显著高于亮纱（0xE0=88%，保持），才能在暗页面上压住内容、突出 spinner。 */
     private static final int MASK_ALPHA_DARK = 0xE0;
     /** 默认指示器外径（px），半径 28 + 线长 12 → 外径 68，与 Element UI 环形进度一致。 */
     public static final int DEFAULT_SPINNER_SIZE = 68;
@@ -603,6 +604,11 @@ public class AstLoading extends AstAbstractComponent {
         threw = false;
         try { new AstLoading(null, null); } catch (IllegalArgumentException iae) { threw = true; }
         assert threw : "null mode should throw";
+
+        // S-11 遮罩统一：非模态加载纱 light=70%（178，与 AstProgressOverlay 同档）、dark=88%（224，保持）
+        assert MASK_FULLSCREEN.getAlpha() == 178
+                : "FULLSCREEN 亮纱 alpha 应为 70%(178), got " + MASK_FULLSCREEN.getAlpha();
+        assert MASK_ALPHA_DARK == 224 : "FULLSCREEN 深纱 alpha 应为 88%(224), got " + MASK_ALPHA_DARK;
 
         final boolean[] checks = {false, false, false, false, false, false};
         try {

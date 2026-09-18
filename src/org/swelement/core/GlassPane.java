@@ -23,9 +23,13 @@ import java.awt.event.*;
  * </ul>
  */
 public class GlassPane extends JPanel {
+    /** 模态遮罩终态 alpha（S-11 遮罩统一）：80→128（50%，EP rgba(0,0,0,0.5) 惯例）。
+     *  Dialog/Drawer/MessageBox 共用本 GlassPane，一处收敛。 */
+    static final int MASK_ALPHA = 128;
+
     private final Animator.Listener fadeListener = new Animator.Listener() {
         public void update(float v) {
-            alpha = fadeDirectionOut ? Math.round((1f - v) * startAlpha) : Math.round(v * 80);
+            alpha = fadeDirectionOut ? Math.round((1f - v) * startAlpha) : Math.round(v * MASK_ALPHA);
             repaint();
         }
     };
@@ -110,6 +114,8 @@ public class GlassPane extends JPanel {
 
     /** 自检方法，验证玻璃面板的基本功能。 */
     static void selfCheck() {
+        // S-11 遮罩统一：模态遮罩终态 alpha = 128（50%），不再使用浅遮罩 80
+        assert MASK_ALPHA == 128 : "模态遮罩 alpha 应为 128(50%), got " + MASK_ALPHA;
         JFrame jf = new JFrame();
         GlassPane gp = install(jf);
         gp.setActive(true);

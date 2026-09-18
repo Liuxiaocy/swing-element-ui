@@ -74,8 +74,9 @@ public class AstTransfer extends AstContainerComponent {
 
     // --- 尺寸档位（对齐 Element UI）---
     public static final int SIZE_LARGE = 0, SIZE_DEFAULT = 1, SIZE_SMALL = 2;
-    /** 各档位行高（px）：与 small 档 14px 字号配套。 */
-    private static final int[] TIER_ROW_H = {32, 28, 24};
+    /** 各档位行高（px）：S-12 选项行高统一两档 32/28（原 {32,28,24}，small 档不再另设 24），
+     *  与 Select 选项 32（基准）/28（小档）节奏对齐；与 small 档 14px 字号配套。 */
+    private static final int[] TIER_ROW_H = {32, 28, 28};
     private int tier = SIZE_DEFAULT;
     private int rowH = 28;
     private Font cellFont;
@@ -709,6 +710,10 @@ public class AstTransfer extends AstContainerComponent {
         assert ((rbi.getRGB(0, 0) >>> 24) & 0xFF) < 8 : "Transfer 圆角框角点应无像素（圆角）";
         assert ((rbi.getRGB(0, 10) >>> 24) & 0xFF) > 200 : "Transfer 圆角框左缘中点应有描边";
 
+        // S-12 行高统一：选项行两档 32/28（large/default+small），不再有 24 档
+        assert TIER_ROW_H[0] == 32 && TIER_ROW_H[1] == 28 && TIER_ROW_H[2] == 28
+                : "Transfer 行高应收敛为 {32,28,28}, got " + java.util.Arrays.toString(TIER_ROW_H);
+
         List<Item> data = new ArrayList<Item>();
         data.add(new Item("1", "苹果"));
         data.add(new Item("2", "香蕉"));
@@ -776,7 +781,9 @@ public class AstTransfer extends AstContainerComponent {
         int hD = tf3.getPreferredSize().height;
         tf3.setSize(AstTransfer.SIZE_SMALL);
         int hS = tf3.getPreferredSize().height;
-        assert hL > hD && hD > hS : "AstTransfer 档位高度应单调递减 L>D>S, got " + hL + "," + hD + "," + hS;
+        // S-12 行高统一后 Transfer 只有两档行高节奏：large 32 > default/small 28（原 24 小档取消）
+        assert hL > hD && hD == hS : "AstTransfer 档位高度应为 L>D==S（S-12 两档 32/28）, got "
+                + hL + "," + hD + "," + hS;
         threw = false;
         try { tf3.setSize(9); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "AstTransfer 非法档位应抛异常";

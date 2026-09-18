@@ -1012,6 +1012,9 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         assert new AstSelect(new String[]{"圆角"}).borderRadius() == theme().getRadiusBase() * 2
                 : "非 mac 选择框圆角应为 radiusBase*2, got " + new AstSelect(new String[]{"圆角"}).borderRadius();
 
+        // S-12 行高统一：Select 选项行 32 为全库选项行基准档（Cascader/AutoComplete/Input 建议/Transfer 对齐）
+        assert ROW_H == 32 : "Select 选项行高基准应为 32, got " + ROW_H;
+
         // 可清空：hover 淡入 ×，点击清空选择（复用 AstInput 的测试配方）。
         // 选择框必须挂在真实父容器里测：清空的契约是「只清数据，组件留在原地」——
         // 组件游离在组件树外时，本断言无法暴露「清除回调误删组件」这类回归。

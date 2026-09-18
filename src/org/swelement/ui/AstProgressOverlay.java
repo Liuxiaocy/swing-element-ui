@@ -328,6 +328,8 @@ public final class AstProgressOverlay {
      * ⑤ 幂等 install 返回同一句柄、remove 后可重装。
      */
     static void selfCheck() {
+        // S-11 遮罩统一：非模态加载纱 alpha = 178（70%），本组件为该档基准
+        assert MASK_ALPHA == 178 : "加载纱 alpha 应为 70%(178), got " + MASK_ALPHA;
         // ---- 组①：参数校验 ----
         boolean threw = false;
         try { install(null); } catch (IllegalArgumentException iae) { threw = true; }

@@ -52,8 +52,8 @@ import java.util.function.Consumer;
  * </ul>
  */
 public class AstAutoComplete extends AstAbstractComponent {
-    /** 单条候选行高（px），同 AstInput 输入建议。 */
-    private static final int ITEM_HEIGHT = 34;
+    /** 单条候选行高（px）：S-12 选项行高统一 32（原 34，与 Select/Cascader/Input 建议同档）。 */
+    private static final int ITEM_HEIGHT = 32;
     /** 最多展示的候选条数。 */
     private static final int MAX_ITEMS = 8;
 
@@ -382,6 +382,8 @@ public class AstAutoComplete extends AstAbstractComponent {
      */
     @Override
     protected void selfCheck() {
+        // S-12 行高统一：候选行 = 32（原 34）
+        assert ITEM_HEIGHT == 32 : "候选行高应为 32, got " + ITEM_HEIGHT;
         // 参数校验
         boolean threw = false;
         try { new AstAutoComplete(null); } catch (IllegalArgumentException e) { threw = true; }

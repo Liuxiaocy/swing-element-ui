@@ -152,11 +152,12 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
     /** 行内文字区高度（32 像素，对齐 Element Plus 级联节点行高） */
     private static final int ROW_TEXT_H = 32;
 
-    /** 行上下留白（各 5 像素）：选项之间的可见间距，视觉对齐 Element Plus 级联面板 */
-    static final int ROW_V_PAD = 5;
+    /** 行上下留白：S-12 选项行高统一 32 —— ROW_H = 32 + 2×0，原 42（32+2×5）收敛到与 Select 选项一致的 32；
+     *  留白公式保留（间距结构不变），文字仍由 {@link #rowTextBaselineY} 在行内垂直居中。 */
+    static final int ROW_V_PAD = 0;
 
     /**
-     * 行高（文字区 + 上下留白 = 42 像素）。
+     * 行高（文字区 + 上下留白 = 32 像素，S-12 行高档）。
      *
      * <p>行组件边界即点击命中区间，绘制（行内基线/箭头定位）与布局（列高/弹层高）
      * 共用本常量 —— 同一套几何，点击不会与所见错位。</p>
@@ -667,6 +668,8 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
      */
     @Override
     protected void selfCheck() {
+        // S-12 行高统一：级联选项行 = 32（原 42），与 Select 选项同档；文字居中公式不变
+        assert ROW_H == 32 : "级联选项行高应为 32, got " + ROW_H;
         // Constructor null guards
         boolean threw = false;
         try { new AstCascader(null, 3); } catch (IllegalArgumentException e) { threw = true; }
