@@ -37,7 +37,8 @@ import java.util.function.Consumer;
  * - 扁平化渲染：将可见节点（根+已展开祖先的后代）按 DFS 序转为列表，记录 depth。
  * - 每行 ROW_H=26，可滚动。
  * - 展开图标 ▶/▼ 绘制在 depth*INDENT + 8 处；标签紧随其后。
- * - 选中节点用 PRIMARY 背景 + 白字；hover 用 PRIMARY 半透明覆盖。
+ * - 选中行（S-8 选中态语言统一）：#ECF5FF 系浅底 + primary 派生文字 + 2px 左指示条；
+ *   hover 用 PRIMARY 半透明覆盖。
  * - 折叠/展开带高度过渡动画（每行 alpha + 位移），200ms easeOut。
  */
 public class AstTree extends AstInteractiveComponent {
@@ -553,10 +554,13 @@ public class AstTree extends AstInteractiveComponent {
         // 背景：selected > hover > 默认（默认底走主题 token：light=白（逐像素不变）/dark=深色）
         Color bg = theme().getFillBlank();
         Color textColor = theme().getTextPrimary();
-        if (row.node.isSelected()) {
-            bg = selectedBg(); // 主色加深变体：白字 ≥4.5:1（列表选中行，非按钮实心例外范畴）
-            textColor = Color.WHITE;
-            assertContrast(Color.WHITE, bg, "AstTree selected row");
+        boolean isSelected = row.node.isSelected();
+        if (isSelected) {
+            // S-8 选中态语言统一：#ECF5FF 系浅底 + primary 派生文字 + 2px 左指示条
+            // （原「整行实心深 primary + 白字」视觉强度远超 EP 惯例，长列表中连成串重色块）
+            bg = selectedBg();
+            textColor = selectedInk();
+            assertContrast(selectedInk(), selectedBg(), "AstTree selected row");
         } else if (isHovered && hoverAlpha > 0.01f) {
             int a = Math.round(18 * hoverAlpha);
             bg = new Color(theme().getPrimary().getRed(), theme().getPrimary().getGreen(), theme().getPrimary().getBlue(), a);
@@ -568,6 +572,11 @@ public class AstTree extends AstInteractiveComponent {
         }
         g2.setColor(bg);
         g2.fillRect(0, y, w, rowH);
+        // S-8：选中行 2px 左指示条（非文字图形，WCAG 1.4.11 ≥3:1 用派生墨；画在行底之上）
+        if (isSelected) {
+            g2.setColor(indicatorInk());
+            g2.fillRect(0, y, 2, rowH);
+        }
         // 连接线（dashed 竖线）
         g2.setColor(theme().getBorderBase());
         g2.setStroke(new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, new float[]{2f, 2f}, 0f));
@@ -748,11 +757,24 @@ public class AstTree extends AstInteractiveComponent {
     // ==================== 颜色派生（包私有：自检用同一公式断言，避免绘制与断言两套算法漂移）====================
 
     /**
-     * 选中行底色：主色沿"远离白字"方向加深到白字 ≥ 4.5:1（AstCascader/AstPagination 同式）。
-     * <p>原实现选中行主色底配白字 2.78:1（light/dark）、4.02:1（mac）、3.65:1（mac-dark），
-     * 且注释声明"跳过对比度断言"——列表选中行非按钮实心，不适用 guidelines 的实心按钮白字例外。</p>
+     * 选中行底色（S-8 选中态语言统一）：`#ECF5FF` 系浅底 = lerp(primary, fillBlank, 0.9)。
+     * <p>原实现选中行为「整行实心深 primary + 白字」，视觉强度远超 EP 惯例（EP 树选中仅浅底/文字变色），
+     * 长列表中形成一串重色块；现统一为列表/树/菜单类「浅底 + primary 派生文字 + 2px 左指示条」语言。
+     * dark 下 fillBlank 为深底，lerp 结果为深色调底，公式自动适配。</p>
      */
-    Color selectedBg() { return ElementTheme.ensureContrast(theme().getPrimary(), Color.WHITE, 4.5f); }
+    Color selectedBg() { return ElementTheme.lerp(theme().getPrimary(), theme().getFillBlank(), 0.9f); }
+
+    /**
+     * 选中行文字墨（S-8）：primary 派生到对选中浅底 selectedBg ≥ 4.5:1
+     * （light 下参照面即 #ECF5FF，与 AstButton.textStyleFg 同参照；dark 下 primary 本达标时原样返回）。
+     */
+    Color selectedInk() { return ElementTheme.ensureContrast(theme().getPrimary(), selectedBg(), 4.5f); }
+
+    /**
+     * 选中行左指示条墨（S-8）：2px 左指示条为非文字图形，primary 派生到对 selectedBg ≥ 3.0:1
+     * （WCAG 1.4.11；light 生 primary 对 #ECF5FF 仅 2.53:1，需派生）。
+     */
+    Color indicatorInk() { return ElementTheme.ensureContrast(theme().getPrimary(), selectedBg(), 3.0f); }
 
     /**
      * hover 末态墨：主色对"满 hover 淡染合成面"（α18 主色叠 fillBlank 行底）派生到 ≥ 4.5:1
@@ -1069,8 +1091,8 @@ public class AstTree extends AstInteractiveComponent {
         ct.selectNode(ca1);
         assert ca1.isSelected() && ct.getSelectedNode() == ca1 : "关闭复选后选中行为零变化";
         // 关闭态离屏渲染：无复选框符号（不出现勾选填充色）
-        // 先清选中：TreeNode 选中态在共享模型上，选中行的派生选中底与 checkedFill 同为
-        // "primary 加深到 AA"的相邻色，会误触本断言（本断言只关心复选框填充）
+        // 先清选中：TreeNode 选中态在共享模型上，选中行现在为浅色调底（S-8），不再与
+        // checkedFill（加深 primary）相邻，但为保持「本断言只关心复选框填充」的单一前提仍先清选中
         ca1.setSelected(false);
         AstTree ctPlain = new AstTree(croot);
         ctPlain.setSize(320, 200);
@@ -1138,12 +1160,40 @@ public class AstTree extends AstInteractiveComponent {
 
         assertKeyboardAccessible(this, "AstTree");
 
-        // ---- 四主题对比度矩阵：选中行白字 / hover 末态墨（对绘制实际使用的色断言）----
+        // ---- S-8 选中态语言（像素级）：选中行 = 浅底 selectedBg + 2px 左指示条 indicatorInk
+        //      + selectedInk 文字墨（对绘制实际使用的色断言，跨主题公式派生） ----
+        TreeNode sroot = new TreeNode("sroot");
+        TreeNode sleafA = new TreeNode("leaf甲");
+        TreeNode sleafB = new TreeNode("leaf乙");
+        sroot.addChild(sleafA); sroot.addChild(sleafB);
+        AstTree st8 = new AstTree(sroot);
+        st8.selectNode(sleafA);   // flatRows: sroot(0) sleafA(1) sleafB(2)，选中行 = 1
+        st8.setSize(320, 120);
+        java.awt.image.BufferedImage s8img = new java.awt.image.BufferedImage(
+                320, 120, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D s8g = s8img.createGraphics();
+        try { st8.paint(s8g); } finally { s8g.dispose(); }
+        int s8y = st8.rowH + st8.rowH / 2 + 2;   // 选中行（行 1）中部
+        Color s8bgPx = new Color(s8img.getRGB(160, s8y));
+        assert nearColor8(s8bgPx, st8.selectedBg())
+                : "S-8 选中行底应为浅底 selectedBg, px=" + s8bgPx + " expected=" + st8.selectedBg();
+        Color s8indPx = new Color(s8img.getRGB(0, s8y));
+        assert nearColor8(s8indPx, st8.indicatorInk())
+                : "S-8 选中行左缘应为 2px 指示条 indicatorInk, px=" + s8indPx + " expected=" + st8.indicatorInk();
+        assert countNear(s8img, st8.selectedInk(), 60) > 0
+                : "S-8 选中行应有 selectedInk 文字墨像素";
+        // 非选中行左缘不得出现指示条
+        Color idleIndPx = new Color(s8img.getRGB(0, st8.rowH / 2 + 2));
+        assert nearColor8(idleIndPx, theme().getFillBlank())
+                : "S-8 非选中行左缘不应有指示条, px=" + idleIndPx;
+
+        // ---- 四主题对比度矩阵：选中行文字/左指示条 on 浅选中底、hover 末态墨（对绘制实际使用的色断言）----
         String savedTreeInkTheme = theme().getName();
         try {
             for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
-                assertContrast(Color.WHITE, selectedBg(), tn + " AstTree 选中行白字 on 选中底");
+                assertContrast(selectedInk(), selectedBg(), tn + " AstTree 选中行文字 on 选中浅底");
+                assertContrast(indicatorInk(), selectedBg(), tn + " AstTree 左指示条 on 选中浅底", 3.0f);
                 assertContrast(hoverInk(), theme().getFillBlank(), tn + " AstTree hover 末态墨 on 行底");
             }
         } finally {
@@ -1152,6 +1202,12 @@ public class AstTree extends AstInteractiveComponent {
         assert savedTreeInkTheme.equals(theme().getName()) : "Tree 对比度矩阵后主题现场应恢复";
 
         System.out.println("AstTree self-check OK");
+    }
+
+    /** S-8 像素采样容差比较（通道差之和 ≤6，与既有离屏采样断言同口径）。 */
+    private static boolean nearColor8(Color a, Color b) {
+        return Math.abs(a.getRed() - b.getRed()) + Math.abs(a.getGreen() - b.getGreen())
+                + Math.abs(a.getBlue() - b.getBlue()) <= 6;
     }
 
     /** 统计与目标色接近（通道容差内）且不透明像素数（自检辅助，同 AstTriStateCheckBox）。 */
