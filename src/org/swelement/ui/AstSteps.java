@@ -376,15 +376,27 @@ public class AstSteps extends AstAbstractComponent {
     float switchP() { return anim.getProgress("switch"); }
 
     /**
+     * PROCESS（及完成态）标签墨：primary 派生到对 fillBlank ≥4.5:1（评审批 D：
+     * 原 textPrimary BOLD，EP process 标签为 primary 加粗；waiting 标签仍 textRegular）。
+     */
+    Color processLabelInk() {
+        return org.swelement.core.ElementTheme.ensureContrast(
+                theme().getPrimary(), theme().getFillBlank(), 4.5f);
+    }
+
+    /**
      * 根据状态获取节点圆底色。
-     * FINISH/SUCCESS → SUCCESS 色，PROCESS → PRIMARY 色，ERROR → DANGER 色，WAIT → fillBlank。
+     * FINISH → PRIMARY 色（评审批 D：EP 完成态是 primary 色勾，绿/蓝/灰三色节点并存时
+     * 色相跳跃；显式 SUCCESS 语义保留 success 绿）、PROCESS → PRIMARY 色、
+     * ERROR → DANGER 色、WAIT → fillBlank。
      *
      * @param st 步骤状态
      * @return 节点填充颜色
      */
     private Color nodeFill(Status st) {
         switch (st) {
-            case FINISH: case SUCCESS: return theme().getSuccess();
+            case FINISH:               return theme().getPrimary();
+            case SUCCESS:              return theme().getSuccess();
             case PROCESS:              return theme().getPrimary();
             case ERROR:                return theme().getDanger();
             default:                   return theme().getFillBlank(); // light #FFFFFF 与旧白一致；dark 随主题
@@ -409,14 +421,16 @@ public class AstSteps extends AstAbstractComponent {
 
     /**
      * 根据状态获取连接线颜色。
-     * 已完成（FINISH/SUCCESS）→ SUCCESS 色，其他 → BORDER_BASE 色。
+     * 已完成（FINISH→primary 系 / SUCCESS→success 绿）→ 对应色，其他 → BORDER_BASE 色。
      *
      * @param st 步骤状态
      * @return 连接线颜色
      */
     private Color lineColor(Status st) {
         boolean done = st == Status.FINISH || st == Status.SUCCESS;
-        return done ? theme().getSuccess() : theme().getBorderBase();
+        // 评审批 D：FINISH 节点已入 primary 系，连接线随节点色（显式 SUCCESS 仍为绿）
+        return done ? (st == Status.SUCCESS ? theme().getSuccess() : theme().getPrimary())
+                    : theme().getBorderBase();
     }
 
     /**
@@ -604,10 +618,11 @@ public class AstSteps extends AstAbstractComponent {
         g2.setFont(theme().getFontBase().deriveFont(waiting ? Font.PLAIN : Font.BOLD));
         FontMetrics fmL = g2.getFontMetrics();
         String label = steps.get(i);
-        Color labelCol = waiting ? theme().getTextRegular() : theme().getTextPrimary();
+        // 评审批 D：PROCESS/完成态标签 = primary 派生 BOLD（EP process 标签 primary 加粗）
+        Color labelCol = waiting ? theme().getTextRegular() : processLabelInk();
         // 标签贴宿主面板底（fillBlank；light #FFFFFF 与旧白一致）
         if (waiting) assertContrast(theme().getTextRegular(), theme().getFillBlank(), "AstSteps waiting label");
-        else assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstSteps active label");
+        else assertContrast(processLabelInk(), theme().getFillBlank(), "AstSteps active label");
         g2.setColor(labelCol);
         if (labelCenter) {
             // ly 是标签文字的**顶端**，不是基线：必须补 getAscent()，

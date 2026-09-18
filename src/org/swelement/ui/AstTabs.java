@@ -56,6 +56,8 @@ public class AstTabs extends AstAbstractComponent {
     private float indXFrom, indXTo, indWFrom, indWTo;
     /** 指示器 Y 坐标的起始/目标值（动画插值用） */
     private float indYFrom, indYTo, indHFrom, indHTo;
+    /** 鼠标悬停标签下标（-1 = 无）。评审批 D：hover 文字 lerp 到 selectedInk 50%。 */
+    private int hoverIndex = -1;
     /** 指示器是否已完成首次初始化 */
     private boolean indicatorInit;
     /** 当前选中的标签索引 */
@@ -106,6 +108,16 @@ public class AstTabs extends AstAbstractComponent {
                 if (!isEnabled()) return;
                 int idx = tabIndexAt(e.getX(), e.getY());
                 if (idx >= 0) setSelectedIndex(idx);
+            }
+            public void mouseExited(MouseEvent e) {
+                if (hoverIndex != -1) { hoverIndex = -1; repaint(); }
+            }
+        });
+        addMouseMotionListener(new java.awt.event.MouseMotionAdapter() {
+            public void mouseMoved(MouseEvent e) {
+                if (!isEnabled()) return;
+                int idx = tabIndexAt(e.getX(), e.getY());
+                if (idx != hoverIndex) { hoverIndex = idx; repaint(); }
             }
         });
         addKeyListener(new KeyAdapter() {
@@ -334,8 +346,9 @@ public class AstTabs extends AstAbstractComponent {
                 if (i == selected) {
                     indXFrom = indXFrom + (indXTo - indXFrom) * anim.getProgress("indX");
                     indWFrom = indWFrom + (indWTo - indWFrom) * anim.getProgress("indW");
-                    indXTo = x;
-                    indWTo = w;
+                    // 评审批 D：指示条宽 = 文字宽 + 8（原覆盖整个标签宽含 12px padding）
+                    indXTo = x + (w - (fm.stringWidth(titles.get(i)) + 8)) / 2;
+                    indWTo = fm.stringWidth(titles.get(i)) + 8;
                     anim.go("indX", 0f, 1f);
                     anim.go("indW", 0f, 1f);
                     return;
@@ -360,7 +373,9 @@ public class AstTabs extends AstAbstractComponent {
         FontMetrics fm = g2.getFontMetrics();
         int[] xs = tabPositions();
         for (int i = 0; i < titles.size(); i++) {
-            g2.setColor(i == selected ? selectedInk() : theme().getTextPrimary());
+            Color label = i == selected ? selectedInk()
+                    : (i == hoverIndex ? hoverInk() : theme().getTextPrimary());
+            g2.setColor(label);
             assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstTabs unselected text on fillBlank");
             if (mode == MODE_VERTICAL) {
                 g2.drawString(titles.get(i), 12, i * ROW_H + (ROW_H - fm.getHeight()) / 2f + fm.getAscent());
@@ -370,9 +385,9 @@ public class AstTabs extends AstAbstractComponent {
         }
         if (!indicatorInit && !titles.isEmpty()) {
             indicatorInit = true;
-            indXFrom = xs[selected];
-            indXTo = xs[selected];
-            indWFrom = 24 + fm.stringWidth(titles.get(selected));
+            indXFrom = xs[selected] + (24 - (fm.stringWidth(titles.get(selected)) + 8)) / 2;
+            indXTo = indXFrom;
+            indWFrom = fm.stringWidth(titles.get(selected)) + 8; // 评审批 D：文字宽+8
             indWTo = indWFrom;
             indYFrom = selected * ROW_H;
             indYTo = selected * ROW_H;
@@ -402,6 +417,14 @@ public class AstTabs extends AstAbstractComponent {
      */
     Color selectedInk() {
         return ElementTheme.ensureContrast(theme().getPrimary(), theme().getFillBlank(), 4.5f);
+    }
+
+    /**
+     * hover 标签墨（评审批 D）：textPrimary lerp 到 selectedInk 50%——EP hover 文字变
+     * primary 惯例的克制版（半程插值仍 ≥4.5:1，selfCheck 断言）。
+     */
+    Color hoverInk() {
+        return lerp(theme().getTextPrimary(), selectedInk(), 0.5f);
     }
 
     /** 获取 preferred size，竖向模式根据标签数量计算高度。 */
@@ -614,6 +637,26 @@ public class AstTabs extends AstAbstractComponent {
         try { vtabs.setSidebarWidth(0); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "setSidebarWidth(0) must throw";
 
+        // 评审批 D：hover 墨 = textPrimary→selectedInk 50%，对 fillBlank ≥4.5
+        assertContrast(hoverInk(), theme().getFillBlank(), "AstTabs hover 文字墨 on fillBlank");
+        assert hoverInk().equals(lerp(theme().getTextPrimary(), selectedInk(), 0.5f))
+                : "hover 墨应为 50% 插值";
+        // 指示条宽 = 文字宽 + 8（评审批 D）：首次初始化落位后 indWTo 应等于文字宽+8
+        {
+            AstTabs tw = new AstTabs();
+            tw.addTab("标签一"); tw.addTab("标签二");
+            tw.setSelectedIndex(0);
+            FontMetrics tfm = tw.getFontMetrics(theme().getFontSmall());
+            assert Math.abs(tw.indWTo - (tfm.stringWidth("标签一") + 8)) < 0.51f
+                    : "指示条宽应为文字宽+8, got " + tw.indWTo;
+            // hover 跟踪
+            tw.dispatchEvent(new java.awt.event.MouseEvent(tw, java.awt.event.MouseEvent.MOUSE_MOVED,
+                    System.currentTimeMillis(), 0, 5, 10, 0, false));
+            assert tw.hoverIndex == 0 : "hover 应落在标签 0, got " + tw.hoverIndex;
+            tw.dispatchEvent(new java.awt.event.MouseEvent(tw, java.awt.event.MouseEvent.MOUSE_EXITED,
+                    System.currentTimeMillis(), 0, -1, -1, 0, false));
+            assert tw.hoverIndex == -1 : "退出 hover 应清空";
+        }
         System.out.println("AstTabs self-check OK");
     }
 

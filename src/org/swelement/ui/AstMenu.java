@@ -62,7 +62,9 @@ public class AstMenu extends AstInteractiveComponent {
 
     /** 水平模式顶栏行高（px）。 */
     private static final int HEADER_H = 40;
-    /** 竖向模式父项行高（px），沿用 HEADER_H。 */
+    /** 竖向模式父项行高（px），沿用 HEADER_H。
+     *  <p>密度定位（评审批 D 记录）：40/36 为「紧凑密度」档——EP 侧栏菜单 56/50 偏疏，
+     *  本库定位信息密集型侧栏导航，行高保持 40/36 不变。</p> */
     private static final int ROW_H = HEADER_H;          // 竖向模式行高，沿用 HEADER_H
     /** 竖向模式子项行高（px）。 */
     private static final int SUB_ROW_H = 36;            // 竖向内联子项行高
@@ -82,9 +84,9 @@ public class AstMenu extends AstInteractiveComponent {
     private int subIndent() { return theme().getSpaceXl(); }
 
     /**
-     * 激活/hover 行淡染底：Element light-blue 惯例色。
-     * <p>竖向/水平 hover 行、竖向选中子项底共用（原实现以此字面量内联三处，提为常量；
-     * 也是 {@link #activeInk()} 派生墨的对照面）。</p>
+     * 选中行淡染底：Element light-blue 惯例色 #ECF5FF。
+     * <p>评审批 D 交互分层：hover 一律 fillBase 灰底，#ECF5FF 蓝底仅保留给选中
+     * （竖向选中子项底 + activeInk 派生墨对照面）——两态不再同色难区分。</p>
      */
     static final Color ACTIVE_FILL = new Color(0xEC, 0xF5, 0xFF);
 
@@ -613,8 +615,8 @@ public class AstMenu extends AstInteractiveComponent {
             Graphics2D g2 = createGraphics(g);
             float hover = anim.getProgress("hover");
             if (hover > 0) {
-                // 悬停淡染：行底 fillBlank → activeFill（light 与旧 白→#ECF5FF 逐像素一致）
-                g2.setColor(lerp(rowFill(), activeFill(), hover));
+                // 悬停淡染（评审批 D）：行底 fillBlank → fillBase 灰底（与选中 #ECF5FF 蓝底分层）
+                g2.setColor(lerp(rowFill(), theme().getFillBase(), hover));
                 g2.fillRect(0, 0, getWidth(), getHeight());
             }
             // 弹出子菜单项与竖向内联子项同级：统一走主题 small 档（原 getFont() 继承
@@ -684,11 +686,12 @@ public class AstMenu extends AstInteractiveComponent {
             for (int i = 0; i < entries.size(); i++) {
                 Entry en = entries.get(i);
                 float hover = anim.getProgress("hover_" + i);
-                // 行底 = fillBlank；悬停淡染 → activeFill（light 与旧 白→ACTIVE_FILL 逐像素一致）
-                g2.setColor(hover > 0 ? lerp(rowFill(), activeFill(), hover) : rowFill());
+                // 行底 = fillBlank；悬停淡染 → fillBase 灰底（评审批 D：与选中 #ECF5FF 蓝底分层）
+                g2.setColor(hover > 0 ? lerp(rowFill(), theme().getFillBase(), hover) : rowFill());
                 g2.fillRect(0, y, sidebarWidth, ROW_H);
-                // 行文字 = textPrimary（原硬编码 0x303133 系 light 值，行底 token 化后随主题）
-                g2.setColor(hover > 0.5f || i == active ? activeInk() : theme().getTextPrimary());
+                // 行文字 = textPrimary（原硬编码 0x303133 系 light 值，行底 token 化后随主题）；
+                // activeInk 仅选中态（hover 不再染主色墨，评审批 D）
+                g2.setColor(i == active ? activeInk() : theme().getTextPrimary());
                 g2.setFont(mainFont);
                 // 行内边距 = element 档（语义层：组件内边距基准，→ md 档；T3 间距 token 化；
                 // 原 16 与 token 本就一致，零视觉变化）
@@ -736,11 +739,11 @@ public class AstMenu extends AstInteractiveComponent {
                 Entry en = entries.get(i);
                 int w = entryExtent(en);
                 float hover = anim.getProgress("hover_" + i);
-                // 行底 = fillBlank；悬停淡染 → activeFill（light 与旧 白→ACTIVE_FILL 逐像素一致）
-                g2.setColor(hover > 0 ? lerp(rowFill(), activeFill(), hover) : rowFill());
+                // 行底 = fillBlank；悬停淡染 → fillBase 灰底（评审批 D：与选中分层）
+                g2.setColor(hover > 0 ? lerp(rowFill(), theme().getFillBase(), hover) : rowFill());
                 g2.fillRect(x, 0, w, HEADER_H);
-                // 行文字 = textPrimary（原硬编码 0x303133 系 light 值，行底 token 化后随主题）
-                g2.setColor(hover > 0.5f || i == active ? activeInk() : theme().getTextPrimary());
+                // 行文字 = textPrimary（activeInk 仅选中态，评审批 D）
+                g2.setColor(i == active ? activeInk() : theme().getTextPrimary());
                 g2.setFont(mainFont);
                 // 行内边距 = element 档（语义层：组件内边距基准，→ md 档；T3 间距 token 化，与竖向行统一；
                 // 原 12 魔法数，+4px 记录于报告）

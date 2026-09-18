@@ -49,9 +49,10 @@ import java.util.function.IntConsumer;
  */
 public class AstPagination extends AstAbstractComponent {
     public static final int SIZE_LARGE = 0, SIZE_DEFAULT = 1, SIZE_SMALL = 2;
-    /** 按钮宽高 / 字号随档位。 */
-    private static final int[] TIER_BTN_H = {32, 28, 24};
-    private static final int[] TIER_BTN_W = {32, 28, 24};
+    /** 按钮宽高 / 字号随档位。评审批 D：default 档 28→32（EP 32×32），
+     *  三档整体上移为 {36,32,28}（small 与输入家族 small 档对齐）。 */
+    private static final int[] TIER_BTN_H = {36, 32, 28};
+    private static final int[] TIER_BTN_W = {36, 32, 28};
     private Font tierFont(int t) {
         return t == SIZE_LARGE ? theme().getFontBase() : theme().getFontSmall();
     }
@@ -104,13 +105,16 @@ public class AstPagination extends AstAbstractComponent {
         jumper.setCaretColor(regularInk());
     }
 
-    /** 跳页框自绘：fillBlank 底 + borderBase 1px 边框（LAF 固定白底黑字与主题脱钩，见字段注释）。 */
+    /** 跳页框自绘：fillBlank 底 + borderBase 1px 圆角边框（评审批 D：直角 drawRect→圆角 4，
+     *  与输入家族圆角一致；LAF 固定白底黑字与主题脱钩，见字段注释）。 */
     private void paintJumper(Graphics g, JComponent c) {
         Graphics2D g2 = createGraphics(g);
         g2.setColor(cardBg());
-        g2.fillRect(0, 0, c.getWidth(), c.getHeight());
+        g2.fillRoundRect(0, 0, c.getWidth() - 1, c.getHeight() - 1,
+                theme().getRadiusBase(), theme().getRadiusBase());
         g2.setColor(jumperBorder());
-        g2.drawRect(0, 0, c.getWidth() - 1, c.getHeight() - 1);
+        g2.drawRoundRect(0, 0, c.getWidth() - 1, c.getHeight() - 1,
+                theme().getRadiusBase(), theme().getRadiusBase());
         g2.dispose();
     }
 
@@ -424,7 +428,7 @@ public class AstPagination extends AstAbstractComponent {
             Color ink = active ? activeInk() : (page > 0 ? regularInk() : disabledInk());
             if (icon != null) {
                 // prev/next 箭头：AstIcon 细 V 形矢量，墨色与页码文字同 token（含禁用态派生）
-                int isz = 14;
+                int isz = 16; // 评审批 D S-15：内嵌图标统一 12/16/20/24 栅格（14→16）
                 Graphics2D ig = (Graphics2D) g2.create();
                 ig.translate((getWidth() - isz) / 2, (getHeight() - isz) / 2);
                 AstIcon.paintIcon(ig, icon, ink, isz, 0f);
@@ -460,19 +464,21 @@ public class AstPagination extends AstAbstractComponent {
         assert pageWindow(1, 1).equals(java.util.Arrays.asList(1));
         assert pageWindow(1, 3).equals(java.util.Arrays.asList(1, 2, 3));
 
-        // --- 尺寸档位：分页按钮高度与跳页框字体随档位联动（32/28/24） ---
+        // --- 尺寸档位：分页按钮高度与跳页框字体随档位联动（评审批 D：{36,32,28}，default 32=EP） ---
         AstPagination pg = new AstPagination(100, 10, 1);
         assert pg.getSizeTier() == SIZE_DEFAULT : "default tier";
-        assert firstPageButton(pg).getPreferredSize().height == 28
+        assert firstPageButton(pg).getPreferredSize().height == 32
             : "default btn h=" + firstPageButton(pg).getPreferredSize().height;
         pg.setSize(SIZE_LARGE);
         assert pg.jumper.getFont().getSize2D() == 16f : "large jumper font=" + pg.jumper.getFont().getSize2D();
-        assert firstPageButton(pg).getPreferredSize().height == 32
+        assert firstPageButton(pg).getPreferredSize().height == 36
             : "large btn h=" + firstPageButton(pg).getPreferredSize().height;
         pg.setSize(SIZE_SMALL);
         assert pg.jumper.getFont().getSize2D() == 14f : "small jumper font=" + pg.jumper.getFont().getSize2D();
-        assert firstPageButton(pg).getPreferredSize().height == 24
+        assert firstPageButton(pg).getPreferredSize().height == 28
             : "small btn h=" + firstPageButton(pg).getPreferredSize().height;
+        // 跳页框圆角 4（评审批 D：直角→radiusBase）
+        assert theme().getRadiusBase() == 4 : "前提：radiusBase=4";
         boolean threw = false;
         try { pg.setSize(9); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "invalid tier must throw";

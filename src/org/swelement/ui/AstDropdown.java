@@ -64,8 +64,8 @@ public class AstDropdown extends AstInteractiveComponent {
     private final ArrayList<ItemRow> rows;
     /** 菜单是否处于展开状态。 */
     private boolean open;
-    /** 每行高度（像素）。 */
-    private static final int ROW_H = 36;
+    /** 每行高度（像素）。评审批 D：36→32（S-12 选项行高档）。 */
+    private static final int ROW_H = 32;
     /** 可见行数上限，超出后自动包裹 JScrollPane。 */
     private static final int MAX_VISIBLE = 8;
 
@@ -93,7 +93,11 @@ public class AstDropdown extends AstInteractiveComponent {
         for (Item it : items) if (it == null) throw new IllegalArgumentException("item must not be null");
         this.items = items.clone(); // defensive copy
         this.dir = dir;
-        this.invoker = new AstButton(invokerLabel + "  ▾", AstButton.PRIMARY, false);
+        // 评审批 D：触发器「▾」文本字符箭头 → AstButton 右置矢量 caret 图标
+        //（与 AstSelect 手绘矢量箭头风格统一；AstButton 对 AstIcon 自动跟随按钮前景色）
+        this.invoker = new AstButton(invokerLabel, AstButton.PRIMARY, false);
+        this.invoker.setIcon(new AstIcon(AstIcon.Type.CARET_DOWN, Color.WHITE, 16));
+        this.invoker.setIconPosition(AstButton.ICON_RIGHT);
         this.popup = new AnimatedPopup();
         // 菜单内容与弹层边缘留白（对齐 Element Plus el-dropdown-menu 的 padding: 6px 0）：
         // 上下 6px，菜单项不贴弹层顶/底边。左/右为 0 —— 菜单项行自带 14px 左右内距。
@@ -172,7 +176,7 @@ public class AstDropdown extends AstInteractiveComponent {
      */
     public void setInvokerText(String s) {
         if (s == null) throw new IllegalArgumentException("invoker text must not be null");
-        invoker.setText(s + "  ▾");
+        invoker.setText(s);
     }
 
     /**
@@ -181,9 +185,7 @@ public class AstDropdown extends AstInteractiveComponent {
      * @return 触发按钮文字
      */
     public String getInvokerText() {
-        String raw = invoker.getText();
-        int idx = raw.lastIndexOf("  ▾");
-        return idx == -1 ? raw : raw.substring(0, idx);
+        return invoker.getText(); // 矢量 caret 为图标，不再拼在文字里（评审批 D）
     }
 
     @Override public Dimension getPreferredSize() { return invoker.getPreferredSize(); }
@@ -567,6 +569,10 @@ public class AstDropdown extends AstInteractiveComponent {
         if (ddDarkErr[0] != null) throw new RuntimeException(ddDarkErr[0]);
         assert savedDdDarkTheme.equals(theme().getName()) : "Dropdown dark 分支后主题现场应恢复";
 
+        // 评审批 D：行高 32、触发器矢量 caret（文字不再带 ▾ 后缀）
+        assert ROW_H == 32 : "行高应为 32（评审批 D 36→32）";
+        assert !getInvokerText().contains("▾") : "触发器文字不应再拼接 ▾ 字符";
+        assert invoker.getIcon() != null : "触发器应有矢量 caret 图标";
         System.out.println("AstDropdown self-check OK");
     }
     public static void main(String[] args) {

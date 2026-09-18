@@ -445,7 +445,7 @@ public class AstCalendar extends AstInteractiveComponent {
     private Color getBackground0() { return theme().getFillBlank(); }
 
     /** 导航按钮内 AstIcon 箭头尺寸（px）：居中于 24px 按钮内。 */
-    private static final int NAV_ICON = 14;
+    private static final int NAV_ICON = 16; // 评审批 D S-15：内嵌图标统一 12/16/20/24 栅格（14→16）
 
     /**
      * 绘制导航按钮：hover 时圆角底高亮 + AstIcon 细 V 形箭头

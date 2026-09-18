@@ -54,10 +54,10 @@ public class AstBreadcrumb extends AstAbstractComponent {
 
     /** 文字左右内边距（像素）。 */
     private static final int ITEM_PAD = 8;
-    /** 分隔符左右间距（像素）。 */
-    private static final int SEP_PAD = 6;
-    /** 行高（像素）。 */
-    private static final int ROW_H = 24;
+    /** 分隔符左右间距（像素）。评审批 D：两侧合计 12→8（SEP_PAD 6→4）。 */
+    private static final int SEP_PAD = 4;
+    /** 行高（像素）。评审批 D：24→28（点击区提升）。 */
+    private static final int ROW_H = 28;
 
     /**
      * 初始化组件，注册 hover 动画。
@@ -158,7 +158,7 @@ public class AstBreadcrumb extends AstAbstractComponent {
     public List<String> getItems() { return new ArrayList<String>(items); }
 
     /**
-     * 计算首选尺寸：所有路径项和分隔符的水平宽度之和，高度固定为 24px。
+     * 计算首选尺寸：所有路径项和分隔符的水平宽度之和，高度固定为 28px（评审批 D）。
      *
      * @return 首选尺寸
      */
@@ -180,7 +180,7 @@ public class AstBreadcrumb extends AstAbstractComponent {
         return new Dimension(Math.max(w, 40), ROW_H);
     }
     /**
-     * 获取最小尺寸：最小宽度 40px，高度固定 24px。
+     * 获取最小尺寸：最小宽度 40px，高度固定 28px（评审批 D）。
      *
      * @return 最小尺寸
      */
@@ -348,7 +348,7 @@ public class AstBreadcrumb extends AstAbstractComponent {
                 b.setItemClickListener(idx -> clicked[0] = idx);
                 jf.getContentPane().setLayout(new FlowLayout());
                 jf.getContentPane().add(b); jf.pack();
-                java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(b.getPreferredSize().width, 24, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(b.getPreferredSize().width, 28, java.awt.image.BufferedImage.TYPE_INT_ARGB);
                 Graphics2D gg = img.createGraphics();
                 gg.setColor(Color.WHITE); gg.fillRect(0, 0, img.getWidth(), img.getHeight());
                 try { b.paint(gg); } finally { gg.dispose(); }
@@ -399,15 +399,15 @@ public class AstBreadcrumb extends AstAbstractComponent {
                 jf4.getContentPane().setLayout(new FlowLayout());
                 jf4.getContentPane().add(b4); jf4.pack();
                 int w4 = b4.getPreferredSize().width;
-                java.awt.image.BufferedImage img4 = new java.awt.image.BufferedImage(w4, 24, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                java.awt.image.BufferedImage img4 = new java.awt.image.BufferedImage(w4, 28, java.awt.image.BufferedImage.TYPE_INT_ARGB);
                 Graphics2D gg4 = img4.createGraphics();
-                gg4.setColor(Color.WHITE); gg4.fillRect(0, 0, w4, 24);
+                gg4.setColor(Color.WHITE); gg4.fillRect(0, 0, w4, 28);
                 try { b4.paint(gg4); } finally { gg4.dispose(); }
                 // 末段区域（右侧 60px）应存在 textPrimary 系墨迹（修复前为 textPlaceholder 浅灰）
                 Color tp = theme().getTextPrimary();
                 int inkHits = 0;
                 for (int x = Math.max(0, w4 - 60); x < w4; x++)
-                    for (int y = 0; y < 24; y++) {
+                    for (int y = 0; y < 28; y++) {
                         Color p = new Color(img4.getRGB(x, y));
                         int d = Math.abs(p.getRed() - tp.getRed()) + Math.abs(p.getGreen() - tp.getGreen())
                                 + Math.abs(p.getBlue() - tp.getBlue());
@@ -419,6 +419,12 @@ public class AstBreadcrumb extends AstAbstractComponent {
         }}); } catch (Throwable t) { bcErr[0] = t; }
         if (bcErr[0] != null) throw new RuntimeException(bcErr[0]);
 
+        // 评审批 D：行高 28、分隔符间距合计 8
+        {
+            AstBreadcrumb bc = new AstBreadcrumb(java.util.Arrays.asList("首页", "列表", "详情"));
+            assert bc.getPreferredSize().height == 28
+                    : "行高应为 28（评审批 D 24→28）, got " + bc.getPreferredSize().height;
+        }
         System.out.println("AstBreadcrumb self-check OK");
     }
 
