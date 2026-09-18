@@ -515,11 +515,12 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
      * @param y 组件 y 坐标
      * @return 是否命中清空按钮
      */
-    private boolean isClearHit(int x, int y) {
+    boolean isClearHit(int x, int y) {
         if (multiple || selected.isEmpty() || !isEnabled()) return false;
         if (anim.getProgress("clear") < 0.5f) return false;
         float cx = getWidth() - 18f, cy = getHeight() / 2f;
-        return Math.hypot(x - cx, y - cy) <= 7;
+        // 评审批 D S-14 热区：命中半径 7→10（命中区直径 14→20，≥ 视觉 × 尺寸）
+        return Math.hypot(x - cx, y - cy) <= 10;
     }
 
     /** 统一的按下处理：命中 × 则清空，否则展开下拉。 */
@@ -1021,6 +1022,14 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         final AstSelect sel = new AstSelect(new String[]{"北京", "上海", "广州"});
         sel.setSelectedIndex(1);
         assert "上海".equals(sel.getSelectedValue());
+        // 命中半径几何断言（评审批 D S-14）：清空 × 命中区直径 20（r=10），
+        // 距 × 心 (w-18, h/2) 9px 内命中、11px 外不命中
+        sel.anim.setProgress("clear", 1f);
+        sel.setSize(200, 32);
+        assert sel.isClearHit(200 - 18, 16) : "× 心必命中";
+        assert sel.isClearHit(200 - 18 - 9, 16) : "距 × 心 9px 应命中（S-14 r=10）";
+        assert !sel.isClearHit(200 - 18 - 11, 16) : "距 × 心 11px 不应命中（S-14 r=10）";
+        sel.anim.setProgress("clear", 0f);
         final Throwable[] err = {null};
         final boolean[] frameCreated = {false};
         final Container[] afterParent = {null};

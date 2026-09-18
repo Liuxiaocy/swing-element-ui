@@ -173,6 +173,17 @@ public class AstRadio extends AstInteractiveComponent {
     }
 
     /**
+     * 禁用态统一淡出墨：textRegular 沿"淡向底面"方向派生到刚好 ≥4.5:1
+     * （评审批 D：圆形态原 paint 不判断 isEnabled、禁用无任何视觉变化；
+     * 外圈/内点/文字统一用本墨；按钮模式原硬编码 #C0C4CC 亦收敛于此）。
+     * 禁用控件 WCAG 1.4.3/1.4.11 豁免，本派生仅保证"淡出但仍可辨"的最低可读下限。
+     */
+    private Color disabledInk() {
+        return org.swelement.core.ElementTheme.fadeUntilContrast(
+                theme().getTextRegular(), theme().getFillBlank(), 4.5f);
+    }
+
+    /**
      * 绘制圆形单选按钮或按钮样式，根据 {@link #buttonStyle} 分派。
      *
      * @param g 图形上下文
@@ -189,7 +200,10 @@ public class AstRadio extends AstInteractiveComponent {
         int cy = getHeight() / 2;
         int r = 8;
         int cx = r + 2;
-        Color borderColor = lerp(theme().getBorderBase(), checkInk(), Math.max(border, Math.max(hover, focus)));
+        // 禁用态（评审批 D）：外圈/内点/文字统一淡出，不消费 hover/focus 通道
+        boolean dis = !isEnabled();
+        Color borderColor = dis ? disabledInk()
+                : lerp(theme().getBorderBase(), checkInk(), Math.max(border, Math.max(hover, focus)));
         g2.setColor(theme().getFillBlank());
         g2.fillOval(cx - r, cy - r, r * 2, r * 2);
         g2.setColor(borderColor);
@@ -197,10 +211,10 @@ public class AstRadio extends AstInteractiveComponent {
         g2.drawOval(cx - r, cy - r, r * 2, r * 2);
         if (dot > 0.01f) {
             int innerR = (int) (4 * Math.sqrt(dot));
-            g2.setColor(checkInk());
+            g2.setColor(dis ? disabledInk() : checkInk());
             g2.fillOval(cx - innerR, cy - innerR, innerR * 2, innerR * 2);
         }
-        g2.setColor(theme().getTextRegular());
+        g2.setColor(dis ? disabledInk() : theme().getTextRegular());
         g2.setFont(theme().getFontBase());
         FontMetrics fm = g2.getFontMetrics();
         g2.drawString(text, cx + r + 8, cy + fm.getAscent() / 2 - fm.getDescent());
@@ -220,7 +234,8 @@ public class AstRadio extends AstInteractiveComponent {
         Color primary = theme().getPrimary();
         Color borderBase = theme().getBorderBase();
         Color fillBlank = theme().getFillBlank();
-        Color muted = new Color(0xC0C4CC);
+        // 评审批 D：禁用灰 #C0C4CC → fadeUntilContrast 派生（dark 下不再生硬浅灰）
+        Color muted = disabledInk();
 
         Color bg, border, fg;
         if (!enabled) {
@@ -326,6 +341,34 @@ public class AstRadio extends AstInteractiveComponent {
         br.anim.setProgress("fill", 0f);
         Graphics2D gx = img.createGraphics();
         try { br.paint(gx); } finally { gx.dispose(); }
+
+        // ---- 评审批 D：disabled 分支（圆形淡出 + 按钮模式灰派生）----
+        Color disInk = disabledInk();
+        assertContrast(disInk, theme().getFillBlank(), "AstRadio 禁用淡出墨 on fillBlank");
+        assert !disInk.equals(theme().getTextRegular()) : "禁用墨应较 textRegular 淡出";
+        // 圆形禁用：选中态 + 禁用 → 内点中心应为淡出墨（非 primary 系 checkInk）
+        AstRadio dr = new AstRadio("选项");
+        dr.setSelected(true);
+        dr.anim.setProgress("dot", 1f);
+        dr.anim.setProgress("border", 1f);
+        dr.setEnabled(false);
+        dr.setSize(dr.getPreferredSize());
+        java.awt.image.BufferedImage dimg = paintToImage(dr);
+        int dpx = dimg.getRGB(10, dr.getHeight() / 2); // 内点中心 (cx=10, cy=h/2)
+        Color dgot = new Color((dpx >> 16) & 0xFF, (dpx >> 8) & 0xFF, dpx & 0xFF);
+        assert dgot.equals(disInk)
+                : "圆形禁用内点应为淡出墨 " + disInk + ", got " + dgot;
+        dr.setEnabled(true);
+        // 按钮模式禁用：顶边框应为派生灰（非硬编码 #C0C4CC）
+        AstRadio db = new AstRadio("选项");
+        db.setButtonStyle(true);
+        db.setEnabled(false);
+        db.setSize(db.getPreferredSize());
+        java.awt.image.BufferedImage dbimg = paintToImage(db);
+        int bpx = dbimg.getRGB(db.getWidth() / 2, 0); // 顶边 1px 实色边框
+        Color bgot = new Color((bpx >> 16) & 0xFF, (bpx >> 8) & 0xFF, bpx & 0xFF);
+        assert bgot.equals(disInk) : "按钮禁用边框应为派生灰 " + disInk + ", got " + bgot;
+        assert bgot.getRGB() != new Color(0xC0C4CC).getRGB() : "禁用边框不得残留 #C0C4CC 硬编码";
 
         // 清理动画定时器，避免自检 JVM 因非 daemon 的 AWT/EDT 不退出而挂死
         br.anim.stopAll();

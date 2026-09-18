@@ -182,12 +182,12 @@ public class AstTriStateCheckBoxDemo {
                                 + " desel=" + deselectedEvents[0];
                         cb.removeItemListener(il);
 
-                        // ---- ⑤ 首选尺寸 ----
+                        // ---- ⑤ 首选尺寸（评审批 D S-14：24×24 = 框 16 + 透明垫 4）----
                         Dimension ps = cb.getPreferredSize();
-                        assert ps.width == 20 && ps.height == 20 : "首选应为 20×20, got " + ps;
+                        assert ps.width == 24 && ps.height == 24 : "首选应为 24×24, got " + ps;
 
                         // ---- ④ 绘制级断言（禁动画 → 符号 alpha 同步落终值）----
-                        BufferedImage bi = new BufferedImage(20, 20, BufferedImage.TYPE_INT_ARGB);
+                        BufferedImage bi = new BufferedImage(24, 24, BufferedImage.TYPE_INT_ARGB);
                         boolean prevAnim = Animator.isAnimationsEnabled();
                         try {
                             Animator.setAnimationsEnabled(false); // goTo 同步落终值，像素确定性

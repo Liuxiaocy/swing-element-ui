@@ -30,7 +30,8 @@ public class AstRate extends AstInteractiveComponent {
     private boolean readOnly;
     private Consumer<Float> valueListener;
     private int starSize = 24;
-    private int gap = 4;
+    /** 星间距（评审批 D S-14：4→6，缝隙不再计入相邻星命中，见 valueAt）。 */
+    private int gap = 6;
 
     private float hoverValue = -1f; // -1 = no hover
 
@@ -70,7 +71,7 @@ public class AstRate extends AstInteractiveComponent {
         // 焦点由基类 AstInteractiveComponent.installKeyboardSupport() 统一设置
         addMouseMotionListener(new MouseMotionAdapter() {
             @Override public void mouseMoved(MouseEvent e) {
-                if (readOnly) return;
+                if (readOnly || !isEnabled()) return;
                 float hv = valueAt(e.getPoint());
                 if (hv != hoverValue) {
                     hoverValue = hv;
@@ -82,16 +83,17 @@ public class AstRate extends AstInteractiveComponent {
         });
         addMouseListener(new MouseAdapter() {
             @Override public void mouseExited(MouseEvent e) {
-                if (readOnly) return;
+                if (readOnly || !isEnabled()) return;
                 hoverValue = -1f;
                 anim.stop("hover");
                 anim.goTo("hover", 0f);
                 repaint();
             }
             @Override public void mousePressed(MouseEvent e) {
-                if (readOnly) return;
+                if (readOnly || !isEnabled()) return;
                 float v = valueAt(e.getPoint());
-                if (v == value && v > 0) {
+                if (v <= 0f) return; // 空隙/界外为死区：不误清评分（评审批 D S-14 命中剔除缝隙）
+                if (v == value) {
                     // 同值再次点击 → 清除
                     setValue(0f);
                 } else {
@@ -262,11 +264,14 @@ public class AstRate extends AstInteractiveComponent {
             g.translate(-cx, -cy);
         }
         Path2D star = starPath(cx, cy, r);
-        Color ink = starInk();
+        // 禁用灰化（评审批 D）：占位灰填充/描边（WCAG 1.4.3 disabled 豁免，同 AstCloseButton 口径）
+        boolean dis = !isEnabled();
+        Color ink = dis ? theme().getTextPlaceholder() : starInk();
         // 星底 = fillBlank（light #FFFFFF 与旧白底逐像素一致；dark 下不再白色星底）
         Color starBase = theme().getFillBlank();
         Color fillCol = (filled > 0f) ? ink : starBase;
-        Color borderCol = (filled > 0f) ? ink : emptyStarInk();
+        Color borderCol = (filled > 0f) ? ink
+                : (dis ? theme().getTextPlaceholder() : emptyStarInk());
         // 背景：星底圆（避免穿透）
         g.setColor(starBase);
         g.fill(star);
@@ -329,6 +334,8 @@ public class AstRate extends AstInteractiveComponent {
         int idx = (p.x - 2) / (starSize + gap);
         if (idx < 0 || idx >= max) return 0f;
         int within = (p.x - 2) - idx * (starSize + gap);
+        // 评审批 D S-14：星间缝隙（within >= starSize）不计入相邻星命中 → 返回 0（死区）
+        if (within >= starSize) return 0f;
         if (allowHalf && within < starSize / 2) return idx + 0.5f;
         return idx + 1f;
     }
@@ -381,10 +388,12 @@ public class AstRate extends AstInteractiveComponent {
 
         // valueAt test
         AstRate r2 = new AstRate(5, true, 0);
-        assert r2.valueAt(new Point(2 + 0 * (24 + 4) + 5, 10)) == 0.5f : "first star left half → 0.5";
-        assert r2.valueAt(new Point(2 + 0 * (24 + 4) + 18, 10)) == 1f : "first star right half → 1";
-        assert r2.valueAt(new Point(2 + 2 * (24 + 4) + 5, 10)) == 2.5f : "third star left → 2.5";
-        assert r2.valueAt(new Point(2 + 4 * (24 + 4) + 18, 10)) == 5f : "last star right → 5";
+        assert r2.valueAt(new Point(2 + 0 * (24 + 6) + 5, 10)) == 0.5f : "first star left half → 0.5";
+        assert r2.valueAt(new Point(2 + 0 * (24 + 6) + 18, 10)) == 1f : "first star right half → 1";
+        // 评审批 D S-14：缝隙（within ≥ starSize）为死区，不计入相邻星命中
+        assert r2.valueAt(new Point(2 + 0 * (24 + 6) + 25, 10)) == 0f : "gap 内点击应为死区 0";
+        assert r2.valueAt(new Point(2 + 2 * (24 + 6) + 5, 10)) == 2.5f : "third star left → 2.5";
+        assert r2.valueAt(new Point(2 + 4 * (24 + 6) + 18, 10)) == 5f : "last star right → 5";
 
         // --- 尺寸档位：星大小随档位变化（30/24/18），非法档位抛异常 ---
         AstRate rs = new AstRate(5, false);
@@ -413,7 +422,7 @@ public class AstRate extends AstInteractiveComponent {
                 gg.setColor(Color.WHITE); gg.fillRect(0, 0, img.getWidth(), img.getHeight());
                 try { rt.paint(gg); } finally { gg.dispose(); }
                 // Click 3rd star right half → value 3
-                int x = 2 + 2 * (24 + 4) + 18;
+                int x = 2 + 2 * (24 + 6) + 18;
                 rt.dispatchEvent(new MouseEvent(rt, MouseEvent.MOUSE_MOVED, System.currentTimeMillis(), 0, x, 10, 0, false));
                 rt.dispatchEvent(new MouseEvent(rt, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(), 0, x, 10, 1, false));
                 try { Thread.sleep(30); } catch (Throwable ignore) {}
@@ -423,7 +432,7 @@ public class AstRate extends AstInteractiveComponent {
                 try { Thread.sleep(30); } catch (Throwable ignore) {}
                 assert clicked[0] == 0f : "clicked again → 0; actual=" + clicked[0];
                 // Half click
-                int xh = 2 + 1 * (24 + 4) + 5;
+                int xh = 2 + 1 * (24 + 6) + 5;
                 rt.dispatchEvent(new MouseEvent(rt, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(), 0, xh, 10, 1, false));
                 try { Thread.sleep(30); } catch (Throwable ignore) {}
                 assert clicked[0] == 1.5f : "half click → 1.5; actual=" + clicked[0];
@@ -433,6 +442,26 @@ public class AstRate extends AstInteractiveComponent {
                 rt.dispatchEvent(new MouseEvent(rt, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(), 0, x, 10, 1, false));
                 try { Thread.sleep(30); } catch (Throwable ignore) {}
                 assert rt.getValue() == 2f : "readOnly preserves value";
+                // disabled（评审批 D）：点击无效 + 灰化渲染（填充应为占位灰而非 warning 金）
+                rt.setReadOnly(false);
+                rt.setEnabled(false);
+                rt.setValue(3f);
+                rt.dispatchEvent(new MouseEvent(rt, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(), 0, x, 10, 1, false));
+                try { Thread.sleep(30); } catch (Throwable ignore) {}
+                assert rt.getValue() == 3f : "disabled preserves value";
+                java.awt.image.BufferedImage disImg = new java.awt.image.BufferedImage(
+                        rt.getPreferredSize().width, rt.getPreferredSize().height, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                Graphics2D disg = disImg.createGraphics();
+                try { rt.paint(disg); } finally { disg.dispose(); }
+                Color ph = rt.theme().getTextPlaceholder();
+                // 第 3 星（index 2）中心应为灰色填充
+                int cxDis = 2 + 2 * (24 + 6) + 12;
+                int dpx = disImg.getRGB(cxDis, disImg.getHeight() / 2);
+                int dR = (dpx >> 16) & 0xFF, dG = (dpx >> 8) & 0xFF, dB = dpx & 0xFF;
+                assert Math.abs(dR - ph.getRed()) <= 12 && Math.abs(dG - ph.getGreen()) <= 12 && Math.abs(dB - ph.getBlue()) <= 12
+                        : "disabled 满星应为占位灰 " + ph + ", got rgb=" + dR + "," + dG + "," + dB;
+                rt.setEnabled(true);
+                rt.setValue(0f);
             } finally {
                 jf.dispose();
             }

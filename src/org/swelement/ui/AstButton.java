@@ -82,7 +82,7 @@ public class AstButton extends AstInteractiveComponent {
 
     /** 各尺寸对应的固定高度（S-5 档位统一，像素）：40/32/28，与 AstInput/AstSelect/AstInputNumber 同档位等高。
      *  <p>内容仍按实际高度垂直居中绘制（文字基线 = (h−fm)/2 + ascent），水平内边距不受影响。</p> */
-    private static final int[] SIZE_HEIGHT = {40, 32, 28};
+    static final int[] SIZE_HEIGHT = {40, 32, 28};
     /** 各尺寸对应的水平内边距（像素）。 */
     private static final int[] SIZE_HPAD = {24, 20, 14};
     /** 各尺寸对应的图标与文字间距（像素）。 */

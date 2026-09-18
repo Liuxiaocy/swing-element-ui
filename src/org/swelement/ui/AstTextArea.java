@@ -30,7 +30,7 @@ import java.awt.geom.RoundRectangle2D;
  * - Hover 时背景在 FILL_BLANK 与 FILL_BASE 间过渡。
  * - 禁用态：边框固定为 #E4E7ED，背景为 FILL_BASE。
  */
-public class AstTextArea extends AstAbstractComponent {
+public class AstTextArea extends AstAbstractComponent implements FormInvalidMarker {
     /** 底层 JTextArea 实例 */
     private final JTextArea area;
     /** 包裹 JTextArea 的透明 JScrollPane */
@@ -39,6 +39,8 @@ public class AstTextArea extends AstAbstractComponent {
     private boolean hasText;
     /** 占位符文本 */
     private final String placeholder;
+    /** 表单校验错误态（FormInvalidMarker）：true 时边框替换为 danger 派生描边 */
+    private boolean invalid = false;
 
     // ---- mac 密度分支（isMacStyle=true 时覆盖圆角；行数驱动的高度不变；非 mac 逐像素零变化）----
     /** mac 输入圆角（覆盖主题基础圆角×2）。 */
@@ -69,7 +71,9 @@ public class AstTextArea extends AstAbstractComponent {
                     Graphics2D g2 = (Graphics2D) g.create();
                     g2.setColor(theme().getTextPlaceholder());
                     FontMetrics fm = g2.getFontMetrics();
-                    g2.drawString(placeholder, 0, (getHeight() - fm.getHeight()) / 2f + fm.getAscent());
+                    // 评审批 D：多行占位符顶对齐（y = 8 + ascent，x 对齐文字左缘 12）——
+                    // 原垂直居中画法在 3 行以上高度时占位符悬在中间像正文
+                    g2.drawString(placeholder, 12, 8 + fm.getAscent());
                     g2.dispose();
                 }
             }
@@ -117,6 +121,19 @@ public class AstTextArea extends AstAbstractComponent {
                 theme().getPrimary(), theme().getFillBase(), 3.0f);
     }
 
+    /**
+     * invalid 描边 ink：danger 派生到对 fillBase ≥3.0:1（同 AstInput 配方，
+     * 评审批 D：补 FormInvalidMarker，表单校验错误态红描边）。
+     */
+    private Color invalidInk() {
+        return org.swelement.core.ElementTheme.ensureContrast(
+                theme().getDanger(), theme().getFillBase(), 3.0f);
+    }
+
+    /** 表单校验错误态：true 时边框替换为 danger 派生描边（优先级高于 focus/hover）。 */
+    @Override
+    public void setInvalid(boolean inv) { this.invalid = inv; repaint(); }
+
     /** 自绘边框：圆角矩形，支持聚焦光晕、hover 背景过渡、禁用态。 */
     @Override
     protected void paintComponent(Graphics g) {
@@ -125,6 +142,7 @@ public class AstTextArea extends AstAbstractComponent {
         float hover = anim.getProgress("hover");
         Color border = lerp(theme().getBorderBase(), focusInk(), Math.max(focus, hover));
         if (!isEnabled()) border = new Color(0xE4E7ED);
+        if (invalid) border = invalidInk();
         Color bg = isEnabled() ? lerp(theme().getFillBlank(), theme().getFillBase(), hover) : theme().getFillBase();
         int radius = borderRadius();
         Shape shape = new RoundRectangle2D.Float(0, 0, getWidth() - 1, getHeight() - 1, radius, radius);
@@ -209,6 +227,55 @@ public class AstTextArea extends AstAbstractComponent {
             org.swelement.core.theme.ThemeManager.setCurrent(savedMacTheme);
         }
         assert savedMacTheme.equals(theme().getName()) : "mac 自检应恢复原主题现场";
+
+        // ---- 评审批 D：占位符顶对齐 + invalid 描边 ----
+        // 占位符顶对齐：3 行（≥60px 高）占位符墨迹顶部应落在 y∈[6,14]（8+ascent 附近），
+        // 垂直居中画法会落在 ~20+（被本断言拦截）
+        final Throwable[] taD = {null};
+        try { SwingUtilities.invokeAndWait(() -> {
+            JFrame jf = new JFrame("AstTextArea SC");
+            AstTextArea p = new AstTextArea("请输入", 3, 20);
+            try {
+                jf.getContentPane().setLayout(new FlowLayout());
+                jf.getContentPane().add(p);
+                jf.setSize(300, 140);
+                jf.setLocation(-3000, -3000);
+                jf.setVisible(true); // 无 peer 时 validate() 不布局，须挂真实窗口
+                java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(240, 80, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                Graphics2D gg = img.createGraphics();
+                gg.setColor(theme().getFillBlank()); gg.fillRect(0, 0, 240, 80);
+                try { p.paint(gg); } finally { gg.dispose(); }
+            Color phc = theme().getTextPlaceholder();
+            int topInk = -1;
+            for (int y = 0; y < 80 && topInk < 0; y++)
+                for (int x = 0; x < 240; x++) {
+                    int px = img.getRGB(x, y);
+                    if (((px >>> 24) & 0xFF) > 200
+                            && Math.abs(((px >> 16) & 0xFF) - phc.getRed()) <= 24
+                            && Math.abs(((px >> 8) & 0xFF) - phc.getGreen()) <= 24
+                            && Math.abs((px & 0xFF) - phc.getBlue()) <= 24) { topInk = y; break; }
+                }
+            assert topInk >= 6 && topInk <= 14
+                    : "占位符应顶对齐（墨迹顶 y∈[6,14]）, got y=" + topInk;
+            // invalid 描边：setInvalid(true) 后边框应为 danger 派生墨
+            p.setInvalid(true);
+            java.awt.image.BufferedImage img2 = new java.awt.image.BufferedImage(240, 80, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D gg2 = img2.createGraphics();
+            try { p.paint(gg2); } finally { gg2.dispose(); }
+            Color inkExp = p.invalidInk();
+            // 1px 描边在 x=0 处仅半覆盖（AA 与底色混色），断言走色相判定：
+            // 红通道须显著高于绿/蓝（danger 系），且与非 invalid 渲染逐像素不同
+            int pxL = img2.getRGB(0, 40); // 左缘中点 = 描边像素
+            Color gotB = new Color((pxL >> 16) & 0xFF, (pxL >> 8) & 0xFF, pxL & 0xFF);
+            assert gotB.getRed() > gotB.getGreen() + 40 && gotB.getRed() > gotB.getBlue() + 40
+                    : "invalid 边框应为 danger 系（" + inkExp + " 半覆盖混色）, got " + gotB;
+            assert pxL != img.getRGB(0, 40) : "setInvalid(true) 前后边框像素必须变化";
+            p.setInvalid(false);
+            } finally { jf.dispose(); }
+        }); } catch (Throwable t) { taD[0] = t; }
+        if (taD[0] != null) throw new RuntimeException(taD[0]);
+        // invalid 描边对比度（同 AstInput 配方：对 fillBase ≥3.0）
+        assertContrast(invalidInk(), theme().getFillBase(), "AstTextArea invalid 描边 on fillBase", 3.0f);
 
         // 离屏绘制不抛异常（含占位符路径）
         final Throwable[] err = {null};

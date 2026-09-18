@@ -82,6 +82,8 @@ public class AstFloatField extends AstAbstractComponent {
     private String error;
     /** 焦点标记（跟随 field 焦点） */
     private boolean focused;
+    /** 鼠标悬停（评审批 D：hover 边框反馈，原无任何 hover 视觉）。 */
+    private boolean hovering;
 
     /**
      * 构造浮动 label 输入框。
@@ -110,6 +112,8 @@ public class AstFloatField extends AstAbstractComponent {
         });
         // 点击组件任意区域（label 占位 / 边框空白）聚焦输入框
         addMouseListener(new MouseAdapter() {
+            @Override public void mouseEntered(MouseEvent e) { hovering = true; repaint(); }
+            @Override public void mouseExited(MouseEvent e) { hovering = false; repaint(); }
             @Override public void mousePressed(MouseEvent e) {
                 if (isEnabled()) field.requestFocusInWindow();
             }
@@ -314,11 +318,14 @@ public class AstFloatField extends AstAbstractComponent {
         return contrastRatio(darker, bg) >= contrastRatio(lighter, bg) ? darker : lighter;
     }
 
-    /** 边框色：错误态 danger 派生红描边；否则 base→焦点 ink 随焦点插值。 */
+    /** 边框色：错误态 danger 派生红描边；否则 base→焦点 ink 随焦点插值，
+     *  hover 未聚焦时插值到 focusInk 50%（评审批 D：补 hover 反馈，同 AstInput 家族边框变色语言）。 */
     private Color borderColor() {
         if (error != null) return errorInk();
         if (!isEnabled()) return theme().getBorderBase();
-        return lerp(theme().getBorderBase(), focusInk(), focusProgress());
+        float t = focusProgress();
+        if (hovering && t < 0.5f) t = 0.5f;
+        return lerp(theme().getBorderBase(), focusInk(), t);
     }
 
     /**
@@ -339,6 +346,9 @@ public class AstFloatField extends AstAbstractComponent {
 
     /** 焦点进度（field 焦点 → 1）。 */
     private float focusProgress() { return focused ? 1f : 0f; }
+
+    /** hover 边框插值目标：borderBase lerp 到 focusInk 50%（评审批 D，供 selfCheck 断言）。 */
+    static float HOVER_LERP_T = 0.5f;
 
     // ==================== 绘制 ====================
 
@@ -433,6 +443,19 @@ public class AstFloatField extends AstAbstractComponent {
         assert f.textLeftX() == PAD_X + ICON_SIZE + ICON_GAP : "前导图标应让位文本左缘";
         f.setLeadingIcon(null);
         assert f.textLeftX() == PAD_X : "移除图标后文本左缘复原";
+
+        // ---- 评审批 D：hover 边框反馈（borderBase lerp 到 focusInk 50%）----
+        f.hovering = true;
+        f.focused = false;
+        Color hoverB = f.borderColor();
+        Color baseB = theme().getBorderBase();
+        Color inkB = f.focusInk();
+        Color expB = f.lerp(baseB, inkB, HOVER_LERP_T);
+        assert hoverB.equals(expB)
+                : "hover 边框应 = borderBase→focusInk 50%, expect " + expB + " got " + hoverB;
+        assert !hoverB.equals(baseB) : "hover 边框必须区别于静态 borderBase";
+        f.hovering = false;
+        assert f.borderColor().equals(baseB) : "无 hover 无焦点时应回到 borderBase";
 
         // 首选尺寸：高 44（mac 双行空间），错误态 +16
         f.setSize(240, HEIGHT);

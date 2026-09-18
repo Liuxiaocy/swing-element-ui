@@ -18,7 +18,7 @@ import java.awt.geom.RoundRectangle2D;
  *
  * <h3>设计要点</h3>
  * <ul>
- *   <li>默认尺寸 44×22px</li>
+ *   <li>默认尺寸 48×26px（评审批 D S-14 热区：原 44×22 偏小，EP 惯例提升命中）</li>
  *   <li>滑杆动画时长 300ms，使用 {@link Easing#easeInOut(float)} 缓动</li>
  *   <li>轨道背景在灰色（未选中）和 PRIMARY 色（选中）之间插值过渡</li>
  *   <li>白色圆形滑块在轨道内滑动</li>
@@ -259,12 +259,12 @@ public class AstSwitch extends AstInteractiveComponent {
     }
 
     /**
-     * 获取默认首选尺寸（44×22px）。
+     * 获取默认首选尺寸（48×26px，评审批 D S-14 热区）。
      *
      * @return 首选尺寸
      */
     @Override
-    public Dimension getPreferredSize() { return new Dimension(44, 22); }
+    public Dimension getPreferredSize() { return new Dimension(48, 26); }
 
     /**
      * 运行组件自检：验证默认状态、选中切换、对比度和键盘可访问性。
@@ -275,8 +275,9 @@ public class AstSwitch extends AstInteractiveComponent {
         assert anim.get("slide").getBaseDurationMs() == theme().getAnimSlow()
                 : "Switch slide 时长应为 slow 档, got " + anim.get("slide").getBaseDurationMs();
         AstSwitch s = new AstSwitch();
-        assert s.getPreferredSize().width == 44 : "default width, got " + s.getPreferredSize().width;
-        assert s.getPreferredSize().height == 22 : "default height, got " + s.getPreferredSize().height;
+        // S-14 热区：默认 48×26（原 44×22）
+        assert s.getPreferredSize().width == 48 : "default width, got " + s.getPreferredSize().width;
+        assert s.getPreferredSize().height == 26 : "default height, got " + s.getPreferredSize().height;
         assert !s.isSelected() : "default not selected";
         s.setSelected(true);
         assert s.isSelected() : "setSelected true";

@@ -42,8 +42,9 @@ public class AstTriStateCheckBox extends AstInteractiveComponent {
 
     /** 方框边长（px），与 AstCheckbox 一致 */
     static final int BOX = 16;
-    /** 组件四周留白（px） */
-    private static final int INSET = 2;
+    /** 组件四周留白（px）。评审批 D S-14 热区：整体首选 24×24（框 16 + 透明垫 4），
+     *  原 20×20 低于 WCAG 2.5.8 热区下限；视觉方框仍 16px 居中不变。 */
+    private static final int INSET = 4;
 
     /** 当前状态 */
     private State state = State.UNSELECTED;
@@ -158,7 +159,7 @@ public class AstTriStateCheckBox extends AstInteractiveComponent {
     // ==================== 绘制 ====================
 
     /**
-     * 返回首选尺寸：方框 16px + 四周 2px 留白 = 20×20。
+     * 返回首选尺寸：方框 16px + 四周 4px 透明垫 = 24×24（评审批 D S-14 热区下限）。
      */
     @Override
     public Dimension getPreferredSize() { return new Dimension(BOX + INSET * 2, BOX + INSET * 2); }
@@ -306,7 +307,9 @@ public class AstTriStateCheckBox extends AstInteractiveComponent {
 
         // ---- 组③：绘制级断言（离屏渲染）----
         cb.setSize(cb.getPreferredSize());
-        BufferedImage bi = new BufferedImage(20, 20, BufferedImage.TYPE_INT_ARGB);
+        assert cb.getPreferredSize().width == 24 && cb.getPreferredSize().height == 24
+                : "S-14 首选应为 24×24（框 16 + 透明垫 4）, got " + cb.getPreferredSize();
+        BufferedImage bi = new BufferedImage(24, 24, BufferedImage.TYPE_INT_ARGB);
         Color fill = checkedFill();
 
         // SELECTED：白色对勾笔画存在 + 底色填充为加深 primary
@@ -318,6 +321,9 @@ public class AstTriStateCheckBox extends AstInteractiveComponent {
                 : "SELECTED 应绘制白色对勾, white px=" + countPureWhite(bi);
         assert countNear(bi, fill, 8) >= 60
                 : "SELECTED 底应为加深 primary 填充, near=" + countNear(bi, fill, 8);
+        // 透明垫（S-14）：框外 2px 处不应有墨迹（垫透明，命中区靠组件Bounds 而非墨迹）
+        assert (bi.getRGB(2, 2) >>> 24) == 0
+                : "透明垫像素 (2,2) 不应被绘制, alpha=" + (bi.getRGB(2, 2) >>> 24);
 
         // INDETERMINATE：白色横线存在 + 同款填充
         cb.setState(State.INDETERMINATE);
@@ -407,7 +413,7 @@ public class AstTriStateCheckBox extends AstInteractiveComponent {
                             BufferedImage t1 = new BufferedImage(fc.getWidth(), fc.getHeight(), BufferedImage.TYPE_INT_ARGB);
                             paintOffscreen(fc, t1);
                             assert countNear(t1, focusInk(), 60) > 0 : "聚焦后外框应出现焦点墨系描边, ink=" + focusInk();
-                            assert t0[0].getRGB(10, 2) != t1.getRGB(10, 2) : "聚焦前后外框顶部像素必须变化";
+                            assert t0[0].getRGB(10, 4) != t1.getRGB(10, 4) : "聚焦前后外框顶部像素必须变化（24px 下框顶 y=4）";
                         } catch (Throwable t) { tcFocusErr[0] = t; }
                     }});
                 }

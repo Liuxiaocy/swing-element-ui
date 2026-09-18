@@ -179,10 +179,19 @@ public class AstSlider extends AstInteractiveComponent {
     }
 
     /**
+     * 禁用态轨道色：borderBase token（评审批 D：原硬编码 #C0C4CC，dark 下突兀；
+     * 禁用控件对比度 WCAG 1.4.11 豁免，token 化仅为主题一致性）。
+     *
+     * @return 当前主题 borderBase
+     */
+    private Color disabledTrackColor() { return theme().getBorderBase(); }
+
+    /**
      * 已选轨道/滑块描边 ink：primary 派生到对未选轨道与白色圆点都 ≥3.0:1（WCAG 1.4.11）。
      * <p>两步派生：先对轨道实际可见色达标，再对白色圆点保一次——dark 系轨道变暗后
      * primary（如 #409EFF 对 #414243 = 3.6:1）可能原样达标，但对白色圆点仅 2.8:1；
-     * 两个对照面都要覆盖。禁用态轨道 #C0C4CC 豁免（WCAG 1.4.11 不要求禁用控件）。</p>
+     * 两个对照面都要覆盖。禁用态轨道走 borderBase token（评审批 D，原 #C0C4CC 硬编码；
+ * WCAG 1.4.11 不要求禁用控件）。</p>
      *
      * @return 派生后的轨道 ink
      */
@@ -190,6 +199,16 @@ public class AstSlider extends AstInteractiveComponent {
         Color ink = org.swelement.core.ElementTheme.ensureContrast(theme().getPrimary(), trackRef(), 3.0f);
         return org.swelement.core.ElementTheme.ensureContrast(ink, Color.WHITE, 3.0f);
     }
+
+    /**
+     * 圆点半径：8px 基准（直径 16，评审批 D S-14 热区：原直径 12 偏小，EP ~20px 拖动目标），
+     * hover 提亮 1.25×（直径 20）。
+     * 包私有供 selfCheck 断言 S-14 档位。
+     *
+     * @param hover hover 动画进度 [0,1]
+     * @return 圆点半径（px）
+     */
+    float thumbRadius(float hover) { return 8f * (1f + 0.25f * hover); }
 
     /**
      * 绘制滑块：轨道（圆角矩形）+ 填充条 + 圆点。
@@ -223,14 +242,14 @@ public class AstSlider extends AstInteractiveComponent {
             cx = Math.round(thumbProgress);
         }
 
-        Color trackColor = isEnabled() ? trackInk() : new Color(0xC0C4CC);
+        Color trackColor = isEnabled() ? trackInk() : disabledTrackColor();
         g2.setColor(trackRestColor());
         g2.fill(new RoundRectangle2D.Float(left, trackY, right - left, trackH, trackH, trackH));
         int fillW = Math.max(0, Math.min(right - left, cx - left));
         g2.setColor(trackColor);
         g2.fill(new RoundRectangle2D.Float(left, trackY, fillW, trackH, trackH, trackH));
 
-        float r = 6f * (1f + 0.25f * hover);
+        float r = thumbRadius(hover);
         g2.setColor(Color.WHITE);
         g2.fillOval(Math.round(cx - r), Math.round(cy - r), Math.round(2 * r), Math.round(2 * r));
         g2.setColor(trackColor);
@@ -302,6 +321,32 @@ public class AstSlider extends AstInteractiveComponent {
         // 6. 首选尺寸
         Dimension pd = s0.getPreferredSize();
         assert pd.width == 240 && pd.height == 32 : "preferred size 240x32, got " + pd;
+
+        // 6b. S-14 热区：滑块直径 16（hover 20）
+        assert Math.abs(thumbRadius(0f) - 8f) < 1e-4f : "S-14 滑块半径应为 8（直径 16）, got " + thumbRadius(0f);
+        assert Math.abs(thumbRadius(1f) - 10f) < 1e-4f : "S-14 hover 滑块半径应为 10（直径 20）, got " + thumbRadius(1f);
+
+        // 6c. disabled 轨道 token 化（评审批 D）：禁用填充段应为 borderBase 合成色，
+        //     不得残留 #C0C4CC 硬编码
+        java.awt.image.BufferedImage disImg = new java.awt.image.BufferedImage(240, 32,
+                java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D dg = disImg.createGraphics();
+        try {
+            s0.setValue(50);
+            s0.setEnabled(false);
+            s0.setSize(240, 32);
+            s0.paint(dg);
+        } finally { dg.dispose(); }
+        s0.setEnabled(true);
+        Color disTrack = disabledTrackColor();
+        Color disExpect = org.swelement.core.ElementTheme.composite(disTrack, theme().getFillBlank());
+        int sx = 120 - 40; // 值 50 → 圆点居中，取其左侧 40px 的填充段采样（避开圆点 ±10）
+        int pxDis = disImg.getRGB(sx, 16);
+        Color gotDis = new Color((pxDis >> 16) & 0xFF, (pxDis >> 8) & 0xFF, pxDis & 0xFF);
+        assert Math.abs(gotDis.getRed() - disExpect.getRed()) <= 6
+                && Math.abs(gotDis.getGreen() - disExpect.getGreen()) <= 6
+                && Math.abs(gotDis.getBlue() - disExpect.getBlue()) <= 6
+                : "禁用轨道应为 borderBase token 合成色 " + disExpect + ", got " + gotDis;
 
         // 7. 渲染不抛异常
         java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(240, 32, java.awt.image.BufferedImage.TYPE_INT_ARGB);

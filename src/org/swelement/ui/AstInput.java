@@ -82,7 +82,9 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     }
     private static final int[] TIER_VPAD = {10, 8, 6};
     private static final int[] TIER_HPAD = {16, 12, 10};
-    private static final int[] TIER_CLEAR = {18, 16, 14};
+    /** 各档清空按钮尺寸（评审批 D S-14 热区：清空钮统一 20×20 命中区，
+     *  原 {18,16,14} small 档仅 14px 低于热区下限；三档统一与 AstSelect 清空 × 同口径）。 */
+    private static final int[] TIER_CLEAR = {20, 20, 20};
     /** 输入建议候选行高（px）：S-12 选项行高统一 32（原 36，与 Select/Cascader/AutoComplete 同档）。 */
     private static final int ITEM_HEIGHT = 32;
 

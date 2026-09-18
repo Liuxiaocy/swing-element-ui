@@ -89,6 +89,14 @@ public class AstSegmented extends AstInteractiveComponent {
     /** 当前悬停段下标，-1 = 无 */
     private int hoverIndex = -1;
 
+    // ---- 选中底滑动动画（评审批 D，参照 AstTabs 指示器 indX/indW 模式）----
+    /** 选中底左缘滑动起点/终点（px） */
+    private float selLeftFrom, selLeftTo;
+    /** 选中底宽度滑动起点/终点（px）：进入时 0→段宽生长，取消选中时段宽→0 收缩 */
+    private float selWFrom, selWTo;
+    /** 选中底是否已初始化（首次选中不播入场动画前的空态） */
+    private boolean selAnimInit;
+
     /**
      * 构造空分段控制器（无选中）。
      */
@@ -107,6 +115,8 @@ public class AstSegmented extends AstInteractiveComponent {
         setFont(theme().getFontBase());
         // hover 淡灰底动画：goTo 中断续接（快速划过多段速度连续、无闪回）
         anim.register("segHover", theme().getAnimFast(), Easing::easeInOut);
+        // 选中底滑动动画：base 档（220ms，S-10 三档收敛；评审 200ms 就近映射，同 AstTabs 指示器）
+        anim.register("selSlide", theme().getAnimBase(), Easing::easeInOut);
         // 鼠标：按下选中、移动跟踪 hover 段
         addMouseListener(new MouseAdapter() {
             @Override
@@ -201,9 +211,46 @@ public class AstSegmented extends AstInteractiveComponent {
      */
     public void setSelectedIndex(int i) {
         if (i < -1 || i >= segments.size() || i == selectedIndex) return;
+        int old = selectedIndex;
         selectedIndex = i;
+        slideSelection(old, i);
         fireSelectionChanged(i);
         repaint();
+    }
+
+    /**
+     * 选中底滑动（评审批 D）：把当前插值中的左缘/宽度捕获为新起点（中断续接，无闪回），
+     * 再向目标段左缘/宽度插值。取消选中（-1）宽度收缩至 0，从无选中进入宽度自 0 生长。
+     * 参照 AstTabs.slideIndicator 同款公式。
+     */
+    private void slideSelection(int oldIdx, int newIdx) {
+        int[] w = segmentWidths();
+        float p = anim.getProgress("selSlide");
+        float curLeft = selLeftFrom + (selLeftTo - selLeftFrom) * p;
+        float curW = selWFrom + (selWTo - selWFrom) * p;
+        if (!selAnimInit) {
+            selAnimInit = true;
+            curLeft = newIdx >= 0 ? leftOf(w, newIdx) : 0;
+            curW = 0;
+        }
+        selLeftFrom = curLeft;
+        selWFrom = Math.max(0, curW);
+        if (newIdx >= 0) {
+            selLeftTo = leftOf(w, newIdx);
+            selWTo = w[newIdx] - 1;
+        } else {
+            // 收缩：保持左缘在旧选中段内，宽度归 0
+            selLeftTo = curLeft;
+            selWTo = 0;
+        }
+        anim.go("selSlide", 0f, 1f);
+    }
+
+    /** 段 i 的左边界（基于给定段宽数组，避免重复计算）。 */
+    private static int leftOf(int[] widths, int i) {
+        int acc = 0;
+        for (int k = 0; k < i; k++) acc += widths[k];
+        return acc;
     }
 
     /**
@@ -411,13 +458,19 @@ public class AstSegmented extends AstInteractiveComponent {
             g2.setColor(track);
             g2.fill(new RoundRectangle2D.Float(0, 0, w - 1, h - 1, RADIUS * 2f, RADIUS * 2f));
 
-            // 段底色：选中 sink 叠加；未选中 hover 淡灰叠加
+            // 选中 sink 底：随 selSlide 通道在段间滑动（评审批 D，参照 Tabs 指示器）
+            float sp = anim.getProgress("selSlide");
+            float selLeft = selLeftFrom + (selLeftTo - selLeftFrom) * sp;
+            float selW = selWFrom + (selWTo - selWFrom) * sp;
+            if (selW > 0.01f) {
+                g2.setColor(selOverlay());
+                g2.fill(new RoundRectangle2D.Float(selLeft, 0, selW, h - 1, RADIUS * 2f, RADIUS * 2f));
+            }
+
+            // 未选中段 hover 淡灰叠加
             for (int i = 0; i < widths.length; i++) {
                 int x = segmentLeft(i);
-                if (i == selectedIndex) {
-                    g2.setColor(selOverlay());
-                    g2.fill(new RoundRectangle2D.Float(x, 0, widths[i] - 1, h - 1, RADIUS * 2f, RADIUS * 2f));
-                } else if (i == hoverIndex && isEnabled() && hover > 0.01f) {
+                if (i != selectedIndex && i == hoverIndex && isEnabled() && hover > 0.01f) {
                     g2.setColor(hoverOverlay(hover));
                     g2.fillRect(x, 1, widths[i] - 1, h - 2);
                 }
@@ -513,6 +566,7 @@ public class AstSegmented extends AstInteractiveComponent {
         assert seg.segmentAt(sum) == -1 && seg.segmentAt(-1) == -1 : "范围外应返回 -1";
 
         seg.setSelectedIndex(1);
+        seg.anim.setProgress("selSlide", 1f); // settle：滑动动画落位后断言（像素断言不依赖中间帧）
         BufferedImage bi = snap(seg);
         Color track = trackColor();
         // 采样点取段内左缘（PAD 区，避开文字笔画）：段 0 左缘 x=3，段 1 左缘 x=widths[0]+3
@@ -597,6 +651,7 @@ public class AstSegmented extends AstInteractiveComponent {
 
         // ---- 组⑤：hover 动画（goTo 中断续接）----
         seg.setSelectedIndex(0);
+        seg.anim.setProgress("selSlide", 1f);          // settle：选中底已落位段 0
         enter(seg, widths[0] + widths[1] / 2);         // 悬停未选中段 1
         sleep(220);
         int[] hovPx = rgb(snap(seg), widths[0] + 3, HEIGHT / 2);
@@ -607,6 +662,36 @@ public class AstSegmented extends AstInteractiveComponent {
         sleep(220);
         int[] outPx = rgb(snap(seg), widths[0] + 3, HEIGHT / 2);
         assert near(outPx, rgbOf(track), 14) : "退出 hover 应回轨道色, got " + hex(outPx);
+
+        // ---- 评审批 D：选中底 200ms 级滑动动画（base 档，参照 Tabs 指示器）----
+        // a) 通道时长 = base 档（S-10 三档收敛，评审 200ms 就近映射）
+        assert anim.get("selSlide").getBaseDurationMs() == theme().getAnimBase()
+                : "选中底滑动应为 base 档, got " + anim.get("selSlide").getBaseDurationMs();
+        // b) 滑动到位：切换后 progress=1 时 overlay 左缘/宽度 = 目标段几何（像素断言）
+        seg.setSelectedIndex(2);
+        seg.anim.setProgress("selSlide", 1f);
+        int[] seg2Px = rgb(snap(seg), widths[0] + widths[1] + 3, HEIGHT / 2);
+        int[] seg2Expect = rgbOf(composite(selOverlay(), track));
+        assert near(seg2Px, seg2Expect, 14)
+                : "滑动落位后段 2 应呈 sink 深底, expect " + hex(seg2Expect) + " got " + hex(seg2Px);
+        int[] seg0Px = rgb(snap(seg), 3, HEIGHT / 2);
+        assert near(seg0Px, rgbOf(track), 10)
+                : "滑动落位后段 0 应回轨道色, got " + hex(seg0Px);
+        // c) 中断续接：动画进行中（progress=0.5）再次切换，起点应捕获当前插值位置（无闪回）
+        seg.setSelectedIndex(0);
+        seg.anim.setProgress("selSlide", 0.5f);        // 停在段 2→段 0 半程
+        float midLeft = seg.selLeftFrom + (seg.selLeftTo - seg.selLeftFrom) * 0.5f;
+        seg.setSelectedIndex(1);                        // 半程打断 → 目标段 1
+        float newFrom = seg.selLeftFrom;
+        assert Math.abs(newFrom - midLeft) <= 1.0f
+                : "中断续接应捕获当前插值位置, mid=" + midLeft + " newFrom=" + newFrom;
+        seg.anim.setProgress("selSlide", 1f);
+        // d) 取消选中：宽度收缩至 0（无 overlay）
+        seg.setSelectedIndex(-1);
+        seg.anim.setProgress("selSlide", 1f);
+        assert seg.selWTo == 0f : "取消选中宽度应收缩至 0";
+        seg.setSelectedIndex(0);
+        seg.anim.setProgress("selSlide", 1f);
 
         // ---- 组⑥：对比度矩阵（默认主题）----
         assertContrast(selectedTextColor(), composite(selOverlay(), track), "AstSegmented selected/disabled-bg");

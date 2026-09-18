@@ -1,6 +1,7 @@
 package org.swelement.ui;
 
 import org.swelement.core.AnimatedPopup;
+import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
 import org.swelement.core.PopupPositioner;
 import org.swelement.framework.AstAbstractComponent;
@@ -74,6 +75,8 @@ public class AstAutoComplete extends AstAbstractComponent {
     private JPanel itemsPanel;
     /** 键盘当前高亮项索引（-1 = 未选）。 */
     private int selectedIndex = -1;
+    /** 当前鼠标 hover 的候选行（null = 无）。行高亮经 rowHover 通道 150ms 过渡（评审批 D）。 */
+    private CompletionItem hoveredRow;
     /** 本次匹配使用的前缀（用于候选高亮渲染）。 */
     private String matchedPrefix = "";
     /** 回写文本守卫：choose→setText 触发的 DocumentEvent 不再刷新弹层。 */
@@ -91,6 +94,8 @@ public class AstAutoComplete extends AstAbstractComponent {
         setLayout(new BorderLayout());
         add(input, BorderLayout.CENTER);
         this.editor = findEditor(input);
+        // 行 hover 过渡（评审批 D）：fast 档 150ms（与 Select 行 hover 同节奏）
+        anim.register("rowHover", theme().getAnimFast(), Easing::easeInOut);
         assert editor != null : "AstInput 内未找到文本组件";
         // 文本变化 → 刷新候选浮层（未挂载/回写守卫时跳过）
         editor.getDocument().addDocumentListener(new DocumentListener() {
@@ -174,7 +179,8 @@ public class AstAutoComplete extends AstAbstractComponent {
     // ==================== 匹配与浮层 ====================
 
     /**
-     * 计算当前应展示的候选：以输入框全文为前缀、忽略大小写的 startsWith 匹配，
+     * 计算当前应展示的候选：以输入框全文做忽略大小写的 contains 匹配
+     * （评审批 D：与 AstInput 建议同语义，原 startsWith 前缀匹配与同库另一套建议语义不一致），
      * 按候选原顺序最多取 {@value #MAX_ITEMS} 条；空文本/无候选时为空列表。
      *
      * @return 匹配结果，不为 null
@@ -182,10 +188,11 @@ public class AstAutoComplete extends AstAbstractComponent {
     List<String> computeFiltered() {
         if (suggestions.isEmpty()) return Collections.emptyList();
         String p = input.getText();
-        if (p.isEmpty()) return Collections.emptyList(); // 空前缀不弹（需输入后再匹配）
+        if (p.isEmpty()) return Collections.emptyList(); // 空文本不弹（需输入后再匹配）
+        String lp = p.toLowerCase(java.util.Locale.ROOT);
         List<String> out = new ArrayList<String>();
         for (String s : suggestions) {
-            if (s.regionMatches(true, 0, p, 0, p.length())) {
+            if (s.toLowerCase(java.util.Locale.ROOT).contains(lp)) {
                 out.add(s);
                 if (out.size() >= MAX_ITEMS) break;
             }
@@ -316,7 +323,6 @@ public class AstAutoComplete extends AstAbstractComponent {
     private class CompletionItem extends JPanel {
         final String value;
         final int prefixLen;
-        boolean hover;
 
         CompletionItem(String v, int prefixLen) {
             this.value = v;
@@ -327,8 +333,16 @@ public class AstAutoComplete extends AstAbstractComponent {
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             addMouseListener(new MouseAdapter() {
                 public void mousePressed(MouseEvent e) { choose(CompletionItem.this.value); }
-                public void mouseEntered(MouseEvent e) { hover = true; repaint(); }
-                public void mouseExited(MouseEvent e) { hover = false; repaint(); }
+                public void mouseEntered(MouseEvent e) {
+                    hoveredRow = CompletionItem.this;
+                    anim.goTo("rowHover", 1f);
+                    repaint();
+                }
+                public void mouseExited(MouseEvent e) {
+                    if (hoveredRow == CompletionItem.this) hoveredRow = null;
+                    anim.goTo("rowHover", 0f);
+                    repaint();
+                }
             });
         }
 
@@ -336,9 +350,16 @@ public class AstAutoComplete extends AstAbstractComponent {
 
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
-            boolean hl = hover || selectedIndex >= 0 && filtered.get(selectedIndex).equals(value);
-            if (hl) {
+            boolean keyHl = selectedIndex >= 0 && filtered.get(selectedIndex).equals(value);
+            // 行 hover 底色随 rowHover 通道 150ms 淡入淡出（评审批 D：原瞬时切换）
+            float hoverA = (hoveredRow == this) ? anim.getProgress("rowHover") : 0f;
+            if (keyHl) {
                 g2.setColor(theme().getFillLight());
+                g2.fillRect(0, 0, getWidth(), getHeight());
+            } else if (hoverA > 0f) {
+                Color hc = theme().getFillLight();
+                g2.setColor(new Color(hc.getRed(), hc.getGreen(), hc.getBlue(),
+                        Math.round(255 * hoverA)));
                 g2.fillRect(0, 0, getWidth(), getHeight());
             }
             Font plain = theme().getFontSmall();
@@ -384,6 +405,10 @@ public class AstAutoComplete extends AstAbstractComponent {
     protected void selfCheck() {
         // S-12 行高统一：候选行 = 32（原 34）
         assert ITEM_HEIGHT == 32 : "候选行高应为 32, got " + ITEM_HEIGHT;
+        // 评审批 D：行 hover 过渡 = fast 档（150ms），与 Select 行 hover 同节奏
+        assert anim.get("rowHover") != null : "rowHover 动画通道应已注册";
+        assert anim.get("rowHover").getBaseDurationMs() == theme().getAnimFast()
+                : "行 hover 过渡应为 fast 档, got " + anim.get("rowHover").getBaseDurationMs();
         // 参数校验
         boolean threw = false;
         try { new AstAutoComplete(null); } catch (IllegalArgumentException e) { threw = true; }
@@ -392,18 +417,20 @@ public class AstAutoComplete extends AstAbstractComponent {
         try { new AstAutoComplete(new AstInput("x")).addCompletionListener(null); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "null completion listener";
 
-        // ---- 前缀过滤（离线，不依赖浮层） ----
+        // ---- contains 匹配（评审批 D：startsWith → contains，与 AstInput 建议同语义）----
         AstAutoComplete ac = new AstAutoComplete(new AstInput("自动完成"));
         ac.setSuggestions("apple", "apricot", "banana", "Grape");
-        ac.input.setText("AP"); // 前缀忽略大小写
+        ac.input.setText("AP"); // 忽略大小写 contains：apple/apricot/Grape 均含 "ap"
         List<String> f = ac.computeFiltered();
-        assert f.size() == 2 : "'AP' 前缀匹配 2 条, got " + f.size();
-        assert f.contains("apple") && f.contains("apricot") : "'AP' 匹配内容错误: " + f;
+        assert f.size() == 3 : "'AP' contains 匹配 3 条, got " + f.size();
+        assert f.contains("apple") && f.contains("apricot") && f.contains("Grape")
+                : "'AP' 匹配内容错误: " + f;
         ac.input.setText("grap");
         f = ac.computeFiltered();
         assert f.size() == 1 && f.get(0).equals("Grape") : "'grap' → [Grape], got " + f;
-        ac.input.setText("e"); // 非前缀（仅包含）不匹配
-        assert ac.computeFiltered().isEmpty() : "startsWith 而非 contains";
+        ac.input.setText("rap"); // 非前缀、仅子串 → contains 语义命中 Grape
+        f = ac.computeFiltered();
+        assert f.size() == 1 && f.get(0).equals("Grape") : "'rap' contains → [Grape], got " + f;
         ac.input.setText("");
         assert ac.computeFiltered().isEmpty() : "空文本不弹候选";
         ac.input.setText("zzz");
@@ -440,11 +467,11 @@ public class AstAutoComplete extends AstAbstractComponent {
                 frame.setSize(320, 120);
                 frame.setVisible(true);
                 try {
-                    // 文本变化 → 浮层自动弹出（2 条前缀匹配）
+                    // 文本变化 → 浮层自动弹出（评审批 D contains 语义：'a' 命中 3 条）
                     in.setText("a");
                     assert acc.popup != null && acc.popup.getParent() != null : "'a' 应弹出候选浮层";
-                    assert acc.itemsPanel.getComponentCount() == 2
-                            : "浮层 2 条候选, got " + acc.itemsPanel.getComponentCount();
+                    assert acc.itemsPanel.getComponentCount() == 3
+                            : "浮层 3 条候选, got " + acc.itemsPanel.getComponentCount();
                     // 键盘：↓ ↓ ↑ → 选中第 1 条 → Enter 回写
                     long ts = System.currentTimeMillis();
                     acc.editor.dispatchEvent(new KeyEvent(acc.editor, KeyEvent.KEY_PRESSED, ts, 0, KeyEvent.VK_DOWN, KeyEvent.CHAR_UNDEFINED));

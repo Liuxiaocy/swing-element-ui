@@ -44,6 +44,8 @@ public class AstCheckbox extends AstInteractiveComponent {
 
     /** 按钮样式开关：true 时渲染为直角分段按钮（选中=主色填充+白字），false 为默认勾选框 */
     private boolean buttonStyle = false;
+    /** 按钮态尺寸档位（评审批 D：复用 AstButton 三档 {40,32,28}，仅 buttonStyle 生效）。 */
+    private int size = SIZE_DEFAULT;
 
     /**
      * 创建复选框组件。
@@ -83,6 +85,32 @@ public class AstCheckbox extends AstInteractiveComponent {
      * @return 如果处于按钮样式则返回 true
      */
     public boolean isButtonStyle() { return buttonStyle; }
+
+    /** 按钮态尺寸档位：大号（高 40）。 */
+    public static final int SIZE_LARGE = 0,
+        /** 按钮态尺寸档位：默认（高 32）。 */ SIZE_DEFAULT = 1,
+        /** 按钮态尺寸档位：小号（高 28）。 */ SIZE_SMALL = 2;
+
+    /**
+     * 设置按钮态尺寸档位（评审批 D：复用 {@link AstButton} 固定档位表 {40,32,28}）。
+     * 圆形样式（默认外观）不受档位影响。
+     *
+     * @param t 档位：{@link #SIZE_LARGE} / {@link #SIZE_DEFAULT} / {@link #SIZE_SMALL}
+     * @throws IllegalArgumentException 档位非法时抛出
+     */
+    public void setSize(int t) {
+        if (t < SIZE_LARGE || t > SIZE_SMALL) throw new IllegalArgumentException("invalid size tier: " + t);
+        this.size = t;
+        revalidate();
+        repaint();
+    }
+
+    /**
+     * 查询按钮态尺寸档位。
+     *
+     * @return 档位常量
+     */
+    public int getSizeTier() { return size; }
 
     /**
      * 初始化组件，注册填充和对勾动画。
@@ -229,9 +257,10 @@ public class AstCheckbox extends AstInteractiveComponent {
     public Dimension getPreferredSize() {
         FontMetrics fm = getFontMetrics(theme().getFontBase());
         if (buttonStyle) {
-            // 按钮态：height=32，width=文字宽+40（左右各 20 padding，对齐 Element 默认）
+            // 按钮态：高度复用 AstButton 固定档位表 {40,32,28}（评审批 D：与 AstButton 同表单
+            // 同档位等高；默认档 32 与旧实现逐像素一致），width=文字宽+40（左右各 20 padding）
             int w = fm.stringWidth(text) + 40;
-            return new Dimension(w, 32);
+            return new Dimension(w, AstButton.SIZE_HEIGHT[size]);
         }
         int w = 16 + 8 + fm.stringWidth(text) + 8;
         int h = 28;
@@ -271,6 +300,16 @@ public class AstCheckbox extends AstInteractiveComponent {
         FontMetrics fm = bc.getFontMetrics(theme().getFontBase());
         int expW = fm.stringWidth("选项") + 40;
         assert bc.getPreferredSize().height == 32 : "button height, got " + bc.getPreferredSize().height;
+        // 评审批 D：按钮态复用 AstButton 档位 {40,32,28}，默认档 32 逐像素不变
+        bc.setSize(AstCheckbox.SIZE_LARGE);
+        assert bc.getPreferredSize().height == 40 : "button LARGE height 40, got " + bc.getPreferredSize().height;
+        bc.setSize(AstCheckbox.SIZE_SMALL);
+        assert bc.getPreferredSize().height == 28 : "button SMALL height 28, got " + bc.getPreferredSize().height;
+        bc.setSize(AstCheckbox.SIZE_DEFAULT);
+        assert bc.getPreferredSize().height == 32 : "button DEFAULT height 32, got " + bc.getPreferredSize().height;
+        boolean tierThrew = false;
+        try { bc.setSize(9); } catch (IllegalArgumentException e) { tierThrew = true; }
+        assert tierThrew : "非法档位必须抛 IllegalArgumentException";
         assert bc.getPreferredSize().width == expW : "button width, got " + bc.getPreferredSize().width;
 
         // 按钮态未选中：文字仍对浅底 AA（选中白字彩底按惯例豁免）
