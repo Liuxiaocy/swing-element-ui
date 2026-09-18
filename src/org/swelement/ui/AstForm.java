@@ -615,10 +615,12 @@ public class AstForm extends AstContainerComponent {
             // 邻近法则 50% 规则：组间距 ≥ 2 × 组内间距
             assert theme().getSpaceLg() >= 2 * theme().getSpaceSm()
                     : "邻近法则：组间(getSpaceLg())应 ≥ 2×组内(getSpaceSm())";
-            // --- 尺寸档位下发：AstInput 高度随档位（40/34/30；跟随 0032de7 视觉重设计：默认档 32→34、小档 28→30），原生 JTextField 静默跳过 ---
+            // --- 尺寸档位下发：AstInput 高度随档位（40/32/28，S-5 档位统一：Input 默认/小档由
+            //     34/30 收敛为 Select/InputNumber 同款 32/28，类注释「40/32/28」自此与实现一致），
+            //     原生 JTextField 静默跳过 ---
             AstInput tierInput = new AstInput("");
             form.addField("档位", tierInput); // 三个原生 JTextField 字段同时验证"跳过不炸"
-            assert tierInput.getPreferredSize().height == 34 : "default input h=" + tierInput.getPreferredSize().height; // 跟随 0032de7 视觉重设计：默认档 32→34
+            assert tierInput.getPreferredSize().height == 32 : "default input h=" + tierInput.getPreferredSize().height; // S-5 档位统一：默认档 34→32
             form.setSize(SIZE_LARGE);
             assert form.getSizeTier() == SIZE_LARGE : "form tier";
             assert tierInput.getPreferredSize().height == 40 : "large input h=" + tierInput.getPreferredSize().height;
@@ -626,7 +628,7 @@ public class AstForm extends AstContainerComponent {
             form.addField("后加", laterInput);
             assert laterInput.getPreferredSize().height == 40 : "later field inherits tier, h=" + laterInput.getPreferredSize().height;
             form.setSize(SIZE_SMALL);
-            assert tierInput.getPreferredSize().height == 30 : "small input h=" + tierInput.getPreferredSize().height; // 跟随 0032de7 视觉重设计：小档 28→30
+            assert tierInput.getPreferredSize().height == 28 : "small input h=" + tierInput.getPreferredSize().height; // S-5 档位统一：小档 30→28
             boolean tierThrew = false;
             try { form.setSize(9); } catch (IllegalArgumentException e) { tierThrew = true; }
             assert tierThrew : "invalid tier must throw";

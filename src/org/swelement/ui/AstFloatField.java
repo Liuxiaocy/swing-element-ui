@@ -40,7 +40,9 @@ import java.awt.image.BufferedImage;
  *
  * <p>结构照库内模式：{@link AstAbstractComponent} 子类 + 内嵌 {@link JTextField} + 自绘
  * 边框/label 层 + theme() token 取色 + AnimationManager + selfCheck + main。
- * 高 44px（label 浮起后 label 行 + 输入行双行空间），mac 6px 圆角。</p>
+ * 高 44px（label 浮起后 label 行 + 输入行双行空间），mac 6px 圆角。
+ * <p><b>S-5 豁免声明</b>：44px 为浮动标签字段（含 label 行）的<b>独立规格</b>，不纳入
+ * 普通输入家族的 40/32/28 三档高度体系（评审报告明示「default 44 可作为独立规格，需文档明示」）。</p>
  */
 public class AstFloatField extends AstAbstractComponent {
 

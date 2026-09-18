@@ -79,8 +79,9 @@ public class AstButton extends AstInteractiveComponent {
         return theme().getFontSmall();
     }
 
-    /** 各尺寸对应的垂直内边距（像素）。 */
-    private static final int[] SIZE_VPAD = {14, 10, 8};
+    /** 各尺寸对应的固定高度（S-5 档位统一，像素）：40/32/28，与 AstInput/AstSelect/AstInputNumber 同档位等高。
+     *  <p>内容仍按实际高度垂直居中绘制（文字基线 = (h−fm)/2 + ascent），水平内边距不受影响。</p> */
+    private static final int[] SIZE_HEIGHT = {40, 32, 28};
     /** 各尺寸对应的水平内边距（像素）。 */
     private static final int[] SIZE_HPAD = {24, 20, 14};
     /** 各尺寸对应的图标与文字间距（像素）。 */
@@ -857,10 +858,10 @@ public class AstButton extends AstInteractiveComponent {
         int iconW = (!loading && icon != null) ? icon.getIconWidth() : 0;
         int loadW = loading ? 16 + SIZE_ICON_GAP[size] : 0;
         int gap = (iconW > 0 && textW > 0) ? SIZE_ICON_GAP[size] : 0;
-        // mac 密度：高统一 28、水平内边距统一 12（覆盖 tier 档位推导）；非 mac 逐像素零变化
+        // mac 密度：高统一 28、水平内边距统一 12（覆盖 tier 档位高度表）；非 mac 走固定高度表 {40,32,28}
         boolean mac = theme().isMacStyle();
         int w = (mac ? MAC_HPAD : SIZE_HPAD[size]) * 2 + textW + iconW + gap + loadW;
-        int h = mac ? MAC_HEIGHT : SIZE_VPAD[size] * 2 + fm.getHeight();
+        int h = mac ? MAC_HEIGHT : SIZE_HEIGHT[size];
         if (circle) {
             int s = Math.max(w, h);
             return new Dimension(s, s);
@@ -882,6 +883,21 @@ public class AstButton extends AstInteractiveComponent {
         b.setSize(AstButton.SIZE_SMALL);
         assert b.getPreferredSize().height < new AstButton("测试").getPreferredSize().height
                 : "SIZE_SMALL should be shorter than SIZE_DEFAULT";
+
+        // ---- S-5 高度档位统一：固定高度表 {40,32,28}（不再随字体度量浮动），
+        //      文字更长的按钮同档位高度不变 ----
+        int[] expHeights = {40, 32, 28};
+        for (int t = 0; t < 3; t++) {
+            AstButton hb = new AstButton("确");
+            hb.setSize(t);
+            AstButton hbLong = new AstButton("确认提交很长文字按钮");
+            hbLong.setSize(t);
+            assert hb.getPreferredSize().height == expHeights[t]
+                    : "S-5 AstButton 档位 " + t + " 固定高应为 " + expHeights[t]
+                      + ", got " + hb.getPreferredSize().height;
+            assert hbLong.getPreferredSize().height == expHeights[t]
+                    : "S-5 同档位高度不随文字长度变化, got " + hbLong.getPreferredSize().height;
+        }
 
         AstButton rc = new AstButton("圆");
         rc.setCircle(true);

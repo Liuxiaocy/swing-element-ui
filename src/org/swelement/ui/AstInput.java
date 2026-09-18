@@ -75,7 +75,8 @@ import java.util.List;
 public class AstInput extends AstAbstractComponent implements FormValueProvider, FormInvalidMarker {
     /** 大号尺寸档位常量。 */
     public static final int SIZE_LARGE = 0, /** 默认尺寸档位常量。 */ SIZE_DEFAULT = 1, /** 小号尺寸档位常量。 */ SIZE_SMALL = 2;
-    private static final int[] TIER_HEIGHT = {40, 34, 30};
+    /** 三档控件高度（S-5 档位统一）：40/32/28，与 AstSelect/AstInputNumber/AstButton 同档位等高。 */
+    private static final int[] TIER_HEIGHT = {40, 32, 28};
     private Font tierFont(int t) {
         return t == SIZE_LARGE ? theme().getFontBase() : theme().getFontSmall();
     }
@@ -779,16 +780,41 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     @Override
     protected void selfCheck() {
         AstInput df = new AstInput("默认");
-        assert df.getPreferredSize().height == 34 : "DEFAULT height 34, got " + df.getPreferredSize().height;
+        assert df.getPreferredSize().height == 32 : "DEFAULT height 32, got " + df.getPreferredSize().height;
         AstInput lg = new AstInput("大");
         lg.setSize(AstInput.SIZE_LARGE);
         assert lg.getPreferredSize().height == 40 : "LARGE height 40, got " + lg.getPreferredSize().height;
         AstInput sm = new AstInput("小");
         sm.setSize(AstInput.SIZE_SMALL);
-        assert sm.getPreferredSize().height == 30 : "SMALL height 30, got " + sm.getPreferredSize().height;
+        assert sm.getPreferredSize().height == 28 : "SMALL height 28, got " + sm.getPreferredSize().height;
         boolean threw = false;
         try { sm.setSize(9); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "invalid tier must throw";
+
+        // ---- S-5 高度档位统一 40/32/28：AstInput / AstButton / AstSelect 同档位等高，
+        //      并排（GridLayout 同一行）时上下边缘对齐（基线对齐的布局前提）。 ----
+        for (int t = 0; t < 3; t++) {
+            AstInput in = new AstInput("对齐");
+            in.setSize(t);
+            AstButton bt = new AstButton("对齐");
+            bt.setSize(t);
+            AstSelect se = new AstSelect(new String[0]);
+            se.setSize(t);
+            int hIn = in.getPreferredSize().height;
+            int hBt = bt.getPreferredSize().height;
+            int hSe = se.getPreferredSize().height;
+            assert hIn == hBt && hIn == hSe
+                    : "S-5 同档位(" + t + ")应等高: Input=" + hIn + " Button=" + hBt + " Select=" + hSe;
+            // 并排（FlowLayout 按各自首选高在行内垂直居中）时 y 相等 ⇔ 首选高等 ⇒ 上下边缘对齐
+            JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+            row.add(in); row.add(bt); row.add(se);
+            int rowH = Math.max(hIn, Math.max(hBt, hSe));
+            row.setSize(row.getPreferredSize().width, rowH);
+            row.doLayout();
+            assert in.getY() == bt.getY() && bt.getY() == se.getY()
+                    : "S-5 并排（FlowLayout 垂直居中）应顶/底边缘对齐: y(in)=" + in.getY()
+                      + " y(btn)=" + bt.getY() + " y(sel)=" + se.getY();
+        }
 
         // 密码模式：默认掩码，眼睛切换明文/掩码
         AstInput pw = new AstInput("请输入密码", AstInput.PASSWORD);
