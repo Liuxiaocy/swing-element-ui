@@ -722,8 +722,15 @@ public class AstMenu extends AstInteractiveComponent {
                 }
             }
             if (active >= 0) {
-                g2.setColor(activeInk()); // 指示条为非文字元素（≥3.0），被文字级派生墨覆盖
-                g2.fillRect(0, Math.round(anim.getProgress("indY")), 2, Math.round(anim.getProgress("indH")));
+                // S-3 焦点可见性：聚焦时指示条变为焦点墨并加宽到 4px（键盘焦点标记）
+                boolean menuFocused = isFocusedFlag();
+                g2.setColor(menuFocused ? focusInk() : activeInk()); // 指示条为非文字元素（≥3.0）
+                g2.fillRect(0, Math.round(anim.getProgress("indY")), menuFocused ? 4 : 2,
+                        Math.round(anim.getProgress("indH")));
+            } else if (isFocusedFlag()) {
+                // S-3：聚焦但无激活行（键盘进入）——首行绘制 4px 焦点左指示条
+                g2.setColor(focusInk());
+                g2.fillRect(0, HEADER_H, 4, ROW_H);
             }
         } else {
             int x = 0;
@@ -743,8 +750,15 @@ public class AstMenu extends AstInteractiveComponent {
                 x += w;
             }
             if (active >= 0) {
-                g2.setColor(activeInk()); // 指示条为非文字元素（≥3.0），被文字级派生墨覆盖
-                g2.fillRect(Math.round(anim.getProgress("indX")), HEADER_H - 2, Math.round(anim.getProgress("indW")), 2);
+                // S-3 焦点可见性：聚焦时指示条变为焦点墨并加厚到 4px（键盘焦点标记）
+                boolean menuFocused = isFocusedFlag();
+                g2.setColor(menuFocused ? focusInk() : activeInk()); // 指示条为非文字元素（≥3.0）
+                g2.fillRect(Math.round(anim.getProgress("indX")), HEADER_H - (menuFocused ? 4 : 2),
+                        Math.round(anim.getProgress("indW")), menuFocused ? 4 : 2);
+            } else if (isFocusedFlag() && !entries.isEmpty()) {
+                // S-3：聚焦但无激活行（键盘进入）——首行下方绘制 4px 焦点条
+                g2.setColor(focusInk());
+                g2.fillRect(0, HEADER_H - 4, entryExtent(entries.get(0)), 4);
             }
         }
         g2.dispose();
@@ -796,6 +810,13 @@ public class AstMenu extends AstInteractiveComponent {
      * 指示条（非文字 3.0 下限）在 light/dark 也只有 2.78:1。</p>
      */
     Color activeInk() { return ElementTheme.ensureContrast(theme().getPrimary(), activeFill(), 4.5f); }
+
+    /**
+     * 焦点指示墨（S-3 焦点可见性）：primary 派生到对行底 fillBlank ≥3.0:1（WCAG 1.4.11
+     * 非文字对比度）。聚焦菜单的指示条（加宽到 4px）用本墨区分于非聚焦的 activeInk 激活条；
+     * 聚焦但无激活行时在首行绘制 4px 焦点条（键盘进入即可见）。
+     */
+    Color focusInk() { return ElementTheme.ensureContrast(theme().getPrimary(), rowFill(), 3.0f); }
 
     /**
      * caret（展开箭头）墨（S-1 token 化）：textSecondary。
@@ -1123,7 +1144,49 @@ public class AstMenu extends AstInteractiveComponent {
         if (menuDarkErr[0] != null) throw new RuntimeException(menuDarkErr[0]);
         assert savedMenuDarkTheme.equals(theme().getName()) : "Menu dark 分支后主题现场应恢复";
 
+        // ===== S-3 焦点可见性：合成 focus 事件 → 菜单出现 primary 系焦点标记（无框件级：指示条）=====
+        {
+            AstMenu fm = new AstMenu(); // 横排默认菜单，active=-1
+            fm.addMenuItem("聚焦项", null);
+            fm.addMenuItem("次项", null);
+            fm.setSize(fm.getPreferredSize());
+            fm.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 0f);
+            java.awt.image.BufferedImage m0 = paintToImageMn(fm);
+            fm.dispatchEvent(new java.awt.event.FocusEvent(fm, java.awt.event.FocusEvent.FOCUS_GAINED));
+            assert fm.isFocusedFlag() : "FOCUS_GAINED 事件后基类应进入聚焦态";
+            fm.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 1f);
+            java.awt.image.BufferedImage m1 = paintToImageMn(fm);
+            // 首行下方 4px 焦点条（y∈[36,40)）采样 (10, 38)：聚焦前为行底，聚焦后为焦点墨
+            Color mp = new Color(m1.getRGB(10, 38));
+            Color mInk = fm.focusInk();
+            int md = Math.abs(mp.getRed() - mInk.getRed()) + Math.abs(mp.getGreen() - mInk.getGreen())
+                    + Math.abs(mp.getBlue() - mInk.getBlue());
+            assert md <= 60 : "聚焦后首行下方应有焦点条, px=" + mp + " ink=" + mInk;
+            assert m0.getRGB(10, 38) != m1.getRGB(10, 38) : "聚焦前后焦点条像素必须变化";
+            // 全主题：焦点墨对行底 ≥3.0（非文本）
+            String savedMenuFocusTheme = theme().getName();
+            try {
+                for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                    org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                    assertContrast(focusInk(), rowFill(), tn + " menu 焦点指示条", 3.0f);
+                }
+            } finally {
+                org.swelement.core.theme.ThemeManager.setCurrent(savedMenuFocusTheme);
+            }
+            fm.anim.stopAll();
+            assert savedMenuFocusTheme.equals(theme().getName()) : "menu 焦点矩阵后主题现场应恢复";
+        }
+
         System.out.println("AstMenu self-check OK");
+    }
+
+    /** 离屏绘制组件（自检辅助：含子组件，ARGB 画布）。 */
+    private static java.awt.image.BufferedImage paintToImageMn(javax.swing.JComponent c) {
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
+                Math.max(1, c.getWidth()), Math.max(1, c.getHeight()), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        try { c.paint(g); } finally { g.dispose(); }
+        return img;
     }
 
     /** 统计与目标色接近（通道容差内）且不透明像素数（自检辅助，同 AstTree）。 */

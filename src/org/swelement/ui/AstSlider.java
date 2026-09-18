@@ -236,7 +236,24 @@ public class AstSlider extends AstInteractiveComponent {
         g2.setColor(trackColor);
         g2.setStroke(new BasicStroke(2f));
         g2.drawOval(Math.round(cx - r), Math.round(cy - r), Math.round(2 * r), Math.round(2 * r));
+        // S-3 焦点可见性：聚焦时轨道外沿 1px primary 派生描边（≥3.0 非文本）
+        float focus = focusProgress();
+        if (isEnabled() && focus > 0.01f) {
+            g2.setColor(focusInk());
+            g2.setStroke(new BasicStroke(1f));
+            g2.draw(new RoundRectangle2D.Float(left - 2f, trackY - 2f,
+                    (right - left) + 4f, trackH + 4f, trackH + 4f, trackH + 4f));
+        }
         g2.dispose();
+    }
+
+    /**
+     * 焦点描边 ink（S-3 焦点可见性）：primary 派生到对 fillBlank ≥3.0:1（WCAG 1.4.11
+     * 非文字对比度）。聚焦时轨道外沿描边为本墨。
+     */
+    private Color focusInk() {
+        return org.swelement.core.ElementTheme.ensureContrast(
+                theme().getPrimary(), theme().getFillBlank(), 3.0f);
     }
 
     /**
@@ -342,6 +359,35 @@ public class AstSlider extends AstInteractiveComponent {
 
         assertKeyboardAccessible(this, "AstSlider");
 
+        // ===== S-3 焦点可见性：合成 focus 事件 → 轨道外沿出现 primary 系焦点描边 =====
+        AstSlider fs = new AstSlider(0, 100, 50);
+        fs.setSize(240, 32);
+        fs.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 0f);
+        java.awt.image.BufferedImage sl0 = paintToImageSl(fs);
+        fs.dispatchEvent(new java.awt.event.FocusEvent(fs, java.awt.event.FocusEvent.FOCUS_GAINED));
+        assert fs.isFocusedFlag() : "FOCUS_GAINED 事件后基类应进入聚焦态";
+        fs.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 1f);
+        java.awt.image.BufferedImage sl1 = paintToImageSl(fs);
+        // 焦点描边矩形顶边 (120, 11)：未聚焦时为透明底
+        Color slp = new Color(sl1.getRGB(120, 11));
+        Color slInk = fs.focusInk();
+        int sld = Math.abs(slp.getRed() - slInk.getRed()) + Math.abs(slp.getGreen() - slInk.getGreen())
+                + Math.abs(slp.getBlue() - slInk.getBlue());
+        assert slp.getAlpha() > 100 && sld <= 90 : "聚焦后轨道外沿应有焦点描边, px=" + slp + " ink=" + slInk;
+        assert sl0.getRGB(120, 11) != sl1.getRGB(120, 11) : "聚焦前后轨道外沿像素必须变化";
+        // 全主题：焦点墨对 fillBlank ≥3.0（非文本）
+        String savedSlFocusTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(focusInk(), theme().getFillBlank(), tn + " slider 焦点描边", 3.0f);
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedSlFocusTheme);
+        }
+        fs.anim.stopAll();
+        assert savedSlFocusTheme.equals(theme().getName()) : "slider 焦点矩阵后主题现场应恢复";
+
         // 11. hover 回归（2026-09-13）：组件内重复的 mouseEntered/Exited 已删除，
         //     进入/离开必须由基类 installInteractionListeners() 继续驱动 HOVER 通道。
         //     断言确定性：临时关闭全局动画 → 直接落终值，无需等时钟（同 HoverFadeBehavior 自检）。
@@ -397,5 +443,14 @@ public class AstSlider extends AstInteractiveComponent {
      */
     public static void main(String[] args) {
         new AstSlider(0, 100, 50).selfCheck();
+    }
+
+    /** 离屏绘制组件（自检辅助：含子组件，ARGB 画布）。 */
+    private static java.awt.image.BufferedImage paintToImageSl(javax.swing.JComponent c) {
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
+                Math.max(1, c.getWidth()), Math.max(1, c.getHeight()), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        try { c.paint(g); } finally { g.dispose(); }
+        return img;
     }
 }

@@ -183,10 +183,12 @@ public class AstRadio extends AstInteractiveComponent {
         float dot = anim.getProgress("dot");
         float border = anim.getProgress("border");
         float hover = hoverProgress();
+        // S-3 焦点可见性：聚焦时外圈描边进入选中同款 primary 派生墨（checkInk 已 ≥3.0 非文本）
+        float focus = focusProgress();
         int cy = getHeight() / 2;
         int r = 8;
         int cx = r + 2;
-        Color borderColor = lerp(theme().getBorderBase(), checkInk(), Math.max(border, hover));
+        Color borderColor = lerp(theme().getBorderBase(), checkInk(), Math.max(border, Math.max(hover, focus)));
         g2.setColor(theme().getFillBlank());
         g2.fillOval(cx - r, cy - r, r * 2, r * 2);
         g2.setColor(borderColor);
@@ -227,6 +229,9 @@ public class AstRadio extends AstInteractiveComponent {
             bg = lerp(fillBlank, primary, fill);
             fg = lerp(theme().getTextRegular(), Color.WHITE, fill);
             border = lerp(borderBase, primary, Math.max(fill, hover));
+            // S-3 聚焦边框：lerp 到 primary 派生墨（≥3.0 非文本）
+            float focus = focusProgress();
+            if (focus > 0.01f) border = lerp(border, checkInk(), focus);
         }
 
         g2.setColor(bg);
@@ -341,11 +346,37 @@ public class AstRadio extends AstInteractiveComponent {
         }
         assert savedRadioTheme.equals(theme().getName()) : "AstRadio 自检应恢复原主题现场";
 
+        // ===== S-3 焦点可见性：合成 focus 事件 → 圆形外圈出现 primary 系焦点描边 =====
+        AstRadio fr = new AstRadio("聚焦");
+        fr.setSize(fr.getPreferredSize());
+        fr.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 0f);
+        java.awt.image.BufferedImage r0 = paintToImage(fr);
+        fr.dispatchEvent(new java.awt.event.FocusEvent(fr, java.awt.event.FocusEvent.FOCUS_GAINED));
+        assert fr.isFocusedFlag() : "FOCUS_GAINED 事件后基类应进入聚焦态";
+        fr.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 1f);
+        java.awt.image.BufferedImage r1 = paintToImage(fr);
+        // 圆形外圈顶部 (10, 8)：聚焦后应为 checkInk 系像素（1px 描边走 AA，邻域容差判定）
+        assert !r0.getRGB(10, 8).equals(r1.getRGB(10, 8)) : "聚焦后单选外圈像素必须变化";
+        Color rp = new Color(r1.getRGB(10, 8));
+        int rd = Math.abs(rp.getRed() - checkInk().getRed()) + Math.abs(rp.getGreen() - checkInk().getGreen())
+                + Math.abs(rp.getBlue() - checkInk().getBlue());
+        assert rd <= 90 : "聚焦外圈应为 checkInk 系, px=" + rp + " ink=" + checkInk();
+        fr.anim.stopAll();
+
         System.out.println("AstRadio self-check OK");
     }
 
+    /** 离屏绘制组件（自检辅助：含子组件，ARGB 画布）。 */
+    private static java.awt.image.BufferedImage paintToImage(javax.swing.JComponent c) {
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
+                Math.max(1, c.getWidth()), Math.max(1, c.getHeight()), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        try { c.paint(g); } finally { g.dispose(); }
+        return img;
+    }
+
     /**
-     * 自检入口。
+     * 程序入口，执行自检。
      *
      * @param args 命令行参数（未使用）
      */

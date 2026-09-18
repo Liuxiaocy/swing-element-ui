@@ -207,14 +207,25 @@ public class AstTriStateCheckBox extends AstInteractiveComponent {
             }
         }
 
-        // 描边：跟随底色（未选时 borderBase，选中/半选时随填充色保持锐利）
+        // 描边：跟随底色（未选时 borderBase，选中/半选时随填充色保持锐利）；聚焦时 lerp 到焦点墨
+        float focus = focusProgress(); // S-3 焦点可见性
         Color border = enabled
                 ? lerp(theme().getBorderBase(), checkedFill(), fill)
                 : theme().getBorderBase();
+        if (enabled && focus > 0.01f) border = lerp(border, focusInk(), focus);
         g2.setColor(border);
         g2.setStroke(new BasicStroke(1f));
         g2.draw(box);
         g2.dispose();
+    }
+
+    /**
+     * 焦点描边 ink（S-3 焦点可见性）：primary 派生到对 fillBlank ≥3.0:1（WCAG 1.4.11
+     * 非文字对比度）。聚焦时外框 lerp 到本墨。
+     */
+    private Color focusInk() {
+        return org.swelement.core.ElementTheme.ensureContrast(
+                theme().getPrimary(), theme().getFillBlank(), 3.0f);
     }
 
     /** 画对勾（短臂折线，16px 盒内居中）。 */
@@ -351,6 +362,33 @@ public class AstTriStateCheckBox extends AstInteractiveComponent {
 
         // ---- 键盘可达（非切换模式：校验绑定；doClick 动作路径已由组①验证）----
         assertKeyboardAccessible(cb, "AstTriStateCheckBox");
+
+        // ===== S-3 焦点可见性：合成 focus 事件 → 外框出现 primary 系焦点描边 =====
+        AstTriStateCheckBox fc = new AstTriStateCheckBox();
+        fc.setState(State.UNSELECTED);
+        fc.setSize(fc.getPreferredSize());
+        fc.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 0f);
+        BufferedImage t0 = new BufferedImage(fc.getWidth(), fc.getHeight(), BufferedImage.TYPE_INT_ARGB);
+        paintOffscreen(fc, t0);
+        fc.dispatchEvent(new java.awt.event.FocusEvent(fc, java.awt.event.FocusEvent.FOCUS_GAINED));
+        assert fc.isFocusedFlag() : "FOCUS_GAINED 事件后基类应进入聚焦态";
+        fc.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 1f);
+        BufferedImage t1 = new BufferedImage(fc.getWidth(), fc.getHeight(), BufferedImage.TYPE_INT_ARGB);
+        paintOffscreen(fc, t1);
+        assert countNear(t1, focusInk(), 60) > 0 : "聚焦后外框应出现焦点墨系描边, ink=" + focusInk();
+        assert t0.getRGB(10, 2) != t1.getRGB(10, 2) : "聚焦前后外框顶部像素必须变化";
+        // 全主题：焦点墨对 fillBlank ≥3.0（非文本）
+        String savedTcFocusTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(focusInk(), theme().getFillBlank(), tn + " tristate 焦点描边", 3.0f);
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedTcFocusTheme);
+        }
+        fc.anim.stopAll();
+        assert savedTcFocusTheme.equals(theme().getName()) : "tristate 焦点矩阵后主题现场应恢复";
 
         System.out.println("AstTriStateCheckBox self-check OK");
     }

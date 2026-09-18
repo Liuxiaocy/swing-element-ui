@@ -110,6 +110,15 @@ public class AstCheckbox extends AstInteractiveComponent {
     }
 
     /**
+     * 焦点描边 ink（S-3 焦点可见性）：primary 派生到对 fillBlank ≥3.0:1（WCAG 1.4.11
+     * 非文字对比度）。聚焦时勾选框外框/按钮态边框 lerp 到本墨（推广 AstInput 焦点范式）。
+     */
+    private Color focusInk() {
+        return org.swelement.core.ElementTheme.ensureContrast(
+                theme().getPrimary(), theme().getFillBlank(), 3.0f);
+    }
+
+    /**
      * 绘制复选框组件。
      *
      * <p>根据当前样式（默认或按钮样式）选择相应的绘制方法。</p>
@@ -125,9 +134,11 @@ public class AstCheckbox extends AstInteractiveComponent {
         float fill = anim.getProgress("fill");
         float check = anim.getProgress("check");
         float hover = hoverProgress();
+        float focus = focusProgress(); // S-3：聚焦进度（基类 FOCUS 通道）
         Color border = isEnabled()
             ? lerp(theme().getBorderBase(), theme().getPrimary(), Math.max(fill, hover))
             : new Color(0xC0C4CC);
+        if (isEnabled() && focus > 0.01f) border = lerp(border, focusInk(), focus); // S-3 聚焦外框
         Color bg = lerp(theme().getFillBlank(), theme().getPrimary(), fill);
         if (!isEnabled()) bg = lerp(theme().getFillBlank(), new Color(0xC0C4CC), fill);
 
@@ -183,6 +194,9 @@ public class AstCheckbox extends AstInteractiveComponent {
             bg = lerp(fillBlank, primary, fill);
             fg = lerp(theme().getTextRegular(), Color.WHITE, fill);
             border = lerp(borderBase, primary, Math.max(fill, hover));
+            // S-3 聚焦边框：lerp 到 primary 派生墨（≥3.0 非文本）
+            float focus = focusProgress();
+            if (focus > 0.01f) border = lerp(border, focusInk(), focus);
         }
 
         g2.setColor(bg);
@@ -288,6 +302,35 @@ public class AstCheckbox extends AstInteractiveComponent {
         bc.anim.stopAll();
         c.anim.stopAll();
 
+        // ===== S-3 焦点可见性：合成 focus 事件 → 勾选框外框出现 primary 系焦点描边 =====
+        AstCheckbox fc = new AstCheckbox("聚焦");
+        fc.setSize(fc.getPreferredSize());
+        fc.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 0f);
+        java.awt.image.BufferedImage f0 = paintToImage(fc);
+        fc.dispatchEvent(new java.awt.event.FocusEvent(fc, java.awt.event.FocusEvent.FOCUS_GAINED));
+        assert fc.isFocusedFlag() : "FOCUS_GAINED 事件后基类应进入聚焦态";
+        fc.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 1f); // 确定性：跳过 200ms 动画
+        java.awt.image.BufferedImage f1 = paintToImage(fc);
+        Color fInk = focusInk();
+        // 勾选框上边框 (8,6) 处：聚焦后应为焦点墨系像素（1px 描边走 AA，邻域带判定）
+        assert !f0.getRGB(8, 6).equals(f1.getRGB(8, 6)) : "聚焦后勾选框外框像素必须变化";
+        Color fp = new Color(f1.getRGB(8, 6));
+        int fd = Math.abs(fp.getRed() - fInk.getRed()) + Math.abs(fp.getGreen() - fInk.getGreen())
+                + Math.abs(fp.getBlue() - fInk.getBlue());
+        assert fd <= 90 : "聚焦外框应为焦点墨系, px=" + fp + " ink=" + fInk;
+        // 全主题：焦点墨对 fillBlank ≥3.0（非文本）
+        String savedCbFocusTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(focusInk(), theme().getFillBlank(), tn + " checkbox 焦点描边", 3.0f);
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedCbFocusTheme);
+        }
+        fc.anim.stopAll();
+        assert savedCbFocusTheme.equals(theme().getName()) : "checkbox 焦点矩阵后主题现场应恢复";
+
         assertKeyboardAccessible(this, "AstCheckbox");
         anim.stopAll();
         System.out.println("AstCheckbox self-check OK");
@@ -300,5 +343,14 @@ public class AstCheckbox extends AstInteractiveComponent {
      */
     public static void main(String[] args) {
         new AstCheckbox("test").selfCheck();
+    }
+
+    /** 离屏绘制组件（自检辅助：含子组件，ARGB 画布）。 */
+    private static java.awt.image.BufferedImage paintToImage(javax.swing.JComponent c) {
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
+                Math.max(1, c.getWidth()), Math.max(1, c.getHeight()), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        try { c.paint(g); } finally { g.dispose(); }
+        return img;
     }
 }

@@ -239,7 +239,23 @@ public class AstSwitch extends AstInteractiveComponent {
         int x = Math.round(2 + slide * (w - knob - 3));
         g2.setColor(Color.WHITE);
         g2.fillOval(x, 2, knob, knob);
+        // S-3 焦点可见性：聚焦时轨道 1.5px primary 派生描边（≥3.0 非文本；推广 AstInput 焦点范式）
+        float focus = focusProgress();
+        if (focus > 0.01f) {
+            g2.setColor(focusInk());
+            g2.setStroke(new BasicStroke(1.5f));
+            g2.draw(new RoundRectangle2D.Float(0.75f, 0.75f, w - 1.5f, h - 1.5f, h - 1.5f, h - 1.5f));
+        }
         g2.dispose();
+    }
+
+    /**
+     * 焦点描边 ink（S-3 焦点可见性）：primary 派生到对 fillBlank ≥3.0:1（WCAG 1.4.11
+     * 非文字对比度）。聚焦时轨道外沿描边为本墨。
+     */
+    private Color focusInk() {
+        return org.swelement.core.ElementTheme.ensureContrast(
+                theme().getPrimary(), theme().getFillBlank(), 3.0f);
     }
 
     /**
@@ -286,8 +302,7 @@ public class AstSwitch extends AstInteractiveComponent {
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedSwitchTheme);
         }
-        assert savedSwitchTheme.equals(theme().getName()) : "Switch 轨道回归后主题现场应恢复";
-        // 3) dark 离屏渲染：关态（slide=0）轨道右端像素 == trackOff() 派生值（避开左侧滑块）
+        assert savedSwitchTheme.equals(theme().getName()) : "Switch 轨道回归后主题现场应恢复";        // 3) dark 离屏渲染：关态（slide=0）轨道右端像素 == trackOff() 派生值（避开左侧滑块）
         final Throwable[] swErr = {null};
         try {
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
@@ -441,6 +456,35 @@ public class AstSwitch extends AstInteractiveComponent {
         }
 
         assertKeyboardAccessible(this, "AstSwitch");
+
+        // ===== S-3 焦点可见性：合成 focus 事件 → 轨道外沿出现 primary 系焦点描边 =====
+        AstSwitch fs = new AstSwitch();
+        fs.setSize(fs.getPreferredSize());
+        fs.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 0f);
+        java.awt.image.BufferedImage s0 = paintToImageSw(fs);
+        fs.dispatchEvent(new java.awt.event.FocusEvent(fs, java.awt.event.FocusEvent.FOCUS_GAINED));
+        assert fs.isFocusedFlag() : "FOCUS_GAINED 事件后基类应进入聚焦态";
+        fs.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 1f);
+        java.awt.image.BufferedImage s1 = paintToImageSw(fs);
+        assert !s0.getRGB(0, 11).equals(s1.getRGB(0, 11)) : "聚焦后轨道左沿像素必须变化";
+        Color sp = new Color(s1.getRGB(0, 11));
+        Color sInk = fs.focusInk();
+        int sd = Math.abs(sp.getRed() - sInk.getRed()) + Math.abs(sp.getGreen() - sInk.getGreen())
+                + Math.abs(sp.getBlue() - sInk.getBlue());
+        assert sd <= 90 : "聚焦轨道描边应为焦点墨系, px=" + sp + " ink=" + sInk;
+        // 全主题：焦点墨对 fillBlank ≥3.0（非文本）
+        String savedSwFocusTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(focusInk(), theme().getFillBlank(), tn + " switch 焦点描边", 3.0f);
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedSwFocusTheme);
+        }
+        fs.anim.stopAll();
+        assert savedSwFocusTheme.equals(theme().getName()) : "switch 焦点矩阵后主题现场应恢复";
+
         System.out.println("AstSwitch self-check OK");
     }
 
@@ -451,5 +495,14 @@ public class AstSwitch extends AstInteractiveComponent {
      */
     public static void main(String[] args) {
         new AstSwitch().selfCheck();
+    }
+
+    /** 离屏绘制组件（自检辅助：含子组件，ARGB 画布）。 */
+    private static java.awt.image.BufferedImage paintToImageSw(javax.swing.JComponent c) {
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
+                Math.max(1, c.getWidth()), Math.max(1, c.getHeight()), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        try { c.paint(g); } finally { g.dispose(); }
+        return img;
     }
 }
