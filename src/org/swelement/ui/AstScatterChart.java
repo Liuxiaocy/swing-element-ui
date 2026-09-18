@@ -476,6 +476,23 @@ public class AstScatterChart extends AstChart {
             assert infChart.locateHoverForTest(infPlot.x + infPlot.width / 2,
                     infPlot.y + infPlot.height / 2) == null : "非有限值点不应命中";
 
+            // ⑥c 2000 点性能探针（V3 spec §9：完成 + 上限断言 + 耗时打印供观测）
+            XYChartData big = new XYChartData();
+            double[] bx = new double[2000], by = new double[2000];
+            for (int i = 0; i < 2000; i++) {
+                bx[i] = i;
+                by[i] = (i * 37) % 100;
+            }
+            big.addXYSeries(new XYSeries("BIG", toPoints(bx, by)));
+            AstScatterChart bigChart = new AstScatterChart(big);
+            bigChart.setSize(480, 320);
+            long t0 = System.nanoTime();
+            BufferedImage bigImg = render(bigChart);
+            long costMs = (System.nanoTime() - t0) / 1_000_000L;
+            System.out.println("  scatter 2000-point render: " + costMs + " ms");
+            assert costMs < 500 : "2000 点渲染应 < 500ms, got " + costMs + "ms";
+            assert bigImg.getWidth() == 480 : "渲染完成";
+
             // ⑦ 轴刻度/轴名文字对比度（当前主题；基类 ⑦ 已测四主题矩阵）
             assertContrast(axisTextColor(theme()), theme().getFillBlank(),
                     "scatter 轴刻度/轴名文字", 4.5f);
@@ -490,6 +507,13 @@ public class AstScatterChart extends AstChart {
         d.addXYSeries(new XYSeries("A", new double[]{10, 20}, new double[]{25, 40}, new double[]{40, 15}));
         d.addXYSeries(new XYSeries("B", new double[]{15, 30, 5}, new double[]{35, 10, 2}));
         return d;
+    }
+
+    /** 自检辅助：交织 x/y 数组为点集（每行 {x,y}，适配 XYSeries 的 double[]... 变参）。 */
+    private static double[][] toPoints(double[] xs, double[] ys) {
+        double[][] pts = new double[xs.length][];
+        for (int i = 0; i < xs.length; i++) pts[i] = new double[]{xs[i], ys[i]};
+        return pts;
     }
 
     private Color colorOf(AstScatterChart sc, int seriesIdx) {

@@ -17,6 +17,7 @@ import java.util.List;
  * 同心多边形网格 + 轴线 + 维度标签 + 系列多边形（alpha 0.15 填充 + 2px 描边）；
  * 入场半径生长（enter）、数据过渡（tween）、图例显隐、hover 维度 tooltip 全走基类通道。
  * 每维值域默认取可见系列该维最大值向上 nice，setMax 可全局锁定。
+ * 负值按 0 绘制与提示（与饼图 clamp-0 同策略）。
  */
 public class AstRadarChart extends AstChart {
 
@@ -175,6 +176,7 @@ public class AstRadarChart extends AstChart {
         for (int si = 0; si < ps.size(); si++) {
             double v = cat < ps.get(si).length ? ps.get(si)[cat] : Double.NaN;
             if (Double.isNaN(v) || Double.isInfinite(v)) continue; // 非有限值不入 tooltip（BigDecimal 拒 ∞/NaN）
+            if (v < 0) v = 0d; // 负值按 0（与绘制钳圆心一致；V3 spec §9 清账）
             rows.add(new TipRow(effectiveColor(series.get(si)), series.get(si).getName(),
                     LinearScale.formatTick(v, 0.001d)));
         }
@@ -186,6 +188,8 @@ public class AstRadarChart extends AstChart {
     // 自检辅助（转调）
     int radarRadiusForTest(Rectangle plot, FontMetrics capFm) { return radarRadius(plot, capFm); }
     Color axisTextColorForTest() { return axisTextColor(theme()); }
+    /** 自检专用：转调 locateHover。 */
+    HoverInfo locateHoverForTest(int px, int py) { return locateHover(px, py); }
 
     /** 私有副本（基类 withAlpha 为 private）。 */
     private Color withAlpha(Color c, float a) {
@@ -314,6 +318,47 @@ public class AstRadarChart extends AstChart {
             assert infChart.locateHover(ip.x + ip.width / 2 + ir / 2, ip.y + ip.height / 2) == null
                     : "hover 到仅含非有限值的维度应安全返回 null 而非抛异常";
 
+            // ⑥c 负值 tooltip 一致化：负值维度 tooltip 值应为 0（与绘制钳圆心一致；V3 spec §9 清账）
+            ChartData dneg = new ChartData(java.util.Arrays.asList("甲", "乙", "丙"));
+            dneg.addSeries(new Series("N", 100d, -50d, 60d));
+            AstRadarChart rneg = new AstRadarChart(dneg);
+            rneg.setSize(480, 400);
+            render(rneg);
+            Rectangle pl = rneg.lastPlotRect();
+            int cx0 = pl.x + pl.width / 2, cy0 = pl.y + pl.height / 2;
+            // 3 维轴角 0°/120°/240°：探针取正右 90° 方向（cx+40, cy），最近轴必为维度 1（乙，负值），
+            // 且 40 < R+标签带 → 几何确定性命中，不做 if 跳过（跳过=无判别力）
+            HoverInfo hit = rneg.locateHoverForTest(cx0 + 40, cy0);
+            assert hit != null : "负值探针应命中雷达命中区";
+            assert hit.category == 1 : "正右探针应命中维度 1（乙）, got " + hit.category;
+            assert hit.tipRows.get(0).value.equals("0")
+                    : "负值维度 tooltip 应显示 0, got " + hit.tipRows.get(0).value;
+
+            // ⑥d 8/12 维渲染（V3 spec §9 多维目检的无头部分；人工目检走 Demo 12 维面板）
+            for (int dims : new int[]{8, 12}) {
+                java.util.List<String> cats = new java.util.ArrayList<String>();
+                double[] vals = new double[dims];
+                for (int i = 0; i < dims; i++) {
+                    cats.add("维度" + (i + 1));
+                    vals[i] = 20d + i * 5d;
+                }
+                ChartData many = new ChartData(cats);
+                many.addSeries(new Series("M", vals));
+                AstRadarChart rm = new AstRadarChart(many);
+                rm.setSize(480, 480);
+                BufferedImage im = render(rm);
+                // 第一维顶点在 12 点钟方向 frac·R 处（frac = 值/上界，与 paint 同式）；
+                // 用顶点实际行而非最外环（最外环处轴线恒有墨，区分度不足）
+                Rectangle pr = rm.lastPlotRect();
+                int pcx = pr.x + pr.width / 2, pcy = pr.y + pr.height / 2;
+                int prr = rm.radarRadiusForTest(pr, capFm);
+                int pvy = pcy - (int) Math.round(prr * vals[0] / rm.axisMaxForTest(0));
+                assert hasInkNear(im, pcx, pvy) : dims + " 维第一维顶点应有像素";
+                // hasInkNear 处轴线恒有墨、区分度不足 → 再验顶点像素为系列描边色（frac=1 时描边最后绘制）
+                assert colorNear(im, pcx, pvy, colorOf(rm, 0), 40)
+                        : dims + " 维第一维顶点应为系列描边色";
+            }
+
             // ⑦ 维度标签/提示文字对比度（当前主题；基类 ⑦ 已测四主题矩阵）
             assertContrast(radar.axisTextColorForTest(), theme().getFillBlank(), "radar 维度标签", 4.5f);
         } finally {
@@ -364,6 +409,17 @@ public class AstRadarChart extends AstChart {
             for (int x = 0; x < img.getWidth(); x++)
                 if (colorNear(img, x, y, c, 30)) n++;
         return n;
+    }
+
+    /** 半径 4 邻域内存在不透明像素（alpha ≥ 200；自检辅助）。 */
+    private boolean hasInkNear(BufferedImage img, int x, int y) {
+        for (int dy = -4; dy <= 4; dy++)
+            for (int dx = -4; dx <= 4; dx++) {
+                int px = x + dx, py = y + dy;
+                if (px < 0 || py < 0 || px >= img.getWidth() || py >= img.getHeight()) continue;
+                if (((img.getRGB(px, py) >>> 24) & 0xFF) >= 200) return true;
+            }
+        return false;
     }
 
     public static void main(String[] args) { new AstRadarChart().selfCheck(); }
