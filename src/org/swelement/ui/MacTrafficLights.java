@@ -33,7 +33,8 @@ import java.awt.image.BufferedImage;
  * <p>
  * <b>交互：</b>
  * <ul>
- *   <li>鼠标按下（左键）命中灯位槽（12px 灯 + 尾随 8px 间距）即触发对应灯回调；
+ *   <li>鼠标按下（左键）命中灯位槽（每灯 20px：12px 灯 + 尾随间距，末灯透明垫补足，
+ *       评审批 D S-14 热区）即触发对应灯回调；
  *       隐藏灯的槽位不触发。回调在 EDT 上执行。</li>
  *   <li>键盘可达：Space / Enter 触发主操作 RED（关闭语义）；RED 隐藏时不触发。
  *       本组件无动画，hover 切换为纯重绘。</li>
@@ -50,8 +51,12 @@ public class MacTrafficLights extends AstInteractiveComponent {
     static final int DIAMETER = 12;
     /** 灯间距（px） */
     static final int SPACING = 8;
+    /** 命中槽宽（px）= 灯径 + 尾随间距。评审批 D（S-14 热区）：每灯命中槽扩足 20px 宽，
+     *  末灯以 8px 透明垫补足（原末灯仅灯径 12px 可点）；组件首选宽度按 n×HIT_SLOT 计。 */
+    static final int HIT_SLOT = DIAMETER + SPACING;
 
-    /** 灰点模式灰值（macOS 非聚焦窗口灯色） */
+    /** 灰点模式灰值。平台色豁免（评审批 D 记录）：#D0D0D0 为 macOS 非聚焦窗口系统灯色，
+     *  属平台惯例色而非主题 token，不随主题派生——评审 MacTrafficLights 视觉项裁定豁免。 */
     private static final Color INACTIVE_GRAY = new Color(0xD0D0D0);
 
     /** 各灯填充色：macOS 标准灯色（红/黄/绿） */
@@ -154,12 +159,13 @@ public class MacTrafficLights extends AstInteractiveComponent {
     public boolean isInactiveGray() { return inactiveGray; }
 
     /**
-     * 首选尺寸按可见灯数量计算：宽 = n × 12 + (n-1) × 8，高 = 12。
+     * 首选尺寸按可见灯数量计算：宽 = n × 20（每灯 20px 命中槽，末灯含透明垫），
+     * 高 = 12（灯径，视觉尺寸不变）。
      */
     @Override
     public Dimension getPreferredSize() {
         int n = visibleCount();
-        return new Dimension(n == 0 ? 0 : n * DIAMETER + (n - 1) * SPACING, DIAMETER);
+        return new Dimension(n == 0 ? 0 : n * HIT_SLOT, DIAMETER);
     }
 
     @Override
@@ -185,12 +191,12 @@ public class MacTrafficLights extends AstInteractiveComponent {
     }
 
     /**
-     * x 坐标 → 可见灯槽位下标（0 起）。命中区为灯位槽（12px 灯 + 尾随 8px 间距）；
-     * 落在所有可见槽位之外（含隐藏灯的槽位）返回 -1。
+     * x 坐标 → 可见灯槽位下标（0 起）。命中区为 20px 命中槽（评审批 D S-14，
+     * 末灯含透明垫补足）；落在所有可见槽位之外（含隐藏灯的槽位）返回 -1。
      */
     int lampIndexAt(int x) {
         if (x < 0) return -1;
-        int idx = x / (DIAMETER + SPACING);
+        int idx = x / HIT_SLOT;
         int count = visibleCount();
         return idx < count ? idx : -1;
     }
@@ -271,20 +277,20 @@ public class MacTrafficLights extends AstInteractiveComponent {
 
         // ---- 组①：绘制尺寸 ----
         Dimension pd = tl.getPreferredSize();
-        assert pd.width == 3 * DIAMETER + 2 * SPACING && pd.height == DIAMETER
-                : "默认首选尺寸应为 52x12, got " + pd;
+        assert pd.width == 3 * HIT_SLOT && pd.height == DIAMETER
+                : "默认首选尺寸应为 60x12（每灯 20px 命中槽，评审批 D S-14）, got " + pd;
         tl.setSize(pd.width, pd.height);
         assertFillColors(tl, DIAMETER / 2, "默认三灯实心填充");
 
         tl.setLampVisible(Lamp.YELLOW, false);
-        assert tl.getPreferredSize().width == 2 * DIAMETER + SPACING
-                : "隐藏 YELLOW 后宽度应为 32, got " + tl.getPreferredSize();
+        assert tl.getPreferredSize().width == 2 * HIT_SLOT
+                : "隐藏 YELLOW 后宽度应为 40, got " + tl.getPreferredSize();
         tl.setLampVisible(Lamp.GREEN, false);
-        assert tl.getPreferredSize().width == DIAMETER
-                : "仅剩 RED 时宽度应为 12, got " + tl.getPreferredSize();
+        assert tl.getPreferredSize().width == HIT_SLOT
+                : "仅剩 RED 时宽度应为 20, got " + tl.getPreferredSize();
         tl.setLampVisible(Lamp.YELLOW, true);
         tl.setLampVisible(Lamp.GREEN, true);
-        assert tl.getPreferredSize().width == 3 * DIAMETER + 2 * SPACING : "恢复后宽度应回到 52";
+        assert tl.getPreferredSize().width == 3 * HIT_SLOT : "恢复后宽度应回到 60";
 
         // ---- 组②：回调触发 ----
         final int[] red = { 0 }, yellow = { 0 }, green = { 0 };
@@ -298,6 +304,9 @@ public class MacTrafficLights extends AstInteractiveComponent {
         assert yellow[0] == 1 : "按下 YELLOW 灯应触发回调";
         press(tl, 46);  // GREEN 灯心
         assert green[0] == 1 : "按下 GREEN 灯应触发回调";
+        // 末灯透明垫命中（评审批 D S-14）：x=52..59 落在末灯 20px 命中槽内
+        press(tl, 58);
+        assert green[0] == 2 : "末灯透明垫（x=58）应命中 GREEN 槽位";
 
         tl.setEnabled(false);
         press(tl, 6);
@@ -325,12 +334,12 @@ public class MacTrafficLights extends AstInteractiveComponent {
         tl.setLampVisible(Lamp.GREEN, false);
         assert !tl.isLampVisible(Lamp.GREEN) : "isLampVisible(GREEN) 应为 false";
         assert tl.isLampVisible(Lamp.RED) && tl.isLampVisible(Lamp.YELLOW) : "其余灯不受影响";
-        assert tl.getPreferredSize().width == 2 * DIAMETER + SPACING : "隐藏 GREEN 后宽度 32";
+        assert tl.getPreferredSize().width == 2 * HIT_SLOT : "隐藏 GREEN 后宽度 40";
         int gBefore = green[0];
-        press(tl, 46); // 原 GREEN 槽位已隐藏，且 46/20 超出可见槽位数
+        press(tl, 46); // 原 GREEN 槽位已隐藏，46/20=2 超出可见槽位数
         assert green[0] == gBefore : "点击隐藏灯槽位不得触发";
         tl.setLampVisible(Lamp.GREEN, true);
-        assert tl.isLampVisible(Lamp.GREEN) && tl.getPreferredSize().width == 52 : "恢复 GREEN";
+        assert tl.isLampVisible(Lamp.GREEN) && tl.getPreferredSize().width == 3 * HIT_SLOT : "恢复 GREEN";
 
         // 无回调灯：点击不抛异常
         tl.setLampAction(Lamp.GREEN, null);

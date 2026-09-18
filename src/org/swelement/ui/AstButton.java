@@ -72,10 +72,11 @@ public class AstButton extends AstInteractiveComponent {
     /** 图标在文字左侧。 */
     public static final int ICON_LEFT = 0, /** 图标在文字右侧。 */ ICON_RIGHT = 1;
 
-    /** 各尺寸对应的主题字体：大号 large(18)、默认 base(16)、小号 small(14)。 */
+    /** 各尺寸对应的主题字体：大号 large(18)；默认/小号统一 fontSmall(14)（评审 AstButton
+     *  排版项：default 档原 fontBase 16 比同表单输入框（S-5 后 32 档 AstInput=14）大 2px，
+     *  统一 14 后按钮与输入框同档位字号一致）。 */
     private Font sizeFont(int size) {
         if (size == SIZE_LARGE) return theme().getFontLarge();
-        if (size == SIZE_DEFAULT) return theme().getFontBase();
         return theme().getFontSmall();
     }
 
@@ -433,6 +434,9 @@ public class AstButton extends AstInteractiveComponent {
 
     /**
      * 根据按钮类型返回默认背景色。
+     * <p>实心类型按钮（非 DEFAULT）底色统一 {@code ensureContrast(typeColor, WHITE, 4.5)}
+     * 派生（评审 AstButton 颜色项：类型按钮白字配生 primary 仅 2.78:1，底色加深到白字
+     * ≥ 4.5:1；DEFAULT 保持 fillBlank）。</p>
      *
      * @param type 按钮类型
      * @return 默认背景色
@@ -440,17 +444,29 @@ public class AstButton extends AstInteractiveComponent {
     private Color baseBg(int type) {
         Theme t = theme();
         switch (type) {
-            case PRIMARY: return t.getPrimary();
-            case SUCCESS: return t.getSuccess();
-            case WARNING: return t.getWarning();
-            case DANGER: return t.getDanger();
-            case INFO: return t.getInfo();
+            case PRIMARY: return solidTypeBg(t.getPrimary());
+            case SUCCESS: return solidTypeBg(t.getSuccess());
+            case WARNING: return solidTypeBg(t.getWarning());
+            case DANGER: return solidTypeBg(t.getDanger());
+            case INFO: return solidTypeBg(t.getInfo());
             default: return t.getFillBlank(); // DEFAULT
         }
     }
 
     /**
+     * 实心类型按钮底色：类型色加深到白字 ≥ 4.5:1（WCAG AA）。
+     * <p>对应 hover/press 同步加深（见 {@link #hoverBg(int)} / {@link #activeBg(int)}），
+     * 保证白字在 base/hover/active 三态全部达标。</p>
+     */
+    private Color solidTypeBg(Color typeColor) {
+        return ElementTheme.ensureContrast(typeColor, Color.WHITE, 4.5f);
+    }
+
+    /**
      * 根据按钮类型返回悬停背景色。
+     * <p>实心类型按钮（非 DEFAULT）：hover/press 沿「加深」方向派生（Bootstrap 同款
+     * 形态）——原 hoverSurface 提亮会破坏白字 ≥4.5:1（base 恰在 4.5 边界，提亮即跌破），
+     * 故 hover = base×0.88、press = base×0.78，三态白字全部达标且层次递进。</p>
      *
      * @param type 按钮类型
      * @return 悬停背景色
@@ -464,7 +480,7 @@ public class AstButton extends AstInteractiveComponent {
                     ? theme().hoverSurface(baseBg(type))
                     : ElementTheme.lighten(theme().getPrimary(), 0.9f);
         }
-        return theme().hoverSurface(baseBg(type));
+        return ElementTheme.darken(baseBg(type), 0.88f);
     }
 
     /**
@@ -481,7 +497,7 @@ public class AstButton extends AstInteractiveComponent {
                     ? theme().pressSurface(baseBg(type))
                     : ElementTheme.lighten(theme().getPrimary(), 0.8f);
         }
-        return theme().pressSurface(baseBg(type));
+        return ElementTheme.darken(baseBg(type), 0.78f);
     }
 
     /**
@@ -810,13 +826,14 @@ public class AstButton extends AstInteractiveComponent {
     }
 
     /**
-     * 边框圆角：圆形/圆角按钮取高度一半；mac 密度风格固定 {@value #MAC_ARC}px；
+     * 边框圆角：圆形/圆角按钮取高度（全胶囊，评审 AstButton 圆角项：原 arc=h/2 视觉半径
+     * 仅 h/4 不是胶囊，arc 参数=直径语义下半径应=h/2）；mac 密度风格固定 {@value #MAC_ARC}px；
      * 非 mac 沿用主题基础圆角×2（逐像素零变化）。
      *
      * @return 圆角直径（像素）
      */
     private float borderArc() {
-        if (round || circle) return getHeight() / 2f;
+        if (round || circle) return getHeight();
         return theme().isMacStyle() ? MAC_ARC : theme().getRadiusBase() * 2f;
     }
 
@@ -957,12 +974,12 @@ public class AstButton extends AstInteractiveComponent {
         tb.setTextStyle(true);
         assert tb.getPreferredSize().width > 0 : "text button should have positive width";
 
-        // 零漂移护栏：迁移后公式输出必须与旧手调数学逐位一致
+        // 零漂移护栏：迁移后公式输出必须与派生公式逐位一致
         Color probe = new Color(0x40, 0x9E, 0xFF);
-        assert hoverBg(PRIMARY).equals(ElementTheme.lighten(baseBg(PRIMARY), 0.2f)) : "hoverBg 公式漂移";
-        assert hoverBg(PRIMARY).equals(theme().hoverSurface(baseBg(PRIMARY))) : "hoverSurface 与 lighten(0.2) 漂移";
-        assert activeBg(PRIMARY).equals(ElementTheme.darken(baseBg(PRIMARY), 0.9f)) : "activeBg 公式漂移";
-        assert activeBg(PRIMARY).equals(theme().pressSurface(baseBg(PRIMARY))) : "pressSurface 与 darken(0.9) 漂移";
+        // 类型按钮（评审批 D）：base = ensureContrast(typeColor, WHITE, 4.5)，hover/press 加深派生
+        assert baseBg(PRIMARY).equals(ElementTheme.ensureContrast(typeColor(PRIMARY), Color.WHITE, 4.5f)) : "类型按钮底色派生漂移";
+        assert hoverBg(PRIMARY).equals(ElementTheme.darken(baseBg(PRIMARY), 0.88f)) : "类型按钮 hover 派生漂移";
+        assert activeBg(PRIMARY).equals(ElementTheme.darken(baseBg(PRIMARY), 0.78f)) : "类型按钮 active 派生漂移";
         assert plainBg(PRIMARY).equals(ElementTheme.lighten(typeColor(PRIMARY), 0.9f)) : "plainBg 公式漂移";
         assert ElementTheme.lighten(probe, 0.2f).equals(
                 new Color(
@@ -981,8 +998,30 @@ public class AstButton extends AstInteractiveComponent {
             assertContrast(plainActiveFg(t), plainHoverBg(t), "plain hover fg type=" + t);
             assertContrast(plainActiveFg(t), plainActiveBg(t), "plain active fg type=" + t);
         }
+        // 类型按钮实心三态白字对比度矩阵（评审批 D：底色 ensureContrast 派生后
+        // base/hover/active 三态对白字全部 ≥4.5:1；DEFAULT 实心档为灰底深字另计）
+        for (int t = 1; t < 6; t++) {
+            assertContrast(baseFg(t), baseBg(t), "solid type=" + t);
+            assertContrast(hoverFg(t), hoverBg(t), "solid hover type=" + t);
+            assertContrast(baseFg(t), activeBg(t), "solid active type=" + t);
+        }
         assertContrast(new Color(0x606266), new Color(0xF5F7FA), "disabled on gray");
         assertContrast(new Color(0x606266), Color.WHITE, "disabled on white");
+
+        // 排版（评审批 D）：default/small 档字号统一 fontSmall 14，large 保持 fontLarge 18
+        assert sizeFont(SIZE_DEFAULT).equals(theme().getFontSmall()) : "default 档字号应为 fontSmall 14";
+        assert sizeFont(SIZE_SMALL).equals(theme().getFontSmall()) : "small 档字号应为 fontSmall 14";
+        assert sizeFont(SIZE_LARGE).equals(theme().getFontLarge()) : "large 档字号应为 fontLarge 18";
+
+        // 全胶囊（评审批 D）：round=true 时 arc 直径 = 高度（视觉半径 h/2）
+        AstButton cap = new AstButton("胶囊");
+        cap.setRound(true);
+        cap.setSize(90, 32);
+        assert cap.borderArc() == 32f : "round 按钮 arc 应=高度（全胶囊）, got " + cap.borderArc();
+        AstButton circ = new AstButton("圆");
+        circ.setCircle(true);
+        circ.setSize(40, 40);
+        assert circ.borderArc() == 40f : "circle 按钮 arc 应=高度, got " + circ.borderArc();
 
         // ---- 四主题 primary 文字态矩阵：DEFAULT hover 文字 与 文字按钮墨 ----
         // （对绘制实际使用的色断言：现状 DEFAULT hover 文字/文字按钮均为生 primary）
@@ -1007,10 +1046,14 @@ public class AstButton extends AstInteractiveComponent {
         try {
             org.swelement.core.theme.ThemeManager.setCurrent("element-dark");
             assert "element-dark".equals(theme().getName()) : "should switch to element-dark";
-            assert hoverBg(PRIMARY).equals(ElementTheme.lighten(baseBg(PRIMARY), 0.2f)) : "dark 下 hoverBg 公式漂移";
-            assert hoverBg(PRIMARY).equals(theme().hoverSurface(baseBg(PRIMARY))) : "dark 下 hoverSurface 漂移";
-            assert activeBg(PRIMARY).equals(ElementTheme.darken(baseBg(PRIMARY), 0.9f)) : "dark 下 activeBg 公式漂移";
-            assert activeBg(PRIMARY).equals(theme().pressSurface(baseBg(PRIMARY))) : "dark 下 pressSurface 漂移";
+            assert baseBg(PRIMARY).equals(ElementTheme.ensureContrast(typeColor(PRIMARY), Color.WHITE, 4.5f)) : "dark 下类型按钮底色派生漂移";
+            assert hoverBg(PRIMARY).equals(ElementTheme.darken(baseBg(PRIMARY), 0.88f)) : "dark 下类型按钮 hover 派生漂移";
+            // DEFAULT 档 dark 下仍走主题面公式：hoverSurface 与 lighten(0.2) 恒等、
+            // pressSurface 与 darken(0.9) 恒等（主题函数恒等式护栏，跟随 DEFAULT 路径）
+            assert hoverBg(DEFAULT).equals(ElementTheme.lighten(baseBg(DEFAULT), 0.2f)) : "dark 下 hoverSurface=lighten(0.2) 漂移";
+            assert hoverBg(DEFAULT).equals(theme().hoverSurface(baseBg(DEFAULT))) : "dark 下 hoverSurface 漂移";
+            assert activeBg(DEFAULT).equals(theme().pressSurface(baseBg(DEFAULT))) : "dark 下 pressSurface 漂移";
+            assert activeBg(DEFAULT).equals(ElementTheme.darken(baseBg(DEFAULT), 0.9f)) : "dark 下 pressSurface=darken(0.9) 漂移";
             assert plainBg(PRIMARY).equals(ElementTheme.lerp(theme().getFillBase(), typeColor(PRIMARY), 0.15f)) : "dark 下 plainBg 公式漂移";
             // dark plain 全状态对比度：六类型 fg/bg / hover / active 均 ≥4.5:1
             // （修复 plain 系列 light-only 公式在 dark 下的浅底浅字倒挂）

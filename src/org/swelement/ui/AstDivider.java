@@ -149,6 +149,12 @@ public class AstDivider extends AstDisplayComponent {
 
     @Override public Dimension getMinimumSize() { return getPreferredSize(); }
 
+    /**
+     * 带文字分隔线文字字体：fontSmall 14（评审批 D 排版项：原 fontBase 16，EP 惯例 14）。
+     * 包私有供 selfCheck 断言。
+     */
+    Font textFont() { return theme().getFontSmall(); }
+
     /** 绘制分割线。水平方向：无文字画横线，有文字时文字打断线并按对齐方式排列；垂直方向画竖线。 */
     @Override protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
@@ -158,7 +164,7 @@ public class AstDivider extends AstDisplayComponent {
             if (text == null || text.isEmpty()) {
                 drawLine(g2, 0, h / 2, w, h / 2);
             } else {
-                g2.setFont(theme().getFontBase());
+                g2.setFont(textFont());
                 FontMetrics fm = g2.getFontMetrics();
                 String clipped = clipText(g2, text, w - 32);
                 int tw = fm.stringWidth(clipped);
@@ -249,6 +255,9 @@ public class AstDivider extends AstDisplayComponent {
         assert threw : "null textColor"; threw = false;
         try { new AstDivider(HORIZONTAL).setAlign(9); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "bad setAlign";
+
+        // 排版（评审批 D）：带文字分隔线文字统一 fontSmall 14
+        assert textFont().equals(theme().getFontSmall()) : "分隔线文字应为 fontSmall 14";
 
         // Paint tests on EDT
         final Throwable[] err = {null};

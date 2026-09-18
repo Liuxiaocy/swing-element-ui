@@ -32,7 +32,8 @@ import java.util.function.Supplier;
  * </ul>
  *
  * <p>两区 hover / pressed / disabled 状态与回调完全独立；中间 1px 分隔线；
- * 高 28px（mac 密度），整体圆角 6px。菜单展开中再次按下次级区收起；
+ * 三档尺寸 {36, 28, 24}（评审批 D，默认档 28 = mac 紧凑密度），整体圆角 4px
+ * （S-6 控件档）。菜单展开中再次按下次级区收起；
  * 键盘 Space / Enter 触发主区动作，↓ 打开/收起次级菜单。</p>
  *
  * <h3>用法示例：</h3>
@@ -49,8 +50,15 @@ import java.util.function.Supplier;
  */
 public class AstSplitButton extends AstInteractiveComponent {
 
-    /** 组件高度（mac 按钮紧凑密度） */
-    static final int HEIGHT = 28;
+    /** 尺寸档位：大号。 */
+    public static final int SIZE_LARGE = 0,
+        /** 尺寸档位：默认（mac 紧凑密度基准档，与旧版固定高一致）。 */ SIZE_DEFAULT = 1,
+        /** 尺寸档位：小号。 */ SIZE_SMALL = 2;
+
+    /** 各尺寸档位固定高度（评审批 D：补三档 {36,28,24}，默认档保持 28 与旧版逐像素一致） */
+    private static final int[] SIZE_HEIGHT = {36, 28, 24};
+    /** 当前尺寸档位 */
+    private int size = SIZE_DEFAULT;
     /** 圆角半径（主区左 / 次区右）：S-6 控件档收敛 6→4（与 AstButton 非 mac 半径 4px 对齐；arc=直径语义绘制为 RADIUS*2） */
     static final int RADIUS = 4;
     /** 次级下拉区宽度 */
@@ -250,12 +258,34 @@ public class AstSplitButton extends AstInteractiveComponent {
     }
 
     /**
-     * 首选尺寸：主区（文字 + 2 × PAD_X）+ 次级区 SEC_W × 高 28。
+     * 设置尺寸档位并刷新布局与绘制。
+     *
+     * @param size 尺寸档位，使用 {@link #SIZE_LARGE}、{@link #SIZE_DEFAULT} 或 {@link #SIZE_SMALL}
+     */
+    public void setSize(int size) {
+        if (size < SIZE_LARGE || size > SIZE_SMALL) throw new IllegalArgumentException("invalid size: " + size);
+        this.size = size;
+        revalidate();
+        repaint();
+    }
+
+    /** 当前档位高度（px）。 */
+    private int tierHeight() { return SIZE_HEIGHT[size]; }
+
+    /**
+     * 查询当前尺寸档位。
+     *
+     * @return 尺寸档位常量
+     */
+    public int getSizeTier() { return size; }
+
+    /**
+     * 首选尺寸：主区（文字 + 2 × PAD_X）+ 次级区 SEC_W × 当前档位高。
      */
     @Override
     public Dimension getPreferredSize() {
         FontMetrics fm = getFontMetrics(getFont());
-        return new Dimension(fm.stringWidth(text) + 2 * PAD_X + SEC_W, HEIGHT);
+        return new Dimension(fm.stringWidth(text) + 2 * PAD_X + SEC_W, tierHeight());
     }
 
     @Override
@@ -489,12 +519,24 @@ public class AstSplitButton extends AstInteractiveComponent {
         boolean threw = false;
         try { new AstSplitButton(null); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "null text 必须抛 IllegalArgumentException";
-        sb.setSize(100, HEIGHT);
+        threw = false;
+        try { sb.setSize(99); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "非法尺寸档位必须抛 IllegalArgumentException";
+        sb.setSize(100, SIZE_HEIGHT[SIZE_DEFAULT]);
         assert sb.zoneAt(0) == ZONE_MAIN : "x=0 应命中主区";
         assert sb.zoneAt(100 - SEC_W - 1) == ZONE_MAIN : "次级区前一像素应命中主区";
         assert sb.zoneAt(100 - SEC_W) == ZONE_SEC : "次级区首像素应命中次级区";
         assert sb.zoneAt(99) == ZONE_SEC : "x=w-1 应命中次级区";
         assert sb.zoneAt(100) == ZONE_NONE && sb.zoneAt(-1) == ZONE_NONE : "范围外应 ZONE_NONE";
+
+        // ---- 尺寸档位（评审批 D）：三档 {36,28,24}，默认档保持 28 ----
+        assert sb.getPreferredSize().height == 28 : "默认档高应保持 28, got " + sb.getPreferredSize().height;
+        sb.setSize(AstSplitButton.SIZE_LARGE);
+        assert sb.getPreferredSize().height == 36 : "LARGE 档高应为 36, got " + sb.getPreferredSize().height;
+        sb.setSize(AstSplitButton.SIZE_SMALL);
+        assert sb.getPreferredSize().height == 24 : "SMALL 档高应为 24, got " + sb.getPreferredSize().height;
+        sb.setSize(AstSplitButton.SIZE_DEFAULT);
+        assert sb.getSizeTier() == SIZE_DEFAULT : "档位应恢复默认";
 
         // ---- 组②：主区回调 ----
         final int[] runnable = { 0 };
@@ -569,17 +611,17 @@ public class AstSplitButton extends AstInteractiveComponent {
 
         // ---- 组④：绘制 ----
         Dimension pd = sb.getPreferredSize();
-        assert pd.height == HEIGHT : "首选高应为 28, got " + pd;
-        sb.setSize(pd.width, HEIGHT);
+        assert pd.height == SIZE_HEIGHT[SIZE_DEFAULT] : "首选高应为 28, got " + pd;
+        sb.setSize(pd.width, SIZE_HEIGHT[SIZE_DEFAULT]);
         int sx = pd.width - SEC_W;
         BufferedImage bi = snap(sb);
         Color blank = theme().getFillBlank();
         // 主区底色（左缘内 3px，避开文字与圆角）
-        int[] mainPx = rgb(bi, 3, HEIGHT / 2);
+        int[] mainPx = rgb(bi, 3, SIZE_HEIGHT[SIZE_DEFAULT] / 2);
         assert near(mainPx, rgbOf(blank), 12)
                 : "主区底色应为 fillBlank, expect " + hex(rgbOf(blank)) + " got " + hex(mainPx);
         // 次级区底色
-        int[] secPx = rgb(bi, sx + 3, HEIGHT / 2);
+        int[] secPx = rgb(bi, sx + 3, SIZE_HEIGHT[SIZE_DEFAULT] / 2);
         assert near(secPx, rgbOf(blank), 12)
                 : "次级区底色应为 fillBlank, got " + hex(secPx);
         // 分隔线（次级区左边界前一像素，应比底色深）

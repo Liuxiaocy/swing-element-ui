@@ -126,7 +126,7 @@ public class MacTrafficLightsDemo {
 
     /**
      * 程序化驱动并逐条断言（公开 API + 合成鼠标事件 + 离屏像素）：
-     * ① 首选尺寸 52×12 与逐灯隐藏联动；② 各灯回调计数（鼠标按下命中 RED/YELLOW/GREEN）、
+     * ① 首选尺寸 60×12 与逐灯隐藏联动；② 各灯回调计数（鼠标按下命中 RED/YELLOW/GREEN）、
      * 禁用不触发、doClick 键盘走红灯；③ 灰点模式（非 hover 灰点像素、hover 恢复彩色、
      * 退出回灰点）；④ 隐藏灯槽位不命中；⑤ 离屏绘制不抛异常（默认主题 + element-mac 分支）。
      */
@@ -135,14 +135,15 @@ public class MacTrafficLightsDemo {
 
         // ---- ① 首选尺寸与逐灯隐藏联动 ----
         Dimension pd = tl.getPreferredSize();
-        assert pd.width == 3 * 12 + 2 * 8 && pd.height == 12
-                : "默认首选尺寸应为 52x12, got " + pd.width + "x" + pd.height;
+        // 评审批 D S-14：每灯命中槽 20px（末灯透明垫补足），首选宽 = n×20
+        assert pd.width == 3 * 20 && pd.height == 12
+                : "默认首选尺寸应为 60x12, got " + pd.width + "x" + pd.height;
         tl.setSize(pd.width, pd.height);
         tl.setLampVisible(MacTrafficLights.Lamp.YELLOW, false);
-        assert tl.getPreferredSize().width == 2 * 12 + 8 : "隐藏 YELLOW 后宽度应为 32, got " + tl.getPreferredSize().width;
+        assert tl.getPreferredSize().width == 2 * 20 : "隐藏 YELLOW 后宽度应为 40, got " + tl.getPreferredSize().width;
         assert !tl.isLampVisible(MacTrafficLights.Lamp.YELLOW) : "isLampVisible(YELLOW) 应为 false";
         tl.setLampVisible(MacTrafficLights.Lamp.YELLOW, true);
-        assert tl.getPreferredSize().width == 52 && tl.isLampVisible(MacTrafficLights.Lamp.YELLOW) : "恢复 YELLOW 后宽度应回到 52";
+        assert tl.getPreferredSize().width == 60 && tl.isLampVisible(MacTrafficLights.Lamp.YELLOW) : "恢复 YELLOW 后宽度应回到 60";
 
         // ---- ② 各灯回调计数 ----
         final int[] red = { 0 }, yellow = { 0 }, green = { 0 };
@@ -188,7 +189,7 @@ public class MacTrafficLightsDemo {
         press(tl, 46); // GREEN 槽位已隐藏
         assert green[0] == gBefore : "点击隐藏灯槽位不得触发";
         tl.setLampVisible(MacTrafficLights.Lamp.GREEN, true);
-        assert tl.getPreferredSize().width == 52 : "恢复 GREEN 后宽度应回 52";
+        assert tl.getPreferredSize().width == 60 : "恢复 GREEN 后宽度应回 60";
 
         // ---- ⑤ 离屏绘制不抛异常（默认主题 + element-mac 分支）----
         paint(tl);

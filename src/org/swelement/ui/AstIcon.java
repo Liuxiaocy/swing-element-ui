@@ -3,6 +3,7 @@ package org.swelement.ui;
 import org.swelement.framework.AstDisplayComponent;
 import org.swelement.core.Animator;
 import org.swelement.core.Easing;
+import org.swelement.core.theme.Theme;
 import org.swelement.core.theme.ThemeManager;
 
 import javax.swing.*;
@@ -29,7 +30,8 @@ import java.awt.geom.*;
  * FULL_SCREEN, COPY, SHARE, PRINT, CIRCLE_CHECK, CIRCLE_CLOSE, CIRCLE_WARNING,
  * CIRCLE_INFO, QUESTION, LOADING, CARET_UP/DOWN/LEFT/RIGHT,
  * CHEVRON_UP/DOWN/LEFT/RIGHT, DOUBLE_CHEVRON_LEFT/RIGHT, DELETE_FILLED。
- * SF Symbols 风格线条语言：笔画宽统一 max(1.0, s×0.0625) 随 size 缩放，
+ * SF Symbols 风格线条语言：笔画宽统一 max(1.5, s×0.075) 随 size 缩放
+ * （评审批 D S-15 描边加粗：16px→1.5、24px→1.8、32px→2.4），
  * 圆头线帽（CAP_ROUND）+ 圆角连接（JOIN_ROUND），直角/尖角转折用 arc/quad 曲线圆角化；
  * LOADING 可配合 spin 相位旋转。
  */
@@ -437,14 +439,25 @@ public class AstIcon extends AstDisplayComponent implements Icon {
      * @param t    图标类型
      * @param c    前景色（S-7 落地：INFO/SUCCESS/WARNING/ERROR 状态图标同样跟随传入色，
      *             与其余图标「颜色由调用方定」契约一致；语义色由调用方传 theme token，
-     *             语义色圆底 + 白色符号的图标内部用白色画符号）
+     *             语义色圆底 + 白色符号的图标内部用白色画符号。评审批 D 恢复评审原意：
+     *             状态图标传 {@code null} 回落当前主题语义色，其余类型传 {@code null}
+     *             仍抛 IllegalArgumentException；实例路径（构造器/setColor）保持非空契约不变）
      * @param size 边长 [12,64]
      * @param spin 旋转相位（弧度，绕图标中心；LOADING 自旋用，通常传 0）
      */
     public static void paintIcon(Graphics2D g, Type t, Color c, int size, float spin) {
         if (g == null) throw new IllegalArgumentException("graphics must not be null");
         if (t == null) throw new IllegalArgumentException("type must not be null");
-        if (c == null) throw new IllegalArgumentException("color must not be null");
+        if (c == null) {
+            // 评审批 D（AstIcon 状态图标传色契约）：状态图标 null → 回落当前主题语义色
+            // （INFO→getInfo、SUCCESS→getSuccess、WARNING→getWarning、ERROR→getDanger）；
+            // 其余类型 null 仍非法（非状态图标无语义色可回落）。
+            if (t == Type.INFO) c = ThemeManager.getCurrent().getInfo();
+            else if (t == Type.SUCCESS) c = ThemeManager.getCurrent().getSuccess();
+            else if (t == Type.WARNING) c = ThemeManager.getCurrent().getWarning();
+            else if (t == Type.ERROR) c = ThemeManager.getCurrent().getDanger();
+            else throw new IllegalArgumentException("color must not be null");
+        }
         if (size < 12 || size > 64) throw new IllegalArgumentException("size must be in [12,64]");
         Graphics2D g2 = (Graphics2D) g.create();
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
@@ -536,13 +549,16 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     // ============ 原有 20 图标 ============
 
     /**
-     * SF Symbols 风格统一笔画宽度：随图标尺寸 s 缩放（s×0.0625），下限 1.0px。
+     * SF Symbols 风格统一笔画宽度：随图标尺寸 s 缩放（s×0.075），下限 1.5px。
+     * <p>评审批 D（S-15 描边偏细）：原 max(1.0, s×0.0625) 在 16px 仅 1px 描边，小尺寸
+     * 偏淡偏虚；EP/SF 惯例 16px 约 1.5px。改 {@code max(1.5, s×0.075)}：
+     * 16px→1.5、24px→1.8、32px→2.4。</p>
      *
      * @param s 图标边长
      * @return 笔画宽度（px）
      */
     private static float strokeW(float s) {
-        return Math.max(1.0f, s * 0.0625f);
+        return Math.max(1.5f, s * 0.075f);
     }
 
     /** 统一画笔：{@link #strokeW} 宽度 + 圆头线帽 + 圆角连接（SF 风格核心参数）。 */
@@ -1341,11 +1357,57 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         }
         if (err[0] != null) throw new RuntimeException(err[0]);
 
-        // SF 风格守护 1：统一笔画宽度公式 max(1.0, s×0.0625)（细笔画，小尺寸不再糊成一团）
-        assert Math.abs(strokeW(12) - 1.0f) < 1e-4f : "strokeW(12) should hit 1.0px floor";
-        assert Math.abs(strokeW(16) - 1.0f) < 1e-4f : "strokeW(16) should be 1.0px";
-        assert Math.abs(strokeW(24) - 1.5f) < 1e-4f : "strokeW(24) should be 1.5px";
-        assert Math.abs(strokeW(32) - 2.0f) < 1e-4f : "strokeW(32) should be 2.0px";
+        // SF 风格守护 1：统一笔画宽度公式 max(1.5, s×0.075)（评审批 D S-15 描边加粗：
+        // 16px→1.5、24px→1.8、32px→2.4，小尺寸不再偏淡偏虚）
+        assert Math.abs(strokeW(12) - 1.5f) < 1e-4f : "strokeW(12) should hit 1.5px floor";
+        assert Math.abs(strokeW(16) - 1.5f) < 1e-4f : "strokeW(16) should be 1.5px";
+        assert Math.abs(strokeW(24) - 1.8f) < 1e-4f : "strokeW(24) should be 1.8px";
+        assert Math.abs(strokeW(32) - 2.4f) < 1e-4f : "strokeW(32) should be 2.4px";
+
+        // 状态图标 null 回落语义色（评审批 D）：INFO/SUCCESS/WARNING/ERROR 传 null 不抛且
+        // 以主题语义色渲染出非空墨迹；非状态图标（CHECK）传 null 仍抛 IllegalArgumentException
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() {
+                public void run() {
+                    Type[] stateTypes = {Type.INFO, Type.SUCCESS, Type.WARNING, Type.ERROR};
+                    Theme th = ThemeManager.getCurrent();
+                    Color[] semantics = {th.getInfo(), th.getSuccess(), th.getWarning(), th.getDanger()};
+                    for (int i = 0; i < stateTypes.length; i++) {
+                        java.awt.image.BufferedImage img =
+                            new java.awt.image.BufferedImage(24, 24, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                        Graphics2D gg = img.createGraphics();
+                        gg.setColor(Color.WHITE);
+                        gg.fillRect(0, 0, 24, 24);
+                        boolean threw = false;
+                        try {
+                            paintIcon(gg, stateTypes[i], null, 24, 0f);
+                        } catch (IllegalArgumentException e) {
+                            threw = true;
+                        } finally {
+                            gg.dispose();
+                        }
+                        assert !threw : "状态图标 " + stateTypes[i] + " 传 null 应回落语义色而非抛异常";
+                        int semanticHits = 0;
+                        for (int x = 0; x < 24; x++)
+                            for (int y = 0; y < 24; y++) {
+                                int p = img.getRGB(x, y);
+                                if (((p >> 16) & 0xFF) < 200 || ((p >> 8) & 0xFF) < 200 || (p & 0xFF) < 200) semanticHits++;
+                            }
+                        assert semanticHits > 3 : "状态图标 " + stateTypes[i] + " null 回落后应绘出语义色墨迹";
+                        assert semantics[i] != null : "主题语义色不应为 null";
+                    }
+                    boolean nonStateThrew = false;
+                    Graphics2D gg2 = new java.awt.image.BufferedImage(
+                            16, 16, java.awt.image.BufferedImage.TYPE_INT_ARGB).createGraphics();
+                    try { paintIcon(gg2, Type.CHECK, null, 16, 0f); }
+                    catch (IllegalArgumentException e) { nonStateThrew = true; }
+                    finally { gg2.dispose(); }
+                    assert nonStateThrew : "非状态图标传 null 仍应抛 IllegalArgumentException";
+                }
+            });
+        } catch (Throwable t) {
+            throw new RuntimeException(t);
+        }
 
         // SF 风格守护 2：笔画粗细抽样 —— MINUS 水平线中线竖直切片的着色厚度
         // 应 ≈ strokeW(size)（含抗锯齿容差），且随尺寸增大不减（均匀笔画）。

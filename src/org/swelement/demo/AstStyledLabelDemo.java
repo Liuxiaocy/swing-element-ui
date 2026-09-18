@@ -198,7 +198,7 @@ public class AstStyledLabelDemo {
      * 程序化断言（公开 API + 离屏绘制）：
      * ① API 契约：setText/getText 往返、setText(null) → 空串、addStyleRange 记录与
      *    clearStyleRanges 清空、负 start / 零 length / null style 抛 IllegalArgumentException；
-     * ② 单行声明：长文本首选高仍为一行（字体高 + 10px 内边距），窄容器内不折行；
+     * ② 单行声明：长文本首选高仍为一行（字体高 + 8px 内边距，PAD_Y=4×2），窄容器内不折行；
      * ③ 对比度矩阵：反白徽标对（fillBlank on textPrimary）与 readable(primary) 强调色
      *    在四种主题（light/dark/mac/mac-dark）下与 fillBlank 的对比度均 ≥ 4.5:1；
      * ④ 四主题下重建样式后离屏渲染不抛异常 + 现场恢复。
@@ -238,7 +238,8 @@ public class AstStyledLabelDemo {
                                 "这是一段非常长的文本用于验证不折行单行声明 ABCDEFG 0123456789");
                         int singleH = longLabel.getPreferredSize().height;
                         FontMetrics fm = longLabel.getFontMetrics(longLabel.getFont());
-                        assert singleH == fm.getHeight() + 10
+                        // 评审批 D：PAD_Y 5→4（4/8 栅格），单行高 = 字体高 + 2×PAD_Y(8)
+                        assert singleH == fm.getHeight() + 8
                                 : "长文本首选高应仍为一行, got " + singleH;
                         longLabel.setSize(50, singleH);
                         assert longLabel.getPreferredSize().height == singleH

@@ -50,8 +50,8 @@ public class AstStyledLabel extends AstDisplayComponent {
 
     /** 水平内边距 */
     static final int PAD_X = 8;
-    /** 垂直内边距 */
-    static final int PAD_Y = 5;
+    /** 垂直内边距（评审批 D：5 不在 4/8 间距栅格，收敛为 4） */
+    static final int PAD_Y = 4;
     /** 下划线与文字基线的间距 */
     static final int UNDERLINE_GAP = 1;
     /** 下划线粗细 */

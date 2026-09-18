@@ -121,7 +121,8 @@ public class AstContainer extends AstContainerComponent {
     }
 
     /**
-     * 设置主内容区组件。会自动设置内边距（16px 上下，20px 左右）。
+     * 设置主内容区组件。会自动设置内边距：四边统一 {@code getSpaceElement()}=16
+     * （评审批 D 间距项：原上下 16/左右 20 混用，与 AstCard 统一 16 的决策矛盾）。
      *
      * @param m 主内容组件，不能为 null
      * @throws IllegalArgumentException 如果 m 为 null
@@ -130,7 +131,8 @@ public class AstContainer extends AstContainerComponent {
         if (m == null) throw new IllegalArgumentException("main must not be null");
         if (mainComp != null) center.remove(mainComp);
         mainComp = m;
-        m.setBorder(new EmptyBorder(16, 20, 16, 20));
+        int pad = theme().getSpaceElement();
+        m.setBorder(new EmptyBorder(pad, pad, pad, pad));
         center.add(m, BorderLayout.CENTER);
         revalidate();
     }
@@ -193,6 +195,12 @@ public class AstContainer extends AstContainerComponent {
         assert dims[1] == ASIDE_W : "aside width, got "+dims[1]+" expected "+ASIDE_W;
         assert dims[2] == FOOTER_H : "footer height, got "+dims[2]+" expected "+FOOTER_H;
         assert dims[3] == 3 : "top-level should have 3 regions (north/south/centerStack)";
+
+        // 主内容区内边距四边统一 getSpaceElement()（评审批 D：间距 token 化，不再 16/20 混用）
+        java.awt.Insets mi = m.getInsets();
+        int pad = theme().getSpaceElement();
+        assert mi.top == pad && mi.left == pad && mi.bottom == pad && mi.right == pad
+                : "main 内边距应四边统一 " + pad + ", got " + mi;
 
         final boolean[] vertOk = {false};
         final int[] vertHeights = new int[2];
