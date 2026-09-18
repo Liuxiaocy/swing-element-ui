@@ -1,6 +1,7 @@
 package org.swelement.ui;
 
 import org.swelement.core.Easing;
+import org.swelement.core.ElementTheme;
 import org.swelement.core.theme.Theme;
 import org.swelement.framework.AstContainerComponent;
 
@@ -45,8 +46,12 @@ public class AstAlert extends AstContainerComponent {
     public static final int SUCCESS = 0, /** 告警类型常量：警告。 */ WARNING = 1,
         /** 告警类型常量：信息。 */ INFO = 2, /** 告警类型常量：错误。 */ ERROR = 3;
 
-    /** 四种告警类型的背景色：成功绿、警告橙、信息灰、错误红。 */
-    private static final Color[] BG = {new Color(0xF0F9EB), new Color(0xFDF6EC), new Color(0xF4F4F5), new Color(0xFEF0F0)};
+    /**
+     * 四种告警类型的背景 tint（S-1 token 化）：{@code lerp(类型语义色, fillBlank, 0.9)} 派生。
+     * <p>light 下与旧硬编码逐位一致：success→#F0F9EB、warning→#FDF6EC、info→#F4F4F5、
+     * danger→#FEF0F0（selfCheck 有零变化断言）；dark 下随主题语义色/fillBlank 派生为深色 tint。</p>
+     */
+    private Color bgTint(int t) { return ElementTheme.lerp(typeColor(t), theme().getFillBlank(), 0.9f); }
 
     /** 类型图标尺寸（px）：位于左侧 16px 处，占位宽度 < LEFT_PAD(40)。 */
     private static final int ICON_SIZE = 16;
@@ -249,7 +254,7 @@ public class AstAlert extends AstContainerComponent {
         Graphics2D g2 = createGraphics(g);
         int w = getWidth();
         int boxH = Math.min(getHeight(), computeFixedH(w));
-        g2.setColor(new Color(BG[type].getRed(), BG[type].getGreen(), BG[type].getBlue(), a));
+        g2.setColor(new Color(bgTint(type).getRed(), bgTint(type).getGreen(), bgTint(type).getBlue(), a));
         g2.fillRect(0, 0, w, boxH);
         Color tc = typeColor(type);
         g2.setColor(new Color(tc.getRed(), tc.getGreen(), tc.getBlue(), a));
@@ -271,7 +276,9 @@ public class AstAlert extends AstContainerComponent {
             g2.drawString(truncate(tfm, title, availW), LEFT_PAD, PAD + (TITLE_LINE_H - tfm.getHeight()) / 2f + tfm.getAscent());
             g2.setFont(theme().getFontSmall());
             FontMetrics dfm = g2.getFontMetrics();
-            Color descColor = new Color(0x606266);
+            // S-1 token 化：描述字 textRegular（light=#606266 与旧硬编码一致；dark 随主题）
+            Color descColor = theme().getTextRegular();
+            AstAlert.this.assertContrast(descColor, bgTint(type), "AstAlert 描述字 on 类型 tint 底");
             g2.setColor(new Color(descColor.getRed(), descColor.getGreen(), descColor.getBlue(), a));
             String[] lines = wrapLines(dfm, desc, availW, 2);
             int y = PAD + TITLE_LINE_H + 4;
@@ -377,7 +384,7 @@ public class AstAlert extends AstContainerComponent {
                 // 类型图标（AstIcon.Type.INFO 矢量绘制）应出现在左侧图标位 (16..32, 14..30)：
                 // 图标中心像素应为主题 info 色系（非盒体浅底 tint），且图标区非底色像素足够多
                 java.awt.Color infoInk = AstAlert.this.theme().getInfo();
-                java.awt.Color bgTint = BG[AstAlert.INFO];
+                java.awt.Color bgTint = AstAlert.this.bgTint(AstAlert.INFO);
                 int iconHits = 0;
                 for (int x = 16; x < 32; x++)
                     for (int y = 14; y < 30; y++) {
@@ -388,6 +395,63 @@ public class AstAlert extends AstContainerComponent {
             }});
         } catch (Throwable t) { err2[0] = t; }
         if (err2[0] != null) throw new RuntimeException(err2[0]);
+
+        // ===== S-1 回归：四类型 tint 底 token 派生 =====
+        // 1) light 零变化证据：element-light 下派生值必须与旧硬编码逐位一致
+        String savedAlertTheme = theme().getName();
+        try {
+            org.swelement.core.theme.ThemeManager.setCurrent("element-light");
+            Color[] legacy = {new Color(0xF0F9EB), new Color(0xFDF6EC), new Color(0xF4F4F5), new Color(0xFEF0F0)};
+            for (int t = 0; t < 4; t++) {
+                Color d = bgTint(t);
+                assert d.getRGB() == legacy[t].getRGB()
+                        : "light tint 必须与旧硬编码逐位一致 type=" + t + " got=" + d + " legacy=" + legacy[t];
+            }
+            // 2) 全主题对比度矩阵：描述字 textRegular on 类型 tint ≥ 4.5:1
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                for (int t = 0; t < 4; t++) {
+                    assertContrast(theme().getTextRegular(), bgTint(t),
+                            tn + " AstAlert 描述字 on tint type=" + t);
+                }
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedAlertTheme);
+        }
+        assert savedAlertTheme.equals(theme().getName()) : "Alert 对比度矩阵后主题现场应恢复";
+        // 3) dark 离屏渲染：盒底像素 == 派生 tint（不再是浅色硬编码）
+        final Throwable[] err3 = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    String savedDark = AstAlert.this.theme().getName();
+                    try {
+                        org.swelement.core.theme.ThemeManager.setCurrent("element-dark");
+                        AstAlert da = new AstAlert(AstAlert.ERROR, "错误", "深色模式描述", false);
+                        da.anim.setProgress("in", 1f); // 消除入场 alpha 影响（a=255 全不透明）
+                        da.setSize(da.getPreferredSize());
+                        java.awt.image.BufferedImage dimg = new java.awt.image.BufferedImage(
+                                da.getWidth(), da.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                        Graphics2D dgg = dimg.createGraphics();
+                        try { da.paint(dgg); } finally { dgg.dispose(); }
+                        Color expect = da.bgTint(AstAlert.ERROR); // 在 dark 主题下取派生值
+                        // 采样点避开左侧竖条(x<4)、图标位(16..32)与文字（右侧留白区）
+                        int sx = da.getWidth() - 8, sy = da.getHeight() / 2;
+                        Color got = new Color(dimg.getRGB(sx, sy));
+                        int dd = Math.abs(got.getRed() - expect.getRed())
+                                + Math.abs(got.getGreen() - expect.getGreen())
+                                + Math.abs(got.getBlue() - expect.getBlue());
+                        assert dd <= 6 : "dark 盒底应为派生 tint, got=" + got + " expect=" + expect;
+                        // dark 下 tint 不应为浅色（旧硬编码 #FEF0F0 亮度极高）
+                        assert ElementTheme.luminance(got) < 0.35f
+                                : "dark tint 应为深色面, luminance=" + ElementTheme.luminance(got);
+                    } finally {
+                        org.swelement.core.theme.ThemeManager.setCurrent(savedDark);
+                    }
+                } catch (Throwable t) { err3[0] = t; }
+            }});
+        } catch (Throwable t) { err3[0] = t; }
+        if (err3[0] != null) throw new RuntimeException(err3[0]);
 
         System.out.println("AstAlert self-check OK");
     }

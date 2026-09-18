@@ -22,7 +22,9 @@ import java.awt.event.MouseEvent;
  *
  * 设计要点：
  * - 五种类型：PRIMARY(蓝)、SUCCESS(绿)、WARNING(橙)、DANGER(红)、INFO(灰)。
- * - 三种样式：DARK(类型色实底白字)、LIGHT(浅色底深色字+浅色边框)、PLAIN(页面底色芯片+类型色字/边框；
+ * - 三种样式：DARK(类型色实底白字)、LIGHT(浅色底深色字+浅色边框；dark 下派生深底浅字：
+ *   底 lerp(类型色,fillBlank,0.85)、边 lerp(类型色,fillBlank,0.7)、字 ensureContrast(类型色,底,4.5)，
+ *   light 主题三组仍为历史硬编码零变化)、PLAIN(页面底色芯片+类型色字/边框；
  *   light 下页面底色即白，与历史白底逐像素一致；dark 下芯片底随 fillBlank，文字派生类型色亮变体保可读)。
  * - 三种尺寸：LARGE(14px)、DEFAULT(12px)、SMALL(12px)，高度依次递减。
  * - 可关闭模式：右侧渲染 AstCloseButton，点击触发关闭收缩动画后回调 onClosed。
@@ -69,11 +71,11 @@ public class AstTag extends AstDisplayComponent {
     /** 关闭按钮右侧安全距离 */
     private static final int CLOSE_RIGHT = 6;
 
-    /** LIGHT 样式下各类型的浅色背景色 */
+    /** LIGHT 样式下各类型的浅色背景色（light 主题专用；dark 走 lightBg() 派生） */
     private static final Color[] LIGHT_BG = {new Color(0xECF5FF), new Color(0xF0F9EB), new Color(0xFDF6EC), new Color(0xFEF0F0), new Color(0xF4F4F5)};
-    /** LIGHT 样式下各类型的浅色边框色 */
+    /** LIGHT 样式下各类型的浅色边框色（light 主题专用；dark 走 lightBorder() 派生） */
     private static final Color[] LIGHT_BORDER = {new Color(0xD9ECFF), new Color(0xE1F3D8), new Color(0xFAECD8), new Color(0xFDE2E2), new Color(0xE9E9EB)};
-    /** 深色文字变体，浅色/白底上对比度 >= 4.5:1（取值同 Button PLAIN_FG） */
+    /** 深色文字变体，浅色/白底上对比度 >= 4.5:1（取值同 Button PLAIN_FG；light 主题专用） */
     private static final Color[] DEEP_FG = {new Color(0x1d6fb5), new Color(0x2d6b18), new Color(0x955d12), new Color(0xb83232), new Color(0x606266)};
 
     /** 关闭回调回调函数 */
@@ -144,6 +146,38 @@ public class AstTag extends AstDisplayComponent {
         if (!theme().isDark()) return DEEP_FG[type];
         return org.swelement.core.ElementTheme.ensureContrast(
                 darkBg(type), theme().getFillBlank(), 4.5f);
+    }
+
+    /**
+     * LIGHT 样式芯片底（S-1 token 化；绘制与自检共用同一公式）。
+     * <p>light 主题返回历史硬编码 LIGHT_BG[type]（零变化）；dark 派生
+     * {@code lerp(类型色, fillBlank, 0.85)} —— 15% 类型色染入深底成深色 tint，
+     * 不再是浮在深界面上的浅色块。</p>
+     */
+    Color lightBg() {
+        if (!theme().isDark()) return LIGHT_BG[type];
+        return org.swelement.core.ElementTheme.lerp(darkBg(type), theme().getFillBlank(), 0.85f);
+    }
+
+    /**
+     * LIGHT 样式芯片边（S-1 token 化）。
+     * <p>light 主题返回历史硬编码 LIGHT_BORDER[type]（零变化）；dark 派生
+     * {@code lerp(类型色, fillBlank, 0.7)} —— 比芯片底多一档类型色饱和度，与 EP
+     * 「边比底更饱和」的层级关系一致。</p>
+     */
+    Color lightBorder() {
+        if (!theme().isDark()) return LIGHT_BORDER[type];
+        return org.swelement.core.ElementTheme.lerp(darkBg(type), theme().getFillBlank(), 0.7f);
+    }
+
+    /**
+     * LIGHT 样式文字墨（S-1 token 化）。
+     * <p>light 主题返回历史硬编码 DEEP_FG[type]（零变化）；dark 下浅色底深字不可读，
+     * 派生 {@code ensureContrast(类型色, 芯片底, 4.5)} —— 深底上向亮派生的浅变体（深底浅字）。</p>
+     */
+    Color lightFg() {
+        if (!theme().isDark()) return DEEP_FG[type];
+        return org.swelement.core.ElementTheme.ensureContrast(darkBg(type), lightBg(), 4.5f);
     }
 
     /**
@@ -234,8 +268,9 @@ public class AstTag extends AstDisplayComponent {
             closeBtn.setColor(Color.WHITE);
             closeBtn.setHoverColor(Color.WHITE);
         } else {
-            // light: 深色变体 × 对应浅色底；plain: 与芯片文字同源墨（light 深变体/dark 亮变体）。hover 统一 TEXT_PRIMARY
-            closeBtn.setColor(effect == EFFECT_PLAIN ? plainFg() : DEEP_FG[type]);
+            // light: 深色变体 × 对应浅色底；plain: 与芯片文字同源墨（light 深变体/dark 亮变体）；
+            // LIGHT: 与芯片文字同源（light 深变体/dark 浅变体）。hover 统一 TEXT_PRIMARY
+            closeBtn.setColor(effect == EFFECT_PLAIN ? plainFg() : lightFg());
             closeBtn.setHoverColor(theme().getTextPrimary());
         }
     }
@@ -298,7 +333,8 @@ public class AstTag extends AstDisplayComponent {
                 bg = theme().getFillBlank(); fg = plainFg(); border = darkBg(type);
                 break;
             default: // EFFECT_LIGHT（默认，向后兼容）
-                bg = LIGHT_BG[type]; fg = DEEP_FG[type]; border = LIGHT_BORDER[type];
+                // S-1：light 主题返回历史硬编码（零变化）；dark 派生深底浅字（lightBg/lightFg/lightBorder）
+                bg = lightBg(); fg = lightFg(); border = lightBorder();
                 break;
         }
         g2.setColor(bg);
@@ -372,6 +408,56 @@ public class AstTag extends AstDisplayComponent {
             org.swelement.core.theme.ThemeManager.setCurrent(savedTagTheme);
         }
         assert savedTagTheme.equals(theme().getName()) : "AstTag plain 回归后主题现场应恢复";
+        // ---- S-1 回归：LIGHT 效果底/边/字三组 token 化 ----
+        // 1) light 主题零变化证据：lightBg/lightBorder/lightFg 必须与旧硬编码逐位一致
+        String savedTagTheme2 = theme().getName();
+        Color[] legacyBg = {LIGHT_BG[0], LIGHT_BG[1], LIGHT_BG[2], LIGHT_BG[3], LIGHT_BG[4]};
+        Color[] legacyBd = {LIGHT_BORDER[0], LIGHT_BORDER[1], LIGHT_BORDER[2], LIGHT_BORDER[3], LIGHT_BORDER[4]};
+        Color[] legacyFg = {DEEP_FG[0], DEEP_FG[1], DEEP_FG[2], DEEP_FG[3], DEEP_FG[4]};
+        try {
+            for (String tn : new String[]{"element-light", "element-mac"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                for (int t = 0; t < 5; t++) {
+                    AstTag lt = new AstTag("标记", t, false);
+                    lt.setEffect(AstTag.EFFECT_LIGHT);
+                    assert lt.lightBg().getRGB() == legacyBg[t].getRGB()
+                            : tn + " LIGHT 底零变化 type=" + t + " got=" + lt.lightBg();
+                    assert lt.lightBorder().getRGB() == legacyBd[t].getRGB()
+                            : tn + " LIGHT 边零变化 type=" + t + " got=" + lt.lightBorder();
+                    assert lt.lightFg().getRGB() == legacyFg[t].getRGB()
+                            : tn + " LIGHT 字零变化 type=" + t + " got=" + lt.lightFg();
+                }
+            }
+            // 2) dark 主题：离屏渲染 LIGHT 标签，底像素 == 派生深底；字对底 ≥4.5:1；底不再是浅色
+            for (String tn : new String[]{"element-dark", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                for (int t = 0; t < 5; t++) {
+                    AstTag lt = new AstTag("标记", t, false);
+                    lt.setEffect(AstTag.EFFECT_LIGHT);
+                    Dimension pref = lt.getPreferredSize();
+                    lt.setSize(pref);
+                    java.awt.image.BufferedImage timg = new java.awt.image.BufferedImage(
+                            pref.width, pref.height, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D tg = timg.createGraphics();
+                    try { lt.paintComponent(tg); } finally { tg.dispose(); }
+                    int tp = timg.getRGB(3, timg.getHeight() / 2);
+                    Color bgExpect = lt.lightBg();
+                    int dS = Math.abs(((tp >> 16) & 0xFF) - bgExpect.getRed())
+                            + Math.abs(((tp >> 8) & 0xFF) - bgExpect.getGreen())
+                            + Math.abs((tp & 0xFF) - bgExpect.getBlue());
+                    assert (tp >>> 24) > 200 && dS <= 6 : tn + " LIGHT 芯片底应为派生深 tint, type=" + t
+                            + " px=" + Integer.toHexString(tp) + " expect=" + bgExpect;
+                    assert (tp & 0xFFFFFF) != (new Color(0xECF5FF).getRGB())
+                            : tn + " LIGHT 芯片不得残留浅色硬编码底, type=" + t;
+                    assert org.swelement.core.ElementTheme.luminance(bgExpect) < 0.35f
+                            : tn + " LIGHT 派生底应为深色面, type=" + t;
+                    assertContrast(lt.lightFg(), bgExpect, tn + " tag LIGHT 派生字 type=" + t);
+                }
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedTagTheme2);
+        }
+        assert savedTagTheme2.equals(theme().getName()) : "AstTag LIGHT 回归后主题现场应恢复";
         // 挂载前禁用：addNotify 创建的 × 必须同步禁用态（否则禁用标签上出现可点的 ×）
         // 场景：容器先 setEnabled(false) 再入窗口（AstSelect 禁用态多选即如此）
         final Throwable[] errPre = {null};
