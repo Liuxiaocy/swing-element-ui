@@ -15,7 +15,8 @@ import java.util.function.Consumer;
  * 日历组件 — 月份网格，可前后翻月、选中日期、高亮"今日"。
  *
  * <p>提供完整的日历视图，支持月份/年份导航、日期选择、鼠标悬停高亮等功能。
- * 当前日期会以主色调背景高亮显示，选中日期显示边框，非当月日期以灰色显示。</p>
+ * 今日日期以 primary 描边圆框 + primary 派生文字高亮，选中日期为 primary 实心底白字
+ * （S-8/S-13 选中态语言统一，与 AstDatePicker 面板同一套），非当月日期以灰色显示。</p>
  *
  * <h3>用法示例：</h3>
  * <pre>{@code
@@ -27,11 +28,12 @@ import java.util.function.Consumer;
  * <h3>设计要点：</h3>
  * <ul>
  *   <li>顶部标题栏：左 ‹ / 右 › 切换月份（AstIcon CHEVRON 矢量箭头），中间显示 "YYYY 年 MM 月"</li>
- *   <li>星期表头：日 一 二 三 四 五 六，TEXT_REGULAR 13px</li>
- *   <li>日期网格：6 行 × 7 列，每格 36×36，当日 PRIMARY 填充白字，选中 INFO 边框，
- *       非本月 TEXT_PLACEHOLDER，本月 TEXT_MAIN，hover FILL_BASE</li>
+ *   <li>星期表头：日 一 二 三 四 五 六，TEXT_REGULAR（S-13 统一视觉参数）</li>
+ *   <li>日期网格：6 行 × 7 列，每格 36×32（S-13 统一到 AstDatePicker 面板套）；当日 primary
+ *       1.5px 描边圆框 + primary 派生文字，选中 primary 实心底白字，非本月 TEXT_PLACEHOLDER，
+ *       本月 TEXT_PRIMARY，hover FILL_BASE（S-8/S-13 选中态语言统一）</li>
  *   <li>切换月份时整面板淡入（alpha 动画 180ms easeOut）</li>
- *   <li>对比度：日期文字白底断言；当日白字 PRIMARY 底按惯例跳过</li>
+ *   <li>对比度：日期文字白底断言；今日格文字 primary 派生到 ≥4.5:1</li>
  * </ul>
  *
  * @author swelement
@@ -66,8 +68,11 @@ public class AstCalendar extends AstInteractiveComponent {
         anim.setProgress("fade", 1f);
     }
 
-    /** 日期单元格大小（36×36 像素） */
-    private static final int CELL = 36;
+    /** 日期格宽（36 像素；S-13 统一视觉参数：与 AstDatePicker 面板同套） */
+    private static final int CELL_W = 36;
+
+    /** 日期格高（32 像素；S-13 统一：原 36 与 AstDatePicker 面板 36×32 冲突） */
+    private static final int CELL_H = 32;
 
     /** 标题栏高度（40 像素） */
     private static final int HEADER_H = 40;
@@ -223,14 +228,14 @@ public class AstCalendar extends AstInteractiveComponent {
      *
      * @return 包含边距的首选尺寸，宽度为 7 个单元格 + 16 像素，高度为标题栏 + 星期表头 + 6 行单元格 + 16 像素
      */
-    @Override public Dimension getPreferredSize() { return new Dimension(7 * CELL + 16, HEADER_H + WEEK_H + 6 * CELL + 16); }
+    @Override public Dimension getPreferredSize() { return new Dimension(7 * CELL_W + 16, HEADER_H + WEEK_H + 6 * CELL_H + 16); }
 
     /**
      * 获取组件的最小大小。
      *
      * @return 不含边距的最小尺寸，宽度为 7 个单元格，高度为标题栏 + 星期表头 + 6 行单元格
      */
-    @Override public Dimension getMinimumSize() { return new Dimension(7 * CELL, HEADER_H + WEEK_H + 6 * CELL); }
+    @Override public Dimension getMinimumSize() { return new Dimension(7 * CELL_W, HEADER_H + WEEK_H + 6 * CELL_H); }
 
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
@@ -318,8 +323,8 @@ public class AstCalendar extends AstInteractiveComponent {
      */
     private int cellAt(int x, int y) {
         int ox = 8, oy = HEADER_H + WEEK_H + 8;
-        int cx = (x - ox) / CELL;
-        int cy = (y - oy) / CELL;
+        int cx = (x - ox) / CELL_W;
+        int cy = (y - oy) / CELL_H;
         if (cx < 0 || cx > 6 || cy < 0 || cy > 5) return -1;
         return cy * 7 + cx;
     }
@@ -356,9 +361,10 @@ public class AstCalendar extends AstInteractiveComponent {
         g2.setFont(theme().getFontSmall());
         fm = g2.getFontMetrics();
         g2.setColor(theme().getTextRegular());
+        assertContrast(theme().getTextRegular(), getBackground0(), "AstCalendar weekday");
         for (int i = 0; i < 7; i++) {
             String s = WEEK[i];
-            int sx = ox + i * CELL + (CELL - fm.stringWidth(s)) / 2;
+            int sx = ox + i * CELL_W + (CELL_W - fm.stringWidth(s)) / 2;
             g2.drawString(s, sx, oy + fm.getAscent() + 4);
         }
         oy += WEEK_H;
@@ -372,7 +378,7 @@ public class AstCalendar extends AstInteractiveComponent {
         int todayY = today.get(Calendar.YEAR), todayM = today.get(Calendar.MONTH), todayD = today.get(Calendar.DAY_OF_MONTH);
         for (int i = 0; i < 42; i++) {
             int col = i % 7, row = i / 7;
-            int x = ox + col * CELL, y = oy + row * CELL;
+            int x = ox + col * CELL_W, y = oy + row * CELL_H;
             int day = i - firstWeekday + 1;
             boolean inMonth = (day >= 1 && day <= daysInMonth);
             int shown = inMonth ? day : (day < 1 ? prevDim - (firstWeekday - 1 - i) : day - daysInMonth);
@@ -381,36 +387,40 @@ public class AstCalendar extends AstInteractiveComponent {
             boolean isHover = (i == hoverCell);
             Color fg;
             Color bg = null;
-            if (isToday) { bg = todayBg(); fg = Color.WHITE; }
-            else if (isSel) { fg = theme().getTextPrimary(); }
-            else if (isHover) { bg = theme().getFillBase(); fg = theme().getTextPrimary(); }
+            if (isToday) {
+                // S-13/S-8：今日 = primary 描边圆框 + primary 派生文字（与 AstDatePicker 面板统一；
+                // 原「实心加深 primary 白字」与选中日 info 边框的强弱倒挂一并消除）
+                fg = todayInk();
+                assertContrast(fg, getBackground0(), "AstCalendar today text");
+            } else if (isSel) {
+                // S-8/S-13：选中日 = primary 实心底白字（endpointBg，与 AstDatePicker 单值选中/区间端点同一语言；
+                // 原 info 灰 2px 边框与全库「选中=primary 系」语言冲突）
+                bg = endpointBg();
+                fg = Color.WHITE;
+                assertContrast(fg, bg, "AstCalendar selected day");
+            } else if (isHover) { bg = theme().getFillBase(); fg = theme().getTextPrimary(); }
             else if (!inMonth) { fg = theme().getTextPlaceholder(); }
             else { fg = theme().getTextPrimary(); }
-            if (isToday) {
-                assertContrast(fg, bg, "AstCalendar today chip");
-            } else if (inMonth) {
+            if (!isSel && inMonth) {
                 assertContrast(fg, bg != null ? bg : getBackground0(), "AstCalendar day " + day);
             }
             if (bg != null) {
                 g2.setColor(bg);
-                g2.fill(new RoundRectangle2D.Float(x+1, y+1, CELL-2, CELL-2, 6, 6));
+                g2.fill(new RoundRectangle2D.Float(x+2, y+2, CELL_W-4, CELL_H-4, 4, 4));
+            }
+            if (isToday) {
+                Color p = theme().getPrimary();
+                g2.setColor(p);
+                g2.setStroke(new BasicStroke(1.5f));
+                g2.draw(new RoundRectangle2D.Float(x + 2.5f, y + 2.5f, CELL_W - 5, CELL_H - 5, 4, 4));
             }
             g2.setColor(fg);
             g2.setFont(theme().getFontSmall());
             FontMetrics fm2 = g2.getFontMetrics();
             String s = String.valueOf(shown);
-            int sx = x + (CELL - fm2.stringWidth(s)) / 2;
-            int sy = y + (CELL - fm2.getHeight()) / 2 + fm2.getAscent();
+            int sx = x + (CELL_W - fm2.stringWidth(s)) / 2;
+            int sy = y + (CELL_H - fm2.getHeight()) / 2 + fm2.getAscent();
             g2.drawString(s, sx, sy);
-            // 选中态：INFO 色圆角边框（与类文档一致）。此前实现为主色文字 + 主色 30 alpha
-            // 底色——真实重绘时 assertContrast 忽略 alpha，fg/bg 原始 RGB 相同（比率 1.0）
-            // 抛 AssertionError 中断 paintComponent，用户看到"点击不选中"；且该配色本身
-            // 也不满足 WCAG AA（主色文字主色调底 ~3:1）。边框为非文字装饰，不适用文字对比度。
-            if (isSel && !isToday) {
-                g2.setColor(theme().getInfo());
-                g2.setStroke(new BasicStroke(2f));
-                g2.draw(new RoundRectangle2D.Float(x + 1, y + 1, CELL - 3, CELL - 3, 6, 6));
-            }
         }
         g2.setComposite(oldComp);
         g2.dispose();
@@ -469,11 +479,18 @@ public class AstCalendar extends AstInteractiveComponent {
     // ==================== 颜色派生（包私有：自检用同一公式断言，避免绘制与断言两套算法漂移）====================
 
     /**
-     * 今日格底色：主色沿"远离白字"方向加深到白字 ≥ 4.5:1（AstCascader/AstPagination 同式）。
-     * <p>原实现今日格主色底配白字 2.78:1（light/dark）、4.02:1（mac）、3.65:1（mac-dark），
-     * 且原自检断言显式跳过今日格。</p>
+     * 选中日实心底（S-8/S-13 统一）：主色沿"远离白字"方向加深到白字 ≥ 4.5:1
+     * （与 {@link AstDatePicker#endpointBg} 同式同语言——「选中=primary 实心系」；
+     * 原选中日为 info 灰 2px 边框，与全库「选中=primary 系」语言冲突且比今日格更不起眼）。
      */
-    Color todayBg() { return ElementTheme.ensureContrast(theme().getPrimary(), Color.WHITE, 4.5f); }
+    Color endpointBg() { return ElementTheme.ensureContrast(theme().getPrimary(), Color.WHITE, 4.5f); }
+
+    /**
+     * 今日格文字墨（S-13 统一）：今日改 primary 描边圆框（非文字图形豁免），
+     * 数字用 primary 派生到对面板底 fillBlank ≥ 4.5:1（与 {@link AstDatePicker#todayInk} 同式；
+     * 原实现今日格实心 primary 加深底白字，与 DatePicker 的「今天=描边」互相冲突）。
+     */
+    Color todayInk() { return ElementTheme.ensureContrast(theme().getPrimary(), theme().getFillBlank(), 4.5f); }
 
     @Override
     protected void selfCheck() {
@@ -549,10 +566,12 @@ public class AstCalendar extends AstInteractiveComponent {
         }
         assert anyPainted : "calendar 应绘制出非透明像素";
 
-        // 回归（Bug 6）：选中态必须能真实绘制。此前选中样式为主色文字 + 主色 30-alpha 底色，
-        // assertContrast 忽略 alpha 后 fg/bg 原始 RGB 相同（比率 1.0），真实重绘时在
-        // paintComponent 内抛 AssertionError 中断绘制 → 用户看到"点击日期格子没有选择"。
-        // 现选中态 = TEXT_PRIMARY 文字 + INFO 圆角边框，离屏绘制不得抛断言，且须画出行边框。
+        // 回归（Bug 6 + S-8/S-13 重写）：选中态必须能真实绘制且可辨识。此前选中样式曾经历
+        // 「主色文字 + 主色 30 alpha 底色」（assertContrast 忽略 alpha 后 fg/bg 相同，比率 1.0，
+        // 真实重绘时在 paintComponent 内抛 AssertionError 中断绘制 → 用户看到"点击不选中"）
+        // 与「info 灰 2px 边框」（与全库「选中=primary 系」语言冲突）。
+        // 现选中态 = endpointBg 实心底白字（与 AstDatePicker 单值选中/区间端点同一语言），
+        // 离屏绘制不得抛断言，且选中格中心像素必须 == endpointBg、格内存在白色数字笔画。
         java.util.Calendar todayCal = java.util.Calendar.getInstance();
         int selDayForTest = 15;
         if (todayCal.get(java.util.Calendar.YEAR) == 2026 && todayCal.get(java.util.Calendar.MONTH) == 7
@@ -563,25 +582,57 @@ public class AstCalendar extends AstInteractiveComponent {
         Graphics2D sg = selImg.createGraphics();
         try { cal2.paint(sg); } finally { sg.dispose(); }
         int selCell = cal2.gridInfo()[0] + selDayForTest - 1;
-        int bx = 8 + (selCell % 7) * CELL, by = HEADER_H + WEEK_H + 8 + (selCell / 7) * CELL;
-        int infoRgb = theme().getInfo().getRGB() & 0xFFFFFF;
-        boolean borderPainted = false;
-        outer2:
-        for (int y = by; y < by + CELL; y++) {
-            for (int x = bx; x < bx + CELL; x++) {
-                if ((selImg.getRGB(x, y) & 0xFFFFFF) == infoRgb) { borderPainted = true; break outer2; }
+        int bx = 8 + (selCell % 7) * CELL_W, by = HEADER_H + WEEK_H + 8 + (selCell / 7) * CELL_H;
+        Color selExpected = cal2.endpointBg();
+        Color selCenter = new Color(selImg.getRGB(bx + CELL_W / 2, by + CELL_H / 2));
+        int selDiff = Math.abs(selCenter.getRed() - selExpected.getRed())
+                + Math.abs(selCenter.getGreen() - selExpected.getGreen())
+                + Math.abs(selCenter.getBlue() - selExpected.getBlue());
+        assert selDiff <= 6 : "选中日期格中心应为 endpointBg 实心底（Bug 6 回归 + S-8/S-13）, px="
+                + selCenter + " expected=" + selExpected;
+        boolean whiteInk = false;
+        for (int y = by + 4; y < by + CELL_H - 4 && !whiteInk; y++) {
+            for (int x = bx + 4; x < bx + CELL_W - 4; x++) {
+                Color wc = new Color(selImg.getRGB(x, y));
+                if (wc.getRed() >= 250 && wc.getGreen() >= 250 && wc.getBlue() >= 250) { whiteInk = true; break; }
             }
         }
-        assert borderPainted : "选中日期应绘制 INFO 色边框（Bug 6 回归）";
+        assert whiteInk : "选中日期格内应存在白色数字笔画（S-8/S-13）";
+        // 今日格：primary 描边圆框必须实际绘出（当月实例 + 描边环边缘采样存在接近 primary 的像素；
+        // 容差 90 覆盖 1.5px 描边的抗锯齿边缘混色，仍远区别于 fillBase/白底）
+        AstCalendar calToday = new AstCalendar();   // 默认即当月
+        calToday.setSize(calToday.getPreferredSize());
+        java.awt.image.BufferedImage todayImg = new java.awt.image.BufferedImage(
+                calToday.getWidth(), calToday.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D tg2 = todayImg.createGraphics();
+        try { calToday.paint(tg2); } finally { tg2.dispose(); }
+        int tCell = calToday.gridInfo()[0] + todayCal.get(java.util.Calendar.DAY_OF_MONTH) - 1;
+        int tbx = 8 + (tCell % 7) * CELL_W, tby = HEADER_H + WEEK_H + 8 + (tCell / 7) * CELL_H;
+        Color pr = theme().getPrimary();
+        boolean ringPainted = false;
+        outerToday:
+        for (int y = tby + 1; y < tby + CELL_H - 1 && !ringPainted; y++) {
+            for (int x = tbx + 1; x < tbx + CELL_W - 1; x++) {
+                boolean onEdge = (x <= tbx + 4 || x >= tbx + CELL_W - 5 || y <= tby + 4 || y >= tby + CELL_H - 5);
+                if (!onEdge) continue;
+                Color p = new Color(todayImg.getRGB(x, y));
+                int d = Math.abs(p.getRed() - pr.getRed()) + Math.abs(p.getGreen() - pr.getGreen())
+                        + Math.abs(p.getBlue() - pr.getBlue());
+                if (d <= 90) { ringPainted = true; break outerToday; }
+            }
+        }
+        assert ringPainted : "今日格应绘出 primary 描边圆框（S-13）";
         cal2.selDay = -1;
         assertKeyboardAccessible(this, "AstCalendar");
 
-        // ---- 四主题对比度矩阵：今日格白字 on 主色底（对绘制实际使用的色断言）----
+        // ---- 四主题对比度矩阵：今日格文字墨 on fillBlank、选中日白字 on endpointBg
+        //      （S-13 统一语言后对绘制实际使用的色断言）----
         String savedCalTheme = theme().getName();
         try {
             for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
-                assertContrast(Color.WHITE, todayBg(), tn + " AstCalendar 今日格白字 on 今日底");
+                assertContrast(todayInk(), theme().getFillBlank(), tn + " AstCalendar 今日格文字 on fillBlank");
+                assertContrast(Color.WHITE, endpointBg(), tn + " AstCalendar 选中日白字 on endpointBg");
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedCalTheme);

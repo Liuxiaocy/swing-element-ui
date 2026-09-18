@@ -32,7 +32,8 @@ import java.util.function.Consumer;
  *  - 触发框：AstButton 风格，显示 YYYY-MM-DD（区间模式显示 "start  至  end"，未选侧显示 placeholder）。
  *    悬停时触发框描边由 BORDER_BASE 淡入到 PRIMARY（"boxHover" 通道，180ms），与 AstInput 的 hover 观感一致。
  *  - 弹层：单值模式一块日历面板；区间模式左右并排两块（左=起始月，右=起始月+1），各自独立翻月。
- *    日期格（日历面板）有独立 hover 反馈：悬停格淡入浅 PRIMARY 底纹（"dayHover" 通道，120ms）。
+ *    日期格（日历面板）有独立 hover 反馈：悬停格淡入 fillBase 灰底（"dayHover" 通道，120ms；
+ *    S-13 月历视觉语言统一——与 AstCalendar 的 hover 同语）。
  *  - 区间选取：点击-点击——第一次点设 start，第二次点设 end（end&lt;start 自动交换），两者都选后再点开启新一轮。
  *    联动高亮：start/end 实心 PRIMARY 底白字；两者之间的日期浅 PRIMARY 底纹（TEXT_PRIMARY 文字，做 AA 断言）；
  *    未选 end 时悬浮某天预览 [start, hover] 区间。禁用项/其他月份用静音灰（豁免对比度）。
@@ -66,7 +67,8 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
     private static final int CELL_H = 32;
     private static final int CAL_W = CELL_W * 7 + 16; // 7 cols + padding
     private static final int HEADER_H = 40;
-    private static final int WEEKDAY_H = 28;
+    /** 星期行高（S-13 统一：24，与 AstCalendar 星期行高一致；原 28 不在任何一套月历参数里） */
+    private static final int WEEKDAY_H = 24;
     /** 底部「点击今天」栏高度：与 handleClick 的命中条带（footerTopY..footerTopY+FOOTER_H）一致。 */
     private static final int FOOTER_H = 24;
 
@@ -512,7 +514,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
      * 本面板持有自己的 {@link AnimationManager}，因为弹层 reparent 后面板不在
      * AstDatePicker 的组件树里，外部 anim 的 tick 不会触发本面板重绘。
      * <p>
-     * 布局：顶部月份标题（40px）+ 星期行（28px）+ 6行7列日期格（每格 36×32）+ 底部"今天"按钮。
+     * 布局：顶部月份标题（40px）+ 星期行（24px，S-13 统一）+ 6行7列日期格（每格 36×32）+ 底部"今天"按钮。
      */
     private final class CalendarPanel extends JPanel {
         LocalDate viewMonth;
@@ -648,14 +650,15 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                     AstDatePicker.this.theme().getTextRegular(), navSize, 0f);
             rg.dispose();
 
-            // Weekday row
+            // Weekday row（S-13 统一：星期行 textRegular——原 textPlaceholder ~1.9:1 且无断言兜底）
             int wky = HEADER_H;
             g2.setFont(AstDatePicker.this.theme().getFontSmall());
             FontMetrics wfm = g2.getFontMetrics();
+            g2.setColor(AstDatePicker.this.theme().getTextRegular());
+            AstDatePicker.this.assertContrast(AstDatePicker.this.theme().getTextRegular(), bg, "AstDatePicker weekday");
             for (int i = 0; i < 7; i++) {
                 int cx = 8 + i * CELL_W + (CELL_W - wfm.stringWidth(WEEKDAYS[i])) / 2;
                 int cy = wky + (WEEKDAY_H - wfm.getHeight()) / 2 + wfm.getAscent();
-                g2.setColor(AstDatePicker.this.theme().getTextPlaceholder());
                 g2.drawString(WEEKDAYS[i], cx, cy);
             }
 
@@ -712,8 +715,9 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                         g2.setColor(AstDatePicker.this.theme().getTextPrimary());
                         AstDatePicker.this.assertContrast(AstDatePicker.this.theme().getTextPrimary(), bandTint, "AstDatePicker range band");
                     } else if (isHovered) {
-                        // 悬停格：浅 PRIMARY 底纹（浓度随动画淡入）+ TEXT_PRIMARY 文字（做 AA 断言）
-                        Color hvTint = lerp(bg, AstDatePicker.this.theme().getPrimary(), 0.12f * hoverP);
+                        // 悬停格（S-13 统一）：hover = fillBase 灰底（与 AstCalendar hover 同语；
+                        // 原浅 PRIMARY 底纹与选中/区间底纹语言重叠），浓度随动画淡入 + TEXT_PRIMARY 文字
+                        Color hvTint = lerp(bg, AstDatePicker.this.theme().getFillBase(), hoverP);
                         g2.setColor(hvTint);
                         g2.fill(new RoundRectangle2D.Float(cellX + 2, cellY + 2, CELL_W - 4, CELL_H - 4, 4, 4));
                         g2.setColor(AstDatePicker.this.theme().getTextPrimary());
