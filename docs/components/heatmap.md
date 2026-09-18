@@ -1,0 +1,41 @@
+# Heatmap 热力图
+
+类目网格热力图：行 × 列值矩阵，`ColorScale` 连续着色（色标由调用方传入，示例采用
+`LinearColorScale.blueGreenRed()` 三段线性预设）；`Double.NaN` 表示空格——不画、不命中、不参与极值归一。右侧垂直渐变色条图例
+（上=high 色，两端标注 max/min），可选行列标题（默认开），hover 单元格 tooltip（「行名 × 列名」+ 值）。
+入场 400ms 整体淡入。
+
+```java
+import java.util.Arrays;
+import org.swelement.chart.HeatmapData;
+import org.swelement.chart.LinearColorScale;
+import org.swelement.ui.AstHeatmap;
+
+HeatmapData data = new HeatmapData(
+        Arrays.asList("周一", "周二"),
+        Arrays.asList("上午", "下午", "晚间"),
+        new double[][]{{3, 8, 5}, {7, Double.NaN, 2}});
+AstHeatmap heatmap = new AstHeatmap(data, LinearColorScale.blueGreenRed());
+```
+
+## HeatmapData 方法
+
+| 方法 | 说明 |
+|---|---|
+| `HeatmapData(List<String> rowNames, List<String> colNames, double[][] values)` | 构造（行列名非空、values 必须为 rows × cols，否则抛 IllegalArgumentException；构造深拷贝入参） |
+| `getRowNames()` / `getColNames()` | 行/列名（不可变视图） |
+| `getRowCount()` / `getColCount()` | 行数/列数 |
+| `getValues()` | 值矩阵深拷贝 |
+| `getValue(int row, int col)` | 取值（NaN 返回 null = 空格；越界抛 IndexOutOfBoundsException） |
+| `getMin()` / `getMax()` | 非空格值极值（全空格返回 0/0） |
+
+## Heatmap 方法
+
+| 方法 | 说明 |
+|---|---|
+| `AstHeatmap(HeatmapData, ColorScale)` | 构造（data/scale 为 null 抛 IllegalArgumentException） |
+| `setData(HeatmapData)` | 设置数据（重放入场动画） |
+| `setColorScale(ColorScale)` | 更换色标（null 抛 IllegalArgumentException） |
+| `setShowHeaders(boolean)` / `isShowHeaders()` | 行列标题显隐（默认 true） |
+
+自检：`java -ea -cp out org.swelement.ui.AstHeatmap`（数据模型另见 `java -ea -cp out org.swelement.chart.HeatmapData`）

@@ -86,6 +86,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | Breadcrumb 面包屑 | [文档](docs/components/breadcrumb.md) | AstBreadcrumbDemo |
 | Button 按钮 | [文档](docs/components/button.md) | ButtonDemo |
 | Calendar 日历 | — | — |
+| CalendarHeatmap 日历热力图 | [文档](docs/components/calendarheatmap.md) | AstChartDemo |
 | Card 卡片 | — | AstCardDemo |
 | Carousel 走马灯 | — | — |
 | Cascader 级联选择 | — | — |
@@ -98,8 +99,10 @@ java -ea -cp out org.swelement.ui.AstPagination
 | Divider 分割线 | — | — |
 | Drawer 抽屉 | — | — |
 | Dropdown 下拉菜单 | — | — |
+| Funnel 漏斗图 | [文档](docs/components/funnel.md) | AstChartDemo |
 | Form 表单 | — | AstFormDemo |
 | Gauge 仪表盘 | [文档](docs/components/gauge.md) | AstChartDemo |
+| Heatmap 热力图 | [文档](docs/components/heatmap.md) | AstChartDemo |
 | Icon 图标 | — | AstIconDemo |
 | Input 输入框 | [文档](docs/components/input.md) | InputDemo |
 | InputNumber 数字输入 | — | — |
