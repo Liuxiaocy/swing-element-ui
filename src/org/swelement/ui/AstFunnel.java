@@ -1,0 +1,252 @@
+package org.swelement.ui;
+
+import org.swelement.chart.ChartData;
+import org.swelement.chart.ChartPalette;
+import org.swelement.chart.LinearScale;
+import org.swelement.framework.AstDisplayComponent;
+
+import javax.swing.*;
+import java.awt.*;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.geom.Path2D;
+import java.awt.image.BufferedImage;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 漏斗图（V3 spec §7）：ChartData 第一系列驱动（类目=阶段、值=数值，与饼图同模式）。
+ * 居中对称梯形序列（宽度 ∝ 归一值，末项底宽 0.6 顶宽），内部标签常显，hover 提亮。
+ * 负值/NaN 项跳过（与饼图 clamp-0 同策略）。数据序即绘制序（建议降序传入）。
+ * 动画："enter" 通道 400ms 逐层错峰落下。
+ */
+public class AstFunnel extends AstDisplayComponent {
+
+    /** 层间距（px）。 */
+    private static final int LAYER_GAP = 6;
+    /** 末项底宽占其顶宽比例。 */
+    private static final double LAST_BOTTOM_RATIO = 0.6d;
+    /** 最小层高：低于此不画内部标签（px）。 */
+    private static final int MIN_LABELED_H = 18;
+
+    private ChartData data;
+    private final ChartPalette palette;
+    private int hoverIndex = -1;
+
+    public AstFunnel(ChartData data) {
+        if (data == null) throw new IllegalArgumentException("data cannot be null");
+        anim.register("enter", 400, org.swelement.core.Easing::easeOut);
+        palette = ChartPalette.resolve(theme());
+        setData(data);
+        addMouseListener(new MouseAdapter() {
+            public void mouseMoved(MouseEvent e) { onMoved(e); }
+            public void mouseExited(MouseEvent e) {
+                if (hoverIndex != -1) { hoverIndex = -1; repaint(); }
+            }
+        });
+        // MouseAdapter 默认不接收 motion 事件，必须启用掩码 mouseMoved 才触发
+        enableEvents(java.awt.AWTEvent.MOUSE_MOTION_EVENT_MASK);
+    }
+
+    public final void setData(ChartData d) {
+        if (d == null) throw new IllegalArgumentException("data cannot be null");
+        this.data = d;
+        this.data.addListener(new ChartData.ChartDataListener() {
+            public void dataChanged() { repaint(); }
+        });
+        anim.go("enter", 0f, 1f);
+        repaint();
+    }
+
+    public ChartData getChartData() { return data; }
+
+    private void onMoved(MouseEvent e) {
+        Rectangle[] layers = lastLayers.toArray(new Rectangle[0]);
+        int hit = -1;
+        for (int i = 0; i < layers.length; i++) if (layers[i].contains(e.getPoint())) { hit = i; break; }
+        if (hit != hoverIndex) { hoverIndex = hit; repaint(); }
+    }
+
+    private final List<Rectangle> lastLayers = new ArrayList<Rectangle>();
+    private final List<String> lastNames = new ArrayList<String>();
+    private final List<Double> lastValues = new ArrayList<Double>();
+
+    @Override
+    public Dimension getPreferredSize() { return new Dimension(280, 240); }
+
+    @Override
+    protected void paintComponent(Graphics g) {
+        super.paintComponent(g);
+        int w = getWidth(), h = getHeight();
+        if (w <= 0 || h <= 0 || data == null) return;
+        Graphics2D g2 = createGraphics(g);
+        try {
+            // 可见正值项收集（与饼图 clamp-0 同口径：负值/NaN 不画不命中）
+            List<String> names = new ArrayList<String>();
+            List<Double> vals = new ArrayList<Double>();
+            double max = 0d;
+            List<Double> seriesVals = firstSeriesValues();
+            List<String> cats = data.getCategories();
+            int n = Math.min(cats.size(), seriesVals.size());
+            for (int i = 0; i < n; i++) {
+                double v = seriesVals.get(i) == null ? Double.NaN : seriesVals.get(i);
+                if (Double.isNaN(v) || v < 0) continue; // 负值按 0：不画不命中
+                names.add(cats.get(i));
+                vals.add(v);
+                max = Math.max(max, v);
+            }
+            lastLayers.clear();
+            lastNames.clear();
+            lastValues.clear();
+            if (vals.isEmpty()) return;
+            float enter = Math.max(0f, Math.min(1f, anim.getProgress("enter")));
+            int plotW = w - theme().getSpaceElement() * 2;
+            int totalH = h - theme().getSpaceElement() * 2;
+            int fullLayerH = Math.max(4, (totalH - LAYER_GAP * (vals.size() - 1)) / vals.size());
+            int cx = w / 2;
+            int y = theme().getSpaceElement();
+            FontMetrics fm = g2.getFontMetrics(theme().getFontCaption());
+            for (int i = 0; i < vals.size(); i++) {
+                double norm = max > 0 ? vals.get(i) / max : 0d;
+                // 逐层错峰：层 i 相位 clamp(enter×1.4 − i×0.1)
+                float phase = Math.max(0f, Math.min(1f, enter * 1.4f - i * 0.1f));
+                // 顶宽 = 本层归一值（第 i 层顶宽自然 = 第 i-1 层底宽 bottomNorm，梯形首尾相接）
+                int topW = (int) Math.round(norm * plotW);
+                double bottomNorm = (i + 1 < vals.size()) ? vals.get(i + 1) / max
+                        : norm * LAST_BOTTOM_RATIO;
+                int botW = (int) Math.round(bottomNorm * plotW);
+                int drawH = (int) Math.round(fullLayerH * phase);
+                if (drawH <= 0) continue;
+                int x0 = cx - topW / 2, x1 = cx + topW / 2;
+                int x2 = cx - botW / 2, x3 = cx + botW / 2;
+                int y1 = y + drawH;
+                Color base = palette.seriesColor(i);
+                Color fill = hoverIndex == i ? org.swelement.core.ElementTheme.lighten(base, 0.2f) : base;
+                g2.setColor(fill);
+                Path2D trapezoid = new Path2D.Float();
+                trapezoid.moveTo(x0, y);
+                trapezoid.lineTo(x1, y);
+                trapezoid.lineTo(x3, y1);
+                trapezoid.lineTo(x2, y1);
+                trapezoid.closePath();
+                g2.fill(trapezoid);
+                lastLayers.add(new Rectangle(Math.min(x0, x2), y,
+                        Math.max(x1, x3) - Math.min(x0, x2), drawH));
+                lastNames.add(names.get(i));
+                lastValues.add(vals.get(i));
+                // 内部标签（层高足够且相位完成）
+                if (drawH >= MIN_LABELED_H && phase >= 1f) {
+                    String text = names.get(i) + " " + LinearScale.formatTick(vals.get(i), 0.001d);
+                    g2.setColor(org.swelement.core.ElementTheme.pickTextColorForBg(fill));
+                    g2.drawString(text, cx - fm.stringWidth(text) / 2f, y + drawH / 2f + fm.getAscent() / 2f);
+                }
+                y = y1 + LAYER_GAP;
+            }
+        } finally {
+            g2.dispose();
+        }
+    }
+
+    /** 第一系列的值（缺位为 null）。 */
+    private List<Double> firstSeriesValues() {
+        List<Double> out = new ArrayList<Double>();
+        if (data.getSeriesCount() == 0) return out;
+        List<Double> vals = data.getSeries().get(0).getValues();
+        for (int i = 0; i < data.getCategoryCount(); i++) {
+            out.add(i < vals.size() ? vals.get(i) : null);
+        }
+        return out;
+    }
+
+    // ==================== 自检 ====================
+
+    @Override
+    protected void selfCheck() {
+        boolean prev = org.swelement.core.Animator.isAnimationsEnabled();
+        try {
+            org.swelement.core.Animator.setAnimationsEnabled(false);
+            ChartData d = sample(); // 3 阶段 100/60/30
+            AstFunnel funnel = new AstFunnel(d);
+            funnel.setSize(280, 240);
+            BufferedImage img = render(funnel);
+
+            // ① 顶层层色 = 色板[0]，且顶层居中（左右对称采样同为层色）
+            Rectangle top = funnel.lastLayers.get(0);
+            Color c0 = funnel.palette.seriesColor(0);
+            assert colorNear(img, top.x + top.width / 4, top.y + top.height / 2, c0, 40) : "顶层应有色板 0 色";
+            assert colorNear(img, top.x + top.width * 3 / 4, top.y + top.height / 2, c0, 40) : "顶层应左右对称";
+
+            // ② 宽度 ∝ 值：第二层顶宽（=第一层底宽）窄于第一层顶宽
+            Rectangle second = funnel.lastLayers.get(1);
+            assert second.width < top.width : "第二层应窄于第一层";
+
+            // ③ 标签像素：层高 ≥ MIN_LABELED_H 时应有标签文字（pickTextColorForBg 对比色）
+            int textPixels = countColor(img, org.swelement.core.ElementTheme.pickTextColorForBg(c0));
+            assert textPixels > 0 : "层内应有标签文字像素";
+            // ③b 标签文字对层底色的对比度（WCAG AA；hover 提亮层同函数取色，随底色保证）
+            assertContrast(org.swelement.core.ElementTheme.pickTextColorForBg(c0), c0, "漏斗内部标签", 4.5f);
+
+            // ④ 负值跳过：混合符号数据不画负值层
+            ChartData dm = new ChartData(java.util.Arrays.asList("甲", "乙", "丙"));
+            dm.addSeries(new org.swelement.chart.Series("F", 100d, -20d, 60d));
+            AstFunnel fm = new AstFunnel(dm);
+            fm.setSize(280, 240);
+            BufferedImage imgM = render(fm);
+            assert fm.lastLayers.size() == 2 : "负值层应跳过, got " + fm.lastLayers.size();
+
+            // ⑤ hover 提亮：hoverIndex=0 → 顶层中心必须为提亮色（探针在层中心、远离 2px
+            //    圆角边缘，提亮是核心行为，不允许空析取退化——参考 V1 T5 修复裁定）
+            funnel.hoverIndex = 0;
+            BufferedImage imgH = render(funnel);
+            Color hi = org.swelement.core.ElementTheme.lighten(c0, 0.2f);
+            assert colorNear(imgH, top.x + top.width / 2, top.y + top.height / 2, hi, 40)
+                    : "hover 层必须为提亮色";
+            funnel.hoverIndex = -1;
+
+            // ⑥ 空数据安全
+            new AstFunnel(new ChartData()).setSize(280, 240);
+            render(new AstFunnel(new ChartData()));
+        } finally {
+            org.swelement.core.Animator.setAnimationsEnabled(prev);
+        }
+        System.out.println("AstFunnel self-check OK");
+    }
+
+    private ChartData sample() {
+        ChartData d = new ChartData(java.util.Arrays.asList("访问", "咨询", "下单"));
+        d.addSeries(new org.swelement.chart.Series("F", 100d, 60d, 30d));
+        return d;
+    }
+
+    private static BufferedImage render(AstFunnel c) {
+        BufferedImage bi = new BufferedImage(Math.max(1, c.getWidth()),
+                Math.max(1, c.getHeight()), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = bi.createGraphics();
+        try { c.paint(g); } finally { g.dispose(); }
+        return bi;
+    }
+
+    private boolean colorNear(BufferedImage img, int x, int y, Color c, int tol) {
+        if (x < 0 || y < 0 || x >= img.getWidth() || y >= img.getHeight()) return false;
+        int px = img.getRGB(x, y);
+        if (((px >>> 24) & 0xFF) < 200) return false;
+        int r = (px >> 16) & 0xFF, g = (px >> 8) & 0xFF, b = px & 0xFF;
+        return Math.abs(r - c.getRed()) <= tol && Math.abs(g - c.getGreen()) <= tol
+                && Math.abs(b - c.getBlue()) <= tol;
+    }
+
+    private int countColor(BufferedImage img, Color c) {
+        int n = 0;
+        for (int y = 0; y < img.getHeight(); y++)
+            for (int x = 0; x < img.getWidth(); x++)
+                if (colorNear(img, x, y, c, 40)) n++;
+        return n;
+    }
+
+    public static void main(String[] args) {
+        org.swelement.core.theme.ThemeManager.ensureDefaultTheme();
+        ChartData d = new ChartData(java.util.Arrays.asList("访问", "咨询"));
+        d.addSeries(new org.swelement.chart.Series("F", 100d, 60d));
+        new AstFunnel(d).selfCheck();
+    }
+}
