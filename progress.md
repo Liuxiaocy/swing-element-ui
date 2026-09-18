@@ -286,7 +286,7 @@
 - [x] 引擎：ColorScale/LinearColorScale（low→mid→high 三段或 low→high 两段线性插值，预设 blueGreenRed；纯数学件 headless 自检）、HeatmapData（行×列值矩阵，NaN=空格不画不命中不参与极值；构造深拷贝/取值深拷贝/行列名不可变视图，null 行/锯齿行构造期抛 IAE）、CalendarHeatmapData（日期→值，TreeMap 有序，支持范围遍历）
 - [x] 组件：AstHeatmap（类目网格热力图——ColorScale 连续着色、右侧垂直渐变色条图例+min/max 标注、可选行列标题、hover 单元格 tooltip「行名 × 列名」、空格不画不命中；paint/locate 共用 computeGrid 几何）、AstCalendarHeatmap（GitHub 贡献图风格——列=ISO 周、行=周一~日，月份/星期标签，未来日期不画）、AstFunnel（漏斗图——ChartData 第一系列驱动、居中对称梯形序列宽度∝归一值、内部标签常显、hover 提亮、负值/NaN 跳过与饼图 clamp-0 同口径）
 - [x] 饼图引导线标签：AstPieChart.setLabelEnabled/setLabelLineLength（默认关闭；开启后饼半径收缩至 0.72 腾标签带、角分线外延单斜段引导线、「类目名 百分比」标签左右分侧+同侧 y 步进压缩防重叠、点击标签与图例联动切换显隐；paint/locate 共用 effectiveRadius）
-- [x] 清账三件：漏斗 hover 补 motion 监听接线与陈旧索引复位、雷达负值 tooltip 一致化+多维断言、散点 2000 点探针（V2 遗留）
+- [x] 清账三件：雷达负值 tooltip 一致化、雷达 8/12 维多维断言、散点 2000 点性能探针（V2 遗留；漏斗 hover motion 接线为 T5 计划缺陷修复，非清账项）
 - [x] Demo：AstChartDemo 扩展漏斗/热力/日历/12 维雷达/引导线标签（--selfcheck 全绿）
 - [x] 文档：funnel.md/heatmap.md/calendarheatmap.md 新增（示例逐字可编译，DocSnippetCheck 真实编译）+ piechart.md 增补引导线标签节；README 3 行（字母序）、build.bat/run-checks.bat 接入（118→125 步）、本台账
 - 备注：K线图未入本期范围（spec §14 留后续）；对比度全状态 WCAG AA 断言内建于各组件 selfCheck

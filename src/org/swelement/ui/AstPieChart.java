@@ -109,6 +109,9 @@ public class AstPieChart extends AstChart {
 
     public boolean isLabelEnabled() { return labelEnabled; }
 
+    /** 自检专用：最近一次 paint 的标签命中区（包私有转调，防回退断言用）。 */
+    List<Rectangle> labelRectsForTest() { return labelRects; }
+
     /** 引导线延伸长度（px），越界钳制 [6, 40]。 */
     public void setLabelLineLength(int len) {
         labelLineLength = Math.max(LABEL_LINE_MIN, Math.min(LABEL_LINE_MAX, len));
@@ -213,9 +216,17 @@ public class AstPieChart extends AstChart {
     @Override
     protected void paintPlot(Graphics2D g2, Rectangle plot, float enterP, float tweenP) {
         ChartData d = getChartData();
-        if (d == null || d.getCategoryCount() == 0 || d.getSeriesCount() == 0) return;
+        if (d == null || d.getCategoryCount() == 0 || d.getSeriesCount() == 0) {
+            labelRects.clear(); // 防幽灵点击区：空数据路径残留上一帧标签命中区会静默 toggleItem
+            labelIndex.clear();
+            return;
+        }
         List<double[]> ps = paintSeries();
-        if (ps.isEmpty()) return;
+        if (ps.isEmpty()) {
+            labelRects.clear();
+            labelIndex.clear();
+            return;
+        }
         double[] vals = ps.get(0); // 饼图语义：第一个可见系列的值为各项值
         int n = Math.min(d.getCategoryCount(), vals.length);
         // 类目可见性（图例逐项开关；默认全开）。越界防御：基类 dataChanged 不重置
@@ -230,6 +241,8 @@ public class AstPieChart extends AstChart {
             String msg = "暂无数据";
             g2.drawString(msg, plot.x + (plot.width - fm.stringWidth(msg)) / 2f,
                     plot.y + plot.height / 2f + fm.getAscent() / 2f);
+            labelRects.clear(); // 「暂无数据」分支同样清残留命中区（终审 Important 修复）
+            labelIndex.clear();
             return;
         }
         int cx = plot.x + plot.width / 2, cy = plot.y + plot.height / 2;
@@ -494,6 +507,23 @@ public class AstPieChart extends AstChart {
             ChartData dz = new ChartData(java.util.Arrays.asList("A", "B"));
             dz.addSeries(new Series("Z", 0d, 0d));
             render(new AstPieChart(dz));
+
+            // ⑦b 幽灵标签命中区防回退（终审 Important）：带标签渲染后切空数据/全零数据
+            //    再渲染，提前 return 路径必须清空 labelRects——否则点击旧标签带会静默
+            //    toggleItem（残留矩形落在新数据的图例/扇区语义之外）
+            AstPieChart ghost = new AstPieChart(sample());
+            ghost.setSize(480, 320);
+            ghost.setLabelEnabled(true);
+            render(ghost);
+            assert !ghost.labelRectsForTest().isEmpty() : "带标签渲染后应有标签命中区";
+            ghost.setChartData(new ChartData(java.util.Arrays.asList("A", "B"))); // 无系列 → 空数据路径
+            render(ghost);
+            assert ghost.labelRectsForTest().isEmpty() : "空数据渲染后标签命中区应清空";
+            ChartData dz2 = new ChartData(java.util.Arrays.asList("A", "B"));
+            dz2.addSeries(new Series("Z", 0d, 0d)); // 全零 → 「暂无数据」路径
+            ghost.setChartData(dz2);
+            render(ghost);
+            assert ghost.labelRectsForTest().isEmpty() : "全零数据渲染后标签命中区应清空";
 
             // ⑧ 占位文字对比度：绘制用 axisTextColor（各主题对 fillBlank ≥4.5，基类 ⑦ 已四主题
             //    断言同一色对），此处显式绑定占位用途，防止回退到不达 AA 的 textPlaceholder
