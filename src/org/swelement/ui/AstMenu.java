@@ -622,7 +622,7 @@ public class AstMenu extends AstInteractiveComponent {
             // 弹出子菜单项与竖向内联子项同级：统一走主题 small 档（原 getFont() 继承
             // 组件字体，改前是 LAF 12pt、若非显式覆盖会随主项一起变 base 档而层级错乱）
             g2.setFont(theme().getFontSmall());
-            g2.setColor(isEnabled() ? theme().getTextRegular() : new Color(0xC0C4CC));
+            g2.setColor(isEnabled() ? theme().getTextRegular() : disabledInk());
             FontMetrics fm = g2.getFontMetrics();
             // 行内边距 = element 档（语义层：组件内边距基准，→ md 档；T3 间距 token 化；
             // 原 16 与 token 本就一致，零视觉变化）
@@ -762,7 +762,7 @@ public class AstMenu extends AstInteractiveComponent {
         p.addPoint(cx - 3, cy - 4);
         p.addPoint(cx + 3, cy);
         p.addPoint(cx - 3, cy + 4);
-        cg.setColor(tinted ? activeInk() : new Color(0x909399));
+        cg.setColor(tinted ? activeInk() : caretInk());
         cg.fill(p);
         cg.dispose();
     }
@@ -796,6 +796,23 @@ public class AstMenu extends AstInteractiveComponent {
      * 指示条（非文字 3.0 下限）在 light/dark 也只有 2.78:1。</p>
      */
     Color activeInk() { return ElementTheme.ensureContrast(theme().getPrimary(), activeFill(), 4.5f); }
+
+    /**
+     * caret（展开箭头）墨（S-1 token 化）：textSecondary。
+     * <p>light=#909399 与旧硬编码逐位一致（零变化）；dark 随主题变浅。caret 为非文字
+     * 图形（WCAG 1.4.11 ≥3.0），light #909399 对白底 3.08:1 恰好达标（selfCheck 有断言）。</p>
+     */
+    Color caretInk() { return theme().getTextSecondary(); }
+
+    /**
+     * 子项禁用文字墨（S-1 token 化）：light 主题保留历史值 #C0C4CC（零变化硬约束——
+     * 无逐位相等的达标 token）；dark 派生 {@code fadeUntilContrast(textRegular, fillBlank, 4.5)}
+     * （原浅灰在深底上不可辨）。
+     */
+    Color disabledInk() {
+        if (!theme().isDark()) return new Color(0xC0C4CC);
+        return ElementTheme.fadeUntilContrast(theme().getTextRegular(), theme().getFillBlank(), 4.5f);
+    }
     @Override
     protected void selfCheck() {
         // 1. 基础构造
@@ -1039,6 +1056,17 @@ public class AstMenu extends AstInteractiveComponent {
                 // 行底 token 化后 idle 文字随主题：主项 textPrimary / 子项 textRegular 对行底
                 assertContrast(theme().getTextPrimary(), rowFill(), tn + " AstMenu 主项文字 on 行底");
                 assertContrast(theme().getTextRegular(), rowFill(), tn + " AstMenu 子项文字 on 行底");
+                // S-1：caret 墨 = textSecondary（非文字图形 ≥3.0；light #909399 对白底 3.08:1）
+                assertContrast(caretInk(), rowFill(), tn + " AstMenu caret 墨（非文字 3.0）", 3.0f);
+                // S-1：子项禁用墨——light 保留历史值 #C0C4CC（零变化）；dark 派生 ≥4.5:1
+                if (!theme().isDark()) {
+                    assert disabledInk().getRGB() == new Color(0xC0C4CC).getRGB()
+                            : "light 禁用墨必须保留历史值 #C0C4CC, got " + disabledInk();
+                } else {
+                    assertContrast(disabledInk(), rowFill(), tn + " AstMenu 子项禁用墨");
+                    assert (disabledInk().getRGB() & 0xFFFFFF) != 0xC0C4CC
+                            : tn + " 禁用墨不得残留 #C0C4CC";
+                }
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedMenuInkTheme);

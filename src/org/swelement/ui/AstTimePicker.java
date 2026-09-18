@@ -489,8 +489,8 @@ public class AstTimePicker extends AstInteractiveComponent {
                 @Override public Component getListCellRendererComponent(JList<?> l, Object v, int index, boolean isSel, boolean cellHasFocus) {
                     Component c = super.getListCellRendererComponent(l, v, index, isSel, cellHasFocus);
                     if (endMode && disabled[col][index]) {
-                        // 禁用项：静音灰；WCAG 2.1 豁免 inactive 组件对比度，不做 AA 断言
-                        c.setForeground(new Color(0xBFBFBF));
+                        // 禁用项：token 派生静音灰（S-1：light 历史值 #BFBFBF，dark fadeUntilContrast 派生）
+                        c.setForeground(TimePanel.disabledItemInk());
                         c.setEnabled(false);
                     } else {
                         c.setForeground(isSel ? Color.WHITE : theme().getTextPrimary());
@@ -562,6 +562,18 @@ public class AstTimePicker extends AstInteractiveComponent {
         static Color selectionBg() {
             return ElementTheme.ensureContrast(
                     org.swelement.core.theme.ThemeManager.getCurrent().getPrimary(), Color.WHITE, 4.5f);
+        }
+
+        /**
+         * 禁用项文字墨（S-1 token 化）：light 主题保留历史值 #BFBFBF（零变化硬约束——
+         * 无与之逐位相等的达标 token，fadeUntilContrast 直替会使 light 变深）；dark 派生
+         * {@code fadeUntilContrast(textRegular, fillBlank, 4.5)} —— 原硬编码浅灰在深底
+         * （#141414）上仅 ~1.9:1 不可辨，派生后保留禁用淡出语义且 ≥4.5:1。
+         */
+        static Color disabledItemInk() {
+            org.swelement.core.theme.Theme t = org.swelement.core.theme.ThemeManager.getCurrent();
+            if (!t.isDark()) return new Color(0xBFBFBF);
+            return ElementTheme.fadeUntilContrast(t.getTextRegular(), t.getFillBlank(), 4.5f);
         }
 
         /** TimePanel 无需自检。 */
@@ -859,10 +871,20 @@ public class AstTimePicker extends AstInteractiveComponent {
         // ---- 四主题对比度矩阵：选中行白字 on selectionBackground 主色（对绘制实际使用的色断言）----
         String savedTpTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
-                org.swelement.core.theme.ThemeManager.setCurrent(tn);
-                assertContrast(Color.WHITE, TimePanel.selectionBg(), tn + " AstTimePicker 选中行白字 on 选区底");
-            }
+                for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                    org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                    assertContrast(Color.WHITE, TimePanel.selectionBg(), tn + " AstTimePicker 选中行白字 on 选区底");
+                    // S-1：禁用项墨——light 保留历史值 #BFBFBF（零变化）；dark 派生且 ≥4.5:1、不残留浅灰
+                    if (!theme().isDark()) {
+                        assert TimePanel.disabledItemInk().getRGB() == new Color(0xBFBFBF).getRGB()
+                                : "light 禁用项墨必须保留历史值 #BFBFBF, got " + TimePanel.disabledItemInk();
+                    } else {
+                        assertContrast(TimePanel.disabledItemInk(), theme().getFillBlank(),
+                                tn + " AstTimePicker 禁用项墨");
+                        assert (TimePanel.disabledItemInk().getRGB() & 0xFFFFFF) != 0xBFBFBF
+                                : tn + " 禁用项墨不得残留 #BFBFBF";
+                    }
+                }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedTpTheme);
         }

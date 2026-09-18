@@ -317,14 +317,18 @@ public class AstCarousel extends AstInteractiveComponent {
      * @param alpha 透明度（0-255）
      */
     private void drawArrow(Graphics2D g2, int x, int y, int w, int h, boolean left, int alpha) {
-        Color bg = new Color(0x30, 0x31, 0x33, alpha);
+        // S-1 token 化：箭头底 = textPrimary 半透明 scrim（light #303133 与旧硬编码逐位一致）；
+        // 箭头墨 = fillBlank（light=#FFFFFF 与旧 Color.WHITE 逐位一致；dark 下 textPrimary 为浅色
+        // scrim、fillBlank 为深墨，对比方向自动翻转，EP 惯例同向）。
+        Color tp = theme().getTextPrimary();
+        Color bg = new Color(tp.getRed(), tp.getGreen(), tp.getBlue(), alpha);
         g2.setColor(bg);
         g2.fill(new RoundRectangle2D.Float(x, y, w, h, 16, 16));
         Graphics2D ig = (Graphics2D) g2.create();
         ig.setComposite(java.awt.AlphaComposite.SrcOver.derive(alpha / 255f));
         ig.translate(x + (w - ARROW_ICON) / 2, y + (h - ARROW_ICON) / 2);
         AstIcon.paintIcon(ig, left ? AstIcon.Type.CHEVRON_LEFT : AstIcon.Type.CHEVRON_RIGHT,
-                Color.WHITE, ARROW_ICON, 0f);
+                theme().getFillBlank(), ARROW_ICON, 0f);
         ig.dispose();
     }
 
@@ -437,6 +441,17 @@ public class AstCarousel extends AstInteractiveComponent {
                 assertContrast(activeDotInk(), theme().getFillBase(), tn + " carousel 活动点 on fillBase", 3.0f);
                 // fillBlank：light=白卡片，dark=暗卡片（标准卡面）
                 assertContrast(activeDotInk(), theme().getFillBlank(), tn + " carousel 活动点 on 卡片面", 3.0f);
+                // S-1：箭头底（textPrimary 半透明 scrim）vs 箭头墨（fillBlank）——满叠不透明口径 ≥3.0
+                assertContrast(theme().getTextPrimary(), theme().getFillBlank(),
+                        tn + " carousel 箭头底/墨（非文字 3.0）", 3.0f);
+                // S-1 light 零变化证据：element-light 下 textPrimary==#303133、fillBlank==白
+                //（即箭头底/墨与旧硬编码 #303133/Color.WHITE 逐位一致）
+                if ("element-light".equals(tn)) {
+                    assert theme().getTextPrimary().getRGB() == new Color(0x303133).getRGB()
+                            : "light textPrimary 必须等于旧硬编码 #303133, got " + theme().getTextPrimary();
+                    assert theme().getFillBlank().getRGB() == Color.WHITE.getRGB()
+                            : "light fillBlank 必须为白（旧箭头墨 Color.WHITE）";
+                }
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedCarouselTheme);

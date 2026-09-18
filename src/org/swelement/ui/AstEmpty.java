@@ -23,7 +23,7 @@ import java.awt.image.BufferedImage;
  *  - 竖向布局：插图（自定义 Icon / AstIcon / 内置默认空插图）→ 描述文字 → 可选操作按钮。
  *  - 三者作为**一个整体居中**：既水平居中，也在容器内垂直居中（父容器被拉高时不会
  *    出现「图标钉顶、文字居中、按钮掉底」）。可用 {@link #setIconSize(int)} 调整插图。
- *  - 描述走主题 TEXT_REGULAR（WCAG AA），插图用中性灰，纯装饰不断言对比度。
+ *  - 描述走主题 TEXT_REGULAR（WCAG AA），插图墨走 textPlaceholder token，纯装饰不断言对比度。
  *  - 纯展示组件（AstDisplayComponent 子类），默认箭头光标。
  */
 public class AstEmpty extends AstDisplayComponent {
@@ -216,7 +216,8 @@ public class AstEmpty extends AstDisplayComponent {
         }
         // 描述
         g2.setColor(theme().getTextRegular());
-        assertContrast(theme().getTextRegular(), Color.WHITE, "AstEmpty description");
+        // S-1：断言基准面 fillBlank（light #FFFFFF 与旧 WHITE 一致；dark 下断言不再失真）
+        assertContrast(theme().getTextRegular(), theme().getFillBlank(), "AstEmpty description");
         Font f = theme().getFontSmall();
         g2.setFont(f);
         FontMetrics fm = g2.getFontMetrics(f);
@@ -235,7 +236,8 @@ public class AstEmpty extends AstDisplayComponent {
      * @param h  插图高度
      */
     private void paintDefaultIllustration(Graphics2D g2, int x, int y, int w, int h) {
-        Color line = new Color(0xC0, 0xC4, 0xCC);
+        // S-1 token 化：插图墨 = textPlaceholder（light #C0C4CC 与旧硬编码逐位一致；dark 随主题浅灰）
+        Color line = theme().getTextPlaceholder();
         g2.setColor(line);
         g2.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         int pad = (int) (w * 0.18);
@@ -364,6 +366,60 @@ public class AstEmpty extends AstDisplayComponent {
         e72.setIconSize(72);
         assert e72.imgW() == 64 && e72.imgH() == 64
                 : "iconType 路径插图边长应与 AstIcon 上限一致（64），实际=" + e72.imgW();
+
+        // ---- S-1 回归：插图墨 token 化 + 断言基准面 fillBlank ----
+        // 1) light 零变化证据：textPlaceholder 在 element-light 下必须等于旧硬编码 #C0C4CC
+        String savedEmptyTheme = theme().getName();
+        try {
+            org.swelement.core.theme.ThemeManager.setCurrent("element-light");
+            assert theme().getTextPlaceholder().getRGB() == new Color(0xC0C4CC).getRGB()
+                    : "light textPlaceholder 必须等于旧硬编码 #C0C4CC, got " + theme().getTextPlaceholder();
+            // 2) 全主题：描述字对 fillBlank ≥4.5:1（paint 内断言基准面已由 WHITE 改 fillBlank）
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(theme().getTextRegular(), theme().getFillBlank(), tn + " AstEmpty 描述字");
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedEmptyTheme);
+        }
+        assert savedEmptyTheme.equals(theme().getName()) : "AstEmpty 主题矩阵后现场应恢复";
+        // 3) dark 离屏渲染：默认插图以 textPlaceholder 派生墨实际绘出（fillBlank 打底后采样）
+        final Throwable[] emptyErr = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    String savedDark = AstEmpty.this.theme().getName();
+                    try {
+                        for (String tn : new String[]{"element-dark", "element-mac-dark"}) {
+                            org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                            AstEmpty de = new AstEmpty();
+                            de.setSize(de.getPreferredSize());
+                            BufferedImage dimg = new BufferedImage(de.getWidth(), de.getHeight(), BufferedImage.TYPE_INT_ARGB);
+                            Graphics2D dg = dimg.createGraphics();
+                            dg.setColor(theme().getFillBlank()); // 打底：半透明 token 墨按实际可见色合成
+                            dg.fillRect(0, 0, dimg.getWidth(), dimg.getHeight());
+                            try { de.paint(dg); } finally { dg.dispose(); }
+                            Color ink = org.swelement.core.ElementTheme.composite(
+                                    theme().getTextPlaceholder(), theme().getFillBlank());
+                            int hits = 0;
+                            // 插图带 y∈[12, 12+64]（默认 iconSize=64，见上方 drew 扫描口径）
+                            for (int yy = 12; yy < 76; yy++)
+                                for (int xx = 0; xx < dimg.getWidth(); xx++) {
+                                    Color p = new Color(dimg.getRGB(xx, yy));
+                                    int d = Math.abs(p.getRed() - ink.getRed())
+                                            + Math.abs(p.getGreen() - ink.getGreen())
+                                            + Math.abs(p.getBlue() - ink.getBlue());
+                                    if (d <= 30) hits++;
+                                }
+                            assert hits > 3 : tn + " 默认插图应以 textPlaceholder 派生墨绘制, hits=" + hits + " ink=" + ink;
+                        }
+                    } finally {
+                        org.swelement.core.theme.ThemeManager.setCurrent(savedDark);
+                    }
+                } catch (Throwable t) { emptyErr[0] = t; }
+            }});
+        } catch (Throwable t) { emptyErr[0] = t; }
+        if (emptyErr[0] != null) throw new RuntimeException(emptyErr[0]);
 
         System.out.println("AstEmpty self-check OK");
     }
