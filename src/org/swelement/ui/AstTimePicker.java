@@ -871,20 +871,20 @@ public class AstTimePicker extends AstInteractiveComponent {
         // ---- 四主题对比度矩阵：选中行白字 on selectionBackground 主色（对绘制实际使用的色断言）----
         String savedTpTheme = theme().getName();
         try {
-                for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
-                    org.swelement.core.theme.ThemeManager.setCurrent(tn);
-                    assertContrast(Color.WHITE, TimePanel.selectionBg(), tn + " AstTimePicker 选中行白字 on 选区底");
-                    // S-1：禁用项墨——light 保留历史值 #BFBFBF（零变化）；dark 派生且 ≥4.5:1、不残留浅灰
-                    if (!theme().isDark()) {
-                        assert TimePanel.disabledItemInk().getRGB() == new Color(0xBFBFBF).getRGB()
-                                : "light 禁用项墨必须保留历史值 #BFBFBF, got " + TimePanel.disabledItemInk();
-                    } else {
-                        assertContrast(TimePanel.disabledItemInk(), theme().getFillBlank(),
-                                tn + " AstTimePicker 禁用项墨");
-                        assert (TimePanel.disabledItemInk().getRGB() & 0xFFFFFF) != 0xBFBFBF
-                                : tn + " 禁用项墨不得残留 #BFBFBF";
-                    }
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(Color.WHITE, TimePanel.selectionBg(), tn + " AstTimePicker 选中行白字 on 选区底");
+                // S-1：禁用项墨——light 保留历史值 #BFBFBF（零变化）；dark 派生且 ≥4.5:1、不残留浅灰
+                if (!theme().isDark()) {
+                    assert TimePanel.disabledItemInk().getRGB() == new Color(0xBFBFBF).getRGB()
+                            : "light 禁用项墨必须保留历史值 #BFBFBF, got " + TimePanel.disabledItemInk();
+                } else {
+                    assertContrast(TimePanel.disabledItemInk(), theme().getFillBlank(),
+                            tn + " AstTimePicker 禁用项墨");
+                    assert (TimePanel.disabledItemInk().getRGB() & 0xFFFFFF) != 0xBFBFBF
+                            : tn + " 禁用项墨不得残留 #BFBFBF";
                 }
+            }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedTpTheme);
         }

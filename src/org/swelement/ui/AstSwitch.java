@@ -302,7 +302,9 @@ public class AstSwitch extends AstInteractiveComponent {
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedSwitchTheme);
         }
-        assert savedSwitchTheme.equals(theme().getName()) : "Switch 轨道回归后主题现场应恢复";        // 3) dark 离屏渲染：关态（slide=0）轨道右端像素 == trackOff() 派生值（避开左侧滑块）
+        assert savedSwitchTheme.equals(theme().getName()) : "Switch 轨道回归后主题现场应恢复";
+
+        // 3) dark 离屏渲染：关态（slide=0）轨道右端像素 == trackOff() 派生值（避开左侧滑块）
         final Throwable[] swErr = {null};
         try {
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
@@ -457,21 +459,64 @@ public class AstSwitch extends AstInteractiveComponent {
 
         assertKeyboardAccessible(this, "AstSwitch");
 
-        // ===== S-3 焦点可见性：合成 focus 事件 → 轨道外沿出现 primary 系焦点描边 =====
-        AstSwitch fs = new AstSwitch();
-        fs.setSize(fs.getPreferredSize());
-        fs.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 0f);
-        java.awt.image.BufferedImage s0 = paintToImageSw(fs);
-        fs.dispatchEvent(new java.awt.event.FocusEvent(fs, java.awt.event.FocusEvent.FOCUS_GAINED));
-        assert fs.isFocusedFlag() : "FOCUS_GAINED 事件后基类应进入聚焦态";
-        fs.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 1f);
-        java.awt.image.BufferedImage s1 = paintToImageSw(fs);
-        assert !s0.getRGB(0, 11).equals(s1.getRGB(0, 11)) : "聚焦后轨道左沿像素必须变化";
-        Color sp = new Color(s1.getRGB(0, 11));
-        Color sInk = fs.focusInk();
-        int sd = Math.abs(sp.getRed() - sInk.getRed()) + Math.abs(sp.getGreen() - sInk.getGreen())
-                + Math.abs(sp.getBlue() - sInk.getBlue());
-        assert sd <= 90 : "聚焦轨道描边应为焦点墨系, px=" + sp + " ink=" + sInk;
+        // ===== S-3 焦点可见性（真实焦点路径）：窗口显示 + requestFocusInWindow → 轨道焦点描边 =====
+        // 终审修复：JDK8 上合成 FocusEvent 会被 KeyboardFocusManager 吞掉（不派发给组件监听器），
+        // dispatchEvent(FOCUS_GAINED) 不会驱动基类焦点通道 —— 改走真实焦点路径。
+        final Throwable[] swFocusErr = {null};
+        final JFrame[] swFocusHolder = {null};
+        final AstSwitch[] swFocusTarget = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    JFrame jf = new JFrame("AstSwitch focus SC"); swFocusHolder[0] = jf;
+                    JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout());
+                    AstSwitch fs = new AstSwitch(); swFocusTarget[0] = fs;
+                    fs.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 0f);
+                    cp.add(fs); jf.pack(); jf.setVisible(true);
+                } catch (Throwable t) { swFocusErr[0] = t; }
+            }});
+            if (swFocusErr[0] == null) {
+                final java.awt.image.BufferedImage[] s0 = {null};
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try { s0[0] = paintToImageSw(swFocusTarget[0]); } catch (Throwable t) { swFocusErr[0] = t; }
+                }});
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try { swFocusTarget[0].requestFocusInWindow(); }
+                    catch (Throwable t) { swFocusErr[0] = t; }
+                }});
+                if (swFocusErr[0] == null) {
+                    boolean gained = false;
+                    for (int i = 0; i < 100 && !gained; i++) {
+                        Thread.sleep(20);
+                        final boolean[] g = {false};
+                        SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                            g[0] = swFocusTarget[0].isFocusedFlag();
+                        }});
+                        gained = g[0];
+                    }
+                    SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                        try {
+                            AstSwitch fs = swFocusTarget[0];
+                            assert fs.isFocusedFlag() : "真实键盘焦点应落地（isFocusedFlag）";
+                            fs.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 1f);
+                            java.awt.image.BufferedImage s1 = paintToImageSw(fs);
+                            assert s0[0].getRGB(0, 11) != s1.getRGB(0, 11) : "聚焦后轨道左沿像素必须变化";
+                            Color sp = new Color(s1.getRGB(0, 11));
+                            Color sInk = fs.focusInk();
+                            int sd = Math.abs(sp.getRed() - sInk.getRed()) + Math.abs(sp.getGreen() - sInk.getGreen())
+                                    + Math.abs(sp.getBlue() - sInk.getBlue());
+                            assert sd <= 90 : "聚焦轨道描边应为焦点墨系, px=" + sp + " ink=" + sInk;
+                        } catch (Throwable t) { swFocusErr[0] = t; }
+                    }});
+                }
+            }
+        } catch (Throwable t) { swFocusErr[0] = t; }
+        finally {
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                if (swFocusHolder[0] != null) { swFocusHolder[0].dispose(); swFocusHolder[0] = null; }
+            }}); } catch (Throwable ignored) { /* 不掩盖原始断言 */ }
+        }
+        if (swFocusErr[0] != null) throw new RuntimeException(swFocusErr[0]);
         // 全主题：焦点墨对 fillBlank ≥3.0（非文本）
         String savedSwFocusTheme = theme().getName();
         try {
@@ -482,7 +527,6 @@ public class AstSwitch extends AstInteractiveComponent {
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedSwFocusTheme);
         }
-        fs.anim.stopAll();
         assert savedSwFocusTheme.equals(theme().getName()) : "switch 焦点矩阵后主题现场应恢复";
 
         System.out.println("AstSwitch self-check OK");

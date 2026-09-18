@@ -756,11 +756,13 @@ public class AstButton extends AstInteractiveComponent {
             g2.setStroke(new BasicStroke(1f));
             g2.draw(shape);
         }
-        // S-3 焦点可见性：聚焦时 2px primary 派生描边（仅描边变色，不画外环；禁用态豁免）
+        // S-3 焦点可见性：聚焦时 1.5px primary 派生描边（仅描边变色，不画外环；禁用态豁免）。
+        // 终审修复：描边路径内缩 0.75px（同 AstSwitch 式）——2px stroke 直接画外缘 shape 时
+        // 外半 1px 超出组件被裁，观感只剩 1px；内缩后整条描边完整落在组件内。
         if (isEnabled() && focusProgress() > 0.01f) {
             g2.setColor(focusInk());
-            g2.setStroke(new BasicStroke(2f));
-            g2.draw(shape);
+            g2.setStroke(new BasicStroke(1.5f));
+            g2.draw(new RoundRectangle2D.Float(0.75f, 0.75f, getWidth() - 2.5f, getHeight() - 2.5f, arc, arc));
         }
 
         g2.setColor(fg);
@@ -1062,38 +1064,80 @@ public class AstButton extends AstInteractiveComponent {
         });
         assertDoClickFiresAction(kbBtn, "AstButton", kbFired);
 
-        // ===== S-3 焦点可见性：合成 focus 事件 → 按钮边框出现 primary 系焦点描边 =====
-        {
-            AstButton fb = new AstButton("聚焦");
-            Dimension fbPref = fb.getPreferredSize();
-            fb.setSize(fbPref);
-            fb.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 0f);
-            java.awt.image.BufferedImage b0 = paintToImageBt(fb);
-            fb.dispatchEvent(new java.awt.event.FocusEvent(fb, java.awt.event.FocusEvent.FOCUS_GAINED));
-            assert fb.isFocusedFlag() : "FOCUS_GAINED 事件后基类应进入聚焦态";
-            fb.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 1f);
-            java.awt.image.BufferedImage b1 = paintToImageBt(fb);
-            // 左边缘中点 (0, h/2)：聚焦前为 1px borderBase 系边框，聚焦后为 2px 焦点墨
-            int my = fbPref.height / 2;
-            assert b0.getRGB(0, my) != b1.getRGB(0, my) : "聚焦后按钮边框像素必须变化";
-            Color bp = new Color(b1.getRGB(0, my));
-            Color bInk = focusInk();
-            int bd = Math.abs(bp.getRed() - bInk.getRed()) + Math.abs(bp.getGreen() - bInk.getGreen())
-                    + Math.abs(bp.getBlue() - bInk.getBlue());
-            assert bd <= 90 : "聚焦边框应为焦点墨系, px=" + bp + " ink=" + bInk;
-            // 全主题：焦点墨对 fillBlank ≥3.0（非文本）
-            String savedBtnFocusTheme = theme().getName();
-            try {
-                for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
-                    org.swelement.core.theme.ThemeManager.setCurrent(tn);
-                    assertContrast(focusInk(), theme().getFillBlank(), tn + " button 焦点描边", 3.0f);
+        // ===== S-3 焦点可见性（真实焦点路径）：窗口显示 + requestFocusInWindow → 边框焦点描边 =====
+        // 终审修复：JDK8 上合成 FocusEvent 会被 KeyboardFocusManager 吞掉（不派发给组件监听器），
+        // dispatchEvent(FOCUS_GAINED) 不会驱动基类焦点通道 —— 改走真实焦点路径。
+        final Throwable[] btnFocusErr = {null};
+        final JFrame[] btnFocusHolder = {null};
+        final AstButton[] btnFocusTarget = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    AstButton fb = new AstButton("聚焦"); btnFocusTarget[0] = fb;
+                    fb.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 0f);
+                    JFrame jf = new JFrame("AstButton focus SC"); btnFocusHolder[0] = jf;
+                    JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout());
+                    cp.add(fb); jf.pack(); jf.setVisible(true);
+                } catch (Throwable t) { btnFocusErr[0] = t; }
+            }});
+            if (btnFocusErr[0] == null) {
+                final java.awt.image.BufferedImage[] b0 = {null};
+                final int[] my = {0};
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try {
+                        b0[0] = paintToImageBt(btnFocusTarget[0]);
+                        my[0] = btnFocusTarget[0].getHeight() / 2;
+                    } catch (Throwable t) { btnFocusErr[0] = t; }
+                }});
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try { btnFocusTarget[0].requestFocusInWindow(); }
+                    catch (Throwable t) { btnFocusErr[0] = t; }
+                }});
+                if (btnFocusErr[0] == null) {
+                    boolean gained = false;
+                    for (int i = 0; i < 100 && !gained; i++) {
+                        Thread.sleep(20);
+                        final boolean[] gFocus = {false};
+                        SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                            gFocus[0] = btnFocusTarget[0].isFocusedFlag();
+                        }});
+                        gained = gFocus[0];
+                    }
+                    SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                        try {
+                            AstButton fb = btnFocusTarget[0];
+                            assert fb.isFocusedFlag() : "真实键盘焦点应落地（isFocusedFlag）";
+                            fb.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 1f);
+                            java.awt.image.BufferedImage b1 = paintToImageBt(fb);
+                            // 左边缘中点 (0, h/2)：聚焦前为 1px borderBase 系边框，聚焦后为 1.5px 焦点墨
+                            assert b0[0].getRGB(0, my[0]) != b1.getRGB(0, my[0]) : "聚焦后按钮边框像素必须变化";
+                            Color bp = new Color(b1.getRGB(0, my[0]));
+                            Color bInk = focusInk();
+                            int bd = Math.abs(bp.getRed() - bInk.getRed()) + Math.abs(bp.getGreen() - bInk.getGreen())
+                                    + Math.abs(bp.getBlue() - bInk.getBlue());
+                            assert bd <= 90 : "聚焦边框应为焦点墨系, px=" + bp + " ink=" + bInk;
+                        } catch (Throwable t) { btnFocusErr[0] = t; }
+                    }});
                 }
-            } finally {
-                org.swelement.core.theme.ThemeManager.setCurrent(savedBtnFocusTheme);
             }
-            fb.anim.stopAll();
-            assert savedBtnFocusTheme.equals(theme().getName()) : "button 焦点矩阵后主题现场应恢复";
+        } catch (Throwable t) { btnFocusErr[0] = t; }
+        finally {
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                if (btnFocusHolder[0] != null) { btnFocusHolder[0].dispose(); btnFocusHolder[0] = null; }
+            }}); } catch (Throwable ignored) { /* 不掩盖原始断言 */ }
         }
+        if (btnFocusErr[0] != null) throw new RuntimeException(btnFocusErr[0]);
+        // 全主题：焦点墨对 fillBlank ≥3.0（非文本）
+        String savedBtnFocusTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(focusInk(), theme().getFillBlank(), tn + " button 焦点描边", 3.0f);
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedBtnFocusTheme);
+        }
+        assert savedBtnFocusTheme.equals(theme().getName()) : "button 焦点矩阵后主题现场应恢复";
 
         System.out.println("Button self-check OK");
     }

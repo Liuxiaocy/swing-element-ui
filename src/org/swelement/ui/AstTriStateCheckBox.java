@@ -363,20 +363,65 @@ public class AstTriStateCheckBox extends AstInteractiveComponent {
         // ---- 键盘可达（非切换模式：校验绑定；doClick 动作路径已由组①验证）----
         assertKeyboardAccessible(cb, "AstTriStateCheckBox");
 
-        // ===== S-3 焦点可见性：合成 focus 事件 → 外框出现 primary 系焦点描边 =====
-        AstTriStateCheckBox fc = new AstTriStateCheckBox();
-        fc.setState(State.UNSELECTED);
-        fc.setSize(fc.getPreferredSize());
-        fc.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 0f);
-        BufferedImage t0 = new BufferedImage(fc.getWidth(), fc.getHeight(), BufferedImage.TYPE_INT_ARGB);
-        paintOffscreen(fc, t0);
-        fc.dispatchEvent(new java.awt.event.FocusEvent(fc, java.awt.event.FocusEvent.FOCUS_GAINED));
-        assert fc.isFocusedFlag() : "FOCUS_GAINED 事件后基类应进入聚焦态";
-        fc.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 1f);
-        BufferedImage t1 = new BufferedImage(fc.getWidth(), fc.getHeight(), BufferedImage.TYPE_INT_ARGB);
-        paintOffscreen(fc, t1);
-        assert countNear(t1, focusInk(), 60) > 0 : "聚焦后外框应出现焦点墨系描边, ink=" + focusInk();
-        assert t0.getRGB(10, 2) != t1.getRGB(10, 2) : "聚焦前后外框顶部像素必须变化";
+        // ===== S-3 焦点可见性（真实焦点路径）：窗口显示 + requestFocusInWindow → 外框焦点描边 =====
+        // 终审修复：JDK8 上合成 FocusEvent 会被 KeyboardFocusManager 吞掉（不派发给组件监听器），
+        // dispatchEvent(FOCUS_GAINED) 不会驱动基类焦点通道 —— 改走真实焦点路径。
+        final Throwable[] tcFocusErr = {null};
+        final JFrame[] tcFocusHolder = {null};
+        final AstTriStateCheckBox[] tcFocusTarget = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    JFrame jf = new JFrame("AstTriStateCheckBox focus SC"); tcFocusHolder[0] = jf;
+                    JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout());
+                    AstTriStateCheckBox fc = new AstTriStateCheckBox(); tcFocusTarget[0] = fc;
+                    fc.setState(State.UNSELECTED);
+                    fc.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 0f);
+                    cp.add(fc); jf.pack(); jf.setVisible(true);
+                } catch (Throwable t) { tcFocusErr[0] = t; }
+            }});
+            if (tcFocusErr[0] == null) {
+                final BufferedImage[] t0 = {null};
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try {
+                        t0[0] = new BufferedImage(tcFocusTarget[0].getWidth(), tcFocusTarget[0].getHeight(), BufferedImage.TYPE_INT_ARGB);
+                        paintOffscreen(tcFocusTarget[0], t0[0]);
+                    } catch (Throwable t) { tcFocusErr[0] = t; }
+                }});
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try { tcFocusTarget[0].requestFocusInWindow(); }
+                    catch (Throwable t) { tcFocusErr[0] = t; }
+                }});
+                if (tcFocusErr[0] == null) {
+                    boolean gained = false;
+                    for (int i = 0; i < 100 && !gained; i++) {
+                        Thread.sleep(20);
+                        final boolean[] g = {false};
+                        SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                            g[0] = tcFocusTarget[0].isFocusedFlag();
+                        }});
+                        gained = g[0];
+                    }
+                    SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                        try {
+                            AstTriStateCheckBox fc = tcFocusTarget[0];
+                            assert fc.isFocusedFlag() : "真实键盘焦点应落地（isFocusedFlag）";
+                            fc.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 1f);
+                            BufferedImage t1 = new BufferedImage(fc.getWidth(), fc.getHeight(), BufferedImage.TYPE_INT_ARGB);
+                            paintOffscreen(fc, t1);
+                            assert countNear(t1, focusInk(), 60) > 0 : "聚焦后外框应出现焦点墨系描边, ink=" + focusInk();
+                            assert t0[0].getRGB(10, 2) != t1.getRGB(10, 2) : "聚焦前后外框顶部像素必须变化";
+                        } catch (Throwable t) { tcFocusErr[0] = t; }
+                    }});
+                }
+            }
+        } catch (Throwable t) { tcFocusErr[0] = t; }
+        finally {
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                if (tcFocusHolder[0] != null) { tcFocusHolder[0].dispose(); tcFocusHolder[0] = null; }
+            }}); } catch (Throwable ignored) { /* 不掩盖原始断言 */ }
+        }
+        if (tcFocusErr[0] != null) throw new RuntimeException(tcFocusErr[0]);
         // 全主题：焦点墨对 fillBlank ≥3.0（非文本）
         String savedTcFocusTheme = theme().getName();
         try {
@@ -387,7 +432,6 @@ public class AstTriStateCheckBox extends AstInteractiveComponent {
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedTcFocusTheme);
         }
-        fc.anim.stopAll();
         assert savedTcFocusTheme.equals(theme().getName()) : "tristate 焦点矩阵后主题现场应恢复";
 
         System.out.println("AstTriStateCheckBox self-check OK");

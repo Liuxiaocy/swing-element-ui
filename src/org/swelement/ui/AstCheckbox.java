@@ -302,24 +302,73 @@ public class AstCheckbox extends AstInteractiveComponent {
         bc.anim.stopAll();
         c.anim.stopAll();
 
-        // ===== S-3 焦点可见性：合成 focus 事件 → 勾选框外框出现 primary 系焦点描边 =====
-        AstCheckbox fc = new AstCheckbox("聚焦");
-        fc.setSize(fc.getPreferredSize());
-        fc.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 0f);
-        java.awt.image.BufferedImage f0 = paintToImage(fc);
-        fc.dispatchEvent(new java.awt.event.FocusEvent(fc, java.awt.event.FocusEvent.FOCUS_GAINED));
-        assert fc.isFocusedFlag() : "FOCUS_GAINED 事件后基类应进入聚焦态";
-        fc.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 1f); // 确定性：跳过 200ms 动画
-        java.awt.image.BufferedImage f1 = paintToImage(fc);
-        Color fInk = focusInk();
-        // 勾选框上边框 (8,6) 处：聚焦后应为焦点墨系像素（1px 描边走 AA，邻域带判定）
-        assert !f0.getRGB(8, 6).equals(f1.getRGB(8, 6)) : "聚焦后勾选框外框像素必须变化";
-        Color fp = new Color(f1.getRGB(8, 6));
-        int fd = Math.abs(fp.getRed() - fInk.getRed()) + Math.abs(fp.getGreen() - fInk.getGreen())
-                + Math.abs(fp.getBlue() - fInk.getBlue());
-        assert fd <= 90 : "聚焦外框应为焦点墨系, px=" + fp + " ink=" + fInk;
-        // 全主题：焦点墨对 fillBlank ≥3.0（非文本）
+        // ===== S-3 焦点可见性（真实焦点路径）：窗口显示 + requestFocusInWindow → 外框焦点描边 =====
+        // 终审修复：JDK8 上合成（非系统生成）FocusEvent 会被 KeyboardFocusManager.dispatchEvent
+        // 吞掉（目标非焦点属主时不派发给组件监听器），dispatchEvent(FOCUS_GAINED) 根本不会驱动
+        // 基类焦点通道 —— 改走真实焦点路径：组件入已显示窗口 + requestFocusInWindow + 轮询落地。
         String savedCbFocusTheme = theme().getName();
+        final Throwable[] cbFocusErr = {null};
+        final JFrame[] cbFocusHolder = {null};
+        final AstCheckbox[] cbFocusTarget = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    JFrame jf = new JFrame("AstCheckbox focus SC"); cbFocusHolder[0] = jf;
+                    JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout());
+                    AstCheckbox fc = new AstCheckbox("聚焦"); cbFocusTarget[0] = fc;
+                    fc.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 0f);
+                    cp.add(fc); jf.pack(); jf.setVisible(true);
+                } catch (Throwable t) { cbFocusErr[0] = t; }
+            }});
+            if (cbFocusErr[0] == null) {
+                // 未聚焦对照帧（组件已显示、尚无键盘焦点）
+                final java.awt.image.BufferedImage[] f0 = {null};
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try { f0[0] = paintToImage(cbFocusTarget[0]); } catch (Throwable t) { cbFocusErr[0] = t; }
+                }});
+                // 请求真实键盘焦点
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try { cbFocusTarget[0].requestFocusInWindow(); }
+                    catch (Throwable t) { cbFocusErr[0] = t; }
+                }});
+                // 轮询等待焦点落地（每轮 invokeAndWait 同步读，建立 happens-before）
+                if (cbFocusErr[0] == null) {
+                    boolean gained = false;
+                    for (int i = 0; i < 100 && !gained; i++) {
+                        Thread.sleep(20);
+                        final boolean[] g = {false};
+                        SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                            g[0] = cbFocusTarget[0].isFocusedFlag();
+                        }});
+                        gained = g[0];
+                    }
+                    SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                        try {
+                            AstCheckbox fc = cbFocusTarget[0];
+                            assert fc.isFocusedFlag() : "真实键盘焦点应落地（isFocusedFlag）";
+                            fc.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 1f); // 确定性：跳过 200ms 动画
+                            java.awt.image.BufferedImage f1 = paintToImage(fc);
+                            // (8,6) 为 1px 描边中心压在像素边界上的 AA 50% 混合行：
+                            // 期望 = lerp(焦点墨, fillBlank, 0.5)；未聚焦时该行为 borderBase 50% 混合（色距 >100，判别充分）
+                            Color fInk = focusInk();
+                            Color fExpect = lerp(fInk, theme().getFillBlank(), 0.5f);
+                            assert f0[0].getRGB(8, 6) != f1.getRGB(8, 6) : "聚焦后勾选框外框像素必须变化";
+                            Color fp = new Color(f1.getRGB(8, 6));
+                            int fd = Math.abs(fp.getRed() - fExpect.getRed()) + Math.abs(fp.getGreen() - fExpect.getGreen())
+                                    + Math.abs(fp.getBlue() - fExpect.getBlue());
+                            assert fd <= 60 : "聚焦外框应为焦点墨系(AA 50% 混合), px=" + fp + " expect=" + fExpect;
+                        } catch (Throwable t) { cbFocusErr[0] = t; }
+                    }});
+                }
+            }
+        } catch (Throwable t) { cbFocusErr[0] = t; }
+        finally {
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                if (cbFocusHolder[0] != null) { cbFocusHolder[0].dispose(); cbFocusHolder[0] = null; }
+            }}); } catch (Throwable ignored) { /* 不掩盖原始断言 */ }
+        }
+        if (cbFocusErr[0] != null) throw new RuntimeException(cbFocusErr[0]);
+        // 全主题：焦点墨对 fillBlank ≥3.0（非文本）
         try {
             for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
@@ -328,7 +377,6 @@ public class AstCheckbox extends AstInteractiveComponent {
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedCbFocusTheme);
         }
-        fc.anim.stopAll();
         assert savedCbFocusTheme.equals(theme().getName()) : "checkbox 焦点矩阵后主题现场应恢复";
 
         assertKeyboardAccessible(this, "AstCheckbox");

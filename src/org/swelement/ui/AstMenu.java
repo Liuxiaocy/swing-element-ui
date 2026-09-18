@@ -1144,38 +1144,79 @@ public class AstMenu extends AstInteractiveComponent {
         if (menuDarkErr[0] != null) throw new RuntimeException(menuDarkErr[0]);
         assert savedMenuDarkTheme.equals(theme().getName()) : "Menu dark 分支后主题现场应恢复";
 
-        // ===== S-3 焦点可见性：合成 focus 事件 → 菜单出现 primary 系焦点标记（无框件级：指示条）=====
-        {
-            AstMenu fm = new AstMenu(); // 横排默认菜单，active=-1
-            fm.addMenuItem("聚焦项", null);
-            fm.addMenuItem("次项", null);
-            fm.setSize(fm.getPreferredSize());
-            fm.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 0f);
-            java.awt.image.BufferedImage m0 = paintToImageMn(fm);
-            fm.dispatchEvent(new java.awt.event.FocusEvent(fm, java.awt.event.FocusEvent.FOCUS_GAINED));
-            assert fm.isFocusedFlag() : "FOCUS_GAINED 事件后基类应进入聚焦态";
-            fm.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 1f);
-            java.awt.image.BufferedImage m1 = paintToImageMn(fm);
-            // 首行下方 4px 焦点条（y∈[36,40)）采样 (10, 38)：聚焦前为行底，聚焦后为焦点墨
-            Color mp = new Color(m1.getRGB(10, 38));
-            Color mInk = fm.focusInk();
-            int md = Math.abs(mp.getRed() - mInk.getRed()) + Math.abs(mp.getGreen() - mInk.getGreen())
-                    + Math.abs(mp.getBlue() - mInk.getBlue());
-            assert md <= 60 : "聚焦后首行下方应有焦点条, px=" + mp + " ink=" + mInk;
-            assert m0.getRGB(10, 38) != m1.getRGB(10, 38) : "聚焦前后焦点条像素必须变化";
-            // 全主题：焦点墨对行底 ≥3.0（非文本）
-            String savedMenuFocusTheme = theme().getName();
-            try {
-                for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
-                    org.swelement.core.theme.ThemeManager.setCurrent(tn);
-                    assertContrast(focusInk(), rowFill(), tn + " menu 焦点指示条", 3.0f);
+        // ===== S-3 焦点可见性（真实焦点路径）：窗口显示 + requestFocusInWindow → 首行焦点条 =====
+        // 终审修复：JDK8 上合成 FocusEvent 会被 KeyboardFocusManager 吞掉（不派发给组件监听器），
+        // dispatchEvent(FOCUS_GAINED) 不会驱动基类焦点通道 —— 改走真实焦点路径。
+        final Throwable[] menuFocusErr = {null};
+        final JFrame[] menuFocusHolder = {null};
+        final AstMenu[] menuFocusTarget = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    AstMenu fm = new AstMenu(); // 横排默认菜单，active=-1
+                    fm.addMenuItem("聚焦项", null);
+                    fm.addMenuItem("次项", null);
+                    menuFocusTarget[0] = fm;
+                    fm.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 0f);
+                    JFrame jf = new JFrame("AstMenu focus SC"); menuFocusHolder[0] = jf;
+                    JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout());
+                    cp.add(fm); jf.pack(); jf.setVisible(true);
+                } catch (Throwable t) { menuFocusErr[0] = t; }
+            }});
+            if (menuFocusErr[0] == null) {
+                final java.awt.image.BufferedImage[] m0 = {null};
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try { m0[0] = paintToImageMn(menuFocusTarget[0]); } catch (Throwable t) { menuFocusErr[0] = t; }
+                }});
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try { menuFocusTarget[0].requestFocusInWindow(); }
+                    catch (Throwable t) { menuFocusErr[0] = t; }
+                }});
+                if (menuFocusErr[0] == null) {
+                    boolean gained = false;
+                    for (int i = 0; i < 100 && !gained; i++) {
+                        Thread.sleep(20);
+                        final boolean[] gFocus = {false};
+                        SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                            gFocus[0] = menuFocusTarget[0].isFocusedFlag();
+                        }});
+                        gained = gFocus[0];
+                    }
+                    SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                        try {
+                            AstMenu fm = menuFocusTarget[0];
+                            assert fm.isFocusedFlag() : "真实键盘焦点应落地（isFocusedFlag）";
+                            fm.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 1f);
+                            java.awt.image.BufferedImage m1 = paintToImageMn(fm);
+                            // 首行下方 4px 焦点条（y∈[36,40)）采样 (10, 38)：聚焦前为行底，聚焦后为焦点墨
+                            Color mp = new Color(m1.getRGB(10, 38));
+                            Color mInk = fm.focusInk();
+                            int md = Math.abs(mp.getRed() - mInk.getRed()) + Math.abs(mp.getGreen() - mInk.getGreen())
+                                    + Math.abs(mp.getBlue() - mInk.getBlue());
+                            assert md <= 60 : "聚焦后首行下方应有焦点条, px=" + mp + " ink=" + mInk;
+                            assert m0[0].getRGB(10, 38) != m1.getRGB(10, 38) : "聚焦前后焦点条像素必须变化";
+                        } catch (Throwable t) { menuFocusErr[0] = t; }
+                    }});
                 }
-            } finally {
-                org.swelement.core.theme.ThemeManager.setCurrent(savedMenuFocusTheme);
             }
-            fm.anim.stopAll();
-            assert savedMenuFocusTheme.equals(theme().getName()) : "menu 焦点矩阵后主题现场应恢复";
+        } catch (Throwable t) { menuFocusErr[0] = t; }
+        finally {
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                if (menuFocusHolder[0] != null) { menuFocusHolder[0].dispose(); menuFocusHolder[0] = null; }
+            }}); } catch (Throwable ignored) { /* 不掩盖原始断言 */ }
         }
+        if (menuFocusErr[0] != null) throw new RuntimeException(menuFocusErr[0]);
+        // 全主题：焦点墨对行底 ≥3.0（非文本）
+        String savedMenuFocusTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(focusInk(), rowFill(), tn + " menu 焦点指示条", 3.0f);
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedMenuFocusTheme);
+        }
+        assert savedMenuFocusTheme.equals(theme().getName()) : "menu 焦点矩阵后主题现场应恢复";
 
         System.out.println("AstMenu self-check OK");
     }

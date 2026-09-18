@@ -4,6 +4,7 @@ import org.swelement.core.Easing;
 import org.swelement.framework.AstInteractiveComponent;
 
 import java.awt.*;
+import javax.swing.*;
 
 /**
  * 单选按钮组件 — Element UI Radio 的 Java Swing 实现。
@@ -346,22 +347,68 @@ public class AstRadio extends AstInteractiveComponent {
         }
         assert savedRadioTheme.equals(theme().getName()) : "AstRadio 自检应恢复原主题现场";
 
-        // ===== S-3 焦点可见性：合成 focus 事件 → 圆形外圈出现 primary 系焦点描边 =====
-        AstRadio fr = new AstRadio("聚焦");
-        fr.setSize(fr.getPreferredSize());
-        fr.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 0f);
-        java.awt.image.BufferedImage r0 = paintToImage(fr);
-        fr.dispatchEvent(new java.awt.event.FocusEvent(fr, java.awt.event.FocusEvent.FOCUS_GAINED));
-        assert fr.isFocusedFlag() : "FOCUS_GAINED 事件后基类应进入聚焦态";
-        fr.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 1f);
-        java.awt.image.BufferedImage r1 = paintToImage(fr);
-        // 圆形外圈顶部 (10, 8)：聚焦后应为 checkInk 系像素（1px 描边走 AA，邻域容差判定）
-        assert !r0.getRGB(10, 8).equals(r1.getRGB(10, 8)) : "聚焦后单选外圈像素必须变化";
-        Color rp = new Color(r1.getRGB(10, 8));
-        int rd = Math.abs(rp.getRed() - checkInk().getRed()) + Math.abs(rp.getGreen() - checkInk().getGreen())
-                + Math.abs(rp.getBlue() - checkInk().getBlue());
-        assert rd <= 90 : "聚焦外圈应为 checkInk 系, px=" + rp + " ink=" + checkInk();
-        fr.anim.stopAll();
+        // ===== S-3 焦点可见性（真实焦点路径）：窗口显示 + requestFocusInWindow → 外圈焦点描边 =====
+        // 终审修复：JDK8 上合成 FocusEvent 会被 KeyboardFocusManager 吞掉（不派发给组件监听器），
+        // dispatchEvent(FOCUS_GAINED) 不会驱动基类焦点通道 —— 改走真实焦点路径。
+        final Throwable[] rFocusErr = {null};
+        final JFrame[] rFocusHolder = {null};
+        final AstRadio[] rFocusTarget = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    JFrame jf = new JFrame("AstRadio focus SC"); rFocusHolder[0] = jf;
+                    JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout());
+                    AstRadio fr = new AstRadio("聚焦"); rFocusTarget[0] = fr;
+                    fr.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 0f);
+                    cp.add(fr); jf.pack(); jf.setVisible(true);
+                } catch (Throwable t) { rFocusErr[0] = t; }
+            }});
+            if (rFocusErr[0] == null) {
+                final java.awt.image.BufferedImage[] r0 = {null};
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try { r0[0] = paintToImage(rFocusTarget[0]); } catch (Throwable t) { rFocusErr[0] = t; }
+                }});
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try { rFocusTarget[0].requestFocusInWindow(); }
+                    catch (Throwable t) { rFocusErr[0] = t; }
+                }});
+                if (rFocusErr[0] == null) {
+                    boolean gained = false;
+                    for (int i = 0; i < 100 && !gained; i++) {
+                        Thread.sleep(20);
+                        final boolean[] g = {false};
+                        SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                            g[0] = rFocusTarget[0].isFocusedFlag();
+                        }});
+                        gained = g[0];
+                    }
+                    SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                        try {
+                            AstRadio fr = rFocusTarget[0];
+                            assert fr.isFocusedFlag() : "真实键盘焦点应落地（isFocusedFlag）";
+                            fr.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 1f);
+                            java.awt.image.BufferedImage r1 = paintToImage(fr);
+                            // 圆外圈顶点 (10, 6)（r=8、cy=getHeight()/2=14）：1px 描边中心压在像素边界
+                            // → AA 50% 混合，期望 = lerp(checkInk, fillBlank, 0.5)；
+                            // 未聚焦为 borderBase 50% 混合（色距 >100，判别充分）
+                            Color rInk = checkInk();
+                            Color rExpect = lerp(rInk, theme().getFillBlank(), 0.5f);
+                            assert r0[0].getRGB(10, 6) != r1.getRGB(10, 6) : "聚焦后单选外圈像素必须变化";
+                            Color rp = new Color(r1.getRGB(10, 6));
+                            int rd = Math.abs(rp.getRed() - rExpect.getRed()) + Math.abs(rp.getGreen() - rExpect.getGreen())
+                                    + Math.abs(rp.getBlue() - rExpect.getBlue());
+                            assert rd <= 60 : "聚焦外圈应为 checkInk 系(AA 50% 混合), px=" + rp + " expect=" + rExpect;
+                        } catch (Throwable t) { rFocusErr[0] = t; }
+                    }});
+                }
+            }
+        } catch (Throwable t) { rFocusErr[0] = t; }
+        finally {
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                if (rFocusHolder[0] != null) { rFocusHolder[0].dispose(); rFocusHolder[0] = null; }
+            }}); } catch (Throwable ignored) { /* 不掩盖原始断言 */ }
+        }
+        if (rFocusErr[0] != null) throw new RuntimeException(rFocusErr[0]);
 
         System.out.println("AstRadio self-check OK");
     }

@@ -1552,6 +1552,38 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         if (selS1Err[0] != null) throw new RuntimeException(selS1Err[0]);
         assert savedSelS1Dark.equals(theme().getName()) : "Select S-1 dark 断言后主题现场应恢复";
 
+        // 2b) M（终审披露补齐）：mac-light 采样——token 直替类在 element-mac 下渲染值改变
+        // （mac 主题 token 为半透明 alpha 值，如 textPlaceholder=rgba(0,0,0,90)），方向符合评审
+        // "改走 theme() 派生"；light 零变化仅对 element-light 成立（见上方逐位断言口径）。
+        // 以箭头为代表断言：element-mac 下箭头像素 == composite(textPlaceholder, fillBlank)。
+        String savedSelMac = theme().getName();
+        final Throwable[] selMacErr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                org.swelement.core.theme.ThemeManager.setCurrent("element-mac");
+                AstSelect msel = new AstSelect(new String[]{"北京", "上海"});
+                msel.setSize(msel.getPreferredSize());
+                java.awt.image.BufferedImage mimg = new java.awt.image.BufferedImage(
+                        msel.getWidth(), msel.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                Graphics2D mg = mimg.createGraphics();
+                try { msel.paint(mg); } finally { mg.dispose(); }
+                Color mph = org.swelement.core.ElementTheme.composite(
+                        theme().getTextPlaceholder(), theme().getFillBlank());
+                int mHits = 0;
+                for (int y = msel.getHeight() / 2 - 4; y <= msel.getHeight() / 2 + 4; y++)
+                    for (int x = msel.getWidth() - 24; x <= msel.getWidth() - 12; x++) {
+                        Color p = new Color(mimg.getRGB(x, y));
+                        int d = Math.abs(p.getRed() - mph.getRed()) + Math.abs(p.getGreen() - mph.getGreen())
+                                + Math.abs(p.getBlue() - mph.getBlue());
+                        if (d <= 60) mHits++;
+                    }
+                assert mHits >= 2 : "element-mac 箭头应以 composite(textPlaceholder, fillBlank) 绘制, hits=" + mHits;
+            } catch (Throwable t) { selMacErr[0] = t; }
+        }}); } catch (Throwable t) { selMacErr[0] = t; }
+        org.swelement.core.theme.ThemeManager.setCurrent(savedSelMac);
+        if (selMacErr[0] != null) throw new RuntimeException(selMacErr[0]);
+        assert savedSelMac.equals(theme().getName()) : "Select mac-light 采样后主题现场应恢复";
+
         System.out.println("AstSelect self-check OK");
     }
 
