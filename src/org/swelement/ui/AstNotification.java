@@ -600,8 +600,8 @@ public class AstNotification {
                 case SUCCESS: return theme().getSuccess();
                 case WARNING: return theme().getWarning();
                 case ERROR:   return theme().getDanger();
-                case INFO:
-                default:      return theme().getPrimary();
+                case INFO:                                // S-7：INFO 语义色统一 info 灰（与 AstAlert/AstMessage 同语）
+                default:      return theme().getInfo();
             }
         }
         AstIcon.Type iconTypeFor(NotificationType t) {
@@ -756,6 +756,34 @@ public class AstNotification {
                 int y1 = e1.layer.getScreenLocation().y;
                 assert y1 - loc.y - sz.height >= 16
                         : "第二条与第一条的净间距应 ≥16px：dy=" + (y1 - loc.y) + "，卡片高=" + sz.height;
+
+                // ---- S-7 INFO 语义色统一：INFO 通知类型墨 == info token（公式级 + 渲染级），
+                //      且不再出现 primary 墨（回归守卫）。 ----
+                assert e1.card.colorFor(NotificationType.INFO).getRGB()
+                        == ThemeManager.getCurrent().getInfo().getRGB()
+                        : "S-7 INFO colorFor 应为 info token, got " + e1.card.colorFor(NotificationType.INFO);
+                e1.card.setInProgress(1f);
+                Dimension nsz = e1.card.getPreferredSize();
+                e1.card.setSize(nsz);
+                BufferedImage nimg = new BufferedImage(nsz.width, nsz.height, BufferedImage.TYPE_INT_ARGB);
+                Graphics2D ng = nimg.createGraphics();
+                try { e1.card.paint(ng); } finally { ng.dispose(); }
+                Color infoTok = ThemeManager.getCurrent().getInfo();
+                int[] iink = typeColorInkBox(nimg, nsz.width, nsz.height, infoTok);
+                assert iink != null
+                        : "S-7 INFO 通知应以 info token 渲染类型图标（未找到 info 色墨迹）";
+                int primaryHits = 0;
+                Color npr = ThemeManager.getCurrent().getPrimary();
+                for (int yy = 0; yy < nsz.height; yy++) for (int xx = 0; xx < nsz.width; xx++) {
+                    Color p = new Color(nimg.getRGB(xx, yy), true);
+                    if (((p.getRGB() >>> 24) & 0xFF) < 200) continue;
+                    int dp = Math.abs(p.getRed()-npr.getRed()) + Math.abs(p.getGreen()-npr.getGreen())
+                            + Math.abs(p.getBlue()-npr.getBlue());
+                    if (dp <= 60) primaryHits++;
+                }
+                assert primaryHits == 0
+                        : "S-7 INFO 通知不得残留 primary 墨（回归守卫）, hits=" + primaryHits;
+
                 asserted[0] = true;
             } catch (Throwable t) { err[0] = t; }
             finally {

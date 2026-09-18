@@ -435,7 +435,9 @@ public class AstIcon extends AstDisplayComponent implements Icon {
      *
      * @param g    目标画布（调用方坐标原点即图标左上角）
      * @param t    图标类型
-     * @param c    前景色（INFO/SUCCESS/WARNING/ERROR 状态图标底色固定走主题色）
+     * @param c    前景色（S-7 落地：INFO/SUCCESS/WARNING/ERROR 状态图标同样跟随传入色，
+     *             与其余图标「颜色由调用方定」契约一致；语义色由调用方传 theme token，
+     *             语义色圆底 + 白色符号的图标内部用白色画符号）
      * @param size 边长 [12,64]
      * @param spin 旋转相位（弧度，绕图标中心；LOADING 自旋用，通常传 0）
      */
@@ -468,16 +470,16 @@ public class AstIcon extends AstDisplayComponent implements Icon {
             case MINUS: drawPlusMinus(g2, s, false); break;
             case SEARCH: drawSearch(g2, s); break;
             case INFO:
-                drawInfoCircle(g2, s, ThemeManager.getCurrent().getPrimary());
+                drawInfoCircle(g2, s, g2.getColor());   // S-7 落地：状态图标跟随调用方传入色（评审 AstIcon 节：与其余图标「颜色由调用方定」契约一致）
                 drawInfo(g2, s);
                 break;
             case SUCCESS:
-                drawInfoCircle(g2, s, ThemeManager.getCurrent().getSuccess());
+                drawInfoCircle(g2, s, g2.getColor());
                 drawCheckWhite(g2, s);
                 break;
-            case WARNING: drawTriangle(g2, s, ThemeManager.getCurrent().getWarning()); break;
+            case WARNING: drawTriangle(g2, s, g2.getColor()); break;
             case ERROR:
-                drawInfoCircle(g2, s, ThemeManager.getCurrent().getDanger());
+                drawInfoCircle(g2, s, g2.getColor());
                 drawXWhite(g2, s);
                 break;
             case SETTING: drawSetting(g2, s); break;

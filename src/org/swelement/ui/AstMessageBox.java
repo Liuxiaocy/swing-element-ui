@@ -143,12 +143,13 @@ public class AstMessageBox {
 
         Color colorFor(MessageBoxType t) {
             switch (t) {
-                case INFO: case QUESTION: return theme().getPrimary();
+                case INFO: return theme().getInfo();   // S-7：INFO 语义色统一 info 灰（与 AstAlert/AstMessage 同语）
+                case QUESTION: return theme().getPrimary();   // QUESTION 保留 primary（Element Question 惯例）
                 case SUCCESS: return theme().getSuccess();
                 case WARNING: return theme().getWarning();
                 case ERROR: return theme().getDanger();
             }
-            return theme().getPrimary();
+            return theme().getInfo();
         }
         /**
          * 对话框类型 → AstIcon 矢量图标（替代原 i/√/!/×/? 字符串字形）。
@@ -261,6 +262,28 @@ public class AstMessageBox {
                 int center = img.getRGB(32, 40);
                 int ca = (center >>> 24) & 0xFF;
                 assert ca >= 120 : "icon bg opaque enough for type="+t+"; alpha="+ca;
+                // ---- S-7：INFO 图标主色采样 == info token（渲染级），且不再出现 primary 墨 ----
+                if (t == MessageBoxType.INFO) {
+                    IconPanel ip = (IconPanel) icon;
+                    Color infoTok = ThemeManager.getCurrent().getInfo();
+                    assert ip.colorFor(t).getRGB() == infoTok.getRGB()
+                            : "S-7 INFO colorFor 应为 info token, got " + ip.colorFor(t);
+                    int infoHits = 0, primaryHits = 0;
+                    Color pr = ThemeManager.getCurrent().getPrimary();
+                    for (int y = 0; y < 80; y++) for (int x = 0; x < 64; x++) {
+                        Color p = new Color(img.getRGB(x, y), true);
+                        if (((p.getRGB() >>> 24) & 0xFF) < 120) continue;
+                        int di = Math.abs(p.getRed()-infoTok.getRed()) + Math.abs(p.getGreen()-infoTok.getGreen())
+                                + Math.abs(p.getBlue()-infoTok.getBlue());
+                        if (di <= 60) infoHits++;
+                        int dp = Math.abs(p.getRed()-pr.getRed()) + Math.abs(p.getGreen()-pr.getGreen())
+                                + Math.abs(p.getBlue()-pr.getBlue());
+                        if (dp <= 60) primaryHits++;
+                    }
+                    assert infoHits > 500 : "S-7 INFO 图标应以 info token 主色渲染, hits=" + infoHits;
+                    assert primaryHits == 0
+                            : "S-7 INFO 图标不得残留 primary 墨（回归守卫）, hits=" + primaryHits;
+                }
             }
             jf.dispose();
         }}); } catch (Throwable t) { err[0] = t; }

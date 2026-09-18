@@ -13,6 +13,7 @@ import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.RoundRectangle2D;
+import java.awt.image.BufferedImage;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -359,12 +360,12 @@ public class AstMessage {
 
         Color colorFor(MessageType t) {
             switch (t) {
-                case INFO: return theme().getPrimary();
+                case INFO: return theme().getInfo();   // S-7：INFO 语义色统一 info 灰（不再借 primary 蓝，与 AstAlert 同语）
                 case SUCCESS: return theme().getSuccess();
                 case WARNING: return theme().getWarning();
                 case ERROR: return theme().getDanger();
             }
-            return theme().getPrimary();
+            return theme().getInfo();
         }
         /**
          * 消息类型 → AstIcon 矢量图标（替代原 i/√/!/× 字符串字形）。
@@ -399,6 +400,43 @@ public class AstMessage {
             System.out.println("AstMessage self-check OK (headless：跳过窗口定位断言)");
             return;
         }
+
+        // ---- S-7 INFO 语义色统一：INFO Toast 渲染主色采样 == info token（公式级 + 渲染级），
+        //      且不再出现 primary 墨（回归守卫）。ToastCard 离屏绘制即可，无需真实窗口。 ----
+        final Throwable[] s7err = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                ToastCard info = new ToastCard(MessageType.INFO, "提示");
+                org.swelement.core.theme.Theme cur = org.swelement.core.theme.ThemeManager.getCurrent();
+                assert info.colorFor(MessageType.INFO).getRGB()
+                        == cur.getInfo().getRGB()
+                        : "S-7 INFO colorFor 应为 info token, got " + info.colorFor(MessageType.INFO);
+                Dimension tsz = info.getPreferredSize();
+                info.setSize(tsz);
+                info.setInProgress(1f);   // 入场动画拉满：accent/图标/文字以全 alpha 绘制
+                BufferedImage timg = new BufferedImage(tsz.width, tsz.height, BufferedImage.TYPE_INT_ARGB);
+                Graphics2D tg = timg.createGraphics();
+                try { info.paint(tg); } finally { tg.dispose(); }
+                Color infoTok = cur.getInfo();
+                Color pr = cur.getPrimary();
+                int infoHits = 0, primaryHits = 0;
+                for (int y = 0; y < tsz.height; y++) for (int x = 0; x < tsz.width; x++) {
+                    Color p = new Color(timg.getRGB(x, y), true);
+                    if (((p.getRGB() >>> 24) & 0xFF) < 200) continue;
+                    int di = Math.abs(p.getRed()-infoTok.getRed()) + Math.abs(p.getGreen()-infoTok.getGreen())
+                            + Math.abs(p.getBlue()-infoTok.getBlue());
+                    if (di <= 60) infoHits++;
+                    int dp = Math.abs(p.getRed()-pr.getRed()) + Math.abs(p.getGreen()-pr.getGreen())
+                            + Math.abs(p.getBlue()-pr.getBlue());
+                    if (dp <= 60) primaryHits++;
+                }
+                assert infoHits > 100
+                        : "S-7 INFO Toast 强调条/图标应以 info token 渲染, hits=" + infoHits;
+                assert primaryHits == 0
+                        : "S-7 INFO Toast 不得残留 primary 墨（回归守卫）, hits=" + primaryHits;
+            } catch (Throwable t) { s7err[0] = t; }
+        }}); } catch (Throwable t) { s7err[0] = t; }
+        if (s7err[0] != null) throw new RuntimeException(s7err[0]);
 
         final Throwable[] err = {null};
         final boolean[] asserted = {false};
