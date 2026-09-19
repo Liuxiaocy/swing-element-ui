@@ -330,7 +330,16 @@ public class AstScatterChart extends AstChart {
         if (yLabel != null) {
             Graphics2D g3 = (Graphics2D) g2.create();
             try {
-                int x = plot.x - gap - fm.getHeight() + fm.getAscent(); // 旋转后基线
+                // V4 T1：轴名画在刻度带左侧（与 axisInsets 预留的 capFm 高度+spaceXs 对齐），
+                // 不再紧贴绘图区左缘与右对齐刻度数字同带重叠
+                double[] yd = domainForTest(false);
+                double[] yT = LinearScale.niceTicks(yd[0], yd[1], 5);
+                int tickW = 0;
+                if (yT.length > 1) {
+                    double step = yT[1] - yT[0];
+                    for (double t : yT) tickW = Math.max(tickW, fm.stringWidth(LinearScale.formatTick(t, step)));
+                }
+                int x = plot.x - gap - tickW - gap - fm.getAscent() + 2; // 旋转后基线
                 g3.translate(x, plot.y + plot.height / 2f);
                 g3.rotate(-Math.PI / 2);
                 g3.drawString(yLabel, -fm.stringWidth(yLabel) / 2f, 0f);
@@ -454,6 +463,34 @@ public class AstScatterChart extends AstChart {
             assert ins1.x == ins0.x + fmC.getHeight() + theme().getSpaceXs() : "y 轴名应增加左 inset";
             assert ins1.y == ins0.y + fmC.getHeight() + theme().getSpaceXs() : "x 轴名应增加下 inset";
             render(sc); // 带轴名绘制路径不抛异常
+            sc.setAxisLabels(null, null);
+
+            // ③b（V4 T1）轴名带与刻度带 x 区间分离：修复前轴名紧贴绘图区左缘、与右对齐刻度数字
+            // 同带（重叠宽 = capFm 高度）；修复后轴名（旋转后占一个 ascent 宽）应整体位于
+            // 最左刻度数字左缘之左，且像素上刻度带左侧应有轴名墨水（修复前该区域无文字）
+            sc.setAxisLabels("月份", "销量");
+            BufferedImage imS = render(sc);
+            plot = sc.lastPlotRect();
+            double[] ydS = sc.yDomainForTest();
+            double[] yTS = LinearScale.niceTicks(ydS[0], ydS[1], 5);
+            int tickWS = 0;
+            if (yTS.length > 1) {
+                double stepS = yTS[1] - yTS[0];
+                for (double t : yTS) tickWS = Math.max(tickWS, fmC.stringWidth(LinearScale.formatTick(t, stepS)));
+            }
+            int nameX = plot.x - theme().getSpaceXs() - tickWS - theme().getSpaceXs()
+                    - fmC.getAscent() + 2; // 与 paintAxisLabels 修复后 x 同式
+            int tickLeftEdge = plot.x - theme().getSpaceXs() - tickWS; // 最左刻度数字左缘
+            assert nameX + fmC.getAscent() / 2 <= tickLeftEdge
+                    : "轴名带应在刻度带左侧（不重叠）, nameX=" + nameX + " tickLeftEdge=" + tickLeftEdge;
+            // 像素复核：绘图区垂直中段、刻度带再左一个间距的区域内应有轴名墨水
+            //（该区域只有旋转的 y 轴名：y 刻度数字在右侧、x 刻度在绘图区下方、图例在绘图区上方）
+            boolean labelInk = false;
+            int yMid0 = plot.y + plot.height / 4, yMid1 = plot.y + plot.height * 3 / 4;
+            for (int yy = yMid0; yy <= yMid1 && !labelInk; yy++)
+                for (int xx = 0; xx < tickLeftEdge - theme().getSpaceXs() && !labelInk; xx++)
+                    labelInk = colorNear(imS, xx, yy, axisTextColor(theme()), 60);
+            assert labelInk : "刻度带左侧应有旋转轴名墨水";
             sc.setAxisLabels(null, null);
 
             // ④ 图例隐藏 B 后其点消失

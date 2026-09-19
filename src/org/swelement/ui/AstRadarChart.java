@@ -105,13 +105,15 @@ public class AstRadarChart extends AstChart {
             g2.drawString(label, (float) (lp[0] - capFm.stringWidth(label) / 2.0),
                     (float) (lp[1] + capFm.getAscent() / 2.0));
         }
-        // 环档数值沿第一轴（12 点钟）向上标注
+        // 环档数值沿第一轴（12 点钟）标注在环线下方内侧（V4 T1：让出维度标签带，
+        // 最外环数字不再与维度 0 标签同带重叠；原 lp.y − 2 使数字带与标签带同带）
         g2.setColor(axisTextColor(theme()));
         double step0 = maxima[0] / GRID_RINGS;
         for (int ring = 1; ring <= GRID_RINGS; ring++) {
             double v = maxima[0] * ring / (double) GRID_RINGS;
             double[] lp = PolarCoord.toCartesian(cx, cy, r * ring / (double) GRID_RINGS, 0d);
-            g2.drawString(LinearScale.formatTick(v, step0), (float) lp[0] + 2, (float) lp[1] - 2);
+            g2.drawString(LinearScale.formatTick(v, step0),
+                    (float) lp[0] + 2, (float) lp[1] + capFm.getAscent());
         }
         // 系列多边形
         for (int si = 0; si < ps.size(); si++) {
@@ -361,6 +363,36 @@ public class AstRadarChart extends AstChart {
 
             // ⑦ 维度标签/提示文字对比度（当前主题；基类 ⑦ 已测四主题矩阵）
             assertContrast(radar.axisTextColorForTest(), theme().getFillBlank(), "radar 维度标签", 4.5f);
+
+            // ⑧ V4 T1：最外环环档数字带与维度 0 标签带 y 区间分离（内移修复重叠）——
+            // 修复前数字基线 = 环线 y − 2（数字带 [环线−ascent−2, 环线−2] 与标签带同带）；
+            // 修复后基线 = 环线 y + ascent，数字带顶恰在环线上、低于标签带中心（环线 y − spaceXs）
+            {
+                BufferedImage im8 = render(radar); // 刷新 lastPlotRect 并留像素探针用
+                Rectangle p8 = radar.lastPlotRect();
+                int cy8 = p8.y + p8.height / 2;
+                int r8 = radar.radarRadiusForTest(p8, capFm);
+                int ringY8 = cy8 - r8; // 最外环线 y；维度 0 标签以 ringY8 − spaceXs 为绘制中心
+                int numBaseline8 = ringY8 + capFm.getAscent(); // 内移后绘制基线（与 paint 同式）
+                int numTop8 = numBaseline8 - capFm.getAscent(); // 数字像素带顶
+                int labAnchor8 = ringY8 - theme().getSpaceXs(); // 维度 0 标签像素带中心
+                assert numBaseline8 > ringY8
+                        : "最外环数字基线应在环线内侧（内移生效）, numBaseline=" + numBaseline8
+                                + " ringY=" + ringY8;
+                assert numTop8 >= labAnchor8
+                        : "数字带顶应不低于维度 0 标签带中心（不再同带重叠）, numTop=" + numTop8
+                                + " labAnchor=" + labAnchor8;
+                // 像素级探针（判别性）：旧缺陷位置——环线上方、维度 0 标签（"产品"，右缘
+                // cx+14）右侧的 [cx+16, cx+44] × [环线−ascent−2, 环线−1] 区域，修复前环档
+                // 数字（x 自 cx+2 起、行带 [环线−ascent, 环线−2]）必有墨水，修复后必无
+                int cx8 = p8.x + p8.width / 2;
+                Color textC8 = radar.axisTextColorForTest();
+                boolean leaked = false;
+                for (int yy = ringY8 - capFm.getAscent() - 2; yy <= ringY8 - 1 && !leaked; yy++)
+                    for (int xx = cx8 + 16; xx <= cx8 + 44 && !leaked; xx++)
+                        leaked = colorNear(im8, xx, yy, textC8, 60);
+                assert !leaked : "环线上方不应再有环档数字墨水（内移生效）";
+            }
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }

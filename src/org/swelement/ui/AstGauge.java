@@ -107,7 +107,7 @@ public class AstGauge extends AstDisplayComponent {
     }
 
     @Override
-    public Dimension getPreferredSize() { return new Dimension(160, 130); }
+    public Dimension getPreferredSize() { return new Dimension(160, 142); } // V4 T1：+12px 容纳外移刻度
 
     /**
      * 刻度/标签文字色：spec 指定 textSecondary，但 WCAG AA（≥4.5:1）为最高优先级——
@@ -132,7 +132,11 @@ public class AstGauge extends AstDisplayComponent {
             // 圆心 h/2+10、半径按高推导：色带只占上半 240°（8 点钟→4 点钟经顶部），
             // 下压的圆心让顶部弧带与底部数值/标签在 160×130 首选尺寸内都有留白
             int cx = w / 2, cy = h / 2 + 10;
-            int r = Math.min(w / 2, h / 2 + 10) - STROKE / 2 - 4;
+            g2.setFont(theme().getFontCaption());
+            FontMetrics fm = g2.getFontMetrics();
+            // 半径预留 = 刻度间距 + 半个行高（V4 T1）：刻度外移半行高后文字盒不再回侵弧带，
+            // 也不越出组件上缘——原 −4 只预留间距，外移后上部刻度数字会被组件边缘裁切
+            int r = Math.min(w / 2, h / 2 + 10) - STROKE / 2 - gap4() - fm.getAscent() / 2;
             // 色带：三段或单色。图表角 θ → Arc2D 数学角 = 90 − θ；值增方向为顺时针扫 → extent 取负
             float bandStart = START_ANGLE;
             float bandEnd = START_ANGLE + SWEEP_ANGLE; // = 480（≡120°，右下 4 点钟）
@@ -143,14 +147,14 @@ public class AstGauge extends AstDisplayComponent {
                 paintBand(g2, cx, cy, r, angleOf(warn), angleOf(danger), theme().getWarning());
                 paintBand(g2, cx, cy, r, angleOf(danger), angleOf(max), theme().getDanger());
             }
-            // 刻度：TICK_COUNT 档数值标签
+            // 刻度：TICK_COUNT 档数值标签（V4 T1：中心外移半行高，文字盒不再侵入弧带——
+            // 原中心距弧带外沿仅 spaceXs，文字内半部与弧带重叠）
             double[] ticks = LinearScale.niceTicks(min, max, TICK_COUNT);
-            g2.setFont(theme().getFontCaption());
-            FontMetrics fm = g2.getFontMetrics();
             g2.setColor(labelTextColor());
             double step = ticks.length > 1 ? ticks[1] - ticks[0] : 1d;
             for (double t : ticks) {
-                double[] lp = PolarCoord.toCartesian(cx, cy, r + STROKE / 2 + gap4(), angleOf(t));
+                double[] lp = PolarCoord.toCartesian(cx, cy,
+                        r + STROKE / 2 + gap4() + fm.getAscent() / 2.0, angleOf(t));
                 String s = LinearScale.formatTick(t, step);
                 g2.drawString(s, (float) (lp[0] - fm.stringWidth(s) / 2.0),
                         (float) (lp[1] + fm.getAscent() / 2.0));
@@ -285,6 +289,42 @@ public class AstGauge extends AstDisplayComponent {
             assert valueTopOffset(vm) != 12 || vm.getHeight() == 24
                     : "偏移应随字体度量缩放（非固定 12）";
         }
+
+        // ⑧ V4 T1：刻度文字带应在弧带外（半径区间分离，常量推导）+ 300°方向附近刻度墨水采样
+        {
+            img = render(gauge); // 刷新 img（此前最后一次渲染为 ④ 的单色图）
+            int cx8 = gauge.getWidth() / 2, cy8 = gauge.getHeight() / 2 + 10;
+            FontMetrics fm8 = getFontMetrics(theme().getFontCaption());
+            int r8 = Math.min(gauge.getWidth() / 2, gauge.getHeight() / 2 + 10)
+                    - STROKE / 2 - gap4() - fm8.getAscent() / 2; // 与 paintComponent 同式
+            int bandOuter = r8 + STROKE / 2; // 弧带外沿半径
+            int tickCenter = r8 + STROKE / 2 + gap4() + fm8.getAscent() / 2; // 刻度文字中心半径
+            // 修复前 tickCenter − bandOuter = spaceXs(4) < ascent/2（文字盒内半侵入弧带）；
+            // 修复后应 ≥ spaceXs + ascent/2（文字盒整体在弧带外）
+            assert tickCenter - bandOuter >= gap4() + fm8.getAscent() / 2
+                    : "刻度中心距弧带外沿应有 spaceXs+半行高间隙, got " + (tickCenter - bandOuter);
+            // 288°方向（值 20 档，ticks=[0,20,40,60,80,100] 中最接近 brief 所述 300° 的实际刻度）
+            // 刻度中心处应有刻度文字墨水（外移+半径预留后仍存在且可见）
+            double[] tp = PolarCoord.toCartesian(cx8, cy8, tickCenter, gauge.angleOf(20d));
+            boolean tickInk = false;
+            for (int ddy = -3; ddy <= 3 && !tickInk; ddy++)
+                for (int ddx = -3; ddx <= 3 && !tickInk; ddx++)
+                    tickInk = colorNear(img, (int) Math.round(tp[0]) + ddx,
+                            (int) Math.round(tp[1]) + ddy, labelTextColor(), 60);
+            assert tickInk : "288°方向刻度中心应有刻度文字像素";
+            // 像素级探针（判别性）：弧带外沿与刻度文字盒之间的空隙环带（半径 bandOuter+1..+2，
+            // 角 246°..474° 步进 6°，避开弧带端点）内不应有任何刻度文字墨水——修复前文字盒
+            // 内半侵入弧带、该环带必有墨水，修复后文字盒内缘 = bandOuter + spaceXs
+            boolean leaked = false;
+            for (int a = 246; a <= 474 && !leaked; a += 6) {
+                for (int rr = bandOuter + 1; rr <= bandOuter + 2 && !leaked; rr++) {
+                    double[] gp = PolarCoord.toCartesian(cx8, cy8, rr, a);
+                    leaked = colorNear(img, (int) Math.round(gp[0]), (int) Math.round(gp[1]),
+                            labelTextColor(), 60);
+                }
+            }
+            assert !leaked : "弧带外沿空隙环带内不应有刻度文字墨水（外移生效）";
+        }
         System.out.println("AstGauge self-check OK");
     }
 
@@ -292,7 +332,8 @@ public class AstGauge extends AstDisplayComponent {
     private boolean colorOnArc(BufferedImage img, AstGauge gauge, double v, Color expect) {
         int w = gauge.getWidth(), h = gauge.getHeight();
         int cx = w / 2, cy = h / 2 + 10;
-        int r = Math.min(w / 2, h / 2 + 10) - STROKE / 2 - 4;
+        int r = Math.min(w / 2, h / 2 + 10) - STROKE / 2 - gap4()
+                - gauge.getFontMetrics(gauge.theme().getFontCaption()).getAscent() / 2;
         double[] xy = PolarCoord.toCartesian(cx, cy, r, gauge.angleOf(v));
         int x = (int) Math.round(xy[0]), y = (int) Math.round(xy[1]);
         for (int ddy = -3; ddy <= 3; ddy++)
