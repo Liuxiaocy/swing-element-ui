@@ -666,7 +666,7 @@ public class AstTimePicker extends AstInteractiveComponent {
                 try {
                     JFrame jf = new JFrame("AstTimePicker SC"); holder[0] = jf; jf.setSize(800, 600); jf.setVisible(true);
                     JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout());
-                    cp.add(tp2); jf.pack();
+                    cp.add(tp2); jf.validate(); // 不 pack：保留 800×600，弹层须能在窗口内承载
                     tp2.showPicker();
                     assert tp2.isOpen() : "showPicker 后 open=true";
                     try { Thread.sleep(60); } catch (Throwable ignore) {}
@@ -813,7 +813,7 @@ public class AstTimePicker extends AstInteractiveComponent {
                     final AstTimePicker rpp = new AstTimePicker(true);
                     rpp.setRangeMode(true);
                     rpp.setTimeRange(9, 0, 0, 14, 0, 0); // start=09:00:00 end=14:00:00
-                    cpn.add(rpp); jf.pack();
+                    cpn.add(rpp); jf.validate(); // 不 pack：保留 800×600
                     rpp.showPicker();
                     try { Thread.sleep(60); } catch (Throwable ignore) {}
                     AnimatedPopup foundP = null;

@@ -415,7 +415,7 @@ public class AstDropdown extends AstInteractiveComponent {
                 new Item("操作1", new ActionListener() { public void actionPerformed(ActionEvent e) { fireCount[0]++; }}),
                 new Item("操作2", null)
             });
-            JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout()); cp.add(dd); jf.pack();
+            JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout()); cp.add(dd); jf.validate(); // 不 pack：保留 600×500
             dd.showDropdown();
             assert dd.isOpen() : "showDropdown should open";
             JLayeredPane lp = jf.getLayeredPane();
@@ -436,7 +436,7 @@ public class AstDropdown extends AstInteractiveComponent {
             for (int i = 0; i < many.length; i++) many[i] = new Item("Item-"+i, null);
             AstDropdown ddLong = new AstDropdown("Long", many);
             JFrame jf2 = new JFrame(); jf2.setSize(600, 500); jf2.getContentPane().setLayout(new FlowLayout());
-            jf2.getContentPane().add(ddLong); jf2.pack(); jf2.setVisible(true);
+            jf2.getContentPane().add(ddLong); jf2.validate(); jf2.setVisible(true); // 不 pack：保留 600×500
             ddLong.showDropdown();
             lp = jf2.getLayeredPane();
             AnimatedPopup popup2 = null;
@@ -484,7 +484,7 @@ public class AstDropdown extends AstInteractiveComponent {
                 f3[0] = jf3;
                 jf3.getContentPane().setLayout(new FlowLayout());
                 jf3.getContentPane().add(ddL);
-                jf3.pack();
+                jf3.setSize(600, 500); // 原 pack 会缩成首选小尺寸，弹层须能在窗口内承载（分层窗格断言前提）
                 jf3.setLocation(-3000, -3000);
                 jf3.setVisible(true);
                 ddL.showDropdown();

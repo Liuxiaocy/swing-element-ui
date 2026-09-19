@@ -851,7 +851,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                     AstDatePicker dp = new AstDatePicker(init);
                     dp.setDateChangeListener(date -> picked[0] = date);
                     JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout());
-                    cp.add(dp); jf.pack();
+                    cp.add(dp); jf.validate(); // 不 pack：pack 会把窗口压成首选小尺寸（弹层比窗口大时走独立窗口承载，分层窗格断言前提失效）
                     assert dp.getDate().equals(init) : "initial date";
                     dp.showDatePicker();
                     assert dp.isOpen() : "picker open";
@@ -1292,7 +1292,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                     JFrame jfd = new JFrame("DatePicker dark SC"); dpDarkHolder[0] = jfd;
                     jfd.setSize(800, 600); jfd.setVisible(true);
                     JPanel cpd = (JPanel) jfd.getContentPane(); cpd.setLayout(new FlowLayout());
-                    cpd.add(dp); jfd.pack();
+                    cpd.add(dp); jfd.validate(); // 不 pack：同上，保留 800×600 窗口尺寸
                     dp.showDatePicker();
                     JLayeredPane lpd = jfd.getLayeredPane();
                     AnimatedPopup popupD = null;
@@ -1345,6 +1345,82 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         org.swelement.core.theme.ThemeManager.setCurrent(savedDpDarkTheme);
         if (dpDarkErr[0] != null) throw new RuntimeException(dpDarkErr[0]);
         assert savedDpDarkTheme.equals(theme().getName()) : "DatePicker dark 分支后主题现场应恢复";
+
+        // ===== 缺陷修复回归（小窗口弹层遮挡）：弹层"置于窗口之上"的两级保证 =====
+        // 场景A：窗口放得下弹层 → 弹层 bounds 必须 ⊆ 分层窗格 bounds（方向翻转/贴边钳制约束在
+        //        窗口内；旧实现按屏幕定位，窗口缩小时日历被窗口边缘裁掉）。
+        // 场景B：窗口比弹层还小 → 独立无框 JWindow 承载，屏幕坐标定位完整可见，关闭后释放。
+        final Throwable[] errClip = {null};
+        final JFrame[] holderClip = {null};
+        final AnimatedPopup[] clipPopup = {null};
+        final Window[] extWin = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    // 场景A：460×420（弹层 284×300 放得下），触发框放窗口底部
+                    // → BELOW 在窗口内放不下，必须翻到 ABOVE 或贴边钳制
+                    JFrame jf = new JFrame("DatePicker small-window SC"); holderClip[0] = jf;
+                    jf.setSize(460, 420); jf.setVisible(true);
+                    AstDatePicker sp = new AstDatePicker(LocalDate.of(2026, 8, 21));
+                    JPanel cpA = new JPanel(new BorderLayout());
+                    cpA.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
+                    cpA.add(sp, BorderLayout.SOUTH);
+                    jf.setContentPane(cpA);
+                    jf.validate();
+                    sp.showDatePicker();
+                    JLayeredPane lpA = jf.getLayeredPane();
+                    AnimatedPopup pcA = null;
+                    for (int i = 0; i < lpA.getComponentCount(); i++)
+                        if (lpA.getComponent(i) instanceof AnimatedPopup) {
+                            pcA = (AnimatedPopup) lpA.getComponent(i); break;
+                        }
+                    assert pcA != null : "场景A：弹层应挂分层窗格";
+                    Rectangle pb = pcA.getBounds(), lb = lpA.getBounds();
+                    assert lb.contains(pb) : "场景A：弹层必须完整落在窗口内: popup=" + pb + " lp=" + lb;
+                    clipPopup[0] = pcA;
+                    sp.hideDatePicker(); // 淡出后移除，父容器断言放到下一 EDT 块
+                } catch (Throwable t) { errClip[0] = t; }
+            }});
+            Thread.sleep(500); // 关闭淡出（220ms）走真实时钟，主线程睡眠不阻塞 EDT
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    assert clipPopup[0].getParent() == null : "场景A：关闭后弹层应从分层窗格移除";
+                    // 场景B：260×200（弹层放不下）→ 独立无框窗口承载，完整可见
+                    JFrame jf = new JFrame("DatePicker tiny-window SC"); holderClip[0] = jf;
+                    jf.setSize(260, 200); jf.setVisible(true);
+                    AstDatePicker tp = new AstDatePicker(LocalDate.of(2026, 8, 21));
+                    JPanel cpB = new JPanel(new BorderLayout());
+                    cpB.add(tp, BorderLayout.NORTH);
+                    jf.setContentPane(cpB);
+                    jf.validate();
+                    tp.showDatePicker();
+                    AnimatedPopup pcB = tp.popup;
+                    assert pcB.getParent() != null : "场景B：弹层应已挂载";
+                    assert !(pcB.getParent() instanceof JLayeredPane) : "场景B：窗口放不下时不应挂分层窗格";
+                    assert pcB.isShowing() : "场景B：独立窗口承载的日历应可见";
+                    Window ext = SwingUtilities.getWindowAncestor(pcB);
+                    assert ext != null && ext != jf && ext instanceof JWindow : "场景B：应由独立无框窗口承载";
+                    assert ext.isVisible() : "场景B：独立窗口应可见";
+                    Rectangle scr = GraphicsEnvironment.getLocalGraphicsEnvironment()
+                            .getDefaultScreenDevice().getDefaultConfiguration().getBounds();
+                    assert scr.contains(ext.getBounds()) : "场景B：独立窗口应整体在屏幕内: " + ext.getBounds();
+                    clipPopup[0] = pcB;
+                    extWin[0] = ext;
+                    tp.hideDatePicker(); // 淡出 + dispose 断言放到下一 EDT 块
+                } catch (Throwable t) { errClip[0] = t; }
+            }});
+            Thread.sleep(500);
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                assert clipPopup[0].getParent() == null : "场景B：关闭后弹层应脱离承载窗口";
+                assert !extWin[0].isDisplayable() : "场景B：承载窗口应已 dispose（残留会挂住 AWT）";
+            }});
+        } catch (Throwable t2) { errClip[0] = t2; }
+        finally {
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                if (holderClip[0] != null) { holderClip[0].dispose(); holderClip[0] = null; }
+            }}); } catch (Throwable ignored) {}
+        }
+        if (errClip[0] != null) throw new RuntimeException(errClip[0]);
 
         System.out.println("AstDatePicker self-check OK");
     }

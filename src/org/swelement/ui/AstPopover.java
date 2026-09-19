@@ -409,7 +409,7 @@ public class AstPopover extends AstAbstractComponent {
                 JFrame jf = new JFrame("AstPopover SC"); jf.setSize(800, 600); jf.setVisible(true);
                 JLabel info = new JLabel("卡片正文"); info.setForeground(theme().getTextRegular());
                 AstPopover pop = new AstPopover("提示标题", info, AnimatedPopup.Direction.BELOW, "点我");
-                JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout()); cp.add(pop); jf.pack();
+                JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout()); cp.add(pop); jf.validate(); // 不 pack：保留 800×600，弹层须能在窗口内承载
                 pop.showPopover();
                 assert pop.isOpen() : "showPopover 应打开";
                 try { Thread.sleep(60); } catch (Throwable ignore) {}

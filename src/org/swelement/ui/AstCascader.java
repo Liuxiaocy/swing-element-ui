@@ -714,7 +714,7 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             JFrame jf = new JFrame("Cascader SC"); jf.setSize(800, 600); jf.setVisible(true);
             scFrame[0] = jf;
             JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout());
-            cp.add(cascader); jf.pack();
+            cp.add(cascader); jf.validate(); // 不 pack：保留 800×600，弹层须能在窗口内承载
             // Open cascader
             cascader.showCascader();
             assert cascader.isOpen() : "cascader open";
@@ -898,7 +898,7 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
                     AstCascader dc = new AstCascader(roots, 3);
                     dcf = new JFrame("Cascader dark SC"); dcf.setSize(800, 600); dcf.setVisible(true);
                     JPanel dcp = (JPanel) dcf.getContentPane(); dcp.setLayout(new FlowLayout());
-                    dcp.add(dc); dcf.pack();
+                    dcp.add(dc); dcf.validate(); // 不 pack：保留 800×600
                     dc.showCascader();
                     JLayeredPane dlp = dcf.getLayeredPane();
                     AnimatedPopup dp2 = null;

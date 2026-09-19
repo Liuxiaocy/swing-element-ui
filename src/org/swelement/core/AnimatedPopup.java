@@ -6,6 +6,7 @@ import javax.swing.event.ChangeListener;
 import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.awt.event.AWTEventListener;
+import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.awt.event.ComponentListener;
 import java.awt.event.HierarchyEvent;
@@ -86,6 +87,13 @@ public class AnimatedPopup extends JComponent {
     private boolean anchorByDirection;
     private int anchorX, anchorY;
     private Direction anchorDir;
+
+    /** 外部承载窗口：宿主窗口比弹层还小时的独立无框窗口（非 null = 外部承载模式）。 */
+    private JWindow externalWindow;
+    /** 外部承载窗口的 owner（teardown 时精确摘除其上的移动/缩放监听）。 */
+    private Window externalOwner;
+    /** 外部承载模式下挂在 owner 窗口上的监听：移动/缩放 → 关闭弹层（独立窗口不随宿主联动）。 */
+    private ComponentListener externalOwnerListener;
 
     /**
      * 阴影四边外扩像素（弹层窗口尺寸需比内容大 2×此值）。
@@ -469,6 +477,39 @@ public class AnimatedPopup extends JComponent {
      */
     public void relayout() {
         if (invoker == null || getParent() == null) return;
+        boolean snapshotHidesContent = snapshot != null && !content.isVisible();
+        if (snapshotHidesContent) content.setVisible(true);
+        Dimension size = getPreferredSize();
+        if (externalWindow != null) {
+            // 外部承载模式：没有宿主分层窗格坐标基准，屏幕约束重定位 + 独立窗口跟随
+            if (anchorByDirection) {
+                if (!invoker.isShowing()) return;
+                Rectangle inv = new Rectangle(invoker.getLocationOnScreen(), invoker.getSize());
+                PopupPositioner.Result r = new PopupPositioner(size, screenBounds()).calc(inv, anchorDir);
+                externalWindow.setBounds(r.location.x - SHADOW_PAD, r.location.y - SHADOW_PAD,
+                        size.width, size.height);
+                if (snapshot != null) { // 动画进行中：缩放原点跟随实际方向
+                    float[] o = originFor(r.actualDirection);
+                    originX = o[0];
+                    originY = o[1];
+                }
+            } else {
+                externalWindow.setSize(size);
+            }
+            setBounds(0, 0, size.width, size.height);
+            if (snapshot != null) {
+                float keep = alpha;
+                alpha = 1f;
+                validate();
+                captureSnapshot();
+                alpha = keep;
+            } else {
+                validate();
+            }
+            if (snapshotHidesContent) content.setVisible(false);
+            externalWindow.repaint();
+            return;
+        }
         Window w = SwingUtilities.getWindowAncestor(invoker);
         if (!(w instanceof RootPaneContainer)) return;
         JLayeredPane lp = ((RootPaneContainer) w).getLayeredPane();
@@ -477,15 +518,12 @@ public class AnimatedPopup extends JComponent {
         // 都会跳过不可见子组件 —— 不临时恢复可见，测量只会得到 2×SHADOW_PAD 的空壳（曾把动画中
         // 的级联弹层缩成 16x16），布局也不会把 content 铺到新 bounds。整个重排区间保持可见，
         // 结束再还原隐藏；期间在 EDT 上同步执行，无中间重绘，动画画的是快照而非 content，视觉不受影响。
-        boolean snapshotHidesContent = snapshot != null && !content.isVisible();
-        if (snapshotHidesContent) content.setVisible(true);
-        Dimension size = getPreferredSize();
         Point p;
         if (anchorByDirection) {
             if (!invoker.isShowing()) return; // 方向模式要取屏幕坐标，宿主不可见时无从计算
-            PopupPositioner pp = new PopupPositioner(size, screenBounds());
+            // 与 show(方向) 同约束面（宿主分层窗格）：重排后的位置不越窗口边缘，不被窗口裁剪
             Rectangle inv = new Rectangle(invoker.getLocationOnScreen(), invoker.getSize());
-            PopupPositioner.Result r = pp.calc(inv, anchorDir);
+            PopupPositioner.Result r = positionWithin(size, inv, anchorDir, hostBounds(lp));
             p = new Point(r.location);
             SwingUtilities.convertPointFromScreen(p, lp);
             if (snapshot != null) { // 动画进行中：缩放原点跟随实际方向
@@ -530,13 +568,14 @@ public class AnimatedPopup extends JComponent {
         if (snapshot != null) { snapshot.flush(); snapshot = null; }
         lastSnapshotHoverTarget = null;
         if (!content.isVisible()) content.setVisible(true);
-        if (getParent() == null) return;
+        if (getParent() == null) { teardownExternalWindow(); return; }
         uninstallContextWatchers();
         Container parent = getParent();
         Rectangle r = getBounds();
         parent.remove(this);
         parent.repaint(r.x, r.y, r.width, r.height);
         Toolkit.getDefaultToolkit().removeAWTEventListener(awtDismissListener);
+        teardownExternalWindow();
         // 淡出动画被本次 hidePopup 打断（closeAnim 已被上方 stop 清掉 onComplete）时，
         // hideWithAnimation 暂存的 afterHidden 在此兜底执行，避免回调永久丢失
         Runnable cb = pendingAfterHidden;
@@ -633,7 +672,17 @@ public class AnimatedPopup extends JComponent {
     /**
      * 相对于宿主组件按指定方向显示弹层。
      * <p>
-     * 使用 {@link PopupPositioner} 计算弹层位置，自动处理屏幕边界约束。
+     * 使用 {@link PopupPositioner} 计算弹层位置，自动处理边界约束。约束面分两级：
+     * <ul>
+     *   <li>宿主窗口放得下弹层：约束面 = 宿主 {@link JLayeredPane} 的屏幕矩形 ——
+     *       弹层挂在该分层窗格内，越出其 bounds 即被窗口边缘裁剪（「窗口缩小后日历
+     *       被裁掉」的根因），故定位一律约束在窗口内：首选方向放不下按既有回退链
+     *       （对侧 → 垂直方向）翻转，仍放不下则贴边钳制，硬保证弹层 bounds ⊆ 窗口
+     *       bounds（弹层含阴影整体完整可见）；</li>
+     *   <li>宿主窗口比弹层还小：窗口内任何位置都无法完整显示，回退为独立无框
+     *       {@link JWindow} 承载（屏幕坐标定位，不受宿主边界裁剪；宿主移动/缩放时
+     *       自动关闭弹层并释放回退窗口）。</li>
+     * </ul>
      *
      * @param invoker 宿主组件
      * @param dir     弹出方向
@@ -645,18 +694,103 @@ public class AnimatedPopup extends JComponent {
         hidePopup();
         Window w = SwingUtilities.getWindowAncestor(invoker);
         if (!(w instanceof RootPaneContainer)) return;
-        PopupPositioner pp = new PopupPositioner(getPreferredSize(), screenBounds());
-        Rectangle inv = new Rectangle(invoker.getLocationOnScreen(), invoker.getSize());
-        PopupPositioner.Result r = pp.calc(inv, dir);
         JLayeredPane lp = ((RootPaneContainer) w).getLayeredPane();
-        Point p = new Point(r.location);
-        SwingUtilities.convertPointFromScreen(p, lp);
-        setBounds(p.x - SHADOW_PAD, p.y - SHADOW_PAD, getPreferredSize().width, getPreferredSize().height);
-        lp.add(this, JLayeredPane.POPUP_LAYER, layerZ.get(assignedLayer));
-        lp.repaint(getBounds());
+        Dimension size = getPreferredSize();
+        Rectangle inv = new Rectangle(invoker.getLocationOnScreen(), invoker.getSize());
+        Rectangle host = hostBounds(lp);
+        if (host.width <= 0 || host.height <= 0) host = screenBounds(); // 分层窗格未定界的极端兜底，退回屏幕约束
+        if (size.width <= host.width && size.height <= host.height) {
+            // 窗口内放得下：约束在窗口内定位（不越窗口边缘 ⇒ 不被裁剪）
+            PopupPositioner.Result r = positionWithin(size, inv, dir, host);
+            Point p = new Point(r.location);
+            SwingUtilities.convertPointFromScreen(p, lp);
+            setBounds(p.x - SHADOW_PAD, p.y - SHADOW_PAD, size.width, size.height);
+            lp.add(this, JLayeredPane.POPUP_LAYER, layerZ.get(assignedLayer));
+            lp.repaint(getBounds());
+            ensureDismissListenerRegistered();
+            installContextWatchers();
+            beginOpen(r.actualDirection);
+            return;
+        }
+        // 窗口比弹层还小：独立无框窗口承载，屏幕约束定位（弹层完整可见的最后保障）
+        showExternal(w, size, inv, dir);
+    }
+
+    /** 宿主窗口分层窗格的屏幕矩形：弹层（挂在该分层窗格内）不被窗口裁剪的约束面。 */
+    private static Rectangle hostBounds(JLayeredPane lp) {
+        Point p = lp.getLocationOnScreen();
+        return new Rectangle(p, lp.getSize());
+    }
+
+    /**
+     * 窗口内定位：以宿主分层窗格屏幕矩形为约束面跑 {@link PopupPositioner}
+     * （翻转/回退链与屏幕语义一致），再做最终安全钳制 —— MARGIN 在窗口内放不下时
+     * 宁可贴边也不越过窗口边缘，硬保证弹层整体落在窗口内（「日历主体可见」的保证方式：
+     * 弹层含阴影 pad 整体 ⊆ 分层窗格 bounds，弹层内容是日历主体，故日历主体必然完整可见）。
+     */
+    private static PopupPositioner.Result positionWithin(Dimension size, Rectangle invokerRect,
+                                                         Direction dir, Rectangle host) {
+        PopupPositioner.Result r = new PopupPositioner(size, host).calc(invokerRect, dir);
+        int x = Math.max(host.x, Math.min(r.location.x, host.x + host.width - size.width));
+        int y = Math.max(host.y, Math.min(r.location.y, host.y + host.height - size.height));
+        return new PopupPositioner.Result(new Point(x, y), r.actualDirection);
+    }
+
+    /**
+     * 以独立无框窗口承载弹层（宿主窗口放不下弹层时的回退路径）。
+     * <p>
+     * 位置用屏幕坐标（PopupPositioner 屏幕约束），不受宿主窗口边界裁剪；窗口不可聚焦
+     * （不抢宿主焦点），支持逐像素透明时阴影圆角不留白底（同 {@link ScreenLayer} 惯例）。
+     * 宿主窗口移动/缩放即关闭弹层并释放本窗口——独立窗口不随宿主联动，停留即脱钩，
+     * 与「宿主变化即关」语义一致。
+     */
+    private void showExternal(Window owner, Dimension size, Rectangle invokerRect, Direction dir) {
+        PopupPositioner.Result r = new PopupPositioner(size, screenBounds()).calc(invokerRect, dir);
+        final JWindow win = new JWindow(owner);
+        win.setFocusableWindowState(false);
+        win.getContentPane().setLayout(null);
+        if (ScreenLayer.supportsPerPixelTransparency()) {
+            win.setBackground(new Color(0, 0, 0, 0));
+            JComponent cp = (JComponent) win.getContentPane();
+            cp.setOpaque(false);
+            cp.setBackground(new Color(0, 0, 0, 0));
+        } else {
+            win.setBackground(Color.WHITE);
+        }
+        externalWindow = win;
+        externalOwner = owner;
+        win.getContentPane().add(this);
+        setBounds(0, 0, size.width, size.height);
+        win.setBounds(r.location.x - SHADOW_PAD, r.location.y - SHADOW_PAD, size.width, size.height);
+        externalOwnerListener = new ComponentAdapter() {
+            @Override public void componentMoved(ComponentEvent e) { dismissForContextChange(); }
+            @Override public void componentResized(ComponentEvent e) { dismissForContextChange(); }
+        };
+        owner.addComponentListener(externalOwnerListener);
+        win.setVisible(true);
+        try { win.toFront(); } catch (Throwable ignore) { }
         ensureDismissListenerRegistered();
         installContextWatchers();
         beginOpen(r.actualDirection);
+    }
+
+    /**
+     * 释放外部承载窗口（幂等）：摘 owner 上的移动/缩放监听、把弹层从窗口移除、dispose 窗口。
+     * 所有关闭路径（{@link #hidePopup} / {@link #hideWithAnimation} 完成回调）都必须经过这里，
+     * 否则残留的 owned window 会让 AWT 线程挂住 JVM。
+     */
+    private void teardownExternalWindow() {
+        if (externalOwner != null && externalOwnerListener != null) {
+            externalOwner.removeComponentListener(externalOwnerListener);
+        }
+        externalOwnerListener = null;
+        externalOwner = null;
+        JWindow win = externalWindow;
+        externalWindow = null;
+        if (win == null) return;
+        win.getContentPane().remove(this);
+        win.setVisible(false);
+        win.dispose();
     }
 
     /**
@@ -689,6 +823,7 @@ public class AnimatedPopup extends JComponent {
             parent.repaint(r.x, r.y, r.width, r.height);
             Toolkit.getDefaultToolkit().removeAWTEventListener(awtDismissListener);
             uninstallContextWatchers();
+            teardownExternalWindow();
             // 先取局部引用再置空，防重入导致回调执行两次
             Runnable cb = pendingAfterHidden;
             pendingAfterHidden = null;
@@ -863,12 +998,14 @@ public class AnimatedPopup extends JComponent {
         }});
 
         // Phase 10: relayout —— 方向模式：与"用同样内容重新 show 一次"的结果逐点等价。
-        // 方向定位要取宿主屏幕坐标，故单起一个可见窗口（前序窗口已在 Phase 7 释放）。
+        //          方向定位要取宿主屏幕坐标，故单起一个可见窗口（前序窗口已在 Phase 7 释放）。
+        //          窗口须放得下放大后的弹层（360+2×pad 宽）：窗口内约束定位的前提是放得下，
+        //          放不下会回退独立窗口，与本 phase 的"分层窗格内逐点等价"断言前提不符。
         onEDT(new Runnable() { public void run() {
             JFrame jf = new JFrame("AnimatedPopup relayout-direction");
             JButton inv = new JButton("dir-invoker");
             JPanel holder = new JPanel(null);
-            holder.setPreferredSize(new Dimension(300, 300));
+            holder.setPreferredSize(new Dimension(560, 480));
             inv.setBounds(40, 40, 120, 30);
             holder.add(inv);
             jf.add(holder);
@@ -1089,6 +1226,90 @@ public class AnimatedPopup extends JComponent {
                     if (pp != null) { pp.openAnim.stop(); pp.closeAnim.stop(); }
                 }
             } finally {
+                jf.dispose();
+            }
+        }});
+        // Phase 14: 方向模式窗口内约束（弹层不因窗口缩小被窗口边缘裁剪）——宿主窗口放得下
+        //          弹层时，无论首选方向在窗口内是否放得下，弹层 bounds 必须 ⊆ 分层窗格 bounds
+        //          （方向翻转由 PopupPositioner 回退链完成、贴边由安全钳制完成）。
+        //          触发框放在窗口底部：BELOW 在窗口内放不下，必须翻到 ABOVE 或钳制，
+        //          旧实现按屏幕定位会把弹层放到窗口外被裁剪。
+        onEDT(new Runnable() { public void run() {
+            final JFrame jf = new JFrame("AnimatedPopup in-window constraint");
+            try {
+                JPanel holder = new JPanel(null);
+                holder.setPreferredSize(new Dimension(400, 350));
+                JButton inv = new JButton("constraint-invoker");
+                inv.setBounds(150, 260, 100, 30);
+                holder.add(inv);
+                jf.add(holder);
+                jf.pack();
+                jf.setVisible(true);
+                AnimatedPopup p = popupHolder[0];
+                JLabel body = new JLabel("主体");
+                body.setPreferredSize(new Dimension(300, 200));
+                p.getContent().removeAll();
+                p.getContent().add(body);
+                p.show(inv, Direction.BELOW);
+                try { Thread.sleep(450); } catch (InterruptedException ignored) { }
+                org.swelement.core.AnimationClock.getInstance().tickAll();
+                assert p.snapshot == null && p.getContent().isVisible() : "前提：入场动画已结束";
+                JLayeredPane lp = jf.getLayeredPane();
+                assert p.getParent() == lp : "窗口放得下弹层时应挂分层窗格（而非独立窗口）";
+                Rectangle pb = p.getBounds(), lb = lp.getBounds();
+                assert lb.contains(pb) : "弹层 bounds 必须完整落在分层窗格内（不被窗口裁剪）: popup="
+                        + pb + " lp=" + lb;
+                p.hideWithAnimation(new Runnable() { public void run() { } });
+                try { Thread.sleep(450); } catch (InterruptedException ignored) { }
+                org.swelement.core.AnimationClock.getInstance().tickAll();
+                assert p.getParent() == null : "关闭后应从分层窗格移除";
+            } finally {
+                AnimatedPopup pp = popupHolder[0];
+                if (pp != null) { pp.openAnim.stop(); pp.closeAnim.stop(); }
+                jf.dispose();
+            }
+        }});
+
+        // Phase 15: 宿主窗口比弹层还小 → 回退独立无框 JWindow 承载（弹层完整可见的最后保障，
+        //          同 ScreenLayer 先例：不可聚焦、逐像素透明、屏幕坐标定位），关闭后必须 dispose
+        //          释放（否则 owned window 残留会让 AWT 挂住 JVM）。
+        onEDT(new Runnable() { public void run() {
+            final JFrame jf = new JFrame("AnimatedPopup external-window fallback");
+            try {
+                JPanel holder = new JPanel(null);
+                holder.setPreferredSize(new Dimension(280, 200));
+                JButton inv = new JButton("ext-invoker");
+                inv.setBounds(20, 20, 100, 30);
+                holder.add(inv);
+                jf.add(holder);
+                jf.pack();
+                jf.setVisible(true);
+                AnimatedPopup p = popupHolder[0];
+                JLabel body = new JLabel("超大主体");
+                body.setPreferredSize(new Dimension(400, 320)); // 弹层 416×336 > 窗口内容区
+                p.getContent().removeAll();
+                p.getContent().add(body);
+                p.show(inv, Direction.BELOW);
+                try { Thread.sleep(450); } catch (InterruptedException ignored) { }
+                org.swelement.core.AnimationClock.getInstance().tickAll();
+                assert p.snapshot == null && p.getContent().isVisible() : "前提：入场动画已结束";
+                JLayeredPane lp = jf.getLayeredPane();
+                assert p.getParent() != lp : "窗口放不下弹层时不得挂分层窗格（会被窗口裁剪）";
+                Window ext = SwingUtilities.getWindowAncestor(p);
+                assert ext != null && ext != jf : "应由独立无框窗口承载";
+                assert ext instanceof JWindow : "外部承载窗口应为 JWindow";
+                assert ext.isVisible() && p.isShowing() : "独立窗口与弹层应可见";
+                Rectangle scr = GraphicsEnvironment.getLocalGraphicsEnvironment()
+                        .getDefaultScreenDevice().getDefaultConfiguration().getBounds();
+                assert scr.contains(ext.getBounds()) : "独立窗口应整体在屏幕内: " + ext.getBounds();
+                assert p.getWidth() == 400 + 2 * SHADOW_PAD && p.getHeight() == 320 + 2 * SHADOW_PAD
+                        : "弹层应保持完整首选尺寸（不因承载方式改变）: " + p.getSize();
+                p.hidePopup();
+                assert p.getParent() == null : "hidePopup 后弹层应脱离承载窗口";
+                assert !ext.isDisplayable() : "独立承载窗口应已 dispose（残留会挂住 AWT）";
+            } finally {
+                AnimatedPopup pp = popupHolder[0];
+                if (pp != null) { pp.openAnim.stop(); pp.closeAnim.stop(); }
                 jf.dispose();
             }
         }});
