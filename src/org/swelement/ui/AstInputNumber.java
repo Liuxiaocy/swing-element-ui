@@ -132,7 +132,7 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         // 键盘上下箭头
         field.addKeyListener(new KeyAdapter() {
             @Override public void keyPressed(KeyEvent e) {
-                if (disabled) return;
+                if (disabled || !isEnabled()) return; // 缺陷6：禁用即拒绝键盘步进
                 if (e.getKeyCode() == KeyEvent.VK_UP) { doStep(true); e.consume(); }
                 else if (e.getKeyCode() == KeyEvent.VK_DOWN) { doStep(false); e.consume(); }
             }
@@ -299,12 +299,39 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
 
     /**
      * 设置禁用状态。禁用时文本框和步进按钮均不可交互。
+     * <p>缺陷6修复：委托给标准 Swing 契约 {@link #setEnabled(boolean)}，
+     * 保证 {@code setEnabled(false)} 与 {@code setDisabled(true)} 两条入口状态一致。</p>
      *
      * @param d true 禁用，false 启用
      */
     public void setDisabled(boolean d) {
+        setEnabled(!d);
+    }
+
+    /**
+     * 设置启用状态（缺陷6修复的根因入口）。
+     * <p>原实现只重写了自家 {@code setDisabled(boolean)}，而调用方（如
+     * ComponentShowcase）用标准 {@code setEnabled(false)} 时 disabled 标志与
+     * 子组件完全不联动——外观灰化但步进按钮/输入区仍可交互。
+     * 现以本方法为唯一真源，联动 disabled 标志、内嵌输入区与两侧步进按钮。</p>
+     *
+     * @param enabled true 启用，false 禁用
+     */
+    @Override public void setEnabled(boolean enabled) {
+        super.setEnabled(enabled);
+        applyDisabledState(!enabled);
+    }
+
+    /**
+     * 将禁用态应用到全部交互入口：disabled 标志、内嵌输入区（enabled + editable）、
+     * 两侧步进按钮与主题配色（灰化）。
+     *
+     * @param d true 表示禁用
+     */
+    private void applyDisabledState(boolean d) {
         this.disabled = d;
         field.setEnabled(!d);
+        field.setEditable(!d); // 禁用即拒绝编辑（缺陷6：原实现只断 enabled 未断 editable）
         minusBtn.setEnabled(!d);
         plusBtn.setEnabled(!d);
         syncFieldLook();
@@ -313,8 +340,10 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
 
     /**
      * 提交文本框内容：解析为 double 并 setValue，解析失败则恢复原值。
+     * <p>缺陷6防御：禁用态下失焦/回车提交一律拒绝。</p>
      */
     private void commitText() {
+        if (!isEnabled()) return;
         String t = field.getText().trim();
         try {
             double v = Double.parseDouble(t);
@@ -330,7 +359,7 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
      * @param plus true 加步进，false 减步进
      */
     private void doStep(boolean plus) {
-        if (disabled) return;
+        if (disabled || !isEnabled()) return; // 缺陷6：所有交互入口判 isEnabled（禁用即拒绝）
         double v = value + (plus ? step : -step);
         // 处理浮点精度：用 precision 舍入
         double factor = Math.pow(10, precision);
@@ -596,6 +625,60 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         }}); } catch (Throwable ignore) { }
         if (inDarkErr[0] != null) throw new RuntimeException(inDarkErr[0]);
         assert savedInDarkTheme.equals(theme().getName()) : "InputNumber dark 分支后主题现场应恢复";
+
+        // ---- 缺陷6 回归：禁用后所有交互入口必须拒绝（标准 setEnabled 与自家 setDisabled 两路）----
+        // 根因：原实现只重写了自家 setDisabled，标准 setEnabled(false)（showcase 实际用法）
+        // 下 disabled 标志与子组件不联动——外观灰化但按钮/输入区仍可交互。
+        final Throwable[] disErr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                // 入口 A：标准 Swing API setEnabled(false)
+                AstInputNumber da = new AstInputNumber(0, 100, 1, 50);
+                da.setBounds(0, 0, 140, 32);
+                da.doLayout();
+                da.setEnabled(false);
+                assert !da.isEnabled() : "缺陷6: setEnabled(false) 后 isEnabled 应为 false";
+                assert da.disabled : "缺陷6: disabled 标志应与 setEnabled 联动";
+                assert !da.minusBtn.isEnabled() && !da.plusBtn.isEnabled()
+                        : "缺陷6: 禁用后步进按钮应不可交互";
+                assert !da.field.isEnabled() && !da.field.isEditable()
+                        : "缺陷6: 禁用后输入区应不可交互且不可编辑";
+                // 合成点击减号按钮 → value 必须不变
+                long ts = System.currentTimeMillis();
+                da.minusBtn.dispatchEvent(new MouseEvent(da.minusBtn, MouseEvent.MOUSE_PRESSED,
+                        ts, 0, 5, 5, 1, false, MouseEvent.BUTTON1));
+                da.minusBtn.dispatchEvent(new MouseEvent(da.minusBtn, MouseEvent.MOUSE_RELEASED,
+                        ts + 10, 0, 5, 5, 1, false, MouseEvent.BUTTON1));
+                assert da.getValue() == 50d : "缺陷6: 禁用后点击减号值不得变化, got " + da.getValue();
+                // 禁用视觉（灰化）：减号钮内部底色应为 fillBase 而非启用态 fillBlank
+                java.awt.image.BufferedImage dimg = new java.awt.image.BufferedImage(
+                        140, 32, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                Graphics2D dg = dimg.createGraphics();
+                dg.setColor(Color.WHITE); dg.fillRect(0, 0, 140, 32);
+                try { da.paint(dg); } finally { dg.dispose(); }
+                Color dpx = new Color(dimg.getRGB(5, 16), true);
+                Color fbase = theme().getFillBase();
+                int dsum = Math.abs(dpx.getRed() - fbase.getRed())
+                        + Math.abs(dpx.getGreen() - fbase.getGreen())
+                        + Math.abs(dpx.getBlue() - fbase.getBlue());
+                assert dsum <= 6 : "缺陷6: 禁用步进钮底应为灰化 fillBase, px=" + dpx;
+                // 重新启用 → 交互恢复
+                da.setEnabled(true);
+                assert da.isEnabled() && da.minusBtn.isEnabled() && da.field.isEditable()
+                        : "缺陷6: 重新启用后交互应恢复";
+                da.minusBtn.dispatchEvent(new MouseEvent(da.minusBtn, MouseEvent.MOUSE_PRESSED,
+                        ts + 20, 0, 5, 5, 1, false, MouseEvent.BUTTON1));
+                da.minusBtn.dispatchEvent(new MouseEvent(da.minusBtn, MouseEvent.MOUSE_RELEASED,
+                        ts + 30, 0, 5, 5, 1, false, MouseEvent.BUTTON1));
+                assert da.getValue() == 49d : "缺陷6: 重新启用后步进应生效, got " + da.getValue();
+                // 入口 B：自家 API setDisabled(true) 与标准 API 状态一致
+                AstInputNumber db = new AstInputNumber(0, 100, 1, 50);
+                db.setDisabled(true);
+                assert !db.isEnabled() && db.disabled && !db.field.isEditable()
+                        : "缺陷6: setDisabled(true) 应与 setEnabled(false) 状态一致";
+            } catch (Throwable t) { disErr[0] = t; }
+        }}); } catch (Throwable t) { disErr[0] = t; }
+        if (disErr[0] != null) throw new RuntimeException(disErr[0]);
 
         System.out.println("AstInputNumber self-check OK");
     }
