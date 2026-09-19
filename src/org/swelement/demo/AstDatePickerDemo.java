@@ -209,7 +209,7 @@ public class AstDatePickerDemo {
                     dp.setDateChangeListener(d -> picked[0] = d);
                     jf.getContentPane().setLayout(new FlowLayout());
                     jf.getContentPane().add(dp);
-                    jf.pack();
+                    jf.validate(); // 不 pack：pack 会把窗口压成首选小尺寸（弹层比窗口大时走独立窗口承载，分层窗格断言前提失效）
                     dp.showDatePicker();
                     sleep(80);
                     assert dp.isOpen() : "showDatePicker 后 open=true";
@@ -246,7 +246,7 @@ public class AstDatePickerDemo {
                     rp.setRangeMode(true);
                     jf.getContentPane().setLayout(new FlowLayout());
                     jf.getContentPane().add(rp);
-                    jf.pack();
+                    jf.validate(); // 不 pack：pack 会把窗口压成首选小尺寸（弹层比窗口大时走独立窗口承载，分层窗格断言前提失效）
                     rp.showDatePicker();
                     sleep(80);
                     assert rp.isOpen() : "区间 showDatePicker 后 open=true";

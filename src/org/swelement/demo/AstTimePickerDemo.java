@@ -170,7 +170,7 @@ public class AstTimePickerDemo {
                     final int[] fired = {-1};
                     if (testListener) picker.setTimeChangeListener(hms -> fired[0] = hms[0]);
                     jf.getContentPane().add(picker);
-                    jf.pack();
+                    jf.validate(); // 不 pack：pack 会把窗口压成首选小尺寸（弹层比窗口大时走独立窗口承载，分层窗格断言前提失效）
                     picker.showPicker();
                     sleep(80);
                     int cols = countLists(jf.getLayeredPane());
