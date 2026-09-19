@@ -85,8 +85,12 @@ public abstract class AstChart extends AstDisplayComponent {
     private static final int ZOOM_BAND_H = 24;
     /** 手柄命中半宽（px）：窗口边界 ±6px 内按下判定为拖手柄（手柄竖条本身 6px 宽）。 */
     private static final int HANDLE_W = 6;
-    /** 缩放窗口模型（T7）：独立于数据——数据清空/removeNotify 不重置缩放状态。 */
-    private final ChartZoom zoom = new ChartZoom();
+    /**
+     * 缩放窗口模型（T7）：独立于数据——数据清空/removeNotify 不重置缩放状态。
+     * 注：在 {@link #initComponent()} 创建——框架在 super 构造器内回调 initComponent，
+     * 早于本类字段初始化执行，字段内联初始化在该点尚为 null。
+     */
+    private ChartZoom zoom;
     /** 内嵌 dataZoom 滑块开关（默认 false）。 */
     private boolean zoomEnabled;
     /** 最近一次绘制的滑块带矩形（zoom 关闭时 null）。 */
@@ -152,6 +156,14 @@ public abstract class AstChart extends AstDisplayComponent {
         anim.register(A_TWEEN, 400, Easing::easeInOut);
         anim.register(A_HOVER, 200, Easing::easeOut);
         anim.register(A_LEGEND, 200, Easing::easeOut);
+        // 缩放模型构造即建（见字段 javadoc：initComponent 早于字段初始化执行）
+        zoom = new ChartZoom();
+        // zoom 模型 → 视图：编程式 getZoom().setRange(...)（如「重置缩放」按钮，spec §7.2）
+        // 必须即时重绘。拖动路径 onZoomDragged 尾部的显式 repaint 与此重复，AWT 合并无害；
+        // 相同区间不通知由 ChartZoom 保证（无重绘噪音）。
+        zoom.addListener(new ChartZoom.ZoomListener() {
+            public void zoomChanged() { repaint(); }
+        });
         addMouseMotionListener(new MouseMotionAdapter() {
             public void mouseMoved(MouseEvent e) { onMoved(e); }
             public void mouseDragged(MouseEvent e) { onZoomDragged(e); }
@@ -213,7 +225,7 @@ public abstract class AstChart extends AstDisplayComponent {
 
     public boolean isZoomEnabled() { return zoomEnabled; }
 
-    /** 缩放窗口模型（T7 ChartZoom，构造即建）。 */
+    /** 缩放窗口模型（T7 ChartZoom，initComponent 即建、组件构造完成前可用）。 */
     public ChartZoom getZoom() { return zoom; }
 
     /** 最近一次绘制的滑块带矩形（paint 后有效；zoom 关闭为 null）。 */
@@ -602,7 +614,11 @@ public abstract class AstChart extends AstDisplayComponent {
         repaint();
     }
 
-    /** band 内 px → 归一化 [0,1]（前置钳制，防 ChartZoom NaN GIGO）。 */
+    /**
+     * band 内 px → 归一化 [0,1]。越界钳制 + 上游 width 卫兵（onZoomDragged 的
+     * {@code width <= 0} 检查）共同防护：除法恒有限，NaN 不可能由此产生
+     * （原注「防 ChartZoom NaN GIGO」易误导为单点防护，更正）。
+     */
     private double pxToBandFrac(int px) {
         double f = (px - zoomBand.x) / (double) zoomBand.width;
         return Math.max(0d, Math.min(1d, f));
@@ -917,6 +933,12 @@ public abstract class AstChart extends AstDisplayComponent {
         // 交互经 dispatchEvent 真实事件序列（press/drag/release/moved）驱动，覆盖接线本身。
         class ZoomStub extends AstChart {
             final int[] hoverCalls = {0};
+            final int[] repaintCalls = {0};
+            @Override
+            public void repaint() {
+                repaintCalls[0]++;
+                super.repaint();
+            }
             @Override
             protected Point axisInsets(FontMetrics fm) { return new Point(30, 18); }
             @Override
@@ -953,14 +975,25 @@ public abstract class AstChart extends AstDisplayComponent {
             assert band.x == zoomPlot.x && band.width == zoomPlot.width : "band 与 plot 同 x 同宽";
             assert band.y == zoomPlot.y + zoomPlot.height + theme().getSpaceSm()
                     : "band 应位于 plot 下方 spaceSm 处";
+            BufferedImage imgFull = render(zc); // 全窗基线（②b 编程式 setRange 前后对照）
 
             // ② 查询 API：默认窗=全量索引；设窗后按比例取整（floor/ceil，终点>起点）
             assert zc.zoomStartIndex(8) == 0 && zc.zoomEndIndex(8) == 8 : "默认窗全量索引";
+            // ②b 编程式 setRange（spec §7.2「重置缩放」按钮类用法）：无任何鼠标事件派发，
+            // 模型变更必须经监听器调度重绘（修复前窗口变画面不变），渲染产物随之变化
+            // （12.5% 宽探针：全窗基线在选中窗内、[0.25,0.75] 时落在窗外遮罩区）
+            int repaints0 = zc.repaintCalls[0];
             zc.getZoom().setRange(0.25, 0.75);
+            assert zc.repaintCalls[0] > repaints0
+                    : "编程式 setRange 应调度 repaint（模型变更→视图接线）";
             render(zc);
             assert zc.zoomActive() : "启用 + 非默认窗 → zoomActive";
             assert zc.zoomStartIndex(8) == 2 && zc.zoomEndIndex(8) == 6
                     : "0.25/0.75 × 8 → [2,6), got " + zc.zoomStartIndex(8) + "/" + zc.zoomEndIndex(8);
+            BufferedImage imgQuarter = render(zc);
+            int probeX = band.x + band.width / 8, probeY = band.y + band.height / 2;
+            assert imgQuarter.getRGB(probeX, probeY) != imgFull.getRGB(probeX, probeY)
+                    : "编程式 setRange 后选中窗渲染应变化（12.5% 探针出窗）";
 
             // ③ 滑块带实际绘制：带体横贯全宽（轨道+窗+遮罩均为不透明像素）
             band = zc.zoomBandRect();
