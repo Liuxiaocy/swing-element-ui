@@ -31,11 +31,13 @@ import java.util.function.Supplier;
 
 /**
  * 数据可视化 V4 统一 Demo：菜单栏导航 + CardLayout 每图一页。
- * JMenuBar 五个分类菜单（基础图表 / 极坐标 / 分布统计 / 热力日历 / 集成展示），
+ * JMenuBar 分类菜单（基础图表 / 极坐标 / 分布统计 / 热力日历 / 集成展示），
  * 内容区 CardLayout：每页 CENTER 大展示位（首选 860×520）+ SOUTH 该图专属开关行
- * （无开关图页居中留白）。页注册表 {@code LinkedHashMap<String, Supplier<JComponent>>}
- * 为菜单与自检共源——菜单项点击 {@code CardLayout.show} 切页；selfCheck 遍历注册表
- * 逐页离屏渲染，明 / 暗主题两轮（替代原硬编码 check 列表，覆盖为原列表的超集）。
+ * （无开关图页居中留白）。页注册表 {@code LinkedHashMap<String, PageSpec>}
+ * （label 显示名 + menuGroup 分类菜单 + builder）为菜单分组/菜单项/显示名与自检的
+ * 唯一共源——buildMenuBar 遍历注册表按 menuGroup 分组生成，次序即注册表插入序；
+ * selfCheck 遍历注册表逐页离屏渲染，明 / 暗主题两轮（替代原硬编码 check 列表，
+ * 覆盖为原列表的超集）。
  * 页清单：bar / line / pie / radar / gauge / scatter / funnel / heatmap / calendar /
  * stats（迷你图 + Statistic + 表格趋势列合页）/ radar12（12 维目检页）；
  * box 图页留待 T9——在注册表注册即可同时进菜单与自检。
@@ -47,40 +49,41 @@ public class AstChartDemo {
 
     // ==================== 页注册表（菜单与自检共源） ====================
 
-    /** 页注册表：key → 页 builder。T9 扩新页只改本表（box 页届时注册）。 */
-    private static final Map<String, Supplier<JComponent>> PAGES = new LinkedHashMap<String, Supplier<JComponent>>();
+    /** 页描述：菜单显示名 + 所属分类菜单 + 页 builder——菜单与自检共源的唯一结构。 */
+    private static final class PageSpec {
+        final String label;
+        final String menuGroup;
+        final Supplier<JComponent> supplier;
+        PageSpec(String label, String menuGroup, Supplier<JComponent> supplier) {
+            this.label = label;
+            this.menuGroup = menuGroup;
+            this.supplier = supplier;
+        }
+    }
 
-    /** 注册表 key → 菜单显示名。 */
-    private static final Map<String, String> LABELS = new LinkedHashMap<String, String>();
+    /** 页注册表：key → 页描述。菜单分组/菜单项/显示名与 selfCheck 全部从本表派生，T9 扩新页只改本表。 */
+    private static final Map<String, PageSpec> PAGES = new LinkedHashMap<String, PageSpec>();
 
     /** 页内图表大展示位首选尺寸。 */
     private static final Dimension PAGE_CHART_SIZE = new Dimension(860, 520);
 
-    static {
-        PAGES.put("bar", AstChartDemo::barPage);
-        PAGES.put("line", AstChartDemo::linePage);
-        PAGES.put("pie", AstChartDemo::piePage);
-        PAGES.put("radar", AstChartDemo::radarPage);
-        PAGES.put("gauge", AstChartDemo::gaugePage);
-        PAGES.put("scatter", AstChartDemo::scatterPage);
-        PAGES.put("funnel", AstChartDemo::funnelPage);
-        PAGES.put("heatmap", AstChartDemo::heatmapPage);
-        PAGES.put("calendar", AstChartDemo::calendarPage);
-        PAGES.put("stats", AstChartDemo::statsPage);
-        PAGES.put("radar12", AstChartDemo::radar12Page);
-        // box 图页（T9）：PAGES.put("box", AstChartDemo::boxPage); —— 注册即同时进菜单与自检
+    /** 自检离屏渲染一页所用尺寸。 */
+    private static final Dimension CHECK_PAGE_SIZE = new Dimension(900, 620);
 
-        LABELS.put("bar", "柱状图（分组 / 堆叠）");
-        LABELS.put("line", "折线图（平滑 / 面积）");
-        LABELS.put("pie", "饼图 / 环形图");
-        LABELS.put("radar", "雷达图");
-        LABELS.put("gauge", "仪表盘");
-        LABELS.put("scatter", "散点图 / 气泡图");
-        LABELS.put("funnel", "转化漏斗");
-        LABELS.put("heatmap", "访问热力图");
-        LABELS.put("calendar", "日历热力图");
-        LABELS.put("stats", "统计总览（迷你图 · 指标 · 趋势表）");
-        LABELS.put("radar12", "12 维雷达目检");
+    static {
+        PAGES.put("bar", new PageSpec("柱状图（分组 / 堆叠）", "基础图表", AstChartDemo::barPage));
+        PAGES.put("line", new PageSpec("折线图（平滑 / 面积）", "基础图表", AstChartDemo::linePage));
+        PAGES.put("pie", new PageSpec("饼图 / 环形图", "基础图表", AstChartDemo::piePage));
+        PAGES.put("radar", new PageSpec("雷达图", "极坐标", AstChartDemo::radarPage));
+        PAGES.put("gauge", new PageSpec("仪表盘", "极坐标", AstChartDemo::gaugePage));
+        PAGES.put("scatter", new PageSpec("散点图 / 气泡图", "分布统计", AstChartDemo::scatterPage));
+        PAGES.put("funnel", new PageSpec("转化漏斗", "分布统计", AstChartDemo::funnelPage));
+        PAGES.put("heatmap", new PageSpec("访问热力图", "热力日历", AstChartDemo::heatmapPage));
+        PAGES.put("calendar", new PageSpec("日历热力图", "热力日历", AstChartDemo::calendarPage));
+        PAGES.put("stats", new PageSpec("统计总览（迷你图 · 指标 · 趋势表）", "集成展示", AstChartDemo::statsPage));
+        PAGES.put("radar12", new PageSpec("12 维雷达目检", "集成展示", AstChartDemo::radar12Page));
+        // box 图页（T9）：PAGES.put("box", new PageSpec("箱线图", "分布统计", AstChartDemo::boxPage));
+        // —— 只改本表即同时获得菜单入口（按 menuGroup 自动分组）与自检覆盖，无平行表可漏
     }
 
     public static void main(String[] args) {
@@ -95,8 +98,8 @@ public class AstChartDemo {
 
         // 内容区：CardLayout，每页一图（注册表顺序即默认次序，首页 bar）
         final JPanel cards = new JPanel(new CardLayout());
-        for (Map.Entry<String, Supplier<JComponent>> e : PAGES.entrySet())
-            cards.add(e.getValue().get(), e.getKey());
+        for (Map.Entry<String, PageSpec> e : PAGES.entrySet())
+            cards.add(e.getValue().supplier.get(), e.getKey());
 
         f.setJMenuBar(buildMenuBar(cards));
         f.setContentPane(cards);
@@ -106,33 +109,30 @@ public class AstChartDemo {
         f.setVisible(true);
     }
 
-    /** 五个分类菜单：基础图表 / 极坐标 / 分布统计 / 热力日历 / 集成展示。 */
+    /** 分类菜单：遍历注册表按 menuGroup 分组生成（分组次序与组内条目序 = 注册表插入序）。 */
     private static JMenuBar buildMenuBar(final JPanel cards) {
         JMenuBar mb = new JMenuBar();
-        mb.add(menu("基础图表", cards, "bar", "line", "pie"));
-        mb.add(menu("极坐标", cards, "radar", "gauge"));
-        mb.add(menu("分布统计", cards, "scatter", "funnel"));
-        mb.add(menu("热力日历", cards, "heatmap", "calendar"));
-        mb.add(menu("集成展示", cards, "stats", "radar12"));
-        return mb;
-    }
-
-    /** 一个分类菜单：每个注册表 key 一个 JMenuItem，点击 CardLayout.show 切页。 */
-    private static JMenu menu(String title, final JPanel cards, String... keys) {
-        JMenu m = new JMenu(title);
-        for (final String key : keys) {
-            String label = LABELS.containsKey(key) ? LABELS.get(key) : key;
-            JMenuItem item = new JMenuItem(label);
-            item.addActionListener(e -> ((CardLayout) cards.getLayout()).show(cards, key));
+        Map<String, JMenu> groups = new LinkedHashMap<String, JMenu>();
+        for (Map.Entry<String, PageSpec> e : PAGES.entrySet()) {
+            JMenu m = groups.get(e.getValue().menuGroup);
+            if (m == null) {
+                m = new JMenu(e.getValue().menuGroup);
+                groups.put(e.getValue().menuGroup, m);
+                mb.add(m);
+            }
+            final String key = e.getKey();
+            JMenuItem item = new JMenuItem(e.getValue().label);
+            item.addActionListener(a -> ((CardLayout) cards.getLayout()).show(cards, key));
             m.add(item);
         }
-        return m;
+        return mb;
     }
 
     // ==================== 页 builder（注册表值；菜单展示与自检渲染同源） ====================
 
     private static JComponent barPage() {
         AstBarChart bar = buildBar();
+        bar.setTitle("月度收支");
         final AstSwitch stacked = new AstSwitch();
         // 选中/取消都触发 ItemEvent：统一读 isSelected() 应用，保证开/关双向生效
         stacked.addItemListener(e -> bar.setStacked(stacked.isSelected()));
@@ -141,6 +141,7 @@ public class AstChartDemo {
 
     private static JComponent linePage() {
         AstLineChart line = buildLine();
+        line.setTitle("季度趋势");
         final AstSwitch smooth = new AstSwitch();
         smooth.addItemListener(e -> line.setSmooth(smooth.isSelected()));
         final AstSwitch area = new AstSwitch();
@@ -150,6 +151,7 @@ public class AstChartDemo {
 
     private static JComponent piePage() {
         AstPieChart pie = buildPie();
+        pie.setTitle("流量来源");
         pie.setLabelEnabled(true);      // V3：引导线标签（沿用窗口示例设置）
         pie.setLabelLineLength(14);
         final AstSwitch donut = new AstSwitch();
@@ -157,11 +159,20 @@ public class AstChartDemo {
         return page(pageSize(pie), row(new JLabel("环形"), donut));
     }
 
-    private static JComponent radarPage() { return page(pageSize(buildRadar()), null); }
+    private static JComponent radarPage() {
+        AstRadarChart radar = buildRadar();
+        radar.setTitle("能力雷达");
+        return page(pageSize(radar), null);
+    }
 
     private static JComponent gaugePage() { return page(pageSize(buildGauge()), null); }
 
-    private static JComponent scatterPage() { return page(pageSize(buildScatter()), null); }
+    private static JComponent scatterPage() {
+        AstScatterChart scatter = buildScatter();
+        scatter.setTitle("销售分布");
+        scatter.setAxisLabels("广告投入", "销量");
+        return page(pageSize(scatter), null);
+    }
 
     private static JComponent funnelPage() { return page(titledCell("转化漏斗", pageSize(buildFunnel())), null); }
 
@@ -362,16 +373,16 @@ public class AstChartDemo {
         boolean prev = org.swelement.core.Animator.isAnimationsEnabled();
         try {
             org.swelement.core.Animator.setAnimationsEnabled(false);
-            // 遍历注册表：逐页取 builder 组件离屏渲染（非空像素 + 不抛异常），菜单与自检共源
-            for (Map.Entry<String, Supplier<JComponent>> e : PAGES.entrySet())
-                checkPage(e.getKey(), e.getValue());
+            // 遍历注册表：逐页取 builder 组件离屏渲染（非空像素 + 不抛异常），菜单与自检同源于 PAGES
+            for (Map.Entry<String, PageSpec> e : PAGES.entrySet())
+                checkPage(e.getKey(), e.getValue().supplier);
             // 深色主题全页渲染（动画已禁用 → ThemeManager.setCurrent 同步生效），
             // 覆盖原 AstBarChart-dark / AstRadarChart-dark 两项并扩为全部页
             String saved = org.swelement.core.theme.ThemeManager.getCurrent().getName();
             try {
                 org.swelement.core.theme.ThemeManager.setCurrent("element-dark");
-                for (Map.Entry<String, Supplier<JComponent>> e : PAGES.entrySet())
-                    checkPage(e.getKey() + "-dark", e.getValue());
+                for (Map.Entry<String, PageSpec> e : PAGES.entrySet())
+                    checkPage(e.getKey() + "-dark", e.getValue().supplier);
             } finally {
                 org.swelement.core.theme.ThemeManager.setCurrent(saved);
             }
@@ -386,7 +397,7 @@ public class AstChartDemo {
     /** 离屏渲染一页：按页尺寸递归布局后走 check()（同 AstTable T6 教训：无布局则子组件绘制为空）。 */
     private static void checkPage(String name, Supplier<JComponent> page) {
         JComponent c = page.get();
-        c.setSize(900, 620);
+        c.setSize(CHECK_PAGE_SIZE);
         layoutDeep(c);
         check(name, c);
     }
