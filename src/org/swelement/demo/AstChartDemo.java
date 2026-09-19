@@ -1,14 +1,20 @@
 package org.swelement.demo;
 
+import org.swelement.chart.BoxPlotData;
 import org.swelement.chart.CalendarHeatmapData;
+import org.swelement.chart.Candle;
+import org.swelement.chart.CandleData;
 import org.swelement.chart.ChartData;
+import org.swelement.chart.ColorMode;
 import org.swelement.chart.HeatmapData;
 import org.swelement.chart.LinearColorScale;
 import org.swelement.chart.Series;
 import org.swelement.chart.XYChartData;
 import org.swelement.chart.XYSeries;
 import org.swelement.ui.AstBarChart;
+import org.swelement.ui.AstBoxPlotChart;
 import org.swelement.ui.AstCalendarHeatmap;
+import org.swelement.ui.AstCandlestickChart;
 import org.swelement.ui.AstFunnel;
 import org.swelement.ui.AstGauge;
 import org.swelement.ui.AstHeatmap;
@@ -20,6 +26,7 @@ import org.swelement.ui.AstSparkline;
 import org.swelement.ui.AstStatistic;
 import org.swelement.ui.AstSwitch;
 import org.swelement.ui.AstTable;
+import org.swelement.ui.AstWaterfallChart;
 
 import javax.swing.*;
 import java.awt.*;
@@ -38,9 +45,10 @@ import java.util.function.Supplier;
  * 唯一共源——buildMenuBar 遍历注册表按 menuGroup 分组生成，次序即注册表插入序；
  * selfCheck 遍历注册表逐页离屏渲染，明 / 暗主题两轮（替代原硬编码 check 列表，
  * 覆盖为原列表的超集）。
- * 页清单：bar / line / pie / radar / gauge / scatter / funnel / heatmap / calendar /
- * stats（迷你图 + Statistic + 表格趋势列合页）/ radar12（12 维目检页）；
- * box 图页留待 T9——在注册表注册即可同时进菜单与自检。
+ * 页清单：bar / line / pie / radar / gauge / scatter / funnel / candle（K 线：dataZoom
+ * + 涨跌配色切换）/ waterfall（增量瀑布：末项合计柱）/ box（箱线：五数 + 异常点）/
+ * heatmap / calendar / stats（迷你图 + Statistic + 表格趋势列合页）/ radar12（12 维目检页）
+ * ——新页在注册表注册即同时进菜单与自检。
  * 开关用 {@link AstSwitch} + {@code addItemListener}（AstCheckbox 无 addActionListener）。
  *
  * 自检：java -ea -cp out org.swelement.demo.AstChartDemo --selfcheck
@@ -78,12 +86,13 @@ public class AstChartDemo {
         PAGES.put("gauge", new PageSpec("仪表盘", "极坐标", AstChartDemo::gaugePage));
         PAGES.put("scatter", new PageSpec("散点图 / 气泡图", "分布统计", AstChartDemo::scatterPage));
         PAGES.put("funnel", new PageSpec("转化漏斗", "分布统计", AstChartDemo::funnelPage));
+        PAGES.put("candle", new PageSpec("K 线图（涨跌 / dataZoom）", "分布统计", AstChartDemo::candlePage));
+        PAGES.put("waterfall", new PageSpec("瀑布图（增量 / 合计）", "分布统计", AstChartDemo::waterfallPage));
+        PAGES.put("box", new PageSpec("箱线图（五数 / 异常点）", "分布统计", AstChartDemo::boxPage));
         PAGES.put("heatmap", new PageSpec("访问热力图", "热力日历", AstChartDemo::heatmapPage));
         PAGES.put("calendar", new PageSpec("日历热力图", "热力日历", AstChartDemo::calendarPage));
         PAGES.put("stats", new PageSpec("统计总览（迷你图 · 指标 · 趋势表）", "集成展示", AstChartDemo::statsPage));
         PAGES.put("radar12", new PageSpec("12 维雷达目检", "集成展示", AstChartDemo::radar12Page));
-        // box 图页（T9）：PAGES.put("box", new PageSpec("箱线图", "分布统计", AstChartDemo::boxPage));
-        // —— 只改本表即同时获得菜单入口（按 menuGroup 自动分组）与自检覆盖，无平行表可漏
     }
 
     public static void main(String[] args) {
@@ -176,6 +185,28 @@ public class AstChartDemo {
 
     private static JComponent funnelPage() { return page(titledCell("转化漏斗", pageSize(buildFunnel())), null); }
 
+    private static JComponent candlePage() {
+        AstCandlestickChart candle = buildCandle();
+        candle.setTitle("近 12 日 K 线（滑块缩放）");
+        final AstSwitch intl = new AstSwitch();
+        // 选中/取消都触发 ItemEvent：统一读 isSelected() 应用（bar 页堆叠开关先例），开/关双向生效
+        intl.addItemListener(e -> candle.setColorMode(
+                intl.isSelected() ? ColorMode.INTERNATIONAL : ColorMode.CHINA));
+        return page(pageSize(candle), row(new JLabel("国际配色"), intl));
+    }
+
+    private static JComponent waterfallPage() {
+        AstWaterfallChart waterfall = buildWaterfall();
+        waterfall.setTitle("月度收支增量");
+        return page(pageSize(waterfall), null);
+    }
+
+    private static JComponent boxPage() {
+        AstBoxPlotChart box = buildBox();
+        box.setTitle("三组评分分布");
+        return page(pageSize(box), null);
+    }
+
     private static JComponent heatmapPage() { return page(titledCell("访问热力", pageSize(buildHeatmap())), null); }
 
     private static JComponent calendarPage() { return page(titledCell("近 8 周活跃", pageSize(buildCalendar())), null); }
@@ -266,6 +297,55 @@ public class AstChartDemo {
         ChartData d = new ChartData(java.util.Arrays.asList("访问", "咨询", "成交"));
         d.addSeries(new Series("转化", 100d, 60d, 30d));
         AstFunnel c = new AstFunnel(d);
+        c.setSize(320, 240);
+        return c;
+    }
+
+    /** 12 根构造烛（阴阳混合），开 dataZoom 展示缩放滑块。 */
+    private static AstCandlestickChart buildCandle() {
+        CandleData d = new CandleData(java.util.Arrays.asList(
+                "1日", "2日", "3日", "4日", "5日", "6日",
+                "7日", "8日", "9日", "10日", "11日", "12日"));
+        d.addAll(java.util.Arrays.asList(
+                new Candle(100, 104, 98, 103),
+                new Candle(103, 105, 101, 102),
+                new Candle(102, 106, 100, 105),
+                new Candle(105, 107, 103, 104),
+                new Candle(104, 110, 103, 109),
+                new Candle(109, 112, 107, 111),
+                new Candle(111, 113, 106, 107),
+                new Candle(107, 108, 102, 103),
+                new Candle(103, 109, 102, 108),
+                new Candle(108, 114, 107, 113),
+                new Candle(113, 115, 110, 111),
+                new Candle(111, 117, 110, 116)));
+        AstCandlestickChart c = new AstCandlestickChart(d);
+        c.setZoomEnabled(true);
+        c.setSize(320, 240);
+        return c;
+    }
+
+    /** 月度收支增量样本（正负混合）：120+80−40+60 = 220，末项标记合计柱。 */
+    private static AstWaterfallChart buildWaterfall() {
+        ChartData d = new ChartData(java.util.Arrays.asList("薪资", "副业", "房租", "日用", "结余"));
+        d.addSeries(new Series("收支", 120d, 80d, -40d, 60d, 220d));
+        AstWaterfallChart c = new AstWaterfallChart(d);
+        c.setTotalItem(4);
+        c.setSize(320, 240);
+        return c;
+    }
+
+    /** 3 类目五数 + 各 1-2 异常点（异常点在须线之外，验证空心圆绘制）。 */
+    private static AstBoxPlotChart buildBox() {
+        BoxPlotData d = new BoxPlotData();
+        d.add("甲组", 60, 70, 78, 85, 95);
+        d.addOutlier("甲组", 52);
+        d.addOutlier("甲组", 102);
+        d.add("乙组", 55, 65, 72, 80, 88);
+        d.addOutlier("乙组", 45);
+        d.add("丙组", 62, 71, 76, 83, 92);
+        d.addOutlier("丙组", 99);
+        AstBoxPlotChart c = new AstBoxPlotChart(d);
         c.setSize(320, 240);
         return c;
     }
