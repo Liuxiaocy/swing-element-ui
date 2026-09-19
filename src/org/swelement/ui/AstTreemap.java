@@ -1,0 +1,555 @@
+package org.swelement.ui;
+
+import org.swelement.chart.ChartPalette;
+import org.swelement.chart.LinearScale;
+import org.swelement.chart.Squarify;
+import org.swelement.chart.TreemapNode;
+import org.swelement.core.Easing;
+import org.swelement.core.ScreenLayer;
+import org.swelement.framework.AstDisplayComponent;
+
+import javax.swing.JComponent;
+import javax.swing.SwingUtilities;
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.FontMetrics;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.Point;
+import java.awt.Rectangle;
+import java.awt.Window;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.image.BufferedImage;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * 矩形树图（V5 spec §4.3）：当前根经 {@link Squarify#layout} 铺满绘制区（四周 element 间距留白），
+ * 叶色 = 色板按 path[0]（顶层子树序号）着色——下钻后按子树内序重新着色，保持色相对比；
+ * 矩形间 1px 间隙露底色（各矩形宽高收 1px）；标签（名称 + formatTick 值）仅在矩形宽高均
+ * ≥ 2×caption 行高时显示，文字色按底色黑/白择优（{@link #pickTextColorForBg}，保证 WCAG AA）。
+ * <p>交互：hover 叶子 → tooltip「路径名链： 值」（ScreenLayer 模式，AstHeatmap 同款）；
+ * 点击叶子矩形 → 其顶层子树节点（path[0]，非叶子时）下钻一级；{@link #drillDown(int...)} 支持
+ * 任意相对当前根的路径，{@link #drillUp()} 沿栈恢复。下钻/上钻/换根走 "fade" 通道 alpha 渐入重布局。
+ * <p>动画时长对齐批 D 现状（AstCandlestickChart/AstFunnel/AstCalendarHeatmap 同款
+ * {@code getAnimSlow()} 慢档，AstHeatmap 的 "fade" 同源），Easing::easeOut。
+ * 无 zoom/brush 语义，无拖拽；mouseDragged 仅随拖更新 hover。
+ */
+public class AstTreemap extends AstDisplayComponent {
+
+    private static final String A_FADE = "fade";
+    /** 标签文字与矩形边缘的最小留白（px，ellipsize 宽度预算）。 */
+    private static final int LABEL_MARGIN = 6;
+    /** tooltip 值格式化步长（最多 3 位小数，去尾零）。 */
+    private static final double TICK_STEP = 0.001d;
+
+    /** 当前显示根（初始 root；下钻后为子树）。 */
+    private TreemapNode current;
+    /** 下钻栈：drillDown 前的各级根，drillUp 逆序恢复。 */
+    private final List<TreemapNode> drillStack = new ArrayList<TreemapNode>();
+    /** 最近一次 paint 的叶子矩形（布局坐标，未含 pad 平移）；无布局时 null。 */
+    private List<Squarify.Rect> lastRects;
+    /** 最近一次 paint 的绘制区留白。 */
+    private int lastPad;
+    /** hover 中的叶子矩形下标（lastRects 内）；无 hover 为 -1。 */
+    private int hoverIndex = -1;
+    private ScreenLayer tipLayer;
+
+    /** root null → IAE。 */
+    public AstTreemap(TreemapNode root) {
+        if (root == null) throw new IllegalArgumentException("root cannot be null");
+        anim.register(A_FADE, Math.max(1, theme().getAnimSlow()), Easing::easeOut);
+        this.current = root;
+        anim.go(A_FADE, 0f, 1f); // 首帧即全 alpha（禁动画时 go 同步完成）
+        initInteractions();
+    }
+
+    /** 换根：清空下钻栈与 hover/tooltip，fade 渐入。null → IAE。 */
+    public final void setRoot(TreemapNode root) {
+        if (root == null) throw new IllegalArgumentException("root cannot be null");
+        this.current = root;
+        drillStack.clear();
+        resetTransient();
+    }
+
+    /**
+     * 下钻：path 为相对当前根的 children 下标链（如 drillDown(0, 2)）。
+     * 空路径、负数/越界下标、中间穿过叶子节点 → IAE（状态不变）。
+     */
+    public void drillDown(int... path) {
+        if (path == null || path.length == 0) throw new IllegalArgumentException("path cannot be empty");
+        TreemapNode node = current;
+        for (int idx : path) {
+            if (node.isLeaf() || idx < 0 || idx >= node.getChildren().size()) {
+                throw new IllegalArgumentException("illegal drill path: " + Arrays.toString(path));
+            }
+            node = node.getChildren().get(idx);
+        }
+        drillStack.add(current);
+        current = node;
+        resetTransient();
+    }
+
+    /** 上钻一级（栈恢复）；空栈时 no-op。 */
+    public void drillUp() {
+        if (drillStack.isEmpty()) return;
+        current = drillStack.remove(drillStack.size() - 1);
+        resetTransient();
+    }
+
+    /** 自检用：最近一次 paint 的叶子矩形（未 paint 过为 null）。 */
+    List<Squarify.Rect> currentRectsForTest() { return lastRects; }
+
+    // ==================== 交互（AstHeatmap 模式：moved hover + pressed 下钻） ====================
+
+    private void initInteractions() {
+        addMouseListener(new MouseAdapter() {
+            @Override public void mousePressed(MouseEvent e) { onPressed(e); }
+            @Override public void mouseExited(MouseEvent e) { clearHover(); }
+        });
+        addMouseMotionListener(new MouseAdapter() {
+            @Override public void mouseMoved(MouseEvent e) { onMoved(e); }
+            @Override public void mouseDragged(MouseEvent e) { onMoved(e); } // 无拖拽语义：随拖更新 hover
+        });
+    }
+
+    private void resetTransient() {
+        hoverIndex = -1;
+        hideTip();
+        anim.go(A_FADE, 0f, 1f);
+        repaint();
+    }
+
+    private void clearHover() {
+        if (hoverIndex != -1) { hoverIndex = -1; repaint(); }
+        hideTip();
+    }
+
+    private void onMoved(MouseEvent e) {
+        int idx = rectAt(e.getX(), e.getY());
+        if (idx == hoverIndex) return;
+        hoverIndex = idx;
+        if (idx < 0) {
+            hideTip();
+        } else {
+            Squarify.Rect r = lastRects.get(idx);
+            showTip(e.getX(), e.getY(), pathTitle(r),
+                    LinearScale.formatTick(r.getNode().getValue(), TICK_STEP));
+        }
+        repaint();
+    }
+
+    /** 点击叶子矩形 → 顶层子树节点（path[0]）非叶子时下钻一级；叶子/根叶 no-op。 */
+    private void onPressed(MouseEvent e) {
+        int idx = rectAt(e.getX(), e.getY());
+        if (idx < 0) return;
+        int[] p = lastRects.get(idx).getPath();
+        if (p.length == 0) return; // 当前根本身为叶子：无子树可下钻
+        if (current.getChildren().get(p[0]).isLeaf()) return; // 顶层子树为叶子：无下钻语义
+        drillDown(p[0]);
+    }
+
+    /** 路径名链：沿 path 从当前根逐层名称（当前根本身不含），如 "华东 / 上海"。 */
+    private String pathTitle(Squarify.Rect r) {
+        TreemapNode n = current;
+        StringBuilder sb = new StringBuilder();
+        for (int idx : r.getPath()) {
+            n = n.getChildren().get(idx);
+            if (sb.length() > 0) sb.append(" / ");
+            sb.append(n.getName());
+        }
+        return sb.toString();
+    }
+
+    // ==================== 几何（paint/命中/自检共用） ====================
+
+    /** 布局矩形 → 绘制矩形：pad 平移 + 宽高收 1px 露底色（矩形间 1px 间隙）。 */
+    private Rectangle drawnRect(Squarify.Rect r) {
+        int rx = lastPad + (int) Math.round(r.getX());
+        int ry = lastPad + (int) Math.round(r.getY());
+        int rw = Math.max(1, (int) Math.round(r.getW()) - 1);
+        int rh = Math.max(1, (int) Math.round(r.getH()) - 1);
+        return new Rectangle(rx, ry, rw, rh);
+    }
+
+    private int rectAt(int x, int y) {
+        if (lastRects == null) return -1;
+        for (int i = 0; i < lastRects.size(); i++) {
+            if (drawnRect(lastRects.get(i)).contains(x, y)) return i;
+        }
+        return -1;
+    }
+
+    // ==================== 绘制 ====================
+
+    @Override
+    public Dimension getPreferredSize() { return new Dimension(480, 320); }
+
+    @Override
+    protected void paintComponent(Graphics g) {
+        super.paintComponent(g);
+        int w = getWidth(), h = getHeight();
+        if (w <= 0 || h <= 0 || current == null) { lastRects = null; return; }
+        int pad = theme().getSpaceElement();
+        double areaW = w - pad * 2.0, areaH = h - pad * 2.0;
+        if (areaW <= 0 || areaH <= 0) { lastRects = null; return; }
+        Graphics2D g2 = createGraphics(g);
+        try {
+            float alpha = Math.max(0.15f, anim.getProgress(A_FADE));
+            FontMetrics capFm = g2.getFontMetrics(theme().getFontCaption());
+            int capH = capFm.getHeight();
+            ChartPalette palette = ChartPalette.resolve(theme());
+            List<Squarify.Rect> rects = Squarify.layout(current, areaW, areaH);
+            lastRects = rects;
+            lastPad = pad;
+            for (int i = 0; i < rects.size(); i++) {
+                Squarify.Rect r = rects.get(i);
+                Rectangle d = drawnRect(r);
+                int[] path = r.getPath();
+                Color fill = palette.seriesColor(path.length > 0 ? path[0] : 0); // 根叶 path 空 → 槽 0
+                g2.setColor(withAlpha(fill, alpha));
+                g2.fillRect(d.x, d.y, d.width, d.height);
+                if (i == hoverIndex) {
+                    g2.setColor(theme().getBorderBase());
+                    g2.setStroke(new BasicStroke(1f));
+                    g2.drawRect(d.x - 1, d.y - 1, d.width + 2, d.height + 2);
+                }
+                // 标签（名称 + 值）：宽高均 ≥ 2×caption 行高才显示，两行垂直居中，文字黑/白择优
+                if (d.width >= capH * 2 && d.height >= capH * 2) {
+                    g2.setFont(theme().getFontCaption());
+                    g2.setColor(pickTextColorForBg(fill));
+                    int maxTextW = d.width - LABEL_MARGIN * 2;
+                    String name = ellipsize(capFm, r.getNode().getName(), maxTextW);
+                    String value = ellipsize(capFm,
+                            LinearScale.formatTick(r.getNode().getValue(), TICK_STEP), maxTextW);
+                    int blockTop = d.y + (d.height - capH * 2) / 2;
+                    g2.drawString(name, d.x + Math.max(LABEL_MARGIN, (d.width - capFm.stringWidth(name)) / 2),
+                            blockTop + capFm.getAscent());
+                    g2.drawString(value, d.x + Math.max(LABEL_MARGIN, (d.width - capFm.stringWidth(value)) / 2),
+                            blockTop + capH + capFm.getAscent());
+                }
+            }
+        } finally {
+            g2.dispose();
+        }
+    }
+
+    /** 文本省略号截断（宽度足够时原样返回，AstHeatmap 同款）。 */
+    private static String ellipsize(FontMetrics fm, String text, int maxW) {
+        if (text == null || text.isEmpty()) return text;
+        if (fm.stringWidth(text) <= maxW) return text;
+        String ell = "…";
+        String t = text;
+        while (t.length() > 0 && fm.stringWidth(t) + fm.stringWidth(ell) > maxW) {
+            t = t.substring(0, t.length() - 1);
+        }
+        return t + ell;
+    }
+
+    private static Color withAlpha(Color c, float a) {
+        float clamped = Math.max(0f, Math.min(1f, a));
+        return new Color(c.getRed(), c.getGreen(), c.getBlue(), Math.round(clamped * 255f));
+    }
+
+    // ==================== tooltip（ScreenLayer 模式，AstHeatmap 同款） ====================
+
+    protected void showTip(int px, int py, String title, String value) {
+        hideTip();
+        Window w = SwingUtilities.getWindowAncestor(this);
+        if (w == null) return;
+        JComponent panel = new TipPanel(title, value);
+        Dimension pref = panel.getPreferredSize();
+        tipLayer = ScreenLayer.forOwner(w);
+        tipLayer.setContent(panel, pref.width, pref.height);
+        Point loc = new Point(px + 12, py + 12);
+        SwingUtilities.convertPointToScreen(loc, this);
+        tipLayer.setScreenLocation(loc.x, loc.y);
+        tipLayer.show();
+    }
+
+    protected void hideTip() {
+        if (tipLayer != null) { tipLayer.dispose(); tipLayer = null; }
+    }
+
+    @Override
+    public void removeNotify() {
+        hideTip();
+        super.removeNotify();
+    }
+
+    @Override
+    protected void onThemeUpdated(org.swelement.core.theme.Theme oldTheme,
+                                  org.swelement.core.theme.Theme newTheme) {
+        hideTip();
+        repaint();
+    }
+
+    /** 图表 tooltip 面板：标题（路径名链）+ 单值行（AstHeatmap TipPanel 同形态）。 */
+    private static final class TipPanel extends JComponent {
+        private final String title;
+        private final String value;
+
+        TipPanel(String title, String value) {
+            this.title = title;
+            this.value = value;
+            setOpaque(false);
+        }
+
+        private org.swelement.core.theme.Theme theme() {
+            return org.swelement.core.theme.ThemeManager.getCurrent();
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            org.swelement.core.theme.Theme t = theme();
+            FontMetrics fm = getFontMetrics(t.getFontCaption());
+            int w = fm.stringWidth(title) + fm.stringWidth(value) + t.getSpaceElement() * 2 + 20;
+            return new Dimension(w, fm.getHeight() + t.getSpaceSm() * 2);
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                org.swelement.core.theme.Theme t = theme();
+                g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING,
+                        java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(t.getFillBlank());
+                g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, t.getRadiusBase() * 2, t.getRadiusBase() * 2);
+                g2.setColor(t.getBorderLight());
+                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, t.getRadiusBase() * 2, t.getRadiusBase() * 2);
+                g2.setFont(t.getFontCaption());
+                FontMetrics fm = g2.getFontMetrics();
+                int pad = t.getSpaceSm();
+                g2.setColor(t.getTextRegular());
+                g2.drawString(title, pad, pad + fm.getAscent());
+                g2.setColor(t.getTextPrimary());
+                g2.drawString(value, getWidth() - pad - fm.stringWidth(value), pad + fm.getAscent());
+            } finally {
+                g2.dispose();
+            }
+        }
+    }
+
+    // ==================== 自检 ====================
+
+    @Override
+    protected void selfCheck() {
+        org.swelement.core.Animator.setAnimationsEnabled(false);
+        try {
+            // —— 禁动画区内构造与全部断言（V5 口径）——
+            // fixture：中国 → 华东{上海 60, 苏州 25, 三沙 0.5} / 华北{北京 45, 天津 20} / 海南 10
+            TreemapNode china = demoTree();
+            AstTreemap tm = new AstTreemap(china);
+            tm.setSize(480, 320);
+            BufferedImage img = render(tm);
+            ChartPalette palette = ChartPalette.resolve(theme());
+            Graphics2D fg = img.createGraphics(); // 仅取 caption 字体度量，即取即释
+            int capH = fg.getFontMetrics(theme().getFontCaption()).getHeight();
+            fg.dispose();
+
+            // ① 叶子矩形与像素：paint 后应输出全部 6 叶，各叶角部（内缩 3px，避开标签与边缘）= path[0] 色板色
+            List<Squarify.Rect> rects = tm.currentRectsForTest();
+            assert rects != null && rects.size() == 6
+                    : "paint 后应输出 6 个叶子矩形, got " + (rects == null ? -1 : rects.size());
+            for (int i = 0; i < rects.size(); i++) {
+                Rectangle d = tm.drawnRect(rects.get(i));
+                Color c = palette.seriesColor(rects.get(i).getPath()[0]);
+                assert colorNear(img, d.x + 3, d.y + 3, c, 40)
+                        : "叶 " + i + " (" + rects.get(i).getNode().getName() + ") 应为色板槽 "
+                        + rects.get(i).getPath()[0] + " 色";
+            }
+
+            // ② 标签条件：大矩形（上海）内有文字像素；微小矩形（三沙，宽或高 < 2×行高）无
+            int shIdx = indexOfNode(rects, "上海");
+            int ssIdx = indexOfNode(rects, "三沙");
+            assert shIdx >= 0 && ssIdx >= 0 : "fixture 应含 上海/三沙";
+            Rectangle dBig = tm.drawnRect(rects.get(shIdx));
+            assert dBig.width >= capH * 2 && dBig.height >= capH * 2 : "上海 应满足标签条件";
+            assert hasTextPixel(img, dBig, palette.seriesColor(rects.get(shIdx).getPath()[0]))
+                    : "大矩形内应有标签文字像素";
+            Rectangle dTiny = tm.drawnRect(rects.get(ssIdx));
+            assert dTiny.width < capH * 2 || dTiny.height < capH * 2 : "三沙 应不满足标签条件";
+            assert !hasTextPixel(img, dTiny, palette.seriesColor(rects.get(ssIdx).getPath()[0]))
+                    : "微小矩形不应有标签文字像素";
+
+            // ③ hover：命中 北京 → hover 状态 + tooltip 调用不抛（无 Window 祖先时 ScreenLayer 路径
+            // 早退，浮层显示效果需人工目检——AstHeatmap 同款局限）；移出清除
+            int bjIdx = indexOfNode(rects, "北京");
+            Rectangle dBj = tm.drawnRect(rects.get(bjIdx));
+            tm.onMovedForTest(dBj.x + dBj.width / 2, dBj.y + dBj.height / 2);
+            assert tm.hoverIndex == bjIdx : "hover 应命中 北京 矩形";
+            assert "华东 / 上海".equals(tm.pathTitleForTest(rects.get(shIdx))) : "tooltip 标题应为路径名链";
+            tm.hideTipForTest();
+            tm.onMovedForTest(1, 1);
+            assert tm.hoverIndex == -1 : "移出应清除 hover";
+
+            // ④ 点击 下钻：点 上海 → 下钻到 华东，子叶按子树内序重新着色（苏州 0→1 槽 = 子叶色出现）
+            tm.onPressedForTest(dBig.x + dBig.width / 2, dBig.y + dBig.height / 2);
+            BufferedImage imgDrill = render(tm);
+            List<Squarify.Rect> drillRects = tm.currentRectsForTest();
+            assert drillRects != null && drillRects.size() == 3
+                    : "下钻 华东 后应 3 叶, got " + (drillRects == null ? -1 : drillRects.size());
+            assert !hasRectNamed(drillRects, "北京") && !hasRectNamed(drillRects, "海南")
+                    : "下钻后不得再含旧根其它子树叶子";
+            int sh2 = indexOfNode(drillRects, "上海");
+            int sz2 = indexOfNode(drillRects, "苏州");
+            Rectangle dSh2 = tm.drawnRect(drillRects.get(sh2));
+            assert colorNear(imgDrill, dSh2.x + 3, dSh2.y + 3, palette.seriesColor(0), 40)
+                    : "下钻后 上海（子树内序 0）应为槽 0 色";
+            Rectangle dSz2 = tm.drawnRect(drillRects.get(sz2));
+            assert colorNear(imgDrill, dSz2.x + 3, dSz2.y + 3, palette.seriesColor(1), 40)
+                    : "下钻后 苏州（子树内序 1）应为槽 1 色（子叶色出现）";
+
+            // ⑤ 反向验证：注入「下钻后仍画旧根」的 stale 状态（① 的根布局），残留断言必须真实抛
+            // AssertionError；随后还原无残留
+            List<Squarify.Rect> goodRects = drillRects;
+            tm.lastRects = rects; // 模拟 stale bug：lastRects 仍是根布局（含 北京/海南）
+            boolean detected = false;
+            try {
+                assert !hasRectNamed(tm.currentRectsForTest(), "北京") : "旧根叶子不应残留: 北京";
+                assert !hasRectNamed(tm.currentRectsForTest(), "海南") : "旧根叶子不应残留: 海南";
+            } catch (AssertionError ex) {
+                detected = true;
+            }
+            assert detected : "反向验证：下钻后仍画旧根叶子必须被真实 AssertionError 侦测";
+            tm.lastRects = goodRects;
+            assert !hasRectNamed(tm.currentRectsForTest(), "北京") : "还原后无旧根残留";
+
+            // ⑥ 两级下钻（API）：华东 → 苏州（叶子目标：单矩形满铺，根叶 path 空 → 槽 0）；连退两级恢复
+            tm.drillDown(1);
+            BufferedImage imgLeaf = render(tm);
+            List<Squarify.Rect> leafRects = tm.currentRectsForTest();
+            assert leafRects != null && leafRects.size() == 1 : "下钻到叶子应单矩形";
+            assert "苏州".equals(leafRects.get(0).getNode().getName()) : "叶子目标应为 苏州";
+            assert leafRects.get(0).getPath().length == 0 : "叶子目标为当前根：path 空链";
+            Rectangle dSolo = tm.drawnRect(leafRects.get(0));
+            assert colorNear(imgLeaf, dSolo.x + 3, dSolo.y + 3, palette.seriesColor(0), 40)
+                    : "叶子目标满铺（槽 0 色）";
+            tm.drillUp();
+            render(tm);
+            assert tm.currentRectsForTest().size() == 3 : "退一级应回 华东 3 叶";
+            tm.drillUp();
+            BufferedImage imgBack = render(tm);
+            List<Squarify.Rect> backRects = tm.currentRectsForTest();
+            assert backRects != null && backRects.size() == 6 : "连退两级应回根 6 叶";
+            int bj2 = indexOfNode(backRects, "北京");
+            Rectangle dBj2 = tm.drawnRect(backRects.get(bj2));
+            assert colorNear(imgBack, dBj2.x + 3, dBj2.y + 3, palette.seriesColor(1), 40)
+                    : "还原后 北京 应恢复 path[0]=1 槽位色（无残留）";
+            tm.drillUp(); // 空栈 no-op
+            assert tm.current == china : "空栈 drillUp 应为 no-op";
+            assert indexOfNode(tm.currentRectsForTest(), "北京") >= 0 : "空栈 drillUp 后布局不变";
+
+            // ⑦ IAE：构造 null / setRoot null / 非法路径（空、负数、越界、穿过叶子），失败不改状态
+            boolean threw = false;
+            try { new AstTreemap(null); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "构造 null root 应抛 IAE";
+            threw = false;
+            try { tm.setRoot(null); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "setRoot(null) 应抛 IAE";
+            int[][] badPaths = {{}, {-1}, {9}, {2, 0}, {0, 5}};
+            for (int[] bp : badPaths) {
+                threw = false;
+                try { tm.drillDown(bp); } catch (IllegalArgumentException e) { threw = true; }
+                assert threw : "非法路径 " + Arrays.toString(bp) + " 应抛 IAE";
+            }
+            assert tm.current == china : "非法路径不得变更当前根";
+
+            // ⑧ setRoot 重置下钻栈
+            tm.drillDown(0);
+            tm.setRoot(china);
+            render(tm);
+            assert tm.currentRectsForTest().size() == 6 : "setRoot 后应回新根全图";
+            tm.drillUp();
+            render(tm);
+            assert tm.currentRectsForTest().size() == 6 : "setRoot 应清空下钻栈（drillUp no-op）";
+
+            // ⑨ 标签文字对比度：全部 8 个色板槽位上黑/白择优文字 ≥ 4.5（非文字图形豁免，spec §4.3）
+            for (int i = 0; i < ChartPalette.SIZE; i++) {
+                Color fill = palette.seriesColor(i);
+                assertContrast(pickTextColorForBg(fill), fill, "treemap 标签 slot " + i, 4.5f);
+            }
+        } finally {
+            org.swelement.core.Animator.setAnimationsEnabled(true);
+        }
+        System.out.println("AstTreemap self-check OK");
+    }
+
+    /** 演示/自检共用树：中国 → 华东{上海, 苏州, 三沙} / 华北{北京, 天津} / 海南。 */
+    static TreemapNode demoTree() {
+        TreemapNode east = TreemapNode.group("华东", Arrays.asList(
+                TreemapNode.leaf("上海", 60), TreemapNode.leaf("苏州", 25), TreemapNode.leaf("三沙", 0.5)));
+        TreemapNode north = TreemapNode.group("华北", Arrays.asList(
+                TreemapNode.leaf("北京", 45), TreemapNode.leaf("天津", 20)));
+        return TreemapNode.group("中国", Arrays.asList(east, north, TreemapNode.leaf("海南", 10)));
+    }
+
+    // 自检辅助（转调私有）
+
+    void onMovedForTest(int x, int y) {
+        onMoved(new MouseEvent(this, MouseEvent.MOUSE_MOVED,
+                System.currentTimeMillis(), 0, x, y, 0, false));
+    }
+
+    void onPressedForTest(int x, int y) {
+        onPressed(new MouseEvent(this, MouseEvent.MOUSE_PRESSED,
+                System.currentTimeMillis(), 0, x, y, 1, false));
+    }
+
+    void hideTipForTest() { hideTip(); }
+
+    String pathTitleForTest(Squarify.Rect r) { return pathTitle(r); }
+
+    private static int indexOfNode(List<Squarify.Rect> rects, String name) {
+        for (int i = 0; i < rects.size(); i++) {
+            if (name.equals(rects.get(i).getNode().getName())) return i;
+        }
+        return -1;
+    }
+
+    private static boolean hasRectNamed(List<Squarify.Rect> rects, String name) {
+        return indexOfNode(rects, name) >= 0;
+    }
+
+    private static BufferedImage render(AstTreemap c) {
+        BufferedImage bi = new BufferedImage(Math.max(1, c.getWidth()),
+                Math.max(1, c.getHeight()), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = bi.createGraphics();
+        try { c.paint(g); } finally { g.dispose(); }
+        return bi;
+    }
+
+    /** 矩形内部（内缩 2px 避开边缘/间隙 AA）是否存在与填充色差 > 120 的文字像素。 */
+    private static boolean hasTextPixel(BufferedImage img, Rectangle d, Color fill) {
+        for (int y = d.y + 2; y <= d.y + d.height - 3; y++) {
+            for (int x = d.x + 2; x <= d.x + d.width - 3; x++) {
+                if (x < 0 || y < 0 || x >= img.getWidth() || y >= img.getHeight()) continue;
+                int px = img.getRGB(x, y);
+                if (((px >>> 24) & 0xFF) < 200) continue;
+                int dr = ((px >> 16) & 0xFF) - fill.getRed();
+                int dg = ((px >> 8) & 0xFF) - fill.getGreen();
+                int db = (px & 0xFF) - fill.getBlue();
+                if (Math.sqrt(dr * dr + dg * dg + db * db) > 120) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean colorNear(BufferedImage img, int x, int y, Color c, int tol) {
+        if (x < 0 || y < 0 || x >= img.getWidth() || y >= img.getHeight()) return false;
+        int px = img.getRGB(x, y);
+        if (((px >>> 24) & 0xFF) < 200) return false;
+        int r = (px >> 16) & 0xFF, g = (px >> 8) & 0xFF, b = px & 0xFF;
+        return Math.abs(r - c.getRed()) <= tol && Math.abs(g - c.getGreen()) <= tol
+                && Math.abs(b - c.getBlue()) <= tol;
+    }
+
+    public static void main(String[] args) {
+        org.swelement.core.theme.ThemeManager.ensureDefaultTheme();
+        new AstTreemap(demoTree()).selfCheck();
+    }
+}
