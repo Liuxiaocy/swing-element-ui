@@ -353,7 +353,11 @@ public abstract class AstChart extends AstDisplayComponent {
      */
     protected abstract List<Integer> hitTestBrush(Rectangle selection);
 
-    /** 与 {@link #hitTestBrush} 索引同序的坐标明细（散点=点坐标等，数据语义由子类定）。 */
+    /**
+     * 与 {@link #hitTestBrush} 索引同序的坐标明细（散点=点坐标等，数据语义由子类定）。
+     * 实现不得返回 null（空命中/空入参恒返回空列表）；返回坐标语义由子类定义
+     * （散点=数据值、折线=带中心像素）。
+     */
     protected abstract List<double[]> brushPoints(List<Integer> indices);
 
     /**

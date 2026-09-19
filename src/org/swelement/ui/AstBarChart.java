@@ -499,8 +499,11 @@ public class AstBarChart extends AstChart {
             // ⑨（V5 T2）zoom 消费方契约：柱状图不支持——setZoomEnabled(true) 抛 IAE
             // （代表性不支持者）；关闭方向恒允许（能力门只拦开启）
             boolean zoomThrew = false;
-            try { bar.setZoomEnabled(true); } catch (IllegalArgumentException e) { zoomThrew = true; }
+            String zoomMsg = null;
+            try { bar.setZoomEnabled(true); } catch (IllegalArgumentException e) { zoomThrew = true; zoomMsg = e.getMessage(); }
             assert zoomThrew : "柱状图不支持 zoom，setZoomEnabled(true) 应抛 IAE";
+            assert zoomMsg != null && zoomMsg.contains("zoom not supported")
+                    : "IAE 消息应钉住 zoom not supported, got " + zoomMsg;
             assert !bar.isZoomEnabled() : "抛 IAE 后 zoom 应保持关闭";
             bar.setZoomEnabled(false); // 关闭不抛
             assert !bar.isZoomEnabled() : "setZoomEnabled(false) 应恒允许";

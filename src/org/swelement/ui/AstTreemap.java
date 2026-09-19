@@ -135,9 +135,14 @@ public class AstTreemap extends AstDisplayComponent {
         if (idx < 0) {
             hideTip();
         } else {
-            Squarify.Rect r = lastRects.get(idx);
-            showTip(e.getX(), e.getY(), pathTitle(r),
-                    LinearScale.formatTick(r.getNode().getValue(), TICK_STEP));
+            String title = pathTitle(lastRects.get(idx));
+            if (title == null) {
+                hideTip(); // 陈旧布局命中（下钻/换根后 repaint 前的 EDT 窗口）：按无 tooltip 处理
+            } else {
+                Squarify.Rect r = lastRects.get(idx);
+                showTip(e.getX(), e.getY(), title,
+                        LinearScale.formatTick(r.getNode().getValue(), TICK_STEP));
+            }
         }
         repaint();
     }
@@ -148,15 +153,22 @@ public class AstTreemap extends AstDisplayComponent {
         if (idx < 0) return;
         int[] p = lastRects.get(idx).getPath();
         if (p.length == 0) return; // 当前根本身为叶子：无子树可下钻
+        // 陈旧布局设防：path 沿新根不可下行（下钻/换根后 repaint 前的 EDT 窗口）不处理
+        if (p[0] >= current.getChildren().size()) return;
         if (current.getChildren().get(p[0]).isLeaf()) return; // 顶层子树为叶子：无下钻语义
         drillDown(p[0]);
     }
 
-    /** 路径名链：沿 path 从当前根逐层名称（当前根本身不含），如 "华东 / 上海"。 */
+    /**
+     * 路径名链：沿 path 从当前根逐层名称（当前根本身不含），如 "华东 / 上海"。
+     * 逐层设防（T7 同类陈旧布局窗口）：path 沿新根不可下行（越层/落在叶子上）返回 null，
+     * 不得在 Swing 监听器内抛 IndexOutOfBoundsException。
+     */
     private String pathTitle(Squarify.Rect r) {
         TreemapNode n = current;
         StringBuilder sb = new StringBuilder();
         for (int idx : r.getPath()) {
+            if (n.isLeaf() || idx < 0 || idx >= n.getChildren().size()) return null;
             n = n.getChildren().get(idx);
             if (sb.length() > 0) sb.append(" / ");
             sb.append(n.getName());
@@ -467,6 +479,40 @@ public class AstTreemap extends AstDisplayComponent {
             tm.drillUp();
             render(tm);
             assert tm.currentRectsForTest().size() == 6 : "setRoot 应清空下钻栈（drillUp no-op）";
+
+            // ⑧-b 陈旧布局 EDT 窗口复现（终审 Important）：下钻后**不渲染**（lastRects 仍为根布局），
+            // onMoved/onPressed 到旧布局位置——path 沿新根不可下行时逐层设防，不得抛
+            // IndexOutOfBoundsException（T7 同类窗口：状态变更与 repaint 之间）
+            render(tm);
+            List<Squarify.Rect> staleRoot = tm.currentRectsForTest();
+            int bjStale = indexOfNode(staleRoot, "北京");
+            int hnStale = indexOfNode(staleRoot, "海南");
+            Rectangle dBjStale = tm.drawnRect(staleRoot.get(bjStale));
+            Rectangle dHnStale = tm.drawnRect(staleRoot.get(hnStale));
+            tm.drillDown(0); // current = 华东（全叶）；不渲染 → lastRects 仍为根布局
+            boolean staleThrew = false;
+            try {
+                tm.onMovedForTest(dBjStale.x + dBjStale.width / 2, dBjStale.y + dBjStale.height / 2);
+            } catch (IndexOutOfBoundsException ex) {
+                staleThrew = true;
+            }
+            assert !staleThrew : "陈旧布局 onMoved（北京 path [1,0] 沿全叶新根不可下行）不得抛越界异常";
+            assert tm.hoverIndex == bjStale : "hover 状态安全登记（陈旧下标，随下次渲染自愈）";
+            assert tm.pathTitleForTest(staleRoot.get(bjStale)) == null : "越层路径 pathTitle 应返回 null";
+            tm.drillUp(); // 回根（不渲染，lastRects 仍为根布局）
+            tm.drillDown(1); // current = 华北（children 2）
+            staleThrew = false;
+            try {
+                tm.onPressedForTest(dHnStale.x + dHnStale.width / 2, dHnStale.y + dHnStale.height / 2);
+            } catch (IndexOutOfBoundsException ex) {
+                staleThrew = true;
+            }
+            assert !staleThrew : "陈旧布局 onPressed（海南 path[0]=2 越出 华北 2 子）不得抛越界异常";
+            assert tm.current == china.getChildren().get(1) : "越层 onPressed 不得下钻";
+            assert tm.pathTitleForTest(staleRoot.get(hnStale)) == null : "越层路径 pathTitle 应返回 null";
+            tm.drillUp();
+            render(tm);
+            assert tm.current == china && tm.currentRectsForTest().size() == 6 : "⑧-b 后应恢复根布局";
 
             // ⑨ 标签文字对比度：全部 8 个色板槽位上黑/白择优文字 ≥ 4.5（非文字图形豁免，spec §4.3）
             for (int i = 0; i < ChartPalette.SIZE; i++) {

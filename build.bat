@@ -389,7 +389,7 @@ echo --- AstWaterfallChart self-check（V4）---
 "%JRUN%" -ea -cp out org.swelement.ui.AstWaterfallChart
 if %ERRORLEVEL% NEQ 0 ( echo AstWaterfallChart self-check FAILED & exit /b 1 )
 
-echo --- AstChartDemo self-check（V4 扩展）---
+echo --- AstChartDemo self-check（图表组件自检）---
 "%JRUN%" -ea -cp out org.swelement.demo.AstChartDemo --selfcheck
 if %ERRORLEVEL% NEQ 0 ( echo AstChartDemo self-check FAILED & exit /b 1 )
 

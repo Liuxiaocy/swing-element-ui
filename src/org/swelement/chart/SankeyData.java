@@ -206,6 +206,18 @@ public final class SankeyData {
         try { c2.addLink("D", "B", 1); } catch (IllegalArgumentException e) { threw = e.getMessage().contains("cycle"); }
         assert threw : "D→B 闭合成环应拒";
 
+        // 汇合链（visited-continue 分支覆盖，T5 Minor 回归保护）：X→Y、X→Z、Y→W、Z→W
+        // 两路在 W 汇合——addLink("U","X") 触发 reaches("X","U") 时 W 被二次弹栈走
+        // visited-continue，须正确返回 false（汇合不误报成环）
+        SankeyData f = new SankeyData();
+        for (String n : new String[] {"U", "X", "Y", "Z", "W"}) f.addNode(n);
+        f.addLink("X", "Y", 1);
+        f.addLink("X", "Z", 1);
+        f.addLink("Y", "W", 1);
+        f.addLink("Z", "W", 1);
+        f.addLink("U", "X", 1);
+        assert f.linkCount() == 5 : "汇合链 + U→X 应合法入链, got " + f.linkCount();
+
         // 无环多级链合法（L0→L1→L2→L3 + 跳层 L0→L3）
         SankeyData m = new SankeyData();
         for (String n : new String[] {"L0", "L1", "L2", "L3"}) m.addNode(n);
