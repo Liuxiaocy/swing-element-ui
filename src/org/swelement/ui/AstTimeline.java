@@ -1,7 +1,8 @@
 package org.swelement.ui;
 
+import org.swelement.core.AnimatedPopup;
 import org.swelement.core.Easing;
-import org.swelement.core.ElementTheme;
+import org.swelement.framework.AstAbstractComponent;
 import org.swelement.framework.AstDisplayComponent;
 
 import javax.swing.*;
@@ -25,9 +26,19 @@ import java.util.List;
  *
  * 设计：
  *  - 垂直布局，左侧 20px 处一条灰色竖线（BORDER_BASE，2px 宽）。
- *  - 每个 item：左侧时间戳节点（圆形，类型色填充），右侧内容卡片（白底 BORDER_BASE 边框圆角）。
- *  - 节点直径 12px，类型色：PRIMARY/SUCCESS/WARNING/DANGER/INFO。
- *  - 时间戳文字 TEXT_SECONDARY 13px，标题 TEXT_MAIN 粗体 14px，描述 TEXT_REGULAR 13px。
+ *  - 每个 item：左侧时间戳节点（圆形，类型色填充），右侧内容（标题/描述/时间戳紧凑成组）。
+ *  - 节点直径 12px，与标题行垂直对齐；带图标时节点放大到 20px（类型色填充 + 16px 白色图标）。
+ *  - 类型色：PRIMARY/SUCCESS/WARNING/DANGER/INFO。
+ *  - 缺陷5a 间距 token 体系（邻近法则：组内 ≤ 组间 50%，见 Theme 间距层注释）：
+ *      组间（条目之间）= getSpaceLg()=24；组内：上下内边距 getSpaceSm()=8、
+ *      标题→描述 getSpaceSm()=8、描述→时间戳（无描述时 标题→时间戳）getSpaceXs()=4。
+ *      前后对照（前=硬编码）：条目间 16px；标题基线 top+22、时间戳沉底 top+ROW_H-12
+ *      （ROW_H=72 固定）——无描述条目 标题↔时间戳 视觉间隔≈38px，反比条目间 16px 还大
+ *      （组内 > 组间，邻近倒挂）；现按内容派生行高，条目内紧凑成组、条目间留白明显放大。
+ *  - 缺陷5b 描述过长：按宽度（CJK 友好）折行最多 2 行，末行超宽以省略号（…）截断。
+ *  - 缺陷5c 查看全部：被截断的条目 hover 300ms（同 {@link AstTooltip} 延迟）后，
+ *      在该行下方弹出轻量气泡（共享 AnimatedPopup，展示完整描述）；短描述不触发。
+ *  - 时间戳文字 TEXT_REGULAR 13px，标题 TEXT_MAIN 粗体，描述 TEXT_REGULAR 13px。
  *  - 卡片 hover 时背景过渡到 FILL_BASE（Animator 150ms easeInOut）。
  *  - 对比度：标题/描述/时间戳均白底，断言校验。
  */
@@ -124,10 +135,26 @@ public class AstTimeline extends AstDisplayComponent {
     private static final int CARD_X = 48;
     /** 卡片内边距 */
     private static final int CARD_PAD = 12;
-    /** 每项高度 */
-    private static final int ROW_H = 72;
-    /** 相邻项间距 */
-    private static final int GAP = 16;
+
+    // ===== 缺陷5a：留白 token（语义见类注释；邻近法则：组内 ≤ 组间的 50%） =====
+    /** 条目内上下内边距（组内）。 */
+    private int rowPadV() { return theme().getSpaceSm(); }
+    /** 标题与描述之间距（组内）。 */
+    private int gapTitleDesc() { return theme().getSpaceSm(); }
+    /** 描述（或无描述时的标题）与时间戳之间距（组内）。 */
+    private int gapToTimestamp() { return theme().getSpaceXs(); }
+    /** 条目与条目之间距（组间）。 */
+    private int gapItem() { return theme().getSpaceLg(); }
+
+    // ===== 布局缓存（宽度/主题变化后重算） =====
+    private String layoutKey;
+    private int[] itemTop;
+    private int[] itemH;
+    /** 每项描述折行结果（≤2 行；无描述为 null）。 */
+    private String[][] descLines;
+    /** 每项描述是否被截断（触发「查看全部」气泡）。 */
+    private boolean[] descClipped;
+    private int totalHeight;
 
     /**
      * 构造时间线组件。
@@ -145,11 +172,11 @@ public class AstTimeline extends AstDisplayComponent {
         }
         addMouseMotionListener(new java.awt.event.MouseMotionAdapter() {
             @Override public void mouseMoved(java.awt.event.MouseEvent e) {
+                ensureLayout(Math.max(getWidth(), 1));
                 int y = e.getY();
                 int hovered = -1;
                 for (int i = 0; i < AstTimeline.this.items.size(); i++) {
-                    int top = i * (ROW_H + GAP);
-                    if (y >= top && y < top + ROW_H) { hovered = i; break; }
+                    if (y >= itemTop[i] && y < itemTop[i] + itemH[i]) { hovered = i; break; }
                 }
                 for (int i = 0; i < AstTimeline.this.items.size(); i++) {
                     float target = (i == hovered) ? 1f : 0f;
@@ -157,6 +184,7 @@ public class AstTimeline extends AstDisplayComponent {
                         anim.goTo("hover_" + i, target);
                     }
                 }
+                updateDescPopup(hovered);
             }
         });
         addMouseListener(new java.awt.event.MouseAdapter() {
@@ -164,6 +192,7 @@ public class AstTimeline extends AstDisplayComponent {
                 for (int i = 0; i < items.size(); i++) {
                     anim.goTo("hover_" + i, 0f);
                 }
+                cancelDescPopup();
             }
         });
     }
@@ -184,14 +213,101 @@ public class AstTimeline extends AstDisplayComponent {
         }
     }
 
-    /** 获取首选尺寸：宽度 440px，高度由项数计算。 */
-    @Override public Dimension getPreferredSize() {
+    // ==================== 缺陷5：布局（间距 token + 描述两行截断） ====================
+
+    /**
+     * 计算布局（每项 top/height、描述折行与截断标记、总高）。
+     * 以宽度 + 主题名为缓存键；描述行宽取决于组件宽度。
+     *
+     * @param w 参与计算的组件宽度（getPreferredSize 传首选宽 440）
+     */
+    private void ensureLayout(int w) {
+        String key = w + "@" + theme().getName();
+        if (layoutKey != null && layoutKey.equals(key)) return;
+        int textW = Math.max(20, w - CARD_X - 4 - 2 * CARD_PAD);
+        FontMetrics tfm = getFontMetrics(theme().getFontBase().deriveFont(Font.BOLD));
+        FontMetrics sfm = getFontMetrics(theme().getFontSmall());
         int n = items.size();
-        int h = n * ROW_H + (n - 1) * GAP;
-        return new Dimension(440, h);
+        itemTop = new int[n]; itemH = new int[n];
+        descLines = new String[n][]; descClipped = new boolean[n];
+        int y = 0;
+        for (int i = 0; i < n; i++) {
+            Item it = items.get(i);
+            int contentH = tfm.getHeight();
+            if (it.description != null) {
+                WrapResult wr = wrapDesc(sfm, it.description, textW, 2); // 缺陷5b：最多 2 行
+                descLines[i] = wr.lines;
+                descClipped[i] = wr.clipped;
+                contentH += gapTitleDesc() + wr.lines.length * sfm.getHeight();
+            }
+            contentH += gapToTimestamp() + sfm.getHeight();
+            itemH[i] = rowPadV() * 2 + contentH;
+            itemTop[i] = y;
+            y += itemH[i] + gapItem();
+        }
+        totalHeight = y - gapItem();
+        layoutKey = key;
     }
-    /** 获取最小尺寸：宽度 320px，高度至少一行。 */
-    @Override public Dimension getMinimumSize() { return new Dimension(320, ROW_H); }
+
+    /** 描述折行结果：行数组 + 是否发生省略号截断。 */
+    private static final class WrapResult {
+        final String[] lines;
+        final boolean clipped;
+        WrapResult(String[] lines, boolean clipped) { this.lines = lines; this.clipped = clipped; }
+    }
+
+    /**
+     * 缺陷5b：按宽度折行（CJK 友好逐字折行，支持 \n 强制分行），最多 maxLines 行；
+     * 超出行数或末行超宽时以省略号（…）截断。
+     */
+    private static WrapResult wrapDesc(FontMetrics fm, String text, int maxW, int maxLines) {
+        java.util.List<String> raw = new ArrayList<String>();
+        StringBuilder cur = new StringBuilder();
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            if (ch == '\n') { raw.add(cur.toString()); cur.setLength(0); continue; }
+            String t = cur.toString() + ch;
+            if (fm.stringWidth(t) > maxW && cur.length() > 0) {
+                raw.add(cur.toString());
+                cur = new StringBuilder(String.valueOf(ch));
+            } else {
+                cur.append(ch);
+            }
+        }
+        if (cur.length() > 0) raw.add(cur.toString());
+        String[] out;
+        boolean clipped;
+        if (raw.size() <= maxLines) {
+            out = raw.toArray(new String[0]);
+            clipped = false;
+            if (out.length > 0) {
+                String last = out[out.length - 1];
+                if (fm.stringWidth(last) > maxW) {
+                    out[out.length - 1] = ellipsize(fm, last, maxW);
+                    clipped = true;
+                }
+            }
+        } else {
+            out = new String[maxLines];
+            for (int i = 0; i < maxLines - 1; i++) out[i] = raw.get(i);
+            StringBuilder sb = new StringBuilder(raw.get(maxLines - 1));
+            for (int i = maxLines; i < raw.size(); i++) sb.append(raw.get(i));
+            out[maxLines - 1] = ellipsize(fm, sb.toString(), maxW);
+            clipped = true;
+        }
+        return new WrapResult(out, clipped);
+    }
+
+    /** 获取首选尺寸：宽度 440px，高度按条目内容与间距 token 派生。 */
+    @Override public Dimension getPreferredSize() {
+        ensureLayout(440);
+        return new Dimension(440, totalHeight);
+    }
+    /** 获取最小尺寸：宽度 320px，高度至少一条目。 */
+    @Override public Dimension getMinimumSize() {
+        ensureLayout(440);
+        return new Dimension(320, itemH[0]);
+    }
     /** 禁用优化绘制以确保动画过渡正确。 */
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
@@ -210,38 +326,46 @@ public class AstTimeline extends AstDisplayComponent {
      */
     public boolean isCardEnabled() { return cardEnabled; }
 
-    /** 自绘时间线：竖线 + 类型色节点 + 内容卡片 + 标题/时间戳/描述文字。 */
+    /** 自绘时间线：竖线 + 类型色节点 + 内容卡片 + 标题/描述/时间戳文字。 */
     @Override protected void paintComponent(Graphics g) {
+        ensureLayout(Math.max(getWidth(), 1));
         Graphics2D g2 = createGraphics(g);
         int n = items.size();
-        int totalH = n * ROW_H + (n - 1) * GAP;
+        int totalH = totalHeight;
         // 竖线
         g2.setColor(theme().getBorderBase());
         g2.setStroke(new BasicStroke(LINE_W));
         g2.drawLine(LINE_X, 0, LINE_X, totalH);
+        FontMetrics tfm = g2.getFontMetrics(theme().getFontBase().deriveFont(Font.BOLD));
+        FontMetrics sfm = g2.getFontMetrics(theme().getFontSmall());
+        int textW = Math.max(20, getWidth() - CARD_X - 4 - 2 * CARD_PAD);
         // 每项
         for (int i = 0; i < n; i++) {
             Item it = items.get(i);
-            int top = i * (ROW_H + GAP);
+            int top = itemTop[i];
+            int h = itemH[i];
             float hover = anim.getProgress("hover_" + i);
-            // 节点
+            int titleH = tfm.getHeight();
+            int descLineCount = descLines[i] == null ? 0 : descLines[i].length;
+            // 节点：与标题行垂直对齐（top + rowPadV + titleH/2）
+            int nodeCY = top + rowPadV() + titleH / 2;
             Color tc = typeColor(it.type);
             if (it.icon != null) {
                 // 带图标：节点放大到 20px，类型色填充 + 内部 16px 白色图标。
                 // 白色图标属「白字彩底实心态」，沿用官方配色，不做 AA 断言。
                 float ir = ICON_NODE_D / 2f;
-                Ellipse2D inode = new Ellipse2D.Float(NODE_X - ir, top + ROW_H/2f - ir, ICON_NODE_D, ICON_NODE_D);
+                Ellipse2D inode = new Ellipse2D.Float(NODE_X - ir, nodeCY - ir, ICON_NODE_D, ICON_NODE_D);
                 g2.setColor(tc);
                 g2.fill(inode);
                 Graphics2D ig = (Graphics2D) g2.create();
-                ig.translate(Math.round(NODE_X - ICON_SIZE/2f), Math.round(top + ROW_H/2f - ICON_SIZE/2f));
+                ig.translate(Math.round(NODE_X - ICON_SIZE/2f), Math.round(nodeCY - ICON_SIZE/2f));
                 AstIcon.paintIcon(ig, it.icon, Color.WHITE, ICON_SIZE, 0f);
                 ig.dispose();
             } else {
                 // 素节点：类型色小圆点（实心语义色小点家族，同 AstBadge/AstTag 例外口径）。
-                // WCAG 1.4.11 豁免：节点为竖线上的位置标记，条目信息由相邻卡片文字
+                // WCAG 1.4.11 豁免：节点为竖线上的位置标记，条目信息由相邻文字
                 // （标题/时间戳/描述）承载；类型色为补充强调，非理解内容的必需图形。
-                Ellipse2D node = new Ellipse2D.Float(NODE_X - NODE_D/2f, top + ROW_H/2f - NODE_D/2f, NODE_D, NODE_D);
+                Ellipse2D node = new Ellipse2D.Float(NODE_X - NODE_D/2f, nodeCY - NODE_D/2f, NODE_D, NODE_D);
                 g2.setColor(tc);
                 g2.fill(node);
                 // 评审批 D：节点白色 α220 2px 描边移除（fillBlank 底上属多余装饰）
@@ -249,55 +373,174 @@ public class AstTimeline extends AstDisplayComponent {
             // 卡片（评审批 D：卡片包裹可选、默认关——EP 时间线为纯文字列；
             // 开启时保留 fillBlank→fillBase 悬停渐变与 1px 边框）
             Color bg = theme().getFillBlank();
-            // 卡片几何提到开关之外（标题/时间戳省略宽度也依赖 cardW；cardY 定位文字行）
             int cardY = top;
             int cardW = getWidth() - CARD_X - 4;
             if (cardEnabled) {
-                int cardH = ROW_H;
                 bg = lerp(theme().getFillBlank(), theme().getFillBase(), hover);
                 g2.setColor(bg);
-                g2.fillRoundRect(CARD_X, cardY, cardW, cardH, theme().getRadiusBase(), theme().getRadiusBase());
+                g2.fillRoundRect(CARD_X, cardY, cardW, h, theme().getRadiusBase(), theme().getRadiusBase());
                 g2.setColor(theme().getBorderBase());
                 g2.setStroke(new BasicStroke(1f));
-                g2.drawRoundRect(CARD_X, cardY, cardW, cardH, theme().getRadiusBase(), theme().getRadiusBase());
+                g2.drawRoundRect(CARD_X, cardY, cardW, h, theme().getRadiusBase(), theme().getRadiusBase());
             }
-            // 文字
+            // 文字基线（组内紧凑：标题 → 8 → 描述行×N → 4 → 时间戳）
+            int titleBaseline = top + rowPadV() + tfm.getAscent();
+            int tsBaseline = top + rowPadV() + titleH
+                    + (descLineCount > 0 ? gapTitleDesc() + descLineCount * sfm.getHeight() : 0)
+                    + gapToTimestamp() + sfm.getAscent();
+            // 标题
             g2.setFont(theme().getFontBase().deriveFont(Font.BOLD));
-            FontMetrics fm = g2.getFontMetrics();
             g2.setColor(theme().getTextPrimary());
             assertContrast(theme().getTextPrimary(), bg, "AstTimeline title");
-            g2.drawString(ellipsize(g2, fm, it.title, cardW - 2 * CARD_PAD), CARD_X + CARD_PAD, cardY + 22);
-            // 时间戳
-            g2.setFont(theme().getFontSmall());
-            fm = g2.getFontMetrics();
-            g2.setColor(theme().getTextRegular());
-            assertContrast(theme().getTextRegular(), bg, "AstTimeline timestamp");
-            g2.drawString(ellipsize(g2, fm, it.timestamp, cardW - 2 * CARD_PAD), CARD_X + CARD_PAD, cardY + ROW_H - 12);
-            // 描述（如有）
-            if (it.description != null) {
+            g2.drawString(ellipsize(g2, tfm, it.title, textW), CARD_X + CARD_PAD, titleBaseline);
+            // 描述（如有，最多 2 行，末行省略号截断）
+            if (descLines[i] != null) {
                 g2.setFont(theme().getFontSmall());
-                fm = g2.getFontMetrics();
                 g2.setColor(theme().getTextRegular());
-                String desc = ellipsize(g2, fm, it.description, cardW - 2 * CARD_PAD);
-                int descX = CARD_X + CARD_PAD;
-                int descY = cardY + 22 + fm.getHeight() + 2;
-                if (descY < cardY + ROW_H - 18) {
-                    g2.drawString(desc, descX, descY);
+                int dy = top + rowPadV() + titleH + gapTitleDesc() + sfm.getAscent();
+                for (String ln : descLines[i]) {
+                    g2.drawString(ln, CARD_X + CARD_PAD, dy);
+                    dy += sfm.getHeight();
                 }
             }
+            // 时间戳
+            g2.setFont(theme().getFontSmall());
+            g2.setColor(theme().getTextRegular());
+            assertContrast(theme().getTextRegular(), bg, "AstTimeline timestamp");
+            g2.drawString(ellipsize(g2, sfm, it.timestamp, textW), CARD_X + CARD_PAD, tsBaseline);
         }
         g2.dispose();
     }
 
     /** 字符串超长时截断并省略号（...）替换。 */
-    private static String ellipsize(Graphics2D g2, FontMetrics fm, String s, int maxW) {
+    private static String ellipsize(FontMetrics fm, String s, int maxW) {
         if (fm.stringWidth(s) <= maxW) return s;
         String ell = "\u2026";
         while (s.length() > 0 && fm.stringWidth(s) + fm.stringWidth(ell) > maxW) s = s.substring(0, s.length()-1);
         return s + ell;
     }
+    /** paint 内便捷重载。 */
+    private static String ellipsize(Graphics2D g2, FontMetrics fm, String s, int maxW) { return ellipsize(fm, s, maxW); }
 
-    /** 自检：验证空值校验、preferredSize、离屏绘制、对比度断言、带图标节点、结构像素校验。 */
+    // ==================== 缺陷5c：查看全部气泡（长描述 hover） ====================
+
+    /** 气泡最大宽度（px）。 */
+    private static final int BUBBLE_MAX_W = 320;
+    /** 气泡内边距：左右 12px / 上下 8px。 */
+    private static final int BUBBLE_PAD_X = 12, BUBBLE_PAD_Y = 8;
+    /** 共享弹层（与 AstTooltip 同模式：全局单例，避免每次 hover 创建 HeavyWeight Window）。 */
+    private static final AnimatedPopup descPopup = new AnimatedPopup();
+    /** 气泡自绘面板：fillBlank 底 + borderBase 圆角边框 + fontSmall 全文。 */
+    private static final AstAbstractComponent descBalloon = new AstAbstractComponent() {
+        @Override protected void selfCheck() { }
+        @Override public boolean isOptimizedDrawingEnabled() { return false; }
+        @Override protected void paintComponent(Graphics g) {
+            Graphics2D g2 = createGraphics(g);
+            int w = getWidth(), h = getHeight();
+            Color bg = theme().getFillBlank();
+            Color fg = theme().getTextPrimary();
+            assertContrast(fg, bg, "AstTimeline desc bubble text");
+            int r = theme().getRadiusBase() * 2; // S-6：浮层档 arc=直径语义
+            g2.setColor(bg);
+            g2.fillRoundRect(0, 0, w, h, r, r);
+            g2.setColor(theme().getBorderBase());
+            g2.setStroke(new BasicStroke(1f));
+            g2.drawRoundRect(0, 0, w - 1, h - 1, r, r);
+            g2.setColor(fg);
+            g2.setFont(theme().getFontSmall());
+            FontMetrics fm = g2.getFontMetrics();
+            int y = BUBBLE_PAD_Y + fm.getAscent();
+            for (String ln : bubbleLines()) {
+                g2.drawString(ln, BUBBLE_PAD_X, y);
+                y += fm.getHeight();
+            }
+            g2.dispose();
+        }
+        @Override public Dimension getPreferredSize() {
+            FontMetrics fm = getFontMetrics(theme().getFontSmall());
+            java.util.List<String> lines = wrapBubble(fm, descBubbleText, BUBBLE_MAX_W - 2 * BUBBLE_PAD_X);
+            int w = 2 * BUBBLE_PAD_X;
+            for (String ln : lines) w = Math.max(w, 2 * BUBBLE_PAD_X + fm.stringWidth(ln));
+            int h = 2 * BUBBLE_PAD_Y + lines.size() * fm.getHeight();
+            return new Dimension(Math.min(BUBBLE_MAX_W, w), h);
+        }
+        @Override public Dimension getMinimumSize() { return getPreferredSize(); }
+    };
+    /** 当前气泡文本（完整描述）。 */
+    private static String descBubbleText = "";
+
+    static {
+        descPopup.getContent().setLayout(new BorderLayout());
+        descPopup.getContent().add(descBalloon, BorderLayout.CENTER);
+        AnimatedPopup.registerGlobal(descPopup, AnimatedPopup.PopupLayer.TOOL);
+    }
+
+    /** 气泡文本按宽折行（无行数上限——「查看全部」展示完整文案）。 */
+    private static java.util.List<String> wrapBubble(FontMetrics fm, String text, int maxW) {
+        WrapResult wr = wrapDesc(fm, text, maxW, Integer.MAX_VALUE);
+        java.util.List<String> out = new ArrayList<String>();
+        for (String s : wr.lines) out.add(s);
+        return out;
+    }
+    /** paint/getPreferredSize 共用的折行结果。 */
+    private static java.util.List<String> bubbleLines() {
+        FontMetrics fm = descBalloon.getFontMetrics(descBalloon.theme().getFontSmall());
+        return wrapBubble(fm, descBubbleText, BUBBLE_MAX_W - 2 * BUBBLE_PAD_X);
+    }
+
+    /** 当前气泡正在展示的条目行（-1 = 无）。 */
+    private int shownRow = -1;
+
+    /**
+     * 悬浮行变化：被截断条目 → 300ms（同 AstTooltip 延迟）后弹出「查看全部」气泡；
+     * 其他行/移出 → 取消定时并收起气泡。同一行已显示时不重置定时（避免微小抖动反复闪烁）。
+     */
+    private void updateDescPopup(final int row) {
+        if (row >= 0 && descClipped[row] && shownRow == row && descPopup.getParent() != null) return;
+        cancelDescPopup();
+        if (row < 0 || !descClipped[row]) return; // 短描述（未截断）不触发
+        Timer tm = new Timer(AstTooltip.SHOW_DELAY_MS, null);
+        tm.setRepeats(false);
+        tm.addActionListener(new java.awt.event.ActionListener() { public void actionPerformed(java.awt.event.ActionEvent e) {
+            showDescPopup(row);
+        }});
+        descTimer = tm;
+        tm.start();
+    }
+
+    /** 待触发的气泡定时器（同一时刻至多一个）。 */
+    private Timer descTimer;
+
+    /** 取消待触发的气泡定时器并收起已显示的气泡。 */
+    private void cancelDescPopup() {
+        if (descTimer != null) { descTimer.stop(); descTimer = null; }
+        if (descPopup.getParent() != null) descPopup.setVisible(false);
+        shownRow = -1;
+    }
+
+    /**
+     * 显示「查看全部」气泡：优先在该行下方 4px（getSpaceXs），纵向放不下则放行顶上方。
+     * 两种位置都不覆盖悬浮行本身——否则气泡会截走鼠标导致 hover 抖动循环。
+     *
+     * @param row 悬浮条目索引
+     */
+    private void showDescPopup(int row) {
+        if (!isShowing()) return;
+        Item it = items.get(row);
+        descBubbleText = it.description;
+        descBalloon.setSize(descBalloon.getPreferredSize());
+        int bubbleTotal = descBalloon.getHeight() + 2 * AnimatedPopup.shadowPad();
+        int bx = CARD_X;
+        int by = itemTop[row] + itemH[row] + theme().getSpaceXs();
+        if (by + bubbleTotal > getHeight()) {
+            by = itemTop[row] - bubbleTotal - theme().getSpaceXs();
+        }
+        descPopup.show(this, bx, by);
+        shownRow = row;
+    }
+
+    /** 自检：验证空值校验、preferredSize、离屏绘制、对比度断言、带图标节点、结构像素校验、
+     *  间距 token 几何、长描述两行截断、查看全部气泡。 */
     @Override
     protected void selfCheck() {
         boolean threw = false;
@@ -320,8 +563,26 @@ public class AstTimeline extends AstDisplayComponent {
         items.add(new Item("2026-08-10", "P1 完成", "全部组件完成并自检通过", Type.SUCCESS));
         items.add(new Item("2026-08-21", "P2 进行中", Type.WARNING));
         AstTimeline tl = new AstTimeline(items);
-        assert tl.getPreferredSize().height == 3 * 72 + 2 * 16 : "preferredHeight";
         assert tl.getPreferredSize().width == 440;
+
+        // ===== 缺陷5a：间距 token 几何断言 =====
+        // 组间：条目间 = getSpaceLg()；组内：上下内边距/标题→描述 = getSpaceSm()，
+        // 描述（或无描述时标题）→时间戳 = getSpaceXs()；行高按内容派生。
+        // 邻近法则：组内(4/8) ≤ 组间(24) 的 50%（12）。
+        assert theme().getSpaceXs() <= theme().getSpaceLg() / 2 && theme().getSpaceSm() <= theme().getSpaceLg() / 2
+                : "邻近法则：组内间距不得超过组间的 50%";
+        FontMetrics tfm = tl.getFontMetrics(theme().getFontBase().deriveFont(Font.BOLD));
+        FontMetrics sfm = tl.getFontMetrics(theme().getFontSmall());
+        int rowNoDesc = theme().getSpaceSm() * 2 + tfm.getHeight()
+                + theme().getSpaceXs() + sfm.getHeight();
+        int rowDesc = theme().getSpaceSm() * 2 + tfm.getHeight() + theme().getSpaceSm()
+                + sfm.getHeight() + theme().getSpaceXs() + sfm.getHeight(); // 描述 1 行
+        int expectedH = 2 * rowNoDesc + rowDesc + 2 * theme().getSpaceLg();
+        assert tl.getPreferredSize().height == expectedH
+                : "高度应为 token 派生值, got " + tl.getPreferredSize().height + " expect " + expectedH;
+        // 标题行与时间戳行的组内间距必须小于条目间距的一半（视觉成组）
+        assert tl.gapToTimestamp() < tl.gapItem() / 2 && tl.gapTitleDesc() < tl.gapItem() / 2
+                : "组内间距应 < 组间 50%";
 
         // 离屏绘制校验对比度断言
         tl.setSize(440, tl.getPreferredSize().height);
@@ -329,14 +590,18 @@ public class AstTimeline extends AstDisplayComponent {
                 440, tl.getPreferredSize().height, java.awt.image.BufferedImage.TYPE_INT_ARGB);
         Graphics2D gg = img.createGraphics();
         try { tl.paint(gg); } finally { gg.dispose(); }
-        // 节点区域像素应有颜色（PRIMARY 蓝色）
-        int nodePx = img.getRGB(20, 36);
+        // 节点区域像素应有颜色（PRIMARY 蓝色）：节点与标题行对齐
+        int nodeCY0 = theme().getSpaceSm() + tfm.getHeight() / 2;
+        int nodePx = img.getRGB(20, nodeCY0);
         int a = (nodePx >>> 24) & 0xFF;
         assert a > 120 : "节点绘制不透明 alpha=" + a;
-        // 卡片区像素应不透明
-        int cardPx = img.getRGB(60, 10);
-        int ca = (cardPx >>> 24) & 0xFF;
-        assert ca > 120 : "卡片绘制不透明 alpha=" + ca;
+        // 标题墨迹存在（替代旧单像素采样：区域级断言更稳且更强）
+        int titleInk = 0;
+        for (int x = 60; x < 110; x++)
+            for (int y = Math.max(0, nodeCY0 - 10); y <= nodeCY0 + 10; y++) {
+                if (((img.getRGB(x, y) >>> 24) & 0xFF) > 120) titleInk++;
+            }
+        assert titleInk > 20 : "标题墨迹应存在, titleInk=" + titleInk;
 
         // ===== P3.4：带图标 =====
         Item iconItem = new Item("2026-09-01", "里程碑", "带图标节点", Type.PRIMARY, AstIcon.Type.STAR);
@@ -365,11 +630,12 @@ public class AstTimeline extends AstDisplayComponent {
         // 第 0 项（带图标）此处应被 PRIMARY 填充；第 1 项（无图标）此处不应被类型色填充。
         int primRgb = theme().getPrimary().getRGB() & 0xFFFFFF;
         int infoRgb = theme().getInfo().getRGB() & 0xFFFFFF;
-        int px0 = mimg.getRGB(NODE_X + 8, ROW_H / 2);
+        int px0 = mimg.getRGB(NODE_X + 8, nodeCY0);
         assert ((px0 >>> 24) & 0xFF) > 120 : "icon node opaque, alpha=" + ((px0 >>> 24) & 0xFF);
         assert (px0 & 0xFFFFFF) == primRgb
                 : "icon node enlarged to 20px (PRIMARY painted at r=8), got " + Integer.toHexString(px0 & 0xFFFFFF);
-        int px1 = mimg.getRGB(NODE_X + 8, (ROW_H + GAP) + ROW_H / 2);
+        int top1 = mtl.itemH[0] + theme().getSpaceLg();
+        int px1 = mimg.getRGB(NODE_X + 8, top1 + nodeCY0);
         boolean painted1 = ((px1 >>> 24) & 0xFF) > 120 && (px1 & 0xFFFFFF) == infoRgb;
         assert !painted1 : "plain node must stay 12px (nothing painted at r=8)";
 
@@ -391,7 +657,9 @@ public class AstTimeline extends AstDisplayComponent {
                     Graphics2D dgg = dimg.createGraphics();
                     try { dtl.paint(dgg); } finally { dgg.dispose(); }
                     // 首行卡片内部右侧无文字区（标题/时间戳起于 x=60，右侧留白）
-                    int px = dimg.getRGB(400, 40);
+                    int dNodeCY = theme().getSpaceSm()
+                            + dtl.getFontMetrics(theme().getFontBase().deriveFont(Font.BOLD)).getHeight() / 2;
+                    int px = dimg.getRGB(400, dNodeCY);
                     int dSample = Math.abs(((px >> 16) & 0xFF) - dfb.getRed())
                             + Math.abs(((px >> 8) & 0xFF) - dfb.getGreen())
                             + Math.abs((px & 0xFF) - dfb.getBlue());
@@ -416,6 +684,114 @@ public class AstTimeline extends AstDisplayComponent {
             tt.setCardEnabled(true);
             assert tt.isCardEnabled() : "setCardEnabled(true) 应生效";
         }
+
+        // ===== 缺陷5b：长描述 → 最多 2 行 + 末行省略号；短描述不截断 =====
+        List<Item> longItems = new ArrayList<Item>();
+        longItems.add(new Item("2026-09-01", "长描述事件",
+                "这是一段非常长的事件描述文字，用于验证自动折行与省略号截断：内容应当被限制在最多两行以内，"
+                        + "超出的部分以省略号结尾，并且悬浮该条目时会弹出查看全部的气泡卡片。",
+                Type.WARNING));
+        longItems.add(new Item("2026-09-02", "短描述事件", "短描述", Type.INFO));
+        AstTimeline ltl = new AstTimeline(longItems);
+        ltl.setSize(440, ltl.getPreferredSize().height);
+        ltl.ensureLayout(440);
+        assert ltl.descLines[0].length == 2
+                : "长描述应折行为 2 行, got " + ltl.descLines[0].length;
+        assert ltl.descLines[0][1].endsWith("\u2026") : "末行应以省略号结尾, got: " + ltl.descLines[0][1];
+        assert ltl.descClipped[0] : "长描述应标记为已截断（触发查看全部）";
+        assert !ltl.descClipped[1] && "短描述".equals(ltl.descLines[1][0])
+                : "短描述不应截断";
+        // 渲染级：两条描述行带均有文字墨迹
+        java.awt.image.BufferedImage limg = new java.awt.image.BufferedImage(
+                440, ltl.getPreferredSize().height, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D lg = limg.createGraphics();
+        try { ltl.paint(lg); } finally { lg.dispose(); }
+        FontMetrics lsfm = ltl.getFontMetrics(theme().getFontSmall());
+        int lTitleH = ltl.getFontMetrics(theme().getFontBase().deriveFont(Font.BOLD)).getHeight();
+        for (int line = 0; line < 2; line++) {
+            int bandY = theme().getSpaceSm() + lTitleH + theme().getSpaceSm()
+                    + line * lsfm.getHeight() + lsfm.getAscent();
+            int ink = 0;
+            for (int x = 60; x < 200; x++)
+                for (int y = bandY - lsfm.getAscent(); y <= bandY + lsfm.getDescent(); y++) {
+                    if (((limg.getRGB(x, y) >>> 24) & 0xFF) > 120) ink++;
+                }
+            assert ink > 10 : "描述第 " + (line + 1) + " 行应有墨迹, ink=" + ink;
+        }
+
+        // ===== 缺陷5c：hover 截断条目 → 300ms 后气泡含完整描述；短描述不触发 =====
+        final Throwable[] errPop = {null};
+        final JFrame[] popFrame = {null};
+        final AstTimeline[] btlRef = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    popFrame[0] = new JFrame("Timeline bubble SC");
+                    popFrame[0].getContentPane().setLayout(null);
+                    popFrame[0].setSize(560, 480);
+                    btlRef[0] = new AstTimeline(longItems);
+                    btlRef[0].setBounds(40, 40, 440, btlRef[0].getPreferredSize().height);
+                    popFrame[0].getContentPane().add(btlRef[0]);
+                    popFrame[0].setVisible(true);
+                    // hover 第 0 行（长描述、已截断）：行内标题区
+                    btlRef[0].dispatchEvent(new java.awt.event.MouseEvent(btlRef[0],
+                            java.awt.event.MouseEvent.MOUSE_MOVED, System.currentTimeMillis(), 0,
+                            100, theme().getSpaceSm() + 6, 0, false));
+                } catch (Throwable t) { errPop[0] = t; }
+            }});
+            Thread.sleep(AstTooltip.SHOW_DELAY_MS + 250); // 覆盖 300ms 延迟 + 弹层开启
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    assert descPopup.getParent() != null : "悬浮已截断条目后气泡应已挂载显示";
+                    assert descBubbleText.contains("查看全部的气泡卡片")
+                            : "气泡应承载完整描述全文（未被截断）";
+                    // 气泡面板离屏渲染：全文墨迹存在
+                    descBalloon.setSize(descBalloon.getPreferredSize());
+                    java.awt.image.BufferedImage bimg = new java.awt.image.BufferedImage(
+                            Math.max(1, descBalloon.getWidth()), Math.max(1, descBalloon.getHeight()),
+                            java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D bg2 = bimg.createGraphics();
+                    try { descBalloon.paint(bg2); } finally { bg2.dispose(); }
+                    int bubbleInk = 0;
+                    for (int x = 0; x < bimg.getWidth(); x++)
+                        for (int y = 0; y < bimg.getHeight(); y++) {
+                            if (((bimg.getRGB(x, y) >>> 24) & 0xFF) > 120) bubbleInk++;
+                        }
+                    assert bubbleInk > 50 : "气泡面板应渲染全文墨迹, bubbleInk=" + bubbleInk;
+                    // hover 短描述行（第 1 行）：不触发气泡，先前气泡应已收起
+                    btlRef[0].dispatchEvent(new java.awt.event.MouseEvent(btlRef[0],
+                            java.awt.event.MouseEvent.MOUSE_MOVED, System.currentTimeMillis(), 0,
+                            100, btlRef[0].itemH[0] + theme().getSpaceLg() + theme().getSpaceSm() + 4, 0, false));
+                } catch (Throwable t) { errPop[0] = t; }
+            }});
+            Thread.sleep(600); // 延迟窗口 + 动画余量
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    assert descPopup.getParent() == null
+                            : "悬浮短描述条目不应弹出气泡（且先前气泡应已收起）";
+                    // 复位 hover 第 0 行验证收起路径（再进截断行 → 定时启动 → 延迟窗口内移出 → 不弹出）
+                    btlRef[0].dispatchEvent(new java.awt.event.MouseEvent(btlRef[0],
+                            java.awt.event.MouseEvent.MOUSE_MOVED, System.currentTimeMillis(), 0,
+                            100, theme().getSpaceSm() + 6, 0, false));
+                    btlRef[0].dispatchEvent(new java.awt.event.MouseEvent(btlRef[0],
+                            java.awt.event.MouseEvent.MOUSE_EXITED, System.currentTimeMillis() + 5, 0,
+                            -1, -1, 0, false));
+                } catch (Throwable t) { errPop[0] = t; }
+            }});
+            Thread.sleep(600);
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    assert descPopup.getParent() == null : "延迟窗口内移出不得弹出气泡";
+                } catch (Throwable t) { errPop[0] = t; } finally {
+                    // 收尾：强制收起共享弹层（停掉动画 Timer），否则自检 JVM 无法退出（AstTooltip 同款教训）
+                    descPopup.setVisible(false);
+                    assert descPopup.getParent() == null : "共享气泡弹层自检后必须脱离层级";
+                    if (popFrame[0] != null) popFrame[0].dispose();
+                }
+            }});
+        } catch (Throwable t) { errPop[0] = t; }
+        if (errPop[0] != null) throw new RuntimeException(errPop[0]);
+
         System.out.println("AstTimeline self-check OK");
     }
     /**
