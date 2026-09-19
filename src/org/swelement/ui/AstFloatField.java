@@ -497,6 +497,22 @@ public class AstFloatField extends AstAbstractComponent {
         BufferedImage ci = snap(f);
         int[] topC = rgb(ci, f.getWidth() / 2, 0);
         assert !(topC[0] > topC[1] + 40 && topC[0] > topC[2] + 40) : "清除错误后描边不应为红";
+        // 往返（setError 清除路径回归）：再设错误 → 红描边/底部红字恢复；setError(null) 同样清除
+        f.setError("必填项");
+        assert "必填项".equals(f.getError()) : "setError 应恢复错误文字";
+        BufferedImage eiR = snap(f);
+        int[] topR = rgb(eiR, f.getWidth() / 2, 0);
+        assert topR[0] > topR[1] + 40 && topR[0] > topR[2] + 40 : "再设错误后描边应恢复红（往返）";
+        boolean redTextR = false;
+        for (int x = PAD_X; x < PAD_X + 60 && !redTextR; x++) {
+            for (int y = HEIGHT + 2; y < HEIGHT + ERROR_ROW; y++) {
+                int[] px = rgb(eiR, x, y);
+                if (px[0] > px[1] + 40 && px[0] > px[2] + 40) { redTextR = true; break; }
+            }
+        }
+        assert redTextR : "再设错误后底部红字应恢复（往返）";
+        f.setError(null);
+        assert f.getError() == null && f.getPreferredSize().height == HEIGHT : "setError(null) 应清除错误态";
 
         // ---- 组③：聚焦上浮（动画后位置断言）----
         // 合成 FocusEvent 不进入 AWT 分发管线（AWT 会过滤非真实焦点迁移），

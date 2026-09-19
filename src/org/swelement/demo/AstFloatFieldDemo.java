@@ -15,14 +15,28 @@ import java.awt.image.BufferedImage;
  *  - 三例对比：正常态 / 错误态（红描边 + 底部红字）/ 带前导图标。
  *  - 空且未聚焦时 label 垂直居中占位；获得焦点或已有内容时 label 上浮到顶部并缩小字号
  *    （150ms 动画）；点击组件任意区域聚焦输入框。
- *  - 「错误演示」按钮切换第一个输入框的错误态。
+ *  - 「错误态切换」按钮切换邮箱示例字段的错误态（setError ↔ clearError，首选高度随之
+ *    44 ↔ 60）。
  *
  * 自检：{@code java -ea -cp out org.swelement.demo.AstFloatFieldDemo --selfcheck}
  * 会断言文本 / 占位 / 图标 API 往返、错误态高度与像素（红描边 + 红字）、
+ * 错误态往返（setError 显示 → setError(null) 消失 → 再 setError 再显示）、
+ * demo 切换逻辑（toggleErrorState）往返、
  * setText 后 label 浮起态（离屏像素：顶部 label 行出现、回落消失）、
  * clearError 复原，最后离屏绘制（默认主题 + element-mac 分支）并打印 OK。
  */
 public class AstFloatFieldDemo {
+
+    /** 邮箱示例字段的演示文本。 */
+    private static final String DEMO_EMAIL_TEXT = "not-an-email";
+    /** 邮箱示例字段的错误文案。 */
+    private static final String DEMO_ERROR_TEXT = "邮箱格式不正确";
+    /** 示例字段宽度。 */
+    private static final int DEMO_W = 260;
+    /** 无错误态高度（组件首选高）。 */
+    private static final int DEMO_H = 44;
+    /** 错误态高度（组件首选高 + 错误行 16）。 */
+    private static final int DEMO_H_ERROR = 60;
 
     public static void main(String[] args) {
         if (args.length > 0 && "--selfcheck".equals(args[0])) { selfCheck(); return; }
@@ -36,29 +50,27 @@ public class AstFloatFieldDemo {
 
         // 例 1：正常态
         final AstFloatField normal = new AstFloatField("用户名");
-        normal.setPreferredSize(new Dimension(260, 44));
+        normal.setPreferredSize(new Dimension(DEMO_W, DEMO_H));
 
-        // 例 2：错误态（初始即展示）
+        // 例 2：错误态（初始即展示；「切换错误态」按钮切换本字段的错误态）
         final AstFloatField error = new AstFloatField("邮箱");
-        error.setText("not-an-email");
-        error.setError("邮箱格式不正确");
-        error.setPreferredSize(new Dimension(260, 60));
+        error.setText(DEMO_EMAIL_TEXT);
+        error.setError(DEMO_ERROR_TEXT);
+        error.setPreferredSize(new Dimension(DEMO_W, DEMO_H_ERROR));
 
         // 例 3：带前导图标
         AstFloatField withIcon = new AstFloatField("搜索");
         withIcon.setLeadingIcon(AstIcon.Type.SEARCH);
-        withIcon.setPreferredSize(new Dimension(260, 44));
+        withIcon.setPreferredSize(new Dimension(DEMO_W, DEMO_H));
 
-        // 错误态切换演示
+        // 错误态切换演示：切换邮箱示例字段的错误态
+        // （缺陷修复：此前按钮接在「用户名」字段上，邮箱字段的错误红字成了常显摆设，
+        //   按钮点了没有可见反馈；同时被切换字段的首选高度须随错误态 44↔60，
+        //   否则错误行被固定首选高裁掉——红字"设了看不见"。）
         final JButton toggle = new JButton("切换错误态");
         toggle.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
-                if (normal.getError() == null) {
-                    normal.setText("");
-                    normal.setError("用户名不能为空");
-                } else {
-                    normal.clearError();
-                }
+                toggleErrorState(error);
             }
         });
 
@@ -95,6 +107,26 @@ public class AstFloatFieldDemo {
         f.setSize(720, 360);
         f.setLocationRelativeTo(null);
         f.setVisible(true);
+    }
+
+    /**
+     * 切换示例字段的错误态：无错误 → 设错误文案（首选高度 44→60，错误行可见）；
+     * 有错误 → clearError（高度 60→44）。供「切换错误态」按钮与自检共用同一逻辑。
+     *
+     * @param field 目标示例字段
+     */
+    static void toggleErrorState(final AstFloatField field) {
+        if (field.getError() == null) {
+            field.setText(DEMO_EMAIL_TEXT);
+            field.setError(DEMO_ERROR_TEXT);
+            field.setPreferredSize(new Dimension(DEMO_W, DEMO_H_ERROR));
+        } else {
+            field.clearError();
+            field.setPreferredSize(new Dimension(DEMO_W, DEMO_H));
+        }
+        // setPreferredSize 不触发上层重排，须显式 revalidate 让错误行高度生效/回缩
+        field.revalidate();
+        field.repaint();
     }
 
     /** 主题切换按钮条（light / dark / mac / mac-dark）。 */
@@ -167,6 +199,38 @@ public class AstFloatFieldDemo {
         assert hasRedPixelInRow(ei, 44) : "错误态底部应有红字像素";
         f.clearError();
         assert f.getError() == null && f.getPreferredSize().height == 44 : "clearError 应复原高度与错误文字";
+
+        // ---- ②b 错误态往返（缺陷修复回归）：setError 显示 → setError(null) 消失 → 再 setError 再显示 ----
+        f.setSize(240, 60); // 固定 60 高画布：错误行区域存在，红字"消失"断言才非空转
+        f.setError("bad");
+        BufferedImage rt1 = snap(f);
+        assert hasRedPixelInRow(rt1, 44) : "setError 后底部红字应显示";
+        int[] rb1 = rgb(rt1, f.getWidth() / 2, 0);
+        assert rb1[0] > rb1[1] + 40 && rb1[0] > rb1[2] + 40 : "setError 后描边应为红";
+        f.setError(null); // 与 clearError 等价的清除路径
+        assert f.getError() == null && f.getPreferredSize().height == 44 : "setError(null) 应清除错误态";
+        BufferedImage rt2 = snap(f);
+        assert !hasRedPixelInRow(rt2, 44) : "setError(null) 后底部红字应消失";
+        int[] rb2 = rgb(rt2, f.getWidth() / 2, 0);
+        assert !(rb2[0] > rb2[1] + 40 && rb2[0] > rb2[2] + 40) : "setError(null) 后描边不应为红";
+        f.setError("bad2");
+        BufferedImage rt3 = snap(f);
+        assert hasRedPixelInRow(rt3, 44) : "再次 setError 后底部红字应再次显示";
+        f.clearError();
+        f.setSize(240, 44);
+
+        // ---- ②c demo 切换逻辑往返（缺陷修复回归：切换按钮必须真正切换示例字段错误态）----
+        AstFloatField demo = new AstFloatField("邮箱");
+        demo.setText(DEMO_EMAIL_TEXT);
+        demo.setError(DEMO_ERROR_TEXT);
+        demo.setPreferredSize(new Dimension(DEMO_W, DEMO_H_ERROR));
+        assert DEMO_ERROR_TEXT.equals(demo.getError()) : "前提：初始错误态";
+        toggleErrorState(demo);
+        assert demo.getError() == null && demo.getPreferredSize().height == DEMO_H
+                : "第一次切换应清错并回缩 44, got " + demo.getError() + "/" + demo.getPreferredSize().height;
+        toggleErrorState(demo);
+        assert DEMO_ERROR_TEXT.equals(demo.getError()) && demo.getPreferredSize().height == DEMO_H_ERROR
+                : "第二次切换应恢复错误与 60";
 
         // ---- ③ setText 后 label 浮起（禁用全局动画 → goTo 直落终值，像素断言无需等时钟）----
         f.setSize(240, 44);
