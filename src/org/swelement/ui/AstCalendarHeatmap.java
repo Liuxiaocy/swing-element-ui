@@ -237,15 +237,27 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
                     for (int x = origin.x; x < img.getWidth(); x++)
                         if (hasInk(img, x, y)) legendInk++;
                 assert legendInk > 20 : "Less/More 图例应有像素, got " + legendInk;
-                // hover 描边：命中首格 → 外扩 1px 描边像素出现
+                // hover 描边：命中首格 → 外扩 1px 描边像素出现。
+                // 注：1px BasicStroke + drawRect 在 AA + STROKE_PURE 下为亚像素覆盖，
+                // 描边像素 alpha 最高约 191（角）/127（边），永不达 hasInk 的 200 门限——
+                // 改用描边环带最大 alpha ≥ 100 判定（描边缺失时环带为背景 0，断言仍有效）。
                 java.awt.event.MouseEvent mv = new java.awt.event.MouseEvent(cal,
                         java.awt.event.MouseEvent.MOUSE_MOVED, System.currentTimeMillis(), 0,
                         origin.x + 5, origin.y + 5, 0, false);
                 cal.dispatchEvent(mv);
                 BufferedImage himg = render(cal);
-                int borderX = origin.x - 1, borderY = origin.y - 1;
-                assert hasInk(himg, Math.max(0, borderX), Math.max(0, borderY))
-                        : "hover 描边应在命中格左上外沿出现";
+                int ringL = origin.x - 1, ringR = origin.x + CELL + 1;
+                int ringT = origin.y - 1, ringB = origin.y + CELL + 1;
+                int maxAlpha = 0;
+                for (int x = ringL; x <= ringR; x++) {
+                    maxAlpha = Math.max(maxAlpha, alphaAt(himg, x, ringT));
+                    maxAlpha = Math.max(maxAlpha, alphaAt(himg, x, ringB));
+                }
+                for (int y = ringT; y <= ringB; y++) {
+                    maxAlpha = Math.max(maxAlpha, alphaAt(himg, ringL, y));
+                    maxAlpha = Math.max(maxAlpha, alphaAt(himg, ringR, y));
+                }
+                assert maxAlpha >= 100 : "hover 描边应在命中格外沿出现（环带最大 alpha）, got " + maxAlpha;
                 cal.dispatchEvent(new java.awt.event.MouseEvent(cal,
                         java.awt.event.MouseEvent.MOUSE_EXITED, System.currentTimeMillis(), 0, -1, -1, 0, false));
             }
@@ -277,6 +289,12 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
     private boolean hasInk(BufferedImage img, int x, int y) {
         if (x < 0 || y < 0 || x >= img.getWidth() || y >= img.getHeight()) return false;
         return ((img.getRGB(x, y) >>> 24) & 0xFF) >= 200;
+    }
+
+    /** 像素 alpha（越界返回 0）——AA 亚像素覆盖（描边/抗锯齿边缘）检测用。 */
+    private int alphaAt(BufferedImage img, int x, int y) {
+        if (x < 0 || y < 0 || x >= img.getWidth() || y >= img.getHeight()) return 0;
+        return (img.getRGB(x, y) >>> 24) & 0xFF;
     }
 
     private boolean allTransparentIn(BufferedImage img, Point p, int size) {
