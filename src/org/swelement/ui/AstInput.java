@@ -302,6 +302,19 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         return d;
     }
 
+    /**
+     * 最小尺寸：宽度可压缩，高度不低于首选高度（档位 40/32/28、mac 28 不压缩）。
+     * <p>输入家族高度是固定档位（自绘边框与文字按档位垂直居中），父容器高度不足或
+     * 新增组件时布局管理器按最小尺寸挤压 —— 默认最小高由内部布局推导（实测 35，
+     * 与 32 档不一致且仍可被压得更小），会把组件压出档位。这里钉住高度 = 首选高度。</p>
+     *
+     * @return 最小尺寸（宽度随内部布局可压缩，高度恒为首选高度）
+     */
+    @Override
+    public Dimension getMinimumSize() {
+        return new Dimension(super.getMinimumSize().width, getPreferredSize().height);
+    }
+
     /** 前缀图标（AstIcon 常量）。静态装饰，不可点。
      * @param iconType AstIcon 类型常量
      */
@@ -797,6 +810,10 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         AstInput sm = new AstInput("小");
         sm.setSize(AstInput.SIZE_SMALL);
         assert sm.getPreferredSize().height == 28 : "SMALL height 28, got " + sm.getPreferredSize().height;
+        // 最小高度不压缩（缺陷修复回归）：min.height == pref.height（父容器挤压路径失效）
+        assert df.getMinimumSize().height == 32 : "DEFAULT min height 32, got " + df.getMinimumSize().height;
+        assert lg.getMinimumSize().height == 40 : "LARGE min height 40, got " + lg.getMinimumSize().height;
+        assert sm.getMinimumSize().height == 28 : "SMALL min height 28, got " + sm.getMinimumSize().height;
         boolean threw = false;
         try { sm.setSize(9); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "invalid tier must throw";
@@ -966,6 +983,8 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
             md.setSize(SIZE_SMALL);
             assert md.getPreferredSize().height == MAC_HEIGHT
                     : "mac SMALL height 28, got " + md.getPreferredSize().height;
+            assert md.getMinimumSize().height == MAC_HEIGHT
+                    : "mac min height 28 (不随档位/主题压缩), got " + md.getMinimumSize().height;
             assert md.borderRadius() == MAC_RADIUS
                     : "mac 输入圆角应为 6, got " + md.borderRadius();
 

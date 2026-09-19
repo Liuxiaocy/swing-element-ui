@@ -218,6 +218,22 @@ public class AstFloatField extends AstAbstractComponent {
         return new Dimension(w, HEIGHT + (error != null ? ERROR_ROW : 0));
     }
 
+    /**
+     * 最小尺寸：宽度可压缩，高度不低于首选高度（44，错误态 60，均不压缩）。
+     * <p>本组件无布局管理器，默认最小尺寸为当前尺寸（0×0），父容器高度不足或新增组件时
+     * 会被整体压扁（label 行/输入行/错误行全部错位）。这里钉住高度 = 首选高度，
+     * 错误行出现/消失时最小高度随之增减。</p>
+     * <p><b>实现约束</b>：高度必须直接按常量计算、不能调 {@link #getPreferredSize()} ——
+     * 无 peer 且无布局管理器时 {@code java.awt.Component.preferredSize()} 会回退调用
+     * <b>虚方法</b> {@code getMinimumSize()}，与任意一侧走 super 的覆盖方法互调成环
+     * （StackOverflowError 实测）。{@code super.getMinimumSize()} 一侧经
+     * {@code Component.minimumSize → size()} 终止，安全。</p>
+     */
+    @Override
+    public Dimension getMinimumSize() {
+        return new Dimension(super.getMinimumSize().width, HEIGHT + (error != null ? ERROR_ROW : 0));
+    }
+
     // ==================== 布局与浮动状态 ====================
 
     @Override
@@ -464,7 +480,12 @@ public class AstFloatField extends AstAbstractComponent {
         f.setError("必填项");
         assert f.getPreferredSize().height == HEIGHT + ERROR_ROW
                 : "错误态首选高 60, got " + f.getPreferredSize().height;
+        // 最小高度不压缩（缺陷修复回归）：min.height == pref.height（错误行出现/消失同步增减）
+        assert f.getMinimumSize().height == HEIGHT + ERROR_ROW
+                : "错误态最小高 60, got " + f.getMinimumSize().height;
         f.clearError();
+        assert f.getMinimumSize().height == HEIGHT
+                : "无错误最小高 44, got " + f.getMinimumSize().height;
         sleep(300); // 组①的 setText 已驱动浮动动画，待其落定再断言位置
 
         // ---- 组②：空 + 未聚焦 label 居中 ----

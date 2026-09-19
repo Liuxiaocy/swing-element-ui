@@ -122,6 +122,17 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
     }
 
     /**
+     * 最小尺寸：宽度可压缩，高度不低于首选高度（行数驱动，3 行 ≥ 60px，不压缩）。
+     * <p>默认最小高由内部 JScrollPane/JTextArea 布局推导（实测 22，远低于 3 行首选 73），
+     * 父容器高度不足时多行输入区被压成单行残条。这里钉住高度 = 首选高度：
+     * 行数变化时首选/最小同步变化，挤压路径不再生效。</p>
+     */
+    @Override
+    public Dimension getMinimumSize() {
+        return new Dimension(super.getMinimumSize().width, getPreferredSize().height);
+    }
+
+    /**
      * invalid 描边 ink：danger 派生到对 fillBase ≥3.0:1（同 AstInput 配方，
      * 评审批 D：补 FormInvalidMarker，表单校验错误态红描边）。
      */
@@ -205,6 +216,13 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
                 : "rows drive height: " + tall.getPreferredSize().height + " vs " + ta.getPreferredSize().height;
         assert ta.getPreferredSize().height >= 60
                 : "3-row taller than 60px, got " + ta.getPreferredSize().height;
+        // 最小高度不压缩（缺陷修复回归）：min.height == pref.height（行数驱动，两侧同步）
+        assert ta.getMinimumSize().height == ta.getPreferredSize().height
+                : "AstTextArea 最小高应等于首选高(不压缩), got " + ta.getMinimumSize()
+                  + " vs " + ta.getPreferredSize();
+        assert tall.getMinimumSize().height == tall.getPreferredSize().height
+                : "8 行 AstTextArea 最小高应等于首选高, got " + tall.getMinimumSize()
+                  + " vs " + tall.getPreferredSize();
         ta.setEnabled(false);
         assert !ta.isEnabled() : "panel disabled";
         assert !ta.area.isEnabled() : "area disabled";

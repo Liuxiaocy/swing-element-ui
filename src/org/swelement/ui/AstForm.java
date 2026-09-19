@@ -627,6 +627,13 @@ public class AstForm extends AstContainerComponent {
             AstInput laterInput = new AstInput(""); // set 后新增字段自动套用当前档位
             form.addField("后加", laterInput);
             assert laterInput.getPreferredSize().height == 40 : "later field inherits tier, h=" + laterInput.getPreferredSize().height;
+            // 最小高度不压缩（缺陷修复回归）：新增字段不得挤压既有字段——
+            // 输入组件最小高钉在首选高，布局管理器（FormLayout 挤压路径）压不动
+            assert tierInput.getPreferredSize().height == 40
+                    : "加字段后既有字段首选高度不变, h=" + tierInput.getPreferredSize().height;
+            assert tierInput.getMinimumSize().height == tierInput.getPreferredSize().height
+                    : "字段最小高应等于首选高(不压缩), got " + tierInput.getMinimumSize()
+                      + " vs " + tierInput.getPreferredSize();
             form.setSize(SIZE_SMALL);
             assert tierInput.getPreferredSize().height == 28 : "small input h=" + tierInput.getPreferredSize().height; // S-5 档位统一：小档 30→28
             boolean tierThrew = false;

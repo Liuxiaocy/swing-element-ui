@@ -324,6 +324,19 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         return d;
     }
 
+    /**
+     * 最小尺寸：宽度可压缩，高度不低于首选高度（档位 40/32/28、mac 28 不压缩）。
+     * <p>默认最小尺寸由内部布局推导（实测高度 0），父容器高度不足或新增组件时
+     * 下拉框会被整体压扁（触发框/标签区/清空钮全部错位）。这里钉住高度 = 首选高度；
+     * 弹层「宿主 resize 即关」语义不依赖最小高度，多选标签溢出仍由 “+N” 折叠消化。</p>
+     *
+     * @return 最小尺寸（宽度可压缩，高度恒为首选高度）
+     */
+    @Override
+    public Dimension getMinimumSize() {
+        return new Dimension(super.getMinimumSize().width, getPreferredSize().height);
+    }
+
     /** 宽度变化时重算可见标签数与 “+N”（变窄要折叠，变宽要把折叠的放回来）。 */
     @Override
     public void doLayout() {
@@ -1227,10 +1240,13 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         assert !hasCloseButton(sz) : "Select uses hand-drawn ×, not an AstCloseButton";
         sz.setSize(AstSelect.SIZE_SMALL);
         assert sz.getPreferredSize().height == 28 : "Select SMALL height 28, got " + sz.getPreferredSize().height;
+        assert sz.getMinimumSize().height == 28 : "Select SMALL min height 28, got " + sz.getMinimumSize().height;
         sz.setSize(AstSelect.SIZE_LARGE);
         assert sz.getPreferredSize().height == 40 : "Select LARGE height 40, got " + sz.getPreferredSize().height;
+        assert sz.getMinimumSize().height == 40 : "Select LARGE min height 40, got " + sz.getMinimumSize().height;
         sz.setSize(AstSelect.SIZE_DEFAULT);
         assert sz.getPreferredSize().height == 32 : "Select DEFAULT height 32, got " + sz.getPreferredSize().height;
+        assert sz.getMinimumSize().height == 32 : "Select DEFAULT min height 32, got " + sz.getMinimumSize().height;
         boolean t2 = false;
         try { sz.setSize(9); } catch (IllegalArgumentException e) { t2 = true; }
         assert t2 : "Select invalid tier throws";

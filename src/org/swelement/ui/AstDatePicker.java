@@ -503,7 +503,14 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
     }
 
     @Override public Dimension getPreferredSize() { return invoker.getPreferredSize(); }
-    @Override public Dimension getMinimumSize() { return invoker.getMinimumSize(); }
+    /**
+     * 最小尺寸：宽度可压缩（沿用触发框最小宽），高度不低于首选高度（档位不压缩）。
+     * <p>默认实现委托触发框（AstButton 无布局管理器时最小尺寸为 0×0），父容器高度不足
+     * 时日期触发框会被整体压扁。与输入家族同语义：宽度可压缩、高度恒为首选高度。</p>
+     */
+    @Override public Dimension getMinimumSize() {
+        return new Dimension(invoker.getMinimumSize().width, getPreferredSize().height);
+    }
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
     // --- Calendar Panel ---
@@ -963,6 +970,12 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         dpSz.setSize(AstDatePicker.SIZE_SMALL);
         int hS = dpSz.getPreferredSize().height;
         assert hL > hDef && hDef > hS : "DatePicker tier height monotonic LARGE>DEFAULT>SMALL, got " + hL + "/" + hDef + "/" + hS;
+        // 最小高度不压缩（缺陷修复回归）：min.height == pref.height（触发框 0×0 最小尺寸不再下传）
+        assert dpSz.getMinimumSize().height == hS : "DatePicker SMALL min height, got " + dpSz.getMinimumSize().height;
+        dpSz.setSize(AstDatePicker.SIZE_DEFAULT);
+        assert dpSz.getMinimumSize().height == hDef : "DatePicker DEFAULT min height, got " + dpSz.getMinimumSize().height;
+        dpSz.setSize(AstDatePicker.SIZE_LARGE);
+        assert dpSz.getMinimumSize().height == hL : "DatePicker LARGE min height, got " + dpSz.getMinimumSize().height;
         threw = false;
         try { dpSz.setSize(9); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "DatePicker invalid tier throws";
@@ -1385,6 +1398,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 try {
                     assert clipPopup[0].getParent() == null : "场景A：关闭后弹层应从分层窗格移除";
+                    if (holderClip[0] != null) { holderClip[0].dispose(); holderClip[0] = null; } // 场景A 窗口释放（残留可显示窗口会挂住 JVM）
                     // 场景B：260×200（弹层放不下）→ 独立无框窗口承载，完整可见
                     JFrame jf = new JFrame("DatePicker tiny-window SC"); holderClip[0] = jf;
                     jf.setSize(260, 200); jf.setVisible(true);

@@ -733,6 +733,11 @@ public class AstTimePicker extends AstInteractiveComponent {
         }
         if (err[0] != null) throw new RuntimeException(err[0]);
 
+        // 最小高度不压缩（缺陷修复回归）：min.height == pref.height（FIELD_H）
+        AstTimePicker tpMin = new AstTimePicker();
+        assert tpMin.getMinimumSize().height == tpMin.getPreferredSize().height
+                : "TimePicker 最小高应等于首选高(不压缩), got " + tpMin.getMinimumSize()
+                  + " vs " + tpMin.getPreferredSize();
         // 离屏绘制触发框校验对比度
         AstTimePicker tpv = new AstTimePicker();
         tpv.setTime(8, 8, 8);
