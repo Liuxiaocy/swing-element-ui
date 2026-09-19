@@ -23,7 +23,9 @@ import java.util.List;
  * 数据变更驱动基类 tween 通道。hover 类目命中 → 五行 tooltip（开/高/低/收 + 涨跌幅）。
  * <p>特化路线（AstScatterChart 同款）：数据走 {@link #setCandleData}（Candle 不可变
  * 值对象，所有变更经 {@code CandleData.add()} 自动通知），基类 ChartData data 字段
- * 闲置不用；布局/四动画通道/hover/tooltip 框架复用 {@link AstChart}。构造默认
+ * 闲置不用；布局/四动画通道/hover/tooltip 框架复用 {@link AstChart}。dataZoom 消费
+ * （V4 T8/T9）：paint/locate/类目标签三处按缩放窗口子集过滤（AstLineChart 同纪律），
+ * 值域/刻度保持全量。构造默认
  * 隐藏图例（单序列涨跌色无图例语义）。
  */
 public class AstCandlestickChart extends AstChart {
@@ -132,20 +134,26 @@ public class AstCandlestickChart extends AstChart {
     protected void paintPlot(Graphics2D g2, Rectangle plot, float enterP, float tweenP) {
         CandleData d = getCandleData();
         if (d == null || d.size() == 0) return;
+        // 缩放窗口（V4 T8）：类目遍历取窗口子集 [from,to)，bandCenter 仍用绝对索引；
+        // 值域/类目刻度保持全量（缩略条需数据全貌，y 轴不随窗口跳动）——AstLineChart 同纪律
+        int from = zoomStartIndex(d.size());
+        int to = zoomEndIndex(d.size());
         double[] dm = domainForTest();
         LinearScale vs = new LinearScale(dm[0], dm[1]);
         CategoryScale cs = new CategoryScale(d.size());
         paintYAxis(g2, plot, vs, LinearScale.niceTicks(dm[0], dm[1], 5));
-        paintXLabels(g2, plot, cs, d.getCategories());
+        paintXLabels(g2, plot, cs, d.getCategories().subList(from, to), from);
         float enter = Math.max(0f, Math.min(1f, enterP));
         int candleW = (int) Math.min(MAX_CANDLE_W, cs.bandExtent() * plot.width * CANDLE_BAND_RATIO);
         // 错峰偏移按类目数归一（评审 T4 修复）：少量烛保持 0.05 步进原观感；大量烛偏移
         // 压缩为 0.4/n，保证 enter=1 时末项 phase = 1.4 − (n−1)×0.4/n ≥ 1.0——
         // 固定 0.05 步进下 i≥28 恒 0，第 29 根起永久不绘制（K 线类目无界，静默丢数据）
         float stagger = Math.min(0.05f, 0.4f / Math.max(1, d.size()));
-        for (int i = 0; i < d.size(); i++) {
+        for (int i = from; i < to; i++) {
             Candle c = d.get(i);
-            // 逐烛错峰渐入（漏斗先例）：相位 clamp(enter×1.4 − i×stagger)
+            // 逐烛错峰渐入（漏斗先例）：相位 clamp(enter×1.4 − i×stagger)。
+            // 绝对索引推进 + 全量归一 stagger：窗口子集相位单调不增，enter=1 时
+            // 末窗烛 phase ≥ 1.0 恒可见（⑥d 长序列结论对任意窗口仍成立）
             float phase = Math.max(0f, Math.min(1f, enter * 1.4f - i * stagger));
             if (phase <= 0f) continue;
             Color color = candleColor(c);
@@ -171,11 +179,14 @@ public class AstCandlestickChart extends AstChart {
         if (d == null || d.size() == 0) return null;
         Rectangle plot = lastPlotRect();
         if (plot == null || !plot.contains(px, py)) return null;
-        // 类目命中：最近带中心（AstBarChart 同模式）
+        // 类目命中：最近带中心（AstBarChart 同模式）；缩放窗口（V4 T8）：遍历限窗口
+        // 子集 [from,to)——与 paintPlot 同一窗口口径（T8 一致性纪律），窗外位置吸附窗口内最近类目
         CategoryScale cs = new CategoryScale(d.size());
+        int from = zoomStartIndex(d.size());
+        int to = zoomEndIndex(d.size());
         int cat = -1;
         double best = Double.MAX_VALUE;
-        for (int i = 0; i < d.size(); i++) {
+        for (int i = from; i < to; i++) {
             double center = plot.x + cs.bandCenter(i) * plot.width;
             double dist = Math.abs(px - center);
             if (dist < best) { best = dist; cat = i; }
@@ -310,6 +321,54 @@ public class AstCandlestickChart extends AstChart {
             assert colorNear(img60, cxLast, yBodyLast,
                     last.isBull() ? theme().getDanger() : theme().getSuccess())
                     : "⑥d 长序列末烛应可见（错峰相位按类目数归一）";
+
+            // ⑥e（V4 T9 修复）缩放窗口：paint/locate/类目标签三处一致的窗口过滤（T8 纪律）。
+            // 12 烛开 zoom [0.25,0.75] → 窗口 [3,9) 恰 6 烛：逐烛实体探针计数，窗口外列
+            // 无烛色墨水；locate 窗外位置吸附窗口内；zoom 关闭回归全量。
+            CandleData dz = sampleMany(12);
+            AstCandlestickChart kz = new AstCandlestickChart(dz);
+            kz.setZoomEnabled(true);
+            kz.getZoom().setRange(0.25, 0.75);
+            kz.setSize(480, 320);
+            BufferedImage imgz = render(kz);
+            assert kz.zoomStartIndex(12) == 3 && kz.zoomEndIndex(12) == 9
+                    : "⑥e 窗口 [0.25,0.75]×12 → [3,9), got ["
+                      + kz.zoomStartIndex(12) + "," + kz.zoomEndIndex(12) + ")";
+            CategoryScale csz = new CategoryScale(12);
+            double[] dmz = kz.domainForTest(); // 全量域（不随窗口收缩，y 探针两态通用）
+            LinearScale vsz = new LinearScale(dmz[0], dmz[1]);
+            Rectangle plotz = kz.lastPlotRect();
+            int drawn = 0;
+            for (int i = 0; i < 12; i++) {
+                Candle ci = dz.get(i);
+                int cxi = (int) Math.round(plotz.x + csz.bandCenter(i) * plotz.width);
+                boolean bodyInk = colorNear(imgz, cxi, plotY(vsz, plotz,
+                        (ci.getOpen() + ci.getClose()) / 2d), kz.candleColor(ci));
+                if (bodyInk) drawn++;
+                if (i >= 3 && i < 9) assert bodyInk : "⑥e 窗口内烛 " + i + " 应绘制";
+                else assert !bodyInk : "⑥e 窗口外烛 " + i + " 不应绘制";
+            }
+            assert drawn == 6 : "⑥e 绘制烛数应=窗口内数量 6, got " + drawn;
+            // locate 一致（与 paintPlot 同窗口口径）：窗外带中心命中吸附窗口内、窗内命中绝对索引
+            HoverInfo hitOut = kz.locateHover(
+                    (int) Math.round(plotz.x + csz.bandCenter(1) * plotz.width),
+                    plotz.y + plotz.height / 2);
+            assert hitOut != null && hitOut.category >= 3 && hitOut.category < 9
+                    : "⑥e 窗外位置命中应吸附窗口内, got "
+                      + (hitOut == null ? "null" : String.valueOf(hitOut.category));
+            HoverInfo hitIn = kz.locateHover(
+                    (int) Math.round(plotz.x + csz.bandCenter(5) * plotz.width),
+                    plotz.y + plotz.height / 2);
+            assert hitIn != null && hitIn.category == 5 : "⑥e 窗口内应命中绝对类目 5, got "
+                    + (hitIn == null ? "null" : String.valueOf(hitIn.category));
+            // zoom 关闭回归：窗外烛恢复（滑块带撤除 → plot 回升，探针按关闭后布局重取）
+            kz.setZoomEnabled(false);
+            Rectangle plotOff = kz.lastPlotRect();
+            Candle cout = dz.get(1);
+            assert colorNear(render(kz),
+                    (int) Math.round(plotOff.x + csz.bandCenter(1) * plotOff.width),
+                    plotY(vsz, plotOff, (cout.getOpen() + cout.getClose()) / 2d),
+                    kz.candleColor(cout)) : "⑥e 关闭 zoom 应恢复窗外烛";
 
             // ⑦ 涨跌 token 可解析（文字对比度四主题矩阵由 super.selfCheck() ⑦ 覆盖）
             assert theme().getDanger() != null && theme().getSuccess() != null : "⑦ 涨跌 token 应可解析";
