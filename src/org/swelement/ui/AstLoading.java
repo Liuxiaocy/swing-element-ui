@@ -77,6 +77,16 @@ public class AstLoading extends AstAbstractComponent {
     private static final int MASK_ALPHA_DARK = 0xE0;
     /** 默认指示器外径（px）。评审批 D：68→48（与 AstProgressOverlay 统一，原同族两档）。 */
     public static final int DEFAULT_SPINNER_SIZE = 48;
+    /** 加载卡基础宽度（px）。 */
+    private static final int CARD_W = 220;
+    /** 加载卡基础高度（px）。 */
+    private static final int CARD_H = 160;
+    /** 文案单行最大宽度（px）：超过即按卡宽逐字换行（换行优先于截断，信息不丢）。 */
+    private static final int TEXT_MAX_W = 200;
+    /** 文案最大行数：超限末行省略号截断，完整文案转 tooltip。 */
+    private static final int MAX_TEXT_LINES = 5;
+    /** 多行文案行距附加值（px）：行高 = 字体高度 + 此值。 */
+    private static final int TEXT_LINE_GAP = 4;
 
     /** 自定义遮罩底色（含 alpha）。null 表示使用模式默认色。 */
     private Color bgColor;                       // null = 用模式默认色
@@ -295,6 +305,7 @@ public class AstLoading extends AstAbstractComponent {
     public void showLoading(String loadingText) {
         if (loadingText == null) loadingText = "";
         this.text = loadingText;
+        updateTextTooltip();
         this.visible = true;
         cancelDelay();
         if (showDelay > 0) {
@@ -364,6 +375,7 @@ public class AstLoading extends AstAbstractComponent {
     public void hideLoading() {
         cancelDelay();
         this.visible = false;
+        setToolTipText(null); // tooltip 只在 loading 期间携带完整文案
         if (mode == Mode.WRAP && target != null && !target.isVisible()) {
             // 恢复 target：遮罩尚在（将淡出），先画回来再渐隐，无闪空帧。
             // BorderLayout 对不可见组件不布局，恢复后需重排。
@@ -451,12 +463,18 @@ public class AstLoading extends AstAbstractComponent {
         // Background mask
         paintMask(g2, W, H);
 
-        // 居中卡片：220×160（spinner + 文字，Element UI 观感；注释原「360×360」失真已修正——评审批 D 文档失真项）
-        int cardW = 220, cardH = 160;
+        // 居中卡片：220×160（spinner + 文字，Element UI 观感）；
+        // 长文案按卡宽换行、卡高随行数增长（上限 MAX_TEXT_LINES 行，超限省略号 + tooltip），
+        // 旧实现文字单行 drawString 会超出加载卡/窗口边界（用户反馈缺陷）。
+        FontMetrics fm = null;
+        String[] lines = null;
+        int cardW = CARD_W, cardH = CARD_H;
         if (!text.isEmpty()) {
-            FontMetrics fm = g2.getFontMetrics(theme().getFontBase());
-            int tw = Math.min(200, fm.stringWidth(text) + 24);
-            cardW = Math.max(220, tw + 40);
+            fm = g2.getFontMetrics(theme().getFontBase());
+            lines = textLines(fm);
+            Dimension cs = cardSize(fm, lines);
+            cardW = cs.width;
+            cardH = cs.height;
         }
         int cardX = (W - cardW) / 2;
         int cardY = (H - cardH) / 2;
@@ -508,21 +526,112 @@ public class AstLoading extends AstAbstractComponent {
             g2.drawLine(x1, y1, x2, y2);
         }
 
-        // Text below spinner
+        // Text below spinner：逐行居中绘制（长文案已按卡宽换行，行数封顶见 textLines）
         if (!text.isEmpty()) {
             int aText = Math.round(0xFF * 0.85f * overlay);
             Color textRegular = theme().getTextRegular();
             Color tc = new Color(textRegular.getRed(), textRegular.getGreen(), textRegular.getBlue(), Math.min(255, Math.max(0, aText)));
             g2.setColor(tc);
-            Font f = theme().getFontBase();
-            g2.setFont(f);
-            FontMetrics fm = g2.getFontMetrics();
+            g2.setFont(theme().getFontBase());
+            int lineStep = fm.getHeight() + TEXT_LINE_GAP;
             int tb = cyBase + r + 22 + fm.getAscent();
-            int tw = fm.stringWidth(text);
-            int tx = cx - tw / 2;
-            g2.drawString(text, tx, tb);
+            for (String ln : lines) {
+                int tx = cx - fm.stringWidth(ln) / 2;
+                g2.drawString(ln, tx, tb);
+                tb += lineStep;
+            }
         }
         g2.dispose();
+    }
+
+    // ==================== 文案换行与卡片度量（绘制与自检共用同一公式，避免两套算法漂移）====================
+
+    /**
+     * 当前文案按 {@link #TEXT_MAX_W} 宽折行、{@link #MAX_TEXT_LINES} 行封顶后的行数组。
+     * 超限时末行以省略号截断（完整文案经 tooltip 保留，见 {@link #updateTextTooltip()}）。
+     */
+    private String[] textLines(FontMetrics fm) {
+        return wrapLines(fm, text, TEXT_MAX_W, MAX_TEXT_LINES);
+    }
+
+    /**
+     * 加载卡尺寸：无文案 220×160；单行短文案保持旧公式（宽度随文字微涨、封顶 240）；
+     * 换行文案宽度封顶 240，高度随行数增长（基础 160 + 每增一行一个行距）。
+     */
+    private Dimension cardSize(FontMetrics fm, String[] lines) {
+        int w = CARD_W, h = CARD_H;
+        if (lines.length == 1) {
+            int tw = Math.min(TEXT_MAX_W, fm.stringWidth(text) + 24);
+            w = Math.max(CARD_W, tw + 40);
+        } else {
+            w = TEXT_MAX_W + 40;
+            h = CARD_H + (lines.length - 1) * (fm.getHeight() + TEXT_LINE_GAP);
+        }
+        return new Dimension(w, h);
+    }
+
+    /**
+     * 文案超行省略时把完整文案挂到 tooltip（信息不丢的兜底通道）；未超行或无文案时清除。
+     * 在 {@link #showLoading(String)} 设置文案时调用（EDT），绘制路径不做组件状态变更。
+     */
+    private void updateTextTooltip() {
+        if (text.isEmpty()) { setToolTipText(null); return; }
+        FontMetrics fm = getFontMetrics(theme().getFontBase());
+        boolean over = wrapAll(fm, text, TEXT_MAX_W).size() > MAX_TEXT_LINES;
+        setToolTipText(over ? text : null);
+    }
+
+    /**
+     * 按宽度自动折行（CJK 逐字友好，同 AstAlert.wrapLines 配方），不封顶。
+     * 支持换行符 {@code \n} 强制分行。
+     */
+    private static java.util.List<String> wrapAll(FontMetrics fm, String text, int maxW) {
+        java.util.List<String> raw = new java.util.ArrayList<String>();
+        if (text == null || text.isEmpty()) return raw;
+        StringBuilder cur = new StringBuilder();
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            if (ch == '\n') { raw.add(cur.toString()); cur.setLength(0); continue; }
+            if (fm.stringWidth(cur.toString() + ch) > maxW && cur.length() > 0) {
+                raw.add(cur.toString());
+                cur = new StringBuilder(String.valueOf(ch));
+            } else {
+                cur.append(ch);
+            }
+        }
+        if (cur.length() > 0) raw.add(cur.toString());
+        return raw;
+    }
+
+    /**
+     * 按宽度自动折行，返回最多 {@code maxLines} 行；超出时末行合并余下内容并以省略号截断。
+     *
+     * @param fm       字体度量
+     * @param text     待折行文本
+     * @param maxW     最大行宽（px）
+     * @param maxLines 最大行数
+     * @return 行数组（长度 ≤ maxLines）
+     */
+    private static String[] wrapLines(FontMetrics fm, String text, int maxW, int maxLines) {
+        java.util.List<String> raw = wrapAll(fm, text, maxW);
+        if (raw.isEmpty()) return new String[]{""};
+        if (raw.size() <= maxLines) return raw.toArray(new String[0]);
+        String[] out = new String[maxLines];
+        for (int i = 0; i < maxLines - 1; i++) out[i] = raw.get(i);
+        StringBuilder sb = new StringBuilder(raw.get(maxLines - 1));
+        for (int i = maxLines; i < raw.size(); i++) sb.append(raw.get(i));
+        out[maxLines - 1] = truncate(fm, sb.toString(), maxW);
+        return out;
+    }
+
+    /** 截断字符串：超出宽度时以省略号（…）结尾。 */
+    private static String truncate(FontMetrics fm, String s, int maxW) {
+        if (s == null) return "";
+        if (fm.stringWidth(s) <= maxW) return s;
+        String ell = "\u2026";
+        int ellW = fm.stringWidth(ell);
+        while (s.length() > 0 && fm.stringWidth(s) + ellW > maxW) s = s.substring(0, s.length() - 1);
+        return s + ell;
     }
 
     /**
@@ -718,6 +827,87 @@ public class AstLoading extends AstAbstractComponent {
                 assert pxBig > pxSmall * 1.5f
                     : "spinner 48 must paint more arc pixels than 34, got " + pxBig + " vs " + pxSmall;
                 wrap.setSpinnerSize(DEFAULT_SPINNER_SIZE);
+            }});
+        } catch (Throwable t) { throw new RuntimeException(t); }
+
+        // --- 用户反馈缺陷修复回归：长文案按卡宽换行、行数封顶省略、墨迹不超卡边界 ---
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                // 50+ 字长文案：换行（>1 行）、每行不超 TEXT_MAX_W、卡高随行数增长
+                String longText = "这是一段用于验证加载遮罩长文案换行行为的超长提示文字，"
+                        + "共五十字以上，旧实现单行绘制会超出加载卡与窗口边界，现在必须按卡宽逐字换行。";
+                assert longText.length() >= 50 : "前提：长文案 50+ 字";
+                AstLoading fsL = new AstLoading(Mode.FULLSCREEN, null);
+                fsL.showLoading(longText);
+                FontMetrics fmL = fsL.getFontMetrics(theme().getFontBase());
+                String[] ls = fsL.textLines(fmL);
+                java.util.List<String> rawL = wrapAll(fmL, longText, TEXT_MAX_W);
+                assert ls.length == Math.min(rawL.size(), MAX_TEXT_LINES)
+                        : "行数应 = 未封顶折行数与上限的较小值, got " + ls.length;
+                assert ls.length > 1 : "50+ 字长文案应折成多行, got " + ls.length;
+                for (String ln : ls) assert fmL.stringWidth(ln) <= TEXT_MAX_W
+                        : "每行宽不得超 TEXT_MAX_W=" + TEXT_MAX_W + ", got " + fmL.stringWidth(ln);
+                Dimension csL = fsL.cardSize(fmL, ls);
+                assert csL.width == TEXT_MAX_W + 40 : "换行文案卡宽应封顶 240, got " + csL.width;
+                assert csL.height == CARD_H + (ls.length - 1) * (fmL.getHeight() + TEXT_LINE_GAP)
+                        : "卡高应随行数增长, got " + csL.height;
+                // 像素级：文字墨迹 bbox ⊆ 卡片 bbox。文字墨 = textRegular 对卡底 fillBlank 的 0.85 合成；
+                // 指示器为 primary 派生蓝，与灰墨色距须足够远（前提断言），避免误分类。
+                java.awt.image.BufferedImage imgL = renderOverlay(fsL, 640, 480);
+                int cw = csL.width, chh = csL.height, cxL = (640 - cw) / 2, cyL = (480 - chh) / 2;
+                Color tr = theme().getTextRegular();
+                Color fbC = theme().getFillBlank();
+                Color ink = new Color(tr.getRed(), tr.getGreen(), tr.getBlue(), Math.round(255 * 0.85f));
+                Color expect = org.swelement.core.ElementTheme.composite(ink, fbC);
+                Color spinExpect = org.swelement.core.ElementTheme.composite(spinInk(), fbC);
+                int spinDist = Math.abs(spinExpect.getRed() - expect.getRed())
+                        + Math.abs(spinExpect.getGreen() - expect.getGreen())
+                        + Math.abs(spinExpect.getBlue() - expect.getBlue());
+                assert spinDist > 180 : "前提：指示器墨与文字墨色距应足够远, got " + spinDist;
+                int minX = Integer.MAX_VALUE, maxX = -1, minY = Integer.MAX_VALUE, maxY = -1;
+                for (int y = 0; y < 480; y++) {
+                    for (int x = 0; x < 640; x++) {
+                        int px = imgL.getRGB(x, y);
+                        if (((px >>> 24) & 0xFF) < 40) continue;
+                        int d = Math.abs(((px >> 16) & 0xFF) - expect.getRed())
+                                + Math.abs(((px >> 8) & 0xFF) - expect.getGreen())
+                                + Math.abs((px & 0xFF) - expect.getBlue());
+                        if (d <= 90) {
+                            if (x < minX) minX = x;
+                            if (x > maxX) maxX = x;
+                            if (y < minY) minY = y;
+                            if (y > maxY) maxY = y;
+                        }
+                    }
+                }
+                assert maxX >= 0 : "应存在文字墨迹像素";
+                assert minX >= cxL && maxX < cxL + cw && minY >= cyL && maxY < cyL + chh
+                        : "文字墨迹必须完整落在加载卡内: bbox=[" + minX + "," + minY + " .. " + maxX + "," + maxY
+                          + "] card=[" + cxL + "," + cyL + " " + cw + "x" + chh + "]";
+                // 超限：行数封顶、末行省略号、完整文案挂 tooltip
+                StringBuilder huge = new StringBuilder();
+                for (int i = 0; i < 30; i++) huge.append("超长文案第").append(i).append("段内容；");
+                AstLoading fsH = new AstLoading(Mode.FULLSCREEN, null);
+                fsH.showLoading(huge.toString());
+                FontMetrics fmH = fsH.getFontMetrics(theme().getFontBase());
+                String[] lh = fsH.textLines(fmH);
+                assert lh.length == MAX_TEXT_LINES : "超限文案应封顶 " + MAX_TEXT_LINES + " 行, got " + lh.length;
+                assert lh[MAX_TEXT_LINES - 1].endsWith("…") : "超限末行应以省略号结尾, got " + lh[MAX_TEXT_LINES - 1];
+                assert huge.toString().equals(fsH.getToolTipText()) : "超限完整文案应挂 tooltip";
+                fsH.hideLoading();
+                assert fsH.getToolTipText() == null : "hideLoading 后 tooltip 应清除";
+                // 短文案行为零变化（回归）：单行、卡宽旧公式、无 tooltip
+                AstLoading fsS = new AstLoading(Mode.FULLSCREEN, null);
+                fsS.showLoading("加载中");
+                FontMetrics fmS = fsS.getFontMetrics(theme().getFontBase());
+                String[] ss = fsS.textLines(fmS);
+                assert ss.length == 1 && "加载中".equals(ss[0]) : "短文案应保持单行";
+                Dimension csS = fsS.cardSize(fmS, ss);
+                assert csS.width == Math.max(CARD_W, Math.min(TEXT_MAX_W, fmS.stringWidth("加载中") + 24) + 40)
+                        : "短文案卡宽应保持旧公式, got " + csS.width;
+                assert fsS.getToolTipText() == null : "未超行文案不应设 tooltip";
+                fsS.hideLoading();
+                fsL.hideLoading();
             }});
         } catch (Throwable t) { throw new RuntimeException(t); }
 
