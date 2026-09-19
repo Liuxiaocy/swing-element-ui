@@ -100,11 +100,16 @@ public class AstCandlestickChart extends AstChart {
 
     // ==================== 值域 ====================
 
-    /** 值域：low/high 极值 ±8% padding；空数据返回 {0,1}（与 axisInsets/paintPlot 共用口径）。 */
+    /**
+     * 值域：low/high 极值 ±8% padding；空数据返回 {0,1}（与 axisInsets/paintPlot 共用口径）；
+     * 全等值数据（dmax−dmin &lt; 1e-12，pad=0）设防为 {dmin, dmin+1}——否则单刻度文字无左缘
+     * 预算被裁掉（AstWaterfallChart hi=lo+1 先例，V5 T1）。
+     */
     double[] domainForTest() {
         CandleData d = getCandleData();
         if (d == null || d.size() == 0) return new double[]{0d, 1d};
         double dmin = d.getMinLow(), dmax = d.getMaxHigh();
+        if (dmax - dmin < 1e-12) return new double[]{dmin, dmin + 1d};
         double pad = (dmax - dmin) * DOMAIN_PAD;
         return new double[]{dmin - pad, dmax + pad};
     }
@@ -373,6 +378,34 @@ public class AstCandlestickChart extends AstChart {
 
             // ⑦ 涨跌 token 可解析（文字对比度四主题矩阵由 super.selfCheck() ⑦ 覆盖）
             assert theme().getDanger() != null && theme().getSuccess() != null : "⑦ 涨跌 token 应可解析";
+
+            // ⑧（V5 T1）退化域设防：全等值 OHLC（dmax−dmin=0）渲染不抛异常，且 Y 轴
+            //    刻度文字不被左缘裁掉（绘图区左侧带内存在 axisTextColor 文字像素）
+            CandleData dEq = new CandleData(java.util.Arrays.asList("平一", "平二", "平三"));
+            dEq.addAll(java.util.Arrays.asList(
+                    new Candle(10, 10, 10, 10),
+                    new Candle(10, 10, 10, 10),
+                    new Candle(10, 10, 10, 10)));
+            AstCandlestickChart keq = new AstCandlestickChart(dEq);
+            keq.setSize(480, 320);
+            BufferedImage imgeq = render(keq); // 全等值渲染不抛异常
+            double[] dmeq = keq.domainForTest();
+            assert dmeq[1] - dmeq[0] >= 1d : "⑧ 全等值域应设防为 lo+1, got ["
+                    + dmeq[0] + "," + dmeq[1] + "]";
+            Rectangle ploteq = keq.lastPlotRect();
+            Color tickText = axisTextColor(theme());
+            int textInk = 0;
+            for (int y = ploteq.y; y < ploteq.y + ploteq.height && textInk == 0; y++) {
+                for (int x = 0; x < ploteq.x; x++) {
+                    int px = imgeq.getRGB(x, y);
+                    if (((px >>> 24) & 0xFF) < 200) continue;
+                    int r = (px >> 16) & 0xFF, g = (px >> 8) & 0xFF, b = px & 0xFF;
+                    if (Math.abs(r - tickText.getRed()) <= 40
+                            && Math.abs(g - tickText.getGreen()) <= 40
+                            && Math.abs(b - tickText.getBlue()) <= 40) { textInk++; break; }
+                }
+            }
+            assert textInk > 0 : "⑧ Y 轴刻度文字应有像素（左缘不裁）";
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }

@@ -2,7 +2,8 @@ package org.swelement.chart;
 
 /**
  * K 线单根不可变值对象（可视化 V4 spec）：开/高/低/收。
- * <p>校验：high ≥ max(open, close) 且 low ≤ min(open, close)，违者
+ * <p>校验：open/high/low/close 逐一拒绝 NaN/±∞（IllegalArgumentException，消息含
+ * "must be finite"，V5 T1 统一口径）；high ≥ max(open, close) 且 low ≤ min(open, close)，违者
  * IllegalArgumentException（阴影可以为零，即 high == max(open,close)、low == min(open,close)）。
  * {@code isBull()} = close >= open，开=收的十字星（doji）按阳线处理。
  * <p>不携带颜色——组件侧按 {@link ColorMode} 经主题 token 解析涨跌色。
@@ -15,6 +16,15 @@ public final class Candle {
     private final double close;
 
     public Candle(double open, double high, double low, double close) {
+        // V5 T1：四参逐一拒绝 NaN/±∞（必须在最前——NaN 会让下面的比较恒 false 静默漏过）
+        if (Double.isNaN(open) || Double.isInfinite(open)) throw new IllegalArgumentException(
+                "open must be finite: " + open);
+        if (Double.isNaN(high) || Double.isInfinite(high)) throw new IllegalArgumentException(
+                "high must be finite: " + high);
+        if (Double.isNaN(low) || Double.isInfinite(low)) throw new IllegalArgumentException(
+                "low must be finite: " + low);
+        if (Double.isNaN(close) || Double.isInfinite(close)) throw new IllegalArgumentException(
+                "close must be finite: " + close);
         double bodyHigh = Math.max(open, close);
         double bodyLow = Math.min(open, close);
         if (high < bodyHigh) throw new IllegalArgumentException(
@@ -63,6 +73,23 @@ public final class Candle {
         threw = false;
         try { new Candle(10, 15, 11, 9); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "阴线 low > close 应抛 IAE";
+        // V5 T1：NaN/∞ 统一拒绝（四参逐一，消息含 must be finite）
+        double[] bads = {Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY};
+        String[] names = {"open", "high", "low", "close"};
+        for (double bad : bads) {
+            for (int p = 0; p < 4; p++) {
+                threw = false;
+                try {
+                    if (p == 0) new Candle(bad, 15, 9, 14);
+                    else if (p == 1) new Candle(10, bad, 9, 14);
+                    else if (p == 2) new Candle(10, 15, bad, 14);
+                    else new Candle(10, 15, 9, bad);
+                } catch (IllegalArgumentException e) {
+                    threw = e.getMessage().contains("must be finite");
+                }
+                assert threw : names[p] + " 非有限值应抛 must be finite, got " + bad;
+            }
+        }
         System.out.println("Candle self-check OK");
     }
 

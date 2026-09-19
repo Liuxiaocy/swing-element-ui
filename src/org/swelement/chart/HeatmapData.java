@@ -7,6 +7,8 @@ import java.util.List;
 /**
  * 热力图数据（V3 spec §5.1）：行名 × 列名 + 值矩阵。元素 null = 空格（不画不命中）。
  * 构造时深拷贝 values；全空格时 getMin/getMax 返回 0/0。
+ * <p>校验（V5 T1）：元素级 ±∞ 拒绝（IllegalArgumentException，消息含 "must be finite"）；
+ * NaN 保留空格语义不拒绝（热力图特性，区别于其余模型）。
  */
 public final class HeatmapData {
 
@@ -29,6 +31,11 @@ public final class HeatmapData {
             if (row == null || row.length != colNames.size()) {
                 throw new IllegalArgumentException("values must be rows x cols: "
                         + rowNames.size() + "x" + colNames.size());
+            }
+            // V5 T1：元素级 ±∞ 拒绝（NaN 保留空格语义，不在此列）
+            for (double v : row) {
+                if (Double.isInfinite(v)) throw new IllegalArgumentException(
+                        "value must be finite: " + v);
             }
         }
         this.rowNames = new ArrayList<String>(rowNames);
@@ -136,6 +143,21 @@ public final class HeatmapData {
                 java.util.Arrays.asList("r"), java.util.Arrays.asList("c"),
                 new double[][]{{Double.NaN}});
         assert empty.getMin() == 0d && empty.getMax() == 0d : "全空格极值 0/0";
+        // V5 T1：元素级 ±∞ 拒绝（消息含 must be finite）；NaN 仍为空格语义不拒绝
+        threw = false;
+        try { new HeatmapData(java.util.Arrays.asList("r1"), java.util.Arrays.asList("c1", "c2"),
+                new double[][]{{1d, Double.POSITIVE_INFINITY}}); }
+        catch (IllegalArgumentException e) { threw = e.getMessage().contains("must be finite"); }
+        assert threw : "元素级 +∞ 应抛 must be finite";
+        threw = false;
+        try { new HeatmapData(java.util.Arrays.asList("r1"), java.util.Arrays.asList("c1", "c2"),
+                new double[][]{{1d, Double.NEGATIVE_INFINITY}}); }
+        catch (IllegalArgumentException e) { threw = e.getMessage().contains("must be finite"); }
+        assert threw : "元素级 -∞ 应抛 must be finite";
+        HeatmapData nanKept = new HeatmapData(
+                java.util.Arrays.asList("r1"), java.util.Arrays.asList("c1", "c2"),
+                new double[][]{{1d, Double.NaN}});
+        assert nanKept.getValue(0, 1) == null : "NaN 仍应为空格语义（不拒绝）";
         System.out.println("HeatmapData self-check OK");
     }
 

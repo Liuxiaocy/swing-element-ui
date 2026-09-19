@@ -6,6 +6,7 @@ import java.util.TreeMap;
 
 /**
  * 日历热力图数据（V3 spec §6.1）：日期 → 值。TreeMap 有序，支持范围遍历。
+ * <p>值拒绝 NaN/±∞（IllegalArgumentException，消息含 "must be finite"，V5 T1 统一口径）。
  */
 public final class CalendarHeatmapData {
 
@@ -13,6 +14,8 @@ public final class CalendarHeatmapData {
 
     public void put(LocalDate date, double value) {
         if (date == null) throw new IllegalArgumentException("date cannot be null");
+        if (Double.isNaN(value) || Double.isInfinite(value)) throw new IllegalArgumentException(
+                "value must be finite: " + value);
         values.put(date, value);
     }
 
@@ -65,6 +68,16 @@ public final class CalendarHeatmapData {
         assert ext.getMax() == Double.MAX_VALUE && ext.getMin() == -Double.MAX_VALUE : "±MAX_VALUE 应为合法极值";
         CalendarHeatmapData empty = new CalendarHeatmapData();
         assert empty.getMinDate() == null && empty.getMin() == 0d && empty.getMax() == 0d : "空数据";
+        // V5 T1：NaN/∞ 统一拒绝（消息含 must be finite）
+        double[] bads = {Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY};
+        for (double bad : bads) {
+            threw = false;
+            try { d.put(LocalDate.of(2026, 5, 1), bad); } catch (IllegalArgumentException e) {
+                threw = e.getMessage().contains("must be finite");
+            }
+            assert threw : "非有限值应抛 must be finite, got " + bad;
+        }
+        assert d.size() == 2 && d.getMaxDate().equals(d2) : "非法 put 不应改变数据";
         System.out.println("CalendarHeatmapData self-check OK");
     }
 

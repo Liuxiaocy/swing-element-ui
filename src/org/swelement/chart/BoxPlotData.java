@@ -8,6 +8,7 @@ import java.util.List;
  * 箱线图数据集（可视化 V4 spec §6.1）：类目 → 五数（min/Q1/median/Q3/max）+ 异常点列表，
  * 风格镜像 {@link CandleData}。
  * <p>校验：五数须满足 min ≤ q1 ≤ median ≤ q3 ≤ max（违者 IllegalArgumentException）；
+ * 数值参数逐一拒绝 NaN/±∞（消息含 "must be finite"，V5 T1 统一口径）；
  * 同类目重复 {@link #add} 抛 IllegalArgumentException；{@link #addOutlier} 类目未命中
  * 抛 IllegalArgumentException。极值 {@link #getMin()}/{@link #getMax()} 含异常点，空数据
  * 返回 0/0（found 标记模式，V3 T2 裁定先例，不用 ±MAX_VALUE 哨兵）。
@@ -72,12 +73,23 @@ public final class BoxPlotData {
         return Collections.unmodifiableList(cats);
     }
 
+    /** V5 T1：数值参数拒绝 NaN/±∞（消息统一含 must be finite；NaN 会让五数比较恒 false 静默漏过）。 */
+    private static void requireFinite(String name, double v) {
+        if (Double.isNaN(v) || Double.isInfinite(v)) throw new IllegalArgumentException(
+                name + " must be finite: " + v);
+    }
+
     /**
-     * 加入一个类目的五数：min ≤ q1 ≤ median ≤ q3 ≤ max 违者抛 IllegalArgumentException；
-     * 同类目重复 add 抛 IllegalArgumentException；成功后自动通知。
+     * 加入一个类目的五数：数值参数逐一拒绝 NaN/±∞；min ≤ q1 ≤ median ≤ q3 ≤ max 违者抛
+     * IllegalArgumentException；同类目重复 add 抛 IllegalArgumentException；成功后自动通知。
      */
     public void add(String category, double min, double q1, double median, double q3, double max) {
         if (category == null) throw new IllegalArgumentException("category cannot be null");
+        requireFinite("min", min);
+        requireFinite("q1", q1);
+        requireFinite("median", median);
+        requireFinite("q3", q3);
+        requireFinite("max", max);
         if (min > q1 || q1 > median || median > q3 || q3 > max) throw new IllegalArgumentException(
                 "five-number summary must satisfy min <= q1 <= median <= q3 <= max: got "
                         + min + ", " + q1 + ", " + median + ", " + q3 + ", " + max);
@@ -90,9 +102,10 @@ public final class BoxPlotData {
         fireChanged();
     }
 
-    /** 异常点挂到已有类目（类目未命中抛 IllegalArgumentException），成功后自动通知。 */
+    /** 异常点挂到已有类目（数值拒绝 NaN/±∞；类目未命中抛 IllegalArgumentException），成功后自动通知。 */
     public void addOutlier(String category, double value) {
         if (category == null) throw new IllegalArgumentException("category cannot be null");
+        requireFinite("value", value);
         for (int i = 0; i < items.size(); i++) {
             BoxItem it = items.get(i);
             if (it.getCategory().equals(category)) {
@@ -216,6 +229,31 @@ public final class BoxPlotData {
         // 空数据值域 0/0（found 标记模式）
         BoxPlotData empty = new BoxPlotData();
         assert empty.getMin() == 0d && empty.getMax() == 0d : "空数据值域 0/0";
+        // V5 T1：NaN/∞ 统一拒绝（add 六参逐一 + addOutlier，消息含 must be finite）
+        BoxPlotData fin = new BoxPlotData();
+        fin.add("甲", 1, 2, 3, 4, 5);
+        double[] bads = {Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY};
+        String[] names = {"min", "q1", "median", "q3", "max"};
+        for (double bad : bads) {
+            for (int p = 0; p < 5; p++) {
+                threw = false;
+                try {
+                    double[] f = {1, 2, 3, 4, 5};
+                    f[p] = bad;
+                    fin.add("bad", f[0], f[1], f[2], f[3], f[4]);
+                } catch (IllegalArgumentException e) {
+                    threw = e.getMessage().contains("must be finite");
+                }
+                assert threw : names[p] + " 非有限值应抛 must be finite, got " + bad;
+            }
+            threw = false;
+            try { fin.addOutlier("甲", bad); } catch (IllegalArgumentException e) {
+                threw = e.getMessage().contains("must be finite");
+            }
+            assert threw : "addOutlier 非有限值应抛 must be finite, got " + bad;
+        }
+        assert fin.size() == 1 && fin.getItem(0).getOutliers().isEmpty()
+                : "非法输入不应改变数据/挂载异常点";
         System.out.println("BoxPlotData self-check OK");
     }
 

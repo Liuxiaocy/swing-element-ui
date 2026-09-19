@@ -19,11 +19,17 @@ public final class ChartZoom {
     private final List<ZoomListener> listeners = new ArrayList<ZoomListener>();
 
     /**
-     * 设置缩放区间：先钳制到 [0,1]，start&gt;end 时交换；
+     * 设置缩放区间：startFrac/endFrac 拒绝 NaN/±∞（IllegalArgumentException，消息含
+     * "must be finite"，V5 T1——必须在钳制前，NaN 会污染 max/min 链静默漏过）；
+     * 先钳制到 [0,1]，start&gt;end 时交换；
      * 窗宽不足 {@link #MIN_WINDOW} 时保持窗宽滑移钳制（优先保持 start，右边界越界则贴边左滑）。
      * 区间未变化时不通知监听器。
      */
     public void setRange(double startFrac, double endFrac) {
+        if (Double.isNaN(startFrac) || Double.isInfinite(startFrac))
+            throw new IllegalArgumentException("startFrac must be finite: " + startFrac);
+        if (Double.isNaN(endFrac) || Double.isInfinite(endFrac))
+            throw new IllegalArgumentException("endFrac must be finite: " + endFrac);
         double s = Math.max(0d, Math.min(1d, startFrac));
         double e = Math.max(0d, Math.min(1d, endFrac));
         if (s > e) { double t = s; s = e; e = t; }
@@ -82,6 +88,22 @@ public final class ChartZoom {
         int before = fired[0];
         z.setRange(0d, 1d);
         assert fired[0] == before : "相同区间不应通知";
+        // V5 T1：NaN/∞ 统一拒绝（在钳制逻辑前，消息含 must be finite）
+        double[] bads = {Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY};
+        for (double bad : bads) {
+            boolean threw = false;
+            try { z.setRange(bad, 0.5); } catch (IllegalArgumentException e) {
+                threw = e.getMessage().contains("must be finite");
+            }
+            assert threw : "startFrac 非有限值应抛 must be finite, got " + bad;
+            threw = false;
+            try { z.setRange(0.5, bad); } catch (IllegalArgumentException e) {
+                threw = e.getMessage().contains("must be finite");
+            }
+            assert threw : "endFrac 非有限值应抛 must be finite, got " + bad;
+        }
+        assert z.getStart() == 0d && z.getEnd() == 1d && fired[0] == before
+                : "失败的 setRange 不应改变区间/通知";
         System.out.println("ChartZoom self-check OK");
     }
 
