@@ -274,6 +274,12 @@ public class AstAlert extends AstContainerComponent {
         g2.setClip(oldClip);
 
         int availW = Math.max(20, w - LEFT_PAD - RIGHT_PAD);
+        // 缺陷7修复：标题必须显式设色。历史实现标题色继承「竖条」的 setColor(typeColor)，
+        // 评审批 D 移除竖条时把 setColor 一并删除——标题沿用画底的 bgTint 浅色，浅底浅字不可见。
+        // 现按 EP Alert 语义（标题=textPrimary、描述=textRegular）显式设色，并断言 AA 对比度。
+        Color titleColor = theme().getTextPrimary();
+        AstAlert.this.assertContrast(titleColor, bgTint(type), "AstAlert 标题 on 类型 tint 底");
+        g2.setColor(new Color(titleColor.getRed(), titleColor.getGreen(), titleColor.getBlue(), a));
         // S-9 字号映射：Alert 标题为告警行内强调文字 → small 档 14（BOLD 字重保留）；描述字本就走 small 档
         if (desc == null) {
             // 精简模式（高40）：图标与标题垂直居中
@@ -417,6 +423,70 @@ public class AstAlert extends AstContainerComponent {
         } catch (Throwable t) { err2[0] = t; }
         if (err2[0] != null) throw new RuntimeException(err2[0]);
 
+        // ===== 缺陷7 回归：传标题的 AstAlert 标题墨迹必须可见且位于图标右侧预期区 =====
+        // 根因：60f429a 移除左侧竖条时连带删除 setColor，标题 drawString 沿用画底的
+        // bgTint 浅色 → 浅底浅字（几乎不可见）。修复后标题显式 textPrimary。
+        // 判定口径：像素离 textPrimary 比离 bgTint 更近 → 记为标题墨迹（同 iconHits 模式）。
+        final Throwable[] errTitle = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    Color tInk = AstAlert.this.theme().getTextPrimary();
+                    Color iTint = AstAlert.this.bgTint(AstAlert.INFO);
+                    // 1) 精简模式（仅标题）：标题墨迹存在 + 首墨起点在图标右侧
+                    AstAlert sa = new AstAlert(AstAlert.INFO, "提示标题", null, false);
+                    sa.anim.setProgress("in", 1f); // 消除入场 alpha 影响
+                    Dimension sp = sa.getPreferredSize();
+                    sa.setSize(sp);
+                    java.awt.image.BufferedImage simg = new java.awt.image.BufferedImage(
+                            sp.width, sp.height, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D sg = simg.createGraphics();
+                    try { sa.paint(sg); } finally { sg.dispose(); }
+                    int titleHits = 0, firstInkX = -1;
+                    for (int x = LEFT_PAD; x < sp.width; x++)
+                        for (int y = 0; y < sp.height; y++) {
+                            Color p = new Color(simg.getRGB(x, y), true);
+                            if (dist2(p, tInk) < dist2(p, iTint)) {
+                                titleHits++;
+                                if (firstInkX < 0) firstInkX = x;
+                            }
+                        }
+                    assert titleHits > 30
+                            : "缺陷7: 精简模式标题墨迹应存在于图标右侧区, titleHits=" + titleHits;
+                    assert firstInkX >= LEFT_PAD && firstInkX <= LEFT_PAD + 120
+                            : "缺陷7: 标题应起于图标右侧 LEFT_PAD 附近, firstInkX=" + firstInkX;
+                    // 图标区（x∈[16,36)）应有类型色墨迹（左图标、右标题的版式次序）
+                    Color iInk = AstAlert.this.typeColor(AstAlert.INFO);
+                    int sIconHits = 0;
+                    for (int x = 16; x < 36; x++)
+                        for (int y = 0; y < sp.height; y++) {
+                            Color p = new Color(simg.getRGB(x, y), true);
+                            if (dist2(p, iInk) < dist2(p, iTint)) sIconHits++;
+                        }
+                    assert sIconHits > 30
+                            : "缺陷7: 图标区应为类型色墨迹（标题在图标右侧的次序）, sIconHits=" + sIconHits;
+                    // 2) 完整模式：标题行带 [PAD, PAD+TITLE_LINE_H) 应有墨迹（描述行在其下方，不越带）
+                    AstAlert fa = new AstAlert(AstAlert.INFO, "完整模式标题", "描述行", false);
+                    fa.anim.setProgress("in", 1f);
+                    Dimension fp = fa.getPreferredSize();
+                    fa.setSize(fp);
+                    java.awt.image.BufferedImage fimg = new java.awt.image.BufferedImage(
+                            fp.width, fp.height, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D fg = fimg.createGraphics();
+                    try { fa.paint(fg); } finally { fg.dispose(); }
+                    int fullTitleHits = 0;
+                    for (int x = LEFT_PAD; x < fp.width; x++)
+                        for (int y = PAD; y < PAD + TITLE_LINE_H; y++) {
+                            Color p = new Color(fimg.getRGB(x, y), true);
+                            if (dist2(p, tInk) < dist2(p, iTint)) fullTitleHits++;
+                        }
+                    assert fullTitleHits > 30
+                            : "缺陷7: 完整模式标题行带应有标题墨迹, fullTitleHits=" + fullTitleHits;
+                } catch (Throwable t) { errTitle[0] = t; }
+            }});
+        } catch (Throwable t) { errTitle[0] = t; }
+        if (errTitle[0] != null) throw new RuntimeException(errTitle[0]);
+
         // ===== S-1 回归：四类型 tint 底 token 派生 =====
         // 1) light 零变化证据：element-light 下派生值必须与旧硬编码逐位一致
         String savedAlertTheme = theme().getName();
@@ -428,10 +498,12 @@ public class AstAlert extends AstContainerComponent {
                 assert d.getRGB() == legacy[t].getRGB()
                         : "light tint 必须与旧硬编码逐位一致 type=" + t + " got=" + d + " legacy=" + legacy[t];
             }
-            // 2) 全主题对比度矩阵：描述字 textRegular on 类型 tint ≥ 4.5:1
+            // 2) 全主题对比度矩阵：标题 textPrimary / 描述字 textRegular on 类型 tint ≥ 4.5:1
             for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 for (int t = 0; t < 4; t++) {
+                    assertContrast(theme().getTextPrimary(), bgTint(t),
+                            tn + " AstAlert 标题 on tint type=" + t); // 缺陷7：标题色入矩阵
                     assertContrast(theme().getTextRegular(), bgTint(t),
                             tn + " AstAlert 描述字 on tint type=" + t);
                 }
