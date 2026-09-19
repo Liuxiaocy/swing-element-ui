@@ -2,6 +2,7 @@ package org.swelement.ui;
 
 import org.swelement.chart.ChartData;
 import org.swelement.chart.ChartPalette;
+import org.swelement.chart.ChartZoom;
 import org.swelement.chart.CategoryScale;
 import org.swelement.chart.LinearScale;
 import org.swelement.chart.Series;
@@ -78,6 +79,28 @@ public abstract class AstChart extends AstDisplayComponent {
     private final List<Rectangle> legendItemRects = new ArrayList<Rectangle>();
     private ScreenLayer tipLayer;
 
+    // ==================== dataZoom 内嵌滑块（V4 T8） ====================
+
+    /** dataZoom 滑块带高度（px）。 */
+    private static final int ZOOM_BAND_H = 24;
+    /** 手柄命中半宽（px）：窗口边界 ±6px 内按下判定为拖手柄（手柄竖条本身 6px 宽）。 */
+    private static final int HANDLE_W = 6;
+    /** 缩放窗口模型（T7）：独立于数据——数据清空/removeNotify 不重置缩放状态。 */
+    private final ChartZoom zoom = new ChartZoom();
+    /** 内嵌 dataZoom 滑块开关（默认 false）。 */
+    private boolean zoomEnabled;
+    /** 最近一次绘制的滑块带矩形（zoom 关闭时 null）。 */
+    private Rectangle zoomBand;
+
+    /** 滑块拖动状态机：无 / 拖左（start）手柄 / 拖右（end）手柄 / 拖动整窗。 */
+    private enum DragMode { NONE, DRAG_START, DRAG_END, DRAG_WINDOW }
+
+    private DragMode dragMode = DragMode.NONE;
+    /** DRAG_WINDOW：按下手位相对窗口 start 的偏移（归一化），拖动中保持不变。 */
+    private double dragAnchorOffset;
+    /** DRAG_WINDOW：按下时窗宽（归一化），拖动中保持不变。 */
+    private double dragWindowSpan;
+
     /** 图例项模型：名称/颜色/是否启用/点击回调。 */
     protected static final class LegendItem {
         public final String name;
@@ -131,13 +154,18 @@ public abstract class AstChart extends AstDisplayComponent {
         anim.register(A_LEGEND, 200, Easing::easeOut);
         addMouseMotionListener(new MouseMotionAdapter() {
             public void mouseMoved(MouseEvent e) { onMoved(e); }
+            public void mouseDragged(MouseEvent e) { onZoomDragged(e); }
         });
         addMouseListener(new MouseAdapter() {
             public void mouseExited(MouseEvent e) {
                 setHover(null);
                 hideChartTip();
             }
-            public void mousePressed(MouseEvent e) { onLegendClick(e.getPoint()); }
+            public void mousePressed(MouseEvent e) {
+                if (onZoomPressed(e.getPoint())) return; // zoomBand 优先：抑制图例点击
+                onLegendClick(e.getPoint());
+            }
+            public void mouseReleased(MouseEvent e) { dragMode = DragMode.NONE; }
         });
         setPreferredSize(new Dimension(480, 320));
     }
@@ -173,6 +201,49 @@ public abstract class AstChart extends AstDisplayComponent {
     }
 
     public boolean isLegendVisible() { return legendVisible; }
+
+    // ==================== dataZoom 查询 API（V4 T8） ====================
+
+    /** 启用/关闭内嵌 dataZoom 滑块。关闭不清零窗口状态（模型独立于数据与开关）。 */
+    public void setZoomEnabled(boolean b) {
+        zoomEnabled = b;
+        dragMode = DragMode.NONE;
+        repaint();
+    }
+
+    public boolean isZoomEnabled() { return zoomEnabled; }
+
+    /** 缩放窗口模型（T7 ChartZoom，构造即建）。 */
+    public ChartZoom getZoom() { return zoom; }
+
+    /** 最近一次绘制的滑块带矩形（paint 后有效；zoom 关闭为 null）。 */
+    protected Rectangle zoomBandRect() { return zoomBand; }
+
+    /** 缩放过滤是否生效：已启用且窗口非全窗。 */
+    protected boolean zoomActive() {
+        return zoomEnabled && !zoom.isDefault();
+    }
+
+    /** 类目窗口起点索引（未启用/全窗 → 0）。 */
+    protected int zoomStartIndex(int totalCount) {
+        if (!zoomEnabled || zoom.isDefault() || totalCount <= 0) return 0;
+        return (int) Math.floor(zoom.getStart() * totalCount);
+    }
+
+    /** 类目窗口终点索引（排他；未启用/全窗 → totalCount；恒 > 起点）。 */
+    protected int zoomEndIndex(int totalCount) {
+        if (!zoomEnabled || zoom.isDefault() || totalCount <= 0) return totalCount;
+        return Math.max(zoomStartIndex(totalCount) + 1, (int) Math.ceil(zoom.getEnd() * totalCount));
+    }
+
+    /**
+     * zoom 启用时 plot 下方被滑块带占用的条带高度（X 轴类目标签的下移量）；
+     * 关闭时 0。布局不变式：plot 缩减本条带 + 标签下移本条带 ⇒ 标签绝对位置不变、
+     * 滑块带恰好落入绘图区让出的空隙（否则 band 会盖住标签字形上半部）。
+     */
+    protected int zoomBandStripHeight() {
+        return zoomEnabled ? ZOOM_BAND_H + theme().getSpaceSm() : 0;
+    }
 
     // ==================== 数据与 tween ====================
 
@@ -314,8 +385,16 @@ public abstract class AstChart extends AstDisplayComponent {
             }
             Rectangle plot = new Rectangle(pad + axis.x, y,
                     w - pad * 2 - axis.x, h - y - pad - axis.y);
+            if (zoomEnabled) plot.height = Math.max(0, plot.height - zoomBandStripHeight());
             lastPlot = plot;
             paintPlot(g2, plot, anim.getProgress(A_ENTER), anim.getProgress(A_TWEEN));
+            if (zoomEnabled) {
+                zoomBand = new Rectangle(plot.x, plot.y + plot.height + theme().getSpaceSm(),
+                        plot.width, ZOOM_BAND_H);
+                paintZoomBand(g2, zoomBand);
+            } else {
+                zoomBand = null;
+            }
         } finally {
             g2.dispose();
         }
@@ -364,15 +443,26 @@ public abstract class AstChart extends AstDisplayComponent {
 
     /** X 轴类目文字（绘图区下方，带内居中）。 */
     protected void paintXLabels(Graphics2D g2, Rectangle plot, CategoryScale xs, List<String> labels) {
+        paintXLabels(g2, plot, xs, labels, 0);
+    }
+
+    /**
+     * X 轴类目文字（带内居中，V4 T8 增加窗口偏移与滑块带下移）：
+     * {@code labels} 可为缩放窗口子集，{@code fromIdx} 为 labels[0] 的绝对类目索引；
+     * 绘制 y 下移 {@link #zoomBandStripHeight()}——滑块带占用 plot 让出的空隙，
+     * 标签保持原绝对位置不被带体覆盖。
+     */
+    protected void paintXLabels(Graphics2D g2, Rectangle plot, CategoryScale xs,
+                                List<String> labels, int fromIdx) {
         g2.setFont(theme().getFontCaption());
         FontMetrics fm = g2.getFontMetrics();
         g2.setColor(axisTextColor(theme()));
-        int y = plot.y + plot.height + theme().getSpaceXs() + fm.getAscent();
-        int n = Math.min(labels.size(), xs.getCount());
+        int y = plot.y + plot.height + zoomBandStripHeight() + theme().getSpaceXs() + fm.getAscent();
+        int n = Math.min(labels.size(), xs.getCount() - fromIdx);
         for (int i = 0; i < n; i++) {
             String label = labels.get(i);
             int lw = fm.stringWidth(label);
-            float cx = (float) (plot.x + xs.bandCenter(i) * plot.width);
+            float cx = (float) (plot.x + xs.bandCenter(fromIdx + i) * plot.width);
             g2.drawString(label, cx - lw / 2f, y);
         }
     }
@@ -447,9 +537,150 @@ public abstract class AstChart extends AstDisplayComponent {
         }
     }
 
+    // ==================== dataZoom 滑块交互与绘制（V4 T8） ====================
+
+    /**
+     * 滑块带按下判定 + 拖动模式登记（返回 true = 已消费，抑制图例点击）。
+     * 判定顺序：|x−startPx|≤HANDLE_W → DRAG_START；|x−endPx|≤HANDLE_W → DRAG_END；
+     * 窗内 → DRAG_WINDOW（记锚点偏移与窗宽）；窗外 → 轨道点击（窗宽保持，中心跳至点击处，
+     * 随后拖动以钳制后的实际窗心为锚）。
+     */
+    private boolean onZoomPressed(Point p) {
+        dragMode = DragMode.NONE;
+        if (!zoomEnabled || zoomBand == null) return false;
+        // 命中区相对 band 外扩 HANDLE_W（垂直 ±2px）：默认全窗时手柄恰贴 band 左右边界，
+        // Rectangle.contains 对右/下边界排他——不外扩则端部手柄永远抓不到
+        if (p.x < zoomBand.x - HANDLE_W || p.x > zoomBand.x + zoomBand.width + HANDLE_W
+                || p.y < zoomBand.y - 2 || p.y > zoomBand.y + zoomBand.height + 2) {
+            return false;
+        }
+        setHover(null); // 带上按下即收 hover/tooltip，与拖动状态互不纠缠
+        hideChartTip();
+        Rectangle win = zoomWindowRect(zoomBand);
+        int sx = win.x, ex = win.x + win.width;
+        if (Math.abs(p.x - sx) <= HANDLE_W) {
+            dragMode = DragMode.DRAG_START;
+        } else if (Math.abs(p.x - ex) <= HANDLE_W) {
+            dragMode = DragMode.DRAG_END;
+        } else if (p.x > sx && p.x < ex) {
+            dragMode = DragMode.DRAG_WINDOW;
+            dragWindowSpan = zoom.getWindowSize();
+            dragAnchorOffset = pxToBandFrac(p.x) - zoom.getStart();
+        } else {
+            // 轨道点击：窗宽保持，窗口中心跳至点击处。T7 setRange 只独立钳端点、不保窗宽，
+            // 「窗宽保持」语义由调用侧钳中心到 [span/2, 1−span/2] 保证（T7 报告 Concern#3）
+            double span = zoom.getWindowSize();
+            double half = span / 2d;
+            double center = pxToBandFrac(p.x);
+            center = Math.max(half, Math.min(1d - half, center));
+            zoom.setRange(center - half, center + half);
+            dragMode = DragMode.DRAG_WINDOW;
+            dragWindowSpan = zoom.getWindowSize();
+            dragAnchorOffset = dragWindowSpan / 2d;
+        }
+        return true;
+    }
+
+    /** 拖动中按模式更新窗口：手柄跟随（前置钳制 [0,1] + 不越过对侧手柄−MIN_WINDOW）。 */
+    private void onZoomDragged(MouseEvent e) {
+        if (dragMode == DragMode.NONE || zoomBand == null || zoomBand.width <= 0) return;
+        double f = pxToBandFrac(e.getX()); // 前置钳制 [0,1]（ChartZoom NaN GIGO 防护）
+        if (dragMode == DragMode.DRAG_START) {
+            // 不越过 end−MIN_WINDOW（setRange 的 start>end 交换语义不适用手柄拖动）
+            double s = Math.min(f, zoom.getEnd() - ChartZoom.MIN_WINDOW);
+            zoom.setRange(s, zoom.getEnd());
+        } else if (dragMode == DragMode.DRAG_END) {
+            double en = Math.max(f, zoom.getStart() + ChartZoom.MIN_WINDOW);
+            zoom.setRange(zoom.getStart(), en);
+        } else if (dragMode == DragMode.DRAG_WINDOW) {
+            // 平移：期望起点钳到 [0, 1−span] 保持窗宽（理由同 onZoomPressed 轨道点击——
+            // T7 setRange 不保窗宽，越界由调用侧钳制；此处窗口平贴边缘即停）
+            double span = dragWindowSpan;
+            double s = Math.max(0d, Math.min(1d - span, f - dragAnchorOffset));
+            zoom.setRange(s, s + span);
+        }
+        repaint();
+    }
+
+    /** band 内 px → 归一化 [0,1]（前置钳制，防 ChartZoom NaN GIGO）。 */
+    private double pxToBandFrac(int px) {
+        double f = (px - zoomBand.x) / (double) zoomBand.width;
+        return Math.max(0d, Math.min(1d, f));
+    }
+
+    /** band 内当前选中窗的像素矩形（zoom 模型归一化区间 → band 像素）。 */
+    private Rectangle zoomWindowRect(Rectangle band) {
+        int x0 = band.x + (int) Math.round(zoom.getStart() * band.width);
+        int x1 = band.x + (int) Math.round(zoom.getEnd() * band.width);
+        return new Rectangle(x0, band.y, Math.max(1, x1 - x0), band.height);
+    }
+
+    /**
+     * 绘制滑块带：① 轨道圆角带（borderLighter）→ ② 选中窗底（fillLight）→
+     * ③ 缩略渲染钩子（{@link #paintZoomThumb}）→ ④ 窗外 alpha 0.4 遮罩（fillBlank，
+     * 弱化窗外缩略）→ ⑤ 选中窗 borderBase 1px 边框 → ⑥ 左右手柄（6px 竖条 textSecondary）。
+     * 全程裁剪到圆角带内。
+     */
+    private void paintZoomBand(Graphics2D g2, Rectangle band) {
+        if (band.width <= 0 || band.height <= 0) return;
+        Graphics2D g3 = (Graphics2D) g2.create();
+        try {
+            g3.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING,
+                    java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+            int arc = theme().getRadiusSmall() * 2;
+            // ① 轨道圆角带
+            g3.setColor(theme().getBorderLighter());
+            g3.fillRoundRect(band.x, band.y, band.width, band.height, arc, arc);
+            // 后续全部裁剪到圆角带内（缩略折线/遮罩不溢出圆角）
+            g3.clip(new java.awt.geom.RoundRectangle2D.Float(
+                    band.x, band.y, band.width, band.height, arc, arc));
+            Rectangle win = zoomWindowRect(band);
+            // ② 选中窗底（fillLight：窗内缩略在浅底上可辨，与窗外弱化形成层次）
+            g3.setColor(theme().getFillLight());
+            g3.fillRect(win.x, band.y, win.width, band.height);
+            // ③ 缩略渲染钩子（默认=窗内 primary 0.3 色带条；折线覆写全量微缩折线）
+            paintZoomThumb(g3, band);
+            // ④ 窗外 alpha 0.4 遮罩（fillBlank 半透明弱化窗外缩略）
+            g3.setColor(withAlpha(theme().getFillBlank(), 0.4f));
+            if (win.x > band.x) {
+                g3.fillRect(band.x, band.y, win.x - band.x, band.height);
+            }
+            if (win.x + win.width < band.x + band.width) {
+                g3.fillRect(win.x + win.width, band.y,
+                        band.x + band.width - win.x - win.width, band.height);
+            }
+            // ⑤ 选中窗边框（borderBase 1px）
+            g3.setColor(theme().getBorderBase());
+            g3.drawRect(win.x, band.y, win.width - 1, band.height - 1);
+            // ⑥ 左右手柄（6px 竖条 textSecondary，上下留 5px）
+            g3.setColor(theme().getTextSecondary());
+            g3.fillRoundRect(win.x - HANDLE_W / 2, band.y + 5, HANDLE_W, band.height - 10, 3, 3);
+            g3.fillRoundRect(win.x + win.width - HANDLE_W / 2, band.y + 5, HANDLE_W, band.height - 10, 3, 3);
+        } finally {
+            g3.dispose();
+        }
+    }
+
+    /**
+     * 滑块带缩略渲染钩子（调用方已裁剪到带内并铺好选中窗底）：默认窗内数据色带条
+     * （primary alpha 0.3 平铺）；AstLineChart 覆写为全量微缩折线。
+     */
+    protected void paintZoomThumb(Graphics2D g2, Rectangle band) {
+        Rectangle win = zoomWindowRect(band);
+        g2.setColor(withAlpha(theme().getPrimary(), 0.3f));
+        g2.fillRect(win.x, win.y, win.width, win.height);
+    }
+
     // ==================== hover 与 tooltip ====================
 
     private void onMoved(MouseEvent e) {
+        if (zoomEnabled && zoomBand != null && zoomBand.contains(e.getPoint())) {
+            // zoomBand 优先（V4 T8）：手型光标 + 抑制 hover tooltip
+            setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+            setHover(null);
+            hideChartTip();
+            return;
+        }
         for (Rectangle r : legendItemRects) {
             if (r.contains(e.getPoint())) {
                 setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
@@ -681,6 +912,148 @@ public abstract class AstChart extends AstDisplayComponent {
             org.swelement.core.theme.ThemeManager.setCurrent(saved);
         }
         assert org.swelement.core.theme.ThemeManager.getCurrent().getName().equals(saved) : "恢复主题现场";
+
+        // ⑦b 内嵌 dataZoom 滑块（V4 T8）：布局缩减 + 查询 API + 交互状态机 + hover 抑制。
+        // 交互经 dispatchEvent 真实事件序列（press/drag/release/moved）驱动，覆盖接线本身。
+        class ZoomStub extends AstChart {
+            final int[] hoverCalls = {0};
+            @Override
+            protected Point axisInsets(FontMetrics fm) { return new Point(30, 18); }
+            @Override
+            protected void paintPlot(Graphics2D g2, Rectangle plot, float enterP, float tweenP) {
+                g2.setColor(java.awt.Color.RED);
+                g2.fillRect(plot.x, plot.y, plot.width, plot.height);
+            }
+            @Override
+            protected HoverInfo locateHover(int px, int py) {
+                hoverCalls[0]++;
+                return null;
+            }
+        }
+        boolean animPrev = org.swelement.core.Animator.isAnimationsEnabled();
+        try {
+            org.swelement.core.Animator.setAnimationsEnabled(false);
+            ZoomStub zc = new ZoomStub();
+            zc.setSize(480, 320);
+            render(zc);
+            Rectangle basePlot = zc.lastPlotRect();
+            assert !zc.isZoomEnabled() && zc.zoomBandRect() == null : "zoom 默认关闭且无 band";
+            assert zc.zoomStartIndex(8) == 0 && zc.zoomEndIndex(8) == 8 : "未启用时窗口索引=全量";
+
+            // ① 布局：启用后 plot 高度缩减一个条带，band 矩形位于 plot 下方 spaceSm 处
+            zc.setZoomEnabled(true);
+            render(zc);
+            Rectangle zoomPlot = zc.lastPlotRect();
+            int strip = ZOOM_BAND_H + theme().getSpaceSm();
+            assert zoomPlot.height == basePlot.height - strip
+                    : "启用 zoom 后 plot 高度应缩减滑块带条带, " + zoomPlot.height
+                      + " vs " + basePlot.height;
+            Rectangle band = zc.zoomBandRect();
+            assert band != null && band.height == ZOOM_BAND_H : "band 高度应为 " + ZOOM_BAND_H;
+            assert band.x == zoomPlot.x && band.width == zoomPlot.width : "band 与 plot 同 x 同宽";
+            assert band.y == zoomPlot.y + zoomPlot.height + theme().getSpaceSm()
+                    : "band 应位于 plot 下方 spaceSm 处";
+
+            // ② 查询 API：默认窗=全量索引；设窗后按比例取整（floor/ceil，终点>起点）
+            assert zc.zoomStartIndex(8) == 0 && zc.zoomEndIndex(8) == 8 : "默认窗全量索引";
+            zc.getZoom().setRange(0.25, 0.75);
+            render(zc);
+            assert zc.zoomActive() : "启用 + 非默认窗 → zoomActive";
+            assert zc.zoomStartIndex(8) == 2 && zc.zoomEndIndex(8) == 6
+                    : "0.25/0.75 × 8 → [2,6), got " + zc.zoomStartIndex(8) + "/" + zc.zoomEndIndex(8);
+
+            // ③ 滑块带实际绘制：带体横贯全宽（轨道+窗+遮罩均为不透明像素）
+            band = zc.zoomBandRect();
+            BufferedImage zimg = render(zc);
+            int midY = band.y + band.height / 2;
+            int opaque = 0;
+            for (int x = band.x; x < band.x + band.width; x++) {
+                if (((zimg.getRGB(x, midY) >>> 24) & 0xFF) > 0) opaque++;
+            }
+            assert opaque >= band.width - 2 : "滑块带应横贯 plot 全宽绘制, got " + opaque;
+
+            // ④ 交互：轨道点击（窗宽保持，中心跳至点击处，右缘钳制）
+            long stamp = System.currentTimeMillis();
+            int mods = MouseEvent.BUTTON1_DOWN_MASK;
+            int clickX = band.x + (int) Math.round(0.8 * band.width);
+            zc.dispatchEvent(new MouseEvent(zc, MouseEvent.MOUSE_PRESSED, stamp, mods, clickX, midY, 1, false));
+            zc.dispatchEvent(new MouseEvent(zc, MouseEvent.MOUSE_RELEASED, stamp, mods, clickX, midY, 1, false));
+            double span0 = zc.getZoom().getWindowSize();
+            assert Math.abs(span0 - 0.5) < 1e-9 : "轨道点击应保持窗宽, got " + span0;
+            double centerF = (double) (clickX - band.x) / band.width;
+            double expCenter = Math.max(span0 / 2, Math.min(1d - span0 / 2, centerF));
+            assert Math.abs(zc.getZoom().getStart() - (expCenter - span0 / 2)) < 1e-9
+                    && Math.abs(zc.getZoom().getEnd() - (expCenter + span0 / 2)) < 1e-9
+                    : "轨道点击后窗口中心应跳至点击处（越界侧贴边、窗宽不变）, got ["
+                      + zc.getZoom().getStart() + "," + zc.getZoom().getEnd() + "]";
+
+            // ⑤ 交互：DRAG_END——press 于 endPx、左拖 80px、release → end 减小且 start 不变
+            double sBefore = zc.getZoom().getStart();
+            int endPx = band.x + (int) Math.round(zc.getZoom().getEnd() * band.width);
+            int dragTo = endPx - 80;
+            zc.dispatchEvent(new MouseEvent(zc, MouseEvent.MOUSE_PRESSED, stamp, mods, endPx, midY, 1, false));
+            zc.dispatchEvent(new MouseEvent(zc, MouseEvent.MOUSE_DRAGGED, stamp, mods, dragTo, midY, 1, false));
+            zc.dispatchEvent(new MouseEvent(zc, MouseEvent.MOUSE_RELEASED, stamp, mods, dragTo, midY, 1, false));
+            double expEnd = (double) (dragTo - band.x) / band.width;
+            assert Math.abs(zc.getZoom().getEnd() - expEnd) < 0.02
+                    : "拖 end 手柄应更新窗口 end, got " + zc.getZoom().getEnd() + " exp≈" + expEnd;
+            assert zc.getZoom().getStart() == sBefore : "拖 end 手柄不应改动 start";
+
+            // ⑥ 交互：DRAG_START——press 于 startPx、右拖 60px → start 增大且 end 不变
+            double eBefore = zc.getZoom().getEnd();
+            int startPx = band.x + (int) Math.round(zc.getZoom().getStart() * band.width);
+            int drag2 = startPx + 60;
+            zc.dispatchEvent(new MouseEvent(zc, MouseEvent.MOUSE_PRESSED, stamp, mods, startPx, midY, 1, false));
+            zc.dispatchEvent(new MouseEvent(zc, MouseEvent.MOUSE_DRAGGED, stamp, mods, drag2, midY, 1, false));
+            zc.dispatchEvent(new MouseEvent(zc, MouseEvent.MOUSE_RELEASED, stamp, mods, drag2, midY, 1, false));
+            double expStart = (double) (drag2 - band.x) / band.width;
+            assert Math.abs(zc.getZoom().getStart() - expStart) < 0.02
+                    : "拖 start 手柄应更新窗口 start, got " + zc.getZoom().getStart() + " exp≈" + expStart;
+            assert zc.getZoom().getEnd() == eBefore : "拖 start 手柄不应改动 end";
+
+            // ⑦ 交互：DRAG_WINDOW——窗内按下平移 50px → 窗宽不变、整窗随动
+            double span1 = zc.getZoom().getWindowSize();
+            double s1 = zc.getZoom().getStart(), e1 = zc.getZoom().getEnd();
+            int winMid = band.x + (int) Math.round((s1 + e1) / 2 * band.width);
+            zc.dispatchEvent(new MouseEvent(zc, MouseEvent.MOUSE_PRESSED, stamp, mods, winMid, midY, 1, false));
+            zc.dispatchEvent(new MouseEvent(zc, MouseEvent.MOUSE_DRAGGED, stamp, mods, winMid + 50, midY, 1, false));
+            zc.dispatchEvent(new MouseEvent(zc, MouseEvent.MOUSE_RELEASED, stamp, mods, winMid + 50, midY, 1, false));
+            double shift = 50d / band.width;
+            assert Math.abs((zc.getZoom().getEnd() - zc.getZoom().getStart()) - span1) < 1e-9
+                    : "窗拖应保持窗宽";
+            assert Math.abs(zc.getZoom().getStart() - (s1 + shift)) < 0.02
+                    : "窗拖应整窗平移, got start " + zc.getZoom().getStart() + " exp≈" + (s1 + shift);
+
+            // ⑧ 交互：最小窗宽钳制经拖动生效——end 手柄拖过 start → 窗宽钳在 MIN_WINDOW
+            double s2 = zc.getZoom().getStart();
+            int endPx2 = band.x + (int) Math.round(zc.getZoom().getEnd() * band.width);
+            zc.dispatchEvent(new MouseEvent(zc, MouseEvent.MOUSE_PRESSED, stamp, mods, endPx2, midY, 1, false));
+            zc.dispatchEvent(new MouseEvent(zc, MouseEvent.MOUSE_DRAGGED, stamp, mods, band.x + 2, midY, 1, false));
+            zc.dispatchEvent(new MouseEvent(zc, MouseEvent.MOUSE_RELEASED, stamp, mods, band.x + 2, midY, 1, false));
+            assert Math.abs(zc.getZoom().getWindowSize() - ChartZoom.MIN_WINDOW) < 1e-9
+                    : "手柄拖越对侧 → 最小窗宽钳制, got " + zc.getZoom().getWindowSize();
+            assert zc.getZoom().getStart() == s2 : "越界拖动不应改动 start";
+
+            // ⑨ zoomBand 优先：带内 moved 走手型光标且不探测 hover；带外恢复
+            int calls0 = zc.hoverCalls[0];
+            zc.dispatchEvent(new MouseEvent(zc, MouseEvent.MOUSE_MOVED, stamp, 0, band.x + band.width / 2, midY, 0, false));
+            assert zc.hoverCalls[0] == calls0 : "带内 moved 应抑制 hover 探测（zoomBand 优先）";
+            assert zc.getCursor().getType() == java.awt.Cursor.HAND_CURSOR : "带内应为手型光标";
+            zc.dispatchEvent(new MouseEvent(zc, MouseEvent.MOUSE_MOVED, stamp, 0, 2, 2, 0, false));
+            assert zc.hoverCalls[0] == calls0 + 1 : "带外 moved 应恢复 hover 探测";
+            assert zc.getCursor().getType() == java.awt.Cursor.DEFAULT_CURSOR : "带外应恢复默认光标";
+
+            // ⑩ 关闭态：plot 高度还原、band 清空、窗口状态保留（模型独立）
+            zc.setZoomEnabled(false);
+            render(zc);
+            assert zc.lastPlotRect().height == basePlot.height : "关闭 zoom 后 plot 高度应还原";
+            assert zc.zoomBandRect() == null : "关闭 zoom 后无 band";
+            assert Math.abs(zc.getZoom().getWindowSize() - ChartZoom.MIN_WINDOW) < 1e-9
+                    : "关闭 zoom 不清零窗口状态（模型独立）";
+            assert zc.zoomStartIndex(8) == 0 && zc.zoomEndIndex(8) == 8 : "关闭后窗口索引回全量";
+        } finally {
+            org.swelement.core.Animator.setAnimationsEnabled(animPrev);
+        }
 
         // ⑧ 移除层级安全（removeNotify→hideChartTip 不抛异常）
         c.removeNotify();

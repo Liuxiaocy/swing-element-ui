@@ -220,6 +220,9 @@ public class AstScatterChart extends AstChart {
                 double[] p = ps.get(si)[pi];
                 // 非有限值（NaN/±∞）跳过绘制（T3 同源裁定；长度 <2 为防御）
                 if (p.length < 2 || !isFinite(p[0]) || !isFinite(p[1])) continue;
+                // 缩放窗口外（X 域外）点不画（V4 T8；y 域保持全量不过滤）——
+                // 逐像素裁切虽也能挡住域外点，但气泡半径可回渗入域内，显式过滤兜底
+                if (p[0] < xd[0] || p[0] > xd[1]) continue;
                 int cx = plotX(xs, plot, p[0]);
                 int cy = plotY(ys, plot, p[1]);
                 int r = POINT_R;
@@ -258,6 +261,7 @@ public class AstScatterChart extends AstChart {
             for (int pi = 0; pi < ps.get(si).length; pi++) {
                 double[] p = ps.get(si)[pi];
                 if (p.length < 2 || !isFinite(p[0]) || !isFinite(p[1])) continue; // 非有限值不命中
+                if (p[0] < xd[0] || p[0] > xd[1]) continue; // 缩放窗口外点不命中（V4 T8）
                 int cx = plotX(xs, plot, p[0]);
                 int cy = plotY(ys, plot, p[1]);
                 double dist = Math.hypot(px - cx, py - cy);
@@ -310,8 +314,9 @@ public class AstScatterChart extends AstChart {
         for (double t : ticks) {
             String label = LinearScale.formatTick(t, step);
             int lw = fm.stringWidth(label);
+            // 下移滑块带条带（V4 T8）：标签保持 zoom 关闭时的绝对位置，不被 band 覆盖
             g2.drawString(label, plotX(xs, plot, t) - lw / 2f,
-                    plot.y + plot.height + gap + fm.getAscent());
+                    plot.y + plot.height + zoomBandStripHeight() + gap + fm.getAscent());
         }
     }
 
@@ -324,7 +329,8 @@ public class AstScatterChart extends AstChart {
         g2.setColor(axisTextColor(theme()));
         int gap = theme().getSpaceXs();
         if (xLabel != null) {
-            int y = plot.y + plot.height + gap + fm.getHeight() + gap + fm.getAscent();
+            int y = plot.y + plot.height + zoomBandStripHeight() + gap + fm.getHeight()
+                    + gap + fm.getAscent();
             g2.drawString(xLabel, plot.x + (plot.width - fm.stringWidth(xLabel)) / 2f, y);
         }
         if (yLabel != null) {
@@ -393,6 +399,9 @@ public class AstScatterChart extends AstChart {
      * 指定轴值域：可见点 min/max ±8% padding；极值相等时对称外扩（±|v|×0.1+1，
      * 同 AstLineChart 先例）。isX=true 取 p[0]，否则 p[1]。
      * 非有限值（NaN/±∞）当无数据跳过：∞/NaN 入 niceTicks 产生 NaN 档（T3 同源裁定）。
+     * <p>V4 T8 dataZoom：X 域在 zoomActive() 时收缩为窗口子域
+     * （xmin' = xmin + (xmax−xmin)·zoom.start，y 域保持全量）。paintPlot 与
+     * locateHover 共用本方法——paint/locate 域口径天然一致（V3 T6 一致性纪律）。
      */
     double[] domainForTest(boolean isX) {
         double dmin = Double.MAX_VALUE, dmax = -Double.MAX_VALUE;
@@ -414,7 +423,13 @@ public class AstScatterChart extends AstChart {
             dmax += Math.abs(dmax) * 0.1d + 1d;
         }
         double pad = (dmax - dmin) * DOMAIN_PAD;
-        return new double[]{dmin - pad, dmax + pad};
+        double[] out = new double[]{dmin - pad, dmax + pad};
+        if (isX && zoomActive()) {
+            double s = getZoom().getStart(), e = getZoom().getEnd();
+            double x0 = out[0], span = out[1] - out[0];
+            out = new double[]{x0 + span * s, x0 + span * e};
+        }
+        return out;
     }
 
     /** paint 后查询 X 轴值域（自检用）。 */
@@ -560,6 +575,40 @@ public class AstScatterChart extends AstChart {
             System.out.println("  scatter 2000-point render: " + costMs + " ms");
             assert costMs < 500 : "2000 点渲染应 < 500ms, got " + costMs + "ms";
             assert bigImg.getWidth() == 480 : "渲染完成";
+
+            // ⑥d（V4 T8）dataZoom：X domain 收缩为窗口子域，域外点不画不命中；y 域保持全量。
+            // 样本 X 全量域≈[7.6,42.4]，窗 [0.5,1] → 收缩域≈[25,42.4]：左半域外点
+            // (10,20)/(15,30) 不绘制，域内点 (40,15) 正常。
+            double[] ydFull = sc.yDomainForTest();
+            sc.setZoomEnabled(true);
+            sc.getZoom().setRange(0.5, 1.0);
+            BufferedImage imgZ = render(sc);
+            Rectangle zp = sc.lastPlotRect();
+            double[] xdZ = sc.xDomainForTest();
+            double[] ydZ = sc.yDomainForTest();
+            assert ydZ[0] == ydFull[0] && ydZ[1] == ydFull[1] : "y 域应保持全量";
+            assert xdZ[0] > xd[0] && Math.abs(xdZ[1] - xd[1]) < 1e-9
+                    : "X domain 左缘应收缩为窗口子域, got [" + xdZ[0] + "," + xdZ[1] + "] exp≤" + xd[0];
+            // 域外点 (10,20)：其原域像素位不应再有系列 A 色（domain 收缩后该点被过滤）
+            int leftPx = (int) (zp.x + (10d - xd[0]) / (xd[1] - xd[0]) * zp.width);
+            int leftPy = (int) (zp.y + (1 - (20d - yd[0]) / (yd[1] - yd[0])) * zp.height);
+            assert !hasColorNear(imgZ, leftPx, leftPy, colorOf(sc, 0), 8) : "域外点 (10,20) 不应绘制";
+            // 域内点 (40,15) 仍在（用收缩域求其屏幕位），且可命中
+            double nx40 = (40d - xdZ[0]) / (xdZ[1] - xdZ[0]);
+            int rightPx = (int) (zp.x + nx40 * zp.width);
+            int rightPy = (int) (zp.y + (1 - (15d - yd[0]) / (yd[1] - yd[0])) * zp.height);
+            assert hasColorNear(imgZ, rightPx, rightPy, colorOf(sc, 0), 8) : "域内点 (40,15) 应绘制";
+            assert sc.locateHoverForTest(leftPx, leftPy) == null : "域外点不应命中";
+            HoverInfo hz = sc.locateHoverForTest(rightPx, rightPy);
+            assert hz != null && hz.series == 0 : "域内点应命中系列 A";
+            // zoom 关闭回归：域外点恢复绘制（plot 高度还原 → 先渲染再取布局，
+            // 探针 y 按还原后布局重算；x 不变——zoom 只缩减 plot 高度）
+            sc.setZoomEnabled(false);
+            BufferedImage imgOff = render(sc);
+            Rectangle zoff = sc.lastPlotRect();
+            int leftPyOff = (int) (zoff.y + (1 - (20d - yd[0]) / (yd[1] - yd[0])) * zoff.height);
+            assert hasColorNear(imgOff, leftPx, leftPyOff, colorOf(sc, 0), 8)
+                    : "关闭 zoom 后 (10,20) 应恢复绘制";
 
             // ⑦ 轴刻度/轴名文字对比度（当前主题；基类 ⑦ 已测四主题矩阵）
             assertContrast(axisTextColor(theme()), theme().getFillBlank(),

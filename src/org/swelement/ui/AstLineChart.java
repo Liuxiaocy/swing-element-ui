@@ -103,11 +103,15 @@ public class AstLineChart extends AstChart {
         List<double[]> ps = paintSeries();
         List<Series> series = visibleSeries();
         if (ps.isEmpty()) return;
+        // 缩放窗口（V4 T8）：类目遍历取窗口子集 [from,to)，bandCenter 仍用绝对索引；
+        // 值域/类目刻度保持全量（缩略条需数据全貌，y 轴不随窗口跳动）
+        int from = zoomStartIndex(d.getCategoryCount());
+        int to = zoomEndIndex(d.getCategoryCount());
         double[] dm = domain();
         LinearScale vs = new LinearScale(dm[0], dm[1]);
         CategoryScale cs = new CategoryScale(d.getCategoryCount());
         paintYAxis(g2, plot, vs, LinearScale.niceTicks(dm[0], dm[1], 5));
-        paintXLabels(g2, plot, cs, d.getCategories());
+        paintXLabels(g2, plot, cs, d.getCategories().subList(from, to), from);
         float enter = Math.max(0f, Math.min(1f, enterP));
         boolean clipEnter = enter < 1f;
         if (clipEnter) {
@@ -118,7 +122,7 @@ public class AstLineChart extends AstChart {
         for (int si = 0; si < ps.size(); si++) {
             Series s = series.get(si);
             Color color = effectiveColor(s);
-            List<double[]> runs = collectRuns(ps.get(si), cs, vs, plot);
+            List<double[]> runs = collectRuns(ps.get(si), cs, vs, plot, from, to);
             Path2D path = buildStrokePath(runs);
             if (path == null) continue;
             if (area) {
@@ -133,8 +137,9 @@ public class AstLineChart extends AstChart {
             g2.setStroke(new BasicStroke(LINE_W, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             g2.draw(path);
             // hover 数据点标记（仅 hover 类目时显示；陈旧索引防御——基类 dataChanged
-            // 不重置 hoverCategory（T4 已知 minor，立案勿顺手修），数据变短后可能越界）
-            if (hoverCategory >= 0 && hoverCategory < cs.getCount()
+            // 不重置 hoverCategory（T4 已知 minor，立案勿顺手修），数据变短后可能越界；
+            // 窗口外类目不画标记（V4 T8：与 locateHover 窗口过滤一致））
+            if (hoverCategory >= from && hoverCategory < cs.getCount()
                     && hoverCategory < ps.get(si).length) {
                 double v = ps.get(si)[hoverCategory];
                 if (!Double.isNaN(v)) {
@@ -150,6 +155,26 @@ public class AstLineChart extends AstChart {
         if (clipEnter) g2.dispose();
     }
 
+    /** 滑块缩略渲染（V4 T8）：全量数据微缩折线（线宽 1，全量域），窗外部分由基类遮罩弱化。 */
+    @Override
+    protected void paintZoomThumb(Graphics2D g2, Rectangle band) {
+        ChartData d = getChartData();
+        if (d == null || d.getCategoryCount() < 2) return;
+        List<double[]> ps = paintSeries();
+        List<Series> series = visibleSeries();
+        if (ps.isEmpty()) return;
+        double[] dm = domain(); // 全量域：缩略条呈现数据全貌
+        LinearScale vs = new LinearScale(dm[0], dm[1]);
+        CategoryScale cs = new CategoryScale(d.getCategoryCount());
+        g2.setStroke(new BasicStroke(1f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        for (int si = 0; si < ps.size(); si++) {
+            g2.setColor(effectiveColor(series.get(si)));
+            Path2D path = buildStrokePath(
+                    collectRuns(ps.get(si), cs, vs, band, 0, d.getCategoryCount()));
+            if (path != null) g2.draw(path);
+        }
+    }
+
     @Override
     protected HoverInfo locateHover(int px, int py) {
         ChartData d = getChartData();
@@ -157,9 +182,12 @@ public class AstLineChart extends AstChart {
         Rectangle plot = lastPlotRect();
         if (plot == null || !plot.contains(px, py)) return null;
         CategoryScale cs = new CategoryScale(d.getCategoryCount());
+        // 缩放窗口（V4 T8）：只在窗口子集内找最近类目——与 paintPlot 同一窗口口径
+        int from = zoomStartIndex(d.getCategoryCount());
+        int to = zoomEndIndex(d.getCategoryCount());
         int cat = -1;
         double best = Double.MAX_VALUE;
-        for (int c = 0; c < d.getCategoryCount(); c++) {
+        for (int c = from; c < to; c++) {
             double center = plot.x + cs.bandCenter(c) * plot.width;
             double dist = Math.abs(px - center);
             if (dist < best) { best = dist; cat = c; }
@@ -201,17 +229,18 @@ public class AstLineChart extends AstChart {
 
     /**
      * 收集连续非空缺段的点坐标：每段一个 [x0,y0,x1,y1,…] 数组（像素坐标）。
-     * 空缺（NaN）抬笔分段；值多于类目时越界部分无处安放，跳过。
+     * 空缺（NaN）抬笔分段；类目遍历限 [from,to)（V4 T8 缩放窗口；bandCenter 用绝对
+     * 索引，故窗口内点仍落在全量带位上）；值多于窗口时越界部分无处安放，跳过。
      */
     private List<double[]> collectRuns(double[] vals, CategoryScale cs,
-                                       LinearScale vs, Rectangle plot) {
+                                       LinearScale vs, Rectangle plot, int from, int to) {
         List<double[]> runs = new ArrayList<double[]>();
-        int n = Math.min(vals.length, cs.getCount());
+        int n = Math.min(to, vals.length);
         double[] runX = new double[n + 1];
         double[] runY = new double[n + 1];
         int run = 0;
-        for (int i = 0; i <= n; i++) {
-            if (i < n && !Double.isNaN(vals[i])) {
+        for (int i = from; i <= n; i++) {
+            if (i < n && i >= 0 && !Double.isNaN(vals[i])) {
                 runX[run] = plot.x + cs.bandCenter(i) * plot.width;
                 runY[run] = plotY(vs, plot, vals[i]);
                 run++;
@@ -424,6 +453,73 @@ public class AstLineChart extends AstChart {
             }
             assert right == 0 : "入场中途右半不应出现折线像素, got " + right;
             line.anim.setProgress(A_ENTER, 1f);
+
+            // ⑤d（V4 T8）缩放窗口：paint/locate/类目标签三处一致的窗口过滤。
+            // 12 点单调数据开 zoom [0.25,0.75] → 窗口 [3,9) 恰 6 类目：窗外（cat1=20）
+            // 无折线无标签、窗内（cat5=60）有；zoom 关闭回归全量。
+            ChartData d12 = new ChartData(java.util.Arrays.asList(
+                    "1月", "2月", "3月", "4月", "5月", "6月",
+                    "7月", "8月", "9月", "10月", "11月", "12月"));
+            double[] v12 = new double[12];
+            for (int i = 0; i < 12; i++) v12[i] = 10d * (i + 1);
+            d12.addSeries(new Series("M", v12));
+            AstLineChart l12 = new AstLineChart(d12);
+            l12.setSize(480, 320);
+            Color cM = colorOf(l12, 0);
+            BufferedImage img12off = render(l12); // zoom 关闭基线
+            CategoryScale cs12 = new CategoryScale(12);
+            double[] dm12 = l12.domainForTest();
+            org.swelement.chart.LinearScale vs12 =
+                    new org.swelement.chart.LinearScale(dm12[0], dm12[1]);
+            int outX = (int) (l12.lastPlotRect().x + cs12.bandCenter(1) * l12.lastPlotRect().width);
+            int inX = (int) (l12.lastPlotRect().x + cs12.bandCenter(5) * l12.lastPlotRect().width);
+            // 探针 y 按各自布局状态计算（zoom 启用使 plot 高度缩减，数据 y 随之变化）
+            int outYOff = l12.plotYForTest(vs12, l12.lastPlotRect(), 20d);
+            assert hasColorNear(img12off, outX, outYOff, cM, 6) : "zoom 关闭时 cat1 应有折线";
+            l12.setZoomEnabled(true);
+            l12.getZoom().setRange(0.25, 0.75);
+            BufferedImage img12 = render(l12);
+            Rectangle plotOn = l12.lastPlotRect();
+            int outYOn = l12.plotYForTest(vs12, plotOn, 20d);
+            int inYOn = l12.plotYForTest(vs12, plotOn, 60d);
+            assert l12.zoomStartIndex(12) == 3 && l12.zoomEndIndex(12) == 9
+                    : "窗口 [0.25,0.75]×12 → [3,9) 恰 6 类目, got ["
+                      + l12.zoomStartIndex(12) + "," + l12.zoomEndIndex(12) + ")";
+            assert !hasColorNear(img12, outX, outYOn, cM, 6) : "窗口外 cat1 不应再有折线";
+            assert hasColorNear(img12, inX, inYOn, cM, 6) : "窗口内 cat5 应有折线";
+            // locate 一致：类目遍历限窗口子集——窗外位置命中吸附到最近窗口类目（from），
+            // 窗内命中为绝对类目索引（类目轴 hover 语义：吸附最近列，12px 仅约束 hitSeries）
+            HoverInfo hitOut = l12.locateHover(outX, outYOn);
+            assert hitOut != null && hitOut.category >= 3 && hitOut.category < 9
+                    : "窗外位置命中应吸附窗口内类目（遍历限 [3,9)）, got "
+                      + (hitOut == null ? "null" : String.valueOf(hitOut.category));
+            HoverInfo hit12 = l12.locateHover(inX, inYOn);
+            assert hit12 != null && hit12.category == 5 : "窗口内应命中绝对类目 5, got "
+                    + (hit12 == null ? "null" : String.valueOf(hit12.category));
+            // 类目标签子集：绘制于滑块带之下——窗外类目带下无文字墨水、窗内有
+            Rectangle band12 = l12.zoomBandRect();
+            int labelY0 = band12.y + band12.height + 2;
+            boolean outLabel = false, inLabel = false;
+            for (int dy = 0; dy < 12 && !(outLabel && inLabel); dy++) {
+                for (int dx = -14; dx <= 14; dx++) {
+                    if (((img12.getRGB(outX + dx, labelY0 + dy) >>> 24) & 0xFF) >= 200) outLabel = true;
+                    if (((img12.getRGB(inX + dx, labelY0 + dy) >>> 24) & 0xFF) >= 200) inLabel = true;
+                }
+            }
+            assert !outLabel : "窗外类目标签不应绘制（子集标签）";
+            assert inLabel : "窗内类目标签应绘制于滑块带之下";
+            // 缩略条：全量微缩折线——滑块带内应有系列色墨水（窗内区域）
+            Rectangle bandIn = l12.zoomBandRect();
+            boolean thumbInk = false;
+            for (int y = bandIn.y; y < bandIn.y + bandIn.height && !thumbInk; y++) {
+                for (int x = bandIn.x + 5; x < bandIn.x + bandIn.width - 5 && !thumbInk; x++) {
+                    thumbInk = colorNear(img12, x, y, cM, 60);
+                }
+            }
+            assert thumbInk : "缩略条内应有全量微缩折线墨水";
+            // zoom 关闭回归：全量折线恢复
+            l12.setZoomEnabled(false);
+            assert hasColorNear(render(l12), outX, outYOff, cM, 6) : "关闭 zoom 应恢复全量折线";
 
             // ⑥ 负值域：最宽刻度是带负号的长标签（如 -2500000），只量末档（0）会低估
             // left inset，标签左溢出组件被裁——断言 axisInsets ≥ 最宽标签 + gap，
