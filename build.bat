@@ -345,6 +345,34 @@ echo --- AstChartDemo self-check（V2 扩展）---
 "%JRUN%" -ea -cp out org.swelement.demo.AstChartDemo --selfcheck
 if %ERRORLEVEL% NEQ 0 ( echo AstChartDemo self-check FAILED & exit /b 1 )
 
+echo --- LinearColorScale self-check（V3）---
+"%JRUN%" -ea -cp out org.swelement.chart.LinearColorScale
+if %ERRORLEVEL% NEQ 0 ( echo LinearColorScale self-check FAILED & exit /b 1 )
+
+echo --- HeatmapData self-check（V3）---
+"%JRUN%" -ea -cp out org.swelement.chart.HeatmapData
+if %ERRORLEVEL% NEQ 0 ( echo HeatmapData self-check FAILED & exit /b 1 )
+
+echo --- CalendarHeatmapData self-check（V3）---
+"%JRUN%" -ea -cp out org.swelement.chart.CalendarHeatmapData
+if %ERRORLEVEL% NEQ 0 ( echo CalendarHeatmapData self-check FAILED & exit /b 1 )
+
+echo --- AstHeatmap self-check（V3）---
+"%JRUN%" -ea -cp out org.swelement.ui.AstHeatmap
+if %ERRORLEVEL% NEQ 0 ( echo AstHeatmap self-check FAILED & exit /b 1 )
+
+echo --- AstCalendarHeatmap self-check（V3）---
+"%JRUN%" -ea -cp out org.swelement.ui.AstCalendarHeatmap
+if %ERRORLEVEL% NEQ 0 ( echo AstCalendarHeatmap self-check FAILED & exit /b 1 )
+
+echo --- AstFunnel self-check（V3）---
+"%JRUN%" -ea -cp out org.swelement.ui.AstFunnel
+if %ERRORLEVEL% NEQ 0 ( echo AstFunnel self-check FAILED & exit /b 1 )
+
+echo --- AstChartDemo self-check（V3 扩展）---
+"%JRUN%" -ea -cp out org.swelement.demo.AstChartDemo --selfcheck
+if %ERRORLEVEL% NEQ 0 ( echo AstChartDemo self-check FAILED & exit /b 1 )
+
 echo --- Docs consistency (snippets / links / commands) ---
 "%JAVAC%" -encoding UTF-8 -cp out -d out tools\DocSnippetCheck.java
 if %ERRORLEVEL% NEQ 0 ( echo DocSnippetCheck compile FAILED & exit /b 1 )
