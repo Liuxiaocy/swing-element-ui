@@ -69,6 +69,8 @@ public class AstSankey extends AstDisplayComponent {
     private SankeyLayout.Result lastLayout;
     /** 最近一次 paint 的消费侧缎带（重排后）。 */
     private List<Ribbon> lastRibbons;
+    /** 最近一次 paint 的节点名快照（与 lastLayout 同源；命中测试防陈旧布局窗口）。 */
+    private List<String> lastNodeNames;
     /** 最近一次 paint 的绘制区留白。 */
     private int lastPad;
     /** hover 中的节点下标（data.getNodes() 内）；无 hover 为 -1。 */
@@ -224,17 +226,25 @@ public class AstSankey extends AstDisplayComponent {
         repaint();
     }
 
-    /** 节点命中：矩形含点（组件坐标，含 pad 平移）。 */
+    /**
+     * 节点命中：矩形含点（组件坐标，含 pad 平移；左右/下沿均含含端不对称已消除——右/下开区间）。
+     * 遍历绘制时快照 {@link #lastNodeNames}（与 lastLayout 同源）——换数据未重绘的 EDT 窗口内，
+     * 陈旧布局中已不在当前 data 的名字跳过（不得在 Swing 监听器内抛 unknown node IAE），
+     * 仍存在的名字按当前 data 下标报告（tooltip 吞吐按名字取自当前数据）。
+     */
     private int hitNode(int x, int y) {
-        if (lastLayout == null || data == null) return -1;
-        List<String> nodes = data.getNodes();
-        for (int i = 0; i < nodes.size(); i++) {
-            String n = nodes.get(i);
+        if (lastNodeNames == null || lastLayout == null || data == null) return -1;
+        List<String> current = data.getNodes();
+        for (int i = 0; i < lastNodeNames.size(); i++) {
+            String n = lastNodeNames.get(i);
             Point2D.Double p = lastLayout.nodePosition(n);
             int rx = lastPad + (int) Math.round(p.x);
             int ry = lastPad + (int) Math.round(p.y);
             int rh = Math.max(1, (int) Math.round(lastLayout.nodeHeight(n)));
-            if (x >= rx && x < rx + NODE_W && y >= ry && y <= ry + rh) return i;
+            if (x >= rx && x < rx + NODE_W && y >= ry && y < ry + rh) {
+                int cur = current.indexOf(n);
+                if (cur >= 0) return cur;
+            }
         }
         return -1;
     }
@@ -269,10 +279,14 @@ public class AstSankey extends AstDisplayComponent {
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
         int w = getWidth(), h = getHeight();
-        if (w <= 0 || h <= 0 || data == null) { lastLayout = null; lastRibbons = null; return; }
+        if (w <= 0 || h <= 0 || data == null) {
+            lastLayout = null; lastRibbons = null; lastNodeNames = null; return;
+        }
         int pad = theme().getSpaceElement();
         double areaW = w - pad * 2.0, areaH = h - pad * 2.0;
-        if (areaW < NODE_W || areaH <= 0) { lastLayout = null; lastRibbons = null; return; }
+        if (areaW < NODE_W || areaH <= 0) {
+            lastLayout = null; lastRibbons = null; lastNodeNames = null; return;
+        }
         Graphics2D g2 = createGraphics(g);
         try {
             float alpha = Math.max(0.15f, anim.getProgress(A_FADE));
@@ -287,6 +301,7 @@ public class AstSankey extends AstDisplayComponent {
             }
             // 节点矩形（色板按序）+ 1px fillBlank 描边 + 名称标签（首列右 / 末列左 / 中列右）
             List<String> nodes = data.getNodes();
+            lastNodeNames = new ArrayList<String>(nodes); // 绘制时快照：命中测试与 lastLayout 同源
             int maxCol = 0;
             for (String n : nodes) maxCol = Math.max(maxCol, lastLayout.columnOf(n));
             FontMetrics fm = g2.getFontMetrics(theme().getFontCaption());
@@ -483,11 +498,14 @@ public class AstSankey extends AstDisplayComponent {
             //    AssertionError → 还原无残留
             sk.assertLinkPixel(img);
             breakRibbonWidthForTest = true;
-            BufferedImage broken = render(sk);
-            boolean detected = false;
-            try { sk.assertLinkPixel(broken); } catch (AssertionError ex) { detected = true; }
-            assert detected : "反向验证：连线宽破坏（width 恒 1px）必须被真实 AssertionError 侦测";
-            breakRibbonWidthForTest = false;
+            try {
+                BufferedImage broken = render(sk);
+                boolean detected = false;
+                try { sk.assertLinkPixel(broken); } catch (AssertionError ex) { detected = true; }
+                assert detected : "反向验证：连线宽破坏（width 恒 1px）必须被真实 AssertionError 侦测";
+            } finally {
+                breakRibbonWidthForTest = false; // 中途断言失败也必须还原，防污染后续断言
+            }
             sk.assertLinkPixel(render(sk)); // 还原无残留
 
             // ⑥ 标签像素：首列节点（甲）右侧、末列节点（丁）左侧有文字像素；反向侧无
@@ -554,6 +572,27 @@ public class AstSankey extends AstDisplayComponent {
             sk.setSankeyData(d);
             render(sk);
             assert sk.lastLayoutForTest().linkSegments().size() == 5 : "换回后布局随原数据（5 段）";
+
+            // ⑧-b 陈旧布局守卫（评审 Important）：换数据后**不渲染**直接 mouseMoved 到旧布局节点位置——
+            //    hitNode 遍历绘制时快照 lastNodeNames（与 lastLayout 同源），新数据已不存在的名字跳过，
+            //    不得在 Swing 监听器内抛 unknown node IAE（EDT 上 setSankeyData 与 repaint 之间的窗口）
+            sk.setSankeyData(d2); // 不渲染：lastLayout/lastNodeNames 仍是 d 的 4 节点布局
+            sk.onMovedForTest(pad + (int) Math.round(lay.nodePosition("乙").x) + NODE_W / 2, pad + 10);
+            assert sk.hoverNode == -1 && sk.hoverLink == -1
+                    : "陈旧布局位置不得命中（名字已不在新数据），且不得抛 IAE";
+            SankeyData d3 = new SankeyData();
+            d3.addNode("甲");
+            d3.addNode("戊");
+            d3.addLink("甲", "戊", 3);
+            sk.setSankeyData(d3);
+            sk.onMovedForTest(pad + (int) Math.round(lay.nodePosition("甲").x) + NODE_W / 2, pad + 10);
+            assert sk.hoverNode == 0 && "甲".equals(sk.tipTitle) && "3".equals(sk.tipValue)
+                    : "新旧同名节点在旧布局位置命中应报告当前数据下标与吞吐, got "
+                    + sk.hoverNode + "/" + sk.tipTitle + "/" + sk.tipValue;
+            sk.hideTipForTest();
+            sk.setSankeyData(d);
+            render(sk);
+            assert sk.lastLayoutForTest().linkSegments().size() == 5 : "数据还原后布局随原数据（5 段）";
 
             // ⑨ 标签文字对比度（实际绘制色 vs 画布底色，AstHeatmap 先例）
             assertContrast(labelTextColor(), theme().getFillBlank(), "sankey 标签", 4.5f);
