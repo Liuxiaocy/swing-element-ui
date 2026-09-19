@@ -484,7 +484,11 @@ public class AstTimeline extends AstDisplayComponent {
     }
     /** paint/getPreferredSize 共用的折行结果。 */
     private static java.util.List<String> bubbleLines() {
-        FontMetrics fm = descBalloon.getFontMetrics(descBalloon.theme().getFontSmall());
+        // 终审 B1 修复：theme() 是 AstAbstractComponent 的 protected 方法，
+        // 从静态上下文以超类类型限定访问（descBalloon.theme()）违反 JLS 6.6.2，编译失败；
+        // 改取 ThemeManager 当前主题（与原 Write 版一致的最小改动）。
+        FontMetrics fm = descBalloon.getFontMetrics(
+                org.swelement.core.theme.ThemeManager.getCurrent().getFontSmall());
         return wrapBubble(fm, descBubbleText, BUBBLE_MAX_W - 2 * BUBBLE_PAD_X);
     }
 
