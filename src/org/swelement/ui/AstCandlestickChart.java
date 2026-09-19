@@ -139,10 +139,14 @@ public class AstCandlestickChart extends AstChart {
         paintXLabels(g2, plot, cs, d.getCategories());
         float enter = Math.max(0f, Math.min(1f, enterP));
         int candleW = (int) Math.min(MAX_CANDLE_W, cs.bandExtent() * plot.width * CANDLE_BAND_RATIO);
+        // 错峰偏移按类目数归一（评审 T4 修复）：少量烛保持 0.05 步进原观感；大量烛偏移
+        // 压缩为 0.4/n，保证 enter=1 时末项 phase = 1.4 − (n−1)×0.4/n ≥ 1.0——
+        // 固定 0.05 步进下 i≥28 恒 0，第 29 根起永久不绘制（K 线类目无界，静默丢数据）
+        float stagger = Math.min(0.05f, 0.4f / Math.max(1, d.size()));
         for (int i = 0; i < d.size(); i++) {
             Candle c = d.get(i);
-            // 逐烛错峰渐入（漏斗先例）：相位 clamp(enter×1.4 − i×0.05)
-            float phase = Math.max(0f, Math.min(1f, enter * 1.4f - i * 0.05f));
+            // 逐烛错峰渐入（漏斗先例）：相位 clamp(enter×1.4 − i×stagger)
+            float phase = Math.max(0f, Math.min(1f, enter * 1.4f - i * stagger));
             if (phase <= 0f) continue;
             Color color = candleColor(c);
             int cx = (int) Math.round(plot.x + cs.bandCenter(i) * plot.width);
@@ -289,6 +293,24 @@ public class AstCandlestickChart extends AstChart {
             // ⑥c 空构造安全
             render(new AstCandlestickChart());
 
+            // ⑥d 长序列错峰相位按类目数归一：enter=1（禁动画全量）时末烛必须可见。
+            // （修复前相位 = clamp(1.4 − i×0.05)，i≥28 恒 0 → 第 29 根起永久不绘制——
+            //   K 线类目无界，季度日线量级即静默丢数据）
+            CandleData d60 = sampleMany(60);
+            AstCandlestickChart k60 = new AstCandlestickChart(d60);
+            k60.setSize(480, 320);
+            BufferedImage img60 = render(k60);
+            Rectangle plot60 = k60.lastPlotRect();
+            CategoryScale cs60 = new CategoryScale(60);
+            double[] dm60 = k60.domainForTest();
+            LinearScale vs60 = new LinearScale(dm60[0], dm60[1]);
+            Candle last = d60.get(59);
+            int cxLast = (int) Math.round(plot60.x + cs60.bandCenter(59) * plot60.width);
+            int yBodyLast = plotY(vs60, plot60, (last.getOpen() + last.getClose()) / 2d);
+            assert colorNear(img60, cxLast, yBodyLast,
+                    last.isBull() ? theme().getDanger() : theme().getSuccess())
+                    : "⑥d 长序列末烛应可见（错峰相位按类目数归一）";
+
             // ⑦ 涨跌 token 可解析（文字对比度四主题矩阵由 super.selfCheck() ⑦ 覆盖）
             assert theme().getDanger() != null && theme().getSuccess() != null : "⑦ 涨跌 token 应可解析";
         } finally {
@@ -306,6 +328,22 @@ public class AstCandlestickChart extends AstChart {
                 new Candle(14, 16, 12, 13),
                 new Candle(13, 18, 11, 17),
                 new Candle(17, 19, 15, 17)));
+        return d;
+    }
+
+    /** n 根确定性样例（阴阳交替、值域有界），长序列错峰断言用。 */
+    private CandleData sampleMany(int n) {
+        List<String> cats = new ArrayList<String>();
+        List<Candle> cs = new ArrayList<Candle>();
+        for (int i = 0; i < n; i++) {
+            cats.add("c" + i);
+            double open = 10 + (i % 10);
+            boolean bull = i % 2 == 0;
+            double close = bull ? open + 5 : open - 3;
+            cs.add(new Candle(open, Math.max(open, close) + 2, Math.min(open, close) - 2, close));
+        }
+        CandleData d = new CandleData(cats);
+        d.addAll(cs);
         return d;
     }
 
