@@ -1,0 +1,70 @@
+package org.swelement.chart;
+
+/**
+ * K 线单根不可变值对象（可视化 V4 spec）：开/高/低/收。
+ * <p>校验：high ≥ max(open, close) 且 low ≤ min(open, close)，违者
+ * IllegalArgumentException（阴影可以为零，即 high == max(open,close)、low == min(open,close)）。
+ * {@code isBull()} = close >= open，开=收的十字星（doji）按阳线处理。
+ * <p>不携带颜色——组件侧按 {@link ColorMode} 经主题 token 解析涨跌色。
+ */
+public final class Candle {
+
+    private final double open;
+    private final double high;
+    private final double low;
+    private final double close;
+
+    public Candle(double open, double high, double low, double close) {
+        double bodyHigh = Math.max(open, close);
+        double bodyLow = Math.min(open, close);
+        if (high < bodyHigh) throw new IllegalArgumentException(
+                "high (" + high + ") must be >= max(open, close) (" + bodyHigh + ")");
+        if (low > bodyLow) throw new IllegalArgumentException(
+                "low (" + low + ") must be <= min(open, close) (" + bodyLow + ")");
+        this.open = open;
+        this.high = high;
+        this.low = low;
+        this.close = close;
+    }
+
+    public double getOpen() { return open; }
+
+    public double getHigh() { return high; }
+
+    public double getLow() { return low; }
+
+    public double getClose() { return close; }
+
+    /** 阳线 = close >= open（开=收的十字星按阳线）。 */
+    public boolean isBull() { return close >= open; }
+
+    // ==================== 自检 ====================
+
+    static void selfCheck() {
+        // Candle：校验/不可变语义/isBull
+        Candle up = new Candle(10, 15, 9, 14);
+        assert up.isBull() : "close>open 应为阳线";
+        assert up.getOpen() == 10d && up.getHigh() == 15d && up.getLow() == 9d
+                && up.getClose() == 14d : "getter ×4";
+        assert !new Candle(14, 15, 9, 10).isBull() : "close<open 阴线";
+        assert new Candle(10, 15, 9, 10).isBull() : "doji（开=收）按阳线";
+        boolean threw = false;
+        try { new Candle(10, 8, 9, 7); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "high < max(open,close) 应抛 IAE";
+        threw = false;
+        try { new Candle(10, 15, 11, 14); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "low > min(open,close) 应抛 IAE";
+        // 边界合法：阴影为零（high == max(open,close)，low == min(open,close)）
+        new Candle(10, 14, 10, 14);
+        // 阴线同样校验（实体高点为 open）
+        threw = false;
+        try { new Candle(14, 13, 9, 10); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "阴线 high < open 应抛 IAE";
+        threw = false;
+        try { new Candle(10, 15, 11, 9); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "阴线 low > close 应抛 IAE";
+        System.out.println("Candle self-check OK");
+    }
+
+    public static void main(String[] args) { selfCheck(); }
+}
