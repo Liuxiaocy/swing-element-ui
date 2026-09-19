@@ -5,6 +5,7 @@ import org.swelement.chart.XYChartData;
 import org.swelement.chart.XYSeries;
 
 import java.awt.*;
+import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
@@ -442,17 +443,75 @@ public class AstScatterChart extends AstChart {
     /** paint 后查询 Y 轴值域（自检用）。 */
     double[] yDomainForTest() { return domainForTest(false); }
 
-    // ==================== 框选刷选 Brush（V5 T8） ====================
+    // ==================== 框选刷选 Brush（V5 T9） ====================
 
-    /** 刷选消费方：选区内点命中（spec §6.2）——T9 实装真实图元命中，当前占位恒无命中。 */
+    /**
+     * 刷选命中（spec §6.2）：遍历当前绘制快照中的可见点（与 {@link #paintPlot}/
+     * {@link #locateHover} 同源——zoom 开启时 X 域外点先行过滤，即「zoom 裁剪后」口径），
+     * 点像素落入选区即收集。selection 为组件坐标，先按 {@link #lastPlotRect()} 裁剪再判断
+     * （与选区绘制同一坐标系，T3 一致性教训）。
+     * <p>返回索引为 <b>xyData 全量下标</b>：全部系列（含隐藏系列）点集展平后的绝对序号
+     * （各系列点数为后续系列基址）——不随缩放窗口/图例显隐重排，与 T5 hoverSeries
+     * 绝对索引、T8 hitTestBrush 一致性纪律同源。非有限值（NaN/±∞）点与长度 &lt; 2 的
+     * 防御性跳过，与 {@link #paintPlot} 不绘制的点保持同区。
+     */
     @Override
-    protected List<Integer> hitTestBrush(java.awt.Rectangle selection) {
-        return java.util.Collections.emptyList();
+    protected List<Integer> hitTestBrush(Rectangle selection) {
+        List<Integer> out = new ArrayList<Integer>();
+        Rectangle plot = lastPlotRect();
+        if (xyData == null || plot == null || selection == null) return out;
+        Rectangle sel = selection.intersection(plot); // 组件坐标选区按 plot 裁剪
+        if (sel.isEmpty()) return out;
+        List<double[][]> ps = paintPoints();
+        if (ps.isEmpty()) return out;
+        double[] xd = domainForTest(true), yd = domainForTest(false);
+        LinearScale xs = new LinearScale(xd[0], xd[1]);
+        LinearScale ys = new LinearScale(yd[0], yd[1]);
+        int base = 0; // 当前系列在全量点空间的基址（含隐藏系列点数累加）
+        int vi = 0;   // 可见系列在 ps 中的序
+        for (XYSeries s : xyData.getXYSeries()) {
+            if (s.isVisible()) {
+                double[][] arr = ps.get(vi++);
+                for (int pi = 0; pi < arr.length; pi++) {
+                    double[] p = arr[pi];
+                    if (p.length < 2 || !isFinite(p[0]) || !isFinite(p[1])) continue;
+                    if (p[0] < xd[0] || p[0] > xd[1]) continue; // 缩放窗口外不命中（与 paint/locate 同口径）
+                    if (sel.contains(plotX(xs, plot, p[0]), plotY(ys, plot, p[1]))) {
+                        out.add(base + pi);
+                    }
+                }
+            }
+            base += s.getPoints().size();
+        }
+        return out;
     }
 
+    /**
+     * 与 {@link #hitTestBrush} 索引同序的坐标明细：数据值 {@code double[]{x, y}}
+     * （数据坐标，与 tooltip X/Y 行同口径；size 维不携带）。
+     * <b>brushPoints 不得返回 null</b>（T8 评审遗留裁定）：空命中/空入参恒返回空列表。
+     */
     @Override
     protected List<double[]> brushPoints(List<Integer> indices) {
-        return java.util.Collections.emptyList();
+        List<double[]> out = new ArrayList<double[]>();
+        if (indices == null || indices.isEmpty() || xyData == null) return out;
+        int base = 0;
+        int k = 0; // indices 为 hitTestBrush 的升序输出，单趟展平遍历解码
+        List<XYSeries> all = xyData.getXYSeries();
+        for (int si = 0; si < all.size() && k < indices.size(); si++) {
+            List<double[]> pts = all.get(si).getPoints();
+            for (int pi = 0; pi < pts.size() && k < indices.size(); pi++) {
+                if (indices.get(k) == base + pi) {
+                    double[] p = pts.get(pi);
+                    // 防御：XYSeries 恒 {x,y} 或 {x,y,size}，长度 < 2 不可达
+                    out.add(p.length >= 2 ? new double[]{p[0], p[1]}
+                                          : new double[]{Double.NaN, Double.NaN});
+                    k++;
+                }
+            }
+            base += pts.size();
+        }
+        return out;
     }
 
     // ==================== 自检 ====================
@@ -630,6 +689,55 @@ public class AstScatterChart extends AstChart {
             assert hasColorNear(imgOff, leftPx, leftPyOff, colorOf(sc, 0), 8)
                     : "关闭 zoom 后 (10,20) 应恢复绘制";
 
+            // ⑥e（V5 T9）brush 消费：dispatchEvent 真实拖拽 → 回调收到全量绝对索引与数据坐标；
+            // zoom 并存时选区只命中窗口内点（索引仍为全量绝对下标，不随窗口重排）
+            sc.setBrushEnabled(true);
+            render(sc);
+            Rectangle bPlot = sc.lastPlotRect();
+            final int[] selCalls = {0};
+            final List<Integer> selIdx = new ArrayList<Integer>();
+            final List<double[]> selPts = new ArrayList<double[]>();
+            AstChart.BrushListener bl = new AstChart.BrushListener() {
+                public void brushSelected(List<Integer> idx, List<double[]> pts) {
+                    selCalls[0]++;
+                    selIdx.clear();
+                    selIdx.addAll(idx);
+                    selPts.clear();
+                    selPts.addAll(pts);
+                }
+                public void brushCleared() { }
+            };
+            sc.addBrushListener(bl);
+            long stamp = System.currentTimeMillis();
+            int mods = MouseEvent.BUTTON1_DOWN_MASK;
+            // 全 plot 选区（两角各内缩 2px；数据点距 plot 边缘 ≥8% padding，必在选区内）：
+            // zoom 关闭 → 全部 5 点命中，索引为 xyData 全量下标（A:0-2 / B:3-4）
+            dragBrush(sc, stamp, mods, bPlot.x + 2, bPlot.y + 2,
+                    bPlot.x + bPlot.width - 2, bPlot.y + bPlot.height - 2);
+            assert selCalls[0] == 1 : "release 应触发一次 brushSelected, got " + selCalls[0];
+            assert selIdx.equals(java.util.Arrays.asList(0, 1, 2, 3, 4))
+                    : "全 plot 选区应命中全部 5 点的全量绝对索引, got " + selIdx;
+            assert selPts.size() == 5 : "坐标明细应与索引同长, got " + selPts.size();
+            assert selPts.get(0)[0] == 10d && selPts.get(0)[1] == 20d
+                    : "索引 0 坐标应为数据值 (10,20), got " + selPts.get(0)[0] + "," + selPts.get(0)[1];
+            assert selPts.get(3)[0] == 15d && selPts.get(3)[1] == 30d
+                    : "索引 3（B 首点）坐标应为数据值 (15,30)（size 维不携带）, got "
+                      + selPts.get(3)[0] + "," + selPts.get(3)[1];
+            // zoom 并存：窗口 [0.25,1] → X 域外 (10,20)/(15,30) 不命中，命中索引仍全量绝对（1,2,4）
+            sc.setZoomEnabled(true);
+            sc.getZoom().setRange(0.25, 1.0);
+            render(sc);
+            Rectangle bPlotZ = sc.lastPlotRect();
+            dragBrush(sc, stamp, mods, bPlotZ.x + 2, bPlotZ.y + 2,
+                    bPlotZ.x + bPlotZ.width - 2, bPlotZ.y + bPlotZ.height - 2);
+            assert selCalls[0] == 2 : "zoom 下 release 应再次触发 brushSelected, got " + selCalls[0];
+            assert selIdx.equals(java.util.Arrays.asList(1, 2, 4))
+                    : "zoom 窗口外点不应命中且索引保持全量绝对下标, got " + selIdx;
+            sc.setZoomEnabled(false);
+            sc.getZoom().setRange(0d, 1d);
+            sc.setBrushEnabled(false);
+            sc.removeBrushListener(bl);
+
             // ⑦ 轴刻度/轴名文字对比度（当前主题；基类 ⑦ 已测四主题矩阵）
             assertContrast(axisTextColor(theme()), theme().getFillBlank(),
                     "scatter 轴刻度/轴名文字", 4.5f);
@@ -697,6 +805,14 @@ public class AstScatterChart extends AstChart {
             for (int x = 0; x < img.getWidth(); x++)
                 if (colorNear(img, x, y, c, 30)) n++;
         return n;
+    }
+
+    /** 自检专用：派发 press→drag→release 事件序列（brush 拖拽交互测试）。 */
+    private static void dragBrush(AstScatterChart c, long stamp, int mods,
+                                  int x1, int y1, int x2, int y2) {
+        c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_PRESSED, stamp, mods, x1, y1, 1, false));
+        c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_DRAGGED, stamp, mods, x2, y2, 1, false));
+        c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_RELEASED, stamp, mods, x2, y2, 1, false));
     }
 
     public static void main(String[] args) { new AstScatterChart().selfCheck(); }

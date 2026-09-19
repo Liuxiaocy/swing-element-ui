@@ -11,6 +11,7 @@ import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.Point;
 import java.awt.Rectangle;
+import java.awt.event.MouseEvent;
 import java.awt.geom.Path2D;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
@@ -324,17 +325,55 @@ public class AstLineChart extends AstChart {
                 Math.round(Math.max(0f, Math.min(1f, a)) * 255f));
     }
 
-    // ==================== 框选刷选 Brush（V5 T8） ====================
+    // ==================== 框选刷选 Brush（V5 T9） ====================
 
-    /** 刷选消费方：选区覆盖的类目命中（spec §6.2）——T9 实装真实图元命中，当前占位恒无命中。 */
+    /**
+     * 刷选命中（spec §6.2）：类目带中心（与 {@link #paintXLabels}/hover 同式
+     * {@code plot.x + bandCenter(c)·plot.width}）落在选区 x 区间内即命中——类目为
+     * 「全高带」语义，y 不参与判定。只遍历缩放窗口内可见类目（V4 T8 窗口口径，
+     * 与 {@link #paintPlot}/{@link #locateHover} 一致，T3 一致性教训），返回
+     * <b>绝对类目索引</b>（非窗口内相对下标——与 paintXLabels 的 fromIdx 同一纪律）。
+     * selection 为组件坐标，先按 {@link #lastPlotRect()} 裁剪再判断。空缺值（NaN）
+     * 类目仍按带覆盖命中（选中语义是「类目区间」而非数据点）。
+     */
     @Override
     protected List<Integer> hitTestBrush(Rectangle selection) {
-        return java.util.Collections.emptyList();
+        List<Integer> out = new ArrayList<Integer>();
+        ChartData d = getChartData();
+        Rectangle plot = lastPlotRect();
+        if (d == null || d.getCategoryCount() < 2 || plot == null || selection == null) return out;
+        Rectangle sel = selection.intersection(plot); // 组件坐标选区按 plot 裁剪
+        if (sel.isEmpty()) return out;
+        CategoryScale cs = new CategoryScale(d.getCategoryCount());
+        int from = zoomStartIndex(d.getCategoryCount());
+        int to = zoomEndIndex(d.getCategoryCount());
+        for (int c = from; c < to; c++) {
+            double cx = plot.x + cs.bandCenter(c) * plot.width;
+            if (cx >= sel.x && cx < sel.x + sel.width) out.add(c);
+        }
+        return out;
     }
 
+    /**
+     * 与 {@link #hitTestBrush} 索引同序的坐标明细：类目带中心像素
+     * {@code double[]{x, y}}——x = 带中心像素（类目轴无数据 x，带中心即其位置语义），
+     * y = 绘图区垂直中点（全高带选中的区域中心）。
+     * <b>brushPoints 不得返回 null</b>（T8 评审遗留裁定）：空命中/空入参恒返回空列表。
+     */
     @Override
     protected List<double[]> brushPoints(List<Integer> indices) {
-        return java.util.Collections.emptyList();
+        List<double[]> out = new ArrayList<double[]>();
+        ChartData d = getChartData();
+        Rectangle plot = lastPlotRect();
+        if (indices == null || indices.isEmpty() || d == null || plot == null) return out;
+        CategoryScale cs = new CategoryScale(d.getCategoryCount());
+        for (int i = 0; i < indices.size(); i++) {
+            int c = indices.get(i);
+            if (c < 0 || c >= d.getCategoryCount()) continue; // 防御：越界索引跳过
+            out.add(new double[]{plot.x + cs.bandCenter(c) * plot.width,
+                                 plot.y + plot.height / 2d});
+        }
+        return out;
     }
 
     // ==================== 自检 ====================
@@ -579,6 +618,65 @@ public class AstLineChart extends AstChart {
 
             // ⑦ 空数据安全
             render(new AstLineChart());
+
+            // ⑧（V5 T9）brush 消费：选区 x 区间覆盖类目带中心 → 绝对类目索引 + 带中心像素坐标；
+            // zoom 窗口开启时只命中窗口内类目（索引仍为绝对下标）
+            line.setBrushEnabled(true);
+            render(line);
+            Rectangle bPlot = line.lastPlotRect();
+            final int[] selCalls = {0};
+            final List<Integer> selIdx = new ArrayList<Integer>();
+            final List<double[]> selPts = new ArrayList<double[]>();
+            AstChart.BrushListener bl = new AstChart.BrushListener() {
+                public void brushSelected(List<Integer> idx, List<double[]> pts) {
+                    selCalls[0]++;
+                    selIdx.clear();
+                    selIdx.addAll(idx);
+                    selPts.clear();
+                    selPts.addAll(pts);
+                }
+                public void brushCleared() { }
+            };
+            line.addBrushListener(bl);
+            long stamp = System.currentTimeMillis();
+            int mods = MouseEvent.BUTTON1_DOWN_MASK;
+            // 选区覆盖类目 1、2（x 自 0.4 宽起至右缘内缩 2px；类目 0 带中心 1/6 在选区外）
+            CategoryScale csB = new CategoryScale(3);
+            double cx1 = bPlot.x + csB.bandCenter(1) * bPlot.width;
+            int brushX0 = bPlot.x + (int) (bPlot.width * 0.4);
+            dragBrush(line, stamp, mods, brushX0, bPlot.y + 2,
+                    bPlot.x + bPlot.width - 2, bPlot.y + bPlot.height - 2);
+            assert selCalls[0] == 1 : "release 应触发一次 brushSelected, got " + selCalls[0];
+            assert selIdx.equals(java.util.Arrays.asList(1, 2))
+                    : "选区应覆盖类目 1、2 的绝对索引, got " + selIdx;
+            assert selPts.size() == 2 : "坐标明细应与索引同长, got " + selPts.size();
+            assert Math.abs(selPts.get(0)[0] - cx1) < 1e-6
+                    : "索引 1 坐标 x 应为类目带中心像素, got " + selPts.get(0)[0] + " exp " + cx1;
+            assert Math.abs(selPts.get(0)[1] - (bPlot.y + bPlot.height / 2d)) < 1e-6
+                    : "索引 1 坐标 y 应为绘图区垂直中点, got " + selPts.get(0)[1];
+            // zoom 并存（复用 ⑤d 的 12 类目图）：窗口 [0.25,0.75] → 全 plot 选区只命中窗口内
+            // 类目，且为绝对索引 [3,9)（非窗口相对 0..5）
+            l12.setBrushEnabled(true);
+            l12.setZoomEnabled(true); // 窗口模型保留 ⑤d 的 [0.25,0.75]
+            assert l12.zoomStartIndex(12) == 3 && l12.zoomEndIndex(12) == 9
+                    : "窗口应仍为 [3,9), got [" + l12.zoomStartIndex(12) + "," + l12.zoomEndIndex(12) + ")";
+            render(l12);
+            Rectangle bPlot12 = l12.lastPlotRect();
+            final List<Integer> selIdx12 = new ArrayList<Integer>();
+            l12.addBrushListener(new AstChart.BrushListener() {
+                public void brushSelected(List<Integer> idx, List<double[]> pts) {
+                    selIdx12.clear();
+                    selIdx12.addAll(idx);
+                }
+                public void brushCleared() { }
+            });
+            dragBrush(l12, stamp, mods, bPlot12.x + 2, bPlot12.y + 2,
+                    bPlot12.x + bPlot12.width - 2, bPlot12.y + bPlot12.height - 2);
+            assert selIdx12.equals(java.util.Arrays.asList(3, 4, 5, 6, 7, 8))
+                    : "zoom 窗口下应只命中窗口内类目的绝对索引, got " + selIdx12;
+            line.setBrushEnabled(false);
+            l12.setBrushEnabled(false);
+            l12.setZoomEnabled(false);
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }
@@ -695,6 +793,14 @@ public class AstLineChart extends AstChart {
         Graphics2D g = bi.createGraphics();
         try { c.paint(g); } finally { g.dispose(); }
         return bi;
+    }
+
+    /** 自检专用：派发 press→drag→release 事件序列（brush 拖拽交互测试）。 */
+    private static void dragBrush(AstLineChart c, long stamp, int mods,
+                                  int x1, int y1, int x2, int y2) {
+        c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_PRESSED, stamp, mods, x1, y1, 1, false));
+        c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_DRAGGED, stamp, mods, x2, y2, 1, false));
+        c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_RELEASED, stamp, mods, x2, y2, 1, false));
     }
 
     public static void main(String[] args) { new AstLineChart().selfCheck(); }

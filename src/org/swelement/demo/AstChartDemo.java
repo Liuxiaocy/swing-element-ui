@@ -8,24 +8,30 @@ import org.swelement.chart.ChartData;
 import org.swelement.chart.ColorMode;
 import org.swelement.chart.HeatmapData;
 import org.swelement.chart.LinearColorScale;
+import org.swelement.chart.SankeyData;
 import org.swelement.chart.Series;
+import org.swelement.chart.TreemapNode;
 import org.swelement.chart.XYChartData;
 import org.swelement.chart.XYSeries;
 import org.swelement.ui.AstBarChart;
 import org.swelement.ui.AstBoxPlotChart;
+import org.swelement.ui.AstButton;
 import org.swelement.ui.AstCalendarHeatmap;
 import org.swelement.ui.AstCandlestickChart;
+import org.swelement.ui.AstChart;
 import org.swelement.ui.AstFunnel;
 import org.swelement.ui.AstGauge;
 import org.swelement.ui.AstHeatmap;
 import org.swelement.ui.AstLineChart;
 import org.swelement.ui.AstPieChart;
 import org.swelement.ui.AstRadarChart;
+import org.swelement.ui.AstSankey;
 import org.swelement.ui.AstScatterChart;
 import org.swelement.ui.AstSparkline;
 import org.swelement.ui.AstStatistic;
 import org.swelement.ui.AstSwitch;
 import org.swelement.ui.AstTable;
+import org.swelement.ui.AstTreemap;
 import org.swelement.ui.AstWaterfallChart;
 
 import javax.swing.*;
@@ -33,6 +39,7 @@ import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 
@@ -45,9 +52,10 @@ import java.util.function.Supplier;
  * 唯一共源——buildMenuBar 遍历注册表按 menuGroup 分组生成，次序即注册表插入序；
  * selfCheck 遍历注册表逐页离屏渲染，明 / 暗主题两轮（替代原硬编码 check 列表，
  * 覆盖为原列表的超集）。
- * 页清单：bar / line / pie / radar / gauge / scatter / funnel / candle（K 线：dataZoom
- * + 涨跌配色切换）/ waterfall（增量瀑布：末项合计柱）/ box（箱线：五数 + 异常点）/
- * heatmap / calendar / stats（迷你图 + Statistic + 表格趋势列合页）/ radar12（12 维目检页）
+ * 页清单：bar / line / pie / radar / gauge / scatter（brush 框选开关 + 命中数回显）/
+ * funnel / candle（K 线：dataZoom + 涨跌配色切换）/ waterfall（增量瀑布：末项合计柱）/
+ * box（箱线：五数 + 异常点）/ heatmap / calendar / stats（迷你图 + Statistic + 表格趋势列
+ * 合页）/ radar12（12 维目检页）/ treemap（两层树下钻 + drillUp 按钮）/ sankey（能量流三列）
  * ——新页在注册表注册即同时进菜单与自检。
  * 开关用 {@link AstSwitch} + {@code addItemListener}（AstCheckbox 无 addActionListener）。
  *
@@ -105,6 +113,8 @@ public class AstChartDemo {
         PAGES.put("calendar", new PageSpec("日历热力图", MENU_HEAT, AstChartDemo::calendarPage));
         PAGES.put("stats", new PageSpec("统计总览（迷你图 · 指标 · 趋势表）", MENU_INTEGRATED, AstChartDemo::statsPage));
         PAGES.put("radar12", new PageSpec("12 维雷达目检", MENU_INTEGRATED, AstChartDemo::radar12Page));
+        PAGES.put("treemap", new PageSpec("矩形树图（点击下钻）", MENU_INTEGRATED, AstChartDemo::treemapPage));
+        PAGES.put("sankey", new PageSpec("桑基图（能量流）", MENU_INTEGRATED, AstChartDemo::sankeyPage));
     }
 
     public static void main(String[] args) {
@@ -192,7 +202,21 @@ public class AstChartDemo {
         AstScatterChart scatter = buildScatter();
         scatter.setTitle("销售分布");
         scatter.setAxisLabels("广告投入", "销量");
-        return page(pageSize(scatter), null);
+        // 框选刷选开关（V5 T9）：AstSwitch 接 setBrushEnabled，BrushListener 回调
+        // 把命中数量刷到 JLabel——Demo 演示 brushSelected/brushCleared 回调接线
+        final JLabel brushInfo = new JLabel("框选关");
+        final AstSwitch brush = new AstSwitch();
+        brush.addItemListener(e -> {
+            scatter.setBrushEnabled(brush.isSelected());
+            brushInfo.setText(brush.isSelected() ? "拖拽绘图区选择数据点" : "框选关");
+        });
+        scatter.addBrushListener(new AstChart.BrushListener() {
+            public void brushSelected(List<Integer> indices, List<double[]> points) {
+                brushInfo.setText("框选：选中 " + indices.size() + " 个点");
+            }
+            public void brushCleared() { brushInfo.setText("框选：选区已清除"); }
+        });
+        return page(pageSize(scatter), row(new JLabel("框选"), brush, brushInfo));
     }
 
     private static JComponent funnelPage() { return page(titledCell("转化漏斗", pageSize(buildFunnel())), null); }
@@ -227,6 +251,20 @@ public class AstChartDemo {
 
     private static JComponent radar12Page() {
         return page(titledCell("12 维雷达（12 类目 × 1 系列）", pageSize(buildRadar12())), null);
+    }
+
+    /** 矩形树图页（V5 T9）：两层树样本 + 下钻提示 +「返回上一级」按钮（drillUp API 演示）。 */
+    private static JComponent treemapPage() {
+        AstTreemap treemap = buildTreemap();
+        JLabel hint = new JLabel("点击矩形下钻，drillUp 返回");
+        AstButton up = new AstButton("返回上一级");
+        up.addActionListener(e -> treemap.drillUp());
+        return page(titledCell("渠道分布（两层树）", pageSize(treemap)),
+                row(new JLabel("操作："), up, hint));
+    }
+
+    private static JComponent sankeyPage() {
+        return page(titledCell("能量流（电源 → 电网 → 用途）", pageSize(buildSankey())), null);
     }
 
     /** 每页结构：CENTER 大展示位（首选 860×520）+ SOUTH 该图开关行；无开关 → 图表按首选尺寸居中留白。 */
@@ -390,6 +428,37 @@ public class AstChartDemo {
         d.addSeries(new Series("评估", 82d, 64d, 77d, 58d, 90d, 71d, 66d, 73d, 85d, 60d, 79d, 68d));
         AstRadarChart c = new AstRadarChart(d);
         c.setMax(100);
+        c.setSize(320, 240);
+        return c;
+    }
+
+    /** 两层树样本（V5 T9）：根 → 华东{3 叶}/华北{2 叶}/华南 叶——点击分组矩形可下钻。 */
+    private static AstTreemap buildTreemap() {
+        TreemapNode tree = TreemapNode.group("全渠道", java.util.Arrays.asList(
+                TreemapNode.group("华东", java.util.Arrays.asList(
+                        TreemapNode.leaf("上海", 60), TreemapNode.leaf("苏州", 25),
+                        TreemapNode.leaf("杭州", 18))),
+                TreemapNode.group("华北", java.util.Arrays.asList(
+                        TreemapNode.leaf("北京", 45), TreemapNode.leaf("天津", 20))),
+                TreemapNode.leaf("华南", 30)));
+        AstTreemap c = new AstTreemap(tree);
+        c.setSize(320, 240);
+        return c;
+    }
+
+    /** 能量流三列样本（V5 T9）：源 2（火电/水电）→ 中 1（电网）→ 目标 2（工业/民用）。 */
+    private static AstSankey buildSankey() {
+        SankeyData d = new SankeyData();
+        d.addNode("火电");
+        d.addNode("水电");
+        d.addNode("电网");
+        d.addNode("工业");
+        d.addNode("民用");
+        d.addLink("火电", "电网", 60);
+        d.addLink("水电", "电网", 40);
+        d.addLink("电网", "工业", 55);
+        d.addLink("电网", "民用", 45);
+        AstSankey c = new AstSankey(d);
         c.setSize(320, 240);
         return c;
     }
