@@ -1,0 +1,223 @@
+package org.swelement.chart;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * 箱线图数据集（可视化 V4 spec §6.1）：类目 → 五数（min/Q1/median/Q3/max）+ 异常点列表，
+ * 风格镜像 {@link CandleData}。
+ * <p>校验：五数须满足 min ≤ q1 ≤ median ≤ q3 ≤ max（违者 IllegalArgumentException）；
+ * 同类目重复 {@link #add} 抛 IllegalArgumentException；{@link #addOutlier} 类目未命中
+ * 抛 IllegalArgumentException。极值 {@link #getMin()}/{@link #getMax()} 含异常点，空数据
+ * 返回 0/0（found 标记模式，V3 T2 裁定先例，不用 ±MAX_VALUE 哨兵）。
+ */
+public final class BoxPlotData {
+
+    /** 数据变更监听。 */
+    public interface BoxPlotDataListener { void dataChanged(); }
+
+    /** 单类目箱线不可变值对象：类目名 + 五数 + 异常点（不可变列表）。 */
+    public static final class BoxItem {
+
+        private final String category;
+        private final double min;
+        private final double q1;
+        private final double median;
+        private final double q3;
+        private final double max;
+        private final List<Double> outliers;
+
+        BoxItem(String category, double min, double q1, double median, double q3, double max,
+                List<Double> outliers) {
+            this.category = category;
+            this.min = min;
+            this.q1 = q1;
+            this.median = median;
+            this.q3 = q3;
+            this.max = max;
+            this.outliers = new ArrayList<Double>(outliers); // 防御拷贝（不可变值对象）
+        }
+
+        public String getCategory() { return category; }
+
+        public double getMin() { return min; }
+
+        public double getQ1() { return q1; }
+
+        public double getMedian() { return median; }
+
+        public double getQ3() { return q3; }
+
+        public double getMax() { return max; }
+
+        /** 不可变视图。 */
+        public List<Double> getOutliers() { return Collections.unmodifiableList(outliers); }
+    }
+
+    private final List<BoxItem> items = new ArrayList<BoxItem>();
+    private final List<BoxPlotDataListener> listeners = new ArrayList<BoxPlotDataListener>();
+
+    public BoxPlotData() { }
+
+    public int size() { return items.size(); }
+
+    /** 越界抛 IndexOutOfBoundsException。 */
+    public BoxItem getItem(int i) { return items.get(i); }
+
+    /** 不可变视图（按 add 顺序）。 */
+    public List<String> getCategories() {
+        List<String> cats = new ArrayList<String>(items.size());
+        for (BoxItem it : items) cats.add(it.getCategory());
+        return Collections.unmodifiableList(cats);
+    }
+
+    /**
+     * 加入一个类目的五数：min ≤ q1 ≤ median ≤ q3 ≤ max 违者抛 IllegalArgumentException；
+     * 同类目重复 add 抛 IllegalArgumentException；成功后自动通知。
+     */
+    public void add(String category, double min, double q1, double median, double q3, double max) {
+        if (category == null) throw new IllegalArgumentException("category cannot be null");
+        if (min > q1 || q1 > median || median > q3 || q3 > max) throw new IllegalArgumentException(
+                "five-number summary must satisfy min <= q1 <= median <= q3 <= max: got "
+                        + min + ", " + q1 + ", " + median + ", " + q3 + ", " + max);
+        for (BoxItem it : items) {
+            if (it.getCategory().equals(category)) throw new IllegalArgumentException(
+                    "duplicate category: " + category);
+        }
+        items.add(new BoxItem(category, min, q1, median, q3, max,
+                Collections.<Double>emptyList()));
+        fireChanged();
+    }
+
+    /** 异常点挂到已有类目（类目未命中抛 IllegalArgumentException），成功后自动通知。 */
+    public void addOutlier(String category, double value) {
+        if (category == null) throw new IllegalArgumentException("category cannot be null");
+        for (int i = 0; i < items.size(); i++) {
+            BoxItem it = items.get(i);
+            if (it.getCategory().equals(category)) {
+                List<Double> appended = new ArrayList<Double>(it.getOutliers());
+                appended.add(value);
+                // BoxItem 不可变值对象：以携带新异常点的新实例替换（替换索引处，其余不动）
+                items.set(i, new BoxItem(category, it.getMin(), it.getQ1(), it.getMedian(),
+                        it.getQ3(), it.getMax(), appended));
+                fireChanged();
+                return;
+            }
+        }
+        throw new IllegalArgumentException("category not found: " + category);
+    }
+
+    /** 全部类目的最小值（含异常点）；空数据返回 0（found 标记模式）。 */
+    public double getMin() { return extreme(true); }
+
+    /** 全部类目的最大值（含异常点）；空数据返回 0（found 标记模式）。 */
+    public double getMax() { return extreme(false); }
+
+    /** found 标记模式求极值（V3 T2 裁定先例）：空数据返回 0，±MAX_VALUE 为合法极值。 */
+    private double extreme(boolean min) {
+        double best = 0d;
+        boolean found = false;
+        for (BoxItem it : items) {
+            double v = min ? it.getMin() : it.getMax();
+            best = !found ? v : (min ? Math.min(best, v) : Math.max(best, v));
+            found = true;
+            for (double o : it.getOutliers()) best = min ? Math.min(best, o) : Math.max(best, o);
+        }
+        return found ? best : 0d;
+    }
+
+    public void addListener(BoxPlotDataListener l) { listeners.add(l); }
+
+    public void removeListener(BoxPlotDataListener l) { listeners.remove(l); }
+
+    private void fireChanged() {
+        for (BoxPlotDataListener l : new ArrayList<BoxPlotDataListener>(listeners)) l.dataChanged();
+    }
+
+    // ==================== 自检 ====================
+
+    static void selfCheck() {
+        // BoxPlotData：五数校验/重复类目/异常点挂载/值域/监听
+        BoxPlotData d = new BoxPlotData();
+        final int[] fired = {0};
+        d.addListener(new BoxPlotData.BoxPlotDataListener() { public void dataChanged() { fired[0]++; } });
+        d.add("甲", 5, 8, 10, 13, 16);
+        d.add("乙", 6, 9, 11, 14, 17);
+        assert d.size() == 2 && fired[0] == 2 : "add 应通知";
+        assert d.getCategories().equals(java.util.Arrays.asList("甲", "乙")) : "类目序";
+        BoxPlotData.BoxItem it0 = d.getItem(0);
+        assert it0.getCategory().equals("甲") && it0.getMin() == 5d && it0.getQ1() == 8d
+                && it0.getMedian() == 10d && it0.getQ3() == 13d && it0.getMax() == 16d : "五数读回";
+        assert d.getMin() == 5d && d.getMax() == 17d : "值域（未挂异常点时取五数极值）";
+        // 异常点：命中挂载 + 计入全域极值；未命中类目 IAE
+        d.addOutlier("甲", 3d);
+        d.addOutlier("甲", 19d);
+        assert fired[0] == 4 : "addOutlier 应通知";
+        assert d.getItem(0).getOutliers().equals(java.util.Arrays.asList(3d, 19d)) : "异常点读回";
+        assert d.getMin() == 3d && d.getMax() == 19d : "值域应含异常点";
+        boolean threw = false;
+        try { d.addOutlier("丙", 99d); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "异常点类目未命中应抛 IAE";
+        assert fired[0] == 4 : "失败的 addOutlier 不应通知";
+        // 乱序五数 IAE（四个方向逐一）
+        threw = false;
+        try { d.add("丙", 8, 5, 10, 13, 16); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "min > q1 应抛 IAE";
+        threw = false;
+        try { d.add("丙", 5, 10, 8, 13, 16); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "q1 > median 应抛 IAE";
+        threw = false;
+        try { d.add("丙", 5, 8, 13, 10, 16); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "median > q3 应抛 IAE";
+        threw = false;
+        try { d.add("丙", 5, 8, 10, 16, 13); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "q3 > max 应抛 IAE";
+        // 同类目重复 add IAE（含前面失败用例未污染：丙 仍未加入）
+        threw = false;
+        try { d.add("甲", 1, 2, 3, 4, 5); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "同类目重复 add 应抛 IAE";
+        assert d.size() == 2 : "失败 add 不应改变数据";
+        // null 类目
+        threw = false;
+        try { d.add(null, 1, 2, 3, 4, 5); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "add(null) 应抛 IAE";
+        threw = false;
+        try { d.addOutlier(null, 1d); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "addOutlier(null) 应抛 IAE";
+        // 边界合法：五数相等（退化箱）
+        d.add("丁", 7, 7, 7, 7, 7);
+        assert d.size() == 3 && fired[0] == 5 : "五数相等应合法";
+        assert d.getMin() == 3d && d.getMax() == 19d : "退化箱不影响全域极值";
+        // 不可变视图：categories / outliers
+        List<String> cats = d.getCategories();
+        threw = false;
+        try { cats.add("戊"); } catch (UnsupportedOperationException e) { threw = true; }
+        assert threw : "getCategories 应为不可变视图";
+        List<Double> outs = d.getItem(0).getOutliers();
+        threw = false;
+        try { outs.add(42d); } catch (UnsupportedOperationException e) { threw = true; }
+        assert threw : "getOutliers 应为不可变视图";
+        // getItem 越界
+        threw = false;
+        try { d.getItem(3); } catch (IndexOutOfBoundsException e) { threw = true; }
+        assert threw : "getItem 越界应抛 IndexOutOfBoundsException";
+        // removeListener 后不再通知（独立数据集：仅 l 的回调改 fired，T3 先例）
+        BoxPlotData d3 = new BoxPlotData();
+        BoxPlotData.BoxPlotDataListener l = new BoxPlotData.BoxPlotDataListener() {
+            public void dataChanged() { fired[0] += 100; }
+        };
+        d3.addListener(l);
+        d3.add("甲", 1, 2, 3, 4, 5);
+        assert fired[0] == 105 : "addListener 生效, got " + fired[0];
+        d3.removeListener(l);
+        d3.addOutlier("甲", 6d);
+        assert fired[0] == 105 : "removeListener 生效, got " + fired[0];
+        // 空数据值域 0/0（found 标记模式）
+        BoxPlotData empty = new BoxPlotData();
+        assert empty.getMin() == 0d && empty.getMax() == 0d : "空数据值域 0/0";
+        System.out.println("BoxPlotData self-check OK");
+    }
+
+    public static void main(String[] args) { selfCheck(); }
+}
