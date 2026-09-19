@@ -216,8 +216,23 @@ public abstract class AstChart extends AstDisplayComponent {
 
     // ==================== dataZoom 查询 API（V4 T8） ====================
 
-    /** 启用/关闭内嵌 dataZoom 滑块。关闭不清零窗口状态（模型独立于数据与开关）。 */
+    /**
+     * 是否支持 dataZoom（默认 false；支持者覆写返回 true——当前消费方：折线/散点/K 线）。
+     * 消费方契约：{@code setZoomEnabled(true)} 对不支持者抛 {@link IllegalArgumentException}，
+     * 关闭方向恒允许（能力门只拦开启，关闭/查询 API 对所有类型可用）。
+     */
+    protected boolean supportsZoom() { return false; }
+
+    /**
+     * 启用/关闭内嵌 dataZoom 滑块。关闭不清零窗口状态（模型独立于数据与开关）。
+     * @throws IllegalArgumentException 当 {@code b} 为 true 且当前图表类型不支持缩放
+     *          （{@link #supportsZoom()} 为 false；当前支持：折线/散点/K 线）
+     */
     public void setZoomEnabled(boolean b) {
+        if (b && !supportsZoom()) {
+            throw new IllegalArgumentException(
+                    "zoom not supported by this chart type (supported: line, scatter, candlestick)");
+        }
         zoomEnabled = b;
         dragMode = DragMode.NONE;
         repaint();
@@ -934,6 +949,9 @@ public abstract class AstChart extends AstDisplayComponent {
         class ZoomStub extends AstChart {
             final int[] hoverCalls = {0};
             final int[] repaintCalls = {0};
+            // 桩=缩放能力替身（基类默认不支持；本节测的是缩放机构本身，经能力门放行）
+            @Override
+            protected boolean supportsZoom() { return true; }
             @Override
             public void repaint() {
                 repaintCalls[0]++;
@@ -952,6 +970,17 @@ public abstract class AstChart extends AstDisplayComponent {
                 return null;
             }
         }
+        // ⑦b-0（V5 T2）zoom 消费方契约：默认 supportsZoom=false——setZoomEnabled(true)
+        // 抛 IAE 且 zoomEnabled 保持 false（半开启态不得残留）；关闭方向恒允许。
+        AstChart noZoom = stub();
+        boolean zoomThrew = false;
+        try { noZoom.setZoomEnabled(true); } catch (IllegalArgumentException e) { zoomThrew = true; }
+        assert zoomThrew : "默认图表 setZoomEnabled(true) 应抛 IAE";
+        assert !noZoom.isZoomEnabled() : "抛 IAE 后 zoom 应保持关闭";
+        noZoom.setZoomEnabled(false); // 关闭不抛（能力门只拦开启方向）
+        assert !noZoom.isZoomEnabled() : "setZoomEnabled(false) 应恒允许";
+        // 覆写 supportsZoom 的桩（下方 ZoomStub）开启不抛——由 ⑦b 首行 setZoomEnabled(true) 隐式断言。
+
         boolean animPrev = org.swelement.core.Animator.isAnimationsEnabled();
         try {
             org.swelement.core.Animator.setAnimationsEnabled(false);

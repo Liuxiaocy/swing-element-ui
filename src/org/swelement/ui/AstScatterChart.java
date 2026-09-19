@@ -73,6 +73,10 @@ public class AstScatterChart extends AstChart {
 
     public AstScatterChart(XYChartData d) { setXYData(d); }
 
+    /** 散点是 dataZoom 消费方（V5 T2 契约：支持者覆写 true，开启不抛）。 */
+    @Override
+    protected boolean supportsZoom() { return true; }
+
     /** null = 清空（解挂监听）。非 null = 挂监听 + enter 入场。 */
     public void setXYData(XYChartData d) {
         if (xyData != null) xyData.removeListener(dataListener);
@@ -580,7 +584,10 @@ public class AstScatterChart extends AstChart {
             // 样本 X 全量域≈[7.6,42.4]，窗 [0.5,1] → 收缩域≈[25,42.4]：左半域外点
             // (10,20)/(15,30) 不绘制，域内点 (40,15) 正常。
             double[] ydFull = sc.yDomainForTest();
-            sc.setZoomEnabled(true);
+            // ⑥d-0（V5 T2）消费方契约：散点支持 zoom——setZoomEnabled(true) 不抛
+            boolean zoomThrew = false;
+            try { sc.setZoomEnabled(true); } catch (IllegalArgumentException e) { zoomThrew = true; }
+            assert !zoomThrew : "散点应支持 zoom（setZoomEnabled(true) 不抛）";
             sc.getZoom().setRange(0.5, 1.0);
             BufferedImage imgZ = render(sc);
             Rectangle zp = sc.lastPlotRect();

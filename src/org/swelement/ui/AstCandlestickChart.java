@@ -65,6 +65,10 @@ public class AstCandlestickChart extends AstChart {
         setCandleData(d);
     }
 
+    /** K 线是 dataZoom 消费方（V5 T2 契约：支持者覆写 true，开启不抛）。 */
+    @Override
+    protected boolean supportsZoom() { return true; }
+
     // ==================== 公开 API ====================
 
     /** null = 清空（解挂监听）。非 null = 挂监听 + enter 入场（AstScatterChart 同款）。 */
@@ -333,7 +337,10 @@ public class AstCandlestickChart extends AstChart {
             // 无烛色墨水；locate 窗外位置吸附窗口内；zoom 关闭回归全量。
             CandleData dz = sampleMany(12);
             AstCandlestickChart kz = new AstCandlestickChart(dz);
-            kz.setZoomEnabled(true);
+            // ⑥e-0（V5 T2）消费方契约：K 线支持 zoom——setZoomEnabled(true) 不抛
+            boolean zoomThrew = false;
+            try { kz.setZoomEnabled(true); } catch (IllegalArgumentException e) { zoomThrew = true; }
+            assert !zoomThrew : "K 线应支持 zoom（setZoomEnabled(true) 不抛）";
             kz.getZoom().setRange(0.25, 0.75);
             kz.setSize(480, 320);
             BufferedImage imgz = render(kz);

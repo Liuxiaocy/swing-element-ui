@@ -311,10 +311,6 @@ if %ERRORLEVEL% NEQ 0 ( echo AstSparkline self-check FAILED & exit /b 1 )
 "%JRUN%" -ea -cp out org.swelement.ui.AstStatistic
 if %ERRORLEVEL% NEQ 0 ( echo AstStatistic self-check FAILED & exit /b 1 )
 
-echo --- AstChartDemo self-check ---
-"%JRUN%" -ea -cp out org.swelement.demo.AstChartDemo --selfcheck
-if %ERRORLEVEL% NEQ 0 ( echo AstChartDemo self-check FAILED & exit /b 1 )
-
 echo --- PolarCoord self-check ---
 "%JRUN%" -ea -cp out org.swelement.chart.PolarCoord
 if %ERRORLEVEL% NEQ 0 ( echo PolarCoord self-check FAILED & exit /b 1 )
@@ -341,10 +337,6 @@ echo --- AstTable self-check（V2 renderer 注入）---
 "%JRUN%" -ea -cp out org.swelement.ui.AstTable
 if %ERRORLEVEL% NEQ 0 ( echo AstTable self-check FAILED & exit /b 1 )
 
-echo --- AstChartDemo self-check（V2 扩展）---
-"%JRUN%" -ea -cp out org.swelement.demo.AstChartDemo --selfcheck
-if %ERRORLEVEL% NEQ 0 ( echo AstChartDemo self-check FAILED & exit /b 1 )
-
 echo --- LinearColorScale self-check（V3）---
 "%JRUN%" -ea -cp out org.swelement.chart.LinearColorScale
 if %ERRORLEVEL% NEQ 0 ( echo LinearColorScale self-check FAILED & exit /b 1 )
@@ -368,10 +360,6 @@ if %ERRORLEVEL% NEQ 0 ( echo AstCalendarHeatmap self-check FAILED & exit /b 1 )
 echo --- AstFunnel self-check（V3）---
 "%JRUN%" -ea -cp out org.swelement.ui.AstFunnel
 if %ERRORLEVEL% NEQ 0 ( echo AstFunnel self-check FAILED & exit /b 1 )
-
-echo --- AstChartDemo self-check（V3 扩展）---
-"%JRUN%" -ea -cp out org.swelement.demo.AstChartDemo --selfcheck
-if %ERRORLEVEL% NEQ 0 ( echo AstChartDemo self-check FAILED & exit /b 1 )
 
 echo --- ColorMode self-check（V4）---
 "%JRUN%" -ea -cp out org.swelement.chart.ColorMode

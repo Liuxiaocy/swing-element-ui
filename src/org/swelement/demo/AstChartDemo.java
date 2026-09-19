@@ -78,21 +78,33 @@ public class AstChartDemo {
     /** 自检离屏渲染一页所用尺寸。 */
     private static final Dimension CHECK_PAGE_SIZE = new Dimension(900, 620);
 
+    // ==================== 分类菜单名常量（V5 T2） ====================
+
+    /**
+     * 五个分类菜单名常量：注册表 menuGroup 字段的唯一合法取值
+     * （selfCheck 校验注册表值 ∈ 五常量，防手滑写错分组名令菜单多出新组）。
+     */
+    static final String MENU_BASIC = "基础图表";
+    static final String MENU_POLAR = "极坐标";
+    static final String MENU_STAT = "分布统计";
+    static final String MENU_HEAT = "热力日历";
+    static final String MENU_INTEGRATED = "集成展示";
+
     static {
-        PAGES.put("bar", new PageSpec("柱状图（分组 / 堆叠）", "基础图表", AstChartDemo::barPage));
-        PAGES.put("line", new PageSpec("折线图（平滑 / 面积）", "基础图表", AstChartDemo::linePage));
-        PAGES.put("pie", new PageSpec("饼图 / 环形图", "基础图表", AstChartDemo::piePage));
-        PAGES.put("radar", new PageSpec("雷达图", "极坐标", AstChartDemo::radarPage));
-        PAGES.put("gauge", new PageSpec("仪表盘", "极坐标", AstChartDemo::gaugePage));
-        PAGES.put("scatter", new PageSpec("散点图 / 气泡图", "分布统计", AstChartDemo::scatterPage));
-        PAGES.put("funnel", new PageSpec("转化漏斗", "分布统计", AstChartDemo::funnelPage));
-        PAGES.put("candle", new PageSpec("K 线图（涨跌 / dataZoom）", "分布统计", AstChartDemo::candlePage));
-        PAGES.put("waterfall", new PageSpec("瀑布图（增量 / 合计）", "分布统计", AstChartDemo::waterfallPage));
-        PAGES.put("box", new PageSpec("箱线图（五数 / 异常点）", "分布统计", AstChartDemo::boxPage));
-        PAGES.put("heatmap", new PageSpec("访问热力图", "热力日历", AstChartDemo::heatmapPage));
-        PAGES.put("calendar", new PageSpec("日历热力图", "热力日历", AstChartDemo::calendarPage));
-        PAGES.put("stats", new PageSpec("统计总览（迷你图 · 指标 · 趋势表）", "集成展示", AstChartDemo::statsPage));
-        PAGES.put("radar12", new PageSpec("12 维雷达目检", "集成展示", AstChartDemo::radar12Page));
+        PAGES.put("bar", new PageSpec("柱状图（分组 / 堆叠）", MENU_BASIC, AstChartDemo::barPage));
+        PAGES.put("line", new PageSpec("折线图（平滑 / 面积）", MENU_BASIC, AstChartDemo::linePage));
+        PAGES.put("pie", new PageSpec("饼图 / 环形图", MENU_BASIC, AstChartDemo::piePage));
+        PAGES.put("radar", new PageSpec("雷达图", MENU_POLAR, AstChartDemo::radarPage));
+        PAGES.put("gauge", new PageSpec("仪表盘", MENU_POLAR, AstChartDemo::gaugePage));
+        PAGES.put("scatter", new PageSpec("散点图 / 气泡图", MENU_STAT, AstChartDemo::scatterPage));
+        PAGES.put("funnel", new PageSpec("转化漏斗", MENU_STAT, AstChartDemo::funnelPage));
+        PAGES.put("candle", new PageSpec("K 线图（涨跌 / dataZoom）", MENU_STAT, AstChartDemo::candlePage));
+        PAGES.put("waterfall", new PageSpec("瀑布图（增量 / 合计）", MENU_STAT, AstChartDemo::waterfallPage));
+        PAGES.put("box", new PageSpec("箱线图（五数 / 异常点）", MENU_STAT, AstChartDemo::boxPage));
+        PAGES.put("heatmap", new PageSpec("访问热力图", MENU_HEAT, AstChartDemo::heatmapPage));
+        PAGES.put("calendar", new PageSpec("日历热力图", MENU_HEAT, AstChartDemo::calendarPage));
+        PAGES.put("stats", new PageSpec("统计总览（迷你图 · 指标 · 趋势表）", MENU_INTEGRATED, AstChartDemo::statsPage));
+        PAGES.put("radar12", new PageSpec("12 维雷达目检", MENU_INTEGRATED, AstChartDemo::radar12Page));
     }
 
     public static void main(String[] args) {
@@ -453,6 +465,14 @@ public class AstChartDemo {
         boolean prev = org.swelement.core.Animator.isAnimationsEnabled();
         try {
             org.swelement.core.Animator.setAnimationsEnabled(false);
+            // ④（V5 T2）menuGroup 常量化：注册表分组值必须 ∈ 五常量（常量互异），
+            // 防手滑写错分组名令菜单栏多出一个新组
+            java.util.Set<String> legalGroups = new java.util.HashSet<String>(java.util.Arrays.asList(
+                    MENU_BASIC, MENU_POLAR, MENU_STAT, MENU_HEAT, MENU_INTEGRATED));
+            assert legalGroups.size() == 5 : "五分类菜单常量应互不相同";
+            for (Map.Entry<String, PageSpec> e : PAGES.entrySet())
+                assert legalGroups.contains(e.getValue().menuGroup)
+                        : "menuGroup 应 ∈ 五常量, got " + e.getValue().menuGroup;
             // 遍历注册表：逐页取 builder 组件离屏渲染（非空像素 + 不抛异常），菜单与自检同源于 PAGES
             for (Map.Entry<String, PageSpec> e : PAGES.entrySet())
                 checkPage(e.getKey(), e.getValue().supplier);

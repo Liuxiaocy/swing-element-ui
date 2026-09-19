@@ -482,6 +482,15 @@ public class AstBarChart extends AstChart {
             AstBarChart empty = new AstBarChart();
             empty.setSize(480, 320);
             render(empty); // 不抛异常即通过
+
+            // ⑨（V5 T2）zoom 消费方契约：柱状图不支持——setZoomEnabled(true) 抛 IAE
+            // （代表性不支持者）；关闭方向恒允许（能力门只拦开启）
+            boolean zoomThrew = false;
+            try { bar.setZoomEnabled(true); } catch (IllegalArgumentException e) { zoomThrew = true; }
+            assert zoomThrew : "柱状图不支持 zoom，setZoomEnabled(true) 应抛 IAE";
+            assert !bar.isZoomEnabled() : "抛 IAE 后 zoom 应保持关闭";
+            bar.setZoomEnabled(false); // 关闭不抛
+            assert !bar.isZoomEnabled() : "setZoomEnabled(false) 应恒允许";
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }

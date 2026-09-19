@@ -40,6 +40,10 @@ public class AstLineChart extends AstChart {
 
     public AstLineChart(ChartData d) { setChartData(d); }
 
+    /** 折线是 dataZoom 消费方（V5 T2 契约：支持者覆写 true，开启不抛）。 */
+    @Override
+    protected boolean supportsZoom() { return true; }
+
     public void setSmooth(boolean b) {
         smooth = b;
         repaint();
@@ -476,7 +480,10 @@ public class AstLineChart extends AstChart {
             // 探针 y 按各自布局状态计算（zoom 启用使 plot 高度缩减，数据 y 随之变化）
             int outYOff = l12.plotYForTest(vs12, l12.lastPlotRect(), 20d);
             assert hasColorNear(img12off, outX, outYOff, cM, 6) : "zoom 关闭时 cat1 应有折线";
-            l12.setZoomEnabled(true);
+            // ⑤d-0（V5 T2）消费方契约：折线支持 zoom——setZoomEnabled(true) 不抛
+            boolean zoomThrew = false;
+            try { l12.setZoomEnabled(true); } catch (IllegalArgumentException e) { zoomThrew = true; }
+            assert !zoomThrew : "折线应支持 zoom（setZoomEnabled(true) 不抛）";
             l12.getZoom().setRange(0.25, 0.75);
             BufferedImage img12 = render(l12);
             Rectangle plotOn = l12.lastPlotRect();
