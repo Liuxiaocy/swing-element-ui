@@ -19,8 +19,9 @@ import java.io.File;
  *   <li>{@code --bg <rrggbb>}  — 截图底色十六进制（默认 ffffff）</li>
  *   <li>{@code --set mac}      — 只渲染 mac 验收截图集（Button/Input/Dialog/Notification + demo 主要组件）；
  *       不传则渲染默认全量组件集</li>
- *   <li>{@code --set table}    — 只渲染 AstTable 2.0 特性补齐截图集（冻结列 + 多级表头），
- *       配合 {@code --theme}/{@code --dir} 可出 light / element-mac / element-mac-dark 三主题</li>
+ *   <li>{@code --set table}    — 只渲染 AstTable 截图集（排序选中/表尾合计/空状态基础三图
+ *       + 冻结列 + 多级表头），配合 {@code --theme}/{@code --dir} 可出 light / element-mac /
+ *       element-mac-dark 三主题</li>
  * </ul>
  * 示例：java -cp out DocScreenshotGen --set mac --theme element-mac --dir docs/screenshots/mac/element-mac
  * <br>示例：java -cp out DocScreenshotGen --set table --theme element-mac-dark --dir docs/screenshots/mac/element-mac-dark
@@ -305,8 +306,17 @@ public class DocScreenshotGen {
         render("checkbox-tree.png", tree);
 
         // AstTable 2.0（JTable 内核）：排序 chevron + 选中行 / 表尾合计行 / 空状态
-        // （2.0 门面尊重显式 setPreferredSize，无显式值时按 1.x 公式自然派生列宽/行数尺寸；
-        // 截图用显式首选尺寸定格表格大小，让画面紧贴内容）
+        tableBasicsSet();
+
+        fontFixSet();
+    }
+
+    /**
+     * AstTable 基础三图（排序选中/表尾合计/空状态）。
+     * mac 集与 table 集共用 —— 评审批 D 后 AstTable 视觉有变，light 基线的
+     * table-*.png 旧图也需要可重出（原 tableSet 只出冻结列/多级表头两张）。
+     */
+    static void tableBasicsSet() {
         AstTable tbl = new AstTable(new AstTableColumn[]{
             new AstTableColumn("姓名", 120),
             new AstTableColumn("部门", 160),
@@ -341,8 +351,6 @@ public class DocScreenshotGen {
             tblEmpty.getHeaderHeight() + Math.max(3 * tblEmpty.getRowHeight(),
                 tblEmpty.getEmptyComponent().getPreferredSize().height)));
         renderPanel("table-empty.png", tblEmpty);
-
-        fontFixSet();
     }
 
     /** 默认全量组件集（与旧版行为一致）。 */
