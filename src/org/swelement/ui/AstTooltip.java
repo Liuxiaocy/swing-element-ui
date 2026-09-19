@@ -296,11 +296,13 @@ public class AstTooltip {
         } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
 
-        try { Thread.sleep(260); } catch (InterruptedException ignore) {}
+        // 评审批 D：显示延迟 200→300 —— 等待必须覆盖新延迟（原 260ms < 300ms，弹层未加即断言失败）
+        try { Thread.sleep(SHOW_DELAY_MS + 150); } catch (InterruptedException ignore) {}
 
         final boolean[] foundHolder = {false};
         try {
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
                 JLayeredPane lp = jfHolder[0].getLayeredPane();
                 AnimatedPopup shown = null;
                 for (int i = 0; i < lp.getComponentCount(); i++) {
@@ -386,12 +388,15 @@ public class AstTooltip {
                           + " bottom=" + (bp.height - 1 - bot) + " h=" + bp.height;
                 currentText = "Hi tooltip!";
 
-                // 收尾：强制收起共享弹层（会停掉 openAnim/closeAnim 与待触发的 185ms 隐藏定时器）。
-                // 否则这些 Swing Timer 会让 AWT 事件线程一直存活（非 daemon），自检 JVM 无法退出，
-                // 在批量自检里表现为超时挂死（rc=124）。
-                sharedPopup.setVisible(false);
-                assert sharedPopup.getParent() == null : "shared popup must be detached after self-check";
-                jfHolder[0].dispose();
+                } finally {
+                    // 收尾：强制收起共享弹层（会停掉 openAnim/closeAnim 与待触发的 185ms 隐藏定时器）。
+                    // 否则这些 Swing Timer 会让 AWT 事件线程一直存活（非 daemon），自检 JVM 无法退出，
+                    // 在批量自检里表现为超时挂死（rc=124）。收尾放 finally：上面任何断言失败也必须
+                    // dispose，否则可见窗口同样挂住 JVM（AstCollapse 同款教训）。
+                    sharedPopup.setVisible(false);
+                    assert sharedPopup.getParent() == null : "shared popup must be detached after self-check";
+                    if (jfHolder[0] != null) jfHolder[0].dispose();
+                }
             }});
         } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);

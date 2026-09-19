@@ -87,8 +87,8 @@ public class AstBreadcrumbDemo {
         try {
             SwingUtilities.invokeAndWait(new Runnable() {
                 public void run() {
+                    JFrame jf = new JFrame("AstBreadcrumbDemo SC");
                     try {
-                        JFrame jf = new JFrame("AstBreadcrumbDemo SC");
                         jf.setSize(560, 200);
                         jf.setVisible(true);
 
@@ -104,9 +104,9 @@ public class AstBreadcrumbDemo {
                         try { br.setItemClickListener(null); } catch (IllegalArgumentException e) { threw = true; }
                         assert threw : "null listener throws";
 
-                        // 尺寸：height=24（ROW_H），width>0
-                        assert br.getPreferredSize().height == 24
-                                : "breadcrumb height 24, got " + br.getPreferredSize().height;
+                        // 尺寸：height=28（ROW_H，评审批 D 24→28），width>0
+                        assert br.getPreferredSize().height == 28
+                                : "breadcrumb height 28, got " + br.getPreferredSize().height;
                         assert br.getPreferredSize().width > 0 : "breadcrumb width > 0";
 
                         // 点击行为：首段可点，末段不可点
@@ -127,14 +127,15 @@ public class AstBreadcrumbDemo {
                         assert clicked[0] == -99 : "last item not clickable, got " + clicked[0];
 
                         // 绘制不抛错
-                        int w = br.getPreferredSize().width, h = 24;
+                        int w = br.getPreferredSize().width, h = 28;
                         br.setSize(w, h);
                         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
                         Graphics2D gg = img.createGraphics();
                         try { br.paint(gg); } finally { gg.dispose(); }
-
+                    } catch (Throwable t) { err[0] = t; } finally {
+                        // 断言失败也必须 dispose：可见窗口（非 daemon AWT 线程）会挂住 JVM（rc=124）
                         jf.dispose();
-                    } catch (Throwable t) { err[0] = t; }
+                    }
                 }
             });
         } catch (Throwable t) { err[0] = t; }

@@ -3,6 +3,7 @@ package org.swelement.ui;
 import org.swelement.chart.ChartData;
 import org.swelement.chart.LinearScale;
 import org.swelement.chart.Series;
+import org.swelement.core.Easing;
 
 import java.awt.BasicStroke;
 import java.awt.Color;

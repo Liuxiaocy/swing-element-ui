@@ -1223,7 +1223,7 @@ public class AstTree extends AstInteractiveComponent {
 
         // 评审批 D：层级虚线开关默认关闭
         {
-            AstTree gt = new AstTree();
+            AstTree gt = new AstTree(new AstTree.TreeNode("根节点"));
             assert !gt.isShowGuideLines() : "虚线连接线应默认关闭（评审批 D）";
             gt.setShowGuideLines(true);
             assert gt.isShowGuideLines() : "setShowGuideLines(true) 应生效";

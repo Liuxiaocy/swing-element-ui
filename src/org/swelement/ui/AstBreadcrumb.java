@@ -421,9 +421,9 @@ public class AstBreadcrumb extends AstAbstractComponent {
 
         // 评审批 D：行高 28、分隔符间距合计 8
         {
-            AstBreadcrumb bc = new AstBreadcrumb(java.util.Arrays.asList("首页", "列表", "详情"));
-            assert bc.getPreferredSize().height == 28
-                    : "行高应为 28（评审批 D 24→28）, got " + bc.getPreferredSize().height;
+            AstBreadcrumb bcD = new AstBreadcrumb(java.util.Arrays.asList("首页", "列表", "详情"));
+            assert bcD.getPreferredSize().height == 28
+                    : "行高应为 28（评审批 D 24→28）, got " + bcD.getPreferredSize().height;
         }
         System.out.println("AstBreadcrumb self-check OK");
     }

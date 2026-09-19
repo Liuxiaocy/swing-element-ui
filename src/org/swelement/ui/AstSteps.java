@@ -135,7 +135,7 @@ public class AstSteps extends AstAbstractComponent {
         super.initComponent();
         // 初值设为 1f = 「已完成过渡」，这样未发生切换时绘制的就是当前状态本身；
         // setCurrent 时 go(0→1)，绘制便在「旧 current 的配色」与「新 current 的配色」之间插值。
-         anim.register("switch", theme().getAnimBase(), Easing::easeOut); // S-10：步骤切换=base（原 260）
+        anim.register("switch", theme().getAnimBase(), Easing::easeOut); // S-10：步骤切换=base（原 260）
         anim.setProgress("switch", 1f);
     }
 
@@ -845,11 +845,13 @@ public class AstSteps extends AstAbstractComponent {
         //   简洁风格更严重（基线算到 40，而首选高只有 24）→ 文字整个画到容器外。
         //   用**绘制级像素断言**：给节点设一个图标（图标按白色画），这样圆内不会再有
         //   pickTextColorForBg 算出的深色序号，图里唯一"文字级深色"像素就只剩标签。
-        //   阈值取 0.15 区分「文字深色」与「品牌色」：TEXT_PRIMARY(#303133)≈0.03、
-        //   PRIMARY(#409EFF)≈0.33（WCAG 线性化后）、SUCCESS≈0.42、DANGER≈0.31，界线清晰。
+        //   阈值取 0.25 区分「标签文字」与「节点填充色」：评审批 D 后 PROCESS 标签 =
+        //   primary 派生 ensureContrast(4.5) → 亮度 ≈0.183，而节点填充 PRIMARY≈0.33、
+        //   DANGER≈0.31、SUCCESS≈0.42、光环淡染 ≈0.8，界线清晰（原 textPrimary 0.03 时代
+        //   用的 0.15 阈值不再适用）。
         AstSteps sh = new AstSteps(Arrays.asList("步骤一"));
         sh.setCurrent(0);
-        sh.setStepIcon(0, AstIcon.Type.STAR);   // 圆内画白色图标，避免深色序号干扰像素扫描
+        sh.setStepIcon(0, AstIcon.Type.STAR);   // 圆内画白色图标，避免序号干扰像素扫描
 
         // (a) 标签必须"装得下"：基线 + 下延 不得超出首选高度。
         //     不能用像素扫描做这件事 —— 画布就是按首选高开的，溢出部分会被画布裁掉、扫不到
@@ -879,7 +881,7 @@ public class AstSteps extends AstAbstractComponent {
             for (int x = 0; x < simg.getWidth(); x++) {
                 int argb = simg.getRGB(x, y);
                 if (((argb >>> 24) & 0xFF) < 8) continue;              // 全透明：跳过
-                if (luminance(new Color(argb, true)) < 0.15f) {
+                if (luminance(new Color(argb, true)) < 0.25f) {
                     if (topDark < 0) topDark = y;
                 }
             }
@@ -967,14 +969,15 @@ public class AstSteps extends AstAbstractComponent {
 
         // 两条**定点**断言，分别锁住「节点过渡」与「连线过渡」：
         // 只用上面那条整体 diff 的话，两条路径里任意一条失效都还能被另一条掩盖。
-        // 节点 0 在 setCurrent(2) 后由 PROCESS(主色) 变为 FINISH(成功色) → p=0 与 p=1 圆心必不同色。
-        int nodeX = an.hNodeCenterX(0, 400);          // 第 0 个节点中心 x（含两端标签边距）
+        // 评审批 D 后 FINISH 与 PROCESS 同为 primary 系节点，节点 0 的填充过渡不可见；
+        // 改锁节点 1：setCurrent(2) 后由 WAIT(fillBlank) 变为 FINISH(primary)，p=0 与 p=1 圆心必不同色。
+        int nodeX = an.hNodeCenterX(1, 400);          // 第 1 个节点中心 x
         int nodeY = an.hNodeCenterY() - 11;           // 圆心上方一点：避开圆内数字/对勾笔画
         int c0 = p0.getRGB(nodeX, nodeY), c1 = p1.getRGB(nodeX, nodeY);
         assert c0 != c1
                 : "节点必须参与切换过渡：p=0 与 p=1 的节点颜色相同（0x"
                   + Integer.toHexString(c0) + "）";
-        // 连线（第 0→1 段）由 BORDER_BASE 变为 SUCCESS → 段上取样点必不同色
+        // 连线（第 0→1 段）由 BORDER_BASE 变为 FINISH primary（评审批 D：连线随节点色）→ 段上取样点必不同色
         int lineY = an.hNodeCenterY();
         int lineStartX = an.hNodeCenterX(0, 400) + NODE_D / 2 + NODE_GAP;
         int lineEndX   = an.hNodeCenterX(1, 400) - NODE_D / 2 - NODE_GAP;

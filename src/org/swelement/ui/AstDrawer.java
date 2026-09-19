@@ -366,22 +366,28 @@ public class AstDrawer {
          * 抽屉卡片轮廓：贴屏幕边的两个角直角，另一侧两个角圆角（评审批 D）。
          * RIGHT=右缘贴边（左两角圆）、LEFT=左缘贴边（右两角圆）、TOP=顶缘贴边（下两角圆）、
          * BOTTOM=底缘贴边（上两角圆）。包私有供 selfCheck 像素断言。
+         * 注：每个角由"该角朝内容侧"独立判定 —— 原实现把左上角挂在 topRound、右下角挂在
+         * bottomRound 上，贴边 RIGHT 时左上角漏圆成直角（评审批 D 悬空项修复）。
          */
         static Shape cardShape(float x, float y, float w, float h, float r, Direction dir) {
-            boolean leftRound = dir == Direction.RIGHT;
-            boolean rightRound = dir == Direction.LEFT;
-            boolean topRound = dir == Direction.BOTTOM;
-            boolean bottomRound = dir == Direction.TOP;
+            boolean leftRound = dir == Direction.RIGHT;   // 左缘朝内容 → 左两角圆
+            boolean rightRound = dir == Direction.LEFT;   // 右缘朝内容 → 右两角圆
+            boolean topRound = dir == Direction.BOTTOM;   // 顶缘朝内容 → 上两角圆
+            boolean bottomRound = dir == Direction.TOP;   // 底缘朝内容 → 下两角圆
+            boolean tl = leftRound || topRound;           // 左上角圆
+            boolean tr = rightRound || topRound;          // 右上角圆
+            boolean br = rightRound || bottomRound;       // 右下角圆
+            boolean bl = leftRound || bottomRound;        // 左下角圆
             java.awt.geom.Path2D p = new java.awt.geom.Path2D.Float();
-            p.moveTo(x + (leftRound ? r : 0), y);
-            p.lineTo(x + w - (rightRound ? r : 0), y);
-            if (rightRound) { p.quadTo(x + w, y, x + w, y + r); } else { p.lineTo(x + w, y); }
-            p.lineTo(x + w, y + h - (bottomRound ? r : 0));
-            if (bottomRound) { p.quadTo(x + w, y + h, x + w - r, y + h); } else { p.lineTo(x + w, y + h); }
-            p.lineTo(x + (leftRound ? r : 0), y + h);
-            if (leftRound) { p.quadTo(x, y + h, x, y + h - r); } else { p.lineTo(x, y + h); }
-            p.lineTo(x, y + (topRound ? r : 0));
-            if (topRound) { p.quadTo(x, y, x + r, y); } else { p.lineTo(x, y); }
+            p.moveTo(x + (tl ? r : 0), y);
+            p.lineTo(x + w - (tr ? r : 0), y);
+            if (tr) { p.quadTo(x + w, y, x + w, y + r); } else { p.lineTo(x + w, y); }
+            p.lineTo(x + w, y + h - (br ? r : 0));
+            if (br) { p.quadTo(x + w, y + h, x + w - r, y + h); } else { p.lineTo(x + w, y + h); }
+            p.lineTo(x + (bl ? r : 0), y + h);
+            if (bl) { p.quadTo(x, y + h, x, y + h - r); } else { p.lineTo(x, y + h); }
+            p.lineTo(x, y + (tl ? r : 0));
+            if (tl) { p.quadTo(x, y, x + r, y); } else { p.lineTo(x, y); }
             p.closePath();
             return p;
         }
@@ -432,12 +438,14 @@ public class AstDrawer {
         try { AstDrawer.show(new Window((Frame)null) {}, Direction.RIGHT, "x", new JPanel()); } catch (IllegalArgumentException iae) { threw = true; }
         assert threw : "non-RPC owner";
 
-        // 评审批 D：贴边侧两角直角（几何断言：RIGHT 卡片右上角 (w-2,2) 在轮廓内、左上角 (2,2) 在圆角外）
+        // 评审批 D：贴边侧两角直角（几何断言：RIGHT 卡片右上角 (w-2,2) 在轮廓内、左上角圆角切角）
+        // 注：quad 圆角在对角线方向只切到 (1.5,1.5)（r=4），(2,2) 仍在轮廓内，
+        //     探针取 (1.2,1.2) —— 直角时在轮廓内、圆角时在轮廓外。
         {
             java.awt.geom.Rectangle2D bounds = new java.awt.geom.Rectangle2D.Float(0, 0, 100, 200);
             Shape rightCard = DrawerPanel.cardShape(0.5f, 0.5f, 99.5f, 199.5f, 4, Direction.RIGHT);
             assert rightCard.contains(97, 2) : "RIGHT 卡片右上角应直角（贴边侧）";
-            assert !rightCard.contains(2, 2) : "RIGHT 卡片左上角应圆角（r=4 时 (2,2) 在轮廓外）";
+            assert !rightCard.contains(1.2, 1.2) : "RIGHT 卡片左上角应圆角（r=4 时 (1.2,1.2) 在轮廓外）";
             assert rightCard.contains(2, 2 + 4 + 1) : "RIGHT 卡片左缘圆角下方应覆盖";
         }
 

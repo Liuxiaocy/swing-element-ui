@@ -249,10 +249,11 @@ public class AstTimeline extends AstDisplayComponent {
             // 卡片（评审批 D：卡片包裹可选、默认关——EP 时间线为纯文字列；
             // 开启时保留 fillBlank→fillBase 悬停渐变与 1px 边框）
             Color bg = theme().getFillBlank();
+            // 卡片几何提到开关之外（标题/时间戳省略宽度也依赖 cardW；cardY 定位文字行）
+            int cardY = top;
+            int cardW = getWidth() - CARD_X - 4;
             if (cardEnabled) {
-                int cardY = top;
                 int cardH = ROW_H;
-                int cardW = getWidth() - CARD_X - 4;
                 bg = lerp(theme().getFillBlank(), theme().getFillBase(), hover);
                 g2.setColor(bg);
                 g2.fillRoundRect(CARD_X, cardY, cardW, cardH, theme().getRadiusBase(), theme().getRadiusBase());
@@ -383,6 +384,7 @@ public class AstTimeline extends AstDisplayComponent {
                     Color dfb = theme().getFillBlank();
                     assertContrast(theme().getTextPrimary(), dfb, "AstTimeline title (" + dark + ")");
                     AstTimeline dtl = new AstTimeline(items);
+                    dtl.setCardEnabled(true); // 评审批 D 后卡片默认关：本测试验证的是「卡片底 token 化」，须显式开启
                     dtl.setSize(440, dtl.getPreferredSize().height);
                     java.awt.image.BufferedImage dimg = new java.awt.image.BufferedImage(
                             440, dtl.getPreferredSize().height, java.awt.image.BufferedImage.TYPE_INT_ARGB);
@@ -407,7 +409,9 @@ public class AstTimeline extends AstDisplayComponent {
 
         // 评审批 D：卡片默认关、节点无白描边
         {
-            AstTimeline tt = new AstTimeline();
+            java.util.List<Item> ttItems = new ArrayList<Item>();
+            ttItems.add(new Item("2026-08-01", "项目启动", Type.PRIMARY));
+            AstTimeline tt = new AstTimeline(ttItems);
             assert !tt.isCardEnabled() : "卡片包裹应默认关闭（评审批 D）";
             tt.setCardEnabled(true);
             assert tt.isCardEnabled() : "setCardEnabled(true) 应生效";

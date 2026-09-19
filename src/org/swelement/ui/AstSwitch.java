@@ -22,6 +22,10 @@ import java.awt.geom.RoundRectangle2D;
  *   <li>滑杆动画时长 300ms，使用 {@link Easing#easeInOut(float)} 缓动</li>
  *   <li>轨道背景在灰色（未选中）和 PRIMARY 色（选中）之间插值过渡</li>
  *   <li>白色圆形滑块在轨道内滑动</li>
+ *   <li>禁用态（S-1 终审悬空项）：轨道/滑块整体向 disabledInk（fadeUntilContrast 派生，
+ *       评审批 D 库内 disabled 口径）淡出，不消费 hover/focus 通道；启用/禁用立即重绘</li>
+ *   <li>hover 反馈（S-1 终审悬空项）：1px 轨道描边（primary 派生 ≥3.0，同批 A 焦点描边
+ *       语言；1.5px 焦点描边画在其上，同现时焦点不被遮盖）</li>
  *   <li>继承 {@link AstInteractiveComponent}，支持键盘操作和鼠标点击</li>
  *   <li>滑块拖动默认<b>关闭</b>（mac 批 3 反馈裁定不需要拖动）：{@link #setDraggable(boolean)}
  *       传 true 才启用——按住滑块拖动时位置连续跟手（拖动因子 0-1），松开按过半判定
@@ -189,7 +193,26 @@ public class AstSwitch extends AstInteractiveComponent {
     }
 
     /**
-     * 禁用时终止拖动态，避免拖到一半被程序禁用后状态残留。
+     * 禁用统一淡出墨（S-1 终审悬空项）：textRegular 沿"淡向底面"方向派生到刚好 ≥4.5:1
+     * （评审批 D 同款口径，与 AstRadio/AstSelect/AstPagination disabled 一致）。禁用控件
+     * WCAG 1.4.3/1.4.11 豁免，本派生仅保证"淡出但仍可辨"的最低可读下限。
+     */
+    private Color disabledInk() {
+        return org.swelement.core.ElementTheme.fadeUntilContrast(
+                theme().getTextRegular(), theme().getFillBlank(), 4.5f);
+    }
+
+    /**
+     * hover 描边 ink（S-1 终审悬空项）：与焦点描边同语言 —— primary 派生到对 fillBlank
+     * ≥3.0（WCAG 1.4.11 非文本）。hover 1px、焦点 1.5px，两者同现时焦点带更粗且后画覆盖。
+     */
+    private Color hoverInk() {
+        return focusInk();
+    }
+
+    /**
+     * 禁用时终止拖动态，避免拖到一半被程序禁用后状态残留；
+     * 同时立即重绘（S-1：禁用轨道/滑块整体淡出，视觉必须随启用状态切换）。
      */
     @Override
     public void setEnabled(boolean enabled) {
@@ -198,6 +221,7 @@ public class AstSwitch extends AstInteractiveComponent {
             dragging = false;
             dragMoved = false;
         }
+        repaint();
     }
 
     /**
@@ -221,8 +245,10 @@ public class AstSwitch extends AstInteractiveComponent {
 
     /**
      * 绘制开关组件。
-     * 绘制顺序：渐变轨道（灰色→PRIMARY）→ 白色圆形滑块。
+     * 绘制顺序：渐变轨道（灰色→PRIMARY）→ 白色圆形滑块 → hover 1px 描边 → 焦点 1.5px 描边。
      * 滑块的 X 坐标由动画进度控制，实现平滑滑动效果。
+     * 禁用态（S-1 终审悬空项）：轨道/滑块整体向 disabledInk 淡出（开关色被抽掉、
+     * on/off 差异仍可辨），不消费 hover/focus 通道。
      *
      * @param g 图形上下文
      */
@@ -231,16 +257,29 @@ public class AstSwitch extends AstInteractiveComponent {
         Graphics2D g2 = createGraphics(g);
         float slide = anim.getProgress("slide");
         int w = getWidth() - 1, h = getHeight() - 1;
-        // 轨道颜色：关态轨道色（token 派生，S-1）到 PRIMARY 之间插值
-        g2.setColor(lerp(trackOff(), theme().getPrimary(), slide));
+        // 轨道颜色：关态轨道色（token 派生，S-1）到 PRIMARY 之间插值；
+        // 禁用时整条轨道向 disabledInk 淡出 0.55（评审批 D disabled 口径）
+        Color track = lerp(trackOff(), theme().getPrimary(), slide);
+        if (!isEnabled()) track = lerp(track, disabledInk(), 0.55f);
+        g2.setColor(track);
         g2.fill(new RoundRectangle2D.Float(0, 0, w, h, h, h));
-        // 滑块：白色圆形
+        // 滑块：白色圆形；禁用时向 disabledInk 轻淡出 0.35（保留与轨道的明度分离，不糊成一块）
         int knob = h - 4;
         int x = Math.round(2 + slide * (w - knob - 3));
-        g2.setColor(Color.WHITE);
+        g2.setColor(isEnabled() ? Color.WHITE : lerp(Color.WHITE, disabledInk(), 0.35f));
         g2.fillOval(x, 2, knob, knob);
-        // S-3 焦点可见性：聚焦时轨道 1.5px primary 派生描边（≥3.0 非文本；推广 AstInput 焦点范式）
-        float focus = focusProgress();
+        // S-1 hover 反馈：1px 轨道描边（同批 A 焦点描边语言：primary 派生 ≥3.0 非文本；
+        // 禁用不消费 hover 通道——基类禁用时已停 hover，此处再以 isEnabled 双保险）
+        float hover = isEnabled() ? hoverProgress() : 0f;
+        if (hover > 0.01f) {
+            g2.setColor(hoverInk());
+            g2.setStroke(new BasicStroke(1f));
+            g2.draw(new RoundRectangle2D.Float(0.5f, 0.5f, w - 1f, h - 1f, h - 1f, h - 1f));
+        }
+        // S-3 焦点可见性：聚焦时轨道 1.5px primary 派生描边（≥3.0 非文本；推广 AstInput 焦点范式）。
+        // 画在 hover 之后：两者同现时 1.5px 焦点带完整覆盖 1px hover 带（外缘同为 0、内缘 1.5>1），
+        // hover 永不遮盖焦点描边；禁用同 hover 一并不消费。
+        float focus = isEnabled() ? focusProgress() : 0f;
         if (focus > 0.01f) {
             g2.setColor(focusInk());
             g2.setStroke(new BasicStroke(1.5f));
@@ -338,6 +377,116 @@ public class AstSwitch extends AstInteractiveComponent {
             }});
         } catch (Throwable t) { swErr[0] = t; }
         if (swErr[0] != null) throw new RuntimeException(swErr[0]);
+
+        // ---- S-1 终审悬空项：disabled 整体视觉 + hover 反馈 ----
+        // 断言确定性：临时关闭全局动画 → 通道直接落终值，无需等时钟（AstSlider hover 回归同口径）
+        boolean swDisPrevAnim = Animator.isAnimationsEnabled();
+        Animator.setAnimationsEnabled(false);
+        final Throwable[] disErr = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    String savedDisTheme = theme().getName();
+                    try {
+                        // 1) light/dark 两主题 × 开/关两位置：禁用 vs 启用，轨道与滑块像素必须都变，
+                        //    且禁用后滑块与轨道不得糊成一块（明度分离保留）
+                        for (String tn : new String[]{"element-light", "element-dark"}) {
+                            org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                            for (final float pos : new float[]{0f, 0.95f}) {
+                                AstSwitch en = new AstSwitch();
+                                AstSwitch da = new AstSwitch();
+                                da.setEnabled(false);
+                                en.setSize(48, 26);
+                                da.setSize(48, 26);
+                                en.anim.setProgress("slide", pos);
+                                da.anim.setProgress("slide", pos);
+                                java.awt.image.BufferedImage enImg = en.paintOverFill();
+                                java.awt.image.BufferedImage daImg = da.paintOverFill();
+                                // 采样点：开位（0.95）滑块在右端 → 轨道采左端、滑块采 (34,12)；关位反之
+                                int tpx = pos > 0.5f ? 4 : en.getWidth() - 4;
+                                int tpy = en.getHeight() / 2;
+                                int kx = pos > 0.5f ? 34 : 12, ky = 12;
+                                Color enTrack = new Color(enImg.getRGB(tpx, tpy));
+                                Color daTrack = new Color(daImg.getRGB(tpx, tpy));
+                                Color enKnob = new Color(enImg.getRGB(kx, ky));
+                                Color daKnob = new Color(daImg.getRGB(kx, ky));
+                                int dT = chDiff(enTrack, daTrack);
+                                int dK = chDiff(enKnob, daKnob);
+                                assert dT >= 6 : tn + " 禁用轨道像素必须变化, diff=" + dT
+                                        + " en=" + enTrack + " dis=" + daTrack;
+                                assert dK >= 6 : tn + " 禁用滑块像素必须变化, diff=" + dK
+                                        + " en=" + enKnob + " dis=" + daKnob;
+                                int sep = chDiff(daKnob, daTrack);
+                                assert sep >= 30 : tn + " 禁用滑块/轨道分离度不足（不得糊成一块）, diff=" + sep
+                                        + " knob=" + daKnob + " track=" + daTrack;
+                            }
+                        }
+                        // 2) 禁用 + hover 进度置 1：禁用不消费 hover 通道 → 不得绘制描边（与基线逐位一致）
+                        org.swelement.core.theme.ThemeManager.setCurrent("element-light");
+                        AstSwitch dh = new AstSwitch();
+                        dh.setSize(48, 26);
+                        dh.setEnabled(false);
+                        dh.anim.setProgress(AnimationManager.HOVER, 1f);
+                        java.awt.image.BufferedImage dhImg = dh.paintOverFill();
+                        AstSwitch db = new AstSwitch();
+                        db.setSize(48, 26);
+                        db.setEnabled(false);
+                        java.awt.image.BufferedImage dbImg = db.paintOverFill();
+                        assert dhImg.getRGB(0, 13) == dbImg.getRGB(0, 13)
+                                : "禁用态不得绘制 hover 描边, got=" + new Color(dhImg.getRGB(0, 13))
+                                  + " baseline=" + new Color(dbImg.getRGB(0, 13));
+                        // 3) hover（合成进入事件，AstSlider 同口径）：基类驱动 hover=1 + 1px 描边像素 ≈ hoverInk
+                        AstSwitch hs = new AstSwitch();
+                        hs.setSize(48, 26);
+                        hs.dispatchEvent(new MouseEvent(hs, MouseEvent.MOUSE_ENTERED,
+                                System.currentTimeMillis(), 0, 24, 13, 0, false));
+                        assert hs.anim.getProgress(AnimationManager.HOVER) == 1f
+                                : "MOUSE_ENTERED 应驱动 hover=1（基类接管），got "
+                                  + hs.anim.getProgress(AnimationManager.HOVER);
+                        AstSwitch hb0 = new AstSwitch();
+                        hb0.setSize(48, 26);
+                        java.awt.image.BufferedImage hb = hb0.paintOverFill();
+                        java.awt.image.BufferedImage hn = hs.paintOverFill();
+                        Color hInk = hs.hoverInk();
+                        Color hp = new Color(hn.getRGB(0, 13));
+                        assert chDiff(hp, new Color(hb.getRGB(0, 13))) >= 6
+                                : "hover 后轨道边沿像素必须变化, got=" + hp;
+                        int hd = chDiff(hp, hInk);
+                        assert hd <= 90 : "hover 描边像素应为 hover 墨系, px=" + hp + " ink=" + hInk;
+                        // 4) hover + focus 同现：焦点描边不被 hover 遮盖 —— 1.5px 焦点带比 1px hover 带
+                        //    更宽，边沿外一圈（x=1）像素在纯 hover 下为轨道色、加焦点后应明显靠近焦点墨
+                        hs.anim.setProgress(AnimationManager.FOCUS, 1f);
+                        java.awt.image.BufferedImage hf = hs.paintOverFill();
+                        Color fInk = hs.focusInk();
+                        Color edge0 = new Color(hf.getRGB(0, 13));
+                        Color edge1 = new Color(hf.getRGB(1, 13));
+                        int d0 = chDiff(edge0, fInk);
+                        assert d0 <= 90 : "hover+focus 同现时边沿像素应为焦点墨系, px=" + edge0
+                                + " ink=" + fInk;
+                        int d1 = chDiff(edge1, fInk) - chDiff(new Color(hn.getRGB(1, 13)), fInk);
+                        assert d1 < -20 : "焦点 1.5px 带应比 hover 1px 带更宽（x=1 处被焦点墨覆盖）, delta=" + d1;
+                    } finally {
+                        org.swelement.core.theme.ThemeManager.setCurrent(savedDisTheme);
+                    }
+                } catch (Throwable t) { disErr[0] = t; }
+            }});
+        } catch (Throwable t) { disErr[0] = t; }
+        finally {
+            Animator.setAnimationsEnabled(swDisPrevAnim);
+        }
+        if (disErr[0] != null) throw new RuntimeException(disErr[0]);
+        // 全主题：hover 墨 = focusInk（primary 派生）对 fillBlank ≥3.0（非文本）
+        String savedHovTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(hoverInk(), theme().getFillBlank(), tn + " switch hover 描边", 3.0f);
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedHovTheme);
+        }
+        assert savedHovTheme.equals(theme().getName()) : "switch hover 矩阵后主题现场应恢复";
+
         // ---- 拖动增强自检（Radiance JSwitch selection-factor 参考）----
         // 禁用全局动画：goTo/go 直接跳终值，归位断言确定性（跑完恢复原开关）
         boolean prevAnim = Animator.isAnimationsEnabled();
@@ -552,5 +701,30 @@ public class AstSwitch extends AstInteractiveComponent {
         Graphics2D g = img.createGraphics();
         try { c.paint(g); } finally { g.dispose(); }
         return img;
+    }
+
+    /**
+     * 离屏绘制开关（自检辅助）：先铺 fillBlank 底色再 paintComponent（RGB 画布），
+     * 混合语义与真实面板一致。
+     */
+    private java.awt.image.BufferedImage paintOverFill() {
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
+                Math.max(1, getWidth()), Math.max(1, getHeight()), java.awt.image.BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = img.createGraphics();
+        try {
+            g.setColor(theme().getFillBlank());
+            g.fillRect(0, 0, img.getWidth(), img.getHeight());
+            paintComponent(g);
+        } finally {
+            g.dispose();
+        }
+        return img;
+    }
+
+    /** 三通道差之和（自检辅助：像素级变化量）。 */
+    private static int chDiff(Color a, Color b) {
+        return Math.abs(a.getRed() - b.getRed())
+                + Math.abs(a.getGreen() - b.getGreen())
+                + Math.abs(a.getBlue() - b.getBlue());
     }
 }

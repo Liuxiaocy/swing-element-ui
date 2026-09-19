@@ -224,7 +224,8 @@ public class AstMessageBox {
         final Throwable[] err = {null};
         final int[] cb = {0, 0};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
-            JFrame jf = new JFrame("MsgBox self-check"); jf.setSize(800, 600); jf.setVisible(true);
+            final JFrame jf = new JFrame("MsgBox self-check"); jf.setSize(800, 600); jf.setVisible(true);
+            try {
             // AstAlert ERROR → click 确定
             AstMessageBox.alert(jf, AstMessageBox.MessageBoxType.ERROR, "发生错误");
             try { Thread.sleep(260); } catch (InterruptedException ignore) {}
@@ -281,12 +282,16 @@ public class AstMessageBox {
                                 + Math.abs(p.getBlue()-pr.getBlue());
                         if (dp <= 60) primaryHits++;
                     }
-                    assert infoHits > 500 : "S-7 INFO 图标应以 info token 主色渲染, hits=" + infoHits;
+                    assert infoHits > 300 : "S-7 INFO 图标应以 info token 主色渲染, hits=" + infoHits
+                            + "（评审批 D 图标 48→28 后阈值 500→300）";
                     assert primaryHits == 0
                             : "S-7 INFO 图标不得残留 primary 墨（回归守卫）, hits=" + primaryHits;
                 }
             }
-            jf.dispose();
+            } finally {
+                // 断言失败也必须 dispose：可见窗口（非 daemon AWT 线程）会挂住 JVM（批量自检 rc=124）
+                jf.dispose();
+            }
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
         System.out.println("AstMessageBox self-check OK");

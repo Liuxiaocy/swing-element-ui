@@ -224,7 +224,7 @@ public class AstMenu extends AstInteractiveComponent {
         int idx = entries.size();
         entries.add(new Entry(label, null, subLabels, subActions, idx));
         anim.register("hover_" + idx, theme().getAnimFast(), Easing::easeInOut);
-         anim.register("expand_" + idx, theme().getAnimBase(), Easing::easeInOut); // S-10：展开=base（原 EXPAND_MS 220）
+        anim.register("expand_" + idx, theme().getAnimBase(), Easing::easeInOut); // S-10：展开=base（原 EXPAND_MS 220）
         if (subLabels != null) {
             for (int s = 0; s < subLabels.length; s++) {
                 anim.register("sh_" + idx + "_" + s, theme().getAnimFast(), Easing::easeInOut);

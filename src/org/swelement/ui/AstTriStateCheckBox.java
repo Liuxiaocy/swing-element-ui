@@ -62,8 +62,8 @@ public class AstTriStateCheckBox extends AstInteractiveComponent {
     @Override
     protected void initComponent() {
         super.initComponent();
-         anim.register("check", theme().getAnimFast(), Easing::easeInOut); // S-10：勾选微反馈=fast（原 180）
-         anim.register("dash", theme().getAnimFast(), Easing::easeInOut);
+        anim.register("check", theme().getAnimFast(), Easing::easeInOut); // S-10：勾选微反馈=fast（原 180）
+        anim.register("dash", theme().getAnimFast(), Easing::easeInOut);
     }
 
     /**

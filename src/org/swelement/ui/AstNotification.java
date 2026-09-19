@@ -403,8 +403,10 @@ public class AstNotification {
         Runnable onClose;
         private boolean hoverClose;
         private Rectangle closeRect;
-        /** 非 mac 头部关闭件（评审批 D：自绘 × → 统一 AstCloseButton 20px）。 */
-        private final AstCloseButton closeBtn = new AstCloseButton(20);
+        /** 非 mac 头部关闭件（评审批 D：自绘 × → 统一 AstCloseButton 20px）。
+         *  不能做成字段初始化器：initComponent 在 super 构造期间被调，此时字段初始化器
+         *  尚未执行（会 NPE）——与 lights 同款，在 initComponent 内创建。 */
+        private AstCloseButton closeBtn;
         /** mac 交通灯：RED=关闭（走 hideCard 既有路径），YELLOW/GREEN 默认隐藏。非 mac 模式下不可见。 */
         private MacTrafficLights lights;
         /** 当前头部模式：true = mac 交通灯，false = 右上角自绘关闭 ×。 */
@@ -448,7 +450,9 @@ public class AstNotification {
             macHeader = theme().isMacStyle();
             lights.setVisible(macHeader);
             add(lights);
-            // 评审批 D：关闭件统一 AstCloseButton（自绘 × 移除）
+            // 评审批 D：关闭件统一 AstCloseButton（自绘 × 移除）；closeBtn 在此创建
+            //（initComponent 由 super 构造调用，字段初始化器尚未执行）
+            closeBtn = new AstCloseButton(20);
             closeBtn.setOnClose(new Runnable() { public void run() { hideCard(NotificationCard.this); }});
             closeBtn.setVisible(!macHeader);
             add(closeBtn);

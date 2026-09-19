@@ -441,11 +441,9 @@ public class AstCollapse extends AstAbstractComponent {
 
         // 对比度
         assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "collapse header title on fillBlank");
-                    // 评审批 D：标题 BOLD、头高 44
-                    assert CollapseItem.HEADER_H == 44 : "头高应为 44（评审批 D 38→44）";
-                    javax.swing.JLabel lblProbe = new javax.swing.JLabel();
-                    lblProbe.setFont(theme().getFontSmall().deriveFont(Font.BOLD));
-                    assert lblProbe.getFont().isBold() : "标题字重应为 BOLD（派生口径与 CollapseItem 一致）";
+        // 评审批 D：头高 44。标题 BOLD 改在下方真实窗口里探真实 header 内的 JLabel 字体
+        //（旧断言 new JLabel 后再断 bold 属同义反复，验不了真实组件）。
+        assert CollapseItem.HEADER_H == 44 : "头高应为 44（评审批 D 38→44）";
 
         // ===== 回归（2026-09-11）：折叠项必须"真的收起"，且点击标题必须能切换 =====
         // 复现 Demo 的容器嵌套 JScrollPane > root(BoxLayout Y) > 分组(BoxLayout Y) > AstCollapse：
@@ -492,6 +490,13 @@ public class AstCollapse extends AstAbstractComponent {
                     Container hd0 = (Container) it0.getComponents()[0];
                     Container cw0 = (Container) it0.getComponents()[1];
                     assert hd0.getHeight() == CollapseItem.HEADER_H : "标题栏高度应为 " + CollapseItem.HEADER_H;
+                    // 评审批 D：标题 BOLD —— 探真实组件字体（真实 header 内的 JLabel，非 new JLabel 同义反复）
+                    javax.swing.JLabel realTitle = findHeaderLabel(hd0);
+                    assert realTitle != null : "标题栏内应存在标题 JLabel";
+                    assert realTitle.getFont().isBold()
+                            : "标题字重应为 BOLD（真实组件字体）, got " + realTitle.getFont();
+                    assert realTitle.getFont().getSize() == theme().getFontSmall().getSize()
+                            : "标题字号应为 small 档（评审批 D EP 14/500）, got " + realTitle.getFont();
                     assert cw0.getHeight() == 0
                             : "收起项的内容区高度必须为 0，实际=" + cw0.getHeight();
                     assert it0.getHeight() == CollapseItem.HEADER_H
@@ -644,6 +649,20 @@ public class AstCollapse extends AstAbstractComponent {
         l.setFont(theme().getFontSmall()); // S-9：折叠内容为正文行文字 → small 档 14
         l.setBorder(new EmptyBorder(16, 16, 16, 16));
         return l;
+    }
+
+    /**
+     * 在标题栏容器内查找标题 JLabel（自检辅助：探真实组件字体用；
+     * 标题栏内仅标题 JLabel 与自绘箭头 JPanel，按类型过滤即得）。
+     *
+     * @param header 标题栏容器
+     * @return 标题 JLabel，不存在时返回 null
+     */
+    private static javax.swing.JLabel findHeaderLabel(Container header) {
+        for (Component c : header.getComponents()) {
+            if (c instanceof javax.swing.JLabel) return (javax.swing.JLabel) c;
+        }
+        return null;
     }
 
     /**

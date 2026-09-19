@@ -502,9 +502,10 @@ public class AstTabs extends AstAbstractComponent {
             gg.setColor(Color.WHITE); gg.fillRect(0, 0, 400, 240);
             try { t.paint(gg); } finally { gg.dispose(); }
             // 指示器（非文字元素）对卡片底 ≥ 3.0:1：采样选中标签指示器条内一点实测。
-            // 进度置 1 后指示器位于 (xs[1]..+w, HEADER_H-2..HEADER_H)，采样 (xs[1]+4, HEADER_H-1)。
+            // 评审批 D 后指示条 = 文字宽+8 且在标签内居中（起点 = 标签起点+8），
+            // 采样点取 (xs[1]+12, HEADER_H-1) 落在条内。
             int indX1 = 24 + t.getFontMetrics(theme().getFontSmall()).stringWidth("A");
-            Color ind = new Color(img.getRGB(indX1 + 4, HEADER_H - 1), true);
+            Color ind = new Color(img.getRGB(indX1 + 12, HEADER_H - 1), true);
             assertContrast(ind, theme().getFillBlank(), "AstTabs indicator on fillBlank (non-text)", 3.0f);
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
@@ -574,8 +575,9 @@ public class AstTabs extends AstAbstractComponent {
                     iimgHolder[0] = iimg;
                 }}); } catch (Throwable x) { ierr[0] = x; }
                 if (ierr[0] != null) throw new RuntimeException(ierr[0]);
-                // 指示器（选中标签 1）起点 = xs[1] = 24 + width("A")，条内采样
-                int sx = 24 + getFontMetrics(theme().getFontSmall()).stringWidth("A") + 4;
+                // 指示器（选中标签 1）：评审批 D 后条 = 文字宽+8 且在标签内居中（起点 = xs[1]+8），
+                // 采样点取 xs[1]+12 落在条内
+                int sx = 24 + getFontMetrics(theme().getFontSmall()).stringWidth("A") + 12;
                 Color sampled = new Color(iimgHolder[0].getRGB(sx, HEADER_H - 1), true);
                 int dSample = Math.abs(sampled.getRed() - ink.getRed())
                         + Math.abs(sampled.getGreen() - ink.getGreen())
@@ -641,11 +643,19 @@ public class AstTabs extends AstAbstractComponent {
         assertContrast(hoverInk(), theme().getFillBlank(), "AstTabs hover 文字墨 on fillBlank");
         assert hoverInk().equals(lerp(theme().getTextPrimary(), selectedInk(), 0.5f))
                 : "hover 墨应为 50% 插值";
-        // 指示条宽 = 文字宽 + 8（评审批 D）：首次初始化落位后 indWTo 应等于文字宽+8
+        // 指示条宽 = 文字宽 + 8（评审批 D）：首次初始化（paint 内 indicatorInit）落位后
+        // indWTo 应等于文字宽+8 —— 须先离屏 paint 触发初始化（setSelectedIndex(0) 在
+        // 初始已选 0 时是空操作，不会走 slideIndicator）。
         {
             AstTabs tw = new AstTabs();
-            tw.addTab("标签一"); tw.addTab("标签二");
+            tw.addTab("标签一", new javax.swing.JPanel());
+            tw.addTab("标签二", new javax.swing.JPanel());
             tw.setSelectedIndex(0);
+            tw.setSize(300, 120);
+            java.awt.image.BufferedImage twImg = new java.awt.image.BufferedImage(
+                    300, 120, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D twg = twImg.createGraphics();
+            try { tw.paint(twg); } finally { twg.dispose(); }
             FontMetrics tfm = tw.getFontMetrics(theme().getFontSmall());
             assert Math.abs(tw.indWTo - (tfm.stringWidth("标签一") + 8)) < 0.51f
                     : "指示条宽应为文字宽+8, got " + tw.indWTo;

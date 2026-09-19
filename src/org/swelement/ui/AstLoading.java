@@ -711,10 +711,12 @@ public class AstLoading extends AstAbstractComponent {
                 int pxBig = countHue(bigImg, 0);
                 int pxSmall = countHue(smallImg, 0);
                 assert wBig > 10 : "default spinner should paint visible blue arcs, got " + wBig;
-                assert wBig > wSmall + 15 : "spinner 68 must be much wider than 34, got " + wBig + " vs " + wSmall;
+                // 评审批 D 后默认外径 68→48：48 vs 34 实测宽度差 ≈13，阈值随新档位收紧为 +8
+                assert wBig > wSmall + 8 : "spinner 48 must be wider than 34, got " + wBig + " vs " + wSmall;
                 // 半径之外：线段长度与描边粗细也必须随之缩小（否则小尺寸只是变矮、弧线仍又长又粗）
-                assert pxBig > pxSmall * 2.2f
-                    : "spinner 68 must paint far more arc pixels than 34, got " + pxBig + " vs " + pxSmall;
+                // 48/34 面积比 ≈2.0，阈值 2.2 不可达 → 按新档位收紧为 1.5（仍要求"大尺寸显著更多墨"）
+                assert pxBig > pxSmall * 1.5f
+                    : "spinner 48 must paint more arc pixels than 34, got " + pxBig + " vs " + pxSmall;
                 wrap.setSpinnerSize(DEFAULT_SPINNER_SIZE);
             }});
         } catch (Throwable t) { throw new RuntimeException(t); }
