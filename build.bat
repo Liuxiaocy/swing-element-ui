@@ -373,6 +373,38 @@ echo --- AstChartDemo self-check（V3 扩展）---
 "%JRUN%" -ea -cp out org.swelement.demo.AstChartDemo --selfcheck
 if %ERRORLEVEL% NEQ 0 ( echo AstChartDemo self-check FAILED & exit /b 1 )
 
+echo --- ColorMode self-check（V4）---
+"%JRUN%" -ea -cp out org.swelement.chart.ColorMode
+if %ERRORLEVEL% NEQ 0 ( echo ColorMode self-check FAILED & exit /b 1 )
+
+echo --- Candle self-check（V4）---
+"%JRUN%" -ea -cp out org.swelement.chart.Candle
+if %ERRORLEVEL% NEQ 0 ( echo Candle self-check FAILED & exit /b 1 )
+
+echo --- CandleData self-check（V4）---
+"%JRUN%" -ea -cp out org.swelement.chart.CandleData
+if %ERRORLEVEL% NEQ 0 ( echo CandleData self-check FAILED & exit /b 1 )
+
+echo --- ChartZoom self-check（V4）---
+"%JRUN%" -ea -cp out org.swelement.chart.ChartZoom
+if %ERRORLEVEL% NEQ 0 ( echo ChartZoom self-check FAILED & exit /b 1 )
+
+echo --- AstCandlestickChart self-check（V4）---
+"%JRUN%" -ea -cp out org.swelement.ui.AstCandlestickChart
+if %ERRORLEVEL% NEQ 0 ( echo AstCandlestickChart self-check FAILED & exit /b 1 )
+
+echo --- AstBoxPlotChart self-check（V4）---
+"%JRUN%" -ea -cp out org.swelement.ui.AstBoxPlotChart
+if %ERRORLEVEL% NEQ 0 ( echo AstBoxPlotChart self-check FAILED & exit /b 1 )
+
+echo --- AstWaterfallChart self-check（V4）---
+"%JRUN%" -ea -cp out org.swelement.ui.AstWaterfallChart
+if %ERRORLEVEL% NEQ 0 ( echo AstWaterfallChart self-check FAILED & exit /b 1 )
+
+echo --- AstChartDemo self-check（V4 扩展）---
+"%JRUN%" -ea -cp out org.swelement.demo.AstChartDemo --selfcheck
+if %ERRORLEVEL% NEQ 0 ( echo AstChartDemo self-check FAILED & exit /b 1 )
+
 echo --- Docs consistency (snippets / links / commands) ---
 "%JAVAC%" -encoding UTF-8 -cp out -d out tools\DocSnippetCheck.java
 if %ERRORLEVEL% NEQ 0 ( echo DocSnippetCheck compile FAILED & exit /b 1 )

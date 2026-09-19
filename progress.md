@@ -290,3 +290,14 @@
 - [x] Demo：AstChartDemo 扩展漏斗/热力/日历/12 维雷达/引导线标签（--selfcheck 全绿）
 - [x] 文档：funnel.md/heatmap.md/calendarheatmap.md 新增（示例逐字可编译，DocSnippetCheck 真实编译）+ piechart.md 增补引导线标签节；README 3 行（字母序）、build.bat/run-checks.bat 接入（118→125 步）、本台账
 - 备注：K线图未入本期范围（spec §14 留后续）；对比度全状态 WCAG AA 断言内建于各组件 selfCheck
+
+## 数据可视化组件 V4（2026-09-19 设计，spec: 2026-09-19-data-visualization-v4-design.md）✅ 完成（2026-09-19）
+
+- [x] 修复用户记录的四个体验问题：AstChartDemo 信息过载 → 菜单栏导航重构（JMenuBar 分类菜单 + CardLayout 每图一页，PageSpec 页注册表三方共源——菜单/标签/selfCheck 全部从注册表派生）；雷达环档数字与维度 0 标签重叠（环档数字向圆心内侧偏移一个行高）；散点 Y 轴刻度与轴名重叠（轴名移出刻度带左侧，与 axisInsets 预留量一致）；仪表盘刻度文字与色带重叠（刻度标签半径外移半行高，getPreferredSize 130→142）
+- [x] K 线图：ColorMode（CHINA 红涨绿跌/INTERNATIONAL 绿涨红跌，仅表达模式不含 Color）、Candle（开/高/低/收不可变值对象，high ≥ max(open,close) 且 low ≤ min(open,close) 校验、doji 按阳线）、CandleData（类目绑定 + Candle 数不超类目数、监听通知）、AstCandlestickChart（影线 1px + 实体最小 2px、烛宽带宽 × 0.6 上限 16px、涨跌色走主题 token、hover 五行 OHLC+涨跌幅 tooltip、错峰相位按类目数归一修复长序列尾部不绘制）
+- [x] 瀑布图：AstWaterfallChart（第一可见系列为增量、running 累计浮动柱、负值合法不减项、合计柱 setTotalItem 绝对高度不推进 run、柱间连接虚线合计/缺失断链、增减色共用 ColorMode、NaN 跳过不画不动 run）
+- [x] 箱线图：BoxPlotData（五数 min ≤ Q1 ≤ median ≤ Q3 ≤ max 校验、同类目重复抛 IAE、addOutlier 类目未命中抛 IAE、极值含异常点）+ AstBoxPlotChart（须线端帽 4px、箱体 α0.15 填充 + 2px 描边、中位线、异常点空心圆、hover 六行 tooltip）
+- [x] dataZoom 缩放滑块：ChartZoom 归一化窗口模型（钳制/最小窗 0.05/监听，纯模型无 UI）+ AstChart 内嵌滑块（绘图区下方缩略条 + 手柄拖动 + 编程式 setRange 即时生效）；折线/散点/K 线消费（paint/locate/类目标签同窗口口径过滤，值域保持全量）
+- [x] Demo：AstChartDemo 重构为菜单导航 + 扩 K 线/瀑布/箱线页（共 14 页，--selfcheck 28 checks = 14 页 × 明暗主题全绿）
+- [x] 文档：candlestickchart.md/waterfallchart.md/boxplotchart.md 新增（示例逐字可编译，DocSnippetCheck 真实编译）+ README 3 行（字母序）与 Demo 说明改「菜单导航（分类菜单 → 每图一页）」；build.bat/run-checks.bat 接入（125→133 步）、本台账
+- 备注：Treemap/Sankey/框选刷选留 V5（spec §2 决策记录）；对比度全状态 WCAG AA 断言内建于各组件 selfCheck

@@ -75,6 +75,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 ## 组件总览
 
 > 文档列为组件说明页（`docs/components/` 下），Demo 列为可运行的演示类。
+> 图表 Demo（`AstChartDemo`）为菜单导航（分类菜单 → 每图一页）。
 > 未列出的组件已在 `AstAdvancedDemo` / `FrameworkDemo` 中展示。
 
 | 组件 | 文档 | Demo |
@@ -83,10 +84,12 @@ java -ea -cp out org.swelement.ui.AstPagination
 | Avatar 头像 | — | AstAvatarDemo |
 | Badge 角标 | [文档](docs/components/badge.md) | BadgeDemo |
 | BarChart 柱状图 | [文档](docs/components/barchart.md) | AstChartDemo |
+| BoxPlotChart 箱线图 | [文档](docs/components/boxplotchart.md) | AstChartDemo |
 | Breadcrumb 面包屑 | [文档](docs/components/breadcrumb.md) | AstBreadcrumbDemo |
 | Button 按钮 | [文档](docs/components/button.md) | ButtonDemo |
 | Calendar 日历 | — | — |
 | CalendarHeatmap 日历热力图 | [文档](docs/components/calendarheatmap.md) | AstChartDemo |
+| CandlestickChart K 线图 | [文档](docs/components/candlestickchart.md) | AstChartDemo |
 | Card 卡片 | — | AstCardDemo |
 | Carousel 走马灯 | — | — |
 | Cascader 级联选择 | — | — |
@@ -134,6 +137,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | Tooltip 文字提示 | — | AstPopupDemo |
 | Transfer 穿梭框 | — | — |
 | Tree 树形控件 | — | — |
+| WaterfallChart 瀑布图 | [文档](docs/components/waterfallchart.md) | AstChartDemo |
 
 ## 文档-代码一致性
 
