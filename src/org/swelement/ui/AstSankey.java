@@ -1,0 +1,671 @@
+package org.swelement.ui;
+
+import org.swelement.chart.ChartPalette;
+import org.swelement.chart.LinearScale;
+import org.swelement.chart.SankeyData;
+import org.swelement.chart.SankeyLayout;
+import org.swelement.core.Easing;
+import org.swelement.core.ScreenLayer;
+import org.swelement.framework.AstDisplayComponent;
+
+import javax.swing.JComponent;
+import javax.swing.SwingUtilities;
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.FontMetrics;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.Point;
+import java.awt.Window;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.geom.Path2D;
+import java.awt.geom.Point2D;
+import java.awt.image.BufferedImage;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 桑基图（V5 spec §5.3）：{@link SankeyLayout#layout} 列分层布局平移 (pad,pad) 绘制——
+ * 节点矩形（色板按节点声明序着色，1px fillBlank 描边）；节点名标签（caption 字体 +
+ * {@link #labelTextColor()} 本地策略：首列在节点右侧、末列在左侧、中列右侧，垂直居中）；
+ * 流量连线「带状贝塞尔」——每段上下沿各一条三次贝塞尔（moveTo(sx,sy0) → ctrl (midX,sy0)/(midX,ty0)
+ * → lineTo(tx,ty0)，下沿反向）Path2D 围合填充（midX = (sx+tx)/2），颜色 = 源节点色板色
+ * alpha 0.35（withAlpha）。
+ * <p>T6 注意项（消费侧重排）：布局对目标侧 attach 按入边声明序分配，重心松弛后声明序可能
+ * 与源节点视觉序相反导致缎带交叉——本组件在消费前按源侧 y 中心对同一目标节点的各段重排
+ * （保持各段目标侧宽不变、从节点顶无缝平铺），{@link SankeyLayout} 输出不被修改。
+ * <p>交互：hover 节点 → tooltip「名称 + 吞吐」；hover 连线 → 「src → dst + 值」；命中测试
+ * 节点优先，连线取鼠标 x 处缎带 y 带（源/目标端中心与半宽线性插值，x=midX 时恰为贝塞尔
+ * 中点带）；列内 Σh 可超组件高（T6 已知）按布局输出直接绘制。
+ * <p>动画："fade" 通道（{@code theme().getAnimSlow()} 慢档，AstTreemap/AstFunnel 同源，
+ * Easing::easeOut）alpha 渐入；文字不参与 alpha（非文字豁免先例，AstTreemap 同款）。
+ * 无 zoom/brush 语义。
+ */
+public class AstSankey extends AstDisplayComponent {
+
+    private static final String A_FADE = "fade";
+    /** 节点矩形宽（spec §5.3 固定 14）。 */
+    private static final int NODE_W = 14;
+    /** 同列节点间距（spec §5.3 固定 8，与 layout 调用共用）。 */
+    private static final int LINK_GAP = 8;
+    /** 缎带填充 alpha（spec：源色 alpha 0.35）。 */
+    private static final float RIBBON_ALPHA = 0.35f;
+    /** 标签与节点边缘的最小留白（px）。 */
+    private static final int LABEL_MARGIN = 6;
+    /** 连线命中容差（px）。 */
+    private static final int HIT_TOL = 2;
+    /** tooltip 值格式化步长（最多 3 位小数，去尾零）。 */
+    private static final double TICK_STEP = 0.001d;
+
+    /** 当前数据（构造后非 null）。 */
+    private SankeyData data;
+    /** 最近一次 paint 的布局（未 paint / 尺寸不足为 null）。 */
+    private SankeyLayout.Result lastLayout;
+    /** 最近一次 paint 的消费侧缎带（重排后）。 */
+    private List<Ribbon> lastRibbons;
+    /** 最近一次 paint 的绘制区留白。 */
+    private int lastPad;
+    /** hover 中的节点下标（data.getNodes() 内）；无 hover 为 -1。 */
+    private int hoverNode = -1;
+    /** hover 中的连线缎带下标（lastRibbons 内）；无 hover 为 -1（与 hoverNode 互斥）。 */
+    private int hoverLink = -1;
+    /** 最近一次 hover 计算出的 tooltip 标题/值（自检断言用；无 hover 为 null）。 */
+    private String tipTitle;
+    private String tipValue;
+    private ScreenLayer tipLayer;
+
+    /** 反向验证注入：绘制时缎带宽恒取 1px（破坏连线宽计算，仅自检使用）。 */
+    private static boolean breakRibbonWidthForTest = false;
+
+    /** data null → IAE。 */
+    public AstSankey(SankeyData data) {
+        if (data == null) throw new IllegalArgumentException("data cannot be null");
+        anim.register(A_FADE, Math.max(1, theme().getAnimSlow()), Easing::easeOut);
+        this.data = data;
+        anim.go(A_FADE, 0f, 1f); // 首帧即全 alpha（禁动画时 go 同步完成）
+        initInteractions();
+    }
+
+    /** 换数据：清空 hover/tooltip，fade 渐入。null → IAE。 */
+    public final void setSankeyData(SankeyData data) {
+        if (data == null) throw new IllegalArgumentException("data cannot be null");
+        this.data = data;
+        resetTransient();
+    }
+
+    /** 自检用：最近一次 paint 的布局（未 paint 过为 null）。 */
+    SankeyLayout.Result lastLayoutForTest() { return lastLayout; }
+
+    // ==================== 消费侧缎带（T6 注意项：目标侧 attach 按对端 y 重排） ====================
+
+    /** 单条缎带：布局段 + 源节点色板下标 + 链接三元组（tooltip 文案用）。 */
+    private static final class Ribbon {
+        final SankeyLayout.Segment seg;
+        final int srcIndex;
+        final String src;
+        final String dst;
+        final double value;
+
+        Ribbon(SankeyLayout.Segment seg, int srcIndex, String src, String dst, double value) {
+            this.seg = seg;
+            this.srcIndex = srcIndex;
+            this.src = src;
+            this.dst = dst;
+            this.value = value;
+        }
+    }
+
+    /**
+     * 消费布局段：与 getLinks() 同序构造缎带 → 同一目标节点的各段按源侧 y 中心升序重排
+     * 目标侧 attach（保持各段目标侧宽不变，从 nodePosition(dst).y 起无缝平铺；段集总宽
+     * 与布局输出一致，不越出节点区间）。布局输出对象本身不被修改。
+     */
+    private List<Ribbon> buildRibbons(SankeyLayout.Result layout, SankeyData d) {
+        List<String> nodes = d.getNodes();
+        List<SankeyData.Link> links = d.getLinks();
+        List<SankeyLayout.Segment> segs = layout.linkSegments();
+        Map<String, Integer> indexOf = new LinkedHashMap<String, Integer>();
+        for (int i = 0; i < nodes.size(); i++) indexOf.put(nodes.get(i), Integer.valueOf(i));
+        final List<Ribbon> out = new ArrayList<Ribbon>(links.size());
+        for (int i = 0; i < links.size(); i++) {
+            SankeyData.Link l = links.get(i);
+            out.add(new Ribbon(segs.get(i), indexOf.get(l.getSrc()).intValue(), l.getSrc(), l.getDst(), l.getValue()));
+        }
+        Map<String, List<Integer>> byDst = new LinkedHashMap<String, List<Integer>>();
+        for (int i = 0; i < out.size(); i++) {
+            List<Integer> g = byDst.get(out.get(i).dst);
+            if (g == null) { g = new ArrayList<Integer>(); byDst.put(out.get(i).dst, g); }
+            g.add(Integer.valueOf(i));
+        }
+        for (Map.Entry<String, List<Integer>> en : byDst.entrySet()) {
+            List<Integer> ids = en.getValue();
+            if (ids.size() < 2) continue;
+            Collections.sort(ids, new Comparator<Integer>() {
+                public int compare(Integer a, Integer b) {
+                    SankeyLayout.Segment sa = out.get(a.intValue()).seg;
+                    SankeyLayout.Segment sb = out.get(b.intValue()).seg;
+                    double ma = (sa.sy0 + sa.sy1) / 2.0;
+                    double mb = (sb.sy0 + sb.sy1) / 2.0;
+                    return Double.compare(ma, mb);
+                }
+            });
+            double ty = layout.nodePosition(en.getKey()).y;
+            for (Integer id : ids) {
+                Ribbon r = out.get(id.intValue());
+                SankeyLayout.Segment s = r.seg;
+                double w = s.ty1 - s.ty0;
+                out.set(id.intValue(), new Ribbon(new SankeyLayout.Segment(
+                        s.sx, s.sy0, s.sy1, s.tx, ty, ty + w, s.width),
+                        r.srcIndex, r.src, r.dst, r.value));
+                ty += w;
+            }
+        }
+        return out;
+    }
+
+    // ==================== 交互（AstTreemap 模式：moved hover） ====================
+
+    private void initInteractions() {
+        addMouseListener(new MouseAdapter() {
+            @Override public void mouseExited(MouseEvent e) { clearHover(); }
+        });
+        addMouseMotionListener(new MouseAdapter() {
+            @Override public void mouseMoved(MouseEvent e) { onMoved(e); }
+        });
+    }
+
+    private void resetTransient() {
+        hoverNode = -1;
+        hoverLink = -1;
+        tipTitle = null;
+        tipValue = null;
+        hideTip();
+        anim.go(A_FADE, 0f, 1f);
+        repaint();
+    }
+
+    private void clearHover() {
+        boolean had = hoverNode != -1 || hoverLink != -1;
+        hoverNode = -1;
+        hoverLink = -1;
+        tipTitle = null;
+        tipValue = null;
+        if (had) repaint();
+        hideTip();
+    }
+
+    private void onMoved(MouseEvent e) {
+        int n = hitNode(e.getX(), e.getY());
+        int l = n >= 0 ? -1 : hitRibbon(e.getX(), e.getY()); // 命中顺序：节点优先
+        if (n == hoverNode && l == hoverLink) return;
+        hoverNode = n;
+        hoverLink = l;
+        if (n >= 0) {
+            String name = data.getNodes().get(n);
+            tipTitle = name;
+            tipValue = LinearScale.formatTick(data.nodeThroughput(name), TICK_STEP);
+            showTip(e.getX(), e.getY(), tipTitle, tipValue);
+        } else if (l >= 0) {
+            Ribbon r = lastRibbons.get(l);
+            tipTitle = r.src + " → " + r.dst;
+            tipValue = LinearScale.formatTick(r.value, TICK_STEP);
+            showTip(e.getX(), e.getY(), tipTitle, tipValue);
+        } else {
+            tipTitle = null;
+            tipValue = null;
+            hideTip();
+        }
+        repaint();
+    }
+
+    /** 节点命中：矩形含点（组件坐标，含 pad 平移）。 */
+    private int hitNode(int x, int y) {
+        if (lastLayout == null || data == null) return -1;
+        List<String> nodes = data.getNodes();
+        for (int i = 0; i < nodes.size(); i++) {
+            String n = nodes.get(i);
+            Point2D.Double p = lastLayout.nodePosition(n);
+            int rx = lastPad + (int) Math.round(p.x);
+            int ry = lastPad + (int) Math.round(p.y);
+            int rh = Math.max(1, (int) Math.round(lastLayout.nodeHeight(n)));
+            if (x >= rx && x < rx + NODE_W && y >= ry && y <= ry + rh) return i;
+        }
+        return -1;
+    }
+
+    /**
+     * 连线命中：鼠标 x 处缎带 y 带（源/目标端中心与半宽线性插值——x=midX 时恰为贝塞尔
+     * 中点带，spec「取 x 中点处 y 带」的连续化），外扩 {@link #HIT_TOL} 容差。
+     */
+    private int hitRibbon(int x, int y) {
+        if (lastRibbons == null) return -1;
+        double mx = x - lastPad;
+        double my = y - lastPad;
+        for (int i = 0; i < lastRibbons.size(); i++) {
+            SankeyLayout.Segment s = lastRibbons.get(i).seg;
+            double x0 = Math.min(s.sx, s.tx);
+            double x1 = Math.max(s.sx, s.tx);
+            if (mx < x0 || mx > x1) continue;
+            double t = s.tx == s.sx ? 0 : (mx - s.sx) / (s.tx - s.sx);
+            double cy = (s.sy0 + s.sy1) / 2.0 * (1 - t) + (s.ty0 + s.ty1) / 2.0 * t;
+            double half = (s.sy1 - s.sy0) / 2.0 * (1 - t) + (s.ty1 - s.ty0) / 2.0 * t;
+            if (Math.abs(my - cy) <= half + HIT_TOL) return i;
+        }
+        return -1;
+    }
+
+    // ==================== 绘制 ====================
+
+    @Override
+    public Dimension getPreferredSize() { return new Dimension(480, 320); }
+
+    @Override
+    protected void paintComponent(Graphics g) {
+        super.paintComponent(g);
+        int w = getWidth(), h = getHeight();
+        if (w <= 0 || h <= 0 || data == null) { lastLayout = null; lastRibbons = null; return; }
+        int pad = theme().getSpaceElement();
+        double areaW = w - pad * 2.0, areaH = h - pad * 2.0;
+        if (areaW < NODE_W || areaH <= 0) { lastLayout = null; lastRibbons = null; return; }
+        Graphics2D g2 = createGraphics(g);
+        try {
+            float alpha = Math.max(0.15f, anim.getProgress(A_FADE));
+            ChartPalette palette = ChartPalette.resolve(theme());
+            lastPad = pad;
+            lastLayout = SankeyLayout.layout(data, areaW, areaH, NODE_W, LINK_GAP);
+            lastRibbons = buildRibbons(lastLayout, data);
+            // 缎带（节点下层）：源色 alpha 0.35 × fade 进度
+            for (Ribbon r : lastRibbons) {
+                g2.setColor(withAlpha(palette.seriesColor(r.srcIndex), RIBBON_ALPHA * alpha));
+                g2.fill(ribbonPath(r.seg, breakRibbonWidthForTest));
+            }
+            // 节点矩形（色板按序）+ 1px fillBlank 描边 + 名称标签（首列右 / 末列左 / 中列右）
+            List<String> nodes = data.getNodes();
+            int maxCol = 0;
+            for (String n : nodes) maxCol = Math.max(maxCol, lastLayout.columnOf(n));
+            FontMetrics fm = g2.getFontMetrics(theme().getFontCaption());
+            g2.setFont(theme().getFontCaption());
+            g2.setStroke(new BasicStroke(1f));
+            Color labelColor = labelTextColor();
+            for (int i = 0; i < nodes.size(); i++) {
+                String n = nodes.get(i);
+                Point2D.Double p = lastLayout.nodePosition(n);
+                int x = lastPad + (int) Math.round(p.x);
+                int y = lastPad + (int) Math.round(p.y);
+                int nh = Math.max(1, (int) Math.round(lastLayout.nodeHeight(n)));
+                g2.setColor(withAlpha(palette.seriesColor(i), alpha));
+                g2.fillRect(x, y, NODE_W, nh);
+                g2.setColor(theme().getFillBlank());
+                g2.drawRect(x, y, NODE_W, nh);
+                // 标签：垂直居中（baseline = 中心 + (ascent − descent)/2），文字不参与 fade alpha
+                int col = lastLayout.columnOf(n);
+                int by = y + (int) Math.round(nh / 2.0 + (fm.getAscent() - fm.getDescent()) / 2.0);
+                g2.setColor(labelColor);
+                if (col == maxCol && maxCol > 0) {
+                    g2.drawString(n, x - LABEL_MARGIN - fm.stringWidth(n), by);
+                } else {
+                    g2.drawString(n, x + NODE_W + LABEL_MARGIN, by);
+                }
+            }
+        } finally {
+            g2.dispose();
+        }
+    }
+
+    /** 带状贝塞尔路径：上下沿各一条三次贝塞尔围合（midX 控制点）；onePx 时带宽破坏为 1px（反向验证）。 */
+    private static Path2D ribbonPath(SankeyLayout.Segment s, boolean onePx) {
+        double sy1 = onePx ? s.sy0 + 1 : s.sy1;
+        double ty1 = onePx ? s.ty0 + 1 : s.ty1;
+        double midX = (s.sx + s.tx) / 2.0;
+        Path2D.Double p = new Path2D.Double();
+        p.moveTo(s.sx, s.sy0);
+        p.curveTo(midX, s.sy0, midX, s.ty0, s.tx, s.ty0);
+        p.lineTo(s.tx, ty1);
+        p.curveTo(midX, ty1, midX, sy1, s.sx, sy1);
+        p.closePath();
+        return p;
+    }
+
+    /** 非 AstChart 子类的文字色策略（AstHeatmap 先例：textSecondary ≥4.5 else textRegular）。 */
+    private Color labelTextColor() {
+        org.swelement.core.theme.Theme t = theme();
+        Color sec = t.getTextSecondary();
+        float l1 = org.swelement.core.ElementTheme.luminance(sec);
+        float l2 = org.swelement.core.ElementTheme.luminance(t.getFillBlank());
+        float ratio = (Math.max(l1, l2) + 0.05f) / (Math.min(l1, l2) + 0.05f);
+        return ratio >= 4.5f ? sec : t.getTextRegular();
+    }
+
+    private static Color withAlpha(Color c, float a) {
+        float clamped = Math.max(0f, Math.min(1f, a));
+        return new Color(c.getRed(), c.getGreen(), c.getBlue(), Math.round(clamped * 255f));
+    }
+
+    // ==================== tooltip（ScreenLayer 模式，AstTreemap 同款） ====================
+
+    protected void showTip(int px, int py, String title, String value) {
+        hideTip();
+        Window w = SwingUtilities.getWindowAncestor(this);
+        if (w == null) return;
+        JComponent panel = new TipPanel(title, value);
+        Dimension pref = panel.getPreferredSize();
+        tipLayer = ScreenLayer.forOwner(w);
+        tipLayer.setContent(panel, pref.width, pref.height);
+        Point loc = new Point(px + 12, py + 12);
+        SwingUtilities.convertPointToScreen(loc, this);
+        tipLayer.setScreenLocation(loc.x, loc.y);
+        tipLayer.show();
+    }
+
+    protected void hideTip() {
+        if (tipLayer != null) { tipLayer.dispose(); tipLayer = null; }
+    }
+
+    @Override
+    public void removeNotify() {
+        hideTip();
+        super.removeNotify();
+    }
+
+    @Override
+    protected void onThemeUpdated(org.swelement.core.theme.Theme oldTheme,
+                                  org.swelement.core.theme.Theme newTheme) {
+        hideTip();
+        repaint();
+    }
+
+    /** 图表 tooltip 面板：标题 + 单值行（AstTreemap/AstHeatmap TipPanel 同形态）。 */
+    private static final class TipPanel extends JComponent {
+        private final String title;
+        private final String value;
+
+        TipPanel(String title, String value) {
+            this.title = title;
+            this.value = value;
+            setOpaque(false);
+        }
+
+        private org.swelement.core.theme.Theme theme() {
+            return org.swelement.core.theme.ThemeManager.getCurrent();
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            org.swelement.core.theme.Theme t = theme();
+            FontMetrics fm = getFontMetrics(t.getFontCaption());
+            int w = fm.stringWidth(title) + fm.stringWidth(value) + t.getSpaceElement() * 2 + 20;
+            return new Dimension(w, fm.getHeight() + t.getSpaceSm() * 2);
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                org.swelement.core.theme.Theme t = theme();
+                g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING,
+                        java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(t.getFillBlank());
+                g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, t.getRadiusBase() * 2, t.getRadiusBase() * 2);
+                g2.setColor(t.getBorderLight());
+                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, t.getRadiusBase() * 2, t.getRadiusBase() * 2);
+                g2.setFont(t.getFontCaption());
+                FontMetrics fm = g2.getFontMetrics();
+                int pad = t.getSpaceSm();
+                g2.setColor(t.getTextRegular());
+                g2.drawString(title, pad, pad + fm.getAscent());
+                g2.setColor(t.getTextPrimary());
+                g2.drawString(value, getWidth() - pad - fm.stringWidth(value), pad + fm.getAscent());
+            } finally {
+                g2.dispose();
+            }
+        }
+    }
+
+    // ==================== 自检 ====================
+
+    @Override
+    protected void selfCheck() {
+        org.swelement.core.Animator.setAnimationsEnabled(false);
+        try {
+            // —— 禁动画区内构造与全部断言（V5 口径）——
+            // fixture：甲→乙 30 / 甲→丙 10 / 乙→丙 20 / 乙→丁 10 / 丙→丁 30
+            // 4 列单链不分叉（每列单节点 → 无松弛重排，全确定性）；
+            // thr：甲40 乙60 丙60 丁40，max=60
+            SankeyData d = demoData();
+            AstSankey sk = new AstSankey(d);
+            sk.setSize(480, 320);
+            BufferedImage img = render(sk);
+            ChartPalette palette = ChartPalette.resolve(theme());
+            int pad = theme().getSpaceElement();
+            List<String> nodes = d.getNodes();
+            SankeyLayout.Result lay = sk.lastLayoutForTest();
+
+            // ① fade 通道注册与时长对齐（getAnimSlow 慢档，AstTreemap/AstFunnel 现状）
+            assert anim.has(A_FADE) : "应注册 fade 通道";
+            assert sk.anim.get(A_FADE).getBaseDurationMs() == Math.max(1, theme().getAnimSlow())
+                    : "fade 时长应对齐 getAnimSlow, got " + sk.anim.get(A_FADE).getBaseDurationMs();
+
+            // ② 布局消费：lastLayoutForTest 复算对照（首节点高 = thr/max × colAvail，gap=8）
+            assert lay != null : "paint 后应有布局";
+            double areaH = 320 - pad * 2.0;
+            double maxThr = 0;
+            for (String n : nodes) maxThr = Math.max(maxThr, d.nodeThroughput(n));
+            int col0Count = 0;
+            for (String n : nodes) if (lay.columnOf(n) == 0) col0Count++;
+            double colAvail0 = areaH - (col0Count - 1) * LINK_GAP;
+            double expectH = d.nodeThroughput(nodes.get(0)) / maxThr * colAvail0;
+            assert Math.abs(lay.nodeHeight(nodes.get(0)) - expectH) <= 1e-6
+                    : "首节点高应 = thr/max × colAvail, got " + lay.nodeHeight(nodes.get(0))
+                    + " expect " + expectH;
+            assert lay.nodePosition(nodes.get(0)).x == 0d : "首列节点 x = 0（pad 平移前）";
+            assert lay.nodePosition(nodes.get(0)).y == 0d : "首列首节点 y = 0";
+            assert lay.linkSegments().size() == d.linkCount() : "段数 = 链接数";
+
+            // ③ 消费侧重排不变量：同一目标的缎带按源侧 y 升序、目标带自节点顶无缝平铺
+            assertRibbonsTiled(sk.lastRibbons, lay);
+
+            // ④ 节点像素：首节点中心 = 色板 0 色
+            Point2D.Double p0 = lay.nodePosition(nodes.get(0));
+            int nh0 = (int) Math.round(lay.nodeHeight(nodes.get(0)));
+            int ncx = pad + (int) Math.round(p0.x) + NODE_W / 2;
+            int ncy = pad + (int) Math.round(p0.y) + nh0 / 2;
+            assert colorNear(img, ncx, ncy, palette.seriesColor(0), 40)
+                    : "首节点中心应为色板 0 色";
+
+            // ⑤ 连线像素：缎带中点（x=midX、y=贝塞尔中点）采样——alpha 0.35 直绘透明画布
+            //    → alpha ≈ 89（门限 ≥40）且 RGB = 源色；反向验证：带宽破坏为 1px → 断言真实
+            //    AssertionError → 还原无残留
+            sk.assertLinkPixel(img);
+            breakRibbonWidthForTest = true;
+            BufferedImage broken = render(sk);
+            boolean detected = false;
+            try { sk.assertLinkPixel(broken); } catch (AssertionError ex) { detected = true; }
+            assert detected : "反向验证：连线宽破坏（width 恒 1px）必须被真实 AssertionError 侦测";
+            breakRibbonWidthForTest = false;
+            sk.assertLinkPixel(render(sk)); // 还原无残留
+
+            // ⑥ 标签像素：首列节点（甲）右侧、末列节点（丁）左侧有文字像素；反向侧无
+            BufferedImage tmp = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D tg = tmp.createGraphics();
+            FontMetrics fm = tg.getFontMetrics(theme().getFontCaption());
+            tg.dispose();
+            int by0 = pad + (int) Math.round(p0.y + nh0 / 2.0
+                    + (fm.getAscent() - fm.getDescent()) / 2.0);
+            int lx0 = pad + NODE_W + LABEL_MARGIN;
+            assert hasOpaquePixel(img, lx0 - 2, by0 - fm.getHeight(), lx0 + fm.stringWidth("甲") + 2,
+                    by0 + 2) : "首列节点应有右侧标签像素";
+            assert !hasOpaquePixel(img, pad - LABEL_MARGIN - fm.stringWidth("甲") - 2, by0 - fm.getHeight(),
+                    pad - 2, by0 + 2) : "首列节点左侧不应有标签像素";
+            Point2D.Double pEnd = lay.nodePosition("丁");
+            int nhEnd = (int) Math.round(lay.nodeHeight("丁"));
+            int byEnd = pad + (int) Math.round(pEnd.y + nhEnd / 2.0
+                    + (fm.getAscent() - fm.getDescent()) / 2.0);
+            int rxEnd = pad + (int) Math.round(pEnd.x) - LABEL_MARGIN; // 右对齐文字右沿
+            int wEnd = fm.stringWidth("丁");
+            assert hasOpaquePixel(img, rxEnd - wEnd - 2, byEnd - fm.getHeight(), rxEnd + 2, byEnd + 2)
+                    : "末列节点应有左侧标签像素";
+            assert !hasOpaquePixel(img, pad + (int) Math.round(pEnd.x) + NODE_W + LABEL_MARGIN - 2,
+                    byEnd - fm.getHeight(), 478, byEnd + 2) : "末列节点右侧不应有标签像素";
+
+            // ⑦ hover：节点优先（甲 中心）→ 名称 + 吞吐；移出清除；
+            //    连线（乙→丙 缎带中点）→ "src → dst" + 值。
+            //    局限：无 Window 祖先时 ScreenLayer 路径早退（AstTreemap/AstHeatmap 同款），
+            //    浮层显示效果需人工目检，此处断言 hover 状态机与 tooltip 文案。
+            sk.onMovedForTest(ncx, ncy);
+            assert sk.hoverNode == 0 && sk.hoverLink == -1 : "hover 应命中首节点（节点优先）";
+            assert "甲".equals(sk.tipTitle) : "节点 tooltip 标题应为节点名";
+            assert "40".equals(sk.tipValue) : "节点 tooltip 值应为吞吐 40, got " + sk.tipValue;
+            sk.onMovedForTest(1, 1);
+            assert sk.hoverNode == -1 && sk.hoverLink == -1 && sk.tipTitle == null : "移出应清除 hover";
+            SankeyLayout.Segment s1 = sk.lastRibbons.get(0).seg; // 甲→乙（声明序下标 0，水平缎带）
+            int lmx = pad + (int) Math.round((s1.sx + s1.tx) / 2.0);
+            int lmy = pad + (int) Math.round(((s1.sy0 + s1.sy1) / 2.0 + (s1.ty0 + s1.ty1) / 2.0) / 2.0);
+            sk.onMovedForTest(lmx, lmy);
+            assert sk.hoverLink == 0 && sk.hoverNode == -1 : "hover 应命中甲→乙缎带中点";
+            assert "甲 → 乙".equals(sk.tipTitle) : "连线 tooltip 标题应为 src → dst, got " + sk.tipTitle;
+            assert "30".equals(sk.tipValue) : "连线 tooltip 值应为 30, got " + sk.tipValue;
+            sk.hideTipForTest();
+            sk.onMovedForTest(1, 1);
+            assert sk.hoverLink == -1 : "移出应清除连线 hover";
+
+            // ⑧ IAE：构造 null / setSankeyData null（失败不改状态）；换数据 → 布局随新数据
+            boolean threw = false;
+            try { new AstSankey(null); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "构造 null data 应抛 IAE";
+            threw = false;
+            try { sk.setSankeyData(null); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "setSankeyData(null) 应抛 IAE";
+            assert sk.data == d : "失败的 setSankeyData 不得改状态";
+            SankeyData d2 = new SankeyData();
+            d2.addNode("X");
+            d2.addNode("Y");
+            d2.addLink("X", "Y", 5);
+            sk.setSankeyData(d2);
+            render(sk);
+            assert sk.lastLayoutForTest() != null && sk.lastLayoutForTest().linkSegments().size() == 1
+                    : "换数据后布局应随新数据（1 段）";
+            assert sk.lastLayoutForTest().nodeHeight("X") > 0 : "换数据后节点高有效";
+            sk.setSankeyData(d);
+            render(sk);
+            assert sk.lastLayoutForTest().linkSegments().size() == 5 : "换回后布局随原数据（5 段）";
+
+            // ⑨ 标签文字对比度（实际绘制色 vs 画布底色，AstHeatmap 先例）
+            assertContrast(labelTextColor(), theme().getFillBlank(), "sankey 标签", 4.5f);
+        } finally {
+            org.swelement.core.Animator.setAnimationsEnabled(true);
+        }
+        System.out.println("AstSankey self-check OK");
+    }
+
+    /** 消费侧重排不变量：同一目标的缎带按源侧 y 中心升序，目标带自节点顶无缝平铺、不越出节点。 */
+    private static void assertRibbonsTiled(List<Ribbon> ribbons, SankeyLayout.Result lay) {
+        Map<String, List<Ribbon>> byDst = new LinkedHashMap<String, List<Ribbon>>();
+        for (Ribbon r : ribbons) {
+            List<Ribbon> g = byDst.get(r.dst);
+            if (g == null) { g = new ArrayList<Ribbon>(); byDst.put(r.dst, g); }
+            g.add(r);
+        }
+        for (Map.Entry<String, List<Ribbon>> en : byDst.entrySet()) {
+            List<Ribbon> g = en.getValue();
+            if (g.size() < 2) continue;
+            Collections.sort(g, new Comparator<Ribbon>() {
+                public int compare(Ribbon a, Ribbon b) { return Double.compare(a.seg.ty0, b.seg.ty0); }
+            });
+            double expect = lay.nodePosition(en.getKey()).y;
+            double prevSrcMid = Double.NEGATIVE_INFINITY;
+            for (Ribbon r : g) {
+                assert Math.abs(r.seg.ty0 - expect) <= 1e-6
+                        : en.getKey() + " 目标带应无缝平铺: expect " + expect + " got " + r.seg.ty0;
+                expect = r.seg.ty1;
+                double srcMid = (r.seg.sy0 + r.seg.sy1) / 2.0;
+                assert srcMid >= prevSrcMid - 1e-9 : en.getKey() + " 目标带应按源侧 y 升序";
+                prevSrcMid = srcMid;
+            }
+            assert expect <= lay.nodePosition(en.getKey()).y + lay.nodeHeight(en.getKey()) + 1e-6
+                    : en.getKey() + " 目标带总宽不得越出节点区间";
+        }
+    }
+
+    /**
+     * 连线像素断言：取甲→乙（水平缎带，声明序下标 0）x=midX、y=贝塞尔中点采样——该点
+     * 周围 ≥50px 无相邻缎带、且跳层缎带（甲→丙）与中列节点均不覆盖；组件非不透明
+     * （画布透明），alpha 0.35 直绘 → 像素 alpha ≈ 89（门限 ≥40）且 RGB = 源色
+     * （SrcOver 对透明底保 RGB）。
+     */
+    private void assertLinkPixel(BufferedImage img) {
+        SankeyLayout.Segment s = lastRibbons.get(0).seg; // 甲→乙：水平缎带
+        ChartPalette palette = ChartPalette.resolve(theme());
+        int pad = theme().getSpaceElement();
+        int mx = pad + (int) Math.round((s.sx + s.tx) / 2.0);
+        int my = pad + (int) Math.round(((s.sy0 + s.sy1) / 2.0 + (s.ty0 + s.ty1) / 2.0) / 2.0);
+        assert mx >= 0 && mx < img.getWidth() && my >= 0 && my < img.getHeight() : "连线采样点越界";
+        int px = img.getRGB(mx, my);
+        int a = (px >>> 24) & 0xFF;
+        assert a >= 40 : "连线中点像素 alpha 应 ≥40, got " + a;
+        Color c = new Color(px, true);
+        Color src = palette.seriesColor(lastRibbons.get(0).srcIndex);
+        assert Math.abs(c.getRed() - src.getRed()) <= 40 && Math.abs(c.getGreen() - src.getGreen()) <= 40
+                && Math.abs(c.getBlue() - src.getBlue()) <= 40
+                : "连线中点 RGB 应 ≈ 源色（alpha 0.35 直绘）, got " + c + " src " + src;
+    }
+
+    // 自检辅助（转调私有）
+
+    void onMovedForTest(int x, int y) {
+        onMoved(new MouseEvent(this, MouseEvent.MOUSE_MOVED,
+                System.currentTimeMillis(), 0, x, y, 0, false));
+    }
+
+    void hideTipForTest() { hideTip(); }
+
+    /** 演示/自检共用数据：甲→乙 30 / 甲→丙 10 / 乙→丙 20 / 乙→丁 10 / 丙→丁 30。 */
+    static SankeyData demoData() {
+        SankeyData d = new SankeyData();
+        d.addNode("甲");
+        d.addNode("乙");
+        d.addNode("丙");
+        d.addNode("丁");
+        d.addLink("甲", "乙", 30);
+        d.addLink("甲", "丙", 10);
+        d.addLink("乙", "丙", 20);
+        d.addLink("乙", "丁", 10);
+        d.addLink("丙", "丁", 30);
+        return d;
+    }
+
+    private static boolean hasOpaquePixel(BufferedImage img, int x0, int y0, int x1, int y1) {        for (int y = Math.max(0, y0); y <= Math.min(img.getHeight() - 1, y1); y++) {
+            for (int x = Math.max(0, x0); x <= Math.min(img.getWidth() - 1, x1); x++) {
+                if (((img.getRGB(x, y) >>> 24) & 0xFF) >= 200) return true;
+            }
+        }
+        return false;
+    }
+
+    private static BufferedImage render(AstSankey c) {
+        BufferedImage bi = new BufferedImage(Math.max(1, c.getWidth()),
+                Math.max(1, c.getHeight()), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = bi.createGraphics();
+        try { c.paint(g); } finally { g.dispose(); }
+        return bi;
+    }
+
+    private static boolean colorNear(BufferedImage img, int x, int y, Color c, int tol) {
+        if (x < 0 || y < 0 || x >= img.getWidth() || y >= img.getHeight()) return false;
+        int px = img.getRGB(x, y);
+        if (((px >>> 24) & 0xFF) < 200) return false;
+        int r = (px >> 16) & 0xFF, g = (px >> 8) & 0xFF, b = px & 0xFF;
+        return Math.abs(r - c.getRed()) <= tol && Math.abs(g - c.getGreen()) <= tol
+                && Math.abs(b - c.getBlue()) <= tol;
+    }
+
+    public static void main(String[] args) {
+        org.swelement.core.theme.ThemeManager.ensureDefaultTheme();
+        new AstSankey(demoData()).selfCheck();
+    }
+}
