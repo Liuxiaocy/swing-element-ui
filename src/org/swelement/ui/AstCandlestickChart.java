@@ -19,7 +19,8 @@ import java.util.List;
  * K 线图（可视化 V4 spec）：OHLC 阴阳烛。影线 1px + 实体矩形（最小实体高 2px，
  * 保证 doji/平盘烛可见）；涨跌色走主题 token——{@link ColorMode#CHINA} 红涨绿跌
  * （涨=danger 跌=success），{@link ColorMode#INTERNATIONAL} 反转；烛宽 = 类目带宽
- * × 0.6 上限 16px；入场逐烛错峰渐入（相位 clamp(enter×1.4 − i×0.05)，漏斗先例），
+ * × 0.6 上限 16px；入场逐烛错峰渐入（相位 clamp(enter×1.4 − i×stagger)，
+ * stagger = min(0.05, 0.4/n) 按类目数归一，漏斗先例），
  * 数据变更驱动基类 tween 通道。hover 类目命中 → 五行 tooltip（开/高/低/收 + 涨跌幅）。
  * <p>特化路线（AstScatterChart 同款）：数据走 {@link #setCandleData}（Candle 不可变
  * 值对象，所有变更经 {@code CandleData.add()} 自动通知），基类 ChartData data 字段

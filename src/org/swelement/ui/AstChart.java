@@ -596,7 +596,7 @@ public abstract class AstChart extends AstDisplayComponent {
     /** 拖动中按模式更新窗口：手柄跟随（前置钳制 [0,1] + 不越过对侧手柄−MIN_WINDOW）。 */
     private void onZoomDragged(MouseEvent e) {
         if (dragMode == DragMode.NONE || zoomBand == null || zoomBand.width <= 0) return;
-        double f = pxToBandFrac(e.getX()); // 前置钳制 [0,1]（ChartZoom NaN GIGO 防护）
+        double f = pxToBandFrac(e.getX()); // 前置钳制 [0,1]（越界钳制 + 上游 width 卫兵共同防护，见 pxToBandFrac）
         if (dragMode == DragMode.DRAG_START) {
             // 不越过 end−MIN_WINDOW（setRange 的 start>end 交换语义不适用手柄拖动）
             double s = Math.min(f, zoom.getEnd() - ChartZoom.MIN_WINDOW);

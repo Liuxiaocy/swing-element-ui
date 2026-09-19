@@ -130,7 +130,7 @@ public class AstGauge extends AstDisplayComponent {
         try {
             updateDisplayed();
             // 圆心 h/2+10、半径按高推导：色带只占上半 240°（8 点钟→4 点钟经顶部），
-            // 下压的圆心让顶部弧带与底部数值/标签在 160×130 首选尺寸内都有留白
+            // 下压的圆心让顶部弧带与底部数值/标签在 160×142 首选尺寸内都有留白
             int cx = w / 2, cy = h / 2 + 10;
             g2.setFont(theme().getFontCaption());
             FontMetrics fm = g2.getFontMetrics();
