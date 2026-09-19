@@ -301,3 +301,24 @@
 - [x] Demo：AstChartDemo 重构为菜单导航 + 扩 K 线/瀑布/箱线页（共 14 页，--selfcheck 28 checks = 14 页 × 明暗主题全绿）
 - [x] 文档：candlestickchart.md/waterfallchart.md/boxplotchart.md 新增（示例逐字可编译，DocSnippetCheck 真实编译）+ README 3 行（字母序）与 Demo 说明改「菜单导航（分类菜单 → 每图一页）」；build.bat/run-checks.bat 接入（125→133 步）、本台账
 - 备注：Treemap/Sankey/框选刷选留 V5（spec §2 决策记录）；对比度全状态 WCAG AA 断言内建于各组件 selfCheck
+
+## 数据可视化组件 V5（2026-09-19 设计，spec: 2026-09-19-data-visualization-v5-design.md）✅ 完成（2026-09-20）
+
+- [x] 库级五件（T1/T2）：NaN/±∞ 统一拒绝（消息统一含 "must be finite"）+ 退化域设防（K 线/箱线等值数据 domain 窗宽 ≥ 1）+ zoom 能力门（`supportsZoom`：折线/散点/K 线 true；其余 `setZoomEnabled(true)` 抛 IAE，消息钉住 "zoom not supported by this chart type (supported: line, scatter, candlestick)"）+ AstChartDemo menuGroup 五常量 + run-checks 自检去重（133→130）
+- [x] 矩形树图（T3/T4）：TreemapNode（leaf/group 校验、group 值=子值和、不可变）+ Squarify（值降序定型、面积 ∝ 值、常规树纵横比 ≤ 2、手算基准例、path 为原始 children 下标链）+ AstTreemap（铺满绘制区、叶色按 path[0] 顶层子树着色（下钻后按子树内序重着色）、标签宽高均 ≥ 2×caption 行高才显示、hover tooltip「路径名链： 值」、点击下钻 + `drillDown(int...)`/`drillUp()`/`setRoot`、fade 渐入；陈旧布局 EDT 窗口 pathTitle/onPressed 逐层设防——终审修复，反向验证双向真实）
+- [x] 桑基图（T5/T6/T7）：SankeyData（节点名非空唯一、链接两端已注册、值有限且 > 0、自环/成环 DFS 拒绝、nodeThroughput = 入 + 出）+ SankeyLayout（列分层最长入边路径深度、列 x 均分、名称序初始 + 3 轮重心松弛交替扫掠、节点高 = thr/max × colAvail、守恒口径：纯源 Σ出段宽 = 节点高/纯汇 Σ入段宽 = 节点高/平衡流中间节点两侧相等/段不溢出节点区间）+ AstSankey（节点矩形按声明序着色、带状贝塞尔连线源色 α0.35、消费侧目标带按源 y 重排无缝平铺、hover 节点优先 tooltip、换数据陈旧布局名字快照守卫）
+- [x] 框选刷选（T8/T9）：AstChart 基类 `setBrushEnabled`/`addBrushListener`/`removeBrushListener`（`BrushListener.brushSelected(indices, points)`/`brushCleared`），选区拖拽随动/release 定格、plot 内单击清除、与 dataZoom 并存（press 优先 brush）；散点 = 点索引 + 数据值坐标、折线 = 类目索引 + 带中心像素（基类钩子 javadoc 契约：不得返回 null、坐标语义由子类定义）；Demo 散点/折线页 brush 开关 + 命中数回显
+- [x] Demo（T9）：AstChartDemo 扩树图（两层树下钻 + drillUp 按钮）/桑基（能量流三列）页——16 页，--selfcheck 32 checks = 16 页 × 明暗主题
+- [x] 文档与全量接入（T10）：treemap.md/sankeychart.md 新增（示例逐字可编译，DocSnippetCheck 真实编译）+ README 2 行（字母序）与 V5 库级变更注记；build.bat/run-checks.bat 接入（130→136 步）；本台账
+- **破坏性变更注记（spec §10 承诺）**：数值入参对 NaN/±∞ 从「静默接受/行为未定义」收紧为**入口期 IAE**（消息含 "must be finite"）。受影响入口全清单——
+  - `Candle` 构造器：open/high/low/close 四参逐一拒绝；
+  - `BoxPlotData.add`（min/Q1/median/Q3/max 五数位）与 `addOutlier`；
+  - `ChartZoom.setRange`：startFrac/endFrac（钳制逻辑之前拒绝）；
+  - `CalendarHeatmapData.put`：value；
+  - `HeatmapData` 构造：仅 **±∞** 拒绝（NaN 保留「空格不画不命中」语义，不拒绝）；
+  - `TreemapNode.leaf`（value）与 `group`（子值和）；
+  - `Squarify.layout`：w/h 非有限拒绝；
+  - `SankeyData.addLink`：value 非有限拒绝；
+  - `SankeyLayout.layout`：width/height/nodeWidth/gap 非有限拒绝。
+  依赖「NaN 静默通过」的调用方需改为显式过滤；全库既有调用点已核查无波及（T1 报告 §三）。
+- 备注：V6 留——对数分位色标、雷达负值、3D、色板覆写 API（spec §10 路线）；对比度全状态 WCAG AA 断言内建于各组件 selfCheck

@@ -121,6 +121,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | RadarChart 雷达图 | [文档](docs/components/radarchart.md) | AstChartDemo |
 | Radio 单选框 | [文档](docs/components/radio.md) | AstRadioDemo |
 | Rate 评分 | — | — |
+| SankeyChart 桑基图 | [文档](docs/components/sankeychart.md) | AstChartDemo |
 | ScatterChart 散点图 | [文档](docs/components/scatterchart.md) | AstChartDemo |
 | Select 选择器 | [文档](docs/components/select.md) | SelectDemo |
 | Slider 滑块 | [文档](docs/components/slider.md) | SliderDemo |
@@ -137,7 +138,18 @@ java -ea -cp out org.swelement.ui.AstPagination
 | Tooltip 文字提示 | — | AstPopupDemo |
 | Transfer 穿梭框 | — | — |
 | Tree 树形控件 | — | — |
+| Treemap 矩形树图 | [文档](docs/components/treemap.md) | AstChartDemo |
 | WaterfallChart 瀑布图 | [文档](docs/components/waterfallchart.md) | AstChartDemo |
+
+## 数据可视化 V5 变更注记
+
+- 新增矩形树图（Treemap：squarify 布局 + 点击下钻）与桑基图（SankeyChart：列分层 + 流量连线）；
+  `AstChart` 基类新增框选刷选（`setBrushEnabled` / `addBrushListener`，与 dataZoom 缩放并存，
+  散点/折线已消费；柱状等不支持 zoom 的图型 `setZoomEnabled(true)` 抛 IAE）。
+- **破坏性收紧**：数值入参对 NaN/±∞ 从静默接受改为拒绝（IAE，消息含 "must be finite"）——
+  涉及 Candle（OHLC）、BoxPlotData、ChartZoom、CalendarHeatmapData、HeatmapData（±∞；NaN
+  仍为空格语义）、TreemapNode、Squarify、SankeyData、SankeyLayout。完整清单见
+  [progress.md](progress.md) V5 段。
 
 ## 文档-代码一致性
 

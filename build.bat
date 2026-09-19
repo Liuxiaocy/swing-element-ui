@@ -389,6 +389,30 @@ echo --- AstWaterfallChart self-check（V4）---
 "%JRUN%" -ea -cp out org.swelement.ui.AstWaterfallChart
 if %ERRORLEVEL% NEQ 0 ( echo AstWaterfallChart self-check FAILED & exit /b 1 )
 
+echo --- TreemapNode self-check（V5）---
+"%JRUN%" -ea -cp out org.swelement.chart.TreemapNode
+if %ERRORLEVEL% NEQ 0 ( echo TreemapNode self-check FAILED & exit /b 1 )
+
+echo --- Squarify self-check（V5）---
+"%JRUN%" -ea -cp out org.swelement.chart.Squarify
+if %ERRORLEVEL% NEQ 0 ( echo Squarify self-check FAILED & exit /b 1 )
+
+echo --- SankeyData self-check（V5）---
+"%JRUN%" -ea -cp out org.swelement.chart.SankeyData
+if %ERRORLEVEL% NEQ 0 ( echo SankeyData self-check FAILED & exit /b 1 )
+
+echo --- SankeyLayout self-check（V5）---
+"%JRUN%" -ea -cp out org.swelement.chart.SankeyLayout
+if %ERRORLEVEL% NEQ 0 ( echo SankeyLayout self-check FAILED & exit /b 1 )
+
+echo --- AstTreemap self-check（V5）---
+"%JRUN%" -ea -cp out org.swelement.ui.AstTreemap
+if %ERRORLEVEL% NEQ 0 ( echo AstTreemap self-check FAILED & exit /b 1 )
+
+echo --- AstSankey self-check（V5）---
+"%JRUN%" -ea -cp out org.swelement.ui.AstSankey
+if %ERRORLEVEL% NEQ 0 ( echo AstSankey self-check FAILED & exit /b 1 )
+
 echo --- AstChartDemo self-check（图表组件自检）---
 "%JRUN%" -ea -cp out org.swelement.demo.AstChartDemo --selfcheck
 if %ERRORLEVEL% NEQ 0 ( echo AstChartDemo self-check FAILED & exit /b 1 )
