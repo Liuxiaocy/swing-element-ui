@@ -217,6 +217,19 @@ public class AstCandlestickChart extends AstChart {
         return new HoverInfo(cat, -1, title, rows); // 单序列语义：series 恒 -1
     }
 
+    // ==================== 框选刷选 Brush（V5 T8） ====================
+
+    /** 非刷选消费方（spec §6.2 消费方=散点/折线）：本类型恒无命中。 */
+    @Override
+    protected List<Integer> hitTestBrush(Rectangle selection) {
+        return java.util.Collections.emptyList();
+    }
+
+    @Override
+    protected List<double[]> brushPoints(List<Integer> indices) {
+        return java.util.Collections.emptyList();
+    }
+
     // ==================== 自检 ====================
 
     @Override

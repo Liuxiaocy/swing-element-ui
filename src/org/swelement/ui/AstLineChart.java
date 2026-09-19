@@ -324,6 +324,19 @@ public class AstLineChart extends AstChart {
                 Math.round(Math.max(0f, Math.min(1f, a)) * 255f));
     }
 
+    // ==================== 框选刷选 Brush（V5 T8） ====================
+
+    /** 刷选消费方：选区覆盖的类目命中（spec §6.2）——T9 实装真实图元命中，当前占位恒无命中。 */
+    @Override
+    protected List<Integer> hitTestBrush(Rectangle selection) {
+        return java.util.Collections.emptyList();
+    }
+
+    @Override
+    protected List<double[]> brushPoints(List<Integer> indices) {
+        return java.util.Collections.emptyList();
+    }
+
     // ==================== 自检 ====================
 
     @Override

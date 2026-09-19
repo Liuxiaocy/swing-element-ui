@@ -236,6 +236,19 @@ public class AstRadarChart extends AstChart {
         return dimMaxima(ps, d == null ? 0 : d.getCategoryCount())[dim];
     }
 
+    // ==================== 框选刷选 Brush（V5 T8） ====================
+
+    /** 非刷选消费方（spec §6.2 消费方=散点/折线）：本类型恒无命中。 */
+    @Override
+    protected List<Integer> hitTestBrush(java.awt.Rectangle selection) {
+        return java.util.Collections.emptyList();
+    }
+
+    @Override
+    protected List<double[]> brushPoints(List<Integer> indices) {
+        return java.util.Collections.emptyList();
+    }
+
     // ==================== 自检 ====================
 
     @Override

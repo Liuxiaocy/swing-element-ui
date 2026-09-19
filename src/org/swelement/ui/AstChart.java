@@ -31,8 +31,10 @@ import java.util.List;
 /**
  * 图表组件基类（设计文档 §7）：三段式布局（标题/图例/绘图区）、四个命名动画通道
  * （enter/tween/hover/legend）、hover 命中与图表 tooltip（ScreenLayer 底座、内容自绘）、
- * 图例点击显隐（保留至少一个可见系列）。间距/字体/颜色全走主题 token。
- * <p>子类实现 {@link #paintPlot}/{@link #locateHover}/{@link #axisInsets}。
+ * 图例点击显隐（保留至少一个可见系列）、dataZoom 内嵌滑块（V4 T8）与框选刷选
+ * Brush（V5 T8，spec §6.1：选区绘制/命中回调/清除，与 zoom 并存）。间距/字体/颜色全走主题 token。
+ * <p>子类实现 {@link #paintPlot}/{@link #locateHover}/{@link #axisInsets}，并按图元语义
+ * 实现框选命中 {@link #hitTestBrush}/{@link #brushPoints}（散点=点索引、折线=类目索引）。
  * tooltip 重定位只在命中目标变更时发生（不逐像素跟随，防 EDT 压力，spec §13）。
  */
 public abstract class AstChart extends AstDisplayComponent {
@@ -105,6 +107,38 @@ public abstract class AstChart extends AstDisplayComponent {
     /** DRAG_WINDOW：按下时窗宽（归一化），拖动中保持不变。 */
     private double dragWindowSpan;
 
+    // ==================== 框选刷选 Brush（V5 T8） ====================
+
+    /** 选区填充 alpha（spec §6.1：primary 0.15）。 */
+    static final float BRUSH_FILL_ALPHA = 0.15f;
+    /** 选区边框虚线段（spec §6.1：{4,3}）。 */
+    private static final float[] BRUSH_DASH = {4f, 3f};
+    /** 单击判阈（px）：release 时选区宽高均小于此值视为 plot 内单击 → 清除选区。 */
+    private static final int BRUSH_CLICK_TOL = 4;
+
+    /** 框选开关（默认 false；spec §6.1 与 zoom 并存——brush 按下优先于 zoom band 命中）。 */
+    private boolean brushEnabled;
+    /** brush 拖拽进行中（press 登记起点后、release 前为 true）。 */
+    private boolean brushDrag;
+    /** brush 拖拽起点（组件坐标）。 */
+    private Point brushStart;
+    /** 当前选区矩形（拖拽中随动、release 定格保留；null=无）。 */
+    private Rectangle brushRect;
+    private final List<BrushListener> brushListeners = new ArrayList<BrushListener>();
+
+    /** 框选刷选监听器（spec §6.1）：选区命中回调 + 清除回调。 */
+    public interface BrushListener {
+        /**
+         * 选区命中。{@code pointIndices} 为数据索引（散点=点索引、折线=类目索引，
+         * 由子类 {@link #hitTestBrush} 语义决定）；{@code selectedPoints} 为对应坐标明细
+         * （与索引同序，由子类 {@link #brushPoints} 给出）。
+         */
+        void brushSelected(List<Integer> pointIndices, List<double[]> selectedPoints);
+
+        /** 选区清除：plot 内单击（未成选区）或选区无命中。 */
+        void brushCleared();
+    }
+
     /** 图例项模型：名称/颜色/是否启用/点击回调。 */
     protected static final class LegendItem {
         public final String name;
@@ -166,7 +200,10 @@ public abstract class AstChart extends AstDisplayComponent {
         });
         addMouseMotionListener(new MouseMotionAdapter() {
             public void mouseMoved(MouseEvent e) { onMoved(e); }
-            public void mouseDragged(MouseEvent e) { onZoomDragged(e); }
+            public void mouseDragged(MouseEvent e) {
+                if (onBrushDragged(e.getPoint())) return; // brush 拖拽活动期间抑制 zoom 拖动（spec §6.1）
+                onZoomDragged(e);
+            }
         });
         addMouseListener(new MouseAdapter() {
             public void mouseExited(MouseEvent e) {
@@ -174,10 +211,14 @@ public abstract class AstChart extends AstDisplayComponent {
                 hideChartTip();
             }
             public void mousePressed(MouseEvent e) {
-                if (onZoomPressed(e.getPoint())) return; // zoomBand 优先：抑制图例点击
+                if (onBrushPressed(e.getPoint())) return; // brush 拖拽优先于 zoom band 命中（spec §6.1）
+                if (onZoomPressed(e.getPoint())) return;  // zoomBand 优先：抑制图例点击
                 onLegendClick(e.getPoint());
             }
-            public void mouseReleased(MouseEvent e) { dragMode = DragMode.NONE; }
+            public void mouseReleased(MouseEvent e) {
+                onBrushReleased(e.getPoint());
+                dragMode = DragMode.NONE;
+            }
         });
         setPreferredSize(new Dimension(480, 320));
     }
@@ -270,6 +311,131 @@ public abstract class AstChart extends AstDisplayComponent {
      */
     protected int zoomBandStripHeight() {
         return zoomEnabled ? ZOOM_BAND_H + theme().getSpaceSm() : 0;
+    }
+
+    // ==================== 框选刷选 API（V5 T8，spec §6.1） ====================
+
+    /**
+     * 启用/关闭框选刷选（默认 false）。与 dataZoom 并存：brush 按下优先于 zoom band 命中。
+     * 关闭时清空进行中的拖拽与已定格选区。
+     */
+    public void setBrushEnabled(boolean b) {
+        brushEnabled = b;
+        brushDrag = false;
+        brushRect = null;
+        repaint();
+    }
+
+    public boolean isBrushEnabled() { return brushEnabled; }
+
+    public void addBrushListener(BrushListener l) { brushListeners.add(l); }
+
+    public void removeBrushListener(BrushListener l) { brushListeners.remove(l); }
+
+    /** 选区命中回调入口（子类/基类交互态共用；监听器快照遍历，回调中增删安全）。 */
+    protected void fireBrushSelected(List<Integer> indices, List<double[]> points) {
+        List<BrushListener> snapshot = new ArrayList<BrushListener>(brushListeners);
+        for (BrushListener l : snapshot) l.brushSelected(indices, points);
+    }
+
+    private void fireBrushCleared() {
+        List<BrushListener> snapshot = new ArrayList<BrushListener>(brushListeners);
+        for (BrushListener l : snapshot) l.brushCleared();
+    }
+
+    /** 当前选区矩形（包私有，自检用；拖拽中随动、release 定格；null=无）。 */
+    Rectangle brushRectForTest() { return brushRect; }
+
+    /**
+     * 框选命中测试（子类按各自图元语义实现）：返回选区覆盖的数据索引——
+     * 散点=点索引、折线=类目索引（spec §6.2，消费方 T9 实装）。
+     * 空列表或 null 视为无命中（release 走 {@link BrushListener#brushCleared}）。
+     */
+    protected abstract List<Integer> hitTestBrush(Rectangle selection);
+
+    /** 与 {@link #hitTestBrush} 索引同序的坐标明细（散点=点坐标等，数据语义由子类定）。 */
+    protected abstract List<double[]> brushPoints(List<Integer> indices);
+
+    /**
+     * brush 按下判定（返回 true = 已消费，抑制 zoom band 与图例点击）：
+     * brushEnabled 且 press 落在绘图区内 → 登记拖拽起点进入 brush 状态机。
+     * zoomBand 位于 plot 之外（下方条带），plot.contains 判定天然排除带体；
+     * 已有定格选区时 plot 内再次按下即开新选区——拖距不足单击阈由 release 清除。
+     */
+    private boolean onBrushPressed(Point p) {
+        if (!brushEnabled || lastPlot == null || !lastPlot.contains(p)) return false;
+        brushDrag = true;
+        brushStart = p;
+        brushRect = new Rectangle(p.x, p.y, 0, 0);
+        setHover(null); // 拖拽期间抑制 hover/tooltip（spec §6.1）
+        hideChartTip();
+        repaint();
+        return true;
+    }
+
+    /** brush 拖拽更新选区矩形（返回 true = 已消费，抑制 zoom 拖动）。 */
+    private boolean onBrushDragged(Point p) {
+        if (!brushDrag) return false;
+        brushRect = normalizeBrushRect(brushStart, p);
+        repaint();
+        return true;
+    }
+
+    /**
+     * brush 释放收尾：plot 内单击（选区宽高均 &lt; {@value #BRUSH_CLICK_TOL}px）→ 清除并
+     * {@code brushCleared}；否则定格选区 → {@link #hitTestBrush} → 非空命中
+     * {@code fireBrushSelected}（同步取 {@link #brushPoints} 坐标明细），无命中 → 清除并
+     * {@code brushCleared}。
+     */
+    private void onBrushReleased(Point p) {
+        if (!brushDrag) return;
+        brushDrag = false;
+        Rectangle sel = normalizeBrushRect(brushStart, p);
+        if (sel.width < BRUSH_CLICK_TOL && sel.height < BRUSH_CLICK_TOL) {
+            brushRect = null;
+            fireBrushCleared();
+            repaint();
+            return;
+        }
+        brushRect = sel;
+        List<Integer> hits = hitTestBrush(sel);
+        if (hits == null || hits.isEmpty()) {
+            brushRect = null;
+            fireBrushCleared();
+        } else {
+            fireBrushSelected(hits, brushPoints(hits));
+        }
+        repaint();
+    }
+
+    /** 两角点归一化为正选区矩形（左上角 + 正宽高）。 */
+    private static Rectangle normalizeBrushRect(Point a, Point b) {
+        int x = Math.min(a.x, b.x);
+        int y = Math.min(a.y, b.y);
+        return new Rectangle(x, y, Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+    }
+
+    /**
+     * 绘制当前选区（拖拽中随动/定格保留）：primary {@value #BRUSH_FILL_ALPHA} 填充 +
+     * borderBase 虚线 {4,3} 边框（spec §6.1）。paintComponent 末尾调用——覆盖在
+     * plot/zoomBand 之上；无选区或零尺寸（单击起点）时不绘制。
+     */
+    private void paintBrushSelection(Graphics2D g2) {
+        Rectangle r = brushRect;
+        if (r == null || r.width <= 0 || r.height <= 0) return;
+        Graphics2D g3 = (Graphics2D) g2.create();
+        try {
+            g3.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING,
+                    java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+            g3.setColor(withAlpha(theme().getPrimary(), BRUSH_FILL_ALPHA));
+            g3.fillRect(r.x, r.y, r.width, r.height);
+            g3.setColor(theme().getBorderBase());
+            g3.setStroke(new java.awt.BasicStroke(1f, java.awt.BasicStroke.CAP_BUTT,
+                    java.awt.BasicStroke.JOIN_MITER, 10f, BRUSH_DASH, 0f));
+            g3.drawRect(r.x, r.y, r.width - 1, r.height - 1);
+        } finally {
+            g3.dispose();
+        }
     }
 
     // ==================== 数据与 tween ====================
@@ -422,6 +588,7 @@ public abstract class AstChart extends AstDisplayComponent {
             } else {
                 zoomBand = null;
             }
+            paintBrushSelection(g2); // 框选选区（V5 T8）：覆盖在 plot/zoomBand 之上
         } finally {
             g2.dispose();
         }
@@ -969,6 +1136,11 @@ public abstract class AstChart extends AstDisplayComponent {
                 hoverCalls[0]++;
                 return null;
             }
+            // 本节只测缩放机构：brush 恒无命中
+            @Override
+            protected List<Integer> hitTestBrush(Rectangle selection) { return Collections.<Integer>emptyList(); }
+            @Override
+            protected List<double[]> brushPoints(List<Integer> indices) { return Collections.<double[]>emptyList(); }
         }
         // ⑦b-0（V5 T2）zoom 消费方契约：默认 supportsZoom=false——setZoomEnabled(true)
         // 抛 IAE 且 zoomEnabled 保持 false（半开启态不得残留）；关闭方向恒允许。
@@ -1117,6 +1289,177 @@ public abstract class AstChart extends AstDisplayComponent {
             org.swelement.core.Animator.setAnimationsEnabled(animPrev);
         }
 
+        // ⑦c 框选刷选 Brush（V5 T8）：选区绘制/命中回调/单击清除/zoom 并存/关闭回归/反向验证。
+        // 交互经 dispatchEvent 真实事件序列（press/drag/release）驱动，覆盖接线本身。
+        class BrushStub extends AstChart {
+            final int[] selectedCalls = {0};
+            final int[] clearedCalls = {0};
+            List<Integer> lastIndices;
+            List<double[]> lastPoints;
+            // 反向验证开关：置位后 hitTestBrush 返回注入索引 {7,8}（回调参数断言必须真实侦测）
+            boolean broken;
+            @Override
+            protected boolean supportsZoom() { return true; }
+            @Override
+            protected Point axisInsets(FontMetrics fm) { return new Point(30, 18); }
+            @Override
+            protected void paintPlot(Graphics2D g2, Rectangle plot, float enterP, float tweenP) {
+                g2.setColor(java.awt.Color.RED);
+                g2.fillRect(plot.x, plot.y, plot.width, plot.height);
+            }
+            @Override
+            protected HoverInfo locateHover(int px, int py) { return null; }
+            // 桩固定点：plot 内 1/4 与 3/4 处两枚像素点（真实图元命中在 T9 散点/折线实装）
+            private Point stubPoint(int i) {
+                Rectangle plot = lastPlotRect();
+                int f = i == 0 ? 1 : 3;
+                return new Point(plot.x + plot.width * f / 4, plot.y + plot.height * f / 4);
+            }
+            @Override
+            protected List<Integer> hitTestBrush(Rectangle selection) {
+                if (broken) return java.util.Arrays.asList(7, 8);
+                List<Integer> out = new ArrayList<Integer>();
+                for (int i = 0; i < 2; i++) {
+                    if (selection.contains(stubPoint(i))) out.add(i);
+                }
+                return out;
+            }
+            @Override
+            protected List<double[]> brushPoints(List<Integer> indices) {
+                List<double[]> pts = new ArrayList<double[]>();
+                for (int i : indices) {
+                    Point p = stubPoint(i);
+                    pts.add(new double[]{p.x, p.y});
+                }
+                return pts;
+            }
+        }
+        boolean brushAnimPrev = org.swelement.core.Animator.isAnimationsEnabled();
+        try {
+            org.swelement.core.Animator.setAnimationsEnabled(false);
+            BrushStub bc = new BrushStub();
+            bc.setSize(480, 320);
+            render(bc);
+            bc.addBrushListener(new BrushListener() {
+                public void brushSelected(List<Integer> idx, List<double[]> pts) {
+                    bc.selectedCalls[0]++;
+                    bc.lastIndices = idx;
+                    bc.lastPoints = pts;
+                }
+                public void brushCleared() { bc.clearedCalls[0]++; }
+            });
+            long stamp = System.currentTimeMillis();
+            int mods = MouseEvent.BUTTON1_DOWN_MASK;
+
+            // ① 选区绘制：brushEnabled 默认 false；启用后 plot 内拖拽出现选区矩形，
+            //    选区内为 primary 0.15 混合像素、边框为 borderBase 虚线
+            assert !bc.isBrushEnabled() && bc.brushRectForTest() == null : "brush 默认关闭且无选区";
+            bc.setBrushEnabled(true);
+            render(bc);
+            Rectangle bp = bc.lastPlotRect();
+            BufferedImage imgBase = render(bc);
+            // 拖拽端点各外扩 3px：桩点恰在 plot 1/4 与 3/4 处，而 Rectangle.contains 对
+            // 右/下边界排他（onZoomPressed 命中区外扩同款教训）——外扩保证两枚桩点严格入选区
+            int bx1 = bp.x + bp.width / 4 - 3, by1 = bp.y + bp.height / 4 - 3;
+            int bx2 = bp.x + bp.width * 3 / 4 + 3, by2 = bp.y + bp.height * 3 / 4 + 3;
+            // 在拖拽中态检查选区绘制（release 留给 ②）
+            bc.dispatchEvent(new MouseEvent(bc, MouseEvent.MOUSE_PRESSED, stamp, mods, bx1, by1, 1, false));
+            bc.dispatchEvent(new MouseEvent(bc, MouseEvent.MOUSE_DRAGGED, stamp, mods, bx2, by2, 1, false));
+            Rectangle sel = bc.brushRectForTest();
+            assert sel != null && sel.x == Math.min(bx1, bx2) && sel.y == Math.min(by1, by2)
+                    && sel.width == bx2 - bx1 && sel.height == by2 - by1
+                    : "拖拽中选区矩形应随动（归一化左上角+正宽高）, got " + sel;
+            BufferedImage imgDrag = render(bc);
+            Color prim = theme().getPrimary();
+            int px1 = sel.x + sel.width / 2, py1 = sel.y + sel.height / 2;
+            int baseRgb = imgBase.getRGB(px1, py1), dragRgb = imgDrag.getRGB(px1, py1);
+            assert dragRgb != baseRgb : "选区内应出现选区填充（基线像素被改变）";
+            int expR = Math.round(prim.getRed() * BRUSH_FILL_ALPHA + ((baseRgb >> 16) & 0xFF) * (1f - BRUSH_FILL_ALPHA));
+            int expG = Math.round(prim.getGreen() * BRUSH_FILL_ALPHA + ((baseRgb >> 8) & 0xFF) * (1f - BRUSH_FILL_ALPHA));
+            int expB = Math.round(prim.getBlue() * BRUSH_FILL_ALPHA + (baseRgb & 0xFF) * (1f - BRUSH_FILL_ALPHA));
+            int gotR = (dragRgb >> 16) & 0xFF, gotG = (dragRgb >> 8) & 0xFF, gotB = dragRgb & 0xFF;
+            assert Math.abs(gotR - expR) <= 2 && Math.abs(gotG - expG) <= 2 && Math.abs(gotB - expB) <= 2
+                    : "选区填充应为 primary 0.15 混合, got (" + gotR + "," + gotG + "," + gotB
+                      + ") exp≈(" + expR + "," + expG + "," + expB + ")";
+            int borderHits = 0;
+            for (int x = sel.x; x < sel.x + sel.width; x += 2) {
+                if (imgDrag.getRGB(x, sel.y) != imgBase.getRGB(x, sel.y)) borderHits++;
+            }
+            assert borderHits > 0 : "选区边框虚线应真实绘制";
+
+            // ② release 命中回调：监听器计数 + 索引/坐标参数 + 选区定格保留
+            bc.dispatchEvent(new MouseEvent(bc, MouseEvent.MOUSE_RELEASED, stamp, mods, bx2, by2, 1, false));
+            assert bc.selectedCalls[0] == 1 : "release 应触发一次 brushSelected, got " + bc.selectedCalls[0];
+            assert bc.clearedCalls[0] == 0 : "命中时不应触发 brushCleared";
+            assert bc.lastIndices.equals(java.util.Arrays.asList(0, 1))
+                    : "桩固定命中应为 {0,1}, got " + bc.lastIndices;
+            assert bc.lastPoints.size() == 2 : "坐标明细应与索引同长度";
+            double[] hp0 = bc.lastPoints.get(0);
+            assert Math.abs(hp0[0] - (bp.x + bp.width / 4)) < 1e-6
+                    && Math.abs(hp0[1] - (bp.y + bp.height / 4)) < 1e-6
+                    : "索引 0 坐标应为桩 plot 1/4 点, got " + hp0[0] + "," + hp0[1];
+            assert sel.equals(bc.brushRectForTest()) : "release 后选区定格保留";
+
+            // ③ plot 内单击（不成选区）→ brushCleared + 选区清空
+            int cx = bp.x + bp.width / 2, cy = bp.y + bp.height / 2;
+            drag(bc, stamp, mods, cx, cy, cx, cy);
+            assert bc.clearedCalls[0] == 1 : "plot 内单击应触发 brushCleared";
+            assert bc.brushRectForTest() == null : "单击后选区应清空";
+            assert bc.selectedCalls[0] == 1 : "单击不成选区不应触发 brushSelected";
+
+            // ④ 与 zoom 并存：brush 拖拽期间 zoom 窗口不动；brush 不劫持 zoom band
+            bc.setZoomEnabled(true);
+            render(bc);
+            Rectangle bpz = bc.lastPlotRect();
+            bc.getZoom().setRange(0.25, 0.75);
+            double zs = bc.getZoom().getStart(), ze = bc.getZoom().getEnd();
+            int zx1 = bpz.x + bpz.width / 4 - 3, zy1 = bpz.y + bpz.height / 4 - 3;
+            int zx2 = bpz.x + bpz.width * 3 / 4 + 3, zy2 = bpz.y + bpz.height * 3 / 4 + 3;
+            drag(bc, stamp, mods, zx1, zy1, zx2, zy2);
+            assert bc.getZoom().getStart() == zs && bc.getZoom().getEnd() == ze
+                    : "brush 拖拽期间 zoom 窗口不得变化, got [" + bc.getZoom().getStart()
+                      + "," + bc.getZoom().getEnd() + "]";
+            assert bc.selectedCalls[0] == 2 : "brush 拖拽应照常命中回调";
+            Rectangle band = bc.zoomBandRect();
+            int bandX = band.x + (int) Math.round(0.8 * band.width), bandY = band.y + band.height / 2;
+            drag(bc, stamp, mods, bandX, bandY, bandX, bandY);
+            assert Math.abs(bc.getZoom().getWindowSize() - 0.5) < 1e-9 : "band 点击窗宽保持";
+            assert Math.abs(bc.getZoom().getStart() - 0.5) < 1e-9
+                    : "brush 开启时 band 轨道点击仍应跳窗（press 在 plot 外 brush 不消费）";
+            assert bc.clearedCalls[0] == 1 && bc.selectedCalls[0] == 2 : "band 点击不进 brush 状态机";
+            bc.getZoom().setRange(zs, ze);
+
+            // ⑤ brushEnabled=false 回归：plot 内拖拽无任何 brush 回调、不留选区、zoom 不动
+            bc.setBrushEnabled(false);
+            assert bc.brushRectForTest() == null : "关闭 brush 应清空选区";
+            int selBefore = bc.selectedCalls[0], clrBefore = bc.clearedCalls[0];
+            double zs2 = bc.getZoom().getStart(), ze2 = bc.getZoom().getEnd();
+            drag(bc, stamp, mods, zx1, zy1, zx2, zy2);
+            assert bc.selectedCalls[0] == selBefore && bc.clearedCalls[0] == clrBefore
+                    : "关闭 brush 后 plot 内拖拽不应产生任何 brush 回调";
+            assert bc.brushRectForTest() == null : "关闭 brush 后拖拽不得留下选区";
+            assert bc.getZoom().getStart() == zs2 && bc.getZoom().getEnd() == ze2
+                    : "关闭 brush 后行为与现状一致（plot 内拖拽不动 zoom）";
+
+            // ⑥ 反向验证：桩 hitTestBrush 注入 {7,8} → 回调参数断言真实 AssertionError → 还原无残留
+            bc.setBrushEnabled(true);
+            bc.broken = true;
+            drag(bc, stamp, mods, zx1, zy1, zx2, zy2);
+            boolean detected = false;
+            try {
+                assert bc.lastIndices.equals(java.util.Arrays.asList(0, 1)) : "回调索引应为桩固定 {0,1}";
+            } catch (AssertionError ex) {
+                detected = true;
+            }
+            assert detected : "反向验证：hitTestBrush 破坏后回调参数断言必须真实 AssertionError";
+            assert bc.lastIndices.equals(java.util.Arrays.asList(7, 8)) : "破坏态下回调确实收到注入索引";
+            bc.broken = false;
+            drag(bc, stamp, mods, zx1, zy1, zx2, zy2);
+            assert bc.lastIndices.equals(java.util.Arrays.asList(0, 1)) : "还原后命中回调恢复固定 {0,1}";
+        } finally {
+            org.swelement.core.Animator.setAnimationsEnabled(brushAnimPrev);
+        }
+
         // ⑧ 移除层级安全（removeNotify→hideChartTip 不抛异常）
         c.removeNotify();
 
@@ -1141,7 +1484,25 @@ public abstract class AstChart extends AstDisplayComponent {
             }
             @Override
             protected HoverInfo locateHover(int px, int py) { return null; }
+            // 桩：固定命中 {0,1}（brush 机构测试用；消费方真实实装在 T9 散点/折线）
+            @Override
+            protected List<Integer> hitTestBrush(Rectangle selection) {
+                return java.util.Arrays.asList(0, 1);
+            }
+            @Override
+            protected List<double[]> brushPoints(List<Integer> indices) {
+                List<double[]> pts = new ArrayList<double[]>();
+                for (int i : indices) pts.add(new double[]{i, i * 2d});
+                return pts;
+            }
         };
+    }
+
+    /** 自检专用：派发 press→dragged→released 事件序列（brush/zoom 交互测试；两点重合即单击）。 */
+    private static void drag(AstChart c, long stamp, int mods, int x1, int y1, int x2, int y2) {
+        c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_PRESSED, stamp, mods, x1, y1, 1, false));
+        c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_DRAGGED, stamp, mods, x2, y2, 1, false));
+        c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_RELEASED, stamp, mods, x2, y2, 1, false));
     }
 
     /** 离屏渲染。 */
@@ -1162,6 +1523,10 @@ public abstract class AstChart extends AstDisplayComponent {
             protected void paintPlot(Graphics2D g2, Rectangle plot, float enterP, float tweenP) { }
             @Override
             protected HoverInfo locateHover(int px, int py) { return null; }
+            @Override
+            protected List<Integer> hitTestBrush(Rectangle selection) { return Collections.<Integer>emptyList(); }
+            @Override
+            protected List<double[]> brushPoints(List<Integer> indices) { return Collections.<double[]>emptyList(); }
         };
         chart.selfCheck();
     }

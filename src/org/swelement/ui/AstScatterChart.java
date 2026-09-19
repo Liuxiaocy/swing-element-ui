@@ -442,6 +442,19 @@ public class AstScatterChart extends AstChart {
     /** paint 后查询 Y 轴值域（自检用）。 */
     double[] yDomainForTest() { return domainForTest(false); }
 
+    // ==================== 框选刷选 Brush（V5 T8） ====================
+
+    /** 刷选消费方：选区内点命中（spec §6.2）——T9 实装真实图元命中，当前占位恒无命中。 */
+    @Override
+    protected List<Integer> hitTestBrush(java.awt.Rectangle selection) {
+        return java.util.Collections.emptyList();
+    }
+
+    @Override
+    protected List<double[]> brushPoints(List<Integer> indices) {
+        return java.util.Collections.emptyList();
+    }
+
     // ==================== 自检 ====================
 
     @Override
