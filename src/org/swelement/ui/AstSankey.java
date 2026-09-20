@@ -479,7 +479,15 @@ public class AstSankey extends AstDisplayComponent {
                     : "首节点高应 = thr/max × colAvail, got " + lay.nodeHeight(nodes.get(0))
                     + " expect " + expectH;
             assert lay.nodePosition(nodes.get(0)).x == 0d : "首列节点 x = 0（pad 平移前）";
-            assert lay.nodePosition(nodes.get(0)).y == 0d : "首列首节点 y = 0";
+            // V6 T2 列垂直居中后首列不再顶对齐：首节点 y = 列居中 offset = max(0, (areaH − 内容高)/2)，
+            // 内容高按布局节点高（与 y 定位无关）重算——基准平移更新，组件消费逻辑零改动
+            double contentH0 = 0;
+            for (String n : nodes) if (lay.columnOf(n) == 0) contentH0 += lay.nodeHeight(n);
+            contentH0 += (col0Count - 1) * LINK_GAP;
+            double expectY0 = Math.max(0, (areaH - contentH0) / 2.0);
+            assert Math.abs(lay.nodePosition(nodes.get(0)).y - expectY0) <= 1e-6
+                    : "首列首节点 y = 列居中 offset, got " + lay.nodePosition(nodes.get(0)).y
+                    + " expect " + expectY0;
             assert lay.linkSegments().size() == d.linkCount() : "段数 = 链接数";
 
             // ③ 消费侧重排不变量：同一目标的缎带按源侧 y 升序、目标带自节点顶无缝平铺
@@ -577,7 +585,9 @@ public class AstSankey extends AstDisplayComponent {
             //    hitNode 遍历绘制时快照 lastNodeNames（与 lastLayout 同源），新数据已不存在的名字跳过，
             //    不得在 Swing 监听器内抛 unknown node IAE（EDT 上 setSankeyData 与 repaint 之间的窗口）
             sk.setSankeyData(d2); // 不渲染：lastLayout/lastNodeNames 仍是 d 的 4 节点布局
-            sk.onMovedForTest(pad + (int) Math.round(lay.nodePosition("乙").x) + NODE_W / 2, pad + 10);
+            // V6 T2 列居中后 y 原点不再是 0：探针取旧布局（陈旧快照）自身节点 y，保证确实命中节点矩形
+            sk.onMovedForTest(pad + (int) Math.round(lay.nodePosition("乙").x) + NODE_W / 2,
+                    pad + (int) Math.round(lay.nodePosition("乙").y) + 10);
             assert sk.hoverNode == -1 && sk.hoverLink == -1
                     : "陈旧布局位置不得命中（名字已不在新数据），且不得抛 IAE";
             SankeyData d3 = new SankeyData();
@@ -585,7 +595,8 @@ public class AstSankey extends AstDisplayComponent {
             d3.addNode("戊");
             d3.addLink("甲", "戊", 3);
             sk.setSankeyData(d3);
-            sk.onMovedForTest(pad + (int) Math.round(lay.nodePosition("甲").x) + NODE_W / 2, pad + 10);
+            sk.onMovedForTest(pad + (int) Math.round(lay.nodePosition("甲").x) + NODE_W / 2,
+                    pad + (int) Math.round(lay.nodePosition("甲").y) + 10);
             assert sk.hoverNode == 0 && "甲".equals(sk.tipTitle) && "3".equals(sk.tipValue)
                     : "新旧同名节点在旧布局位置命中应报告当前数据下标与吞吐, got "
                     + sk.hoverNode + "/" + sk.tipTitle + "/" + sk.tipValue;

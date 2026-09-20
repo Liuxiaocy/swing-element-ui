@@ -132,9 +132,9 @@ public final class SankeyLayout {
             partners.get(l.getDst()).add(l.getSrc());
         }
 
-        // —— y：列内自顶向下累加 h + gap ——
+        // —— y：列内容垂直居中（V6 T2）——列内容总高 < height 时整体下移 (height−contentH)/2，超出维持顶对齐 ——
         final Map<String, Double> ys = new LinkedHashMap<String, Double>();
-        for (List<String> col : cols) assignColumnY(col, hs, ys, gap);
+        for (List<String> col : cols) assignColumnY(col, hs, ys, gap, height);
 
         // —— 重心松弛：每轮每列按「全部连线对端 y 中心均值」稳定重排（并列保持名称序），
         //    扫掠方向逐轮交替 L→R / R→L；单节点列无可重排跳过 ——
@@ -163,7 +163,7 @@ public final class SankeyLayout {
                         return byBary != 0 ? byBary : a.compareTo(b);
                     }
                 });
-                assignColumnY(col, hs, ys, gap);
+                assignColumnY(col, hs, ys, gap, height);
             }
         }
 
@@ -206,9 +206,17 @@ public final class SankeyLayout {
         return new Result(positions, hs, colOf, segments);
     }
 
-    /** 单列 y 重排：排序序自顶向下累加 节点高 + gap，首节点 y=0。 */
-    private static void assignColumnY(List<String> col, Map<String, Double> hs, Map<String, Double> ys, double gap) {
-        double y = 0;
+    /**
+     * 单列 y 重排（V6 T2 列垂直居中）：内容总高 contentH = Σh + (n−1)×gap，
+     * contentH &lt; height 时首节点 y = (height − contentH) / 2（列内容垂直居中），否则 0（顶对齐）；
+     * 列内自该基线向下累加 节点高 + gap（列内相对间距不变，整体平移，守恒不变量不受影响）。
+     */
+    private static void assignColumnY(List<String> col, Map<String, Double> hs, Map<String, Double> ys,
+            double gap, double height) {
+        double contentH = 0;
+        for (String n : col) contentH += hs.get(n).doubleValue();
+        contentH += (col.size() - 1) * gap;
+        double y = Math.max(0, (height - contentH) / 2);
         for (String n : col) {
             ys.put(n, Double.valueOf(y));
             y += hs.get(n).doubleValue() + gap;
@@ -316,10 +324,16 @@ public final class SankeyLayout {
         assert Math.abs(r1.nodeHeight("M") - 300) <= TOL : "h(M)=60/60×300=300, got " + r1.nodeHeight("M");
         assert Math.abs(r1.nodeHeight("T1") - 75) <= TOL && Math.abs(r1.nodeHeight("T2") - 75) <= TOL
                 : "h(T*)=15/60×300=75";
-        // y 自顶向下累加：S1(0,50)、S2(50,150)；M(0,300)；T1(0,75)、T2(75,150)
-        assert r1.nodePosition("S1").y == 0 && Math.abs(r1.nodePosition("S2").y - 50) <= TOL : "列 0 y 累加";
-        assert r1.nodePosition("M").y == 0 : "单节点列 y=0";
-        assert r1.nodePosition("T1").y == 0 && Math.abs(r1.nodePosition("T2").y - 75) <= TOL : "列 2 y 累加";
+        // y 列垂直居中（V6 T2）：S 列内容高 50+100+0 = 150 < 300 → offset = (300−150)/2 = 75：S1(75,125)、S2(125,225)；
+        // M 列满高 contentH = 300 → offset = 0（顶对齐）：M(0,300)；T 列内容高 150 → offset = 75：T1(75,150)、T2(150,225)
+        assert Math.abs(r1.nodePosition("S1").y - 75) <= TOL
+                && Math.abs(r1.nodePosition("S2").y - 125) <= TOL : "列 0 居中 offset=75 后 y 累加";
+        assert r1.nodePosition("M").y == 0 : "满高列 offset=0（居中断言：M 首节点 y ≈ 0）";
+        assert Math.abs(r1.nodePosition("T1").y - 75) <= TOL
+                && Math.abs(r1.nodePosition("T2").y - 150) <= TOL : "列 2 居中 offset=75 后 y 累加";
+        // 居中对称：S 列末节点底 y+h ≈ height − offset = 300 − 75 = 225
+        assert Math.abs(r1.nodePosition("S2").y + r1.nodeHeight("S2") - 225) <= TOL
+                : "S 列居中对称：末节点底 ≈ height − offset, got " + (r1.nodePosition("S2").y + r1.nodeHeight("S2"));
 
         // 同列无重叠（含 gap）：区间不交（gap=0 时允许共边），全部列
         assertNoOverlap(r1, d1, TOL);
@@ -330,10 +344,11 @@ public final class SankeyLayout {
         assert segs1.size() == links1.size() : "段数 = 链接数";
         double[][] expect1 = {
                 // sx, sy0, sy1, tx, ty0, ty1, width —— L0 S1→M10 / L1 S2→M20 / L2 M→T1 15 / L3 M→T2 15
-                {20, 0, 50, 290, 0, 50, 50},
-                {20, 50, 150, 290, 50, 150, 100},
-                {310, 0, 75, 580, 0, 75, 75},
-                {310, 75, 150, 580, 75, 150, 75}};
+                // V6 T2 居中平移：S 列各 sy +75（offset 75）、M 列 ty 不变（满高 offset 0）、T 列各 ty +75；段宽字段全部不变
+                {20, 75, 125, 290, 0, 50, 50},
+                {20, 125, 225, 290, 50, 150, 100},
+                {310, 0, 75, 580, 75, 150, 75},
+                {310, 75, 150, 580, 150, 225, 75}};
         for (int i = 0; i < segs1.size(); i++) {
             Segment s = segs1.get(i);
             // 段与链接同序：段 i 的 x 端点须对齐链接 i 的源右沿/目标左沿
@@ -376,7 +391,7 @@ public final class SankeyLayout {
 
         // —— 同列排序 + gap 精确累加：gap=10 时 y(next) = y(prev)+h(prev)+gap ——
         Result rg = layout(d1, 600, 300, 20, 10);
-        assertNoOverlapExact(rg, d1, 10, TOL);
+        assertNoOverlapExact(rg, d1, 300, 10, TOL);
         // 初始按名称序：S1 在 S2 上、T1 在 T2 上
         assert rg.nodePosition("S1").y < rg.nodePosition("S2").y : "名称序 S1 上 S2 下";
         assert rg.nodePosition("T1").y < rg.nodePosition("T2").y : "名称序 T1 上 T2 下";
@@ -423,7 +438,10 @@ public final class SankeyLayout {
         assert !Double.isNaN(r4.nodeHeight("X")) && !Double.isNaN(r4.nodePosition("X").y) : "无 NaN";
         assert r4.linkSegments().isEmpty() : "无链接无段";
         assert r4.nodePosition("X").x == 0 : "单列 x=0";
-        assert Math.abs(r4.nodePosition("Y").y - 4) <= TOL : "零高节点仍占 gap：y(Y)=0+0+4=4, got "
+        // V6 T2 居中：零高列 contentH = 0+0+gap = 4 < 100 → offset = (100−4)/2 = 48：y(X)=48、y(Y)=48+0+4=52
+        assert Math.abs(r4.nodePosition("X").y - 48) <= TOL : "零高列居中 offset=48: y(X), got "
+                + r4.nodePosition("X").y;
+        assert Math.abs(r4.nodePosition("Y").y - 52) <= TOL : "零高节点仍占 gap 且列居中：y(Y)=48+0+4=52, got "
                 + r4.nodePosition("Y").y;
 
         // —— 构造性：layout 两次结果一致（纯函数无状态）——
@@ -578,8 +596,8 @@ public final class SankeyLayout {
         }
     }
 
-    /** 全部列 y 累加精确断言：y(next) = y(prev)+h(prev)+gap，首节点 y=0。 */
-    private static void assertNoOverlapExact(Result r, SankeyData d, double gap, double tol) {
+    /** 全部列 y 累加精确断言（V6 T2 居中后）：y(next) = y(prev)+h(prev)+gap，首节点 y = 列居中 offset。 */
+    private static void assertNoOverlapExact(Result r, SankeyData d, double height, double gap, double tol) {
         Map<Integer, List<String>> byCol = new LinkedHashMap<Integer, List<String>>();
         for (String n : d.getNodes()) {
             List<String> col = byCol.get(Integer.valueOf(r.columnOf(n)));
@@ -595,7 +613,10 @@ public final class SankeyLayout {
                     return Double.compare(r.nodePosition(a).y, r.nodePosition(b).y);
                 }
             });
-            double expectY = 0;
+            double contentH = 0;
+            for (String n : col) contentH += r.nodeHeight(n);
+            contentH += (col.size() - 1) * gap;
+            double expectY = Math.max(0, (height - contentH) / 2);
             for (String n : col) {
                 assert Math.abs(r.nodePosition(n).y - expectY) <= tol
                         : "y 累加期望 " + expectY + " got " + r.nodePosition(n).y;
