@@ -120,7 +120,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
 
     /** 标签间距 / 标签区左、右留白 / 右侧（箭头 + 清空 ×）预留宽度。 */
     private static final int TAG_GAP = 4, TAGS_PAD_L = 12, TAGS_PAD_R = 4, TAGS_RESERVED_R = 28;
-    /** 单选显示文字与右侧（箭头 / 清空 ×）的间距：文字右界收在 width-32，× 左缘 width-25，净距 7px。 */
+    /** 单选显示文字与右侧（箭头 / 清空 ×）的间距：文字右界收在 width-32，× 左缘 width-24（半臂 5+圆帽，评审轻微-3），净距 8px。 */
     private static final int TEXT_RESERVE_R = 20;
     /** 多选 + 可筛选时给输入框预留的最小宽度。 */
     private static final int FIELD_MIN_W = 80;
@@ -906,14 +906,16 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             a2.drawLine(Math.round(ax + 4), Math.round(ay - 1), Math.round(ax), Math.round(ay + 2));
             a2.dispose();
         } else {
-            // 手绘 ×：替代 AstCloseButton（避免与上下箭头重叠、遮挡点击），随 clear 进度淡入
+            // 手绘 ×：替代 AstCloseButton（避免与上下箭头重叠、遮挡点击），随 clear 进度淡入。
+            // 半臂 5（评审轻微-3）：视觉外沿 ≈ ±6px（含 2px 圆帽）与 r=10 命中区比例收敛
+            //（旧半臂 3 视觉 ≈ ±4，命中是视觉的 2.4 倍，small 档上下 6px 空白也误触清空）
             int alphaInt = Math.min(255, Math.round((clearP - 0.5f) * 2f * 255f));
             Graphics2D c2 = (Graphics2D) g2.create();
             Color xInk = theme().getTextSecondary(); // S-1：原硬编码 0x909399 系 light 值
             c2.setColor(new Color(xInk.getRed(), xInk.getGreen(), xInk.getBlue(), alphaInt));
             c2.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-            c2.drawLine(Math.round(ax - 3), Math.round(ay - 3), Math.round(ax + 3), Math.round(ay + 3));
-            c2.drawLine(Math.round(ax + 3), Math.round(ay - 3), Math.round(ax - 3), Math.round(ay + 3));
+            c2.drawLine(Math.round(ax - 5), Math.round(ay - 5), Math.round(ax + 5), Math.round(ay + 5));
+            c2.drawLine(Math.round(ax + 5), Math.round(ay - 5), Math.round(ax - 5), Math.round(ay + 5));
             c2.dispose();
         }
 

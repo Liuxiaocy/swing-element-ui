@@ -144,9 +144,8 @@ public class AstPieChart extends AstChart {
         g2.setColor(axisTextColor(theme()));
         g2.setStroke(new BasicStroke(1f));
         double start = 90d;
-        // 左右分侧收集：a = {外点x, 外点y, 折点y（compressByY 可调）, 侧向(+1右/-1左)}
+        // 左右分侧收集：a = {径向起点x, 径向起点y, 外点x, 外点y, 折点y（compressByY 可调）, 侧向(+1右/-1左), 扇区索引}
         List<double[]> right = new ArrayList<double[]>(), left = new ArrayList<double[]>();
-        List<Integer> rightIdx = new ArrayList<Integer>(), leftIdx = new ArrayList<Integer>();
         for (int i = 0; i < n; i++) {
             double v = vals[i];
             double sweep = (itemOn(i) && !Double.isNaN(v) && v >= 0 && total > 1e-12)
@@ -154,50 +153,63 @@ public class AstPieChart extends AstChart {
             if (sweep < MIN_LABELED_SWEEP) { start -= sweep; continue; }
             double midDeg = start - sweep / 2d; // 扇区角分线（与主循环同一公式）
             double rad = Math.toRadians(midDeg);
-            double dx = Math.sin(rad), dy = -Math.cos(rad); // 屏幕系：y 向下取负
+            // 方向公式必须与主循环 Arc2D 同式（用户反馈：引导线指向错误扇区，隐藏项时
+            // 与相邻扇区互换）：屏幕 x = cos(a)、y = −sin(a)。旧实现误用 (sin, −cos)
+            // 相当于整体偏转 90°——甲指向 12 点钟边界、隐藏乙后甲/丙指向互换
+            double dx = Math.cos(rad), dy = -Math.sin(rad);
+            // 修复（用户反馈：连接线未与图形区域连接）：径向段起点必须在扇区边缘 r 处——
+            // 旧实现直接从 r+labelLineLength 外点起笔，饼边缘到外点之间悬空 labelLineLength px
+            int sx = (int) Math.round(cx + dx * r), sy = (int) Math.round(cy + dy * r);
             int ex = (int) Math.round(cx + dx * (r + labelLineLength));
             int ey = (int) Math.round(cy + dy * (r + labelLineLength));
             String text = textFor(i, vals, total);
             boolean isRight = (ex + fm.stringWidth(text) / 2.0) >= cx;
-            double[] a = {ex, ey, ey, isRight ? 1 : -1};
+            double[] a = {sx, sy, ex, ey, ey, isRight ? 1 : -1, i};
             (isRight ? right : left).add(a);
-            (isRight ? rightIdx : leftIdx).add(i);
             start -= sweep;
         }
         compressByY(right);
         compressByY(left);
-        drawSide(g2, right, rightIdx, fm, cx, r, total, true, vals);
-        drawSide(g2, left, leftIdx, fm, cx, r, total, false, vals);
+        drawSide(g2, right, fm, cx, r, total, true, vals);
+        drawSide(g2, left, fm, cx, r, total, false, vals);
     }
 
-    /** 同侧标签按外点 y 排序后步进压缩（最小间距 = 行高）。 */
+    /**
+     * 同侧标签按外点<b>自然 y（a[3]）</b>排序后步进压缩（最小间距 = 行高，调整折点 y = a[4]）。
+     * 几何与所属扇区索引（a[6]）作为整体参与排序——排序重排后标签文字仍跟随自身几何
+     * （旧实现几何/索引分离排序，重排后文字挂到别的扇区上）。
+     */
     private void compressByY(List<double[]> side) {
-        side.sort((a, b) -> Double.compare(a[2], b[2]));
+        side.sort((a, b) -> Double.compare(a[3], b[3]));
         for (int i = 1; i < side.size(); i++) {
-            double minY = side.get(i - 1)[2] + fmRowHeight();
-            if (side.get(i)[2] < minY) side.get(i)[2] = minY;
+            double minY = side.get(i - 1)[4] + fmRowHeight();
+            if (side.get(i)[4] < minY) side.get(i)[4] = minY;
         }
     }
 
-    /** 单侧标签绘制：外点 → 水平折点的单斜段引导线 + 文本 + 命中区。
-     *  ECharts labelLine 的「径向段+水平段」两段式在 swing 像素级实现为单斜段
-     *  （外点→折点连线）——观感等价且省一次防重叠联动（V3 计划裁定简化）。 */
-    private void drawSide(Graphics2D g2, List<double[]> side, List<Integer> idx,
+    /** 单侧标签绘制：两段式引导线（ECharts labelLine 同构）+ 文本 + 命中区。
+     *  径向段 = 扇区边缘 (sx,sy) → 外点 (ex,ey)（长度 labelLineLength，紧贴图形区域——
+     *  用户反馈「连接线未与图形区域连接」修复）；斜段 = 外点 → 水平折点 (elbowX, ly)。
+     *  扇区索引随几何整体排序（a[6]），文字始终跟随自身几何。 */
+    private void drawSide(Graphics2D g2, List<double[]> side,
                           FontMetrics fm, int cx, int r, double total, boolean right,
                           double[] vals) {
         for (int k = 0; k < side.size(); k++) {
             double[] a = side.get(k);
-            int ex = (int) Math.round(a[0]), ey = (int) Math.round(a[1]);
-            int ly = (int) Math.round(a[2]);
-            int dir = (int) a[3];
+            int sx = (int) Math.round(a[0]), sy = (int) Math.round(a[1]);
+            int ex = (int) Math.round(a[2]), ey = (int) Math.round(a[3]);
+            int ly = (int) Math.round(a[4]);
+            int dir = (int) a[5];
+            int sliceIdx = (int) a[6];
             int elbowX = cx + dir * (r + labelLineLength);
-            g2.drawLine(ex, ey, elbowX, ly); // 角分线外点 → 水平折点（两段合一的斜引导）
-            String text = textFor(idx.get(k), vals, total);
+            g2.drawLine(sx, sy, ex, ey);       // 径向段：扇区边缘 → 外点（与饼面连接）
+            g2.drawLine(ex, ey, elbowX, ly);   // 斜段：外点 → 水平折点
+            String text = textFor(sliceIdx, vals, total);
             int textX = right ? elbowX + 4 : elbowX - 4 - fm.stringWidth(text);
             g2.drawString(text, textX, ly + fm.getAscent() / 2f);
             labelRects.add(new Rectangle(Math.min(textX, elbowX), ly - fm.getAscent() / 2,
                     Math.abs(textX - elbowX) + fm.stringWidth(text) + 4, fm.getHeight()));
-            labelIndex.add(idx.get(k));
+            labelIndex.add(sliceIdx);
         }
     }
 
@@ -594,12 +606,76 @@ public class AstPieChart extends AstChart {
             assert labelInkOutside : "启用标签后标签带应有像素（引导线/文字）";
             assert bandDiff > 0 : "启用标签后标签带应相对关闭基线出现新增像素"
                     + "（半径收缩 + 引导线/文字）";
-            // 防重叠步进：compressByY 直测——同侧两标签压缩到最小行距
+            // ⑩b（用户反馈修复）引导线径向段必须与扇区边缘连接：样例甲（50%）分角线在
+            // arc 0° = 3 点钟方向（朝右），径向段中点（rSmall 与 rSmall+LABEL_LINE 之间）
+            // 应有线条墨——旧实现从 r+LABEL_LINE 外点起笔，该处为空（连接线悬空）。
+            // 注：1px drawLine 在 AA 下跨相邻两行各 ~50% alpha（T4 影线先例同款），
+            // 故取相邻两行 alpha 最大值判定
+            int pcx = lp.x + lp.width / 2, pcy = lp.y + lp.height / 2;
+            int probeX = pcx + rSmall + LABEL_LINE / 2;
+            int aT = (withLabels.getRGB(probeX, pcy) >>> 24) & 0xFF;
+            int aB = (withLabels.getRGB(probeX, pcy - 1) >>> 24) & 0xFF;
+            assert Math.max(aT, aB) >= 100
+                    : "引导线径向段应贴扇区边缘（连接线不悬空）, aT=" + aT + " aB=" + aB;
+            // ⑩c（用户反馈修复）引导线指向必须落在自身扇区内：隐藏乙（甲 100 / 丙 40，
+            // total=140）后甲分角线在 arc −38.6°（右下）、丙分角线在 arc 141.4°（左上）——
+            // 分角线上、扇区边缘内侧的像素必须是各自扇区色。旧方向公式 (sin,−cos) 整体
+            // 偏转 90°：甲指向丙、丙指向甲，本断言可真实抓住该缺陷。
+            labeled.toggleItem(1); // 隐藏乙
+            BufferedImage hiddenMid = render(labeled);
+            int hcx = lp.x + lp.width / 2, hcy = lp.y + lp.height / 2;
+            double sweepJia = 100d / 140d * 360d, sweepBing = 40d / 140d * 360d;
+            double[] mids = {90d - sweepJia / 2d,
+                             90d - sweepJia - sweepBing / 2d};
+            Color[] wants = {palette().seriesColor(0), palette().seriesColor(2)};
+            String[] names = {"甲", "丙"};
+            for (int k = 0; k < 2; k++) {
+                double rk = Math.toRadians(mids[k]);
+                int pxIn = (int) Math.round(hcx + Math.cos(rk) * (rSmall - 4));
+                int pyIn = (int) Math.round(hcy - Math.sin(rk) * (rSmall - 4));
+                Color got = new Color(hiddenMid.getRGB(pxIn, pyIn));
+                Color want = wants[k];
+                assert Math.abs(got.getRed() - want.getRed()) <= 12
+                        && Math.abs(got.getGreen() - want.getGreen()) <= 12
+                        && Math.abs(got.getBlue() - want.getBlue()) <= 12
+                        : names[k] + " 引导线应指向自身扇区（分角线边缘内侧应为 "
+                          + names[k] + " 色）, got " + got;
+            }
+            labeled.toggleItem(1); // 恢复乙可见（后续/重复自检不受影响）
+
+            // ⑩d（用户需求）多小扇区同侧标签防重叠：9 类目（含多个相邻小占比）全部标注，
+            // 所有标签命中区两两不相交（compressByY 同侧最小间距 = 行高 + 左右分侧隔离）
+            java.util.List<String> manyCats = new ArrayList<String>();
+            List<Double> manyVals = new ArrayList<Double>();
+            double[] mv = {30d, 22d, 12d, 9d, 8d, 7d, 6d, 4d, 2d};
+            for (int i = 0; i < mv.length; i++) {
+                manyCats.add("渠道" + (i + 1));
+                manyVals.add(mv[i]);
+            }
+            ChartData dMany = new ChartData(manyCats);
+            dMany.addSeries(new Series("访问量", manyVals));
+            AstPieChart many = new AstPieChart(dMany);
+            many.setSize(520, 400);
+            many.setLabelEnabled(true);
+            BufferedImage manyImg = render(many);
+            java.util.List<Rectangle> mRects = many.labelRectsForTest();
+            assert mRects.size() == mv.length : "9 类目应全部标注, got " + mRects.size();
+            for (int i = 0; i < mRects.size(); i++)
+                for (int j = i + 1; j < mRects.size(); j++)
+                    assert !mRects.get(i).intersects(mRects.get(j))
+                            : "相邻小扇区标签不得重叠, [" + i + "]x[" + j + "]";
+            boolean manyInk = false;
+            for (int y = 0; y < manyImg.getHeight() && !manyInk; y += 2)
+                for (int x = 0; x < manyImg.getWidth() && !manyInk; x += 2)
+                    if (((manyImg.getRGB(x, y) >>> 24) & 0xFF) >= 200) manyInk = true;
+            assert manyInk : "多小扇区图应有可见绘制";
+            // 防重叠步进：compressByY 直测——同侧两标签压缩到最小行距（7 元素布局：
+            // 排序键 = a[3] 自然 y、压缩目标 = a[4] 折点 y、a[6] = 扇区索引随几何整体排序）
             java.util.List<double[]> side = new java.util.ArrayList<double[]>();
-            side.add(new double[]{0, 0, 10, 1});
-            side.add(new double[]{0, 0, 12, 1});
+            side.add(new double[]{0, 0, 0, 0, 10, 1, 0});
+            side.add(new double[]{0, 0, 0, 0, 12, 1, 1});
             compressByY(side);
-            assert side.get(1)[2] - side.get(0)[2] >= fmRowHeight()
+            assert side.get(1)[4] - side.get(0)[4] >= fmRowHeight()
                     : "同侧标签应被压缩到最小行距";
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);

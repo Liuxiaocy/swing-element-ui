@@ -51,10 +51,8 @@ public class AstWaterfallChart extends AstChart {
 
     public AstWaterfallChart() {
         setLegendVisible(false);
-        // 动画时长对齐 getAnimSlow 先例（T4 K 线/T5 箱线构造器同款——覆盖基类 initComponent
-        // 的固定 400ms 注册，register 同名覆盖停旧留进度）
-        anim.register(A_ENTER, Math.max(1, theme().getAnimSlow()),
-                org.swelement.core.Easing::easeOut);
+        // enter 通道时长 = 基类 token 注册（getAnimSlow 慢档，评审中-4 收敛后基类即慢档，
+        // 此前覆盖基类 400ms 裸数字的显式覆写已冗余）
     }
 
     public AstWaterfallChart(ChartData d) {
@@ -192,6 +190,7 @@ public class AstWaterfallChart extends AstChart {
         CategoryScale cs = new CategoryScale(n);
         paintYAxis(g2, plot, vs, LinearScale.niceTicks(dm[0], dm[1], 5));
         paintXLabels(g2, plot, cs, d.getCategories());
+        paintXGridLines(g2, plot, cs, 0, cs.getCount()); // 纵向网格线（类目带中心）
         float enter = Math.max(0f, Math.min(1f, enterP));
         int barW = (int) Math.min(MAX_BAR_W, cs.bandExtent() * plot.width * BAR_BAND_RATIO);
         // 错峰偏移按类目数归一（T4 修复先例：固定 0.05 步进 i≥28 恒 0，尾部永久不绘制）

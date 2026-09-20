@@ -383,7 +383,10 @@ public class AstCalendar extends AstInteractiveComponent {
             boolean inMonth = (day >= 1 && day <= daysInMonth);
             int shown = inMonth ? day : (day < 1 ? prevDim - (firstWeekday - 1 - i) : day - daysInMonth);
             boolean isToday = (year == todayY && month == todayM && day == todayD);
-            boolean isSel = (day == selDay);
+            // 选中判定必须带「本月」守卫：42 格全量计算时首格 day 可为负（如 firstWeekday=2
+            // 时首格 day=-1），与缺省 selDay=-1 相等 → 上月末补位格被画成实心选中日；
+            // setSelected(…,31) 只校验 1..31，30 天月尾格 day==31（下月补位）同理误高亮
+            boolean isSel = selDay > 0 && inMonth && day == selDay;
             boolean isHover = (i == hoverCell);
             Color fg;
             Color bg = null;
@@ -485,12 +488,29 @@ public class AstCalendar extends AstInteractiveComponent {
      */
     Color endpointBg() { return ElementTheme.ensureContrast(theme().getPrimary(), Color.WHITE, 4.5f); }
 
-    /**
-     * 今日格文字墨（S-13 统一）：今日改 primary 描边圆框（非文字图形豁免），
+    /** 今日格文字墨（S-13 统一）：今日改 primary 描边圆框（非文字图形豁免），
      * 数字用 primary 派生到对面板底 fillBlank ≥ 4.5:1（与 {@link AstDatePicker#todayInk} 同式；
      * 原实现今日格实心 primary 加深底白字，与 DatePicker 的「今天=描边」互相冲突）。
      */
     Color todayInk() { return ElementTheme.ensureContrast(theme().getPrimary(), theme().getFillBlank(), 4.5f); }
+
+    /** 统计矩形区域内接近选中实心底色（endpointBg）的不透明像素数
+     * （评审严重-1 回归断言用，容差 10；只扫目标格——今日格数字墨 todayInk()
+     * 与 endpointBg() 同式同色，全图扫描会把今日数字误计为选中底）。 */
+    private static int countSelBgPixels(java.awt.image.BufferedImage img, Color selBg,
+                                        int x0, int y0, int w, int h) {
+        int n = 0;
+        for (int y = Math.max(0, y0); y < Math.min(img.getHeight(), y0 + h); y++) {
+            for (int x = Math.max(0, x0); x < Math.min(img.getWidth(), x0 + w); x++) {
+                int px = img.getRGB(x, y);
+                if (((px >>> 24) & 0xFF) < 200) continue;
+                int r = (px >> 16) & 0xFF, g = (px >> 8) & 0xFF, b = px & 0xFF;
+                if (Math.abs(r - selBg.getRed()) <= 10 && Math.abs(g - selBg.getGreen()) <= 10
+                        && Math.abs(b - selBg.getBlue()) <= 10) n++;
+            }
+        }
+        return n;
+    }
 
     @Override
     protected void selfCheck() {
@@ -623,6 +643,36 @@ public class AstCalendar extends AstInteractiveComponent {
         }
         assert ringPainted : "今日格应绘出 primary 描边圆框（S-13）";
         cal2.selDay = -1;
+
+        // ---- 回归（评审严重-1）：选中判定带「本月」守卫——以下两种状态下任何格都不得出现
+        //      endpointBg 实心选中底：① selDay 缺省 -1 且首格 day=-1（2026-09-01 周二 →
+        //      firstWeekday=2），旧判定 -1==-1 把上月末补位格画成选中；② setSelected(…,31)
+        //      落在 30 天月（2026-04 共 30 天），尾格 day==31 是下月补位，旧判定同样误高亮。
+        AstCalendar calGuard = new AstCalendar();
+        calGuard.setSize(calGuard.getPreferredSize());
+        // ① 2026-09：firstWeekday=2，首格 day=-1 恰与缺省 selDay=-1 相等（命中面最大的月份）
+        calGuard.year = 2026; calGuard.month = 8;
+        assert calGuard.gridInfo()[0] == 2 : "2026-09-01 应为周二（firstWeekday=2），实际="
+                + calGuard.gridInfo()[0];
+        java.awt.image.BufferedImage guardImg1 = new java.awt.image.BufferedImage(
+                calGuard.getWidth(), calGuard.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D gg1 = guardImg1.createGraphics();
+        try { calGuard.paint(gg1); } finally { gg1.dispose(); }
+        // 只扫首格（cell 0，day=-1 的上月末补位格）区域
+        assert countSelBgPixels(guardImg1, calGuard.endpointBg(),
+                8, HEADER_H + WEEK_H + 8, CELL_W, CELL_H) == 0
+                : "未选中时上月末补位格不得画成实心选中底（评审严重-1 回归）";
+        // ② 30 天月 setSelected(…,31)：day==31 落在下月补位格，不得高亮
+        calGuard.setSelected(2026, 3, 31); // 2026-04 共 30 天，31 为越界日
+        java.awt.image.BufferedImage guardImg2 = new java.awt.image.BufferedImage(
+                calGuard.getWidth(), calGuard.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D gg2 = guardImg2.createGraphics();
+        try { calGuard.paint(gg2); } finally { gg2.dispose(); }
+        // day 31 所在格 = firstWeekday + 31 − 1 = cell 33（2026-04 firstWeekday=3，下月补位）
+        assert calGuard.gridInfo()[1] == 30 && 3 + 31 - 1 == 33 : "2026-04 网格前提";
+        assert countSelBgPixels(guardImg2, calGuard.endpointBg(),
+                8 + (33 % 7) * CELL_W, HEADER_H + WEEK_H + 8 + (33 / 7) * CELL_H, CELL_W, CELL_H) == 0
+                : "越界日（30 天月的 31）不得画成实心选中底（评审严重-1 回归）";
         assertKeyboardAccessible(this, "AstCalendar");
 
         // ---- 四主题对比度矩阵：今日格文字墨 on fillBlank、选中日白字 on endpointBg

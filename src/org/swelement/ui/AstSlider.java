@@ -71,7 +71,7 @@ public class AstSlider extends AstInteractiveComponent {
      * @param x 鼠标 x 坐标（组件内坐标）
      */
     private void setValueFrom(int x) {
-        int left = 6, right = getWidth() - 16;
+        int left = trackInset(), right = getWidth() - trackInset();
         float t = (x - left) / (float) (right - left);
         setValue(min + Math.round(t * (max - min)));
         snapThumb();
@@ -83,7 +83,7 @@ public class AstSlider extends AstInteractiveComponent {
      * @return 圆点 x 坐标
      */
     private int thumbTargetX() {
-        int left = 6, right = getWidth() - 16;
+        int left = trackInset(), right = getWidth() - trackInset();
         float t = (max == min) ? 0f : (value - min) / (float) (max - min);
         return left + Math.round(t * (right - left));
     }
@@ -211,6 +211,13 @@ public class AstSlider extends AstInteractiveComponent {
     float thumbRadius(float hover) { return 8f * (1f + 0.25f * hover); }
 
     /**
+     * 轨道左右内缩（评审轻微-1）：= hover 半径(10)+2 = 12，左右对称——旧左 6 右 16 不对称，
+     * 且值=min 时 hover 圆（半径 10）左缘 6−10=−4 被组件边界裁掉。绘制区间与命中映射
+     * 共用本方法（旧实现两处各写一份，属「命中/布局与绘制常量未同步」根因）。
+     */
+    static int trackInset() { return 12; }
+
+    /**
      * 绘制滑块：轨道（圆角矩形）+ 填充条 + 圆点。
      * 圆点位置根据拖动状态决定：拖动中跟手，程序改值时平滑过渡。
      *
@@ -221,7 +228,7 @@ public class AstSlider extends AstInteractiveComponent {
         Graphics2D g2 = createGraphics(g);
         int cy = getHeight() / 2;
         int trackY = cy - 3, trackH = 6;
-        int left = 6, right = getWidth() - 16;
+        int left = trackInset(), right = getWidth() - trackInset();
         int thumbTarget = thumbTargetX();
         float thumbProgress = anim.getProgress("thumb");
         float hover = anim.getProgress("hover");
@@ -374,7 +381,7 @@ public class AstSlider extends AstInteractiveComponent {
         Graphics2D gg = bi.createGraphics();
         try { sd.paint(gg); } finally { gg.dispose(); }   // 先绘制一次以初始化 lastTarget
 
-        int sLeft = 6, sRight = sd.getWidth() - 16;
+        int sLeft = trackInset(), sRight = sd.getWidth() - trackInset();
         int x80 = sLeft + Math.round(0.8f * (sRight - sLeft));
         long now = System.currentTimeMillis();
         sd.dispatchEvent(new MouseEvent(sd, MouseEvent.MOUSE_PRESSED, now, 0, x80, 16, 1, false, MouseEvent.BUTTON1));
@@ -401,6 +408,15 @@ public class AstSlider extends AstInteractiveComponent {
         assert Math.abs(sd.anim.getProgress("thumb") - beforeAnim) <= 1.0f
                 : "程序改值应从当前进度平滑过渡（起点=" + beforeAnim
                   + "，实际=" + sd.anim.getProgress("thumb") + "）";
+
+        // 评审轻微-1 回归：值=min 时圆点 x=trackInset()（12）——hover 大圆（半径 10）
+        // 左缘 12−10=2 ≥ 0 不再被组件边界裁掉；且左右内缩对称（值=max 时距右缘同值）
+        assert sd.thumbTargetX() == trackInset()
+                : "值 min 时圆点应位于 trackInset() 内缩处, got " + sd.thumbTargetX();
+        sd.setValue(100); // 样例值域 0..100 → max
+        assert sd.thumbTargetX() == sd.getWidth() - trackInset()
+                : "值 max 时圆点应位于右内缩处（左右对称）, got " + sd.thumbTargetX();
+        sd.setValue(0);
 
         assertKeyboardAccessible(this, "AstSlider");
 
@@ -445,13 +461,22 @@ public class AstSlider extends AstInteractiveComponent {
                             assert fs.isFocusedFlag() : "真实键盘焦点应落地（isFocusedFlag）";
                             fs.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 1f);
                             java.awt.image.BufferedImage sl1 = paintToImageSl(fs);
-                            // 焦点描边矩形顶边 (120, 11)：未聚焦时为透明底
-                            Color slp = new Color(sl1.getRGB(120, 11));
+                            // 焦点描边探针（评审轻微-1 后改为整行扫描）：y=11 为轨道上沿
+                            // 焦点描边带，沿行扫描存在焦点墨像素即通过——单点探针对 1px 描边
+                            // 的 AA 覆盖相位敏感（旧 x=120 恰在 thumb AA 混色区）
                             Color slInk = fs.focusInk();
-                            int sld = Math.abs(slp.getRed() - slInk.getRed()) + Math.abs(slp.getGreen() - slInk.getGreen())
-                                    + Math.abs(slp.getBlue() - slInk.getBlue());
-                            assert slp.getAlpha() > 100 && sld <= 90 : "聚焦后轨道外沿应有焦点描边, px=" + slp + " ink=" + slInk;
-                            assert sl0[0].getRGB(120, 11) != sl1.getRGB(120, 11) : "聚焦前后轨道外沿像素必须变化";
+                            boolean ringInk = false;
+                            boolean rowChanged = false;
+                            for (int x = 20; x < fs.getWidth() - 20; x++) {
+                                Color c = new Color(sl1.getRGB(x, 11));
+                                int d = Math.abs(c.getRed() - slInk.getRed())
+                                        + Math.abs(c.getGreen() - slInk.getGreen())
+                                        + Math.abs(c.getBlue() - slInk.getBlue());
+                                if (c.getAlpha() > 100 && d <= 90) ringInk = true;
+                                if (sl0[0].getRGB(x, 11) != sl1.getRGB(x, 11)) rowChanged = true;
+                            }
+                            assert ringInk : "聚焦后轨道外沿应有焦点描边, ink=" + slInk;
+                            assert rowChanged : "聚焦前后轨道外沿像素必须变化";
                         } catch (Throwable t) { slFocusErr[0] = t; }
                     }});
                 }

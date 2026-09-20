@@ -67,8 +67,13 @@ public class AstTimePicker extends AstInteractiveComponent {
     private final AnimatedPopup popup;
     /** 弹出面板是否可见 */
     private boolean open;
-    /** 触发框高度 */
-    private static final int FIELD_H = 36;
+    /** 大号尺寸档位常量。 */
+    public static final int SIZE_LARGE = 0, /** 默认尺寸档位常量。 */ SIZE_DEFAULT = 1, /** 小号尺寸档位常量。 */ SIZE_SMALL = 2;
+    /** 三档触发框高度（S-5 档位统一 + 评审中-5）：40/32/28，与 AstInput/AstSelect/AstDatePicker 同档等高。
+     *  原固定 36px 游离于全库 40/32/28 档位体系之外，同表单并排差 4px。 */
+    private static final int[] TIER_HEIGHT = {40, 32, 28};
+    /** 当前尺寸档位（默认 DEFAULT）。 */
+    private int tier = SIZE_DEFAULT;
     /** 图标尺寸 */
     private static final int ICON_SIZE = 16;
 
@@ -223,10 +228,23 @@ public class AstTimePicker extends AstInteractiveComponent {
      */
     public boolean isOpen() { return open; }
 
-    /** 获取首选尺寸。 */
-    @Override public Dimension getPreferredSize() { return new Dimension(180, FIELD_H); }
-    /** 获取最小尺寸。 */
-    @Override public Dimension getMinimumSize() { return new Dimension(140, FIELD_H); }
+    /**
+     * 设置尺寸档位（AstDatePicker/AstInput 同款档位契约）。
+     *
+     * @param t 尺寸档位：{@link #SIZE_LARGE}、{@link #SIZE_DEFAULT} 或 {@link #SIZE_SMALL}
+     * @throws IllegalArgumentException 如果档位不在 SIZE_LARGE~SIZE_SMALL 范围
+     */
+    public void setSize(int t) {
+        if (t < SIZE_LARGE || t > SIZE_SMALL) throw new IllegalArgumentException("invalid size tier: " + t);
+        this.tier = t;
+        setFont(t == SIZE_LARGE ? theme().getFontBase() : theme().getFontSmall());
+        repaint();
+    }
+
+    /** 获取首选尺寸（高随档位 40/32/28）。 */
+    @Override public Dimension getPreferredSize() { return new Dimension(180, TIER_HEIGHT[tier]); }
+    /** 获取最小尺寸（高随档位 40/32/28）。 */
+    @Override public Dimension getMinimumSize() { return new Dimension(140, TIER_HEIGHT[tier]); }
     /** 禁用优化绘制以确保动画过渡正确。 */
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
@@ -733,7 +751,21 @@ public class AstTimePicker extends AstInteractiveComponent {
         }
         if (err[0] != null) throw new RuntimeException(err[0]);
 
-        // 最小高度不压缩（缺陷修复回归）：min.height == pref.height（FIELD_H）
+        // 评审中-5 回归：档位高 40/32/28 与全库控件档位等高、单调、非法档抛异常
+        AstTimePicker tpSz = new AstTimePicker();
+        int tpHDef = tpSz.getPreferredSize().height;
+        tpSz.setSize(AstTimePicker.SIZE_LARGE);
+        int tpHL = tpSz.getPreferredSize().height;
+        tpSz.setSize(AstTimePicker.SIZE_SMALL);
+        int tpHS = tpSz.getPreferredSize().height;
+        assert tpHL == 40 && tpHDef == 32 && tpHS == 28
+                : "TimePicker 档位高应 40/32/28, got " + tpHL + "/" + tpHDef + "/" + tpHS;
+        boolean tpTierThrew = false;
+        try { tpSz.setSize(3); } catch (IllegalArgumentException e) { tpTierThrew = true; }
+        assert tpTierThrew : "TimePicker invalid tier throws";
+        tpSz.setSize(AstTimePicker.SIZE_DEFAULT);
+
+        // 最小高度不压缩（缺陷修复回归）：min.height == pref.height（档位高）
         AstTimePicker tpMin = new AstTimePicker();
         assert tpMin.getMinimumSize().height == tpMin.getPreferredSize().height
                 : "TimePicker 最小高应等于首选高(不压缩), got " + tpMin.getMinimumSize()
@@ -741,8 +773,9 @@ public class AstTimePicker extends AstInteractiveComponent {
         // 离屏绘制触发框校验对比度
         AstTimePicker tpv = new AstTimePicker();
         tpv.setTime(8, 8, 8);
-        tpv.setSize(180, FIELD_H);
-        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(180, FIELD_H, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        int tpvH = tpv.getPreferredSize().height;
+        tpv.setSize(180, tpvH);
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(180, tpvH, java.awt.image.BufferedImage.TYPE_INT_ARGB);
         Graphics2D gg = img.createGraphics();
         try { tpv.paint(gg); } finally { gg.dispose(); }
         int px = img.getRGB(12, 10); int a = (px >>> 24) & 0xFF;

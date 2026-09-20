@@ -110,7 +110,9 @@ public class AstChartDemo {
     static {
         PAGES.put("bar", new PageSpec("柱状图（分组 / 堆叠）", MENU_BASIC, AstChartDemo::barPage));
         PAGES.put("line", new PageSpec("折线图（平滑 / 面积）", MENU_BASIC, AstChartDemo::linePage));
+        PAGES.put("multiline", new PageSpec("折线图（多系列对比 / 点位辅助线）", MENU_BASIC, AstChartDemo::multiLinePage));
         PAGES.put("pie", new PageSpec("饼图 / 环形图", MENU_BASIC, AstChartDemo::piePage));
+        PAGES.put("pieSmall", new PageSpec("饼图（多小扇区 / 标签防重叠）", MENU_BASIC, AstChartDemo::pieSmallPage));
         PAGES.put("radar", new PageSpec("雷达图", MENU_POLAR, AstChartDemo::radarPage));
         PAGES.put("gauge", new PageSpec("仪表盘", MENU_POLAR, AstChartDemo::gaugePage));
         PAGES.put("scatter", new PageSpec("散点图 / 气泡图", MENU_STAT, AstChartDemo::scatterPage));
@@ -222,6 +224,27 @@ public class AstChartDemo {
         return page(pageSize(line), row(new JLabel("平滑"), smooth, new JLabel("面积"), area));
     }
 
+    /** 多系列折线演示（用户需求「多折线演示」）：3 系列 × 12 月销量对比，
+     *  悬停可看点位辅助线（crosshair）与跟随 tooltip 联动效果。 */
+    private static JComponent multiLinePage() {
+        ChartData d = new ChartData(java.util.Arrays.asList(
+                "1月", "2月", "3月", "4月", "5月", "6月",
+                "7月", "8月", "9月", "10月", "11月", "12月"));
+        d.addSeries(new Series("北京", 82d, 78d, 90d, 86d, 95d, 102d,
+                118d, 112d, 96d, 88d, 92d, 108d));
+        d.addSeries(new Series("上海", 70d, 74d, 68d, 82d, 88d, 94d,
+                105d, 99d, 108d, 96d, 84d, 90d));
+        d.addSeries(new Series("广州", 55d, 60d, 64d, 58d, 72d, 80d,
+                86d, 92d, 84d, 76d, 68d, 74d));
+        AstLineChart line = new AstLineChart(d);
+        line.setTitle("2025 年城市月度销量对比（吨）");
+        line.setSize(520, 360);
+        line.setPreferredSize(new Dimension(520, 360));
+        JLabel hint = new JLabel("悬停数据点：十字辅助线定位当前查看的点位，提示框跟随鼠标平滑移动");
+        hint.setFont(hint.getFont().deriveFont(12f));
+        return page(pageSize(line), row(hint));
+    }
+
     private static JComponent piePage() {
         AstPieChart pie = buildPie();
         pie.setTitle("流量来源");
@@ -229,7 +252,29 @@ public class AstChartDemo {
         pie.setLabelLineLength(14);
         final AstSwitch donut = new AstSwitch();
         donut.addItemListener(e -> pie.setDonut(donut.isSelected()));
-        return page(pageSize(pie), row(new JLabel("环形"), donut));
+        // 图例竖排（用户需求）：标签过长或图例项多时逐项下行更易读
+        final AstSwitch vLegend = new AstSwitch();
+        vLegend.addItemListener(e -> pie.setLegendVertical(vLegend.isSelected()));
+        return page(pageSize(pie), row(new JLabel("环形"), donut, new JLabel("图例竖排"), vLegend));
+    }
+
+    /** 多小扇区演示（用户需求）：多个相邻小占比扇区，目检引导线标签经 compressByY
+     *  同侧压缩后是否重叠；图例竖排配合 9 项长名称。 */
+    private static JComponent pieSmallPage() {
+        ChartData d = new ChartData(java.util.Arrays.asList(
+                "搜索引擎", "直接访问", "外部链接", "社交媒体", "广告投放",
+                "邮件推广", "联盟广告", "视频号", "线下扫码"));
+        d.addSeries(new Series("访问量", 30d, 22d, 12d, 9d, 8d, 7d, 6d, 4d, 2d));
+        AstPieChart pie = new AstPieChart(d);
+        pie.setTitle("流量渠道构成（多小扇区）");
+        pie.setLabelEnabled(true);
+        pie.setLabelLineLength(18);
+        pie.setLegendVertical(true); // 竖排图例：9 项逐行下行
+        pie.setSize(520, 400);
+        pie.setPreferredSize(new Dimension(520, 400));
+        JLabel hint = new JLabel("相邻小扇区标签同侧自动压缩（最小间距 = 行高），不应重叠");
+        hint.setFont(hint.getFont().deriveFont(12f));
+        return page(pageSize(pie), row(hint));
     }
 
     private static JComponent radarPage() {
@@ -480,7 +525,7 @@ public class AstChartDemo {
         d.addSeries(new Series("评估", 82d, 64d, 77d, 58d, 90d, 71d, 66d, 73d, 85d, 60d, 79d, 68d));
         AstRadarChart c = new AstRadarChart(d);
         c.setMax(100);
-        c.setSize(320, 240);
+        c.setSize(440, 360); // 放大（用户需求）
         return c;
     }
 

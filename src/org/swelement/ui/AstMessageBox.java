@@ -103,7 +103,9 @@ public class AstMessageBox {
     // --- Icon panel: 28px 类型图标居中（评审批 D 48→28）---
     static final class IconPanel extends AstDisplayComponent {
         final MessageBoxType type;
-        IconPanel(MessageBoxType t) { type = t; setFont(UIManager.getFont("Label.font")); }
+        // 评审轻微-13：容器字体走主题 token（原 UIManager LAF 字体残留；图标面板不画
+        // 文字，字体仅兜底，统一后杜绝绕开主题的路径）
+        IconPanel(MessageBoxType t) { type = t; setFont(theme().getFontBase()); }
 
         // 评审批 D：图标 48→28（原 48px 占 64×80 面板，比正文抢眼一倍；EP 24-28）
         @Override public Dimension getPreferredSize() { return new Dimension(64, 48); }

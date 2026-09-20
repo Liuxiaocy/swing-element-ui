@@ -117,8 +117,8 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
     /** 当前选中的路径 */
     private final List<Option> selectedPath = new ArrayList<Option>();
 
-    /** 触发器按钮 */
-    private final AstButton invoker;
+    /** 触发框（AstSelect 同款输入框外观，评审中-9）。 */
+    private final TriggerField invoker;
 
     /** 弹出面板 */
     private final AnimatedPopup popup;
@@ -146,6 +146,8 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
 
     /** 当前尺寸档位 */
     private int tier = SIZE_DEFAULT;
+    /** 触发框三档高（40/32/28，与 AstSelect/AstInput 同档；评审中-9 自绘后不再借 AstButton 档位）。 */
+    private static final int[] TRIGGER_TIER_H = {40, 32, 28};
     /** 列宽度（160 像素） */
     private static final int COL_W = 160;
 
@@ -181,14 +183,15 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         for (Option o : options) if (o == null) throw new IllegalArgumentException("option must not be null");
         this.rootOptions = new ArrayList<Option>(options);
         this.levels = levels;
-        this.invoker = new AstButton(placeholder + "  ▾", AstButton.DEFAULT, false);
+        // 评审中-9：触发器由 AstButton 按钮外观（文本 "▾" 字符箭头）改为 AstSelect 同款
+        // 输入框外观（fillBlank 底 + borderBase 边框 + 右侧矢量 caret + 占位符色）
+        this.invoker = new TriggerField();
         this.popup = new AnimatedPopup();
         popup.setDismissListener(new Runnable() { public void run() { open = false; }});
         this.columnsContainer = new JPanel();
         columnsContainer.setLayout(new BoxLayout(columnsContainer, BoxLayout.X_AXIS));
         columnsContainer.setOpaque(false);
         AnimatedPopup.registerGlobal(popup, AnimatedPopup.PopupLayer.POPUP);
-        this.invoker.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { toggle(); }});
         setLayout(new BorderLayout());
         add(invoker, BorderLayout.CENTER);
         applyTier();
@@ -197,7 +200,7 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
     /**
      * 设置尺寸档位（对齐 Element UI）。
      *
-     * <p>触发框高度由 invoker(AstButton) 档位驱动。</p>
+     * <p>触发框高度由 TriggerField 档位（40/32/28）驱动。</p>
      *
      * @param t 尺寸档位（SIZE_LARGE、SIZE_DEFAULT 或 SIZE_SMALL）
      * @throws IllegalArgumentException 如果档位无效
@@ -211,10 +214,11 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
     }
 
     /**
-     * 应用尺寸档位到触发器按钮。
+     * 应用尺寸档位到触发框（TriggerField 首选高随档位 40/32/28）。
      */
     private void applyTier() {
-        invoker.setSize(tier);
+        invoker.repaint();
+        revalidate();
     }
 
     /**
@@ -320,21 +324,90 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
     }
 
     /**
-     * 更新触发器按钮的文本显示。
+     * 更新触发框文本显示（TriggerField 绘制时实时取 {@link #displayText()}，此处只需重绘）。
      */
     private void updateInvokerText() {
-        if (selectedPath.isEmpty()) {
-            invoker.setText(placeholder + "  ▾");
-        } else {
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < selectedPath.size(); i++) {
-                if (i > 0) sb.append(" / ");
-                sb.append(selectedPath.get(i).label);
+        invoker.repaint();
+    }
+
+    /** 触发框显示文本：未选择 = 占位符，已选择 = 路径标签 " / " 连接（不含箭头字符）。 */
+    private String displayText() {
+        if (selectedPath.isEmpty()) return placeholder;
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < selectedPath.size(); i++) {
+            if (i > 0) sb.append(" / ");
+            sb.append(selectedPath.get(i).label);
+        }
+        return sb.toString();
+    }
+
+    /**
+     * 触发框（评审中-9）：AstSelect 同款输入框外观——fillBlank 底 + borderBase 1px 边框
+     * （open 时焦点语言 2px 描边）+ 右侧矢量 caret 图标 + 占位符 textPlaceholder 色。
+     * 替代旧 AstButton 按钮外观与文本 "▾"（同表单与 AstSelect 风格断裂、Dropdown 已改
+     * 矢量 caret 而本组件漏改）。
+     */
+    private class TriggerField extends AstInteractiveComponent {
+
+        TriggerField() {
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            addMouseListener(new MouseAdapter() {
+                @Override public void mousePressed(MouseEvent e) { toggle(); }
+            });
+        }
+
+        @Override public Dimension getPreferredSize() { return new Dimension(200, TRIGGER_TIER_H[tier]); }
+        @Override public Dimension getMinimumSize() { return new Dimension(140, TRIGGER_TIER_H[tier]); }
+        @Override protected boolean isToggleMode() { return false; }
+        @Override protected void selfCheck() { /* 内部类：由 AstCascader 自检覆盖 */ }
+
+        @Override protected void paintComponent(Graphics g) {
+            Graphics2D g2 = createGraphics(g);
+            boolean highlighted = open;
+            // AstSelect 同款边框语言：默认 borderBase、展开 borderInk（焦点/展开 2px）、禁用 borderLight
+            Color border = isEnabled() ? (highlighted ? borderInk() : theme().getBorderBase())
+                                       : theme().getBorderLight();
+            if (invalid) border = invalidInk();
+            int radius = theme().isMacStyle() ? 6 : theme().getRadiusBase() * 2;
+            Shape shape = new java.awt.geom.RoundRectangle2D.Float(
+                    0, 0, getWidth() - 1, getHeight() - 1, radius, radius);
+            g2.setColor(isEnabled() ? theme().getFillBlank() : theme().getFillBase());
+            g2.fill(shape);
+            g2.setColor(border);
+            g2.setStroke(new BasicStroke(highlighted ? 2f : 1f));
+            g2.draw(shape);
+            // 文本：占位符 textPlaceholder（提示文字豁免对比度断言，AstInput 同口径）；
+            // 已选路径 textRegular（AstSelect 单选显示同语言）
+            boolean has = !selectedPath.isEmpty();
+            String text = displayText();
+            g2.setFont(tier == SIZE_LARGE ? theme().getFontBase() : theme().getFontSmall());
+            FontMetrics fm = g2.getFontMetrics();
+            int textX = 12;
+            int caretReserve = 28;
+            int maxW = Math.max(0, getWidth() - textX - caretReserve);
+            String s = AstSelect.ellipsize(fm, text, maxW);
+            g2.setColor(has ? theme().getTextRegular() : theme().getTextPlaceholder());
+            if (has) {
+                assertContrast(theme().getTextRegular(),
+                        isEnabled() ? theme().getFillBlank() : theme().getFillBase(),
+                        "AstCascader trigger path text");
             }
-            sb.append("  ▾");
-            invoker.setText(sb.toString());
+            g2.drawString(s, textX, (getHeight() - fm.getHeight()) / 2 + fm.getAscent());
+            // 右侧矢量 caret（AstDropdown 批 D 同款矢量语言，占位符色）
+            int isz = 12;
+            Graphics2D ig = (Graphics2D) g2.create();
+            ig.translate(getWidth() - 18, (getHeight() - isz) / 2f);
+            AstIcon.paintIcon(ig, AstIcon.Type.CARET_DOWN, theme().getTextPlaceholder(), isz, 0f);
+            ig.dispose();
+            g2.dispose();
         }
     }
+
+    /** 展开/焦点描边 ink（AstSelect 同式）：primary 派生到对 fillBlank ≥3.0:1（非文本）。 */
+    Color borderInk() { return ElementTheme.ensureContrast(theme().getPrimary(), theme().getFillBlank(), 3.0f); }
+
+    /** invalid 描边 ink（AstSelect 同式）：danger 派生到对 fillBlank ≥3.0:1。 */
+    Color invalidInk() { return ElementTheme.ensureContrast(theme().getDanger(), theme().getFillBlank(), 3.0f); }
 
     /**
      * 重建所有列面板。
@@ -859,7 +932,7 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         cc2.setFormValue("x");
         assert cc2.getFormValue().isEmpty() : "Cascader setFormValue clears";
 
-        // 尺寸档位（R1）：触发框高度随档位单调变化（由 invoker AstButton 档位驱动）
+        // 尺寸档位（R1）：触发框高度随档位单调变化（由 TriggerField 档位驱动）
         AstCascader cz = new AstCascader(java.util.Arrays.asList(new AstCascader.Option("x")), 1);
         int czDef = cz.getPreferredSize().height;
         cz.setSize(AstCascader.SIZE_LARGE);

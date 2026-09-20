@@ -18,7 +18,7 @@ import java.util.List;
  * 漏斗图（V3 spec §7）：ChartData 第一系列驱动（类目=阶段、值=数值，与饼图同模式）。
  * 居中对称梯形序列（宽度 ∝ 归一值，末项底宽 0.6 顶宽），内部标签常显，hover 提亮。
  * 负值/NaN 项跳过（与饼图 clamp-0 同策略）。数据序即绘制序（建议降序传入）。
- * 动画："enter" 通道 400ms 逐层错峰落下。
+ * 动画："enter" 通道 theme().getAnimSlow() 慢档（主题 token）逐层错峰落下。
  */
 public class AstFunnel extends AstDisplayComponent {
 
@@ -32,6 +32,11 @@ public class AstFunnel extends AstDisplayComponent {
     private ChartData data;
     private final ChartPalette palette;
     private int hoverIndex = -1;
+
+    /** 数据变更 → 重绘（存为字段，setData 时先解挂旧数据的监听，防重复挂载泄漏——评审中-2）。 */
+    private final ChartData.ChartDataListener dataListener = new ChartData.ChartDataListener() {
+        public void dataChanged() { repaint(); }
+    };
 
     public AstFunnel(ChartData data) {
         if (data == null) throw new IllegalArgumentException("data cannot be null");
@@ -52,14 +57,19 @@ public class AstFunnel extends AstDisplayComponent {
         enableEvents(java.awt.AWTEvent.MOUSE_MOTION_EVENT_MASK);
     }
 
+    /**
+     * 设置数据集（AstCandlestickChart 同范式）。
+     *
+     * @param d 新数据集；null = 清空（解挂监听，绘制安全退化为空白）
+     */
     public final void setData(ChartData d) {
-        if (d == null) throw new IllegalArgumentException("data cannot be null");
-        this.data = d;
-        this.data.addListener(new ChartData.ChartDataListener() {
-            public void dataChanged() { repaint(); }
-        });
+        if (data != null) data.removeListener(dataListener);
+        data = d;
         hoverIndex = -1; // 数据变更后旧 hover 索引可能指向错误层（V1 陈旧索引教训）
-        anim.go("enter", 0f, 1f);
+        if (data != null) {
+            data.addListener(dataListener);
+            anim.go("enter", 0f, 1f);
+        }
         repaint();
     }
 
@@ -111,14 +121,20 @@ public class AstFunnel extends AstDisplayComponent {
             int cx = w / 2;
             int y = theme().getSpaceElement();
             FontMetrics fm = g2.getFontMetrics(theme().getFontCaption());
+            // 逐层错峰步进按层数归一（评审严重-2 = K 线 T4 同款缺陷漏改）：固定 0.1 步进下
+            // i≥14 相位恒 0，第 15 层起永久不绘制；min(0.1, 0.4/n) 保持 4–8 层 0.1 步进原观感，
+            // 层数多时压缩步进，保证 enter=1 时末层 phase = 1.4 − (n−1)×0.4/n ≥ 1.0
+            float stagger = Math.min(0.1f, 0.4f / Math.max(1, vals.size()));
             for (int i = 0; i < vals.size(); i++) {
                 double norm = max > 0 ? vals.get(i) / max : 0d;
-                // 逐层错峰：层 i 相位 clamp(enter×1.4 − i×0.1)
-                float phase = Math.max(0f, Math.min(1f, enter * 1.4f - i * 0.1f));
+                // 层 i 相位 clamp(enter×1.4 − i×stagger)
+                float phase = Math.max(0f, Math.min(1f, enter * 1.4f - i * stagger));
                 // 顶宽 = 本层归一值（第 i 层顶宽自然 = 第 i-1 层底宽 bottomNorm，梯形首尾相接）
                 int topW = (int) Math.round(norm * plotW);
-                double bottomNorm = (i + 1 < vals.size()) ? vals.get(i + 1) / max
-                        : norm * LAST_BOTTOM_RATIO;
+                // bottomNorm 与 norm 同口径除零保护（评审中-3）：全 0 数据集 max=0 时
+                // 0/0=NaN → 底宽画成 0，每层退化为三角形
+                double bottomNorm = max > 0 ? ((i + 1 < vals.size()) ? vals.get(i + 1) / max
+                        : norm * LAST_BOTTOM_RATIO) : 0d;
                 int botW = (int) Math.round(bottomNorm * plotW);
                 int drawH = (int) Math.round(fullLayerH * phase);
                 if (drawH <= 0) continue;
@@ -216,6 +232,51 @@ public class AstFunnel extends AstDisplayComponent {
             // ⑥ 空数据安全
             new AstFunnel(new ChartData()).setSize(280, 240);
             render(new AstFunnel(new ChartData()));
+
+            // ⑦（评审严重-2）16 层末层必须绘制：stagger 按层数归一。旧固定 0.1 步进下
+            //    i≥14 相位恒 0（enter=1 时 1.4−14×0.1=0），第 15 层起永久不绘制
+            List<String> cats16 = new ArrayList<String>();
+            List<Double> vals16 = new ArrayList<Double>();
+            for (int i = 0; i < 16; i++) {
+                cats16.add("L" + i);
+                vals16.add((double) (160 - i));
+            }
+            ChartData d16 = new ChartData(cats16);
+            d16.addSeries(new org.swelement.chart.Series("F", vals16));
+            AstFunnel f16 = new AstFunnel(d16);
+            f16.setSize(280, 480);
+            render(f16);
+            assert f16.lastLayers.size() == 16 : "16 层应全部绘制（stagger 归一）, got "
+                    + f16.lastLayers.size();
+
+            // ⑧（评审中-3）全 0 数据集：max=0，bottomNorm 旧实现 0/0=NaN → 底宽全 0；
+            //    修复后与 norm 同口径保护，渲染不抛异常、逐层记录
+            ChartData dZero = new ChartData(java.util.Arrays.asList("甲", "乙", "丙"));
+            dZero.addSeries(new org.swelement.chart.Series("F", 0d, 0d, 0d));
+            AstFunnel fz = new AstFunnel(dZero);
+            fz.setSize(280, 240);
+            render(fz);
+            assert fz.lastLayers.size() == 3 : "全 0 数据仍应逐层记录, got " + fz.lastLayers.size();
+
+            // ⑨（评审中-2）setData 同数据重复挂载不得叠加监听（旧实现一次变更 repaint 两次）；
+            //    setData(null) 清空并解挂监听（AstCandlestickChart 同范式）
+            final ChartData dDup = new ChartData(java.util.Arrays.asList("甲", "乙"));
+            dDup.addSeries(new org.swelement.chart.Series("F", 1d, 2d));
+            final int[] repaintCount = {0};
+            AstFunnel dup = new AstFunnel(dDup) {
+                @Override public void repaint() { repaintCount[0]++; }
+            };
+            dup.setData(dDup);
+            dup.setData(dDup); // 旧实现：同一数据叠两份监听
+            repaintCount[0] = 0;
+            dDup.fireChanged();
+            assert repaintCount[0] == 1 : "同数据重复 setData 只应挂一份监听, got " + repaintCount[0];
+            dup.setData(null);
+            assert dup.getChartData() == null : "setData(null) 应清空数据";
+            repaintCount[0] = 0;
+            dDup.fireChanged();
+            assert repaintCount[0] == 0 : "setData(null) 后应解挂监听";
+            render(dup); // data=null 绘制安全（空白）
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }

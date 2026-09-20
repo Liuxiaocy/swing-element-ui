@@ -644,7 +644,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
 
             // 月份导航：AstIcon 细 V 形箭头（替代原 ‹/› 字符串字形），墨色 textRegular
             g2.setColor(AstDatePicker.this.theme().getTextRegular());
-            int navSize = 14;
+            int navSize = 16; // 评审批 D S-15 与 AstCalendar NAV_ICON 统一 16 栅格（评审轻微-6：14→16）
             int navY = headerY + (HEADER_H - navSize) / 2;
             Graphics2D lg = (Graphics2D) g2.create();
             lg.translate(16, navY);

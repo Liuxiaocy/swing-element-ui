@@ -174,7 +174,11 @@ public class AstSwitch extends AstInteractiveComponent {
         if (knob <= 0) return false;
         float slide = anim.getProgress("slide");
         int tx = Math.round(2 + slide * (w - knob - 3));
-        return mx >= tx && mx <= tx + knob && my >= 0 && my <= getHeight();
+        // 圆心距离判定（评审轻微-2）：绘制端是 fillOval 圆，矩形外接框四角与轨道下缘
+        // 1-3px 不再误判为 thumb（setDraggable 下会误进拖动而不是切换）；
+        // +2px 热区补偿维持可点性；y 上界随圆判定天然收紧到轨道内
+        float cx = tx + knob / 2f, cy = 2f + knob / 2f;
+        return Math.hypot(mx - cx, my - cy) <= knob / 2f + 2;
     }
 
     /**
@@ -493,25 +497,34 @@ public class AstSwitch extends AstInteractiveComponent {
         Animator.setAnimationsEnabled(false);
         try {
             AstSwitch d = new AstSwitch();
-            d.setSize(44, 22); // w=43, h=21, knob=17, thumb 左右极限 2 / 23
+            // 评审中-11：拖动自检必须在真实首选尺寸（48×26）下验证——旧 44×22 写死时
+            // maxX 恰好与新尺寸同值（纯属巧合），几何从未在新尺寸下跑过
+            d.setSize(d.getPreferredSize());
+            // 几何量全部现算（与 paintComponent/updateDragFactor 同式）：48×26 → w=47,h=25,knob=21
+            int sw = d.getWidth() - 1, sh = d.getHeight() - 1;
+            int knob = sh - 4, minX = 2, maxX = sw - knob - 3;
+            int my = sh / 2;                                     // 事件统一 y（thumb 圆心带内）
+            int xThumbLo = minX + Math.round(0.05f * (maxX - minX)) + knob / 2; // 关位 thumb 中心
+            int xThumbHi = minX + Math.round(0.95f * (maxX - minX)) + knob / 2; // 开位 thumb 中心
+            int xTrackRight = Math.min(d.getWidth() - 2, maxX + knob / 2 + 6);  // 轨道右侧非 thumb 区
             long now = System.currentTimeMillis();
             MouseEvent press, release, drag;
-            press = new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, 40, 11, 1, false, MouseEvent.BUTTON1);
-            release = new MouseEvent(d, MouseEvent.MOUSE_RELEASED, now, 0, 40, 11, 1, false, MouseEvent.BUTTON1);
+            press = new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, xTrackRight, my, 1, false, MouseEvent.BUTTON1);
+            release = new MouseEvent(d, MouseEvent.MOUSE_RELEASED, now, 0, xTrackRight, my, 1, false, MouseEvent.BUTTON1);
 
             // ---- 拖动默认禁用（mac 批 3 反馈裁定）：不 setDraggable(true) 时拖动手势不进入拖动逻辑 ----
             assert !d.isDraggable() : "拖动应默认禁用";
             // thumb 按下：不进入拖动态、不改写 slide 进度（新构造组件 slide 停在初始 0）
-            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, 11, 11, 1, false, MouseEvent.BUTTON1));
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, xThumbLo, my, 1, false, MouseEvent.BUTTON1));
             assert !d.dragging : "默认禁用拖动时按下 thumb 不得进入拖动态";
             assert d.anim.getProgress("slide") == 0f
                     : "默认禁用拖动时按下 thumb 不得改写 slide 进度, got " + d.anim.getProgress("slide");
             // 拖动手势不跟手
-            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_DRAGGED, now, 0, 40, 11, 1, false, MouseEvent.BUTTON1));
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_DRAGGED, now, 0, xTrackRight, my, 1, false, MouseEvent.BUTTON1));
             assert d.anim.getProgress("slide") == 0f
                     : "默认禁用拖动时 MOUSE_DRAGGED 不得改写 slide 进度, got " + d.anim.getProgress("slide");
             // 释放按普通点击处理：切换不变
-            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_RELEASED, now, 0, 40, 11, 1, false, MouseEvent.BUTTON1));
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_RELEASED, now, 0, xThumbLo, my, 1, false, MouseEvent.BUTTON1));
             assert !d.dragging && d.isSelected()
                     : "默认禁用拖动时 thumb 按下/释放应按普通点击切换为开";
             d.setSelected(false); // 复位，后续点击回归断言沿用原有序列
@@ -520,29 +533,28 @@ public class AstSwitch extends AstInteractiveComponent {
             d.dispatchEvent(press);
             d.dispatchEvent(release);
             assert d.isSelected() : "轨道区点击应切换为开（行为回归）";
-            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, 40, 11, 1, false, MouseEvent.BUTTON1));
-            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_RELEASED, now, 0, 40, 11, 1, false, MouseEvent.BUTTON1));
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, xTrackRight, my, 1, false, MouseEvent.BUTTON1));
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_RELEASED, now, 0, xTrackRight, my, 1, false, MouseEvent.BUTTON1));
             assert !d.isSelected() : "轨道区点击应切换为关（行为回归）";
 
             // 启用拖动：以下拖动/过半判定断言均在 setDraggable(true) 前置下运行
             d.setDraggable(true);
             assert d.isDraggable() : "setDraggable(true) 应生效";
 
-            // thumb 点击（无位移）→ 切换（slide=0.05 → thumb 中心 ≈ x=11）
-            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, 11, 11, 1, false, MouseEvent.BUTTON1));
+            // thumb 点击（无位移）→ 切换（slide=0.05 关位，xThumbLo 为 thumb 圆心带）
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, xThumbLo, my, 1, false, MouseEvent.BUTTON1));
             assert d.dragging : "按下 thumb 应进入拖动态";
-            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_RELEASED, now, 0, 11, 11, 1, false, MouseEvent.BUTTON1));
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_RELEASED, now, 0, xThumbLo, my, 1, false, MouseEvent.BUTTON1));
             assert !d.dragging : "释放后应退出拖动态";
             assert d.isSelected() : "thumb 无位移点击应切换为开";
 
             // 拖动：因子 0→1 连续跟手（slide 通道硬置进度，逐点线性映射精确断言）
             d.setSelected(false); // 复位（动画禁用立即到 0.05）
-            int knob = 17, minX = 2, maxX = 43 - knob - 3;
-            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, 11, 11, 1, false, MouseEvent.BUTTON1));
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, xThumbLo, my, 1, false, MouseEvent.BUTTON1));
             assert Math.abs(d.dragFactor - 0.05f) <= 0.03f
                     : "按下位置应对应当前因子, got " + d.dragFactor;
             float prevFactor = -1f;
-            for (int x = 0; x <= 43; x += 1) {
+            for (int x = 0; x <= sw; x += 1) {
                 d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_DRAGGED, now, 0, x, 11, 1, false, MouseEvent.BUTTON1));
                 float expect = Math.max(0f, Math.min(1f, (x - knob / 2f - minX) / (maxX - minX)));
                 float got = d.anim.getProgress("slide");
@@ -568,7 +580,7 @@ public class AstSwitch extends AstInteractiveComponent {
 
             // 反向：从开拖回不足半程松开 → 关，归位到关位（0.05）
             // slide=0.95 → thumb 中心 ≈ x=32
-            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, 32, 11, 1, false, MouseEvent.BUTTON1));
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, xThumbHi, my, 1, false, MouseEvent.BUTTON1));
             assert d.dragging : "开位按下 thumb 应进入拖动态";
             int x20 = minX + Math.round(0.2f * (maxX - minX)) + knob / 2;
             d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_DRAGGED, now, 0, x20, 11, 1, false, MouseEvent.BUTTON1));
@@ -579,16 +591,16 @@ public class AstSwitch extends AstInteractiveComponent {
 
             // 未过半回弹：从关拖到 0.4 松开 → 仍关，归位回关位
             int x40 = minX + Math.round(0.4f * (maxX - minX)) + knob / 2;
-            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, 11, 11, 1, false, MouseEvent.BUTTON1));
-            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_DRAGGED, now, 0, x40, 11, 1, false, MouseEvent.BUTTON1));
-            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_RELEASED, now, 0, x40, 11, 1, false, MouseEvent.BUTTON1));
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, xThumbLo, my, 1, false, MouseEvent.BUTTON1));
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_DRAGGED, now, 0, x40, my, 1, false, MouseEvent.BUTTON1));
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_RELEASED, now, 0, x40, my, 1, false, MouseEvent.BUTTON1));
             assert !d.isSelected() : "未过半（0.4）松开应保持关";
             assert Math.abs(d.anim.getProgress("slide") - 0.05f) <= 0.01f
                     : "未过半松开应动画归位回关位 0.05, got " + d.anim.getProgress("slide");
 
             // 过半上翻：从关拖到 0.6 松开 → 开（与上一条对称覆盖 >0.5 判定）
             int x60 = minX + Math.round(0.6f * (maxX - minX)) + knob / 2;
-            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, 11, 11, 1, false, MouseEvent.BUTTON1));
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, xThumbLo, my, 1, false, MouseEvent.BUTTON1));
             d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_DRAGGED, now, 0, x60, 11, 1, false, MouseEvent.BUTTON1));
             d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_RELEASED, now, 0, x60, 11, 1, false, MouseEvent.BUTTON1));
             assert d.isSelected() : "拖过半程（0.6）松开应为开";
@@ -596,13 +608,13 @@ public class AstSwitch extends AstInteractiveComponent {
             // 恰好半程（0.5）：判定为关（严格 > 0.5 才开）
             d.setSelected(false);
             int x50 = minX + Math.round(0.5f * (maxX - minX)) + knob / 2;
-            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, 11, 11, 1, false, MouseEvent.BUTTON1));
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, xThumbLo, my, 1, false, MouseEvent.BUTTON1));
             d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_DRAGGED, now, 0, x50, 11, 1, false, MouseEvent.BUTTON1));
             d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_RELEASED, now, 0, x50, 11, 1, false, MouseEvent.BUTTON1));
             assert !d.isSelected() : "恰好半程（0.5）松开应为关（严格 >0.5 判定）";
 
             // 禁用打断：拖动中 setEnabled(false) 应终止拖动态
-            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, 11, 11, 1, false, MouseEvent.BUTTON1));
+            d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_PRESSED, now, 0, xThumbLo, my, 1, false, MouseEvent.BUTTON1));
             d.setEnabled(false);
             assert !d.dragging : "禁用应终止拖动态";
             d.setEnabled(true);

@@ -1,7 +1,8 @@
 # RadarChart 雷达图
 
-N 维等角雷达（N≥3），数据复用 ChartData（类目=维度、系列=对象）；同心多边形网格、
-入场生长、数据过渡、hover 维度提示与图例显隐。
+N 维等角雷达（N≥3），数据复用 ChartData（类目=维度、系列=对象）；同心多边形网格
+（borderBase 一档深灰，比轴线更明显）、入场生长、数据过渡、hover 维度提示与图例显隐；
+hover 维度时该轴线加亮为 borderBase 作查看点位辅助线（配合 tooltip 与系列色点标记）。
 
 ```java
 import java.util.Arrays;

@@ -580,10 +580,14 @@ public class AstTree extends AstInteractiveComponent {
             assertContrast(selectedInk(), selectedBg(), "AstTree selected row");
         } else if (isHovered && hoverAlpha > 0.01f) {
             int a = Math.round(18 * hoverAlpha);
-            bg = new Color(theme().getPrimary().getRed(), theme().getPrimary().getGreen(), theme().getPrimary().getBlue(), a);
+            Color overlay = new Color(theme().getPrimary().getRed(), theme().getPrimary().getGreen(), theme().getPrimary().getBlue(), a);
+            bg = overlay;
             textColor = lerp(theme().getTextPrimary(), hoverInk(), hoverAlpha * 0.7f);
-            assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstTree hover row");
-            assertContrast(hoverInk(), theme().getFillBlank(), "AstTree hover 末态墨 on 行底");
+            // 合成后的实际行底断言（评审轻微-5，AstSegmented composite 断言同款先例）：
+            // 旧只断言 fillBlank 底——hover 底是 primary alpha 18 半透明叠加，深色主题
+            // 合成后文字对比度跌破 4.5 也不会被发现
+            Color hoverBg = ElementTheme.composite(overlay, theme().getFillBlank());
+            assertContrast(textColor, hoverBg, "AstTree hover 合成行底");
         } else {
             assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstTree idle row");
         }

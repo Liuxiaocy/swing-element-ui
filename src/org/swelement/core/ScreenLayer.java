@@ -77,6 +77,8 @@ public final class ScreenLayer {
     public JWindow getWindow() { return window; }
 
     /** 放入内容并给定尺寸（窗口与该内容等大）。
+     *  <p>已显示窗口的原位换内容必须 revalidate + repaint——removeAll/add 不会自动触发
+     *  重绘，AstChart tooltip 原位换内容（tooltip 跟随）曾因此一直显示旧数据像素。
      * @param c 要放入的内容组件
      * @param w 窗口宽度
      * @param h 窗口高度 */
@@ -85,6 +87,8 @@ public final class ScreenLayer {
         c.setBounds(0, 0, w, h);
         window.getContentPane().add(c);
         window.setSize(w, h);
+        window.getContentPane().revalidate();
+        window.getContentPane().repaint();
     }
 
     /** 屏幕坐标定位（内部**不做**任何坐标换算 —— 这正是它不被裁剪的原因）。

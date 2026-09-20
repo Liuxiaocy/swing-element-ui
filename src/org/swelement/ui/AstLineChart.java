@@ -31,6 +31,9 @@ public class AstLineChart extends AstChart {
     private static final float AREA_ALPHA = 0.2f;
     /** 值域两端留白比例：极值 ±8%（spec §8.2，不强制零基线）。 */
     private static final double DOMAIN_PAD = 0.08;
+    /** 点位辅助线（crosshair）虚线样式 {4,3}——静态共享，避免每帧分配。 */
+    private static final BasicStroke CROSSHAIR_STROKE = new BasicStroke(
+            1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, new float[]{4f, 3f}, 0f);
 
     /** 平滑曲线：二次贝塞尔中点法。 */
     private boolean smooth;
@@ -117,12 +120,33 @@ public class AstLineChart extends AstChart {
         CategoryScale cs = new CategoryScale(d.getCategoryCount());
         paintYAxis(g2, plot, vs, LinearScale.niceTicks(dm[0], dm[1], 5));
         paintXLabels(g2, plot, cs, d.getCategories().subList(from, to), from);
+        paintXGridLines(g2, plot, cs, from, to); // 纵向网格线（轴/网格不参与入场揭示）
         float enter = Math.max(0f, Math.min(1f, enterP));
         boolean clipEnter = enter < 1f;
         if (clipEnter) {
             // 入场=自左向右揭示（轴/网格不参与，已画完）
             g2 = (Graphics2D) g2.create();
             g2.clip(new Rectangle(plot.x, plot.y, (int) (plot.width * enter), plot.height));
+        }
+        // 正在查看的点位辅助线（crosshair，用户需求）：hover 类目 → 带中心纵贯竖线；
+        // 命中具体系列数据点时再补横贯横线——交点即当前查看的点位，一眼可辨。
+        // 画在系列之下（数据不被遮挡）；虚线 borderBase 比网格线深一档（辅助指示层级）。
+        if (hoverCategory >= from && hoverCategory < to && hoverCategory < cs.getCount()) {
+            int gx = (int) Math.round(plot.x + cs.bandCenter(hoverCategory) * plot.width);
+            g2.setColor(theme().getBorderBase());
+            g2.setStroke(CROSSHAIR_STROKE);
+            g2.drawLine(gx, plot.y, gx, plot.y + plot.height);
+            if (hoverSeries >= 0) {
+                // hoverSeries 为绝对系列索引（T5 语义），映射回可见序取数据点 y
+                for (int si = 0; si < ps.size(); si++) {
+                    if (d.getSeries().indexOf(series.get(si)) != hoverSeries) continue;
+                    if (hoverCategory >= ps.get(si).length) continue;
+                    double v = ps.get(si)[hoverCategory];
+                    if (Double.isNaN(v)) continue;
+                    int gy = plotY(vs, plot, v);
+                    g2.drawLine(plot.x, gy, plot.x + plot.width, gy);
+                }
+            }
         }
         for (int si = 0; si < ps.size(); si++) {
             Series s = series.get(si);
@@ -464,7 +488,31 @@ public class AstLineChart extends AstChart {
             int py2 = line.plotYForTest(vs, plot, 200d);
             assert countChangedNear(plain, img, px2, py2, 7) >= 8 : "hover 点应有标记";
             assert hasColorNear(img, px2, py2, colorOf(line, 0), 7) : "hover 点应有系列色内圈";
+            // ⑤-2（用户需求）点位辅助线 crosshair：hoverCategory=1 → 带中心纵贯虚线。
+            // borderBase 覆盖同位置的 borderLighter 纵网格线——列顶部采样应为一档更深的墨
+            Color cb = theme().getBorderBase();
+            boolean vLine = false;
+            for (int y = plot.y + 1; y <= plot.y + 8 && !vLine; y++) {
+                Color c = new Color(img.getRGB(px2, y));
+                vLine = Math.abs(c.getRed() - cb.getRed()) <= 12
+                        && Math.abs(c.getGreen() - cb.getGreen()) <= 12
+                        && Math.abs(c.getBlue() - cb.getBlue()) <= 12;
+            }
+            assert vLine : "hover 类目应有纵贯辅助线（borderBase 虚线）";
+            // ⑤-3 命中具体系列点（series 0 @ cat 1 = 200）→ 该行左缘应有 borderBase 横线
+            line.hoverCategory = 1;
+            line.hoverSeries = 0;
+            img = render(line);
+            boolean hLine = false;
+            for (int x = plot.x + 2; x <= plot.x + 12 && !hLine; x++) {
+                Color c = new Color(img.getRGB(x, py2));
+                hLine = Math.abs(c.getRed() - cb.getRed()) <= 12
+                        && Math.abs(c.getGreen() - cb.getGreen()) <= 12
+                        && Math.abs(c.getBlue() - cb.getBlue()) <= 12;
+            }
+            assert hLine : "命中系列点应有横贯辅助线（crosshair 横线）";
             line.hoverCategory = -1;
+            line.hoverSeries = -1;
 
             // ⑤b locateHover 语义：hitSeries 为绝对系列索引（T5 评审统一）——
             // 隐藏系列 A 后 B 的可见序变 0，但命中结果仍必须是绝对索引 1

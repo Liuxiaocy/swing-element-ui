@@ -207,8 +207,9 @@ public class AstTriStateCheckBox extends AstInteractiveComponent {
 
         // 描边：跟随底色（未选时 borderBase，选中/半选时随填充色保持锐利）；聚焦时 lerp 到焦点墨
         float focus = focusProgress(); // S-3 焦点可见性
+        // hover 时边框向 checkedFill 过渡（评审轻微-7：同族 AstCheckbox 的 hover 反馈漏接）
         Color border = enabled
-                ? lerp(theme().getBorderBase(), checkedFill(), fill)
+                ? lerp(theme().getBorderBase(), checkedFill(), Math.max(fill, hoverProgress()))
                 : theme().getBorderBase();
         if (enabled && focus > 0.01f) border = lerp(border, focusInk(), focus);
         g2.setColor(border);

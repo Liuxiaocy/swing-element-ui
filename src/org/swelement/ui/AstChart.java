@@ -35,7 +35,10 @@ import java.util.List;
  * Brush（V5 T8，spec §6.1：选区绘制/命中回调/清除，与 zoom 并存）。间距/字体/颜色全走主题 token。
  * <p>子类实现 {@link #paintPlot}/{@link #locateHover}/{@link #axisInsets}，并按图元语义
  * 实现框选命中 {@link #hitTestBrush}/{@link #brushPoints}（散点=点索引、折线=类目索引）。
- * tooltip 重定位只在命中目标变更时发生（不逐像素跟随，防 EDT 压力，spec §13）。
+ * tooltip 跟随鼠标：mouseMoved 只更新目标点（EDT 每事件工作量有界），面板位置由 16ms
+ * 定时器指数缓动趋近（丝滑移动，取代 spec §13 原「命中变更才重定位」退化方案）；
+ * 离开绘图区后面板保留 600ms 宽限期，期内重入则取消隐藏并平滑飞向新鼠标位置，
+ * 移动过程中展示数据随命中图元实时更新。
  */
 public abstract class AstChart extends AstDisplayComponent {
 
@@ -60,6 +63,8 @@ public abstract class AstChart extends AstDisplayComponent {
     private ChartData data;
     private String title;
     private boolean legendVisible = true;
+    /** 图例竖向排列（用户需求：标签过长或图例项多时竖排每项独占一行更易读；默认横排）。 */
+    private boolean legendVertical;
     private ChartPalette palette;
     /** 组件级色板覆写（V6 spec §5），null=无覆写；独立于主题，主题切换后仍生效。 */
     private Color[] paletteOverride;
@@ -82,6 +87,22 @@ public abstract class AstChart extends AstDisplayComponent {
     private Rectangle lastPlot;
     private final List<Rectangle> legendItemRects = new ArrayList<Rectangle>();
     private ScreenLayer tipLayer;
+
+    // ==================== tooltip 跟随（用户需求：随鼠标平滑移动 + 离开宽限期） ====================
+
+    /** 离开绘图区后提示面板保留时长（ms）：期内重入不消失，面板平滑飞向新鼠标位置。 */
+    private static final int TIP_HIDE_DELAY_MS = 600;
+    /** 提示面板位置平滑 tick（ms，≈60fps）。 */
+    private static final int TIP_MOVE_TICK_MS = 16;
+    /** 每 tick 向目标趋近的比例（指数缓动；60fps 下约 120ms 收敛到 95% 距离）。 */
+    private static final float TIP_MOVE_EASE = 0.35f;
+    /** 提示面板位置平滑定时器（initComponent 创建——super 构造器内回调早于字段
+     *  初始化，zoom 同款约束；非 final）。 */
+    private javax.swing.Timer tipMoveTimer;
+    /** 离开宽限期单发定时器（到点隐藏提示面板）。 */
+    private javax.swing.Timer tipHideTimer;
+    /** 提示面板目标屏幕坐标（左上角；null = 无移动目标）。 */
+    private Point tipTarget;
 
     // ==================== dataZoom 内嵌滑块（V4 T8） ====================
 
@@ -188,12 +209,23 @@ public abstract class AstChart extends AstDisplayComponent {
     @Override
     protected void initComponent() {
         super.initComponent();
-        anim.register(A_ENTER, 400, Easing::easeOut);
-        anim.register(A_TWEEN, 400, Easing::easeInOut);
-        anim.register(A_HOVER, 200, Easing::easeOut);
-        anim.register(A_LEGEND, 200, Easing::easeOut);
+        // 动画时长走主题 token（评审中-4 收敛双轨：原 400/400/200/200 裸数字与
+        // K 线/箱线/瀑布构造器的 getAnimSlow 覆写并存，同库两种入场节奏且不随主题可调。
+        // 映射：enter/tween=slow（大体量值变化）、legend=base（切换过渡）、hover=fast（悬停惯例）
+        anim.register(A_ENTER, Math.max(1, theme().getAnimSlow()), Easing::easeOut);
+        anim.register(A_TWEEN, Math.max(1, theme().getAnimSlow()), Easing::easeInOut);
+        anim.register(A_HOVER, Math.max(1, theme().getAnimFast()), Easing::easeOut);
+        anim.register(A_LEGEND, Math.max(1, theme().getAnimBase()), Easing::easeOut);
         // 缩放模型构造即建（见字段 javadoc：initComponent 早于字段初始化执行）
         zoom = new ChartZoom();
+        // tooltip 跟随机构：move 定时器驱动指数缓动趋近（mouseMoved 只更新目标点，
+        // EDT 每事件工作量有界——spec §13 原风险方案「命中变更才重定位」由本机构取代）；
+        // hide 定时器为单发宽限期（离开后 600ms 内重入则取消隐藏、面板平滑飞向新位置）
+        tipMoveTimer = new javax.swing.Timer(TIP_MOVE_TICK_MS,
+                new java.awt.event.ActionListener() { public void actionPerformed(java.awt.event.ActionEvent e) { stepTipTowardTarget(); } });
+        tipHideTimer = new javax.swing.Timer(TIP_HIDE_DELAY_MS,
+                new java.awt.event.ActionListener() { public void actionPerformed(java.awt.event.ActionEvent e) { hideChartTip(); } });
+        tipHideTimer.setRepeats(false);
         // zoom 模型 → 视图：编程式 getZoom().setRange(...)（如「重置缩放」按钮，spec §7.2）
         // 必须即时重绘。拖动路径 onZoomDragged 尾部的显式 repaint 与此重复，AWT 合并无害；
         // 相同区间不通知由 ChartZoom 保证（无重绘噪音）。
@@ -210,7 +242,7 @@ public abstract class AstChart extends AstDisplayComponent {
         addMouseListener(new MouseAdapter() {
             public void mouseExited(MouseEvent e) {
                 setHover(null);
-                hideChartTip();
+                scheduleTipHide(); // 宽限期：期内重入面板平滑飞向新位置（不马上消失）
             }
             public void mousePressed(MouseEvent e) {
                 if (onBrushPressed(e.getPoint())) return; // brush 拖拽优先于 zoom band 命中（spec §6.1）
@@ -256,6 +288,20 @@ public abstract class AstChart extends AstDisplayComponent {
     }
 
     public boolean isLegendVisible() { return legendVisible; }
+
+    /**
+     * 设置图例竖向排列（用户需求）：开启后图例逐项下行（左对齐、每项独占一行），
+     * 超出绘图区宽度的长文字做省略号截断——标签文字过长或图例项较多时比横排更易读。
+     * 点击显隐命中区随布局同步（legendItemRects 与绘制同源）。
+     *
+     * @param b true = 竖排；false = 横排（默认）
+     */
+    public void setLegendVertical(boolean b) {
+        legendVertical = b;
+        repaint();
+    }
+
+    public boolean isLegendVertical() { return legendVertical; }
 
     // ==================== dataZoom 查询 API（V4 T8） ====================
 
@@ -435,7 +481,9 @@ public abstract class AstChart extends AstDisplayComponent {
                     java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
             g3.setColor(withAlpha(theme().getPrimary(), BRUSH_FILL_ALPHA));
             g3.fillRect(r.x, r.y, r.width, r.height);
-            g3.setColor(theme().getBorderBase());
+            // 评审轻微-11：选区虚线随网格线降为 borderLight——同图两档灰（borderBase 比
+            // 网格线深一档）属视觉噪点
+            g3.setColor(theme().getBorderLight());
             g3.setStroke(new java.awt.BasicStroke(1f, java.awt.BasicStroke.CAP_BUTT,
                     java.awt.BasicStroke.JOIN_MITER, 10f, BRUSH_DASH, 0f));
             g3.drawRect(r.x, r.y, r.width - 1, r.height - 1);
@@ -589,10 +637,20 @@ public abstract class AstChart extends AstDisplayComponent {
                 g2.setFont(theme().getFontCaption());
                 float legendP = anim.getProgress(A_LEGEND);
                 int x = pad + axis.x;
+                // 竖排：逐项下行，长文字按绘图区可用宽度省略号截断（用户需求）
+                int vMaxText = legendVertical
+                        ? Math.max(40, w - pad * 2 - axis.x - SWATCH - theme().getSpaceXs())
+                        : Integer.MAX_VALUE;
                 for (int i = 0; i < items.size(); i++) {
                     LegendItem it = items.get(i);
                     int tw = capFm.stringWidth(it.name);
-                    Rectangle r = new Rectangle(x, y, SWATCH + theme().getSpaceXs() + tw, LEGEND_ROW_H);
+                    String shown = it.name;
+                    int ry = legendVertical ? y + i * LEGEND_ROW_H : y;
+                    if (legendVertical && tw > vMaxText) {
+                        shown = AstSelect.ellipsize(capFm, it.name, vMaxText);
+                        tw = capFm.stringWidth(shown);
+                    }
+                    Rectangle r = new Rectangle(x, ry, SWATCH + theme().getSpaceXs() + tw, LEGEND_ROW_H);
                     legendItemRects.add(r);
                     float a = legendAlpha(it, legendP);
                     Color sw = withAlpha(it.color, a);
@@ -600,11 +658,12 @@ public abstract class AstChart extends AstDisplayComponent {
                     fillRoundRect(g2, r.x, r.y + (LEGEND_ROW_H - SWATCH) / 2, SWATCH, SWATCH,
                             theme().getRadiusSmall());
                     g2.setColor(withAlpha(it.on ? theme().getTextRegular() : theme().getTextPlaceholder(), a));
-                    g2.drawString(it.name, r.x + SWATCH + theme().getSpaceXs(),
-                            y + (LEGEND_ROW_H + capFm.getAscent()) / 2f - 1);
-                    x += r.width + theme().getSpaceInline();
+                    g2.drawString(shown, r.x + SWATCH + theme().getSpaceXs(),
+                            ry + (LEGEND_ROW_H + capFm.getAscent()) / 2f - 1);
+                    if (!legendVertical) x += r.width + theme().getSpaceInline();
                 }
-                y += LEGEND_ROW_H + theme().getSpaceElement();
+                y += (legendVertical ? items.size() * LEGEND_ROW_H : LEGEND_ROW_H)
+                        + theme().getSpaceElement();
             }
             Rectangle plot = new Rectangle(pad + axis.x, y,
                     w - pad * 2 - axis.x, h - y - pad - axis.y);
@@ -671,6 +730,19 @@ public abstract class AstChart extends AstDisplayComponent {
     }
 
     /**
+     * X 轴类目纵向网格线（类目带中心 1px borderLighter 竖线，用户需求：坐标轴图表
+     * 增加网格线——横向网格线已由 {@link #paintYAxis} 提供，此处补齐纵向）。
+     * 由各直角系子类在画系列之前调用（数据图元覆盖其上）；[from,to) 为缩放窗口子集。
+     */
+    protected void paintXGridLines(Graphics2D g2, Rectangle plot, CategoryScale xs, int from, int to) {
+        g2.setColor(theme().getBorderLighter());
+        for (int i = Math.max(0, from); i < Math.min(xs.getCount(), to); i++) {
+            int cx = (int) Math.round(plot.x + xs.bandCenter(i) * plot.width);
+            g2.drawLine(cx, plot.y, cx, plot.y + plot.height);
+        }
+    }
+
+    /**
      * X 轴类目文字（带内居中，V4 T8 增加窗口偏移与滑块带下移）：
      * {@code labels} 可为缩放窗口子集，{@code fromIdx} 为 labels[0] 的绝对类目索引；
      * 绘制 y 下移 {@link #zoomBandStripHeight()}——滑块带占用 plot 让出的空隙，
@@ -725,7 +797,7 @@ public abstract class AstChart extends AstDisplayComponent {
     }
 
     /**
-     * 启动图例项 alpha 过渡（A_LEGEND，200ms）：paint 时按名称匹配 legendItems() 中的项，
+     * 启动图例项 alpha 过渡（A_LEGEND，主题 base 档 token）：paint 时按名称匹配 legendItems() 中的项，
      * fadingOut=true 由当前态渐隐至 OFF_ALPHA，否则渐显至 1；完成回调清 fadeName。
      * 子类自定义图例（如饼图按类目出项）的点击切换复用本方法驱动过渡。
      */
@@ -877,8 +949,8 @@ public abstract class AstChart extends AstDisplayComponent {
                 g3.fillRect(win.x + win.width, band.y,
                         band.x + band.width - win.x - win.width, band.height);
             }
-            // ⑤ 选中窗边框（borderBase 1px）
-            g3.setColor(theme().getBorderBase());
+            // ⑤ 选中窗边框（评审轻微-11：borderBase→borderLight，与网格线同档不抢戏）
+            g3.setColor(theme().getBorderLight());
             g3.drawRect(win.x, band.y, win.width - 1, band.height - 1);
             // ⑥ 左右手柄（6px 竖条 textSecondary，上下留 5px）
             g3.setColor(theme().getTextSecondary());
@@ -906,14 +978,14 @@ public abstract class AstChart extends AstDisplayComponent {
             // zoomBand 优先（V4 T8）：手型光标 + 抑制 hover tooltip
             setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
             setHover(null);
-            hideChartTip();
+            scheduleTipHide();
             return;
         }
         for (Rectangle r : legendItemRects) {
             if (r.contains(e.getPoint())) {
                 setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
                 setHover(null);
-                hideChartTip();
+                scheduleTipHide();
                 return;
             }
         }
@@ -923,7 +995,7 @@ public abstract class AstChart extends AstDisplayComponent {
             if (hoverCategory != -1 || hoverSeries != -1) {
                 hoverCategory = -1;
                 hoverSeries = -1;
-                hideChartTip();
+                scheduleTipHide(); // 宽限期保留提示面板（用户需求：不马上消失）
                 repaint();
             }
             return;
@@ -933,9 +1005,11 @@ public abstract class AstChart extends AstDisplayComponent {
         hoverSeries = hit.series;
         if (changed) {
             anim.go(A_HOVER, 0f, 1f);
-            showChartTip(e.getX(), e.getY(), hit);
             repaint();
         }
+        // 每次移动都更新提示面板目标位置（move 定时器平滑趋近）；命中目标变更时换内容
+        // ——移动过程中展示数据随所悬停图元实时更新
+        showChartTip(e.getX(), e.getY(), hit, changed);
     }
 
     private void setHover(HoverInfo ignore) {
@@ -945,20 +1019,85 @@ public abstract class AstChart extends AstDisplayComponent {
     }
 
     protected void showChartTip(int px, int py, HoverInfo info) {
-        hideChartTip();
+        showChartTip(px, py, info, true);
+    }
+
+    /**
+     * 显示/跟随图表 tooltip。
+     * <ul>
+     *   <li>面板不存在：在鼠标 + 偏移处直接创建显示（首现不做飞入动画）。</li>
+     *   <li>面板已显示（宽限期内重入或持续跟随）：{@code contentChanged} 时原位换内容
+     *       （尺寸随内容自适应），目标点交由 move 定时器指数缓动趋近——丝滑跟随鼠标，
+     *       移动过程中展示数据随命中图元实时更新。</li>
+     *   <li>目标位置越出屏幕时向鼠标另一侧翻转并钳制在屏内（跟随模式下必要，否则
+     *       贴边鼠标会把面板推出屏外）。</li>
+     * </ul>
+     */
+    private void showChartTip(int px, int py, HoverInfo info, boolean contentChanged) {
         Window w = SwingUtilities.getWindowAncestor(this);
         if (w == null) return;
-        TipPanel panel = new TipPanel(info.tipTitle, info.tipRows);
-        Dimension pref = panel.getPreferredSize();
-        tipLayer = ScreenLayer.forOwner(w);
-        tipLayer.setContent(panel, pref.width, pref.height);
-        Point loc = new Point(px + TIP_OFFSET, py + TIP_OFFSET);
-        SwingUtilities.convertPointToScreen(loc, this);
-        tipLayer.setScreenLocation(loc.x, loc.y);
-        tipLayer.show();
+        if (tipLayer == null) {
+            TipPanel panel = new TipPanel(info.tipTitle, info.tipRows);
+            Dimension pref = panel.getPreferredSize();
+            tipLayer = ScreenLayer.forOwner(w);
+            tipLayer.setContent(panel, pref.width, pref.height);
+            tipTarget = tipScreenTarget(px, py, w, pref);
+            tipLayer.setScreenLocation(tipTarget.x, tipTarget.y);
+            tipLayer.show();
+            tipHideTimer.stop();
+            tipMoveTimer.stop();
+            return;
+        }
+        if (contentChanged) {
+            TipPanel panel = new TipPanel(info.tipTitle, info.tipRows);
+            Dimension pref = panel.getPreferredSize();
+            tipLayer.setContent(panel, pref.width, pref.height);
+        }
+        tipTarget = tipScreenTarget(px, py, w, tipLayer.getSize());
+        tipHideTimer.stop();
+        tipMoveTimer.start();
+    }
+
+    /** 计算提示面板目标屏幕坐标：鼠标 + 偏移，越出屏幕时向另一侧翻转并钳制在屏内。 */
+    private Point tipScreenTarget(int px, int py, Window owner, Dimension tipSize) {
+        Point mouse = new Point(px, py);
+        SwingUtilities.convertPointToScreen(mouse, this);
+        Rectangle screen = owner.getGraphicsConfiguration().getBounds();
+        int x = mouse.x + TIP_OFFSET, y = mouse.y + TIP_OFFSET;
+        if (x + tipSize.width > screen.x + screen.width) x = mouse.x - TIP_OFFSET - tipSize.width;
+        if (y + tipSize.height > screen.y + screen.height) y = mouse.y - TIP_OFFSET - tipSize.height;
+        x = Math.max(screen.x, Math.min(x, screen.x + screen.width - tipSize.width));
+        y = Math.max(screen.y, Math.min(y, screen.y + screen.height - tipSize.height));
+        return new Point(x, y);
+    }
+
+    /** 移动定时器 tick：提示面板向目标点指数缓动（丝滑跟随），到达后停止定时器。 */
+    private void stepTipTowardTarget() {
+        if (tipLayer == null || tipTarget == null || !tipLayer.isShowing()) {
+            tipMoveTimer.stop();
+            return;
+        }
+        Point cur = tipLayer.getWindow().getLocation();
+        int dx = tipTarget.x - cur.x, dy = tipTarget.y - cur.y;
+        if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) {
+            tipLayer.setScreenLocation(tipTarget.x, tipTarget.y);
+            tipMoveTimer.stop();
+            return;
+        }
+        tipLayer.setScreenLocation(cur.x + Math.round(dx * TIP_MOVE_EASE),
+                cur.y + Math.round(dy * TIP_MOVE_EASE));
+    }
+
+    /** 离开命中区/组件：提示面板保留 {@link #TIP_HIDE_DELAY_MS} 宽限期——期内重新
+     *  移入时取消隐藏，面板平滑飞向新鼠标位置（用户需求：不马上消失）。 */
+    private void scheduleTipHide() {
+        if (tipLayer != null) tipHideTimer.restart();
     }
 
     protected void hideChartTip() {
+        if (tipMoveTimer != null) tipMoveTimer.stop();
+        if (tipHideTimer != null) tipHideTimer.stop();
+        tipTarget = null;
         if (tipLayer != null) {
             tipLayer.dispose();
             tipLayer = null;
@@ -1050,6 +1189,53 @@ public abstract class AstChart extends AstDisplayComponent {
 
     @Override
     protected void selfCheck() {
+        // ⓪（评审中-4）四动画通道时长 = 主题 token（enter/tween=slow、hover=fast、legend=base），
+        // 不得回退为 400/200 裸数字（曾与子类 getAnimSlow 覆写并存成双轨）
+        assert anim.get(A_ENTER).getBaseDurationMs() == Math.max(1, theme().getAnimSlow())
+                : "enter 时长应对齐 getAnimSlow, got " + anim.get(A_ENTER).getBaseDurationMs();
+        assert anim.get(A_TWEEN).getBaseDurationMs() == Math.max(1, theme().getAnimSlow())
+                : "tween 时长应对齐 getAnimSlow, got " + anim.get(A_TWEEN).getBaseDurationMs();
+        assert anim.get(A_HOVER).getBaseDurationMs() == Math.max(1, theme().getAnimFast())
+                : "hover 时长应对齐 getAnimFast, got " + anim.get(A_HOVER).getBaseDurationMs();
+        assert anim.get(A_LEGEND).getBaseDurationMs() == Math.max(1, theme().getAnimBase())
+                : "legend 时长应对齐 getAnimBase, got " + anim.get(A_LEGEND).getBaseDurationMs();
+
+        // ⓪b（用户需求）纵向网格线：paintXGridLines 在类目带中心画 borderLighter 1px 竖线
+        AstChart gridStub = new AstChart() {
+            @Override
+            protected Point axisInsets(FontMetrics fm) { return new Point(30, 18); }
+            @Override
+            protected void paintPlot(Graphics2D g2, Rectangle plot, float enterP, float tweenP) {
+                paintXGridLines(g2, plot, new CategoryScale(3), 0, 3);
+            }
+            @Override
+            protected HoverInfo locateHover(int px, int py) { return null; }
+            @Override
+            protected List<Integer> hitTestBrush(Rectangle selection) { return Collections.<Integer>emptyList(); }
+            @Override
+            protected List<double[]> brushPoints(List<Integer> indices) { return Collections.<double[]>emptyList(); }
+        };
+        gridStub.setSize(480, 320);
+        BufferedImage gridImg = render(gridStub);
+        Rectangle gp = gridStub.lastPlot;
+        int gcx = (int) Math.round(gp.x + new CategoryScale(3).bandCenter(0) * gp.width);
+        Color gl = theme().getBorderLighter();
+        boolean gridInk = false;
+        for (int y = gp.y + 4; y < gp.y + gp.height - 4 && !gridInk; y += 2) {
+            Color c = new Color(gridImg.getRGB(gcx, y));
+            gridInk = Math.abs(c.getRed() - gl.getRed()) <= 12
+                    && Math.abs(c.getGreen() - gl.getGreen()) <= 12
+                    && Math.abs(c.getBlue() - gl.getBlue()) <= 12;
+        }
+        assert gridInk : "类目带中心应有 borderLighter 纵向网格线";
+        boolean midBlankBetweenBands = true;
+        CategoryScale gcs = new CategoryScale(3);
+        int gbx = (int) Math.round(gp.x + (gcs.bandCenter(0) + gcs.bandExtent() / 2d) * gp.width); // 第 0/1 带边界
+        for (int y = gp.y + 4; y < gp.y + gp.height - 4 && midBlankBetweenBands; y += 2) {
+            if (gridImg.getRGB(gbx, y) != 0) midBlankBetweenBands = false; // 带间不应有竖线
+        }
+        assert midBlankBetweenBands : "类目带之间不应画纵向网格线";
+
         // ① 布局：无标题无图例时 plot = pad+axisInsets 收缩
         AstChart c = stub();
         c.setSize(480, 320);
@@ -1091,6 +1277,24 @@ public abstract class AstChart extends AstDisplayComponent {
         assert fadeA > OFF_ALPHA && fadeA < 1f : "被切换图例项 alpha 应处于中间值, got " + fadeA;
         assert c.legendAlpha(li.get(1), 0.5f) == 1f : "未切换项 alpha 不受影响";
         d.getSeries().get(0).setVisible(true); // 恢复双系列可见（④ 依赖 snap.size()==2）
+
+        // ③c（用户需求）图例竖排：逐项下行（行距 LEGEND_ROW_H）、左对齐；
+        // 超长名称按绘图区可用宽省略号截断，命中区不得越出组件宽
+        c.setLegendVertical(true);
+        render(c);
+        java.util.List<Rectangle> vRects = c.legendItemRects;
+        assert vRects.size() == 2 : "竖排图例项数=系列数";
+        assert vRects.get(1).y - vRects.get(0).y == LEGEND_ROW_H : "竖排图例应逐行下行";
+        assert vRects.get(0).x == vRects.get(1).x : "竖排图例应左对齐";
+        StringBuilder longName = new StringBuilder("超长系列名称占位");
+        for (int i = 0; i < 20; i++) longName.append("文字");
+        d.getSeries().get(0).setName(longName.toString());
+        render(c);
+        assert c.legendItemRects.get(0).width <= c.getWidth()
+                : "竖排超长图例文字应省略号截断（命中区不越界）";
+        d.getSeries().get(0).setName("A");
+        c.setLegendVertical(false);
+        render(c);
 
         // ④ tween：数据变更→快照起点→禁用动画直接落终值
         boolean prev = org.swelement.core.Animator.isAnimationsEnabled();

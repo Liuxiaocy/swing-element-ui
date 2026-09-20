@@ -25,7 +25,7 @@ import java.awt.image.BufferedImage;
 /**
  * 类目网格热力图（V3 spec §5）：行×列值矩阵，ColorScale 连续着色，空格不画不命中。
  * 色条图例（右侧垂直渐变 + min/max 标注）+ 可选行列标题 + hover 单元格 tooltip。
- * 动画："fade" 通道 400ms easeOut 入场整体 alpha；主题切换重绘。
+ * 动画："fade" 通道 theme().getAnimSlow() 慢档 easeOut 入场整体 alpha；主题切换重绘。
  */
 public class AstHeatmap extends AstDisplayComponent {
 

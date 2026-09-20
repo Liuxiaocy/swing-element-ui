@@ -113,6 +113,7 @@ public class AstBarChart extends AstChart {
         if (!horizontal) {
             paintYAxis(g2, plot, vs, ticks);
             paintXLabels(g2, plot, cs, d.getCategories());
+            paintXGridLines(g2, plot, cs, 0, cs.getCount()); // 纵向网格线（类目带中心）
             int zeroY = plotY(vs, plot, 0d);
             int visibleCount = ps.size();
             for (int c = 0; c < n; c++) {

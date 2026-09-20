@@ -50,8 +50,8 @@ import java.util.Map;
 public class AstSankey extends AstDisplayComponent {
 
     private static final String A_FADE = "fade";
-    /** 节点矩形宽（spec §5.3 固定 14）。 */
-    private static final int NODE_W = 14;
+    /** 节点矩形宽（评审轻微-10：spec §5.3 原 14px 偏小，18px 对齐 ECharts nodeWidth 20 惯例量级）。 */
+    private static final int NODE_W = 18;
     /** 同列节点间距（spec §5.3 固定 8，与 layout 调用共用）。 */
     private static final int LINK_GAP = 8;
     /** 缎带填充 alpha（spec：源色 alpha 0.35）。 */
@@ -316,7 +316,9 @@ public class AstSankey extends AstDisplayComponent {
                 int nh = Math.max(1, (int) Math.round(lastLayout.nodeHeight(n)));
                 g2.setColor(withAlpha(palette.seriesColor(i), alpha));
                 g2.fillRect(x, y, NODE_W, nh);
-                g2.setColor(theme().getFillBlank());
+                // 节点描边（评审轻微-12）：浅色下 fillBlank 提供分界；深色下 fillBlank 即
+                // 面板底 → 相邻节点分界消失，改 borderBase 保持节点轮廓可辨
+                g2.setColor(theme().isDark() ? theme().getBorderBase() : theme().getFillBlank());
                 g2.drawRect(x, y, NODE_W, nh);
                 // 标签：垂直居中（baseline = 中心 + (ascent − descent)/2），文字不参与 fade alpha
                 int col = lastLayout.columnOf(n);

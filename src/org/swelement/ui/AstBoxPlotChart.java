@@ -54,10 +54,8 @@ public class AstBoxPlotChart extends AstChart {
 
     public AstBoxPlotChart() {
         setLegendVisible(false);
-        // 动画时长对齐 getAnimSlow 先例（T4 K 线构造器现状同款——覆盖基类 initComponent
-        // 的固定 400ms 注册，register 同名覆盖停旧留进度）
-        anim.register(A_ENTER, Math.max(1, theme().getAnimSlow()),
-                org.swelement.core.Easing::easeOut);
+        // enter 通道时长 = 基类 token 注册（getAnimSlow 慢档，评审中-4 收敛后基类即慢档，
+        // 此前覆盖基类 400ms 裸数字的显式覆写已冗余）
     }
 
     public AstBoxPlotChart(BoxPlotData d) {
@@ -138,6 +136,7 @@ public class AstBoxPlotChart extends AstChart {
         CategoryScale cs = new CategoryScale(d.size());
         paintYAxis(g2, plot, vs, LinearScale.niceTicks(dm[0], dm[1], 5));
         paintXLabels(g2, plot, cs, d.getCategories());
+        paintXGridLines(g2, plot, cs, 0, cs.getCount()); // 纵向网格线（类目带中心）
         float enter = Math.max(0f, Math.min(1f, enterP));
         int boxW = (int) Math.round(cs.bandExtent() * plot.width * BOX_BAND_RATIO);
         Color color = seriesColor();
@@ -148,6 +147,11 @@ public class AstBoxPlotChart extends AstChart {
                 Math.round(BOX_FILL_ALPHA * 255f));
         for (int i = 0; i < d.size(); i++) {
             BoxPlotData.BoxItem it = d.getItem(i);
+            // 图元级 hover 高亮（评审轻微-9：漏斗/饼图提亮范式同款；仅 hover 箱重新派生，避免每帧分配）
+            boolean hovered = i == hoverCategory;
+            Color boxInk = hovered ? org.swelement.core.ElementTheme.lighten(color, 0.2f) : color;
+            Color boxFill = hovered ? new Color(boxInk.getRed(), boxInk.getGreen(), boxInk.getBlue(),
+                    Math.round(BOX_FILL_ALPHA * 255f)) : fill;
             // 逐箱错峰渐入：相位 clamp(enter×1.4 − i×stagger)（漏斗/T4 先例）
             float phase = Math.max(0f, Math.min(1f, enter * 1.4f - i * stagger));
             if (phase <= 0f) continue;
@@ -172,9 +176,9 @@ public class AstBoxPlotChart extends AstChart {
             g2.fillRect(cx - WHISKER_CAP / 2, yMina, WHISKER_CAP, 1);
             // 箱体 Q1~Q3：alpha 0.15 系列色填充 + 2px 描边（四边 fillRect，像素确定）
             int boxH = Math.max(2, yQ1a - yQ3a);
-            g2.setColor(fill);
+            g2.setColor(boxFill);
             g2.fillRect(left, yQ3a, boxW, boxH);
-            g2.setColor(color);
+            g2.setColor(boxInk);
             g2.fillRect(left, yQ3a, boxW, 2); // 上边
             g2.fillRect(left, yQ3a + boxH - 2, boxW, 2); // 下边
             g2.fillRect(left, yQ3a, 2, boxH); // 左边
@@ -198,12 +202,15 @@ public class AstBoxPlotChart extends AstChart {
         if (d == null || d.size() == 0) return null;
         Rectangle plot = lastPlotRect();
         if (plot == null || !plot.contains(px, py)) return null;
-        // 类目命中：带宽 × 0.7 区域（箱体/须线带）；带间留白不命中（0.7 < 1 天然留缝）
+        // 类目命中：带宽 × 0.7 区域（箱体/须线带）；带间留白不命中（0.7 < 1 天然留缝）。
+        // 单类目时 bandExtent=1 带满绘图区，0.7 系数会留出左右各 15% 死区（评审中-12）
+        // → 单类目按全绘图区命中
         CategoryScale cs = new CategoryScale(d.size());
         double bandW = cs.bandExtent() * plot.width;
+        double half = d.size() == 1 ? plot.width / 2d : bandW * HOVER_BAND_RATIO / 2d;
         for (int i = 0; i < d.size(); i++) {
             double center = plot.x + cs.bandCenter(i) * plot.width;
-            if (Math.abs(px - center) <= bandW * HOVER_BAND_RATIO / 2d) {
+            if (Math.abs(px - center) <= half) {
                 BoxPlotData.BoxItem it = d.getItem(i);
                 Color color = seriesColor();
                 List<TipRow> rows = new ArrayList<TipRow>();
@@ -334,6 +341,27 @@ public class AstBoxPlotChart extends AstChart {
             int gapX = (cx + cx1) / 2; // 两带间留白中点（0.7 命中区外）
             assert k.locateHover(gapX, plot.y + plot.height / 2) == null : "⑥b 带间留白不应命中";
             assert k.locateHover(0, 0) == null : "⑥b 绘图区外不应命中";
+
+            // ⑥b-2（评审轻微-9）hover 图元高亮：hover 箱为提亮色，邻箱保持原色
+            k.hoverCategory = 1;
+            BufferedImage imgHv1 = render(k);
+            Color hiBox = org.swelement.core.ElementTheme.lighten(color, 0.2f);
+            assert colorNear(imgHv1, cx1, plotY(vs, plot, 11d), hiBox)
+                    : "⑥b-2 hover 箱描边/中位线应为提亮色";
+            assert colorNear(img, cx, yMed, color) : "⑥b-2 非 hover 箱应保持原色";
+            k.hoverCategory = -1;
+
+            // ⑥b-3（评审中-12）单类目全绘图区命中：不再有 0.7 系数两侧死区
+            BoxPlotData dOne = new BoxPlotData();
+            dOne.add("单", 1, 2, 3, 4, 5);
+            AstBoxPlotChart kOne = new AstBoxPlotChart(dOne);
+            kOne.setSize(480, 320);
+            render(kOne);
+            Rectangle plotOne = kOne.lastPlotRect();
+            HoverInfo hL = kOne.locateHover(plotOne.x + 2, plotOne.y + plotOne.height / 2);
+            assert hL != null && hL.category == 0 : "单类目左缘应命中（评审中-12 死区回归）";
+            HoverInfo hR = kOne.locateHover(plotOne.x + plotOne.width - 3, plotOne.y + plotOne.height / 2);
+            assert hR != null && hR.category == 0 : "单类目右缘应命中";
 
             // ⑥c listener→tween 接线：数据变更应驱动 A_TWEEN（禁动画下 go 同步落 1）
             BoxPlotData d2 = new BoxPlotData();

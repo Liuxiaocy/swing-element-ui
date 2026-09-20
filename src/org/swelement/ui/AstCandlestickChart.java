@@ -36,8 +36,7 @@ public class AstCandlestickChart extends AstChart {
     /** 单烛最大宽（px），防爆宽。 */
     private static final int MAX_CANDLE_W = 16;
     /** 最小实体高（px）：doji/开=收 烛体不可为零高。 */
-    private static final int MIN_BODY_H = 2;
-    /** 值域 padding 比例（ AstLineChart/AstScatterChart 同款）。 */
+    private static final int MIN_BODY_H = 2;    /** 值域 padding 比例（ AstLineChart/AstScatterChart 同款）。 */
     private static final double DOMAIN_PAD = 0.08;
 
     private CandleData candles;
@@ -54,10 +53,8 @@ public class AstCandlestickChart extends AstChart {
 
     public AstCandlestickChart() {
         setLegendVisible(false);
-        // 动画时长对齐批 D 现状（AstFunnel/AstCalendarHeatmap 同款 getAnimSlow 慢档），
-        // 覆盖基类 initComponent 的固定 400ms 注册（register 同名覆盖，保留进度）
-        anim.register(A_ENTER, Math.max(1, theme().getAnimSlow()),
-                org.swelement.core.Easing::easeOut);
+        // enter 通道时长 = 基类 token 注册（getAnimSlow 慢档，评审中-4 收敛后基类即慢档，
+        // 此前这里的显式覆写已冗余）
     }
 
     public AstCandlestickChart(CandleData d) {
@@ -153,8 +150,9 @@ public class AstCandlestickChart extends AstChart {
         CategoryScale cs = new CategoryScale(d.size());
         paintYAxis(g2, plot, vs, LinearScale.niceTicks(dm[0], dm[1], 5));
         paintXLabels(g2, plot, cs, d.getCategories().subList(from, to), from);
+        paintXGridLines(g2, plot, cs, from, to); // 纵向网格线（窗口子集）
         float enter = Math.max(0f, Math.min(1f, enterP));
-        int candleW = (int) Math.min(MAX_CANDLE_W, cs.bandExtent() * plot.width * CANDLE_BAND_RATIO);
+        int cw = candleW(cs, plot);
         // 错峰偏移按类目数归一（评审 T4 修复）：少量烛保持 0.05 步进原观感；大量烛偏移
         // 压缩为 0.4/n，保证 enter=1 时末项 phase = 1.4 − (n−1)×0.4/n ≥ 1.0——
         // 固定 0.05 步进下 i≥28 恒 0，第 29 根起永久不绘制（K 线类目无界，静默丢数据）
@@ -167,6 +165,8 @@ public class AstCandlestickChart extends AstChart {
             float phase = Math.max(0f, Math.min(1f, enter * 1.4f - i * stagger));
             if (phase <= 0f) continue;
             Color color = candleColor(c);
+            // 图元级 hover 高亮（评审轻微-9：漏斗/饼图提亮范式同款，基类 hoverCategory 驱动）
+            if (i == hoverCategory) color = org.swelement.core.ElementTheme.lighten(color, 0.2f);
             int cx = (int) Math.round(plot.x + cs.bandCenter(i) * plot.width);
             int yHigh = plotY(vs, plot, c.getHigh());
             int yLow = plotY(vs, plot, c.getLow());
@@ -179,8 +179,17 @@ public class AstCandlestickChart extends AstChart {
             int yTop = plotY(vs, plot, Math.max(c.getOpen(), c.getClose()));
             int yBot = plotY(vs, plot, Math.min(c.getOpen(), c.getClose()));
             int h = Math.max(MIN_BODY_H, Math.round((yBot - yTop) * phase)); // 最小实体高 2px（doji 可见性）
-            g2.fillRect(cx - candleW / 2, yTop, candleW, h);
+            g2.fillRect(cx - cw / 2, yTop, cw, h);
         }
+    }
+
+    /**
+     * 烛宽：类目带宽 × {@link #CANDLE_BAND_RATIO}，上限 {@link #MAX_CANDLE_W}，
+     * 下限 1px（评审中-1：类目多时整数截断可为 0 → {@code fillRect(w=0)} 实体整体消失
+     * 只剩影线；MIN_BODY_H 保证实体「至少 2px 高」，宽度需对等的可见性下限）。
+     */
+    int candleW(CategoryScale cs, Rectangle plot) {
+        return Math.max(1, (int) Math.min(MAX_CANDLE_W, cs.bandExtent() * plot.width * CANDLE_BAND_RATIO));
     }
 
     @Override
@@ -273,7 +282,7 @@ public class AstCandlestickChart extends AstChart {
             int yBody3 = plotY(vs, plot, doji.getOpen());
             assert colorNear(img, cx3, yHigh3, theme().getDanger()) : "④ doji 影线应可见";
             // 探针取实体最右列（cx3+烛宽/2−1）：避开中央影线，只有实体绘制才能命中
-            int candleW = (int) Math.min(MAX_CANDLE_W, cs.bandExtent() * plot.width * CANDLE_BAND_RATIO);
+            int candleW = candleW(cs, plot);
             assert colorNear(img, cx3 + candleW / 2 - 1, yBody3, theme().getDanger())
                     : "④ doji 实体（最小 2px）应可见";
 
@@ -313,6 +322,14 @@ public class AstCandlestickChart extends AstChart {
             assert hit.tipRows.get(0).color.equals(theme().getSuccess()) : "⑥ 行色应为烛色（跌=success）";
             assert k.locateHover(0, 0) == null : "⑥ 绘图区外不应命中";
 
+            // ⑥g（评审轻微-9）hover 图元高亮：hoverCategory=1 → 该烛为提亮色，邻烛保持原色
+            k.hoverCategory = 1;
+            BufferedImage imgHv = render(k);
+            Color hiCandle = org.swelement.core.ElementTheme.lighten(theme().getSuccess(), 0.2f);
+            assert colorNear(imgHv, cx1, yBody1, hiCandle) : "⑥g hover 烛应为提亮色";
+            assert colorNear(imgHv, cx0, yBody0, theme().getDanger()) : "⑥g 非 hover 烛应保持原色";
+            k.hoverCategory = -1;
+
             // ⑥b listener→tween 接线：数据变更应驱动 A_TWEEN（禁动画下 go 同步落 1）
             CandleData d2 = new CandleData(java.util.Arrays.asList("甲", "乙"));
             AstCandlestickChart k2 = new AstCandlestickChart(d2);
@@ -344,6 +361,15 @@ public class AstCandlestickChart extends AstChart {
             assert colorNear(img60, cxLast, yBodyLast,
                     last.isBull() ? theme().getDanger() : theme().getSuccess())
                     : "⑥d 长序列末烛应可见（错峰相位按类目数归一）";
+
+            // ⑥f（评审中-1）烛宽下限 1px：类目极多（带宽×0.6 < 1）时旧实现整数截断为 0 →
+            //    fillRect(w=0) 实体整体消失只剩影线；修复后烛宽恒 ≥ 1
+            CandleData d400 = sampleMany(400);
+            AstCandlestickChart k400 = new AstCandlestickChart(d400);
+            k400.setSize(480, 320);
+            render(k400);
+            assert k400.candleW(new CategoryScale(400), k400.lastPlotRect()) >= 1
+                    : "⑥f 烛宽应有 1px 下限（类目多时不得截断为 0）";
 
             // ⑥e（V4 T9 修复）缩放窗口：paint/locate/类目标签三处一致的窗口过滤（T8 纪律）。
             // 12 烛开 zoom [0.25,0.75] → 窗口 [3,9) 恰 6 烛：逐烛实体探针计数，窗口外列

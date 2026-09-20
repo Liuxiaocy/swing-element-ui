@@ -127,8 +127,6 @@ class AstTableCore extends JComponent {
     }
     /** 选中行淡 accent 底的 primary alpha（mac 全行 accent 淡底；四主题实测 ≥8.9:1）。 */
     private static final int SELECT_ALPHA = 51;      // 0.20
-    /** hover 行 primary alpha（旧 hover 18/255）。 */
-    private static final int HOVER_ALPHA = 18;
     /** 状态行淡染比例（旧 0.85，基色从硬编码 WHITE 改为主题 fillBlank）。 */
     private static final float STATUS_FADE = 0.85f;
 
@@ -882,11 +880,19 @@ class AstTableCore extends JComponent {
             new Color(p.getRed(), p.getGreen(), p.getBlue(), SELECT_ALPHA), fillBlank());
     }
 
-    /** hover 叠加末态（对当前行底合成）。 */
+    /**
+     * hover 叠加末态（对当前行底合成）。评审中-7：改 fillBase 系灰底（EP 表格 hover 灰惯例），
+     * 替代旧 primary 7% 蓝 tint——密集表格长时间阅读蓝底刺眼。目标灰 = fillBase 沿明暗方向
+     * 偏移 4%（浅色主题压暗、深色主题 lighten 向白即提亮），保证与斑马纹 fillBase（同素
+     * 常开）和 plain fillBlank 都拉开可辨一档；对行底保留 10% 合成让状态淡染 hover 时仍有
+     * 状态色可辨。注：不可用 borderLighter——mac 系主题它是带 alpha 的边框 token（曾致
+     * 行文字对比度 2.75:1 断言失败）。
+     */
     Color hoverOverlay(Color base) {
-        Color p = th().getPrimary();
-        return ElementTheme.composite(
-            new Color(p.getRed(), p.getGreen(), p.getBlue(), HOVER_ALPHA), base);
+        Color fb = th().getFillBase();
+        boolean darkBg = ElementTheme.luminance(fb) > ElementTheme.luminance(th().getFillBlank());
+        Color target = darkBg ? ElementTheme.lighten(fb, 0.04f) : ElementTheme.darken(fb, 0.96f);
+        return ElementTheme.lerp(base, target, 0.9f);
     }
 
     /** 状态行淡染底（向 fillBlank 淡 85%，替代旧硬编码 WHITE，深色主题同样成立）。 */
@@ -902,8 +908,9 @@ class AstTableCore extends JComponent {
         return ElementTheme.lerp(c, fillBlank(), STATUS_FADE);
     }
 
-    /** 行分隔线 token（borderBase 对 fillBlank 半透明合成）。 */
-    Color rowSeparator() { return ElementTheme.composite(th().getBorderBase(), fillBlank()); }
+    /** 行分隔线 token（borderLighter 对 fillBlank 半透明合成；评审中-7：EP 表格惯例
+     *  borderLighter 系 #EBEEF5，原 borderBase 整表线条偏重；表头分隔线仍 borderBase 保持分区分量）。 */
+    Color rowSeparator() { return ElementTheme.composite(th().getBorderLighter(), fillBlank()); }
 
     /** 表头底 token。 */
     Color headerBg() { return fillBase(); }

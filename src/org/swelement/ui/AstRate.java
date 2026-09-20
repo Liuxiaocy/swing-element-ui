@@ -332,10 +332,13 @@ public class AstRate extends AstInteractiveComponent {
      */
     private float valueAt(Point p) {
         int idx = (p.x - 2) / (starSize + gap);
-        if (idx < 0 || idx >= max) return 0f;
+        // 评审轻微-4：越界/缝隙死区返回 -1（「无值」语义，与 hoverValue 缺省一致）——
+        // 旧返回 0f 是合法分值，mouseMoved 把缝隙死区写进 hoverValue → 预览每次划过
+        // 缝隙就从当前分闪回 0 分（五颗全空）再跳下一颗
+        if (idx < 0 || idx >= max) return -1f;
         int within = (p.x - 2) - idx * (starSize + gap);
-        // 评审批 D S-14：星间缝隙（within >= starSize）不计入相邻星命中 → 返回 0（死区）
-        if (within >= starSize) return 0f;
+        // 评审批 D S-14：星间缝隙（within >= starSize）不计入相邻星命中 → 死区
+        if (within >= starSize) return -1f;
         if (allowHalf && within < starSize / 2) return idx + 0.5f;
         return idx + 1f;
     }
@@ -390,8 +393,11 @@ public class AstRate extends AstInteractiveComponent {
         AstRate r2 = new AstRate(5, true, 0);
         assert r2.valueAt(new Point(2 + 0 * (24 + 6) + 5, 10)) == 0.5f : "first star left half → 0.5";
         assert r2.valueAt(new Point(2 + 0 * (24 + 6) + 18, 10)) == 1f : "first star right half → 1";
-        // 评审批 D S-14：缝隙（within ≥ starSize）为死区，不计入相邻星命中
-        assert r2.valueAt(new Point(2 + 0 * (24 + 6) + 25, 10)) == 0f : "gap 内点击应为死区 0";
+        // 评审批 D S-14：缝隙（within ≥ starSize）为死区，不计入相邻星命中；
+        // 评审轻微-4：死区语义改为 -1（无值），不再返回合法分值 0
+        assert r2.valueAt(new Point(2 + 0 * (24 + 6) + 25, 10)) == -1f : "gap 内应为死区 -1";
+        assert r2.valueAt(new Point(2 + 5 * (24 + 6) + 5, 10)) == -1f
+                : "末星右侧界外应为死区 -1（评审轻微-4）";
         assert r2.valueAt(new Point(2 + 2 * (24 + 6) + 5, 10)) == 2.5f : "third star left → 2.5";
         assert r2.valueAt(new Point(2 + 4 * (24 + 6) + 18, 10)) == 5f : "last star right → 5";
 

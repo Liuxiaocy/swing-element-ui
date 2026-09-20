@@ -35,6 +35,10 @@ public class AstRadarChart extends AstChart {
 
     public AstRadarChart() { }
 
+    /** 首选尺寸放大（用户需求）：480×320 → 520×400，维度标签带与网格都有更充裕空间。 */
+    @Override
+    public Dimension getPreferredSize() { return new Dimension(520, 400); }
+
     public AstRadarChart(ChartData d) { setChartData(d); }
 
     /** 全局锁定各维最大值（>0 且有限）。 */
@@ -82,8 +86,9 @@ public class AstRadarChart extends AstChart {
         double[] maxima = dimMaxima(ps, n);
         float enter = Math.max(0f, Math.min(1f, enterP));
 
-        // 同心多边形网格（GRID_RINGS 环）
-        g2.setColor(theme().getBorderLighter());
+        // 同心多边形网格（GRID_RINGS 环）。borderBase 一档深灰（用户反馈：网格线需要
+        // 更明显——原与轴线同为 borderLighter，环线/轴线/数据描边混在一起难以分辨层级）
+        g2.setColor(theme().getBorderBase());
         g2.setStroke(new BasicStroke(1f));
         for (int ring = 1; ring <= GRID_RINGS; ring++) {
             Path2D poly = new Path2D.Float();
@@ -105,6 +110,16 @@ public class AstRadarChart extends AstChart {
             g2.setColor(axisTextColor(theme()));
             g2.drawString(label, (float) (lp[0] - capFm.stringWidth(label) / 2.0),
                     (float) (lp[1] + capFm.getAscent() / 2.0));
+        }
+        // 查看点位辅助线（用户需求）：hover 维度的轴线加亮为 borderBase 1.5px——
+        // 与加亮的网格同档、亮于其余轴线，明确指示当前查看的是哪个维度的数据
+        //（tooltip 数值行 + 系列色点标记 + 加亮轴线三重指示）。画在系列多边形之前，
+        // 15% alpha 填充下仍清晰可见
+        if (hoverCategory >= 0 && hoverCategory < n) {
+            double[] tipH = PolarCoord.toCartesian(cx, cy, r, polar.axisAngle(hoverCategory));
+            g2.setColor(theme().getBorderBase());
+            g2.setStroke(new BasicStroke(1.5f));
+            g2.drawLine(cx, cy, (int) Math.round(tipH[0]), (int) Math.round(tipH[1]));
         }
         // 环档数值沿第一轴（12 点钟）标注在环线下方内侧（V4 T1：让出维度标签带，
         // 最外环数字不再与维度 0 标签同带重叠；原 lp.y − 2 使数字带与标签带同带）
@@ -290,7 +305,31 @@ public class AstRadarChart extends AstChart {
             radar.hoverCategory = 0;
             img = render(radar);
             assert colorNear(img, cx, vy, colorOf(radar, 0), 40) : "hover 维度顶点应有标记";
-            radar.hoverCategory = -1;
+            // ③b（用户需求）查看点位辅助线：hover 维度轴线应加亮为 borderBase。
+            // 专用图：setMax(1000)+值 400 → 顶点 0.4R，探针 0.8R 处于顶点标记（±4px）与
+            // 填充多边形之外；取底部轴（维度 2，180°）——12 点钟轴两侧是环档数字带，
+            // 探针会被数字墨水污染（实测教训）
+            ChartData dG = new ChartData(java.util.Arrays.asList("甲", "乙", "丙", "丁"));
+            dG.addSeries(new Series("S", 400d, 400d, 400d, 400d));
+            AstRadarChart rg = new AstRadarChart(dG);
+            rg.setMax(1000);
+            rg.setSize(480, 400);
+            Rectangle gp = rg.lastPlotRect();
+            render(rg);
+            gp = rg.lastPlotRect();
+            int gcx = gp.x + gp.width / 2, gcy = gp.y + gp.height / 2;
+            int gr = rg.radarRadiusForTest(gp, capFm);
+            int spokeProbeY = gcy + (int) Math.round(gr * 0.8); // 底部轴 0.8R 处
+            rg.hoverCategory = 2;
+            BufferedImage gHov = render(rg);
+            assert colorNear(gHov, gcx, spokeProbeY, theme().getBorderBase(), 12)
+                    : "hover 维度轴线应加亮为 borderBase（点位辅助线）";
+            rg.hoverCategory = -1;
+            BufferedImage gIdle = render(rg);
+            // 1px 整数线在 AA 下跨相邻两列各 ~50% alpha（T4 影线先例同款），idle 探针
+            // 用 alpha≥100 变体判定；hover 态 1.5px 加亮线叠加后 alpha≥200 走 colorNear
+            assert colorNearA(gIdle, gcx, spokeProbeY, theme().getBorderLighter(), 12, 100)
+                    : "非 hover 态轴线应为 borderLighter（AA 半 alpha 计入）";
 
             // ④ 图例隐藏系列 B 后其描边消失
             int before = countColor(render(radar), colorOf(radar, 1));
@@ -441,9 +480,14 @@ public class AstRadarChart extends AstChart {
     }
 
     private boolean colorNear(BufferedImage img, int x, int y, Color c, int tol) {
+        return colorNearA(img, x, y, c, tol, 200);
+    }
+
+    /** colorNear 的 alpha 门槛变体：1px 细线在 AA 下半 alpha 渲染时用 minAlpha=100。 */
+    private boolean colorNearA(BufferedImage img, int x, int y, Color c, int tol, int minAlpha) {
         if (x < 0 || y < 0 || x >= img.getWidth() || y >= img.getHeight()) return false;
         int px = img.getRGB(x, y);
-        if (((px >>> 24) & 0xFF) < 200) return false;
+        if (((px >>> 24) & 0xFF) < minAlpha) return false;
         int rr = (px >> 16) & 0xFF, gg = (px >> 8) & 0xFF, bb = px & 0xFF;
         return Math.abs(rr - c.getRed()) <= tol && Math.abs(gg - c.getGreen()) <= tol
                 && Math.abs(bb - c.getBlue()) <= tol;

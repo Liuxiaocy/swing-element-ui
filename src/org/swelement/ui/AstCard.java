@@ -402,13 +402,12 @@ public class AstCard extends AstDisplayComponent {
         int h = getHeight() - in.top - in.bottom;
         w = Math.max(0, w); h = Math.max(0, h);
         float hover = anim.getProgress("hover");
-        // WCAG 1.4.11 豁免：hover 描边/光晕环为瞬时悬停反馈，与指针位置冗余（指针在卡上即悬停），
-        // 且卡片本体非键盘可操作控件（无焦点指示需求）；故不按非文字 3.0 派生。
+        // WCAG 1.4.11 豁免：卡片本体非键盘可操作控件（无焦点指示需求），悬停反馈由
+        // 投影加深承载（评审中-8：EP 卡片 hover 惯例仅阴影加深；primary 描边变色 +
+        // 半透明光晕环属视觉噪点，已移除）；故不按非文字 3.0 派生。
         // 卡片底 = 主题 fillBlank（light #FFFFFF 零变化；dark 下不再白底浅字）
         Color bg = theme().getFillBlank();
-        Color borderColor = bordered
-                ? lerp(theme().getBorderBase(), theme().getPrimary(), hover)
-                : new Color(0, 0, 0, 0);
+        Color borderColor = bordered ? theme().getBorderBase() : new Color(0, 0, 0, 0);
         assertContrast(theme().getTextPrimary(), bg, "AstCard.body");
         // S-6 圆角语义：卡片档保持 arc=radiusBase*2（light/dark arc 8 → 半径 4px，mac arc 12 → 半径 6px）。
         // 评审报告建议卡片改 EP 4——按 arc=直径口径本卡视觉半径已是 4px（报告把 arc 数值记作半径），
@@ -442,13 +441,6 @@ public class AstCard extends AstDisplayComponent {
             g2.setColor(borderColor);
             g2.setStroke(new BasicStroke(1f));
             g2.draw(rect);
-        }
-        // Hover outer glow ring: PRIMARY translucent stroke 1.5px（贴合本体外轮廓）
-        if (hover > 0.01f && bw > 2 && bh > 2) {
-            int a = Math.round(36 * hover);
-            g2.setColor(new Color(theme().getPrimary().getRed(), theme().getPrimary().getGreen(), theme().getPrimary().getBlue(), a));
-            g2.setStroke(new BasicStroke(1.5f));
-            g2.draw(new RoundRectangle2D.Float(bx + 1f, by + 1f, bw - 2.5f, bh - 2.5f, r, r));
         }
         // 无头卡片：不绘制标题栏（分隔线 + 标题文字）
         if (isHeadless()) { g2.dispose(); return; }

@@ -133,9 +133,9 @@ public class AstTimePickerDemo {
         try { new AstTimePicker().getTimeRange(); } catch (IllegalStateException e) { threw = true; }
         assert threw : "非区间模式 getTimeRange 必须抛 IllegalStateException";
 
-        // 3) 尺寸：触发框 180x36
-        assert tp.getPreferredSize().width == 180 && tp.getPreferredSize().height == 36
-            : "preferred 180x36, got " + tp.getPreferredSize();
+        // 3) 尺寸：触发框 180x32（评审中-5：36→32 对齐 40/32/28 档位）
+        assert tp.getPreferredSize().width == 180 && tp.getPreferredSize().height == 32
+            : "preferred 180x32, got " + tp.getPreferredSize();
 
         // 4) 弹层列数（含秒列 3 / 关闭秒列 2）+ 监听回调
         runGuiCheck(true, 3, true);
@@ -146,8 +146,9 @@ public class AstTimePickerDemo {
         // 5) 离屏绘制不抛错
         AstTimePicker pv = new AstTimePicker();
         pv.setTime(8, 8, 8);
-        pv.setSize(180, 36);
-        BufferedImage img = new BufferedImage(180, 36, BufferedImage.TYPE_INT_ARGB);
+        int pvH = pv.getPreferredSize().height;
+        pv.setSize(180, pvH);
+        BufferedImage img = new BufferedImage(180, pvH, BufferedImage.TYPE_INT_ARGB);
         Graphics2D gg = img.createGraphics();
         try { pv.paint(gg); } finally { gg.dispose(); }
 

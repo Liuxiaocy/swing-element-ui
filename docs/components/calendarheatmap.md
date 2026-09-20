@@ -3,7 +3,11 @@
 GitHub 贡献图风格的日历热力图：列 = ISO 周（左→右递增）、行 = 星期一~日（上→下），
 月份标签在顶部、星期标签在左侧；未来日期（相对数据最大日期）不画。数据模型
 `CalendarHeatmapData` 为日期 → 值（TreeMap 有序），与 AstHeatmap 共享同一 `ColorScale`
-抽象（示例采用 `LinearColorScale.blueGreenRed()` 三段线性预设）。入场 400ms 整体淡入。
+抽象（示例采用 `LinearColorScale.blueGreenRed()` 三段线性预设）。入场 getAnimSlow() 慢档整体淡入。
+
+**组件定位（评审轻微-8）：本组件为「静态概览」视图** —— 不提供单元格 hover 描边、
+tooltip 与 Less/More 图例（与 AstHeatmap 能力不齐是有意取舍）；需要逐格交互查值请用
+AstHeatmap。
 
 ```java
 import java.time.LocalDate;

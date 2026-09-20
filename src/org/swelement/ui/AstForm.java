@@ -48,6 +48,10 @@ public class AstForm extends AstContainerComponent {
     public static final int SIZE_LARGE = 0, SIZE_DEFAULT = 1, SIZE_SMALL = 2;
     /** 当前尺寸档位。 */
     private int sizeTier = SIZE_DEFAULT;
+    /** POS_LEFT 标签单元格高度随档位（评审中-6）：40/32/28，与字段控件档位同高——
+     *  原固定 28 使标签在 large 档 40px 字段旁顶对齐基准不一致。
+     *  注：与 AstInput/AstSelect 的 TIER_HEIGHT 数值同源，轻微-14（ControlMetrics 收敛）落地后合并。 */
+    private static final int[] TIER_CELL_H = {40, 32, 28};
 
     // --- Validation rules ---
     /**
@@ -237,7 +241,10 @@ public class AstForm extends AstContainerComponent {
     public void setSize(int tier) {
         if (tier < SIZE_LARGE || tier > SIZE_SMALL) throw new IllegalArgumentException("size tier: " + tier);
         this.sizeTier = tier;
-        for (FormField f : fields) applySizeTier(f.input, tier);
+        for (FormField f : fields) {
+            applySizeTier(f.input, tier);
+            f.updateLabelCellHeight(); // 标签单元格高随档位（评审中-6）
+        }
         revalidate();
         repaint();
     }
@@ -377,6 +384,14 @@ public class AstForm extends AstContainerComponent {
         /** 必填标记星号（可为 null）。 */
         final JLabel star;
 
+        /** POS_LEFT 下标签单元格高 = 当前档位控件高（评审中-6），文字由 FlowLayout 垂直居中。 */
+        void updateLabelCellHeight() {
+            if (AstForm.this.labelPosition == POS_LEFT) {
+                labelCell.setPreferredSize(new Dimension(
+                        AstForm.this.labelWidth, TIER_CELL_H[AstForm.this.sizeTier]));
+            }
+        }
+
         /**
          * 构造表单字段行。
          *
@@ -398,7 +413,9 @@ public class AstForm extends AstContainerComponent {
             // POS_TOP 模式下 NORTH 标签与 CENTER 输入框共用 vgap(xs)，不足组内档的差值
             // 由标签单元格底部空边框 (inline-xs) 补足，保持「组内 = inline」的层级不变。
             setLayout(new BorderLayout(theme().getSpaceInline(), theme().getSpaceXs()));
-            setFont(UIManager.getFont("Label.font"));
+            // 容器字体走主题 token（评审中-6/轻微-13）：子项均有显式主题字体，
+            // 此处原 LAF UIManager 字体为残留兜底，统一后杜绝绕开主题的路径
+            setFont(theme().getFontBase());
 
             anim.register("error", theme().getAnimBase(), Easing::easeOut);
             anim.register("shake", theme().getAnimSlow(), Easing::easeInOut);
@@ -429,7 +446,7 @@ public class AstForm extends AstContainerComponent {
             }
             if (star != null) labelCell.add(star);
             labelCell.add(lbl);
-            if (pos == POS_LEFT) labelCell.setPreferredSize(new Dimension(AstForm.this.labelWidth, 28));
+            updateLabelCellHeight();
 
             // Control: CENTER
             add(input, BorderLayout.CENTER);
@@ -624,6 +641,10 @@ public class AstForm extends AstContainerComponent {
             form.setSize(SIZE_LARGE);
             assert form.getSizeTier() == SIZE_LARGE : "form tier";
             assert tierInput.getPreferredSize().height == 40 : "large input h=" + tierInput.getPreferredSize().height;
+            // 评审中-6 回归：POS_LEFT 标签单元格高随档位（large=40），不再固定 28
+            FormField tierRow = (FormField) form.getComponent(0);
+            assert tierRow.labelCell.getPreferredSize().height == 40
+                    : "large 档标签单元格高应=40, got " + tierRow.labelCell.getPreferredSize().height;
             AstInput laterInput = new AstInput(""); // set 后新增字段自动套用当前档位
             form.addField("后加", laterInput);
             assert laterInput.getPreferredSize().height == 40 : "later field inherits tier, h=" + laterInput.getPreferredSize().height;
@@ -636,6 +657,8 @@ public class AstForm extends AstContainerComponent {
                       + " vs " + tierInput.getPreferredSize();
             form.setSize(SIZE_SMALL);
             assert tierInput.getPreferredSize().height == 28 : "small input h=" + tierInput.getPreferredSize().height; // S-5 档位统一：小档 30→28
+            assert tierRow.labelCell.getPreferredSize().height == 28
+                    : "small 档标签单元格高应=28, got " + tierRow.labelCell.getPreferredSize().height;
             boolean tierThrew = false;
             try { form.setSize(9); } catch (IllegalArgumentException e) { tierThrew = true; }
             assert tierThrew : "invalid tier must throw";

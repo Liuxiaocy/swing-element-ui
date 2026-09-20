@@ -28,6 +28,11 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
 
     private CalendarHeatmapData data;
     private ColorScale scale;
+    /** 动态格子边长（paint 按容器尺寸与周数计算，4..26px；绘制/cellAt/自检共用——
+     *  用户需求「放大」：固定 12px 格子在大容器中过小，改为随容器缩放铺满）。 */
+    private int cellSize = CELL;
+    /** 动态格子步距（边长 + 间隙）。 */
+    private int cellPitch = CELL + GAP;
     /** hover 命中格（列/行），null = 无（评审批 D：补 hover 描边，对照 AstHeatmap）。 */
     private Point hoverCell;
     /** Less/More 图例开关（评审批 D：补齐 AstHeatmap 同款图例）。 */
@@ -61,11 +66,11 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
     /** 组件坐标 → 命中格（列/行），网格外或未 paint 前返回 null。 */
     private Point cellAt(int x, int y) {
         if (gridOrigin == null) return null;
-        int col = (x - gridOrigin.x) / (CELL + GAP);
-        int row = (y - gridOrigin.y) / (CELL + GAP);
+        int col = (x - gridOrigin.x) / cellPitch;
+        int row = (y - gridOrigin.y) / cellPitch;
         if (col < 0 || row < 0 || row > 6) return null;
-        if (x - gridOrigin.x > col * (CELL + GAP) + CELL) return null;
-        if (y - gridOrigin.y > row * (CELL + GAP) + CELL) return null;
+        if (x - gridOrigin.x > col * cellPitch + cellSize) return null;
+        if (y - gridOrigin.y > row * cellPitch + cellSize) return null;
         return new Point(col, row);
     }
 
@@ -115,6 +120,17 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
             int gy = theme().getSpaceSm() + topBand;
             g2.setFont(theme().getFontCaption());
             FontMetrics fm = g2.getFontMetrics();
+            // 动态格子边长（用户需求「放大」）：按容器可用宽/周数与高/7 行缩放，
+            // 上限 26px（过大的格子会失去贡献图密度感），下限 4px；间隙固定 GAP
+            long weeks = java.time.temporal.ChronoUnit.WEEKS.between(first, lastAligned) + 1;
+            int legendH = legendEnabled ? 16 + 6 : 0;
+            int availW = w - gx - theme().getSpaceElement();
+            int availH = h - gy - legendH - theme().getSpaceSm();
+            int pitch = (int) Math.max(CELL + GAP, Math.min(
+                    Math.min(availW / (double) Math.max(1, weeks),
+                            availH / 7d), 26 + GAP));
+            cellPitch = pitch;
+            cellSize = Math.max(4, pitch - GAP);
             // 格子
             for (LocalDate d = first; !d.isAfter(lastAligned); d = d.plusDays(1)) {
                 if (d.isAfter(last)) continue; // 未来日期不画
@@ -122,12 +138,12 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
                 if (v == null) continue;
                 long col = java.time.temporal.ChronoUnit.WEEKS.between(first, d);
                 int row = d.getDayOfWeek().getValue() - 1; // MONDAY=1 → 0
-                int x = gx + (int) col * (CELL + GAP);
-                int y = gy + row * (CELL + GAP);
+                int x = gx + (int) col * cellPitch;
+                int y = gy + row * cellPitch;
                 double norm = data.getMax() > data.getMin()
                         ? (v - data.getMin()) / (data.getMax() - data.getMin()) : 0.5d;
                 g2.setColor(withAlpha(scale.colorFor(norm), alpha));
-                g2.fillRoundRect(x, y, CELL, CELL, CELL_ARC * 2, CELL_ARC * 2);
+                g2.fillRoundRect(x, y, cellSize, cellSize, CELL_ARC * 2, CELL_ARC * 2);
             }
             gridOrigin = new Point(gx, gy);
             // 月份标签：当月 1 号所在列顶部
@@ -136,7 +152,7 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
             while (!monthCursor.isAfter(last)) {
                 if (!monthCursor.isBefore(first)) {
                     long col = java.time.temporal.ChronoUnit.WEEKS.between(first, monthCursor);
-                    int x = gx + (int) col * (CELL + GAP);
+                    int x = gx + (int) col * cellPitch;
                     g2.drawString(monthCursor.getMonthValue() + "月", x, gy - 4);
                 }
                 monthCursor = monthCursor.plusMonths(1).withDayOfMonth(1);
@@ -146,19 +162,19 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
             for (int row = 0; row < 7; row++) {
                 if (names[row].isEmpty()) continue;
                 g2.drawString(names[row], theme().getSpaceElement(),
-                        gy + row * (CELL + GAP) + fm.getAscent());
+                        gy + row * cellPitch + fm.getAscent());
             }
             // hover 单元格描边（评审批 D）：文本 ink ≥4.5:1，覆盖非文本 3:1 下限
             if (hoverCell != null) {
-                int hx = gx + hoverCell.x * (CELL + GAP);
-                int hy = gy + hoverCell.y * (CELL + GAP);
+                int hx = gx + hoverCell.x * cellPitch;
+                int hy = gy + hoverCell.y * cellPitch;
                 g2.setColor(labelTextColor());
                 g2.setStroke(new BasicStroke(1f));
-                g2.drawRect(hx - 1, hy - 1, CELL + 2, CELL + 2);
+                g2.drawRect(hx - 1, hy - 1, cellSize + 2, cellSize + 2);
             }
             // Less/More 图例（评审批 D，对照 AstHeatmap 色条图例）：底部 5 档渐变小格
             if (legendEnabled) {
-                int ly = gy + 7 * (CELL + GAP) + 6;
+                int ly = gy + 7 * cellPitch + 6;
                 int sw = 10;
                 int lx = gx;
                 g2.setFont(theme().getFontCaption());
@@ -180,6 +196,12 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
     }
 
     private Point gridOrigin; // paint 后有效（自检断言用）
+
+    /** paint 后动态格子边长（自检/调试）。 */
+    int cellSizeForTest() { return cellSize; }
+
+    /** paint 后动态格子步距（自检/调试）。 */
+    int cellPitchForTest() { return cellPitch; }
 
     /** paint 后网格原点（自检/调试）。 */
     Point gridOriginForTest() { return gridOrigin; }
@@ -218,11 +240,11 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
 
             // ② 未来日期不画：第 5 列（col 4）周一 2026-02-02 应有像素（部分周确实绘制），
             //    同列周六 2026-02-07 / 周日 2026-02-08 超出最大日期 → 该行应全空
-            Point fifthCol = new Point(origin.x + 4 * (CELL + GAP) + 1, origin.y);
+            Point fifthCol = new Point(origin.x + 4 * cal.cellPitch + 1, origin.y);
             assert hasInk(img, fifthCol.x, fifthCol.y + 1) : "第 5 列周一应有像素（部分周绘制）";
-            assert allTransparentIn(img, new Point(fifthCol.x, origin.y + 5 * (CELL + GAP) + 1), CELL - 2)
+            assert allTransparentIn(img, new Point(fifthCol.x, origin.y + 5 * cal.cellPitch + 1), cal.cellSize - 2)
                     : "未来日期（第 5 列周六）不应绘制";
-            assert allTransparentIn(img, new Point(fifthCol.x, origin.y + 6 * (CELL + GAP) + 1), CELL - 2)
+            assert allTransparentIn(img, new Point(fifthCol.x, origin.y + 6 * cal.cellPitch + 1), cal.cellSize - 2)
                     : "未来日期（第 5 列周日）不应绘制";
 
             // ③ 月份/星期标签像素（labelTextColor）
@@ -231,7 +253,7 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
 
             // ④ 评审批 D：Less/More 图例（网格下方应有图例墨迹）
             {
-                int legendY = origin.y + 7 * (CELL + GAP) + 6;
+                int legendY = origin.y + 7 * cal.cellPitch + 6;
                 int legendInk = 0;
                 for (int y = legendY; y < legendY + 10 && y < img.getHeight(); y++)
                     for (int x = origin.x; x < img.getWidth(); x++)
@@ -246,8 +268,8 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
                         origin.x + 5, origin.y + 5, 0, false);
                 cal.dispatchEvent(mv);
                 BufferedImage himg = render(cal);
-                int ringL = origin.x - 1, ringR = origin.x + CELL + 1;
-                int ringT = origin.y - 1, ringB = origin.y + CELL + 1;
+                int ringL = origin.x - 1, ringR = origin.x + cal.cellSize + 1;
+                int ringT = origin.y - 1, ringB = origin.y + cal.cellSize + 1;
                 int maxAlpha = 0;
                 for (int x = ringL; x <= ringR; x++) {
                     maxAlpha = Math.max(maxAlpha, alphaAt(himg, x, ringT));
@@ -261,6 +283,10 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
                 cal.dispatchEvent(new java.awt.event.MouseEvent(cal,
                         java.awt.event.MouseEvent.MOUSE_EXITED, System.currentTimeMillis(), 0, -1, -1, 0, false));
             }
+            // ⑤ 动态格子缩放（用户需求「放大」）：大容器中格子应比基准 12px 大
+            //（400×180 / 5 周 → 限高路径 pitch≈19，格子 17px > 12px）
+            assert cal.cellSize > CELL : "大容器格子应放大, got " + cal.cellSize;
+
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }
