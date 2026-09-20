@@ -151,6 +151,11 @@ java -ea -cp out org.swelement.ui.AstPagination
   仍为空格语义）、TreemapNode、Squarify、SankeyData、SankeyLayout。完整清单见
   [progress.md](progress.md) V5 段。
 
+## 数据可视化 V6 变更注记
+
+- 色标扩展：新增 `LogColorScale`（对数感知重映射，右偏数据）与 `QuantileColorScale`（分位断点分段线性），
+  经 `AstHeatmap.setColorScale` 热切换使用（Demo 热力图页有「对数色标」开关）。
+
 ## 文档-代码一致性
 
 `run-checks.bat` 内含 `DocSnippetCheck`：抽取文档中的 ```java 代码块并对照 `out/` 真正编译，

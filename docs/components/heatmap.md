@@ -38,4 +38,32 @@ AstHeatmap heatmap = new AstHeatmap(data, LinearColorScale.blueGreenRed());
 | `setColorScale(ColorScale)` | 更换色标（null 抛 IllegalArgumentException） |
 | `setShowHeaders(boolean)` / `isShowHeaders()` | 行列标题显隐（默认 true） |
 
+## 色标扩展（V6）
+
+色标由调用方传入，除线性预设外可换任意 `ColorScale` 实现：数据分布右偏（少数大值主导
+线性色标分辨率）用对数感知色标；需要按分位分段观察分布用分位色标。
+
+```java
+import java.awt.Color;
+import org.swelement.chart.ColorScale;
+import org.swelement.chart.LogColorScale;
+import org.swelement.chart.QuantileColorScale;
+
+HeatmapData data = new HeatmapData(
+        Arrays.asList("周一", "周二"),
+        Arrays.asList("上午", "下午", "晚间"),
+        new double[][]{{3, 8, 5}, {7, Double.NaN, 2}});
+
+// 对数感知色标：右偏数据用对数感知色标（正值域语义；端点色对与 blueGreenRed 同款）
+ColorScale logScale = new LogColorScale(new Color(0x409EFF), new Color(0xF56C6C));
+AstHeatmap logHeatmap = new AstHeatmap(data, logScale);
+
+// 分位色标：断点分段线性（colors 数 = 断点数 + 1，colors[0]@t=0、colors[i+1]@断点 i）
+ColorScale qScale = new QuantileColorScale(
+        new double[]{0.25d, 0.5d, 0.75d},
+        new Color[]{new Color(0x409EFF), new Color(0x67C23A),
+                    new Color(0xE6A23C), new Color(0xF56C6C)});
+AstHeatmap qHeatmap = new AstHeatmap(data, qScale);
+```
+
 自检：`java -ea -cp out org.swelement.ui.AstHeatmap`（数据模型另见 `java -ea -cp out org.swelement.chart.HeatmapData`）

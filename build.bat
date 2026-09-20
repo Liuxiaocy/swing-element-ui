@@ -417,6 +417,14 @@ echo --- AstChartDemo self-check（图表组件自检）---
 "%JRUN%" -ea -cp out org.swelement.demo.AstChartDemo --selfcheck
 if %ERRORLEVEL% NEQ 0 ( echo AstChartDemo self-check FAILED & exit /b 1 )
 
+echo --- LogColorScale self-check（V6）---
+"%JRUN%" -ea -cp out org.swelement.chart.LogColorScale
+if %ERRORLEVEL% NEQ 0 ( echo LogColorScale self-check FAILED & exit /b 1 )
+
+echo --- QuantileColorScale self-check（V6）---
+"%JRUN%" -ea -cp out org.swelement.chart.QuantileColorScale
+if %ERRORLEVEL% NEQ 0 ( echo QuantileColorScale self-check FAILED & exit /b 1 )
+
 echo --- Docs consistency (snippets / links / commands) ---
 "%JAVAC%" -encoding UTF-8 -cp out -d out tools\DocSnippetCheck.java
 if %ERRORLEVEL% NEQ 0 ( echo DocSnippetCheck compile FAILED & exit /b 1 )

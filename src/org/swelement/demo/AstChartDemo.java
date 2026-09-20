@@ -8,6 +8,7 @@ import org.swelement.chart.ChartData;
 import org.swelement.chart.ColorMode;
 import org.swelement.chart.HeatmapData;
 import org.swelement.chart.LinearColorScale;
+import org.swelement.chart.LogColorScale;
 import org.swelement.chart.SankeyData;
 import org.swelement.chart.Series;
 import org.swelement.chart.TreemapNode;
@@ -243,7 +244,17 @@ public class AstChartDemo {
         return page(pageSize(box), null);
     }
 
-    private static JComponent heatmapPage() { return page(titledCell("访问热力", pageSize(buildHeatmap())), null); }
+    private static JComponent heatmapPage() {
+        AstHeatmap heatmap = buildHeatmap();
+        // 「对数色标」开关（V6）：AstSwitch 热切换 ColorScale——开 = LogColorScale
+        // （色端点保持 blueGreenRed 同款色对，右偏数据低值区获更多色阶分辨率），关 = 线性预设。
+        // 选中/取消都触发 ItemEvent：统一读 isSelected() 应用（bar 页堆叠开关先例），开/关双向生效
+        final AstSwitch logScale = new AstSwitch();
+        logScale.addItemListener(e -> heatmap.setColorScale(logScale.isSelected()
+                ? new LogColorScale(new Color(0x409EFF), new Color(0xF56C6C))
+                : LinearColorScale.blueGreenRed()));
+        return page(titledCell("访问热力", pageSize(heatmap)), row(new JLabel("对数色标"), logScale));
+    }
 
     private static JComponent calendarPage() { return page(titledCell("近 8 周活跃", pageSize(buildCalendar())), null); }
 

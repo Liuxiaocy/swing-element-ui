@@ -322,3 +322,12 @@
   - `SankeyLayout.layout`：width/height/nodeWidth/gap 非有限拒绝。
   依赖「NaN 静默通过」的调用方需改为显式过滤；全库既有调用点已核查无波及（T1 报告 §三）。
 - 备注：V6 留——对数分位色标、雷达负值、3D、色板覆写 API（spec §10 路线）；对比度全状态 WCAG AA 断言内建于各组件 selfCheck
+
+## 数据可视化组件 V6（2026-09-19 设计，spec: 2026-09-19-data-visualization-v6-design.md）✅ 完成（2026-09-20）
+
+- [x] 色标扩展（T1）：`LogColorScale`（对数感知重映射 `t' = log(1+(base−1)·t)/log(base)`，base ≥ 2、端点精确、单调不减、base→1 线性退化；感知重映射非值域取对数，适用右偏数据、正值域语义）+ `QuantileColorScale`（断点分段线性，`colors.length == breakpoints.length + 1`、断点严格递增、t > 末断点取末色、NaN 走 colors[0]、防御性 clone）；纯数学件 headless 自检（TDD：RED 桩 AssertionError → GREEN）
+- [x] Sankey 列内容垂直居中（T2）：`SankeyLayout.assignColumnY` 顶对齐 → 列内容垂直居中（`y 起点 = max(0, (height−contentH)/2)`，内容超高回退顶对齐）；重心松弛每轮重排后保持居中，段 sy/ty 自动跟随；selfCheck 基准逐值平移核对
+- [x] `AstChart.setPalette`（T3）：组件级色板覆写——`setPalette(Color...)`/`clearPalette()`/`isPaletteOverridden()`，`palette()` 单点拦截全家族（`ChartPalette.overlay` 静态工厂合成：覆写槽优先、null 槽回落主题默认表、循环取模）；`palette` 字段仅缓存主题默认表，覆写不缓存、主题切换后仍生效；与数据级 `setOverrideColor` 共存时数据级优先
+- [x] 清账两件（T4）：`TreemapNode` name 校验对齐 SankeyData 口径（null/trim 空串 → IAE "name cannot be null or blank"，leaf/group 双工厂 + selfCheck 用例）；`AstRadarChart` 负值语义 javadoc 定案（负值按 0 绘制与 tooltip 显示 0，与饼图/漏斗 clamp-0 同族，自 V1 即此行为）+ radarchart.md「负值语义」小节
+- [x] Demo/文档/全量接入（T5）：AstChartDemo 热力图页「对数色标」AstSwitch（`setColorScale` 热切换 LogColorScale/blueGreenRed，isSelected() 双向先例，--selfcheck 32 checks 不变）；heatmap.md「色标扩展」节（Log/Quantile 示例逐字可编译，DocSnippetCheck 真实编译）+ README V6 注记 + build.bat/run-checks.bat 接入（136→138 步）+ 本台账
+- 备注：V7 留——3D 独立立项 / 主题化色板 UI / 图表导出；对比度全状态 WCAG AA 断言内建于各组件 selfCheck
