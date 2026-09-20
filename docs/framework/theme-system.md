@@ -345,6 +345,17 @@ protected void onThemeUpdated(Theme oldTheme, Theme newTheme) {
 }
 ```
 
+## 图表色板覆写（三级优先级）
+
+图表系列色有三级覆写通道，优先级从高到低：
+
+1. **数据级**：`Series.setOverrideColor(Color)`——单系列覆盖（饼图为单类目）。
+2. **组件级**：`AstChart.setPalette(Color...)`——单组件色板整体替换（null 槽回落默认表）。
+3. **全局级**：主题 `getColor("chartSeriesN")`（N=1..8）——主题显式定义图表色时覆盖内置默认表
+   （未定义回落内置：前 5 = Element 语义色，后 3 = 青/紫/粉）。
+
+在主题实现的 `getColor` 中返回 chartSeriesN 键即可全局生效（四主题各自独立定义，深色主题可自定义提亮变体）。
+
 ## 最佳实践
 
 1. **始终从主题获取颜色**，不要硬编码颜色值

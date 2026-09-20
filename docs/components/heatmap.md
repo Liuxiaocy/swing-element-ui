@@ -45,9 +45,12 @@ AstHeatmap heatmap = new AstHeatmap(data, LinearColorScale.blueGreenRed());
 
 ```java
 import java.awt.Color;
+import java.util.Arrays;
 import org.swelement.chart.ColorScale;
+import org.swelement.chart.HeatmapData;
 import org.swelement.chart.LogColorScale;
 import org.swelement.chart.QuantileColorScale;
+import org.swelement.ui.AstHeatmap;
 
 HeatmapData data = new HeatmapData(
         Arrays.asList("周一", "周二"),

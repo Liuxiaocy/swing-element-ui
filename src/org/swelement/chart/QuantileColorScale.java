@@ -48,6 +48,10 @@ public final class QuantileColorScale implements ColorScale {
         this.colors = colors.clone();
     }
 
+    /**
+     * <p>断点域建议 (0, 1]：b₀ ≤ 0 时 t=0 落入首段退化分支直接返回 colors[1]，
+     * colors[0] 仅在 b₀ > 0 时于 t=0 精确呈现。</p>
+     */
     @Override
     public Color colorFor(double normalized) {
         if (Double.isNaN(normalized)) return colors[0];

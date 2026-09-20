@@ -425,6 +425,10 @@ echo --- QuantileColorScale self-check（V6）---
 "%JRUN%" -ea -cp out org.swelement.chart.QuantileColorScale
 if %ERRORLEVEL% NEQ 0 ( echo QuantileColorScale self-check FAILED & exit /b 1 )
 
+echo --- ChartExportUtil self-check（V7）---
+"%JRUN%" -ea -cp out org.swelement.framework.util.ChartExportUtil
+if %ERRORLEVEL% NEQ 0 ( echo ChartExportUtil self-check FAILED & exit /b 1 )
+
 echo --- Docs consistency (snippets / links / commands) ---
 "%JAVAC%" -encoding UTF-8 -cp out -d out tools\DocSnippetCheck.java
 if %ERRORLEVEL% NEQ 0 ( echo DocSnippetCheck compile FAILED & exit /b 1 )

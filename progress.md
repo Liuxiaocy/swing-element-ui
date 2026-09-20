@@ -331,3 +331,10 @@
 - [x] 清账两件（T4）：`TreemapNode` name 校验对齐 SankeyData 口径（null/trim 空串 → IAE "name cannot be null or blank"，leaf/group 双工厂 + selfCheck 用例）；`AstRadarChart` 负值语义 javadoc 定案（负值按 0 绘制与 tooltip 显示 0，与饼图/漏斗 clamp-0 同族，自 V1 即此行为）+ radarchart.md「负值语义」小节
 - [x] Demo/文档/全量接入（T5）：AstChartDemo 热力图页「对数色标」AstSwitch（`setColorScale` 热切换 LogColorScale/blueGreenRed，isSelected() 双向先例，--selfcheck 32 checks 不变）；heatmap.md「色标扩展」节（Log/Quantile 示例逐字可编译，DocSnippetCheck 真实编译）+ README V6 注记 + build.bat/run-checks.bat 接入（136→138 步）+ 本台账
 - 备注：V7 留——3D 独立立项 / 主题化色板 UI / 图表导出；对比度全状态 WCAG AA 断言内建于各组件 selfCheck
+
+## 数据可视化组件 V7（2026-09-19 设计，spec: 2026-09-19-data-visualization-v7-design.md）✅ 完成（2026-09-20）
+
+- [x] 图表导出（T1）：`ChartExportUtil.writePNG(JComponent, File, int scale, Color background)`（framework.util 包，与 PaintingHelper 同族——导出本质是 `c.paint(g)` 组件渲染，全组件零改动受益；scale ≥ 1 建议 1-4、null 背景回落主题 fillBlank 不透明、EDT 线程约定、高 scale 内存峰值 javadoc 明示；headless 自检：尺寸 = 组件 × scale、背景角点、内容探针、IAE 组）
+- [x] Demo 导出菜单（T2）：AstChartDemo「数据可视化」页「导出当前页 PNG」菜单项——JFileChooser 选目标文件，`ChartExportUtil.writePNG(cards, out, 2, null)` 整页导出（scale=2），EDT ActionListener 线程约定满足；演示层不进 selfCheck（headless 先例）
+- [x] 文档级收口（T3）：V6 spec 头部补 ChartPalette final class 实现修订记录 + 状态「已实现」；`QuantileColorScale.colorFor` javadoc 断点域建议 (0, 1]（b₀ ≤ 0 时 t=0 走退化分支返回 colors[1]）；heatmap.md 色标扩展示例补 3 行 import 自包含；theme-system.md 新增「图表色板覆写（三级优先级）」节（数据级 setOverrideColor > 组件级 setPalette > 全局级主题 chartSeriesN）文档化既有通道，无代码变更；README V7 导出注记 + build.bat/run-checks.bat 接入 ChartExportUtil（138→139 步）+ 本台账
+- 备注：V8 留——3D 独立立项 / 日历色标联动 / SVG 导出；对比度全状态 WCAG AA 断言内建于各组件 selfCheck
