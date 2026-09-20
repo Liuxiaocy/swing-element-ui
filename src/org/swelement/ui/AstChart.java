@@ -61,6 +61,8 @@ public abstract class AstChart extends AstDisplayComponent {
     private String title;
     private boolean legendVisible = true;
     private ChartPalette palette;
+    /** 组件级色板覆写（V6 spec §5），null=无覆写；独立于主题，主题切换后仍生效。 */
+    private Color[] paletteOverride;
 
     /** 下次 tween 的起点快照（上次绘制时的原始目标值）。 */
     private double[][] lastTargets;
@@ -505,9 +507,29 @@ public abstract class AstChart extends AstDisplayComponent {
 
     // ==================== 色板与颜色 ====================
 
+    /**
+     * 组件级色板覆写（V6 spec §5）：null/空参清除；元素 null 表示该槽回落主题默认表。
+     * 优先级：数据级（{@code Series.setOverrideColor}）> 本方法 > 主题默认表。
+     * 槽位语义 = 系列绝对序；超槽位循环取模同默认表；主题切换后覆写仍生效。
+     */
+    public void setPalette(Color... colors) {
+        paletteOverride = (colors == null || colors.length == 0) ? null
+                : java.util.Arrays.copyOf(colors, colors.length);
+        repaint();
+    }
+
+    /** 清除组件级色板覆写，恢复主题默认表。 */
+    public void clearPalette() { setPalette(); }
+
+    /** 是否存在组件级色板覆写。 */
+    public boolean isPaletteOverridden() { return paletteOverride != null; }
+
     protected ChartPalette palette() {
         if (palette == null) palette = ChartPalette.resolve(theme());
-        return palette;
+        // 覆写存在时每次合成新色板（不缓存包装对象——paint 每帧每系列一次调用，V6 规模无碍）；
+        // palette 字段仍只缓存主题默认表，onThemeUpdated 重解析后覆写照常应用
+        if (paletteOverride == null) return palette;
+        return ChartPalette.overlay(palette, paletteOverride);
     }
 
     /** 系列生效色：显式覆盖色 > 色板按系列序号。 */

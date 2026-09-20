@@ -2,6 +2,7 @@ package org.swelement.ui;
 
 import org.swelement.chart.CategoryScale;
 import org.swelement.chart.ChartData;
+import org.swelement.chart.ChartPalette;
 import org.swelement.chart.LinearScale;
 import org.swelement.chart.Series;
 
@@ -507,6 +508,70 @@ public class AstBarChart extends AstChart {
             assert !bar.isZoomEnabled() : "抛 IAE 后 zoom 应保持关闭";
             bar.setZoomEnabled(false); // 关闭不抛
             assert !bar.isZoomEnabled() : "setZoomEnabled(false) 应恒允许";
+
+            // ⑩（可视化 V6 T3）组件级色板覆写：setPalette 单点拦截 palette()（全家族唯一色板入口）
+            AstBarChart pc = new AstBarChart(sample());
+            pc.setSize(480, 320);
+            Color custom = new Color(0x123456);
+            Color orange = new Color(0xFF8C00);
+            Color cyan = new Color(0x00AACC);
+            Color def0 = pc.palette().seriesColor(0); // 默认表槽 0/1（覆写前采样）
+            Color def1 = pc.palette().seriesColor(1);
+            pc.setPalette(custom, null, null, null, null, null, null, null);
+            assert pc.isPaletteOverridden() : "setPalette 后覆写应生效";
+            BufferedImage im9 = render(pc);
+            Rectangle pl9 = pc.lastPlotRect();
+            int cx9 = (int) (pl9.x + new CategoryScale(3).bandCenter(0) * pl9.width)
+                    - barWidthOf(pc) / 2;
+            int cx9b = (int) (pl9.x + new CategoryScale(3).bandCenter(0) * pl9.width)
+                    + barWidthOf(pc) / 2;
+            int cy9 = pl9.y + pl9.height - 10;
+            assert colorNear(im9, cx9, cy9, custom, 20) : "覆写后首柱应为自定义色";
+            // null 槽回落：第二系列柱 = 默认表槽 1 色
+            assert colorNear(im9, cx9b, cy9, def1, 20) : "null 槽应回落默认表槽 1 色";
+            // 数据级仍最优先：Series.setOverrideColor 与组件级 setPalette 并存时 overrideColor 胜
+            pc.getChartData().getSeries().get(0).setOverrideColor(orange);
+            pc.setPalette(cyan); // 单元素 → 全槽位循环取模均为 cyan
+            im9 = render(pc);
+            pl9 = pc.lastPlotRect();
+            assert colorNear(im9, cx9, pl9.y + pl9.height - 10, orange, 20)
+                    : "数据级覆盖色应压过组件级色板";
+            assert colorNear(im9, cx9b, pl9.y + pl9.height - 10, cyan, 20)
+                    : "组件级覆写应作用于无覆盖色系列";
+            // 清除恢复：clearPalette 后组件级失效（数据级仍在），数据级也清后回默认表
+            pc.clearPalette();
+            assert !pc.isPaletteOverridden() : "clearPalette 后覆写应清除";
+            im9 = render(pc);
+            pl9 = pc.lastPlotRect();
+            assert colorNear(im9, cx9, pl9.y + pl9.height - 10, orange, 20)
+                    : "清除组件级后数据级覆盖色应仍生效";
+            pc.getChartData().getSeries().get(0).setOverrideColor(null);
+            im9 = render(pc);
+            pl9 = pc.lastPlotRect();
+            assert colorNear(im9, cx9, pl9.y + pl9.height - 10, def0, 20)
+                    && colorNear(im9, cx9b, pl9.y + pl9.height - 10, def1, 20)
+                    : "全部清除后应回默认表";
+            // 主题切换后组件级覆写仍生效（覆写槽独立于主题；null 槽随新主题回落）
+            pc.setPalette(custom, null, null, null, null, null, null, null);
+            String saved9 = org.swelement.core.theme.ThemeManager.getCurrent().getName();
+            try {
+                org.swelement.core.theme.ThemeManager.setCurrent("element-dark");
+                Color dark1 = ChartPalette.resolve(
+                        org.swelement.core.theme.ThemeManager.getCurrent()).seriesColor(1);
+                im9 = render(pc);
+                pl9 = pc.lastPlotRect();
+                assert colorNear(im9, cx9, pl9.y + pl9.height - 10, custom, 20)
+                        : "主题切换后组件级覆写应仍生效";
+                assert colorNear(im9, cx9b, pl9.y + pl9.height - 10, dark1, 30)
+                        : "null 槽应随主题回落新默认表";
+            } finally {
+                org.swelement.core.theme.ThemeManager.setCurrent(saved9);
+            }
+            im9 = render(pc);
+            pl9 = pc.lastPlotRect();
+            assert colorNear(im9, cx9, pl9.y + pl9.height - 10, custom, 20)
+                    : "恢复主题后覆写应仍生效";
+            pc.clearPalette();
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }

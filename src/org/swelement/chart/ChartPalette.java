@@ -46,6 +46,22 @@ public final class ChartPalette {
 
     public int colorCount() { return colors.length; }
 
+    /**
+     * 组件级色板覆写合成（可视化 V6 spec §5）：overrides 槽位优先，null 元素回落
+     * {@code base} 对应槽；超槽位按 overrides 长度循环取模（同默认表语义）。
+     * 返回全新实例，不改 {@code base}；{@code base} 或 overrides 为 null/空时原样返回。
+     */
+    public static ChartPalette overlay(ChartPalette base, Color[] overrides) {
+        if (base == null) throw new IllegalArgumentException("base cannot be null");
+        if (overrides == null || overrides.length == 0) return base;
+        Color[] cs = new Color[SIZE];
+        for (int i = 0; i < SIZE; i++) {
+            Color o = overrides[Math.floorMod(i, overrides.length)];
+            cs[i] = o != null ? o : base.colors[Math.floorMod(i, base.colors.length)];
+        }
+        return new ChartPalette(cs);
+    }
+
     // ==================== 自检 ====================
 
     static void selfCheck() {
@@ -123,6 +139,17 @@ public final class ChartPalette {
         };
         ChartPalette pc = resolve(custom);
         assert pc.seriesColor(0).equals(Color.MAGENTA) : "chartSeries1 显式覆写应最优先";
+
+        // ⑦（可视化 V6 T3）overlay 合成：覆写槽优先、null 槽回落、循环取模、不改 base
+        ChartPalette po = overlay(p, new Color[]{Color.BLUE, null});
+        assert po.seriesColor(0).equals(Color.BLUE) : "覆写槽 0 应为自定义色";
+        assert po.seriesColor(1).equals(p.seriesColor(1)) : "null 槽应回落 base 对应槽";
+        assert po.seriesColor(2).equals(Color.BLUE) : "超槽位按 overrides 长度循环取模";
+        assert po.colorCount() == SIZE : "overlay 槽数不变";
+        ChartPalette pAllNull = overlay(p, new Color[]{null, null, null, null, null, null, null, null});
+        assert pAllNull.seriesColor(0).equals(p.seriesColor(0))
+                && pAllNull.seriesColor(7).equals(p.seriesColor(7)) : "全 null 覆写应等价 base";
+        assert overlay(p, null) == p && overlay(p, new Color[0]) == p : "空覆写应原样返回";
 
         System.out.println("ChartPalette self-check OK");
     }
