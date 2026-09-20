@@ -14,6 +14,7 @@ import org.swelement.chart.Series;
 import org.swelement.chart.TreemapNode;
 import org.swelement.chart.XYChartData;
 import org.swelement.chart.XYSeries;
+import org.swelement.framework.util.ChartExportUtil;
 import org.swelement.ui.AstBarChart;
 import org.swelement.ui.AstBoxPlotChart;
 import org.swelement.ui.AstButton;
@@ -38,6 +39,8 @@ import org.swelement.ui.AstWaterfallChart;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.image.BufferedImage;
+import java.io.File;
+import java.io.IOException;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -51,6 +54,8 @@ import java.util.function.Supplier;
  * （无开关图页居中留白）。页注册表 {@code LinkedHashMap<String, PageSpec>}
  * （label 显示名 + menuGroup 分类菜单 + builder）为菜单分组/菜单项/显示名与自检的
  * 唯一共源——buildMenuBar 遍历注册表按 menuGroup 分组生成，次序即注册表插入序；
+ * 菜单栏最右另有独立「导出」菜单（导出当前页为 PNG，V7 T2——Demo 层演示，
+ * 文件对话框无法 headless，不进 selfCheck）；
  * selfCheck 遍历注册表逐页离屏渲染，明 / 暗主题两轮（替代原硬编码 check 列表，
  * 覆盖为原列表的超集）。
  * 页清单：bar / line / pie / radar / gauge / scatter（brush 框选开关 + 命中数回显）/
@@ -86,6 +91,9 @@ public class AstChartDemo {
 
     /** 自检离屏渲染一页所用尺寸。 */
     private static final Dimension CHECK_PAGE_SIZE = new Dimension(900, 620);
+
+    /** 当前显示页 key（导出默认文件名用）：初始值 = 注册表首页，菜单项切页时同步更新。 */
+    private static String currentPage;
 
     // ==================== 分类菜单名常量（V5 T2） ====================
 
@@ -133,6 +141,9 @@ public class AstChartDemo {
         for (Map.Entry<String, PageSpec> e : PAGES.entrySet())
             cards.add(e.getValue().supplier.get(), e.getKey());
 
+        // 当前页初始 = 注册表首页（不硬编码 key，注册表扩页/调序即自动跟随）
+        currentPage = PAGES.keySet().iterator().next();
+
         f.setJMenuBar(buildMenuBar(cards));
         f.setContentPane(cards);
         f.setSize(960, 720);
@@ -154,10 +165,40 @@ public class AstChartDemo {
             }
             final String key = e.getKey();
             JMenuItem item = new JMenuItem(e.getValue().label);
-            item.addActionListener(a -> ((CardLayout) cards.getLayout()).show(cards, key));
+            item.addActionListener(a -> {
+                ((CardLayout) cards.getLayout()).show(cards, key);
+                currentPage = key;   // 记录当前页：导出默认文件名取此 key
+            });
             m.add(item);
         }
+        // 菜单栏最右独立「导出」菜单（V7 T2）：导出当前页为 PNG——Demo 层演示，不进 selfCheck
+        JMenu export = new JMenu("导出");
+        JMenuItem exportItem = new JMenuItem("导出当前页为 PNG…");
+        exportItem.addActionListener(a -> exportCurrentPage(cards));
+        export.add(exportItem);
+        mb.add(export);
         return mb;
+    }
+
+    /**
+     * 导出当前显示页为 PNG（V7 T2）：导出对象 = cards 面板（整页含开关行，ChartExportUtil
+     * 接受任一 JComponent），scale = 2 高分辨率导出，背景 null = 当前主题 fillBlank。
+     * JFileChooser 默认文件名 = 当前页 key + ".png"；用户取消静默返回；
+     * IOException → JOptionPane 错误提示；成功 → JOptionPane 提示导出路径。
+     * ActionListener 回调在 EDT 上执行，满足 ChartExportUtil 的 EDT 线程约定。
+     */
+    private static void exportCurrentPage(JComponent cards) {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setSelectedFile(new File(currentPage + ".png"));
+        if (chooser.showSaveDialog(cards) != JFileChooser.APPROVE_OPTION) return;   // 用户取消：静默
+        try {
+            File out = ChartExportUtil.writePNG(cards, chooser.getSelectedFile(), 2, null);
+            JOptionPane.showMessageDialog(cards, "已导出：" + out.getAbsolutePath(),
+                    "导出成功", JOptionPane.INFORMATION_MESSAGE);
+        } catch (IOException ex) {
+            JOptionPane.showMessageDialog(cards, "导出失败：" + ex.getMessage(),
+                    "导出错误", JOptionPane.ERROR_MESSAGE);
+        }
     }
 
     // ==================== 页 builder（注册表值；菜单展示与自检渲染同源） ====================
