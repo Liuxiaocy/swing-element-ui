@@ -17,7 +17,8 @@ import java.util.List;
  * 同心多边形网格 + 轴线 + 维度标签 + 系列多边形（alpha 0.15 填充 + 2px 描边）；
  * 入场半径生长（enter）、数据过渡（tween）、图例显隐、hover 维度 tooltip 全走基类通道。
  * 每维值域默认取可见系列该维最大值向上 nice，setMax 可全局锁定。
- * 负值按 0 绘制与提示（与饼图 clamp-0 同策略）。
+ * <p><b>负值语义（V6 定案）</b>：负值维度按 0 绘制（钳圆心）且 tooltip 显示 0——与饼图/漏斗
+ * 的 clamp-0 策略同族；负值不参与值域计算。该语义自 V1 起即为本组件行为，V6 正式定案。
  */
 public class AstRadarChart extends AstChart {
 

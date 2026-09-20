@@ -9,9 +9,10 @@ import java.util.List;
  * 树图（Treemap）数据节点：不可变值对象，叶子携带正值，分组携带子节点（可视化 V5 spec §4.1）。
  * <p>校验口径（V5 T1 统一）：
  * <ul>
- *   <li>{@link #leaf(String, double)}：name 非空（IAE）；value &gt; 0 且有限——NaN/±∞ 统一拒绝，
+ *   <li>{@link #leaf(String, double)}：name 非 null 且 trim 后非空（IAE "name cannot be null or
+ *       blank"，V6 T4 对齐 SankeyData 口径）；value &gt; 0 且有限——NaN/±∞ 统一拒绝，
  *       消息含 {@code "must be finite"}（IAE）。</li>
- *   <li>{@link #group(String, List)}：name 非空（IAE）；children 非 null 非空且元素非 null（IAE）；
+ *   <li>{@link #group(String, List)}：name 非 null 且 trim 后非空（IAE）；children 非 null 非空且元素非 null（IAE）；
  *       本节点值 = 子节点值之和（递归求和），和溢出为非有限值时拒绝（消息含 {@code "must be finite"}）。</li>
  * </ul>
  * 不可变：children 以防御性拷贝 + 不可修改视图持有；叶子 {@link #getChildren()} 返回空列表。
@@ -31,7 +32,9 @@ public final class TreemapNode {
 
     /** 叶子节点：value 必须 &gt; 0 且有限（NaN/±∞ → IAE "must be finite"，V5 T1 口径）。 */
     public static TreemapNode leaf(String name, double value) {
-        if (name == null) throw new IllegalArgumentException("name cannot be null");
+        if (name == null || name.trim().isEmpty()) {
+            throw new IllegalArgumentException("name cannot be null or blank");
+        }
         // V5 T1：先拒非有限值（NaN 会让 value <= 0 比较恒 false 静默漏过）
         if (Double.isNaN(value) || Double.isInfinite(value)) {
             throw new IllegalArgumentException("value must be finite: " + value);
@@ -42,7 +45,9 @@ public final class TreemapNode {
 
     /** 分组节点：children 非 null 非空且元素非 null（IAE）；本节点值 = 子值和（和非有限 → IAE）。 */
     public static TreemapNode group(String name, List<TreemapNode> children) {
-        if (name == null) throw new IllegalArgumentException("name cannot be null");
+        if (name == null || name.trim().isEmpty()) {
+            throw new IllegalArgumentException("name cannot be null or blank");
+        }
         if (children == null || children.isEmpty()) {
             throw new IllegalArgumentException("children cannot be null or empty");
         }
@@ -97,6 +102,16 @@ public final class TreemapNode {
         threw = false;
         try { leaf(null, 1); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "leaf null name 应抛 IAE";
+        // V6 T4：name 空串/纯空白同拒（对齐 SankeyData 口径）
+        String[] blankNames = {"", "   "};
+        for (String blank : blankNames) {
+            threw = false;
+            try { leaf(blank, 1); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "leaf 空白 name 应抛 IAE: \"" + blank + "\"";
+            threw = false;
+            try { group(blank, kids); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "group 空白 name 应抛 IAE: \"" + blank + "\"";
+        }
         double[] nonPositive = {0d, -1d};
         for (double bad : nonPositive) {
             threw = false;

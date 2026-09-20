@@ -28,3 +28,7 @@ radar.setMax(500); // 可选：全局锁定值域上界
 | `setTitle(String)` / `setLegendVisible(boolean)` | 同 AstChart 基类 |
 
 自检：`java -ea -cp out org.swelement.ui.AstRadarChart`
+
+## 负值语义（V6 定案）
+
+负值维度按 0 绘制（钳圆心）且 tooltip 显示 0——与饼图/漏斗的 clamp-0 策略同族；负值不参与值域计算。该语义自 V1 起即为本组件行为，V6 正式定案。
