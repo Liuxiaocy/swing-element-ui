@@ -83,11 +83,13 @@ public final class ChartExportUtil {
         panel.setOpaque(false);
         panel.setSize(40, 30);
         File tmp = File.createTempFile("chartexport", ".png");
-        ChartExportUtil.writePNG(panel, tmp, 2, Color.WHITE);
+        // 显式背景探针须为非 fillBlank 色——否则实现退化为恒用 fillBlank 时断言无判别力
+        Color explicitBg = new Color(0xFFEEDD);
+        ChartExportUtil.writePNG(panel, tmp, 2, explicitBg);
         BufferedImage back = ImageIO.read(tmp);
         assert back.getWidth() == 80 && back.getHeight() == 60 : "尺寸 = 组件 × scale, got "
                 + back.getWidth() + "x" + back.getHeight();
-        assert back.getRGB(1, 1) == Color.WHITE.getRGB() : "背景色应生效（角点）";
+        assert back.getRGB(1, 1) == explicitBg.getRGB() : "背景色应生效（角点）";
         assert back.getRGB(20, 15) == new Color(0x409EFF).getRGB() : "内容像素应存在";
         tmp.delete();
         // null 背景 → fillBlank（非透明：alpha 255）
