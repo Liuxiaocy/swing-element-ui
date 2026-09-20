@@ -102,15 +102,15 @@ public final class TreemapNode {
         threw = false;
         try { leaf(null, 1); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "leaf null name 应抛 IAE";
-        // V6 T4：name 空串/纯空白同拒（对齐 SankeyData 口径）
+        // V6 T4：name 空串/纯空白同拒（对齐 SankeyData 口径）；V8：消息内容断言对齐 NaN 用例
         String[] blankNames = {"", "   "};
         for (String blank : blankNames) {
             threw = false;
-            try { leaf(blank, 1); } catch (IllegalArgumentException e) { threw = true; }
-            assert threw : "leaf 空白 name 应抛 IAE: \"" + blank + "\"";
+            try { leaf(blank, 1); } catch (IllegalArgumentException e) { threw = e.getMessage().contains("null or blank"); }
+            assert threw : "leaf 空白 name 应抛含 null or blank 的 IAE: \"" + blank + "\"";
             threw = false;
-            try { group(blank, kids); } catch (IllegalArgumentException e) { threw = true; }
-            assert threw : "group 空白 name 应抛 IAE: \"" + blank + "\"";
+            try { group(blank, kids); } catch (IllegalArgumentException e) { threw = e.getMessage().contains("null or blank"); }
+            assert threw : "group 空白 name 应抛含 null or blank 的 IAE: \"" + blank + "\"";
         }
         double[] nonPositive = {0d, -1d};
         for (double bad : nonPositive) {

@@ -524,10 +524,14 @@ public abstract class AstChart extends AstDisplayComponent {
     /** 是否存在组件级色板覆写。 */
     public boolean isPaletteOverridden() { return paletteOverride != null; }
 
+    /**
+     * 全家族色板唯一入口：返回当前生效色板——无覆写时为主题默认表，覆写存在时为主题默认表
+     * 叠加组件级覆写的合成结果。覆写存在时<b>每次调用返回新包装实例</b>，调用方不得缓存其身份
+     * （paint 每帧每系列一次调用，V6 规模无碍）；{@code palette} 字段只缓存主题默认表，
+     * onThemeUpdated 重解析后覆写照常应用。
+     */
     protected ChartPalette palette() {
         if (palette == null) palette = ChartPalette.resolve(theme());
-        // 覆写存在时每次合成新色板（不缓存包装对象——paint 每帧每系列一次调用，V6 规模无碍）；
-        // palette 字段仍只缓存主题默认表，onThemeUpdated 重解析后覆写照常应用
         if (paletteOverride == null) return palette;
         return ChartPalette.overlay(palette, paletteOverride);
     }

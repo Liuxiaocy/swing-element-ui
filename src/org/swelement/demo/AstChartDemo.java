@@ -196,7 +196,7 @@ public class AstChartDemo {
             JOptionPane.showMessageDialog(cards, "已导出：" + out.getAbsolutePath(),
                     "导出成功", JOptionPane.INFORMATION_MESSAGE);
         } catch (IOException ex) {
-            JOptionPane.showMessageDialog(cards, "导出失败：" + ex.getMessage(),
+            JOptionPane.showMessageDialog(cards, "导出失败：" + String.valueOf(ex.getMessage()),
                     "导出错误", JOptionPane.ERROR_MESSAGE);
         }
     }

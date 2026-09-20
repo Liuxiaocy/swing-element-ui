@@ -49,8 +49,9 @@ public final class QuantileColorScale implements ColorScale {
     }
 
     /**
-     * <p>断点域建议 (0, 1]：b₀ ≤ 0 时 t=0 落入首段退化分支直接返回 colors[1]，
-     * colors[0] 仅在 b₀ > 0 时于 t=0 精确呈现。</p>
+     * <p>断点域建议 (0, 1]：b₀ = 0 时 t=0 落入首段退化分支（span=0）直接返回 colors[1]；
+     * b₀ &lt; 0 时 colors[0] 对 t ≥ 0 不可达——t=0 返回 lerp(colors[1], colors[2], |b₀|/(b₁−b₀))，
+     * 若其后无正断点则越过末断点返回 colors[last]；仅 b₀ &gt; 0 时 colors[0] 才于 t=0 精确呈现。</p>
      */
     @Override
     public Color colorFor(double normalized) {
@@ -63,18 +64,11 @@ public final class QuantileColorScale implements ColorScale {
             if (t <= b) {
                 double span = b - prevB;
                 if (span <= 0d) return colors[i + 1]; // 退化段（断点 ≤ 0）：取段终点色
-                return lerp(colors[i], colors[i + 1], (t - prevB) / span);
+                return LinearColorScale.lerp(colors[i], colors[i + 1], (t - prevB) / span);
             }
             prevB = b;
         }
         return colors[colors.length - 1]; // t > 末断点
-    }
-
-    private static Color lerp(Color a, Color b, double t) {
-        return new Color(
-                (int) Math.round(a.getRed() + (b.getRed() - a.getRed()) * t),
-                (int) Math.round(a.getGreen() + (b.getGreen() - a.getGreen()) * t),
-                (int) Math.round(a.getBlue() + (b.getBlue() - a.getBlue()) * t));
     }
 
     // ==================== 自检 ====================

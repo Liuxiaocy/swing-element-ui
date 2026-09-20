@@ -354,7 +354,7 @@ protected void onThemeUpdated(Theme oldTheme, Theme newTheme) {
 3. **全局级**：主题 `getColor("chartSeriesN")`（N=1..8）——主题显式定义图表色时覆盖内置默认表
    （未定义回落内置：前 5 = Element 语义色，后 3 = 青/紫/粉）。
 
-在主题实现的 `getColor` 中返回 chartSeriesN 键即可全局生效（四主题各自独立定义，深色主题可自定义提亮变体）。
+在主题实现的 `getColor` 中返回 chartSeriesN 键即可全局生效（四主题可各自独立定义，深色主题可自定义提亮变体；现四主题均未定义该键，统一回落内置默认表）。
 
 ## 最佳实践
 

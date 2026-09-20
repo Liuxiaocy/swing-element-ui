@@ -45,14 +45,7 @@ public final class LogColorScale implements ColorScale {
         double t = Math.max(0d, Math.min(1d, normalized));
         // 感知重映射：t' = log(1 + (base−1)·t) / log(base)，t=0→0、t=1→1、单调不减
         double tp = Math.log(1d + (base - 1d) * t) / Math.log(base);
-        return lerp(low, high, tp);
-    }
-
-    private static Color lerp(Color a, Color b, double t) {
-        return new Color(
-                (int) Math.round(a.getRed() + (b.getRed() - a.getRed()) * t),
-                (int) Math.round(a.getGreen() + (b.getGreen() - a.getGreen()) * t),
-                (int) Math.round(a.getBlue() + (b.getBlue() - a.getBlue()) * t));
+        return LinearColorScale.lerp(low, high, tp);
     }
 
     // ==================== 自检 ====================

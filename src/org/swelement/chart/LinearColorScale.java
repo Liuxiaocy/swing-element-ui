@@ -46,7 +46,8 @@ public final class LinearColorScale implements ColorScale {
         return t <= 0.5d ? lerp(low, mid, t * 2d) : lerp(mid, high, (t - 0.5d) * 2d);
     }
 
-    private static Color lerp(Color a, Color b, double t) {
+    /** 色标家族共享插值辅助（V8 收敛）：Linear/Log/Quantile 三类共用同一份 RGB 线性插值。 */
+    static Color lerp(Color a, Color b, double t) {
         return new Color(
                 (int) Math.round(a.getRed() + (b.getRed() - a.getRed()) * t),
                 (int) Math.round(a.getGreen() + (b.getGreen() - a.getGreen()) * t),
