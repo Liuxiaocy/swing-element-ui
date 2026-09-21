@@ -7,7 +7,7 @@
 - 运行时切换主题
 - 自定义主题（完全实现或基于默认主题修改）
 - 主题变更自动通知，组件自动重绘
-- 组件级主题变量扩展（通过 `getColor` / `getFont` / `getSize` 扩展方法）
+- 组件级主题变量扩展（通过 `getColor` / `getFont` 扩展方法）
 
 ## 使用主题
 
@@ -219,8 +219,6 @@ public class MyTheme implements Theme {
     public Color getColor(String key) { return null; }
     @Override
     public Font getFont(String key) { return null; }
-    @Override
-    public int getSize(String key) { return -1; }
 }
 ```
 
@@ -318,7 +316,6 @@ ThemeManager.setCurrent("indigo");
 |------|------|-----------|
 | `getColor(String key)` | 按键名获取颜色 | `null` |
 | `getFont(String key)` | 按键名获取字体 | `null` |
-| `getSize(String key)` | 按键名获取尺寸 | `-1` |
 
 ElementLightTheme 内置的扩展键名：
 
@@ -363,4 +360,4 @@ protected void onThemeUpdated(Theme oldTheme, Theme newTheme) {
 3. **自定义主题建议继承 ElementLightTheme**，只修改需要变化的部分，减少维护成本
 4. **主题切换在 EDT 中执行**，确保线程安全
 5. **组件内不要缓存主题引用**，每次绘制都通过 `theme()` 获取最新主题
-6. **使用扩展方法传递自定义变量**，通过 `getColor` / `getFont` / `getSize` 扩展主题变量而不修改接口
+6. **使用扩展方法传递自定义变量**，通过 `getColor` / `getFont` 扩展主题变量而不修改接口

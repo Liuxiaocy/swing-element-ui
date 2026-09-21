@@ -211,12 +211,12 @@ public void setFooterHeight(int h);   // 默认 48，下限 32
 
 越界参数抛 IllegalArgumentException；默认值与现状完全一致，零迁移成本。
 
-### 7.4 AstDialog / AstDrawer / AstCard token 化（无视觉变化的来源收敛）
+### 7.4 AstDialog / AstDrawer / AstCard token 化（来源收敛，含两处微调级视觉变更）
 
 | 位置 | 现值 | 改为 | 视觉变化 |
 |---|---|---|---|
 | AstDialog body 内边距 `AstDialog.java:295` | 24 | `getSpaceGroup()`（24） | 无 |
-| AstDialog footer 布局 `:312` | (RIGHT,12,16) | (RIGHT, resolve(MD), resolve(LG)) | 按钮间 12→16、垂直 16→24（微调，入风险表） |
+| AstDialog footer 布局 `:312` | (RIGHT,12,16) | (RIGHT, resolve(MD), resolve(LG)) | 按钮间 12→16；垂直 16→24 仅按钮换行时可见（footer 定高 64） |
 | AstDrawer body 内边距 `AstDrawer.java:328` | 24 | `getSpaceGroup()` | 无 |
 | AstCard DEFAULT_CONTENT_GAP `AstCard.java:65` | 12 | `getSpaceElement()`（16） | **12→16**（列入 §9.4 风险表） |
 | 标题栏高 48 / footer 高 64 等结构尺寸 | 48/64 | 维持常量 | 无（结构尺寸不属间距 token 范畴） |

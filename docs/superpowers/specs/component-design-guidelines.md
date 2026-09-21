@@ -300,7 +300,7 @@ ElementTheme.assertContrast(disabledFg, disabledBg, "Xxx disabled");
 
 1. **间距唯一定义**：布局类 API 的 gap/spacing 参数只接受 `Space` 枚举（XS..XXL → 4/8/16/24/32/48），不接受任意像素。任何两屏的间距语言必然一致。
 2. **尺寸唯一定义**：`SizeTier` 枚举与 `Theme.getControlHeight(SizeTier)` 是控件高度唯一来源（40/32/28，全主题唯一）；同档同行控件中心线必然对齐。
-3. **默认值即推荐值**：布局组件零参构造 = 规范正确布局（AstRow 默认 gap=INLINE 且垂直居中；AstColumn 默认 gap=ELEMENT 且水平靠左）。不写参数就是对的；写了参数也只有 6 档可选。
+3. **默认值即推荐值**：布局组件零参构造 = 规范正确布局（AstRow 默认 gap=SM(8)（语义 inline 档）且垂直居中；AstColumn 默认 gap=MD(16)（语义 element 档）且水平靠左）。不写参数就是对的；写了参数也只有 6 档可选。
 4. **preferredSize 契约**：布局原语（AstRow/AstColumn/AstGrid）永不压缩子组件低于其 preferredSize（minimum=preferred），拉伸只发生在显式 FILL/FILL_WIDTH 声明。布局原语内部处理 maximumSize/alignmentX，业务代码不得再手写 setAlignmentX/setMaximumSize 防御。
 
 新组件硬规则补充：布局类新组件间距参数一律 `Space` 枚举；尺寸档位一律 `setSize(SizeTier)`（枚举版为推荐入口，旧 int 版兼容保留）。

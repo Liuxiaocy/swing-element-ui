@@ -440,7 +440,7 @@ public class MySwitch extends AstInteractiveComponent {
 
 **Q: 如何在组件中添加自定义主题变量？**
 
-通过主题的扩展方法 `getColor(String key)`、`getFont(String key)`、`getSize(String key)` 获取自定义变量。自定义主题时可重写这些方法返回额外的变量值。
+通过主题的扩展方法 `getColor(String key)`、`getFont(String key)` 获取自定义变量。自定义主题时可重写这些方法返回额外的变量值。
 
 **Q: 容器组件如何自定义圆角？**
 
