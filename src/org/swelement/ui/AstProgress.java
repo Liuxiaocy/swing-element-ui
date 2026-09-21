@@ -224,7 +224,7 @@ public class AstProgress extends AstDisplayComponent {
         //      正文（WCAG AA 4.5）百分比文字 vs 卡片面（textRef 先合成 alpha）----
         String savedProgressTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(barInk(), trackRef(), tn + " progress 填充条 on 轨道", 3.0f);
                 // 百分比文字对卡片面 ≥4.5:1（mac 系 textRegular 带 alpha，先合成再断言）

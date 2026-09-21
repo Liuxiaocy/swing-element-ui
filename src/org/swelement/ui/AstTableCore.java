@@ -1729,7 +1729,7 @@ class AstTableCore extends JComponent {
 
     /** 四主题矩阵。 */
     private static final String[] ALL_THEMES = {
-        "element-light", "element-dark", "element-mac", "element-mac-dark"
+        "element-light", "element-dark"
     };
 
     /**
@@ -2285,15 +2285,15 @@ class AstTableCore extends JComponent {
                 tc.hoverRow = -1;
                 ElementTheme.assertContrast(tc.rowInk(2), tc.effectiveRowBg(2), tn + " 状态行文字");
                 // 深色主题离屏绘制（触发绘制路径内全部断言 + 各状态行底采样）
-                if (tn.equals("element-mac-dark")) {
+                if (tn.equals("element-dark")) {
                     tc.setSelectedRow(-1);   // 采样行底前清选中：行0 素底/行1 斑马/行2 状态
                     BufferedImage dimg = new BufferedImage(200, 96, BufferedImage.TYPE_INT_ARGB);
                     Graphics2D dg = dimg.createGraphics();
                     tc.table.paint(dg);
-                    assert rgbNear(dimg.getRGB(100, 16), tc.fillBlank()) : "mac-dark 素行底 = fillBlank";
-                    assert rgbNear(dimg.getRGB(100, 48), tc.fillBase()) : "mac-dark 斑马底 = fillBase";
+                    assert rgbNear(dimg.getRGB(100, 16), tc.fillBlank()) : "dark 素行底 = fillBlank";
+                    assert rgbNear(dimg.getRGB(100, 48), tc.fillBase()) : "dark 斑马底 = fillBase";
                     assert rgbNear(dimg.getRGB(100, 80), tc.statusBg(AstTableModel.Status.WARNING))
-                        : "mac-dark 状态行底 = 淡染 token";
+                        : "dark 状态行底 = 淡染 token";
                     dg.dispose();
                 }
                 tc.setSelectedRow(-1);

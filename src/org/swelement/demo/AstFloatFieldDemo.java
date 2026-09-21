@@ -23,7 +23,7 @@ import java.awt.image.BufferedImage;
  * 错误态往返（setError 显示 → setError(null) 消失 → 再 setError 再显示）、
  * demo 切换逻辑（toggleErrorState）往返、
  * setText 后 label 浮起态（离屏像素：顶部 label 行出现、回落消失）、
- * clearError 复原，最后离屏绘制（默认主题 + element-mac 分支）并打印 OK。
+ * clearError 复原，最后离屏绘制（默认主题 + element-dark 分支）并打印 OK。
  */
 public class AstFloatFieldDemo {
 
@@ -133,7 +133,7 @@ public class AstFloatFieldDemo {
     private static JPanel themeBar() {
         JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
         bar.setOpaque(false);
-        String[] themes = { "element-light", "element-dark", "element-mac", "element-mac-dark" };
+        String[] themes = { "element-light", "element-dark" };
         for (final String name : themes) {
             JButton b = new JButton(name);
             b.addActionListener(new java.awt.event.ActionListener() {
@@ -155,7 +155,7 @@ public class AstFloatFieldDemo {
      * <p>断言项：① 文本 / 占位 / 图标 API 往返；② 错误态（首选高度 +16、getError、红描边 + 底部红字
      * 像素、clearError 复原）；③ setText 后 label 浮起（顶部 label 行 y∈[3,10] 出现深色
      * 文字像素），setText("") 后回落（该带内无像素）；④ 离屏绘制不抛异常
-     * （默认主题 + element-mac 分支）。</p>
+     * （默认主题 + element-dark 分支）。</p>
      */
     static void selfCheck() {
         // Swing 单线程模型：组件创建/属性读写/离屏绘制/主题切换全部收在 EDT 上执行
@@ -250,13 +250,11 @@ public class AstFloatFieldDemo {
             org.swelement.core.Animator.setAnimationsEnabled(prevAnim);
         }
 
-        // ---- ④ 离屏绘制不抛异常（默认主题 + element-mac 分支）----
+        // ---- ④ 离屏绘制不抛异常（默认主题 + element-dark 分支）----
         paint(f);
         String saved = ThemeManager.getCurrent().getName();
         try {
-            ThemeManager.setCurrent("element-mac");
-            paint(f);
-            ThemeManager.setCurrent("element-mac-dark");
+            ThemeManager.setCurrent("element-dark");
             paint(f);
         } finally {
             if (!ThemeManager.getCurrent().getName().equals(saved)) {

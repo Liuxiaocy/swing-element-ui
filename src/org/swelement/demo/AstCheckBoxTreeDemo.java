@@ -18,14 +18,14 @@ import java.util.function.Consumer;
  *  - 「勾选根节点 / 清空」按钮演示编程式批量勾选（setCheckedRows 替换语义）；
  *    「展开全部 / 折叠全部」演示勾选状态独立于可见行（折叠后 getCheckedRows 只含可见行）。
  *  - 回显区实时显示已勾选行数与最近一次勾选触发的节点。
- *  - 顶部按钮可切换主题（含 element-mac / element-mac-dark）。
+ *  - 顶部按钮可切换主题（element-light / element-dark）。
  *
  * 自检：{@code java -ea -cp out org.swelement.demo.AstCheckBoxTreeDemo --selfcheck}
  * 对固定结构（R &gt; CA(CA1,CA2) + CB(CB1)）断言三态传播矩阵（公开 API getCheckedRows）：
  * 勾父 → 子全勾 + 根半选（不计入）、子部分勾 → 父半选、全子取消 → 父清空、唯一子勾 →
  * 父自动勾、全树勾 → 根自动勾、清根 → 全清；监听器触发次数与触发节点；
  * setCheckedRows 替换语义与越界异常；关闭复选后 getCheckedRows 恒空；
- * 勾选态离屏渲染（含 element-mac / element-dark / element-mac-dark 分支 + 现场恢复）。逐条断言后打印 OK。
+ * 勾选态离屏渲染（含 element-dark 分支 + 现场恢复）。逐条断言后打印 OK。
  */
 public class AstCheckBoxTreeDemo {
 
@@ -124,11 +124,11 @@ public class AstCheckBoxTreeDemo {
         f.setVisible(true);
     }
 
-    /** 主题切换按钮条（light / dark / mac / mac-dark）。 */
+    /** 主题切换按钮条（light / dark）。 */
     private static JPanel themeBar() {
         JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
         bar.setOpaque(false);
-        String[] themes = { "element-light", "element-dark", "element-mac", "element-mac-dark" };
+        String[] themes = { "element-light", "element-dark" };
         for (final String name : themes) {
             JButton b = new JButton(name);
             b.addActionListener(new java.awt.event.ActionListener() {
@@ -154,7 +154,7 @@ public class AstCheckBoxTreeDemo {
      *    removeCheckListener 后不再回调；
      * ⑥ setCheckedRows 替换语义（旧勾选清空）与越界 / null 参数异常；
      * ⑦ setCheckable(false) 后 getCheckedRows 恒空，重开 + 离屏渲染
-     *    （含 element-mac / element-dark / element-mac-dark 分支 + 现场恢复）。
+     *    （含 element-dark 分支 + 现场恢复）。
      */
     static void selfCheck() {
         final Throwable[] err = { null };
@@ -250,16 +250,12 @@ public class AstCheckBoxTreeDemo {
                         Graphics2D g = bi.createGraphics();
                         try { tree.paint(g); } finally { g.dispose(); }
 
-                        // 跨主题绘制分支（element-mac / element-dark / element-mac-dark，finally 恢复现场）。
+                        // 跨主题绘制分支（element-dark，finally 恢复现场）。
                         // AstTree 行背景/文字已 token 化（fillBlank/textPrimary）：深色主题下
                         // 离屏绘制应正常触发绘制路径内对比度断言且不抛异常（回归：曾硬编码白色）。
                         String saved = ThemeManager.getCurrent().getName();
                         try {
-                            ThemeManager.setCurrent("element-mac");
-                            paintQuiet(tree);
                             ThemeManager.setCurrent("element-dark");
-                            paintQuiet(tree);
-                            ThemeManager.setCurrent("element-mac-dark");
                             paintQuiet(tree);
                         } finally {
                             if (!ThemeManager.getCurrent().getName().equals(saved)) {

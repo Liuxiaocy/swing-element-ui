@@ -409,7 +409,7 @@ public class AstCheckbox extends AstInteractiveComponent {
         if (cbFocusErr[0] != null) throw new RuntimeException(cbFocusErr[0]);
         // 全主题：焦点墨对 fillBlank ≥3.0（非文本）
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(focusInk(), theme().getFillBlank(), tn + " checkbox 焦点描边", 3.0f);
             }

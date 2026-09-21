@@ -332,7 +332,7 @@ public class AstStyledLabel extends AstDisplayComponent {
      * ④ 像素采样：按 x 坐标验证段背景填充起止（bg 只出现在样式区间内）、
      *    下划线像素、bold 笔画更粗（同字符 bold 与 regular 墨量对比）；
      * ⑤ 单行声明（长文本首选高度仍为一行；超宽不折行）；
-     * ⑥ 对比度（默认文字 / 自检样式配色 × 默认主题 + element-mac-dark 分支）。
+     * ⑥ 对比度（默认文字 / 自检样式配色 × 默认主题 + element-dark 分支）。
      */
     @Override
     protected void selfCheck() {
@@ -477,20 +477,20 @@ public class AstStyledLabel extends AstDisplayComponent {
         // 下划线样例（textPrimary 线 on fillBlank）；调用方自选 fg 的对比度由调用方负责（javadoc 已注明）
         assertContrast(theme().getTextPrimary(), bgc, "AstStyledLabel underline-fg");
 
-        // mac-dark 主题分支（切主题 + finally 恢复现场）
+        // dark 主题分支（切主题 + finally 恢复现场）
         String saved = theme().getName();
         try {
-            org.swelement.core.theme.ThemeManager.setCurrent("element-mac-dark");
+            org.swelement.core.theme.ThemeManager.setCurrent("element-dark");
             Color dbg = theme().getFillBlank();
-            assertContrast(theme().getTextRegular(), dbg, "AstStyledLabel[mac-dark] default-text");
+            assertContrast(theme().getTextRegular(), dbg, "AstStyledLabel[dark] default-text");
             assertContrast(theme().getFillBlank(), theme().getTextPrimary(),
-                    "AstStyledLabel[mac-dark] styled-fg/bg");
+                    "AstStyledLabel[dark] styled-fg/bg");
         } finally {
             if (!theme().getName().equals(saved)) {
                 org.swelement.core.theme.ThemeManager.setCurrent(saved);
             }
         }
-        assert saved.equals(theme().getName()) : "mac-dark 自检应恢复原主题现场";
+        assert saved.equals(theme().getName()) : "dark 自检应恢复原主题现场";
 
         System.out.println("AstStyledLabel self-check OK");
     }

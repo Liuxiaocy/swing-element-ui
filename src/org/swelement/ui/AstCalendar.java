@@ -679,7 +679,7 @@ public class AstCalendar extends AstInteractiveComponent {
         //      （S-13 统一语言后对绘制实际使用的色断言）----
         String savedCalTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(todayInk(), theme().getFillBlank(), tn + " AstCalendar 今日格文字 on fillBlank");
                 assertContrast(Color.WHITE, endpointBg(), tn + " AstCalendar 选中日白字 on endpointBg");
@@ -698,7 +698,7 @@ public class AstCalendar extends AstInteractiveComponent {
         final Throwable[] calDarkErr = {null};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {
-                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                for (final String dark : new String[]{"element-dark"}) {
                     org.swelement.core.theme.ThemeManager.setCurrent(dark);
                     Color dfb = theme().getFillBlank();
                     Color ink = theme().getTextPrimary();

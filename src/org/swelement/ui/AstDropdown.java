@@ -531,7 +531,7 @@ public class AstDropdown extends AstInteractiveComponent {
         // ---- 四主题对比度矩阵：hover 末态墨（lerp 终点色）on fillBlank 行底（对绘制实际使用的色断言）----
         String savedDdInkTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(hoverInk(), theme().getFillBlank(), tn + " AstDropdown hover 末态墨 on fillBlank 行底");
             }
@@ -545,7 +545,7 @@ public class AstDropdown extends AstInteractiveComponent {
         final Throwable[] ddDarkErr = {null};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {
-                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                for (final String dark : new String[]{"element-dark"}) {
                     org.swelement.core.theme.ThemeManager.setCurrent(dark);
                     assertContrast(theme().getTextPrimary(), theme().getFillBlank(),
                             "AstDropdown idle row (" + dark + ")");

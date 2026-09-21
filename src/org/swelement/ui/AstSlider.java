@@ -491,7 +491,7 @@ public class AstSlider extends AstInteractiveComponent {
         // 全主题：焦点墨对 fillBlank ≥3.0（非文本）
         String savedSlFocusTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(focusInk(), theme().getFillBlank(), tn + " slider 焦点描边", 3.0f);
             }
@@ -524,7 +524,7 @@ public class AstSlider extends AstInteractiveComponent {
         //     轨道随主题变暗（borderLight token）后 ink 对轨道与白色圆点双重重派生。
         String savedSliderTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 // 已选轨道填充 vs 相邻的未选轨道（实际可见色）
                 assertContrast(trackInk(), trackRef(), tn + " slider 已选轨道 on 未选轨道", 3.0f);

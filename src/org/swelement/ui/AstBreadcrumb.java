@@ -371,7 +371,7 @@ public class AstBreadcrumb extends AstAbstractComponent {
         // ---- 四主题对比度矩阵：hover 末态墨（lerp 终点色）on fillBlank 页面底（对绘制实际使用的色断言）----
         String savedBcInkTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(hoverInk(), theme().getFillBlank(), tn + " AstBreadcrumb hover 末态墨 on 页面底");
                 // S-4：末段（当前页）textPrimary + BOLD——对页面底 ≥4.5:1（原 textPlaceholder 仅 ~1.9:1）

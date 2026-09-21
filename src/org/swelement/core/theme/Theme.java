@@ -451,15 +451,6 @@ public interface Theme {
     }
 
     /**
-     * 是否 mac 风格（组件据此微调绘制：交通灯、细线关闭、密度）。
-     *
-     * @return mac 风格主题返回 true，否则返回 false
-     */
-    default boolean isMacStyle() {
-        return false;
-    }
-
-    /**
      * 未选中表面色的悬停态：向亮提携 20%（Radiance 体块感模型）。
      * <p>仅改变"体块感"；文字（onContainer）与边框（outline）token 不参与派生，
      * 文字对比度不受 hover 影响。dark 主题可覆写为向暗插值。

@@ -61,7 +61,6 @@ import org.swelement.ui.AstTooltip;
 import org.swelement.ui.AstTransfer;
 import org.swelement.ui.AstTree;
 import org.swelement.ui.AstTriStateCheckBox;
-import org.swelement.ui.MacTrafficLights;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -87,7 +86,7 @@ import java.util.function.Supplier;
  *       使用 2.0 的子菜单多开能力（{@code setUniqueOpen(false)}），多个分类可同时展开</li>
  *   <li>顶部工具条：{@link AstInput} 搜索框（150ms 轮询实时过滤菜单项——按中文显示名/英文类名/
  *       关键词匹配，无匹配的分类整体隐藏）+ {@link AstSegmented} 主题切换
- *       （element-light / element-dark / element-mac / element-mac-dark 四主题即时切换）
+ *       （element-light / element-dark 双主题即时切换）
  *       + {@link AstStyledLabel} 标题</li>
  *   <li>中央内容区：{@link JScrollPane} 包裹的示例面板，点菜单项切换</li>
  * </ul>
@@ -108,7 +107,7 @@ import java.util.function.Supplier;
  *   <li>{@code --selfcheck}：无头构建注册表全部示例面板（invokeAndWait）+
  *       断言注册表条目数 ≥ {@link #MIN_REGISTRY}(45) 且 ≥ 覆盖清单
  *       {@link #EXPECTED_COMPONENTS} 的每一项、每条工厂无异常实例化并离屏绘制、
- *       菜单过滤行数、四主题 setCurrent 往返不抛异常，打印 OK 后退出</li>
+ *       菜单过滤行数、双主题 setCurrent 往返不抛异常，打印 OK 后退出</li>
  * </ul>
  *
  * 自检：{@code java -ea -cp out org.swelement.demo.ComponentShowcase --selfcheck}
@@ -141,7 +140,7 @@ public class ComponentShowcase {
             "AstMenu", "AstTabs", "AstBreadcrumb", "AstPagination", "AstDropdown",
             "AstSplitButton", "AstSteps", "AstSegmented",
             // 其他
-            "AstEmpty", "AstCloseButton", "MacTrafficLights",
+            "AstEmpty", "AstCloseButton",
     };
     // 豁免（非 widget，不入清单，终审账面补记）：
     // - AstRichTooltipManager：管理器单例（非组件），已由 demoRichTooltip 经
@@ -357,16 +356,14 @@ public class ComponentShowcase {
                 new Supplier<JComponent>() { public JComponent get() { return demoEmpty(); } });
         reg(CAT_OTHER, "AstCloseButton", "关闭按钮", "close button 关闭按钮",
                 new Supplier<JComponent>() { public JComponent get() { return demoCloseButton(); } });
-        reg(CAT_OTHER, "MacTrafficLights", "红绿灯", "mac traffic lights 红绿灯 窗口控制",
-                new Supplier<JComponent>() { public JComponent get() { return demoMacTrafficLights(); } });
     }
 
-    // ==================== 四主题 ====================
+    // ==================== 双主题 ====================
 
     private static final String[] THEME_NAMES = {
-            "element-light", "element-dark", "element-mac", "element-mac-dark",
+            "element-light", "element-dark",
     };
-    private static final String[] THEME_LABELS = { "Element", "Dark", "Mac", "Mac Dark" };
+    private static final String[] THEME_LABELS = { "Element", "Dark" };
 
     // ==================== UI 状态 ====================
 
@@ -829,7 +826,7 @@ public class ComponentShowcase {
 
             JLabel name = new JLabel(iconNameZh(type), SwingConstants.CENTER);
             // 中文名用 textRegular：textSecondary 对 fillBlank 仅 3.08:1（light）不达 AA 4.5:1，
-            // 对比度是最高优先级 → 取四主题均已断言达标的正文 token
+            // 对比度是最高优先级 → 取双主题均已断言达标的正文 token
             name.setFont(t.getFontSmall());
             name.setForeground(t.getTextRegular());
             GridBagConstraints nameC = new GridBagConstraints();
@@ -1782,16 +1779,6 @@ public class ComponentShowcase {
         return p;
     }
 
-    private static JComponent demoMacTrafficLights() {
-        JPanel p = vstack();
-        p.add(caption("macOS 窗口红绿灯（正常 / 禁用）"));
-        MacTrafficLights lights = new MacTrafficLights();
-        MacTrafficLights disabled = new MacTrafficLights();
-        disabled.setEnabled(false);
-        p.add(row(null, lights, disabled, lbl("hover 提亮彩色 / 禁用置灰")));
-        return p;
-    }
-
     // ==================== 自检 =====================
 
     /** 离屏绘制组件（断言渲染不抛异常；尺寸钳制防止超大面板）。 */
@@ -1812,7 +1799,7 @@ public class ComponentShowcase {
      * ② 全量示例工厂无异常实例化 + 离屏绘制；③ 首页概览构建 + AstIcon 方块网格
      * （60 格 / 每行恰好 10 枚换行 / 图标格内四向等距居中 / 无横向溢出 / 每格中文名 / 抽样 3 格）；
      * ④ 菜单过滤行数（全量 / 命中 / 无匹配只剩概览行）；⑤ AstProgressOverlay 真实安装/移除；
-     * ⑥ 根骨架离屏绘制；⑦ 四主题 setCurrent 往返不抛异常 + 正文/底色对比度。
+     * ⑥ 根骨架离屏绘制；⑦ 双主题 setCurrent 往返不抛异常 + 正文/底色对比度。
      * 全部通过打印 OK 后 {@code System.exit(0)}。
      */
     static void selfCheck() {
@@ -2067,7 +2054,7 @@ public class ComponentShowcase {
         // 主线程等待：EDT 保持空闲事件循环，AstMenu 展开（220ms）动画得以走完
         try { Thread.sleep(600); } catch (InterruptedException ignore) {}
 
-        // ============ 阶段 B：展开态高度 + 搜索过滤 + 四主题往返 ============
+            // ============ 阶段 B：展开态高度 + 搜索过滤 + 双主题往返 ============
         try {
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 try {
@@ -2112,7 +2099,7 @@ public class ComponentShowcase {
                             + " rebuildCounter=" + rebuildCounter;
                     assert navPositions.size() == 1 + totalEntries() : "清空后导航键应恢复全量";
 
-                    // ---- ⑧ 四主题切换往返（setCurrent 即时生效 + 绘制 + 对比度）----
+                    // ---- ⑧ 双主题切换往返（setCurrent 即时生效 + 绘制 + 对比度）----
                     String saved = ThemeManager.getCurrent().getName();
                     for (String tn : THEME_NAMES) {
                         ThemeManager.setCurrent(tn);            // 不抛异常即通过（要求 5）

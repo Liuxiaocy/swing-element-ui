@@ -19,7 +19,7 @@ import java.awt.image.BufferedImage;
  *
  * 所有区间样式都基于当前主题 token 派生，并经 {@link #readable} 调整前景色保证
  * 与背景对比度 ≥ 4.5:1（WCAG 2.1 AA）；主题切换时标签重建样式区间，
- * 因此四种主题（含 element-mac / element-mac-dark）下对比度恒达标。
+ * 因此双主题（element-light / element-dark）下对比度恒达标。
  *
  * 自检：{@code java -ea -cp out org.swelement.demo.AstStyledLabelDemo --selfcheck}
  * 断言 API 契约（addStyleRange 负 start / 零 length / null style 抛异常、
@@ -142,7 +142,7 @@ public class AstStyledLabelDemo {
     private static JPanel themeBar() {
         JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
         bar.setOpaque(false);
-        String[] themes = { "element-light", "element-dark", "element-mac", "element-mac-dark" };
+        String[] themes = { "element-light", "element-dark" };
         for (final String name : themes) {
             JButton b = new JButton(name);
             b.addActionListener(new java.awt.event.ActionListener() {
@@ -200,7 +200,7 @@ public class AstStyledLabelDemo {
      *    clearStyleRanges 清空、负 start / 零 length / null style 抛 IllegalArgumentException；
      * ② 单行声明：长文本首选高仍为一行（字体高 + 8px 内边距，PAD_Y=4×2），窄容器内不折行；
      * ③ 对比度矩阵：反白徽标对（fillBlank on textPrimary）与 readable(primary) 强调色
-     *    在四种主题（light/dark/mac/mac-dark）下与 fillBlank 的对比度均 ≥ 4.5:1；
+     *    在双主题（light/dark）下与 fillBlank 的对比度均 ≥ 4.5:1；
      * ④ 四主题下重建样式后离屏渲染不抛异常 + 现场恢复。
      */
     static void selfCheck() {
@@ -249,7 +249,7 @@ public class AstStyledLabelDemo {
                         String saved = ThemeManager.getCurrent().getName();
                         try {
                             for (String theme : new String[] {
-                                    "element-light", "element-dark", "element-mac", "element-mac-dark" }) {
+                                    "element-light", "element-dark" }) {
                                 ThemeManager.setCurrent(theme);
                                 Theme t = ThemeManager.getCurrent();
                                 // 反白徽标对：fillBlank 文字 on textPrimary 底

@@ -375,7 +375,7 @@ public class AstEmpty extends AstDisplayComponent {
             assert theme().getTextPlaceholder().getRGB() == new Color(0xC0C4CC).getRGB()
                     : "light textPlaceholder 必须等于旧硬编码 #C0C4CC, got " + theme().getTextPlaceholder();
             // 2) 全主题：描述字对 fillBlank ≥4.5:1（paint 内断言基准面已由 WHITE 改 fillBlank）
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(theme().getTextRegular(), theme().getFillBlank(), tn + " AstEmpty 描述字");
             }
@@ -390,7 +390,7 @@ public class AstEmpty extends AstDisplayComponent {
                 try {
                     String savedDark = AstEmpty.this.theme().getName();
                     try {
-                        for (String tn : new String[]{"element-dark", "element-mac-dark"}) {
+                        for (String tn : new String[]{"element-dark"}) {
                             org.swelement.core.theme.ThemeManager.setCurrent(tn);
                             AstEmpty de = new AstEmpty();
                             de.setSize(de.getPreferredSize());

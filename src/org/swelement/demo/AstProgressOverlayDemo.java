@@ -15,13 +15,13 @@ import java.awt.image.BufferedImage;
  *    12 段旋转指示器（遮罩覆盖面板并拦截鼠标事件）。
  *  - 再次点击（按钮变为「完成加载」）执行 {@code remove}，遮罩 200ms 淡出后摘除，
  *    可反复 install / remove（remove 完成后可重装）。
- *  - 顶部按钮可切换主题（含 element-mac / element-mac-dark）观察遮罩底色
+ *  - 顶部按钮可切换主题（element-light / element-dark）观察遮罩底色
  *    （浅色主题白底 / 深色主题暗表面）与指示器主色的变化。
  *
  * 自检：{@code java -ea -cp out org.swelement.demo.AstProgressOverlayDemo --selfcheck}
  * 会程序化驱动安装/摘除生命周期（install(null) 校验 / 真实窗口内 install 后
  * JLayeredPane 出现遮罩且覆盖 target / 幂等重装返回同一句柄 / 淡入完成后遮罩底
- * alpha 与指示器像素离屏采样 / remove 后摘除并可重装 / element-mac 主题绘制分支），
+ * alpha 与指示器像素离屏采样 / remove 后摘除并可重装 / element-dark 主题绘制分支），
  * 逐条断言后打印 OK。
  */
 public class AstProgressOverlayDemo {
@@ -114,7 +114,7 @@ public class AstProgressOverlayDemo {
     private static JPanel themeBar() {
         JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
         bar.setOpaque(false);
-        String[] themes = { "element-light", "element-dark", "element-mac", "element-mac-dark" };
+        String[] themes = { "element-light", "element-dark" };
         for (final String name : themes) {
             JButton b = new JButton(name);
             b.addActionListener(new java.awt.event.ActionListener() {
@@ -136,7 +136,7 @@ public class AstProgressOverlayDemo {
      *    JLayeredPane 中出现遮罩（非 contentPane 的唯一新组件）且覆盖 target 边界；
      * ③ 淡入完成后（fade=1）遮罩离屏渲染：底 alpha 显著 + 中心扫描线存在指示器像素；
      * ④ remove 淡出后 isInstalled=false、遮罩离开层级；
-     * ⑤ element-mac 主题下重装 + 离屏绘制分支 + 现场恢复。
+     * ⑤ element-dark 主题下重装 + 离屏绘制分支 + 现场恢复。
      */
     static void selfCheck() {
         // ---- ① 参数校验 ----
@@ -221,14 +221,14 @@ public class AstProgressOverlayDemo {
             } catch (Throwable t) { err[0] = t == null ? null : t; }
         }
         if (err[0] == null) {
-            // ---- ⑤ element-mac 主题下重装 + 绘制分支（finally 恢复现场）----
+            // ---- ⑤ element-dark 主题下重装 + 绘制分支（finally 恢复现场）----
             final AstProgressOverlay.Handle[] h2Ref = new AstProgressOverlay.Handle[1];
             final String[] origTheme = new String[1];
             try {
                 SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                     try {
                         origTheme[0] = ThemeManager.getCurrent().getName();
-                        ThemeManager.setCurrent("element-mac");
+                        ThemeManager.setCurrent("element-dark");
                         AstProgressOverlay.Handle h2 = AstProgressOverlay.install(targetRef[0]);
                         h2Ref[0] = h2;
                         assert h2 != handleRef[0] && h2.isInstalled() : "remove 后应可重新 install";
@@ -241,7 +241,7 @@ public class AstProgressOverlayDemo {
                     SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                         try {
                             JComponent overlay = findOverlay(frameRef[0]);
-                            assert overlay != null : "mac 主题分支遮罩应在层级中";
+                            assert overlay != null : "dark 主题分支遮罩应在层级中";
                             BufferedImage img = new BufferedImage(
                                     Math.max(1, overlay.getWidth()), Math.max(1, overlay.getHeight()),
                                     BufferedImage.TYPE_INT_ARGB);

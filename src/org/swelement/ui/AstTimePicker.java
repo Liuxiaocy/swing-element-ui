@@ -281,9 +281,8 @@ public class AstTimePicker extends AstInteractiveComponent {
         Color borderC = hover > 0.01f
             ? lerp(theme().getBorderBase(), theme().getPrimary(), hover)
             : theme().getBorderBase();
-        // S-6 圆角语义统一：控件档 arc=直径语义——非 mac radiusBase*2（半径 4px，与输入家族一致），
-        // mac 密度固定 arc 6（半径 3px，与 AstInput mac 分支一致，mac 原值零变化）
-        int arc = theme().isMacStyle() ? 6 : theme().getRadiusBase() * 2;
+        // S-6 圆角语义统一：控件档 arc=直径语义——radiusBase*2（半径 4px，与输入家族一致）
+        int arc = theme().getRadiusBase() * 2;
         RoundRectangle2D rect = new RoundRectangle2D.Float(0.5f, 0.5f, w-1.5f, h-1.5f, arc, arc);
         g2.setColor(theme().getFillBlank());
         g2.fill(rect);
@@ -577,8 +576,8 @@ public class AstTimePicker extends AstInteractiveComponent {
 
         /**
          * 列表选区底色：主色沿"远离白字"方向加深到白字 ≥ 4.5:1（AstCascader/AstPagination 同式）。
-         * <p>原实现 selectionBackground 直接用主色，选中行白字 2.78:1（light/dark）、4.02:1（mac）、
-         * 3.65:1（mac-dark），全不达 AA（列表选中行非按钮实心）。</p>
+         * <p>原实现 selectionBackground 直接用主色，选中行白字 2.78:1（light/dark），
+         * 全不达 AA（列表选中行非按钮实心）。</p>
          */
         static Color selectionBg() {
             return ElementTheme.ensureContrast(
@@ -912,7 +911,7 @@ public class AstTimePicker extends AstInteractiveComponent {
         // ---- 四主题对比度矩阵：选中行白字 on selectionBackground 主色（对绘制实际使用的色断言）----
         String savedTpTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(Color.WHITE, TimePanel.selectionBg(), tn + " AstTimePicker 选中行白字 on 选区底");
                 // S-1：禁用项墨——light 保留历史值 #BFBFBF（零变化）；dark 派生且 ≥4.5:1、不残留浅灰
@@ -938,12 +937,12 @@ public class AstTimePicker extends AstInteractiveComponent {
         final Throwable[] tpDarkErr = {null};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {
-                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                for (final String dark : new String[]{"element-dark"}) {
                     org.swelement.core.theme.ThemeManager.setCurrent(dark);
                     Color dfb = theme().getFillBlank();
                     assertContrast(theme().getTextPrimary(), dfb, "AstTimePicker field text (" + dark + ")");
                     // 触发框：离屏绘制统计（避开文字墨迹）：底色应大面积为 fillBlank。
-                    // 不做"无纯白像素"扫描：mac-dark 的 textPrimary 即纯白（合法文字墨）。
+                    // 不做"无纯白像素"扫描：dark 的 textPrimary 即纯白（合法文字墨）。
                     AstTimePicker dtv = new AstTimePicker();
                     dtv.setSize(dtv.getPreferredSize());
                     java.awt.image.BufferedImage dimg = new java.awt.image.BufferedImage(

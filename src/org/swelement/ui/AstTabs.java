@@ -513,14 +513,14 @@ public class AstTabs extends AstAbstractComponent {
         // Contrast: unselected tab text on themed card background (light: fillBlank=white, 不变)
         assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstTabs unselected text on fillBlank");
 
-        // --- mac-dark 分支（回归：卡片底/未选中标签文字曾硬编码白色，深色主题下不可见）---
-        // 修复后卡片底 = theme().getFillBlank()（mac-dark #282828）、文字 = textPrimary：
+        // --- dark 分支（回归：卡片底/未选中标签文字曾硬编码白色，深色主题下不可见）---
+        // 修复后卡片底 = theme().getFillBlank()（dark 下为深色）、文字 = textPrimary：
         // 切深色主题后重跑对比度断言与离屏绘制，采样标签区底色像素 == fillBlank，finally 恢复。
         String savedDarkTheme = ThemeManager.getCurrent().getName();
         try {
-            ThemeManager.setCurrent("element-mac-dark");
+            ThemeManager.setCurrent("element-dark");
             assertContrast(theme().getTextPrimary(), theme().getFillBlank(),
-                    "AstTabs unselected text on fillBlank (mac-dark)");
+                    "AstTabs unselected text on fillBlank (dark)");
             final Throwable[] derr = {null};
             final java.awt.image.BufferedImage[] dimgHolder = {null};
             try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
@@ -554,8 +554,7 @@ public class AstTabs extends AstAbstractComponent {
         // 指示器像素印证"绘制确实使用了派生色"（文字与指示器同一派生色，4.5 覆盖非文字 3.0）。
         String savedInkTheme = theme().getName();
         try {
-            for (String themeName : new String[]{"element-light", "element-dark",
-                    "element-mac", "element-mac-dark"}) {
+            for (String themeName : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(themeName);
                 Color ink = selectedInk();
                 assertContrast(ink, theme().getFillBlank(),

@@ -359,7 +359,7 @@ public class AstAvatar extends AstDisplayComponent {
         // 相对端点：任何底色上 hover 后都应相对提亮（light/dark 相对关系不变）。
         String savedAvTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 Color fillB = theme().getFillBase();
                 AstAvatar ph = new AstAvatar((ImageIcon) null, 40, CIRCLE);

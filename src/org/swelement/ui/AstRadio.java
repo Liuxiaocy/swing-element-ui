@@ -381,7 +381,7 @@ public class AstRadio extends AstInteractiveComponent {
         // 未选中描边 borderBase 为结构边界（非 primary 状态色），按既有 Element 惯例保留。
         String savedRadioTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(checkInk(), theme().getFillBlank(), tn + " AstRadio 选中描边/内点 on 白底", 3.0f);
             }

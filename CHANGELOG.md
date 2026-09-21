@@ -4,6 +4,20 @@
 
 ---
 
+## [未发布]
+
+### BREAKING CHANGES
+
+**Mac 主题退役（布局体系 T10b，v1.0 breaking change）**
+
+- **移除** `element-mac` 与 `element-mac-dark` 两个内置主题（`ElementMacTheme` / `ElementMacDarkTheme`）。内置主题收编为 `element-light` / `element-dark` 双主题；`ThemeManager.getAvailableThemes()` 不再返回 mac 两项。
+  - 迁移：使用 `ThemeManager.setCurrent("element-mac")` 的代码改用 `setCurrent("element-light")`；使用 `"element-mac-dark"` 的改用 `setCurrent("element-dark")`。
+- **移除** `Theme.isMacStyle()` 标记方法与全部 33 处组件视觉分支。mac 密度（28px 压平高度、6px 圆角、12px 按钮内边距、按下缩放）不再存在；控件高度回归确定性律 2 —— `SizeTier`/`getControlHeight` 三档 {40, 32, 28} 全主题唯一。
+- **移除** `MacTrafficLights` 交通灯组件（`org.swelement.ui.MacTrafficLights`）及 `MacTrafficLightsDemo`。`AstDialog` / `AstNotification` 标题栏回归标准关闭 ×（`AstCloseButton`）。
+  - 迁移：仍需三色圆点交互的项目请自行实现或复制 v1.0.0 的 `MacTrafficLights` 源码。
+
+---
+
 ## [1.0.0] — 2026-09-04（首个企业可交付版 / M1）
 
 首个达到"可交付企业团队长期使用与二次开发"状态的版本。补齐了 5 个 P0 阻塞项。

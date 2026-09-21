@@ -540,7 +540,7 @@ public class AstSegmented extends AstInteractiveComponent {
      * ③ 选中交互（按下选中 / 监听器触发 / 同值去重 / 越界忽略 / 超界点击 / 禁用不触发 / doClick）；
      * ④ 键盘 ← / →（移动与两端钳制）；
      * ⑤ hover 动画（goTo 中断续接：进入淡灰、退出回轨道，像素断言）；
-     * ⑥ 对比度（selected/unselected/disabled/hover 文字 × 默认主题 + element-mac-dark 分支）。
+     * ⑥ 对比度（selected/unselected/disabled/hover 文字 × 默认主题 + element-dark 分支）。
      */
     @Override
     protected void selfCheck() {
@@ -699,15 +699,15 @@ public class AstSegmented extends AstInteractiveComponent {
         assertContrast(disabledTextColor(), track, "AstSegmented disabled/track");
         assertContrast(unselectedTextColor(), composite(hoverOverlay(1f), track), "AstSegmented hover/track");
 
-        // mac-dark 主题分支：token 派生颜色在深色轨道上同样达标
+        // dark 主题分支：token 派生颜色在深色轨道上同样达标
         String saved = theme().getName();
         try {
-            org.swelement.core.theme.ThemeManager.setCurrent("element-mac-dark");
+            org.swelement.core.theme.ThemeManager.setCurrent("element-dark");
             Color darkTrack = trackColor();
-            assertContrast(selectedTextColor(), composite(selOverlay(), darkTrack), "AstSegmented[mac-dark] selected/dark-track");
-            assertContrast(unselectedTextColor(), darkTrack, "AstSegmented[mac-dark] unselected/dark-track");
-            assertContrast(disabledTextColor(), darkTrack, "AstSegmented[mac-dark] disabled/dark-track");
-            assertContrast(unselectedTextColor(), composite(hoverOverlay(1f), darkTrack), "AstSegmented[mac-dark] hover/dark-track");
+            assertContrast(selectedTextColor(), composite(selOverlay(), darkTrack), "AstSegmented[dark] selected/dark-track");
+            assertContrast(unselectedTextColor(), darkTrack, "AstSegmented[dark] unselected/dark-track");
+            assertContrast(disabledTextColor(), darkTrack, "AstSegmented[dark] disabled/dark-track");
+            assertContrast(unselectedTextColor(), composite(hoverOverlay(1f), darkTrack), "AstSegmented[dark] hover/dark-track");
         } finally {
             if (!theme().getName().equals(saved)) {
                 org.swelement.core.theme.ThemeManager.setCurrent(saved);
@@ -721,7 +721,7 @@ public class AstSegmented extends AstInteractiveComponent {
         // 轨道为 fillLight，是最不利相邻面。
         String savedSegRingTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(
                         org.swelement.core.ElementTheme.ensureContrast(

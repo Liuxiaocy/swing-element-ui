@@ -28,7 +28,7 @@ import java.awt.image.BufferedImage;
  * <b>对比度（WCAG 2.1 AA）：</b>对勾/横线为白色符号，若直接画在主题 primary 上
  * （如浅色主题 #409EFF 上白色仅 2.55:1）不达标，因此填充底色由
  * {@code theme().getPrimary()} 程序化加深（逐级 ×0.9）直至白符号对比度 ≥ 4.5:1，
- * 保持主题派生、跨主题（含 element-mac）成立；selfCheck 逐符号断言。
+ * 保持主题派生、跨主题（含 element-dark）成立；selfCheck 逐符号断言。
  * 禁用态灰化不画符号，属 WCAG 1.4.3 豁免的 disabled 场景（同 AstCloseButton）。
  * <p>
  * <b>交互：</b>继承 {@link AstInteractiveComponent} 复用 hover/active/focus 动画与键盘可达；
@@ -251,7 +251,7 @@ public class AstTriStateCheckBox extends AstInteractiveComponent {
      * ① 点击循环顺序 UNSELECTED → INDETERMINATE → SELECTED → UNSELECTED（doClick 真实动作路径）；
      * ② setState 直设 / isSelected / isIndeterminate / setSelected 兼容映射 / null 忽略 / ItemListener；
      * ③ 绘制级断言（离屏渲染：选中白对勾、半选白横线、未选无填充、禁用无符号）；
-     * ④ 对比度（白对勾/白横线 vs 加深 primary 底 ≥ 4.5:1，含 element-mac 跨主题）。
+     * ④ 对比度（白对勾/白横线 vs 加深 primary 底 ≥ 4.5:1，含 element-dark 跨主题）。
      */
     @Override
     protected void selfCheck() {
@@ -353,16 +353,15 @@ public class AstTriStateCheckBox extends AstInteractiveComponent {
         // ---- 组④：对比度（白对勾/白横线 vs 加深 primary 底 ≥ 4.5:1）----
         assertContrast(Color.WHITE, fill, "AstTriStateCheckBox 白对勾 vs 加深 primary 底");
         assertContrast(Color.WHITE, fill, "AstTriStateCheckBox 白横线 vs 加深 primary 底");
-        // 跨主题（element-mac）：加深逻辑应自动成立
+        // 跨主题（element-dark）：加深逻辑应自动成立
         String savedTheme = theme().getName();
         try {
-            org.swelement.core.theme.ThemeManager.setCurrent("element-mac");
-            assert theme().isMacStyle() : "应切换到 element-mac";
-            assertContrast(Color.WHITE, checkedFill(), "AstTriStateCheckBox mac 主题白符号 vs 底");
+            org.swelement.core.theme.ThemeManager.setCurrent("element-dark");
+            assertContrast(Color.WHITE, checkedFill(), "AstTriStateCheckBox dark 主题白符号 vs 底");
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedTheme);
         }
-        assert savedTheme.equals(theme().getName()) : "mac 自检应恢复原主题现场";
+        assert savedTheme.equals(theme().getName()) : "dark 自检应恢复原主题现场";
 
         // ---- 键盘可达（非切换模式：校验绑定；doClick 动作路径已由组①验证）----
         assertKeyboardAccessible(cb, "AstTriStateCheckBox");
@@ -429,7 +428,7 @@ public class AstTriStateCheckBox extends AstInteractiveComponent {
         // 全主题：焦点墨对 fillBlank ≥3.0（非文本）
         String savedTcFocusTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(focusInk(), theme().getFillBlank(), tn + " tristate 焦点描边", 3.0f);
             }

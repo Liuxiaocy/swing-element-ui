@@ -344,7 +344,7 @@ public class AstTooltip {
                 // （plain 气泡底曾硬编码 Color.WHITE，dark 下白底浅字；离屏采样验证 → finally 恢复主题）
                 String savedTipTheme = org.swelement.core.theme.ThemeManager.getCurrent().getName();
                 try {
-                    for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                    for (final String dark : new String[]{"element-dark"}) {
                         org.swelement.core.theme.ThemeManager.setCurrent(dark);
                         Color dfb = org.swelement.core.theme.ThemeManager.getCurrent().getFillBlank();
                         currentText = "plain 气泡 dark 回归"; currentEffect = Effect.LIGHT;

@@ -1282,7 +1282,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         // ---- 四主题对比度矩阵：区间端点白字 on 主色底 / 今日格主色文字 on fillBlank 面板底（现状绘制色）----
         String savedDpTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(Color.WHITE, endpointBg(), tn + " AstDatePicker 端点白字 on 端点底");
                 assertContrast(todayInk(), theme().getFillBlank(), tn + " AstDatePicker 今日格文字 on fillBlank 底");
@@ -1299,7 +1299,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         final JFrame[] dpDarkHolder = {null};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {
-                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                for (final String dark : new String[]{"element-dark"}) {
                     org.swelement.core.theme.ThemeManager.setCurrent(dark);
                     AstDatePicker dp = new AstDatePicker(java.time.LocalDate.of(2026, 8, 21));
                     JFrame jfd = new JFrame("DatePicker dark SC"); dpDarkHolder[0] = jfd;

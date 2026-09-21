@@ -961,7 +961,7 @@ public class AstLoading extends AstAbstractComponent {
         // 断言对象为前导全不透明段的实际颜色 vs 遮罩合成面。
         String savedLoadingTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 Color maskRef = org.swelement.core.ElementTheme.composite(getBgColor(), maskHostRef());
                 assertContrast(spinInk(), maskRef, tn + " loading 指示器前导段 on 遮罩", 3.0f);
@@ -977,7 +977,7 @@ public class AstLoading extends AstAbstractComponent {
         final Throwable[] loadDarkErr = {null};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {
-                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                for (final String dark : new String[]{"element-dark"}) {
                     org.swelement.core.theme.ThemeManager.setCurrent(dark);
                     Color dfb = theme().getFillBlank();
                     AstLoading dwrap = new AstLoading(Mode.WRAP, new JLabel("test"));
@@ -1006,7 +1006,7 @@ public class AstLoading extends AstAbstractComponent {
         // 纱像素近乎不透明且 RGB 偏暗，旧亮纱 0xE9EBEF 必不达标。
         String savedFsTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 AstLoading fsx = new AstLoading(Mode.FULLSCREEN, null);
                 if (!theme().isDark()) {

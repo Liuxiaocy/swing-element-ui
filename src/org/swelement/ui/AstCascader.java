@@ -368,7 +368,7 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             Color border = isEnabled() ? (highlighted ? borderInk() : theme().getBorderBase())
                                        : theme().getBorderLight();
             if (invalid) border = invalidInk();
-            int radius = theme().isMacStyle() ? 6 : theme().getRadiusBase() * 2;
+            int radius = theme().getRadiusBase() * 2;
             Shape shape = new java.awt.geom.RoundRectangle2D.Float(
                     0, 0, getWidth() - 1, getHeight() - 1, radius, radius);
             g2.setColor(isEnabled() ? theme().getFillBlank() : theme().getFillBase());
@@ -717,7 +717,7 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
 
     /**
      * 选中行底色：主色沿"远离白字"方向加深到白字 ≥ 4.5:1（AstPagination activeFill 同式）。
-     * <p>原实现选中行直接主色底配白字：2.78:1（light/dark）、4.02:1（mac）、3.65:1（mac-dark），
+     * <p>原实现选中行直接主色底配白字：2.78:1（light/dark），
      * 全不达 AA —— 列表选中行不是按钮实心，不适用 guidelines 的"实心按钮白字"例外。
      * 派生底保留主色相（#409EFF→#3077BF、#0A84FF→#0974DF），视觉变化仅色值微调。</p>
      */
@@ -947,7 +947,7 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         // ---- 四主题对比度矩阵：选中行白字 / hover 末态墨（对绘制实际使用的色断言）----
         String savedCascTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(Color.WHITE, selectedBg(), tn + " Cascader 选中行白字 on 选中底");
                 assertContrast(hoverInk(), theme().getFillBlank(), tn + " Cascader hover 末态墨 on fillBlank 行底");
@@ -963,7 +963,7 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         try { javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             JFrame dcf = null;
             try {
-                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                for (final String dark : new String[]{"element-dark"}) {
                     org.swelement.core.theme.ThemeManager.setCurrent(dark);
                     assertContrast(theme().getTextPrimary(), theme().getFillBlank(),
                             "AstCascader idle row (" + dark + ")");

@@ -42,10 +42,6 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
     /** 表单校验错误态（FormInvalidMarker）：true 时边框替换为 danger 派生描边 */
     private boolean invalid = false;
 
-    // ---- mac 密度分支（isMacStyle=true 时覆盖圆角；行数驱动的高度不变；非 mac 逐像素零变化）----
-    /** mac 输入圆角（覆盖主题基础圆角×2）。 */
-    private static final int MAC_RADIUS = 6;
-
     /** 初始化动画寄存器：聚焦光晕与 hover 过渡动画。 */
     @Override
     protected void initComponent() {
@@ -172,12 +168,12 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
     }
 
     /**
-     * 边框圆角：mac 密度风格固定 {@value #MAC_RADIUS}px；非 mac 沿用主题基础圆角×2（逐像素零变化）。
+     * 边框圆角：沿用主题基础圆角×2。
      *
      * @return 圆角半径（像素）
      */
     private int borderRadius() {
-        return theme().isMacStyle() ? MAC_RADIUS : theme().getRadiusBase() * 2;
+        return theme().getRadiusBase() * 2;
     }
 
     /**
@@ -230,21 +226,6 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
         assert ta.isEnabled() && ta.area.isEnabled() : "re-enabled";
         // 对比度：文字 vs 背景
         assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "textarea text on bg");
-
-        // ---- mac 密度分支（element-mac）：圆角 6（行数驱动的高度不变）；切回原主题恢复现场 ----
-        String savedMacTheme = theme().getName();
-        try {
-            org.swelement.core.theme.ThemeManager.setCurrent("element-mac");
-            assert theme().isMacStyle() : "should switch to element-mac";
-            AstTextArea mta = new AstTextArea("mac", 3, 20);
-            assert mta.borderRadius() == MAC_RADIUS
-                    : "mac 文本域圆角应为 6, got " + mta.borderRadius();
-            assert mta.getPreferredSize().height >= 60
-                    : "mac 下行数仍驱动高度，3 行 >= 60px, got " + mta.getPreferredSize().height;
-        } finally {
-            org.swelement.core.theme.ThemeManager.setCurrent(savedMacTheme);
-        }
-        assert savedMacTheme.equals(theme().getName()) : "mac 自检应恢复原主题现场";
 
         // ---- 评审批 D：占位符顶对齐 + invalid 描边 ----
         // 占位符顶对齐：3 行（≥60px 高）占位符墨迹顶部应落在 y∈[6,14]（8+ascent 附近），
@@ -313,7 +294,7 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
         // 禁用描边 #E4E7ED：WCAG 1.4.11 豁免禁用控件，不断言。
         String savedTaBorderTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(focusInk(), theme().getFillBase(), tn + " AstTextArea 焦点描边 on fillBase 底", 3.0f);
                 assertContrast(focusInk(), theme().getFillBlank(), tn + " AstTextArea 焦点描边 on 白底", 3.0f);

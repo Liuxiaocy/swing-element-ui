@@ -479,7 +479,7 @@ public class AstRate extends AstInteractiveComponent {
         //      豁免不成立）→ warning 必须派生到达标（对绘制实际使用的色断言）----
         String savedRateTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(starInk(), theme().getFillBlank(), tn + " rate 满星填充 on 星底", 3.0f);
                 // 色相语义守护：warning 派生只许向黑推进、保留"红>绿>蓝"的金色相，
@@ -508,7 +508,7 @@ public class AstRate extends AstInteractiveComponent {
         final Throwable[] rateDarkErr = {null};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {
-                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                for (final String dark : new String[]{"element-dark"}) {
                     org.swelement.core.theme.ThemeManager.setCurrent(dark);
                     Color dfb = theme().getFillBlank();
                     AstRate drt = new AstRate(5, true, 0);

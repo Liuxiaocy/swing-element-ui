@@ -36,7 +36,7 @@ import java.beans.PropertyChangeListener;
  *   <li>遮罩位于 target 所在层的最顶部（position 0），天然拦截落在其上的鼠标事件</li>
  *   <li>重复 install 同一 target 幂等：返回既有 Handle</li>
  *   <li>遮罩底色取主题 token（浅色主题白底、深色主题用深色表面），指示器用
- *       {@code theme().getPrimary()}；环/遮罩无圆角，isMacStyle 无需特判</li>
+ *       {@code theme().getPrimary()}；环/遮罩无圆角</li>
  * </ul>
  */
 public final class AstProgressOverlay {
@@ -440,7 +440,7 @@ public final class AstProgressOverlay {
         // 尾迹 alpha 淡化为运动语义不断言，断言对象为前导全不透明段 vs 遮罩底面。
         String savedOverlayTheme = org.swelement.core.theme.ThemeManager.getCurrent().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 org.swelement.core.theme.Theme t =
                         org.swelement.core.theme.ThemeManager.getCurrent();

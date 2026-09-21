@@ -26,7 +26,7 @@ import java.awt.image.BufferedImage;
  * 同样不会自停，仍须经组件 API 收口。</p>
  * <p>
  * 颜色全部取主题 token：弧段 {@code theme().getPrimary()}，轨道
- * {@code theme().getBorderLight()}；环无圆角概念，isMacStyle 无需特判。
+ * {@code theme().getBorderLight()}；环无圆角概念。
  * 非文字图形（环弧），不做 WCAG 4.5:1 文字对比度断言（规范豁免，同 AstLoading 指示器）。
  * <p>
  * 绘制与布局解耦（同 AstCloseButton）：渲染以实际组件尺寸为准，
@@ -324,7 +324,7 @@ public class AstCircularProgress extends AstDisplayComponent {
         // 轨道 token 在 mac-dark 带_alpha，先合成到卡片面（fillBlank）再作对照面
         String savedCpTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 Color trackRef = cp.trackRef();
                 assertContrast(cp.arcInk(), trackRef, tn + " progress 弧段 on 轨道", 3.0f);

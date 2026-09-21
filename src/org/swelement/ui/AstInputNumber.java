@@ -38,7 +38,7 @@ import java.util.function.Consumer;
  * <p>设计：输入框居中，左右两侧 +/- 按钮。按钮 hover 动画（150ms easeInOut）。
  * 长按按钮 500ms 后每 100ms 自动步进（加速）。键盘上下箭头也可步进。
  * 数值越界 clamp；输入非法字符不更新。
- * S-6 圆角语义统一：整体补 4px 圆角外框（arc=直径语义，radiusBase*2；mac 密度 arc 6），
+ * S-6 圆角语义统一：整体补 4px 圆角外框（arc=直径语义，radiusBase*2），
  * 步进按钮只保留内侧 1px 分隔线；内嵌 LAF JTextField 显式同步主题 token 底色（不透明度关闭，
  * 由外层圆角底透出，dark 下不再出现 LAF 白底黑字）。
  *
@@ -70,8 +70,6 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
 
     /** 步进按钮宽度（px）。 */
     private static final int BTN_W = 32;
-    /** mac 密度风格外框圆角（arc=直径语义 → 半径 3px，与 AstInput/AstSelect mac 分支一致）。 */
-    private static final int MAC_RADIUS = 6;
     /** 大号尺寸档位常量。 */
     public static final int SIZE_LARGE = 0, /** 默认尺寸档位常量。 */ SIZE_DEFAULT = 1, /** 小号尺寸档位常量。 */ SIZE_SMALL = 2;
     private static final int[] TIER_HEIGHT = {40, 32, 28};
@@ -180,13 +178,13 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
     }
 
     /**
-     * 外框圆角（S-6 圆角语义统一，arc=直径语义）：非 mac {@code radiusBase*2}（半径 4px，
-     * 与输入家族一致）；mac 密度风格固定 {@value #MAC_RADIUS}px（半径 3px）。
+     * 外框圆角（S-6 圆角语义统一，arc=直径语义）：{@code radiusBase*2}（半径 4px，
+     * 与输入家族一致）。
      *
      * @return 圆角直径（像素，arc 语义）
      */
     private float borderRadius() {
-        return theme().isMacStyle() ? MAC_RADIUS : theme().getRadiusBase() * 2f;
+        return theme().getRadiusBase() * 2f;
     }
 
     /** 外框底色：启用 fillBlank（light #FFFFFF 与旧白底一致）、禁用 fillBase。 */
@@ -522,7 +520,7 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
                 AstInputNumber rn = new AstInputNumber(0, 100, 1, 50);
                 rn.setBounds(0, 0, 140, 32);
                 rn.doLayout();
-                // 断言 1：非 mac 圆角档 = radiusBase*2（arc 语义）
+                // 断言 1：圆角档 = radiusBase*2（arc 语义）
                 assert rn.borderRadius() == theme().getRadiusBase() * 2f
                         : "InputNumber 外框圆角应为 radiusBase*2, got " + rn.borderRadius();
                 java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
@@ -551,16 +549,6 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
             } catch (Throwable t) { s6Err[0] = t; }
         }}); } catch (Throwable t) { s6Err[0] = t; }
         if (s6Err[0] != null) throw new RuntimeException(s6Err[0]);
-        // mac 密度分支：外框圆角 arc 6（半径 3px）
-        String savedS6Theme = theme().getName();
-        try {
-            org.swelement.core.theme.ThemeManager.setCurrent("element-mac");
-            AstInputNumber mn = new AstInputNumber(0, 100, 1, 50);
-            assert mn.borderRadius() == 6f : "mac InputNumber 外框圆角应为 6, got " + mn.borderRadius();
-        } finally {
-            org.swelement.core.theme.ThemeManager.setCurrent(savedS6Theme);
-        }
-        assert savedS6Theme.equals(theme().getName()) : "S-6 mac 分支后主题现场应恢复";
         // FormValueProvider 取值契约
         AstInputNumber fn2 = new AstInputNumber(0, 100, 1, 50);
         assert fn2.getFormValue().equals("50") : "AstInputNumber.getFormValue";
@@ -586,7 +574,7 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         final Throwable[] inDarkErr = {null};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {
-                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                for (final String dark : new String[]{"element-dark"}) {
                     org.swelement.core.theme.ThemeManager.setCurrent(dark);
                     Color dfb = theme().getFillBlank();
                     assertContrast(theme().getTextPrimary(), dfb, "InputNumber btn text (" + dark + ")");

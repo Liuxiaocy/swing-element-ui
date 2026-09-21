@@ -166,26 +166,18 @@ public final class ThemeManager {
     /**
      * 确保默认主题已注册。
      * <p>
-     * 幂等注册四个内置主题（{@link ElementLightTheme}、{@link ElementDarkTheme}、
-     * {@link ElementMacTheme} 与 {@link ElementMacDarkTheme}）：缺失哪个就补注册哪个，
-     * 已注册的不动，current 始终保持为第一个注册的主题（element-light）。
+     * 幂等注册两个内置主题（{@link ElementLightTheme} 与 {@link ElementDarkTheme}）：
+     * 缺失哪个就补注册哪个，已注册的不动，current 始终保持为第一个注册的主题（element-light）。
      * </p>
      */
-    /** Ensure default themes are registered. Idempotently registers the four built-in themes
-     *  (element-light + element-dark + element-mac + element-mac-dark); missing ones are added,
-     *  existing ones untouched. */
+    /** Ensure default themes are registered. Idempotently registers the two built-in themes
+     *  (element-light + element-dark); missing ones are added, existing ones untouched. */
     public static void ensureDefaultTheme() {
         if (!themes.containsKey("element-light")) {
             registerTheme(new ElementLightTheme());
         }
         if (!themes.containsKey("element-dark")) {
             registerTheme(new ElementDarkTheme());
-        }
-        if (!themes.containsKey("element-mac")) {
-            registerTheme(new ElementMacTheme());
-        }
-        if (!themes.containsKey("element-mac-dark")) {
-            registerTheme(new ElementMacDarkTheme());
         }
     }
 
@@ -322,7 +314,7 @@ public final class ThemeManager {
             removeThemeChangeListener(badListener);
             removeThemeChangeListener(goodListener);
 
-            // 测试11: ensureDefaultTheme 幂等注册四主题（light/dark/mac/mac-dark）
+            // 测试11: ensureDefaultTheme 幂等注册双主题（light/dark）
             themes.clear();
             current = null;
             ensureDefaultTheme();
@@ -330,36 +322,28 @@ public final class ThemeManager {
             assert "element-light".equals(getCurrent().getName()) : "default current theme should be element-light";
             assert themes.containsKey("element-light") : "element-light should be registered";
             assert themes.containsKey("element-dark") : "element-dark should be registered";
-            assert themes.containsKey("element-mac") : "element-mac should be registered";
-            assert themes.containsKey("element-mac-dark") : "element-mac-dark should be registered";
-            assert themes.size() == 4 : "ensureDefaultTheme should register exactly four built-in themes, actual=" + themes.size();
+            assert themes.size() == 2 : "ensureDefaultTheme should register exactly two built-in themes, actual=" + themes.size();
             // 再次调用不重复注册
             int sizeBefore = themes.size();
             ensureDefaultTheme();
             assert themes.size() == sizeBefore : "ensureDefaultTheme should not register again";
             // 部分缺失时只补注册缺失的那个（幂等语义）
-            themes.remove("element-mac-dark");
+            themes.remove("element-dark");
             current = themes.get("element-light");
             ensureDefaultTheme();
-            assert themes.size() == 4 && themes.containsKey("element-mac-dark")
+            assert themes.size() == 2 && themes.containsKey("element-dark")
                     : "ensureDefaultTheme should re-register only the missing theme";
             assert getCurrent() == themes.get("element-light")
                     : "ensureDefaultTheme must not change current when light exists";
-            // 注册顺序：light → dark → mac → mac-dark
+            // 注册顺序：light → dark
             List<String> builtIn = new ArrayList<String>(themes.keySet());
             assert "element-light".equals(builtIn.get(0)) && "element-dark".equals(builtIn.get(1))
-                    && "element-mac".equals(builtIn.get(2)) && "element-mac-dark".equals(builtIn.get(3))
                     : "built-in themes registration order mismatch: " + builtIn;
 
-            // 测试12: 四主题 setCurrent 往返
+            // 测试12: 双主题 setCurrent 往返
             setCurrent("element-dark");
             assert "element-dark".equals(getCurrent().getName()) : "should switch to element-dark";
-            setCurrent("element-mac");
-            assert "element-mac".equals(getCurrent().getName()) : "should switch to element-mac";
-            assert getCurrent().isMacStyle() && !getCurrent().isDark() : "element-mac should be mac light style";
-            setCurrent("element-mac-dark");
-            assert "element-mac-dark".equals(getCurrent().getName()) : "should switch to element-mac-dark";
-            assert getCurrent().isMacStyle() && getCurrent().isDark() : "element-mac-dark should be mac dark style";
+            assert getCurrent().isDark() : "element-dark should be dark";
             setCurrent("element-light");
             assert "element-light".equals(getCurrent().getName()) : "should switch back to element-light";
 
@@ -372,7 +356,7 @@ public final class ThemeManager {
             assert mock.getSpaceLg() == 24 : "spaceLg should be 24";
             assert mock.getSpaceXl() == 32 : "spaceXl should be 32";
             assert mock.getSpaceXxl() == 48 : "spaceXxl should be 48";
-            // 四个内置主题间距 token 必须与接口默认值逐一相同（明暗一致、mac 一致）
+            // 四个内置主题间距 token 必须与接口默认值逐一相同（明暗一致）
             for (Theme t : themes.values()) {
                 assert t.getSpaceXs() == 4 && t.getSpaceSm() == 8 && t.getSpaceMd() == 16
                         && t.getSpaceLg() == 24 && t.getSpaceXl() == 32 && t.getSpaceXxl() == 48
@@ -399,7 +383,7 @@ public final class ThemeManager {
             assert mock.getFontBody().equals(mock.getFontBase()) : "fontBody should equal fontBase";
             assert mock.getFontBody().getStyle() == Font.PLAIN : "fontBody style should be PLAIN";
             assert mock.getFontCaption().equals(mock.getFontSmall()) : "fontCaption should equal fontSmall";
-            // 内置主题（含 mac 系 large=BOLD）的预设派生关系一致
+            // 内置主题的预设派生关系一致
             for (Theme t : themes.values()) {
                 assert t.getFontTitle().equals(t.getFontLarge()) : "fontTitle derivation: " + t.getName();
                 assert t.getFontSubtitle().equals(t.getFontBase().deriveFont(Font.BOLD))

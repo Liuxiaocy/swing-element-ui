@@ -88,12 +88,6 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     /** 输入建议候选行高（px）：S-12 选项行高统一 32（原 36，与 Select/Cascader/AutoComplete 同档）。 */
     private static final int ITEM_HEIGHT = 32;
 
-    // ---- mac 密度分支（isMacStyle=true 时覆盖 tier 高度/圆角；非 mac 逐像素零变化）----
-    /** mac 控件高度（覆盖各尺寸档位高度，统一 28）。 */
-    private static final int MAC_HEIGHT = 28;
-    /** mac 输入圆角（覆盖主题基础圆角×2）。 */
-    private static final int MAC_RADIUS = 6;
-
     private int tier = SIZE_DEFAULT;
 
     /** 文本模式常量。 */
@@ -267,22 +261,13 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     }
 
     /**
-     * 上/下内边距（px）：桌面档位直取 {@link #TIER_VPAD}；mac 分支按字体度量高收紧。
-     * <p>mac 控件高度统一 {@value #MAC_HEIGHT}（覆盖三档高度），而正文 16pt 的字体度量高
-     * 已达 22px（14pt 为 19px）：沿用桌面档位内边距（LARGE 10px）会把文字可见区压到
-     * 28-2×10=8px，字形上下被裁 9px（{@code InputDemo} 三档演示可直接看到大档文字缺口）。
-     * 故取 {@code min(档位内边距, (MAC_HEIGHT - 字体度量高)/2)}：三档实得 3/4/4px，
-     * 文字完整且仍垂直居中——按计划「调布局、不回退字号」。</p>
+     * 上/下内边距（px）：直取桌面档位 {@link #TIER_VPAD}。
      *
      * @param t 尺寸档位
      * @return 上/下内边距（像素）
      */
     private int vpad(int t) {
-        int pad = TIER_VPAD[t];
-        if (!theme().isMacStyle()) return pad;
-        FontMetrics fm = field.getFontMetrics(tierFont(t));
-        int textH = fm.getAscent() + fm.getDescent();
-        return Math.max(0, Math.min(pad, (MAC_HEIGHT - textH) / 2));
+        return TIER_VPAD[t];
     }
 
     private void applyTier() {
@@ -298,12 +283,12 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     @Override
     public Dimension getPreferredSize() {
         Dimension d = super.getPreferredSize();
-        d.height = theme().isMacStyle() ? MAC_HEIGHT : TIER_HEIGHT[tier];
+        d.height = TIER_HEIGHT[tier];
         return d;
     }
 
     /**
-     * 最小尺寸：宽度可压缩，高度不低于首选高度（档位 40/32/28、mac 28 不压缩）。
+     * 最小尺寸：宽度可压缩，高度不低于首选高度（档位 40/32/28 不压缩）。
      * <p>输入家族高度是固定档位（自绘边框与文字按档位垂直居中），父容器高度不足或
      * 新增组件时布局管理器按最小尺寸挤压 —— 默认最小高由内部布局推导（实测 35，
      * 与 32 档不一致且仍可被压得更小），会把组件压出档位。这里钉住高度 = 首选高度。</p>
@@ -728,12 +713,12 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     }
 
     /**
-     * 边框圆角：mac 密度风格固定 {@value #MAC_RADIUS}px；非 mac 沿用主题基础圆角×2（逐像素零变化）。
+     * 边框圆角：沿用主题基础圆角×2。
      *
      * @return 圆角半径（像素）
      */
     private int borderRadius() {
-        return theme().isMacStyle() ? MAC_RADIUS : theme().getRadiusBase() * 2;
+        return theme().getRadiusBase() * 2;
     }
 
     /**
@@ -969,54 +954,13 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "input text on bg");
         assertContrast(theme().getTextRegular(), theme().getFillBlank(), "input counter");
 
-        // ---- mac 密度分支（element-mac）：各档位高度统一 28、圆角 6；切回原主题恢复现场 ----
-        String savedMacTheme = theme().getName();
-        try {
-            org.swelement.core.theme.ThemeManager.setCurrent("element-mac");
-            assert theme().isMacStyle() : "should switch to element-mac";
-            AstInput md = new AstInput("mac");
-            assert md.getPreferredSize().height == MAC_HEIGHT
-                    : "mac DEFAULT height 28, got " + md.getPreferredSize().height;
-            md.setSize(SIZE_LARGE);
-            assert md.getPreferredSize().height == MAC_HEIGHT
-                    : "mac LARGE height 28, got " + md.getPreferredSize().height;
-            md.setSize(SIZE_SMALL);
-            assert md.getPreferredSize().height == MAC_HEIGHT
-                    : "mac SMALL height 28, got " + md.getPreferredSize().height;
-            assert md.getMinimumSize().height == MAC_HEIGHT
-                    : "mac min height 28 (不随档位/主题压缩), got " + md.getMinimumSize().height;
-            assert md.borderRadius() == MAC_RADIUS
-                    : "mac 输入圆角应为 6, got " + md.borderRadius();
-
-            // ---- mac 三档「文字不裁剪」：离屏渲染采样文字墨迹高，与同字体在足够高容器中的
-            //      完整墨迹比对（内边距若按桌面档位取值，28px 高内 LARGE 16pt 会被裁掉 9px）；
-            //      同时断言墨迹上下均未侵入内边距区（贴边/压边框）。 ----
-            for (int t = 0; t < 3; t++) {
-                AstInput mc = new AstInput("");
-                mc.setSize(t);
-                mc.setText("Ag汉字");             // 升部 A + 降部 g + CJK 满高字形，缺一档会漏检
-                int full = mc.inkHeightForTest(160, 60);
-                int[] band = mc.inkBandForTest(160, MAC_HEIGHT);
-                int got = band[1] - band[0] + 1;
-                int pad = mc.vpad(t);
-                assert full > 0 && got >= full
-                        : "mac 档位 " + t + " 文字被裁切：墨迹高 " + got + " < 完整墨迹 " + full;
-                assert band[0] >= pad && band[1] <= MAC_HEIGHT - 1 - pad
-                        : "mac 档位 " + t + " 文字墨迹侵入内边距区：墨迹 [" + band[0] + "," + band[1]
-                          + "] 内边距 " + pad + "px";
-            }
-        } finally {
-            org.swelement.core.theme.ThemeManager.setCurrent(savedMacTheme);
-        }
-        assert savedMacTheme.equals(theme().getName()) : "mac 自检应恢复原主题现场";
-
-        // ---- 四主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：焦点描边 + invalid 描边（对绘制实际使用的色断言）----
+        // ---- 双主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：焦点描边 + invalid 描边（对绘制实际使用的色断言）----
         // 2px 描边是焦点状态的图形载体（4px α 淡环为装饰性附加，不作断言对象）；
         // 底色 hover 时 lerp(fillBlank→fillBase)，最不利相邻面取 fillBase。
         // 禁用描边 #E4E7ED：WCAG 1.4.11 豁免禁用控件，不断言。
         String savedInputBorderTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(focusInk(), theme().getFillBase(), tn + " AstInput 焦点描边 on fillBase 底", 3.0f);
                 assertContrast(focusInk(), theme().getFillBlank(), tn + " AstInput 焦点描边 on 白底", 3.0f);
@@ -1037,7 +981,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
             assert iconHoverInk().getRGB() == new Color(0x303133).getRGB()
                     : "light 图标 hover 墨必须与旧硬编码 #303133 逐位一致, got " + iconHoverInk();
             // 2) 全主题对比度：图标墨对字段底 fillBlank ≥ 4.5:1
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(iconInk(), theme().getFillBlank(), tn + " AstInput 图标墨");
                 assertContrast(iconHoverInk(), theme().getFillBlank(), tn + " AstInput 图标 hover 墨");
@@ -1140,47 +1084,6 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
             }
         }
         throw new AssertionError("eye button not found in AstInput");
-    }
-
-    /**
-     * 自检采样：把本组件按 {@code width×height} 布局后离屏绘制，返回文字墨迹的像素行区间。
-     * <p>口径与 {@code DocScreenshotGen} 一致（底色铺 {@code fillBlank}、开文字抗锯齿）；
-     * 扫描列带取 {@code x ∈ [12, width-12]} 避开圆角弧线，行带上下各内收 1px 避开
-     * 1px 边框描边（其色差同样超阈值）。与底色分量差之和 &gt; 60 即判为墨迹。</p>
-     *
-     * @param width  采样宽度
-     * @param height 采样高度
-     * @return {@code {top, bottom}} 墨迹行区间；无墨迹时返回 {@code {-1, -1}}
-     */
-    private int[] inkBandForTest(int width, int height) {
-        setSize(width, height);
-        doLayout();
-        for (Component c : getComponents()) if (c instanceof Container) ((Container) c).doLayout();
-        BufferedImage img = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
-        Graphics2D g = img.createGraphics();
-        Color bg = theme().getFillBlank();
-        g.setColor(bg);
-        g.fillRect(0, 0, width, height);
-        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-        try { paint(g); } finally { g.dispose(); }
-        int top = -1, bottom = -1;
-        // y 从 2 起、到 height-3 止：跳过上下各 1px 的圆角边框描边（其色差亦超阈值）
-        for (int y = 2; y < height - 2; y++) {
-            for (int x = 12; x < width - 12; x++) {
-                Color p = new Color(img.getRGB(x, y));
-                int d = Math.abs(p.getRed() - bg.getRed())
-                        + Math.abs(p.getGreen() - bg.getGreen())
-                        + Math.abs(p.getBlue() - bg.getBlue());
-                if (d > 60) { if (top < 0) top = y; bottom = y; break; }
-            }
-        }
-        return new int[]{top, bottom};
-    }
-
-    /** 自检采样：文字墨迹像素高（{@link #inkBandForTest} 的高，无墨迹返回 0）。 */
-    private int inkHeightForTest(int width, int height) {
-        int[] band = inkBandForTest(width, height);
-        return band[0] < 0 ? 0 : band[1] - band[0] + 1;
     }
 
     /** 测试辅助：统计 AstInput 子树中的 AstIcon 数量。 */

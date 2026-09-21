@@ -1186,8 +1186,8 @@ public class AnimatedPopup extends JComponent {
                 p.getContent().add(spacer);
                 String savedBorderTheme = org.swelement.core.theme.ThemeManager.getCurrent().getName();
                 try {
-                    for (final String tn : new String[]{"element-light", "element-mac",
-                            "element-dark", "element-mac-dark"}) {
+                    for (final String tn : new String[]{"element-light",
+                            "element-dark"}) {
                         org.swelement.core.theme.ThemeManager.setCurrent(tn);
                         org.swelement.core.theme.Theme cur = org.swelement.core.theme.ThemeManager.getCurrent();
                         Color token = popupBorderColor();

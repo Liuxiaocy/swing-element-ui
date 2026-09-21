@@ -399,7 +399,7 @@ public class AstAutoComplete extends AstAbstractComponent {
      * 自检：① 参数校验与前缀过滤（大小写不敏感、空文本不匹配、8 条上限）；
      * ② 真实窗口内浮层展示 + 键盘 ↑↓/Enter 回写 + 监听器回调；
      * ③ 点击候选回写；④ 无匹配不弹/自动收起；⑤ Esc 关闭；
-     * ⑥ 对比度（高亮前缀/正文 vs 白色弹层底 ≥ 4.5:1，含 element-mac 跨主题）。
+     * ⑥ 对比度（高亮前缀/正文 vs 白色弹层底 ≥ 4.5:1，含 element-dark 跨主题）。
      */
     @Override
     protected void selfCheck() {
@@ -524,22 +524,12 @@ public class AstAutoComplete extends AstAbstractComponent {
         // ---- 对比度：高亮前缀/正文 vs 弹层底 fillBlank（≥ 4.5:1；light #FFFFFF 与旧白底一致） ----
         assertContrast(ac.prefixHighlight(), theme().getFillBlank(), "AstAutoComplete 高亮前缀 vs 弹层底");
         assertContrast(theme().getTextRegular(), theme().getFillBlank(), "AstAutoComplete 候选正文 vs 弹层底");
-        // element-mac 跨主题：加深派生仍达标，且恢复现场
-        String savedTheme = theme().getName();
-        try {
-            org.swelement.core.theme.ThemeManager.setCurrent("element-mac");
-            assert theme().isMacStyle() : "应切换到 element-mac";
-            assertContrast(ac.prefixHighlight(), theme().getFillBlank(), "AstAutoComplete 高亮前缀 vs 弹层底 (element-mac)");
-        } finally {
-            org.swelement.core.theme.ThemeManager.setCurrent(savedTheme);
-        }
-        assert savedTheme.equals(theme().getName()) : "自检应恢复原主题现场";
 
         // ---- dark 白底回归：弹层底已 token 化（AnimatedPopup fillBlank），深色主题下
         //      前缀高亮/正文派生必须对 fillBlank 达标（否则 dark 下弹层浅字不可读）----
         String savedAcDarkTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-dark", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(ac.prefixHighlight(), theme().getFillBlank(), tn + " AstAutoComplete 高亮前缀 vs 弹层底");
                 assertContrast(theme().getTextRegular(), theme().getFillBlank(), tn + " AstAutoComplete 候选正文 vs 弹层底");

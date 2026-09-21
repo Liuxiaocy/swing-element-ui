@@ -510,8 +510,7 @@ public class AstPagination extends AstAbstractComponent {
         // 根因：文字块未走主题 token，且行总宽度未计入信息簇与页码簇之间的分区间隙。
         String savedTheme = theme().getName();
         try {
-            for (String themeName : new String[]{"element-light", "element-dark",
-                    "element-mac", "element-mac-dark"}) {
+            for (String themeName : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(themeName);
                 AstPagination t = new AstPagination(100, 10, 1);
                 Dimension tp = t.getPreferredSize();

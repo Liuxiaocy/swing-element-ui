@@ -104,7 +104,7 @@ public class AstSplitButtonDemo {
     private static JPanel themeBar() {
         JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
         bar.setOpaque(false);
-        String[] themes = { "element-light", "element-dark", "element-mac", "element-mac-dark" };
+        String[] themes = { "element-light", "element-dark" };
         for (final String name : themes) {
             JButton b = new JButton(name);
             b.addActionListener(new java.awt.event.ActionListener() {
@@ -125,7 +125,7 @@ public class AstSplitButtonDemo {
      * ③ 次级区按下 → AstMenu 经 AnimatedPopup 弹出（isMenuOpen），再次按下收起；
      * ④ JPopupMenu 原生弹出 / 收起；⑤ 无供给器次级区静默且不误触主区；
      * ⑥ 禁用两区均不触发；⑦ doClick 键盘路径触发主动作；⑧ 离屏绘制不抛异常
-     * （默认主题 + element-mac 分支）。
+     * （默认主题 + element-dark 分支）。
      */
     static void selfCheck() {
         final Throwable[] err = { null };
@@ -217,13 +217,11 @@ public class AstSplitButtonDemo {
             assert runnable[0] == 2 && listener[0] == 2
                     : "doClick 应触发主区动作, runnable=" + runnable[0] + " listener=" + listener[0];
 
-            // ---- ⑧ 离屏绘制不抛异常（默认主题 + element-mac 分支）----
+            // ---- ⑧ 离屏绘制不抛异常（默认主题 + element-dark 分支）----
             paint(sb);
             String saved = ThemeManager.getCurrent().getName();
             try {
-                ThemeManager.setCurrent("element-mac");
-                paint(sb);
-                ThemeManager.setCurrent("element-mac-dark");
+                ThemeManager.setCurrent("element-dark");
                 paint(sb);
             } finally {
                 if (!ThemeManager.getCurrent().getName().equals(saved)) {

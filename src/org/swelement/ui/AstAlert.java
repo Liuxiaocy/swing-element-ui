@@ -61,9 +61,6 @@ public class AstAlert extends AstContainerComponent {
     /** S-9：告警标题字体 = small 档 14 + BOLD（行内强调；绘制与 selfCheck 共用同一公式）。 */
     Font alertTitleFont() { return theme().getFontSmall().deriveFont(Font.BOLD); }
 
-    /** mac 密度风格圆角（S-6 arc=直径语义 → 半径 3px；非 mac 用 radiusBase*2 → 半径 4px）。 */
-    private static final int MAC_RADIUS = 6;
-
     /** 内边距（标题/描述区域的上下留白）。 */
     private static final int PAD = 12;
     /** 标题行高度（像素）。 */
@@ -262,8 +259,8 @@ public class AstAlert extends AstContainerComponent {
         Graphics2D g2 = createGraphics(g);
         int w = getWidth();
         int boxH = Math.min(getHeight(), computeFixedH(w));
-        // S-6 圆角语义统一：告警条整体 4px 圆角（arc=直径语义 radiusBase*2；mac 密度 arc 6）
-        float arc = theme().isMacStyle() ? MAC_RADIUS : theme().getRadiusBase() * 2f;
+        // S-6 圆角语义统一：告警条整体 4px 圆角（arc=直径语义 radiusBase*2）
+        float arc = theme().getRadiusBase() * 2f;
         RoundRectangle2D shell = new RoundRectangle2D.Float(0, 0, w, boxH, arc, arc);
         Shape oldClip = g2.getClip();
         g2.clip(shell);
@@ -499,7 +496,7 @@ public class AstAlert extends AstContainerComponent {
                         : "light tint 必须与旧硬编码逐位一致 type=" + t + " got=" + d + " legacy=" + legacy[t];
             }
             // 2) 全主题对比度矩阵：标题 textPrimary / 描述字 textRegular on 类型 tint ≥ 4.5:1
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 for (int t = 0; t < 4; t++) {
                     assertContrast(theme().getTextPrimary(), bgTint(t),

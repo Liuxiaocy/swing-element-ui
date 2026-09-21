@@ -147,11 +147,6 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         return t == SIZE_LARGE ? theme().getFontBase() : theme().getFontSmall();
     }
 
-    // ---- mac 密度分支（isMacStyle=true 时覆盖 tier 高度/圆角；非 mac 逐像素零变化）----
-    /** mac 控件高度（覆盖各尺寸档位高度，统一 28）。 */
-    private static final int MAC_HEIGHT = 28;
-    /** mac 选择框圆角（覆盖非 mac 硬编码 8px）。 */
-    private static final int MAC_RADIUS = 6;
     /** 档位 → 多选标签尺寸：档位越高标签越大，小档位统一取 SMALL 以免撑破输入框高度。 */
     private static final int[] TIER_TAG = {AstTag.SIZE_DEFAULT, AstTag.SIZE_SMALL, AstTag.SIZE_SMALL};
     /** 多选已选项标签配色：INFO + light（浅灰底深灰字，与输入框白底协调且对比度达标）。 */
@@ -320,12 +315,12 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     @Override
     public Dimension getPreferredSize() {
         Dimension d = super.getPreferredSize();
-        d.height = theme().isMacStyle() ? MAC_HEIGHT : TIER_HEIGHT[tier];
+        d.height = TIER_HEIGHT[tier];
         return d;
     }
 
     /**
-     * 最小尺寸：宽度可压缩，高度不低于首选高度（档位 40/32/28、mac 28 不压缩）。
+     * 最小尺寸：宽度可压缩，高度不低于首选高度（档位 40/32/28 不压缩）。
      * <p>默认最小尺寸由内部布局推导（实测高度 0），父容器高度不足或新增组件时
      * 下拉框会被整体压扁（触发框/标签区/清空钮全部错位）。这里钉住高度 = 首选高度；
      * 弹层「宿主 resize 即关」语义不依赖最小高度，多选标签溢出仍由 “+N” 折叠消化。</p>
@@ -884,8 +879,8 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         // S-1：默认边框 borderBase（light=#DCDFE6 与旧硬编码逐位一致）、禁用边框 borderLight（light=#E4E7ED 一致）
         Color border = isEnabled() ? (highlighted ? borderInk() : theme().getBorderBase()) : theme().getBorderLight();
         if (invalid) border = invalidInk();
-        // S-6：非 mac 走主题圆角 token（arc=直径语义，radiusBase*2 → 半径 4px，与输入家族一致，
-        // light/dark 下与旧硬编码 8 逐像素零变化）；mac 密度固定 arc 6（半径 3px）
+        // S-6：圆角走主题圆角 token（arc=直径语义，radiusBase*2 → 半径 4px，与输入家族一致，
+        // light/dark 下与旧硬编码 8 逐像素零变化）
         int radius = borderRadius();
         Shape shape = new RoundRectangle2D.Float(0, 0, getWidth() - 1, getHeight() - 1, radius, radius);
         // 字段底 = 主题 fillBlank（light #FFFFFF 零变化；dark 下不再白底浅字）
@@ -923,14 +918,13 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     }
 
     /**
-     * 边框圆角（S-6 圆角语义统一）：mac 密度风格固定 {@value #MAC_RADIUS}px（arc=直径 → 半径 3px）；
-     * 非 mac 走主题圆角 token {@code radiusBase*2}（arc=直径 → 半径 4px，与 AstInput/AstButton 家族一致；
-     * light/dark 下与旧硬编码 8 逐像素零变化）。
+     * 边框圆角（S-6 圆角语义统一）：走主题圆角 token {@code radiusBase*2}
+     * （arc=直径 → 半径 4px，与 AstInput/AstButton 家族一致；light/dark 下与旧硬编码 8 逐像素零变化）。
      *
      * @return 圆角直径（像素，arc 语义）
      */
     private int borderRadius() {
-        return theme().isMacStyle() ? MAC_RADIUS : theme().getRadiusBase() * 2;
+        return theme().getRadiusBase() * 2;
     }
 
     /**
@@ -986,8 +980,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     /**
      * 选中项文字墨：主色沿"远离 hover 面"方向加深到 ≥ 4.5:1（AstMenu.activeInk 同族公式，
      * 对照面取 hover 渐变较暗端 fillBase——light #F5F7FA 与旧硬编码一致，达标即覆盖面板底）。
-     * <p>原实现选中项文字直接用生主色：对 #F5F7FA 仅 2.59:1（light/dark）、3.74:1（mac）、
-     * 3.39:1（mac-dark），全不达 AA。</p>
+     * <p>原实现选中项文字直接用生主色：对 #F5F7FA 仅 2.59:1（light/dark），全不达 AA。</p>
      */
     Color selectedInk() { return ElementTheme.ensureContrast(theme().getPrimary(), theme().getFillBase(), 4.5f); }
 
@@ -1023,10 +1016,9 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         // 对比度（面 = fillBlank：light 与旧白底一致，dark 下随主题）
         assertContrast(theme().getTextRegular(), theme().getFillBlank(), "select text on fillBlank");
 
-        // S-6 圆角语义：非 mac 边框圆角走主题 token（arc=直径 → radiusBase*2，light/dark=8），
-        // 不再硬编码；mac 分支断言见下方 element-mac 段
+        // S-6 圆角语义：边框圆角走主题 token（arc=直径 → radiusBase*2，light/dark=8），不再硬编码
         assert new AstSelect(new String[]{"圆角"}).borderRadius() == theme().getRadiusBase() * 2
-                : "非 mac 选择框圆角应为 radiusBase*2, got " + new AstSelect(new String[]{"圆角"}).borderRadius();
+                : "选择框圆角应为 radiusBase*2, got " + new AstSelect(new String[]{"圆角"}).borderRadius();
 
         // S-12 行高统一：Select 选项行 32 为全库选项行基准档（Cascader/AutoComplete/Input 建议/Transfer 对齐）
         assert ROW_H == 32 : "Select 选项行高基准应为 32, got " + ROW_H;
@@ -1447,31 +1439,10 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                     : "下拉弹层内容区上下留白应为 6px，实际 top=" + padTB[0] + " bottom=" + padTB[1];
         }
 
-        // ---- mac 密度分支（element-mac）：各档位高度统一 28、圆角 6；切回原主题恢复现场 ----
-        String savedMacTheme = theme().getName();
-        try {
-            org.swelement.core.theme.ThemeManager.setCurrent("element-mac");
-            assert theme().isMacStyle() : "should switch to element-mac";
-            AstSelect md = new AstSelect(new String[]{"甲", "乙"});
-            assert md.getPreferredSize().height == MAC_HEIGHT
-                    : "mac DEFAULT height 28, got " + md.getPreferredSize().height;
-            md.setSize(SIZE_LARGE);
-            assert md.getPreferredSize().height == MAC_HEIGHT
-                    : "mac LARGE height 28, got " + md.getPreferredSize().height;
-            md.setSize(SIZE_SMALL);
-            assert md.getPreferredSize().height == MAC_HEIGHT
-                    : "mac SMALL height 28, got " + md.getPreferredSize().height;
-            assert md.borderRadius() == MAC_RADIUS
-                    : "mac 选择框圆角应为 6, got " + md.borderRadius();
-        } finally {
-            org.swelement.core.theme.ThemeManager.setCurrent(savedMacTheme);
-        }
-        assert savedMacTheme.equals(theme().getName()) : "mac 自检应恢复原主题现场";
-
-        // ---- 四主题对比度矩阵：选中项 primary 文字 on 白/hover 底（对绘制实际使用的色断言）----
+        // ---- 双主题对比度矩阵：选中项 primary 文字 on 白/hover 底（对绘制实际使用的色断言）----
         String savedSelTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(selectedInk(), theme().getFillBase(), tn + " AstSelect 选中项文字 on hover 底");
             }
@@ -1485,7 +1456,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         // 禁用描边 #E4E7ED：WCAG 1.4.11 豁免禁用控件，不断言。
         String savedSelBorderTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(borderInk(), theme().getFillBlank(), tn + " AstSelect 焦点/展开描边 on fillBlank", 3.0f);
                 assertContrast(invalidInk(), theme().getFillBlank(), tn + " AstSelect invalid 描边 on fillBlank", 3.0f);
@@ -1500,7 +1471,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         final Throwable[] selDarkErr = {null};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {
-                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                for (final String dark : new String[]{"element-dark"}) {
                     org.swelement.core.theme.ThemeManager.setCurrent(dark);
                     assertContrast(theme().getTextRegular(), theme().getFillBlank(),
                             "AstSelect field text (" + dark + ")");
@@ -1548,7 +1519,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         final Throwable[] selS1Err = {null};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {
-                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                for (final String dark : new String[]{"element-dark"}) {
                     org.swelement.core.theme.ThemeManager.setCurrent(dark);
                     // 禁用项墨：派生后对 fillBlank ≥4.5:1 且非浅灰
                     Color din = disabledInk();
@@ -1572,7 +1543,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                     Graphics2D ag = aimg.createGraphics();
                     try { asel.paint(ag); } finally { ag.dispose(); }
                     Color ph = org.swelement.core.ElementTheme.composite(
-                            theme().getTextPlaceholder(), theme().getFillBlank()); // mac 系 token 带 alpha，先合成实际可见色
+                            theme().getTextPlaceholder(), theme().getFillBlank()); // token 带 alpha 时先合成实际可见色
                     int arrowHits = 0;
                     for (int y = asel.getHeight() / 2 - 4; y <= asel.getHeight() / 2 + 4; y++)
                         for (int x = asel.getWidth() - 24; x <= asel.getWidth() - 12; x++) {
@@ -1589,38 +1560,6 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         org.swelement.core.theme.ThemeManager.setCurrent(savedSelS1Dark);
         if (selS1Err[0] != null) throw new RuntimeException(selS1Err[0]);
         assert savedSelS1Dark.equals(theme().getName()) : "Select S-1 dark 断言后主题现场应恢复";
-
-        // 2b) M（终审披露补齐）：mac-light 采样——token 直替类在 element-mac 下渲染值改变
-        // （mac 主题 token 为半透明 alpha 值，如 textPlaceholder=rgba(0,0,0,90)），方向符合评审
-        // "改走 theme() 派生"；light 零变化仅对 element-light 成立（见上方逐位断言口径）。
-        // 以箭头为代表断言：element-mac 下箭头像素 == composite(textPlaceholder, fillBlank)。
-        String savedSelMac = theme().getName();
-        final Throwable[] selMacErr = {null};
-        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
-            try {
-                org.swelement.core.theme.ThemeManager.setCurrent("element-mac");
-                AstSelect msel = new AstSelect(new String[]{"北京", "上海"});
-                msel.setSize(msel.getPreferredSize());
-                java.awt.image.BufferedImage mimg = new java.awt.image.BufferedImage(
-                        msel.getWidth(), msel.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
-                Graphics2D mg = mimg.createGraphics();
-                try { msel.paint(mg); } finally { mg.dispose(); }
-                Color mph = org.swelement.core.ElementTheme.composite(
-                        theme().getTextPlaceholder(), theme().getFillBlank());
-                int mHits = 0;
-                for (int y = msel.getHeight() / 2 - 4; y <= msel.getHeight() / 2 + 4; y++)
-                    for (int x = msel.getWidth() - 24; x <= msel.getWidth() - 12; x++) {
-                        Color p = new Color(mimg.getRGB(x, y));
-                        int d = Math.abs(p.getRed() - mph.getRed()) + Math.abs(p.getGreen() - mph.getGreen())
-                                + Math.abs(p.getBlue() - mph.getBlue());
-                        if (d <= 60) mHits++;
-                    }
-                assert mHits >= 2 : "element-mac 箭头应以 composite(textPlaceholder, fillBlank) 绘制, hits=" + mHits;
-            } catch (Throwable t) { selMacErr[0] = t; }
-        }}); } catch (Throwable t) { selMacErr[0] = t; }
-        org.swelement.core.theme.ThemeManager.setCurrent(savedSelMac);
-        if (selMacErr[0] != null) throw new RuntimeException(selMacErr[0]);
-        assert savedSelMac.equals(theme().getName()) : "Select mac-light 采样后主题现场应恢复";
 
         System.out.println("AstSelect self-check OK");
     }

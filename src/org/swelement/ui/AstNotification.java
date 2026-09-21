@@ -403,14 +403,10 @@ public class AstNotification {
         Runnable onClose;
         private boolean hoverClose;
         private Rectangle closeRect;
-        /** 非 mac 头部关闭件（评审批 D：自绘 × → 统一 AstCloseButton 20px）。
+        /** 头部关闭件（评审批 D：自绘 × → 统一 AstCloseButton 20px）。
          *  不能做成字段初始化器：initComponent 在 super 构造期间被调，此时字段初始化器
-         *  尚未执行（会 NPE）——与 lights 同款，在 initComponent 内创建。 */
+         *  尚未执行（会 NPE）——在 initComponent 内创建。 */
         private AstCloseButton closeBtn;
-        /** mac 交通灯：RED=关闭（走 hideCard 既有路径），YELLOW/GREEN 默认隐藏。非 mac 模式下不可见。 */
-        private MacTrafficLights lights;
-        /** 当前头部模式：true = mac 交通灯，false = 右上角自绘关闭 ×。 */
-        private boolean macHeader;
         /** 卡片内边距：图标 / 标题 / 描述统一以此为左边距与上边距。 */
         static final int PAD = 16;
         /** 左侧类型图标尺寸。 */
@@ -439,49 +435,16 @@ public class AstNotification {
                 }
             });
 
-            // mac 交通灯：RED=手动关闭（走 hideCard 既有路径），YELLOW/GREEN 默认隐藏（可配）。
-            // 非 mac 模式下不可见：头部关闭件仍是 paintComponent 自绘 ×（逐像素不变）。
-            lights = new MacTrafficLights();
-            lights.setLampAction(MacTrafficLights.Lamp.RED, new Runnable() { public void run() {
-                hideCard(NotificationCard.this);
-            }});
-            lights.setLampVisible(MacTrafficLights.Lamp.YELLOW, false);
-            lights.setLampVisible(MacTrafficLights.Lamp.GREEN, false);
-            macHeader = theme().isMacStyle();
-            lights.setVisible(macHeader);
-            add(lights);
             // 评审批 D：关闭件统一 AstCloseButton（自绘 × 移除）；closeBtn 在此创建
             //（initComponent 由 super 构造调用，字段初始化器尚未执行）
             closeBtn = new AstCloseButton(20);
             closeBtn.setOnClose(new Runnable() { public void run() { hideCard(NotificationCard.this); }});
-            closeBtn.setVisible(!macHeader);
             add(closeBtn);
         }
 
-        /**
-         * 主题切换联动：切换 mac / 非 mac 头部模式（交通灯 vs 自绘关闭 ×），
-         * 其余绘制差异交给既有主题重绘路径。
-         */
-        @Override
-        protected void onThemeUpdated(org.swelement.core.theme.Theme oldTheme, org.swelement.core.theme.Theme newTheme) {
-            super.onThemeUpdated(oldTheme, newTheme);
-            boolean mac = newTheme.isMacStyle();
-            if (mac != macHeader) {
-                macHeader = mac;
-                if (lights != null) lights.setVisible(mac);
-                if (closeBtn != null) closeBtn.setVisible(!mac);
-                revalidate();
-                repaint();
-            }
-        }
-
-        /** 交通灯与非 mac 关闭 × 同位替换（右缘对齐 × 槽位，垂直居中 y=20）。 */
+        /** 关闭 × 槽位（右缘对齐，垂直居中 y=20）。 */
         @Override public void doLayout() {
             super.doLayout();
-            if (lights != null) {
-                Dimension ld = lights.getPreferredSize();
-                lights.setBounds(getWidth() - 16 - ld.width, 20 - ld.height / 2, ld.width, ld.height);
-            }
             if (closeBtn != null && closeBtn.isVisible()) {
                 closeBtn.setBounds(getWidth() - 12 - 20, 10, 20, 20); // 原自绘 × 槽位
             }
@@ -490,7 +453,7 @@ public class AstNotification {
         /**
          * 入场滑动期间子组件与卡片自绘内容同步平移：paintComponent 的 translate
          * 只作用于卡片自身绘制，不作用于 paintChildren，故这里按同一公式补平移。
-         * 稳态（进度=1）直接透传；非 mac 模式下无可见子组件，像素零变化。
+         * 稳态（进度=1）直接透传。
          */
         @Override protected void paintChildren(Graphics g) {
             float p = anim.getProgress("in");
@@ -540,7 +503,7 @@ public class AstNotification {
             int dy = (pos == Position.TOP_RIGHT || pos == Position.TOP_LEFT) ? -slide : slide;
             g2.translate(0, dy);
 
-            // 卡片底走主题 token：light 下 fillBlank=白色（逐像素不变），mac-dark 下为 #282828
+            // 卡片底走主题 token：light 下 fillBlank=白色（逐像素不变），dark 下为深色
             Color fillBlank = theme().getFillBlank();
             Color bg = new Color(fillBlank.getRed(), fillBlank.getGreen(), fillBlank.getBlue(), a);
             Color borderBase = theme().getBorderBase();
@@ -569,7 +532,7 @@ public class AstNotification {
                     new Color(typeC.getRed(), typeC.getGreen(), typeC.getBlue(), a), ICON_SIZE, 0f);
             ig.dispose();
 
-            // 标题（卡片底为 fillBlank token：light=白 / mac-dark=#282828）
+            // 标题（卡片底为 fillBlank token：light=白 / dark=深色）
             assertContrast(theme().getTextPrimary(), fillBlank, "AstNotification title");
             g2.setColor(new Color(theme().getTextPrimary().getRed(), theme().getTextPrimary().getGreen(), theme().getTextPrimary().getBlue(), a));
             g2.setFont(tf);
@@ -593,8 +556,7 @@ public class AstNotification {
                 }
             }
 
-            // 关闭件（评审批 D）：mac 模式由 MacTrafficLights 接管、非 mac 由子组件
-            // AstCloseButton 接管（见 initComponent/doLayout），不再自绘 ×
+            // 关闭件（评审批 D）：由子组件 AstCloseButton 接管（见 initComponent/doLayout），不再自绘 ×
             closeRect = null;
             g2.dispose();
         }
@@ -617,27 +579,6 @@ public class AstNotification {
                 default:      return AstIcon.Type.CIRCLE_INFO;
             }
         }
-    }
-
-    /**
-     * 在组件树中递归查找第一个 {@link MacTrafficLights} 实例（自检用）。
-     *
-     * @param c 根容器
-     * @return 匹配的组件，未找到返回 null
-     */
-    private static MacTrafficLights findMacLights(Container c) {
-        if (c == null) return null;
-        java.util.ArrayDeque<Container> q = new java.util.ArrayDeque<Container>();
-        q.add(c);
-        while (!q.isEmpty()) {
-            Container cur = q.poll();
-            for (int i = 0; i < cur.getComponentCount(); i++) {
-                Component ch = cur.getComponent(i);
-                if (ch instanceof MacTrafficLights) return (MacTrafficLights) ch;
-                if (ch instanceof Container) q.add((Container) ch);
-            }
-        }
-        return null;
     }
 
     // ---------------- self-check ----------------
@@ -708,10 +649,6 @@ public class AstNotification {
                 ScreenLayer sl = e0.layer;
                 assert !sl.isDisposed() : "屏幕层不应已释放";
                 assert sl.isShowing() : "屏幕层窗口应可见";
-
-                // 非 mac：交通灯组件可挂载（为主题切换联动预留）但必须不可见
-                MacTrafficLights nl0 = findMacLights(e0.card);
-                assert nl0 == null || !nl0.isVisible() : "非 mac 下通知头部不得显示交通灯";
 
                 // (2) 位置在屏幕角上，且**超出**这个很小的 owner —— 旧实现在这里会被整块裁掉
                 Point loc = sl.getScreenLocation();
@@ -971,72 +908,19 @@ public class AstNotification {
         setMaxVisible(4);   // 恢复默认
         disposeAllForTest();
 
-        // ---- mac 分支（element-mac）：头部交通灯（RED=关闭走既有路径）+ 主题切换联动 ----
-        final String savedTheme = ThemeManager.getCurrent().getName();
-        final Throwable[] merr = {null};
-        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
-            JFrame mjf = null;
-            try {
-                mjf = new JFrame("Notification mac SC");
-                mjf.setSize(400, 300);
-                mjf.setLocation(60, 60);
-                mjf.setVisible(true);
-                ThemeManager.setCurrent("element-mac");
-
-                // mac 下新建通知：头部应有可见交通灯（仅 RED）
-                AstNotification.show(mjf, NotificationType.INFO, "mac 通知", "交通灯关闭测试", 5000);
-                Thread.sleep(320);
-                List<Entry> ml = openPerOwner.get(mjf);
-                assert ml != null && ml.size() == 1 : "mac 分支应有 1 条通知";
-                NotificationCard mc = ml.get(0).card;
-                final MacTrafficLights tl = findMacLights(mc);
-                assert tl != null && tl.isVisible() : "mac 下通知头部应有可见交通灯";
-                assert tl.isLampVisible(MacTrafficLights.Lamp.RED) : "RED 灯应可见";
-                assert !tl.isLampVisible(MacTrafficLights.Lamp.YELLOW)
-                        && !tl.isLampVisible(MacTrafficLights.Lamp.GREEN)
-                        : "YELLOW/GREEN 默认隐藏";
-
-                // RED 灯按下 → hideCard 既有路径（关闭动画收尾后完全释放）
-                tl.dispatchEvent(new MouseEvent(tl, MouseEvent.MOUSE_PRESSED,
-                        System.currentTimeMillis(), MouseEvent.BUTTON1_DOWN_MASK, 6, 6, 1, false, MouseEvent.BUTTON1));
-                Thread.sleep(700);
-                assert openCount(mjf) == 0 : "RED 灯应关闭通知, 实际=" + openCount(mjf);
-
-                // 主题切换联动：mac 卡片切回原主题后交通灯隐藏
-                AstNotification.show(mjf, NotificationType.INFO, "mac 通知2", "联动测试", 5000);
-                Thread.sleep(320);
-                NotificationCard mc2 = openPerOwner.get(mjf).get(0).card;
-                MacTrafficLights tl2 = findMacLights(mc2);
-                assert tl2 != null && tl2.isVisible() : "第二条 mac 通知应有可见交通灯";
-                ThemeManager.setCurrent(savedTheme);
-                Thread.sleep(120);
-                assert !tl2.isVisible() : "切回非 mac 后交通灯应隐藏";
-            } catch (Throwable t) { merr[0] = t; }
-            finally {
-                disposeAllForTest();
-                if (mjf != null) { try { mjf.dispose(); } catch (Throwable ignore) { } }
-            }
-        }}); } catch (Throwable t) { merr[0] = t; }
-        if (merr[0] != null) {
-            // 兜底：无论自检成败都恢复原主题
-            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
-                if (!savedTheme.equals(ThemeManager.getCurrent().getName())) ThemeManager.setCurrent(savedTheme);
-            }}); } catch (Throwable ignore) { }
-            throw new RuntimeException(merr[0]);
-        }
         disposeAllForTest();
 
-        // ---- mac-dark 分支（回归：卡片底/标题/正文曾硬编码白色，深色主题下白字白底不可见）----
-        // 修复后卡片底 = theme().getFillBlank()（mac-dark #282828）、文字 = textPrimary/Regular：
+        // ---- dark 分支（回归：卡片底/标题/正文曾硬编码白色，深色主题下白字白底不可见）----
+        // 修复后卡片底 = theme().getFillBlank()（dark 下为深色）、文字 = textPrimary/Regular：
         // 断言当前主题 token 对比度达标，并离屏绘制采样卡片中心像素 == fillBlank。
         final String savedDarkTheme = ThemeManager.getCurrent().getName();
         final Throwable[] derr = {null};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {
-                ThemeManager.setCurrent("element-mac-dark");
+                ThemeManager.setCurrent("element-dark");
                 NotificationCard dcard = (NotificationCard) AstNotification.preview(
-                        NotificationType.SUCCESS, "深色通知", "mac-dark 卡片可见性");
-                // 对比度断言（mac-dark：文字 token 对 fillBlank 卡片底）
+                        NotificationType.SUCCESS, "深色通知", "dark 卡片可见性");
+                // 对比度断言（dark：文字 token 对 fillBlank 卡片底）
                 dcard.assertCardContrast();
                 // 离屏绘制（同时触发 paint 路径内的 assertContrast）并采样：卡片中心应为深色 fillBlank
                 Dimension dsz = dcard.getPreferredSize();

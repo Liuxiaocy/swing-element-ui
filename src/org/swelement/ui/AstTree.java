@@ -1125,25 +1125,25 @@ public class AstTree extends AstInteractiveComponent {
         try { ctPlain.paint(gg3); } finally { gg3.dispose(); }
         assert countNear(img3, ctPlain.checkedFill(), 8) == 0 : "未开启复选不应出现勾选填充色";
 
-        // 对比度：白符号 vs 加深 primary 底（三态复选框同规范）+ element-mac 跨主题
+        // 对比度：白符号 vs 加深 primary 底（三态复选框同规范）+ element-dark 跨主题
         assertContrast(Color.WHITE, ct.checkedFill(), "AstTree 复选白符号 vs 勾选底");
         String savedTreeTheme = theme().getName();
         try {
-            org.swelement.core.theme.ThemeManager.setCurrent("element-mac");
-            assertContrast(Color.WHITE, ct.checkedFill(), "AstTree 复选白符号 vs 勾选底 (element-mac)");
+            org.swelement.core.theme.ThemeManager.setCurrent("element-dark");
+            assertContrast(Color.WHITE, ct.checkedFill(), "AstTree 复选白符号 vs 勾选底 (element-dark)");
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedTreeTheme);
         }
 
         // ---- dark 分支（回归：行背景/行文字曾硬编码白色，深色主题下白底浅字不可见）----
-        // 修复后行底 = theme().getFillBlank()（element-dark #141414 / mac-dark #282828）、
+        // 修复后行底 = theme().getFillBlank()（element-dark #141414）、
         // 行文字 = textPrimary：切深色主题后重跑对比度断言与离屏绘制，采样行底像素 == fillBlank，
         // finally 恢复原主题（无论成败）。
         final String savedDarkTheme = theme().getName();
         final Throwable[] darkErr = {null};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {
-                String[] darkThemes = { "element-dark", "element-mac-dark" };
+                String[] darkThemes = { "element-dark" };
                 for (final String dark : darkThemes) {
                     org.swelement.core.theme.ThemeManager.setCurrent(dark);
                     // 对比度断言（dark：textPrimary 对 fillBlank 行底）
@@ -1214,7 +1214,7 @@ public class AstTree extends AstInteractiveComponent {
         // ---- 四主题对比度矩阵：选中行文字/左指示条 on 浅选中底、hover 末态墨（对绘制实际使用的色断言）----
         String savedTreeInkTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(selectedInk(), selectedBg(), tn + " AstTree 选中行文字 on 选中浅底");
                 assertContrast(indicatorInk(), selectedBg(), tn + " AstTree 左指示条 on 选中浅底", 3.0f);

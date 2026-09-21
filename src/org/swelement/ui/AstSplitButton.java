@@ -509,7 +509,7 @@ public class AstSplitButton extends AstInteractiveComponent {
      * ③ 次级区回调（AstMenu → AnimatedPopup 弹出与收起；JPopupMenu 原生弹出与收起；
      *    无供给器静默；禁用不弹）；
      * ④ 绘制（离屏像素：主区底色 / 次级区底色 / 分隔线；首选尺寸）；
-     * ⑤ 对比度（正常 / hover / press / disabled 文字 × 默认主题 + element-mac-dark）。
+     * ⑤ 对比度（正常 / hover / press / disabled 文字 × 默认主题 + element-dark）。
      */
     @Override
     protected void selfCheck() {
@@ -636,27 +636,27 @@ public class AstSplitButton extends AstInteractiveComponent {
         assertContrast(theme().getTextPrimary(), pressBg, "AstSplitButton text/press");
         assertContrast(sb.textColor(), theme().getFillLight(), "AstSplitButton disabled-text/fillLight");
 
-        // element-mac-dark 分支
+        // element-dark 分支
         String saved = theme().getName();
         try {
-            org.swelement.core.theme.ThemeManager.setCurrent("element-mac-dark");
+            org.swelement.core.theme.ThemeManager.setCurrent("element-dark");
             Color darkSurface = theme().getFillBlank();
-            assertContrast(theme().getTextPrimary(), darkSurface, "AstSplitButton[mac-dark] text/surface");
-            assertContrast(theme().getTextPrimary(), theme().hoverSurface(darkSurface), "AstSplitButton[mac-dark] text/hover");
-            assertContrast(theme().getTextPrimary(), theme().pressSurface(darkSurface), "AstSplitButton[mac-dark] text/press");
-            assertContrast(sb.textColor(), theme().getFillLight(), "AstSplitButton[mac-dark] disabled-text/fillLight");
+            assertContrast(theme().getTextPrimary(), darkSurface, "AstSplitButton[dark] text/surface");
+            assertContrast(theme().getTextPrimary(), theme().hoverSurface(darkSurface), "AstSplitButton[dark] text/hover");
+            assertContrast(theme().getTextPrimary(), theme().pressSurface(darkSurface), "AstSplitButton[dark] text/press");
+            assertContrast(sb.textColor(), theme().getFillLight(), "AstSplitButton[dark] disabled-text/fillLight");
         } finally {
             if (!theme().getName().equals(saved)) {
                 org.swelement.core.theme.ThemeManager.setCurrent(saved);
             }
         }
 
-        // ---- 四主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：焦点环（对绘制实际使用的色断言）----
+        // ---- 双主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：焦点环（对绘制实际使用的色断言）----
         // 焦点环是本组件唯一的焦点指示（胶囊描边不随焦点变化）→ 满环须 ≥3.0。
         // 胶囊底面为 fillBlank。
         String savedSbRingTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(
                         org.swelement.core.ElementTheme.ensureContrast(

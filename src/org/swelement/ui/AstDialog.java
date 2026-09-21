@@ -147,41 +147,11 @@ public class AstDialog {
         final Runnable onClosed;
         final ResultCallback resultCallback;
         private final String okText, cancelText;
-        /** 标题栏（含关闭件）：提升为字段以便主题切换时联动显隐 mac 交通灯 / 关闭 ×。 */
-        private JPanel titleBar;
-        /** 非 mac 关闭件（标题栏右侧 ×）。mac 模式下不可见。 */
-        private AstCloseButton closeX;
-        /** mac 交通灯：RED=关闭（走既有关闭路径），YELLOW/GREEN 默认隐藏。非 mac 模式下不可见。 */
-        private MacTrafficLights lights;
-        /** 当前头部模式：true = mac 交通灯，false = 右侧关闭 ×。 */
-        private boolean macHeader;
 
         @Override
         protected void initComponent() {
             super.initComponent();
             anim.register("fade", theme().getAnimBase(), Easing::easeOut);
-        }
-
-        /**
-         * 主题切换联动：切换 mac / 非 mac 头部模式（交通灯 vs 关闭 ×），
-         * 其余绘制差异交给既有主题重绘路径。
-         */
-        @Override
-        protected void onThemeUpdated(org.swelement.core.theme.Theme oldTheme, org.swelement.core.theme.Theme newTheme) {
-            super.onThemeUpdated(oldTheme, newTheme);
-            boolean mac = newTheme.isMacStyle();
-            if (mac != macHeader) {
-                macHeader = mac;
-                applyHeaderMode();
-                revalidate();
-            }
-        }
-
-        /** 按当前 macHeader 模式设置两个关闭件的可见性（不可见者不绘制、不命中）。 */
-        private void applyHeaderMode() {
-            if (closeX != null) closeX.setVisible(!macHeader);
-            if (lights != null) lights.setVisible(macHeader);
-            if (titleBar != null) titleBar.repaint();
         }
 
         @Override
@@ -245,16 +215,11 @@ public class AstDialog {
             // Title: NORTH, height 48, bold 16, separator 1px at bottom, left padding 24, right padding 24
             final AstCloseButton closeX = new AstCloseButton(20);
             closeX.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { finish(RESULT_CANCEL); }});
-            // mac 交通灯：RED=关闭（走既有关闭路径），YELLOW/GREEN 默认隐藏（可配）。
-            final MacTrafficLights lights = new MacTrafficLights();
-            lights.setLampAction(MacTrafficLights.Lamp.RED, new Runnable() { public void run() { finish(RESULT_CANCEL); }});
-            lights.setLampVisible(MacTrafficLights.Lamp.YELLOW, false);
-            lights.setLampVisible(MacTrafficLights.Lamp.GREEN, false);
             final JPanel titleBar = new JPanel() {
                 @Override protected void paintComponent(Graphics g) {
                     Graphics2D g2 = createGraphics(g);
                     // Paint the 48px top section of the card background (rounded corners handled by outer card)
-                    // 卡片底走主题 token：light 下 fillBlank=白色（逐像素不变），mac-dark 下为 #282828
+                    // 卡片底走主题 token：light 下 fillBlank=白色（逐像素不变），dark 下为深色
                     g2.setColor(theme().getFillBlank());
                     g2.fillRect(0, 0, getWidth(), getHeight());
                     g2.setColor(theme().getBorderBase());
@@ -269,25 +234,14 @@ public class AstDialog {
                 }
                 @Override public Dimension getPreferredSize() { return new Dimension(480, 48); }
                 @Override public Dimension getMinimumSize() { return new Dimension(200, 48); }
-                @Override public boolean isOptimizedDrawingEnabled() { return false; }
                 @Override public void doLayout() {
                     super.doLayout();
                     closeX.setBounds(getWidth() - 16 - 20, (getHeight() - 20) / 2, 20, 20);
-                    // 交通灯与非 mac 关闭 × 同位替换（右缘对齐 × 槽位，垂直居中）
-                    Dimension ld = lights.getPreferredSize();
-                    lights.setBounds(getWidth() - 16 - ld.width, (getHeight() - ld.height) / 2, ld.width, ld.height);
                 }
             };
             titleBar.setOpaque(false);
-            titleBar.setLayout(null); // closeX/lights 绝对定位
+            titleBar.setLayout(null); // closeX 绝对定位
             titleBar.add(closeX);
-            titleBar.add(lights);
-            // 头部字段提升 + 初始模式按当前主题：mac → 交通灯，非 mac → 右侧关闭 ×
-            this.titleBar = titleBar;
-            this.closeX = closeX;
-            this.lights = lights;
-            macHeader = theme().isMacStyle();
-            applyHeaderMode();
             add(titleBar, BorderLayout.NORTH);
 
             // Body: CENTER, padding 24 top/bottom, 24 left/right
@@ -368,7 +322,7 @@ public class AstDialog {
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
             int a = 255; // 整卡透明度由 paint() 的 AlphaComposite 统一控制，避免页头/按钮最后消失
-            // 卡片底走主题 token：light 下 fillBlank=白色（逐像素不变），mac-dark 下为 #282828
+            // 卡片底走主题 token：light 下 fillBlank=白色（逐像素不变），dark 下为深色
             Color fillBlank = theme().getFillBlank();
             Color cardBg = new Color(fillBlank.getRed(), fillBlank.getGreen(), fillBlank.getBlue(), a);
             Color borderBase = theme().getBorderBase();
@@ -435,26 +389,6 @@ public class AstDialog {
         for (int i = 0; i < c.getComponentCount(); i++) {
             Component ch = c.getComponent(i);
             if (ch instanceof Container && ((Container) ch).getComponentCount() > 0) return ch;
-        }
-        return null;
-    }
-
-    /**
-     * 在组件树中递归查找第一个 {@link MacTrafficLights} 实例（自检用）。
-     *
-     * @param c 根容器
-     * @return 匹配的组件，未找到返回 null
-     */
-    private static MacTrafficLights findMacLights(Container c) {
-        if (c == null) return null;
-        Queue<Container> q = new LinkedList<Container>(); q.add(c);
-        while (!q.isEmpty()) {
-            Container cur = q.poll();
-            for (int i = 0; i < cur.getComponentCount(); i++) {
-                Component ch = cur.getComponent(i);
-                if (ch instanceof MacTrafficLights) return (MacTrafficLights) ch;
-                if (ch instanceof Container) q.add((Container) ch);
-            }
         }
         return null;
     }
@@ -527,9 +461,6 @@ public class AstDialog {
                 }
             }
             assert closeX != null : "close × present in dialog title bar";
-            // 非 mac：交通灯组件可挂载（为主题切换联动预留）但必须不可见
-            MacTrafficLights lights0 = findMacLights((Container) card);
-            assert lights0 == null || !lights0.isVisible() : "非 mac 下交通灯不得显示";
             clickComponent(cancel);
             try { Thread.sleep(300); } catch (InterruptedException ignore) {}
             assert res[0] == RESULT_CANCEL : "canceled → result should be RESULT_CANCEL="+RESULT_CANCEL+" actual="+res[0];
@@ -567,76 +498,20 @@ public class AstDialog {
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
 
-        // ---- mac 分支（element-mac）：标题栏交通灯接入既有关闭路径 + 主题切换联动 ----
-        final String savedTheme = ThemeManager.getCurrent().getName();
-        final Throwable[] merr = {null};
-        final int[] mres = {0};
-        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
-            JFrame mjf = new JFrame("Dialog mac self-check"); mjf.setSize(800, 600); mjf.setVisible(true);
-            JPanel mbody = new JPanel();
-            try {
-                // 以非 mac 主题建卡：交通灯应已挂载但不可见
-                AstDialog.show(mjf, "联动-非mac", "确定", "取消", mbody, new ResultCallback() {
-                    public void onResult(int resultCode) { mres[0] = resultCode; }});
-                try { Thread.sleep(260); } catch (InterruptedException ignore) {}
-                DialogCardPanel card1 = (DialogCardPanel) firstPanelChild((Container) mjf.getGlassPane());
-                final MacTrafficLights lights1 = findMacLights(card1);
-                assert lights1 != null : "交通灯组件应已挂载（非 mac 下隐藏）";
-                assert !lights1.isVisible() : "非 mac 下交通灯应不可见";
-
-                // 切 mac：已打开卡片应联动切换为交通灯
-                ThemeManager.setCurrent("element-mac");
-                try { Thread.sleep(120); } catch (InterruptedException ignore) {}
-                assert lights1.isVisible() : "切 mac 后交通灯应可见";
-                assert lights1.isLampVisible(MacTrafficLights.Lamp.RED) : "RED 灯应可见";
-                assert !lights1.isLampVisible(MacTrafficLights.Lamp.YELLOW)
-                        && !lights1.isLampVisible(MacTrafficLights.Lamp.GREEN)
-                        : "YELLOW/GREEN 默认隐藏";
-
-                // RED 灯按下 → 走既有关闭路径（RESULT_CANCEL + 关闭动画）
-                lights1.dispatchEvent(new MouseEvent(lights1, MouseEvent.MOUSE_PRESSED,
-                        System.currentTimeMillis(), MouseEvent.BUTTON1_DOWN_MASK, 6, 6, 1, false, MouseEvent.BUTTON1));
-                try { Thread.sleep(400); } catch (InterruptedException ignore) {}
-                assert mres[0] == RESULT_CANCEL : "RED 灯应触发关闭, actual=" + mres[0];
-
-                // mac 下新建卡片：交通灯直接可见；切回原主题后联动隐藏
-                AstDialog.show(mjf, "联动-mac", "确定", null, mbody, new ResultCallback() {
-                    public void onResult(int resultCode) { mres[0] = resultCode; }});
-                try { Thread.sleep(260); } catch (InterruptedException ignore) {}
-                DialogCardPanel card2 = (DialogCardPanel) firstPanelChild((Container) mjf.getGlassPane());
-                final MacTrafficLights lights2 = findMacLights(card2);
-                assert lights2 != null && lights2.isVisible() : "mac 下新建卡片应有可见交通灯";
-                ThemeManager.setCurrent(savedTheme);
-                try { Thread.sleep(120); } catch (InterruptedException ignore) {}
-                assert !lights2.isVisible() : "切回非 mac 后交通灯应隐藏";
-                mjf.dispose();
-            } catch (Throwable t) {
-                try { mjf.dispose(); } catch (Throwable ignore) {}
-                merr[0] = t;
-            }
-        }}); } catch (Throwable t) { merr[0] = t; }
-        if (merr[0] != null) {
-            // 兜底：无论自检成败都恢复原主题
-            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
-                if (!savedTheme.equals(ThemeManager.getCurrent().getName())) ThemeManager.setCurrent(savedTheme);
-            }}); } catch (Throwable ignore) { }
-            throw new RuntimeException(merr[0]);
-        }
-
-        // ---- mac-dark 分支（回归：卡片底/标题/正文曾硬编码白色，深色主题下白字白底不可见）----
-        // 修复后卡片底 = theme().getFillBlank()（mac-dark #282828）、文字 = textPrimary/Regular：
+        // ---- dark 分支（回归：卡片底/标题/正文曾硬编码白色，深色主题下白字白底不可见）----
+        // 修复后卡片底 = theme().getFillBlank()（dark 下为深色）、文字 = textPrimary/Regular：
         // 断言当前主题 token 对比度达标，并离屏绘制采样卡片中心像素 == fillBlank。
         final String savedDarkTheme = ThemeManager.getCurrent().getName();
         final Throwable[] derr = {null};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {
-                ThemeManager.setCurrent("element-mac-dark");
+                ThemeManager.setCurrent("element-dark");
                 JPanel dbody = new JPanel();
                 dbody.setOpaque(false);
                 JComponent dcard = AstDialog.makeCard("深色标题", "确定", "取消", dbody, null, null);
                 ((DialogCardPanel) dcard).setCardAlpha(1f);
                 dcard.setSize(dcard.getPreferredSize());
-                // 对比度断言（mac-dark：文字 token 对 fillBlank 卡片底）
+                // 对比度断言（dark：文字 token 对 fillBlank 卡片底）
                 ((DialogCardPanel) dcard).assertCardContrast();
                 // 离屏绘制（同时触发 paint 路径内的 assertContrast）并采样：卡片中心应为深色 fillBlank
                 java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(

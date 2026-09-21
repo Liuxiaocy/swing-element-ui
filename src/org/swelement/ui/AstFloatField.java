@@ -440,7 +440,7 @@ public class AstFloatField extends AstAbstractComponent {
      * ④ 有内容保持浮动（程序化 setText 上浮、清空回落、聚焦清空不回落）；
      * ⑤ 错误态（高度增加、红描边像素、底部红字、clearError 复原）；
      * ⑥ 对比度（label 占位灰 / 输入文字 / 图标 / 错误文字 / 禁用 × 默认主题 +
-     *    element-mac-dark 分支）。
+     *    element-dark 分支）。
      */
     @Override
     protected void selfCheck() {
@@ -615,27 +615,27 @@ public class AstFloatField extends AstAbstractComponent {
         assertContrast(errorTextColor(), bg, "AstFloatField error-text");
         assertContrast(dimmedTextColor(), bg, "AstFloatField disabled-text");
 
-        // mac-dark 主题分支：派生色在深色底上同样达标（切主题 + finally 恢复现场）
+        // dark 主题分支：派生色在深色底上同样达标（切主题 + finally 恢复现场）
         String saved = theme().getName();
         try {
-            org.swelement.core.theme.ThemeManager.setCurrent("element-mac-dark");
+            org.swelement.core.theme.ThemeManager.setCurrent("element-dark");
             Color dbg = theme().getFillBlank();
-            assertContrast(dimmedTextColor(), dbg, "AstFloatField[mac-dark] label/idle");
-            assertContrast(theme().getTextPrimary(), dbg, "AstFloatField[mac-dark] input-text");
-            assertContrast(iconColor(), dbg, "AstFloatField[mac-dark] icon");
-            assertContrast(errorTextColor(), dbg, "AstFloatField[mac-dark] error-text");
+            assertContrast(dimmedTextColor(), dbg, "AstFloatField[dark] label/idle");
+            assertContrast(theme().getTextPrimary(), dbg, "AstFloatField[dark] input-text");
+            assertContrast(iconColor(), dbg, "AstFloatField[dark] icon");
+            assertContrast(errorTextColor(), dbg, "AstFloatField[dark] error-text");
         } finally {
             if (!theme().getName().equals(saved)) {
                 org.swelement.core.theme.ThemeManager.setCurrent(saved);
             }
         }
-        assert saved.equals(theme().getName()) : "mac-dark 自检应恢复原主题现场";
+        assert saved.equals(theme().getName()) : "dark 自检应恢复原主题现场";
 
-        // ---- 四主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：焦点/错误描边（对绘制实际使用的色断言）----
+        // ---- 双主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：焦点/错误描边（对绘制实际使用的色断言）----
         // 底面为 fillBlank；禁用描边 borderBase：WCAG 1.4.11 豁免禁用控件，不断言。
         String savedFfBorderTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(focusInk(), theme().getFillBlank(), tn + " AstFloatField 焦点描边 on 白底", 3.0f);
                 assertContrast(errorInk(), theme().getFillBlank(), tn + " AstFloatField 错误描边 on 白底", 3.0f);

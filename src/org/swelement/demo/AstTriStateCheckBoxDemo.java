@@ -17,12 +17,12 @@ import java.awt.image.BufferedImage;
  *  - 点击（鼠标 / Space / Enter）按 UNSELECTED → INDETERMINATE → SELECTED 循环。
  *  - 半选态填充「加深 primary」底 + 白色短横线，选中态为白色对勾（macOS 混选语义）。
  *  - 第二行的静态示例直接 setState 展示三种状态与禁用态外观。
- *  - 顶部按钮可切换主题（含 element-mac / element-mac-dark）观察 mac 语境下的配色。
+ *  - 顶部按钮可切换主题（element-light / element-dark）观察配色。
  *
  * 自检：{@code java -ea -cp out org.swelement.demo.AstTriStateCheckBoxDemo --selfcheck}
  * 会程序化驱动三态循环（doClick 往返 / setState 直设 / ItemListener 通知 / setSelected
  * 二值映射 / null 忽略），并做绘制级断言（离屏渲染：选中白对勾、半选白横线、
- * 填充底为加深 primary）+ element-mac 跨主题分支，逐条断言后打印 OK。
+ * 填充底为加深 primary）+ element-dark 跨主题分支，逐条断言后打印 OK。
  */
 public class AstTriStateCheckBoxDemo {
 
@@ -106,7 +106,7 @@ public class AstTriStateCheckBoxDemo {
     private static JPanel themeBar() {
         JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
         bar.setOpaque(false);
-        String[] themes = { "element-light", "element-dark", "element-mac", "element-mac-dark" };
+        String[] themes = { "element-light", "element-dark" };
         for (final String name : themes) {
             JButton b = new JButton(name);
             b.addActionListener(new java.awt.event.ActionListener() {
@@ -128,7 +128,7 @@ public class AstTriStateCheckBoxDemo {
      * ③ ItemListener 通知计数（SELECTED 映射 SELECTED 事件，其余 DESELECTED）；
      * ④ 绘制级（禁动画确定性离屏渲染：选中白对勾 ≥ 6px、半选白横线 ≥ 6px、
      *    填充底为「加深 primary」≥ 60px）；
-     * ⑤ 首选尺寸 20×20；⑥ element-mac / element-mac-dark 跨主题绘制分支 + 现场恢复。
+     * ⑤ 首选尺寸 20×20；⑥ element-dark 跨主题绘制分支 + 现场恢复。
      */
     static void selfCheck() {
         final Throwable[] err = { null };
@@ -217,12 +217,10 @@ public class AstTriStateCheckBoxDemo {
                         }
                         assert prevAnim == Animator.isAnimationsEnabled() : "动画开关现场应恢复";
 
-                        // ---- ⑥ element-mac 跨主题绘制分支（finally 恢复现场）----
+                        // ---- ⑥ element-dark 跨主题绘制分支（finally 恢复现场）----
                         String saved = ThemeManager.getCurrent().getName();
                         try {
-                            ThemeManager.setCurrent("element-mac");
-                            paint(cb, bi);
-                            ThemeManager.setCurrent("element-mac-dark");
+                            ThemeManager.setCurrent("element-dark");
                             paint(cb, bi);
                         } finally {
                             if (!ThemeManager.getCurrent().getName().equals(saved)) {

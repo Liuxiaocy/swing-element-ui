@@ -441,7 +441,7 @@ public class AstCarousel extends AstInteractiveComponent {
         // 幻灯片内容为用户自绘（任意像素），按主题标准面（fillBase/WHITE）作对照面。
         String savedCarouselTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(activeDotInk(), theme().getFillBase(), tn + " carousel 活动点 on fillBase", 3.0f);
                 // fillBlank：light=白卡片，dark=暗卡片（标准卡面）

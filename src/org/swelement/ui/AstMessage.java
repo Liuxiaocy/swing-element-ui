@@ -621,7 +621,7 @@ public class AstMessage {
         final Throwable[] msgDarkErr = {null};
         try { javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {
-                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                for (final String dark : new String[]{"element-dark"}) {
                     org.swelement.core.theme.ThemeManager.setCurrent(dark);
                     Color dfb = org.swelement.core.theme.ThemeManager.getCurrent().getFillBlank();
                     ToastCard dc = new ToastCard(MessageType.INFO, "dark 回归");

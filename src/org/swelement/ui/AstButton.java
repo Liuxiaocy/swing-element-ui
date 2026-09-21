@@ -88,16 +88,6 @@ public class AstButton extends AstInteractiveComponent {
     /** 各尺寸对应的图标与文字间距（像素）。 */
     private static final int[] SIZE_ICON_GAP = {10, 8, 6};
 
-    // ---- mac 密度分支（isMacStyle=true 时覆盖 tier 尺寸输出）----
-    /** mac 控件高度（覆盖各尺寸档位的垂直内边距推导）。 */
-    private static final int MAC_HEIGHT = 28;
-    /** mac 按钮水平内边距（覆盖各尺寸档位的水平内边距）。 */
-    private static final int MAC_HPAD = 12;
-    /** mac 按钮/输入圆角。 */
-    private static final float MAC_ARC = 6f;
-    /** mac 按下缩放（仅绘制变换，命中区不变）：scale = 1 - 0.03 = 0.97。 */
-    private static final float MAC_PRESS_SHRINK = 0.03f;
-
     /** 按钮文字。 */
     private String text;
     /** 图标（可为 null）。 */
@@ -699,14 +689,6 @@ public class AstButton extends AstInteractiveComponent {
         float hover = hoverProgress();
         float active = activeProgress();
 
-        // mac 按下缩放：仅绘制变换（hit 区不变），scale = 1 - 0.03×active，满按下 0.97
-        if (theme().isMacStyle() && active > 0) {
-            float scale = 1f - MAC_PRESS_SHRINK * active;
-            g2.translate(getWidth() / 2f, getHeight() / 2f);
-            g2.scale(scale, scale);
-            g2.translate(-getWidth() / 2f, -getHeight() / 2f);
-        }
-
         // loading 动画循环
         if (loading) {
             float p = anim.getProgress("load");
@@ -827,14 +809,13 @@ public class AstButton extends AstInteractiveComponent {
 
     /**
      * 边框圆角：圆形/圆角按钮取高度（全胶囊，评审 AstButton 圆角项：原 arc=h/2 视觉半径
-     * 仅 h/4 不是胶囊，arc 参数=直径语义下半径应=h/2）；mac 密度风格固定 {@value #MAC_ARC}px；
-     * 非 mac 沿用主题基础圆角×2（逐像素零变化）。
+     * 仅 h/4 不是胶囊，arc 参数=直径语义下半径应=h/2）；其余沿用主题基础圆角×2。
      *
      * @return 圆角直径（像素）
      */
     private float borderArc() {
         if (round || circle) return getHeight();
-        return theme().isMacStyle() ? MAC_ARC : theme().getRadiusBase() * 2f;
+        return theme().getRadiusBase() * 2f;
     }
 
     /**
@@ -875,10 +856,8 @@ public class AstButton extends AstInteractiveComponent {
         int iconW = (!loading && icon != null) ? icon.getIconWidth() : 0;
         int loadW = loading ? 16 + SIZE_ICON_GAP[size] : 0;
         int gap = (iconW > 0 && textW > 0) ? SIZE_ICON_GAP[size] : 0;
-        // mac 密度：高统一 28、水平内边距统一 12（覆盖 tier 档位高度表）；非 mac 走固定高度表 {40,32,28}
-        boolean mac = theme().isMacStyle();
-        int w = (mac ? MAC_HPAD : SIZE_HPAD[size]) * 2 + textW + iconW + gap + loadW;
-        int h = mac ? MAC_HEIGHT : SIZE_HEIGHT[size];
+        int w = SIZE_HPAD[size] * 2 + textW + iconW + gap + loadW;
+        int h = SIZE_HEIGHT[size];
         if (circle) {
             int s = Math.max(w, h);
             return new Dimension(s, s);
@@ -1027,7 +1006,7 @@ public class AstButton extends AstInteractiveComponent {
         // （对绘制实际使用的色断言：现状 DEFAULT hover 文字/文字按钮均为生 primary）
         String savedBtnInkTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(hoverFg(DEFAULT), hoverBg(DEFAULT), tn + " AstButton DEFAULT hover 文字 on hover 底");
                 assertContrast(hoverFg(DEFAULT), activeBg(DEFAULT), tn + " AstButton DEFAULT 按下文字 on 按下底");
@@ -1066,42 +1045,6 @@ public class AstButton extends AstInteractiveComponent {
             org.swelement.core.theme.ThemeManager.setCurrent(savedThemeName);
         }
         assert savedThemeName.equals(theme().getName()) : "selfCheck 应恢复原主题现场";
-
-        // mac 密度分支（element-mac）：控件高统一 28、圆角 6、水平内边距 12；
-        // 切回原主题后恢复现场（尺寸/圆角断言仅读布局输出，无需挂窗）
-        String savedMacThemeName = theme().getName();
-        try {
-            org.swelement.core.theme.ThemeManager.setCurrent("element-mac");
-            assert theme().isMacStyle() : "should switch to element-mac";
-            AstButton md = new AstButton("确定");
-            assert md.getPreferredSize().height == MAC_HEIGHT
-                    : "mac DEFAULT height 28, got " + md.getPreferredSize().height;
-            AstButton ml = new AstButton("确定");
-            ml.setSize(SIZE_LARGE);
-            assert ml.getPreferredSize().height == MAC_HEIGHT
-                    : "mac LARGE height 28, got " + ml.getPreferredSize().height;
-            AstButton ms = new AstButton("确定");
-            ms.setSize(SIZE_SMALL);
-            assert ms.getPreferredSize().height == MAC_HEIGHT
-                    : "mac SMALL height 28, got " + ms.getPreferredSize().height;
-            // 水平内边距 12 < 非 mac 默认档 20：同文字 mac 宽度必须更窄
-            org.swelement.core.theme.ThemeManager.setCurrent("element-light");
-            int lightW = new AstButton("确定").getPreferredSize().width;
-            org.swelement.core.theme.ThemeManager.setCurrent("element-mac");
-            int macW = new AstButton("确定").getPreferredSize().width;
-            assert macW < lightW : "mac HPAD 12 应窄于非 mac（12<20），macW=" + macW + " lightW=" + lightW;
-            assert md.borderArc() == MAC_ARC : "mac 按钮圆角应为 6, got " + md.borderArc();
-            // mac 绘制（含按下缩放变换路径）不抛异常
-            AstButton press = new AstButton("按下");
-            press.anim.setProgress(org.swelement.core.AnimationManager.ACTIVE, 1f);
-            java.awt.image.BufferedImage mimg = new java.awt.image.BufferedImage(
-                    120, 40, java.awt.image.BufferedImage.TYPE_INT_ARGB);
-            Graphics2D mg = mimg.createGraphics();
-            try { press.paint(mg); } finally { mg.dispose(); }
-        } finally {
-            org.swelement.core.theme.ThemeManager.setCurrent(savedMacThemeName);
-        }
-        assert savedMacThemeName.equals(theme().getName()) : "mac 自检应恢复原主题现场";
 
         // ActionListener test
         final boolean[] fired = {false};
@@ -1189,7 +1132,7 @@ public class AstButton extends AstInteractiveComponent {
         // 全主题：焦点墨对 fillBlank ≥3.0（非文本）
         String savedBtnFocusTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(focusInk(), theme().getFillBlank(), tn + " button 焦点描边", 3.0f);
             }

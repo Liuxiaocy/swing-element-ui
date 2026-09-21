@@ -1072,7 +1072,7 @@ public class AstMenu extends AstInteractiveComponent {
         // ---- 四主题对比度矩阵：激活/hover 文字、选中子项文字、指示条（对绘制实际使用的色断言）----
         String savedMenuInkTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(activeInk(), activeFill(), tn + " AstMenu 激活/选中文字 on 淡染底");
                 assertContrast(activeInk(), rowFill(), tn + " AstMenu 激活文字 on 行底");
@@ -1105,7 +1105,7 @@ public class AstMenu extends AstInteractiveComponent {
         final Throwable[] menuDarkErr = {null};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {
-                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                for (final String dark : new String[]{"element-dark"}) {
                     org.swelement.core.theme.ThemeManager.setCurrent(dark);
                     Color dfb = theme().getFillBlank();
                     AstMenu dvm = new AstMenu();
@@ -1212,7 +1212,7 @@ public class AstMenu extends AstInteractiveComponent {
         // 全主题：焦点墨对行底 ≥3.0（非文本）
         String savedMenuFocusTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(focusInk(), rowFill(), tn + " menu 焦点指示条", 3.0f);
             }

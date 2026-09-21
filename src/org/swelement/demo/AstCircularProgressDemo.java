@@ -16,11 +16,11 @@ import java.awt.image.BufferedImage;
  *  - 静态排展示确定态 0 / 25 / 50 / 75 / 100 与不确定态（goLoop 旋转弧段）对比。
  *  - 「动态环」：+10 / −10 / 重置 按钮驱动 300ms 角度插值动画（可中断续接）；
  *    「不确定态」按钮在确定/不确定间切换（关闭后弧段从当前相位续接回目标进度）。
- *  - 顶部按钮可切换主题（含 element-mac / element-mac-dark）观察弧段/轨道配色。
+ *  - 顶部按钮可切换主题（element-light / element-dark）观察弧段/轨道配色。
  *
  * 自检：{@code java -ea -cp out org.swelement.demo.AstCircularProgressDemo --selfcheck}
  * 会程序化断言值语义（钳制 / 尺寸 API / 参数校验异常）、确定态角度（禁动画同步落值后
- * 离屏渲染主色像素量随值单调）、不确定态开关与绘制分支、element-mac 跨主题，
+ * 离屏渲染主色像素量随值单调）、不确定态开关与绘制分支、element-dark 跨主题，
  * 逐条断言后打印 OK。
  */
 public class AstCircularProgressDemo {
@@ -123,11 +123,11 @@ public class AstCircularProgressDemo {
         f.setVisible(true);
     }
 
-    /** 主题切换按钮条（light / dark / mac / mac-dark）。 */
+    /** 主题切换按钮条（light / dark）。 */
     private static JPanel themeBar() {
         JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
         bar.setOpaque(false);
-        String[] themes = { "element-light", "element-dark", "element-mac", "element-mac-dark" };
+        String[] themes = { "element-light", "element-dark" };
         for (final String name : themes) {
             JButton b = new JButton(name);
             b.addActionListener(new java.awt.event.ActionListener() {
@@ -151,7 +151,7 @@ public class AstCircularProgressDemo {
      *    开启态离屏渲染存在主色弧段；
      * ④ 参数校验：setDiameter(<16) / setStroke 越界抛 IllegalArgumentException，
      *    合法值生效（getDiameter / getStroke 读回）；
-     * ⑤ element-mac / element-mac-dark 跨主题绘制分支 + 现场恢复 + 收尾停环。
+     * ⑤ element-dark 跨主题绘制分支 + 现场恢复 + 收尾停环。
      */
     static void selfCheck() {
         final Throwable[] err = { null };
@@ -228,10 +228,8 @@ public class AstCircularProgressDemo {
                         String saved = ThemeManager.getCurrent().getName();
                         try {
                             cp.setDiameter(40); // 恢复默认
-                            ThemeManager.setCurrent("element-mac");
+                            ThemeManager.setCurrent("element-dark");
                             cp.setValue(70);
-                            paintQuiet(cp);
-                            ThemeManager.setCurrent("element-mac-dark");
                             paintQuiet(cp);
                         } finally {
                             cp.setIndeterminate(false); // 收尾停环，Swing Timer 不滞留

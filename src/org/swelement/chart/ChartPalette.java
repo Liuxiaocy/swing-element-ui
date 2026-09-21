@@ -89,7 +89,7 @@ public final class ChartPalette {
         // ④ 深色主题：扩展槽位提亮、区分度仍成立
         String saved = org.swelement.core.theme.ThemeManager.getCurrent().getName();
         try {
-            for (String tn : new String[]{"element-dark", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 ChartPalette pd = resolve(org.swelement.core.theme.ThemeManager.getCurrent());
                 for (int i = 0; i < SIZE; i++)

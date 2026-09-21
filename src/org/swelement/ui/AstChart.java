@@ -1333,7 +1333,7 @@ public abstract class AstChart extends AstDisplayComponent {
         // 轴刻度/tooltip 标题按 axisTextColor 生效色断言（textSecondary 不达标的主题回退
         // textRegular，如 element-light #909399 对白底仅 3.08:1）。
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 org.swelement.core.theme.Theme t = org.swelement.core.theme.ThemeManager.getCurrent();
                 assertContrast(axisTextColor(t), t.getFillBlank(), tn + " 轴刻度/tooltip 标题文字", 4.5f);

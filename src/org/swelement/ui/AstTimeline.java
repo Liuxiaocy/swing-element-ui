@@ -649,7 +649,7 @@ public class AstTimeline extends AstDisplayComponent {
         final Throwable[] tlDarkErr = {null};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {
-                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                for (final String dark : new String[]{"element-dark"}) {
                     org.swelement.core.theme.ThemeManager.setCurrent(dark);
                     Color dfb = theme().getFillBlank();
                     assertContrast(theme().getTextPrimary(), dfb, "AstTimeline title (" + dark + ")");

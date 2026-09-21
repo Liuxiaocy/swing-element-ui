@@ -17,7 +17,7 @@ import java.util.function.IntConsumer;
  *  - 点击任意段即选中（选中段呈「下沉」深色底白字），再次程序化说明见下方 echo 区。
  *  - 第二组含纯图标段与「图标 + 文字」混合段。
  *  - 键盘：← / → 切换选中段（两端钳制），Space / Enter 重发当前选中。
- *  - 顶部按钮可切换主题（含 element-mac / element-mac-dark）观察 mac 语境下的配色。
+ *  - 顶部按钮可切换主题（element-light / element-dark）观察配色。
  *
  * 自检：{@code java -ea -cp out org.swelement.demo.AstSegmentedDemo --selfcheck}
  * 会程序化驱动选中交互（setSelectedIndex 往返 / 监听器通知 / 同值去重 / 越界忽略 /
@@ -71,7 +71,7 @@ public class AstSegmentedDemo {
         segDisabled.setSelectedIndex(2);
         segDisabled.setEnabled(false);
 
-        // 主题切换（展示 element-mac 语境）
+        // 主题切换（展示 element-dark 语境）
         JPanel themeBar = themeBar();
 
         JPanel root = new JPanel(new GridBagLayout());
@@ -85,7 +85,7 @@ public class AstSegmentedDemo {
         gc.gridy = 3; root.add(row("禁用态：", segDisabled, new JLabel("点击无响应")), gc);
         JLabel hint = new JLabel("<html><body style='width:420px'>交互：点击段选中（选中段「下沉」深底白字）；"
             + "键盘 <b>← / →</b> 切换段（两端钳制），<b>Space / Enter</b> 重发当前选中；"
-            + "hover 未选中段有淡灰底。顶部按钮切换主题观察 mac 配色。</body></html>");
+            + "hover 未选中段有淡灰底。顶部按钮切换主题观察配色。</body></html>");
         hint.setFont(ThemeManager.getCurrent().getFontSmall());
         hint.setForeground(new Color(0x606266));
         gc.gridy = 4; root.add(hint, gc);
@@ -111,7 +111,7 @@ public class AstSegmentedDemo {
     private static JPanel themeBar() {
         JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
         bar.setOpaque(false);
-        String[] themes = { "element-light", "element-dark", "element-mac", "element-mac-dark" };
+        String[] themes = { "element-light", "element-dark" };
         for (final String name : themes) {
             JButton b = new JButton(name);
             b.addActionListener(new java.awt.event.ActionListener() {
@@ -130,7 +130,7 @@ public class AstSegmentedDemo {
      * 程序化驱动选中交互并逐条断言（公开 API + 合成鼠标事件 + 离屏绘制）：
      * ① 段数量与首选尺寸；② setSelectedIndex/getSelectedIndex 往返与监听器通知；
      * ③ 同值去重 / 越界忽略 / -1 取消；④ 鼠标按下命中段 0；⑤ doClick 重发当前选中；
-     * ⑥ 纯图标段可添加；⑦ 离屏绘制不抛异常（默认主题 + element-mac 分支）。
+     * ⑥ 纯图标段可添加；⑦ 离屏绘制不抛异常（默认主题 + element-dark 分支）。
      */
     static void selfCheck() {
         final Throwable[] err = { null };
@@ -191,12 +191,10 @@ public class AstSegmentedDemo {
                         iconSeg.setSize(iconSeg.getPreferredSize().width, 24);
                         paint(iconSeg);
 
-                        // element-mac 主题分支：切换后绘制不抛异常（finally 恢复现场）
+                        // element-dark 主题分支：切换后绘制不抛异常（finally 恢复现场）
                         String saved = ThemeManager.getCurrent().getName();
                         try {
-                            ThemeManager.setCurrent("element-mac");
-                            paint(seg);
-                            ThemeManager.setCurrent("element-mac-dark");
+                            ThemeManager.setCurrent("element-dark");
                             paint(seg);
                         } finally {
                             if (!ThemeManager.getCurrent().getName().equals(saved)) {

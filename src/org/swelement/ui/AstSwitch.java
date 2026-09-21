@@ -339,7 +339,7 @@ public class AstSwitch extends AstInteractiveComponent {
             assert trackOff().getRGB() == new Color(0xDCDFE6).getRGB()
                     : "light 关态轨道必须与旧硬编码 #DCDFE6 逐位一致, got " + trackOff();
             // 2) dark：派生轨道为深色面（不再整条浅灰），白滑块对比度 ≥ 3:1（非文本）
-            for (String tn : new String[]{"element-dark", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 Color off = trackOff();
                 assert org.swelement.core.ElementTheme.luminance(off) < 0.2f
@@ -482,7 +482,7 @@ public class AstSwitch extends AstInteractiveComponent {
         // 全主题：hover 墨 = focusInk（primary 派生）对 fillBlank ≥3.0（非文本）
         String savedHovTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(hoverInk(), theme().getFillBlank(), tn + " switch hover 描边", 3.0f);
             }
@@ -685,7 +685,7 @@ public class AstSwitch extends AstInteractiveComponent {
         // 全主题：焦点墨对 fillBlank ≥3.0（非文本）
         String savedSwFocusTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(focusInk(), theme().getFillBlank(), tn + " switch 焦点描边", 3.0f);
             }

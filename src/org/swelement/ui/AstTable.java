@@ -1827,7 +1827,7 @@ public class AstTable extends AstContainerComponent {
         // ---- 四主题矩阵：主题同步（viewport 底色不滞留旧色）+ 离屏绘制（内核内含对比度断言）----
         String savedTableTheme = theme().getName();
         try {
-            for (String tm : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tm : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tm);
                 assert tn.core.fillBlank().equals(tn.core.scrollViewportBackground())
                     : tm + " 主题切换后内核 viewport 底色应同步（不滞留旧色）";

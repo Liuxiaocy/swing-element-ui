@@ -316,15 +316,15 @@ public class AstTransfer extends AstContainerComponent {
     }
 
     /**
-     * S-6 圆角语义统一：1px 圆角线框（控件档——非 mac 半径 4px（radiusBase，arc=直径 8），
-     * mac 密度半径 3px（arc 6））。替代原直角 {@code LineBorder}，与输入家族外观一致；
+     * S-6 圆角语义统一：1px 圆角线框（控件档——半径 4px（radiusBase，arc=直径 8））。
+     * 替代原直角 {@code LineBorder}，与输入家族外观一致；
      * 描边色绘制时实时取主题 borderBase（主题切换免重建）。
      */
     private final class RoundedLineBorder extends AbstractBorder {
         @Override public Insets getBorderInsets(Component c) { return new Insets(1, 1, 1, 1); }
         @Override public boolean isBorderOpaque() { return false; }
-        /** 圆角半径（px）：非 mac radiusBase（4）、mac 3。 */
-        float radius() { return theme().isMacStyle() ? 3f : theme().getRadiusBase(); }
+        /** 圆角半径（px）：radiusBase（4）。 */
+        float radius() { return theme().getRadiusBase(); }
         @Override public void paintBorder(Component c, Graphics g, int x, int y, int w, int h) {
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
@@ -862,7 +862,7 @@ public class AstTransfer extends AstContainerComponent {
         // 勾选框边框 + 对勾均为 primary 状态色（勾选状态的图形载体）→ 须 ≥3.0（fillBlank 行底）。
         String savedXferTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(checkInk(), theme().getFillBlank(), tn + " AstTransfer 勾选框 on 行底", 3.0f);
             }
@@ -877,7 +877,7 @@ public class AstTransfer extends AstContainerComponent {
         final Throwable[] xferDarkErr = {null};
         try { javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {
-                for (final String dark : new String[]{"element-dark", "element-mac-dark"}) {
+                for (final String dark : new String[]{"element-dark"}) {
                     org.swelement.core.theme.ThemeManager.setCurrent(dark);
                     Color dfb = theme().getFillBlank();
                     assertContrast(theme().getTextPrimary(), dfb, "AstTransfer cell text (" + dark + ")");

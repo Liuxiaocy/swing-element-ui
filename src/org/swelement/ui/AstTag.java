@@ -380,7 +380,7 @@ public class AstTag extends AstDisplayComponent {
         // 采样点 (3, h/2)：4px 圆角与 1px 描边之外、文字（SIZE_HPAD=10 起）之前，必为芯片填充底。
         String savedTagTheme = theme().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 Color fb = theme().getFillBlank();
                 for (int t = 0; t < 5; t++) {
@@ -415,7 +415,7 @@ public class AstTag extends AstDisplayComponent {
         Color[] legacyBd = {LIGHT_BORDER[0], LIGHT_BORDER[1], LIGHT_BORDER[2], LIGHT_BORDER[3], LIGHT_BORDER[4]};
         Color[] legacyFg = {DEEP_FG[0], DEEP_FG[1], DEEP_FG[2], DEEP_FG[3], DEEP_FG[4]};
         try {
-            for (String tn : new String[]{"element-light", "element-mac"}) {
+            for (String tn : new String[]{"element-light"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 for (int t = 0; t < 5; t++) {
                     AstTag lt = new AstTag("标记", t, false);
@@ -429,7 +429,7 @@ public class AstTag extends AstDisplayComponent {
                 }
             }
             // 2) dark 主题：离屏渲染 LIGHT 标签，底像素 == 派生深底；字对底 ≥4.5:1；底不再是浅色
-            for (String tn : new String[]{"element-dark", "element-mac-dark"}) {
+            for (String tn : new String[]{"element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 for (int t = 0; t < 5; t++) {
                     AstTag lt = new AstTag("标记", t, false);

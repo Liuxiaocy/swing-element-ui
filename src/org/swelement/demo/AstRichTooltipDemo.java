@@ -19,7 +19,7 @@ import java.lang.reflect.Method;
  *    {@link AstRichTooltipManager#register} 注册，鼠标悬停 500ms 后弹出、离开消失。
  *  - 手动弹出：「手动显示」按钮点击后立即 {@link AstRichTooltip#show}（无延迟），
  *    「手动隐藏」按钮调用 {@link AstRichTooltip#hide()}。
- *  - 顶部按钮可切换主题（含 element-mac / element-mac-dark）观察气泡配色
+ *  - 顶部按钮可切换主题（element-light / element-dark）观察气泡配色
  *    （标题 textPrimary / 描述 textRegular / 分隔线 borderLight）。
  *
  * 自检：{@code java -ea -cp out org.swelement.demo.AstRichTooltipDemo --selfcheck}
@@ -109,7 +109,7 @@ public class AstRichTooltipDemo {
     private static JPanel themeBar() {
         JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
         bar.setOpaque(false);
-        String[] themes = { "element-light", "element-dark", "element-mac", "element-mac-dark" };
+        String[] themes = { "element-light", "element-dark" };
         for (final String name : themes) {
             JButton b = new JButton(name);
             b.addActionListener(new java.awt.event.ActionListener() {
