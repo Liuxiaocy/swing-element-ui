@@ -42,7 +42,6 @@ public class AstForm extends AstContainerComponent {
     private int columns = 1;
     /** 标签宽度自适应开关。 */
     private boolean labelWidthAuto = false;
-    /** 按钮区面板（setActions 后非 null）。 */
     /** 按钮区行（setActions 后非 null）：AstRow 承载——真左对齐且按钮间恰为 SM 档
      *  （JDK 8 FlowLayout LEFT 模式 moveComponents 会 x+=hgap，首组件落在
      *  insets.left+hgap 而非 0，无法像素断言，弃用）。 */
@@ -293,6 +292,17 @@ public class AstForm extends AstContainerComponent {
     public int getColumns() { return columns; }
 
     /**
+     * 首选尺寸补回尾随组间距：旧版 addField 无条件追加 strut（末字段后 24px 计入首选高），
+     * AstGrid 行距只在行间生效——此处补回，保持非空表单 pack() 结果与 v1.0 一致。
+     */
+    @Override
+    public Dimension getPreferredSize() {
+        Dimension d = super.getPreferredSize();
+        if (!fields.isEmpty()) d.height += theme().getSpaceGroup();
+        return d;
+    }
+
+    /**
      * 标签宽度自适应：按最宽标签（含必填星号）测量。显式 setLabelWidth 优先级更高。
      */
     public void setLabelWidthAuto() {
@@ -310,10 +320,12 @@ public class AstForm extends AstContainerComponent {
         if (buttons == null || buttons.length == 0) {
             throw new IllegalArgumentException("buttons must not be empty");
         }
+        for (Component b : buttons) {
+            if (b == null) throw new IllegalArgumentException("button must not be null");
+        }
         if (actionsPanel != null) remove(actionsPanel);
         actionsPanel = new AstRow(Space.SM); // 按钮间 INLINE(8)；无 FlowLayout 前导 hgap 偏差，首按钮 x=0
         for (Component b : buttons) {
-            if (b == null) throw new IllegalArgumentException("button must not be null");
             actionsPanel.add(b);
         }
         actionsPanel.setBorder(BorderFactory.createEmptyBorder(theme().getSpaceGroup(), 0, 0, 0));
@@ -694,11 +706,13 @@ public class AstForm extends AstContainerComponent {
             assert ok2 : "validate passes after fixes";
             assert form.getErrors().isEmpty() : "no errors after fix";
             // --- T3-1 邻近法则间距层级（间距 token 化样板）：组内 sm / 组间 lg / 错误行 xs ---
-            // 组间（字段-字段）= lg：栅格行距取代 strut，改几何断言（布局 T5）
-            FormField fA = form.fields.get(0), fB2 = form.fields.get(1);
-            int fieldGap = fB2.getY() - (fA.getY() + fA.getHeight());
-            assert fieldGap == theme().getSpaceLg()
-                    : "字段间距(组间)应为 getSpaceLg()=" + theme().getSpaceLg() + ", got " + fieldGap;
+            // 组间（字段-字段）= lg：栅格行距取代 strut，几何断言覆盖每对相邻字段（布局 T5）
+            for (int i = 1; i < form.fields.size(); i++) {
+                FormField prev = form.fields.get(i - 1), cur = form.fields.get(i);
+                int fieldGap = cur.getY() - (prev.getY() + prev.getHeight());
+                assert fieldGap == theme().getSpaceLg()
+                        : "字段间距(组间)应为 getSpaceLg()=" + theme().getSpaceLg() + ", got " + fieldGap;
+            }
             // 组内：标签-输入框 hgap = sm；错误行-输入框 vgap = xs
             BorderLayout fieldLayout = (BorderLayout) form.fields.get(0).getLayout();
             assert fieldLayout.getHgap() == theme().getSpaceSm()
@@ -804,6 +818,9 @@ public class AstForm extends AstContainerComponent {
             assert okB.getX() == 0 : "按钮区应左对齐 x=" + okB.getX();
             assert f4.actionsPanel.getInsets().top == theme().getSpaceGroup()
                     : "按钮区与字段区间距(上边距)应为 lg=24";
+            // 几何断言（防元数据失效）：按钮必须真实位于上边距之下（RowLayout 尊重 insets）
+            assert okB.getY() == f4.actionsPanel.getInsets().top
+                    : "按钮应位于上边距之下, okB.y=" + okB.getY();
             jf4.dispose();
             jf.dispose();
         }}); } catch (Throwable t) { err[0] = t; }

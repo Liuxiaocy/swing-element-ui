@@ -70,6 +70,7 @@ public class AstRow extends AstContainerComponent {
 
         public Dimension preferredLayoutSize(Container parent) {
             int g = gap.resolve(theme());
+            Insets in = parent.getInsets();
             int w = 0, h = 0, n = 0;
             for (Component c : parent.getComponents()) {
                 if (!c.isVisible()) continue;
@@ -79,7 +80,9 @@ public class AstRow extends AstContainerComponent {
                 n++;
             }
             if (n > 1) w += g * (n - 1);
-            return new Dimension(w, h);
+            // insets 计入首选（与 FlowLayout/BorderLayout 同责）：容器带边框时
+            // 边框间距真实参与布局与尺寸（如 AstForm 按钮区的 GROUP 上边距）
+            return new Dimension(w + in.left + in.right, h + in.top + in.bottom);
         }
 
         public Dimension minimumLayoutSize(Container parent) { return preferredLayoutSize(parent); }
@@ -87,6 +90,7 @@ public class AstRow extends AstContainerComponent {
         public void layoutContainer(Container parent) {
             Component[] cs = parent.getComponents();
             int g = gap.resolve(theme());
+            Insets in = parent.getInsets();
             int prefW = 0, visible = 0, visibleFills = 0;
             for (Component c : cs) {
                 if (!c.isVisible()) continue;
@@ -96,26 +100,28 @@ public class AstRow extends AstContainerComponent {
             }
             if (visible > 1) prefW += g * (visible - 1);
             int fillW = 0;
-            if (visibleFills > 0 && parent.getWidth() > prefW) {
-                fillW = (parent.getWidth() - prefW) / visibleFills;
+            int availW = parent.getWidth() - in.left - in.right;
+            if (visibleFills > 0 && availW > prefW) {
+                fillW = (availW - prefW) / visibleFills;
             }
-            int x = 0;
+            int x = in.left;
+            int availH = parent.getHeight() - in.top - in.bottom;
             for (Component c : cs) {
                 if (!c.isVisible()) continue;
                 Dimension p = c.getPreferredSize();
                 int cw = p.width + (fills.contains(c) ? fillW : 0);
-                c.setBounds(x, alignY(parent.getHeight(), p.height), cw, p.height);
+                c.setBounds(x, in.top + alignY(availH, p.height), cw, p.height);
                 x += cw + g;
             }
         }
     }
 
-    /** 垂直对齐取 y；子项高度恒为 preferred（不拉伸），容器过小时贴 0 不裁顶。 */
-    private int alignY(int rowH, int childH) {
+    /** 垂直对齐取 y（相对内容区顶）；子项高度恒为 preferred（不拉伸），容器过小时贴 0 不裁顶。 */
+    private int alignY(int availH, int childH) {
         switch (align) {
             case TOP: return 0;
-            case BOTTOM: return Math.max(0, rowH - childH);
-            default: return Math.max(0, (rowH - childH) / 2);
+            case BOTTOM: return Math.max(0, availH - childH);
+            default: return Math.max(0, (availH - childH) / 2);
         }
     }
 
@@ -156,10 +162,26 @@ public class AstRow extends AstContainerComponent {
                 AstRow rTop = new AstRow(Space.SM, VAlign.TOP);
                 rTop.add(a1); rTop.add(a2); rTop.setSize(300, 60); rTop.doLayout();
                 assert a1.getY() == 0 : "TOP 对齐应贴顶";
-                // —— 超高子项不压缩：宽度保持 preferred ——
+                // —— 容器小于 preferred 时子项宽度不压缩 ——
                 AstRow tiny = new AstRow();
                 tiny.add(a1); tiny.setSize(10, 20); tiny.doLayout();
                 assert a1.getWidth() == a1.getPreferredSize().width : "容器小于 preferred 时子项宽度不压缩";
+                // —— 边框 insets：计入 preferred、子项从 insets.left 起排、居中在内容区内 ——
+                AstRow rB = new AstRow();
+                JLabel c1 = new JLabel("甲"), c2 = new JLabel("乙");
+                rB.add(c1); rB.add(c2);
+                rB.setBorder(BorderFactory.createEmptyBorder(6, 16, 8, 4));
+                Dimension bp = rB.getPreferredSize();
+                int innerW = c1.getPreferredSize().width + c2.getPreferredSize().width + theme().getSpaceSm();
+                assert bp.width == innerW + 16 + 4
+                        : "preferred 应含左右 insets, got " + bp.width + " 期望 " + (innerW + 20);
+                assert bp.height == Math.max(c1.getPreferredSize().height, c2.getPreferredSize().height) + 6 + 8
+                        : "preferred 应含上下 insets, got " + bp.height;
+                rB.setSize(400, 80); rB.doLayout();
+                assert c1.getX() == 16 : "首子项 x 应=insets.left, got " + c1.getX();
+                int innerH = 80 - 6 - 8;
+                assert c1.getY() == 6 + (innerH - c1.getPreferredSize().height) / 2
+                        : "居中应在内容区内, got " + c1.getY();
             } catch (Throwable t) { err[0] = t; }
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
