@@ -61,8 +61,8 @@ public class AstCard extends AstDisplayComponent {
         NEVER
     }
 
-    /** 内容区相邻组件之间的默认间距（px）。 */
-    public static final int DEFAULT_CONTENT_GAP = 12;
+    /** 默认内容间距（= getSpaceElement()，尺码层 md=16；间距不随主题变化，常量直取 16）。 */
+    public static final int DEFAULT_CONTENT_GAP = 16;
 
     /**
      * 阴影外边距（px）：带阴影态卡片本体四周内缩此值，留出的环带画柔和多层投影。

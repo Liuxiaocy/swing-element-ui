@@ -303,7 +303,7 @@ public class AstDrawer {
                         while (t.length() > 0 && fm.stringWidth(t) + fm.stringWidth(ell) > maxW) t = t.substring(0, t.length()-1);
                         t = t + ell;
                     }
-                    g2.drawString(t, 24, baseY);
+                    g2.drawString(t, theme().getSpaceGroup(), baseY);
                     g2.dispose();
                 }
                 @Override public Dimension getPreferredSize() { return new Dimension(120, 48); }
@@ -325,7 +325,8 @@ public class AstDrawer {
             sp.setBorder(null); sp.setOpaque(false); sp.getViewport().setOpaque(false);
             sp.setBorder(new EmptyBorder(0, 0, 0, 0));
             JPanel bodyWrap = new JPanel(new BorderLayout());
-            bodyWrap.setBorder(new EmptyBorder(24, 24, 24, 24));
+            int pad = theme().getSpaceGroup(); // 与 AstDialog body 同源
+            bodyWrap.setBorder(new EmptyBorder(pad, pad, pad, pad));
             bodyWrap.setOpaque(false);
             bodyWrap.add(sp, BorderLayout.CENTER);
             add(bodyWrap, BorderLayout.CENTER);

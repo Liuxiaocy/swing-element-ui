@@ -264,7 +264,7 @@ public class AstDialog {
                     g2.setFont(theme().getFontLarge().deriveFont(Font.BOLD));
                     FontMetrics fm = g2.getFontMetrics();
                     int baseY = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
-                    g2.drawString(title, 24, baseY);
+                    g2.drawString(title, theme().getSpaceGroup(), baseY);
                     g2.dispose();
                 }
                 @Override public Dimension getPreferredSize() { return new Dimension(480, 48); }
@@ -292,7 +292,8 @@ public class AstDialog {
 
             // Body: CENTER, padding 24 top/bottom, 24 left/right
             final JPanel bodyWrap = new JPanel(new BorderLayout());
-            bodyWrap.setBorder(new EmptyBorder(24, 24, 24, 24));
+            int pad = theme().getSpaceGroup(); // 语义 group → lg=24，与 AstDrawer 同源
+            bodyWrap.setBorder(new EmptyBorder(pad, pad, pad, pad));
             bodyWrap.setOpaque(false);
             bodyWrap.add(this.body, BorderLayout.CENTER);
             add(bodyWrap, BorderLayout.CENTER);
@@ -309,7 +310,8 @@ public class AstDialog {
                 @Override public Dimension getPreferredSize() { return new Dimension(480, 64); }
                 @Override public Dimension getMinimumSize() { return new Dimension(200, 64); }
             };
-            footer.setLayout(new FlowLayout(FlowLayout.RIGHT, 12, 16));
+            // 语义：按钮间 inline→md(16)、垂直 base→lg(24)（token 化微调，spec §7.4 已更正）
+            footer.setLayout(new FlowLayout(FlowLayout.RIGHT, theme().getSpaceMd(), theme().getSpaceLg()));
             footer.setOpaque(false);
             AstButton okBtn = new AstButton(okText, AstButton.PRIMARY, false);
             okBtn.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { finish(RESULT_OK); }});
