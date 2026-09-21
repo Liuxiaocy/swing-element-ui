@@ -1,0 +1,111 @@
+package org.swelement.ui;
+
+import org.swelement.core.theme.Space;
+import org.swelement.framework.AstContainerComponent;
+
+import javax.swing.*;
+import java.awt.*;
+import java.util.ArrayList;
+
+/**
+ * 区块骨架 —— "标题 + 说明 + 内容"的页面分区容器（spec §6.4）。
+ * <p>10 个 demo 各自复制私有 section() 帮助方法即此组件的需求实证。
+ *
+ * 用法：
+ *   AstSection sec = new AstSection("基础用法", "展示常规用法");
+ *   sec.add(form);
+ *
+ * 设计要点：
+ *  - 排版：标题(base 加粗) - 说明 XS(4) - 内容 SM(8)；内容块之间 MD(16)
+ *  - 区块底部大间距（section 档）由外部 AstColumn gap 或页面承担，
+ *    Section 自身不带底部间距，避免双层间距叠加
+ */
+public class AstSection extends AstContainerComponent {
+    /** 区块标题。 */
+    private final JLabel title;
+    /** 区块说明（可为 null）。 */
+    private final JLabel desc;
+    /** 内容堆叠列（块间 MD）。 */
+    private final AstColumn content;
+
+    /** 仅标题的区块。 */
+    public AstSection(String title) { this(title, null); }
+
+    /** 标题 + 说明的区块（说明为空串/null 时不显示说明行）。 */
+    public AstSection(String title, String description) {
+        setLayout(new BorderLayout(0, theme().getSpaceSm())); // 头部-内容 sm(8)
+        this.title = new JLabel(title == null ? "" : title);
+        this.title.setFont(theme().getFontBase().deriveFont(Font.BOLD));
+        this.title.setForeground(theme().getTextPrimary());
+        assertContrast(theme().getTextPrimary(), Color.WHITE, "AstSection title");
+        AstColumn head = new AstColumn(Space.XS); // 标题-说明 xs(4)
+        head.add(this.title);
+        if (description != null && !description.isEmpty()) {
+            this.desc = new JLabel(description);
+            this.desc.setFont(theme().getFontBase());
+            this.desc.setForeground(theme().getTextRegular());
+            assertContrast(theme().getTextRegular(), Color.WHITE, "AstSection desc");
+            head.add(this.desc);
+        } else {
+            this.desc = null;
+        }
+        add(head, BorderLayout.NORTH);
+        content = new AstColumn(Space.MD); // 内容块间 element(16)
+        add(content, BorderLayout.CENTER);
+    }
+
+    /** 追加内容块（纵向堆叠，块间 MD）。 */
+    @Override public Component add(Component c) { return content.add(c); }
+
+    @Override public void remove(Component c) { content.remove(c); }
+
+    @Override public void removeAll() { content.removeAll(); }
+
+    /** 获取内容堆叠容器（高级用法：直接操作内部列）。 */
+    public AstColumn getContentColumn() { return content; }
+
+    @Override protected void selfCheck() {
+        final Throwable[] err = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                AstSection sec = new AstSection("基础用法", "展示常规用法");
+                JLabel blockA = new JLabel("块甲"); blockA.setFont(theme().getFontBase());
+                JLabel blockB = new JLabel("块乙"); blockB.setFont(theme().getFontBase());
+                sec.add(blockA); sec.add(blockB);
+                sec.setSize(400, sec.getPreferredSize().height); sec.doLayout();
+                // Container.doLayout() 不级孙布局：显式布局内部两列（title/desc 属 head，block* 属 sec.content）
+                ((Container) sec.title.getParent()).doLayout();
+                sec.content.doLayout();
+                // 标题-说明 xs(4)
+                int gapTD = sec.desc.getY() - (sec.title.getY() + sec.title.getHeight());
+                assert gapTD == theme().getSpaceXs()
+                        : "标题-说明间距应为 xs=" + theme().getSpaceXs() + ", got " + gapTD;
+                // 说明-内容 sm(8)——注意坐标系：内容块 y 相对内部 content 列，先换算到 Section 坐标
+                int gapDC = (sec.content.getY() + blockA.getY())
+                        - (sec.desc.getY() + sec.desc.getHeight());
+                assert gapDC == theme().getSpaceSm()
+                        : "说明-内容间距应为 sm=" + theme().getSpaceSm() + ", got " + gapDC;
+                // 内容块间 md(16)
+                int gapBB = blockB.getY() - (blockA.getY() + blockA.getHeight());
+                assert gapBB == theme().getSpaceMd()
+                        : "内容块间距应为 md=" + theme().getSpaceMd() + ", got " + gapBB;
+                // 无说明：标题-内容 sm(8)
+                AstSection sec2 = new AstSection("仅标题");
+                JLabel only = new JLabel("内容"); only.setFont(theme().getFontBase());
+                sec2.add(only);
+                sec2.setSize(400, sec2.getPreferredSize().height); sec2.doLayout();
+                ((Container) sec2.title.getParent()).doLayout();
+                sec2.content.doLayout();
+                int gapTC = (sec2.content.getY() + only.getY())
+                        - (sec2.title.getY() + sec2.title.getHeight());
+                assert gapTC == theme().getSpaceSm()
+                        : "无说明时标题-内容间距应为 sm, got " + gapTC;
+            } catch (Throwable t) { err[0] = t; }
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        System.out.println("AstSection self-check OK");
+    }
+
+    /** 程序入口：运行自检。 */
+    public static void main(String[] args) { new AstSection("自检").selfCheck(); }
+}
