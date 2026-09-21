@@ -2,7 +2,7 @@
 
 日期：2026-09-21
 状态：待评审
-决策记录：布局原语采用**混合式**（Row/Column 权重原语 + AstGrid 定宽列栅格 + AstForm 多列）；不做 Element 式 24 列 span 栅格；本轮交付为设计 spec，实施分 P1/P2/P3 三批。
+决策记录：布局原语采用**混合式**（Row/Column 权重原语 + AstGrid 定宽列栅格 + AstForm 多列）；不做 Element 式 24 列 span 栅格；本轮交付为设计 spec，实施分 P1/P2/P3 三批。评审增补（2026-09-21）：Mac 主题退役评估（§12，决策点待确认）；Demo 收敛为单一 ComponentShowcase（§13，本轮后实施，本轮起新内容只进 showcase）。
 
 ---
 
@@ -77,11 +77,11 @@ public enum SizeTier {
 ### 5.3 Theme 接口扩展
 
 ```java
-/** 控件高度唯一来源；默认 40/32/28，Mac 主题覆写为三档均 28（保留既有压平行为） */
+/** 控件高度唯一来源；默认 40/32/28 */
 default int getControlHeight(SizeTier tier);
 ```
 
-- 4 个主题实现按需覆写（Light/Dark 用默认，Mac/MacDark 覆写为 28）。
+- 默认实现 40/32/28 全主题唯一。若 §12 决策保留 Mac 主题（选项 B/C），则 Mac/MacDark 覆写为三档均 28（保留既有压平行为）；若退役（选项 A）则无任何覆写。
 - `AstButton.SIZE_HEIGHT`、`AstInput.SIZE_HEIGHT` 等 19 处私有数组迁移为读取此方法（P3 批次，见 §9.3）。
 - **删除死代码 `int getSize(String key)`**：4 个主题实现 + ThemeManager 桩 + 相关 selfCheck 断言同步删除。全库无组件消费者，属未接线扩展点。
 
@@ -310,12 +310,13 @@ public void setResizeWeight(double w);               // 0.0~1.0
 | P1 | T7 | 确定性四律写入 component-design-guidelines.md | 文档评审 |
 | P2 | T8 | AstListPage（含 §8.1 bind 分页联动） | 断言：四槽间距精确值；bind 翻页后 table 行数与切片一致 |
 | P2 | T9 | AstSplit | 断言：分割条 1px、默认比例 0.3 |
-| P2 | T10 | AstContainer 尺寸可配 + 企业页面 demo（列表页/表单页/主从页） | demo 目视评审 + run-checks 全量 |
+| P2 | T10 | AstContainer 尺寸可配 + ComponentShowcase 新增"布局"分类页：AstRow/AstColumn/AstSpace/AstSection/AstPanel/AstGrid、AstForm 多列、AstListPage/AstSplit 及企业三页面示例（列表/表单/主从）。**不新建独立 demo 类**（§13 单一 showcase 约定自本轮生效） | demo 目视评审 + run-checks 全量 |
+| P2 | T10b | Mac 主题退役（仅当 §12 定为选项 A）：删除 ElementMacTheme/ElementMacDarkTheme/MacTrafficLights/MacTrafficLightsDemo，清理 33 处 isMacStyle() 分支与 MAC_* 常量，ThemeManager/selfCheck/run-checks 收编为双主题；**须先于 T11 执行**（先拆高度双轨再迁移档位数组，避免返工） | 全量 run-checks；四主题断言矩阵收编为双主题后全部通过 |
 | P3 | T11 | SizeTier 统一重载 + 离群修复（§9.2 表） | 全库 run-checks + 受影响组件 selfCheck 更新 |
 | P3 | T12 | 档位补齐（TextArea/Segmented/Radio/AutoComplete/FloatField 透传） | 各组件 selfCheck |
 | P3 | T13 | 硬编码分批 token 化（§9.3） | 每批 run-checks 全量通过 |
 | P3 | T14 | AstChart preferredSize 自治 | demo 移除双设后图表正常渲染 |
-| P3 | T15 | （可选）10 个 demo 的 section() 迁移 AstSection 示范 | run-checks |
+| P3 | T15 | ~~10 个 demo 的 section() 迁移示范~~ 已并入 §13 demo 收敛路线（49 个 demo 退役时 section() 复制自然消亡，不再单独迁移） | — |
 
 **验证总纲**：所有新组件 selfCheck 在 `java -ea` 下做精确几何断言（像素级，±1px 容差仅限均分场景）；每批任务完成跑 `run-checks.bat` 全量；对比度规范（WCAG AA）不因本设计新增任何前景/背景组合，无需新增断言。
 
@@ -324,3 +325,34 @@ public void setResizeWeight(double w);               // 0.0~1.0
 - component-design-guidelines.md：新增"确定性四律"小节（T7）；"禁止魔法常量间距"条款的执行面从组件内部扩展到页面组装层。
 - 无规范冲突：间距 token 三层架构、邻近法则、内容显示硬规则（最高优先级——布局原语的"无压缩"契约与其一致）、40/32/28 档位基准全部沿用。
 - 零依赖原则保持：全部新增为手写 LayoutManager，不引入第三方库。
+
+## 12. Mac 主题退役评估（决策点，待用户确认）
+
+背景：ElementMacTheme/ElementMacDarkTheme 源自 2026-09-13 macos-style 设计，当前牵连面（实测）：
+
+- **33 处 `isMacStyle()` 视觉分支**分布在约 25 个组件（mac 圆角、mac 标题栏、mac 按压态等，如 `AstAlert.java:266`、`AstDialog.java:172/289`、`AstButton.java:703`），含 MAC_RADIUS/MAC_HEIGHT/MAC_HPAD 等常量，全库 mac 相关引用 82 处；
+- **控件高度双轨**：mac 主题把 {40,32,28} 压平为三档均 28——与本设计确定性律 2（尺寸唯一定义、同档同行必然对齐）直接冲突：同一 SizeTier 的几何随主题漂移，且 T11 的 19 处档位数组迁移被迫保留双轨；
+- **MacTrafficLights** 组件：AstDialog/AstNotification 的 mac 标题栏使用 + MacTrafficLightsDemo；
+- ThemeManager 注册并断言 4 主题矩阵；ComponentShowcase/FrameworkDemo 的主题切换器含 mac 两项。
+
+选项与推荐：
+
+| 选项 | 内容 | 评估 |
+|---|---|---|
+| **A（推荐）完全退役** | 删除 2 个 mac 主题类、MacTrafficLights 及全部 isMacStyle 分支，收编为 light/dark 双主题 | ①消除与确定性律 2 的冲突，{40,32,28} 全主题唯一；②砍掉每新组件的 mac 决策税与 4 主题断言矩阵；③定位收敛——库身份是"Element UI in Swing"，Element 无 mac 变体，桌面原生感不在目标内。代价：v1.0.0 已交付 mac 主题，属**破坏性变更**（CHANGELOG 记 breaking change）；改动约 100+ 处，纯机械清理 |
+| B 保留主题、去组件分支 | mac 主题仅剩调色板/圆角 token 差异，高度与内边距对齐标准主题 | 保留 4 主题兼容性、消除高度双轨；但 mac 视觉个性大减（名不符实），仍维护 4 主题断言矩阵 |
+| C 维持现状 | 不动 | 与确定性律 2 的冲突持续存在，T11 双轨迁移 |
+
+推荐 **A**。若确认，执行任务为 T10b，且**必须排在 T11 之前**。
+
+## 13. Demo 收敛路线（本轮不实施，先立约）
+
+现状问题：49 个分散 demo 类与 ComponentShowcase（2156 行总览）并存，同一组件的演示逻辑维护在两处——改组件就要改两次 demo；10 个 demo 还各自复制了私有 `section()`。
+
+目标态（本布局体系落地验收后另立 spec 实施）：
+
+1. **单一入口**：ComponentShowcase 为唯一 demo，49 个分散 demo 类退役；其中有自检价值的断言迁回组件自身 selfCheck，run-checks.bat 的 50 条 demo 条目同步收编（showcase 保留单条）。
+2. **多功能展示矩阵**：每个组件的 showcase 页按功能维度分区展示（各构造参数、尺寸档位 LARGE/DEFAULT/SMALL、明暗主题、典型交互），替代"一类 demo 演一个组件"的旧结构。
+3. **示例代码查看**：每页提供用法示例代码的查看入口（展示形式与代码来源——内嵌常量还是运行期读取——届时单独设计，本轮不定）。
+
+本轮立即生效的约定：**新内容只进 ComponentShowcase，不新建独立 demo 类**（T10 的"布局"分类页即按此执行）；既有 49 个 demo 在本轮各任务中不做迁移性修改，避免与后续收敛返工。
