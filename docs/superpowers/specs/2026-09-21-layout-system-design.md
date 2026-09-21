@@ -44,7 +44,7 @@
 ```
 L3 页面模板    AstListPage / AstSplit / AstContainer 增强
 L2 组合约定    AstGrid / AstForm 升级 / Dialog·Drawer·Card token 化
-L1 布局原语    AstRow / AstColumn / AstSpace / AstSection
+L1 布局原语    AstRow / AstColumn / AstSpace / AstSection / AstPanel（适配桥）
 L0 token 层    Space 枚举 / SizeTier 枚举 / Theme.getControlHeight（既有间距 token）
 ```
 
@@ -145,6 +145,29 @@ public class AstSection extends AstContainerComponent {
 ```
 
 行为契约：标题用排版预设 Subtitle、说明用 Body 弱化色；标题-说明间距 XS(4)，说明-内容间距 SM(8)，区块底部外间距 SECTION(48) 由外部（AstColumn gap 或页面）承担——Section 自身不带底部大间距，避免双层间距叠加。10 个 demo 的私有 `section()` 复制即此组件的需求实证。
+
+### 6.5 AstPanel — 主题安全的通用面板（裸 Swing 组件的适配桥）
+
+问题：布局原语的子槽接受任意 JComponent，但裸 Swing 组件（JPanel/JLabel/第三方）不跟随主题——Ast* 全家在基类即 `setOpaque(false)` 并注册 ThemeManager 监听（`AstAbstractComponent.java:38-40`），裸 JPanel 在暗色主题下显示为亮色块、主题切换后手动设置的背景失效。`AstContainer.setHeader` 对传入组件背景的防御性检查（`AstContainer.java:89-91`）与 demo 中大量手动 `setBackground` 即此缺口的存在性证明。
+
+```java
+public class AstPanel extends AstContainerComponent {
+    public AstPanel();                         // 透明分组模式（默认）：不绘制自身背景，"主题安全的 JPanel"
+    public AstPanel(LayoutManager lm);         // 指定布局管理器（无参默认 FlowLayout，与 JPanel 认知一致）
+    public AstPanel(boolean bordered);         // 面板模式：绘制 paintContainer（fillBlank 底 + borderBase 边 + 主题圆角）
+    public void setPadding(Space space);       // 四边内边距 EmptyBorder(token)，替代手写像素
+}
+```
+
+- 透明模式零绘制（不覆写 paintComponent），仅提供主题监听、revalidate 与安全分组——把第三方或 JDK 组件包进 AstPanel 即获得正确的主题行为。仅作透传容器、不需要可见表面的裸组件也可不包直接用（背景由父级决定）。
+- 面板模式复用基类既有 `paintContainer()`（`AstContainerComponent.java:95-107`），实现成本接近零；语义是"朴素无标题的 Card"——Card 带阴影/hover 语义，面板模式无，两者不合并。
+- AstContainer.setHeader/setAside/setFooter 现有的背景防御检查**保留不动**（行为兼容）；传入 Ast\* 或 AstPanel 组件时天然正确，防御分支自然不再命中。
+
+### 6.6 与裸 Swing 组件的双向适配契约（写入各布局原语 javadoc）
+
+- **作为父容器**：AstRow/AstColumn/AstGrid/AstSection/AstPanel 的子槽接受任意 `java.awt.Component`，布局只依赖标准 `getPreferredSize`/`getMinimumSize` 契约，无 Ast\* 类型要求——JPanel、JScrollPane、第三方 Swing 组件均可直接放入，与放入 JDK 容器行为一致。
+- **作为子组件**：布局原语自身是标准 JComponent，preferredSize 按 §6.1-6.4 契约计算，可放入任意既有 LayoutManager（BorderLayout/GridBagLayout/第三方表单引擎），几何表现可预测。
+- **主题边界**：主题适配止于 Ast\* 组件自身；裸组件需要可见表面或独立分组时包一层 AstPanel（§6.5），这是官方适配桥，不要求改造第三方组件源码。
 
 ## 7. L2：结构栅格与组合升级
 
@@ -279,6 +302,7 @@ public void setResizeWeight(double w);               // 0.0~1.0
 |---|---|---|---|
 | P1 | T1 | Space/SizeTier 枚举 + Theme.getControlHeight + 删除 getSize(String) | 枚举 selfCheck：resolve 六档精确断言、Mac 压平断言 |
 | P1 | T2 | AstRow / AstColumn / AstSpace | 几何断言：gap 精确像素、同行中心线共线（Δy=0）、Column 宽=最宽子项、无压缩断言（容器缩小时仍保持 preferred） |
+| P1 | T2b | AstPanel（透明/面板双模式 + setPadding） | 断言：透明模式暗色主题下组件自身无背景绘制；面板模式背景=fillBlank、边=borderBase；padding=token 精确值 |
 | P1 | T3 | AstSection | 断言：标题-说明-内容间距精确 token 值 |
 | P1 | T4 | AstGrid | 断言：2 列均分差 ≤1px、span 跨列几何、行高=行内最大值、越界 span 抛 IAE |
 | P1 | T5 | AstForm 升级（columns/labelWidthAuto/actions） | 断言：auto 标签宽=测量值、按钮区间距、两列下字段坐标 |
