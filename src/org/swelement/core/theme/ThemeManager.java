@@ -457,6 +457,5 @@ public final class ThemeManager {
         public Font getFontLarge() { return new Font("Dialog", Font.PLAIN, 17); }
         public Color getColor(String key) { return null; }
         public Font getFont(String key) { return null; }
-        public int getSize(String key) { return -1; }
     }
 }

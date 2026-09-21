@@ -253,7 +253,6 @@ public final class ElementTheme {
                 public Font getFontLarge()       { return original.getFontLarge(); }
                 public Color getColor(String k)  { return null; }
                 public Font  getFont(String k)   { return null; }
-                public int   getSize(String k)   { return -1; }
             };
             org.swelement.core.theme.ThemeManager.registerTheme(brand);
             org.swelement.core.theme.ThemeManager.setCurrent("probe-brand");

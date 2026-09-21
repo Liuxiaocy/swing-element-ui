@@ -375,6 +375,20 @@ public interface Theme {
      */
     default int getSpaceSection() { return getSpaceXxl(); }
 
+    // ==================== 控件高度（确定性律 2） ====================
+
+    /**
+     * 控件高度唯一来源：三档 40/32/28，全主题唯一，无任何主题覆写。
+     * <p>组件档位数组（SIZE_HEIGHT 等）应逐步迁移为读本方法（spec T11）；
+     * Mac 主题已确认退役（spec §12），不存在过渡期双轨。
+     *
+     * @param tier 尺寸档位
+     * @return 档位对应控件高度（px）
+     */
+    default int getControlHeight(SizeTier tier) {
+        return tier == SizeTier.LARGE ? 40 : tier == SizeTier.DEFAULT ? 32 : 28;
+    }
+
     /**
      * 控件垂直内边距（按钮、输入框等上下留白），默认 8px。
      * <p>T3 备注：取值已与 {@link #getSpaceSm()} 一致（8），待后续按钮/输入框试点时一并
@@ -421,14 +435,6 @@ public interface Theme {
      * @return 对应的字体，未命中时返回 null
      */
     Font getFont(String key);
-
-    /**
-     * 根据键名获取尺寸值，支持动态查询非预定义的设计 token。
-     *
-     * @param key 尺寸键名，如 "radiusSmall"、"radiusBase" 等
-     * @return 对应的尺寸值，未命中时返回 -1
-     */
-    int getSize(String key);
 
     // 状态派生（体块感公式）
 

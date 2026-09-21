@@ -135,7 +135,6 @@ public final class ChartPalette {
                 return "chartSeries1".equals(key) ? Color.MAGENTA : null;
             }
             public java.awt.Font getFont(String key) { return null; }
-            public int getSize(String key) { return -1; }
         };
         ChartPalette pc = resolve(custom);
         assert pc.seriesColor(0).equals(Color.MAGENTA) : "chartSeries1 显式覆写应最优先";

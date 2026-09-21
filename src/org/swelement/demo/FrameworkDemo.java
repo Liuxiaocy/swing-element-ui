@@ -407,14 +407,6 @@ public class FrameworkDemo {
             if ("large".equals(key)) return FONT_LARGE;
             return null;
         }
-
-        public int getSize(String key) {
-            if (key == null) return -1;
-            if ("radiusSmall".equals(key)) return RADIUS_SMALL;
-            if ("radiusBase".equals(key)) return RADIUS_BASE;
-            if ("radiusLarge".equals(key)) return RADIUS_LARGE;
-            return -1;
-        }
     }
 
     // ==================== 演示按钮组件 ====================

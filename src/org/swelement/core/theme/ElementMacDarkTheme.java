@@ -207,23 +207,6 @@ public class ElementMacDarkTheme implements Theme {
         return null;
     }
 
-    /**
-     * 根据键名获取尺寸值。
-     * <p>
-     * 支持的键名：radiusSmall、radiusBase、radiusLarge
-     * </p>
-     *
-     * @param key 尺寸键名
-     * @return 对应的尺寸值，未命中时返回 -1
-     */
-    public int getSize(String key) {
-        if (key == null) return -1;
-        if ("radiusSmall".equals(key)) return RADIUS_SMALL;
-        if ("radiusBase".equals(key)) return RADIUS_BASE;
-        if ("radiusLarge".equals(key)) return RADIUS_LARGE;
-        return -1;
-    }
-
     // ==================== 自检 ====================
 
     /**
@@ -285,15 +268,12 @@ public class ElementMacDarkTheme implements Theme {
         assert theme.getColor("fillBlank").equals(theme.getFillBlank()) : "getColor(fillBlank) should equal getFillBlank";
         assert theme.getFont("base") != null : "getFont(base) should hit";
         assert theme.getFont("base").equals(theme.getFontBase()) : "getFont(base) should equal getFontBase";
-        assert theme.getSize("radiusBase") == 6 : "getSize(radiusBase) should be 6";
 
-        // 扩展方法 — 未命中返回 null / -1
+        // 扩展方法 — 未命中返回 null
         assert theme.getColor("nonexistent") == null : "getColor(nonexistent) should return null";
         assert theme.getColor(null) == null : "getColor(null) should return null";
         assert theme.getFont("nonexistent") == null : "getFont(nonexistent) should return null";
         assert theme.getFont(null) == null : "getFont(null) should return null";
-        assert theme.getSize("nonexistent") == -1 : "getSize(nonexistent) should return -1";
-        assert theme.getSize(null) == -1 : "getSize(null) should return -1";
 
         // 派生公式契约：mac dark 主题不覆写 hover/press，沿用默认公式
         // （hover=20% 提亮、press=90% 压暗 —— Radiance dark 的 surfaceBright/Dim 叠加语义）
