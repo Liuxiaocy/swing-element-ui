@@ -1,0 +1,288 @@
+package org.swelement.ui;
+
+import org.swelement.core.theme.Space;
+import org.swelement.framework.AstContainerComponent;
+
+import javax.swing.*;
+import java.awt.*;
+import java.util.List;
+
+/**
+ * 列表页模板 —— 筛选区、工具行、表格、分页器四槽纵向组装的页面骨架（布局体系 T8）。
+ *
+ * 用法：
+ *   AstListPage page = new AstListPage();
+ *   page.setFilter(myGrid);        // 筛选区（建议 AstGrid）
+ *   page.setToolbar(myRow);        // 可选工具行（建议 AstRow）
+ *   page.setTable(myTable);        // 表格（建议 AstTable），居中拉伸填满剩余空间
+ *   page.setPagination(myPager);   // 可选分页器（建议 AstPagination），右对齐
+ *   AstListPage.bind(myTable, myPager, allRows, 10); // 全量数据翻页样板
+ *
+ * 设计要点：
+ *  - 槽间距语义唯一定义（确定性律 1）：筛选区→表格 = GROUP(24)、工具行→表格 = INLINE(8)、
+ *    表格→分页器 = ELEMENT(16)；头部内部（筛选区↔工具行）= SM(8)
+ *  - 表格占 CENTER 拉伸填满剩余空间；分页器 SOUTH 右对齐
+ *  - 非 JComponent 子件经 AstPanel 自动包装（主题安全接入，spec §6.5）
+ *  - {@link #bind} 提供"全量数据 + 每页切片"的最简翻页接线：pager.setTotal(总行数)，
+ *    翻页回调按页 table.setRows(切片副本)
+ */
+public class AstListPage extends AstContainerComponent {
+
+    /** 筛选区（包装后）。 */
+    private JComponent filter;
+    /** 可选工具行（包装后）。 */
+    private JComponent toolbar;
+    /** 表格（包装后）。 */
+    private JComponent table;
+    /** 可选分页器（包装后）。 */
+    private JComponent pager;
+
+    /** 构造列表页模板：BorderLayout 骨架，背景透明由父级决定。 */
+    public AstListPage() {
+        setLayout(new BorderLayout());
+        setOpaque(false);
+    }
+
+    /**
+     * 设置筛选区（建议 AstGrid）。作为头部块首项，与表格间距 GROUP(24)
+     * （头部块另有工具行时，由工具行以 INLINE(8) 贴近表格）。
+     *
+     * @param f 筛选区组件，不能为 null
+     * @throws IllegalArgumentException 如果 f 为 null
+     */
+    public void setFilter(Component f) {
+        if (f == null) throw new IllegalArgumentException("filter must not be null");
+        filter = wrap(f);
+        relayout();
+    }
+
+    /**
+     * 设置可选工具行（建议 AstRow）。头部块末项，与表格间距 INLINE(8)。
+     *
+     * @param b 工具行组件，不能为 null
+     * @throws IllegalArgumentException 如果 b 为 null
+     */
+    public void setToolbar(Component b) {
+        if (b == null) throw new IllegalArgumentException("toolbar must not be null");
+        toolbar = wrap(b);
+        relayout();
+    }
+
+    /**
+     * 设置表格（建议 AstTable）。占 CENTER 拉伸填满剩余空间。
+     *
+     * @param t 表格组件，不能为 null
+     * @throws IllegalArgumentException 如果 t 为 null
+     */
+    public void setTable(Component t) {
+        if (t == null) throw new IllegalArgumentException("table must not be null");
+        table = wrap(t);
+        relayout();
+    }
+
+    /**
+     * 设置可选分页器（建议 AstPagination）。SOUTH 右对齐，与表格间距 ELEMENT(16)。
+     *
+     * @param p 分页器组件，不能为 null
+     * @throws IllegalArgumentException 如果 p 为 null
+     */
+    public void setPagination(Component p) {
+        if (p == null) throw new IllegalArgumentException("pager must not be null");
+        pager = wrap(p);
+        relayout();
+    }
+
+    /**
+     * 全量数据翻页样板：一次性接好分页器与表格——
+     * 把 {@code pager} 的总页数设为 {@code allRows.size() / pageSize}（向上取整），
+     * 翻页回调把对应页的行切片（防御性副本）灌入 {@code table}，并立即完成首屏装载。
+     *
+     * @param table    数据表格
+     * @param pager    分页器
+     * @param allRows  全量行数据，每行列数须与表格列数一致
+     * @param pageSize 每页行数，须 ≥ 1
+     * @throws IllegalArgumentException 如果 table/pager/allRows 为 null，或 pageSize &lt; 1
+     */
+    public static void bind(final AstTable table, final AstPagination pager,
+                            final List<Object[]> allRows, final int pageSize) {
+        if (table == null || pager == null || allRows == null)
+            throw new IllegalArgumentException("bind args must not be null");
+        if (pageSize < 1) throw new IllegalArgumentException("pageSize: " + pageSize);
+        final java.util.function.IntConsumer slice = new java.util.function.IntConsumer() {
+            public void accept(int page) {
+                int from = Math.min((page - 1) * pageSize, allRows.size());
+                int to = Math.min(from + pageSize, allRows.size());
+                table.setRows(new java.util.ArrayList<Object[]>(allRows.subList(from, to)));
+            }
+        };
+        pager.setTotal(allRows.size());
+        pager.addPageChangeListener(slice);
+        slice.accept(pager.getCurrentPage()); // 首屏
+    }
+
+    /** 裸 AWT/非 JComponent 经 AstPanel（透明分组模式）包装，获得正确主题行为。 */
+    private JComponent wrap(Component c) {
+        if (!(c instanceof JComponent)) {
+            AstPanel p = new AstPanel(new BorderLayout());
+            p.add(c);
+            return p;
+        }
+        return (JComponent) c;
+    }
+
+    /** 按当前四槽状态重建布局（任一槽位变更后整体重排）。 */
+    private void relayout() {
+        removeAll();
+        if (filter != null || toolbar != null) {
+            AstColumn head = new AstColumn(Space.SM);
+            if (filter != null) head.add(filter);
+            if (toolbar != null) head.add(toolbar, AstColumn.FILL_WIDTH);
+            // AstColumn 布局不处理 insets（其类注释明确禁 setBorder）——
+            // 头部块底部补白由透明包装面板承载：块末元素→表格的语义间距
+            int bottom = (toolbar != null) ? theme().getSpaceSm() : theme().getSpaceGroup();
+            JPanel headWrap = new JPanel(new BorderLayout());
+            headWrap.setOpaque(false);
+            headWrap.setBorder(BorderFactory.createEmptyBorder(0, 0, bottom, 0));
+            headWrap.add(head, BorderLayout.CENTER);
+            add(headWrap, BorderLayout.NORTH);
+        }
+        if (table != null) add(table, BorderLayout.CENTER);
+        if (pager != null) {
+            JPanel south = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+            south.setOpaque(false);
+            south.setBorder(BorderFactory.createEmptyBorder(theme().getSpaceElement(), 0, 0, 0));
+            south.add(pager);
+            add(south, BorderLayout.SOUTH);
+        }
+        revalidate();
+        repaint();
+    }
+
+    /** 构造定尺寸测试面板。 */
+    private static JPanel fixedPanel(int w, int h) {
+        JPanel p = new JPanel();
+        p.setPreferredSize(new Dimension(w, h));
+        return p;
+    }
+
+    /**
+     * 自检：四槽间距像素级断言（filter→表格 GROUP、toolbar→表格 INLINE、表格→分页 ELEMENT）、
+     * bind 三页切片行数精确断言、null 参数 IAE、非 JComponent 包装路径。
+     */
+    @Override protected void selfCheck() {
+        final Throwable[] err = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                // —— 筛选区→表格 = GROUP(24)（无工具行时筛选区为块末元素）——
+                AstListPage pageA = new AstListPage();
+                JPanel filterA = fixedPanel(200, 40);
+                JPanel tableA = fixedPanel(400, 120);
+                pageA.setFilter(filterA);
+                pageA.setTable(tableA);
+                JFrame fa = new JFrame();
+                try {
+                    fa.setContentPane(pageA);
+                    fa.setSize(600, 400);
+                    fa.setVisible(true);
+                    int gapA = tableA.getY()
+                            - SwingUtilities.convertPoint(filterA, 0, filterA.getHeight(), pageA).y;
+                    assert gapA == theme().getSpaceGroup()
+                            : "filter→表格间距应为 GROUP(" + theme().getSpaceGroup() + "), got " + gapA;
+                } finally { fa.dispose(); }
+
+                // —— 工具行→表格 = INLINE(8)；头部内部 SM(8)；工具行 FILL_WIDTH 吃满 ——
+                AstListPage pageB = new AstListPage();
+                JPanel filterB = fixedPanel(200, 40);
+                JPanel toolbarB = fixedPanel(300, 24);
+                JPanel tableB = fixedPanel(400, 120);
+                pageB.setFilter(filterB);
+                pageB.setToolbar(toolbarB);
+                pageB.setTable(tableB);
+                JFrame fb = new JFrame();
+                try {
+                    fb.setContentPane(pageB);
+                    fb.setSize(600, 400);
+                    fb.setVisible(true);
+                    int headGap = SwingUtilities.convertPoint(toolbarB, 0, 0, pageB).y
+                            - SwingUtilities.convertPoint(filterB, 0, filterB.getHeight(), pageB).y;
+                    assert headGap == theme().getSpaceSm()
+                            : "头部内部 filter→toolbar 间距应为 SM(" + theme().getSpaceSm() + "), got " + headGap;
+                    int gapB = tableB.getY()
+                            - SwingUtilities.convertPoint(toolbarB, 0, toolbarB.getHeight(), pageB).y;
+                    assert gapB == theme().getSpaceSm()
+                            : "toolbar→表格间距应为 INLINE(" + theme().getSpaceSm() + "), got " + gapB;
+                    assert toolbarB.getWidth() == pageB.getWidth()
+                            : "工具行应 FILL_WIDTH 吃满页宽, got " + toolbarB.getWidth()
+                              + " vs " + pageB.getWidth();
+                } finally { fb.dispose(); }
+
+                // —— 表格→分页器 = ELEMENT(16)；分页器右对齐 ——
+                AstListPage pageC = new AstListPage();
+                JPanel tableC = fixedPanel(400, 120);
+                AstPagination pagerC = new AstPagination();
+                pageC.setTable(tableC);
+                pageC.setPagination(pagerC);
+                JFrame fc = new JFrame();
+                try {
+                    fc.setContentPane(pageC);
+                    fc.setSize(600, 400);
+                    fc.setVisible(true);
+                    int gapC = SwingUtilities.convertPoint(pagerC, 0, 0, pageC).y
+                            - (tableC.getY() + tableC.getHeight());
+                    assert gapC == theme().getSpaceElement()
+                            : "表格→分页器间距应为 ELEMENT(" + theme().getSpaceElement() + "), got " + gapC;
+                    assert pagerC.getX() + pagerC.getWidth() == pageC.getWidth()
+                            : "分页器应右对齐, right=" + (pagerC.getX() + pagerC.getWidth())
+                              + " pageW=" + pageC.getWidth();
+                } finally { fc.dispose(); }
+
+                // —— bind：全量 25 行、每页 10 → 三页切片 10/10/5，首屏自动装载 ——
+                AstTable bindTable = new AstTable(new AstTable.Column[]{ new AstTable.Column("名称", 120) });
+                AstPagination bindPager = new AstPagination();
+                java.util.List<Object[]> all = new java.util.ArrayList<Object[]>();
+                for (int i = 1; i <= 25; i++) all.add(new Object[]{ "行" + i });
+                AstListPage.bind(bindTable, bindPager, all, 10);
+                assert bindPager.getTotalCount() == 25 : "bind 后分页器 total=25, got " + bindPager.getTotalCount();
+                assert bindTable.getRowCount() == 10 : "首屏应装载 10 行, got " + bindTable.getRowCount();
+                bindPager.setCurrentPage(2);
+                assert bindTable.getRowCount() == 10 : "第 2 页应 10 行, got " + bindTable.getRowCount();
+                assert "行11".equals(bindTable.getValueAt(0, 0)) : "第 2 页首行应为 行11, got " + bindTable.getValueAt(0, 0);
+                bindPager.setCurrentPage(3);
+                assert bindTable.getRowCount() == 5 : "第 3 页应 5 行, got " + bindTable.getRowCount();
+                assert "行21".equals(bindTable.getValueAt(0, 0)) : "第 3 页首行应为 行21, got " + bindTable.getValueAt(0, 0);
+
+                // —— 非 JComponent 自动 AstPanel 包装 ——
+                AstListPage pageW = new AstListPage();
+                Component legacy = new Canvas();
+                pageW.setFilter(legacy);
+                assert pageW.isAncestorOf(legacy) : "非 JComponent 应经 AstPanel 包装后进入层级";
+
+                // —— null 参数与非法 pageSize 一律 IAE ——
+                boolean threw = false;
+                try { new AstListPage().setFilter(null); } catch (IllegalArgumentException e) { threw = true; }
+                assert threw : "setFilter(null) 应 IAE"; threw = false;
+                try { new AstListPage().setToolbar(null); } catch (IllegalArgumentException e) { threw = true; }
+                assert threw : "setToolbar(null) 应 IAE"; threw = false;
+                try { new AstListPage().setTable(null); } catch (IllegalArgumentException e) { threw = true; }
+                assert threw : "setTable(null) 应 IAE"; threw = false;
+                try { new AstListPage().setPagination(null); } catch (IllegalArgumentException e) { threw = true; }
+                assert threw : "setPagination(null) 应 IAE"; threw = false;
+                try { AstListPage.bind(null, bindPager, all, 10); } catch (IllegalArgumentException e) { threw = true; }
+                assert threw : "bind(null table) 应 IAE"; threw = false;
+                try { AstListPage.bind(bindTable, null, all, 10); } catch (IllegalArgumentException e) { threw = true; }
+                assert threw : "bind(null pager) 应 IAE"; threw = false;
+                try { AstListPage.bind(bindTable, bindPager, null, 10); } catch (IllegalArgumentException e) { threw = true; }
+                assert threw : "bind(null rows) 应 IAE"; threw = false;
+                try { AstListPage.bind(bindTable, bindPager, all, 0); } catch (IllegalArgumentException e) { threw = true; }
+                assert threw : "bind(pageSize=0) 应 IAE"; threw = false;
+                try { AstListPage.bind(bindTable, bindPager, all, -1); } catch (IllegalArgumentException e) { threw = true; }
+                assert threw : "bind(pageSize=-1) 应 IAE";
+            } catch (Throwable t) { err[0] = t; }
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        System.out.println("AstListPage self-check OK");
+    }
+
+    /** 程序入口：运行自检。 */
+    public static void main(String[] args) { new AstListPage().selfCheck(); }
+}
