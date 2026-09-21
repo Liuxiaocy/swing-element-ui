@@ -1,11 +1,11 @@
 package org.swelement.ui;
 
 import org.swelement.core.theme.Space;
+import org.swelement.core.theme.Theme;
 import org.swelement.framework.AstContainerComponent;
 
 import javax.swing.*;
 import java.awt.*;
-import java.util.ArrayList;
 
 /**
  * 区块骨架 —— "标题 + 说明 + 内容"的页面分区容器（spec §6.4）。
@@ -37,14 +37,14 @@ public class AstSection extends AstContainerComponent {
         this.title = new JLabel(title == null ? "" : title);
         this.title.setFont(theme().getFontBase().deriveFont(Font.BOLD));
         this.title.setForeground(theme().getTextPrimary());
-        assertContrast(theme().getTextPrimary(), Color.WHITE, "AstSection title");
+        assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstSection title");
         AstColumn head = new AstColumn(Space.XS); // 标题-说明 xs(4)
         head.add(this.title);
         if (description != null && !description.isEmpty()) {
             this.desc = new JLabel(description);
             this.desc.setFont(theme().getFontBase());
             this.desc.setForeground(theme().getTextRegular());
-            assertContrast(theme().getTextRegular(), Color.WHITE, "AstSection desc");
+            assertContrast(theme().getTextRegular(), theme().getFillBlank(), "AstSection desc");
             head.add(this.desc);
         } else {
             this.desc = null;
@@ -63,6 +63,17 @@ public class AstSection extends AstContainerComponent {
 
     /** 获取内容堆叠容器（高级用法：直接操作内部列）。 */
     public AstColumn getContentColumn() { return content; }
+
+    /** 主题变更：刷新 title/desc 的字体与前景色（构造器一次性设置的值需跟随主题）。 */
+    @Override protected void onThemeUpdated(Theme oldTheme, Theme newTheme) {
+        super.onThemeUpdated(oldTheme, newTheme); // 基类 repaint
+        this.title.setFont(newTheme.getFontBase().deriveFont(Font.BOLD));
+        this.title.setForeground(newTheme.getTextPrimary());
+        if (this.desc != null) {
+            this.desc.setFont(newTheme.getFontBase());
+            this.desc.setForeground(newTheme.getTextRegular());
+        }
+    }
 
     @Override protected void selfCheck() {
         final Throwable[] err = {null};
