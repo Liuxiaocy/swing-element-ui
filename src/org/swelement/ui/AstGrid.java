@@ -21,6 +21,7 @@ import java.util.List;
  *  - 栅格是"块级"语义：填满父容器宽度（与 AstRow 的"不拉伸"相反，javadoc 已明示）
  *  - 子项在格内水平拉伸填满格宽（表单控件期望等宽）；行高=行内最大 preferred，顶部对齐
  *  - minimum = preferred（确定性律 4：永不压缩）；span 超出剩余列自动换行起排
+ * 注意：本布局管理器当前未处理容器 insets——勿直接对本组件 setBorder，边框间距不会参与布局（P2 收口）。
  *  - add(c, span) 覆盖 Container.add(Component,int) 的 index 语义：本组件无 index 用途
  */
 public class AstGrid extends AstContainerComponent {

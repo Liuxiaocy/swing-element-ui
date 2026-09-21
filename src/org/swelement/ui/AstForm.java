@@ -294,11 +294,12 @@ public class AstForm extends AstContainerComponent {
     /**
      * 首选尺寸补回尾随组间距：旧版 addField 无条件追加 strut（末字段后 24px 计入首选高），
      * AstGrid 行距只在行间生效——此处补回，保持非空表单 pack() 结果与 v1.0 一致。
+     * 设有按钮区（setActions）时不补：按钮区自身上边距即组间距，叠加会变 48px。
      */
     @Override
     public Dimension getPreferredSize() {
         Dimension d = super.getPreferredSize();
-        if (!fields.isEmpty()) d.height += theme().getSpaceGroup();
+        if (!fields.isEmpty() && actionsPanel == null) d.height += theme().getSpaceGroup();
         return d;
     }
 
@@ -821,6 +822,10 @@ public class AstForm extends AstContainerComponent {
             // 几何断言（防元数据失效）：按钮必须真实位于上边距之下（RowLayout 尊重 insets）
             assert okB.getY() == f4.actionsPanel.getInsets().top
                     : "按钮应位于上边距之下, okB.y=" + okB.getY();
+            // 跨区几何断言：字段区底 → 按钮区顶之间不得有额外空带（尾随补回与按钮区上边距不叠加）
+            assert f4.actionsPanel.getY() == f4.fieldsGrid.getY() + f4.fieldsGrid.getHeight()
+                    : "字段→按钮真实间距应恰为按钮区上边距, ap.y=" + f4.actionsPanel.getY()
+                      + " gridBottom=" + (f4.fieldsGrid.getY() + f4.fieldsGrid.getHeight());
             jf4.dispose();
             jf.dispose();
         }}); } catch (Throwable t) { err[0] = t; }

@@ -49,13 +49,20 @@ public class AstSection extends AstContainerComponent {
         } else {
             this.desc = null;
         }
-        add(head, BorderLayout.NORTH);
+        super.add(head, BorderLayout.NORTH); // super：约束式 add 已公开劫持为委托内容列
         content = new AstColumn(Space.MD); // 内容块间 element(16)
-        add(content, BorderLayout.CENTER);
+        super.add(content, BorderLayout.CENTER);
     }
 
     /** 追加内容块（纵向堆叠，块间 MD）。 */
     @Override public Component add(Component c) { return content.add(c); }
+
+    /** 索引/约束式 add 一律委托内容列：直落本组件会顶掉 BorderLayout 的内容布局槽（静默丢内容）。 */
+    @Override public Component add(Component c, int index) { return content.add(c); }
+
+    @Override public void add(Component c, Object constraints) { content.add(c); }
+
+    @Override public Component add(String name, Component c) { return content.add(c); }
 
     @Override public void remove(Component c) { content.remove(c); }
 
@@ -111,6 +118,16 @@ public class AstSection extends AstContainerComponent {
                         - (sec2.title.getY() + sec2.title.getHeight());
                 assert gapTC == theme().getSpaceSm()
                         : "无说明时标题-内容间距应为 sm, got " + gapTC;
+                // 索引/约束式 add 必须委托内容列（直落本组件会顶掉 BorderLayout 布局槽，静默丢内容）
+                AstSection sec3 = new AstSection("索引式");
+                JLabel idx1 = new JLabel("甲"); idx1.setFont(theme().getFontBase());
+                JLabel idx2 = new JLabel("乙"); idx2.setFont(theme().getFontBase());
+                sec3.add(idx1, 0);
+                sec3.add(idx2, BorderLayout.CENTER);
+                assert sec3.content.getComponentCount() == 2
+                        : "索引/约束式 add 应委托内容列, count=" + sec3.content.getComponentCount();
+                assert sec3.getComponentCount() == 2
+                        : "Section 自身只应有 head+content 两子项, count=" + sec3.getComponentCount();
             } catch (Throwable t) { err[0] = t; }
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
