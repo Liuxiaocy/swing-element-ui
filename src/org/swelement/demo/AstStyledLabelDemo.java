@@ -138,7 +138,7 @@ public class AstStyledLabelDemo {
         return p;
     }
 
-    /** 主题切换按钮条（light / dark / mac / mac-dark）。 */
+    /** 主题切换按钮条（light / dark）。 */
     private static JPanel themeBar() {
         JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
         bar.setOpaque(false);

@@ -533,7 +533,7 @@ public class AstTree extends AstInteractiveComponent {
      */
     @Override protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
-        // 背景（主题 token：light 下 fillBlank=白色（逐像素不变），dark/mac-dark 下为深色底）
+        // 背景（主题 token：light 下 fillBlank=白色（逐像素不变），dark 下为深色底）
         g2.setColor(theme().getFillBlank());
         g2.fillRect(0, 0, getWidth(), getHeight());
         // 绘制每一可见行

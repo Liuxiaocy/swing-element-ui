@@ -59,7 +59,7 @@ public class AstPagination extends AstAbstractComponent {
     /**
      * 分区间隙：页码簇 → 信息簇、以及"共 N 条"→"前往"之间的最小视觉间距。
      * <p>以左侧 {@link EmptyBorder} 承载，因此计入首选宽度（行总宽度必须容纳该段）；
-     * mac 密度下相邻 CJK 文字块若仅靠 FlowLayout 的 4px hgap 相隔，墨迹几乎贴死。</p>
+     * 相邻 CJK 文字块若仅靠 FlowLayout 的 4px hgap 相隔，墨迹几乎贴死。</p>
      */
     private static final int INFO_GAP = 8;
     private int tier = SIZE_DEFAULT;
@@ -350,7 +350,7 @@ public class AstPagination extends AstAbstractComponent {
 
     /**
      * 主题切换：按新主题 token 重建文字块（前景/字体），使"共 N 条"/"前往"/"页"等
-     * 在运行时切到深色或 mac 主题后依然对比度达标、间距正确。
+     * 在运行时切到深色主题后依然对比度达标、间距正确。
      *
      * @param oldTheme 旧主题
      * @param newTheme 新主题
@@ -552,7 +552,7 @@ public class AstPagination extends AstAbstractComponent {
                         : "[" + themeName + "] 页码簇与信息簇视觉间隙不足: " + idxToInfo;
 
                 // ④ 文字块对比度（底色取主题 fillBlank）——四主题全覆盖。
-                //    mac 主题的文字 token 带 alpha，须先按底色合成（否则亮度计算忽略 alpha，虚高 21:1）。
+                //    主题文字 token 带 alpha 时须先按底色合成（否则亮度计算忽略 alpha，虚高 21:1）。
                 Color bg = theme().getFillBlank();
                 assertContrast(ElementTheme.composite(info.getForeground(), bg), bg, themeName + " 共 N 条");
                 assertContrast(ElementTheme.composite(goL.getForeground(), bg), bg, themeName + " 前往");

@@ -692,7 +692,7 @@ public class AstCalendar extends AstInteractiveComponent {
         // ---- dark 白底回归：面板底基线 token 化后，深色主题下文字/网格应随主题可读 ----
         // （面板底基线曾硬编码 Color.WHITE；日历本体不绘制底色、随宿主面板，dark 下宿主为
         //   fillBlank。切深色主题重跑对比度断言与离屏绘制，验证主题文字墨大量可见 →
-        //   finally 恢复主题。注意：mac-dark 的 textPrimary 即纯白，故不能以"纯白像素数"
+        //   finally 恢复主题。注意：深色主题的 textPrimary 接近纯白，故不能以"纯白像素数"
         //   作为残留白面指标——白色在深色主题下是合法文字墨。）
         String savedCalDarkTheme = theme().getName();
         final Throwable[] calDarkErr = {null};

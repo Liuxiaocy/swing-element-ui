@@ -22,7 +22,7 @@ import java.util.function.IntConsumer;
  *
  * <p>横向分段容器：单选，选中段呈「下沉」深色底白字（mac 风格 rgba(0,0,0,0.78)，
  * dark 主题派生为白色叠加，文字色经对比度矩阵验证），未选中段透明、段间 1px 细分隔线，
- * 整体 6px 胶囊圆角（mac 密度），高 24px。</p>
+ * 整体胶囊圆角（S-6 控件档 4px），高 24px。</p>
  *
  * <h3>功能特性：</h3>
  * <ul>
@@ -49,9 +49,9 @@ import java.util.function.IntConsumer;
  */
 public class AstSegmented extends AstInteractiveComponent {
 
-    /** 组件高度（mac segmented 紧凑密度） */
+    /** 组件高度（分段控制器紧凑密度） */
     static final int HEIGHT = 24;
-    /** 整体胶囊圆角半径：S-6 控件档收敛 6→4（与 AstButton 非 mac 半径 4px 对齐；arc=直径语义绘制为 RADIUS*2） */
+    /** 整体胶囊圆角半径：S-6 控件档收敛 6→4（与 AstButton 半径 4px 对齐；arc=直径语义绘制为 RADIUS*2） */
     static final int RADIUS = 4;
     /** 段内容左右内边距 */
     static final int PAD_X = 12;
@@ -111,7 +111,7 @@ public class AstSegmented extends AstInteractiveComponent {
     @Override
     protected void initComponent() {
         super.initComponent();
-        // mac 密度排版：基准字号随主题 token
+        // 排版：基准字号随主题 token
         setFont(theme().getFontBase());
         // hover 淡灰底动画：goTo 中断续接（快速划过多段速度连续、无闪回）
         anim.register("segHover", theme().getAnimFast(), Easing::easeInOut);
@@ -434,7 +434,7 @@ public class AstSegmented extends AstInteractiveComponent {
 
     /**
      * 禁用段文字色：由「文字主色在轨道上的合成色」向轨道色淡出 30% 派生。
-     * 不直接用 getTextSecondary/getTextDisabled —— 非 mac 主题的这两个 token 对浅轨道
+     * 不直接用 getTextSecondary/getTextDisabled —— 浅色主题的这两个 token 对浅轨道
      * 不满足 WCAG AA；按规范禁用态同样须 ≥ 4.5:1，故按主题派生（各主题自检断言）。
      */
     private Color disabledTextColor() {

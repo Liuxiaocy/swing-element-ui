@@ -695,7 +695,7 @@ public class AstTransfer extends AstContainerComponent {
         try { new AstTransfer(new ArrayList<Item>()).setSelectedKeys(null); } catch (IllegalArgumentException iae) { threw = true; }
         assert threw : "null keys must throw";
 
-        // S-6 圆角线框：半径 = radiusBase（arc=直径语义 → 4px，mac 3px），角点无像素、边缘有描边
+        // S-6 圆角线框：半径 = radiusBase（arc=直径语义 → 4px），角点无像素、边缘有描边
         AstTransfer rbOwner = new AstTransfer(new ArrayList<Item>());
         RoundedLineBorder rb = rbOwner.roundedBorder();
         assert rb.radius() == theme().getRadiusBase()

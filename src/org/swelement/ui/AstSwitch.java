@@ -236,7 +236,7 @@ public class AstSwitch extends AstInteractiveComponent {
 
     /**
      * 关态轨道色（S-1 token 化）：light 主题保持历史值 #DCDFE6（EP borderBase 系，零变化；
-     * mac-light 的 borderBase 为半透明色与历史值不一致，故 light 统一返回历史字面量）；
+     * borderBase 带 alpha 的主题下派生值与历史字面量不一致，故 light 统一返回历史字面量）；
      * dark 派生 {@code lerp(fillBase, composite(borderBase, fillBase), 0.5)} —— 深色轨道
      * 不再整条浅灰，白滑块对比度大幅高于 3:1。
      */

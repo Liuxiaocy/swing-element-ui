@@ -356,7 +356,7 @@ public final class ThemeManager {
             assert mock.getSpaceLg() == 24 : "spaceLg should be 24";
             assert mock.getSpaceXl() == 32 : "spaceXl should be 32";
             assert mock.getSpaceXxl() == 48 : "spaceXxl should be 48";
-            // 四个内置主题间距 token 必须与接口默认值逐一相同（明暗一致）
+            // 两个内置主题间距 token 必须与接口默认值逐一相同（明暗一致）
             for (Theme t : themes.values()) {
                 assert t.getSpaceXs() == 4 && t.getSpaceSm() == 8 && t.getSpaceMd() == 16
                         && t.getSpaceLg() == 24 && t.getSpaceXl() == 32 && t.getSpaceXxl() == 48

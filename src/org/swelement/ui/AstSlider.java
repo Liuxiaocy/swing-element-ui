@@ -161,7 +161,7 @@ public class AstSlider extends AstInteractiveComponent {
      * 未选轨道底色：borderLight token（Element 惯例轨道色，也是已选填充的最不利相邻面）。
      * <p>light 主题该 token 即 {@code #E4E7ED}，与旧硬编码逐像素一致（零变化）；
      * dark 系主题自然取到深色轨道，不再出现"暗面板上一条浅灰"的突兀感。
-     * mac 系 token 带 alpha，直接绘制合成在底色上（同 AstCircularProgress 口径）。</p>
+     * token 带 alpha 时直接绘制合成在底色上（同 AstCircularProgress 口径）。</p>
      *
      * @return 当前主题的未选轨道底色
      */
@@ -169,7 +169,7 @@ public class AstSlider extends AstInteractiveComponent {
 
     /**
      * 未选轨道对照面：borderLight 合成到 fillBlank（面板底）后的实际可见色。
-     * <p>已选轨道 ink 派生与 selfCheck 断言共用本口径——mac 系 token 带 alpha，
+     * <p>已选轨道 ink 派生与 selfCheck 断言共用本口径——token 带 alpha 时，
      * 直接算亮度会虚高/虚低，必须先合成（同 AstCircularProgress.trackRef）。</p>
      *
      * @return 未选轨道的实际可见色（不透明）
@@ -535,7 +535,7 @@ public class AstSlider extends AstInteractiveComponent {
                     assert trackRestColor().getRGB() == new Color(0xE4E7ED).getRGB()
                             : "element-light 未选轨道应等于旧硬编码 #E4E7ED（零变化），got " + trackRestColor();
                 } else {
-                    // dark/mac 系必须真的走 token，不得残留 light 硬编码浅灰
+                    // dark 必须真的走 token，不得残留 light 硬编码浅灰
                     assert trackRestColor().getRGB() != new Color(0xE4E7ED).getRGB()
                             : tn + " 未选轨道不得残留 light 硬编码 #E4E7ED";
                 }

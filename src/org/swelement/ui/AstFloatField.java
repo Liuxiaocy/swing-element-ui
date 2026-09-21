@@ -40,7 +40,7 @@ import java.awt.image.BufferedImage;
  *
  * <p>结构照库内模式：{@link AstAbstractComponent} 子类 + 内嵌 {@link JTextField} + 自绘
  * 边框/label 层 + theme() token 取色 + AnimationManager + selfCheck + main。
- * 高 44px（label 浮起后 label 行 + 输入行双行空间），mac 6px 圆角。
+ * 高 44px（label 浮起后 label 行 + 输入行双行空间），圆角 S-6 控件档 4px。
  * <p><b>S-5 豁免声明</b>：44px 为浮动标签字段（含 label 行）的<b>独立规格</b>，不纳入
  * 普通输入家族的 40/32/28 三档高度体系（评审报告明示「default 44 可作为独立规格，需文档明示」）。</p>
  */
@@ -473,7 +473,7 @@ public class AstFloatField extends AstAbstractComponent {
         f.hovering = false;
         assert f.borderColor().equals(baseB) : "无 hover 无焦点时应回到 borderBase";
 
-        // 首选尺寸：高 44（mac 双行空间），错误态 +16
+        // 首选尺寸：高 44（label + 输入双行空间），错误态 +16
         f.setSize(240, HEIGHT);
         assert f.getPreferredSize().height == HEIGHT
                 : "无错误首选高 44, got " + f.getPreferredSize().height;

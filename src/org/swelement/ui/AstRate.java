@@ -194,9 +194,8 @@ public class AstRate extends AstInteractiveComponent {
     /**
      * 空星边框 ink（画在 fillBlank 星底上）：borderBase 派生到对星底 ≥3.0:1（WCAG 1.4.11）。
      * <p>空星是"未选中"语义、已选星已传达同一信息（冗余装饰可豁免），但
-     * borderBase 对底仅 ~1.4:1（light {@code #DCDFE6}=1.33 / mac 系合成
-     * {@code #C6C6C8}=1.71 / mac-dark 合成为纯白=1.00，描边几乎不可见），
-     * 视觉上也影响可用性，故仍按达标派生。mac 系 token 带 alpha，
+     * borderBase 对底仅 ~1.4:1（light {@code #DCDFE6}=1.33，描边几乎不可见），
+     * 视觉上也影响可用性，故仍按达标派生。token 带 alpha 时，
      * {@link org.swelement.core.ElementTheme#ensureContrast} 内部先合成到
      * 星底再推进，落点为刚好达标的中间灰（light ≈ {@code #8F9196}），
      * 视觉上仍是"浅灰描边的空星"（selfCheck 有中性灰守护断言）。</p>

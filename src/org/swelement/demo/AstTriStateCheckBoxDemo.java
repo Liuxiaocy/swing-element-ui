@@ -76,7 +76,7 @@ public class AstTriStateCheckBoxDemo {
         gc.gridy = 5; root.add(row("禁用：", cbDis, new JLabel("灰化不画符号")), copy(gc));
         JLabel hint = new JLabel("<html><body style='width:420px'>交互：点击（或 <b>Space / Enter</b>）按 "
             + "未选 → 半选 → 选中 → 未选 循环；半选为「加深 primary」底 + 白色短横线，"
-            + "选中为白色对勾，符号带 180ms alpha 过渡。顶部按钮切换主题观察 mac 配色。</body></html>");
+            + "选中为白色对勾，符号带 180ms alpha 过渡。顶部按钮切换主题观察配色。</body></html>");
         hint.setFont(ThemeManager.getCurrent().getFontSmall());
         hint.setForeground(new Color(0x606266));
         gc.gridy = 6; root.add(hint, gc);
@@ -102,7 +102,7 @@ public class AstTriStateCheckBoxDemo {
         return p;
     }
 
-    /** 主题切换按钮条（light / dark / mac / mac-dark）。 */
+    /** 主题切换按钮条（light / dark）。 */
     private static JPanel themeBar() {
         JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
         bar.setOpaque(false);

@@ -97,7 +97,7 @@ public class AstTabs extends AstAbstractComponent {
      */
     public AstTabs() {
         setLayout(new BorderLayout());
-        // 卡片底走主题 token：light 下 fillBlank=白色（逐像素不变），mac-dark 下为 #282828
+        // 卡片底走主题 token：light 下 fillBlank=白色（逐像素不变），dark 下为深色
         cardPanel.setBackground(theme().getFillBlank());
         cardPanel.setOpaque(false);
         applyModeBorders();
@@ -366,7 +366,7 @@ public class AstTabs extends AstAbstractComponent {
         float indW = indWFrom + (indWTo - indWFrom) * anim.getProgress("indW");
         float indY = indYFrom + (indYTo - indYFrom) * anim.getProgress("indY");
         float indH = indHFrom + (indHTo - indHFrom) * anim.getProgress("indH");
-        // 卡片底走主题 token：light 下 fillBlank=白色（逐像素不变），mac-dark 下为 #282828
+        // 卡片底走主题 token：light 下 fillBlank=白色（逐像素不变），dark 下为深色
         g2.setColor(theme().getFillBlank());
         g2.fillRect(0, 0, getWidth(), getHeight());
         g2.setFont(theme().getFontSmall()); // S-9：标签为行文字 → small 档 14

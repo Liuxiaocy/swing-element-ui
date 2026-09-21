@@ -445,7 +445,7 @@ public class AstNotification {
         /** 关闭 × 槽位（右缘对齐，垂直居中 y=20）。 */
         @Override public void doLayout() {
             super.doLayout();
-            if (closeBtn != null && closeBtn.isVisible()) {
+            if (closeBtn != null) {
                 closeBtn.setBounds(getWidth() - 12 - 20, 10, 20, 20); // 原自绘 × 槽位
             }
         }

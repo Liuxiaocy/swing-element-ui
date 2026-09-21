@@ -100,7 +100,7 @@ public class AstSplitButtonDemo {
         return p;
     }
 
-    /** 主题切换按钮条（light / dark / mac / mac-dark）。 */
+    /** 主题切换按钮条（light / dark）。 */
     private static JPanel themeBar() {
         JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
         bar.setOpaque(false);
@@ -136,7 +136,7 @@ public class AstSplitButtonDemo {
             sb.setText("提交");
             assert "提交".equals(sb.getText()) : "setText 应生效";
             sb.setText("保存");
-            assert sb.getPreferredSize().height == 28 : "首选高应为 28（mac 密度）, got " + sb.getPreferredSize().height;
+            assert sb.getPreferredSize().height == 28 : "首选高应为 28, got " + sb.getPreferredSize().height;
             assert sb.getPreferredSize().width > 26 : "首选宽应含主区 + 次级区(26)";
 
             // ---- ② 主区回调（Runnable + ActionListener 计数）----

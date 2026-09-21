@@ -51,7 +51,7 @@ public class AnimatedPopup extends JComponent {
                 put(PopupLayer.MODAL, 200);
             }};
 
-    /** 关闭动画器：控制淡出效果（S-10：时长走主题 base 档 220，原 mac 调优 250 就近归档） */
+    /** 关闭动画器：控制淡出效果（S-10：时长走主题 base 档 220）。 */
     private final Animator closeAnim = new Animator(
             org.swelement.core.theme.ThemeManager.getCurrent().getAnimBase(),
             new org.swelement.core.Easing() {
@@ -169,11 +169,11 @@ public class AnimatedPopup extends JComponent {
                 Color fb = org.swelement.core.theme.ThemeManager.getCurrent().getFillBlank();
                 g2.setColor(new Color(fb.getRed(), fb.getGreen(), fb.getBlue(), a));
                 // S-6 圆角语义统一：弹层壳圆角走主题 token（arc=直径语义 radiusBase*2——
-                // light/dark arc 8 与旧硬编码 8 逐像素零变化；mac 密度 arc 12=半径 6，与 mac 卡片/弹窗一致）
+                // light/dark arc 8 与旧硬编码 8 逐像素零变化）
                 int arc = org.swelement.core.theme.ThemeManager.getCurrent().getRadiusBase() * 2;
                 g2.fill(new RoundRectangle2D.Float(0, 0, getWidth() - 1, getHeight() - 1, arc, arc));
                 // 描边 = popupBorderColor()（light 浅灰历史值零变化；dark 由 borderBase 派生）。
-                // token 自带 alpha（mac-dark borderBase=白 α31）须与弹层透明度 a 相乘，不能丢弃
+                // token 自带 alpha 时须与弹层透明度 a 相乘，不能丢弃
                 Color bd = popupBorderColor();
                 g2.setColor(new Color(bd.getRed(), bd.getGreen(), bd.getBlue(),
                         Math.round(a * bd.getAlpha() / 255f)));

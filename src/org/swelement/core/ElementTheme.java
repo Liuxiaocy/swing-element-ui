@@ -189,10 +189,10 @@ public final class ElementTheme {
         assert darken(probe, 1f).equals(probe) : "darken 恒等端点";
         assertContrast(textPrimary(), fillBlank(), "textPrimary on fillBlank must pass");
 
-        // ---- composite：alpha 合成（mac token 带 alpha，亮度计算前必须先合成）----
+        // ---- composite：alpha 合成（token 带 alpha 时，亮度计算前必须先合成）----
         Color halfWhite = new Color(255, 255, 255, 166);
-        assert composite(halfWhite, new Color(0x282828)).equals(new Color(0xB4B4B4))
-                : "composite 半透明合成, got " + composite(halfWhite, new Color(0x282828));
+        assert composite(halfWhite, new Color(0x141414)).equals(new Color(0xADADAD))
+                : "composite 半透明合成, got " + composite(halfWhite, new Color(0x141414));
         assert composite(Color.BLACK, Color.WHITE).equals(Color.BLACK) : "composite 不透明叠加应恒等";
 
         // ---- ensureContrast：把色推进到 AA 下限（远离 reference 方向自动分支）----
@@ -204,10 +204,10 @@ public final class ElementTheme {
         assert !deepen.equals(epBlue) : "2.78:1 未达标不得原样返回";
         assert ensureContrast(Color.WHITE, Color.BLACK, 4.5f).equals(Color.WHITE)
                 : "已达标色原样返回";
-        Color lighten = ensureContrast(new Color(0x0A84FF), new Color(0x282828), 4.5f);
-        assertContrast(lighten, new Color(0x282828), "ensureContrast(primary, mac-dark card)");
-        assert luminance(lighten) > luminance(new Color(0x0A84FF))
-                : "reference 为暗面时应向亮调整（深色主题的选中墨提亮）";
+        Color lighten = ensureContrast(new Color(0x909399), new Color(0x303030), 4.5f);
+        assertContrast(lighten, new Color(0x303030), "ensureContrast(info, element-dark fillBase)");
+        assert luminance(lighten) > luminance(new Color(0x909399))
+                : "reference 为暗面时应向亮调整（深色主题的次级墨提亮）";
         assert ensureContrast(epBlue, Color.WHITE, 2.5f).equals(epBlue)
                 : "阈值低于现有对比度（2.78）时原色即达标，不得调整";
 
@@ -371,9 +371,9 @@ public final class ElementTheme {
     /**
      * 把半透明色叠加在不透明底色上，得到"实际可见色"（alpha 合成）。
      * <p>
-     * mac 主题的文字 token 带 alpha（如 {@code textRegular = rgba(255,255,255,166)}），
+     * token 允许带 alpha（如半透明文字/边框 token {@code rgba(r,g,b,a)}），
      * 直接送 {@link #luminance(Color)} 会忽略 alpha，算出虚高的对比度
-     * （mac 禁用文字与主要文字曾因忽略 alpha 双双报 21.00:1）；要判断
+     * （半透明的禁用文字与主要文字曾因忽略 alpha 双双报 21.00:1）；要判断
      * "这枚墨落在该底色上实际多亮"，先经本方法合成。
      *
      * @param overlay 叠加色（可带 alpha）
@@ -396,8 +396,8 @@ public final class ElementTheme {
      * <ul>
      *   <li>作为"底"：{@code ensureContrast(primary, WHITE, 4.5f)} —— 主色加深到白字可读
      *       （Element UI 蓝 #409EFF 直接配白字仅 2.78:1）；</li>
-     *   <li>作为"墨"：{@code ensureContrast(primary, fillBlank, 4.5f)} —— 深色主题下改向亮派生
-     *       （mac-dark #0A84FF 对 #282828 仅 4.04:1）。</li>
+     *   <li>作为"墨"：{@code ensureContrast(ink, fillBase, 4.5f)} —— 深色主题下改向亮派生
+     *       （element-dark 的 info 灰 {@code #909399} 对 fillBase {@code #303030} 仅 4.29:1）。</li>
      * </ul>
      *
      * @param color     待调整色（可带 alpha，先按 reference 合成）

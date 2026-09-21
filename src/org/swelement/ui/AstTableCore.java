@@ -125,7 +125,7 @@ class AstTableCore extends JComponent {
         Theme th = ThemeManager.getCurrent();
         return th.getFontSmall();
     }
-    /** 选中行淡 accent 底的 primary alpha（mac 全行 accent 淡底；四主题实测 ≥8.9:1）。 */
+    /** 选中行淡 accent 底的 primary alpha（源自 mac 全行 accent 淡底设计；全主题实测 ≥8.9:1）。 */
     private static final int SELECT_ALPHA = 51;      // 0.20
     /** 状态行淡染比例（旧 0.85，基色从硬编码 WHITE 改为主题 fillBlank）。 */
     private static final float STATUS_FADE = 0.85f;
@@ -915,7 +915,7 @@ class AstTableCore extends JComponent {
     /** 表头底 token。 */
     Color headerBg() { return fillBase(); }
 
-    /** 表头文字墨（mac 主题 textPrimary 带 alpha，先合成再断言）。 */
+    /** 表头文字墨（textPrimary 带 alpha 时先合成再断言）。 */
     Color headerInk() {
         Color ink = ElementTheme.composite(th().getTextPrimary(), headerBg());
         ElementTheme.assertContrast(ink, headerBg(), "AstTableCore 表头文字 vs 表头底");

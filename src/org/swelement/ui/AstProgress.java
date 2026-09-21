@@ -127,7 +127,7 @@ public class AstProgress extends AstDisplayComponent {
      * 轨道底色：borderLighter token（Element 惯例轨道色，也是填充条的最不利相邻面）。
      * <p>light 主题该 token 即 {@code #EBEEF5}，与旧硬编码逐像素一致（零变化）；
      * dark 系主题自然取到深色轨道，不再出现"暗面板上一条浅灰"的突兀感。
-     * mac 系 token 带 alpha，直接绘制合成在底色上（同 AstCircularProgress 口径）。</p>
+     * token 带 alpha 时直接绘制合成在底色上（同 AstCircularProgress 口径）。</p>
      *
      * @return 当前主题的轨道底色
      */
@@ -135,7 +135,7 @@ public class AstProgress extends AstDisplayComponent {
 
     /**
      * 轨道对照面：borderLighter 合成到 fillBlank（卡片面）后的实际可见色。
-     * <p>填充条 ink 派生与 selfCheck 断言共用本口径——mac 系 token 带 alpha，
+     * <p>填充条 ink 派生与 selfCheck 断言共用本口径——token 带 alpha 时，
      * 直接算亮度会虚高/虚低，必须先合成（同 AstCircularProgress.trackRef）。</p>
      *
      * @return 轨道的实际可见色（不透明）
@@ -149,7 +149,7 @@ public class AstProgress extends AstDisplayComponent {
      * <p>light 主题该 token 即 {@code #606266}，与旧硬编码逐像素一致（零变化）；
      * dark 系主题自然取到亮文字（旧硬编码 #606266 对 #141414 仅 3.07:1，
      * 低于 WCAG AA 正文 4.5:1，此即本次 token 化的动因）。
-     * mac 系 token 带 alpha，绘制时直接合成在卡片面上（同 AstCircularProgress 口径）。</p>
+     * token 带 alpha 时绘制直接合成在卡片面上（同 AstCircularProgress 口径）。</p>
      *
      * @return 当前主题的百分比文字色
      */
@@ -157,7 +157,7 @@ public class AstProgress extends AstDisplayComponent {
 
     /**
      * 百分比文字对照面：textRegular 合成到 fillBlank（卡片面）后的实际可见色。
-     * <p>mac 系 textRegular 带 alpha，直接算亮度会虚高，断言前必须先合成
+     * <p>带 alpha 的 textRegular 直接算亮度会虚高，断言前必须先合成
      * （口径同 {@link #trackRef()} 与 ElementTheme.composite 的 javadoc）。</p>
      *
      * @return 文字的实际可见色（不透明）
@@ -227,7 +227,7 @@ public class AstProgress extends AstDisplayComponent {
             for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(barInk(), trackRef(), tn + " progress 填充条 on 轨道", 3.0f);
-                // 百分比文字对卡片面 ≥4.5:1（mac 系 textRegular 带 alpha，先合成再断言）
+                // 百分比文字对卡片面 ≥4.5:1（textRegular 带 alpha 时先合成再断言）
                 assertContrast(textRef(), theme().getFillBlank(), tn + " progress 百分比文字 on 卡片面");
                 if (tn.equals("element-light")) {
                     // light 零变化契约：轨道/文字 token 即旧硬编码，逐像素一致
@@ -236,7 +236,7 @@ public class AstProgress extends AstDisplayComponent {
                     assert theme().getTextRegular().getRGB() == new Color(0x606266).getRGB()
                             : "element-light textRegular 应等于旧硬编码 #606266（零变化），got " + theme().getTextRegular();
                 } else {
-                    // dark/mac 系必须真的走 token，不得残留 light 硬编码浅灰
+                    // dark 必须真的走 token，不得残留 light 硬编码浅灰
                     assert trackColor().getRGB() != new Color(0xEBEEF5).getRGB()
                             : tn + " 轨道底不得残留 light 硬编码 #EBEEF5";
                 }

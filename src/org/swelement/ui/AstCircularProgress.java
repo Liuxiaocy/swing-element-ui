@@ -161,7 +161,7 @@ public class AstCircularProgress extends AstDisplayComponent {
 
     // ==================== 绘制 ====================
 
-    /** 轨道对照面：borderLighter（mac-dark 带 alpha）合成到卡片面（fillBlank）后的实际可见色。
+    /** 轨道对照面：borderLighter（token 带 alpha 时）合成到卡片面（fillBlank）后的实际可见色。
      *  <p>评审批 D：轨道 token 与 AstProgress 统一为 borderLighter（原 borderLight 两档并存）。</p> */
     private Color trackRef() {
         return org.swelement.core.ElementTheme.composite(
@@ -320,8 +320,8 @@ public class AstCircularProgress extends AstDisplayComponent {
         assert cp.getStroke() == 6 : "setStroke(6) 生效";
         cp.setDiameter(40); // 恢复默认
 
-        // ---- 四主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：主色弧段 vs 相邻轨道（对绘制实际使用的色断言）----
-        // 轨道 token 在 mac-dark 带_alpha，先合成到卡片面（fillBlank）再作对照面
+        // ---- 双主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：主色弧段 vs 相邻轨道（对绘制实际使用的色断言）----
+        // 轨道 token 带 alpha 时先合成到卡片面（fillBlank）再作对照面
         String savedCpTheme = theme().getName();
         try {
             for (String tn : new String[]{"element-light", "element-dark"}) {

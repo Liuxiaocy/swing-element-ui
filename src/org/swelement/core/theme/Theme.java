@@ -205,9 +205,8 @@ public interface Theme {
     /**
      * 主标题字体：页面主标题、弹窗标题。
      * <p>
-     * 默认派生自 {@link #getFontLarge()}（18px 档），字号来源唯一。
-     * 字重约定：跟随 large 档本色（Element 系 PLAIN、Mac 系 BOLD），
-     * 不在此层二次加粗，保证各风格主题的主标题气质一致。
+     * 默认派生自 {@link #getFontLarge()}（18px 档），字号来源唯一，
+     * 跟随 large 档本色（PLAIN），不在此层二次加粗。
      *
      * @return 主标题字体
      */
@@ -271,7 +270,7 @@ public interface Theme {
      * 动画慢档 300ms：页面级滑移/大幅过渡。
      * <p>语义层 token（用途命名，全主题统一，不随明暗变化）。
      * 三层映射：{@code getAnimSlow()}（语义）→ 300ms。
-     * mac「从容感」弹层节奏（300ms 级）即落在本档，无冲突。
+     * <p>弹层等「从容感」节奏（300ms 级）即落在本档。
      *
      * @return 慢档时长（毫秒）
      */

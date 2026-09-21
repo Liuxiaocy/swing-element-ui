@@ -65,7 +65,7 @@ public class AstTooltip {
                     borderC = theme().getBorderBase();
                 }
                 assertContrast(fg, bg, "AstTooltip balloon text");
-                // S-6 圆角语义统一：浮层档 arc=直径语义 radiusBase*2（半径 4px，与 Dialog/Popover 一致；mac 12=半径 6）
+                // S-6 圆角语义统一：浮层档 arc=直径语义 radiusBase*2（半径 4px，与 Dialog/Popover 一致）
                 int r = theme().getRadiusBase() * 2;
                 RoundRectangle2D rect = new RoundRectangle2D.Float(0.5f, 0.5f, getWidth()-1.5f, getHeight()-1.5f, r, r);
                 g2.setColor(bg); g2.fill(rect);

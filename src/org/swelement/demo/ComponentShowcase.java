@@ -2054,7 +2054,7 @@ public class ComponentShowcase {
         // 主线程等待：EDT 保持空闲事件循环，AstMenu 展开（220ms）动画得以走完
         try { Thread.sleep(600); } catch (InterruptedException ignore) {}
 
-            // ============ 阶段 B：展开态高度 + 搜索过滤 + 双主题往返 ============
+        // ============ 阶段 B：展开态高度 + 搜索过滤 + 双主题往返 ============
         try {
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 try {

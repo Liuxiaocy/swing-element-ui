@@ -38,7 +38,7 @@ import java.awt.geom.RoundRectangle2D;
  */
 public class AstRichTooltip {
 
-    /** 气泡内边距：左右 14px / 上下 10px（mac 密度留白）。 */
+    /** 气泡内边距：左右 14px / 上下 10px（浮层留白）。 */
     static final int PAD_X = 14, PAD_Y = 10;
     /** 标题区到分隔线、分隔线到首段描述的间距。 */
     static final int SECTION_GAP = 8;
@@ -162,7 +162,7 @@ public class AstRichTooltip {
             // 对比度硬约束：任何状态下文字与背景 ≥ 4.5:1（WCAG 2.1 AA）
             assertContrast(titleFg, bg, "AstRichTooltip title");
             if (paragraphs.length > 0) assertContrast(descFg, bg, "AstRichTooltip description");
-            // S-6 圆角语义统一：浮层档 arc=直径语义 radiusBase*2（半径 4px，与 Dialog/Popover 一致；mac 12=半径 6）
+            // S-6 圆角语义统一：浮层档 arc=直径语义 radiusBase*2（半径 4px，与 Dialog/Popover 一致）
             int r = theme().getRadiusBase() * 2;
             RoundRectangle2D.Float rect =
                     new RoundRectangle2D.Float(0.5f, 0.5f, w - 1.5f, h - 1.5f, r, r);
