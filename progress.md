@@ -338,3 +338,7 @@
 - [x] Demo 导出菜单（T2）：AstChartDemo「数据可视化」页「导出当前页 PNG」菜单项——JFileChooser 选目标文件，`ChartExportUtil.writePNG(cards, out, 2, null)` 整页导出（scale=2），EDT ActionListener 线程约定满足；演示层不进 selfCheck（headless 先例）
 - [x] 文档级收口（T3）：V6 spec 头部补 ChartPalette final class 实现修订记录 + 状态「已实现」；`QuantileColorScale.colorFor` javadoc 断点域建议 (0, 1]（b₀ ≤ 0 时 t=0 走退化分支返回 colors[1]）；heatmap.md 色标扩展示例补 3 行 import 自包含；theme-system.md 新增「图表色板覆写（三级优先级）」节（数据级 setOverrideColor > 组件级 setPalette > 全局级主题 chartSeriesN）文档化既有通道，无代码变更；README V7 导出注记 + build.bat/run-checks.bat 接入 ChartExportUtil（138→139 步）+ 本台账
 - 备注：V8 留——3D 独立立项 / 日历色标联动 / SVG 导出；对比度全状态 WCAG AA 断言内建于各组件 selfCheck
+
+## 布局体系 P1（2026-09-21 设计，spec: 2026-09-21-layout-system-design.md）✅ 完成（2026-09-21）
+
+- [x] 批次（2026-09-21）：布局体系 P1 全量落地（T1-T7）——Space/SizeTier 枚举 + `Theme.getControlHeight(SizeTier)` 档位唯一来源（T1）；六个新组件 AstSpace、AstRow、AstColumn、AstPanel、AstSection、AstGrid（T2-T4，几何断言像素级）；AstForm 升级多列/自适应标签宽/按钮区 AstRow 化（T5）；AstDialog/AstDrawer/AstCard 间距 token 化来源收敛（T6；Card gap 12→16、Dialog footer 按钮间 12→16/垂直 16→24 为微调，已入 spec §9.4 风险表）；「确定性四律」写入 component-design-guidelines.md（T7）；run-checks.bat 147 项全绿。
