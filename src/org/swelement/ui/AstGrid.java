@@ -1,0 +1,191 @@
+package org.swelement.ui;
+
+import org.swelement.core.theme.Space;
+import org.swelement.framework.AstContainerComponent;
+
+import javax.swing.*;
+import java.awt.*;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 定宽列栅格 —— 表单/筛选区专用的结构栅格（spec §7.1）。
+ *
+ * 用法：
+ *   AstGrid grid = new AstGrid(2);        // 2 列，列距 ELEMENT(16)，行距 INLINE(8)
+ *   grid.add(fieldA); grid.add(fieldB);   // 行优先顺序填充
+ *   grid.add(memo, 2);                    // 跨 2 列
+ *
+ * 设计要点：
+ *  - 列等宽：布局时可用宽度均分给各列（±1px）；preferred 宽=各列自然需求之和
+ *  - 栅格是"块级"语义：填满父容器宽度（与 AstRow 的"不拉伸"相反，javadoc 已明示）
+ *  - 子项在格内水平拉伸填满格宽（表单控件期望等宽）；行高=行内最大 preferred，顶部对齐
+ *  - minimum = preferred（确定性律 4：永不压缩）；span 超出剩余列自动换行起排
+ *  - add(c, span) 覆盖 Container.add(Component,int) 的 index 语义：本组件无 index 用途
+ */
+public class AstGrid extends AstContainerComponent {
+    /** 列数（1..8）。 */
+    private final int columns;
+    /** 列间距档位（默认 MD=16=语义 element）。 */
+    private final Space hGap;
+    /** 行间距档位（默认 SM=8=语义 inline）。 */
+    private final Space vGap;
+    /** 顺序条目（含 span）。 */
+    private final List<Item> items = new ArrayList<Item>();
+
+    private static final class Item {
+        final Component c; final int span;
+        Item(Component c, int span) { this.c = c; this.span = span; }
+    }
+
+    /** 默认行距 INLINE(8)、列距 ELEMENT(16)。 */
+    public AstGrid(int columns) { this(columns, Space.MD, Space.SM); }
+
+    /** 全参构造。columns 越界（<1 或 >8）抛 IAE。 */
+    public AstGrid(int columns, Space hGap, Space vGap) {
+        if (columns < 1 || columns > 8) throw new IllegalArgumentException("columns: " + columns);
+        this.columns = columns;
+        this.hGap = hGap;
+        this.vGap = vGap;
+        setLayout(new Grid2Layout());
+    }
+
+    /** 顺序填充，span=1。 */
+    @Override public Component add(Component c) { return add(c, 1); }
+
+    /** 顺序填充并跨列。span 越界（<1 或 >columns）抛 IAE。 */
+    @Override public Component add(Component c, int span) {
+        if (c == null) throw new IllegalArgumentException("child must not be null");
+        if (span < 1 || span > columns) {
+            throw new IllegalArgumentException("span " + span + " 超出列数 " + columns);
+        }
+        items.add(new Item(c, span));
+        return super.add(c);
+    }
+
+    @Override public void remove(Component c) {
+        for (int i = items.size() - 1; i >= 0; i--) if (items.get(i).c == c) items.remove(i);
+        super.remove(c);
+    }
+
+    @Override public void removeAll() { items.clear(); super.removeAll(); }
+
+    @Override public Dimension getMinimumSize() { return getPreferredSize(); }
+
+    /** 行主序分箱：span 放不进当前行剩余列则换行。 */
+    private List<List<Item>> rowsOf() {
+        List<List<Item>> rows = new ArrayList<List<Item>>();
+        List<Item> cur = new ArrayList<Item>();
+        int used = 0;
+        for (Item it : items) {
+            if (!it.c.isVisible()) continue;
+            if (used + it.span > columns) { rows.add(cur); cur = new ArrayList<Item>(); used = 0; }
+            cur.add(it);
+            used += it.span;
+        }
+        if (!cur.isEmpty()) rows.add(cur);
+        return rows;
+    }
+
+    private final class Grid2Layout implements LayoutManager {
+        public void addLayoutComponent(String name, Component comp) { }
+        public void removeLayoutComponent(Component comp) { }
+
+        public Dimension preferredLayoutSize(Container parent) {
+            int hg = hGap.resolve(theme()), vg = vGap.resolve(theme());
+            int[] colW = new int[columns];
+            int h = 0, rows = 0;
+            for (List<Item> row : rowsOf()) {
+                int rowH = 0;
+                int col = 0;
+                for (Item it : row) {
+                    Dimension p = it.c.getPreferredSize();
+                    rowH = Math.max(rowH, p.height);
+                    // 跨列项宽度均摊到覆盖列（近似：每列承担 width/span 再减跨列 gap）
+                    int share = (p.width - (it.span - 1) * hg) / it.span;
+                    for (int k = 0; k < it.span && col + k < columns; k++) {
+                        colW[col + k] = Math.max(colW[col + k], share);
+                    }
+                    col += it.span;
+                }
+                h += rowH;
+                rows++;
+            }
+            if (rows > 1) h += vg * (rows - 1);
+            int w = 0;
+            for (int cw : colW) w += cw;
+            if (columns > 1) w += hg * (columns - 1);
+            return new Dimension(w, h);
+        }
+
+        public Dimension minimumLayoutSize(Container parent) { return preferredLayoutSize(parent); }
+
+        public void layoutContainer(Container parent) {
+            int hg = hGap.resolve(theme()), vg = vGap.resolve(theme());
+            int W = parent.getWidth();
+            int colW = (W - hg * (columns - 1)) / columns;
+            int rem = (W - hg * (columns - 1)) - colW * columns; // 余数补给首列
+            int y = 0;
+            for (List<Item> row : rowsOf()) {
+                int rowH = 0, col = 0;
+                for (Item it : row) rowH = Math.max(rowH, it.c.getPreferredSize().height);
+                for (Item it : row) {
+                    int extraFirst = (col == 0) ? rem : 0; // 仅当行从第 0 列起
+                    int x = extraFirst;
+                    for (int k = 0; k < col; k++) x += colW + hg;
+                    int width = colW * it.span + hg * (it.span - 1) + (col == 0 ? rem : 0);
+                    it.c.setBounds(x, y, width, it.c.getPreferredSize().height);
+                    col += it.span;
+                }
+                y += rowH + vg;
+            }
+        }
+    }
+
+    @Override protected void selfCheck() {
+        final Throwable[] err = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                // 两列均分 + 列距 + 行距
+                AstGrid g2 = new AstGrid(2);
+                JTextField f1 = new JTextField(10), f2 = new JTextField(10);
+                JTextField f3 = new JTextField(10);
+                g2.add(f1); g2.add(f2); g2.add(f3); // 3 项：第一行 2 个，第二行 1 个
+                g2.setSize(400, 300); g2.doLayout();
+                int expectCol = (400 - theme().getSpaceMd()) / 2;
+                assert Math.abs(f1.getWidth() - expectCol) <= 1
+                        : "格宽应=列宽 " + expectCol + "±1（水平拉伸填满格）, got " + f1.getWidth();
+                int hGapPx = f2.getX() - (f1.getX() + f1.getWidth());
+                assert Math.abs(hGapPx - theme().getSpaceMd()) <= 1
+                        : "列距应为 md=" + theme().getSpaceMd() + ", got " + hGapPx;
+                assert f1.getY() == f2.getY() : "行优先：前两项同行";
+                int vGapPx = f3.getY() - (f1.getY() + f1.getHeight());
+                assert vGapPx == theme().getSpaceSm()
+                        : "行距应为 sm=" + theme().getSpaceSm() + ", got " + vGapPx;
+                // 跨列
+                AstGrid g3 = new AstGrid(2);
+                JTextField full = new JTextField(10);
+                g3.add(full, 2);
+                g3.setSize(400, 100); g3.doLayout();
+                assert Math.abs(full.getWidth() - 400) <= 1
+                        : "span=2 应满宽, got " + full.getWidth();
+                // 越界抛 IAE
+                boolean threw = false;
+                try { g3.add(new JTextField(), 3); } catch (IllegalArgumentException e) { threw = true; }
+                assert threw : "span>columns 必须抛 IAE";
+                threw = false;
+                try { new AstGrid(0); } catch (IllegalArgumentException e) { threw = true; }
+                assert threw : "columns=0 必须抛 IAE";
+                // minimum=preferred
+                AstGrid g4 = new AstGrid(2);
+                g4.add(new JTextField(10)); g4.add(new JTextField(10));
+                assert g4.getMinimumSize().width == g4.getPreferredSize().width : "minimum=preferred";
+            } catch (Throwable t) { err[0] = t; }
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        System.out.println("AstGrid self-check OK");
+    }
+
+    /** 程序入口：运行自检。 */
+    public static void main(String[] args) { new AstGrid(2).selfCheck(); }
+}
