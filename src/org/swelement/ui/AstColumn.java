@@ -21,7 +21,7 @@ import java.util.List;
  *    用户不再需要 setAlignmentX/setMaximumSize 防御——spec §6.2）
  *  - preferred 宽 = 最宽子项 preferred 宽；minimum = preferred（永不压缩）
  *  - 父容器强拉 Column 宽时子项仍靠左不变形；仅 FILL_WIDTH 子项宽度跟随列宽
- * 注意：本布局管理器当前未处理容器 insets——勿直接对本组件 setBorder，边框间距不会参与布局（P2 收口）。
+ * 注意：本布局管理器当前未处理容器 insets——勿直接对本组件 setBorder，边框间距不会参与布局（P3 收口）。
  */
 public class AstColumn extends AstContainerComponent {
     /** add(c, FILL_WIDTH)：子项宽度吃满列宽。 */

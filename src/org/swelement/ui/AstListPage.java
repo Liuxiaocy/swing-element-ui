@@ -94,7 +94,8 @@ public class AstListPage extends AstContainerComponent {
 
     /**
      * 全量数据翻页样板：一次性接好分页器与表格——
-     * 把 {@code pager} 的总页数设为 {@code allRows.size() / pageSize}（向上取整），
+     * 把 {@code pager} 的页大小同步为 {@code pageSize}、总条数设为 {@code allRows.size()}
+     * （页数由分页器内部换算），
      * 翻页回调把对应页的行切片（防御性副本）灌入 {@code table}，并立即完成首屏装载。
      *
      * @param table    数据表格
@@ -115,6 +116,7 @@ public class AstListPage extends AstContainerComponent {
                 table.setRows(new java.util.ArrayList<Object[]>(allRows.subList(from, to)));
             }
         };
+        pager.setPageSize(pageSize); // 同步页大小：重调 bind 换 pageSize 时页数才会跟着变（否则出现空白页）
         pager.setTotal(allRows.size());
         pager.addPageChangeListener(slice);
         slice.accept(pager.getCurrentPage()); // 首屏

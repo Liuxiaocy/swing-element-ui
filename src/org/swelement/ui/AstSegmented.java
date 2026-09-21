@@ -16,12 +16,10 @@ import java.util.List;
 import java.util.function.IntConsumer;
 
 /**
- * 分段控制器 — macOS NSSegmentedControl 风格（mac 批 4 第二批）。
-/**
- * 分段控制器 — macOS NSSegmentedControl 风格（mac 批 4 第二批）。
+ * 分段控制器。
  *
- * <p>横向分段容器：单选，选中段呈「下沉」深色底白字（mac 风格 rgba(0,0,0,0.78)，
- * dark 主题派生为白色叠加，文字色经对比度矩阵验证），未选中段透明、段间 1px 细分隔线，
+ * <p>横向分段容器：单选，选中段呈「下沉」深色底白字（dark 主题派生为白色叠加，
+ * 文字色经对比度矩阵验证），未选中段透明、段间 1px 细分隔线，
  * 整体胶囊圆角（S-6 控件档 4px），高 24px。</p>
  *
  * <h3>功能特性：</h3>

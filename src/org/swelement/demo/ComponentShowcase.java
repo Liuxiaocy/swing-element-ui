@@ -103,7 +103,7 @@ import java.util.function.Supplier;
  * <p>注册表驱动：{@link #REGISTRY} 为 {@code LinkedHashMap<分类, List<Entry>>}，
  * {@link Entry} = {英文类名（导航键）, 中文显示名, 关键词, Supplier&lt;JComponent&gt; 示例工厂}。
  * 菜单/概览网格/详情页标题显示中文组件名（按钮、输入框、级联选择器……）。
- * 覆盖 ui 包全部 56 个公开组件（AstTableColumn / AstTableModel 等模型支撑类
+ * 覆盖 ui 包全部 55 个公开组件（AstTableColumn / AstTableModel 等模型支撑类
  * 通过 AstTable 示例真实实例化，不单列 Entry），每个组件至少一条 Entry 且
  * 示例工厂真实实例化该组件并展示核心状态（正常 / 禁用 / 主要变体）。
  * {@link AstMessage} / {@link AstNotification} 等静态弹出型组件提供触发按钮。
@@ -128,7 +128,7 @@ public class ComponentShowcase {
     /** 注册表条目数下限（验收硬指标：≥ ui 包公开组件数）。 */
     static final int MIN_REGISTRY = 45;
 
-    /** 覆盖核对清单：ui 包全部公开 widget 组件（56 项）。 */
+    /** 覆盖核对清单：ui 包全部公开 widget 组件（55 项）。 */
     static final String[] EXPECTED_COMPONENTS = {
             // 基础组件
             "AstButton", "AstIcon", "AstStyledLabel", "AstTag", "AstDivider", "AstCard",
