@@ -2,7 +2,7 @@
 
 日期：2026-09-21
 状态：待评审
-决策记录：布局原语采用**混合式**（Row/Column 权重原语 + AstGrid 定宽列栅格 + AstForm 多列）；不做 Element 式 24 列 span 栅格；本轮交付为设计 spec，实施分 P1/P2/P3 三批。评审增补（2026-09-21）：Mac 主题退役评估（§12，决策点待确认）；Demo 收敛为单一 ComponentShowcase（§13，本轮后实施，本轮起新内容只进 showcase）。
+决策记录：布局原语采用**混合式**（Row/Column 权重原语 + AstGrid 定宽列栅格 + AstForm 多列）；不做 Element 式 24 列 span 栅格；本轮交付为设计 spec，实施分 P1/P2/P3 三批。评审增补（2026-09-21）：**Mac 主题确认退役**（§12，选项 A，任务 T10b 排在 T11 之前，CHANGELOG 记 breaking change）；Demo 收敛为单一 ComponentShowcase（§13，本轮后实施，本轮起新内容只进 showcase）。
 
 ---
 
@@ -81,7 +81,7 @@ public enum SizeTier {
 default int getControlHeight(SizeTier tier);
 ```
 
-- 默认实现 40/32/28 全主题唯一。若 §12 决策保留 Mac 主题（选项 B/C），则 Mac/MacDark 覆写为三档均 28（保留既有压平行为）；若退役（选项 A）则无任何覆写。
+- 默认实现 40/32/28 全主题唯一，无任何主题覆写（Mac 主题已确认退役，§12；T1 到 T11 之间无人消费此方法，不存在过渡期双轨问题）。
 - `AstButton.SIZE_HEIGHT`、`AstInput.SIZE_HEIGHT` 等 19 处私有数组迁移为读取此方法（P3 批次，见 §9.3）。
 - **删除死代码 `int getSize(String key)`**：4 个主题实现 + ThemeManager 桩 + 相关 selfCheck 断言同步删除。全库无组件消费者，属未接线扩展点。
 
@@ -300,7 +300,7 @@ public void setResizeWeight(double w);               // 0.0~1.0
 
 | 批次 | 任务 | 内容 | 验收 |
 |---|---|---|---|
-| P1 | T1 | Space/SizeTier 枚举 + Theme.getControlHeight + 删除 getSize(String) | 枚举 selfCheck：resolve 六档精确断言、Mac 压平断言 |
+| P1 | T1 | Space/SizeTier 枚举 + Theme.getControlHeight + 删除 getSize(String) | 枚举 selfCheck：resolve 六档精确断言、getControlHeight 三档 {40,32,28} 断言 |
 | P1 | T2 | AstRow / AstColumn / AstSpace | 几何断言：gap 精确像素、同行中心线共线（Δy=0）、Column 宽=最宽子项、无压缩断言（容器缩小时仍保持 preferred） |
 | P1 | T2b | AstPanel（透明/面板双模式 + setPadding） | 断言：透明模式暗色主题下组件自身无背景绘制；面板模式背景=fillBlank、边=borderBase；padding=token 精确值 |
 | P1 | T3 | AstSection | 断言：标题-说明-内容间距精确 token 值 |
@@ -311,7 +311,7 @@ public void setResizeWeight(double w);               // 0.0~1.0
 | P2 | T8 | AstListPage（含 §8.1 bind 分页联动） | 断言：四槽间距精确值；bind 翻页后 table 行数与切片一致 |
 | P2 | T9 | AstSplit | 断言：分割条 1px、默认比例 0.3 |
 | P2 | T10 | AstContainer 尺寸可配 + ComponentShowcase 新增"布局"分类页：AstRow/AstColumn/AstSpace/AstSection/AstPanel/AstGrid、AstForm 多列、AstListPage/AstSplit 及企业三页面示例（列表/表单/主从）。**不新建独立 demo 类**（§13 单一 showcase 约定自本轮生效） | demo 目视评审 + run-checks 全量 |
-| P2 | T10b | Mac 主题退役（仅当 §12 定为选项 A）：删除 ElementMacTheme/ElementMacDarkTheme/MacTrafficLights/MacTrafficLightsDemo，清理 33 处 isMacStyle() 分支与 MAC_* 常量，ThemeManager/selfCheck/run-checks 收编为双主题；**须先于 T11 执行**（先拆高度双轨再迁移档位数组，避免返工） | 全量 run-checks；四主题断言矩阵收编为双主题后全部通过 |
+| P2 | T10b | Mac 主题退役（§12 已确认选项 A）：删除 ElementMacTheme/ElementMacDarkTheme/MacTrafficLights/MacTrafficLightsDemo，清理 33 处 isMacStyle() 分支与 MAC_* 常量，ThemeManager/selfCheck/run-checks 收编为双主题，CHANGELOG 记 breaking change；**须先于 T11 执行**（先拆高度双轨再迁移档位数组，避免返工） | 全量 run-checks；四主题断言矩阵收编为双主题后全部通过 |
 | P3 | T11 | SizeTier 统一重载 + 离群修复（§9.2 表） | 全库 run-checks + 受影响组件 selfCheck 更新 |
 | P3 | T12 | 档位补齐（TextArea/Segmented/Radio/AutoComplete/FloatField 透传） | 各组件 selfCheck |
 | P3 | T13 | 硬编码分批 token 化（§9.3） | 每批 run-checks 全量通过 |
@@ -326,7 +326,7 @@ public void setResizeWeight(double w);               // 0.0~1.0
 - 无规范冲突：间距 token 三层架构、邻近法则、内容显示硬规则（最高优先级——布局原语的"无压缩"契约与其一致）、40/32/28 档位基准全部沿用。
 - 零依赖原则保持：全部新增为手写 LayoutManager，不引入第三方库。
 
-## 12. Mac 主题退役评估（决策点，待用户确认）
+## 12. Mac 主题退役（已确认选项 A，2026-09-21）
 
 背景：ElementMacTheme/ElementMacDarkTheme 源自 2026-09-13 macos-style 设计，当前牵连面（实测）：
 
@@ -335,15 +335,15 @@ public void setResizeWeight(double w);               // 0.0~1.0
 - **MacTrafficLights** 组件：AstDialog/AstNotification 的 mac 标题栏使用 + MacTrafficLightsDemo；
 - ThemeManager 注册并断言 4 主题矩阵；ComponentShowcase/FrameworkDemo 的主题切换器含 mac 两项。
 
-选项与推荐：
+选项评估（记录备查，已确认选 A）：
 
 | 选项 | 内容 | 评估 |
 |---|---|---|
-| **A（推荐）完全退役** | 删除 2 个 mac 主题类、MacTrafficLights 及全部 isMacStyle 分支，收编为 light/dark 双主题 | ①消除与确定性律 2 的冲突，{40,32,28} 全主题唯一；②砍掉每新组件的 mac 决策税与 4 主题断言矩阵；③定位收敛——库身份是"Element UI in Swing"，Element 无 mac 变体，桌面原生感不在目标内。代价：v1.0.0 已交付 mac 主题，属**破坏性变更**（CHANGELOG 记 breaking change）；改动约 100+ 处，纯机械清理 |
+| **A（已确认）完全退役** | 删除 2 个 mac 主题类、MacTrafficLights 及全部 isMacStyle 分支，收编为 light/dark 双主题 | ①消除与确定性律 2 的冲突，{40,32,28} 全主题唯一；②砍掉每新组件的 mac 决策税与 4 主题断言矩阵；③定位收敛——库身份是"Element UI in Swing"，Element 无 mac 变体，桌面原生感不在目标内。代价：v1.0.0 已交付 mac 主题，属**破坏性变更**（CHANGELOG 记 breaking change）；改动约 100+ 处，纯机械清理 |
 | B 保留主题、去组件分支 | mac 主题仅剩调色板/圆角 token 差异，高度与内边距对齐标准主题 | 保留 4 主题兼容性、消除高度双轨；但 mac 视觉个性大减（名不符实），仍维护 4 主题断言矩阵 |
 | C 维持现状 | 不动 | 与确定性律 2 的冲突持续存在，T11 双轨迁移 |
 
-推荐 **A**。若确认，执行任务为 T10b，且**必须排在 T11 之前**。
+执行任务为 **T10b**（P2 批次），**必须排在 T11 之前**。
 
 ## 13. Demo 收敛路线（本轮不实施，先立约）
 
