@@ -2,6 +2,7 @@ package org.swelement.demo;
 
 import org.swelement.core.AnimatedPopup;
 import org.swelement.core.ElementTheme;
+import org.swelement.core.theme.Space;
 import org.swelement.core.theme.Theme;
 import org.swelement.core.theme.ThemeManager;
 import org.swelement.ui.AstAlert;
@@ -18,6 +19,7 @@ import org.swelement.ui.AstCheckbox;
 import org.swelement.ui.AstCircularProgress;
 import org.swelement.ui.AstCloseButton;
 import org.swelement.ui.AstCollapse;
+import org.swelement.ui.AstColumn;
 import org.swelement.ui.AstContainer;
 import org.swelement.ui.AstDatePicker;
 import org.swelement.ui.AstDialog;
@@ -27,15 +29,18 @@ import org.swelement.ui.AstDropdown;
 import org.swelement.ui.AstEmpty;
 import org.swelement.ui.AstFloatField;
 import org.swelement.ui.AstForm;
+import org.swelement.ui.AstGrid;
 import org.swelement.ui.AstIcon;
 import org.swelement.ui.AstInput;
 import org.swelement.ui.AstInputNumber;
+import org.swelement.ui.AstListPage;
 import org.swelement.ui.AstLoading;
 import org.swelement.ui.AstMenu;
 import org.swelement.ui.AstMessage;
 import org.swelement.ui.AstMessageBox;
 import org.swelement.ui.AstNotification;
 import org.swelement.ui.AstPagination;
+import org.swelement.ui.AstPanel;
 import org.swelement.ui.AstPopover;
 import org.swelement.ui.AstProgress;
 import org.swelement.ui.AstProgressOverlay;
@@ -43,9 +48,13 @@ import org.swelement.ui.AstRadio;
 import org.swelement.ui.AstRate;
 import org.swelement.ui.AstRichTooltip;
 import org.swelement.ui.AstRichTooltipManager;
+import org.swelement.ui.AstRow;
 import org.swelement.ui.AstSegmented;
+import org.swelement.ui.AstSection;
 import org.swelement.ui.AstSelect;
 import org.swelement.ui.AstSlider;
+import org.swelement.ui.AstSpace;
+import org.swelement.ui.AstSplit;
 import org.swelement.ui.AstSplitButton;
 import org.swelement.ui.AstSteps;
 import org.swelement.ui.AstStyledLabel;
@@ -82,7 +91,7 @@ import java.util.function.Supplier;
  * <p>展示面板本身完全由本框架自己的组件搭建：
  * <ul>
  *   <li>整体骨架：{@link AstContainer}（HORIZONTAL：header 工具条 + aside 菜单 + main 内容区）</li>
- *   <li>左侧导航：{@link AstMenu} 竖向菜单，分类分组（基础/输入/数据展示/反馈/导航/其他），
+ *   <li>左侧导航：{@link AstMenu} 竖向菜单，分类分组（基础/输入/数据展示/反馈/导航/其他/布局），
  *       使用 2.0 的子菜单多开能力（{@code setUniqueOpen(false)}），多个分类可同时展开</li>
  *   <li>顶部工具条：{@link AstInput} 搜索框（150ms 轮询实时过滤菜单项——按中文显示名/英文类名/
  *       关键词匹配，无匹配的分类整体隐藏）+ {@link AstSegmented} 主题切换
@@ -168,13 +177,14 @@ public class ComponentShowcase {
         }
     }
 
-    /** 六大分类名（顺序即菜单顺序）。 */
+    /** 七大分类名（顺序即菜单顺序；「布局」为布局体系 P1/P2 实景页，非单组件 Entry）。 */
     private static final String CAT_BASIC = "基础组件";
     private static final String CAT_INPUT = "输入组件";
     private static final String CAT_DATA = "数据展示";
     private static final String CAT_FEEDBACK = "反馈";
     private static final String CAT_NAV = "导航";
     private static final String CAT_OTHER = "其他";
+    private static final String CAT_LAYOUT = "布局";
 
     /**
      * 注册表：分类 → 条目列表（LinkedHashMap 保持插入顺序）。
@@ -233,7 +243,7 @@ public class ComponentShowcase {
         buildRegistry();
     }
 
-    /** 构建全量注册表（56 条，覆盖 ui 包全部公开组件；displayName = 菜单/概览显示中文名）。 */
+    /** 构建全量注册表（56 条 = ui 包 55 个公开组件 Entry + 1 页「布局体系」实景；displayName = 菜单/概览显示中文名）。 */
     private static void buildRegistry() {
         // ---------- 基础组件 ----------
         reg(CAT_BASIC, "AstButton", "按钮", "button 按钮 click primary success warning danger plain round circle loading",
@@ -356,6 +366,16 @@ public class ComponentShowcase {
                 new Supplier<JComponent>() { public JComponent get() { return demoEmpty(); } });
         reg(CAT_OTHER, "AstCloseButton", "关闭按钮", "close button 关闭按钮",
                 new Supplier<JComponent>() { public JComponent get() { return demoCloseButton(); } });
+
+        // ---------- 布局 ----------
+        // 布局体系（P1 原语 + P2 结构/模板）实景页：一页四节由 AstSection 组织——
+        // ①Row/Column/Space/Panel 原语混排 ②AstGrid 筛选区 + AstForm 双列 + setActions
+        // ③AstListPage 实景（AstTable 3 列×25 行假数据 + AstPagination bind 真实翻页）
+        // ④AstSplit 主从 + AstContainer 三 setter。
+        // 注意：关键词会被详情页路径标签原样展示，须保持简短（过长会撑出横向滚动）。
+        reg(CAT_LAYOUT, "LayoutSystem", "布局体系",
+                "layout 布局 布局体系 row column grid form listpage split container",
+                new Supplier<JComponent>() { public JComponent get() { return demoLayout(); } });
     }
 
     // ==================== 双主题 ====================
@@ -1777,6 +1797,236 @@ public class ComponentShowcase {
         p.add(caption("关闭按钮（默认 20 / 大号 32）"));
         p.add(row(null, new AstCloseButton(), new AstCloseButton(32)));
         return p;
+    }
+
+    // ==================== 布局体系实景页（P1 原语 + P2 结构/模板，一页四节） ====================
+
+    /**
+     * 「布局体系」页：消费布局全家福——原语（{@link AstRow}/{@link AstColumn}/
+     * {@link AstSpace}/{@link AstPanel}/{@link AstSection}）、结构（{@link AstGrid}/
+     * {@link AstForm}/{@link AstSplit}/{@link AstContainer}）与模板（{@link AstListPage}），
+     * 四节实景由 {@link AstSection} 组织。间距全部经 {@link Space} 档位，不出现手写像素。
+     */
+    private static JComponent demoLayout() {
+        // 外层 chrome（buildSection 的 vstack）已带 16px 页边距——这里不再叠加边框，
+        // 避免 860 定宽块 + 双层边框把页面撑出横向滚动
+        JPanel p = new JPanel();
+        p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
+        p.setOpaque(false);
+        p.add(layoutPrimitivesSection());
+        p.add(layoutGridFormSection());
+        p.add(layoutListPageSection());
+        p.add(layoutSplitContainerSection());
+        return p;
+    }
+
+    /** 第①节：原语混排——AstRow(FILL) / AstColumn(FILL_WIDTH) / AstSpace 弹簧 / AstPanel 双模式。 */
+    private static JComponent layoutPrimitivesSection() {
+        AstSection s = new AstSection("① 布局原语 · AstRow / AstColumn / AstSpace / AstPanel",
+                "行+竖列+留白弹簧+面板双模式混排；FILL 撑满剩余宽，间距全部经 Space 档位");
+
+        // AstRow：默认 SM(8) 行距；末格 AstRow.FILL 撑满剩余宽
+        // （区块内容列默认按 preferred 宽堆叠——FILL 语义需把所在行拉满区块宽才可见）
+        AstRow row = new AstRow();
+        row.add(new AstTag("AstRow 默认 SM(8) 行距", AstTag.PRIMARY, false));
+        row.add(new AstButton("按钮 A"));
+        row.add(new AstButton("按钮 B"));
+        row.add(fillCell("AstRow.FILL → 撑满剩余宽"), AstRow.FILL);
+        s.getContentColumn().add(row, AstColumn.FILL_WIDTH);
+
+        // AstColumn：块间 SM(8)；末项 AstColumn.FILL_WIDTH 撑满列宽
+        AstColumn col = new AstColumn(Space.SM);
+        AstInput prefInput = new AstInput("preferred 宽（columns=18）");
+        prefInput.setColumns(18);
+        col.add(prefInput);
+        col.add(new AstInput("AstColumn.FILL_WIDTH → 撑满列宽"), AstColumn.FILL_WIDTH);
+        s.getContentColumn().add(col, AstColumn.FILL_WIDTH);
+
+        // AstSpace：定档水平留白 + hglue 弹簧（在 AstRow 里需 FILL 标记才吸收剩余宽）
+        AstRow spacer = new AstRow();
+        spacer.add(lbl("左"));
+        spacer.add(AstSpace.h(Space.XL));
+        spacer.add(lbl("← 隔 AstSpace.h(XL)"));
+        spacer.add(AstSpace.hglue(), AstRow.FILL);
+        spacer.add(lbl("hglue 弹簧(FILL) 推右 → 右"));
+        s.getContentColumn().add(spacer, AstColumn.FILL_WIDTH);
+
+        // AstPanel：透明分组模式（背景由父级决定） vs 面板模式（fillBlank 底 + 边 + 圆角 + MD 内边距）
+        AstRow panels = new AstRow(Space.MD);
+        AstPanel transparent = new AstPanel();
+        transparent.add(lbl("AstPanel() 透明分组：背景由父级决定"));
+        fixed(transparent, 340, 64);
+        AstPanel bordered = new AstPanel(true);
+        bordered.setPadding(Space.MD);
+        bordered.add(lbl("AstPanel(true) 面板 + setPadding(MD)"));
+        fixed(bordered, 340, 64);
+        panels.add(transparent);
+        panels.add(bordered);
+        s.add(panels);
+        return s;
+    }
+
+    /** 第②节：AstGrid(2) 筛选区（末行 span=2 跨列）+ AstForm 双列表单（setLabelWidthAuto + setActions）。 */
+    private static JComponent layoutGridFormSection() {
+        AstSection s = new AstSection("② 结构层 · AstGrid 筛选区 + AstForm 双列表单",
+                "AstGrid(2) 两列筛选区（操作行 span 跨两列）；AstForm 双列 + setActions");
+
+        // 两列筛选区：Grid 顺序填充，查询/重置操作行跨两列
+        AstGrid filter = new AstGrid(2);
+        AstRow kw = new AstRow(Space.SM);
+        kw.add(lbl("关键词"));
+        AstInput kwInput = new AstInput("订单号 / 客户");
+        kwInput.setColumns(16);
+        kw.add(kwInput);
+        filter.add(kw);
+        AstRow st = new AstRow(Space.SM);
+        st.add(lbl("状态"));
+        st.add(new AstSelect(new String[]{"全部", "待付款", "已发货", "已完成"}));
+        filter.add(st);
+        AstRow ops = new AstRow(Space.SM);
+        ops.add(new AstButton("查询", AstButton.PRIMARY, false));
+        ops.add(new AstButton("重置"));
+        filter.add(ops, 2);
+        s.getContentColumn().add(filter, AstColumn.FILL_WIDTH); // 筛选区拉满区块宽（两列均分）
+
+        // 双列表单：4 字段两行铺开 + 动作行（提交触发整表校验回显）
+        final AstForm form = new AstForm();
+        form.setColumns(2);
+        form.setLabelWidthAuto();
+        AstInput name = new AstInput("请输入姓名");
+        name.setColumns(14);
+        form.addField("姓名", name, new AstForm.RequiredRule());
+        AstInput email = new AstInput("请输入邮箱");
+        email.setColumns(14);
+        form.addField("邮箱", email, new AstForm.EmailRule());
+        form.addField("城市", new AstSelect(new String[]{"北京", "上海", "广州", "深圳"}));
+        AstInput phone = new AstInput("请输入手机号");
+        phone.setColumns(14);
+        form.addField("手机号", phone, new AstForm.PhoneRule());
+        final JLabel echo = lbl("点击「提交」触发整表校验");
+        AstButton submit = new AstButton("提交", AstButton.PRIMARY, false);
+        submit.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                echo.setText(form.validateForm() ? "校验通过" : "校验失败：" + form.getErrors());
+            }
+        });
+        form.setActions(submit, new AstButton("重置"), echo);
+        s.add(form);
+        return s;
+    }
+
+    /**
+     * 第③节：AstListPage 列表页实景——AstGrid 筛选 + AstRow 工具行 + AstTable
+     * 3 列×25 行假数据 + AstPagination 经 {@link AstListPage#bind} 联动（翻页真实切片）。
+     */
+    private static JComponent layoutListPageSection() {
+        AstSection s = new AstSection("③ 模板层 · AstListPage 列表页实景",
+                "筛选 + 工具行 + AstTable 3 列×25 行假数据 + 分页——bind 联动翻页真实可用");
+
+        final AstTable table = new AstTable(new AstTable.Column[]{
+                new AstTable.Column("订单号", 150),
+                new AstTable.Column("客户", 120),
+                new AstTable.Column("金额（元）", 100, AstTable.Align.RIGHT),
+        });
+        List<Object[]> allRows = new ArrayList<Object[]>();     // 25 行循环生成
+        String[] customers = {"陈晨", "林芳", "王磊", "赵敏", "李强"};
+        for (int i = 1; i <= 25; i++) {
+            allRows.add(new Object[]{String.format("SO-2026-%04d", i),
+                    customers[i % customers.length], i * 137 + 9});
+        }
+
+        // 筛选区：AstGrid(2)，操作行跨两列
+        AstGrid filter = new AstGrid(2);
+        AstRow kw = new AstRow(Space.SM);
+        kw.add(lbl("关键词"));
+        AstInput kwInput = new AstInput("订单号 / 客户");
+        kwInput.setColumns(16);
+        kw.add(kwInput);
+        filter.add(kw);
+        AstRow range = new AstRow(Space.SM);
+        range.add(lbl("金额区间"));
+        range.add(new AstSelect(new String[]{"全部", "0-1000", "1000-3000", "3000 以上"}));
+        filter.add(range);
+        AstRow ops = new AstRow(Space.SM);
+        ops.add(new AstButton("查询", AstButton.PRIMARY, false));
+        ops.add(new AstButton("重置"));
+        filter.add(ops, 2);
+
+        // 工具行：主操作居左，hglue 弹簧(FILL 标记)把「刷新」推到行尾
+        AstRow toolbarRow = new AstRow();
+        toolbarRow.add(new AstButton("新增订单", AstButton.PRIMARY, false));
+        toolbarRow.add(new AstButton("批量导出"));
+        toolbarRow.add(AstSpace.hglue(), AstRow.FILL);
+        toolbarRow.add(new AstButton("刷新"));
+
+        AstPagination pager = new AstPagination(25, 10, 1);     // 25 ÷ 10/页 = 3 页
+        AstListPage listPage = new AstListPage();
+        listPage.setFilter(filter);
+        listPage.setToolbar(toolbarRow);
+        listPage.setTable(table);
+        listPage.setPagination(pager);
+        AstListPage.bind(table, pager, allRows, 10);            // 翻页回调真实切片灌表
+        fixed(listPage, 860, 545);                              // 一页 10 行完整可见
+        s.add(listPage);
+        return s;
+    }
+
+    /** 第④节：AstSplit 主从分栏（可拖拽）+ AstContainer 三 setter（页头/侧栏/页脚尺寸可配）。 */
+    private static JComponent layoutSplitContainerSection() {
+        AstSection s = new AstSection("④ 结构层 · AstSplit 主从分栏 + AstContainer 尺寸可配",
+                "AstSplit 1px 主题色分隔线可拖拽；AstContainer 页头/侧栏/页脚尺寸可配");
+
+        // AstSplit：左主（组织多选）右从（详情面板）
+        AstColumn master = new AstColumn(Space.SM);
+        master.add(lbl("组织（主栏）"));
+        String[] orgs = {"平台研发部", "业务中台部", "基础架构部", "质量保障部"};
+        for (int i = 0; i < orgs.length; i++) {
+            AstCheckbox cb = new AstCheckbox(orgs[i]);
+            if (i == 0) cb.setSelected(true);
+            master.add(cb);
+        }
+        AstPanel detail = new AstPanel(true);
+        detail.setLayout(new BorderLayout(0, ThemeManager.getCurrent().getSpaceSm()));
+        detail.setPadding(Space.MD);
+        AstColumn detailCol = new AstColumn(Space.SM);
+        detailCol.add(lbl("已选组织：平台研发部"));
+        detailCol.add(lbl("成员 32 人 · 本季度交付 6 个项目"));
+        detailCol.add(lbl("负责人：陈晨"));
+        detail.add(detailCol, BorderLayout.NORTH);
+        AstSplit split = new AstSplit(master, detail);
+        fixed(split, 860, 200);
+        s.add(split);
+
+        // AstContainer：三 setter 把默认 64/220/48 调成 48/180/40（均高于下限 40/160/32）
+        AstContainer c = new AstContainer(AstContainer.HORIZONTAL);
+        c.setHeaderHeight(48);
+        c.setAsideWidth(180);
+        c.setFooterHeight(40);
+        JLabel head = lbl("Header 48px（默认 64）");
+        head.setHorizontalAlignment(SwingConstants.CENTER);
+        JLabel aside = lbl("Aside 180px（默认 220）");
+        aside.setHorizontalAlignment(SwingConstants.CENTER);
+        JLabel main = lbl("Main 主内容区");
+        main.setHorizontalAlignment(SwingConstants.CENTER);
+        JLabel foot = lbl("Footer 40px（默认 48）");
+        foot.setHorizontalAlignment(SwingConstants.CENTER);
+        c.setHeader(head);
+        c.setAside(aside);
+        c.setMain(main);
+        c.setFooter(foot);
+        fixed(c, 860, 220);
+        s.add(c);
+        return s;
+    }
+
+    /** FILL 演示格：浅底居中文本（fillLight 底 / textRegular 字；主题切换随整页重建取新色）。 */
+    private static JComponent fillCell(String text) {
+        JLabel l = new JLabel(text, SwingConstants.CENTER);
+        l.setOpaque(true);
+        l.setBackground(ThemeManager.getCurrent().getFillLight());
+        l.setForeground(ThemeManager.getCurrent().getTextRegular());
+        l.setFont(ThemeManager.getCurrent().getFontSmall());
+        return l;
     }
 
     // ==================== 自检 =====================
