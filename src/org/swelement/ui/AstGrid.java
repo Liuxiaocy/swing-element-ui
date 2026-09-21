@@ -124,15 +124,15 @@ public class AstGrid extends AstContainerComponent {
             int hg = hGap.resolve(theme()), vg = vGap.resolve(theme());
             int W = parent.getWidth();
             int colW = (W - hg * (columns - 1)) / columns;
-            int rem = (W - hg * (columns - 1)) - colW * columns; // 余数补给首列
+            int rem = (W - hg * (columns - 1)) - colW * columns; // 余数归首列（每行均从第 0 列起）
             int y = 0;
             for (List<Item> row : rowsOf()) {
                 int rowH = 0, col = 0;
                 for (Item it : row) rowH = Math.max(rowH, it.c.getPreferredSize().height);
                 for (Item it : row) {
-                    int extraFirst = (col == 0) ? rem : 0; // 仅当行从第 0 列起
-                    int x = extraFirst;
-                    for (int k = 0; k < col; k++) x += colW + hg;
+                    // 首列占 colW+rem，其余列各占 colW，相邻间隙恒为 hg，行满铺 W：
+                    // col==0: x=0；col>0: x=rem + col*(colW+hg)（越过加宽的首列）
+                    int x = (col == 0) ? 0 : rem + col * (colW + hg);
                     int width = colW * it.span + hg * (it.span - 1) + (col == 0 ? rem : 0);
                     it.c.setBounds(x, y, width, it.c.getPreferredSize().height);
                     col += it.span;
@@ -180,6 +180,34 @@ public class AstGrid extends AstContainerComponent {
                 AstGrid g4 = new AstGrid(2);
                 g4.add(new JTextField(10)); g4.add(new JTextField(10));
                 assert g4.getMinimumSize().width == g4.getPreferredSize().width : "minimum=preferred";
+                // rem>0 回归：余数归首列，行满铺 W（2 列 W=401 → avail=385, colW=192, rem=1）
+                AstGrid g5 = new AstGrid(2);
+                JTextField r1 = new JTextField(10), r2 = new JTextField(10);
+                g5.add(r1); g5.add(r2);
+                g5.setSize(401, 100); g5.doLayout();
+                int md = theme().getSpaceMd();
+                int colW5 = (401 - md) / 2, rem5 = (401 - md) - colW5 * 2;
+                assert rem5 > 0 : "前置：W=401 应产生余数, rem=" + rem5;
+                assert r1.getX() == 0 : "首格应从 0 起, got " + r1.getX();
+                assert r1.getWidth() == colW5 + rem5
+                        : "首列宽应含余数 " + (colW5 + rem5) + ", got " + r1.getWidth();
+                assert r2.getX() == colW5 + rem5 + md
+                        : "次列 x 应=" + (colW5 + rem5 + md) + ", got " + r2.getX();
+                assert r2.getWidth() == colW5 : "次列宽应=" + colW5 + ", got " + r2.getWidth();
+                assert r2.getX() + r2.getWidth() == 401
+                        : "行右缘应满铺 W=401, got " + (r2.getX() + r2.getWidth());
+                assert r2.getX() - (r1.getX() + r1.getWidth()) == md : "rem>0 时相邻列距恒为 hg";
+                // 满宽 span 在 rem>0 时也不溢出：x=0、宽=W
+                AstGrid g6 = new AstGrid(2);
+                JTextField full5 = new JTextField(10);
+                g6.add(full5, 2);
+                g6.setSize(401, 100); g6.doLayout();
+                assert full5.getX() == 0 && full5.getWidth() == 401
+                        : "span 满宽 rem>0 应 x=0 宽=W, got x=" + full5.getX() + " w=" + full5.getWidth();
+                // span<1 抛 IAE
+                threw = false;
+                try { g6.add(new JTextField(), 0); } catch (IllegalArgumentException e) { threw = true; }
+                assert threw : "span<1 必须抛 IAE";
             } catch (Throwable t) { err[0] = t; }
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
