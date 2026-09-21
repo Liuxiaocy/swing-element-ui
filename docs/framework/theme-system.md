@@ -321,7 +321,6 @@ ElementLightTheme 内置的扩展键名：
 
 - 颜色：`primary`、`success`、`warning`、`danger`、`info`、`textPrimary`、`textRegular`、`textSecondary`、`textPlaceholder`、`textDisabled`、`borderBase`、`borderLight`、`borderLighter`、`fillBlank`、`fillBase`、`fillLight`
 - 字体：`small`、`base`、`large`
-- 尺寸：`radiusSmall`、`radiusBase`、`radiusLarge`
 
 ## 框架组件中的主题
 

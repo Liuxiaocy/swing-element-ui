@@ -12,7 +12,7 @@ import java.util.List;
  * 定宽列栅格 —— 表单/筛选区专用的结构栅格（spec §7.1）。
  *
  * 用法：
- *   AstGrid grid = new AstGrid(2);        // 2 列，列距 ELEMENT(16)，行距 INLINE(8)
+ *   AstGrid grid = new AstGrid(2);        // 2 列，列距 MD(16)（语义 element），行距 SM(8)（语义 inline）
  *   grid.add(fieldA); grid.add(fieldB);   // 行优先顺序填充
  *   grid.add(memo, 2);                    // 跨 2 列
  *
@@ -39,7 +39,7 @@ public class AstGrid extends AstContainerComponent {
         Item(Component c, int span) { this.c = c; this.span = span; }
     }
 
-    /** 默认行距 INLINE(8)、列距 ELEMENT(16)。 */
+    /** 默认列距 MD(16)、行距 SM(8)（语义 element / inline 档）。 */
     public AstGrid(int columns) { this(columns, Space.MD, Space.SM); }
 
     /** 全参构造。columns 越界（<1 或 >8）抛 IAE。 */
