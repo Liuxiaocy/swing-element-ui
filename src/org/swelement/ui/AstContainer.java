@@ -19,7 +19,8 @@ import java.awt.*;
  *   c.setFooter(myFooter);
  *
  * 设计要点：
- *  - 页头高度固定 64px，页脚高度固定 48px，侧边栏宽度固定 220px（水平模式）
+ *  - 页头/页脚高度、侧边栏宽度有默认值（64/220/48），并可经
+ *    setHeaderHeight/setAsideWidth/setFooterHeight 在下限约束内调整
  *  - 各区域自动设置边框和背景色，与主题保持一致
  *  - 使用 BorderLayout 组合各区域，主内容区自动填充剩余空间
  */
@@ -30,18 +31,25 @@ public class AstContainer extends AstContainerComponent {
      * 水平布局方向（侧边栏在左侧）。
      */
     public static final int HORIZONTAL = 1;
-    /**
-     * 页头固定高度（像素）。
-     */
+    /** 页头默认高度（像素），下限 {@value #MIN_HEADER_H}，可经 {@link #setHeaderHeight(int)} 调整。 */
     public static final int HEADER_H = 64;
-    /**
-     * 侧边栏固定宽度（像素）。
-     */
+    /** 侧边栏默认宽度（像素），下限 {@value #MIN_ASIDE_W}，可经 {@link #setAsideWidth(int)} 调整。 */
     public static final int ASIDE_W = 220;
-    /**
-     * 页脚固定高度（像素）。
-     */
+    /** 页脚默认高度（像素），下限 {@value #MIN_FOOTER_H}，可经 {@link #setFooterHeight(int)} 调整。 */
     public static final int FOOTER_H = 48;
+    /** 页头高度下限（像素）。 */
+    public static final int MIN_HEADER_H = 40;
+    /** 侧边栏宽度下限（像素）。 */
+    public static final int MIN_ASIDE_W = 160;
+    /** 页脚高度下限（像素）。 */
+    public static final int MIN_FOOTER_H = 32;
+
+    /** 当前页头高度（默认 {@link #HEADER_H}）。 */
+    private int headerHeight = HEADER_H;
+    /** 当前侧边栏宽度（默认 {@link #ASIDE_W}）。 */
+    private int asideWidth = ASIDE_W;
+    /** 当前页脚高度（默认 {@link #FOOTER_H}）。 */
+    private int footerHeight = FOOTER_H;
 
     private final int direction;
     private JComponent header, aside, mainComp, footer;
@@ -75,6 +83,51 @@ public class AstContainer extends AstContainerComponent {
     }
 
     /**
+     * 设置页头高度（默认 {@link #HEADER_H}）。已设置页头时立即生效。
+     *
+     * @param h 页头高度（像素），不能小于 {@link #MIN_HEADER_H}
+     * @throws IllegalArgumentException 如果 h 小于 {@link #MIN_HEADER_H}
+     */
+    public void setHeaderHeight(int h) {
+        if (h < MIN_HEADER_H) throw new IllegalArgumentException("headerHeight must be >= " + MIN_HEADER_H + ": " + h);
+        headerHeight = h;
+        if (header != null) {
+            header.setPreferredSize(new Dimension(header.getPreferredSize().width, headerHeight));
+            revalidate();
+        }
+    }
+
+    /**
+     * 设置侧边栏宽度（默认 {@link #ASIDE_W}，水平模式）。已设置侧边栏时立即生效。
+     *
+     * @param w 侧边栏宽度（像素），不能小于 {@link #MIN_ASIDE_W}
+     * @throws IllegalArgumentException 如果 w 小于 {@link #MIN_ASIDE_W}
+     */
+    public void setAsideWidth(int w) {
+        if (w < MIN_ASIDE_W) throw new IllegalArgumentException("asideWidth must be >= " + MIN_ASIDE_W + ": " + w);
+        asideWidth = w;
+        if (aside != null && direction == HORIZONTAL) {
+            aside.setPreferredSize(new Dimension(asideWidth, aside.getPreferredSize().height));
+            revalidate();
+        }
+    }
+
+    /**
+     * 设置页脚高度（默认 {@link #FOOTER_H}）。已设置页脚时立即生效。
+     *
+     * @param h 页脚高度（像素），不能小于 {@link #MIN_FOOTER_H}
+     * @throws IllegalArgumentException 如果 h 小于 {@link #MIN_FOOTER_H}
+     */
+    public void setFooterHeight(int h) {
+        if (h < MIN_FOOTER_H) throw new IllegalArgumentException("footerHeight must be >= " + MIN_FOOTER_H + ": " + h);
+        footerHeight = h;
+        if (footer != null) {
+            footer.setPreferredSize(new Dimension(footer.getPreferredSize().width, footerHeight));
+            revalidate();
+        }
+    }
+
+    /**
      * 设置页头组件。会自动设置高度、边框和背景色。
      *
      * @param h 页头组件，不能为 null
@@ -85,7 +138,7 @@ public class AstContainer extends AstContainerComponent {
         if (header != null) north.remove(header);
         header = h;
         h.setBorder(new MatteBorder(0, 0, 1, 0, theme().getBorderBase()));
-        h.setPreferredSize(new Dimension(h.getPreferredSize().width, HEADER_H));
+        h.setPreferredSize(new Dimension(h.getPreferredSize().width, headerHeight));
         if (h.getBackground() == null || theme().getFillBlank().equals(h.getBackground()) || Color.WHITE.equals(h.getBackground())) {
             h.setBackground(theme().getFillBase());
         }
@@ -96,7 +149,8 @@ public class AstContainer extends AstContainerComponent {
 
     /**
      * 设置侧边栏组件。会自动设置宽度/高度、边框和背景色。
-     * 水平模式下宽度为 {@link #ASIDE_W}，垂直模式下高度至少 40px。
+     * 水平模式下宽度为当前 asideWidth（默认 {@link #ASIDE_W}，可经 {@link #setAsideWidth(int)} 调整），
+     * 垂直模式下高度为 40px。
      *
      * @param a 侧边栏组件，不能为 null
      * @throws IllegalArgumentException 如果 a 为 null
@@ -106,7 +160,7 @@ public class AstContainer extends AstContainerComponent {
         if (aside != null) west.remove(aside);
         aside = a;
         if (direction == HORIZONTAL) {
-            a.setPreferredSize(new Dimension(ASIDE_W, Math.max(a.getPreferredSize().height, 400)));
+            a.setPreferredSize(new Dimension(asideWidth, Math.max(a.getPreferredSize().height, 400)));
             a.setBorder(new MatteBorder(0, 0, 0, 1, theme().getBorderBase()));
         } else {
             a.setPreferredSize(new Dimension(Math.max(a.getPreferredSize().width, 400), 40));
@@ -147,7 +201,7 @@ public class AstContainer extends AstContainerComponent {
         if (f == null) throw new IllegalArgumentException("footer must not be null");
         if (footer != null) south.remove(footer);
         footer = f;
-        f.setPreferredSize(new Dimension(f.getPreferredSize().width, FOOTER_H));
+        f.setPreferredSize(new Dimension(f.getPreferredSize().width, footerHeight));
         if (f.isOpaque() == false) f.setOpaque(true);
         if (f.getBackground() == null || theme().getFillBlank().equals(f.getBackground()) || Color.WHITE.equals(f.getBackground())) {
             f.setBackground(theme().getFillBase());
@@ -191,9 +245,9 @@ public class AstContainer extends AstContainerComponent {
             }});
         } catch (Exception e) { err[0] = true; }
         assert !err[0] : "EDT invokeAndWait failed";
-        assert dims[0] == HEADER_H : "header height, got "+dims[0]+" expected "+HEADER_H;
-        assert dims[1] == ASIDE_W : "aside width, got "+dims[1]+" expected "+ASIDE_W;
-        assert dims[2] == FOOTER_H : "footer height, got "+dims[2]+" expected "+FOOTER_H;
+        assert dims[0] == c.headerHeight : "header height, got "+dims[0]+" expected "+c.headerHeight;
+        assert dims[1] == c.asideWidth : "aside width, got "+dims[1]+" expected "+c.asideWidth;
+        assert dims[2] == c.footerHeight : "footer height, got "+dims[2]+" expected "+c.footerHeight;
         assert dims[3] == 3 : "top-level should have 3 regions (north/south/centerStack)";
 
         // 主内容区内边距四边统一 getSpaceElement()（评审批 D：间距 token 化，不再 16/20 混用）
@@ -204,6 +258,7 @@ public class AstContainer extends AstContainerComponent {
 
         final boolean[] vertOk = {false};
         final int[] vertHeights = new int[2];
+        final int[] vertHeaderH = {0};
         try {
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 AstContainer cv = new AstContainer(VERTICAL);
@@ -218,6 +273,7 @@ public class AstContainer extends AstContainerComponent {
                 jfv.pack();
                 vertHeights[0] = hv.getHeight();
                 vertHeights[1] = av.getHeight();
+                vertHeaderH[0] = cv.headerHeight;
                 vertOk[0] = (cv.isAncestorOf(hv) && cv.isAncestorOf(av) && cv.isAncestorOf(mv) && cv.isAncestorOf(fv));
                 jfv.dispose();
                 assert cv.getDirection() == VERTICAL : "direction";
@@ -225,8 +281,50 @@ public class AstContainer extends AstContainerComponent {
         } catch (Exception e) { err[0] = true; }
         assert !err[0] : "EDT invokeAndWait failed for VERTICAL";
         assert vertOk[0] : "VERTICAL: header+aside+main+footer must ALL be descendants of AstContainer (header was orphaned by overlap bug)";
-        assert vertHeights[0] == HEADER_H : "VERTICAL header height, got "+vertHeights[0];
+        assert vertHeights[0] == vertHeaderH[0] : "VERTICAL header height, got "+vertHeights[0];
         assert vertHeights[1] >= 40 : "VERTICAL aside height >= 40, got "+vertHeights[1];
+
+        // —— 尺寸可配：三 setter 正常值生效 + 边界值合法 + 越界 IAE（布局 T10a）——
+        final AstContainer c2 = new AstContainer(HORIZONTAL);
+        final JPanel h2 = new JPanel(); h2.setBackground(Color.white);
+        final JPanel a2 = new JPanel(); a2.setBackground(Color.white);
+        final JPanel m2 = new JPanel(); m2.setBackground(Color.white);
+        final JPanel f2 = new JPanel(); f2.setBackground(Color.white);
+        c2.setHeader(h2); c2.setAside(a2); c2.setMain(m2); c2.setFooter(f2);
+        // 正常值：已设置的区域立即生效（preferred 重应用）
+        c2.setHeaderHeight(80); c2.setAsideWidth(300); c2.setFooterHeight(56);
+        assert c2.headerHeight == 80 && c2.asideWidth == 300 && c2.footerHeight == 56
+                : "setter 后字段值应为 80/300/56, got "
+                  + c2.headerHeight + "/" + c2.asideWidth + "/" + c2.footerHeight;
+        final int[] dims2 = new int[3];
+        final boolean[] err2 = {false};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                JFrame jf2 = new JFrame();
+                try {
+                    jf2.setContentPane(c2);
+                    jf2.setSize(900, 600);
+                    jf2.pack();
+                    dims2[0] = h2.getHeight();
+                    dims2[1] = a2.getWidth();
+                    dims2[2] = f2.getHeight();
+                } finally { jf2.dispose(); }
+            }});
+        } catch (Exception e) { err2[0] = true; }
+        assert !err2[0] : "EDT invokeAndWait failed for configurable sizes";
+        assert dims2[0] == 80 : "自定义页头高应为 80, got " + dims2[0];
+        assert dims2[1] == 300 : "自定义侧栏宽应为 300, got " + dims2[1];
+        assert dims2[2] == 56 : "自定义页脚高应为 56, got " + dims2[2];
+        // 边界值（下限本身合法，不得抛 IAE）
+        c2.setHeaderHeight(40); c2.setAsideWidth(160); c2.setFooterHeight(32);
+        // 越界 IAE：低于下限一律拒绝
+        boolean threw = false;
+        try { c2.setHeaderHeight(39); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setHeaderHeight(39) 应 IAE"; threw = false;
+        try { c2.setAsideWidth(159); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setAsideWidth(159) 应 IAE"; threw = false;
+        try { c2.setFooterHeight(31); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setFooterHeight(31) 应 IAE";
         System.out.println("AstContainer self-check OK");
     }
     /**
