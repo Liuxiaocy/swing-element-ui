@@ -95,3 +95,9 @@ T1 → T2/T3（并行）→ T4 → T5。
 - 附录 B：M-Z 批（30 demo，162 条：DUP 128 / UNIQUE 24 / STALE 10；其中 14 demo 为零断言纯目视页）—— [audit-batch-MZ.md](audit-batch-MZ.md)
 - 合计 300 条，净损失 0（UNIQUE 38 条迁移落点明细见各表"UNIQUE(迁至)"列与终审核验记录）。
 - 附注：audit-batch-MZ.md 的 AstTabs/AstTimePicker 行含 T1-MZ 评审整改标注；AstTable 行为控制器接手补记。
+
+
+## 跟进项（2026-09-22 T2/T3 交付时记录）
+
+- **codeSample 校验升级**：SampleCodeCheck 当前为名称级（类型存在 + 方法名并集），参数个数/顺序不受检（DIALOG 案例实证漏报）。跟进方案：样本均为语句型片段，加 owner 声明前导即可接入 DocSnippetCheck 式真实编译校验。已在其 javadoc 声明漏报面。
+- **themeCompare 生产化**：暗色快照方案（全局 ThemeManager 单例下双主题锁不可行的替代），isCapturing 守卫不可重入、无自动化覆盖——转 T2 全量矩阵化时一并处理。

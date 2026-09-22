@@ -29,7 +29,11 @@ import java.util.regex.Pattern;
  * 任一失败列明细并 exit 1；全绿打印 OK。挂载于 build.bat（DocSnippetCheck 之后）。
  *
  * <p>用法：{@code java -cp out org.swelement.demo.SampleCodeCheck}（无需 -ea）。
- */
+ 
+ * 漏报面：方法调用仅校验名称（同名任一重载即过），参数个数/顺序不受检——DIALOG 样本
+ * 参数顺序错误曾漏过；构造器表达式先行剥离、完全不受检。升级为 DocSnippetCheck 式
+ * 真实编译校验已立跟进项（见 spec/plan 跟进清单）。
+*/
 public class SampleCodeCheck {
 
     /** Ast* 类型名字面量。 */
