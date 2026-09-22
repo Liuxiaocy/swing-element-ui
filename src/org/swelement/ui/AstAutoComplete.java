@@ -188,7 +188,7 @@ public class AstAutoComplete extends AstAbstractComponent {
 
     /**
      * 设置尺寸档位（布局 T12 档位补齐）：透传给内嵌 {@link AstInput#setSize(int)}，
-     * 本组件无自身档位状态（组合包装，高度随被包装输入框）。
+     * 档位状态为镜像（见字段注释），经本组件 API 写入时准确；高度实际由内嵌输入框决定。
      *
      * @param size 尺寸档位：{@link #SIZE_LARGE} / {@link #SIZE_DEFAULT} / {@link #SIZE_SMALL}
      * @throws IllegalArgumentException 当 size 不在有效范围内时抛出

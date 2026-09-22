@@ -42,7 +42,7 @@ public class AstSection extends AstContainerComponent {
         head.add(this.title);
         if (description != null && !description.isEmpty()) {
             this.desc = new JLabel(description);
-            this.desc.setFont(theme().getFontBase());
+            this.desc.setFont(theme().getFontBody());
             this.desc.setForeground(theme().getTextRegular());
             assertContrast(theme().getTextRegular(), theme().getFillBlank(), "AstSection desc");
             head.add(this.desc);
@@ -77,7 +77,7 @@ public class AstSection extends AstContainerComponent {
         this.title.setFont(newTheme.getFontSubtitle()); // 与构造器同源：副标题预设（默认=base 加粗）
         this.title.setForeground(newTheme.getTextPrimary());
         if (this.desc != null) {
-            this.desc.setFont(newTheme.getFontBase());
+            this.desc.setFont(newTheme.getFontBody());
             this.desc.setForeground(newTheme.getTextRegular());
         }
     }

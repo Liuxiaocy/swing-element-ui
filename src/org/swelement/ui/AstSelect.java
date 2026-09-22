@@ -127,7 +127,8 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     private static final int FIELD_MIN_W = 80;
     /**
      * 默认宽度（px）。三档字号统一到 14/16/18 后，默认档标签宽 62px，
-     * 显示区需容纳 3 个标签（3×66=198）再叠加左/右留白与右侧预留区 → 248。
+     * 历史值 248 曾按 3 标签（3×66）+留白推导；12→16 归档（布局 T13）后实际容纳
+     * 2 标签 + "+N" 折叠。是否加宽属产品决策，暂保持 248。
      */
     private static final int DEFAULT_W = 248;
     /** 多选 + 可筛选时，承载「标签 + 输入框」的那一行（否则为 null）。 */

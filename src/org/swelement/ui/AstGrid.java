@@ -224,6 +224,9 @@ public class AstGrid extends AstContainerComponent {
                 assert gBp.width == b1.getPreferredSize().width + b2.getPreferredSize().width + md + 16 + 4
                         : "preferred 宽应含各列自然需求+列距+左右 insets, got " + gBp.width;
                 assert gB.getMinimumSize().width == gBp.width : "带边框 minimum=preferred";
+                int rowPrefH = Math.max(b1.getPreferredSize().height, b2.getPreferredSize().height);
+                assert gBp.height == rowPrefH + 6 + 8
+                        : "preferred 高应含上下 insets, got " + gBp.height;
                 gB.setSize(501, 100); gB.doLayout();
                 int availB = 501 - 16 - 4;
                 int colWB = (availB - md) / 2, remB = (availB - md) - colWB * 2;

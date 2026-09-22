@@ -291,7 +291,7 @@ public void setResizeWeight(double w);               // 0.0~1.0
 | Card 多内容块间距 | 12 → 16 | 轻微；DEFAULT_CONTENT_GAP 常量保留（值改为引用 token） |
 | Dialog footer 按钮间距 | 12 → 16（垂直 16 → 24） | 微调；token 化来源收敛（§7.4），与 md/lg 档对齐，selfCheck 兜底 |
 | 硬编码清理批次中的 10/12/14 归档 | ±2~4px | 分批小步提交，逐批 run-checks |
-| AstChart preferredSize 自适应（§9.5） | 图表在容器内改为填满可用区 | 兜底 480×320 保证 pack 阶段不塌陷 |
+| AstChart preferredSize 自适应（§9.5） | 图表在容器内改为填满可用区 | 兜底 480×320 保证 pack 阶段不塌陷；AstRadarChart 原子类覆写 520×400 一并删除，无父兜底统一 480×320（P3 落地，取代早期雷达尺寸需求） |
 
 ### 9.5 AstChart preferredSize 自治（P3）
 

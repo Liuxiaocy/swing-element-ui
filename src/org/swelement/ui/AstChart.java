@@ -16,6 +16,7 @@ import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Container;
 import java.awt.Dimension;
+import java.awt.GraphicsEnvironment;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
@@ -1245,6 +1246,7 @@ public abstract class AstChart extends AstDisplayComponent {
         final Dimension[] floored = new Dimension[1];
         try {
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                if (GraphicsEnvironment.isHeadless()) return; // headless CI 跳过窗口块（AstSelect 同款守卫）
                 JFrame jf = new JFrame();
                 try {
                     JPanel host = new JPanel(new BorderLayout());
@@ -1294,7 +1296,7 @@ public abstract class AstChart extends AstDisplayComponent {
             @Override
             protected List<double[]> brushPoints(List<Integer> indices) { return Collections.<double[]>emptyList(); }
         };
-        gridStub.setSize(480, 320);
+        gridStub.setSize(DEFAULT_PREF_W, DEFAULT_PREF_H);
         BufferedImage gridImg = render(gridStub);
         Rectangle gp = gridStub.lastPlot;
         int gcx = (int) Math.round(gp.x + new CategoryScale(3).bandCenter(0) * gp.width);

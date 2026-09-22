@@ -34,6 +34,8 @@ public class AstListPage extends AstContainerComponent {
 
     /**
      * 每个 pager 最近一次 {@link #bind} 挂上的切片闭包（单槽语义的记档）。
+     * <p>注意：勿在分页器的页变化回调内对同一分页器 re-bind（迭代中修改监听器列表会抛
+     * ConcurrentModificationException）；re-bind 应由筛选/刷新等回调外动作触发。
      * <p>re-bind 先经 {@link AstPagination#removePageChangeListener} 移除旧闭包再挂新——
      * 否则 N 次 bind 会在 pager 上积累 N 个闭包：各自 pin 着旧 table/数据源阻止 GC，
      * 且每次翻页逐个执行。WeakHashMap 以 pager 为键：pager 被回收后记档随之消失，不泄漏。</p>
