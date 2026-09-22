@@ -154,6 +154,15 @@ public interface Theme {
      */
     Color getFillLight();
 
+    /**
+     * 浮层/卡片表面色：浮在页面之上的表面（对话框、抽屉、气泡、下拉弹层、暗色卡片）。
+     * <p>light = 0xFFFFFF（与浅色 fillBlank 等值，零视觉变化）；dark = 0x262727（提亮一级，
+     * Element Plus 暗色弹层标准色，与 {@link #getFillLight()} 同源）。
+     *
+     * @return 浮层/卡片表面色
+     */
+    default Color getOverlaySurface() { return new Color(0xFFFFFF); }
+
     // 圆角
 
     /**

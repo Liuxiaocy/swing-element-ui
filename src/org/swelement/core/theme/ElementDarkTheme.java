@@ -17,7 +17,8 @@ import org.swelement.core.ElementTheme;
  * <ul>
  *   <li>语义色：沿用浅色主题值（primary #409EFF / success #67C23A / warning #E6A23C /
  *       danger #F56C6C / info #909399），保证品牌一致性</li>
- *   <li>窗口底（fillBlank）：#141414；填充（fillBase #303030 / fillLight #262727）</li>
+ *   <li>窗口底（fillBlank）：#141414；填充（fillBase #303030 / fillLight #262727）；
+ *       浮层/卡片表面（overlaySurface）：#262727（提亮一级分层）</li>
  *   <li>文字：#E5EAF3 / #CFD3DC / #B0B4BC / #8D9095（textSecondary 由 EP dark 的
  *       #A3A6AD 提亮至 #B0B4BC，以满足 hover 派生面 WCAG AA ≥ 4.5:1）</li>
  *   <li>边框：#4C4D4F / #414243 / #363637</li>
@@ -92,6 +93,9 @@ public class ElementDarkTheme implements Theme {
     /** 浅色填充色 #262727 */
     private static final Color FILL_LIGHT = new Color(0x262727);
 
+    /** 浮层/卡片表面色 #262727（与 fillLight 同源、Element Plus 暗色弹层标准色） */
+    private static final Color OVERLAY_SURFACE = new Color(0x262727);
+
     // 圆角常量（与浅色主题一致）
     /** 小圆角 2px */
     private static final int RADIUS_SMALL = 2;
@@ -147,6 +151,13 @@ public class ElementDarkTheme implements Theme {
     public Color getFillBlank() { return FILL_BLANK; }
     public Color getFillBase() { return FILL_BASE; }
     public Color getFillLight() { return FILL_LIGHT; }
+
+    /**
+     * 浮层/卡片表面色：覆写提亮一级（#262727）。
+     * <p>与 {@link #getFillLight()} 同源——Element Plus 暗色弹层标准色，
+     * 使浮层（对话框/抽屉/气泡/下拉弹层/暗色卡片）与窗口底（#141414）分层可辨。
+     */
+    public Color getOverlaySurface() { return OVERLAY_SURFACE; }
 
     // 圆角
     public int getRadiusSmall() { return RADIUS_SMALL; }
@@ -242,6 +253,7 @@ public class ElementDarkTheme implements Theme {
         assert theme.getFillBlank().getRGB() == new Color(0x141414).getRGB() : "FILL_BLANK mismatch";
         assert theme.getFillBase().getRGB() == new Color(0x303030).getRGB() : "FILL_BASE mismatch";
         assert theme.getFillLight().getRGB() == new Color(0x262727).getRGB() : "FILL_LIGHT mismatch";
+        assert theme.getOverlaySurface().getRGB() == new Color(0x262727).getRGB() : "OVERLAY_SURFACE mismatch";
 
         // 圆角尺寸
         assert theme.getRadiusSmall() == 2 : "radiusSmall should be 2";
@@ -283,12 +295,13 @@ public class ElementDarkTheme implements Theme {
         // 与文字的对比度由下方全状态对比度矩阵覆盖（surfaces[3]/[4]）
 
         // ==================== 全状态对比度矩阵 ====================
-        // 文字面集合：三个填充面 + fillBlank 的 hover/press 派生面（不覆写公式下的真实状态面）
+        // 文字面集合：三个填充面 + 浮层/卡片表面（overlaySurface，与 fillLight 同源）
+        // + fillBlank 的 hover/press 派生面（不覆写公式下的真实状态面）
         Color hoverBlank = theme.hoverSurface(theme.getFillBlank());
         Color pressBlank = theme.pressSurface(theme.getFillBlank());
         Color[] surfaces = {
                 theme.getFillBlank(), theme.getFillBase(), theme.getFillLight(),
-                hoverBlank, pressBlank };
+                theme.getOverlaySurface(), hoverBlank, pressBlank };
 
         // 强文字三级（textPrimary/textRegular/textSecondary）× 全部状态面 ≥ 4.5:1（WCAG AA）
         Color[] strongTexts = {

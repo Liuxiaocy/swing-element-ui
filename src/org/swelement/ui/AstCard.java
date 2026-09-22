@@ -405,8 +405,9 @@ public class AstCard extends AstDisplayComponent {
         // WCAG 1.4.11 豁免：卡片本体非键盘可操作控件（无焦点指示需求），悬停反馈由
         // 投影加深承载（评审中-8：EP 卡片 hover 惯例仅阴影加深；primary 描边变色 +
         // 半透明光晕环属视觉噪点，已移除）；故不按非文字 3.0 派生。
-        // 卡片底 = 主题 fillBlank（light #FFFFFF 零变化；dark 下不再白底浅字）
-        Color bg = theme().getFillBlank();
+        // 卡片底 = 主题 overlaySurface（浮层/卡片表面 token：light 0xFFFFFF=浅色 fillBlank
+        // 零视觉变化；dark 0x262727 提亮一级，达成「页面更暗、卡片提亮」的 Element 分层）
+        Color bg = theme().getOverlaySurface();
         Color borderColor = bordered ? theme().getBorderBase() : new Color(0, 0, 0, 0);
         assertContrast(theme().getTextPrimary(), bg, "AstCard.body");
         // S-6 圆角语义：卡片档保持 arc=radiusBase*2（light/dark arc 8 → 半径 4px）。
@@ -694,16 +695,16 @@ public class AstCard extends AstDisplayComponent {
         singleCard.setContent(sp);
         assert singleCard.getContentContainer() == sp : "单参 setContent 不应被包装";
 
-        // ---- dark 白底回归：卡片底 token 化后，深色主题下本体像素应为 fillBlank ----
-        // （卡片底曾硬编码 Color.WHITE，dark 下白底浅字不可见；参照 AstTree 修复模式：
-        //   setCurrent 深色主题 → 离屏绘制采样本体中心 == fillBlank + 对比度断言 → finally 恢复主题）
+        // ---- 暗色分层：卡片底 overlaySurface 化后，深色主题下本体像素应为 overlaySurface ----
+        // （= 0x262727 提亮一级，与窗口底 fillBlank 0x141414 分层；参照 AstTree 修复模式：
+        //   setCurrent 深色主题 → 离屏绘制采样本体中心 == overlaySurface + 对比度断言 → finally 恢复主题）
         String savedCardTheme = theme().getName();
         final Throwable[] cardDarkErr = {null};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {
                 for (final String dark : new String[]{"element-dark"}) {
                     org.swelement.core.theme.ThemeManager.setCurrent(dark);
-                    Color dfb = theme().getFillBlank();
+                    Color dfb = theme().getOverlaySurface();
                     assertContrast(theme().getTextPrimary(), dfb, "AstCard.body (" + dark + ")");
                     AstCard dc = new AstCard("暗色卡片");
                     dc.setContent(new JPanel());
@@ -717,7 +718,7 @@ public class AstCard extends AstDisplayComponent {
                     int dSample = Math.abs(((px >> 16) & 0xFF) - dfb.getRed())
                             + Math.abs(((px >> 8) & 0xFF) - dfb.getGreen())
                             + Math.abs((px & 0xFF) - dfb.getBlue());
-                    assert dSample <= 6 : dark + " 卡片本体应为 fillBlank, px=" + px;
+                    assert dSample <= 6 : dark + " 卡片本体应为 overlaySurface, px=" + px;
                 }
             } catch (Throwable t) { cardDarkErr[0] = t; }
         }}); } catch (Throwable t) { cardDarkErr[0] = t; }

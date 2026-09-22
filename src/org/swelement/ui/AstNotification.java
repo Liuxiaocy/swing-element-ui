@@ -488,9 +488,9 @@ public class AstNotification {
             assertCardContrast();
         }
 
-        /** 自检辅助：断言当前主题下标题/正文文字与卡片底（fillBlank token）对比度达标。 */
+        /** 自检辅助：断言当前主题下标题/正文文字与卡片底（overlaySurface token）对比度达标。 */
         void assertCardContrast() {
-            Color fb = theme().getFillBlank();
+            Color fb = theme().getOverlaySurface();
             assertContrast(theme().getTextPrimary(), fb, "AstNotification title on card bg");
             assertContrast(theme().getTextRegular(), fb, "AstNotification message on card bg");
         }
@@ -503,9 +503,10 @@ public class AstNotification {
             int dy = (pos == Position.TOP_RIGHT || pos == Position.TOP_LEFT) ? -slide : slide;
             g2.translate(0, dy);
 
-            // 卡片底走主题 token：light 下 fillBlank=白色（逐像素不变），dark 下为深色
-            Color fillBlank = theme().getFillBlank();
-            Color bg = new Color(fillBlank.getRed(), fillBlank.getGreen(), fillBlank.getBlue(), a);
+            // 卡片底走 overlaySurface token：light 下=白色（与浅色 fillBlank 等值，逐像素不变），
+            // dark 下 0x262727 提亮一级（与窗口底分层）
+            Color overlaySurface = theme().getOverlaySurface();
+            Color bg = new Color(overlaySurface.getRed(), overlaySurface.getGreen(), overlaySurface.getBlue(), a);
             Color borderBase = theme().getBorderBase();
             Color border = new Color(borderBase.getRed(), borderBase.getGreen(), borderBase.getBlue(), a);
             // 评审批 D：圆角 4→8（EP Notification 浮层卡片档；arc=直径语义 radiusBase*4=16）
@@ -532,15 +533,15 @@ public class AstNotification {
                     new Color(typeC.getRed(), typeC.getGreen(), typeC.getBlue(), a), ICON_SIZE, 0f);
             ig.dispose();
 
-            // 标题（卡片底为 fillBlank token：light=白 / dark=深色）
-            assertContrast(theme().getTextPrimary(), fillBlank, "AstNotification title");
+            // 标题（卡片底为 overlaySurface token：light=白 / dark=0x262727 提亮一级）
+            assertContrast(theme().getTextPrimary(), overlaySurface, "AstNotification title");
             g2.setColor(new Color(theme().getTextPrimary().getRed(), theme().getTextPrimary().getGreen(), theme().getTextPrimary().getBlue(), a));
             g2.setFont(tf);
             g2.drawString(title != null ? title : "", tx, ty);
 
             // 描述
             if (message != null && !message.isEmpty()) {
-                assertContrast(theme().getTextRegular(), fillBlank, "AstNotification message");
+                assertContrast(theme().getTextRegular(), overlaySurface, "AstNotification message");
                 g2.setColor(new Color(theme().getTextRegular().getRed(), theme().getTextRegular().getGreen(), theme().getTextRegular().getBlue(), a));
                 Font mf = theme().getFontSmall();
                 g2.setFont(mf);
@@ -911,8 +912,9 @@ public class AstNotification {
         disposeAllForTest();
 
         // ---- dark 分支（回归：卡片底/标题/正文曾硬编码白色，深色主题下白字白底不可见）----
-        // 修复后卡片底 = theme().getFillBlank()（dark 下为深色）、文字 = textPrimary/Regular：
-        // 断言当前主题 token 对比度达标，并离屏绘制采样卡片中心像素 == fillBlank。
+        // 修复后卡片底 = theme().getOverlaySurface()（dark 下 0x262727 提亮一级，与窗口底分层）、
+        // 文字 = textPrimary/Regular：断言当前主题 token 对比度达标，
+        // 并离屏绘制采样卡片中心像素 == overlaySurface。
         final String savedDarkTheme = ThemeManager.getCurrent().getName();
         final Throwable[] derr = {null};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
@@ -920,22 +922,22 @@ public class AstNotification {
                 ThemeManager.setCurrent("element-dark");
                 NotificationCard dcard = (NotificationCard) AstNotification.preview(
                         NotificationType.SUCCESS, "深色通知", "dark 卡片可见性");
-                // 对比度断言（dark：文字 token 对 fillBlank 卡片底）
+                // 对比度断言（dark：文字 token 对 overlaySurface 卡片底）
                 dcard.assertCardContrast();
-                // 离屏绘制（同时触发 paint 路径内的 assertContrast）并采样：卡片中心应为深色 fillBlank
+                // 离屏绘制（同时触发 paint 路径内的 assertContrast）并采样：卡片中心应为 overlaySurface
                 Dimension dsz = dcard.getPreferredSize();
                 dcard.setSize(dsz);
                 BufferedImage dimg = new BufferedImage(dsz.width, dsz.height, BufferedImage.TYPE_INT_ARGB);
                 Graphics2D dgg = dimg.createGraphics();
                 try { dcard.paint(dgg); } finally { dgg.dispose(); }
-                Color fb = ThemeManager.getCurrent().getFillBlank();
+                Color fb = ThemeManager.getCurrent().getOverlaySurface();
                 int px = dimg.getRGB(dsz.width / 2, dsz.height / 2);
                 int dSample = Math.abs(((px >> 16) & 0xFF) - fb.getRed())
                         + Math.abs(((px >> 8) & 0xFF) - fb.getGreen())
                         + Math.abs((px & 0xFF) - fb.getBlue());
                 assert ((px >>> 24) & 0xFF) > 200 : "dark notification bg painted, alpha=" + ((px >>> 24) & 0xFF);
-                assert dSample <= 6 : "dark notification bg should equal fillBlank, px=" + px
-                        + " fillBlank=" + fb.getRGB();
+                assert dSample <= 6 : "dark notification bg should equal overlaySurface, px=" + px
+                        + " overlaySurface=" + fb.getRGB();
             } catch (Throwable t) { derr[0] = t; }
             finally { disposeAllForTest(); }
         }}); } catch (Throwable t) { derr[0] = t; }

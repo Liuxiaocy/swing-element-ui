@@ -393,6 +393,19 @@ public final class ThemeManager {
                 assert t.getFontCaption().equals(t.getFontSmall()) : "fontCaption derivation: " + t.getName();
             }
 
+            // 测试15: 浮层/卡片表面 token（overlaySurface）—— light=0xFFFFFF（与浅色 fillBlank 等值，
+            // 零视觉变化）、dark=0x262727（提亮一级，与 fillLight 同源的 EP 暗色弹层标准色）
+            assert themes.get("element-light").getOverlaySurface().getRGB() == new Color(0xFFFFFF).getRGB()
+                    : "element-light overlaySurface should be 0xFFFFFF";
+            assert themes.get("element-light").getOverlaySurface().getRGB()
+                    == themes.get("element-light").getFillBlank().getRGB()
+                    : "light overlaySurface must equal light fillBlank (zero visual change)";
+            assert themes.get("element-dark").getOverlaySurface().getRGB() == new Color(0x262727).getRGB()
+                    : "element-dark overlaySurface should be 0x262727";
+            assert themes.get("element-dark").getOverlaySurface().getRGB()
+                    != themes.get("element-dark").getFillBlank().getRGB()
+                    : "dark overlaySurface must differ from dark fillBlank (layering)";
+
             System.out.println("ThemeManager self-check OK");
         } finally {
             // 恢复现场

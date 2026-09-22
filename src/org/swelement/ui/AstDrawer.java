@@ -287,13 +287,14 @@ public class AstDrawer {
             AstDisplayComponent titleBar = new AstDisplayComponent() {
                 @Override protected void paintComponent(Graphics g) {
                     Graphics2D g2 = createGraphics(g);
-                    // 标题栏底 = 主题 fillBlank（light #FFFFFF 零变化；dark 下不再白底浅字）
-                    g2.setColor(theme().getFillBlank());
+                    // 标题栏底 = 主题 overlaySurface（浮层表面：light 0xFFFFFF=浅色 fillBlank
+                    // 零视觉变化；dark 0x262727 提亮一级，不再白底浅字且与窗口底分层）
+                    g2.setColor(theme().getOverlaySurface());
                     g2.fillRect(0, 0, getWidth(), getHeight()-1);
                     g2.setColor(theme().getBorderBase());
                     g2.drawLine(0, getHeight()-1, getWidth(), getHeight()-1);
                     g2.setColor(theme().getTextPrimary());
-                    assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstDrawer title");
+                    assertContrast(theme().getTextPrimary(), theme().getOverlaySurface(), "AstDrawer title");
                     g2.setFont(theme().getFontLarge().deriveFont(Font.BOLD));
                     FontMetrics fm = g2.getFontMetrics();
                     int baseY = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
@@ -343,12 +344,13 @@ public class AstDrawer {
         @Override public Dimension getMinimumSize() { return new Dimension(240, 120); }
         @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
-        /** 绘制抽屉卡片背景（fillBlank 圆角矩形，light #FFFFFF 零变化；dark 下不再白底浅字）和边框，透明度随动画进度变化。 */
+        /** 绘制抽屉卡片背景（overlaySurface 圆角矩形：light 0xFFFFFF=浅色 fillBlank 零视觉变化；
+         *  dark 0x262727 提亮一级）和边框，透明度随动画进度变化。 */
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
             float progress = this.progress;
             int a = Math.min(255, Math.max(0, Math.round(255f * progress)));
-            Color fb = theme().getFillBlank();
+            Color fb = theme().getOverlaySurface();
             Color bg = new Color(fb.getRed(), fb.getGreen(), fb.getBlue(), a);
             // 贴边侧两角直角、朝内容一侧两角圆角（评审查报告：注释称仅外侧圆角、实际四角全圆，
             // 贴屏幕边的圆角露出背后页面破坏「抽屉从边缘滑出」隐喻）
@@ -554,15 +556,15 @@ public class AstDrawer {
         int px = img.getRGB(10, 10); int a = (px >>> 24) & 0xFF;
         assert a > 120 : "DrawerPanel 绘制不透明 alpha=" + a;
 
-        // ---- dark 白底回归：卡片底 token 化后，深色主题下抽屉卡片底应为 fillBlank ----
-        // （抽屉卡片/标题栏底曾硬编码白色，dark 下白底浅字；离屏采样验证 → finally 恢复主题）
+        // ---- 暗色分层：卡片底 overlaySurface 化后，深色主题下抽屉卡片底应为 overlaySurface ----
+        // （= 0x262727 提亮一级，与窗口底 fillBlank 0x141414 分层；离屏采样验证 → finally 恢复主题）
         String savedDrTheme = org.swelement.core.theme.ThemeManager.getCurrent().getName();
         final Throwable[] drDarkErr = {null};
         try { javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {
                 for (final String dark : new String[]{"element-dark"}) {
                     org.swelement.core.theme.ThemeManager.setCurrent(dark);
-                    Color dfb = org.swelement.core.theme.ThemeManager.getCurrent().getFillBlank();
+                    Color dfb = org.swelement.core.theme.ThemeManager.getCurrent().getOverlaySurface();
                     DrawerPanel dcard = new DrawerPanel(Direction.RIGHT, "标题", new JLabel("body"),
                             360, new Dimension(800, 600), null, null);
                     dcard.placeIn(new Dimension(800, 600));
@@ -574,12 +576,12 @@ public class AstDrawer {
                             java.awt.image.BufferedImage.TYPE_INT_ARGB);
                     Graphics2D dgg = dimg.createGraphics();
                     try { dcard.paint(dgg); } finally { dgg.dispose(); }
-                    // 标题栏左缘底色区（标题文字自 x=24 起）采样 == fillBlank
+                    // 标题栏左缘底色区（标题文字自 x=24 起）采样 == overlaySurface
                     int dpx = dimg.getRGB(10, 10);
                     int dSample = Math.abs(((dpx >> 16) & 0xFF) - dfb.getRed())
                             + Math.abs(((dpx >> 8) & 0xFF) - dfb.getGreen())
                             + Math.abs((dpx & 0xFF) - dfb.getBlue());
-                    assert dSample <= 6 : dark + " 抽屉卡片底应为 fillBlank, px=" + dpx;
+                    assert dSample <= 6 : dark + " 抽屉卡片底应为 overlaySurface, px=" + dpx;
                 }
             } catch (Throwable t) { drDarkErr[0] = t; }
         }}); } catch (Throwable t) { drDarkErr[0] = t; }

@@ -324,12 +324,13 @@ public class AstPopover extends AstAbstractComponent {
         @Override public Dimension getMinimumSize() { return new Dimension(240, 96); }
         @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
-        /** 自定义绘制：fillBlank 底圆角矩形（light #FFFFFF 零变化；dark 下不再白底）+ BORDER_BASE 边框。 */
+        /** 自定义绘制：overlaySurface 底圆角矩形（light 0xFFFFFF=浅色 fillBlank 零视觉变化；
+         *  dark 0x262727 提亮一级，与窗口底分层）+ BORDER_BASE 边框。 */
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
             int r = theme().getRadiusBase() * 2;
             RoundRectangle2D rect = new RoundRectangle2D.Float(0.5f, 0.5f, getWidth()-1.5f, getHeight()-1.5f, r, r);
-            g2.setColor(theme().getFillBlank());
+            g2.setColor(theme().getOverlaySurface());
             g2.fill(rect);
             g2.setColor(theme().getBorderBase());
             g2.setStroke(new BasicStroke(1f));
@@ -355,15 +356,16 @@ public class AstPopover extends AstAbstractComponent {
             @Override public Dimension getMinimumSize() { return new Dimension(120, 36); }
             @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
-            /** 自定义绘制：fillBlank 底（light #FFFFFF 零变化；dark 下不再白底）+ 分隔线 + 粗体标题（支持省略号截断）。 */
+            /** 自定义绘制：overlaySurface 底（light 0xFFFFFF=浅色 fillBlank 零视觉变化；
+             *  dark 0x262727 提亮一级）+ 分隔线 + 粗体标题（支持省略号截断）。 */
             @Override protected void paintComponent(Graphics g) {
                 Graphics2D g2 = createGraphics(g);
-                g2.setColor(theme().getFillBlank());
+                g2.setColor(theme().getOverlaySurface());
                 g2.fillRect(0, 0, getWidth(), getHeight()-1);
                 g2.setColor(theme().getBorderBase());
                 g2.drawLine(0, getHeight()-1, getWidth(), getHeight()-1);
                 g2.setColor(theme().getTextPrimary());
-                assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstPopover title");
+                assertContrast(theme().getTextPrimary(), theme().getOverlaySurface(), "AstPopover title");
                 g2.setFont(theme().getFontBase().deriveFont(Font.BOLD));
                 FontMetrics fm = g2.getFontMetrics();
                 int baseY = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
@@ -478,15 +480,15 @@ public class AstPopover extends AstAbstractComponent {
         int px = img.getRGB(10, 10); int a = (px >>> 24) & 0xFF;
         assert a > 120 : "CardPanel 绘制不透明 alpha=" + a;
 
-        // ---- dark 白底回归：卡片底 token 化后，深色主题下卡片底像素应为 fillBlank ----
-        // （卡片/标题栏底曾硬编码 Color.WHITE，dark 下白底浅字；离屏采样验证 → finally 恢复主题）
+        // ---- 暗色分层：卡片底 overlaySurface 化后，深色主题下卡片底像素应为 overlaySurface ----
+        // （= 0x262727 提亮一级，与窗口底 fillBlank 0x141414 分层；离屏采样验证 → finally 恢复主题）
         String savedPopTheme = theme().getName();
         final Throwable[] popDarkErr = {null};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {
                 for (final String dark : new String[]{"element-dark"}) {
                     org.swelement.core.theme.ThemeManager.setCurrent(dark);
-                    Color dfb = theme().getFillBlank();
+                    Color dfb = theme().getOverlaySurface();
                     assertContrast(theme().getTextPrimary(), dfb, "AstPopover title (" + dark + ")");
                     JLabel dbody = new JLabel("正文"); dbody.setForeground(theme().getTextRegular());
                     CardPanel dcard = new CardPanel("标题", dbody);
@@ -500,7 +502,7 @@ public class AstPopover extends AstAbstractComponent {
                     int dSample = Math.abs(((dpx >> 16) & 0xFF) - dfb.getRed())
                             + Math.abs(((dpx >> 8) & 0xFF) - dfb.getGreen())
                             + Math.abs((dpx & 0xFF) - dfb.getBlue());
-                    assert dSample <= 6 : dark + " 卡片底应为 fillBlank, px=" + dpx;
+                    assert dSample <= 6 : dark + " 卡片底应为 overlaySurface, px=" + dpx;
                 }
             } catch (Throwable t) { popDarkErr[0] = t; }
         }}); } catch (Throwable t) { popDarkErr[0] = t; }

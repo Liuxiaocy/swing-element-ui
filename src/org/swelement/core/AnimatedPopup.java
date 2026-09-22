@@ -165,8 +165,9 @@ public class AnimatedPopup extends JComponent {
                 Graphics2D g2 = (Graphics2D) g.create();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 int a = Math.round(255 * alpha);
-                // 弹层面板底色 = 主题 fillBlank（light #FFFFFF 零变化；dark 下不再白底浅字）
-                Color fb = org.swelement.core.theme.ThemeManager.getCurrent().getFillBlank();
+                // 弹层面板底色 = 主题 overlaySurface（浮层表面 token：light 0xFFFFFF=浅色 fillBlank
+                // 零视觉变化；dark 0x262727 提亮一级，与窗口底 fillBlank 分层）
+                Color fb = org.swelement.core.theme.ThemeManager.getCurrent().getOverlaySurface();
                 g2.setColor(new Color(fb.getRed(), fb.getGreen(), fb.getBlue(), a));
                 // S-6 圆角语义统一：弹层壳圆角走主题 token（arc=直径语义 radiusBase*2——
                 // light/dark arc 8 与旧硬编码 8 逐像素零变化）

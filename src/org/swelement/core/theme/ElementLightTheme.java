@@ -225,6 +225,10 @@ public class ElementLightTheme implements Theme {
         assert theme.getFillBlank().getRGB() == Color.WHITE.getRGB() : "FILL_BLANK should be white";
         assert theme.getFillBase().getRGB() == new Color(0xF5F7FA).getRGB() : "FILL_BASE mismatch";
         assert theme.getFillLight().getRGB() == new Color(0xFAFAFA).getRGB() : "FILL_LIGHT mismatch";
+        // 浮层/卡片表面：浅色不覆写、走接口默认 0xFFFFFF（与浅色 fillBlank 等值，零视觉变化）
+        assert theme.getOverlaySurface().getRGB() == new Color(0xFFFFFF).getRGB() : "OVERLAY_SURFACE should be white (default)";
+        assert theme.getOverlaySurface().getRGB() == theme.getFillBlank().getRGB()
+                : "light overlaySurface must equal fillBlank (zero visual change)";
 
         // 圆角尺寸
         assert theme.getRadiusSmall() == 2 : "radiusSmall should be 2";

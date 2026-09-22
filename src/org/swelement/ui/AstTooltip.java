@@ -59,8 +59,9 @@ public class AstTooltip {
                     fg = Color.WHITE;
                     borderC = null;
                 } else {
-                    // plain 气泡底 = 主题 fillBlank（light #FFFFFF 零变化；dark 下不再白底浅字）
-                    bg = theme().getFillBlank();
+                    // plain 气泡底 = 主题 overlaySurface（浮层表面：light 0xFFFFFF=浅色 fillBlank
+                    // 零视觉变化；dark 0x262727 提亮一级，不再白底浅字且与窗口底分层）
+                    bg = theme().getOverlaySurface();
                     fg = theme().getTextPrimary();
                     borderC = theme().getBorderBase();
                 }
@@ -340,13 +341,13 @@ public class AstTooltip {
                 int lightAlpha = (lightPx >>> 24) & 0xFF;
                 assert lightAlpha > 120 : "light balloon painted; alpha="+lightAlpha;
 
-                // --- dark 白底回归：plain 气泡底 token 化后，深色主题下气泡底应为 fillBlank ---
-                // （plain 气泡底曾硬编码 Color.WHITE，dark 下白底浅字；离屏采样验证 → finally 恢复主题）
+                // --- 暗色分层：plain 气泡底 overlaySurface 化后，深色主题下气泡底应为 overlaySurface ---
+                // （= 0x262727 提亮一级，与窗口底 fillBlank 0x141414 分层；离屏采样验证 → finally 恢复主题）
                 String savedTipTheme = org.swelement.core.theme.ThemeManager.getCurrent().getName();
                 try {
                     for (final String dark : new String[]{"element-dark"}) {
                         org.swelement.core.theme.ThemeManager.setCurrent(dark);
-                        Color dfb = org.swelement.core.theme.ThemeManager.getCurrent().getFillBlank();
+                        Color dfb = org.swelement.core.theme.ThemeManager.getCurrent().getOverlaySurface();
                         currentText = "plain 气泡 dark 回归"; currentEffect = Effect.LIGHT;
                         balloon.setSize(balloon.getPreferredSize());
                         java.awt.image.BufferedImage dimg = new java.awt.image.BufferedImage(
@@ -358,7 +359,7 @@ public class AstTooltip {
                         int dSample = Math.abs(((dpx >> 16) & 0xFF) - dfb.getRed())
                                 + Math.abs(((dpx >> 8) & 0xFF) - dfb.getGreen())
                                 + Math.abs((dpx & 0xFF) - dfb.getBlue());
-                        assert dSample <= 6 : dark + " plain 气泡底应为 fillBlank, px=" + dpx;
+                        assert dSample <= 6 : dark + " plain 气泡底应为 overlaySurface, px=" + dpx;
                     }
                 } finally {
                     if (!savedTipTheme.equals(org.swelement.core.theme.ThemeManager.getCurrent().getName())) {

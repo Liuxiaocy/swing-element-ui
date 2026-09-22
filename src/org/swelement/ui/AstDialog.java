@@ -159,10 +159,10 @@ public class AstDialog {
             assertCardContrast();
         }
 
-        /** 自检辅助：断言当前主题下标题/正文文字与卡片底（fillBlank token）对比度达标。 */
+        /** 自检辅助：断言当前主题下标题/正文文字与卡片底（overlaySurface token）对比度达标。 */
         void assertCardContrast() {
-            assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstDialog title on card bg");
-            assertContrast(theme().getTextRegular(), theme().getFillBlank(), "AstDialog body on card bg");
+            assertContrast(theme().getTextPrimary(), theme().getOverlaySurface(), "AstDialog title on card bg");
+            assertContrast(theme().getTextRegular(), theme().getOverlaySurface(), "AstDialog body on card bg");
         }
 
         /**
@@ -219,13 +219,14 @@ public class AstDialog {
                 @Override protected void paintComponent(Graphics g) {
                     Graphics2D g2 = createGraphics(g);
                     // Paint the 48px top section of the card background (rounded corners handled by outer card)
-                    // 卡片底走主题 token：light 下 fillBlank=白色（逐像素不变），dark 下为深色
-                    g2.setColor(theme().getFillBlank());
+                    // 卡片底走 overlaySurface token：light 下=白色（与浅色 fillBlank 等值，逐像素不变），
+                    // dark 下 0x262727 提亮一级（与窗口底分层）
+                    g2.setColor(theme().getOverlaySurface());
                     g2.fillRect(0, 0, getWidth(), getHeight());
                     g2.setColor(theme().getBorderBase());
                     g2.drawLine(0, getHeight()-1, getWidth(), getHeight()-1);
                     g2.setColor(theme().getTextPrimary());
-                    assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstDialog title");
+                    assertContrast(theme().getTextPrimary(), theme().getOverlaySurface(), "AstDialog title");
                     g2.setFont(theme().getFontLarge().deriveFont(Font.BOLD));
                     FontMetrics fm = g2.getFontMetrics();
                     int baseY = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
@@ -322,12 +323,13 @@ public class AstDialog {
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
             int a = 255; // 整卡透明度由 paint() 的 AlphaComposite 统一控制，避免页头/按钮最后消失
-            // 卡片底走主题 token：light 下 fillBlank=白色（逐像素不变），dark 下为深色
-            Color fillBlank = theme().getFillBlank();
-            Color cardBg = new Color(fillBlank.getRed(), fillBlank.getGreen(), fillBlank.getBlue(), a);
+            // 卡片底走 overlaySurface token：light 下=白色（与浅色 fillBlank 等值，逐像素不变），
+            // dark 下 0x262727 提亮一级（与窗口底分层）
+            Color overlaySurface = theme().getOverlaySurface();
+            Color cardBg = new Color(overlaySurface.getRed(), overlaySurface.getGreen(), overlaySurface.getBlue(), a);
             Color borderBase = theme().getBorderBase();
             Color borderC = new Color(borderBase.getRed(), borderBase.getGreen(), borderBase.getBlue(), a);
-            assertContrast(theme().getTextRegular(), fillBlank, "AstDialog body on card bg");
+            assertContrast(theme().getTextRegular(), overlaySurface, "AstDialog body on card bg");
             int r = theme().getRadiusBase() * 2;
             RoundRectangle2D rect = new RoundRectangle2D.Float(0.5f, 0.5f, getWidth()-1.5f, getHeight()-1.5f, r, r);
             g2.setColor(cardBg);
@@ -499,8 +501,9 @@ public class AstDialog {
         if (err[0] != null) throw new RuntimeException(err[0]);
 
         // ---- dark 分支（回归：卡片底/标题/正文曾硬编码白色，深色主题下白字白底不可见）----
-        // 修复后卡片底 = theme().getFillBlank()（dark 下为深色）、文字 = textPrimary/Regular：
-        // 断言当前主题 token 对比度达标，并离屏绘制采样卡片中心像素 == fillBlank。
+        // 修复后卡片底 = theme().getOverlaySurface()（dark 下 0x262727 提亮一级，与窗口底分层）、
+        // 文字 = textPrimary/Regular：断言当前主题 token 对比度达标，
+        // 并离屏绘制采样卡片中心像素 == overlaySurface。
         final String savedDarkTheme = ThemeManager.getCurrent().getName();
         final Throwable[] derr = {null};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
@@ -511,20 +514,20 @@ public class AstDialog {
                 JComponent dcard = AstDialog.makeCard("深色标题", "确定", "取消", dbody, null, null);
                 ((DialogCardPanel) dcard).setCardAlpha(1f);
                 dcard.setSize(dcard.getPreferredSize());
-                // 对比度断言（dark：文字 token 对 fillBlank 卡片底）
+                // 对比度断言（dark：文字 token 对 overlaySurface 卡片底）
                 ((DialogCardPanel) dcard).assertCardContrast();
-                // 离屏绘制（同时触发 paint 路径内的 assertContrast）并采样：卡片中心应为深色 fillBlank
+                // 离屏绘制（同时触发 paint 路径内的 assertContrast）并采样：卡片中心应为 overlaySurface
                 java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
                         dcard.getWidth(), dcard.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
                 Graphics2D gg = img.createGraphics();
                 try { dcard.paint(gg); } finally { gg.dispose(); }
-                Color fb = ThemeManager.getCurrent().getFillBlank();
+                Color fb = ThemeManager.getCurrent().getOverlaySurface();
                 int px = img.getRGB(dcard.getWidth() / 2, dcard.getHeight() / 2);
                 int dSample = Math.abs(((px >> 16) & 0xFF) - fb.getRed())
                         + Math.abs(((px >> 8) & 0xFF) - fb.getGreen())
                         + Math.abs((px & 0xFF) - fb.getBlue());
                 assert ((px >>> 24) & 0xFF) > 200 : "dark card bg painted, alpha=" + ((px >>> 24) & 0xFF);
-                assert dSample <= 6 : "dark card bg should equal fillBlank, px=" + px + " fillBlank=" + fb.getRGB();
+                assert dSample <= 6 : "dark card bg should equal overlaySurface, px=" + px + " overlaySurface=" + fb.getRGB();
             } catch (Throwable t) { derr[0] = t; }
         }}); } catch (Throwable t) { derr[0] = t; }
         // finally 恢复原主题（无论成败）
