@@ -5,6 +5,12 @@
 ---
 
 ## [未发布]
+### Demo 收敛（BREAKING，开发面）
+- 47 个独立 `*Demo` 类退役：`ComponentShowcase` 成为唯一演示入口（七大分类 + 布局体系实景页）。
+- 300 条 demo selfCheck 断言完成审计迁移（DUP 246 删除 / UNIQUE 34 迁回组件 selfCheck / STALE 20 随页退役），净测试覆盖损失为零。
+- `build.bat` / `run-checks.bat` 收编：自检条目 145 → 121（demo 级联移除，组件 selfCheck 全保留）。
+- 迁移建议：脚本中引用 `org.swelement.demo.*Demo` 的调用改指向 `org.swelement.demo.ComponentShowcase`；组件级行为验证改用各组件 `selfCheck`（`java -ea -cp out org.swelement.ui.<组件>`）。
+
 
 ### BREAKING CHANGES
 

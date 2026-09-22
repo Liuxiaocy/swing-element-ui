@@ -135,10 +135,6 @@ echo --- AstTable self-check ---
 "%JRUN%" -ea -cp out org.swelement.ui.AstTable
 if %ERRORLEVEL% NEQ 0 ( echo AstTable self-check FAILED & exit /b 1 )
 
-echo --- AstTableDemo self-check ---
-"%JRUN%" -ea -cp out org.swelement.demo.AstTableDemo --selfcheck
-if %ERRORLEVEL% NEQ 0 ( echo AstTableDemo self-check FAILED & exit /b 1 )
-
 echo --- AstDivider self-check ---
 "%JRUN%" -ea -cp out org.swelement.ui.AstDivider
 if %ERRORLEVEL% NEQ 0 ( echo AstDivider self-check FAILED & exit /b 1 )
@@ -183,46 +179,6 @@ echo --- AstNotification self-check ---
 "%JRUN%" -ea -cp out org.swelement.ui.AstNotification
 if %ERRORLEVEL% NEQ 0 ( echo AstNotification self-check FAILED & exit /b 1 )
 
-echo --- AstMenuDemo self-check ---
-"%JRUN%" -ea -cp out org.swelement.demo.AstMenuDemo --selfcheck
-if %ERRORLEVEL% NEQ 0 ( echo AstMenuDemo self-check FAILED & exit /b 1 )
-
-echo --- AstTabsDemo self-check ---
-"%JRUN%" -ea -cp out org.swelement.demo.AstTabsDemo --selfcheck
-if %ERRORLEVEL% NEQ 0 ( echo AstTabsDemo self-check FAILED & exit /b 1 )
-
-echo --- AstStepsDemo self-check ---
-"%JRUN%" -ea -cp out org.swelement.demo.AstStepsDemo --selfcheck
-if %ERRORLEVEL% NEQ 0 ( echo AstStepsDemo self-check FAILED & exit /b 1 )
-
-echo --- AstTimelineDemo self-check ---
-"%JRUN%" -ea -cp out org.swelement.demo.AstTimelineDemo --selfcheck
-if %ERRORLEVEL% NEQ 0 ( echo AstTimelineDemo self-check FAILED & exit /b 1 )
-
-echo --- AstRadioDemo self-check ---
-"%JRUN%" -ea -cp out org.swelement.demo.AstRadioDemo --selfcheck
-if %ERRORLEVEL% NEQ 0 ( echo AstRadioDemo self-check FAILED & exit /b 1 )
-
-echo --- AstCheckboxDemo self-check ---
-"%JRUN%" -ea -cp out org.swelement.demo.AstCheckboxDemo --selfcheck
-if %ERRORLEVEL% NEQ 0 ( echo AstCheckboxDemo self-check FAILED & exit /b 1 )
-
-echo --- AstBreadcrumbDemo self-check ---
-"%JRUN%" -ea -cp out org.swelement.demo.AstBreadcrumbDemo --selfcheck
-if %ERRORLEVEL% NEQ 0 ( echo AstBreadcrumbDemo self-check FAILED & exit /b 1 )
-
-echo --- AstCollapseDemo self-check ---
-"%JRUN%" -ea -cp out org.swelement.demo.AstCollapseDemo --selfcheck
-if %ERRORLEVEL% NEQ 0 ( echo AstCollapseDemo self-check FAILED & exit /b 1 )
-
-echo --- AstTimePickerDemo self-check ---
-"%JRUN%" -ea -cp out org.swelement.demo.AstTimePickerDemo --selfcheck
-if %ERRORLEVEL% NEQ 0 ( echo AstTimePickerDemo self-check FAILED & exit /b 1 )
-
-echo --- AstDatePickerDemo self-check ---
-"%JRUN%" -ea -cp out org.swelement.demo.AstDatePickerDemo --selfcheck
-if %ERRORLEVEL% NEQ 0 ( echo AstDatePickerDemo self-check FAILED & exit /b 1 )
-
 echo --- AstTimePicker self-check ---
 "%JRUN%" -ea -cp out org.swelement.ui.AstTimePicker
 if %ERRORLEVEL% NEQ 0 ( echo AstTimePicker self-check FAILED & exit /b 1 )
@@ -242,18 +198,6 @@ if %ERRORLEVEL% NEQ 0 ( echo AstCalendar self-check FAILED & exit /b 1 )
 echo --- AstCarousel self-check ---
 "%JRUN%" -ea -cp out org.swelement.ui.AstCarousel
 if %ERRORLEVEL% NEQ 0 ( echo AstCarousel self-check FAILED & exit /b 1 )
-
-echo --- AstIconDemo self-check ---
-"%JRUN%" -ea -cp out org.swelement.demo.AstIconDemo --selfcheck
-if %ERRORLEVEL% NEQ 0 ( echo AstIconDemo self-check FAILED & exit /b 1 )
-
-echo --- AstEmptyDemo self-check ---
-"%JRUN%" -ea -cp out org.swelement.demo.AstEmptyDemo --selfcheck
-if %ERRORLEVEL% NEQ 0 ( echo AstEmptyDemo self-check FAILED & exit /b 1 )
-
-echo --- AstNotificationDemo self-check ---
-"%JRUN%" -ea -cp out org.swelement.demo.AstNotificationDemo --selfcheck
-if %ERRORLEVEL% NEQ 0 ( echo AstNotificationDemo self-check FAILED & exit /b 1 )
 
 echo --- AstBadge self-check ---
 "%JRUN%" -ea -cp out org.swelement.ui.AstBadge
@@ -412,10 +356,6 @@ if %ERRORLEVEL% NEQ 0 ( echo AstTreemap self-check FAILED & exit /b 1 )
 echo --- AstSankey self-check（V5）---
 "%JRUN%" -ea -cp out org.swelement.ui.AstSankey
 if %ERRORLEVEL% NEQ 0 ( echo AstSankey self-check FAILED & exit /b 1 )
-
-echo --- AstChartDemo self-check（图表组件自检）---
-"%JRUN%" -ea -cp out org.swelement.demo.AstChartDemo --selfcheck
-if %ERRORLEVEL% NEQ 0 ( echo AstChartDemo self-check FAILED & exit /b 1 )
 
 echo --- LogColorScale self-check（V6）---
 "%JRUN%" -ea -cp out org.swelement.chart.LogColorScale

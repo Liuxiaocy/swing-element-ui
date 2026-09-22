@@ -143,7 +143,7 @@ public class Demo {
 
 ```bash
 # 编译后运行
-java -cp out org.swelement.demo.FrameworkDemo
+java -cp out org.swelement.demo.ComponentShowcase
 ```
 
 ## 常用概念速查表

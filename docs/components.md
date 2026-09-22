@@ -19,7 +19,7 @@
 
 **技术栈：** Java 8+ / Swing / FlatLaf（可选）
 
-**入口类：** `org.swelement.demo.AstThemeDemo`（`src/org/swelement/demo/AstThemeDemo.java`）
+**入口类：** `org.swelement.demo.ComponentShowcase`（`src/org/swelement/demo/AstThemeDemo.java`）
 
 ---
 
@@ -94,7 +94,7 @@ swing-element-ui/
 │       │   ├── AstColorFactory.java      # 颜色工厂
 │       │   └── ...                       # 更多组件
 │       └── demo/
-│           └── AstThemeDemo.java         # 演示入口
+│           └── ComponentShowcase.java    # 演示唯一入口（demo 收敛后）
 ├── docs/
 │   └── component-design-guidelines.md    # 组件设计规范
 └── lib/
@@ -1340,14 +1340,14 @@ javac -d out -cp "lib/flatlaf-3.6.jar" $(find src -name "*.java")
 ### 8.2 运行演示
 
 ```bash
-java -cp "out:lib/flatlaf-3.6.jar" org.swelement.demo.AstThemeDemo
+java -cp "out:lib/flatlaf-3.6.jar" org.swelement.demo.ComponentShowcase
 ```
 
 ### 8.3 运行自检
 
 ```bash
 # 启用 assert 运行自检（所有组件的 selfCheck() 会验证对比度、尺寸、功能）
-java -ea -cp "out:lib/flatlaf-3.6.jar" org.swelement.demo.AstThemeDemo
+java -ea -cp "out:lib/flatlaf-3.6.jar" org.swelement.demo.ComponentShowcase
 ```
 
 ---

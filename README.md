@@ -19,43 +19,11 @@ Element UI 风格的 Java Swing 组件库（JDK 8，零依赖）。
 ## 运行 Demo
 
 ```
-java -cp out org.swelement.demo.ButtonDemo
-java -cp out org.swelement.demo.InputDemo
-java -cp out org.swelement.demo.CheckboxDemo
-java -cp out org.swelement.demo.RadioDemo
-java -cp out org.swelement.demo.SwitchDemo
-java -cp out org.swelement.demo.SliderDemo
-java -cp out org.swelement.demo.SelectDemo
-java -cp out org.swelement.demo.TabsDemo
-java -cp out org.swelement.demo.AstTabsDemo
-java -cp out org.swelement.demo.AstStepsDemo
-java -cp out org.swelement.demo.AstTimelineDemo
-java -cp out org.swelement.demo.AstRadioDemo
-java -cp out org.swelement.demo.AstCheckboxDemo
-java -cp out org.swelement.demo.AstBreadcrumbDemo
-java -cp out org.swelement.demo.AstCollapseDemo
-java -cp out org.swelement.demo.AstTimePickerDemo
-java -cp out org.swelement.demo.AstDatePickerDemo
-java -cp out org.swelement.demo.PaginationDemo
-java -cp out org.swelement.demo.AstMenuDemo
-java -cp out org.swelement.demo.TagDemo
-java -cp out org.swelement.demo.ProgressDemo
-java -cp out org.swelement.demo.BadgeDemo
-java -cp out org.swelement.demo.AlertDemo
-java -cp out org.swelement.demo.AstEmptyDemo
-java -cp out org.swelement.demo.AstNotificationDemo
-java -cp out org.swelement.demo.AstAvatarDemo
-java -cp out org.swelement.demo.AstCardDemo
-java -cp out org.swelement.demo.AstContainerDemo
-java -cp out org.swelement.demo.AstFormDemo
-java -cp out org.swelement.demo.AstIconDemo
-java -cp out org.swelement.demo.AstLoadingDemo
-java -cp out org.swelement.demo.AstPopupDemo
-java -cp out org.swelement.demo.AstTableDemo
-java -cp out org.swelement.demo.AstAdvancedDemo
-java -cp out org.swelement.demo.AstChartDemo
-java -cp out org.swelement.demo.FrameworkDemo
+java -cp out org.swelement.demo.ComponentShowcase
 ```
+
+全部 55 个组件的演示收敛于 ComponentShowcase 单一入口（七大分类 + 布局体系实景页）；
+历史 47 个独立 *Demo 类已于 demo 收敛批次退役，组件自检回归各自 selfCheck。
 
 ## 核心自检
 
