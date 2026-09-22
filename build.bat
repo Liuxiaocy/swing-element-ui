@@ -374,3 +374,7 @@ echo --- Docs consistency (snippets / links / commands) ---
 if %ERRORLEVEL% NEQ 0 ( echo DocSnippetCheck compile FAILED & exit /b 1 )
 "%JRUN%" -cp out DocSnippetCheck .
 if %ERRORLEVEL% NEQ 0 ( echo Docs consistency FAILED & exit /b 1 )
+
+echo --- Sample code signature check ---
+"%JRUN%" -cp out org.swelement.demo.SampleCodeCheck
+if %ERRORLEVEL% NEQ 0 ( echo SampleCodeCheck FAILED & exit /b 1 )

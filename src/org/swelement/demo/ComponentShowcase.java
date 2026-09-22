@@ -101,7 +101,8 @@ import java.util.function.Supplier;
  * </ul>
  *
  * <p>注册表驱动：{@link #REGISTRY} 为 {@code LinkedHashMap<分类, List<Entry>>}，
- * {@link Entry} = {英文类名（导航键）, 中文显示名, 关键词, Supplier&lt;JComponent&gt; 示例工厂}。
+ * {@link Entry} = {英文类名（导航键）, 中文显示名, 关键词, Supplier&lt;JComponent&gt; 示例工厂
+ * [, String codeSample 示例代码片段（试点组件）]}。
  * 菜单/概览网格/详情页标题显示中文组件名（按钮、输入框、级联选择器……）。
  * 覆盖 ui 包全部 55 个公开组件（AstTableColumn / AstTableModel 等模型支撑类
  * 通过 AstTable 示例真实实例化，不单列 Entry），每个组件至少一条 Entry 且
@@ -117,7 +118,8 @@ import java.util.function.Supplier;
  *       断言注册表条目数 ≥ {@link #MIN_REGISTRY}(45) 且 ≥ 覆盖清单
  *       {@link #EXPECTED_COMPONENTS} 的每一项、每条工厂无异常实例化并离屏绘制、
  *       菜单过滤行数、双主题 setCurrent 往返不抛异常、
- *       {@link ShowcaseSections} 三工厂基本断言（尺寸档位/明暗快照/交互区），打印 OK 后退出</li>
+ *       {@link ShowcaseSections} 三工厂基本断言（尺寸档位/明暗快照/交互区）、
+ *       试点组件 codeSample 配齐与示例代码查看器构建，打印 OK 后退出</li>
  * </ul>
  *
  * 自检：{@code java -ea -cp out org.swelement.demo.ComponentShowcase --selfcheck}
@@ -159,7 +161,7 @@ public class ComponentShowcase {
     //   AstTable 真实实例化（包私有 AstTableCore / AstTableBridgeModel 同随）；
     // - FormValueProvider / FormInvalidMarker：接口，非组件。
 
-    /** 示例条目：组件类名 + 中文显示名 + 搜索关键词 + 示例面板工厂。 */
+    /** 示例条目：组件类名 + 中文显示名 + 搜索关键词 + 示例面板工厂（+ 可选示例代码片段）。 */
     static final class Entry {
         /** 组件类名（导航键，必须唯一）。 */
         final String name;
@@ -169,12 +171,23 @@ public class ComponentShowcase {
         final String keywords;
         /** 示例面板工厂：真实实例化该组件并排布核心状态。 */
         final Supplier<JComponent> factory;
+        /**
+         * 示例代码片段（demo 收敛 T3）：8-20 行与页面内容一致的真实 API 用法，
+         * 「示例代码」按钮弹出查看。null = 非试点组件暂不配；
+         * {@link SampleCodeCheck} 挂 build 校验其类型/方法签名不漂移。
+         */
+        final String codeSample;
 
         Entry(String name, String displayName, String keywords, Supplier<JComponent> factory) {
+            this(name, displayName, keywords, factory, null);
+        }
+
+        Entry(String name, String displayName, String keywords, Supplier<JComponent> factory, String codeSample) {
             this.name = name;
             this.displayName = displayName;
             this.keywords = keywords;
             this.factory = factory;
+            this.codeSample = codeSample;
         }
     }
 
@@ -206,7 +219,13 @@ public class ComponentShowcase {
 
     /** 注册一条 Entry（name = 类名导航键；displayName = 菜单/概览显示的中文名）。 */
     private static void reg(String category, String name, String displayName, String keywords, Supplier<JComponent> factory) {
-        cat(category).add(new Entry(name, displayName, keywords, factory));
+        reg(category, name, displayName, keywords, factory, null);
+    }
+
+    /** 注册一条带示例代码片段的 Entry（试点组件，T3）。 */
+    private static void reg(String category, String name, String displayName, String keywords,
+                            Supplier<JComponent> factory, String codeSample) {
+        cat(category).add(new Entry(name, displayName, keywords, factory, codeSample));
         ENTRY_CATEGORY.put(name, category);
     }
 
@@ -244,11 +263,95 @@ public class ComponentShowcase {
         buildRegistry();
     }
 
+    /** 展示矩阵试点组件（demo 收敛 T2/T3）：尺寸档位/主题对照分区 + codeSample 覆盖清单。 */
+    static final String[] PILOT_COMPONENTS = {
+            "AstButton", "AstInput", "AstSelect", "AstDatePicker",
+            "AstDialog", "AstTable", "AstPagination", "AstForm",
+    };
+
+    // ==================== 示例代码片段（T3，与页面内容一致；SampleCodeCheck 校验签名不漂移） ====================
+
+    private static final String CODE_SAMPLE_BUTTON =
+            "AstButton ok = new AstButton(\"确定\", AstButton.PRIMARY, false);\n" +
+            "AstButton plain = new AstButton(\"朴素\", AstButton.PRIMARY, true);   // plain 朴素\n" +
+            "AstButton text = new AstButton(\"文本按钮\");\n" +
+            "text.setTextStyle(true);                 // 文本按钮（无边框）\n" +
+            "ok.setSize(SizeTier.LARGE);              // 档位 LARGE/DEFAULT/SMALL（高 40/32/28）\n" +
+            "ok.setRound(true);                       // 圆角\n" +
+            "ok.setLoading(true);                     // 加载中\n" +
+            "text.setEnabled(false);                  // 禁用\n" +
+            "text.addActionListener(new java.awt.event.ActionListener() {\n" +
+            "    public void actionPerformed(java.awt.event.ActionEvent e) { /* 点击回调 */ }\n" +
+            "});";
+
+    private static final String CODE_SAMPLE_INPUT =
+            "AstInput input = new AstInput(\"请输入内容\");              // 占位提示\n" +
+            "AstInput pwd = new AstInput(\"请输入密码\", AstInput.PASSWORD);\n" +
+            "input.setColumns(16);                    // 建议列宽\n" +
+            "input.setPrefixIcon(AstIcon.SEARCH);     // 前缀图标\n" +
+            "input.setSize(SizeTier.SMALL);           // 档位 LARGE/DEFAULT/SMALL\n" +
+            "pwd.setEnabled(false);                   // 禁用\n" +
+            "String v = input.getText();              // 取值";
+
+    private static final String CODE_SAMPLE_SELECT =
+            "AstSelect single = new AstSelect(new String[]{\"北京\", \"上海\", \"广州\", \"深圳\"});\n" +
+            "single.setSelectedValue(\"上海\");         // 按值选中\n" +
+            "AstSelect multi = new AstSelect(true, true);   // 多选 + 可过滤\n" +
+            "multi.addOption(new AstSelect.Option(\"Java\", \"java\"));\n" +
+            "multi.addOption(new AstSelect.Option(\"Groovy\", \"groovy\", null, true));  // 第 4 参 = 禁用项\n" +
+            "single.setSize(SizeTier.DEFAULT);\n" +
+            "Object v = single.getSelectedValue();    // 读取选中值";
+
+    private static final String CODE_SAMPLE_DATE_PICKER =
+            "AstDatePicker dp = new AstDatePicker();          // 默认今天\n" +
+            "dp.setSize(SizeTier.SMALL);              // 档位 LARGE/DEFAULT/SMALL\n" +
+            "AstDatePicker withValue = new AstDatePicker(LocalDate.now().plusDays(7)); // sample: skip（LocalDate 非组件 API）\n" +
+            "dp.setEnabled(false);                    // 禁用\n" +
+            "dp.setDateRange(LocalDate.now(), LocalDate.now().plusDays(30)); // sample: skip（同上）\n" +
+            "dp.setDateChangeListener(new java.util.function.Consumer<LocalDate>() {\n" +
+            "    public void accept(LocalDate d) { /* 选中日期回调 */ }\n" +
+            "});";
+
+    private static final String CODE_SAMPLE_DIALOG =
+            "// owner: 宿主 Window（如 JFrame）；body 可为任意 JComponent\n" +
+            "AstDialog.show(owner, \"自定义对话框\", new AstTextArea(\"备注内容…\", 3, 22),\n" +
+            "        new AstDialog.ResultCallback() {\n" +
+            "            public void onResult(int resultCode) {\n" +
+            "                boolean ok = resultCode == AstDialog.RESULT_OK;   // 1=OK 2=CANCEL\n" +
+            "            }\n" +
+            "});";
+
+    private static final String CODE_SAMPLE_TABLE =
+            "AstTable table = new AstTable(new AstTableColumn[]{\n" +
+            "        new AstTableColumn(\"姓名\", 110),\n" +
+            "        new AstTableColumn(\"工号\", 90, AstTable.Align.CENTER),\n" +
+            "        new AstTableColumn(\"部门\", 150),\n" +
+            "});\n" +
+            "table.addRow(\"员工一\", 1001, \"平台研发\", \"2023-01-15\");   // 逐行追加\n" +
+            "table.setSize(SizeTier.DEFAULT);         // 档位 LARGE/DEFAULT/SMALL";
+
+    private static final String CODE_SAMPLE_PAGINATION =
+            "AstPagination pg = new AstPagination(200, 10, 3);   // 总条数 / 每页条数 / 当前页\n" +
+            "pg.setSize(SizeTier.SMALL);              // 档位 LARGE/DEFAULT/SMALL\n" +
+            "pg.addPageChangeListener(new java.util.function.IntConsumer() {\n" +
+            "    public void accept(int page) { /* 翻页回调 */ }\n" +
+            "});";
+
+    private static final String CODE_SAMPLE_FORM =
+            "AstForm form = new AstForm();\n" +
+            "AstInput user = new AstInput(\"请输入用户名\");\n" +
+            "AstInput mail = new AstInput(\"请输入邮箱\");\n" +
+            "form.addField(\"用户名\", user, new AstForm.RequiredRule(), new AstForm.MinLengthRule(3));\n" +
+            "form.addField(\"邮箱\", mail, new AstForm.RequiredRule(), new AstForm.EmailRule());\n" +
+            "boolean pass = form.validateForm();      // 整体校验\n" +
+            "java.util.Map<String, String> errs = form.getErrors();   // 失败明细\n" +
+            "form.setSize(SizeTier.DEFAULT);";
+
     /** 构建全量注册表（56 条 = ui 包 55 个公开组件 Entry + 1 页「布局体系」实景；displayName = 菜单/概览显示中文名）。 */
     private static void buildRegistry() {
         // ---------- 基础组件 ----------
         reg(CAT_BASIC, "AstButton", "按钮", "button 按钮 click primary success warning danger plain round circle loading",
-                new Supplier<JComponent>() { public JComponent get() { return demoButton(); } });
+                new Supplier<JComponent>() { public JComponent get() { return demoButton(); } }, CODE_SAMPLE_BUTTON);
         reg(CAT_BASIC, "AstIcon", "图标", "icon 图标 vector check search setting",
                 new Supplier<JComponent>() { public JComponent get() { return demoIcon(); } });
         reg(CAT_BASIC, "AstStyledLabel", "富文本标签", "styled label 富文本 标签 文字",
@@ -268,7 +371,7 @@ public class ComponentShowcase {
 
         // ---------- 输入组件 ----------
         reg(CAT_INPUT, "AstInput", "输入框", "input 输入框 text password search 搜索",
-                new Supplier<JComponent>() { public JComponent get() { return demoInput(); } });
+                new Supplier<JComponent>() { public JComponent get() { return demoInput(); } }, CODE_SAMPLE_INPUT);
         reg(CAT_INPUT, "AstTextArea", "多行输入框", "textarea 多行输入 文本域",
                 new Supplier<JComponent>() { public JComponent get() { return demoTextArea(); } });
         reg(CAT_INPUT, "AstFloatField", "浮动标签输入框", "float field 浮动标签输入",
@@ -276,7 +379,7 @@ public class ComponentShowcase {
         reg(CAT_INPUT, "AstInputNumber", "数字输入框", "input number 数字输入 计数器 step",
                 new Supplier<JComponent>() { public JComponent get() { return demoInputNumber(); } });
         reg(CAT_INPUT, "AstSelect", "选择器", "select 选择器 下拉 multiple filterable",
-                new Supplier<JComponent>() { public JComponent get() { return demoSelect(); } });
+                new Supplier<JComponent>() { public JComponent get() { return demoSelect(); } }, CODE_SAMPLE_SELECT);
         reg(CAT_INPUT, "AstAutoComplete", "自动补全", "autocomplete 自动补全 候选",
                 new Supplier<JComponent>() { public JComponent get() { return demoAutoComplete(); } });
         reg(CAT_INPUT, "AstCheckbox", "多选框", "checkbox 多选 复选框 button",
@@ -292,7 +395,7 @@ public class ComponentShowcase {
         reg(CAT_INPUT, "AstRate", "评分", "rate 评分 star 星级 half",
                 new Supplier<JComponent>() { public JComponent get() { return demoRate(); } });
         reg(CAT_INPUT, "AstDatePicker", "日期选择器", "date picker 日期选择 calendar range",
-                new Supplier<JComponent>() { public JComponent get() { return demoDatePicker(); } });
+                new Supplier<JComponent>() { public JComponent get() { return demoDatePicker(); } }, CODE_SAMPLE_DATE_PICKER);
         reg(CAT_INPUT, "AstTimePicker", "时间选择器", "time picker 时间选择 seconds",
                 new Supplier<JComponent>() { public JComponent get() { return demoTimePicker(); } });
         reg(CAT_INPUT, "AstCalendar", "日历", "calendar 日历 面板 month",
@@ -302,11 +405,11 @@ public class ComponentShowcase {
         reg(CAT_INPUT, "AstTransfer", "穿梭框", "transfer 穿梭框 穿梭 双栏",
                 new Supplier<JComponent>() { public JComponent get() { return demoTransfer(); } });
         reg(CAT_INPUT, "AstForm", "表单", "form 表单 校验 validate rule",
-                new Supplier<JComponent>() { public JComponent get() { return demoForm(); } });
+                new Supplier<JComponent>() { public JComponent get() { return demoForm(); } }, CODE_SAMPLE_FORM);
 
         // ---------- 数据展示 ----------
         reg(CAT_DATA, "AstTable", "表格", "table 表格 data grid 列",
-                new Supplier<JComponent>() { public JComponent get() { return demoTable(); } });
+                new Supplier<JComponent>() { public JComponent get() { return demoTable(); } }, CODE_SAMPLE_TABLE);
         reg(CAT_DATA, "AstCollapse", "折叠面板", "collapse 折叠面板 accordion 手风琴",
                 new Supplier<JComponent>() { public JComponent get() { return demoCollapse(); } });
         reg(CAT_DATA, "AstCarousel", "走马灯", "carousel 走马灯 轮播 slide",
@@ -330,7 +433,7 @@ public class ComponentShowcase {
         reg(CAT_FEEDBACK, "AstMessageBox", "弹框", "message box 弹框 alert confirm",
                 new Supplier<JComponent>() { public JComponent get() { return demoMessageBox(); } });
         reg(CAT_FEEDBACK, "AstDialog", "对话框", "dialog 对话框 modal 模态",
-                new Supplier<JComponent>() { public JComponent get() { return demoDialog(); } });
+                new Supplier<JComponent>() { public JComponent get() { return demoDialog(); } }, CODE_SAMPLE_DIALOG);
         reg(CAT_FEEDBACK, "AstDrawer", "抽屉", "drawer 抽屉 滑出",
                 new Supplier<JComponent>() { public JComponent get() { return demoDrawer(); } });
         reg(CAT_FEEDBACK, "AstLoading", "加载中", "loading 加载 加载中 遮罩 spinner wrap",
@@ -352,7 +455,7 @@ public class ComponentShowcase {
         reg(CAT_NAV, "AstBreadcrumb", "面包屑", "breadcrumb 面包屑 路径",
                 new Supplier<JComponent>() { public JComponent get() { return demoBreadcrumb(); } });
         reg(CAT_NAV, "AstPagination", "分页", "pagination 分页 页码",
-                new Supplier<JComponent>() { public JComponent get() { return demoPagination(); } });
+                new Supplier<JComponent>() { public JComponent get() { return demoPagination(); } }, CODE_SAMPLE_PAGINATION);
         reg(CAT_NAV, "AstDropdown", "下拉菜单", "dropdown 下拉菜单",
                 new Supplier<JComponent>() { public JComponent get() { return demoDropdown(); } });
         reg(CAT_NAV, "AstSplitButton", "拆分按钮", "split button 拆分按钮",
@@ -666,7 +769,7 @@ public class ComponentShowcase {
         return p;
     }
 
-    /** 单组件示例页：中文大标题（含英文类名）+ 分类路径 + 工厂面板。 */
+    /** 单组件示例页：中文大标题（含英文类名）+ 分类路径 + 工厂面板（+ 试点组件「示例代码」入口）。 */
     private static JComponent buildSection(Entry e) {
         Theme t = ThemeManager.getCurrent();
         JPanel p = vstack();
@@ -682,7 +785,72 @@ public class ComponentShowcase {
         JComponent demo = e.factory.get();
         demo.setAlignmentX(Component.LEFT_ALIGNMENT);
         p.add(demo);
+        if (e.codeSample != null) {
+            AstButton codeBtn = new AstButton("示例代码");
+            codeBtn.setTextStyle(true);
+            codeBtn.addActionListener(new java.awt.event.ActionListener() {
+                public void actionPerformed(java.awt.event.ActionEvent ev) { showCodeSample(e); }
+            });
+            JPanel codeBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+            codeBar.setOpaque(false);
+            codeBar.setAlignmentX(Component.LEFT_ALIGNMENT);
+            codeBar.add(lbl("本页 API 用法片段（8 组件试点，防漂移经 SampleCodeCheck 校验）："));
+            codeBar.add(codeBtn);
+            p.add(codeBar);
+        }
         return p;
+    }
+
+    /** 弹出示例代码查看器：模态 AstDialog 包裹只读等宽文本区与「复制到剪贴板」按钮。 */
+    private static void showCodeSample(final Entry e) {
+        if (frame == null) return;
+        AstDialog.show(frame, "示例代码 · " + e.name, buildCodeViewerBody(e.codeSample),
+                new AstDialog.ResultCallback() {
+                    public void onResult(int resultCode) { /* 仅关闭 */ }
+                });
+    }
+
+    /**
+     * 示例代码查看器主体（demo 收敛 T3）：只读等宽 {@link JTextArea}（主题 token 配色）
+     * + 「复制到剪贴板」按钮（有选区时复制选区，回显提示）。
+     * 包私有可见：selfCheck 构建与离屏绘制复用。
+     */
+    static JComponent buildCodeViewerBody(String code) {
+        final JTextArea area = new JTextArea(code, 18, 62);
+        area.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
+        area.setEditable(false);
+        area.setLineWrap(true);
+        area.setWrapStyleWord(true);
+        Theme t = ThemeManager.getCurrent();
+        area.setForeground(t.getTextRegular());
+        area.setBackground(t.getFillLight());
+        area.setCaretColor(t.getTextRegular());
+        area.setBorder(new EmptyBorder(8, 8, 8, 8));
+        JScrollPane scroll = new JScrollPane(area);
+        final JLabel feedback = lbl(" ");
+        AstButton copyBtn = new AstButton("复制到剪贴板", AstButton.PRIMARY, false);
+        copyBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent ev) {
+                try {
+                    String text = area.getSelectedText() != null ? area.getSelectedText() : area.getText();
+                    java.awt.datatransfer.StringSelection sel =
+                            new java.awt.datatransfer.StringSelection(text);
+                    java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(sel, null);
+                    feedback.setText("已复制到剪贴板");
+                } catch (Exception ex) {
+                    feedback.setText("复制失败：" + ex.getMessage());
+                }
+            }
+        });
+        JPanel bar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        bar.setOpaque(false);
+        bar.add(feedback);
+        bar.add(copyBtn);
+        JPanel root = new JPanel(new BorderLayout(0, 8));
+        root.setOpaque(false);
+        root.add(scroll, BorderLayout.CENTER);
+        root.add(bar, BorderLayout.SOUTH);
+        return root;
     }
 
     // ==================== 通用小部件 ====================
@@ -2287,6 +2455,12 @@ public class ComponentShowcase {
                     for (String expect : EXPECTED_COMPONENTS) {
                         assert findEntry(expect) != null : "缺少组件 Entry: " + expect;
                     }
+                    // ---- T3：试点组件 codeSample 必须配齐（8 组件试点）----
+                    for (String pilot : PILOT_COMPONENTS) {
+                        Entry pe = findEntry(pilot);
+                        assert pe != null && pe.codeSample != null && !pe.codeSample.isEmpty()
+                                : "试点组件缺 codeSample: " + pilot;
+                    }
                     assert totalEntries() == total : "totalEntries 与遍历计数一致";
 
                     // ---- ①b 菜单中文化：displayName 全量合规 + 抽样 5 个中文名 + 中文/英文搜索命中 ----
@@ -2335,6 +2509,14 @@ public class ComponentShowcase {
 
                     // ---- ③b 展示矩阵分区（T2）：ShowcaseSections 三工厂基本断言 ----
                     ShowcaseSections.checkBasics();
+
+                    // ---- ③c 示例代码查看器（T3）：主体构建 + 离屏绘制 + 文字/底色对比度 + 详情页入口 ----
+                    JComponent viewer = buildCodeViewerBody(findEntry("AstButton").codeSample);
+                    paintOffscreen(viewer);
+                    ElementTheme.assertContrast(ThemeManager.getCurrent().getTextRegular(),
+                            ThemeManager.getCurrent().getFillLight(), "示例代码查看器 文字/底色");
+                    // 详情页含「示例代码」入口按钮（试点组件），构建 + 离屏绘制不抛异常
+                    paintOffscreen(buildSection(findEntry("AstButton")));
 
                     // ---- ④ 首页概览 ----
                     paintOffscreen(buildOverview());
