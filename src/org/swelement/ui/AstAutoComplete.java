@@ -74,7 +74,9 @@ public class AstAutoComplete extends AstAbstractComponent {
     private final List<String> filtered = new ArrayList<String>();
     /** 完成监听器。 */
     private final List<Consumer<String>> completionListeners = new ArrayList<Consumer<String>>();
-    /** 当前档位镜像（布局 T12：AstInput 无档位读口，本地镜像供 getSizeTier 读回）。 */
+    /** 当前档位镜像（布局 T12：AstInput 无档位读口，本地镜像供 getSizeTier 读回）。
+     *  仅经本组件 {@code setSize(int)} / {@code setSize(SizeTier)} 写入时准确——
+     *  直接调用内嵌 {@link AstInput#setSize(int)} 会绕过镜像产生漂移。 */
     private int size = SIZE_DEFAULT;
 
     /** 候选浮层。 */
@@ -189,8 +191,12 @@ public class AstAutoComplete extends AstAbstractComponent {
      * 本组件无自身档位状态（组合包装，高度随被包装输入框）。
      *
      * @param size 尺寸档位：{@link #SIZE_LARGE} / {@link #SIZE_DEFAULT} / {@link #SIZE_SMALL}
+     * @throws IllegalArgumentException 当 size 不在有效范围内时抛出
      */
     public void setSize(int size) {
+        // 评审整改：先守卫后写镜像/转发（对齐全库其余 21 个档位组件），
+        // 非法档不得在 AstInput 抛 IAE 前污染 getSizeTier() 查询态
+        if (size < SIZE_LARGE || size > SIZE_SMALL) throw new IllegalArgumentException("invalid size tier: " + size);
         this.size = size;
         input.setSize(size);
     }
@@ -466,6 +472,12 @@ public class AstAutoComplete extends AstAbstractComponent {
                 : "setSize(SizeTier) 应透传 SMALL（高 28）";
         tac.setSize(SizeTier.DEFAULT);
         assert tac.getPreferredSize().height == 32 : "回默认档高 32";
+        // 非法档：必抛 IAE 且镜像查询态不被污染（评审整改）
+        int tacBefore = tac.getSizeTier();
+        boolean tacThrew = false;
+        try { tac.setSize(9); } catch (IllegalArgumentException e) { tacThrew = true; }
+        assert tacThrew && tac.getSizeTier() == tacBefore
+                : "非法档必须抛 IAE 且 getSizeTier() 保持原档, got " + tac.getSizeTier();
 
         // ---- contains 匹配（评审批 D：startsWith → contains，与 AstInput 建议同语义）----
         AstAutoComplete ac = new AstAutoComplete(new AstInput("自动完成"));

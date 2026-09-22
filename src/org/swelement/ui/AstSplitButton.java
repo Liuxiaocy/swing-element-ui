@@ -54,7 +54,7 @@ public class AstSplitButton extends AstInteractiveComponent {
 
     /** 尺寸档位：大号。 */
     public static final int SIZE_LARGE = 0,
-        /** 尺寸档位：默认（mac 紧凑密度基准档，与旧版固定高一致）。 */ SIZE_DEFAULT = 1,
+        /** 尺寸档位：默认（高 32，布局 T11 离群修复后与 AstButton 对齐；原 mac 紧凑密度基准档 28 已归档）。 */ SIZE_DEFAULT = 1,
         /** 尺寸档位：小号。 */ SIZE_SMALL = 2;
 
     /** 各尺寸档位固定高度（布局 T11 离群修复：{36,28,24} → {40,32,28}，默认档 32 与 AstButton 对齐） */
