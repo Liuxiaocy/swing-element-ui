@@ -50,9 +50,13 @@ import java.util.function.IntConsumer;
  */
 public class AstPagination extends AstAbstractComponent {
     public static final int SIZE_LARGE = 0, SIZE_DEFAULT = 1, SIZE_SMALL = 2;
-    /** 按钮宽高 / 字号随档位。评审批 D：default 档 28→32（EP 32×32）；
-     *  布局 T11 离群修复：large 档 36→40，归档为 {40,32,28}（与输入家族同档等高）。 */
-    private static final int[] TIER_BTN_H = {40, 32, 28};
+    /**
+     * 页码按钮高度（布局 T11 数组源迁移，demo 收敛 T0）：高度唯一来源 =
+     * {@code theme().getControlHeight(SizeTier.of(t))}，本类不再私有维护 {40,32,28} 高度字面量。
+     * 评审批 D：default 档 28→32（EP 32×32）；布局 T11 离群修复：large 档 36→40（与输入家族同档等高）。
+     */
+    private int tierBtnH(int t) { return theme().getControlHeight(SizeTier.of(t)); }
+    /** 页码按钮方形宽（非控件档语义，36→40 已随 T11 裁定与控件高度同步；demo 收敛 T0 保留本地常量）。 */
     private static final int[] TIER_BTN_W = {40, 32, 28};
     private Font tierFont(int t) {
         return t == SIZE_LARGE ? theme().getFontBase() : theme().getFontSmall();
@@ -397,7 +401,7 @@ public class AstPagination extends AstAbstractComponent {
             this.text = text;
             this.icon = null;
             this.page = page;
-            setPreferredSize(new Dimension(page > 0 ? TIER_BTN_W[tier] : TIER_BTN_W[tier] - 4, TIER_BTN_H[tier]));
+            setPreferredSize(new Dimension(page > 0 ? TIER_BTN_W[tier] : TIER_BTN_W[tier] - 4, tierBtnH(tier)));
             setFont(tierFont(tier));
             if (page > 0) {
                 addMouseListener(new MouseAdapter() {
@@ -416,7 +420,7 @@ public class AstPagination extends AstAbstractComponent {
             this.text = null;
             this.icon = icon;
             this.page = page;
-            setPreferredSize(new Dimension(page > 0 ? TIER_BTN_W[tier] : TIER_BTN_W[tier] - 4, TIER_BTN_H[tier]));
+            setPreferredSize(new Dimension(page > 0 ? TIER_BTN_W[tier] : TIER_BTN_W[tier] - 4, tierBtnH(tier)));
             if (page > 0) {
                 addMouseListener(new MouseAdapter() {
                     public void mousePressed(MouseEvent e) { if (!isEnabled()) return; setCurrentPage(page); }

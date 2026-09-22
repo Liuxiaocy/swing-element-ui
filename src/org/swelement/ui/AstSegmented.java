@@ -57,8 +57,6 @@ public class AstSegmented extends AstInteractiveComponent {
         /** 尺寸档位：默认（高 32，布局 T11 档位化基准档，与输入家族对齐）。 */ SIZE_DEFAULT = 1,
         /** 尺寸档位：小号（高 28）。 */ SIZE_SMALL = 2;
 
-    /** 各尺寸档位固定高度（布局 T11 档位化：原固定 24 → {40,32,28}，默认档 32） */
-    private static final int[] TIER_HEIGHT = {40, 32, 28};
     /** 整体胶囊圆角半径：S-6 控件档收敛 6→4（与 AstButton 半径 4px 对齐；arc=直径语义绘制为 RADIUS*2） */
     static final int RADIUS = 4;
     /** 段内容左右内边距 */
@@ -244,8 +242,12 @@ public class AstSegmented extends AstInteractiveComponent {
      */
     public int getSizeTier() { return sizeTier; }
 
-    /** 当前档位高度（px）。包私有：自检共用。 */
-    int tierHeight() { return TIER_HEIGHT[sizeTier]; }
+    /**
+     * 当前档位高度（px）。布局 T11 数组源迁移（demo 收敛 T0）：高度唯一来源 =
+     * {@code theme().getControlHeight(SizeTier.of(t))}，本类不再私有维护 {40,32,28} 字面量。
+     * 包私有：自检共用。
+     */
+    int tierHeight() { return theme().getControlHeight(SizeTier.of(sizeTier)); }
 
     /**
      * 设置选中段下标。
