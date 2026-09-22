@@ -3,6 +3,7 @@ package org.swelement.ui;
 import org.swelement.core.ElementTheme;
 import org.swelement.core.theme.Theme;
 import org.swelement.core.theme.ThemeManager;
+import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstContainerComponent;
 import org.swelement.framework.AstDisplayComponent;
 
@@ -401,6 +402,17 @@ public class AstTable extends AstContainerComponent {
         core.setTier(tier);
         applyFooterTier();
         revalidate(); repaint();
+    }
+
+    /**
+     * 设置尺寸档位（推荐入口：类型安全的 {@link SizeTier} 枚举，布局 T11 统一入口）。
+     * <p>序数与旧 int 档位（SIZE_LARGE=0 / SIZE_DEFAULT=1 / SIZE_SMALL=2）一致，
+     * 内部转发 {@link #setSize(int)}；旧 int API 保留、不标弃用。
+     *
+     * @param tier 尺寸档位，不能为 null（null 抛 NullPointerException）
+     */
+    public void setSize(SizeTier tier) {
+        setSize(tier.ordinal());
     }
     /**
      * 按当前档位同步表尾字体/行高。

@@ -1,5 +1,6 @@
 package org.swelement.ui;
 
+import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstAbstractComponent;
 import org.swelement.framework.AstInteractiveComponent;
 import org.swelement.core.theme.Theme;
@@ -72,7 +73,11 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
     private static final int BTN_W = 32;
     /** 大号尺寸档位常量。 */
     public static final int SIZE_LARGE = 0, /** 默认尺寸档位常量。 */ SIZE_DEFAULT = 1, /** 小号尺寸档位常量。 */ SIZE_SMALL = 2;
-    private static final int[] TIER_HEIGHT = {40, 32, 28};
+    /** 三档控件高度（布局 T11 数组源迁移）：高度唯一来源 = theme().getControlHeight(SizeTier.of(t))，
+     *  与 AstInput/AstSelect 同档位等高，本类不再私有维护 {40,32,28} 字面量。 */
+    private int tierHeight(int t) {
+        return theme().getControlHeight(SizeTier.of(t));
+    }
     private Font tierFont(int t) {
         return t == SIZE_LARGE ? theme().getFontBase() : theme().getFontSmall();
     }
@@ -150,10 +155,21 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         repaint();
     }
 
+    /**
+     * 设置尺寸档位（推荐入口：类型安全的 {@link SizeTier} 枚举，布局 T11 统一入口）。
+     * <p>序数与旧 int 档位（SIZE_LARGE=0 / SIZE_DEFAULT=1 / SIZE_SMALL=2）一致，
+     * 内部转发 {@link #setSize(int)}；旧 int API 保留、不标弃用。
+     *
+     * @param tier 尺寸档位，不能为 null（null 抛 NullPointerException）
+     */
+    public void setSize(SizeTier tier) {
+        setSize(tier.ordinal());
+    }
+
     private void applyTier() {
         field.setFont(tierFont(tier));
-        minusBtn.setPreferredSize(new Dimension(BTN_W, TIER_HEIGHT[tier]));
-        plusBtn.setPreferredSize(new Dimension(BTN_W, TIER_HEIGHT[tier]));
+        minusBtn.setPreferredSize(new Dimension(BTN_W, tierHeight(tier)));
+        plusBtn.setPreferredSize(new Dimension(BTN_W, tierHeight(tier)));
     }
 
     /**
@@ -388,7 +404,7 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         return String.format("%." + precision + "f", v);
     }
 
-    @Override public Dimension getPreferredSize() { return new Dimension(140, TIER_HEIGHT[tier]); }
+    @Override public Dimension getPreferredSize() { return new Dimension(140, tierHeight(tier)); }
     @Override public Dimension getMinimumSize() { return getPreferredSize(); }
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
@@ -401,7 +417,7 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
 
         StepButton(boolean plus) {
             this.plus = plus;
-            setPreferredSize(new Dimension(BTN_W, TIER_HEIGHT[tier]));
+            setPreferredSize(new Dimension(BTN_W, tierHeight(tier)));
             addMouseListener(new MouseAdapter() {
                 @Override public void mousePressed(MouseEvent e) {
                     if (!isEnabled()) return;

@@ -32,6 +32,10 @@ public enum SizeTier {
         assert t.getControlHeight(LARGE) == 40 : "LARGE=40, got " + t.getControlHeight(LARGE);
         assert t.getControlHeight(DEFAULT) == 32 : "DEFAULT=32, got " + t.getControlHeight(DEFAULT);
         assert t.getControlHeight(SMALL) == 28 : "SMALL=28, got " + t.getControlHeight(SMALL);
+        // 终审 M-6：getControlHeight 入参防御 —— null 必须抛 NullPointerException
+        boolean npe = false;
+        try { t.getControlHeight(null); } catch (NullPointerException e) { npe = true; }
+        assert npe : "getControlHeight(null) 必须抛 NullPointerException";
         System.out.println("SizeTier self-check OK");
     }
 }

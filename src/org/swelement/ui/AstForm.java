@@ -2,6 +2,7 @@ package org.swelement.ui;
 
 import org.swelement.core.Easing;
 import org.swelement.core.theme.Space;
+import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstContainerComponent;
 import org.swelement.framework.AstInteractiveComponent;
 
@@ -61,8 +62,11 @@ public class AstForm extends AstContainerComponent {
     private int sizeTier = SIZE_DEFAULT;
     /** POS_LEFT 标签单元格高度随档位（评审中-6）：40/32/28，与字段控件档位同高——
      *  原固定 28 使标签在 large 档 40px 字段旁顶对齐基准不一致。
-     *  注：与 AstInput/AstSelect 的 TIER_HEIGHT 数值同源，轻微-14（ControlMetrics 收敛）落地后合并。 */
-    private static final int[] TIER_CELL_H = {40, 32, 28};
+     *  布局 T11 数组源迁移：高度唯一来源 = theme().getControlHeight(SizeTier.of(t))（原注：与
+     *  AstInput/AstSelect 的 TIER_HEIGHT 数值同源，轻微-14（ControlMetrics 收敛）落地后合并）。 */
+    private int tierCellH(int t) {
+        return theme().getControlHeight(SizeTier.of(t));
+    }
 
     // --- Validation rules ---
     /**
@@ -261,6 +265,17 @@ public class AstForm extends AstContainerComponent {
         }
         revalidate();
         repaint();
+    }
+
+    /**
+     * 设置尺寸档位（推荐入口：类型安全的 {@link SizeTier} 枚举，布局 T11 统一入口）。
+     * <p>序数与旧 int 档位（SIZE_LARGE=0 / SIZE_DEFAULT=1 / SIZE_SMALL=2）一致，
+     * 内部转发 {@link #setSize(int)}；旧 int API 保留、不标弃用。
+     *
+     * @param tier 尺寸档位，不能为 null（null 抛 NullPointerException）
+     */
+    public void setSize(SizeTier tier) {
+        setSize(tier.ordinal());
     }
 
     /**
@@ -480,7 +495,7 @@ public class AstForm extends AstContainerComponent {
         void updateLabelCellHeight() {
             if (AstForm.this.labelPosition == POS_LEFT) {
                 labelCell.setPreferredSize(new Dimension(
-                        AstForm.this.labelWidth, TIER_CELL_H[AstForm.this.sizeTier]));
+                        AstForm.this.labelWidth, tierCellH(AstForm.this.sizeTier)));
             }
         }
 

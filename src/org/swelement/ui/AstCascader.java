@@ -3,6 +3,7 @@ package org.swelement.ui;
 import org.swelement.core.AnimatedPopup;
 import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
+import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstContainerComponent;
 import org.swelement.framework.AstInteractiveComponent;
 
@@ -146,8 +147,12 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
 
     /** 当前尺寸档位 */
     private int tier = SIZE_DEFAULT;
-    /** 触发框三档高（40/32/28，与 AstSelect/AstInput 同档；评审中-9 自绘后不再借 AstButton 档位）。 */
-    private static final int[] TRIGGER_TIER_H = {40, 32, 28};
+    /** 触发框三档高（40/32/28，与 AstSelect/AstInput 同档；评审中-9 自绘后不再借 AstButton 档位）。
+     *  布局 T11 数组源迁移：高度唯一来源 = theme().getControlHeight(SizeTier.of(t))，
+     *  本类不再私有维护 {40,32,28} 字面量。 */
+    private int triggerTierH(int t) {
+        return theme().getControlHeight(SizeTier.of(t));
+    }
     /** 列宽度（160 像素） */
     private static final int COL_W = 160;
 
@@ -211,6 +216,17 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         applyTier();
         revalidate();
         repaint();
+    }
+
+    /**
+     * 设置尺寸档位（推荐入口：类型安全的 {@link SizeTier} 枚举，布局 T11 统一入口）。
+     * <p>序数与旧 int 档位（SIZE_LARGE=0 / SIZE_DEFAULT=1 / SIZE_SMALL=2）一致，
+     * 内部转发 {@link #setSize(int)}；旧 int API 保留、不标弃用。
+     *
+     * @param tier 尺寸档位，不能为 null（null 抛 NullPointerException）
+     */
+    public void setSize(SizeTier tier) {
+        setSize(tier.ordinal());
     }
 
     /**
@@ -356,8 +372,8 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             });
         }
 
-        @Override public Dimension getPreferredSize() { return new Dimension(200, TRIGGER_TIER_H[tier]); }
-        @Override public Dimension getMinimumSize() { return new Dimension(140, TRIGGER_TIER_H[tier]); }
+        @Override public Dimension getPreferredSize() { return new Dimension(200, triggerTierH(tier)); }
+        @Override public Dimension getMinimumSize() { return new Dimension(140, triggerTierH(tier)); }
         @Override protected boolean isToggleMode() { return false; }
         @Override protected void selfCheck() { /* 内部类：由 AstCascader 自检覆盖 */ }
 

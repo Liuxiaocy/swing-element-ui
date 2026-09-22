@@ -3,6 +3,7 @@ package org.swelement.ui;
 import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
 import org.swelement.core.theme.Theme;
+import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstInteractiveComponent;
 
 import javax.swing.*;
@@ -80,13 +81,23 @@ public class AstButton extends AstInteractiveComponent {
         return theme().getFontSmall();
     }
 
-    /** 各尺寸对应的固定高度（S-5 档位统一，像素）：40/32/28，与 AstInput/AstSelect/AstInputNumber 同档位等高。
-     *  <p>内容仍按实际高度垂直居中绘制（文字基线 = (h−fm)/2 + ascent），水平内边距不受影响。</p> */
-    static final int[] SIZE_HEIGHT = {40, 32, 28};
     /** 各尺寸对应的水平内边距（像素）。 */
     private static final int[] SIZE_HPAD = {24, 20, 14};
     /** 各尺寸对应的图标与文字间距（像素）。 */
     private static final int[] SIZE_ICON_GAP = {10, 8, 6};
+
+    /**
+     * 各尺寸档位的固定高度（S-5 档位统一，像素）：40/32/28，与 AstInput/AstSelect/AstInputNumber
+     * 同档位等高。内容仍按实际高度垂直居中绘制（文字基线 = (h−fm)/2 + ascent），水平内边距不受影响。
+     * <p>布局 T11 数组源迁移：高度唯一来源 = {@code theme().getControlHeight(SizeTier.of(t))}，
+     * 本类不再私有维护 {40,32,28} 字面量。</p>
+     *
+     * @param t 尺寸档位（SIZE_LARGE / SIZE_DEFAULT / SIZE_SMALL）
+     * @return 档位对应高度（px）
+     */
+    private int tierHeight(int t) {
+        return theme().getControlHeight(SizeTier.of(t));
+    }
 
     /** 按钮文字。 */
     private String text;
@@ -226,6 +237,17 @@ public class AstButton extends AstInteractiveComponent {
         this.size = size;
         revalidate();
         repaint();
+    }
+
+    /**
+     * 设置尺寸档位（推荐入口：类型安全的 {@link SizeTier} 枚举，布局 T11 统一入口）。
+     * <p>序数与旧 int 档位（SIZE_LARGE=0 / SIZE_DEFAULT=1 / SIZE_SMALL=2）一致，
+     * 内部转发 {@link #setSize(int)}；旧 int API 保留、不标弃用。
+     *
+     * @param tier 尺寸档位，不能为 null（null 抛 NullPointerException）
+     */
+    public void setSize(SizeTier tier) {
+        setSize(tier.ordinal());
     }
 
     /**
@@ -857,7 +879,7 @@ public class AstButton extends AstInteractiveComponent {
         int loadW = loading ? 16 + SIZE_ICON_GAP[size] : 0;
         int gap = (iconW > 0 && textW > 0) ? SIZE_ICON_GAP[size] : 0;
         int w = SIZE_HPAD[size] * 2 + textW + iconW + gap + loadW;
-        int h = SIZE_HEIGHT[size];
+        int h = tierHeight(size);
         if (circle) {
             int s = Math.max(w, h);
             return new Dimension(s, s);
@@ -894,6 +916,13 @@ public class AstButton extends AstInteractiveComponent {
             assert hbLong.getPreferredSize().height == expHeights[t]
                     : "S-5 同档位高度不随文字长度变化, got " + hbLong.getPreferredSize().height;
         }
+
+        // ---- 布局 T11：setSize(SizeTier) 统一入口（序数转发，与 int API 等价）----
+        AstButton tierBtn = new AstButton("枚举");
+        tierBtn.setSize(SizeTier.LARGE);
+        assert tierBtn.getPreferredSize().height == 40 : "枚举 LARGE 档高应 40, got " + tierBtn.getPreferredSize().height;
+        tierBtn.setSize(SizeTier.SMALL);
+        assert tierBtn.getPreferredSize().height == 28 : "枚举 SMALL 档高应 28, got " + tierBtn.getPreferredSize().height;
 
         AstButton rc = new AstButton("圆");
         rc.setCircle(true);

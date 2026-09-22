@@ -2,6 +2,7 @@ package org.swelement.ui;
 
 import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
+import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstAbstractComponent;
 import org.swelement.framework.AstInteractiveComponent;
 
@@ -128,6 +129,17 @@ public class AstPagination extends AstAbstractComponent {
         if (t < SIZE_LARGE || t > SIZE_SMALL) throw new IllegalArgumentException("tier out of range: " + t);
         tier = t;
         rebuild();
+    }
+
+    /**
+     * 设置尺寸档位（推荐入口：类型安全的 {@link SizeTier} 枚举，布局 T11 统一入口）。
+     * <p>序数与旧 int 档位（SIZE_LARGE=0 / SIZE_DEFAULT=1 / SIZE_SMALL=2）一致，
+     * 内部转发 {@link #setSize(int)}；旧 int API 保留、不标弃用。
+     *
+     * @param tier 尺寸档位，不能为 null（null 抛 NullPointerException）
+     */
+    public void setSize(SizeTier tier) {
+        setSize(tier.ordinal());
     }
 
     /**
@@ -482,6 +494,12 @@ public class AstPagination extends AstAbstractComponent {
         boolean threw = false;
         try { pg.setSize(9); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "invalid tier must throw";
+
+        // 布局 T11：setSize(SizeTier) 统一入口与 int API 等价
+        pg.setSize(SizeTier.LARGE);
+        assert pg.getSizeTier() == SIZE_LARGE : "setSize(SizeTier) 应转发 ordinal";
+        assert firstPageButton(pg).getPreferredSize().height == 40 : "枚举 LARGE 档按钮高应 40";
+        pg.setSize(SizeTier.DEFAULT);
 
         // --- 文字块（… / 共 N 条 / 前往 / 页）字体随档位、且四个都在行上 ---
         // 改前四个 JLabel 只设前景未设字体 → 落 LAF 默认 12pt，与同排 14pt 页码数字不一致

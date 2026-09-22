@@ -1,6 +1,7 @@
 package org.swelement.ui;
 
 import org.swelement.core.Easing;
+import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstInteractiveComponent;
 
 import java.awt.*;
@@ -104,6 +105,17 @@ public class AstRadio extends AstInteractiveComponent {
         this.size = t;
         revalidate();
         repaint();
+    }
+
+    /**
+     * 设置按钮态尺寸档位（推荐入口：类型安全的 {@link SizeTier} 枚举，布局 T11 统一入口）。
+     * <p>序数与旧 int 档位（SIZE_LARGE=0 / SIZE_DEFAULT=1 / SIZE_SMALL=2）一致，
+     * 内部转发 {@link #setSize(int)}；旧 int API 保留、不标弃用。圆形样式不受档位影响。
+     *
+     * @param tier 尺寸档位，不能为 null（null 抛 NullPointerException）
+     */
+    public void setSize(SizeTier tier) {
+        setSize(tier.ordinal());
     }
 
     /**
@@ -301,7 +313,8 @@ public class AstRadio extends AstInteractiveComponent {
     }
 
     /**
-     * 根据按钮样式返回首选尺寸：按钮态高度走 AstButton 档位表 {40,32,28}（默认 32）
+     * 根据按钮样式返回首选尺寸：按钮态高度走控件高度唯一来源 getControlHeight
+     * （布局 T11 数组源迁移，原复用 AstButton 档位表 {40,32,28}，默认 32）
      * + 文字宽+40，圆形态 28 高。
      *
      * @return 首选尺寸
@@ -310,14 +323,25 @@ public class AstRadio extends AstInteractiveComponent {
     public Dimension getPreferredSize() {
         FontMetrics fm = getFontMetrics(theme().getFontBase());
         if (buttonStyle) {
-            // 按钮态：高度借用 AstButton 固定档位表 {40,32,28}（布局 T11 档位化，与 AstCheckbox
-            // 同一做法；默认档 32 与旧实现逐像素一致），width=文字宽+40（左右各 20 padding）
+            // 按钮态：高度走 getControlHeight（布局 T11 数组源迁移，与 AstCheckbox 同源；
+            // 默认档 32 与旧实现逐像素一致），width=文字宽+40（左右各 20 padding）
             int w = fm.stringWidth(text) + 40;
-            return new Dimension(w, AstButton.SIZE_HEIGHT[size]);
+            return new Dimension(w, tierHeight(size));
         }
         int w = 20 + 8 + fm.stringWidth(text) + 8;
         int h = 28;
         return new Dimension(w, h);
+    }
+
+    /**
+     * 按钮态档位高度（px）：控件高度唯一来源 {@code theme().getControlHeight(SizeTier.of(t))}
+     * （布局 T11 数组源迁移，原复用 {@link AstButton} 固定档位表 {40,32,28}）。
+     *
+     * @param t 尺寸档位（SIZE_LARGE / SIZE_DEFAULT / SIZE_SMALL）
+     * @return 档位对应高度（px）
+     */
+    private int tierHeight(int t) {
+        return theme().getControlHeight(SizeTier.of(t));
     }
 
     /**

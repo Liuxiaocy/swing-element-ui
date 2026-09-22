@@ -4,6 +4,7 @@ import org.swelement.core.Animator;
 import org.swelement.core.AnimatedPopup;
 import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
+import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstAbstractComponent;
 import org.swelement.framework.AstInteractiveComponent;
 
@@ -142,7 +143,11 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
 
     // --- 尺寸档位（对齐 Element UI，与 AstInput 一致）---
     public static final int SIZE_LARGE = 0, SIZE_DEFAULT = 1, SIZE_SMALL = 2;
-    private static final int[] TIER_HEIGHT = {40, 32, 28};
+    /** 三档控件高度（布局 T11 数组源迁移）：高度唯一来源 = theme().getControlHeight(SizeTier.of(t))，
+     *  与 AstInput/AstButton 同档位等高，本类不再私有维护 {40,32,28} 字面量。 */
+    private int tierHeight(int t) {
+        return theme().getControlHeight(SizeTier.of(t));
+    }
     private Font tierFont(int t) {
         return t == SIZE_LARGE ? theme().getFontBase() : theme().getFontSmall();
     }
@@ -282,6 +287,17 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     }
 
     /**
+     * 设置尺寸档位（推荐入口：类型安全的 {@link SizeTier} 枚举，布局 T11 统一入口）。
+     * <p>序数与旧 int 档位（SIZE_LARGE=0 / SIZE_DEFAULT=1 / SIZE_SMALL=2）一致，
+     * 内部转发 {@link #setSize(int)}；旧 int API 保留、不标弃用。
+     *
+     * @param tier 尺寸档位，不能为 null（null 抛 NullPointerException）
+     */
+    public void setSize(SizeTier tier) {
+        setSize(tier.ordinal());
+    }
+
+    /**
      * 应用当前尺寸档位：设置字体大小和标签尺寸。
      */
     private void applyTier() {
@@ -315,7 +331,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     @Override
     public Dimension getPreferredSize() {
         Dimension d = super.getPreferredSize();
-        d.height = TIER_HEIGHT[tier];
+        d.height = tierHeight(tier);
         return d;
     }
 

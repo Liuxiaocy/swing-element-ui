@@ -381,10 +381,12 @@ public interface Theme {
      * <p>组件档位数组（SIZE_HEIGHT 等）应逐步迁移为读本方法（spec T11）；
      * Mac 主题已确认退役（spec §12），不存在过渡期双轨。
      *
-     * @param tier 尺寸档位
+     * @param tier 尺寸档位，不能为 null（终审 M-6：入参防御）
      * @return 档位对应控件高度（px）
+     * @throws NullPointerException 当 {@code tier} 为 null 时
      */
     default int getControlHeight(SizeTier tier) {
+        java.util.Objects.requireNonNull(tier, "size tier must not be null");
         return tier == SizeTier.LARGE ? 40 : tier == SizeTier.DEFAULT ? 32 : 28;
     }
 

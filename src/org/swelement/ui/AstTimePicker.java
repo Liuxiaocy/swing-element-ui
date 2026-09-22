@@ -3,6 +3,7 @@ package org.swelement.ui;
 import org.swelement.core.AnimatedPopup;
 import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
+import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstContainerComponent;
 import org.swelement.framework.AstInteractiveComponent;
 
@@ -70,8 +71,12 @@ public class AstTimePicker extends AstInteractiveComponent {
     /** 大号尺寸档位常量。 */
     public static final int SIZE_LARGE = 0, /** 默认尺寸档位常量。 */ SIZE_DEFAULT = 1, /** 小号尺寸档位常量。 */ SIZE_SMALL = 2;
     /** 三档触发框高度（S-5 档位统一 + 评审中-5）：40/32/28，与 AstInput/AstSelect/AstDatePicker 同档等高。
-     *  原固定 36px 游离于全库 40/32/28 档位体系之外，同表单并排差 4px。 */
-    private static final int[] TIER_HEIGHT = {40, 32, 28};
+     *  原固定 36px 游离于全库 40/32/28 档位体系之外，同表单并排差 4px。
+     *  布局 T11 数组源迁移：高度唯一来源 = theme().getControlHeight(SizeTier.of(t))，
+     *  本类不再私有维护 {40,32,28} 字面量。 */
+    private int tierHeight(int t) {
+        return theme().getControlHeight(SizeTier.of(t));
+    }
     /** 当前尺寸档位（默认 DEFAULT）。 */
     private int tier = SIZE_DEFAULT;
     /** 图标尺寸 */
@@ -241,10 +246,21 @@ public class AstTimePicker extends AstInteractiveComponent {
         repaint();
     }
 
+    /**
+     * 设置尺寸档位（推荐入口：类型安全的 {@link SizeTier} 枚举，布局 T11 统一入口）。
+     * <p>序数与旧 int 档位（SIZE_LARGE=0 / SIZE_DEFAULT=1 / SIZE_SMALL=2）一致，
+     * 内部转发 {@link #setSize(int)}；旧 int API 保留、不标弃用。
+     *
+     * @param tier 尺寸档位，不能为 null（null 抛 NullPointerException）
+     */
+    public void setSize(SizeTier tier) {
+        setSize(tier.ordinal());
+    }
+
     /** 获取首选尺寸（高随档位 40/32/28）。 */
-    @Override public Dimension getPreferredSize() { return new Dimension(180, TIER_HEIGHT[tier]); }
+    @Override public Dimension getPreferredSize() { return new Dimension(180, tierHeight(tier)); }
     /** 获取最小尺寸（高随档位 40/32/28）。 */
-    @Override public Dimension getMinimumSize() { return new Dimension(140, TIER_HEIGHT[tier]); }
+    @Override public Dimension getMinimumSize() { return new Dimension(140, tierHeight(tier)); }
     /** 禁用优化绘制以确保动画过渡正确。 */
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
