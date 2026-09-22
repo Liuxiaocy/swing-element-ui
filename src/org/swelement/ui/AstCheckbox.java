@@ -361,9 +361,27 @@ public class AstCheckbox extends AstInteractiveComponent {
         Graphics2D gx = img.createGraphics();
         try { bc.paint(gx); } finally { gx.dispose(); }
 
+        // 迁自 AstCheckboxDemo（T1 断言审计）：未选中按钮态像素级契约
+        // （组件原只断选中态==primary，未选中态不透明且不得主色填充无覆盖）
+        int pxU = img.getRGB(8, bh / 2);   // 同上：纯背景采样点，img 此时已是未选中态渲染
+        int alphaU = (pxU >>> 24) & 0xFF;
+        assert alphaU == 255 : "checkbox button unselected bg opaque, alpha=" + alphaU;
+        assert (pxU & 0xFFFFFF) != primRgb
+                : "checkbox button unselected bg must NOT be PRIMARY, got "
+                + Integer.toHexString(pxU & 0xFFFFFF);
+
+        // 迁自 AstCheckboxDemo（T1 断言审计）：多选独立——两个按钮态实例可同时勾选
+        AstCheckbox xMu = new AstCheckbox("X"); xMu.setButtonStyle(true);
+        AstCheckbox yMu = new AstCheckbox("Y"); yMu.setButtonStyle(true);
+        xMu.setSelected(true);
+        yMu.setSelected(true);
+        assert xMu.isSelected() && yMu.isSelected() : "多选独立：两个实例应可同时勾选";
+
         // 清理动画定时器，避免自检 JVM 因非 daemon 的 AWT/EDT 不退出而挂死
         bc.anim.stopAll();
         c.anim.stopAll();
+        xMu.anim.stopAll();
+        yMu.anim.stopAll();
 
         // ===== S-3 焦点可见性（真实焦点路径）：窗口显示 + requestFocusInWindow → 外框焦点描边 =====
         // 终审修复：JDK8 上合成（非系统生成）FocusEvent 会被 KeyboardFocusManager.dispatchEvent

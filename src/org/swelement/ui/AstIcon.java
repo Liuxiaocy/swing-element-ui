@@ -1313,6 +1313,22 @@ public class AstIcon extends AstDisplayComponent implements Icon {
             threw = true;
         }
         assert threw : "paintIcon null graphics";
+        // 迁自 AstIconDemo（T1 断言审计）：null type 同样非法（组件原只断 null graphics）
+        threw = false;
+        try {
+            AstIcon.paintIcon(new java.awt.image.BufferedImage(16, 16,
+                    java.awt.image.BufferedImage.TYPE_INT_ARGB).createGraphics(),
+                    null, Color.BLACK, 16, 0f);
+        } catch (IllegalArgumentException e) {
+            threw = true;
+        }
+        assert threw : "paintIcon null type";
+
+        // 迁自 AstIconDemo（T1 断言审计）：尺寸档位生效——prefSize 随构造/setSizeValue 更新
+        AstIcon szMi = new AstIcon(Type.CHECK, ThemeManager.getCurrent().getPrimary(), 16);
+        assert szMi.getPreferredSize().width == 16 : "pref size 16, got " + szMi.getPreferredSize();
+        szMi.setSizeValue(48);
+        assert szMi.getPreferredSize().width == 48 : "pref size 48, got " + szMi.getPreferredSize();
 
         // 旧 int 常量与枚举序号一致（向后兼容锁定）
         assert CHECK == 0 && CLOSE == 1 && ARROW_UP == 2 && ARROW_DOWN == 3

@@ -857,6 +857,8 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         threw = false;
         try { dp0.setDateChangeListener(null); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "null listener";
+        // 迁自 AstDatePickerDemo（T1 断言审计）：默认非区间模式
+        assert !dp0.isRangeMode() : "默认应为单值（非区间）模式";
 
         // ===== 单值模式功能测试 =====
         final Throwable[] err = {null};
@@ -955,6 +957,10 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                     assert dp.getDate().equals(beforeRe) : "hover(contains) must NOT select; got " + dp.getDate();
                     dp.calendarPanel.handleClick(134, 148);
                     assert dp.getDate().equals(LocalDate.of(2026, 8, 12)) : "click(handleClick) should select 2026-08-12; got " + dp.getDate();
+                    // 迁自 AstDatePickerDemo（T1 断言审计）：监听回调收到所选日期 + 单值选中后自动收起
+                    assert picked[0] != null && picked[0].equals(LocalDate.of(2026, 8, 12))
+                            : "监听回调应收到 2026-08-12, 实际=" + picked[0];
+                    assert !dp.isOpen() : "单值选中后应自动收起";
                     dp.hideDatePicker();
                 } catch (Throwable t) { err[0] = t; }
             }});
@@ -995,6 +1001,8 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         // ===== 区间模式测试 =====
         AstDatePicker rdp = new AstDatePicker();
         rdp.setRangeMode(true);
+        // 迁自 AstDatePickerDemo（T1 断言审计）：setRangeMode(true) 后开关应可读回
+        assert rdp.isRangeMode() : "setRangeMode(true) 后 isRangeMode 应为 true";
         threw = false;
         try { rdp.setDateRange(null, LocalDate.now()); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "区间 setDateRange(null,...) 必须抛 IllegalArgumentException";
@@ -1006,6 +1014,14 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         rdp.setFormValue("2026-08-01~2026-08-10");
         LocalDate[] rng2 = rdp.getDateRange();
         assert rng2[0].equals(LocalDate.of(2026, 8, 1)) && rng2[1].equals(LocalDate.of(2026, 8, 10)) : "区间 setFormValue roundtrip";
+        // 迁自 AstDatePickerDemo（T1 断言审计）：区间模式 getDate 必须抛 ISE
+        threw = false;
+        try { rdp.getDate(); } catch (IllegalStateException e) { threw = true; }
+        assert threw : "区间模式 getDate 必须抛 IllegalStateException";
+        // 迁自 AstDatePickerDemo（T1 断言审计）：非区间模式 setDateRange 必须抛 ISE
+        threw = false;
+        try { new AstDatePicker().setDateRange(LocalDate.now(), LocalDate.now()); } catch (IllegalStateException e) { threw = true; }
+        assert threw : "非区间模式 setDateRange 必须抛 IllegalStateException";
         // 非区间模式 getDateRange 抛异常
         threw = false;
         try { new AstDatePicker().getDateRange(); } catch (IllegalStateException e) { threw = true; }

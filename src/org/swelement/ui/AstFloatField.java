@@ -624,6 +624,20 @@ public class AstFloatField extends AstAbstractComponent {
         assert redTextR : "再设错误后底部红字应恢复（往返）";
         f.setError(null);
         assert f.getError() == null && f.getPreferredSize().height == HEIGHT : "setError(null) 应清除错误态";
+        // 迁自 AstFloatFieldDemo（T1 断言审计）：setError(null) 清除路径像素级回归——
+        // 组件原只对 clearError 路径断言描边复原，setError(null) 路径无像素断言
+        // （画布仍为 240×(HEIGHT+ERROR_ROW)，红字区域存在，"消失"断言非空转）
+        BufferedImage ni = snap(f);
+        int[] topN = rgb(ni, f.getWidth() / 2, 0);
+        assert !(topN[0] > topN[1] + 40 && topN[0] > topN[2] + 40) : "setError(null) 后描边不应为红";
+        boolean redGone = true;
+        for (int x = PAD_X; x < PAD_X + 60 && redGone; x++) {
+            for (int y = HEIGHT + 2; y < HEIGHT + ERROR_ROW; y++) {
+                int[] px = rgb(ni, x, y);
+                if (px[0] > px[1] + 40 && px[0] > px[2] + 40) { redGone = false; break; }
+            }
+        }
+        assert redGone : "setError(null) 后底部红字应消失";
 
         // ---- 组③：聚焦上浮（动画后位置断言）----
         // 合成 FocusEvent 不进入 AWT 分发管线（AWT 会过滤非真实焦点迁移），
