@@ -2394,7 +2394,22 @@ public class ComponentShowcase {
         p.add(row(null, fixed(new AstAlert(AstAlert.WARNING, "警告提示", "磁盘空间即将耗尽", false), 560, 72)));
         p.add(row(null, fixed(new AstAlert(AstAlert.INFO, "信息提示", "新版本可用，请及时升级", false), 560, 72)));
         p.add(row(null, fixed(new AstAlert(AstAlert.ERROR, "错误提示", "网络连接失败，请重试（可关闭）", true), 560, 72)));
+
+        // ---- 展示矩阵 rollout 批 2：明暗对照
+        //     （AstAlert 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstAlert", new Supplier<JComponent>() {
+            public JComponent get() { return alertCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstAlert 页）：成功 / 错误（可关闭）两条警告条。 */
+    private static JComponent alertCompareUnit() {
+        JPanel u = new JPanel(new GridLayout(0, 1, 0, 6));
+        u.setOpaque(false);
+        u.add(fixed(new AstAlert(AstAlert.SUCCESS, "成功提示", "操作已成功完成", false), 440, 64));
+        u.add(fixed(new AstAlert(AstAlert.ERROR, "错误提示", "网络连接失败，请重试", true), 440, 64));
+        return u;
     }
 
     /** 静态弹出型组件的触发按钮。 */
@@ -2422,6 +2437,9 @@ public class ComponentShowcase {
                 trigger("Error", new Runnable() { public void run() {
                     if (frame != null) AstMessage.show(frame, AstMessage.MessageType.ERROR, "操作失败");
                 }})));
+        // ---- 展示矩阵 rollout 批 2：themeCompare 豁免——AstMessage 为全局 toast（右上角浮现自动消失），
+        //      卡片 ToastCard 为包私有、无公开 preview API，且不透明度依赖 show() 专用入场动画，
+        //      构建期无有意义静态形态（豁免清单见 rollout 批 2 报告）----
         return p;
     }
 
@@ -2443,7 +2461,22 @@ public class ComponentShowcase {
         previews.add(AstNotification.preview(AstNotification.NotificationType.INFO, "信息", "静态预览卡（不弹出）"));
         previews.add(AstNotification.preview(AstNotification.NotificationType.WARNING, "警告", "静态预览卡（不弹出）"));
         p.add(previews);
+
+        // ---- 展示矩阵 rollout 批 2：明暗对照（公开 preview() 静态预览卡即面板形态，实测 grep
+        //      命中故不豁免；AstNotification 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstNotification", new Supplier<JComponent>() {
+            public JComponent get() { return notificationCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstNotification 页）：两枚公开 preview 静态预览卡（不弹出、无定时器）。 */
+    private static JComponent notificationCompareUnit() {
+        JPanel u = new JPanel(new GridLayout(0, 1, 0, 6));
+        u.setOpaque(false);
+        u.add(AstNotification.preview(AstNotification.NotificationType.INFO, "构建成功", "module-swing 2.0 已发布"));
+        u.add(AstNotification.preview(AstNotification.NotificationType.WARNING, "磁盘空间", "剩余空间不足 10%"));
+        return u;
     }
 
     private static JComponent demoMessageBox() {
@@ -2467,7 +2500,42 @@ public class ComponentShowcase {
                 AstMessageBox.makeIconPanel(AstMessageBox.MessageBoxType.SUCCESS),
                 AstMessageBox.makeIconPanel(AstMessageBox.MessageBoxType.WARNING),
                 AstMessageBox.makeIconPanel(AstMessageBox.MessageBoxType.ERROR)));
+
+        // ---- 展示矩阵 rollout 批 2：明暗对照（confirm 卡片形态：AstMessageBox 弹框即
+        //      AstDialog.makeCard + 图标面板正文，公开 API 组装，参照 Dialog 试点 dialogCompareUnit 先例；
+        //      AstMessageBox 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstMessageBox", new Supplier<JComponent>() {
+            public JComponent get() { return messageBoxCompareUnit(); }
+        }));
         return p;
+    }
+
+    /**
+     * 明暗对照单元（AstMessageBox 页）：confirm 卡片形态——与 {@link AstMessageBox#confirm} 的真实构成
+     * 一致（AstDialog.makeCard + makeIconPanel 图标正文，正文结构同私有 buildBody）。
+     * makeCard 离屏 paint 不触发回调；卡片整卡走「fade 通道」，setCardAlpha 包私有 → 反射置 1
+     * （与 dialogCompareUnit 同款，仅 demo 展示用）。
+     */
+    private static JComponent messageBoxCompareUnit() {
+        JPanel wrap = new JPanel(new BorderLayout(24, 8));
+        wrap.setOpaque(false);
+        JComponent icon = AstMessageBox.makeIconPanel(AstMessageBox.MessageBoxType.QUESTION);
+        icon.setPreferredSize(new Dimension(64, 80));
+        icon.setMinimumSize(new Dimension(64, 80));
+        wrap.add(icon, BorderLayout.WEST);
+        JLabel msg = new JLabel("<html><div style='width:360px;'>确认删除该条记录？</div></html>", JLabel.LEFT);
+        msg.setFont(ThemeManager.getCurrent().getFontBase());
+        msg.setForeground(ThemeManager.getCurrent().getTextRegular());
+        wrap.add(msg, BorderLayout.CENTER);
+        JComponent card = AstDialog.makeCard("确认", "确 定", "取 消", wrap, null, null);
+        try {
+            java.lang.reflect.Method m = card.getClass().getDeclaredMethod("setCardAlpha", float.class);
+            m.setAccessible(true);
+            m.invoke(card, 1.0f);
+        } catch (Exception e) {
+            throw new IllegalStateException("DialogCardPanel.setCardAlpha 反射调用失败", e);
+        }
+        return card;
     }
 
     private static JComponent demoDialog() {
@@ -2526,7 +2594,45 @@ public class ComponentShowcase {
             body.add(new AstSwitch());
             AstDrawer.show(frame, AstDrawer.Direction.RIGHT, "设置", body);
         }}), lbl("另支持 LEFT / TOP / BOTTOM 方向")));
+
+        // ---- 展示矩阵 rollout 批 2：明暗对照（右侧滑出卡片形态；DrawerPanel 包私有 → 按组件自检
+        //      同款离屏路径反射构建；AstDrawer 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstDrawer", new Supplier<JComponent>() {
+            public JComponent get() { return drawerCompareUnit(); }
+        }));
         return p;
+    }
+
+    /**
+     * 明暗对照单元（AstDrawer 页）：右侧滑出卡片静态形态。DrawerPanel 为包私有、正常仅能由
+     * show() 挂到 GlassPane → 反射构建同构卡片（与 AstDrawer 自检的离屏绘制路径一致）：
+     * placeIn 定位后 progress 置 1（卡片绘制透明度随动画进度变化，1 = 完全不透明）。
+     * 不调 startSlideIn（无动画、无定时器残留）；快照高度经 paintUnit 钳制（600→300，底部裁剪）。
+     */
+    private static JComponent drawerCompareUnit() {
+        JPanel body = new JPanel(new GridLayout(0, 1, 0, 8));
+        body.setOpaque(false);
+        body.add(lbl("抽屉标题：设置"));
+        body.add(new AstCheckbox("启用动画"));
+        body.add(new AstSwitch());
+        try {
+            Class<?> cls = Class.forName("org.swelement.ui.AstDrawer$DrawerPanel");
+            java.lang.reflect.Constructor<?> ctor = cls.getDeclaredConstructor(
+                    AstDrawer.Direction.class, String.class, JComponent.class,
+                    int.class, Dimension.class, Runnable.class, Runnable.class);
+            ctor.setAccessible(true);
+            JComponent card = (JComponent) ctor.newInstance(
+                    AstDrawer.Direction.RIGHT, "设置", body, 320, new Dimension(800, 600), null, null);
+            java.lang.reflect.Method placeIn = cls.getDeclaredMethod("placeIn", Dimension.class);
+            placeIn.setAccessible(true);
+            placeIn.invoke(card, new Dimension(800, 600));
+            java.lang.reflect.Field progress = cls.getDeclaredField("progress");
+            progress.setAccessible(true);
+            progress.setFloat(card, 1.0f);
+            return card;
+        } catch (Exception e) {
+            throw new IllegalStateException("AstDrawer.DrawerPanel 反射构建失败", e);
+        }
     }
 
     private static JComponent demoLoading() {
@@ -2542,6 +2648,9 @@ public class ComponentShowcase {
         p.add(row(null, fixed(loading, 260, 130),
                 trigger("开始加载", new Runnable() { public void run() { loading.showLoading("拼命加载中…"); }}),
                 trigger("停止加载", new Runnable() { public void run() { loading.hideLoading(); }})));
+        // ---- 展示矩阵 rollout 批 2：themeCompare 豁免——AstLoading 为局部加载遮罩
+        //      （WRAP / FULLSCREEN 两档均为「叠于宿主面板之上的遮罩」形态），遮罩内为旋转
+        //      spinner 动画，构建期静态快照无独立意义（豁免清单见 rollout 批 2 报告）----
         return p;
     }
 
@@ -2566,6 +2675,9 @@ public class ComponentShowcase {
                     }).start();
                 }}),
                 lbl("组件需已挂到窗口层级（JLayeredPane 祖先）")));
+        // ---- 展示矩阵 rollout 批 2：themeCompare 豁免——AstProgressOverlay 为全屏进度遮罩
+        //      （install 到 JLayeredPane 祖先、自动移除定时器），无构建期静态面板形态
+        //      （豁免清单见 rollout 批 2 报告）----
         return p;
     }
 
@@ -2578,7 +2690,33 @@ public class ComponentShowcase {
         body.add(lbl("点击外部区域关闭。"));
         AstPopover pop = new AstPopover("提示", body, AnimatedPopup.Direction.BELOW, "点我展开 Popover");
         p.add(row(null, pop));
+
+        // ---- 展示矩阵 rollout 批 2：明暗对照（CardPanel 内容卡片离屏展示，包私有 → 反射构建，
+        //      不触碰共享弹层与触发器；AstPopover 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstPopover", new Supplier<JComponent>() {
+            public JComponent get() { return popoverCompareUnit(); }
+        }));
         return p;
+    }
+
+    /**
+     * 明暗对照单元（AstPopover 页）：气泡内容卡片（标题栏 + 分隔线 + 正文）静态形态。
+     * CardPanel 为私有内部类、每次弹出由 updatePopupContent 重建 → 反射构建同构卡片，
+     * 纯静态布局（无定时器、不弹层）。
+     */
+    private static JComponent popoverCompareUnit() {
+        JPanel body = new JPanel(new GridLayout(2, 1, 0, 4));
+        body.setOpaque(false);
+        body.add(lbl("这里是 Popover 正文。"));
+        body.add(lbl("点击外部区域关闭。"));
+        try {
+            Class<?> cls = Class.forName("org.swelement.ui.AstPopover$CardPanel");
+            java.lang.reflect.Constructor<?> ctor = cls.getDeclaredConstructor(String.class, JComponent.class);
+            ctor.setAccessible(true);
+            return (JComponent) ctor.newInstance("提示", body);
+        } catch (Exception e) {
+            throw new IllegalStateException("AstPopover.CardPanel 反射构建失败", e);
+        }
     }
 
     private static JComponent demoTooltip() {
@@ -2589,7 +2727,47 @@ public class ComponentShowcase {
         AstButton b2 = new AstButton("删除");
         AstTooltip.attach(b2, "删除选中记录，不可恢复");
         p.add(row(null, b1, b2));
+
+        // ---- 展示矩阵 rollout 批 2：明暗对照（balloon 内容气泡静态形态；balloon 为 attach 弹层内
+        //      的共享单例，加入页面会使其脱离弹层父链 → 代理容器原位重绘（paint 委托，不改父子）；
+        //      AstTooltip 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstTooltip", new Supplier<JComponent>() {
+            public JComponent get() { return tooltipCompareUnit(); }
+        }));
         return p;
+    }
+
+    /**
+     * 明暗对照单元（AstTooltip 页）：balloon 内容气泡静态形态。balloon 是共享单例
+     * （private static final），不能纳入页面层级（否则脱离弹层父链破坏真实 tooltip）→
+     * 用代理容器 paint 委托原位重绘。文字/效果经反射写入 currentText/currentEffect
+     * （真实 show 前总会重设，无残留影响）；LIGHT 效果取主题 fillBlank/textPrimary，
+     * 明暗两栏均为主题真实配色（组件内 assertContrast 自校验）。
+     */
+    private static JComponent tooltipCompareUnit() {
+        try {
+            java.lang.reflect.Field bf = AstTooltip.class.getDeclaredField("balloon");
+            bf.setAccessible(true);
+            final JComponent balloon = (JComponent) bf.get(null);
+            java.lang.reflect.Field tf = AstTooltip.class.getDeclaredField("currentText");
+            tf.setAccessible(true);
+            tf.set(null, "保存当前文档（Ctrl+S）");
+            java.lang.reflect.Field ef = AstTooltip.class.getDeclaredField("currentEffect");
+            ef.setAccessible(true);
+            ef.set(null, AstTooltip.Effect.LIGHT);
+            JPanel u = new JPanel() {
+                @Override protected void paintComponent(Graphics g) {
+                    balloon.setSize(getWidth(), getHeight());
+                    balloon.paint(g);
+                }
+                @Override public Dimension getPreferredSize() { return balloon.getPreferredSize(); }
+            };
+            u.setOpaque(false);
+            u.setAlignmentX(Component.LEFT_ALIGNMENT);
+            return u;
+        } catch (Exception e) {
+            throw new IllegalStateException("AstTooltip balloon 反射访问失败", e);
+        }
     }
 
     private static JComponent demoRichTooltip() {
@@ -2601,7 +2779,34 @@ public class ComponentShowcase {
         AstButton shortcut = new AstButton("命令面板");
         mgr.register(shortcut, new AstRichTooltip("命令面板", "Ctrl + Shift + P 打开，输入命令名快速执行"));
         p.add(row(null, save, shortcut));
+
+        // ---- 展示矩阵 rollout 批 2：明暗对照（TooltipPanel 内容面板离屏展示，包私有 → 反射新建
+        //      实例，不触碰 Manager 共享单例；AstRichTooltip 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstRichTooltip", new Supplier<JComponent>() {
+            public JComponent get() { return richTooltipCompareUnit(); }
+        }));
         return p;
+    }
+
+    /**
+     * 明暗对照单元（AstRichTooltip 页）：内容面板（标题 + 多段描述）静态形态。
+     * TooltipPanel 为包私有且 Manager 持有共享单例 → 反射「新建实例」（单例不可复用，
+     * 加入页面会破坏真实弹出）+ 反射 setContent 灌内容。
+     */
+    private static JComponent richTooltipCompareUnit() {
+        try {
+            Class<?> cls = Class.forName("org.swelement.ui.AstRichTooltip$TooltipPanel");
+            java.lang.reflect.Constructor<?> ctor = cls.getDeclaredConstructor();
+            ctor.setAccessible(true);
+            JComponent panel = (JComponent) ctor.newInstance();
+            java.lang.reflect.Method setContent = cls.getDeclaredMethod("setContent", String.class, String[].class);
+            setContent.setAccessible(true);
+            setContent.invoke(panel, "保存文档", new String[]{"Ctrl + S 保存当前文档到本地"});
+            panel.setSize(panel.getPreferredSize());
+            return panel;
+        } catch (Exception e) {
+            throw new IllegalStateException("AstRichTooltip.TooltipPanel 反射构建失败", e);
+        }
     }
 
     private static JComponent demoMenu() {
@@ -2621,7 +2826,24 @@ public class ComponentShowcase {
         v.addMenuItem("设置", null);
         v.setExpanded(1);
         p.add(row(null, fixed(v, 220, 6 * 40)));
+
+        // ---- 展示矩阵 rollout 批 2：明暗对照
+        //     （AstMenu 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstMenu", new Supplier<JComponent>() {
+            public JComponent get() { return menuCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstMenu 页）：竖向菜单（子菜单内联展开），每栏各自新建实例。 */
+    private static JComponent menuCompareUnit() {
+        AstMenu v = new AstMenu();
+        v.setMode(AstMenu.MODE_VERTICAL);
+        v.addMenuItem("首页", null);
+        v.addSubMenu("组件", new String[]{"基础", "输入", "反馈"}, new Runnable[]{null, null, null});
+        v.addMenuItem("设置", null);
+        v.setExpanded(1);
+        return fixed(v, 220, 6 * 40);
     }
 
     private static JComponent demoTabs() {
@@ -2639,7 +2861,22 @@ public class ComponentShowcase {
         v.addTab("概览", lbl("概览内容。"));
         v.addTab("订单", lbl("订单内容。"));
         p.add(row(null, fixed(v, 420, 140)));
+
+        // ---- 展示矩阵 rollout 批 2：明暗对照
+        //     （AstTabs 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstTabs", new Supplier<JComponent>() {
+            public JComponent get() { return tabsCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstTabs 页）：三页水平标签页（默认选中首页）。 */
+    private static JComponent tabsCompareUnit() {
+        AstTabs h = new AstTabs();
+        h.addTab("用户管理", lbl("用户管理：增删改查。"));
+        h.addTab("角色权限", lbl("角色权限：RBAC 模型。"));
+        h.addTab("操作日志", lbl("操作日志：审计追踪。"));
+        return fixed(h, 440, 120);
     }
 
     private static JComponent demoBreadcrumb() {
@@ -2652,6 +2889,12 @@ public class ComponentShowcase {
             public void accept(Integer idx) { echo.setText("点击：index " + idx); }
         });
         p.add(row(null, bc, echo));
+
+        // ---- 展示矩阵 rollout 批 2：themeCompare 豁免——AstBreadcrumb 的 idle 项对比度断言在组件内
+        //      硬编码对照面 Color.WHITE（AstBreadcrumb.java paintComponent），不读任何可设背景；
+        //      暗色主题捕获绘制时 fg=暗主题 textPrimary（浅色）vs WHITE 必然 AssertionError（1.21:1），
+        //      demo 侧无旋钮可绕开（非 AstDivider 式「显式背景优先」逻辑），按「组件零改动」约束豁免，
+        //      组件断言对照面未随主题（应为主题 fillBlank）记入跟进项（详见 rollout 批 2 报告）----
         return p;
     }
 
@@ -2694,7 +2937,22 @@ public class ComponentShowcase {
                     public void actionPerformed(java.awt.event.ActionEvent e) { System.out.println("归档"); }}),
         });
         p.add(row(null, dd));
+
+        // ---- 展示矩阵 rollout 批 2：明暗对照（触发器静态形态；下拉弹层为瞬态弹出、
+        //      非构建期形态；AstDropdown 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstDropdown", new Supplier<JComponent>() {
+            public JComponent get() { return dropdownCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstDropdown 页）：「更多操作」触发器静态形态（菜单项不带回调）。 */
+    private static JComponent dropdownCompareUnit() {
+        return new AstDropdown("更多操作", new AstDropdown.Item[]{
+                new AstDropdown.Item("导入数据", null),
+                new AstDropdown.Item("导出数据", null),
+                new AstDropdown.Item("归档", null),
+        });
     }
 
     private static JComponent demoSplitButton() {
@@ -2712,7 +2970,27 @@ public class ComponentShowcase {
             }
         });
         p.add(row(null, sb));
+
+        // ---- 展示矩阵 rollout 批 2：尺寸档位 / 明暗对照 ----
+        p.add(ShowcaseSections.sizeTierRow(new AstSplitButton("保存")));
+        p.add(ShowcaseSections.themeCompare("AstSplitButton", new Supplier<JComponent>() {
+            public JComponent get() { return splitButtonCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstSplitButton 页）：主动作 + 菜单区触发器静态形态。 */
+    private static JComponent splitButtonCompareUnit() {
+        AstSplitButton sb = new AstSplitButton("保存");
+        sb.setMenuSupplier(new Supplier<JComponent>() {
+            public JComponent get() {
+                JPanel m = new JPanel(new GridLayout(0, 1, 0, 2));
+                m.add(new AstButton("另存为…", AstButton.DEFAULT, false));
+                m.add(new AstButton("导出 PDF", AstButton.DEFAULT, false));
+                return m;
+            }
+        });
+        return sb;
     }
 
     private static JComponent demoSteps() {
@@ -2726,7 +3004,20 @@ public class ComponentShowcase {
         simple.setSimple(true);
         simple.setCurrent(2);
         p.add(row(null, simple));
+
+        // ---- 展示矩阵 rollout 批 2：明暗对照
+        //     （AstSteps 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstSteps", new Supplier<JComponent>() {
+            public JComponent get() { return stepsCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstSteps 页）：四步流程当前第 2 步。 */
+    private static JComponent stepsCompareUnit() {
+        AstSteps s = new AstSteps(Arrays.asList("注册账号", "完善信息", "验证邮箱", "完成"));
+        s.setCurrent(1);
+        return s;
     }
 
     private static JComponent demoSegmented() {
@@ -2750,7 +3041,32 @@ public class ComponentShowcase {
         disabled.setEnabled(false);
         p.add(row(null, seg, echo));
         p.add(row(null, icons, disabled, lbl("图标段 / 禁用")));
+
+        // ---- 展示矩阵 rollout 批 2：尺寸档位 / 明暗对照 ----
+        AstSegmented tierSeg = new AstSegmented();
+        tierSeg.addItem("日").addItem("周").addItem("月");
+        tierSeg.setSelectedIndex(0);
+        p.add(ShowcaseSections.sizeTierRow(tierSeg));
+        p.add(ShowcaseSections.themeCompare("AstSegmented", new Supplier<JComponent>() {
+            public JComponent get() { return segmentedCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstSegmented 页）：文字段 + 禁用段。 */
+    private static JComponent segmentedCompareUnit() {
+        AstSegmented a = new AstSegmented();
+        a.addItem("日").addItem("周").addItem("月");
+        a.setSelectedIndex(1);
+        AstSegmented d = new AstSegmented();
+        d.addItem("列表").addItem("看板");
+        d.setSelectedIndex(0);
+        d.setEnabled(false);
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        u.add(a);
+        u.add(d);
+        return u;
     }
 
     private static JComponent demoEmpty() {
@@ -2762,14 +3078,48 @@ public class ComponentShowcase {
         AstButton create = new AstButton("立即创建", AstButton.PRIMARY, false);
         e2.setAction(create);
         p.add(row(null, fixed(e1, 280, 200), fixed(e2, 280, 200)));
+
+        // ---- 展示矩阵 rollout 批 2：明暗对照
+        //     （AstEmpty 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstEmpty", new Supplier<JComponent>() {
+            public JComponent get() { return emptyCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstEmpty 页）：默认 / 自定义图标 + 动作按钮 两枚空状态。 */
+    private static JComponent emptyCompareUnit() {
+        AstEmpty e1 = new AstEmpty("暂无数据");
+        AstEmpty e2 = new AstEmpty("还没有项目，创建一个吧");
+        e2.setIconType(AstIcon.Type.SEARCH);
+        e2.setAction(new AstButton("立即创建", AstButton.PRIMARY, false));
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        u.add(fixed(e1, 220, 150));
+        u.add(fixed(e2, 220, 150));
+        return u;
     }
 
     private static JComponent demoCloseButton() {
         JPanel p = vstack();
         p.add(caption("关闭按钮（默认 20 / 大号 32）"));
         p.add(row(null, new AstCloseButton(), new AstCloseButton(32)));
+
+        // ---- 展示矩阵 rollout 批 2：明暗对照
+        //     （AstCloseButton 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstCloseButton", new Supplier<JComponent>() {
+            public JComponent get() { return closeButtonCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstCloseButton 页）：默认 20 / 大号 32 两枚。 */
+    private static JComponent closeButtonCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        u.add(new AstCloseButton());
+        u.add(new AstCloseButton(32));
+        return u;
     }
 
     // ==================== 布局体系实景页（P1 原语 + P2 结构/模板，一页四节） ====================
