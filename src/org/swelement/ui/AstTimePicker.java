@@ -684,6 +684,7 @@ public class AstTimePicker extends AstInteractiveComponent {
         tp.setTime(9, 5, 30);
         int[] t = tp.getTime();
         assert t[0] == 9 && t[1] == 5 && t[2] == 30 : "getTime roundtrip";
+        assert !tp.isRangeMode() : "默认应为非区间模式"; // demo 迁移：组件原未断默认档
 
         final int[] fired = {0};
         final AstTimePicker tp2 = new AstTimePicker();
@@ -713,16 +714,29 @@ public class AstTimePicker extends AstInteractiveComponent {
                     assert found != null;
                     // 查找 TimePanel 内的 JList（时列），改选 8
                     boolean listFound = false;
+                    JList<?> hourList = null;
                     java.util.Queue<Container> q = new java.util.LinkedList<Container>(); q.add(found);
                     while (!q.isEmpty() && !listFound) {
                         Container cur = q.poll();
                         for (int i = 0; i < cur.getComponentCount(); i++) {
                             Component ch = cur.getComponent(i);
-                            if (ch instanceof JList) { listFound = true; break; }
+                            if (ch instanceof JList) {
+                                listFound = true;
+                                // 时列模型 24 项（分/秒列 60 项），据此定位（demo 迁移）
+                                if (((JList<?>) ch).getModel() != null
+                                        && ((JList<?>) ch).getModel().getSize() == 24
+                                        && hourList == null) {
+                                    hourList = (JList<?>) ch;
+                                }
+                            }
                             if (ch instanceof Container) q.add((Container) ch);
                         }
                     }
                     assert listFound : "面板内含 JList";
+                    // 时列选中应回调监听（demo 迁移：组件注册 fired 但从未断言）
+                    assert hourList != null : "应找到时列（模型 24 项）";
+                    hourList.setSelectedIndex(15);
+                    assert fired[0] == 1 : "选中时列应回调监听, fired=" + fired[0];
                     // 回归断言（阴影外扩压缩）：3 列（时/分/秒）滚动区必须同排且完整落在
                     // 弹层内容区（阴影 pad 内侧）——修复前最后一列（秒）折行到不可见第二行
                     int pad = AnimatedPopup.shadowPad();
@@ -775,6 +789,9 @@ public class AstTimePicker extends AstInteractiveComponent {
         int tpHS = tpSz.getPreferredSize().height;
         assert tpHL == 40 && tpHDef == 32 && tpHS == 28
                 : "TimePicker 档位高应 40/32/28, got " + tpHL + "/" + tpHDef + "/" + tpHS;
+        // 触发框首选宽 180（demo 迁移：组件原只断档位高）
+        assert tpSz.getPreferredSize().width == 180
+                : "TimePicker 首选宽应 180, got " + tpSz.getPreferredSize().width;
         boolean tpTierThrew = false;
         try { tpSz.setSize(3); } catch (IllegalArgumentException e) { tpTierThrew = true; }
         assert tpTierThrew : "TimePicker invalid tier throws";
@@ -845,6 +862,10 @@ public class AstTimePicker extends AstInteractiveComponent {
         // --- 区间模式自检 ---
         AstTimePicker rp = new AstTimePicker(true);
         rp.setRangeMode(true);
+        assert rp.isRangeMode() : "setRangeMode(true) 后应读回 true"; // demo 迁移
+        boolean rangeGetThrew = false;
+        try { rp.getTime(); } catch (IllegalStateException ise) { rangeGetThrew = true; }
+        assert rangeGetThrew : "区间模式 getTime 必须抛 IllegalStateException"; // demo 迁移
         boolean rangeThrew = false;
         try { rp.setTimeRange(14, 30, 0, 9, 5, 30); } catch (IllegalArgumentException iae) { rangeThrew = true; }
         assert rangeThrew : "结束≤开始必须抛 IllegalArgumentException";

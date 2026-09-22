@@ -246,6 +246,16 @@ public class AstRichTooltip {
      * 注销后不再弹出、WeakHashMap 泄漏防护、手动 show/hide。
      */
     static void selfCheck() {
+        // 0) 内容模型（demo 迁移）：getTitle 读回、拆段/空行过滤、段落顺序、克隆数组
+        AstRichTooltip model = new AstRichTooltip("保存文档", "第一段\n\n第二段\n第三段\n");
+        assert "保存文档".equals(model.getTitle()) : "getTitle 应读回标题";
+        assert model.getParagraphs().length == 3
+                : "\\n 拆段且空行过滤后应剩 3 段, got " + model.getParagraphs().length;
+        assert "第一段".equals(model.getParagraphs()[0]) : "段落顺序应保留";
+        String[] mutated = model.getParagraphs();
+        mutated[0] = "X";
+        assert !"X".equals(model.getParagraphs()[0]) : "getParagraphs 应返回克隆数组";
+
         // 1) 参数校验
         boolean threw = false;
         try { new AstRichTooltip(null, "d"); } catch (IllegalArgumentException iae) { threw = true; }
@@ -299,6 +309,9 @@ public class AstRichTooltip {
             assert "保存文档".equals(panel.currentTitle()) : "面板标题内容应与注册一致";
             assert panel.currentParagraphs().length == 3
                     : "\\n 应拆成 3 段, got " + panel.currentParagraphs().length;
+            // 段落内容一致（demo 迁移：组件原只断段数）
+            assert "将所有未保存的更改写入磁盘。".equals(panel.currentParagraphs()[0])
+                    : "面板段落内容应与注册一致";
             boolean found = false;
             JLayeredPane lp = jf[0].getLayeredPane();
             for (int i = 0; i < lp.getComponentCount(); i++) {
@@ -359,6 +372,8 @@ public class AstRichTooltip {
             assert panel.isShowing() && "手动标题".equals(panel.currentTitle())
                     : "手动 show 后内容面板应显示且标题正确";
             assert panel.currentParagraphs().length == 1 : "手动 show 段落数应为 1";
+            // 段落内容一致（demo 迁移）
+            assert "手动描述".equals(panel.currentParagraphs()[0]) : "手动 show 段落内容应一致";
             AstRichTooltip.hide();
         }});
         try { Thread.sleep(400); } catch (InterruptedException ignore) {}

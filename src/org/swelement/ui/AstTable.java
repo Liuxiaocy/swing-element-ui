@@ -1077,6 +1077,7 @@ public class AstTable extends AstContainerComponent {
         table.addRow("李四", 34, "上海市浦东新区");
         table.addRow("王五", 22, "广州市天河区");
         assert table.getRowCount() == 3 : "3 rows";
+        assert table.getModel().rawRowCount() == 3 : "模型原始行数与 setRows 一致"; // demo 迁移（C7）
         assert "张三".equals(table.getValueAt(0, 0)) : "row0 col0 = 张三";
         assert Integer.valueOf(34).equals(table.getValueAt(1, 1)) : "row1 col1 = 34";
         assert "广州市天河区".equals(table.getValueAt(2, 2)) : "row2 col2";

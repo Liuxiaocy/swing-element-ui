@@ -598,6 +598,10 @@ public class AstSegmented extends AstInteractiveComponent {
         try { new AstSegmented().addItem((String) null, null); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "text/icon 全空必须抛 IllegalArgumentException";
         assert new AstSegmented().addItem("a").addItem(new AstIcon(AstIcon.Type.CHECK)) != null : "纯图标段应可添加";
+        AstSegmented iconSeg0 = new AstSegmented().addItem("a");
+        iconSeg0.addItem(new AstIcon(AstIcon.Type.CHECK));
+        // 纯图标段计数生效（demo 迁移：组件原只断 addItem 返回非 null，未断计数）
+        assert iconSeg0.getItemCount() == 2 : "纯图标段应计入段数, got " + iconSeg0.getItemCount();
 
         // ---- 组②：几何与绘制 ----
         seg.addItem("日").addItem("周").addItem("月");
@@ -658,6 +662,7 @@ public class AstSegmented extends AstInteractiveComponent {
         seg.setSelectedIndex(2);                       // 同值去重
         assert fired[0] == -1 : "同值 setSelectedIndex 不得重复通知";
         seg.setSelectedIndex(99);                      // 越界忽略
+        assert seg.getSelectedIndex() == 2 : "范围外下标应被忽略, got " + seg.getSelectedIndex(); // demo 迁移：原此处无断言
         seg.setSelectedIndex(-1);                      // 取消选中允许
         assert seg.getSelectedIndex() == -1 : "setSelectedIndex(-1) 应取消选中";
         press(seg, sum + 5);                           // 组件外 x：无选中变化

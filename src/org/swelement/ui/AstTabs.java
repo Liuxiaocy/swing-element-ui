@@ -600,6 +600,12 @@ public class AstTabs extends AstAbstractComponent {
         Dimension vp = vtabs.getPreferredSize();
         assert vp.width == DEFAULT_SIDEBAR_W + CONTENT_W : "vertical width = sidebarWidth+CONTENT_W, got " + vp.width;
         assert vp.height == Math.max(3 * ROW_H, 200) : "vertical height, got " + vp.height;
+        // 自定义侧栏宽传播（demo 迁移：组件原只断默认宽）
+        vtabs.setSidebarWidth(200);
+        Dimension vpc = vtabs.getPreferredSize();
+        assert vpc.width == 200 + CONTENT_W
+                : "自定义侧宽 vertical width = 200+CONTENT_W, got " + vpc.width;
+        vtabs.setSidebarWidth(DEFAULT_SIDEBAR_W); // 现场恢复
 
         // 命中测试
         assert vtabs.tabIndexAt(10, 40) == 1 : "vertical row1 hit, got " + vtabs.tabIndexAt(10, 40);

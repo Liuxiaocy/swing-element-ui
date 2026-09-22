@@ -543,6 +543,14 @@ public class AstSplitButton extends AstInteractiveComponent {
         assert sb.zoneAt(99) == ZONE_SEC : "x=w-1 应命中次级区";
         assert sb.zoneAt(100) == ZONE_NONE && sb.zoneAt(-1) == ZONE_NONE : "范围外应 ZONE_NONE";
 
+        // ---- 文字 API 与首选宽构成（demo 迁移：组件原无 getText/setText 往返与首选宽断言）----
+        AstSplitButton tb = new AstSplitButton("保存");
+        assert "保存".equals(tb.getText()) : "构造文字应可读回";
+        tb.setText("提交");
+        assert "提交".equals(tb.getText()) : "setText 应生效";
+        assert tb.getPreferredSize().width > SEC_W
+                : "首选宽应含主区 + 次级区, got " + tb.getPreferredSize().width;
+
         // ---- 尺寸档位（布局 T11 离群修复）：三档 {40,32,28}，默认档 32 与 AstButton 对齐 ----
         assert sb.getPreferredSize().height == 32 : "默认档高应为 32, got " + sb.getPreferredSize().height;
         sb.setSize(AstSplitButton.SIZE_LARGE);

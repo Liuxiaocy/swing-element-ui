@@ -416,6 +416,22 @@ public class AstRadio extends AstInteractiveComponent {
         br.anim.setProgress("fill", 0f);
         Graphics2D gx = img.createGraphics();
         try { br.paint(gx); } finally { gx.dispose(); }
+        // 未选中按钮态像素回归（demo 迁移）：背景不透明且不得主色填充（组件原只断选中态 == PRIMARY）
+        int upx = img.getRGB(8, bh / 2);
+        int ualpha = (upx >>> 24) & 0xFF;
+        assert ualpha == 255 : "button unselected bg opaque, alpha=" + ualpha;
+        assert (upx & 0xFFFFFF) != primRgb
+                : "button unselected bg must NOT be PRIMARY, got " + Integer.toHexString(upx & 0xFFFFFF);
+
+        // ---- Group 互斥 + 按钮样式组合（demo 迁移：组件原无 Group 契约断言）----
+        AstRadio rx = new AstRadio("X"); rx.setButtonStyle(true);
+        AstRadio ry = new AstRadio("Y"); ry.setButtonStyle(true);
+        rx.setSelected(true);
+        AstRadio.Group rg = new AstRadio.Group();
+        rg.add(rx); rg.add(ry);
+        assert rg.getSelected() == rx : "group initial selected";
+        ry.setSelected(true);
+        assert !rx.isSelected() && ry.isSelected() : "group exclusivity";
 
         // ---- 评审批 D：disabled 分支（圆形淡出 + 按钮模式灰派生）----
         Color disInk = disabledInk();

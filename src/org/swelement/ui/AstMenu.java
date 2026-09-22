@@ -880,6 +880,11 @@ public class AstMenu extends AstInteractiveComponent {
         Dimension vp = vmenu.getPreferredSize();
         assert vp.width == DEFAULT_SIDEBAR_W : "vertical sidebar width " + DEFAULT_SIDEBAR_W + ", got " + vp.width;
         assert vp.height == 3 * ROW_H : "vertical height = 3*ROW_H, got " + vp.height;
+        // setSidebarWidth 传入值应回写生效（demo 迁移：setter 传播契约，上方只断默认值）
+        vmenu.setSidebarWidth(200);
+        assert vmenu.getPreferredSize().width == 200
+                : "setSidebarWidth -> pref width, got " + vmenu.getPreferredSize().width;
+        vmenu.setSidebarWidth(DEFAULT_SIDEBAR_W);
         // 离屏绘制竖向不抛异常
         vmenu.setSize(DEFAULT_SIDEBAR_W, 3 * ROW_H);
         java.awt.image.BufferedImage vimg = new java.awt.image.BufferedImage(DEFAULT_SIDEBAR_W, 3 * ROW_H, java.awt.image.BufferedImage.TYPE_INT_ARGB);
