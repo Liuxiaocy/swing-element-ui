@@ -215,10 +215,10 @@ public class AstBreadcrumb extends AstAbstractComponent {
                 assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstBreadcrumb 末段（当前页）");
             } else if (isHovered) {
                 textColor = lerp(theme().getTextPrimary(), hoverInk(), hoverAlpha);
-                assertContrast(theme().getTextPrimary(), Color.WHITE, "AstBreadcrumb idle item");
+                assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstBreadcrumb idle item");
             } else {
                 textColor = theme().getTextPrimary();
-                assertContrast(theme().getTextPrimary(), Color.WHITE, "AstBreadcrumb idle item");
+                assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstBreadcrumb idle item");
             }
             String label = items.get(i);
             int maxItemW = 200;
