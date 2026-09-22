@@ -35,9 +35,8 @@ public class AstRadarChart extends AstChart {
 
     public AstRadarChart() { }
 
-    /** 首选尺寸放大（用户需求）：480×320 → 520×400，维度标签带与网格都有更充裕空间。 */
-    @Override
-    public Dimension getPreferredSize() { return new Dimension(520, 400); }
+    // 不覆写 getPreferredSize（原固定 520×400）：基类 preferredSize 自治（spec §9.5）
+    // 统一供数——有界父内填满可用区、无父兜底 480×320，子类覆写会使自治失效。
 
     public AstRadarChart(ChartData d) { setChartData(d); }
 

@@ -175,8 +175,8 @@ public class AstScatterChart extends AstChart {
 
     // ==================== 绘制 ====================
 
-    @Override
-    public Dimension getPreferredSize() { return new Dimension(480, 320); }
+    // 不覆写 getPreferredSize（原固定 480×320）：基类 preferredSize 自治（spec §9.5）
+    // 统一供数——有界父内填满可用区、无父兜底 480×320，子类覆写会使自治失效。
 
     @Override
     protected Point axisInsets(FontMetrics capFm) {

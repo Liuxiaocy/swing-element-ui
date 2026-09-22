@@ -12,13 +12,18 @@ import org.swelement.framework.AstDisplayComponent;
 
 import javax.swing.JComponent;
 import javax.swing.SwingUtilities;
+import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Insets;
 import java.awt.Point;
 import java.awt.Rectangle;
+import javax.swing.JFrame;
+import javax.swing.JPanel;
 import java.awt.Window;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -50,6 +55,12 @@ public abstract class AstChart extends AstDisplayComponent {
     private static final int TIP_OFFSET = 12;
     /** 隐藏系列图例的弱化 alpha。 */
     private static final float OFF_ALPHA = 0.35f;
+    /** 默认首选尺寸（无父容器时的兜底，保证 pack 阶段不塌陷；spec §9.5）。 */
+    private static final int DEFAULT_PREF_W = 480;
+    private static final int DEFAULT_PREF_H = 320;
+    /** 有界父容器内首选尺寸下限（父小于此值时兜底，spec §9.5）。 */
+    private static final int MIN_PREF_W = 240;
+    private static final int MIN_PREF_H = 160;
 
     /** 动画通道：入场生长。 */
     protected static final String A_ENTER = "enter";
@@ -249,12 +260,13 @@ public abstract class AstChart extends AstDisplayComponent {
                 if (onZoomPressed(e.getPoint())) return;  // zoomBand 优先：抑制图例点击
                 onLegendClick(e.getPoint());
             }
-            public void mouseReleased(MouseEvent e) {
-                onBrushReleased(e.getPoint());
-                dragMode = DragMode.NONE;
-            }
-        });
-        setPreferredSize(new Dimension(480, 320));
+        public void mouseReleased(MouseEvent e) {
+            onBrushReleased(e.getPoint());
+            dragMode = DragMode.NONE;
+        }
+    });
+        // 不在构造期 setPreferredSize 固定值（spec §9.5）：固定值会让 isPreferredSizeSet()
+        // 恒为 true，使 getPreferredSize 的自治计算失效；兜底 480×320 移入覆写的无父分支。
     }
 
     // ==================== 公开 API ====================
@@ -610,8 +622,23 @@ public abstract class AstChart extends AstDisplayComponent {
 
     // ==================== 布局与绘制 ====================
 
+    /**
+     * preferredSize 自治（spec §9.5）：显式 {@code setPreferredSize} 恒优先（demo 双设与
+     * 业务覆写不受影响）；否则父容器存在且宽度 &gt; 0 时返回填充父容器可用区的尺寸
+     * （宽/高各以 240×160 兜底）；无父容器（pack 前独立摆放）返回默认 480×320。
+     */
     @Override
-    public Dimension getPreferredSize() { return new Dimension(480, 320); }
+    public Dimension getPreferredSize() {
+        if (isPreferredSizeSet()) return super.getPreferredSize();
+        Container parent = getParent();
+        if (parent != null && parent.getWidth() > 0) {
+            Insets in = parent.getInsets();
+            int w = Math.max(MIN_PREF_W, parent.getWidth() - in.left - in.right);
+            int h = Math.max(MIN_PREF_H, parent.getHeight() - in.top - in.bottom);
+            return new Dimension(w, h);
+        }
+        return new Dimension(DEFAULT_PREF_W, DEFAULT_PREF_H);
+    }
 
     @Override
     protected void paintComponent(Graphics g) {
@@ -1199,6 +1226,58 @@ public abstract class AstChart extends AstDisplayComponent {
                 : "hover 时长应对齐 getAnimFast, got " + anim.get(A_HOVER).getBaseDurationMs();
         assert anim.get(A_LEGEND).getBaseDurationMs() == Math.max(1, theme().getAnimBase())
                 : "legend 时长应对齐 getAnimBase, got " + anim.get(A_LEGEND).getBaseDurationMs();
+
+        // ⓪a（T14，spec §9.5）preferredSize 自治三态：无父=默认 480×320；有界父=填充父
+        // 可用区；父小于下限=240×160 兜底。显式 setPreferredSize 恒优先（demo 双设不冲突）。
+        AstChart psChart = stub();
+        Dimension noParent = psChart.getPreferredSize();
+        assert noParent.width == DEFAULT_PREF_W && noParent.height == DEFAULT_PREF_H
+                : "无父时 preferredSize 应为默认 " + DEFAULT_PREF_W + "×" + DEFAULT_PREF_H
+                  + ", got " + noParent;
+        psChart.setPreferredSize(new Dimension(600, 400));
+        Dimension explicit = psChart.getPreferredSize();
+        assert explicit.width == 600 && explicit.height == 400
+                : "显式 setPreferredSize 应优先于自治计算, got " + explicit;
+        psChart.setPreferredSize(null); // 复位，继续自治路径断言
+
+        final AstChart fChart = psChart;
+        final Dimension[] filled = new Dimension[1];
+        final Dimension[] floored = new Dimension[1];
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                JFrame jf = new JFrame();
+                try {
+                    JPanel host = new JPanel(new BorderLayout());
+                    host.add(fChart, BorderLayout.CENTER);
+                    jf.setContentPane(host);
+                    jf.pack(); // 先建 peer 完成首轮布局（无 peer 时 validate 不排版）
+                    jf.setSize(900, 700);
+                    jf.validate();
+                    Insets hin = host.getInsets();
+                    filled[0] = fChart.getPreferredSize();
+                    assert filled[0].width == host.getWidth() - hin.left - hin.right
+                            && filled[0].height == host.getHeight() - hin.top - hin.bottom
+                            : "有界父内 preferredSize 应填充父容器可用区, got " + filled[0]
+                              + " vs host " + host.getSize();
+                    jf.setSize(200, 120);
+                    jf.validate();
+                    floored[0] = fChart.getPreferredSize();
+                } finally {
+                    jf.dispose();
+                }
+            }});
+        } catch (Exception e) {
+            Throwable cause = e instanceof java.lang.reflect.InvocationTargetException
+                    ? e.getCause() : e;
+            throw new AssertionError("preferredSize 自治 EDT 断言失败: " + cause, cause);
+        }
+        assert filled[0] != null && filled[0].width > DEFAULT_PREF_W
+                && filled[0].height > DEFAULT_PREF_H
+                : "有界父(≥900×700)内应填满可用区, got " + filled[0];
+        assert floored[0] != null && floored[0].width == MIN_PREF_W
+                && floored[0].height == MIN_PREF_H
+                : "父小于下限时 preferredSize 应兜底 " + MIN_PREF_W + "×" + MIN_PREF_H
+                  + ", got " + floored[0];
 
         // ⓪b（用户需求）纵向网格线：paintXGridLines 在类目带中心画 borderLighter 1px 竖线
         AstChart gridStub = new AstChart() {
