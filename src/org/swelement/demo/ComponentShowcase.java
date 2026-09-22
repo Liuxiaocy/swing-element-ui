@@ -327,8 +327,8 @@ public class ComponentShowcase {
             "});\n" +
             "\n" +
             "// 自定义按钮文案（okText / cancelText 重载）\n" +
-            "AstDialog.show(owner, \"删除确认\", new AstTextArea(\"该操作不可恢复\", 2, 22),\n" +
-            "        \"删 除\", \"取 消\",\n" +
+            "AstDialog.show(owner, \"删除确认\", \"删 除\", \"取 消\",\n" +
+            "        new AstTextArea(\"该操作不可恢复\", 2, 22),\n" +
             "        new AstDialog.ResultCallback() {\n" +
             "            public void onResult(int resultCode) { /* 同一回调协议 */ }\n" +
             "});";
