@@ -2890,11 +2890,14 @@ public class ComponentShowcase {
         });
         p.add(row(null, bc, echo));
 
-        // ---- 展示矩阵 rollout 批 2：themeCompare 豁免——AstBreadcrumb 的 idle 项对比度断言在组件内
-        //      硬编码对照面 Color.WHITE（AstBreadcrumb.java paintComponent），不读任何可设背景；
-        //      暗色主题捕获绘制时 fg=暗主题 textPrimary（浅色）vs WHITE 必然 AssertionError（1.21:1），
-        //      demo 侧无旋钮可绕开（非 AstDivider 式「显式背景优先」逻辑），按「组件零改动」约束豁免，
-        //      组件断言对照面未随主题（应为主题 fillBlank）记入跟进项（详见 rollout 批 2 报告）----
+        // ---- 展示矩阵 rollout 批 2：themeCompare——组件 idle 项对比度断言原硬编码 Color.WHITE
+        //      对照面（暗色捕获必炸），已由 8b5d1ae 修复为 theme().getFillBlank()（暗色探针实证），
+        //      豁免解除：8b5d1ae 前的原始说明见 rollout 批 2 报告 ----
+        p.add(ShowcaseSections.themeCompare("AstBreadcrumb", new Supplier<JComponent>() {
+            public JComponent get() {
+                return new AstBreadcrumb(new ArrayList<String>(Arrays.asList("首页", "组件", "AstBreadcrumb")));
+            }
+        }));
         return p;
     }
 

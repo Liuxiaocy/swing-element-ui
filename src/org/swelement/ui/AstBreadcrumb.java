@@ -335,7 +335,7 @@ public class AstBreadcrumb extends AstAbstractComponent {
         assert bc.getItems().size() == 2 : "2 after setItems";
 
         // 对比度
-        assertContrast(theme().getTextPrimary(), Color.WHITE, "breadcrumb text on white");
+        assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "breadcrumb text on white");
 
         // listener + paint + click on EDT
         final int[] clicked = {-99};
