@@ -584,7 +584,7 @@ public class ComponentShowcase {
             "AstStatistic users = new AstStatistic(\"活跃用户\", 12864);\n" +            "users.setDelta(12.5);                      // 增长率（正负自动着色）\n" +            "users.setValue(15320);                     // 更新数值\n" +            "users.setLabel(\"日活\");                   // 更新标签\n" +            "users.setFormat(java.text.NumberFormat.getNumberInstance()); // 数值格式   // sample: skip";
 
     /**
-     * 构建全量注册表（71 条 = ui 包 70 个公开组件 Entry（56 widget + 15 图表）+ 1 页「布局体系」实景；
+     * 构建全量注册表（72 条 = ui 包 71 个公开组件 Entry（56 widget + 15 图表）+ 1 页「布局体系」实景；
      * displayName = 菜单/概览显示中文名）。图表 15 条为暗色图表批 T3 自退役 AstChartDemo（d582830）
      * 恢复改写：每图一页，页内保留原对数色标开关（热力/日历热力）与「导出 PNG」按钮（全图）。
      */
