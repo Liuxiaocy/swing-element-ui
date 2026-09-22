@@ -19,7 +19,7 @@
 
 **技术栈：** Java 8+ / Swing / FlatLaf（可选）
 
-**入口类：** `org.swelement.demo.ComponentShowcase`（`src/org/swelement/demo/AstThemeDemo.java`）
+**入口类：** `org.swelement.demo.ComponentShowcase`（`src/org/swelement/demo/ComponentShowcase.java`）
 
 ---
 

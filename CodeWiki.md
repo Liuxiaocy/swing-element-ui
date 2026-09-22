@@ -941,20 +941,20 @@ javac -encoding UTF-8 -d out @.sources.txt
 编译后 class 文件位于 `out/` 目录下。通过 `java -cp out` 指定类路径运行：
 
 ```cmd
-java -cp out org.swelement.demo.ButtonDemo
-java -cp out org.swelement.demo.InputDemo
-java -cp out org.swelement.demo.CheckboxDemo
-java -cp out org.swelement.demo.RadioDemo
-java -cp out org.swelement.demo.SwitchDemo
-java -cp out org.swelement.demo.SliderDemo
-java -cp out org.swelement.demo.SelectDemo
-java -cp out org.swelement.demo.TabsDemo
-java -cp out org.swelement.demo.PaginationDemo
-java -cp out org.swelement.demo.MenuDemo
-java -cp out org.swelement.demo.TagDemo
-java -cp out org.swelement.demo.ProgressDemo
-java -cp out org.swelement.demo.BadgeDemo
-java -cp out org.swelement.demo.AlertDemo
+java -cp out org.swelement.demo.ComponentShowcase
+java -cp out org.swelement.demo.ComponentShowcase
+java -cp out org.swelement.demo.ComponentShowcase
+java -cp out org.swelement.demo.ComponentShowcase
+java -cp out org.swelement.demo.ComponentShowcase
+java -cp out org.swelement.demo.ComponentShowcase
+java -cp out org.swelement.demo.ComponentShowcase
+java -cp out org.swelement.demo.ComponentShowcase
+java -cp out org.swelement.demo.ComponentShowcase
+java -cp out org.swelement.demo.ComponentShowcase
+java -cp out org.swelement.demo.ComponentShowcase
+java -cp out org.swelement.demo.ComponentShowcase
+java -cp out org.swelement.demo.ComponentShowcase
+java -cp out org.swelement.demo.ComponentShowcase
 ```
 
 ### 8.4 运行核心自检（断言验证）

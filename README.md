@@ -42,72 +42,72 @@ java -ea -cp out org.swelement.ui.AstPagination
 
 ## 组件总览
 
-> 文档列为组件说明页（`docs/components/` 下），Demo 列为可运行的演示类。
-> 图表 Demo（`AstChartDemo`）为菜单导航（分类菜单 → 每图一页）。
-> 未列出的组件已在 `AstAdvancedDemo` / `FrameworkDemo` 中展示。
+> 文档列为组件说明页（`docs/components/` 下）。Demo 已收敛：全部组件演示见
+> `org.swelement.demo.ComponentShowcase`（七大分类 + 布局体系实景页，菜单导航 → 每组件一页）。
+> 历史 47 个独立 `*Demo` 类已退役（2026-09-22，见 CHANGELOG [未发布]），表中 Demo 列为该组件在 Showcase 中的所在分类。
 
 | 组件 | 文档 | Demo |
 |------|------|------|
-| Alert 提示 | [文档](docs/components/alert.md) | AlertDemo |
-| Avatar 头像 | — | AstAvatarDemo |
-| Badge 角标 | [文档](docs/components/badge.md) | BadgeDemo |
-| BarChart 柱状图 | [文档](docs/components/barchart.md) | AstChartDemo |
-| BoxPlotChart 箱线图 | [文档](docs/components/boxplotchart.md) | AstChartDemo |
-| Breadcrumb 面包屑 | [文档](docs/components/breadcrumb.md) | AstBreadcrumbDemo |
-| Button 按钮 | [文档](docs/components/button.md) | ButtonDemo |
+| Alert 提示 | [文档](docs/components/alert.md) | Showcase·反馈 |
+| Avatar 头像 | — | Showcase·数据展示 |
+| Badge 角标 | [文档](docs/components/badge.md) | Showcase·数据展示 |
+| BarChart 柱状图 | [文档](docs/components/barchart.md) | Showcase·图表 |
+| BoxPlotChart 箱线图 | [文档](docs/components/boxplotchart.md) | Showcase·图表 |
+| Breadcrumb 面包屑 | [文档](docs/components/breadcrumb.md) | Showcase·导航 |
+| Button 按钮 | [文档](docs/components/button.md) | Showcase·表单 |
 | Calendar 日历 | — | — |
-| CalendarHeatmap 日历热力图 | [文档](docs/components/calendarheatmap.md) | AstChartDemo |
-| CandlestickChart K 线图 | [文档](docs/components/candlestickchart.md) | AstChartDemo |
-| Card 卡片 | — | AstCardDemo |
+| CalendarHeatmap 日历热力图 | [文档](docs/components/calendarheatmap.md) | Showcase·图表 |
+| CandlestickChart K 线图 | [文档](docs/components/candlestickchart.md) | Showcase·图表 |
+| Card 卡片 | — | Showcase·数据展示 |
 | Carousel 走马灯 | — | — |
 | Cascader 级联选择 | — | — |
-| Checkbox 多选框 | [文档](docs/components/checkbox.md) | AstCheckboxDemo |
+| Checkbox 多选框 | [文档](docs/components/checkbox.md) | Showcase·表单 |
 | CloseButton 关闭按钮 | — | — |
-| Collapse 折叠面板 | [文档](docs/components/collapse.md) | AstCollapseDemo |
-| Container 布局容器 | — | AstContainerDemo |
-| DatePicker 日期选择 | [文档](docs/components/datepicker.md) | AstDatePickerDemo |
+| Collapse 折叠面板 | [文档](docs/components/collapse.md) | Showcase·数据展示 |
+| Container 布局容器 | — | Showcase·布局 |
+| DatePicker 日期选择 | [文档](docs/components/datepicker.md) | Showcase·表单 |
 | Dialog 对话框 | — | — |
 | Divider 分割线 | — | — |
 | Drawer 抽屉 | — | — |
 | Dropdown 下拉菜单 | — | — |
-| Funnel 漏斗图 | [文档](docs/components/funnel.md) | AstChartDemo |
-| Form 表单 | — | AstFormDemo |
-| Gauge 仪表盘 | [文档](docs/components/gauge.md) | AstChartDemo |
-| Heatmap 热力图 | [文档](docs/components/heatmap.md) | AstChartDemo |
-| Icon 图标 | — | AstIconDemo |
-| Input 输入框 | [文档](docs/components/input.md) | InputDemo |
+| Funnel 漏斗图 | [文档](docs/components/funnel.md) | Showcase·图表 |
+| Form 表单 | — | Showcase·表单 |
+| Gauge 仪表盘 | [文档](docs/components/gauge.md) | Showcase·图表 |
+| Heatmap 热力图 | [文档](docs/components/heatmap.md) | Showcase·图表 |
+| Icon 图标 | — | Showcase·数据展示 |
+| Input 输入框 | [文档](docs/components/input.md) | Showcase·表单 |
 | InputNumber 数字输入 | — | — |
-| LineChart 折线图 | [文档](docs/components/linechart.md) | AstChartDemo |
-| Loading 加载 | — | AstLoadingDemo |
-| Menu 导航菜单 | [文档](docs/components/menu.md) | AstMenuDemo |
+| LineChart 折线图 | [文档](docs/components/linechart.md) | Showcase·图表 |
+| Loading 加载 | — | Showcase·反馈 |
+| Menu 导航菜单 | [文档](docs/components/menu.md) | Showcase·导航 |
 | Message 消息 | — | — |
 | MessageBox 弹框 | — | — |
-| Pagination 分页 | [文档](docs/components/pagination.md) | PaginationDemo |
-| PieChart 饼图 | [文档](docs/components/piechart.md) | AstChartDemo |
-| Popover 弹出框 | — | AstPopupDemo |
-| Progress 进度条 | [文档](docs/components/progress.md) | ProgressDemo |
-| RadarChart 雷达图 | [文档](docs/components/radarchart.md) | AstChartDemo |
-| Radio 单选框 | [文档](docs/components/radio.md) | AstRadioDemo |
+| Pagination 分页 | [文档](docs/components/pagination.md) | Showcase·导航 |
+| PieChart 饼图 | [文档](docs/components/piechart.md) | Showcase·图表 |
+| Popover 弹出框 | — | Showcase·反馈 |
+| Progress 进度条 | [文档](docs/components/progress.md) | Showcase·反馈 |
+| RadarChart 雷达图 | [文档](docs/components/radarchart.md) | Showcase·图表 |
+| Radio 单选框 | [文档](docs/components/radio.md) | Showcase·表单 |
 | Rate 评分 | — | — |
-| SankeyChart 桑基图 | [文档](docs/components/sankeychart.md) | AstChartDemo |
-| ScatterChart 散点图 | [文档](docs/components/scatterchart.md) | AstChartDemo |
-| Select 选择器 | [文档](docs/components/select.md) | SelectDemo |
-| Slider 滑块 | [文档](docs/components/slider.md) | SliderDemo |
-| Sparkline 迷你图 | [文档](docs/components/sparkline.md) | AstChartDemo |
-| Statistic 统计数值 | [文档](docs/components/statistic.md) | AstChartDemo |
-| Steps 步骤条 | [文档](docs/components/steps.md) | AstStepsDemo |
-| Switch 开关 | [文档](docs/components/switch.md) | SwitchDemo |
-| Table 表格 | — | AstTableDemo |
-| Tabs 标签页 | [文档](docs/components/tabs.md) | AstTabsDemo |
-| Tag 标记 | [文档](docs/components/tag.md) | TagDemo |
+| SankeyChart 桑基图 | [文档](docs/components/sankeychart.md) | Showcase·图表 |
+| ScatterChart 散点图 | [文档](docs/components/scatterchart.md) | Showcase·图表 |
+| Select 选择器 | [文档](docs/components/select.md) | Showcase·表单 |
+| Slider 滑块 | [文档](docs/components/slider.md) | Showcase·表单 |
+| Sparkline 迷你图 | [文档](docs/components/sparkline.md) | Showcase·图表 |
+| Statistic 统计数值 | [文档](docs/components/statistic.md) | Showcase·图表 |
+| Steps 步骤条 | [文档](docs/components/steps.md) | Showcase·导航 |
+| Switch 开关 | [文档](docs/components/switch.md) | Showcase·表单 |
+| Table 表格 | — | Showcase·数据展示 |
+| Tabs 标签页 | [文档](docs/components/tabs.md) | Showcase·导航 |
+| Tag 标记 | [文档](docs/components/tag.md) | Showcase·数据展示 |
 | TextArea 多行输入 | — | — |
-| TimePicker 时间选择 | [文档](docs/components/timepicker.md) | AstTimePickerDemo |
-| Timeline 时间线 | [文档](docs/components/timeline.md) | AstTimelineDemo |
-| Tooltip 文字提示 | — | AstPopupDemo |
+| TimePicker 时间选择 | [文档](docs/components/timepicker.md) | Showcase·表单 |
+| Timeline 时间线 | [文档](docs/components/timeline.md) | Showcase·数据展示 |
+| Tooltip 文字提示 | — | Showcase·反馈 |
 | Transfer 穿梭框 | — | — |
 | Tree 树形控件 | — | — |
-| Treemap 矩形树图 | [文档](docs/components/treemap.md) | AstChartDemo |
-| WaterfallChart 瀑布图 | [文档](docs/components/waterfallchart.md) | AstChartDemo |
+| Treemap 矩形树图 | [文档](docs/components/treemap.md) | Showcase·图表 |
+| WaterfallChart 瀑布图 | [文档](docs/components/waterfallchart.md) | Showcase·图表 |
 
 ## 数据可视化 V5 变更注记
 
