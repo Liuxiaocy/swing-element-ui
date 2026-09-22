@@ -49,7 +49,7 @@ import java.util.function.Supplier;
  *
  * <p>自检：{@code java -ea -cp out org.swelement.demo.ShowcaseSections}
  * （三工厂基本断言：快照非空且确为暗色底、主题现场恢复、缓存防重复捕获、
- * sizeTierRow 子组件数与档位切换真实生效、交互区子组件数）。
+ * sizeTierRow 子组件数与档位切换真实生效、交互区子组件数、捕获期间 isCapturing 探针）。
  */
 public final class ShowcaseSections {
 
@@ -252,7 +252,8 @@ public final class ShowcaseSections {
      * 三工厂基本断言（须在 EDT 调用、默认主题已就绪）：
      * ① sizeTierRow 子组件数 + 档位切换真实生效（40/32/28）；
      * ② themeCompare 快照非空且确为暗色底、主题现场恢复、同 key 复用缓存不重复捕获；
-     * ③ interactionArea 子组件数。
+     * ③ interactionArea 子组件数；
+     * ④ isCapturing 探针：临时主题监听在捕获期间观察到 capturing=true、结束后复位 false（终审 Minor-3）。
      */
     static void checkBasics() {
         String before = ThemeManager.getCurrent().getName();
@@ -306,6 +307,27 @@ public final class ShowcaseSections {
         AstSection ia = interactionArea("提示文案", new JLabel("内容一"), new JLabel("内容二"));
         assert ia.getContentColumn().getComponentCount() == 2
                 : "interactionArea 子组件数应为 2, got " + ia.getContentColumn().getComponentCount();
+
+        // ---- ④ isCapturing 探针（终审 Minor-3）：捕获期间主题回调必须观察到 capturing=true，
+        //      结束后复位 false（ComponentShowcase 主题监听的早退守卫据此免于重建风暴）----
+        final java.util.List<Boolean> captureFlags = new java.util.ArrayList<Boolean>();
+        ThemeManager.ThemeChangeListener probe = new ThemeManager.ThemeChangeListener() {
+            public void onThemeChanged(Theme oldTheme, Theme newTheme) {
+                captureFlags.add(isCapturing());   // 记录每次回调现场的 capturing 值
+            }
+        };
+        ThemeManager.addThemeChangeListener(probe);
+        try {
+            // 专用缓存 key：保证真实捕获（缓存命中不会 setCurrent、探针收不到回调）
+            themeCompare("check.capture.probe", new Supplier<JComponent>() {
+                public JComponent get() { return new AstButton("探针", AstButton.PRIMARY, false); }
+            });
+        } finally {
+            ThemeManager.removeThemeChangeListener(probe);   // 用后注销，不污染后续监听
+        }
+        assert !captureFlags.isEmpty() : "捕获探针：专用 key 应真实捕获并触发主题回调, got " + captureFlags;
+        assert captureFlags.contains(true) : "捕获期间主题回调应观察到 isCapturing()==true, got " + captureFlags;
+        assert !isCapturing() : "捕获结束后 isCapturing() 必须复位 false";
 
         assert before.equals(ThemeManager.getCurrent().getName()) : "checkBasics 结束主题现场应恢复";
     }
