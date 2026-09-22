@@ -39,7 +39,8 @@ import java.util.function.Supplier;
  *       {@code ThemeManager.setCurrent("element-dark")} → 目标控件离屏 paint 到
  *       {@link BufferedImage} → {@code finally} 恢复原主题；快照按 cacheKey 缓存
  *       （静态 Map），重复进入试点页直接复用图，<b>绝不重复切全局主题</b>。
- *       捕获期间 {@link #capturing} 置位，ComponentShowcase 的主题监听据此跳过整体重建
+ *       捕获期间捕获计数 +1（{@link #isCapturing()} = 计数&gt;0，可重入），
+ *       ComponentShowcase 的主题监听据此跳过整体重建
  *       （否则临时切换会触发重建风暴）。</li>
  *   <li>{@link #interactionArea(String, JComponent...)}：交互演示分区（AstSection 包裹 + 提示文案），
  *       内容由各组件页自带。</li>
@@ -68,11 +69,21 @@ public final class ShowcaseSections {
     /** 捕获计数（自检断言「缓存防重复捕获」用）。 */
     private static int captureCount;
 
-    /** 快照捕获进行中标志：ComponentShowcase 主题监听据此跳过整体重建。 */
-    private static boolean capturing;
+    /**
+     * 快照捕获嵌套计数（可重入）：&gt;0 表示捕获进行中，ComponentShowcase 主题监听
+     * 据此跳过整体重建。仅经 {@link #enterCapture()}/{@link #exitCapture()} 成对增减，
+     * 嵌套捕获（如 unitFactory 内再建 themeCompare）不会互相复位。
+     */
+    private static int captureDepth;
 
-    /** 捕获进行中？（包私有：ComponentShowcase 主题监听查询）。 */
-    static boolean isCapturing() { return capturing; }
+    /** 捕获进行中？（包私有：ComponentShowcase 主题监听查询；语义 = 捕获计数 &gt; 0）。 */
+    static boolean isCapturing() { return captureDepth > 0; }
+
+    /** 进入快照捕获：计数 +1。私有，仅与 {@link #exitCapture()} 成对使用。 */
+    private static void enterCapture() { captureDepth++; }
+
+    /** 退出快照捕获：计数 -1，递减到 0 才复位「捕获进行中」标志语义。私有成对方法。 */
+    private static void exitCapture() { captureDepth--; }
 
     /** 累计真实捕获次数（自检用）。 */
     static int captureCount() { return captureCount; }
@@ -175,12 +186,13 @@ public final class ShowcaseSections {
     /**
      * 真实捕获暗色快照：临时 setCurrent(element-dark) → 构建单元并离屏 paint → finally 恢复原主题。
      * 捕获期间禁用全局动画（ThemeTransition 退化为直接执行，无窗口快照覆盖层），
-     * 且 {@link #capturing} 置位令 ComponentShowcase 主题监听跳过整体重建。
+     * 且经 {@link #enterCapture()}/{@link #exitCapture()} 置位捕获计数
+     * （{@link #isCapturing()} = 计数&gt;0）令 ComponentShowcase 主题监听跳过整体重建。
      */
     private static BufferedImage captureDarkSnapshot(String cacheKey, Supplier<JComponent> unitFactory) {
         String savedTheme = ThemeManager.getCurrent().getName();
         boolean savedAnim = Animator.isAnimationsEnabled();
-        capturing = true;
+        enterCapture();
         try {
             Animator.setAnimationsEnabled(false);
             ThemeManager.setCurrent(DARK_THEME);
@@ -190,9 +202,9 @@ public final class ShowcaseSections {
             captureCount++;
             return img;
         } finally {
-            ThemeManager.setCurrent(savedTheme);   // 先恢复主题（监听器在 capturing 复位前触发，被守卫跳过）
+            ThemeManager.setCurrent(savedTheme);   // 先恢复主题（监听器在 exitCapture 复位前触发，被守卫跳过）
             Animator.setAnimationsEnabled(savedAnim);
-            capturing = false;
+            exitCapture();                          // 递减到 0 才复位「捕获进行中」语义
         }
     }
 

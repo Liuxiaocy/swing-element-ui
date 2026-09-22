@@ -1167,7 +1167,27 @@ public class ComponentShowcase {
         r2.add(lbl("← 旋转中"));
         r2.add(spin);
         p.add(r2);
+
+        // ---- 展示矩阵 rollout 批 1：明暗对照
+        //     （AstIcon 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstIcon", new Supplier<JComponent>() {
+            public JComponent get() { return iconCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstIcon 页）：语义色 + 常规色一行图标（构建时取当前主题色）。 */
+    private static JComponent iconCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        Theme t = ThemeManager.getCurrent();
+        u.add(new AstIcon(AstIcon.Type.SUCCESS, t.getSuccess(), 20));
+        u.add(new AstIcon(AstIcon.Type.WARNING, t.getWarning(), 20));
+        u.add(new AstIcon(AstIcon.Type.ERROR, t.getDanger(), 20));
+        u.add(new AstIcon(AstIcon.Type.INFO, t.getInfo(), 20));
+        u.add(new AstIcon(AstIcon.Type.SETTING, t.getTextRegular(), 20));
+        u.add(new AstIcon(AstIcon.Type.USER, t.getTextRegular(), 20));
+        return u;
     }
 
     private static JComponent demoStyledLabel() {
@@ -1184,7 +1204,28 @@ public class ComponentShowcase {
                 .bg(ThemeManager.getCurrent().getWarning()).build());
         p.add(row(null, l1));
         p.add(row(null, l2));
+
+        // ---- 展示矩阵 rollout 批 1：明暗对照
+        //     （AstStyledLabel 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstStyledLabel", new Supplier<JComponent>() {
+            public JComponent get() { return styledLabelCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstStyledLabel 页）：主色加粗 + 警告色区间两枚富文本标签。 */
+    private static JComponent styledLabelCompareUnit() {
+        JPanel u = new JPanel(new GridLayout(0, 1, 0, 4));
+        u.setOpaque(false);
+        AstStyledLabel a = new AstStyledLabel("Swing Element UI — 组件总览");
+        a.addStyleRange(0, 16, AstStyledLabel.StyleRange.builder()
+                .fg(ThemeManager.getCurrent().getPrimary()).bold().build());
+        AstStyledLabel b = new AstStyledLabel("警告：磁盘空间不足");
+        b.addStyleRange(0, 2, AstStyledLabel.StyleRange.builder()
+                .fg(ThemeManager.getCurrent().getDanger()).bold().build());
+        u.add(a);
+        u.add(b);
+        return u;
     }
 
     private static JComponent demoTag() {
@@ -1202,7 +1243,26 @@ public class ComponentShowcase {
         AstTag disabled = new AstTag("禁用", AstTag.INFO, false);
         disabled.setEnabled(false);
         p.add(row(null, plain, closable, disabled));
+
+        // ---- 展示矩阵 rollout 批 1：尺寸档位 / 明暗对照 ----
+        p.add(ShowcaseSections.sizeTierRow(new AstTag("档位标签", AstTag.PRIMARY, false)));
+        p.add(ShowcaseSections.themeCompare("AstTag", new Supplier<JComponent>() {
+            public JComponent get() { return tagCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstTag 页）：三类型 + plain 一行标签。 */
+    private static JComponent tagCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        AstTag pl = new AstTag("Plain", AstTag.PRIMARY, false);
+        pl.setEffect(AstTag.EFFECT_PLAIN);
+        u.add(new AstTag("Primary", AstTag.PRIMARY, false));
+        u.add(new AstTag("Success", AstTag.SUCCESS, false));
+        u.add(new AstTag("Danger", AstTag.DANGER, false));
+        u.add(pl);
+        return u;
     }
 
     private static JComponent demoDivider() {
@@ -1215,7 +1275,31 @@ public class ComponentShowcase {
         p.add(row(null, new AstButton("上一页"), new AstDivider(AstDivider.VERTICAL),
                 new AstButton("下一页"), new AstDivider(AstDivider.VERTICAL),
                 new AstButton("刷新")));
+
+        // ---- 展示矩阵 rollout 批 1：明暗对照
+        //     （AstDivider 无 setSize(SizeTier) 档位 API，无尺寸档位区；纯静态页按本批约定不加交互区）----
+        p.add(ShowcaseSections.themeCompare("AstDivider", new Supplier<JComponent>() {
+            public JComponent get() { return dividerCompareUnit(); }
+        }));
         return p;
+    }
+
+    /**
+     * 明暗对照单元（AstDivider 页）：带文字水平分割线 + 垂直分割线。
+     * 分割线显式背景取当前主题 fillBlank——AstDivider 文字挖底「显式背景优先」，
+     * 离屏快照没有宿主页面背景，不显式设值会落回 Swing 默认灰底，
+     * 暗色捕获时与主题文字色对比度断言不过（明暗两栏均与页面底色一致）。
+     */
+    private static JComponent dividerCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        AstDivider h = new AstDivider(AstDivider.HORIZONTAL, "居中");
+        h.setBackground(ThemeManager.getCurrent().getFillBlank());
+        u.add(fixed(h, 280, 24));
+        u.add(new AstButton("上一页"));
+        u.add(new AstDivider(AstDivider.VERTICAL));
+        u.add(new AstButton("下一页"));
+        return u;
     }
 
     private static JComponent demoCard() {
@@ -1234,7 +1318,24 @@ public class ComponentShowcase {
         hc.add(new AstButton("详情", AstButton.DEFAULT, false));
         hover.setContent(hc);
         p.add(row(null, fixed(simple, 260, 140), fixed(hover, 260, 140)));
+
+        // ---- 展示矩阵 rollout 批 1：明暗对照
+        //     （AstCard 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstCard", new Supplier<JComponent>() {
+            public JComponent get() { return cardCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstCard 页）：带内容的基础卡片。 */
+    private static JComponent cardCompareUnit() {
+        AstCard card = new AstCard("基础卡片");
+        JPanel cc = new JPanel(new GridLayout(2, 1, 0, 4));
+        cc.setOpaque(false);
+        cc.add(lbl("近 30 天订单量 1,024 单"));
+        cc.add(lbl("较上周增长 12%"));
+        card.setContent(cc);
+        return fixed(card, 240, 110);
     }
 
     private static JComponent demoAvatar() {
@@ -1244,7 +1345,22 @@ public class ComponentShowcase {
                 new AstAvatar(new Color(0x67C23A), "El", 48, AstAvatar.SQUARE),
                 new AstAvatar('U', 32, AstAvatar.CIRCLE),
                 new AstAvatar(new Color(0xE6A23C), "Admin", 64, AstAvatar.SQUARE)));
+
+        // ---- 展示矩阵 rollout 批 1：明暗对照
+        //     （AstAvatar 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstAvatar", new Supplier<JComponent>() {
+            public JComponent get() { return avatarCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstAvatar 页）：文字头像 / 色底头像两枚。 */
+    private static JComponent avatarCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        u.add(new AstAvatar('S', 48, AstAvatar.CIRCLE));
+        u.add(new AstAvatar(new Color(0x67C23A), "El", 48, AstAvatar.SQUARE));
+        return u;
     }
 
     private static JComponent demoBadge() {
@@ -1264,7 +1380,31 @@ public class ComponentShowcase {
         avatarBadge.setContent(new AstAvatar('A', 48, AstAvatar.CIRCLE));
         avatarBadge.setCount(6);
         p.add(row(null, count, dot, overflow, avatarBadge));
+
+        // ---- 展示矩阵 rollout 批 1：尺寸档位 / 明暗对照 ----
+        AstBadge tierBadge = new AstBadge();
+        tierBadge.setContent(new AstButton("档位"));
+        tierBadge.setCount(8);
+        p.add(ShowcaseSections.sizeTierRow(tierBadge));
+        p.add(ShowcaseSections.themeCompare("AstBadge", new Supplier<JComponent>() {
+            public JComponent get() { return badgeCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstBadge 页）：数字徽标 / 圆点徽标。 */
+    private static JComponent badgeCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 4));
+        u.setOpaque(false);
+        AstBadge cnt = new AstBadge();
+        cnt.setContent(new AstButton("评论"));
+        cnt.setCount(12);
+        AstBadge dotB = new AstBadge();
+        dotB.setContent(new AstButton("消息"));
+        dotB.setDot(true);
+        u.add(cnt);
+        u.add(dotB);
+        return u;
     }
 
     private static JComponent demoContainer() {
@@ -1284,7 +1424,31 @@ public class ComponentShowcase {
         foot.setHorizontalAlignment(SwingConstants.CENTER);
         c.setFooter(foot);
         p.add(fixed(c, 660, 320));
+
+        // ---- 展示矩阵 rollout 批 1：明暗对照
+        //     （AstContainer 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstContainer", new Supplier<JComponent>() {
+            public JComponent get() { return containerCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstContainer 页）：四区域小型布局容器。 */
+    private static JComponent containerCompareUnit() {
+        AstContainer unit = new AstContainer(AstContainer.HORIZONTAL);
+        JLabel head = lbl("Header 页头");
+        head.setHorizontalAlignment(SwingConstants.CENTER);
+        unit.setHeader(head);
+        JLabel aside = lbl("Aside 侧栏");
+        aside.setHorizontalAlignment(SwingConstants.CENTER);
+        unit.setAside(aside);
+        JLabel main = lbl("Main 主内容区");
+        main.setHorizontalAlignment(SwingConstants.CENTER);
+        unit.setMain(main);
+        JLabel foot = lbl("Footer 页脚");
+        foot.setHorizontalAlignment(SwingConstants.CENTER);
+        unit.setFooter(foot);
+        return fixed(unit, 440, 180);
     }
 
     private static JComponent demoInput() {
@@ -1353,7 +1517,24 @@ public class ComponentShowcase {
         AstTextArea disabled = new AstTextArea("禁用状态", 4, 20);
         disabled.setEnabled(false);
         p.add(row(null, new AstTextArea("请输入多行内容", 4, 24), fixed(disabled, 240, 90)));
+
+        // ---- 展示矩阵 rollout 批 1：尺寸档位 / 明暗对照 ----
+        p.add(ShowcaseSections.sizeTierRow(new AstTextArea("档位文本域", 2, 18)));
+        p.add(ShowcaseSections.themeCompare("AstTextArea", new Supplier<JComponent>() {
+            public JComponent get() { return textAreaCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstTextArea 页）：正常 / 禁用两枚文本域。 */
+    private static JComponent textAreaCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        AstTextArea d = new AstTextArea("禁用状态", 3, 14);
+        d.setEnabled(false);
+        u.add(new AstTextArea("请输入多行内容", 3, 14));
+        u.add(d);
+        return u;
     }
 
     private static JComponent demoFloatField() {
@@ -1362,7 +1543,24 @@ public class ComponentShowcase {
         AstFloatField f1 = new AstFloatField("用户名");
         f1.setText("element");
         p.add(row(null, f1, new AstFloatField("请输入邮箱")));
+
+        // ---- 展示矩阵 rollout 批 1：尺寸档位 / 明暗对照 ----
+        p.add(ShowcaseSections.sizeTierRow(new AstFloatField("档位输入")));
+        p.add(ShowcaseSections.themeCompare("AstFloatField", new Supplier<JComponent>() {
+            public JComponent get() { return floatFieldCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstFloatField 页）：有值 / 空占位两枚。 */
+    private static JComponent floatFieldCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        AstFloatField f = new AstFloatField("用户名");
+        f.setText("element");
+        u.add(f);
+        u.add(new AstFloatField("请输入邮箱"));
+        return u;
     }
 
     private static JComponent demoInputNumber() {
@@ -1373,7 +1571,24 @@ public class ComponentShowcase {
         AstInputNumber n3 = new AstInputNumber(0, 100, 1, 0);
         n3.setEnabled(false);
         p.add(row(null, n1, n2, n3, lbl("min=0 max=100 step=1 · 精度 1 位小数 · 禁用")));
+
+        // ---- 展示矩阵 rollout 批 1：尺寸档位 / 明暗对照 ----
+        p.add(ShowcaseSections.sizeTierRow(new AstInputNumber(0, 100, 1, 10)));
+        p.add(ShowcaseSections.themeCompare("AstInputNumber", new Supplier<JComponent>() {
+            public JComponent get() { return inputNumberCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstInputNumber 页）：正常 / 禁用两枚数字输入。 */
+    private static JComponent inputNumberCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        AstInputNumber d = new AstInputNumber(0, 100, 1, 0);
+        d.setEnabled(false);
+        u.add(new AstInputNumber(0, 100, 1, 10));
+        u.add(d);
+        return u;
     }
 
     private static JComponent demoSelect() {
@@ -1434,7 +1649,27 @@ public class ComponentShowcase {
             public void accept(String v) { System.out.println("[ComponentShowcase] AutoComplete 选中: " + v); }
         });
         p.add(row(null, ac));
+
+        // ---- 展示矩阵 rollout 批 1：尺寸档位 / 明暗对照 ----
+        AstInput tierAcInput = new AstInput("档位自动补全");
+        tierAcInput.setColumns(14);
+        p.add(ShowcaseSections.sizeTierRow(new AstAutoComplete(tierAcInput)));
+        p.add(ShowcaseSections.themeCompare("AstAutoComplete", new Supplier<JComponent>() {
+            public JComponent get() { return autoCompleteCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstAutoComplete 页）：带候选集的补全输入行。 */
+    private static JComponent autoCompleteCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        AstInput in = new AstInput("请输入框架名");
+        in.setColumns(16);
+        AstAutoComplete ac = new AstAutoComplete(in);
+        ac.setSuggestions("Swing", "SWT", "JavaFX", "Element UI");
+        u.add(ac);
+        return u;
     }
 
     private static JComponent demoCheckbox() {
@@ -1451,7 +1686,33 @@ public class ComponentShowcase {
         c5.setButtonStyle(true);
         c5.setSelected(true);
         p.add(row(null, c1, c2, c3, c4, c5));
+
+        // ---- 展示矩阵 rollout 批 1：尺寸档位 / 明暗对照 ----
+        AstCheckbox tierCb = new AstCheckbox("档位多选");
+        AstCheckbox tierCbBtn = new AstCheckbox("按钮档位");
+        tierCbBtn.setButtonStyle(true);
+        p.add(ShowcaseSections.sizeTierRow(tierCb, tierCbBtn));
+        p.add(ShowcaseSections.themeCompare("AstCheckbox", new Supplier<JComponent>() {
+            public JComponent get() { return checkboxCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstCheckbox 页）：选中 / 未选 / 禁用 / 按钮样式。 */
+    private static JComponent checkboxCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        AstCheckbox sel = new AstCheckbox("选中项");
+        sel.setSelected(true);
+        AstCheckbox dis = new AstCheckbox("禁用");
+        dis.setEnabled(false);
+        AstCheckbox btn = new AstCheckbox("按钮样式");
+        btn.setButtonStyle(true);
+        u.add(new AstCheckbox("备选项"));
+        u.add(sel);
+        u.add(dis);
+        u.add(btn);
+        return u;
     }
 
     private static JComponent demoRadio() {
@@ -1479,7 +1740,37 @@ public class ComponentShowcase {
         g2.add(b2);
         g2.add(b3);
         p.add(row(null, b1, b2, b3));
+
+        // ---- 展示矩阵 rollout 批 1：尺寸档位 / 明暗对照 ----
+        AstRadio tierR1 = new AstRadio("档位甲");
+        AstRadio tierR2 = new AstRadio("档位乙");
+        AstRadio.Group tierG = new AstRadio.Group();
+        tierG.add(tierR1);
+        tierG.add(tierR2);
+        p.add(ShowcaseSections.sizeTierRow(tierR1, tierR2));
+        p.add(ShowcaseSections.themeCompare("AstRadio", new Supplier<JComponent>() {
+            public JComponent get() { return radioCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstRadio 页）：普通组（选中）/ 按钮样式组。 */
+    private static JComponent radioCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        AstRadio r1 = new AstRadio("上海");
+        AstRadio r2 = new AstRadio("北京");
+        r2.setSelected(true);
+        u.add(r1);
+        u.add(r2);
+        AstRadio b1 = new AstRadio("日");
+        AstRadio b2 = new AstRadio("周");
+        b1.setButtonStyle(true);
+        b2.setButtonStyle(true);
+        b2.setSelected(true);
+        u.add(b1);
+        u.add(b2);
+        return u;
     }
 
     private static JComponent demoTriStateCheckBox() {
@@ -1491,7 +1782,27 @@ public class ComponentShowcase {
         AstTriStateCheckBox t3 = new AstTriStateCheckBox();
         t3.setState(AstTriStateCheckBox.State.SELECTED);
         p.add(row(null, t1, lbl("未选"), t2, lbl("半选"), t3, lbl("全选")));
+
+        // ---- 展示矩阵 rollout 批 1：明暗对照
+        //     （AstTriStateCheckBox 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstTriStateCheckBox", new Supplier<JComponent>() {
+            public JComponent get() { return triStateCheckBoxCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstTriStateCheckBox 页）：未选 / 半选 / 全选三态。 */
+    private static JComponent triStateCheckBoxCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        AstTriStateCheckBox t2 = new AstTriStateCheckBox();
+        t2.setState(AstTriStateCheckBox.State.INDETERMINATE);
+        AstTriStateCheckBox t3 = new AstTriStateCheckBox();
+        t3.setState(AstTriStateCheckBox.State.SELECTED);
+        u.add(new AstTriStateCheckBox());
+        u.add(t2);
+        u.add(t3);
+        return u;
     }
 
     private static JComponent demoSwitch() {
@@ -1506,7 +1817,27 @@ public class ComponentShowcase {
         drag.setDraggable(true);
         drag.setSelected(true);
         p.add(row(null, on, lbl("开"), off, lbl("关"), dis, lbl("禁用"), drag, lbl("可拖拽")));
+
+        // ---- 展示矩阵 rollout 批 1：明暗对照
+        //     （AstSwitch 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstSwitch", new Supplier<JComponent>() {
+            public JComponent get() { return switchCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstSwitch 页）：开 / 关 / 禁用。 */
+    private static JComponent switchCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        AstSwitch on = new AstSwitch();
+        on.setSelected(true);
+        AstSwitch dis = new AstSwitch();
+        dis.setEnabled(false);
+        u.add(on);
+        u.add(new AstSwitch());
+        u.add(dis);
+        return u;
     }
 
     private static JComponent demoSlider() {
@@ -1516,7 +1847,25 @@ public class ComponentShowcase {
         AstSlider s2 = new AstSlider(0, 100, 70);
         s2.setEnabled(false);
         p.add(row(null, fixed(s1, 220, 36), fixed(s2, 220, 36), lbl("0–100")));
+
+        // ---- 展示矩阵 rollout 批 1：明暗对照
+        //     （AstSlider 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstSlider", new Supplier<JComponent>() {
+            public JComponent get() { return sliderCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstSlider 页）：正常 / 禁用两枚滑块。 */
+    private static JComponent sliderCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        AstSlider s = new AstSlider(0, 100, 40);
+        AstSlider d = new AstSlider(0, 100, 70);
+        d.setEnabled(false);
+        u.add(fixed(s, 200, 36));
+        u.add(fixed(d, 200, 36));
+        return u;
     }
 
     private static JComponent demoRate() {
@@ -1530,7 +1879,26 @@ public class ComponentShowcase {
         AstRate r4 = new AstRate(5, false, 2f);
         r4.setSize(AstRate.SIZE_LARGE);
         p.add(row(null, r1, r2, r3, lbl("只读"), r4, lbl("大号")));
+
+        // ---- 展示矩阵 rollout 批 1：尺寸档位 / 明暗对照 ----
+        p.add(ShowcaseSections.sizeTierRow(new AstRate()));
+        p.add(ShowcaseSections.themeCompare("AstRate", new Supplier<JComponent>() {
+            public JComponent get() { return rateCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstRate 页）：整数 / 半星 / 只读三枚评分。 */
+    private static JComponent rateCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        AstRate half = new AstRate(5, true, 3.5f);
+        AstRate ro = new AstRate(5, false, 5f);
+        ro.setReadOnly(true);
+        u.add(new AstRate());
+        u.add(half);
+        u.add(ro);
+        return u;
     }
 
     private static JComponent demoDatePicker() {
@@ -1571,7 +1939,22 @@ public class ComponentShowcase {
         p.add(caption("时间选择（含秒 / 不含秒）"));
         p.add(row(null, new AstTimePicker(true), new AstTimePicker(false),
                 lbl("← 点击展开时间列表")));
+
+        // ---- 展示矩阵 rollout 批 1：尺寸档位 / 明暗对照 ----
+        p.add(ShowcaseSections.sizeTierRow(new AstTimePicker(true)));
+        p.add(ShowcaseSections.themeCompare("AstTimePicker", new Supplier<JComponent>() {
+            public JComponent get() { return timePickerCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstTimePicker 页）：含秒 / 不含秒两枚。 */
+    private static JComponent timePickerCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        u.add(new AstTimePicker(true));
+        u.add(new AstTimePicker(false));
+        return u;
     }
 
     private static JComponent demoCalendar() {
@@ -1582,7 +1965,22 @@ public class ComponentShowcase {
         cal.setSelected(now.get(java.util.Calendar.YEAR),
                 now.get(java.util.Calendar.MONTH), now.get(java.util.Calendar.DAY_OF_MONTH));
         p.add(row(null, cal));
+
+        // ---- 展示矩阵 rollout 批 1：明暗对照
+        //     （AstCalendar 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstCalendar", new Supplier<JComponent>() {
+            public JComponent get() { return calendarCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstCalendar 页）：默认选中今天的日历面板。 */
+    private static JComponent calendarCompareUnit() {
+        AstCalendar cal = new AstCalendar();
+        java.util.Calendar now = java.util.Calendar.getInstance();
+        cal.setSelected(now.get(java.util.Calendar.YEAR),
+                now.get(java.util.Calendar.MONTH), now.get(java.util.Calendar.DAY_OF_MONTH));
+        return cal;
     }
 
     private static JComponent demoCascader() {
@@ -1603,7 +2001,35 @@ public class ComponentShowcase {
         opts.add(east);
         opts.add(south);
         p.add(row(null, new AstCascader(opts, 3), lbl("← 逐级点选")));
+
+        // ---- 展示矩阵 rollout 批 1：尺寸档位 / 明暗对照 ----
+        p.add(ShowcaseSections.sizeTierRow(new AstCascader(cascaderSampleOptions(), 3)));
+        p.add(ShowcaseSections.themeCompare("AstCascader", new Supplier<JComponent>() {
+            public JComponent get() { return cascaderCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 级联样例数据（华东/华南两级树）：档位行与对照单元各自新建，避免共享 Option 树。 */
+    private static List<AstCascader.Option> cascaderSampleOptions() {
+        AstCascader.Option east = new AstCascader.Option("华东");
+        AstCascader.Option sh = new AstCascader.Option("上海");
+        sh.addChild(new AstCascader.Option("浦东新区"));
+        east.addChild(sh);
+        east.addChild(new AstCascader.Option("杭州"));
+        AstCascader.Option south = new AstCascader.Option("华南");
+        AstCascader.Option gz = new AstCascader.Option("广州");
+        gz.addChild(new AstCascader.Option("天河区"));
+        south.addChild(gz);
+        List<AstCascader.Option> opts = new ArrayList<AstCascader.Option>();
+        opts.add(east);
+        opts.add(south);
+        return opts;
+    }
+
+    /** 明暗对照单元（AstCascader 页）：三级级联选择器。 */
+    private static JComponent cascaderCompareUnit() {
+        return new AstCascader(cascaderSampleOptions(), 3);
     }
 
     private static JComponent demoTransfer() {
@@ -1617,7 +2043,30 @@ public class ComponentShowcase {
         tr.setFilterable(true);
         tr.setSelectedKeys(Arrays.asList("k0", "k2"));
         p.add(row(null, tr));
+
+        // ---- 展示矩阵 rollout 批 1：尺寸档位 / 明暗对照 ----
+        p.add(ShowcaseSections.sizeTierRow(new AstTransfer(transferSampleItems())));
+        p.add(ShowcaseSections.themeCompare("AstTransfer", new Supplier<JComponent>() {
+            public JComponent get() { return transferCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 穿梭框样例数据：档位行与对照单元各自新建，避免共享 Item 列表。 */
+    private static List<AstTransfer.Item> transferSampleItems() {
+        List<AstTransfer.Item> items = new ArrayList<AstTransfer.Item>();
+        String[] names = {"设计稿", "需求文档", "接口定义", "单元测试", "部署脚本", "监控面板"};
+        for (int i = 0; i < names.length; i++) items.add(new AstTransfer.Item("k" + i, names[i]));
+        return items;
+    }
+
+    /** 明暗对照单元（AstTransfer 页）：可过滤 + 预选两列。 */
+    private static JComponent transferCompareUnit() {
+        AstTransfer tr = new AstTransfer(transferSampleItems());
+        tr.setTitles("全部条目", "已选条目");
+        tr.setFilterable(true);
+        tr.setSelectedKeys(Arrays.asList("k0", "k2"));
+        return tr;
     }
 
     private static JComponent demoForm() {
@@ -1722,7 +2171,22 @@ public class ComponentShowcase {
         pair.add(fixed(c, 300, 160));
         pair.add(fixed(acc, 300, 160));
         p.add(pair);
+
+        // ---- 展示矩阵 rollout 批 1：明暗对照
+        //     （AstCollapse 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstCollapse", new Supplier<JComponent>() {
+            public JComponent get() { return collapseCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstCollapse 页）：多开折叠面板（首项展开）。 */
+    private static JComponent collapseCompareUnit() {
+        AstCollapse col = new AstCollapse(false);
+        col.addItem("一致性 Consistency", lbl("与现实生活一致、与平台一致。"));
+        col.addItem("反馈 Feedback", lbl("通过样式与动效给用户明确的反馈。"));
+        col.expand(0);
+        return fixed(col, 300, 120);
     }
 
     private static JComponent demoCarousel() {
@@ -1746,7 +2210,41 @@ public class ComponentShowcase {
         AstCarousel car = new AstCarousel(slides);
         car.setAutoplay(false);
         p.add(row(null, fixed(car, 560, 200)));
+
+        // ---- 展示矩阵 rollout 批 1：明暗对照
+        //     （AstCarousel 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstCarousel", new Supplier<JComponent>() {
+            public JComponent get() { return carouselCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstCarousel 页）：两页轮播（静态首帧，autoplay 关闭）。 */
+    private static JComponent carouselCompareUnit() {
+        List<AstCarousel.SlidePainter> unitSlides = new ArrayList<AstCarousel.SlidePainter>();
+        final Color bgA = new Color(0x409EFF);
+        final Color bgB = new Color(0x67C23A);
+        unitSlides.add(new AstCarousel.SlidePainter() {
+            public void paint(Graphics2D g, int w, int h) {
+                g.setColor(bgA);
+                g.fillRect(0, 0, w, h);
+                g.setColor(Color.WHITE);
+                g.setFont(ThemeManager.getCurrent().getFontLarge().deriveFont(Font.BOLD));
+                g.drawString("Slide 1", 24, h / 2 + 8);
+            }
+        });
+        unitSlides.add(new AstCarousel.SlidePainter() {
+            public void paint(Graphics2D g, int w, int h) {
+                g.setColor(bgB);
+                g.fillRect(0, 0, w, h);
+                g.setColor(Color.WHITE);
+                g.setFont(ThemeManager.getCurrent().getFontLarge().deriveFont(Font.BOLD));
+                g.drawString("Slide 2", 24, h / 2 + 8);
+            }
+        });
+        AstCarousel unit = new AstCarousel(unitSlides);
+        unit.setAutoplay(false);
+        return fixed(unit, 440, 150);
     }
 
     private static JComponent demoTimeline() {
@@ -1759,7 +2257,22 @@ public class ComponentShowcase {
                 new AstTimeline.Item("2026-07-30", "发现内存泄漏", AstTimeline.Type.DANGER));
         AstTimeline tl = new AstTimeline(items);
         p.add(row(null, fixed(tl, 360, 240)));
+
+        // ---- 展示矩阵 rollout 批 1：明暗对照
+        //     （AstTimeline 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstTimeline", new Supplier<JComponent>() {
+            public JComponent get() { return timelineCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstTimeline 页）：类型色节点时间线。 */
+    private static JComponent timelineCompareUnit() {
+        List<AstTimeline.Item> unitItems = Arrays.asList(
+                new AstTimeline.Item("2026-09-01", "发布 2.0", AstTimeline.Type.PRIMARY),
+                new AstTimeline.Item("2026-08-20", "修复暗色主题回归", AstTimeline.Type.SUCCESS),
+                new AstTimeline.Item("2026-08-10", "性能优化：共享动画时钟", AstTimeline.Type.INFO));
+        return fixed(new AstTimeline(unitItems), 320, 180);
     }
 
     private static JComponent demoTree() {
@@ -1777,7 +2290,35 @@ public class ComponentShowcase {
         AstTree tree = new AstTree(root);
         tree.expandAll();
         p.add(row(null, fixed(tree, 280, 220)));
+
+        // ---- 展示矩阵 rollout 批 1：尺寸档位 / 明暗对照 ----
+        AstTree tierTree = new AstTree(treeSampleRoot());
+        tierTree.expandAll();
+        p.add(ShowcaseSections.sizeTierRow(tierTree));
+        p.add(ShowcaseSections.themeCompare("AstTree", new Supplier<JComponent>() {
+            public JComponent get() { return treeCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 树样例数据（组件库两级树）：档位行与对照单元各自新建，避免共享节点树。 */
+    private static AstTree.TreeNode treeSampleRoot() {
+        AstTree.TreeNode root = new AstTree.TreeNode("组件库");
+        AstTree.TreeNode basic = new AstTree.TreeNode("基础组件");
+        basic.addChild(new AstTree.TreeNode("AstButton"));
+        basic.addChild(new AstTree.TreeNode("AstTag"));
+        AstTree.TreeNode data = new AstTree.TreeNode("数据展示");
+        data.addChild(new AstTree.TreeNode("AstTable"));
+        root.addChild(basic);
+        root.addChild(data);
+        return root;
+    }
+
+    /** 明暗对照单元（AstTree 页）：默认展开的两级树。 */
+    private static JComponent treeCompareUnit() {
+        AstTree unit = new AstTree(treeSampleRoot());
+        unit.expandAll();
+        return fixed(unit, 260, 180);
     }
 
     private static JComponent demoProgress() {
@@ -1789,7 +2330,27 @@ public class ComponentShowcase {
         p2.setShowText(true);
         p2.setEnabled(false);
         p.add(row(null, fixed(p1, 240, 20), fixed(p2, 240, 20), lbl("70% / 30%（禁用）")));
+
+        // ---- 展示矩阵 rollout 批 1：明暗对照
+        //     （AstProgress 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstProgress", new Supplier<JComponent>() {
+            public JComponent get() { return progressCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstProgress 页）：70% 带文本 / 30% 禁用。 */
+    private static JComponent progressCompareUnit() {
+        JPanel u = new JPanel(new GridLayout(0, 1, 0, 6));
+        u.setOpaque(false);
+        AstProgress a = new AstProgress(70);
+        a.setShowText(true);
+        AstProgress b = new AstProgress(30);
+        b.setShowText(true);
+        b.setEnabled(false);
+        u.add(fixed(a, 240, 20));
+        u.add(fixed(b, 240, 20));
+        return u;
     }
 
     private static JComponent demoCircularProgress() {
@@ -1802,7 +2363,28 @@ public class ComponentShowcase {
         c2.setIndeterminate(true);
         c2.setDiameter(72);
         p.add(row(null, c1, c2, lbl("75% / 不确定")));
+
+        // ---- 展示矩阵 rollout 批 1：明暗对照
+        //     （AstCircularProgress 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstCircularProgress", new Supplier<JComponent>() {
+            public JComponent get() { return circularProgressCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstCircularProgress 页）：75% / 不确定态两枚进度环。 */
+    private static JComponent circularProgressCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        AstCircularProgress a = new AstCircularProgress();
+        a.setValue(75);
+        a.setDiameter(64);
+        AstCircularProgress b = new AstCircularProgress();
+        b.setIndeterminate(true);
+        b.setDiameter(64);
+        u.add(a);
+        u.add(b);
+        return u;
     }
 
     private static JComponent demoAlert() {
