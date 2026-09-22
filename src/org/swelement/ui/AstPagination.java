@@ -67,8 +67,8 @@ public class AstPagination extends AstAbstractComponent {
      * 跳页输入框。
      * <p>
      * 自绘底色与边框：LAF 默认外观的 {@code TextField.background/foreground} 是固定白底
-     * {@code #333333} 字（与主题无关），在 mac-dark 弹层里是一块刺眼白框，且 {@code #333333}
-     * 对 {@code #282828} 卡片底仅 1.17:1。底色/文字/边框分别走 fillBlank / textRegular /
+     * {@code #333333} 字（与主题无关），在深色主题下是一块刺眼白框，且 {@code #333333}
+     * 对深色卡片底 {@code #282828} 仅 1.17:1。底色/文字/边框分别走 fillBlank / textRegular /
      * borderBase token，随主题实时切换。</p>
      */
     private final JTextField jumper = new JTextField(3) {
@@ -282,14 +282,14 @@ public class AstPagination extends AstAbstractComponent {
 
     /**
      * 常规墨：textRegular token —— 页码按钮文字与跳页框文字共用。
-     * <p>原页码按钮文字硬编码 {@code #606266}：对 mac-dark 卡片底 {@code #282828} 仅 2.41:1
-     * （对 element-dark 仅 3.01:1），必须随主题取 token。</p>
+     * <p>原页码按钮文字硬编码 {@code #606266}：对深色卡片底 {@code #282828} 不达 AA
+     * （element-dark 仅 3.01:1），必须随主题取 token。</p>
      */
     Color regularInk() { return theme().getTextRegular(); }
 
     /**
      * 当前页底色：主色沿"远离白字"方向加深到白字 ≥ 4.5:1。
-     * <p>直接用主色作底时白字仅 2.78:1（light/dark）、4.02:1（mac）、3.65:1（mac-dark），
+     * <p>直接用主色作底时白字仅 2.78:1（light/dark），
      * 全部不达 AA；加深量与主题无关地由 {@link ElementTheme#ensureContrast} 反推。</p>
      */
     Color activeFill() { return ElementTheme.ensureContrast(theme().getPrimary(), Color.WHITE, 4.5f); }
@@ -307,7 +307,7 @@ public class AstPagination extends AstAbstractComponent {
     /**
      * 页码按钮 hover 底色：从卡片底渐变到主题 hover 面。
      * <p>原实现硬编码 {@code white → #F5F7FA}：深色主题下是"白底浅灰"，hover 时文字
-     * 对比度掉到 1.4:1（mac-dark 的白字墨落在浅灰上几乎不可见）。</p>
+     * 对比度掉到 1.4:1（深色白字墨落在浅灰上几乎不可见）。</p>
      *
      * @param progress hover 动画进度 [0,1]
      */
@@ -323,7 +323,7 @@ public class AstPagination extends AstAbstractComponent {
      * 重新构建分页 UI 组件树。
      * <p>包括：上一页按钮、页码按钮（含省略号）、下一页按钮、总条数提示、跳页输入框。</p>
      * <p>所有文字块（省略号 / "共 N 条" / "前往" / "页"）的前景与字体均取自当前主题 token：
-     * 硬编码浅色文字在深色主题（尤其 mac-dark）下对比度不足，且"共 N 条"沿用 LAF 默认前景会
+     * 硬编码浅色文字在深色主题下对比度不足，且"共 N 条"沿用 LAF 默认前景会
      * 与背景同色（≈1.2:1），视觉上被误读为与相邻文字块重叠。</p>
      * <p>字体取 {@link #tierFont(int)}（LARGE→base 16、其余 small 14），与同排页码按钮、
      * 跳页框保持同档：此前四个 JLabel 只设前景未设字体，落 LAF 默认 12pt，与 14pt 页码
@@ -535,12 +535,12 @@ public class AstPagination extends AstAbstractComponent {
         }
         pg.setSize(SIZE_DEFAULT);
 
-        // 对比度（历史断言：浅色下 0x606266 对白底 6.11:1）—— 现按主题 token 派生，见下方四主题矩阵
+        // 对比度（历史断言：浅色下 0x606266 对白底 6.11:1）—— 现按主题 token 派生，见下方双主题矩阵
         assertContrast(new Color(0x606266), Color.WHITE, "pagination btn text on white (light 基线)");
 
-        // --- 主题矩阵：文字块对比度达标 + 各区块 bounds 不交叠（mac-dark "共 100 条"/"前往"重叠回归）---
-        // 背景：mac-dark 下信息文字曾沿用 LAF 默认前景 0x333333（对 #282828 仅 1.17:1，视觉上与
-        // 相邻"前往"糊成一块，被报为"重叠"），"前往"/"页" 的硬编码 0x606266 亦仅 2.41:1。
+        // --- 主题矩阵：文字块对比度达标 + 各区块 bounds 不交叠（深色主题下 "共 100 条"/"前往"重叠回归）---
+        // 背景：深色主题下信息文字曾沿用 LAF 默认前景 0x333333（对 #282828 仅 1.17:1，视觉上与
+        // 相邻"前往"糊成一块，被报为"重叠"），"前往"/"页" 的硬编码 0x606266 对深色卡片底亦不达 AA。
         // 根因：文字块未走主题 token，且行总宽度未计入信息簇与页码簇之间的分区间隙。
         String savedTheme = theme().getName();
         try {
@@ -609,7 +609,7 @@ public class AstPagination extends AstAbstractComponent {
                 assert blank.equals(th.getFillBlank()) : "[" + themeName + "] 底色基准应取 fillBlank token";
 
                 // ① 跳页框：LAF 默认外观是固定白底 #333333 字（TextField.background/foreground 与主题无关），
-                //    在 mac-dark 里是一块刺眼白框、文字对 #282828 仅 1.17:1 →
+                //    在深色主题里是一块刺眼白框、文字对 #282828 仅 1.17:1 →
                 //    底色/文字/边框分别改走 fillBlank / textRegular / borderBase。
                 assert !t.jumper.isOpaque() : "[" + themeName + "] 跳页框须自绘底色（否则铺 LAF 白底）";
                 assert t.jumper.getForeground().equals(t.regularInk())
@@ -620,17 +620,17 @@ public class AstPagination extends AstAbstractComponent {
                         : "[" + themeName + "] 跳页框边框应取 borderBase token";
                 assertContrast(ElementTheme.composite(t.regularInk(), blank), blank, themeName + " 跳页框文字");
 
-                // ② 页码按钮文字：硬编码 0x606266 对 mac-dark 2.41:1 / element-dark 3.01:1 → textRegular
+                // ② 页码按钮文字：硬编码 0x606266 对深色卡片底不达 AA（element-dark 3.01:1）→ textRegular
                 assertContrast(ElementTheme.composite(t.regularInk(), blank), blank, themeName + " 页码文字");
 
                 // ③ prev/next 禁用墨：AA 对禁用态同样要求 ≥ 4.5，而 textDisabled #C0C4CC 对白底仅 1.75:1
                 assertContrast(t.disabledInk(), blank, themeName + " 禁用箭头");
 
-                // ④ hover 面：硬编码 white→#F5F7FA 在深色主题下是"浅底浅字"（mac-dark hover 仅 1.4:1）
+                // ④ hover 面：硬编码 white→#F5F7FA 在深色主题下是"浅底浅字"（hover 文字对比度仅 1.4:1）
                 assertContrast(ElementTheme.composite(t.regularInk(), t.hoverFill(1f)), t.hoverFill(1f),
                         themeName + " 页码 hover");
 
-                // ⑤ 当前页：白字对原主色仅 2.78:1（light/dark）、4.02:1（mac）、3.65:1（mac-dark）→ 底色加深
+                // ⑤ 当前页：白字对原主色仅 2.78:1（light/dark）→ 底色加深
                 assertContrast(t.activeInk(), t.activeFill(), themeName + " 当前页白字");
                 assertContrast(t.activeFill(), blank, themeName + " 当前页块与卡片底（非文字元素）", 3.0f);
 

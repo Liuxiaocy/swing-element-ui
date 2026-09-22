@@ -35,7 +35,7 @@ import java.util.List;
  * - 支持键盘方向键：横向左右、竖向上下，clamp 不回绕。
  * - 对比度：未选中标签名 TEXT_PRIMARY on fillBlank 卡片底（主题 token，light=白/dark=#282828）；
  *   选中标签文字与指示器用 {@link #selectedInk()}——primary 沿"远离卡片底"方向推进到
- *   ≥ 4.5:1 的主题派生色（原直用 primary 对卡片底 light 仅 2.78:1 / mac 4.02:1 / mac-dark 4.04:1）。
+ *   ≥ 4.5:1 的主题派生色（原直用 primary 对卡片底 light 仅 2.78:1，不达 AA；dark 达标）。
  */
 public class AstTabs extends AstAbstractComponent {
     /** 横向模式：标签水平排列于组件顶部。 */
@@ -411,10 +411,10 @@ public class AstTabs extends AstAbstractComponent {
      * 选中标签墨色（同时用于选中标签文字与指示器）：主色沿"远离卡片底"方向推进到
      * ≥ 4.5:1 的主题派生色。
      * <p>原实现直接用 {@code primary} 画选中标签与指示器，对卡片底（fillBlank）
-     * light 仅 2.78:1、mac 4.02:1、mac-dark 4.04:1 —— 文字全不达 AA（4.5），light 连
+     * light 仅 2.78:1 —— 文字不达 AA（4.5），light 连
      * 非文字元素的 3.0 都不到（dark 6.63:1 达标）。借
      * {@link ElementTheme#ensureContrast(Color, Color, float)} 按对照面明暗自动定向：
-     * 浅色主题向黑加深、深色主题向白提亮，四主题派生后均 ≥ 4.5:1（指示器作为非文字
+     * 浅色主题向黑加深、深色主题向白提亮，双主题派生后均 ≥ 4.5:1（指示器作为非文字
      * 元素 ≥ 3.0:1 的下限被同一派生色覆盖）。</p>
      */
     Color selectedInk() {
@@ -549,9 +549,9 @@ public class AstTabs extends AstAbstractComponent {
             ThemeManager.setCurrent(savedDarkTheme);
         }
 
-        // --- 选中标签墨色/指示器：四主题对比度矩阵 ---
-        // 背景：选中标签文字与指示器曾直接用 primary —— 对卡片底（fillBlank）light 2.78:1 /
-        // mac 4.02:1 / mac-dark 4.04:1，文字全不达 AA 4.5（light 连非文字 3.0 都不到；dark
+        // --- 选中标签墨色/指示器：双主题对比度矩阵 ---
+        // 背景：选中标签文字与指示器曾直接用 primary —— 对卡片底（fillBlank）light 仅 2.78:1，
+        // 文字不达 AA 4.5（light 连非文字 3.0 都不到；dark
         // 6.63:1 达标）。修复为 selectedInk() 主题派生后，逐主题断言派生色 ≥ 4.5:1，并采样
         // 指示器像素印证"绘制确实使用了派生色"（文字与指示器同一派生色，4.5 覆盖非文字 3.0）。
         String savedInkTheme = theme().getName();

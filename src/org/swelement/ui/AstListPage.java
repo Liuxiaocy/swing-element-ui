@@ -59,6 +59,7 @@ public class AstListPage extends AstContainerComponent {
     /**
      * 设置筛选区（建议 AstGrid）。作为头部块首项，与表格间距 GROUP(24)
      * （头部块另有工具行时，由工具行以 INLINE(8) 贴近表格）。
+     * <p>查询/重置等按钮行为属业务层，模板只负责布局与间距。
      *
      * @param f 筛选区组件，不能为 null
      * @throws IllegalArgumentException 如果 f 为 null

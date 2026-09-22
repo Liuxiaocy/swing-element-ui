@@ -21,6 +21,9 @@ import java.util.List;
  *    防御（BoxLayout 两大陷阱由组件内部消化——spec §6.1）
  *  - preferred = Σ子项宽 + gap×(n-1)，高 = 最高子项；minimum = preferred（永不压缩）
  *  - 无 FILL 时多余空间留尾部不分配；子项高度始终取各自 preferred（不纵向拉伸）
+ *  - FILL 口径：仅在容器宽于行 preferred 时吃剩余空间（availW &gt; prefW 才分配 fillW）；
+ *    容器小于 preferred 时 FILL 子项<b>不压缩</b>、行整体溢出容器——行是 inline 语义，
+ *    溢出保内容完整优于硬塞（与 {@link AstColumn#FILL_WIDTH} 无条件压到容器宽的块级口径相反）
  */
 public class AstRow extends AstContainerComponent {
     /** 垂直对齐方式。 */

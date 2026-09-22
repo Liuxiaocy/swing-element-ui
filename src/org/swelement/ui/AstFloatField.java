@@ -386,8 +386,8 @@ public class AstFloatField extends AstAbstractComponent {
     private Color iconColor() { return theme().getTextRegular(); }
 
     /**
-     * 错误文字色：danger token 对 fillBlank 不满足 AA（light #F56C6C 对白 ≈ 2.9:1，
-     * mac-dark 对 #282828 ≈ 4.3:1），故按背景派生——「danger 向黑压暗 35%」与
+     * 错误文字色：danger token 对 fillBlank 并非各主题都满足 AA（如 light #F56C6C
+     * 对白 ≈ 2.9:1），故按背景派生——「danger 向黑压暗 35%」与
      * 「danger 向白提亮 15%」两候选中取对比度更高者（各主题自检断言 ≥ 4.5:1）。
      */
     private Color errorTextColor() {

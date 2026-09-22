@@ -542,8 +542,7 @@ public class AstButton extends AstInteractiveComponent {
      * DEFAULT 型按钮 hover/按下共用墨：primary 作文字色沿"远离最不利面"方向派生到 ≥ 4.5:1。
      * <p>最不利面取更暗者（深墨对暗底对比更低）：light = 按下淡染面 #D8ECFF（hover 面 #ECF5FF
      * 更亮，达标即覆盖）；dark = hover 提亮面（press 面更暗，同理被覆盖）。原实现直接用生
-     * primary：对 #ECF5FF 仅 2.53:1、对 #D8ECFF 2.15:1（light），mac-dark 对 hover 面 3.2:1，
-     * 均不达 AA。</p>
+     * primary：对 #ECF5FF 仅 2.53:1、对 #D8ECFF 2.15:1（light），dark 对 hover 面亦不达 AA。</p>
      */
     private Color defaultInk() {
         Color ref = theme().isDark() ? hoverBg(DEFAULT) : activeBg(DEFAULT);
@@ -596,8 +595,8 @@ public class AstButton extends AstInteractiveComponent {
     /**
      * 文字按钮墨：primary 作文字色（链接语义）对满 hover 淡染合成面派生到 ≥ 4.5:1。
      * <p>light：对照面 = #ECF5FF（#409EFF→#2D6FB3，对白/淡染双达标；原生 primary 对白仅
-     * 2.78:1）；dark：对照面 = α18 主色叠 fillBlank 的合成面（mac-dark 派生 ≈ #2F96FF，
-     * element-dark primary 本达标 6.63:1 原样返回）。</p>
+     * 2.78:1）；dark：对照面 = α18 主色叠 fillBlank 的合成面（element-dark primary
+     * 本达标 6.63:1 原样返回）。</p>
      */
     private Color textStyleFg() {
         Color p = theme().getPrimary();

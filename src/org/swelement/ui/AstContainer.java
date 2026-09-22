@@ -224,6 +224,10 @@ public class AstContainer extends AstContainerComponent {
     @Override
     protected void selfCheck() {
         final AstContainer c = this;
+        // 默认值钉住：未经任何 setter 前，三尺寸字段必须等于公开默认常量（布局 P3 T7）
+        assert c.headerHeight == HEADER_H && c.asideWidth == ASIDE_W && c.footerHeight == FOOTER_H
+                : "默认尺寸应钉在 HEADER_H/ASIDE_W/FOOTER_H=" + HEADER_H + "/" + ASIDE_W + "/" + FOOTER_H
+                  + ", got " + c.headerHeight + "/" + c.asideWidth + "/" + c.footerHeight;
         final JPanel h = new JPanel(); h.setBackground(Color.white);
         final JPanel a = new JPanel(); a.setBackground(Color.white);
         final JPanel m = new JPanel(); m.setBackground(Color.white);
@@ -285,21 +289,21 @@ public class AstContainer extends AstContainerComponent {
         assert vertHeights[1] >= 40 : "VERTICAL aside height >= 40, got "+vertHeights[1];
 
         // —— 尺寸可配：三 setter 正常值生效 + 边界值合法 + 越界 IAE（布局 T10a）——
-        final AstContainer c2 = new AstContainer(HORIZONTAL);
-        final JPanel h2 = new JPanel(); h2.setBackground(Color.white);
-        final JPanel a2 = new JPanel(); a2.setBackground(Color.white);
-        final JPanel m2 = new JPanel(); m2.setBackground(Color.white);
-        final JPanel f2 = new JPanel(); f2.setBackground(Color.white);
-        c2.setHeader(h2); c2.setAside(a2); c2.setMain(m2); c2.setFooter(f2);
-        // 正常值：已设置的区域立即生效（preferred 重应用）
-        c2.setHeaderHeight(80); c2.setAsideWidth(300); c2.setFooterHeight(56);
-        assert c2.headerHeight == 80 && c2.asideWidth == 300 && c2.footerHeight == 56
-                : "setter 后字段值应为 80/300/56, got "
-                  + c2.headerHeight + "/" + c2.asideWidth + "/" + c2.footerHeight;
+        // EDT 纪律：本块组件创建与 setter 调用统一包进 invokeAndWait（对齐 VERTICAL 块口径）；
+        // 仅读字段/局部快照的断言留在 EDT 外。VERTICAL 块本就在块内，首块 setter 保持原样（T7 范围外）。
+        final AstContainer[] c2h = new AstContainer[1];
         final int[] dims2 = new int[3];
         final boolean[] err2 = {false};
         try {
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                AstContainer c2 = new AstContainer(HORIZONTAL);
+                JPanel h2 = new JPanel(); h2.setBackground(Color.white);
+                JPanel a2 = new JPanel(); a2.setBackground(Color.white);
+                JPanel m2 = new JPanel(); m2.setBackground(Color.white);
+                JPanel f2 = new JPanel(); f2.setBackground(Color.white);
+                c2.setHeader(h2); c2.setAside(a2); c2.setMain(m2); c2.setFooter(f2);
+                // 正常值：已设置的区域立即生效（preferred 重应用）
+                c2.setHeaderHeight(80); c2.setAsideWidth(300); c2.setFooterHeight(56);
                 JFrame jf2 = new JFrame();
                 try {
                     jf2.setContentPane(c2);
@@ -309,15 +313,25 @@ public class AstContainer extends AstContainerComponent {
                     dims2[1] = a2.getWidth();
                     dims2[2] = f2.getHeight();
                 } finally { jf2.dispose(); }
+                c2h[0] = c2;
             }});
         } catch (Exception e) { err2[0] = true; }
         assert !err2[0] : "EDT invokeAndWait failed for configurable sizes";
+        final AstContainer c2 = c2h[0];
+        assert c2.headerHeight == 80 && c2.asideWidth == 300 && c2.footerHeight == 56
+                : "setter 后字段值应为 80/300/56, got "
+                  + c2.headerHeight + "/" + c2.asideWidth + "/" + c2.footerHeight;
         assert dims2[0] == 80 : "自定义页头高应为 80, got " + dims2[0];
         assert dims2[1] == 300 : "自定义侧栏宽应为 300, got " + dims2[1];
         assert dims2[2] == 56 : "自定义页脚高应为 56, got " + dims2[2];
-        // 边界值（下限本身合法，不得抛 IAE）
-        c2.setHeaderHeight(40); c2.setAsideWidth(160); c2.setFooterHeight(32);
-        // 越界 IAE：低于下限一律拒绝
+        // 边界值（下限本身合法，不得抛 IAE）——已挂组件的 setter 会 revalidate，同样在 EDT 上执行
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                c2.setHeaderHeight(40); c2.setAsideWidth(160); c2.setFooterHeight(32);
+            }});
+        } catch (Exception e) { err2[0] = true; }
+        assert !err2[0] : "EDT invokeAndWait failed for boundary setters";
+        // 越界 IAE：低于下限一律拒绝（入参校验先于任何 Swing 状态变更，EDT 外断言安全）
         boolean threw = false;
         try { c2.setHeaderHeight(39); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "setHeaderHeight(39) 应 IAE"; threw = false;

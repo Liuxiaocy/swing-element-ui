@@ -831,7 +831,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
     /**
      * 区间端点实心底：主色沿"远离白字"方向加深到白字 ≥ 4.5:1（AstCascader/AstPagination 同式）。
      * <p>S-2 修复后单值模式选中日共用此色（与端点同一视觉语言）。
-     * 原实现端点实心主色底配白字 2.78:1（light/dark）、4.02:1（mac）、3.65:1（mac-dark），
+     * 原实现端点实心主色底配白字仅 2.78:1（light/dark），
      * 且注释声明"跳过对比度断言"——日期选中格非按钮实心，不适用 guidelines 的实心按钮白字例外。</p>
      */
     Color endpointBg() { return ElementTheme.ensureContrast(theme().getPrimary(), Color.WHITE, 4.5f); }

@@ -21,6 +21,9 @@ import java.util.List;
  *    用户不再需要 setAlignmentX/setMaximumSize 防御——spec §6.2）
  *  - preferred 宽 = 最宽子项 preferred 宽；minimum = preferred（永不压缩）
  *  - 父容器强拉 Column 宽时子项仍靠左不变形；仅 FILL_WIDTH 子项宽度跟随列宽
+ *  - FILL_WIDTH 口径：宽度无条件等于容器内容宽（容器小于其 preferred 时也<b>压缩</b>跟随）——
+ *    列是块级语义，块级子项宽度跟随容器；与 {@link AstRow} FILL 容器过小时不压缩、
+ *    溢出保内容完整的 inline 口径相反（两容器各自 javadoc 明示差异）
  *  - 容器 insets（如 setBorder 的 EmptyBorder）计入 preferred 并参与布局：子项从
  *    (insets.left, insets.top) 起排、FILL_WIDTH 扣除左右 insets——可直接用边框承担组间距
  *    （与 AstRow 同一套 insets 责任，AstListPage 头部块底距即由此承载）

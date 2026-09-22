@@ -807,7 +807,7 @@ public class AstMenu extends AstInteractiveComponent {
      * 激活墨：主色对激活/悬停淡染底 {@link #activeFill()} 派生到 ≥ 4.5:1
      * （AstTabs.selectedInk 同族公式；light 下白底同样达标——白比 #ECF5FF 更亮，深墨对比更高）。
      * <p>原实现激活/hover 文字、选中子项文字、指示条、caret 直接用生主色：
-     * 对 #ECF5FF 仅 2.53:1（light/dark）、3.65:1（mac）、3.31:1（mac-dark），文字全不达 AA，
+     * 对 #ECF5FF 仅 2.53:1（light/dark），文字全不达 AA，
      * 指示条（非文字 3.0 下限）在 light/dark 也只有 2.78:1。</p>
      */
     Color activeInk() { return ElementTheme.ensureContrast(theme().getPrimary(), activeFill(), 4.5f); }

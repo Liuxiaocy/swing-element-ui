@@ -378,8 +378,7 @@ public class AstDropdown extends AstInteractiveComponent {
     /**
      * hover 末态墨：主色对"满 hover 淡染合成面"（α18 主色叠 fillBlank 行底，light ≈ #F2F8FF）派生到 ≥ 4.5:1
      * （AstBreadcrumb.hoverInk 同族公式，对照面取实际行底合成色）。
-     * <p>原实现 hover 文字 lerp 终点为生主色：对白 2.78:1（light/dark）、4.02:1（mac）、
-     * 3.65:1（mac-dark），全不达 AA。</p>
+     * <p>原实现 hover 文字 lerp 终点为生主色：对白仅 2.78:1（light/dark），全不达 AA。</p>
      */
     Color hoverInk() {
         Color p = theme().getPrimary();

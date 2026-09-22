@@ -635,9 +635,9 @@ public class AstTable extends AstContainerComponent {
      * 为指定列注入自定义单元格 renderer（V2 spec §8：AstTable 嵌入 Sparkline 的官方通道）。
      * <p>title 按 AstTableColumn.title 匹配（JTable 列的 identifier/headerValue——内核列由
      * 桥模型自动建出，identifier 与 headerValue 均为列标题）。未命中抛
-     * IllegalArgumentException；renderer 传 null 恢复默认 Mac 渲染。
+     * IllegalArgumentException；renderer 传 null 恢复默认内核渲染。
      * <p>注意：冻结列的冻结侧渲染固定使用内置 renderer（内核冻结带走专用
-     * {@code MacCellRenderer} 重绘），自定义 renderer 生效于滚动主区。
+     * {@code ElementCellRenderer} 重绘），自定义 renderer 生效于滚动主区。
      *
      * @param title    列标题（AstTableColumn.title）
      * @param renderer 自定义 renderer；null 恢复默认

@@ -301,8 +301,8 @@ public class AstBreadcrumb extends AstAbstractComponent {
     /**
      * hover 末态墨：主色沿"远离页面底"方向加深到 ≥ 4.5:1（AstTabs.selectedInk 同式，
      * 对照面为宿主页面底 fillBlank——light #FFFFFF 与旧白底一致，dark 下随主题）。
-     * <p>原实现 hover 文字与下划线直接用生主色：对白 2.78:1（light/dark）、4.02:1（mac）、
-     * 3.65:1（mac-dark），文字全不达 AA，下划线也低于非文字 3.0 下限（light/dark）。
+     * <p>原实现 hover 文字与下划线直接用生主色：对白仅 2.78:1（light/dark），
+     * 文字全不达 AA，下划线也低于非文字 3.0 下限（light/dark）。
      * 派生墨保留主色相（#409EFF→#3077BF、#0A84FF→#0974DF），视觉变化仅色值微调。</p>
      */
     Color hoverInk() { return ElementTheme.ensureContrast(theme().getPrimary(), theme().getFillBlank(), 4.5f); }

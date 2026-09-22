@@ -117,7 +117,8 @@ public class AstGrid extends AstContainerComponent {
             if (rows > 1) h += vg * (rows - 1);
             int w = 0;
             for (int cw : colW) w += cw;
-            if (columns > 1) w += hg * (columns - 1);
+            // 全 invisible（rows==0）时无可布局内容：preferred 宽不含列距，与 h 的 rows 守卫同口径
+            if (rows > 0 && columns > 1) w += hg * (columns - 1);
             // insets 计入首选（与 AstRow/AstColumn 同责）：容器带边框时边框间距真实参与布局与尺寸
             return new Dimension(w + in.left + in.right, h + in.top + in.bottom);
         }
@@ -245,6 +246,26 @@ public class AstGrid extends AstContainerComponent {
                 assert fullB.getX() == 16 && fullB.getWidth() == 501 - 16 - 4
                         : "带边框 span 满宽应 x=insets.left 宽=availW, got x=" + fullB.getX()
                           + " w=" + fullB.getWidth();
+                // —— columns 上界：9 抛 IAE（0/9 两端都钉住）——
+                threw = false;
+                try { new AstGrid(9); } catch (IllegalArgumentException e) { threw = true; }
+                assert threw : "columns=9 必须抛 IAE";
+                // —— 全 invisible：无可布局内容，preferred=(0,0)（宽不含列距，P3 T7 守卫）——
+                AstGrid g7 = new AstGrid(3);
+                JTextField hid = new JTextField(10);
+                g7.add(hid);
+                hid.setVisible(false);
+                Dimension p7 = g7.getPreferredSize();
+                assert p7.width == 0 && p7.height == 0
+                        : "全 invisible 栅格 preferred 应=(0,0), got " + p7.width + "x" + p7.height;
+                // —— 行中 span 超剩余列：自动换行起排，[a(1), b(2)] 两列 → b 独占第二行满宽 ——
+                AstGrid g8 = new AstGrid(2);
+                JTextField a8 = new JTextField(10), b8 = new JTextField(10);
+                g8.add(a8); g8.add(b8, 2);
+                g8.setSize(400, 200); g8.doLayout();
+                assert b8.getY() > a8.getY() : "span 超剩余列应换行, a.y=" + a8.getY() + " b.y=" + b8.getY();
+                assert b8.getX() == 0 && Math.abs(b8.getWidth() - 400) <= 1
+                        : "换行后 span=2 应独占第二行满宽, got x=" + b8.getX() + " w=" + b8.getWidth();
             } catch (Throwable t) { err[0] = t; }
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);

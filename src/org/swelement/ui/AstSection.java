@@ -16,7 +16,7 @@ import java.awt.*;
  *   sec.add(form);
  *
  * 设计要点：
- *  - 排版：标题(base 加粗) - 说明 XS(4) - 内容 SM(8)；内容块之间 MD(16)
+ *  - 排版：标题(副标题预设 getFontSubtitle，默认=base 加粗 16px 档) - 说明 XS(4) - 内容 SM(8)；内容块之间 MD(16)
  *  - 区块底部大间距（section 档）由外部 AstColumn gap 或页面承担，
  *    Section 自身不带底部间距，避免双层间距叠加
  */
@@ -35,7 +35,7 @@ public class AstSection extends AstContainerComponent {
     public AstSection(String title, String description) {
         setLayout(new BorderLayout(0, theme().getSpaceSm())); // 头部-内容 sm(8)
         this.title = new JLabel(title == null ? "" : title);
-        this.title.setFont(theme().getFontBase().deriveFont(Font.BOLD));
+        this.title.setFont(theme().getFontSubtitle()); // 排版预设：默认派生=base 加粗，与原就地 deriveFont 逐像素等价
         this.title.setForeground(theme().getTextPrimary());
         assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstSection title");
         AstColumn head = new AstColumn(Space.XS); // 标题-说明 xs(4)
@@ -74,7 +74,7 @@ public class AstSection extends AstContainerComponent {
     /** 主题变更：刷新 title/desc 的字体与前景色（构造器一次性设置的值需跟随主题）。 */
     @Override protected void onThemeUpdated(Theme oldTheme, Theme newTheme) {
         super.onThemeUpdated(oldTheme, newTheme); // 基类 repaint
-        this.title.setFont(newTheme.getFontBase().deriveFont(Font.BOLD));
+        this.title.setFont(newTheme.getFontSubtitle()); // 与构造器同源：副标题预设（默认=base 加粗）
         this.title.setForeground(newTheme.getTextPrimary());
         if (this.desc != null) {
             this.desc.setFont(newTheme.getFontBase());
@@ -87,6 +87,9 @@ public class AstSection extends AstContainerComponent {
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {
                 AstSection sec = new AstSection("基础用法", "展示常规用法");
+                // 排版预设：标题字体 == theme().getFontSubtitle()（来源唯一，不再就地 deriveFont）
+                assert sec.title.getFont().equals(theme().getFontSubtitle())
+                        : "标题字体应为 getFontSubtitle(), got " + sec.title.getFont();
                 JLabel blockA = new JLabel("块甲"); blockA.setFont(theme().getFontBase());
                 JLabel blockB = new JLabel("块乙"); blockB.setFont(theme().getFontBase());
                 sec.add(blockA); sec.add(blockB);

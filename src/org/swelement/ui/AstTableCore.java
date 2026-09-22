@@ -465,7 +465,7 @@ class AstTableCore extends JComponent {
      * 按列标题注入自定义 renderer（title 匹配 identifier 或 headerValue）。
      * <p>内核列由桥模型自动建出（{@code createDefaultColumnsFromModel}）：
      * headerValue = {@code AstTableColumn.title}，identifier 未显式设置（取值回落 headerValue），
-     * 两口径均按列标题命中。冻结带的绘制走专用 {@code MacCellRenderer}
+     * 两口径均按列标题命中。冻结带的绘制走专用 {@code ElementCellRenderer}
      * （见 {@code paintFrozenBand}），不受本注入影响。
      *
      * @param title    列标题（AstTableColumn.title）
@@ -973,7 +973,7 @@ class AstTableCore extends JComponent {
         /** 冻结带单元格绘制面板（自身不画，T3）。 */
         private final CellRendererPane overlayPane = new CellRendererPane();
         /** 冻结带专用单元格渲染器实例（与默认渲染器分离，避免父容器在两 pane 间反复漂移）。 */
-        private final MacCellRenderer frozenCellRenderer = new MacCellRenderer();
+        private final ElementCellRenderer frozenCellRenderer = new ElementCellRenderer();
 
         CoreTable() {
             super(AstTableCore.this.bridge);
@@ -982,13 +982,13 @@ class AstTableCore extends JComponent {
             setIntercellSpacing(new Dimension(0, 0));
             setAutoResizeMode(JTable.AUTO_RESIZE_OFF);          // 列宽固定 + 横向滚动（旧表格语义）
             setFillsViewportHeight(true);
-            setDefaultRenderer(Object.class, new MacCellRenderer());
-            setDefaultEditor(Object.class, new MacCellEditor());
+            setDefaultRenderer(Object.class, new ElementCellRenderer());
+            setDefaultEditor(Object.class, new ElementCellEditor());
             setSelectionModel(new GuardedSelectionModel());
             setTableHeader(new CoreHeader(getColumnModel()));   // T2：两段式表头（无组列时绘制与默认 JTableHeader 一致）
             JTableHeader hd = getTableHeader();
             hd.setReorderingAllowed(false);                     // 旧表格无列拖动重排
-            hd.setDefaultRenderer(new MacHeaderRenderer());
+            hd.setDefaultRenderer(new ElementHeaderRenderer());
             add(overlayPane);                                   // T3：冻结带单元格绘制面板（自身不画）
         }
 
@@ -1372,7 +1372,7 @@ class AstTableCore extends JComponent {
         /** 冻结带表头单元格绘制面板（自身不画，T3）。 */
         private final CellRendererPane headerPane = new CellRendererPane();
         /** 冻结带专用表头渲染器实例（与默认渲染器分离，避免父容器在两 pane 间反复漂移）。 */
-        private final MacHeaderRenderer frozenHeaderRenderer = new MacHeaderRenderer();
+        private final ElementHeaderRenderer frozenHeaderRenderer = new ElementHeaderRenderer();
         /** 冻结事件平移增量：按下时按按下点所在带锁定，拖动期间保持（拖宽相对位移口径一致）。 */
         private int gestureDelta;
 
@@ -1408,7 +1408,7 @@ class AstTableCore extends JComponent {
 
         /**
          * 绘制：先走默认 UI 画叶子行（renderer 组件铺满全高底色、文字/chevron 经顶部
-         * 边距 {@link MacHeaderRenderer} 偏移到叶子行带内），再叠加组行
+         * 边距 {@link ElementHeaderRenderer} 偏移到叶子行带内），再叠加组行
          * （底色已由 renderer 铺好，此处补行间分隔线与组标题），最后叠加冻结带
          * （T3：冻结列在视觉位置整带重绘；无冻结列时此步旁路）。
          *
@@ -1450,7 +1450,7 @@ class AstTableCore extends JComponent {
 
         /**
          * 冻结表头覆盖层：把左/右冻结带在视觉位置整带重绘——叶子表头单元格
-         * （同一 {@link MacHeaderRenderer}：底色/底部 1px 分隔/排序 chevron 同口径）、
+         * （同一 {@link ElementHeaderRenderer}：底色/底部 1px 分隔/排序 chevron 同口径）、
          * 带内完整组列的组标题（与正常组遍历同式）、组/叶子行分隔线、冻结分隔线。
          * 全程绝对坐标（不做外层 create 平移嵌套，单元格由 pane 内部单级 create
          * 裁剪，与默认绘制路径同式；见本文件 {@code paintFrozenBand} 同款实测注记）。
@@ -1533,13 +1533,13 @@ class AstTableCore extends JComponent {
 
     // ===================== 内容渲染器（只画内容，行底在 UI 层）=====================
 
-    /** mac 单元格渲染器：透明底 + 行墨 + 对齐 + 省略号/tooltip + 展开行/指示列。 */
-    private class MacCellRenderer extends DefaultTableCellRenderer {
+    /** Element 单元格渲染器：透明底 + 行墨 + 对齐 + 省略号/tooltip + 展开行/指示列。 */
+    private class ElementCellRenderer extends DefaultTableCellRenderer {
         private boolean paintChevron;
         private boolean chevronExpanded;
         private final ExpandContent expandContent = new ExpandContent();
 
-        MacCellRenderer() {
+        ElementCellRenderer() {
             setOpaque(false);
             setBorder(BorderFactory.createEmptyBorder(0, CELL_PAD_X, 0, CELL_PAD_X));
         }
@@ -1630,8 +1630,8 @@ class AstTableCore extends JComponent {
     }
 
     /** 单元格编辑器（双击进入；主题化 JTextField；Enter 提交 / Esc 取消为原生行为）。 */
-    private class MacCellEditor extends DefaultCellEditor {
-        MacCellEditor() { super(new JTextField()); setClickCountToStart(2); }
+    private class ElementCellEditor extends DefaultCellEditor {
+        ElementCellEditor() { super(new JTextField()); setClickCountToStart(2); }
 
         /**
          * 提交值类型重建：JTextField 文本在原值为 Number 时按原类型重建
@@ -1671,12 +1671,12 @@ class AstTableCore extends JComponent {
         }
     }
 
-    /** mac 表头渲染器：无边框、fillBase 底、底 1px 分隔、排序 chevron（读 src 排序态）；
+    /** Element 表头渲染器：无边框、fillBase 底、底 1px 分隔、排序 chevron（读 src 排序态）；
      *  有组列时标题与 chevron 下移到叶子行带（组行由 {@link CoreHeader} 叠加绘制）。 */
-    private class MacHeaderRenderer extends DefaultTableCellRenderer {
+    private class ElementHeaderRenderer extends DefaultTableCellRenderer {
         private int leafForPaint = -1;
 
-        MacHeaderRenderer() {
+        ElementHeaderRenderer() {
             setOpaque(true);
             setBorder(BorderFactory.createEmptyBorder(0, CELL_PAD_X, 0, CELL_PAD_X));
         }
@@ -1792,7 +1792,7 @@ class AstTableCore extends JComponent {
         assert t.getIntercellSpacing().width == 0 && t.getIntercellSpacing().height == 0 : "0 间距";
         assert t.getFillsViewportHeight() : "fillsViewportHeight";
         assert core.getSelectedRow() == -1 : "初始无选中";
-        assert t.getTableHeader().getDefaultRenderer() != null : "mac 表头渲染器已装";
+        assert t.getTableHeader().getDefaultRenderer() != null : "Element 表头渲染器已装";
         for (int c = 0; c < 3; c++) assert !core.sorterIsSortable(c) : "所有列 sorter setSortable(false)";
         // T2 回归口径：无组列表头单行（高度 = tier 行高，组行高 0）
         assert !core.hasGroups() && core.headerHeight() == 36 && core.groupRowHeight() == 0
