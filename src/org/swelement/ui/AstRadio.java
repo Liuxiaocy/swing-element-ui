@@ -28,6 +28,9 @@ import javax.swing.*;
  *   <li>继承 AstInteractiveComponent，支持键盘焦点与悬停动画</li>
  *   <li>Group 内部类管理互斥选中逻辑</li>
  *   <li>按钮模式与圆形模式共享动画通道（dot/border/fill），互不干扰</li>
+ *   <li>按钮模式三档尺寸 {@code setSize(int)} / {@code getSizeTier()}（布局 T11 档位化：
+ *       借用 AstButton 固定档位表 {40,32,28}，默认档 32 与旧版逐像素一致；
+ *       圆形模式不受档位影响）</li>
  *   <li>所有状态满足 WCAG 2.1 AA 对比度要求（disabled 状态除外）</li>
  * </ul>
  */
@@ -36,6 +39,14 @@ public class AstRadio extends AstInteractiveComponent {
     private final String text;
     /** 按钮样式开关：true 时渲染为直角分段按钮（选中=主色填充+白字），false 为默认圆形单选。 */
     private boolean buttonStyle = false;
+
+    /** 按钮态尺寸档位：大号（高 40）。 */
+    public static final int SIZE_LARGE = 0,
+        /** 按钮态尺寸档位：默认（高 32）。 */ SIZE_DEFAULT = 1,
+        /** 按钮态尺寸档位：小号（高 28）。 */ SIZE_SMALL = 2;
+
+    /** 按钮态尺寸档位（布局 T11 档位化：借用 {@link AstButton} 档位表 {40,32,28}，仅 buttonStyle 生效）。 */
+    private int size = SIZE_DEFAULT;
 
     /**
      * 初始化组件：注册圆点、边框、填充三个动画通道。
@@ -80,6 +91,27 @@ public class AstRadio extends AstInteractiveComponent {
      * @return 是否处于按钮样式
      */
     public boolean isButtonStyle() { return buttonStyle; }
+
+    /**
+     * 设置按钮态尺寸档位（布局 T11 档位化：借用 {@link AstButton} 固定档位表 {40,32,28}，
+     * 与 AstCheckbox 同一做法）。圆形样式（默认外观）不受档位影响。
+     *
+     * @param t 档位：{@link #SIZE_LARGE} / {@link #SIZE_DEFAULT} / {@link #SIZE_SMALL}
+     * @throws IllegalArgumentException 档位非法时抛出
+     */
+    public void setSize(int t) {
+        if (t < SIZE_LARGE || t > SIZE_SMALL) throw new IllegalArgumentException("invalid size tier: " + t);
+        this.size = t;
+        revalidate();
+        repaint();
+    }
+
+    /**
+     * 查询按钮态尺寸档位。
+     *
+     * @return 档位常量：SIZE_LARGE / SIZE_DEFAULT / SIZE_SMALL
+     */
+    public int getSizeTier() { return size; }
 
     /**
      * 创建指定文本的单选按钮。
@@ -269,7 +301,8 @@ public class AstRadio extends AstInteractiveComponent {
     }
 
     /**
-     * 根据按钮样式返回首选尺寸：按钮态 32 高 + 文字宽+40，圆形态 28 高。
+     * 根据按钮样式返回首选尺寸：按钮态高度走 AstButton 档位表 {40,32,28}（默认 32）
+     * + 文字宽+40，圆形态 28 高。
      *
      * @return 首选尺寸
      */
@@ -277,9 +310,10 @@ public class AstRadio extends AstInteractiveComponent {
     public Dimension getPreferredSize() {
         FontMetrics fm = getFontMetrics(theme().getFontBase());
         if (buttonStyle) {
-            // 按钮态：height=32，width=文字宽+40（左右各 20 padding，对齐 Element 默认）
+            // 按钮态：高度借用 AstButton 固定档位表 {40,32,28}（布局 T11 档位化，与 AstCheckbox
+            // 同一做法；默认档 32 与旧实现逐像素一致），width=文字宽+40（左右各 20 padding）
             int w = fm.stringWidth(text) + 40;
-            return new Dimension(w, 32);
+            return new Dimension(w, AstButton.SIZE_HEIGHT[size]);
         }
         int w = 20 + 8 + fm.stringWidth(text) + 8;
         int h = 28;
@@ -316,6 +350,23 @@ public class AstRadio extends AstInteractiveComponent {
         int expW = fm.stringWidth("选项") + 40;
         assert br.getPreferredSize().height == 32 : "button height, got " + br.getPreferredSize().height;
         assert br.getPreferredSize().width == expW : "button width, got " + br.getPreferredSize().width;
+
+        // ---- 布局 T11：按钮态三档高度（借用 AstButton 档位表 {40,32,28}，默认档 32 逐像素不变）----
+        assert br.getSizeTier() == SIZE_DEFAULT : "默认档应为 SIZE_DEFAULT";
+        br.setSize(SIZE_LARGE);
+        assert br.getPreferredSize().height == 40 : "button LARGE height 40, got " + br.getPreferredSize().height;
+        br.setSize(SIZE_SMALL);
+        assert br.getPreferredSize().height == 28 : "button SMALL height 28, got " + br.getPreferredSize().height;
+        br.setSize(SIZE_DEFAULT);
+        assert br.getPreferredSize().height == 32 : "button DEFAULT height 32, got " + br.getPreferredSize().height;
+        boolean tierThrew = false;
+        try { br.setSize(9); } catch (IllegalArgumentException e) { tierThrew = true; }
+        assert tierThrew : "非法档位必须抛 IllegalArgumentException";
+        // 圆形态不受档位影响
+        AstRadio circle = new AstRadio("选项");
+        circle.setSize(SIZE_LARGE);
+        assert circle.getPreferredSize().height == 28 : "圆形模式高度不受档位影响, got " + circle.getPreferredSize().height;
+        circle.anim.stopAll();
 
         // 按钮态未选中：文字仍对浅底 AA（选中白字彩底按惯例豁免）
         assertContrast(theme().getTextRegular(), theme().getFillBlank(), "radio button text on fill");

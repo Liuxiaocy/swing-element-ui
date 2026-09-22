@@ -143,7 +143,7 @@ public class AstSegmentedDemo {
                         seg.addItem("日").addItem("周").addItem("月");
                         assert seg.getItemCount() == 3 : "addItem 应累计 3 段, got " + seg.getItemCount();
                         Dimension pd = seg.getPreferredSize();
-                        assert pd.height == 24 : "首选高应为 24, got " + pd.height;
+                        assert pd.height == 32 : "首选高应为 32, got " + pd.height;
                         assert pd.width > 3 * 24 : "首选宽应含 3 段（每段 ≥ 24px）, got " + pd.width;
 
                         // ---- ② 选中往返与监听器通知 ----
@@ -185,10 +185,10 @@ public class AstSegmentedDemo {
                         iconSeg.setSelectedIndex(1);
                         assert iconSeg.getSelectedIndex() == 1 : "图标段选中应生效";
 
-                        // ---- ⑦ 离屏绘制不抛异常（默认主题）----
-                        seg.setSize(seg.getPreferredSize().width, 24);
+                        // ---- ⑦ 离屏绘制不抛异常（默认主题；布局 T11 默认档 32）----
+                        seg.setSize(seg.getPreferredSize().width, 32);
                         paint(seg);
-                        iconSeg.setSize(iconSeg.getPreferredSize().width, 24);
+                        iconSeg.setSize(iconSeg.getPreferredSize().width, 32);
                         paint(iconSeg);
 
                         // element-dark 主题分支：切换后绘制不抛异常（finally 恢复现场）

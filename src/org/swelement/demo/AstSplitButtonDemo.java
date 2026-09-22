@@ -136,7 +136,7 @@ public class AstSplitButtonDemo {
             sb.setText("提交");
             assert "提交".equals(sb.getText()) : "setText 应生效";
             sb.setText("保存");
-            assert sb.getPreferredSize().height == 28 : "首选高应为 28, got " + sb.getPreferredSize().height;
+            assert sb.getPreferredSize().height == 32 : "首选高应为 32, got " + sb.getPreferredSize().height;
             assert sb.getPreferredSize().width > 26 : "首选宽应含主区 + 次级区(26)";
 
             // ---- ② 主区回调（Runnable + ActionListener 计数）----
@@ -146,7 +146,7 @@ public class AstSplitButtonDemo {
             sb.addActionListener(new java.awt.event.ActionListener() {
                 public void actionPerformed(java.awt.event.ActionEvent e) { listener[0]++; }
             });
-            sb.setSize(sb.getPreferredSize().width, 28);
+            sb.setSize(sb.getPreferredSize().width, 32);
             // 主区在次级区（最右 26px）之外：x=5 必命中主区
             pressAndRelease(sb, 5);
             assert runnable[0] == 1 && listener[0] == 1

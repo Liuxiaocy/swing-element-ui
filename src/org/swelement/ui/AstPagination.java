@@ -49,10 +49,10 @@ import java.util.function.IntConsumer;
  */
 public class AstPagination extends AstAbstractComponent {
     public static final int SIZE_LARGE = 0, SIZE_DEFAULT = 1, SIZE_SMALL = 2;
-    /** 按钮宽高 / 字号随档位。评审批 D：default 档 28→32（EP 32×32），
-     *  三档整体上移为 {36,32,28}（small 与输入家族 small 档对齐）。 */
-    private static final int[] TIER_BTN_H = {36, 32, 28};
-    private static final int[] TIER_BTN_W = {36, 32, 28};
+    /** 按钮宽高 / 字号随档位。评审批 D：default 档 28→32（EP 32×32）；
+     *  布局 T11 离群修复：large 档 36→40，归档为 {40,32,28}（与输入家族同档等高）。 */
+    private static final int[] TIER_BTN_H = {40, 32, 28};
+    private static final int[] TIER_BTN_W = {40, 32, 28};
     private Font tierFont(int t) {
         return t == SIZE_LARGE ? theme().getFontBase() : theme().getFontSmall();
     }
@@ -464,14 +464,14 @@ public class AstPagination extends AstAbstractComponent {
         assert pageWindow(1, 1).equals(java.util.Arrays.asList(1));
         assert pageWindow(1, 3).equals(java.util.Arrays.asList(1, 2, 3));
 
-        // --- 尺寸档位：分页按钮高度与跳页框字体随档位联动（评审批 D：{36,32,28}，default 32=EP） ---
+        // --- 尺寸档位：分页按钮高度与跳页框字体随档位联动（布局 T11：{40,32,28}，default 32=EP） ---
         AstPagination pg = new AstPagination(100, 10, 1);
         assert pg.getSizeTier() == SIZE_DEFAULT : "default tier";
         assert firstPageButton(pg).getPreferredSize().height == 32
             : "default btn h=" + firstPageButton(pg).getPreferredSize().height;
         pg.setSize(SIZE_LARGE);
         assert pg.jumper.getFont().getSize2D() == 16f : "large jumper font=" + pg.jumper.getFont().getSize2D();
-        assert firstPageButton(pg).getPreferredSize().height == 36
+        assert firstPageButton(pg).getPreferredSize().height == 40
             : "large btn h=" + firstPageButton(pg).getPreferredSize().height;
         pg.setSize(SIZE_SMALL);
         assert pg.jumper.getFont().getSize2D() == 14f : "small jumper font=" + pg.jumper.getFont().getSize2D();

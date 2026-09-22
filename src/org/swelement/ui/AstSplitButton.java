@@ -32,7 +32,8 @@ import java.util.function.Supplier;
  * </ul>
  *
  * <p>两区 hover / pressed / disabled 状态与回调完全独立；中间 1px 分隔线；
- * 三档尺寸 {36, 28, 24}（评审批 D，默认档 28 = mac 紧凑密度），整体圆角 4px
+ * 三档尺寸 {40, 32, 28}（布局 T11 离群修复：原 {36,28,24} 归档进控件高度
+ * 40/32/28 体系，默认档 32 与 AstButton 对齐），整体圆角 4px
  * （S-6 控件档）。菜单展开中再次按下次级区收起；
  * 键盘 Space / Enter 触发主区动作，↓ 打开/收起次级菜单。</p>
  *
@@ -55,8 +56,8 @@ public class AstSplitButton extends AstInteractiveComponent {
         /** 尺寸档位：默认（mac 紧凑密度基准档，与旧版固定高一致）。 */ SIZE_DEFAULT = 1,
         /** 尺寸档位：小号。 */ SIZE_SMALL = 2;
 
-    /** 各尺寸档位固定高度（评审批 D：补三档 {36,28,24}，默认档保持 28 与旧版逐像素一致） */
-    private static final int[] SIZE_HEIGHT = {36, 28, 24};
+    /** 各尺寸档位固定高度（布局 T11 离群修复：{36,28,24} → {40,32,28}，默认档 32 与 AstButton 对齐） */
+    private static final int[] SIZE_HEIGHT = {40, 32, 28};
     /** 当前尺寸档位 */
     private int size = SIZE_DEFAULT;
     /** 圆角半径（主区左 / 次区右）：S-6 控件档收敛 6→4（与 AstButton 半径 4px 对齐；arc=直径语义绘制为 RADIUS*2） */
@@ -529,12 +530,12 @@ public class AstSplitButton extends AstInteractiveComponent {
         assert sb.zoneAt(99) == ZONE_SEC : "x=w-1 应命中次级区";
         assert sb.zoneAt(100) == ZONE_NONE && sb.zoneAt(-1) == ZONE_NONE : "范围外应 ZONE_NONE";
 
-        // ---- 尺寸档位（评审批 D）：三档 {36,28,24}，默认档保持 28 ----
-        assert sb.getPreferredSize().height == 28 : "默认档高应保持 28, got " + sb.getPreferredSize().height;
+        // ---- 尺寸档位（布局 T11 离群修复）：三档 {40,32,28}，默认档 32 与 AstButton 对齐 ----
+        assert sb.getPreferredSize().height == 32 : "默认档高应为 32, got " + sb.getPreferredSize().height;
         sb.setSize(AstSplitButton.SIZE_LARGE);
-        assert sb.getPreferredSize().height == 36 : "LARGE 档高应为 36, got " + sb.getPreferredSize().height;
+        assert sb.getPreferredSize().height == 40 : "LARGE 档高应为 40, got " + sb.getPreferredSize().height;
         sb.setSize(AstSplitButton.SIZE_SMALL);
-        assert sb.getPreferredSize().height == 24 : "SMALL 档高应为 24, got " + sb.getPreferredSize().height;
+        assert sb.getPreferredSize().height == 28 : "SMALL 档高应为 28, got " + sb.getPreferredSize().height;
         sb.setSize(AstSplitButton.SIZE_DEFAULT);
         assert sb.getSizeTier() == SIZE_DEFAULT : "档位应恢复默认";
 
@@ -611,7 +612,7 @@ public class AstSplitButton extends AstInteractiveComponent {
 
         // ---- 组④：绘制 ----
         Dimension pd = sb.getPreferredSize();
-        assert pd.height == SIZE_HEIGHT[SIZE_DEFAULT] : "首选高应为 28, got " + pd;
+        assert pd.height == SIZE_HEIGHT[SIZE_DEFAULT] : "首选高应为 32, got " + pd;
         sb.setSize(pd.width, SIZE_HEIGHT[SIZE_DEFAULT]);
         int sx = pd.width - SEC_W;
         BufferedImage bi = snap(sb);

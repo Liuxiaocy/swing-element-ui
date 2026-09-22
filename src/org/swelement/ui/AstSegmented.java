@@ -20,13 +20,17 @@ import java.util.function.IntConsumer;
  *
  * <p>横向分段容器：单选，选中段呈「下沉」深色底白字（dark 主题派生为白色叠加，
  * 文字色经对比度矩阵验证），未选中段透明、段间 1px 细分隔线，
- * 整体胶囊圆角（S-6 控件档 4px），高 24px。</p>
+ * 整体胶囊圆角（S-6 控件档 4px）。三档高度 {40,32,28}（布局 T11 档位化：
+ * 原固定 24 离群归档，默认档 32 与输入家族对齐；选中段/分隔线/内容绘制
+ * 全部随高度自适应）。</p>
  *
  * <h3>功能特性：</h3>
  * <ul>
  *   <li>{@code addItem(String)} / {@code addItem(AstIcon)} / {@code addItem(String, AstIcon)}
  *       添加段（文字与图标至少其一）</li>
  *   <li>{@code setSelectedIndex(int)} / {@code getSelectedIndex()}：程序化选中（-1 = 无选中）</li>
+ *   <li>{@code setSize(int)} / {@code getSizeTier()}：尺寸档位（{@link #SIZE_LARGE} /
+ *       {@link #SIZE_DEFAULT} / {@link #SIZE_SMALL}，序数与全库一致）</li>
  *   <li>{@code addSelectionListener(IntConsumer)}：选中变化回调（参数为段下标，EDT 上执行）</li>
  *   <li>鼠标按下即选中；悬停未选中段淡灰底，hover 动画走 {@code anim.goTo} 中断续接
  *       （快速划过多段不闪回重播）</li>
@@ -47,8 +51,13 @@ import java.util.function.IntConsumer;
  */
 public class AstSegmented extends AstInteractiveComponent {
 
-    /** 组件高度（分段控制器紧凑密度） */
-    static final int HEIGHT = 24;
+    /** 尺寸档位：大号（高 40）。 */
+    public static final int SIZE_LARGE = 0,
+        /** 尺寸档位：默认（高 32，布局 T11 档位化基准档，与输入家族对齐）。 */ SIZE_DEFAULT = 1,
+        /** 尺寸档位：小号（高 28）。 */ SIZE_SMALL = 2;
+
+    /** 各尺寸档位固定高度（布局 T11 档位化：原固定 24 → {40,32,28}，默认档 32） */
+    private static final int[] TIER_HEIGHT = {40, 32, 28};
     /** 整体胶囊圆角半径：S-6 控件档收敛 6→4（与 AstButton 半径 4px 对齐；arc=直径语义绘制为 RADIUS*2） */
     static final int RADIUS = 4;
     /** 段内容左右内边距 */
@@ -86,6 +95,8 @@ public class AstSegmented extends AstInteractiveComponent {
     private int selectedIndex = -1;
     /** 当前悬停段下标，-1 = 无 */
     private int hoverIndex = -1;
+    /** 当前尺寸档位（布局 T11 档位化） */
+    private int sizeTier = SIZE_DEFAULT;
 
     // ---- 选中底滑动动画（评审批 D，参照 AstTabs 指示器 indX/indW 模式）----
     /** 选中底左缘滑动起点/终点（px） */
@@ -202,6 +213,29 @@ public class AstSegmented extends AstInteractiveComponent {
     public int getItemCount() { return segments.size(); }
 
     /**
+     * 设置尺寸档位并刷新布局与绘制（布局 T11 档位化）。
+     *
+     * @param t 尺寸档位：{@link #SIZE_LARGE} / {@link #SIZE_DEFAULT} / {@link #SIZE_SMALL}
+     * @throws IllegalArgumentException 当 t 不在有效范围内时抛出
+     */
+    public void setSize(int t) {
+        if (t < SIZE_LARGE || t > SIZE_SMALL) throw new IllegalArgumentException("invalid size tier: " + t);
+        sizeTier = t;
+        revalidate();
+        repaint();
+    }
+
+    /**
+     * 查询当前尺寸档位。
+     *
+     * @return 尺寸档位常量：SIZE_LARGE / SIZE_DEFAULT / SIZE_SMALL
+     */
+    public int getSizeTier() { return sizeTier; }
+
+    /** 当前档位高度（px）。包私有：自检共用。 */
+    int tierHeight() { return TIER_HEIGHT[sizeTier]; }
+
+    /**
      * 设置选中段下标。
      *
      * @param i 目标下标（0..count-1），-1 表示取消选中；越界忽略；
@@ -288,11 +322,11 @@ public class AstSegmented extends AstInteractiveComponent {
     }
 
     /**
-     * 首选尺寸：Σ 段宽 × 高 24。段宽 = 内容宽（图标 + 间距 + 文字）+ 2 × PAD_X。
+     * 首选尺寸：Σ 段宽 × 当前档位高（{40,32,28}，默认 32）。段宽 = 内容宽（图标 + 间距 + 文字）+ 2 × PAD_X。
      */
     @Override
     public Dimension getPreferredSize() {
-        return new Dimension(totalWidth(), HEIGHT);
+        return new Dimension(totalWidth(), tierHeight());
     }
 
     @Override
@@ -534,7 +568,8 @@ public class AstSegmented extends AstInteractiveComponent {
     /**
      * 自检（六组断言 + 对比度矩阵 + 主题分支）：
      * ① 构造守卫（text/icon 至少其一）；
-     * ② 几何与绘制尺寸（首选尺寸 / segmentAt 命中 / 离屏像素：选中 sink、未选中轨道、分隔线）；
+     * ② 几何与绘制尺寸（三档高度 {40,32,28} 与非法档位守卫 / 首选尺寸 / segmentAt 命中 /
+     *    离屏像素：选中 sink、未选中轨道、分隔线、LARGE 档绘制自适应）；
      * ③ 选中交互（按下选中 / 监听器触发 / 同值去重 / 越界忽略 / 超界点击 / 禁用不触发 / doClick）；
      * ④ 键盘 ← / →（移动与两端钳制）；
      * ⑤ hover 动画（goTo 中断续接：进入淡灰、退出回轨道，像素断言）；
@@ -553,11 +588,25 @@ public class AstSegmented extends AstInteractiveComponent {
         // ---- 组②：几何与绘制 ----
         seg.addItem("日").addItem("周").addItem("月");
         assert seg.getItemCount() == 3 : "addItem 应累计 3 段";
+
+        // ---- 布局 T11：三档高度 {40,32,28}（默认档 32）+ 非法档位守卫 ----
+        assert seg.getSizeTier() == SIZE_DEFAULT : "默认档应为 SIZE_DEFAULT";
+        assert seg.getPreferredSize().height == 32 : "默认档高应为 32, got " + seg.getPreferredSize().height;
+        seg.setSize(SIZE_LARGE);
+        assert seg.getPreferredSize().height == 40 : "LARGE 档高应为 40, got " + seg.getPreferredSize().height;
+        seg.setSize(SIZE_SMALL);
+        assert seg.getPreferredSize().height == 28 : "SMALL 档高应为 28, got " + seg.getPreferredSize().height;
+        boolean tierThrew = false;
+        try { seg.setSize(9); } catch (IllegalArgumentException e) { tierThrew = true; }
+        assert tierThrew : "非法档位必须抛 IllegalArgumentException";
+        seg.setSize(SIZE_DEFAULT);
+
         int[] widths = seg.segmentWidths();
         int sum = widths[0] + widths[1] + widths[2];
-        assert seg.getPreferredSize().width == sum && seg.getPreferredSize().height == HEIGHT
-                : "首选尺寸应为 Σ段宽×24, got " + seg.getPreferredSize();
-        seg.setSize(sum, HEIGHT);
+        int h = seg.tierHeight();
+        assert seg.getPreferredSize().width == sum && seg.getPreferredSize().height == h
+                : "首选尺寸应为 Σ段宽×" + h + ", got " + seg.getPreferredSize();
+        seg.setSize(sum, h);
         assert seg.segmentAt(0) == 0 : "x=0 应命中段 0";
         assert seg.segmentAt(widths[0] - 1) == 0 : "段 0 末像素应命中段 0";
         assert seg.segmentAt(widths[0]) == 1 : "段 0 后应命中段 1";
@@ -568,12 +617,12 @@ public class AstSegmented extends AstInteractiveComponent {
         BufferedImage bi = snap(seg);
         Color track = trackColor();
         // 采样点取段内左缘（PAD 区，避开文字笔画）：段 0 左缘 x=3，段 1 左缘 x=widths[0]+3
-        int[] selPx = rgb(bi, widths[0] + 3, HEIGHT / 2);
+        int[] selPx = rgb(bi, widths[0] + 3, h / 2);
         int[] selExpect = rgbOf(composite(selOverlay(), track));
         assert near(selPx, selExpect, 14)
                 : "选中段应呈 sink 深底, expect " + hex(selExpect) + " got " + hex(selPx);
         // 未选中段（段 0 左缘）
-        int[] unPx = rgb(bi, 3, HEIGHT / 2);
+        int[] unPx = rgb(bi, 3, h / 2);
         assert near(unPx, rgbOf(track), 10)
                 : "未选中段应为轨道色, expect " + hex(rgbOf(track)) + " got " + hex(unPx);
         // 分隔线（段 0 / 段 1 边界，上内缩区）
@@ -652,13 +701,13 @@ public class AstSegmented extends AstInteractiveComponent {
         seg.anim.setProgress("selSlide", 1f);          // settle：选中底已落位段 0
         enter(seg, widths[0] + widths[1] / 2);         // 悬停未选中段 1
         sleep(220);
-        int[] hovPx = rgb(snap(seg), widths[0] + 3, HEIGHT / 2);
+        int[] hovPx = rgb(snap(seg), widths[0] + 3, h / 2);
         int[] hovExpect = rgbOf(composite(hoverOverlay(1f), track));
         assert near(hovPx, hovExpect, 20)
                 : "hover 段应呈淡灰底, expect " + hex(hovExpect) + " got " + hex(hovPx);
         exit(seg);                                     // 离开 → 回轨道色
         sleep(220);
-        int[] outPx = rgb(snap(seg), widths[0] + 3, HEIGHT / 2);
+        int[] outPx = rgb(snap(seg), widths[0] + 3, h / 2);
         assert near(outPx, rgbOf(track), 14) : "退出 hover 应回轨道色, got " + hex(outPx);
 
         // ---- 评审批 D：选中底 200ms 级滑动动画（base 档，参照 Tabs 指示器）----
@@ -668,11 +717,11 @@ public class AstSegmented extends AstInteractiveComponent {
         // b) 滑动到位：切换后 progress=1 时 overlay 左缘/宽度 = 目标段几何（像素断言）
         seg.setSelectedIndex(2);
         seg.anim.setProgress("selSlide", 1f);
-        int[] seg2Px = rgb(snap(seg), widths[0] + widths[1] + 3, HEIGHT / 2);
+        int[] seg2Px = rgb(snap(seg), widths[0] + widths[1] + 3, h / 2);
         int[] seg2Expect = rgbOf(composite(selOverlay(), track));
         assert near(seg2Px, seg2Expect, 14)
                 : "滑动落位后段 2 应呈 sink 深底, expect " + hex(seg2Expect) + " got " + hex(seg2Px);
-        int[] seg0Px = rgb(snap(seg), 3, HEIGHT / 2);
+        int[] seg0Px = rgb(snap(seg), 3, h / 2);
         assert near(seg0Px, rgbOf(track), 10)
                 : "滑动落位后段 0 应回轨道色, got " + hex(seg0Px);
         // c) 中断续接：动画进行中（progress=0.5）再次切换，起点应捕获当前插值位置（无闪回）
@@ -690,6 +739,18 @@ public class AstSegmented extends AstInteractiveComponent {
         assert seg.selWTo == 0f : "取消选中宽度应收缩至 0";
         seg.setSelectedIndex(0);
         seg.anim.setProgress("selSlide", 1f);
+
+        // e) 布局 T11：档位切换后选中段绘制随高度自适应（LARGE 档 40 像素断言）
+        seg.setSize(SIZE_LARGE);
+        seg.setSize(sum, seg.tierHeight());
+        int[] bigPx = rgb(snap(seg), 3, seg.getHeight() / 2);
+        assert near(bigPx, rgbOf(composite(selOverlay(), track)), 14)
+                : "LARGE 档选中段应呈 sink 深底（绘制随高度适配）, got " + hex(bigPx);
+        int[] bigTrackPx = rgb(snap(seg), widths[0] + 3, seg.getHeight() / 2);
+        assert near(bigTrackPx, rgbOf(track), 10)
+                : "LARGE 档未选中段应为轨道色, got " + hex(bigTrackPx);
+        seg.setSize(SIZE_DEFAULT);
+        seg.setSize(sum, h);
 
         // ---- 组⑥：对比度矩阵（默认主题）----
         assertContrast(selectedTextColor(), composite(selOverlay(), track), "AstSegmented selected/disabled-bg");
