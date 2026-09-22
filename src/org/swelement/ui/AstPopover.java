@@ -304,7 +304,7 @@ public class AstPopover extends AstAbstractComponent {
             setLayout(new BorderLayout());
             add(new TitleBar(title), BorderLayout.NORTH);
             JPanel bodyWrap = new JPanel(new BorderLayout());
-            bodyWrap.setBorder(new EmptyBorder(16, 16, 16, 16));
+            bodyWrap.setBorder(new EmptyBorder(theme().getSpaceMd(), theme().getSpaceMd(), theme().getSpaceMd(), theme().getSpaceMd())); // 归档：16→spaceMd（spec §9.3）
             bodyWrap.setOpaque(false);
             bodyWrap.add(body, BorderLayout.CENTER);
             add(bodyWrap, BorderLayout.CENTER);

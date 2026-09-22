@@ -205,7 +205,7 @@ public class AstTransfer extends AstContainerComponent {
         JPanel p = new JPanel(new BorderLayout());
         p.setOpaque(false);
         p.setPreferredSize(new Dimension(220, 240));
-        p.setBorder(new EmptyBorder(0, 0, 0, 0));
+        p.setBorder(BorderFactory.createEmptyBorder()); // 归零内衬：非间距值，用标准空边框（spec §9.3 结构例外）
         leftSearch = new JTextField();
         leftSearch.setFont(theme().getFontSmall());
         leftSearch.setBorder(BorderFactory.createCompoundBorder(
@@ -245,7 +245,7 @@ public class AstTransfer extends AstContainerComponent {
         leftCount = new JLabel("0 / 0");
         leftCount.setFont(theme().getFontSmall());
         leftCount.setForeground(theme().getTextRegular());
-        leftCount.setBorder(new EmptyBorder(4, 4, 0, 0));
+        leftCount.setBorder(new EmptyBorder(theme().getSpaceXs(), theme().getSpaceXs(), 0, 0)); // 归档：4→spaceXs（spec §9.3）
         p.add(leftCount, BorderLayout.SOUTH);
         return p;
     }
@@ -292,7 +292,7 @@ public class AstTransfer extends AstContainerComponent {
         rightCount = new JLabel("0 / 0");
         rightCount.setFont(theme().getFontSmall());
         rightCount.setForeground(theme().getTextRegular());
-        rightCount.setBorder(new EmptyBorder(4, 4, 0, 0));
+        rightCount.setBorder(new EmptyBorder(theme().getSpaceXs(), theme().getSpaceXs(), 0, 0)); // 归档：4→spaceXs（spec §9.3）
         p.add(rightCount, BorderLayout.SOUTH);
         return p;
     }
@@ -347,7 +347,7 @@ public class AstTransfer extends AstContainerComponent {
         JLabel lbl = new JLabel(title);
         lbl.setFont(theme().getFontBase().deriveFont(Font.BOLD));
         lbl.setForeground(theme().getTextPrimary());
-        lbl.setBorder(new EmptyBorder(0, 0, 8, 0));
+        lbl.setBorder(new EmptyBorder(0, 0, theme().getSpaceSm(), 0)); // 归档：8→spaceSm（spec §9.3）
         h.add(lbl, BorderLayout.WEST);
         if (left) leftTitleLbl = lbl; else rightTitleLbl = lbl;
         return h;

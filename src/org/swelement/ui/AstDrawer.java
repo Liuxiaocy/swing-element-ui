@@ -323,7 +323,7 @@ public class AstDrawer {
             // body 区域：自动滚动
             JScrollPane sp = new JScrollPane(body, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
             sp.setBorder(null); sp.setOpaque(false); sp.getViewport().setOpaque(false);
-            sp.setBorder(new EmptyBorder(0, 0, 0, 0));
+            sp.setBorder(BorderFactory.createEmptyBorder()); // 归零内衬：非间距值，用标准空边框（spec §9.3 结构例外）
             JPanel bodyWrap = new JPanel(new BorderLayout());
             int pad = theme().getSpaceGroup(); // 与 AstDialog body 同源
             bodyWrap.setBorder(new EmptyBorder(pad, pad, pad, pad));

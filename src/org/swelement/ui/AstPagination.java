@@ -57,12 +57,6 @@ public class AstPagination extends AstAbstractComponent {
     private Font tierFont(int t) {
         return t == SIZE_LARGE ? theme().getFontBase() : theme().getFontSmall();
     }
-    /**
-     * 分区间隙：页码簇 → 信息簇、以及"共 N 条"→"前往"之间的最小视觉间距。
-     * <p>以左侧 {@link EmptyBorder} 承载，因此计入首选宽度（行总宽度必须容纳该段）；
-     * 相邻 CJK 文字块若仅靠 FlowLayout 的 4px hgap 相隔，墨迹几乎贴死。</p>
-     */
-    private static final int INFO_GAP = 8;
     private int tier = SIZE_DEFAULT;
 
     private int total, pageSize = 10, current = 1;
@@ -94,7 +88,7 @@ public class AstPagination extends AstAbstractComponent {
         row.setOpaque(false);
         add(row, BorderLayout.CENTER);
         jumper.setOpaque(false);
-        jumper.setBorder(new EmptyBorder(2, 4, 2, 4));
+        jumper.setBorder(new EmptyBorder(theme().getSpaceXs(), theme().getSpaceXs(), theme().getSpaceXs(), theme().getSpaceXs())); // 归档：2→spaceXs（就近 token +2px，spec §9.3）、4→spaceXs
         applyJumperTokens();
         jumper.addActionListener(this::onJump);
     }
@@ -339,16 +333,16 @@ public class AstPagination extends AstAbstractComponent {
             }
         }
         row.add(new PageButton(AstIcon.Type.CHEVRON_RIGHT, current < pages() ? current + 1 : -1)); // › next
-        // 信息簇：左侧 INFO_GAP 分区间隙（计入首选宽度），前景走主题 textPrimary
+        // 信息簇：左侧 spaceSm 分区间隙（计入首选宽度），前景走主题 textPrimary
         JLabel info = new JLabel("共 " + total + " 条");
         info.setForeground(theme().getTextPrimary());
         info.setFont(tierFont(tier));
-        info.setBorder(new EmptyBorder(0, INFO_GAP, 0, 0));
+        info.setBorder(new EmptyBorder(0, theme().getSpaceSm(), 0, 0)); // 分区间隙：原常量 INFO_GAP=8 与 spaceSm 同值，归档为 token（spec §9.3）
         row.add(info);
         JLabel go = new JLabel("前往");
         go.setForeground(theme().getTextRegular());
         go.setFont(tierFont(tier));
-        go.setBorder(new EmptyBorder(0, INFO_GAP, 0, 0));
+        go.setBorder(new EmptyBorder(0, theme().getSpaceSm(), 0, 0)); // 分区间隙：原常量 INFO_GAP=8 与 spaceSm 同值，归档为 token（spec §9.3）
         row.add(go);
         applyJumperTokens();
         row.add(jumper);
@@ -560,13 +554,13 @@ public class AstPagination extends AstAbstractComponent {
                 JLabel info = labelByText(r, "共 100 条");
                 JLabel goL = labelByText(r, "前往");
                 int infoToGo = (goL.getBounds().x + leftInset(goL)) - (info.getBounds().x + info.getBounds().width);
-                assert infoToGo >= INFO_GAP
+                assert infoToGo >= theme().getSpaceSm()
                         : "[" + themeName + "] \"共 N 条\"与\"前往\"视觉间隙不足: " + infoToGo;
                 Component lastBtn = null;
                 for (Component c : blocks) if (c instanceof PageButton) lastBtn = c;
                 int idxToInfo = (info.getBounds().x + leftInset(info))
                         - (lastBtn.getBounds().x + lastBtn.getBounds().width);
-                assert idxToInfo >= INFO_GAP
+                assert idxToInfo >= theme().getSpaceSm()
                         : "[" + themeName + "] 页码簇与信息簇视觉间隙不足: " + idxToInfo;
 
                 // ④ 文字块对比度（底色取主题 fillBlank）——四主题全覆盖。

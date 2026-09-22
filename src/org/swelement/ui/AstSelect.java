@@ -119,8 +119,8 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     private boolean hovering;
     private boolean invalid = false;
 
-    /** 标签间距 / 标签区左、右留白 / 右侧（箭头 + 清空 ×）预留宽度。 */
-    private static final int TAG_GAP = 4, TAGS_PAD_L = 12, TAGS_PAD_R = 4, TAGS_RESERVED_R = 28;
+    /** 标签间距 / 右侧（箭头 + 清空 ×）预留宽度。标签区左右留白走主题 token（spec §9.3：12→spaceMd、4→spaceXs）。 */
+    private static final int TAG_GAP = 4, TAGS_RESERVED_R = 28;
     /** 单选显示文字与右侧（箭头 / 清空 ×）的间距：文字右界收在 width-32，× 左缘 width-24（半臂 5+圆帽，评审轻微-3），净距 8px。 */
     private static final int TEXT_RESERVE_R = 20;
     /** 多选 + 可筛选时给输入框预留的最小宽度。 */
@@ -186,7 +186,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         // 于是多选框上方出现一条灰色遮盖，加了标签后整条标签区都是灰的。
         // （center / field / display / east / optionList 早已设过，唯独漏了 tagsPanel。）
         tagsPanel.setOpaque(false);
-        tagsPanel.setBorder(new EmptyBorder(0, TAGS_PAD_L, 0, TAGS_PAD_R));
+        tagsPanel.setBorder(new EmptyBorder(0, theme().getSpaceMd(), 0, theme().getSpaceXs())); // 归档：TAGS_PAD_L 12→spaceMd、TAGS_PAD_R 4→spaceXs（spec §9.3）
         if (multiple) {
             // 标签占满 center 的整高，由 TagsLayout 把**单行**标签垂直居中
             // （原先放 NORTH，标签贴顶、下方留白，即“标签没在框里居中”）。
@@ -195,7 +195,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         if (filterable) {
             field.setOpaque(false);
             // 右侧同样预留 × / 箭头间距：输入文本在 inset 内滚动，任何状态下不顶进 × / 箭头绘制区
-            field.setBorder(new EmptyBorder(0, multiple ? 6 : 12, 0, TEXT_RESERVE_R));
+            field.setBorder(new EmptyBorder(0, multiple ? theme().getSpaceSm() : theme().getSpaceMd(), 0, TEXT_RESERVE_R)); // 归档：6→spaceSm、12→spaceMd（spec §9.3）
             field.setFont(theme().getFontBase());
             field.addFocusListener(new FocusAdapter() {
                 public void focusGained(FocusEvent e) { fieldFocus = true; repaint(); }
@@ -215,7 +215,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             }
         } else {
             display.setOpaque(false);
-            display.setBorder(new EmptyBorder(0, multiple ? 6 : 12, 0, 0));
+            display.setBorder(new EmptyBorder(0, multiple ? theme().getSpaceSm() : theme().getSpaceMd(), 0, 0)); // 归档：6→spaceSm、12→spaceMd（spec §9.3）
             display.setFont(theme().getFontBase());
             if (!multiple) center.add(display, BorderLayout.CENTER);
         }
@@ -225,7 +225,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         // 可清空：hover 淡入手绘 ×（点击清空），隐藏时替换箭头 —— 不用 AstCloseButton（避免与箭头重叠）
         JPanel east = new JPanel(new GridBagLayout());
         east.setOpaque(false);
-        east.setBorder(new EmptyBorder(0, 4, 0, 8));
+        east.setBorder(new EmptyBorder(0, theme().getSpaceXs(), 0, theme().getSpaceSm())); // 归档：4→spaceXs、8→spaceSm（spec §9.3）
         add(east, BorderLayout.EAST);
 
         MouseAdapter hoverM = new MouseAdapter() {
@@ -260,9 +260,9 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         optionScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         optionScroll.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
         optionScroll.getVerticalScrollBar().setUnitIncrement(ROW_H);
-        // 弹层内容区与边缘留白（对齐 Element Plus el-select-dropdown 的 padding: 6px 0）：
-        // 上下 6px 空白，选项文字不贴弹层边缘。左/右为 0 —— 选项行自带 12px 左内距。
-        popup.getContent().setBorder(new EmptyBorder(6, 0, 6, 0));
+        // 弹层内容区与边缘留白（Element Plus el-select-dropdown 为 padding: 6px 0，本库归档
+        // 就近 token：6→spaceSm(8)，spec §9.3）：上下空白，选项文字不贴弹层边缘。左/右为 0 —— 选项行自带左内距。
+        popup.getContent().setBorder(new EmptyBorder(theme().getSpaceSm(), 0, theme().getSpaceSm(), 0));
         popup.getContent().add(optionScroll, BorderLayout.CENTER);
         popup.setDismissListener(() -> {
             if (popupShown) {
@@ -674,7 +674,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                 JLabel g = new JLabel(o.group);
                 g.setForeground(theme().getTextSecondary()); // S-1：原硬编码 0x909399 系 light 值
                 g.setFont(theme().getFontSmall());
-                g.setBorder(new EmptyBorder(6, 12, 4, 0));
+                g.setBorder(new EmptyBorder(theme().getSpaceSm(), theme().getSpaceMd(), theme().getSpaceXs(), 0)); // 归档：6→spaceSm、12→spaceMd、4→spaceXs（spec §9.3）
                 optionList.add(g);
             }
             optionList.add(new OptionRow(o));
@@ -682,7 +682,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         if (optionList.getComponentCount() == 0) {
             JLabel empty = new JLabel("无匹配数据");
             empty.setForeground(theme().getTextSecondary()); // S-1：原硬编码 0x909399 系 light 值
-            empty.setBorder(new EmptyBorder(10, 12, 10, 0));
+            empty.setBorder(new EmptyBorder(theme().getSpaceSm(), theme().getSpaceMd(), theme().getSpaceSm(), 0)); // 归档：10→spaceSm、12→spaceMd（spec §9.3）
             optionList.add(empty);
         }
         capOptionListHeight();
@@ -774,7 +774,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
      */
     private int tagsAvailWidth() {
         int w = getWidth() > 0 ? getWidth() : DEFAULT_W;
-        int avail = w - TAGS_PAD_L - TAGS_PAD_R - TAGS_RESERVED_R;
+        int avail = w - theme().getSpaceMd() - theme().getSpaceXs() - TAGS_RESERVED_R;
         if (filterable && multiple) avail -= FIELD_MIN_W;      // 与筛选输入框同排，需给它留位
         return Math.max(24, avail);
     }
@@ -1062,7 +1062,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             SwingUtilities.invokeAndWait(() -> {
                 if (GraphicsEnvironment.isHeadless()) return;
                 JPanel p = new JPanel(new BorderLayout());
-                p.setBorder(new EmptyBorder(10, 10, 10, 10));
+                p.setBorder(new EmptyBorder(theme().getSpaceSm(), theme().getSpaceSm(), theme().getSpaceSm(), theme().getSpaceSm())); // 归档：10→spaceSm（spec §9.3）
                 p.add(sel, BorderLayout.NORTH);
                 JFrame f = new JFrame();
                 f.setContentPane(p);
@@ -1139,7 +1139,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                 AstSelect nar = new AstSelect(new String[]{"一个非常非常长的城市名称字符串用来测试省略号"});
                 nar.setSelectedIndex(0);
                 JPanel p = new JPanel(new BorderLayout());
-                p.setBorder(new EmptyBorder(10, 10, 10, 10));
+                p.setBorder(new EmptyBorder(theme().getSpaceSm(), theme().getSpaceSm(), theme().getSpaceSm(), theme().getSpaceSm())); // 归档：10→spaceSm（spec §9.3）
                 p.add(nar, BorderLayout.NORTH);
                 JFrame f = new JFrame();
                 f.setContentPane(p);
@@ -1188,6 +1188,9 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
 
         // --- 多选：已选项用 AstTag 展示（P2.2）---
         final AstSelect mt = new AstSelect(true, false);
+        // 归档后标签区左内距 12→spaceMd(16)（spec §9.3），默认宽 248 下第 3 个双字标签
+        // 放不下、按设计折叠为 "+N"；本节需断言 3 个标签的顺序/文案/可关闭，显式加宽至 272。
+        mt.setPreferredSize(new Dimension(272, 40));
         mt.addOption(new AstSelect.Option("北京", "bj"));
         mt.addOption(new AstSelect.Option("上海", "sh"));
         mt.addOption(new AstSelect.Option("广州", "gz"));
@@ -1278,7 +1281,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                 for (int i = 0; i < 8; i++) mp.addOption(new AstSelect.Option("选项" + i, "v" + i));
                 JFrame f = new JFrame();
                 JPanel p = new JPanel(new BorderLayout());
-                p.setBorder(new EmptyBorder(10, 10, 10, 10));
+                p.setBorder(new EmptyBorder(theme().getSpaceSm(), theme().getSpaceSm(), theme().getSpaceSm(), theme().getSpaceSm())); // 归档：10→spaceSm（spec §9.3）
                 p.add(mp, BorderLayout.NORTH);
                 f.setContentPane(p);
                  f.setSize(340, 220);        // 需宽到放得下 3 个标签，否则会折叠出 “+N” 干扰居中判定
@@ -1451,8 +1454,8 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                     : "选项列表实际高不得被压扁（堆叠回归），实际=" + bigGeom[2];
             assert vsbShown[0] : "12 个选项超出 6 行可视高，垂直滚动条应出现";
             assert rowsClean[0] : "选项行应按 32px 行高依次排列、互不重叠（堆叠回归）";
-            assert padTB[0] == 6 && padTB[1] == 6
-                    : "下拉弹层内容区上下留白应为 6px，实际 top=" + padTB[0] + " bottom=" + padTB[1];
+            assert padTB[0] == theme().getSpaceSm() && padTB[1] == theme().getSpaceSm()
+                    : "下拉弹层内容区上下留白应为 spaceSm（原 6 归档 +2，spec §9.3），实际 top=" + padTB[0] + " bottom=" + padTB[1];
         }
 
         // ---- 双主题对比度矩阵：选中项 primary 文字 on 白/hover 底（对绘制实际使用的色断言）----

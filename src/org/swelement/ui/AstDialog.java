@@ -211,7 +211,7 @@ public class AstDialog {
          */
         private void buildLayout() {
             setLayout(new BorderLayout());
-            setBorder(new EmptyBorder(0, 0, 0, 0));
+            setBorder(BorderFactory.createEmptyBorder()); // 归零内衬：非间距值，用标准空边框（spec §9.3 结构例外）
             // Title: NORTH, height 48, bold 16, separator 1px at bottom, left padding 24, right padding 24
             final AstCloseButton closeX = new AstCloseButton(20);
             closeX.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { finish(RESULT_CANCEL); }});

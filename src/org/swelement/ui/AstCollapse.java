@@ -252,7 +252,7 @@ public class AstCollapse extends AstAbstractComponent {
             lbl.setFont(theme().getFontSmall().deriveFont(Font.BOLD)); // S-9 small 14 + 评审批 D：标题 BOLD（EP 14/500）
             lbl.setForeground(theme().getTextPrimary());
             assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstCollapse header title");
-            lbl.setBorder(new EmptyBorder(0, 16, 0, 0));
+            lbl.setBorder(new EmptyBorder(0, theme().getSpaceMd(), 0, 0)); // 归档：16→spaceMd（spec §9.3）
             header.add(lbl, BorderLayout.CENTER);
             // 箭头图标面板（自绘）
             JPanel arrowPanel = new JPanel() {
@@ -466,7 +466,7 @@ public class AstCollapse extends AstAbstractComponent {
                     grp.add(cp);
                     JPanel rt = new JPanel();
                     rt.setLayout(new BoxLayout(rt, BoxLayout.Y_AXIS));
-                    rt.setBorder(new EmptyBorder(14, 16, 14, 16));
+                    rt.setBorder(new EmptyBorder(theme().getSpaceMd(), theme().getSpaceMd(), theme().getSpaceMd(), theme().getSpaceMd())); // 归档：14→spaceMd（就近 token +2px，spec §9.3）、16→spaceMd
                     rt.add(grp);
                     JFrame f = new JFrame("AstCollapse 回归");
                     f.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
@@ -647,7 +647,7 @@ public class AstCollapse extends AstAbstractComponent {
     private JComponent makeContent(String text) {
         JLabel l = new JLabel(text);
         l.setFont(theme().getFontSmall()); // S-9：折叠内容为正文行文字 → small 档 14
-        l.setBorder(new EmptyBorder(16, 16, 16, 16));
+        l.setBorder(new EmptyBorder(theme().getSpaceMd(), theme().getSpaceMd(), theme().getSpaceMd(), theme().getSpaceMd())); // 归档：16→spaceMd（spec §9.3）
         return l;
     }
 
