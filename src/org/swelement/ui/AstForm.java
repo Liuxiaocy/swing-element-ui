@@ -542,7 +542,9 @@ public class AstForm extends AstContainerComponent {
             lbl = new JLabel(label + suffix);
             lbl.setFont(theme().getFontBase());
             lbl.setForeground(theme().getTextRegular());
-            assertContrast(theme().getTextRegular(), Color.WHITE, "AstForm label");
+            // 标签底色 = 页面 fillBlank（浅色 0xFFFFFF 与旧字面量 Color.WHITE 逐像素等价；
+            // 深色主题下按 token 校验，否则暗色构建误报——demo 收敛 T2 快照首次暴露）
+            assertContrast(theme().getTextRegular(), theme().getFillBlank(), "AstForm label");
             labelCell = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
             labelCell.setOpaque(false);
             if (pos == POS_TOP) {

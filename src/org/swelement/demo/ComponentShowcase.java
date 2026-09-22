@@ -116,7 +116,8 @@ import java.util.function.Supplier;
  *   <li>{@code --selfcheck}：无头构建注册表全部示例面板（invokeAndWait）+
  *       断言注册表条目数 ≥ {@link #MIN_REGISTRY}(45) 且 ≥ 覆盖清单
  *       {@link #EXPECTED_COMPONENTS} 的每一项、每条工厂无异常实例化并离屏绘制、
- *       菜单过滤行数、双主题 setCurrent 往返不抛异常，打印 OK 后退出</li>
+ *       菜单过滤行数、双主题 setCurrent 往返不抛异常、
+ *       {@link ShowcaseSections} 三工厂基本断言（尺寸档位/明暗快照/交互区），打印 OK 后退出</li>
  * </ul>
  *
  * 自检：{@code java -ea -cp out org.swelement.demo.ComponentShowcase --selfcheck}
@@ -435,6 +436,7 @@ public class ComponentShowcase {
         // 主题切换后整体重建 chrome + 当前示例，保证所有自绘文本立即随主题
         ThemeManager.addThemeChangeListener(new ThemeManager.ThemeChangeListener() {
             public void onThemeChanged(Theme oldTheme, Theme newTheme) {
+                if (ShowcaseSections.isCapturing()) return; // 快照捕获期间的临时明暗切换不得整体重建（防重建风暴）
                 SwingUtilities.invokeLater(new Runnable() { public void run() {
                     if (frame == null) return;
                     frame.setContentPane(buildRoot());
@@ -763,7 +765,38 @@ public class ComponentShowcase {
         AstButton loading = new AstButton("加载中", AstButton.PRIMARY, false);
         loading.setLoading(true);
         p.add(row(null, large, small, round, circle, disabled, loading));
+
+        // ---- 展示矩阵（T2 试点）：尺寸档位 / 明暗对照 / 交互演示 ----
+        AstButton tierA = new AstButton("确定", AstButton.PRIMARY, false);
+        AstButton tierB = new AstButton("次要");
+        AstButton tierC = new AstButton("禁用", AstButton.PRIMARY, false);
+        tierC.setEnabled(false);
+        p.add(ShowcaseSections.sizeTierRow(tierA, tierB, tierC));
+        p.add(ShowcaseSections.themeCompare("AstButton", new Supplier<JComponent>() {
+            public JComponent get() { return buttonCompareUnit(); }
+        }));
+        final int[] clicks = {0};
+        final JLabel clickEcho = lbl("点击次数：0");
+        AstButton clickMe = new AstButton("点我", AstButton.PRIMARY, false);
+        clickMe.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                clicks[0]++;
+                clickEcho.setText("点击次数：" + clicks[0]);
+            }
+        });
+        p.add(ShowcaseSections.interactionArea("点击按钮实时回显点击次数", row(null, clickMe, clickEcho)));
         return p;
+    }
+
+    /** 明暗对照单元（AstButton 页）：一行典型变体按钮，左右栏各构建一次。 */
+    private static JComponent buttonCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        u.add(new AstButton("Default"));
+        u.add(new AstButton("Primary", AstButton.PRIMARY, false));
+        u.add(new AstButton("Success", AstButton.SUCCESS, false));
+        u.add(new AstButton("Danger", AstButton.DANGER, false));
+        return u;
     }
 
     // ==================== AstIcon 方块网格 ====================
@@ -1089,7 +1122,43 @@ public class ComponentShowcase {
         disabled.setColumns(14);
         disabled.setEnabled(false);
         p.add(row(null, pwd, search, disabled));
+
+        // ---- 展示矩阵（T2 试点）：尺寸档位 / 明暗对照 / 交互演示 ----
+        AstInput tierIn1 = new AstInput("档位输入甲");
+        tierIn1.setColumns(12);
+        AstInput tierIn2 = new AstInput("档位输入乙");
+        tierIn2.setColumns(12);
+        p.add(ShowcaseSections.sizeTierRow(tierIn1, tierIn2));
+        p.add(ShowcaseSections.themeCompare("AstInput", new Supplier<JComponent>() {
+            public JComponent get() { return inputCompareUnit(); }
+        }));
+        // AstInput 未暴露文档监听（顶部搜索框同款约束，见 pollSearch）：交互演示用按钮回显文本
+        final AstInput liveInput = new AstInput("输入点什么…");
+        liveInput.setColumns(12);
+        final JLabel inputEcho = lbl("（尚未读取）");
+        AstButton readBtn = new AstButton("读取内容");
+        readBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                inputEcho.setText("内容：" + liveInput.getText());
+            }
+        });
+        p.add(ShowcaseSections.interactionArea("输入文本后点「读取内容」回显（AstInput 未暴露文档监听）",
+                row(null, liveInput, readBtn, inputEcho)));
         return p;
+    }
+
+    /** 明暗对照单元（AstInput 页）：默认 / 禁用两枚输入框。 */
+    private static JComponent inputCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        AstInput a = new AstInput("请输入内容");
+        a.setColumns(12);
+        AstInput d = new AstInput("禁用状态");
+        d.setColumns(12);
+        d.setEnabled(false);
+        u.add(a);
+        u.add(d);
+        return u;
     }
 
     private static JComponent demoTextArea() {
@@ -1134,7 +1203,38 @@ public class ComponentShowcase {
         multi.addOption(new AstSelect.Option("Groovy", "groovy", null, true));
         multi.addOption(new AstSelect.Option("Scala", "scala"));
         p.add(row(null, multi));
+
+        // ---- 展示矩阵（T2 试点）：尺寸档位 / 明暗对照 / 交互演示 ----
+        p.add(ShowcaseSections.sizeTierRow(new AstSelect(new String[]{"北京", "上海", "广州"})));
+        p.add(ShowcaseSections.themeCompare("AstSelect", new Supplier<JComponent>() {
+            public JComponent get() { return selectCompareUnit(); }
+        }));
+        // AstSelect 未暴露选择监听：交互演示用按钮回显选中值
+        final AstSelect liveSel = new AstSelect(new String[]{"春", "夏", "秋", "冬"});
+        final JLabel selEcho = lbl("（尚未读取）");
+        AstButton selBtn = new AstButton("读取选中");
+        selBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                selEcho.setText("选中：" + liveSel.getSelectedValue());
+            }
+        });
+        p.add(ShowcaseSections.interactionArea("选择后点「读取选中」回显（AstSelect 未暴露选择监听）",
+                row(null, liveSel, selBtn, selEcho)));
         return p;
+    }
+
+    /** 明暗对照单元（AstSelect 页）：单选默认值 + 多选两枚。 */
+    private static JComponent selectCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        AstSelect a = new AstSelect(new String[]{"北京", "上海", "广州", "深圳"});
+        a.setSelectedValue("上海");
+        AstSelect b = new AstSelect(true, true);
+        b.addOption(new AstSelect.Option("Java", "java"));
+        b.addOption(new AstSelect.Option("Kotlin", "kotlin"));
+        u.add(a);
+        u.add(b);
+        return u;
     }
 
     private static JComponent demoAutoComplete() {
@@ -1255,7 +1355,29 @@ public class ComponentShowcase {
         AstDatePicker d3 = new AstDatePicker();
         d3.setSize(AstDatePicker.SIZE_SMALL);
         p.add(row(null, d1, d2, d3, lbl("← 点击展开日历面板")));
+
+        // ---- 展示矩阵（T2 试点）：尺寸档位 / 明暗对照 / 交互演示 ----
+        p.add(ShowcaseSections.sizeTierRow(new AstDatePicker()));
+        p.add(ShowcaseSections.themeCompare("AstDatePicker", new Supplier<JComponent>() {
+            public JComponent get() { return datePickerCompareUnit(); }
+        }));
+        final JLabel dateEcho = lbl("（尚未选择）");
+        AstDatePicker liveDp = new AstDatePicker();
+        liveDp.setDateChangeListener(new java.util.function.Consumer<LocalDate>() {
+            public void accept(LocalDate d) { dateEcho.setText("已选：" + d); }
+        });
+        p.add(ShowcaseSections.interactionArea("点击展开日历选择日期，监听器实时回显",
+                row(null, liveDp, dateEcho)));
         return p;
+    }
+
+    /** 明暗对照单元（AstDatePicker 页）：默认 / 带初值两枚。 */
+    private static JComponent datePickerCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        u.add(new AstDatePicker());
+        u.add(new AstDatePicker(LocalDate.now().plusDays(7)));
+        return u;
     }
 
     private static JComponent demoTimePicker() {
@@ -1330,7 +1452,27 @@ public class ComponentShowcase {
             }
         });
         p.add(row(null, form, validate, echo));
+
+        // ---- 展示矩阵（T2 试点）：尺寸档位 + 明暗对照
+        //     （交互演示省略：上方表单已带「校验」按钮与结果回显）----
+        AstForm tierForm = new AstForm();
+        AstInput tierUser = new AstInput("请输入用户名");
+        tierUser.setColumns(14);
+        tierForm.addField("用户名", tierUser, new AstForm.RequiredRule());
+        p.add(ShowcaseSections.sizeTierRow(tierForm));
+        p.add(ShowcaseSections.themeCompare("AstForm", new Supplier<JComponent>() {
+            public JComponent get() { return formCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstForm 页）：单字段表单 + 必填规则。 */
+    private static JComponent formCompareUnit() {
+        AstForm f = new AstForm();
+        AstInput user = new AstInput("请输入用户名");
+        user.setColumns(14);
+        f.addField("用户名", user, new AstForm.RequiredRule());
+        return f;
     }
 
     private static JComponent demoTable() {
@@ -1348,7 +1490,33 @@ public class ComponentShowcase {
         }
         fixed(table, 500, 190);
         p.add(row(null, table, lbl("点击行选中 / 点列头排序（完整能力见 AstTableDemo）")));
+
+        // ---- 展示矩阵（T2 试点）：尺寸档位 + 明暗对照
+        //     （交互演示省略：上方示例表格本身已可点行选中 / 列头排序）----
+        AstTable tierTable = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("姓名", 90),
+                new AstTableColumn("工号", 70, AstTable.Align.CENTER),
+                new AstTableColumn("部门", 100),
+        });
+        for (int i = 1; i <= 3; i++) tierTable.addRow("员工" + i, 2000 + i, "平台研发");
+        fixed(tierTable, 280, 110);
+        p.add(ShowcaseSections.sizeTierRow(tierTable));
+        p.add(ShowcaseSections.themeCompare("AstTable", new Supplier<JComponent>() {
+            public JComponent get() { return tableCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstTable 页）：3 列 × 3 行小表。 */
+    private static JComponent tableCompareUnit() {
+        AstTable t2 = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("姓名", 90),
+                new AstTableColumn("工号", 70, AstTable.Align.CENTER),
+                new AstTableColumn("部门", 100),
+        });
+        for (int i = 1; i <= 3; i++) t2.addRow("员工" + i, 2000 + i, "平台研发");
+        fixed(t2, 280, 110);
+        return t2;
     }
 
     private static JComponent demoCollapse() {
@@ -1549,7 +1717,32 @@ public class ComponentShowcase {
                 }
             });
         }})));
+
+        // ---- 展示矩阵（T2 试点）：明暗对照（AstDialog 无 setSize(SizeTier) 档位 API，无尺寸档位区；
+        //      交互演示省略：上方触发按钮即本页交互）----
+        p.add(ShowcaseSections.themeCompare("AstDialog", new Supplier<JComponent>() {
+            public JComponent get() { return dialogCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstDialog 页）：makeCard 卡片（离屏 paint，不触发回调）。 */
+    private static JComponent dialogCompareUnit() {
+        JPanel body = new JPanel(new BorderLayout(0, 6));
+        body.setOpaque(false);
+        body.add(lbl("请在下方填写备注："), BorderLayout.NORTH);
+        body.add(new AstTextArea("备注内容…", 3, 22), BorderLayout.CENTER);
+        JComponent card = AstDialog.makeCard("自定义对话框", "确 定", "取 消", body, null, null);
+        // 卡片整卡走「fade 通道」淡入（常规由 AstDialog.show 触发 startFadeIn），
+        // 静态展示需直接置满透明度；setCardAlpha 包私有 → 反射置 1（仅 demo 展示用）
+        try {
+            java.lang.reflect.Method m = card.getClass().getDeclaredMethod("setCardAlpha", float.class);
+            m.setAccessible(true);
+            m.invoke(card, 1.0f);
+        } catch (Exception e) {
+            throw new IllegalStateException("DialogCardPanel.setCardAlpha 反射调用失败", e);
+        }
+        return card;
     }
 
     private static JComponent demoDrawer() {
@@ -1706,7 +1899,19 @@ public class ComponentShowcase {
         p2.setSize(AstPagination.SIZE_SMALL);
         p.add(row(null, p1, echo));
         p.add(row(null, p2, lbl("SIZE_SMALL")));
+
+        // ---- 展示矩阵（T2 试点）：尺寸档位 + 明暗对照
+        //     （交互演示省略：上方分页已带页码变化实时回显）----
+        p.add(ShowcaseSections.sizeTierRow(new AstPagination(50, 10, 1)));
+        p.add(ShowcaseSections.themeCompare("AstPagination", new Supplier<JComponent>() {
+            public JComponent get() { return paginationCompareUnit(); }
+        }));
         return p;
+    }
+
+    /** 明暗对照单元（AstPagination 页）：200 条 · 每页 10 · 当前第 3 页。 */
+    private static JComponent paginationCompareUnit() {
+        return new AstPagination(200, 10, 3);
     }
 
     private static JComponent demoDropdown() {
@@ -2127,6 +2332,9 @@ public class ComponentShowcase {
                         JComponent panel = e.factory.get();     // 抛异常即失败
                         paintOffscreen(panel);
                     }
+
+                    // ---- ③b 展示矩阵分区（T2）：ShowcaseSections 三工厂基本断言 ----
+                    ShowcaseSections.checkBasics();
 
                     // ---- ④ 首页概览 ----
                     paintOffscreen(buildOverview());
