@@ -687,10 +687,11 @@ public class AstTimePicker extends AstInteractiveComponent {
         assert !tp.isRangeMode() : "默认应为非区间模式"; // demo 迁移：组件原未断默认档
 
         final int[] fired = {0};
+        final int[] firedHour = {-1}; // demo 迁移：监听器应携带选中小时值（净覆盖保全）
         final AstTimePicker tp2 = new AstTimePicker();
         tp2.setTime(14, 30, 0);
         tp2.setTimeChangeListener(new java.util.function.Consumer<int[]>() {
-            public void accept(int[] hms) { fired[0]++; }
+            public void accept(int[] hms) { fired[0]++; firedHour[0] = hms[0]; }
         });
 
         final Throwable[] err = {null};
@@ -737,6 +738,7 @@ public class AstTimePicker extends AstInteractiveComponent {
                     assert hourList != null : "应找到时列（模型 24 项）";
                     hourList.setSelectedIndex(15);
                     assert fired[0] == 1 : "选中时列应回调监听, fired=" + fired[0];
+                    assert firedHour[0] == 15 : "监听器应携带选中小时值 15, got " + firedHour[0]; // demo 迁移（净覆盖保全）
                     // 回归断言（阴影外扩压缩）：3 列（时/分/秒）滚动区必须同排且完整落在
                     // 弹层内容区（阴影 pad 内侧）——修复前最后一列（秒）折行到不可见第二行
                     int pad = AnimatedPopup.shadowPad();
