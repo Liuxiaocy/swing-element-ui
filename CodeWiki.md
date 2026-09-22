@@ -11,7 +11,7 @@
 3. [目录结构](#3-目录结构)
 4. [核心模块详解](#4-核心模块详解)
 5. [UI 组件详解](#5-ui-组件详解)
-6. [Demo 模块](#6-demo-模块)
+6. [Demo 模块（已收敛）](#6-demo-模块已收敛)
 7. [依赖关系](#7-依赖关系)
 8. [构建与运行](#8-构建与运行)
 9. [设计模式与架构特点](#9-设计模式与架构特点)
@@ -125,21 +125,8 @@ swing-element-ui/
 │       │   ├── Progress.java              # 进度条
 │       │   ├── Badge.java                 # 徽标
 │       │   └── Alert.java                 # 警告提示
-│       └── demo/                          # 演示示例模块
-│           ├── ButtonDemo.java
-│           ├── InputDemo.java
-│           ├── CheckboxDemo.java
-│           ├── RadioDemo.java
-│           ├── SwitchDemo.java
-│           ├── SliderDemo.java
-│           ├── SelectDemo.java
-│           ├── TabsDemo.java
-│           ├── PaginationDemo.java
-│           ├── MenuDemo.java
-│           ├── TagDemo.java
-│           ├── ProgressDemo.java
-│           ├── BadgeDemo.java
-│           └── AlertDemo.java
+│       └── demo/                          # 演示模块（已收敛为单一入口）
+│           └── ComponentShowcase.java     # 55 组件总览：七大分类 + 布局体系实景页
 ├── out/                                   # 编译输出目录（.class 文件）
 ├── docs/superpowers/                      # 设计文档
 │   ├── plans/                             # 实施计划
@@ -787,48 +774,19 @@ Alert(int type, String title, String desc, boolean closable)
 
 ---
 
-## 6. Demo 模块
+## 6. Demo 模块（已收敛）
 
 **目录**: [demo/](file:///d:/Program%20Files/code/swing-element-ui/src/org/swelement/demo/)
 
-每个 UI 组件对应一个 `*Demo.java`，均包含 `main()` 方法，用于启动独立 JFrame 展示组件效果。
+2026-09-22 demo 收敛后，历史 47 个独立 `*Demo.java` 已退役，`ComponentShowcase` 为唯一演示入口：
+七大分类（表单/导航/反馈/数据展示/图表/布局/框架）+ 布局体系实景页，菜单导航、每组件一页，
+并内置 selfCheck（55/55 组件覆盖断言，run-checks 条目 [70/121]）。
 
-### Demo 启动命令对照表
-
-| Demo 类 | 功能展示 |
-|---------|----------|
-| `ButtonDemo` | 6 种按钮类型 + 朴素模式 + 禁用态 |
-| `InputDemo` | 占位符 + 清空按钮 + focus 光晕 |
-| `CheckboxDemo` | 勾选动画 + hover |
-| `RadioDemo` | 单选按钮组 + 圆点缩放动画 |
-| `SwitchDemo` | 开关滑动动画 |
-| `SliderDemo` | 滑块拖拽 + 值变化动画 |
-| `SelectDemo` | 单选 + 分组 + 多选 tag + 过滤搜索 |
-| `TabsDemo` | 标签页切换 + 下划线滑动 |
-| `PaginationDemo` | 分页 + 省略号 + 跳转 |
-| `MenuDemo` | 水平菜单 + 子菜单下拉 |
-| `TagDemo` | 5 种 tag 类型 + 关闭动画 |
-| `ProgressDemo` | 进度条填充动画 |
-| `BadgeDemo` | 数字角标 + 红点模式 |
-| `AlertDemo` | 4 种 Alert 类型 + 关闭动画 |
-
-### Demo 通用模板
-
-```java
-public class XxxDemo {
-    public static void main(String[] args) {
-        SwingUtilities.invokeLater(() -> {   // 在 EDT 中创建 UI
-            JFrame f = new JFrame("Xxx Demo");
-            JPanel p = new JPanel(new FlowLayout(20, 20, 20));
-            // 添加测试组件...
-            f.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-            f.setContentPane(p);
-            f.pack();
-            f.setLocationRelativeTo(null);   // 居中
-            f.setVisible(true);
-        });
-    }
-}
+```bash
+# 启动总览
+java -cp out org.swelement.demo.ComponentShowcase
+# 组件行为验证（自检回归各组件自身，java -ea）
+java -ea -cp out org.swelement.ui.AstButton
 ```
 
 > **注意**：所有 UI 创建和操作必须在 Swing Event Dispatch Thread（EDT）中执行，通过 `SwingUtilities.invokeLater()` 确保线程安全。
@@ -867,8 +825,8 @@ public class XxxDemo {
                   │
                   ▼
          ┌─────────────────┐
-         │  Demo Classes   │
-         │ (14 个演示)     │
+         │ ComponentShowcase│
+         │ (唯一演示入口)   │
          └─────────────────┘
 ```
 
@@ -941,19 +899,6 @@ javac -encoding UTF-8 -d out @.sources.txt
 编译后 class 文件位于 `out/` 目录下。通过 `java -cp out` 指定类路径运行：
 
 ```cmd
-java -cp out org.swelement.demo.ComponentShowcase
-java -cp out org.swelement.demo.ComponentShowcase
-java -cp out org.swelement.demo.ComponentShowcase
-java -cp out org.swelement.demo.ComponentShowcase
-java -cp out org.swelement.demo.ComponentShowcase
-java -cp out org.swelement.demo.ComponentShowcase
-java -cp out org.swelement.demo.ComponentShowcase
-java -cp out org.swelement.demo.ComponentShowcase
-java -cp out org.swelement.demo.ComponentShowcase
-java -cp out org.swelement.demo.ComponentShowcase
-java -cp out org.swelement.demo.ComponentShowcase
-java -cp out org.swelement.demo.ComponentShowcase
-java -cp out org.swelement.demo.ComponentShowcase
 java -cp out org.swelement.demo.ComponentShowcase
 ```
 
@@ -1069,9 +1014,9 @@ public class MyWidget extends JComponent {
 }
 ```
 
-#### Step 2: 添加 Demo
+#### Step 2: 添加组件演示
 
-在 `src/org/swelement/demo/` 下创建 `MyWidgetDemo.java`（参考现有模板）。
+在 `src/org/swelement/demo/ComponentShowcase.java` 的注册表中为新组件添加条目（分类 + Supplier + 关键词），并在 selfCheck 的 EXPECTED_COMPONENTS 清单补名（当前 55 项）。
 
 #### Step 3: 注册到构建
 

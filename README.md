@@ -122,11 +122,11 @@ java -ea -cp out org.swelement.ui.AstPagination
 ## 数据可视化 V6 变更注记
 
 - 色标扩展：新增 `LogColorScale`（对数感知重映射，右偏数据）与 `QuantileColorScale`（分位断点分段线性），
-  经 `AstHeatmap.setColorScale` 热切换使用（Demo 热力图页有「对数色标」开关）。
+  经 `AstHeatmap.setColorScale` 热切换使用（热力图支持对数色标（`setColorScale`，API 级能力；页内演示入口待 T2 增强））。
 
 ## 数据可视化 V7 变更注记
 
-- 图表导出：`ChartExportUtil.writePNG(component, file, scale, background)` 将任意组件（含全部图表）渲染为高分辨率 PNG（EDT 上调用；Demo「数据可视化」页菜单「导出当前页 PNG」）。
+- 图表导出：`ChartExportUtil.writePNG(component, file, scale, background)` 将任意组件（含全部图表）渲染为高分辨率 PNG（EDT 上调用；图表支持导出当前页 PNG（`ChartExportUtil`，API 级能力；页内演示入口待 T2 增强））。
 
 ## 文档-代码一致性
 

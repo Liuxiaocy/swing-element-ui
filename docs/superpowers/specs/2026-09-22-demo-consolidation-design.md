@@ -85,3 +85,13 @@ T1 → T2/T3（并行）→ T4 → T5。
 | run-checks 分母大改引发脚本错误 | sed 后 unix2dos；分母与条目数一致性断言入报告 |
 | codeSample 漂移 | 签名校验工具挂 build 门禁 |
 | showcase 单文件膨胀（已 2400+ 行） | 分区工厂/查看器独立文件（demo 包内新辅助类允许——非"独立组件 demo"） |
+
+
+---
+
+## 附录：断言审计表（2026-09-22 实际执行结果，随 T4 入库）
+
+- 附录 A：A-L 批（17 demo，138 条：DUP 113 / UNIQUE 14 / STALE 11）—— [audit-batch-AL.md](audit-batch-AL.md)
+- 附录 B：M-Z 批（30 demo，162 条：DUP 128 / UNIQUE 24 / STALE 10；其中 14 demo 为零断言纯目视页）—— [audit-batch-MZ.md](audit-batch-MZ.md)
+- 合计 300 条，净损失 0（UNIQUE 38 条迁移落点明细见各表"UNIQUE(迁至)"列与终审核验记录）。
+- 附注：audit-batch-MZ.md 的 AstTabs/AstTimePicker 行含 T1-MZ 评审整改标注；AstTable 行为控制器接手补记。

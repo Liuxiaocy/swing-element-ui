@@ -343,7 +343,7 @@ public class AstHeatmap extends AstDisplayComponent {
             // 注意：用上面已按 hm 修正的 cw/ch，勿再走绑定到 this 的 cellWForTest。
             // 局限：tooltip 的 ScreenLayer 路径无法离屏执行——hm 无 Window 祖先，
             // showTip 在创建 ScreenLayer 前即早退，本断言只覆盖 hover 状态机；
-            // ScreenLayer 浮层本身的显示效果需人工目检（走 AstChartDemo）。
+            // ScreenLayer 浮层本身的显示效果需人工目检（演示入口见 ComponentShowcase，待 T2 增强）。
             hm.onMovedForTest(grid.x + cw + cw / 2,
                     grid.y + ch + ch / 2);
             assert hm.hoverRow == 1 && hm.hoverCol == 1 : "hover 应命中 (1,1)";
