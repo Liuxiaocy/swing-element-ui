@@ -4,6 +4,7 @@ import org.swelement.core.AnimatedPopup;
 import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
 import org.swelement.core.PopupPositioner;
+import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstAbstractComponent;
 
 import javax.swing.*;
@@ -53,6 +54,11 @@ import java.util.function.Consumer;
  * </ul>
  */
 public class AstAutoComplete extends AstAbstractComponent {
+    /** 尺寸档位：大号（高 40，透传内嵌 {@link AstInput}）。 */
+    public static final int SIZE_LARGE = 0,
+        /** 尺寸档位：默认（高 32）。 */ SIZE_DEFAULT = 1,
+        /** 尺寸档位：小号（高 28）。 */ SIZE_SMALL = 2;
+
     /** 单条候选行高（px）：S-12 选项行高统一 32（原 34，与 Select/Cascader/Input 建议同档）。 */
     private static final int ITEM_HEIGHT = 32;
     /** 最多展示的候选条数。 */
@@ -68,6 +74,8 @@ public class AstAutoComplete extends AstAbstractComponent {
     private final List<String> filtered = new ArrayList<String>();
     /** 完成监听器。 */
     private final List<Consumer<String>> completionListeners = new ArrayList<Consumer<String>>();
+    /** 当前档位镜像（布局 T12：AstInput 无档位读口，本地镜像供 getSizeTier 读回）。 */
+    private int size = SIZE_DEFAULT;
 
     /** 候选浮层。 */
     private AnimatedPopup popup;
@@ -175,6 +183,34 @@ public class AstAutoComplete extends AstAbstractComponent {
      * @return 构造时传入的 AstInput
      */
     public AstInput getInput() { return input; }
+
+    /**
+     * 设置尺寸档位（布局 T12 档位补齐）：透传给内嵌 {@link AstInput#setSize(int)}，
+     * 本组件无自身档位状态（组合包装，高度随被包装输入框）。
+     *
+     * @param size 尺寸档位：{@link #SIZE_LARGE} / {@link #SIZE_DEFAULT} / {@link #SIZE_SMALL}
+     */
+    public void setSize(int size) {
+        this.size = size;
+        input.setSize(size);
+    }
+
+    /**
+     * 设置尺寸档位（推荐入口：类型安全的 {@link SizeTier} 枚举，布局 T11/T12 统一入口）。
+     * 序数与旧 int 档位一致，内部转发 {@link #setSize(int)}。
+     *
+     * @param tier 尺寸档位，不能为 null（null 抛 NullPointerException）
+     */
+    public void setSize(SizeTier tier) {
+        setSize(tier.ordinal());
+    }
+
+    /**
+     * 查询当前尺寸档位。
+     *
+     * @return 尺寸档位常量：SIZE_LARGE / SIZE_DEFAULT / SIZE_SMALL
+     */
+    public int getSizeTier() { return size; }
 
     // ==================== 匹配与浮层 ====================
 
@@ -416,6 +452,20 @@ public class AstAutoComplete extends AstAbstractComponent {
         threw = false;
         try { new AstAutoComplete(new AstInput("x")).addCompletionListener(null); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "null completion listener";
+
+        // ---- 布局 T12：档位透传内嵌 AstInput（默认档行为零变化）----
+        AstInput tin = new AstInput("档位");
+        AstAutoComplete tac = new AstAutoComplete(tin);
+        assert tac.getSizeTier() == AstInput.SIZE_DEFAULT : "默认档应为 SIZE_DEFAULT";
+        assert tac.getPreferredSize().height == 32 : "默认档首选高 32（逐像素不变）, got " + tac.getPreferredSize().height;
+        tac.setSize(AstInput.SIZE_LARGE);
+        assert tac.getSizeTier() == AstInput.SIZE_LARGE && tac.getPreferredSize().height == 40
+                : "setSize(int) 应透传 LARGE（高 40）";
+        tac.setSize(SizeTier.SMALL);
+        assert tac.getSizeTier() == AstInput.SIZE_SMALL && tac.getPreferredSize().height == 28
+                : "setSize(SizeTier) 应透传 SMALL（高 28）";
+        tac.setSize(SizeTier.DEFAULT);
+        assert tac.getPreferredSize().height == 32 : "回默认档高 32";
 
         // ---- contains 匹配（评审批 D：startsWith → contains，与 AstInput 建议同语义）----
         AstAutoComplete ac = new AstAutoComplete(new AstInput("自动完成"));

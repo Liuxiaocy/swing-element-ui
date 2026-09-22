@@ -1,6 +1,7 @@
 package org.swelement.ui;
 
 import org.swelement.core.Easing;
+import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstAbstractComponent;
 
 import javax.swing.*;
@@ -43,21 +44,40 @@ import java.awt.image.BufferedImage;
  * 高 44px（label 浮起后 label 行 + 输入行双行空间），圆角 S-6 控件档 4px。
  * <p><b>S-5 豁免声明</b>：44px 为浮动标签字段（含 label 行）的<b>独立规格</b>，不纳入
  * 普通输入家族的 40/32/28 三档高度体系（评审报告明示「default 44 可作为独立规格，需文档明示」）。</p>
+ * <p><b>布局 T12 档位补齐</b>：提供 {@code setSize(int)} / {@code setSize(SizeTier)}
+ * 三档（{48,44,40}，label 行/输入行/错误行结构随档位内边距联动）；默认档 44 仍为
+ * S-5 豁免独立规格、与旧实现逐像素一致，档位只在其上下各推一档（48/40），不并入 40/32/28。</p>
  */
 public class AstFloatField extends AstAbstractComponent {
 
-    /** 组件总高（label 行 + 输入行双行空间） */
-    static final int HEIGHT = 44;
-    /** 浮起后 label 占据的顶部行高 */
-    static final int LABEL_ROW = 20;
-    /** 输入行高（HEIGHT - LABEL_ROW） */
+    /** 尺寸档位：大号（总高 48）。 */
+    public static final int SIZE_LARGE = 0,
+        /** 尺寸档位：默认（总高 44，S-5 豁免独立规格）。 */ SIZE_DEFAULT = 1,
+        /** 尺寸档位：小号（总高 40）。 */ SIZE_SMALL = 2;
+
+    /** 各档组件总高（布局 T12 档位化）：{48,44,40}，默认档 44 逐像素不变。 */
+    private static final int[] TIER_HEIGHT = {48, 44, 40};
+    /** 各档浮起后 label 占据的顶部行高 */
+    private static final int[] TIER_LABEL_ROW = {22, 20, 18};
+    /** 各档错误文字行高（setError 后首选高度增量） */
+    private static final int[] TIER_ERROR_ROW = {18, 16, 14};
+
+    // ---- 默认档结构别名（逐像素兼容）：= TIER_*[SIZE_DEFAULT]，供默认档语义引用 ----
+    /** 组件总高（label 行 + 输入行双行空间；默认档） */
+    static final int HEIGHT = TIER_HEIGHT[SIZE_DEFAULT];
+    /** 浮起后 label 占据的顶部行高（默认档） */
+    static final int LABEL_ROW = TIER_LABEL_ROW[SIZE_DEFAULT];
+    /** 输入行高（HEIGHT - LABEL_ROW；默认档） */
     static final int FIELD_ROW = HEIGHT - LABEL_ROW;
+    /** 错误文字行高（setError 后首选高度增量；默认档） */
+    static final int ERROR_ROW = TIER_ERROR_ROW[SIZE_DEFAULT];
+
+    /** 当前尺寸档位（布局 T12 档位化，默认 DEFAULT） */
+    private int size = SIZE_DEFAULT;
     /** 水平内边距 */
     static final int PAD_X = 12;
     /** 圆角半径：S-6 控件档收敛 6→4（与输入家族半径 4px 对齐；arc=直径语义绘制为 RADIUS*2） */
     static final int RADIUS = 4;
-    /** 错误文字行高（setError 后首选高度增量） */
-    static final int ERROR_ROW = 16;
     /** label 待机字号（主题 base 档 16） */
     float fontIdleSize() { return theme().getFontBase().getSize2D(); }
     /** label 浮起字号（主题 small 档 14） */
@@ -199,6 +219,49 @@ public class AstFloatField extends AstAbstractComponent {
     public String getError() { return error; }
 
     /**
+     * 设置尺寸档位（布局 T12 档位补齐）：总高 {48,44,40}，label 行/输入行/错误行随档位联动。
+     * 默认档 44 与旧实现逐像素一致（S-5 豁免独立规格）。
+     *
+     * @param t 尺寸档位：{@link #SIZE_LARGE} / {@link #SIZE_DEFAULT} / {@link #SIZE_SMALL}
+     * @throws IllegalArgumentException 当 t 不在有效范围内时抛出
+     */
+    public void setSize(int t) {
+        if (t < SIZE_LARGE || t > SIZE_SMALL) throw new IllegalArgumentException("invalid size tier: " + t);
+        size = t;
+        revalidate();
+        repaint();
+    }
+
+    /**
+     * 设置尺寸档位（推荐入口：类型安全的枚举，布局 T11/T12 统一入口）。
+     * 序数与旧 int 档位一致，内部转发 {@link #setSize(int)}。
+     *
+     * @param tier 尺寸档位，不能为 null（null 抛 NullPointerException）
+     */
+    public void setSize(SizeTier tier) {
+        setSize(tier.ordinal());
+    }
+
+    /**
+     * 查询当前尺寸档位。
+     *
+     * @return 尺寸档位常量：SIZE_LARGE / SIZE_DEFAULT / SIZE_SMALL
+     */
+    public int getSizeTier() { return size; }
+
+    /** 当前档位总高（px）。包私有：自检共用。 */
+    int tierHeight() { return TIER_HEIGHT[size]; }
+
+    /** 当前档位 label 顶部行高（px）。包私有：自检共用。 */
+    int tierLabelRow() { return TIER_LABEL_ROW[size]; }
+
+    /** 当前档位输入行高（px）：总高 − label 行。包私有：自检共用。 */
+    int tierFieldRow() { return tierHeight() - tierLabelRow(); }
+
+    /** 当前档位错误文字行高（px）。包私有：自检共用。 */
+    int tierErrorRow() { return TIER_ERROR_ROW[size]; }
+
+    /**
      * 设置启用/禁用状态。禁用时输入框不可编辑、文字/label 灰化（派生色，仍满足 AA）。
      *
      * @param enabled true 启用
@@ -215,7 +278,7 @@ public class AstFloatField extends AstAbstractComponent {
     @Override
     public Dimension getPreferredSize() {
         int w = Math.max(super.getPreferredSize().width, 160);
-        return new Dimension(w, HEIGHT + (error != null ? ERROR_ROW : 0));
+        return new Dimension(w, tierHeight() + (error != null ? tierErrorRow() : 0));
     }
 
     /**
@@ -231,7 +294,7 @@ public class AstFloatField extends AstAbstractComponent {
      */
     @Override
     public Dimension getMinimumSize() {
-        return new Dimension(super.getMinimumSize().width, HEIGHT + (error != null ? ERROR_ROW : 0));
+        return new Dimension(super.getMinimumSize().width, tierHeight() + (error != null ? tierErrorRow() : 0));
     }
 
     // ==================== 布局与浮动状态 ====================
@@ -244,7 +307,7 @@ public class AstFloatField extends AstAbstractComponent {
     /** 摆放内嵌输入框：下部输入行，左内边距随前导图标让位。 */
     private void layoutField() {
         int left = PAD_X + (leadingIcon != null ? ICON_SIZE + ICON_GAP : 0);
-        field.setBounds(left, LABEL_ROW, Math.max(0, getWidth() - left - PAD_X), FIELD_ROW);
+        field.setBounds(left, tierLabelRow(), Math.max(0, getWidth() - left - PAD_X), tierFieldRow());
     }
 
     /** 浮动目标：聚焦或有内容 → 1（浮起），否则 0（居中占位）。 */
@@ -272,8 +335,8 @@ public class AstFloatField extends AstAbstractComponent {
         float p = floatProgress();
         Font idleF = theme().getFontBase();
         Font floatF = theme().getFontSmall();
-        float idleBaseline = (HEIGHT - fmHeight(idleF)) / 2f + fmAscent(idleF);
-        float floatBaseline = (LABEL_ROW - fmHeight(floatF)) / 2f + fmAscent(floatF);
+        float idleBaseline = (tierHeight() - fmHeight(idleF)) / 2f + fmAscent(idleF);
+        float floatBaseline = (tierLabelRow() - fmHeight(floatF)) / 2f + fmAscent(floatF);
         return idleBaseline + (floatBaseline - idleBaseline) * p;
     }
 
@@ -374,14 +437,15 @@ public class AstFloatField extends AstAbstractComponent {
         if (w <= 0 || h <= 0) return;
         Graphics2D g2 = createGraphics(g);
         try {
+            int tierH = tierHeight();
             // 底（fillBlank 圆角矩形，仅边框区高度，不含错误文字行）
-            Shape shape = new RoundRectangle2D.Float(0, 0, w - 1, HEIGHT - 1, RADIUS * 2f, RADIUS * 2f);
+            Shape shape = new RoundRectangle2D.Float(0, 0, w - 1, tierH - 1, RADIUS * 2f, RADIUS * 2f);
             g2.setColor(theme().getFillBlank());
             g2.fill(shape);
 
             // 前导图标（输入行垂直居中）
             if (leadingIcon != null) {
-                int iy = LABEL_ROW + (FIELD_ROW - ICON_SIZE) / 2;
+                int iy = tierLabelRow() + (tierFieldRow() - ICON_SIZE) / 2;
                 Graphics2D gi = (Graphics2D) g2.create();
                 gi.translate(PAD_X, iy);
                 AstIcon.paintIcon(gi, leadingIcon, isEnabled() ? iconColor() : dimmedTextColor(),
@@ -409,12 +473,12 @@ public class AstFloatField extends AstAbstractComponent {
                 g2.draw(shape);
             }
 
-            // 错误文字（底部红字，位于边框下方 ERROR_ROW 行内）
+            // 错误文字（底部红字，位于边框下方错误行内）
             if (error != null) {
                 g2.setFont(theme().getFontSmall());
                 g2.setColor(errorTextColor());
                 FontMetrics efm = g2.getFontMetrics();
-                g2.drawString(error, PAD_X, HEIGHT + (ERROR_ROW - efm.getHeight()) / 2f + efm.getAscent());
+                g2.drawString(error, PAD_X, tierH + (tierErrorRow() - efm.getHeight()) / 2f + efm.getAscent());
             }
         } finally {
             g2.dispose();
@@ -473,7 +537,7 @@ public class AstFloatField extends AstAbstractComponent {
         f.hovering = false;
         assert f.borderColor().equals(baseB) : "无 hover 无焦点时应回到 borderBase";
 
-        // 首选尺寸：高 44（label + 输入双行空间），错误态 +16
+        // 首选尺寸：高 44（label + 输入双行空间；默认档，S-5 豁免独立规格），错误态 +16
         f.setSize(240, HEIGHT);
         assert f.getPreferredSize().height == HEIGHT
                 : "无错误首选高 44, got " + f.getPreferredSize().height;
@@ -486,6 +550,32 @@ public class AstFloatField extends AstAbstractComponent {
         f.clearError();
         assert f.getMinimumSize().height == HEIGHT
                 : "无错误最小高 44, got " + f.getMinimumSize().height;
+
+        // ---- 布局 T12：档位切换（{48,44,40}；默认档 44 逐像素不变；错误行随档位内边距）----
+        assert f.getSizeTier() == SIZE_DEFAULT : "默认档应为 SIZE_DEFAULT";
+        f.setSize(SIZE_LARGE);
+        assert f.getPreferredSize().height == 48
+                : "LARGE 档总高 48, got " + f.getPreferredSize().height;
+        assert f.tierLabelRow() == 22 && f.tierFieldRow() == 26 && f.tierErrorRow() == 18
+                : "LARGE 档结构应随档位联动: label=" + f.tierLabelRow() + " field=" + f.tierFieldRow()
+                  + " error=" + f.tierErrorRow();
+        f.setError("必填项");
+        assert f.getPreferredSize().height == 48 + 18
+                : "LARGE 错误态首选高 66, got " + f.getPreferredSize().height;
+        f.clearError();
+        f.setSize(SIZE_SMALL);
+        assert f.getPreferredSize().height == 40
+                : "SMALL 档总高 40, got " + f.getPreferredSize().height;
+        // SizeTier 枚举入口与 int API 等价
+        f.setSize(SizeTier.LARGE);
+        assert f.getSizeTier() == SIZE_LARGE && f.getPreferredSize().height == 48
+                : "setSize(SizeTier) 应与 int API 等价";
+        boolean ffTierThrew = false;
+        try { f.setSize(9); } catch (IllegalArgumentException e) { ffTierThrew = true; }
+        assert ffTierThrew : "非法档位必须抛 IllegalArgumentException";
+        f.setSize(SIZE_DEFAULT);
+        assert f.getPreferredSize().height == 44 : "回默认档总高 44（逐像素不变）, got " + f.getPreferredSize().height;
+
         sleep(300); // 组①的 setText 已驱动浮动动画，待其落定再断言位置
 
         // ---- 组②：空 + 未聚焦 label 居中 ----

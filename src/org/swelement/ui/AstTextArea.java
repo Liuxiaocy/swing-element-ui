@@ -1,6 +1,7 @@
 package org.swelement.ui;
 
 import org.swelement.core.Easing;
+import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstAbstractComponent;
 
 import javax.swing.*;
@@ -29,8 +30,23 @@ import java.awt.geom.RoundRectangle2D;
  * - 聚焦时边框变 PRIMARY 色 + 外发光（4px 半透明色块）。
  * - Hover 时背景在 FILL_BLANK 与 FILL_BASE 间过渡。
  * - 禁用态：边框固定为 #E4E7ED，背景为 FILL_BASE。
+ * - 三档尺寸 {@code setSize(int)} / {@code setSize(SizeTier)}（布局 T12 档位补齐）：
+ *   首选高 = 行高 × rows + 档位上下内边距（{10,8,6}，与 AstInput TIER_VPAD 同表；
+ *   默认档 8 与旧实现逐像素一致，占位符顶对齐 y 同步随档位内边距）。
  */
 public class AstTextArea extends AstAbstractComponent implements FormInvalidMarker {
+    /** 尺寸档位：大号（档位内边距 10）。 */
+    public static final int SIZE_LARGE = 0,
+        /** 尺寸档位：默认（档位内边距 8）。 */ SIZE_DEFAULT = 1,
+        /** 尺寸档位：小号（档位内边距 6）。 */ SIZE_SMALL = 2;
+
+    /** 各档上下内边距（布局 T12 档位化：与 AstInput TIER_VPAD 同表，默认档 8 逐像素不变）。 */
+    private static final int[] TIER_VPAD = {10, 8, 6};
+    /** 占位符/文字左内边距（结构尺寸，不随档位）。 */
+    private static final int PAD_LEFT = 12;
+    /** 占位符/文字右内边距（结构尺寸，不随档位）。 */
+    private static final int PAD_RIGHT = 8;
+
     /** 底层 JTextArea 实例 */
     private final JTextArea area;
     /** 包裹 JTextArea 的透明 JScrollPane */
@@ -41,6 +57,8 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
     private final String placeholder;
     /** 表单校验错误态（FormInvalidMarker）：true 时边框替换为 danger 派生描边 */
     private boolean invalid = false;
+    /** 当前尺寸档位（布局 T12 档位化） */
+    private int sizeTier = SIZE_DEFAULT;
 
     /** 初始化动画寄存器：聚焦光晕与 hover 过渡动画。 */
     @Override
@@ -48,6 +66,46 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
         super.initComponent();
         anim.register("focus", theme().getAnimBase(), Easing::easeInOut);
         anim.register("hover", theme().getAnimFast(), Easing::easeInOut);
+    }
+
+    /**
+     * 设置尺寸档位（布局 T12 档位补齐）：首选高随之变为「行高 × rows + 档位内边距」。
+     *
+     * @param t 尺寸档位：{@link #SIZE_LARGE} / {@link #SIZE_DEFAULT} / {@link #SIZE_SMALL}
+     * @throws IllegalArgumentException 当 t 不在有效范围内时抛出
+     */
+    public void setSize(int t) {
+        if (t < SIZE_LARGE || t > SIZE_SMALL) throw new IllegalArgumentException("invalid size tier: " + t);
+        sizeTier = t;
+        applyTier();
+    }
+
+    /**
+     * 设置尺寸档位（推荐入口：类型安全的 {@link SizeTier} 枚举，布局 T11/T12 统一入口）。
+     * 序数与旧 int 档位一致，内部转发 {@link #setSize(int)}。
+     *
+     * @param tier 尺寸档位，不能为 null（null 抛 NullPointerException）
+     */
+    public void setSize(SizeTier tier) {
+        setSize(tier.ordinal());
+    }
+
+    /**
+     * 查询当前尺寸档位。
+     *
+     * @return 尺寸档位常量：SIZE_LARGE / SIZE_DEFAULT / SIZE_SMALL
+     */
+    public int getSizeTier() { return sizeTier; }
+
+    /** 当前档位上下内边距（px）。包私有：自检共用。 */
+    int tierVPad() { return TIER_VPAD[sizeTier]; }
+
+    /** 档位应用：上下内边距随档位（首选高 = 行高×rows + 2×档位内边距，由 Swing 首选尺寸管线推出）。 */
+    private void applyTier() {
+        int v = tierVPad();
+        area.setBorder(new EmptyBorder(v, PAD_LEFT, v, PAD_RIGHT));
+        revalidate();
+        repaint();
     }
 
     /**
@@ -67,9 +125,10 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
                     Graphics2D g2 = (Graphics2D) g.create();
                     g2.setColor(theme().getTextPlaceholder());
                     FontMetrics fm = g2.getFontMetrics();
-                    // 评审批 D：多行占位符顶对齐（y = 8 + ascent，x 对齐文字左缘 12）——
-                    // 原垂直居中画法在 3 行以上高度时占位符悬在中间像正文
-                    g2.drawString(placeholder, 12, 8 + fm.getAscent());
+                    // 评审批 D：多行占位符顶对齐（y = 档位顶内边距 + ascent，x 对齐文字左缘 12）——
+                    // 原垂直居中画法在 3 行以上高度时占位符悬在中间像正文；
+                    // 布局 T12：顶内边距随档位（默认档 8 与旧实现逐像素一致）
+                    g2.drawString(placeholder, PAD_LEFT, tierVPad() + fm.getAscent());
                     g2.dispose();
                 }
             }
@@ -79,7 +138,7 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
         area.setWrapStyleWord(true);
         area.setFont(theme().getFontSmall()); // S-9：多行输入正文 → small 档 14（与 AstInput default 一致）
         area.setForeground(theme().getTextPrimary());
-        area.setBorder(new EmptyBorder(8, 12, 8, 8));
+        applyTier(); // 档位边框（默认档 {8,12,8,8} 与旧实现逐像素一致）
         area.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
             public void insertUpdate(javax.swing.event.DocumentEvent e) { hasText = !area.getText().isEmpty(); repaint(); }
             public void removeUpdate(javax.swing.event.DocumentEvent e) { hasText = !area.getText().isEmpty(); repaint(); }
@@ -219,6 +278,29 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
         assert tall.getMinimumSize().height == tall.getPreferredSize().height
                 : "8 行 AstTextArea 最小高应等于首选高, got " + tall.getMinimumSize()
                   + " vs " + tall.getPreferredSize();
+
+        // ---- 布局 T12：档位化（首选高 = 行高×rows + 档位内边距 {10,8,6}；默认档逐像素不变）----
+        assert ta.getSizeTier() == SIZE_DEFAULT : "默认档应为 SIZE_DEFAULT";
+        int taHDef = ta.getPreferredSize().height;
+        ta.setSize(SIZE_LARGE);
+        int taHLg = ta.getPreferredSize().height;
+        ta.setSize(SIZE_SMALL);
+        int taHSm = ta.getPreferredSize().height;
+        assert taHLg == taHDef + 4
+                : "LARGE 档应比默认高 4px（2×(10−8)）, " + taHLg + " vs " + taHDef;
+        assert taHSm == taHDef - 4
+                : "SMALL 档应比默认矮 4px（2×(8−6)）, " + taHSm + " vs " + taHDef;
+        ta.setSize(SIZE_DEFAULT);
+        assert ta.getPreferredSize().height == taHDef : "默认档往返应逐像素不变, got " + ta.getPreferredSize().height;
+        // SizeTier 枚举入口与 int API 等价
+        ta.setSize(SizeTier.SMALL);
+        assert ta.getSizeTier() == SIZE_SMALL && ta.getPreferredSize().height == taHDef - 4
+                : "setSize(SizeTier) 应与 int API 等价";
+        ta.setSize(SizeTier.DEFAULT);
+        boolean taTierThrew = false;
+        try { ta.setSize(9); } catch (IllegalArgumentException e) { taTierThrew = true; }
+        assert taTierThrew : "非法档位必须抛 IllegalArgumentException";
+
         ta.setEnabled(false);
         assert !ta.isEnabled() : "panel disabled";
         assert !ta.area.isEnabled() : "area disabled";
