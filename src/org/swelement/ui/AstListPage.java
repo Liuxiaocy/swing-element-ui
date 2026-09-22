@@ -6,6 +6,9 @@ import org.swelement.framework.AstContainerComponent;
 import javax.swing.*;
 import java.awt.*;
 import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
+import java.util.function.IntConsumer;
 
 /**
  * 列表页模板 —— 筛选区、工具行、表格、分页器四槽纵向组装的页面骨架（布局体系 T8）。
@@ -24,9 +27,19 @@ import java.util.List;
  *  - 表格占 CENTER 拉伸填满剩余空间；分页器 SOUTH 右对齐
  *  - 非 JComponent 子件经 AstPanel 自动包装（主题安全接入，spec §6.5）
  *  - {@link #bind} 提供"全量数据 + 每页切片"的最简翻页接线：pager.setTotal(总行数)，
- *    翻页回调按页 table.setRows(切片副本)
+ *    翻页回调按页 table.setRows(切片副本)；同一 pager 重复 bind 为单槽语义
+ *    （先移除上次的切片闭包再挂新的，见 {@link #BOUND_SLICES}）
  */
 public class AstListPage extends AstContainerComponent {
+
+    /**
+     * 每个 pager 最近一次 {@link #bind} 挂上的切片闭包（单槽语义的记档）。
+     * <p>re-bind 先经 {@link AstPagination#removePageChangeListener} 移除旧闭包再挂新——
+     * 否则 N 次 bind 会在 pager 上积累 N 个闭包：各自 pin 着旧 table/数据源阻止 GC，
+     * 且每次翻页逐个执行。WeakHashMap 以 pager 为键：pager 被回收后记档随之消失，不泄漏。</p>
+     */
+    private static final Map<AstPagination, IntConsumer> BOUND_SLICES =
+            new WeakHashMap<AstPagination, IntConsumer>();
 
     /** 筛选区（包装后）。 */
     private JComponent filter;
@@ -97,6 +110,8 @@ public class AstListPage extends AstContainerComponent {
      * 把 {@code pager} 的页大小同步为 {@code pageSize}、总条数设为 {@code allRows.size()}
      * （页数由分页器内部换算），
      * 翻页回调把对应页的行切片（防御性副本）灌入 {@code table}，并立即完成首屏装载。
+     * <p>单槽语义：同一 {@code pager} 重复 bind 时先移除上一次挂上的切片闭包再挂新闭包
+     * （旧闭包随之可被 GC）——re-bind N 次也只保留 1 个监听器，不积累、不泄漏。</p>
      *
      * @param table    数据表格
      * @param pager    分页器
@@ -109,7 +124,7 @@ public class AstListPage extends AstContainerComponent {
         if (table == null || pager == null || allRows == null)
             throw new IllegalArgumentException("bind args must not be null");
         if (pageSize < 1) throw new IllegalArgumentException("pageSize: " + pageSize);
-        final java.util.function.IntConsumer slice = new java.util.function.IntConsumer() {
+        final IntConsumer slice = new IntConsumer() {
             public void accept(int page) {
                 int from = Math.min((page - 1) * pageSize, allRows.size());
                 int to = Math.min(from + pageSize, allRows.size());
@@ -118,7 +133,10 @@ public class AstListPage extends AstContainerComponent {
         };
         pager.setPageSize(pageSize); // 同步页大小：重调 bind 换 pageSize 时页数才会跟着变（否则出现空白页）
         pager.setTotal(allRows.size());
+        IntConsumer prev = BOUND_SLICES.remove(pager);
+        if (prev != null) pager.removePageChangeListener(prev); // 单槽：先卸上次 bind 的旧闭包
         pager.addPageChangeListener(slice);
+        BOUND_SLICES.put(pager, slice);
         slice.accept(pager.getCurrentPage()); // 首屏
     }
 
@@ -139,14 +157,11 @@ public class AstListPage extends AstContainerComponent {
             AstColumn head = new AstColumn(Space.SM);
             if (filter != null) head.add(filter);
             if (toolbar != null) head.add(toolbar, AstColumn.FILL_WIDTH);
-            // AstColumn 布局不处理 insets（其类注释明确禁 setBorder）——
-            // 头部块底部补白由透明包装面板承载：块末元素→表格的语义间距
+            // 头部块底部补白由 Column 自身边框承载（其 insets 已计入首选并参与布局）：
+            // 块末元素→表格的语义间距（有工具行=INLINE(SM)，无工具行=GROUP）
             int bottom = (toolbar != null) ? theme().getSpaceSm() : theme().getSpaceGroup();
-            JPanel headWrap = new JPanel(new BorderLayout());
-            headWrap.setOpaque(false);
-            headWrap.setBorder(BorderFactory.createEmptyBorder(0, 0, bottom, 0));
-            headWrap.add(head, BorderLayout.CENTER);
-            add(headWrap, BorderLayout.NORTH);
+            head.setBorder(BorderFactory.createEmptyBorder(0, 0, bottom, 0));
+            add(head, BorderLayout.NORTH);
         }
         if (table != null) add(table, BorderLayout.CENTER);
         if (pager != null) {
@@ -169,7 +184,8 @@ public class AstListPage extends AstContainerComponent {
 
     /**
      * 自检：四槽间距像素级断言（filter→表格 GROUP、toolbar→表格 INLINE、表格→分页 ELEMENT）、
-     * bind 三页切片行数精确断言、null 参数 IAE、非 JComponent 包装路径。
+     * bind 三页切片行数精确断言、re-bind 单槽（不积累监听器）行为断言、
+     * null 参数 IAE、非 JComponent 包装路径。
      */
     @Override protected void selfCheck() {
         final Throwable[] err = {null};
@@ -252,6 +268,29 @@ public class AstListPage extends AstContainerComponent {
                 bindPager.setCurrentPage(3);
                 assert bindTable.getRowCount() == 5 : "第 3 页应 5 行, got " + bindTable.getRowCount();
                 assert "行21".equals(bindTable.getValueAt(0, 0)) : "第 3 页首行应为 行21, got " + bindTable.getValueAt(0, 0);
+
+                // —— bind 单槽语义（全新 pager、干净状态）：re-bind 先移除旧切片闭包再挂新——
+                //    此前 N 次 bind 积累 N 个闭包，各自 pin 旧 table/allRows 阻止 GC。
+                //    行为断言（不碰 pager 内部结构）：probe 在 re-bind 前挂上、翻页时先于新 slice
+                //    执行（单槽移除旧 slice 后 probe 恰位于新 slice 之前）——若旧闭包仍活着，
+                //    它会先把表格刷成旧数据源第 2 页，probe 看到的首行是"行11"而非首屏"新行1"。
+                AstTable slotTable = new AstTable(new AstTable.Column[]{ new AstTable.Column("名称", 120) });
+                AstPagination slotPager = new AstPagination();
+                java.util.List<Object[]> allB = new java.util.ArrayList<Object[]>();
+                for (int i = 1; i <= 30; i++) allB.add(new Object[]{ "新行" + i });
+                AstListPage.bind(slotTable, slotPager, all, 10);
+                final String[] probeSeen = { null };
+                slotPager.addPageChangeListener(new IntConsumer() {
+                    public void accept(int page) { probeSeen[0] = String.valueOf(slotTable.getValueAt(0, 0)); }
+                });
+                AstListPage.bind(slotTable, slotPager, allB, 10);
+                assert slotPager.getTotalCount() == 30
+                        : "re-bind 后 total 应跟随新数据源=30, got " + slotPager.getTotalCount();
+                slotPager.setCurrentPage(2);
+                assert "新行11".equals(slotTable.getValueAt(0, 0))
+                        : "re-bind 后翻页应只按新数据源切片, got " + slotTable.getValueAt(0, 0);
+                assert "新行1".equals(probeSeen[0])
+                        : "probe 在新 slice 执行前应看到 re-bind 首屏（旧 slice 已被移除）, got " + probeSeen[0];
 
                 // —— 非 JComponent 自动 AstPanel 包装 ——
                 AstListPage pageW = new AstListPage();

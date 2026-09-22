@@ -21,7 +21,8 @@ import java.util.List;
  *  - 栅格是"块级"语义：填满父容器宽度（与 AstRow 的"不拉伸"相反，javadoc 已明示）
  *  - 子项在格内水平拉伸填满格宽（表单控件期望等宽）；行高=行内最大 preferred，顶部对齐
  *  - minimum = preferred（确定性律 4：永不压缩）；span 超出剩余列自动换行起排
- * 注意：本布局管理器当前未处理容器 insets——勿直接对本组件 setBorder，边框间距不会参与布局（P3 收口）。
+ *  - 容器 insets（如 setBorder 的 EmptyBorder）计入 preferred 并参与布局：栅格铺满内容区
+ *    （宽-insets.left-insets.right），余数仍归首列——与 AstRow/AstColumn 同一套 insets 责任
  *  - add(c, span) 覆盖 Container.add(Component,int) 的 index 语义：本组件无 index 用途
  */
 public class AstGrid extends AstContainerComponent {
@@ -94,6 +95,7 @@ public class AstGrid extends AstContainerComponent {
 
         public Dimension preferredLayoutSize(Container parent) {
             int hg = hGap.resolve(theme()), vg = vGap.resolve(theme());
+            Insets in = parent.getInsets();
             int[] colW = new int[columns];
             int h = 0, rows = 0;
             for (List<Item> row : rowsOf()) {
@@ -116,24 +118,26 @@ public class AstGrid extends AstContainerComponent {
             int w = 0;
             for (int cw : colW) w += cw;
             if (columns > 1) w += hg * (columns - 1);
-            return new Dimension(w, h);
+            // insets 计入首选（与 AstRow/AstColumn 同责）：容器带边框时边框间距真实参与布局与尺寸
+            return new Dimension(w + in.left + in.right, h + in.top + in.bottom);
         }
 
         public Dimension minimumLayoutSize(Container parent) { return preferredLayoutSize(parent); }
 
         public void layoutContainer(Container parent) {
             int hg = hGap.resolve(theme()), vg = vGap.resolve(theme());
-            int W = parent.getWidth();
-            int colW = (W - hg * (columns - 1)) / columns;
-            int rem = (W - hg * (columns - 1)) - colW * columns; // 余数归首列（每行均从第 0 列起）
-            int y = 0;
+            Insets in = parent.getInsets();
+            int availW = parent.getWidth() - in.left - in.right;
+            int colW = (availW - hg * (columns - 1)) / columns;
+            int rem = (availW - hg * (columns - 1)) - colW * columns; // 余数归首列（每行均从第 0 列起）
+            int y = in.top;
             for (List<Item> row : rowsOf()) {
                 int rowH = 0, col = 0;
                 for (Item it : row) rowH = Math.max(rowH, it.c.getPreferredSize().height);
                 for (Item it : row) {
-                    // 首列占 colW+rem，其余列各占 colW，相邻间隙恒为 hg，行满铺 W：
-                    // col==0: x=0；col>0: x=rem + col*(colW+hg)（越过加宽的首列）
-                    int x = (col == 0) ? 0 : rem + col * (colW + hg);
+                    // 首列占 colW+rem，其余列各占 colW，相邻间隙恒为 hg，行满铺内容区 availW：
+                    // col==0: x=in.left；col>0: x=in.left+rem+col*(colW+hg)（越过加宽的首列）
+                    int x = (col == 0) ? in.left : in.left + rem + col * (colW + hg);
                     int width = colW * it.span + hg * (it.span - 1) + (col == 0 ? rem : 0);
                     it.c.setBounds(x, y, width, it.c.getPreferredSize().height);
                     col += it.span;
@@ -209,6 +213,38 @@ public class AstGrid extends AstContainerComponent {
                 threw = false;
                 try { g6.add(new JTextField(), 0); } catch (IllegalArgumentException e) { threw = true; }
                 assert threw : "span<1 必须抛 IAE";
+                // —— 边框 insets：preferred 含 insets、栅格从 (insets.left, insets.top) 起、
+                //    rem 归首列的几何在内容区内保持（行右缘=内容区右缘）——
+                AstGrid gB = new AstGrid(2);
+                JTextField b1 = new JTextField(10), b2 = new JTextField(10);
+                gB.add(b1); gB.add(b2);
+                gB.setBorder(BorderFactory.createEmptyBorder(6, 16, 8, 4));
+                Dimension gBp = gB.getPreferredSize();
+                assert gBp.width == b1.getPreferredSize().width + b2.getPreferredSize().width + md + 16 + 4
+                        : "preferred 宽应含各列自然需求+列距+左右 insets, got " + gBp.width;
+                assert gB.getMinimumSize().width == gBp.width : "带边框 minimum=preferred";
+                gB.setSize(501, 100); gB.doLayout();
+                int availB = 501 - 16 - 4;
+                int colWB = (availB - md) / 2, remB = (availB - md) - colWB * 2;
+                assert remB > 0 : "前置：availW 应产生余数, rem=" + remB;
+                assert b1.getX() == 16 && b1.getY() == 6
+                        : "首格应从 (insets.left, insets.top) 起, got (" + b1.getX() + "," + b1.getY() + ")";
+                assert b1.getWidth() == colWB + remB
+                        : "首列宽应含余数 " + (colWB + remB) + ", got " + b1.getWidth();
+                assert b2.getX() == 16 + colWB + remB + md
+                        : "次列 x 应越过含余数首列, got " + b2.getX();
+                assert b2.getWidth() == colWB : "次列宽应=" + colWB + ", got " + b2.getWidth();
+                assert b2.getX() + b2.getWidth() == 501 - 4
+                        : "行右缘应满铺内容区右缘 " + (501 - 4) + ", got " + (b2.getX() + b2.getWidth());
+                // 带边框满宽 span：x=insets.left、宽=内容区宽（不侵入右 insets）
+                AstGrid gB2 = new AstGrid(2);
+                JTextField fullB = new JTextField(10);
+                gB2.add(fullB, 2);
+                gB2.setBorder(BorderFactory.createEmptyBorder(6, 16, 8, 4));
+                gB2.setSize(501, 100); gB2.doLayout();
+                assert fullB.getX() == 16 && fullB.getWidth() == 501 - 16 - 4
+                        : "带边框 span 满宽应 x=insets.left 宽=availW, got x=" + fullB.getX()
+                          + " w=" + fullB.getWidth();
             } catch (Throwable t) { err[0] = t; }
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);

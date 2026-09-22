@@ -21,7 +21,9 @@ import java.util.List;
  *    用户不再需要 setAlignmentX/setMaximumSize 防御——spec §6.2）
  *  - preferred 宽 = 最宽子项 preferred 宽；minimum = preferred（永不压缩）
  *  - 父容器强拉 Column 宽时子项仍靠左不变形；仅 FILL_WIDTH 子项宽度跟随列宽
- * 注意：本布局管理器当前未处理容器 insets——勿直接对本组件 setBorder，边框间距不会参与布局（P3 收口）。
+ *  - 容器 insets（如 setBorder 的 EmptyBorder）计入 preferred 并参与布局：子项从
+ *    (insets.left, insets.top) 起排、FILL_WIDTH 扣除左右 insets——可直接用边框承担组间距
+ *    （与 AstRow 同一套 insets 责任，AstListPage 头部块底距即由此承载）
  */
 public class AstColumn extends AstContainerComponent {
     /** add(c, FILL_WIDTH)：子项宽度吃满列宽。 */
@@ -63,6 +65,7 @@ public class AstColumn extends AstContainerComponent {
 
         public Dimension preferredLayoutSize(Container parent) {
             int g = gap.resolve(theme());
+            Insets in = parent.getInsets();
             int w = 0, h = 0, n = 0;
             for (Component c : parent.getComponents()) {
                 if (!c.isVisible()) continue;
@@ -72,19 +75,21 @@ public class AstColumn extends AstContainerComponent {
                 n++;
             }
             if (n > 1) h += g * (n - 1);
-            return new Dimension(w, h);
+            // insets 计入首选（与 AstRow/FlowLayout 同责）：容器带边框时边框间距真实参与布局与尺寸
+            return new Dimension(w + in.left + in.right, h + in.top + in.bottom);
         }
 
         public Dimension minimumLayoutSize(Container parent) { return preferredLayoutSize(parent); }
 
         public void layoutContainer(Container parent) {
             int g = gap.resolve(theme());
-            int y = 0;
+            Insets in = parent.getInsets();
+            int y = in.top;
             for (Component c : parent.getComponents()) {
                 if (!c.isVisible()) continue;
                 Dimension p = c.getPreferredSize();
-                int cw = fills.contains(c) ? parent.getWidth() : p.width;
-                c.setBounds(0, y, cw, p.height);
+                int cw = fills.contains(c) ? parent.getWidth() - in.left - in.right : p.width;
+                c.setBounds(in.left, y, cw, p.height);
                 y += p.height + g;
             }
         }
@@ -119,6 +124,22 @@ public class AstColumn extends AstContainerComponent {
                 JLabel x1 = new JLabel("A"), x2 = new JLabel("B");
                 c8.add(x1); c8.add(x2); c8.setSize(100, 200); c8.doLayout();
                 assert x2.getY() - (x1.getY() + x1.getHeight()) == theme().getSpaceSm() : "SM gap=8";
+                // —— 边框 insets：计入 preferred、子项从 (insets.left, insets.top) 起、FILL_WIDTH 扣除左右 ——
+                AstColumn cB = new AstColumn();
+                JLabel d1 = new JLabel("甲"), d2 = new JLabel("乙");
+                cB.add(d1); cB.add(d2, AstColumn.FILL_WIDTH);
+                cB.setBorder(BorderFactory.createEmptyBorder(6, 16, 8, 4));
+                Dimension cBp = cB.getPreferredSize();
+                assert cBp.width == Math.max(d1.getPreferredSize().width, d2.getPreferredSize().width) + 16 + 4
+                        : "preferred 宽应含左右 insets, got " + cBp.width;
+                assert cBp.height == d1.getPreferredSize().height + d2.getPreferredSize().height
+                                + theme().getSpaceMd() + 6 + 8
+                        : "preferred 高应含子项+gap+上下 insets, got " + cBp.height;
+                cB.setSize(400, 200); cB.doLayout();
+                assert d1.getX() == 16 && d1.getY() == 6
+                        : "首子项应从 (insets.left, insets.top) 起排, got ("
+                          + d1.getX() + "," + d1.getY() + ")";
+                assert d2.getWidth() == 400 - 16 - 4 : "FILL_WIDTH 应扣除左右 insets, got " + d2.getWidth();
             } catch (Throwable t) { err[0] = t; }
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);

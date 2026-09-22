@@ -228,6 +228,16 @@ public class AstPagination extends AstAbstractComponent {
     public void addPageChangeListener(IntConsumer l) { listeners.add(l); }
 
     /**
+     * 移除页码变更监听器（与 {@link #addPageChangeListener(IntConsumer)} 成对）。
+     * <p>供"单槽"接线方使用：重复接线前先移除旧监听器，避免闭包在分页器上积累
+     * （如 {@link AstListPage#bind} 的 re-bind——旧闭包 pin 着旧 table/数据源不放）。
+     * 移除未注册的监听器为无害空操作。</p>
+     *
+     * @param l 要移除的监听器
+     */
+    public void removePageChangeListener(IntConsumer l) { listeners.remove(l); }
+
+    /**
      * 添加标准 Swing ChangeListener。
      *
      * @param l 变更监听器
@@ -494,6 +504,18 @@ public class AstPagination extends AstAbstractComponent {
         assert pg.getSizeTier() == SIZE_LARGE : "setSize(SizeTier) 应转发 ordinal";
         assert firstPageButton(pg).getPreferredSize().height == 40 : "枚举 LARGE 档按钮高应 40";
         pg.setSize(SizeTier.DEFAULT);
+
+        // --- removePageChangeListener：移除后不再回调、重复移除无异常（bind 单槽语义的底层支撑）---
+        final int[] fired = {0};
+        AstPagination lr = new AstPagination(30, 10, 1);
+        IntConsumer counting = new IntConsumer() { public void accept(int page) { fired[0]++; } };
+        lr.addPageChangeListener(counting);
+        lr.setCurrentPage(2);
+        assert fired[0] == 1 : "移除前翻页应回调 1 次, got " + fired[0];
+        lr.removePageChangeListener(counting);
+        lr.setCurrentPage(3);
+        assert fired[0] == 1 : "移除后翻页不应再回调, got " + fired[0];
+        lr.removePageChangeListener(counting); // 幂等：重复移除/移除未注册监听器不抛异常
 
         // --- 文字块（… / 共 N 条 / 前往 / 页）字体随档位、且四个都在行上 ---
         // 改前四个 JLabel 只设前景未设字体 → 落 LAF 默认 12pt，与同排 14pt 页码数字不一致
