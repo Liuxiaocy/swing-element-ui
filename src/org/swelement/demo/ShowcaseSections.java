@@ -145,7 +145,7 @@ public final class ShowcaseSections {
 
         JPanel lightCol = new JPanel(new BorderLayout());
         lightCol.setOpaque(false);
-        lightCol.add(lbl("浅色（实时）"), BorderLayout.NORTH);
+        lightCol.add(lbl("当前主题（实时）"), BorderLayout.NORTH);
         JComponent lightUnit = unitFactory.get();
         lightUnit.setAlignmentX(Component.LEFT_ALIGNMENT);
         lightCol.add(lightUnit, BorderLayout.CENTER);

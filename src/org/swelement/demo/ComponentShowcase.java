@@ -291,6 +291,8 @@ public class ComponentShowcase {
             "input.setPrefixIcon(AstIcon.SEARCH);     // 前缀图标\n" +
             "input.setSize(SizeTier.SMALL);           // 档位 LARGE/DEFAULT/SMALL\n" +
             "pwd.setEnabled(false);                   // 禁用\n" +
+            "input.setFormValue(\"element\");          // 表单口径写入（等价 setText）\n" +
+            "pwd.setInvalid(true);                    // 校验失败态（红框提示）\n" +
             "String v = input.getText();              // 取值";
 
     private static final String CODE_SAMPLE_SELECT =
@@ -299,7 +301,10 @@ public class ComponentShowcase {
             "AstSelect multi = new AstSelect(true, true);   // 多选 + 可过滤\n" +
             "multi.addOption(new AstSelect.Option(\"Java\", \"java\"));\n" +
             "multi.addOption(new AstSelect.Option(\"Groovy\", \"groovy\", null, true));  // 第 4 参 = 禁用项\n" +
-            "single.setSize(SizeTier.DEFAULT);\n" +
+            "multi.addOption(new AstSelect.Option(\"后端\", \"backend\", \"研发\", false));  // 第 3 参 = 分组名\n" +
+            "single.setSize(SizeTier.DEFAULT);        // 档位 LARGE/DEFAULT/SMALL\n" +
+            "single.setEnabled(false);                // 禁用\n" +
+            "single.clearSelection();                 // 清空选中\n" +
             "Object v = single.getSelectedValue();    // 读取选中值";
 
     private static final String CODE_SAMPLE_DATE_PICKER =
@@ -319,6 +324,13 @@ public class ComponentShowcase {
             "            public void onResult(int resultCode) {\n" +
             "                boolean ok = resultCode == AstDialog.RESULT_OK;   // 1=OK 2=CANCEL\n" +
             "            }\n" +
+            "});\n" +
+            "\n" +
+            "// 自定义按钮文案（okText / cancelText 重载）\n" +
+            "AstDialog.show(owner, \"删除确认\", new AstTextArea(\"该操作不可恢复\", 2, 22),\n" +
+            "        \"删 除\", \"取 消\",\n" +
+            "        new AstDialog.ResultCallback() {\n" +
+            "            public void onResult(int resultCode) { /* 同一回调协议 */ }\n" +
             "});";
 
     private static final String CODE_SAMPLE_TABLE =
@@ -328,14 +340,20 @@ public class ComponentShowcase {
             "        new AstTableColumn(\"部门\", 150),\n" +
             "});\n" +
             "table.addRow(\"员工一\", 1001, \"平台研发\", \"2023-01-15\");   // 逐行追加\n" +
+            "table.addRow(\"员工二\", 1002, \"业务中台\", \"2023-03-20\");\n" +
+            "table.setSelectedRow(0);                 // 选中首行\n" +
+            "int row = table.getSelectedRow();        // 读取选中行（数据视图口径）\n" +
             "table.setSize(SizeTier.DEFAULT);         // 档位 LARGE/DEFAULT/SMALL";
 
     private static final String CODE_SAMPLE_PAGINATION =
             "AstPagination pg = new AstPagination(200, 10, 3);   // 总条数 / 每页条数 / 当前页\n" +
             "pg.setSize(SizeTier.SMALL);              // 档位 LARGE/DEFAULT/SMALL\n" +
+            "pg.setTotal(500);                        // 数据总量变化（重算总页数）\n" +
+            "pg.setPageSize(20);                      // 每页条数变化\n" +
             "pg.addPageChangeListener(new java.util.function.IntConsumer() {\n" +
-            "    public void accept(int page) { /* 翻页回调 */ }\n" +
-            "});";
+            "    public void accept(int page) { /* 翻页回调，page 为新页码 */ }\n" +
+            "});\n" +
+            "int size = pg.getPageSize();             // 读取当前每页条数";
 
     private static final String CODE_SAMPLE_FORM =
             "AstForm form = new AstForm();\n" +

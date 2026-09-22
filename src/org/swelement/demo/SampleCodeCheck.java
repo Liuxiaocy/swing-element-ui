@@ -23,6 +23,9 @@ import java.util.regex.Pattern;
  *       getDeclaredClasses 判定，不误报。</li>
  * </ol>
  * 行级豁免：行内含 {@code // sample: skip} 的行跳过 1/2（用于片段中组件之外的标准库调用）。
+ * <p><b>误报面（已知，按需 skip）</b>：校验为「字面正则 + 并集」而非编译级分析——字符串字面量或
+ * 注释内出现的 {@code .xxx(} 形态、以及与 java.lang.Object 方法重名的调用（toString/equals 等，
+ * 本就从并集剔除）会被当作方法提及；遇到此类行在行尾加 {@code // sample: skip} 即可豁免。
  * 任一失败列明细并 exit 1；全绿打印 OK。挂载于 build.bat（DocSnippetCheck 之后）。
  *
  * <p>用法：{@code java -cp out org.swelement.demo.SampleCodeCheck}（无需 -ea）。
