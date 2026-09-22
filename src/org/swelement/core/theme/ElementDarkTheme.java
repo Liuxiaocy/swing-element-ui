@@ -292,7 +292,7 @@ public class ElementDarkTheme implements Theme {
         assert theme.hoverSurface(probe).equals(ElementTheme.lighten(probe, 0.2f)) : "hoverSurface 契约";
         assert theme.pressSurface(probe).equals(ElementTheme.darken(probe, 0.9f)) : "pressSurface 契约";
         // 体块感派生不得改变文字 token 的可用性：dark 表面的 hover/press 派生面
-        // 与文字的对比度由下方全状态对比度矩阵覆盖（surfaces[3]/[4]）
+        // 与文字的对比度由下方全状态对比度矩阵覆盖（surfaces[4]/[5]）
 
         // ==================== 全状态对比度矩阵 ====================
         // 文字面集合：三个填充面 + 浮层/卡片表面（overlaySurface，与 fillLight 同源）

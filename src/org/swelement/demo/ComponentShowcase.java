@@ -85,6 +85,7 @@ import org.swelement.ui.AstSpace;
 import org.swelement.ui.AstSparkline;
 import org.swelement.ui.AstSplit;
 import org.swelement.ui.AstSplitButton;
+import org.swelement.ui.AstStatistic;
 import org.swelement.ui.AstSteps;
 import org.swelement.ui.AstStyledLabel;
 import org.swelement.ui.AstSwitch;
@@ -137,7 +138,7 @@ import java.util.function.Supplier;
  * {@link Entry} = {英文类名（导航键）, 中文显示名, 关键词, Supplier&lt;JComponent&gt; 示例工厂
  * [, String codeSample 示例代码片段（试点组件）]}。
  * 菜单/概览网格/详情页标题显示中文组件名（按钮、输入框、级联选择器……）。
- * 覆盖 ui 包全部 70 个公开组件（55 widget + 15 图表，图表页恢复自退役 AstChartDemo——
+ * 覆盖 ui 包全部 71 个公开组件（56 widget + 15 图表，图表页恢复自退役 AstChartDemo——
  * 暗色图表批 T3；AstTableColumn / AstTableModel 等模型支撑类
  * 通过 AstTable 示例真实实例化，不单列 Entry），每个组件至少一条 Entry 且
  * 示例工厂真实实例化该组件并展示核心状态（正常 / 禁用 / 主要变体）。
@@ -163,10 +164,10 @@ public class ComponentShowcase {
     // ==================== 注册表 ====================
 
     /** 注册表条目数下限（验收硬指标：≥ ui 包公开组件数）。 */
-    static final int MIN_REGISTRY = 70;
+    static final int MIN_REGISTRY = 71;
 
     /** 覆盖核对清单：ui 包全部公开 widget 组件（70 项 = 55 widget + 15 图表）。 */
-    static final String[] EXPECTED_COMPONENTS = {
+    static final String[] EXPECTED_COMPONENTS = { "AstStatistic",
             // 基础组件
             "AstButton", "AstIcon", "AstStyledLabel", "AstTag", "AstDivider", "AstCard",
             "AstAvatar", "AstBadge", "AstContainer",
@@ -523,7 +524,7 @@ public class ComponentShowcase {
             "org.swelement.chart.HeatmapData d = new org.swelement.chart.HeatmapData(   // sample: skip\n" +
             "        java.util.Arrays.asList(\"一\", \"二\", \"三\"),   // sample: skip\n" +
             "        java.util.Arrays.asList(\"A\", \"B\", \"C\", \"D\"),   // sample: skip\n" +
-            "        new double[][]{{5d, 12d, 8d}, {9d, Double.NaN, 14d}});   // NaN = 空格   // sample: skip\n" +
+            "        new double[][]{{5d, 12d, 8d, 3d}, {9d, Double.NaN, 14d, 6d}, {2d, 7d, 11d, 16d}});   // NaN = 空格   // sample: skip\n" +
             "org.swelement.chart.LinearColorScale linear =\n" +
             "        org.swelement.chart.LinearColorScale.blueGreenRed();   // 线性预设色标   // sample: skip\n" +
             "AstHeatmap heat = new AstHeatmap(d, linear);\n" +
@@ -579,9 +580,11 @@ public class ComponentShowcase {
             "spark.getType();                         // 读取当前形态\n" +
             "spark.setPreferredSize(new Dimension(160, 32));\n" +
             "spark.setOpaque(false);                  // 透明底（嵌入表格 / 指标卡）";
+    private static final String CODE_SAMPLE_STATISTIC =
+            "AstStatistic users = new AstStatistic(\"活跃用户\", 12864);\n" +            "users.setDelta(12.5);                      // 增长率（正负自动着色）\n" +            "users.setValue(15320);                     // 更新数值\n" +            "users.setLabel(\"日活\");                   // 更新标签\n" +            "users.setFormat(java.text.NumberFormat.getNumberInstance()); // 数值格式   // sample: skip";
 
     /**
-     * 构建全量注册表（71 条 = ui 包 70 个公开组件 Entry（55 widget + 15 图表）+ 1 页「布局体系」实景；
+     * 构建全量注册表（71 条 = ui 包 70 个公开组件 Entry（56 widget + 15 图表）+ 1 页「布局体系」实景；
      * displayName = 菜单/概览显示中文名）。图表 15 条为暗色图表批 T3 自退役 AstChartDemo（d582830）
      * 恢复改写：每图一页，页内保留原对数色标开关（热力/日历热力）与「导出 PNG」按钮（全图）。
      */
@@ -662,6 +665,10 @@ public class ComponentShowcase {
 
         // ---------- 图表（数据可视化 V4-V7）：每图一页；页构建代码恢复自退役 AstChartDemo
         // （git d582830）适配 showcase 的 reg()/Supplier 模式；V6 对数色标开关与 V7 导出 PNG 按钮随页回归 ----
+        reg(CAT_DATA, "AstStatistic", "统计数值", "statistic 统计 数值 指标 delta",
+                new Supplier<JComponent>() {
+                    public JComponent get() { return demoStatistic(); }
+                }, CODE_SAMPLE_STATISTIC);
         reg(CAT_CHART, "AstBarChart", "柱状图", "bar chart 柱状图 分组 堆叠 stacked horizontal",
                 new Supplier<JComponent>() { public JComponent get() { return demoBarChart(); } }, CODE_SAMPLE_BAR);
         reg(CAT_CHART, "AstLineChart", "折线图", "line chart 折线图 平滑 面积 smooth area 多系列",
@@ -3322,6 +3329,32 @@ public class ComponentShowcase {
         u.add(a);
         u.add(d);
         return u;
+    }
+
+    private static JComponent demoStatistic() {
+        JPanel p = vstack();
+        p.add(caption("统计数值 / 增长率 delta"));
+        AstStatistic users = new AstStatistic("活跃用户", 12864);
+        users.setDelta(12.5);
+        AstStatistic orders = new AstStatistic("订单量", 3021);
+        orders.setDelta(-3.2);
+        AstStatistic amount = new AstStatistic("成交额", 986500);
+        amount.setFormat(java.text.NumberFormat.getNumberInstance());
+        p.add(row(null, users, orders, amount));
+
+        // ---- 展示矩阵：明暗对照 ----
+        p.add(ShowcaseSections.themeCompare("AstStatistic", new Supplier<JComponent>() {
+            public JComponent get() { return demoStatisticInner(); }
+        }));
+        return p;
+    }
+
+    private static JComponent demoStatisticInner() {
+        JPanel p = vstack();
+        AstStatistic users = new AstStatistic("活跃用户", 12864);
+        users.setDelta(12.5);
+        p.add(row(null, users));
+        return p;
     }
 
     private static JComponent demoEmpty() {
