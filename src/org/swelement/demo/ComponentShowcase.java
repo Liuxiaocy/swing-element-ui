@@ -1,20 +1,40 @@
 package org.swelement.demo;
 
+import org.swelement.chart.BoxPlotData;
+import org.swelement.chart.CalendarHeatmapData;
+import org.swelement.chart.Candle;
+import org.swelement.chart.CandleData;
+import org.swelement.chart.ChartData;
+import org.swelement.chart.ColorMode;
+import org.swelement.chart.HeatmapData;
+import org.swelement.chart.LinearColorScale;
+import org.swelement.chart.LogColorScale;
+import org.swelement.chart.SankeyData;
+import org.swelement.chart.Series;
+import org.swelement.chart.TreemapNode;
+import org.swelement.chart.XYChartData;
+import org.swelement.chart.XYSeries;
 import org.swelement.core.AnimatedPopup;
 import org.swelement.core.ElementTheme;
 import org.swelement.core.theme.Space;
 import org.swelement.core.theme.Theme;
 import org.swelement.core.theme.ThemeManager;
+import org.swelement.framework.util.ChartExportUtil;
 import org.swelement.ui.AstAlert;
 import org.swelement.ui.AstAutoComplete;
 import org.swelement.ui.AstAvatar;
 import org.swelement.ui.AstBadge;
+import org.swelement.ui.AstBarChart;
+import org.swelement.ui.AstBoxPlotChart;
 import org.swelement.ui.AstBreadcrumb;
 import org.swelement.ui.AstButton;
 import org.swelement.ui.AstCalendar;
+import org.swelement.ui.AstCalendarHeatmap;
+import org.swelement.ui.AstCandlestickChart;
 import org.swelement.ui.AstCard;
 import org.swelement.ui.AstCarousel;
 import org.swelement.ui.AstCascader;
+import org.swelement.ui.AstChart;
 import org.swelement.ui.AstCheckbox;
 import org.swelement.ui.AstCircularProgress;
 import org.swelement.ui.AstCloseButton;
@@ -29,10 +49,14 @@ import org.swelement.ui.AstDropdown;
 import org.swelement.ui.AstEmpty;
 import org.swelement.ui.AstFloatField;
 import org.swelement.ui.AstForm;
+import org.swelement.ui.AstFunnel;
+import org.swelement.ui.AstGauge;
 import org.swelement.ui.AstGrid;
+import org.swelement.ui.AstHeatmap;
 import org.swelement.ui.AstIcon;
 import org.swelement.ui.AstInput;
 import org.swelement.ui.AstInputNumber;
+import org.swelement.ui.AstLineChart;
 import org.swelement.ui.AstListPage;
 import org.swelement.ui.AstLoading;
 import org.swelement.ui.AstMenu;
@@ -41,19 +65,24 @@ import org.swelement.ui.AstMessageBox;
 import org.swelement.ui.AstNotification;
 import org.swelement.ui.AstPagination;
 import org.swelement.ui.AstPanel;
+import org.swelement.ui.AstPieChart;
 import org.swelement.ui.AstPopover;
 import org.swelement.ui.AstProgress;
 import org.swelement.ui.AstProgressOverlay;
+import org.swelement.ui.AstRadarChart;
 import org.swelement.ui.AstRadio;
 import org.swelement.ui.AstRate;
 import org.swelement.ui.AstRichTooltip;
 import org.swelement.ui.AstRichTooltipManager;
 import org.swelement.ui.AstRow;
+import org.swelement.ui.AstSankey;
+import org.swelement.ui.AstScatterChart;
 import org.swelement.ui.AstSegmented;
 import org.swelement.ui.AstSection;
 import org.swelement.ui.AstSelect;
 import org.swelement.ui.AstSlider;
 import org.swelement.ui.AstSpace;
+import org.swelement.ui.AstSparkline;
 import org.swelement.ui.AstSplit;
 import org.swelement.ui.AstSplitButton;
 import org.swelement.ui.AstSteps;
@@ -69,12 +98,16 @@ import org.swelement.ui.AstTimeline;
 import org.swelement.ui.AstTooltip;
 import org.swelement.ui.AstTransfer;
 import org.swelement.ui.AstTree;
+import org.swelement.ui.AstTreemap;
 import org.swelement.ui.AstTriStateCheckBox;
+import org.swelement.ui.AstWaterfallChart;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
 import java.awt.image.BufferedImage;
+import java.io.File;
+import java.io.IOException;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -91,7 +124,7 @@ import java.util.function.Supplier;
  * <p>展示面板本身完全由本框架自己的组件搭建：
  * <ul>
  *   <li>整体骨架：{@link AstContainer}（HORIZONTAL：header 工具条 + aside 菜单 + main 内容区）</li>
- *   <li>左侧导航：{@link AstMenu} 竖向菜单，分类分组（基础/输入/数据展示/反馈/导航/其他/布局），
+ *   <li>左侧导航：{@link AstMenu} 竖向菜单，分类分组（基础/输入/数据展示/图表/反馈/导航/其他/布局），
  *       使用 2.0 的子菜单多开能力（{@code setUniqueOpen(false)}），多个分类可同时展开</li>
  *   <li>顶部工具条：{@link AstInput} 搜索框（150ms 轮询实时过滤菜单项——按中文显示名/英文类名/
  *       关键词匹配，无匹配的分类整体隐藏）+ {@link AstSegmented} 主题切换
@@ -104,7 +137,8 @@ import java.util.function.Supplier;
  * {@link Entry} = {英文类名（导航键）, 中文显示名, 关键词, Supplier&lt;JComponent&gt; 示例工厂
  * [, String codeSample 示例代码片段（试点组件）]}。
  * 菜单/概览网格/详情页标题显示中文组件名（按钮、输入框、级联选择器……）。
- * 覆盖 ui 包全部 55 个公开组件（AstTableColumn / AstTableModel 等模型支撑类
+ * 覆盖 ui 包全部 70 个公开组件（55 widget + 15 图表，图表页恢复自退役 AstChartDemo——
+ * 暗色图表批 T3；AstTableColumn / AstTableModel 等模型支撑类
  * 通过 AstTable 示例真实实例化，不单列 Entry），每个组件至少一条 Entry 且
  * 示例工厂真实实例化该组件并展示核心状态（正常 / 禁用 / 主要变体）。
  * {@link AstMessage} / {@link AstNotification} 等静态弹出型组件提供触发按钮。
@@ -115,7 +149,7 @@ import java.util.function.Supplier;
  * <ul>
  *   <li>无参：GUI 展示（EDT 启动）</li>
  *   <li>{@code --selfcheck}：无头构建注册表全部示例面板（invokeAndWait）+
- *       断言注册表条目数 ≥ {@link #MIN_REGISTRY}(45) 且 ≥ 覆盖清单
+ *       断言注册表条目数 ≥ {@link #MIN_REGISTRY}(70) 且 ≥ 覆盖清单
  *       {@link #EXPECTED_COMPONENTS} 的每一项、每条工厂无异常实例化并离屏绘制、
  *       菜单过滤行数、双主题 setCurrent 往返不抛异常、
  *       {@link ShowcaseSections} 三工厂基本断言（尺寸档位/明暗快照/交互区）、
@@ -129,9 +163,9 @@ public class ComponentShowcase {
     // ==================== 注册表 ====================
 
     /** 注册表条目数下限（验收硬指标：≥ ui 包公开组件数）。 */
-    static final int MIN_REGISTRY = 45;
+    static final int MIN_REGISTRY = 70;
 
-    /** 覆盖核对清单：ui 包全部公开 widget 组件（55 项）。 */
+    /** 覆盖核对清单：ui 包全部公开 widget 组件（70 项 = 55 widget + 15 图表）。 */
     static final String[] EXPECTED_COMPONENTS = {
             // 基础组件
             "AstButton", "AstIcon", "AstStyledLabel", "AstTag", "AstDivider", "AstCard",
@@ -153,6 +187,10 @@ public class ComponentShowcase {
             "AstSplitButton", "AstSteps", "AstSegmented",
             // 其他
             "AstEmpty", "AstCloseButton",
+            // 图表组件（数据可视化 V4-V7；暗色图表批 T3 入册）
+            "AstBarChart", "AstLineChart", "AstPieChart", "AstScatterChart", "AstRadarChart",
+            "AstBoxPlotChart", "AstCandlestickChart", "AstWaterfallChart", "AstFunnel", "AstGauge",
+            "AstHeatmap", "AstCalendarHeatmap", "AstSankey", "AstTreemap", "AstSparkline",
     };
     // 豁免（非 widget，不入清单，终审账面补记）：
     // - AstRichTooltipManager：管理器单例（非组件），已由 demoRichTooltip 经
@@ -191,10 +229,11 @@ public class ComponentShowcase {
         }
     }
 
-    /** 七大分类名（顺序即菜单顺序；「布局」为布局体系 P1/P2 实景页，非单组件 Entry）。 */
+    /** 八大分类名（顺序即菜单顺序；「布局」为布局体系 P1/P2 实景页，非单组件 Entry）。 */
     private static final String CAT_BASIC = "基础组件";
     private static final String CAT_INPUT = "输入组件";
     private static final String CAT_DATA = "数据展示";
+    private static final String CAT_CHART = "图表";
     private static final String CAT_FEEDBACK = "反馈";
     private static final String CAT_NAV = "导航";
     private static final String CAT_OTHER = "其他";
@@ -365,7 +404,187 @@ public class ComponentShowcase {
             "java.util.Map<String, String> errs = form.getErrors();   // 失败明细\n" +
             "form.setSize(SizeTier.DEFAULT);";
 
-    /** 构建全量注册表（56 条 = ui 包 55 个公开组件 Entry + 1 页「布局体系」实景；displayName = 菜单/概览显示中文名）。 */
+    // ---- 图表样本（暗色图表批 T3）：org.swelement.chart 数据类用 FQN（探针未 import 该包），
+    //      非 Ast* 类型的方法调用行加 // sample: skip 豁免名称级校验（编译级仍全文真实编译）。----
+
+    private static final String CODE_SAMPLE_BAR =
+            "org.swelement.chart.ChartData d = new org.swelement.chart.ChartData(   // sample: skip\n" +
+            "        java.util.Arrays.asList(\"一\", \"二\", \"三\"));   // sample: skip\n" +
+            "d.addSeries(new org.swelement.chart.Series(\"A\", 10d, 30d, 20d));          // sample: skip\n" +
+            "d.addSeries(new org.swelement.chart.Series(\"B\", 15d, 10d, 25d));          // sample: skip\n" +
+            "AstBarChart bar = new AstBarChart(d);\n" +
+            "bar.setTitle(\"月度收支\");                // 标题（AstChart 基类）\n" +
+            "bar.setStacked(true);                    // 堆叠柱（false = 分组）\n" +
+            "bar.setLegendVisible(true);              // 图例开关\n" +
+            "bar.setPreferredSize(new Dimension(620, 340));   // 页面大展示位尺寸";
+
+    private static final String CODE_SAMPLE_LINE =
+            "org.swelement.chart.ChartData d = new org.swelement.chart.ChartData(   // sample: skip\n" +
+            "        java.util.Arrays.asList(\"1月\", \"2月\", \"3月\", \"4月\"));   // sample: skip\n" +
+            "d.addSeries(new org.swelement.chart.Series(\"北京\", 82d, 78d, 90d, 86d));  // sample: skip\n" +
+            "d.addSeries(new org.swelement.chart.Series(\"上海\", 70d, 74d, 68d, 82d));  // sample: skip\n" +
+            "AstLineChart line = new AstLineChart(d);\n" +
+            "line.setTitle(\"季度趋势\");\n" +
+            "line.setSmooth(true);                    // 平滑曲线\n" +
+            "line.setArea(true);                      // 面积填充\n" +
+            "line.setLegendVertical(true);            // 图例竖排\n" +
+            "line.isLegendVisible();                  // 读取图例可见性";
+
+    private static final String CODE_SAMPLE_PIE =
+            "org.swelement.chart.ChartData d = new org.swelement.chart.ChartData(   // sample: skip\n" +
+            "        java.util.Arrays.asList(\"甲\", \"乙\", \"丙\"));   // sample: skip\n" +
+            "d.addSeries(new org.swelement.chart.Series(\"V\", 40d, 30d, 30d));          // sample: skip\n" +
+            "AstPieChart pie = new AstPieChart(d);\n" +
+            "pie.setTitle(\"流量来源\");\n" +
+            "pie.setDonut(true);                      // 环形图（setDonutRatio 调内径占比）\n" +
+            "pie.setLabelEnabled(true);               // 引导线标签\n" +
+            "pie.setLabelLineLength(14);              // 引导线长度\n" +
+            "pie.setLegendVertical(true);             // 图例竖排\n" +
+            "pie.isDonut();                           // 读取环形态";
+
+    private static final String CODE_SAMPLE_SCATTER =
+            "org.swelement.chart.XYChartData d = new org.swelement.chart.XYChartData();  // sample: skip\n" +
+            "d.addXYSeries(new org.swelement.chart.XYSeries(\"A\",   // sample: skip\n" +
+            "        new double[]{10, 20}, new double[]{25, 40}));   // 每点 = {x, y}   // sample: skip\n" +
+            "AstScatterChart scatter = new AstScatterChart(d);\n" +
+            "scatter.setBubbleEnabled(true);          // 气泡模式（{x, y, size} 三维点）\n" +
+            "scatter.setAxisLabels(\"广告投入\", \"销量\");    // 轴标签\n" +
+            "scatter.setBrushEnabled(true);           // 框选刷选（与 dataZoom 并存，V5）\n" +
+            "scatter.addBrushListener(new AstChart.BrushListener() {\n" +
+            "    public void brushSelected(java.util.List<Integer> idx, java.util.List<double[]> pts) { }\n" +
+            "    public void brushCleared() { }\n" +
+            "});";
+
+    private static final String CODE_SAMPLE_RADAR =
+            "org.swelement.chart.ChartData d = new org.swelement.chart.ChartData(   // sample: skip\n" +
+            "        java.util.Arrays.asList(\"产品\", \"价格\", \"服务\", \"速度\"));   // sample: skip\n" +
+            "d.addSeries(new org.swelement.chart.Series(\"A\", 90d, 75d, 85d, 80d));     // sample: skip\n" +
+            "d.addSeries(new org.swelement.chart.Series(\"B\", 78d, 88d, 70d, 92d));     // sample: skip\n" +
+            "AstRadarChart radar = new AstRadarChart(d);\n" +
+            "radar.setTitle(\"能力雷达\");\n" +
+            "radar.setMax(100);                       // 固定最大值（缺省按系列值自适应）\n" +
+            "radar.setLegendVisible(true);\n" +
+            "radar.getChartData();                    // 读取数据";
+
+    private static final String CODE_SAMPLE_BOX =
+            "org.swelement.chart.BoxPlotData d = new org.swelement.chart.BoxPlotData();  // sample: skip\n" +
+            "d.add(\"甲组\", 60, 70, 78, 85, 95);      // min / q1 / median / q3 / max   // sample: skip\n" +
+            "d.addOutlier(\"甲组\", 52);                // 异常点：须线之外画空心圆   // sample: skip\n" +
+            "d.addOutlier(\"甲组\", 102);               // sample: skip\n" +
+            "d.add(\"乙组\", 55, 65, 72, 80, 88);      // sample: skip\n" +
+            "d.addOutlier(\"乙组\", 45);                // sample: skip\n" +
+            "AstBoxPlotChart box = new AstBoxPlotChart(d);\n" +
+            "box.setTitle(\"三组评分分布\");\n" +
+            "box.setLegendVisible(true);              // 图例开关（AstChart 基类）";
+
+    private static final String CODE_SAMPLE_CANDLE =
+            "org.swelement.chart.CandleData d = new org.swelement.chart.CandleData(   // sample: skip\n" +
+            "        java.util.Arrays.asList(\"1日\", \"2日\", \"3日\"));   // sample: skip\n" +
+            "d.addAll(java.util.Arrays.asList(   // sample: skip\n" +
+            "        new org.swelement.chart.Candle(100, 104, 98, 103),   // open / high / low / close   // sample: skip\n" +
+            "        new org.swelement.chart.Candle(103, 105, 101, 102)));  // sample: skip\n" +
+            "AstCandlestickChart candle = new AstCandlestickChart(d);\n" +
+            "candle.setTitle(\"近 12 日 K 线\");\n" +
+            "candle.setZoomEnabled(true);             // dataZoom 缩放滑块\n" +
+            "candle.setColorMode(org.swelement.chart.ColorMode.INTERNATIONAL);   // INTERNATIONAL / CHINA   // sample: skip\n" +
+            "candle.getColorMode();                   // 读取当前涨跌配色";
+
+    private static final String CODE_SAMPLE_WATERFALL =
+            "org.swelement.chart.ChartData d = new org.swelement.chart.ChartData(   // sample: skip\n" +
+            "        java.util.Arrays.asList(\"薪资\", \"副业\", \"房租\", \"日用\", \"结余\"));   // sample: skip\n" +
+            "d.addSeries(new org.swelement.chart.Series(\"收支\", 120d, 80d, -40d, 60d, 220d));  // sample: skip\n" +
+            "AstWaterfallChart wf = new AstWaterfallChart(d);\n" +
+            "wf.setTitle(\"月度收支增量\");\n" +
+            "wf.setTotalItem(4);                      // 末项标记为合计柱\n" +
+            "wf.setColorMode(org.swelement.chart.ColorMode.CHINA);   // 涨跌配色   // sample: skip\n" +
+            "int total = wf.getTotalItem();           // 读取合计柱下标";
+
+    private static final String CODE_SAMPLE_FUNNEL =
+            "org.swelement.chart.ChartData d = new org.swelement.chart.ChartData(   // sample: skip\n" +
+            "        java.util.Arrays.asList(\"访问\", \"咨询\", \"成交\"));   // sample: skip\n" +
+            "d.addSeries(new org.swelement.chart.Series(\"转化\", 100d, 60d, 30d));      // sample: skip\n" +
+            "AstFunnel funnel = new AstFunnel(d);\n" +
+            "funnel.setData(d);                       // 整体替换数据\n" +
+            "funnel.getChartData();                   // 读取当前数据\n" +
+            "funnel.setPreferredSize(new Dimension(620, 340));\n" +
+            "funnel.setOpaque(false);                 // 透明底融入页面";
+
+    private static final String CODE_SAMPLE_GAUGE =
+            "AstGauge gauge = new AstGauge(72, 0, 100);   // 当前值 / min / max\n" +
+            "gauge.setLabel(\"完成率\");                // 中心标签\n" +
+            "gauge.setValue(88);                      // 更新数值（动画过渡到目标值）\n" +
+            "gauge.setThresholds(60, 85);             // warn / danger 阈值（分段变色）\n" +
+            "gauge.setColor(new Color(0x409EFF));     // 单色覆盖（null 恢复阈值配色）\n" +
+            "double v = gauge.getValue();             // 读取当前值\n" +
+            "double max = gauge.getMax();             // 读取量程上限\n" +
+            "gauge.setPreferredSize(new Dimension(240, 200));";
+
+    private static final String CODE_SAMPLE_HEATMAP =
+            "org.swelement.chart.HeatmapData d = new org.swelement.chart.HeatmapData(   // sample: skip\n" +
+            "        java.util.Arrays.asList(\"一\", \"二\", \"三\"),   // sample: skip\n" +
+            "        java.util.Arrays.asList(\"A\", \"B\", \"C\", \"D\"),   // sample: skip\n" +
+            "        new double[][]{{5d, 12d, 8d}, {9d, Double.NaN, 14d}});   // NaN = 空格   // sample: skip\n" +
+            "org.swelement.chart.LinearColorScale linear =\n" +
+            "        org.swelement.chart.LinearColorScale.blueGreenRed();   // 线性预设色标   // sample: skip\n" +
+            "AstHeatmap heat = new AstHeatmap(d, linear);\n" +
+            "heat.setShowHeaders(true);               // 行 / 列表头\n" +
+            "heat.setColorScale(new org.swelement.chart.LogColorScale(   // V6：对数色标热切换\n" +
+            "        new Color(0x409EFF), new Color(0xF56C6C)));   // sample: skip\n" +
+            "heat.getColorScale();                    // 读取当前色标";
+
+    private static final String CODE_SAMPLE_CALENDAR =
+            "org.swelement.chart.CalendarHeatmapData d =\n" +
+            "        new org.swelement.chart.CalendarHeatmapData();   // sample: skip\n" +
+            "d.put(LocalDate.now(), 2d);              // 单日数值   // sample: skip\n" +
+            "d.put(LocalDate.now().minusDays(1), 5.5d);   // sample: skip\n" +
+            "org.swelement.chart.LinearColorScale scale =\n" +
+            "        org.swelement.chart.LinearColorScale.blueGreenRed();   // sample: skip\n" +
+            "AstCalendarHeatmap cal = new AstCalendarHeatmap(d, scale);\n" +
+            "cal.setLegendEnabled(true);              // 底部数值图例\n" +
+            "cal.setColorScale(new org.swelement.chart.LogColorScale(   // V6：对数色标热切换\n" +
+            "        new Color(0x409EFF), new Color(0xF56C6C)));   // sample: skip\n" +
+            "cal.getColorScale();                     // 读取当前色标";
+
+    private static final String CODE_SAMPLE_SANKEY =
+            "org.swelement.chart.SankeyData d = new org.swelement.chart.SankeyData();  // sample: skip\n" +
+            "d.addNode(\"火电\");                      // sample: skip\n" +
+            "d.addNode(\"水电\");                      // sample: skip\n" +
+            "d.addNode(\"电网\");                      // sample: skip\n" +
+            "d.addNode(\"工业\");                      // sample: skip\n" +
+            "d.addLink(\"火电\", \"电网\", 60);          // src / dst / value   // sample: skip\n" +
+            "d.addLink(\"水电\", \"电网\", 40);          // sample: skip\n" +
+            "d.addLink(\"电网\", \"工业\", 55);          // sample: skip\n" +
+            "AstSankey sankey = new AstSankey(d);\n" +
+            "sankey.setSankeyData(d);                 // 亦可整体替换数据\n" +
+            "sankey.setPreferredSize(new Dimension(620, 360));";
+
+    private static final String CODE_SAMPLE_TREEMAP =
+            "org.swelement.chart.TreemapNode tree = org.swelement.chart.TreemapNode.group(\"全渠道\",   // sample: skip\n" +
+            "        java.util.Arrays.asList(   // sample: skip\n" +
+            "                org.swelement.chart.TreemapNode.group(\"华东\", java.util.Arrays.asList(   // sample: skip\n" +
+            "                        org.swelement.chart.TreemapNode.leaf(\"上海\", 60),   // sample: skip\n" +
+            "                        org.swelement.chart.TreemapNode.leaf(\"苏州\", 25))),   // sample: skip\n" +
+            "                org.swelement.chart.TreemapNode.leaf(\"华南\", 30)));   // sample: skip\n" +
+            "AstTreemap treemap = new AstTreemap(tree);\n" +
+            "treemap.drillDown(0);                    // 按路径下钻到子树\n" +
+            "treemap.drillUp();                       // 返回上一级\n" +
+            "treemap.setPreferredSize(new Dimension(620, 360));";
+
+    private static final String CODE_SAMPLE_SPARKLINE =
+            "AstSparkline spark = new AstSparkline(5, 8, 6, 11, 9, 14, 12, 17);   // varargs 数值\n" +
+            "spark.setType(AstSparkline.SparklineType.LINE);   // LINE 折线 / BAR 柱\n" +
+            "spark.setColor(new Color(0x409EFF));     // 描线颜色\n" +
+            "spark.setValues(new double[]{3, 5, 4, 8, 7, 10, 12, 11});   // 整体替换数据\n" +
+            "double[] vals = spark.getValues();       // 读取数据（防御性副本）\n" +
+            "spark.getType();                         // 读取当前形态\n" +
+            "spark.setPreferredSize(new Dimension(160, 32));\n" +
+            "spark.setOpaque(false);                  // 透明底（嵌入表格 / 指标卡）";
+
+    /**
+     * 构建全量注册表（71 条 = ui 包 70 个公开组件 Entry（55 widget + 15 图表）+ 1 页「布局体系」实景；
+     * displayName = 菜单/概览显示中文名）。图表 15 条为暗色图表批 T3 自退役 AstChartDemo（d582830）
+     * 恢复改写：每图一页，页内保留原对数色标开关（热力/日历热力）与「导出 PNG」按钮（全图）。
+     */
     private static void buildRegistry() {
         // ---------- 基础组件 ----------
         reg(CAT_BASIC, "AstButton", "按钮", "button 按钮 click primary success warning danger plain round circle loading",
@@ -440,6 +659,39 @@ public class ComponentShowcase {
                 new Supplier<JComponent>() { public JComponent get() { return demoProgress(); } });
         reg(CAT_DATA, "AstCircularProgress", "进度环", "circular progress 环形进度 进度环 indeterminate",
                 new Supplier<JComponent>() { public JComponent get() { return demoCircularProgress(); } });
+
+        // ---------- 图表（数据可视化 V4-V7）：每图一页；页构建代码恢复自退役 AstChartDemo
+        // （git d582830）适配 showcase 的 reg()/Supplier 模式；V6 对数色标开关与 V7 导出 PNG 按钮随页回归 ----
+        reg(CAT_CHART, "AstBarChart", "柱状图", "bar chart 柱状图 分组 堆叠 stacked horizontal",
+                new Supplier<JComponent>() { public JComponent get() { return demoBarChart(); } }, CODE_SAMPLE_BAR);
+        reg(CAT_CHART, "AstLineChart", "折线图", "line chart 折线图 平滑 面积 smooth area 多系列",
+                new Supplier<JComponent>() { public JComponent get() { return demoLineChart(); } }, CODE_SAMPLE_LINE);
+        reg(CAT_CHART, "AstPieChart", "饼图", "pie chart 饼图 环形 donut 引导线标签 label",
+                new Supplier<JComponent>() { public JComponent get() { return demoPieChart(); } }, CODE_SAMPLE_PIE);
+        reg(CAT_CHART, "AstScatterChart", "散点图", "scatter chart 散点图 气泡 bubble brush 框选",
+                new Supplier<JComponent>() { public JComponent get() { return demoScatterChart(); } }, CODE_SAMPLE_SCATTER);
+        reg(CAT_CHART, "AstRadarChart", "雷达图", "radar chart 雷达图 多维 极坐标",
+                new Supplier<JComponent>() { public JComponent get() { return demoRadarChart(); } }, CODE_SAMPLE_RADAR);
+        reg(CAT_CHART, "AstBoxPlotChart", "箱线图", "box plot 箱线图 五数 中位数 异常点 outlier",
+                new Supplier<JComponent>() { public JComponent get() { return demoBoxPlotChart(); } }, CODE_SAMPLE_BOX);
+        reg(CAT_CHART, "AstCandlestickChart", "K 线图", "candlestick k线 蜡烛图 涨跌 dataZoom candle",
+                new Supplier<JComponent>() { public JComponent get() { return demoCandlestickChart(); } }, CODE_SAMPLE_CANDLE);
+        reg(CAT_CHART, "AstWaterfallChart", "瀑布图", "waterfall chart 瀑布图 增量 合计 total",
+                new Supplier<JComponent>() { public JComponent get() { return demoWaterfallChart(); } }, CODE_SAMPLE_WATERFALL);
+        reg(CAT_CHART, "AstFunnel", "漏斗图", "funnel chart 漏斗图 转化",
+                new Supplier<JComponent>() { public JComponent get() { return demoFunnel(); } }, CODE_SAMPLE_FUNNEL);
+        reg(CAT_CHART, "AstGauge", "仪表盘", "gauge chart 仪表盘 进度 阈值",
+                new Supplier<JComponent>() { public JComponent get() { return demoGauge(); } }, CODE_SAMPLE_GAUGE);
+        reg(CAT_CHART, "AstHeatmap", "热力图", "heatmap chart 热力图 色标 对数 log colorscale",
+                new Supplier<JComponent>() { public JComponent get() { return demoHeatmap(); } }, CODE_SAMPLE_HEATMAP);
+        reg(CAT_CHART, "AstCalendarHeatmap", "日历热力图", "calendar heatmap 日历热力图 活跃 打卡 色标",
+                new Supplier<JComponent>() { public JComponent get() { return demoCalendarHeatmap(); } }, CODE_SAMPLE_CALENDAR);
+        reg(CAT_CHART, "AstSankey", "桑基图", "sankey chart 桑基图 能量流 流量",
+                new Supplier<JComponent>() { public JComponent get() { return demoSankey(); } }, CODE_SAMPLE_SANKEY);
+        reg(CAT_CHART, "AstTreemap", "矩形树图", "treemap chart 矩形树图 下钻 squarify",
+                new Supplier<JComponent>() { public JComponent get() { return demoTreemap(); } }, CODE_SAMPLE_TREEMAP);
+        reg(CAT_CHART, "AstSparkline", "迷你图", "sparkline chart 迷你图 走势 趋势线 sparkbar",
+                new Supplier<JComponent>() { public JComponent get() { return demoSparkline(); } }, CODE_SAMPLE_SPARKLINE);
 
         // ---------- 反馈 ----------
         reg(CAT_FEEDBACK, "AstAlert", "警告提示", "alert 警告 提示条 警告提示 closable",
@@ -812,7 +1064,7 @@ public class ComponentShowcase {
             JPanel codeBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
             codeBar.setOpaque(false);
             codeBar.setAlignmentX(Component.LEFT_ALIGNMENT);
-            codeBar.add(lbl("本页 API 用法片段（8 组件试点，防漂移经 SampleCodeCheck 校验）："));
+            codeBar.add(lbl("本页 API 用法片段（试点组件 + 图表全量，防漂移经 SampleCodeCheck 编译级校验）："));
             codeBar.add(codeBtn);
             p.add(codeBar);
         }
@@ -3353,6 +3605,482 @@ public class ComponentShowcase {
         l.setForeground(ThemeManager.getCurrent().getTextRegular());
         l.setFont(ThemeManager.getCurrent().getFontSmall());
         return l;
+    }
+
+    // ==================== 图表示例（CAT_CHART，暗色图表批 T3） ====================
+    //
+    // 15 个图表页自退役 AstChartDemo（git d582830）恢复改写：每图一页（用户裁定形态），
+    // 样本数据逐字保留原 demo；V6/V7 能力随页回归——热力 / 日历热力页内置「对数色标」
+    // AstSwitch 热切换（setColorScale），每个图表页内置「导出 PNG」按钮（ChartExportUtil）。
+    // 图表组件本体零改动：色标 / 导出均为 demo 层调用既有公开 API。
+
+    /** 图表主展示位尺寸（showcase 页面内容宽约 948，取 620×360 留边）。 */
+    private static final int CHART_W = 620;
+    private static final int CHART_H = 360;
+
+    /**
+     * 「导出 PNG」按钮（V7 能力回归，照抄退役 AstChartDemo 的导出实现，仅导出对象从整页
+     * 收敛为当前图表）：JFileChooser 选目标文件（默认名 = 组件类名 + ".png"，用户取消静默返回），
+     * {@link ChartExportUtil#writePNG} 以 scale = 2 高分辨率导出（背景 null = 当前主题 fillBlank）；
+     * 成功 / 失败经 JOptionPane 回显。文件对话框只在点击时弹出——selfCheck 仅构建与离屏绘制，
+     * 无头路径零弹窗。
+     */
+    private static AstButton exportPngButton(final String name, final JComponent chart) {
+        AstButton b = new AstButton("导出 PNG");
+        b.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent ev) {
+                JFileChooser chooser = new JFileChooser();
+                chooser.setSelectedFile(new File(name + ".png"));
+                if (chooser.showSaveDialog(chart) != JFileChooser.APPROVE_OPTION) return;   // 用户取消：静默
+                try {
+                    File out = ChartExportUtil.writePNG(chart, chooser.getSelectedFile(), 2, null);
+                    JOptionPane.showMessageDialog(chart, "已导出：" + out.getAbsolutePath(),
+                            "导出成功", JOptionPane.INFORMATION_MESSAGE);
+                } catch (IOException ex) {
+                    JOptionPane.showMessageDialog(chart, "导出失败：" + String.valueOf(ex.getMessage()),
+                            "导出错误", JOptionPane.ERROR_MESSAGE);
+                }
+            }
+        });
+        return b;
+    }
+
+    /**
+     * 图表页明暗主题对照分区：图表已全面 token 化，{@link ShowcaseSections#themeCompare} 直接适用。
+     * unit = 同款图重建并缩至快照钳制（460×300）内的对照尺寸。
+     */
+    private static JComponent chartCompare(String cacheKey, final Supplier<JComponent> chartFactory,
+                                           final int w, final int h) {
+        return ShowcaseSections.themeCompare(cacheKey, new Supplier<JComponent>() {
+            public JComponent get() {
+                JComponent c = chartFactory.get();
+                c.setPreferredSize(new Dimension(w, h));
+                return c;
+            }
+        });
+    }
+
+    // ---- 15 个图表页（Entry 工厂；样本数据与开关接线逐字恢复自退役 AstChartDemo） ----
+
+    private static JComponent demoBarChart() {
+        final AstBarChart bar = newBarChart();
+        bar.setTitle("月度收支");
+        // 选中/取消都触发 ItemEvent：统一读 isSelected() 应用，保证开/关双向生效（退役 demo 惯例）
+        final AstSwitch stacked = new AstSwitch();
+        stacked.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) { bar.setStacked(stacked.isSelected()); }
+        });
+        JPanel p = vstack();
+        p.add(caption("柱状图（分组 / 堆叠）"));
+        p.add(row(null, fixed(bar, CHART_W, CHART_H)));
+        p.add(row("操作：", exportPngButton("AstBarChart", bar), lbl("堆叠"), stacked));
+        p.add(chartCompare("AstBarChart", new Supplier<JComponent>() {
+            public JComponent get() { return newBarChart(); }
+        }, 440, 260));
+        return p;
+    }
+
+    private static JComponent demoLineChart() {
+        final AstLineChart line = newLineChart();
+        line.setTitle("2025 年城市月度销量对比（吨）");
+        final AstSwitch smooth = new AstSwitch();
+        smooth.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) { line.setSmooth(smooth.isSelected()); }
+        });
+        final AstSwitch area = new AstSwitch();
+        area.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) { line.setArea(area.isSelected()); }
+        });
+        JPanel p = vstack();
+        p.add(caption("折线图（多系列对比 · 平滑 / 面积 · 悬停点位辅助线）"));
+        p.add(row(null, fixed(line, CHART_W, CHART_H)));
+        p.add(row("操作：", exportPngButton("AstLineChart", line), lbl("平滑"), smooth, lbl("面积"), area));
+        p.add(chartCompare("AstLineChart", new Supplier<JComponent>() {
+            public JComponent get() { return newLineChart(); }
+        }, 440, 260));
+        return p;
+    }
+
+    private static JComponent demoPieChart() {
+        final AstPieChart pie = newPieChart();
+        pie.setTitle("流量来源");
+        pie.setLabelEnabled(true);          // V3：引导线标签
+        pie.setLabelLineLength(14);
+        final AstSwitch donut = new AstSwitch();
+        donut.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) { pie.setDonut(donut.isSelected()); }
+        });
+        // 图例竖排：标签过长或图例项多时逐项下行更易读（退役 demo 用户需求）
+        final AstSwitch vLegend = new AstSwitch();
+        vLegend.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) { pie.setLegendVertical(vLegend.isSelected()); }
+        });
+        JPanel p = vstack();
+        p.add(caption("饼图 / 环形图（引导线标签防重叠）"));
+        p.add(row(null, fixed(pie, CHART_W, CHART_H)));
+        p.add(row("操作：", exportPngButton("AstPieChart", pie),
+                lbl("环形"), donut, lbl("图例竖排"), vLegend));
+        p.add(chartCompare("AstPieChart", new Supplier<JComponent>() {
+            public JComponent get() { return newPieChart(); }
+        }, 440, 260));
+        return p;
+    }
+
+    private static JComponent demoScatterChart() {
+        final AstScatterChart scatter = newScatterChart();
+        scatter.setTitle("销售分布");
+        scatter.setAxisLabels("广告投入", "销量");
+        // 框选刷选开关（V5）：AstSwitch 接 setBrushEnabled，BrushListener 回调回显命中数
+        final JLabel brushInfo = lbl("框选关");
+        final AstSwitch brush = new AstSwitch();
+        brush.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                scatter.setBrushEnabled(brush.isSelected());
+                brushInfo.setText(brush.isSelected() ? "拖拽绘图区选择数据点" : "框选关");
+            }
+        });
+        scatter.addBrushListener(new AstChart.BrushListener() {
+            public void brushSelected(List<Integer> indices, List<double[]> points) {
+                brushInfo.setText("框选：选中 " + indices.size() + " 个点");
+            }
+            public void brushCleared() { brushInfo.setText("框选：选区已清除"); }
+        });
+        JPanel p = vstack();
+        p.add(caption("散点图 / 气泡图（框选刷选）"));
+        p.add(row(null, fixed(scatter, CHART_W, CHART_H)));
+        p.add(row("操作：", exportPngButton("AstScatterChart", scatter), lbl("框选"), brush, brushInfo));
+        p.add(chartCompare("AstScatterChart", new Supplier<JComponent>() {
+            public JComponent get() { return newScatterChart(); }
+        }, 440, 260));
+        return p;
+    }
+
+    private static JComponent demoRadarChart() {
+        final AstRadarChart radar = newRadarChart();
+        radar.setTitle("能力雷达");
+        JPanel p = vstack();
+        p.add(caption("雷达图（多维对比）"));
+        p.add(row(null, fixed(radar, CHART_W, CHART_H)));
+        p.add(row("操作：", exportPngButton("AstRadarChart", radar)));
+        p.add(chartCompare("AstRadarChart", new Supplier<JComponent>() {
+            public JComponent get() { return newRadarChart(); }
+        }, 440, 260));
+        return p;
+    }
+
+    private static JComponent demoBoxPlotChart() {
+        final AstBoxPlotChart box = newBoxPlotChart();
+        box.setTitle("三组评分分布");
+        JPanel p = vstack();
+        p.add(caption("箱线图（五数概括 / 异常点空心圆）"));
+        p.add(row(null, fixed(box, CHART_W, CHART_H)));
+        p.add(row("操作：", exportPngButton("AstBoxPlotChart", box)));
+        p.add(chartCompare("AstBoxPlotChart", new Supplier<JComponent>() {
+            public JComponent get() { return newBoxPlotChart(); }
+        }, 440, 260));
+        return p;
+    }
+
+    private static JComponent demoCandlestickChart() {
+        final AstCandlestickChart candle = newCandlestickChart();
+        candle.setTitle("近 12 日 K 线（滑块缩放）");
+        // 涨跌配色切换：INTERNATIONAL（绿涨红跌）/ CHINA（红涨绿跌），统一读 isSelected() 双向生效
+        final AstSwitch intl = new AstSwitch();
+        intl.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                candle.setColorMode(intl.isSelected() ? ColorMode.INTERNATIONAL : ColorMode.CHINA);
+            }
+        });
+        JPanel p = vstack();
+        p.add(caption("K 线图（涨跌配色 / dataZoom 缩放）"));
+        p.add(row(null, fixed(candle, CHART_W, CHART_H)));
+        p.add(row("操作：", exportPngButton("AstCandlestickChart", candle), lbl("国际配色"), intl));
+        p.add(chartCompare("AstCandlestickChart", new Supplier<JComponent>() {
+            public JComponent get() { return newCandlestickChart(); }
+        }, 440, 260));
+        return p;
+    }
+
+    private static JComponent demoWaterfallChart() {
+        final AstWaterfallChart waterfall = newWaterfallChart();
+        waterfall.setTitle("月度收支增量");
+        JPanel p = vstack();
+        p.add(caption("瀑布图（增量分解 · 末项合计柱）"));
+        p.add(row(null, fixed(waterfall, CHART_W, CHART_H)));
+        p.add(row("操作：", exportPngButton("AstWaterfallChart", waterfall)));
+        p.add(chartCompare("AstWaterfallChart", new Supplier<JComponent>() {
+            public JComponent get() { return newWaterfallChart(); }
+        }, 440, 260));
+        return p;
+    }
+
+    private static JComponent demoFunnel() {
+        final AstFunnel funnel = newFunnel();
+        JPanel p = vstack();
+        p.add(caption("转化漏斗（访问 → 咨询 → 成交）"));
+        p.add(row(null, fixed(funnel, CHART_W, CHART_H)));
+        p.add(row("操作：", exportPngButton("AstFunnel", funnel)));
+        p.add(chartCompare("AstFunnel", new Supplier<JComponent>() {
+            public JComponent get() { return newFunnel(); }
+        }, 440, 260));
+        return p;
+    }
+
+    private static JComponent demoGauge() {
+        final AstGauge gauge = newGauge();
+        JPanel p = vstack();
+        p.add(caption("仪表盘（阈值分段变色：正常 / 警告 / 危险）"));
+        p.add(row(null, fixed(gauge, 300, 240)));
+        p.add(row("操作：", exportPngButton("AstGauge", gauge)));
+        p.add(chartCompare("AstGauge", new Supplier<JComponent>() {
+            public JComponent get() { return newGauge(); }
+        }, 240, 200));
+        return p;
+    }
+
+    private static JComponent demoHeatmap() {
+        final AstHeatmap heat = newHeatmap();
+        // 「对数色标」开关（V6 能力回归）：AstSwitch 热切换 ColorScale——开 = LogColorScale
+        // （色端点与 blueGreenRed 同款，右偏数据低值区获更多色阶分辨率），关 = 线性预设
+        final AstSwitch logScale = new AstSwitch();
+        logScale.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                heat.setColorScale(logScale.isSelected()
+                        ? new LogColorScale(new Color(0x409EFF), new Color(0xF56C6C))
+                        : LinearColorScale.blueGreenRed());
+            }
+        });
+        JPanel p = vstack();
+        p.add(caption("访问热力图（NaN 空格 · 对数色标热切换）"));
+        p.add(row(null, fixed(heat, CHART_W, 240)));
+        p.add(row("操作：", exportPngButton("AstHeatmap", heat), lbl("对数色标"), logScale));
+        p.add(chartCompare("AstHeatmap", new Supplier<JComponent>() {
+            public JComponent get() { return newHeatmap(); }
+        }, 440, 200));
+        return p;
+    }
+
+    private static JComponent demoCalendarHeatmap() {
+        final AstCalendarHeatmap cal = newCalendarHeatmap();
+        // 「对数色标」开关（V6 能力回归，T3 补齐——退役 demo 日历页无开关，按任务口径与热力页对齐）
+        final AstSwitch logScale = new AstSwitch();
+        logScale.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                cal.setColorScale(logScale.isSelected()
+                        ? new LogColorScale(new Color(0x409EFF), new Color(0xF56C6C))
+                        : LinearColorScale.blueGreenRed());
+            }
+        });
+        JPanel p = vstack();
+        p.add(caption("日历热力图（近 8 周活跃 · 对数色标热切换）"));
+        p.add(row(null, fixed(cal, CHART_W, 140)));
+        p.add(row("操作：", exportPngButton("AstCalendarHeatmap", cal), lbl("对数色标"), logScale));
+        p.add(chartCompare("AstCalendarHeatmap", new Supplier<JComponent>() {
+            public JComponent get() { return newCalendarHeatmap(); }
+        }, 440, 120));
+        return p;
+    }
+
+    private static JComponent demoSankey() {
+        final AstSankey sankey = newSankey();
+        JPanel p = vstack();
+        p.add(caption("桑基图（能量流：电源 → 电网 → 用途）"));
+        p.add(row(null, fixed(sankey, CHART_W, CHART_H)));
+        p.add(row("操作：", exportPngButton("AstSankey", sankey)));
+        p.add(chartCompare("AstSankey", new Supplier<JComponent>() {
+            public JComponent get() { return newSankey(); }
+        }, 440, 260));
+        return p;
+    }
+
+    private static JComponent demoTreemap() {
+        final AstTreemap treemap = newTreemap();
+        JLabel hint = lbl("点击分组矩形下钻，drillUp 返回上一级");
+        AstButton up = new AstButton("返回上一级");
+        up.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent ev) { treemap.drillUp(); }
+        });
+        JPanel p = vstack();
+        p.add(caption("矩形树图（两层树 · 点击下钻）"));
+        p.add(row(null, fixed(treemap, CHART_W, CHART_H)));
+        p.add(row("操作：", exportPngButton("AstTreemap", treemap), up, hint));
+        p.add(chartCompare("AstTreemap", new Supplier<JComponent>() {
+            public JComponent get() { return newTreemap(); }
+        }, 440, 260));
+        return p;
+    }
+
+    private static JComponent demoSparkline() {
+        final AstSparkline line = new AstSparkline(5, 8, 6, 11, 9, 14, 12, 17);
+        line.setPreferredSize(new Dimension(240, 64));
+        final AstSparkline bars = new AstSparkline(3, 5, 4, 8, 7, 10, 12, 11);
+        bars.setType(AstSparkline.SparklineType.BAR);
+        bars.setPreferredSize(new Dimension(240, 64));
+        JPanel p = vstack();
+        p.add(caption("迷你图（Sparkline：走势折线 / 柱状两形态）"));
+        p.add(row(null, line, bars));
+        p.add(row("操作：", exportPngButton("AstSparkline", line),
+                lbl("嵌入 AstTable 趋势列 / AstStatistic 的压缩走势图")));
+        p.add(chartCompare("AstSparkline", new Supplier<JComponent>() {
+            public JComponent get() {
+                AstSparkline s = new AstSparkline(5, 8, 6, 11, 9, 14, 12, 17);
+                s.setPreferredSize(new Dimension(240, 64));
+                return s;
+            }
+        }, 240, 64));
+        return p;
+    }
+
+    // ---- 图表数据工厂（样本数据逐字保留自退役 AstChartDemo buildX；页面与明暗对照共用） ----
+
+    private static AstBarChart newBarChart() {
+        ChartData d = new ChartData(Arrays.asList("一", "二", "三"));
+        d.addSeries(new Series("A", 10d, 30d, 20d));
+        d.addSeries(new Series("B", 15d, 10d, 25d));
+        return new AstBarChart(d);
+    }
+
+    /** 3 系列 × 12 月销量对比（退役 demo multiLinePage 样本）。 */
+    private static AstLineChart newLineChart() {
+        ChartData d = new ChartData(Arrays.asList(
+                "1月", "2月", "3月", "4月", "5月", "6月",
+                "7月", "8月", "9月", "10月", "11月", "12月"));
+        d.addSeries(new Series("北京", 82d, 78d, 90d, 86d, 95d, 102d,
+                118d, 112d, 96d, 88d, 92d, 108d));
+        d.addSeries(new Series("上海", 70d, 74d, 68d, 82d, 88d, 94d,
+                105d, 99d, 108d, 96d, 84d, 90d));
+        d.addSeries(new Series("广州", 55d, 60d, 64d, 58d, 72d, 80d,
+                86d, 92d, 84d, 76d, 68d, 74d));
+        return new AstLineChart(d);
+    }
+
+    private static AstPieChart newPieChart() {
+        ChartData d = new ChartData(Arrays.asList("甲", "乙", "丙"));
+        d.addSeries(new Series("V", 40d, 30d, 30d));
+        return new AstPieChart(d);
+    }
+
+    private static AstRadarChart newRadarChart() {
+        ChartData d = new ChartData(Arrays.asList("产品", "价格", "服务", "速度"));
+        d.addSeries(new Series("A", 90d, 75d, 85d, 80d));
+        d.addSeries(new Series("B", 78d, 88d, 70d, 92d));
+        AstRadarChart c = new AstRadarChart(d);
+        c.setMax(100);
+        return c;
+    }
+
+    private static AstScatterChart newScatterChart() {
+        XYChartData d = new XYChartData();
+        d.addXYSeries(new XYSeries("A",
+                new double[]{10, 20}, new double[]{25, 40}, new double[]{40, 15}));
+        d.addXYSeries(new XYSeries("B",
+                new double[]{15, 30, 6}, new double[]{35, 10, 3}, new double[]{28, 18, 8}));
+        AstScatterChart c = new AstScatterChart(d);
+        c.setBubbleEnabled(true);
+        return c;
+    }
+
+    private static AstGauge newGauge() {
+        AstGauge g = new AstGauge(72, 0, 100);
+        g.setLabel("完成率");
+        return g;
+    }
+
+    private static AstFunnel newFunnel() {
+        ChartData d = new ChartData(Arrays.asList("访问", "咨询", "成交"));
+        d.addSeries(new Series("转化", 100d, 60d, 30d));
+        return new AstFunnel(d);
+    }
+
+    /** 12 根构造烛（阴阳混合），开 dataZoom 展示缩放滑块（退役 demo 样本）。 */
+    private static AstCandlestickChart newCandlestickChart() {
+        CandleData d = new CandleData(Arrays.asList(
+                "1日", "2日", "3日", "4日", "5日", "6日",
+                "7日", "8日", "9日", "10日", "11日", "12日"));
+        d.addAll(Arrays.asList(
+                new Candle(100, 104, 98, 103),
+                new Candle(103, 105, 101, 102),
+                new Candle(102, 106, 100, 105),
+                new Candle(105, 107, 103, 104),
+                new Candle(104, 110, 103, 109),
+                new Candle(109, 112, 107, 111),
+                new Candle(111, 113, 106, 107),
+                new Candle(107, 108, 102, 103),
+                new Candle(103, 109, 102, 108),
+                new Candle(108, 114, 107, 113),
+                new Candle(113, 115, 110, 111),
+                new Candle(111, 117, 110, 116)));
+        AstCandlestickChart c = new AstCandlestickChart(d);
+        c.setZoomEnabled(true);
+        return c;
+    }
+
+    /** 月度收支增量样本（正负混合）：120+80−40+60 = 220，末项标记合计柱。 */
+    private static AstWaterfallChart newWaterfallChart() {
+        ChartData d = new ChartData(Arrays.asList("薪资", "副业", "房租", "日用", "结余"));
+        d.addSeries(new Series("收支", 120d, 80d, -40d, 60d, 220d));
+        AstWaterfallChart c = new AstWaterfallChart(d);
+        c.setTotalItem(4);
+        return c;
+    }
+
+    /** 3 类目五数 + 各 1-2 异常点（异常点在须线之外，验证空心圆绘制）。 */
+    private static AstBoxPlotChart newBoxPlotChart() {
+        BoxPlotData d = new BoxPlotData();
+        d.add("甲组", 60, 70, 78, 85, 95);
+        d.addOutlier("甲组", 52);
+        d.addOutlier("甲组", 102);
+        d.add("乙组", 55, 65, 72, 80, 88);
+        d.addOutlier("乙组", 45);
+        d.add("丙组", 62, 71, 76, 83, 92);
+        d.addOutlier("丙组", 99);
+        return new AstBoxPlotChart(d);
+    }
+
+    private static AstHeatmap newHeatmap() {
+        HeatmapData d = new HeatmapData(
+                Arrays.asList("一", "二", "三"),
+                Arrays.asList("A", "B", "C", "D"),
+                new double[][]{{5d, 12d, 8d, 3d}, {9d, Double.NaN, 14d, 6d}, {2d, 7d, 11d, 16d}});
+        return new AstHeatmap(d, LinearColorScale.blueGreenRed());
+    }
+
+    /** 近 8 周日值（周末低值）样本。 */
+    private static AstCalendarHeatmap newCalendarHeatmap() {
+        CalendarHeatmapData d = new CalendarHeatmapData();
+        LocalDate today = LocalDate.now();
+        for (int i = 55; i >= 0; i--) {   // 近 8 周
+            LocalDate day = today.minusDays(i);
+            d.put(day, day.getDayOfWeek().getValue() >= 6 ? 0.5d : 2d + (i % 7) * 1.8d);
+        }
+        return new AstCalendarHeatmap(d, LinearColorScale.blueGreenRed());
+    }
+
+    /** 两层树样本：根 → 华东{3 叶}/华北{2 叶}/华南 叶——点击分组矩形可下钻。 */
+    private static AstTreemap newTreemap() {
+        TreemapNode tree = TreemapNode.group("全渠道", Arrays.asList(
+                TreemapNode.group("华东", Arrays.asList(
+                        TreemapNode.leaf("上海", 60), TreemapNode.leaf("苏州", 25),
+                        TreemapNode.leaf("杭州", 18))),
+                TreemapNode.group("华北", Arrays.asList(
+                        TreemapNode.leaf("北京", 45), TreemapNode.leaf("天津", 20))),
+                TreemapNode.leaf("华南", 30)));
+        return new AstTreemap(tree);
+    }
+
+    /** 能量流三列样本：源 2（火电/水电）→ 中 1（电网）→ 目标 2（工业/民用）。 */
+    private static AstSankey newSankey() {
+        SankeyData d = new SankeyData();
+        d.addNode("火电");
+        d.addNode("水电");
+        d.addNode("电网");
+        d.addNode("工业");
+        d.addNode("民用");
+        d.addLink("火电", "电网", 60);
+        d.addLink("水电", "电网", 40);
+        d.addLink("电网", "工业", 55);
+        d.addLink("电网", "民用", 45);
+        return new AstSankey(d);
     }
 
     // ==================== 自检 =====================
