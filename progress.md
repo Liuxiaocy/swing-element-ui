@@ -343,3 +343,4 @@
 ## 布局体系 P1（2026-09-21 设计，spec: 2026-09-21-layout-system-design.md）✅ 完成（2026-09-21）
 
 - [x] 批次（2026-09-21）：布局体系 P1 全量落地（T1-T7）——Space/SizeTier 枚举 + `Theme.getControlHeight(SizeTier)` 档位唯一来源（T1）；六个新组件 AstSpace、AstRow、AstColumn、AstPanel、AstSection、AstGrid（T2-T4，几何断言像素级）；AstForm 升级多列/自适应标签宽/按钮区 AstRow 化（T5）；AstDialog/AstDrawer/AstCard 间距 token 化来源收敛（T6；Card gap 12→16、Dialog footer 按钮间 12→16/垂直 16→24 为微调，已入 spec §9.4 风险表）；「确定性四律」写入 component-design-guidelines.md（T7）；run-checks.bat 147 项全绿。
+- 2026-09-22 展示矩阵 rollout：themeCompare 计数器可重入改造 + 47 页全量接入（52 themeCompare + 22 sizeTierRow，55/55 闭合，4 页豁免有据）+ AstBreadcrumb 暗色对比度缺陷修复（8b5d1ae/7028294）；run-checks 121 全绿
