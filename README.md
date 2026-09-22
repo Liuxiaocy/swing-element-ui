@@ -22,7 +22,7 @@ Element UI 风格的 Java Swing 组件库（JDK 8，零依赖）。
 java -cp out org.swelement.demo.ComponentShowcase
 ```
 
-全部 70 个组件（55 widget + 15 图表）的演示收敛于 ComponentShowcase 单一入口（八大分类 + 布局体系实景页，图表页恢复自退役 AstChartDemo）；
+全部 71 个组件（56 widget + 15 图表）的演示收敛于 ComponentShowcase 单一入口（八大分类 + 布局体系实景页，图表页恢复自退役 AstChartDemo）；
 历史 47 个独立 *Demo 类已于 demo 收敛批次退役，组件自检回归各自 selfCheck。
 
 ## 核心自检

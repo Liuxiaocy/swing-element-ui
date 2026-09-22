@@ -1216,6 +1216,20 @@ public class AnimatedPopup extends JComponent {
                         } else {
                             assert lum > 0.5f : tn + " light 描边像素应为浅色历史值, px=" + Integer.toHexString(px);
                         }
+                        // 浮层底锚定（暗色分层）：壳底主导色必须为 overlaySurface
+                        //（dark 0x262727 / light 0xFFFFFF）——回退 fillBlank（dark 0x141414）即
+                        //「弹层与页面背景同色」旧缺陷，网格采样对文字/悬停鲁棒
+                        Color wantSurface = cur.getOverlaySurface();
+                        int surfaceHits = 0, samples = 0;
+                        for (int sy = 2; sy < h - 2; sy += 4) {
+                            for (int sx = 4; sx < w - 4; sx += 8) {
+                                samples++;
+                                if (img.getRGB(sx, sy) == wantSurface.getRGB()) surfaceHits++;
+                            }
+                        }
+                        assert surfaceHits * 2 > samples
+                                : tn + " 弹层底主导色应为 overlaySurface=" + Integer.toHexString(wantSurface.getRGB())
+                                  + ", surfaceHits=" + surfaceHits + "/" + samples;
                         p.hideWithAnimation(new Runnable() { public void run() { } });
                         try { Thread.sleep(450); } catch (InterruptedException ignored) { }
                         org.swelement.core.AnimationClock.getInstance().tickAll();

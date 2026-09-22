@@ -150,7 +150,7 @@ import java.util.function.Supplier;
  * <ul>
  *   <li>无参：GUI 展示（EDT 启动）</li>
  *   <li>{@code --selfcheck}：无头构建注册表全部示例面板（invokeAndWait）+
- *       断言注册表条目数 ≥ {@link #MIN_REGISTRY}(70) 且 ≥ 覆盖清单
+ *       断言注册表条目数 ≥ {@link #MIN_REGISTRY}(71) 且 ≥ 覆盖清单
  *       {@link #EXPECTED_COMPONENTS} 的每一项、每条工厂无异常实例化并离屏绘制、
  *       菜单过滤行数、双主题 setCurrent 往返不抛异常、
  *       {@link ShowcaseSections} 三工厂基本断言（尺寸档位/明暗快照/交互区）、
@@ -166,7 +166,7 @@ public class ComponentShowcase {
     /** 注册表条目数下限（验收硬指标：≥ ui 包公开组件数）。 */
     static final int MIN_REGISTRY = 71;
 
-    /** 覆盖核对清单：ui 包全部公开 widget 组件（70 项 = 55 widget + 15 图表）。 */
+    /** 覆盖核对清单：ui 包全部公开 widget 组件（71 项 = 56 widget + 15 图表）。 */
     static final String[] EXPECTED_COMPONENTS = { "AstStatistic",
             // 基础组件
             "AstButton", "AstIcon", "AstStyledLabel", "AstTag", "AstDivider", "AstCard",
