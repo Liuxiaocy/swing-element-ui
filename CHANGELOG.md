@@ -23,6 +23,7 @@
 
 
 ### BREAKING CHANGES
+-  上收为基类 （同义迁移，2026-09-23 轴名称批次）。
 
 **Mac 主题退役（布局体系 T10b，v1.0 breaking change）**
 
