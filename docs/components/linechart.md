@@ -34,7 +34,7 @@ chart.setArea(true);   // true = 面积填充（系列色 15% alpha）
 `addReferenceLine` 系列添加横向数据坐标参考线（SPC 控制限、目标线、告警阈值）：
 值自动并入 y 域（线值在数据极值之外时图仍能看到线）、不随缩放窗口跳动（始终用全量域）；
 默认主题 danger 派生色虚线（1px，对图表表面保证 ≥3:1）+ 右端标签，标签文字用次级文字色，
-右对齐绘图区右缘、线上方一格间距处。`getReferenceLines()` 返回不可变快照。
+右对齐绘图区右缘、线上方一格间距处。`getReferenceLines()` 返回只读实时视图。
 
 ```java
 import org.swelement.chart.ChartData;

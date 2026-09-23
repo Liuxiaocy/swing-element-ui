@@ -29,7 +29,7 @@ int n = chart.getReferenceLineCount();
 ## 3. 渲染
 
 - 横向线（`plotY` 数据→像素），画在**网格之后、crosshair/系列之前**（家具层，不遮挡数据）。
-- 默认色 = 当前主题 `getDanger()`；虚线默认（4/4 dash，1px），可实线。
+- 默认色 = `refLineInk()`（danger 派生墨，见 §5 勘误）；虚线默认（4/4 dash，1px），可实线。
 - 标签：caption 字号、`getTextSecondary()`（对比度由主题 token 保证，不随线色走），右对齐于绘图区右缘、线
   上方 `spaceXs` 处（贴顶时改画线下方）；随线裁剪在绘图区内。
 - 入场：随 enterP 淡入（alpha 0.15 下限，与散点整体淡入同口径）；不参与折线的左→右 clip 揭示。
@@ -53,6 +53,8 @@ int n = chart.getReferenceLineCount();
   danger 色 ≥3:1（WCAG 非文本），使用项目现有非文本对比度断言入口。
 - 标签文字色 `getTextSecondary()`：主题 token 自带 AA 保证，无需新断言。
 - 调用方自定线色不做断言（与系列色同口径：自定色由调用方负责）。
+
+> 勘误（2026-09-23 实施裁定）：light 下 danger #F56C6C 对白底仅 2.90:1，与 ≥3:1 互斥。落地为单点派生墨 `refLineInk() = ElementTheme.ensureContrast(getDanger(), fillBlank, 3.0f)`（light #EF6969 = 3.05:1，dark 原样 6.35:1），主题常量不动；selfCheck 断言有效墨双主题双表面。
 
 ## 6. 自检方案
 

@@ -6,7 +6,7 @@
 
 ## [未发布]
 ### 图表参考线 API（P1-D①）
-- 图表参考线 API（P1-D①）：AstLineChart/AstScatterChart/AstBarChart 新增 addReferenceLine/clearReferenceLines——横向数据坐标线（默认主题 danger 虚线 + 右端标签），值自动并入 y 域，不随缩放窗口跳动；SPC 控制图（P1-D③）前置。默认线色取主题 danger 的非文本 3:1 派生墨（浅色 #F56C6C→#EF6969、暗色原色不变；AstRate warning 墨同款 ensureContrast 惯例——浅色 danger 原色对白底仅 2.90:1，未达 WCAG 1.4.11 非文本线）。
+- 图表参考线 API（P1-D①）：AstLineChart/AstScatterChart/AstBarChart 新增 addReferenceLine/clearReferenceLines——横向数据坐标线（默认主题 danger 派生墨虚线 + 右端标签），值自动并入 y 域，不随缩放窗口跳动；SPC 控制图（P1-D③）前置。默认线色取主题 danger 的非文本 3:1 派生墨（浅色 #F56C6C→#EF6969、暗色原色不变；AstRate warning 墨同款 ensureContrast 惯例——浅色 danger 原色对白底仅 2.90:1，未达 WCAG 1.4.11 非文本线）。
 
 ### 图表轴名称与 Y 轴刻度重叠修复
 - **新增**：`AstChart` 轴名称 API `setAxisNames(String xName, String yName)` + `getXAxisName()`/`getYAxisName()`——X 名称水平居中于绘图区下方（类目文字带之下）、Y 名称沿左缘旋转 -90° 垂直居中（刻度文字带外侧），文字走 axisTextColor + caption 字体，名称带空间自动计入布局；任一参数 null 表示该轴不显示，默认双 null 向后兼容（不设置时渲染与布局逐像素零变化）。全部直角系轴图（柱状/箱线/K 线/折线/散点/瀑布）经基类 `paintYAxis` 统一获得；`AstScatterChart.setAxisLabels` 上收为基类 `setAxisNames`（同义迁移）。
