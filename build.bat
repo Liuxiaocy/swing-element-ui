@@ -59,6 +59,10 @@ echo --- Debouncer self-check ---
 "%JRUN%" -ea -cp out org.swelement.framework.util.Debouncer
 if %ERRORLEVEL% NEQ 0 ( echo Debouncer self-check FAILED & exit /b 1 )
 
+echo --- Throttler self-check ---
+"%JRUN%" -ea -cp out org.swelement.framework.util.Throttler
+if %ERRORLEVEL% NEQ 0 ( echo Throttler self-check FAILED & exit /b 1 )
+
 echo --- CloseButton self-check ---
 "%JRUN%" -ea -cp out org.swelement.ui.AstCloseButton
 if %ERRORLEVEL% NEQ 0 ( echo CloseButton self-check FAILED & exit /b 1 )
