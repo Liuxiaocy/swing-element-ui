@@ -28,6 +28,7 @@ public final class TableExportUtil {
 
     /**
      * 写 CSV 文件（UTF-8 带 BOM，RFC 4180 引号转义，\r\n 行尾）。
+     * <p>行尾规则：空 cells 时末尾含一个行尾 CRLF；有数据行时末行不带行尾 CRLF（均 RFC 4180 允许）。</p>
      *
      * @param out     目标文件（非 null）
      * @param headers 表头（非 null）

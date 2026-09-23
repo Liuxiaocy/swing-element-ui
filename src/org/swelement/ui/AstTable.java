@@ -778,10 +778,13 @@ public class AstTable extends AstContainerComponent {
     /**
      * 导出当前视图为 CSV 文件（RFC 4180、UTF-8 带 BOM）：排序+过滤后的可见行 × 叶子列，
      * 首行为叶子列标题；行展开详情/合计行/行状态不参与。
+     * <p>{@code setSpan} 是纯数据 API，2.0 内核暂不渲染合并视觉；即便后续合并视觉落地，
+     * 导出仍按叶子格数据逐行（P1-C② 衔接口径）。单元格取值「编辑覆盖层优先」——
+     * 导出包含未提交的编辑（所见即所得）。</p>
      *
      * @param out 目标文件（非 null）
      * @return 目标文件
-     * @throws IOException 写入失败
+     * @throws java.io.IOException 写入失败
      */
     public java.io.File exportCsv(java.io.File out) throws java.io.IOException {
         return org.swelement.framework.util.TableExportUtil.exportCsv(out, leafTitles(), exportCells());
@@ -807,13 +810,12 @@ public class AstTable extends AstContainerComponent {
 
     private java.util.List<java.util.List<String>> exportCells() {
         int cols = getColumnCount();
-        int rows = getRowCount();
-        java.util.List<java.util.List<String>> cells =
-                new java.util.ArrayList<java.util.List<String>>(rows);
-        for (int r = 0; r < rows; r++) {
+        java.util.List<java.util.List<String>> cells = new java.util.ArrayList<java.util.List<String>>();
+        for (int br = 0, m = core.bridge.getRowCount(); br < m; br++) {
+            if (!bridgeRowVisible(br) || core.bridge.isExpandedRow(br)) continue; // 展开详情行不参与
             java.util.List<String> row = new java.util.ArrayList<String>(cols);
             for (int c = 0; c < cols; c++) {
-                Object v = getValueAt(r, c);
+                Object v = core.getValueAt(br, c); // 桥行寻址；内核取值口覆盖层优先，与 getValueAt 语义一致
                 row.add(v == null ? "" : String.valueOf(v));
             }
             cells.add(row);
@@ -1925,6 +1927,9 @@ public class AstTable extends AstContainerComponent {
         assert ex.toTsv().split("\r\n").length == 2 : "filter respected in export";
         ex.clearFilter();
         assert ex.getRowCount() == 2 : "filter cleared";
+        // 展开详情行不参与导出（getRowCount 含展开行，不得作导出上界）
+        ex.getModel().toggleExpanded(0);
+        assert ex.toTsv().split("\r\n").length == 3 : "expanded detail rows excluded, got " + ex.toTsv();
     }
 
     /** 递归布局子树（自检冻结像素断言用；内核 layoutTree 同式）。 */
