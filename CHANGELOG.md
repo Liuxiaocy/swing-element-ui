@@ -5,6 +5,9 @@
 ---
 
 ## [未发布]
+### 表格导出（P1-C①）
+- 表格导出（P1-C①）：AstTable 新增 exportCsv（RFC 4180 CSV，UTF-8 带 BOM，中文 Excel 直开）与 copyTsvToClipboard/toTsv（剪贴板，Excel 可直接粘贴）——导出当前排序+过滤视图，首行为叶子列标题；新静态工具 framework.util.TableExportUtil。自检 124→125 项。
+
 ### 实时性基础设施（P1-A）
 - 实时性基础设施（P1-A）：新增 framework.util.Debouncer（trailing 防抖）/ Throttler（leading+trailing 节流，状态机冷却不读墙钟）与 framework.AsyncTasks（SwingWorker 封装——后台执行、回调必在 EDT、异常解包、可取消）；docs/framework 新增《异步与节流》页（含 AstProgressOverlay/AstLoading 对接模式）。自检 121→124 项。
 
