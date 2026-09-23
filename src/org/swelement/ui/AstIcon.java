@@ -22,7 +22,7 @@ import java.awt.geom.*;
  * 零组件复用（任意 JComponent 内部直接绘制）：
  * AstIcon.paintIcon(g, Type.CARET_DOWN, ThemeManager.getCurrent().getTextRegular(), 12, 0f);
  * <p>
- * 图标清单（82 个，0..1 归一化坐标 ×size）：
+ * 图标清单（87 个，0..1 归一化坐标 ×size）：
  * CHECK, CLOSE, ARROW_UP/DOWN/LEFT/RIGHT, PLUS, MINUS, SEARCH, INFO, SUCCESS,
  * WARNING, ERROR, SETTING, USER, EYE, REFRESH, EDIT, DELETE, EYE_OFF,
  * CALENDAR, CLOCK, STAR, STAR_FILLED, BELL, MESSAGE, MORE, MENU, LINK, LOCATION,
@@ -33,7 +33,8 @@ import java.awt.geom.*;
  * EQUIPMENT, RUN, STOP, IDLE, DOWN, MAINTENANCE,
  * WAFER, DIE, CASSETTE, LOT, MATERIAL, WAREHOUSE,
  * TEMPERATURE, PRESSURE, FLOW, POWER, RECIPE, THICKNESS,
- * SPLIT, MERGE, BYPASS, REWORK。
+ * SPLIT, MERGE, BYPASS, REWORK,
+ * BARCODE, QRCODE, SCAN, ROUTE, TRAVEL_CARD。
  * SF Symbols 风格线条语言：笔画宽统一 max(1.5, s×0.075) 随 size 缩放
  * （评审批 D S-15 描边加粗：16px→1.5、24px→1.8、32px→2.4），
  * 圆头线帽（CAP_ROUND）+ 圆角连接（JOIN_ROUND），直角/尖角转折用 arc/quad 曲线圆角化；
@@ -42,7 +43,7 @@ import java.awt.geom.*;
 public class AstIcon extends AstDisplayComponent implements Icon {
     // --- Icon type enum (新增 API；序号即旧 int 常量值) ---
     /**
-     * 图标类型，共 <b>82</b> 个，全部为矢量自绘（线宽随 {@code size} 缩放），下按用途分组：
+     * 图标类型，共 <b>87</b> 个，全部为矢量自绘（线宽随 {@code size} 缩放），下按用途分组：
      * <ul>
      *   <li><b>基础操作</b>：{@link #CHECK} {@link #CLOSE} {@link #PLUS} {@link #MINUS}
      *       {@link #SEARCH} {@link #REFRESH} {@link #EDIT} {@link #DELETE} {@link #COPY}
@@ -69,6 +70,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
      *       {@link #LOT} {@link #MATERIAL} {@link #WAREHOUSE}</li>
      *   <li><b>MES 工艺参数</b>：{@link #TEMPERATURE} {@link #PRESSURE} {@link #FLOW} {@link #POWER} {@link #RECIPE} {@link #THICKNESS}</li>
      *   <li><b>MES 批次操作</b>：{@link #SPLIT} {@link #MERGE} {@link #BYPASS} {@link #REWORK}</li>
+     *   <li><b>MES 扫码流转</b>：{@link #BARCODE} {@link #QRCODE} {@link #SCAN} {@link #ROUTE} {@link #TRAVEL_CARD}</li>
      * </ul>
      * <p>
      * 每个常量的中文说明见各自的 javadoc（IDE 悬停 / 补全时可提示）。
@@ -240,7 +242,17 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         /** 跳站（拱形绕过站点）：bypass、越站 */
         BYPASS,
         /** 返工（U 形回转箭头）：rework、重入 */
-        REWORK
+        REWORK,
+        /** 条码（粗细相间竖条 + 基线）：一维码 */
+        BARCODE,
+        /** 二维码（三角定位框 + 数据点）：QR 码 */
+        QRCODE,
+        /** 扫码（四角取景框 + 扫描中线）：扫码枪输入 */
+        SCAN,
+        /** 工序流转（S 形路径 + 三节点）：route、工艺路线 */
+        ROUTE,
+        /** 随工单（文件 + 行内容 + 签名条）：travel card、批次单据 */
+        TRAVEL_CARD
     }
 
     private static final Type[] TYPES = Type.values();
@@ -620,6 +632,11 @@ public class AstIcon extends AstDisplayComponent implements Icon {
             case MERGE: drawMerge(g2, s); break;
             case BYPASS: drawBypass(g2, s); break;
             case REWORK: drawRework(g2, s); break;
+            case BARCODE: drawBarcode(g2, s); break;
+            case QRCODE: drawQrcode(g2, s); break;
+            case SCAN: drawScan(g2, s); break;
+            case ROUTE: drawRoute(g2, s); break;
+            case TRAVEL_CARD: drawTravelCard(g2, s); break;
             default: break;
         }
     }
@@ -1646,6 +1663,104 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         g2.fill(a);
     }
 
+    /** 条码：4 条描边细条 + 2 条实心粗条 + 底部基线。 */
+    private static void drawBarcode(Graphics2D g2, float s) {
+        stroke(g2, s);
+        Path2D thin = new Path2D.Float();
+        thin.moveTo(s * 0.20f, s * 0.20f);
+        thin.lineTo(s * 0.20f, s * 0.80f);
+        thin.moveTo(s * 0.38f, s * 0.20f);
+        thin.lineTo(s * 0.38f, s * 0.80f);
+        thin.moveTo(s * 0.60f, s * 0.20f);
+        thin.lineTo(s * 0.60f, s * 0.80f);
+        thin.moveTo(s * 0.78f, s * 0.20f);
+        thin.lineTo(s * 0.78f, s * 0.80f);
+        g2.draw(thin);
+        g2.fill(new Rectangle2D.Float(s * 0.28f, s * 0.20f, s * 0.05f, s * 0.60f));
+        g2.fill(new Rectangle2D.Float(s * 0.66f, s * 0.20f, s * 0.05f, s * 0.60f));
+        Path2D base = new Path2D.Float();
+        base.moveTo(s * 0.16f, s * 0.90f);
+        base.lineTo(s * 0.84f, s * 0.90f);
+        g2.draw(base);
+    }
+
+    /** 二维码：三个定位角框 + 十字数据线 + 两枚实心数据点。 */
+    private static void drawQrcode(Graphics2D g2, float s) {
+        stroke(g2, s);
+        g2.draw(new Rectangle2D.Float(s * 0.10f, s * 0.10f, s * 0.28f, s * 0.28f));
+        g2.draw(new Rectangle2D.Float(s * 0.62f, s * 0.10f, s * 0.28f, s * 0.28f));
+        g2.draw(new Rectangle2D.Float(s * 0.10f, s * 0.62f, s * 0.28f, s * 0.28f));
+        Path2D d = new Path2D.Float();
+        d.moveTo(s * 0.68f, s * 0.68f);
+        d.lineTo(s * 0.84f, s * 0.68f);
+        d.moveTo(s * 0.76f, s * 0.60f);
+        d.lineTo(s * 0.76f, s * 0.76f);
+        g2.draw(d);
+        g2.fill(new Rectangle2D.Float(s * 0.62f, s * 0.80f, s * 0.08f, s * 0.08f));
+        g2.fill(new Rectangle2D.Float(s * 0.82f, s * 0.62f, s * 0.08f, s * 0.08f));
+    }
+
+    /** 扫码：四角取景括号 + 中部扫描横线。 */
+    private static void drawScan(Graphics2D g2, float s) {
+        stroke(g2, s);
+        Path2D c = new Path2D.Float();
+        c.moveTo(s * 0.10f, s * 0.30f);
+        c.lineTo(s * 0.10f, s * 0.10f);
+        c.lineTo(s * 0.30f, s * 0.10f);
+        c.moveTo(s * 0.70f, s * 0.10f);
+        c.lineTo(s * 0.90f, s * 0.10f);
+        c.lineTo(s * 0.90f, s * 0.30f);
+        c.moveTo(s * 0.90f, s * 0.70f);
+        c.lineTo(s * 0.90f, s * 0.90f);
+        c.lineTo(s * 0.70f, s * 0.90f);
+        c.moveTo(s * 0.30f, s * 0.90f);
+        c.lineTo(s * 0.10f, s * 0.90f);
+        c.lineTo(s * 0.10f, s * 0.70f);
+        g2.draw(c);
+        Path2D l = new Path2D.Float();
+        l.moveTo(s * 0.22f, s * 0.50f);
+        l.lineTo(s * 0.78f, s * 0.50f);
+        g2.draw(l);
+    }
+
+    /** 工序流转：S 形路径（右向折弯）连接起/中/终三个实心节点。 */
+    private static void drawRoute(Graphics2D g2, float s) {
+        stroke(g2, s);
+        Path2D p = new Path2D.Float();
+        p.moveTo(s * 0.24f, s * 0.20f);
+        p.lineTo(s * 0.62f, s * 0.20f);
+        p.quadTo(s * 0.84f, s * 0.20f, s * 0.84f, s * 0.44f);
+        p.lineTo(s * 0.84f, s * 0.56f);
+        p.quadTo(s * 0.84f, s * 0.80f, s * 0.62f, s * 0.80f);
+        p.lineTo(s * 0.30f, s * 0.80f);
+        g2.draw(p);
+        g2.fill(new Ellipse2D.Float(s * 0.08f, s * 0.14f, s * 0.12f, s * 0.12f));
+        g2.fill(new Ellipse2D.Float(s * 0.78f, s * 0.44f, s * 0.12f, s * 0.12f));
+        g2.fill(new Ellipse2D.Float(s * 0.18f, s * 0.74f, s * 0.12f, s * 0.12f));
+    }
+
+    /** 随工单：右上折角文件 + 标题行/两行内容 + 底部实心签名条。 */
+    private static void drawTravelCard(Graphics2D g2, float s) {
+        stroke(g2, s);
+        Path2D p = new Path2D.Float();
+        p.moveTo(s * 0.22f, s * 0.08f);
+        p.lineTo(s * 0.56f, s * 0.08f);
+        p.lineTo(s * 0.80f, s * 0.32f);
+        p.lineTo(s * 0.80f, s * 0.92f);
+        p.lineTo(s * 0.22f, s * 0.92f);
+        p.closePath();
+        g2.draw(p);
+        Path2D d = new Path2D.Float();
+        d.moveTo(s * 0.32f, s * 0.24f);
+        d.lineTo(s * 0.50f, s * 0.24f);
+        d.moveTo(s * 0.32f, s * 0.50f);
+        d.lineTo(s * 0.68f, s * 0.50f);
+        d.moveTo(s * 0.32f, s * 0.64f);
+        d.lineTo(s * 0.68f, s * 0.64f);
+        g2.draw(d);
+        g2.fill(new Rectangle2D.Float(s * 0.32f, s * 0.78f, s * 0.24f, s * 0.05f));
+    }
+
     // --- Self-check ---
     @Override
     protected void selfCheck() {
@@ -1746,7 +1861,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         // 旧 int 构造器与枚举构造器等价
         assert new AstIcon(CLOSE).getTypeEnum() == Type.CLOSE : "int ctor must map to enum";
         assert new AstIcon(Type.LOADING).getType() == Type.LOADING.ordinal() : "enum ctor ordinal";
-        assert TYPES.length == 82 : "icon count, got " + TYPES.length;
+        assert TYPES.length == 87 : "icon count, got " + TYPES.length;
 
         // 每个图标绘制非空（对比白底，非白像素 > 3）
         final Throwable[] err = {null};
