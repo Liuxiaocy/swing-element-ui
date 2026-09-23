@@ -63,6 +63,10 @@ echo --- Throttler self-check ---
 "%JRUN%" -ea -cp out org.swelement.framework.util.Throttler
 if %ERRORLEVEL% NEQ 0 ( echo Throttler self-check FAILED & exit /b 1 )
 
+echo --- AsyncTasks self-check ---
+"%JRUN%" -ea -cp out org.swelement.framework.AsyncTasks
+if %ERRORLEVEL% NEQ 0 ( echo AsyncTasks self-check FAILED & exit /b 1 )
+
 echo --- CloseButton self-check ---
 "%JRUN%" -ea -cp out org.swelement.ui.AstCloseButton
 if %ERRORLEVEL% NEQ 0 ( echo CloseButton self-check FAILED & exit /b 1 )
