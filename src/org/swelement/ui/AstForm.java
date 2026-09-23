@@ -535,8 +535,12 @@ public class AstForm extends AstContainerComponent {
             JLabel s = null;
             if (required) {
                 s = new JLabel("*");
-                s.setForeground(theme().getDanger());
+                // 必填星号是文本字形，须达文本 AA 4.5:1（对比度收尾 2026-09-23）：
+                // danger #F56C6C 对白底仅 2.90:1（连非文本 3.0 线都不达），改用
+                // dangerText #BE5454（4.58:1）；暗色主题 dangerText == danger，视觉零变化
+                s.setForeground(theme().getDangerText());
                 s.setFont(theme().getFontBase());
+                assertContrast(theme().getDangerText(), theme().getFillBlank(), "AstForm required star");
             }
             star = s;
             lbl = new JLabel(label + suffix);
@@ -618,13 +622,18 @@ public class AstForm extends AstContainerComponent {
         @Override
         protected void selfCheck() { }
 
-        /** 主题切换：错误行前景色同步刷新为当前主题 dangerText，并重跑对比度断言。 */
+        /** 主题切换：错误行与必填星号前景色同步刷新为当前主题 dangerText，并重跑对比度断言。 */
         @Override
         protected void onThemeUpdated(org.swelement.core.theme.Theme oldTheme,
                                       org.swelement.core.theme.Theme newTheme) {
             super.onThemeUpdated(oldTheme, newTheme);
             errorLabel.setForeground(newTheme.getDangerText());
             assertContrast(newTheme.getDangerText(), newTheme.getFillBlank(), "AstForm error text");
+            // 必填星号同刷（漏刷会跨主题残留旧色）；仅 required 字段才有星号子组件
+            if (star != null) {
+                star.setForeground(newTheme.getDangerText());
+                assertContrast(newTheme.getDangerText(), newTheme.getFillBlank(), "AstForm required star");
+            }
         }
 
         /**

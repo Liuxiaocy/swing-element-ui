@@ -2451,16 +2451,24 @@ public class ComponentShowcase {
     private static JComponent demoCarousel() {
         JPanel p = vstack();
         p.add(caption("走马灯（圆点指示器 / 左右箭头 / autoplay 关闭）"));
+        // 幻灯文字 AA 化（对比度收尾 2026-09-23）：色板底为固定演示色，旧白字对三底仅
+        // 2.78/2.25/1.95:1，违反 WCAG AA；改用深墨 0x303133（=浅色 textPrimary 字面，
+        // 同 carouselCompareUnit 先例），对三底实测 4.68/5.80/5.95:1（循环内断言自证）。
+        // 取固定值而非 ThemeManager.getCurrent().getTextPrimary()——暗色主题下是浅墨，
+        // 对固定亮底不达标；themeCompare 快照栏复用本 painter，底是语义彩色而非主题面，
+        // 深墨在暗色快照中同样成立。
+        final Color ink = new Color(0x303133);
         List<AstCarousel.SlidePainter> slides = new ArrayList<AstCarousel.SlidePainter>();
         Color[] bgs = {new Color(0x409EFF), new Color(0x67C23A), new Color(0xE6A23C)};
         for (int i = 0; i < 3; i++) {
             final int idx = i;
             final Color bg = bgs[i];
+            ElementTheme.assertContrast(ink, bg, "Slide " + (idx + 1));
             slides.add(new AstCarousel.SlidePainter() {
                 public void paint(Graphics2D g, int w, int h) {
                     g.setColor(bg);
                     g.fillRect(0, 0, w, h);
-                    g.setColor(Color.WHITE);
+                    g.setColor(ink);
                     g.setFont(ThemeManager.getCurrent().getFontLarge().deriveFont(Font.BOLD));
                     g.drawString("Slide " + (idx + 1), 32, h / 2 + 8);
                 }
