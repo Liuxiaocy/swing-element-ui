@@ -245,7 +245,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         REWORK,
         /** 条码（粗细相间竖条 + 基线）：一维码 */
         BARCODE,
-        /** 二维码（三角定位框 + 数据点）：QR 码 */
+        /** 二维码（三个定位角框 + 数据点）：QR 码 */
         QRCODE,
         /** 扫码（四角取景框 + 扫描中线）：扫码枪输入 */
         SCAN,
@@ -1667,17 +1667,17 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     private static void drawBarcode(Graphics2D g2, float s) {
         stroke(g2, s);
         Path2D thin = new Path2D.Float();
-        thin.moveTo(s * 0.20f, s * 0.20f);
-        thin.lineTo(s * 0.20f, s * 0.80f);
-        thin.moveTo(s * 0.38f, s * 0.20f);
-        thin.lineTo(s * 0.38f, s * 0.80f);
-        thin.moveTo(s * 0.60f, s * 0.20f);
-        thin.lineTo(s * 0.60f, s * 0.80f);
-        thin.moveTo(s * 0.78f, s * 0.20f);
-        thin.lineTo(s * 0.78f, s * 0.80f);
+        thin.moveTo(s * 0.14f, s * 0.20f);
+        thin.lineTo(s * 0.14f, s * 0.80f);
+        thin.moveTo(s * 0.40f, s * 0.20f);
+        thin.lineTo(s * 0.40f, s * 0.80f);
+        thin.moveTo(s * 0.56f, s * 0.20f);
+        thin.lineTo(s * 0.56f, s * 0.80f);
+        thin.moveTo(s * 0.82f, s * 0.20f);
+        thin.lineTo(s * 0.82f, s * 0.80f);
         g2.draw(thin);
-        g2.fill(new Rectangle2D.Float(s * 0.28f, s * 0.20f, s * 0.05f, s * 0.60f));
-        g2.fill(new Rectangle2D.Float(s * 0.66f, s * 0.20f, s * 0.05f, s * 0.60f));
+        g2.fill(new Rectangle2D.Float(s * 0.24f, s * 0.20f, s * 0.10f, s * 0.60f));
+        g2.fill(new Rectangle2D.Float(s * 0.66f, s * 0.20f, s * 0.10f, s * 0.60f));
         Path2D base = new Path2D.Float();
         base.moveTo(s * 0.16f, s * 0.90f);
         base.lineTo(s * 0.84f, s * 0.90f);
