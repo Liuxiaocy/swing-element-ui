@@ -2455,7 +2455,7 @@ public class ComponentShowcase {
         // 2.78/2.25/1.95:1，违反 WCAG AA；改用深墨 0x303133（=浅色 textPrimary 字面，
         // 同 carouselCompareUnit 先例），对三底实测 4.68/5.80/5.95:1（循环内断言自证）。
         // 取固定值而非 ThemeManager.getCurrent().getTextPrimary()——暗色主题下是浅墨，
-        // 对固定亮底不达标；themeCompare 快照栏复用本 painter，底是语义彩色而非主题面，
+        // 对固定亮底不达标；themeCompare 快照栏（carouselCompareUnit）使用同一固定墨色字面值（独立 painter），底是语义彩色而非主题面，
         // 深墨在暗色快照中同样成立。
         final Color ink = new Color(0x303133);
         List<AstCarousel.SlidePainter> slides = new ArrayList<AstCarousel.SlidePainter>();
