@@ -385,3 +385,7 @@ git commit -m "docs(changelog): 表格导出条目（P1-C①）"
 2. `AstTable`：导出 = 当前排序+过滤视图（排序顺序、过滤行数、clearFilter 恢复均有断言）；剪贴板路径无异常。
 3. 脚本 124→125 推进一致；`build.bat`/`run-checks.bat` 全绿。
 4. 每任务一提交，触及文件限定（T1：类+两脚本；T2：AstTable；T3：CHANGELOG）。
+
+## 实施裁定注记（终审 2026-09-23）
+
+凡遍历 AstTable 视图行，禁止以 `getRowCount()`（含展开详情行）为上界逐格调 `getValueAt`（其行映射按"展开行不占号"且为 O(桥行) 线性扫描）：展开行存在时越界抛 IOOBE，大数据量时 O(行²) 病态。正确式样：单遍桥行循环 + `bridgeRowVisible(br)` + 展开行跳过 + 内核取值口（见 exportCells 终版）。P1-C②③④ 实施前必读。
