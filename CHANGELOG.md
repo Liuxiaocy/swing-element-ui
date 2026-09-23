@@ -5,6 +5,9 @@
 ---
 
 ## [未发布]
+### 合并单元格渲染（P1-C②）
+- 合并单元格渲染（P1-C②）：setSpan 合并视觉落地——两遍绘制（覆盖被合并格+锚点扩展），rowspan 跟随视图行序并跳过展开详情行，colspan 在冻结边界/自定义 renderer 列截断；类 javadoc 同步清偿"暂不渲染冻结带/合并视觉"两处过时表述。
+
 ### 表格导出（P1-C①）
 - 表格导出（P1-C①）：AstTable 新增 exportCsv（RFC 4180 CSV，UTF-8 带 BOM，中文 Excel 直开）与 copyTsvToClipboard/toTsv（剪贴板，Excel 可直接粘贴）——导出当前排序+过滤视图，首行为叶子列标题；新静态工具 framework.util.TableExportUtil。自检 124→125 项。
 

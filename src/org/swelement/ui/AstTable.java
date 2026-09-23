@@ -73,11 +73,10 @@ import java.util.function.Function;
  *   <li><b>删除三个内部视图类与访问器</b>（breaking）：{@code HeaderView / BodyView /
  *       FooterView} 与 {@code getHeaderView() / getBodyView() / getFooterView()}；
  *       手写交互（自管视口滚动、冻结带三段式 clip、表头筛选漏斗弹窗）随内核重做移除。</li>
- *   <li>冻结列：{@link AstTableColumn.Fixed} 元数据保留，2.0 内核按普通列横向滚动渲染，
- *       暂不渲染冻结带。</li>
+ *   <li>冻结列：{@link AstTableColumn.Fixed} 元数据生效，内核冻结带渲染（T3 落地）；合并视觉在冻结边界截断（P1-C②）。</li>
  *   <li>筛选：{@link #setFilter} 走内核 RowFilter（列包含匹配、多列 AND，与 1.x
  *       filterQueries 语义一致）；表头漏斗 UI 未随 2.0 重实现，筛选入口由业务经 API 挂接。</li>
- *   <li>合并单元格：{@link #setSpan} 数据 API 保留，2.0 内核暂不渲染合并视觉。</li>
+ *   <li>合并单元格：{@link #setSpan} 合并视觉已实现（两遍绘制；rowspan 跟随视图行序、跳过展开详情行、冻结/自定义 renderer 列截断——见 {@link #setSpan}）。</li>
  *   <li>空状态：rows==0（含筛选到 0 行）时 {@link #setEmptyComponent} 的组件显示于
  *       <b>视口中央</b>（表头仍可见）；1.x 为替换表体。</li>
  *   <li>视觉：容器白底 + primary 外边框改为内核 mac token 风格（无外边框、
@@ -678,16 +677,39 @@ public class AstTable extends AstContainerComponent {
         core.setRowClickListener(bridgeRow -> l.accept(dataRowOfBridgeRow(bridgeRow)));
     }
 
-    // --- 合并单元格 / 行状态（数据 API 保留；合并视觉 2.0 内核暂不渲染，见类 javadoc）---
+    // --- 合并单元格 / 行状态（C9：数据 API + 内核合并视觉渲染，P1-C②）---
     /**
      * 设置合并单元格。
-     * 锚点 (rawRow, leafCol) 向下跨 rowspan 行、向右跨 colspan 列。
-     * 注意：2.0 内核暂不渲染合并视觉（数据与校验行为不变）。
+     * 锚点 (rawRow, leafCol) 向下跨 rowspan 行、向右跨 colspan 列；被覆盖的单元格由
+     * 内核合并渲染阶段盖字（数据不受影响，取值仍按各自叶子格）。
+     *
+     * <p><b>合并视觉语义（spec §2，内核每次绘制重算，排序/过滤/展开后自动跟随视图）：</b></p>
+     * <ul>
+     *   <li><b>两遍绘制</b>：被合并格以行底色盖字并抹去合并区内的横向行分隔线；锚点格按
+     *       合并矩形重绘文本（对齐锚点列 Align、CELL_PAD_X 内边距、合并矩形垂直居中、
+     *       超宽省略号），右缘画上下缩 4px 的纵向分隔线。文本取数据 API 值（编辑覆盖层
+     *       优先），模型 span 数据原样存储（钳制仅在渲染层）。</li>
+     *   <li><b>rowspan 跟随视图行序</b>：从锚点在当前视图位置起向下数 rowspan 个<b>可见数据行</b>
+     *       ——跳过展开详情行（2.0 新现实），表尾截断；排序/过滤改变视图后合并区域随视图重算。</li>
+     *   <li><b>colspan 截断</b>：在叶子列末尾、冻结边界（跨边界 span 两侧各自截断、互不越界）
+     *       与自定义 renderer 列边界截断。</li>
+     *   <li><b>自定义 renderer 列（{@link #setColumnRenderer} 注入）不支持合并视觉</b>：
+     *       其格保持原 renderer 绘制、不进覆盖集；锚点列带自定义 renderer 时整个 span 不渲染。</li>
+     *   <li><b>对比度</b>：锚点文字色 = 内核默认单元格文字色，底 = 行底色（选中/状态语义随行），
+     *       light/dark 双主题 WCAG AA（≥4.5:1）由内核 selfCheck 断言。</li>
+     * </ul>
+     *
+     * <p><b>V1 已知限制</b>（设计 §6，文档明示）：合并为纯渲染，点击/编辑命中仍按几何列
+     * （编辑器命中合并区域不做）；冻结带内锚点的合并视觉不渲染（冻结覆盖层整带重绘覆盖之，
+     * 带内格照常渲染）；锚点在第一列且开启展开时，合并底色会覆盖该行行首展开 chevron；
+     * covered 格 hover/选中视觉联动、动态改 span 的局部重绘优化不做（refresh 全量）。</p>
      *
      * @param rawRow   原始行索引
      * @param leafCol  叶子列索引
-     * @param rowspan  向下跨行数
-     * @param colspan  向右跨列数
+     * @param rowspan  向下跨行数（≥1）
+     * @param colspan  向右跨列数（≥1）
+     * @throws IndexOutOfBoundsException 如果 rawRow 或 leafCol 超出有效范围
+     * @throws IllegalArgumentException 如果 rowspan 或 colspan 小于 1
      */
     public void setSpan(int rawRow, int leafCol, int rowspan, int colspan) {
         model.setSpan(rawRow, leafCol, rowspan, colspan);
@@ -778,8 +800,8 @@ public class AstTable extends AstContainerComponent {
     /**
      * 导出当前视图为 CSV 文件（RFC 4180、UTF-8 带 BOM）：排序+过滤后的可见行 × 叶子列，
      * 首行为叶子列标题；行展开详情/合计行/行状态不参与。
-     * <p>{@code setSpan} 是纯数据 API，2.0 内核暂不渲染合并视觉；即便后续合并视觉落地，
-     * 导出仍按叶子格数据逐行（P1-C② 衔接口径）。单元格取值「编辑覆盖层优先」——
+     * <p>合并视觉（P1-C② 已实现）不影响导出——仍按叶子格数据逐行（被合并格各自导出自身值）。
+     * 单元格取值「编辑覆盖层优先」——
      * 导出包含未提交的编辑（所见即所得）。</p>
      *
      * @param out 目标文件（非 null）
@@ -1748,6 +1770,24 @@ public class AstTable extends AstContainerComponent {
         assert threw : "C9 null status 应抛异常";
         // 合并 + 状态行离屏绘制不抛异常（状态行底色走内核 token 路径）
         paintOffscreen(t9, 220, 160);
+        // 合并视觉排序跟随（P1-C② ⑦ 门面对应断言，判据对齐内核 ⑦）：翻转排序后锚点墨迹
+        // 所在行随锚点数据行移动（x,x,y 降序 → y,x,x，锚点 raw0 从 vr0 移到 vr1）
+        JTable t9t = t9.core.getTable();
+        t9t.setSize(200, 96);
+        t9t.doLayout();
+        java.awt.image.BufferedImage img9 =
+            new java.awt.image.BufferedImage(200, 96, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g9 = img9.createGraphics();
+        t9t.paint(g9);
+        int cy9a = inkCenterY(img9, 2, 2, 98, 62, t9.core.rowBackground(0));
+        assert cy9a >= 24 && cy9a <= 40 : "C9 排序前合并锚点墨迹中心 ≈ 32, got " + cy9a;
+        t9.setSort(0, AstTableModel.SortDir.DESC);
+        assert "y".equals(t9.getValueAt(0, 0)) : "C9 排序前置：降序首行 y";
+        t9t.paint(g9);
+        int cy9b = inkCenterY(img9, 2, 34, 98, 94, t9.core.rowBackground(1));
+        assert cy9b >= 56 && cy9b <= 72 : "C9 排序后锚点墨迹随行移动到 vr1+r2 合并区（中心 ≈64）, got " + cy9b;
+        t9.setSort(0, AstTableModel.SortDir.NONE);
+        g9.dispose();
 
         // --- C10: 显式 setPreferredSize/setMinimumSize 兼容 + 自然首选/最小（1.x 公式）---
         // 1.x 调用方依赖 JComponent 公开 API 设定首选/最小尺寸；门面覆写曾无条件忽略显式值
@@ -1983,6 +2023,19 @@ public class AstTable extends AstContainerComponent {
     /** 矩形内全部像素与底色一致（留白/空白断言）。 */
     private static boolean allBg(java.awt.image.BufferedImage img, int x0, int y0, int x1, int y1, Color bg) {
         return !hasInk(img, x0, y0, x1, y1, bg);
+    }
+
+    /** 区域内墨迹的垂直中心（最上/最下墨迹行中点；内核同式，合并排序跟随断言用）。 */
+    private static int inkCenterY(java.awt.image.BufferedImage img, int x0, int y0, int x1, int y1, Color bg) {
+        int top = Integer.MAX_VALUE, bottom = Integer.MIN_VALUE;
+        for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++)
+                if (!rgbNear(img.getRGB(x, y), bg)) {
+                    if (y < top) top = y;
+                    if (y > bottom) bottom = y;
+                    break;
+                }
+        return bottom == Integer.MIN_VALUE ? Integer.MIN_VALUE : (top + bottom) / 2;
     }
 
     /** 合成鼠标按下/释放/点击（组件局部坐标；并入 BUTTON1 与新旧修饰位 = 真实 AWT 口径）。 */
