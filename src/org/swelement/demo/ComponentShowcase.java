@@ -1264,7 +1264,7 @@ public class ComponentShowcase {
     static final int ICON_GRID_VISIBLE_ROWS = 3;
 
     /**
-     * 全部 60 枚图标的中文显示名（下标即 {@link AstIcon.Type} 枚举序）。
+     * 全部图标的中文显示名（下标即 {@link AstIcon.Type} 枚举序，长度须与 Type 数量一致）。
      * <p>文案取自 AstIcon.java 各枚举常量的中文 javadoc。</p>
      */
     static final String[] ICON_NAMES_ZH = {
@@ -1279,6 +1279,12 @@ public class ComponentShowcase {
             // 细箭头 / V 形 / 双 V 形 / 实心删除
             "细下箭头", "细左箭头", "细右箭头", "V形上箭头", "V形下箭头", "V形左箭头", "V形右箭头",
             "双V形左箭头", "双V形右箭头", "实心删除",
+            // MES 行业（2026-09-23 扩展，枚举序：设备状态 / 晶圆物料 / 工艺参数 / 批次操作 / 扫码流转）
+            "机台", "运行", "停机", "待机", "故障", "保养",
+            "晶圆", "芯粒", "硅片盒", "批次", "物料", "仓库",
+            "温度", "压力", "流量", "电力", "配方", "厚度",
+            "拆批", "合批", "跳站", "返工",
+            "条码", "二维码", "扫码", "工序流转", "随工单",
     };
 
     /** 图标中文名（Type → 中文映射）。 */
@@ -1343,8 +1349,8 @@ public class ComponentShowcase {
     }
 
     /**
-     * 构建全部 60 枚图标的方块网格面板：{@code GridLayout(0, 10, spaceInline, spaceInline)}
-     * 固定每行 10 枚、满 10 换行（60 枚 = 6 行）；网格宽随容器均分格宽
+     * 构建全部 87 枚图标的方块网格面板：{@code GridLayout(0, 10, spaceInline, spaceInline)}
+     * 固定每行 10 枚、满 10 换行（87 枚 = 9 行）；网格宽随容器均分格宽
      * （832-1032px 区间格宽在 76-96 间自适应），preferred 宽下限 = 方块可容宽，
      * 容器更窄时才降级出现横向滚动。demoIcon 与 selfcheck 共用。
      */
@@ -4256,13 +4262,13 @@ public class ComponentShowcase {
                     // ---- ④ 首页概览 ----
                     paintOffscreen(buildOverview());
 
-                    // ---- ④b AstIcon 方块网格：60 格 / 每行 10 枚换行 / 图标格内四向居中 / 无横向溢出 ----
+                    // ---- ④b AstIcon 方块网格：87 格 / 每行 10 枚换行 / 图标格内四向居中 / 无横向溢出 ----
                     JPanel iconGrid = createIconGrid();
-                    assert AstIcon.Type.values().length == 60 && ICON_NAMES_ZH.length == 60
-                            : "图标总数应为 60, got types=" + AstIcon.Type.values().length
+                    assert AstIcon.Type.values().length == 87 && ICON_NAMES_ZH.length == 87
+                            : "图标总数应为 87, got types=" + AstIcon.Type.values().length
                               + " names=" + ICON_NAMES_ZH.length;
-                    assert iconGrid.getComponentCount() == 60
-                            : "图标网格格数应 = 60, got " + iconGrid.getComponentCount();
+                    assert iconGrid.getComponentCount() == 87
+                            : "图标网格格数应 = 87, got " + iconGrid.getComponentCount();
                     Theme thm = ThemeManager.getCurrent();
                     GridLayout iconLayout = (GridLayout) iconGrid.getLayout();
                     assert iconLayout.getHgap() == thm.getSpaceSm() && iconLayout.getVgap() == thm.getSpaceSm()
@@ -4287,7 +4293,7 @@ public class ComponentShowcase {
                         cell.getComponent(0).doLayout();    // 方块内 GridBagLayout：30px 图标定位
                     }
 
-                    // 竖向换行：每行恰好 10 枚——同 y 为同行，每逢 10 枚 y 跳增（60 枚 = 6 行）
+                    // 竖向换行：每行恰好 10 枚——同 y 为同行，每逢 10 枚 y 跳增（87 枚 = 9 行）
                     int rowCount = 0;
                     for (int i = 0; i < iconGrid.getComponentCount(); i++) {
                         Component cell = iconGrid.getComponent(i);
@@ -4303,7 +4309,7 @@ public class ComponentShowcase {
                                     : "第 " + i + " 枚应与前一枚同行（不满 10 不换行）";
                         }
                     }
-                    assert rowCount == 6 : "60 枚 ÷ 每行 10 枚应得 6 行, got " + rowCount;
+                    assert rowCount == 9 : "87 枚 ÷ 每行 10 枚应得 9 行, got " + rowCount;
 
                     // 无横向溢出：网格 preferred 宽 ≤ 视口宽（标准容器），网格宽 = 容器宽，全部格落在网格内
                     assert iconGrid.getPreferredSize().width <= stdW
