@@ -71,7 +71,8 @@ import java.util.function.Function;
  * <h3>mac 渲染层（Radiance 分层纪律：行底统一画，渲染器只画内容）</h3>
  * <ul>
  *   <li>表 setOpaque(false)；paintComponent 先铺底色与行底（斑马/状态/选中/hover），
- *       再 super.paintComponent 画单元格（renderer 透明），最后行分隔线；</li>
+ *       再 super.paintComponent 画单元格（renderer 透明），最后行分隔线；合并单元格
+ *       两遍绘制阶段插在行分隔线之后、冻结覆盖层之前（P1-C②，模型无 span 时零开销旁路）；</li>
  *   <li>表头：无边框、fillBase 底、底部 1px 分隔 token、排序 chevron；有组列时
  *       两段式（组行跨子列居中 + 叶子行标题/chevron，行间 1px 分隔 token，T2），
  *       无组列时单行且绘制路径与默认 JTableHeader 一致；</li>
@@ -306,9 +307,31 @@ class AstTableCore extends JComponent {
     void refresh() {
         bridge.syncFromSource();
         applyRowHeights();
+        rescanSpans();   // P1-C②：span 存在性缓存随刷新重算（门面 setSpan 亦经此处刷新）
         hoverRow = -1;   // M2-2：结构变更后行集/行序变化，旧 hover 行号会错挂到别的行，统一重置
         revalidate();
         repaint();
+    }
+
+    /**
+     * 模型层是否存在任意非 1x1 span（{@link CoreTable#paintSpans} 的零开销门控缓存）。
+     * 初始 false（无 span 表格渲染路径整体旁路，与基线逐像素一致）；refresh 时重算——
+     * 与行高同步同一契约：src 变更（含门面 {@code setSpan}）后必经 {@link #refresh()}。
+     */
+    private boolean spansPresent;
+
+    /** 重算 {@link #spansPresent}：遍历可见数据行（跳过展开详情行）× 叶子列探测首个非 1x1 span。 */
+    private void rescanSpans() {
+        spansPresent = false;
+        int cols = src.leafCount();
+        for (int vr = 0; vr < table.getRowCount() && !spansPresent; vr++) {
+            if (isExpandedDetailViewRow(vr)) continue;
+            int raw = bridge.rawRowOf(table.convertRowIndexToModel(vr));
+            for (int c = 0; c < cols; c++) {
+                int[] sp = src.getSpan(raw, c);
+                if (sp[0] > 1 || sp[1] > 1) { spansPresent = true; break; }
+            }
+        }
     }
 
     // --- 门面 API ---
@@ -992,7 +1015,7 @@ class AstTableCore extends JComponent {
             add(overlayPane);                                   // T3：冻结带单元格绘制面板（自身不画）
         }
 
-        /** 渲染层：底色 → 行底（斑马/状态/选中/hover）→ super 画单元格 → 行分隔线 → 冻结覆盖层。 */
+        /** 渲染层：底色 → 行底（斑马/状态/选中/hover）→ super 画单元格 → 行分隔线 → 合并单元格 → 冻结覆盖层。 */
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
             paintRowBackgrounds(g2);
@@ -1001,6 +1024,9 @@ class AstTableCore extends JComponent {
             Graphics2D gs = (Graphics2D) g.create();
             paintRowSeparators(gs);
             gs.dispose();
+            Graphics2D gp = (Graphics2D) g.create();
+            paintSpans(gp);            // P1-C②：合并单元格两遍绘制（行分隔线后、冻结覆盖层前）
+            gp.dispose();
             if (hasFrozen()) {   // T3：冻结带最后整带重绘（门控：无 Fixed 列零改动）
                 Graphics2D gf = (Graphics2D) g.create();
                 paintFrozenOverlay(gf);
@@ -1040,6 +1066,115 @@ class AstTableCore extends JComponent {
                 if (expanded || hasRowSeparator(vr))
                     g2.drawLine(0, r.y + r.height - 1, getWidth(), r.y + r.height - 1);
             }
+        }
+
+        // --- 合并单元格（P1-C②：两遍绘制；spec §2 语义，docs/superpowers/specs/2026-09-23-table-span-design.md）---
+
+        /**
+         * 合并单元格渲染阶段（行分隔线之后、冻结覆盖层之前调用；{@link #spansPresent}
+         * 门控——模型无任何非 1x1 span 时零开销旁路，渲染与基线逐像素一致）。
+         *
+         * <p>两遍绘制（spec §2-1）：先按当前视图重算覆盖集（可见数据行 × 叶子列中的非锚点格，
+         * 排序/过滤/展开后每次绘制重算，O(可见行×列)，与行绘制同量级），以行底色盖掉被合并格
+         * 文本、顺带抹掉穿过合并区的横向分隔线；再对每个锚点按合并矩形填充行底色并重绘文本
+         * （对齐锚点列 Align、CELL_PAD_X 内边距、合并矩形垂直居中、超宽省略号，spec §2-2），
+         * 右缘画上下缩 4px 的纵向分隔线（spec §2-3）。</p>
+         *
+         * <p>边界语义（spec §2-4/6/7）：rowspan 从锚点视图位置向下数可见数据行（跳过展开详情行、
+         * 表尾截断）；colspan 在叶子列末尾/冻结边界/相邻自定义 renderer 列截断；锚点列带自定义
+         * renderer（{@code setColumnRenderer} 注入口，{@code TableColumn.getCellRenderer() != null}
+         * 判定）时整个 span 不渲染；冻结带内锚点 V1 不渲染（冻结覆盖层整带重绘会覆盖之，
+         * 见 {@link AstTableCore#setSpan} 文档）。</p>
+         */
+        private void paintSpans(Graphics2D g2) {
+            if (!spansPresent) return;
+            Rectangle clip = g2.getClipBounds();
+            if (clip == null) clip = getVisibleRect();
+            int rows = getRowCount(), cols = getColumnCount();
+            java.util.HashSet<Long> covered = new java.util.HashSet<Long>();
+            java.util.ArrayList<int[]> anchors = new java.util.ArrayList<int[]>();   // {vr, col, cs, lastVr}
+            for (int vr = 0; vr < rows; vr++) {
+                if (isExpandedDetailViewRow(vr)) continue;          // spec §2-1/4：展开详情行不计数
+                int raw = bridge.rawRowOf(convertRowIndexToModel(vr));
+                for (int c = 0; c < cols; c++) {
+                    int[] sp = src.getSpan(raw, c);
+                    if (sp[0] <= 1 && sp[1] <= 1) continue;
+                    if (isFrozenViewColumn(c)) continue;            // spec §2-6：冻结带内锚点 V1 不渲染
+                    if (getColumnModel().getColumn(c).getCellRenderer() != null)
+                        continue;                                    // spec §2-7：锚点列自定义 renderer → 整个 span 不渲染
+                    int cs = 1;                                     // colspan 钳制：冻结边界 / 叶子列末尾 / 自定义 renderer 列
+                    int boundary = spanColBoundary(c);
+                    while (cs < sp[1] && c + cs < boundary
+                            && getColumnModel().getColumn(c + cs).getCellRenderer() == null) cs++;
+                    int rs = 1, lastVr = vr;                        // rowspan 钳制：向下数可见数据行，表尾截断
+                    for (int r = vr + 1; r < rows && rs < sp[0]; r++) {
+                        if (isExpandedDetailViewRow(r)) continue;
+                        rs++;
+                        lastVr = r;
+                    }
+                    if (cs <= 1 && rs <= 1) continue;               // 钳制后无合并视觉（相邻自定义 renderer 列/表尾）
+                    for (int r = vr; r <= lastVr; r++) {            // spec §2-1：非锚点格进覆盖集
+                        if (r > vr && isExpandedDetailViewRow(r)) continue;
+                        for (int dc = r > vr ? 0 : 1; dc < cs; dc++)
+                            covered.add((long) r << 16 | (c + dc));
+                    }
+                    anchors.add(new int[]{vr, c, cs, lastVr});
+                }
+            }
+            if (anchors.isEmpty()) return;
+            // 1) 覆盖：被合并格以行底色盖字（顺带抹掉穿过合并区的横向分隔线，spec §2-1/3）
+            for (Long key : covered) {
+                int r = (int) (key >> 16), c = (int) (key & 0xFFFF);
+                Rectangle cr = getCellRect(r, c, false);
+                if (cr.y > clip.y + clip.height || cr.y + cr.height < clip.y) continue;
+                g2.setColor(rowBackground(r));
+                g2.fillRect(cr.x, cr.y, cr.width, cr.height);
+            }
+            // 2) 锚点：合并矩形填行底色（抹锚点原文本与矩形内分隔线）→ 重绘文本 → 右缘纵向分隔线
+            for (int[] a : anchors) {
+                int vr = a[0], c = a[1], cs = a[2], lastVr = a[3];
+                Rectangle ar = getCellRect(vr, c, false);
+                Rectangle lr = getCellRect(lastVr, c + cs - 1, false);
+                int mx = ar.x, my = ar.y;
+                int mw = (lr.x + lr.width) - ar.x;
+                int mh = (lr.y + lr.height) - ar.y;
+                if (my > clip.y + clip.height || my + mh < clip.y) continue;
+                g2.setColor(rowBackground(vr));
+                g2.fillRect(mx, my, mw, mh);
+                Object v = cellValueAt(convertRowIndexToModel(vr), c);   // spec §2-2：数据 API 值（覆盖层优先）
+                String text = clipText(g2, v == null ? "null" : String.valueOf(v), mw - 2 * CELL_PAD_X);
+                g2.setFont(cellFont);
+                g2.setColor(rowInk(vr));                                 // 默认 renderer 文本色同源
+                FontMetrics fm = g2.getFontMetrics();
+                int tx;
+                int align = swingAlign(src.getLeafColumns().get(c));
+                if (align == SwingConstants.CENTER) tx = mx + (mw - fm.stringWidth(text)) / 2;
+                else if (align == SwingConstants.RIGHT) tx = mx + mw - fm.stringWidth(text) - CELL_PAD_X;
+                else tx = mx + CELL_PAD_X + (c == 0 && expandable() ? EXPAND_BTN_W : 0);
+                int ty = my + (mh - fm.getHeight()) / 2 + fm.getAscent();
+                g2.drawString(text, tx, ty);
+                if (mx + mw < getWidth()) {                              // spec §2-3：右缘纵向分隔线（上下缩 4px）
+                    g2.setColor(rowSeparator());
+                    int sx = mx + mw - 1;
+                    g2.drawLine(sx, my + 4, sx, my + mh - 4);
+                }
+            }
+        }
+
+        /**
+         * 合并 colspan 的右边界叶子列号（不跨冻结边界，spec §2-6）：锚点在左冻结带内 =
+         * 左冻结列数（带内截断）；右冻结带内 = 叶子列数（带内截断）；滚动区 = 右冻结带
+         * 左缘（不越入右带）。跨边界 span 两侧各自截断、互不越界。
+         *
+         * @param anchorCol 锚点叶子列号
+         * @return colspan 右边界（exclusive）
+         */
+        private int spanColBoundary(int anchorCol) {
+            int cols = getColumnCount();
+            int lf = frozenLeftCount(), rf = frozenRightCount();
+            if (anchorCol < lf) return lf;
+            if (rf > 0 && anchorCol >= cols - rf) return cols;
+            return cols - rf;
         }
 
         @Override public Object getValueAt(int viewRow, int viewCol) {
@@ -2258,6 +2393,141 @@ class AstTableCore extends JComponent {
             && !nfc.table.isFrozenViewColumn(0)
             : "T3 无 Fixed 列：冻结路径旁路（零变化回归口径）";
 
+        // --- P1-C② 合并渲染像素断言（spec §2 九条语义逐条钉死；
+        //     设计文档 docs/superpowers/specs/2026-09-23-table-span-design.md §2，测试即规格）---
+        // 样例：4 行 × 3 列（列宽 100，锚点文本含特征字）；每条先渲染基线再渲染加 span 对比墨迹。
+        AstTableModel spm = new AstTableModel(Arrays.asList(
+            new AstTableColumn("C0", 100), new AstTableColumn("C1", 100), new AstTableColumn("C2", 100)));
+        spm.addRow("锚点跨列合并渲染像素断言ABCDEF", "b0", "c0");
+        spm.addRow("a1", "b1", "c1");
+        spm.addRow("a2", "b2", "c2");
+        spm.addRow("a3", "b3", "c3");
+        final AstTableCore spc = new AstTableCore(spm);
+        CoreTable spt = spc.table;
+        spc.refresh();
+        spt.setSize(300, 4 * 32);
+        spt.doLayout();
+        Color spBg0 = spc.rowBackground(0);   // fillBlank（偶数素行）
+        Color spBg1 = spc.rowBackground(1);   // fillBase（斑马行）
+        BufferedImage spBase = shot(spt, 300, 4 * 32);
+        // ① 跨列：span(0,0,1,2) → 锚点文本跨出 col0（col1 深部区间出现墨迹，基线该区间无；
+        //    col0 内墨迹右缘 ≥ col0 宽的 80%）
+        spm.setSpan(0, 0, 1, 2);
+        spc.refresh();   // 门面契约：src 变更后必经 refresh（span 存在性缓存随之重算）
+        BufferedImage imgSpan = shot(spt, 300, 4 * 32);
+        assert rightmostInk(imgSpan, 0, 8, 99, 24, spBg0) >= 80 : "P1-C②① col0 内墨迹右缘 ≥ col0 宽的 80%, got "
+            + rightmostInk(imgSpan, 0, 8, 99, 24, spBg0);
+        assert !hasInk(spBase, 150, 8, 190, 24, spBg0) : "P1-C②① 前置：基线 col1 深部区间无墨迹";
+        assert hasInk(imgSpan, 150, 8, 190, 24, spBg0) : "P1-C②① 锚点墨迹跨入 col1（跨出 col0）";
+        spm.clearSpans();
+        spc.refresh();
+        // ② 覆盖：span(0,0,2,1) → 被覆盖格 (vr=1,c=0) 无文本墨迹（基线有）、填充 = 锚点行行底色
+        spm.setSpan(0, 0, 2, 1);
+        spc.refresh();
+        imgSpan = shot(spt, 300, 4 * 32);
+        assert hasInk(spBase, 14, 38, 96, 58, spBg1) : "P1-C②② 前置：基线被覆盖格 (1,0) 有文本墨迹";
+        assert !hasInk(imgSpan, 14, 38, 96, 58, spBg0) : "P1-C②② span 后被覆盖格无文本墨迹";
+        assert rgbNear(imgSpan.getRGB(50, 48), spBg0) : "P1-C②② 被覆盖格填充 = 合并区底色";
+        // ③ 跨行：锚点墨迹垂直中心 ≈ r0+r1 中点 32（±行高/4 = ±8）；r0/r1 分隔线在锚点列区间
+        //    被覆盖填色抹除（合并区外 col2 分隔线保持）
+        int cy3 = inkCenterY(imgSpan, 2, 2, 98, 62, spBg0);
+        assert cy3 >= 24 && cy3 <= 40 : "P1-C②③ 锚点墨迹垂直中心 ≈ 32(±8), got " + cy3;
+        assert hasInk(spBase, 2, 31, 98, 31, spBg0) : "P1-C②③ 前置：基线 r0/r1 分隔线在锚点列有墨迹";
+        assert !hasInk(imgSpan, 2, 31, 10, 31, spBg0) : "P1-C②③ 合并区内横向分隔线被抹除（锚点列区间，探针避开锚文本 x≥12 墨带）";
+        assert hasInk(imgSpan, 202, 31, 298, 31, spBg0) : "P1-C②③ 合并区外分隔线保持（col2）";
+        spm.clearSpans();
+        spc.refresh();
+        // ④ 边界钳制：span(0,2,1,3)（末列 colspan 越界）→ 不抛异常、模型原样、墨迹不出表宽
+        spm.setSpan(0, 2, 1, 3);
+        int[] spClamp = spm.getSpan(0, 2);
+        assert spClamp[0] == 1 && spClamp[1] == 3 : "P1-C②④ 前置：模型 span 原样存储（钳制仅在渲染层）";
+        imgSpan = shot(spt, 300, 4 * 32);   // 渲染不抛异常
+        assert rightmostInk(imgSpan, 200, 8, 299, 24, spBg0) <= 299 : "P1-C②④ 墨迹不出表宽";
+        assert hasInk(imgSpan, 202, 8, 296, 24, spBg0) : "P1-C②④ 钳制后末列锚点照常渲染";
+        spm.clearSpans();
+        spc.refresh();
+        // ⑤ 展开行跳过：展开 vr=0 详情 + span(0,0,2,1) → 锚点墨迹垂直中心 ≈ r0+r2 中点 72（±8，
+        //    详情行不计数）；被覆盖数据行（vr=2）无墨迹（基线有）
+        spc.setRowExpandText(new Function<Integer, String>() {
+            public String apply(Integer r) { return "详情#" + r; }
+        });
+        spc.toggleExpandedAtViewRow(0);
+        assert spt.getRowCount() == 5 : "P1-C②⑤ 前置：展开后 5 行, got " + spt.getRowCount();
+        spt.setSize(300, 32 + 80 + 3 * 32);
+        spt.doLayout();
+        BufferedImage spExpBase = shot(spt, 300, 208);
+        spm.setSpan(0, 0, 2, 1);
+        spc.refresh();
+        imgSpan = shot(spt, 300, 208);
+        int cy5 = inkCenterY(imgSpan, 2, 2, 98, 142, spBg0);
+        assert cy5 >= 64 && cy5 <= 80 : "P1-C②⑤ 锚点墨迹垂直中心 ≈ 72(±8，详情行不计数), got " + cy5;
+        assert hasInk(spExpBase, 14, 116, 96, 140, spBg0) : "P1-C②⑤ 前置：基线 vr2 col0（a1）有墨迹";
+        assert !hasInk(imgSpan, 14, 116, 96, 140, spBg0) : "P1-C②⑤ 被覆盖数据行（vr=2，跳过详情行）无墨迹";
+        spm.clearSpans();
+        spc.refresh();
+        spc.toggleExpandedAtViewRow(0);   // 收起，恢复 4 行
+        assert spt.getRowCount() == 4 : "P1-C②⑥ 前置：收起恢复 4 行";
+        // ⑥a 过滤掉锚点行：span 不渲染（幸存行文本照常，不再被覆盖）
+        spm.setSpan(0, 0, 2, 1);
+        spc.refresh();
+        spc.setFilter(0, "a1");
+        assert spt.getRowCount() == 1 : "P1-C②⑥a 前置：只剩 a1, got " + spt.getRowCount();
+        imgSpan = shot(spt, 300, 4 * 32);
+        assert hasInk(imgSpan, 14, 8, 96, 24, spBg0) : "P1-C②⑥a 幸存行文本照常渲染（span 不再覆盖）";
+        spc.clearFilter();
+        // ⑥b 过滤掉被覆盖行（非锚点行）：合并仍渲染，覆盖集按剩余可见行钳制重算
+        AstTableModel fm6 = new AstTableModel(Arrays.asList(
+            new AstTableColumn("C0", 100), new AstTableColumn("C1", 100)));
+        fm6.addRow("k0", "m0");
+        fm6.addRow("k1", "skip");
+        fm6.addRow("k2", "m2");
+        fm6.addRow("k3", "m3");
+        AstTableCore fc6 = new AstTableCore(fm6);
+        CoreTable ft6 = fc6.table;
+        fc6.refresh();
+        ft6.setSize(200, 4 * 32);
+        ft6.doLayout();
+        BufferedImage fBase6 = shot(ft6, 200, 4 * 32);
+        assert hasInk(fBase6, 112, 70, 196, 90, fc6.rowBackground(2)) : "P1-C②⑥b 前置：m2（未覆盖）有墨迹";
+        fm6.setSpan(0, 1, 2, 1);
+        fc6.refresh();
+        fBase6 = shot(ft6, 200, 4 * 32);
+        assert !hasInk(fBase6, 112, 38, 196, 58, fc6.rowBackground(0)) : "P1-C②⑥b 前置：未过滤时 skip 格被覆盖";
+        fc6.setFilter(1, "m");
+        assert ft6.getRowCount() == 3 : "P1-C②⑥b 前置：skip 行被滤除, got " + ft6.getRowCount();
+        imgSpan = shot(ft6, 200, 4 * 32);
+        assert !hasInk(imgSpan, 112, 38, 196, 58, fc6.rowBackground(0))
+            : "P1-C②⑥b 过滤后 m2 被合并覆盖（覆盖集随视图钳制重算）";
+        int cy6 = inkCenterY(imgSpan, 102, 2, 198, 62, fc6.rowBackground(0));
+        assert cy6 >= 24 && cy6 <= 40 : "P1-C②⑥b 锚点墨迹中心 ≈ 32(±8), got " + cy6;
+        fc6.clearFilter();
+        // ⑦ 排序跟随：翻转排序 → 锚点墨迹随锚点数据行移动到新位置
+        spm.setSpan(0, 0, 2, 1);
+        spc.refresh();
+        imgSpan = shot(spt, 300, 4 * 32);
+        int cy7a = inkCenterY(imgSpan, 2, 2, 98, 62, spBg0);
+        assert cy7a >= 24 && cy7a <= 40 : "P1-C②⑦ 前置：无排序锚点中心 ≈ 32, got " + cy7a;
+        spc.setSort(1, AstTableModel.SortDir.DESC);   // b3..b0 → 锚点 raw0 移到 vr3
+        assert "b3".equals(spt.getValueAt(0, 1)) : "P1-C②⑦ 前置：降序首行 b3";
+        imgSpan = shot(spt, 300, 4 * 32);
+        int cy7b = inkCenterY(imgSpan, 2, 98, 98, 126, spBg1);
+        assert cy7b >= 104 && cy7b <= 120 : "P1-C②⑦ 排序后锚点墨迹随行移动到 vr3（中心 ≈112）, got " + cy7b;
+        spc.setSort(1, AstTableModel.SortDir.NONE);
+        spm.clearSpans();
+        spc.refresh();
+        // ⑧ 自定义 renderer 列：col1 注入 renderer + span(0,0,1,2) → col1 内容保持（不被覆盖）、
+        //    col0 锚点不越入 col1
+        final Color solid = new Color(0x22, 0x66, 0xCC);
+        spt.getColumnModel().getColumn(1).setCellRenderer(new SolidColorRenderer(solid));
+        spm.setSpan(0, 0, 1, 2);
+        spc.refresh();
+        imgSpan = shot(spt, 300, 4 * 32);
+        assert rgbNear(imgSpan.getRGB(150, 16), solid) : "P1-C②⑧ 自定义 renderer 列内容保持（不被覆盖）";
+        assert allNear(imgSpan, 104, 4, 196, 28, solid) : "P1-C②⑧ col0 锚点不越入 col1（col1 区域全为 renderer 色）";
+        spt.getColumnModel().getColumn(1).setCellRenderer(null);
+        spm.clearSpans();
+        spc.refresh();
+
         // --- 四主题对比度矩阵（绘制同口径派生方法）---
         String saved = ThemeManager.getCurrent().getName();
         try {
@@ -2283,6 +2553,8 @@ class AstTableCore extends JComponent {
                 tc.hoverRow = 1;
                 ElementTheme.assertContrast(tc.rowInk(1), tc.effectiveRowBg(1), tn + " hover 行文字");
                 tc.hoverRow = -1;
+                // P1-C② ⑨：合并锚点文字（默认 renderer 同源 rowInk）vs 合并区底色（rowBackground）
+                ElementTheme.assertContrast(tc.rowInk(0), tc.rowBackground(0), tn + " 合并锚点文字 vs 合并区底色");
                 ElementTheme.assertContrast(tc.rowInk(2), tc.effectiveRowBg(2), tn + " 状态行文字");
                 // 深色主题离屏绘制（触发绘制路径内全部断言 + 各状态行底采样）
                 if (tn.equals("element-dark")) {
@@ -2403,6 +2675,64 @@ class AstTableCore extends JComponent {
         return Math.abs(((rgb >> 16) & 0xFF) - c.getRed())
             + Math.abs(((rgb >> 8) & 0xFF) - c.getGreen())
             + Math.abs((rgb & 0xFF) - c.getBlue()) <= 6;
+    }
+
+    /** 离屏渲染内核表格（P1-C② span 像素断言用；斑马纹像素断言同式）。 */
+    private static BufferedImage shot(CoreTable t, int w, int h) {
+        BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        try { t.paint(g); } finally { g.dispose(); }
+        return img;
+    }
+
+    /** 矩形内是否存在异于底色的墨迹像素（文字/线条判定；rgbNear 同容差，抗锯齿边缘即算命中）。 */
+    private static boolean hasInk(BufferedImage img, int x0, int y0, int x1, int y1, Color bg) {
+        for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++)
+                if (!rgbNear(img.getRGB(x, y), bg)) return true;
+        return false;
+    }
+
+    /** 区域内最右侧墨迹 x（无墨迹返回 x0-1；①④「墨迹右缘/不出表宽」判据用）。 */
+    private static int rightmostInk(BufferedImage img, int x0, int y0, int x1, int y1, Color bg) {
+        for (int x = x1; x >= x0; x--)
+            for (int y = y0; y <= y1; y++)
+                if (!rgbNear(img.getRGB(x, y), bg)) return x;
+        return x0 - 1;
+    }
+
+    /** 区域内墨迹的垂直中心（最上/最下墨迹行中点；无墨迹返回 Integer.MIN_VALUE）。 */
+    private static int inkCenterY(BufferedImage img, int x0, int y0, int x1, int y1, Color bg) {
+        int top = Integer.MAX_VALUE, bottom = Integer.MIN_VALUE;
+        for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++)
+                if (!rgbNear(img.getRGB(x, y), bg)) {
+                    if (y < top) top = y;
+                    if (y > bottom) bottom = y;
+                    break;
+                }
+        return bottom == Integer.MIN_VALUE ? Integer.MIN_VALUE : (top + bottom) / 2;
+    }
+
+    /** 矩形内全部像素近于给定色（⑧ 自定义 renderer 实色保持断言用）。 */
+    private static boolean allNear(BufferedImage img, int x0, int y0, int x1, int y1, Color c) {
+        for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++)
+                if (!rgbNear(img.getRGB(x, y), c)) return false;
+        return true;
+    }
+
+    /** 实色渲染器（⑧ 自定义 renderer 列断言用：整格实色，与主题 token 均不同）。 */
+    private static final class SolidColorRenderer extends JComponent
+            implements javax.swing.table.TableCellRenderer {
+        private final Color c;
+        SolidColorRenderer(Color c) { this.c = c; setOpaque(true); }
+        @Override public Component getTableCellRendererComponent(JTable t, Object value,
+                boolean isSelected, boolean hasFocus, int row, int column) { return this; }
+        @Override protected void paintComponent(Graphics g) {
+            g.setColor(c);
+            g.fillRect(0, 0, getWidth(), getHeight());
+        }
     }
 
     /** 两图指定区域（含端点）逐像素一致（T3 冻结带像素稳定断言；门面 selfCheck 复用）。 */
