@@ -320,16 +320,31 @@ class AstTableCore extends JComponent {
      */
     private boolean spansPresent;
 
-    /** 重算 {@link #spansPresent}：遍历可见数据行（跳过展开详情行）× 叶子列探测首个非 1x1 span。 */
+    /**
+     * 全模型最大 rowspan（≥1；{@link CoreTable#paintSpans} 的视口回看界）。
+     * refresh 时 {@link #rescanSpans()} 顺带统计（该扫描仅在数据变更时进行，非逐帧路径）；
+     * 逐帧的 span 扫描/绘制据此把成本限定在「视口行 + 回看界」内（spec §2-5 同量级承诺）。
+     */
+    private int maxSpanRows = 1;
+
+    /**
+     * 重算 {@link #spansPresent} 与 {@link #maxSpanRows}：遍历可见数据行（跳过展开详情行）
+     * × 叶子列探测非 1x1 span 并取最大 rowspan。仅在 refresh（数据变更）时执行——
+     * 逐帧的 span 扫描经 paintSpans 的 clip 窗口界定，不重复本全表遍历。
+     */
     private void rescanSpans() {
         spansPresent = false;
+        maxSpanRows = 1;
         int cols = src.leafCount();
-        for (int vr = 0; vr < table.getRowCount() && !spansPresent; vr++) {
+        for (int vr = 0; vr < table.getRowCount(); vr++) {
             if (isExpandedDetailViewRow(vr)) continue;
             int raw = bridge.rawRowOf(table.convertRowIndexToModel(vr));
             for (int c = 0; c < cols; c++) {
                 int[] sp = src.getSpan(raw, c);
-                if (sp[0] > 1 || sp[1] > 1) { spansPresent = true; break; }
+                if (sp[0] > 1 || sp[1] > 1) {
+                    spansPresent = true;
+                    if (sp[0] > maxSpanRows) maxSpanRows = sp[0];
+                }
             }
         }
     }
@@ -1085,6 +1100,14 @@ class AstTableCore extends JComponent {
          * renderer（{@code setColumnRenderer} 注入口，{@code TableColumn.getCellRenderer() != null}
          * 判定）时整个 span 不渲染；冻结带内锚点 V1 不渲染（冻结覆盖层整带重绘会覆盖之，
          * 见 {@link AstTableCore#setSpan} 文档）。</p>
+         *
+         * <p>视口界定（spec §2-5 同量级承诺）：扫描与绘制均限于「视口首行向上回看至多
+         * {@link #maxSpanRows} 个可见数据行」起的窗口——行顶越过 clip 下缘即 break
+         * （镜像 {@code paintRowSeparators} 先例）；回看界为 refresh 时 rescanSpans 顺带
+         * 统计的全模型最大 rowspan，保证「锚点在视口上方、合并矩形伸入视口」的锚点不漏画
+         * （锚点与视口之间的可见数据行数 ≤ 其有效 rowspan）。滚动/hover 重绘成本为
+         * O((视口行 + 回看界) × 列)，与行底/分隔线绘制同量级；全表遍历仅留在 refresh 时的
+         * rescanSpans（数据变更路径，非逐帧）。</p>
          */
         private void paintSpans(Graphics2D g2) {
             if (!spansPresent) return;
@@ -1093,7 +1116,14 @@ class AstTableCore extends JComponent {
             int rows = getRowCount(), cols = getColumnCount();
             java.util.HashSet<Long> covered = new java.util.HashSet<Long>();
             java.util.ArrayList<int[]> anchors = new java.util.ArrayList<int[]>();   // {vr, col, cs, lastVr}
-            for (int vr = 0; vr < rows; vr++) {
+            // 扫描窗口起点：视口首行向上回看至多 maxSpanRows 个可见数据行（详情行经过但不计数）
+            int start = Math.max(0, rowAtPoint(new Point(0, clip.y)));
+            for (int counted = 0, r = start - 1; r >= 0 && counted < maxSpanRows; r--) {
+                if (!isExpandedDetailViewRow(r)) counted++;
+                start = r;
+            }
+            for (int vr = start; vr < rows; vr++) {
+                if (getCellRect(vr, 0, false).y > clip.y + clip.height) break;   // 行顶越过视口下缘即止
                 if (isExpandedDetailViewRow(vr)) continue;          // spec §2-1/4：展开详情行不计数
                 int raw = bridge.rawRowOf(convertRowIndexToModel(vr));
                 for (int c = 0; c < cols; c++) {
@@ -1142,7 +1172,7 @@ class AstTableCore extends JComponent {
                 g2.setColor(rowBackground(vr));
                 g2.fillRect(mx, my, mw, mh);
                 Object v = cellValueAt(convertRowIndexToModel(vr), c);   // spec §2-2：数据 API 值（覆盖层优先）
-                String text = clipText(g2, v == null ? "null" : String.valueOf(v), mw - 2 * CELL_PAD_X);
+                String text = clipText(g2, v == null ? "" : String.valueOf(v), mw - 2 * CELL_PAD_X);   // null → 空串（同默认 renderer 口径）
                 g2.setFont(cellFont);
                 g2.setColor(rowInk(vr));                                 // 默认 renderer 文本色同源
                 FontMetrics fm = g2.getFontMetrics();
@@ -2437,15 +2467,31 @@ class AstTableCore extends JComponent {
         assert hasInk(imgSpan, 202, 31, 298, 31, spBg0) : "P1-C②③ 合并区外分隔线保持（col2）";
         spm.clearSpans();
         spc.refresh();
-        // ④ 边界钳制：span(0,2,1,3)（末列 colspan 越界）→ 不抛异常、模型原样、墨迹不出表宽
-        spm.setSpan(0, 2, 1, 3);
-        int[] spClamp = spm.getSpan(0, 2);
+        // ④ 边界钳制（专用样例：锚点 col1 值为长文本）：span(0,1,1,3)（colspan 越界，锚点非末列
+        //    ——钳制 while 体真正执行）→ 不抛异常、模型原样、colspan 钳为 2 后锚文本伸入 col2、墨迹不出表宽
+        AstTableModel cm4 = new AstTableModel(Arrays.asList(
+            new AstTableColumn("D0", 100), new AstTableColumn("D1", 100), new AstTableColumn("D2", 100)));
+        cm4.addRow("x0", "钳制锚点长文本跨列断言XYZ", "z0");
+        cm4.addRow("x1", "y1", "z1");
+        cm4.addRow("x2", "y2", "z2");
+        cm4.addRow("x3", "y3", "z3");
+        AstTableCore cc4 = new AstTableCore(cm4);
+        CoreTable ct4 = cc4.table;
+        cc4.refresh();
+        ct4.setSize(300, 4 * 32);
+        ct4.doLayout();
+        Color bg4 = cc4.rowBackground(0);
+        BufferedImage cBase4 = shot(ct4, 300, 4 * 32);
+        cm4.setSpan(0, 1, 1, 3);
+        cc4.refresh();
+        int[] spClamp = cm4.getSpan(0, 1);
         assert spClamp[0] == 1 && spClamp[1] == 3 : "P1-C②④ 前置：模型 span 原样存储（钳制仅在渲染层）";
-        imgSpan = shot(spt, 300, 4 * 32);   // 渲染不抛异常
-        assert rightmostInk(imgSpan, 200, 8, 299, 24, spBg0) <= 299 : "P1-C②④ 墨迹不出表宽";
-        assert hasInk(imgSpan, 202, 8, 296, 24, spBg0) : "P1-C②④ 钳制后末列锚点照常渲染";
-        spm.clearSpans();
-        spc.refresh();
+        BufferedImage cImg4 = shot(ct4, 300, 4 * 32);   // 渲染不抛异常
+        assert !hasInk(cBase4, 240, 8, 285, 24, bg4) : "P1-C②④ 前置：基线 col2 深部区间无墨迹（z0 止于 ~230）";
+        assert hasInk(cImg4, 240, 8, 285, 24, bg4) : "P1-C②④ 锚点墨迹伸入 col2（colspan 钳为 2 后跨列）";
+        assert rightmostInk(cImg4, 200, 8, 296, 24, bg4) <= 290
+            : "P1-C②④ 墨迹不出表宽（文本钳到合并宽 176 → ≤288；探针 x≤296 避开 x=299 纵向分隔线）, got "
+            + rightmostInk(cImg4, 200, 8, 296, 24, bg4);
         // ⑤ 展开行跳过：展开 vr=0 详情 + span(0,0,2,1) → 锚点墨迹垂直中心 ≈ r0+r2 中点 72（±8，
         //    详情行不计数）；被覆盖数据行（vr=2）无墨迹（基线有）
         spc.setRowExpandText(new Function<Integer, String>() {
@@ -2527,6 +2573,28 @@ class AstTableCore extends JComponent {
         spt.getColumnModel().getColumn(1).setCellRenderer(null);
         spm.clearSpans();
         spc.refresh();
+        // ⑩ 视口回看（clip 界定回归）：锚点行在 clip 上缘之上、合并矩形伸入 clip → 合并段仍画
+        //    （回看界 = 全模型最大 rowspan；若无回看，合并区在 clip 内的段漏画、露出被覆盖行自身底色）
+        AstTableModel lm10 = new AstTableModel(Arrays.asList(
+            new AstTableColumn("L0", 100), new AstTableColumn("L1", 100)));
+        for (int i = 0; i < 24; i++) lm10.addRow("r" + i, "s" + i);
+        lm10.setSpan(18, 0, 4, 1);
+        AstTableCore lc10 = new AstTableCore(lm10);
+        CoreTable lt10 = lc10.table;
+        lc10.refresh();
+        lt10.setSize(200, 24 * 32);
+        lt10.doLayout();
+        Color lbg18 = lc10.rowBackground(18);   // fillBlank（偶数素行 = 锚点行底）
+        Color lbg21 = lc10.rowBackground(21);   // fillBase（斑马行 = 被覆盖行自身底）
+        BufferedImage limg10 = new BufferedImage(200, 24 * 32, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D lg10 = limg10.createGraphics();
+        lg10.setClip(0, 20 * 32, 200, 2 * 32);   // clip 只覆盖行 20-21（锚点行 18 在其上方）
+        lt10.paint(lg10);
+        lg10.dispose();
+        assert rgbNear(limg10.getRGB(50, 21 * 32 + 16), lbg18)
+            : "P1-C②⑩ 视口回看：合并区伸入 clip 的段按锚点行底填充, got 被覆盖行自身底色（未回看漏画）";
+        assert rgbNear(limg10.getRGB(50, 21 * 32 + 16), lbg21) == false
+            : "P1-C②⑩ 前置：行 21 自身底 = 斑马 fillBase（与锚点行底可区分）";
 
         // --- 四主题对比度矩阵（绘制同口径派生方法）---
         String saved = ThemeManager.getCurrent().getName();

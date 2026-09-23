@@ -73,10 +73,10 @@ import java.util.function.Function;
  *   <li><b>删除三个内部视图类与访问器</b>（breaking）：{@code HeaderView / BodyView /
  *       FooterView} 与 {@code getHeaderView() / getBodyView() / getFooterView()}；
  *       手写交互（自管视口滚动、冻结带三段式 clip、表头筛选漏斗弹窗）随内核重做移除。</li>
- *   <li>冻结列：{@link AstTableColumn.Fixed} 元数据生效，内核冻结带渲染（T3 落地）；合并视觉在冻结边界截断（P1-C②）。</li>
+ *   <li>冻结列：{@link AstTableColumn.Fixed} 元数据生效，内核冻结带渲染（T3 落地）；合并视觉：冻结带内锚点不渲染合并视觉（V1），滚动区锚点在冻结带边界钳制（P1-C②）。</li>
  *   <li>筛选：{@link #setFilter} 走内核 RowFilter（列包含匹配、多列 AND，与 1.x
  *       filterQueries 语义一致）；表头漏斗 UI 未随 2.0 重实现，筛选入口由业务经 API 挂接。</li>
- *   <li>合并单元格：{@link #setSpan} 合并视觉已实现（两遍绘制；rowspan 跟随视图行序、跳过展开详情行、冻结/自定义 renderer 列截断——见 {@link #setSpan}）。</li>
+ *   <li>合并单元格：{@link #setSpan} 合并视觉已实现（两遍绘制；rowspan 跟随视图行序、跳过展开详情行、自定义 renderer 列截断，冻结带内锚点不渲染合并视觉（V1）而滚动区锚点在冻结带边界钳制——见 {@link #setSpan}）。</li>
  *   <li>空状态：rows==0（含筛选到 0 行）时 {@link #setEmptyComponent} 的组件显示于
  *       <b>视口中央</b>（表头仍可见）；1.x 为替换表体。</li>
  *   <li>视觉：容器白底 + primary 外边框改为内核 mac token 风格（无外边框、
@@ -687,7 +687,8 @@ public class AstTable extends AstContainerComponent {
      * <ul>
      *   <li><b>两遍绘制</b>：被合并格以行底色盖字并抹去合并区内的横向行分隔线；锚点格按
      *       合并矩形重绘文本（对齐锚点列 Align、CELL_PAD_X 内边距、合并矩形垂直居中、
-     *       超宽省略号），右缘画上下缩 4px 的纵向分隔线。文本取数据 API 值（编辑覆盖层
+     *       超宽省略号），右缘画上下缩 4px 的纵向分隔线。合并区域以<b>锚点行行底色整片填充</b>
+     *       （被覆盖行的斑马/状态底色不在合并区内呈现）。文本取数据 API 值（编辑覆盖层
      *       优先），模型 span 数据原样存储（钳制仅在渲染层）。</li>
      *   <li><b>rowspan 跟随视图行序</b>：从锚点在当前视图位置起向下数 rowspan 个<b>可见数据行</b>
      *       ——跳过展开详情行（2.0 新现实），表尾截断；排序/过滤改变视图后合并区域随视图重算。</li>
@@ -702,6 +703,7 @@ public class AstTable extends AstContainerComponent {
      * <p><b>V1 已知限制</b>（设计 §6，文档明示）：合并为纯渲染，点击/编辑命中仍按几何列
      * （编辑器命中合并区域不做）；冻结带内锚点的合并视觉不渲染（冻结覆盖层整带重绘覆盖之，
      * 带内格照常渲染）；锚点在第一列且开启展开时，合并底色会覆盖该行行首展开 chevron；
+     * rowspan 跨越展开详情行时，合并底色会视觉上吸收该详情区块（V1 副作用）；
      * covered 格 hover/选中视觉联动、动态改 span 的局部重绘优化不做（refresh 全量）。</p>
      *
      * @param rawRow   原始行索引
