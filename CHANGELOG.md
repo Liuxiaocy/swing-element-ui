@@ -9,7 +9,7 @@
 - **无障碍**：浅色主题"红字文本"WCAG AA 修复——新增 `Theme.getDangerText()` 语义 token（默认按 `ElementTheme.ensureContrast(danger, fillBlank, 4.5)` 向黑派生，浅色 = `#BE5454`，对白底 4.58:1；暗色 = 别名 `getDanger()`，本已 6.36:1）。`AstForm` 错误提示文字 `#F56C6C`（2.90:1）→ `#BE5454`（视觉变化：浅色表单红字加深；按钮/徽章等 danger 底色与边框用途不变）。
 - **修复**：`AstChart` 内部 tooltip 底色收编浮层表面 token `getOverlaySurface()`——暗色下 tooltip 底 `#141414` → `#262727`（提亮一级，与弹层/下拉同源；浅色 0xFFFFFF 等值零变化）。
 - **Demo**：`ComponentShowcase` carouselCompareUnit 滑块文字白字（2.78:1）→ 深墨 `#303133`（4.68:1），对两块固定色板底达标 WCAG AA。
-- **无障碍**：`AstForm` 必填星号 `#F56C6C`（对白底 2.90:1，连非文本 3.0 线都不达）→ `getDangerText()` `#BE5454`（4.58:1，文本 AA 达标；暗色零变化），主题切换同步刷新；demoCarousel 主展示三张幻灯文字白字（2.78/2.25/1.95:1）→ 深墨 `#303133`（4.68/5.80/5.95:1）（视觉变化：浅色必填星号与幻灯文字加深，均为无障碍修复）。
+- **无障碍**：`AstForm` 必填星号 `#F56C6C`（对白底 2.90:1，连非文本 3.0 线都不达）→ `getDangerText()` `#BE5454`（4.58:1，文本 AA 达标；暗色零变化），主题切换同步刷新；demoCarousel 主展示三张幻灯文字白字（2.78/2.25/2.19:1）→ 深墨 `#303133`（4.68/5.80/5.95:1）（视觉变化：浅色必填星号与幻灯文字加深，均为无障碍修复）。
 
 ### Demo 收敛（BREAKING，开发面）
 - 47 个独立 `*Demo` 类退役：`ComponentShowcase` 成为唯一演示入口（七大分类 + 布局体系实景页）。
