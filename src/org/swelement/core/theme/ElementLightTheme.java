@@ -210,6 +210,14 @@ public class ElementLightTheme implements Theme {
         assert theme.getSuccess().getRGB() == new Color(0x67C23A).getRGB() : "SUCCESS mismatch";
         assert theme.getWarning().getRGB() == new Color(0xE6A23C).getRGB() : "WARNING mismatch";
         assert theme.getDanger().getRGB() == new Color(0xF56C6C).getRGB() : "DANGER mismatch";
+        // 危险文字色（红字文本 AA 修复，遗留清理 2026-09-23）：不覆写、走接口默认派生
+        // ensureContrast(danger, fillBlank, 4.5)——danger #F56C6C 对白底仅 2.90:1，
+        // 派生网格（每步 2.5% 向黑混合）最浅合格值 #BE5454，实测 4.58:1
+        assert theme.getDangerText().getRGB() == new Color(0xBE5454).getRGB()
+                : "DANGER_TEXT (deepened danger) mismatch, got " + theme.getDangerText();
+        assert theme.getDangerText().getRGB() == ElementTheme.ensureContrast(
+                theme.getDanger(), theme.getFillBlank(), 4.5f).getRGB()
+                : "light dangerText 应等于 ensureContrast 派生值（常量锚定与派生互证）";
         assert theme.getInfo().getRGB() == new Color(0x909399).getRGB() : "INFO mismatch";
 
         assert theme.getTextPrimary().getRGB() == new Color(0x303133).getRGB() : "TEXT_PRIMARY mismatch";

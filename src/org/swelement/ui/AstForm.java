@@ -562,7 +562,11 @@ public class AstForm extends AstContainerComponent {
             // Error label: SOUTH, hidden initially
             errorLabel = new JLabel(" ");
             errorLabel.setFont(theme().getFontSmall());
-            errorLabel.setForeground(theme().getDanger());
+            // 红字文本走 dangerText 语义 token（红字文本 AA 修复，遗留清理 2026-09-23）：
+            // 浅色 danger #F56C6C 对白底仅 2.90:1，深化为派生 dangerText #BE5454（4.58:1）；
+            // 暗色主题 dangerText == danger（已达标），视觉零变化
+            errorLabel.setForeground(theme().getDangerText());
+            assertContrast(theme().getDangerText(), theme().getFillBlank(), "AstForm error text");
             errorLabel.setPreferredSize(new Dimension(0, 0)); // collapsed
             errorLabel.setVisible(false);
             add(errorLabel, BorderLayout.SOUTH);
@@ -595,7 +599,8 @@ public class AstForm extends AstContainerComponent {
             float errorProgress = anim.getProgress("error");
             if (errorProgress > 0) {
                 errorLabel.setPreferredSize(new Dimension(0, Math.round(20 * errorProgress)));
-                Color d = theme().getDanger();
+                // 基准色同 errorLabel 构造处：dangerText（浅色深化 danger），按进度叠 alpha
+                Color d = theme().getDangerText();
                 errorLabel.setForeground(new Color(d.getRed(), d.getGreen(), d.getBlue(), Math.round(255 * errorProgress)));
             } else if (errorLabel.isVisible()) {
                 errorLabel.setPreferredSize(new Dimension(0, 0)); // 动画归零：收起错误行
@@ -612,6 +617,15 @@ public class AstForm extends AstContainerComponent {
 
         @Override
         protected void selfCheck() { }
+
+        /** 主题切换：错误行前景色同步刷新为当前主题 dangerText，并重跑对比度断言。 */
+        @Override
+        protected void onThemeUpdated(org.swelement.core.theme.Theme oldTheme,
+                                      org.swelement.core.theme.Theme newTheme) {
+            super.onThemeUpdated(oldTheme, newTheme);
+            errorLabel.setForeground(newTheme.getDangerText());
+            assertContrast(newTheme.getDangerText(), newTheme.getFillBlank(), "AstForm error text");
+        }
 
         /**
          * 显示校验错误：设置错误文字、触发展开动画和抖动动画。

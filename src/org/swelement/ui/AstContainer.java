@@ -228,11 +228,26 @@ public class AstContainer extends AstContainerComponent {
         assert c.headerHeight == HEADER_H && c.asideWidth == ASIDE_W && c.footerHeight == FOOTER_H
                 : "默认尺寸应钉在 HEADER_H/ASIDE_W/FOOTER_H=" + HEADER_H + "/" + ASIDE_W + "/" + FOOTER_H
                   + ", got " + c.headerHeight + "/" + c.asideWidth + "/" + c.footerHeight;
-        final JPanel h = new JPanel(); h.setBackground(Color.white);
-        final JPanel a = new JPanel(); a.setBackground(Color.white);
-        final JPanel m = new JPanel(); m.setBackground(Color.white);
-        final JPanel f = new JPanel(); f.setBackground(Color.white);
-        c.setHeader(h); c.setAside(a); c.setMain(m); c.setFooter(f);
+        // EDT 纪律（遗留清理 2026-09-23）：首块组件创建与四个区域 setter 一并包进 invokeAndWait
+        // （对齐下方 c2/T10a 块与 VERTICAL 块口径）——setHeader 等会 add/remove + revalidate，
+        // 属 Swing 状态变更，必须在 EDT 上执行；仅字段读取/局部快照的断言留在 EDT 外。
+        final JPanel[] firstPanels = new JPanel[4];
+        final boolean[] setupErr = {false};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                firstPanels[0] = new JPanel(); firstPanels[0].setBackground(Color.white);
+                firstPanels[1] = new JPanel(); firstPanels[1].setBackground(Color.white);
+                firstPanels[2] = new JPanel(); firstPanels[2].setBackground(Color.white);
+                firstPanels[3] = new JPanel(); firstPanels[3].setBackground(Color.white);
+                c.setHeader(firstPanels[0]); c.setAside(firstPanels[1]);
+                c.setMain(firstPanels[2]); c.setFooter(firstPanels[3]);
+            }});
+        } catch (Exception e) { setupErr[0] = true; }
+        assert !setupErr[0] : "EDT invokeAndWait failed for first-block setters";
+        final JPanel h = firstPanels[0];
+        final JPanel a = firstPanels[1];
+        final JPanel m = firstPanels[2];
+        final JPanel f = firstPanels[3];
         final int[] dims = new int[4];
         final boolean[] err = {false};
         try {
@@ -290,7 +305,7 @@ public class AstContainer extends AstContainerComponent {
 
         // —— 尺寸可配：三 setter 正常值生效 + 边界值合法 + 越界 IAE（布局 T10a）——
         // EDT 纪律：本块组件创建与 setter 调用统一包进 invokeAndWait（对齐 VERTICAL 块口径）；
-        // 仅读字段/局部快照的断言留在 EDT 外。VERTICAL 块本就在块内，首块 setter 保持原样（T7 范围外）。
+        // 仅读字段/局部快照的断言留在 EDT 外。首块 setter 已同步收进 EDT（遗留清理 2026-09-23）。
         final AstContainer[] c2h = new AstContainer[1];
         final int[] dims2 = new int[3];
         final boolean[] err2 = {false};

@@ -19,9 +19,11 @@ import java.awt.*;
  *  - 1px 分隔线（dividerSize=1 + setBorder(null)），颜色取 {@code theme().getBorderBase()}，
  *    主题切换（onThemeUpdated）时刷新——分隔线与全库边框同色同宽
  *  - continuousLayout(true)：拖动实时重排；oneTouch 不开：保持 1px 极简分隔线
- *  - 首个（左/上）组件最小宽 {@value #MIN_FIRST_SIZE}px（setMinimumSize），拖动不再塌缩
+ *  - 首个（左）组件最小宽 {@value #MIN_FIRST_SIZE}px（setMinimumSize），拖动不再塌缩；
+ *    垂直方向时首（上）组件最小尺寸交还其自然值，方向切换时重算（不冻结构造期快照）
  *  - 默认比例 0.3 在首次获得真实尺寸时按当前方向一次性应用（doLayout 钩子），
- *    之后交还用户拖动；resizeWeight 继续负责窗口缩放时的增量分配
+ *    之后交还用户拖动；resizeWeight 继续负责窗口缩放时的增量分配；
+ *    同值 setOrientation 为无操作（不重播比例、不清用户拖动位）
  */
 public class AstSplit extends AstContainerComponent {
 
@@ -47,8 +49,8 @@ public class AstSplit extends AstContainerComponent {
         if (first == null) throw new IllegalArgumentException("first must not be null");
         if (second == null) throw new IllegalArgumentException("second must not be null");
         setLayout(new BorderLayout());
-        first.setMinimumSize(new Dimension(MIN_FIRST_SIZE, first.getMinimumSize().height));
         split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, first, second);
+        applyFirstMinimumSize();
         split.setContinuousLayout(true);
         split.setOneTouchExpandable(false);
         split.setResizeWeight(DEFAULT_RESIZE_WEIGHT);
@@ -76,19 +78,40 @@ public class AstSplit extends AstContainerComponent {
 
     /**
      * 设置分栏方向（沿用 {@link JSplitPane#HORIZONTAL_SPLIT}/{@link JSplitPane#VERTICAL_SPLIT}）。
-     * 已有真实尺寸时立即按新方向重放当前比例，分隔线宽与主题色保持不变。
+     * 已有真实尺寸时立即按新方向重放当前比例，分隔线宽与主题色保持不变；
+     * 首组件最小尺寸随方向重算（不冻结构造期快照）。
+     * 同值调用为无操作——不重播比例、不清用户已拖动的分隔线位置
+     * （遗留清理 2026-09-23：旧实现无条件重置 ratioApplied，同值调用会把用户拖动位打回 0.3）。
      *
      * @param orientation {@link JSplitPane#HORIZONTAL_SPLIT} 或 {@link JSplitPane#VERTICAL_SPLIT}
      */
     public void setOrientation(int orientation) {
+        if (orientation == split.getOrientation()) return; // 同值早退：保护用户拖动位
         split.setOrientation(orientation);
         split.setDividerSize(DIVIDER_SIZE); // 部分 L&F 换向时会重置分隔线宽
+        applyFirstMinimumSize();
         ratioApplied = false;
         applyRatio();
     }
 
     /** 获取当前分栏方向。 */
     public int getOrientation() { return split.getOrientation(); }
+
+    /**
+     * 按当前方向重算首组件最小尺寸（遗留清理 2026-09-23：构造期冻结 → 每次换向重算）：
+     * 水平→首（左）组件最小宽 {@value #MIN_FIRST_SIZE}px，高取其**当下**自然最小高；
+     * 垂直→首（上）组件最小尺寸交还自然值（{@code setMinimumSize(null)} 后不再钳制），
+     * 沿分隔轴的塌缩下限由组件自身最小尺寸语义决定。
+     */
+    private void applyFirstMinimumSize() {
+        Component first = split.getLeftComponent();
+        // 先清上次钳制，读组件"当下"的自然最小值——而非冻结构造期快照
+        first.setMinimumSize(null);
+        if (split.getOrientation() == JSplitPane.HORIZONTAL_SPLIT) {
+            Dimension natural = first.getMinimumSize();
+            first.setMinimumSize(new Dimension(MIN_FIRST_SIZE, natural.height));
+        }
+    }
 
     /** 分隔线主题化：底色 = borderBase（divider 由 L&F 自行着色，需显式跟随）。 */
     private void applyDividerTheme() {
@@ -127,7 +150,8 @@ public class AstSplit extends AstContainerComponent {
 
     /**
      * 自检：divider 宽 1、默认比例 0.3（getResizeWeight + dividerLocation ≈ 0.3W±2）、
-     * setResizeWeight 越界 IAE、垂直方向可用、首组件最小宽、分隔线主题色。
+     * setResizeWeight 越界 IAE、垂直方向可用、首组件最小宽、分隔线主题色、
+     * 首组件最小尺寸按方向重算、同值 setOrientation 不清用户拖动位。
      */
     @Override protected void selfCheck() {
         final Throwable[] err = {null};
@@ -190,12 +214,32 @@ public class AstSplit extends AstContainerComponent {
                 int vgap = second.getY() - (first.getY() + first.getHeight());
                 assert vgap == DIVIDER_SIZE : "垂直 divider 物理宽应 1, got " + vgap;
 
-                // —— 切回水平：比例重放 ——
+                // —— 首组件最小尺寸按方向重算（遗留清理 2026-09-23）：——
+                // 垂直：首（上）组件最小尺寸交还自然值（不再钳制 160 宽 / 不再冻结构造期高）
+                Dimension natMin = fixedPanel(300, 150).getMinimumSize();
+                Dimension firstMin = first.getMinimumSize();
+                assert firstMin.width == natMin.width && firstMin.height == natMin.height
+                        : "垂直方向首组件最小尺寸应交还自然值 " + natMin + ", got " + firstMin;
+
+                // —— 切回水平：比例重放 + 最小宽重算 ——
                 s.setOrientation(JSplitPane.HORIZONTAL_SPLIT);
                 f.validate();
                 assert Math.abs(s.split.getLeftComponent().getWidth()
                         - Math.round(s.getWidth() * DEFAULT_RESIZE_WEIGHT)) <= 2
                         : "切回水平后 first 宽应 ≈0.3W, got " + s.split.getLeftComponent().getWidth();
+                assert first.getMinimumSize().width == MIN_FIRST_SIZE
+                        : "切回水平后首组件最小宽应重算为 " + MIN_FIRST_SIZE
+                          + ", got " + first.getMinimumSize().width;
+
+                // —— 同值方向早退（遗留清理 2026-09-23）：不重播比例、不清用户拖动位 ——
+                s.split.setDividerLocation(s.split.getDividerLocation() + 100); // 模拟用户拖动
+                int dragged = s.split.getDividerLocation();
+                s.setOrientation(JSplitPane.HORIZONTAL_SPLIT); // 同值
+                f.validate();
+                assert s.getOrientation() == JSplitPane.HORIZONTAL_SPLIT : "方向应保持 HORIZONTAL";
+                assert s.split.getDividerLocation() == dragged
+                        : "同值 setOrientation 不得重播比例清掉用户拖动位, got "
+                          + s.split.getDividerLocation() + " expected " + dragged;
             } finally { f.dispose(); }
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);

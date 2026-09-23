@@ -406,6 +406,25 @@ public final class ThemeManager {
                     != themes.get("element-dark").getFillBlank().getRGB()
                     : "dark overlaySurface must differ from dark fillBlank (layering)";
 
+            // 测试16: 危险文字色 token（dangerText，红字文本 AA 修复）——
+            // light = 接口默认派生（ensureContrast(danger, fillBlank, 4.5) → #BE5454，对白底 4.58:1）；
+            // dark = 覆写别名 getDanger（danger 对 0x141414 已 6.36:1）
+            Color lightDangerText = themes.get("element-light").getDangerText();
+            assert lightDangerText.getRGB() == new Color(0xBE5454).getRGB()
+                    : "element-light dangerText should be deepened danger 0xBE5454, got " + lightDangerText;
+            assert lightDangerText.getRGB() != themes.get("element-light").getDanger().getRGB()
+                    : "light dangerText must differ from raw danger (AA 修复前提)";
+            org.swelement.core.ElementTheme.assertContrast(lightDangerText,
+                    themes.get("element-light").getFillBlank(), "element-light dangerText/白底");
+            assert themes.get("element-dark").getDangerText().getRGB()
+                    == themes.get("element-dark").getDanger().getRGB()
+                    : "element-dark dangerText should alias getDanger (already AA on dark fillBlank)";
+            // 默认派生互证：浅色常量锚定值必须能由 ensureContrast 复现（同一 ElementTheme.luminance 口径）
+            assert lightDangerText.getRGB() == org.swelement.core.ElementTheme.ensureContrast(
+                    themes.get("element-light").getDanger(),
+                    themes.get("element-light").getFillBlank(), 4.5f).getRGB()
+                    : "light dangerText must equal ensureContrast derivation";
+
             System.out.println("ThemeManager self-check OK");
         } finally {
             // 恢复现场

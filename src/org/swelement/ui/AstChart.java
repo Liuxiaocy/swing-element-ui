@@ -1181,7 +1181,9 @@ public abstract class AstChart extends AstDisplayComponent {
                 org.swelement.core.theme.Theme t = theme();
                 g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING,
                         java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor(t.getFillBlank());
+                // 浮层表面 token：tooltip 悬浮于图表之上，底色取 overlaySurface（暗色下提亮一级，
+                // 与弹层/浮层同源），不再与图表区 fillBlank 同色仅靠边框区分（遗留清理 2026-09-23）
+                g2.setColor(t.getOverlaySurface());
                 g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, t.getRadiusBase() * 2, t.getRadiusBase() * 2);
                 g2.setColor(t.getBorderLight());
                 g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, t.getRadiusBase() * 2, t.getRadiusBase() * 2);
@@ -1411,15 +1413,19 @@ public abstract class AstChart extends AstDisplayComponent {
         }
 
         // ⑦ 图表文字对比度：四主题 × 实际绘制色 on fillBlank ≥ 4.5（WCAG AA 最高优先级）。
-        // 轴刻度/tooltip 标题按 axisTextColor 生效色断言（textSecondary 不达标的主题回退
-        // textRegular，如 element-light #909399 对白底仅 3.08:1）。
+        // 轴刻度按 axisTextColor 生效色对 fillBlank 断言（textSecondary 不达标的主题回退
+        // textRegular，如 element-light #909399 对白底仅 3.08:1）；
+        // tooltip 文字对 overlaySurface 断言（tooltip 底色已收编浮层表面 token，
+        // 暗色 0x262727 提亮一级——遗留清理 2026-09-23）。
         try {
             for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 org.swelement.core.theme.Theme t = org.swelement.core.theme.ThemeManager.getCurrent();
-                assertContrast(axisTextColor(t), t.getFillBlank(), tn + " 轴刻度/tooltip 标题文字", 4.5f);
-                assertContrast(t.getTextRegular(), t.getFillBlank(), tn + " 图例/tooltip 名称文字", 4.5f);
-                assertContrast(t.getTextPrimary(), t.getFillBlank(), tn + " tooltip 值文字", 4.5f);
+                assertContrast(axisTextColor(t), t.getFillBlank(), tn + " 轴刻度文字", 4.5f);
+                assertContrast(axisTextColor(t), t.getOverlaySurface(), tn + " tooltip 标题文字", 4.5f);
+                assertContrast(t.getTextRegular(), t.getFillBlank(), tn + " 图例名称文字", 4.5f);
+                assertContrast(t.getTextRegular(), t.getOverlaySurface(), tn + " tooltip 名称文字", 4.5f);
+                assertContrast(t.getTextPrimary(), t.getOverlaySurface(), tn + " tooltip 值文字", 4.5f);
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(saved);

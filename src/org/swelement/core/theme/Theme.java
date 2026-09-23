@@ -65,6 +65,26 @@ public interface Theme {
     Color getDanger();
 
     /**
+     * 获取危险文字色（"红字文本"语义）：以 danger 色系直接作正文文字时的专用 token，
+     * 用于表单校验错误提示等场景。
+     * <p>
+     * 默认实现按 WCAG AA（≥4.5:1）对当前底色自动派生：
+     * {@code ElementTheme.ensureContrast(getDanger(), getFillBlank(), 4.5f)}。浅色语义下
+     * danger {@code #F56C6C} 对白底仅约 2.90:1，作正文不达 AA，故向黑混合至派生网格
+     * （每步 2.5%）最浅合格值 {@code #BE5454}（实测 4.58:1，视觉变化已记录 CHANGELOG）；
+     * 暗色主题 danger 对 {@code #141414} 已 6.36:1 达标，
+     * 故 {@link ElementDarkTheme} 覆写为直接返回 {@link #getDanger()}。
+     * <p>
+     * 注意：danger 作底色（按钮/徽章）或边框（无效标记）等非"红字文本"用途
+     * 仍用 {@link #getDanger()}，不受本 token 影响。
+     *
+     * @return 危险文字色（默认按 AA 对 fillBlank 派生的深化 danger）
+     */
+    default Color getDangerText() {
+        return org.swelement.core.ElementTheme.ensureContrast(getDanger(), getFillBlank(), 4.5f);
+    }
+
+    /**
      * 获取信息色，用于信息提示、中性状态等。
      *
      * @return 信息色

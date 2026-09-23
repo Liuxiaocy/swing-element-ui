@@ -132,6 +132,13 @@ public class ElementDarkTheme implements Theme {
     public Color getDanger() { return DANGER; }
     public Color getInfo() { return INFO; }
 
+    /**
+     * 危险文字色：暗色语义下不覆写深化——danger {@code #F56C6C} 对 fillBlank
+     * {@code #141414} 已 6.36:1（≥4.5 达标），红字文本直接用 {@link #getDanger()}。
+     */
+    @Override
+    public Color getDangerText() { return getDanger(); }
+
     /** 深色主题标记（组件状态派生公式据此分支）。 */
     public boolean isDark() { return true; }
 
@@ -238,6 +245,9 @@ public class ElementDarkTheme implements Theme {
         assert theme.getSuccess().getRGB() == new Color(0x67C23A).getRGB() : "SUCCESS mismatch";
         assert theme.getWarning().getRGB() == new Color(0xE6A23C).getRGB() : "WARNING mismatch";
         assert theme.getDanger().getRGB() == new Color(0xF56C6C).getRGB() : "DANGER mismatch";
+        // 危险文字色：暗色 danger 对 fillBlank 0x141414 已 6.36:1（≥4.5），红字文本别名 getDanger
+        assert theme.getDangerText().getRGB() == theme.getDanger().getRGB()
+                : "dark dangerText should alias getDanger (already AA on dark fillBlank)";
         assert theme.getInfo().getRGB() == new Color(0x909399).getRGB() : "INFO mismatch";
 
         assert theme.getTextPrimary().getRGB() == new Color(0xE5EAF3).getRGB() : "TEXT_PRIMARY mismatch";

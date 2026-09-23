@@ -2483,11 +2483,20 @@ public class ComponentShowcase {
         List<AstCarousel.SlidePainter> unitSlides = new ArrayList<AstCarousel.SlidePainter>();
         final Color bgA = new Color(0x409EFF);
         final Color bgB = new Color(0x67C23A);
+        // 墨色 AA 化（遗留清理 2026-09-23）：色板底为固定演示色，墨须对两块底都 ≥4.5:1。
+        // 旧白字仅 2.78:1（0x409EFF）/ 2.25:1（0x67C23A），违反 WCAG AA；
+        // 深蓝 0x1D39C4 实测同样不达标（3.10/3.84），改用深墨 0x303133（=浅色 textPrimary 字面）：
+        // 对两块底实测 4.68:1 / 5.80:1（ElementTheme.luminance 口径，下方断言自证）。
+        // 注意墨取固定值而非 ThemeManager.getCurrent().getTextPrimary()——暗色主题下 textPrimary
+        // 是浅墨，对固定亮底反而低于 3:1。
+        final Color ink = new Color(0x303133);
+        ElementTheme.assertContrast(ink, bgA, "carouselCompareUnit 墨/主蓝底");
+        ElementTheme.assertContrast(ink, bgB, "carouselCompareUnit 墨/成功绿底");
         unitSlides.add(new AstCarousel.SlidePainter() {
             public void paint(Graphics2D g, int w, int h) {
                 g.setColor(bgA);
                 g.fillRect(0, 0, w, h);
-                g.setColor(Color.WHITE);
+                g.setColor(ink);
                 g.setFont(ThemeManager.getCurrent().getFontLarge().deriveFont(Font.BOLD));
                 g.drawString("Slide 1", 24, h / 2 + 8);
             }
@@ -2496,7 +2505,7 @@ public class ComponentShowcase {
             public void paint(Graphics2D g, int w, int h) {
                 g.setColor(bgB);
                 g.fillRect(0, 0, w, h);
-                g.setColor(Color.WHITE);
+                g.setColor(ink);
                 g.setFont(ThemeManager.getCurrent().getFontLarge().deriveFont(Font.BOLD));
                 g.drawString("Slide 2", 24, h / 2 + 8);
             }
