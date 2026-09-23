@@ -95,6 +95,9 @@ public class AstLineChart extends AstChart {
             }
         }
         if (dmin > dmax) return new double[]{0d, 1d}; // 无有效值
+        double[] folded = foldReferenceDomain(new double[]{dmin, dmax}); // 参考线并入值域（P1-D①）
+        dmin = folded[0];
+        dmax = folded[1];
         if (dmax - dmin < 1e-12) {
             // 全部等值：上下各扩 10%+1，避免退化 domain（normalize 恒 0.5）
             dmin -= Math.abs(dmin) * 0.1d + 1d;
@@ -122,6 +125,7 @@ public class AstLineChart extends AstChart {
         paintYAxis(g2, plot, vs, ticks);
         paintXLabels(g2, plot, cs, d.getCategories().subList(from, to), from);
         paintXGridLines(g2, plot, cs, from, to); // 纵向网格线（轴/网格不参与入场揭示）
+        paintReferenceLines(g2, plot, vs, enterP); // 参考线（横向，网格后、系列前；随入场淡入）
         float enter = Math.max(0f, Math.min(1f, enterP));
         boolean clipEnter = enter < 1f;
         if (clipEnter) {
@@ -763,6 +767,26 @@ public class AstLineChart extends AstChart {
             line.setBrushEnabled(false);
             l12.setBrushEnabled(false);
             l12.setZoomEnabled(false);
+
+            // ⑩ 参考线（P1-D①）：值域并入 + 绘制墨迹 + 清空恢复。
+            // 墨迹探针 = 基线(无参考线)/加线两次渲染逐像素对比中「新增且红主导」的像素——
+            // 1px 虚线经基类 createGraphics 的 AA+STROKE_PURE 栅格化为两行 ~75% 覆盖
+            // （alpha≈191 且 RGB 掺 AA 偏移），既有 countColor 的 alpha≥200 门对 1px 线恒空，
+            // 故按本文件 ⑤「对照渲染防空通过」同一纪律改用基线对比（AA 不敏感、确定性）。
+            AstLineChart rchart = new AstLineChart(sample());
+            rchart.setSize(480, 320);
+            double dmaxBefore = rchart.domain()[1];
+            BufferedImage rbase = render(rchart);
+            rchart.addReferenceLine(dmaxBefore + 500d, "UCL");
+            assert rchart.domain()[1] >= dmaxBefore + 500d
+                    : "line domain must fold reference value, got " + rchart.domain()[1];
+            BufferedImage rimg = render(rchart);
+            assert countRefInk(rbase, rimg) > 8
+                    : "reference line ink must be visible on line chart, got "
+                      + countRefInk(rbase, rimg);
+            rchart.clearReferenceLines();
+            assert rchart.getReferenceLineCount() == 0 && rchart.domain()[1] == dmaxBefore
+                    : "clear restores domain";
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }
@@ -879,6 +903,24 @@ public class AstLineChart extends AstChart {
         Graphics2D g = bi.createGraphics();
         try { c.paint(g); } finally { g.dispose(); }
         return bi;
+    }
+
+    /** 自检辅助：参考线墨迹计数——基线（无参考线）与加线渲染逐像素对比中
+     *  「新增且红主导（R − max(G,B) ≥ 30）」的像素数。1px 虚线经基类 createGraphics
+     *  的 AA+STROKE_PURE 离屏栅格化为两行 ~75% 覆盖（alpha≈191、RGB 掺 AA 偏移），
+     *  countColor 的 alpha≥200 门对 1px 线恒空；基线对比 + 红主导判定对 AA 不敏感，
+     *  且标签（textSecondary 灰）、网格/系列色均不满足红主导，确定性。 */
+    private static int countRefInk(BufferedImage base, BufferedImage with) {
+        int n = 0;
+        for (int y = 0; y < with.getHeight(); y++) {
+            for (int x = 0; x < with.getWidth(); x++) {
+                if (base.getRGB(x, y) == with.getRGB(x, y)) continue;
+                int p = with.getRGB(x, y);
+                int r = (p >> 16) & 0xFF, g = (p >> 8) & 0xFF, b = p & 0xFF;
+                if (r - Math.max(g, b) >= 30) n++;
+            }
+        }
+        return n;
     }
 
     /** 自检专用：派发 press→drag→release 事件序列（brush 拖拽交互测试）。 */
