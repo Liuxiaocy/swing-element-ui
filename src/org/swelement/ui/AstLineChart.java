@@ -909,7 +909,8 @@ public class AstLineChart extends AstChart {
      *  「新增且红主导（R − max(G,B) ≥ 30）」的像素数。1px 虚线经基类 createGraphics
      *  的 AA+STROKE_PURE 离屏栅格化为两行 ~75% 覆盖（alpha≈191、RGB 掺 AA 偏移），
      *  countColor 的 alpha≥200 门对 1px 线恒空；基线对比 + 红主导判定对 AA 不敏感，
-     *  且标签（textSecondary 灰）、网格/系列色均不满足红主导，确定性。 */
+     *  且标签（textSecondary 灰）、网格/系列色均不满足红主导，确定性。样例限两系列
+     *  （默认表槽位 0/1）；槽位 4 为 danger 红系，勿加第 4 系列，否则探针前提失效。 */
     private static int countRefInk(BufferedImage base, BufferedImage with) {
         int n = 0;
         for (int y = 0; y < with.getHeight(); y++) {

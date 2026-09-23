@@ -418,7 +418,7 @@ public abstract class AstChart extends AstDisplayComponent {
         }
     }
 
-    /** 参考线快照（不可变；顺序 = 添加序）。 */
+    /** 参考线只读视图（不可变、实时反映增删；顺序 = 添加序）。 */
     public java.util.List<ReferenceLine> getReferenceLines() {
         return java.util.Collections.unmodifiableList(refLines);
     }
