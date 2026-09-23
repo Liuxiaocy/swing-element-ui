@@ -22,7 +22,7 @@ import java.awt.geom.*;
  * 零组件复用（任意 JComponent 内部直接绘制）：
  * AstIcon.paintIcon(g, Type.CARET_DOWN, ThemeManager.getCurrent().getTextRegular(), 12, 0f);
  * <p>
- * 图标清单（66 个，0..1 归一化坐标 ×size）：
+ * 图标清单（72 个，0..1 归一化坐标 ×size）：
  * CHECK, CLOSE, ARROW_UP/DOWN/LEFT/RIGHT, PLUS, MINUS, SEARCH, INFO, SUCCESS,
  * WARNING, ERROR, SETTING, USER, EYE, REFRESH, EDIT, DELETE, EYE_OFF,
  * CALENDAR, CLOCK, STAR, STAR_FILLED, BELL, MESSAGE, MORE, MENU, LINK, LOCATION,
@@ -30,7 +30,8 @@ import java.awt.geom.*;
  * FULL_SCREEN, COPY, SHARE, PRINT, CIRCLE_CHECK, CIRCLE_CLOSE, CIRCLE_WARNING,
  * CIRCLE_INFO, QUESTION, LOADING, CARET_UP/DOWN/LEFT/RIGHT,
  * CHEVRON_UP/DOWN/LEFT/RIGHT, DOUBLE_CHEVRON_LEFT/RIGHT, DELETE_FILLED,
- * EQUIPMENT, RUN, STOP, IDLE, DOWN, MAINTENANCE。
+ * EQUIPMENT, RUN, STOP, IDLE, DOWN, MAINTENANCE,
+ * WAFER, DIE, CASSETTE, LOT, MATERIAL, WAREHOUSE。
  * SF Symbols 风格线条语言：笔画宽统一 max(1.5, s×0.075) 随 size 缩放
  * （评审批 D S-15 描边加粗：16px→1.5、24px→1.8、32px→2.4），
  * 圆头线帽（CAP_ROUND）+ 圆角连接（JOIN_ROUND），直角/尖角转折用 arc/quad 曲线圆角化；
@@ -39,7 +40,7 @@ import java.awt.geom.*;
 public class AstIcon extends AstDisplayComponent implements Icon {
     // --- Icon type enum (新增 API；序号即旧 int 常量值) ---
     /**
-     * 图标类型，共 <b>66</b> 个，全部为矢量自绘（线宽随 {@code size} 缩放），下按用途分组：
+     * 图标类型，共 <b>72</b> 个，全部为矢量自绘（线宽随 {@code size} 缩放），下按用途分组：
      * <ul>
      *   <li><b>基础操作</b>：{@link #CHECK} {@link #CLOSE} {@link #PLUS} {@link #MINUS}
      *       {@link #SEARCH} {@link #REFRESH} {@link #EDIT} {@link #DELETE} {@link #COPY}
@@ -62,6 +63,8 @@ public class AstIcon extends AstDisplayComponent implements Icon {
      *       {@link #LOCATION} {@link #UPLOAD} {@link #DOWNLOAD} {@link #DELETE_FILLED}</li>
      *   <li><b>MES 设备状态</b>：{@link #EQUIPMENT} {@link #RUN} {@link #STOP}
      *       {@link #IDLE} {@link #DOWN} {@link #MAINTENANCE}</li>
+     *   <li><b>MES 晶圆物料</b>：{@link #WAFER} {@link #DIE} {@link #CASSETTE}
+     *       {@link #LOT} {@link #MATERIAL} {@link #WAREHOUSE}</li>
      * </ul>
      * <p>
      * 每个常量的中文说明见各自的 javadoc（IDE 悬停 / 补全时可提示）。
@@ -201,7 +204,19 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         /** 故障（八角 + 实心横杠）：设备故障/报警停机 */
         DOWN,
         /** 保养（扳手）：设备保养/维修（PM） */
-        MAINTENANCE
+        MAINTENANCE,
+        /** 晶圆（外圆 + die 网格 + 底部 notch）：硅片、晶圆相关页面 */
+        WAFER,
+        /** 芯粒（2×2 分格正方形）：die、颗粒 */
+        DIE,
+        /** 硅片盒（开口容器 + 晶圆侧视线）：cassette、花篮 */
+        CASSETTE,
+        /** 批次（叠放两层）：lot、批次列表 */
+        LOT,
+        /** 物料（纸箱 + 开盖）：物料、耗材 */
+        MATERIAL,
+        /** 仓库（山墙房形 + 门）：仓库、库存 */
+        WAREHOUSE
     }
 
     private static final Type[] TYPES = Type.values();
@@ -565,6 +580,12 @@ public class AstIcon extends AstDisplayComponent implements Icon {
             case IDLE: drawIdle(g2, s); break;
             case DOWN: drawDown(g2, s); break;
             case MAINTENANCE: drawMaintenance(g2, s); break;
+            case WAFER: drawWafer(g2, s); break;
+            case DIE: drawDie(g2, s); break;
+            case CASSETTE: drawCassette(g2, s); break;
+            case LOT: drawLot(g2, s); break;
+            case MATERIAL: drawMaterial(g2, s); break;
+            case WAREHOUSE: drawWarehouse(g2, s); break;
             default: break;
         }
     }
@@ -1340,6 +1361,99 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         g2.draw(p);
     }
 
+    /** 晶圆：外圆 + 内部 2×2 die 网格 + 底部 notch 缺口。 */
+    private static void drawWafer(Graphics2D g2, float s) {
+        stroke(g2, s);
+        g2.draw(new Ellipse2D.Float(s * 0.08f, s * 0.08f, s * 0.84f, s * 0.84f));
+        Path2D p = new Path2D.Float();                       // die 网格（内接方区内 2H+2V）
+        p.moveTo(s * 0.26f, s * 0.42f);
+        p.lineTo(s * 0.74f, s * 0.42f);
+        p.moveTo(s * 0.26f, s * 0.58f);
+        p.lineTo(s * 0.74f, s * 0.58f);
+        p.moveTo(s * 0.42f, s * 0.26f);
+        p.lineTo(s * 0.42f, s * 0.74f);
+        p.moveTo(s * 0.58f, s * 0.26f);
+        p.lineTo(s * 0.58f, s * 0.74f);
+        g2.draw(p);
+        Path2D n = new Path2D.Float();                       // 底部 notch 缺口
+        n.moveTo(s * 0.46f, s * 0.916f);
+        n.lineTo(s * 0.50f, s * 0.948f);
+        n.lineTo(s * 0.54f, s * 0.916f);
+        g2.draw(n);
+    }
+
+    /** 芯粒：圆角正方形 + 十字分为 2×2。 */
+    private static void drawDie(Graphics2D g2, float s) {
+        stroke(g2, s);
+        g2.draw(new RoundRectangle2D.Float(s * 0.16f, s * 0.16f, s * 0.68f, s * 0.68f, s * 0.06f, s * 0.06f));
+        Path2D p = new Path2D.Float();
+        p.moveTo(s * 0.50f, s * 0.16f);
+        p.lineTo(s * 0.50f, s * 0.84f);
+        p.moveTo(s * 0.16f, s * 0.50f);
+        p.lineTo(s * 0.84f, s * 0.50f);
+        g2.draw(p);
+    }
+
+    /** 硅片盒：U 形开口容器 + 内部 3 条晶圆侧视横线。 */
+    private static void drawCassette(Graphics2D g2, float s) {
+        stroke(g2, s);
+        Path2D p = new Path2D.Float();
+        p.moveTo(s * 0.24f, s * 0.14f);
+        p.lineTo(s * 0.24f, s * 0.86f);
+        p.lineTo(s * 0.76f, s * 0.86f);
+        p.lineTo(s * 0.76f, s * 0.14f);
+        g2.draw(p);
+        Path2D w = new Path2D.Float();
+        w.moveTo(s * 0.32f, s * 0.32f);
+        w.lineTo(s * 0.68f, s * 0.32f);
+        w.moveTo(s * 0.32f, s * 0.50f);
+        w.lineTo(s * 0.68f, s * 0.50f);
+        w.moveTo(s * 0.32f, s * 0.68f);
+        w.lineTo(s * 0.68f, s * 0.68f);
+        g2.draw(w);
+    }
+
+    /** 批次：上下叠放的两层圆角矩形。 */
+    private static void drawLot(Graphics2D g2, float s) {
+        stroke(g2, s);
+        g2.draw(new RoundRectangle2D.Float(s * 0.16f, s * 0.18f, s * 0.68f, s * 0.28f, s * 0.06f, s * 0.06f));
+        g2.draw(new RoundRectangle2D.Float(s * 0.16f, s * 0.54f, s * 0.68f, s * 0.28f, s * 0.06f, s * 0.06f));
+    }
+
+    /** 物料：纸箱 + 顶部开盖折线 + 中缝胶带短竖线。 */
+    private static void drawMaterial(Graphics2D g2, float s) {
+        stroke(g2, s);
+        g2.draw(new RoundRectangle2D.Float(s * 0.16f, s * 0.26f, s * 0.68f, s * 0.56f, s * 0.06f, s * 0.06f));
+        Path2D p = new Path2D.Float();
+        p.moveTo(s * 0.16f, s * 0.26f);
+        p.lineTo(s * 0.32f, s * 0.12f);
+        p.lineTo(s * 0.84f, s * 0.12f);
+        p.lineTo(s * 0.84f, s * 0.26f);
+        p.moveTo(s * 0.50f, s * 0.44f);
+        p.lineTo(s * 0.50f, s * 0.60f);
+        g2.draw(p);
+    }
+
+    /** 仓库：山墙屋顶 + 墙体 + 门。 */
+    private static void drawWarehouse(Graphics2D g2, float s) {
+        stroke(g2, s);
+        Path2D r = new Path2D.Float();
+        r.moveTo(s * 0.08f, s * 0.44f);
+        r.lineTo(s * 0.50f, s * 0.12f);
+        r.lineTo(s * 0.92f, s * 0.44f);
+        g2.draw(r);
+        Path2D b = new Path2D.Float();
+        b.moveTo(s * 0.18f, s * 0.42f);
+        b.lineTo(s * 0.18f, s * 0.86f);
+        b.lineTo(s * 0.82f, s * 0.86f);
+        b.lineTo(s * 0.82f, s * 0.42f);
+        b.moveTo(s * 0.40f, s * 0.86f);
+        b.lineTo(s * 0.40f, s * 0.62f);
+        b.lineTo(s * 0.60f, s * 0.62f);
+        b.lineTo(s * 0.60f, s * 0.86f);
+        g2.draw(b);
+    }
+
     // --- Self-check ---
     @Override
     protected void selfCheck() {
@@ -1440,7 +1554,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         // 旧 int 构造器与枚举构造器等价
         assert new AstIcon(CLOSE).getTypeEnum() == Type.CLOSE : "int ctor must map to enum";
         assert new AstIcon(Type.LOADING).getType() == Type.LOADING.ordinal() : "enum ctor ordinal";
-        assert TYPES.length == 66 : "icon count, got " + TYPES.length;
+        assert TYPES.length == 72 : "icon count, got " + TYPES.length;
 
         // 每个图标绘制非空（对比白底，非白像素 > 3）
         final Throwable[] err = {null};
