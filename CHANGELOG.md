@@ -5,6 +5,9 @@
 ---
 
 ## [未发布]
+### 实时性基础设施（P1-A）
+- 实时性基础设施（P1-A）：新增 framework.util.Debouncer（trailing 防抖）/ Throttler（leading+trailing 节流，状态机冷却不读墙钟）与 framework.AsyncTasks（SwingWorker 封装——后台执行、回调必在 EDT、异常解包、可取消）；docs/framework 新增《异步与节流》页（含 AstProgressOverlay/AstLoading 对接模式）。自检 121→124 项。
+
 ### 图表参考线 API（P1-D①）
 - 图表参考线 API（P1-D①）：AstLineChart/AstScatterChart/AstBarChart 新增 addReferenceLine/clearReferenceLines——横向数据坐标线（默认主题 danger 派生墨虚线 + 右端标签），值自动并入 y 域，不随缩放窗口跳动；SPC 控制图（P1-D③）前置。默认线色取主题 danger 的非文本 3:1 派生墨（浅色 #F56C6C→#EF6969、暗色原色不变；AstRate warning 墨同款 ensureContrast 惯例——浅色 danger 原色对白底仅 2.90:1，未达 WCAG 1.4.11 非文本线）。
 

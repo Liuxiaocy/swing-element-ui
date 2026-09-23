@@ -87,3 +87,4 @@ public class HelloButton extends AstInteractiveComponent {
 - [主题系统](theme-system.md) - Theme API、自定义主题、主题切换
 - [动画系统](animation-system.md) - Easing 缓动、Animator、AnimationManager
 - [自定义组件开发](custom-component.md) - 基类选择、开发步骤、完整示例、绘制规范
+- [异步与节流](async-and-throttle.md) - Debouncer 防抖、Throttler 节流、AsyncTasks 异步任务（MES 实时场景）
