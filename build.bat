@@ -55,6 +55,10 @@ echo --- PaintingHelper self-check ---
 "%JRUN%" -ea -cp out org.swelement.framework.util.PaintingHelper
 if %ERRORLEVEL% NEQ 0 ( echo PaintingHelper self-check FAILED & exit /b 1 )
 
+echo --- Debouncer self-check ---
+"%JRUN%" -ea -cp out org.swelement.framework.util.Debouncer
+if %ERRORLEVEL% NEQ 0 ( echo Debouncer self-check FAILED & exit /b 1 )
+
 echo --- CloseButton self-check ---
 "%JRUN%" -ea -cp out org.swelement.ui.AstCloseButton
 if %ERRORLEVEL% NEQ 0 ( echo CloseButton self-check FAILED & exit /b 1 )
