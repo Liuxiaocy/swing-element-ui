@@ -13,6 +13,7 @@ import org.swelement.framework.AstDisplayComponent;
 import javax.swing.JComponent;
 import javax.swing.SwingUtilities;
 import java.awt.BorderLayout;
+import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Container;
 import java.awt.Dimension;
@@ -23,6 +24,7 @@ import java.awt.Graphics2D;
 import java.awt.Insets;
 import java.awt.Point;
 import java.awt.Rectangle;
+import java.awt.Stroke;
 import javax.swing.JFrame;
 import javax.swing.JPanel;
 import java.awt.Window;
@@ -45,6 +47,7 @@ import java.util.List;
  * 定时器指数缓动趋近（丝滑移动，取代 spec §13 原「命中变更才重定位」退化方案）；
  * 离开绘图区后面板保留 600ms 宽限期，期内重入则取消隐藏并平滑飞向新鼠标位置，
  * 移动过程中展示数据随命中图元实时更新。
+ * 参考线：addReferenceLine 系列（横向数据坐标线，值域自动并入；P1-D①）。
  */
 public abstract class AstChart extends AstDisplayComponent {
 
@@ -180,6 +183,16 @@ public abstract class AstChart extends AstDisplayComponent {
         /** 选区清除：plot 内单击（未成选区）或选区无命中。 */
         void brushCleared();
     }
+
+    // ==================== 参考线（P1-D①） ====================
+
+    /** 参考线列表（添加序即绘制序；P1-D① spec §2）。 */
+    private final java.util.List<ReferenceLine> refLines = new java.util.ArrayList<ReferenceLine>();
+    /** 参考线描边：1px 虚线（4/4）/实线；网格同级的家具层线宽。 */
+    private static final Stroke REF_DASH_STROKE = new BasicStroke(1f,
+            BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 0f, new float[]{4f, 4f}, 0f);
+    private static final Stroke REF_SOLID_STROKE = new BasicStroke(1f,
+            BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
 
     /** 图例项模型：名称/颜色/是否启用/点击回调。 */
     protected static final class LegendItem {
@@ -341,6 +354,142 @@ public abstract class AstChart extends AstDisplayComponent {
     }
 
     public boolean isLegendVertical() { return legendVertical; }
+
+    // ==================== 参考线（P1-D①） ====================
+
+    /** 参考线：横向数据坐标线（SPC 控制限、目标线、告警阈值）；value 必须有限。 */
+    public static final class ReferenceLine {
+        /** 线的 y 值（数据坐标，有限值）。 */
+        public final double value;
+        /** 右端标签（null = 不画标签）。 */
+        public final String label;
+        /** 线色（null = 跟随主题 danger 派生墨色，对图表表面 ≥3:1）。 */
+        public final Color color;
+        /** 是否虚线（默认 true）。 */
+        public final boolean dashed;
+
+        /**
+         * 构造参考线。
+         *
+         * @param value  y 值（数据坐标，必须有限）
+         * @param label  右端标签（null = 不画）
+         * @param color  线色（null = 主题 danger 派生墨）
+         * @param dashed 虚线（true）或实线（false）
+         */
+        public ReferenceLine(double value, String label, Color color, boolean dashed) {
+            if (!Double.isFinite(value)) throw new IllegalArgumentException("value must be finite");
+            this.value = value;
+            this.label = label;
+            this.color = color;
+            this.dashed = dashed;
+        }
+    }
+
+    /** 添加参考线：默认无标签、主题 danger 派生墨色、虚线。 */
+    public void addReferenceLine(double value) {
+        addRefLine(new ReferenceLine(value, null, null, true));
+    }
+
+    /** 添加带标签的参考线（默认主题 danger 派生墨色、虚线）。 */
+    public void addReferenceLine(double value, String label) {
+        addRefLine(new ReferenceLine(value, label, null, true));
+    }
+
+    /** 添加带标签与线色的参考线（默认虚线）。 */
+    public void addReferenceLine(double value, String label, Color color) {
+        addRefLine(new ReferenceLine(value, label, color, true));
+    }
+
+    /** 添加全参参考线。 */
+    public void addReferenceLine(double value, String label, Color color, boolean dashed) {
+        addRefLine(new ReferenceLine(value, label, color, dashed));
+    }
+
+    private void addRefLine(ReferenceLine r) {
+        refLines.add(r);
+        repaint();
+    }
+
+    /** 清空全部参考线。 */
+    public void clearReferenceLines() {
+        if (!refLines.isEmpty()) {
+            refLines.clear();
+            repaint();
+        }
+    }
+
+    /** 参考线快照（不可变；顺序 = 添加序）。 */
+    public java.util.List<ReferenceLine> getReferenceLines() {
+        return java.util.Collections.unmodifiableList(refLines);
+    }
+
+    /** 参考线数量。 */
+    public int getReferenceLineCount() {
+        return refLines.size();
+    }
+
+    /**
+     * 值域并入参考线值：子类 domain() 在数据扫描后、padding/退化处理前调用；
+     * 把 [dm0,dm1] 扩到包含全部线值（spec §4——UCL 高于数据极值时图必须能看到线）。
+     * 空列表原样返回。
+     */
+    protected double[] foldReferenceDomain(double[] dm) {
+        if (refLines.isEmpty() || dm == null || dm.length < 2) return dm;
+        double lo = dm[0], hi = dm[1];
+        for (ReferenceLine r : refLines) lo = Math.min(lo, r.value);
+        for (ReferenceLine r : refLines) hi = Math.max(hi, r.value);
+        return new double[]{lo, hi};
+    }
+
+    /**
+     * 绘制参考线（横向虚/实线 + 右端标签）：由值轴子类在网格之后、系列之前调用。
+     * 线随入场进度淡入（0.15 下限，与散点整体淡入同口径）；标签用 textSecondary
+     * （AA 由主题 token 保证），右对齐绘图区右缘、线上方 spaceXs 处（贴顶改画线下方）。
+     * <p>线随入场淡入使用全量域（调用方传全量 ys）——参考线不随缩放窗口跳动（spec §3）。
+     *
+     * @param g2     图形上下文
+     * @param plot   绘图区
+     * @param ys     值轴刻度（全量域——参考线不随缩放窗口跳动）
+     * @param enterP 入场进度 [0,1]
+     */
+    protected void paintReferenceLines(Graphics2D g2, Rectangle plot, LinearScale ys, float enterP) {
+        if (refLines.isEmpty()) return;
+        float a = 0.15f + 0.85f * Math.max(0f, Math.min(1f, enterP));
+        Graphics2D g = (Graphics2D) g2.create();
+        try {
+            g.clip(plot);
+            FontMetrics fm = g.getFontMetrics(theme().getFontCaption());
+            for (ReferenceLine r : refLines) {
+                int y = plotY(ys, plot, r.value);
+                if (y < plot.y || y > plot.y + plot.height) continue; // 域外防御（域应已折入）
+                Color c = r.color != null ? r.color : refLineInk();
+                g.setColor(withAlpha(c, a));
+                g.setStroke(r.dashed ? REF_DASH_STROKE : REF_SOLID_STROKE);
+                g.drawLine(plot.x, y, plot.x + plot.width, y);
+                if (r.label != null) {
+                    g.setColor(withAlpha(theme().getTextSecondary(), a));
+                    int tw = fm.stringWidth(r.label);
+                    boolean above = y - theme().getSpaceXs() - fm.getDescent() >= plot.y;
+                    int ty = above ? y - theme().getSpaceXs() - fm.getDescent()
+                            : y + fm.getAscent() + theme().getSpaceXs();
+                    g.drawString(r.label, plot.x + plot.width - tw, ty);
+                }
+            }
+        } finally {
+            g.dispose();
+        }
+    }
+
+    /**
+     * 参考线默认墨色：主题 danger 派生至对图表表面（fillBlank）≥3:1（WCAG 1.4.11 非文本）。
+     * element-light danger #F56C6C 对白底仅 2.90:1，按每步 2.5% 向黑派生 #EF6969（3.05:1）；
+     * element-dark danger 对 fillBlank #141414 已 6.35:1，原样返回。主题常量不动——
+     * 与 AstRate.warningInk / AstButton focusInk 同款「派生墨」惯例。
+     */
+    private Color refLineInk() {
+        return org.swelement.core.ElementTheme.ensureContrast(
+                theme().getDanger(), theme().getFillBlank(), 3.0f);
+    }
 
     // ==================== dataZoom 查询 API（V4 T8） ====================
 
@@ -1937,6 +2086,63 @@ public abstract class AstChart extends AstDisplayComponent {
 
         // ⑧ 移除层级安全（removeNotify→hideChartTip 不抛异常）
         c.removeNotify();
+
+        // ⑨ 参考线 API（P1-D①）：校验 / 快照不可变 / 域并入数学 / 默认墨色双主题 ≥3:1
+        AstChart rc = stub();
+        assert rc.getReferenceLineCount() == 0 : "no ref lines initially";
+        rc.addReferenceLine(1.2d, "UCL");
+        rc.addReferenceLine(0.3d);
+        assert rc.getReferenceLineCount() == 2 : "two ref lines";
+        assert rc.getReferenceLines().get(0).value == 1.2d : "ref order = add order";
+        assert rc.getReferenceLines().get(0).dashed : "default dashed";
+        assert rc.getReferenceLines().get(1).label == null : "labelless overload";
+        boolean threw = false;
+        try {
+            rc.addReferenceLine(Double.NaN);
+        } catch (IllegalArgumentException e) {
+            threw = true;
+        }
+        assert threw : "NaN reference value must be rejected";
+        threw = false;
+        try {
+            rc.addReferenceLine(Double.POSITIVE_INFINITY);
+        } catch (IllegalArgumentException e) {
+            threw = true;
+        }
+        assert threw : "infinite reference value must be rejected";
+        threw = false;
+        try {
+            rc.getReferenceLines().add(new AstChart.ReferenceLine(0d, null, null, true));
+        } catch (UnsupportedOperationException e) {
+            threw = true;
+        }
+        assert threw : "reference lines view must be unmodifiable";
+        double[] folded = rc.foldReferenceDomain(new double[]{0d, 1d});
+        assert folded[0] <= 0.3d && folded[1] >= 1.2d
+                : "domain must fold reference values, got [" + folded[0] + "," + folded[1] + "]";
+        rc.clearReferenceLines();
+        assert rc.getReferenceLineCount() == 0 : "clear ref lines";
+        double[] id = rc.foldReferenceDomain(new double[]{2d, 3d});
+        assert id[0] == 2d && id[1] == 3d : "empty fold is identity";
+        // 默认线色（refLineInk 派生墨，非文本图形）对图表表面 fillBlank 与浮层表面
+        // overlaySurface 均 ≥3:1（WCAG 1.4.11），明暗双主题。断言入口 = 项目现有
+        // SelfCheckBase.assertContrast(fg, bg, where, minRatio)（非文本传 3.0f）；
+        // element-light danger #F56C6C 对白底仅 2.90:1，故默认墨经 ensureContrast
+        // 派生（#EF6969=3.05:1）而非改主题色（dark #F56C6C 对 #141414 已 6.35:1 原样）。
+        String savedInkTheme = org.swelement.core.theme.ThemeManager.getCurrent().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                org.swelement.core.theme.Theme rt = org.swelement.core.theme.ThemeManager.getCurrent();
+                Color ink = refLineInk();
+                assertContrast(ink, rt.getFillBlank(), tn + " refLine ink on chart surface", 3.0f);
+                assertContrast(ink, rt.getOverlaySurface(), tn + " refLine ink on overlay surface", 3.0f);
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedInkTheme);
+        }
+        assert org.swelement.core.theme.ThemeManager.getCurrent().getName().equals(savedInkTheme)
+                : "恢复主题现场";
 
         System.out.println("AstChart self-check OK");
     }
