@@ -22,7 +22,7 @@ import java.awt.geom.*;
  * 零组件复用（任意 JComponent 内部直接绘制）：
  * AstIcon.paintIcon(g, Type.CARET_DOWN, ThemeManager.getCurrent().getTextRegular(), 12, 0f);
  * <p>
- * 图标清单（78 个，0..1 归一化坐标 ×size）：
+ * 图标清单（82 个，0..1 归一化坐标 ×size）：
  * CHECK, CLOSE, ARROW_UP/DOWN/LEFT/RIGHT, PLUS, MINUS, SEARCH, INFO, SUCCESS,
  * WARNING, ERROR, SETTING, USER, EYE, REFRESH, EDIT, DELETE, EYE_OFF,
  * CALENDAR, CLOCK, STAR, STAR_FILLED, BELL, MESSAGE, MORE, MENU, LINK, LOCATION,
@@ -32,7 +32,8 @@ import java.awt.geom.*;
  * CHEVRON_UP/DOWN/LEFT/RIGHT, DOUBLE_CHEVRON_LEFT/RIGHT, DELETE_FILLED,
  * EQUIPMENT, RUN, STOP, IDLE, DOWN, MAINTENANCE,
  * WAFER, DIE, CASSETTE, LOT, MATERIAL, WAREHOUSE,
- * TEMPERATURE, PRESSURE, FLOW, POWER, RECIPE, THICKNESS。
+ * TEMPERATURE, PRESSURE, FLOW, POWER, RECIPE, THICKNESS,
+ * SPLIT, MERGE, BYPASS, REWORK。
  * SF Symbols 风格线条语言：笔画宽统一 max(1.5, s×0.075) 随 size 缩放
  * （评审批 D S-15 描边加粗：16px→1.5、24px→1.8、32px→2.4），
  * 圆头线帽（CAP_ROUND）+ 圆角连接（JOIN_ROUND），直角/尖角转折用 arc/quad 曲线圆角化；
@@ -41,7 +42,7 @@ import java.awt.geom.*;
 public class AstIcon extends AstDisplayComponent implements Icon {
     // --- Icon type enum (新增 API；序号即旧 int 常量值) ---
     /**
-     * 图标类型，共 <b>78</b> 个，全部为矢量自绘（线宽随 {@code size} 缩放），下按用途分组：
+     * 图标类型，共 <b>82</b> 个，全部为矢量自绘（线宽随 {@code size} 缩放），下按用途分组：
      * <ul>
      *   <li><b>基础操作</b>：{@link #CHECK} {@link #CLOSE} {@link #PLUS} {@link #MINUS}
      *       {@link #SEARCH} {@link #REFRESH} {@link #EDIT} {@link #DELETE} {@link #COPY}
@@ -67,6 +68,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
      *   <li><b>MES 晶圆物料</b>：{@link #WAFER} {@link #DIE} {@link #CASSETTE}
      *       {@link #LOT} {@link #MATERIAL} {@link #WAREHOUSE}</li>
      *   <li><b>MES 工艺参数</b>：{@link #TEMPERATURE} {@link #PRESSURE} {@link #FLOW} {@link #POWER} {@link #RECIPE} {@link #THICKNESS}</li>
+     *   <li><b>MES 批次操作</b>：{@link #SPLIT} {@link #MERGE} {@link #BYPASS} {@link #REWORK}</li>
      * </ul>
      * <p>
      * 每个常量的中文说明见各自的 javadoc（IDE 悬停 / 补全时可提示）。
@@ -230,7 +232,15 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         /** 配方（文件 + 参数行）：recipe、程序 */
         RECIPE,
         /** 厚度（上下被测面 + 双向箭头）：厚度/尺寸测量 */
-        THICKNESS
+        THICKNESS,
+        /** 拆批（一入两出，实心节点）：批次拆分 */
+        SPLIT,
+        /** 合批（两入一出，实心节点）：批次合并 */
+        MERGE,
+        /** 跳站（拱形绕过站点）：bypass、越站 */
+        BYPASS,
+        /** 返工（U 形回转箭头）：rework、重入 */
+        REWORK
     }
 
     private static final Type[] TYPES = Type.values();
@@ -606,6 +616,10 @@ public class AstIcon extends AstDisplayComponent implements Icon {
             case POWER: drawPower(g2, s); break;
             case RECIPE: drawRecipe(g2, s); break;
             case THICKNESS: drawThickness(g2, s); break;
+            case SPLIT: drawSplit(g2, s); break;
+            case MERGE: drawMerge(g2, s); break;
+            case BYPASS: drawBypass(g2, s); break;
+            case REWORK: drawRework(g2, s); break;
             default: break;
         }
     }
@@ -1572,6 +1586,66 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         g2.fill(a);
     }
 
+    /** 拆批：源节点 → 主干 → 上下两分支，各带实心批次节点。 */
+    private static void drawSplit(Graphics2D g2, float s) {
+        stroke(g2, s);
+        Path2D p = new Path2D.Float();
+        p.moveTo(s * 0.14f, s * 0.50f);
+        p.lineTo(s * 0.44f, s * 0.50f);
+        p.lineTo(s * 0.82f, s * 0.20f);
+        p.moveTo(s * 0.44f, s * 0.50f);
+        p.lineTo(s * 0.82f, s * 0.80f);
+        g2.draw(p);
+        g2.fill(new Ellipse2D.Float(s * 0.06f, s * 0.44f, s * 0.12f, s * 0.12f));
+        g2.fill(new Ellipse2D.Float(s * 0.80f, s * 0.14f, s * 0.12f, s * 0.12f));
+        g2.fill(new Ellipse2D.Float(s * 0.80f, s * 0.74f, s * 0.12f, s * 0.12f));
+    }
+
+    /** 合批：左右两源节点汇入主干 → 目标节点。 */
+    private static void drawMerge(Graphics2D g2, float s) {
+        stroke(g2, s);
+        Path2D p = new Path2D.Float();
+        p.moveTo(s * 0.18f, s * 0.20f);
+        p.lineTo(s * 0.56f, s * 0.50f);
+        p.lineTo(s * 0.84f, s * 0.50f);
+        p.moveTo(s * 0.18f, s * 0.80f);
+        p.lineTo(s * 0.56f, s * 0.50f);
+        g2.draw(p);
+        g2.fill(new Ellipse2D.Float(s * 0.06f, s * 0.14f, s * 0.12f, s * 0.12f));
+        g2.fill(new Ellipse2D.Float(s * 0.06f, s * 0.74f, s * 0.12f, s * 0.12f));
+        g2.fill(new Ellipse2D.Float(s * 0.80f, s * 0.44f, s * 0.12f, s * 0.12f));
+    }
+
+    /** 跳站：入口线 → 拱形越过站点框 → 出口线。 */
+    private static void drawBypass(Graphics2D g2, float s) {
+        stroke(g2, s);
+        g2.draw(new RoundRectangle2D.Float(s * 0.34f, s * 0.44f, s * 0.32f, s * 0.32f, s * 0.06f, s * 0.06f));
+        Path2D p = new Path2D.Float();
+        p.moveTo(s * 0.08f, s * 0.60f);
+        p.lineTo(s * 0.20f, s * 0.60f);
+        p.quadTo(s * 0.50f, s * 0.00f, s * 0.80f, s * 0.60f);
+        p.lineTo(s * 0.92f, s * 0.60f);
+        g2.draw(p);
+    }
+
+    /** 返工：右侧下行 → 圆角 U 形回转 → 左侧上行 + 实心上箭头。 */
+    private static void drawRework(Graphics2D g2, float s) {
+        stroke(g2, s);
+        Path2D p = new Path2D.Float();
+        p.moveTo(s * 0.70f, s * 0.12f);
+        p.lineTo(s * 0.70f, s * 0.58f);
+        p.quadTo(s * 0.70f, s * 0.84f, s * 0.44f, s * 0.84f);
+        p.quadTo(s * 0.24f, s * 0.84f, s * 0.24f, s * 0.58f);
+        p.lineTo(s * 0.24f, s * 0.30f);
+        g2.draw(p);
+        Path2D a = new Path2D.Float();
+        a.moveTo(s * 0.24f, s * 0.12f);
+        a.lineTo(s * 0.15f, s * 0.28f);
+        a.lineTo(s * 0.33f, s * 0.28f);
+        a.closePath();
+        g2.fill(a);
+    }
+
     // --- Self-check ---
     @Override
     protected void selfCheck() {
@@ -1672,7 +1746,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         // 旧 int 构造器与枚举构造器等价
         assert new AstIcon(CLOSE).getTypeEnum() == Type.CLOSE : "int ctor must map to enum";
         assert new AstIcon(Type.LOADING).getType() == Type.LOADING.ordinal() : "enum ctor ordinal";
-        assert TYPES.length == 78 : "icon count, got " + TYPES.length;
+        assert TYPES.length == 82 : "icon count, got " + TYPES.length;
 
         // 每个图标绘制非空（对比白底，非白像素 > 3）
         final Throwable[] err = {null};
