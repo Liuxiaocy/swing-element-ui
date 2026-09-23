@@ -893,17 +893,17 @@ draw 方法追加（锚点方式同前）：
     private static void drawBarcode(Graphics2D g2, float s) {
         stroke(g2, s);
         Path2D thin = new Path2D.Float();
-        thin.moveTo(s * 0.20f, s * 0.20f);
-        thin.lineTo(s * 0.20f, s * 0.80f);
-        thin.moveTo(s * 0.38f, s * 0.20f);
-        thin.lineTo(s * 0.38f, s * 0.80f);
-        thin.moveTo(s * 0.60f, s * 0.20f);
-        thin.lineTo(s * 0.60f, s * 0.80f);
-        thin.moveTo(s * 0.78f, s * 0.20f);
-        thin.lineTo(s * 0.78f, s * 0.80f);
+        thin.moveTo(s * 0.14f, s * 0.20f);
+        thin.lineTo(s * 0.14f, s * 0.80f);
+        thin.moveTo(s * 0.40f, s * 0.20f);
+        thin.lineTo(s * 0.40f, s * 0.80f);
+        thin.moveTo(s * 0.56f, s * 0.20f);
+        thin.lineTo(s * 0.56f, s * 0.80f);
+        thin.moveTo(s * 0.82f, s * 0.20f);
+        thin.lineTo(s * 0.82f, s * 0.80f);
         g2.draw(thin);
-        g2.fill(new Rectangle2D.Float(s * 0.28f, s * 0.20f, s * 0.05f, s * 0.60f));
-        g2.fill(new Rectangle2D.Float(s * 0.66f, s * 0.20f, s * 0.05f, s * 0.60f));
+        g2.fill(new Rectangle2D.Float(s * 0.24f, s * 0.20f, s * 0.10f, s * 0.60f));
+        g2.fill(new Rectangle2D.Float(s * 0.66f, s * 0.20f, s * 0.10f, s * 0.60f));
         Path2D base = new Path2D.Float();
         base.moveTo(s * 0.16f, s * 0.90f);
         base.lineTo(s * 0.84f, s * 0.90f);
@@ -1047,5 +1047,5 @@ git commit -m "docs(changelog): MES 图标扩展 27 枚条目"
 
 1. `Type` 枚举 87 个常量，旧 20 个 int 常量序号断言不动、继续通过（追加式扩展零破坏）。
 2. `build.bat` 与 `run-checks.bat` 全绿；AstIcon self-check 输出 `(87 icons)`。
-3. 每枚新图标在 12/16/24/48px 下非空墨迹（像素断言自动覆盖）且无越界裁边（坐标 ≤0.96 约束）。
+3. 每枚新图标经 selfCheck 全枚举像素断言（24px）非空墨迹；16/24/32px 多尺寸抽样与 demo 网格（30px）渲染覆盖 legacy 与新图标家族，坐标 ≤0.96 约束保证无越界裁边。
 4. javadoc（类注释清单、Type 分组、逐常量说明）与实现一致，DocSnippetCheck 不受影响。
