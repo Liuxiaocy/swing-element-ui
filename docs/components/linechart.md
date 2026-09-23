@@ -27,5 +27,27 @@ chart.setArea(true);   // true = 面积填充（系列色 15% alpha）
 | `setLegendVisible(boolean)` | 图例显隐 |
 | `setSmooth(boolean)` / `isSmooth()` | 平滑曲线（默认 false，直线） |
 | `setArea(boolean)` / `isArea()` | 面积填充（默认 false） |
+| `addReferenceLine(double)` 四重载 / `clearReferenceLines()` | 参考线（AstChart 基类，见下节） |
+
+## 参考线
+
+`addReferenceLine` 系列添加横向数据坐标参考线（SPC 控制限、目标线、告警阈值）：
+值自动并入 y 域（线值在数据极值之外时图仍能看到线）、不随缩放窗口跳动（始终用全量域）；
+默认主题 danger 派生色虚线（1px，对图表表面保证 ≥3:1）+ 右端标签，标签文字用次级文字色，
+右对齐绘图区右缘、线上方一格间距处。`getReferenceLines()` 返回不可变快照。
+
+```java
+import org.swelement.chart.ChartData;
+import org.swelement.chart.Series;
+import org.swelement.ui.AstLineChart;
+
+ChartData data = new ChartData(java.util.Arrays.asList("9:00", "10:00", "11:00", "12:00", "13:00"));
+data.addSeries(new Series("浓度", 0.8, 1.1, 0.9, 1.05, 0.95));
+AstLineChart chart = new AstLineChart();
+chart.setTitle("浓度监控");
+chart.setChartData(data);
+chart.addReferenceLine(1.2, "UCL"); // 上控制限：默认 danger 派生色、虚线
+chart.addReferenceLine(0.4, "LCL"); // 下控制限；四重载可另指定线色/虚实
+```
 
 自检：`java -ea -cp out org.swelement.ui.AstLineChart`
