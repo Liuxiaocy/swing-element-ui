@@ -5,6 +5,8 @@ import org.swelement.core.theme.Theme;
 import org.swelement.core.theme.ThemeManager;
 
 import javax.swing.*;
+import javax.swing.event.ListSelectionEvent;
+import javax.swing.event.ListSelectionListener;
 import javax.swing.event.RowSorterEvent;
 import javax.swing.event.RowSorterListener;
 import javax.swing.table.DefaultTableCellRenderer;
@@ -227,8 +229,17 @@ class AstTableCore extends JComponent {
         }
     }
 
-    /** 表格级监听：hover 追踪 + 行点击回调 + 表头点击排序。 */
+    /** 表格级监听：hover 追踪 + 行点击回调 + 表头点击排序 + 选中变化全量重绘（P1-C② 终审 I1）。 */
     private void installTableListeners() {
+        // I1：JTable 选中变化的局部重绘只标首/末行脏区，跨行合并区的被覆盖段会短暂残留
+        // 旧的未选中底（两色）。合并底随选中语义走（rowBackground → selectedBg），与 hover
+        // 同一先例（下方 mouseMoved：hover 行变化即 table.repaint() 全量重绘）——选中变化
+        // 远稀于 hover 移动，全量重绘不引入新成本量级，也不必逐次重算合并几何取并集脏区。
+        table.getSelectionModel().addListSelectionListener(new ListSelectionListener() {
+            @Override public void valueChanged(ListSelectionEvent e) {
+                if (!e.getValueIsAdjusting()) table.repaint();
+            }
+        });
         table.addMouseMotionListener(new MouseMotionAdapter() {
             @Override public void mouseMoved(MouseEvent e) {
                 int r = rowAtPointClamped(e.getPoint());
@@ -328,17 +339,23 @@ class AstTableCore extends JComponent {
     private int maxSpanRows = 1;
 
     /**
-     * 重算 {@link #spansPresent} 与 {@link #maxSpanRows}：遍历可见数据行（跳过展开详情行）
-     * × 叶子列探测非 1x1 span 并取最大 rowspan。仅在 refresh（数据变更）时执行——
-     * 逐帧的 span 扫描经 paintSpans 的 clip 窗口界定，不重复本全表遍历。
+     * 重算 {@link #spansPresent} 与 {@link #maxSpanRows}：遍历<b>桥行</b>（全量交错行序，
+     * 跳过展开详情行）× 叶子列探测非 1x1 span 并取最大 rowspan。
+     *
+     * <p>桥行口径 = RowSorter 过滤前的全量行集（RowFilter 只作用于 view），故计数
+     * <b>过滤无关</b>——被过滤隐藏的行上的 span 照常计入，clearFilter 后立即正确
+     * （终审 I2：applyFilter 不经 refresh，若按视图行扫描，隐藏行的 setSpan 会在
+     * 清过滤后漏渲染且无自愈路径）。仅 refresh（数据变更）时执行；逐帧的 span 扫描
+     * 经 paintSpans 的 clip 窗口界定，不重复本遍历。</p>
      */
     private void rescanSpans() {
         spansPresent = false;
         maxSpanRows = 1;
         int cols = src.leafCount();
-        for (int vr = 0; vr < table.getRowCount(); vr++) {
-            if (isExpandedDetailViewRow(vr)) continue;
-            int raw = bridge.rawRowOf(table.convertRowIndexToModel(vr));
+        int rows = bridge.getRowCount();
+        for (int br = 0; br < rows; br++) {
+            if (bridge.isExpandedRow(br)) continue;
+            int raw = bridge.rawRowOf(br);
             for (int c = 0; c < cols; c++) {
                 int[] sp = src.getSpan(raw, c);
                 if (sp[0] > 1 || sp[1] > 1) {
@@ -1152,7 +1169,9 @@ class AstTableCore extends JComponent {
                 }
             }
             if (anchors.isEmpty()) return;
-            // 1) 覆盖：被合并格以行底色盖字（顺带抹掉穿过合并区的横向分隔线，spec §2-1/3）
+            // 1) 覆盖：被合并格以行底色盖字（顺带抹掉穿过合并区的横向分隔线，spec §2-1/3）。
+            //    注（终审 M2）：被覆盖格恒在本锚点合并矩形之内，第 2 遍的矩形整片填充已像素级
+            //    覆盖本遍——保留为 spec §2-1「覆盖集」的结构落点与锚点填充语义未来窄化时的安全网。
             for (Long key : covered) {
                 int r = (int) (key >> 16), c = (int) (key & 0xFFFF);
                 Rectangle cr = getCellRect(r, c, false);
@@ -1195,6 +1214,10 @@ class AstTableCore extends JComponent {
          * 合并 colspan 的右边界叶子列号（不跨冻结边界，spec §2-6）：锚点在左冻结带内 =
          * 左冻结列数（带内截断）；右冻结带内 = 叶子列数（带内截断）；滚动区 = 右冻结带
          * 左缘（不越入右带）。跨边界 span 两侧各自截断、互不越界。
+         *
+         * <p>注（终审 M3）：前两个带内分支当前不可达——调用方对 {@code isFrozenViewColumn}
+         * 的锚点已整格跳过（V1 冻结带内不渲染合并视觉）；带内分支为 V2 在冻结带内落地
+         * 合并渲染时的既定回退口径，保留。</p>
          *
          * @param anchorCol 锚点叶子列号
          * @return colspan 右边界（exclusive）
@@ -2595,6 +2618,30 @@ class AstTableCore extends JComponent {
             : "P1-C②⑩ 视口回看：合并区伸入 clip 的段按锚点行底填充, got 被覆盖行自身底色（未回看漏画）";
         assert rgbNear(limg10.getRGB(50, 21 * 32 + 16), lbg21) == false
             : "P1-C②⑩ 前置：行 21 自身底 = 斑马 fillBase（与锚点行底可区分）";
+        // ⑪ 过滤路径 span 缓存一致性（终审 I2 回归）：过滤隐藏行 → 对隐藏锚点行 setSpan →
+        //    clearFilter → 合并必须立即渲染（桥行口径计数使 rescan 过滤无关；applyFilter 不经
+        //    refresh，若按视图行扫描此处将漏渲染且无自愈）
+        AstTableModel hm11 = new AstTableModel(Arrays.asList(
+            new AstTableColumn("H0", 100), new AstTableColumn("H1", 100)));
+        hm11.addRow("h0", "k0");
+        hm11.addRow("h1", "k1");
+        hm11.addRow("h2", "k2");
+        AstTableCore hc11 = new AstTableCore(hm11);
+        CoreTable ht11 = hc11.table;
+        hc11.refresh();
+        ht11.setSize(200, 96);
+        ht11.doLayout();
+        hc11.setFilter(0, "h2");
+        assert ht11.getRowCount() == 1 : "P1-C②⑪ 前置：过滤后只剩 h2, got " + ht11.getRowCount();
+        hm11.setSpan(0, 0, 2, 1);   // 对被隐藏的锚点行 setSpan
+        hc11.refresh();
+        hc11.clearFilter();
+        assert ht11.getRowCount() == 3 : "P1-C②⑪ 前置：清过滤还原 3 行, got " + ht11.getRowCount();
+        BufferedImage himg11 = shot(ht11, 200, 96);
+        assert hasInk(himg11, 12, 24, 96, 44, hc11.rowBackground(0))
+            : "P1-C②⑪ 锚点墨迹按合并矩形重绘（垂直居中于 r0+r1）";
+        assert !hasInk(himg11, 14, 38, 96, 58, hc11.rowBackground(0))
+            : "P1-C②⑪ 清过滤后被覆盖格无墨迹（合并渲染立即出现，非残留普通文本）";
 
         // --- 四主题对比度矩阵（绘制同口径派生方法）---
         String saved = ThemeManager.getCurrent().getName();

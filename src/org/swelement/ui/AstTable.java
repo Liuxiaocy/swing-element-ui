@@ -704,7 +704,12 @@ public class AstTable extends AstContainerComponent {
      * （编辑器命中合并区域不做）；冻结带内锚点的合并视觉不渲染（冻结覆盖层整带重绘覆盖之，
      * 带内格照常渲染）；锚点在第一列且开启展开时，合并底色会覆盖该行行首展开 chevron；
      * rowspan 跨越展开详情行时，合并底色会视觉上吸收该详情区块（V1 副作用）；
+     * hover 高亮不延伸进合并区（合并底 = {@code rowBackground}，无 hover 叠加）；
      * covered 格 hover/选中视觉联动、动态改 span 的局部重绘优化不做（refresh 全量）。</p>
+     *
+     * <p>绕过本方法直接写模型（{@link AstTableModel#setSpan}）的调用方，须随后触发一次门面
+     * 刷新（如改行数/数据的写方法或重建组件）：内核以 refresh 时重算的 span 存在性缓存作
+     * 零开销门控，模型写方法无通知机制（契约同展开状态）。本方法已内含刷新。</p>
      *
      * @param rawRow   原始行索引
      * @param leafCol  叶子列索引
@@ -1753,7 +1758,7 @@ public class AstTable extends AstContainerComponent {
         try { t8.setSummary(9, null); } catch (IndexOutOfBoundsException e) { threw = true; }
         assert threw : "C8 setSummary 列越界应抛异常";
 
-        // --- C9: 合并行/列 + 带状态表格（数据 API；合并视觉 2.0 暂不渲染）---
+        // --- C9: 合并行/列 + 带状态表格（数据 API + 内核合并视觉渲染，P1-C②；排序跟随断言在下方）---
         AstTable t9 = new AstTable(new AstTableColumn[]{
             new AstTableColumn("A", 100), new AstTableColumn("B", 100)});
         t9.addRow("x", "1"); t9.addRow("x", "2"); t9.addRow("y", "3");
