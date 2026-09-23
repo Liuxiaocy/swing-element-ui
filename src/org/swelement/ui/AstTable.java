@@ -773,6 +773,54 @@ public class AstTable extends AstContainerComponent {
         return w;
     }
 
+    // ==================== 导出（P1-C①） ====================
+
+    /**
+     * 导出当前视图为 CSV 文件（RFC 4180、UTF-8 带 BOM）：排序+过滤后的可见行 × 叶子列，
+     * 首行为叶子列标题；行展开详情/合计行/行状态不参与。
+     *
+     * @param out 目标文件（非 null）
+     * @return 目标文件
+     * @throws IOException 写入失败
+     */
+    public java.io.File exportCsv(java.io.File out) throws java.io.IOException {
+        return org.swelement.framework.util.TableExportUtil.exportCsv(out, leafTitles(), exportCells());
+    }
+
+    /** 生成当前视图的 TSV 文本（剪贴板口径，见 {@link #copyTsvToClipboard()}）。 */
+    public String toTsv() {
+        return org.swelement.framework.util.TableExportUtil.toTsv(leafTitles(), exportCells());
+    }
+
+    /** 把当前视图以 TSV 复制到系统剪贴板（EDT 调用；Excel 可直接粘贴）。 */
+    public void copyTsvToClipboard() {
+        java.awt.datatransfer.StringSelection sel =
+                new java.awt.datatransfer.StringSelection(toTsv());
+        java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(sel, sel);
+    }
+
+    private java.util.List<String> leafTitles() {
+        java.util.List<String> titles = new java.util.ArrayList<String>();
+        for (AstTableColumn c : model.getLeafColumns()) titles.add(c.title);
+        return titles;
+    }
+
+    private java.util.List<java.util.List<String>> exportCells() {
+        int cols = getColumnCount();
+        int rows = getRowCount();
+        java.util.List<java.util.List<String>> cells =
+                new java.util.ArrayList<java.util.List<String>>(rows);
+        for (int r = 0; r < rows; r++) {
+            java.util.List<String> row = new java.util.ArrayList<String>(cols);
+            for (int c = 0; c < cols; c++) {
+                Object v = getValueAt(r, c);
+                row.add(v == null ? "" : String.valueOf(v));
+            }
+            cells.add(row);
+        }
+        return cells;
+    }
+
     // --- 行号互转（门面数据视图行号 ↔ 内核桥交错行号；口径见类 javadoc）---
 
     /**
@@ -1026,7 +1074,7 @@ public class AstTable extends AstContainerComponent {
     }
 
     /** selfCheck 主体（EDT 上执行）。 */
-    private void runSelfCheck() {
+    private void runSelfCheck() throws java.io.IOException {
         // S-9 字号映射：表格单元格为正文行文字 → small 档 14（与内核 tierFont 同一公式）
         AstTable f9 = new AstTable(new Column[]{ new Column("甲", 80) });
         f9.core.doLayout();
@@ -1856,6 +1904,27 @@ public class AstTable extends AstContainerComponent {
             org.swelement.core.theme.ThemeManager.setCurrent(savedTableTheme);
         }
         assert savedTableTheme.equals(theme().getName()) : "Table 四主题矩阵后主题现场应恢复";
+
+        // 导出（P1-C①）：视图口径 + 往返
+        AstTable ex = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("批次", 80), new AstTableColumn("备注", 120)});
+        ex.addRow("L002", "x");
+        ex.addRow("L001", "y");
+        ex.setSort(0, AstTableModel.SortDir.ASC); // 视图顺序：L001, L002
+        java.io.File exCsv = java.io.File.createTempFile("atexp", ".csv");
+        exCsv.deleteOnExit();
+        ex.exportCsv(exCsv);
+        String csvText = new String(java.nio.file.Files.readAllBytes(exCsv.toPath()), "UTF-8");
+        if (csvText.startsWith("\uFEFF")) csvText = csvText.substring(1); // BOM 已由 TableExportUtil 自检断言
+        String[] exLines = csvText.split("\r\n", -1);
+        assert exLines[0].equals("批次,备注") : "csv header, got " + exLines[0];
+        assert exLines.length == 3 && exLines[1].startsWith("L001,") && exLines[2].startsWith("L002,")
+                : "sorted view rows exported, got " + exLines[1] + " | " + exLines[2];
+        assert ex.toTsv().equals("批次\t备注\r\nL001\ty\r\nL002\tx") : "tsv view, got " + ex.toTsv();
+        ex.setFilter(0, "L001");
+        assert ex.toTsv().split("\r\n").length == 2 : "filter respected in export";
+        ex.clearFilter();
+        assert ex.getRowCount() == 2 : "filter cleared";
     }
 
     /** 递归布局子树（自检冻结像素断言用；内核 layoutTree 同式）。 */
