@@ -22,7 +22,7 @@ import java.awt.geom.*;
  * 零组件复用（任意 JComponent 内部直接绘制）：
  * AstIcon.paintIcon(g, Type.CARET_DOWN, ThemeManager.getCurrent().getTextRegular(), 12, 0f);
  * <p>
- * 图标清单（72 个，0..1 归一化坐标 ×size）：
+ * 图标清单（78 个，0..1 归一化坐标 ×size）：
  * CHECK, CLOSE, ARROW_UP/DOWN/LEFT/RIGHT, PLUS, MINUS, SEARCH, INFO, SUCCESS,
  * WARNING, ERROR, SETTING, USER, EYE, REFRESH, EDIT, DELETE, EYE_OFF,
  * CALENDAR, CLOCK, STAR, STAR_FILLED, BELL, MESSAGE, MORE, MENU, LINK, LOCATION,
@@ -31,7 +31,8 @@ import java.awt.geom.*;
  * CIRCLE_INFO, QUESTION, LOADING, CARET_UP/DOWN/LEFT/RIGHT,
  * CHEVRON_UP/DOWN/LEFT/RIGHT, DOUBLE_CHEVRON_LEFT/RIGHT, DELETE_FILLED,
  * EQUIPMENT, RUN, STOP, IDLE, DOWN, MAINTENANCE,
- * WAFER, DIE, CASSETTE, LOT, MATERIAL, WAREHOUSE。
+ * WAFER, DIE, CASSETTE, LOT, MATERIAL, WAREHOUSE,
+ * TEMPERATURE, PRESSURE, FLOW, POWER, RECIPE, THICKNESS。
  * SF Symbols 风格线条语言：笔画宽统一 max(1.5, s×0.075) 随 size 缩放
  * （评审批 D S-15 描边加粗：16px→1.5、24px→1.8、32px→2.4），
  * 圆头线帽（CAP_ROUND）+ 圆角连接（JOIN_ROUND），直角/尖角转折用 arc/quad 曲线圆角化；
@@ -40,7 +41,7 @@ import java.awt.geom.*;
 public class AstIcon extends AstDisplayComponent implements Icon {
     // --- Icon type enum (新增 API；序号即旧 int 常量值) ---
     /**
-     * 图标类型，共 <b>72</b> 个，全部为矢量自绘（线宽随 {@code size} 缩放），下按用途分组：
+     * 图标类型，共 <b>78</b> 个，全部为矢量自绘（线宽随 {@code size} 缩放），下按用途分组：
      * <ul>
      *   <li><b>基础操作</b>：{@link #CHECK} {@link #CLOSE} {@link #PLUS} {@link #MINUS}
      *       {@link #SEARCH} {@link #REFRESH} {@link #EDIT} {@link #DELETE} {@link #COPY}
@@ -65,6 +66,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
      *       {@link #IDLE} {@link #DOWN} {@link #MAINTENANCE}</li>
      *   <li><b>MES 晶圆物料</b>：{@link #WAFER} {@link #DIE} {@link #CASSETTE}
      *       {@link #LOT} {@link #MATERIAL} {@link #WAREHOUSE}</li>
+     *   <li><b>MES 工艺参数</b>：{@link #TEMPERATURE} {@link #PRESSURE} {@link #FLOW} {@link #POWER} {@link #RECIPE} {@link #THICKNESS}</li>
      * </ul>
      * <p>
      * 每个常量的中文说明见各自的 javadoc（IDE 悬停 / 补全时可提示）。
@@ -216,7 +218,19 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         /** 物料（纸箱 + 开盖）：物料、耗材 */
         MATERIAL,
         /** 仓库（山墙房形 + 门）：仓库、库存 */
-        WAREHOUSE
+        WAREHOUSE,
+        /** 温度（温度计）：温度工艺参数 */
+        TEMPERATURE,
+        /** 压力（表盘 + 指针）：压力工艺参数 */
+        PRESSURE,
+        /** 流量（三条波线）：流量工艺参数 */
+        FLOW,
+        /** 电力（闪电轮廓）：电压/功率工艺参数 */
+        POWER,
+        /** 配方（文件 + 参数行）：recipe、程序 */
+        RECIPE,
+        /** 厚度（上下被测面 + 双向箭头）：厚度/尺寸测量 */
+        THICKNESS
     }
 
     private static final Type[] TYPES = Type.values();
@@ -586,6 +600,12 @@ public class AstIcon extends AstDisplayComponent implements Icon {
             case LOT: drawLot(g2, s); break;
             case MATERIAL: drawMaterial(g2, s); break;
             case WAREHOUSE: drawWarehouse(g2, s); break;
+            case TEMPERATURE: drawTemperature(g2, s); break;
+            case PRESSURE: drawPressure(g2, s); break;
+            case FLOW: drawFlow(g2, s); break;
+            case POWER: drawPower(g2, s); break;
+            case RECIPE: drawRecipe(g2, s); break;
+            case THICKNESS: drawThickness(g2, s); break;
             default: break;
         }
     }
@@ -1454,6 +1474,104 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         g2.draw(b);
     }
 
+    /** 温度计：双竖线管 + 底部感温球 + 实心水银柱。 */
+    private static void drawTemperature(Graphics2D g2, float s) {
+        stroke(g2, s);
+        Path2D p = new Path2D.Float();
+        p.moveTo(s * 0.42f, s * 0.14f);
+        p.lineTo(s * 0.42f, s * 0.60f);
+        p.moveTo(s * 0.58f, s * 0.14f);
+        p.lineTo(s * 0.58f, s * 0.60f);
+        g2.draw(p);
+        g2.draw(new Ellipse2D.Float(s * 0.34f, s * 0.56f, s * 0.32f, s * 0.32f));
+        g2.fill(new RoundRectangle2D.Float(s * 0.455f, s * 0.30f, s * 0.09f, s * 0.42f, s * 0.04f, s * 0.04f));
+    }
+
+    /** 压力表：上半圆表盘 + 底弦线 + 45° 指针 + 实心轴心。 */
+    private static void drawPressure(Graphics2D g2, float s) {
+        stroke(g2, s);
+        g2.draw(new Arc2D.Float(s * 0.12f, s * 0.16f, s * 0.76f, s * 0.76f, 0f, 180f, Arc2D.OPEN));
+        Path2D p = new Path2D.Float();
+        p.moveTo(s * 0.12f, s * 0.54f);
+        p.lineTo(s * 0.88f, s * 0.54f);
+        p.moveTo(s * 0.50f, s * 0.54f);
+        p.lineTo(s * 0.70f, s * 0.30f);
+        g2.draw(p);
+        g2.fill(new Ellipse2D.Float(s * 0.46f, s * 0.50f, s * 0.08f, s * 0.08f));
+    }
+
+    /** 流量：三条水平波线（quadTo 圆滑波峰波谷）。 */
+    private static void drawFlow(Graphics2D g2, float s) {
+        stroke(g2, s);
+        Path2D p = new Path2D.Float();
+        p.moveTo(s * 0.10f, s * 0.28f);
+        p.quadTo(s * 0.30f, s * 0.14f, s * 0.50f, s * 0.28f);
+        p.quadTo(s * 0.70f, s * 0.42f, s * 0.90f, s * 0.28f);
+        p.moveTo(s * 0.10f, s * 0.54f);
+        p.quadTo(s * 0.30f, s * 0.40f, s * 0.50f, s * 0.54f);
+        p.quadTo(s * 0.70f, s * 0.68f, s * 0.90f, s * 0.54f);
+        p.moveTo(s * 0.10f, s * 0.80f);
+        p.quadTo(s * 0.30f, s * 0.66f, s * 0.50f, s * 0.80f);
+        p.quadTo(s * 0.70f, s * 0.94f, s * 0.90f, s * 0.80f);
+        g2.draw(p);
+    }
+
+    /** 电力：闪电轮廓（六点折线闭合）。 */
+    private static void drawPower(Graphics2D g2, float s) {
+        stroke(g2, s);
+        Path2D p = new Path2D.Float();
+        p.moveTo(s * 0.56f, s * 0.08f);
+        p.lineTo(s * 0.28f, s * 0.54f);
+        p.lineTo(s * 0.48f, s * 0.54f);
+        p.lineTo(s * 0.42f, s * 0.92f);
+        p.lineTo(s * 0.72f, s * 0.42f);
+        p.lineTo(s * 0.52f, s * 0.42f);
+        p.closePath();
+        g2.draw(p);
+    }
+
+    /** 配方：右上折角文件轮廓 + 两行参数横线。 */
+    private static void drawRecipe(Graphics2D g2, float s) {
+        stroke(g2, s);
+        Path2D p = new Path2D.Float();
+        p.moveTo(s * 0.24f, s * 0.08f);
+        p.lineTo(s * 0.58f, s * 0.08f);
+        p.lineTo(s * 0.80f, s * 0.30f);
+        p.lineTo(s * 0.80f, s * 0.92f);
+        p.lineTo(s * 0.24f, s * 0.92f);
+        p.closePath();
+        g2.draw(p);
+        Path2D d = new Path2D.Float();
+        d.moveTo(s * 0.36f, s * 0.46f);
+        d.lineTo(s * 0.68f, s * 0.46f);
+        d.moveTo(s * 0.36f, s * 0.62f);
+        d.lineTo(s * 0.68f, s * 0.62f);
+        g2.draw(d);
+    }
+
+    /** 厚度：上下被测面横线 + 中间测量线 + 上下实心箭头。 */
+    private static void drawThickness(Graphics2D g2, float s) {
+        stroke(g2, s);
+        Path2D p = new Path2D.Float();
+        p.moveTo(s * 0.16f, s * 0.24f);
+        p.lineTo(s * 0.84f, s * 0.24f);
+        p.moveTo(s * 0.16f, s * 0.76f);
+        p.lineTo(s * 0.84f, s * 0.76f);
+        p.moveTo(s * 0.50f, s * 0.38f);
+        p.lineTo(s * 0.50f, s * 0.62f);
+        g2.draw(p);
+        Path2D a = new Path2D.Float();
+        a.moveTo(s * 0.50f, s * 0.28f);
+        a.lineTo(s * 0.44f, s * 0.38f);
+        a.lineTo(s * 0.56f, s * 0.38f);
+        a.closePath();
+        a.moveTo(s * 0.50f, s * 0.72f);
+        a.lineTo(s * 0.44f, s * 0.62f);
+        a.lineTo(s * 0.56f, s * 0.62f);
+        a.closePath();
+        g2.fill(a);
+    }
+
     // --- Self-check ---
     @Override
     protected void selfCheck() {
@@ -1554,7 +1672,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         // 旧 int 构造器与枚举构造器等价
         assert new AstIcon(CLOSE).getTypeEnum() == Type.CLOSE : "int ctor must map to enum";
         assert new AstIcon(Type.LOADING).getType() == Type.LOADING.ordinal() : "enum ctor ordinal";
-        assert TYPES.length == 72 : "icon count, got " + TYPES.length;
+        assert TYPES.length == 78 : "icon count, got " + TYPES.length;
 
         // 每个图标绘制非空（对比白底，非白像素 > 3）
         final Throwable[] err = {null};
