@@ -198,6 +198,7 @@ public class AstScatterChart extends AstChart {
         LinearScale ys = tickAlignedScale(yd[0], yd[1]);
         paintYAxis(g2, plot, ys, yTicks); // 横网格 + 左刻度 + 底轴线 + 轴名称（基类）
         paintXValueAxis(g2, plot, xs, xTicks); // 竖网格 + 底刻度 + 左轴线（本类）
+        paintReferenceLines(g2, plot, ys, enterP); // 参考线（横向，网格后、系列前；随入场淡入）
         float alpha = Math.max(0.15f, enterP); // 入场整体淡入（下限 0.15 保证可辨识）
         // 气泡半径映射的 size 域（可见点集 size 维最大值，仅取有限值）
         double sizeMax = 0d;
@@ -384,6 +385,11 @@ public class AstScatterChart extends AstChart {
             }
         }
         if (dmin > dmax) return new double[]{0d, 1d};
+        if (!isX) {
+            double[] folded = foldReferenceDomain(new double[]{dmin, dmax}); // 参考线并入 y 域（P1-D①）
+            dmin = folded[0];
+            dmax = folded[1];
+        }
         if (dmax - dmin < 1e-12) {
             dmin -= Math.abs(dmin) * 0.1d + 1d;
             dmax += Math.abs(dmax) * 0.1d + 1d;
@@ -726,6 +732,31 @@ public class AstScatterChart extends AstChart {
             // ⑦ 轴刻度/轴名文字对比度（当前主题；基类 ⑦ 已测四主题矩阵）
             assertContrast(axisTextColor(theme()), theme().getFillBlank(),
                     "scatter 轴刻度/轴名文字", 4.5f);
+
+            // ⑧ 参考线（P1-D①）：y 域并入（x 域不折入）+ 绘制墨迹 + 清空恢复。
+            // 墨迹探针 = 基线（无参考线）/加线两次渲染逐像素对比中「新增且红主导」的像素——
+            // 1px 虚线经基类 createGraphics 的 AA+STROKE_PURE 栅格化为两行 ~75% 覆盖
+            // （alpha≈191 且 RGB 掺 AA 偏移），colorNear 的 alpha≥200 门对 1px 线恒空，
+            // 故与 ⑥d「对照渲染防空通过」同一纪律改用基线对比（AA 不敏感、确定性）。
+            AstScatterChart rchart = new AstScatterChart(sample());
+            rchart.setSize(480, 320);
+            double dmaxBefore = rchart.domainForTest(false)[1];
+            double xmaxBefore = rchart.domainForTest(true)[1];
+            BufferedImage rbase = render(rchart);
+            rchart.addReferenceLine(dmaxBefore + 500d, "UCL");
+            assert rchart.domainForTest(false)[1] >= dmaxBefore + 500d
+                    : "scatter y domain must fold reference value, got "
+                      + rchart.domainForTest(false)[1];
+            assert rchart.domainForTest(true)[1] == xmaxBefore
+                    : "x domain must not fold reference values";
+            BufferedImage rimg = render(rchart);
+            assert countRefInk(rbase, rimg) > 8
+                    : "reference line ink must be visible on scatter chart, got "
+                      + countRefInk(rbase, rimg);
+            rchart.clearReferenceLines();
+            assert rchart.getReferenceLineCount() == 0
+                    && rchart.domainForTest(false)[1] == dmaxBefore
+                    : "clear restores y domain";
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }
@@ -766,6 +797,24 @@ public class AstScatterChart extends AstChart {
         try { c.paint(g); } finally { g.dispose(); }
         lastImg = bi;
         return bi;
+    }
+
+    /** 自检辅助：参考线墨迹计数——基线（无参考线）与加线渲染逐像素对比中
+     *  「新增且红主导（R − max(G,B) ≥ 30）」的像素数。1px 虚线经基类 createGraphics
+     *  的 AA+STROKE_PURE 离屏栅格化为两行 ~75% 覆盖（alpha≈191、RGB 掺 AA 偏移），
+     *  colorNear 的 alpha≥200 门对 1px 线恒空；基线对比 + 红主导判定对 AA 不敏感，
+     *  且标签（textSecondary 灰）、网格/系列色均不满足红主导，确定性。 */
+    private static int countRefInk(BufferedImage base, BufferedImage with) {
+        int n = 0;
+        for (int y = 0; y < with.getHeight(); y++) {
+            for (int x = 0; x < with.getWidth(); x++) {
+                if (base.getRGB(x, y) == with.getRGB(x, y)) continue;
+                int p = with.getRGB(x, y);
+                int r = (p >> 16) & 0xFF, g = (p >> 8) & 0xFF, b = p & 0xFF;
+                if (r - Math.max(g, b) >= 30) n++;
+            }
+        }
+        return n;
     }
 
     private boolean hasColorNear(BufferedImage img, int x, int y, Color c, int radius) {
