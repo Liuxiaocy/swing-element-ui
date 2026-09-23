@@ -32,7 +32,7 @@
   - 类 javadoc 图标清单（L25-32）：计数与清单行
   - `Type` javadoc（L41-62）：计数与分组 `<ul>`
   - `draw(Graphics2D, Type, float)` switch（约 L474-547）：追加 27 个 case（在 `default: break;` 之前）
-  - 绘制方法区末尾（`    // --- Self-check ---` 之前，约 L1243）：追加 16 个 draw 方法
+  - 绘制方法区末尾（`    // --- Self-check ---` 之前，约 L1243）：追加 27 个 draw 方法（每个新常量一个）
   - `selfCheck()`（L1343）：`TYPES.length == 60` 计数断言按任务推进 60→66→72→78→82→87
 
 > 行号为 2026-09-23 快照，执行时以内容锚点为准（各任务给出精确 old/new 文本）。
@@ -40,7 +40,8 @@
 ## 验证命令（Git Bash 下）
 
 - 快速循环（编译单文件 + 跑 AstIcon 自检）：
-  `javac -cp out -d out src/org/swelement/ui/AstIcon.java && java -ea -cp out org.swelement.ui.AstIcon`
+  `"/c/Program Files/Java/jdk1.8.0_311/bin/javac" -encoding UTF-8 -cp out -d out src/org/swelement/ui/AstIcon.java && "/c/Program Files/Java/jdk1.8.0_311/bin/java" -ea -cp out org.swelement.ui.AstIcon`
+  > PATH 上的 javac 是 JDK 26 且默认 GBK 编码；本项目必须用 JDK 8 + `-encoding UTF-8`（与 build.bat 一致）。
 - 全量门禁：`cmd //c build.bat`（编译全部 + 全组件 selfCheck，日志须含 `AstIcon self-check OK (NN icons)`）
 - 收尾门禁：`cmd //c run-checks.bat`（121 项 + DocSnippetCheck）
 

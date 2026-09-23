@@ -33,6 +33,9 @@
 - **移除** `MacTrafficLights` 交通灯组件（`org.swelement.ui.MacTrafficLights`）及 `MacTrafficLightsDemo`。`AstDialog` / `AstNotification` 标题栏回归标准关闭 ×（`AstCloseButton`）。
   - 迁移：仍需三色圆点交互的项目请自行实现或复制 v1.0.0 的 `MacTrafficLights` 源码。
 
+### 新增（MES 行业图标）
+- AstIcon 新增 27 枚 MES 行业图标：EQUIPMENT/RUN/STOP/IDLE/DOWN/MAINTENANCE（设备状态）、WAFER/DIE/CASSETTE/LOT/MATERIAL/WAREHOUSE（晶圆物料）、TEMPERATURE/PRESSURE/FLOW/POWER/RECIPE/THICKNESS（工艺参数）、SPLIT/MERGE/BYPASS/REWORK（批次操作）、BARCODE/QRCODE/SCAN/ROUTE/TRAVEL_CARD（扫码流转）。
+
 ---
 
 ## [1.0.0] — 2026-09-04（首个企业可交付版 / M1）
