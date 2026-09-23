@@ -29,7 +29,7 @@ public class AstSplit extends AstContainerComponent {
 
     /** 默认分割比例：左/上（first）组件占 30%。 */
     public static final double DEFAULT_RESIZE_WEIGHT = 0.3;
-    /** 首（左/上）组件最小宽（px）。 */
+    /** 水平方向首组件最小宽（垂直方向交还自然最小尺寸）（px）。 */
     public static final int MIN_FIRST_SIZE = 160;
     /** 分隔线宽（px）。 */
     public static final int DIVIDER_SIZE = 1;

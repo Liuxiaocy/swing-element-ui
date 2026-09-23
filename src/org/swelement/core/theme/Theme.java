@@ -88,7 +88,9 @@ public interface Theme {
      * 获取信息色，用于信息提示、中性状态等。
      *
      * @return 信息色
-     */
+     
+     * 适用面：浅色下该值针对 fillBlank 底校准 AA；若绘制在 fillBase 等更亮底上需另行校验。
+*/
     Color getInfo();
 
     // 文字色
