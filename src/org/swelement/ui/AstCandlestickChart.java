@@ -146,9 +146,10 @@ public class AstCandlestickChart extends AstChart {
         int from = zoomStartIndex(d.size());
         int to = zoomEndIndex(d.size());
         double[] dm = domainForTest();
-        LinearScale vs = new LinearScale(dm[0], dm[1]);
+        double[] ticks = LinearScale.niceTicks(dm[0], dm[1], 5);
+        LinearScale vs = tickAlignedScale(dm[0], dm[1]); // 域对齐 nice 刻度（首尾重叠修复）
         CategoryScale cs = new CategoryScale(d.size());
-        paintYAxis(g2, plot, vs, LinearScale.niceTicks(dm[0], dm[1], 5));
+        paintYAxis(g2, plot, vs, ticks);
         paintXLabels(g2, plot, cs, d.getCategories().subList(from, to), from);
         paintXGridLines(g2, plot, cs, from, to); // 纵向网格线（窗口子集）
         float enter = Math.max(0f, Math.min(1f, enterP));
@@ -256,7 +257,7 @@ public class AstCandlestickChart extends AstChart {
             int n = k.getCandleData().size();
             CategoryScale cs = new CategoryScale(n);
             double[] dm = k.domainForTest();
-            LinearScale vs = new LinearScale(dm[0], dm[1]);
+            LinearScale vs = tickAlignedScale(dm[0], dm[1]); // 与 paintPlot 同源（域对齐）
             Candle up = k.getCandleData().get(0);   // 阳线 10→14
             Candle down = k.getCandleData().get(1); // 阴线 14→13
             Candle doji = k.getCandleData().get(3); // 十字星 17/17/15/19
@@ -354,7 +355,7 @@ public class AstCandlestickChart extends AstChart {
             Rectangle plot60 = k60.lastPlotRect();
             CategoryScale cs60 = new CategoryScale(60);
             double[] dm60 = k60.domainForTest();
-            LinearScale vs60 = new LinearScale(dm60[0], dm60[1]);
+            LinearScale vs60 = tickAlignedScale(dm60[0], dm60[1]); // 与 paintPlot 同源（域对齐）
             Candle last = d60.get(59);
             int cxLast = (int) Math.round(plot60.x + cs60.bandCenter(59) * plot60.width);
             int yBodyLast = plotY(vs60, plot60, (last.getOpen() + last.getClose()) / 2d);
@@ -388,7 +389,7 @@ public class AstCandlestickChart extends AstChart {
                       + kz.zoomStartIndex(12) + "," + kz.zoomEndIndex(12) + ")";
             CategoryScale csz = new CategoryScale(12);
             double[] dmz = kz.domainForTest(); // 全量域（不随窗口收缩，y 探针两态通用）
-            LinearScale vsz = new LinearScale(dmz[0], dmz[1]);
+            LinearScale vsz = tickAlignedScale(dmz[0], dmz[1]); // 与 paintPlot 同源（域对齐）
             Rectangle plotz = kz.lastPlotRect();
             int drawn = 0;
             for (int i = 0; i < 12; i++) {

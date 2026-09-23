@@ -132,9 +132,10 @@ public class AstBoxPlotChart extends AstChart {
         BoxPlotData d = getBoxPlotData();
         if (d == null || d.size() == 0) return;
         double[] dm = domainForTest();
-        LinearScale vs = new LinearScale(dm[0], dm[1]);
+        double[] ticks = LinearScale.niceTicks(dm[0], dm[1], 5);
+        LinearScale vs = tickAlignedScale(dm[0], dm[1]); // 域对齐 nice 刻度（首尾重叠修复）
         CategoryScale cs = new CategoryScale(d.size());
-        paintYAxis(g2, plot, vs, LinearScale.niceTicks(dm[0], dm[1], 5));
+        paintYAxis(g2, plot, vs, ticks);
         paintXLabels(g2, plot, cs, d.getCategories());
         paintXGridLines(g2, plot, cs, 0, cs.getCount()); // 纵向网格线（类目带中心）
         float enter = Math.max(0f, Math.min(1f, enterP));
@@ -258,7 +259,7 @@ public class AstBoxPlotChart extends AstChart {
             int n = k.getBoxPlotData().size();
             CategoryScale cs = new CategoryScale(n);
             double[] dm = k.domainForTest();
-            LinearScale vs = new LinearScale(dm[0], dm[1]);
+            LinearScale vs = tickAlignedScale(dm[0], dm[1]); // 与 paintPlot 同源（域对齐）
             Color color = k.seriesColor();
             Color whisker = theme().getBorderLighter();
             Color bg = theme().getFillBlank();
@@ -384,7 +385,7 @@ public class AstBoxPlotChart extends AstChart {
             Rectangle plot60 = k60.lastPlotRect();
             CategoryScale cs60 = new CategoryScale(60);
             double[] dm60 = k60.domainForTest();
-            LinearScale vs60 = new LinearScale(dm60[0], dm60[1]);
+            LinearScale vs60 = tickAlignedScale(dm60[0], dm60[1]); // 与 paintPlot 同源（域对齐）
             BoxPlotData.BoxItem last = d60.getItem(59);
             int cxLast = (int) Math.round(plot60.x + cs60.bandCenter(59) * plot60.width);
             int yMedLast = plotY(vs60, plot60, last.getMedian());

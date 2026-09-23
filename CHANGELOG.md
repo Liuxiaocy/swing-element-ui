@@ -5,6 +5,10 @@
 ---
 
 ## [未发布]
+### 图表轴名称与 Y 轴刻度重叠修复
+- **新增**：`AstChart` 轴名称 API `setAxisNames(String xName, String yName)` + `getXAxisName()`/`getYAxisName()`——X 名称水平居中于绘图区下方（类目文字带之下）、Y 名称沿左缘旋转 -90° 垂直居中（刻度文字带外侧），文字走 axisTextColor + caption 字体，名称带空间自动计入布局；任一参数 null 表示该轴不显示，默认双 null 向后兼容（不设置时渲染与布局逐像素零变化）。全部直角系轴图（柱状/箱线/K 线/折线/散点/瀑布）经基类 `paintYAxis` 统一获得；`AstScatterChart.setAxisLabels` 上收为基类 `setAxisNames`（同义迁移）。
+- **修复**：六类直角系轴图 Y 轴首尾刻度重叠（用户实测折线图 30/40、120/130 粘连）——`niceTicks` 按 floor/ceil 生成的域外首末刻度此前被 `LinearScale.normalize` 钳制到绘图区边缘、与相邻刻度字形间距小于文字高；现各图比例尺域对齐为 niceTicks 首末刻度域（首尾刻度恰落绘图区上下边、间距均匀，网格/数据覆盖随之到边属缺陷修复的正确行为），`paintYAxis` 另加域外刻度跳过防御。
+
 ### 修复（无障碍 / 遗留清理）
 - **无障碍**：浅色主题"红字文本"WCAG AA 修复——新增 `Theme.getDangerText()` 语义 token（默认按 `ElementTheme.ensureContrast(danger, fillBlank, 4.5)` 向黑派生，浅色 = `#BE5454`，对白底 4.58:1；暗色 = 别名 `getDanger()`，本已 6.36:1）。`AstForm` 错误提示文字 `#F56C6C`（2.90:1）→ `#BE5454`（视觉变化：浅色表单红字加深；按钮/徽章等 danger 底色与边框用途不变）。
 - **修复**：`AstChart` 内部 tooltip 底色收编浮层表面 token `getOverlaySurface()`——暗色下 tooltip 底 `#141414` → `#262727`（提亮一级，与弹层/下拉同源；浅色 0xFFFFFF 等值零变化）。

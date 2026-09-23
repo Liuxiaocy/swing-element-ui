@@ -186,9 +186,10 @@ public class AstWaterfallChart extends AstChart {
         double[] run = runningOf(vals, n, totalIdx);
         lastRunning = run; // paint 后快照（runningTotalsForTest 消费）
         double[] dm = domainForTest();
-        LinearScale vs = new LinearScale(dm[0], dm[1]);
+        double[] ticks = LinearScale.niceTicks(dm[0], dm[1], 5);
+        LinearScale vs = tickAlignedScale(dm[0], dm[1]); // 域对齐 nice 刻度（首尾重叠修复）
         CategoryScale cs = new CategoryScale(n);
-        paintYAxis(g2, plot, vs, LinearScale.niceTicks(dm[0], dm[1], 5));
+        paintYAxis(g2, plot, vs, ticks);
         paintXLabels(g2, plot, cs, d.getCategories());
         paintXGridLines(g2, plot, cs, 0, cs.getCount()); // 纵向网格线（类目带中心）
         float enter = Math.max(0f, Math.min(1f, enterP));
@@ -304,7 +305,7 @@ public class AstWaterfallChart extends AstChart {
             int n = k.getChartData().getCategoryCount();
             CategoryScale cs = new CategoryScale(n);
             double[] dm = k.domainForTest();
-            LinearScale vs = new LinearScale(dm[0], dm[1]);
+            LinearScale vs = tickAlignedScale(dm[0], dm[1]); // 与 paintPlot 同源（域对齐）
             Color danger = theme().getDanger();
             Color success = theme().getSuccess();
             Color whisker = theme().getBorderLighter();

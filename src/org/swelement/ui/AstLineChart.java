@@ -116,9 +116,10 @@ public class AstLineChart extends AstChart {
         int from = zoomStartIndex(d.getCategoryCount());
         int to = zoomEndIndex(d.getCategoryCount());
         double[] dm = domain();
-        LinearScale vs = new LinearScale(dm[0], dm[1]);
+        double[] ticks = LinearScale.niceTicks(dm[0], dm[1], 5);
+        LinearScale vs = tickAlignedScale(dm[0], dm[1]); // 域对齐 nice 刻度（首尾重叠修复）
         CategoryScale cs = new CategoryScale(d.getCategoryCount());
-        paintYAxis(g2, plot, vs, LinearScale.niceTicks(dm[0], dm[1], 5));
+        paintYAxis(g2, plot, vs, ticks);
         paintXLabels(g2, plot, cs, d.getCategories().subList(from, to), from);
         paintXGridLines(g2, plot, cs, from, to); // 纵向网格线（轴/网格不参与入场揭示）
         float enter = Math.max(0f, Math.min(1f, enterP));
@@ -224,7 +225,8 @@ public class AstLineChart extends AstChart {
         List<double[]> ps = paintSeries();
         List<Series> series = visibleSeries();
         double[] dm = domain();
-        LinearScale vs = new LinearScale(dm[0], dm[1]);
+        // 与 paintPlot 同源（域对齐 nice 刻度）——像素口径一致（V3 T6 一致性纪律）
+        LinearScale vs = tickAlignedScale(dm[0], dm[1]);
         // 命中 12px 内最近数据点；hitSeries 记绝对系列索引（T5 评审统一语义：
         // hoverSeries 为 getChartData().getSeries() 下标，存在隐藏系列时可见序会错位）
         int hitSeries = -1;
@@ -420,8 +422,7 @@ public class AstLineChart extends AstChart {
             Rectangle plot = line.lastPlotRect();
             CategoryScale cs = new CategoryScale(3);
             double[] dm = line.domainForTest();
-            org.swelement.chart.LinearScale vs =
-                    new org.swelement.chart.LinearScale(dm[0], dm[1]);
+            org.swelement.chart.LinearScale vs = tickAlignedScale(dm[0], dm[1]);
             int px = (int) (plot.x + cs.bandCenter(1) * plot.width);
             int py = line.plotYForTest(vs, plot, 200d); // 系列 A 第 2 点值 200
             assert hasColorNear(img, px, py, colorOf(line, 0), 4)
@@ -517,8 +518,7 @@ public class AstLineChart extends AstChart {
             // ⑤b locateHover 语义：hitSeries 为绝对系列索引（T5 评审统一）——
             // 隐藏系列 A 后 B 的可见序变 0，但命中结果仍必须是绝对索引 1
             double[] dm1 = line.domainForTest();
-            org.swelement.chart.LinearScale vs1 =
-                    new org.swelement.chart.LinearScale(dm1[0], dm1[1]);
+            org.swelement.chart.LinearScale vs1 = tickAlignedScale(dm1[0], dm1[1]);
             int yB = line.plotYForTest(vs1, plot, 130d); // 系列 B 在类目 1 的值
             HoverInfo hit = line.locateHover(px2, yB + 1);
             assert hit != null && hit.category == 1 : "应命中类目 1";
@@ -527,8 +527,7 @@ public class AstLineChart extends AstChart {
             render(line);
             plot = line.lastPlotRect(); // 隐藏 A 改变值域/轴宽 → plot 需刷新
             double[] dm2 = line.domainForTest();
-            org.swelement.chart.LinearScale vs2 =
-                    new org.swelement.chart.LinearScale(dm2[0], dm2[1]);
+            org.swelement.chart.LinearScale vs2 = tickAlignedScale(dm2[0], dm2[1]);
             int pxB = (int) (plot.x + new CategoryScale(3).bandCenter(1) * plot.width);
             int yB2 = line.plotYForTest(vs2, plot, 130d);
             hit = line.locateHover(pxB, yB2 + 1);
@@ -573,8 +572,7 @@ public class AstLineChart extends AstChart {
             BufferedImage img12off = render(l12); // zoom 关闭基线
             CategoryScale cs12 = new CategoryScale(12);
             double[] dm12 = l12.domainForTest();
-            org.swelement.chart.LinearScale vs12 =
-                    new org.swelement.chart.LinearScale(dm12[0], dm12[1]);
+            org.swelement.chart.LinearScale vs12 = tickAlignedScale(dm12[0], dm12[1]);
             int outX = (int) (l12.lastPlotRect().x + cs12.bandCenter(1) * l12.lastPlotRect().width);
             int inX = (int) (l12.lastPlotRect().x + cs12.bandCenter(5) * l12.lastPlotRect().width);
             // 探针 y 按各自布局状态计算（zoom 启用使 plot 高度缩减，数据 y 随之变化）
@@ -663,6 +661,46 @@ public class AstLineChart extends AstChart {
             }
             assert labelSeen : "负值域左侧应绘有轴刻度标签";
             assert !edgeClipped : "轴刻度标签不应贴组件左缘（左溢裁切特征）";
+
+            // ⑥b（用户需求）Y 轴首尾刻度重叠修复：值域对齐 niceTicks 首末刻度后，全部刻度
+            // 字形独立（左侧带墨水行簇按小间隙合并后计数 = 刻度数）。修复前首末刻度越出
+            // 数据域被 normalize 钳制到绘图区边缘，与相邻刻度字形粘连（簇数 < 刻度数，
+            // showcase 440×260 实测 8 簇/10 刻度——顶部 120/130 合并、底部 40/50 重叠）。
+            ChartData dov = new ChartData(java.util.Arrays.asList(
+                    "1月", "2月", "3月", "4月", "5月", "6月",
+                    "7月", "8月", "9月", "10月", "11月", "12月"));
+            dov.addSeries(new Series("北京", 82d, 78d, 90d, 86d, 95d, 102d,
+                    118d, 112d, 96d, 88d, 92d, 108d));
+            dov.addSeries(new Series("上海", 70d, 74d, 68d, 82d, 88d, 94d,
+                    105d, 99d, 108d, 96d, 84d, 90d));
+            dov.addSeries(new Series("广州", 55d, 60d, 64d, 58d, 72d, 80d,
+                    86d, 92d, 84d, 76d, 68d, 74d));
+            AstLineChart lov = new AstLineChart(dov);
+            lov.setSize(440, 260); // showcase chartCompare 同尺寸（缺陷实测尺寸）
+            BufferedImage imgOv = render(lov);
+            Rectangle plotOv = lov.lastPlotRect();
+            java.util.List<int[]> inkRows = new ArrayList<int[]>(); // 墨水行簇 {minY, maxY}
+            for (int y = 0; y < imgOv.getHeight(); y++) {
+                boolean ink = false;
+                for (int x = 0; x < plotOv.x - 1 && !ink; x++) {
+                    int p = imgOv.getRGB(x, y);
+                    if (((p >>> 24) & 0xFF) < 200) continue;
+                    int r = (p >> 16) & 0xFF, g = (p >> 8) & 0xFF, b = p & 0xFF;
+                    if (Math.max(r, Math.max(g, b)) < 170) ink = true;
+                }
+                if (ink) {
+                    if (!inkRows.isEmpty() && y - inkRows.get(inkRows.size() - 1)[1] <= 3) {
+                        inkRows.get(inkRows.size() - 1)[1] = y; // AA 碎片合并（同字形间隙 ≤3px）
+                    } else {
+                        inkRows.add(new int[]{y, y});
+                    }
+                }
+            }
+            double[] dmOv = lov.domainForTest();
+            int tickCount = LinearScale.niceTicks(dmOv[0], dmOv[1], 5).length;
+            assert inkRows.size() == tickCount
+                    : "⑥b 全部 Y 刻度字形应独立（无首尾钳制粘连）, 字形簇=" + inkRows.size()
+                      + " 刻度数=" + tickCount;
 
             // ⑦ 空数据安全
             render(new AstLineChart());

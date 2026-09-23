@@ -16,7 +16,7 @@ AstScatterChart scatter = new AstScatterChart();
 scatter.setTitle("销售分布");
 scatter.setXYData(data);
 scatter.setBubbleEnabled(true);       // 可选：第三维 size → 气泡
-scatter.setAxisLabels("广告投入", "销量");
+scatter.setAxisNames("广告投入", "销量");   // 轴名称（AstChart 基类）
 ```
 
 ## ScatterChart 方法
@@ -26,7 +26,7 @@ scatter.setAxisLabels("广告投入", "销量");
 | `AstScatterChart()` / `AstScatterChart(XYChartData)` | 构造，可直接传入数据集 |
 | `setXYData(XYChartData)` | 设置数据（null = 清空并解挂变更监听） |
 | `setBubbleEnabled(boolean)` / `isBubbleEnabled()` | 气泡模式开关（默认 false；size → 半径 4~14 线性映射） |
-| `setAxisLabels(String x, String y)` | 轴名（null = 不显示；Y 轴名旋转 90° 绘制） |
+| `setAxisNames(String x, String y)` | 轴名称，继承 AstChart 基类（null = 该轴不显示；Y 名旋转 90° 绘制） |
 | `setTitle(String)` / `setLegendVisible(boolean)` | 同 AstChart 基类 |
 
 自检：`java -ea -cp out org.swelement.ui.AstScatterChart`

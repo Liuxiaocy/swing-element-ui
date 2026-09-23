@@ -415,6 +415,7 @@ public class ComponentShowcase {
             "d.addSeries(new org.swelement.chart.Series(\"B\", 15d, 10d, 25d));          // sample: skip\n" +
             "AstBarChart bar = new AstBarChart(d);\n" +
             "bar.setTitle(\"月度收支\");                // 标题（AstChart 基类）\n" +
+            "bar.setAxisNames(\"月份\", \"金额（元）\");    // 轴名称（null = 该轴不显示）\n" +
             "bar.setStacked(true);                    // 堆叠柱（false = 分组）\n" +
             "bar.setLegendVisible(true);              // 图例开关\n" +
             "bar.setPreferredSize(new Dimension(620, 340));   // 页面大展示位尺寸";
@@ -426,6 +427,7 @@ public class ComponentShowcase {
             "d.addSeries(new org.swelement.chart.Series(\"上海\", 70d, 74d, 68d, 82d));  // sample: skip\n" +
             "AstLineChart line = new AstLineChart(d);\n" +
             "line.setTitle(\"季度趋势\");\n" +
+            "line.setAxisNames(\"月份\", \"销量（吨）\");   // 轴名称（null = 该轴不显示）\n" +
             "line.setSmooth(true);                    // 平滑曲线\n" +
             "line.setArea(true);                      // 面积填充\n" +
             "line.setLegendVertical(true);            // 图例竖排\n" +
@@ -449,7 +451,7 @@ public class ComponentShowcase {
             "        new double[]{10, 20}, new double[]{25, 40}));   // 每点 = {x, y}   // sample: skip\n" +
             "AstScatterChart scatter = new AstScatterChart(d);\n" +
             "scatter.setBubbleEnabled(true);          // 气泡模式（{x, y, size} 三维点）\n" +
-            "scatter.setAxisLabels(\"广告投入\", \"销量\");    // 轴标签\n" +
+            "scatter.setAxisNames(\"广告投入\", \"销量\");   // 轴名称（AstChart 基类）\n" +
             "scatter.setBrushEnabled(true);           // 框选刷选（与 dataZoom 并存，V5）\n" +
             "scatter.addBrushListener(new AstChart.BrushListener() {\n" +
             "    public void brushSelected(java.util.List<Integer> idx, java.util.List<double[]> pts) { }\n" +
@@ -3715,6 +3717,7 @@ public class ComponentShowcase {
     private static JComponent demoBarChart() {
         final AstBarChart bar = newBarChart();
         bar.setTitle("月度收支");
+        bar.setAxisNames("月份", "金额（元）");   // 轴名称（AstChart 基类）
         // 选中/取消都触发 ItemEvent：统一读 isSelected() 应用，保证开/关双向生效（退役 demo 惯例）
         final AstSwitch stacked = new AstSwitch();
         stacked.addItemListener(new java.awt.event.ItemListener() {
@@ -3733,6 +3736,7 @@ public class ComponentShowcase {
     private static JComponent demoLineChart() {
         final AstLineChart line = newLineChart();
         line.setTitle("2025 年城市月度销量对比（吨）");
+        line.setAxisNames("月份", "销量（吨）");   // 轴名称（AstChart 基类）
         final AstSwitch smooth = new AstSwitch();
         smooth.addItemListener(new java.awt.event.ItemListener() {
             public void itemStateChanged(java.awt.event.ItemEvent e) { line.setSmooth(smooth.isSelected()); }
@@ -3779,7 +3783,7 @@ public class ComponentShowcase {
     private static JComponent demoScatterChart() {
         final AstScatterChart scatter = newScatterChart();
         scatter.setTitle("销售分布");
-        scatter.setAxisLabels("广告投入", "销量");
+        scatter.setAxisNames("广告投入", "销量");   // 轴名称（AstChart 基类）
         // 框选刷选开关（V5）：AstSwitch 接 setBrushEnabled，BrushListener 回调回显命中数
         final JLabel brushInfo = lbl("框选关");
         final AstSwitch brush = new AstSwitch();

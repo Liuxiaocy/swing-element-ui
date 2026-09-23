@@ -56,7 +56,6 @@ public class AstScatterChart extends AstChart {
 
     private XYChartData xyData;
     private boolean bubble;
-    private String xLabel, yLabel;
     private final List<double[][]> lastTargets = new ArrayList<double[][]>();
     private List<double[][]> tweenFrom;
     private final List<double[][]> paintSnapshot = new ArrayList<double[][]>();
@@ -102,16 +101,8 @@ public class AstScatterChart extends AstChart {
 
     public boolean isBubbleEnabled() { return bubble; }
 
-    /** 轴名（null = 不显示；Y 轴名旋转 90° 绘制）。 */
-    public void setAxisLabels(String x, String y) {
-        xLabel = x;
-        yLabel = y;
-        repaint();
-    }
-
-    public String getXLabel() { return xLabel; }
-
-    public String getYLabel() { return yLabel; }
+    // 轴名称 API 由基类 AstChart.setAxisNames(String, String) 提供（原 setAxisLabels
+    // 已上收基类——全部直角系轴图共用一套渲染与布局加成）。
 
     // ==================== 数据与 tween ====================
 
@@ -180,7 +171,8 @@ public class AstScatterChart extends AstChart {
 
     @Override
     protected Point axisInsets(FontMetrics capFm) {
-        // 左：Y 轴最宽刻度 + （旋转的 yLabel 占一个行高）；下：X 轴刻度行高 + （xLabel 行高）
+        // 左：Y 轴最宽刻度 + spaceXs；下：X 轴刻度行高 + spaceXs。
+        // 轴名称带由基类 paintComponent 统一加成（setAxisNames）——本方法只管刻度带
         double[] yd = domainForTest(false);
         double[] yTicks = LinearScale.niceTicks(yd[0], yd[1], 5);
         int left = 0;
@@ -189,10 +181,7 @@ public class AstScatterChart extends AstChart {
             for (double t : yTicks) left = Math.max(left, capFm.stringWidth(LinearScale.formatTick(t, step)));
             left += theme().getSpaceXs();
         }
-        if (yLabel != null) left += capFm.getHeight() + theme().getSpaceXs();
-        int bottom = capFm.getHeight() + theme().getSpaceXs();
-        if (xLabel != null) bottom += capFm.getHeight() + theme().getSpaceXs();
-        return new Point(left, bottom);
+        return new Point(left, capFm.getHeight() + theme().getSpaceXs());
     }
 
     @Override
@@ -202,11 +191,13 @@ public class AstScatterChart extends AstChart {
         List<XYSeries> series = visibleSeriesXY();
         if (ps.isEmpty()) return;
         double[] xd = domainForTest(true), yd = domainForTest(false);
-        LinearScale xs = new LinearScale(xd[0], xd[1]);
-        LinearScale ys = new LinearScale(yd[0], yd[1]);
-        paintYAxis(g2, plot, ys, LinearScale.niceTicks(yd[0], yd[1], 5)); // 横网格 + 左刻度 + 底轴线（基类）
-        paintXValueAxis(g2, plot, xs, LinearScale.niceTicks(xd[0], xd[1], 5)); // 竖网格 + 底刻度 + 左轴线（本类）
-        paintAxisLabels(g2, plot, capFm(g2));
+        double[] xTicks = LinearScale.niceTicks(xd[0], xd[1], 5);
+        double[] yTicks = LinearScale.niceTicks(yd[0], yd[1], 5);
+        // 域对齐 nice 刻度（首尾重叠修复）：双值轴 X/Y 两侧刻度首末恰落绘图区边缘
+        LinearScale xs = tickAlignedScale(xd[0], xd[1]);
+        LinearScale ys = tickAlignedScale(yd[0], yd[1]);
+        paintYAxis(g2, plot, ys, yTicks); // 横网格 + 左刻度 + 底轴线 + 轴名称（基类）
+        paintXValueAxis(g2, plot, xs, xTicks); // 竖网格 + 底刻度 + 左轴线（本类）
         float alpha = Math.max(0.15f, enterP); // 入场整体淡入（下限 0.15 保证可辨识）
         // 气泡半径映射的 size 域（可见点集 size 维最大值，仅取有限值）
         double sizeMax = 0d;
@@ -257,8 +248,9 @@ public class AstScatterChart extends AstChart {
         List<XYSeries> series = visibleSeriesXY();
         if (ps.isEmpty()) return null;
         double[] xd = domainForTest(true), yd = domainForTest(false);
-        LinearScale xs = new LinearScale(xd[0], xd[1]);
-        LinearScale ys = new LinearScale(yd[0], yd[1]);
+        // 与 paintPlot 同源（域对齐 nice 刻度）——像素口径一致（V3 T6 一致性纪律）
+        LinearScale xs = tickAlignedScale(xd[0], xd[1]);
+        LinearScale ys = tickAlignedScale(yd[0], yd[1]);
         // 最近点命中（欧氏距离 ≤ HIT_R；气泡不放大命中区——spec §6.2 固定 HIT_R）
         int bestSi = -1, bestPi = -1;
         double bestDist = HIT_R;
@@ -327,37 +319,6 @@ public class AstScatterChart extends AstChart {
 
     private int plotX(LinearScale xs, Rectangle plot, double v) {
         return (int) Math.round(plot.x + xs.normalize(v) * plot.width);
-    }
-
-    /** 轴名（X 底部居中；Y 左侧旋转 90°）。 */
-    private void paintAxisLabels(Graphics2D g2, Rectangle plot, FontMetrics fm) {
-        g2.setColor(axisTextColor(theme()));
-        int gap = theme().getSpaceXs();
-        if (xLabel != null) {
-            int y = plot.y + plot.height + zoomBandStripHeight() + gap + fm.getHeight()
-                    + gap + fm.getAscent();
-            g2.drawString(xLabel, plot.x + (plot.width - fm.stringWidth(xLabel)) / 2f, y);
-        }
-        if (yLabel != null) {
-            Graphics2D g3 = (Graphics2D) g2.create();
-            try {
-                // V4 T1：轴名画在刻度带左侧（与 axisInsets 预留的 capFm 高度+spaceXs 对齐），
-                // 不再紧贴绘图区左缘与右对齐刻度数字同带重叠
-                double[] yd = domainForTest(false);
-                double[] yT = LinearScale.niceTicks(yd[0], yd[1], 5);
-                int tickW = 0;
-                if (yT.length > 1) {
-                    double step = yT[1] - yT[0];
-                    for (double t : yT) tickW = Math.max(tickW, fm.stringWidth(LinearScale.formatTick(t, step)));
-                }
-                int x = plot.x - gap - tickW - gap - fm.getAscent() + 2; // 旋转后基线
-                g3.translate(x, plot.y + plot.height / 2f);
-                g3.rotate(-Math.PI / 2);
-                g3.drawString(yLabel, -fm.stringWidth(yLabel) / 2f, 0f);
-            } finally {
-                g3.dispose();
-            }
-        }
     }
 
     /** withAlpha 私有副本（基类同名方法为 private 不可见，V1 同款处理）。 */
@@ -443,6 +404,15 @@ public class AstScatterChart extends AstChart {
     /** paint 后查询 Y 轴值域（自检用）。 */
     double[] yDomainForTest() { return domainForTest(false); }
 
+    /**
+     * 自检辅助：值域对齐 nice 刻度后的比例尺域端点 {first, last}——与 paintPlot/
+     * locateHover 的 {@link AstChart#tickAlignedScale} 同一口径（像素探针复算用）。
+     */
+    private static double[] alignedEnds(double[] dm) {
+        double[] t = LinearScale.niceTicks(dm[0], dm[1], 5);
+        return t.length > 1 ? new double[]{t[0], t[t.length - 1]} : new double[]{dm[0], dm[1]};
+    }
+
     // ==================== 框选刷选 Brush（V5 T9） ====================
 
     /**
@@ -465,8 +435,9 @@ public class AstScatterChart extends AstChart {
         List<double[][]> ps = paintPoints();
         if (ps.isEmpty()) return out;
         double[] xd = domainForTest(true), yd = domainForTest(false);
-        LinearScale xs = new LinearScale(xd[0], xd[1]);
-        LinearScale ys = new LinearScale(yd[0], yd[1]);
+        // 与 paintPlot 同源（域对齐 nice 刻度）——像素口径一致（V3 T6 一致性纪律）
+        LinearScale xs = tickAlignedScale(xd[0], xd[1]);
+        LinearScale ys = tickAlignedScale(yd[0], yd[1]);
         int base = 0; // 当前系列在全量点空间的基址（含隐藏系列点数累加）
         int vi = 0;   // 可见系列在 ps 中的序
         for (XYSeries s : xyData.getXYSeries()) {
@@ -529,10 +500,12 @@ public class AstScatterChart extends AstChart {
             render(sc);
 
             // ① 点位像素：系列 A 第 0 点 (10, 20) 应落在其归一化坐标附近
+            //（域对齐 nice 刻度后，像素比例尺域 = niceTicks 首末刻度——alignedEnds 同式）
             Rectangle plot = sc.lastPlotRect();
             double[] xd = sc.xDomainForTest(), yd = sc.yDomainForTest();
-            double nx = (10d - xd[0]) / (xd[1] - xd[0]);
-            double ny = (20d - yd[0]) / (yd[1] - yd[0]);
+            double[] xe = alignedEnds(xd), ye = alignedEnds(yd);
+            double nx = (10d - xe[0]) / (xe[1] - xe[0]);
+            double ny = (20d - ye[0]) / (ye[1] - ye[0]);
             int px = (int) (plot.x + nx * plot.width);
             int py = (int) (plot.y + (1 - ny) * plot.height);
             assert hasColorNear(img(), px, py, colorOf(sc, 0), 6) : "数据点 (10,20) 附近应有系列 A 色";
@@ -544,22 +517,32 @@ public class AstScatterChart extends AstChart {
             assert bubbleCount > plainCount : "气泡模式 B 系列着色应更多, plain=" + plainCount + " bubble=" + bubbleCount;
             sc.setBubbleEnabled(false);
 
-            // ③ 轴名：设置后 axisInsets 相应增长（左/下各 + 行高 + 间距），渲染不抛异常
+            // ③ 轴名称（基类 API）：设置后绘图区左/下各收缩一个名称带（caption 高 + 间距，
+            // 基类 paintComponent 统一加成；子类 axisInsets 只管刻度带），渲染不抛异常；
+            // 清除后布局复原（默认 null 零变化由基类 ① 布局断言覆盖）
             java.awt.Graphics2D tmpG = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB).createGraphics();
             FontMetrics fmC = tmpG.getFontMetrics(theme().getFontCaption());
             tmpG.dispose();
-            Point ins0 = sc.axisInsets(fmC);
-            sc.setAxisLabels("月份", "销量");
-            Point ins1 = sc.axisInsets(fmC);
-            assert ins1.x == ins0.x + fmC.getHeight() + theme().getSpaceXs() : "y 轴名应增加左 inset";
-            assert ins1.y == ins0.y + fmC.getHeight() + theme().getSpaceXs() : "x 轴名应增加下 inset";
-            render(sc); // 带轴名绘制路径不抛异常
-            sc.setAxisLabels(null, null);
+            render(sc);
+            Rectangle ins0 = sc.lastPlotRect();
+            sc.setAxisNames("月份", "销量");
+            render(sc);
+            Rectangle ins1 = sc.lastPlotRect();
+            int nameBand = fmC.getHeight() + theme().getSpaceXs();
+            assert ins1.x - ins0.x == nameBand : "y 轴名应使绘图区右移一个名称带, got "
+                    + (ins1.x - ins0.x) + " exp " + nameBand;
+            assert ins0.height - ins1.height == nameBand : "x 轴名应使绘图区缩短一个名称带";
+            assert "月份".equals(sc.getXAxisName()) && "销量".equals(sc.getYAxisName())
+                    : "轴名 getter 应回读";
+            sc.setAxisNames(null, null);
+            render(sc);
+            Rectangle ins2 = sc.lastPlotRect();
+            assert ins2.x == ins0.x && ins2.height == ins0.height : "清除轴名后布局应复原";
 
             // ③b（V4 T1）轴名带与刻度带 x 区间分离：修复前轴名紧贴绘图区左缘、与右对齐刻度数字
             // 同带（重叠宽 = capFm 高度）；修复后轴名（旋转后占一个 ascent 宽）应整体位于
             // 最左刻度数字左缘之左，且像素上刻度带左侧应有轴名墨水（修复前该区域无文字）
-            sc.setAxisLabels("月份", "销量");
+            sc.setAxisNames("月份", "销量");
             BufferedImage imS = render(sc);
             plot = sc.lastPlotRect();
             double[] ydS = sc.yDomainForTest();
@@ -582,7 +565,7 @@ public class AstScatterChart extends AstChart {
                 for (int xx = 0; xx < tickLeftEdge - theme().getSpaceXs() && !labelInk; xx++)
                     labelInk = colorNear(imS, xx, yy, axisTextColor(theme()), 60);
             assert labelInk : "刻度带左侧应有旋转轴名墨水";
-            sc.setAxisLabels(null, null);
+            sc.setAxisNames(null, null);
 
             // ④ 图例隐藏 B 后其点消失
             int beforeB = countColor(render(sc), colorOf(sc, 1));
@@ -602,9 +585,9 @@ public class AstScatterChart extends AstChart {
             // ⑤ hover 命中：最近点 tooltip 行含 x/y，series 为绝对索引
             render(sc);
             plot = sc.lastPlotRect();
-            // 用系列 A 第 1 点 (25, 40) 的屏幕坐标模拟命中
-            double nx2 = (25d - xd[0]) / (xd[1] - xd[0]);
-            double ny2 = (40d - yd[0]) / (yd[1] - yd[0]);
+            // 用系列 A 第 1 点 (25, 40) 的屏幕坐标模拟命中（域对齐：比例尺域 = 刻度首末）
+            double nx2 = (25d - xe[0]) / (xe[1] - xe[0]);
+            double ny2 = (40d - ye[0]) / (ye[1] - ye[0]);
             HoverInfo hit = sc.locateHoverForTest(
                     (int) (plot.x + nx2 * plot.width), (int) (plot.y + (1 - ny2) * plot.height));
             assert hit != null : "(25,40) 附近应命中数据点";
@@ -669,13 +652,15 @@ public class AstScatterChart extends AstChart {
             assert xdZ[0] > xd[0] && Math.abs(xdZ[1] - xd[1]) < 1e-9
                     : "X domain 左缘应收缩为窗口子域, got [" + xdZ[0] + "," + xdZ[1] + "] exp≤" + xd[0];
             // 域外点 (10,20)：其原域像素位不应再有系列 A 色（domain 收缩后该点被过滤）
-            int leftPx = (int) (zp.x + (10d - xd[0]) / (xd[1] - xd[0]) * zp.width);
-            int leftPy = (int) (zp.y + (1 - (20d - yd[0]) / (yd[1] - yd[0])) * zp.height);
+            int leftPx = (int) (zp.x + (10d - xe[0]) / (xe[1] - xe[0]) * zp.width);
+            double[] yeZ = alignedEnds(yd);
+            int leftPy = (int) (zp.y + (1 - (20d - yeZ[0]) / (yeZ[1] - yeZ[0])) * zp.height);
             assert !hasColorNear(imgZ, leftPx, leftPy, colorOf(sc, 0), 8) : "域外点 (10,20) 不应绘制";
-            // 域内点 (40,15) 仍在（用收缩域求其屏幕位），且可命中
-            double nx40 = (40d - xdZ[0]) / (xdZ[1] - xdZ[0]);
+            // 域内点 (40,15) 仍在（用收缩域的刻度对齐端点求其屏幕位），且可命中
+            double[] xeZ = alignedEnds(xdZ);
+            double nx40 = (40d - xeZ[0]) / (xeZ[1] - xeZ[0]);
             int rightPx = (int) (zp.x + nx40 * zp.width);
-            int rightPy = (int) (zp.y + (1 - (15d - yd[0]) / (yd[1] - yd[0])) * zp.height);
+            int rightPy = (int) (zp.y + (1 - (15d - yeZ[0]) / (yeZ[1] - yeZ[0])) * zp.height);
             assert hasColorNear(imgZ, rightPx, rightPy, colorOf(sc, 0), 8) : "域内点 (40,15) 应绘制";
             assert sc.locateHoverForTest(leftPx, leftPy) == null : "域外点不应命中";
             HoverInfo hz = sc.locateHoverForTest(rightPx, rightPy);
@@ -685,7 +670,7 @@ public class AstScatterChart extends AstChart {
             sc.setZoomEnabled(false);
             BufferedImage imgOff = render(sc);
             Rectangle zoff = sc.lastPlotRect();
-            int leftPyOff = (int) (zoff.y + (1 - (20d - yd[0]) / (yd[1] - yd[0])) * zoff.height);
+            int leftPyOff = (int) (zoff.y + (1 - (20d - ye[0]) / (ye[1] - ye[0])) * zoff.height);
             assert hasColorNear(imgOff, leftPx, leftPyOff, colorOf(sc, 0), 8)
                     : "关闭 zoom 后 (10,20) 应恢复绘制";
 

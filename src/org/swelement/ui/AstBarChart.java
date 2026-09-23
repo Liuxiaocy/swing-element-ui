@@ -103,8 +103,8 @@ public class AstBarChart extends AstChart {
         if (ps.isEmpty()) return;
         int n = d.getCategoryCount();
         double[] dm = domain();
-        LinearScale vs = new LinearScale(dm[0], dm[1]);
         double[] ticks = LinearScale.niceTicks(dm[0], dm[1], 5);
+        LinearScale vs = tickAlignedScale(dm[0], dm[1]); // 域对齐 nice 刻度（首尾重叠修复）
         lastBars.clear();
         lastBarSeries.clear();
         CategoryScale cs = new CategoryScale(n);
@@ -239,7 +239,8 @@ public class AstBarChart extends AstChart {
         int n = d.getCategoryCount();
         CategoryScale cs = new CategoryScale(n);
         double[] dm = domain();
-        LinearScale vs = new LinearScale(dm[0], dm[1]);
+        // 与 paintPlot 同源（域对齐 nice 刻度）——像素口径一致（V3 T6 一致性纪律）
+        LinearScale vs = tickAlignedScale(dm[0], dm[1]);
         List<double[]> ps = paintSeries();
         List<Series> series = visibleSeries();
         int cat = -1;

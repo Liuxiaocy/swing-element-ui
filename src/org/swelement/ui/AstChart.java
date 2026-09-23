@@ -75,6 +75,13 @@ public abstract class AstChart extends AstDisplayComponent {
     private ChartData data;
     private String title;
     private boolean legendVisible = true;
+    /**
+     * 轴名称（用户需求；默认 null = 不显示，渲染与布局逐像素零变化）。
+     * X 名称画在绘图区下方（类目文字带之下）水平居中；Y 名称沿左缘旋转 -90°
+     * （刻度文字带外侧）垂直居中于绘图区。文字 = axisTextColor + caption 字体。
+     */
+    private String xAxisName;
+    private String yAxisName;
     /** 图例竖向排列（用户需求：标签过长或图例项多时竖排每项独占一行更易读；默认横排）。 */
     private boolean legendVertical;
     private ChartPalette palette;
@@ -301,6 +308,25 @@ public abstract class AstChart extends AstDisplayComponent {
     }
 
     public boolean isLegendVisible() { return legendVisible; }
+
+    /**
+     * 设置 X/Y 轴名称（用户需求；任一传 null 表示该轴不显示名称，默认双 null 向后兼容）。
+     * 名称带空间计入布局：左/下边距各加成 caption 行高 + spaceXs（子类
+     * {@link #axisInsets} 只管刻度/类目带，名称带由基类统一加成）。
+     * 触发 revalidate + repaint（绘图区随名称带收缩）。
+     */
+    public void setAxisNames(String xName, String yName) {
+        xAxisName = xName;
+        yAxisName = yName;
+        revalidate();
+        repaint();
+    }
+
+    /** X 轴名称（null = 不显示）。 */
+    public String getXAxisName() { return xAxisName; }
+
+    /** Y 轴名称（null = 不显示）。 */
+    public String getYAxisName() { return yAxisName; }
 
     /**
      * 设置图例竖向排列（用户需求）：开启后图例逐项下行（左对齐、每项独占一行），
@@ -621,6 +647,19 @@ public abstract class AstChart extends AstDisplayComponent {
         return ratioOn(secondary, t.getFillBlank()) >= 4.5f ? secondary : t.getTextRegular();
     }
 
+    /**
+     * 值域对齐 nice 刻度比例尺（Y 轴首尾刻度重叠修复）：先取 {@code niceTicks(·,·,5)}，
+     * 再以<b>首末刻度</b>为比例尺域。修复前域=数据域，niceTicks 按 floor/ceil 扩展出的
+     * 域外首末刻度被 {@code normalize} 钳制到绘图区边缘，与相邻刻度间距 &lt; 文字高 →
+     * 字形粘连重叠（用户实测 30/40、120/130）；对齐后首尾刻度恰落绘图区上下边、间距均匀。
+     * 单刻度退化（数据域 &lt; 1e-12，各图 domain 均已设防）回退数据域，行为同旧。
+     */
+    protected static LinearScale tickAlignedScale(double dm0, double dm1) {
+        double[] t = LinearScale.niceTicks(dm0, dm1, 5);
+        return t.length > 1 ? new LinearScale(t[0], t[t.length - 1])
+                            : new LinearScale(dm0, dm1);
+    }
+
     // ==================== 布局与绘制 ====================
 
     /**
@@ -651,6 +690,10 @@ public abstract class AstChart extends AstDisplayComponent {
             int pad = theme().getSpaceGroup();
             FontMetrics capFm = g2.getFontMetrics(theme().getFontCaption());
             Point axis = axisInsets(capFm); // 子类轴标注边距（left, bottom）
+            // 轴名称带（基类统一加成）：名称非空时各加一行 caption 高 + 间距；
+            // 双 null（默认）零加成——渲染与布局逐像素零变化
+            if (yAxisName != null) axis.x += capFm.getHeight() + theme().getSpaceXs();
+            if (xAxisName != null) axis.y += capFm.getHeight() + theme().getSpaceXs();
             int y = pad;
             if (title != null) {
                 FontMetrics tFm = g2.getFontMetrics(theme().getFontSubtitle());
@@ -724,14 +767,18 @@ public abstract class AstChart extends AstDisplayComponent {
         return (int) Math.round(plot.y + plot.height * (1d - ys.normalize(v)));
     }
 
-    /** 水平网格线 + 左侧刻度文字 + 底部轴线。 */
+    /** 水平网格线 + 左侧刻度文字 + 底部轴线 + 轴名称（{@link #paintAxisNames}）。 */
     protected void paintYAxis(Graphics2D g2, Rectangle plot, LinearScale ys, double[] ticks) {
         g2.setFont(theme().getFontCaption());
         FontMetrics fm = g2.getFontMetrics();
         int gap = theme().getSpaceXs();
+        // 域外刻度防御（域对齐后理论不触发）：normalize 会把域外值钳到绘图区边缘致字形
+        // 粘连——比例尺域外（含容差）的刻度跳过网格线与文字，绘制恒在域内均匀展开
+        double dmin = ys.getDomainMin(), dmax = ys.getDomainMax();
         // 网格线（不含底边）
         g2.setColor(theme().getBorderLighter());
         for (double t : ticks) {
+            if (t < dmin - 1e-9 || t > dmax + 1e-9) continue;
             int py = plotY(ys, plot, t);
             if (py < plot.y + plot.height) {
                 g2.drawLine(plot.x, py, plot.x + plot.width, py);
@@ -745,10 +792,55 @@ public abstract class AstChart extends AstDisplayComponent {
         g2.setColor(axisTextColor(theme()));
         double step = ticks.length > 1 ? ticks[1] - ticks[0] : 1d;
         for (double t : ticks) {
+            if (t < dmin - 1e-9 || t > dmax + 1e-9) continue;
             int py = plotY(ys, plot, t);
             String label = LinearScale.formatTick(t, step);
             int lw = fm.stringWidth(label);
             g2.drawString(label, plot.x - gap - lw, py + fm.getAscent() / 2f - 1f);
+        }
+        // 轴名称（X 下方居中 / Y 左缘旋转；名称非空才画——直角系轴图经 paintYAxis
+        // 统一到达此处，雷达/饼/仪表等无轴图不调本方法故不受影响）
+        paintAxisNames(g2, plot, ticks);
+    }
+
+    /**
+     * 轴名称绘制（用户需求；名称 null 的轴跳过）：Y 名称沿左缘旋转 -90°、垂直居中于
+     * 绘图区，x 位于刻度文字带外侧一格间距处（与刻度数字同带会重叠，散点图 V4 T1 同款
+     * 教训）；X 名称在类目文字带之下再让一格间距，水平居中于绘图区。文字 =
+     * {@link #axisTextColor} + caption 字体。由 {@link #paintYAxis} 末尾调用（ticks 供
+     * 测量刻度带宽）。
+     */
+    private void paintAxisNames(Graphics2D g2, Rectangle plot, double[] ticks) {
+        if (xAxisName == null && yAxisName == null) return;
+        g2.setFont(theme().getFontCaption());
+        FontMetrics fm = g2.getFontMetrics();
+        g2.setColor(axisTextColor(theme()));
+        int gap = theme().getSpaceXs();
+        if (xAxisName != null) {
+            // 类目文字带（plot 底 + spaceXs + ascent）之下再让一行：+ 高度 + 间距 + ascent
+            int y = plot.y + plot.height + zoomBandStripHeight() + gap + fm.getHeight()
+                    + gap + fm.getAscent();
+            g2.drawString(xAxisName, plot.x + (plot.width - fm.stringWidth(xAxisName)) / 2f, y);
+        }
+        if (yAxisName != null) {
+            Graphics2D g3 = (Graphics2D) g2.create();
+            try {
+                // 刻度文字带（最宽刻度数字右缘止于 plot.x − gap）再往左一格间距 +
+                // 一个 ascent（旋转后字高即横向占宽）；+2 为旋转基线微调（V4 T1 同式）
+                int tickW = 0;
+                if (ticks.length > 1) {
+                    double step = ticks[1] - ticks[0];
+                    for (double t : ticks) {
+                        tickW = Math.max(tickW, fm.stringWidth(LinearScale.formatTick(t, step)));
+                    }
+                }
+                int x = plot.x - gap - tickW - gap - fm.getAscent() + 2; // 旋转后基线
+                g3.translate(x, plot.y + plot.height / 2f);
+                g3.rotate(-Math.PI / 2);
+                g3.drawString(yAxisName, -fm.stringWidth(yAxisName) / 2f, 0f);
+            } finally {
+                g3.dispose();
+            }
         }
     }
 
@@ -1318,6 +1410,68 @@ public abstract class AstChart extends AstDisplayComponent {
             if (gridImg.getRGB(gbx, y) != 0) midBlankBetweenBands = false; // 带间不应有竖线
         }
         assert midBlankBetweenBands : "类目带之间不应画纵向网格线";
+
+        // ⓪c（用户需求）轴名称：setAxisNames 后绘图区左/下各收缩一个名称带（caption 高 +
+        // 间距，基类统一加成）；Y 名墨水在刻度带外侧（旋转）、X 名墨水在类目带下方；
+        // 清除后布局复原。默认 null 零变化由 ① 布局断言（axisInsets 30/18 原样）覆盖。
+        class AxisNameStub extends AstChart {
+            @Override
+            protected Point axisInsets(FontMetrics fm) { return new Point(30, 18); }
+            @Override
+            protected void paintPlot(Graphics2D g2, Rectangle plot, float enterP, float tweenP) {
+                paintYAxis(g2, plot, new LinearScale(0d, 100d), new double[]{0d, 50d, 100d});
+            }
+            @Override
+            protected HoverInfo locateHover(int px, int py) { return null; }
+            @Override
+            protected List<Integer> hitTestBrush(Rectangle selection) { return Collections.<Integer>emptyList(); }
+            @Override
+            protected List<double[]> brushPoints(List<Integer> indices) { return Collections.<double[]>emptyList(); }
+        }
+        AxisNameStub ns = new AxisNameStub();
+        ns.setSize(480, 320);
+        render(ns); // 基线（轴名默认 null——布局零变化由 ① 断言覆盖）
+        Rectangle nP0 = ns.lastPlotRect();
+        ns.setAxisNames("月份", "数值");
+        assert "月份".equals(ns.getXAxisName()) && "数值".equals(ns.getYAxisName()) : "轴名 getter 应回读";
+        BufferedImage nImg1 = render(ns);
+        Rectangle nP1 = ns.lastPlotRect();
+        java.awt.Graphics2D nTmpG = nImg1.createGraphics();
+        FontMetrics nFm = nTmpG.getFontMetrics(theme().getFontCaption());
+        nTmpG.dispose();
+        int nameBand = nFm.getHeight() + theme().getSpaceXs();
+        assert nP1.x - nP0.x == nameBand
+                : "y 轴名应使绘图区右移一个名称带, got " + (nP1.x - nP0.x) + " exp " + nameBand;
+        assert nP0.height - nP1.height == nameBand : "x 轴名应使绘图区缩短一个名称带";
+        // X 名墨水：类目带（plot 底 + spaceXs + ascent）之下一行——本桩无类目标签，
+        // 该行 y ∈ [plot 底 + gap + 高度 + gap, + 高度) 原本必为空白，出现墨水即 X 名
+        int xNameY0 = nP1.y + nP1.height + theme().getSpaceXs() + nFm.getHeight()
+                + theme().getSpaceXs();
+        boolean xNameInk = false;
+        for (int y = xNameY0; y < xNameY0 + nFm.getHeight() && !xNameInk; y++) {
+            for (int x = nP1.x; x < nP1.x + nP1.width && !xNameInk; x++) {
+                int p = nImg1.getRGB(x, y);
+                if (((p >>> 24) & 0xFF) >= 200) xNameInk = true;
+            }
+        }
+        assert xNameInk : "类目带下方应出现 X 轴名墨水";
+        // Y 名墨水：刻度带外侧一格间距的竖排区域（仅旋转 Y 名可达——刻度数字止于 plot.x − gap，
+        // 图例在绘图区上方、本桩无类目文字；基线 nImg0 该区域为空白，此处直接探 nImg1）
+        int tickW = nFm.stringWidth("100");
+        int yNameX1 = nP1.x - theme().getSpaceXs() - tickW - theme().getSpaceXs(); // 名带右缘
+        boolean yNameInk = false;
+        for (int x = Math.max(0, yNameX1 - nFm.getHeight()); x <= yNameX1 && !yNameInk; x++) {
+            for (int y = nP1.y + nP1.height / 4; y < nP1.y + nP1.height * 3 / 4 && !yNameInk; y++) {
+                int p = nImg1.getRGB(x, y);
+                yNameInk = ((p >>> 24) & 0xFF) >= 200;
+            }
+        }
+        assert yNameInk : "刻度带外侧应有旋转 Y 轴名墨水";
+        // 清除复原
+        ns.setAxisNames(null, null);
+        render(ns);
+        Rectangle nP2 = ns.lastPlotRect();
+        assert nP2.x == nP0.x && nP2.height == nP0.height : "清除轴名后布局应复原";
 
         // ① 布局：无标题无图例时 plot = pad+axisInsets 收缩
         AstChart c = stub();
