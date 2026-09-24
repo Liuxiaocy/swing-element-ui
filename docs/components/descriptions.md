@@ -4,7 +4,7 @@
 （span）、**边框/无边框**两形态、标签**三档对齐**（LEFT/CENTER/RIGHT）、可选标题。
 确定性口径：列宽按可用宽等分（不做内容测量）、行高 default 档 32
 （`getControlHeight(SizeTier.DEFAULT)`）、间距全 Space 语义 token；静态展示，
-无 hover/编辑。超宽文本省略号。
+无编辑交互。超宽文本省略号，截断项悬停显示完整内容（tooltip，内容显示硬规则）。
 
 ```java
 import org.swelement.ui.AstDescriptions;
@@ -64,6 +64,7 @@ d.setLabelAlign(AstDescriptions.Align.RIGHT);  // LEFT / CENTER / RIGHT（默认
 | `addItem(String label, String value, int span)` | 追加跨列条目：span ≥1（<1 抛 IAE，消息附值），span > 列数钳制为列数（渲染占满整行） |
 | `clearItems()` / `getItemCount()` | 清空全部条目（清空后可重填）/ 当前条目数 |
 | `getColumns()` | 列数（构造固定） |
+| `getToolTipText(MouseEvent)` | 截断项悬停返回完整内容（label/value 被省略号截断时；均截断拼接 "label：value"）；未截断返回 null——内容显示硬规则 |
 | `getPreferredSize()` | 2×内边距（spaceMd 系）+ 标题带 + 行数×32（无边框形态行间另加 spaceSm） |
 
 ## V1 边界

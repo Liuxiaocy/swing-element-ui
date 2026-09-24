@@ -6,6 +6,7 @@ import org.swelement.framework.AstDisplayComponent;
 
 import java.awt.Color;
 import java.awt.Dimension;
+import java.awt.event.MouseEvent;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
@@ -36,7 +37,10 @@ import java.util.List;
  * （theme().getControlHeight(SizeTier.DEFAULT)，确定性律 2）；
  * 间距全部取 Space 枚举 token（律 1）；标题带 = titleFont 行高 + spaceSm；
  * preferredSize 按内容计算（宽 = 2×内边距 + columns×{@value #PREFERRED_COL_W}）。
- * 超宽文本省略号（AstTable.clipText 同式惯例）；无 hover/编辑（静态展示，spec §3）。
+ * 超宽文本省略号（AstTable.clipText 同式惯例；退化槽宽连省略号都放不下时返回空串、
+ * 不越槽），截断项悬停显示完整内容（内容显示硬规则：省略号截断 + tooltip，
+ * 文案按悬停条目动态解析）；无编辑交互（静态展示，spec §3——"无 hover/编辑"
+ * 指 V1 无交互式编辑，截断项 tooltip 按内容显示硬规则保留，2026-09-24 实施裁定）。
  *
  * <p>V1 范围裁定：静态键值对列表。动态增删条目的局部刷新（数据变更走
  * revalidate+repaint 全量重绘）、value 自定义 renderer、每项独立 loading 均不做。
@@ -94,6 +98,10 @@ public class AstDescriptions extends AstDisplayComponent {
     public AstDescriptions(int columns) {
         if (columns < 1) throw new IllegalArgumentException("columns must be >= 1: " + columns);
         this.columns = columns;
+        // 接入 ToolTipManager：注册哨兵为空串，实际文案经 getToolTipText(MouseEvent)
+        // 按悬停条目动态解析（截断项 tooltip，内容显示硬规则；最简正确形态——
+        // 截断与否依赖当前宽度，只在悬停时计算，条目/尺寸变更天然免失效）
+        setToolTipText("");
     }
 
     // ==================== 公开 API ====================
@@ -293,6 +301,62 @@ public class AstDescriptions extends AstDisplayComponent {
         return contrastRatio(secondary, bg) >= 4.5f ? secondary : theme().getTextRegular();
     }
 
+    // ==================== tooltip（内容显示硬规则） ====================
+
+    /**
+     * 截断项悬停显示完整内容（内容显示硬规则：省略号截断 + tooltip 提供完整内容）。
+     * 文案按悬停点所在条目动态计算（见 {@link #fullTextAt}），未截断/悬停在
+     * 条目之外返回 null（不弹提示）。
+     */
+    @Override
+    public String getToolTipText(MouseEvent event) {
+        return fullTextAt(event.getX(), event.getY());
+    }
+
+    /**
+     * 悬停点所在条目的完整内容：label 或 value 被省略号截断时返回其完整文本
+     * （两者均截断时拼接 "label：value"）；均未截断或悬停点不在条目行带上
+     * 返回 null。截断判据与 paint 的 clipText 入参同口径（isLabelClipped/
+     * isValueClipped，单一来源）。
+     */
+    private String fullTextAt(int px, int py) {
+        if (items.isEmpty()) return null;
+        int[][] pos = layoutRows();
+        Rectangle grid = gridRect();
+        for (int i = 0; i < items.size(); i++) {
+            int x0 = colX(grid, pos[i][1]);
+            int x1 = colX(grid, pos[i][1] + pos[i][2]);
+            int y = rowY(grid, pos[i][0]);
+            if (px < x0 || px >= x1 || py < y || py >= y + rowH()) continue;
+            Item it = items.get(i);
+            boolean lt = isLabelClipped(i, pos, grid);
+            boolean vt = isValueClipped(i, pos, grid);
+            String value = it.value == null ? "" : it.value;
+            if (lt && vt) return it.label + "：" + value;
+            if (lt) return it.label;
+            if (vt) return value;
+            return null;
+        }
+        return null;
+    }
+
+    /** label 是否被省略号截断（与 paint 的 clipText maxW 同口径）。 */
+    private boolean isLabelClipped(int i, int[][] pos, Rectangle grid) {
+        FontMetrics fm = getFontMetrics(theme().getFontCaption());
+        Rectangle lr = labelRect(i, pos, grid);
+        int maxW = borderVisible ? lr.width - 2 * CELL_PAD_X : lr.width;
+        return fm.stringWidth(items.get(i).label) > Math.max(0, maxW);
+    }
+
+    /** value 是否被省略号截断（与 paint 的 clipText maxW 同口径）。 */
+    private boolean isValueClipped(int i, int[][] pos, Rectangle grid) {
+        FontMetrics fm = getFontMetrics(theme().getFontBody());
+        Rectangle vr = valueRect(i, pos, grid);
+        int maxW = borderVisible ? vr.width - 2 * CELL_PAD_X : vr.width;
+        String value = items.get(i).value == null ? "" : items.get(i).value;
+        return fm.stringWidth(value) > Math.max(0, maxW);
+    }
+
     // ==================== 绘制 ====================
 
     @Override
@@ -411,12 +475,17 @@ public class AstDescriptions extends AstDisplayComponent {
         }
     }
 
-    /** 超宽省略号（AstTable.clipText 同式惯例）。 */
+    /**
+     * 超宽省略号（AstTable.clipText 同式惯例）。与 AstTable 的一处口径差异：
+     * maxW 连一个省略号都放不下（退化槽宽）时返回空串而非"…"——无边框形态
+     * value 起点可能已在本槽尾，画"…"会越过本格/本槽（内容显示硬规则：
+     * 不截半字也不越界，无余地即不画）。
+     */
     private static String clipText(FontMetrics fm, String text, int maxW) {
         if (fm.stringWidth(text) <= maxW) return text;
         String ell = "…";
         int ellW = fm.stringWidth(ell);
-        if (maxW <= ellW) return ell;
+        if (maxW <= ellW) return "";
         String t = text;
         while (t.length() > 0 && fm.stringWidth(t) + ellW > maxW) t = t.substring(0, t.length() - 1);
         return t + ell;
@@ -447,6 +516,23 @@ public class AstDescriptions extends AstDisplayComponent {
         assert probe.getItemCount() == 0 : "IAE 探针不应已加入条目";
         assert new AstDescriptions(1).getColumns() == 1 : "getColumns";
 
+        // 审查 M3：像素/墨迹探针统一定锚浅色主题——暗色主题墨色反转会令 maxRGB<150
+        // 深墨探针落空；⑶ 边框线探针同块处理（borderBase 取实测主题色、位置与主题
+        // 无关，统一定锚浅色最简确定）；⑹ 对比度块自带双主题保存/恢复，嵌套安全
+        String savedInk = org.swelement.core.theme.ThemeManager.getCurrent().getName();
+        try {
+            org.swelement.core.theme.ThemeManager.setCurrent("element-light");
+            selfCheckProbes();
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedInk);
+        }
+        assert org.swelement.core.theme.ThemeManager.getCurrent().getName().equals(savedInk)
+                : "恢复探针主题现场";
+        System.out.println("AstDescriptions self-check OK");
+    }
+
+    /** ⑴-⑺ 像素/墨迹断言与补充排布用例（须在浅色主题下定锚执行；⑹ 自带双主题循环）。 */
+    private void selfCheckProbes() {
         // 固定样例（brief）：3 列、5 项含一个 span=2 项、特征文本
         AstDescriptions d = new AstDescriptions(3);
         d.setTitle("批次信息");
@@ -588,6 +674,35 @@ public class AstDescriptions extends AstDisplayComponent {
         assert shortRm >= 0 && Math.abs(shortRm - shortExpect) <= 2
                 : "⑺ 短值全量墨迹 ±2px, got " + shortRm + " expect≈" + shortExpect;
 
+        // ⑺ 扩展（审查）：截断项 tooltip 提供完整内容——超长 value → 完整文本；
+        // 短值未截断 → null（不提示）；覆写接线（MouseEvent 路径）同文案
+        assert d3.fullTextAt(lvr.x + 4, lvr.y + rh / 2).equals(longText)
+                : "截断 value 应有完整文本 tooltip";
+        assert d3.getToolTipText(new MouseEvent(d3, MouseEvent.MOUSE_MOVED, 0L, 0,
+                lvr.x + 4, lvr.y + rh / 2, 0, false)).equals(longText)
+                : "getToolTipText(MouseEvent) 应按悬停条目返回完整文本";
+        assert d4.fullTextAt(svr.x + 4, svr.y + rh / 2) == null : "未截断不应有 tooltip";
+        assert "".equals(d3.getToolTipText()) : "tooltip 注册哨兵应为空串（文案动态解析）";
+
+        // 审查 M2：无边框 + 超长 label（自然宽 ≥ 槽宽）——label 省略号收于本槽内，
+        // 退化 value 槽（宽 0）不画"…"，整行无任何墨迹越过本槽；tooltip = 完整 label
+        AstDescriptions d8 = new AstDescriptions(2);
+        String longLabel = "超长标签用于验证无边框形态退化槽宽下墨迹不越槽LongLabelForM2Probe";
+        d8.addItem(longLabel, "x");
+        d8.setBorderVisible(false);
+        d8.setSize(360, 120);
+        BufferedImage m2Img = render(d8);
+        Rectangle m2grid = d8.gridRect();
+        int m2rh = d8.rowH();
+        int slot1 = d8.colX(m2grid, 1);
+        assert rightmostInkX(m2Img, slot1, m2grid.x + m2grid.width,
+                m2grid.y + 2, m2grid.y + m2rh - 2) == -1 : "M2 退化槽宽下无墨迹越过本槽";
+        // value "x" 在退化槽（宽 0）同样计为截断 → 两字段均截断走拼接分支（设计行为）
+        assert d8.fullTextAt(slot1 - 2, m2grid.y + m2rh / 2)
+                .equals(longLabel + "：x") : "截断 label/value tooltip 应为完整内容拼接, got "
+                + d8.fullTextAt(slot1 - 2, m2grid.y + m2rh / 2);
+        d8.setBorderVisible(true);
+
         // 简单换行裁定补充：第 4 个单列项在槽满后整条换行至第 1 行 col0（行尾留白允许）
         AstDescriptions d5 = new AstDescriptions(3);
         d5.addItem("A", "1");
@@ -623,8 +738,6 @@ public class AstDescriptions extends AstDisplayComponent {
         d7.addItem("重填", "ok");
         assert d7.getItemCount() == 1 : "clearItems 后可重填";
         render(d7);
-
-        System.out.println("AstDescriptions self-check OK");
     }
 
     /** IAE 断言助手：应抛且消息含指定片段（house rule：消息附 offending 值）。 */

@@ -31,7 +31,7 @@ int n = d.getItemCount();
 - **边框形态**（borderVisible=true）：整体外框 borderBase 1px；单元格分隔线（label/value 之间 1px borderBase；列间 1px）；label 单元底 fillBase、value 单元底 fillBlank；文本内边距 CELL_PAD_X 系（现场对齐 AstTableCore 口径）。
 - **无边框形态**：无任何线；label textSecondary、value textPrimary；行间距 spaceSm、label 与 value 间距 spaceXs（Space 语义 token，确定性四律）。
 - **标签对齐**：LEFT/CENTER/RIGHT 作用于 label 单元（value 恒 LEFT）。
-- 超宽文本省略号（现场对齐 clipText 惯例）；无 hover/编辑（静态展示）。
+- 超宽文本省略号（现场对齐 clipText 惯例）；无 hover/编辑（静态展示；截断项 tooltip 按内容显示硬规则保留——2026-09-24 实施裁定）。
 
 ## 4. 自检方案（像素）
 
