@@ -1,0 +1,159 @@
+package org.swelement.framework.util;
+
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.PropertyResourceBundle;
+import java.util.ResourceBundle;
+
+/**
+ * i18n 文案服务（P1-E）：ResourceBundle 承载 + Locale 切换 + 三级回落
+ * （目标语言 → 基础包 messages.properties（zh-CN 内容）→ key 本身）。
+ * <p>
+ * JDK 8 适配：自定义 Control 以 UTF-8 读 properties（默认 ISO-8859-1 会乱码）。
+ * V1 语义：{@link #setLocale} 后新取值生效；已渲染组件不自动刷新（V2 全局监听）。
+ * 线程：bundle 缓存 volatile，get 线程安全。
+ * </p>
+ */
+public final class AstMessages {
+    /** 资源基名。 */
+    public static final String BUNDLE_BASE = "org.swelement.resources.messages";
+
+    private static volatile Locale locale = Locale.SIMPLIFIED_CHINESE;
+    private static volatile ResourceBundle bundle = null;
+
+    private AstMessages() {
+    }
+
+    private static final ResourceBundle.Control UTF8_CONTROL = new ResourceBundle.Control() {
+        @Override
+        public ResourceBundle newBundle(String baseName, Locale l, String format,
+                ClassLoader loader, boolean reload) throws IllegalAccessException, java.lang.InstantiationException, java.io.IOException {
+            String rn = toBundleName(baseName, l);
+            String rn2 = toResourceName(rn, "properties");
+            try (InputStream is = loader.getResourceAsStream(rn2)) {
+                if (is == null) return null;
+                return new PropertyResourceBundle(new InputStreamReader(is, StandardCharsets.UTF_8));
+            }
+        }
+    };
+
+    /** 切换语言（null → IAE）；此后 {@link #get} 走新语言，已渲染组件不自动刷新（V1）。 */
+    public static void setLocale(Locale l) {
+        if (l == null) throw new IllegalArgumentException("locale must not be null");
+        locale = l;
+        bundle = null;
+    }
+
+    /** 当前语言。 */
+    public static Locale getLocale() {
+        return locale;
+    }
+
+    /** 取文案：目标语言 → 基础包（zh-CN）→ key 本身（永不抛）。 */
+    public static String get(String key) {
+        if (key == null || key.isEmpty()) throw new IllegalArgumentException("key must not be null or empty: " + key);
+        try {
+            if (bundle == null) {
+                synchronized (AstMessages.class) {
+                    if (bundle == null) {
+                        bundle = ResourceBundle.getBundle(BUNDLE_BASE, locale, UTF8_CONTROL);
+                    }
+                }
+            }
+            return bundle.getString(key);
+        } catch (java.util.MissingResourceException e) {
+            try {
+                ResourceBundle base = ResourceBundle.getBundle(BUNDLE_BASE, Locale.ROOT, UTF8_CONTROL);
+                return base.getString(key);
+            } catch (java.util.MissingResourceException e2) {
+                return key;
+            }
+        }
+    }
+
+    /** 参数化文案（MessageFormat，按当前 Locale）。 */
+    public static String getFmt(String key, Object... args) {
+        return new java.text.MessageFormat(get(key), locale).format(args, new StringBuffer(), null).toString();
+    }
+
+    // ==================== 自检（java -ea）====================
+
+    /** 三包 16 键（spec §3 Inventory）：逐一可取且非空——键位缺失/空值即刻暴露。 */
+    private static final String[] KEYS = {
+        "common.title.info", "common.title.success", "common.title.warning", "common.title.error",
+        "messagebox.button.ok", "messagebox.button.cancel",
+        "pagination.total", "pagination.goTo", "pagination.page",
+        "empty.default",
+        "form.validation.required", "form.validation.minlength", "form.validation.maxlength",
+        "form.validation.email", "form.validation.phone", "form.validation.number",
+    };
+
+    /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 三级回落 / getFmt 参数化 / IAE / 切换回 zh。 */
+    public static void main(String[] args) {
+        // ① zh 默认值（基础包 = zh-CN 内容）
+        assert "信息".equals(get("common.title.info"))
+                : "zh common.title.info=" + get("common.title.info");
+        assert "确定".equals(get("messagebox.button.ok"))
+                : "zh messagebox.button.ok=" + get("messagebox.button.ok");
+        assert "暂无数据".equals(get("empty.default"))
+                : "zh empty.default=" + get("empty.default");
+        // 组合保形：AstPagination selfCheck 逐字断言 "共 100 条"（{0} 两侧空格必须在包值里）
+        assert "共 100 条".equals(getFmt("pagination.total", 100))
+                : "zh pagination.total(100)=" + getFmt("pagination.total", 100);
+        Locale zhDefault = getLocale();
+        assert Locale.SIMPLIFIED_CHINESE.equals(zhDefault) : "默认 locale 应为 zh-CN: " + zhDefault;
+
+        // ② setLocale(ENGLISH) → 英文值（V1：新取值生效）
+        setLocale(Locale.ENGLISH);
+        assert "Info".equals(get("common.title.info"))
+                : "en common.title.info=" + get("common.title.info");
+        assert "OK".equals(get("messagebox.button.ok"))
+                : "en messagebox.button.ok=" + get("messagebox.button.ok");
+        assert "No data".equals(get("empty.default"))
+                : "en empty.default=" + get("empty.default");
+        assert "Total 100".equals(getFmt("pagination.total", 100))
+                : "en pagination.total(100)=" + getFmt("pagination.total", 100);
+        assert "姓名 is required".equals(getFmt("form.validation.required", "姓名"))
+                : "en required=" + getFmt("form.validation.required", "姓名");
+        for (String k : KEYS) {
+            String v = get(k);
+            if ("pagination.page".equals(k)) {
+                assert "".equals(v) : "en pagination.page 应为空串: '" + v + "'";
+                continue;
+            }
+            assert v != null && !v.isEmpty() : "en 包 16 键应全可取且非空: " + k + "=" + v;
+        }
+
+        // ③ 三级回落。三包键位一致（spec 强制），键级"en 缺键→基础包"经公共 API 不可触发；
+        //    回落第 2 级以包级演练：无语言包的 locale（ja）→ 基础包 zh-CN 值。
+        setLocale(Locale.JAPANESE);
+        assert "信息".equals(get("common.title.info"))
+                : "ja 应回落基础包取 zh-CN 值, got " + get("common.title.info");
+        // 第 3 级：双缺（当前包缺 + 基础包缺）→ key 本身，且两个 MissingResourceException 均被吸收、永不抛
+        setLocale(Locale.ENGLISH);
+        assert "no.such.key".equals(get("no.such.key"))
+                : "双缺应返回 key 本身, got " + get("no.such.key");
+
+        // ④ IAE（key/空 key/null locale）
+        boolean threw = false;
+        try { get(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "null key 必须 IAE";
+        threw = false;
+        try { get(""); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "空 key 必须 IAE";
+        threw = false;
+        try { setLocale(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "null locale 必须 IAE";
+        assert Locale.ENGLISH.equals(getLocale()) : "setLocale(null) 后 locale 应保持不变";
+
+        // ⑤ 切换回 zh：恢复默认现场
+        setLocale(Locale.SIMPLIFIED_CHINESE);
+        assert "信息".equals(get("common.title.info"))
+                : "切回 zh 后应恢复中文值, got " + get("common.title.info");
+        assert Locale.SIMPLIFIED_CHINESE.equals(getLocale()) : "getLocale 应为 zh-CN";
+
+        System.out.println("AstMessages self-check OK");
+    }
+}

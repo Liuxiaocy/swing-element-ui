@@ -35,6 +35,10 @@ if errorlevel 1 (
 if errorlevel 1 (echo BUILD FAILED & exit /b 1)
 echo BUILD OK
 
+rem ---- P1-E：i18n 资源拷贝（properties → out） ----
+if not exist "out\org\swelement\resources" mkdir "out\org\swelement\resources"
+copy /Y "src\org\swelement\resources\messages*.properties" "out\org\swelement\resources\" >nul
+
 echo --- ThemeManager self-check ---
 "%JRUN%" -ea -cp out org.swelement.core.theme.ThemeManager
 if %ERRORLEVEL% NEQ 0 ( echo ThemeManager self-check FAILED & exit /b 1 )
