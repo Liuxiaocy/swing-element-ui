@@ -5,6 +5,9 @@
 ---
 
 ## [未发布]
+### Gantt 甘特图（只读版）（P2-B）
+- AstGantt 只读甘特（P2-B）：新增 chart.GanttBar/GanttData 与 ui.AstGantt——资源行×时间轴、状态色块（类别注册表，派生墨 ≥3:1 双主题）、当前线、条悬停气泡（时长自适应时间刻度）。自检 131→133 项。拖拽调度/缩放平铺/依赖箭头 V2。
+
 ### Wafer Map 晶圆图（P2-A）
 - Wafer Map 晶圆图（P2-A）：新增 chart.WaferMapData（die 码矩阵）与 ui.AstWaferMap——圆形轮廓裁剪（die 中心判据）、notch/flat 缺口（四方位）、PASS/FAIL/EDGE 默认类别 + 业务覆盖色、die 悬停气泡（键盘/时序纪律同库内先例）。自检 129→131 项。比对模式 V2。
 

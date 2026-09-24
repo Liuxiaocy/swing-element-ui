@@ -1,0 +1,81 @@
+# Gantt 甘特图（只读版）
+
+设备排程/工单工序的只读甘特视图：左侧资源行标签列 + 顶部时间轴 + 状态色块条 +
+当前线 + 条悬停气泡。**V1 范围裁定 = 只读查看**：拖拽调度、缩放平移、依赖箭头均为
+V2（spec §1/§3）。时间轴为**均分刻度**（值域 ±5% 边距均分 5 段），非墙钟对齐刻度
+（如整点/整日对齐）——V1 简化声明；刻度标签格式时长自适应（≤48h → `HH:mm`；
+≤90 天 → `MM-dd`；否则 `yyyy-MM-dd`）。
+
+```java
+import org.swelement.chart.GanttBar;
+import org.swelement.chart.GanttData;
+import org.swelement.ui.AstGantt;
+
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+// 甘特条：一段工序/状态（endMs 必须 > startMs，否则抛 IllegalArgumentException 附值）
+GanttBar op1 = new GanttBar(1_735_689_600_000L, 1_735_690_320_000L, "备料", 1);
+GanttBar op2 = new GanttBar(1_735_690_320_000L, 1_735_691_760_000L, "加工", 2);
+
+// 数据：资源行标签 × 每行条列表（尺寸匹配校验附行数；构造时防御拷贝；
+// 时间值允许任意 long——业务可建相对时间轴）
+List<List<GanttBar>> rows = Collections.singletonList(Arrays.asList(op1, op2));
+GanttData data = new GanttData(Collections.singletonList("M1"), rows);
+
+AstGantt gantt = new AstGantt();
+gantt.setGanttData(data);
+gantt.setNowLine(1_735_690_500_000L); // 当前线（danger 派生墨 1px）；null = 隐藏（默认）
+```
+
+## GanttBar / GanttData 方法
+
+| 方法 | 说明 |
+|---|---|
+| `GanttBar(long startMs, long endMs, String label, int category)` | 构造（endMs ≤ startMs 抛 IllegalArgumentException 消息附 start/end；label 可 null；不可变值对象） |
+| `getStartMs()` / `getEndMs()` / `getLabel()` / `getCategory()` | 取值 |
+| `GanttData(List<String> rowLabels, List<List<GanttBar>> rows)` | 构造（尺寸不匹配抛 IllegalArgumentException 附两个行数；某行为 null 附行号；外层/行内 List 防御拷贝） |
+| `getRowCount()` / `getRowLabel(int r)` | 行数 / 行标签（可 null；越界抛 IndexOutOfBoundsException 附 r） |
+| `getBarCount(int r)` / `getBar(int r, int b)` | 行内条数 / 取条（越界抛 IndexOutOfBoundsException 附 r/b） |
+| `getTimeMin()` / `getTimeMax()` | 全部条极值（min 取条起点、max 取条终点）；**无任何条时返回 0/0** |
+
+## AstGantt 方法
+
+| 方法 | 说明 |
+|---|---|
+| `AstGantt()` | 构造（默认注册 1/2/3 三类别） |
+| `setGanttData(GanttData)` | 设置数据（null 抛 IllegalArgumentException；换数据收起悬停气泡） |
+| `getGanttData()` | 当前数据 |
+| `setCategory(int code, String label, Color color)` | 类别注册/覆盖（code ≥ 0、label/color 非 null，否则抛 IllegalArgumentException 附值） |
+| `resetCategories()` | 恢复默认类别：1=primary 系、2=danger 系、3=borderBase 系派生墨；**默认标签为空**（见下） |
+| `categoryLabel(int code)` / `categoryColor(int code)` | 类别标签 / 条填充色（默认类别按主题 token 派生非文本 ≥3:1 墨，随主题切换重解析） |
+| `setNowLine(Long ms)` / `getNowLine()` | 当前线时刻（null = 隐藏，默认隐藏——业务决定"now"语义，重放/回看友好） |
+| `isBarHover()` | 是否有条悬停气泡在显示（自检/测试用） |
+
+## 类别注册（默认标签为空）
+
+通用组件不预置中文业务词：默认类别 1/2/3 **标签为空**，悬停显示 `code=N` 兜底，
+业务用 `setCategory` 注册语义标签与颜色后即显示业务标签。派生墨参照行斑马
+fillBase ≥3:1（vs fillBlank 亦 ≥3:1），双主题自检断言；条上标签墨由
+`pickTextColorForBg` 按条色自动选取（保证 ≥4.5，浅色条配深字、深色条配白字）。
+
+```java
+import java.awt.Color;
+import org.swelement.ui.AstGantt;
+
+AstGantt gantt = new AstGantt();
+// 注册前：默认 1/2/3 色按主题派生、标签为空（悬停显示 code=N 兜底）
+gantt.setCategory(1, "运行", new Color(0x67C23A));
+gantt.setCategory(2, "停机", new Color(0xF56C6C));
+gantt.setCategory(3, "待机", new Color(0x909399));
+gantt.resetCategories(); // 恢复默认派生色（标签回到空 → code=N 兜底）
+```
+
+## V1 边界
+
+以下能力不在 V1 范围（spec §1/§3 范围裁定）：**拖拽调度**（条拖拽改排程）、
+**缩放平移**（时间轴 zoom/pan）、**依赖箭头**（工序间 FS/SS 连线）。另按 V1 简化
+声明：时间轴刻度为值域均分（非墙钟对齐刻度），当前线时刻由业务显式给定。
+
+自检：`java -ea -cp out org.swelement.ui.AstGantt`（数据模型另见 `java -ea -cp out org.swelement.chart.GanttData`）
