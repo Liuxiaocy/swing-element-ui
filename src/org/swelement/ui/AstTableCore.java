@@ -275,6 +275,7 @@ class AstTableCore extends JComponent {
                 int localX = e.getX() - hr.x;
                 if (e.getY() >= groupRowHeight() && hr.width >= 44
                         && localX >= hr.width - 40 && localX <= hr.width - 12) {
+                    if (!SwingUtilities.isLeftMouseButton(e)) return; // 漏斗带右键让位（P1-C④ 落裁）：面板=左键语义
                     openFilterPopover(viewCol, hr);
                     return;
                 }
@@ -2574,6 +2575,23 @@ class AstTableCore extends JComponent {
             : "P1-C③⑶ ENTER 等价确定（年龄 34 含\"3\" → 1 行）";
         assert fc7.filterPopover == null : "P1-C③⑶ ENTER 后面板关闭";
 
+        // ⑷ P1-C④ 落裁：漏斗带右键让位——右键不开面板（面板=左键语义）；左键漏斗行为不变；
+        //    标题区右键维持既有排序语义（现状不改，文档声明——排序本不分按键）
+        fc7.setSort(1, AstTableModel.SortDir.NONE);
+        rightPress(fh7, 376, 18);   // 列 1 漏斗带右键
+        assert fc7.filterPopover == null : "P1-C④ 漏斗带右键不得打开筛选面板（让位）";
+        assert fm7.getSortLeaf() == -1 : "P1-C④ 漏斗带右键不得触发排序, got " + fm7.getSortLeaf();
+        rightPress(fh7, 300, 18);   // 列 1 标题区右键
+        assert fm7.getSortLeaf() == 1 && fm7.getSortDir() == AstTableModel.SortDir.ASC
+            : "P1-C④ 表头标题区右键维持既有排序语义（现状不改）, got "
+              + fm7.getSortLeaf() + "/" + fm7.getSortDir();
+        fc7.setSort(1, AstTableModel.SortDir.NONE);
+        press(fh7, 376, 18, 1, 0);  // 对照：左键漏斗照常开面板
+        assert fc7.filterPopover != null && fc7.filterPopover.isOpen() : "P1-C④ 左键漏斗行为不变";
+        fc7.closeFilterPopover();
+        assert fc7.filterPopover == null : "P1-C④ 左键漏斗面板照常关闭";
+        fc7.setSort(1, AstTableModel.SortDir.ASC);   // 恢复 ⑵ 标题点击基线（后续"排序基线全程未被面板路径干扰"断言依赖）
+
         // ① 打开即聚焦+全选：需真实显示窗口（AstPopover selfCheck 同例建窗；离屏无焦点体系）。
         // try/finally 拆窗：断言失败不得残留可见窗（AWT 线程会挂住 JVM）
         fc7.clearFilter();
@@ -3125,6 +3143,14 @@ class AstTableCore extends JComponent {
         c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_PRESSED, now, mods, x, y, clickCount, false));
         c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_RELEASED, now + 10, mods, x, y, clickCount, false));
         c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_CLICKED, now + 10, mods, x, y, clickCount, false));
+    }
+
+    /** 合成右键按下/释放（BUTTON3 + popupTrigger，Windows 真实触发口径：popup 在 release）。 */
+    private static void rightPress(Component c, int x, int y) {
+        int mods = InputEvent.BUTTON3_DOWN_MASK | InputEvent.BUTTON3_MASK;
+        long now = System.currentTimeMillis();
+        c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_PRESSED, now, mods, x, y, 1, true));
+        c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_RELEASED, now + 10, mods, x, y, 1, true));
     }
 
     /** 采样色与期望色的通道差 ≤ 6 视为一致。 */

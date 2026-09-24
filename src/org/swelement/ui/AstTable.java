@@ -9,6 +9,7 @@ import org.swelement.framework.AstDisplayComponent;
 
 import javax.swing.JComponent;
 import javax.swing.JPanel;
+import javax.swing.JFrame;
 import javax.swing.JTable;
 import javax.swing.SwingUtilities;
 import java.awt.BorderLayout;
@@ -202,6 +203,10 @@ public class AstTable extends AstContainerComponent {
     private final Map<Integer, String> filterQueries = new HashMap<Integer, String>();
     /** 选择双向同步重入守卫：任一方向同步进行期间抑制反方向回灌（仅 EDT，单标志即可）。 */
     private boolean syncingSelection = false;
+    /** 表体右键菜单（P1-C④；null = 未挂载）。 */
+    private AstContextMenu contextMenu;
+    /** 右键 popup-trigger 监听（挂载/撤销用同一实例，保证 removeMouseListener 精确配对）。 */
+    private java.awt.event.MouseAdapter contextMenuTrigger;
 
     // --- Constructors ---
     /**
@@ -661,6 +666,40 @@ public class AstTable extends AstContainerComponent {
      */
     public void setColumnRenderer(String title, javax.swing.table.TableCellRenderer renderer) {
         core.setColumnRenderer(title, renderer);
+    }
+    /**
+     * 挂载表体右键菜单（P1-C④）：popup trigger → 命中行同步选中（标准表格 UX）→ 菜单在光标处弹出；
+     * null 撤销挂载。命中按几何行列（合并区被覆盖格命中为其自身格，P1-C② 注记沿用）；
+     * 展开详情行不可选（右键命中详情行不改选中）；表头行为不变（右键维持既有排序语义，
+     * 漏斗带右键不开面板——见 P1-C③ 勘误落裁）。
+     * <p>业务在 action 里读 {@link #getSelectedRow()} / {@link #getValueAt(int, int)} 即所见即所得
+     * （编辑覆盖层优先）。重复挂载先撤旧监听再装新（替换语义）；菜单自身的
+     * show 幂等 / 空菜单 IAE 契约见 {@link AstContextMenu}。</p>
+     *
+     * @param menu 右键菜单；null 撤销挂载
+     */
+    public void setContextMenu(AstContextMenu menu) {
+        if (contextMenuTrigger != null) {   // 替换/撤销：先精确摘除旧监听
+            core.getTable().removeMouseListener(contextMenuTrigger);
+            contextMenuTrigger = null;
+        }
+        this.contextMenu = menu;
+        if (menu == null) return;
+        contextMenuTrigger = new java.awt.event.MouseAdapter() {
+            @Override public void mousePressed(MouseEvent e) { maybeShowContextMenu(e); }
+            @Override public void mouseReleased(MouseEvent e) { maybeShowContextMenu(e); }
+        };
+        core.getTable().addMouseListener(contextMenuTrigger);
+    }
+    /** popup trigger 分流：命中数据行 → 同步选中；命中展开详情行 → 不改选中（详情行不可选）；坐标原样交菜单。 */
+    private void maybeShowContextMenu(MouseEvent e) {
+        if (contextMenu == null || !e.isPopupTrigger()) return;
+        JTable t = core.getTable();
+        int r = t.rowAtPoint(e.getPoint());
+        if (r >= 0 && !core.isExpandedDetailViewRow(r)) {
+            t.setRowSelectionInterval(r, r);   // 几何命中行同步选中（bridge 行经视图选择映射回数据行口径）
+        }
+        contextMenu.show(t, e.getX(), e.getY());
     }
     /**
      * 注册表尾合计聚合器（合计行为表格下方独立 JComponent，token 取色）。
@@ -1232,6 +1271,84 @@ public class AstTable extends AstContainerComponent {
             // 点击末行之后 → 不改变选择
             press(jt, 10, 5 * rh, 1, 0);
             assert t2.getSelectedRow() == 2 : "below-rows click does not change selection";
+        }
+
+        // --- P1-C④: setContextMenu 表体右键集成（真实窗口：AnimatedPopup 弹层须挂宿主分层窗格）---
+        {
+            Column[] c9 = {
+                new Column("姓名", 120),
+                new Column("年龄", 80, Align.CENTER),
+                new Column("地址", 200),
+            };
+            final AstTable t9 = new AstTable(c9);
+            t9.addRow("张三", 28, "北京市朝阳区");
+            t9.addRow("李四", 34, "上海市浦东新区");
+            t9.addRow("王五", 22, "广州市天河区");
+            final JTable jt9 = t9.core.getTable();
+            final int rh9 = t9.getRowHeight();
+            final int[] fired9 = {0};
+            final AstContextMenu menuA = new AstContextMenu();
+            menuA.addItem("暂停批次", new Runnable() { public void run() { fired9[0]++; } })
+                 .addItemDanger("报废批次", new Runnable() { public void run() { fired9[0] += 10; } });
+            final AstContextMenu menuB = new AstContextMenu();
+            menuB.addItem("乙菜单", new Runnable() { public void run() { fired9[0] += 100; } });
+            // try/finally 拆窗：断言失败不得残留可见窗（AWT 线程会挂住 JVM，AstPopover 同例）
+            final JFrame jf9 = new JFrame("P1-C④ 右键集成");
+            try {
+                jf9.getContentPane().setLayout(new java.awt.BorderLayout());
+                jf9.getContentPane().add(new javax.swing.JScrollPane(t9));
+                jf9.setSize(560, 300);
+                jf9.setVisible(true);
+                t9.setContextMenu(menuA);
+                // ① BUTTON3 在数据行上 → 命中行同步选中 + 菜单显示（popup trigger 口径：
+                //    BUTTON3 + isPopupTrigger，Windows 真实触发在 release；press/release 各派发一次
+                //    show 幂等先收旧，终态一致）
+                long now9 = System.currentTimeMillis();
+                jt9.dispatchEvent(new MouseEvent(jt9, MouseEvent.MOUSE_PRESSED, now9,
+                        InputEvent.BUTTON3_DOWN_MASK | InputEvent.BUTTON3_MASK, 10, rh9 + rh9 / 2, 1, true));
+                jt9.dispatchEvent(new MouseEvent(jt9, MouseEvent.MOUSE_RELEASED, now9 + 10,
+                        InputEvent.BUTTON3_DOWN_MASK | InputEvent.BUTTON3_MASK, 10, rh9 + rh9 / 2, 1, true));
+                assert t9.getSelectedRow() == 1 : "P1-C④ 右键命中行同步选中（行 1）, got " + t9.getSelectedRow();
+                assert menuA.isShowing() : "P1-C④ 右键后菜单应显示";
+                // ② BUTTON3 在展开详情行上 → 不改选中（详情行不可选）；菜单照常在光标处弹出
+                menuA.close();
+                t9.setSelectedRow(-1);
+                t9.setRowExpandText(new Function<Integer, String>() {
+                    public String apply(Integer r) { return "详情#" + r; }
+                });
+                t9.getModel().toggleExpanded(0);
+                t9.core.refresh();
+                assert t9.getRowCount() == 4 : "P1-C④ 前置：展开行 0 后 4 视图行, got " + t9.getRowCount();
+                t9.setSelectedRow(1);   // 预置选中数据行 1（展开后为视图行 2）
+                jt9.dispatchEvent(new MouseEvent(jt9, MouseEvent.MOUSE_PRESSED, now9,
+                        InputEvent.BUTTON3_DOWN_MASK | InputEvent.BUTTON3_MASK, 10, rh9 + rh9 / 2, 1, true));
+                jt9.dispatchEvent(new MouseEvent(jt9, MouseEvent.MOUSE_RELEASED, now9 + 10,
+                        InputEvent.BUTTON3_DOWN_MASK | InputEvent.BUTTON3_MASK, 10, rh9 + rh9 / 2, 1, true));
+                assert t9.getSelectedRow() == 1 : "P1-C④ 右键详情行不改选中, got " + t9.getSelectedRow();
+                assert menuA.isShowing() : "P1-C④ 详情行右键菜单照常（契约只约束选中）";
+                menuA.close();
+                assert fired9[0] == 0 : "P1-C④ 挂载阶段不误触发 action";
+                // ③ 再次挂载替换旧菜单：右键只弹新菜单
+                t9.setContextMenu(menuB);
+                jt9.dispatchEvent(new MouseEvent(jt9, MouseEvent.MOUSE_PRESSED, now9,
+                        InputEvent.BUTTON3_DOWN_MASK | InputEvent.BUTTON3_MASK, 10, rh9 / 2, 1, true));
+                jt9.dispatchEvent(new MouseEvent(jt9, MouseEvent.MOUSE_RELEASED, now9 + 10,
+                        InputEvent.BUTTON3_DOWN_MASK | InputEvent.BUTTON3_MASK, 10, rh9 / 2, 1, true));
+                assert menuB.isShowing() && !menuA.isShowing() : "P1-C④ 再次挂载应替换旧菜单";
+                assert t9.getSelectedRow() == 0 : "P1-C④ 替换后右键选中同步照常, got " + t9.getSelectedRow();
+                // ④ null 撤销挂载：右键无菜单（触发监听已精确摘除）
+                menuB.close();
+                t9.setContextMenu(null);
+                jt9.dispatchEvent(new MouseEvent(jt9, MouseEvent.MOUSE_PRESSED, now9,
+                        InputEvent.BUTTON3_DOWN_MASK | InputEvent.BUTTON3_MASK, 10, rh9 / 2, 1, true));
+                jt9.dispatchEvent(new MouseEvent(jt9, MouseEvent.MOUSE_RELEASED, now9 + 10,
+                        InputEvent.BUTTON3_DOWN_MASK | InputEvent.BUTTON3_MASK, 10, rh9 / 2, 1, true));
+                assert !menuB.isShowing() : "P1-C④ null 撤销后右键无菜单";
+            } finally {
+                if (menuA.isShowing()) menuA.close();
+                if (menuB.isShowing()) menuB.close();
+                jf9.dispose();
+            }
         }
 
         // 尺寸档位（R1）
