@@ -27,6 +27,8 @@ public final class AstMessages {
     }
 
     private static final ResourceBundle.Control UTF8_CONTROL = new ResourceBundle.Control() {
+        // 记录在案（审查定档 defer）：本 Control 无视请求的 format（java.class/java.properties），
+        // 一律按 properties 读取——本库资源只有 .properties 一种形态。
         @Override
         public ResourceBundle newBundle(String baseName, Locale l, String format,
                 ClassLoader loader, boolean reload) throws IllegalAccessException, java.lang.InstantiationException, java.io.IOException {
@@ -55,14 +57,19 @@ public final class AstMessages {
     public static String get(String key) {
         if (key == null || key.isEmpty()) throw new IllegalArgumentException("key must not be null or empty: " + key);
         try {
-            if (bundle == null) {
+            // 并发不变量：synchronized 段之后不得再读 volatile bundle——并发 setLocale 置 null
+            // 会让复评 NPE（违背"永不抛"契约）；全程用局部变量 b 承载。
+            ResourceBundle b = bundle;
+            if (b == null) {
                 synchronized (AstMessages.class) {
-                    if (bundle == null) {
-                        bundle = ResourceBundle.getBundle(BUNDLE_BASE, locale, UTF8_CONTROL);
+                    b = bundle;
+                    if (b == null) {
+                        b = ResourceBundle.getBundle(BUNDLE_BASE, locale, UTF8_CONTROL);
+                        bundle = b;
                     }
                 }
             }
-            return bundle.getString(key);
+            return b.getString(key);
         } catch (java.util.MissingResourceException e) {
             try {
                 ResourceBundle base = ResourceBundle.getBundle(BUNDLE_BASE, Locale.ROOT, UTF8_CONTROL);
