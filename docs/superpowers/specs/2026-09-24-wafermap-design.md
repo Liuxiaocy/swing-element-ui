@@ -28,9 +28,11 @@ String categoryLabel(int code); Color categoryColor(int code)    // 未注册码
 - **几何**：组件取 min(w,h) 内接圆为晶圆轮廓（留 margin）；die 网格以圆心对称铺放；**die 有效性判据 = die 中心落在圆内**（行业惯例），圆外不画；圆轮廓 = borderBase 1.5px 圆环压在 die 之上。
 - **notch/flat**：`setNotch(NotchType {NONE, NOTCH, FLAT}, Orientation {N,S,E,W})`，默认 S+NOTCH。NOTCH = 轮廓上 V 形缺口（实底填充遮断圆环）；FLAT = 平边弦切。
 - **着色**：die 矩形按类别色填充 + 1px die 间隙（格线感）；未注册码兜底灰；NONE(-1) 不画。
-- **hover 气泡**（AstTimeline 静态 AnimatedPopup+balloon 先例）：die 上悬停 → 气泡显示 `die (r,c)` + 类别 label；移出消散。120ms 延时 + 有界轮询自检（Timeline 教训：不用固定 sleep）。
+- **hover 气泡**（AstTimeline 静态 AnimatedPopup+balloon 先例）：die 上悬停 → 气泡显示 `die (r,c)` + 类别 label；移出消散。300ms 延时（AstTooltip.SHOW_DELAY_MS 同源）+ 有界轮询自检 + 周期重派发（Timeline 稳定后口径）。
 - **主题**：全部色走 token（category 覆盖色除外——业务数据语义，同图表色板口径）；双主题 selfCheck。
 - **不做（V2+）**：双 map 叠加比对、连续值 ColorScale 模式、die 点击选中/多选、defect 点叠加、Edge exclusion 环参数、SVG 导出。
+- die 坐标系约定：当前为左上起 0 基 (row, col)；与探针台/notch 相对的 die 地址换算由业务侧负责（V2 文档化）。
+- 自定义 hover 文本（当前固定为 die 坐标 + 类别 label）。
 
 ## 4. 自检方案
 
