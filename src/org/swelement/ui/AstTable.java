@@ -75,7 +75,13 @@ import java.util.function.Function;
  *       手写交互（自管视口滚动、冻结带三段式 clip、表头筛选漏斗弹窗）随内核重做移除。</li>
  *   <li>冻结列：{@link AstTableColumn.Fixed} 元数据生效，内核冻结带渲染（T3 落地）；合并视觉：冻结带内锚点不渲染合并视觉（V1），滚动区锚点在冻结带边界钳制（P1-C②）。</li>
  *   <li>筛选：{@link #setFilter} 走内核 RowFilter（列包含匹配、多列 AND，与 1.x
- *       filterQueries 语义一致）；表头漏斗 UI 未随 2.0 重实现，筛选入口由业务经 API 挂接。</li>
+ *       filterQueries 语义一致）；表头每列带筛选漏斗入口（P1-C③ 已重实现）：漏斗图标
+ *       双色态（未筛选 placeholder 色/已筛选 primary 3:1 派生墨色）、窄列（&lt;44px）
+ *       隐藏入口，点击弹出 AstPopover 筛选面板（输入预填当前 query + 确定/清除按钮，
+ *       ENTER 提交，方向 DOWN），命中分流先于排序分支、不干扰表头排序与拖宽。
+ *       V1 限制（spec §6）：无值域勾选列表筛选、无跨列联合筛选面板、无漏斗 hover
+ *       tooltip、键盘直达漏斗不做（{@link #setFilter} API 为无障碍路径）。
+ *       当前 query 可经 {@link #getColumnFilter} 查询。</li>
  *   <li>合并单元格：{@link #setSpan} 合并视觉已实现（两遍绘制；rowspan 跟随视图行序、跳过展开详情行、自定义 renderer 列截断，冻结带内锚点不渲染合并视觉（V1）而滚动区锚点在冻结带边界钳制——见 {@link #setSpan}）。</li>
  *   <li>空状态：rows==0（含筛选到 0 行）时 {@link #setEmptyComponent} 的组件显示于
  *       <b>视口中央</b>（表头仍可见）；1.x 为替换表体。</li>
@@ -590,6 +596,7 @@ public class AstTable extends AstContainerComponent {
     /**
      * 按叶子列文本子串筛选（内核 RowFilter：列包含匹配、多列 AND，1.x filterQueries 语义）；
      * 空查询清空该列筛选。筛选到 0 行时触发空状态显示。
+     * 表头漏斗入口与本校验同源（{@link #getColumnFilter} 可查）。
      *
      * @param leafCol 叶子列索引
      * @param query   筛选文本
@@ -608,6 +615,16 @@ public class AstTable extends AstContainerComponent {
         core.clearFilter();
         filterQueries.clear();
         syncEmptyState();
+    }
+    /**
+     * 该列当前筛选 query（无筛选返回 null）。表头漏斗入口设置的同源状态；
+     * 亦可用于业务侧筛选状态展示。
+     *
+     * @param leafCol 叶子列索引
+     * @return 该列筛选文本；无筛选（或列不存在）返回 null
+     */
+    public String getColumnFilter(int leafCol) {
+        return core.getColumnFilter(leafCol);
     }
     /**
      * 设置展开行文本渲染函数。
@@ -1659,6 +1676,16 @@ public class AstTable extends AstContainerComponent {
         threw = false;
         try { t6.setFilter(9, "x"); } catch (IndexOutOfBoundsException e) { threw = true; }
         assert threw : "C6 setFilter 列越界应抛异常";
+        // 门面 getColumnFilter：与内核 setFilter/clearFilter 联动（设→查→清→null；P1-C③）
+        assert t6.getColumnFilter(0) == null : "P1-C③ 无筛选 getColumnFilter 返回 null";
+        t6.setFilter(0, "上海");
+        assert "上海".equals(t6.getColumnFilter(0)) : "P1-C③ setFilter → getColumnFilter 同源";
+        t6.setFilter(0, "");
+        assert t6.getColumnFilter(0) == null : "P1-C③ 空文本=清除 → getColumnFilter null";
+        t6.setFilter(0, "京");
+        assert "京".equals(t6.getColumnFilter(0)) : "P1-C③ 再设 → getColumnFilter 同步";
+        t6.clearFilter();
+        assert t6.getColumnFilter(0) == null : "P1-C③ clearFilter → getColumnFilter null";
 
         // --- C7: 展开行（数据口径 + chevron 点击 + 键盘跳过展开行）---
         AstTable t7 = new AstTable(new AstTableColumn[]{
