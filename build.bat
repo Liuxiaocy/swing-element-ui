@@ -421,6 +421,10 @@ echo --- AstGantt self-check（P2-B）---
 "%JRUN%" -ea -cp out org.swelement.ui.AstGantt
 if %ERRORLEVEL% NEQ 0 ( echo AstGantt self-check FAILED & exit /b 1 )
 
+echo --- AstParetoChart self-check（P2-C）---
+"%JRUN%" -ea -cp out org.swelement.ui.AstParetoChart
+if %ERRORLEVEL% NEQ 0 ( echo AstParetoChart self-check FAILED & exit /b 1 )
+
 echo --- Docs consistency (snippets / links / commands) ---
 "%JAVAC%" -encoding UTF-8 -cp out -d out tools\DocSnippetCheck.java
 if %ERRORLEVEL% NEQ 0 ( echo DocSnippetCheck compile FAILED & exit /b 1 )

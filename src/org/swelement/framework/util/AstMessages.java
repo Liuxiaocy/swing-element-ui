@@ -87,7 +87,7 @@ public final class AstMessages {
 
     // ==================== 自检（java -ea）====================
 
-    /** 三包 16 键（spec §3 Inventory）：逐一可取且非空——键位缺失/空值即刻暴露。 */
+    /** 三包 18 键（spec §3 Inventory + P2-C pareto.legend.*）：逐一可取且非空——键位缺失/空值即刻暴露。 */
     private static final String[] KEYS = {
         "common.title.info", "common.title.success", "common.title.warning", "common.title.error",
         "messagebox.button.ok", "messagebox.button.cancel",
@@ -95,6 +95,7 @@ public final class AstMessages {
         "empty.default",
         "form.validation.required", "form.validation.minlength", "form.validation.maxlength",
         "form.validation.email", "form.validation.phone", "form.validation.number",
+        "pareto.legend.count", "pareto.legend.cumulative",
     };
 
     /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 三级回落 / getFmt 参数化 / IAE / 切换回 zh。 */
@@ -130,7 +131,7 @@ public final class AstMessages {
                 assert "".equals(v) : "en pagination.page 应为空串: '" + v + "'";
                 continue;
             }
-            assert v != null && !v.isEmpty() : "en 包 16 键应全可取且非空: " + k + "=" + v;
+            assert v != null && !v.isEmpty() : "en 包 18 键应全可取且非空: " + k + "=" + v;
         }
 
         // ③ 三级回落。三包键位一致（spec 强制），键级"en 缺键→基础包"经公共 API 不可触发；
