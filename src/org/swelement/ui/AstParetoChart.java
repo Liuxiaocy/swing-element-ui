@@ -35,6 +35,9 @@ import org.swelement.framework.util.AstMessages;
  * <p>图例/轴标注经 P1-E AstMessages（i18n 框架首个消费者）：左轴"频次"= 单系列名
  * （走基类图例机制，AstControlChart 系列名进图例同款）；右轴顶"累积%"= caption 直绘
  * （基类 setAxisNames 只支持左/下名称带，右轴标注无位可占）。
+ * 注（V1 i18n 时机）：系列名在 setParetoData 时一次性取 AstMessages 写入 ChartData
+ * （基类图例数据源），右轴标注则每次绘制现取——setLocale 后重绘会出现图例旧语言 /
+ * 右轴新语言的过渡混合态（AstMessages V1 语义：已渲染组件不自动刷新，V2 全局监听统一解决）。
  * 基类 plot 矩形只含左/下轴标注边距（axisInsets 契约 Point(left, bottom)），右轴刻度带
  * 由 paintPlot 在自身内部收缩绘图区预留（零风险方案：外层 plot 保持基类原样，
  * hover 命中使用内层矩形，两者几何同源）。
@@ -74,8 +77,6 @@ public class AstParetoChart extends AstChart {
     private double[] cumulative;
     /** 频次合计（0 = 累积线不画）。 */
     private double total;
-    /** 单一系列（柱色经 effectiveColor？否——柱墨为 primary 派生墨；系列只承载图例名）。 */
-    private Series series;
     /** 最近一次绘制的内层绘图区矩形（右轴带已收缩；包私有，自检与 hover 同源）。 */
     private Rectangle innerPlot;
 
@@ -135,8 +136,7 @@ public class AstParetoChart extends AstChart {
         List<String> cats = new ArrayList<String>(n);
         cats.addAll(Arrays.asList(this.names));
         ChartData d = new ChartData(cats);
-        series = new Series(AstMessages.get("pareto.legend.count"), this.values);
-        d.addSeries(series);
+        d.addSeries(new Series(AstMessages.get("pareto.legend.count"), this.values));
         setChartData(d);
         repaint();
     }
@@ -237,6 +237,7 @@ public class AstParetoChart extends AstChart {
         paintYAxis(g2, inner, vs, ticks);          // 左轴：横向网格 + 底部轴线 + 频次刻度
         paintRightAxis(g2, inner, capFm);          // 右轴：轴线 + 0/25/50/75/100 + 顶部"累积%"
         paintXCategoryLabels(g2, inner, cs, capFm); // 类目标签（水平居中、超宽省略号）
+        paintReferenceLines(g2, inner, vs, enterP); // 用户参考线（P1-D① API，AstControlChart 同位：轴/标签后、系列前）
         paintParetoLine80(g2, inner, capFm);       // 80% 参考虚线 + 右端 "80%"（线语义独立）
         float enter = Math.max(0f, Math.min(1f, enterP));
         boolean clipEnter = enter < 1f;
@@ -630,8 +631,22 @@ public class AstParetoChart extends AstChart {
             assert Arrays.equals(shuffled.getNames(), new String[]{"b", "a", "d", "c"})
                     : "乱序输入应整体降序, got " + Arrays.toString(shuffled.getNames());
 
-            // 用户参考线并入左轴值域（foldReferenceDomain，零基线钳制）+ brush 空实现
+            // 用户参考线（P1-D① API）：像素在位 → 清空消失 → 域并入（零基线钳制）→ brush 空实现
             double dmaxBefore = chart.valueDomain()[1];
+            chart.addReferenceLine(dmaxBefore - 0.1d); // 域内（fold 恒等）：高于全部柱顶、无柱遮挡
+            assert chart.valueDomain()[1] == dmaxBefore : "域内参考线不应改变值域";
+            BufferedImage refImg = render(chart);
+            int yRef = chart.plotYForTest(vs, inner, dmaxBefore - 0.1d);
+            int winW = Math.max(1, inner.width / 4);
+            // 左 1/4 窗：累积线/柱/80% 线均不在该行带（见 countRedInkWindow 注），红墨=参考线本身
+            assert countRedInkWindow(refImg, inner, yRef, inner.x, inner.x + winW) >= winW / 3
+                    : "参考线墨迹应横贯（虚线 50% 占空 → 窗宽/3 下限）";
+            chart.clearReferenceLines();
+            assert chart.valueDomain()[1] == dmaxBefore : "清空参考线后域复原";
+            BufferedImage noRefImg = render(chart);
+            assert countRedInkWindow(noRefImg, inner, yRef, inner.x, inner.x + winW) == 0
+                    : "清空后参考线墨迹应消失（左 1/4 窗内无 danger 墨）";
+            // 域并入：SPEC 线高于数据极值时左轴拉伸且重绘不抛
             chart.addReferenceLine(dmaxBefore + 500d, "SPEC");
             assert chart.valueDomain()[1] >= dmaxBefore + 500d : "用户参考线应并入左轴值域";
             render(chart);
@@ -689,6 +704,26 @@ public class AstParetoChart extends AstChart {
             int y = cy + dy;
             if (y < 0 || y >= img.getHeight()) continue;
             for (int x = Math.max(0, inner.x); x < Math.min(img.getWidth(), inner.x + inner.width); x++) {
+                int p = img.getRGB(x, y);
+                int rr = (p >> 16) & 0xFF, gg = (p >> 8) & 0xFF, bb = p & 0xFF;
+                if (rr - Math.max(gg, bb) >= 30) n++;
+            }
+        }
+        return n;
+    }
+
+    /**
+     * 值行 ±2 行带内 [xFrom,xTo) 窗口红主导墨像素数（用户参考线横贯/消失探针）。
+     * 选窗依据（主样本、值域 [0,44.1] 对齐刻度 [0,50]、参考线 44）：该行带（≈绘图区顶
+     * 12% 处）在左 1/4 窗内只有参考线可达——柱 0 顶（42）在其下方、累积线最低点
+     * 44.7% 行带在其下方 ≥12%、80% 线在 20% 行带亦不相交。
+     */
+    private static int countRedInkWindow(BufferedImage img, Rectangle inner, int cy, int xFrom, int xTo) {
+        int n = 0;
+        for (int dy = -2; dy <= 2; dy++) {
+            int y = cy + dy;
+            if (y < 0 || y >= img.getHeight()) continue;
+            for (int x = Math.max(xFrom, 0); x < Math.min(xTo, img.getWidth()); x++) {
                 int p = img.getRGB(x, y);
                 int rr = (p >> 16) & 0xFF, gg = (p >> 8) & 0xFF, bb = p & 0xFF;
                 if (rr - Math.max(gg, bb) >= 30) n++;

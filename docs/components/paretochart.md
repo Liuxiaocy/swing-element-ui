@@ -30,7 +30,7 @@ chart.getCumulativePercents();     // 累积% 0-100（升序；合计 0 → 全 
 | `getNames()` / `getValues()` | 排序后类目/频次副本（与显示同序；未设置过为 null） |
 | `getCumulativePercents()` | 累积百分比副本（升序 0-100，长度 n；`cum_i = Σ_{j≤i} v_j / Σv × 100`） |
 | `isParetoHover()` | 当前是否处于帕累托柱 hover 命中态 |
-| `setTitle(String)` / `setLegendVisible(boolean)` / `addReferenceLine(...)` | 同 AstChart 基类（用户参考线值并入左轴值域，零基线保持） |
+| `setTitle(String)` / `setLegendVisible(boolean)` / `addReferenceLine(...)` | 同 AstChart 基类（用户参考线值并入左轴值域并绘制，零基线保持） |
 
 ## 排序稳定性
 
