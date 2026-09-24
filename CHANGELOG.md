@@ -5,6 +5,9 @@
 ---
 
 ## [未发布]
+### 右键菜单（P1-C④）
+- AstContextMenu 右键菜单（P1-C④）：自绘 Element 风格菜单（项/分隔线/禁用/危险项），AnimatedPopup 承载（翻转/贴边/键盘 ↑↓·Enter·Esc 可达）；AstTable.setContextMenu 表体右键集成（命中行选中同步），漏斗带右键让位落裁（面板=左键语义）。自检 125→126 项。
+
 ### 表头筛选漏斗（P1-C③）
 - 表头筛选漏斗（P1-C③）：表头每列漏斗图标（未筛选 placeholder 色/已筛选 primary 派生墨色（3:1））→ AstPopover 筛选面板（输入预填+确定/清除，ENTER 提交），走既有 RowFilter 列包含匹配、多列 AND 内核；命中分流不干扰表头排序；窄列（<44px）隐藏入口。门面新增 getColumnFilter(leafCol)。类 javadoc 同步清偿"漏斗 UI 未重实现"过时表述。
 
