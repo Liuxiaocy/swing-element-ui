@@ -71,6 +71,10 @@ echo --- TableExportUtil self-check ---
 "%JRUN%" -ea -cp out org.swelement.framework.util.TableExportUtil
 if %ERRORLEVEL% NEQ 0 ( echo TableExportUtil self-check FAILED & exit /b 1 )
 
+echo --- AstContextMenu self-check ---
+"%JRUN%" -ea -cp out org.swelement.ui.AstContextMenu
+if %ERRORLEVEL% NEQ 0 ( echo AstContextMenu self-check FAILED & exit /b 1 )
+
 echo --- CloseButton self-check ---
 "%JRUN%" -ea -cp out org.swelement.ui.AstCloseButton
 if %ERRORLEVEL% NEQ 0 ( echo CloseButton self-check FAILED & exit /b 1 )
