@@ -259,6 +259,10 @@ echo --- ChartPalette self-check ---
 "%JRUN%" -ea -cp out org.swelement.chart.ChartPalette
 if %ERRORLEVEL% NEQ 0 ( echo ChartPalette self-check FAILED & exit /b 1 )
 
+echo --- SpcStatistics self-check（P1-D②）---
+"%JRUN%" -ea -cp out org.swelement.chart.SpcStatistics
+if %ERRORLEVEL% NEQ 0 ( echo SpcStatistics self-check FAILED & exit /b 1 )
+
 echo --- AstChart base self-check ---
 "%JRUN%" -ea -cp out org.swelement.ui.AstChart
 if %ERRORLEVEL% NEQ 0 ( echo AstChart self-check FAILED & exit /b 1 )
