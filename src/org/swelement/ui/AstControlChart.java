@@ -1,0 +1,695 @@
+package org.swelement.ui;
+
+import org.swelement.chart.CategoryScale;
+import org.swelement.chart.ChartData;
+import org.swelement.chart.LinearScale;
+import org.swelement.chart.Series;
+import org.swelement.chart.SpcStatistics;
+
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.FontMetrics;
+import java.awt.Graphics2D;
+import java.awt.Point;
+import java.awt.Rectangle;
+import java.awt.Stroke;
+import java.awt.geom.Path2D;
+import java.awt.image.BufferedImage;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * 单值控制图（SPC I 图，设计文档 P1-D②③）：序列折线 + 组件自绘 CL/UCL/LCL 三控制线
+ * （CL 实线、UCL/LCL 虚线，1px danger 派生墨——与基类参考线 refLineInk 同式
+ * {@code ensureContrast(danger, fillBlank, 3.0)}；基类该方法为 private 且本任务文件范围
+ * 不触及 AstChart，故子类同式自派）+ Nelson 1-4 判异点常显 danger 实心圆标红 +
+ * Cp/Cpk 能力角标（设规格限时左上角 caption 文本）。控制线值并入值域（UCL 高于数据
+ * 极值时图仍能看到线）；用户规格限 USL/LSL 经基类 addReferenceLine 自加（组件页示例）
+ * ——组件控制线不占用户参考线 API，两组线互不干扰。
+ * <p>hover = 最近样本点 12px 内命中（AstLineChart 口径）：tooltip 值行 + 判异行
+ * （"违规：Nelson R2"式规则归因或"正常"）。dataZoom/刷选 V1 不启用
+ * （{@code hitTestBrush}/{@code brushPoints} 空实现）。
+ * <p>不做（V2+）：MR 联图、X̄-R 子组变体、判异规则可配置、规格线自动绘制。
+ */
+public class AstControlChart extends AstChart {
+
+    /** 线宽（px）：与 AstLineChart 同款 2px 序列折线。 */
+    private static final int LINE_W = 2;
+    /** 判异点半径（px）：spec §3 r≈4。 */
+    private static final int DOT_R = 4;
+    /** 值域两端留白比例：极值 ±8%（AstLineChart 同款，不强制零基线）。 */
+    private static final double DOMAIN_PAD = 0.08;
+    /** 控制线描边：1px（CL 实线 / UCL·LCL 虚线 4/4）——基类 REF_*_STROKE 为 private，同式自备。 */
+    private static final Stroke CONTROL_SOLID = new BasicStroke(1f,
+            BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
+    private static final Stroke CONTROL_DASH = new BasicStroke(1f,
+            BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 0f, new float[]{4f, 4f}, 0f);
+
+    /** 单值样本（唯一数据入口缓存；全有限）。 */
+    private double[] samples;
+    /** I-MR 控制限 {CL, UCL, LCL}（样本 ≥2 时非 null）。 */
+    private double[] limits;
+    /** σ̂（样本 ≥2 时有效；悬停判异归因用）。 */
+    private double sigma = Double.NaN;
+    /** Nelson 1-4 判异点索引（升序）。 */
+    private List<Integer> violations = new ArrayList<Integer>();
+    /** 规格限 {USL, LSL}（null = 未设，仅作 Cp/Cpk 角标依据，不绘制）。 */
+    private double[] specLimits;
+    /** 单一系列（折线色经 effectiveColor）。 */
+    private Series series;
+
+    public AstControlChart() { }
+
+    // ==================== 公开 API ====================
+
+    /**
+     * 设置单值样本（唯一数据入口）：全有限校验（IAE 消息同 SpcStatistics 口径，
+     * 附越界下标与值）→ 缓存 → 构造 ChartData（类目 "1".."n"、单系列 "I"）→
+     * 重算控制限与 Nelson 判异 → 重绘。样本 &lt; 2 时控制限/判异为空（图不画序列）。
+     */
+    public void setSamples(double[] values) {
+        if (values == null) throw new IllegalArgumentException("values cannot be null");
+        for (int i = 0; i < values.length; i++) {
+            if (!Double.isFinite(values[i]))
+                throw new IllegalArgumentException("values must be finite: v[" + i + "]=" + values[i]);
+        }
+        samples = values.clone();
+        rebuild();
+        repaint();
+    }
+
+    /** 当前单值样本副本（未设置过为 null）。 */
+    public double[] getSamples() {
+        return samples == null ? null : samples.clone();
+    }
+
+    /**
+     * 设置规格限（Cp/Cpk 能力角标依据；仅统计口径，不绘制线——用户规格线经
+     * 基类 addReferenceLine 自加以与组件控制线互不干扰）。
+     *
+     * @throws IllegalArgumentException usl ≤ lsl 或非有限值（消息附值）
+     */
+    public void setSpecLimits(double usl, double lsl) {
+        if (!Double.isFinite(usl) || !Double.isFinite(lsl))
+            throw new IllegalArgumentException("spec limits must be finite: usl=" + usl + ", lsl=" + lsl);
+        if (usl <= lsl)
+            throw new IllegalArgumentException("usl must be > lsl: usl=" + usl + ", lsl=" + lsl);
+        specLimits = new double[]{usl, lsl};
+        repaint();
+    }
+
+    /** 清除规格限（角标随之隐藏）。 */
+    public void clearSpecLimits() {
+        specLimits = null;
+        repaint();
+    }
+
+    /** I-MR 控制限 {CL, UCL, LCL}（样本 &lt; 2 时 null；副本）。 */
+    public double[] getControlLimits() {
+        return limits == null ? null : limits.clone();
+    }
+
+    /** Nelson 1-4 判异点索引（升序只读视图；样本 &lt; 2 为空）。 */
+    public List<Integer> getViolations() {
+        return Collections.unmodifiableList(violations);
+    }
+
+    /**
+     * 能力摘要（角标文本）：{@code "σ̂=0.0126 Cp=1.42 Cpk=1.31"} 式
+     * （σ̂ 4 位小数、Cp/Cpk 2 位小数）；未设规格限、样本 &lt; 2 或零变异
+     * （σ̂=0，能力指数无定义）返回空串。
+     */
+    public String getCapabilitySummary() {
+        if (specLimits == null || samples == null || samples.length < 2) return "";
+        double s = SpcStatistics.sigmaFromMR(samples);
+        if (!(s > 0)) return "";
+        double cp = SpcStatistics.cp(samples, specLimits[0], specLimits[1]);
+        double cpk = SpcStatistics.cpk(samples, specLimits[0], specLimits[1]);
+        return "σ̂=" + fmt(s, 4) + " Cp=" + fmt(cp, 2) + " Cpk=" + fmt(cpk, 2);
+    }
+
+    // ==================== 内部 ====================
+
+    private void rebuild() {
+        violations = new ArrayList<Integer>();
+        limits = null;
+        sigma = Double.NaN;
+        int n = samples.length;
+        if (n >= 2) {
+            double cl = SpcStatistics.mean(samples);
+            sigma = SpcStatistics.sigmaFromMR(samples);
+            limits = SpcStatistics.imrLimits(samples);
+            violations = SpcStatistics.nelsonViolations(samples, cl, sigma);
+        }
+        List<String> cats = new ArrayList<String>(n);
+        double[] vals = new double[n];
+        for (int i = 0; i < n; i++) {
+            cats.add(String.valueOf(i + 1));
+            vals[i] = samples[i];
+        }
+        ChartData d = new ChartData(cats);
+        series = new Series("I", vals);
+        d.addSeries(series);
+        setChartData(d);
+    }
+
+    /**
+     * 值域：数据极值 ∪ 控制线（CL/UCL/LCL）∪ 用户参考线（foldReferenceDomain），
+     * 退化防护后 ±8% padding——UCL 高于全部数据时图必须能看到线。
+     */
+    private double[] domain() {
+        if (samples == null || samples.length < 2) return new double[]{0d, 1d};
+        double dmin = samples[0], dmax = samples[0];
+        for (double v : samples) {
+            dmin = Math.min(dmin, v);
+            dmax = Math.max(dmax, v);
+        }
+        if (limits != null) {
+            dmin = Math.min(dmin, limits[2]); // LCL
+            dmax = Math.max(dmax, limits[1]); // UCL
+        }
+        double[] folded = foldReferenceDomain(new double[]{dmin, dmax}); // 用户参考线并入（P1-D①）
+        dmin = folded[0];
+        dmax = folded[1];
+        if (dmax - dmin < 1e-12) {
+            // 全部等值（含控制线重合）：上下各扩 10%+1，避免退化 domain
+            dmin -= Math.abs(dmin) * 0.1d + 1d;
+            dmax += Math.abs(dmax) * 0.1d + 1d;
+        }
+        double pad = (dmax - dmin) * DOMAIN_PAD;
+        return new double[]{dmin - pad, dmax + pad};
+    }
+
+    /** danger 派生墨（非文本图形 ≥3:1）——AstChart.refLineInk 同式（private，子类自派）。 */
+    private Color dangerInk() {
+        return org.swelement.core.ElementTheme.ensureContrast(
+                theme().getDanger(), theme().getFillBlank(), 3.0f);
+    }
+
+    // ==================== 绘制 ====================
+
+    @Override
+    protected Point axisInsets(FontMetrics capFm) {
+        // 与 AstLineChart 同式：遍历全部刻度取最宽（负值域长标签防左溢）+ 一格间距
+        double[] dm = domain();
+        double[] ticks = LinearScale.niceTicks(dm[0], dm[1], 5);
+        int left = 0;
+        if (ticks.length > 1) {
+            double step = ticks[1] - ticks[0];
+            for (double t : ticks) {
+                left = Math.max(left, capFm.stringWidth(LinearScale.formatTick(t, step)));
+            }
+            left += theme().getSpaceXs();
+        }
+        return new Point(left, capFm.getHeight() + theme().getSpaceXs());
+    }
+
+    @Override
+    protected void paintPlot(Graphics2D g2, Rectangle plot, float enterP, float tweenP) {
+        if (samples == null || samples.length < 2) return;
+        ChartData d = getChartData();
+        if (d == null) return;
+        double[] dm = domain();
+        double[] ticks = LinearScale.niceTicks(dm[0], dm[1], 5);
+        LinearScale vs = tickAlignedScale(dm[0], dm[1]); // 域对齐 nice 刻度（AstLineChart 同款）
+        CategoryScale cs = new CategoryScale(samples.length);
+        paintYAxis(g2, plot, vs, ticks);
+        paintXLabels(g2, plot, cs, d.getCategories());
+        paintXGridLines(g2, plot, cs, 0, samples.length);
+        paintReferenceLines(g2, plot, vs, enterP); // 用户规格线（P1-D① API，两组线互不干扰）
+        paintControlLines(g2, plot, vs, enterP);   // 组件自绘 CL/UCL/LCL（不占参考线 API）
+        paintCapabilityBadge(g2, plot);
+        float enter = Math.max(0f, Math.min(1f, enterP));
+        boolean clipEnter = enter < 1f;
+        if (clipEnter) {
+            // 入场=自左向右揭示（轴/网格/控制线不参与，已画完）
+            g2 = (Graphics2D) g2.create();
+            g2.clip(new Rectangle(plot.x, plot.y, (int) (plot.width * enter), plot.height));
+        }
+        paintSeriesLine(g2, plot, cs, vs);
+        paintViolationDots(g2, plot, cs, vs);
+        paintHoverMarker(g2, plot, cs, vs);
+        if (clipEnter) g2.dispose();
+    }
+
+    /** 三控制线：CL 实线 + UCL/LCL 虚线（1px danger 派生墨）+ 线旁右对齐小标签。 */
+    private void paintControlLines(Graphics2D g2, Rectangle plot, LinearScale vs, float enterP) {
+        if (limits == null) return;
+        float a = 0.15f + 0.85f * Math.max(0f, Math.min(1f, enterP)); // 参考线同款淡入口径
+        Graphics2D g = (Graphics2D) g2.create();
+        try {
+            g.clip(plot);
+            FontMetrics fm = g.getFontMetrics(theme().getFontCaption());
+            String[] names = {"UCL", "CL", "LCL"};
+            double[] vals = {limits[1], limits[0], limits[2]};
+            for (int i = 0; i < 3; i++) {
+                int y = plotY(vs, plot, vals[i]);
+                if (y < plot.y || y > plot.y + plot.height) continue; // 域外防御（域应已折入）
+                g.setColor(withAlpha(dangerInk(), a)); // 每条线各自设色（标签会换色）
+                boolean dashed = i != 1; // 仅 CL 实线
+                g.setStroke(dashed ? CONTROL_DASH : CONTROL_SOLID);
+                g.drawLine(plot.x, y, plot.x + plot.width, y);
+                // 标签：caption 右对齐绘图区右缘、线上方一格间距（贴顶改画线下方）——
+                // 与基类参考线标签同位惯例（textSecondary，AA 由主题 token 保证）
+                int tw = fm.stringWidth(names[i]);
+                g.setColor(withAlpha(theme().getTextSecondary(), a));
+                boolean above = y - theme().getSpaceXs() - fm.getDescent() >= plot.y;
+                int ty = above ? y - theme().getSpaceXs() - fm.getDescent()
+                        : y + fm.getAscent() + theme().getSpaceXs();
+                g.drawString(names[i], plot.x + plot.width - tw, ty);
+            }
+        } finally {
+            g.dispose();
+        }
+    }
+
+    /** 能力角标：设规格限时绘图区左上角 caption 文本（textPrimary）；未设不画。 */
+    private void paintCapabilityBadge(Graphics2D g2, Rectangle plot) {
+        String badge = getCapabilitySummary();
+        if (badge.isEmpty()) return;
+        g2.setFont(theme().getFontCaption());
+        FontMetrics fm = g2.getFontMetrics();
+        g2.setColor(theme().getTextPrimary());
+        g2.drawString(badge, plot.x + theme().getSpaceXs(),
+                plot.y + theme().getSpaceXs() + fm.getAscent());
+    }
+
+    /** 序列折线：全有限单系列，无 NaN 断段（setSamples 已校验）——单段 Path2D 直线。 */
+    private void paintSeriesLine(Graphics2D g2, Rectangle plot, CategoryScale cs, LinearScale vs) {
+        List<double[]> ps = paintSeries(); // 经基类 tween 插值（数据变更平滑过渡）
+        if (ps.isEmpty() || series == null) return;
+        double[] arr = ps.get(0);
+        Path2D.Float path = new Path2D.Float();
+        boolean started = false;
+        for (int i = 0; i < arr.length && i < cs.getCount(); i++) {
+            double x = plot.x + cs.bandCenter(i) * plot.width;
+            double y = plotY(vs, plot, arr[i]);
+            if (!started) {
+                path.moveTo(x, y);
+                started = true;
+            } else {
+                path.lineTo(x, y);
+            }
+        }
+        if (!started) return;
+        g2.setColor(effectiveColor(series));
+        g2.setStroke(new BasicStroke(LINE_W, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g2.draw(path);
+    }
+
+    /** 判异点常显标红：danger 派生墨实心圆 r≈4（圆心=带中心×plotY）。 */
+    private void paintViolationDots(Graphics2D g2, Rectangle plot, CategoryScale cs, LinearScale vs) {
+        g2.setColor(dangerInk());
+        for (int idx : violations) {
+            if (idx >= samples.length) continue; // 陈旧索引防御
+            int cx = (int) Math.round(plot.x + cs.bandCenter(idx) * plot.width);
+            int cy = plotY(vs, plot, samples[idx]);
+            g2.fillOval(cx - DOT_R, cy - DOT_R, DOT_R * 2, DOT_R * 2);
+        }
+    }
+
+    /** hover 小圆（AstLineChart 惯例：fillBlank 外圈 + 系列色内圈）。 */
+    private void paintHoverMarker(Graphics2D g2, Rectangle plot, CategoryScale cs, LinearScale vs) {
+        if (hoverCategory < 0 || hoverCategory >= samples.length || series == null) return;
+        int mx = (int) Math.round(plot.x + cs.bandCenter(hoverCategory) * plot.width);
+        int my = plotY(vs, plot, samples[hoverCategory]);
+        g2.setColor(theme().getFillBlank());
+        g2.fillOval(mx - 4, my - 4, 8, 8);
+        g2.setColor(effectiveColor(series));
+        g2.fillOval(mx - 3, my - 3, 6, 6);
+    }
+
+    private static Color withAlpha(Color c, float a) {
+        return new Color(c.getRed(), c.getGreen(), c.getBlue(),
+                Math.round(Math.max(0f, Math.min(1f, a)) * 255f));
+    }
+
+    /** 定长小数格式（HALF_UP 去科学计数；BigDecimal 免默认地区小数点差异）。 */
+    private static String fmt(double x, int scale) {
+        return new java.math.BigDecimal(x).setScale(scale, java.math.RoundingMode.HALF_UP)
+                .toPlainString();
+    }
+
+    // ==================== hover ====================
+
+    @Override
+    protected HoverInfo locateHover(int px, int py) {
+        if (samples == null || samples.length < 2) return null;
+        Rectangle plot = lastPlotRect();
+        if (plot == null || !plot.contains(px, py)) return null;
+        CategoryScale cs = new CategoryScale(samples.length);
+        double[] dm = domain();
+        LinearScale vs = tickAlignedScale(dm[0], dm[1]); // 与 paintPlot 同源像素口径
+        // 最近样本点 12px 内命中（AstLineChart 口径）
+        int hit = -1;
+        double best = 12;
+        for (int i = 0; i < samples.length; i++) {
+            double dx = px - (plot.x + cs.bandCenter(i) * plot.width);
+            double dy = py - plotY(vs, plot, samples[i]);
+            double dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist < best) {
+                best = dist;
+                hit = i;
+            }
+        }
+        if (hit < 0) return null;
+        List<TipRow> rows = new ArrayList<TipRow>();
+        // tooltip 展示原始数据值：0.001 步长至多 3 位小数去尾零（AstLineChart 同口径）
+        rows.add(new TipRow(effectiveColor(series), "值",
+                LinearScale.formatTick(samples[hit], 0.001d)));
+        String label = violatedRuleLabel(hit);
+        boolean bad = !label.isEmpty();
+        rows.add(new TipRow(bad ? dangerInk() : theme().getTextSecondary(), "判异",
+                bad ? "违规：" + label : "正常"));
+        return new HoverInfo(hit, 0, String.valueOf(hit + 1), rows); // tipTitle=样本号
+    }
+
+    /**
+     * 单点判异归因（悬停提示展示层辅助）：点属于某规则的违规 run 即标注该规则号
+     * （与 SpcStatistics「整段 run 全标」口径一致），返回 "Nelson R1+R2" 式标签，
+     * 无命中返回空串。向前/向后沿链扩展的单点成员判定，非全量重标。
+     */
+    private String violatedRuleLabel(int idx) {
+        double[] v = samples;
+        StringBuilder sb = new StringBuilder("Nelson");
+        if (Math.abs(v[idx] - limits[0]) > 3 * sigma) sb.append(" R1");
+        if (sameSideRun(v, limits[0], idx) >= 9) sb.append(" R2");
+        if (Math.max(monotonicRun(v, idx, 1), monotonicRun(v, idx, -1)) >= 6) sb.append(" R3");
+        if (alternateRun(v, idx) >= 14) sb.append(" R4");
+        return sb.length() == "Nelson".length() ? "" : sb.toString();
+    }
+
+    /** idx 所在同侧 run 的点数（=cl 不属于同侧 run）。 */
+    private static int sameSideRun(double[] v, double cl, int idx) {
+        double d = v[idx] - cl;
+        if (d == 0) return 1;
+        int j = idx;
+        while (j > 0 && (v[j - 1] - cl) * d > 0) j--;
+        int k = idx;
+        while (k < v.length - 1 && (v[k + 1] - cl) * d > 0) k++;
+        return k - j + 1;
+    }
+
+    /** idx 所在 dir（+1 升 / −1 降）单调 run 的点数（相邻相等断链）。 */
+    private static int monotonicRun(double[] v, int idx, int dir) {
+        int j = idx;
+        while (j > 0 && sign(v[j] - v[j - 1]) == dir) j--;
+        int k = idx;
+        while (k < v.length - 1 && sign(v[k + 1] - v[k]) == dir) k++;
+        return k - j + 1;
+    }
+
+    /** idx 所在交替 run 的点数（相等断链、同向重复另起新段）。 */
+    private static int alternateRun(double[] v, int idx) {
+        int j = idx;
+        int last = 0; // 左向已接受最后一对的走向
+        while (j > 0) {
+            int d = sign(v[j] - v[j - 1]);
+            if (d == 0 || (last != 0 && d == last)) break;
+            last = d;
+            j--;
+        }
+        // 右向首对须与紧邻 idx 左侧那对相反——左向 last 折算 (idx-1-j) 次翻转
+        int prevDir = 0;
+        if (j < idx) {
+            prevDir = last;
+            for (int m = j; m < idx - 1; m++) prevDir = -prevDir;
+        }
+        int k = idx;
+        while (k < v.length - 1) {
+            int d = sign(v[k + 1] - v[k]);
+            if (d == 0 || (prevDir != 0 && d == prevDir)) break;
+            prevDir = d;
+            k++;
+        }
+        return k - j + 1;
+    }
+
+    private static int sign(double d) {
+        return d > 0 ? 1 : (d < 0 ? -1 : 0);
+    }
+
+    // ==================== brush（V1 不启用） ====================
+
+    @Override
+    protected List<Integer> hitTestBrush(Rectangle selection) {
+        return Collections.<Integer>emptyList();
+    }
+
+    @Override
+    protected List<double[]> brushPoints(List<Integer> indices) {
+        return Collections.<double[]>emptyList();
+    }
+
+    // ==================== 自检 ====================
+
+    @Override
+    protected void selfCheck() {
+        super.selfCheck(); // 基类行为全量复验
+
+        // 注：禁用动画后再 setSamples（AstLineChart T5 同款教训）——离屏渲染时 enter 已到 1
+        boolean prev = org.swelement.core.Animator.isAnimationsEnabled();
+        try {
+            org.swelement.core.Animator.setAnimationsEnabled(false);
+            AstControlChart chart = new AstControlChart();
+            chart.setSize(480, 320);
+
+            // ⓪ 空数据安全 + 空态查询 API
+            assert chart.getControlLimits() == null : "无样本时控制限应为 null";
+            assert chart.getViolations().isEmpty() : "无样本时判异应为空";
+            assert chart.getCapabilitySummary().isEmpty() : "未设规格限摘要应为空串";
+            render(chart); // 不抛异常即通过
+
+            // ⓪b setSamples finite 校验（IAE 消息同 SpcStatistics 口径）
+            boolean threw = false;
+            try {
+                chart.setSamples(new double[]{1, Double.NaN, 3});
+            } catch (IllegalArgumentException e) {
+                threw = e.getMessage() != null && e.getMessage().contains("values must be finite");
+            }
+            assert threw : "NaN 样本应抛 IAE 且消息含 values must be finite";
+            threw = false;
+            try {
+                chart.setSpecLimits(8, 14);
+            } catch (IllegalArgumentException e) {
+                threw = e.getMessage() != null && e.getMessage().contains("usl must be > lsl");
+            }
+            assert threw : "usl<=lsl 应抛 IAE";
+
+            // ① 主样本：20 点稳态 + 下标 9 一个 CL+4σ̂ 尖峰（四规则互不污染 → 判异恰 {9}）
+            chart.setSamples(SAMPLES);
+            double[] lim = SpcStatistics.imrLimits(SAMPLES);
+            double[] got = chart.getControlLimits();
+            assert got != null && got.length == 3 : "控制限三值";
+            for (int i = 0; i < 3; i++) {
+                assert Math.abs(got[i] - lim[i]) < 1e-12 : "控制限应与 SpcStatistics 一致";
+            }
+            assert chart.getViolations().equals(java.util.Arrays.asList(9))
+                    : "判异应恰 {9}, got " + chart.getViolations();
+            assert chart.getCapabilitySummary().isEmpty() : "未设规格限无角标文本";
+            BufferedImage base = render(chart); // ⑶ 角标基线（未设规格限）
+            Rectangle plot = chart.lastPlotRect();
+
+            // ② 控制线/判异点像素探针共用坐标系：域对齐 nice 刻度（与 paintPlot 同源）
+            CategoryScale cs = new CategoryScale(20);
+            double[] dm = chart.domainForTest();
+            LinearScale vs = tickAlignedScale(dm[0], dm[1]);
+
+            // ⑴ 三控制线墨迹在位：各自 y ±2 行带内红主导墨横贯（虚线 50% 占空 → 宽/3 下限；
+            //    1px 线 AA 后 alpha 门失效，用红主导判定——AstLineChart countRefInk 同款纪律）
+            assert countRedInkBand(base, vs, plot, lim[1]) >= plot.width / 3 : "UCL 墨迹横贯";
+            assert countRedInkBand(base, vs, plot, lim[0]) >= plot.width / 2 : "CL 墨迹横贯";
+            assert countRedInkBand(base, vs, plot, lim[2]) >= plot.width / 3 : "LCL 墨迹横贯";
+
+            // ⑵ 判异红点：尖峰点 danger 墨实心圆在位；正常点（距 CL ≥15px）无红标
+            Color ink = chart.dangerInk();
+            int x9 = (int) Math.round(plot.x + cs.bandCenter(9) * plot.width);
+            int y9 = chart.plotYForTest(vs, plot, SAMPLES[9]);
+            assert hasColorNear(base, x9, y9, ink, DOT_R + 2) : "判异点应有 danger 墨圆";
+            int x3 = (int) Math.round(plot.x + cs.bandCenter(3) * plot.width);
+            int y3 = chart.plotYForTest(vs, plot, SAMPLES[3]);
+            assert !hasRedNear(base, x3, y3, DOT_R + 2) : "正常点不应有红标";
+
+            // ⑶ 角标：设规格限后左上角出现深色文本墨迹；清除后复原（基线对照防空通过）
+            assert countDarkInRegion(base, plot) == 0 : "未设规格限时左上角应无文本墨迹";
+            chart.setSpecLimits(106, 96); // 手算：σ̂=1.5864 Cp=1.05 Cpk=1.04
+            assert "σ̂=1.5864 Cp=1.05 Cpk=1.04".equals(chart.getCapabilitySummary())
+                    : "能力摘要格式, got " + chart.getCapabilitySummary();
+            BufferedImage badged = render(chart);
+            assert countDarkInRegion(badged, plot) > 0 : "设规格限后左上角应有角标墨迹";
+            chart.clearSpecLimits();
+            assert chart.getCapabilitySummary().isEmpty() : "清除规格限后摘要回空串";
+            assert countDarkInRegion(render(chart), plot) == 0 : "清除后角标应消失";
+
+            // ⑷ hover TipRow：首点值正确；违规点含 "Nelson R1"；正常点 "正常"
+            int x0 = (int) Math.round(plot.x + cs.bandCenter(0) * plot.width);
+            int y0 = chart.plotYForTest(vs, plot, SAMPLES[0]);
+            HoverInfo h0 = chart.locateHover(x0, y0);
+            assert h0 != null && h0.category == 0 : "首点应命中";
+            assert h0.tipRows.get(0).value.equals(LinearScale.formatTick(SAMPLES[0], 0.001d))
+                    : "tooltip 值应正确, got " + h0.tipRows.get(0).value;
+            assert tipText(h0).contains("正常") : "正常点判异行应为 正常";
+            HoverInfo h9 = chart.locateHover(x9, y9);
+            assert h9 != null && h9.category == 9 : "尖峰点应命中";
+            assert tipText(h9).contains("Nelson R1") : "违规点判异行应含 Nelson R1, got " + tipText(h9);
+            assert chart.locateHover(-1, -1) == null : "绘图区外不命中";
+
+            // ⑸ 对比度：角标 textPrimary vs fillBlank ≥4.5（文本 AA）、判异点墨 vs row 底
+            //    （fillBlank）≥3:1（非文本）——明暗双主题
+            String saved = org.swelement.core.theme.ThemeManager.getCurrent().getName();
+            try {
+                for (String tn : new String[]{"element-light", "element-dark"}) {
+                    org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                    org.swelement.core.theme.Theme t = org.swelement.core.theme.ThemeManager.getCurrent();
+                    assertContrast(t.getTextPrimary(), t.getFillBlank(), tn + " 能力角标文字", 4.5f);
+                    assertContrast(chart.dangerInk(), t.getFillBlank(), tn + " 判异点墨", 3.0f);
+                }
+            } finally {
+                org.swelement.core.theme.ThemeManager.setCurrent(saved);
+            }
+            assert org.swelement.core.theme.ThemeManager.getCurrent().getName().equals(saved) : "恢复主题现场";
+
+            // ⑹ 值域并入：UCL/LCL 均在数据极值之外时控制线仍可见（线 y 在绘图区内）
+            AstControlChart chart2 = new AstControlChart();
+            chart2.setSize(480, 320);
+            chart2.setSamples(GENTLE);
+            double[] lim2 = chart2.getControlLimits();
+            assert lim2[1] > 12 : "GENTLE 的 UCL 应高于数据极值 12";
+            BufferedImage img2 = render(chart2);
+            Rectangle plot2 = chart2.lastPlotRect();
+            double[] dm2 = chart2.domainForTest();
+            assert dm2[1] >= lim2[1] : "值域应并入 UCL";
+            assert dm2[0] <= lim2[2] : "值域应并入 LCL";
+            LinearScale vs2 = tickAlignedScale(dm2[0], dm2[1]);
+            for (int i = 0; i < 3; i++) {
+                int cy = chart2.plotYForTest(vs2, plot2, lim2[i]);
+                assert cy >= plot2.y && cy <= plot2.y + plot2.height
+                        : "控制线 y 应在绘图区内, line " + i + " y=" + cy;
+            }
+            assert countRedInkBand(img2, vs2, plot2, lim2[1]) > 0 : "UCL 高于数据仍应有墨迹";
+
+            // 用户参考线与组件控制线互不干扰：addReferenceLine 正常并入域（组件线不占该 API）
+            double dmaxBefore = chart.domainForTest()[1];
+            chart.addReferenceLine(dmaxBefore + 500d, "SPEC");
+            assert chart.domainForTest()[1] >= dmaxBefore + 500d : "用户参考线应并入值域";
+            render(chart);
+            chart.clearReferenceLines();
+            assert chart.domainForTest()[1] == dmaxBefore : "清空参考线后域复原";
+
+            // brush V1 不启用：空实现
+            assert chart.hitTestBrush(new Rectangle(0, 0, 10, 10)).isEmpty() : "brush 命中应为空";
+            assert chart.brushPoints(java.util.Arrays.asList(0)).isEmpty() : "brush 点应为空";
+        } finally {
+            org.swelement.core.Animator.setAnimationsEnabled(prev);
+        }
+        System.out.println("AstControlChart self-check OK");
+    }
+
+    /**
+     * 自检样本（20 点）：稳态 {100,101} 交替 + 下标 0/1 相等、15/16 相等（打断 R4 长交替）、
+     * 下标 9 = CL+4σ̂ 尖峰。四规则归因互不污染：R2 最长同侧 2、R3 最长单调 3、
+     * R4 最长交替 8 → 判异恰 {9}。MR̄=34/19、σ̂=1.5864、CL=100.95（手算）。
+     */
+    private static final double[] SAMPLES = {
+            100, 100, 101, 100, 101, 100, 101, 100, 101, 110,
+            100, 101, 100, 101, 100, 101, 101, 100, 101, 100};
+
+    /** 自检样本 ②（10 点缓变）：数据极值 12 在 UCL（≈13.85）之内——值域并入用例。 */
+    private static final double[] GENTLE = {10, 11, 10, 11, 10, 11, 10, 12, 10, 11};
+
+    /** tooltip 全文本拼接（判异断言用）。 */
+    private static String tipText(HoverInfo h) {
+        StringBuilder sb = new StringBuilder();
+        for (TipRow r : h.tipRows) sb.append(r.name).append('=').append(r.value).append(';');
+        return sb.toString();
+    }
+
+    /** (x,y) 半径 r 邻域内是否存在指定色像素（小图元探针，逐点采会漏）。 */
+    private static boolean hasColorNear(BufferedImage img, int x, int y, Color c, int r) {
+        for (int dy = -r; dy <= r; dy++) {
+            for (int dx = -r; dx <= r; dx++) {
+                int xx = x + dx, yy = y + dy;
+                if (xx < 0 || yy < 0 || xx >= img.getWidth() || yy >= img.getHeight()) continue;
+                int p = img.getRGB(xx, yy);
+                if (((p >>> 24) & 0xFF) < 200) continue;
+                if (Math.abs(((p >> 16) & 0xFF) - c.getRed()) <= 40
+                        && Math.abs(((p >> 8) & 0xFF) - c.getGreen()) <= 40
+                        && Math.abs((p & 0xFF) - c.getBlue()) <= 40) return true;
+            }
+        }
+        return false;
+    }
+
+    /** (x,y) 半径 r 邻域内是否存在红主导像素（R−max(G,B)≥30；1px 线/AA 不敏感）。 */
+    private static boolean hasRedNear(BufferedImage img, int x, int y, int r) {
+        for (int dy = -r; dy <= r; dy++) {
+            for (int dx = -r; dx <= r; dx++) {
+                int xx = x + dx, yy = y + dy;
+                if (xx < 0 || yy < 0 || xx >= img.getWidth() || yy >= img.getHeight()) continue;
+                int p = img.getRGB(xx, yy);
+                int rr = (p >> 16) & 0xFF, gg = (p >> 8) & 0xFF, bb = p & 0xFF;
+                if (rr - Math.max(gg, bb) >= 30) return true;
+            }
+        }
+        return false;
+    }
+
+    /** 值 v 对应行 ±2 行带内的红主导墨像素数（控制线横贯探针）。 */
+    private static int countRedInkBand(BufferedImage img, LinearScale vs, Rectangle plot, double v) {
+        int cy = (int) Math.round(plot.y + plot.height * (1d - vs.normalize(v)));
+        int n = 0;
+        for (int dy = -2; dy <= 2; dy++) {
+            int y = cy + dy;
+            if (y < 0 || y >= img.getHeight()) continue;
+            for (int x = Math.max(0, plot.x); x < Math.min(img.getWidth(), plot.x + plot.width); x++) {
+                int p = img.getRGB(x, y);
+                int rr = (p >> 16) & 0xFF, gg = (p >> 8) & 0xFF, bb = p & 0xFF;
+                if (rr - Math.max(gg, bb) >= 30) n++;
+            }
+        }
+        return n;
+    }
+
+    /** 绘图区左上角条带内的深色文本墨迹像素数（角标探针；折线蓝/网格浅灰均不计）。 */
+    private static int countDarkInRegion(BufferedImage img, Rectangle plot) {
+        int n = 0;
+        int x1 = Math.min(img.getWidth(), plot.x + 160);
+        int y1 = Math.min(img.getHeight(), plot.y + 24);
+        for (int y = Math.max(0, plot.y); y < y1; y++) {
+            for (int x = Math.max(0, plot.x); x < x1; x++) {
+                int p = img.getRGB(x, y);
+                if (((p >>> 24) & 0xFF) < 200) continue;
+                int mx = Math.max((p >> 16) & 0xFF, Math.max((p >> 8) & 0xFF, p & 0xFF));
+                if (mx < 120) n++;
+            }
+        }
+        return n;
+    }
+
+    /** 自检辅助：当前值域（与绘制同源，复刻基类 plotY 公式所需）。 */
+    double[] domainForTest() {
+        return domain();
+    }
+
+    /** 自检辅助：基类 plotY 公式（值 → 绘图区像素 y）。 */
+    int plotYForTest(LinearScale vs, Rectangle plot, double v) {
+        return plotY(vs, plot, v);
+    }
+
+    private static BufferedImage render(AstControlChart c) {
+        BufferedImage bi = new BufferedImage(Math.max(1, c.getWidth()),
+                Math.max(1, c.getHeight()), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = bi.createGraphics();
+        try {
+            c.paint(g);
+        } finally {
+            g.dispose();
+        }
+        return bi;
+    }
+
+    public static void main(String[] args) {
+        new AstControlChart().selfCheck();
+    }
+}

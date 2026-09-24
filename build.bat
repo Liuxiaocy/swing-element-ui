@@ -279,6 +279,10 @@ if %ERRORLEVEL% NEQ 0 ( echo AstSparkline self-check FAILED & exit /b 1 )
 "%JRUN%" -ea -cp out org.swelement.ui.AstStatistic
 if %ERRORLEVEL% NEQ 0 ( echo AstStatistic self-check FAILED & exit /b 1 )
 
+echo --- AstControlChart self-check（P1-D③）---
+"%JRUN%" -ea -cp out org.swelement.ui.AstControlChart
+if %ERRORLEVEL% NEQ 0 ( echo AstControlChart self-check FAILED & exit /b 1 )
+
 echo --- PolarCoord self-check ---
 "%JRUN%" -ea -cp out org.swelement.chart.PolarCoord
 if %ERRORLEVEL% NEQ 0 ( echo PolarCoord self-check FAILED & exit /b 1 )
