@@ -433,6 +433,10 @@ echo --- AstScanField self-check（P2-E）---
 "%JRUN%" -ea -cp out org.swelement.ui.AstScanField
 if %ERRORLEVEL% NEQ 0 ( echo AstScanField self-check FAILED & exit /b 1 )
 
+echo --- PrintUtil self-check（P2-F）---
+"%JRUN%" -ea -cp out org.swelement.framework.util.PrintUtil
+if %ERRORLEVEL% NEQ 0 ( echo PrintUtil self-check FAILED & exit /b 1 )
+
 echo --- Docs consistency (snippets / links / commands) ---
 "%JAVAC%" -encoding UTF-8 -cp out -d out tools\DocSnippetCheck.java
 if %ERRORLEVEL% NEQ 0 ( echo DocSnippetCheck compile FAILED & exit /b 1 )
