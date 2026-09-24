@@ -409,6 +409,14 @@ echo --- AstWaferMap self-check（P2-A）---
 "%JRUN%" -ea -cp out org.swelement.ui.AstWaferMap
 if %ERRORLEVEL% NEQ 0 ( echo AstWaferMap self-check FAILED & exit /b 1 )
 
+echo --- GanttBar self-check（P2-B）---
+"%JRUN%" -ea -cp out org.swelement.chart.GanttBar
+if %ERRORLEVEL% NEQ 0 ( echo GanttBar self-check FAILED & exit /b 1 )
+
+echo --- GanttData self-check（P2-B）---
+"%JRUN%" -ea -cp out org.swelement.chart.GanttData
+if %ERRORLEVEL% NEQ 0 ( echo GanttData self-check FAILED & exit /b 1 )
+
 echo --- Docs consistency (snippets / links / commands) ---
 "%JAVAC%" -encoding UTF-8 -cp out -d out tools\DocSnippetCheck.java
 if %ERRORLEVEL% NEQ 0 ( echo DocSnippetCheck compile FAILED & exit /b 1 )
