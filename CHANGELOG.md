@@ -5,6 +5,9 @@
 ---
 
 ## [未发布]
+### Wafer Map 晶圆图（P2-A）
+- Wafer Map 晶圆图（P2-A）：新增 chart.WaferMapData（die 码矩阵）与 ui.AstWaferMap——圆形轮廓裁剪（die 中心判据）、notch/flat 缺口（四方位）、PASS/FAIL/EDGE 默认类别 + 业务覆盖色、die 悬停气泡（键盘/时序纪律同库内先例）。自检 129→131 项。比对模式 V2。
+
 ### 国际化框架（P1-E）
 - i18n 框架（P1-E）：新增 framework.util.AstMessages——ResourceBundle 承载（UTF-8 Control 适配 JDK 8）、Locale 切换、三级回落（目标语言→基础包 zh-CN→key）；首批四组件文案迁移（MessageBox/Pagination/Form/Empty），中英双包 16 键。自检 128→129 项。V1 语义：setLocale 后新取值生效，已渲染组件不自动刷新（V2 全局监听）。
 
