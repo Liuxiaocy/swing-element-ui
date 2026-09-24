@@ -8,7 +8,7 @@ package org.swelement.chart;
  * 不持 label/color（引入 java.awt.Color 会破坏 chart/ 零 UI 依赖，类别注册表裁定放组件层）。
  * <p>
  * 契约（HeatmapData 范式）：final、构造时深拷贝入参、{@link #codesCopy()} 返回独立副本、
- * 全部校验在构造期完成（IAE 消息附越界值， IAUB 消息附 r/c）。
+ * 全部校验在构造期完成（IAE 消息附越界值，IOOBE 消息附 r/c）。
  */
 public final class WaferMapData {
 

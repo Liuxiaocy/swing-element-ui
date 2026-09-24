@@ -552,6 +552,21 @@ public class AstWaferMap extends AstDisplayComponent {
                 : "样例 (0,0) 中心应在圆外";
         assert pixelClose(img.getRGB(cornerX, cornerY), theme().getFillBlank(), 10)
                 : "圆外 NONE 角落应为底色, px=" + Integer.toHexString(img.getRGB(cornerX, cornerY));
+        // ⑵b 排除分支（审查 M2）：非 NONE（code=PASS）但中心在圆外的 die 同样不绘制
+        int[][] exclCodes = new int[5][];
+        for (int r = 0; r < 5; r++) exclCodes[r] = codes[r].clone();
+        exclCodes[0][0] = 1; // PASS 码、中心在圆外 → 仍应排除
+        AstWaferMap exclMap = new AstWaferMap();
+        exclMap.setWaferData(new WaferMapData(5, 5, exclCodes));
+        exclMap.setSize(SZ, SZ);
+        java.awt.image.BufferedImage ximg = new java.awt.image.BufferedImage(
+                SZ, SZ, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D xg = ximg.createGraphics();
+        try { exclMap.paint(xg); } finally { xg.dispose(); }
+        assert pixelClose(ximg.getRGB(cornerX, cornerY), theme().getFillBlank(), 10)
+                : "中心在圆外的非 NONE die 应被排除（底色）, px=" + Integer.toHexString(ximg.getRGB(cornerX, cornerY));
+        assert pixelClose(ximg.getRGB(cornerX + 8, cornerY + 8), theme().getFillBlank(), 10)
+                : "被排除 die 矩形内部第二抽样点也应为底色";
         // ⑶ notch：S 方位圆最低点有底色断口（对照 NONE 型无断口）
         int botY = (int) Math.round(cy + radius);
         assert pixelClose(img.getRGB(cx, botY), theme().getFillBlank(), 10)
@@ -566,6 +581,55 @@ public class AstWaferMap extends AstDisplayComponent {
         try { flatNone.paint(fg2); } finally { fg2.dispose(); }
         assert !pixelClose(fimg.getRGB(cx, botY), theme().getFillBlank(), 10)
                 : "NONE 型最低点应有圆环墨迹（无断口）, px=" + Integer.toHexString(fimg.getRGB(cx, botY));
+        // ⑶b FLAT 平边（审查 Finding 1 覆盖缺口闭合）：弦切平底直线墨在位 + 弦外露底（S/E 双方位）。
+        // 弦心距 cd = 0.85×radius；S 弦线 y = cy+cd、E 弦线 x = cx+cd；半长 = √(r²−cd²)。
+        double cdS = 0.85 * radius;
+        int chordYS = (int) Math.round(cy + cdS);
+        double halfS = Math.sqrt(radius * radius - cdS * cdS);
+        AstWaferMap flatS = new AstWaferMap();
+        flatS.setNotch(NotchType.FLAT, Orientation.S);
+        flatS.setWaferData(new WaferMapData(5, 5, codes));
+        flatS.setSize(SZ, SZ);
+        java.awt.image.BufferedImage simg = new java.awt.image.BufferedImage(
+                SZ, SZ, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D sg = simg.createGraphics();
+        try { flatS.paint(sg); } finally { sg.dispose(); }
+        // (a) 平底直线墨：弦线上左/中/右三点均非底色（直线横贯切口区，非 1.5px 实心墨故判非底色）
+        for (double t : new double[]{-0.6, 0.0, 0.6}) {
+            int sx = (int) Math.round(cx + t * halfS);
+            assert !pixelClose(simg.getRGB(sx, chordYS), theme().getFillBlank(), 10)
+                    : "FLAT S 弦线应有平底墨迹, px=" + Integer.toHexString(simg.getRGB(sx, chordYS))
+                    + " at (" + sx + "," + chordYS + ")";
+        }
+        // (b) 弦切侧露底：圆内、弦外的旧 die/旧弧区应为底色（无墨越弦）
+        int inCutS = (int) Math.round(cy + radius - 2);
+        assert inCutS > chordYS : "S 抽样点应位于弦外";
+        assert pixelClose(simg.getRGB(cx, inCutS), theme().getFillBlank(), 10)
+                : "FLAT S 弦外应为底色（die 墨已裁剪）, px=" + Integer.toHexString(simg.getRGB(cx, inCutS));
+        assert pixelClose(simg.getRGB(cx, botY), theme().getFillBlank(), 10)
+                : "FLAT S 旧圆环最低点应为底色（无弧墨越弦）, px=" + Integer.toHexString(simg.getRGB(cx, botY));
+        // E 方位：弦线 x = cx+cd 垂直横贯；弦外右侧露底
+        double cdE = 0.85 * radius;
+        int chordXE = (int) Math.round(cx + cdE);
+        double halfE = Math.sqrt(radius * radius - cdE * cdE);
+        AstWaferMap flatE = new AstWaferMap();
+        flatE.setNotch(NotchType.FLAT, Orientation.E);
+        flatE.setWaferData(new WaferMapData(5, 5, codes));
+        flatE.setSize(SZ, SZ);
+        java.awt.image.BufferedImage eimg = new java.awt.image.BufferedImage(
+                SZ, SZ, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D eg = eimg.createGraphics();
+        try { flatE.paint(eg); } finally { eg.dispose(); }
+        for (double t : new double[]{-0.6, 0.0, 0.6}) {
+            int sy = (int) Math.round(cy + t * halfE);
+            assert !pixelClose(eimg.getRGB(chordXE, sy), theme().getFillBlank(), 10)
+                    : "FLAT E 弦线应有平底墨迹, px=" + Integer.toHexString(eimg.getRGB(chordXE, sy))
+                    + " at (" + chordXE + "," + sy + ")";
+        }
+        int inCutE = (int) Math.round(cx + radius - 2);
+        assert inCutE > chordXE : "E 抽样点应位于弦外";
+        assert pixelClose(eimg.getRGB(inCutE, cy), theme().getFillBlank(), 10)
+                : "FLAT E 弦外应为底色（die 墨已裁剪）, px=" + Integer.toHexString(eimg.getRGB(inCutE, cy));
         // ⑷ 未注册码 die 兜底灰在位：die(1,3) 中心
         int ux = (int) Math.round(dieCenterX(gridX, dieW, 3)), uy = (int) Math.round(dieCenterY(gridY, dieH, 1));
         assert pixelClose(img.getRGB(ux, uy), map.fallbackInk(), 10)
@@ -677,20 +741,29 @@ public class AstWaferMap extends AstDisplayComponent {
                             System.currentTimeMillis(), 0, ux, uy, 0, false));
                 } catch (Throwable t) { errPop[0] = t; }
             }});
-            Thread.sleep(600); // 延迟窗口 + 动画余量（Timeline 同款短睡，非挂载等待）
+            // 换 die 后新气泡挂载等待：有界轮询（25ms 步进/15s 上限；审查 M1——去固定 sleep）。
+            // 换 die 事件已在 EDT 派发成功并重臂 300ms 定时器，重发同 die 事件不会重臂（同 die
+            // 早退守卫），故此处仅轮询不重派发；showBalloon 先置文本后挂载（同一 EDT runnable），
+            // isDieHover 为真时 balloonText 必已是新 die 文本。
+            long remountDeadline = System.currentTimeMillis() + 15000;
+            while (!(hwmRef[0].isDieHover() && balloonText.contains("die (1,3)"))
+                    && System.currentTimeMillis() < remountDeadline) {
+                Thread.sleep(25);
+            }
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 try {
                     assert hwmRef[0].isDieHover() : "换 die 后气泡应重新挂载";
                     assert balloonText.contains("die (1,3)") && balloonText.contains("code=7")
                             : "未注册码气泡应为 code=N, got: " + balloonText;
-                    // 移出（组件左上角圆外）→ 气泡收起
-                    hwmRef[0].dispatchEvent(new MouseEvent(hwmRef[0], MouseEvent.MOUSE_MOVED,
-                            System.currentTimeMillis(), 0, 4, 4, 0, false));
                 } catch (Throwable t) { errPop[0] = t; }
             }});
-            Thread.sleep(600);
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 try {
+                    // 移出（组件左上角圆外）→ 气泡收起。cancelHover 在 dispatchEvent 内同步完成
+                    //（Timer.stop + 弹层 setVisible(false) 均同步），派发返回即可直接断言——
+                    // 审查 M1：免固定 sleep，亦无需轮询（收起路径无异步环节）
+                    hwmRef[0].dispatchEvent(new MouseEvent(hwmRef[0], MouseEvent.MOUSE_MOVED,
+                            System.currentTimeMillis(), 0, 4, 4, 0, false));
                     assert !hwmRef[0].isDieHover() : "移出后 isDieHover 应为 false";
                     assert waferPopup.getParent() == null : "移出后气泡应已收起";
                 } catch (Throwable t) { errPop[0] = t; } finally {
