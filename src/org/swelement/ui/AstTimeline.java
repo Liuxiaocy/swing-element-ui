@@ -743,7 +743,12 @@ public class AstTimeline extends AstDisplayComponent {
                             100, theme().getSpaceSm() + 6, 0, false));
                 } catch (Throwable t) { errPop[0] = t; }
             }});
-            Thread.sleep(AstTooltip.SHOW_DELAY_MS + 250); // 覆盖 300ms 延迟 + 弹层开启
+            // 覆盖 300ms 延迟 + 弹层开启：有界轮询挂载（Debouncer.awaitSettled 同款口径）——
+            // CI 负载下固定 sleep 会闪断（本会话已三现），5s 上限 25ms 步进
+            long mountDeadline = System.currentTimeMillis() + 5000;
+            while (descPopup.getParent() == null && System.currentTimeMillis() < mountDeadline) {
+                try { Thread.sleep(25); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+            }
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 try {
                     assert descPopup.getParent() != null : "悬浮已截断条目后气泡应已挂载显示";
