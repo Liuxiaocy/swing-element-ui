@@ -5,6 +5,9 @@
 ---
 
 ## [未发布]
+### 打印封装（P2-F）
+- 打印封装（P2-F）：新增 framework.util.PrintUtil——组件适宽缩放 + 纵向分页切片可打印（无头可测），printComponent/printTable 便捷入口（PrinterJob + 可选系统对话框，尺寸 finally 恢复）。自检 136→137 项。打印预览/页眉页脚/PDF V2。
+
 ### ScanField 扫码输入框（P2-E）
 - AstScanField 扫码框（P2-E）：extends AstInput——WHEN_ANCESTOR ENTER 提交（trim 非空回调+清空+自动重聚焦）、同码时间窗连扫去重（即时判定）、空码 danger 派生墨边框脉冲反馈（Animator）。自检 135→136 项。位移式 shake/声光 V2。
 
