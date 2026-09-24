@@ -743,12 +743,26 @@ public class AstTimeline extends AstDisplayComponent {
                             100, theme().getSpaceSm() + 6, 0, false));
                 } catch (Throwable t) { errPop[0] = t; }
             }});
-            // 覆盖 300ms 延迟 + 弹层开启：有界轮询挂载（Debouncer.awaitSettled 同款口径）——
-            // CI 负载下固定 sleep 会闪断（本会话已三现），5s 上限 25ms 步进
-            long mountDeadline = System.currentTimeMillis() + 5000;
+            // 覆盖 300ms 延迟 + 弹层开启：有界轮询挂载 + 周期重发 hover——
+            // descPopup 为静态共享弹层，负载下首派发可能丢失/被重置（本会话五次闪断，
+            // 长停滞形态 5s 轮询不覆盖）；每 ~800ms 重发同一 hover 事件重臂 descTimer，
+            // 上限 15s（正常轮次首个 300ms 即挂载，轮询立即退出，与旧固定 sleep 等快）
+            long mountDeadline = System.currentTimeMillis() + 15000;
+            long lastDispatch = System.currentTimeMillis();
+            boolean interrupted = false;
             while (descPopup.getParent() == null && System.currentTimeMillis() < mountDeadline) {
-                try { Thread.sleep(25); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+                try { Thread.sleep(25); } catch (InterruptedException e) { interrupted = true; break; }
+                if (System.currentTimeMillis() - lastDispatch >= 800) {
+                    lastDispatch = System.currentTimeMillis();
+                    final AstTimeline src = btlRef[0];
+                    SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                        src.dispatchEvent(new java.awt.event.MouseEvent(src,
+                                java.awt.event.MouseEvent.MOUSE_MOVED, System.currentTimeMillis(), 0,
+                                100, theme().getSpaceSm() + 6, 0, false));
+                    }});
+                }
             }
+            assert !interrupted : "mount poll interrupted";
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 try {
                     assert descPopup.getParent() != null : "悬浮已截断条目后气泡应已挂载显示";
