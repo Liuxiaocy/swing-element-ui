@@ -5,6 +5,9 @@
 ---
 
 ## [未发布]
+### ScanField 扫码输入框（P2-E）
+- AstScanField 扫码框（P2-E）：extends AstInput——WHEN_ANCESTOR ENTER 提交（trim 非空回调+清空+自动重聚焦）、同码时间窗连扫去重（即时判定）、空码 danger 派生墨边框脉冲反馈（Animator）。自检 135→136 项。位移式 shake/声光 V2。
+
 ### Descriptions 描述列表（P2-D）
 - AstDescriptions 描述列表（P2-D）：N 列等宽网格键值对展示——跨列 span、边框/无边框两形态、标签三档对齐、可选标题；间距/尺寸全 token（确定性四律）。自检 134→135 项。
 
