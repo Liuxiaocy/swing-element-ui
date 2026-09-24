@@ -5,6 +5,9 @@
 ---
 
 ## [未发布]
+### Descriptions 描述列表（P2-D）
+- AstDescriptions 描述列表（P2-D）：N 列等宽网格键值对展示——跨列 span、边框/无边框两形态、标签三档对齐、可选标题；间距/尺寸全 token（确定性四律）。自检 134→135 项。
+
 ### Pareto 帕累托图（P2-C）
 - AstParetoChart 帕累托图（P2-C）：降序柱 + 累积%折线（右轴固定 0-100%）+ 80% 参考线 + hover 三要素；文案经 AstMessages 新键 pareto.legend.*（i18n 框架首个消费者，三包 16→18 键）。自检 133→134 项。通用双轴机制 V2 评估。
 
