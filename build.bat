@@ -405,6 +405,10 @@ echo --- WaferMapData self-check（P2-A）---
 "%JRUN%" -ea -cp out org.swelement.chart.WaferMapData
 if %ERRORLEVEL% NEQ 0 ( echo WaferMapData self-check FAILED & exit /b 1 )
 
+echo --- AstWaferMap self-check（P2-A）---
+"%JRUN%" -ea -cp out org.swelement.ui.AstWaferMap
+if %ERRORLEVEL% NEQ 0 ( echo AstWaferMap self-check FAILED & exit /b 1 )
+
 echo --- Docs consistency (snippets / links / commands) ---
 "%JAVAC%" -encoding UTF-8 -cp out -d out tools\DocSnippetCheck.java
 if %ERRORLEVEL% NEQ 0 ( echo DocSnippetCheck compile FAILED & exit /b 1 )
