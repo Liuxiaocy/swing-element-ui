@@ -5,6 +5,9 @@
 ---
 
 ## [未发布]
+### SPC 控制图（P1-D②③）
+- SPC 控制图（P1-D②③）：新增 chart.SpcStatistics（I-MR 统计量/Nelson 1-4 判异/Cp-Cpk 纯函数）与 ui.AstControlChart（单值控制图：CL/UCL/LCL 自绘、判异点标红、Cp/Cpk 能力角标、最近点 hover；规格限经 addReferenceLine 自加）。自检 126→128 项。
+
 ### 右键菜单（P1-C④）
 - AstContextMenu 右键菜单（P1-C④）：自绘 Element 风格菜单（项/分隔线/禁用/危险项），AnimatedPopup 承载（翻转/贴边/键盘 ↑↓·Enter·Esc 可达）；AstTable.setContextMenu 表体右键集成（命中行选中同步），漏斗带右键让位落裁（面板=左键语义）。自检 125→126 项。
 
