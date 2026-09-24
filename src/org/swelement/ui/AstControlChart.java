@@ -66,7 +66,9 @@ public class AstControlChart extends AstChart {
     /**
      * 设置单值样本（唯一数据入口）：全有限校验（IAE 消息同 SpcStatistics 口径，
      * 附越界下标与值）→ 缓存 → 构造 ChartData（类目 "1".."n"、单系列 "I"）→
-     * 重算控制限与 Nelson 判异 → 重绘。样本 &lt; 2 时控制限/判异为空（图不画序列）。
+     * 重算控制限与 Nelson 判异 → 重绘。样本 &lt; 2 时控制限/判异为空（图不画序列）；
+     * 零变异平线（σ̂=0，全等值）为合法输入：判异降级为空、控制限塌缩 {CL,CL,CL}、
+     * 图退化为 CL 处平线。
      */
     public void setSamples(double[] values) {
         if (values == null) throw new IllegalArgumentException("values cannot be null");
@@ -122,11 +124,10 @@ public class AstControlChart extends AstChart {
      */
     public String getCapabilitySummary() {
         if (specLimits == null || samples == null || samples.length < 2) return "";
-        double s = SpcStatistics.sigmaFromMR(samples);
-        if (!(s > 0)) return "";
+        if (!(sigma > 0)) return ""; // 零变异：能力指数无定义（sigma 为 rebuild 缓存值）
         double cp = SpcStatistics.cp(samples, specLimits[0], specLimits[1]);
         double cpk = SpcStatistics.cpk(samples, specLimits[0], specLimits[1]);
-        return "σ̂=" + fmt(s, 4) + " Cp=" + fmt(cp, 2) + " Cpk=" + fmt(cpk, 2);
+        return "σ̂=" + fmt(sigma, 4) + " Cp=" + fmt(cp, 2) + " Cpk=" + fmt(cpk, 2);
     }
 
     // ==================== 内部 ====================
@@ -140,7 +141,12 @@ public class AstControlChart extends AstChart {
             double cl = SpcStatistics.mean(samples);
             sigma = SpcStatistics.sigmaFromMR(samples);
             limits = SpcStatistics.imrLimits(samples);
-            violations = SpcStatistics.nelsonViolations(samples, cl, sigma);
+            // 零变异（平线）降级：σ̂=0 是合法输入（传感器平线/停线），无变异无从判异——
+            // 判异置空（I 图退化为 CL 处平线，绘图自然呈现）；nelsonViolations 的
+            // sigma>0 卫兵对限值计算口径是正确的，此处先行降级而非放行
+            violations = sigma > 0
+                    ? SpcStatistics.nelsonViolations(samples, cl, sigma)
+                    : new ArrayList<Integer>();
         }
         List<String> cats = new ArrayList<String>(n);
         double[] vals = new double[n];
@@ -568,6 +574,21 @@ public class AstControlChart extends AstChart {
                         : "控制线 y 应在绘图区内, line " + i + " y=" + cy;
             }
             assert countRedInkBand(img2, vs2, plot2, lim2[1]) > 0 : "UCL 高于数据仍应有墨迹";
+
+            // ⑦ 零变异（平线）：全有限 n≥2 的合法输入（传感器平线/停线）——不得抛未文档化
+            //    IAE；判异降级为空（无变异无从判异）、控制限塌缩 {CL,CL,CL}、能力摘要空串、
+            //    渲染不抛（I 图退化为 CL 处平线，绘图自然呈现）
+            AstControlChart flat = new AstControlChart();
+            flat.setSize(480, 320);
+            flat.setSamples(new double[]{5, 5, 5, 5, 5});
+            double[] flim = flat.getControlLimits();
+            assert flim != null && flim[0] == 5 && flim[1] == 5 && flim[2] == 5
+                    : "零变异控制限应塌缩为 {CL,CL,CL}, got " + java.util.Arrays.toString(flim);
+            assert flat.getViolations().isEmpty() : "零变异判异应为空";
+            assert flat.getCapabilitySummary().isEmpty() : "零变异能力摘要应为空串（能力无定义）";
+            flat.setSpecLimits(6, 4);
+            assert flat.getCapabilitySummary().isEmpty() : "零变异 + 规格限仍应空串";
+            render(flat); // 平线渲染不抛异常
 
             // 用户参考线与组件控制线互不干扰：addReferenceLine 正常并入域（组件线不占该 API）
             double dmaxBefore = chart.domainForTest()[1];

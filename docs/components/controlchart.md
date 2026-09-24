@@ -25,6 +25,7 @@ chart.getViolations();        // Nelson 1-4 判异点索引（升序）
 |---|---|
 | `AstControlChart()` | 构造 |
 | `setSamples(double[])` | 唯一数据入口：全有限校验（NaN/±∞ 抛 IllegalArgumentException，附越界值）；内部构造 ChartData（类目 "1".."n"、单系列 "I"） |
+| `getSamples()` | 当前单值样本副本（未设置过为 null） |
 | `setSpecLimits(double usl, double lsl)` / `clearSpecLimits()` | Cp/Cpk 角标依据（usl ≤ lsl 或非有限抛 IllegalArgumentException；仅统计口径不绘制线） |
 | `getControlLimits()` | {CL, UCL, LCL}（样本 <2 时 null） |
 | `getViolations()` | 判异点索引（升序只读视图） |
@@ -61,6 +62,8 @@ chart.addReferenceLine(0.95, "LSL"); // 下规格限
 
 - MR 联图为 V2（移动极差序列可经 `SpcStatistics.movingRanges` 自行取用）；
 - 样本须全有限（NaN/±∞ 抛 IllegalArgumentException），样本 <2 时不绘制序列且控制限为 null；
+- 零变异平线（σ̂=0，如传感器平线/停线）为合法输入：判异为空（无变异无从判异）、
+  控制限塌缩为 {CL, CL, CL}、能力摘要为空串，图退化为 CL 处平线；
 - 不做：X̄-R 等子组变体、判异规则可配置、规格线自动绘制、CL 线持久化选择。
 
 自检：`java -ea -cp out org.swelement.ui.AstControlChart`

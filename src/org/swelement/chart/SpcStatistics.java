@@ -11,7 +11,9 @@ import java.util.List;
  * R4 连续≥14 交替上下（相等断链）。违规标注 = 整段 run 全部点（操作员视角直观）；
  * 多规则命中合并升序去重（boolean 标记数组结构性保证）。
  * 校验：NaN/±∞ → IAE "values must be finite"（附越界下标与值）；n&lt;2 → IAE（消息附 n）；
- * usl≤lsl → IAE（消息附值）；nelsonViolations 的 sigma 须有限且 &gt;0。
+ * usl≤lsl → IAE（消息附值）；nelsonViolations 的 sigma 须有限且 &gt;0
+ * （σ̂=0 的平线在判异入口拒绝——消费方对合法的零变异输入应先行降级，
+ * 见 ui.AstControlChart.rebuild；限值入口 imrLimits 则容忍 σ̂=0 塌缩为 {CL,CL,CL}）。
  */
 public final class SpcStatistics {
 
@@ -33,7 +35,8 @@ public final class SpcStatistics {
     /** 移动极差 MR_i=|x_i−x_{i−1}|，长度 n−1。 */
     public static double[] movingRanges(double[] v) {
         checkFinite(v);
-        if (v.length < 2) throw new IllegalArgumentException("at least 2 values required: n=" + v.length);
+        if (v.length < 2)
+            throw new IllegalArgumentException("at least 2 finite values required: n=" + v.length);
         double[] mr = new double[v.length - 1];
         for (int i = 1; i < v.length; i++) mr[i - 1] = Math.abs(v[i] - v[i - 1]);
         return mr;
@@ -49,7 +52,11 @@ public final class SpcStatistics {
         return meanMovingRange(v) / D2;
     }
 
-    /** I-MR 控制限 {CL, UCL, LCL}，UCL=CL+3σ̂、LCL=CL−3σ̂。 */
+    /**
+     * I-MR 控制限 {CL, UCL, LCL}，UCL=CL+3σ̂、LCL=CL−3σ̂。
+     * 零变异（全等值，σ̂=0）不抛：三值塌缩为 {CL, CL, CL}（限值计算的合理退化；
+     * 与判异入口 nelsonViolations 的 σ&gt;0 卫兵分工不同——无变异无从判异）。
+     */
     public static double[] imrLimits(double[] v) {
         double cl = mean(v);
         double sigma = sigmaFromMR(v);
