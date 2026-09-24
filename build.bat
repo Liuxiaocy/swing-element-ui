@@ -417,6 +417,10 @@ echo --- GanttData self-check（P2-B）---
 "%JRUN%" -ea -cp out org.swelement.chart.GanttData
 if %ERRORLEVEL% NEQ 0 ( echo GanttData self-check FAILED & exit /b 1 )
 
+echo --- AstGantt self-check（P2-B）---
+"%JRUN%" -ea -cp out org.swelement.ui.AstGantt
+if %ERRORLEVEL% NEQ 0 ( echo AstGantt self-check FAILED & exit /b 1 )
+
 echo --- Docs consistency (snippets / links / commands) ---
 "%JAVAC%" -encoding UTF-8 -cp out -d out tools\DocSnippetCheck.java
 if %ERRORLEVEL% NEQ 0 ( echo DocSnippetCheck compile FAILED & exit /b 1 )
