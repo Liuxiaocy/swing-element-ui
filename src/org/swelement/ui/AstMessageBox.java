@@ -2,6 +2,7 @@ package org.swelement.ui;
 
 import org.swelement.core.theme.ThemeManager;
 import org.swelement.framework.AstDisplayComponent;
+import org.swelement.framework.util.AstMessages;
 
 import javax.swing.*;
 import java.awt.*;
@@ -30,7 +31,7 @@ public class AstMessageBox {
         if (type == null) throw new IllegalArgumentException("type must not be null");
         if (message == null) throw new IllegalArgumentException("message must not be null");
         final JComponent body = buildBody(type, message);
-        AstDialog.show(owner, titleFor(type), "确定", "", body, new AstDialog.ResultCallback() {
+        AstDialog.show(owner, titleFor(type), AstMessages.get("messagebox.button.ok"), "", body, new AstDialog.ResultCallback() {
             public void onResult(int resultCode) { /* alert ignores result */ }
         });
     }
@@ -45,7 +46,7 @@ public class AstMessageBox {
         if (message == null) throw new IllegalArgumentException("message must not be null");
         if (cb == null) throw new IllegalArgumentException("callback must not be null");
         final JComponent body = buildBody(type, message);
-        AstDialog.show(owner, titleFor(type), "确定", "取消", body, new AstDialog.ResultCallback() {
+        AstDialog.show(owner, titleFor(type), AstMessages.get("messagebox.button.ok"), AstMessages.get("messagebox.button.cancel"), body, new AstDialog.ResultCallback() {
             public void onResult(int resultCode) {
                 if (resultCode == AstDialog.RESULT_OK) cb.onConfirm();
                 else cb.onCancel();
@@ -55,10 +56,10 @@ public class AstMessageBox {
 
     private static String titleFor(MessageBoxType t) {
         switch (t) {
-            case INFO: return "信息";
-            case SUCCESS: return "成功";
-            case WARNING: return "警告";
-            case ERROR: return "错误";
+            case INFO: return AstMessages.get("common.title.info");
+            case SUCCESS: return AstMessages.get("common.title.success");
+            case WARNING: return AstMessages.get("common.title.warning");
+            case ERROR: return AstMessages.get("common.title.error");
             case QUESTION: return "确认";
         }
         return "消息";
@@ -296,6 +297,21 @@ public class AstMessageBox {
             }
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
+
+        // ---- P1-E i18n 探针：标题迁移资源包；EN 下 titleFor 取英文（V1 语义：新取值生效）----
+        java.util.Locale savedLoc = AstMessages.getLocale();
+        AstMessages.setLocale(java.util.Locale.ENGLISH);
+        try {
+            assert "Error".equals(titleFor(MessageBoxType.ERROR))
+                    : "EN titleFor(ERROR)=" + titleFor(MessageBoxType.ERROR);
+            assert "Info".equals(titleFor(MessageBoxType.INFO))
+                    : "EN titleFor(INFO)=" + titleFor(MessageBoxType.INFO);
+        } finally {
+            AstMessages.setLocale(savedLoc);
+        }
+        assert "错误".equals(titleFor(MessageBoxType.ERROR))
+                : "恢复 zh 后 titleFor(ERROR)=" + titleFor(MessageBoxType.ERROR);
+
         System.out.println("AstMessageBox self-check OK");
     }
     public static void main(String[] args) { selfCheck(); }

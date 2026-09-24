@@ -2,6 +2,7 @@ package org.swelement.ui;
 
 import org.swelement.core.theme.ThemeManager;
 import org.swelement.framework.AstDisplayComponent;
+import org.swelement.framework.util.AstMessages;
 import org.swelement.ui.AstButton;
 import org.swelement.ui.AstIcon;
 
@@ -33,8 +34,8 @@ public class AstEmpty extends AstDisplayComponent {
     private int iconType = -1; // AstIcon 序数值（image 为空时绘制；-1 = 内置默认空插图）
     /** 插图尺寸（像素），受 {@link #ICON_MIN_SIZE} 和 {@link #ICON_MAX_SIZE} 钳制。 */
     private int iconSize = 64;
-    /** 描述文字。 */
-    private String description = "暂无数据";
+    /** 描述文字（默认取资源包 empty.default；业务显式传入/设置的文案不迁移）。 */
+    private String description = AstMessages.get("empty.default");
     /** 可选操作区（按钮/链接）。 */
     private JComponent action;
 
@@ -420,6 +421,18 @@ public class AstEmpty extends AstDisplayComponent {
             }});
         } catch (Throwable t) { emptyErr[0] = t; }
         if (emptyErr[0] != null) throw new RuntimeException(emptyErr[0]);
+
+        // ---- P1-E i18n 探针：默认描述取资源包（V1 语义：切换后新构造的实例取新语言）----
+        java.util.Locale savedLoc = AstMessages.getLocale();
+        AstMessages.setLocale(java.util.Locale.ENGLISH);
+        try {
+            assert "No data".equals(new AstEmpty().getDescription())
+                    : "EN 下默认描述应为 No data, got " + new AstEmpty().getDescription();
+        } finally {
+            AstMessages.setLocale(savedLoc);
+        }
+        assert "暂无数据".equals(new AstEmpty().getDescription())
+                : "恢复 zh 后默认描述应为 暂无数据, got " + new AstEmpty().getDescription();
 
         System.out.println("AstEmpty self-check OK");
     }

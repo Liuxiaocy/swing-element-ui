@@ -5,6 +5,7 @@ import org.swelement.core.theme.Space;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstContainerComponent;
 import org.swelement.framework.AstInteractiveComponent;
+import org.swelement.framework.util.AstMessages;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -92,7 +93,7 @@ public class AstForm extends AstContainerComponent {
     public static class RequiredRule implements ValidationRule {
         /** {@inheritDoc} */
         public String validate(String value, String fieldLabel) {
-            if (value == null || value.trim().isEmpty()) return fieldLabel + "不能为空";
+            if (value == null || value.trim().isEmpty()) return AstMessages.getFmt("form.validation.required", fieldLabel);
             return null;
         }
     }
@@ -113,8 +114,8 @@ public class AstForm extends AstContainerComponent {
 
         /** {@inheritDoc} */
         public String validate(String value, String fieldLabel) {
-            if (value == null) return fieldLabel + "不能为空";
-            if (value.length() < min) return fieldLabel + "至少" + min + "个字符";
+            if (value == null) return AstMessages.getFmt("form.validation.required", fieldLabel);
+            if (value.length() < min) return AstMessages.getFmt("form.validation.minlength", fieldLabel, min);
             return null;
         }
     }
@@ -135,7 +136,7 @@ public class AstForm extends AstContainerComponent {
 
         /** {@inheritDoc} */
         public String validate(String value, String fieldLabel) {
-            if (value != null && value.length() > max) return fieldLabel + "不超过" + max + "个字符";
+            if (value != null && value.length() > max) return AstMessages.getFmt("form.validation.maxlength", fieldLabel, max);
             return null;
         }
     }
@@ -175,7 +176,7 @@ public class AstForm extends AstContainerComponent {
      */
     public static class EmailRule extends RegexRule {
         /** 构造邮箱校验规则。 */
-        public EmailRule() { super("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$", "邮箱格式不正确"); }
+        public EmailRule() { super("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$", AstMessages.get("form.validation.email")); }
     }
 
     /**
@@ -185,7 +186,7 @@ public class AstForm extends AstContainerComponent {
      */
     public static class PhoneRule extends RegexRule {
         /** 构造手机号校验规则。 */
-        public PhoneRule() { super("^1[3-9]\\d{9}$", "手机号格式不正确"); }
+        public PhoneRule() { super("^1[3-9]\\d{9}$", AstMessages.get("form.validation.phone")); }
     }
 
     /**
@@ -209,7 +210,7 @@ public class AstForm extends AstContainerComponent {
             if (value == null || value.trim().isEmpty()) return null;
             if (kind == Kind.NUMBER) {
                 try { Double.parseDouble(value); return null; }
-                catch (NumberFormatException e) { return label + "必须是数字"; }
+                catch (NumberFormatException e) { return AstMessages.getFmt("form.validation.number", label); }
             }
             try { java.time.LocalDate.parse(value, java.time.format.DateTimeFormatter.ISO_LOCAL_DATE); return null; }
             catch (Exception e) { return label + "日期格式应为 yyyy-MM-dd"; }
@@ -920,6 +921,24 @@ public class AstForm extends AstContainerComponent {
             if (fw[0] != null) fw[0].dispose();
         }}); } catch (Throwable t) { if (e2[0] == null) e2[0] = t; }
         if (e2[0] != null) throw new RuntimeException(e2[0]);
+
+        // ---- P1-E i18n 探针：校验默认文案走资源包（V1 语义：新取值生效）----
+        // RequiredRule/TypeRule 每次校验现取 getFmt；EmailRule 等正则族构造时取值，
+        // 故 EN 探针用新构造实例（业务侧同理：切换 Locale 后新构造的规则才带新语言文案）。
+        java.util.Locale savedLoc = AstMessages.getLocale();
+        AstMessages.setLocale(java.util.Locale.ENGLISH);
+        try {
+            assert "姓名 is required".equals(new RequiredRule().validate("", "姓名"))
+                    : "EN required=" + new RequiredRule().validate("", "姓名");
+            assert "Invalid email format".equals(new EmailRule().validate("bad", "邮箱"))
+                    : "EN email=" + new EmailRule().validate("bad", "邮箱");
+            assert "年龄 must be a number".equals(new TypeRule(TypeRule.Kind.NUMBER).validate("abc", "年龄"))
+                    : "EN number=" + new TypeRule(TypeRule.Kind.NUMBER).validate("abc", "年龄");
+        } finally {
+            AstMessages.setLocale(savedLoc);
+        }
+        assert "姓名不能为空".equals(new RequiredRule().validate("", "姓名"))
+                : "恢复 zh 后 required=" + new RequiredRule().validate("", "姓名");
 
         System.out.println("AstForm self-check OK");
     }

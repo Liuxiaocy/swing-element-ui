@@ -5,6 +5,7 @@ import org.swelement.core.ElementTheme;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstAbstractComponent;
 import org.swelement.framework.AstInteractiveComponent;
+import org.swelement.framework.util.AstMessages;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -348,19 +349,19 @@ public class AstPagination extends AstAbstractComponent {
         }
         row.add(new PageButton(AstIcon.Type.CHEVRON_RIGHT, current < pages() ? current + 1 : -1)); // › next
         // 信息簇：左侧 spaceSm 分区间隙（计入首选宽度），前景走主题 textPrimary
-        JLabel info = new JLabel("共 " + total + " 条");
+        JLabel info = new JLabel(AstMessages.getFmt("pagination.total", total));
         info.setForeground(theme().getTextPrimary());
         info.setFont(tierFont(tier));
         info.setBorder(new EmptyBorder(0, theme().getSpaceSm(), 0, 0)); // 分区间隙：原常量 INFO_GAP=8 与 spaceSm 同值，归档为 token（spec §9.3）
         row.add(info);
-        JLabel go = new JLabel("前往");
+        JLabel go = new JLabel(AstMessages.get("pagination.goTo"));
         go.setForeground(theme().getTextRegular());
         go.setFont(tierFont(tier));
         go.setBorder(new EmptyBorder(0, theme().getSpaceSm(), 0, 0)); // 分区间隙：原常量 INFO_GAP=8 与 spaceSm 同值，归档为 token（spec §9.3）
         row.add(go);
         applyJumperTokens();
         row.add(jumper);
-        JLabel page = new JLabel("页");
+        JLabel page = new JLabel(AstMessages.get("pagination.page"));
         page.setForeground(theme().getTextRegular());
         page.setFont(tierFont(tier));
         row.add(page);
@@ -656,6 +657,20 @@ public class AstPagination extends AstAbstractComponent {
             org.swelement.core.theme.ThemeManager.setCurrent(savedTheme);
         }
         assert savedTheme.equals(theme().getName()) : "主题自检应恢复原主题现场";
+
+        // ---- P1-E i18n 探针：信息簇取资源包；EN 下 rebuild 后取英文包值（V1 语义：新取值生效）----
+        java.util.Locale savedLoc = AstMessages.getLocale();
+        AstMessages.setLocale(java.util.Locale.ENGLISH);
+        try {
+            pg.setSize(SIZE_DEFAULT); // 触发 rebuild：标签文案按当前 locale 重新取包
+            JComponent ren = (JComponent) pg.getComponent(0);
+            labelByText(ren, "Total 100");  // pagination.total EN（找不到即抛 AssertionError）
+            labelByText(ren, "Go to");      // pagination.goTo EN
+            labelByText(ren, "");           // pagination.page EN 为空串（spec §3）
+        } finally {
+            AstMessages.setLocale(savedLoc);
+            pg.setSize(SIZE_DEFAULT); // 恢复 zh 现场
+        }
 
         System.out.println("AstPagination self-check OK");
     }
