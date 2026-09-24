@@ -28,7 +28,7 @@ public static void printTable(org.swelement.ui.AstTable table, String jobName, b
 ## 3. 自检方案（BufferedImage 驱动，无头）
 
 - 固定夹具：JPanel 400×2000，顶部/中部/底部特征色块；自构 Paper（可打印区 300×500pt，边距 36）。
-- ① 页数 = ⌈2000/500⌉=4（scale=300/400=0.75 → 页高 500/0.75≈666.7 组件坐标）——断言 printable 对 index 0..3 返回 PAGE_EXISTS、index 4 返回 NO_SUCH_PAGE。
+- ① 页数 = 3（页高（组件坐标）= 可打印高/scale ≈ 500/0.75 ≈ 666.7；勘误 2026-09-25：原「⌈2000/500⌉=4」漏除 scale——见 PrintUtil.java 修正注释）——断言 printable 对 index 0..2 返回 PAGE_EXISTS、index 3 返回 NO_SUCH_PAGE。
 - ② 第 1 页含顶部色块墨迹、不含底部；末页含底部色块、不含顶部（页切片正确性）。
 - ③ 适宽缩放：色块横向位置按 0.75 缩放后落位（±2px）。
 - ④ 水平居中：组件窄于可打印区时左右留白对称。
