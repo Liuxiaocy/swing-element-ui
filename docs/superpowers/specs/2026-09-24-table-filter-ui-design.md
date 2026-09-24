@@ -12,7 +12,7 @@
 ## 2. 渲染（ElementHeaderRenderer 扩展）
 
 - **漏斗图标**：`AstIcon.paintIcon(Type.FILTER_FILLED, …, 12)`，位于表头叶子行带右缘 `x = w − 30`（为排序 chevron 的 `w − 14` 让位，间距 16）。
-- **双色态**：该列有筛选 query（`filterQueries` 非空）→ `getPrimary()`；无 → `getTextPlaceholder()`（WCAG inactive 豁免，同既有中性 chevron 裁定）。
+- **双色态**：该列有筛选 query（`filterQueries` 非空）→ `getPrimary()`；无 → `getTextPlaceholder()`（WCAG inactive 豁免，同既有中性 chevron 裁定）。（勘误 2026-09-24 实施裁定：已筛选色为 getPrimary() 经 ElementTheme.ensureContrast(…, 3.0f) 派生墨——raw primary 浅色主题对表头底仅 2.59:1，不达 §5 的 3:1，同 P1-D① refLineInk 惯例；§5 中"primary"均指该派生墨。）
 - **空间守卫**：列宽 < 44px 时不绘制漏斗、不响应命中（24 最小列宽下 44 以下空间不足，文档声明）。
 - **组列表头**：漏斗画在叶子行带（cy 口径与 chevron 一致）。
 
@@ -24,6 +24,8 @@
   - 确定 → `setFilter(leaf, 输入文本)`（空文本即清除，内核既有语义）并关闭面板；清除 → `setFilter(leaf, null)` 并关闭；ENTER 提交 = 确定。
   - 打开时 AstInput 获得焦点并全选（便于直接输入）。
 - AstPopover 具体 show/close/焦点 API 以现场为准（Ruling-1）。
+
+注：漏斗命中带 [w−40, w−12] 占用表头 mousePressed 且不区分鼠标按键（与既有排序分支同构）——P1-C④ 表头右键菜单立项时须裁定漏斗带内右键的归属（让位菜单或面板优先），本设计不预设。
 
 ## 4. 门面 API 增量（最小）
 

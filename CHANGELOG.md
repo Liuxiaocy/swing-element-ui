@@ -6,7 +6,7 @@
 
 ## [未发布]
 ### 表头筛选漏斗（P1-C③）
-- 表头筛选漏斗（P1-C③）：表头每列漏斗图标（未筛选 placeholder 色/已筛选 primary 色）→ AstPopover 筛选面板（输入预填+确定/清除，ENTER 提交），走既有 RowFilter 列包含匹配、多列 AND 内核；命中分流不干扰表头排序；窄列（<44px）隐藏入口。门面新增 getColumnFilter(leafCol)。类 javadoc 同步清偿"漏斗 UI 未重实现"过时表述。
+- 表头筛选漏斗（P1-C③）：表头每列漏斗图标（未筛选 placeholder 色/已筛选 primary 派生墨色（3:1））→ AstPopover 筛选面板（输入预填+确定/清除，ENTER 提交），走既有 RowFilter 列包含匹配、多列 AND 内核；命中分流不干扰表头排序；窄列（<44px）隐藏入口。门面新增 getColumnFilter(leafCol)。类 javadoc 同步清偿"漏斗 UI 未重实现"过时表述。
 
 ### 合并单元格渲染（P1-C②）
 - 合并单元格渲染（P1-C②）：setSpan 合并视觉落地——两遍绘制（覆盖被合并格+锚点扩展），rowspan 跟随视图行序并跳过展开详情行，colspan 在自定义 renderer 列截断，冻结带内锚点不渲染合并视觉（V1）、滚动区锚点在冻结带边界钳制；类 javadoc 同步清偿"暂不渲染冻结带/合并视觉"两处过时表述。
