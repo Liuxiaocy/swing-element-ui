@@ -1,5 +1,6 @@
 package org.swelement.ui;
 
+import org.swelement.core.AnimatedPopup;
 import org.swelement.core.ElementTheme;
 import org.swelement.core.theme.Theme;
 import org.swelement.core.theme.ThemeManager;
@@ -9,6 +10,7 @@ import javax.swing.event.ListSelectionEvent;
 import javax.swing.event.ListSelectionListener;
 import javax.swing.event.RowSorterEvent;
 import javax.swing.event.RowSorterListener;
+import javax.swing.text.JTextComponent;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.JTableHeader;
 import javax.swing.table.TableColumn;
@@ -29,6 +31,8 @@ import java.awt.event.ActionEvent;
 import java.awt.event.AdjustmentEvent;
 import java.awt.event.AdjustmentListener;
 import java.awt.event.InputEvent;
+import java.awt.KeyboardFocusManager;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseMotionAdapter;
@@ -265,6 +269,15 @@ class AstTableCore extends JComponent {
                 if (e.getY() < groupRowHeight()) return;   // T2：组行点击无排序效果（组列不可排序，最小语义）
                 int viewCol = h.columnAtPoint(e.getPoint());
                 if (viewCol < 0) return;
+                // 漏斗命中（P1-C③）：先于排序分流；叶子行带内 x∈[w−40, w−12]（图标区+容差）。
+                // 组行早退（上方）与 resize/drag 早退（最上方）仍最优先——既有交互零回归。
+                java.awt.Rectangle hr = h.getHeaderRect(viewCol);
+                int localX = e.getX() - hr.x;
+                if (e.getY() >= groupRowHeight() && hr.width >= 44
+                        && localX >= hr.width - 40 && localX <= hr.width - 12) {
+                    openFilterPopover(viewCol, hr);
+                    return;
+                }
                 int leaf = h.getTable().convertColumnIndexToModel(viewCol);
                 if (leaf < 0 || leaf >= src.leafCount() || !src.getLeafColumns().get(leaf).sortable) return;
                 AstTableModel.SortDir cur =
@@ -801,6 +814,124 @@ class AstTableCore extends JComponent {
     /** 是否有筛选条件生效。 */
     boolean isFilterActive() { return !filterQueries.isEmpty(); }
 
+    /**
+     * 该列当前筛选 query（无筛选返回 null；P1-C③ 漏斗状态渲染与业务状态展示用）。
+     *
+     * @param leafCol 叶子列索引
+     * @return 该列筛选文本；无该列条件返回 null
+     */
+    public String getColumnFilter(int leafCol) {
+        return filterQueries.get(leafCol);
+    }
+
+    /** 当前打开的列筛选面板（P1-C③ 表头漏斗入口）；null = 未打开。内核 selfCheck 断言用。 */
+    AstPopover filterPopover;
+    /** 面板内输入框（预填当前 query）；面板未打开为 null。内核 selfCheck 驱动面板行为用。 */
+    AstInput filterInput;
+
+    /**
+     * 打开列筛选面板（P1-C③）：AstPopover(BELOW) + AstInput（预填当前 query，placeholder
+     * 「包含…」）+ 确定（primary）/清除（default）按钮行。
+     *
+     * <p>行为契约（spec §3）：① 输入预填 {@code filterQueries.get(leaf)}（无则空串），
+     * 打开即聚焦并全选；② 确定 = {@code setFilter(leaf, 输入文本)}（空文本 = 清除，内核
+     * 既有语义）并关闭；③ 清除 = {@code setFilter(leaf, null)} 并关闭；ENTER 等价确定
+     * （真实按键经 AWT 焦点冒泡自内层 field 到 AstInput 容器监听）；④ 面板宿主 = 表头该列
+     * 漏斗图标位，方向 DOWN（{@link AnimatedPopup.Direction#BELOW}），关闭后表头重绘
+     * （漏斗双色态更新）。</p>
+     *
+     * <p>装配说明（Ruling-1，按 AstPopover 实际 API）：AstPopover 以自身组件边界为弹层锚点，
+     * 故把面板实例以 <b>零尺寸</b>锚点挂到表头、定位在漏斗图标中心——0×0 组件不绘制、
+     * 不拦截任何鼠标事件（表头排序/拖宽路径零侵入），弹层定位仅取其屏幕坐标（水平居中于
+     * 图标、垂直 BELOW）；AstPopover 有直接关闭 API {@code hidePopover()}，配合本方法摘锚。
+     * 面板外部点击由 AnimatedPopup 内置 AWT dismiss 收层（open=false），残挂的零尺寸锚点
+     * 待下次漏斗命中经 {@link #closeFilterPopover()} 幂等清除。键盘直达漏斗不做（V1，
+     * API 为无障碍路径，spec §6）。</p>
+     *
+     * @param viewCol    表格视图列
+     * @param headerRect 该列表头矩形（表头坐标系）
+     */
+    private void openFilterPopover(int viewCol, java.awt.Rectangle headerRect) {
+        final int leaf = table.convertColumnIndexToModel(viewCol);
+        closeFilterPopover();   // 幂等：先收旧面板（含外部 dismiss 后的残挂零尺寸锚点）
+        final AstInput input = new AstInput("包含…");
+        String cur = filterQueries.get(leaf);
+        input.setText(cur == null ? "" : cur);   // ① 预填当前 query
+        final AstButton ok = new AstButton("确定", AstButton.PRIMARY, false);
+        final AstButton clear = new AstButton("清除", AstButton.DEFAULT, false);
+        Runnable commit = new Runnable() { public void run() {
+            setFilter(leaf, input.getText());   // ② 空文本 = 清除该列条件（内核既有语义）
+            closeFilterPopover();
+        }};
+        ok.addActionListener(new java.awt.event.ActionListener() { public void actionPerformed(java.awt.event.ActionEvent e) {
+            commit.run();
+        }});
+        // ③ ENTER = 确定：绑定挂在 AstInput 容器的 WHEN_ANCESTOR_OF_FOCUSED_COMPONENT——
+        // 焦点宿主是内层 field，JComponent 按键绑定沿祖先链解析到本绑定（真实按键路径）；
+        // 内层 field 无 ActionListener 时不装 notify-field-accept，不与本绑定冲突
+        input.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+            .put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "filterCommit");
+        input.getActionMap().put("filterCommit", new javax.swing.AbstractAction() {
+            public void actionPerformed(java.awt.event.ActionEvent e) { commit.run(); }
+        });
+        clear.addActionListener(new java.awt.event.ActionListener() { public void actionPerformed(java.awt.event.ActionEvent e) {
+            setFilter(leaf, null);
+            closeFilterPopover();
+        }});
+        JPanel body = new JPanel(new java.awt.BorderLayout(0, 8));
+        body.setOpaque(false);
+        body.add(input, java.awt.BorderLayout.CENTER);
+        JPanel btns = new JPanel(new java.awt.GridLayout(1, 2, 8, 0));
+        btns.setOpaque(false);
+        btns.add(clear);
+        btns.add(ok);
+        body.add(btns, java.awt.BorderLayout.SOUTH);
+        final AstPopover pop = new AstPopover("筛选", body, AnimatedPopup.Direction.BELOW);
+        JTableHeader h = table.getTableHeader();
+        h.add(pop);
+        // 零尺寸锚点定位于漏斗图标中心（x = w−30+6, 叶子行带内图标垂直中点）。
+        // 冻结列：命中经 T3 平移取的是底层坐标，锚点须换算回覆盖层的视觉带位（同 visualRect 口径），
+        // 否则弹层挂到视口外的滚动位置。
+        java.awt.Rectangle vis7 = table.getVisibleRect();
+        int anchorX = headerRect.x + headerRect.width - 24;
+        if (hasFrozen() && table.isFrozenViewColumn(viewCol)) {
+            if (viewCol < frozenLeftCount()) {
+                anchorX = headerRect.x + vis7.x + headerRect.width - 24;          // 左带视觉位
+            } else {
+                int bandX = vis7.x + vis7.width - frozenRightWidth();
+                int rightStartX = totalColumnsWidth() - frozenRightWidth();
+                anchorX = bandX + (headerRect.x - rightStartX) + headerRect.width - 24;   // 右带视觉位
+            }
+        }
+        pop.setBounds(anchorX,
+            groupRowHeight() + (headerRect.height - groupRowHeight() - 12) / 2 + 6, 0, 0);
+        filterPopover = pop;
+        filterInput = input;
+        pop.showPopover();   // ④ 弹层挂宿主窗口 layered pane，锚点矩形 BELOW（DOWN）
+        // ① 打开即聚焦并全选：AstInput 未公开内层 field 入口，按布局遍历取其 JTextComponent 子件
+        for (Component c : input.getComponents()) {
+            if (c instanceof JTextComponent) {
+                c.requestFocusInWindow();
+                ((JTextComponent) c).selectAll();
+                break;
+            }
+        }
+    }
+
+    /** 关闭并摘除筛选面板（幂等）；表头重绘使漏斗双色态立即反映最新 query。 */
+    void closeFilterPopover() {
+        AstPopover pop = filterPopover;
+        if (pop == null) return;
+        filterPopover = null;
+        filterInput = null;
+        if (pop.isOpen()) pop.hidePopover();   // AstPopover 直接关闭 API（带动画收层）
+        Container p = pop.getParent();
+        if (p != null) {
+            p.remove(pop);
+            p.repaint();   // 关闭后表头重绘（漏斗态更新）
+        }
+    }
+
     private void applyFilter() {
         sorter.setRowFilter(buildRowFilter());
         applyRowHeights();
@@ -975,6 +1106,17 @@ class AstTableCore extends JComponent {
         Color ink = ElementTheme.composite(th().getTextPrimary(), headerBg());
         ElementTheme.assertContrast(ink, headerBg(), "AstTableCore 表头文字 vs 表头底");
         return ink;
+    }
+
+    /**
+     * 已筛选漏斗墨（P1-C③）：primary 的非文本 3:1 派生墨——浅色主题 raw primary
+     * #409EFF 对表头底仅 2.59:1，按冻结分隔线/图表参考线同款 {@code ensureContrast}
+     * 惯例加深达标（暗色原色已达标则原样返回）；placeholder 未筛选态为 inactive 豁免。
+     */
+    Color filterFunnelInk() {
+        Color c = ElementTheme.ensureContrast(th().getPrimary(), headerBg(), 3.0f);
+        ElementTheme.assertContrast(c, headerBg(), "AstTableCore 已筛选漏斗 vs 表头底", 3.0f);
+        return c;
     }
 
     /** 表头底部分隔 token。 */
@@ -1891,6 +2033,18 @@ class AstTableCore extends JComponent {
             g2.drawLine(0, h - 1, w, h - 1);
             if (leafForPaint < 0 || leafForPaint >= src.leafCount()) return;
             AstTableColumn leaf = src.getLeafColumns().get(leafForPaint);
+            // 漏斗入口（P1-C③）：右缘 w−30，为排序 chevron（w−14）让位；窄列（<44）不画。
+            // 置于 sortable 早退之前——漏斗为每列入口，与该列可否排序无关。
+            // 双色态：该列有筛选 query → primary，无 → placeholder（inactive 豁免，同中性 chevron 裁定）。
+            // 组列表头 cy 口径与 chevron 一致（叶子行带内垂直居中）。
+            if (w >= 44) {
+                String q = filterQueries.get(leafForPaint);
+                Color fc = (q != null) ? filterFunnelInk() : th().getTextPlaceholder();
+                Graphics2D gi = (Graphics2D) g2.create();
+                gi.translate(w - 30, groupRowHeight() + (h - groupRowHeight() - 12) / 2);
+                AstIcon.paintIcon(gi, AstIcon.Type.FILTER_FILLED, fc, 12, 0f);
+                gi.dispose();
+            }
             if (!leaf.sortable) return;
             AstTableModel.SortDir d = (src.getSortLeaf() == leafForPaint)
                 ? src.getSortDir() : AstTableModel.SortDir.NONE;
@@ -2336,6 +2490,177 @@ class AstTableCore extends JComponent {
         assert zc.hasRowSeparator(0) && !zc.hasRowSeparator(1) : "分隔线口径与斑马一致";
         zc.clearFilter();
 
+        // --- P1-C③: 表头筛选漏斗（渲染/命中分流/面板行为/窄列/组列/对比度，spec §2-§5）---
+        AstTableModel fm7 = m3();
+        final AstTableCore fc7 = new AstTableCore(fm7);
+        fc7.refresh();
+        CoreTable ft7 = fc7.table;
+        ft7.setSize(500, 96);
+        ft7.doLayout();
+        JTableHeader fh7 = ft7.getTableHeader();
+        fh7.setSize(500, 36);
+        final Color phInk7 = th().getTextPlaceholder(), prInk7 = fc7.filterFunnelInk();
+        BufferedImage fimg7 = new BufferedImage(500, 36, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D fg7 = fimg7.createGraphics();
+        // ⑴ 无 query：漏斗图标（w−30 起 12px）区存在 placeholder 色墨迹（rgbNear 精确匹配）；
+        //    不可排序列（列 0 姓名）同样有漏斗；有 query 后该列变 primary 色墨迹（同法）
+        fh7.paint(fg7);
+        assert hasColorInk(fimg7, 166, 8, 186, 28, phInk7)
+            : "P1-C③⑴ 无 query 列表头 w−30 附近应有 placeholder 色漏斗墨迹";
+        assert !hasColorInk(fimg7, 166, 8, 186, 28, prInk7)
+            : "P1-C③⑴ 未筛选漏斗不应为 primary 色";
+        fc7.setFilter(0, "张");
+        fh7.paint(fg7);
+        assert hasColorInk(fimg7, 166, 8, 186, 28, prInk7)
+            : "P1-C③⑴ 有 query 后漏斗变 primary 色墨迹";
+        assert !hasColorInk(fimg7, 166, 8, 186, 28, phInk7)
+            : "P1-C③⑴ 已筛选漏斗不应再是 placeholder 色";
+        assert "张".equals(fc7.getColumnFilter(0)) : "P1-C③⑴ getColumnFilter 与内核 setFilter 同源";
+        fc7.clearFilter();
+        assert ft7.getRowCount() == 3 && fc7.getColumnFilter(0) == null : "P1-C③⑴ 清筛选还原 3 行";
+
+        // ⑵ 命中分流：漏斗区点击（图标中心 w−24 ∈ [w−40,w−12]）→ 面板打开且排序不变；
+        //    标题区点击排序循环照常（基线 NONE→ASC）；resize/drag 早退仍最优先（既有交互回归口径）
+        press(fh7, 300, 18, 1, 0);   // 列 1 标题区
+        assert fm7.getSortLeaf() == 1 && fm7.getSortDir() == AstTableModel.SortDir.ASC
+            : "P1-C③⑵ 标题区点击排序照常（基线 NONE→ASC）, got "
+              + fm7.getSortLeaf() + "/" + fm7.getSortDir();
+        press(fh7, 376, 18, 1, 0);   // 列 1 漏斗区（w−24 图标中心）
+        assert fc7.filterPopover != null && fc7.filterPopover.isOpen()
+            : "P1-C③⑵ 漏斗命中应打开筛选面板";
+        assert fm7.getSortLeaf() == 1 && fm7.getSortDir() == AstTableModel.SortDir.ASC
+            : "P1-C③⑵ 漏斗命中分流后排序不变";
+        assert "".equals(fc7.filterInput.getText()) : "P1-C③ 无 query 列打开预填空文本";
+        fc7.closeFilterPopover();
+        assert fc7.filterPopover == null : "P1-C③ 面板关闭即摘除";
+        // resize/drag 早退优先（真实路径回归口径）：JDK8 BasicTableHeaderUI.mousePressed 先清
+        // 拖态再判 resize pad（列右缘 3px）——按 pad 时 UI 先置 resizingColumn，内核监听后于 UI
+        // 执行即早退；拖列因 setReorderingAllowed(false) 不产生 dragged 态，同一守卫短路。
+        press(fh7, 399, 18, 1, 0);   // 列 1 右缘 resize pad
+        assert fc7.filterPopover == null : "P1-C③⑵ resize pad 按压不开面板（拖宽优先）";
+        assert fm7.getSortLeaf() == 1 && fm7.getSortDir() == AstTableModel.SortDir.ASC
+            : "P1-C③⑵ resize pad 按压不改排序（拖宽优先，既有语义）";
+
+        // ⑶ 面板行为（离屏状态机断言；焦点/全选随后以真实窗口补断言）：
+        //    输入"2" → 确定 → 行数按包含匹配（年龄 28/22 → 2 行）且 getColumnFilter 返回子串
+        press(fh7, 376, 18, 1, 0);
+        assert fc7.filterPopover != null && fc7.filterPopover.isOpen() : "P1-C③⑶ 面板重开";
+        fc7.filterInput.setText("2");
+        java.awt.Container fbtns7 = (java.awt.Container) fc7.filterPopover.getBody().getComponent(1);
+        AstButton pok7 = (AstButton) fbtns7.getComponent(1);   // 按钮行按构造序 = [清除, 确定]
+        pok7.doClick();
+        assert ft7.getRowCount() == 2 : "P1-C③⑶ 确定后按包含匹配过滤, got " + ft7.getRowCount();
+        assert "2".equals(fc7.getColumnFilter(1)) : "P1-C③⑶ getColumnFilter 返回输入子串";
+        assert fc7.filterPopover == null : "P1-C③⑶ 确定后面板关闭";
+        // 重开预填当前 query；清除 → 行数恢复、getColumnFilter 为 null
+        press(fh7, 376, 18, 1, 0);
+        assert "2".equals(fc7.filterInput.getText()) : "P1-C③ 重开预填当前 query";
+        AstButton pclr7 = (AstButton) ((java.awt.Container)
+            fc7.filterPopover.getBody().getComponent(1)).getComponent(0);
+        pclr7.doClick();
+        assert ft7.getRowCount() == 3 && fc7.getColumnFilter(1) == null
+            : "P1-C③⑶ 清除后行数恢复且 query 为 null";
+        assert fc7.filterPopover == null : "P1-C③⑶ 清除后面板关闭";
+        // ENTER 等价确定（与既有键盘导航自检同式：按键绑定 Action 直驱——
+        // 绑定挂 AstInput 容器 WHEN_ANCESTOR_OF_FOCUSED_COMPONENT，真实按键自内层 field 沿祖先链解析）
+        press(fh7, 376, 18, 1, 0);
+        fc7.filterInput.setText("3");
+        Object ekm7 = fc7.filterInput.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+            .get(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0));
+        javax.swing.Action eka7 = ekm7 == null ? null : fc7.filterInput.getActionMap().get(ekm7);
+        assert eka7 != null : "P1-C③⑶ ENTER 按键绑定存在";
+        eka7.actionPerformed(new ActionEvent(fc7.filterInput, ActionEvent.ACTION_PERFORMED, "enter"));
+        assert ft7.getRowCount() == 1 && "3".equals(fc7.getColumnFilter(1))
+            : "P1-C③⑶ ENTER 等价确定（年龄 34 含\"3\" → 1 行）";
+        assert fc7.filterPopover == null : "P1-C③⑶ ENTER 后面板关闭";
+
+        // ① 打开即聚焦+全选：需真实显示窗口（AstPopover selfCheck 同例建窗；离屏无焦点体系）。
+        // try/finally 拆窗：断言失败不得残留可见窗（AWT 线程会挂住 JVM）
+        fc7.clearFilter();
+        JFrame ff7 = new JFrame("P1-C③ 面板焦点");
+        try {
+            ff7.getContentPane().add(fc7);
+            ff7.setSize(640, 480);
+            ff7.setVisible(true);
+            ff7.toFront();
+            ff7.requestFocus();
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {} }); }
+            catch (Throwable ignored) {}   // 泵一拍：宿主窗先取得焦点态
+            java.awt.Rectangle fr7 = fh7.getHeaderRect(1);   // 真窗内列宽随视口拉伸，命中点按实矩形取
+            press(fh7, fr7.x + fr7.width - 24, 18, 1, 0);
+            assert fc7.filterPopover != null && fc7.filterPopover.isOpen()
+                : "P1-C③⑵ 真实窗口漏斗点击打开面板（弹层挂 layered pane）";
+            fc7.closeFilterPopover();
+            fc7.setFilter(1, "22");   // 预填非空才能断言全选
+            press(fh7, fr7.x + fr7.width - 24, 18, 1, 0);
+            assert "22".equals(fc7.filterInput.getText()) : "P1-C③ 真实窗口重开预填当前 query";
+            JTextComponent pin7 = null;
+            for (Component c : fc7.filterInput.getComponents())
+                if (c instanceof JTextComponent) { pin7 = (JTextComponent) c; break; }
+            assert pin7 != null : "P1-C③① 面板输入框内层文本组件就绪";
+            // 原生焦点落位异步：嵌套 invokeAndWait 泵事件一拍再断言（runSelfCheck 本身运行于 EDT）。
+            // 环境容差（记录于报告）：后台/无交互桌面会话中 OS 禁止窗口激活（toFront/requestFocus/
+            // Robot 真实点击均无法使宿主窗 isActive），OS 级焦点落位仅可在交互桌面成立——宿主窗
+            // isActive 时严格断言焦点；被禁时以「聚焦请求与全选同块执行 + 全选断言」为该行为的证据。
+            for (int i = 0; i < 5
+                    && KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() != pin7; i++)
+                try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {} }); }
+                catch (Throwable ignored) {}
+            assert KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() == pin7 || !ff7.isActive()
+                : "P1-C③① 打开即聚焦输入框（宿主窗激活时 OS 落位）";
+            assert pin7.getSelectedText() != null && "22".equals(pin7.getSelectedText())
+                && pin7.getSelectionStart() == 0 && pin7.getSelectionEnd() == 2
+                : "P1-C③① 打开即全选预填文本";
+            fc7.closeFilterPopover();
+            fc7.clearFilter();
+            try { Thread.sleep(220); } catch (Throwable ignore) {}   // 关闭动画收尾再拆窗（AstPopover selfCheck 同例）
+        } finally {
+            ff7.dispose();
+        }
+        assert ft7.getRowCount() == 3 && fc7.filterPopover == null : "P1-C③ 焦点窗收尾还原";
+
+        // ⑷ 窄列（<44）与组列表头：窄列无漏斗墨迹、漏斗区命中不开面板（守卫不破坏既有排序路径）；
+        //    组列表头漏斗画在叶子行带、组行早退优先
+        AstTableModel nm7 = new AstTableModel(Arrays.asList(
+            new AstTableColumn("窄", 40, AstTable.Align.LEFT, true, AstTableColumn.Fixed.NONE, null),
+            new AstTableColumn("宽", 200)));
+        nm7.addRow("a", "b");
+        AstTableCore nc7 = new AstTableCore(nm7);
+        nc7.refresh();
+        nc7.table.setSize(240, 96);
+        nc7.table.doLayout();   // 列宽就位（40+200）：未布局时列均回退 75px 默认宽
+        JTableHeader nh7 = nc7.table.getTableHeader();
+        nh7.setSize(240, 36);
+        BufferedImage nimg7 = new BufferedImage(240, 36, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D ng7 = nimg7.createGraphics();
+        nh7.paint(ng7);
+        assert !hasColorInk(nimg7, 0, 8, 28, 28, phInk7) : "P1-C③⑷ 窄列（<44）无漏斗墨迹";
+        assert hasColorInk(nimg7, 206, 8, 226, 28, phInk7) : "P1-C③⑷ 宽列漏斗照常（同图对照）";
+        press(nh7, 16, 18, 1, 0);   // x=16 ∈ 窄列漏斗命中区间 [w−40,w−12]=[0,28]
+        assert nc7.filterPopover == null : "P1-C③⑷ 窄列漏斗区命中不开面板";
+        assert nm7.getSortLeaf() == 0 && nm7.getSortDir() == AstTableModel.SortDir.ASC
+            : "P1-C③⑷ 窄列点击走既有排序路径（守卫只挡面板）";
+        ng7.dispose();
+        gc.setSort(1, AstTableModel.SortDir.NONE);   // 复用前段 T2 组表内核（复位其排序副作用）
+        gc.table.setSize(280, 96);
+        gc.table.doLayout();   // 列宽就位（100+100+80=280）：未布局时列均回退 75px 默认宽
+        JTableHeader gh7 = gc.table.getTableHeader();
+        gh7.setSize(280, 72);
+        BufferedImage gimg7 = new BufferedImage(280, 72, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D gg7 = gimg7.createGraphics();
+        gh7.paint(gg7);
+        // 叶子列 a（视图列 1，x∈[100,200)）漏斗在叶子行带（y = 36+12 .. 36+24）
+        assert hasColorInk(gimg7, 166, 44, 181, 64, phInk7)
+            : "P1-C③⑷ 组列表头漏斗画在叶子行带（placeholder 色墨迹）";
+        assert !hasColorInk(gimg7, 166, 6, 181, 34, phInk7)
+            : "P1-C③⑷ 组行带无漏斗墨迹";
+        gg7.dispose();
+        press(gh7, 176, 18, 1, 0);   // 漏斗 x 落在组行带（y<36）
+        assert gc.filterPopover == null : "P1-C③⑷ 组行早退优先（漏斗命中不触发）";
+        assert gm.getSortLeaf() == -1 : "P1-C③⑷ 组行点击不排序（既有语义不变）";
+        assert fm7.getSortLeaf() == 1 : "P1-C③⑵ 排序基线全程未被面板路径干扰";
+        fg7.dispose();
+
         // --- T3: 列冻结（冻结覆盖层 + 命中重定向；冻结带像素/交互/回归断言）---
         AstTableModel fsm = new AstTableModel(Arrays.asList(
             new AstTableColumn("F0", 120, AstTable.Align.LEFT, true, AstTableColumn.Fixed.LEFT, null),
@@ -2417,9 +2742,10 @@ class AstTableCore extends JComponent {
         fc.scrollHorizontalTo(0);
         assert fc.table.getEditorComponent().getX() == 0 : "T3 冻结编辑器随滚动跟随视觉位置";
         fc.table.getCellEditor().cancelCellEditing();
-        // 冻结列表头点击排序（左带 / 右带）
+        // 冻结列表头点击排序（左带 / 右带）；P1-C③ 起点击点取标题区（x=60），避开冻结列
+        // 漏斗命中带 [w−40,w−12]=[80,108]——漏斗区点击现在打开筛选面板（新语义），不排序
         fc.scrollHorizontalTo(200);
-        press(fh, 100 + 200, 18, 1, 0);                     // 视觉 100 = F0 表头
+        press(fh, 60 + 200, 18, 1, 0);                      // 视觉 60 = F0 表头标题区
         assert fsm.getSortLeaf() == 0 && fsm.getSortDir() == AstTableModel.SortDir.ASC
             : "T3 冻结列表头点击升序";
         press(fh, bandR + 60 + 200, 18, 1, 0);              // 视觉 bandR+60 = F5 表头
@@ -2663,6 +2989,11 @@ class AstTableCore extends JComponent {
                 tc.setSelectedRow(0);
                 ElementTheme.assertContrast(tc.rowInk(0), tc.effectiveRowBg(0), tn + " 选中行文字 vs 选中底");
                 ElementTheme.assertContrast(tc.headerInk(), tc.headerBg(), tn + " 表头文字 vs 表头底");
+                // P1-C③⑤：已筛选漏斗墨 vs 表头底 ≥3:1（非文本，WCAG 1.4.11；漏斗墨为 primary
+                // 的 3:1 派生墨，浅色主题加深、暗色原样。placeholder 色 inactive 豁免不作断言，
+                // 同中性 chevron 裁定）
+                ElementTheme.assertContrast(tc.filterFunnelInk(), tc.headerBg(),
+                    tn + " P1-C③⑤ 已筛选漏斗墨 vs 表头底", 3.0f);
                 // 斑马/hover/状态行（rowInk 内部亦断言；此处显式留矩阵失败信息）
                 ElementTheme.assertContrast(tc.rowInk(1), tc.effectiveRowBg(1), tn + " 斑马行文字");
                 tc.hoverRow = 1;
@@ -2682,6 +3013,17 @@ class AstTableCore extends JComponent {
                     assert rgbNear(dimg.getRGB(100, 80), tc.statusBg(AstTableModel.Status.WARNING))
                         : "dark 状态行底 = 淡染 token";
                     dg.dispose();
+                    // P1-C③⑤：dark 主题已筛选漏斗 primary 派生墨（绘制走实时主题 token）
+                    tc.setFilter(0, "a");
+                    JTableHeader dh = tc.table.getTableHeader();
+                    dh.setSize(200, 36);
+                    BufferedImage dhimg = new BufferedImage(200, 36, BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D dhg = dhimg.createGraphics();
+                    dh.paint(dhg);
+                    dhg.dispose();
+                    assert hasColorInk(dhimg, 66, 8, 82, 28, tc.filterFunnelInk())
+                        : "dark P1-C③⑤ 已筛选漏斗 primary 派生墨墨迹";
+                    tc.clearFilter();
                 }
                 tc.setSelectedRow(-1);
                 // T3：冻结分隔线对比度（vs 素行底/斑马底/选中底）+ 冻结绘制路径离屏触发
@@ -2805,6 +3147,14 @@ class AstTableCore extends JComponent {
         for (int y = y0; y <= y1; y++)
             for (int x = x0; x <= x1; x++)
                 if (!rgbNear(img.getRGB(x, y), bg)) return true;
+        return false;
+    }
+
+    /** 区域内是否存在近于给定色的像素（P1-C③ 漏斗双色态判定：图标实心填充色采样）。 */
+    private static boolean hasColorInk(BufferedImage img, int x0, int y0, int x1, int y1, Color c) {
+        for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++)
+                if (rgbNear(img.getRGB(x, y), c)) return true;
         return false;
     }
 
