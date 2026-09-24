@@ -5,6 +5,9 @@
 ---
 
 ## [未发布]
+### Pareto 帕累托图（P2-C）
+- AstParetoChart 帕累托图（P2-C）：降序柱 + 累积%折线（右轴固定 0-100%）+ 80% 参考线 + hover 三要素；文案经 AstMessages 新键 pareto.legend.*（i18n 框架首个消费者，三包 16→18 键）。自检 133→134 项。通用双轴机制 V2 评估。
+
 ### Gantt 甘特图（只读版）（P2-B）
 - AstGantt 只读甘特（P2-B）：新增 chart.GanttBar/GanttData 与 ui.AstGantt——资源行×时间轴、状态色块（类别注册表，派生墨 ≥3:1 双主题）、当前线、条悬停气泡（时长自适应时间刻度）。自检 131→133 项。拖拽调度/缩放平铺/依赖箭头 V2。
 
