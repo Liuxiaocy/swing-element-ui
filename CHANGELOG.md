@@ -5,6 +5,9 @@
 ---
 
 ## [未发布]
+### 国际化框架（P1-E）
+- i18n 框架（P1-E）：新增 framework.util.AstMessages——ResourceBundle 承载（UTF-8 Control 适配 JDK 8）、Locale 切换、三级回落（目标语言→基础包 zh-CN→key）；首批四组件文案迁移（MessageBox/Pagination/Form/Empty），中英双包 16 键。自检 128→129 项。V1 语义：setLocale 后新取值生效，已渲染组件不自动刷新（V2 全局监听）。
+
 ### SPC 控制图（P1-D②③）
 - SPC 控制图（P1-D②③）：新增 chart.SpcStatistics（I-MR 统计量/Nelson 1-4 判异/Cp-Cpk 纯函数）与 ui.AstControlChart（单值控制图：CL/UCL/LCL 自绘、判异点标红、Cp/Cpk 能力角标、最近点 hover；规格限经 addReferenceLine 自加）。自检 126→128 项。
 
