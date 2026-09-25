@@ -139,8 +139,6 @@ public class AstParetoChart extends AstChart {
         d.addSeries(new Series(AstMessages.get("pareto.legend.count"), this.values));
         setChartData(d);
         // a11y 最小语义（B4）：数据变化同步 AccessibleName（数据摘要，屏幕阅读器可感知）。
-        // null 守卫：本机门禁 JDK 的 rt.jar 为内容级修改（JComponent 无 AccessibleContext
-        // ——环境异常，标准 JDK 8 正常返回非 null），守卫在任何 JDK 上行为一致。
         javax.accessibility.AccessibleContext ac = getAccessibleContext();
         if (ac != null && n > 0) ac.setAccessibleName("帕累托图：共 " + n + " 项，首位 "
                 + this.names[0] + " " + LinearScale.formatTick(this.values[0], 0.001d));

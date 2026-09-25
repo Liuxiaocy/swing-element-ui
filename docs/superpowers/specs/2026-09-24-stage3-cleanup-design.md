@@ -33,10 +33,18 @@
 
 每批独立提交 + build.bat 门禁；B3 两新组件挂项 /138→/140；B4 零脚本改动（MemoryProbe 手动 runner 惯例）；全量 run-checks 收尾 FAILED=0。
 
-## 6. 环境发现（Fix Round 1 备案）
+## 6. 环境核查结论（2026-09-26 终局——推翻 Fix Round 1 的"环境异常"初判）
 
-门禁机 JDK 1.8.0_311 的 rt.jar 为**内容级修改的非原厂 rt.jar**（javap 实证 `JComponent` 未实现
-`Accessible`/无 `getAccessibleContext` 覆写——标准 JDK 8 必有；jar 体积正常 ≈62MB）：
-B4 a11y 最小语义补丁（AccessibleName）在此门禁 JVM 上取到 null AccessibleContext，补丁已带
-null 守卫（标准 JDK 8 上正常生效）。控制器将**单独立项换装复验**（原厂 JDK 8 重跑全量门禁 +
-a11y 探针）。换装复验前，a11y 相关断言/探针结论以「门禁 JVM 受限」口径解读。
+**结论：门禁 JDK 无异常。** 双 JDK 运行时反射实证（门禁 jdk1.8.0_311 与原厂 Temurin 8u422 各自
+运行同一探针）：`getAccessibleContext()` 均恒返回非 null、`instanceof Accessible` 均为 true——
+两 JDK 的 `JComponent` 成员集经 `javap -p` 全量 diff 逐字节一致。
+
+**方法学教训（此前的"rt.jar 内容级修改"初判系方法学缺陷）**：
+1. `javap -cp <rt.jar> javax.swing.JComponent` 对 `javax.*` 类**不加载 -cp 里的 jar**——
+   `javax.swing` 由 bootstrap 加载器从 javap 自身 JVM 的 rt.jar 读取，-cp 被忽略，
+   即"自己和自己比"（而 B4 实现者观察到的 AstCheckbox null 为其测试形态伪象）；
+2. JDK 8 `JComponent` 的类级 `implements` 本就不列 `Accessible`——可访问性经
+   `getAccessibleContext()` 方法返回 `AccessibleJComponent` 提供，类签名行不可作为判据。
+
+**a11y null 守卫处置**：保留为防御性判空惯例（标准 JDK 8 恒走非 null 分支，门禁 JVM
+行为一致——四处注释已更正为"防御性判空"口径）。原"换装复验"立项撤销。
