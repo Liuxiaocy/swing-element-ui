@@ -704,10 +704,25 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
      * （空态时弹层高 = 空态 label 首选高）。
      * <p>实时筛选（缺陷修复）：field 的 document listener 在弹层开着时以 field.getText()
      * 调用本方法——V1 同步、不去抖，窗口化后本方法为 O(n) 扫描 + O(可见) 组件创建，键入可承受。</p>
+     * <p>滚动位策略见两参重载：本重载默认<b>回顶</b>（筛选真变了 / 弹层重开——从头浏览）。</p>
      *
      * @param filter 筛选关键词，null 或空表示不过滤
      */
     private void rebuildList(String filter) {
+        rebuildList(filter, false);
+    }
+
+    /**
+     * {@link #rebuildList(String)} 的滚动位策略重载（审查 Fix Round 1）。
+     *
+     * @param filter         筛选关键词，null 或空表示不过滤
+     * @param preserveScroll true = 保留浏览滚动位（「筛选未变、总高不减」的重建，如多选勾选/
+     *                       标签 × 关闭——旧行为即保留，回顶会让用户在长列表中丢失位置）；
+     *                       false = 回顶（筛选变更 / 弹层打开——entries 总高可能小于原滚动位，
+     *                       与 Element filterable「键入后从头浏览」语义一致，防越界空白弹层）。
+     *                       保留时钳制到合法范围（新总高不足以支撑原滚动位时贴底/回顶，不空白）。
+     */
+    private void rebuildList(String filter, boolean preserveScroll) {
         // --- 数据段：O(n) 过滤扫描，零组件创建 ---
         entries.clear();
         String lastGroup = null;
@@ -742,10 +757,17 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         optionList.setPreferredSize(new Dimension(Math.max(180, getWidth()), total));
         optionScroll.setPreferredSize(new Dimension(Math.max(180, getWidth()),
                 Math.min(total, MAX_VISIBLE_ROWS * ROW_H)));
-        // 重建即回到列表顶部：筛选变更后 entries 总高可能小于原滚动位（视口 y 越界 → 空白弹层），
-        // 与 Element filterable 语义一致（键入后从头浏览）。setViewPosition 触发视口
-        // ChangeListener → layoutWindow 按新窗口布局。
-        optionScroll.getViewport().setViewPosition(new Point(0, 0));
+        // 滚动位策略（审查 Fix Round 1）：默认回顶——筛选变更后 entries 总高可能小于原滚动位
+        // （视口 y 越界 → 空白弹层），与 Element filterable 语义一致；preserveScroll 时保留
+        // 浏览位置并钳制到合法范围。setViewPosition 触发视口 ChangeListener → layoutWindow。
+        JViewport vp = optionScroll.getViewport();
+        int curY = vp.getViewPosition().y;
+        if (preserveScroll && curY > 0) {
+            int extent = vp.getHeight() > 0 ? vp.getHeight() : optionScroll.getPreferredSize().height;
+            vp.setViewPosition(new Point(0, Math.max(0, Math.min(curY, total - extent))));
+        } else {
+            vp.setViewPosition(new Point(0, 0));
+        }
         optionList.revalidate();
         optionList.repaint();
         layoutWindow();
@@ -755,8 +777,9 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
      * 窗口化布局（P3-③，Ruling-1）：仅实例化/定位与 optionScroll 视口相交的条目
      * （±{@link #ROW_H} 缓冲），越窗组件移除。
      * <p><b>结构性不变量</b>：弹层打开后 optionList 子组件数 ≤ 可见行数 + 缓冲——
-     * 视口 192px + 上下各 32px 缓冲 = 256px 窗口，条目最小 32px/行 → 恒 ≤ 9
-     * （selfCheck 以 ≤ 12 断言；万级/百万级选项下组件数恒小）。</p>
+     * 窗口跨度 = 视口 192px + 上下各 32px 缓冲 = 256px，相交条目数 ≤ ⌈256 / h<sub>min</sub>⌉ + 1：
+     * 全选项行（h = ROW_H = 32）→ ≤ 9；组标题更矮的现场主题（h = 字高 + spaceSm + spaceXs
+     * ≥ 24px）→ ≤ 12。两种极端均落在 selfCheck 的 ≤ 12 结构断言内（万级/百万级选项下组件数恒小）。</p>
      * <p><b>触发时机</b>：optionScroll viewport ChangeListener（滚动/视口尺寸变化）、
      * 弹层打开（showPopup）、rebuildList 之后。</p>
      * <p><b>复杂度</b>：线性扫描 entries 定位相交区间，末端提前退出——每次滚动/重建一次
@@ -794,7 +817,11 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     }
 
     /**
-     * 筛选输入变化（document 事件，P3-③ 实时筛选缺陷修复）：弹层开着则同步重建（V1 不去抖）。
+     * 筛选输入变化（document 事件，P3-③ 实时筛选缺陷修复）：弹层开着则同步重建（V1 不去抖），
+     * 且回顶（筛选真变了——preserveScroll = false）。
+     * <p>已知无害旁路（审查 M5，defer 记录）：单选 filterable 选中时 {@link #choose(Option)}
+     * 的 {@code field.setText(label)} 会先经此处触发一次按 label 过滤的中间重建——随后弹层
+     * 即收起、choose 再做全量重建，中间帧不可见，无行为影响。</p>
      */
     private void filterChanged() {
         if (popupShown) rebuildList(field.getText());
@@ -841,7 +868,13 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             anim.goTo("arrow", 0f);
         }
         updateDisplay();
-        rebuildList(null);
+        if (multiple && popupShown) {
+            // 多选弹层保持打开：仅重放选中态（√ 标记）——保留浏览滚动位（审查 Fix Round 1：
+            // 筛选与总高均未变化，回顶会让用户在长多选列表中每勾/取消一项就丢失位置，旧实现即保留）。
+            rebuildList(null, true);
+        } else {
+            rebuildList(null);      // 单选：弹层随选中收起，重建只影响下次打开（回顶无可见影响）
+        }
         repaint();
     }
 
@@ -936,7 +969,9 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         tag.setOnClosed(() -> {
             selected.remove(o);
             updateDisplay();
-            rebuildList(null);
+            // 标签 × 关闭：只变选择，筛选/总高不变——弹层若开着保留滚动位（与多选勾选同口径，
+            // 审查 Fix Round 1）；弹层没开时保留与否无差异（layoutWindow 门控在 popupShown）。
+            rebuildList(null, true);
             repaint();
         });
         return tag;
@@ -1656,6 +1691,47 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                 assert clicked.value.equals(gs.getSelectedValue())
                         : "点击可见行应选中该行, got " + gs.getSelectedValue();
                 assert !gs.popupShown : "单选选中后弹层应收起";
+                // ⑹ 滚动保持（审查 Fix Round 1 回归）：多选勾选/取消勾选不得把滚动位打回顶部——
+                //    滚至中段 y=320 → 勾选 选项10 → 视口保持且勾选态可见；再取消同样保持
+                AstSelect ms2 = new AstSelect(true, false);
+                for (int i = 0; i < 50; i++) ms2.addOption(new AstSelect.Option("选项" + i, "v" + i));
+                p.removeAll();
+                p.add(ms2, BorderLayout.NORTH);
+                f.validate();
+                ms2.dispatchEvent(new java.awt.event.MouseEvent(ms2, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                        System.currentTimeMillis(), 0, 10, 10, 0, false));
+                assert ms2.popupShown : "前置：多选弹层应已展开";
+                ms2.optionScroll.getViewport().setViewPosition(new Point(0, 10 * ROW_H));
+                int visY = ms2.optionScroll.getViewport().getViewPosition().y;
+                assert visY == 10 * ROW_H : "前置：应滚至中段 y=320, got " + visY;
+                OptionRow mid = null;
+                for (Component c : ms2.optionList.getComponents()) {
+                    if (c instanceof OptionRow && ((OptionRow) c).option.label.equals("选项10")) { mid = (OptionRow) c; break; }
+                }
+                assert mid != null : "前置：滚动窗口内应有 选项10";
+                mid.dispatchEvent(new MouseEvent(mid, MouseEvent.MOUSE_PRESSED,
+                        System.currentTimeMillis(), 0, 10, 10, 1, false));
+                assert ms2.optionScroll.getViewport().getViewPosition().y == 10 * ROW_H
+                        : "多选勾选应保留滚动位（不得回顶）, y=" + ms2.optionScroll.getViewport().getViewPosition().y;
+                boolean v10sel = false;
+                for (Option so : ms2.getSelected()) if ("v10".equals(so.value)) v10sel = true;
+                assert v10sel : "前置勾选应生效";
+                boolean v10visible = false;
+                for (Component c : ms2.optionList.getComponents()) {
+                    if (c instanceof OptionRow && ((OptionRow) c).option.label.equals("选项10")) v10visible = true;
+                }
+                assert v10visible : "勾选后 选项10 应仍在可视窗口内（选中态可见）";
+                OptionRow mid2 = null;
+                for (Component c : ms2.optionList.getComponents()) {
+                    if (c instanceof OptionRow && ((OptionRow) c).option.label.equals("选项10")) { mid2 = (OptionRow) c; break; }
+                }
+                mid2.dispatchEvent(new MouseEvent(mid2, MouseEvent.MOUSE_PRESSED,
+                        System.currentTimeMillis(), 0, 10, 10, 1, false));
+                assert ms2.optionScroll.getViewport().getViewPosition().y == 10 * ROW_H
+                        : "取消勾选也应保留滚动位, y=" + ms2.optionScroll.getViewport().getViewPosition().y;
+                assert ms2.getSelected().isEmpty() : "取消勾选应生效";
+                ms2.dispatchEvent(new java.awt.event.MouseEvent(ms2, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                        System.currentTimeMillis(), 0, 10, 10, 0, false));   // 收尾收起弹层
                 // ⑸ 10k 冒烟：打开 < 1s（结构性保证下应数十 ms）
                 AstSelect big10k = new AstSelect(true, false);
                 for (int i = 0; i < 10000; i++) big10k.addOption(new AstSelect.Option("项" + i, "k" + i));
@@ -1698,6 +1774,23 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                     liveFirst[0] = first;
                     assert "选项1993".equals(first)
                             : "实时筛选：弹层开着键入应立即过滤出 选项1993, got " + first;
+                    // ⑺ 陈旧滚动守卫（审查 Fix Round 1）：滚至底部后收紧筛选（新总高 < 原视口下沿）
+                    //    → 必须回顶/钳制，视口不得停在越界位置（空白弹层）
+                    ws.field.setText("");                     // 恢复全量 2000 条
+                    JViewport wvp = ws.optionScroll.getViewport();
+                    wvp.setViewPosition(new Point(0, 2000 * ROW_H - MAX_VISIBLE_ROWS * ROW_H));   // 底部 y=63808
+                    int bottomY = wvp.getViewPosition().y;
+                    assert bottomY == 2000 * ROW_H - MAX_VISIBLE_ROWS * ROW_H
+                            : "前置：应滚至底部 y=63808, got " + bottomY;
+                    ws.field.setText("1993");                 // 收紧：新总高 32px << 原视口下沿 64000px
+                    assert wvp.getViewPosition().y == 0
+                            : "筛选收紧应回顶防空白（陈旧滚动钳制）, y=" + wvp.getViewPosition().y;
+                    String staleFirst = null;
+                    for (Component c : ws.optionList.getComponents()) {
+                        if (c instanceof OptionRow) { staleFirst = ((OptionRow) c).option.label; break; }
+                    }
+                    assert "选项1993".equals(staleFirst)
+                            : "回顶后首行应为匹配项（不空白）, got " + staleFirst;
                 } finally {
                     if (ws.popupShown) ws.hidePopup();
                 }
