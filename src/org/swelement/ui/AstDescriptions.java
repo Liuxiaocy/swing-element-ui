@@ -162,7 +162,8 @@ public class AstDescriptions extends AstDisplayComponent {
         if (span < 1) throw new IllegalArgumentException("span must be >= 1: " + span);
         items.add(new Item(label, value, span));
         // a11y 最小语义（B4）：条目变化同步 AccessibleName（tooltip 之外补屏幕阅读器语义）
-        //（null 守卫：门禁 JDK rt.jar 无 JComponent 级 AccessibleContext，旧 JDK 空操作）
+        //（null 守卫：本机门禁 JDK 的 rt.jar 为内容级修改——JComponent 无 AccessibleContext，
+        // 环境异常，标准 JDK 8 正常；守卫在任何 JDK 上行为一致）
         javax.accessibility.AccessibleContext ac = getAccessibleContext();
         if (ac != null) ac.setAccessibleName(
                 (title == null ? "描述列表" : title) + "：" + items.size() + " 项");

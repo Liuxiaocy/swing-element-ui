@@ -183,8 +183,11 @@ public class AstDynamicForm extends AstForm {
      * {@link AstForm#addField}（含 required/regex/type 内建规则）。构建后规格冻结
      * （addFieldSpec/clearFieldSpecs/再次 build 均 {@link IllegalArgumentException}）。
      *
-     * @throws IllegalArgumentException 表单已构建，或规格不合法（SELECT 缺 options、
-     *                                  defaultValue 与类型不符——消息附标签与值）
+     * <p><b>失败语义</b>：构建开始即置位已构建标志——任一规格非法（SELECT 缺 options、
+     * defaultValue 与类型不符）抛 {@link IllegalArgumentException} 时表单处于<b>半构建且
+     * 永久冻结</b>状态：已展开的字段保留、无重试；重新组装规格需新建实例。
+     *
+     * @throws IllegalArgumentException 表单已构建，或规格不合法（消息附标签与值）
      */
     public void build() {
         if (built) throw new IllegalArgumentException("build() must be called once");
@@ -286,8 +289,8 @@ public class AstDynamicForm extends AstForm {
             if (c instanceof AstGrid) { fieldsGrid = (java.awt.Container) c; break; }
         }
         if (fieldsGrid == null || idx >= fieldsGrid.getComponentCount()) return null;
-        // FormField 是 JComponent 子类（Container 谱系）——本 JDK 的 java.awt.Component
-        // 不暴露布局访问器，经 Container.getLayout() 取其 BorderLayout 的 CENTER 输入组件。
+        // getLayout() 定义在 java.awt.Container（任何 JDK 均如此）——字段行（FormField，Container
+        // 谱系）经 Container 强转后取其 BorderLayout 的 CENTER 输入组件，属标准写法。
         java.awt.Component cell = fieldsGrid.getComponent(idx);
         if (!(cell instanceof java.awt.Container)) return null;
         if (!(((java.awt.Container) cell).getLayout() instanceof BorderLayout)) return null;

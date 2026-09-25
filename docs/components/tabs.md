@@ -48,6 +48,33 @@ panel1.add(new JLabel("概览内容"));
 tabs.addTab("概览", panel1);
 ```
 
+## 可关闭标签（阶段三收尾 B1）
+
+可关闭标签在标题尾部绘制 **×** 关闭图标（`AstIcon.CLOSE` 矢量，非文本元素 ≥3:1 派生墨），
+自绘命中区 = **标题尾部 16px**（图标 12px 居中其中，与绘制同一套几何）——点标题其余区域
+仍是选中，点 × 关闭该标签。可关闭标签整体宽度相应加宽 16px（滑动指示条仍以标题文字为中心）。
+
+```java
+import org.swelement.ui.AstTabs;
+import javax.swing.JPanel;
+
+AstTabs tabs = new AstTabs(new String[]{"概览", "订单", "消息"}, 0);
+tabs.addTab("订单", new JPanel());
+tabs.addTab("消息", new JPanel());
+tabs.setTabClosable(2, true);            // 「消息」可关闭（默认 false）
+tabs.addTabCloseListener(i -> System.out.println("关闭了第 " + i + " 个标签"));  // 多监听器
+tabs.removeTab(2);                        // 程序化关闭（与点 × 等价，触发同一批监听器）
+```
+
+### 关闭语义
+
+- `removeTab(index)` 移除标签与内容面板，越界抛 `IllegalArgumentException`（消息附值）；
+  关闭监听器收到**移除前**的索引（`addTabCloseListener` 多监听器，`removeTabCloseListener` 移除）；
+- **关闭选中的标签 → 焦点（选中）移到相邻标签**：优先后继，末位取前驱，并触发
+  `ChangeListener`；关闭选中之前的标签 → 选中索引左移（原选中保持）；之后 → 选中不变；
+- 关闭非选中的标签不改变选中；
+- 全部关闭后回到空表（`getSelectedTitle()` 为 null），再 `addTab` 恢复正常。
+
 ## Tabs 属性
 
 | 参数 | 说明 | 类型 | 可选值 | 默认值 |
@@ -62,6 +89,11 @@ tabs.addTab("概览", panel1);
 | 方法名 | 说明 | 参数 | 返回值 |
 |--------|------|------|--------|
 | addTab | 添加标签页 | String title, JComponent panel | void |
+| removeTab | 移除标签页（关闭选中项则焦点移相邻；越界抛 IllegalArgumentException 附值） | int index | void |
+| setTabClosable | 设置标签是否可关闭（标题尾部 × 命中区；越界抛 IllegalArgumentException 附值） | int index, boolean closable | void |
+| isTabClosable | 查询标签是否可关闭 | int index | boolean |
+| addTabCloseListener | 添加关闭监听器（多监听器，收移除前索引） | Consumer&lt;Integer&gt; l | void |
+| removeTabCloseListener | 移除关闭监听器 | Consumer&lt;Integer&gt; l | void |
 | getSelectedIndex | 获取当前选中索引 | — | int |
 | setSelectedIndex | 设置选中索引 | int i | void |
 | getSelectedTitle | 获取当前选中标题 | — | String |

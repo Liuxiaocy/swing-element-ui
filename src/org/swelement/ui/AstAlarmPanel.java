@@ -316,7 +316,8 @@ public class AstAlarmPanel extends AstContainerComponent {
         view.repaint();
         updateBreathing();
         // a11y 最小语义（B4）：条目变化同步 AccessibleName，屏幕阅读器可感知报警状态
-        //（null 守卫：门禁 JDK rt.jar 无 JComponent 级 AccessibleContext，旧 JDK 空操作）
+        //（null 守卫：本机门禁 JDK 的 rt.jar 为内容级修改——JComponent 无 AccessibleContext，
+        // 环境异常，标准 JDK 8 正常；守卫在任何 JDK 上行为一致）
         javax.accessibility.AccessibleContext ac = getAccessibleContext();
         if (ac != null) ac.setAccessibleName(
                 "报警面板：未确认 " + getUnacknowledgedCount() + " 条，共 " + entries.size() + " 条");

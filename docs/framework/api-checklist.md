@@ -12,23 +12,23 @@
 | README 索引 | `README.md` 组件表行（链接文档页或「—」） |
 | Showcase | `ComponentShowcase` 页内演示入口 |
 
-## 已覆盖（有文档页，45+2 篇）
+## 已覆盖（组件文档页 48 = 46 既有 + 2 新增；另有框架页 8 篇，含 README 索引）
 
-图表族：BarChart、LineChart、PieChart、Sparkline、RadarChart、ScatterChart、Gauge、
+图表族（19）：BarChart、LineChart、PieChart、Sparkline、RadarChart、ScatterChart、Gauge、
 Funnel、Heatmap、CalendarHeatmap、Treemap、SankeyChart、CandlestickChart、BoxPlotChart、
 WaterfallChart、ControlChart、ParetoChart、Gantt、WaferMap。
 
-表单/选择族：Button、Input、DatePicker、TimePicker、Select、Slider、Checkbox、Radio、
+表单/选择族（11）：Button、Input、DatePicker、TimePicker、Select、Slider、Checkbox、Radio、
 Switch、ScanField、DynamicForm（B3 新增，建库即带文档页）。
 
-导航族：Breadcrumb、Steps、Menu、Pagination、Tabs、Wizard（B3 新增，建库即带文档页）。
+导航族（6）：Breadcrumb、Steps、Menu、Pagination、Tabs、Wizard（B3 新增，建库即带文档页）。
 
-反馈族：Alert、Notification、ContextMenu。
+反馈族（5）：Alert、Notification、AlarmPanel、ContextMenu、Progress。
 
-数据展示族：Badge、Collapse、Descriptions、Empty、Statistic、Tag、Timeline。
+数据展示族（7）：Badge、Collapse、Descriptions、Empty、Statistic、Tag、Timeline。
 
-框架：getting-started、theme-system、animation-system、async-and-throttle、i18n、
-printing、custom-component。
+框架（8 篇，含 README 索引）：README、getting-started、theme-system、animation-system、
+async-and-throttle、i18n、printing、custom-component。
 
 ## 待补列表（缺文档页，按用户感知优先级分组）
 
