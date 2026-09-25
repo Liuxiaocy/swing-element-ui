@@ -111,6 +111,18 @@ public class AstTableModel {
     /** 视图行索引列表：每个元素是对应原始行的索引。排序/筛选后重建。 */
     private List<Integer> view = new ArrayList<Integer>();
 
+    /**
+     * 结构代数：{@code view} 或 {@code expanded} 每次变更即自增（2.0 性能修复）。
+     * 唯一消费者是同包的 {@link AstTableBridgeModel} 行映射缓存——桥以
+     * 「缓存代数 ≠ {@code viewGen}」判定缓存失效（读时惰性重建，无需通知机制）。
+     * 自增点即映射状态的全部改写点，缺一即缓存失真：
+     * {@code view} 只在 {@link #rebuildView()}（含 addRow/setRows/sort/filter/clearFilter 路径）、
+     * {@link #setRows}（{@code view.clear()} 后立即自增，覆盖行校验异常导致的半更新状态）、
+     * {@link #clearRows}（原地清空，不经 rebuildView）被改写；
+     * {@code expanded} 只在 {@link #toggleExpanded} 被改写。新增改写点必须同步自增。
+     */
+    int viewGen = 0;
+
     // --- 排序（C5）---
     /** 当前排序的叶子列索引；-1 表示无排序。 */
     private int sortLeaf = -1;
@@ -218,6 +230,7 @@ public class AstTableModel {
         if (data == null) throw new IllegalArgumentException("data must not be null");
         raw.clear();
         view.clear();
+        viewGen++;
         for (Object[] row : data) {
             if (row == null) throw new IllegalArgumentException("row must not be null");
             if (row.length != leafCount())
@@ -235,6 +248,7 @@ public class AstTableModel {
     public void clearRows() {
         raw.clear();
         view.clear();
+        viewGen++;
         selectedViewRow = -1;
         selectedViewRows.clear();
         fireSelectionChanged();
@@ -350,6 +364,7 @@ public class AstTableModel {
     public void toggleExpanded(int rawRow) {
         if (rawRow < 0 || rawRow >= raw.size()) return;
         if (expanded.contains(rawRow)) expanded.remove(rawRow); else expanded.add(rawRow);
+        viewGen++;
     }
 
     /**
@@ -578,6 +593,7 @@ public class AstTableModel {
             });
         }
         view = base;
+        viewGen++;
         selectedViewRow = -1;
         selectedViewRows.clear();
         fireSelectionChanged();

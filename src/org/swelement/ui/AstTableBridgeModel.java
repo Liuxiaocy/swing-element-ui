@@ -37,6 +37,12 @@ import javax.swing.table.AbstractTableModel;
  * 门面（Task 2）必须在<b>每次修改 src 之后</b>调用一次 {@link #syncFromSource()}
  * （时机等价于旧 AstTable 各写方法末尾的 {@code revalidate(); repaint();}）。</p>
  *
+ * <h3>行映射缓存（2.0 性能修复）</h3>
+ * <p>桥行 → 视图行的定位曾逐次 O(view) 全视图扫描，是大数据量导出/排序/过滤超时的根因；
+ * 现缓存于 {@code bridgeMapView}，以 {@code src.viewGen} 结构代数判失效、读时惰性重建
+ * （代数自增点覆盖 view/expanded 的全部改写点，不失真论证见 {@link #syncBridgeMap()}），
+ * 单次访问 O(1)。缓存的正确性不依赖 {@link #syncFromSource()} 被调用。</p>
+ *
  * <h3>线程模型</h3>
  * <p>与 AstTableModel/JTable 一致：仅在 EDT 上使用。</p>
  *
@@ -50,6 +56,19 @@ class AstTableBridgeModel extends AbstractTableModel {
 
     /** 展开行文本渲染函数（按 raw 行返回字符串）；null 表示未设置，展开行值返回 ""。 */
     private Function<Integer, String> expandTextFn = null;
+
+    /**
+     * 桥行 → 视图行映射缓存（2.0 性能修复：治愈 {@code locate} 逐次 O(view) 全视图扫描——
+     * 修复前导出/排序/过滤在 3.2 万行时为 O(n²)，百秒级超时）。
+     * 编码与旧 {@link #locate} 逐位一致：数据行 = 视图行号 v（≥0），
+     * 展开详情行 = {@code -(v)-1}（<0）。数组长度恒等于
+     * {@code src.viewRowCount() + src.expandedCount()}，故 {@link #getRowCount()}
+     * 直接取长度（同时治愈其逐次 O(view) 的 {@code expandedCount} 扫描）。
+     */
+    private int[] bridgeMapView = new int[0];
+
+    /** {@link #bridgeMapView} 构建时的 {@code src.viewGen}；不等即失效（初值 -1 强制首访构建）。 */
+    private int bridgeMapGen = -1;
 
     /**
      * 创建桥接模型。
@@ -70,7 +89,8 @@ class AstTableBridgeModel extends AbstractTableModel {
      * @return 数据行数与展开详情行数之和
      */
     @Override public int getRowCount() {
-        return src.viewRowCount() + src.expandedCount();
+        syncBridgeMap();
+        return bridgeMapView.length;
     }
 
     /**
@@ -195,26 +215,46 @@ class AstTableBridgeModel extends AbstractTableModel {
     // --- 行定位核心 ---
 
     /**
-     * 桥行定位（按旧视觉行序遍历当前视图）。
-     * 行序契约：对每个视图行 v 先产出数据行，若 v 已展开紧随 1 行展开详情行。
+     * 桥行定位（读 {@link #bridgeMapView} 缓存，O(1)；缓存失效时先 O(view) 重建一遍）。
+     * 行序契约：对每个视图行 v 先产出数据行，若 v 已展开紧随 1 行展开详情行
+     * （与旧的全视图遍历逐位一致，见 {@link #syncBridgeMap()}）。
      *
      * @param row 桥行索引
      * @return 数据行：视图行号 v（≥0）；展开详情行：{@code -(v)-1}（<0，解码用 {@code -(r+1)}）
      * @throws IndexOutOfBoundsException 如果 row 超出 [0, getRowCount())
      */
     private int locate(int row) {
-        if (row < 0) throw new IndexOutOfBoundsException("row " + row);
-        int cursor = 0;
+        syncBridgeMap();
+        if (row < 0 || row >= bridgeMapView.length)
+            throw new IndexOutOfBoundsException("row " + row + " >= " + bridgeMapView.length);
+        return bridgeMapView[row];
+    }
+
+    /**
+     * 桥行映射缓存失效检查与惰性重建：{@code src.viewGen} 与缓存代数不一致时，
+     * 按旧 {@code locate} 的同一行走序做一次 O(view) 单遍重建
+     * （数据行产出 v，已展开则紧随产出 {@code -(v)-1}），同时填好行数（= 数组长度）。
+     *
+     * <p><b>不会失真的论证</b>：映射仅由 src 的 {@code view}（顺序）与 {@code expanded}
+     * （视图内展开集）决定，而模型侧每一处对二者的改写都伴随 {@code viewGen} 自增——
+     * {@code rebuildView()}（addRow/setRows/sort/filter/clearFilter 的唯一落点）、
+     * {@code setRows} 的 {@code view.clear()} 后（覆盖校验异常的半更新态）、
+     * {@code clearRows()}（原地清空）、{@code toggleExpanded()}（expanded 的唯一写点）。
+     * 因此「映射可能变了 ⟹ viewGen 已变 ⟹ 下次读前必然重建」，与变更来自门面 refresh、
+     * 内核 toggleExpandedAtViewRow 还是调用方直改模型无关（selfCheck 的直改路径亦被覆盖）。
+     * 单值代数在 EDT 单线程模型下无竞态；int 溢出回卷需 2³² 次结构变更，不可达。</p>
+     */
+    private void syncBridgeMap() {
+        if (bridgeMapGen == src.viewGen) return;
         int n = src.viewRowCount();
+        int[] map = new int[n + src.expandedCount()];
+        int cursor = 0;
         for (int v = 0; v < n; v++) {
-            if (row == cursor) return v;
-            cursor++;
-            if (src.isExpandedView(v)) {
-                if (row == cursor) return -(v) - 1;
-                cursor++;
-            }
+            map[cursor++] = v;
+            if (src.isExpandedView(v)) map[cursor++] = -(v) - 1;
         }
-        throw new IndexOutOfBoundsException("row " + row + " >= " + cursor);
+        bridgeMapView = map;
+        bridgeMapGen = src.viewGen;
     }
 
     // --- Self-check ---
