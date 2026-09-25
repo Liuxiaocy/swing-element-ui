@@ -35,17 +35,19 @@ import java.util.concurrent.atomic.AtomicReference;
  * <b>场景</b>（spec §2，AstSelect 为 filterable 单选，选项 {@code 物料%06d} MES 语义）：
  * <ol>
  *   <li>{@code select.build.{500,2000,10000}}：构造 + 选项注入。现场核对：无公开 setOptions
- *       API、{@code rebuildList} 为私有且仅由弹层打开（showPopup）触发——全量添加成本归入
+ *       API、{@code rebuildList} 为私有且仅由弹层打开（showPopup）触发——数据注入成本归入
  *       {@code select.open.10000} 计时，本场景量「数据注入」本体；</li>
  *   <li>{@code select.open.10000}：真窗 + EDT 合成按下（同 AstSelect 自检配方：
- *       installPress → handlePress → togglePopup → showPopup）触发 rebuildList 全量添加 +
- *       弹层 show（同步路径），再整帧离屏绘制一次——「打开 → 首帧」总成本；</li>
+ *       installPress → handlePress → togglePopup → showPopup）触发 rebuildList（P3-③ 后 =
+ *       O(n) 数据段扫描 + 窗口化布局 O(可见)）+ 弹层 show（同步路径），再整帧离屏绘制一次
+ *       ——「打开 → 首帧」总成本；</li>
  *   <li>{@code select.filter.10000}：筛选输入框 {@code setText("物料")}（2 字符，命中全部
- *       1 万选项——重建最坏口径）后经组件唯一的筛选应用路径（弹层打开，showPopup 读
- *       field.getText()）计时 rebuildList + 重绘。另含未计时机制守卫：子串命中可独立
+ *       1 万选项——重建最坏口径）后经弹层打开（showPopup 读 field.getText()）计时 rebuildList
+ *       + 重绘。P3-③ 后 field 另有 document listener 实时路径（弹层开着键入即过滤），本场景
+ *       保持「重开应用」计时口径与前窗口化前数据可比。另含未计时机制守卫：子串命中可独立
  *       计算的子集，证明「文本 → rebuildList」管路真实生效；</li>
  *   <li>{@code select.mem.mb}：10k 选项 heap 增量（gc×2 前后差值，<b>指示性口径非精确</b>；
- *       含弹层一次全量重建后驻留的 1 万真实选项行组件——结构性风险对象）；</li>
+ *       P3-③ 窗口化后弹层驻留组件 ≤ 视口 ± 缓冲（≤12 行），驻留主体为 1 万 Option 数据对象）；</li>
  *   <li>{@code tree.build.10000}：10101 节点（100 组 × 100 子 + 根）模型构建 + 组件构造；</li>
  *   <li>{@code tree.expandAll.10000}：expandAll + 整帧绘制一并计时；</li>
  *   <li>{@code tree.paint}：展开态整帧 Median of 30（暖 10 帧，同 BenchRunner 帧场景惯例）。</li>
@@ -96,6 +98,17 @@ public final class UiLargeBench {
     private static final int[] SELECT_SIZES = {500, 2000, 10000};
     /** AstTree 规模：100 组 × 100 子 + 根 = 10101 节点。 */
     private static final int TREE_GROUPS = 100, TREE_CHILDREN = 100;
+
+    /**
+     * 窗口化弹层子组件数上界（P3-③ 后口径）：可见 6 行 ± ROW_H 缓冲（同 AstSelect selfCheck
+     * 的 ≤ 12 结构不变量）。
+     */
+    private static final int WINDOWED_ROW_CAP = 12;
+    /**
+     * AstSelect 选项行高（AstSelect.ROW_H 为 private，此处对齐其固定值 32——该值由
+     * AstSelect selfCheck 断言钉死，若变更本守卫的条目总高核对将响亮失败）。
+     */
+    private static final int SELECT_ROW_H = 32;
 
     /** filter 场景键入的 2 字符（MES 前缀，命中全部 1 万选项——重建最坏口径，同 spec「键入 2 字符」）。 */
     private static final String FILTER_2CH = "物料";
@@ -168,7 +181,7 @@ public final class UiLargeBench {
 
         // ---- select.build.{500,2000,10000}：构造 + 选项注入（计时本体）。----
         // 现场核对：无公开 setOptions API；rebuildList 为私有、仅由弹层打开触发——
-        // 全量添加成本归入 select.open.10000，本场景量数据注入本体。
+        // 重建成本归入 select.open.10000，本场景量数据注入本体。
         for (final int n : SELECT_SIZES) {
             oneShot("select.build." + n, new EdtOp() { public long run() {
                 long t0 = System.nanoTime();
@@ -191,7 +204,7 @@ public final class UiLargeBench {
             showInBench(s, BorderLayout.NORTH);
             long t0 = System.nanoTime();
             press(s);                                    // → togglePopup → showPopup（同步路径）
-            long openNs = System.nanoTime() - t0;        // rebuildList 全量添加 + popup.show
+            long openNs = System.nanoTime() - t0;        // rebuildList（数据段 + 窗口化布局）+ popup.show
             awaitPopup();
             long paintNs = paintFull();                  // 首次整帧绘制（含弹层）
             guardPopupRows(10000, "select.open");
@@ -202,8 +215,9 @@ public final class UiLargeBench {
         printBreakdown();
 
         // ---- select.filter.10000：键入 2 字符（命中全部 1 万——重建最坏口径）→ rebuildList + 重绘。----
-        // 现场核对：筛选输入框无 document/caret listener——文本仅经 showPopup（读 field.getText()）
-        // 应用，故计时经组件唯一的筛选应用路径（弹层打开）驱动，不修改组件。
+        // P3-③ 后 field 带 document listener（键入实时过滤）。本场景保持与前窗口化前一致的
+        // 「重开应用」计时口径（弹层打开，showPopup 读 field.getText()），前后对照可比；键入
+        // 本身（实时路径 rebuild）不计时。
         lastBreakdown = null;
         oneShot("select.filter.10000", new EdtOp() { public long run() {
             AstSelect s = freshSelect(10000);            // 未计时：每轮自含重建
@@ -212,14 +226,14 @@ public final class UiLargeBench {
             awaitPopup();
             JTextField f = findTextField(s);
             guard(f != null, "filterable Select 组件树内未找到筛选输入框 JTextField");
-            f.setText(FILTER_2CH);                       // 合成键入 2 字符
+            f.setText(FILTER_2CH);                       // 合成键入 2 字符（P3-③ 后即时触发实时重建，未计时）
             press(s);                                    // 未计时：收起
             long t0 = System.nanoTime();
             press(s);                                    // 计时：showPopup → rebuildList("物料") + popup.show
             long openNs = System.nanoTime() - t0;
             awaitPopup();
             long paintNs = paintFull();                  // 筛选重建后首次整帧绘制
-            guardPopupRows(10000, "select.filter");      // “物料”命中全部 → 仍 1 万行（最坏口径守卫）
+            guardPopupRows(10000, "select.filter");      // "物料"命中全部 → 数据段仍 1 万条目（最坏口径守卫）
             // 机制守卫（未计时）：子串命中可独立计算的子集 → 证明「文本 → rebuildList」管路真实生效
             f.setText(FILTER_SUBSET);
             press(s);
@@ -235,8 +249,8 @@ public final class UiLargeBench {
 
         // ---- select.mem.mb：10k 选项 heap 增量（gc×2 差值，指示性口径非精确）。----
         // 口径：全新空 Select 挂窗（自身与窗体分配在快照前完成）→ gc×2 → before → 注入 10k 选项
-        // + 弹层一次全量重建（1 万真实子行驻留——hidePopup 不清 optionList，结构性风险对象）
-        // → gc×2 → after → 差值 MB。
+        // + 弹层一次重建（P3-③ 窗口化后弹层驻留组件 ≤ 视口 ± 缓冲（≤12 行），驻留主体为
+        // 1 万 Option 数据对象）→ gc×2 → after → 差值 MB。
         final AstSelect[] memHolder = new AstSelect[1];
         Long memReady = edtBoxed(new Callable<Long>() { public Long call() {
             memHolder[0] = new AstSelect(false, true);
@@ -253,7 +267,7 @@ public final class UiLargeBench {
                 s.addOption(new AstSelect.Option(lb, lb));
             }
             guard(s.getOptions().size() == 10000, "heap 场景注入后选项数应为 10000，实际 " + s.getOptions().size());
-            press(s);                                    // 弹层全量重建：1 万真实子行驻留
+            press(s);                                    // 弹层重建：窗口化后驻留组件 ≤ 视口 ± 缓冲
             awaitPopup();
             guardPopupRows(10000, "select.mem");
             return Long.valueOf(1);
@@ -491,8 +505,14 @@ public final class UiLargeBench {
     }
 
     /**
-     * 打开态守卫：沿「弹层 → 内容面板 → 选项滚动面板 → 视图列表」取选项行真实子组件数，
-     * 断言等于期望（防测空壳——AstSelect 弹层选项为真实子组件全量添加）。
+     * 打开态守卫（P3-③ 窗口化口径适配，Ruling-2）：沿「弹层 → 内容面板 → 选项滚动面板 → 视图列表」核对——
+     * <ol>
+     *   <li><b>组件段</b>：子组件数 ∈ [1, {@link #WINDOWED_ROW_CAP}]——窗口化不变量
+     *       （仅视口 ±ROW_H 缓冲内的条目实例化，防测空壳语义不变：行必须真实存在）；</li>
+     *   <li><b>数据段</b>：视图首选高 == 期望条目数 × {@link #SELECT_ROW_H}——rebuildList
+     *       数据段产出的条目总数精确等于期望（替代原「全量子组件数 == 期望」的筛选精确性证明，
+     *       期望值仍由 {@link #expectedMatches(String, int)} 按组件同规则独立计算）。</li>
+     * </ol>
      */
     private static void guardPopupRows(int expect, String where) {
         JComponent pop = awaitPopup();
@@ -504,7 +524,12 @@ public final class UiLargeBench {
         guard(sp != null, where + "：弹层内容未找到选项滚动面板");
         Container list = (Container) sp.getViewport().getView();
         int rows = list.getComponentCount();
-        guard(rows == expect, where + "：选项行真实子组件数应为 " + expect + "，实际 " + rows);
+        guard(rows >= 1 && rows <= WINDOWED_ROW_CAP,
+                where + "：窗口化后选项行子组件数应 ∈ [1," + WINDOWED_ROW_CAP + "]，实际 " + rows);
+        int entriesH = list.getPreferredSize().height;
+        guard(entriesH == expect * SELECT_ROW_H,
+                where + "：数据段条目总高应为 " + expect + "×" + SELECT_ROW_H + "=" + (expect * SELECT_ROW_H)
+                        + "，实际 " + entriesH);
     }
 
     /** 树形守卫：总节点数 / 分组数 / 每组子数（防测空壳）。 */

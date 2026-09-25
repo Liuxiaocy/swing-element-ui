@@ -5,6 +5,9 @@
 ---
 
 ## [未发布]
+### Select 弹层窗口化 + 实时筛选（P3-③）
+- AstSelect 弹层窗口化（P3-③）：10k 选项弹层打开/筛选/滚动全链数百 ms 内（探针基线 196-205/149ms），弹层子组件数恒 ≤ 可见窗口（结构性断言）；筛选输入框补 document listener——键入实时过滤（修复与 Element filterable 语义偏差的缺陷）。UiLargeBench 前后对照见 docs/benchmarks/ui-large.md。
+
 ### 打印封装（P2-F）
 - 打印封装（P2-F）：新增 framework.util.PrintUtil——组件适宽缩放 + 纵向分页切片可打印（无头可测），printComponent/printTable 便捷入口（PrinterJob + 可选系统对话框，尺寸 finally 恢复）。自检 136→137 项。打印预览/页眉页脚/PDF V2。
 
