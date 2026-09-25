@@ -5,6 +5,9 @@
 ---
 
 ## [未发布]
+### 报警面板（阶段三）
+- AstAlarmPanel 报警面板（阶段三）：常驻报警墙——等级条目（INFO/WARNING/CRITICAL 派生墨）、未确认 CRITICAL 呼吸（Animator goLoop，动画开关降级静态）、acknowledge/acknowledgeAll 确认语义、未确认徽标与自动排序（未确认在前、同级时间倒序）、三回调。自检 137→138 项。声光/事件总线 V2。
+
 ### 表格编辑增强（阶段三）
 - 表格编辑增强（阶段三）：列级类型化编辑器（NUMBER/CHECKBOX/COMBO/DATE，AstTableColumn.editor 配置）、矩形区 Excel 粘贴批量录入（TSV 事务写入，类型拒绝整批回滚）、脏行标记与 commitDirtyRows/discardDirtyRows 批量提交约定 + 行首脏条视觉。V1 边界：无撤销/重做、无 onPasted 批量通知聚合（V2）。
 
