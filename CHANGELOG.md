@@ -5,6 +5,9 @@
 ---
 
 ## [未发布]
+### 表格编辑增强（阶段三）
+- 表格编辑增强（阶段三）：列级类型化编辑器（NUMBER/CHECKBOX/COMBO/DATE，AstTableColumn.editor 配置）、矩形区 Excel 粘贴批量录入（TSV 事务写入，类型拒绝整批回滚）、脏行标记与 commitDirtyRows/discardDirtyRows 批量提交约定 + 行首脏条视觉。
+
 ### Select 弹层窗口化 + 实时筛选（P3-③）
 - AstSelect 弹层窗口化（P3-③）：10k 选项弹层打开/筛选/滚动全链数百 ms 内（探针基线 196-205/149ms），弹层子组件数恒 ≤ 可见窗口（结构性断言）；筛选输入框补 document listener——键入实时过滤（修复与 Element filterable 语义偏差的缺陷）。UiLargeBench 前后对照见 docs/benchmarks/ui-large.md。
 
