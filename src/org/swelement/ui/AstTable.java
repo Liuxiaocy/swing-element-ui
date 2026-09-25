@@ -61,7 +61,8 @@ import java.util.function.Function;
  *       单元格进入文本编辑（Enter 提交 / Esc 取消），展开改为点击第一列行首 chevron。
  *       提交值写入内核编辑覆盖层（{@code raw 行 × 叶子列}），不写回
  *       {@link AstTableModel}（模型本体无写 API、不可变），取值口（渲染/过滤/
- *       {@link #getValueAt}）覆盖层优先，可经 {@code AstTableCore} 编辑监听做持久化。</li>
+ *       {@link #getValueAt}）覆盖层优先，可经 {@code AstTableCore} 编辑监听做持久化。
+ *       注（勘误债 2026-09-25）：模型另有 addRow/setRows/setSpan 等配置写 API——「不可变」指编辑通路不落模型。</li>
  *   <li><b>MULTIPLE 单击不再 toggle（Ctrl 才 toggle）</b>：1.x 多选模式单击即翻转选中；
  *       2.0 遵循 Swing 惯例——单击置选中（替换），Ctrl+单击 toggle，Shift 扩展区间，
  *       Ctrl+A 全选；展开详情行不可选。</li>

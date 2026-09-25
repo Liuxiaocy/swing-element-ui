@@ -2,8 +2,9 @@
 
 MES 最高频组件：批次表、参数录入表、报表共用的数据网格载体。`AstTable` 为门面
 （JTable 内核 mac 渲染层 + 表尾合计行），配套 `AstTableColumn` 列定义与
-`AstTableModel` 数据模型。**行号口径**：公开 API 的行参数一律为**数据视图行号**
-（排序 + 筛选后的可见数据行序，展开详情行不占号）；`getRowCount()` 含展开详情行
+`AstTableModel` 数据模型。**行号口径**：公开 API 的行参数一般为**数据视图行号**
+（排序 + 筛选后的可见数据行序，展开详情行不占号；例外：`setSpan`/`setRowStatus`
+的行锚点为 raw 原始行）；`getRowCount()` 含展开详情行
 （1.x 既有口径，有展开行时可大于最大有效数据行号）。线程口径：所有公开方法仅 EDT。
 
 ## 快速开始
@@ -88,7 +89,7 @@ table.clearFilter();                             // 清全部筛选
 
 - **双击单元格进入编辑**（Enter 提交 / Esc 取消）。1.x 的「双击切换展开」已让位——
   展开改为点击第一列行首 chevron。提交值写入内核编辑覆盖层，**不写回模型**
-  （模型不可变）；取值口（渲染/`getValueAt`/导出）覆盖层优先，所见即所得。
+  （编辑通路不落模型）；取值口（渲染/`getValueAt`/导出）覆盖层优先，所见即所得。
 - **列级类型化编辑器**（`AstTableColumn.EditorType`，构造后 `.editor(...)` 链式配置）：
   `TEXT` 文本（默认）/ `NUMBER` 数字（非法输入拒绝提交）/ `CHECKBOX` 布尔（翻转即提交）/
   `COMBO` 下拉（选项 = 列元数据，必须走 `editor(EditorType, String[])` 给定）/
@@ -294,7 +295,7 @@ AstTable 门面公开成员全列（3 构造器 + 43 方法；另有自检入口
 
 | 方法 | 说明 |
 |---|---|
-| `setSpan(int, int, int, int)` | 合并单元格（raw 行锚点；rowspan/colspan ≥ 1，越界抛 IndexOutOfBoundsException） |
+| `setSpan(int, int, int, int)` | 合并单元格（raw 行锚点；rowspan/colspan < 1 抛 IAE；rawRow/leafCol 越界抛 IndexOutOfBoundsException） |
 | `setRowStatus(int, Status)` | 行状态底色（null 抛 IAE） |
 
 ### 合计行
