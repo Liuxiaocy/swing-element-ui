@@ -716,8 +716,8 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
      * {@link #rebuildList(String)} 的滚动位策略重载（审查 Fix Round 1）。
      *
      * @param filter         筛选关键词，null 或空表示不过滤
-     * @param preserveScroll true = 保留浏览滚动位（「筛选未变、总高不减」的重建，如多选勾选/
-     *                       标签 × 关闭——旧行为即保留，回顶会让用户在长列表中丢失位置）；
+     * @param preserveScroll true = 保留浏览滚动位与实时筛选视图（「只变选择」的重建，如多选勾选/
+     *                       标签 × 关闭——filterable 时按当前输入框文本过滤，不丢键入筛选）；
      *                       false = 回顶（筛选变更 / 弹层打开——entries 总高可能小于原滚动位，
      *                       与 Element filterable「键入后从头浏览」语义一致，防越界空白弹层）。
      *                       保留时钳制到合法范围（新总高不足以支撑原滚动位时贴底/回顶，不空白）。
@@ -869,9 +869,11 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         }
         updateDisplay();
         if (multiple && popupShown) {
-            // 多选弹层保持打开：仅重放选中态（√ 标记）——保留浏览滚动位（审查 Fix Round 1：
-            // 筛选与总高均未变化，回顶会让用户在长多选列表中每勾/取消一项就丢失位置，旧实现即保留）。
-            rebuildList(null, true);
+            // 多选弹层保持打开：仅重放选中态（√ 标记）——保留浏览滚动位，且**保留实时筛选视图**：
+            // 筛选词取当前输入框文本（终审 Fix Round 2——fix round 1 的 null 会把键入筛选丢回
+            // 全量列表）；非 filterable 时 field 为 null → 不过滤。无激活筛选时筛选与总高均未
+            // 变化，回顶会让用户在长多选列表中每勾/取消一项就丢失位置（旧实现即保留滚动位）。
+            rebuildList(filterable ? field.getText() : null, true);
         } else {
             rebuildList(null);      // 单选：弹层随选中收起，重建只影响下次打开（回顶无可见影响）
         }
@@ -969,9 +971,10 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         tag.setOnClosed(() -> {
             selected.remove(o);
             updateDisplay();
-            // 标签 × 关闭：只变选择，筛选/总高不变——弹层若开着保留滚动位（与多选勾选同口径，
-            // 审查 Fix Round 1）；弹层没开时保留与否无差异（layoutWindow 门控在 popupShown）。
-            rebuildList(null, true);
+            // 标签 × 关闭：只变选择——弹层若开着保留滚动位与实时筛选视图（与多选勾选同口径，
+            // 终审 Fix Round 2：filterable 时按当前输入框文本过滤，不丢键入筛选）；弹层没开时
+            // 保留与否无差异（layoutWindow 门控在 popupShown）。
+            rebuildList(filterable ? field.getText() : null, true);
             repaint();
         });
         return tag;
@@ -1731,6 +1734,46 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                         : "取消勾选也应保留滚动位, y=" + ms2.optionScroll.getViewport().getViewPosition().y;
                 assert ms2.getSelected().isEmpty() : "取消勾选应生效";
                 ms2.dispatchEvent(new java.awt.event.MouseEvent(ms2, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                        System.currentTimeMillis(), 0, 10, 10, 0, false));   // 收尾收起弹层
+                // ⑻ 可筛选多选（终审 Fix Round 2）：弹层开着键入筛选后勾选，不得丢弃实时筛选视图——
+                //    (a) 列表仍为筛选后的条目集（总高不变，不跳回全量 2000）、首可见行含筛选词；
+                //    (b) 视口位置保持；(c) 勾选生效
+                AstSelect msw = new AstSelect(true, true);
+                for (int i = 0; i < 2000; i++) msw.addOption(new AstSelect.Option("选项" + i, "w" + i));
+                p.removeAll();
+                p.add(msw, BorderLayout.NORTH);
+                f.validate();
+                msw.dispatchEvent(new java.awt.event.MouseEvent(msw, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                        System.currentTimeMillis(), 0, 10, 10, 0, false));
+                assert msw.popupShown : "前置：可筛选多选弹层应已展开";
+                msw.field.setText("199");     // 命中 12 条：选项199、选项1199、选项1990..选项1999
+                int hFiltered = msw.optionList.getPreferredSize().height;
+                assert hFiltered == 12 * ROW_H
+                        : "前置：'199' 应命中 12 条目, 总高=" + hFiltered;
+                msw.optionScroll.getViewport().setViewPosition(new Point(0, 4 * ROW_H));
+                assert msw.optionScroll.getViewport().getViewPosition().y == 4 * ROW_H
+                        : "前置：应滚至 y=128, got " + msw.optionScroll.getViewport().getViewPosition().y;
+                OptionRow wTarget = null;
+                for (Component c : msw.optionList.getComponents()) {
+                    if (c instanceof OptionRow && ((OptionRow) c).option.label.equals("选项1992")) { wTarget = (OptionRow) c; break; }
+                }
+                assert wTarget != null : "前置：筛选窗口内应有 选项1992";
+                wTarget.dispatchEvent(new MouseEvent(wTarget, MouseEvent.MOUSE_PRESSED,
+                        System.currentTimeMillis(), 0, 10, 10, 1, false));
+                assert msw.optionList.getPreferredSize().height == hFiltered
+                        : "可筛选多选勾选不得丢弃筛选视图（总高应保持 12×32）, got "
+                          + msw.optionList.getPreferredSize().height;
+                assert msw.optionScroll.getViewport().getViewPosition().y == 4 * ROW_H
+                        : "可筛选多选勾选应保留视口位置, y=" + msw.optionScroll.getViewport().getViewPosition().y;
+                boolean wSel = msw.getSelected().size() == 1 && "w1992".equals(msw.getSelected().get(0).value);
+                assert wSel : "可筛选多选勾选应生效";
+                String wFirst = null;
+                for (Component c : msw.optionList.getComponents()) {
+                    if (c instanceof OptionRow) { wFirst = ((OptionRow) c).option.label; break; }
+                }
+                assert wFirst != null && wFirst.contains("199")
+                        : "勾选后首可见行应仍为筛选匹配项, got " + wFirst;
+                msw.dispatchEvent(new java.awt.event.MouseEvent(msw, java.awt.event.MouseEvent.MOUSE_PRESSED,
                         System.currentTimeMillis(), 0, 10, 10, 0, false));   // 收尾收起弹层
                 // ⑸ 10k 冒烟：打开 < 1s（结构性保证下应数十 ms）
                 AstSelect big10k = new AstSelect(true, false);
