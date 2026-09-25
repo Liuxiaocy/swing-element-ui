@@ -70,6 +70,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | Divider 分割线 | — | — |
 | Drawer 抽屉 | — | — |
 | Dropdown 下拉菜单 | — | — |
+| DynamicForm 动态表单 | [文档](docs/components/dynamicform.md) | — |
 | Funnel 漏斗图 | [文档](docs/components/funnel.md) | Showcase·图表 |
 | Form 表单 | — | Showcase·表单 |
 | Gauge 仪表盘 | [文档](docs/components/gauge.md) | Showcase·图表 |
@@ -108,6 +109,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | Tree 树形控件 | — | — |
 | Treemap 矩形树图 | [文档](docs/components/treemap.md) | Showcase·图表 |
 | WaterfallChart 瀑布图 | [文档](docs/components/waterfallchart.md) | Showcase·图表 |
+| Wizard 向导 | [文档](docs/components/wizard.md) | — |
 
 ## 数据可视化 V5 变更注记
 

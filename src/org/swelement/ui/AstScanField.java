@@ -91,6 +91,11 @@ public class AstScanField extends AstInput {
         getActionMap().put("astscan-commit", new AbstractAction() {
             @Override public void actionPerformed(ActionEvent e) { commit(); }
         });
+        // a11y 最小语义（B4）：扫码框 key state = 占位语义——内层文本域 AccessibleName
+        // = 占位提示（屏幕阅读器聚焦时播报"扫码输入"语义；值本身经 accessible text 读取）
+        //（null 守卫：门禁 JDK rt.jar 无 JComponent 级 AccessibleContext，旧 JDK 空操作）
+        javax.accessibility.AccessibleContext ac = focusTarget().getAccessibleContext();
+        if (ac != null) ac.setAccessibleName("扫码输入：" + placeholder);
     }
 
     // ==================== 公开 API ====================

@@ -905,10 +905,15 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             }
             hiddenTags = selected.size() - count;
             if (hiddenTags > 0) tagsPanel.add(createOverflowTag());
+            // a11y 最小语义（B4）：多选标签区 AccessibleName = 已选概要
+            tagsPanel.getAccessibleContext().setAccessibleName("已选 " + selected.size() + " 项");
         } else {
             display.setText(selected.isEmpty() ? "" : selected.get(0).label);
             // 显示区在空间不足时会省略号截断：完整内容必须经 tooltip 可见
             display.setToolTipText(selected.isEmpty() ? null : selected.get(0).label);
+            // a11y 最小语义（B4）：单选显示区 AccessibleName 与 tooltip 同源
+            display.getAccessibleContext().setAccessibleName(
+                    selected.isEmpty() ? null : selected.get(0).label);
         }
         tagsPanel.revalidate();
         tagsPanel.repaint();

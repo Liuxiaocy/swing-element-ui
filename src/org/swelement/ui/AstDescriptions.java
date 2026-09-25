@@ -161,6 +161,11 @@ public class AstDescriptions extends AstDisplayComponent {
         if (label == null) throw new IllegalArgumentException("label cannot be null");
         if (span < 1) throw new IllegalArgumentException("span must be >= 1: " + span);
         items.add(new Item(label, value, span));
+        // a11y 最小语义（B4）：条目变化同步 AccessibleName（tooltip 之外补屏幕阅读器语义）
+        //（null 守卫：门禁 JDK rt.jar 无 JComponent 级 AccessibleContext，旧 JDK 空操作）
+        javax.accessibility.AccessibleContext ac = getAccessibleContext();
+        if (ac != null) ac.setAccessibleName(
+                (title == null ? "描述列表" : title) + "：" + items.size() + " 项");
         revalidate();
         repaint();
     }
@@ -168,6 +173,10 @@ public class AstDescriptions extends AstDisplayComponent {
     /** 清空全部条目（清空后可重填）。变更 → revalidate+repaint。 */
     public void clearItems() {
         items.clear();
+        // a11y 最小语义（B4）：同步 AccessibleName（null 守卫同 addItem）
+        javax.accessibility.AccessibleContext ac = getAccessibleContext();
+        if (ac != null) ac.setAccessibleName(
+                (title == null ? "描述列表" : title) + "：0 项");
         revalidate();
         repaint();
     }

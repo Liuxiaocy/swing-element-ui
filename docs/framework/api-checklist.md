@@ -1,0 +1,73 @@
+# 公共 API 覆盖现状台账（工作台账）
+
+阶段三收尾（B4）：公共 API（组件/框架类）的文档与门禁覆盖现状清单 + 待补列表。
+**台账性质**——工作台账，非本轮全量补写；每完成一项就把对应行移入「已覆盖」。
+
+## 覆盖维度
+
+| 维度 | 说明 |
+|------|------|
+| selfCheck | 组件自带 `selfCheck()`，`java -ea` 下断言（build.bat 单项 + run-checks.bat 全量 140 项） |
+| 文档页 | `docs/components/<name>.md`（DocSnippetCheck 对示例代码真编译，防文档-代码漂移） |
+| README 索引 | `README.md` 组件表行（链接文档页或「—」） |
+| Showcase | `ComponentShowcase` 页内演示入口 |
+
+## 已覆盖（有文档页，45+2 篇）
+
+图表族：BarChart、LineChart、PieChart、Sparkline、RadarChart、ScatterChart、Gauge、
+Funnel、Heatmap、CalendarHeatmap、Treemap、SankeyChart、CandlestickChart、BoxPlotChart、
+WaterfallChart、ControlChart、ParetoChart、Gantt、WaferMap。
+
+表单/选择族：Button、Input、DatePicker、TimePicker、Select、Slider、Checkbox、Radio、
+Switch、ScanField、DynamicForm（B3 新增，建库即带文档页）。
+
+导航族：Breadcrumb、Steps、Menu、Pagination、Tabs、Wizard（B3 新增，建库即带文档页）。
+
+反馈族：Alert、Notification、ContextMenu。
+
+数据展示族：Badge、Collapse、Descriptions、Empty、Statistic、Tag、Timeline。
+
+框架：getting-started、theme-system、animation-system、async-and-throttle、i18n、
+printing、custom-component。
+
+## 待补列表（缺文档页，按用户感知优先级分组）
+
+### 高频（建议先补）
+
+- **Cascader** 级联选择——B2 后含多选语义（`setMultiple` 叶级勾选/`getSelectedPaths`），
+  文档缺口随多选能力放大；
+- **Form** 表单——`docs/components.md` §7.15 有段落但无独立页；DynamicForm 页已回链；
+- **Table** 表格——AstTable/AstTableCore/AstTableModel/AstTableColumn/AstTableBridgeModel
+  五文件，编辑增强/导出/筛选/合并单元格多个特性无独立页（V1 最大的文档缺口）；
+- **Tree** 树形控件；
+- **Dialog / MessageBox / Message** 弹层与消息三件套。
+
+### 中频
+
+- InputNumber、TextArea、Transfer、Dropdown、Drawer、Tooltip、RichTooltip、Popover、
+  Loading、Progress、ProgressOverlay、CircularProgress、Rate、Calendar、AutoComplete、
+  FloatField、Segmented、SplitButton、Carousel、ListPage。
+
+### 低频 / 基础
+
+- Icon（矢量图标目录）、Avatar、Card、Divider、Container、CloseButton、StyledLabel、
+  TriStateCheckBox。
+
+### 布局族（缺用户侧布局文档）
+
+Row、Column、Grid、Panel、Section、Split、Space——布局体系设计文档在
+`docs/superpowers/specs/2026-09-21-layout-system-design.md`（过程稿，不校验），
+面向使用者的布局页待补。
+
+### 框架类
+
+- 探针/基准三件套（`BenchRunner` / `UiLargeBench` / `MemoryProbe`）——运行口径散落在
+  类 javadoc 与 `docs/benchmarks/`，缺汇总页；
+- 组件基类四件套（`AstAbstractComponent` / `AstInteractiveComponent` /
+  `AstDisplayComponent` / `AstContainerComponent`）——custom-component.md 部分覆盖。
+
+## 约定
+
+1. 新组件自 B3 起建库即带文档页（DynamicForm/Wizard 先例）——缺口只出不进；
+2. 补文档时示例代码会被 DocSnippetCheck 真编译——先写代码后写文档，以编译兜底；
+3. 每补一页：`docs/components/<name>.md` + README 索引行 + （如适用）Showcase 入口。

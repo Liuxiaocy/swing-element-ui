@@ -5,6 +5,21 @@
 ---
 
 ## [未发布]
+### 可关闭 Tabs / 多选级联（阶段三收尾 B1/B2）
+- AstTabs 可关闭标签：`setTabClosable(index, closable)` + `removeTab(index)` + 多关闭监听器（`addTabCloseListener`）；可关闭标签标题尾部自绘 ×（AstIcon.CLOSE，命中区 = 标题尾部 16px，报警面板自绘命中先例）；关闭选中标签焦点移相邻（优先后继、末位取前驱）。单选/选中/键盘回归不回退。
+- AstCascader 多选级联：`setMultiple(true)` 叶级自绘勾选（仅叶子，父节点仍导航）、`getSelectedPaths()` 返回多条完整路径、显示区 Tag 样式简化直绘 pill（放不下折叠 +N、首个超宽省略号截断）；multiple=false 单选 API/渲染零变化（multiple 时 getSelectedPath 返回首条或空——javadoc 声明）。
+
+### 动态表单 + 向导（阶段三收尾 B3）
+- AstDynamicForm 动态表单（新组件，extends AstForm）：`FieldSpec`{label, inputType TEXT/NUMBER/DATE/SELECT/CHECKBOX, required, regex, defaultValue} 声明式规格，`addFieldSpec`/`clearFieldSpecs` + `build()` 构建期一次性展开为 addField（MES specs JSON 驱动录入的落地基础；JSON 解析不做——业务侧供 spec 列表，零依赖）；校验复用 validateForm。
+- AstWizard 向导（新组件）：步骤条复用 AstSteps + 内容卡 + 上一步/下一步/完成导航；`addStep(title, content[, validator])`/`setFinishAction`/`next()`/`previous()`/`getStepCount()`；`StepValidator` 校验失败阻止 next（previous 不校验）；末步按钮变「完成」，next() 不隐式完成。
+- 两组件均 selfCheck + 组件页（docs/components/dynamicform.md、wizard.md）+ 门禁挂项，自检 138→140 项。
+
+### 杂项收尾（阶段三收尾 B4）
+- a11y 最小语义巡检（五组件 AccessibleName 补齐；全面 AccessibleContext 改造 V2）：AstParetoChart 数据摘要、AstSelect 单选显示区/多选已选概要、AstScanField 内层文本域扫码语义、AstAlarmPanel 未确认/总条目数、AstDescriptions 标题与条目数。
+- MemoryProbe 内存探针（framework 手动 runner，照 UiLargeBench 惯例、不在门禁脚本）：面板装配/表格构建/弹层开合 500 轮后 gc×2 堆对照（指示性口径，7×24 挂机口径起步版）。
+- 文档：docs/framework/ci.md（GitHub Actions/Jenkins 挂 run-checks.bat 最小样例，非仓库 CI 配置——零基础设施承诺）、docs/framework/api-checklist.md（公共 API 覆盖台账 + 待补列表）。
+- **Upload 上传 / 树表格 V2 备忘（本轮不做，理由备案）**：Upload 与核心表单/表格场景耦合弱、独立文件管理语义（多文件队列/分片/进度/预览）自成体系，降 V2 单独立项；树表格为 AstTable 大改造（树形展开列 + 表格列族正交组合，牵动模型/渲染/选择三层），收益/风险比不支持本轮收尾内实施，降 V2。HiDPI 真机实测与 a11y AccessibleContext 全面改造同样降 V2（本轮无真机环境/需外部评审）。
+
 ### 报警面板（阶段三）
 - AstAlarmPanel 报警面板（阶段三）：常驻报警墙——等级条目（INFO/WARNING/CRITICAL 派生墨）、未确认 CRITICAL 呼吸（Animator goLoop，动画开关降级静态）、acknowledge/acknowledgeAll 确认语义、未确认徽标与自动排序（未确认在前、同级时间倒序）、三回调。自检 137→138 项。声光/事件总线 V2。
 
