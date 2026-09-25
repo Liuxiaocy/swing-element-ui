@@ -10,6 +10,8 @@ import org.swelement.framework.AstInteractiveComponent;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.FocusAdapter;
@@ -47,6 +49,9 @@ import java.util.List;
  *   <li>高度恒定（不随选择变化），避免弹层因宿主 resize 自行关闭</li>
  *   <li>尺寸档位：SIZE_LARGE(40) / SIZE_DEFAULT(32) / SIZE_SMALL(28)</li>
  *   <li>焦点管理：失焦/点外部/Esc 收起弹层</li>
+ *   <li>弹层窗口化（P3-③）：仅视口 ±ROW_H 缓冲内的条目实例化为组件——万级选项打开/筛选/滚动
+ *       成本 O(可见) 而非 O(选项数)；filterable 输入框带 document listener，键入实时过滤
+ *       （V1 同步不去抖，窗口化后重建便宜）。选项键盘导航为 V2（本无，正交增量）</li>
  * </ul>
  */
 public class AstSelect extends AstAbstractComponent implements FormValueProvider, FormInvalidMarker {
@@ -202,6 +207,15 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                 public void focusGained(FocusEvent e) { fieldFocus = true; repaint(); }
                 public void focusLost(FocusEvent e) { fieldFocus = false; repaint(); }
             });
+            // P3-③ 实时筛选（缺陷修复）：此前筛选文本只在弹层（重）打开时经 showPopup 应用——
+            // 键入不实时过滤，与 Element filterable 语义偏差。弹层开着时 document 事件同步
+            // rebuild（V1 不去抖：窗口化后 rebuild 便宜，spec §2.3）；弹层未开时跳过——
+            // 程序性 setText（选中回填 / × 清空）不做无谓重建，打开时 showPopup 会按当前文本重建。
+            field.getDocument().addDocumentListener(new DocumentListener() {
+                @Override public void insertUpdate(DocumentEvent e) { filterChanged(); }
+                @Override public void removeUpdate(DocumentEvent e) { filterChanged(); }
+                @Override public void changedUpdate(DocumentEvent e) { filterChanged(); }
+            });
             if (multiple) {
                 // 多选 + 可筛选：标签与输入框同排（标签取自身首选宽，输入框吃剩余宽度）
                 JPanel row = new JPanel(new BorderLayout());
@@ -251,7 +265,9 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         installFocusDismiss();
 
         optionList.setOpaque(false);
-        optionList.setLayout(new BoxLayout(optionList, BoxLayout.Y_AXIS));
+        // P3-③ 弹层窗口化：null 布局 + {@link #layoutWindow()} 手动 setBounds 定位（Ruling-1）——
+        // 仅视口 ±ROW_H 缓冲内的条目实例化为组件，弹层打开/筛选/滚动成本 O(可见) 而非 O(选项数)。
+        optionList.setLayout(null);
         // 选项多时弹层纵向滚动，而不是一直长高（长到比屏幕还高就没法用了）——
         // 做法与 AstInput 的建议弹层一致。
         optionScroll = new JScrollPane(optionList);
@@ -261,6 +277,8 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         optionScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         optionScroll.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
         optionScroll.getVerticalScrollBar().setUnitIncrement(ROW_H);
+        // P3-③ 窗口化触发源：视口滚动 / 尺寸变化 → 重新窗口化（layoutWindow）
+        optionScroll.getViewport().addChangeListener(e -> layoutWindow());
         // 弹层内容区与边缘留白（Element Plus el-select-dropdown 为 padding: 6px 0，本库归档
         // 就近 token：6→spaceSm(8)，spec §9.3）：上下空白，选项文字不贴弹层边缘。左/右为 0 —— 选项行自带左内距。
         popup.getContent().setBorder(new EmptyBorder(theme().getSpaceSm(), 0, theme().getSpaceSm(), 0));
@@ -616,6 +634,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                 popup.getContent().getPreferredSize().height));
         popup.show(this, 0, getHeight());
         popupShown = true;
+        layoutWindow();     // P3-③：弹层打开（viewport 范围就绪）后再窗口化一次，保证打开即有可见行
         anim.goTo("arrow", 1f);
         repaint();
     }
@@ -661,53 +680,147 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     }
 
     /**
-     * 重建选项列表：按筛选条件过滤，支持分组标题，无匹配时显示"无匹配数据"。
+     * 窗口化条目（P3-③）：弹层数据通路的产物 —— 分组标题（String 标记）或选项（Option 引用）。
+     * <p>数据段 O(n) 扫描填充、零组件创建；{@link #layoutWindow()} 仅把与视口相交的条目
+     * 实例化为组件。String = 分组标题文本（分组变更标记），Option = 选项行数据。</p>
+     */
+    private final List<Object> entries = new ArrayList<>();
+
+    /**
+     * 重建选项列表（P3-③ 两段式：数据段 + 布局段）：按筛选条件过滤，支持分组标题，
+     * 无匹配时显示"无匹配数据"。
+     * <ul>
+     *   <li><b>数据段</b>：O(n) 过滤扫描产出 {@link #entries}（分组标题标记 / Option 引用），
+     *       <b>零组件创建</b>；总高 = Σ 条目高（OPTION = {@link #ROW_H}；GROUP = 现场组标题首选高，
+     *       每次重建至多度量一次——一次性原型 label 不入组件树，与 {@link #createGroupLabel(String)}
+     *       同一构造避免两套口径漂移）。</li>
+     *   <li><b>布局段</b>：optionList 为 null 布局（构造期设定），preferred = 总高；可视高仍限在
+     *       MAX_VISIBLE_ROWS*ROW_H——限高必须加在 optionScroll 上而不是 optionList 上
+     *       （历史教训沿用：若把 view 首选高压到 cap，viewport extent == view 首选高，
+     *       滚动条按「不需要」处理；保持 view 自然总高，滚动条按 AS_NEEDED 出现）。
+     *       随后 {@link #layoutWindow()} 仅实例化/定位与视口相交的条目（±ROW_H 缓冲）。</li>
+     * </ul>
+     * 「无匹配数据」空态为单 label 直接放置（非窗口化，spec §2.4）；高度口径与旧实现一致
+     * （空态时弹层高 = 空态 label 首选高）。
+     * <p>实时筛选（缺陷修复）：field 的 document listener 在弹层开着时以 field.getText()
+     * 调用本方法——V1 同步、不去抖，窗口化后本方法为 O(n) 扫描 + O(可见) 组件创建，键入可承受。</p>
      *
      * @param filter 筛选关键词，null 或空表示不过滤
      */
     private void rebuildList(String filter) {
-        optionList.removeAll();
+        // --- 数据段：O(n) 过滤扫描，零组件创建 ---
+        entries.clear();
         String lastGroup = null;
         for (Option o : options) {
             if (filter != null && !filter.isEmpty() && !matches(o.label, filter)) continue;
             if (o.group != null && !o.group.equals(lastGroup)) {
                 lastGroup = o.group;
-                JLabel g = new JLabel(o.group);
-                g.setForeground(theme().getTextSecondary()); // S-1：原硬编码 0x909399 系 light 值
-                g.setFont(theme().getFontSmall());
-                g.setBorder(new EmptyBorder(theme().getSpaceSm(), theme().getSpaceMd(), theme().getSpaceXs(), 0)); // 归档：6→spaceSm、12→spaceMd、4→spaceXs（spec §9.3）
-                optionList.add(g);
+                entries.add(o.group);            // String = 分组标题标记
             }
-            optionList.add(new OptionRow(o));
+            entries.add(o);
         }
-        if (optionList.getComponentCount() == 0) {
-            JLabel empty = new JLabel("无匹配数据");
+        int groupH = -1, total = 0;
+        for (Object e : entries) {
+            if (e instanceof String) {
+                if (groupH < 0) groupH = measureGroupHeaderH();
+                total += groupH;
+            } else {
+                total += ROW_H;
+            }
+        }
+        // --- 布局段准备：清组件树 + 总高口径（组件由 layoutWindow 按窗口实例化）---
+        optionList.removeAll();
+        if (entries.isEmpty()) {
+            JLabel empty = new JLabel("无匹配数据");   // 既有文案；迁 AstMessages 属 P1-E 后续批次（spec §5 裁定）
             empty.setForeground(theme().getTextSecondary()); // S-1：原硬编码 0x909399 系 light 值
             empty.setBorder(new EmptyBorder(theme().getSpaceSm(), theme().getSpaceMd(), theme().getSpaceSm(), 0)); // 归档：10→spaceSm、12→spaceMd（spec §9.3）
+            Dimension ep = empty.getPreferredSize();
+            empty.setBounds(0, 0, Math.max(180, getWidth()), ep.height);
             optionList.add(empty);
+            total = ep.height;                       // 与旧实现一致：空态时弹层高 = 空态 label 高
         }
-        capOptionListHeight();
+        optionList.setPreferredSize(new Dimension(Math.max(180, getWidth()), total));
+        optionScroll.setPreferredSize(new Dimension(Math.max(180, getWidth()),
+                Math.min(total, MAX_VISIBLE_ROWS * ROW_H)));
+        // 重建即回到列表顶部：筛选变更后 entries 总高可能小于原滚动位（视口 y 越界 → 空白弹层），
+        // 与 Element filterable 语义一致（键入后从头浏览）。setViewPosition 触发视口
+        // ChangeListener → layoutWindow 按新窗口布局。
+        optionScroll.getViewport().setViewPosition(new Point(0, 0));
         optionList.revalidate();
         optionList.repaint();
+        layoutWindow();
     }
 
     /**
-     * 给选项列表限高：超过 MAX_VISIBLE_ROWS 行就交给滚动条，弹层不再无限长高。
-     * <p>
-     * <b>限高必须加在 JScrollPane 上，而不是 optionList 上</b>：
-     * 若把 optionList 的首选高强行压到 cap，viewport extent == view 首选高，
-     * JScrollPane 认为「不需要滚动条」，同时 BoxLayout 会把子行压扁塞进 192px
-     * （12 行 × 32px 被压成每行 16px）——即用户看到的「没有滚动条、所有项目互相堆叠」。
-     * 正确做法：optionList 保持自然高度（子行首选高之和），只把「弹层里可见部分」
-     * （optionScroll 的首选高）限制在 cap；这样 view 首选高 &gt; viewport extent，
-     * 滚动条按 AS_NEEDED 出现，行高不再被压缩。
+     * 窗口化布局（P3-③，Ruling-1）：仅实例化/定位与 optionScroll 视口相交的条目
+     * （±{@link #ROW_H} 缓冲），越窗组件移除。
+     * <p><b>结构性不变量</b>：弹层打开后 optionList 子组件数 ≤ 可见行数 + 缓冲——
+     * 视口 192px + 上下各 32px 缓冲 = 256px 窗口，条目最小 32px/行 → 恒 ≤ 9
+     * （selfCheck 以 ≤ 12 断言；万级/百万级选项下组件数恒小）。</p>
+     * <p><b>触发时机</b>：optionScroll viewport ChangeListener（滚动/视口尺寸变化）、
+     * 弹层打开（showPopup）、rebuildList 之后。</p>
+     * <p><b>复杂度</b>：线性扫描 entries 定位相交区间，末端提前退出——每次滚动/重建一次
+     * O(n)，10k 条目 ~0.1ms 量级，V1 可接受（裁定 Ruling-1；二分优化属 V2）。
+     * 每窗重建组件（不池化复用）同属 V1 裁定（spec §4）。</p>
+     * <p>弹层未开（popupShown = false）时直接跳过：视口尚无真实范围，组件创建推迟到
+     * showPopup 打开弹层后进行，程序性 rebuild（选中/清空回填）保持零窗口成本。</p>
      */
-    private void capOptionListHeight() {
-        int total = 0;
-        for (Component c : optionList.getComponents()) total += c.getPreferredSize().height;
-        int cap = MAX_VISIBLE_ROWS * ROW_H;
-        optionList.setPreferredSize(null);   // 恢复自然高度（BoxLayout 按子项累加），滚动才成立
-        optionScroll.setPreferredSize(new Dimension(Math.max(180, getWidth()), Math.min(total, cap)));
+    private void layoutWindow() {
+        if (entries.isEmpty() || !popupShown) return;
+        Rectangle vis = optionScroll.getViewport().getViewRect();
+        int vh = vis.height > 0 ? vis.height : optionScroll.getPreferredSize().height; // 弹层刚开尚未布局时退回限高
+        int top = vis.y - ROW_H, bottom = vis.y + vh + ROW_H;
+        int w = optionList.getWidth() > 0 ? optionList.getWidth() : Math.max(180, getWidth());
+        int groupH = -1;
+        optionList.removeAll();
+        int y = 0;
+        for (Object e : entries) {
+            int h;
+            if (e instanceof String) {
+                if (groupH < 0) groupH = measureGroupHeaderH();
+                h = groupH;
+            } else {
+                h = ROW_H;
+            }
+            if (y >= bottom) break;                  // 窗口之后条目不必再扫（y 单调递增）
+            if (y + h > top && y < bottom) {         // 与 [top, bottom) 相交才实例化
+                Component c = (e instanceof String) ? createGroupLabel((String) e) : new OptionRow((Option) e);
+                c.setBounds(0, y, w, h);
+                optionList.add(c);
+            }
+            y += h;
+        }
+        optionList.repaint();    // null 布局 + preferredSize 已定：无需 revalidate，重绘窗口组件即可
+    }
+
+    /**
+     * 筛选输入变化（document 事件，P3-③ 实时筛选缺陷修复）：弹层开着则同步重建（V1 不去抖）。
+     */
+    private void filterChanged() {
+        if (popupShown) rebuildList(field.getText());
+    }
+
+    /**
+     * 构造分组标题 label（数据度量与窗口布局共用同一构造，避免两套口径漂移）。
+     *
+     * @param group 分组名称
+     * @return 分组标题 label
+     */
+    private JLabel createGroupLabel(String group) {
+        JLabel g = new JLabel(group);
+        g.setForeground(theme().getTextSecondary()); // S-1：原硬编码 0x909399 系 light 值
+        g.setFont(theme().getFontSmall());
+        g.setBorder(new EmptyBorder(theme().getSpaceSm(), theme().getSpaceMd(), theme().getSpaceXs(), 0)); // 归档：6→spaceSm、12→spaceMd、4→spaceXs（spec §9.3）
+        return g;
+    }
+
+    /**
+     * 分组标题首选高（现场度量：一次性原型 label，不入组件树）。
+     *
+     * @return 组标题条目高度（px）
+     */
+    private int measureGroupHeaderH() {
+        return createGroupLabel("测").getPreferredSize().height;
     }
 
     /**
@@ -1428,13 +1541,18 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                 bigGeom[2] = list.getHeight();
                 // (2) 滚动条出现
                 vsbShown[0] = sp.getVerticalScrollBar().isVisible();
-                // (3) 行不被压扁：每行 32px、自上而下依次排列、互不重叠
-                int expectY = 0, ok = list.getComponentCount() > 0 ? 1 : 0;
+                // (3) 行不被压扁（P3-③ 窗口化口径适配，Ruling-2）：子组件只含视口 ±ROW_H 缓冲内的
+                //     条目——语义从「全部 12 行依次排列到 384px」适配为「窗口内行按条目位 32px
+                //     依次排列、不压扁不重叠」，且子组件数 < 12（192px 视口 + 64px 缓冲装不下
+                //     12 行——子集本身即窗口化生效的结构证明；「列表总高 384」语义由下方
+                //     bigGeom[1]/bigGeom[2] 断言继续承载）。
+                int rowCount = list.getComponentCount(), expectY = 0;
+                boolean ok = rowCount > 0 && rowCount <= 12;
                 for (Component c : list.getComponents()) {
-                    if (c.getY() != expectY || c.getHeight() != ROW_H) { ok = 0; break; }
+                    if (c.getY() != expectY || c.getHeight() != ROW_H) { ok = false; break; }
                     expectY += ROW_H;
                 }
-                rowsClean[0] = ok == 1 && expectY == 12 * ROW_H;
+                rowsClean[0] = ok && rowCount < 12;
                 // (4) 弹层内容区上下留白 6px（对齐 Element Plus el-select-dropdown）
                 Insets cin = content.getInsets();
                 padTB[0] = cin.top;
@@ -1457,6 +1575,142 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             assert rowsClean[0] : "选项行应按 32px 行高依次排列、互不重叠（堆叠回归）";
             assert padTB[0] == theme().getSpaceSm() && padTB[1] == theme().getSpaceSm()
                     : "下拉弹层内容区上下留白应为 spaceSm（原 6 归档 +2，spec §9.3），实际 top=" + padTB[0] + " bottom=" + padTB[1];
+        }
+
+        // ==================== P3-③ 弹层窗口化 + 实时筛选（结构性 + 行为）====================
+        // ⑴ 结构不变量：2000 选项弹层打开后 optionList 子组件数 ≤ 12（可见 6 行 ± ROW_H 缓冲）——
+        //    万级选项下组件数恒小（结构性保证，百万选项同样成立）；
+        // ⑵ 实时筛选（缺陷修复）：弹层开着 setText（不重开）→ 立即过滤（document listener）；
+        // ⑶ 滚动换窗：viewport 滚至中段 → 窗口实例化中段条目（条目位 y 对应）；
+        // ⑷ 交互回归：分组标题随窗口实例化 + 点击可见行选中（单选选中后收起）；
+        // ⑸ 10k 冒烟：弹层打开 < 1s（结构性保证下应数十 ms）。
+        final Throwable[] errWA = {null}, errWB = {null};
+        final int[] winCount = {-1, -1, -1};     // ⑴ 2000 项 / ⑷ 分组项 / ⑸ 10k 项 打开态子组件数
+        final String[] liveFirst = {null};       // ⑵ 实时筛选后首个可见行 label
+        final String[] midLabel = {null};        // ⑶ 滚动换窗后中段行 label
+        final int[] midY = {-1};                 // ⑶ 中段行条目位 y
+        final long[] open10kMs = {-1};           // ⑸ 10k 打开耗时（ms）
+        final AstSelect[] wsRef = {null};
+        final JFrame[] holderW = {null};
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                if (GraphicsEnvironment.isHeadless()) return;
+                AstSelect ws = new AstSelect(false, true);
+                for (int i = 0; i < 2000; i++) ws.addOption(new AstSelect.Option("选项" + i, "v" + i));
+                wsRef[0] = ws;
+                JFrame f = new JFrame();
+                JPanel p = new JPanel(new BorderLayout());
+                p.add(ws, BorderLayout.NORTH);
+                f.setContentPane(p);
+                f.setSize(340, 400);
+                f.setLocation(-3000, -3000);
+                f.setVisible(true);
+                f.validate();
+                holderW[0] = f;
+                // 展开弹层（按下非清空区 → togglePopup → showPopup，同上方块配方）
+                ws.dispatchEvent(new java.awt.event.MouseEvent(ws, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                        System.currentTimeMillis(), 0, 10, 10, 0, false));
+                // ⑴ 结构不变量：窗口化后子组件数 ≤ 12
+                winCount[0] = ws.optionList.getComponentCount();
+                assert winCount[0] >= 1 && winCount[0] <= 12
+                        : "窗口化不变量：2000 选项弹层子组件数应 ≤ 12, got " + winCount[0];
+                // ⑶ 滚动换窗：清筛选恢复全量 → 滚至 y=1000*ROW_H，窗口应实例化 选项1000@32000
+                ws.field.setText("");
+                ws.optionScroll.getViewport().setViewPosition(new Point(0, 1000 * ROW_H));
+                for (Component c : ws.optionList.getComponents()) {
+                    if (c instanceof OptionRow && ((OptionRow) c).option.label.equals("选项1000")) {
+                        midLabel[0] = ((OptionRow) c).option.label;
+                        midY[0] = c.getY();
+                        break;
+                    }
+                }
+                assert "选项1000".equals(midLabel[0]) && midY[0] == 1000 * ROW_H
+                        : "滚动换窗：视口 y=32000 应实例化 选项1000@32000, got " + midLabel[0] + "@" + midY[0];
+                ws.hidePopup();
+                // ⑷ 分组标题窗口化 + 点击可见行选中（单选选中后收起）
+                AstSelect gs = new AstSelect(false, false);
+                for (int i = 0; i < 20; i++) {
+                    gs.addOption(new AstSelect.Option("城市" + i, "c" + i, i < 10 ? "组甲" : "组乙", false));
+                }
+                p.removeAll();
+                p.add(gs, BorderLayout.NORTH);
+                f.validate();
+                gs.dispatchEvent(new java.awt.event.MouseEvent(gs, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                        System.currentTimeMillis(), 0, 10, 10, 0, false));
+                winCount[1] = gs.optionList.getComponentCount();
+                assert winCount[1] >= 1 && winCount[1] <= 12
+                        : "分组弹层子组件数应 ≤ 12, got " + winCount[1];
+                boolean hasGroup = false;
+                for (Component c : gs.optionList.getComponents()) {
+                    if (c instanceof JLabel && "组甲".equals(((JLabel) c).getText())) hasGroup = true;
+                }
+                assert hasGroup : "分组标题应随窗口实例化（顶部窗口含 组甲）";
+                OptionRow target = null;
+                for (Component c : gs.optionList.getComponents()) {
+                    if (c instanceof OptionRow) { target = (OptionRow) c; break; }
+                }
+                assert target != null : "窗口内应有选项行";
+                Option clicked = target.option;
+                target.dispatchEvent(new MouseEvent(target, MouseEvent.MOUSE_PRESSED,
+                        System.currentTimeMillis(), 0, 10, 10, 1, false));
+                assert clicked.value.equals(gs.getSelectedValue())
+                        : "点击可见行应选中该行, got " + gs.getSelectedValue();
+                assert !gs.popupShown : "单选选中后弹层应收起";
+                // ⑸ 10k 冒烟：打开 < 1s（结构性保证下应数十 ms）
+                AstSelect big10k = new AstSelect(true, false);
+                for (int i = 0; i < 10000; i++) big10k.addOption(new AstSelect.Option("项" + i, "k" + i));
+                p.removeAll();
+                p.add(big10k, BorderLayout.NORTH);
+                f.validate();
+                long t0 = System.nanoTime();
+                big10k.dispatchEvent(new java.awt.event.MouseEvent(big10k, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                        System.currentTimeMillis(), 0, 10, 10, 0, false));
+                open10kMs[0] = (System.nanoTime() - t0) / 1_000_000L;
+                winCount[2] = big10k.optionList.getComponentCount();
+                assert open10kMs[0] < 1000
+                        : "10k 选项弹层打开应 < 1s（窗口化）, got " + open10kMs[0] + "ms";
+                assert winCount[2] >= 1 && winCount[2] <= 12
+                        : "10k 弹层子组件数应 ≤ 12, got " + winCount[2];
+                big10k.dispatchEvent(new java.awt.event.MouseEvent(big10k, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                        System.currentTimeMillis(), 0, 10, 10, 0, false));   // 收尾收起弹层
+            });
+        } catch (Throwable t) { errWA[0] = t; }
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                if (GraphicsEnvironment.isHeadless()) return;
+                AstSelect ws = wsRef[0];
+                if (ws == null) return;
+                // ⑵ 实时筛选（缺陷修复）：弹层开着 setText（不重开）→ 立即过滤
+                ws.dispatchEvent(new java.awt.event.MouseEvent(ws, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                        System.currentTimeMillis(), 0, 10, 10, 0, false));   // 展开弹层（toggle）
+                if (!ws.popupShown) {
+                    // 前块 A 若断言中止，弹层可能仍开着（首按成了收起）——再按一拍确保展开
+                    ws.dispatchEvent(new java.awt.event.MouseEvent(ws, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), 0, 10, 10, 0, false));
+                }
+                assert ws.popupShown : "前置：弹层应已展开";
+                try {
+                    ws.field.setText("1993");
+                    String first = null;
+                    for (Component c : ws.optionList.getComponents()) {
+                        if (c instanceof OptionRow) { first = ((OptionRow) c).option.label; break; }
+                    }
+                    liveFirst[0] = first;
+                    assert "选项1993".equals(first)
+                            : "实时筛选：弹层开着键入应立即过滤出 选项1993, got " + first;
+                } finally {
+                    if (ws.popupShown) ws.hidePopup();
+                }
+            });
+        } catch (Throwable t) { errWB[0] = t; }
+        finally {
+            try { SwingUtilities.invokeAndWait(() -> { if (holderW[0] != null) { holderW[0].dispose(); holderW[0] = null; } }); }
+            catch (Throwable ignored) { /* 不掩盖原始断言错误 */ }
+        }
+        if (errWA[0] != null || errWB[0] != null) {
+            // 两个 invokeAndWait 块的错误合并抛出——单次运行即可暴露全部结构性失败（RED 证据）
+            throw new RuntimeException("P3-③ 窗口化自检失败：A=" + rootCause(errWA[0]) + "；B=" + rootCause(errWB[0]),
+                    errWA[0] != null ? errWA[0] : errWB[0]);
         }
 
         // ---- 双主题对比度矩阵：选中项 primary 文字 on 白/hover 底（对绘制实际使用的色断言）----
@@ -1591,6 +1845,17 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
      */
     private static void clearBtnClickForTest(AstSelect sel) {
         sel.handlePress(sel.getWidth() - 18, sel.getHeight() / 2);
+    }
+
+    /**
+     * 测试辅助：沿 cause 链取最内层异常（invokeAndWait 包裹的 AssertionError 的实际消息，自检报告用）。
+     *
+     * @param t 原始异常，可为 null
+     * @return 最内层异常的 toString，null 入参返回 "null"
+     */
+    private static String rootCause(Throwable t) {
+        while (t != null && t.getCause() != null) t = t.getCause();
+        return t == null ? "null" : t.toString();
     }
 
     /**
