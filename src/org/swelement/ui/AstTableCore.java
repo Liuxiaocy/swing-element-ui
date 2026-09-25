@@ -37,6 +37,7 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseMotionAdapter;
 import java.awt.image.BufferedImage;
+import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.EventObject;
 import java.util.HashMap;
@@ -1054,6 +1055,74 @@ class AstTableCore extends JComponent {
         else table.repaint();
     }
 
+    // ===================== P3 共享类型转换（Ruling-2：编辑器提交与粘贴校验单一来源）=====================
+
+    /**
+     * 列类型值转换（Ruling-2 单一来源）：类型化编辑器提交（NUMBER 格式器解析）与
+     * 矩形粘贴逐格校验共用本方法，保证两通路同一转换语义。语义：
+     * <ul>
+     *   <li>TEXT：原样返回（字符串不过滤）；</li>
+     *   <li>NUMBER：Number 原样；数字字面量（首尾空白容忍）→ Integer / Long / Double
+     *       （整型优先）；空串 → {@code ""}（清格语义，渲染为空）；其余拒绝；</li>
+     *   <li>CHECKBOX：Boolean 原样；{@code "true"/"1"} → TRUE、{@code "false"/"0"} → FALSE
+     *       （忽略大小写）；其余拒绝；</li>
+     *   <li>COMBO：与列选项精确匹配的字符串原样返回；其余拒绝；</li>
+     *   <li>DATE：LocalDate 原样；ISO-8601（yyyy-MM-dd）文本 → LocalDate（与 DATE 编辑器
+     *       输出类型一致）；空串 → {@code ""}（清格语义）；其余拒绝。</li>
+     * </ul>
+     *
+     * @param type 列编辑器类型（null 按 TEXT）
+     * @param v    待转换值（编辑器提交值 / 剪贴板单元格文本）
+     * @param col  列元数据（COMBO 选项来源；可为 null，COMBO 无列元数据时一律拒绝）
+     * @return 转换后的类型化值
+     * @throws java.text.ParseException 转换失败（消息含原值；拒绝口径由调用方决定——
+     *         编辑器拒绝提交、粘贴整批拒绝）
+     */
+    static Object convertEditorValue(AstTableColumn.EditorType type, Object v, AstTableColumn col)
+            throws java.text.ParseException {
+        if (type == null) type = AstTableColumn.EditorType.TEXT;
+        if (v == null) return "";
+        switch (type) {
+            case NUMBER: {
+                if (v instanceof Number) return v;
+                String s = String.valueOf(v).trim();
+                if (s.isEmpty()) return "";
+                try { return Integer.valueOf(s); } catch (NumberFormatException e) { }
+                try { return Long.valueOf(s); } catch (NumberFormatException e) { }
+                try { return Double.valueOf(s); } catch (NumberFormatException e) {
+                    throw new java.text.ParseException("不是有效数字: " + s, 0);
+                }
+            }
+            case CHECKBOX: {
+                if (v instanceof Boolean) return v;
+                String s = String.valueOf(v).trim();
+                if (s.equalsIgnoreCase("true") || s.equals("1")) return Boolean.TRUE;
+                if (s.equalsIgnoreCase("false") || s.equals("0")) return Boolean.FALSE;
+                throw new java.text.ParseException("不是有效布尔值: " + s, 0);
+            }
+            case COMBO: {
+                String s = String.valueOf(v).trim();
+                String[] opts = col == null ? null : col.getComboOptions();
+                if (opts != null) {
+                    for (String o : opts) if (s.equals(o)) return s;
+                }
+                throw new java.text.ParseException("不是有效选项: " + s, 0);
+            }
+            case DATE: {
+                if (v instanceof LocalDate) return v;
+                String s = String.valueOf(v).trim();
+                if (s.isEmpty()) return "";
+                try {
+                    return LocalDate.parse(s);
+                } catch (java.time.format.DateTimeParseException e) {
+                    throw new java.text.ParseException("不是有效日期: " + s, 0);
+                }
+            }
+            default:
+                return v;   // TEXT：原样
+        }
+    }
+
     // ===================== mac 渲染层颜色派生（绘制与断言同一口径）=====================
 
     private static Theme th() { return ThemeManager.getCurrent(); }
@@ -1960,37 +2029,110 @@ class AstTableCore extends JComponent {
         }
     }
 
-    /** 单元格编辑器（双击进入；主题化 JTextField；Enter 提交 / Esc 取消为原生行为）。 */
+    /**
+     * 单元格编辑器（双击进入；按列 {@link AstTableColumn.EditorType} 分派——P3 阶段三）：
+     * TEXT=主题化 JTextField（现状）、NUMBER=JFormattedTextField（共享转换，非法输入不提交）、
+     * CHECKBOX=JCheckBox（翻转即提交）、COMBO=JComboBox（选项 = 列元数据，选择即提交）、
+     * DATE=AstDatePicker 弹层（编辑开始即弹，选即提交）。
+     * 提交通路不变：Enter/Esc 为原生行为，提交仍写编辑覆盖层 + 通知 CellEditListener。
+     */
     private class ElementCellEditor extends DefaultCellEditor {
-        ElementCellEditor() { super(new JTextField()); setClickCountToStart(2); }
+        /** 当前编辑列类型（每次进入编辑按列元数据刷新）。 */
+        private AstTableColumn.EditorType currentType = AstTableColumn.EditorType.TEXT;
+        /** NUMBER 编辑组件（懒建复用；Enter 提交经 delegate，与 DefaultCellEditor(JTextField) 同装配）。 */
+        private JFormattedTextField numberField;
+        /** CHECKBOX 编辑组件（懒建复用；翻转即提交经 delegate，与 DefaultCellEditor(JCheckBox) 同装配）。 */
+        private JCheckBox checkbox;
+        /** COMBO 编辑组件（懒建复用；选择即提交经 delegate，与 DefaultCellEditor(JComboBox) 同装配）。 */
+        private JComboBox combo;
+        /** DATE 编辑组件（懒建复用；AstDatePicker 弹层，选即提交）。 */
+        private AstDatePicker datePicker;
 
-        /**
-         * 提交值类型重建：JTextField 文本在原值为 Number 时按原类型重建
-         * （等价 JTable 默认 GenericEditor 的构造器转换），保持模型值类型稳定。
-         */
-        @Override public Object getCellEditorValue() {
-            Object v = super.getCellEditorValue();   // String
-            try {
-                int er = table.getEditingRow(), ec = table.getEditingColumn();
-                if (er >= 0 && ec >= 0 && v instanceof String) {
-                    Object cur = table.getValueAt(er, ec);
-                    if (cur != null && cur instanceof Number) {
-                        java.lang.reflect.Constructor<?> ctor =
-                            cur.getClass().getConstructor(String.class);
-                        Object rebuilt = ctor.newInstance((String) v);
-                        if (rebuilt != null) return rebuilt;
-                    }
-                }
-            } catch (Exception ignore) {
-                // 转换失败按原字符串提交（GenericEditor 宽松版）
-            }
-            return v;
-        }
+        ElementCellEditor() { super(new JTextField()); setClickCountToStart(2); }
 
         @Override public Component getTableCellEditorComponent(JTable t, Object value,
                 boolean isSelected, int row, int column) {
-            JTextField tf = (JTextField) super.getTableCellEditorComponent(t, value, isSelected, row, column);
+            int leaf = t.convertColumnIndexToModel(column);
+            AstTableColumn col = (leaf >= 0 && leaf < src.leafCount())
+                ? src.getLeafColumns().get(leaf) : null;
+            currentType = col != null ? col.getEditorType() : AstTableColumn.EditorType.TEXT;
             Theme theme = th();
+            switch (currentType) {
+                case NUMBER: {
+                    if (numberField == null) {
+                        numberField = new JFormattedTextField();
+                        numberField.setFormatterFactory(new javax.swing.text.DefaultFormatterFactory(
+                            new ColumnNumberFormatter()));
+                        numberField.addActionListener(delegate);
+                    }
+                    numberField.setText(value == null ? "" : String.valueOf(value));
+                    styleEditorField(numberField, theme);
+                    return numberField;
+                }
+                case CHECKBOX: {
+                    if (checkbox == null) checkbox = new JCheckBox();
+                    checkbox.removeItemListener(delegate);   // 装配期先摘：setSelected 不误触发提交
+                    checkbox.setSelected(Boolean.TRUE.equals(value));
+                    checkbox.setHorizontalAlignment(SwingConstants.CENTER);
+                    checkbox.setFont(cellFont);
+                    checkbox.setOpaque(false);
+                    checkbox.addItemListener(delegate);      // 翻转即提交
+                    return checkbox;
+                }
+                case COMBO: {
+                    if (combo == null) combo = new JComboBox();
+                    combo.removeActionListener(delegate);    // 装配期先摘：setSelectedItem 不误触发提交
+                    combo.removeAllItems();
+                    String[] opts = col.getComboOptions();
+                    for (String o : opts) combo.addItem(o);
+                    Object curSel;                            // 当前值不在选项中则不预选（装配期不抛）
+                    try { curSel = convertEditorValue(AstTableColumn.EditorType.COMBO, value, col); }
+                    catch (java.text.ParseException e) { curSel = null; }
+                    combo.setSelectedItem(curSel);
+                    combo.setFont(cellFont);
+                    combo.setBackground(theme.getFillBlank());
+                    combo.setForeground(ElementTheme.composite(theme.getTextPrimary(), theme.getFillBlank()));
+                    combo.addActionListener(delegate);       // 选择即提交
+                    return combo;
+                }
+                case DATE: {
+                    if (datePicker == null) {
+                        datePicker = new AstDatePicker();
+                        datePicker.setDateChangeListener(new Consumer<LocalDate>() {
+                            public void accept(LocalDate d) { stopCellEditing(); }   // 选即提交
+                        });
+                    }
+                    datePicker.clear();
+                    if (value instanceof LocalDate) datePicker.setDate((LocalDate) value);
+                    else {
+                        String s = String.valueOf(value == null ? "" : value).trim();
+                        if (!s.isEmpty()) {
+                            try { datePicker.setDate(LocalDate.parse(s)); } catch (Exception ignore) { }
+                        }
+                    }
+                    // 弹层延迟一拍打开：getTableCellEditorComponent 时组件尚未 add（AnimatedPopup
+                    // 的 show 需窗口锚点），而 add 后紧接着的 validate/repaint 产生的层级事件会被
+                    // 弹层上下文监听当作「宿主移动」误判 dismiss——等编辑器落位后的下一事件拍再弹。
+                    // 已摘除（父为 null）则跳过（取消/提交先于本拍到达的收尾守卫）。
+                    SwingUtilities.invokeLater(new Runnable() {
+                        public void run() {
+                            if (datePicker.getParent() != null && !datePicker.isOpen()) {
+                                datePicker.showDatePicker();   // 离屏自检：无窗口，open 置位、弹层本体静默跳过
+                            }
+                        }
+                    });
+                    return datePicker;
+                }
+                default: {
+                    JTextField tf = (JTextField) super.getTableCellEditorComponent(t, value, isSelected, row, column);
+                    styleEditorField(tf, theme);
+                    return tf;
+                }
+            }
+        }
+
+        /** 编辑文本框主题化（TEXT/NUMBER 共用；现状样式原样保留）。 */
+        private void styleEditorField(JTextField tf, Theme theme) {
             tf.setFont(cellFont);
             tf.setBackground(theme.getFillBlank());
             tf.setForeground(ElementTheme.composite(theme.getTextPrimary(), theme.getFillBlank()));
@@ -1998,7 +2140,79 @@ class AstTableCore extends JComponent {
             tf.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(theme.getPrimary(), 1),
                 BorderFactory.createEmptyBorder(0, CELL_PAD_X - 2, 0, CELL_PAD_X - 2)));
-            return tf;
+        }
+
+        /**
+         * 提交值类型化：NUMBER=共享转换数值（commitEdit 已在 stopCellEditing 校验）、
+         * CHECKBOX=Boolean、COMBO=选中选项（String）、DATE=LocalDate（未选回落空串）、
+         * TEXT=现状（原值为 Number 时按构造器重建，模型值类型稳定）。
+         */
+        @Override public Object getCellEditorValue() {
+            switch (currentType) {
+                case NUMBER:  return numberField.getValue();
+                case CHECKBOX: return Boolean.valueOf(checkbox.isSelected());
+                case COMBO:   return combo.getSelectedItem();
+                case DATE:
+                    LocalDate d = datePicker.getDate();
+                    return d != null ? d : "";
+                default:
+                    Object v = super.getCellEditorValue();   // String
+                    try {
+                        int er = table.getEditingRow(), ec = table.getEditingColumn();
+                        if (er >= 0 && ec >= 0 && v instanceof String) {
+                            Object cur = table.getValueAt(er, ec);
+                            if (cur != null && cur instanceof Number) {
+                                java.lang.reflect.Constructor<?> ctor =
+                                    cur.getClass().getConstructor(String.class);
+                                Object rebuilt = ctor.newInstance((String) v);
+                                if (rebuilt != null) return rebuilt;
+                            }
+                        }
+                    } catch (Exception ignore) {
+                        // 转换失败按原字符串提交（GenericEditor 宽松版）
+                    }
+                    return v;
+            }
+        }
+
+        /**
+         * 提交闸门：NUMBER 非法输入（共享转换 parse 失败）返回 false 拒绝提交——
+         * 编辑器未停止、值不变（JTable 原生不提交语义）；其余类型直接提交。
+         */
+        @Override public boolean stopCellEditing() {
+            if (currentType == AstTableColumn.EditorType.NUMBER && numberField != null) {
+                try {
+                    numberField.commitEdit();
+                } catch (java.text.ParseException e) {
+                    return false;   // 非法输入不提交（编辑器未停止、值不变）
+                }
+            }
+            return super.stopCellEditing();
+        }
+
+        /** Esc 取消：DATE 弹层随编辑取消一并收起（其余类型原生行为）。 */
+        @Override public void cancelCellEditing() {
+            if (currentType == AstTableColumn.EditorType.DATE && datePicker != null) {
+                datePicker.hideDatePicker();
+            }
+            super.cancelCellEditing();
+        }
+    }
+
+    /**
+     * NUMBER 列编辑格式器（P3 阶段三）：字符串解析走共享类型转换
+     * {@link #convertEditorValue}（Ruling-2 单一来源——与矩形粘贴校验同一语义）；
+     * 允许编辑中间态（不逐键校验），提交时由 {@code stopCellEditing} 统一闸门。
+     */
+    private static final class ColumnNumberFormatter extends javax.swing.text.NumberFormatter {
+        ColumnNumberFormatter() {
+            super();
+            setAllowsInvalid(true);          // 允许编辑中间态，提交时统一校验
+            setCommitsOnValidEdit(false);    // 不逐键提交，仅 stopCellEditing 时
+        }
+        @Override public Object stringToValue(String text) throws java.text.ParseException {
+            if (text == null || text.trim().isEmpty()) return "";   // 空串 = 清格（与粘贴口径一致）
+            return convertEditorValue(AstTableColumn.EditorType.NUMBER, text, null);
         }
     }
 
@@ -2987,6 +3201,111 @@ class AstTableCore extends JComponent {
         assert !hasInk(himg11, 14, 38, 96, 58, hc11.rowBackground(0))
             : "P1-C②⑪ 清过滤后被覆盖格无墨迹（合并渲染立即出现，非残留普通文本）";
 
+        // --- P3-T1: 列级类型化编辑器（NUMBER/CHECKBOX/COMBO/DATE；覆盖层/CellEditListener 通路不变）---
+        {
+            // 配置期 API：默认 TEXT、链式 editor、comboOptions 防御性拷贝、非法配置 IAE
+            AstTableColumn t1Plain = new AstTableColumn("默认", 80);
+            assert t1Plain.getEditorType() == AstTableColumn.EditorType.TEXT : "P3-T1 默认编辑器类型 TEXT";
+            String[] t1Opts = {"早", "中", "晚"};
+            AstTableColumn t1ComboCol = new AstTableColumn("班次", 100)
+                .editor(AstTableColumn.EditorType.COMBO, t1Opts);
+            t1Opts[0] = "外部改动";   // 外部数组后改不影响列（防御性拷贝）
+            assert "早".equals(t1ComboCol.getComboOptions()[0]) : "P3-T1 comboOptions 防御性拷贝";
+            assert t1ComboCol.getComboOptions().length == 3 : "P3-T1 COMBO 选项数 = 3";
+            boolean t1Threw = false;
+            try { new AstTableColumn("x", 80).editor(null); } catch (IllegalArgumentException e) { t1Threw = true; }
+            assert t1Threw : "P3-T1 editor(null) 应抛 IAE";
+            t1Threw = false;
+            try { new AstTableColumn("x", 80).editor(AstTableColumn.EditorType.COMBO); } catch (IllegalArgumentException e) { t1Threw = true; }
+            assert t1Threw : "P3-T1 editor(COMBO) 无选项应抛 IAE";
+            t1Threw = false;
+            try { new AstTableColumn("x", 80).editor(AstTableColumn.EditorType.COMBO, null); } catch (IllegalArgumentException e) { t1Threw = true; }
+            assert t1Threw : "P3-T1 editor(COMBO, null) 应抛 IAE";
+
+            // 行为：四类型编辑器（内核 dispatch）
+            AstTableColumn t1Num = new AstTableColumn("数量", 100).editor(AstTableColumn.EditorType.NUMBER);
+            AstTableColumn t1Chk = new AstTableColumn("启用", 80).editor(AstTableColumn.EditorType.CHECKBOX);
+            AstTableColumn t1Com = new AstTableColumn("班次", 100)
+                .editor(AstTableColumn.EditorType.COMBO, new String[]{"早", "中", "晚"});
+            AstTableColumn t1Dat = new AstTableColumn("日期", 140).editor(AstTableColumn.EditorType.DATE);
+            AstTableModel t1m = new AstTableModel(Arrays.asList(t1Num, t1Chk, t1Com, t1Dat));
+            t1m.addRow(12, true, "早", LocalDate.of(2026, 9, 1));
+            final AstTableCore t1c = new AstTableCore(t1m);
+            CoreTable t1t = t1c.table;
+            t1c.refresh();
+            t1t.setSize(420, 96);   // 表宽 = Σ preferred（420）：离屏 doLayout 下列宽才落在声明值
+            t1t.doLayout();
+            final int[] t1Events = {0};
+            t1c.setCellEditListener(new CellEditListener() {
+                public void cellEdited(int rawRow, int leafCol, Object oldVal, Object newVal) { t1Events[0]++; }
+            });
+
+            // ⑴ NUMBER：非法输入拒绝提交（值不变 + 编辑器未停止）；合法输入类型化提交
+            press(t1t, 50, 16, 2, 0);
+            assert t1t.isEditing() : "P3-T1⑴ NUMBER 列双击进入编辑";
+            assert t1t.getEditorComponent() instanceof JFormattedTextField
+                : "P3-T1⑴ NUMBER 编辑器为 JFormattedTextField, got "
+                  + t1t.getEditorComponent().getClass().getSimpleName();
+            JFormattedTextField t1nf = (JFormattedTextField) t1t.getEditorComponent();
+            t1nf.setText("abc");
+            assert !t1t.getCellEditor().stopCellEditing() : "P3-T1⑴ 非法输入 abc 提交被拒";
+            assert t1t.isEditing() : "P3-T1⑴ 拒绝后编辑器未停止";
+            assert Integer.valueOf(12).equals(t1t.getValueAt(0, 0))
+                : "P3-T1⑴ 拒绝后值不变, got " + t1t.getValueAt(0, 0);
+            assert t1Events[0] == 0 : "P3-T1⑴ 拒绝不通知监听, got " + t1Events[0];
+            t1nf.setText("15");
+            assert t1t.getCellEditor().stopCellEditing() : "P3-T1⑴ 合法输入提交成功";
+            assert !t1t.isEditing() : "P3-T1⑴ 提交后退出编辑";
+            Object t1v = t1t.getValueAt(0, 0);
+            assert Integer.valueOf(15).equals(t1v)
+                : "P3-T1⑴ NUMBER 类型化提交 Integer 15, got " + t1v
+                  + " (" + (t1v == null ? "null" : t1v.getClass().getSimpleName()) + ")";
+            assert t1Events[0] == 1 : "P3-T1⑴ 合法提交通知 1 次, got " + t1Events[0];
+
+            // ⑵ CHECKBOX：进入编辑 + 翻转即提交（值翻转 + 监听通知）。
+            //    进入编辑只派发 PRESS：双击 RELEASE 会被 BasicTableUI 重派发到编辑组件直接
+            //    翻转提交（真实交互 = 双击一次即翻转落格），这里改为组件级 doClick 走同一提交通路。
+            t1EditStart(t1t, 0, 1);
+            assert t1t.isEditing() && t1t.getEditorComponent() instanceof JCheckBox
+                : "P3-T1⑵ CHECKBOX 编辑器为 JCheckBox, got "
+                  + (t1t.isEditing() ? t1t.getEditorComponent().getClass().getSimpleName() : "未进入编辑");
+            JCheckBox t1cb = (JCheckBox) t1t.getEditorComponent();
+            assert Boolean.TRUE.equals(t1cb.isSelected()) : "P3-T1⑵ 编辑器反映当前值 true";
+            t1cb.doClick();   // 真实翻转路径：ItemEvent → 立即提交
+            assert !t1t.isEditing() : "P3-T1⑵ 翻转即提交（退出编辑）";
+            assert Boolean.FALSE.equals(t1t.getValueAt(0, 1))
+                : "P3-T1⑵ 值翻转 false, got " + t1t.getValueAt(0, 1);
+            assert t1Events[0] == 2 : "P3-T1⑵ 通知累计 2 次, got " + t1Events[0];
+
+            // ⑶ COMBO：选项 = 列元数据（选项数断言）；选择即提交（PRESS-only 进入，同上口径）
+            t1EditStart(t1t, 0, 2);
+            assert t1t.isEditing() && t1t.getEditorComponent() instanceof JComboBox
+                : "P3-T1⑶ COMBO 编辑器为 JComboBox, got "
+                  + (t1t.isEditing() ? t1t.getEditorComponent().getClass().getSimpleName() : "未进入编辑");
+            JComboBox t1combo = (JComboBox) t1t.getEditorComponent();
+            assert t1combo.getItemCount() == 3 : "P3-T1⑶ COMBO 选项数 = 3, got " + t1combo.getItemCount();
+            assert "早".equals(t1combo.getSelectedItem()) : "P3-T1⑶ 编辑器反映当前值 早";
+            t1combo.setSelectedIndex(2);   // 真实选择路径：ActionEvent → 立即提交
+            assert !t1t.isEditing() : "P3-T1⑶ 选择即提交";
+            assert "晚".equals(t1t.getValueAt(0, 2)) : "P3-T1⑶ 提交值 = 选项 晚, got " + t1t.getValueAt(0, 2);
+            assert t1Events[0] == 3 : "P3-T1⑶ 通知累计 3 次, got " + t1Events[0];
+
+            // ⑷ DATE：双击进入编辑 → 弹层打开（延迟一拍，SecondaryLoop 泵事件队列）→
+            //    选择日期即提交（LocalDate 类型化）
+            t1EditStart(t1t, 0, 3);
+            assert t1t.isEditing() && t1t.getEditorComponent() instanceof AstDatePicker
+                : "P3-T1⑷ DATE 编辑器为 AstDatePicker, got "
+                  + (t1t.isEditing() ? t1t.getEditorComponent().getClass().getSimpleName() : "未进入编辑");
+            final AstDatePicker t1dp = (AstDatePicker) t1t.getEditorComponent();
+            t1PumpEvents();   // 弹层延迟一拍打开：泵到 showDatePicker 落位后的事件拍
+            assert t1dp.isOpen() : "P3-T1⑷ 编辑开始即弹出日期选择层";
+            t1dp.onDayClick(LocalDate.of(2026, 9, 15), null);   // 包内可见：真实「选日」路径（listener → 提交）
+            assert !t1t.isEditing() : "P3-T1⑷ 选择日期即提交";
+            assert LocalDate.of(2026, 9, 15).equals(t1t.getValueAt(0, 3))
+                : "P3-T1⑷ 提交值 = LocalDate 2026-09-15, got " + t1t.getValueAt(0, 3);
+            assert t1Events[0] == 4 : "P3-T1⑷ 通知累计 4 次, got " + t1Events[0];
+        }
+
         // --- 四主题对比度矩阵（绘制同口径派生方法）---
         String saved = ThemeManager.getCurrent().getName();
         try {
@@ -3143,6 +3462,30 @@ class AstTableCore extends JComponent {
         c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_PRESSED, now, mods, x, y, clickCount, false));
         c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_RELEASED, now + 10, mods, x, y, clickCount, false));
         c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_CLICKED, now + 10, mods, x, y, clickCount, false));
+    }
+
+    /**
+     * 合成双击进入编辑（P3-T1 自检专用）：直呼 {@code editCellAt(row, col, 双击事件)}——
+     * 与 BasicTableUI 同一编辑入口，但不经鼠标重派发（repostEvent 会把按下事件转交编辑
+     * 组件：CHECKBOX 直接翻转提交、COMBO 误开下拉——离屏环境后者直接抛
+     * IllegalComponentStateException）。
+     */
+    private static void t1EditStart(JTable t, int row, int col) {
+        MouseEvent e = new MouseEvent(t, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
+            InputEvent.BUTTON1_DOWN_MASK | InputEvent.BUTTON1_MASK, 0, 0, 2, false);
+        assert t.editCellAt(row, col, e) : "P3-T1 editCellAt(" + row + "," + col + ") 应进入编辑";
+    }
+
+    /**
+     * 泵一拍事件队列（P3-T1 自检专用）：嵌套 {@code invokeAndWait} 在 JDK 8 的
+     * 事件派发线程上直接抛 Error，用 {@link java.awt.SecondaryLoop} 在当前派发中
+     * 继续处理已入队事件（DATE 弹层延迟一拍打开的落位等待）。
+     */
+    private static void t1PumpEvents() {
+        final java.awt.SecondaryLoop loop =
+            java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue().createSecondaryLoop();
+        SwingUtilities.invokeLater(new Runnable() { public void run() { loop.exit(); } });
+        assert loop.enter() : "P3-T1 事件泵应正常退出";
     }
 
     /** 合成右键按下/释放（BUTTON3 + popupTrigger，Windows 真实触发口径：popup 在 release）。 */

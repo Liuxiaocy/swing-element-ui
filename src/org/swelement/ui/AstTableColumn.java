@@ -64,6 +64,26 @@ public class AstTableColumn {
         RIGHT
     }
 
+    /**
+     * 列编辑器类型（P3 阶段三）。内核单元格编辑器按此分派：
+     * TEXT=文本框（默认，现状）、NUMBER=数字格式化文本框（非法输入不提交）、
+     * CHECKBOX=复选框（翻转即提交）、COMBO=下拉框（选项 = 列元数据
+     * {@link #getComboOptions()}）、DATE=日期选择弹层（复用 AstDatePicker，弹出即选）。
+     * 提交通路不变：均写内核编辑覆盖层并经 CellEditListener 通知门面。
+     */
+    public enum EditorType {
+        /** 文本编辑器（默认）。 */
+        TEXT,
+        /** 数字编辑器：数字字面量（整型优先 Integer/Long，其余 Double），非法输入拒绝提交。 */
+        NUMBER,
+        /** 布尔编辑器：Boolean，翻转即提交。 */
+        CHECKBOX,
+        /** 下拉编辑器：选项 = {@link #getComboOptions()}（须在配置期给定）。 */
+        COMBO,
+        /** 日期编辑器：{@link java.time.LocalDate}，复用 AstDatePicker 弹层。 */
+        DATE
+    }
+
     /** 列标题。 */
     public final String title;
     /** 列宽度（px），最小 24。 */
@@ -81,6 +101,18 @@ public class AstTableColumn {
      * 父列的宽度默认等于所有子列宽度之和。
      */
     public final List<AstTableColumn> children;
+
+    /**
+     * 编辑器类型（默认 {@link EditorType#TEXT}）。
+     *
+     * <p><b>可变性约定（Ruling-3）</b>：本字段与 {@link #comboOptions} 属<b>配置期</b>
+     * 设定（构造后经 {@link #editor(EditorType)} 链式设置），刻意不声明 final 以支持
+     * 配置期二次调整；<b>编辑会话进行中不得修改</b>——内核编辑器在进入编辑时读取一次，
+     * 编辑期变更不保证生效，也不提供动态重载。</p>
+     */
+    private EditorType editorType = EditorType.TEXT;
+    /** COMBO 选项（仅 {@link EditorType#COMBO} 使用；防御性拷贝存储，配置期设定）。 */
+    private String[] comboOptions;
 
     /**
      * 创建单级叶子列，左对齐，不可排序/冻结/筛选。
@@ -216,4 +248,54 @@ public class AstTableColumn {
      * @return 叶子列数量
      */
     public int getLeafCount() { return getLeafColumns().size(); }
+
+    // --- 编辑器类型（P3 阶段三：配置期链式设定，见 editorType 字段 javadoc 的可变性约定）---
+
+    /**
+     * 设置编辑器类型（链式）。默认 {@link EditorType#TEXT}，既有构造器行为不变。
+     *
+     * @param type 编辑器类型，不能为 null；{@link EditorType#COMBO} 必须走
+     *             {@link #editor(EditorType, String[])} 重载给定选项
+     * @return 本列（链式）
+     * @throws IllegalArgumentException 如果 type 为 null，或 COMBO 未带选项
+     */
+    public AstTableColumn editor(EditorType type) {
+        if (type == null) throw new IllegalArgumentException("editorType must not be null");
+        if (type == EditorType.COMBO) throw new IllegalArgumentException(
+            "editorType COMBO requires comboOptions, use editor(EditorType, String[]): " + type);
+        return editor(type, null);
+    }
+
+    /**
+     * 设置编辑器类型与 COMBO 选项（链式）。
+     *
+     * @param type         编辑器类型，不能为 null
+     * @param comboOptions COMBO 选项（防御性拷贝存储；仅 COMBO 使用且不能为 null/空，
+     *                     其余类型忽略并置空）
+     * @return 本列（链式）
+     * @throws IllegalArgumentException 如果 type 为 null，或 COMBO 的选项为 null/空
+     */
+    public AstTableColumn editor(EditorType type, String[] comboOptions) {
+        if (type == null) throw new IllegalArgumentException("editorType must not be null");
+        if (type == EditorType.COMBO && (comboOptions == null || comboOptions.length == 0))
+            throw new IllegalArgumentException(
+                "comboOptions must not be null or empty for editorType: " + type);
+        this.editorType = type;
+        this.comboOptions = type == EditorType.COMBO ? comboOptions.clone() : null;
+        return this;
+    }
+
+    /**
+     * 获取编辑器类型。
+     *
+     * @return 编辑器类型（默认 {@link EditorType#TEXT}）
+     */
+    public EditorType getEditorType() { return editorType; }
+
+    /**
+     * 获取 COMBO 选项（防御性拷贝返回）。
+     *
+     * @return 选项数组；非 COMBO 列为 null
+     */
+    public String[] getComboOptions() { return comboOptions == null ? null : comboOptions.clone(); }
 }
