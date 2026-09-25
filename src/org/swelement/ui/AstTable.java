@@ -11,6 +11,7 @@ import javax.swing.JComponent;
 import javax.swing.JPanel;
 import javax.swing.JFrame;
 import javax.swing.JTable;
+import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -483,6 +484,53 @@ public class AstTable extends AstContainerComponent {
         core.refresh();
         core.clearSelection();         // 旧 clearRows 清空选择（模型口径），JTable 选择同步清
         syncEmptyState();
+    }
+
+    // --- 脏行标记与批量提交（P3-T2）---
+
+    /**
+     * 判断数据视图行是否有未提交的编辑（脏）。脏 = 该行存在编辑覆盖层写入（编辑提交 /
+     * 矩形粘贴）；clearRows/setRows、commitDirtyRows、discardDirtyRows 清除。
+     *
+     * @param row 数据视图行索引（展开行不占号）
+     * @return true 如果该行脏
+     * @throws IndexOutOfBoundsException 如果 row 超出可见数据行范围
+     */
+    public boolean isRowDirty(int row) {
+        int br = bridgeRowOfDataRow(row);   // 越界抛 IndexOutOfBoundsException（旧口径）
+        return core.isRawRowDirty(core.bridge.rawRowOf(br));
+    }
+
+    /**
+     * 获取全部脏行（数据视图行号，升序）。被筛选隐藏的脏行不出现（覆盖层仍在，
+     * 清除筛选后恢复可见）。
+     *
+     * @return 脏行数组（升序；无脏行为空数组）
+     */
+    public int[] getDirtyRows() {
+        int[] out = new int[core.bridge.getRowCount()];
+        int n = 0;
+        for (int br = 0, m = core.bridge.getRowCount(); br < m; br++) {
+            if (!bridgeRowVisible(br) || core.bridge.isExpandedRow(br)) continue;
+            if (core.isRawRowDirty(core.bridge.rawRowOf(br))) out[n++] = dataRowOfBridgeRow(br);
+        }
+        return n == out.length ? out : Arrays.copyOf(out, n);
+    }
+
+    /**
+     * 批量提交脏行：遍历脏格（升序）→ CellEditListener 通知（old = 模型原值、
+     * new = 编辑值）→ 清编辑覆盖层与脏标记。持久化约定：业务在监听回调中落库；
+     * 覆盖层清后表格显示回模型值（与设计 spec §2.3 一致——覆盖层 = 未提交编辑）。
+     */
+    public void commitDirtyRows() {
+        core.commitDirtyRows();
+    }
+
+    /**
+     * 丢弃全部未提交编辑（清编辑覆盖层与脏标记，值回模型原值）。
+     */
+    public void discardDirtyRows() {
+        core.clearEditOverlay();
     }
     /**
      * 获取行数（含展开详情行，1.x 同口径；当前筛选下只数可见行）。
@@ -2121,6 +2169,56 @@ public class AstTable extends AstContainerComponent {
         // 展开详情行不参与导出（getRowCount 含展开行，不得作导出上界）
         ex.getModel().toggleExpanded(0);
         assert ex.toTsv().split("\r\n").length == 3 : "expanded detail rows excluded, got " + ex.toTsv();
+
+        // --- P3-T2 门面：脏行标记与批量提交（isRowDirty/getDirtyRows/commitDirtyRows/discardDirtyRows）---
+        {
+            AstTable p3t2 = new AstTable(new Column[]{ new Column("A", 80), new Column("B", 80) });
+            p3t2.addRow("a", 1);
+            p3t2.addRow("b", 2);
+            p3t2.addRow("c", 3);
+            JTable p3jt = p3t2.core.getTable();
+            p3jt.setSize(160, 96);   // = Σ preferred：离屏 doLayout 下列宽落在声明值
+            p3jt.doLayout();
+            assert !p3t2.isRowDirty(0) && p3t2.getDirtyRows().length == 0 : "P3-T2 门面：初始无脏行";
+            // 编辑 2 行（真实编辑器路径：双击 → 提交）
+            press(p3jt, 40, 16, 2, 0);
+            ((JTextField) p3jt.getEditorComponent()).setText("A2");
+            p3jt.getCellEditor().stopCellEditing();
+            press(p3jt, 40, 80, 2, 0);
+            ((JTextField) p3jt.getEditorComponent()).setText("C2");
+            p3jt.getCellEditor().stopCellEditing();
+            assert p3t2.isRowDirty(0) && p3t2.isRowDirty(2) && !p3t2.isRowDirty(1)
+                : "P3-T2 门面：编辑行标脏, got " + Arrays.toString(p3t2.getDirtyRows());
+            assert Arrays.equals(p3t2.getDirtyRows(), new int[]{0, 2})
+                : "P3-T2 门面：getDirtyRows 升序 {0,2}, got " + Arrays.toString(p3t2.getDirtyRows());
+            // commit：逐格通知 + 清覆盖层与标记
+            final int[] p3commit = {0};
+            p3t2.core.setCellEditListener(new AstTableCore.CellEditListener() {
+                public void cellEdited(int rawRow, int leafCol, Object oldVal, Object newVal) { p3commit[0]++; }
+            });
+            p3t2.commitDirtyRows();
+            assert p3commit[0] == 2 : "P3-T2 门面：commitDirtyRows 逐格通知 2 次, got " + p3commit[0];
+            assert !p3t2.isRowDirty(0) && p3t2.getDirtyRows().length == 0 : "P3-T2 门面：commit 后不脏";
+            assert "a".equals(p3t2.getValueAt(0, 0)) && "c".equals(p3t2.getValueAt(2, 0))
+                : "P3-T2 门面：commit 后覆盖层清（值回模型原值）";
+            // discard：值回原 + 清标记
+            press(p3jt, 40, 48, 2, 0);   // row 1 col 0（x∈[0,80), y=48）
+            ((JTextField) p3jt.getEditorComponent()).setText("B2");
+            p3jt.getCellEditor().stopCellEditing();
+            assert p3t2.isRowDirty(1) : "P3-T2 门面前置：行 1 脏";
+            p3t2.discardDirtyRows();
+            assert "b".equals(p3t2.getValueAt(1, 0)) : "P3-T2 门面：discard 后值回原, got " + p3t2.getValueAt(1, 0);
+            assert p3t2.getDirtyRows().length == 0 : "P3-T2 门面：discard 后不脏";
+            // setRows 清脏（数据整体替换 → 覆盖层与脏标记清）
+            press(p3jt, 40, 16, 2, 0);
+            ((JTextField) p3jt.getEditorComponent()).setText("X9");
+            p3jt.getCellEditor().stopCellEditing();
+            assert p3t2.isRowDirty(0) : "P3-T2 门面前置：行 0 脏";
+            java.util.List<Object[]> p3fresh = new java.util.ArrayList<Object[]>();
+            p3fresh.add(new Object[]{"x", 9});
+            p3t2.setRows(p3fresh);
+            assert !p3t2.isRowDirty(0) && p3t2.getDirtyRows().length == 0 : "P3-T2 门面：setRows 后脏清";
+        }
     }
 
     /** 递归布局子树（自检冻结像素断言用；内核 layoutTree 同式）。 */

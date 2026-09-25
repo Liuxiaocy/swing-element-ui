@@ -573,7 +573,42 @@ class AstTableCore extends JComponent {
      */
     void clearEditOverlay() {
         editOverlay.clear();
+        dirtyRawRows.clear();   // P3：数据整体替换/批量提交/丢弃后脏标记随覆盖层清
         table.repaint();
+    }
+
+    // --- P3-T2 脏行标记与批量提交 ---
+
+    /** 脏行集合（编辑覆盖层写入过的 raw 行；clearEditOverlay 清 = setRows/clearRows/批量提交/丢弃路径）。 */
+    private final java.util.TreeSet<Integer> dirtyRawRows = new java.util.TreeSet<Integer>();
+    /** 最近一次粘贴拒绝原因（门面 Toast 文本与自检断言口；null = 无拒绝）。 */
+    String lastPasteRejection = null;
+
+    /** raw 行是否脏（编辑覆盖层写入过）。 */
+    boolean isRawRowDirty(int raw) { return dirtyRawRows.contains(raw); }
+
+    /**
+     * 批量提交脏行（门面 {@code commitDirtyRows} 落点）：遍历脏格（raw 行 × 覆盖格，
+     * 按行/列升序）→ CellEditListener 通知（old = 模型原值、new = 编辑值）→
+     * 清编辑覆盖层与脏标记（覆盖层 = 未提交编辑，spec §2.3）。
+     */
+    void commitDirtyRows() {
+        if (dirtyRawRows.isEmpty()) return;
+        if (cellEditListener != null) {
+            java.util.Map<Integer, Integer> rawToBridge = new HashMap<Integer, Integer>();
+            for (int br = 0, n = bridge.getRowCount(); br < n; br++) {
+                if (!bridge.isExpandedRow(br)) rawToBridge.put(bridge.rawRowOf(br), br);
+            }
+            java.util.List<Long> keys = new java.util.ArrayList<Long>(editOverlay.keySet());
+            java.util.Collections.sort(keys);
+            for (Long k : keys) {
+                int raw = (int) (k >> 16), leaf = (int) (k & 0xFFFF);
+                Integer br = rawToBridge.get(raw);
+                Object old = br != null ? bridge.getValueAt(br, leaf) : null;
+                cellEditListener.cellEdited(raw, leaf, old, editOverlay.get(k));
+            }
+        }
+        clearEditOverlay();
     }
 
     // --- 主题/视口同步（门面 Task 3 装配用）---
@@ -1041,7 +1076,7 @@ class AstTableCore extends JComponent {
         return v != null ? v : bridge.getValueAt(bridgeRow, leafCol);
     }
 
-    /** 编辑提交（JTable setValueAt 落点）：写覆盖层 + 通知监听。 */
+    /** 编辑提交（JTable setValueAt 落点）：写覆盖层 + 标脏 + 通知监听。 */
     void commitEdit(int viewRow, int leafCol, Object value) {
         if (viewRow < 0 || viewRow >= table.getRowCount()) return;
         int mr = table.convertRowIndexToModel(viewRow);
@@ -1049,10 +1084,105 @@ class AstTableCore extends JComponent {
         Object old = cellValueAt(mr, leafCol);
         int raw = bridge.rawRowOf(mr);
         editOverlay.put(((long) raw << 16) | leafCol, value);
+        dirtyRawRows.add(raw);   // P3：写覆盖层即脏
         if (cellEditListener != null) cellEditListener.cellEdited(raw, leafCol, old, value);
         int vc = table.convertColumnIndexToView(leafCol);
         if (vc >= 0) table.repaint(visualRect(viewRow, vc));   // T3：冻结列按视觉口径重绘（底层矩形已滚出视口）
         else table.repaint();
+    }
+
+    // ===================== P3-T2 矩形粘贴（Ctrl+V → TSV → 覆盖层事务写入）=====================
+
+    /**
+     * 粘贴动作（WHEN_FOCUSED Ctrl+V 落点）：系统剪贴板 TSV → 共享类型转换逐格校验
+     * （{@link #convertEditorValue}，Ruling-2 与编辑器同一转换语义）→ <b>全部成功才写
+     * editOverlay（事务：任一转换失败整批拒绝，无半写）</b> → 脏行标记 → 单次
+     * revalidate+repaint → 逐格 CellEditListener 通知（批量通知聚合 onPasted 为 V2）。
+     * 越界行列截断（越出表尾/表右、展开详情行起截断）；空剪贴板/无文本为空操作。
+     */
+    void pasteFromClipboard() {
+        lastPasteRejection = null;
+        if (!editingEnabled || table.isEditing()) return;   // 编辑态让位编辑器原生粘贴；编辑关闭不写
+        String text;
+        try {
+            java.awt.datatransfer.Clipboard cb = java.awt.Toolkit.getDefaultToolkit().getSystemClipboard();
+            Object d = cb.getData(java.awt.datatransfer.DataFlavor.stringFlavor);
+            text = d == null ? null : String.valueOf(d);
+        } catch (Throwable e) {
+            lastPasteRejection = "粘贴失败：剪贴板内容不可用";
+            showPasteRejection();
+            return;
+        }
+        if (text == null || text.trim().isEmpty()) return;
+        java.util.List<String[]> grid = parseTsvGrid(text);
+        if (grid.isEmpty()) return;
+        int anchorRow = Math.max(0, table.getSelectedRow());   // 当前格为矩形左上角（无选中回落 0）
+        int anchorCol = Math.max(0, table.getSelectedColumn());
+        // 事务预转换：全部格先转换，任一失败整批拒绝
+        java.util.List<int[]> targets = new java.util.ArrayList<int[]>();   // {viewRow, rawRow, leafCol}
+        java.util.List<Object> olds = new java.util.ArrayList<Object>();
+        java.util.List<Object> values = new java.util.ArrayList<Object>();
+        int rows = Math.min(grid.size(), table.getRowCount() - anchorRow);   // 行越界截断
+        for (int i = 0; i < rows; i++) {
+            String[] line = grid.get(i);
+            int vr = anchorRow + i;
+            int mr = table.convertRowIndexToModel(vr);
+            if (bridge.isExpandedRow(mr)) break;   // 展开详情行起整批截断（V1 口径）
+            int raw = bridge.rawRowOf(mr);
+            int cols = Math.min(line.length, table.getColumnCount() - anchorCol);   // 列越界截断
+            for (int j = 0; j < cols; j++) {
+                AstTableColumn col = src.getLeafColumns().get(anchorCol + j);
+                Object converted;
+                try {
+                    converted = convertEditorValue(col.getEditorType(), line[j], col);
+                } catch (java.text.ParseException e) {
+                    lastPasteRejection = "粘贴被拒绝：第 " + (i + 1) + " 行第 " + (j + 1) + " 格「"
+                        + line[j] + "」与列「" + col.title + "」类型不符";
+                    showPasteRejection();
+                    return;   // 整批拒绝（事务）
+                }
+                targets.add(new int[]{vr, raw, anchorCol + j});
+                olds.add(cellValueAt(mr, anchorCol + j));
+                values.add(converted);
+            }
+        }
+        if (targets.isEmpty()) return;
+        // 事务写：覆盖层 + 脏行 + 逐格通知
+        for (int k = 0; k < targets.size(); k++) {
+            int vr = targets.get(k)[0], raw = targets.get(k)[1], leaf = targets.get(k)[2];
+            editOverlay.put(((long) raw << 16) | leaf, values.get(k));
+            dirtyRawRows.add(raw);
+            if (cellEditListener != null) {
+                cellEditListener.cellEdited(raw, leaf, olds.get(k), values.get(k));
+            }
+        }
+        table.revalidate();   // 单次重排+重绘
+        table.repaint();
+    }
+
+    /**
+     * 粘贴拒绝反馈（Ruling-1：本期拒绝文案中文硬编码，i18n 迁移后续批次）：Toast 反馈。
+     * 表不在窗口层级（离屏自检）时静默——拒绝结果经 {@link #lastPasteRejection} 断言。
+     */
+    private void showPasteRejection() {
+        java.awt.Window w = SwingUtilities.getWindowAncestor(table);
+        if (w instanceof javax.swing.RootPaneContainer && w.isShowing()) {
+            AstMessage.show(w, AstMessage.MessageType.WARNING, lastPasteRejection);
+        }
+    }
+
+    /**
+     * TSV 逆解析（{@code TableExportUtil.toTsv} 语义逆运算）：\t 分列、\r\n / \n / \r 分行；
+     * 尾部换行伪影（自身导出口径末尾 CRLF）丢弃。
+     */
+    static java.util.List<String[]> parseTsvGrid(String text) {
+        String[] lines = text.split("\r\n|\n|\r", -1);
+        java.util.List<String[]> out = new java.util.ArrayList<String[]>();
+        for (int i = 0; i < lines.length; i++) {
+            if (i == lines.length - 1 && lines[i].isEmpty()) break;   // 尾部换行伪影
+            out.add(lines[i].split("\t", -1));
+        }
+        return out;
     }
 
     // ===================== P3 共享类型转换（Ruling-2：编辑器提交与粘贴校验单一来源）=====================
@@ -1168,6 +1298,19 @@ class AstTableCore extends JComponent {
      *  borderLighter 系 #EBEEF5，原 borderBase 整表线条偏重；表头分隔线仍 borderBase 保持分区分量）。 */
     Color rowSeparator() { return ElementTheme.composite(th().getBorderLighter(), fillBlank()); }
 
+    /**
+     * 脏行条墨（P3-T2）：primary 的非文本 3:1 派生墨（已筛选漏斗/冻结分隔线同款
+     * {@code ensureContrast} 惯例）。以 fillBase（斑马底，两主题的中间明度面）为派生参照、
+     * 双底断言：浅色主题素底 fillBlank 更亮、深色主题素底更暗，对 fillBase 达标的墨
+     * 对素底只增不减。
+     */
+    Color dirtyBarInk() {
+        Color c = ElementTheme.ensureContrast(th().getPrimary(), fillBase(), 3.0f);
+        ElementTheme.assertContrast(c, fillBlank(), "AstTableCore 脏行条 vs 素行底", 3.0f);
+        ElementTheme.assertContrast(c, fillBase(), "AstTableCore 脏行条 vs 斑马底", 3.0f);
+        return c;
+    }
+
     /** 表头底 token。 */
     Color headerBg() { return fillBase(); }
 
@@ -1257,14 +1400,23 @@ class AstTableCore extends JComponent {
             hd.setReorderingAllowed(false);                     // 旧表格无列拖动重排
             hd.setDefaultRenderer(new ElementHeaderRenderer());
             add(overlayPane);                                   // T3：冻结带单元格绘制面板（自身不画）
+            // P3-T2：矩形粘贴（WHEN_FOCUSED Ctrl+V）。编辑态焦点在编辑器组件上，本绑定不触发
+            // ——编辑器原生粘贴优先；action 内再以 isEditing 守卫兜底（编辑态触发即空操作）。
+            getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke("control V"), "astPaste");
+            getActionMap().put("astPaste", new javax.swing.AbstractAction() {
+                @Override public void actionPerformed(ActionEvent e) { pasteFromClipboard(); }
+            });
         }
 
-        /** 渲染层：底色 → 行底（斑马/状态/选中/hover）→ super 画单元格 → 行分隔线 → 合并单元格 → 冻结覆盖层。 */
+        /** 渲染层：底色 → 行底（斑马/状态/选中/hover）→ super 画单元格 → 脏行条 → 行分隔线 → 合并单元格 → 冻结覆盖层。 */
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
             paintRowBackgrounds(g2);
             g2.dispose();
             super.paintComponent(g);   // setOpaque(false)：UI 只画单元格，不铺自己的底
+            Graphics2D gd = (Graphics2D) g.create();
+            paintDirtyBars(gd);        // P3-T2：脏行行首 3px 竖条（单元格内容之后，行分隔线之前）
+            gd.dispose();
             Graphics2D gs = (Graphics2D) g.create();
             paintRowSeparators(gs);
             gs.dispose();
@@ -1275,6 +1427,22 @@ class AstTableCore extends JComponent {
                 Graphics2D gf = (Graphics2D) g.create();
                 paintFrozenOverlay(gf);
                 gf.dispose();
+            }
+        }
+
+        /** 脏行行首 3px primary 派生墨竖条（仅数据行；展开详情行不画）。 */
+        private void paintDirtyBars(Graphics2D g2) {
+            if (dirtyRawRows.isEmpty()) return;
+            Rectangle clip = g2.getClipBounds();
+            g2.setColor(dirtyBarInk());
+            int n = getRowCount();
+            for (int vr = 0; vr < n; vr++) {
+                if (isExpandedDetailViewRow(vr)) continue;
+                Rectangle r = getCellRect(vr, 0, false);
+                if (r.y + r.height < clip.y) continue;
+                if (r.y > clip.y + clip.height) break;
+                if (!dirtyRawRows.contains(bridge.rawRowOf(convertRowIndexToModel(vr)))) continue;
+                g2.fillRect(0, r.y, 3, r.height);
             }
         }
 
@@ -3306,6 +3474,112 @@ class AstTableCore extends JComponent {
             assert t1Events[0] == 4 : "P3-T1⑷ 通知累计 4 次, got " + t1Events[0];
         }
 
+        // --- P3-T2: 矩形粘贴（Ctrl+V 事务写入）+ 脏行标记/批量提交 ---
+        {
+            // 绑定存在性：WHEN_FOCUSED Ctrl+V → astPaste（编辑态让位编辑器原生粘贴，action 内守卫）
+            KeyStroke p3ks = KeyStroke.getKeyStroke("control V");
+            Object p3key = t.getInputMap(JComponent.WHEN_FOCUSED).get(p3ks);
+            Action p3paste = p3key == null ? null : t.getActionMap().get(p3key);
+            assert p3paste != null : "P3-T2 WHEN_FOCUSED Ctrl+V 绑定存在";
+
+            // 剪贴板环境守卫（P1-C① 先例口径）：无系统剪贴板环境该粘贴块跳过（其余断言照常）
+            boolean p3cb = false;
+            try { p3cb = java.awt.Toolkit.getDefaultToolkit().getSystemClipboard() != null; }
+            catch (Throwable headless) { }
+            if (p3cb) {
+                AstTableColumn p3n = new AstTableColumn("数量", 100).editor(AstTableColumn.EditorType.NUMBER);
+                AstTableColumn p3s = new AstTableColumn("名称", 100);
+                AstTableModel p3m = new AstTableModel(Arrays.asList(p3n, p3s));
+                p3m.addRow(0, "r0");
+                p3m.addRow(0, "r1");
+                p3m.addRow(0, "r2");
+                final AstTableCore p3c = new AstTableCore(p3m);
+                CoreTable p3t = p3c.table;
+                p3c.refresh();
+                p3t.setSize(200, 96);   // = Σ preferred：离屏 doLayout 下列宽落在声明值
+                p3t.doLayout();
+                final int[] p3cnt = {0};
+                p3c.setCellEditListener(new CellEditListener() {
+                    public void cellEdited(int rawRow, int leafCol, Object oldVal, Object newVal) { p3cnt[0]++; }
+                });
+                // 粘贴动作取自 p3t 自身的绑定（Action 落点 = 所属内核的 pasteFromClipboard）
+                Action p3tPaste = p3t.getActionMap().get(p3t.getInputMap(JComponent.WHEN_FOCUSED).get(p3ks));
+                assert p3tPaste != null : "P3-T2 p3t 自身 Ctrl+V 绑定存在";
+
+                // ⑴ 合成剪贴板 TSV（3 行 × 2 列）→ 粘贴 → 逐格值 + 脏行 {0,1,2} + 逐格通知 6 次
+                setClipboardText("11\t甲\r\n22\t乙\r\n33\t丙\r\n");
+                p3tPaste.actionPerformed(new ActionEvent(p3t, ActionEvent.ACTION_PERFORMED, "paste"));
+                assert Integer.valueOf(11).equals(p3t.getValueAt(0, 0)) : "P3-T2⑴ (0,0)=11, got " + p3t.getValueAt(0, 0);
+                assert "甲".equals(p3t.getValueAt(0, 1)) : "P3-T2⑴ (0,1)=甲, got " + p3t.getValueAt(0, 1);
+                assert Integer.valueOf(22).equals(p3t.getValueAt(1, 0)) : "P3-T2⑴ (1,0)=22, got " + p3t.getValueAt(1, 0);
+                assert "乙".equals(p3t.getValueAt(1, 1)) : "P3-T2⑴ (1,1)=乙, got " + p3t.getValueAt(1, 1);
+                assert Integer.valueOf(33).equals(p3t.getValueAt(2, 0)) : "P3-T2⑴ (2,0)=33, got " + p3t.getValueAt(2, 0);
+                assert "丙".equals(p3t.getValueAt(2, 1)) : "P3-T2⑴ (2,1)=丙, got " + p3t.getValueAt(2, 1);
+                assert p3c.isRawRowDirty(0) && p3c.isRawRowDirty(1) && p3c.isRawRowDirty(2)
+                    : "P3-T2⑴ 粘贴 3 行全标脏";
+                assert p3cnt[0] == 6 : "P3-T2⑴ 逐格通知 6 次, got " + p3cnt[0];
+                assert p3c.lastPasteRejection == null : "P3-T2⑴ 成功粘贴无拒绝信息";
+
+                // ⑵ 越界截断：剪贴板 4 列（表 2 列）只取 2 列；4 行（表 3 行）只写 3 行
+                setClipboardText("1\t2\t3\t4\r\n5\t6\t7\t8\r\n9\t10\t11\t12\r\n13\t14\t15\t16\r\n");
+                p3tPaste.actionPerformed(new ActionEvent(p3t, ActionEvent.ACTION_PERFORMED, "paste"));
+                assert p3t.getColumnCount() == 2 && Integer.valueOf(1).equals(p3t.getValueAt(0, 0))
+                    && "2".equals(p3t.getValueAt(0, 1)) : "P3-T2⑵ 4 列截断为 2 列";
+                assert Integer.valueOf(5).equals(p3t.getValueAt(1, 0)) && Integer.valueOf(9).equals(p3t.getValueAt(2, 0))
+                    : "P3-T2⑵ 4 行截断为 3 行";
+                assert p3c.lastPasteRejection == null : "P3-T2⑵ 截断不拒绝（合法写入）";
+
+                // ⑶ 类型拒绝回滚（事务）：NUMBER 列塞 "abc" → 整批不变（无半写）
+                setClipboardText("abc\tX\r\n77\tY\r\n");
+                int p3before = p3cnt[0];
+                p3tPaste.actionPerformed(new ActionEvent(p3t, ActionEvent.ACTION_PERFORMED, "paste"));
+                assert p3c.lastPasteRejection != null && p3c.lastPasteRejection.contains("abc")
+                    : "P3-T2⑶ 拒绝信息含原值, got " + p3c.lastPasteRejection;
+                assert Integer.valueOf(1).equals(p3t.getValueAt(0, 0)) : "P3-T2⑶ 拒绝后 (0,0) 不变";
+                assert "2".equals(p3t.getValueAt(0, 1)) : "P3-T2⑶ 拒绝后 (0,1) 不变（整批无半写）";
+                assert p3cnt[0] == p3before : "P3-T2⑶ 拒绝不通知监听";
+
+                // ⑷ 编辑态让位：编辑中触发粘贴动作 → 不写覆盖层（编辑器原生粘贴优先）
+                MouseEvent p3ev = new MouseEvent(p3t, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
+                    InputEvent.BUTTON1_DOWN_MASK | InputEvent.BUTTON1_MASK, 0, 0, 2, false);
+                assert p3t.editCellAt(1, 0, p3ev) : "P3-T2⑷ 前置：进入 (1,0) 编辑";
+                ((JFormattedTextField) p3t.getEditorComponent()).setText("999");
+                setClipboardText("555\tZ\r\n");
+                p3tPaste.actionPerformed(new ActionEvent(p3t, ActionEvent.ACTION_PERFORMED, "paste"));
+                assert Integer.valueOf(5).equals(p3t.getValueAt(1, 0)) : "P3-T2⑷ 编辑态粘贴不写覆盖层";
+                assert p3t.isEditing() : "P3-T2⑷ 编辑保持（让位编辑器）";
+                assert p3cnt[0] == p3before : "P3-T2⑷ 编辑态粘贴不通知";
+                p3t.getCellEditor().cancelCellEditing();
+
+                // ⑸ clearEditOverlay（setRows/clearRows 门面路径）清脏
+                assert p3c.isRawRowDirty(0) : "P3-T2⑸ 前置：行 0 脏";
+                p3c.clearEditOverlay();
+                assert !p3c.isRawRowDirty(0) && !p3c.isRawRowDirty(1) && !p3c.isRawRowDirty(2)
+                    : "P3-T2⑸ clearEditOverlay 清脏";
+            } else {
+                System.out.println("[SKIP] P3-T2 paste selfCheck: 系统剪贴板不可用（headless/受限环境）");
+            }
+
+            // ⑹ 脏条视觉 + commitEdit 标记（离屏，无剪贴板依赖）
+            AstTableColumn p3a = new AstTableColumn("A", 200);
+            AstTableColumn p3b = new AstTableColumn("B", 200);
+            AstTableModel p3dm = new AstTableModel(Arrays.asList(p3a, p3b));
+            p3dm.addRow("d0", "x");
+            p3dm.addRow("d1", "x");
+            AstTableCore p3dc = new AstTableCore(p3dm);
+            p3dc.refresh();
+            CoreTable p3dt = p3dc.table;
+            p3dt.setSize(400, 96);   // = Σ preferred：列宽落在声明值
+            p3dt.doLayout();
+            p3dc.commitEdit(1, 0, "edited");   // 内核写覆盖层即标记
+            assert p3dc.isRawRowDirty(1) && !p3dc.isRawRowDirty(0) : "P3-T2⑹ commitEdit 写覆盖层即脏";
+            BufferedImage p3img = shot(p3dt, 400, 96);
+            Color p3ink = p3dc.dirtyBarInk();
+            assert rgbNear(p3img.getRGB(1, 48), p3ink) : "P3-T2⑹ 脏行行首 3px 竖条（x=1 墨迹）";
+            assert rgbNear(p3img.getRGB(10, 48), p3dc.rowBackground(1)) : "P3-T2⑹ 条宽 3px（x=10 仍行底）";
+            assert rgbNear(p3img.getRGB(1, 16), p3dc.rowBackground(0)) : "P3-T2⑹ 非脏行无竖条";
+        }
+
         // --- 四主题对比度矩阵（绘制同口径派生方法）---
         String saved = ThemeManager.getCurrent().getName();
         try {
@@ -3331,6 +3605,11 @@ class AstTableCore extends JComponent {
                 // 同中性 chevron 裁定）
                 ElementTheme.assertContrast(tc.filterFunnelInk(), tc.headerBg(),
                     tn + " P1-C③⑤ 已筛选漏斗墨 vs 表头底", 3.0f);
+                // P3-T2：脏行条墨 vs 素行底/斑马底 ≥3:1（primary 派生墨，双主题）
+                ElementTheme.assertContrast(tc.dirtyBarInk(), tc.fillBlank(),
+                    tn + " P3-T2 脏行条 vs 素行底", 3.0f);
+                ElementTheme.assertContrast(tc.dirtyBarInk(), tc.fillBase(),
+                    tn + " P3-T2 脏行条 vs 斑马底", 3.0f);
                 // 斑马/hover/状态行（rowInk 内部亦断言；此处显式留矩阵失败信息）
                 ElementTheme.assertContrast(tc.rowInk(1), tc.effectiveRowBg(1), tn + " 斑马行文字");
                 tc.hoverRow = 1;
@@ -3462,6 +3741,12 @@ class AstTableCore extends JComponent {
         c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_PRESSED, now, mods, x, y, clickCount, false));
         c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_RELEASED, now + 10, mods, x, y, clickCount, false));
         c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_CLICKED, now + 10, mods, x, y, clickCount, false));
+    }
+
+    /** 合成剪贴板文本（P3-T2 粘贴自检用；与 copyTsvToClipboard 同一系统剪贴板通道）。 */
+    private static void setClipboardText(String s) {
+        java.awt.datatransfer.StringSelection sel = new java.awt.datatransfer.StringSelection(s);
+        java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(sel, sel);
     }
 
     /**
