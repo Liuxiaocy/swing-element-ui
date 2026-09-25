@@ -109,6 +109,21 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
     /** 最大级联层级数 */
     private final int levels;
 
+    /** 多选模式（B2）：叶级勾选，getSelectedPaths 返回多条完整路径；单选 API 行为见各方法 javadoc。 */
+    private boolean multiple = false;
+
+    /** 多选已勾选叶节点集合（Option 同一实例身份；clear/setMultiple(false) 清空）。 */
+    private final java.util.Set<Option> checkedLeaves = new java.util.LinkedHashSet<Option>();
+
+    /** 叶级勾选框边长（px，自绘——AstCheckbox 同款 14px 视觉语言）。 */
+    static final int CB_SIZE = 14;
+    /** 勾选框与标签文字间距（px）。 */
+    static final int CB_GAP = 6;
+    /** 多选显示区 pill 左右内边距（px，Tag 样式简化直绘）。 */
+    static final int TAG_PAD_X = 8;
+    /** 多选显示区 pill 间距（px）。 */
+    static final int TAG_GAP = 4;
+
     /** 占位符文本 */
     private String placeholder = "请选择";
 
@@ -261,11 +276,114 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
     }
 
     /**
+     * 设置多选模式（B2）。切换模式会<b>清空当前选中/勾选状态</b>（单选路径与多选勾选）；
+     * 弹层开着时立即重建列。
+     *
+     * @param multiple true = 多选（叶级勾选），false = 单选（默认）
+     */
+    public void setMultiple(boolean multiple) {
+        if (this.multiple == multiple) return;
+        this.multiple = multiple;
+        selectedPath.clear();
+        checkedLeaves.clear();
+        updateInvokerText();
+        if (open) { rebuildColumns(); updatePopupSize(); popup.relayout(); }
+        repaint();
+    }
+
+    /**
+     * 判断是否多选模式。
+     *
+     * @return 多选模式返回 true（默认 false）
+     */
+    public boolean isMultiple() { return multiple; }
+
+    /**
+     * 获取当前全部选中路径（B2）。
+     * <ul>
+     *   <li>多选：每条勾选叶节点一条完整路径（树先序），如 {@code [["广东","广州","天河区"], ...]}；</li>
+     *   <li>单选：当前单选路径一条（未选为空表）。</li>
+     * </ul>
+     *
+     * @return 选中路径列表（防御性新集合，可变）
+     */
+    public List<List<String>> getSelectedPaths() {
+        List<List<String>> out = new ArrayList<List<String>>();
+        if (!multiple) {
+            if (!selectedPath.isEmpty()) {
+                List<String> p = new ArrayList<String>();
+                for (Option o : selectedPath) p.add(o.label);
+                out.add(p);
+            }
+            return out;
+        }
+        collectCheckedPaths(rootOptions, new ArrayList<String>(), out);
+        return out;
+    }
+
+    /** 先序收集勾选叶节点的完整标签路径（多选）。 */
+    private void collectCheckedPaths(List<Option> opts, List<String> prefix, List<List<String>> out) {
+        for (Option o : opts) {
+            prefix.add(o.label);
+            if (o.hasChildren()) collectCheckedPaths(o.getChildren(), prefix, out);
+            else if (checkedLeaves.contains(o)) out.add(new ArrayList<String>(prefix));
+            prefix.remove(prefix.size() - 1);
+        }
+    }
+
+    /** 多选已勾选叶节点标签（树先序；显示区 pill 数据源）。 */
+    private List<String> checkedLeafLabels() {
+        List<String> out = new ArrayList<String>();
+        for (List<String> p : getSelectedPaths()) out.add(p.get(p.size() - 1));
+        return out;
+    }
+
+    /**
+     * 多选显示区 pill 布局（B2，绘制与 selfCheck 共用同一公式）：给定可用宽度，
+     * 返回 {@code [可见 pill 数, 折叠数]}。首个 pill 放不下时省略号截断仍占满可用宽
+     * （至少显示一个）；其余放不下折叠为 "+N"。
+     *
+     * @param availWidth 可用宽度（px）
+     * @return {@code [visible, hidden]}
+     */
+    int[] tagLayout(int availWidth) {
+        FontMetrics fm = getFontMetrics(theme().getFontSmall());
+        List<String> labels = checkedLeafLabels();
+        int x = 0, visible = 0;
+        for (int i = 0; i < labels.size(); i++) {
+            int pw = 2 * TAG_PAD_X + fm.stringWidth(labels.get(i));
+            if (i == 0) {
+                if (pw > availWidth) pw = availWidth;   // 首个省略号截断
+                x = pw + TAG_GAP;
+                visible = 1;
+                continue;
+            }
+            if (x + pw > availWidth) break;
+            x += pw + TAG_GAP;
+            visible++;
+        }
+        return new int[]{visible, labels.size() - visible};
+    }
+
+    /**
+     * 叶级勾选框边界墨（非文本元素 ≥3:1）：textRegular 派生到对 fillBlank ≥3:1
+     * （双主题自动定向，borderInk 同式派生口径）。
+     */
+    Color checkboxInk() {
+        return ElementTheme.ensureContrast(theme().getTextRegular(), theme().getFillBlank(), 3.0f);
+    }
+
+    /**
      * 获取当前选中路径的标签列表。
      *
-     * @return 选中路径的标签列表，如 ["广东", "广州", "天河区"]
+     * @return 单选：选中路径的标签列表，如 ["广东", "广州", "天河区"]；
+     *         <b>多选：返回首条勾选路径（无勾选为空表）</b>——多条路径用 {@link #getSelectedPaths()}
      */
     public List<String> getSelectedPath() {
+        if (multiple) {
+            List<List<String>> all = getSelectedPaths();
+            return all.isEmpty() ? new ArrayList<String>() : new ArrayList<String>(all.get(0));
+        }
         List<String> labels = new ArrayList<String>();
         for (Option o : selectedPath) labels.add(o.label);
         return labels;
@@ -304,10 +422,11 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
     public boolean isOpen() { return open; }
 
     /**
-     * 清除选中状态，重置为占位符文本。
+     * 清除选中状态，重置为占位符文本（多选时同时清空全部勾选）。
      */
     public void clear() {
         selectedPath.clear();
+        checkedLeaves.clear();
         updateInvokerText();
         if (open) { rebuildColumns(); updatePopupSize(); popup.relayout(); }
         repaint();
@@ -316,9 +435,18 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
     /**
      * 获取表单值。
      *
-     * @return 选中路径的字符串表示，用 " / " 分隔，如 "广东 / 广州 / 天河区"
+     * @return 单选：选中路径的字符串表示，用 " / " 分隔，如 "广东 / 广州 / 天河区"；
+     *         多选：每条勾选路径用 "/" 连接、路径间用 "," 连接，如 "广东/广州/天河区,广东/广州/越秀区"
      */
     @Override public String getFormValue() {
+        if (multiple) {
+            StringBuilder sb = new StringBuilder();
+            for (List<String> p : getSelectedPaths()) {
+                if (sb.length() > 0) sb.append(",");
+                sb.append(String.join("/", p));
+            }
+            return sb.toString();
+        }
         List<String> p = getSelectedPath();
         return (p == null || p.isEmpty()) ? "" : String.join(" / ", p);
     }
@@ -346,8 +474,10 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         invoker.repaint();
     }
 
-    /** 触发框显示文本：未选择 = 占位符，已选择 = 路径标签 " / " 连接（不含箭头字符）。 */
+    /** 触发框显示文本：未选择 = 占位符，已选择 = 路径标签 " / " 连接（不含箭头字符）。
+     *  多选（B2）：pill 由 paint 直绘——无勾选返回占位符（导航路径不进显示文本），有勾选返回空串。 */
     private String displayText() {
+        if (multiple) return checkedLeaves.isEmpty() ? placeholder : "";
         if (selectedPath.isEmpty()) return placeholder;
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < selectedPath.size(); i++) {
@@ -393,13 +523,47 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             g2.setStroke(new BasicStroke(highlighted ? 2f : 1f));
             g2.draw(shape);
             // 文本：占位符 textPlaceholder（提示文字豁免对比度断言，AstInput 同口径）；
-            // 已选路径 textRegular（AstSelect 单选显示同语言）
-            boolean has = !selectedPath.isEmpty();
-            String text = displayText();
+            // 已选路径 textRegular（AstSelect 单选显示同语言）；
+            // B2 多选：Tag 样式简化直绘 pill 标签（放不下折叠 "+N"，首个超宽省略号截断）
+            boolean has = multiple ? !checkedLeaves.isEmpty() : !selectedPath.isEmpty();
             g2.setFont(tier == SIZE_LARGE ? theme().getFontBase() : theme().getFontSmall());
             FontMetrics fm = g2.getFontMetrics();
             int textX = 12;
             int caretReserve = 28;
+            if (multiple && !checkedLeaves.isEmpty()) {
+                int avail = Math.max(0, getWidth() - textX - caretReserve);
+                int[] lay = tagLayout(avail);
+                List<String> labels = checkedLeafLabels();
+                int x = textX;
+                int pillH = Math.min(getHeight() - 8, 24);
+                int pillY = (getHeight() - pillH) / 2;
+                Color pillBg = selectedBg();
+                int baseY = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
+                for (int i = 0; i < lay[0]; i++) {
+                    String lb = labels.get(i);
+                    int pw = 2 * TAG_PAD_X + fm.stringWidth(lb);
+                    if (i == 0 && pw > avail) {
+                        lb = AstSelect.ellipsize(fm, lb, avail - 2 * TAG_PAD_X);
+                        pw = avail;
+                    }
+                    g2.setColor(pillBg);
+                    g2.fillRoundRect(x, pillY, pw, pillH, pillH, pillH);
+                    assertContrast(Color.WHITE, pillBg, "AstCascader multiple tag text");
+                    g2.setColor(Color.WHITE);
+                    g2.drawString(lb, x + TAG_PAD_X, baseY);
+                    x += pw + TAG_GAP;
+                }
+                if (lay[1] > 0) {
+                    g2.setColor(theme().getTextRegular());
+                    assertContrast(theme().getTextRegular(),
+                            isEnabled() ? theme().getFillBlank() : theme().getFillBase(),
+                            "AstCascader multiple overflow count");
+                    g2.drawString("+" + lay[1], x + TAG_PAD_X, baseY);
+                }
+                g2.dispose();
+                return;
+            }
+            String text = displayText();
             int maxW = Math.max(0, getWidth() - textX - caretReserve);
             String s = AstSelect.ellipsize(fm, text, maxW);
             g2.setColor(has ? theme().getTextRegular() : theme().getTextPlaceholder());
@@ -507,6 +671,36 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         // Truncate selectedPath to this level
         while (selectedPath.size() > level) selectedPath.remove(selectedPath.size() - 1);
         selectedPath.add(clicked);
+        if (multiple) {
+            if (!clicked.hasChildren()) {
+                // 叶级勾选（B2）：切换勾选态，弹层保持打开，单选完成语义不触发
+                boolean nowChecked;
+                if (checkedLeaves.contains(clicked)) {
+                    checkedLeaves.remove(clicked);
+                    nowChecked = false;
+                } else {
+                    checkedLeaves.add(clicked);
+                    nowChecked = true;
+                }
+                updateInvokerText();
+                columnsContainer.repaint();
+                if (nowChecked && selectionListener != null) {
+                    List<String> path = new ArrayList<String>();
+                    for (Option o : selectedPath) path.add(o.label);
+                    selectionListener.accept(path);
+                }
+                return;
+            }
+            // 有子项：继续导航展开（同单选展开分支）
+            if (level < levels - 1) {
+                rebuildColumns();
+                updatePopupSize();
+                popup.relayout();
+                popup.revalidate();
+                popup.repaint();
+            }
+            return;
+        }
         // If clicked has children and level < levels-1, rebuild to show next column
         if (clicked.hasChildren() && level < levels - 1) {
             rebuildColumns();
@@ -683,15 +877,38 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             g2.setFont(theme().getFontSmall()); // S-9：级联选项行文字 → small 档 14
             FontMetrics fm = g2.getFontMetrics();
             int baseY = rowTextBaselineY(getHeight(), fm);
+            int textX = 16;
+            // B2：多选叶级行首自绘勾选框（AstCheckbox 同款 14px 视觉语言）
+            boolean leafChecked = multiple && !option.hasChildren() && checkedLeaves.contains(option);
+            if (multiple && !option.hasChildren()) {
+                int cbY = (getHeight() - CB_SIZE) / 2;
+                if (leafChecked) {
+                    Color cbFill = selectedBg();
+                    g2.setColor(cbFill);
+                    g2.fillRoundRect(textX, cbY, CB_SIZE, CB_SIZE, 4, 4);
+                    assertContrast(Color.WHITE, cbFill, "AstCascader multiple checkbox fill");
+                    g2.setColor(Color.WHITE);
+                    g2.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                    int l = textX + 3, m = textX + CB_SIZE / 2 - 1, r = textX + CB_SIZE - 3;
+                    int cy = cbY + CB_SIZE / 2, by = cbY + CB_SIZE - 4, ty = cbY + 3;
+                    g2.drawLine(l, cy, m, by);
+                    g2.drawLine(m, by, r, ty);
+                } else {
+                    g2.setColor(checkboxInk());
+                    g2.setStroke(new BasicStroke(1.5f));
+                    g2.drawRoundRect(textX + 1, cbY + 1, CB_SIZE - 2, CB_SIZE - 2, 4, 4);
+                }
+                textX = 16 + CB_SIZE + CB_GAP;
+            }
             String label = option.label;
-            int maxW = getWidth() - 32;
+            int maxW = getWidth() - textX - 16;
             if (fm.stringWidth(label) > maxW) {
                 String ell = "\u2026";
                 int ellW = fm.stringWidth(ell);
                 while (label.length() > 0 && fm.stringWidth(label) + ellW > maxW) label = label.substring(0, label.length() - 1);
                 label = label + ell;
             }
-            g2.drawString(label, 16, baseY);
+            g2.drawString(label, textX, baseY);
             // If has children: draw right chevron (AstIcon 矢量，替代原 ">" 字符串字形)
             if (option.hasChildren()) {
                 int isz = 12;
@@ -1025,6 +1242,135 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         org.swelement.core.theme.ThemeManager.setCurrent(savedCascDarkTheme);
         if (cascDarkErr[0] != null) throw new RuntimeException(cascDarkErr[0]);
         assert savedCascDarkTheme.equals(theme().getName()) : "Cascader dark 分支后主题现场应恢复";
+
+        // ---- B2 多选级联：setMultiple 叶级勾选 / getSelectedPaths 多路径 / 标签显示 ----
+        AstCascader mc = new AstCascader(roots, 3);
+        assert !mc.isMultiple() : "默认单选";
+        mc.setMultiple(true);
+        assert mc.isMultiple() : "setMultiple(true)";
+        assert mc.getSelectedPaths().isEmpty() : "初始无多选路径";
+        assert mc.getSelectedPath().isEmpty() : "multiple 时 getSelectedPath 无勾选应空（javadoc 口径）";
+        final List<String> multiLast = new ArrayList<String>();
+        mc.setSelectionListener(new java.util.function.Consumer<List<String>>() {
+            public void accept(List<String> p) { multiLast.clear(); multiLast.addAll(p); }
+        });
+        final Throwable[] merr = {null};
+        final JFrame[] mcFrame = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                JFrame mjf = new JFrame("Cascader multi SC"); mjf.setSize(800, 600); mjf.setVisible(true);
+                mcFrame[0] = mjf;
+                JPanel mcp = (JPanel) mjf.getContentPane(); mcp.setLayout(new FlowLayout());
+                mcp.add(mc); mjf.validate(); // 不 pack：保留 800×600，弹层须能在窗口内承载
+                mc.showCascader();
+                // 点击 广东（父）→ 仅导航（不产生勾选）
+                Component mrow0 = findChildByName(mc.popup, "AstCascader$CascaderRow", 0);
+                assert mrow0 != null : "multi: 广东 row found";
+                clickRow(mrow0);
+                try { Thread.sleep(50); } catch (Throwable ignore) {}
+                assert mc.columns.size() == 2 : "点击父节点应展开下一列, got " + mc.columns.size();
+                assert mc.getSelectedPaths().isEmpty() : "父节点不产生勾选";
+                // 点击 广州（父）→ 导航到第三列
+                Component mrow1 = findChildByName(mc.popup, "AstCascader$CascaderRow", 2);
+                clickRow(mrow1);
+                try { Thread.sleep(50); } catch (Throwable ignore) {}
+                assert mc.columns.size() == 3 : "三级列展开, got " + mc.columns.size();
+                assert mc.getSelectedPaths().isEmpty() : "父节点不产生勾选";
+                // 点击 天河区（叶）→ 勾选 ON，弹层保持打开
+                Component mrow2 = findChildByName(mc.popup, "AstCascader$CascaderRow", 4);
+                clickRow(mrow2);
+                try { Thread.sleep(50); } catch (Throwable ignore) {}
+                assert mc.isOpen() : "多选叶点击后弹层应保持打开";
+                List<List<String>> paths = mc.getSelectedPaths();
+                assert paths.size() == 1 : "一条勾选路径, got " + paths.size();
+                assert "广东".equals(paths.get(0).get(0)) && "广州".equals(paths.get(0).get(1))
+                        && "天河区".equals(paths.get(0).get(2)) : "完整路径, got " + paths.get(0);
+                assert multiLast.size() == 3 && "天河区".equals(multiLast.get(2))
+                        : "勾选应触发监听器（完整路径）, got " + multiLast;
+                assert "广东/广州/天河区".equals(mc.getFormValue())
+                        : "multiple getFormValue=路径 / 拼接, got " + mc.getFormValue();
+                // 点击 越秀区（叶）→ 第二条路径
+                Component mrow3 = findChildByName(mc.popup, "AstCascader$CascaderRow", 5);
+                clickRow(mrow3);
+                try { Thread.sleep(50); } catch (Throwable ignore) {}
+                assert mc.getSelectedPaths().size() == 2 : "两条勾选路径, got " + mc.getSelectedPaths().size();
+                assert mc.isOpen() : "弹层仍开";
+                // 标签显示：两条勾选 → 显示区 pill 布局可见 2 条；离屏绘制有墨迹
+                assert mc.tagLayout(280)[0] == 2
+                        : "宽 280 应容纳两条 pill, got " + java.util.Arrays.toString(mc.tagLayout(280));
+                mc.invoker.setSize(300, triggerTierH(SIZE_DEFAULT));
+                java.awt.image.BufferedImage timg = new java.awt.image.BufferedImage(
+                        300, triggerTierH(SIZE_DEFAULT), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                Graphics2D tg = timg.createGraphics();
+                try { mc.invoker.paint(tg); } finally { tg.dispose(); }
+                Color mfb = theme().getFillBlank();
+                boolean pillInk = false;
+                for (int y = 0; y < timg.getHeight() && !pillInk; y++)
+                    for (int x = 0; x < timg.getWidth(); x++) {
+                        int p = timg.getRGB(x, y);
+                        int dS = Math.abs(((p >> 16) & 0xFF) - mfb.getRed())
+                                + Math.abs(((p >> 8) & 0xFF) - mfb.getGreen())
+                                + Math.abs((p & 0xFF) - mfb.getBlue());
+                        if (dS > 24) { pillInk = true; break; }
+                    }
+                assert pillInk : "多选显示区应绘制 pill 标签墨迹";
+                // 再次点击 天河区 → 取消勾选
+                Component mrow2b = findChildByName(mc.popup, "AstCascader$CascaderRow", 4);
+                clickRow(mrow2b);
+                try { Thread.sleep(50); } catch (Throwable ignore) {}
+                assert mc.getSelectedPaths().size() == 1 : "取消勾选后剩一条, got " + mc.getSelectedPaths().size();
+                assert "越秀区".equals(mc.getSelectedPaths().get(0).get(2)) : "剩越秀区路径";
+                // 单选 API 口径：multiple 时 getSelectedPath 返回首条
+                List<String> first = mc.getSelectedPath();
+                assert first.size() == 3 && "越秀区".equals(first.get(2))
+                        : "multiple 时 getSelectedPath=首条, got " + first;
+                // 父节点点击不产生勾选（点击 上海 → 导航）
+                Component mrowP = findChildByName(mc.popup, "AstCascader$CascaderRow", 1);
+                clickRow(mrowP);
+                try { Thread.sleep(50); } catch (Throwable ignore) {}
+                assert mc.getSelectedPaths().size() == 1 : "父节点点击不影响勾选";
+                assert mc.columns.size() == 2 : "上海导航展开 2 列, got " + mc.columns.size();
+                // clear 清空多选
+                mc.clear();
+                assert mc.getSelectedPaths().isEmpty() : "clear 应清空多选";
+                // 切回单选：选中态清空，单选路径回归（multiple=false 零行为变化）
+                mc.setMultiple(false);
+                assert !mc.isMultiple() : "setMultiple(false)";
+                assert mc.getSelectedPath().isEmpty() : "切回单选选中清空";
+                mc.showCascader();
+                Component s0 = findChildByName(mc.popup, "AstCascader$CascaderRow", 0);
+                clickRow(s0);
+                try { Thread.sleep(50); } catch (Throwable ignore) {}
+                Component s1 = findChildByName(mc.popup, "AstCascader$CascaderRow", 2);
+                clickRow(s1);
+                try { Thread.sleep(50); } catch (Throwable ignore) {}
+                Component s2 = findChildByName(mc.popup, "AstCascader$CascaderRow", 4);
+                clickRow(s2);
+                try { Thread.sleep(100); } catch (Throwable ignore) {}
+                assert !mc.isOpen() : "单选叶点击后弹层关闭";
+                assert mc.getSelectedPath().size() == 3 : "单选路径回归, got " + mc.getSelectedPath();
+                assert "广东 / 广州 / 天河区".equals(mc.getFormValue())
+                        : "单选 getFormValue 回归, got " + mc.getFormValue();
+                mc.hideCascader();
+            } catch (Throwable t) { merr[0] = t; }
+            finally {
+                if (mcFrame[0] != null) mcFrame[0].dispose();
+            }
+        }}); } catch (Throwable t) { merr[0] = t; }
+        if (merr[0] != null) throw new RuntimeException(merr[0]);
+        // pill 白字 / 勾选框边界墨 双主题对比度
+        String savedMcTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(Color.WHITE, mc.selectedBg(), tn + " Cascader 多选 pill 白字 on pill 底");
+                assertContrast(mc.checkboxInk(), theme().getFillBlank(),
+                        tn + " Cascader 勾选框边界墨 on fillBlank", 3.0f);
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedMcTheme);
+        }
+        assert savedMcTheme.equals(theme().getName()) : "Cascader 多选分支后主题现场应恢复";
 
         System.out.println("AstCascader self-check OK");
     }
