@@ -1,0 +1,373 @@
+# Table 表格
+
+MES 最高频组件：批次表、参数录入表、报表共用的数据网格载体。`AstTable` 为门面
+（JTable 内核 mac 渲染层 + 表尾合计行），配套 `AstTableColumn` 列定义与
+`AstTableModel` 数据模型。**行号口径**：公开 API 的行参数一律为**数据视图行号**
+（排序 + 筛选后的可见数据行序，展开详情行不占号）；`getRowCount()` 含展开详情行
+（1.x 既有口径，有展开行时可大于最大有效数据行号）。线程口径：所有公开方法仅 EDT。
+
+## 快速开始
+
+4 列批次表：列定义（含类型化编辑器）→ 建表 → 加数 → 档位 → 装窗。
+
+```java
+import java.time.LocalDate;
+import javax.swing.JFrame;
+import javax.swing.JScrollPane;
+import org.swelement.ui.AstTable;
+import org.swelement.ui.AstTableColumn;
+
+AstTableColumn[] cols = {
+        new AstTableColumn("批次号", 140),
+        new AstTableColumn("产品", 120),
+        new AstTableColumn("数量", 90, AstTable.Align.RIGHT).editor(AstTableColumn.EditorType.NUMBER),
+        new AstTableColumn("交期", 120).editor(AstTableColumn.EditorType.DATE)};
+AstTable table = new AstTable(cols);
+table.addRow("LOT-2601", "晶圆A", 500, LocalDate.of(2026, 10, 15));
+table.addRow("LOT-2602", "晶圆B", 320, LocalDate.of(2026, 10, 18));
+table.setSize(AstTable.SIZE_DEFAULT);            // 表头 36px / 数据行 32px（LARGE 44/40，SMALL 32/28）
+
+JFrame frame = new JFrame("批次表");
+frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+frame.getContentPane().add(new JScrollPane(table));
+frame.setSize(640, 320);
+frame.setVisible(true);
+```
+
+## 数据操作
+
+```java
+import java.util.Arrays;
+import java.util.List;
+import org.swelement.ui.AstTable;
+import org.swelement.ui.AstTableColumn;
+
+AstTable table = new AstTable(new AstTableColumn[]{
+        new AstTableColumn("批次号", 140), new AstTableColumn("数量", 90)});
+
+table.addRow("LOT-2601", 500);                   // 追加一行（值个数 = 叶子列数，不能含 null）
+List<Object[]> snapshot = Arrays.asList(         // 整体替换：清编辑覆盖层与选择
+        new Object[]{"LOT-2601", 500},
+        new Object[]{"LOT-2602", 320});
+table.setRows(snapshot);
+int rows = table.getRowCount();                  // 视图口径：排序 + 筛选后的可见行
+Object qty = table.getValueAt(0, 1);             // 编辑覆盖层优先——未提交编辑也读得到
+table.clearRows();                               // 清空（覆盖层与选择一并清）
+```
+
+数据增删/排序/筛选请走门面 API（每次修改后门面自动刷新内核视图）；
+`getModel()` 返回的模型是唯一数据源，但**直改模型不会刷新内核视图**
+（模型无变更通知机制，契约同展开状态）。
+
+## 排序与筛选
+
+- **排序**：表头点击循环 ASC → DESC → NONE（仅 `sortable` 列；组列不支持排序）；
+  程序化 `setSort`。排序按模型原始值比较——**编辑值不参与排序键**。排序/切换筛选清空选择。
+- **筛选**：`setFilter` 列包含匹配、多列条件之间 AND；空 query 清该列；筛选到 0 行触发空态。
+  表头每列带筛选漏斗入口（双色态：未筛选 placeholder 色 / 已筛选 primary 派生墨；
+  窄列 < 44px 隐藏），点击弹出筛选面板（输入预填 + 确定/清除，ENTER 提交），
+  与 `setFilter` 同源（`getColumnFilter` 可查）。
+
+```java
+import org.swelement.ui.AstTable;
+import org.swelement.ui.AstTableColumn;
+import org.swelement.ui.AstTableModel;
+
+AstTable table = new AstTable(new AstTableColumn[]{
+        new AstTableColumn("批次号", 140, true),                          // 三参 = 可筛选
+        new AstTableColumn("数量", 90, AstTable.Align.RIGHT,
+                true, AstTableColumn.Fixed.NONE, true, null)});           // 完整七参（可排序+可筛选）
+
+table.setSort(1, AstTableModel.SortDir.ASC);     // 程序化排序（ASC/DESC/NONE）
+table.setFilter(0, "26");                        // 列包含匹配；多列之间 AND
+String q = table.getColumnFilter(0);             // 该列当前筛选文本（无筛选 null）
+table.clearFilter();                             // 清全部筛选
+```
+
+## 编辑（类型化编辑器 + 矩形粘贴 + 脏行）
+
+- **双击单元格进入编辑**（Enter 提交 / Esc 取消）。1.x 的「双击切换展开」已让位——
+  展开改为点击第一列行首 chevron。提交值写入内核编辑覆盖层，**不写回模型**
+  （模型不可变）；取值口（渲染/`getValueAt`/导出）覆盖层优先，所见即所得。
+- **列级类型化编辑器**（`AstTableColumn.EditorType`，构造后 `.editor(...)` 链式配置）：
+  `TEXT` 文本（默认）/ `NUMBER` 数字（非法输入拒绝提交）/ `CHECKBOX` 布尔（翻转即提交）/
+  `COMBO` 下拉（选项 = 列元数据，必须走 `editor(EditorType, String[])` 给定）/
+  `DATE` 日期（复用 AstDatePicker 弹层，弹出即选）。编辑器配置属**配置期**设定，
+  编辑会话进行中不得修改。
+- **Ctrl+V 矩形粘贴**：以当前格为矩形左上角，系统剪贴板 TSV 逐格解析写入——
+  **事务语义：任一格类型转换失败整批拒绝**（现场 WARNING 消息提示拒绝格位置），
+  全部成功才写入；越界行列截断（越出表尾/表右、遇展开详情行整批截断）。
+  类型转换与编辑器同一语义（NUMBER 数字字面量、CHECKBOX true/1、空串 = 清格）。
+
+```java
+import java.time.LocalDate;
+import org.swelement.ui.AstTable;
+import org.swelement.ui.AstTableColumn;
+
+AstTableColumn[] cols = {
+        new AstTableColumn("参数", 160),
+        new AstTableColumn("设定值", 100, AstTable.Align.RIGHT).editor(AstTableColumn.EditorType.NUMBER),
+        new AstTableColumn("启用", 80).editor(AstTableColumn.EditorType.CHECKBOX),
+        new AstTableColumn("工位", 120).editor(AstTableColumn.EditorType.COMBO, new String[]{"WS-1", "WS-2"}),
+        new AstTableColumn("生效日", 120).editor(AstTableColumn.EditorType.DATE)};
+AstTable table = new AstTable(cols);
+table.addRow("温度上限", 120, Boolean.TRUE, "WS-1", LocalDate.of(2026, 10, 1));
+
+// 双击编辑、Ctrl+V 矩形粘贴后，脏行行首显示 3px primary 竖条：
+boolean dirty = table.isRowDirty(0);             // 该行是否有未提交编辑
+int[] dirtyRows = table.getDirtyRows();          // 全部脏行（升序；被筛选隐藏的脏行不出现）
+table.commitDirtyRows();                         // 批量提交（见下）
+table.discardDirtyRows();                        // 或：丢弃全部未提交编辑，值回模型原值
+```
+
+**脏行与批量提交**：`commitDirtyRows()` 按脏格升序逐格发出编辑通知
+（old = 模型原值、new = 编辑值）——业务落库挂点（内核 CellEditListener，包内钩子），
+随后清编辑覆盖层与脏标记，表格显示回模型值。两个口径注意：
+
+1. **通知幂等**：粘贴格在粘贴时已逐格通知过一次，`commitDirtyRows()` 会再次通知
+   同一载荷——通知处理按 update 型实现（幂等）；
+2. **可见性**：`commitDirtyRows()` 连被筛选隐藏的脏行一起提交通知
+   （`getDirtyRows()` 仅列可见脏行）。
+
+## 导出
+
+当前视图一键导出（排序 + 筛选后的可见行 × 叶子列，首行为叶子列标题）；
+行展开详情、合计行、行状态不参与；合并视觉不影响导出（被合并格各自导出自身值）；
+编辑覆盖层优先——**导出包含未提交的编辑（所见即所得）**。
+
+```java
+import java.io.File;
+import org.swelement.ui.AstTable;
+import org.swelement.ui.AstTableColumn;
+
+AstTable table = new AstTable(new AstTableColumn[]{
+        new AstTableColumn("批次号", 140), new AstTableColumn("数量", 90)});
+table.addRow("LOT-2601", 500);
+
+File out = table.exportCsv(new File("lots.csv")); // RFC 4180 + UTF-8 BOM（中文 Excel 直开不乱码）
+String tsv = table.toTsv();                       // TSV 文本（\t 分列、\r\n 分行；格内 tab/换行 → 空格）
+table.copyTsvToClipboard();                       // 复制到系统剪贴板（Excel 可直接粘贴）
+```
+
+## 合并与冻结
+
+**合并单元格** `setSpan(rawRow, leafCol, rowspan, colspan)`：锚点 (raw 行, 叶子列)
+向下跨 rowspan 行、向右跨 colspan 列（语义详见
+`docs/superpowers/specs/2026-09-23-table-span-design.md`）：
+
+- **视图跟随**：rowspan 从锚点当前视图位置向下数 rowspan 个**可见数据行**——跳过
+  展开详情行、表尾截断；排序/过滤/展开后合并区域随视图自动重算（两遍绘制）。
+- **colspan 截断**：叶子列末尾、冻结边界（跨边界 span 两侧各自截断互不越界）、
+  自定义 renderer 列边界。锚点文本取值口数据（编辑覆盖层优先）。
+- **冻结带内锚点不渲染合并视觉**（V1）——带内格照常渲染，滚动区锚点照常。
+
+**冻结列** `AstTableColumn.Fixed`：`LEFT` 固定视口左缘 / `RIGHT` 固定右缘，水平滚动
+保持可见；冻结集合 = 按叶子列序带标记的最大连续前缀/后缀，拖宽不改变冻结集合。
+
+```java
+import org.swelement.ui.AstTable;
+import org.swelement.ui.AstTableColumn;
+import org.swelement.ui.AstTableModel;
+
+AstTable table = new AstTable(new AstTableColumn[]{
+        new AstTableColumn("车间", 120),
+        new AstTableColumn("批次号", 140),
+        new AstTableColumn("操作", 100, AstTable.Align.CENTER,
+                false, AstTableColumn.Fixed.RIGHT, false, null)});   // 冻结在右缘
+table.addRow("FAB-1", "LOT-2601", "详情");
+table.addRow("FAB-1", "LOT-2602", "详情");
+table.addRow("FAB-2", "LOT-2603", "详情");
+
+table.setSpan(0, 0, 2, 1);                        // 「FAB-1」向下合并 2 行（视图跟随）
+table.setRowStatus(2, AstTableModel.Status.WARNING); // 行状态底色（SUCCESS/WARNING/DANGER/INFO）
+```
+
+## 行展开 · 合计行 · 右键菜单 · 空态
+
+- **行展开**：点击第一列行首 chevron 切换；详情渲染二选一——`setRowExpandText`
+  文本 / `setRowExpandRenderer` 组件（优先级更高），按 raw 行索引取值。
+  门面无程序化展开 API（直改 `model.toggleExpanded` 不会刷新视图）。
+- **合计行**：`setSummary(leafCol, agg)` 注册后表尾出现独立合计行（非 JTable 行）；
+  预置 `AstTableModel.SUM / AVG / COUNT`（agg = null 同 SUM），未注册聚合的首列显示
+  「合计」标签。聚合对象为当前视图行（筛选联动）。
+- **右键菜单**：`setContextMenu` 挂载 [AstContextMenu](astcontextmenu.md)——右键命中行
+  同步选中后菜单在光标处弹出（展开详情行不可选不改选中）；action 里读
+  `getSelectedRow()` / `getValueAt()` 即所见即所得。null 撤销挂载。
+- **空态**：无可见数据（含筛选到 0 行）时，`setEmptyComponent` 的组件显示于视口中央
+  （表头仍可见）；null 移除，空态显示中可随时更换组件。
+
+```java
+import org.swelement.ui.AstContextMenu;
+import org.swelement.ui.AstEmpty;
+import org.swelement.ui.AstTable;
+import org.swelement.ui.AstTableColumn;
+import org.swelement.ui.AstTableModel;
+
+AstTable table = new AstTable(new AstTableColumn[]{
+        new AstTableColumn("批次号", 140), new AstTableColumn("数量", 90)});
+table.addRow("LOT-2601", 500);
+
+table.setRowExpandText(raw -> "来料明细 #" + raw);          // 行展开：详情文本（按 raw 行）
+table.setSummary(1, AstTableModel.SUM);                     // 合计行：数量列求和
+table.setContextMenu(new AstContextMenu()                   // 右键菜单（可链式 addItem）
+        .addItem("暂停批次", () -> { })
+        .addItemDanger("报废批次", () -> { }));
+table.setEmptyComponent(new AstEmpty("暂无批次数据"));        // 空态（视口中央）
+```
+
+## 方法总表
+
+AstTable 门面公开成员全列（3 构造器 + 43 方法；另有自检入口 `main` 与继承圆角口），
+列定义 `AstTableColumn` 全 API 见下节。
+
+### 构造与模型
+
+| 方法 | 说明 |
+|---|---|
+| `AstTable(AstTableColumn[])` | 构造（列定义数组；null/空/含 null 抛 IllegalArgumentException） |
+| `AstTable(Column[])` | 构造（旧版 `AstTable.Column` 薄子类，2/3 参构造器兼容 1.x） |
+| `AstTable(AstTableModel)` | 构造（既有数据模型） |
+| `getModel()` | 数据模型（直改不刷新内核视图——增删/排序/筛选走门面 API） |
+
+### 尺寸与布局
+
+| 方法 | 说明 |
+|---|---|
+| `setSize(int)` | 档位（`SIZE_LARGE`/`SIZE_DEFAULT`/`SIZE_SMALL`） |
+| `setSize(SizeTier)` | 类型安全档位入口（推荐，序数与 int 一致） |
+| `getTier()` | 当前档位（0/1/2） |
+| `getHeaderHeight()` | 表头总高（组列两段式 = 2 × 行高） |
+| `getRowHeight()` | 数据行行高 |
+| `getTotalWidth()` | 叶子列总宽 |
+| `getPreferredSize()` | 首选尺寸（自然公式；显式 setPreferredSize 优先） |
+| `getMinimumSize()` | 最小尺寸（至少一列一行） |
+
+### 数据操作
+
+| 方法 | 说明 |
+|---|---|
+| `addRow(Object...)` | 追加一行（长度 = 叶子列数、不能含 null，否则 IAE） |
+| `setRows(List<Object[]>)` | 整体替换（清编辑覆盖层与选择） |
+| `clearRows()` | 清空（同上） |
+| `getRowCount()` | 行数（视图口径，含展开详情行） |
+| `getColumnCount()` | 叶子列数 |
+| `getValueAt(int, int)` | 单元格值（编辑覆盖层优先） |
+
+### 选择
+
+| 方法 | 说明 |
+|---|---|
+| `getSelectedRow()` | 首个选中数据视图行（-1 无） |
+| `setSelectedRow(int)` | 设置选中（-1 取消；越界抛 IndexOutOfBoundsException） |
+| `getSelectedRows()` | 全部选中行（升序；展开详情行/被筛选隐藏行不在其中） |
+| `setSelectedRows(int[])` | 批量替换选中（null 抛 IAE；校验先于变更、批量原子；单选仅留最后一行） |
+| `clearRowSelection()` | 清空选择 |
+| `setSelectionMode(SelectionMode)` | 单选/多选（切换清空选择；多选 = 单击替换、Ctrl toggle、Shift 区间、Ctrl+A 全选） |
+
+### 排序与筛选
+
+| 方法 | 说明 |
+|---|---|
+| `setSort(int, SortDir)` | 按叶子列升/降/无（清选择；编辑值不参与排序键） |
+| `setFilter(int, String)` | 列包含匹配筛选（多列 AND；空 query 清该列） |
+| `getColumnFilter(int)` | 该列筛选文本（无筛选或列不存在返回 null） |
+| `clearFilter()` | 清全部筛选 |
+
+### 编辑与脏行
+
+| 方法 | 说明 |
+|---|---|
+| `isRowDirty(int)` | 该数据行是否有未提交编辑（越界抛 IndexOutOfBoundsException） |
+| `getDirtyRows()` | 全部脏行（升序；被筛选隐藏的脏行不出现） |
+| `commitDirtyRows()` | 批量提交（逐格通知 → 清覆盖层；含被筛选隐藏的脏行） |
+| `discardDirtyRows()` | 丢弃全部未提交编辑（值回模型原值） |
+
+### 导出
+
+| 方法 | 说明 |
+|---|---|
+| `exportCsv(File)` | 导出 CSV（RFC 4180 + UTF-8 BOM；throws IOException） |
+| `toTsv()` | TSV 文本（首行叶子列标题） |
+| `copyTsvToClipboard()` | TSV 复制到系统剪贴板（Excel 直接粘贴） |
+
+### 合并与行状态
+
+| 方法 | 说明 |
+|---|---|
+| `setSpan(int, int, int, int)` | 合并单元格（raw 行锚点；rowspan/colspan ≥ 1，越界抛 IndexOutOfBoundsException） |
+| `setRowStatus(int, Status)` | 行状态底色（null 抛 IAE） |
+
+### 合计行
+
+| 方法 | 说明 |
+|---|---|
+| `setSummary(int, Aggregator)` | 注册列聚合器（null 默认 SUM；表尾合计行随之可见） |
+| `clearSummary()` | 清全部合计并隐藏表尾 |
+
+### 行展开与自定义渲染
+
+| 方法 | 说明 |
+|---|---|
+| `setRowExpandText(Function<Integer, String>)` | 展开详情文本（按 raw 行；null 抛 IAE） |
+| `setRowExpandRenderer(Function<Integer, ? extends JComponent>)` | 展开详情组件（优先于文本；null 抛 IAE） |
+| `setColumnRenderer(String, TableCellRenderer)` | 按列标题注入自定义 renderer（未命中抛 IAE；null 恢复默认；生效于滚动主区） |
+
+### 交互
+
+| 方法 | 说明 |
+|---|---|
+| `setRowClickListener(Consumer<Integer>)` | 行点击回调（数据视图行号；null 抛 IAE；展开详情行/表头不触发） |
+| `setContextMenu(AstContextMenu)` | 表体右键菜单（命中行同步选中；null 撤销挂载） |
+
+### 空状态
+
+| 方法 | 说明 |
+|---|---|
+| `setEmptyComponent(JComponent)` | 空态组件（视口中央；null 移除；传表格内核自身抛 IAE） |
+| `getEmptyComponent()` | 当前空态组件（可能 null） |
+
+### 继承（容器基类）
+
+| 方法 | 说明 |
+|---|---|
+| `setRadius(int)` / `getRadius()` | 容器圆角（AstContainerComponent） |
+
+## 列定义（AstTableColumn）
+
+公开字段：`title` / `width`（最小 24）/ `align` / `sortable` / `fixed` /
+`filterable` / `children`。多级表头：父列以 `children` 挂子列，宽度 = 子列宽之和，
+组行点击不排序。
+
+| 方法 | 说明 |
+|---|---|
+| `AstTableColumn(String, int)` | 叶子列（左对齐，不可排序/冻结/筛选） |
+| `AstTableColumn(String, int, Align)` | 指定对齐 |
+| `AstTableColumn(String, int, boolean)` | 指定可筛选 |
+| `AstTableColumn(String, int, Align, boolean, Fixed, List)` | 对齐 + 可排序 + 冻结 + 子列 |
+| `AstTableColumn(String, int, Align, boolean, Fixed, boolean, List)` | 完整构造器 |
+| `AstTableColumn(String, List)` | 多级表头父列（宽度 = 子列宽之和） |
+| `editor(EditorType)` | 编辑器类型（链式；COMBO 必须走双参重载） |
+| `editor(EditorType, String[])` | 编辑器类型 + COMBO 选项（防御性拷贝） |
+| `getEditorType()` / `getComboOptions()` | 读编辑器类型 / COMBO 选项（拷贝返回） |
+| `isLeaf()` / `getLeafColumns()` / `getDepth()` / `getLeafCount()` | 叶子判定 / 拍平叶子 / 层级深度 / 叶子数 |
+
+常量与嵌套类型：`AstTable.Align {LEFT, CENTER, RIGHT}`、`AstTable.Column`（旧版薄子类）、
+`AstTableColumn.Fixed {NONE, LEFT, RIGHT}`、`AstTableColumn.EditorType {TEXT, NUMBER,
+CHECKBOX, COMBO, DATE}`、`AstTableModel.SelectionMode {SINGLE, MULTIPLE}`（门面另有
+`SELECTION_SINGLE` / `SELECTION_MULTIPLE` 别名）、`AstTableModel.SortDir {ASC, DESC, NONE}`、
+`AstTableModel.Status {DEFAULT, SUCCESS, WARNING, DANGER, INFO}`。
+
+## V1 边界
+
+- **无单元格撤销/重做**（含粘贴撤销）——V2；
+- **矩形粘贴不识别表头行**：含表头的剪贴板会把表头文字写入格中，业务侧自行裁除；
+- **无 onPasted 批量通知聚合**：粘贴逐格通知、commit 重复通知（幂等约定见编辑节），聚合回调 V2；
+- **冻结带打印按普通列**：打印封装（PrintUtil）不保留冻结语义；
+- 合并为纯渲染：点击/编辑命中仍按几何列；锚点在第一列且开启展开时合并底色覆盖 chevron；
+  hover 不延伸进合并区；自定义 renderer 列不支持合并视觉；
+- 表头筛选：无值域勾选列表、无跨列联合筛选面板、无漏斗 hover tooltip、键盘直达漏斗不做
+  （`setFilter` API 为无障碍路径）；
+- 展开详情行不可选、不可编辑；门面无程序化展开 API；
+- 直改 `AstTableModel`（addRow/sort/filter/toggleExpanded 等）不刷新内核视图——一律走门面 API。
+
+自检：`java -ea -cp out org.swelement.ui.AstTable`

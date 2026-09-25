@@ -12,7 +12,7 @@
 | README 索引 | `README.md` 组件表行（链接文档页或「—」） |
 | Showcase | `ComponentShowcase` 页内演示入口 |
 
-## 已覆盖（组件文档页 48 = 46 既有 + 2 新增；另有框架页 8 篇，含 README 索引）
+## 已覆盖（组件文档页 49 = 46 既有 + 2 新增（B3）+ 1（Table 收尾）；另有框架页 8 篇，含 README 索引）
 
 图表族（19）：BarChart、LineChart、PieChart、Sparkline、RadarChart、ScatterChart、Gauge、
 Funnel、Heatmap、CalendarHeatmap、Treemap、SankeyChart、CandlestickChart、BoxPlotChart、
@@ -25,7 +25,8 @@ Switch、ScanField、DynamicForm（B3 新增，建库即带文档页）。
 
 反馈族（5）：Alert、Notification、AlarmPanel、ContextMenu、Progress。
 
-数据展示族（7）：Badge、Collapse、Descriptions、Empty、Statistic、Tag、Timeline。
+数据展示族（8）：Badge、Collapse、Descriptions、Empty、Statistic、Table（旗舰组件
+AstTable 页，编辑/导出/合并冻结等全量语义，2026-09 收尾）、Tag、Timeline。
 
 框架（8 篇，含 README 索引）：README、getting-started、theme-system、animation-system、
 async-and-throttle、i18n、printing、custom-component。
@@ -37,8 +38,8 @@ async-and-throttle、i18n、printing、custom-component。
 - **Cascader** 级联选择——B2 后含多选语义（`setMultiple` 叶级勾选/`getSelectedPaths`），
   文档缺口随多选能力放大；
 - **Form** 表单——`docs/components.md` §7.15 有段落但无独立页；DynamicForm 页已回链；
-- **Table** 表格——AstTable/AstTableCore/AstTableModel/AstTableColumn/AstTableBridgeModel
-  五文件，编辑增强/导出/筛选/合并单元格多个特性无独立页（V1 最大的文档缺口）；
+- **Table** 表格——**已闭合**：`docs/components/table.md`（快速开始/数据/排序筛选/
+  编辑粘贴脏行/导出/合并冻结/行展开合计右键空态 + 公开成员全列方法表，V1 最大的文档缺口清偿）；
 - **Tree** 树形控件；
 - **Dialog / MessageBox / Message** 弹层与消息三件套。
 

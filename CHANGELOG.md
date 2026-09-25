@@ -5,6 +5,9 @@
 ---
 
 ## [未发布]
+### 表格组件页（文档收尾）
+- 文档：新增 AstTable 组件页（docs/components/table.md）——快速开始/数据操作/排序筛选/编辑（类型化编辑器、Ctrl+V 矩形粘贴事务语义、脏行批量提交）/导出（CSV/TSV/剪贴板）/合并与冻结/行展开·合计·右键·空态全量语义 + 公开成员全列方法表（3 构造器 + 43 方法，列定义 AstTableColumn 全 API 一并列入），api-checklist 台账同步闭合旗舰组件文档缺口；示例片段经 DocSnippetCheck 真编译把关。
+
 ### 可关闭 Tabs / 多选级联（阶段三收尾 B1/B2）
 - AstTabs 可关闭标签：`setTabClosable(index, closable)` + `removeTab(index)` + 多关闭监听器（`addTabCloseListener`）；可关闭标签标题尾部自绘 ×（AstIcon.CLOSE，命中区 = 标题尾部 16px，报警面板自绘命中先例）；关闭选中标签焦点移相邻（优先后继、末位取前驱）。单选/选中/键盘回归不回退。
 - AstCascader 多选级联：`setMultiple(true)` 叶级自绘勾选（仅叶子，父节点仍导航）、`getSelectedPaths()` 返回多条完整路径、显示区 Tag 样式简化直绘 pill（放不下折叠 +N、首个超宽省略号截断）；multiple=false 单选 API/渲染零变化（multiple 时 getSelectedPath 返回首条或空——javadoc 声明）。
