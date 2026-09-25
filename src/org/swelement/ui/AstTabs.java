@@ -16,6 +16,7 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * 标签页组件 — 横向/竖向两种模式，支持指示器滑动动画与键盘方向键导航。
@@ -33,6 +34,9 @@ import java.util.List;
  * - 横向模式（MODE_HORIZONTAL）：标签平铺于顶部（HEADER_H=40px），指示器为底部 2px 横条。
  * - 竖向模式（MODE_VERTICAL）：标签列表于左侧（sidebarWidth 宽），指示器为左侧 2px 竖条。
  * - 支持键盘方向键：横向左右、竖向上下，clamp 不回绕。
+ * - 可关闭标签（B1）：{@link #setTabClosable(int, boolean)} 后标题尾部绘制 ×
+ *   （{@link AstIcon.Type#CLOSE}，自绘命中区 = 标题尾部 16px——P2-E/报警面板自绘命中先例），
+ *   点击 × 或 {@link #removeTab(int)} 关闭并通知多关闭监听器；关闭选中标签焦点移相邻。
  * - 对比度：未选中标签名 TEXT_PRIMARY on fillBlank 卡片底（主题 token，light=白/dark=#282828）；
  *   选中标签文字与指示器用 {@link #selectedInk()}——primary 沿"远离卡片底"方向推进到
  *   ≥ 4.5:1 的主题派生色（原直用 primary 对卡片底 light 仅 2.78:1，不达 AA；dark 达标）。
@@ -47,9 +51,19 @@ public class AstTabs extends AstAbstractComponent {
     private static final int ROW_H = 40;               // 竖向模式每行高
     private static final int DEFAULT_SIDEBAR_W = 200;  // 竖向模式默认侧栏宽
     private static final int CONTENT_W = 280;          // 竖向模式预留内容区宽
+    /** × 命中区宽度（px）：可关闭标签标题尾部预留的自绘命中区（× 图标 12px 居中其中）。 */
+    static final int CLOSE_HIT_W = 16;
+    /** × 图标绘制尺寸（px），在 CLOSE_HIT_W 命中区与标题行内居中。 */
+    private static final int CLOSE_ICON_SIZE = 12;
 
     /** 标签标题列表 */
     private final List<String> titles = new ArrayList<String>();
+    /** 内容面板列表（与 titles 平行；removeTab 重排 CardLayout 键用） */
+    private final List<JComponent> panels = new ArrayList<JComponent>();
+    /** 可关闭标志列表（与 titles 平行；removeTab 时随索引同步移除） */
+    private final List<Boolean> closableFlags = new ArrayList<Boolean>();
+    /** 关闭事件监听器（多监听器）：收被关闭标签的（移除前）索引 */
+    private final List<Consumer<Integer>> closeListeners = new ArrayList<Consumer<Integer>>();
     /** 监听器列表，用于派发选中变化事件 */
     private final EventListenerList listenerList = new EventListenerList();
     /** 指示器 X 坐标的起始/目标值（动画插值用） */
@@ -106,6 +120,8 @@ public class AstTabs extends AstAbstractComponent {
         addMouseListener(new MouseAdapter() {
             public void mousePressed(MouseEvent e) {
                 if (!isEnabled()) return;
+                int closeIdx = closeHitAt(e.getX(), e.getY());
+                if (closeIdx >= 0) { removeTab(closeIdx); return; }
                 int idx = tabIndexAt(e.getX(), e.getY());
                 if (idx >= 0) setSelectedIndex(idx);
             }
@@ -165,9 +181,142 @@ public class AstTabs extends AstAbstractComponent {
      */
     public void addTab(String title, JComponent panel) {
         titles.add(title);
+        panels.add(panel);
+        closableFlags.add(false);
         cardPanel.add(panel, String.valueOf(titles.size() - 1));
         if (titles.size() == 1) cards.show(cardPanel, "0");
         repaint();
+    }
+
+    /**
+     * 设置指定标签是否可关闭（B1）：可关闭标签标题尾部绘制 ×（{@link AstIcon.Type#CLOSE}，
+     * 自绘命中区 = 标题尾部 {@value #CLOSE_HIT_W}px），点击 × 关闭该标签（等同
+     * {@link #removeTab(int)}），点击标题其余区域仍为选中。
+     *
+     * @param index    标签索引
+     * @param closable true = 可关闭（默认 false）
+     * @throws IllegalArgumentException 如果 index 越界（消息附值）
+     */
+    public void setTabClosable(int index, boolean closable) {
+        checkTabIndex(index);
+        closableFlags.set(index, closable);
+        repaint();
+    }
+
+    /**
+     * 判断指定标签是否可关闭。
+     *
+     * @param index 标签索引
+     * @return 可关闭返回 true（默认 false）
+     * @throws IllegalArgumentException 如果 index 越界（消息附值）
+     */
+    public boolean isTabClosable(int index) {
+        checkTabIndex(index);
+        return closableFlags.get(index);
+    }
+
+    /**
+     * 移除指定标签及其内容面板（B1）。移除后：
+     * <ul>
+     *   <li>关闭的是<b>选中</b>标签 → 选中（焦点）移到相邻标签（优先后继，末位取前驱），
+     *       并触发 {@link ChangeListener}；</li>
+     *   <li>关闭的是选中之前的标签 → 选中索引左移一格（原选中标签保持选中）；</li>
+     *   <li>关闭的是选中之后的标签 → 选中不变；</li>
+     *   <li>关闭监听器（{@link #addTabCloseListener(Consumer)}）收到<b>移除前</b>的索引。</li>
+     * </ul>
+     *
+     * @param index 标签索引
+     * @throws IllegalArgumentException 如果 index 越界（消息附值）
+     */
+    public void removeTab(int index) {
+        checkTabIndex(index);
+        titles.remove(index);
+        closableFlags.remove(index);
+        cardPanel.remove(panels.remove(index));
+        // CardLayout 按字符串索引键定位：移除后重排剩余面板的键，维持「索引即键」不变量
+        for (int k = 0; k < panels.size(); k++) {
+            cardPanel.add(panels.get(k), String.valueOf(k));
+        }
+        int old = selected;
+        if (titles.isEmpty()) {
+            selected = 0;
+            indicatorInit = false;   // 复位：下次有标签时 paint 重新初始化指示器
+        } else if (index == selected) {
+            selected = Math.min(index, titles.size() - 1);   // 邻居：优先后继，末位取前驱
+        } else if (index < selected) {
+            selected = selected - 1;
+        }
+        if (!titles.isEmpty()) cards.show(cardPanel, String.valueOf(selected));
+        if (selected != old) {
+            slideIndicator();
+            fireStateChanged();
+        }
+        repaint();
+        for (Consumer<Integer> l : closeListeners) l.accept(index);
+    }
+
+    /**
+     * 添加关闭事件监听器（多监听器）：标签被关闭（点击 × 或 {@link #removeTab(int)}）后
+     * 回调，收被关闭标签的（移除前）索引。
+     *
+     * @param l 监听器，不能为 null
+     * @throws IllegalArgumentException 如果 l 为 null
+     */
+    public void addTabCloseListener(Consumer<Integer> l) {
+        if (l == null) throw new IllegalArgumentException("close listener must not be null");
+        closeListeners.add(l);
+    }
+
+    /**
+     * 移除关闭事件监听器。
+     *
+     * @param l 监听器
+     */
+    public void removeTabCloseListener(Consumer<Integer> l) { closeListeners.remove(l); }
+
+    /** 校验标签索引，越界抛 IAE（消息附值）。 */
+    private void checkTabIndex(int index) {
+        if (index < 0 || index >= titles.size())
+            throw new IllegalArgumentException("tab index out of range: " + index + " (size " + titles.size() + ")");
+    }
+
+    /**
+     * 单个标签的命中宽度：24（左内距+文字右内距）+ 标题文字宽，可关闭标签追加
+     * × 命中区 {@value #CLOSE_HIT_W}px（tabPositions/tabIndexAt/slideIndicator 同源，避免漂移）。
+     */
+    int tabWidth(int i, FontMetrics fm) {
+        return 24 + fm.stringWidth(titles.get(i)) + (closableFlags.get(i) ? CLOSE_HIT_W : 0);
+    }
+
+    /**
+     * × 命中测试（B1）：返回指针所在的<b>可关闭标签</b>索引；未落在任何 × 命中区返回 -1。
+     * 横向 = 标题尾部 {@value #CLOSE_HIT_W}px；竖向 = 行右缘（侧栏宽内）尾部
+     * {@value #CLOSE_HIT_W}px。包内可见，供 selfCheck 行为断言。
+     */
+    int closeHitAt(int px, int py) {
+        if (titles.isEmpty() || px < 0 || py < 0) return -1;
+        if (mode == MODE_VERTICAL) {
+            if (py >= titles.size() * ROW_H || px < sidebarWidth - CLOSE_HIT_W || px >= sidebarWidth) return -1;
+            int row = py / ROW_H;
+            return closableFlags.get(row) ? row : -1;
+        }
+        if (py >= HEADER_H) return -1;
+        FontMetrics fm = getFontMetrics(theme().getFontSmall());
+        int x = 0;
+        for (int i = 0; i < titles.size(); i++) {
+            int w = tabWidth(i, fm);
+            if (closableFlags.get(i) && px >= x + w - CLOSE_HIT_W && px < x + w) return i;
+            x += w;
+        }
+        return -1;
+    }
+
+    /**
+     * × 墨色（非文本元素）：textSecondary 派生到对卡片底（fillBlank）≥3:1
+     * （双主题自动定向，selectedInk 同式派生口径）。
+     */
+    Color closeInk() {
+        return ElementTheme.ensureContrast(theme().getTextSecondary(), theme().getFillBlank(), 3.0f);
     }
 
     /**
@@ -224,14 +373,14 @@ public class AstTabs extends AstAbstractComponent {
         fireStateChanged();
     }
 
-    /** 计算每个标签的 X 坐标位置数组，从左到右排列。 */
+    /** 计算每个标签的 X 坐标位置数组，从左到右排列（可关闭标签含 × 命中区宽）。 */
     private int[] tabPositions() {
         FontMetrics fm = getFontMetrics(theme().getFontSmall());
         int[] xs = new int[titles.size()];
         int x = 0;
         for (int i = 0; i < titles.size(); i++) {
             xs[i] = x;
-            x += 24 + fm.stringWidth(titles.get(i));
+            x += tabWidth(i, fm);
         }
         return xs;
     }
@@ -248,7 +397,7 @@ public class AstTabs extends AstAbstractComponent {
         int x = 0;
         FontMetrics fm = getFontMetrics(theme().getFontSmall());
         for (int i = 0; i < titles.size(); i++) {
-            int w = 24 + fm.stringWidth(titles.get(i));
+            int w = tabWidth(i, fm);
             if (px >= x && px < x + w) return i;
             x += w;
         }
@@ -344,12 +493,14 @@ public class AstTabs extends AstAbstractComponent {
         } else {
             int x = 0;
             for (int i = 0; i < titles.size(); i++) {
-                int w = 24 + fm.stringWidth(titles.get(i));
+                int w = tabWidth(i, fm);
                 if (i == selected) {
                     indXFrom = indXFrom + (indXTo - indXFrom) * anim.getProgress("indX");
                     indWFrom = indWFrom + (indWTo - indWFrom) * anim.getProgress("indW");
-                    // 评审批 D：指示条宽 = 文字宽 + 8（原覆盖整个标签宽含 12px padding）
-                    indXTo = x + (w - (fm.stringWidth(titles.get(i)) + 8)) / 2;
+                    // 评审批 D：指示条宽 = 文字宽 + 8（原覆盖整个标签宽含 12px padding）。
+                    // B1：可关闭标签的标签宽含 × 命中区，指示条仍以标题文字为中心
+                    //（= x + 8，与旧公式 x + (24+textW-(textW+8))/2 逐像素等价）。
+                    indXTo = x + 8;
                     indWTo = fm.stringWidth(titles.get(i)) + 8;
                     anim.go("indX", 0f, 1f);
                     anim.go("indW", 0f, 1f);
@@ -381,8 +532,14 @@ public class AstTabs extends AstAbstractComponent {
             assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstTabs unselected text on fillBlank");
             if (mode == MODE_VERTICAL) {
                 g2.drawString(titles.get(i), 12, i * ROW_H + (ROW_H - fm.getHeight()) / 2f + fm.getAscent());
+                if (closableFlags.get(i)) paintCloseIcon(g2, sidebarWidth - CLOSE_HIT_W, i * ROW_H + (ROW_H - CLOSE_ICON_SIZE) / 2);
             } else {
                 g2.drawString(titles.get(i), xs[i] + 12, (HEADER_H - fm.getHeight()) / 2f + fm.getAscent());
+                if (closableFlags.get(i)) {
+                    int w = tabWidth(i, fm);
+                    paintCloseIcon(g2, xs[i] + w - CLOSE_HIT_W + (CLOSE_HIT_W - CLOSE_ICON_SIZE) / 2,
+                            (HEADER_H - CLOSE_ICON_SIZE) / 2);
+                }
             }
         }
         if (!indicatorInit && !titles.isEmpty()) {
@@ -403,6 +560,14 @@ public class AstTabs extends AstAbstractComponent {
             g2.fillRect(Math.round(indX), HEADER_H - 2, Math.round(indW), 2);
         }
         g2.dispose();
+    }
+
+    /** 绘制 × 关闭图标（B1）：AstIcon.CLOSE 矢量，位置为图标左上角。 */
+    private void paintCloseIcon(Graphics2D g2, int x, int y) {
+        Graphics2D ig = (Graphics2D) g2.create();
+        ig.translate(x, y);
+        AstIcon.paintIcon(ig, AstIcon.Type.CLOSE, closeInk(), CLOSE_ICON_SIZE, 0f);
+        ig.dispose();
     }
 
     // ==================== 颜色派生（包私有：自检用同一公式断言，避免绘制与断言两套算法漂移）====================
@@ -645,6 +810,132 @@ public class AstTabs extends AstAbstractComponent {
         threw = false;
         try { vtabs.setSidebarWidth(0); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "setSidebarWidth(0) must throw";
+
+        // --- B1 可关闭 Tabs：setTabClosable/removeTab/关闭监听（多监听器）+ × 自绘命中 ---
+        AstTabs ct = new AstTabs(new String[]{"A", "B", "C"}, 0);
+        assert !ct.isTabClosable(0) : "默认不可关闭, got " + ct.isTabClosable(0);
+        ct.setTabClosable(0, true);
+        ct.setTabClosable(2, true);
+        assert ct.isTabClosable(0) && !ct.isTabClosable(1) && ct.isTabClosable(2) : "closable 标志";
+        // 命中区宽度进 tabWidth（× 自绘命中区 = 标题尾部 ~16px）
+        FontMetrics cfm = ct.getFontMetrics(theme().getFontSmall());
+        assert ct.tabWidth(0, cfm) == 24 + cfm.stringWidth("A") + 16
+                : "closable tab 宽应含 × 命中区, got " + ct.tabWidth(0, cfm);
+        assert ct.tabWidth(1, cfm) == 24 + cfm.stringWidth("B")
+                : "非 closable tab 宽不含 × 命中区, got " + ct.tabWidth(1, cfm);
+        int[] cxs = ct.tabPositions();
+        // × 命中：tab0 尾部 16px 内 → 0；标题区 → 非 × 命中
+        assert ct.closeHitAt(cxs[0] + ct.tabWidth(0, cfm) - 8, 10) == 0 : "× 命中区应命中 tab0";
+        assert ct.closeHitAt(cxs[0] + 5, 10) == -1 : "标题区不应命中 ×";
+        assert ct.closeHitAt(cxs[2] + ct.tabWidth(2, cfm) - 1, 10) == 2 : "tab2 × 命中";
+        // IAE 附值
+        boolean cthrew = false;
+        try { ct.setTabClosable(-1, true); } catch (IllegalArgumentException e) {
+            cthrew = String.valueOf(e.getMessage()).contains("-1");
+        }
+        assert cthrew : "setTabClosable(-1) 应 IAE 附值";
+        cthrew = false;
+        try { ct.setTabClosable(3, true); } catch (IllegalArgumentException e) {
+            cthrew = String.valueOf(e.getMessage()).contains("3");
+        }
+        assert cthrew : "setTabClosable(3) 应 IAE 附值";
+        cthrew = false;
+        try { ct.removeTab(99); } catch (IllegalArgumentException e) {
+            cthrew = String.valueOf(e.getMessage()).contains("99");
+        }
+        assert cthrew : "removeTab(99) 应 IAE 附值";
+        // 多监听器：两个监听器都收被关闭的原索引
+        final java.util.List<Integer> got1 = new ArrayList<Integer>();
+        final java.util.List<Integer> got2 = new ArrayList<Integer>();
+        java.util.function.Consumer<Integer> l1 = new java.util.function.Consumer<Integer>() {
+            public void accept(Integer i) { got1.add(i); }
+        };
+        java.util.function.Consumer<Integer> l2 = new java.util.function.Consumer<Integer>() {
+            public void accept(Integer i) { got2.add(i); }
+        };
+        ct.addTabCloseListener(l1);
+        ct.addTabCloseListener(l2);
+        // 真实点击路径：对 tab1（B，非选中）× 区合成 mousePressed → 关闭且不改选中
+        ct.setTabClosable(1, true);
+        int[] cx2 = ct.tabPositions();
+        ct.dispatchEvent(new java.awt.event.MouseEvent(ct, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                System.currentTimeMillis(), 0, cx2[1] + ct.tabWidth(1, cfm) - 8, 10, 1, false));
+        assert got1.size() == 1 && got1.get(0) == 1 : "× 点击应触发监听器收原索引 1, got " + got1;
+        assert got2.size() == 1 && got2.get(0) == 1 : "多监听器都应触发, got " + got2;
+        assert ct.titles.size() == 2 : "removeTab 后剩 2 个标签, got " + ct.titles.size();
+        assert "A".equals(ct.getSelectedTitle()) : "点击非选中 tab 的 × 不得改变选中, got " + ct.getSelectedTitle();
+        // 关闭选中 tab → 焦点移相邻（优先后继，末位取前驱），并触发 ChangeListener
+        final int[] selAfter = {-2};
+        ct.addChangeListener(new ChangeListener() {
+            public void stateChanged(javax.swing.event.ChangeEvent e) { selAfter[0] = ct.getSelectedIndex(); }
+        });
+        ct.setSelectedIndex(1); // C
+        assert selAfter[0] == 1 : "ChangeListener 应触发";
+        ct.removeTab(1);        // 关闭选中 tab C → 邻居 A
+        assert got1.size() == 2 && got1.get(1) == 1 : "关闭选中 tab 也应触发关闭监听, got " + got1;
+        assert ct.getSelectedIndex() == 0 : "关闭选中 tab 应移到相邻 tab, got " + ct.getSelectedIndex();
+        assert selAfter[0] == 0 : "选中移动应触发 ChangeListener";
+        assert ct.titles.size() == 1 : "剩 A, got " + ct.titles;
+        // 关最后一个 → 空表；再 addTab 恢复
+        ct.removeTab(0);
+        assert ct.titles.isEmpty() : "全部关闭后应空";
+        assert ct.getSelectedTitle() == null : "空表无选中标题";
+        assert ct.tabIndexAt(10, 10) == -1 : "空表命中 -1";
+        ct.addTab("D", new JPanel());
+        assert "D".equals(ct.getSelectedTitle()) : "空表后 addTab 应选中 0, got " + ct.getSelectedTitle();
+        // 移除监听器
+        ct.removeTabCloseListener(l2);
+        ct.removeTab(0);
+        assert got1.size() == 4 && got2.size() == 3 : "removeTabCloseListener 后 l2 不再触发, got " + got1 + "/" + got2;
+        // × 自绘：closable 标签 × 区域有墨迹，非 closable 标签同区域为背景
+        final Throwable[] cerr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            AstTabs xt = new AstTabs(new String[]{"A", "B"}, 0);
+            xt.setTabClosable(0, true);
+            xt.setBounds(0, 0, 400, 240);
+            java.awt.image.BufferedImage ximg = new java.awt.image.BufferedImage(
+                    400, 240, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D xg = ximg.createGraphics();
+            try { xt.paint(xg); } finally { xg.dispose(); }
+            FontMetrics xf = xt.getFontMetrics(theme().getFontSmall());
+            Color fb2 = theme().getFillBlank();
+            // tab0（closable）：× 图标 12px 居中于尾部 16px 命中区 → 中心 ±4 应有墨迹
+            int cx0 = xt.tabPositions()[0] + xt.tabWidth(0, xf) - 8;
+            int ink0 = 0;
+            for (int y = HEADER_H / 2 - 4; y <= HEADER_H / 2 + 4; y++)
+                for (int dx = -4; dx <= 4; dx++) {
+                    int p = ximg.getRGB(cx0 + dx, y);
+                    int dS = Math.abs(((p >> 16) & 0xFF) - fb2.getRed())
+                            + Math.abs(((p >> 8) & 0xFF) - fb2.getGreen())
+                            + Math.abs((p & 0xFF) - fb2.getBlue());
+                    if (dS > 24) ink0++;
+                }
+            assert ink0 > 0 : "closable 标签 × 区域应绘制墨迹, ink0=" + ink0;
+            // tab1（非 closable）：尾部命中区中心为纯背景（文字尾端距中心 ≥4px）
+            int cx1 = xt.tabPositions()[1] + xt.tabWidth(1, xf) - 8;
+            int ink1 = 0;
+            for (int y = HEADER_H / 2 - 4; y <= HEADER_H / 2 + 4; y++)
+                for (int dx = 0; dx <= 4; dx++) {
+                    int p = ximg.getRGB(cx1 + dx, y);
+                    int dS = Math.abs(((p >> 16) & 0xFF) - fb2.getRed())
+                            + Math.abs(((p >> 8) & 0xFF) - fb2.getGreen())
+                            + Math.abs((p & 0xFF) - fb2.getBlue());
+                    if (dS > 24) ink1++;
+                }
+            assert ink1 == 0 : "非 closable 标签尾部不应有 × 墨迹, ink1=" + ink1;
+        }}); } catch (Throwable t) { cerr[0] = t; }
+        if (cerr[0] != null) throw new RuntimeException(cerr[0]);
+        // × 墨色（非文本元素）双主题 ≥3:1
+        String savedCloseTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(ct.closeInk(), theme().getFillBlank(), tn + " AstTabs × 墨 on fillBlank", 3.0f);
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedCloseTheme);
+        }
+        assert savedCloseTheme.equals(theme().getName()) : "AstTabs × 主题现场应恢复";
 
         // 评审批 D：hover 墨 = textPrimary→selectedInk 50%，对 fillBlank ≥4.5
         assertContrast(hoverInk(), theme().getFillBlank(), "AstTabs hover 文字墨 on fillBlank");
