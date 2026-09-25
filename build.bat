@@ -445,6 +445,10 @@ echo --- AstDynamicForm self-check（B3）---
 "%JRUN%" -ea -cp out org.swelement.ui.AstDynamicForm
 if %ERRORLEVEL% NEQ 0 ( echo AstDynamicForm self-check FAILED & exit /b 1 )
 
+echo --- AstWizard self-check（B3）---
+"%JRUN%" -ea -cp out org.swelement.ui.AstWizard
+if %ERRORLEVEL% NEQ 0 ( echo AstWizard self-check FAILED & exit /b 1 )
+
 echo --- Docs consistency (snippets / links / commands) ---
 "%JAVAC%" -encoding UTF-8 -cp out -d out tools\DocSnippetCheck.java
 if %ERRORLEVEL% NEQ 0 ( echo DocSnippetCheck compile FAILED & exit /b 1 )
