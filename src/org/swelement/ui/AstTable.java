@@ -521,6 +521,10 @@ public class AstTable extends AstContainerComponent {
      * 批量提交脏行：遍历脏格（升序）→ CellEditListener 通知（old = 模型原值、
      * new = 编辑值）→ 清编辑覆盖层与脏标记。持久化约定：业务在监听回调中落库；
      * 覆盖层清后表格显示回模型值（与设计 spec §2.3 一致——覆盖层 = 未提交编辑）。
+     * commit 会连被筛选隐藏的脏行一起提交通知（getDirtyRows 仅列可见脏行）。
+     *
+     * <p>粘贴格在粘贴时已逐格通知过（old = 模型原值、new = 编辑值），commitDirtyRows
+     * 将再次通知同一载荷——业务回调应幂等（update 型）。</p>
      */
     public void commitDirtyRows() {
         core.commitDirtyRows();

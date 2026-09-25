@@ -591,6 +591,11 @@ class AstTableCore extends JComponent {
      * 批量提交脏行（门面 {@code commitDirtyRows} 落点）：遍历脏格（raw 行 × 覆盖格，
      * 按行/列升序）→ CellEditListener 通知（old = 模型原值、new = 编辑值）→
      * 清编辑覆盖层与脏标记（覆盖层 = 未提交编辑，spec §2.3）。
+     *
+     * <p><b>oldVal 口径</b>：old 恒取<b>模型原值</b>（bridge 口径，不读编辑覆盖层），
+     * 与单格编辑事件 old = 覆盖层合成口径存在差异场景：同格二次编辑后提交（单格事件
+     * old = 覆盖层合成值，本批量通知 old 仍 = 模型原值）；被筛选隐藏行 rawToBridge
+     * 未命中时 old = null（new 仍为编辑值，照常通知）。</p>
      */
     void commitDirtyRows() {
         if (dirtyRawRows.isEmpty()) return;
