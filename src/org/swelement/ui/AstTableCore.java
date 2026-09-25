@@ -1117,7 +1117,7 @@ class AstTableCore extends JComponent {
         java.util.List<String[]> grid = parseTsvGrid(text);
         if (grid.isEmpty()) return;
         int anchorRow = Math.max(0, table.getSelectedRow());   // 当前格为矩形左上角（无选中回落 0）
-        int anchorCol = Math.max(0, table.getSelectedColumn());
+        int anchorCol = table.convertColumnIndexToModel(Math.max(0, table.getSelectedColumn()));   // 视图列 → 叶子列（与编辑器 setValueAt 通路对称，防列重排语义漂移）
         // 事务预转换：全部格先转换，任一失败整批拒绝
         java.util.List<int[]> targets = new java.util.ArrayList<int[]>();   // {viewRow, rawRow, leafCol}
         java.util.List<Object> olds = new java.util.ArrayList<Object>();
@@ -1430,7 +1430,8 @@ class AstTableCore extends JComponent {
             }
         }
 
-        /** 脏行行首 3px primary 派生墨竖条（仅数据行；展开详情行不画）。 */
+        /** 脏行行首 3px primary 派生墨竖条（仅数据行；展开详情行不画；左冻结带内由
+         *  {@code paintFrozenBand} 步骤 2.5 同墨补画——本层先于冻结覆盖层执行）。 */
         private void paintDirtyBars(Graphics2D g2) {
             if (dirtyRawRows.isEmpty()) return;
             Rectangle clip = g2.getClipBounds();
@@ -1735,8 +1736,8 @@ class AstTableCore extends JComponent {
 
         /**
          * 冻结覆盖层：正常绘制完成后把左/右冻结带在视觉位置整带重绘（行底 → 单元格
-         * 内容 → 冻结分隔线），盖住滚入带内的中间列。带内行底/斑马/选中/hover/行分隔
-         * 与滚动列同 token 同口径（冻结列全语义参与）。
+         * 内容 → 带内脏行条补画（P3 审查）→ 冻结分隔线），盖住滚入带内的中间列。
+         * 带内行底/斑马/选中/hover/行分隔与滚动列同 token 同口径（冻结列全语义参与）。
          */
         private void paintFrozenOverlay(Graphics2D g2) {
             Rectangle clip = g2.getClipBounds();
@@ -1791,6 +1792,19 @@ class AstTableCore extends JComponent {
                     paintOverlayCell(g2, comp, cx, r.y, w, r.height);
                 }
                 cx += w;
+            }
+            // 2.5) P3 审查：带内补画脏行条（左带前缘 bandX..+3 = 行首视觉位置）。步骤 1 的
+            //      整带行底填充会盖掉 paintDirtyBars 已画的条（Fixed.LEFT 首列表中视觉静默
+            //      失效），此处同 dirtyBarInk() 补画闭合；右带不画（行首条只属表格左缘）。
+            if (left && !dirtyRawRows.isEmpty()) {
+                g2.setColor(dirtyBarInk());
+                for (int vr = start; vr < n; vr++) {
+                    Rectangle r = getCellRect(vr, 0, false);
+                    if (r.y > y1) break;
+                    if (isExpandedDetailViewRow(vr)) continue;
+                    if (!dirtyRawRows.contains(bridge.rawRowOf(convertRowIndexToModel(vr)))) continue;
+                    g2.fillRect(bandX, r.y, 3, r.height);
+                }
             }
             // 3) 冻结/滚动带 1px 分隔线（带内侧边缘，非文本对比度 ≥3.0 token）
             g2.setColor(freezeSeparator());
@@ -3136,6 +3150,19 @@ class AstTableCore extends JComponent {
         fc.table.getCellEditor().stopCellEditing();
         assert "A9".equals(fc.table.getValueAt(1, 0)) : "T3 冻结列编辑回写（覆盖层）";
         assert "a1".equals(fsm.getValueAtView(1, 0)) : "T3 模型本体不变（覆盖层语义）";
+        // P3 审查：冻结带内脏条补画（左带前缘 = 行首；整带行底填充会盖掉底层脏条，
+        // paintFrozenBand 步骤 2.5 同墨补画——Fixed.LEFT 首列组合视觉闭合）
+        assert fc.isRawRowDirty(1) : "P3 冻结组合前置：编辑冻结列 (1,0) 已标脏";
+        BufferedImage dimgF = new BufferedImage(440, 170, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D dfg = dimgF.createGraphics();
+        fc.paint(dfg);
+        dfg.dispose();
+        assert rgbNear(dimgF.getRGB(1, 36 + 32 + 16), fc.dirtyBarInk())
+            : "P3 冻结组合：冻结带内脏条（x=1 墨迹）";
+        assert rgbNear(dimgF.getRGB(10, 36 + 32 + 16), fc.rowBackground(1))
+            : "P3 冻结组合：条宽 3px（x=10 行底）";
+        assert rgbNear(dimgF.getRGB(1, 36 + 16), fc.rowBackground(0))
+            : "P3 冻结组合：非脏行无条";
         // 编辑冻结列时横向滚动 → 编辑器跟随视觉位置
         press(fc.table, 100 + 200, 32 + 16, 2, 0);
         assert fc.table.isEditing() : "T3 再次进入冻结列编辑";
@@ -3505,6 +3532,20 @@ class AstTableCore extends JComponent {
                 // 粘贴动作取自 p3t 自身的绑定（Action 落点 = 所属内核的 pasteFromClipboard）
                 Action p3tPaste = p3t.getActionMap().get(p3t.getInputMap(JComponent.WHEN_FOCUSED).get(p3ks));
                 assert p3tPaste != null : "P3-T2 p3t 自身 Ctrl+V 绑定存在";
+
+                // M5 往返：toTsv → parseTsvGrid 无损（copyTsvToClipboard → 粘贴同数据往返语义）
+                java.util.List<String> p3hdr = Arrays.asList("数量", "名称");
+                java.util.List<java.util.List<String>> p3cells =
+                    new java.util.ArrayList<java.util.List<String>>();
+                p3cells.add(Arrays.asList("11", "甲"));
+                p3cells.add(Arrays.asList("22", "乙"));
+                java.util.List<String[]> p3grid = parseTsvGrid(
+                    org.swelement.framework.util.TableExportUtil.toTsv(p3hdr, p3cells));
+                assert p3grid.size() == 3
+                    && "数量".equals(p3grid.get(0)[0]) && "名称".equals(p3grid.get(0)[1])
+                    && "11".equals(p3grid.get(1)[0]) && "甲".equals(p3grid.get(1)[1])
+                    && "22".equals(p3grid.get(2)[0]) && "乙".equals(p3grid.get(2)[1])
+                    : "P3-T2 M5 toTsv→parseTsvGrid 往返无损, got " + p3grid.size() + " 行";
 
                 // ⑴ 合成剪贴板 TSV（3 行 × 2 列）→ 粘贴 → 逐格值 + 脏行 {0,1,2} + 逐格通知 6 次
                 setClipboardText("11\t甲\r\n22\t乙\r\n33\t丙\r\n");

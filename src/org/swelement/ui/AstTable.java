@@ -2201,14 +2201,16 @@ public class AstTable extends AstContainerComponent {
             assert !p3t2.isRowDirty(0) && p3t2.getDirtyRows().length == 0 : "P3-T2 门面：commit 后不脏";
             assert "a".equals(p3t2.getValueAt(0, 0)) && "c".equals(p3t2.getValueAt(2, 0))
                 : "P3-T2 门面：commit 后覆盖层清（值回模型原值）";
-            // discard：值回原 + 清标记
+            // discard：值回原 + 清标记 + 监听不通知（discard 仅清，M4）
             press(p3jt, 40, 48, 2, 0);   // row 1 col 0（x∈[0,80), y=48）
             ((JTextField) p3jt.getEditorComponent()).setText("B2");
             p3jt.getCellEditor().stopCellEditing();
             assert p3t2.isRowDirty(1) : "P3-T2 门面前置：行 1 脏";
+            int p3beforeDiscard = p3commit[0];
             p3t2.discardDirtyRows();
             assert "b".equals(p3t2.getValueAt(1, 0)) : "P3-T2 门面：discard 后值回原, got " + p3t2.getValueAt(1, 0);
             assert p3t2.getDirtyRows().length == 0 : "P3-T2 门面：discard 后不脏";
+            assert p3commit[0] == p3beforeDiscard : "P3-T2 门面：discard 不通知监听";
             // setRows 清脏（数据整体替换 → 覆盖层与脏标记清）
             press(p3jt, 40, 16, 2, 0);
             ((JTextField) p3jt.getEditorComponent()).setText("X9");
