@@ -30,7 +30,7 @@ int total = panel.getAlarmCount();
 - `AlarmLevel` 枚举：INFO/WARNING/CRITICAL（等级色 = 主题 info/warning/danger 派生墨，P2-A 口径）。
 - 条目字段：id/level/message/timestamp/acknowledged（不可变条目，面板状态可变）；时间戳显示格式 `HH:mm:ss`（java.time，固定系统时区口径 javadoc 声明）。
 - **呼吸**：未确认 CRITICAL 条目左缘等级竖条呼吸（Animator goLoop ~1000ms 周期，alpha 0.35↔1.0——AstLoading goLoop 先例）；WARNING 静态；已确认全部静态。`swelement.animation=false` 降级为静态（ Animator 全局开关既有口径）。
-- **排序**：未确认在前（同级按时间倒序），确认的靠后（同级按时间倒序）——自动重排（add/acknowledge 后）。
+- **排序**：未确认在前（同级按时间倒序），确认的靠后（同级按时间倒序）跨级按等级严格序 CRITICAL > WARNING > INFO（勘误 2026-09-25 实施裁定：自检 ⑴ 锚定 [C3000, C1000, W2000]——报警墙自然读法为最严重最新在上）——自动重排（add/acknowledge 后）。
 - **计数徽标**：面板标题行"未确认 N"徽标（N=0 隐藏）。
 - 空态：复用"无报警"文案语义（新文案直写中文——Ruling-1 同 P3-④）。
 - 列表滚动：条目多时内部 JScrollPane（MAX 可见 ~8 条先例口径现场对齐）。

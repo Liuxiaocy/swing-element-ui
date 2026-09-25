@@ -282,6 +282,7 @@ public class AstAlarmPanel extends AstContainerComponent {
     /**
      * 呼吸循环是否运行中（存在未确认 CRITICAL 且动画全局启用；自检/查询用）。
      * 动画禁用时恒 false（静态全 alpha 降级）。
+     * 停止请求已提交但尚未越过周期边界时，isBreathing() 在 ≤ 一个周期内仍返回 true（loopStopAtCycleBreak 语义）。
      */
     public boolean isBreathing() { return breathAnim != null && breathAnim.isRunning(); }
 
