@@ -3471,7 +3471,10 @@ class AstTableCore extends JComponent {
                 .editor(AstTableColumn.EditorType.COMBO, new String[]{"早", "中", "晚"});
             AstTableColumn t1Dat = new AstTableColumn("日期", 140).editor(AstTableColumn.EditorType.DATE);
             AstTableModel t1m = new AstTableModel(Arrays.asList(t1Num, t1Chk, t1Com, t1Dat));
-            t1m.addRow(12, true, "早", LocalDate.of(2026, 9, 1));
+            // (Object) 消歧：树形 addRow(int,Object...) 重载落地后，数值首参会在
+            // addRow(Object...) 与 addRow(int,Object...) 间歧义（JLS 15.12.2.5 双向均不
+            // 子类型），显式装箱锁定平表口径——行为与消歧前逐值一致。
+            t1m.addRow((Object) 12, true, "早", LocalDate.of(2026, 9, 1));
             final AstTableCore t1c = new AstTableCore(t1m);
             CoreTable t1t = t1c.table;
             t1c.refresh();
@@ -3564,9 +3567,9 @@ class AstTableCore extends JComponent {
                 AstTableColumn p3n = new AstTableColumn("数量", 100).editor(AstTableColumn.EditorType.NUMBER);
                 AstTableColumn p3s = new AstTableColumn("名称", 100);
                 AstTableModel p3m = new AstTableModel(Arrays.asList(p3n, p3s));
-                p3m.addRow(0, "r0");
-                p3m.addRow(0, "r1");
-                p3m.addRow(0, "r2");
+                p3m.addRow((Object) 0, "r0");   // (Object) 消歧树形 addRow(int,...) 重载（同上注）
+                p3m.addRow((Object) 0, "r1");
+                p3m.addRow((Object) 0, "r2");
                 final AstTableCore p3c = new AstTableCore(p3m);
                 CoreTable p3t = p3c.table;
                 p3c.refresh();
