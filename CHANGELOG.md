@@ -5,6 +5,9 @@
 ---
 
 ## [未发布]
+### Select 键盘导航（V2 增量）
+- AstSelect 键盘导航（V2 增量）：弹层打开时 ↑/↓ 循环移动激活行（自动滚动入窗换窗）、Enter 选择/勾选、与实时筛选/鼠标点击共存；激活行高亮。既有用法零变化（弹层未开不劫持方向键）。
+
 ### SPC 判异规则可配置（SPC V2）
 - SPC 判异规则可配置（V2）：SpcStatistics 新增 SpcRule 枚举与规则集重载/单点归因 violatedRulesAt（显示层复刻收编单源）；AstControlChart 新增 setViolationRules/getViolationRules（默认全四规则，既有用法零变化）。
 

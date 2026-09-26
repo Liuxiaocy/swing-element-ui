@@ -98,6 +98,37 @@ filterSelect.addOption(new AstSelect.Option("双皮奶", "milk"));
 filterSelect.addOption(new AstSelect.Option("蚵仔煎", "oyster"));
 ```
 
+## 键盘导航（弹层展开时）
+
+弹层展开后即可用键盘操作：↑/↓ 移动**激活行**（带 hover 同款高亮底），Enter 选择/勾选。激活索引在**数据条目坐标**上循环移动，与实时筛选、鼠标点击完全共存；**弹层未开时方向键绑定不存在**——组件不劫持方向键（父容器滚动等行为不受影响）。
+
+| 按键 | 行为（仅弹层展开时生效） |
+|------|------|
+| ↑ / ↓ | 激活行循环移动（首项 ↑ 绕到末项、末项 ↓ 绕回首项），跳过分组标题；激活行越出可视区自动滚动入窗（顶部越出行顶对齐、底部越出行底对齐） |
+| Enter | 单选：选中激活项并收起弹层；多选：翻转激活项勾选，弹层保持、滚动位保留 |
+| Esc | 收起弹层（既有行为） |
+
+| 交互 | 规则 |
+|------|------|
+| 打开弹层 | 激活恢复到当前选中项（可见时），否则首个可选条目 |
+| 键入筛选 | 激活行重置为首个匹配项，Enter 即选首项 |
+| 鼠标共存 | 点击任意可见行选择该行；鼠标 hover 与键盘激活用同一派生底色，重叠无视觉差 |
+| 禁用项 | 激活可落在禁用行（视觉不淡染），Enter 无效果 |
+| 激活探针 | `getActiveIndex()` 返回激活行索引（数据条目坐标，-1 = 无激活；弹层关闭态复位） |
+
+```java
+import org.swelement.ui.AstSelect;
+
+AstSelect kbd = new AstSelect(false, true);
+kbd.addOption(new AstSelect.Option("黄金糕", "gold"));
+kbd.addOption(new AstSelect.Option("双皮奶", "milk"));
+
+// 激活行探针（entries 坐标；-1 = 无激活，弹层关闭态复位）
+int active = kbd.getActiveIndex();
+```
+
+> V1 边界：Tab 循环导航、首字符 type-ahead 跳转、关闭弹层快捷键变更、无障碍 live region 播报仍属 V2+（Esc 收起为既有行为）。
+
 ## 大数据量性能（弹层窗口化）
 
 Select 弹层采用**虚拟行渲染（窗口化）**：无论选项多少，弹层里只实例化「可视区 ± 一行缓冲」内的选项行（子组件数恒 ≤ 12，结构性自检断言），打开 / 筛选 / 滚动的成本只与可见行数相关——1 万选项的下拉打开、键入筛选均在**个位数毫秒**量级（探针前后对照见 [ui-large.md §8](../benchmarks/ui-large.md)）。
@@ -107,7 +138,7 @@ Select 弹层采用**虚拟行渲染（窗口化）**：无论选项多少，弹
 | 打开 / 筛选 | 数据段一次 O(n) 过滤扫描（零组件创建）+ 仅可视窗口实例化，重建即回到列表顶部 |
 | 滚动 | 滚动按需换窗：进入视口 ± 一行缓冲的条目才实例化，越窗行自动回收 |
 | 分组 / 空态 | 组标题与选项行同机制按窗口实例化；“无匹配数据”空态为直接放置的单行提示 |
-| V1 边界 | 选项键盘导航（↑↓ / Enter 选择）尚未提供（V2 增量）；每窗重建组件、不做池化复用（万级档实测可承受） |
+| V1 边界 | 键盘导航（↑↓ 循环 / Enter 选择，见「键盘导航」节）已入 V1；type-ahead / Tab 导航仍属 V2+；每窗重建组件、不做池化复用（万级档实测可承受） |
 
 ## 分组
 
@@ -154,6 +185,7 @@ groupSelect.addOption(new AstSelect.Option("上海", "shanghai", "城市名", fa
 | getSelected | 获取所有选中项 | — | List\<Option\> |
 | clearSelection | 清空选中 | — | void |
 | getOptions | 获取所有选项 | — | List\<Option\> |
+| getActiveIndex | 键盘激活行索引（数据条目坐标；-1 = 无激活，弹层关闭态复位） | — | int |
 | setSize | 尺寸档位（联动输入框高度与多选标签尺寸） | int t（SIZE_LARGE / SIZE_DEFAULT / SIZE_SMALL） | void |
 | setEnabled | 启用 / 禁用（多选时联动已选标签与其 `×`） | boolean en | void |
 | getFormValue | 取值：多选为逗号连接串，单选为单个值 | — | String |
