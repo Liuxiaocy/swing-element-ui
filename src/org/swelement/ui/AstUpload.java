@@ -1,14 +1,41 @@
 package org.swelement.ui;
 
+import org.swelement.core.Easing;
+import org.swelement.core.ElementTheme;
+import org.swelement.core.theme.SizeTier;
+import org.swelement.core.theme.Theme;
 import org.swelement.framework.AstDisplayComponent;
 
+import javax.swing.JFileChooser;
 import javax.swing.SwingUtilities;
+import javax.swing.ToolTipManager;
+import javax.swing.TransferHandler;
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.FontMetrics;
 import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.Point;
+import java.awt.Rectangle;
+import java.awt.datatransfer.DataFlavor;
+import java.awt.datatransfer.Transferable;
+import java.awt.dnd.DropTarget;
+import java.awt.dnd.DropTargetAdapter;
+import java.awt.dnd.DropTargetDragEvent;
+import java.awt.dnd.DropTargetDropEvent;
+import java.awt.dnd.DropTargetEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.event.MouseMotionAdapter;
+import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.FileFilter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
+import java.util.TooManyListenersException;
 
 /**
  * 附件上传面板（V2 备忘池销账，设计文档 docs/superpowers/specs/2026-09-27-upload-design）——
@@ -30,6 +57,21 @@ import java.util.List;
  * EDT 时直行，等价收敛，且保证 handler 即答式同步回调语义确定）；所有公开方法须在
  * EDT 上调用（库内组件一致口径）。{@code removeNotify} 不中断进行中的上传
  * （业务自行决定 cancel——组件无从感知传输生命周期）。
+ *
+ * <p><b>渲染与命中（spec §4，「命中即绘制」硬规则）</b>：面板自绘（fillBlank 底 +
+ * borderBase 圆角描边，AstAlarmPanel 同款）；行结构自左向右 = 文件名（ellipsis +
+ * 全名 tooltip，宽随空间伸缩）→ 大小（caption 灰）→ 状态区（24px 下限，文字态自适应
+ * 加宽）→ 操作区（FAILED 行恒显「重试」链接；非 UPLOADING 行 hover 显示 ×）。
+ * 状态区：UPLOADING = 行内 4px 进度细条（自底随 pct 伸长；AstProgress 组件不嵌入，
+ * 值域语义对齐其 0-100）+ 百分比 caption；SUCCESS = {@code CIRCLE_CHECK}（success 派生墨）；
+ * FAILED = {@code CIRCLE_CLOSE}（danger 派生墨，tooltip=失败原因）；CANCELED = 灰
+ * caption「已取消」；WAITING = 灰 caption「等待」。绘制时登记的命中矩形与命中判定
+ * 用<b>同一实例</b>（hitTargetAt 返回绘制登记的原矩形）——× 未 hover 不绘制即不可命中。
+ *
+ * <p><b>拖入</b>：{@code TransferHandler} 支持 {@code javaFileListFlavor}——dragOver
+ * 时边框高亮（primary 派生描边 1px→2px + 浅 primary 底，Animator 150ms 过渡），drop
+ * 追加队列（统一走 addFiles：过滤/限额/守卫同口径）。头部「选择文件」按钮 →
+ * {@code JFileChooser}（多选、FILES_ONLY、acceptFilter 应用）。
  *
  * <p><b>限额与过滤</b>：{@link #setLimit}（0 = 无限制，默认）超限追加被拒——拒绝数由
  * {@link #addFiles} 返回（spec §7-3「返回被拒数」条款，故 addFiles 返回 int 而非 void）；
@@ -56,6 +98,35 @@ import java.util.List;
  * i18n 迁移随后续批次）。
  */
 public class AstUpload extends AstDisplayComponent {
+
+    // ==================== 常量（spec §4 锚点；间距均引用主题语义 token） ====================
+
+    /** 状态区最小宽（spec §4 24px 锚点：图标态；文字态自适应加宽）。 */
+    static final int STATUS_ZONE_MIN = 24;
+    /** 操作区 × 命中方边长（spec §4 24px）。 */
+    static final int ACTION_CLOSE_ZONE = 24;
+    /** 进度细条宽（spec §4 行内 4px）。 */
+    static final int STRIP_W = 4;
+    /** 状态图标边长（CIRCLE_CHECK/CIRCLE_CLOSE/CLOSE；AstIcon 合法域 [12,64]）。 */
+    static final int ICON_SIZE = 16;
+    /** 首选宽（业务可入 JScrollPane 滚动/自行拉伸）。 */
+    private static final int PREF_W = 380;
+    /** 空态提示区高（约两行行高，提示行居中）。 */
+    static final int EMPTY_AREA_H = 64;
+    /** 空态提示文案（spec §4，中文直写）。 */
+    static final String EMPTY_HINT = "拖拽文件到此处，或点击选择";
+    /** 重试链接文案。 */
+    static final String RETRY_TEXT = "重试";
+    /** 等待态文案。 */
+    static final String WAITING_TEXT = "等待";
+    /** 已取消态文案。 */
+    static final String CANCELED_TEXT = "已取消";
+    /** 省略号（名称 ellipsis）。 */
+    static final String ELLIPSIS = "…";
+    /** 拖入高亮动画通道（150ms = getAnimFast hover/微反馈档）。 */
+    private static final String ANIM_DRAG = "drag";
+    /** 拖入底色向 primary 的最大渗色比例（浅 primary 底；组件级视觉常量）。 */
+    private static final float DRAG_TINT = 0.10f;
 
     // ==================== 公共类型 ====================
 
@@ -152,6 +223,33 @@ public class AstUpload extends AstDisplayComponent {
         }
     }
 
+    /**
+     * 单行绘制几何（paintComponent 每次重绘时重建）：既是绘制布局的产物，也是
+     * 命中判定/tooltip 的唯一数据源——保证「命中即绘制」。selfCheck 经
+     * {@link #paintedRows()} 读取（像素/命中探针用）。
+     */
+    static final class RowGeom {
+        final Item item;
+        final int index;
+        Rectangle row;
+        Rectangle name;
+        Rectangle size;
+        Rectangle status;
+        /** × 命中方（仅 hover 且非 UPLOADING 行绘制/登记；未绘制 = null = 不可命中）。 */
+        Rectangle close;
+        /** 重试链接命中方（仅 FAILED 行）。 */
+        Rectangle retry;
+        /** UPLOADING 进度细条矩形（像素探针）。 */
+        Rectangle strip;
+        /** 实际绘制的名称文本（ellipsis 后）。 */
+        String paintedName;
+
+        RowGeom(Item item, int index) {
+            this.item = item;
+            this.index = index;
+        }
+    }
+
     // ==================== 状态域 ====================
 
     /** 队列（只在 EDT 上变异；getItems 返回快照）。 */
@@ -165,8 +263,34 @@ public class AstUpload extends AstDisplayComponent {
     /** 文件过滤器（选择/拖入/编程式统一生效；null = 不过滤）。volatile：回调线程可能读。 */
     private volatile FileFilter acceptFilterRef;
 
+    /** 头部「选择文件」按钮（AstButton 复用，spec §3）。 */
+    private final AstButton pickBtn = new AstButton("选择文件");
+    /** 头部「清除已完成」按钮（有终态条目时可用）。 */
+    private final AstButton clearBtn = new AstButton("清除已完成");
+
+    /** 最近一次绘制的行几何（EDT 上重绘重建；命中/tooltip/探针唯一数据源）。 */
+    private final List<RowGeom> paintedRows = new ArrayList<RowGeom>();
+    /** hover 行下标（-1 = 无）。 */
+    private int hoverRow = -1;
+    /** hover 是否悬于 × 命中方上（墨从 placeholder 派生 → regular 派生）。 */
+    private boolean hoverClose;
+    /** 最近鼠标位置（× 墨级判定：仅指针确在 × 命中方上时提亮）。 */
+    private final Point lastMouse = new Point(-1, -1);
+    /** 拖入悬停（dragOver 高亮开关，动画经 ANIM_DRAG 通道过渡）。 */
+    private boolean dragHover;
+
     /** 创建空上传面板（无 handler——登记条目挂起 WAITING，setUploadHandler 后恢复）。 */
     public AstUpload() {
+        clearBtn.setTextStyle(true);   // 次级动作：文字按钮
+        // 拖入高亮：150ms 快档（hover/微反馈语义，easeInOut）
+        anim.register(ANIM_DRAG, theme().getAnimFast(), Easing::easeInOut);
+        add(pickBtn);
+        add(clearBtn);
+        installPickAction();
+        installMouse();
+        installTransferHandler();
+        ToolTipManager.sharedInstance().registerComponent(this);   // 动态 tooltip（getToolTipText(MouseEvent)）
+        syncHeader();
     }
 
     // ==================== 公开 API ====================
@@ -235,6 +359,7 @@ public class AstUpload extends AstDisplayComponent {
             fireChanged(it);   // 登记即通知（WAITING）
             dispatch(it);      // 即加即触发（handler 为 null 时挂起 WAITING）
         }
+        syncHeader();
         repaint();
         revalidate();
         return rejected;
@@ -280,6 +405,7 @@ public class AstUpload extends AstDisplayComponent {
         }
         it.status = Item.Status.CANCELED;
         fireChanged(it);
+        syncHeader();
         repaint();
     }
 
@@ -296,6 +422,7 @@ public class AstUpload extends AstDisplayComponent {
         it.reason = null;
         fireChanged(it);
         dispatch(it);   // 再 dispatch（handler 为 null 时挂回 WAITING）
+        syncHeader();
         repaint();
     }
 
@@ -310,6 +437,7 @@ public class AstUpload extends AstDisplayComponent {
             return;   // 上传中不可移除（spec §5），非法静默
         }
         items.remove(it);
+        syncHeader();
         repaint();
         revalidate();
     }
@@ -326,6 +454,7 @@ public class AstUpload extends AstDisplayComponent {
             }
         }
         if (changed) {
+            syncHeader();
             repaint();
             revalidate();
         }
@@ -424,6 +553,7 @@ public class AstUpload extends AstDisplayComponent {
         it.pct = 100;
         it.status = Item.Status.SUCCESS;
         fireChanged(it);
+        syncHeader();
         repaint();
     }
 
@@ -435,6 +565,7 @@ public class AstUpload extends AstDisplayComponent {
         it.reason = reason;
         it.status = Item.Status.FAILED;
         fireChanged(it);
+        syncHeader();
         repaint();
     }
 
@@ -445,11 +576,609 @@ public class AstUpload extends AstDisplayComponent {
         }
     }
 
-    // ==================== 绘制（T1 占位：T2 补齐自绘渲染） ====================
+    /** @return 是否存在终态条目（清除已完成按钮的可用条件）。 */
+    boolean hasTerminal() {
+        for (Item it : items) {
+            if (it.status == Item.Status.SUCCESS || it.status == Item.Status.FAILED
+                    || it.status == Item.Status.CANCELED) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 头部状态同步：清除已完成按钮可用性 + 最小语义 AccessibleName（B4 口径，ac 缺省即跳过）。 */
+    private void syncHeader() {
+        clearBtn.setEnabled(hasTerminal());
+        javax.accessibility.AccessibleContext ac = getAccessibleContext();
+        if (ac != null) {
+            ac.setAccessibleName("附件上传：" + items.size() + " 个条目");
+        }
+    }
+
+    /** @return 聚合进度文案「已成功/总数 已完成」（spec §3；空队列不绘制）。 */
+    String aggregateText() {
+        int done = 0;
+        for (Item it : items) {
+            if (it.status == Item.Status.SUCCESS) {
+                done++;
+            }
+        }
+        return done + "/" + items.size() + " 已完成";
+    }
+
+    // ==================== 内部：入口交互 ====================
+
+    /** 「选择文件」→ JFileChooser（多选、FILES_ONLY、acceptFilter 应用）。 */
+    private void installPickAction() {
+        pickBtn.addActionListener(new java.awt.event.ActionListener() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                JFileChooser chooser = new JFileChooser();
+                chooser.setMultiSelectionEnabled(true);
+                chooser.setFileSelectionMode(JFileChooser.FILES_ONLY);
+                final FileFilter ff = acceptFilterRef;
+                if (ff != null) {
+                    chooser.setFileFilter(new javax.swing.filechooser.FileFilter() {
+                        @Override
+                        public boolean accept(File f) {
+                            return f.isDirectory() || ff.accept(f);
+                        }
+
+                        @Override
+                        public String getDescription() {
+                            return "允许的文件";
+                        }
+                    });
+                }
+                if (chooser.showOpenDialog(AstUpload.this) == JFileChooser.APPROVE_OPTION) {
+                    addFiles(chooser.getSelectedFiles());   // 守卫/过滤/限额统一走 addFiles
+                }
+            }
+        });
+        clearBtn.addActionListener(new java.awt.event.ActionListener() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                clearFinished();
+            }
+        });
+    }
+
+    /** 行内命中：重试链接 → retry；× → remove（命中矩形 = 绘制登记矩形）。 */
+    private void installMouse() {
+        addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                lastMouse.setLocation(e.getX(), e.getY());
+                handleClick(e.getPoint());
+            }
+
+            @Override
+            public void mouseExited(MouseEvent e) {
+                lastMouse.setLocation(-1, -1);
+                updateHover(null);
+            }
+        });
+        addMouseMotionListener(new MouseMotionAdapter() {
+            @Override
+            public void mouseMoved(MouseEvent e) {
+                lastMouse.setLocation(e.getX(), e.getY());
+                updateHover(e.getPoint());
+            }
+        });
+    }
+
+    /** hover 状态维护：hover 行变化 / × 悬停变化时重绘（× 显隐与墨级随动）。 */
+    private void updateHover(Point p) {
+        RowGeom g = (p == null) ? null : rowGeomAt(p.x, p.y);
+        int row = (g == null) ? -1 : g.index;
+        boolean onX = (g != null && g.close != null && g.close.contains(p));
+        if (row != hoverRow || onX != hoverClose) {
+            hoverRow = row;
+            hoverClose = onX;
+            repaint();
+        }
+    }
+
+    /** 行内点击：重试链接 / × 移除（其余区域无动作）。 */
+    private void handleClick(Point p) {
+        RowGeom g = rowGeomAt(p.x, p.y);
+        if (g == null) {
+            return;
+        }
+        if (g.retry != null && g.retry.contains(p)) {
+            retry(g.item);
+        } else if (g.close != null && g.close.contains(p)) {
+            remove(g.item);
+        }
+    }
+
+    /** @return 命中行几何（paintedRows 为唯一数据源——命中即绘制）。 */
+    RowGeom rowGeomAt(int x, int y) {
+        for (RowGeom g : paintedRows) {
+            if (g.row.contains(x, y)) {
+                return g;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * @return 命中目标矩形（重试链接 / ×）；返回<b>绘制时登记的同一实例</b>——
+     *         「命中矩形 == 绘制矩形」硬规则的结构性保证。未绘制即不可命中（返回 null）。
+     */
+    Rectangle hitTargetAt(int x, int y) {
+        for (RowGeom g : paintedRows) {
+            if (g.retry != null && g.retry.contains(x, y)) {
+                return g.retry;
+            }
+            if (g.close != null && g.close.contains(x, y)) {
+                return g.close;
+            }
+        }
+        return null;
+    }
+
+    /** @return 最近一次绘制的行几何（selfCheck 探针用；未绘制过为空表）。 */
+    List<RowGeom> paintedRows() {
+        return paintedRows;
+    }
+
+    @Override
+    public String getToolTipText(MouseEvent event) {
+        RowGeom g = rowGeomAt(event.getX(), event.getY());
+        if (g == null) {
+            return null;
+        }
+        if (g.name != null && g.name.contains(event.getX(), event.getY())) {
+            return g.item.getName();   // 名称区：全名 tooltip（ellipsis 对应的完整信息）
+        }
+        if (g.status != null && g.status.contains(event.getX(), event.getY())
+                && g.item.getStatus() == Item.Status.FAILED) {
+            return "失败：" + (g.item.getReason() != null ? g.item.getReason() : "传输失败");
+        }
+        return null;
+    }
+
+    // ==================== 内部：拖入 ====================
+
+    /** 拖入悬停高亮开关（dragEnter/exit 驱动；drop 撤除）。 */
+    void setDragHover(boolean on) {
+        if (dragHover == on) {
+            return;
+        }
+        dragHover = on;
+        anim.goTo(ANIM_DRAG, on ? 1f : 0f);
+        repaint();
+    }
+
+    /** TransferHandler（javaFileListFlavor）+ DropTarget 附加监听（拖入高亮驱动）。 */
+    private void installTransferHandler() {
+        setTransferHandler(new TransferHandler() {
+            @Override
+            public boolean canImport(TransferSupport ts) {
+                for (DataFlavor f : ts.getDataFlavors()) {
+                    if (DataFlavor.javaFileListFlavor.equals(f)) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            @Override
+            public boolean importData(TransferSupport ts) {
+                if (!canImport(ts)) {
+                    return false;
+                }
+                try {
+                    @SuppressWarnings("unchecked")
+                    List<File> files = (List<File>)
+                            ts.getTransferable().getTransferData(DataFlavor.javaFileListFlavor);
+                    setDragHover(false);   // drop 落定，高亮撤除
+                    addFiles(files.toArray(new File[files.size()]));   // 守卫/过滤/限额同口径
+                    return true;
+                } catch (Exception e) {
+                    return false;   // 取数失败 / 全非法（addFiles IAE）
+                }
+            }
+        });
+        // 拖入高亮驱动：向 Swing 内建 DropTarget 追加监听（SwingDropTarget 多播，
+        // 不与 TransferHandler 内建监听冲突）；dragExit/drop 均撤除高亮。
+        DropTarget dt = getDropTarget();
+        if (dt != null) {
+            try {
+                dt.addDropTargetListener(new DropTargetAdapter() {
+                    @Override
+                    public void dragEnter(DropTargetDragEvent e) {
+                        setDragHover(true);
+                    }
+
+                    @Override
+                    public void dragExit(DropTargetEvent e) {
+                        setDragHover(false);
+                    }
+
+                    @Override
+                    public void drop(DropTargetDropEvent e) {
+                        setDragHover(false);
+                    }
+                });
+            } catch (TooManyListenersException impossible) {
+                // SwingDropTarget 支持多监听器（内部 List 多播），不会触发
+            }
+        }
+    }
+
+    // ==================== 布局与绘制 ====================
+
+    private int padX() {
+        return theme().getSpaceElement();   // 面板左右内边距
+    }
+
+    private int padV() {
+        return theme().getSpaceSm();   // 上下内边距（紧凑面板取小档）
+    }
+
+    private int gapHeaderRows() {
+        return theme().getSpaceSm();   // 头部带与队列的组内间距
+    }
+
+    private int rowH() {
+        return theme().getControlHeight(SizeTier.DEFAULT);   // 行高 = 控件默认档（32）
+    }
+
+    @Override
+    public Dimension getPreferredSize() {
+        int rows = items.size();
+        int h = padV() + rowH() + gapHeaderRows()
+                + (rows == 0 ? EMPTY_AREA_H : rows * rowH()) + padV();
+        return new Dimension(PREF_W, h);
+    }
+
+    @Override
+    public void doLayout() {
+        int headerH = rowH();
+        Dimension pf = pickBtn.getPreferredSize();
+        pickBtn.setBounds(padX(), padV(), pf.width, headerH);
+        Dimension cf = clearBtn.getPreferredSize();
+        clearBtn.setBounds(Math.max(padX(), getWidth() - padX() - cf.width), padV(), cf.width, headerH);
+    }
+
+    // T2-GREEN：paintComponent 渲染 + 几何登记（命中/tooltip 唯一数据源）
 
     @Override
     protected void paintComponent(Graphics g) {
-        // T2：头部带 + 队列行 + 空态自绘渲染
+        Graphics2D g2 = createGraphics(g);
+        try {
+            int w = getWidth(), h = getHeight();
+            Theme t = theme();
+            Color bg = bgRef();
+            // 面板底：fillBlank 圆角底 + borderBase 圆角描边（AstAlarmPanel 同款容器面）
+            g2.setColor(bg);
+            g2.fillRoundRect(0, 0, w, h, radius(), radius());
+            // 拖入高亮：浅 primary 渗色底 + primary 派生描边 1px→2px（Animator 150ms 过渡）
+            float dragP = anim.getProgress(ANIM_DRAG);
+            if (dragP > 0f) {
+                g2.setColor(ElementTheme.lerp(bg, t.getPrimary(), DRAG_TINT * dragP));
+                g2.fillRoundRect(0, 0, w, h, radius(), radius());
+                g2.setColor(borderInk());
+                g2.setStroke(new BasicStroke(1f + dragP));
+            } else {
+                g2.setColor(t.getBorderBase());
+                g2.setStroke(new BasicStroke(1f));
+            }
+            g2.drawRoundRect(0, 0, w - 1, h - 1, radius(), radius());
+
+            int headerH = rowH();
+            int top = padV();
+            // 头部右侧：聚合进度「n/m 已完成」（空队列不绘制；caption 派生墨 AA）
+            if (!items.isEmpty()) {
+                g2.setFont(t.getFontCaption());
+                FontMetrics fmCap = g2.getFontMetrics();
+                String agg = aggregateText();
+                int aggX = clearBtn.getX() - theme().getSpaceInline() - fmCap.stringWidth(agg);
+                if (aggX > pickBtn.getX() + pickBtn.getWidth()) {
+                    g2.setColor(captionInk());
+                    g2.drawString(agg, aggX, baselineY(top, headerH, fmCap));
+                }
+            }
+
+            // 队列行：几何自右向左布置（操作区→状态区→大小→名称），绘制与登记一体
+            paintedRows.clear();
+            int rowTop = top + headerH + gapHeaderRows();
+            int colW = Math.max(0, w - 2 * padX());
+            g2.setFont(t.getFontBody());
+            FontMetrics fmName = g2.getFontMetrics();
+            g2.setFont(t.getFontCaption());
+            FontMetrics fmCap = g2.getFontMetrics();
+            int y = rowTop;
+            for (int i = 0; i < items.size(); i++) {
+                Item it = items.get(i);
+                RowGeom geom = new RowGeom(it, i);
+                geom.row = new Rectangle(padX(), y, colW, rowH());
+                int rx = geom.row.x + geom.row.width;
+                // 操作区（最右）：× 仅 hover 且非 UPLOADING 时绘制+登记（未绘制 = 不可命中）
+                boolean hovered = (hoverRow == i);
+                if (it.status != Item.Status.UPLOADING && hovered) {
+                    geom.close = new Rectangle(rx - ACTION_CLOSE_ZONE,
+                            y + (rowH() - ACTION_CLOSE_ZONE) / 2, ACTION_CLOSE_ZONE, ACTION_CLOSE_ZONE);
+                    rx = geom.close.x - theme().getSpaceXs();
+                }
+                // FAILED 行：「重试」caption 链接恒显（primary 派生墨 AA）
+                if (it.status == Item.Status.FAILED) {
+                    int tw = fmCap.stringWidth(RETRY_TEXT);
+                    geom.retry = new Rectangle(rx - tw,
+                            y + (rowH() - fmCap.getHeight()) / 2, tw, fmCap.getHeight());
+                    rx = geom.retry.x - theme().getSpaceInline();
+                }
+                // 状态区（24px 下限，文字态自适应加宽）
+                int sw = statusZoneWidth(it, fmCap);
+                geom.status = new Rectangle(rx - sw, y, sw, rowH());
+                rx = geom.status.x - theme().getSpaceInline();
+                // 大小区（caption 派生墨）
+                String sizeText = formatSize(it.getSize());
+                int zw = fmCap.stringWidth(sizeText);
+                geom.size = new Rectangle(rx - zw, y + (rowH() - fmCap.getHeight()) / 2,
+                        zw, fmCap.getHeight());
+                rx = geom.size.x - theme().getSpaceInline();
+                // 名称区（余下全部宽度；ellipsis + 全名 tooltip）
+                geom.name = new Rectangle(geom.row.x, y, Math.max(0, rx - geom.row.x), rowH());
+                geom.paintedName = elide(it.getName(), fmName, geom.name.width);
+
+                // 绘制：名称（body 派生墨）
+                g2.setFont(t.getFontBody());
+                g2.setColor(nameInk());
+                g2.drawString(geom.paintedName, geom.name.x, baselineY(y, rowH(), fmName));
+                // 大小
+                g2.setFont(t.getFontCaption());
+                g2.setColor(captionInk());
+                g2.drawString(sizeText, geom.size.x, baselineY(geom.size.y, geom.size.height, fmCap));
+                // 状态区 + 操作区
+                paintStatus(g2, geom, fmCap);
+                if (geom.retry != null) {
+                    g2.setColor(retryInk());
+                    g2.drawString(RETRY_TEXT, geom.retry.x,
+                            baselineY(geom.retry.y, geom.retry.height, fmCap));
+                }
+                if (geom.close != null) {
+                    Color xink = (hoverClose && geom.close.contains(lastMouse.x, lastMouse.y))
+                            ? xHoverInk() : xInk();
+                    Graphics2D ig = (Graphics2D) g2.create();
+                    try {
+                        ig.translate(geom.close.x + (geom.close.width - ICON_SIZE) / 2,
+                                geom.close.y + (geom.close.height - ICON_SIZE) / 2);
+                        AstIcon.paintIcon(ig, AstIcon.Type.CLOSE, xink, ICON_SIZE, 0f);
+                    } finally {
+                        ig.dispose();
+                    }
+                }
+                paintedRows.add(geom);
+                y += rowH();
+            }
+
+            // 空态：提示行居中（placeholder 派生墨 AA）
+            if (items.isEmpty()) {
+                g2.setFont(t.getFontCaption());
+                FontMetrics fm = g2.getFontMetrics();
+                g2.setColor(emptyInk());
+                int tx = (w - fm.stringWidth(EMPTY_HINT)) / 2;
+                g2.drawString(EMPTY_HINT, tx, baselineY(rowTop, EMPTY_AREA_H, fm));
+            }
+        } finally {
+            g2.dispose();
+        }
+    }
+
+    /** 状态区绘制（UPLOADING 细条+百分比 / SUCCESS·FAILED 图标 / WAITING·CANCELED 文案）。 */
+    private void paintStatus(Graphics2D g2, RowGeom geom, FontMetrics fmCap) {
+        Item it = geom.item;
+        int sy = geom.status.y;
+        switch (it.status) {
+            case WAITING:
+                g2.setColor(captionInk());
+                g2.drawString(WAITING_TEXT, geom.status.x, baselineY(sy, rowH(), fmCap));
+                break;
+            case UPLOADING:
+                // 行内 4px 竖向进度细条：fill 自底随 pct 伸长（值域语义对齐 AstProgress 0-100）
+                geom.strip = new Rectangle(geom.status.x, sy + theme().getSpaceXs(), STRIP_W,
+                        rowH() - 2 * theme().getSpaceXs());
+                int fillH = Math.round(geom.strip.height * it.getPct() / 100f);
+                if (fillH > 0) {
+                    g2.setColor(stripInk());
+                    g2.fillRect(geom.strip.x, geom.strip.y + geom.strip.height - fillH,
+                            geom.strip.width, fillH);
+                }
+                String pctText = it.getPct() + "%";
+                g2.setColor(captionInk());
+                g2.drawString(pctText, geom.strip.x + geom.strip.width + theme().getSpaceXs(),
+                        baselineY(sy, rowH(), fmCap));
+                break;
+            case SUCCESS:
+                paintStatusIcon(g2, geom, AstIcon.Type.CIRCLE_CHECK, successInk());
+                break;
+            case FAILED:
+                paintStatusIcon(g2, geom, AstIcon.Type.CIRCLE_CLOSE, dangerInk());
+                break;
+            case CANCELED:
+            default:
+                g2.setColor(captionInk());
+                g2.drawString(CANCELED_TEXT, geom.status.x, baselineY(sy, rowH(), fmCap));
+                break;
+        }
+    }
+
+    /** 状态图标居中绘制（16px，AstIcon 静态绘制器零实例复用）。 */
+    private void paintStatusIcon(Graphics2D g2, RowGeom geom, AstIcon.Type type, Color ink) {
+        Graphics2D ig = (Graphics2D) g2.create();
+        try {
+            ig.translate(geom.status.x + (geom.status.width - ICON_SIZE) / 2,
+                    geom.status.y + (rowH() - ICON_SIZE) / 2);
+            AstIcon.paintIcon(ig, type, ink, ICON_SIZE, 0f);
+        } finally {
+            ig.dispose();
+        }
+    }
+
+    /** 状态区宽度：图标态 = 24（spec §4 锚点）；文字态自适应；UPLOADING = 细条+间隙+「100%」。 */
+    private int statusZoneWidth(Item it, FontMetrics fmCap) {
+        switch (it.status) {
+            case WAITING:
+                return Math.max(STATUS_ZONE_MIN, fmCap.stringWidth(WAITING_TEXT));
+            case UPLOADING:
+                return STRIP_W + theme().getSpaceXs() + fmCap.stringWidth("100%");   // 定宽防抖动
+            case SUCCESS:
+            case FAILED:
+                return STATUS_ZONE_MIN;
+            case CANCELED:
+            default:
+                return Math.max(STATUS_ZONE_MIN, fmCap.stringWidth(CANCELED_TEXT));
+        }
+    }
+
+    // ==================== 绘制用派生墨（token → 对面板底派生，spec §4） ====================
+
+    private Color bgRef() {
+        return theme().getFillBlank();   // 面板自绘底（双主题均为不透明 token）
+    }
+
+    /** 文件名墨：textPrimary 派生（AA 4.5）。 */
+    private Color nameInk() {
+        return ElementTheme.ensureContrast(theme().getTextPrimary(), bgRef(), 4.5f);
+    }
+
+    /** caption 墨（大小/百分比/等待/已取消/聚合进度）：textSecondary 派生（AA 4.5）。 */
+    private Color captionInk() {
+        return ElementTheme.ensureContrast(theme().getTextSecondary(), bgRef(), 4.5f);
+    }
+
+    /** × 常态墨：placeholder 淡化语义保留，派生到非文字 3.0（可见即达标）。 */
+    private Color xInk() {
+        return ElementTheme.ensureContrast(theme().getTextPlaceholder(), bgRef(), 3.0f);
+    }
+
+    /** × 悬停墨：textRegular 派生（AA 4.5）。 */
+    private Color xHoverInk() {
+        return ElementTheme.ensureContrast(theme().getTextRegular(), bgRef(), 4.5f);
+    }
+
+    /** 重试链接墨：primary 派生（链接文字 AA 4.5）。 */
+    private Color retryInk() {
+        return ElementTheme.ensureContrast(theme().getPrimary(), bgRef(), 4.5f);
+    }
+
+    /** 成功图标墨：success 派生（非文字 3.0）。 */
+    private Color successInk() {
+        return ElementTheme.ensureContrast(theme().getSuccess(), bgRef(), 3.0f);
+    }
+
+    /** 失败图标墨：danger 派生（非文字 3.0）。 */
+    private Color dangerInk() {
+        return ElementTheme.ensureContrast(theme().getDanger(), bgRef(), 3.0f);
+    }
+
+    /** 进度细条墨：primary 派生（非文字 3.0，AstProgress barInk 同款公式）。 */
+    private Color stripInk() {
+        return ElementTheme.ensureContrast(theme().getPrimary(), bgRef(), 3.0f);
+    }
+
+    /** 拖入描边墨：primary 派生（状态信号，非文字 3.0）。 */
+    private Color borderInk() {
+        return ElementTheme.ensureContrast(theme().getPrimary(), bgRef(), 3.0f);
+    }
+
+    /** 空态提示墨：placeholder 派生（提示文字 AA 4.5）。 */
+    private Color emptyInk() {
+        return ElementTheme.ensureContrast(theme().getTextPlaceholder(), bgRef(), 4.5f);
+    }
+
+    // ==================== 自检工具（shot/hasInk 同 AstTableCore 先例，本地镜像） ====================
+
+    private static float baselineY(int y, int zoneH, FontMetrics fm) {
+        return y + (zoneH - fm.getHeight()) / 2f + fm.getAscent();
+    }
+
+    /** 文件大小格式化：B / KB / MB / GB（1024 标准，1 位小数，Locale.ROOT 防逗号小数点）。 */
+    static String formatSize(long bytes) {
+        if (bytes < 1024L) {
+            return bytes + " B";
+        }
+        double kb = bytes / 1024.0;
+        if (kb < 1024.0) {
+            return String.format(Locale.ROOT, "%.1f KB", kb);
+        }
+        double mb = kb / 1024.0;
+        if (mb < 1024.0) {
+            return String.format(Locale.ROOT, "%.1f MB", mb);
+        }
+        return String.format(Locale.ROOT, "%.1f GB", mb / 1024.0);
+    }
+
+    /** 名称 ellipsis：超宽时从尾部裁字并补「…」（结果必不超 maxW）。 */
+    static String elide(String s, FontMetrics fm, int maxW) {
+        if (s == null || s.isEmpty() || fm.stringWidth(s) <= maxW) {
+            return s;
+        }
+        String t = s;
+        while (!t.isEmpty() && fm.stringWidth(t + ELLIPSIS) > maxW) {
+            t = t.substring(0, t.length() - 1);
+        }
+        return t + ELLIPSIS;
+    }
+
+    /** 离屏渲染面板（像素探针用；调用方须在 EDT）。 */
+    private static BufferedImage shot(AstUpload p, int w, int h) {
+        BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        try {
+            p.setSize(w, h);
+            p.doLayout();
+            p.paint(g);
+        } finally {
+            g.dispose();
+        }
+        return img;
+    }
+
+    /** 采样色与期望色的通道差 ≤ 6 视为一致（抗锯齿边缘即算命中）。 */
+    private static boolean rgbNear(int rgb, Color c) {
+        return Math.abs(((rgb >> 16) & 0xFF) - c.getRed())
+                + Math.abs(((rgb >> 8) & 0xFF) - c.getGreen())
+                + Math.abs((rgb & 0xFF) - c.getBlue()) <= 6;
+    }
+
+    /** 矩形内是否存在异于底色的墨迹像素。 */
+    private static boolean hasInk(BufferedImage img, int x0, int y0, int x1, int y1, Color bg) {
+        for (int y = y0; y <= y1; y++) {
+            for (int x = x0; x <= x1; x++) {
+                if (!rgbNear(img.getRGB(x, y), bg)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** 矩形内是否存在近于给定色的像素（探针定位到具体墨色）。 */
+    private static boolean hasColorInk(BufferedImage img, int x0, int y0, int x1, int y1, Color c) {
+        for (int y = y0; y <= y1; y++) {
+            for (int x = x0; x <= x1; x++) {
+                if (rgbNear(img.getRGB(x, y), c)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** 竖向区间内的墨迹像素高度（进度细条随 pct 伸长的判据）。 */
+    private static int inkHeight(BufferedImage img, Rectangle col, Color bg) {
+        int h = 0;
+        for (int y = col.y; y < col.y + col.height; y++) {
+            if (!rgbNear(img.getRGB(col.x + col.width / 2, y), bg)) {
+                h++;
+            }
+        }
+        return h;
     }
 
     // ==================== 自检 ====================
@@ -478,13 +1207,18 @@ public class AstUpload extends AstDisplayComponent {
 
     /** 创建清理挂号的临时文件（自检用；IO 失败按自检错误上抛）。 */
     private static File tempFile() {
-        return tempFile(".tmp");
+        return tempFile("astupload-selfcheck-", ".tmp");
     }
 
-    /** 创建指定后缀的清理挂号临时文件（自检用：acceptFilter 按扩展名过滤场景）。 */
+    /** 创建指定后缀的清理挂号临时文件（acceptFilter 按扩展名过滤场景）。 */
     private static File tempFile(String suffix) {
+        return tempFile("astupload-selfcheck-", suffix);
+    }
+
+    /** 创建指定前缀+后缀的临时文件（自检用：按名称区分 handler 行为分支）。 */
+    private static File tempFile(String prefix, String suffix) {
         try {
-            File f = File.createTempFile("astupload-selfcheck-", suffix);
+            File f = File.createTempFile(prefix, suffix);
             f.deleteOnExit();
             return f;
         } catch (java.io.IOException e) {
@@ -493,8 +1227,7 @@ public class AstUpload extends AstDisplayComponent {
     }
 
     /**
-     * 自检（T1：spec §7-1/2/3——状态机全链/终态封印/转换规则/EDT 收敛/IAE/limit/
-     * clearFinished；T2 追加 §7-4/5/6/7 渲染与交互域）。
+     * 自检（spec §7 全量：T1 §7-1/2/3 状态机域；T2 §7-4/5/6/7 渲染/命中/拖入/对比度域）。
      */
     @Override
     protected void selfCheck() {
@@ -614,7 +1347,6 @@ public class AstUpload extends AstDisplayComponent {
             assert allOnEdt[0] : "即答式回调全程 EDT 直行";
 
             // failure 链：reason 回报 + pct 定格最后进度
-            final AstUpload.Item[] fitem = {null};
             AstUpload uf = new AstUpload();
             uf.setUploadHandler(new AstUpload.UploadHandler() {
                 public void upload(AstUpload.Item item, AstUpload.Callback cb) {
@@ -623,11 +1355,11 @@ public class AstUpload extends AstDisplayComponent {
                 }
             });
             uf.addFiles(fa);
-            fitem[0] = uf.getItems().get(0);
-            assert fitem[0].getStatus() == AstUpload.Item.Status.FAILED
-                    : "失败链终态 FAILED, got " + fitem[0].getStatus();
-            assert "磁盘已满".equals(fitem[0].getReason()) : "失败原因回报, got " + fitem[0].getReason();
-            assert fitem[0].getPct() == 10 : "失败时 pct 定格最后进度, got " + fitem[0].getPct();
+            AstUpload.Item fit = uf.getItems().get(0);
+            assert fit.getStatus() == AstUpload.Item.Status.FAILED
+                    : "失败链终态 FAILED, got " + fit.getStatus();
+            assert "磁盘已满".equals(fit.getReason()) : "失败原因回报, got " + fit.getReason();
+            assert fit.getPct() == 10 : "失败时 pct 定格最后进度, got " + fit.getPct();
         }});
 
         // ---- ⑷ 终态封印：SUCCESS 后迟到 progress/failure/success 一律忽略（spec §7-1）----
@@ -804,6 +1536,305 @@ public class AstUpload extends AstDisplayComponent {
                     && up.getItems().get(1).getStatus() == AstUpload.Item.Status.SUCCESS
                     : "置回 handler：全部 WAITING 恢复 dispatch";
         }});
+
+        // ---- ⑻-⑫ 共用样本面板：a=SUCCESS，b=UPLOADING（挂起可回报），c=FAILED，e=CANCELED ----
+        final AstUpload[] smp = {null};
+        final AstUpload.Callback[] smpCb = {null};
+        final int[] smpUploads = {0};
+        edtr(new Runnable() { public void run() {
+            AstUpload p = new AstUpload();
+            p.setUploadHandler(new AstUpload.UploadHandler() {
+                public void upload(AstUpload.Item item, AstUpload.Callback cb) {
+                    smpUploads[0]++;
+                    String n = item.getName();
+                    if (n.startsWith("astup-smp-a")) {
+                        cb.progress(60);
+                        cb.success();
+                    } else if (n.startsWith("astup-smp-b")) {
+                        smpCb[0] = cb;   // 挂起：进度探针驱动
+                    } else if (n.startsWith("astup-smp-c")) {
+                        cb.progress(10);
+                        cb.failure("磁盘已满");
+                    } else if (n.startsWith("astup-smp-e")) {
+                        // 挂起后由外部 cancel → CANCELED 行
+                    }
+                }
+            });
+            p.addFiles(tempFile("astup-smp-a", ".pdf"),
+                    tempFile("astup-smp-b", ".pdf"),
+                    tempFile("astup-smp-c", ".pdf"),
+                    tempFile("astup-smp-e", ".pdf"));
+            for (AstUpload.Item it : p.getItems()) {
+                if (it.getName().startsWith("astup-smp-e")) {
+                    p.cancel(it);
+                    assert it.getStatus() == AstUpload.Item.Status.CANCELED : "前置：e 行已取消";
+                }
+            }
+            smp[0] = p;
+        }});
+
+        // ---- ⑻ 渲染像素与行结构（spec §7-4）----
+        edtr(new Runnable() { public void run() {
+            AstUpload p = smp[0];
+            BufferedImage img = shot(p, 420, p.getPreferredSize().height);
+            List<RowGeom> rows = p.paintedRows();
+            assert rows.size() == 4 : "前置：4 行几何, got " + rows.size();
+            Color bg = p.bgRef();
+            for (RowGeom g : rows) {
+                assert g.name != null && g.name.width > 0 : "名称区存在";
+                assert hasInk(img, g.name.x + 1, g.name.y + 8,
+                        g.name.x + g.name.width - 1, g.name.y + g.name.height - 8, bg)
+                        : "名称墨迹 行" + g.index;
+                assert hasInk(img, g.size.x, g.size.y,
+                        g.size.x + g.size.width, g.size.y + g.size.height, bg)
+                        : "大小墨迹 行" + g.index + " (" + formatSize(g.item.getSize()) + ")";
+            }
+            // 状态区：SUCCESS 图标 / UPLOADING 百分比 / FAILED 图标 / CANCELED 文案
+            RowGeom gs = rows.get(0);
+            assert gs.item.getStatus() == AstUpload.Item.Status.SUCCESS : "前置 行0=SUCCESS";
+            assert hasInk(img, gs.status.x, gs.status.y + 6,
+                    gs.status.x + gs.status.width, gs.status.y + gs.status.height - 6, bg)
+                    : "SUCCESS 状态图标墨迹";
+            RowGeom gu = rows.get(1);
+            assert gu.item.getStatus() == AstUpload.Item.Status.UPLOADING : "前置 行1=UPLOADING";
+            assert gu.strip != null : "UPLOADING 行登记进度细条矩形";
+            assert hasInk(img, gu.status.x, gu.status.y + 6,
+                    gu.status.x + gu.status.width, gu.status.y + gu.status.height - 6, bg)
+                    : "UPLOADING 百分比墨迹";
+            RowGeom gf = rows.get(2);
+            assert gf.item.getStatus() == AstUpload.Item.Status.FAILED : "前置 行2=FAILED";
+            assert hasInk(img, gf.status.x, gf.status.y + 6,
+                    gf.status.x + gf.status.width, gf.status.y + gf.status.height - 6, bg)
+                    : "FAILED 状态图标墨迹";
+            assert gf.retry != null : "FAILED 行登记重试链接";
+            RowGeom gc = rows.get(3);
+            assert gc.item.getStatus() == AstUpload.Item.Status.CANCELED : "前置 行3=CANCELED";
+            assert hasInk(img, gc.status.x, gc.status.y + 6,
+                    gc.status.x + gc.status.width, gc.status.y + gc.status.height - 6, bg)
+                    : "CANCELED「已取消」墨迹";
+
+            // 空态提示：空面板出现，入队后消失（spec §7-4；两次同高渲染，探针带 = 原提示行
+            // 下半带（行高以下区域），入队后该带无任何墨迹）
+            AstUpload pe = new AstUpload();
+            BufferedImage imgEmpty = shot(pe, 420, 200);
+            assert hasInk(imgEmpty, 10, 82, 410, 100, pe.bgRef()) : "空态提示墨迹出现";
+            pe.addFiles(tempFile());
+            BufferedImage imgRow = shot(pe, 420, 200);
+            assert pe.paintedRows().size() == 1 : "入队后 1 行";
+            assert !hasInk(imgRow, 10, 82, 410, 100, pe.bgRef())
+                    : "入队后原提示行区域无墨迹（提示消失）";
+        }});
+
+        // ---- ⑼ 进度细条随 pct 伸长（spec §7-4 像素探针）----
+        edtr(new Runnable() { public void run() {
+            AstUpload p = smp[0];
+            RowGeom gu = p.paintedRows().get(1);
+            Color bg = p.bgRef();
+            BufferedImage i0 = shot(p, 420, p.getPreferredSize().height);
+            int h0 = inkHeight(i0, gu.strip, bg);
+            assert h0 == 0 : "pct=0 细条无墨, got " + h0;
+            smpCb[0].progress(25);
+            BufferedImage i25 = shot(p, 420, p.getPreferredSize().height);
+            int h25 = inkHeight(i25, gu.strip, bg);
+            assert h25 > 0 : "pct=25 细条有墨";
+            smpCb[0].progress(75);
+            BufferedImage i75 = shot(p, 420, p.getPreferredSize().height);
+            int h75 = inkHeight(i75, gu.strip, bg);
+            assert h75 > h25 : "pct 25→75 细条伸长 (" + h25 + "→" + h75 + ")";
+        }});
+
+        // ---- ⑽ ellipsis + tooltip（spec §7-4，窄面板构造）----
+        edtr(new Runnable() { public void run() {
+            AstUpload p = smp[0];
+            shot(p, 240, p.getPreferredSize().height);   // 窄面板重绘
+            RowGeom gu = p.paintedRows().get(1);
+            assert gu.paintedName.endsWith(ELLIPSIS) : "窄面板名称截断补省略号, got " + gu.paintedName;
+            FontMetrics fm = p.getFontMetrics(p.theme().getFontBody());
+            assert fm.stringWidth(gu.paintedName) <= gu.name.width : "截断后文本不超名称区";
+            assert fm.stringWidth(gu.item.getName()) > gu.name.width : "前置：全名确实放不下";
+            // tooltip：名称区 = 全名；FAILED 状态区 = 失败原因
+            Object tipName = p.getToolTipText(new MouseEvent(p, MouseEvent.MOUSE_MOVED,
+                    0L, 0, gu.name.x + gu.name.width / 2, gu.name.y + gu.name.height / 2, 0, false));
+            assert gu.item.getName().equals(tipName) : "名称区 tooltip=全名, got " + tipName;
+            RowGeom gf = p.paintedRows().get(2);
+            Object tipFail = p.getToolTipText(new MouseEvent(p, MouseEvent.MOUSE_MOVED,
+                    0L, 0, gf.status.x + gf.status.width / 2, gf.status.y + gf.status.height / 2, 0, false));
+            assert "失败：磁盘已满".equals(tipFail) : "FAILED 状态区 tooltip=失败：reason, got " + tipFail;
+            Object tipNone = p.getToolTipText(new MouseEvent(p, MouseEvent.MOUSE_MOVED,
+                    0L, 0, 5, 5, 0, false));
+            assert tipNone == null : "头部空白区无 tooltip";
+        }});
+
+        // ---- ⑪ 命中=绘制 + hover 显隐 ×（spec §7-5）----
+        edtr(new Runnable() { public void run() {
+            AstUpload p = smp[0];
+            shot(p, 420, p.getPreferredSize().height);   // 先产生几何
+            RowGeom gf = p.paintedRows().get(2);         // FAILED 行：重试链接恒显
+            assert gf.retry != null : "FAILED 行重试链接已绘制登记";
+            // 命中矩形 == 绘制矩形（同一实例——命中即绘制硬规则）
+            assert p.hitTargetAt(gf.retry.x + gf.retry.width / 2, gf.retry.y + gf.retry.height / 2) == gf.retry
+                    : "重试链接命中方 == 绘制方（同一实例）";
+            // 点击重试：handler 再次被调用（smpUploads 计数）
+            int before = smpUploads[0];
+            p.dispatchEvent(new MouseEvent(p, MouseEvent.MOUSE_PRESSED, 0L, 0,
+                    gf.retry.x + gf.retry.width / 2, gf.retry.y + gf.retry.height / 2, 0, false));
+            assert smpUploads[0] == before + 1 : "重试链接点击触发 handler 重走";
+
+            // × 显隐：未 hover 不绘制（不可命中）；hover 行出现并有墨；点击 × 移除
+            shot(p, 420, p.getPreferredSize().height);   // 重试后重取几何
+            RowGeom gs = null;
+            for (RowGeom g : p.paintedRows()) {
+                if (g.item.getStatus() == AstUpload.Item.Status.SUCCESS) { gs = g; }
+            }
+            assert gs != null : "仍有 SUCCESS 行";
+            assert gs.close == null : "未 hover：× 不绘制即不可命中";
+            p.dispatchEvent(new MouseEvent(p, MouseEvent.MOUSE_MOVED, 0L, 0,
+                    gs.name.x + 10, gs.name.y + gs.name.height / 2, 0, false));
+            assert p.hoverRow == gs.index : "hover 行登记";
+            BufferedImage imgHover = shot(p, 420, p.getPreferredSize().height);
+            RowGeom gs2 = null;
+            for (RowGeom g : p.paintedRows()) {
+                if (g.item.getStatus() == AstUpload.Item.Status.SUCCESS) { gs2 = g; }
+            }
+            assert gs2.close != null : "hover 后 × 绘制并登记命中方";
+            assert p.hitTargetAt(gs2.close.x + gs2.close.width / 2, gs2.close.y + gs2.close.height / 2)
+                    == gs2.close : "× 命中方 == 绘制方（同一实例）";
+            assert hasInk(imgHover, gs2.close.x, gs2.close.y,
+                    gs2.close.x + gs2.close.width, gs2.close.y + gs2.close.height, p.bgRef())
+                    : "hover 行 × 有墨";
+            int itemCount = p.getItems().size();
+            p.dispatchEvent(new MouseEvent(p, MouseEvent.MOUSE_PRESSED, 0L, 0,
+                    gs2.close.x + gs2.close.width / 2, gs2.close.y + gs2.close.height / 2, 0, false));
+            assert p.getItems().size() == itemCount - 1 : "× 点击移除条目";
+
+            // UPLOADING 行 hover 也不出 ×（上传中不可移除）
+            shot(p, 420, p.getPreferredSize().height);
+            RowGeom guNow = null;
+            for (RowGeom g : p.paintedRows()) {
+                if (g.item.getStatus() == AstUpload.Item.Status.UPLOADING) { guNow = g; }
+            }
+            assert guNow != null : "仍有 UPLOADING 行";
+            p.dispatchEvent(new MouseEvent(p, MouseEvent.MOUSE_MOVED, 0L, 0,
+                    guNow.name.x + 10, guNow.name.y + guNow.name.height / 2, 0, false));
+            shot(p, 420, p.getPreferredSize().height);
+            for (RowGeom g : p.paintedRows()) {
+                if (g.item.getStatus() == AstUpload.Item.Status.UPLOADING) {
+                    assert g.close == null : "UPLOADING 行 hover 也不出 ×";
+                }
+            }
+        }});
+
+        // ---- ⑫ 拖入 importData + 高亮（spec §7-6）----
+        edtr(new Runnable() { public void run() {
+            // 直喂 javaFileListFlavor Transferable（headless 可测路径）
+            final File pdf = tempFile("astup-drop-a", ".pdf");
+            final File txt = tempFile("astup-drop-b", ".txt");
+            AstUpload pd = new AstUpload();
+            pd.setAcceptFilter(new FileFilter() {
+                public boolean accept(File pathname) { return pathname.getName().endsWith(".pdf"); }
+            });
+            Transferable fileList = new Transferable() {
+                public DataFlavor[] getTransferDataFlavors() {
+                    return new DataFlavor[]{DataFlavor.javaFileListFlavor};
+                }
+
+                public boolean isDataFlavorSupported(DataFlavor flavor) {
+                    return DataFlavor.javaFileListFlavor.equals(flavor);
+                }
+
+                public Object getTransferData(DataFlavor flavor) {
+                    return java.util.Arrays.asList(pdf, txt);
+                }
+            };
+            TransferHandler.TransferSupport ts =
+                    new TransferHandler.TransferSupport(pd, fileList);
+            assert pd.getTransferHandler().canImport(ts) : "文件列表 flavor 可导入";
+            assert pd.getTransferHandler().importData(ts) : "drop 导入成功";
+            assert pd.getItems().size() == 1 : "过滤同口径：仅 pdf 入队, got " + pd.getItems().size();
+            assert pd.getItems().get(0).getStatus() == AstUpload.Item.Status.WAITING
+                    : "drop 无 handler → WAITING";
+            // 非 flavor 拒绝
+            Transferable text = new Transferable() {
+                public DataFlavor[] getTransferDataFlavors() { return new DataFlavor[]{DataFlavor.stringFlavor}; }
+                public boolean isDataFlavorSupported(DataFlavor flavor) { return DataFlavor.stringFlavor.equals(flavor); }
+                public Object getTransferData(DataFlavor flavor) { return "x"; }
+            };
+            assert !pd.getTransferHandler().canImport(new TransferHandler.TransferSupport(pd, text))
+                    : "非文件 flavor 拒绝";
+
+            // 拖入高亮：2px primary 派生描边 + 浅 primary 底；撤除后回常态
+            AstUpload ph = smp[0];
+            int w = 420, h = ph.getPreferredSize().height;
+            Color baseBorder = ph.theme().getBorderBase();
+            BufferedImage base = shot(ph, w, h);
+            int midY = h / 2;
+            assert !hasColorInk(base, 1, midY, 1, midY, ph.borderInk())
+                    : "基线：x=1 无 primary 描边（常态 1px borderBase）";
+            ph.setDragHover(true);
+            ph.anim.setProgress(ANIM_DRAG, 1f);   // 硬置终点（离屏探针不依赖时钟）
+            BufferedImage drag = shot(ph, w, h);
+            assert hasColorInk(drag, 0, midY - 1, 1, midY + 1, ph.borderInk())
+                    : "拖入态 x∈[0,1] 出现 primary 派生描边（2px）";
+            Color tint = ElementTheme.lerp(ph.bgRef(), ph.theme().getPrimary(), DRAG_TINT);
+            assert hasColorInk(drag, w / 2, 18, w / 2, 22, tint) : "拖入态面板底为浅 primary 渗色";
+            ph.setDragHover(false);
+            ph.anim.setProgress(ANIM_DRAG, 0f);
+            BufferedImage rest = shot(ph, w, h);
+            assert !hasColorInk(rest, 1, midY, 1, midY, ph.borderInk()) : "撤除后回常态描边";
+        }});
+
+        // ---- ⑬ 双主题对比度 + 离屏烟雾（spec §7-7）----
+        String savedTheme = theme().getName();
+        try {
+            for (final String tn : new String[]{"element-light", "element-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                edtr(new Runnable() { public void run() {
+                    AstUpload p = new AstUpload();   // 新面板按当前主题派生墨
+                    p.addFiles(tempFile());          // WAITING 行
+                    p.setUploadHandler(new AstUpload.UploadHandler() {
+                        public void upload(AstUpload.Item item, AstUpload.Callback cb) {
+                            if (item.getName().endsWith(".pdf")) {
+                                cb.success();
+                            } else if (item.getName().endsWith(".png")) {
+                                cb.failure("网络中断");
+                            } else {
+                                // 挂起 UPLOADING（供 cancel 成 CANCELED 行）
+                            }
+                        }
+                    });
+                    p.addFiles(tempFile(".pdf"), tempFile(".png"), tempFile(".dat"));
+                    for (AstUpload.Item it : p.getItems()) {
+                        if (it.getStatus() == AstUpload.Item.Status.UPLOADING) {
+                            p.cancel(it);
+                        }
+                    }
+                    Color bg = p.bgRef();
+                    // 文字墨 AA 4.5
+                    assertContrast(p.nameInk(), bg, tn + " 名称文字");
+                    assertContrast(p.captionInk(), bg, tn + " caption 文字（大小/百分比/等待/已取消/聚合）");
+                    assertContrast(p.retryInk(), bg, tn + " 重试链接文字");
+                    assertContrast(p.emptyInk(), bg, tn + " 空态提示文字");
+                    assertContrast(p.xHoverInk(), bg, tn + " × 悬停墨");
+                    // 图形墨 3.0
+                    assertContrast(p.successInk(), bg, tn + " 成功图标", 3.0f);
+                    assertContrast(p.dangerInk(), bg, tn + " 失败图标", 3.0f);
+                    assertContrast(p.stripInk(), bg, tn + " 进度细条", 3.0f);
+                    assertContrast(p.xInk(), bg, tn + " × 常态墨", 3.0f);
+                    assertContrast(p.borderInk(), bg, tn + " 拖入描边", 3.0f);
+                    // 离屏烟雾：双主题渲染不崩（常态 / 拖入态 / 空态）
+                    assert shot(p, 420, p.getPreferredSize().height) != null : tn + " 队列渲染";
+                    p.setDragHover(true);
+                    p.anim.setProgress(ANIM_DRAG, 1f);
+                    assert shot(p, 420, p.getPreferredSize().height) != null : tn + " 拖入态渲染";
+                    p.setDragHover(false);
+                    AstUpload pe = new AstUpload();
+                    assert shot(pe, 420, pe.getPreferredSize().height) != null : tn + " 空态渲染";
+                }});
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedTheme);
+        }
+        assert savedTheme.equals(theme().getName()) : "自检后主题现场应恢复";
 
         System.out.println("AstUpload self-check OK");
     }
