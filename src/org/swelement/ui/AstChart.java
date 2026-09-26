@@ -10,6 +10,8 @@ import org.swelement.core.Easing;
 import org.swelement.core.ScreenLayer;
 import org.swelement.framework.AstDisplayComponent;
 
+import javax.imageio.ImageIO;
+import javax.imageio.stream.FileImageOutputStream;
 import javax.swing.JComponent;
 import javax.swing.SwingUtilities;
 import java.awt.BorderLayout;
@@ -25,6 +27,13 @@ import java.awt.Insets;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.Stroke;
+import java.awt.Image;
+import java.awt.Toolkit;
+import java.awt.datatransfer.DataFlavor;
+import java.awt.datatransfer.Transferable;
+import java.awt.datatransfer.UnsupportedFlavorException;
+import java.io.File;
+import java.io.IOException;
 import javax.swing.JFrame;
 import javax.swing.JPanel;
 import java.awt.Window;
@@ -1616,6 +1625,112 @@ public abstract class AstChart extends AstDisplayComponent {
         }
     }
 
+    // ==================== 图片导出（V2+ 并行批 C：离屏渲染 / PNG / 剪贴板） ====================
+
+    /**
+     * 离屏整图渲染（标题/图例/绘图区全量；与屏上同一 {@link #paintComponent} 绘制路径，
+     * 含当前动画进度——建议数据稳定后调用）。不闪现组件、不落持久状态：内部临时
+     * setSize + doLayout 于 BufferedImage，渲染后恢复调用前尺寸（无副作用红线）。
+     * <p>典型用法（MES 日报周报贴图）：
+     * <pre>{@code
+     * BufferedImage img = chart.renderToImage(960, 640);
+     * }</pre>
+     *
+     * @param width  目标宽（px），必须 &gt; 0
+     * @param height 目标高（px），必须 &gt; 0
+     * @return TYPE_INT_ARGB 离屏图像
+     * @throws IllegalArgumentException width 或 height ≤ 0（消息附违规值）
+     */
+    public BufferedImage renderToImage(int width, int height) {
+        if (width <= 0) throw new IllegalArgumentException("width 必须 > 0, got width=" + width);
+        if (height <= 0) throw new IllegalArgumentException("height 必须 > 0, got height=" + height);
+        Dimension old = getSize();
+        BufferedImage img = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        try {
+            setSize(width, height);
+            doLayout();
+            paint(g);
+        } finally {
+            g.dispose();
+            setSize(old.width, old.height); // 无副作用红线：恢复调用前尺寸
+        }
+        return img;
+    }
+
+    /**
+     * 导出 PNG 文件（ImageIO，JDK 内置零新依赖）。渲染经 {@link #renderToImage}
+     * （尺寸校验与无副作用约束同上）。
+     * <p>实现注记：显式经 {@link FileImageOutputStream} 打开输出流而非使用
+     * {@code ImageIO.write(img, "png", file)} 的 File 便捷重载——后者在目标不可开
+     * （目录/父路径缺失）时由内部 SPI 吞掉异常并可能返回 true / 抛 NPE，契约不可靠；
+     * 直接构造流则确定性抛 {@link java.io.FileNotFoundException}，失败路径行为可断言。
+     *
+     * @param file   目标文件，不能为 null
+     * @param width  目标宽（px），必须 &gt; 0
+     * @param height 目标高（px），必须 &gt; 0
+     * @return 写出成功 true；IO 失败（目标为目录/父路径缺失/不可写等）返回 false 而非抛出
+     * @throws IllegalArgumentException file 为 null 或尺寸 ≤ 0（消息附违规值）
+     */
+    public boolean exportPng(File file, int width, int height) {
+        if (file == null) throw new IllegalArgumentException("file 不能为 null, got file=null");
+        FileImageOutputStream out = null;
+        try {
+            out = new FileImageOutputStream(file); // 目标不可开在此确定性抛 IOException
+            return ImageIO.write(renderToImage(width, height), "png", out);
+        } catch (IOException e) {
+            return false; // 写出失败按契约返回 false，不打断调用方
+        } finally {
+            if (out != null) {
+                try { out.close(); } catch (IOException e) { /* 关闭失败不影响契约返回值 */ }
+            }
+        }
+    }
+
+    /**
+     * 复制整图到系统剪贴板（{@link DataFlavor#imageFlavor}）。headless（无头）环境
+     * 显式判定并抛 {@link IllegalStateException}（中文消息附尺寸值）——Toolkit 无头下
+     * 本就不可用，提前给出可读错误而非深层 HeadlessException。
+     *
+     * @param width  目标宽（px），必须 &gt; 0
+     * @param height 目标高（px），必须 &gt; 0
+     * @throws IllegalArgumentException 尺寸 ≤ 0（消息附违规值）
+     * @throws IllegalStateException    headless 环境下调用
+     */
+    public void copyToClipboard(int width, int height) {
+        if (width <= 0) throw new IllegalArgumentException("width 必须 > 0, got width=" + width);
+        if (height <= 0) throw new IllegalArgumentException("height 必须 > 0, got height=" + height);
+        if (GraphicsEnvironment.isHeadless()) {
+            throw new IllegalStateException("无头（headless）环境无系统剪贴板可用, width="
+                    + width + ", height=" + height);
+        }
+        BufferedImage img = renderToImage(width, height);
+        Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new ImageSelection(img), null);
+    }
+
+    /** 剪贴板 Transferable：imageFlavor 单一 flavor（JDK 惯例约 20 行实现）。 */
+    private static final class ImageSelection implements Transferable {
+        private final Image image;
+
+        ImageSelection(Image image) { this.image = image; }
+
+        @Override
+        public DataFlavor[] getTransferDataFlavors() {
+            return new DataFlavor[]{DataFlavor.imageFlavor};
+        }
+
+        @Override
+        public boolean isDataFlavorSupported(DataFlavor flavor) {
+            return DataFlavor.imageFlavor.equals(flavor);
+        }
+
+        @Override
+        public Object getTransferData(DataFlavor flavor) throws UnsupportedFlavorException {
+            if (!DataFlavor.imageFlavor.equals(flavor)) throw new UnsupportedFlavorException(flavor);
+            return image;
+        }
+    }
+
     // ==================== 自检 ====================
 
     /** 自检专用：模拟图例点击。 */
@@ -2470,6 +2585,133 @@ public abstract class AstChart extends AstDisplayComponent {
         assert org.swelement.core.theme.ThemeManager.getCurrent().getName().equals(secSaved)
                 : "恢复主题现场";
 
+        // ⑪ 图表图片导出（V2+ 并行批 C，spec 2026-09-27-chart-export §2）：离屏渲染 /
+        //    PNG 写出 / 剪贴板。动画全局禁用保证像素确定性（AstPieChart selfCheck 同款
+        //    教训：enter 若真实起播，两次渲染间进度漂移 → samePixels 非确定性红）。
+        boolean prevExportAnim = org.swelement.core.Animator.isAnimationsEnabled();
+        java.io.File expTmp1 = null;
+        java.io.File expTmpDir = null;
+        try {
+            org.swelement.core.Animator.setAnimationsEnabled(false);
+
+            // ⑪-1 离屏渲染 oracle（最强门禁）：renderToImage 与既有 render()（同一 paint
+            //    路径）同尺寸逐字节一致 + 调用前后组件 size 不变（无副作用红线）
+            AstChart ex = stub();
+            ex.setTitle("月度产量");
+            ex.setChartData(sample());
+            ex.setSize(480, 320);
+            BufferedImage off = ex.renderToImage(480, 320);
+            assert off != null && off.getWidth() == 480 && off.getHeight() == 320
+                    : "renderToImage 应返回请求尺寸非 null 图, got "
+                      + off.getWidth() + "x" + off.getHeight();
+            assert samePixels(off, render(ex)) : "离屏渲染应与屏上绘制逐字节一致（同一 paint 路径）";
+            assert ex.getWidth() == 480 && ex.getHeight() == 320
+                    : "renderToImage 调用后组件 size 应复原";
+
+            // ⑪-1a 异尺寸跨实例：目标尺寸 ≠ 当前尺寸时输出请求尺寸，且内容与「真实该尺寸」
+            //    实例逐字节一致（setSize+doLayout 路径真实生效，非碰巧等于当前尺寸）
+            AstChart ex2 = stub();
+            ex2.setTitle("月度产量");
+            ex2.setChartData(sample());
+            ex2.setSize(300, 200);
+            BufferedImage off300 = ex.renderToImage(300, 200);
+            assert off300 != null && off300.getWidth() == 300 && off300.getHeight() == 200
+                    : "非当前尺寸渲染应返回请求尺寸";
+            assert samePixels(off300, render(ex2)) : "异尺寸离屏渲染应与同尺寸实例逐字节一致";
+            assert ex.getWidth() == 480 && ex.getHeight() == 320
+                    : "异尺寸渲染后组件 size 应复原（480×320）";
+
+            // ⑪-1b IAE 附值（width/height ≤0，spec §1）
+            boolean expIae = false;
+            try {
+                ex.renderToImage(0, 320);
+            } catch (IllegalArgumentException e) {
+                expIae = e.getMessage() != null && e.getMessage().contains("width=0");
+            }
+            assert expIae : "width=0 应抛 IAE 且附值";
+            expIae = false;
+            try {
+                ex.renderToImage(480, -1);
+            } catch (IllegalArgumentException e) {
+                expIae = e.getMessage() != null && e.getMessage().contains("height=-1");
+            }
+            assert expIae : "height=-1 应抛 IAE 且附值";
+
+            // ⑪-2 PNG 导出：写出 → ImageIO.read 回读 → 与 renderToImage 逐字节一致；
+            //    失败路径（目标为目录，不可写）返回 false 不抛；null file IAE 附值
+            expTmp1 = java.io.File.createTempFile("astchart_export_", ".png");
+            expTmp1.deleteOnExit();
+            assert ex.exportPng(expTmp1, 480, 320) : "exportPng 到可写临时文件应返回 true";
+            BufferedImage back = javax.imageio.ImageIO.read(expTmp1);
+            BufferedImage again = ex.renderToImage(480, 320);
+            assert back != null && samePixels(back, again) : "PNG 回读应与 renderToImage 逐字节一致";
+            assert ex.getWidth() == 480 && ex.getHeight() == 320 : "exportPng 调用后组件 size 应复原";
+            expTmpDir = java.io.File.createTempFile("astchart_export_dir_", ".tmp");
+            assert expTmpDir.delete() && expTmpDir.mkdir() : "测试前置：目录占位创建失败";
+            expTmpDir.deleteOnExit();
+            assert !ex.exportPng(expTmpDir, 480, 320) : "导出目标为目录（不可写）应返回 false 而非抛出";
+            expIae = false;
+            try {
+                ex.exportPng(null, 480, 320);
+            } catch (IllegalArgumentException e) {
+                expIae = e.getMessage() != null && e.getMessage().contains("null");
+            }
+            assert expIae : "file=null 应抛 IAE 且附值";
+
+            // ⑪-3 剪贴板：headless（CI 即 headless）显式 ISE 中文附值断言；非 headless
+            //    跳过实际复制（不污染真实剪贴板，仅要求不崩）。尺寸 IAE 先于 headless 判定。
+            if (GraphicsEnvironment.isHeadless()) {
+                boolean expIse = false;
+                try {
+                    ex.copyToClipboard(480, 320);
+                } catch (IllegalStateException e) {
+                    expIse = e.getMessage() != null && e.getMessage().contains("480")
+                            && e.getMessage().contains("无头");
+                }
+                assert expIse : "headless 下 copyToClipboard 应抛 ISE 且中文消息附尺寸值";
+            }
+            expIae = false;
+            try {
+                ex.copyToClipboard(0, 320);
+            } catch (IllegalArgumentException e) {
+                expIae = e.getMessage() != null && e.getMessage().contains("width=0");
+            }
+            assert expIae : "copyToClipboard 尺寸 IAE 应先于 headless 判定且附值";
+
+            // ⑪-4 家族抽查：折线/饼图各一实例经基类导出路径可渲染可写出（基类通用性）
+            AstLineChart line = new AstLineChart(sample());
+            line.setSize(560, 360);
+            BufferedImage limg = line.renderToImage(560, 360);
+            assert limg != null && limg.getWidth() == 560 && limg.getHeight() == 360
+                    : "折线 renderToImage 应返回请求尺寸";
+            java.io.File lpng = java.io.File.createTempFile("astchart_line_", ".png");
+            lpng.deleteOnExit();
+            assert line.exportPng(lpng, 560, 360) : "折线 exportPng 应成功";
+            BufferedImage lback = javax.imageio.ImageIO.read(lpng);
+            assert lback != null && samePixels(lback, limg) : "折线 PNG 回读应逐字节一致";
+            lpng.delete();
+
+            ChartData pieData = new ChartData(java.util.Arrays.asList("甲", "乙", "丙"));
+            pieData.addSeries(new Series("S", 100d, 60d, 40d));
+            AstPieChart pie = new AstPieChart(pieData);
+            pie.setSize(560, 360);
+            BufferedImage pimg = pie.renderToImage(560, 360);
+            assert pimg != null && pimg.getWidth() == 560 && pimg.getHeight() == 360
+                    : "饼图 renderToImage 应返回请求尺寸";
+            java.io.File ppng = java.io.File.createTempFile("astchart_pie_", ".png");
+            ppng.deleteOnExit();
+            assert pie.exportPng(ppng, 560, 360) : "饼图 exportPng 应成功";
+            BufferedImage pback = javax.imageio.ImageIO.read(ppng);
+            assert pback != null && samePixels(pback, pimg) : "饼图 PNG 回读应逐字节一致";
+            ppng.delete();
+        } catch (java.io.IOException e) {
+            throw new AssertionError("导出自检临时文件 IO 异常: " + e, e);
+        } finally {
+            org.swelement.core.Animator.setAnimationsEnabled(prevExportAnim);
+            if (expTmp1 != null) expTmp1.delete();
+            if (expTmpDir != null) expTmpDir.delete();
+        }
+
         System.out.println("AstChart self-check OK");
     }
 
@@ -2519,6 +2761,17 @@ public abstract class AstChart extends AstDisplayComponent {
         Graphics2D g = bi.createGraphics();
         try { c.paint(g); } finally { g.dispose(); }
         return bi;
+    }
+
+    /** 逐像素一致（尺寸一致 + 全部 ARGB 相等）——导出 oracle 探针（批 C 自检 ⑪）。 */
+    private static boolean samePixels(BufferedImage a, BufferedImage b) {
+        if (a.getWidth() != b.getWidth() || a.getHeight() != b.getHeight()) return false;
+        for (int y = 0; y < a.getHeight(); y++) {
+            for (int x = 0; x < a.getWidth(); x++) {
+                if (a.getRGB(x, y) != b.getRGB(x, y)) return false;
+            }
+        }
+        return true;
     }
 
     /** main：跑基类自检（匿名桩子类）。 */
