@@ -1674,10 +1674,12 @@ public abstract class AstChart extends AstDisplayComponent {
      */
     public boolean exportPng(File file, int width, int height) {
         if (file == null) throw new IllegalArgumentException("file 不能为 null, got file=null");
+        // 先渲染后开流（审查 Minor ②）：尺寸非法在开流前 IAE，不在目标路径遗留空文件
+        java.awt.image.BufferedImage img = renderToImage(width, height);
         FileImageOutputStream out = null;
         try {
             out = new FileImageOutputStream(file); // 目标不可开在此确定性抛 IOException
-            return ImageIO.write(renderToImage(width, height), "png", out);
+            return ImageIO.write(img, "png", out);
         } catch (IOException e) {
             return false; // 写出失败按契约返回 false，不打断调用方
         } finally {
