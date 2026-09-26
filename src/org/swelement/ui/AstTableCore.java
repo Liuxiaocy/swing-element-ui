@@ -170,6 +170,8 @@ class AstTableCore extends JComponent {
     private final Map<Long, Object> editOverlay = new HashMap<Long, Object>();
     /** 单元格编辑提交监听（门面持久化钩子）。 */
     private CellEditListener cellEditListener;
+    /** 粘贴聚合监听（编辑 V2；单监听 null 清除；首/末行参数为桥行号，门面翻译数据视图行号）。 */
+    private AstTable.PasteListener pasteListener;
     /** 是否允许编辑（2.0 默认开启）。 */
     private boolean editingEnabled = true;
     /** 当前 hover 的表格视图行；-1 无。 */
@@ -565,6 +567,9 @@ class AstTableCore extends JComponent {
 
     /** 设置单元格编辑提交监听。 */
     void setCellEditListener(CellEditListener l) { this.cellEditListener = l; }
+
+    /** 设置粘贴聚合监听（编辑 V2；null 清除；重复设置覆盖——单监听不做多播）。 */
+    void setPasteListener(AstTable.PasteListener l) { this.pasteListener = l; }
 
     /**
      * 清空编辑覆盖层并重绘。门面在整体替换数据（setRows/clearRows）后调用——
@@ -1102,8 +1107,12 @@ class AstTableCore extends JComponent {
      * 粘贴动作（WHEN_FOCUSED Ctrl+V 落点）：系统剪贴板 TSV → 共享类型转换逐格校验
      * （{@link #convertEditorValue}，Ruling-2 与编辑器同一转换语义）→ <b>全部成功才写
      * editOverlay（事务：任一转换失败整批拒绝，无半写）</b> → 脏行标记 → 单次
-     * revalidate+repaint → 逐格 CellEditListener 通知（批量通知聚合 onPasted 为 V2）。
+     * revalidate+repaint → 逐格 CellEditListener 通知 → onPasted 聚合单次回调（编辑 V2）。
      * 越界行列截断（越出表尾/表右、展开详情行起截断）；空剪贴板/无文本为空操作。
+     *
+     * <p>编辑 V2 空串统一语义：非 TEXT 列的空串格（trim 后）由<b>本粘贴调用方先行处理</b>
+     * 为清格（覆盖层写 {@code ""}，与 NUMBER/DATE 既有口径统一），<b>不进</b>
+     * {@link #convertEditorValue}——后者本体不变，编辑器提交路径零语义漂移（Ruling-2）。</p>
      */
     void pasteFromClipboard() {
         lastPasteRejection = null;
@@ -1138,13 +1147,20 @@ class AstTableCore extends JComponent {
             for (int j = 0; j < cols; j++) {
                 AstTableColumn col = src.getLeafColumns().get(anchorCol + j);
                 Object converted;
-                try {
-                    converted = convertEditorValue(col.getEditorType(), line[j], col);
-                } catch (java.text.ParseException e) {
-                    lastPasteRejection = "粘贴被拒绝：第 " + (i + 1) + " 行第 " + (j + 1) + " 格「"
-                        + line[j] + "」与列「" + col.title + "」类型不符";
-                    showPasteRejection();
-                    return;   // 整批拒绝（事务）
+                if (line[j].trim().isEmpty() && col.getEditorType() != AstTableColumn.EditorType.TEXT) {
+                    // 编辑 V2 空串统一语义：非 TEXT 列空串格（trim 后）由粘贴调用方先行处理为
+                    // 清格（覆盖层 ""，与 NUMBER/DATE 既有口径统一），不进 convertEditorValue
+                    // ——后者本体不变，编辑器提交路径零语义漂移（Ruling-2）；TEXT 原样透传不在此列。
+                    converted = "";
+                } else {
+                    try {
+                        converted = convertEditorValue(col.getEditorType(), line[j], col);
+                    } catch (java.text.ParseException e) {
+                        lastPasteRejection = "粘贴被拒绝：第 " + (i + 1) + " 行第 " + (j + 1) + " 格「"
+                            + line[j] + "」与列「" + col.title + "」类型不符";
+                        showPasteRejection();
+                        return;   // 整批拒绝（事务）
+                    }
                 }
                 targets.add(new int[]{vr, raw, anchorCol + j});
                 olds.add(cellValueAt(mr, anchorCol + j));
@@ -1163,6 +1179,27 @@ class AstTableCore extends JComponent {
         }
         table.revalidate();   // 单次重排+重绘
         table.repaint();
+        // 编辑 V2：onPasted 聚合通知——粘贴事务成功尾部单次回调（EDT 粘贴动作路径；逐格通知
+        // 并存；拒绝路径不达此处）。rowCount=实际写入行数；colCount=单行最大写入列数（TSV 各行
+        // 列数取最大）；firstRow/lastRow 为桥行号（门面 setPasteListener 翻译数据视图行号）。
+        if (pasteListener != null) {
+            int firstVr = targets.get(0)[0];
+            int lastVr = targets.get(targets.size() - 1)[0];
+            int rowCount = 1, colCount = 0, prevVr = firstVr, runCols = 0;
+            for (int k = 0; k < targets.size(); k++) {
+                int vr = targets.get(k)[0];
+                if (vr != prevVr) {
+                    colCount = Math.max(colCount, runCols);
+                    rowCount++;
+                    prevVr = vr;
+                    runCols = 0;
+                }
+                runCols++;
+            }
+            colCount = Math.max(colCount, runCols);
+            pasteListener.onPasted(rowCount, colCount,
+                table.convertRowIndexToModel(firstVr), table.convertRowIndexToModel(lastVr));
+        }
     }
 
     /**
@@ -1205,6 +1242,11 @@ class AstTableCore extends JComponent {
      *   <li>DATE：LocalDate 原样；ISO-8601（yyyy-MM-dd）文本 → LocalDate（与 DATE 编辑器
      *       输出类型一致）；空串 → {@code ""}（清格语义）；其余拒绝。</li>
      * </ul>
+     *
+     * <p>编辑 V2：粘贴路径对非 TEXT 列的空串格（trim 后）由粘贴调用方先行处理为清格
+     * （覆盖层写 {@code ""}），<b>不进入本方法</b>——本方法本体语义不变（NUMBER/DATE
+     * 空串 → {@code ""} 既有口径保留），编辑器提交路径零变更（CHECKBOX 编辑器无空串
+     * 输出、COMBO/DATE 编辑器输出类型化值）。</p>
      *
      * @param type 列编辑器类型（null 按 TEXT）
      * @param v    待转换值（编辑器提交值 / 剪贴板单元格文本）
@@ -3624,6 +3666,131 @@ class AstTableCore extends JComponent {
             assert rgbNear(p3img.getRGB(1, 48), p3ink) : "P3-T2⑹ 脏行行首 3px 竖条（x=1 墨迹）";
             assert rgbNear(p3img.getRGB(10, 48), p3dc.rowBackground(1)) : "P3-T2⑹ 条宽 3px（x=10 仍行底）";
             assert rgbNear(p3img.getRGB(1, 16), p3dc.rowBackground(0)) : "P3-T2⑹ 非脏行无竖条";
+        }
+
+        // --- 编辑 V2（T1）：粘贴空串统一清格（CHECKBOX/COMBO/DATE）+ onPasted 聚合通知 ---
+        {
+            AstTableColumn v2cb = new AstTableColumn("启用", 80).editor(AstTableColumn.EditorType.CHECKBOX);
+            AstTableColumn v2co = new AstTableColumn("类别", 80)
+                .editor(AstTableColumn.EditorType.COMBO, new String[]{"甲", "乙"});
+            AstTableColumn v2dt = new AstTableColumn("日期", 120).editor(AstTableColumn.EditorType.DATE);
+            AstTableColumn v2nm = new AstTableColumn("数量", 80).editor(AstTableColumn.EditorType.NUMBER);
+            AstTableColumn v2tx = new AstTableColumn("名称", 80);
+            AstTableModel v2m = new AstTableModel(Arrays.asList(v2cb, v2co, v2dt, v2nm, v2tx));
+            v2m.addRow(Boolean.TRUE, "甲", LocalDate.of(2026, 1, 1), Integer.valueOf(1), "r0");
+            v2m.addRow(Boolean.FALSE, "乙", LocalDate.of(2026, 2, 2), Integer.valueOf(2), "r1");
+            v2m.addRow(Boolean.TRUE, "甲", LocalDate.of(2026, 3, 3), Integer.valueOf(3), "r2");
+            final AstTableCore v2core = new AstTableCore(v2m);
+            CoreTable v2t = v2core.table;
+            v2core.refresh();
+            v2t.setSize(440, 96);   // = Σ preferred：离屏 doLayout 下列宽落在声明值
+            v2t.doLayout();
+            final int[] v2cellCnt = {0};   // 逐格通知计数（与聚合通知并存口径）
+            v2core.setCellEditListener(new CellEditListener() {
+                public void cellEdited(int rawRow, int leafCol, Object oldVal, Object newVal) { v2cellCnt[0]++; }
+            });
+            final int[] v2fires = {0};     // onPasted 聚合回调计数
+            final int[][] v2args = {{-1}, {-1}, {-1}, {-1}};   // 最近一次 rowCount/colCount/firstRow/lastRow
+            v2core.setPasteListener(new AstTable.PasteListener() {
+                public void onPasted(int rowCount, int colCount, int firstRow, int lastRow) {
+                    v2fires[0]++;
+                    v2args[0][0] = rowCount; v2args[1][0] = colCount;
+                    v2args[2][0] = firstRow; v2args[3][0] = lastRow;
+                }
+            });
+            KeyStroke v2ks = KeyStroke.getKeyStroke("control V");
+            Action v2paste = v2t.getActionMap().get(v2t.getInputMap(JComponent.WHEN_FOCUSED).get(v2ks));
+            assert v2paste != null : "编辑V2 v2t 自身 Ctrl+V 绑定存在";
+
+            boolean v2cbOk = false;
+            try { v2cbOk = java.awt.Toolkit.getDefaultToolkit().getSystemClipboard() != null; }
+            catch (Throwable headless) { }
+            if (v2cbOk) {
+                // ⑴ CHECKBOX 空串（空格往返「 」）→ 清格不整批拒绝；同行合法格照常写入
+                setClipboardText(" \t甲\r\n");
+                v2paste.actionPerformed(new ActionEvent(v2t, ActionEvent.ACTION_PERFORMED, "paste"));
+                assert v2core.lastPasteRejection == null
+                    : "编辑V2⑴ CHECKBOX 空串不整批拒绝, got " + v2core.lastPasteRejection;
+                assert "".equals(v2t.getValueAt(0, 0))
+                    : "编辑V2⑴ CHECKBOX 空串清格（覆盖层 \"\"）, got " + v2t.getValueAt(0, 0);
+                assert "甲".equals(v2t.getValueAt(0, 1)) : "编辑V2⑴ 同行合法格照常写入";
+                assert v2cellCnt[0] == 2 : "编辑V2⑴ 逐格通知 2 次, got " + v2cellCnt[0];
+                assert v2fires[0] == 1 : "编辑V2⑴ onPasted 单次回调, got " + v2fires[0];
+                assert v2args[0][0] == 1 && v2args[1][0] == 2 && v2args[2][0] == 0 && v2args[3][0] == 0
+                    : "编辑V2⑴ onPasted 参数 行=1/列=2/首=0/末=0, got "
+                      + v2args[0][0] + "/" + v2args[1][0] + "/" + v2args[2][0] + "/" + v2args[3][0];
+
+                // ⑵ COMBO 空串 → 清格；同行 CHECKBOX "0"→FALSE、DATE 合法值照常类型化
+                setClipboardText("0\t\t2026-09-27\r\n");
+                v2paste.actionPerformed(new ActionEvent(v2t, ActionEvent.ACTION_PERFORMED, "paste"));
+                assert v2core.lastPasteRejection == null
+                    : "编辑V2⑵ COMBO 空串不整批拒绝, got " + v2core.lastPasteRejection;
+                assert Boolean.FALSE.equals(v2t.getValueAt(0, 0)) : "编辑V2⑵ CHECKBOX 0→FALSE";
+                assert "".equals(v2t.getValueAt(0, 1))
+                    : "编辑V2⑵ COMBO 空串清格（覆盖层 \"\"）, got " + v2t.getValueAt(0, 1);
+                assert LocalDate.of(2026, 9, 27).equals(v2t.getValueAt(0, 2)) : "编辑V2⑵ DATE 合法值类型化";
+                assert v2cellCnt[0] == 5 : "编辑V2⑵ 逐格通知累计 5 次, got " + v2cellCnt[0];
+                assert v2fires[0] == 2 && v2args[0][0] == 1 && v2args[1][0] == 3
+                    && v2args[2][0] == 0 && v2args[3][0] == 0
+                    : "编辑V2⑵ onPasted 累计 2 次参数 1/3/0/0, got " + v2fires[0] + " 次 "
+                      + v2args[0][0] + "/" + v2args[1][0] + "/" + v2args[2][0] + "/" + v2args[3][0];
+
+                // ⑶ DATE 空串（空格往返）→ 清格（与 NUMBER 既有清格口径一致的回归钉）
+                setClipboardText("1\t乙\t \r\n");
+                v2paste.actionPerformed(new ActionEvent(v2t, ActionEvent.ACTION_PERFORMED, "paste"));
+                assert v2core.lastPasteRejection == null
+                    : "编辑V2⑶ DATE 空串不整批拒绝, got " + v2core.lastPasteRejection;
+                assert Boolean.TRUE.equals(v2t.getValueAt(0, 0)) : "编辑V2⑶ CHECKBOX 1→TRUE";
+                assert "乙".equals(v2t.getValueAt(0, 1)) : "编辑V2⑶ COMBO 合法值照常写入";
+                assert "".equals(v2t.getValueAt(0, 2))
+                    : "编辑V2⑶ DATE 空串清格（覆盖层 \"\"）, got " + v2t.getValueAt(0, 2);
+                assert v2cellCnt[0] == 8 : "编辑V2⑶ 逐格通知累计 8 次, got " + v2cellCnt[0];
+                assert v2fires[0] == 3 : "编辑V2⑶ onPasted 累计 3 次, got " + v2fires[0];
+
+                // ⑷ 混合矩形（3×5，有值 + 空串交错，含全空行）→ 全部逐格落位
+                setClipboardText("true\t甲\t2026-01-02\t10\t甲行\r\n"
+                    + "\t\t\t\t\r\n"
+                    + "0\t乙\t\t20\t\r\n");
+                v2paste.actionPerformed(new ActionEvent(v2t, ActionEvent.ACTION_PERFORMED, "paste"));
+                assert v2core.lastPasteRejection == null
+                    : "编辑V2⑷ 混合矩形不整批拒绝, got " + v2core.lastPasteRejection;
+                assert Boolean.TRUE.equals(v2t.getValueAt(0, 0)) && "甲".equals(v2t.getValueAt(0, 1))
+                    && LocalDate.of(2026, 1, 2).equals(v2t.getValueAt(0, 2))
+                    && Integer.valueOf(10).equals(v2t.getValueAt(0, 3)) && "甲行".equals(v2t.getValueAt(0, 4))
+                    : "编辑V2⑷ 首行有值格类型化落位";
+                assert "".equals(v2t.getValueAt(1, 0)) && "".equals(v2t.getValueAt(1, 1))
+                    && "".equals(v2t.getValueAt(1, 2)) && "".equals(v2t.getValueAt(1, 3))
+                    && "".equals(v2t.getValueAt(1, 4)) : "编辑V2⑷ 全空行五格全清";
+                assert Boolean.FALSE.equals(v2t.getValueAt(2, 0)) && "乙".equals(v2t.getValueAt(2, 1))
+                    && "".equals(v2t.getValueAt(2, 2)) && Integer.valueOf(20).equals(v2t.getValueAt(2, 3))
+                    && "".equals(v2t.getValueAt(2, 4)) : "编辑V2⑷ 末行混合落位（空串格清格）";
+                assert v2cellCnt[0] == 23 : "编辑V2⑷ 逐格通知累计 23 次, got " + v2cellCnt[0];
+                assert v2fires[0] == 4 && v2args[0][0] == 3 && v2args[1][0] == 5
+                    && v2args[2][0] == 0 && v2args[3][0] == 2
+                    : "编辑V2⑷ onPasted 累计 4 次参数 行=3/列=5/首=0/末=2, got " + v2fires[0] + " 次 "
+                      + v2args[0][0] + "/" + v2args[1][0] + "/" + v2args[2][0] + "/" + v2args[3][0];
+
+                // ⑸ 拒绝路径：NUMBER 塞 "abc" → 整批拒绝、无半写、逐格通知不增
+                setClipboardText("abc\t甲\t2026-01-01\t1\tX\r\n");
+                v2paste.actionPerformed(new ActionEvent(v2t, ActionEvent.ACTION_PERFORMED, "paste"));
+                assert v2core.lastPasteRejection != null && v2core.lastPasteRejection.contains("abc")
+                    : "编辑V2⑸ 类型不符整批拒绝, got " + v2core.lastPasteRejection;
+                assert v2cellCnt[0] == 23 : "编辑V2⑸ 拒绝路径逐格通知不增, got " + v2cellCnt[0];
+                assert v2fires[0] == 4 : "编辑V2⑸ 拒绝路径 onPasted 不触发, got " + v2fires[0];
+                assert Boolean.TRUE.equals(v2t.getValueAt(0, 0)) && "甲行".equals(v2t.getValueAt(0, 4))
+                    : "编辑V2⑸ 拒绝后现场不变（无半写）";
+
+                // ⑹ setPasteListener(null) 清除：再粘贴仍成功写入但不再聚合回调（逐格通知照常）
+                v2core.setPasteListener(null);
+                setClipboardText("1\t乙\t2026-01-03\t1\tY\r\n");
+                v2paste.actionPerformed(new ActionEvent(v2t, ActionEvent.ACTION_PERFORMED, "paste"));
+                assert v2core.lastPasteRejection == null : "编辑V2⑹ 清除监听后粘贴仍成功";
+                assert "Y".equals(v2t.getValueAt(0, 4)) : "编辑V2⑹ 清除监听后值照常写入";
+                assert v2fires[0] == 4 : "编辑V2⑹ 清除后 onPasted 不再回调, got " + v2fires[0];
+                assert v2cellCnt[0] == 28 : "编辑V2⑹ 逐格通知并存累计 28 次, got " + v2cellCnt[0];
+            } else {
+                System.out.println("[SKIP] 编辑V2 paste selfCheck: 系统剪贴板不可用（headless/受限环境）");
+            }
         }
 
         // --- 四主题对比度矩阵（绘制同口径派生方法）---

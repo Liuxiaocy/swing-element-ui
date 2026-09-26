@@ -524,8 +524,9 @@ public class AstTable extends AstContainerComponent {
      * 覆盖层清后表格显示回模型值（与设计 spec §2.3 一致——覆盖层 = 未提交编辑）。
      * commit 会连被筛选隐藏的脏行一起提交通知（getDirtyRows 仅列可见脏行）。
      *
-     * <p>粘贴格在粘贴时已逐格通知过（old = 模型原值、new = 编辑值），commitDirtyRows
-     * 将再次通知同一载荷——业务回调应幂等（update 型）。</p>
+     * <p>粘贴格在粘贴时已「逐格 + 聚合（{@link PasteListener#onPasted}）」双通知过
+     * （old = 模型原值、new = 编辑值），commitDirtyRows 将再次通知同一载荷——业务回调
+     * 应幂等（update 型）。</p>
      */
     public void commitDirtyRows() {
         core.commitDirtyRows();
@@ -537,6 +538,42 @@ public class AstTable extends AstContainerComponent {
     public void discardDirtyRows() {
         core.clearEditOverlay();
     }
+
+    // --- 粘贴聚合通知（编辑 V2）---
+
+    /**
+     * 粘贴聚合监听（编辑 V2）：一次矩形粘贴事务成功后<b>单次</b>回调（EDT 粘贴动作路径），
+     * 与既有逐格 {@code CellEditListener} 通知并存（先逐格、后聚合）；任一格类型不符
+     * 整批拒绝时不回调。单监听——重复设置覆盖前值（无多播），传 null 清除。
+     */
+    public interface PasteListener {
+        /**
+         * 粘贴事务成功后回调（每次成功粘贴恰好一次）。
+         *
+         * @param rowCount 实际写入行数（越界截断 / 展开详情行截断后的落位行数）
+         * @param colCount 单行最大写入列数（TSV 各行列数取最大）
+         * @param firstRow 首个写入行（数据视图行号，展开行不占号）
+         * @param lastRow  末个写入行（数据视图行号）
+         */
+        void onPasted(int rowCount, int colCount, int firstRow, int lastRow);
+    }
+
+    /**
+     * 设置粘贴聚合监听（编辑 V2）。null 清除；单监听（重复设置覆盖，不做多播）。
+     * 内核回调的桥行号经门面翻译为数据视图行号（展开行不占号口径）。
+     *
+     * @param l 监听器；null 清除
+     */
+    public void setPasteListener(final PasteListener l) {
+        if (l == null) { core.setPasteListener(null); return; }
+        core.setPasteListener(new PasteListener() {
+            public void onPasted(int rowCount, int colCount, int firstBridgeRow, int lastBridgeRow) {
+                l.onPasted(rowCount, colCount,
+                    dataRowOfBridgeRow(firstBridgeRow), dataRowOfBridgeRow(lastBridgeRow));
+            }
+        });
+    }
+
     /**
      * 获取行数（含展开详情行，1.x 同口径；当前筛选下只数可见行）。
      * 注意：有展开行时本值可大于最大有效数据行号（1.x 既有怪癖，见类 javadoc）。
@@ -2226,6 +2263,51 @@ public class AstTable extends AstContainerComponent {
             p3t2.setRows(p3fresh);
             assert !p3t2.isRowDirty(0) && p3t2.getDirtyRows().length == 0 : "P3-T2 门面：setRows 后脏清";
         }
+
+        // --- 编辑 V2 门面：setPasteListener 聚合通知（桥行号 → 数据视图行号翻译；成功单次回调；null 清除）---
+        {
+            boolean v2fcb = false;
+            try { v2fcb = java.awt.Toolkit.getDefaultToolkit().getSystemClipboard() != null; }
+            catch (Throwable headless) { }
+            if (v2fcb) {
+                AstTableColumn v2fn = new AstTableColumn("数量", 80).editor(AstTableColumn.EditorType.NUMBER);
+                AstTableColumn v2fs = new AstTableColumn("名称", 80);
+                AstTable v2f = new AstTable(new AstTableColumn[]{v2fn, v2fs});
+                v2f.addRow(Integer.valueOf(1), "a");
+                v2f.addRow(Integer.valueOf(2), "b");
+                JTable v2fjt = v2f.core.getTable();
+                v2fjt.setSize(160, 96);   // = Σ preferred：离屏 doLayout 下列宽落在声明值
+                v2fjt.doLayout();
+                final int[] v2ffire = {0};
+                final int[][] v2fargs = {{-1}, {-1}, {-1}, {-1}};   // 最近一次 rowCount/colCount/firstRow/lastRow
+                v2f.setPasteListener(new PasteListener() {
+                    public void onPasted(int rowCount, int colCount, int firstRow, int lastRow) {
+                        v2ffire[0]++;
+                        v2fargs[0][0] = rowCount; v2fargs[1][0] = colCount;
+                        v2fargs[2][0] = firstRow; v2fargs[3][0] = lastRow;
+                    }
+                });
+                setClipboardText("7\t甲\r\n8\t乙\r\n");
+                javax.swing.KeyStroke v2fks = javax.swing.KeyStroke.getKeyStroke("control V");
+                javax.swing.Action v2fpaste =
+                    v2fjt.getActionMap().get(v2fjt.getInputMap(JComponent.WHEN_FOCUSED).get(v2fks));
+                v2fpaste.actionPerformed(new ActionEvent(v2fjt, ActionEvent.ACTION_PERFORMED, "paste"));
+                assert Integer.valueOf(7).equals(v2f.getValueAt(0, 0)) && "乙".equals(v2f.getValueAt(1, 1))
+                    : "编辑V2 门面：粘贴写入, got " + v2f.getValueAt(0, 0) + "/" + v2f.getValueAt(1, 1);
+                assert v2ffire[0] == 1 && v2fargs[0][0] == 2 && v2fargs[1][0] == 2
+                    && v2fargs[2][0] == 0 && v2fargs[3][0] == 1
+                    : "编辑V2 门面：onPasted 单次回调参数 2/2/0/1, got " + v2ffire[0] + " 次 "
+                      + v2fargs[0][0] + "/" + v2fargs[1][0] + "/" + v2fargs[2][0] + "/" + v2fargs[3][0];
+                // null 清除：再粘贴写入照常、不再回调
+                v2f.setPasteListener(null);
+                setClipboardText("9\t丙\r\n");
+                v2fpaste.actionPerformed(new ActionEvent(v2fjt, ActionEvent.ACTION_PERFORMED, "paste"));
+                assert v2ffire[0] == 1 && Integer.valueOf(9).equals(v2f.getValueAt(0, 0))
+                    : "编辑V2 门面：null 清除后不再回调且写入照常, got " + v2ffire[0] + "/" + v2f.getValueAt(0, 0);
+            } else {
+                System.out.println("[SKIP] 编辑V2 门面 paste selfCheck: 系统剪贴板不可用（headless/受限环境）");
+            }
+        }
     }
 
     /** 递归布局子树（自检冻结像素断言用；内核 layoutTree 同式）。 */
@@ -2314,6 +2396,12 @@ public class AstTable extends AstContainerComponent {
         if (stroke.contains("ctrl")) mods |= InputEvent.CTRL_DOWN_MASK;
         if (stroke.contains("shift")) mods |= InputEvent.SHIFT_DOWN_MASK;
         a.actionPerformed(new ActionEvent(t, ActionEvent.ACTION_PERFORMED, stroke, mods));
+    }
+
+    /** 合成剪贴板文本（编辑 V2 门面粘贴自检用；与内核 setClipboardText 同一系统剪贴板通道）。 */
+    private static void setClipboardText(String s) {
+        java.awt.datatransfer.StringSelection sel = new java.awt.datatransfer.StringSelection(s);
+        java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(sel, sel);
     }
 
     /**
