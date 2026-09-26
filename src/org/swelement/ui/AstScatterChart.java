@@ -336,25 +336,34 @@ public class AstScatterChart extends AstChart {
     @Override
     protected HoverInfo locateHover(int px, int py) {
         if (xyData == null) return null;
-        Rectangle plot = lastPlotRect();
+        // 副轴开启时命中界=内层收缩矩形（右刻度带不命中，AstLineChart 同款）；
+        // 关闭时 innerPlot==lastPlot 逐值同旧；未绘制过回退 lastPlotRect
+        Rectangle plot = innerPlot != null ? innerPlot : lastPlotRect();
         if (plot == null) return null;
         List<double[][]> ps = paintPoints();
         List<XYSeries> series = visibleSeriesXY();
         if (ps.isEmpty()) return null;
         double[] xd = domainForTest(true), yd = domainForTest(false);
-        // 与 paintPlot 同源（域对齐 nice 刻度）——像素口径一致（V3 T6 一致性纪律）
+        // 与 paintPlot 同源（域对齐 nice 刻度）——像素口径一致（V3 T6 一致性纪律）；
+        // 副轴开启时副轴系列按副域取 y（各系列自分域，spec §5 家族口径）
         LinearScale xs = tickAlignedScale(xd[0], xd[1]);
         LinearScale ys = tickAlignedScale(yd[0], yd[1]);
+        LinearScale secVs = null;
+        if (isScatterSecondary()) {
+            double[] secDm = secondaryDomain();
+            secVs = tickAlignedScale(secDm[0], secDm[1]);
+        }
         // 最近点命中（欧氏距离 ≤ HIT_R；气泡不放大命中区——spec §6.2 固定 HIT_R）
         int bestSi = -1, bestPi = -1;
         double bestDist = HIT_R;
         for (int si = 0; si < ps.size(); si++) {
+            LinearScale scale = scaleFor(series.get(si), ys, secVs);
             for (int pi = 0; pi < ps.get(si).length; pi++) {
                 double[] p = ps.get(si)[pi];
                 if (p.length < 2 || !isFinite(p[0]) || !isFinite(p[1])) continue; // 非有限值不命中
                 if (p[0] < xd[0] || p[0] > xd[1]) continue; // 缩放窗口外点不命中（V4 T8）
                 int cx = plotX(xs, plot, p[0]);
-                int cy = plotY(ys, plot, p[1]);
+                int cy = plotY(scale, plot, p[1]);
                 double dist = Math.hypot(px - cx, py - cy);
                 if (dist < bestDist) { bestDist = dist; bestSi = si; bestPi = pi; }
             }
@@ -1007,6 +1016,18 @@ public class AstScatterChart extends AstChart {
             dual.setSecondaryAxisName(null);
             render(dual);
 
+            // ⑨-4 hover 命中副轴系列点（设计 §3-4）：像素构造副轴点 (30,50) →
+            //      hitSeries=绝对索引 1、category=该系列内点索引 2（名称已清除，
+            //      inner 恢复 ⑨-2 基准；xeE/sy 为 ⑨-2 同一几何下算出的探针位）
+            inner = dual.innerPlotRect();
+            int hx = (int) (inner.x + (30d - xeE[0]) / (xeE[1] - xeE[0]) * inner.width);
+            HoverInfo hitSec = dual.locateHoverForTest(hx, sy);
+            assert hitSec != null && hitSec.series == 1
+                    : "应命中副轴系列点（绝对索引 1）, got "
+                      + (hitSec == null ? "null" : String.valueOf(hitSec.series));
+            assert hitSec.category == 2
+                    : "category 应为副轴系列内点索引 2, got " + hitSec.category;
+
             // ⑨-5 IAE 附值 + 身份语义（设计 §3-5）：axis=2 / null 系列；登记随实例
             boolean threw = false;
             try { dual.setSeriesAxis(dual.getXYData().getXYSeries().get(0), 2); }
@@ -1036,6 +1057,35 @@ public class AstScatterChart extends AstChart {
             assert idc.getSeriesAxis(idB) == 1
                     && idc.getSeriesAxis(idData.getXYSeries().get(1)) == 0
                     : "add 后登记不串位";
+
+            // ⑨-6 退化路径不崩（设计 §3-6）：副轴全 NaN（域 {0,1} 仍开右带）；
+            //      副轴全等值（±10%+1）；全部系列登记副轴（主域退化 {0,1} 照画）
+            XYChartData dNaN = new XYChartData();
+            dNaN.addXYSeries(new XYSeries("主", new double[]{10, 100}, new double[]{20, 500}));
+            dNaN.addXYSeries(new XYSeries("空", new double[]{10, Double.NaN},
+                    new double[]{20, Double.NaN}));
+            AstScatterChart scNaN = new AstScatterChart(dNaN);
+            scNaN.setSize(480, 320);
+            scNaN.setSeriesAxis(dNaN.getXYSeries().get(1), 1);
+            render(scNaN); // 不抛异常即通过
+            assert scNaN.innerPlotRect() != null
+                    && scNaN.innerPlotRect().width < scNaN.lastPlotRect().width
+                    : "副轴全 NaN 仍应开启右带（域 {0,1} 照画）";
+            XYChartData dEq = new XYChartData();
+            dEq.addXYSeries(new XYSeries("主", new double[]{10, 100}, new double[]{20, 500}));
+            dEq.addXYSeries(new XYSeries("恒", new double[]{10, 50}, new double[]{20, 50}));
+            AstScatterChart scEq = new AstScatterChart(dEq);
+            scEq.setSize(480, 320);
+            scEq.setSeriesAxis(dEq.getXYSeries().get(1), 1);
+            render(scEq); // 全等值退化 ±10%+1，不抛异常即通过
+            AstScatterChart scAll = new AstScatterChart(dualSample());
+            scAll.setSize(480, 320);
+            scAll.setSeriesAxis(scAll.getXYData().getXYSeries().get(0), 1);
+            scAll.setSeriesAxis(scAll.getXYData().getXYSeries().get(1), 1);
+            double[] allDm = scAll.yDomainForTest();
+            assert allDm[0] == 0d && allDm[1] == 1d
+                    : "全部系列登记副轴时主域应退化 {0,1}, got " + java.util.Arrays.toString(allDm);
+            render(scAll); // 主轴 {0,1} 照画，不抛异常即通过
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }

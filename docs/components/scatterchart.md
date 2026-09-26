@@ -26,9 +26,37 @@ scatter.setAxisNames("广告投入", "销量");   // 轴名称（AstChart 基类
 | `AstScatterChart()` / `AstScatterChart(XYChartData)` | 构造，可直接传入数据集 |
 | `setXYData(XYChartData)` | 设置数据（null = 清空并解挂变更监听） |
 | `setBubbleEnabled(boolean)` / `isBubbleEnabled()` | 气泡模式开关（默认 false；size → 半径 4~14 线性映射） |
+| `setSeriesAxis(XYSeries, int)` / `getSeriesAxis(XYSeries)` | 系列值轴登记：0=左主轴（默认）/1=右副轴；按 XYSeries 实例身份存储，add/remove 不串位；axis ∉ {0,1} 或系列 null 抛 IllegalArgumentException（见下节） |
+| `setSecondaryAxisName(String)` / `getSecondaryAxisName()` | 副轴名称（null = 不显示，默认 null），继承 AstChart 基类；沿右缘旋转 +90° |
 | `setAxisNames(String x, String y)` | 轴名称，继承 AstChart 基类（null = 该轴不显示；Y 名旋转 90° 绘制） |
 | `setTitle(String)` / `setLegendVisible(boolean)` | 同 AstChart 基类 |
 | `addReferenceLine(double)` 四重载 / `clearReferenceLines()` | 参考线（AstChart 基类，见下节） |
+
+## 双 Y 轴
+
+量纲差异大的两列 y 值（如产量 + 良率%）可分挂左右两根值轴：`setSeriesAxis(series, 1)`
+把系列登记到右副轴（0 = 左主轴，默认），`setSecondaryAxisName` 为右轴加名称。
+登记按 XYSeries 实例身份存储（系列增删/重排不串位）；axis 传其他值或系列为 null
+抛 IllegalArgumentException（消息附违规值）。
+
+副轴开启（存在可见副轴系列）时：外层绘图区不动、内层收缩一个右轴带宽，右缘出现
+轴线/刻度/可选名称；主轴域 = 主轴可见系列 y 极值 ±8%，副轴域 = 副轴可见系列 y 极值
+±8%（均不强制 0 基线）；参考线只并入主轴域。hover 与框选刷选按内层矩形与各自分域
+命中；隐藏全部副轴系列后自动回落单轴（渲染逐值同旧）。
+
+```java
+import org.swelement.chart.XYChartData;
+import org.swelement.chart.XYSeries;
+import org.swelement.ui.AstScatterChart;
+
+XYChartData data = new XYChartData();
+data.addXYSeries(new XYSeries("产量", new double[]{1, 100}, new double[]{2, 800}, new double[]{3, 650}));
+data.addXYSeries(new XYSeries("良率", new double[]{1, 92}, new double[]{2, 95}, new double[]{3, 89}));
+AstScatterChart scatter = new AstScatterChart(data);
+scatter.setSeriesAxis(data.getXYSeries().get(1), 1); // 良率 → 右副轴（0 = 左主轴，默认）
+scatter.setSecondaryAxisName("良率%");               // 沿右缘旋转 +90°（AstChart 基类）
+scatter.setAxisNames("月份", "产量");
+```
 
 ## 参考线
 
