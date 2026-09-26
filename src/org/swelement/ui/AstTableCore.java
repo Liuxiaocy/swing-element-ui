@@ -1488,6 +1488,74 @@ class AstTableCore extends JComponent {
             getActionMap().put("astPaste", new javax.swing.AbstractAction() {
                 @Override public void actionPerformed(ActionEvent e) { pasteFromClipboard(); }
             });
+            installTreeNavBindings();   // V2 树表格：RIGHT/LEFT 收展包装（叶子/平表交还默认语义）
+        }
+
+        /** 收展包装安装幂等标记：updateUI 重装默认绑定后重置（重捕获一次）。 */
+        private boolean treeNavBound;
+
+        /**
+         * V2 树表格键盘收展绑定（spec §3.2/§6-7）：把 RIGHT/LEFT 包装为「lead 行有子 →
+         * 收展；叶子 → 交还既有列导航」的分流 Action。包装恒安装（一次间接），行为分流
+         * 在触发时按 {@code src.isTreeMode()} 判定——平表逐值走 fallback，零改动口径。
+         * 默认 Action 按<b>安装时</b>捕获进包装闭包（每包装一份，不共享字段——共享字段会
+         * 被重装覆盖成包装自身，产生自递归）；幂等标记防重复捕获，updateUI（主题切换）
+         * 重装 UI 默认绑定后重置重捕获。
+         */
+        private void installTreeNavBindings() {
+            if (treeNavBound) return;
+            javax.swing.InputMap im = getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
+            javax.swing.ActionMap am = getActionMap();
+            KeyStroke rk = KeyStroke.getKeyStroke("RIGHT");
+            KeyStroke lk = KeyStroke.getKeyStroke("LEFT");
+            Object rok = im.get(rk);
+            Object lok = im.get(lk);
+            final javax.swing.Action rightFallback = rok == null ? null : am.get(rok);
+            final javax.swing.Action leftFallback = lok == null ? null : am.get(lok);
+            am.put("astTreeNavRight", new javax.swing.AbstractAction() {
+                @Override public void actionPerformed(ActionEvent e) {
+                    if (!treeToggleAtLead(true) && rightFallback != null) rightFallback.actionPerformed(e);
+                }
+            });
+            am.put("astTreeNavLeft", new javax.swing.AbstractAction() {
+                @Override public void actionPerformed(ActionEvent e) {
+                    if (!treeToggleAtLead(false) && leftFallback != null) leftFallback.actionPerformed(e);
+                }
+            });
+            im.put(rk, "astTreeNavRight");
+            im.put(lk, "astTreeNavLeft");
+            treeNavBound = true;
+        }
+
+        @Override public void updateUI() {
+            treeNavBound = false;   // UI 重装会替换默认 InputMap/ActionMap，包装须重捕获
+            super.updateUI();
+            installTreeNavBindings();
+        }
+
+        /**
+         * lead 行树形收展（spec §6-7，键盘可达底线）：树模式且 lead 为有子数据行时生效——
+         * RIGHT 展开 / LEFT 收起（状态已满足则消耗按键不做变更，不跳列导航）；叶子行、
+         * 无选择、平表一律返回 false 交还既有左右语义（不吞键红线）。
+         * 展开变更经 rebuildView 清选择后恢复 lead（父行视图位次稳定：子层插拔在其后）。
+         *
+         * @param expand true = RIGHT（展开）；false = LEFT（收起）
+         * @return true 表示本键已被树语义消耗
+         */
+        boolean treeToggleAtLead(boolean expand) {
+            if (!src.isTreeMode()) return false;
+            int lead = getSelectionModel().getLeadSelectionIndex();
+            if (lead < 0 || lead >= getRowCount()) return false;
+            int mr = convertRowIndexToModel(lead);
+            if (mr < 0 || bridge.isExpandedRow(mr)) return false;
+            int raw = bridge.rawRowOf(mr);
+            if (!src.hasChildren(raw)) return false;   // 叶子行交还既有语义
+            boolean on = src.isTreeExpanded(raw);
+            if ((expand && !on) || (!expand && on)) {
+                toggleTreeExpandedAtViewRow(lead);
+                if (lead < getRowCount()) setSelectedRow(lead);
+            }
+            return true;   // 有子行：按键由树语义消耗（含状态不变情形）
         }
 
         /** 渲染层：底色 → 行底（斑马/状态/选中/hover）→ super 画单元格 → 脏行条 → 行分隔线 → 合并单元格 → 冻结覆盖层。 */
@@ -3466,6 +3534,55 @@ class AstTableCore extends JComponent {
         assert !hasInk(fimT, 1, tHdr + 3 * 32 + 10, 13, tHdr + 3 * 32 + 22, ftc.rowBackground(3))
             : "V2 冻结带：根级叶子行行首无 chevron（对照）";
         ftc.scrollHorizontalTo(0);
+
+        // ⑺ 键盘收展（spec §3.2/§6-7）：lead 行 →/← 收展（有子行生效）；叶子行交还既有
+        //    左右列导航语义（与平表实例对照——不吞键红线）
+        AstTableModel km = new AstTableModel(Arrays.asList(
+            new AstTableColumn("K0", 120), new AstTableColumn("K1", 80)));
+        km.addRow(-1, new Object[]{"父", 1});
+        km.addRow(0, new Object[]{"子", 2});
+        km.addRow(-1, new Object[]{"叶", 3});
+        final AstTableCore kc = new AstTableCore(km);
+        kc.refresh();
+        CoreTable kt = kc.table;
+        kt.setSize(220, 4 * 32);
+        kt.doLayout();
+        kc.setSelectedRow(0);
+        key(kt, "RIGHT", "selectNextColumn");
+        assert kt.getRowCount() == 3 : "V2 lead 行 RIGHT 展开子层（收起=双根 2 行）, got " + kt.getRowCount();
+        assert kc.getSelectedRow() == 0 : "V2 RIGHT 展开后 lead 保持（键盘焦点连续性）";
+        key(kt, "LEFT", "selectPreviousColumn");
+        assert kt.getRowCount() == 2 : "V2 lead 行 LEFT 收起子层, got " + kt.getRowCount();
+        assert kc.getSelectedRow() == 0 : "V2 LEFT 收起后 lead 保持";
+        km.setRowExpanded(0, true);
+        kc.refresh();
+        assert kt.getRowCount() == 3 : "V2 展开复位（叶子行用例前提）";
+        kc.setSelectedRow(2);   // 视图行 2 = 叶（无子）——左右键须交还列导航
+        kt.setColumnSelectionInterval(0, 0);   // 列选择基线（默认 -1，首个 RIGHT 会先落到 0）
+        key(kt, "RIGHT", "selectNextColumn");
+        assert kt.getRowCount() == 3 && kt.getSelectedColumn() == 1
+            : "V2 叶子行 RIGHT 不吞键：列导航右移、树状态不变, got rows=" + kt.getRowCount()
+              + " col=" + kt.getSelectedColumn();
+        key(kt, "LEFT", "selectPreviousColumn");
+        assert kt.getSelectedColumn() == 0 : "V2 叶子行 LEFT 交还列导航左移";
+        // 平表对照：同构平表实例叶子行左右键行为逐值一致（零改动口径）
+        AstTableModel kfm = new AstTableModel(Arrays.asList(
+            new AstTableColumn("K0", 120), new AstTableColumn("K1", 80)));
+        kfm.addRow("父", 1);
+        kfm.addRow("子", 2);
+        kfm.addRow("叶", 3);
+        final AstTableCore kfc = new AstTableCore(kfm);
+        kfc.refresh();
+        CoreTable kft = kfc.table;
+        kft.setSize(220, 4 * 32);
+        kft.doLayout();
+        kfc.setSelectedRow(2);
+        kft.setColumnSelectionInterval(0, 0);   // 列选择基线（与树实例同口径）
+        key(kft, "RIGHT", "selectNextColumn");
+        assert kft.getSelectedColumn() == 1 : "V2 平表对照 RIGHT 列导航右移";
+        key(kft, "LEFT", "selectPreviousColumn");
+        assert kft.getSelectedColumn() == 0 : "V2 平表对照 LEFT 列导航左移";
+        assert kft.getRowCount() == 3 : "V2 平表键盘不产生结构变化";
 
         // --- P1-C② 合并渲染像素断言（spec §2 九条语义逐条钉死；
         //     设计文档 docs/superpowers/specs/2026-09-23-table-span-design.md §2，测试即规格）---
