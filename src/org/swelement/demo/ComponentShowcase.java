@@ -24,6 +24,7 @@ import org.swelement.core.theme.Space;
 import org.swelement.core.theme.Theme;
 import org.swelement.core.theme.ThemeManager;
 import org.swelement.framework.util.ChartExportUtil;
+import org.swelement.ui.AstAlarmPanel;
 import org.swelement.ui.AstAlert;
 import org.swelement.ui.AstAutoComplete;
 import org.swelement.ui.AstAvatar;
@@ -45,12 +46,15 @@ import org.swelement.ui.AstCloseButton;
 import org.swelement.ui.AstCollapse;
 import org.swelement.ui.AstColumn;
 import org.swelement.ui.AstContainer;
+import org.swelement.ui.AstContextMenu;
 import org.swelement.ui.AstControlChart;
 import org.swelement.ui.AstDatePicker;
+import org.swelement.ui.AstDescriptions;
 import org.swelement.ui.AstDialog;
 import org.swelement.ui.AstDivider;
 import org.swelement.ui.AstDrawer;
 import org.swelement.ui.AstDropdown;
+import org.swelement.ui.AstDynamicForm;
 import org.swelement.ui.AstEmpty;
 import org.swelement.ui.AstFloatField;
 import org.swelement.ui.AstForm;
@@ -83,6 +87,7 @@ import org.swelement.ui.AstRichTooltip;
 import org.swelement.ui.AstRichTooltipManager;
 import org.swelement.ui.AstRow;
 import org.swelement.ui.AstSankey;
+import org.swelement.ui.AstScanField;
 import org.swelement.ui.AstScatterChart;
 import org.swelement.ui.AstSegmented;
 import org.swelement.ui.AstSection;
@@ -98,6 +103,7 @@ import org.swelement.ui.AstStyledLabel;
 import org.swelement.ui.AstSwitch;
 import org.swelement.ui.AstTable;
 import org.swelement.ui.AstTableColumn;
+import org.swelement.ui.AstTableModel;
 import org.swelement.ui.AstTabs;
 import org.swelement.ui.AstTag;
 import org.swelement.ui.AstTextArea;
@@ -106,10 +112,12 @@ import org.swelement.ui.AstTimeline;
 import org.swelement.ui.AstTooltip;
 import org.swelement.ui.AstTransfer;
 import org.swelement.ui.AstTree;
+import org.swelement.ui.AstUpload;
 import org.swelement.ui.AstTreemap;
 import org.swelement.ui.AstTriStateCheckBox;
 import org.swelement.ui.AstWaferMap;
 import org.swelement.ui.AstWaterfallChart;
+import org.swelement.ui.AstWizard;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -146,8 +154,9 @@ import java.util.function.Supplier;
  * {@link Entry} = {英文类名（导航键）, 中文显示名, 关键词, Supplier&lt;JComponent&gt; 示例工厂
  * [, String codeSample 示例代码片段（试点组件）]}。
  * 菜单/概览网格/详情页标题显示中文组件名（按钮、输入框、级联选择器……）。
- * 覆盖 ui 包全部 75 个公开组件（56 widget + 19 图表，图表页恢复自退役 AstChartDemo——
- * 暗色图表批 T3；MES 扩展批新增 SPC 控制图/帕累托/晶圆图/甘特；
+ * 覆盖 ui 包全部 83 个公开组件（64 widget + 19 图表，图表页恢复自退役 AstChartDemo——
+ * 暗色图表批 T3；MES 扩展批新增 SPC 控制图/帕累托/晶圆图/甘特与描述列表/上传/
+ * 右键菜单/扫码框/动态表单/向导/报警面板/列表页；
  * AstTableColumn / AstTableModel 等模型支撑类
  * 通过 AstTable 示例真实实例化，不单列 Entry），每个组件至少一条 Entry 且
  * 示例工厂真实实例化该组件并展示核心状态（正常 / 禁用 / 主要变体）。
@@ -159,7 +168,7 @@ import java.util.function.Supplier;
  * <ul>
  *   <li>无参：GUI 展示（EDT 启动）</li>
  *   <li>{@code --selfcheck}：无头构建注册表全部示例面板（invokeAndWait）+
- *       断言注册表条目数 ≥ {@link #MIN_REGISTRY}(75) 且 ≥ 覆盖清单
+     *       断言注册表条目数 ≥ {@link #MIN_REGISTRY}(83) 且 ≥ 覆盖清单
  *       {@link #EXPECTED_COMPONENTS} 的每一项、每条工厂无异常实例化并离屏绘制、
  *       菜单过滤行数、双主题 setCurrent 往返不抛异常、
  *       {@link ShowcaseSections} 三工厂基本断言（尺寸档位/明暗快照/交互区）、
@@ -173,9 +182,9 @@ public class ComponentShowcase {
     // ==================== 注册表 ====================
 
     /** 注册表条目数下限（验收硬指标：≥ ui 包公开组件数）。 */
-    static final int MIN_REGISTRY = 75;
+    static final int MIN_REGISTRY = 83;
 
-    /** 覆盖核对清单：ui 包全部公开组件（75 项 = 56 widget + 19 图表）。 */
+    /** 覆盖核对清单：ui 包全部公开组件（83 项 = 64 widget + 19 图表）。 */
     static final String[] EXPECTED_COMPONENTS = { "AstStatistic",
             // 基础组件
             "AstButton", "AstIcon", "AstStyledLabel", "AstTag", "AstDivider", "AstCard",
@@ -185,16 +194,24 @@ public class ComponentShowcase {
             "AstAutoComplete", "AstCheckbox", "AstRadio", "AstTriStateCheckBox", "AstSwitch",
             "AstSlider", "AstRate", "AstDatePicker", "AstTimePicker", "AstCalendar",
             "AstCascader", "AstTransfer", "AstForm",
+            // 输入组件（MES 扩展批：扫码输入框 / 动态表单）
+            "AstScanField", "AstDynamicForm",
             // 数据展示
             "AstTable", "AstCollapse", "AstCarousel", "AstTimeline", "AstTree",
             "AstProgress", "AstCircularProgress",
+            // 数据展示（MES 扩展批：描述列表 / 附件上传 / 列表页）
+            "AstDescriptions", "AstUpload", "AstListPage",
             // 反馈
             "AstAlert", "AstMessage", "AstNotification", "AstMessageBox", "AstDialog",
             "AstDrawer", "AstLoading", "AstProgressOverlay", "AstPopover", "AstTooltip",
             "AstRichTooltip",
+            // 反馈（MES 扩展批：报警面板）
+            "AstAlarmPanel",
             // 导航
             "AstMenu", "AstTabs", "AstBreadcrumb", "AstPagination", "AstDropdown",
             "AstSplitButton", "AstSteps", "AstSegmented",
+            // 导航（MES 扩展批：右键菜单 / 向导）
+            "AstContextMenu", "AstWizard",
             // 其他
             "AstEmpty", "AstCloseButton",
             // 图表组件（数据可视化 V4-V7；暗色图表批 T3 入册）
@@ -597,10 +614,11 @@ public class ComponentShowcase {
             "AstStatistic users = new AstStatistic(\"活跃用户\", 12864);\n" +            "users.setDelta(12.5);                      // 增长率（正负自动着色）\n" +            "users.setValue(15320);                     // 更新数值\n" +            "users.setLabel(\"日活\");                   // 更新标签\n" +            "users.setFormat(java.text.NumberFormat.getNumberInstance()); // 数值格式   // sample: skip";
 
     /**
-     * 构建全量注册表（76 条 = ui 包 75 个公开组件 Entry（56 widget + 19 图表）+ 1 页「布局体系」实景；
+     * 构建全量注册表（84 条 = ui 包 83 个公开组件 Entry（64 widget + 19 图表）+ 1 页「布局体系」实景；
      * displayName = 菜单/概览显示中文名）。图表 15 条为暗色图表批 T3 自退役 AstChartDemo（d582830）
      * 恢复改写：每图一页，页内保留原对数色标开关（热力/日历热力）与「导出 PNG」按钮（全图）；
-     * MES 扩展批新增控制图/帕累托/晶圆图/甘特 4 条与折线/柱状/散点页的双轴·实时开关。
+     * MES 扩展批新增控制图/帕累托/晶圆图/甘特 4 条与折线/柱状/散点页的双轴·实时开关，
+     * 另补描述列表/上传/右键菜单/扫码框/动态表单/向导/报警面板/列表页 8 条。
      */
     private static void buildRegistry() {
         // ---------- 基础组件 ----------
@@ -660,6 +678,11 @@ public class ComponentShowcase {
                 new Supplier<JComponent>() { public JComponent get() { return demoTransfer(); } });
         reg(CAT_INPUT, "AstForm", "表单", "form 表单 校验 validate rule",
                 new Supplier<JComponent>() { public JComponent get() { return demoForm(); } }, CODE_SAMPLE_FORM);
+        // 输入组件 MES 扩展批：扫码输入框（回车提交）/ 动态表单（schema 驱动，AstForm 子类）
+        reg(CAT_INPUT, "AstScanField", "扫码输入框", "scan field 扫码输入框 扫码枪 批码 报工 enter",
+                new Supplier<JComponent>() { public JComponent get() { return demoScanField(); } });
+        reg(CAT_INPUT, "AstDynamicForm", "动态表单", "dynamic form 动态表单 schema 检点 spec 校验",
+                new Supplier<JComponent>() { public JComponent get() { return demoDynamicForm(); } });
 
         // ---------- 数据展示 ----------
         reg(CAT_DATA, "AstTable", "表格", "table 表格 data grid 列",
@@ -676,6 +699,13 @@ public class ComponentShowcase {
                 new Supplier<JComponent>() { public JComponent get() { return demoProgress(); } });
         reg(CAT_DATA, "AstCircularProgress", "进度环", "circular progress 环形进度 进度环 indeterminate",
                 new Supplier<JComponent>() { public JComponent get() { return demoCircularProgress(); } });
+        // 数据展示 MES 扩展批：描述列表 / 附件上传 / 列表页模板（工单列表页实景）
+        reg(CAT_DATA, "AstDescriptions", "描述列表", "descriptions 描述列表 键值 工单详情 详情",
+                new Supplier<JComponent>() { public JComponent get() { return demoDescriptions(); } });
+        reg(CAT_DATA, "AstUpload", "附件上传", "upload 附件上传 上传队列 进度 拖拽 重试",
+                new Supplier<JComponent>() { public JComponent get() { return demoUpload(); } });
+        reg(CAT_DATA, "AstListPage", "列表页", "list page 列表页 工单 筛选 分页 模板 bind",
+                new Supplier<JComponent>() { public JComponent get() { return demoListPage(); } });
 
         // ---------- 图表（数据可视化 V4-V7）：每图一页；页构建代码恢复自退役 AstChartDemo
         // （git d582830）适配 showcase 的 reg()/Supplier 模式；V6 对数色标开关与 V7 导出 PNG 按钮随页回归 ----
@@ -746,6 +776,9 @@ public class ComponentShowcase {
                 new Supplier<JComponent>() { public JComponent get() { return demoTooltip(); } });
         reg(CAT_FEEDBACK, "AstRichTooltip", "富文本提示", "rich tooltip 富提示 富文本提示 标题描述",
                 new Supplier<JComponent>() { public JComponent get() { return demoRichTooltip(); } });
+        // 反馈 MES 扩展批：报警面板（车间报警墙）
+        reg(CAT_FEEDBACK, "AstAlarmPanel", "报警面板", "alarm panel 报警面板 报警 确认 呼吸 车间",
+                new Supplier<JComponent>() { public JComponent get() { return demoAlarmPanel(); } });
 
         // ---------- 导航 ----------
         reg(CAT_NAV, "AstMenu", "菜单", "menu 菜单 导航 vertical unique-open",
@@ -764,6 +797,11 @@ public class ComponentShowcase {
                 new Supplier<JComponent>() { public JComponent get() { return demoSteps(); } });
         reg(CAT_NAV, "AstSegmented", "分段控制器", "segmented 分段控制器 segment",
                 new Supplier<JComponent>() { public JComponent get() { return demoSegmented(); } });
+        // 导航 MES 扩展批：右键菜单（表格行）/ 向导（步骤校验流程）
+        reg(CAT_NAV, "AstContextMenu", "右键菜单", "context menu 右键菜单 弹出菜单 危险项 分隔线",
+                new Supplier<JComponent>() { public JComponent get() { return demoContextMenu(); } });
+        reg(CAT_NAV, "AstWizard", "向导", "wizard 向导 步骤 点检 流程 校验",
+                new Supplier<JComponent>() { public JComponent get() { return demoWizard(); } });
 
         // ---------- 其他 ----------
         reg(CAT_OTHER, "AstEmpty", "空状态", "empty 空状态 无数据",
@@ -2414,6 +2452,27 @@ public class ComponentShowcase {
         fixed(table, 500, 190);
         p.add(row(null, table, lbl("点击行选中 / 点列头排序（完整能力见 AstTableDemo）")));
 
+        // ---- 树形层级（V2 树表格）：BOM 三层——经 getModel().addRow(parentRaw, ...) 父行
+        //      先行登记激活树模式，expandAll 默认展开，点击行首箭头可收起 / 展开 ----
+        p.add(caption("树形表格（BOM 三层 · 父行先行登记 · 行首箭头展开 / 收起）"));
+        AstTable bom = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("物料", 220),
+                new AstTableColumn("规格", 160),
+                new AstTableColumn("单台用量", 100, AstTable.Align.RIGHT),
+        });
+        AstTableModel bomModel = bom.getModel();
+        // 树形登记统一 addRow(parent, new Object[]{...}) 形式（与 addRow(Object...) 重载消歧）
+        int bomRoot = bomModel.addRow(-1, new Object[]{"XF-300 变速箱总成", "—", "1"});
+        int upper = bomModel.addRow(bomRoot, new Object[]{"上壳体总成", "XF-300-A", "1"});
+        bomModel.addRow(upper, new Object[]{"轴承座", "ZC-62", "2"});
+        bomModel.addRow(upper, new Object[]{"密封垫", "MF-80", "1"});
+        int lower = bomModel.addRow(bomRoot, new Object[]{"下壳体总成", "XF-300-B", "1"});
+        bomModel.addRow(lower, new Object[]{"放油塞", "FY-12", "1"});
+        bomModel.addRow(bomRoot, new Object[]{"齿轮轴", "CL-35", "4"});
+        bomModel.expandAll();
+        fixed(bom, 500, 190);
+        p.add(row(null, bom));
+
         // ---- 展示矩阵（T2 试点）：尺寸档位 + 明暗对照
         //     （交互演示省略：上方示例表格本身已可点行选中 / 列头排序）----
         AstTable tierTable = new AstTable(new AstTableColumn[]{
@@ -2440,6 +2499,364 @@ public class ComponentShowcase {
         for (int i = 1; i <= 3; i++) t2.addRow("员工" + i, 2000 + i, "平台研发");
         fixed(t2, 280, 110);
         return t2;
+    }
+
+    // ---- MES 组件补齐批（描述列表 / 附件上传 / 右键菜单 / 扫码框 / 动态表单 / 向导 /
+    //      报警面板 / 工单列表页；匿名内部类与 vstack/caption/row/lbl/fixed 助手同周边惯例） ----
+
+    private static JComponent demoDescriptions() {
+        JPanel p = vstack();
+        p.add(caption("描述列表（工单详情键值对 · 边框 / 无边框 · 跨列）"));
+        AstDescriptions bordered = new AstDescriptions(3);
+        bordered.setTitle("工单 WO-2609-018");
+        bordered.addItem("产品", "XF-300 变速箱壳体");
+        bordered.addItem("产线", "S2 缸体线");
+        bordered.addItem("状态", "加工中");
+        bordered.addItem("计划数", "480 件");
+        bordered.addItem("完工数", "352 件");
+        bordered.addItem("负责人", "陈晨");
+        bordered.addItem("备注", "OP40 外协热处理延误 4 小时，已通知计划员调整后续工序排程并同步追补班次", 3);   // 跨三列
+        AstDescriptions plain = new AstDescriptions(2);
+        plain.setTitle("批次摘要（无边框 · 标签右对齐）");
+        plain.setBorderVisible(false);
+        plain.setLabelAlign(AstDescriptions.Align.RIGHT);
+        plain.addItem("批次号", "LOT-2609-118");
+        plain.addItem("投料", "铝锭 A356");
+        plain.addItem("熔炼炉次", "F-07");
+        plain.addItem("检验员", "林芳");
+        JPanel pair = new JPanel(new GridLayout(1, 2, 16, 0));
+        pair.setOpaque(false);
+        pair.add(fixed(bordered, 560, 156));
+        pair.add(fixed(plain, 340, 122));
+        p.add(pair);
+        p.add(row(null, lbl("超宽文本省略号截断，悬停显示完整内容")));
+        p.add(ShowcaseSections.themeCompare("AstDescriptions", new Supplier<JComponent>() {
+            public JComponent get() {
+                AstDescriptions d = new AstDescriptions(2);
+                d.setTitle("工单 WO-2609-021");
+                d.addItem("产品", "转向节");
+                d.addItem("状态", "已完工");
+                d.addItem("完工数", "120 件");
+                d.addItem("负责人", "王磊");
+                return fixed(d, 380, 124);
+            }
+        }));
+        return p;
+    }
+
+    /** 在临时目录创建有实际字节数的示例文件（addFiles 要求存在且为普通文件；deleteOnExit 兜底清理）。 */
+    private static File tempSampleFile(String name, int size) {
+        try {
+            File f = File.createTempFile("swe-demo-", "-" + name);
+            java.io.FileOutputStream out = new java.io.FileOutputStream(f);
+            try { out.write(new byte[size]); } finally { out.close(); }
+            f.deleteOnExit();
+            return f;
+        } catch (IOException e) {
+            throw new RuntimeException("创建上传示例文件失败: " + name, e);
+        }
+    }
+
+    private static JComponent demoUpload() {
+        final AstUpload upload = new AstUpload();
+        // 模拟传输（业务实现 UploadHandler，本库零网络依赖）：每 120ms 随机步进上报进度，
+        // 到 100 判定成败——「质检报告扫描件」模拟存储桶故障持续失败，供行内「重试」演示
+        upload.setUploadHandler(new AstUpload.UploadHandler() {
+            public void upload(final AstUpload.Item item, final AstUpload.Callback cb) {
+                final boolean alwaysFail = item.getName().contains("质检报告");
+                final javax.swing.Timer[] timer = {null};
+                timer[0] = new javax.swing.Timer(120, new java.awt.event.ActionListener() {
+                    private int pct;
+                    public void actionPerformed(java.awt.event.ActionEvent ev) {
+                        pct += 8 + java.util.concurrent.ThreadLocalRandom.current().nextInt(10);
+                        if (pct >= 100) {
+                            timer[0].stop();
+                            cb.success();
+                        } else if (alwaysFail && pct >= 60) {
+                            timer[0].stop();
+                            cb.failure("存储桶不可写（模拟 502）");
+                        } else {
+                            cb.progress(pct);
+                        }
+                    }
+                });
+                timer[0].start();
+            }
+        });
+        // 预置 3 个真实临时文件入队（addFiles 要求文件存在）；取消/移除/重试均为面板行内交互
+        upload.addFiles(tempSampleFile("工单WO-2609-018图纸.pdf", 64 * 1024),
+                tempSampleFile("首件检验记录.csv", 8 * 1024),
+                tempSampleFile("质检报告扫描件.pdf", 96 * 1024));
+        final JLabel echo = lbl(" ");
+        upload.addListener(new AstUpload.Listener() {
+            public void onChanged(AstUpload.Item item) {
+                echo.setText("最近变化：" + item.getName() + " → " + item.getStatus()
+                        + (item.getStatus() == AstUpload.Item.Status.FAILED ? "（行内「重试」可重发）" : ""));
+            }
+        });
+        AstButton addMore = new AstButton("再添加一个示例文件");
+        addMore.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent ev) {
+                int rejected = upload.addFiles(tempSampleFile(
+                        "工艺变更单-" + (System.currentTimeMillis() % 1000) + ".pdf", 24 * 1024));
+                echo.setText(rejected > 0 ? "超限被拒 " + rejected + " 个" : "已入队开始传输");
+            }
+        });
+        JPanel p = vstack();
+        p.add(caption("附件上传（队列状态机 WAITING→UPLOADING→SUCCESS/FAILED/CANCELED）"));
+        p.add(row(null, fixed(upload, 440, 200)));
+        p.add(row("操作：", addMore, echo,
+                lbl("拖文件进面板入队；悬停行尾 × 移除；失败行「重试」")));
+        return p;
+    }
+
+    private static JComponent demoContextMenu() {
+        final AstTable table = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("工单号", 130),
+                new AstTableColumn("产品", 150),
+                new AstTableColumn("数量", 80, AstTable.Align.RIGHT),
+                new AstTableColumn("状态", 90, AstTable.Align.CENTER),
+        });
+        table.addRow("WO-2609-018", "变速箱壳体", 480, "加工中");
+        table.addRow("WO-2609-019", "轮毂端盖", 240, "待开工");
+        table.addRow("WO-2609-021", "转向节", 120, "已完工");
+        final JLabel echo = lbl("在表格行上点右键呼出菜单（↑↓ 移动 · Enter 触发 · Esc 关闭）");
+        final AstContextMenu menu = new AstContextMenu();
+        menu.addItem("复制行数据", new Runnable() {
+            public void run() {
+                int r = table.getSelectedRow();
+                if (r < 0) return;
+                StringBuilder sb = new StringBuilder();
+                for (int c = 0; c < table.getColumnCount(); c++) sb.append(table.getValueAt(r, c)).append('\t');
+                java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(
+                        new java.awt.datatransfer.StringSelection(sb.toString()), null);
+                echo.setText("已复制第 " + (r + 1) + " 行到剪贴板：" + table.getValueAt(r, 0));
+            }
+        });
+        menu.addItem("导出工单 CSV", new Runnable() {
+            public void run() {
+                int r = table.getSelectedRow();
+                echo.setText(r >= 0 ? "已导出 " + table.getValueAt(r, 0) + ".csv（模拟）" : "未选中行");
+            }
+        });
+        menu.addItem("查看工艺路线", new Runnable() {
+            public void run() { echo.setText("打开工艺路线详情（模拟）"); }
+        });
+        menu.addItem("派工（无权限）", null, false);   // 禁用项：可见、灰、不可触发
+        menu.addDivider();
+        menu.addItemDanger("报废工单", new Runnable() {
+            public void run() { echo.setText("工单已报废（危险项，模拟）"); }
+        });
+        table.setContextMenu(menu);
+        JPanel p = vstack();
+        p.add(caption("右键菜单（表格行右键 · 常规 / 禁用 / 分隔线 / 危险项）"));
+        p.add(row(null, fixed(table, 470, 120)));
+        p.add(row(null, echo));
+        return p;
+    }
+
+    private static JComponent demoScanField() {
+        final java.text.SimpleDateFormat timeFmt = new java.text.SimpleDateFormat("HH:mm:ss");
+        JPanel p = vstack();
+        p.add(caption("扫码输入框（扫码枪语义：字符流 + Enter 提交 · 空码脉冲 · 同码去重）"));
+        final AstScanField scan = new AstScanField("扫描批次条码（如 LOT-2609-118|OK）");
+        scan.setColumns(34);
+        final AstTable log = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("批次条码", 190),
+                new AstTableColumn("判定", 90, AstTable.Align.CENTER),
+                new AstTableColumn("扫码时间", 110, AstTable.Align.CENTER),
+        });
+        log.addRow("LOT-2609-116", "OK", timeFmt.format(new java.util.Date()));
+        log.addRow("LOT-2609-117", "NG", timeFmt.format(new java.util.Date()));
+        // 回车提交回调（EDT）：解析「条码|判定」，无「|」按待检入账
+        scan.setScanListener(new java.util.function.Consumer<String>() {
+            public void accept(String code) {
+                String lot = code;
+                String verdict = "待检";
+                int sep = code.indexOf('|');
+                if (sep > 0) {
+                    lot = code.substring(0, sep);
+                    verdict = code.substring(sep + 1).trim().toUpperCase();
+                }
+                log.addRow(lot, verdict, timeFmt.format(new java.util.Date()));
+            }
+        });
+        p.add(row(null, scan));
+        p.add(row(null, fixed(log, 400, 130)));
+        p.add(row(null, lbl("同码 500ms 窗口内重复扫入会被去重（仍清空重聚焦）；空码回车触发 danger 脉冲")));
+        return p;
+    }
+
+    private static JComponent demoDynamicForm() {
+        JPanel p = vstack();
+        p.add(caption("动态表单（FieldSpec schema 驱动 · MES 开柜检点表）"));
+        final AstDynamicForm form = new AstDynamicForm();
+        form.addFieldSpec(new AstDynamicForm.FieldSpec("检点人", AstDynamicForm.InputType.TEXT)
+                .required(true).defaultValue("陈晨"));
+        form.addFieldSpec(new AstDynamicForm.FieldSpec("柜号", AstDynamicForm.InputType.SELECT)
+                .options("PLC 柜 A-01", "PLC 柜 A-02", "动力柜 B-01").required(true));
+        form.addFieldSpec(new AstDynamicForm.FieldSpec("柜门铅封完好", AstDynamicForm.InputType.CHECKBOX)
+                .required(true));
+        form.addFieldSpec(new AstDynamicForm.FieldSpec("电压偏差（V）", AstDynamicForm.InputType.NUMBER)
+                .defaultValue("0"));
+        form.addFieldSpec(new AstDynamicForm.FieldSpec("检点日期", AstDynamicForm.InputType.DATE)
+                .defaultValue(java.time.LocalDate.now().toString()));
+        form.build();   // 构建期一次性展开（等价逐个 addField + 内建规则）
+        final JLabel echo = lbl("勾选铅封完好后点击「提交检点」");
+        AstButton submit = new AstButton("提交检点", AstButton.PRIMARY, false);
+        submit.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (form.validateForm()) {
+                    echo.setText("检点记录已提交（模拟）：柜号 " + ((AstSelect) form.getField("柜号")).getFormValue());
+                } else {
+                    echo.setText("校验失败：" + form.getErrors());
+                }
+            }
+        });
+        p.add(row(null, form, submit, echo));
+        return p;
+    }
+
+    private static JComponent demoWizard() {
+        final AstWizard wizard = new AstWizard();
+        // 步骤一：安全确认——两项未勾齐时校验器阻止下一步（V1 校验失败不展示文案，
+        // 提示由本 demo 页的 echo 行承载）
+        JPanel step1 = new JPanel(new GridLayout(0, 1));
+        step1.setOpaque(false);
+        final AstCheckbox locked = new AstCheckbox("已执行挂牌上锁（LOTO）");
+        final AstCheckbox powered = new AstCheckbox("已确认断电、气路泄压");
+        step1.add(locked);
+        step1.add(powered);
+        // 步骤二：点检作业
+        JPanel step2 = new JPanel(new GridLayout(0, 1));
+        step2.setOpaque(false);
+        step2.add(new AstCheckbox("导轨无拉伤、锈蚀"));
+        step2.add(new AstCheckbox("丝杠润滑正常"));
+        step2.add(new AstCheckbox("防护门联锁有效"));
+        final AstInput remark = new AstInput("异常备注（可空）");
+        remark.setColumns(24);
+        step2.add(remark);
+        // 步骤三：确认提交
+        JPanel step3 = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 8));
+        step3.setOpaque(false);
+        step3.add(lbl("确认前三步信息无误后点击「完成」归档点检记录。"));
+        wizard.addStep("安全确认", step1, new AstWizard.StepValidator() {
+            public boolean validateStep() { return locked.isSelected() && powered.isSelected(); }
+        });
+        wizard.addStep("点检作业", step2);
+        wizard.addStep("确认提交", step3);
+        final JLabel echo = lbl(" ");
+        wizard.setFinishAction(new Runnable() {
+            public void run() { echo.setText("设备点检记录已归档（模拟），可继续下一台设备"); }
+        });
+        JPanel p = vstack();
+        p.add(caption("向导（设备点检三步流程 · 步骤校验 · 末步「完成」）"));
+        p.add(row(null, fixed(wizard, 640, 260)));
+        p.add(row(null, echo, lbl("步骤一未勾齐时「下一步」被校验阻止")));
+        return p;
+    }
+
+    private static JComponent demoAlarmPanel() {
+        final AstAlarmPanel panel = new AstAlarmPanel();
+        long now = System.currentTimeMillis();
+        // 种子报警：未确认 CRITICAL 在前并呼吸；同级时间倒序（新在前）
+        panel.addAlarm(AstAlarmPanel.AlarmLevel.CRITICAL, "OP40 热处理炉温超上限 812°C", now - 3600_000L);
+        panel.addAlarm(AstAlarmPanel.AlarmLevel.CRITICAL, "空压站主管路压力低 0.42MPa", now - 1200_000L);
+        panel.addAlarm(AstAlarmPanel.AlarmLevel.WARNING, "S2 缸体线刀具寿命剩余 5%", now - 1800_000L);
+        panel.addAlarm(AstAlarmPanel.AlarmLevel.INFO, "WO-2609-021 已完工入库", now - 600_000L);
+        final JLabel echo = lbl(" ");
+        panel.setAlarmListener(new AstAlarmPanel.AlarmListener() {
+            public void onAdd(long alarmId, AstAlarmPanel.AlarmLevel level) { }
+            public void onAcknowledge(long alarmId, AstAlarmPanel.AlarmLevel level) {
+                echo.setText("已确认报警 #" + alarmId + "（呼吸停止，条目保留在已确认组）");
+            }
+            public void onRemove(long alarmId, AstAlarmPanel.AlarmLevel level) {
+                echo.setText("报警 #" + alarmId + " 已解除移除");
+            }
+        });
+        final long[] lastId = {0};
+        AstButton addBtn = new AstButton("模拟新报警");
+        addBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent ev) {
+                lastId[0] = panel.addAlarm(AstAlarmPanel.AlarmLevel.WARNING,
+                        "刀具寿命预警 " + new java.text.SimpleDateFormat("HH:mm:ss")
+                                .format(new java.util.Date()),
+                        System.currentTimeMillis());
+            }
+        });
+        AstButton removeBtn = new AstButton("移除最近报警");
+        removeBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent ev) {
+                if (lastId[0] > 0) panel.removeAlarm(lastId[0]);
+            }
+        });
+        AstButton ackAllBtn = new AstButton("全部确认");
+        ackAllBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent ev) {
+                panel.acknowledgeAll();
+                echo.setText("已全部确认（未确认 " + panel.getUnacknowledgedCount() + " 条）");
+            }
+        });
+        JPanel p = vstack();
+        p.add(caption("报警面板（车间报警墙 · 等级排序 · 未确认 CRITICAL 呼吸）"));
+        p.add(row(null, fixed(panel, 420, 300)));
+        p.add(row("操作：", addBtn, removeBtn, ackAllBtn, echo,
+                lbl("行内「确认」按钮逐条确认")));
+        return p;
+    }
+
+    /** 工单列表页（AstListPage 模板实景）：AstGrid 筛选 + 工具行 + 5 列工单表 + bind 真实翻页。 */
+    private static JComponent demoListPage() {
+        final AstTable table = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("工单号", 120),
+                new AstTableColumn("产品", 140),
+                new AstTableColumn("产线", 110),
+                new AstTableColumn("数量", 80, AstTable.Align.RIGHT),
+                new AstTableColumn("状态", 90, AstTable.Align.CENTER),
+        });
+        List<Object[]> allRows = new ArrayList<Object[]>();     // 26 行循环生成
+        String[] prods = {"变速箱壳体", "轮毂端盖", "转向节", "制动卡钳"};
+        String[] lines = {"S1 壳体线", "S2 缸体线", "S3 装配线"};
+        String[] states = {"待开工", "加工中", "已完工", "暂停"};
+        for (int i = 1; i <= 26; i++) {
+            allRows.add(new Object[]{String.format("WO-2609-%03d", i),
+                    prods[i % prods.length], lines[i % lines.length],
+                    40 * i + 80, states[i % states.length]});
+        }
+        // 筛选区：AstGrid(2)，操作行跨两列（查询/重置动作由业务承载，模板只管布局——同布局页惯例）
+        AstGrid filter = new AstGrid(2);
+        AstRow kw = new AstRow(Space.SM);
+        kw.add(lbl("关键词"));
+        AstInput kwInput = new AstInput("工单号 / 产品");
+        kwInput.setColumns(16);
+        kw.add(kwInput);
+        filter.add(kw);
+        AstRow st = new AstRow(Space.SM);
+        st.add(lbl("状态"));
+        st.add(new AstSelect(new String[]{"全部", "待开工", "加工中", "已完工", "暂停"}));
+        filter.add(st);
+        AstRow ops = new AstRow(Space.SM);
+        ops.add(new AstButton("查询", AstButton.PRIMARY, false));
+        ops.add(new AstButton("重置"));
+        filter.add(ops, 2);
+        // 工具行：主操作居左，「刷新」推到行尾
+        AstRow toolbarRow = new AstRow();
+        toolbarRow.add(new AstButton("新增工单", AstButton.PRIMARY, false));
+        toolbarRow.add(new AstButton("批量派工"));
+        toolbarRow.add(AstSpace.hglue(), AstRow.FILL);
+        toolbarRow.add(new AstButton("刷新"));
+        AstPagination pager = new AstPagination(26, 8, 1);     // 26 ÷ 8/页 = 4 页
+        AstListPage page = new AstListPage();
+        page.setFilter(filter);
+        page.setToolbar(toolbarRow);
+        page.setTable(table);
+        page.setPagination(pager);
+        AstListPage.bind(table, pager, allRows, 8);             // 翻页回调真实切片灌表
+        fixed(page, 860, 470);
+        JPanel p = vstack();
+        p.add(caption("列表页模板（工单列表 · 筛选 + 工具行 + 表格 + 分页 bind 联动）"));
+        p.add(row(null, page));
+        return p;
     }
 
     private static JComponent demoCollapse() {
