@@ -1071,6 +1071,51 @@ public class AstLineChart extends AstChart {
                       + " (主域渲染位置≈" + (int) Math.round(band7.y + band7.height
                           * (1d - new LinearScale(-80d, 1080d).normalize(50d))) + ")";
             dual.setZoomEnabled(false);
+
+            // ⑫（2026-09-27 实时数据 API）滑动窗口追加：连续 append 渲染不崩（含 hover
+            // 悬停态与 dataZoom 组合）、窗口类目数恒 ≤ 上限且系列/类目对齐、zoom 窗口随
+            // count 平移、窗口饱和后 lastPlotRect 几何稳定、hover 陈旧索引防御路径不崩。
+            // 数据口径：值按 7/5 周期循环 → 窗口饱和后每帧极值恒定（[20,26]×[0.5,0.9]），
+            // 轴刻度标签宽度不变 → 布局输入恒定，几何稳定断言确定。
+            ChartData rtData = new ChartData();
+            rtData.addSeries(new Series("温度"));
+            rtData.addSeries(new Series("压力"));
+            rtData.setWindowSize(30);
+            AstLineChart lrt = new AstLineChart(rtData);
+            lrt.setSize(480, 320);
+            lrt.getZoom().setRange(0.5, 1.0); // dataZoom + append 组合：窗口随 count 平移
+            lrt.setZoomEnabled(true);
+            rtData.append("t0", 20d, 0.5d); // 折线至少 2 类目，先垫起步数据
+            rtData.append("t1", 21d, 0.6d);
+            Rectangle rtPlot = null;
+            for (int i = 2; i < 40; i++) {
+                rtData.append("t" + i, 20d + (i % 7), 0.5d + (i % 5) * 0.1d);
+                lrt.hoverCategory = Math.min(i, 29); // 悬停态连续 append（实时场景常态）
+                lrt.hoverSeries = 0;
+                render(lrt); // 连续 append 渲染不抛异常即通过（tween/zoom/hover 复合路径）
+                int n = rtData.getCategoryCount();
+                assert n <= 30 : "窗口类目数恒 ≤ 上限, got " + n;
+                assert rtData.getSeries().get(0).size() == n
+                        && rtData.getSeries().get(1).size() == n : "各系列值窗口应与类目数对齐";
+                assert lrt.zoomStartIndex(n) == n / 2 && lrt.zoomEndIndex(n) == n
+                        : "zoom 窗口应随 count 平移, got [" + lrt.zoomStartIndex(n)
+                          + "," + lrt.zoomEndIndex(n) + ") exp [" + (n / 2) + "," + n + ")";
+                if (n == 30) { // 窗口饱和后布局输入恒定 → plot 几何稳定
+                    if (rtPlot != null) assert lrt.lastPlotRect().equals(rtPlot)
+                            : "窗口饱和后 lastPlotRect 应稳定, got " + lrt.lastPlotRect()
+                              + " vs " + rtPlot;
+                    rtPlot = lrt.lastPlotRect();
+                }
+            }
+            // hover 陈旧索引防御：悬停位/系列位远超当前规模（既有已知路径：dataChanged
+            // 不重置 hoverCategory），渲染与 hover 命中都不得抛异常
+            lrt.hoverCategory = 999;
+            lrt.hoverSeries = 7;
+            render(lrt);
+            lrt.locateHover(240, 160);
+            lrt.hoverCategory = -1;
+            lrt.hoverSeries = -1;
+            lrt.setZoomEnabled(false);
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }

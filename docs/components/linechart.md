@@ -83,3 +83,44 @@ tooltip 行不加轴归属标注；Scatter/BoxPlot/Candlestick 等其余直角�
 （基类机制已就绪，备忘池按需追加）。
 
 自检：`java -ea -cp out org.swelement.ui.AstLineChart`
+
+## 实时数据（滑动窗口追加）
+
+MES 监控屏类场景（温度/压力/流量趋势）以固定节拍流式追加采样点：`ChartData.append`
+把类目名（时间戳）与各系列值按序追加，超窗自动移除最早采样（滑动窗口，保留最新
+windowSize 个；append 恰好触发一次变更通知，图表经既有监听链 tween 平滑过渡——
+索引平移按原下标插值，曲线整体左移跟随）。`setWindowSize` 设置窗口上限（0 = 无限制，
+默认；设置时立即裁剪且仅确有裁剪才通知，负值抛 IAE），上限持续生效于后续 append，
+`clearSeries`/`setCategories` 等既有语义不变。
+
+```java
+import org.swelement.chart.ChartData;
+import org.swelement.chart.Series;
+import org.swelement.ui.AstLineChart;
+
+ChartData data = new ChartData();
+data.addSeries(new Series("温度"));
+data.addSeries(new Series("压力"));
+data.setWindowSize(60); // 滑动窗口上限 60 个采样点（0 = 无限制，默认）
+AstLineChart chart = new AstLineChart();
+chart.setTitle("反应釜实时监控");
+chart.setChartData(data);
+// 业务侧节拍示意（javax.swing.Timer 回调天然在 EDT——append→变更监听→repaint 线程安全；
+// 若用采集线程，须经 SwingUtilities.invokeLater 投递到 EDT 再 append）
+final int[] seq = {0};
+javax.swing.Timer timer = new javax.swing.Timer(40, new java.awt.event.ActionListener() {
+    public void actionPerformed(java.awt.event.ActionEvent e) {
+        int i = seq[0]++;
+        data.append("t" + i, 80d + (i % 10), 0.4d + (i % 5) * 0.1d); // 类目名 = 时间戳
+        if (seq[0] >= 100) ((javax.swing.Timer) e.getSource()).stop();
+    }
+});
+timer.start(); // 采样定时器/节拍由业务侧控制（V1 边界：库内不做定时器与节流）
+```
+
+V1 边界：库内不做采样定时器/节流（节拍由业务控制，建议 30-50ms 一拍、一拍一个
+append），不做内存预分配环形缓冲（规模以窗口上限兜底）。dataZoom 组合：窗口滑动时
+缩放窗口按类目数照常换算（跟随 count 平移）；需要**锁定**观察窗请先
+`setZoomEnabled(false)`（V1 口径）。
+
+自检：`java -ea -cp out org.swelement.ui.AstLineChart`

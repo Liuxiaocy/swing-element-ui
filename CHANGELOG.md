@@ -5,6 +5,7 @@
 ---
 
 ## [未发布]
+- 实时数据 API（ChartData 滑动窗口追加）：`append`/`setWindowSize`/`getWindowSize`——类目名（时间戳）与各系列值按序追加、超窗自动移除最早采样（经既有 `Series.setValues` 重建，覆盖色/可见性保留，Series 零改动）、变更通知恰好一次（校验先于变更，失败不留半截状态）；`setWindowSize` 立即裁剪且仅确有裁剪时通知（负值 IAE 附值），上限持续生效于后续 append。折线图自检补实时场景节（连续 append × hover 悬停 × dataZoom 组合渲染不崩、窗口类目/系列对齐、zoom 窗口随 count 平移、窗口饱和后 lastPlotRect 几何稳定、hover 陈旧索引防御不崩）；组件页新增「实时数据」节（可编译示例）。V1 边界：库内不做采样定时器/节流（业务侧控制节拍，建议 30-50ms 一拍）；dataZoom 需锁定观察窗先关闭缩放。
 - 散点图双 Y 轴接入（V2+）：AstScatterChart 子类镜像基类机制——XYSeries 轴登记、双域渲染、右轴名称；未登记零回归。
 - SPC 自定义判异规则（V2+）：AstControlChart.addCustomRule/removeCustomRule——用户规则与 Nelson 并行判定合并归因（id 入 hover 标签），σ̂=0 平线一并跳过；事务性登记（试算通过才入表）。
 - 图表图片导出（V2+）：AstChart.renderToImage/exportPng/copyToClipboard——离屏整图（与屏上同路径逐字节一致）、PNG（ImageIO，失败确定性 false）、剪贴板（headless ISE 附值）；家族全图继承。
