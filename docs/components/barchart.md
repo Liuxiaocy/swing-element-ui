@@ -49,3 +49,38 @@ bar.addReferenceLine(180d, "目标线"); // 一行接入：值并入值域，默
 ```
 
 自检：`java -ea -cp out org.swelement.ui.AstBarChart`
+
+## 双 Y 轴（副轴）
+
+多系列量纲差异大（如不良数 vs 不良率%）时共用左轴必然压扁其一。`setSeriesAxis` 把系列
+逐个登记到左主轴（0，默认，未登记系列恒主轴）或右副轴（1）：副轴开启后绘图区按右轴
+刻度带内层收缩（外层布局不动），副轴系列按独立值域渲染（零基线）；堆叠模式混轴时
+主/副各自独立 pos/neg 累计（不同轴间不互堆）。默认未登记任何系列时渲染逐像素零变化。
+副轴名称用 `setSecondaryAxisName`（null = 不显示；沿右缘旋转 +90°）。
+MES 场景：产线不良数（左轴柱）× 不良率%（右轴）。
+
+```java
+import org.swelement.chart.ChartData;
+import org.swelement.chart.Series;
+import org.swelement.ui.AstBarChart;
+
+ChartData data = new ChartData(java.util.Arrays.asList("A线", "B线", "C线", "D线"));
+data.addSeries(new Series("不良数", 32, 18, 25, 9)); // 左主轴（默认，无需登记）
+Series rate = new Series("不良率", 2.4, 1.3, 1.9, 0.7);
+data.addSeries(rate);
+AstBarChart chart = new AstBarChart();
+chart.setTitle("产线不良数 × 不良率");
+chart.setChartData(data);
+chart.setSeriesAxis(rate, 1);        // 按系列实例登记到右副轴；0 = 左主轴，其他值抛 IAE
+chart.setSecondaryAxisName("不良率%"); // 副轴名称（null = 不显示）
+```
+
+登记按 Series 实例身份存储（系列增删/重排后不串位），也可传下标：
+`setSeriesAxis(1, 1)`；`getSeriesAxis(series)` 未登记/null 返回 0。
+
+V1 边界：横向条形图（`setHorizontal`）不支持副轴——横向模式下副轴系列按主轴渲染
+（不崩，值域回全量可见）；副轴自定义值域与副轴参考线不做（`addReferenceLine` 仍只并入
+左主轴域）；Scatter/BoxPlot/Candlestick 等其余直角系图未接入（基类机制已就绪，
+备忘池按需追加）。
+
+自检：`java -ea -cp out org.swelement.ui.AstBarChart`

@@ -51,3 +51,35 @@ chart.addReferenceLine(0.4, "LCL"); // 下控制限；四重载可另指定线�
 ```
 
 自检：`java -ea -cp out org.swelement.ui.AstLineChart`
+
+## 双 Y 轴（副轴）
+
+多系列量纲差异大（如件数 vs 百分比）时共用左轴必然压扁其一。`setSeriesAxis` 把系列
+逐个登记到左主轴（0，默认，未登记系列恒主轴）或右副轴（1）：副轴开启后绘图区按右轴
+刻度带内层收缩（外层布局不动），副轴系列按独立值域渲染，缩略条同步分域；
+默认未登记任何系列时渲染逐像素零变化。副轴名称用 `setSecondaryAxisName`
+（null = 不显示；沿右缘旋转 +90°）。MES 场景：日产量（左轴，绝对值）× 良率%（右轴）。
+
+```java
+import org.swelement.chart.ChartData;
+import org.swelement.chart.Series;
+import org.swelement.ui.AstLineChart;
+
+ChartData data = new ChartData(java.util.Arrays.asList("1日", "2日", "3日", "4日", "5日"));
+data.addSeries(new Series("产量", 1200, 1350, 980, 1420, 1100)); // 左主轴（默认，无需登记）
+data.addSeries(new Series("良率", 98.2, 97.6, 99.1, 96.8, 98.5));
+AstLineChart chart = new AstLineChart();
+chart.setTitle("日产量 × 良率");
+chart.setChartData(data);
+chart.setSeriesAxis(1, 1);          // 系列下标 1（良率）→ 右副轴；0 = 左主轴，其他值抛 IAE
+chart.setSecondaryAxisName("良率%"); // 副轴名称（null = 不显示）
+```
+
+登记按 Series 实例身份存储（系列增删/重排后不串位），也可传实例：
+`setSeriesAxis(rateSeries, 1)`；`getSeriesAxis(series)` 未登记/null 返回 0。
+
+V1 边界：副轴自定义值域与副轴参考线不做（`addReferenceLine` 仍只并入左主轴域）；
+tooltip 行不加轴归属标注；Scatter/BoxPlot/Candlestick 等其余直角系图未接入
+（基类机制已就绪，备忘池按需追加）。
+
+自检：`java -ea -cp out org.swelement.ui.AstLineChart`
