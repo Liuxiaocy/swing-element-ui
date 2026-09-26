@@ -3,7 +3,8 @@
 SPC 起步能力（I 图）：单值序列自动计算 I-MR 统计量（CL/UCL/LCL，σ̂ = MR̄/d₂，d₂=1.128），
 组件自绘三控制线（CL 实线、UCL/LCL 虚线，danger 派生墨、与图表表面 ≥3:1）并入值域
 （UCL 高于数据极值时图仍能看到线）；Nelson 1-4 判异点常显 danger 实心圆标红（整段 run
-全标；规则集可配置，默认全四，见下节）；设规格限时左上角显示 Cp/Cpk 能力角标。hover 命中最近样本点（12px 内）显示
+全标；规则集可配置，默认全四，见下节；自定义判异规则与 Nelson 并行判定，见下节）；
+设规格限时左上角显示 Cp/Cpk 能力角标。hover 命中最近样本点（12px 内）显示
 值与判异归因（"违规：Nelson R2"或"正常"）。统计内核 = `org.swelement.chart.SpcStatistics`
 纯函数（零 UI 依赖，可单独复用）。
 
@@ -28,8 +29,9 @@ chart.getViolations();        // Nelson 1-4 判异点索引（升序）
 | `getSamples()` | 当前单值样本副本（未设置过为 null） |
 | `setSpecLimits(double usl, double lsl)` / `clearSpecLimits()` | Cp/Cpk 角标依据（usl ≤ lsl 或非有限抛 IllegalArgumentException；仅统计口径不绘制线） |
 | `getControlLimits()` | {CL, UCL, LCL}（样本 <2 时 null） |
-| `getViolations()` | 判异点索引（升序只读视图） |
+| `getViolations()` | 判异点索引（升序只读视图；= 启用 Nelson 规则 ∪ 自定义规则违规并集） |
 | `setViolationRules(Collection<SpcRule>)` / `getViolationRules()` | 判异规则集（SPC V2，默认全四；null/空/含 null 抛 IllegalArgumentException，消息附值；标红与 hover 归因只按启用规则，见下节） |
+| `addCustomRule(CustomRule)` / `removeCustomRule(String)` / `getCustomRuleIds()` | 自定义判异规则（SPC V2+，与 Nelson 并行判定；null 规则/id 为 null 或空白/重复 id 抛 IllegalArgumentException 附值，注销不存在 id 静默；id 列表为不可变快照、登记序，见下节） |
 | `getCapabilitySummary()` | `"σ̂=1.5864 Cp=1.05 Cpk=1.04"` 式摘要；未设规格限/样本 <2/零变异为空串 |
 | `setShowMr(boolean)` / `isShowMr()` | I-MR 联图开关（默认 false——关闭时渲染与单图逐像素一致；开启后主图下方追加 MR 副图，见下节） |
 | `setTitle(String)` / `setLegendVisible(boolean)` | 同 AstChart 基类 |
@@ -73,6 +75,69 @@ chart.getViolationRules();                        // 当前启用规则（不可
 - `null`/空集/含 null 元素 → IllegalArgumentException（消息附值）；重复元素无害；
 - `getViolationRules()` 返回不可变快照（设置时快照语义，调用方集合后续变异不影响）；
 - 零变异平线（σ̂=0）判异恒为空，与规则集无关（无变异无从判异）。
+
+## 自定义判异规则（SPC V2+）
+
+`addCustomRule` 注入 `AstControlChart.CustomRule` 谓词（Westgard 组合、行业专用判据等），
+与 Nelson 规则**并行判定**：违规点 = 启用 Nelson 规则 ∪ 全部自定义规则的并集标红
+（`getViolations()` 即并集口径），hover 归因 = Nelson 规则号后按**登记序**拼接自定义 id
+（如 `"违规：Nelson R1+westgard-r4"`）。规则 id 登记内唯一（null/空白/重复 id 抛
+IllegalArgumentException，消息附值），`removeCustomRule` 按 id 注销（不存在静默），
+`getCustomRuleIds()` 返回登记序不可变快照。零变异平线（σ̂=0）降级守卫覆盖自定义规则：
+平线时 Nelson 与自定义一并跳过、`violations` 不被调用，hover 报"正常"——平线判异无意义。
+登记/注销/数据/规则集变更均即重算判异并重绘：
+
+```java
+import org.swelement.ui.AstControlChart;
+import org.swelement.chart.SpcStatistics.SpcRule;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+
+AstControlChart chart = new AstControlChart();
+chart.setTitle("临床化学质控（Westgard R4+R5 组合，Nelson 仅 R1）");
+chart.setSamples(new double[]{5.1, 5.2, 5.3, 5.4, 5.6, 5.7, 5.8, 6.0, 6.1, 6.2,
+        6.4, 6.5, 6.6, 6.8, 6.9, 7.1, 7.2, 7.3, 7.5, 7.6});
+chart.setViolationRules(EnumSet.of(SpcRule.R1));
+// Westgard R4（经典记号 4₁s）：连续 ≥4 点中心线同侧且都偏离超 1σ̂ → 整段 run 标注
+chart.addCustomRule(new AstControlChart.CustomRule() {
+    public String id() { return "westgard-r4"; }
+    public List<Integer> violations(double[] v, double cl, double sigma) {
+        List<Integer> out = new ArrayList<Integer>();
+        for (int i = 0; i < v.length; i++) {
+            double d = v[i] - cl;
+            if (Math.abs(d) <= sigma) continue;
+            int j = i, k = i; // 向两侧扩展同侧且超 1σ̂ 的段（成员判定，整段每点自标）
+            while (j > 0 && (v[j - 1] - cl) * d > 0 && Math.abs(v[j - 1] - cl) > sigma) j--;
+            while (k < v.length - 1 && (v[k + 1] - cl) * d > 0 && Math.abs(v[k + 1] - cl) > sigma) k++;
+            if (k - j + 1 >= 4) out.add(i);
+        }
+        return out;
+    }
+});
+// Westgard R5（经典记号 10x）：连续 ≥10 点中心线同侧（=CL 断链）→ 整段 run 标注
+chart.addCustomRule(new AstControlChart.CustomRule() {
+    public String id() { return "westgard-r5"; }
+    public List<Integer> violations(double[] v, double cl, double sigma) {
+        List<Integer> out = new ArrayList<Integer>();
+        for (int i = 0; i < v.length; i++) {
+            double d = v[i] - cl;
+            if (d == 0) continue;
+            int j = i, k = i;
+            while (j > 0 && (v[j - 1] - cl) * d > 0) j--;
+            while (k < v.length - 1 && (v[k + 1] - cl) * d > 0) k++;
+            if (k - j + 1 >= 10) out.add(i);
+        }
+        return out;
+    }
+});
+chart.getViolations();     // Nelson R1 ∪ westgard-r4 ∪ westgard-r5 的并集
+chart.getCustomRuleIds();  // ["westgard-r4", "westgard-r5"]（登记序不可变快照）
+chart.removeCustomRule("westgard-r5"); // 注销后标注与归因同步消退
+```
+
+注：R4/R5 为示例自拟编号（Westgard 经典记号分别为 4₁s 与 10x）；同点命中多规则时
+归因按登记序拼接（如 `"westgard-r4+westgard-r5"`）。
 
 ## 规格限与用户参考线
 
@@ -124,8 +189,8 @@ chart.setShowMr(true);  // 主图下方追加 MR 副图（移动极差柱 + D4 �
 - 样本须全有限（NaN/±∞ 抛 IllegalArgumentException），样本 <2 时不绘制序列且控制限为 null；
 - 零变异平线（σ̂=0，如传感器平线/停线）为合法输入：判异为空（无变异无从判异）、
   控制限塌缩为 {CL, CL, CL}、能力摘要为空串，图退化为 CL 处平线；
-- 判异规则集可配置已入 V1（见上节）；自定义规则谓词（用户注入）、Westgard 等其他
-  规则族、每图多规则集为 V2+；
+- 判异规则集可配置已入 V1（见上节）；自定义判异规则已入 V2+（见上节，Westgard 等
+  规则族可经其组合，暂无内建）；每图多规则集为后续；
 - 不做：X̄-R 等子组变体、规格线自动绘制、CL 线持久化选择。
 
 自检：`java -ea -cp out org.swelement.ui.AstControlChart`
