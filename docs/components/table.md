@@ -225,6 +225,48 @@ table.setContextMenu(new AstContextMenu()                   // 右键菜单（�
 table.setEmptyComponent(new AstEmpty("暂无批次数据"));        // 空态（视口中央）
 ```
 
+## 树形层级（V2 备忘池销账）
+
+行级树形层级：`AstTableModel` 登记父子关系（`addRow(parentRaw, values)`），第一叶子列
+承载缩进（每层 16px）+ 展开 chevron（仅 `hasChildren` 行），子行是真实数据行——参与
+选择/导出/行状态（区别于「行展开」的详情区块）。树形登记是**模型层 API**，推荐
+「先登记后建表」（构造前完成全部 addRow）；默认全收起（视图 = 根集）；树展开状态
+与「行展开」（C7 详情区块）状态相互独立、绝不共享。
+
+```java
+import java.util.Arrays;
+import org.swelement.ui.AstTable;
+import org.swelement.ui.AstTableColumn;
+import org.swelement.ui.AstTableModel;
+
+AstTableColumn[] cols = {
+        new AstTableColumn("物料", 160), new AstTableColumn("数量", 90, AstTable.Align.RIGHT)};
+AstTableModel model = new AstTableModel(Arrays.asList(cols));   // 树形登记是模型层 API
+int bom = model.addRow(-1, new Object[]{"成品-整机", 1});       // BOM 根（-1 = 根；返回 raw 行索引）
+model.addRow(bom, new Object[]{"部件-主板", 2});                // 父须先行登记（否则 IAE 附违规值）
+model.addRow(bom, new Object[]{"部件-电源", 1});
+model.addRow(1, new Object[]{"零件-电容", 24});                 // 挂在 raw 1「主板」下（第三层）
+model.setRowExpanded(bom, true);                                // 默认全收起；按层展开可见子行
+AstTable table = new AstTable(model);                           // 先登记后建表（构造读取当前视图）
+```
+
+- **展开 API**：`setRowExpanded(raw, on)`（越界 IAE 附值）/ `toggleTreeExpanded(raw)`
+  （无子 no-op）/ `expandAll()` / `collapseAll()`；视图 = 自根 DFS 扁平化可见树
+  （父定子随）；展开/收起变更清空选择（结构代数既有纪律）。
+- **排序**：表头排序只重排**兄弟集合**（与平表同一比较器递归应用，子随父——全局扁平
+  排序在树模式为禁用语义）。
+- **导出**：`toTsv` 按可见视图行导出——展开的子行在、收起的子树不在。
+- **冻结组合**：树列常配冻结首列；横向滚动后 chevron/缩进经冻结覆盖层同墨可见。
+- **键盘**：lead 行有子时 `→` 展开 / `←` 收起（展开后 lead 保持，键盘焦点连续）；
+  叶子行左右键交还既有列导航语义（不吞键）。
+- **互斥**：树模式与「行展开」（C7 详情区块）互斥——树模式下详情展开不渲染不命中
+  （API 不删除，V1 裁定）。
+
+V1 边界：树列固定为**第一叶子列**（不可配置树列）；**懒加载不做**（子须随父先行登记，
+父未先行登记 IAE 附值）；筛选为**自上而下裁剪**（父不匹配 → 整棵子树不入视图；
+子匹配父不匹配 ⇒ 子随父隐藏）；构造后经 `getModel().addRow(parent, ...)` 增量登记沿用
+「直改模型不刷新内核视图」既有契约（推荐先登记后建表）。
+
 ## 方法总表
 
 AstTable 门面公开成员全列（3 构造器 + 43 方法；另有自检入口 `main` 与继承圆角口），
