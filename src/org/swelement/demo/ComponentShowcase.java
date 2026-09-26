@@ -4914,9 +4914,11 @@ public class ComponentShowcase {
 
     /**
      * 无头自检（{@code java -ea -cp out org.swelement.demo.ComponentShowcase --selfcheck}）：
-     * ① 注册表完整性（条目数 ≥ {@link #MIN_REGISTRY}、覆盖 {@link #EXPECTED_COMPONENTS} 全集、
-     * 名字唯一、每分类非空、中文显示名全量合规 + 抽样 5 个中文名 + 中文/英文搜索命中）；
-     * ② 全量示例工厂无异常实例化 + 离屏绘制；③ 首页概览构建 + AstIcon 方块网格
+     * ① 注册表完整性（条目数 ≥ {@link #MIN_REGISTRY}(83)、覆盖 {@link #EXPECTED_COMPONENTS} 全集、
+     * 名字唯一、每分类非空、中文显示名全量合规 + 抽样 5 个中文名 + 中文/英文搜索命中
+     * + MES 补齐批新项关键词可检出——registry 直查与菜单过滤双路径）；
+     * ② 全量示例工厂无异常实例化（面板非 null 断言 + 构建计数）+ 离屏绘制；
+     * ③ 首页概览构建 + AstIcon 方块网格
      * （60 格 / 每行恰好 10 枚换行 / 图标格内四向等距居中 / 无横向溢出 / 每格中文名 / 抽样 3 格）；
      * ④ 菜单过滤行数（全量 / 命中 / 无匹配只剩概览行）；⑤ AstProgressOverlay 真实安装/移除；
      * ⑥ 根骨架离屏绘制；⑦ 双主题 setCurrent 往返不抛异常 + 正文/底色对比度。
@@ -4927,6 +4929,7 @@ public class ComponentShowcase {
         // 跨 EDT 阶段共享：根骨架 / 全量菜单结构 / 进度遮罩句柄
         final JComponent[] rootRef = {null};
         final int[] all = {0, 0};
+        final int[] smokeBuilt = {0};   // ③ 全量工厂成功构建的面板数（收尾统计输出）
         final AstProgressOverlay.Handle[] overlayRef = {null};
 
         // ============ 阶段 A：构建 + 注册表断言 + 收起态菜单 + 展开全部分类 ============
@@ -4989,6 +4992,28 @@ public class ComponentShowcase {
                     assert navPositions.containsKey("AstCascader") : "搜索「级联」应命中 AstCascader";
                     buildMenu("AstButton");
                     assert navPositions.containsKey("AstButton") : "搜索英文类名应仍命中 AstButton";
+                    // ---- ①c MES 补齐批（2026-09-27）新项关键词可检出：registry 关键词直查
+                    //      + 菜单过滤路径抽样（保证新组件可被搜索找到）----
+                    String[][] newEntryHits = {
+                            {"AstControlChart", "判异"}, {"AstControlChart", "SPC"},
+                            {"AstParetoChart", "帕累托"}, {"AstWaferMap", "晶圆"},
+                            {"AstWaferMap", "比对"}, {"AstGantt", "甘特"},
+                            {"AstDescriptions", "描述列表"}, {"AstUpload", "上传"},
+                            {"AstContextMenu", "右键"}, {"AstScanField", "扫码"},
+                            {"AstDynamicForm", "动态表单"}, {"AstWizard", "向导"},
+                            {"AstAlarmPanel", "报警"}, {"AstListPage", "列表页"},
+                            // 既有图表页新增能力开关同样可检索
+                            {"AstLineChart", "双轴"}, {"AstLineChart", "实时"}, {"AstBarChart", "双轴"},
+                    };
+                    for (String[] hit : newEntryHits) {
+                        Entry ne = findEntry(hit[0]);
+                        assert ne != null && matches(ne, hit[1])
+                                : "新组件 " + hit[0] + " 应可按关键词「" + hit[1] + "」检出";
+                    }
+                    buildMenu("扫码");
+                    assert navPositions.containsKey("AstScanField") : "搜索「扫码」应命中 AstScanField";
+                    buildMenu("帕累托");
+                    assert navPositions.containsKey("AstParetoChart") : "搜索「帕累托」应命中 AstParetoChart";
                     buildMenu("");                         // 恢复全量导航键（⑤ 重建菜单会再次覆盖）
 
                     // ---- ② 根骨架 + 宿主窗口（ProgressOverlay 需要 JLayeredPane 祖先）----
@@ -4998,11 +5023,18 @@ public class ComponentShowcase {
                     frame.setContentPane(rootRef[0]);
                     frame.setVisible(true);
 
-                    // ---- ③ 全量工厂实例化 + 离屏绘制（每条工厂真实实例化组件）----
+                    // ---- ③ 全量工厂实例化 + 离屏绘制（每条工厂真实实例化组件；
+                    //      smoke 收口：非 null 断言 + 构建计数随 OK 行输出）----
+                    int built = 0;
                     for (Entry e : allEntries()) {
                         JComponent panel = e.factory.get();     // 抛异常即失败
+                        assert panel != null : "示例工厂应构建非 null 面板: " + e.name;
                         paintOffscreen(panel);
+                        built++;
                     }
+                    assert built == totalEntries()
+                            : "全量工厂构建数应与注册表条目数一致: " + built + " vs " + totalEntries();
+                    smokeBuilt[0] = built;
 
                     // ---- ③b 展示矩阵分区（T2）：ShowcaseSections 三工厂基本断言 ----
                     ShowcaseSections.checkBasics();
@@ -5267,7 +5299,8 @@ public class ComponentShowcase {
         if (err[0] != null) failSelfCheck(err[0]);
         System.out.println("ComponentShowcase self-check OK — registry entries=" + totalEntries()
                 + ", components covered=" + EXPECTED_COMPONENTS.length + "/" + EXPECTED_COMPONENTS.length
-                + " (min required " + MIN_REGISTRY + "), categories=" + REGISTRY.size());
+                + " (min required " + MIN_REGISTRY + "), categories=" + REGISTRY.size()
+                + "；smoke：共 " + smokeBuilt[0] + " 项示例面板全部构建成功");
         System.exit(0);
     }
 
