@@ -16,6 +16,7 @@ import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
@@ -51,7 +52,9 @@ import java.util.List;
  *   <li>焦点管理：失焦/点外部/Esc 收起弹层</li>
  *   <li>弹层窗口化（P3-③）：仅视口 ±ROW_H 缓冲内的条目实例化为组件——万级选项打开/筛选/滚动
  *       成本 O(可见) 而非 O(选项数)；filterable 输入框带 document listener，键入实时过滤
- *       （V1 同步不去抖，窗口化后重建便宜）。选项键盘导航为 V2（本无，正交增量）</li>
+ *       （V1 同步不去抖，窗口化后重建便宜）。键盘导航（V2 增量，spec 2026-09-26-select-kbd）：
+ *       弹层开着 ↑↓ 循环移动激活行（自动滚动入窗）+ Enter 选择/勾选，激活行 hover 同款高亮；
+ *       弹层未开时方向键绑定不存在（不劫持），type-ahead/Tab 属 V2+ 范围外</li>
  * </ul>
  */
 public class AstSelect extends AstAbstractComponent implements FormValueProvider, FormInvalidMarker {
@@ -123,6 +126,17 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     // 可清空：hover 淡入手绘 ×（点击清空），隐藏时替换箭头 —— 不用 AstCloseButton（会与上下箭头重叠）
     private boolean hovering;
     private boolean invalid = false;
+
+    /**
+     * 键盘激活行索引（V2 键盘导航，spec 2026-09-26-select-kbd）——<b>entries 坐标</b>而非组件索引：
+     * 窗口化下组件只是 entries 的视口切片，激活行必须落在数据坐标上才能越窗定位。
+     * 仅落在 Option 实体条目上（分组标题标记在移动时跳过）；-1 = 无激活（弹层关闭态复位）。
+     */
+    private int activeIndex = -1;
+    /** field 层 WHEN_FOCUSED 的 ENTER 原绑定值（LAF notify-field-accept）——弹层期间覆盖、关闭恢复。 */
+    private Object savedFieldEnter;
+    /** 是否已保存 field 层 ENTER 原绑定（防重复保存把覆盖值当原值）。 */
+    private boolean fieldEnterSaved;
 
     /** 标签间距 / 右侧（箭头 + 清空 ×）预留宽度。标签区左右留白走主题 token（spec §9.3：12→spaceMd、4→spaceXs）。 */
     private static final int TAG_GAP = 4, TAGS_RESERVED_R = 28;
@@ -263,6 +277,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         installPress(tagsPanel);
         if (field != null) installPress(field);
         installFocusDismiss();
+        installKeyboardNav();   // V2 键盘导航：ActionMap 常驻（InputMap 绑定随弹层开关动态装卸）
 
         optionList.setOpaque(false);
         // P3-③ 弹层窗口化：null 布局 + {@link #layoutWindow()} 手动 setBounds 定位（Ruling-1）——
@@ -285,7 +300,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         popup.getContent().add(optionScroll, BorderLayout.CENTER);
         popup.setDismissListener(() -> {
             if (popupShown) {
-                popupShown = false;
+                popupClosed();      // V2：统一关闭收口（绑定卸下 + 激活复位）
                 anim.goTo("arrow", 0f);
                 repaint();
             }
@@ -547,6 +562,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         if (field != null) field.setText("");
         updateDisplay();
         rebuildList(null);
+        if (popupShown) activeIndex = firstSelectableIndex();   // V2：entries 重建后激活对齐首项（防悬空索引）
         repaint();
     }
 
@@ -620,13 +636,16 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     private void hidePopup() {
         if (!popupShown) return;
         popup.setVisible(false);
-        popupShown = false;
+        popupClosed();
         anim.goTo("arrow", 0f);
         repaint();
     }
 
     /**
      * 展开下拉弹层：重建选项列表，播放箭头动画。
+     * <p>V2 键盘导航打开序：绑定就位 → 激活恢复（当前选中项若在 entries 中可见，否则首个
+     * 可选条目）→ 激活行滚动入窗 → 既有窗口化（scrollActiveIntoView 内已触发换窗，此调用
+     * 与 P3-③ 打开即有可见行的兜底口径一致）。</p>
      */
     private void showPopup() {
         rebuildList(filterable ? field.getText() : null);
@@ -634,9 +653,86 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                 popup.getContent().getPreferredSize().height));
         popup.show(this, 0, getHeight());
         popupShown = true;
+        syncKbdBindings();                  // V2：弹层开 → UP/DOWN/ENTER 绑定就位
+        activeIndex = restoreActiveIndex(); // V2：激活 = 当前选中项（可见）否则首个可选条目
+        scrollActiveIntoView();             // V2：激活行滚动入窗（无选中 → 首项在顶，无位移）
         layoutWindow();     // P3-③：弹层打开（viewport 范围就绪）后再窗口化一次，保证打开即有可见行
         anim.goTo("arrow", 1f);
         repaint();
+    }
+
+    /**
+     * 弹层关闭统一收口（hidePopup / dismissListener / 单选 choose 三处出口共用）：
+     * popupShown 复位、键盘绑定卸下（方向键此后不被消费/劫持）、激活行复位（-1，
+     * AstContextMenu「关闭后激活行复位」同先例）。重复调用安全（幂等守卫）。
+     */
+    private void popupClosed() {
+        if (!popupShown) return;
+        popupShown = false;
+        activeIndex = -1;
+        syncKbdBindings();
+    }
+
+    /**
+     * 键盘导航键位随弹层开关动态装卸（V2，Ruling-1 安装口径，报告记录）：
+     * <ul>
+     *   <li><b>组件层 {@code WHEN_ANCESTOR_OF_FOCUSED_COMPONENT} 单一安装</b>：JDK8
+     *       {@code JComponent.processKeyBindings} 的解析从焦点属主自身的 WHEN_FOCUSED 开始、
+     *       随后自焦点属主本身起逐层向上查 WHEN_ANCESTOR——因此自聚焦（非 filterable，AstSelect
+     *       自身 focusable）与 field 聚焦（filterable，事件冒泡沿父链）都命中本层，单一安装、
+     *       无双重消费（已对 JDK8 源码逐行核实）。UP/DOWN 在 field 自有键位表中无绑定
+     *       （实测 JDK8 LAF 仅 ENTER 有 notify-field-accept），祖先层必然可达。</li>
+     *   <li><b>field 层仅 ENTER（filterable）</b>：field 自有 ENTER 绑定会先于祖先层命中并截停，
+     *       弹层期间必须覆盖为选择动作；LAF 原值保存、弹层关闭逐位恢复（不得永久覆盖 LAF 键位）。</li>
+     * </ul>
+     * 弹层未开 = 绑定不存在 = 方向键不被消费（事件正常流向其他组件，spec §2「弹层开着才消费」）。
+     */
+    private void syncKbdBindings() {
+        InputMap im = getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
+        InputMap fim = (field != null) ? field.getInputMap(JComponent.WHEN_FOCUSED) : null;
+        KeyStroke up = KeyStroke.getKeyStroke(KeyEvent.VK_UP, 0);
+        KeyStroke down = KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0);
+        KeyStroke enter = KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0);
+        if (popupShown) {
+            im.put(up, "astselect-up");
+            im.put(down, "astselect-down");
+            im.put(enter, "astselect-enter");
+            if (fim != null) {
+                if (!fieldEnterSaved) {     // 只在首次覆盖前保存原值（弹层开关循环多次不改写）
+                    fieldEnterSaved = true;
+                    savedFieldEnter = fim.get(enter);
+                }
+                fim.put(enter, "astselect-enter");
+            }
+        } else {
+            im.remove(up);
+            im.remove(down);
+            im.remove(enter);
+            if (fim != null && fieldEnterSaved) {
+                if (savedFieldEnter != null) fim.put(enter, savedFieldEnter);   // 原绑定逐位放回
+                else fim.remove(enter);
+                fieldEnterSaved = false;
+                savedFieldEnter = null;
+            }
+        }
+    }
+
+    /**
+     * 键盘导航 Action（V2）：ActionMap 常驻，InputMap 绑定随 {@link #syncKbdBindings()} 装卸。
+     * Action 内再守卫 {@code popupShown}（直驱防御 + 关闭态直驱无效的自检口径）。
+     */
+    private void installKeyboardNav() {
+        getActionMap().put("astselect-up", new AbstractAction() {
+            @Override public void actionPerformed(ActionEvent e) { if (popupShown) moveActive(-1); }
+        });
+        getActionMap().put("astselect-down", new AbstractAction() {
+            @Override public void actionPerformed(ActionEvent e) { if (popupShown) moveActive(1); }
+        });
+        AbstractAction enter = new AbstractAction() {
+            @Override public void actionPerformed(ActionEvent e) { enterActive(); }
+        };
+        getActionMap().put("astselect-enter", enter);
+        if (field != null) field.getActionMap().put("astselect-enter", enter);  // field 层绑定经 field 自身 ActionMap 解析
     }
 
     /**
@@ -824,7 +920,105 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
      * 即收起、choose 再做全量重建，中间帧不可见，无行为影响。</p>
      */
     private void filterChanged() {
-        if (popupShown) rebuildList(field.getText());
+        if (popupShown) {
+            rebuildList(field.getText());
+            activeIndex = firstSelectableIndex();   // V2：筛选变更 → 激活重置首个可选条目（裁定「0」语义）
+        }
+    }
+
+    // ==================== V2 键盘导航（spec 2026-09-26-select-kbd：弹层开时的 ↑↓/Enter）====================
+
+    /**
+     * @return 键盘激活行索引（<b>entries 坐标</b>，非组件索引——窗口化下组件是视口切片）；
+     *         -1 = 无激活（弹层关闭态复位）。selfCheck/业务探针用。
+     */
+    public int getActiveIndex() { return activeIndex; }
+
+    /**
+     * 首个可选条目（Option 实体，跳过分组标题标记）索引；无（空/全无匹配）→ -1。
+     * <p>筛选变更的「重置 0」按此口径落地：entries 坐标 0 可能是分组标题，激活必须落在可选行上。</p>
+     */
+    private int firstSelectableIndex() {
+        for (int i = 0; i < entries.size(); i++) if (entries.get(i) instanceof Option) return i;
+        return -1;
+    }
+
+    /**
+     * 弹层打开的激活恢复（spec §2 裁定：打开 → 当前选中项若可见）：当前选中项（首个命中）
+     * 在 entries 中的位置；未选中或被筛选掉 → 首个可选条目。
+     */
+    private int restoreActiveIndex() {
+        for (int i = 0; i < entries.size(); i++) {
+            Object e = entries.get(i);
+            if (e instanceof Option && selected.contains(e)) return i;
+        }
+        return firstSelectableIndex();
+    }
+
+    /**
+     * 第 index 个条目的条目位 y（entries 坐标累计高；与 layoutWindow 同一口径：
+     * 分组标题 = 现场度量 {@link #measureGroupHeaderH()}，选项 = {@link #ROW_H}）。
+     * 激活行滚动入窗定位用。
+     */
+    private int entryY(int index) {
+        int y = 0, groupH = -1;
+        for (int i = 0; i < index && i < entries.size(); i++) {
+            if (entries.get(i) instanceof String) {
+                if (groupH < 0) groupH = measureGroupHeaderH();
+                y += groupH;
+            } else {
+                y += ROW_H;
+            }
+        }
+        return y;
+    }
+
+    /**
+     * ↑↓ 循环移动激活行（V2）：activeIndex = (active + delta) mod n（循环，↑ 从首项绕到末项——
+     * AstContextMenu 先例），跳过分组标题标记；激活行越出视口自动滚动入窗（{@link
+     * #scrollActiveIntoView()} → setViewPosition → 既有视口 ChangeListener 换窗）。
+     * 仅弹层开着可移动（Action 内守卫 + 本方法再守卫，直驱双保险）。
+     */
+    private void moveActive(int delta) {
+        int n = entries.size();
+        if (!popupShown || n == 0) return;
+        int i = activeIndex;
+        for (int step = 0; step < n; step++) {          // 至多绕一圈
+            i = ((i + delta) % n + n) % n;              // 循环（负数取模回绕）
+            if (entries.get(i) instanceof Option) { activeIndex = i; break; }
+        }
+        scrollActiveIntoView();
+        optionList.repaint();   // 未发生滚动时旧/新激活行也要刷新（滚动路径由 layoutWindow 重绘）
+    }
+
+    /**
+     * Enter 触发激活行（V2）：单选 = 选择激活项并收起（同点击，{@link #choose(Option)}）；
+     * 多选 = 翻转勾选、弹层保持、滚动位保留（round-1 语义）；禁用项无效果（与点击守卫一致）。
+     */
+    private void enterActive() {
+        if (!popupShown || activeIndex < 0 || activeIndex >= entries.size()) return;
+        Object e = entries.get(activeIndex);
+        if (e instanceof Option && !((Option) e).disabled) choose((Option) e);
+    }
+
+    /**
+     * 激活行滚动入窗（V2，spec §2）：行顶越出视口上缘 → 行顶对齐；行底越出下缘 → 行底对齐
+     * viewport 下缘。setViewPosition 触发既有视口 ChangeListener 换窗（P3-③ 机制）；末尾显式
+     * {@link #layoutWindow()} 兜底（弹层刚开 vh 回退路径，与 showPopup 打开序同口径）。
+     */
+    private void scrollActiveIntoView() {
+        if (activeIndex < 0 || activeIndex >= entries.size()) return;
+        if (!(entries.get(activeIndex) instanceof Option)) return;   // 激活只落可选行（防御）
+        JViewport vp = optionScroll.getViewport();
+        Rectangle vis = vp.getViewRect();
+        int vh = vis.height > 0 ? vis.height : optionScroll.getPreferredSize().height; // 弹层刚开尚未布局时退回限高
+        int y = entryY(activeIndex);
+        if (y < vis.y) {
+            vp.setViewPosition(new Point(0, y));                    // 顶部越出 → 行顶对齐
+        } else if (y + ROW_H > vis.y + vh) {
+            vp.setViewPosition(new Point(0, y + ROW_H - vh));       // 底部越出 → 行底对齐下缘
+        }
+        layoutWindow();
     }
 
     /**
@@ -864,7 +1058,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             selected.add(o);
             if (filterable) field.setText(o.label);
             popup.setVisible(false);
-            popupShown = false;
+            popupClosed();          // V2：统一关闭收口（绑定卸下 + 激活复位）
             anim.goTo("arrow", 0f);
         }
         updateDisplay();
@@ -1129,8 +1323,11 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
             if (!option.disabled) {
-                // 行底渐变：fillBlank → fillBase（light 与旧 #FFFFFF→#F5F7FA 逐像素一致；dark 下随主题）
-                g2.setColor(lerp(theme().getFillBlank(), theme().getFillBase(), hoverProgress()));
+                // 行底渐变：fillBlank → fillBase（light 与旧 #FFFFFF→#F5F7FA 逐像素一致；dark 下随主题）。
+                // V2 键盘激活行（activeIndex 命中本行）画 hover 同款满进度淡染——与鼠标 hover 同一派生
+                // 底色，二者同底重叠无视觉差（Ruling-2 简化记录：不做互斥状态机，激活行恒有高亮）。
+                float tint = Math.max(hoverProgress(), isKeyboardActive() ? 1f : 0f);
+                g2.setColor(lerp(theme().getFillBlank(), theme().getFillBase(), tint));
                 g2.fillRect(0, 0, getWidth(), getHeight());
             }
             boolean isSel = selected.contains(option);
@@ -1141,6 +1338,14 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             String text = option.label + (multiple && isSel ? "  \u221a" : "");
             g2.drawString(text, 12, (getHeight() - fm.getHeight()) / 2f + fm.getAscent());
             g2.dispose();
+        }
+
+        /**
+         * 本行是否为键盘激活行（V2）：{@code activeIndex}（entries 坐标）命中本行 Option。
+         * Option 未重写 equals → 引用相等即同一实体，与 {@code selected.contains} 同口径。
+         */
+        boolean isKeyboardActive() {
+            return activeIndex >= 0 && activeIndex < entries.size() && entries.get(activeIndex) == option;
         }
     }
 
@@ -1854,6 +2059,196 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                     errWA[0] != null ? errWA[0] : errWB[0]);
         }
 
+        // ==================== V2 键盘导航（弹层开）：UP/DOWN 循环 + Enter + 滚动入窗 ====================
+        // ⑴ 弹层开 → UP/DOWN/ENTER 绑定就位、关闭卸下 + UP/DOWN 移动（跳过分组标题）+ 循环（↑ 首项→末项）；
+        // ⑵ 激活行高亮墨迹（hover 同款 fillBase 满进度淡染，非激活行 fillBlank）；
+        // ⑶ Enter 单选：选中激活项并收起；打开恢复：重开激活 = 当前选中项且滚动入窗；
+        // ⑷ Enter 多选：翻转勾选、弹层保持、滚动位保留；⑸ 筛选联动：activeIndex 重置首项、Enter 选首项；
+        // ⑹ 10k：DOWN ×25 激活行始终入窗 + 子组件数 ≤12 不变量复验；
+        // ⑺ 弹层未开不劫持方向键（绑定不存在 + Action 守卫直驱无效——AstContextMenu/AstScanField 同口径）。
+        final Throwable[] errK = {null};
+        final JFrame[] holderK = {null};
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                if (GraphicsEnvironment.isHeadless()) return;
+                JFrame f = new JFrame();
+                JPanel p = new JPanel(new BorderLayout());
+                f.setContentPane(p);
+                f.setSize(340, 400);
+                f.setLocation(-3000, -3000);
+                f.setVisible(true);
+                f.validate();
+                holderK[0] = f;
+
+                // ---- ⑴⑵⑶ 单选 + 分组：移动/跳标题/循环/高亮/Enter/打开恢复 ----
+                AstSelect knav = new AstSelect(false, false);
+                for (int i = 0; i < 4; i++) knav.addOption(new AstSelect.Option("北方" + i, "n" + i, "组甲", false));
+                for (int i = 0; i < 4; i++) knav.addOption(new AstSelect.Option("南方" + i, "s" + i, "组乙", false));
+                p.add(knav, BorderLayout.NORTH);
+                f.validate();
+                // ⑺ 弹层未开：UP/DOWN/ENTER 绑定不存在（结构证不消费/不劫持）+ Action 守卫直驱无效
+                InputMap kim = knav.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
+                assert kim.get(KeyStroke.getKeyStroke(KeyEvent.VK_UP, 0)) == null : "弹层未开 UP 绑定不应存在";
+                assert kim.get(KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0)) == null : "弹层未开 DOWN 绑定不应存在";
+                assert kim.get(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0)) == null : "弹层未开 ENTER 绑定不应存在";
+                runSelectAction(knav, "astselect-down");
+                assert knav.getActiveIndex() == -1
+                        : "弹层未开直驱 DOWN 不得移动激活行, got " + knav.getActiveIndex();
+                // 打开：绑定就位 + 激活首个可选条目（组甲标题之后 n0，entries 坐标 1）
+                knav.dispatchEvent(new java.awt.event.MouseEvent(knav, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                        System.currentTimeMillis(), 0, 10, 10, 0, false));
+                assert knav.popupShown : "前置：弹层应已展开";
+                kim = knav.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
+                assert kim.get(KeyStroke.getKeyStroke(KeyEvent.VK_UP, 0)) != null : "弹层开 UP 绑定应存在";
+                assert kim.get(KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0)) != null : "弹层开 DOWN 绑定应存在";
+                assert kim.get(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0)) != null : "弹层开 ENTER 绑定应存在";
+                assert knav.getActiveIndex() == 1
+                        : "打开激活应为首个可选条目（组甲标题后 n0）, got " + knav.getActiveIndex();
+                // ↓ 移动 + 跳过分组标题（entries：0 组甲 / 1-4 北方 / 5 组乙 / 6-9 南方）
+                runSelectAction(knav, "astselect-down");
+                assert knav.getActiveIndex() == 2 : "↓ 应到 n1, got " + knav.getActiveIndex();
+                runSelectAction(knav, "astselect-down");
+                runSelectAction(knav, "astselect-down");
+                assert knav.getActiveIndex() == 4 : "↓ 应到 n3, got " + knav.getActiveIndex();
+                runSelectAction(knav, "astselect-down");
+                assert knav.getActiveIndex() == 6
+                        : "↓ 应跳过分组标题组乙(5) 到 s0(6), got " + knav.getActiveIndex();
+                knav.hidePopup();
+                assert !knav.popupShown && knav.getActiveIndex() == -1 : "关闭后激活行复位";
+                assert knav.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+                        .get(KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0)) == null : "关闭后 DOWN 绑定应卸下";
+                // 重开（无选中 → 复位首项）→ ↑ 首项循环到末项 s3（entries 9）
+                knav.dispatchEvent(new java.awt.event.MouseEvent(knav, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                        System.currentTimeMillis(), 0, 10, 10, 0, false));
+                assert knav.getActiveIndex() == 1 : "重开激活复位首项, got " + knav.getActiveIndex();
+                runSelectAction(knav, "astselect-up");
+                assert knav.getActiveIndex() == 9 : "↑ 首项应循环到末项 s3, got " + knav.getActiveIndex();
+                // ⑵ 激活行高亮墨迹：激活行（s3）= hover 同款 fillBase 满进度；窗口内非激活行 = fillBlank
+                AstSelect.OptionRow actRow = optionRowFor(knav, knav.entries.get(knav.getActiveIndex()));
+                assert actRow != null : "激活行应已滚动入窗（实例化为组件）";
+                int actBg = sampleRowBg(actRow);
+                AstSelect.OptionRow idleRow = null;
+                for (Component c : knav.optionList.getComponents()) {
+                    if (c instanceof AstSelect.OptionRow && c != actRow) { idleRow = (AstSelect.OptionRow) c; break; }
+                }
+                assert idleRow != null : "窗口内应有非激活行";
+                int idleBg = sampleRowBg(idleRow);
+                assert actBg == (theme().getFillBase().getRGB() & 0xFFFFFF)
+                        : "激活行底应为 hover 同款 fillBase 淡染, px=" + Integer.toHexString(actBg);
+                assert idleBg == (theme().getFillBlank().getRGB() & 0xFFFFFF)
+                        : "非激活行底应为 fillBlank, px=" + Integer.toHexString(idleBg);
+                // ⑶ Enter 单选：选中激活项并收起；重开激活恢复到当前选中项且滚动入窗
+                runSelectAction(knav, "astselect-enter");
+                assert "s3".equals(knav.getSelectedValue())
+                        : "Enter 应选中激活项 s3, got " + knav.getSelectedValue();
+                assert !knav.popupShown : "单选 Enter 后弹层应收起";
+                knav.dispatchEvent(new java.awt.event.MouseEvent(knav, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                        System.currentTimeMillis(), 0, 10, 10, 0, false));
+                assert knav.popupShown : "前置：弹层应已重开";
+                assert knav.getActiveIndex() == 9
+                        : "重开激活应恢复到当前选中项 s3, got " + knav.getActiveIndex();
+                assert optionRowFor(knav, knav.entries.get(9)) != null : "打开恢复应把选中项滚动入窗";
+                knav.hidePopup();
+
+                // ---- ⑸ 筛选联动（filterable 单选）：键入筛选 → 激活重置首项 → Enter 选首项；
+                //      field 层 ENTER 绑定：弹层期间覆盖为选择动作（LAF 原值保存），关闭逐位恢复 ----
+                AstSelect kfil = new AstSelect(false, true);
+                for (int i = 0; i < 2000; i++) kfil.addOption(new AstSelect.Option("选项" + i, "v" + i));
+                p.removeAll();
+                p.add(kfil, BorderLayout.NORTH);
+                f.validate();
+                InputMap fEnter = kfil.field.getInputMap(JComponent.WHEN_FOCUSED);
+                Object fieldEnterOrig = fEnter.get(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0));
+                kfil.dispatchEvent(new java.awt.event.MouseEvent(kfil, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                        System.currentTimeMillis(), 0, 10, 10, 0, false));
+                assert kfil.popupShown && kfil.getActiveIndex() == 0 : "前置：打开激活首项";
+                assert "astselect-enter".equals(fEnter.get(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0)))
+                        : "filterable 弹层开：field 层 ENTER 应覆盖为选择动作, got "
+                          + fEnter.get(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0));
+                runSelectAction(kfil, "astselect-down");
+                runSelectAction(kfil, "astselect-down");
+                runSelectAction(kfil, "astselect-down");
+                assert kfil.getActiveIndex() == 3 : "前置：↓×3 应到第 4 项, got " + kfil.getActiveIndex();
+                kfil.field.setText("1993");
+                assert kfil.getActiveIndex() == 0 : "筛选变更激活应重置首项, got " + kfil.getActiveIndex();
+                runSelectAction(kfil, "astselect-enter");
+                assert "v1993".equals(kfil.getSelectedValue())
+                        : "筛选后 Enter 应选中首个匹配项, got " + kfil.getSelectedValue();
+                assert !kfil.popupShown : "单选 Enter 收起";
+                assert fEnter.get(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0)) == fieldEnterOrig
+                        : "弹层关闭后 field 层 ENTER 原绑定应逐位恢复, got "
+                          + fEnter.get(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0));
+
+                // ---- ⑷ Enter 多选：翻转勾选 + 弹层保持 + 滚动位保留 ----
+                AstSelect kmul = new AstSelect(true, false);
+                for (int i = 0; i < 50; i++) kmul.addOption(new AstSelect.Option("选项" + i, "v" + i));
+                p.removeAll();
+                p.add(kmul, BorderLayout.NORTH);
+                f.validate();
+                kmul.dispatchEvent(new java.awt.event.MouseEvent(kmul, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                        System.currentTimeMillis(), 0, 10, 10, 0, false));
+                assert kmul.popupShown && kmul.getActiveIndex() == 0 : "前置：多选打开激活首项";
+                for (int i = 0; i < 10; i++) runSelectAction(kmul, "astselect-down");
+                assert kmul.getActiveIndex() == 10 : "↓×10 应到选项10, got " + kmul.getActiveIndex();
+                AstSelect.OptionRow mid = optionRowFor(kmul, kmul.entries.get(10));
+                assert mid != null && mid.getY() == 10 * ROW_H
+                        : "激活行应滚动入窗且条目位对齐, row=" + mid;
+                int yBefore = kmul.optionScroll.getViewport().getViewPosition().y;
+                assert yBefore > 0 : "前置：↓ 追行应已滚动视口, y=" + yBefore;
+                runSelectAction(kmul, "astselect-enter");
+                assert kmul.getSelected().size() == 1 && "v10".equals(kmul.getSelected().get(0).value)
+                        : "Enter 应勾选选项10";
+                assert kmul.popupShown : "多选 Enter 后弹层应保持";
+                assert kmul.getActiveIndex() == 10 : "勾选后激活行应保持";
+                assert kmul.optionScroll.getViewport().getViewPosition().y == yBefore
+                        : "多选 Enter 勾选应保留滚动位";
+                runSelectAction(kmul, "astselect-enter");
+                assert kmul.getSelected().isEmpty() : "再次 Enter 应取消勾选";
+                assert kmul.optionScroll.getViewport().getViewPosition().y == yBefore
+                        : "取消勾选也应保留滚动位";
+                kmul.hidePopup();
+
+                // ---- ⑹ 10k：DOWN ×25 激活行始终入窗 + 子组件数 ≤12 不变量复验 ----
+                AstSelect kbig = new AstSelect(true, false);
+                for (int i = 0; i < 10000; i++) kbig.addOption(new AstSelect.Option("项" + i, "k" + i));
+                p.removeAll();
+                p.add(kbig, BorderLayout.NORTH);
+                f.validate();
+                kbig.dispatchEvent(new java.awt.event.MouseEvent(kbig, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                        System.currentTimeMillis(), 0, 10, 10, 0, false));
+                assert kbig.popupShown && kbig.getActiveIndex() == 0 : "前置：10k 打开激活首项";
+                for (int i = 0; i < 25; i++) {
+                    runSelectAction(kbig, "astselect-down");
+                    AstSelect.OptionRow ar = optionRowFor(kbig, kbig.entries.get(kbig.getActiveIndex()));
+                    assert ar != null : "步 " + i + "：激活行应始终入窗（滚动换窗实例化）";
+                    int cc = kbig.optionList.getComponentCount();
+                    assert cc >= 1 && cc <= 12 : "步 " + i + "：子组件数应 ≤12, got " + cc;
+                }
+                assert kbig.getActiveIndex() == 25 : "↓×25 激活应在 25, got " + kbig.getActiveIndex();
+                assert kbig.optionScroll.getViewport().getViewPosition().y > 0 : "跟随滚动应发生";
+                kbig.hidePopup();
+                assert kbig.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+                        .get(KeyStroke.getKeyStroke(KeyEvent.VK_UP, 0)) == null : "10k 关闭后 UP 绑定应卸下";
+            });
+        } catch (Throwable t) { errK[0] = t; }
+        finally {
+            try { SwingUtilities.invokeAndWait(() -> { if (holderK[0] != null) { holderK[0].dispose(); holderK[0] = null; } }); }
+            catch (Throwable ignored) { /* 不掩盖原始断言错误 */ }
+        }
+        if (errK[0] != null) throw new RuntimeException(errK[0]);
+        // 键盘激活行文字对比度（激活底 = hover 满进度 fillBase；AGENTS 最高优先级：所有状态 ≥4.5:1）
+        String savedKbdTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(theme().getTextRegular(), theme().getFillBase(),
+                        tn + " AstSelect 键盘激活行文字 on 激活底(fillBase)");
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedKbdTheme);
+        }
+        assert savedKbdTheme.equals(theme().getName()) : "Select 键盘矩阵后主题现场应恢复";
+
         // ---- 双主题对比度矩阵：选中项 primary 文字 on 白/hover 底（对绘制实际使用的色断言）----
         String savedSelTheme = theme().getName();
         try {
@@ -1986,6 +2381,49 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
      */
     private static void clearBtnClickForTest(AstSelect sel) {
         sel.handlePress(sel.getWidth() - 18, sel.getHeight() / 2);
+    }
+
+    /**
+     * 测试辅助：直驱组件 ActionMap 中的命名动作。离屏自检无焦点体系，合成键盘事件会被焦点
+     * 管理器吞掉（项目口径）：真实按键路径以 InputMap 绑定存在为锚，行为断言走 Action 直驱
+     * （AstContextMenu.runAction / AstScanField 同口径）。
+     *
+     * @param sel  目标选择器
+     * @param name ActionMap 键名
+     */
+    private static void runSelectAction(AstSelect sel, String name) {
+        javax.swing.Action a = sel.getActionMap().get(name);
+        if (a != null) a.actionPerformed(new ActionEvent(sel, ActionEvent.ACTION_PERFORMED, name));
+    }
+
+    /**
+     * 测试辅助：取 entries 条目对应的窗口内 OptionRow（未实例化/越窗返回 null）。
+     *
+     * @param sel   目标选择器
+     * @param entry entries 条目（Option 引用）
+     * @return 窗口内对应行，无则 null
+     */
+    private static AstSelect.OptionRow optionRowFor(AstSelect sel, Object entry) {
+        for (Component c : sel.optionList.getComponents()) {
+            if (c instanceof AstSelect.OptionRow && ((AstSelect.OptionRow) c).option == entry) {
+                return (AstSelect.OptionRow) c;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 测试辅助：选项行底色采样（离屏整行 paint 后取顶部条带——fillRect 满行、文字在中带，互不干扰）。
+     *
+     * @param row 目标行（已布局、宽度 &gt; 0）
+     * @return 行底像素（RGB，去 alpha）
+     */
+    private static int sampleRowBg(AstSelect.OptionRow row) {
+        int w = Math.max(1, row.getWidth()), h = Math.max(1, row.getHeight());
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        try { row.paint(g); } finally { g.dispose(); }
+        return img.getRGB(w / 2, 2) & 0xFFFFFF;
     }
 
     /**
