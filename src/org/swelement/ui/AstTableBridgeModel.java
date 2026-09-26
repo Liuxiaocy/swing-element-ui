@@ -85,8 +85,9 @@ class AstTableBridgeModel extends AbstractTableModel {
 
     /**
      * 桥行数 = 视图行数 + 展开详情行数（与旧 {@code AstTable.getRowCount()} 同口径）。
+     * 树模式互斥（spec §5）：详情行不产出，桥行数 = 视图行数（见 {@link #syncBridgeMap()}）。
      *
-     * @return 数据行数与展开详情行数之和
+     * @return 数据行数与展开详情行数之和（树模式即视图行数）
      */
     @Override public int getRowCount() {
         syncBridgeMap();
@@ -182,6 +183,25 @@ class AstTableBridgeModel extends AbstractTableModel {
         return src.rawRowOf(viewRowOf(row));
     }
 
+    // --- 树形层级透传（V2 树表格，spec §2 最小面）---
+    // 内核（AstTableCore）持 src 直取同款查询；桥面按「桥行口径消费方统一入口」补齐透传，
+    // 全部按 raw 行语义直 delegation，无本地状态（树状态唯一写口在模型）。
+
+    /** 是否树模式（任一 parentRaw ≥ 0 登记；见 {@link AstTableModel#isTreeMode()}）。 */
+    public boolean isTreeMode() { return src.isTreeMode(); }
+
+    /** 原始行层级深度（根 = 0，见 {@link AstTableModel#depthOf(int)}）。 */
+    public int depthOf(int rawRow) { return src.depthOf(rawRow); }
+
+    /** 原始行是否登记了子行（见 {@link AstTableModel#hasChildren(int)}）。 */
+    public boolean hasChildren(int rawRow) { return src.hasChildren(rawRow); }
+
+    /** 原始行树形子层是否展开（独立于 C7 展开集，见 {@link AstTableModel#isTreeExpanded(int)}）。 */
+    public boolean isTreeExpanded(int rawRow) { return src.isTreeExpanded(rawRow); }
+
+    /** 切换原始行树形展开状态（见 {@link AstTableModel#toggleTreeExpanded(int)}；无子 no-op）。 */
+    public void toggleTreeExpanded(int rawRow) { src.toggleTreeExpanded(rawRow); }
+
     // --- 展开内容访问（等价旧 AstTable.setRowExpandText）---
 
     /**
@@ -234,10 +254,13 @@ class AstTableBridgeModel extends AbstractTableModel {
      * 桥行映射缓存失效检查与惰性重建：{@code src.viewGen} 与缓存代数不一致时，
      * 按旧 {@code locate} 的同一行走序做一次 O(view) 单遍重建
      * （数据行产出 v，已展开则紧随产出 {@code -(v)-1}），同时填好行数（= 数组长度）。
+     * 树模式互斥（spec §5）：树模式下详情行不产出（不渲染不命中的行结构落点）——
+     * C7 expanded 仅剩直改模型可达，此时桥行集 = 纯视图行。
      *
-     * <p><b>不会失真的论证</b>：映射仅由 src 的 {@code view}（顺序）与 {@code expanded}
-     * （视图内展开集）决定，而模型侧每一处对二者的改写都伴随 {@code viewGen} 自增——
-     * {@code rebuildView()}（addRow/setRows/sort/filter/clearFilter 的唯一落点）、
+     * <p><b>不会失真的论证</b>：映射仅由 src 的 {@code view}（顺序）、{@code expanded}
+     * （视图内展开集）与 {@code treeMode}（详情行产出开关）决定，而模型侧每一处对三者的改写
+     * 都伴随 {@code viewGen} 自增——{@code rebuildView()}（addRow/setRows/sort/filter/clearFilter
+     * 的唯一落点，亦是 treeMode 翻转的必经点：addRow 登记 / setRows·clearRows 复位）、
      * {@code setRows} 的 {@code view.clear()} 后（覆盖校验异常的半更新态）、
      * {@code clearRows()}（原地清空）、{@code toggleExpanded()}（expanded 的唯一写点）。
      * 因此「映射可能变了 ⟹ viewGen 已变 ⟹ 下次读前必然重建」，与变更来自门面 refresh、
@@ -246,12 +269,13 @@ class AstTableBridgeModel extends AbstractTableModel {
      */
     private void syncBridgeMap() {
         if (bridgeMapGen == src.viewGen) return;
+        boolean c7 = !src.isTreeMode();   // 树模式互斥：详情行不产出（平表逐值同旧）
         int n = src.viewRowCount();
-        int[] map = new int[n + src.expandedCount()];
+        int[] map = new int[n + (c7 ? src.expandedCount() : 0)];
         int cursor = 0;
         for (int v = 0; v < n; v++) {
             map[cursor++] = v;
-            if (src.isExpandedView(v)) map[cursor++] = -(v) - 1;
+            if (c7 && src.isExpandedView(v)) map[cursor++] = -(v) - 1;
         }
         bridgeMapView = map;
         bridgeMapGen = src.viewGen;
@@ -419,6 +443,22 @@ class AstTableBridgeModel extends AbstractTableModel {
         threw = false;
         try { br2.viewRowOf(99); } catch (IndexOutOfBoundsException e) { threw = true; }
         assert threw : "viewRowOf 越界应抛";
+
+        // --- V2 树表格：桥面树形透传冒烟（raw 行口径直 delegation，无本地状态）---
+        AstTableModel tsrc = new AstTableModel(java.util.Arrays.asList(n, a));
+        int tParent = tsrc.addRow(-1, new Object[]{"父", 1});
+        tsrc.addRow(tParent, new Object[]{"子", 2});
+        AstTableBridgeModel tbr = new AstTableBridgeModel(tsrc);
+        assert tbr.isTreeMode() && tbr.depthOf(1) == 1 && !tbr.hasChildren(1) && tbr.hasChildren(0)
+            : "树形透传查询与模型同源";
+        assert tbr.getRowCount() == 1 : "收起 = 根集（桥行口径）";
+        tbr.toggleTreeExpanded(0);
+        assert tbr.isTreeExpanded(0) && tbr.getRowCount() == 2 : "透传 toggle 生效（视图重建随 viewGen）";
+
+        // --- V2 树表格：C7 互斥行结构落点（spec §5）——树模式直改 expanded 也不产出详情行
+        tsrc.toggleExpanded(0);   // 直改 C7 状态（树用户不可达路径；互斥必须在此也成立）
+        assert tbr.getRowCount() == 2 : "树模式 C7 直改不产出详情行, got " + tbr.getRowCount();
+        assert !tbr.isExpandedRow(1) : "树模式桥行 1 仍为数据行（非详情行）";
 
         System.out.println("AstTableBridgeModel self-check OK");
     }

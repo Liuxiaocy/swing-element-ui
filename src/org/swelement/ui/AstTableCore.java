@@ -120,6 +120,11 @@ class AstTableCore extends JComponent {
     static final int EXPAND_H = 80;
     /** 展开指示按钮宽度（第一列行首 chevron 命中区）。 */
     private static final int EXPAND_BTN_W = 16;
+    /**
+     * 树形层级缩进步长（V2 树表格，spec §3.1）。层级缩进是结构关系而非间距——按规范
+     * 「层级缩进暂以常量承载」先例（AstMenu 同款）用常量，不走 space token。
+     */
+    private static final int TREE_INDENT = 16;
     /** 单元格水平内边距（旧 CELL_PAD_X）。 */
     private static final int CELL_PAD_X = 12;
     /** 表头拖宽列下限（plan 全局约束）。 */
@@ -320,10 +325,11 @@ class AstTableCore extends JComponent {
      */
     private void applyRowHeights() {
         int data = TIER_ROW_H[tier];
+        boolean c7 = !src.isTreeMode();   // 树模式互斥（spec §5）：详情区块高度让位，全部行高 = 数据行
         int n = table.getRowCount();
         for (int vr = 0; vr < n; vr++) {
             int mr = table.convertRowIndexToModel(vr);
-            int h = bridge.isExpandedRow(mr) ? EXPAND_H : data;
+            int h = (c7 && bridge.isExpandedRow(mr)) ? EXPAND_H : data;
             if (table.getRowHeight(vr) != h) table.setRowHeight(vr, h);
         }
     }
@@ -1038,8 +1044,12 @@ class AstTableCore extends JComponent {
         refresh();
     }
 
-    /** 是否配置了展开内容（决定第一列行首 chevron 显示）。 */
-    boolean expandable() { return expandTextFn != null || expandRenderer != null; }
+    /**
+     * 是否配置了展开内容（决定第一列行首 chevron 显示）。
+     * 树模式互斥让位（spec §5，V1 裁定）：树 chevron 占据列 0 按钮位，C7 详情展开
+     * 在树模式下不渲染不命中（API 不删除）；平表语义逐值不变。
+     */
+    boolean expandable() { return !src.isTreeMode() && (expandTextFn != null || expandRenderer != null); }
 
     /** 切换指定表格视图行的展开状态。 */
     void toggleExpandedAtViewRow(int viewRow) {
@@ -1047,6 +1057,31 @@ class AstTableCore extends JComponent {
         int mr = table.convertRowIndexToModel(viewRow);
         if (mr < 0 || bridge.isExpandedRow(mr)) return;
         src.toggleExpanded(bridge.rawRowOf(mr));
+        refresh();
+    }
+
+    /**
+     * 树形命中（spec §3.2）：列 0 的 {@code [depth×TREE_INDENT, +EXPAND_BTN_W)} 命中带
+     * 且该行 hasChildren。树模式判定优先于 C7（互斥 §5）——树模式下 {@link #expandable()}
+     * 恒 false，C7 指示带天然失活，本判定在既有 MOUSE_PRESSED 管线同位分流。
+     */
+    boolean hitTreeExpandIndicator(int viewRow, Point p) {
+        if (!src.isTreeMode() || viewRow < 0 || viewRow >= table.getRowCount()) return false;
+        int mr = table.convertRowIndexToModel(viewRow);
+        if (mr < 0 || bridge.isExpandedRow(mr)) return false;
+        int raw = bridge.rawRowOf(mr);
+        if (!src.hasChildren(raw)) return false;
+        Rectangle r = table.getCellRect(viewRow, 0, false);
+        int bx = src.depthOf(raw) * TREE_INDENT;
+        return p.x >= r.x + bx && p.x < r.x + bx + EXPAND_BTN_W;
+    }
+
+    /** 切换指定表格视图行的树形展开状态（写 {@code treeExpanded}，与 C7 集合无涉）。 */
+    void toggleTreeExpandedAtViewRow(int viewRow) {
+        if (viewRow < 0 || viewRow >= table.getRowCount()) return;
+        int mr = table.convertRowIndexToModel(viewRow);
+        if (mr < 0 || bridge.isExpandedRow(mr)) return;
+        src.toggleTreeExpanded(bridge.rawRowOf(mr));
         refresh();
     }
 
@@ -1736,6 +1771,9 @@ class AstTableCore extends JComponent {
                     if (isFocusable()) requestFocusInWindow();
                     if (isExpandedDetailViewRow(row)) return;
                     if (hitExpandIndicator(row, p)) { toggleExpandedAtViewRow(row); return; }
+                    // 树形命中分流（spec §3.2）：C7 带之后同位判定——树模式优先（互斥让位），
+                    // 平表 src.isTreeMode()=false 零开销旁路（零改动口径）。
+                    if (hitTreeExpandIndicator(row, p)) { toggleTreeExpandedAtViewRow(row); return; }
                 }
             }
             super.processMouseEvent(te);
@@ -1890,13 +1928,18 @@ class AstTableCore extends JComponent {
 
         // --- 文本裁剪（同旧 clipText）---
         String clipText(Graphics2D g2, String text, int maxW) {
+            return clipText(g2.getFontMetrics(), text, maxW);
+        }
+
+        /** 度量注入版 clipText（渲染器无 Graphics 上下文时复用同一算法——树形列 0 省略号收缩）。 */
+        String clipText(java.awt.FontMetrics fm, String text, int maxW) {
             if (text == null) text = "";
-            if (g2.getFontMetrics().stringWidth(text) <= maxW) return text;
+            if (fm.stringWidth(text) <= maxW) return text;
             String ell = "\u2026";
-            int ellW = g2.getFontMetrics().stringWidth(ell);
+            int ellW = fm.stringWidth(ell);
             if (maxW <= ellW) return ell;
             String t = text;
-            while (t.length() > 0 && g2.getFontMetrics().stringWidth(t) + ellW > maxW)
+            while (t.length() > 0 && fm.stringWidth(t) + ellW > maxW)
                 t = t.substring(0, t.length() - 1);
             return t + ell;
         }
@@ -2166,6 +2209,8 @@ class AstTableCore extends JComponent {
     private class ElementCellRenderer extends DefaultTableCellRenderer {
         private boolean paintChevron;
         private boolean chevronExpanded;
+        /** chevron 绘制 x（组件局部）：C7 恒 2（命中带 [0,16) 内缩）；树模式 = depth×TREE_INDENT + 2。 */
+        private int chevronX;
         private final ExpandContent expandContent = new ExpandContent();
 
         ElementCellRenderer() {
@@ -2179,7 +2224,9 @@ class AstTableCore extends JComponent {
             int mr = ct.convertRowIndexToModel(row);
             int mc = ct.convertColumnIndexToModel(column);
             paintChevron = false;
-            if (bridge.isExpandedRow(mr)) {
+            // 树模式互斥（spec §5）：详情行语义整体让位——树模式下 C7 状态行按数据行渲染
+            // （该状态仅剩直改模型可达，树交互路径不写 C7 集合）。
+            if (!src.isTreeMode() && bridge.isExpandedRow(mr)) {
                 if (mc == 0) return expandContent.configure(ct, row);
                 super.getTableCellRendererComponent(t, "", false, false, row, column);
                 configureDataCell(ct, row, mc);
@@ -2190,9 +2237,26 @@ class AstTableCore extends JComponent {
             String text = value == null ? "" : String.valueOf(value);
             super.getTableCellRendererComponent(t, text, isSelected, hasFocus, row, column);
             configureDataCell(ct, row, mc);
+            // 树模式列 0（spec §3.1）：缩进 + chevron 位 + 文本右移；省略号可用宽同步收缩
+            // （内容显示硬规则：文本不得硬裁剪）。叶子行恒留按钮位——同列文本起点一致。
+            if (src.isTreeMode() && mc == 0) {
+                int raw = bridge.rawRowOf(mr);
+                int indent = src.depthOf(raw) * TREE_INDENT;
+                int availW = Math.max(0, t.getColumnModel().getColumn(column).getWidth()
+                    - CELL_PAD_X - indent - EXPAND_BTN_W - CELL_PAD_X);
+                java.awt.FontMetrics fm = getFontMetrics(getFont());
+                setText(ct.clipText(fm, text, availW));
+                setToolTipText(fm.stringWidth(text) > availW ? text : null);
+                paintChevron = src.hasChildren(raw);
+                chevronExpanded = paintChevron && src.isTreeExpanded(raw);
+                chevronX = indent + 2;   // 镜像 C7 指示 chevron 的 +2 内缩（命中带内）
+                setBorder(BorderFactory.createEmptyBorder(0, CELL_PAD_X + indent + EXPAND_BTN_W, 0, CELL_PAD_X));
+                return this;
+            }
             setText(text);
             paintChevron = expandable() && mc == 0;
             chevronExpanded = paintChevron && src.isExpanded(bridge.rawRowOf(mr));
+            chevronX = 2;
             setBorder(BorderFactory.createEmptyBorder(0,
                 CELL_PAD_X + (paintChevron ? EXPAND_BTN_W : 0), 0, CELL_PAD_X));
             setToolTipText(getPreferredSize().width > t.getColumnModel().getColumn(column).getWidth()
@@ -2211,7 +2275,7 @@ class AstTableCore extends JComponent {
         @Override protected void paintComponent(Graphics g) {
             super.paintComponent(g);
             if (paintChevron)
-                table.drawExpandChevron((Graphics2D) g, 2, getHeight() / 2, chevronExpanded, getForeground());
+                table.drawExpandChevron((Graphics2D) g, chevronX, getHeight() / 2, chevronExpanded, getForeground());
         }
     }
 
@@ -3245,6 +3309,163 @@ class AstTableCore extends JComponent {
         assert !nfc.hasFrozen() && nfc.frozenLeftCount() == 0 && nfc.frozenRightCount() == 0
             && !nfc.table.isFrozenViewColumn(0)
             : "T3 无 Fixed 列：冻结路径旁路（零变化回归口径）";
+
+        // --- V2 树表格：平表零回归门禁 / 树形几何像素 / 命中分流 / C7 互斥 / 导出 / 冻结组合
+        //     （spec 2026-09-26-tree-table-design §6-1/2/6/8/9；测试即规格）---
+        // ⑴ 平表零回归门禁（spec §6-1）：全 -1 树登记实例（语义 = 平表）与平表实例逐字节 samePixels
+        AstTableModel pxm = new AstTableModel(Arrays.asList(
+            new AstTableColumn("P0", 160), new AstTableColumn("P1", 120)));
+        pxm.addRow("r0", 1);
+        pxm.addRow("r1", 2);
+        pxm.addRow("r2", 3);
+        AstTableCore pxc = new AstTableCore(pxm);
+        pxc.refresh();
+        pxc.table.setSize(280, 3 * 32);
+        pxc.table.doLayout();
+        BufferedImage pxImg = shot(pxc.table, 280, 3 * 32);
+        AstTableModel txm = new AstTableModel(Arrays.asList(
+            new AstTableColumn("P0", 160), new AstTableColumn("P1", 120)));
+        txm.addRow(-1, new Object[]{"r0", 1});
+        txm.addRow(-1, new Object[]{"r1", 2});
+        txm.addRow(-1, new Object[]{"r2", 3});
+        AstTableCore txc = new AstTableCore(txm);
+        txc.refresh();
+        txc.table.setSize(280, 3 * 32);
+        txc.table.doLayout();
+        BufferedImage txImg = shot(txc.table, 280, 3 * 32);
+        assert regionEquals(pxImg, txImg, 0, 0, 279, 3 * 32 - 1)
+            : "V2 §6-1 全 -1 树登记实例与平表实例逐字节 samePixels（零回归红线）";
+
+        // ⑵ 树形几何/像素（spec §6-2）：收起=根集 → expand 后子行入视图；chevron 仅 hasChildren
+        //    行；缩进逐级 +TREE_INDENT(16)；文本起点右移
+        AstTableModel trm = new AstTableModel(Arrays.asList(
+            new AstTableColumn("物料", 160), new AstTableColumn("数量", 80)));
+        trm.addRow(-1, new Object[]{"成品总装", 1});
+        trm.addRow(0, new Object[]{"部件机加", 2});
+        trm.addRow(1, new Object[]{"零件螺栓", 24});
+        trm.addRow(-1, new Object[]{"成品包装", 1});
+        int tGreat = trm.addRow(2, new Object[]{"超长零件名称工单层级文本断言XYZ", 99});   // depth3（先行登记）
+        final AstTableCore trc = new AstTableCore(trm);
+        trc.refresh();
+        CoreTable trt = trc.table;
+        trt.setSize(240, 4 * 32);
+        trt.doLayout();
+        assert trt.getRowCount() == 2 : "V2 树默认全收起（视图 = 根集）, got " + trt.getRowCount();
+        trm.setRowExpanded(0, true);
+        trc.refresh();
+        assert trt.getRowCount() == 3 : "V2 expand 后子行入视图, got " + trt.getRowCount();
+        trm.setRowExpanded(1, true);
+        trc.refresh();
+        assert trt.getRowCount() == 4 : "V2 孙层入视图, got " + trt.getRowCount();
+        trm.setRowExpanded(2, true);
+        trc.refresh();
+        assert trm.depthOf(tGreat) == 3 && trt.getRowCount() == 5 : "V2 depth3 行入视图";
+        // DFS 前序（节点先于子树）：raw0→raw1→raw2→raw4(孙之子，depth3)→raw3（后登记根）
+        assert "成品总装".equals(trt.getValueAt(0, 0)) && "部件机加".equals(trt.getValueAt(1, 0))
+            && "零件螺栓".equals(trt.getValueAt(2, 0))
+            && "超长零件名称工单层级文本断言XYZ".equals(trt.getValueAt(3, 0))
+            && "成品包装".equals(trt.getValueAt(4, 0))
+            : "V2 视图 = DFS 扁平化可见树";
+        BufferedImage tim = shot(trt, 240, 4 * 32);
+        Color tBg0 = trc.rowBackground(0);
+        assert hasInk(tim, 1, 10, 13, 22, tBg0) : "V2 hasChildren 根行行首 chevron 墨迹";
+        assert !hasInk(tim, 1, 3 * 32 + 10, 13, 3 * 32 + 22, trc.rowBackground(3)) : "V2 叶子行无 chevron";
+        assert hasInk(tim, 17, 32 + 10, 27, 32 + 22, trc.rowBackground(1))
+            : "V2 depth1 chevron 位于 +TREE_INDENT";
+        assert !hasInk(tim, 1, 32 + 10, 13, 32 + 22, trc.rowBackground(1))
+            : "V2 depth1 行首 [0,16) 无 chevron（缩进真实发生）";
+        assert hasInk(tim, 33, 2 * 32 + 10, 43, 2 * 32 + 22, trc.rowBackground(2))
+            : "V2 depth2 chevron 位于 +2×TREE_INDENT";
+        assert !hasInk(tim, 28, 32 + 8, 42, 32 + 24, trc.rowBackground(1))
+            : "V2 depth1 文本起点右移（[28,42) 无墨）";
+        assert hasInk(tim, 44, 32 + 8, 100, 32 + 24, trc.rowBackground(1)) : "V2 depth1 文本位于 44+";
+        // 深缩进窄可用宽 → 省略号截断 + tooltip 完整内容（内容显示硬规则：不硬裁剪）
+        javax.swing.table.TableCellRenderer tcr = trt.getDefaultRenderer(Object.class);
+        javax.swing.JLabel tlb = (javax.swing.JLabel) tcr.getTableCellRendererComponent(
+            trt, trt.getValueAt(3, 0), false, false, 3, 0);
+        assert tlb.getText().endsWith("…")
+            : "V2 深缩进窄可用宽 → 省略号截断（不硬裁剪）, got " + tlb.getText();
+        assert "超长零件名称工单层级文本断言XYZ".equals(tlb.getToolTipText())
+            : "V2 截断时 tooltip 提供完整内容";
+        javax.swing.JLabel tlbShort = (javax.swing.JLabel) tcr.getTableCellRendererComponent(
+            trt, trt.getValueAt(0, 0), false, false, 0, 0);
+        assert "成品总装".equals(tlbShort.getText()) && tlbShort.getToolTipText() == null
+            : "V2 未截断格文本原样、无 tooltip";
+
+        // ⑶ 命中分流（spec §3.2）：chevron 带（[depth×16, +16)）点击收展；带外/叶子行不收展
+        press(trt, 40, 80, 1, 0);   // depth2 孙行 chevron 带
+        assert trt.getRowCount() == 4 : "V2 depth2 chevron 命中收起孙层, got " + trt.getRowCount();
+        assert !trm.isTreeExpanded(2) : "V2 命中写树展开集（独立于 C7）";
+        press(trt, 40, 80, 1, 0);
+        assert trt.getRowCount() == 5 && trm.isTreeExpanded(2) : "V2 再次命中展开孙层";
+        press(trt, 4, 80, 1, 0);   // depth2 缩进带前缘（chevron 带外）
+        assert trt.getRowCount() == 5 : "V2 缩进带 chevron 区外点击不收展";
+        press(trt, 8, 3 * 32 + 16, 1, 0);   // 叶子根行行首
+        assert trt.getRowCount() == 5 && trc.getSelectedRow() == 3
+            : "V2 叶子行行首点击不收展（交还选择语义）";
+
+        // ⑷ C7 互斥（spec §5/§6-8）：树模式 expandable() 短路——详情不渲染不命中
+        trc.setRowExpandText(new java.util.function.Function<Integer, String>() {
+            public String apply(Integer r) { return "DETAIL#" + r; }
+        });
+        assert !trc.expandable() : "V2 树模式 expandable() 语义让位（互斥）";
+        press(trt, 8, 16, 1, 0);   // 行 0 chevron 带：树命中优先（非 C7 +1 详情行）
+        // 收起 raw0 子树：视图 = [raw0, raw3]（收起隐藏子孙、保留本行）= 2 行；
+        // 若 C7 抢占命中则此处为 5+1 详情行 = 6（互斥裁定由行数钉死）
+        assert trt.getRowCount() == 2 : "V2 树命中优先：收起 raw0 子树（C7 详情行不出现）, got " + trt.getRowCount();
+        press(trt, 8, 16, 1, 0);
+        assert trt.getRowCount() == 5 : "V2 再点恢复展开";
+        for (int vr = 0; vr < trt.getRowCount(); vr++)
+            assert trt.getRowHeight(vr) == 32 : "V2 树模式全部行高 = 数据行（无 EXPAND_H 区块）";
+        trm.toggleExpanded(0);   // 直改 C7 状态（树用户不可达路径；断言渲染口径让位）
+        trc.refresh();
+        assert trt.getRowCount() == 5 : "V2 互斥：C7 直改状态不产出详情行（桥行 = 纯视图行）, got " + trt.getRowCount();
+        assert trt.getRowHeight(0) == 32 : "V2 互斥：C7 直改状态不产生 EXPAND_H 高度";
+        trm.toggleExpanded(0);
+        trc.refresh();
+
+        // ⑸ 导出（spec §6-9）：管线零改动——可见子行在 TSV、收起子树不在
+        AstTable trex = new AstTable(new AstTableColumn[]{
+            new AstTableColumn("物料", 120), new AstTableColumn("数量", 80)});
+        trex.getModel().addRow(-1, new Object[]{"总装", 1});
+        trex.getModel().addRow(0, new Object[]{"部件", 2});
+        trex.getModel().addRow(0, new Object[]{"备件", 3});
+        assert trex.toTsv().split("\r\n").length == 2 : "V2 收起子树不导出（表头+根）, got " + trex.toTsv();
+        trex.getModel().setRowExpanded(0, true);
+        String tsvT = trex.toTsv();
+        assert tsvT.split("\r\n").length == 4 && tsvT.contains("部件") && tsvT.contains("备件")
+            : "V2 可见子行随视图导出, got " + tsvT;
+
+        // ⑹ 冻结首列 + 树组合（spec §3.3/§6-6）：横向滚动后 chevron/缩进经冻结覆盖层同墨可见
+        //    （构造：冻结列底层几何已滚出视口，渲染遗漏即 chevron 消失 → 红）
+        AstTableModel ftm = new AstTableModel(Arrays.asList(
+            new AstTableColumn("F0", 140, AstTable.Align.LEFT, true, AstTableColumn.Fixed.LEFT, null),
+            new AstTableColumn("M1", 160), new AstTableColumn("M2", 200)));
+        ftm.addRow(-1, new Object[]{"F根", 1, "x"});
+        ftm.addRow(0, new Object[]{"F子", 2, "y"});
+        ftm.addRow(1, new Object[]{"F孙", 4, "w"});   // depth2：F子 须有子才有 depth1 chevron
+        ftm.addRow(-1, new Object[]{"F叶", 3, "z"});
+        final AstTableCore ftc = new AstTableCore(ftm);
+        ftm.setRowExpanded(0, true);   // 展开 F根 → depth1 行入视图（默认全收起无子行可断言）
+        ftm.setRowExpanded(1, true);   // 展开 F子 → depth1 chevron 生效（hasChildren）+ depth2 对照行
+        ftc.refresh();
+        ftc.setSize(440, 220);   // 高度须容纳表头+4 行+横向滚动条（内容 500 > 视口 440 必现滚动条）
+        layoutTree(ftc);
+        ftc.scrollHorizontalTo(200);
+        BufferedImage fimT = new BufferedImage(440, 220, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D fgt = fimT.createGraphics();
+        ftc.paint(fgt);
+        fgt.dispose();
+        int tHdr = 36;   // default 档表头高（行区采样偏移）
+        assert hasInk(fimT, 1, tHdr + 10, 13, tHdr + 22, ftc.rowBackground(0))
+            : "V2 冻结带：根行 chevron 可见";
+        assert hasInk(fimT, 17, tHdr + 32 + 10, 27, tHdr + 32 + 22, ftc.rowBackground(1))
+            : "V2 冻结带：depth1 缩进 + chevron 同墨可见";
+        assert !hasInk(fimT, 33, tHdr + 2 * 32 + 10, 43, tHdr + 2 * 32 + 22, ftc.rowBackground(2))
+            : "V2 冻结带：depth2 叶子行自身命中带无 chevron（对照）";
+        assert !hasInk(fimT, 1, tHdr + 3 * 32 + 10, 13, tHdr + 3 * 32 + 22, ftc.rowBackground(3))
+            : "V2 冻结带：根级叶子行行首无 chevron（对照）";
+        ftc.scrollHorizontalTo(0);
 
         // --- P1-C② 合并渲染像素断言（spec §2 九条语义逐条钉死；
         //     设计文档 docs/superpowers/specs/2026-09-23-table-span-design.md §2，测试即规格）---
