@@ -37,11 +37,17 @@ import java.util.Set;
  * <p>判异规则集可配置（SPC V2，{@link #setViolationRules}）：Nelson 1-4 任选非空子集
  * （默认全四——既有用法零变化）；判异点标红与 hover 归因均只按启用规则进行，
  * 单点归因经 SpcStatistics.violatedRulesAt 单源判定（显示层复刻上收）。
+ * <p>自定义判异规则（SPC V2+，{@link #addCustomRule}）：用户注入 {@link CustomRule} 谓词
+ * （Westgard 组合、行业专用判据等）与 Nelson 并行判定——违规点 = 启用 Nelson 规则 ∪
+ * 全部自定义规则的并集标红；hover 归因 = Nelson 规则号后按登记序拼接自定义 id。
+ * 规则 id 登记内唯一（null/空白/重复 → IAE 附值）；getViolations 即并集口径。
+ * 零变异平线（σ̂=0）降级守卫覆盖自定义规则：平线时 Nelson 与自定义一并跳过、
+ * violations 回调不被调用，hover 判异行报"正常"（既有降级口径延伸）。
  * <p>I-MR 联图（SPC V2，{@link #setShowMr}）：主图下方追加 MR 副图（移动极差柱 +
  * D4 控制上限虚线 + "MR" 标注），共享类目 x 轴；默认关闭——关闭时渲染与单图逐像素
  * 一致。MR 副图 V1 无 hover/判异（MR 判异、X̄-R 子组变体等 V2+）。
- * <p>不做（V2+）：MR 判异与 MR hover、X̄-R 子组变体、自定义判异规则（用户注入谓词）、
- * Westgard 等其他规则族、每图多规则集、规格线自动绘制。
+ * <p>不做（V2+）：MR 判异与 MR hover、X̄-R 子组变体、Westgard 等其他规则族内建
+ * （可经 {@link CustomRule} 自行组合）、每图多规则集、规格线自动绘制。
  */
 public class AstControlChart extends AstChart {
 
@@ -71,10 +77,18 @@ public class AstControlChart extends AstChart {
     private double[] limits;
     /** σ̂（样本 ≥2 时有效；悬停判异归因用）。 */
     private double sigma = Double.NaN;
-    /** Nelson 1-4 判异点索引（升序）。 */
+    /** 判异点索引（升序；= 启用 Nelson 规则 ∪ 自定义规则违规并集）。 */
     private List<Integer> violations = new ArrayList<Integer>();
     /** 判异规则集（SPC V2 spec §2.2，默认全四；EnumSet 快照语义——setViolationRules 复制入）。 */
     private EnumSet<SpcRule> violationRules = EnumSet.allOf(SpcRule.class);
+    /** 自定义判异规则（SPC V2+，登记序；id 唯一由 addCustomRule 校验保证）。 */
+    private final List<CustomRule> customRules = new ArrayList<CustomRule>();
+    /**
+     * 各自定义规则最近一次判异的违规标记（与 customRules 平行、登记序；recomputeViolations
+     * 时回调一次并缓存——并集合并与 hover 归因共用同一份结果，杜绝二次回调口径漂移，
+     * Ruling-1 单源同款纪律）。
+     */
+    private List<boolean[]> customMarks = new ArrayList<boolean[]>();
     /** 规格限 {USL, LSL}（null = 未设，仅作 Cp/Cpk 角标依据，不绘制）。 */
     private double[] specLimits;
     /** 单一系列（折线色经 effectiveColor）。 */
@@ -88,6 +102,31 @@ public class AstControlChart extends AstChart {
     /** showMr 绘制时的主图区/副图区矩形（hover 限定主图区用；showMr=false 不更新）。 */
     private Rectangle mrMainPlot;
     private Rectangle mrStripPlot;
+
+    // ==================== 自定义判异规则（SPC V2+） ====================
+
+    /**
+     * 自定义判异规则（SPC V2+，{@link #addCustomRule}）：与 Nelson 规则并行判定的组件层
+     * 扩展点（Westgard 组合、行业专用判据等——组件只管并集标注与归因，判据语义全在实现）。
+     * id 用于 hover 归因（不得为 null/空白，登记内唯一）；violations 返回违规样本下标集合
+     * （升序由实现保证——组件按返回集标注，不做排序修正；越界下标忽略不崩）。
+     * 零变异平线（σ̂=0）降级守卫覆盖自定义规则：平线时组件不调用 violations（平线判异
+     * 无意义，与 Nelson 一并跳过）。
+     */
+    public interface CustomRule {
+        /** 规则标识（hover 归因显示；不得为 null/空白，登记内唯一）。 */
+        String id();
+
+        /**
+         * 判定违规样本下标集合（每次判异重算调用一次，结果由组件缓存用于标注与归因）。
+         *
+         * @param v     单值样本（全有限，与 setSamples 同源）
+         * @param cl    中心线（= imrLimits 的 CL）
+         * @param sigma 估计标准差 σ̂（&gt; 0——零变异平线时组件不调用本方法）
+         * @return 违规样本下标集合（升序由实现保证；无违规为空列表）
+         */
+        List<Integer> violations(double[] v, double cl, double sigma);
+    }
 
     public AstControlChart() { }
 
@@ -142,9 +181,61 @@ public class AstControlChart extends AstChart {
         return limits == null ? null : limits.clone();
     }
 
-    /** Nelson 1-4 判异点索引（升序只读视图；样本 &lt; 2 为空）。 */
+    /** 判异点索引（升序只读视图；= 启用 Nelson 规则 ∪ 自定义规则违规并集；样本 &lt; 2 为空）。 */
     public List<Integer> getViolations() {
         return Collections.unmodifiableList(violations);
+    }
+
+    /**
+     * 注册自定义判异规则（SPC V2+，{@link CustomRule}）：与 Nelson（受
+     * {@link #setViolationRules} 子集控制）并行判定——违规点并集标红
+     * （{@link #getViolations()}）、hover 归因按登记序拼接 id。登记即重算判异并重绘
+     * （登记先于 setSamples 亦合法，数据到达后生效）。零变异平线（σ̂=0）降级守卫覆盖
+     * 自定义规则：平线时判异恒空、violations 不被调用（与规则集无关的既有降级口径）。
+     *
+     * @param r 自定义规则（null / id 为 null 或空白 / id 与已登记规则重复 →
+     *          IllegalArgumentException，消息附值）
+     */
+    public void addCustomRule(CustomRule r) {
+        if (r == null) throw new IllegalArgumentException("custom rule must not be null");
+        String id = r.id();
+        if (id == null || id.trim().isEmpty())
+            throw new IllegalArgumentException("custom rule id must not be null or blank: id=" + id);
+        for (CustomRule e : customRules) {
+            if (e.id().equals(id))
+                throw new IllegalArgumentException("duplicate custom rule id: id=" + id);
+        }
+        // 事务性登记（审查 Minor ①）：先对当前样本试算一次——用户规则抛异常或返回
+        // null 时不向登记表遗留半注册状态（「校验失败不改登记表」既有纪律延伸）。
+        // σ̂=0 时规则本就不会被调用，跳过试算（与 recompute 守卫同口径）。
+        if (samples != null && samples.length >= 2 && limits != null && sigma > 0) {
+            java.util.List<Integer> trial = r.violations(samples, limits[0], sigma);
+            if (trial == null)
+                throw new IllegalArgumentException(
+                    "custom rule violations() must not return null: id=" + id);
+        }
+        customRules.add(r);
+        recomputeViolations();
+        repaint();
+    }
+
+    /**
+     * 注销自定义判异规则（SPC V2+）：按 id 移除并重算判异重绘；id 不存在（含 null）
+     * 静默无操作——「登记从严、注销宽容」的对称口径。
+     */
+    public void removeCustomRule(String id) {
+        for (int i = customRules.size() - 1; i >= 0; i--) {
+            if (customRules.get(i).id().equals(id)) customRules.remove(i);
+        }
+        recomputeViolations();
+        repaint();
+    }
+
+    /** 已登记自定义规则 id（不可变快照，登记序；未登记为空列表）。 */
+    public List<String> getCustomRuleIds() {
+        List<String> ids = new ArrayList<String>(customRules.size());
+        for (CustomRule r : customRules) ids.add(r.id());
+        return Collections.unmodifiableList(ids);
     }
 
     /**
@@ -237,18 +328,35 @@ public class AstControlChart extends AstChart {
     }
 
     /**
-     * 判异重算（setSamples 与 setViolationRules 共用单路径）：按当前启用规则集判异，
-     * CL 取 limits[0]（= mean，imrLimits 内部同源同值）。零变异（平线）降级：σ̂=0 是
-     * 合法输入（传感器平线/停线），无变异无从判异——判异置空且与规则集无关（I 图退化
-     * 为 CL 处平线，绘图自然呈现）；nelsonViolations 的 sigma&gt;0 卫兵对限值计算口径是
-     * 正确的，此处先行降级而非放行。样本 &lt;2（limits 尚为 null）时判异为空。
+     * 判异重算（setSamples / setViolationRules / add·removeCustomRule 共用单路径）：
+     * 按当前启用 Nelson 规则集判异（CL 取 limits[0]，= mean，imrLimits 内部同源同值），
+     * 再逐个调用自定义规则取违规集，并集合并（boolean 标记数组结构性升序去重）。
+     * 每条自定义规则的违规集回调一次并缓存进 customMarks——并集合并与 hover 归因共用
+     * 同一份结果，杜绝二次回调口径漂移（Ruling-1 单源同款纪律）。零变异（平线）降级：
+     * σ̂=0 是合法输入（传感器平线/停线），无变异无从判异——Nelson 与自定义规则一并跳过
+     * （既有降级口径延伸：平线判异无意义，violations 回调不被调用、customMarks 置空，
+     * 归因随 violatedRuleLabel 的 σ̂ 卫兵同返空串；nelsonViolations 的 sigma&gt;0 卫兵
+     * 对限值计算口径是正确的，此处先行降级而非放行）。样本 &lt;2（limits 尚为 null）时
+     * 判异为空。
      */
     private void recomputeViolations() {
+        customMarks = new ArrayList<boolean[]>();
+        int n = samples == null ? 0 : samples.length;
+        boolean[] mark = new boolean[n];
         if (samples != null && samples.length >= 2 && limits != null && sigma > 0) {
-            violations = SpcStatistics.nelsonViolations(samples, limits[0], sigma, violationRules);
-        } else {
-            violations = new ArrayList<Integer>();
+            for (int idx : SpcStatistics.nelsonViolations(samples, limits[0], sigma, violationRules))
+                mark[idx] = true;
+            for (int ci = 0; ci < customRules.size(); ci++) {
+                boolean[] cm = new boolean[n];
+                for (int idx : customRules.get(ci).violations(samples, limits[0], sigma)) {
+                    if (idx >= 0 && idx < n) cm[idx] = true; // 越界下标忽略（陈旧索引防御同款口径）
+                }
+                customMarks.add(cm);
+                for (int i = 0; i < n; i++) if (cm[i]) mark[i] = true;
+            }
         }
+        violations = new ArrayList<Integer>();
+        for (int i = 0; i < n; i++) if (mark[i]) violations.add(i);
     }
 
     /**
@@ -589,19 +697,29 @@ public class AstControlChart extends AstChart {
     }
 
     /**
-     * 单点判异归因（悬停提示展示层辅助）：SpcStatistics.violatedRulesAt 单源判定
-     * （点属于某启用规则的违规 run 即标注该规则号，与「整段 run 全标」口径同源；
+     * 单点判异归因（悬停提示展示层辅助）：Nelson 部分经 SpcStatistics.violatedRulesAt
+     * 单源判定（点属于某启用规则的违规 run 即标注该规则号，与「整段 run 全标」口径同源；
      * 原 sameSideRun/monotonicRun/alternateRun 显示层复刻已上收 SpcStatistics——Ruling-1），
-     * 拼 "Nelson R1+R2" 式标签（升序，"+" 连接，与组件页文档口径一致），无命中返回空串。
+     * 拼 "Nelson R1+R2" 式标签；自定义规则部分查 recomputeViolations 缓存的 customMarks
+     * （点属于该规则返回的违规集即标注其 id），按登记序以 "+" 续接在 Nelson 段后——
+     * 如 "Nelson R1+westgard-r4"、"rule-a+rule-b"。无命中返回空串。
      * 零变异平线（σ̂=0，文档化合法输入）先行降级返回空串——与 recomputeViolations /
      * getCapabilitySummary 的消费方降级约定一致（statistics 层 sigma&gt;0 卫兵不归 hover 触发）。
      */
     private String violatedRuleLabel(int idx) {
         if (!(sigma > 0)) return ""; // 零变异降级（σ̂=0 判异恒空）；NaN（样本 <2）同式覆盖
+        StringBuilder sb = new StringBuilder();
         List<SpcRule> hits = SpcStatistics.violatedRulesAt(samples, idx, limits[0], sigma, violationRules);
-        if (hits.isEmpty()) return "";
-        StringBuilder sb = new StringBuilder("Nelson");
-        for (int i = 0; i < hits.size(); i++) sb.append(i == 0 ? " " : "+").append(hits.get(i).name());
+        if (!hits.isEmpty()) {
+            sb.append("Nelson");
+            for (int i = 0; i < hits.size(); i++) sb.append(i == 0 ? " " : "+").append(hits.get(i).name());
+        }
+        for (int ci = 0; ci < customRules.size() && ci < customMarks.size(); ci++) {
+            boolean[] m = customMarks.get(ci);
+            if (idx >= 0 && idx < m.length && m[idx]) {
+                sb.append(sb.length() == 0 ? "" : "+").append(customRules.get(ci).id());
+            }
+        }
         return sb.toString();
     }
 
@@ -634,6 +752,7 @@ public class AstControlChart extends AstChart {
             assert chart.getControlLimits() == null : "无样本时控制限应为 null";
             assert chart.getViolations().isEmpty() : "无样本时判异应为空";
             assert chart.getCapabilitySummary().isEmpty() : "未设规格限摘要应为空串";
+            assert chart.getCustomRuleIds().isEmpty() : "未登记时自定义规则 id 应为空列表";
             render(chart); // 不抛异常即通过
 
             // ⓪b setSamples finite 校验（IAE 消息同 SpcStatistics 口径）
@@ -927,6 +1046,170 @@ public class AstControlChart extends AstChart {
                 threw = e.getMessage() != null && e.getMessage().contains("rules must not contain null");
             }
             assert threw : "含 null 规则应抛 IAE 且消息含 rules must not contain null";
+
+            // ⑩ 自定义判异规则（SPC V2+ 并行批 B 设计 §4-1/2/5）：与 Nelson 并行判定，
+            //    违规并集标红 + hover 归因含自定义 id；登记先于数据亦合法；IAE 全套 +
+            //    getCustomRuleIds 不可变快照。样本复用 RULE_MIX（CL≈1.5833、3σ̂≈3.385、
+            //    仅 R1 判异 = {9}；idx3 为 R2 内部点、idx5 默认 Nelson 下"正常"）。
+            AstControlChart chart10 = new AstControlChart();
+            chart10.setSize(480, 320);
+            chart10.addCustomRule(fixedRule("westgard-r45", null, 5)); // 登记先于 setSamples（合法次序）
+            assert chart10.getCustomRuleIds().equals(java.util.Arrays.asList("westgard-r45"))
+                    : "登记序 id 快照, got " + chart10.getCustomRuleIds();
+            assert chart10.getViolations().isEmpty() : "未设样本时判异应为空（自定义规则待数据）";
+            chart10.setSamples(RULE_MIX);
+            chart10.setViolationRules(EnumSet.of(SpcRule.R1)); // §4-2：仅 R1 + 自定义叠加
+            assert chart10.getViolations().equals(java.util.Arrays.asList(5, 9))
+                    : "并集判异应 {5,9}（自定义 5 ∪ R1 的 9）, got " + chart10.getViolations();
+            BufferedImage img10 = render(chart10);
+            Rectangle plot10 = chart10.lastPlotRect();
+            CategoryScale cs10 = new CategoryScale(RULE_MIX.length);
+            double[] dm10 = chart10.domainForTest();
+            LinearScale vs10 = tickAlignedScale(dm10[0], dm10[1]);
+            int x5c = (int) Math.round(plot10.x + cs10.bandCenter(5) * plot10.width);
+            int y5c = chart10.plotYForTest(vs10, plot10, RULE_MIX[5]);
+            assert hasColorNear(img10, x5c, y5c, chart10.dangerInk(), DOT_R + 2)
+                    : "自定义违规点应标红（danger 墨圆）";
+            int x3c = (int) Math.round(plot10.x + cs10.bandCenter(3) * plot10.width);
+            int y3c = chart10.plotYForTest(vs10, plot10, RULE_MIX[3]);
+            assert !hasRedNear(img10, x3c, y3c, DOT_R + 2)
+                    : "仅 R1 + 自定义时 R2 内部点不应标红（§4-2 叠加口径）";
+            HoverInfo h5c = chart10.locateHover(x5c, y5c);
+            assert h5c != null && h5c.category == 5 : "自定义违规点应命中 hover";
+            assert tipText(h5c).contains("违规：westgard-r45")
+                    : "自定义违规点归因应含 id, got " + tipText(h5c);
+            assert !tipText(h5c).contains("Nelson") : "idx5 非启用 Nelson 违规，归因不应含 Nelson";
+            int x9c = (int) Math.round(plot10.x + cs10.bandCenter(9) * plot10.width);
+            int y9c = chart10.plotYForTest(vs10, plot10, RULE_MIX[9]);
+            HoverInfo h9c = chart10.locateHover(x9c, y9c);
+            assert tipText(h9c).contains("Nelson R1") && !tipText(h9c).contains("westgard")
+                    : "越限点归因应仅 Nelson R1, got " + tipText(h9c);
+            HoverInfo h3c = chart10.locateHover(x3c, y3c);
+            assert tipText(h3c).contains("正常") : "正常点归因应为 正常, got " + tipText(h3c);
+            // IAE 全套（§4-5，消息附值口径）
+            boolean threwCr = false;
+            try {
+                chart10.addCustomRule(null);
+            } catch (IllegalArgumentException e) {
+                threwCr = e.getMessage() != null && e.getMessage().contains("custom rule must not be null");
+            }
+            assert threwCr : "null 自定义规则应抛 IAE 且消息含 custom rule must not be null";
+            threwCr = false;
+            try {
+                chart10.addCustomRule(fixedRule(null, null, 0));
+            } catch (IllegalArgumentException e) {
+                threwCr = e.getMessage() != null
+                        && e.getMessage().contains("custom rule id must not be null or blank");
+            }
+            assert threwCr : "null id 应抛 IAE 且消息含 custom rule id must not be null or blank";
+            threwCr = false;
+            try {
+                chart10.addCustomRule(fixedRule("   ", null, 0));
+            } catch (IllegalArgumentException e) {
+                threwCr = e.getMessage() != null
+                        && e.getMessage().contains("custom rule id must not be null or blank")
+                        && e.getMessage().contains("id=   ");
+            }
+            assert threwCr : "空白 id 应抛 IAE 且消息附原值";
+            threwCr = false;
+            try {
+                chart10.addCustomRule(fixedRule("westgard-r45", null, 7));
+            } catch (IllegalArgumentException e) {
+                threwCr = e.getMessage() != null
+                        && e.getMessage().contains("duplicate custom rule id: id=westgard-r45");
+            }
+            assert threwCr : "重复 id 应抛 IAE 且消息附 id";
+            assert chart10.getCustomRuleIds().size() == 1 : "IAE 失败登记不得改变登记表";
+            // getCustomRuleIds 不可变 + 快照语义
+            boolean threwUoe2 = false;
+            try {
+                chart10.getCustomRuleIds().add("x");
+            } catch (UnsupportedOperationException e) {
+                threwUoe2 = true;
+            }
+            assert threwUoe2 : "getCustomRuleIds 应不可变";
+            java.util.List<String> snapIds = chart10.getCustomRuleIds();
+            chart10.addCustomRule(fixedRule("second", null, 7));
+            assert snapIds.size() == 1 : "快照不应被后续登记影响";
+            assert chart10.getCustomRuleIds().equals(java.util.Arrays.asList("westgard-r45", "second"))
+                    : "登记序快照, got " + chart10.getCustomRuleIds();
+            assert chart10.getViolations().equals(java.util.Arrays.asList(5, 7, 9))
+                    : "second(7) 登记后判异应 {5,7,9}, got " + chart10.getViolations();
+
+            // ⑩b 多自定义规则登记序归因 + 注销（设计 §4-3）：共享点归因按登记序 "+" 拼接；
+            //    removeCustomRule 后该规则标注消失、归因同步消退，全部注销回 Nelson 口径。
+            //    chart11：RULE_MIX + 仅 R3（该数据无单调违规 → Nelson 判异空），rule-a={5,6}、
+            //    rule-b={6,7} → 并集 {5,6,7}，共享点 6 归因 "rule-a+rule-b"。
+            AstControlChart chart11 = new AstControlChart();
+            chart11.setSize(480, 320);
+            chart11.setSamples(RULE_MIX);
+            chart11.setViolationRules(EnumSet.of(SpcRule.R3));
+            assert chart11.getViolations().isEmpty() : "仅 R3 时 RULE_MIX 判异应为空";
+            chart11.addCustomRule(fixedRule("rule-a", null, 5, 6));
+            chart11.addCustomRule(fixedRule("rule-b", null, 6, 7));
+            assert chart11.getCustomRuleIds().equals(java.util.Arrays.asList("rule-a", "rule-b"))
+                    : "登记序应为 rule-a、rule-b, got " + chart11.getCustomRuleIds();
+            assert chart11.getViolations().equals(java.util.Arrays.asList(5, 6, 7))
+                    : "两自定义规则并集应 {5,6,7}, got " + chart11.getViolations();
+            render(chart11); // 先渲染（lastPlotRect 为绘制产物）
+            Rectangle plot11 = chart11.lastPlotRect();
+            CategoryScale cs11 = new CategoryScale(RULE_MIX.length);
+            double[] dm11 = chart11.domainForTest();
+            LinearScale vs11 = tickAlignedScale(dm11[0], dm11[1]);
+            int x6d = (int) Math.round(plot11.x + cs11.bandCenter(6) * plot11.width);
+            int y6d = chart11.plotYForTest(vs11, plot11, RULE_MIX[6]);
+            HoverInfo h6d = chart11.locateHover(x6d, y6d);
+            assert h6d != null && h6d.category == 6 : "共享点应命中 hover";
+            assert tipText(h6d).contains("违规：rule-a+rule-b")
+                    : "共享点归因应按登记序 rule-a+rule-b, got " + tipText(h6d);
+            int x5d = (int) Math.round(plot11.x + cs11.bandCenter(5) * plot11.width);
+            int y5d = chart11.plotYForTest(vs11, plot11, RULE_MIX[5]);
+            HoverInfo h5d = chart11.locateHover(x5d, y5d);
+            assert tipText(h5d).contains("违规：rule-a") && !tipText(h5d).contains("rule-b")
+                    : "仅 rule-a 点归因不应混入 rule-b, got " + tipText(h5d);
+            int x7d = (int) Math.round(plot11.x + cs11.bandCenter(7) * plot11.width);
+            int y7d = chart11.plotYForTest(vs11, plot11, RULE_MIX[7]);
+            HoverInfo h7d = chart11.locateHover(x7d, y7d);
+            assert tipText(h7d).contains("违规：rule-b") && !tipText(h7d).contains("rule-a")
+                    : "仅 rule-b 点归因不应混入 rule-a, got " + tipText(h7d);
+            chart11.removeCustomRule("rule-a");
+            assert chart11.getViolations().equals(java.util.Arrays.asList(6, 7))
+                    : "注销 rule-a 后判异应 {6,7}, got " + chart11.getViolations();
+            assert tipText(chart11.locateHover(x6d, y6d)).contains("违规：rule-b")
+                    : "注销 rule-a 后共享点归因应余 rule-b, got " + tipText(chart11.locateHover(x6d, y6d));
+            assert tipText(chart11.locateHover(x5d, y5d)).contains("正常")
+                    : "注销 rule-a 后其独占点应回 正常";
+            chart11.removeCustomRule("no-such"); // 不存在 id：静默无操作
+            assert chart11.getCustomRuleIds().equals(java.util.Arrays.asList("rule-b"))
+                    : "注销不存在 id 应静默, got " + chart11.getCustomRuleIds();
+            chart11.removeCustomRule("rule-b");
+            assert chart11.getViolations().isEmpty() : "全部注销后应回 Nelson 口径（空）";
+            assert chart11.getCustomRuleIds().isEmpty() : "全部注销后登记表应为空";
+            assert tipText(chart11.locateHover(x6d, y6d)).contains("正常") : "全部注销后归因应 正常";
+            render(chart11); // 注销后渲染不抛
+
+            // ⑩c σ̂=0 平线降级守卫覆盖自定义规则（设计 §4-4）：平线判异无意义——Nelson 与
+            //    自定义一并跳过，组件不调用 violations 回调（sigma 如实传递的前提是确有调用），
+            //    hover 不崩、判异行 "正常"（既有平线断言的延伸）。
+            flat.setShowMr(false); // ⑧ 曾开启，复位默认
+            render(flat); // 复位后重绘，lastPlotRect 与单图模式同源
+            boolean[] flatCalled = {false};
+            flat.addCustomRule(fixedRule("flat-all", flatCalled, 0, 1, 2, 3, 4));
+            assert flat.getCustomRuleIds().equals(java.util.Arrays.asList("flat-all"))
+                    : "平线上登记仍应生效（降级的是判异不是登记）";
+            assert flat.getViolations().isEmpty() : "平线自定义规则应一并跳过（降级守卫延伸）";
+            assert !flatCalled[0] : "平线时组件不应调用 violations 回调";
+            Rectangle fplot2 = flat.lastPlotRect();
+            double[] fdm2 = flat.domainForTest();
+            LinearScale fvs2 = tickAlignedScale(fdm2[0], fdm2[1]);
+            CategoryScale fcs2 = new CategoryScale(5);
+            int fx2 = (int) Math.round(fplot2.x + fcs2.bandCenter(2) * fplot2.width);
+            int fy2 = flat.plotYForTest(fvs2, fplot2, 5);
+            HoverInfo fh2 = flat.locateHover(fx2, fy2);
+            assert fh2 != null && fh2.category == 2 : "平线 hover 不崩且应命中";
+            assert tipText(fh2).contains("正常")
+                    : "平线 hover 判异行应为 正常（含自定义登记）, got " + tipText(fh2);
+            render(flat); // 平线 + 自定义登记渲染不抛
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }
@@ -957,6 +1240,24 @@ public class AstControlChart extends AstChart {
         StringBuilder sb = new StringBuilder();
         for (TipRow r : h.tipRows) sb.append(r.name).append('=').append(r.value).append(';');
         return sb.toString();
+    }
+
+    /**
+     * 自检辅助：恒返回固定违规下标集的自定义规则（id 定制；called 非 null 时在
+     * violations 回调内置位——平线降级「组件不调用回调」断言用）。
+     */
+    private static CustomRule fixedRule(final String id, final boolean[] called, final int... idxs) {
+        return new CustomRule() {
+            public String id() {
+                return id;
+            }
+            public List<Integer> violations(double[] v, double cl, double sigma) {
+                if (called != null) called[0] = true;
+                List<Integer> out = new ArrayList<Integer>();
+                for (int i : idxs) out.add(i);
+                return out;
+            }
+        };
     }
 
     /** (x,y) 半径 r 邻域内是否存在指定色像素（小图元探针，逐点采会漏）。 */
