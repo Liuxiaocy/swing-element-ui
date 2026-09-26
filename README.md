@@ -108,6 +108,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | Transfer 穿梭框 | — | — |
 | Tree 树形控件 | — | — |
 | Treemap 矩形树图 | [文档](docs/components/treemap.md) | Showcase·图表 |
+| Upload 附件上传面板 | [文档](docs/components/upload.md) | — |
 | WaterfallChart 瀑布图 | [文档](docs/components/waterfallchart.md) | Showcase·图表 |
 | Wizard 向导 | [文档](docs/components/wizard.md) | — |
 

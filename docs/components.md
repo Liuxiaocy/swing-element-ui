@@ -63,6 +63,7 @@ swing-element-ui/
 │       │   ├── AstTag.java               # 标签
 │       │   ├── AstTree.java              # 树形控件
 │       │   ├── AstTable.java             # 表格
+│       │   ├── AstUpload.java             # 附件上传面板（V2）
 │       │   ├── AstForm.java              # 表单
 │       │   ├── AstDialog.java            # 对话框
 │       │   ├── AstDrawer.java            # 抽屉
