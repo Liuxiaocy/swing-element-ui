@@ -5,6 +5,7 @@ import org.swelement.chart.ChartData;
 import org.swelement.chart.LinearScale;
 import org.swelement.chart.Series;
 import org.swelement.chart.SpcStatistics;
+import org.swelement.chart.SpcStatistics.SpcRule;
 
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -16,8 +17,11 @@ import java.awt.Stroke;
 import java.awt.geom.Path2D;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 单值控制图（SPC I 图，设计文档 P1-D②③）：序列折线 + 组件自绘 CL/UCL/LCL 三控制线
@@ -30,10 +34,14 @@ import java.util.List;
  * <p>hover = 最近样本点 12px 内命中（AstLineChart 口径）：tooltip 值行 + 判异行
  * （"违规：Nelson R2"式规则归因或"正常"）。dataZoom/刷选 V1 不启用
  * （{@code hitTestBrush}/{@code brushPoints} 空实现）。
+ * <p>判异规则集可配置（SPC V2，{@link #setViolationRules}）：Nelson 1-4 任选非空子集
+ * （默认全四——既有用法零变化）；判异点标红与 hover 归因均只按启用规则进行，
+ * 单点归因经 SpcStatistics.violatedRulesAt 单源判定（显示层复刻上收）。
  * <p>I-MR 联图（SPC V2，{@link #setShowMr}）：主图下方追加 MR 副图（移动极差柱 +
  * D4 控制上限虚线 + "MR" 标注），共享类目 x 轴；默认关闭——关闭时渲染与单图逐像素
  * 一致。MR 副图 V1 无 hover/判异（MR 判异、X̄-R 子组变体等 V2+）。
- * <p>不做（V2+）：MR 判异与 MR hover、X̄-R 子组变体、判异规则可配置、规格线自动绘制。
+ * <p>不做（V2+）：MR 判异与 MR hover、X̄-R 子组变体、自定义判异规则（用户注入谓词）、
+ * Westgard 等其他规则族、每图多规则集、规格线自动绘制。
  */
 public class AstControlChart extends AstChart {
 
@@ -65,6 +73,8 @@ public class AstControlChart extends AstChart {
     private double sigma = Double.NaN;
     /** Nelson 1-4 判异点索引（升序）。 */
     private List<Integer> violations = new ArrayList<Integer>();
+    /** 判异规则集（SPC V2 spec §2.2，默认全四；EnumSet 快照语义——setViolationRules 复制入）。 */
+    private EnumSet<SpcRule> violationRules = EnumSet.allOf(SpcRule.class);
     /** 规格限 {USL, LSL}（null = 未设，仅作 Cp/Cpk 角标依据，不绘制）。 */
     private double[] specLimits;
     /** 单一系列（折线色经 effectiveColor）。 */
@@ -173,28 +183,47 @@ public class AstControlChart extends AstChart {
         return showMr;
     }
 
+    /**
+     * 设置判异规则集（SPC V2 spec §2.2）：Nelson 1-4 任选非空子集，默认全四。
+     * 判异点标红（{@link #getViolations()}）与 hover 判异归因均只按启用规则进行——
+     * 例如仅 R1 时连续同侧 run 不再标注、hover 仅报单点越限。规则变更即重算判异并重绘。
+     * 零变异平线（σ̂=0）降级语义与规则集无关：violations 恒为空（无变异无从判异）。
+     * 既有用法零变化（默认全四 = 既有判异口径）。
+     *
+     * @param rules 启用规则集合（null/空/含 null 元素 → IllegalArgumentException，消息附值；
+     *              重复元素无害；内部保存设置时快照，调用方集合后续变异不影响）
+     */
+    public void setViolationRules(Collection<SpcRule> rules) {
+        if (rules == null) throw new IllegalArgumentException("rules must not be null");
+        if (rules.isEmpty()) throw new IllegalArgumentException("rules must not be empty");
+        for (SpcRule r : rules) {
+            if (r == null) throw new IllegalArgumentException("rules must not contain null");
+        }
+        violationRules = EnumSet.copyOf(rules); // 设置时快照：外部集合后续变异不影响
+        recomputeViolations();
+        repaint();
+    }
+
+    /** 当前判异规则集（不可变快照，迭代序 R1&lt;R2&lt;R3&lt;R4；默认全四）。 */
+    public Set<SpcRule> getViolationRules() {
+        return Collections.unmodifiableSet(EnumSet.copyOf(violationRules));
+    }
+
     // ==================== 内部 ====================
 
     private void rebuild() {
-        violations = new ArrayList<Integer>();
         limits = null;
         sigma = Double.NaN;
         mrRanges = null;
         mrLim = null;
         int n = samples.length;
         if (n >= 2) {
-            double cl = SpcStatistics.mean(samples);
             sigma = SpcStatistics.sigmaFromMR(samples);
             limits = SpcStatistics.imrLimits(samples);
             mrRanges = SpcStatistics.movingRanges(samples); // MR 副图数据（showMr 时绘制）
             mrLim = SpcStatistics.mrLimits(samples);
-            // 零变异（平线）降级：σ̂=0 是合法输入（传感器平线/停线），无变异无从判异——
-            // 判异置空（I 图退化为 CL 处平线，绘图自然呈现）；nelsonViolations 的
-            // sigma>0 卫兵对限值计算口径是正确的，此处先行降级而非放行
-            violations = sigma > 0
-                    ? SpcStatistics.nelsonViolations(samples, cl, sigma)
-                    : new ArrayList<Integer>();
         }
+        recomputeViolations();
         List<String> cats = new ArrayList<String>(n);
         double[] vals = new double[n];
         for (int i = 0; i < n; i++) {
@@ -205,6 +234,21 @@ public class AstControlChart extends AstChart {
         series = new Series("I", vals);
         d.addSeries(series);
         setChartData(d);
+    }
+
+    /**
+     * 判异重算（setSamples 与 setViolationRules 共用单路径）：按当前启用规则集判异，
+     * CL 取 limits[0]（= mean，imrLimits 内部同源同值）。零变异（平线）降级：σ̂=0 是
+     * 合法输入（传感器平线/停线），无变异无从判异——判异置空且与规则集无关（I 图退化
+     * 为 CL 处平线，绘图自然呈现）；nelsonViolations 的 sigma&gt;0 卫兵对限值计算口径是
+     * 正确的，此处先行降级而非放行。样本 &lt;2（limits 尚为 null）时判异为空。
+     */
+    private void recomputeViolations() {
+        if (samples != null && samples.length >= 2 && limits != null && sigma > 0) {
+            violations = SpcStatistics.nelsonViolations(samples, limits[0], sigma, violationRules);
+        } else {
+            violations = new ArrayList<Integer>();
+        }
     }
 
     /**
@@ -545,68 +589,17 @@ public class AstControlChart extends AstChart {
     }
 
     /**
-     * 单点判异归因（悬停提示展示层辅助）：点属于某规则的违规 run 即标注该规则号
-     * （与 SpcStatistics「整段 run 全标」口径一致），返回 "Nelson R1+R2" 式标签，
-     * 无命中返回空串。向前/向后沿链扩展的单点成员判定，非全量重标。
+     * 单点判异归因（悬停提示展示层辅助）：SpcStatistics.violatedRulesAt 单源判定
+     * （点属于某启用规则的违规 run 即标注该规则号，与「整段 run 全标」口径同源；
+     * 原 sameSideRun/monotonicRun/alternateRun 显示层复刻已上收 SpcStatistics——Ruling-1），
+     * 拼 "Nelson R1+R2" 式标签（升序，"+" 连接，与组件页文档口径一致），无命中返回空串。
      */
     private String violatedRuleLabel(int idx) {
-        double[] v = samples;
+        List<SpcRule> hits = SpcStatistics.violatedRulesAt(samples, idx, limits[0], sigma, violationRules);
+        if (hits.isEmpty()) return "";
         StringBuilder sb = new StringBuilder("Nelson");
-        if (Math.abs(v[idx] - limits[0]) > 3 * sigma) sb.append(" R1");
-        if (sameSideRun(v, limits[0], idx) >= 9) sb.append(" R2");
-        if (Math.max(monotonicRun(v, idx, 1), monotonicRun(v, idx, -1)) >= 6) sb.append(" R3");
-        if (alternateRun(v, idx) >= 14) sb.append(" R4");
-        return sb.length() == "Nelson".length() ? "" : sb.toString();
-    }
-
-    /** idx 所在同侧 run 的点数（=cl 不属于同侧 run）。 */
-    private static int sameSideRun(double[] v, double cl, int idx) {
-        double d = v[idx] - cl;
-        if (d == 0) return 1;
-        int j = idx;
-        while (j > 0 && (v[j - 1] - cl) * d > 0) j--;
-        int k = idx;
-        while (k < v.length - 1 && (v[k + 1] - cl) * d > 0) k++;
-        return k - j + 1;
-    }
-
-    /** idx 所在 dir（+1 升 / −1 降）单调 run 的点数（相邻相等断链）。 */
-    private static int monotonicRun(double[] v, int idx, int dir) {
-        int j = idx;
-        while (j > 0 && sign(v[j] - v[j - 1]) == dir) j--;
-        int k = idx;
-        while (k < v.length - 1 && sign(v[k + 1] - v[k]) == dir) k++;
-        return k - j + 1;
-    }
-
-    /** idx 所在交替 run 的点数（相等断链、同向重复另起新段）。 */
-    private static int alternateRun(double[] v, int idx) {
-        int j = idx;
-        int last = 0; // 左向已接受最后一对的走向
-        while (j > 0) {
-            int d = sign(v[j] - v[j - 1]);
-            if (d == 0 || (last != 0 && d == last)) break;
-            last = d;
-            j--;
-        }
-        // 右向首对须与紧邻 idx 左侧那对相反——左向 last 折算 (idx-1-j) 次翻转
-        int prevDir = 0;
-        if (j < idx) {
-            prevDir = last;
-            for (int m = j; m < idx - 1; m++) prevDir = -prevDir;
-        }
-        int k = idx;
-        while (k < v.length - 1) {
-            int d = sign(v[k + 1] - v[k]);
-            if (d == 0 || (prevDir != 0 && d == prevDir)) break;
-            prevDir = d;
-            k++;
-        }
-        return k - j + 1;
-    }
-
-    private static int sign(double d) {
-        return d > 0 ? 1 : (d < 0 ? -1 : 0);
+        for (int i = 0; i < hits.size(); i++) sb.append(i == 0 ? " " : "+").append(hits.get(i).name());
+        return sb.toString();
     }
 
     // ==================== brush（V1 不启用） ====================
@@ -840,6 +833,84 @@ public class AstControlChart extends AstChart {
             // brush V1 不启用：空实现
             assert chart.hitTestBrush(new Rectangle(0, 0, 10, 10)).isEmpty() : "brush 命中应为空";
             assert chart.brushPoints(java.util.Arrays.asList(0)).isEmpty() : "brush 点应为空";
+
+            // ⑨ 判异规则集（SPC V2 spec §2.2）：默认全四；仅 R1 → 越限点仍标红、R2 内部点
+            //    不标红；hover 归因只含启用规则；IAE（null/空集/含 null）；快照与不可变语义。
+            //    样本 RULE_MIX：idx0-8 = 1（CL 下方同侧恰 9 点成 R2 run）、idx9 = 8（R1 尖峰）、
+            //    idx10-11 = 1。手算：CL=19/12≈1.5833、σ̂=(14/11)/1.128≈1.1282、3σ̂≈3.385
+            //    → R1={9}、R2={0..8}、R3/R4 无（最长单调 2、最长交替 3）。
+            AstControlChart chart9 = new AstControlChart();
+            chart9.setSize(480, 320);
+            assert chart9.getViolationRules().equals(EnumSet.allOf(SpcRule.class))
+                    : "默认规则集应为全四, got " + chart9.getViolationRules();
+            boolean threwUoe = false;
+            try {
+                chart9.getViolationRules().add(SpcRule.R2);
+            } catch (UnsupportedOperationException e) {
+                threwUoe = true;
+            }
+            assert threwUoe : "getViolationRules 应不可变";
+            chart9.setSamples(RULE_MIX);
+            assert chart9.getViolations().equals(java.util.Arrays.asList(0, 1, 2, 3, 4, 5, 6, 7, 8, 9))
+                    : "默认全四判异 = R2 run 0..8 + R1 点 9, got " + chart9.getViolations();
+            chart9.setViolationRules(EnumSet.of(SpcRule.R1));
+            assert chart9.getViolations().equals(java.util.Arrays.asList(9))
+                    : "仅 R1 判异应恰 {9}, got " + chart9.getViolations();
+            BufferedImage img9 = render(chart9);
+            Rectangle plot9 = chart9.lastPlotRect();
+            CategoryScale cs9 = new CategoryScale(RULE_MIX.length);
+            double[] dm9 = chart9.domainForTest();
+            LinearScale vs9 = tickAlignedScale(dm9[0], dm9[1]);
+            int x9b = (int) Math.round(plot9.x + cs9.bandCenter(9) * plot9.width);
+            int y9b = chart9.plotYForTest(vs9, plot9, RULE_MIX[9]);
+            assert hasColorNear(img9, x9b, y9b, chart9.dangerInk(), DOT_R + 2) : "仅 R1 时越限点仍应标红";
+            int x3b = (int) Math.round(plot9.x + cs9.bandCenter(3) * plot9.width);
+            int y3b = chart9.plotYForTest(vs9, plot9, RULE_MIX[3]);
+            assert !hasRedNear(img9, x3b, y3b, DOT_R + 2) : "仅 R1 时 R2 内部点不应标红";
+            HoverInfo h3b = chart9.locateHover(x3b, y3b);
+            assert h3b != null && h3b.category == 3 : "R2 内部点应命中 hover";
+            assert tipText(h3b).contains("正常") : "仅 R1 时 R2 内部点归因应为 正常, got " + tipText(h3b);
+            HoverInfo h9b = chart9.locateHover(x9b, y9b);
+            assert tipText(h9b).contains("Nelson R1") : "越限点归因应含 Nelson R1, got " + tipText(h9b);
+            // 恢复全四：R2 内部点恢复标红且 hover 报 Nelson R2
+            chart9.setViolationRules(EnumSet.allOf(SpcRule.class));
+            assert chart9.getViolations().size() == 10 : "恢复全四判异应 0..9, got " + chart9.getViolations();
+            assert tipText(chart9.locateHover(x3b, y3b)).contains("Nelson R2")
+                    : "全四时 R2 内部点 hover 应报 Nelson R2";
+            assert hasRedNear(render(chart9), x3b, y3b, DOT_R + 2) : "全四时 R2 内部点应标红";
+            // 仅 R4：该数据无交替违规 → 判异空、越限点 hover 亦不报（归因只含启用规则）
+            chart9.setViolationRules(EnumSet.of(SpcRule.R4));
+            assert chart9.getViolations().isEmpty() : "仅 R4 无交替数据判异应为空";
+            assert tipText(chart9.locateHover(x9b, y9b)).contains("正常")
+                    : "仅 R4 时越限点 hover 应为 正常（R1 未启用）";
+            // 快照语义：外部集合后续变异不影响已设规则集
+            java.util.List<SpcRule> mutRules = new java.util.ArrayList<SpcRule>(
+                    EnumSet.of(SpcRule.R1, SpcRule.R4));
+            chart9.setViolationRules(mutRules);
+            mutRules.clear();
+            assert chart9.getViolationRules().size() == 2 : "规则集应为设置时快照（外部变异不影响）";
+            // IAE 全套（消息附值口径，与 SpcStatistics 规则集校验一致）
+            threw = false;
+            try {
+                chart9.setViolationRules(null);
+            } catch (IllegalArgumentException e) {
+                threw = e.getMessage() != null && e.getMessage().contains("rules must not be null");
+            }
+            assert threw : "null 规则集应抛 IAE 且消息含 rules must not be null";
+            threw = false;
+            try {
+                chart9.setViolationRules(new java.util.ArrayList<SpcRule>());
+            } catch (IllegalArgumentException e) {
+                threw = e.getMessage() != null && e.getMessage().contains("rules must not be empty");
+            }
+            assert threw : "空规则集应抛 IAE 且消息含 rules must not be empty";
+            threw = false;
+            try {
+                chart9.setViolationRules(java.util.Arrays.asList(SpcRule.R1, (SpcRule) null));
+            } catch (IllegalArgumentException e) {
+                threw = e.getMessage() != null && e.getMessage().contains("rules must not contain null");
+            }
+            assert threw : "含 null 规则应抛 IAE 且消息含 rules must not contain null";
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }
@@ -857,6 +928,13 @@ public class AstControlChart extends AstChart {
 
     /** 自检样本 ②（10 点缓变）：数据极值 12 在 UCL（≈13.85）之内——值域并入用例。 */
     private static final double[] GENTLE = {10, 11, 10, 11, 10, 11, 10, 12, 10, 11};
+
+    /**
+     * 自检样本 ③（12 点，判异规则集用例）：idx0-8 = 1（CL 下方同侧恰 9 点成 R2 run）、
+     * idx9 = 8（R1 尖峰）、idx10-11 = 1。CL=19/12≈1.5833、MR̄=14/11、σ̂≈1.1282、3σ̂≈3.385
+     * → 全四判异 = {0..9}（R2∪R1）；仅 R1 = {9}；仅 R4 = {}（最长交替 3）。
+     */
+    private static final double[] RULE_MIX = {1, 1, 1, 1, 1, 1, 1, 1, 1, 8, 1, 1};
 
     /** tooltip 全文本拼接（判异断言用）。 */
     private static String tipText(HoverInfo h) {
