@@ -304,10 +304,11 @@ public class AstUpload extends AstDisplayComponent {
     public void setUploadHandler(UploadHandler h) {
         this.handler = h;
         if (h != null) {
-            // 恢复：逐条 dispatch 挂起的 WAITING（handler 即答式回调会改状态但不增删
-            // 列表；按下标扫描 + dispatch 内部守卫足够）
-            for (int i = 0; i < items.size(); i++) {
-                dispatch(items.get(i));
+            // 恢复：逐条 dispatch 挂起的 WAITING。快照迭代——handler 即答式回调会在
+            // EDT 上同步触发监听器，监听器若 remove/addFiles 变异队列，按下标扫活列表
+            // 会跳项（审查 Minor ②）；dispatch 内部守卫对已不在队列的快照项失效静默。
+            for (Item it : new java.util.ArrayList<>(items)) {
+                dispatch(it);
             }
         }
         repaint();
@@ -420,6 +421,7 @@ public class AstUpload extends AstDisplayComponent {
         }
         it.status = Item.Status.WAITING;
         it.reason = null;
+        it.pct = 0;   // 清残留进度：重试行不得回显上一轮百分比（审查 Minor ①）
         fireChanged(it);
         dispatch(it);   // 再 dispatch（handler 为 null 时挂回 WAITING）
         syncHeader();
@@ -1459,6 +1461,24 @@ public class AstUpload extends AstDisplayComponent {
             assert t.getStatus() == AstUpload.Item.Status.SUCCESS : "retry 后重走全链至 SUCCESS";
             assert t.getReason() == null : "retry 清除旧 reason";
             assert t.getPct() == 100 : "retry 成功后 pct=100, got " + t.getPct();
+
+            // retry 清残留 pct（审查 Minor ①）：50% 失败 → retry（handler 暂不应答）
+            // → pct 立即归零，UPLOADING 行不回显上一轮进度
+            AstUpload ut2 = new AstUpload();
+            final AstUpload.Callback[] hold = {null};
+            ut2.setUploadHandler(new AstUpload.UploadHandler() {
+                public void upload(AstUpload.Item item, AstUpload.Callback cb) { hold[0] = cb; }
+            });
+            ut2.addFiles(fc);
+            AstUpload.Item t2 = ut2.getItems().get(0);
+            hold[0].progress(50);
+            hold[0].failure("中途失败");
+            assert t2.getStatus() == AstUpload.Item.Status.FAILED && t2.getPct() == 50
+                : "前置：50% 失败, got " + t2.getStatus() + "/" + t2.getPct();
+            ut2.retry(t2);
+            assert t2.getPct() == 0 : "retry 清残留 pct（不回显上一轮）, got " + t2.getPct();
+            assert t2.getStatus() == AstUpload.Item.Status.UPLOADING
+                : "retry 后 handler 非空 → 再 dispatch 至 UPLOADING";
         }});
 
         // ---- ⑹ EDT 收敛：后台线程回调 → 状态最终一致（spec §7-2，有界轮询）----
