@@ -5,6 +5,9 @@
 ---
 
 ## [未发布]
+### Wafer Map 比对模式（V2 首项）
+- Wafer Map 比对模式（V2）：AstWaferMap 新增 setCompareAgainst——基线差分可视化（同码 die 降饱和、异码 die 全彩 + danger 描边、悬停显示基线值），尺寸不符自动退出比对。既有用法零变化（默认关闭）。连续值 ColorScale/双 map 同屏 V2+。
+
 ### Select 键盘导航（V2 增量）
 - AstSelect 键盘导航（V2 增量）：弹层打开时 ↑/↓ 循环移动激活行（自动滚动入窗换窗）、Enter 选择/勾选、与实时筛选/鼠标点击共存；激活行高亮。既有用法零变化（弹层未开不劫持方向键）。
 

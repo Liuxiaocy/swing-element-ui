@@ -4,7 +4,9 @@
 （行业惯例），圆外不画（墨迹裁剪到晶圆内）；圆轮廓为 borderBase 系派生墨 1.5px 圆环，压在
 die 之上；notch（V 形缺口）/flat（弦切平底）支持 N/S/E/W 四方位（默认 S + NOTCH）；
 离散类别着色（默认 1=PASS、2=FAIL、3=EDGE，业务可覆盖）；die 悬停气泡显示
-`die (r,c) · 类别标签`（未注册码显示 `code=N`），时序纪律与 AstTimeline/AstTooltip 先例一致。
+`die (r,c) · 类别标签`（未注册码显示 `code=N`，比对模式追加「基线: X」行），时序纪律与
+AstTimeline/AstTooltip 先例一致；比对模式（`setCompareAgainst`）基线差分高亮——同码 die
+降饱和、异码 die 描边、悬停显示双侧值（见下文「比对模式」）。
 
 ```java
 import org.swelement.chart.WaferMapData;
@@ -38,8 +40,11 @@ waferMap.setNotch(AstWaferMap.NotchType.NOTCH, AstWaferMap.Orientation.S);
 | 方法 | 说明 |
 |---|---|
 | `AstWaferMap()` | 构造（默认注册 PASS/FAIL/EDGE，默认 notch = S + NOTCH） |
-| `setWaferData(WaferMapData)` | 设置数据（null 抛 IllegalArgumentException；换数据收起悬停气泡） |
+| `setWaferData(WaferMapData)` | 设置数据（null 抛 IllegalArgumentException；换数据收起悬停气泡；新数据尺寸与比对基线不符 → 自动退出比对） |
 | `getWaferData()` | 当前数据 |
+| `setCompareAgainst(WaferMapData)` | 进入比对模式：基线差分高亮（rows/cols 与当前数据不符抛 IllegalArgumentException，消息附值；null = 退出比对） |
+| `clearCompareAgainst()` | 退出比对模式（未在比对中为幂等空操作） |
+| `isCompareMode()` | 是否处于比对模式（已设非 null 基线） |
 | `setNotch(NotchType, Orientation)` | 缺口：`NotchType {NONE, NOTCH, FLAT}` × `Orientation {N, S, E, W}`（任一为 null 抛 IllegalArgumentException） |
 | `setCategory(int code, String label, Color color)` | 类别注册/覆盖（code ≥ 0，-1 为 NONE 保留码；label/color 非 null） |
 | `resetCategories()` | 恢复默认类别 1=PASS、2=FAIL、3=EDGE |
@@ -73,9 +78,48 @@ waferMap.resetCategories(); // 恢复 PASS/FAIL/EDGE 默认（色回主题派生
 配合 `AstTable` 行选中回调在业务代码里重建数据并调用 `setWaferData` 即可（换数据时
 组件自动收起旧悬停气泡并重绘）。
 
+## 比对模式
+
+`setCompareAgainst` 以基线数据做逐 die 差分高亮（MES 两批次对比/返工前后场景）；基线与当前
+数据相互独立（不要求同一实例），rows/cols 必须与当前数据一致（不符抛 IllegalArgumentException，
+消息附 `baseline=Rx C` 与 `data=Rx C` 值）；传 null 或 `clearCompareAgainst()` 退出比对。
+
+```java
+import org.swelement.chart.WaferMapData;
+import org.swelement.ui.AstWaferMap;
+
+// MES 两批次对比：本批次 wafer 与基线批次 baseline 逐 die 差分
+int[][] nowCodes = {
+        {-1, 1, 1, 1, -1}, {1, 2, 1, 1, 1}, {1, 1, 1, 2, 1},
+        {1, 3, 1, 1, 1}, {-1, 1, 1, 1, -1}};
+int[][] baseCodes = {
+        {-1, 1, 1, 1, -1}, {1, 1, 1, 1, 1}, {1, 1, 1, 1, 1},
+        {1, 3, 1, 1, 1}, {-1, 1, 1, 1, -1}};
+WaferMapData wafer = new WaferMapData(5, 5, nowCodes);
+WaferMapData baseline = new WaferMapData(5, 5, baseCodes);
+
+AstWaferMap waferMap = new AstWaferMap();
+waferMap.setWaferData(wafer);
+waferMap.setCompareAgainst(baseline); // 进入比对（isCompareMode() = true）
+waferMap.clearCompareAgainst();       // 退出比对（渲染逐像素还原）
+```
+
+渲染语义（叠加式，不改几何——die 有效性判据/网格线/圆环/notch 照常；比对关渲染与未比对
+逐像素一致）：
+
+- **同码 die**（基线码 = 当前码，含双 NONE 不画）：按类别色 **35% alpha 降饱和**（低存在感）。
+- **异码 die**（基线码 ≠ 当前码，含基线 NONE/当前非 NONE 或反向）：当前类别色**全彩 +
+  2px danger 派生墨描边**（非文本 3:1，双主题达标）。
+- **基线有 die/当前无 die**（移除差异）：仅描边高亮，无填充。
+- **tooltip**：比对模式气泡追加第二行「基线: X」（X = 基线类别 label，未注册码显示 `code=N`）。
+- **自动退出**：`setWaferData` 新数据尺寸（rows/cols）与基线不符 → 自动退出比对
+  （`isCompareMode()` 变 false，基线丢弃）。
+
 ## V1 边界
 
-以下能力不在 V1 范围（spec §3）：双 map 叠加比对模式、连续值 ColorScale 模式、
-die 点击选中/多选、defect 点叠加、Edge exclusion 环参数、SVG 导出。
+比对模式已入 V1（2026-09-26-wafer-compare spec §1 范围裁定，见上文「比对模式」节）；以下
+仍不在 V1 范围（spec §4）：连续值 ColorScale 模式、双 map 同屏、差分统计（新增/修复计数
+角标）、业务语义差分（新增失效 vs 修复需类别语义）、比对模式下 die 点击选择、die 点击
+选中/多选、defect 点叠加、Edge exclusion 环参数、SVG 导出。
 
 自检：`java -ea -cp out org.swelement.ui.AstWaferMap`（数据模型另见 `java -ea -cp out org.swelement.chart.WaferMapData`）
