@@ -5,6 +5,9 @@
 ---
 
 ## [未发布]
+### I-MR 联图（SPC V2）
+- I-MR 联图（SPC V2）：AstControlChart 新增 setShowMr——主图下方 MR 副图（移动极差柱 + D4 控制上限线，共享类目轴，MR_i 归属类目 i+1）；SpcStatistics 补 D3/D4 系数与 mrLimits（σ̂=0 容忍口径对齐）。既有用法零变化（默认关闭）。
+
 ### 表格组件页（文档收尾）
 - 文档：新增 AstTable 组件页（docs/components/table.md）——快速开始/数据操作/排序筛选/编辑（类型化编辑器、Ctrl+V 矩形粘贴事务语义、脏行批量提交）/导出（CSV/TSV/剪贴板）/合并与冻结/行展开·合计·右键·空态全量语义 + 公开成员全列方法表（3 构造器 + 43 方法，列定义 AstTableColumn 全 API 一并列入），api-checklist 台账同步闭合旗舰组件文档缺口；示例片段经 DocSnippetCheck 真编译把关。
 

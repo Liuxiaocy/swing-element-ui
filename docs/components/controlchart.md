@@ -30,6 +30,7 @@ chart.getViolations();        // Nelson 1-4 判异点索引（升序）
 | `getControlLimits()` | {CL, UCL, LCL}（样本 <2 时 null） |
 | `getViolations()` | 判异点索引（升序只读视图） |
 | `getCapabilitySummary()` | `"σ̂=1.5864 Cp=1.05 Cpk=1.04"` 式摘要；未设规格限/样本 <2/零变异为空串 |
+| `setShowMr(boolean)` / `isShowMr()` | I-MR 联图开关（默认 false——关闭时渲染与单图逐像素一致；开启后主图下方追加 MR 副图，见下节） |
 | `setTitle(String)` / `setLegendVisible(boolean)` | 同 AstChart 基类 |
 
 ## 判异口径（Nelson 1-4）
@@ -58,9 +59,38 @@ chart.addReferenceLine(1.05, "USL"); // 上规格限：用户参考线（默认 
 chart.addReferenceLine(0.95, "LSL"); // 下规格限
 ```
 
+## I-MR 联图（showMr）
+
+`setShowMr(true)` 开启 SPC 标准双图：主图（I 图，全部能力不变）高度压缩至原约 70%，
+间隙 spaceSm 后下方约 22% 为 MR 副图——移动极差柱（primary 派生墨）+ MR UCL 虚线
+（danger 派生墨，"MR UCL" 标签）+ 副图右上 "MR" 标注。两图共享类目 x 轴（带中心一致），
+x 类目标签移至副图下方。默认关闭——`setShowMr(false)` 渲染与单图逐像素一致：
+
+```java
+import org.swelement.ui.AstControlChart;
+
+AstControlChart chart = new AstControlChart();
+chart.setTitle("晶圆厚度 SPC（I-MR）");
+chart.setSamples(new double[]{9.98, 10.02, 10.01, 9.99, 10.03, 10.0, 9.97, 10.04,
+        10.01, 10.02, 10.05, 9.99});
+chart.setShowMr(true);  // 主图下方追加 MR 副图（移动极差柱 + D4 控制上限线）
+```
+
+口径说明：
+
+- MR_i = |x_i − x_{i−1}| 绘制在**类目 i+1 中心**（行业惯例：极差归属后点），首类目无柱；
+- MR 值域 0..max(D4×MR̄, MR 极值)×1.05；零变异（σ̂=0，全等值）时 MR 全 0、
+  MR UCL 线贴副图底；
+- 统计口径 = `SpcStatistics.mrLimits(v)` → {LCL, UCL} = {D3×MR̄, D4×MR̄}
+  （D3=0、D4=3.267，n=2 移动极差系数；MR̄=0 容忍为 {0,0}，与 imrLimits 的
+  σ̂=0 口径一致）；
+- 主图 hover/判异点/能力角标/参考线能力不变（hover 命中限定主图区）；MR 副图
+  V1 无 hover、无判异。
+
 ## V1 边界
 
-- MR 联图为 V2（移动极差序列可经 `SpcStatistics.movingRanges` 自行取用）；
+- I-MR 联图已入 V1（见上节）；MR 判异、MR hover、X̄-R 子组变体、联动缩放为 V2+
+  （MR 序列仍可经 `SpcStatistics.movingRanges` 自行取用）；
 - 样本须全有限（NaN/±∞ 抛 IllegalArgumentException），样本 <2 时不绘制序列且控制限为 null；
 - 零变异平线（σ̂=0，如传感器平线/停线）为合法输入：判异为空（无变异无从判异）、
   控制限塌缩为 {CL, CL, CL}、能力摘要为空串，图退化为 CL 处平线；
