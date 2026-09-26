@@ -449,6 +449,10 @@ echo --- AstWizard self-check（B3）---
 "%JRUN%" -ea -cp out org.swelement.ui.AstWizard
 if %ERRORLEVEL% NEQ 0 ( echo AstWizard self-check FAILED & exit /b 1 )
 
+echo --- AstUpload self-check（V2）---
+"%JRUN%" -ea -cp out org.swelement.ui.AstUpload
+if %ERRORLEVEL% NEQ 0 ( echo AstUpload self-check FAILED & exit /b 1 )
+
 echo --- Docs consistency (snippets / links / commands) ---
 "%JAVAC%" -encoding UTF-8 -cp out -d out tools\DocSnippetCheck.java
 if %ERRORLEVEL% NEQ 0 ( echo DocSnippetCheck compile FAILED & exit /b 1 )
