@@ -850,6 +850,33 @@ public class AstBarChart extends AstChart {
             int ySHz = startYHz + (barHH + gapHz) + barHH / 2; // si=1（良率）条带中心
             assert colorNear(imgHz, tipX2 - 3, ySHz, cS)
                     : "横向模式副轴系列应按主轴渲染（柱尖在主域 5% 处）";
+
+            // ⑫-8 退化路径不崩（Line ⑪-5 的 Bar 对应物，spec §7-7）：副轴全 NaN（域 {0,1}
+            //      照开右带）；副轴全等值（退化 dmax=dmin+1）；全部系列登记副轴（主域 {0,1} 照画）
+            ChartData dNaNB = new ChartData(java.util.Arrays.asList("一", "二", "三"));
+            dNaNB.addSeries(new Series("主", 10d, 20d, 30d));
+            dNaNB.addSeries(new Series("空", java.util.Arrays.asList(null, null, null)));
+            AstBarChart bNaN = new AstBarChart(dNaNB);
+            bNaN.setSize(480, 320);
+            bNaN.setSeriesAxis(1, 1);
+            render(bNaN); // 不抛异常即通过
+            assert bNaN.hasSecondarySeries() && bNaN.innerPlotRect().width < bNaN.lastPlotRect().width
+                    : "副轴全 NaN 仍应开启右带（域 {0,1} 照画）";
+            ChartData dEqB = new ChartData(java.util.Arrays.asList("一", "二", "三"));
+            dEqB.addSeries(new Series("主", 10d, 20d, 30d));
+            dEqB.addSeries(new Series("恒", 50d, 50d, 50d));
+            AstBarChart bEq = new AstBarChart(dEqB);
+            bEq.setSize(480, 320);
+            bEq.setSeriesAxis(1, 1);
+            render(bEq); // 全等值退化 dmax=dmin+1，不抛异常即通过
+            AstBarChart bAll = new AstBarChart(dualSample());
+            bAll.setSize(480, 320);
+            bAll.setSeriesAxis(0, 1);
+            bAll.setSeriesAxis(1, 1);
+            double[] allDmB = bAll.domain();
+            assert allDmB[0] == 0d && allDmB[1] == 1d
+                    : "全部系列登记副轴时主域应退化 {0,1}, got " + java.util.Arrays.toString(allDmB);
+            render(bAll); // 主轴 {0,1} 照画，不抛异常即通过
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }

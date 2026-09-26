@@ -1037,6 +1037,40 @@ public class AstLineChart extends AstChart {
             assert brushHits.equals(java.util.Arrays.asList(1, 2))
                     : "副轴开启时 brush 应按 inner 口径命中类目 1、2, got " + brushHits;
             dual.setBrushEnabled(false);
+
+            // ⑪-7 缩略条分域（计划验收②/spec §4）：开启 dataZoom 后缩略条内副轴系列须按
+            //      副域渲染——良率 cat2=50 在副域 [-8,108] 的顶点 y 应恰为带垂直中点；
+            //      若回归为主域 [-80,1080] 渲染则落在带下部 ~21/24 处（断言必红）
+            dual.setZoomEnabled(true);
+            BufferedImage imgThumb = render(dual);
+            Rectangle band7 = dual.zoomBandRect();
+            assert band7 != null && band7.width > 0 && band7.height > 0 : "开启 zoom 后应有滑块带";
+            int thumbX = band7.x + (int) Math.round(cs4.bandCenter(2) * band7.width);
+            int expThumbY = (int) Math.round(band7.y + band7.height
+                    * (1d - new LinearScale(-8d, 108d).normalize(50d)));
+            // 探针匹配口径：1px 缩略线经 AA 栅格化，整数顶点处两行各 ~50% 覆盖——
+            // colorNear 的 alpha≥200 门在此恒空（⑤d 全带扫描能命中是靠多段斜坡的整像素），
+            // 故降为 alpha≥140 + tol 60（槽 0 蓝与槽 1 绿 B 通道距离 81>60，互相不可假匹配；
+            // 手柄/轨道灰距顶点列甚远），并在顶点列 ±4px 窗口内取最高墨行。
+            int thumbY = -1;
+            Color cSThumb = colorOf(dual, 1);
+            for (int y = band7.y; y < band7.y + band7.height && thumbY < 0; y++) {
+                for (int x = thumbX - 4; x <= thumbX + 4 && thumbY < 0; x++) {
+                    int p = imgThumb.getRGB(x, y);
+                    if (((p >>> 24) & 0xFF) < 140) continue;
+                    int r = (p >> 16) & 0xFF, g = (p >> 8) & 0xFF, b = p & 0xFF;
+                    if (Math.abs(r - cSThumb.getRed()) <= 60 && Math.abs(g - cSThumb.getGreen()) <= 60
+                            && Math.abs(b - cSThumb.getBlue()) <= 60) {
+                        thumbY = y;
+                    }
+                }
+            }
+            assert thumbY >= 0 : "缩略条内应有副轴系列墨（顶点列 ±4 窗口）";
+            assert Math.abs(thumbY - expThumbY) <= 2
+                    : "缩略条副轴系列应按副域渲染, got y=" + thumbY + " exp " + expThumbY
+                      + " (主域渲染位置≈" + (int) Math.round(band7.y + band7.height
+                          * (1d - new LinearScale(-80d, 1080d).normalize(50d))) + ")";
+            dual.setZoomEnabled(false);
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }

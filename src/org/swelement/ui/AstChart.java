@@ -934,6 +934,7 @@ public abstract class AstChart extends AstDisplayComponent {
      * @param ticks 副轴刻度
      */
     protected void paintSecondaryYAxis(Graphics2D g2, Rectangle plot, LinearScale ys, double[] ticks) {
+        if (ticks == null || ticks.length == 0) return; // 与 secondaryBandWidth 的 null 防御契约一致
         g2.setFont(theme().getFontCaption());
         FontMetrics fm = g2.getFontMetrics();
         int gap = theme().getSpaceXs();
