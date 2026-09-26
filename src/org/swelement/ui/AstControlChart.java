@@ -205,6 +205,15 @@ public class AstControlChart extends AstChart {
             if (e.id().equals(id))
                 throw new IllegalArgumentException("duplicate custom rule id: id=" + id);
         }
+        // 事务性登记（审查 Minor ①）：先对当前样本试算一次——用户规则抛异常或返回
+        // null 时不向登记表遗留半注册状态（「校验失败不改登记表」既有纪律延伸）。
+        // σ̂=0 时规则本就不会被调用，跳过试算（与 recompute 守卫同口径）。
+        if (samples != null && samples.length >= 2 && limits != null && sigma > 0) {
+            java.util.List<Integer> trial = r.violations(samples, limits[0], sigma);
+            if (trial == null)
+                throw new IllegalArgumentException(
+                    "custom rule violations() must not return null: id=" + id);
+        }
         customRules.add(r);
         recomputeViolations();
         repaint();
