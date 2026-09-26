@@ -48,6 +48,9 @@ import java.util.List;
  * 离开绘图区后面板保留 600ms 宽限期，期内重入则取消隐藏并平滑飞向新鼠标位置，
  * 移动过程中展示数据随命中图元实时更新。
  * 参考线：addReferenceLine 系列（横向数据坐标线，值域自动并入；P1-D①）。
+ * 通用双 Y 轴（V2 备忘池）：setSeriesAxis 逐系列登记左主轴/右副轴 + paintSecondaryYAxis
+ * 右轴通用绘制——外层 plot 不动，副轴带宽由消费子类在 paintPlot 内层收缩承载
+ * （AstParetoChart 零风险先例提升为基类机制；默认未登记渲染逐像素零变化）。
  */
 public abstract class AstChart extends AstDisplayComponent {
 
@@ -193,6 +196,19 @@ public abstract class AstChart extends AstDisplayComponent {
             BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 0f, new float[]{4f, 4f}, 0f);
     private static final Stroke REF_SOLID_STROKE = new BasicStroke(1f,
             BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
+
+    // ==================== 通用双 Y 轴（V2 备忘池，spec §2） ====================
+
+    /**
+     * 系列值轴登记表（键=Series 实例身份，值=0 左主轴 / 1 右副轴）。按实例身份而非
+     * 名称/位置存储——系列增删/重排后登记不串位（图例 fade 按名称匹配的教训反面：
+     * 此处语义恰是「同一实例」而非「同一名字」）；removeSeries 后残留条目无害
+     * （查询恒走 {@link #getSeriesAxis} 兜底 0，渲染只遍历 data 内的系列）。
+     */
+    private final java.util.IdentityHashMap<Series, Integer> seriesAxis =
+            new java.util.IdentityHashMap<Series, Integer>();
+    /** 副轴名称（null = 不显示，默认 null；沿右缘旋转 +90°，与左轴 -90° 镜像）。 */
+    private String secondaryAxisName;
 
     /** 图例项模型：名称/颜色/是否启用/点击回调。 */
     protected static final class LegendItem {
@@ -807,6 +823,152 @@ public abstract class AstChart extends AstDisplayComponent {
         double[] t = LinearScale.niceTicks(dm0, dm1, 5);
         return t.length > 1 ? new LinearScale(t[0], t[t.length - 1])
                             : new LinearScale(dm0, dm1);
+    }
+
+    // ==================== 通用双 Y 轴（V2 备忘池，spec §2-§5） ====================
+
+    /**
+     * 系列值轴登记：0=左主轴（默认，未登记系列恒主轴），1=右副轴；其他值 IAE 附值
+     * （否决枚举——两轴已满，第三轴无语义）。按 Series 实例身份存储（IdentityHashMap）
+     * ——系列增删/重排后登记不串位。任意变更 → repaint（外层 plot 布局不变，
+     * 内层收缩由子类 paintPlot 承载，无需 revalidate）。
+     *
+     * @param s    目标系列（null → IAE）
+     * @param axis 0=左主轴 / 1=右副轴
+     * @throws IllegalArgumentException s 为 null 或 axis ∉ {0,1}（消息附违规值）
+     */
+    public void setSeriesAxis(Series s, int axis) {
+        if (s == null) throw new IllegalArgumentException("series cannot be null");
+        if (axis != 0 && axis != 1) {
+            throw new IllegalArgumentException("axis must be 0 or 1: axis=" + axis);
+        }
+        seriesAxis.put(s, axis);
+        repaint();
+    }
+
+    /**
+     * 便捷重载：seriesIndex 经 {@code getChartData().getSeries()} 解析后委托上者。
+     *
+     * @param seriesIndex 系列绝对下标（getChartData().getSeries() 序）
+     * @param axis        0=左主轴 / 1=右副轴
+     * @throws IllegalArgumentException 未设数据或 seriesIndex 越界（消息附违规值）
+     */
+    public void setSeriesAxis(int seriesIndex, int axis) {
+        if (data == null) throw new IllegalArgumentException("no chart data set");
+        List<Series> list = data.getSeries();
+        if (seriesIndex < 0 || seriesIndex >= list.size()) {
+            throw new IllegalArgumentException(
+                    "seriesIndex out of range: index=" + seriesIndex);
+        }
+        setSeriesAxis(list.get(seriesIndex), axis);
+    }
+
+    /** 系列值轴：0=左主轴。未登记 / null → 0（兜底主轴，spec §2）。 */
+    public int getSeriesAxis(Series s) {
+        Integer a = s == null ? null : seriesAxis.get(s);
+        return a == null ? 0 : a.intValue();
+    }
+
+    /**
+     * 副轴名称（null = 不显示，默认 null）：沿右缘旋转 +90°、垂直居中于绘图区，
+     * 位于刻度文字带外侧一格间距。仅影响 {@link #paintSecondaryYAxis} 的名称绘制，
+     * 不触发外层布局变化（右带由子类内层收缩承载）。
+     */
+    public void setSecondaryAxisName(String name) {
+        secondaryAxisName = name;
+        repaint();
+    }
+
+    /** 副轴名称（null = 不显示）。 */
+    public String getSecondaryAxisName() { return secondaryAxisName; }
+
+    /**
+     * 是否存在可见副轴系列：data 非空且存在 {@code isVisible() && getSeriesAxis==1}
+     * 的系列。子类据此决定内层收缩与副轴绘制；隐藏全部副轴系列后自动回落单轴
+     * （几何逐值回到 inner==plot，spec §3 零回归口径）。
+     */
+    protected boolean hasSecondarySeries() {
+        if (data == null) return false;
+        for (Series s : data.getSeries()) {
+            if (s.isVisible() && getSeriesAxis(s) == 1) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 副轴刻度带宽度：最宽刻度数字 + 一格间距；名称非空再加名称带（一行 caption 高
+     * + 间距）——与左轴 axisInsets 口径镜像（左轴 = 最宽刻度 + spaceXs，名称带由基类
+     * 统一加成）。子类在 paintPlot 内层收缩前调用；fm 须为 caption 字体（与绘制同源）。
+     *
+     * @param fm    caption 字体量测（与 {@link #paintSecondaryYAxis} 同源）
+     * @param ticks 副轴刻度（通常 {@code LinearScale.niceTicks(副域, 5)}）
+     */
+    protected int secondaryBandWidth(FontMetrics fm, double[] ticks) {
+        int w = 0;
+        if (ticks != null && ticks.length > 1) {
+            double step = ticks[1] - ticks[0];
+            for (double t : ticks) {
+                w = Math.max(w, fm.stringWidth(LinearScale.formatTick(t, step)));
+            }
+        }
+        w += theme().getSpaceXs();
+        if (secondaryAxisName != null) w += fm.getHeight() + theme().getSpaceXs();
+        return w;
+    }
+
+    /**
+     * 右副轴通用绘制：右缘竖轴线（borderLighter，与左轴轴线/网格同档——评审批 D
+     * 惯例）+ 右侧刻度文字（axisTextColor，plot 右缘外一格间距处左对齐；域外刻度
+     * 防御同 {@link #paintYAxis}——比例尺域外的刻度跳过，防 normalize 钳边致字形
+     * 粘连）+ 可选名称（{@link #setSecondaryAxisName} 非 null 时沿右缘旋转 +90°，
+     * 位于刻度文字带外侧一格间距、垂直居中于绘图区；+2 基线微调同 paintAxisNames
+     * ——+90° 字形自基线向右伸展，基线即字形内缘）。
+     * <p>调用位次与左轴同层：<b>轴/网格之后、参考线与系列之前</b>（spec §3）。
+     * plot 传<b>内层收缩矩形</b>——副轴开启时子类已按 {@link #secondaryBandWidth}
+     * 收缩，右轴画在内层右缘，带宽恰容刻度与名称（Pareto 内嵌右轴同款几何）。
+     * 文字 AA 由 {@link #axisTextColor} 保证（≥4.5:1，spec §7-8）。
+     *
+     * @param g2    图形上下文
+     * @param plot  绘图区（副轴开启时为内层收缩矩形）
+     * @param ys    副轴比例尺（tickAlignedScale 域对齐）
+     * @param ticks 副轴刻度
+     */
+    protected void paintSecondaryYAxis(Graphics2D g2, Rectangle plot, LinearScale ys, double[] ticks) {
+        g2.setFont(theme().getFontCaption());
+        FontMetrics fm = g2.getFontMetrics();
+        int gap = theme().getSpaceXs();
+        int ax = plot.x + plot.width;
+        // 右缘轴线（与左轴轴线/网格同档）
+        g2.setColor(theme().getBorderLighter());
+        g2.drawLine(ax, plot.y, ax, plot.y + plot.height);
+        // 右侧刻度文字（左对齐 plot 右缘 + gap；域外刻度防御同 paintYAxis）
+        g2.setColor(axisTextColor(theme()));
+        double dmin = ys.getDomainMin(), dmax = ys.getDomainMax();
+        double step = ticks.length > 1 ? ticks[1] - ticks[0] : 1d;
+        for (double t : ticks) {
+            if (t < dmin - 1e-9 || t > dmax + 1e-9) continue;
+            int py = plotY(ys, plot, t);
+            g2.drawString(LinearScale.formatTick(t, step), ax + gap,
+                    py + fm.getAscent() / 2f - 1f);
+        }
+        // 可选副轴名称：刻度带外侧一格间距，垂直居中；旋转 +90°（左轴 -90° 镜像）
+        if (secondaryAxisName != null) {
+            Graphics2D g3 = (Graphics2D) g2.create();
+            try {
+                int tickW = 0;
+                if (ticks.length > 1) {
+                    for (double t : ticks) {
+                        tickW = Math.max(tickW, fm.stringWidth(LinearScale.formatTick(t, step)));
+                    }
+                }
+                int x = ax + gap + tickW + gap + 2; // +2 旋转基线微调（paintAxisNames 同式）
+                g3.translate(x, plot.y + plot.height / 2f);
+                g3.rotate(Math.PI / 2);
+                g3.drawString(secondaryAxisName, -fm.stringWidth(secondaryAxisName) / 2f, 0f);
+            } finally {
+                g3.dispose();
+            }
+        }
     }
 
     // ==================== 布局与绘制 ====================
@@ -2142,6 +2304,169 @@ public abstract class AstChart extends AstDisplayComponent {
             org.swelement.core.theme.ThemeManager.setCurrent(savedInkTheme);
         }
         assert org.swelement.core.theme.ThemeManager.getCurrent().getName().equals(savedInkTheme)
+                : "恢复主题现场";
+
+        // ⑩ 通用双 Y 轴（V2 备忘池，spec §2/§7）：系列轴登记机构——查询兜底 / IAE 守卫 /
+        //    身份语义 / hasSecondarySeries 随可见性切换；右轴通用绘制以桩 paintPlot 直接
+        //    调用做像素探针（Line/Bar 消费子类的整图门禁在各子类 selfCheck）。
+        class SecAxisStub extends AstChart {
+            Rectangle lastPlot;
+            int repaints = 0;
+            @Override public void repaint() { repaints++; super.repaint(); }
+            @Override
+            protected Point axisInsets(FontMetrics fm) { return new Point(30, 18); }
+            @Override
+            protected void paintPlot(Graphics2D g2, Rectangle plot, float enterP, float tweenP) {
+                // 桩固定刻度 0/50/100：左轴 + 右轴同框。按 paintSecondaryYAxis 契约传
+                // 内层收缩矩形（右带 80px 预留在组件内，名称/刻度不被组件缘裁剪）
+                Rectangle inner = new Rectangle(plot.x, plot.y, plot.width - 80, plot.height);
+                paintYAxis(g2, inner, new LinearScale(0d, 100d), new double[]{0d, 50d, 100d});
+                paintSecondaryYAxis(g2, inner, new LinearScale(0d, 100d), new double[]{0d, 50d, 100d});
+                lastPlot = inner;
+            }
+            @Override
+            protected HoverInfo locateHover(int px, int py) { return null; }
+            @Override
+            protected List<Integer> hitTestBrush(Rectangle selection) { return Collections.<Integer>emptyList(); }
+            @Override
+            protected List<double[]> brushPoints(List<Integer> indices) { return Collections.<double[]>emptyList(); }
+        }
+        SecAxisStub sc = new SecAxisStub();
+        ChartData sd = new ChartData(java.util.Arrays.asList("一", "二", "三"));
+        Series sa = new Series("A", 10d, 20d, 30d);
+        Series sb = new Series("B", 1d, 2d, 3d);
+        sd.addSeries(sa);
+        sd.addSeries(sb);
+        sc.setChartData(sd);
+        sc.setSize(480, 320);
+
+        // ⑩-1 兜底：未登记 / null 恒主轴 0（spec §2「未登记系列恒主轴」）
+        assert sc.getSeriesAxis(sa) == 0 && sc.getSeriesAxis(sb) == 0 && sc.getSeriesAxis(null) == 0
+                : "未登记/null 系列应兜底主轴 0";
+        assert !sc.hasSecondarySeries() : "未登记时不应有副轴系列";
+
+        // ⑩-2 登记/重载回读 + 变更 repaint + hasSecondarySeries 随登记与可见性切换
+        int rp0 = sc.repaints;
+        sc.setSeriesAxis(sb, 1);
+        assert sc.repaints > rp0 : "setSeriesAxis 变更应调度 repaint";
+        assert sc.getSeriesAxis(sb) == 1 : "登记后应回读 1";
+        assert sc.hasSecondarySeries() : "存在可见副轴系列 → true";
+        sb.setVisible(false);
+        assert !sc.hasSecondarySeries() : "副轴系列全部隐藏 → false";
+        sb.setVisible(true);
+        assert sc.hasSecondarySeries() : "副轴系列恢复可见 → true";
+        sc.setSeriesAxis(0, 1);
+        assert sc.getSeriesAxis(sa) == 1 : "index 重载应解析到对应系列实例";
+        sc.setSeriesAxis(sa, 0);
+
+        // ⑩-3 IAE 守卫（消息附违规值，spec §7-6）
+        boolean secThrew = false;
+        try {
+            sc.setSeriesAxis(sa, 2);
+        } catch (IllegalArgumentException e) {
+            secThrew = e.getMessage() != null && e.getMessage().contains("axis=2");
+        }
+        assert secThrew : "axis=2 应抛 IAE 且附值";
+        secThrew = false;
+        try {
+            sc.setSeriesAxis(-1, 1);
+        } catch (IllegalArgumentException e) {
+            secThrew = e.getMessage() != null && e.getMessage().contains("-1");
+        }
+        assert secThrew : "seriesIndex=-1 应抛 IAE 且附值";
+        secThrew = false;
+        try {
+            sc.setSeriesAxis(null, 1);
+        } catch (IllegalArgumentException e) {
+            secThrew = true;
+        }
+        assert secThrew : "null series 应抛 IAE";
+
+        // ⑩-4 身份语义（IdentityHashMap）：登记随实例而非名称/位置——removeSeries 后
+        //    其余系列不串位、同名新 Series 实例不继承登记、残留条目无害
+        sc.setSeriesAxis(sb, 0); // 复位 ⑩-2 的登记，隔离本节断言
+        sc.setSeriesAxis(sa, 1);
+        sd.removeSeries(sa);
+        assert sc.getSeriesAxis(sb) == 0 : "removeSeries 后其余系列登记不得串位";
+        Series sa2 = new Series("A", 5d, 6d, 7d);
+        sd.addSeries(sa2);
+        assert sc.getSeriesAxis(sa2) == 0 : "同名新 Series 实例不得继承登记（身份语义）";
+        assert sc.getSeriesAxis(sa) == 1 : "残留条目按身份查询保持原登记（无害）";
+        sd.addSeries(sa); // 原实例回归：登记仍随实例生效
+        assert sc.getSeriesAxis(sa) == 1 && sc.hasSecondarySeries() : "重新加回后登记仍随实例";
+
+        // ⑩-5 右轴通用绘制像素探针：右脊线（borderLighter）+ 右刻度文字 + 名称墨（对照渲染）
+        BufferedImage secImg = render(sc);
+        Rectangle secPlot = sc.lastPlot;
+        Color spineC = theme().getBorderLighter();
+        int spineX = secPlot.x + secPlot.width;
+        int spineInk = 0;
+        for (int y = secPlot.y; y < secPlot.y + secPlot.height; y++) {
+            Color spinePix = new Color(secImg.getRGB(spineX, y));
+            if (Math.abs(spinePix.getRed() - spineC.getRed()) <= 12
+                    && Math.abs(spinePix.getGreen() - spineC.getGreen()) <= 12
+                    && Math.abs(spinePix.getBlue() - spineC.getBlue()) <= 12) {
+                spineInk++;
+            }
+        }
+        assert spineInk >= secPlot.height / 2 : "右缘应有 borderLighter 脊线, got " + spineInk;
+        // 右刻度文字：脊线右侧一格间距起的带内应有深色文字墨（刻度 0/50/100 逐档探）
+        boolean secTickInk = false;
+        for (double t : new double[]{0d, 50d, 100d}) {
+            int ty = secPlot.y + (int) Math.round(secPlot.height * (1d - t / 100d));
+            for (int dx = 2; dx < 40 && !secTickInk; dx++) {
+                for (int dy = -9; dy <= 9 && !secTickInk; dy++) {
+                    int tickPix = secImg.getRGB(spineX + dx, ty + dy);
+                    if (((tickPix >>> 24) & 0xFF) >= 200
+                            && Math.max((tickPix >> 16) & 0xFF,
+                                        Math.max((tickPix >> 8) & 0xFF, tickPix & 0xFF)) < 170) {
+                        secTickInk = true; // 深色文字墨（浅主题下 axisTextColor 恒深）
+                    }
+                }
+            }
+        }
+        assert secTickInk : "脊线右侧应有副轴刻度文字墨";
+        // 带宽口径：band = 最宽刻度 + gap（名称 null 不加名称带）——与左轴 axisInsets 镜像
+        java.awt.Graphics2D secTmpG = secImg.createGraphics();
+        FontMetrics secFm = secTmpG.getFontMetrics(theme().getFontCaption());
+        secTmpG.dispose();
+        int expBand = secFm.stringWidth("100") + theme().getSpaceXs();
+        assert sc.secondaryBandWidth(secFm, new double[]{0d, 50d, 100d}) == expBand
+                : "secondaryBandWidth 应为最宽刻度+gap, got " + sc.secondaryBandWidth(secFm, new double[]{0d, 50d, 100d})
+                  + " exp " + expBand;
+        // 名称：开启后带内加宽一个名称带、刻度带外侧出现新墨（与关闭态对照防空通过）
+        BufferedImage secNoName = render(sc);
+        sc.setSecondaryAxisName("良率");
+        assert "良率".equals(sc.getSecondaryAxisName()) : "副轴名 getter 应回读";
+        BufferedImage secNamed = render(sc);
+        int secNameBand = secFm.getHeight() + theme().getSpaceXs();
+        assert sc.secondaryBandWidth(secFm, new double[]{0d, 50d, 100d}) == expBand + secNameBand
+                : "名称非空时 band 应加宽一个名称带";
+        boolean nameDiff = false;
+        int nameX0 = spineX + theme().getSpaceXs() + secFm.stringWidth("100") + theme().getSpaceXs();
+        for (int y = secPlot.y + secPlot.height / 4;
+                y < secPlot.y + secPlot.height * 3 / 4 && !nameDiff; y++) {
+            for (int x = Math.max(0, nameX0 - 4);
+                    x < Math.min(secNamed.getWidth(), nameX0 + secFm.getHeight() + 4); x++) {
+                if (secNamed.getRGB(x, y) != secNoName.getRGB(x, y)) { nameDiff = true; break; }
+            }
+        }
+        assert nameDiff : "副轴名称应在刻度带外侧出现旋转墨（对照渲染）";
+        sc.setSecondaryAxisName(null);
+
+        // ⑩-6 副轴文字 AA（spec §7-8）：右轴刻度/名称走 axisTextColor，双主题对图表
+        //      表面 fillBlank ≥4.5:1（WCAG AA 最高优先级）
+        String secSaved = org.swelement.core.theme.ThemeManager.getCurrent().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                org.swelement.core.theme.Theme st = org.swelement.core.theme.ThemeManager.getCurrent();
+                assertContrast(axisTextColor(st), st.getFillBlank(), tn + " 副轴刻度/名称文字", 4.5f);
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(secSaved);
+        }
+        assert org.swelement.core.theme.ThemeManager.getCurrent().getName().equals(secSaved)
                 : "恢复主题现场";
 
         System.out.println("AstChart self-check OK");
