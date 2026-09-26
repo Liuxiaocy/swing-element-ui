@@ -1120,6 +1120,9 @@ public class ComponentShowcase {
         path.setBorder(new EmptyBorder(2, 0, 8, 0));
         path.setAlignmentX(Component.LEFT_ALIGNMENT);
         p.add(path);
+        // 离开当前详情页先停实时定时器（审查 Minor ①）：Line 实时开关开启时导航到其他
+        // 组件页，被替换的图表会以 10Hz 永久追加——空安全停止，非 Line 页为 no-op
+        stopLineRealtimeTimer();
         JComponent demo = e.factory.get();
         demo.setAlignmentX(Component.LEFT_ALIGNMENT);
         p.add(demo);
