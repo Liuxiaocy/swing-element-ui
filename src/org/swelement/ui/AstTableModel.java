@@ -34,6 +34,9 @@ import java.util.function.Predicate;
  *   <li>C7：展开行（每行可展开/收起详情区块）</li>
  *   <li>C8：表尾合计行（数值聚合：求和/平均/计数）</li>
  *   <li>C9：合并单元格（rowspan/colspan）、行状态（SUCCESS/WARNING/DANGER/INFO）</li>
+ *   <li>树形层级（V2 树表格）：{@link #addRow(int, Object...)} 父先行登记 +
+ *       {@link #rebuildView()} 树分支（DFS 扁平化、兄弟递归排序、筛选自上而下裁剪）；
+ *       {@code treeExpanded} 独立于 C7 展开集（spec 2026-09-26-tree-table-design §2）</li>
  *   <li>2.0 最小扩展：模型侧选择变更回调 {@link SelectionListener}——1.x 模型无任何通知机制
  *       （静默变更），为恢复「模型侧选择驱动 UI」的 1.x 语义而新增；未注册监听器时
  *       与 1.x 行为完全一致（静默）。</li>
@@ -116,7 +119,8 @@ public class AstTableModel {
      * 唯一消费者是同包的 {@link AstTableBridgeModel} 行映射缓存——桥以
      * 「缓存代数 ≠ {@code viewGen}」判定缓存失效（读时惰性重建，无需通知机制）。
      * 自增点即映射状态的全部改写点，缺一即缓存失真：
-     * {@code view} 只在 {@link #rebuildView()}（含 addRow/setRows/sort/filter/clearFilter 路径）、
+     * {@code view} 只在 {@link #rebuildView()}（含 addRow/setRows/sort/filter/clearFilter、
+     * 树展开 toggleTreeExpanded/setRowExpanded/expandAll/collapseAll 路径）、
      * {@link #setRows}（{@code view.clear()} 后立即自增，覆盖行校验异常导致的半更新状态）、
      * {@link #clearRows}（原地清空，不经 rebuildView）被改写；
      * {@code expanded} 只在 {@link #toggleExpanded} 被改写。新增改写点必须同步自增。
@@ -136,6 +140,20 @@ public class AstTableModel {
     // --- 展开行（C7）：以 raw 行记录展开状态 ---
     /** 已展开的原始行索引集合。 */
     private final Set<Integer> expanded = new HashSet<Integer>();
+
+    // --- 树形层级（V2 树表格，spec §2）---
+    /**
+     * 树形父链平行数组：与 {@link #raw} 一一对应，-1 = 根/平表登记（spec §2.1）。
+     * raw 行 append-only（无 removeRow，setRows/clearRows 整体替换）——平行数组仅在
+     * 各写入口同步扩缩，不会错位。
+     */
+    private int[] parentRaw = new int[0];
+    /** 树模式激活口径（spec §2.1）：存在 parentRaw ≥ 0 的登记即树模式；纯平表走既有路径。 */
+    private boolean treeMode = false;
+    /** 树形子表：父 raw 行 → 子 raw 行列表（登记序）。append-only 增量维护，hasChildren/DFS 共用。 */
+    private final Map<Integer, List<Integer>> treeChildren = new HashMap<Integer, List<Integer>>();
+    /** 已展开的树形父行集合——独立于 C7 {@link #expanded}（两个语义绝不共享状态，spec §2.2）。 */
+    private final Set<Integer> treeExpanded = new HashSet<Integer>();
 
     // --- 合计行（C8）---
     /** 列聚合器映射：叶子列索引 → 聚合器 */
@@ -210,13 +228,41 @@ public class AstTableModel {
      * @throws IllegalArgumentException 如果 values 为 null、包含 null 元素或长度不匹配
      */
     public void addRow(Object... values) {
+        addRow(-1, values);   // 平表登记 = 根口径（-1）；守卫与视图重建在树形入口统一
+    }
+
+    /**
+     * 树形登记一行数据（spec §2.1）。
+     * parentRaw = 父行原始索引（-1 = 根/平表）；父必须先于子登记（否则 IAE 附违规值）。
+     * values 语义与 {@link #addRow(Object...)} 完全一致。
+     * 添加后自动重建视图（树模式走 DFS 分支），清空选择。
+     *
+     * @param parentRaw 父行原始索引；-1 表示根
+     * @param values    行数据值，不能为 null，不能包含 null 元素，长度必须匹配叶子列数
+     * @return 新行的原始行索引
+     * @throws IllegalArgumentException 如果 values 为 null、包含 null 元素或长度不匹配；
+     *                                  或 parentRaw &lt; -1 或父行未先行登记（消息附违规值）
+     */
+    public int addRow(int parentRaw, Object... values) {
         if (values == null) throw new IllegalArgumentException("values must not be null");
         if (values.length != leafCount())
             throw new IllegalArgumentException("values length (" + values.length + ") must match leaf columns (" + leafCount() + ")");
         for (Object v : values) if (v == null) throw new IllegalArgumentException("value must not be null");
+        if (parentRaw < -1 || parentRaw >= raw.size())
+            throw new IllegalArgumentException("parentRaw (" + parentRaw + ") 未先行登记（当前 raw 行数 " + raw.size() + "）");
         Object[] copy = Arrays.copyOf(values, values.length);
+        int index = raw.size();
         raw.add(copy);
+        this.parentRaw = Arrays.copyOf(this.parentRaw, index + 1);   // append-only：逐行同步扩容
+        this.parentRaw[index] = parentRaw;
+        if (parentRaw >= 0) {
+            treeMode = true;
+            List<Integer> kids = treeChildren.get(parentRaw);
+            if (kids == null) { kids = new ArrayList<Integer>(); treeChildren.put(parentRaw, kids); }
+            kids.add(index);   // 登记序即兄弟序基准（排序前）
+        }
         rebuildView();
+        return index;
     }
 
     /**
@@ -231,12 +277,16 @@ public class AstTableModel {
         raw.clear();
         view.clear();
         viewGen++;
+        resetTreeState();   // setRows 为平表整体替换（无父口径）：树登记/展开一并复位
+        parentRaw = new int[0];   // 先归零：行校验异常半更新态下 parentOf 恒 -1（不残留旧父链）
         for (Object[] row : data) {
             if (row == null) throw new IllegalArgumentException("row must not be null");
             if (row.length != leafCount())
                 throw new IllegalArgumentException("row length must match leaf columns");
             raw.add(Arrays.copyOf(row, row.length));
         }
+        parentRaw = new int[raw.size()];
+        Arrays.fill(parentRaw, -1);   // 全 -1 = 平表登记（int[] 默认 0 会伪指 raw0，必须显式填充）
         rebuildView();
         selectedViewRow = -1;
         selectedViewRows.clear();
@@ -249,9 +299,20 @@ public class AstTableModel {
         raw.clear();
         view.clear();
         viewGen++;
+        resetTreeState();
+        parentRaw = new int[0];
         selectedViewRow = -1;
         selectedViewRows.clear();
         fireSelectionChanged();
+    }
+
+    /** 复位树形状态（setRows/clearRows 整体替换共用）：登记/模式/子表/展开集全部归零。
+     *  与 C7 {@link #expanded} 的「clearRows 不清」既有行为刻意不同——树展开集是新状态，
+     *  无 1.x 兼容包袱，整体替换后残留旧 raw 索引会错挂到新行（安全优先）。 */
+    private void resetTreeState() {
+        treeMode = false;
+        treeChildren.clear();
+        treeExpanded.clear();
     }
 
     // --- 视图查询 ---
@@ -395,6 +456,101 @@ public class AstTableModel {
         int c = 0;
         for (Integer v : view) if (expanded.contains(v)) c++;
         return c;
+    }
+
+    // --- 树形层级（V2 树表格，spec §2.2 查询与展开 API）---
+
+    /**
+     * 是否处于树模式（spec §2.1 激活口径：存在 parentRaw ≥ 0 的登记）。
+     * 纯平表恒 false，走既有路径（渲染与行为逐值同旧，零回归红线）。
+     *
+     * @return true 如果至少一行以 parentRaw ≥ 0 登记
+     */
+    public boolean isTreeMode() { return treeMode; }
+
+    /**
+     * 获取原始行的父行原始索引。
+     *
+     * @param rawRow 原始行索引
+     * @return 父行原始索引；-1 = 根/平表；越界返回 -1
+     */
+    public int parentOf(int rawRow) {
+        return (rawRow < 0 || rawRow >= parentRaw.length) ? -1 : parentRaw[rawRow];
+    }
+
+    /**
+     * 获取原始行的层级深度（沿父链逐级上溯）。
+     *
+     * @param rawRow 原始行索引
+     * @return 层级深度；根/平表 = 0；越界返回 0
+     */
+    public int depthOf(int rawRow) {
+        int d = 0;
+        for (int p = parentOf(rawRow); p >= 0; p = parentOf(p)) d++;
+        return d;
+    }
+
+    /**
+     * 判断原始行是否登记了子行。
+     *
+     * @param rawRow 原始行索引
+     * @return true 如果存在子行
+     */
+    public boolean hasChildren(int rawRow) { return treeChildren.containsKey(rawRow); }
+
+    /**
+     * 判断原始行的树形子层是否展开（{@link #treeExpanded} 独立于 C7 展开集）。
+     *
+     * @param rawRow 原始行索引
+     * @return true 如果已展开
+     */
+    public boolean isTreeExpanded(int rawRow) { return treeExpanded.contains(rawRow); }
+
+    /**
+     * 切换原始行的树形展开状态（视图重建走树分支；viewGen 随 rebuildView 自增）。
+     * 越界静默返回（口径同 C7 {@link #toggleExpanded(int)}）；无子行 no-op。
+     *
+     * @param rawRow 原始行索引
+     */
+    public void toggleTreeExpanded(int rawRow) {
+        if (rawRow < 0 || rawRow >= raw.size()) return;
+        if (!hasChildren(rawRow)) return;
+        if (treeExpanded.contains(rawRow)) treeExpanded.remove(rawRow); else treeExpanded.add(rawRow);
+        rebuildView();
+    }
+
+    /**
+     * 设置原始行的树形展开状态。
+     * 无子行或状态未变化时 no-op（不动视图、不清选择）。
+     *
+     * @param rawRow 原始行索引
+     * @param on     true = 展开，false = 收起
+     * @throws IllegalArgumentException 如果 rawRow 越界（消息附违规值）
+     */
+    public void setRowExpanded(int rawRow, boolean on) {
+        if (rawRow < 0 || rawRow >= raw.size())
+            throw new IllegalArgumentException("rawRow (" + rawRow + ") 越界（当前 raw 行数 " + raw.size() + "）");
+        if (!hasChildren(rawRow) || isTreeExpanded(rawRow) == on) return;
+        if (on) treeExpanded.add(rawRow); else treeExpanded.remove(rawRow);
+        rebuildView();
+    }
+
+    /**
+     * 展开全部已登记父行（视图实际变化才重建——无变化时不清选择）。
+     */
+    public void expandAll() {
+        boolean changed = false;
+        for (Integer p : treeChildren.keySet()) if (treeExpanded.add(p)) changed = true;
+        if (changed) rebuildView();
+    }
+
+    /**
+     * 收起全部已展开父行（无展开状态时空操作）。
+     */
+    public void collapseAll() {
+        if (treeExpanded.isEmpty()) return;
+        treeExpanded.clear();
+        rebuildView();
     }
 
     // --- 合计行（C8）---
@@ -574,29 +730,67 @@ public class AstTableModel {
 
     /**
      * 依据当前 filter + sort 重建视图索引。
-     * 步骤：先筛选 raw → 得到 base 列表 → 在 base 上排序 → 赋值给 view。
-     * 清空当前选择（单选和多选），并通知选择监听（2.0：addRow/setRows/sort/filter
-     * 经此路径清空选择时，门面得以同步清空 UI 侧选择，1.x 口径）。
+     * 平表分支：先筛选 raw → 得到 base 列表 → 在 base 上排序 → 赋值给 view（既有口径逐值不动）。
+     * 树分支（spec §2.3）：自根 DFS（登记序），只下钻 {@code treeExpanded} 已展开父层；
+     * 兄弟集合按既有 sortLeaf/sortDir 比较器递归重排（父定子随）；筛选自上而下裁剪
+     * （节点不过 → 整棵子树不入视图）。
+     * 清空当前选择（单选和多选），并通知选择监听（2.0：addRow/setRows/sort/filter/
+     * 树展开变更经此路径清空选择时，门面得以同步清空 UI 侧选择，1.x 口径）。
      */
     private void rebuildView() {
         List<Integer> base = new ArrayList<Integer>();
-        for (int i = 0; i < raw.size(); i++) {
-            if (filter == null || filter.test(raw.get(i))) base.add(i);
-        }
-        if (sortDir != SortDir.NONE && sortLeaf >= 0) {
-            final int col = sortLeaf;
-            Collections.sort(base, new Comparator<Integer>() {
-                public int compare(Integer a, Integer b) {
-                    int c = compareValues(raw.get(a)[col], raw.get(b)[col]);
-                    return sortDir == SortDir.ASC ? c : -c;
-                }
-            });
+        if (treeMode) {
+            rebuildTreeView(base);
+        } else {
+            for (int i = 0; i < raw.size(); i++) {
+                if (filter == null || filter.test(raw.get(i))) base.add(i);
+            }
+            sortSiblings(base);
         }
         view = base;
         viewGen++;
         selectedViewRow = -1;
         selectedViewRows.clear();
         fireSelectionChanged();
+    }
+
+    /**
+     * 树分支视图重建：取根集合（登记序）→ 兄弟排序 → 逐根 DFS。
+     * 未展开父的整棵子树不入视图；filter.test 不过的节点连同子树整体裁剪（自上而下）。
+     */
+    private void rebuildTreeView(List<Integer> out) {
+        List<Integer> roots = new ArrayList<Integer>();
+        for (int i = 0; i < parentRaw.length; i++) if (parentRaw[i] < 0) roots.add(i);
+        sortSiblings(roots);
+        for (Integer root : roots) dfsTreeView(root, out);
+    }
+
+    /** 树 DFS 单节点：筛选裁剪 → 入视图 → 已展开才下钻子层（兄弟递归排序，父定子随）。 */
+    private void dfsTreeView(int rawRow, List<Integer> out) {
+        if (filter != null && !filter.test(raw.get(rawRow))) return;   // 自上而下裁剪
+        out.add(rawRow);
+        if (!treeExpanded.contains(rawRow)) return;
+        List<Integer> kids = treeChildren.get(rawRow);
+        if (kids == null) return;
+        List<Integer> ordered = new ArrayList<Integer>(kids);
+        sortSiblings(ordered);
+        for (Integer kid : ordered) dfsTreeView(kid, out);
+    }
+
+    /**
+     * 兄弟集合按既有排序口径重排（spec §2.3-2）：无排序时保持原序（登记序/DFS 产出的
+     * 父随序）；排序激活时用 sortLeaf/sortDir 比较器（与平表分支同一 compareValues 口径）。
+     * 平表全局扁平排序与树模式兄弟递归排序共用本比较器，语义一处维护。
+     */
+    private void sortSiblings(List<Integer> siblings) {
+        if (sortDir == SortDir.NONE || sortLeaf < 0) return;
+        final int col = sortLeaf;
+        Collections.sort(siblings, new Comparator<Integer>() {
+            public int compare(Integer a, Integer b) {
+                int c = compareValues(raw.get(a)[col], raw.get(b)[col]);
+                return sortDir == SortDir.ASC ? c : -c;
+            }
+        });
     }
 
     /**
@@ -746,5 +940,173 @@ public class AstTableModel {
         for (int i = 0; i < selectionListeners.size(); i++) {
             selectionListeners.get(i).selectionChanged();
         }
+    }
+
+    // --- 树形层级（V2 树表格）自检 ---
+
+    /**
+     * 运行模型自检（需 {@code java -ea}）。
+     * 覆盖树形三层登记与视图口径（spec §6-2/3/4/5 模型级）：收起=根集、expand 后含子、
+     * depthOf/hasChildren/parentOf 父链、兄弟递归排序父定子随、筛选自上而下裁剪（双向）、
+     * 展开 API（toggle/setRowExpanded/expandAll/collapseAll）与 viewGen 自增、
+     * IAE 三例附值、纯平表 rebuild 逐值同旧（对照实例）。
+     */
+    static void selfCheck() {
+        // --- 三层登记：默认全收起（视图 = 根集）；expand 后子行入视图 ---
+        // 注：树形登记统一用 addRow(parent, new Object[]{...}) 形式——与平表
+        // addRow(Object...) 重载在「数值首参 + varargs」下歧义（JLS 15.12.2.5），
+        // 显式数组使编译器在定长阶段唯一选定树形重载。
+        AstTableModel tm = new AstTableModel(Arrays.asList(
+            new AstTableColumn("物料", 120), new AstTableColumn("数量", 80)));
+        int bom0 = tm.addRow(-1, new Object[]{"成品A", 1});
+        int bom1 = tm.addRow(bom0, new Object[]{"部件B", 2});
+        int bom2 = tm.addRow(bom1, new Object[]{"零件C", 4});
+        int bom3 = tm.addRow(-1, new Object[]{"成品D", 1});
+        assert bom0 == 0 && bom1 == 1 && bom2 == 2 && bom3 == 3
+            : "addRow(parent,...) 返回新行 raw 索引";
+        assert tm.isTreeMode() : "任一 parent ≥ 0 登记即树模式";
+        assert tm.parentOf(1) == 0 && tm.parentOf(2) == 1 && tm.parentOf(0) == -1 && tm.parentOf(3) == -1
+            : "parentOf 父链（-1=根）";
+        assert tm.depthOf(0) == 0 && tm.depthOf(1) == 1 && tm.depthOf(2) == 2 && tm.depthOf(3) == 0
+            : "depthOf 根=0 沿父链";
+        assert tm.hasChildren(0) && tm.hasChildren(1) && !tm.hasChildren(2) && !tm.hasChildren(3)
+            : "hasChildren 按登记";
+        assert !tm.isTreeExpanded(0) && !tm.isTreeExpanded(1) : "初始全收起";
+        assert tm.viewRowCount() == 2 : "收起 = 根集（2 根）, got " + tm.viewRowCount();
+        assert tm.rawRowOf(0) == 0 && tm.rawRowOf(1) == 3 : "收起视图 = 登记序根行";
+
+        int g0 = tm.viewGen;
+        tm.toggleTreeExpanded(0);
+        assert tm.viewGen == g0 + 1 : "树展开变更 viewGen 自增";
+        assert tm.viewRowCount() == 3 : "expand 后含子, got " + tm.viewRowCount();
+        assert tm.rawRowOf(1) == 1 : "子行紧随父行";
+        assert !tm.isTreeExpanded(1) && tm.viewRowCount() == 3 : "未展开父不下钻（孙层不入视图）";
+        tm.setRowExpanded(1, true);
+        assert tm.viewRowCount() == 4 && tm.rawRowOf(2) == 2 : "setRowExpanded 展开中间层（孙入视图）";
+        // 无子 no-op：视图与 viewGen 均不动
+        int g1 = tm.viewGen;
+        tm.toggleTreeExpanded(2);
+        tm.setRowExpanded(3, true);
+        assert tm.viewGen == g1 : "无子行 toggle/setRowExpanded no-op（viewGen 不自增）";
+        assert !tm.isTreeExpanded(2) && !tm.isTreeExpanded(3) : "无子行展开状态不变";
+        // setRowExpanded(false)：收起父行整棵子树出视图
+        tm.setRowExpanded(0, false);
+        assert tm.viewRowCount() == 2 && tm.rawRowOf(0) == 0 && tm.rawRowOf(1) == 3
+            : "收起后整棵子树出视图（两根保留，子/孙不入视图）";
+        tm.setRowExpanded(0, true);
+        assert tm.viewRowCount() == 4 : "重新展开还原 DFS 序";
+        // expandAll / collapseAll
+        tm.collapseAll();
+        assert tm.viewRowCount() == 2 && !tm.isTreeExpanded(0) && !tm.isTreeExpanded(1)
+            : "collapseAll 回根集";
+        tm.expandAll();
+        assert tm.viewRowCount() == 4 && tm.rawRowOf(0) == 0 && tm.rawRowOf(1) == 1
+            && tm.rawRowOf(2) == 2 && tm.rawRowOf(3) == 3 : "expandAll 全展开（DFS 登记序）";
+        tm.collapseAll();
+
+        // --- 兄弟排序：父定子随（既有比较器只对兄弟集合递归重排）---
+        AstTableModel sm = new AstTableModel(Arrays.asList(
+            new AstTableColumn("名称", 120), new AstTableColumn("值", 80)));
+        sm.addRow(-1, new Object[]{"R1", 2});
+        sm.addRow(0, new Object[]{"R1-b", 9});
+        sm.addRow(0, new Object[]{"R1-a", 1});
+        sm.addRow(-1, new Object[]{"R2", 1});
+        sm.addRow(3, new Object[]{"R2-b", 5});
+        sm.addRow(3, new Object[]{"R2-a", 6});
+        sm.setRowExpanded(0, true);
+        sm.setRowExpanded(3, true);
+        sm.sort(1, AstTableModel.SortDir.ASC);
+        // 根层升序 R2(1)<R1(2)；子层独立升序：R1→[R1-a,R1-b]、R2→[R2-b(5),R2-a(6)]
+        assert sm.rawRowOf(0) == 3 && sm.rawRowOf(1) == 4 && sm.rawRowOf(2) == 5
+            && sm.rawRowOf(3) == 0 && sm.rawRowOf(4) == 2 && sm.rawRowOf(5) == 1
+            : "兄弟递归排序、子随父（父定子随）, view=" + java.util.Arrays.toString(sm.view.toArray());
+        sm.sort(1, AstTableModel.SortDir.DESC);
+        assert sm.rawRowOf(0) == 0 && sm.rawRowOf(1) == 1 && sm.rawRowOf(2) == 2
+            && sm.rawRowOf(3) == 3 && sm.rawRowOf(4) == 5 && sm.rawRowOf(5) == 4
+            : "降序整树翻转仍父定子随";
+        sm.sort(1, AstTableModel.SortDir.NONE);
+        assert sm.rawRowOf(0) == 0 && sm.rawRowOf(1) == 1 && sm.rawRowOf(2) == 2
+            && sm.rawRowOf(3) == 3 && sm.rawRowOf(4) == 4 && sm.rawRowOf(5) == 5
+            : "NONE 还原登记序";
+
+        // --- 筛选自上而下裁剪（spec §2.3-3 双向）---
+        AstTableModel fmx = new AstTableModel(Arrays.asList(
+            new AstTableColumn("名称", 120), new AstTableColumn("值", 80)));
+        fmx.addRow(-1, new Object[]{"根", 0});
+        fmx.addRow(0, new Object[]{"子", 1});
+        fmx.addRow(1, new Object[]{"孙", 2});
+        fmx.expandAll();
+        assert fmx.viewRowCount() == 3 : "筛选前置：全展开 3 行";
+        fmx.filter(r -> "子".equals(r[0]));
+        assert fmx.viewRowCount() == 0 : "父不过滤 → 子树整体隐藏（子匹配亦随父隐藏）, got " + fmx.viewRowCount();
+        fmx.filter(r -> "根".equals(r[0]) || "孙".equals(r[0]));
+        assert fmx.viewRowCount() == 1 && fmx.rawRowOf(0) == 0
+            : "父过子不过 → 父在子隐（自上而下裁剪）";
+        fmx.clearFilter();
+        assert fmx.viewRowCount() == 3 : "清筛选还原";
+
+        // --- IAE 三例（附违规值）---
+        boolean threw = false;
+        try { sm.addRow(99, new Object[]{"x", 1}); } catch (IllegalArgumentException e) {
+            threw = String.valueOf(e.getMessage()).contains("99");
+        }
+        assert threw : "parent 未先行登记 IAE 附违规值";
+        threw = false;
+        try { sm.addRow(-2, new Object[]{"x", 1}); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "parent < -1 IAE";
+        threw = false;
+        try { sm.setRowExpanded(99, true); } catch (IllegalArgumentException e) {
+            threw = String.valueOf(e.getMessage()).contains("99");
+        }
+        assert threw : "setRowExpanded 越界 IAE 附违规值";
+
+        // --- 纯平表逐值同旧（对照实例；全 -1 登记走既有分支零回归）---
+        AstTableColumn cn = new AstTableColumn("姓名", 120);
+        AstTableColumn ca = new AstTableColumn("年龄", 80);
+        AstTableModel old = new AstTableModel(Arrays.asList(cn, ca));
+        old.addRow("a", 1);
+        old.addRow("c", 3);
+        old.addRow("b", 2);
+        AstTableModel flat = new AstTableModel(Arrays.asList(cn, ca));
+        flat.addRow(-1, new Object[]{"a", 1});
+        flat.addRow(-1, new Object[]{"c", 3});
+        flat.addRow(-1, new Object[]{"b", 2});
+        assert !flat.isTreeMode() : "全 -1 登记仍为平表口径";
+        assert flat.viewRowCount() == old.viewRowCount() : "平表视图行数同旧";
+        for (int i = 0; i < 3; i++) assert flat.rawRowOf(i) == old.rawRowOf(i) : "平表视图序同旧";
+        flat.sort(1, AstTableModel.SortDir.DESC);
+        old.sort(1, AstTableModel.SortDir.DESC);
+        for (int i = 0; i < 3; i++)
+            assert flat.rawRowOf(i) == old.rawRowOf(i)
+                && flat.getValueAtView(i, 0).equals(old.getValueAtView(i, 0))
+                : "平表排序后逐值同旧";
+        flat.filter(r -> ((Number) r[1]).intValue() > 1);
+        old.filter(r -> ((Number) r[1]).intValue() > 1);
+        assert flat.viewRowCount() == old.viewRowCount() && flat.rawRowOf(0) == old.rawRowOf(0)
+            : "平表筛选后逐值同旧";
+        flat.clearFilter();
+        flat.collapseAll();
+        flat.expandAll();
+        assert flat.viewRowCount() == 3 : "平表上展开 API no-op（无子行）";
+
+        // --- setRows/clearRows 整体替换复位树状态（平行数组随写入口同步）---
+        List<Object[]> data = new ArrayList<Object[]>();
+        data.add(new Object[]{"n", 1});
+        tm.setRows(data);
+        assert !tm.isTreeMode() && tm.viewRowCount() == 1 && tm.parentOf(0) == -1
+            : "setRows 平表替换复位树状态";
+        tm.clearRows();
+        assert !tm.isTreeMode() && tm.viewRowCount() == 0 : "clearRows 复位树状态";
+
+        System.out.println("AstTableModel self-check OK");
+    }
+
+    /**
+     * 自检入口（{@code java -ea -cp out org.swelement.ui.AstTableModel}）。
+     *
+     * @param args 命令行参数（未使用）
+     */
+    public static void main(String[] args) {
+        selfCheck();
     }
 }
