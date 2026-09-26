@@ -410,6 +410,18 @@ public final class SpcStatistics {
         assert nelsonViolations(r4mix, 0, 1).equals(allExp)
                 : "全四 = {0}∪{3..16}, got " + nelsonViolations(r4mix, 0, 1);
 
+        // ---- 子集直证（审查 M1）：仅 R2 / 仅 R3 的判异清单——与仅 R1/仅 R4 对称的直接探针 ----
+        // mix 全体 10 点同侧（含 R1 尖峰点 4）→ 仅 R2 整段 run 0..9 全标；单调序列 → 仅 R3
+        // 整段 run 0..5；相邻相等打断 → 仅 R3 不判。
+        List<Integer> r2only = nelsonViolations(mix, 0, 1, EnumSet.of(SpcRule.R2));
+        List<Integer> r2exp = new ArrayList<Integer>();
+        for (int i = 0; i < mix.length; i++) r2exp.add(i);
+        assert r2only.equals(r2exp) : "仅 R2 → 整段同侧 run 0..9（含尖峰点 4）, got " + r2only;
+        List<Integer> r3only = nelsonViolations(new double[]{10, 11, 12, 13, 14, 15}, 12.5, 1,
+                EnumSet.of(SpcRule.R3));
+        assert r3only.equals(Arrays.asList(0, 1, 2, 3, 4, 5)) : "仅 R3 → 整段单调 run 0..5, got " + r3only;
+        assert nelsonViolations(flat3, 12.5, 1, EnumSet.of(SpcRule.R3)).isEmpty() : "仅 R3 相等打断后不判";
+
         // ---- 三参与四参（全四）等价：既有 API 零行为变化（spec §2.1 委托口径） ----
         assert nelsonViolations(mix, 0, 1).equals(nelsonViolations(mix, 0, 1, EnumSet.allOf(SpcRule.class)))
                 : "三参 = 全四委托（mix）";

@@ -593,8 +593,11 @@ public class AstControlChart extends AstChart {
      * （点属于某启用规则的违规 run 即标注该规则号，与「整段 run 全标」口径同源；
      * 原 sameSideRun/monotonicRun/alternateRun 显示层复刻已上收 SpcStatistics——Ruling-1），
      * 拼 "Nelson R1+R2" 式标签（升序，"+" 连接，与组件页文档口径一致），无命中返回空串。
+     * 零变异平线（σ̂=0，文档化合法输入）先行降级返回空串——与 recomputeViolations /
+     * getCapabilitySummary 的消费方降级约定一致（statistics 层 sigma&gt;0 卫兵不归 hover 触发）。
      */
     private String violatedRuleLabel(int idx) {
+        if (!(sigma > 0)) return ""; // 零变异降级（σ̂=0 判异恒空）；NaN（样本 <2）同式覆盖
         List<SpcRule> hits = SpcStatistics.violatedRulesAt(samples, idx, limits[0], sigma, violationRules);
         if (hits.isEmpty()) return "";
         StringBuilder sb = new StringBuilder("Nelson");
@@ -756,6 +759,19 @@ public class AstControlChart extends AstChart {
             flat.setSpecLimits(6, 4);
             assert flat.getCapabilitySummary().isEmpty() : "零变异 + 规格限仍应空串";
             render(flat); // 平线渲染不抛异常
+
+            // 平线 hover（审查 Fix Round 1 判据）：归因入口同样先行降级——不得把
+            // SpcStatistics 的 sigma>0 卫兵 IAE 泄漏到 hover（旧实现纯算术不抛，
+            // 零变异为文档化合法输入），判异行应为"正常"
+            Rectangle fplot = flat.lastPlotRect();
+            CategoryScale fcs = new CategoryScale(5);
+            double[] fdm = flat.domainForTest();
+            LinearScale fvs = tickAlignedScale(fdm[0], fdm[1]);
+            int fx = (int) Math.round(fplot.x + fcs.bandCenter(2) * fplot.width);
+            int fy = flat.plotYForTest(fvs, fplot, 5);
+            HoverInfo fh = flat.locateHover(fx, fy);
+            assert fh != null && fh.category == 2 : "平线点应命中 hover";
+            assert tipText(fh).contains("正常") : "平线 hover 判异行应为 正常, got " + tipText(fh);
 
             // 用户参考线与组件控制线互不干扰：addReferenceLine 正常并入域（组件线不占该 API）
             double dmaxBefore = chart.domainForTest()[1];
