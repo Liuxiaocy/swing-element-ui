@@ -6,12 +6,16 @@ import org.swelement.chart.Candle;
 import org.swelement.chart.CandleData;
 import org.swelement.chart.ChartData;
 import org.swelement.chart.ColorMode;
+import org.swelement.chart.GanttBar;
+import org.swelement.chart.GanttData;
 import org.swelement.chart.HeatmapData;
 import org.swelement.chart.LinearColorScale;
 import org.swelement.chart.LogColorScale;
 import org.swelement.chart.SankeyData;
 import org.swelement.chart.Series;
+import org.swelement.chart.SpcStatistics.SpcRule;
 import org.swelement.chart.TreemapNode;
+import org.swelement.chart.WaferMapData;
 import org.swelement.chart.XYChartData;
 import org.swelement.chart.XYSeries;
 import org.swelement.core.AnimatedPopup;
@@ -41,6 +45,7 @@ import org.swelement.ui.AstCloseButton;
 import org.swelement.ui.AstCollapse;
 import org.swelement.ui.AstColumn;
 import org.swelement.ui.AstContainer;
+import org.swelement.ui.AstControlChart;
 import org.swelement.ui.AstDatePicker;
 import org.swelement.ui.AstDialog;
 import org.swelement.ui.AstDivider;
@@ -50,6 +55,7 @@ import org.swelement.ui.AstEmpty;
 import org.swelement.ui.AstFloatField;
 import org.swelement.ui.AstForm;
 import org.swelement.ui.AstFunnel;
+import org.swelement.ui.AstGantt;
 import org.swelement.ui.AstGauge;
 import org.swelement.ui.AstGrid;
 import org.swelement.ui.AstHeatmap;
@@ -65,6 +71,7 @@ import org.swelement.ui.AstMessageBox;
 import org.swelement.ui.AstNotification;
 import org.swelement.ui.AstPagination;
 import org.swelement.ui.AstPanel;
+import org.swelement.ui.AstParetoChart;
 import org.swelement.ui.AstPieChart;
 import org.swelement.ui.AstPopover;
 import org.swelement.ui.AstProgress;
@@ -101,6 +108,7 @@ import org.swelement.ui.AstTransfer;
 import org.swelement.ui.AstTree;
 import org.swelement.ui.AstTreemap;
 import org.swelement.ui.AstTriStateCheckBox;
+import org.swelement.ui.AstWaferMap;
 import org.swelement.ui.AstWaterfallChart;
 
 import javax.swing.*;
@@ -138,8 +146,9 @@ import java.util.function.Supplier;
  * {@link Entry} = {英文类名（导航键）, 中文显示名, 关键词, Supplier&lt;JComponent&gt; 示例工厂
  * [, String codeSample 示例代码片段（试点组件）]}。
  * 菜单/概览网格/详情页标题显示中文组件名（按钮、输入框、级联选择器……）。
- * 覆盖 ui 包全部 71 个公开组件（56 widget + 15 图表，图表页恢复自退役 AstChartDemo——
- * 暗色图表批 T3；AstTableColumn / AstTableModel 等模型支撑类
+ * 覆盖 ui 包全部 75 个公开组件（56 widget + 19 图表，图表页恢复自退役 AstChartDemo——
+ * 暗色图表批 T3；MES 扩展批新增 SPC 控制图/帕累托/晶圆图/甘特；
+ * AstTableColumn / AstTableModel 等模型支撑类
  * 通过 AstTable 示例真实实例化，不单列 Entry），每个组件至少一条 Entry 且
  * 示例工厂真实实例化该组件并展示核心状态（正常 / 禁用 / 主要变体）。
  * {@link AstMessage} / {@link AstNotification} 等静态弹出型组件提供触发按钮。
@@ -150,7 +159,7 @@ import java.util.function.Supplier;
  * <ul>
  *   <li>无参：GUI 展示（EDT 启动）</li>
  *   <li>{@code --selfcheck}：无头构建注册表全部示例面板（invokeAndWait）+
- *       断言注册表条目数 ≥ {@link #MIN_REGISTRY}(71) 且 ≥ 覆盖清单
+ *       断言注册表条目数 ≥ {@link #MIN_REGISTRY}(75) 且 ≥ 覆盖清单
  *       {@link #EXPECTED_COMPONENTS} 的每一项、每条工厂无异常实例化并离屏绘制、
  *       菜单过滤行数、双主题 setCurrent 往返不抛异常、
  *       {@link ShowcaseSections} 三工厂基本断言（尺寸档位/明暗快照/交互区）、
@@ -164,9 +173,9 @@ public class ComponentShowcase {
     // ==================== 注册表 ====================
 
     /** 注册表条目数下限（验收硬指标：≥ ui 包公开组件数）。 */
-    static final int MIN_REGISTRY = 71;
+    static final int MIN_REGISTRY = 75;
 
-    /** 覆盖核对清单：ui 包全部公开 widget 组件（71 项 = 56 widget + 15 图表）。 */
+    /** 覆盖核对清单：ui 包全部公开组件（75 项 = 56 widget + 19 图表）。 */
     static final String[] EXPECTED_COMPONENTS = { "AstStatistic",
             // 基础组件
             "AstButton", "AstIcon", "AstStyledLabel", "AstTag", "AstDivider", "AstCard",
@@ -192,6 +201,8 @@ public class ComponentShowcase {
             "AstBarChart", "AstLineChart", "AstPieChart", "AstScatterChart", "AstRadarChart",
             "AstBoxPlotChart", "AstCandlestickChart", "AstWaterfallChart", "AstFunnel", "AstGauge",
             "AstHeatmap", "AstCalendarHeatmap", "AstSankey", "AstTreemap", "AstSparkline",
+            // 图表组件（MES 扩展批：SPC/帕累托/晶圆/甘特）
+            "AstControlChart", "AstParetoChart", "AstWaferMap", "AstGantt",
     };
     // 豁免（非 widget，不入清单，终审账面补记）：
     // - AstRichTooltipManager：管理器单例（非组件），已由 demoRichTooltip 经
@@ -586,9 +597,10 @@ public class ComponentShowcase {
             "AstStatistic users = new AstStatistic(\"活跃用户\", 12864);\n" +            "users.setDelta(12.5);                      // 增长率（正负自动着色）\n" +            "users.setValue(15320);                     // 更新数值\n" +            "users.setLabel(\"日活\");                   // 更新标签\n" +            "users.setFormat(java.text.NumberFormat.getNumberInstance()); // 数值格式   // sample: skip";
 
     /**
-     * 构建全量注册表（72 条 = ui 包 71 个公开组件 Entry（56 widget + 15 图表）+ 1 页「布局体系」实景；
+     * 构建全量注册表（76 条 = ui 包 75 个公开组件 Entry（56 widget + 19 图表）+ 1 页「布局体系」实景；
      * displayName = 菜单/概览显示中文名）。图表 15 条为暗色图表批 T3 自退役 AstChartDemo（d582830）
-     * 恢复改写：每图一页，页内保留原对数色标开关（热力/日历热力）与「导出 PNG」按钮（全图）。
+     * 恢复改写：每图一页，页内保留原对数色标开关（热力/日历热力）与「导出 PNG」按钮（全图）；
+     * MES 扩展批新增控制图/帕累托/晶圆图/甘特 4 条与折线/柱状/散点页的双轴·实时开关。
      */
     private static void buildRegistry() {
         // ---------- 基础组件 ----------
@@ -671,13 +683,13 @@ public class ComponentShowcase {
                 new Supplier<JComponent>() {
                     public JComponent get() { return demoStatistic(); }
                 }, CODE_SAMPLE_STATISTIC);
-        reg(CAT_CHART, "AstBarChart", "柱状图", "bar chart 柱状图 分组 堆叠 stacked horizontal",
+        reg(CAT_CHART, "AstBarChart", "柱状图", "bar chart 柱状图 分组 堆叠 stacked horizontal 双轴",
                 new Supplier<JComponent>() { public JComponent get() { return demoBarChart(); } }, CODE_SAMPLE_BAR);
-        reg(CAT_CHART, "AstLineChart", "折线图", "line chart 折线图 平滑 面积 smooth area 多系列",
+        reg(CAT_CHART, "AstLineChart", "折线图", "line chart 折线图 平滑 面积 smooth area 多系列 双轴 实时",
                 new Supplier<JComponent>() { public JComponent get() { return demoLineChart(); } }, CODE_SAMPLE_LINE);
         reg(CAT_CHART, "AstPieChart", "饼图", "pie chart 饼图 环形 donut 引导线标签 label",
                 new Supplier<JComponent>() { public JComponent get() { return demoPieChart(); } }, CODE_SAMPLE_PIE);
-        reg(CAT_CHART, "AstScatterChart", "散点图", "scatter chart 散点图 气泡 bubble brush 框选",
+        reg(CAT_CHART, "AstScatterChart", "散点图", "scatter chart 散点图 气泡 bubble brush 框选 双轴",
                 new Supplier<JComponent>() { public JComponent get() { return demoScatterChart(); } }, CODE_SAMPLE_SCATTER);
         reg(CAT_CHART, "AstRadarChart", "雷达图", "radar chart 雷达图 多维 极坐标",
                 new Supplier<JComponent>() { public JComponent get() { return demoRadarChart(); } }, CODE_SAMPLE_RADAR);
@@ -701,6 +713,15 @@ public class ComponentShowcase {
                 new Supplier<JComponent>() { public JComponent get() { return demoTreemap(); } }, CODE_SAMPLE_TREEMAP);
         reg(CAT_CHART, "AstSparkline", "迷你图", "sparkline chart 迷你图 走势 趋势线 sparkbar",
                 new Supplier<JComponent>() { public JComponent get() { return demoSparkline(); } }, CODE_SAMPLE_SPARKLINE);
+        // MES 图表扩展批：SPC 控制图 / 帕累托 / 晶圆图 / 甘特（每图一页，同 chartCompare + 导出惯例）
+        reg(CAT_CHART, "AstControlChart", "控制图", "control chart 控制图 SPC 判异 I-MR Nelson UCL Cp Cpk 过程能力",
+                new Supplier<JComponent>() { public JComponent get() { return demoControlChart(); } });
+        reg(CAT_CHART, "AstParetoChart", "帕累托图", "pareto chart 帕累托图 不良分类 主次 排列 80% 累积",
+                new Supplier<JComponent>() { public JComponent get() { return demoParetoChart(); } });
+        reg(CAT_CHART, "AstWaferMap", "晶圆图", "wafer map 晶圆图 die 比对 良品 不良 半导体 缺陷",
+                new Supplier<JComponent>() { public JComponent get() { return demoWaferMap(); } });
+        reg(CAT_CHART, "AstGantt", "甘特图", "gantt chart 甘特图 工序 排程 工单 进度 当前线",
+                new Supplier<JComponent>() { public JComponent get() { return demoGantt(); } });
 
         // ---------- 反馈 ----------
         reg(CAT_FEEDBACK, "AstAlert", "警告提示", "alert 警告 提示条 警告提示 closable",
@@ -3718,7 +3739,8 @@ public class ComponentShowcase {
         });
     }
 
-    // ---- 15 个图表页（Entry 工厂；样本数据与开关接线逐字恢复自退役 AstChartDemo） ----
+    // ---- 19 个图表页（Entry 工厂；15 个暗色图表批样本数据与开关接线逐字恢复自退役
+    //      AstChartDemo，4 个 MES 扩展批新写——SPC/帕累托/晶圆/甘特） ----
 
     private static JComponent demoBarChart() {
         final AstBarChart bar = newBarChart();
@@ -3729,17 +3751,50 @@ public class ComponentShowcase {
         stacked.addItemListener(new java.awt.event.ItemListener() {
             public void itemStateChanged(java.awt.event.ItemEvent e) { bar.setStacked(stacked.isSelected()); }
         });
+        // 「副轴」开关（通用双 Y 轴 V2）：开 = 「达成率」系列 setSeriesAxis(s, 1) 登记右副轴
+        // + setSecondaryAxisName——金额（元）与百分比量纲分离，不互相压扁量程；
+        // 默认关：系列隐藏 + 主轴登记，既有单轴观感零回归
+        final Series rateSeries = new Series("达成率（%）", 96.2d, 104.8d, 88.5d);
+        rateSeries.setVisible(false);
+        final AstSwitch dualAxis = new AstSwitch();
+        dualAxis.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                ChartData d = bar.getChartData();
+                if (dualAxis.isSelected()) {
+                    if (!d.getSeries().contains(rateSeries)) d.addSeries(rateSeries);
+                    bar.setSeriesAxis(rateSeries, 1);
+                    bar.setSecondaryAxisName("达成率（%）");
+                } else {
+                    bar.setSeriesAxis(rateSeries, 0);
+                    bar.setSecondaryAxisName(null);
+                    d.removeSeries(rateSeries);
+                }
+            }
+        });
         JPanel p = vstack();
-        p.add(caption("柱状图（分组 / 堆叠）"));
+        p.add(caption("柱状图（分组 / 堆叠 / 双 Y 轴）"));
         p.add(row(null, fixed(bar, CHART_W, CHART_H)));
-        p.add(row("操作：", exportPngButton("AstBarChart", bar), lbl("堆叠"), stacked));
+        p.add(row("操作：", exportPngButton("AstBarChart", bar),
+                lbl("堆叠"), stacked, lbl("副轴"), dualAxis, lbl("副轴：达成率（%）走右轴")));
         p.add(chartCompare("AstBarChart", new Supplier<JComponent>() {
             public JComponent get() { return newBarChart(); }
         }, 440, 260));
         return p;
     }
 
+    /** 折线图「实时」演示的存活定时器：主题切换整页重建会重新进 demo 页，先停旧实例防累积。 */
+    private static javax.swing.Timer lineRealtimeTimer;
+
+    /** 停掉折线图「实时」演示定时器（开关关闭 / 页面重建时调用；null 安全）。 */
+    private static void stopLineRealtimeTimer() {
+        if (lineRealtimeTimer != null) {
+            lineRealtimeTimer.stop();
+            lineRealtimeTimer = null;
+        }
+    }
+
     private static JComponent demoLineChart() {
+        stopLineRealtimeTimer();   // 页面重建（主题切换等）进入：上一实例的实时定时器必须停
         final AstLineChart line = newLineChart();
         line.setTitle("2025 年城市月度销量对比（吨）");
         line.setAxisNames("月份", "销量（吨）");   // 轴名称（AstChart 基类）
@@ -3751,10 +3806,57 @@ public class ComponentShowcase {
         area.addItemListener(new java.awt.event.ItemListener() {
             public void itemStateChanged(java.awt.event.ItemEvent e) { line.setArea(area.isSelected()); }
         });
+        // 「副轴」开关（通用双 Y 轴 V2）：开 = 「不良率」系列登记右副轴 + 副轴名称——
+        // 销量（吨）与百分比量纲分离；默认关：系列隐藏，既有单轴观感零回归
+        final Series rateSeries = new Series("不良率（%）",
+                2.4d, 2.1d, 2.8d, 2.2d, 1.9d, 2.6d, 2.3d, 2.0d, 2.5d, 2.2d, 1.8d, 2.1d);
+        rateSeries.setVisible(false);
+        final AstSwitch dualAxis = new AstSwitch();
+        dualAxis.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                ChartData d = line.getChartData();
+                if (dualAxis.isSelected()) {
+                    if (!d.getSeries().contains(rateSeries)) d.addSeries(rateSeries);
+                    line.setSeriesAxis(rateSeries, 1);
+                    line.setSecondaryAxisName("不良率（%）");
+                } else {
+                    line.setSeriesAxis(rateSeries, 0);
+                    line.setSecondaryAxisName(null);
+                    d.removeSeries(rateSeries);
+                }
+            }
+        });
+        // 「实时」开关（ChartData 滑动窗口）：开 = setWindowSize(40) 后 100ms 定时
+        // append(时间戳, 值)，窗口满后最早采样滑出、曲线平滑左移；关 = 停定时器
+        final AstSwitch realtime = new AstSwitch();
+        realtime.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                stopLineRealtimeTimer();
+                if (!realtime.isSelected()) return;
+                final ChartData d = line.getChartData();
+                d.setWindowSize(40);
+                // append 的 values 长度必须等于系列数（含副轴开关追加的不良率）——逐系列生成
+                lineRealtimeTimer = new javax.swing.Timer(100, new java.awt.event.ActionListener() {
+                    private int seq;
+                    public void actionPerformed(java.awt.event.ActionEvent ev) {
+                        double[] vals = new double[d.getSeriesCount()];
+                        for (int i = 0; i < vals.length; i++) {   // 各系列相位错开的模拟产线节拍
+                            vals[i] = 70d + 40d * Math.abs(Math.sin((seq + i * 3) / 5.0));
+                        }
+                        seq++;
+                        d.append(new java.text.SimpleDateFormat("HH:mm:ss")
+                                .format(new java.util.Date()), vals);
+                    }
+                });
+                lineRealtimeTimer.start();
+            }
+        });
         JPanel p = vstack();
-        p.add(caption("折线图（多系列对比 · 平滑 / 面积 · 悬停点位辅助线）"));
+        p.add(caption("折线图（多系列对比 · 平滑 / 面积 / 双 Y 轴 / 实时滑动窗口）"));
         p.add(row(null, fixed(line, CHART_W, CHART_H)));
-        p.add(row("操作：", exportPngButton("AstLineChart", line), lbl("平滑"), smooth, lbl("面积"), area));
+        p.add(row("操作：", exportPngButton("AstLineChart", line), lbl("平滑"), smooth,
+                lbl("面积"), area, lbl("副轴"), dualAxis, lbl("实时"), realtime,
+                lbl("实时：100ms 追加 + 40 点滑窗")));
         p.add(chartCompare("AstLineChart", new Supplier<JComponent>() {
             public JComponent get() { return newLineChart(); }
         }, 440, 260));
@@ -3805,10 +3907,33 @@ public class ComponentShowcase {
             }
             public void brushCleared() { brushInfo.setText("框选：选区已清除"); }
         });
+        // 「副轴」开关（散点双 Y 轴 V2+）：散点走 XYSeries，登记用 AstScatterChart 自有的
+        // setSeriesAxis(XYSeries, 1)（基类 Series 版不适用），副轴名称仍走基类——
+        // 销量（件）与转化率（%）量纲分离；默认关：系列隐藏，既有观感零回归
+        final XYSeries rateSeries = new XYSeries("转化率（%）",
+                new double[]{10, 4.2}, new double[]{20, 5.1},
+                new double[]{15, 4.6}, new double[]{30, 5.8}, new double[]{6, 3.2});
+        rateSeries.setVisible(false);
+        final AstSwitch dualAxis = new AstSwitch();
+        dualAxis.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                XYChartData d = scatter.getXYData();
+                if (dualAxis.isSelected()) {
+                    if (!d.getXYSeries().contains(rateSeries)) d.addXYSeries(rateSeries);
+                    scatter.setSeriesAxis(rateSeries, 1);
+                    scatter.setSecondaryAxisName("转化率（%）");
+                } else {
+                    scatter.setSeriesAxis(rateSeries, 0);
+                    scatter.setSecondaryAxisName(null);
+                    d.removeXYSeries(rateSeries);
+                }
+            }
+        });
         JPanel p = vstack();
-        p.add(caption("散点图 / 气泡图（框选刷选）"));
+        p.add(caption("散点图 / 气泡图（框选刷选 / 双 Y 轴）"));
         p.add(row(null, fixed(scatter, CHART_W, CHART_H)));
-        p.add(row("操作：", exportPngButton("AstScatterChart", scatter), lbl("框选"), brush, brushInfo));
+        p.add(row("操作：", exportPngButton("AstScatterChart", scatter), lbl("框选"), brush,
+                lbl("副轴"), dualAxis, brushInfo));
         p.add(chartCompare("AstScatterChart", new Supplier<JComponent>() {
             public JComponent get() { return newScatterChart(); }
         }, 440, 260));
@@ -3991,6 +4116,134 @@ public class ComponentShowcase {
         return p;
     }
 
+    // ---- MES 图表扩展批（SPC 控制图 / 帕累托 / 晶圆图 / 甘特；开关接线沿用退役 demo 惯例） ----
+
+    private static JComponent demoControlChart() {
+        final AstControlChart cc = newControlChart();
+        final JLabel info = lbl(" ");
+        // 「MR 副图」开关（I-MR 联图）：开 = 主图下方追加移动极差副图（MR 柱 + MR UCL 虚线）
+        final AstSwitch mr = new AstSwitch();
+        mr.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) { cc.setShowMr(mr.isSelected()); }
+        });
+        // 判异规则组合（Nelson 1-4 任选非空子集，默认全四）：全四 / 仅 R1（单点越 3σ）
+        final AstSegmented rules = new AstSegmented();
+        rules.addItem("Nelson 全四");
+        rules.addItem("仅 R1");
+        rules.addSelectionListener(new java.util.function.IntConsumer() {
+            public void accept(int index) {
+                cc.setViolationRules(index == 1
+                        ? java.util.EnumSet.of(SpcRule.R1)
+                        : java.util.EnumSet.allOf(SpcRule.class));
+                refreshControlInfo(cc, info);
+            }
+        });
+        rules.setSelectedIndex(0);
+        // 「自定义规则」按钮：登记/注销「连续 3 点递增」自定义判异（与 Nelson 并行判定——
+        // 违规并集标红，hover 归因显示规则 id），登记即重算
+        final String runUpId = "连续3点递增";
+        final AstButton customBtn = new AstButton("自定义规则：连续 3 点递增");
+        customBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent ev) {
+                if (cc.getCustomRuleIds().contains(runUpId)) {
+                    cc.removeCustomRule(runUpId);
+                } else {
+                    cc.addCustomRule(new AstControlChart.CustomRule() {
+                        public String id() { return runUpId; }
+                        public List<Integer> violations(double[] v, double cl, double sigma) {
+                            List<Integer> hits = new ArrayList<Integer>();
+                            for (int i = 2; i < v.length; i++) {
+                                if (v[i] > v[i - 1] && v[i - 1] > v[i - 2]) hits.add(i);
+                            }
+                            return hits;
+                        }
+                    });
+                }
+                refreshControlInfo(cc, info);
+            }
+        });
+        refreshControlInfo(cc, info);
+        JPanel p = vstack();
+        p.add(caption("SPC 单值控制图（CL/UCL/LCL · Nelson 判异 · I-MR 联图 · Cp/Cpk 角标）"));
+        p.add(row(null, fixed(cc, CHART_W, CHART_H)));
+        p.add(row("操作：", exportPngButton("AstControlChart", cc),
+                lbl("MR 副图"), mr, lbl("判异规则"), rules, customBtn));
+        p.add(row(null, info));
+        p.add(chartCompare("AstControlChart", new Supplier<JComponent>() {
+            public JComponent get() { return newControlChart(); }
+        }, 440, 260));
+        return p;
+    }
+
+    /** 控制图页信息行刷新：判异点数（启用规则 ∪ 自定义规则并集）+ Cp/Cpk 能力摘要。 */
+    private static void refreshControlInfo(AstControlChart cc, JLabel info) {
+        String cap = cc.getCapabilitySummary();
+        info.setText("判异点 " + cc.getViolations().size() + " 个"
+                + (cap.isEmpty() ? "" : "　" + cap) + "（悬停失控点查看规则归因）");
+    }
+
+    private static JComponent demoParetoChart() {
+        final AstParetoChart pareto = newParetoChart();
+        JPanel p = vstack();
+        p.add(caption("帕累托图（不良分类降序柱 + 累积 % 折线 + 80% 参考线）"));
+        p.add(row(null, fixed(pareto, CHART_W, CHART_H)));
+        p.add(row("操作：", exportPngButton("AstParetoChart", pareto),
+                lbl("悬停柱顶查看频次 / 占比 / 累积 %")));
+        p.add(chartCompare("AstParetoChart", new Supplier<JComponent>() {
+            public JComponent get() { return newParetoChart(); }
+        }, 440, 260));
+        return p;
+    }
+
+    /** 晶圆图对照单元：注册 MES 中文类别 + 平边缺口 + 当前批数据（页面与明暗对照共用）。 */
+    private static AstWaferMap newWaferComponent() {
+        AstWaferMap w = new AstWaferMap();
+        // setCategory 的色参须非 null（业务覆盖色）——取 categoryColor 读出的默认 token
+        // 派生墨回注，仅换中文标签、配色与默认逐值一致（构建时解析，主题切换随整页重建）
+        w.setCategory(1, "良品", w.categoryColor(1));
+        w.setCategory(2, "不良", w.categoryColor(2));
+        w.setCategory(3, "边缘", w.categoryColor(3));
+        w.setNotch(AstWaferMap.NotchType.FLAT, AstWaferMap.Orientation.S);
+        w.setWaferData(newWaferCodes(0));
+        return w;
+    }
+
+    private static JComponent demoWaferMap() {
+        final AstWaferMap wafer = newWaferComponent();
+        // 「比对模式」开关（V2 比对）：设基线后逐 die 差分——异码全彩红框、同码降饱和；
+        // 悬停气泡追加「基线: X」行
+        final WaferMapData baseline = newWaferCodes(5);   // 基线批：缺陷散布错位几格
+        final AstSwitch compare = new AstSwitch();
+        compare.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                if (compare.isSelected()) wafer.setCompareAgainst(baseline);
+                else wafer.clearCompareAgainst();
+            }
+        });
+        JPanel p = vstack();
+        p.add(caption("晶圆图（die 网格 · 缺陷分布 · 双晶圆比对模式）"));
+        p.add(row(null, fixed(wafer, 340, 320)));
+        p.add(row("操作：", exportPngButton("AstWaferMap", wafer),
+                lbl("比对模式"), compare, lbl("红框 = 与基线异码 die；悬停查看 die 坐标与基线值")));
+        p.add(chartCompare("AstWaferMap", new Supplier<JComponent>() {
+            public JComponent get() { return newWaferComponent(); }
+        }, 320, 300));
+        return p;
+    }
+
+    private static JComponent demoGantt() {
+        final AstGantt gantt = newGantt();
+        JPanel p = vstack();
+        p.add(caption("工单工序甘特（并行工序 · 状态类别 · 当前线 · 悬停气泡）"));
+        p.add(row(null, fixed(gantt, CHART_W, 300)));
+        p.add(row("操作：", exportPngButton("AstGantt", gantt),
+                lbl("悬停色块查看工序起止；红 = 延误（OP40 外协）")));
+        p.add(chartCompare("AstGantt", new Supplier<JComponent>() {
+            public JComponent get() { return newGantt(); }
+        }, 440, 240));
+        return p;
+    }
+
     // ---- 图表数据工厂（样本数据逐字保留自退役 AstChartDemo buildX；页面与明暗对照共用） ----
 
     private static AstBarChart newBarChart() {
@@ -4141,6 +4394,92 @@ public class ComponentShowcase {
         d.addLink("电网", "工业", 55);
         d.addLink("电网", "民用", 45);
         return new AstSankey(d);
+    }
+
+    // ---- MES 图表扩展批数据工厂（页面与明暗对照共用；样本均为车间语义） ----
+
+    /**
+     * SPC 控制图样本：OP40 孔径 24 件抽检（mm）——第 5-8 点爬升触发 Nelson R3（6 点单调
+     * 之前先被自定义「连续 3 点递增」捕获）、第 21 点 12.90 越出 UCL 触发 R1，
+     * 规格限 12.60-12.80 供 Cp/Cpk 角标。
+     */
+    private static AstControlChart newControlChart() {
+        AstControlChart c = new AstControlChart();
+        c.setTitle("OP40 孔径 SPC 控制图（mm）");
+        // X 轴名称在 I-MR 联图下定位 V1 未适配（组件 javadoc 口径），联图页不设
+        c.setAxisNames(null, "孔径（mm）");
+        c.setSamples(new double[]{
+                12.70, 12.72, 12.69, 12.71, 12.73, 12.74, 12.76, 12.78, 12.80, 12.77,
+                12.75, 12.72, 12.71, 12.70, 12.68, 12.69, 12.71, 12.73, 12.74, 12.72,
+                12.90, 12.71, 12.70, 12.69});
+        c.setSpecLimits(12.80, 12.60);
+        return c;
+    }
+
+    /** 帕累托样本：一周不良品按类目件数（组件内稳定降序 + 累积 % 自算）。 */
+    private static AstParetoChart newParetoChart() {
+        AstParetoChart c = new AstParetoChart();
+        c.setTitle("一周不良品分类帕累托（件）");
+        c.setParetoData(
+                new String[]{"划伤", "尺寸超差", "毛刺", "污渍", "装配错位", "焊点虚焊", "其他"},
+                new double[]{86, 54, 31, 18, 12, 8, 5});
+        return c;
+    }
+
+    /**
+     * 晶圆 die 码矩阵（20×14，确定性伪随机缺陷散布）：die 中心出圆 = NONE 不画、
+     * 边缘环 = 3、缺陷 = 2、其余良品 = 1；defectShift 错位散布——基线批与当前批
+     * 各传不同值即可得到「几格差异」的比对样本。
+     */
+    private static WaferMapData newWaferCodes(int defectShift) {
+        int rows = 20, cols = 14;
+        int[][] codes = new int[rows][cols];
+        double cx = (cols - 1) / 2.0, cy = (rows - 1) / 2.0;
+        for (int r = 0; r < rows; r++) {
+            for (int c = 0; c < cols; c++) {
+                double dx = (c - cx) / cx, dy = (r - cy) / cy;
+                double dist = dx * dx + dy * dy;
+                if (dist > 1.0) {
+                    codes[r][c] = WaferMapData.NONE;      // 圆外：组件不画该 die
+                } else if (dist > 0.82) {
+                    codes[r][c] = 3;                       // 边缘环
+                } else {
+                    codes[r][c] = ((r * 31 + c * 17 + defectShift) % 19 == 0) ? 2 : 1;
+                }
+            }
+        }
+        return new WaferMapData(rows, cols, codes);
+    }
+
+    /**
+     * 甘特样本：工单 WO-2609-018 六道工序——OP20 两班组并行、OP40 热处理外协延误
+     * （cat 2）、次 日 OP60 终检待开工（cat 4）；当前线定在今日 14:00。
+     * 时间域按「今天 08:00」起算，明暗对照两次构建同日内数值一致。
+     */
+    private static AstGantt newGantt() {
+        long t0 = LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault())
+                .toInstant().toEpochMilli();
+        long H = 3600_000L;
+        List<List<GanttBar>> rows = new ArrayList<List<GanttBar>>();
+        rows.add(Arrays.asList(new GanttBar(t0 + 8 * H, t0 + 11 * H, "下料 120 件", 3)));
+        rows.add(Arrays.asList(                       // 并行工序：两班组同占一行
+                new GanttBar(t0 + 11 * H, t0 + 14 * H, "车削·一班", 1),
+                new GanttBar(t0 + 11 * H, t0 + 13 * H, "车削·二班", 1)));
+        rows.add(Arrays.asList(new GanttBar(t0 + 14 * H, t0 + 17 * H, "铣键槽", 4)));
+        rows.add(Arrays.asList(new GanttBar(t0 + 13 * H, t0 + 21 * H, "热处理·外协", 2)));
+        rows.add(Arrays.asList(new GanttBar(t0 + 21 * H, t0 + 24 * H, "精磨", 1)));
+        rows.add(Arrays.asList(new GanttBar(t0 + 32 * H, t0 + 34 * H, "终检", 4)));
+        AstGantt g = new AstGantt();
+        g.setGanttData(new GanttData(
+                Arrays.asList("OP10 下料", "OP20 车削", "OP30 铣键槽",
+                        "OP40 热处理", "OP50 精磨", "OP60 终检"),
+                rows));
+        g.setCategory(1, "进行中", g.categoryColor(1));   // 色取默认 token 派生墨回注（setCategory 须非 null）
+        g.setCategory(2, "延误", g.categoryColor(2));
+        g.setCategory(3, "已完成", g.categoryColor(3));
+        g.setCategory(4, "待开工", g.categoryColor(4));
+        g.setNowLine(Long.valueOf(t0 + 14 * H));
+        return g;
     }
 
     // ==================== 自检 =====================
