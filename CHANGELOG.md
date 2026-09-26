@@ -5,6 +5,9 @@
 ---
 
 ## [未发布]
+### 表格编辑 V2（粘贴空串统一 + 聚合通知）
+- 表格编辑 V2 小项：粘贴空串统一语义——CHECKBOX/COMBO/DATE 空串=清格（与 NUMBER/DATE 统一，Excel 含空格往返不再整批拒绝；编辑器提交路径不变）；新增 PasteListener.onPasted 粘贴聚合通知（单次回调，与逐格通知并存）。
+
 ### Wafer Map 比对模式（V2 首项）
 - Wafer Map 比对模式（V2）：AstWaferMap 新增 setCompareAgainst——基线差分可视化（同码 die 降饱和、异码 die 全彩 + danger 描边、悬停显示基线值），尺寸不符自动退出比对。既有用法零变化（默认关闭）。连续值 ColorScale/双 map 同屏 V2+。
 

@@ -110,8 +110,10 @@ waferMap.clearCompareAgainst();       // 退出比对（渲染逐像素还原）
 - **同码 die**（基线码 = 当前码，含双 NONE 不画）：按类别色 **35% alpha 降饱和**（低存在感）。
 - **异码 die**（基线码 ≠ 当前码，含基线 NONE/当前非 NONE 或反向）：当前类别色**全彩 +
   2px danger 派生墨描边**（非文本 3:1，双主题达标）。
-- **基线有 die/当前无 die**（移除差异）：仅描边高亮，无填充。
-- **tooltip**：比对模式气泡追加第二行「基线: X」（X = 基线类别 label，未注册码显示 `code=N`）。
+- **基线有 die/当前无 die**（移除差异）：仅描边高亮，无填充；移除差异 die（当前无 die/
+  基线有）**不响应悬停**（当前无 die 可锚定，气泡不出现）。
+- **tooltip**：比对模式气泡追加第二行「基线: X」（X = 基线类别 label，未注册码显示 `code=N`）；
+  基线无 die 的 tooltip 基线行显示 `code=-1`（数据模型 NONE 哨兵）。
 - **自动退出**：`setWaferData` 新数据尺寸（rows/cols）与基线不符 → 自动退出比对
   （`isCompareMode()` 变 false，基线丢弃）。
 

@@ -98,7 +98,10 @@ table.clearFilter();                             // 清全部筛选
 - **Ctrl+V 矩形粘贴**：以当前格为矩形左上角，系统剪贴板 TSV 逐格解析写入——
   **事务语义：任一格类型转换失败整批拒绝**（现场 WARNING 消息提示拒绝格位置），
   全部成功才写入；越界行列截断（越出表尾/表右、遇展开详情行整批截断）。
-  类型转换与编辑器同一语义（NUMBER 数字字面量、CHECKBOX true/1、空串 = 清格）。
+  类型转换与编辑器同一语义（NUMBER 数字字面量、CHECKBOX true/1）。**空串统一清格**
+  （编辑 V2）：CHECKBOX/COMBO/DATE（及 NUMBER）的空格串（trim 后）= 清格——覆盖层写
+  `""`（渲染为空），Excel 含空格往返不再整批拒绝；该语义仅粘贴路径生效（TEXT 列空串
+  原样透传），编辑器提交路径不变。
 
 ```java
 import java.time.LocalDate;
@@ -125,10 +128,16 @@ table.discardDirtyRows();                        // 或：丢弃全部未提交�
 （old = 模型原值、new = 编辑值）——业务落库挂点（内核 CellEditListener，包内钩子），
 随后清编辑覆盖层与脏标记，表格显示回模型值。两个口径注意：
 
-1. **通知幂等**：粘贴格在粘贴时已逐格通知过一次，`commitDirtyRows()` 会再次通知
-   同一载荷——通知处理按 update 型实现（幂等）；
+1. **通知幂等**：粘贴格在粘贴时已「逐格 + 聚合（`onPasted`）」双通知过，`commitDirtyRows()`
+   会再次通知同一载荷——通知处理按 update 型实现（幂等）；
 2. **可见性**：`commitDirtyRows()` 连被筛选隐藏的脏行一起提交通知
    （`getDirtyRows()` 仅列可见脏行）。
+
+**粘贴聚合通知（编辑 V2）**：`setPasteListener(PasteListener)` 注册聚合回调——一次粘贴
+事务成功后**单次**回调 `onPasted(rowCount, colCount, firstRow, lastRow)`（EDT；rowCount =
+实际写入行数，colCount = 单行最大写入列数，firstRow/lastRow = 首末写入行的数据视图行号），
+与逐格通知并存（先逐格、后聚合）；整批拒绝不回调；单监听（重复设置覆盖，null 清除）。
+业务可据此做一次性刷新/落库标记，不再被迫逐格幂等。
 
 ## 导出
 
@@ -282,6 +291,7 @@ AstTable 门面公开成员全列（3 构造器 + 43 方法；另有自检入口
 | `getDirtyRows()` | 全部脏行（升序；被筛选隐藏的脏行不出现） |
 | `commitDirtyRows()` | 批量提交（逐格通知 → 清覆盖层；含被筛选隐藏的脏行） |
 | `discardDirtyRows()` | 丢弃全部未提交编辑（值回模型原值） |
+| `setPasteListener(PasteListener)` | 粘贴聚合通知（编辑 V2：成功粘贴单次回调 `onPasted`；拒绝不回调；null 清除） |
 
 ### 导出
 
@@ -362,7 +372,6 @@ CHECKBOX, COMBO, DATE}`、`AstTableModel.SelectionMode {SINGLE, MULTIPLE}`（门
 
 - **无单元格撤销/重做**（含粘贴撤销）——V2；
 - **矩形粘贴不识别表头行**：含表头的剪贴板会把表头文字写入格中，业务侧自行裁除；
-- **无 onPasted 批量通知聚合**：粘贴逐格通知、commit 重复通知（幂等约定见编辑节），聚合回调 V2；
 - **冻结带打印按普通列**：打印封装（PrintUtil）不保留冻结语义；
 - 合并为纯渲染：点击/编辑命中仍按几何列；锚点在第一列且开启展开时合并底色覆盖 chevron；
   hover 不延伸进合并区；自定义 renderer 列不支持合并视觉；
