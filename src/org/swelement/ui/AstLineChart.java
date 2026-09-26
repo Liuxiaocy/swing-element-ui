@@ -39,6 +39,12 @@ public class AstLineChart extends AstChart {
     private boolean smooth;
     /** 面积填充。 */
     private boolean area;
+    /**
+     * 最近一次绘制的绘图区矩形（V2 双轴：副轴开启时为按右轴带收缩的<b>内层</b>矩形，
+     * 关闭时==外层 plot——Pareto 内嵌右轴同款「外层不动 + 内层收缩」零风险方案；
+     * hover/brush 命中与 selfCheck 像素探针同源消费）。
+     */
+    private Rectangle innerPlot;
 
     public AstLineChart() { }
 
@@ -82,12 +88,26 @@ public class AstLineChart extends AstChart {
         return new Point(left, capFm.getHeight() + theme().getSpaceXs());
     }
 
-    /** 值域：可见系列极值 ± 8% padding（不强制 0 基线，spec §8.2）。 */
+    /** 值域：主轴（axis 0）可见系列极值 ± 8% padding（不强制 0 基线，spec §8.2）。
+     *  未登记副轴时主轴系列=全量可见（逐值同旧，零回归）。 */
     private double[] domain() {
+        return domain(axisArrays(paintSeries(), 0), true);
+    }
+
+    /** 副轴值域：副轴可见系列极值；参考线不折（spec §1 非目标：副轴参考线不做）。 */
+    private double[] secondaryDomain() {
+        return domain(axisArrays(paintSeries(), 1), false);
+    }
+
+    /**
+     * 参数化值域（V2 双轴，spec §4）：{@code arrays} 的有效值极值 ± DOMAIN_PAD。
+     * {@code foldRefs} 时参考线并入（仅主轴调用传 true——参考线只并入左主轴域）；
+     * padding/退化规则与原 domain() 逐值相同。副轴开启时主轴调用只传主轴系列数组
+     * （spec §1 目标：量纲差异系列不互相压扁量程）。
+     */
+    private double[] domain(List<double[]> arrays, boolean foldRefs) {
         double dmin = Double.MAX_VALUE, dmax = -Double.MAX_VALUE;
-        ChartData d = getChartData();
-        if (d == null) return new double[]{0d, 1d};
-        for (double[] arr : paintSeries()) {
+        for (double[] arr : arrays) {
             for (double v : arr) {
                 if (Double.isNaN(v)) continue;
                 dmin = Math.min(dmin, v);
@@ -95,9 +115,11 @@ public class AstLineChart extends AstChart {
             }
         }
         if (dmin > dmax) return new double[]{0d, 1d}; // 无有效值
-        double[] folded = foldReferenceDomain(new double[]{dmin, dmax}); // 参考线并入值域（P1-D①）
-        dmin = folded[0];
-        dmax = folded[1];
+        if (foldRefs) {
+            double[] folded = foldReferenceDomain(new double[]{dmin, dmax}); // 参考线并入值域（P1-D①）
+            dmin = folded[0];
+            dmax = folded[1];
+        }
         if (dmax - dmin < 1e-12) {
             // 全部等值：上下各扩 10%+1，避免退化 domain（normalize 恒 0.5）
             dmin -= Math.abs(dmin) * 0.1d + 1d;
@@ -106,6 +128,26 @@ public class AstLineChart extends AstChart {
         double pad = (dmax - dmin) * DOMAIN_PAD;
         return new double[]{dmin - pad, dmax + pad};
     }
+
+    /** 可见系列数组按轴过滤（0=左主轴 / 1=右副轴；与 paintSeries 同序）。 */
+    private List<double[]> axisArrays(List<double[]> ps, int axis) {
+        List<Series> series = visibleSeries();
+        List<double[]> out = new ArrayList<double[]>();
+        for (int si = 0; si < ps.size(); si++) {
+            if (getSeriesAxis(series.get(si)) == axis) out.add(ps.get(si));
+        }
+        return out;
+    }
+
+    /** 系列比例尺选择（spec §5）：副轴系列用副轴比例尺，其余恒主轴
+     *  （secVs null = 副轴未开启，全量主轴——零回归口径）。 */
+    private LinearScale scaleFor(Series s, LinearScale vs, LinearScale secVs) {
+        return (secVs != null && getSeriesAxis(s) == 1) ? secVs : vs;
+    }
+
+    /** 最近一次绘制的绘图区（副轴开启时=内层收缩矩形；包私有，selfCheck 探针，
+     *  Pareto 同款——与 paintPlot/locateHover 几何同源）。 */
+    Rectangle innerPlotRect() { return innerPlot; }
 
     @Override
     protected void paintPlot(Graphics2D g2, Rectangle plot, float enterP, float tweenP) {
@@ -118,45 +160,66 @@ public class AstLineChart extends AstChart {
         // 值域/类目刻度保持全量（缩略条需数据全貌，y 轴不随窗口跳动）
         int from = zoomStartIndex(d.getCategoryCount());
         int to = zoomEndIndex(d.getCategoryCount());
-        double[] dm = domain();
+        double[] dm = domain(axisArrays(ps, 0), true); // 主域：主轴系列（参考线并入）
         double[] ticks = LinearScale.niceTicks(dm[0], dm[1], 5);
         LinearScale vs = tickAlignedScale(dm[0], dm[1]); // 域对齐 nice 刻度（首尾重叠修复）
+        // 副轴（V2 双轴，spec §3）：外层 plot 原样，内层收缩矩形承载全部图元与 hover 几何
+        // ——关闭（无可见副轴系列）时 inner==plot，每个几何消费点逐值同旧（零回归红线）
+        boolean hasSec = hasSecondarySeries();
+        LinearScale secVs = null;
+        double[] secTicks = null;
+        Rectangle inner = plot;
+        if (hasSec) {
+            double[] secDm = domain(axisArrays(ps, 1), false); // 副域不折参考线（spec §1）
+            secTicks = LinearScale.niceTicks(secDm[0], secDm[1], 5);
+            secVs = tickAlignedScale(secDm[0], secDm[1]);
+            FontMetrics capFm = g2.getFontMetrics(theme().getFontCaption());
+            inner = new Rectangle(plot.x, plot.y,
+                    Math.max(1, plot.width - secondaryBandWidth(capFm, secTicks)), plot.height);
+        }
+        innerPlot = inner;
         CategoryScale cs = new CategoryScale(d.getCategoryCount());
-        paintYAxis(g2, plot, vs, ticks);
-        paintXLabels(g2, plot, cs, d.getCategories().subList(from, to), from);
-        paintXGridLines(g2, plot, cs, from, to); // 纵向网格线（轴/网格不参与入场揭示）
-        paintReferenceLines(g2, plot, vs, enterP); // 参考线（横向，网格后、系列前；随入场淡入）
+        paintYAxis(g2, inner, vs, ticks);
+        if (hasSec) {
+            // 右轴（spec §3）：与左轴同层——轴/网格后、参考线与系列前
+            paintSecondaryYAxis(g2, inner, secVs, secTicks);
+        }
+        paintXLabels(g2, inner, cs, d.getCategories().subList(from, to), from);
+        paintXGridLines(g2, inner, cs, from, to); // 纵向网格线（轴/网格不参与入场揭示）
+        paintReferenceLines(g2, inner, vs, enterP); // 参考线（横向，网格后、系列前；随入场淡入）
         float enter = Math.max(0f, Math.min(1f, enterP));
         boolean clipEnter = enter < 1f;
         if (clipEnter) {
             // 入场=自左向右揭示（轴/网格不参与，已画完）
             g2 = (Graphics2D) g2.create();
-            g2.clip(new Rectangle(plot.x, plot.y, (int) (plot.width * enter), plot.height));
+            g2.clip(new Rectangle(inner.x, inner.y, (int) (inner.width * enter), inner.height));
         }
         // 正在查看的点位辅助线（crosshair，用户需求）：hover 类目 → 带中心纵贯竖线；
         // 命中具体系列数据点时再补横贯横线——交点即当前查看的点位，一眼可辨。
         // 画在系列之下（数据不被遮挡）；虚线 borderBase 比网格线深一档（辅助指示层级）。
         if (hoverCategory >= from && hoverCategory < to && hoverCategory < cs.getCount()) {
-            int gx = (int) Math.round(plot.x + cs.bandCenter(hoverCategory) * plot.width);
+            int gx = (int) Math.round(inner.x + cs.bandCenter(hoverCategory) * inner.width);
             g2.setColor(theme().getBorderBase());
             g2.setStroke(CROSSHAIR_STROKE);
-            g2.drawLine(gx, plot.y, gx, plot.y + plot.height);
+            g2.drawLine(gx, inner.y, gx, inner.y + inner.height);
             if (hoverSeries >= 0) {
-                // hoverSeries 为绝对系列索引（T5 语义），映射回可见序取数据点 y
+                // hoverSeries 为绝对系列索引（T5 语义），映射回可见序取数据点 y；
+                // 副轴系列横线按副轴比例尺（各系列自分域，spec §5）
                 for (int si = 0; si < ps.size(); si++) {
                     if (d.getSeries().indexOf(series.get(si)) != hoverSeries) continue;
                     if (hoverCategory >= ps.get(si).length) continue;
                     double v = ps.get(si)[hoverCategory];
                     if (Double.isNaN(v)) continue;
-                    int gy = plotY(vs, plot, v);
-                    g2.drawLine(plot.x, gy, plot.x + plot.width, gy);
+                    int gy = plotY(scaleFor(series.get(si), vs, secVs), inner, v);
+                    g2.drawLine(inner.x, gy, inner.x + inner.width, gy);
                 }
             }
         }
         for (int si = 0; si < ps.size(); si++) {
             Series s = series.get(si);
             Color color = effectiveColor(s);
-            List<double[]> runs = collectRuns(ps.get(si), cs, vs, plot, from, to);
+            LinearScale scale = scaleFor(s, vs, secVs); // 系列自分域（主 vs / 副 secVs）
+            List<double[]> runs = collectRuns(ps.get(si), cs, scale, inner, from, to);
             Path2D path = buildStrokePath(runs);
             if (path == null) continue;
             if (area) {
@@ -165,7 +228,7 @@ public class AstLineChart extends AstChart {
                 // 非末段 run 会「折线+首末连线」成弦多边形（2 点 run 面积归零），
                 // 末段还会带着全系列首末点沿基线越过 gap 外扩
                 g2.setColor(withAlpha(color, AREA_ALPHA));
-                g2.fill(buildFillPath(runs, plot));
+                g2.fill(buildFillPath(runs, inner));
             }
             g2.setColor(color);
             g2.setStroke(new BasicStroke(LINE_W, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
@@ -177,8 +240,8 @@ public class AstLineChart extends AstChart {
                     && hoverCategory < ps.get(si).length) {
                 double v = ps.get(si)[hoverCategory];
                 if (!Double.isNaN(v)) {
-                    int mx = firstXlike(ps.get(si), cs, plot, hoverCategory);
-                    int my = plotY(vs, plot, v);
+                    int mx = firstXlike(ps.get(si), cs, inner, hoverCategory);
+                    int my = plotY(scale, inner, v);
                     g2.setColor(theme().getFillBlank()); // 白边描圈，压线上仍可辨
                     g2.fillOval(mx - 4, my - 4, 8, 8);
                     g2.setColor(color);
@@ -189,7 +252,8 @@ public class AstLineChart extends AstChart {
         if (clipEnter) g2.dispose();
     }
 
-    /** 滑块缩略渲染（V4 T8）：全量数据微缩折线（线宽 1，全量域），窗外部分由基类遮罩弱化。 */
+    /** 滑块缩略渲染（V4 T8）：全量数据微缩折线（线宽 1，全量域），窗外部分由基类遮罩弱化。
+     *  V2 双轴：副轴系列按副域渲染（缩略条分域不混轴，spec §4），副轴关闭时逐值同旧。 */
     @Override
     protected void paintZoomThumb(Graphics2D g2, Rectangle band) {
         ChartData d = getChartData();
@@ -197,14 +261,19 @@ public class AstLineChart extends AstChart {
         List<double[]> ps = paintSeries();
         List<Series> series = visibleSeries();
         if (ps.isEmpty()) return;
-        double[] dm = domain(); // 全量域：缩略条呈现数据全貌
+        double[] dm = domain(); // 主轴全量域：缩略条呈现数据全貌
         LinearScale vs = new LinearScale(dm[0], dm[1]);
+        LinearScale secVs = null;
+        if (hasSecondarySeries()) {
+            double[] secDm = secondaryDomain(); // 副轴全量域（不折参考线）
+            secVs = new LinearScale(secDm[0], secDm[1]);
+        }
         CategoryScale cs = new CategoryScale(d.getCategoryCount());
         g2.setStroke(new BasicStroke(1f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         for (int si = 0; si < ps.size(); si++) {
             g2.setColor(effectiveColor(series.get(si)));
-            Path2D path = buildStrokePath(
-                    collectRuns(ps.get(si), cs, vs, band, 0, d.getCategoryCount()));
+            Path2D path = buildStrokePath(collectRuns(ps.get(si), cs,
+                    scaleFor(series.get(si), vs, secVs), band, 0, d.getCategoryCount()));
             if (path != null) g2.draw(path);
         }
     }
@@ -213,7 +282,9 @@ public class AstLineChart extends AstChart {
     protected HoverInfo locateHover(int px, int py) {
         ChartData d = getChartData();
         if (d == null || d.getCategoryCount() < 2) return null;
-        Rectangle plot = lastPlotRect();
+        // 副轴开启时命中界=内层收缩矩形（右刻度带不命中，Pareto 先例）；
+        // 关闭时 innerPlot==lastPlot 逐值同旧；未绘制过回退 lastPlotRect
+        Rectangle plot = innerPlot != null ? innerPlot : lastPlotRect();
         if (plot == null || !plot.contains(px, py)) return null;
         CategoryScale cs = new CategoryScale(d.getCategoryCount());
         // 缩放窗口（V4 T8）：只在窗口子集内找最近类目——与 paintPlot 同一窗口口径
@@ -229,8 +300,14 @@ public class AstLineChart extends AstChart {
         List<double[]> ps = paintSeries();
         List<Series> series = visibleSeries();
         double[] dm = domain();
-        // 与 paintPlot 同源（域对齐 nice 刻度）——像素口径一致（V3 T6 一致性纪律）
+        // 与 paintPlot 同源（域对齐 nice 刻度）——像素口径一致（V3 T6 一致性纪律）；
+        // 副轴系列按副域取 y（各系列自分域，spec §5）
         LinearScale vs = tickAlignedScale(dm[0], dm[1]);
+        LinearScale secVs = null;
+        if (hasSecondarySeries()) {
+            double[] secDm = secondaryDomain();
+            secVs = tickAlignedScale(secDm[0], secDm[1]);
+        }
         // 命中 12px 内最近数据点；hitSeries 记绝对系列索引（T5 评审统一语义：
         // hoverSeries 为 getChartData().getSeries() 下标，存在隐藏系列时可见序会错位）
         int hitSeries = -1;
@@ -240,7 +317,7 @@ public class AstLineChart extends AstChart {
             double v = ps.get(si)[cat];
             if (Double.isNaN(v)) continue;
             double dx = px - (plot.x + cs.bandCenter(cat) * plot.width);
-            double dy = py - plotY(vs, plot, v);
+            double dy = py - plotY(scaleFor(series.get(si), vs, secVs), plot, v);
             double dist = Math.sqrt(dx * dx + dy * dy);
             if (dist < bestD) {
                 bestD = dist;
@@ -370,7 +447,9 @@ public class AstLineChart extends AstChart {
     protected List<Integer> hitTestBrush(Rectangle selection) {
         List<Integer> out = new ArrayList<Integer>();
         ChartData d = getChartData();
-        Rectangle plot = lastPlotRect();
+        // 副轴开启时选区按内层收缩矩形裁剪、带中心按 inner 宽展开（spec §6 扫描清单；
+        // 关闭时 innerPlot==lastPlot 逐值同旧）
+        Rectangle plot = innerPlot != null ? innerPlot : lastPlotRect();
         if (d == null || d.getCategoryCount() < 2 || plot == null || selection == null) return out;
         Rectangle sel = selection.intersection(plot); // 组件坐标选区按 plot 裁剪
         if (sel.isEmpty()) return out;
@@ -394,7 +473,8 @@ public class AstLineChart extends AstChart {
     protected List<double[]> brushPoints(List<Integer> indices) {
         List<double[]> out = new ArrayList<double[]>();
         ChartData d = getChartData();
-        Rectangle plot = lastPlotRect();
+        // y 取绘图区垂直中点：副轴开启时为内层矩形中点（与命中界同源，spec §6）
+        Rectangle plot = innerPlot != null ? innerPlot : lastPlotRect();
         if (indices == null || indices.isEmpty() || d == null || plot == null) return out;
         CategoryScale cs = new CategoryScale(d.getCategoryCount());
         for (int i = 0; i < indices.size(); i++) {
@@ -787,10 +867,202 @@ public class AstLineChart extends AstChart {
             rchart.clearReferenceLines();
             assert rchart.getReferenceLineCount() == 0 && rchart.domain()[1] == dmaxBefore
                     : "clear restores domain";
+
+            // ⑪ 通用双 Y 轴（V2 双轴，spec §7）：① 零回归 samePixels 门禁 → ⑥ brush inner 口径。
+            // 数据口径：主轴产量 0..1000 量纲且含 0（主域=全量域——左轴刻度带在开关副轴间
+            // 逐像素不变的前提）；副轴良率 0..100（%量纲），50 恰为副域对齐刻度的中点。
+            // ⑪-1 零回归红线（spec §7-1）：从未开启实例 vs set→unset 回环实例逐字节一致
+            AstLineChart never2 = new AstLineChart(dualSample());
+            never2.setSize(480, 320);
+            BufferedImage imgNever = render(never2);
+            AstLineChart loop2 = new AstLineChart(dualSample());
+            loop2.setSize(480, 320);
+            loop2.setSeriesAxis(1, 1);
+            loop2.setSecondaryAxisName("良率%");
+            render(loop2); // 开启态先渲染一帧（登记与名称曾真实生效）
+            loop2.setSeriesAxis(1, 0);
+            loop2.setSecondaryAxisName(null);
+            assert samePixels(imgNever, render(loop2))
+                    : "set→unset 回环应与从未开启实例逐像素一致（零回归红线）";
+
+            // ⑪-2 开启几何门禁（spec §7-2）：外层 plot 原样、inner = plot − 右带、
+            //      左轴刻度位逐像素不变、右脊线/右刻度出现
+            AstLineChart dual = new AstLineChart(dualSample());
+            dual.setSize(480, 320);
+            BufferedImage imgOff = render(dual);
+            Rectangle plotOff = dual.lastPlotRect();
+            assert dual.innerPlotRect() != null && dual.innerPlotRect().width == plotOff.width
+                    : "未开启时 inner==plot";
+            dual.setSeriesAxis(1, 1);
+            BufferedImage imgOn = render(dual);
+            Rectangle plotOn2 = dual.lastPlotRect();
+            assert plotOn2.x == plotOff.x && plotOn2.width == plotOff.width
+                    && plotOn2.height == plotOff.height : "副轴开启外层 plot 应原样（内层收缩方案）";
+            // 右带宽度（与实现同式）：副域 [0,100] ±8% → [-8,108]（无参考线折叠）→ nice 刻度
+            double[] secDm = new double[]{-8d, 108d};
+            double[] secTicks = LinearScale.niceTicks(secDm[0], secDm[1], 5);
+            java.awt.Graphics2D gCap = imgOn.createGraphics();
+            FontMetrics fmCap = gCap.getFontMetrics(theme().getFontCaption());
+            gCap.dispose();
+            int rightBand = dual.secondaryBandWidth(fmCap, secTicks);
+            Rectangle inner2 = dual.innerPlotRect();
+            assert inner2.width == plotOn2.width - rightBand
+                    : "inner 宽应 = plot − 副轴带, got " + inner2.width
+                      + " vs " + (plotOn2.width - rightBand);
+            // 左轴带（x < plot.x）逐像素不变：主域 [0,1000] 不随登记变化 → 左刻度位原样
+            boolean leftSame = true;
+            for (int y = 0; y < imgOn.getHeight() && leftSame; y++) {
+                for (int x = 0; x < plotOn2.x; x++) {
+                    if (imgOn.getRGB(x, y) != imgOff.getRGB(x, y)) { leftSame = false; break; }
+                }
+            }
+            assert leftSame : "副轴开启不应移动左轴刻度位（x < plot.x 区域逐像素不变）";
+            // 右脊线：inner 右缘一列 borderLighter
+            Color spineCol = theme().getBorderLighter();
+            int spineX2 = inner2.x + inner2.width;
+            int spineCnt = 0;
+            for (int y = inner2.y; y < inner2.y + inner2.height; y++) {
+                Color c = new Color(imgOn.getRGB(spineX2, y));
+                if (Math.abs(c.getRed() - spineCol.getRed()) <= 12
+                        && Math.abs(c.getGreen() - spineCol.getGreen()) <= 12
+                        && Math.abs(c.getBlue() - spineCol.getBlue()) <= 12) {
+                    spineCnt++;
+                }
+            }
+            assert spineCnt >= inner2.height / 2 : "inner 右缘应有右轴脊线, got " + spineCnt;
+            // 右刻度文字：脊线右侧带内深色文字墨
+            boolean secText = false;
+            for (int y = inner2.y; y < inner2.y + inner2.height && !secText; y++) {
+                for (int x = spineX2 + 2;
+                        x < Math.min(imgOn.getWidth(), spineX2 + rightBand) && !secText; x++) {
+                    int p = imgOn.getRGB(x, y);
+                    if (((p >>> 24) & 0xFF) >= 200
+                            && Math.max((p >> 16) & 0xFF, Math.max((p >> 8) & 0xFF, p & 0xFF)) < 170) {
+                        secText = true;
+                    }
+                }
+            }
+            assert secText : "右轴刻度文字应出现在脊线右侧带内";
+            // 名称：开启后右带加宽一个名称带、刻度带外侧新增墨迹（对照渲染防空通过）
+            BufferedImage imgNoName = render(dual);
+            dual.setSecondaryAxisName("良率");
+            BufferedImage imgNamed = render(dual);
+            Rectangle innerNamed = dual.innerPlotRect();
+            assert innerNamed.width == plotOn2.width - dual.secondaryBandWidth(fmCap, secTicks)
+                    && innerNamed.width < inner2.width
+                    : "名称非空时右带应加宽一个名称带, innerNamed=" + innerNamed.width
+                      + " exp=" + (plotOn2.width - dual.secondaryBandWidth(fmCap, secTicks))
+                      + " innerNoName=" + inner2.width;
+            boolean nameDiff = false;
+            for (int y = 0; y < imgNamed.getHeight() && !nameDiff; y++) {
+                for (int x = inner2.x + inner2.width + 2; x < imgNamed.getWidth(); x++) {
+                    if (imgNamed.getRGB(x, y) != imgNoName.getRGB(x, y)) { nameDiff = true; break; }
+                }
+            }
+            assert nameDiff : "副轴名称应在刻度带外侧新增墨迹（对照渲染）";
+            dual.setSecondaryAxisName(null);
+
+            // ⑪-3 分域正确性（spec §7-3）：副值 50 落 inner 垂直中点 ±1px；同值 100 两轴 y 不同；
+            //      主轴系列仍按主域绘制
+            render(dual); // 名称清除后恢复 ⑪-2 的 inner 基准
+            inner2 = dual.innerPlotRect();
+            LinearScale secVs = tickAlignedScale(secDm[0], secDm[1]);
+            int y50 = dual.plotYForTest(secVs, inner2, 50d);
+            assert Math.abs(y50 - (inner2.y + inner2.height / 2)) <= 1
+                    : "副值 50 应落副轴垂直中点 ±1px, got " + y50
+                      + " vs " + (inner2.y + inner2.height / 2);
+            double[] mainDm = dual.domainForTest();
+            LinearScale mainVs = tickAlignedScale(mainDm[0], mainDm[1]);
+            assert dual.plotYForTest(mainVs, inner2, 100d) != dual.plotYForTest(secVs, inner2, 100d)
+                    : "同值 100 在两轴 y 坐标应不同（分域）";
+            int px1000 = (int) (inner2.x + new CategoryScale(4).bandCenter(1) * inner2.width);
+            int y1000 = dual.plotYForTest(mainVs, inner2, 1000d);
+            assert hasColorNear(imgOn, px1000, y1000, colorOf(dual, 0), 6)
+                    : "主轴系列应按主域绘制（产量 cat1=1000）";
+
+            // ⑪-4 hover 命中副轴系列点（spec §7-4）：像素构造副轴点 → hitSeries=绝对索引 1
+            CategoryScale cs4 = new CategoryScale(4);
+            int hx2 = (int) (inner2.x + cs4.bandCenter(2) * inner2.width); // cat2 = 良率 50
+            HoverInfo hitSec = dual.locateHover(hx2, y50 + 1);
+            assert hitSec != null && hitSec.category == 2 && hitSec.series == 1
+                    : "应命中副轴系列点（绝对索引 1）, got "
+                      + (hitSec == null ? "null" : String.valueOf(hitSec.series));
+
+            // ⑪-5 退化路径不崩（spec §7-7）：副轴全 NaN（域 {0,1} 仍画右轴）；全等值（±10%+1）；
+            //      全部系列登记副轴（主轴 {0,1} 照画）
+            ChartData dNaN = new ChartData(java.util.Arrays.asList("一", "二", "三"));
+            dNaN.addSeries(new Series("主", 10d, 20d, 30d));
+            dNaN.addSeries(new Series("空", java.util.Arrays.asList(null, null, null)));
+            AstLineChart lNaN = new AstLineChart(dNaN);
+            lNaN.setSize(480, 320);
+            lNaN.setSeriesAxis(1, 1);
+            render(lNaN); // 不抛异常即通过
+            assert lNaN.hasSecondarySeries() && lNaN.innerPlotRect().width < lNaN.lastPlotRect().width
+                    : "副轴全 NaN 仍应开启右带（域 {0,1} 照画）";
+            ChartData dEq = new ChartData(java.util.Arrays.asList("一", "二", "三"));
+            dEq.addSeries(new Series("主", 10d, 20d, 30d));
+            dEq.addSeries(new Series("恒", 50d, 50d, 50d));
+            AstLineChart lEq = new AstLineChart(dEq);
+            lEq.setSize(480, 320);
+            lEq.setSeriesAxis(1, 1);
+            render(lEq); // 全等值退化 ±10%+1，不抛异常即通过
+            AstLineChart lAll = new AstLineChart(dualSample());
+            lAll.setSize(480, 320);
+            lAll.setSeriesAxis(0, 1);
+            lAll.setSeriesAxis(1, 1);
+            double[] allDm = lAll.domain();
+            assert allDm[0] == 0d && allDm[1] == 1d
+                    : "全部系列登记副轴时主域应退化 {0,1}, got " + java.util.Arrays.toString(allDm);
+            render(lAll); // 主轴 {0,1} 照画，不抛异常即通过
+
+            // ⑪-6 brush 类目命中 inner 口径（spec §5/§6）：副轴开启时选区与带中心按 inner 计算
+            dual.setBrushEnabled(true);
+            render(dual);
+            Rectangle bInner = dual.innerPlotRect();
+            final List<Integer> brushHits = new ArrayList<Integer>();
+            dual.addBrushListener(new AstChart.BrushListener() {
+                public void brushSelected(List<Integer> idx, List<double[]> pts) {
+                    brushHits.clear();
+                    brushHits.addAll(idx);
+                }
+                public void brushCleared() { }
+            });
+            long stmp = System.currentTimeMillis();
+            int bmods = MouseEvent.BUTTON1_DOWN_MASK;
+            // 选区 [0.26, 0.76]×inner 宽：覆盖类目 1、2 带中心（0.375/0.625），
+            // 排除类目 0（0.125）与 3（0.875）——若实现误用外层 plot 宽则命中集必偏移
+            dragBrush(dual, stmp, bmods,
+                    bInner.x + (int) (bInner.width * 0.26), bInner.y + 2,
+                    bInner.x + (int) (bInner.width * 0.76), bInner.y + bInner.height - 2);
+            assert brushHits.equals(java.util.Arrays.asList(1, 2))
+                    : "副轴开启时 brush 应按 inner 口径命中类目 1、2, got " + brushHits;
+            dual.setBrushEnabled(false);
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }
         System.out.println("AstLineChart self-check OK");
+    }
+
+    /**
+     * 双轴样例（selfCheck ⑪）：产量（主轴 0..1000 量纲，含 0——主域与全量域一致，
+     * 左轴刻度带在开关副轴间不变）+ 良率%（副轴 0..100，对齐刻度后 50 恰为中点）。
+     */
+    private ChartData dualSample() {
+        ChartData d = new ChartData(java.util.Arrays.asList("一月", "二月", "三月", "四月"));
+        d.addSeries(new Series("产量", 0d, 1000d, 600d, 400d));
+        d.addSeries(new Series("良率", 0d, 100d, 50d, 80d));
+        return d;
+    }
+
+    /** 逐像素一致（尺寸一致 + 全部 ARGB 相等）——零回归红线探针（AstControlChart 同款）。 */
+    private static boolean samePixels(BufferedImage a, BufferedImage b) {
+        if (a.getWidth() != b.getWidth() || a.getHeight() != b.getHeight()) return false;
+        for (int y = 0; y < a.getHeight(); y++) {
+            for (int x = 0; x < a.getWidth(); x++) {
+                if (a.getRGB(x, y) != b.getRGB(x, y)) return false;
+            }
+        }
+        return true;
     }
 
     private ChartData sample() {
