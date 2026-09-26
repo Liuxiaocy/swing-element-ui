@@ -5,6 +5,10 @@
 ---
 
 ## [未发布]
+- 散点图双 Y 轴接入（V2+）：AstScatterChart 子类镜像基类机制——XYSeries 轴登记、双域渲染、右轴名称；未登记零回归。
+- SPC 自定义判异规则（V2+）：AstControlChart.addCustomRule/removeCustomRule——用户规则与 Nelson 并行判定合并归因（id 入 hover 标签），σ̂=0 平线一并跳过；事务性登记（试算通过才入表）。
+- 图表图片导出（V2+）：AstChart.renderToImage/exportPng/copyToClipboard——离屏整图（与屏上同路径逐字节一致）、PNG（ImageIO，失败确定性 false）、剪贴板（headless ISE 附值）；家族全图继承。
+
 
 ### 附件上传面板（V2 备忘池销账）
 - 新组件 AstUpload 附件上传面板（V2 备忘池销账）：选择/拖入 → 队列状态机（等待/上传/成功/失败/取消，终态封印）→ 进度与终态 → 移除/重试；真实传输由业务 UploadHandler 回报（库零网络依赖）；门禁 140→141。
