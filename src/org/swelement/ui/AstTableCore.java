@@ -1076,13 +1076,16 @@ class AstTableCore extends JComponent {
         return p.x >= r.x + bx && p.x < r.x + bx + EXPAND_BTN_W;
     }
 
-    /** 切换指定表格视图行的树形展开状态（写 {@code treeExpanded}，与 C7 集合无涉）。 */
+    /** 切换指定表格视图行的树形展开状态（写 {@code treeExpanded}，与 C7 集合无涉）。
+     *  收展重建视图后恢复焦点行（父行视图位次稳定：子层插拔在其后）——鼠标 chevron 点击
+     *  与键盘 RIGHT/LEFT 共用本方法，选择语义一致（审查 Minor ③：点击不清选中）。 */
     void toggleTreeExpandedAtViewRow(int viewRow) {
         if (viewRow < 0 || viewRow >= table.getRowCount()) return;
         int mr = table.convertRowIndexToModel(viewRow);
         if (mr < 0 || bridge.isExpandedRow(mr)) return;
         src.toggleTreeExpanded(bridge.rawRowOf(mr));
         refresh();
+        if (viewRow < table.getRowCount()) setSelectedRow(viewRow);
     }
 
     // --- 行映射 / 取值（桥行号口径）---
@@ -1502,24 +1505,32 @@ class AstTableCore extends JComponent {
          * 被重装覆盖成包装自身，产生自递归）；幂等标记防重复捕获，updateUI（主题切换）
          * 重装 UI 默认绑定后重置重捕获。
          */
+        /** 树形键包装捕获的 UI 默认回退（审查 Minor ①：提为字段供自检断言「回退非自家包装」）。 */
+        private javax.swing.Action treeNavRightFallback, treeNavLeftFallback;
+
         private void installTreeNavBindings() {
             if (treeNavBound) return;
             javax.swing.InputMap im = getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
             javax.swing.ActionMap am = getActionMap();
             KeyStroke rk = KeyStroke.getKeyStroke("RIGHT");
             KeyStroke lk = KeyStroke.getKeyStroke("LEFT");
+            // 先摘自家旧键再捕获回退：应用级 InputMap 键经 updateUI 仍存活（标准 Swing 重
+            // 父化），直接 get 会把自家包装解析成「默认」——主题切换一次委托链就长一环。
+            // 摘除后 get 沿父链解析到真默认动作，委托链长度恒一（审查 Minor ① 修复）。
+            im.remove(rk);
+            im.remove(lk);
             Object rok = im.get(rk);
             Object lok = im.get(lk);
-            final javax.swing.Action rightFallback = rok == null ? null : am.get(rok);
-            final javax.swing.Action leftFallback = lok == null ? null : am.get(lok);
+            treeNavRightFallback = rok == null ? null : am.get(rok);
+            treeNavLeftFallback = lok == null ? null : am.get(lok);
             am.put("astTreeNavRight", new javax.swing.AbstractAction() {
                 @Override public void actionPerformed(ActionEvent e) {
-                    if (!treeToggleAtLead(true) && rightFallback != null) rightFallback.actionPerformed(e);
+                    if (!treeToggleAtLead(true) && treeNavRightFallback != null) treeNavRightFallback.actionPerformed(e);
                 }
             });
             am.put("astTreeNavLeft", new javax.swing.AbstractAction() {
                 @Override public void actionPerformed(ActionEvent e) {
-                    if (!treeToggleAtLead(false) && leftFallback != null) leftFallback.actionPerformed(e);
+                    if (!treeToggleAtLead(false) && treeNavLeftFallback != null) treeNavLeftFallback.actionPerformed(e);
                 }
             });
             im.put(rk, "astTreeNavRight");
@@ -1537,7 +1548,8 @@ class AstTableCore extends JComponent {
          * lead 行树形收展（spec §6-7，键盘可达底线）：树模式且 lead 为有子数据行时生效——
          * RIGHT 展开 / LEFT 收起（状态已满足则消耗按键不做变更，不跳列导航）；叶子行、
          * 无选择、平表一律返回 false 交还既有左右语义（不吞键红线）。
-         * 展开变更经 rebuildView 清选择后恢复 lead（父行视图位次稳定：子层插拔在其后）。
+         * 收展后焦点恢复由 {@link AstTableCore#toggleTreeExpandedAtViewRow} 统一处理
+         * （鼠标/键盘共用，审查 Minor ③ 一致性）。
          *
          * @param expand true = RIGHT（展开）；false = LEFT（收起）
          * @return true 表示本键已被树语义消耗
@@ -1551,10 +1563,7 @@ class AstTableCore extends JComponent {
             int raw = bridge.rawRowOf(mr);
             if (!src.hasChildren(raw)) return false;   // 叶子行交还既有语义
             boolean on = src.isTreeExpanded(raw);
-            if ((expand && !on) || (!expand && on)) {
-                toggleTreeExpandedAtViewRow(lead);
-                if (lead < getRowCount()) setSelectedRow(lead);
-            }
+            if ((expand && !on) || (!expand && on)) toggleTreeExpandedAtViewRow(lead);
             return true;   // 有子行：按键由树语义消耗（含状态不变情形）
         }
 
@@ -3583,6 +3592,61 @@ class AstTableCore extends JComponent {
         key(kft, "LEFT", "selectPreviousColumn");
         assert kft.getSelectedColumn() == 0 : "V2 平表对照 LEFT 列导航左移";
         assert kft.getRowCount() == 3 : "V2 平表键盘不产生结构变化";
+
+        // ⑻ 审查 Minor ③：鼠标 chevron 点击与键盘共用 toggle——收展不清选中（一致性）
+        kc.setSelectedRow(0);
+        press(kt, 8, 16, 1, 0);   // 行 0 chevron 带（收起 raw0 子树）
+        assert kt.getRowCount() == 2 && kc.getSelectedRow() == 0
+            : "V2 鼠标 chevron 收展保留选中（与键盘一致）, got rows=" + kt.getRowCount()
+              + " sel=" + kc.getSelectedRow();
+        press(kt, 8, 16, 1, 0);   // 再展开（状态复位）
+        assert kt.getRowCount() == 3 && kc.getSelectedRow() == 0 : "V2 鼠标再展开选中保持";
+
+        // ⑼ 审查 Minor ①：updateUI 重装后重捕获——回退须解析到 UI 默认动作而非自家包装
+        //    （委托链恒一；若无摘键重捕获，回退=上一代包装 → 此断言红）
+        javax.swing.Action wrapBefore = kft.getActionMap().get("astTreeNavRight");
+        kft.updateUI();
+        kfc.refresh();
+        assert kft.treeNavRightFallback != null
+            && kft.treeNavRightFallback != kft.getActionMap().get("astTreeNavRight")
+            && kft.treeNavRightFallback != wrapBefore
+            : "V2 updateUI 重捕获：回退 = UI 默认动作（非自家包装/上一代包装）";
+        kfc.setSelectedRow(2);
+        kft.setColumnSelectionInterval(0, 0);
+        key(kft, "RIGHT", "selectNextColumn");
+        assert kft.getSelectedColumn() == 1 : "V2 updateUI 后叶子 RIGHT 仍列导航右移";
+        key(kft, "LEFT", "selectPreviousColumn");
+        assert kft.getSelectedColumn() == 0 : "V2 updateUI 后叶子 LEFT 仍列导航左移";
+
+        // ⑽ spec §4 正交共存（审查 Minor ②）：列组×树 / spans×树 / 汇总×树——列维度与
+        //    行维度互不干涉（渲染不崩 + 各自语义照常；汇总走可见视图 = C8 口径延伸）
+        AstTableModel gcm = new AstTableModel(Arrays.asList(
+            new AstTableColumn("组一", Arrays.asList(
+                new AstTableColumn("G0", 100), new AstTableColumn("G1", 100))),
+            new AstTableColumn("G2", 100)));
+        int gRoot = gcm.addRow(-1, new Object[]{"根", 1, "x"});
+        gcm.addRow(gRoot, new Object[]{"子", 2, "y"});
+        final AstTableCore gcc = new AstTableCore(gcm);
+        gcc.refresh();
+        CoreTable gct = gcc.table;
+        gct.setSize(300, 3 * 32);
+        gct.doLayout();
+        assert gct.getColumnCount() == 3 : "V2 列组×树：叶子列照常拍平, got " + gct.getColumnCount();
+        assert gct.getRowCount() == 1 : "V2 列组×树：树默认收起";
+        gcm.setRowExpanded(gRoot, true);
+        gcc.refresh();
+        assert gct.getRowCount() == 2 : "V2 列组×树：树收展照常";
+        BufferedImage gim = shot(gct, 300, 3 * 32);
+        assert hasInk(gim, 1, 10, 13, 22, gcc.rowBackground(0)) : "V2 列组×树：首叶列 chevron 照常";
+        gcm.setSpan(gRoot, 0, 2, 1);
+        gcm.setSummary(1, null);   // null → 默认求和
+        gcc.refresh();
+        assert Arrays.equals(gcm.getSpan(gRoot, 0), new int[]{2, 1}) : "V2 spans×树：合并登记照常";
+        assert (Integer) gcm.getSummary(1) == 3 : "V2 汇总×树：可见视图求和(1+2)照常";
+        shot(gct, 300, 3 * 32);   // 合并+汇总+树共存渲染不崩（合并视觉语义已钉死于 P1-C② 族）
+        gcm.setRowExpanded(gRoot, false);
+        gcc.refresh();
+        assert (Integer) gcm.getSummary(1) == 1 : "V2 汇总随可见视图收起变化（视图口径）";
 
         // --- P1-C② 合并渲染像素断言（spec §2 九条语义逐条钉死；
         //     设计文档 docs/superpowers/specs/2026-09-23-table-span-design.md §2，测试即规格）---

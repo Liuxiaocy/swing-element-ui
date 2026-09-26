@@ -381,6 +381,13 @@ public class AstTable extends AstContainerComponent {
      */
     private int bridgeRowOfSrcViewRow(int v) {
         if (v < 0 || v >= model.viewRowCount()) return -1;
+        // 树模式（树表格 spec §5 互斥）：桥行 = src 视图行一一对应（桥不产出 C7 详情行）。
+        // 直改模型 C7 状态（合法 API 不可达）不得参与偏移，否则映射错行（审查 Minor ④）。
+        if (model.isTreeMode()) {
+            int br = v;
+            if (br >= core.bridge.getRowCount() || core.bridge.isExpandedRow(br)) return -1;
+            return bridgeRowVisible(br) ? br : -1;
+        }
         int extra = 0;
         for (int i = 0; i < v; i++) if (model.isExpandedView(i)) extra++;
         int br = v + extra;
