@@ -5,6 +5,9 @@
 ---
 
 ## [未发布]
+### SPC 判异规则可配置（SPC V2）
+- SPC 判异规则可配置（V2）：SpcStatistics 新增 SpcRule 枚举与规则集重载/单点归因 violatedRulesAt（显示层复刻收编单源）；AstControlChart 新增 setViolationRules/getViolationRules（默认全四规则，既有用法零变化）。
+
 ### I-MR 联图（SPC V2）
 - I-MR 联图（SPC V2）：AstControlChart 新增 setShowMr——主图下方 MR 副图（移动极差柱 + D4 控制上限线，共享类目轴，MR_i 归属类目 i+1）；SpcStatistics 补 D3/D4 系数与 mrLimits（σ̂=0 容忍口径对齐）。既有用法零变化（默认关闭）。
 
