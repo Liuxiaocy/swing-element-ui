@@ -42,7 +42,14 @@ import java.util.Map;
  *   <li><b>hover 气泡</b>：die 上悬停 → {@link AstTooltip#SHOW_DELAY_MS} 延时 → 气泡
  *       {@code die (r,c) · label}（未注册码显示 {@code code=N}）；移出/换 die 收旧。
  *       AstTimeline 静态 AnimatedPopup+balloon 先例（共享弹层，收尾须强制收起防 JVM 挂住）。</li>
- *   <li><b>V1 边界</b>：双 map 叠加比对模式、连续值 ColorScale、die 点击选中 = V2（spec §3）。</li>
+ *   <li><b>比对模式</b>（V2 首项，2026-09-26-wafer-compare spec §2）：{@link #setCompareAgainst}
+ *       设基线后逐 die 差分高亮——同码 die（含双 NONE 不画）按类别色 <b>35% alpha 降饱和</b>、
+ *       异码 die（含基线 NONE/当前非 NONE 或反向）<b>全彩 + 2px danger 派生墨描边</b>、
+ *       基线有/当前无（移除）仅描边；悬停气泡追加「基线: X」行；基线尺寸不符 IAE 附值，
+ *       {@link #setWaferData} 新数据尺寸与基线不符自动退出比对；比对关渲染与未比对逐像素一致
+ *       （notch/圆环/网格几何照常）。</li>
+ *   <li><b>V1 边界</b>：连续值 ColorScale、双 map 同屏、差分统计（新增/修复计数）、
+ *       die 点击选中 = V2+（2026-09-26-wafer-compare spec §4；组件级比对高亮已入 V1，见上）。</li>
  * </ul>
  */
 public class AstWaferMap extends AstDisplayComponent {
@@ -59,6 +66,10 @@ public class AstWaferMap extends AstDisplayComponent {
     private static final int NOTCH_OUTSET = 6;
     /** FLAT 弦切：弦到圆心的距离 = 半径 × 此比例。 */
     private static final float FLAT_CHORD_RATIO = 0.85f;
+    /** 比对同码降饱和 alpha（2026-09-26-wafer-compare spec §2.2 定值 35%）。 */
+    private static final float COMPARE_DIM_ALPHA = 0.35f;
+    /** 比对异码描边宽（px，spec §2.2：2px）。 */
+    private static final float COMPARE_OUTLINE_STROKE = 2f;
     /** 气泡内边距：左右 12px / 上下 8px（AstTimeline 气泡同款）。 */
     private static final int BUBBLE_PAD_X = 12, BUBBLE_PAD_Y = 8;
 
@@ -76,6 +87,8 @@ public class AstWaferMap extends AstDisplayComponent {
     }
 
     private WaferMapData data;
+    /** 比对基线（非 null = 比对模式；与当前 data 相互独立，尺寸须一致——见 setCompareAgainst）。 */
+    private WaferMapData baseline;
     private NotchType notchType = NotchType.NOTCH;
     private Orientation notchOrientation = Orientation.S;
     private final Map<Integer, Category> categories = new LinkedHashMap<Integer, Category>();
@@ -105,18 +118,31 @@ public class AstWaferMap extends AstDisplayComponent {
             g2.setColor(fg);
             g2.setFont(ThemeManager.getCurrent().getFontSmall());
             FontMetrics fm = g2.getFontMetrics();
-            g2.drawString(balloonText, BUBBLE_PAD_X, BUBBLE_PAD_Y + fm.getAscent());
+            int ty = BUBBLE_PAD_Y + fm.getAscent();
+            for (String ln : balloonLines()) { // 比对模式为「die · label」+「基线: X」两行（Timeline 多行先例）
+                g2.drawString(ln, BUBBLE_PAD_X, ty);
+                ty += fm.getHeight();
+            }
             g2.dispose();
         }
         @Override public Dimension getPreferredSize() {
             FontMetrics fm = getFontMetrics(ThemeManager.getCurrent().getFontSmall());
-            return new Dimension(2 * BUBBLE_PAD_X + fm.stringWidth(balloonText),
-                    2 * BUBBLE_PAD_Y + fm.getHeight());
+            java.util.List<String> lines = balloonLines();
+            int wd = 2 * BUBBLE_PAD_X;
+            for (String ln : lines) wd = Math.max(wd, 2 * BUBBLE_PAD_X + fm.stringWidth(ln));
+            return new Dimension(wd, 2 * BUBBLE_PAD_Y + lines.size() * fm.getHeight());
         }
         @Override public Dimension getMinimumSize() { return getPreferredSize(); }
     };
-    /** 当前气泡文本。 */
+    /** 当前气泡文本（比对模式含第二行「基线: X」）。 */
     private static String balloonText = "";
+
+    /** 气泡行拆分（单行文本行为与旧版一致；比对模式第二行「基线: X」）。 */
+    private static java.util.List<String> balloonLines() {
+        java.util.List<String> lines = new java.util.ArrayList<String>();
+        java.util.Collections.addAll(lines, balloonText.split("\n", -1));
+        return lines;
+    }
 
     static {
         waferPopup.getContent().setLayout(new BorderLayout());
@@ -134,17 +160,62 @@ public class AstWaferMap extends AstDisplayComponent {
 
     /**
      * 设置晶圆数据。
+     * <p>
+     * 比对模式开启时：新数据尺寸（rows/cols）与基线不符 → <b>自动退出比对</b>
+     * （{@link #isCompareMode()} 变 false，基线丢弃）——换批次对比场景换尺寸数据不悬留旧基线。
      *
      * @param data die 码矩阵；null → IllegalArgumentException
      */
     public void setWaferData(WaferMapData data) {
         if (data == null) throw new IllegalArgumentException("data cannot be null");
         this.data = data;
+        if (baseline != null && (baseline.getRows() != data.getRows() || baseline.getCols() != data.getCols())) {
+            baseline = null; // 尺寸不符自动退出比对（javadoc 声明口径）
+        }
         cancelHover();
         repaint();
     }
 
     public WaferMapData getWaferData() { return data; }
+
+    // ==================== 比对模式（V2 首项） ====================
+
+    /**
+     * 进入比对模式：以 baseline 为基线做逐 die 差分高亮（MES 两批次/返工前后对比场景）。
+     * <ul>
+     *   <li><b>尺寸校验</b>：baseline 的 rows/cols 必须与当前 {@link #getWaferData()} 一致，
+     *       否则 IllegalArgumentException（消息附 {@code baseline=Rx C} 与 {@code data=Rx C} 值）；
+     *       当前无数据时不校验（后续 {@link #setWaferData} 尺寸不符会自动退出比对）。</li>
+     *   <li><b>渲染叠加</b>（非破坏既有，比对关逐像素还原）：同码 die（含双 NONE 不画）按类别色
+     *       35% alpha 降饱和；异码 die（含基线 NONE/当前非 NONE 或反向）全彩 + 2px danger
+     *       派生墨描边；基线有/当前无（移除）仅描边；网格线/圆环/notch 几何照常。</li>
+     *   <li><b>tooltip</b>：悬停气泡追加「基线: X」行（X = 基线类别 label 或 {@code code=N}）。</li>
+     * </ul>
+     *
+     * @param baseline 基线数据（与当前数据相互独立，不要求同一实例）；null → 退出比对
+     */
+    public void setCompareAgainst(WaferMapData baseline) {
+        if (baseline == null) { clearCompareAgainst(); return; }
+        if (data != null && (baseline.getRows() != data.getRows() || baseline.getCols() != data.getCols())) {
+            throw new IllegalArgumentException("compare baseline size mismatch: baseline="
+                    + baseline.getRows() + "x" + baseline.getCols()
+                    + " data=" + data.getRows() + "x" + data.getCols());
+        }
+        this.baseline = baseline;
+        cancelHover();
+        repaint();
+    }
+
+    /** 退出比对模式（恢复普通渲染；未在比对中为幂等空操作）。 */
+    public void clearCompareAgainst() {
+        if (baseline == null) return;
+        this.baseline = null;
+        cancelHover();
+        repaint();
+    }
+
+    /** 是否处于比对模式（已设置非 null 基线且未被 setWaferData 尺寸不符自动退出）。 */
+    public boolean isCompareMode() { return baseline != null; }
 
     /**
      * 注册/覆盖类别（业务数据语义色，不参与主题派生）。
@@ -205,6 +276,24 @@ public class AstWaferMap extends AstDisplayComponent {
     /** 晶圆圆环墨色（borderBase 派生非文本 3:1，P1-D① 参考线派生墨同口径）。 */
     private Color ringInk() {
         return ElementTheme.ensureContrast(theme().getBorderBase(), theme().getFillBlank(), 3f);
+    }
+
+    /** 比对异码描边墨（danger 派生非文本 3:1 vs fillBlank，ringInk 同口径不同 token）。 */
+    private Color compareOutlineInk() {
+        return ElementTheme.ensureContrast(theme().getDanger(), theme().getFillBlank(), 3f);
+    }
+
+    /** 类别色降 alpha（AstHeatmap withAlpha 同款；比对同码 35% 降饱和用）。 */
+    private static Color withAlpha(Color c, float a) {
+        float clamped = Math.max(0f, Math.min(1f, a));
+        return new Color(c.getRed(), c.getGreen(), c.getBlue(), Math.round(clamped * 255f));
+    }
+
+    /** 比对差异描边：2px danger 派生墨居中于 die 矩形路径（压在同 die 网格线之上）。 */
+    private void drawCompareOutline(Graphics2D g2, double x, double y, double dw, double dh) {
+        g2.setColor(compareOutlineInk());
+        g2.setStroke(new BasicStroke(COMPARE_OUTLINE_STROKE));
+        g2.draw(new Rectangle2D.Double(x, y, dw, dh));
     }
 
     // ==================== notch ====================
@@ -301,24 +390,43 @@ public class AstWaferMap extends AstDisplayComponent {
             double gridX = cx - d / 2.0, gridY = cy - d / 2.0;
 
             Area wafer = waferArea(cx, cy, radius);
+            // 比对模式（V2 首项）：基线差分叠加。防御性尺寸复核（setCompareAgainst/setWaferData
+            // 已保证一致，双保险防脏状态——不一致时按普通渲染走，绝不越界读基线）
+            boolean cmp = isCompareMode() && baseline.getRows() == data.getRows()
+                    && baseline.getCols() == data.getCols();
             // die 填充 + 网格线：墨迹裁剪到晶圆内（圆外不画）
             g2.setClip(wafer);
             for (int r = 0; r < data.getRows(); r++) {
                 for (int c = 0; c < data.getCols(); c++) {
                     int code = data.getCode(r, c);
-                    if (code == WaferMapData.NONE) continue;
+                    int baseCode = cmp ? baseline.getCode(r, c) : code;
                     double dx = dieCenterX(gridX, dieW, c) - cx;
                     double dy = dieCenterY(gridY, dieH, r) - cy;
                     if (!dieInWafer(dx, dy, radius)) continue;
                     double x = gridX + c * dieW, y = gridY + r * dieH;
                     double dw = dieW - DIE_GAP, dh = dieH - DIE_GAP;
-                    // die 填充（类别色/兜底灰）
-                    g2.setColor(categoryColor(code));
+                    if (code == WaferMapData.NONE) {
+                        // 比对差异：基线有 die/当前无 die（移除）→ 仅 danger 描边高亮；双 NONE 不画
+                        if (cmp && baseCode != WaferMapData.NONE) {
+                            drawCompareOutline(g2, x, y, dw, dh);
+                        }
+                        continue;
+                    }
+                    // die 填充（类别色/兜底灰；比对同码 → 类别色 35% alpha 降饱和）
+                    if (cmp && baseCode == code) {
+                        g2.setColor(withAlpha(categoryColor(code), COMPARE_DIM_ALPHA));
+                    } else {
+                        g2.setColor(categoryColor(code));
+                    }
                     g2.fill(new Rectangle2D.Double(x, y, dw, dh));
                     // die 网格线：borderBase 1px，仅 die 区内
                     g2.setColor(theme().getBorderBase());
                     g2.setStroke(new BasicStroke(1f));
                     g2.draw(new Rectangle2D.Double(x, y, dw, dh));
+                    if (cmp && baseCode != code) {
+                        // 异码（含基线 NONE/当前非 NONE 或反向）：全彩 + 2px danger 描边（压网格线上）
+                        drawCompareOutline(g2, x, y, dw, dh);
+                    }
                 }
             }
             g2.setClip(null);
@@ -423,6 +531,10 @@ public class AstWaferMap extends AstDisplayComponent {
         double gridX = getWidth() / 2.0 - d / 2.0, gridY = getHeight() / 2.0 - d / 2.0;
         int code = data.getCode(hoverRow, hoverCol);
         balloonText = "die (" + hoverRow + "," + hoverCol + ") · " + categoryLabel(code);
+        if (isCompareMode() && baseline != null) {
+            // 比对模式：追加基线侧行（X = 基线类别 label 或 code=N；基线 NONE → code=-1）
+            balloonText += "\n基线: " + categoryLabel(baseline.getCode(hoverRow, hoverCol));
+        }
         waferBalloon.setSize(waferBalloon.getPreferredSize());
         int bubbleTotal = waferBalloon.getHeight() + 2 * AnimatedPopup.shadowPad();
         int bx = (int) Math.round(gridX + hoverCol * dieW);
@@ -652,6 +764,8 @@ public class AstWaferMap extends AstDisplayComponent {
                 assertContrast(dwm.categoryColor(3), theme().getFillBlank(), "wafer EDGE (dark)", 3f);
                 assertContrast(dwm.fallbackInk(), theme().getFillBlank(), "wafer fallback (dark)", 3f);
                 assertContrast(dwm.ringInk(), theme().getFillBlank(), "wafer ring (dark)", 3f);
+                assertContrast(dwm.compareOutlineInk(), theme().getFillBlank(),
+                        "wafer compare outline (dark)", 3f);
                 // 暗色下圆心 die 墨迹重抽样（派生墨随主题重解析）；圆心 die 中心 = 组件中心
                 dwm.setWaferData(new WaferMapData(5, 5, codes));
                 dwm.setSize(SZ, SZ);
@@ -674,6 +788,124 @@ public class AstWaferMap extends AstDisplayComponent {
         }}); } catch (Throwable ignore) { }
         if (darkErr[0] != null) throw new RuntimeException(darkErr[0]);
         assert savedTheme.equals(theme().getName()) : "dark 分支后主题现场应恢复";
+
+        // ==================== 比对模式（V2 首项，2026-09-26-wafer-compare spec §2/§3） ====================
+        // 比对⑴ 尺寸不匹配 IAE（消息附 baseline/data rows x cols 值）；IAE 后不得进入比对；
+        //       null 基线 = 退出比对；clearCompareAgainst 退出
+        boolean cmpThrew = false;
+        try { map.setCompareAgainst(new WaferMapData(4, 5, new int[4][5])); }
+        catch (IllegalArgumentException e) {
+            cmpThrew = e.getMessage().contains("4x5") && e.getMessage().contains("5x5");
+        }
+        assert cmpThrew : "比对基线尺寸不匹配应 IAE（消息附值）";
+        assert !map.isCompareMode() : "尺寸不匹配 IAE 后不得进入比对模式";
+        map.setCompareAgainst(new WaferMapData(5, 5, codes));
+        assert map.isCompareMode() : "合法尺寸基线应进入比对模式";
+        map.setCompareAgainst(null);
+        assert !map.isCompareMode() : "null 基线应退出比对模式";
+        map.clearCompareAgainst();
+        assert !map.isCompareMode() : "clearCompareAgainst 应退出比对模式";
+
+        // 比对⑵⑶ 像素：专用样例——(2,2) 同码降饱和、(1,1) 异码全彩+描边、(2,0) 基线有/当前无
+        // （移除差异描边）、(2,4) 双 NONE 不画；同码 die 做「关比对 vs 开比对」同 die 全彩墨量对照
+        int[][] cmpCodes = {
+                { 1, 1, 1, 1, 1},
+                { 1, 2, 1, 7, 1},
+                {-1, 1, 1, 1, -1},
+                { 1, 3, 1, 1, 1},
+                { 1, 1, 1, 1, 1}
+        };
+        int[][] cmpBase = {
+                { 1, 1, 1, 1, 1},
+                { 1, 1, 1, 1, 1},
+                { 1, 1, 1, 2, 1},
+                { 1, 3, 1, 1, 1},
+                {-1, 1, 1, 1, -1}
+        };
+        AstWaferMap cmpMap = new AstWaferMap();
+        cmpMap.setWaferData(new WaferMapData(5, 5, cmpCodes));
+        cmpMap.setSize(SZ, SZ);
+        java.awt.image.BufferedImage offImg = new java.awt.image.BufferedImage(
+                SZ, SZ, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D og = offImg.createGraphics();
+        try { cmpMap.paint(og); } finally { og.dispose(); }
+        cmpMap.setCompareAgainst(new WaferMapData(5, 5, cmpBase));
+        assert cmpMap.isCompareMode() : "cmpMap 应已进入比对模式";
+        java.awt.image.BufferedImage onImg = new java.awt.image.BufferedImage(
+                SZ, SZ, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D ong = onImg.createGraphics();
+        try { cmpMap.paint(ong); } finally { ong.dispose(); }
+        Color passInk = cmpMap.categoryColor(1);
+        Color fb = theme().getFillBlank();
+        // 同码 die (2,2)：中心像素 ≈ 类别色 × 35% alpha 混底色（spec §2.2 定值 0.35）
+        int dimX = (int) Math.round(dieCenterX(gridX, dieW, 2));
+        int dimY = (int) Math.round(dieCenterY(gridY, dieH, 2));
+        final double dimA = 0.35d;
+        Color dimExpected = new Color(
+                (int) Math.round(passInk.getRed() * dimA + fb.getRed() * (1 - dimA)),
+                (int) Math.round(passInk.getGreen() * dimA + fb.getGreen() * (1 - dimA)),
+                (int) Math.round(passInk.getBlue() * dimA + fb.getBlue() * (1 - dimA)));
+        assert pixelClose(onImg.getRGB(dimX, dimY), dimExpected, 3)
+                : "同码 die 应为类别色 35% alpha 降饱和, px=" + Integer.toHexString(onImg.getRGB(dimX, dimY))
+                + " expect≈" + dimExpected;
+        // 同 die 全彩墨量对照：关比对 → 满格全彩；开比对 → 降饱和（全彩墨显著减少）
+        int passOff = 0, passOn = 0;
+        int cellL = (int) Math.floor(gridX + 2 * dieW) - 1, cellT = (int) Math.floor(gridY + 2 * dieH) - 1;
+        int cellR = (int) Math.ceil(gridX + 3 * dieW) + 1, cellB = (int) Math.ceil(gridY + 3 * dieH) + 1;
+        for (int x = Math.max(0, cellL); x <= Math.min(SZ - 1, cellR); x++)
+            for (int y = Math.max(0, cellT); y <= Math.min(SZ - 1, cellB); y++) {
+                if (pixelClose(offImg.getRGB(x, y), passInk, 10)) passOff++;
+                if (pixelClose(onImg.getRGB(x, y), passInk, 10)) passOn++;
+            }
+        assert passOff > 500 : "关比对时同码 die 应有全彩墨, passOff=" + passOff;
+        assert passOn < passOff : "开比对同码 die 全彩墨量应显著下降（降饱和）, passOn=" + passOn + " passOff=" + passOff;
+        // 异码 die (1,1)：当前 FAIL 全彩保留（不降饱和）+ 上边 2px danger 描边墨
+        // （描边 2px 居中于 die 矩形路径 → 路径所在像素行被不透明描边完全遮盖 → 纯描边墨）
+        int dfx = (int) Math.round(dieCenterX(gridX, dieW, 1));
+        int dfy = (int) Math.round(dieCenterY(gridY, dieH, 1));
+        assert pixelClose(onImg.getRGB(dfx, dfy), cmpMap.categoryColor(2), 3)
+                : "异码 die 应保持当前类别全彩（不降饱和）";
+        int dfTopY = (int) Math.floor(gridY + 1 * dieH);
+        assert pixelClose(onImg.getRGB(dfx, dfTopY), cmpMap.compareOutlineInk(), 3)
+                : "异码 die 上边应有 2px danger 描边墨, px=" + Integer.toHexString(onImg.getRGB(dfx, dfTopY))
+                + " expect=" + cmpMap.compareOutlineInk();
+        // 移除差异 die (2,0)：当前 NONE/基线有 → 中心露底（无填充）+ 上边描边高亮
+        int rmX = (int) Math.round(dieCenterX(gridX, dieW, 0));
+        int rmTopY = (int) Math.floor(gridY + 2 * dieH);
+        assert pixelClose(onImg.getRGB(rmX, dimY), fb, 3)
+                : "移除差异 die（当前 NONE）不得有填充, px=" + Integer.toHexString(onImg.getRGB(rmX, dimY));
+        assert pixelClose(onImg.getRGB(rmX, rmTopY), cmpMap.compareOutlineInk(), 3)
+                : "移除差异 die 应有 danger 描边高亮";
+        // 双 NONE die (2,4)：完全不画（中心 + 内部第二点均为底色）
+        int nnX = (int) Math.round(dieCenterX(gridX, dieW, 4));
+        int nnY = (int) Math.round(dieCenterY(gridY, dieH, 2));
+        assert pixelClose(onImg.getRGB(nnX, nnY), fb, 3) : "双 NONE die 不得绘制";
+        assert pixelClose(onImg.getRGB(nnX + 4, nnY - 4), fb, 3) : "双 NONE die 内部第二抽样点应为底色";
+        // 比对不改几何：圆外差异 die（(0,0) 当前有/基线无）仍按「中心在圆外」判据排除
+        assert pixelClose(onImg.getRGB(cornerX, cornerY), fb, 3)
+                : "比对模式圆外差异 die 仍应排除（几何不变）";
+        // 比对⑹ danger 描边墨 vs fillBlank ≥3:1（浅色主题；暗色在上方 dark 分支断言）
+        assertContrast(cmpMap.compareOutlineInk(), theme().getFillBlank(),
+                "wafer compare outline vs fillBlank", 3f);
+        // 比对⑷ 比对关：clearCompareAgainst 后逐像素与比对前渲染一致（全图精确相等）
+        cmpMap.clearCompareAgainst();
+        assert !cmpMap.isCompareMode() : "clearCompareAgainst 后应退出比对模式";
+        java.awt.image.BufferedImage rstImg = new java.awt.image.BufferedImage(
+                SZ, SZ, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D rg = rstImg.createGraphics();
+        try { cmpMap.paint(rg); } finally { rg.dispose(); }
+        for (int x = 0; x < SZ; x++)
+            for (int y = 0; y < SZ; y++)
+                assert rstImg.getRGB(x, y) == offImg.getRGB(x, y)
+                        : "比对关渲染应与基线逐像素一致, (" + x + "," + y + ") "
+                        + Integer.toHexString(rstImg.getRGB(x, y)) + " vs " + Integer.toHexString(offImg.getRGB(x, y));
+        // 比对⑺ setWaferData 新数据尺寸与基线不符 → 自动退出比对（javadoc 声明口径）
+        map.setCompareAgainst(new WaferMapData(5, 5, codes));
+        assert map.isCompareMode() : "map 应进入比对模式（⑺ 前置）";
+        map.setWaferData(new WaferMapData(4, 4, new int[4][4]));
+        assert !map.isCompareMode() : "setWaferData 尺寸不符应自动退出比对";
+        assert map.getWaferData().getRows() == 4 && map.getWaferData().getCols() == 4
+                : "setWaferData 新数据应生效";
 
         // ---- ⑸ hover：合成 mouseMoved 于圆心 die → 有界轮询气泡挂载 → 文本含 die 坐标与类别
         //      label；移出 → 气泡收起；收尾强制收起弹层（Timeline 教训：防 JVM 挂住） ----
@@ -722,6 +954,7 @@ public class AstWaferMap extends AstDisplayComponent {
                     assert waferPopup.getParent() != null : "气泡弹层应挂载于层级";
                     assert balloonText.contains("die (2,2)") : "气泡应含 die 坐标, got: " + balloonText;
                     assert balloonText.contains("PASS") : "气泡应含类别 label, got: " + balloonText;
+                    assert !balloonText.contains("基线:") : "非比对模式气泡不得含基线段, got: " + balloonText;
                     // 气泡面板离屏渲染：文本墨迹存在
                     waferBalloon.setSize(waferBalloon.getPreferredSize());
                     java.awt.image.BufferedImage bimg = new java.awt.image.BufferedImage(
@@ -755,6 +988,38 @@ public class AstWaferMap extends AstDisplayComponent {
                     assert hwmRef[0].isDieHover() : "换 die 后气泡应重新挂载";
                     assert balloonText.contains("die (1,3)") && balloonText.contains("code=7")
                             : "未注册码气泡应为 code=N, got: " + balloonText;
+                } catch (Throwable t) { errPop[0] = t; }
+            }});
+            // 比对⑸ 比对模式 tooltip：开启比对（基线 (2,2)=FAIL，与当前 PASS 异码）→ 重悬同一
+            // die (2,2) → 气泡含双侧值（当前 PASS + 基线: FAIL）
+            final int[][] cmpTipBase = {
+                    { 1, 1, 1, 1, 1},
+                    { 1, 1, 1, 1, 1},
+                    { 1, 1, 2, 1, 1},
+                    { 1, 1, 1, 1, 1},
+                    { 1, 1, 1, 1, 1}
+            };
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    hwmRef[0].setCompareAgainst(new WaferMapData(5, 5, cmpTipBase));
+                    assert hwmRef[0].isCompareMode() : "比对模式应开启";
+                    // setCompareAgainst 收旧气泡 → 重悬 die (2,2)（基线 FAIL，与当前 PASS 异码）
+                    hwmRef[0].dispatchEvent(new MouseEvent(hwmRef[0], MouseEvent.MOUSE_MOVED,
+                            System.currentTimeMillis(), 0, cx, cy, 0, false));
+                } catch (Throwable t) { errPop[0] = t; }
+            }});
+            long cmpTipDeadline = System.currentTimeMillis() + 15000;
+            while (!(hwmRef[0].isDieHover() && balloonText.contains("基线:"))
+                    && System.currentTimeMillis() < cmpTipDeadline) {
+                Thread.sleep(25);
+            }
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    assert hwmRef[0].isDieHover() : "比对模式气泡应重新挂载";
+                    assert balloonText.contains("die (2,2)") && balloonText.contains("PASS")
+                            : "比对气泡应含当前侧值, got: " + balloonText;
+                    assert balloonText.contains("基线:") && balloonText.contains("FAIL")
+                            : "比对气泡应含基线侧值（基线: FAIL）, got: " + balloonText;
                 } catch (Throwable t) { errPop[0] = t; }
             }});
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
