@@ -5,7 +5,8 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * SPC 统计工具（I-MR）：均值/移动极差/σ̂/控制限/Cp/Cpk 与 Nelson 1-4 判异。
+ * SPC 统计工具（I-MR）：均值/移动极差/σ̂/控制限（I 图 3σ 限、MR 图 D3/D4 限）/Cp/Cpk
+ * 与 Nelson 1-4 判异。
  * 全静态 final + 私有构造；零 UI 依赖（ui 层消费）。σ̂ = MR̄/D2（D2=1.128，n=2 移动极差组常数）。
  * 判异口径（spec §2）：R1 |x−cl|&gt;3σ；R2 连续≥9 同侧（=cl 断链）；R3 连续≥6 单调升/降（相等断链）；
  * R4 连续≥14 交替上下（相等断链）。违规标注 = 整段 run 全部点（操作员视角直观）；
@@ -19,6 +20,10 @@ public final class SpcStatistics {
 
     /** 移动极差 σ 估计系数 d2（子组 n=2）。 */
     public static final double D2 = 1.128;
+    /** 移动极差控制限系数（子组 n=2）：下限 D3（n=2 时为 0——极差非负，下限无信息）。 */
+    public static final double D3 = 0.0;
+    /** 移动极差控制限系数（子组 n=2）：上限 D4。 */
+    public static final double D4 = 3.267;
 
     private SpcStatistics() {
     }
@@ -61,6 +66,17 @@ public final class SpcStatistics {
         double cl = mean(v);
         double sigma = sigmaFromMR(v);
         return new double[]{cl, cl + 3 * sigma, cl - 3 * sigma};
+    }
+
+    /**
+     * MR 图控制限 {LCL, UCL} = {D3×MR̄, D4×MR̄}（D3=0/D4=3.267，n=2 移动极差系数）。
+     * 零变异（全等值，MR̄=0）不抛：两值塌缩为 {0, 0}（限值计算的合理退化，
+     * 与 imrLimits 对 σ̂=0 的容忍口径一致——P3-④ 裁定）。校验复用同族：
+     * 非有限值 → IAE "values must be finite"；n&lt;2 → IAE（消息附 n）。
+     */
+    public static double[] mrLimits(double[] v) {
+        double mrBar = meanMovingRange(v);
+        return new double[]{D3 * mrBar, D4 * mrBar};
     }
 
     /** 过程能力指数 Cp=(USL−LSL)/(6σ̂)。 */
@@ -182,6 +198,8 @@ public final class SpcStatistics {
 
     private static void selfCheck() {
         assert D2 == 1.128 : "d2 常量";
+        assert D3 == 0.0 : "d3 常量";
+        assert D4 == 3.267 : "d4 常量";
 
         // ---- 手算样例：{10,11,12,10,11}（spec §4）----
         double[] s = {10, 11, 12, 10, 11};
@@ -195,6 +213,15 @@ public final class SpcStatistics {
         double[] lim = imrLimits(s);
         assert Math.abs(lim[0] - 10.8) < 1e-9 && Math.abs(lim[1] - (10.8 + 3 * sigma)) < 1e-9
                 && Math.abs(lim[2] - (10.8 - 3 * sigma)) < 1e-9 : "I-MR 限 {CL,UCL,LCL}";
+
+        // ---- MR 图限（spec §2.1）：{LCL,UCL}={D3×MR̄, D4×MR̄}；手算 MR̄=1.25 → {0, 4.08375} ----
+        double[] mlim = mrLimits(s);
+        assert mlim.length == 2 : "mrLimits 应二值 {LCL,UCL}";
+        assert Math.abs(mlim[0] - 0.0) < 1e-9 : "MR LCL=D3×MR̄=0, got " + mlim[0];
+        assert Math.abs(mlim[1] - 1.25 * 3.267) < 1e-9
+                : "MR UCL=D4×MR̄=4.08375, got " + mlim[1];
+        double[] mzero = mrLimits(new double[]{5, 5, 5, 5});
+        assert mzero[0] == 0.0 && mzero[1] == 0.0 : "零变异（MR̄=0）mrLimits 应塌缩 {0,0}";
 
         double usl = 14.0, lsl = 8.0;
         // Cp=(14−8)/(6σ̂)=1.128/1.25=0.9024（精确小数）；Cpk=min(3.2,2.8)/(3σ̂)=0.84224
@@ -257,6 +284,8 @@ public final class SpcStatistics {
         expectIae("at least 2", () -> movingRanges(single));
         expectIae("at least 2", () -> sigmaFromMR(single));
         expectIae("at least 2", () -> imrLimits(single));
+        expectIae("values must be finite", () -> mrLimits(withNan));
+        expectIae("at least 2", () -> mrLimits(single));
         expectIae("at least 2", () -> cp(single, usl, lsl));
         expectIae("at least 2", () -> cpk(single, usl, lsl));
         expectIae("usl must be > lsl", () -> cp(s, 8, 8));

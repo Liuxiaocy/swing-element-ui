@@ -30,7 +30,10 @@ import java.util.List;
  * <p>hover = 最近样本点 12px 内命中（AstLineChart 口径）：tooltip 值行 + 判异行
  * （"违规：Nelson R2"式规则归因或"正常"）。dataZoom/刷选 V1 不启用
  * （{@code hitTestBrush}/{@code brushPoints} 空实现）。
- * <p>不做（V2+）：MR 联图、X̄-R 子组变体、判异规则可配置、规格线自动绘制。
+ * <p>I-MR 联图（SPC V2，{@link #setShowMr}）：主图下方追加 MR 副图（移动极差柱 +
+ * D4 控制上限虚线 + "MR" 标注），共享类目 x 轴；默认关闭——关闭时渲染与单图逐像素
+ * 一致。MR 副图 V1 无 hover/判异（MR 判异、X̄-R 子组变体等 V2+）。
+ * <p>不做（V2+）：MR 判异与 MR hover、X̄-R 子组变体、判异规则可配置、规格线自动绘制。
  */
 public class AstControlChart extends AstChart {
 
@@ -45,6 +48,14 @@ public class AstControlChart extends AstChart {
             BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
     private static final Stroke CONTROL_DASH = new BasicStroke(1f,
             BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 0f, new float[]{4f, 4f}, 0f);
+    /** showMr 主图高度占比（spec §2.2：~70%）。 */
+    private static final double MR_MAIN_FRACTION = 0.70;
+    /** MR 值域顶留白比例（spec §2.2：±5%）。 */
+    private static final double MR_DOMAIN_PAD = 0.05;
+    /** MR 柱宽上限（px）：AstBarChart 同款惯例。 */
+    private static final int MR_BAR_MAX_W = 48;
+    /** MR 柱类目带宽占比：AstBarChart BAR_BAND_RATIO 同款。 */
+    private static final double MR_BAR_BAND_RATIO = 0.6;
 
     /** 单值样本（唯一数据入口缓存；全有限）。 */
     private double[] samples;
@@ -58,6 +69,15 @@ public class AstControlChart extends AstChart {
     private double[] specLimits;
     /** 单一系列（折线色经 effectiveColor）。 */
     private Series series;
+    /** MR 副图开关（默认 false——既有单图用法零变化，关闭时渲染逐像素等同基线）。 */
+    private boolean showMr;
+    /** 移动极差序列 MR_i=|x_i−x_{i−1}|（n−1 长；rebuild 缓存，与开关无关）。 */
+    private double[] mrRanges;
+    /** MR 控制限 {LCL, UCL}={D3×MR̄, D4×MR̄}（rebuild 缓存；样本 &lt; 2 为 null）。 */
+    private double[] mrLim;
+    /** showMr 绘制时的主图区/副图区矩形（hover 限定主图区用；showMr=false 不更新）。 */
+    private Rectangle mrMainPlot;
+    private Rectangle mrStripPlot;
 
     public AstControlChart() { }
 
@@ -130,17 +150,44 @@ public class AstControlChart extends AstChart {
         return "σ̂=" + fmt(sigma, 4) + " Cp=" + fmt(cp, 2) + " Cpk=" + fmt(cpk, 2);
     }
 
+    /**
+     * 开关 I-MR 联图（SPC V2，默认 false）。true 后主图压缩至原绘图区高的
+     * {@value #MR_MAIN_FRACTION} 倍，间隙 spaceSm 后下方余下区域为 MR 副图（约 22%）：
+     * 移动极差柱（primary 派生墨，柱宽 = min(48px, 类目带宽×0.6)，柱顶 =
+     * |x_i − x_{i−1}| 绘于类目 i+1 中心——行业惯例 MR_i 归属后点，首类目（i=0）无柱）
+     * + MR UCL 虚线（danger 派生墨 + "MR UCL" 标签）+ 副图右上 "MR" 标注 + 底部轴线。
+     * 两图共享类目 x 映射（带中心一致），x 类目标签移至副图下方（绝对位置与单图一致）。
+     * MR 值域 0..max(D4×MR̄, MR 极值)×1.05（0 恒在副图底——零变异 σ̂=0 时 MR 全 0、
+     * UCL=0 线贴副图底）。主图 hover/判异点/能力角标/参考线能力不变（hover 命中限定
+     * 主图区）；MR 副图 V1 无 hover、无判异。false（默认）渲染与既有单图逐像素一致。
+     * <p>注：{@code setAxisNames} 的 X 轴名称在 showMr 下仍按主图底定位（画于主/副图
+     * 之间）——V1 未重定位，联图时建议不设 X 轴名称。
+     */
+    public void setShowMr(boolean b) {
+        showMr = b;
+        repaint();
+    }
+
+    /** MR 副图开关（默认 false）。 */
+    public boolean isShowMr() {
+        return showMr;
+    }
+
     // ==================== 内部 ====================
 
     private void rebuild() {
         violations = new ArrayList<Integer>();
         limits = null;
         sigma = Double.NaN;
+        mrRanges = null;
+        mrLim = null;
         int n = samples.length;
         if (n >= 2) {
             double cl = SpcStatistics.mean(samples);
             sigma = SpcStatistics.sigmaFromMR(samples);
             limits = SpcStatistics.imrLimits(samples);
+            mrRanges = SpcStatistics.movingRanges(samples); // MR 副图数据（showMr 时绘制）
+            mrLim = SpcStatistics.mrLimits(samples);
             // 零变异（平线）降级：σ̂=0 是合法输入（传感器平线/停线），无变异无从判异——
             // 判异置空（I 图退化为 CL 处平线，绘图自然呈现）；nelsonViolations 的
             // sigma>0 卫兵对限值计算口径是正确的，此处先行降级而非放行
@@ -216,6 +263,10 @@ public class AstControlChart extends AstChart {
         if (samples == null || samples.length < 2) return;
         ChartData d = getChartData();
         if (d == null) return;
+        if (showMr) {
+            paintImrPlot(g2, plot, d, enterP);
+            return;
+        }
         double[] dm = domain();
         double[] ticks = LinearScale.niceTicks(dm[0], dm[1], 5);
         LinearScale vs = tickAlignedScale(dm[0], dm[1]); // 域对齐 nice 刻度（AstLineChart 同款）
@@ -237,6 +288,127 @@ public class AstControlChart extends AstChart {
         paintViolationDots(g2, plot, cs, vs);
         paintHoverMarker(g2, plot, cs, vs);
         if (clipEnter) g2.dispose();
+    }
+
+    /**
+     * I-MR 联图布局（showMr=true，spec §2.2）：主图 = 原绘图区高 ×0.70，能力与单图
+     * 完全一致（Y 轴/网格/参考线/控制线/角标/折线/判异点/hover 全套照画，仅高度变化）；
+     * 间隙 spaceSm 后余下区域至绘图区底为 MR 副图。两图共享类目 x 映射（同一
+     * CategoryScale、同宽同 x——带中心一致），x 类目标签移至副图下方（整体区底部，
+     * 绝对位置与单图基线相同）。showMr=false 路径不进入本方法（逐像素等同基线）。
+     */
+    private void paintImrPlot(Graphics2D g2, Rectangle plot, ChartData d, float enterP) {
+        double[] dm = domain();
+        double[] ticks = LinearScale.niceTicks(dm[0], dm[1], 5);
+        LinearScale vs = tickAlignedScale(dm[0], dm[1]); // 域对齐 nice 刻度（单图同款）
+        CategoryScale cs = new CategoryScale(samples.length);
+        int mainH = (int) Math.round(plot.height * MR_MAIN_FRACTION);
+        Rectangle main = new Rectangle(plot.x, plot.y, plot.width, mainH);
+        Rectangle strip = new Rectangle(plot.x, plot.y + mainH + theme().getSpaceSm(),
+                plot.width, Math.max(0, plot.height - mainH - theme().getSpaceSm()));
+        mrMainPlot = main;
+        mrStripPlot = strip;
+        // ---- 主图：全套能力不变（仅高度 ~70%）----
+        paintYAxis(g2, main, vs, ticks);
+        paintXGridLines(g2, main, cs, 0, samples.length);
+        paintReferenceLines(g2, main, vs, enterP); // 用户规格线（两组线互不干扰）
+        paintControlLines(g2, main, vs, enterP);   // 组件自绘 CL/UCL/LCL
+        paintCapabilityBadge(g2, main);
+        float enter = Math.max(0f, Math.min(1f, enterP));
+        boolean clipEnter = enter < 1f;
+        Graphics2D gg = g2;
+        if (clipEnter) {
+            // 入场=自左向右揭示（与单图同口径，裁剪限定主图区）
+            gg = (Graphics2D) g2.create();
+            gg.clip(new Rectangle(main.x, main.y, (int) (main.width * enter), main.height));
+        }
+        paintSeriesLine(gg, main, cs, vs);
+        paintViolationDots(gg, main, cs, vs);
+        paintHoverMarker(gg, main, cs, vs);
+        if (clipEnter) gg.dispose();
+        // ---- 共享 x：类目标签画在副图下方（整体区底部，基线同位）----
+        paintXLabels(g2, strip, cs, d.getCategories());
+        // ---- MR 副图 ----
+        paintMrStrip(g2, strip, cs, enter);
+    }
+
+    /**
+     * MR 副图值比例尺（绘制与 selfCheck 同源）：0..max(D4×MR̄, MR 极值)×(1+5% 顶留白)。
+     * 0 恒为域底——零变异（MR̄=0 且 MR 全 0）时退化取域顶 1：UCL=0 线恰贴副图底
+     * （spec §2.2 javadoc 口径）。
+     */
+    private LinearScale mrScale() {
+        double hi = mrLim[1];
+        for (double v : mrRanges) hi = Math.max(hi, v);
+        if (hi < 1e-12) hi = 1d;
+        return new LinearScale(0d, hi * (1d + MR_DOMAIN_PAD));
+    }
+
+    /** MR 柱派生墨：primary 推进到对图表表面 ≥3:1（非文本 WCAG 1.4.11，dangerInk 同式）。 */
+    private Color primaryInk() {
+        return org.swelement.core.ElementTheme.ensureContrast(
+                theme().getPrimary(), theme().getFillBlank(), 3.0f);
+    }
+
+    /**
+     * MR 副图：底部轴线（borderLighter，与主图轴线同款）→ 移动极差柱（primary 派生墨，
+     * MR_i=|x_i−x_{i−1}| 绘于类目 i+1 中心——Ruling-1 后点归属，首类目无柱；柱随 enter
+     * 左→右揭示，柱宽 min(48px, 带宽×0.6) AstBarChart 惯例）→ MR UCL 虚线（danger 派生墨，
+     * 控制线淡入口径）→ "MR UCL" 标签（常规线上方右对齐；副图矮、UCL 贴顶时上放会与
+     * "MR" 标注带重叠，改画线下方）→ 副图右上 "MR" 标注。文字用 axisTextColor
+     * （textSecondary 对 fillBlank &lt;4.5:1 的主题回退 textRegular——文本 AA 最高优先级）。
+     */
+    private void paintMrStrip(Graphics2D g2, Rectangle strip, CategoryScale cs, float enter) {
+        if (mrRanges == null || mrRanges.length == 0 || mrLim == null) return;
+        LinearScale mvs = mrScale();
+        float a = 0.15f + 0.85f * enter; // 控制线同款淡入口径
+        Graphics2D g = (Graphics2D) g2.create();
+        try {
+            g.clip(strip);
+            g.setFont(theme().getFontCaption());
+            FontMetrics fm = g.getFontMetrics();
+            int gap = theme().getSpaceXs();
+            // 底部轴线（柱的落点基准）
+            g.setColor(withAlpha(theme().getBorderLighter(), a));
+            g.drawLine(strip.x, strip.y + strip.height, strip.x + strip.width,
+                    strip.y + strip.height);
+            // 极差柱：MR_i 绘于类目 i+1 中心（首类目无），随 enter 左→右揭示
+            int bandPx = Math.max(1, strip.width / samples.length);
+            int barW = (int) Math.min(MR_BAR_MAX_W, bandPx * MR_BAR_BAND_RATIO);
+            int bottom = strip.y + strip.height;
+            Graphics2D gb = (Graphics2D) g.create();
+            try {
+                gb.clip(new Rectangle(strip.x, strip.y, (int) (strip.width * enter),
+                        strip.height));
+                gb.setColor(primaryInk());
+                for (int i = 0; i < mrRanges.length; i++) {
+                    int cx = (int) Math.round(strip.x + cs.bandCenter(i + 1) * strip.width);
+                    int top = plotY(mvs, strip, mrRanges[i]);
+                    if (top < bottom) gb.fillRect(cx - barW / 2, top, barW, bottom - top);
+                }
+            } finally {
+                gb.dispose();
+            }
+            // MR UCL 虚线 + 标签
+            int uy = plotY(mvs, strip, mrLim[1]);
+            g.setColor(withAlpha(dangerInk(), a));
+            g.setStroke(CONTROL_DASH);
+            g.drawLine(strip.x, uy, strip.x + strip.width, uy);
+            String name = "MR UCL";
+            int tw = fm.stringWidth(name);
+            int labelAboveY = uy - gap - fm.getDescent();
+            boolean above = labelAboveY - fm.getAscent()
+                    >= strip.y + gap + fm.getAscent() + gap; // 不与 "MR" 标注带重叠
+            int ty = above ? labelAboveY : uy + fm.getAscent() + gap;
+            g.setColor(withAlpha(axisTextColor(theme()), a));
+            g.drawString(name, strip.x + strip.width - tw, ty);
+            // 副图右上 "MR" 标注
+            String mr = "MR";
+            g.drawString(mr, strip.x + strip.width - fm.stringWidth(mr),
+                    strip.y + gap + fm.getAscent());
+        } finally {
+            g.dispose();
+        }
     }
 
     /** 三控制线：CL 实线 + UCL/LCL 虚线（1px danger 派生墨）+ 线旁右对齐小标签。 */
@@ -342,7 +514,8 @@ public class AstControlChart extends AstChart {
     @Override
     protected HoverInfo locateHover(int px, int py) {
         if (samples == null || samples.length < 2) return null;
-        Rectangle plot = lastPlotRect();
+        // showMr 时命中限定主图区（MR 副图无 hover——V1 spec §2.2/Ruling-2b）
+        Rectangle plot = showMr && mrMainPlot != null ? mrMainPlot : lastPlotRect();
         if (plot == null || !plot.contains(px, py)) return null;
         CategoryScale cs = new CategoryScale(samples.length);
         double[] dm = domain();
@@ -550,6 +723,7 @@ public class AstControlChart extends AstChart {
                     org.swelement.core.theme.Theme t = org.swelement.core.theme.ThemeManager.getCurrent();
                     assertContrast(t.getTextPrimary(), t.getFillBlank(), tn + " 能力角标文字", 4.5f);
                     assertContrast(chart.dangerInk(), t.getFillBlank(), tn + " 判异点墨", 3.0f);
+                    assertContrast(chart.primaryInk(), t.getFillBlank(), tn + " MR 柱墨", 3.0f);
                 }
             } finally {
                 org.swelement.core.theme.ThemeManager.setCurrent(saved);
@@ -597,6 +771,71 @@ public class AstControlChart extends AstChart {
             render(chart);
             chart.clearReferenceLines();
             assert chart.domainForTest()[1] == dmaxBefore : "清空参考线后域复原";
+
+            // ⑧ I-MR 联图（showMr，SPC V2 spec §2.2 / Ruling-1·2）：默认关闭与基线逐像素
+            //    一致；开启后副图柱/UCL 线/"MR" 标注在位（首类目无柱、MR_i 归属类目 i+1），
+            //    主图判异点/hover/角标照常且 hover 限定主图区；零变异 UCL=0 线贴副图底
+            assert !chart.isShowMr() : "showMr 默认应为 false";
+            BufferedImage baseA = render(chart);
+            chart.setShowMr(true);
+            BufferedImage mrOn = render(chart);
+            chart.setShowMr(false);
+            assert samePixels(baseA, render(chart))
+                    : "showMr=false 渲染应与基线逐像素一致（toggle 往返）";
+            AstControlChart plain = new AstControlChart(); // 从未开启对照实例
+            plain.setSize(480, 320);
+            plain.setSamples(SAMPLES);
+            assert !plain.isShowMr() : "新实例 showMr 默认应为 false";
+            assert samePixels(baseA, render(plain)) : "showMr=false 应与从未开启实例逐像素一致";
+            chart.setShowMr(true);
+            mrOn = render(chart);
+            Rectangle mainR = chart.mrMainPlot;
+            Rectangle strip = chart.mrStripPlot;
+            assert mainR != null && strip != null : "showMr=true 绘制后应有主/副图矩形";
+            assert mainR.x == plot.x && mainR.width == plot.width
+                    && strip.x == plot.x && strip.width == plot.width : "主/副图应共享 x 映射";
+            assert mainR.height == (int) Math.round(plot.height * 0.70)
+                    : "主图高应 = 原绘图区高 ×0.70";
+            assert strip.y == mainR.y + mainR.height + theme().getSpaceSm()
+                    && strip.y + strip.height == plot.y + plot.height
+                    : "副图应在 spaceSm 间隙后占据余下区域至绘图区底";
+            // 副图内容：UCL 虚线横贯（danger 墨）、首类目无柱、类目 2 柱在位且柱顶=mr[1]、
+            // 右上 "MR" 标注墨迹
+            double[] mlim = SpcStatistics.mrLimits(SAMPLES);
+            assert countRedInkBand(mrOn, chart.mrScale(), strip, mlim[1]) >= strip.width / 3
+                    : "MR UCL 虚线墨迹应横贯副图";
+            int cx0 = (int) Math.round(strip.x + cs.bandCenter(0) * strip.width);
+            assert !hasColorNear(mrOn, cx0, strip.y + strip.height - 3, chart.primaryInk(), 4)
+                    : "首类目位不应有 MR 柱墨（Ruling-1：首柱无）";
+            double[] mrArr = SpcStatistics.movingRanges(SAMPLES);
+            int cx2 = (int) Math.round(strip.x + cs.bandCenter(2) * strip.width);
+            assert hasColorNear(mrOn, cx2, strip.y + strip.height - 3, chart.primaryInk(), 4)
+                    : "类目 2 中心应有 MR 柱墨（MR_1=|101−100|=1 归属后点）";
+            assert hasColorNear(mrOn, cx2, chart.plotYForTest(chart.mrScale(), strip, mrArr[1]),
+                    chart.primaryInk(), 3) : "MR 柱顶应对应 mr[1] 值高度";
+            FontMetrics capFm = chart.getFontMetrics(theme().getFontCaption());
+            int mrTw = capFm.stringWidth("MR");
+            assert countColorInRegion(mrOn, new Rectangle(strip.x + strip.width - mrTw - 2,
+                    strip.y, mrTw + 4, theme().getSpaceXs() + capFm.getHeight()),
+                    axisTextColor(theme())) > 0 : "副图右上应有 MR 标注墨迹";
+            // 主图能力照常（Ruling-2b）：判异点/hover 在主图区原位；副图内 hover 不命中；
+            // 能力角标照常（主图左上）
+            int x9m = (int) Math.round(mainR.x + cs.bandCenter(9) * mainR.width);
+            int y9m = chart.plotYForTest(vs, mainR, SAMPLES[9]);
+            assert hasColorNear(mrOn, x9m, y9m, ink, DOT_R + 2) : "showMr 下判异点应照常在主图区";
+            HoverInfo hm = chart.locateHover(x9m, y9m);
+            assert hm != null && hm.category == 9 : "showMr 下 hover 应照常命中尖峰点";
+            assert chart.locateHover(x9m, strip.y + strip.height / 2) == null
+                    : "副图区域内不应命中 hover（限定主图区）";
+            chart.setSpecLimits(106, 96);
+            assert countDarkInRegion(render(chart), mainR) > 0
+                    : "showMr 下能力角标应照常（主图左上）";
+            chart.clearSpecLimits();
+            // 零变异 + showMr：MR 全 0、UCL=0 线贴副图底，渲染不抛且有墨
+            flat.setShowMr(true);
+            assert countRedInkBand(render(flat), flat.mrScale(), flat.mrStripPlot, 0d) > 0
+                    : "零变异 MR UCL=0 线应贴副图底有墨";
+            chart.setShowMr(false); // 复位默认，收尾块与基线一致
 
             // brush V1 不启用：空实现
             assert chart.hitTestBrush(new Rectangle(0, 0, 10, 10)).isEmpty() : "brush 命中应为空";
@@ -670,6 +909,32 @@ public class AstControlChart extends AstChart {
             }
         }
         return n;
+    }
+
+    /** 区域内接近指定墨色的像素数（±40 通道容差、alpha≥200——文本/图元探针）。 */
+    private static int countColorInRegion(BufferedImage img, Rectangle r, Color c) {
+        int n = 0;
+        for (int y = Math.max(0, r.y); y < Math.min(img.getHeight(), r.y + r.height); y++) {
+            for (int x = Math.max(0, r.x); x < Math.min(img.getWidth(), r.x + r.width); x++) {
+                int p = img.getRGB(x, y);
+                if (((p >>> 24) & 0xFF) < 200) continue;
+                if (Math.abs(((p >> 16) & 0xFF) - c.getRed()) <= 40
+                        && Math.abs(((p >> 8) & 0xFF) - c.getGreen()) <= 40
+                        && Math.abs((p & 0xFF) - c.getBlue()) <= 40) n++;
+            }
+        }
+        return n;
+    }
+
+    /** 逐像素一致（尺寸一致 + 全部 ARGB 相等）——showMr=false 基线回归探针（Ruling-2a）。 */
+    private static boolean samePixels(BufferedImage a, BufferedImage b) {
+        if (a.getWidth() != b.getWidth() || a.getHeight() != b.getHeight()) return false;
+        for (int y = 0; y < a.getHeight(); y++) {
+            for (int x = 0; x < a.getWidth(); x++) {
+                if (a.getRGB(x, y) != b.getRGB(x, y)) return false;
+            }
+        }
+        return true;
     }
 
     /** 绘图区左上角条带内的深色文本墨迹像素数（角标探针；折线蓝/网格浅灰均不计）。 */
