@@ -220,10 +220,17 @@ public final class AstMessages {
         setLocale(Locale.JAPANESE);
         assert "信息".equals(get("common.title.info"))
                 : "ja 应回落基础包取 zh-CN 值, got " + get("common.title.info");
-        // 第 3 级：双缺（当前包缺 + 基础包缺）→ key 本身，且两个 MissingResourceException 均被吸收、永不抛
+        // 第 3 级：双缺（当前包缺 + 基础包缺）。两种形态都钉：-ea 门禁下缺键闸门立即
+        // AssertionError（缺键=资源/类不同步或笔误，构建期错误——见 get 内闸门）；无 -ea
+        // 生产维持「永不抛」回落 key 本身。
         setLocale(Locale.ENGLISH);
-        assert "no.such.key".equals(get("no.such.key"))
-                : "双缺应返回 key 本身, got " + get("no.such.key");
+        try {
+            String v = get("no.such.key");
+            assert "no.such.key".equals(v) : "双缺应返回 key 本身, got " + v;
+        } catch (AssertionError gate) {
+            assert String.valueOf(gate.getMessage()).contains("no.such.key")
+                : "缺键闸门消息应附键名, got " + gate.getMessage();
+        }
 
         // ④ IAE（key/空 key/null locale）
         boolean threw = false;
