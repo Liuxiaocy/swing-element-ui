@@ -98,7 +98,34 @@ public final class AstMessages {
         "pareto.legend.count", "pareto.legend.cumulative",
     };
 
-    /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 三级回落 / getFmt 参数化 / IAE / 切换回 zh。 */
+    /** i18n 批 1 新增键（34；spec 2026-09-27-i18n-assessment §6 首批清单）：三包齐落断言用。 */
+    private static final String[] BATCH1_KEYS = {
+        // AstTableCore（5）：筛选弹层（确定复用 messagebox.button.ok）+ 粘贴反馈
+        "table.filter.contains", "table.filter.clear", "table.filter.title",
+        "table.paste.unavailable", "table.paste.rejected",
+        // AstUpload（11）
+        "upload.empty.hint", "upload.pick", "upload.clearCompleted", "upload.retry",
+        "upload.waiting", "upload.canceled", "upload.accessible.name", "upload.completed",
+        "upload.filter.description", "upload.failed", "upload.failed.default",
+        // AstWizard（4）
+        "wizard.prev", "wizard.next", "wizard.finish", "wizard.step.accessible",
+        // AstAlarmPanel（5）
+        "alarm.title", "alarm.unacknowledged", "alarm.empty", "alarm.confirm", "alarm.accessible.summary",
+        // AstMessageBox（2）
+        "messagebox.question.title", "messagebox.title.default",
+        // AstButton（1）
+        "button.loading",
+        // AstSelect（2）
+        "select.noMatch", "select.selected.count",
+        // AstTable（1）
+        "table.summary.total",
+        // AstForm（1）
+        "form.validation.date",
+        // AstDynamicForm（2）
+        "dynamicform.rule.mustCheck", "dynamicform.rule.invalidFormat",
+    };
+
+    /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 三级回落 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
     public static void main(String[] args) {
         // ① zh 默认值（基础包 = zh-CN 内容）
         assert "信息".equals(get("common.title.info"))
@@ -162,6 +189,40 @@ public final class AstMessages {
                 : "切回 zh 后应恢复中文值, got " + get("common.title.info");
         assert Locale.SIMPLIFIED_CHINESE.equals(getLocale()) : "getLocale 应为 zh-CN";
 
+        // ⑥ 三包 completeness（i18n 批 1 起）：键集两两相等 + 基础包值 == zh 包值
+        //    + 批 1 键清单齐落（三包 keySet ⊇ BATCH1_KEYS）+ 批 1 en 值非空。
+        //    显式加载三包（不经 get 缓存），键位漂移/漏落即刻暴露。
+        ResourceBundle base6 = ResourceBundle.getBundle(BUNDLE_BASE, Locale.ROOT, UTF8_CONTROL);
+        ResourceBundle zh6 = ResourceBundle.getBundle(BUNDLE_BASE, new Locale("zh", "CN"), UTF8_CONTROL);
+        ResourceBundle en6 = ResourceBundle.getBundle(BUNDLE_BASE, Locale.ENGLISH, UTF8_CONTROL);
+        // 包真身校验：若 messages_zh_CN/_en.properties 缺失，getBundle 会静默回落基础包，
+        // 键集相等断言即空转——先断言各自命中本语言包。
+        assert new Locale("zh", "CN").equals(zh6.getLocale())
+                : "zh_CN 应命中 messages_zh_CN.properties, got locale=" + zh6.getLocale();
+        assert Locale.ENGLISH.equals(en6.getLocale())
+                : "en 应命中 messages_en.properties, got locale=" + en6.getLocale();
+        assert base6.keySet().equals(zh6.keySet())
+                : "基础包与 zh_CN 包键集不一致, 仅基础包有: " + diffKeys(base6, zh6) + ", 仅 zh 有: " + diffKeys(zh6, base6);
+        assert base6.keySet().equals(en6.keySet())
+                : "基础包与 en 包键集不一致, 仅基础包有: " + diffKeys(base6, en6) + ", 仅 en 有: " + diffKeys(en6, base6);
+        for (String k : BATCH1_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 1 键三包应齐落, 缺失: " + k;
+        }
+        for (String k : base6.keySet()) {
+            assert base6.getString(k).equals(zh6.getString(k))
+                    : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
+        }
+        for (String k : BATCH1_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 1 键不得为空串: " + k;
+        }
+
         System.out.println("AstMessages self-check OK");
+    }
+
+    /** completeness 断言辅助：a 键集中不在 b 键集里的键（消息用；不修改任一集合）。 */
+    private static java.util.Set<String> diffKeys(ResourceBundle a, ResourceBundle b) {
+        java.util.Set<String> d = new java.util.TreeSet<String>(a.keySet());
+        d.removeAll(b.keySet());
+        return d;
     }
 }
