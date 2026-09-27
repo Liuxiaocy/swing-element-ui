@@ -292,6 +292,7 @@ ElementTheme.assertContrast(disabledFg, disabledBg, "Xxx disabled");
 
 - **禁止魔法常量间距**：新组件的 padding/gap/margin 一律取间距语义 token（`ThemeManager.getCurrent().getSpaceInline()/getSpaceElement()/getSpaceGroup()/getSpaceSection()`，用途对号见上表；尺码层仅限语义层无对应用途时使用并说明），禁止 13、7、42 这类栅格外字面量；同一组件禁止不对称 padding（如 16/17）。
 - 排版同理：文字一律从四个排版预设中选取，禁止手动组合字号与字重。
+- **用户可见文案一律 `AstMessages` key 化**（2026-09-27 起，Ruling-1 中文直写豁免废止）：三包（messages/messages_zh_CN/messages_en）键位一致强约束，completeness 断言在 `AstMessages.selfCheck` 把关；文案参与布局测量时，测量与绘制必须取同一键取值（R1 同源，换 locale 不错位）。存量组件按评估报告批次迁移（批 1：MES 高频 chrome 50 处已落）；selfCheck 断言文案、assertContrast 标签、异常消息、demo/bench 数据不在此列，维持直写。
 - 存量组件的魔法常量在改动时逐步 token 化（T3 起以 AstForm/AstCard/AstMenu 为样板，验证后全库推广）。
 
 ## 确定性四律（2026-09-21 增，布局体系）
