@@ -41,6 +41,119 @@ public final class AstMessages {
         }
     };
 
+    // ==================== 代码级中文默认表（裸键防线） ====================
+
+    /**
+     * 全量键的中文默认值（与基础包 messages.properties 同源同值）。四级取值链：
+     * 当前语言包 → 基础包 → {@link #DEFAULTS} → key 本身。
+     * <p>存在意义（用户裁定「任何情况下不出现裸键，中文默认」）：运行环境 classpath
+     * 上的 properties 过期/缺失/被清理时（旧 IDE 输出目录、部分拷贝的部署包），
+     * 界面仍显示正确中文而非键名。en 值不内嵌——en 由 en 包覆盖，缺项按中文默认
+     * （en 包 completeness 自检防漂移，见 selfCheck）。</p>
+     * <p>同步纪律：键/值改动必须同步本表与三包（selfCheck 双向断言 DEFAULTS ⇄ 基础包）。
+     * 由 build-probe2/DumpDefaults 运行时 dump 机械生成，禁手抄。</p>
+     */
+    private static final java.util.Map<String, String> DEFAULTS = new java.util.HashMap<String, String>();
+    static {
+        DEFAULTS.put("alarm.accessible.summary", "报警面板：未确认 {0} 条，共 {1} 条");
+        DEFAULTS.put("alarm.confirm", "确认");
+        DEFAULTS.put("alarm.empty", "无报警");
+        DEFAULTS.put("alarm.title", "报警");
+        DEFAULTS.put("alarm.unacknowledged", "未确认 {0}");
+        DEFAULTS.put("boxplot.max", "最大值");
+        DEFAULTS.put("boxplot.median", "中位数");
+        DEFAULTS.put("boxplot.min", "最小值");
+        DEFAULTS.put("boxplot.outliers", "异常点");
+        DEFAULTS.put("boxplot.outliers.count", "{0} 个");
+        DEFAULTS.put("button.loading", "加载中");
+        DEFAULTS.put("calendar.month.short", "{0}月");
+        DEFAULTS.put("calendar.month.title", "{0} 年 {1} 月");
+        DEFAULTS.put("calendar.weekday.fri", "五");
+        DEFAULTS.put("calendar.weekday.mon", "一");
+        DEFAULTS.put("calendar.weekday.sat", "六");
+        DEFAULTS.put("calendar.weekday.sun", "日");
+        DEFAULTS.put("calendar.weekday.thu", "四");
+        DEFAULTS.put("calendar.weekday.tue", "二");
+        DEFAULTS.put("calendar.weekday.wed", "三");
+        DEFAULTS.put("candlestick.change", "涨跌幅");
+        DEFAULTS.put("candlestick.close", "收");
+        DEFAULTS.put("candlestick.high", "高");
+        DEFAULTS.put("candlestick.low", "低");
+        DEFAULTS.put("candlestick.open", "开");
+        DEFAULTS.put("cascader.placeholder", "请选择");
+        DEFAULTS.put("common.title.error", "错误");
+        DEFAULTS.put("common.title.info", "信息");
+        DEFAULTS.put("common.title.success", "成功");
+        DEFAULTS.put("common.title.warning", "警告");
+        DEFAULTS.put("controlchart.normal", "正常");
+        DEFAULTS.put("controlchart.rule", "判异");
+        DEFAULTS.put("controlchart.value", "值");
+        DEFAULTS.put("controlchart.violation", "违规：{0}");
+        DEFAULTS.put("datepicker.placeholder", "选择日期");
+        DEFAULTS.put("datepicker.range.separator", "  至  ");
+        DEFAULTS.put("datepicker.today.hint", "点击今天: {0}");
+        DEFAULTS.put("descriptions.accessible.name", "{0}：{1} 项");
+        DEFAULTS.put("descriptions.title.default", "描述列表");
+        DEFAULTS.put("dynamicform.rule.invalidFormat", "{0} 格式不正确");
+        DEFAULTS.put("dynamicform.rule.mustCheck", "{0} 必须勾选");
+        DEFAULTS.put("empty.default", "暂无数据");
+        DEFAULTS.put("form.validation.date", "{0}日期格式应为 yyyy-MM-dd");
+        DEFAULTS.put("form.validation.email", "邮箱格式不正确");
+        DEFAULTS.put("form.validation.maxlength", "{0}不超过{1}个字符");
+        DEFAULTS.put("form.validation.minlength", "{0}至少{1}个字符");
+        DEFAULTS.put("form.validation.number", "{0}必须是数字");
+        DEFAULTS.put("form.validation.phone", "手机号格式不正确");
+        DEFAULTS.put("form.validation.required", "{0}不能为空");
+        DEFAULTS.put("messagebox.button.cancel", "取消");
+        DEFAULTS.put("messagebox.button.ok", "确定");
+        DEFAULTS.put("messagebox.question.title", "确认");
+        DEFAULTS.put("messagebox.title.default", "消息");
+        DEFAULTS.put("pagination.goTo", "前往");
+        DEFAULTS.put("pagination.page", "页");
+        DEFAULTS.put("pagination.total", "共 {0} 条");
+        DEFAULTS.put("pareto.accessible.summary", "帕累托图：共 {0} 项，首位 {1} {2}");
+        DEFAULTS.put("pareto.legend.count", "频次");
+        DEFAULTS.put("pareto.legend.cumulative", "累积%");
+        DEFAULTS.put("pie.item", "项目 {0}");
+        DEFAULTS.put("pie.percent", "占比");
+        DEFAULTS.put("radar.dimension", "维度 {0}");
+        DEFAULTS.put("radar.min.dimensions", "雷达图至少需要 3 个维度");
+        DEFAULTS.put("scanfield.accessible.name", "扫码输入：{0}");
+        DEFAULTS.put("scatter.size", "大小");
+        DEFAULTS.put("select.noMatch", "无匹配数据");
+        DEFAULTS.put("select.selected.count", "已选 {0} 项");
+        DEFAULTS.put("table.filter.clear", "清除");
+        DEFAULTS.put("table.filter.contains", "包含…");
+        DEFAULTS.put("table.filter.title", "筛选");
+        DEFAULTS.put("table.paste.rejected", "粘贴被拒绝：第 {0} 行第 {1} 格「{2}」与列「{3}」类型不符");
+        DEFAULTS.put("table.paste.unavailable", "粘贴失败：剪贴板内容不可用");
+        DEFAULTS.put("table.summary.total", "合计");
+        DEFAULTS.put("timepicker.hour", "时");
+        DEFAULTS.put("timepicker.minute", "分");
+        DEFAULTS.put("timepicker.second", "秒");
+        DEFAULTS.put("transfer.empty", "无数据");
+        DEFAULTS.put("transfer.title.left", "列表");
+        DEFAULTS.put("transfer.title.right", "已选");
+        DEFAULTS.put("upload.accessible.name", "附件上传：{0} 个条目");
+        DEFAULTS.put("upload.canceled", "已取消");
+        DEFAULTS.put("upload.clearCompleted", "清除已完成");
+        DEFAULTS.put("upload.completed", "{0}/{1} 已完成");
+        DEFAULTS.put("upload.empty.hint", "拖拽文件到此处，或点击选择");
+        DEFAULTS.put("upload.failed", "失败：{0}");
+        DEFAULTS.put("upload.failed.default", "传输失败");
+        DEFAULTS.put("upload.filter.description", "允许的文件");
+        DEFAULTS.put("upload.pick", "选择文件");
+        DEFAULTS.put("upload.retry", "重试");
+        DEFAULTS.put("upload.waiting", "等待");
+        DEFAULTS.put("wafermap.baseline", "基线: {0}");
+        DEFAULTS.put("waterfall.cumulative", "累计");
+        DEFAULTS.put("waterfall.increment", "增量");
+        DEFAULTS.put("wizard.finish", "完成");
+        DEFAULTS.put("wizard.next", "下一步");
+        DEFAULTS.put("wizard.prev", "上一步");
+        DEFAULTS.put("wizard.step.accessible", "向导步骤：{0}");
+    }
+
     /** 切换语言（null → IAE）；此后 {@link #get} 走新语言，已渲染组件不自动刷新（V1）。 */
     public static void setLocale(Locale l) {
         if (l == null) throw new IllegalArgumentException("locale must not be null");
@@ -75,10 +188,12 @@ public final class AstMessages {
                 ResourceBundle base = ResourceBundle.getBundle(BUNDLE_BASE, Locale.ROOT, UTF8_CONTROL);
                 return base.getString(key);
             } catch (java.util.MissingResourceException e2) {
-                // 三级回落终点仍缺键 = 资源/类不同步（旧构建产物混跑）或键名笔误。
-                // 门禁/自检全程 -ea：此处立即爆，把「静默裸键上界面」变成构建期错误；
-                // 生产（无 -ea）维持静默回落键名，契约不变。
-                assert false : "i18n 键在三包中均缺失（检查 out 内 resources 是否为最新构建）: " + key;
+                // 三级回落终点 → 第四级：代码内嵌中文默认表（裸键防线——运行环境
+                // classpath 上的 properties 过期/缺失时界面仍显示正确中文）。
+                // DEFAULTS 仍缺 = 键名笔误/表漂移：门禁/自检全程 -ea 立即爆；生产回落 key。
+                String fb = DEFAULTS.get(key);
+                if (fb != null) return fb;
+                assert false : "i18n 键在三包与 DEFAULTS 中均缺失: " + key;
                 return key;
             }
         }
@@ -256,6 +371,18 @@ public final class AstMessages {
         ResourceBundle base6 = ResourceBundle.getBundle(BUNDLE_BASE, Locale.ROOT, UTF8_CONTROL);
         ResourceBundle zh6 = ResourceBundle.getBundle(BUNDLE_BASE, new Locale("zh", "CN"), UTF8_CONTROL);
         ResourceBundle en6 = ResourceBundle.getBundle(BUNDLE_BASE, Locale.ENGLISH, UTF8_CONTROL);
+        // DEFAULTS ⇄ 基础包 双向一致（内嵌中文默认表与资源包防漂移；新增键漏同步即红）
+        java.util.Set<String> baseKeys = new java.util.HashSet<String>(base6.keySet());
+        java.util.Set<String> onlyDef = new java.util.HashSet<String>(DEFAULTS.keySet());
+        onlyDef.removeAll(baseKeys);
+        java.util.Set<String> onlyBase = new java.util.HashSet<String>(baseKeys);
+        onlyBase.removeAll(DEFAULTS.keySet());
+        assert DEFAULTS.keySet().equals(baseKeys)
+            : "DEFAULTS 与基础包键集不一致, 仅表有: " + new java.util.TreeSet<String>(onlyDef)
+              + ", 仅包有: " + new java.util.TreeSet<String>(onlyBase);
+        for (String k : DEFAULTS.keySet())
+            assert DEFAULTS.get(k).equals(base6.getString(k))
+                : "DEFAULTS 值与基础包不一致: " + k;
         // 包真身校验：若 messages_zh_CN/_en.properties 缺失，getBundle 会静默回落基础包，
         // 键集相等断言即空转——先断言各自命中本语言包。
         assert new Locale("zh", "CN").equals(zh6.getLocale())
