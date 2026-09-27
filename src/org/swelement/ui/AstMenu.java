@@ -1000,8 +1000,23 @@ public class AstMenu extends AstInteractiveComponent {
         cm.anim.stopAll();
         cm.anim.setProgress("expand_0", 1f);
         cm.setSize(DEFAULT_SIDEBAR_W, ROW_H + 2 * SUB_ROW_H);
-        cm.dispatchEvent(new MouseEvent(cm, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(), 0,
-                10, ROW_H + SUB_ROW_H / 2, 1, false));
+        // 派发串行到 EDT 并先 doLayout（门禁偶发修复）：主线程直接 dispatchEvent 会与
+        // EDT 待处理布局任务竞态，满载时子行命中几何未就绪 → 点击落空。同文件 1111 行
+        // 起 invokeAndWait 为既有惯例；结果侧再有界等待（防 action 内部 invokeLater）。
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                cm.doLayout();
+                cm.dispatchEvent(new MouseEvent(cm, MouseEvent.MOUSE_PRESSED,
+                        System.currentTimeMillis(), 0,
+                        10, ROW_H + SUB_ROW_H / 2, 1, false));
+            }});
+        } catch (Exception ex) {
+            throw new RuntimeException("子项点击派发失败", ex);
+        }
+        long deadline = System.currentTimeMillis() + 2000;
+        while (!subClicked[0] && System.currentTimeMillis() < deadline) {
+            try { Thread.sleep(10); } catch (InterruptedException ignore) {}
+        }
         assert subClicked[0] : "点击内联子项应触发其 action";
         assert cm.getActiveIndex() == 0 && cm.getActiveSubIndex() == 0
                 : "点击后 activeSub 应为 0, got " + cm.getActiveSubIndex();
