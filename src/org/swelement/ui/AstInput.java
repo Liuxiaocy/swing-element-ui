@@ -86,7 +86,8 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         return t == SIZE_LARGE ? theme().getFontBase() : theme().getFontSmall();
     }
     private static final int[] TIER_VPAD = {10, 8, 6};
-    private static final int[] TIER_HPAD = {16, 12, 10};
+    // 间距 S1：左右内边距三档统一 md=16（getSpaceMd()，语义 element——原 {16,12,10} 收编 12 系）；
+    // 纵向 VPAD 不动（红线：不撑高档位高）。
     /** 各档清空按钮尺寸（评审批 D S-14 热区：清空钮统一 20×20 命中区，
      *  原 {18,16,14} small 档仅 14px 低于热区下限；三档统一与 AstSelect 清空 × 同口径）。 */
     private static final int[] TIER_CLEAR = {20, 20, 20};
@@ -289,7 +290,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     private void applyTier() {
         field.setFont(tierFont(tier));
         int v = vpad(tier);
-        field.setBorder(BorderFactory.createEmptyBorder(v, TIER_HPAD[tier], v, 8));
+        field.setBorder(BorderFactory.createEmptyBorder(v, theme().getSpaceMd(), v, 8)); // S1：左内距 12 系→md=16（token 源）
         clearBtn.setButtonSize(TIER_CLEAR[tier]);
         if (counterLabel != null) counterLabel.setFont(tierFont(tier));
         if (west != null) relayoutWest();
@@ -373,7 +374,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         if (west == null) {
             west = new JPanel(new GridBagLayout());
             west.setOpaque(false);
-            west.setBorder(BorderFactory.createEmptyBorder(0, TIER_HPAD[tier], 0, 4));
+            west.setBorder(BorderFactory.createEmptyBorder(0, theme().getSpaceMd(), 0, 4));
             west.addMouseListener(hoverKeeper);
             add(west, BorderLayout.WEST);
         }
@@ -382,7 +383,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     /** 重排 west（前缀）顺序：图标 → 自定义元素。 */
     private void relayoutWest() {
         if (west == null) return;
-        west.setBorder(BorderFactory.createEmptyBorder(0, TIER_HPAD[tier], 0, 4));
+        west.setBorder(BorderFactory.createEmptyBorder(0, theme().getSpaceMd(), 0, 4));
         west.removeAll();
         if (prefixIcon != null) west.add(prefixIcon);
         if (prefixComp != null) west.add(prefixComp);
@@ -577,7 +578,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
             g2.setColor(theme().getTextRegular());
             g2.setFont(theme().getFontSmall());
             FontMetrics fm = g2.getFontMetrics();
-            g2.drawString(value, 12, (getHeight() - fm.getHeight()) / 2f + fm.getAscent());
+            g2.drawString(value, theme().getSpaceMd(), (getHeight() - fm.getHeight()) / 2f + fm.getAscent()); // S1：建议项行左缘 12→16（md token）
             g2.dispose();
         }
     }

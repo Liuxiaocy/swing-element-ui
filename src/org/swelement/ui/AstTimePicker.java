@@ -328,9 +328,9 @@ public class AstTimePicker extends AstInteractiveComponent {
         g2.setFont(theme().getFontBase());
         FontMetrics fm = g2.getFontMetrics();
         int baseY = (h - fm.getHeight()) / 2 + fm.getAscent();
-        g2.drawString(text, 12, baseY);
+        g2.drawString(text, theme().getSpaceMd(), baseY); // S1：触发框文字左缘 12→16（md token）
         // 时钟图标（右侧）
-        int ix = w - ICON_SIZE - 10, iy = (h - ICON_SIZE) / 2;
+        int ix = w - ICON_SIZE - theme().getSpaceMd(), iy = (h - ICON_SIZE) / 2; // S1：右缘 10→16（md token）
         drawClockIcon(g2, ix, iy, ICON_SIZE, theme().getTextRegular());
         g2.dispose();
     }
@@ -632,7 +632,7 @@ public class AstTimePicker extends AstInteractiveComponent {
          * @param picker      父级 AstTimePicker 实例
          */
         RangePanel(boolean showSeconds, final AstTimePicker picker) {
-            setLayout(new FlowLayout(FlowLayout.CENTER, 12, 8));
+            setLayout(new FlowLayout(FlowLayout.CENTER, theme().getSpaceMd(), theme().getSpaceSm())); // S1：区间双面板 gap 12→16（md token），纵向维持 sm
             setOpaque(false);
             startPanel = new TimePanel(showSeconds, picker.startHour, picker.startMinute, picker.startSecond,
                 new TimePanel.Callback() {

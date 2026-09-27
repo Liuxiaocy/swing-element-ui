@@ -3,6 +3,7 @@ package org.swelement.ui;
 import org.swelement.framework.AstContainerComponent;
 import org.swelement.framework.util.AstMessages;
 
+import javax.swing.BorderFactory;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
@@ -77,9 +78,11 @@ public class AstWizard extends AstContainerComponent {
 
     /** 创建空向导：步骤经 {@link #addStep} 添加（首步创建步骤条）。 */
     public AstWizard() {
-        setLayout(new BorderLayout(0, 0));
+        setLayout(new BorderLayout(0, 0)); // 三区 0 gap：区间距由内容/按钮区自身边框承载（AstForm.setActions 模式）
         setOpaque(false);
         cardPanel.setOpaque(false);
+        // 间距 S1：内容区上边距 md(16)（步骤条→内容）；三区拔高为纯容器边距，不改任何高度档
+        cardPanel.setBorder(BorderFactory.createEmptyBorder(theme().getSpaceMd(), 0, 0, 0));
         add(cardPanel, BorderLayout.CENTER);
         prevBtn.setEnabled(false);
         prevBtn.addActionListener(e -> previous());
@@ -88,6 +91,8 @@ public class AstWizard extends AstContainerComponent {
         buttons.setOpaque(false);
         buttons.add(prevBtn);
         buttons.add(nextBtn);
+        // 间距 S1：按钮区上边距 group(24)（内容→按钮，照 AstForm.setActions 模式）
+        buttons.setBorder(BorderFactory.createEmptyBorder(theme().getSpaceGroup(), 0, 0, 0));
         add(buttons, BorderLayout.SOUTH);
     }
 

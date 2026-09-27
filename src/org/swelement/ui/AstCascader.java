@@ -118,8 +118,8 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
 
     /** 叶级勾选框边长（px，自绘——AstCheckbox 同款 14px 视觉语言）。 */
     static final int CB_SIZE = 14;
-    /** 勾选框与标签文字间距（px）。 */
-    static final int CB_GAP = 6;
+    /** 勾选框与标签文字间距（间距 S1：6→8 = getSpaceSm() 尺码档，静态常量直取）。 */
+    static final int CB_GAP = 8;
     /** 多选显示区 pill 左右内边距（px，Tag 样式简化直绘）。 */
     static final int TAG_PAD_X = 8;
     /** 多选显示区 pill 间距（px）。 */
@@ -529,7 +529,7 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             boolean has = multiple ? !checkedLeaves.isEmpty() : !selectedPath.isEmpty();
             g2.setFont(tier == SIZE_LARGE ? theme().getFontBase() : theme().getFontSmall());
             FontMetrics fm = g2.getFontMetrics();
-            int textX = 12;
+            int textX = theme().getSpaceMd(); // S1：触发框文字左缘 12→16（md token）
             int caretReserve = 28;
             if (multiple && !checkedLeaves.isEmpty()) {
                 int avail = Math.max(0, getWidth() - textX - caretReserve);
@@ -873,12 +873,12 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             }
             g2.setColor(bg);
             g2.fillRect(0, 0, getWidth(), getHeight());
-            // Label: left padding 16px, vertically centered (shared baseline geometry, see rowTextBaselineY)
+            // Label: left padding = md token（间距 S1：顺手 token 化，值 16 不变），vertically centered (shared baseline geometry, see rowTextBaselineY)
             g2.setColor(textColor);
             g2.setFont(theme().getFontSmall()); // S-9：级联选项行文字 → small 档 14
             FontMetrics fm = g2.getFontMetrics();
             int baseY = rowTextBaselineY(getHeight(), fm);
-            int textX = 16;
+            int textX = theme().getSpaceMd();
             // B2：多选叶级行首自绘勾选框（AstCheckbox 同款 14px 视觉语言）
             boolean leafChecked = multiple && !option.hasChildren() && checkedLeaves.contains(option);
             if (multiple && !option.hasChildren()) {
@@ -899,10 +899,10 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
                     g2.setStroke(new BasicStroke(1.5f));
                     g2.drawRoundRect(textX + 1, cbY + 1, CB_SIZE - 2, CB_SIZE - 2, 4, 4);
                 }
-                textX = 16 + CB_SIZE + CB_GAP;
+                textX = theme().getSpaceMd() + CB_SIZE + CB_GAP;
             }
             String label = option.label;
-            int maxW = getWidth() - textX - 16;
+            int maxW = getWidth() - textX - theme().getSpaceMd();
             if (fm.stringWidth(label) > maxW) {
                 String ell = "\u2026";
                 int ellW = fm.stringWidth(ell);
@@ -913,7 +913,7 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             // If has children: draw right chevron (AstIcon 矢量，替代原 ">" 字符串字形)
             if (option.hasChildren()) {
                 int isz = 12;
-                int ax = getWidth() - isz - 12;
+                int ax = getWidth() - isz - theme().getSpaceMd(); // S1：chevron 右缘 12→16（md token）
                 int ay = (getHeight() - isz) / 2;
                 Graphics2D ag = (Graphics2D) g2.create();
                 ag.translate(ax, ay);

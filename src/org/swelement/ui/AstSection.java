@@ -16,7 +16,7 @@ import java.awt.*;
  *   sec.add(form);
  *
  * 设计要点：
- *  - 排版：标题(副标题预设 getFontSubtitle，默认=base 加粗 16px 档) - 说明 XS(4) - 内容 SM(8)；内容块之间 MD(16)
+ *  - 排版：标题(副标题预设 getFontSubtitle，默认=base 加粗 16px 档) - 说明 XS(4) - 内容 MD(16)（间距 S1：SM→MD）；内容块之间 MD(16)
  *  - 区块底部大间距（section 档）由外部 AstColumn gap 或页面承担，
  *    Section 自身不带底部间距，避免双层间距叠加
  */
@@ -33,7 +33,7 @@ public class AstSection extends AstContainerComponent {
 
     /** 标题 + 说明的区块（说明为空串/null 时不显示说明行）。 */
     public AstSection(String title, String description) {
-        setLayout(new BorderLayout(0, theme().getSpaceSm())); // 头部-内容 sm(8)
+        setLayout(new BorderLayout(0, theme().getSpaceMd())); // 头部-内容 md(16)（间距 S1：sm→md）
         this.title = new JLabel(title == null ? "" : title);
         this.title.setFont(theme().getFontSubtitle()); // 排版预设：默认派生=base 加粗，与原就地 deriveFont 逐像素等价
         this.title.setForeground(theme().getTextPrimary());
@@ -101,16 +101,16 @@ public class AstSection extends AstContainerComponent {
                 int gapTD = sec.desc.getY() - (sec.title.getY() + sec.title.getHeight());
                 assert gapTD == theme().getSpaceXs()
                         : "标题-说明间距应为 xs=" + theme().getSpaceXs() + ", got " + gapTD;
-                // 说明-内容 sm(8)——注意坐标系：内容块 y 相对内部 content 列，先换算到 Section 坐标
+                // 说明-内容 md(16)（间距 S1：sm→md）——注意坐标系：内容块 y 相对内部 content 列，先换算到 Section 坐标
                 int gapDC = (sec.content.getY() + blockA.getY())
                         - (sec.desc.getY() + sec.desc.getHeight());
-                assert gapDC == theme().getSpaceSm()
-                        : "说明-内容间距应为 sm=" + theme().getSpaceSm() + ", got " + gapDC;
+                assert gapDC == theme().getSpaceMd()
+                        : "说明-内容间距应为 md=" + theme().getSpaceMd() + ", got " + gapDC;
                 // 内容块间 md(16)
                 int gapBB = blockB.getY() - (blockA.getY() + blockA.getHeight());
                 assert gapBB == theme().getSpaceMd()
                         : "内容块间距应为 md=" + theme().getSpaceMd() + ", got " + gapBB;
-                // 无说明：标题-内容 sm(8)
+                // 无说明：标题-内容 md(16)（间距 S1：sm→md）
                 AstSection sec2 = new AstSection("仅标题");
                 JLabel only = new JLabel("内容"); only.setFont(theme().getFontBase());
                 sec2.add(only);
@@ -119,8 +119,8 @@ public class AstSection extends AstContainerComponent {
                 sec2.content.doLayout();
                 int gapTC = (sec2.content.getY() + only.getY())
                         - (sec2.title.getY() + sec2.title.getHeight());
-                assert gapTC == theme().getSpaceSm()
-                        : "无说明时标题-内容间距应为 sm, got " + gapTC;
+                assert gapTC == theme().getSpaceMd()
+                        : "无说明时标题-内容间距应为 md, got " + gapTC;
                 // 索引/约束式 add 必须委托内容列（直落本组件会顶掉 BorderLayout 布局槽，静默丢内容）
                 AstSection sec3 = new AstSection("索引式");
                 JLabel idx1 = new JLabel("甲"); idx1.setFont(theme().getFontBase());

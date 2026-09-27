@@ -59,10 +59,10 @@ public class AstSegmented extends AstInteractiveComponent {
 
     /** 整体胶囊圆角半径：S-6 控件档收敛 6→4（与 AstButton 半径 4px 对齐；arc=直径语义绘制为 RADIUS*2） */
     static final int RADIUS = 4;
-    /** 段内容左右内边距 */
-    static final int PAD_X = 12;
-    /** 图标与文字间距 */
-    static final int ICON_GAP = 4;
+    /** 段内容左右内边距（间距 S1：12→16 = getSpaceMd() 尺码档，静态常量直取）。 */
+    static final int PAD_X = 16;
+    /** 图标与文字间距（间距 S1：4→8 = getSpaceSm() 尺码档，静态常量直取）。 */
+    static final int ICON_GAP = 8;
 
     /**
      * 选中段「下沉」叠加色 alpha（light 主题：rgba(0,0,0,0.78)）。

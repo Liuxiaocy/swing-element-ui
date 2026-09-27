@@ -88,8 +88,8 @@ public class AstTransfer extends AstContainerComponent {
     private static final int GAP_H = 8;
     private static final int SIDE_PANEL_W = 220;
     private static final int MIN_SIDE_PANEL_W = 180;
-    /** 转移按钮左右至少留白，保证文字不贴按钮边缘。 */
-    private static final int BTN_MARGIN_H = 10;
+    /** 转移按钮左右至少留白，保证文字不贴按钮边缘（间距 S1：10→16 = getSpaceMd() 尺码档，静态常量直取）。 */
+    private static final int BTN_MARGIN_H = 16;
     private static final int MIN_BUTTON_W = 48;
 
     /**
@@ -211,7 +211,7 @@ public class AstTransfer extends AstContainerComponent {
         leftSearch.setFont(theme().getFontSmall());
         leftSearch.setBorder(BorderFactory.createCompoundBorder(
             roundedBorder(),
-            BorderFactory.createEmptyBorder(2, 6, 2, 6)));
+            BorderFactory.createEmptyBorder(2, theme().getSpaceSm(), 2, theme().getSpaceSm()))); // S1：搜索框左右垫 6→8（sm token）
         leftSearch.setVisible(false);
         leftSearch.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) {
             leftFilter = leftSearch.getText().trim().toLowerCase();
@@ -262,7 +262,7 @@ public class AstTransfer extends AstContainerComponent {
         rightSearch.setFont(theme().getFontSmall());
         rightSearch.setBorder(BorderFactory.createCompoundBorder(
             roundedBorder(),
-            BorderFactory.createEmptyBorder(2, 6, 2, 6)));
+            BorderFactory.createEmptyBorder(2, theme().getSpaceSm(), 2, theme().getSpaceSm()))); // S1：搜索框左右垫 6→8（sm token）
         rightSearch.setVisible(false);
         rightSearch.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) {
             rightFilter = rightSearch.getText().trim().toLowerCase();
@@ -613,8 +613,9 @@ public class AstTransfer extends AstContainerComponent {
                         g2.fillRect(0, 0, getWidth(), getHeight());
                     }
                     // 勾选框 □/☑（勾选态边框与对勾用派生 ink：对行底 fillBlank ≥3.0，WCAG 1.4.11）
+                    // 间距 S1：勾选框左缘 10→16（md token）、框-文字 gap 6→8（sm token）
                     Color checkInk = checkInk();
-                    int bx = 10, by = (getHeight() - 14) / 2, bs = 14;
+                    int bx = theme().getSpaceMd(), by = (getHeight() - 14) / 2, bs = 14;
                     g2.setColor(checked ? checkInk : theme().getBorderBase());
                     g2.setStroke(new BasicStroke(1.4f));
                     g2.drawRoundRect(bx, by, bs, bs, 2, 2);
@@ -631,14 +632,15 @@ public class AstTransfer extends AstContainerComponent {
                     assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstTransfer cell text");
                     g2.setFont(cellFont);
                     FontMetrics fm = g2.getFontMetrics();
+                    int tx = bx + bs + theme().getSpaceSm(); // 文字左缘 = 勾选框 + gap（S1 公式化）
                     int baseY = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
-                    String t = label; int maxW = getWidth() - 32;
+                    String t = label; int maxW = getWidth() - tx - 2; // 右缘余量 2 维持旧观感（textX 30→38 后公式化）
                     if (fm.stringWidth(t) > maxW) {
                         String ell = "\u2026";
                         while (t.length() > 0 && fm.stringWidth(t) + fm.stringWidth(ell) > maxW) t = t.substring(0, t.length()-1);
                         t = t + ell;
                     }
-                    g2.drawString(t, 30, baseY);
+                    g2.drawString(t, tx, baseY);
                     g2.dispose();
                 }
             };

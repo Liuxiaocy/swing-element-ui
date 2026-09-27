@@ -42,8 +42,8 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
 
     /** 各档上下内边距（布局 T12 档位化：与 AstInput TIER_VPAD 同表，默认档 8 逐像素不变）。 */
     private static final int[] TIER_VPAD = {10, 8, 6};
-    /** 占位符/文字左内边距（结构尺寸，不随档位）。 */
-    private static final int PAD_LEFT = 12;
+    /** 占位符/文字左内边距（结构尺寸，不随档位；间距 S1：12→16 = getSpaceMd() 尺码档，静态常量直取）。 */
+    private static final int PAD_LEFT = 16;
     /** 占位符/文字右内边距（结构尺寸，不随档位）。 */
     private static final int PAD_RIGHT = 8;
 

@@ -31,8 +31,8 @@ public class AstRate extends AstInteractiveComponent {
     private boolean readOnly;
     private Consumer<Float> valueListener;
     private int starSize = 24;
-    /** 星间距（评审批 D S-14：4→6，缝隙不再计入相邻星命中，见 valueAt）。 */
-    private int gap = 6;
+    /** 星间距（评审批 D S-14：4→6，缝隙不再计入相邻星命中，见 valueAt；间距 S1：6→8 = getSpaceSm() 尺码档）。 */
+    private int gap = 8;
 
     private float hoverValue = -1f; // -1 = no hover
 
@@ -400,17 +400,17 @@ public class AstRate extends AstInteractiveComponent {
         r.setValue(1f);
         assert got[0] == 1f : "listener fired";
 
-        // valueAt test
+        // valueAt test（间距 S1：星距 6→8 后，算式改引 r2.starSize/r2.gap 常量——公式化跟随，禁字面钉死）
         AstRate r2 = new AstRate(5, true, 0);
-        assert r2.valueAt(new Point(2 + 0 * (24 + 6) + 5, 10)) == 0.5f : "first star left half → 0.5";
-        assert r2.valueAt(new Point(2 + 0 * (24 + 6) + 18, 10)) == 1f : "first star right half → 1";
+        assert r2.valueAt(new Point(2 + 0 * (r2.starSize + r2.gap) + 5, 10)) == 0.5f : "first star left half → 0.5";
+        assert r2.valueAt(new Point(2 + 0 * (r2.starSize + r2.gap) + 18, 10)) == 1f : "first star right half → 1";
         // 评审批 D S-14：缝隙（within ≥ starSize）为死区，不计入相邻星命中；
         // 评审轻微-4：死区语义改为 -1（无值），不再返回合法分值 0
-        assert r2.valueAt(new Point(2 + 0 * (24 + 6) + 25, 10)) == -1f : "gap 内应为死区 -1";
-        assert r2.valueAt(new Point(2 + 5 * (24 + 6) + 5, 10)) == -1f
+        assert r2.valueAt(new Point(2 + 0 * (r2.starSize + r2.gap) + 25, 10)) == -1f : "gap 内应为死区 -1";
+        assert r2.valueAt(new Point(2 + 5 * (r2.starSize + r2.gap) + 5, 10)) == -1f
                 : "末星右侧界外应为死区 -1（评审轻微-4）";
-        assert r2.valueAt(new Point(2 + 2 * (24 + 6) + 5, 10)) == 2.5f : "third star left → 2.5";
-        assert r2.valueAt(new Point(2 + 4 * (24 + 6) + 18, 10)) == 5f : "last star right → 5";
+        assert r2.valueAt(new Point(2 + 2 * (r2.starSize + r2.gap) + 5, 10)) == 2.5f : "third star left → 2.5";
+        assert r2.valueAt(new Point(2 + 4 * (r2.starSize + r2.gap) + 18, 10)) == 5f : "last star right → 5";
 
         // --- 尺寸档位：星大小随档位变化（30/24/18），非法档位抛异常 ---
         AstRate rs = new AstRate(5, false);

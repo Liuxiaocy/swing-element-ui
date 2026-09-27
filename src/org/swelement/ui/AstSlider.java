@@ -211,11 +211,13 @@ public class AstSlider extends AstInteractiveComponent {
     float thumbRadius(float hover) { return 8f * (1f + 0.25f * hover); }
 
     /**
-     * 轨道左右内缩（评审轻微-1）：= hover 半径(10)+2 = 12，左右对称——旧左 6 右 16 不对称，
-     * 且值=min 时 hover 圆（半径 10）左缘 6−10=−4 被组件边界裁掉。绘制区间与命中映射
-     * 共用本方法（旧实现两处各写一份，属「命中/布局与绘制常量未同步」根因）。
+     * 轨道左右内缩（评审轻微-1）：左右对称——旧左 6 右 16 不对称，且值=min 时 hover 圆
+     * （半径 10）左缘 6−10=−4 被组件边界裁掉。绘制区间与命中映射共用本方法（旧实现两处
+     * 各写一份，属「命中/布局与绘制常量未同步」根因）。
+     * <p>间距 S1：12→16 = getSpaceMd() 尺码档（静态方法，常量直取；消费点与 selfCheck
+     * 断言均引用本方法，公式化自动跟随）。</p>
      */
-    static int trackInset() { return 12; }
+    static int trackInset() { return 16; }
 
     /**
      * 绘制滑块：轨道（圆角矩形）+ 填充条 + 圆点。
@@ -409,8 +411,8 @@ public class AstSlider extends AstInteractiveComponent {
                 : "程序改值应从当前进度平滑过渡（起点=" + beforeAnim
                   + "，实际=" + sd.anim.getProgress("thumb") + "）";
 
-        // 评审轻微-1 回归：值=min 时圆点 x=trackInset()（12）——hover 大圆（半径 10）
-        // 左缘 12−10=2 ≥ 0 不再被组件边界裁掉；且左右内缩对称（值=max 时距右缘同值）
+        // 评审轻微-1 回归：值=min 时圆点 x=trackInset()（间距 S1 后 16）——hover 大圆（半径 10）
+        // 左缘 16−10=6 ≥ 0 不再被组件边界裁掉；且左右内缩对称（值=max 时距右缘同值）
         assert sd.thumbTargetX() == trackInset()
                 : "值 min 时圆点应位于 trackInset() 内缩处, got " + sd.thumbTargetX();
         sd.setValue(100); // 样例值域 0..100 → max

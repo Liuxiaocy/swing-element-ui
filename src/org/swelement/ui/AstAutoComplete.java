@@ -410,8 +410,9 @@ public class AstAutoComplete extends AstAbstractComponent {
             int baseline = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
             String pfx = value.substring(0, Math.min(prefixLen, value.length()));
             String rest = value.substring(pfx.length());
-            int x = 12;
-            int maxW = getWidth() - 24;
+            int x = theme().getSpaceMd(); // S1：候选项左缘 12→16（md token；下方 (x - startX) 同源换算）
+            int startX = x;
+            int maxW = getWidth() - theme().getSpaceMd(); // S1：右侧预留 24→16（与左缘同档 md，对称）
             // 前缀段：加粗 + 加深 primary
             if (!pfx.isEmpty()) {
                 g2.setFont(bold);
@@ -423,9 +424,9 @@ public class AstAutoComplete extends AstAbstractComponent {
             // 其余段：textRegular，超宽截断加省略号
             g2.setFont(plain);
             g2.setColor(theme().getTextRegular());
-            if (fm.stringWidth(rest) + (x - 12) > maxW) {
+            if (fm.stringWidth(rest) + (x - startX) > maxW) {
                 String ell = "\u2026";
-                while (rest.length() > 0 && fm.stringWidth(rest) + fm.stringWidth(ell) + (x - 12) > maxW) {
+                while (rest.length() > 0 && fm.stringWidth(rest) + fm.stringWidth(ell) + (x - startX) > maxW) {
                     rest = rest.substring(0, rest.length() - 1);
                 }
                 rest = rest + ell;

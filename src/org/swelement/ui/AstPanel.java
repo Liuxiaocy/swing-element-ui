@@ -21,14 +21,22 @@ public class AstPanel extends AstContainerComponent {
     /** 是否绘制面板外观（透明模式零绘制）。 */
     private final boolean bordered;
 
-    /** 透明分组模式（默认，FlowLayout 与 JPanel 认知一致）："主题安全的 JPanel"。 */
-    public AstPanel() { this(new FlowLayout(), false); }
+    /**
+     * 透明分组模式（默认，FlowLayout 与 JPanel 认知一致）："主题安全的 JPanel"。
+     * <p>间距 S1：默认 FlowLayout() 的 5px 隐式间距 → (CENTER, sm, sm)=8/8（token 源；
+     * this(...) 实参不可引用实例 theme()，走静态 ThemeManager 同一 token）。</p>
+     */
+    public AstPanel() { this(new FlowLayout(FlowLayout.CENTER,
+            org.swelement.core.theme.ThemeManager.getCurrent().getSpaceSm(),
+            org.swelement.core.theme.ThemeManager.getCurrent().getSpaceSm()), false); }
 
     /** 透明分组模式，指定布局管理器。 */
     public AstPanel(LayoutManager lm) { this(lm, false); }
 
-    /** 面板模式：绘制基类 paintContainer（fillBlank 底 + borderBase 边 + 主题圆角）。 */
-    public AstPanel(boolean bordered) { this(new FlowLayout(), bordered); }
+    /** 面板模式：绘制基类 paintContainer（fillBlank 底 + borderBase 边 + 主题圆角）。间距 S1：默认间距同无参档 (sm, sm)。 */
+    public AstPanel(boolean bordered) { this(new FlowLayout(FlowLayout.CENTER,
+            org.swelement.core.theme.ThemeManager.getCurrent().getSpaceSm(),
+            org.swelement.core.theme.ThemeManager.getCurrent().getSpaceSm()), bordered); }
 
     private AstPanel(LayoutManager lm, boolean bordered) {
         setLayout(lm);

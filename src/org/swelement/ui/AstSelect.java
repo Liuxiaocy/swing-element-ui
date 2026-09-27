@@ -1337,7 +1337,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                     : (isSel ? selectedInk() : theme().getTextRegular()));
             FontMetrics fm = g2.getFontMetrics();
             String text = option.label + (multiple && isSel ? "  \u221a" : "");
-            g2.drawString(text, 12, (getHeight() - fm.getHeight()) / 2f + fm.getAscent());
+            g2.drawString(text, theme().getSpaceMd(), (getHeight() - fm.getHeight()) / 2f + fm.getAscent()); // S1：选项行左缘 12→16（md token）
             g2.dispose();
         }
 

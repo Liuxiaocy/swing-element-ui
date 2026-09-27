@@ -74,8 +74,8 @@ public class AstFloatField extends AstAbstractComponent {
 
     /** 当前尺寸档位（布局 T12 档位化，默认 DEFAULT） */
     private int size = SIZE_DEFAULT;
-    /** 水平内边距 */
-    static final int PAD_X = 12;
+    /** 水平内边距（间距 S1：12→16 = getSpaceMd() 尺码档，静态常量直取）。 */
+    static final int PAD_X = 16;
     /** 圆角半径：S-6 控件档收敛 6→4（与输入家族半径 4px 对齐；arc=直径语义绘制为 RADIUS*2） */
     static final int RADIUS = 4;
     /** label 待机字号（主题 base 档 16） */
@@ -86,8 +86,8 @@ public class AstFloatField extends AstAbstractComponent {
     static final int FLOAT_MS = 150;
     /** 前导图标尺寸 */
     static final int ICON_SIZE = 16;
-    /** 图标与文字间距 */
-    static final int ICON_GAP = 6;
+    /** 图标与文字间距（间距 S1：6→8 = getSpaceSm() 尺码档，静态常量直取）。 */
+    static final int ICON_GAP = 8;
 
     /** 浮动动画通道名 */
     private static final String FLOAT = "float";

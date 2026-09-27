@@ -114,7 +114,7 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         this.field = new JTextField(format(value));
         this.field.setHorizontalAlignment(JTextField.CENTER);
         this.field.setFont(tierFont(tier));
-        this.field.setBorder(new EmptyBorder(0, theme().getSpaceXs(), 0, theme().getSpaceXs())); // 归档：4→spaceXs（spec §9.3）
+        this.field.setBorder(new EmptyBorder(0, theme().getSpaceSm(), 0, theme().getSpaceSm())); // 归档：4→spaceXs（spec §9.3）；间距 S1：步进 gap 4→8（spaceSm token 源）
         syncFieldLook();
         this.minusBtn = new StepButton(false);
         this.plusBtn = new StepButton(true);

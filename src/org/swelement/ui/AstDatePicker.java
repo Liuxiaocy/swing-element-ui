@@ -625,6 +625,12 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         }
 
         /**
+         * 日历网格左/右留白（间距 S1：字面 8 归档 token 源 getSpaceSm()，值不变；
+         * 绘制/命中/自检三处共用本方法，公式化同步）。
+         */
+        int gridPad() { return AstDatePicker.this.theme().getSpaceSm(); }
+
+        /**
          * 根据坐标计算对应的日期。坐标在标题区或星期行内返回 null。
          *
          * @param x x 坐标
@@ -635,7 +641,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             if (y < HEADER_H) return null;
             int wky = HEADER_H;
             if (y >= wky + WEEKDAY_H && y < wky + WEEKDAY_H + 6 * CELL_H) {
-                int col = (x - 8) / CELL_W;
+                int col = (x - gridPad()) / CELL_W;
                 int row = (y - wky - WEEKDAY_H) / CELL_H;
                 if (col >= 0 && col < 7 && row >= 0 && row < 6) {
                     LocalDate first = viewMonth.withDayOfMonth(1);
@@ -695,7 +701,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             AstDatePicker.this.assertContrast(AstDatePicker.this.theme().getTextRegular(), bg, "AstDatePicker weekday");
             for (int i = 0; i < 7; i++) {
                 String wl = weekdayLabel(i); // i18n 批 2：表头现取（en 下 Su/Mo/…，宽度按 FontMetrics 居中）
-                int cx = 8 + i * CELL_W + (CELL_W - wfm.stringWidth(wl)) / 2;
+                int cx = gridPad() + i * CELL_W + (CELL_W - wfm.stringWidth(wl)) / 2;
                 int cy = wky + (WEEKDAY_H - wfm.getHeight()) / 2 + wfm.getAscent();
                 g2.drawString(wl, cx, cy);
             }
@@ -726,7 +732,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                 for (int col = 0; col < 7; col++) {
                     int idx = row * 7 + col;
                     LocalDate cellDate = gridStart.plusDays(idx);
-                    int cellX = 8 + col * CELL_W;
+                    int cellX = gridPad() + col * CELL_W;
                     int cellY = wky + WEEKDAY_H + row * CELL_H;
                     boolean isCurrentMonth = cellDate.getMonth() == viewMonth.getMonth() && cellDate.getYear() == viewMonth.getYear();
                     boolean isToday = cellDate.equals(today);
@@ -831,7 +837,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
      */
     private final class RangePanel extends JPanel {
         RangePanel() {
-            setLayout(new FlowLayout(FlowLayout.CENTER, 12, 8));
+            setLayout(new FlowLayout(FlowLayout.CENTER, theme().getSpaceMd(), theme().getSpaceSm())); // S1：区间双面板 gap 12→16（md token），纵向维持 sm
             setOpaque(false);
             leftPanel = new CalendarPanel(rangeStartMonth());
             rightPanel = new CalendarPanel(rangeStartMonth().plusMonths(1));
@@ -907,8 +913,9 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                             : "弹层宽 = CAL_W + 2×阴影外扩, got " + popup.getWidth();
                     assert popup.getHeight() == (footerTopY() + FOOTER_H) + 2 * padDp
                             : "弹层高 = 日历首选高 + 2×阴影外扩, got " + popup.getHeight();
-                    // 网格绘制区 x∈[8, 8+7×CELL_W]，左右留白各 8px 对称
-                    assert CAL_W - (8 + 7 * CELL_W) == 8 : "日历网格左右留白应对称（各 8px）";
+                    // 网格绘制区 x∈[gp, gp+7×CELL_W]，左右留白各 gp（间距 S1：字面 8 → getSpaceSm() token 源，值不变）
+                    int gp = theme().getSpaceSm();
+                    assert CAL_W - (gp + 7 * CELL_W) == gp : "日历网格左右留白应对称（各 " + gp + "px）";
                     Component calPanel = null;
                     for (int i = 0; i < popup.getComponentCount(); i++) {
                         Component c = popup.getComponent(i);
@@ -926,7 +933,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                     int headerPx = img.getRGB(CAL_W / 2, 20);
                     int ha = (headerPx >>> 24) & 0xFF;
                     assert ha > 100 : "header rendered; alpha=" + ha;
-                    int dayPx = img.getRGB(8 + 3 * CELL_W + CELL_W / 2, HEADER_H + WEEKDAY_H + 2 * CELL_H + CELL_H / 2);
+                    int dayPx = img.getRGB(gp + 3 * CELL_W + CELL_W / 2, HEADER_H + WEEKDAY_H + 2 * CELL_H + CELL_H / 2);
                     int da = (dayPx >>> 24) & 0xFF;
                     assert da > 100 : "day cell rendered; alpha=" + da;
                     // ===== S-2 回归：单值选中日期必须有实心主色加深块（endpointBg 同一语言）=====
@@ -936,7 +943,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                             .minusDays(LocalDate.of(2026, 8, 1).getDayOfWeek().getValue() % 7);
                     int sIdx = (int) java.time.temporal.ChronoUnit.DAYS.between(sGridStart, selD);
                     int sCol = sIdx % 7, sRow = sIdx / 7;
-                    int selCx = 8 + sCol * CELL_W + CELL_W / 2;
+                    int selCx = gp + sCol * CELL_W + CELL_W / 2;
                     int selCy = HEADER_H + WEEKDAY_H + sRow * CELL_H + CELL_H / 2;
                     Color selPx = new Color(img.getRGB(selCx, selCy));
                     Color selExpected = dp.endpointBg();
@@ -948,8 +955,8 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                     boolean whiteInk = false;
                     for (int wy = HEADER_H + WEEKDAY_H + sRow * CELL_H + 4;
                          wy < HEADER_H + WEEKDAY_H + (sRow + 1) * CELL_H - 4 && !whiteInk; wy++) {
-                        for (int wx = 8 + sCol * CELL_W + 4;
-                             wx < 8 + (sCol + 1) * CELL_W - 4; wx++) {
+                        for (int wx = gp + sCol * CELL_W + 4;
+                             wx < gp + (sCol + 1) * CELL_W - 4; wx++) {
                             Color wc = new Color(img.getRGB(wx, wy));
                             if (wc.getRed() >= 250 && wc.getGreen() >= 250 && wc.getBlue() >= 250) { whiteInk = true; break; }
                         }
@@ -1281,10 +1288,10 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                     cpp.setHoverDay(hd);
                     cpp.forceHoverProgress(1f);
                     java.awt.image.BufferedImage d1 = paintTo(cpp);
-                    int hx0 = 8 + hCol * CELL_W, hy0 = HEADER_H + WEEKDAY_H + hRow * CELL_H;
+                    int hx0 = theme().getSpaceSm() + hCol * CELL_W, hy0 = HEADER_H + WEEKDAY_H + hRow * CELL_H; // S1：网格留白 token 源
                     int hoveredDiff = countDiff(d0, d1, hx0 + 3, hy0 + 3, hx0 + CELL_W - 3, hy0 + CELL_H - 3);
                     // 对照组：同一行的下一格未被悬停，不得有任何变化
-                    int cx0 = 8 + ((hCol + 1) % 7) * CELL_W;
+                    int cx0 = theme().getSpaceSm() + ((hCol + 1) % 7) * CELL_W;
                     int ctrlDiff = countDiff(d0, d1, cx0 + 3, hy0 + 3, cx0 + CELL_W - 3, hy0 + CELL_H - 3);
                     assert hoveredDiff > 20 : "悬停格必须出现可见底纹，diff=" + hoveredDiff;
                     assert ctrlDiff == 0 : "未被悬停的格子不得发生变化，diff=" + ctrlDiff;
@@ -1387,7 +1394,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                             .minusDays(LocalDate.of(2026, 8, 1).getDayOfWeek().getValue() % 7);
                     int dIdx = (int) java.time.temporal.ChronoUnit.DAYS.between(dGS, dSel);
                     Color dSelPx = new Color(dimg.getRGB(
-                            8 + (dIdx % 7) * CELL_W + CELL_W / 2,
+                            theme().getSpaceSm() + (dIdx % 7) * CELL_W + CELL_W / 2, // S1：网格留白 token 源
                             HEADER_H + WEEKDAY_H + (dIdx / 7) * CELL_H + CELL_H / 2));
                     Color dExp = dp.endpointBg();
                     int dSelDiff = Math.abs(dSelPx.getRed() - dExp.getRed())

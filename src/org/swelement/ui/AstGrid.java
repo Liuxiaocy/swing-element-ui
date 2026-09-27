@@ -12,7 +12,7 @@ import java.util.List;
  * 定宽列栅格 —— 表单/筛选区专用的结构栅格（spec §7.1）。
  *
  * 用法：
- *   AstGrid grid = new AstGrid(2);        // 2 列，列距 MD(16)（语义 element），行距 SM(8)（语义 inline）
+ *   AstGrid grid = new AstGrid(2);        // 2 列，列距 MD(16)（语义 element），行距 MD(16)（间距 S1：SM→MD，行列等距，EP 惯例）
  *   grid.add(fieldA); grid.add(fieldB);   // 行优先顺序填充
  *   grid.add(memo, 2);                    // 跨 2 列
  *
@@ -30,7 +30,7 @@ public class AstGrid extends AstContainerComponent {
     private final int columns;
     /** 列间距档位（默认 MD=16=语义 element）。 */
     private final Space hGap;
-    /** 行间距档位（默认 SM=8=语义 inline）。 */
+    /** 行间距档位（间距 S1：默认 SM(8)→MD(16)，行列等距；显式全参构造不受影响）。 */
     private final Space vGap;
     /** 顺序条目（含 span）。 */
     private final List<Item> items = new ArrayList<Item>();
@@ -40,8 +40,8 @@ public class AstGrid extends AstContainerComponent {
         Item(Component c, int span) { this.c = c; this.span = span; }
     }
 
-    /** 默认列距 MD(16)、行距 SM(8)（语义 element / inline 档）。 */
-    public AstGrid(int columns) { this(columns, Space.MD, Space.SM); }
+    /** 默认列距/行距均 MD(16)（间距 S1：行距 SM→MD，行列等距）。 */
+    public AstGrid(int columns) { this(columns, Space.MD, Space.MD); }
 
     /** 全参构造。columns 越界（<1 或 >8）抛 IAE。 */
     public AstGrid(int columns, Space hGap, Space vGap) {
@@ -166,8 +166,8 @@ public class AstGrid extends AstContainerComponent {
                         : "列距应为 md=" + theme().getSpaceMd() + ", got " + hGapPx;
                 assert f1.getY() == f2.getY() : "行优先：前两项同行";
                 int vGapPx = f3.getY() - (f1.getY() + f1.getHeight());
-                assert vGapPx == theme().getSpaceSm()
-                        : "行距应为 sm=" + theme().getSpaceSm() + ", got " + vGapPx;
+                assert vGapPx == theme().getSpaceMd()
+                        : "行距应为 md=" + theme().getSpaceMd() + ", got " + vGapPx; // S1：默认行距 sm→md
                 // 跨列
                 AstGrid g3 = new AstGrid(2);
                 JTextField full = new JTextField(10);
