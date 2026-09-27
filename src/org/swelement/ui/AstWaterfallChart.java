@@ -5,6 +5,7 @@ import org.swelement.chart.ChartData;
 import org.swelement.chart.ColorMode;
 import org.swelement.chart.LinearScale;
 import org.swelement.chart.Series;
+import org.swelement.framework.util.AstMessages;
 
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -262,8 +263,9 @@ public class AstWaterfallChart extends AstChart {
         double cumulative = isTotal ? v : runningOf(vals, n, totalIdx)[cat];
         Color color = isTotal ? palette().seriesColor(cat) : deltaColor(v > 0);
         List<TipRow> rows = new ArrayList<TipRow>();
-        rows.add(new TipRow(color, isTotal ? "合计" : "增量", LinearScale.formatTick(v, 0.001d)));
-        rows.add(new TipRow(color, "累计", LinearScale.formatTick(cumulative, 0.001d)));
+        rows.add(new TipRow(color, isTotal ? AstMessages.get("table.summary.total")
+                : AstMessages.get("waterfall.increment"), LinearScale.formatTick(v, 0.001d)));
+        rows.add(new TipRow(color, AstMessages.get("waterfall.cumulative"), LinearScale.formatTick(cumulative, 0.001d)));
         String title = cat < d.getCategories().size() ? d.getCategories().get(cat) : "";
         return new HoverInfo(cat, -1, title, rows); // 单序列语义：series 恒 -1
     }
@@ -407,18 +409,18 @@ public class AstWaterfallChart extends AstChart {
                     : "⑥b 乙带内应命中且 series=-1";
             assert "乙".equals(hit.tipTitle) : "⑥b tooltip 标题应为项名, got " + hit.tipTitle;
             assert hit.tipRows.size() == 2 : "⑥b tooltip 应两行（增量+累计）, got " + hit.tipRows.size();
-            assert "增量".equals(hit.tipRows.get(0).name)
+            assert AstMessages.get("waterfall.increment").equals(hit.tipRows.get(0).name)
                     && "-35".equals(hit.tipRows.get(0).value) : "⑥b 增量行, got "
                     + hit.tipRows.get(0).name + "/" + hit.tipRows.get(0).value;
-            assert "累计".equals(hit.tipRows.get(1).name)
+            assert AstMessages.get("waterfall.cumulative").equals(hit.tipRows.get(1).name)
                     && "85".equals(hit.tipRows.get(1).value) : "⑥b 累计行, got "
                     + hit.tipRows.get(1).name + "/" + hit.tipRows.get(1).value;
             assert hit.tipRows.get(0).color.equals(success) : "⑥b 行色应为柱色（负项=success）";
             HoverInfo hitT = k.locateHover(cxE, plot.y + plot.height / 2);
             assert hitT != null && hitT.category == 4 : "⑥b 合计带应命中";
-            assert "合计".equals(hitT.tipRows.get(0).name)
+            assert AstMessages.get("table.summary.total").equals(hitT.tipRows.get(0).name)
                     && "225".equals(hitT.tipRows.get(0).value) : "⑥b 合计行";
-            assert "累计".equals(hitT.tipRows.get(1).name)
+            assert AstMessages.get("waterfall.cumulative").equals(hitT.tipRows.get(1).name)
                     && "225".equals(hitT.tipRows.get(1).value) : "⑥b 合计项累计行";
             assert hitT.tipRows.get(0).color.equals(totalColor) : "⑥b 合计行色应为色板色";
             assert k.locateHover(0, 0) == null : "⑥b 绘图区外不应命中";

@@ -6,6 +6,7 @@ import org.swelement.core.ElementTheme;
 import org.swelement.core.theme.ThemeManager;
 import org.swelement.framework.AstAbstractComponent;
 import org.swelement.framework.AstDisplayComponent;
+import org.swelement.framework.util.AstMessages;
 
 import javax.swing.Timer;
 import java.awt.BasicStroke;
@@ -533,7 +534,8 @@ public class AstWaferMap extends AstDisplayComponent {
         balloonText = "die (" + hoverRow + "," + hoverCol + ") · " + categoryLabel(code);
         if (isCompareMode() && baseline != null) {
             // 比对模式：追加基线侧行（X = 基线类别 label 或 code=N；基线 NONE → code=-1）
-            balloonText += "\n基线: " + categoryLabel(baseline.getCode(hoverRow, hoverCol));
+            balloonText += "\n" + AstMessages.getFmt("wafermap.baseline",
+                    categoryLabel(baseline.getCode(hoverRow, hoverCol)));
         }
         waferBalloon.setSize(waferBalloon.getPreferredSize());
         int bubbleTotal = waferBalloon.getHeight() + 2 * AnimatedPopup.shadowPad();
@@ -954,7 +956,9 @@ public class AstWaferMap extends AstDisplayComponent {
                     assert waferPopup.getParent() != null : "气泡弹层应挂载于层级";
                     assert balloonText.contains("die (2,2)") : "气泡应含 die 坐标, got: " + balloonText;
                     assert balloonText.contains("PASS") : "气泡应含类别 label, got: " + balloonText;
-                    assert !balloonText.contains("基线:") : "非比对模式气泡不得含基线段, got: " + balloonText;
+                    // M2 同源比较：空参取键值前缀（"基线: "），任意基线标签值都应命中此前缀
+                    assert !balloonText.contains(AstMessages.getFmt("wafermap.baseline", ""))
+                            : "非比对模式气泡不得含基线段, got: " + balloonText;
                     // 气泡面板离屏渲染：文本墨迹存在
                     waferBalloon.setSize(waferBalloon.getPreferredSize());
                     java.awt.image.BufferedImage bimg = new java.awt.image.BufferedImage(
@@ -1009,7 +1013,8 @@ public class AstWaferMap extends AstDisplayComponent {
                 } catch (Throwable t) { errPop[0] = t; }
             }});
             long cmpTipDeadline = System.currentTimeMillis() + 15000;
-            while (!(hwmRef[0].isDieHover() && balloonText.contains("基线:"))
+            while (!(hwmRef[0].isDieHover()
+                    && balloonText.contains(AstMessages.getFmt("wafermap.baseline", "FAIL")))
                     && System.currentTimeMillis() < cmpTipDeadline) {
                 Thread.sleep(25);
             }
@@ -1018,7 +1023,8 @@ public class AstWaferMap extends AstDisplayComponent {
                     assert hwmRef[0].isDieHover() : "比对模式气泡应重新挂载";
                     assert balloonText.contains("die (2,2)") && balloonText.contains("PASS")
                             : "比对气泡应含当前侧值, got: " + balloonText;
-                    assert balloonText.contains("基线:") && balloonText.contains("FAIL")
+                    assert balloonText.contains(AstMessages.getFmt("wafermap.baseline", "FAIL"))
+                            && balloonText.contains("FAIL")
                             : "比对气泡应含基线侧值（基线: FAIL）, got: " + balloonText;
                 } catch (Throwable t) { errPop[0] = t; }
             }});

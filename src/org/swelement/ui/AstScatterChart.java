@@ -3,6 +3,7 @@ package org.swelement.ui;
 import org.swelement.chart.LinearScale;
 import org.swelement.chart.XYChartData;
 import org.swelement.chart.XYSeries;
+import org.swelement.framework.util.AstMessages;
 
 import java.awt.*;
 import java.awt.event.MouseEvent;
@@ -41,7 +42,7 @@ public class AstScatterChart extends AstChart {
     /** tooltip Y 行名。 */
     private String tipLabelY = "Y";
     /** tooltip 气泡 size 行名。 */
-    private String tipLabelSize = "大小";
+    private String tipLabelSize = AstMessages.get("scatter.size");
 
     /**
      * 设置 tooltip 行名（评审批 D）。传 null 的槽位保持原值。

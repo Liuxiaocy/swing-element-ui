@@ -3,6 +3,7 @@ package org.swelement.ui;
 import org.swelement.chart.BoxPlotData;
 import org.swelement.chart.CategoryScale;
 import org.swelement.chart.LinearScale;
+import org.swelement.framework.util.AstMessages;
 
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -215,12 +216,13 @@ public class AstBoxPlotChart extends AstChart {
                 BoxPlotData.BoxItem it = d.getItem(i);
                 Color color = seriesColor();
                 List<TipRow> rows = new ArrayList<TipRow>();
-                rows.add(new TipRow(color, "最小值", LinearScale.formatTick(it.getMin(), 0.001d)));
+                rows.add(new TipRow(color, AstMessages.get("boxplot.min"), LinearScale.formatTick(it.getMin(), 0.001d)));
                 rows.add(new TipRow(color, "Q1", LinearScale.formatTick(it.getQ1(), 0.001d)));
-                rows.add(new TipRow(color, "中位数", LinearScale.formatTick(it.getMedian(), 0.001d)));
+                rows.add(new TipRow(color, AstMessages.get("boxplot.median"), LinearScale.formatTick(it.getMedian(), 0.001d)));
                 rows.add(new TipRow(color, "Q3", LinearScale.formatTick(it.getQ3(), 0.001d)));
-                rows.add(new TipRow(color, "最大值", LinearScale.formatTick(it.getMax(), 0.001d)));
-                rows.add(new TipRow(color, "异常点", it.getOutliers().size() + " 个"));
+                rows.add(new TipRow(color, AstMessages.get("boxplot.max"), LinearScale.formatTick(it.getMax(), 0.001d)));
+                rows.add(new TipRow(color, AstMessages.get("boxplot.outliers"),
+                        AstMessages.getFmt("boxplot.outliers.count", String.valueOf(it.getOutliers().size()))));
                 return new HoverInfo(i, -1, it.getCategory(), rows); // 单序列语义：series 恒 -1
             }
         }
@@ -325,17 +327,18 @@ public class AstBoxPlotChart extends AstChart {
             assert "甲".equals(hit.tipTitle) : "⑥b tooltip 标题应为类目名, got " + hit.tipTitle;
             assert hit.tipRows.size() == 6 : "⑥b tooltip 应六行（五数+异常点）, got "
                     + hit.tipRows.size();
-            assert "最小值".equals(hit.tipRows.get(0).name)
+            assert AstMessages.get("boxplot.min").equals(hit.tipRows.get(0).name)
                     && hit.tipRows.get(0).value.equals(LinearScale.formatTick(5d, 0.001d)) : "⑥b 最小值行";
             assert "Q1".equals(hit.tipRows.get(1).name)
                     && hit.tipRows.get(1).value.equals(LinearScale.formatTick(8d, 0.001d)) : "⑥b Q1 行";
-            assert "中位数".equals(hit.tipRows.get(2).name)
+            assert AstMessages.get("boxplot.median").equals(hit.tipRows.get(2).name)
                     && hit.tipRows.get(2).value.equals(LinearScale.formatTick(10d, 0.001d)) : "⑥b 中位数行";
             assert "Q3".equals(hit.tipRows.get(3).name)
                     && hit.tipRows.get(3).value.equals(LinearScale.formatTick(13d, 0.001d)) : "⑥b Q3 行";
-            assert "最大值".equals(hit.tipRows.get(4).name)
+            assert AstMessages.get("boxplot.max").equals(hit.tipRows.get(4).name)
                     && hit.tipRows.get(4).value.equals(LinearScale.formatTick(16d, 0.001d)) : "⑥b 最大值行";
-            assert "异常点".equals(hit.tipRows.get(5).name) && "2 个".equals(hit.tipRows.get(5).value)
+            assert AstMessages.get("boxplot.outliers").equals(hit.tipRows.get(5).name)
+                    && AstMessages.getFmt("boxplot.outliers.count", "2").equals(hit.tipRows.get(5).value)
                     : "⑥b 异常点行, got " + hit.tipRows.get(5).value;
             assert hit.tipRows.get(0).color.equals(color) : "⑥b 行色应为系列色";
             int cx1 = (int) Math.round(plot.x + cs.bandCenter(1) * plot.width);

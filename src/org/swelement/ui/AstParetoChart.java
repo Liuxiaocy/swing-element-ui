@@ -140,8 +140,8 @@ public class AstParetoChart extends AstChart {
         setChartData(d);
         // a11y 最小语义（B4）：数据变化同步 AccessibleName（数据摘要，屏幕阅读器可感知）。
         javax.accessibility.AccessibleContext ac = getAccessibleContext();
-        if (ac != null && n > 0) ac.setAccessibleName("帕累托图：共 " + n + " 项，首位 "
-                + this.names[0] + " " + LinearScale.formatTick(this.values[0], 0.001d));
+        if (ac != null && n > 0) ac.setAccessibleName(AstMessages.getFmt("pareto.accessible.summary",
+                String.valueOf(n), this.names[0], LinearScale.formatTick(this.values[0], 0.001d)));
         repaint();
     }
 

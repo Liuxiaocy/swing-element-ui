@@ -4,6 +4,7 @@ import org.swelement.chart.ChartData;
 import org.swelement.chart.LinearScale;
 import org.swelement.chart.PolarCoord;
 import org.swelement.chart.Series;
+import org.swelement.framework.util.AstMessages;
 
 import javax.swing.*;
 import java.awt.*;
@@ -69,7 +70,8 @@ public class AstRadarChart extends AstChart {
             g2.setColor(axisTextColor(theme()));
             g2.setFont(theme().getFontCaption());
             FontMetrics fm = g2.getFontMetrics();
-            String msg = d != null && d.getCategoryCount() > 0 ? "雷达图至少需要 3 个维度" : "暂无数据";
+            String msg = d != null && d.getCategoryCount() > 0
+                    ? AstMessages.get("radar.min.dimensions") : AstMessages.get("empty.default");
             g2.drawString(msg, plot.x + (plot.width - fm.stringWidth(msg)) / 2f,
                     plot.y + plot.height / 2f + fm.getAscent() / 2f);
             return;
@@ -105,7 +107,8 @@ public class AstRadarChart extends AstChart {
             g2.setColor(theme().getBorderLighter());
             g2.drawLine(cx, cy, (int) Math.round(tip[0]), (int) Math.round(tip[1]));
             double[] lp = PolarCoord.toCartesian(cx, cy, r + theme().getSpaceXs(), ang);
-            String label = i < d.getCategories().size() ? d.getCategories().get(i) : ("维度 " + i);
+            String label = i < d.getCategories().size() ? d.getCategories().get(i)
+                    : AstMessages.getFmt("radar.dimension", String.valueOf(i));
             g2.setColor(axisTextColor(theme()));
             g2.drawString(label, (float) (lp[0] - capFm.stringWidth(label) / 2.0),
                     (float) (lp[1] + capFm.getAscent() / 2.0));

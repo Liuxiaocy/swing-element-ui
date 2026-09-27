@@ -4,6 +4,7 @@ import org.swelement.chart.ChartData;
 import org.swelement.chart.LinearScale;
 import org.swelement.chart.Series;
 import org.swelement.core.Easing;
+import org.swelement.framework.util.AstMessages;
 
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -255,7 +256,7 @@ public class AstPieChart extends AstChart {
             // AstFloatField 同因派生），axisTextColor 各主题已断言 ≥4.5
             g2.setColor(axisTextColor(theme()));
             FontMetrics fm = g2.getFontMetrics();
-            String msg = "暂无数据";
+            String msg = AstMessages.get("empty.default");
             g2.drawString(msg, plot.x + (plot.width - fm.stringWidth(msg)) / 2f,
                     plot.y + plot.height / 2f + fm.getAscent() / 2f);
             labelRects.clear(); // 「暂无数据」分支同样清残留命中区（终审 Important 修复）
@@ -347,7 +348,7 @@ public class AstPieChart extends AstChart {
                 LinearScale.formatTick(v, 0.001d) + " ("
                         + String.format("%.1f%%", total > 1e-12 ? v / total * 100d : 0d) + ")"));
         // series 恒 -1：饼图 hover 不区分系列（基类 hoverSeries 为绝对系列索引语义）
-        return new HoverInfo(slice, -1, name.isEmpty() ? "占比" : name, rows);
+        return new HoverInfo(slice, -1, name.isEmpty() ? AstMessages.get("pie.percent") : name, rows);
     }
 
     // ==================== 类目图例 ====================
@@ -370,7 +371,7 @@ public class AstPieChart extends AstChart {
     private String legendName(int i) {
         ChartData d = getChartData();
         return d != null && d.getCategories().size() > i
-                ? d.getCategories().get(i) : ("项目 " + i);
+                ? d.getCategories().get(i) : AstMessages.getFmt("pie.item", String.valueOf(i));
     }
 
     /** 图例点击：切换类目显隐（至少保留一项可见）；alpha 过渡复用基类 startLegendFade

@@ -6,6 +6,7 @@ import org.swelement.chart.LinearScale;
 import org.swelement.chart.Series;
 import org.swelement.chart.SpcStatistics;
 import org.swelement.chart.SpcStatistics.SpcRule;
+import org.swelement.framework.util.AstMessages;
 
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -687,12 +688,13 @@ public class AstControlChart extends AstChart {
         if (hit < 0) return null;
         List<TipRow> rows = new ArrayList<TipRow>();
         // tooltip 展示原始数据值：0.001 步长至多 3 位小数去尾零（AstLineChart 同口径）
-        rows.add(new TipRow(effectiveColor(series), "值",
+        rows.add(new TipRow(effectiveColor(series), AstMessages.get("controlchart.value"),
                 LinearScale.formatTick(samples[hit], 0.001d)));
         String label = violatedRuleLabel(hit);
         boolean bad = !label.isEmpty();
-        rows.add(new TipRow(bad ? dangerInk() : theme().getTextSecondary(), "判异",
-                bad ? "违规：" + label : "正常"));
+        rows.add(new TipRow(bad ? dangerInk() : theme().getTextSecondary(), AstMessages.get("controlchart.rule"),
+                bad ? AstMessages.getFmt("controlchart.violation", label)
+                    : AstMessages.get("controlchart.normal")));
         return new HoverInfo(hit, 0, String.valueOf(hit + 1), rows); // tipTitle=样本号
     }
 
@@ -823,7 +825,7 @@ public class AstControlChart extends AstChart {
             assert h0 != null && h0.category == 0 : "首点应命中";
             assert h0.tipRows.get(0).value.equals(LinearScale.formatTick(SAMPLES[0], 0.001d))
                     : "tooltip 值应正确, got " + h0.tipRows.get(0).value;
-            assert tipText(h0).contains("正常") : "正常点判异行应为 正常";
+            assert tipText(h0).contains(AstMessages.get("controlchart.normal")) : "正常点判异行应为 正常";
             HoverInfo h9 = chart.locateHover(x9, y9);
             assert h9 != null && h9.category == 9 : "尖峰点应命中";
             assert tipText(h9).contains("Nelson R1") : "违规点判异行应含 Nelson R1, got " + tipText(h9);
@@ -890,7 +892,7 @@ public class AstControlChart extends AstChart {
             int fy = flat.plotYForTest(fvs, fplot, 5);
             HoverInfo fh = flat.locateHover(fx, fy);
             assert fh != null && fh.category == 2 : "平线点应命中 hover";
-            assert tipText(fh).contains("正常") : "平线 hover 判异行应为 正常, got " + tipText(fh);
+            assert tipText(fh).contains(AstMessages.get("controlchart.normal")) : "平线 hover 判异行应为 正常, got " + tipText(fh);
 
             // 用户参考线与组件控制线互不干扰：addReferenceLine 正常并入域（组件线不占该 API）
             double dmaxBefore = chart.domainForTest()[1];
@@ -1004,7 +1006,7 @@ public class AstControlChart extends AstChart {
             assert !hasRedNear(img9, x3b, y3b, DOT_R + 2) : "仅 R1 时 R2 内部点不应标红";
             HoverInfo h3b = chart9.locateHover(x3b, y3b);
             assert h3b != null && h3b.category == 3 : "R2 内部点应命中 hover";
-            assert tipText(h3b).contains("正常") : "仅 R1 时 R2 内部点归因应为 正常, got " + tipText(h3b);
+            assert tipText(h3b).contains(AstMessages.get("controlchart.normal")) : "仅 R1 时 R2 内部点归因应为 正常, got " + tipText(h3b);
             HoverInfo h9b = chart9.locateHover(x9b, y9b);
             assert tipText(h9b).contains("Nelson R1") : "越限点归因应含 Nelson R1, got " + tipText(h9b);
             // 恢复全四：R2 内部点恢复标红且 hover 报 Nelson R2
@@ -1016,7 +1018,7 @@ public class AstControlChart extends AstChart {
             // 仅 R4：该数据无交替违规 → 判异空、越限点 hover 亦不报（归因只含启用规则）
             chart9.setViolationRules(EnumSet.of(SpcRule.R4));
             assert chart9.getViolations().isEmpty() : "仅 R4 无交替数据判异应为空";
-            assert tipText(chart9.locateHover(x9b, y9b)).contains("正常")
+            assert tipText(chart9.locateHover(x9b, y9b)).contains(AstMessages.get("controlchart.normal"))
                     : "仅 R4 时越限点 hover 应为 正常（R1 未启用）";
             // 快照语义：外部集合后续变异不影响已设规则集
             java.util.List<SpcRule> mutRules = new java.util.ArrayList<SpcRule>(
@@ -1076,7 +1078,7 @@ public class AstControlChart extends AstChart {
                     : "仅 R1 + 自定义时 R2 内部点不应标红（§4-2 叠加口径）";
             HoverInfo h5c = chart10.locateHover(x5c, y5c);
             assert h5c != null && h5c.category == 5 : "自定义违规点应命中 hover";
-            assert tipText(h5c).contains("违规：westgard-r45")
+            assert tipText(h5c).contains(AstMessages.getFmt("controlchart.violation", "westgard-r45"))
                     : "自定义违规点归因应含 id, got " + tipText(h5c);
             assert !tipText(h5c).contains("Nelson") : "idx5 非启用 Nelson 违规，归因不应含 Nelson";
             int x9c = (int) Math.round(plot10.x + cs10.bandCenter(9) * plot10.width);
@@ -1085,7 +1087,7 @@ public class AstControlChart extends AstChart {
             assert tipText(h9c).contains("Nelson R1") && !tipText(h9c).contains("westgard")
                     : "越限点归因应仅 Nelson R1, got " + tipText(h9c);
             HoverInfo h3c = chart10.locateHover(x3c, y3c);
-            assert tipText(h3c).contains("正常") : "正常点归因应为 正常, got " + tipText(h3c);
+            assert tipText(h3c).contains(AstMessages.get("controlchart.normal")) : "正常点归因应为 正常, got " + tipText(h3c);
             // IAE 全套（§4-5，消息附值口径）
             boolean threwCr = false;
             try {
@@ -1160,24 +1162,24 @@ public class AstControlChart extends AstChart {
             int y6d = chart11.plotYForTest(vs11, plot11, RULE_MIX[6]);
             HoverInfo h6d = chart11.locateHover(x6d, y6d);
             assert h6d != null && h6d.category == 6 : "共享点应命中 hover";
-            assert tipText(h6d).contains("违规：rule-a+rule-b")
+            assert tipText(h6d).contains(AstMessages.getFmt("controlchart.violation", "rule-a+rule-b"))
                     : "共享点归因应按登记序 rule-a+rule-b, got " + tipText(h6d);
             int x5d = (int) Math.round(plot11.x + cs11.bandCenter(5) * plot11.width);
             int y5d = chart11.plotYForTest(vs11, plot11, RULE_MIX[5]);
             HoverInfo h5d = chart11.locateHover(x5d, y5d);
-            assert tipText(h5d).contains("违规：rule-a") && !tipText(h5d).contains("rule-b")
+            assert tipText(h5d).contains(AstMessages.getFmt("controlchart.violation", "rule-a")) && !tipText(h5d).contains("rule-b")
                     : "仅 rule-a 点归因不应混入 rule-b, got " + tipText(h5d);
             int x7d = (int) Math.round(plot11.x + cs11.bandCenter(7) * plot11.width);
             int y7d = chart11.plotYForTest(vs11, plot11, RULE_MIX[7]);
             HoverInfo h7d = chart11.locateHover(x7d, y7d);
-            assert tipText(h7d).contains("违规：rule-b") && !tipText(h7d).contains("rule-a")
+            assert tipText(h7d).contains(AstMessages.getFmt("controlchart.violation", "rule-b")) && !tipText(h7d).contains("rule-a")
                     : "仅 rule-b 点归因不应混入 rule-a, got " + tipText(h7d);
             chart11.removeCustomRule("rule-a");
             assert chart11.getViolations().equals(java.util.Arrays.asList(6, 7))
                     : "注销 rule-a 后判异应 {6,7}, got " + chart11.getViolations();
-            assert tipText(chart11.locateHover(x6d, y6d)).contains("违规：rule-b")
+            assert tipText(chart11.locateHover(x6d, y6d)).contains(AstMessages.getFmt("controlchart.violation", "rule-b"))
                     : "注销 rule-a 后共享点归因应余 rule-b, got " + tipText(chart11.locateHover(x6d, y6d));
-            assert tipText(chart11.locateHover(x5d, y5d)).contains("正常")
+            assert tipText(chart11.locateHover(x5d, y5d)).contains(AstMessages.get("controlchart.normal"))
                     : "注销 rule-a 后其独占点应回 正常";
             chart11.removeCustomRule("no-such"); // 不存在 id：静默无操作
             assert chart11.getCustomRuleIds().equals(java.util.Arrays.asList("rule-b"))
@@ -1185,7 +1187,7 @@ public class AstControlChart extends AstChart {
             chart11.removeCustomRule("rule-b");
             assert chart11.getViolations().isEmpty() : "全部注销后应回 Nelson 口径（空）";
             assert chart11.getCustomRuleIds().isEmpty() : "全部注销后登记表应为空";
-            assert tipText(chart11.locateHover(x6d, y6d)).contains("正常") : "全部注销后归因应 正常";
+            assert tipText(chart11.locateHover(x6d, y6d)).contains(AstMessages.get("controlchart.normal")) : "全部注销后归因应 正常";
             render(chart11); // 注销后渲染不抛
 
             // ⑩c σ̂=0 平线降级守卫覆盖自定义规则（设计 §4-4）：平线判异无意义——Nelson 与
@@ -1207,7 +1209,7 @@ public class AstControlChart extends AstChart {
             int fy2 = flat.plotYForTest(fvs2, fplot2, 5);
             HoverInfo fh2 = flat.locateHover(fx2, fy2);
             assert fh2 != null && fh2.category == 2 : "平线 hover 不崩且应命中";
-            assert tipText(fh2).contains("正常")
+            assert tipText(fh2).contains(AstMessages.get("controlchart.normal"))
                     : "平线 hover 判异行应为 正常（含自定义登记）, got " + tipText(fh2);
             render(flat); // 平线 + 自定义登记渲染不抛
         } finally {

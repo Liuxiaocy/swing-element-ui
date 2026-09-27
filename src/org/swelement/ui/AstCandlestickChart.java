@@ -5,6 +5,7 @@ import org.swelement.chart.CandleData;
 import org.swelement.chart.CategoryScale;
 import org.swelement.chart.ColorMode;
 import org.swelement.chart.LinearScale;
+import org.swelement.framework.util.AstMessages;
 
 import java.awt.Color;
 import java.awt.FontMetrics;
@@ -215,14 +216,14 @@ public class AstCandlestickChart extends AstChart {
         Candle c = d.get(cat);
         Color color = candleColor(c);
         List<TipRow> rows = new ArrayList<TipRow>();
-        rows.add(new TipRow(color, "开", LinearScale.formatTick(c.getOpen(), 0.001d)));
-        rows.add(new TipRow(color, "高", LinearScale.formatTick(c.getHigh(), 0.001d)));
-        rows.add(new TipRow(color, "低", LinearScale.formatTick(c.getLow(), 0.001d)));
-        rows.add(new TipRow(color, "收", LinearScale.formatTick(c.getClose(), 0.001d)));
+        rows.add(new TipRow(color, AstMessages.get("candlestick.open"), LinearScale.formatTick(c.getOpen(), 0.001d)));
+        rows.add(new TipRow(color, AstMessages.get("candlestick.high"), LinearScale.formatTick(c.getHigh(), 0.001d)));
+        rows.add(new TipRow(color, AstMessages.get("candlestick.low"), LinearScale.formatTick(c.getLow(), 0.001d)));
+        rows.add(new TipRow(color, AstMessages.get("candlestick.close"), LinearScale.formatTick(c.getClose(), 0.001d)));
         // 涨跌幅行（相对开盘；open=0 按 0 处理防除零），色随烛色
         double pct = c.getOpen() == 0d ? 0d : (c.getClose() - c.getOpen()) / c.getOpen() * 100d;
         String pctText = (pct >= 0d ? "+" : "") + String.format(java.util.Locale.ROOT, "%.2f%%", pct);
-        rows.add(new TipRow(color, "涨跌幅", pctText));
+        rows.add(new TipRow(color, AstMessages.get("candlestick.change"), pctText));
         String title = cat < d.getCategories().size() ? d.getCategories().get(cat) : "";
         return new HoverInfo(cat, -1, title, rows); // 单序列语义：series 恒 -1
     }
@@ -310,15 +311,15 @@ public class AstCandlestickChart extends AstChart {
             assert hit.category == 1 : "⑥ 命中类目应为 1, got " + hit.category;
             assert "周二".equals(hit.tipTitle) : "⑥ tooltip 标题应为类目名, got " + hit.tipTitle;
             assert hit.tipRows.size() == 5 : "⑥ tooltip 应五行（OHLC+涨跌幅）, got " + hit.tipRows.size();
-            assert "开".equals(hit.tipRows.get(0).name)
+            assert AstMessages.get("candlestick.open").equals(hit.tipRows.get(0).name)
                     && hit.tipRows.get(0).value.equals(LinearScale.formatTick(down.getOpen(), 0.001d)) : "⑥ 开行";
-            assert "高".equals(hit.tipRows.get(1).name)
+            assert AstMessages.get("candlestick.high").equals(hit.tipRows.get(1).name)
                     && hit.tipRows.get(1).value.equals(LinearScale.formatTick(down.getHigh(), 0.001d)) : "⑥ 高行";
-            assert "低".equals(hit.tipRows.get(2).name)
+            assert AstMessages.get("candlestick.low").equals(hit.tipRows.get(2).name)
                     && hit.tipRows.get(2).value.equals(LinearScale.formatTick(down.getLow(), 0.001d)) : "⑥ 低行";
-            assert "收".equals(hit.tipRows.get(3).name)
+            assert AstMessages.get("candlestick.close").equals(hit.tipRows.get(3).name)
                     && hit.tipRows.get(3).value.equals(LinearScale.formatTick(down.getClose(), 0.001d)) : "⑥ 收行";
-            assert "涨跌幅".equals(hit.tipRows.get(4).name)
+            assert AstMessages.get("candlestick.change").equals(hit.tipRows.get(4).name)
                     && hit.tipRows.get(4).value.equals("-7.14%") : "⑥ 涨跌幅行, got " + hit.tipRows.get(4).value;
             assert hit.tipRows.get(0).color.equals(theme().getSuccess()) : "⑥ 行色应为烛色（跌=success）";
             assert k.locateHover(0, 0) == null : "⑥ 绘图区外不应命中";
