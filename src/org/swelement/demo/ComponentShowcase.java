@@ -1823,6 +1823,34 @@ public class ComponentShowcase {
         });
         p.add(ShowcaseSections.interactionArea("输入文本后点「读取内容」回显（AstInput 未暴露文档监听）",
                 row(null, liveInput, readBtn, inputEcho)));
+
+        // ---- 输入建议候选：setSuggestions 候选集 + setShowSuggestionsOnFocus 聚焦即弹 ----
+        p.add(caption("输入建议（setSuggestions 候选集 · 聚焦/输入触发候选浮层）"));
+        AstInput suggest = new AstInput("输入工单号，如 WO-2609-018");
+        suggest.setColumns(16);
+        suggest.setSuggestions("WO-2609-018", "WO-2609-021", "WO-2609-023", "WO-2609-025");
+        suggest.setShowSuggestionsOnFocus(true);
+        p.add(row(null, suggest, lbl("聚焦即弹候选 · ↑↓ 选择 Enter 回写")));
+
+        // ---- 长度限制 / 后缀图标 ----
+        p.add(caption("长度限制与后缀图标（setMaxLength / setSuffixIcon）"));
+        AstInput limited = new AstInput("最多 8 字符");
+        limited.setColumns(12);
+        limited.setMaxLength(8);
+        AstInput suffixed = new AstInput("工艺参数设定值");
+        suffixed.setColumns(12);
+        suffixed.setSuffixIcon(AstIcon.SETTING);
+        p.add(row(null, limited, lbl("超出 8 字符被拦截"), suffixed, lbl("后缀 SETTING 图标")));
+
+        // ---- 复合型输入框：框内嵌前缀/后缀组件 ----
+        p.add(caption("复合输入框（setPrefixComponent / setSuffixComponent 框内嵌组件）"));
+        AstInput site = new AstInput("swelement-ui");
+        site.setColumns(12);
+        site.setPrefixComponent(new JLabel("http://"));
+        AstInput qty = new AstInput("480");
+        qty.setColumns(8);
+        qty.setSuffixComponent(new JLabel(" 件"));
+        p.add(row(null, site, lbl("前缀 http://"), qty, lbl("后缀 单位")));
         return p;
     }
 
@@ -1852,6 +1880,12 @@ public class ComponentShowcase {
         p.add(ShowcaseSections.themeCompare("AstTextArea", new Supplier<JComponent>() {
             public JComponent get() { return textAreaCompareUnit(); }
         }));
+
+        // ---- 失败态：setInvalid 红框（表单校验未通过时的视觉口径）----
+        p.add(caption("校验失败态（setInvalid 红框）"));
+        AstTextArea bad = new AstTextArea("不良原因描述：密封面划伤，长度超差……", 3, 18);
+        bad.setInvalid(true);
+        p.add(row(null, bad, lbl("红框 = 表单校验未通过")));
         return p;
     }
 
@@ -1878,6 +1912,30 @@ public class ComponentShowcase {
         p.add(ShowcaseSections.themeCompare("AstFloatField", new Supplier<JComponent>() {
             public JComponent get() { return floatFieldCompareUnit(); }
         }));
+
+        // ---- 前导图标 / 禁用态 / 错误文案态 ----
+        p.add(caption("前导图标与禁用态（setLeadingIcon / setEnabled）"));
+        AstFloatField scan = new AstFloatField("扫码录入 SN 码");
+        scan.setLeadingIcon(AstIcon.Type.SEARCH);
+        AstFloatField lock = new AstFloatField("只读字段（禁用）");
+        lock.setText("WO-2609-018");
+        lock.setEnabled(false);
+        p.add(row(null, scan, lock, lbl("禁用后不可编辑")));
+        p.add(caption("错误文案态（setError / clearError）"));
+        final AstFloatField voltage = new AstFloatField("电压偏差（V）");
+        voltage.setText("380.5");
+        AstButton markErr = new AstButton("标记超差");
+        markErr.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                voltage.setError("超出允差 ±0.5V，请复测后录入");
+            }
+        });
+        AstButton clearErr = new AstButton("清除错误");
+        clearErr.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) { voltage.clearError(); }
+        });
+        p.add(ShowcaseSections.interactionArea("setError 标注错误文案，clearError 恢复",
+                row(null, voltage, markErr, clearErr)));
         return p;
     }
 
@@ -1906,6 +1964,14 @@ public class ComponentShowcase {
         p.add(ShowcaseSections.themeCompare("AstInputNumber", new Supplier<JComponent>() {
             public JComponent get() { return inputNumberCompareUnit(); }
         }));
+        // setValueListener 值变化监听：步进/提交即时回显
+        final AstInputNumber liveNum = new AstInputNumber(0, 100, 1, 10);
+        final JLabel numEcho = lbl("当前值：10.0");
+        liveNum.setValueListener(new java.util.function.Consumer<Double>() {
+            public void accept(Double v) { numEcho.setText("当前值：" + v); }
+        });
+        p.add(ShowcaseSections.interactionArea("步进或输入提交后 setValueListener 实时回显",
+                row(null, liveNum, numEcho)));
         return p;
     }
 
@@ -1950,6 +2016,16 @@ public class ComponentShowcase {
         });
         p.add(ShowcaseSections.interactionArea("选择后点「读取选中」回显（AstSelect 未暴露选择监听）",
                 row(null, liveSel, selBtn, selEcho)));
+
+        // ---- Option 分组：第 3 参 group 作为下拉分组标题（4 参构造，第 4 参 = 禁用）----
+        p.add(caption("选项分组（Option 第 3 参 group · 下拉分组标题）"));
+        AstSelect grouped = new AstSelect(false, false);
+        grouped.addOption(new AstSelect.Option("加工中心 MC-500", "mc500", "机加工段", false));
+        grouped.addOption(new AstSelect.Option("数控车床 CK-6140", "ck6140", "机加工段", false));
+        grouped.addOption(new AstSelect.Option("三坐标测量机", "cmm", "检测工段", false));
+        grouped.addOption(new AstSelect.Option("影像仪（维保中）", "vision", "检测工段", true));
+        grouped.addOption(new AstSelect.Option("AGV 转运车 01", "agv01", "物流工段", false));
+        p.add(row(null, grouped, lbl("下拉按工段分组 · 维保中为禁用项")));
         return p;
     }
 
@@ -2152,6 +2228,17 @@ public class ComponentShowcase {
         p.add(ShowcaseSections.themeCompare("AstSwitch", new Supplier<JComponent>() {
             public JComponent get() { return switchCompareUnit(); }
         }));
+
+        // ---- addItemListener 状态回显：MES 设备启停开关 ----
+        final AstSwitch pump = new AstSwitch();
+        final JLabel swEcho = lbl("当前状态：已停机");
+        pump.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                swEcho.setText(pump.isSelected() ? "当前状态：运行中" : "当前状态：已停机");
+            }
+        });
+        p.add(ShowcaseSections.interactionArea("切换冷却泵开关，addItemListener 实时回显状态",
+                row(null, pump, lbl("冷却泵"), swEcho)));
         return p;
     }
 
@@ -2182,6 +2269,17 @@ public class ComponentShowcase {
         p.add(ShowcaseSections.themeCompare("AstSlider", new Supplier<JComponent>() {
             public JComponent get() { return sliderCompareUnit(); }
         }));
+
+        // ---- addChangeListener 拖动回显：高频回调只 setText，不做布局 ----
+        final AstSlider liveSlider = new AstSlider(0, 100, 40);
+        final JLabel sliderEcho = lbl("送丝速度：40");
+        liveSlider.addChangeListener(new javax.swing.event.ChangeListener() {
+            public void stateChanged(javax.swing.event.ChangeEvent e) {
+                sliderEcho.setText("送丝速度：" + liveSlider.getValue());
+            }
+        });
+        p.add(ShowcaseSections.interactionArea("拖动滑块，addChangeListener 实时回显（高频回调轻量刷新）",
+                row(null, fixed(liveSlider, 220, 36), sliderEcho)));
         return p;
     }
 
@@ -2214,6 +2312,15 @@ public class ComponentShowcase {
         p.add(ShowcaseSections.themeCompare("AstRate", new Supplier<JComponent>() {
             public JComponent get() { return rateCompareUnit(); }
         }));
+
+        // ---- setValueListener 评分回显 ----
+        final AstRate liveRate = new AstRate(5, true, 0f);
+        final JLabel rateEcho = lbl("当前评分：0.0");
+        liveRate.setValueListener(new java.util.function.Consumer<Float>() {
+            public void accept(Float v) { rateEcho.setText("当前评分：" + v); }
+        });
+        p.add(ShowcaseSections.interactionArea("点选星级，setValueListener 实时回显（半星粒度）",
+                row(null, liveRate, rateEcho)));
         return p;
     }
 
@@ -2251,6 +2358,17 @@ public class ComponentShowcase {
         });
         p.add(ShowcaseSections.interactionArea("点击展开日历选择日期，监听器实时回显",
                 row(null, liveDp, dateEcho)));
+
+        // ---- 区间选择：setRangeMode 开关（开 = 起止两端日期）----
+        p.add(caption("区间选择（setRangeMode 起止两端）"));
+        final AstDatePicker rangeDp = new AstDatePicker();
+        final AstSwitch rangeOn = new AstSwitch();
+        rangeOn.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                rangeDp.setRangeMode(rangeOn.isSelected());
+            }
+        });
+        p.add(row(null, rangeDp, rangeOn, lbl("开 = 区间模式，先选起日后选止日")));
         return p;
     }
 
@@ -2274,6 +2392,32 @@ public class ComponentShowcase {
         p.add(ShowcaseSections.themeCompare("AstTimePicker", new Supplier<JComponent>() {
             public JComponent get() { return timePickerCompareUnit(); }
         }));
+
+        // ---- 区间模式：setRangeMode 开关 + setTimeRange 预置起止（白班时段）----
+        p.add(caption("区间模式（setRangeMode + setTimeRange 白班 08:00:00–17:30:00）"));
+        final AstTimePicker shiftTp = new AstTimePicker(true);
+        final AstSwitch tpRangeOn = new AstSwitch();
+        tpRangeOn.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                if (tpRangeOn.isSelected()) {
+                    shiftTp.setRangeMode(true);
+                    shiftTp.setTimeRange(8, 0, 0, 17, 30, 0);
+                } else {
+                    shiftTp.setRangeMode(false);
+                }
+            }
+        });
+        p.add(row(null, shiftTp, tpRangeOn, lbl("开 = 区间两端预置白班时段")));
+        // setTimeChangeListener 时间变化监听：点选列块后即时回显
+        final AstTimePicker liveTp = new AstTimePicker(true);
+        final JLabel tpEcho = lbl("（尚未选时）");
+        liveTp.setTimeChangeListener(new java.util.function.Consumer<int[]>() {
+            public void accept(int[] hms) {
+                tpEcho.setText(String.format("已选 %02d:%02d:%02d", hms[0], hms[1], hms[2]));
+            }
+        });
+        p.add(ShowcaseSections.interactionArea("点选时/分/秒列块后 setTimeChangeListener 实时回显",
+                row(null, liveTp, tpEcho)));
         return p;
     }
 
@@ -2300,6 +2444,16 @@ public class ComponentShowcase {
         p.add(ShowcaseSections.themeCompare("AstCalendar", new Supplier<JComponent>() {
             public JComponent get() { return calendarCompareUnit(); }
         }));
+
+        // ---- setDateListener 点选回显：int[] = {年, 月(0 起), 日} ----
+        final JLabel calEcho = lbl("（尚未点选日期）");
+        cal.setDateListener(new java.util.function.Consumer<int[]>() {
+            public void accept(int[] ymd) {
+                calEcho.setText(String.format("点选日期：%d-%02d-%02d", ymd[0], ymd[1] + 1, ymd[2]));
+            }
+        });
+        p.add(ShowcaseSections.interactionArea("在上方日历点选任意日期，setDateListener 实时回显",
+                row(null, calEcho)));
         return p;
     }
 
@@ -2336,6 +2490,23 @@ public class ComponentShowcase {
         p.add(ShowcaseSections.themeCompare("AstCascader", new Supplier<JComponent>() {
             public JComponent get() { return cascaderCompareUnit(); }
         }));
+
+        // ---- 多选级联 + 选择监听：叶级勾选多路径，路径实时回显 ----
+        final AstCascader multiCas = new AstCascader(cascaderSampleOptions(), 3);
+        multiCas.setMultiple(true);
+        final JLabel casEcho = lbl("（尚未勾选）");
+        multiCas.setSelectionListener(new java.util.function.Consumer<List<String>>() {
+            public void accept(List<String> path) {
+                StringBuilder sb = new StringBuilder("最近勾选路径：");
+                for (int i = 0; i < path.size(); i++) {
+                    if (i > 0) sb.append(" / ");
+                    sb.append(path.get(i));
+                }
+                casEcho.setText(sb.toString());
+            }
+        });
+        p.add(ShowcaseSections.interactionArea("setMultiple 多选级联 · 叶级勾选触发 setSelectionListener 回显",
+                row(null, multiCas, casEcho)));
         return p;
     }
 
@@ -2378,6 +2549,18 @@ public class ComponentShowcase {
         p.add(ShowcaseSections.themeCompare("AstTransfer", new Supplier<JComponent>() {
             public JComponent get() { return transferCompareUnit(); }
         }));
+
+        // ---- setChangeListener 穿梭结果回显：回调只做轻量文本拼接 ----
+        final AstTransfer liveTr = new AstTransfer(transferSampleItems());
+        liveTr.setTitles("待检项", "本次点检项");
+        final JLabel trEcho = lbl("已选 0 项");
+        liveTr.setChangeListener(new java.util.function.Consumer<List<AstTransfer.Item>>() {
+            public void accept(List<AstTransfer.Item> items) {
+                trEcho.setText("已选 " + items.size() + " 项");
+            }
+        });
+        p.add(ShowcaseSections.interactionArea("左右穿梭条目，setChangeListener 实时回显已选数",
+                row(null, liveTr, trEcho)));
         return p;
     }
 
@@ -2416,6 +2599,51 @@ public class ComponentShowcase {
             }
         });
         p.add(row(null, form, validate, echo));
+
+        // ---- 标签位置三态 + 一键还原：setLabelPosition(POS_*) / reset ----
+        p.add(caption("标签位置与一键还原（setLabelPosition 左/上/右 · reset）"));
+        final AstSegmented posSeg = new AstSegmented();
+        posSeg.addItem("左");
+        posSeg.addItem("上");
+        posSeg.addItem("右");
+        posSeg.setSelectedIndex(0);
+        posSeg.addSelectionListener(new java.util.function.IntConsumer() {
+            public void accept(int index) {
+                form.setLabelPosition(index == 0 ? AstForm.POS_LEFT
+                        : index == 1 ? AstForm.POS_TOP : AstForm.POS_RIGHT);
+            }
+        });
+        AstButton resetBtn = new AstButton("一键还原");
+        resetBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) { form.reset(); }
+        });
+        p.add(row(null, posSeg, resetBtn, lbl("切换标签位置 · 还原初始值并清除错误")));
+
+        // ---- 三种校验规则：MaxLengthRule / RegexRule / TypeRule（报工录入样本）----
+        p.add(caption("校验规则（MaxLengthRule / RegexRule / TypeRule 报工录入）"));
+        final AstForm report = new AstForm();
+        AstInput wo = new AstInput("如 WO-2609-018");
+        wo.setColumns(14);
+        report.addField("工单号", wo, new AstForm.RequiredRule(),
+                new AstForm.RegexRule("^WO-\\d{4}-\\d{3}$", "工单号须为 WO-XXXX-XXX（4 位年月 + 3 位流水）"));
+        AstInput param = new AstInput("如 OP40-CD8");
+        param.setColumns(14);
+        report.addField("工艺参数代码", param, new AstForm.MaxLengthRule(8));
+        AstInput qtyIn = new AstInput("如 480");
+        qtyIn.setColumns(14);
+        report.addField("报工数量", qtyIn, new AstForm.TypeRule(AstForm.TypeRule.Kind.NUMBER));
+        AstInput dateIn = new AstInput("如 2026-09-26");
+        dateIn.setColumns(14);
+        report.addField("报工日期", dateIn, new AstForm.TypeRule(AstForm.TypeRule.Kind.DATE));
+        final JLabel ruleEcho = lbl("点击「校验报工」查看三种规则结果");
+        AstButton ruleBtn = new AstButton("校验报工", AstButton.PRIMARY, false);
+        ruleBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                ruleEcho.setText(report.validateForm() ? "报工校验通过"
+                        : "校验失败：" + report.getErrors());
+            }
+        });
+        p.add(row(null, report, ruleBtn, ruleEcho));
 
         // ---- 展示矩阵（T2 试点）：尺寸档位 + 明暗对照
         //     （交互演示省略：上方表单已带「校验」按钮与结果回显）----
@@ -2994,6 +3222,9 @@ public class ComponentShowcase {
                 .options("PLC 柜 A-01", "PLC 柜 A-02", "动力柜 B-01").required(true));
         form.addFieldSpec(new AstDynamicForm.FieldSpec("柜门铅封完好", AstDynamicForm.InputType.CHECKBOX)
                 .required(true));
+        // FieldSpec.regex()：schema 级正则校验钩子（build 时编译为 RegexRule）
+        form.addFieldSpec(new AstDynamicForm.FieldSpec("关联工单号", AstDynamicForm.InputType.TEXT)
+                .regex("^WO-\\d{4}-\\d{3}$"));
         form.addFieldSpec(new AstDynamicForm.FieldSpec("电压偏差（V）", AstDynamicForm.InputType.NUMBER)
                 .defaultValue("0"));
         form.addFieldSpec(new AstDynamicForm.FieldSpec("检点日期", AstDynamicForm.InputType.DATE)
