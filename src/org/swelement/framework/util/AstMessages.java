@@ -125,6 +125,48 @@ public final class AstMessages {
         "dynamicform.rule.mustCheck", "dynamicform.rule.invalidFormat",
     };
 
+    /** i18n 批 2 新增键（45；spec 2026-09-27-i18n-assessment §4 批 2 清单）：三包齐落断言用。
+     *  复用既有键不在清单（TimePicker「确定」→ messagebox.button.ok、Pie/Radar「暂无数据」→
+     *  empty.default、Waterfall「合计」→ table.summary.total）。 */
+    private static final String[] BATCH2_KEYS = {
+        // AstDatePicker（12 处；星期 7 键与月份标题为日历族共用）
+        "datepicker.placeholder", "datepicker.range.separator", "datepicker.today.hint",
+        "calendar.weekday.sun", "calendar.weekday.mon", "calendar.weekday.tue", "calendar.weekday.wed",
+        "calendar.weekday.thu", "calendar.weekday.fri", "calendar.weekday.sat",
+        "calendar.month.title",
+        // AstCalendar（8 处：星期 7 键 + 月份标题，均共用）
+        // AstTimePicker（4 处：时/分/秒 3 键；「确定」复用 messagebox.button.ok）
+        "timepicker.hour", "timepicker.minute", "timepicker.second",
+        // AstCalendarHeatmap（4 处：月份短标签 + 星期 mon/wed/fri 共用）
+        "calendar.month.short",
+        // AstTransfer（3 处）
+        "transfer.title.left", "transfer.title.right", "transfer.empty",
+        // AstCascader（1 处）
+        "cascader.placeholder",
+        // AstScanField（1 处）
+        "scanfield.accessible.name",
+        // AstDescriptions（4 处）
+        "descriptions.title.default", "descriptions.accessible.name",
+        // AstControlChart（4 处）
+        "controlchart.value", "controlchart.rule", "controlchart.violation", "controlchart.normal",
+        // AstBoxPlotChart（5 处）
+        "boxplot.min", "boxplot.median", "boxplot.max", "boxplot.outliers", "boxplot.outliers.count",
+        // AstCandlestickChart（5 处）
+        "candlestick.open", "candlestick.high", "candlestick.low", "candlestick.close", "candlestick.change",
+        // AstWaterfallChart（3 处；「合计」复用 table.summary.total）
+        "waterfall.increment", "waterfall.cumulative",
+        // AstPieChart（3 处；「暂无数据」复用 empty.default）
+        "pie.percent", "pie.item",
+        // AstRadarChart（3 处；「暂无数据」复用 empty.default）
+        "radar.min.dimensions", "radar.dimension",
+        // AstScatterChart（1 处）
+        "scatter.size",
+        // AstWaferMap（1 处）
+        "wafermap.baseline",
+        // AstParetoChart（2 处）
+        "pareto.accessible.summary",
+    };
+
     /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 三级回落 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
     public static void main(String[] args) {
         // ① zh 默认值（基础包 = zh-CN 内容）
@@ -137,6 +179,14 @@ public final class AstMessages {
         // 组合保形：AstPagination selfCheck 逐字断言 "共 100 条"（{0} 两侧空格必须在包值里）
         assert "共 100 条".equals(getFmt("pagination.total", 100))
                 : "zh pagination.total(100)=" + getFmt("pagination.total", 100);
+        // 批 2 保形锚点①：区间分隔符两侧各两空格（properties 以 \u0020 转义防首尾剥除）
+        assert "  至  ".equals(get("datepicker.range.separator"))
+                : "zh datepicker.range.separator=[" + get("datepicker.range.separator") + "]";
+        // 批 2 保形锚点②：月份标题参数传字符串——MessageFormat 数值参数会千位分组
+        // （2026 → "2,026"），且 Calendar 月份需 "%02d" 补零，故批 2 数值槽一律传
+        // String.valueOf/String.format（keymap 契约，G1/G2 迁移同此口径）
+        assert "2026 年 08 月".equals(getFmt("calendar.month.title", "2026", "08"))
+                : "zh calendar.month.title(2026,08)=" + getFmt("calendar.month.title", "2026", "08");
         Locale zhDefault = getLocale();
         assert Locale.SIMPLIFIED_CHINESE.equals(zhDefault) : "默认 locale 应为 zh-CN: " + zhDefault;
 
@@ -190,7 +240,7 @@ public final class AstMessages {
         assert Locale.SIMPLIFIED_CHINESE.equals(getLocale()) : "getLocale 应为 zh-CN";
 
         // ⑥ 三包 completeness（i18n 批 1 起）：键集两两相等 + 基础包值 == zh 包值
-        //    + 批 1 键清单齐落（三包 keySet ⊇ BATCH1_KEYS）+ 批 1 en 值非空。
+        //    + 批 1/批 2 键清单齐落（三包 keySet ⊇ BATCH1_KEYS/BATCH2_KEYS）+ en 值非空。
         //    显式加载三包（不经 get 缓存），键位漂移/漏落即刻暴露。
         ResourceBundle base6 = ResourceBundle.getBundle(BUNDLE_BASE, Locale.ROOT, UTF8_CONTROL);
         ResourceBundle zh6 = ResourceBundle.getBundle(BUNDLE_BASE, new Locale("zh", "CN"), UTF8_CONTROL);
@@ -208,12 +258,18 @@ public final class AstMessages {
         for (String k : BATCH1_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 1 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH2_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 2 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
         }
         for (String k : BATCH1_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 1 键不得为空串: " + k;
+        }
+        for (String k : BATCH2_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 2 键不得为空串: " + k;
         }
 
         System.out.println("AstMessages self-check OK");
