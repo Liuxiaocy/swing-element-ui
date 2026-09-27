@@ -246,7 +246,8 @@ public class AstStatistic extends AstDisplayComponent {
         AstSparkline sp = new AstSparkline(1, 3, 2, 5);
         st.attachSparkline(sp);
         assert st.hasSparkline() : "挂载生效";
-        assert st.getPreferredSize().height == hNoSpark + 40 : "挂载 sparkline 应增高一个迷你图区高(40px)";
+        assert st.getPreferredSize().height == hNoSpark + org.swelement.core.theme.ThemeManager.getCurrent().getSpaceSm() + 40
+            : "挂载 sparkline 应增高 SM 间隙 + 迷你图区高(40px)";   // S 快修：数值↔sparkline 让 SM（与 paint/pref 同源）
         render(st); // 不抛异常
         st.detachSparkline();
         assert !st.hasSparkline() : "detach 生效";

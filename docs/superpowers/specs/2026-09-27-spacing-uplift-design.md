@@ -45,6 +45,8 @@ Collapse 标题左缘 16→24；Statistic/Empty 图标↔文案→16、文案↔
 ### R6 Tabs/维持清单
 Tabs 横向标签内距 12→16、竖向左距 12→16（指示条宽公式 token 化值不变）。
 
+**审查追认（补记）**：Tooltip/RichTooltip 纵向内距 6→8 / 10→16（浮层非档位高，追认生效）；Carousel 指示点距 12→8（token 化落档——点簇属组内元素，8=Inline 档为设计意图）；AstStatistic label↔数值与数值↔sparkline 各让 SM(8)（R5 原列项，S 批遗漏由审查快修补齐）。
+
 **维持（明确不改）**：Row 默认 SM/Column 默认 MD（规范锁定）；AstChart 组件 pad Group(24)、
 图例↔绘图区 Element(16)、轴刻度带 XS(4)、dataZoom 带 SM（图表惯例+断言面）；Menu 行内距
 （已 16）；Breadcrumb 项距（合计已≈24+）；Dialog/Drawer/ListPage（已 24 档）；Split 1px 分隔线；
