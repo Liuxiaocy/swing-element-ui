@@ -7,6 +7,7 @@ import org.swelement.core.ElementTheme;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstAbstractComponent;
 import org.swelement.framework.AstInteractiveComponent;
+import org.swelement.framework.util.AstMessages;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -842,7 +843,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         // --- 布局段准备：清组件树 + 总高口径（组件由 layoutWindow 按窗口实例化）---
         optionList.removeAll();
         if (entries.isEmpty()) {
-            JLabel empty = new JLabel("无匹配数据");   // 既有文案；迁 AstMessages 属 P1-E 后续批次（spec §5 裁定）
+            JLabel empty = new JLabel(AstMessages.get("select.noMatch"));   // i18n 批 1 键化（select.noMatch）
             empty.setForeground(theme().getTextSecondary()); // S-1：原硬编码 0x909399 系 light 值
             empty.setBorder(new EmptyBorder(theme().getSpaceSm(), theme().getSpaceMd(), theme().getSpaceSm(), 0)); // 归档：10→spaceSm、12→spaceMd（spec §9.3）
             Dimension ep = empty.getPreferredSize();
@@ -1100,7 +1101,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             hiddenTags = selected.size() - count;
             if (hiddenTags > 0) tagsPanel.add(createOverflowTag());
             // a11y 最小语义（B4）：多选标签区 AccessibleName = 已选概要
-            tagsPanel.getAccessibleContext().setAccessibleName("已选 " + selected.size() + " 项");
+            tagsPanel.getAccessibleContext().setAccessibleName(AstMessages.getFmt("select.selected.count", selected.size()));
         } else {
             display.setText(selected.isEmpty() ? "" : selected.get(0).label);
             // 显示区在空间不足时会省略号截断：完整内容必须经 tooltip 可见
@@ -2340,7 +2341,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                     gsel.rebuildList("无匹配关键词xyz");
                     boolean emptyFgOk = false;
                     for (Component c : gsel.optionList.getComponents()) {
-                        if (c instanceof JLabel && "无匹配数据".equals(((JLabel) c).getText())) {
+                        if (c instanceof JLabel && AstMessages.get("select.noMatch").equals(((JLabel) c).getText())) {
                             emptyFgOk = ((JLabel) c).getForeground().equals(theme().getTextSecondary());
                         }
                     }

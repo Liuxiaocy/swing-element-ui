@@ -6,6 +6,7 @@ import org.swelement.core.theme.ThemeManager;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstContainerComponent;
 import org.swelement.framework.AstDisplayComponent;
+import org.swelement.framework.util.AstMessages;
 
 import javax.swing.JComponent;
 import javax.swing.JPanel;
@@ -1184,7 +1185,7 @@ public class AstTable extends AstContainerComponent {
          * @return 合计显示文本
          */
         String summaryText(int c) {
-            if (!model.hasSummary(c)) return c == 0 ? "合计" : "";
+            if (!model.hasSummary(c)) return c == 0 ? AstMessages.get("table.summary.total") : "";
             Object v = model.getSummary(c);
             return v == null ? "" : String.valueOf(v);
         }

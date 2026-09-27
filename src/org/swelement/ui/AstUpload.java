@@ -5,6 +5,7 @@ import org.swelement.core.ElementTheme;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.core.theme.Theme;
 import org.swelement.framework.AstDisplayComponent;
+import org.swelement.framework.util.AstMessages;
 
 import javax.swing.JFileChooser;
 import javax.swing.SwingUtilities;
@@ -94,8 +95,7 @@ import java.util.TooManyListenersException;
  *
  * <p>V1 边界：分片/断点续传（传输语义属业务层）、缩略预览/文件类型图标
  * （AstIcon 无通用文件图标，不强造）、并发调度、目录递归拖入均不做。
- * 文案（"选择文件"/"清除已完成"/"等待"/"已取消"等）本轮中文直写（Ruling-1 先例，
- * i18n 迁移随后续批次）。
+ * 文案经 {@link AstMessages} 键化（i18n 批 1；en 值开发直写，交付前业务校订）。
  */
 public class AstUpload extends AstDisplayComponent {
 
@@ -113,14 +113,14 @@ public class AstUpload extends AstDisplayComponent {
     private static final int PREF_W = 380;
     /** 空态提示区高（约两行行高，提示行居中）。 */
     static final int EMPTY_AREA_H = 64;
-    /** 空态提示文案（spec §4，中文直写）。 */
-    static final String EMPTY_HINT = "拖拽文件到此处，或点击选择";
-    /** 重试链接文案。 */
-    static final String RETRY_TEXT = "重试";
-    /** 等待态文案。 */
-    static final String WAITING_TEXT = "等待";
-    /** 已取消态文案。 */
-    static final String CANCELED_TEXT = "已取消";
+    /** 空态提示文案（i18n 键 upload.empty.hint）。 */
+    static String emptyHint() { return AstMessages.get("upload.empty.hint"); }
+    /** 重试链接文案（i18n 键 upload.retry）。 */
+    static String retryText() { return AstMessages.get("upload.retry"); }
+    /** 等待态文案（i18n 键 upload.waiting）。 */
+    static String waitingText() { return AstMessages.get("upload.waiting"); }
+    /** 已取消态文案（i18n 键 upload.canceled）。 */
+    static String canceledText() { return AstMessages.get("upload.canceled"); }
     /** 省略号（名称 ellipsis）。 */
     static final String ELLIPSIS = "…";
     /** 拖入高亮动画通道（150ms = getAnimFast hover/微反馈档）。 */
@@ -263,10 +263,10 @@ public class AstUpload extends AstDisplayComponent {
     /** 文件过滤器（选择/拖入/编程式统一生效；null = 不过滤）。volatile：回调线程可能读。 */
     private volatile FileFilter acceptFilterRef;
 
-    /** 头部「选择文件」按钮（AstButton 复用，spec §3）。 */
-    private final AstButton pickBtn = new AstButton("选择文件");
-    /** 头部「清除已完成」按钮（有终态条目时可用）。 */
-    private final AstButton clearBtn = new AstButton("清除已完成");
+    /** 头部「选择文件」按钮（AstButton 复用，spec §3；i18n 键 upload.pick）。 */
+    private final AstButton pickBtn = new AstButton(AstMessages.get("upload.pick"));
+    /** 头部「清除已完成」按钮（有终态条目时可用；i18n 键 upload.clearCompleted）。 */
+    private final AstButton clearBtn = new AstButton(AstMessages.get("upload.clearCompleted"));
 
     /** 最近一次绘制的行几何（EDT 上重绘重建；命中/tooltip/探针唯一数据源）。 */
     private final List<RowGeom> paintedRows = new ArrayList<RowGeom>();
@@ -594,7 +594,7 @@ public class AstUpload extends AstDisplayComponent {
         clearBtn.setEnabled(hasTerminal());
         javax.accessibility.AccessibleContext ac = getAccessibleContext();
         if (ac != null) {
-            ac.setAccessibleName("附件上传：" + items.size() + " 个条目");
+            ac.setAccessibleName(AstMessages.getFmt("upload.accessible.name", items.size()));
         }
     }
 
@@ -606,7 +606,7 @@ public class AstUpload extends AstDisplayComponent {
                 done++;
             }
         }
-        return done + "/" + items.size() + " 已完成";
+        return AstMessages.getFmt("upload.completed", done, items.size());
     }
 
     // ==================== 内部：入口交互 ====================
@@ -629,7 +629,7 @@ public class AstUpload extends AstDisplayComponent {
 
                         @Override
                         public String getDescription() {
-                            return "允许的文件";
+                            return AstMessages.get("upload.filter.description");
                         }
                     });
                 }
@@ -737,7 +737,9 @@ public class AstUpload extends AstDisplayComponent {
         }
         if (g.status != null && g.status.contains(event.getX(), event.getY())
                 && g.item.getStatus() == Item.Status.FAILED) {
-            return "失败：" + (g.item.getReason() != null ? g.item.getReason() : "传输失败");
+            String reason = g.item.getReason();
+            return AstMessages.getFmt("upload.failed",
+                    reason != null ? reason : AstMessages.get("upload.failed.default"));
         }
         return null;
     }
@@ -893,6 +895,8 @@ public class AstUpload extends AstDisplayComponent {
             FontMetrics fmName = g2.getFontMetrics();
             g2.setFont(t.getFontCaption());
             FontMetrics fmCap = g2.getFontMetrics();
+            // 重试文案一次取值：命中矩形测量与后续绘制同一来源（换 locale 不错位）
+            final String retryText = retryText();
             int y = rowTop;
             for (int i = 0; i < items.size(); i++) {
                 Item it = items.get(i);
@@ -908,7 +912,7 @@ public class AstUpload extends AstDisplayComponent {
                 }
                 // FAILED 行：「重试」caption 链接恒显（primary 派生墨 AA）
                 if (it.status == Item.Status.FAILED) {
-                    int tw = fmCap.stringWidth(RETRY_TEXT);
+                    int tw = fmCap.stringWidth(retryText);
                     geom.retry = new Rectangle(rx - tw,
                             y + (rowH() - fmCap.getHeight()) / 2, tw, fmCap.getHeight());
                     rx = geom.retry.x - theme().getSpaceInline();
@@ -939,7 +943,7 @@ public class AstUpload extends AstDisplayComponent {
                 paintStatus(g2, geom, fmCap);
                 if (geom.retry != null) {
                     g2.setColor(retryInk());
-                    g2.drawString(RETRY_TEXT, geom.retry.x,
+                    g2.drawString(retryText, geom.retry.x,
                             baselineY(geom.retry.y, geom.retry.height, fmCap));
                 }
                 if (geom.close != null) {
@@ -958,13 +962,14 @@ public class AstUpload extends AstDisplayComponent {
                 y += rowH();
             }
 
-            // 空态：提示行居中（placeholder 派生墨 AA）
+            // 空态：提示行居中（placeholder 派生墨 AA；测量与绘制同一取值）
             if (items.isEmpty()) {
                 g2.setFont(t.getFontCaption());
                 FontMetrics fm = g2.getFontMetrics();
                 g2.setColor(emptyInk());
-                int tx = (w - fm.stringWidth(EMPTY_HINT)) / 2;
-                g2.drawString(EMPTY_HINT, tx, baselineY(rowTop, EMPTY_AREA_H, fm));
+                String hint = emptyHint();
+                int tx = (w - fm.stringWidth(hint)) / 2;
+                g2.drawString(hint, tx, baselineY(rowTop, EMPTY_AREA_H, fm));
             }
         } finally {
             g2.dispose();
@@ -978,7 +983,7 @@ public class AstUpload extends AstDisplayComponent {
         switch (it.status) {
             case WAITING:
                 g2.setColor(captionInk());
-                g2.drawString(WAITING_TEXT, geom.status.x, baselineY(sy, rowH(), fmCap));
+                g2.drawString(waitingText(), geom.status.x, baselineY(sy, rowH(), fmCap));
                 break;
             case UPLOADING:
                 // 行内 4px 竖向进度细条：fill 自底随 pct 伸长（值域语义对齐 AstProgress 0-100）
@@ -1004,7 +1009,7 @@ public class AstUpload extends AstDisplayComponent {
             case CANCELED:
             default:
                 g2.setColor(captionInk());
-                g2.drawString(CANCELED_TEXT, geom.status.x, baselineY(sy, rowH(), fmCap));
+                g2.drawString(canceledText(), geom.status.x, baselineY(sy, rowH(), fmCap));
                 break;
         }
     }
@@ -1021,11 +1026,12 @@ public class AstUpload extends AstDisplayComponent {
         }
     }
 
-    /** 状态区宽度：图标态 = 24（spec §4 锚点）；文字态自适应；UPLOADING = 细条+间隙+「100%」。 */
+    /** 状态区宽度：图标态 = 24（spec §4 锚点）；文字态自适应；UPLOADING = 细条+间隙+「100%」。
+     * 文字态宽度与 {@link #paintStatus} 绘制取同一 i18n 键（同源不错位）。 */
     private int statusZoneWidth(Item it, FontMetrics fmCap) {
         switch (it.status) {
             case WAITING:
-                return Math.max(STATUS_ZONE_MIN, fmCap.stringWidth(WAITING_TEXT));
+                return Math.max(STATUS_ZONE_MIN, fmCap.stringWidth(waitingText()));
             case UPLOADING:
                 return STRIP_W + theme().getSpaceXs() + fmCap.stringWidth("100%");   // 定宽防抖动
             case SUCCESS:
@@ -1033,7 +1039,7 @@ public class AstUpload extends AstDisplayComponent {
                 return STATUS_ZONE_MIN;
             case CANCELED:
             default:
-                return Math.max(STATUS_ZONE_MIN, fmCap.stringWidth(CANCELED_TEXT));
+                return Math.max(STATUS_ZONE_MIN, fmCap.stringWidth(canceledText()));
         }
     }
 
@@ -1679,7 +1685,8 @@ public class AstUpload extends AstDisplayComponent {
             RowGeom gf = p.paintedRows().get(2);
             Object tipFail = p.getToolTipText(new MouseEvent(p, MouseEvent.MOUSE_MOVED,
                     0L, 0, gf.status.x + gf.status.width / 2, gf.status.y + gf.status.height / 2, 0, false));
-            assert "失败：磁盘已满".equals(tipFail) : "FAILED 状态区 tooltip=失败：reason, got " + tipFail;
+            assert AstMessages.getFmt("upload.failed", "磁盘已满").equals(tipFail)
+                    : "FAILED 状态区 tooltip=失败：reason, got " + tipFail;
             Object tipNone = p.getToolTipText(new MouseEvent(p, MouseEvent.MOUSE_MOVED,
                     0L, 0, 5, 5, 0, false));
             assert tipNone == null : "头部空白区无 tooltip";

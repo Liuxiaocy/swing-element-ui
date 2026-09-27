@@ -4,6 +4,7 @@ import org.swelement.core.AnimatedPopup;
 import org.swelement.core.ElementTheme;
 import org.swelement.core.theme.Theme;
 import org.swelement.core.theme.ThemeManager;
+import org.swelement.framework.util.AstMessages;
 
 import javax.swing.*;
 import javax.swing.event.ListSelectionEvent;
@@ -907,11 +908,11 @@ class AstTableCore extends JComponent {
     private void openFilterPopover(int viewCol, java.awt.Rectangle headerRect) {
         final int leaf = table.convertColumnIndexToModel(viewCol);
         closeFilterPopover();   // 幂等：先收旧面板（含外部 dismiss 后的残挂零尺寸锚点）
-        final AstInput input = new AstInput("包含…");
+        final AstInput input = new AstInput(AstMessages.get("table.filter.contains"));
         String cur = filterQueries.get(leaf);
         input.setText(cur == null ? "" : cur);   // ① 预填当前 query
-        final AstButton ok = new AstButton("确定", AstButton.PRIMARY, false);
-        final AstButton clear = new AstButton("清除", AstButton.DEFAULT, false);
+        final AstButton ok = new AstButton(AstMessages.get("messagebox.button.ok"), AstButton.PRIMARY, false);
+        final AstButton clear = new AstButton(AstMessages.get("table.filter.clear"), AstButton.DEFAULT, false);
         Runnable commit = new Runnable() { public void run() {
             setFilter(leaf, input.getText());   // ② 空文本 = 清除该列条件（内核既有语义）
             closeFilterPopover();
@@ -939,7 +940,7 @@ class AstTableCore extends JComponent {
         btns.add(clear);
         btns.add(ok);
         body.add(btns, java.awt.BorderLayout.SOUTH);
-        final AstPopover pop = new AstPopover("筛选", body, AnimatedPopup.Direction.BELOW);
+        final AstPopover pop = new AstPopover(AstMessages.get("table.filter.title"), body, AnimatedPopup.Direction.BELOW);
         JTableHeader h = table.getTableHeader();
         h.add(pop);
         // 零尺寸锚点定位于漏斗图标中心（x = w−30+6, 叶子行带内图标垂直中点）。
@@ -1161,7 +1162,7 @@ class AstTableCore extends JComponent {
             Object d = cb.getData(java.awt.datatransfer.DataFlavor.stringFlavor);
             text = d == null ? null : String.valueOf(d);
         } catch (Throwable e) {
-            lastPasteRejection = "粘贴失败：剪贴板内容不可用";
+            lastPasteRejection = AstMessages.get("table.paste.unavailable");
             showPasteRejection();
             return;
         }
@@ -1194,8 +1195,8 @@ class AstTableCore extends JComponent {
                     try {
                         converted = convertEditorValue(col.getEditorType(), line[j], col);
                     } catch (java.text.ParseException e) {
-                        lastPasteRejection = "粘贴被拒绝：第 " + (i + 1) + " 行第 " + (j + 1) + " 格「"
-                            + line[j] + "」与列「" + col.title + "」类型不符";
+                        lastPasteRejection = AstMessages.getFmt("table.paste.rejected",
+                            (i + 1), (j + 1), line[j], col.title);
                         showPasteRejection();
                         return;   // 整批拒绝（事务）
                     }
