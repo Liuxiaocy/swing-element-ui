@@ -143,8 +143,11 @@ public class AstStatistic extends AstDisplayComponent {
         if (sparkline != null) w = Math.max(w, 160);
         // 角标与数值同行，不增高；label 为空时标题行也不占高（与 paint 一致）
         boolean hasLabel = label != null && !label.isEmpty();
-        int h = theme().getSpaceGroup() * 2 + big.getHeight() + (hasLabel ? cap.getHeight() : 0);
-        if (sparkline != null) h += SPARK_H;
+        // S 快修（审查 R1）：label↔数值、数值↔sparkline 各让 SM(8)——与 paint 同源
+        int gap = theme().getSpaceSm();
+        int h = theme().getSpaceGroup() * 2 + big.getHeight()
+                + (hasLabel ? cap.getHeight() + gap : 0)
+                + (sparkline != null ? gap + SPARK_H : 0);
         return new Dimension(w, h);
     }
 
@@ -164,7 +167,7 @@ public class AstStatistic extends AstDisplayComponent {
                 g2.setColor(labelTextColor());
                 g2.setFont(labelFont());
                 g2.drawString(label, pad, y + cap.getAscent());
-                y += cap.getHeight();
+                y += cap.getHeight() + theme().getSpaceSm();   // S 快修：label↔数值让 SM
             }
             // 数值 + 角标同行
             String text = format.format(displayed);
@@ -196,6 +199,7 @@ public class AstStatistic extends AstDisplayComponent {
             }
             y += big.getHeight();
             if (sparkline != null) {
+                y += theme().getSpaceSm();   // S 快修：数值↔sparkline 让 SM
                 // 主题切换时 sparkline 自适应（其自身监听主题）；此处只负责定位
                 sparkline.setSize(Math.max(0, w - pad * 2), SPARK_H);
                 Graphics2D sg = (Graphics2D) g2.create(pad, y, Math.max(0, w - pad * 2), SPARK_H);
