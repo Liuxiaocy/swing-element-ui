@@ -1274,6 +1274,29 @@ public class ComponentShowcase {
         AstButton loading = new AstButton("加载中", AstButton.PRIMARY, false);
         loading.setLoading(true);
         p.add(row(null, large, small, round, circle, disabled, loading));
+        p.add(caption("图标方位 / 加载文案"));
+        AstButton iconLeft = new AstButton("下载模板", AstButton.PRIMARY, false);
+        iconLeft.setIcon(new AstIcon(AstIcon.Type.DOWNLOAD));   // 对照：默认 ICON_LEFT
+        AstButton iconRight = new AstButton("下载模板", AstButton.PRIMARY, false);
+        iconRight.setIcon(new AstIcon(AstIcon.Type.DOWNLOAD));
+        iconRight.setIconPosition(AstButton.ICON_RIGHT);        // 图标挪到文字右侧
+        // setLoadingText（批次④）：自定义加载文案（默认「加载中」）；点击进入加载态，
+        // 1.8s 单发定时器自动恢复——定时器不重发、无累积（页面重建时随组件一并丢弃）
+        final AstButton submitLoading = new AstButton("提交报工", AstButton.PRIMARY, false);
+        submitLoading.setLoadingText("报工提交中…");
+        submitLoading.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (submitLoading.isLoading()) return;
+                submitLoading.setLoading(true);
+                javax.swing.Timer restore = new javax.swing.Timer(1800, new java.awt.event.ActionListener() {
+                    public void actionPerformed(java.awt.event.ActionEvent ev) { submitLoading.setLoading(false); }
+                });
+                restore.setRepeats(false);
+                restore.start();
+            }
+        });
+        p.add(row(null, iconLeft, iconRight, lbl("ICON_RIGHT 图标居右"),
+                submitLoading, lbl("点击看自定义加载文案")));
 
         // ---- 展示矩阵（T2 试点）：尺寸档位 / 明暗对照 / 交互演示 ----
         AstButton tierA = new AstButton("确定", AstButton.PRIMARY, false);
@@ -4225,6 +4248,24 @@ public class ComponentShowcase {
         AstPopover pop = new AstPopover("提示", body, AnimatedPopup.Direction.BELOW, "点我展开 Popover");
         p.add(row(null, pop));
 
+        // ---- 悬停触发 + 弹出方位（批次④）：setTrigger(HOVER)——悬停弹出、移出收起；
+        //      LEFT/RIGHT 非 BELOW 方位构造实例 ----
+        p.add(caption("悬停触发 + 弹出方位（setTrigger(HOVER) / Direction 构造）"));
+        JPanel hoverBody = new JPanel(new GridLayout(1, 1, 0, 4));
+        hoverBody.setOpaque(false);
+        hoverBody.add(lbl("悬停弹出，移出自动收起。"));
+        AstPopover hover = new AstPopover("悬停卡片", hoverBody, AnimatedPopup.Direction.ABOVE, "悬停我（HOVER·ABOVE）");
+        hover.setTrigger(AstPopover.Trigger.HOVER);
+        JPanel leftBody = new JPanel(new GridLayout(1, 1, 0, 4));
+        leftBody.setOpaque(false);
+        leftBody.add(lbl("气泡出现在触发器左侧。"));
+        AstPopover leftPop = new AstPopover("左侧弹出", leftBody, AnimatedPopup.Direction.LEFT, "左侧 LEFT");
+        JPanel rightBody = new JPanel(new GridLayout(1, 1, 0, 4));
+        rightBody.setOpaque(false);
+        rightBody.add(lbl("气泡出现在触发器右侧。"));
+        AstPopover rightPop = new AstPopover("右侧弹出", rightBody, AnimatedPopup.Direction.RIGHT, "右侧 RIGHT");
+        p.add(row(null, hover, leftPop, rightPop));
+
         // ---- 展示矩阵 rollout 批 2：明暗对照（CardPanel 内容卡片离屏展示，包私有 → 反射构建，
         //      不触碰共享弹层与触发器；AstPopover 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
         p.add(ShowcaseSections.themeCompare("AstPopover", new Supplier<JComponent>() {
@@ -4261,6 +4302,21 @@ public class ComponentShowcase {
         AstButton b2 = new AstButton("删除");
         AstTooltip.attach(b2, "删除选中记录，不可恢复");
         p.add(row(null, b1, b2));
+
+        // ---- 四向方位 + 浅色效果（批次④）：attach 三/四参重载——ABOVE/LEFT/RIGHT 三向 +
+        //      双参默认 BELOW；Effect.LIGHT 走公开 attach(target,text,dir,effect) 路径 ----
+        p.add(caption("四向方位 + 浅色效果（attach 重载）"));
+        AstButton below = new AstButton("下方·默认");
+        AstTooltip.attach(below, "默认 BELOW · DARK");
+        AstButton above = new AstButton("上方");
+        AstTooltip.attach(above, "弹出在按钮上方", AnimatedPopup.Direction.ABOVE);
+        AstButton left = new AstButton("左侧");
+        AstTooltip.attach(left, "弹出在按钮左侧", AnimatedPopup.Direction.LEFT);
+        AstButton right = new AstButton("右侧");
+        AstTooltip.attach(right, "弹出在按钮右侧", AnimatedPopup.Direction.RIGHT);
+        AstButton light = new AstButton("浅色效果");
+        AstTooltip.attach(light, "Effect.LIGHT 浅色气泡", AnimatedPopup.Direction.BELOW, AstTooltip.Effect.LIGHT);
+        p.add(row(null, below, above, left, right, light));
 
         // ---- 展示矩阵 rollout 批 2：明暗对照（balloon 内容气泡静态形态；balloon 为 attach 弹层内
         //      的共享单例，加入页面会使其脱离弹层父链 → 代理容器原位重绘（paint 委托，不改父子）；
@@ -4396,6 +4452,46 @@ public class ComponentShowcase {
         v.addTab("订单", lbl("订单内容。"));
         p.add(row(null, fixed(v, 420, 140)));
 
+        // ---- 可关闭标签页（批次④）：setTabClosable 在标题行尾绘 ×，点击关闭并移除面板；
+        //      addTabCloseListener 收到移除前索引。AstTabs 无标签数查询 → demo 侧维护标题镜像回显；
+        //      「还原」按钮先摘监听再清场重建（removeTab 同样会触发关闭监听）----
+        p.add(caption("可关闭标签页（setTabClosable + addTabCloseListener）"));
+        final AstTabs closable = new AstTabs();
+        final String[] closeTitles = {"待办工单", "处理中", "已完成", "已归档"};
+        for (int i = 0; i < closeTitles.length; i++) {
+            closable.addTab(closeTitles[i], lbl(closeTitles[i] + "：工单明细内容。"));
+            closable.setTabClosable(i, true);
+        }
+        final java.util.List<String> remainTitles = new ArrayList<String>(Arrays.asList(closeTitles));
+        final JLabel tabsCloseEcho = lbl("点标签行尾 × 关闭（当前 4 张）");
+        final java.util.function.Consumer<Integer> closeListener = new java.util.function.Consumer<Integer>() {
+            public void accept(Integer idx) {
+                String removed = remainTitles.remove(idx.intValue());
+                tabsCloseEcho.setText("已关闭：「" + removed + "」（index " + idx + "），剩余 "
+                        + remainTitles.size() + " 张");
+            }
+        };
+        closable.addTabCloseListener(closeListener);
+        AstButton restoreTabs = new AstButton("还原标签页");
+        restoreTabs.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                closable.removeTabCloseListener(closeListener);
+                while (!remainTitles.isEmpty()) {
+                    remainTitles.remove(0);
+                    closable.removeTab(0);
+                }
+                for (int i = 0; i < closeTitles.length; i++) {
+                    closable.addTab(closeTitles[i], lbl(closeTitles[i] + "：工单明细内容。"));
+                    closable.setTabClosable(i, true);
+                }
+                remainTitles.addAll(Arrays.asList(closeTitles));
+                closable.addTabCloseListener(closeListener);
+                tabsCloseEcho.setText("已还原 4 张标签——点 × 再次关闭");
+            }
+        });
+        p.add(ShowcaseSections.interactionArea("× 关闭 → addTabCloseListener 回调回显（索引为移除前值）",
+                row(null, fixed(closable, 480, 150), restoreTabs, tabsCloseEcho)));
+
         // ---- 展示矩阵 rollout 批 2：明暗对照
         //     （AstTabs 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
         p.add(ShowcaseSections.themeCompare("AstTabs", new Supplier<JComponent>() {
@@ -4475,6 +4571,15 @@ public class ComponentShowcase {
         });
         p.add(row(null, dd));
 
+        // ---- 方向构造重载（批次④）：AstDropdown(String, Item[], AnimatedPopup.Direction.ABOVE)
+        //      ——菜单向上展开（默认 BELOW），适合页面底部工具条 ----
+        p.add(caption("方向构造重载（菜单向上展开）"));
+        AstDropdown ddAbove = new AstDropdown("向上展开", new AstDropdown.Item[]{
+                new AstDropdown.Item("置顶", null),
+                new AstDropdown.Item("刷新列表", null),
+        }, AnimatedPopup.Direction.ABOVE);
+        p.add(row(null, ddAbove, lbl("AnimatedPopup.Direction.ABOVE（默认 BELOW）")));
+
         // ---- 展示矩阵 rollout 批 2：明暗对照（触发器静态形态；下拉弹层为瞬态弹出、
         //      非构建期形态；AstDropdown 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
         p.add(ShowcaseSections.themeCompare("AstDropdown", new Supplier<JComponent>() {
@@ -4506,7 +4611,17 @@ public class ComponentShowcase {
                 return m;
             }
         });
-        p.add(row(null, sb));
+        // 禁用对照（批次④）：setEnabled(false)——主动作与菜单区一并灰化、点击无响应
+        AstSplitButton sbDisabled = new AstSplitButton("保存");
+        sbDisabled.setMenuSupplier(new Supplier<JComponent>() {
+            public JComponent get() {
+                JPanel m = new JPanel(new GridLayout(0, 1, 0, 2));
+                m.add(new AstButton("另存为…", AstButton.DEFAULT, false));
+                return m;
+            }
+        });
+        sbDisabled.setEnabled(false);
+        p.add(row(null, sb, sbDisabled, lbl("右侧禁用（setEnabled false）")));
 
         // ---- 展示矩阵 rollout 批 2：尺寸档位 / 明暗对照 ----
         p.add(ShowcaseSections.sizeTierRow(new AstSplitButton("保存")));
@@ -4541,6 +4656,40 @@ public class ComponentShowcase {
         simple.setSimple(true);
         simple.setCurrent(2);
         p.add(row(null, simple));
+
+        // ---- 竖向 + 状态覆写 + 程序步进（批次④）：setDirection(VERTICAL) 竖向实例；
+        //      setStepStatus 显式 SUCCESS（绿底对勾）/ ERROR（红底叉）覆盖 current 自动推导；
+        //      next()/prev() 程序步进（末步/首步返回 false 不动），步进结果实时回显 ----
+        p.add(caption("竖向 + 状态覆写 + 程序步进（setDirection / setStepStatus / next / prev）"));
+        final AstSteps vert = new AstSteps(Arrays.asList("领料", "装配", "质检", "入库"));
+        vert.setDirection(AstSteps.Direction.VERTICAL);
+        vert.setCurrent(1);
+        vert.setStepStatus(0, AstSteps.Status.SUCCESS);
+        vert.setStepStatus(2, AstSteps.Status.ERROR);
+        final JLabel stepEcho = lbl("当前步：1（装配）· 首步 SUCCESS · 质检步 ERROR");
+        AstButton prevStep = new AstButton("上一步");
+        prevStep.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (!vert.prev()) {
+                    stepEcho.setText("已是第一步，prev() 返回 false 不动");
+                } else {
+                    stepEcho.setText("当前步：" + vert.getCurrent() + "（prev）");
+                }
+            }
+        });
+        AstButton nextStep = new AstButton("下一步", AstButton.PRIMARY, false);
+        nextStep.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (!vert.next()) {
+                    stepEcho.setText("已是最后一步，next() 返回 false 不动");
+                } else {
+                    stepEcho.setText("当前步：" + vert.getCurrent() + "（next）");
+                }
+            }
+        });
+        p.add(row(null, fixed(vert, 200, 244)));
+        p.add(ShowcaseSections.interactionArea("next()/prev() 程序步进；显式状态不被步进覆盖",
+                row(null, prevStep, nextStep, stepEcho)));
 
         // ---- 展示矩阵 rollout 批 2：明暗对照
         //     （AstSteps 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
@@ -4699,6 +4848,21 @@ public class ComponentShowcase {
         p.add(caption("关闭按钮（默认 20 / 大号 32）"));
         p.add(row(null, new AstCloseButton(), new AstCloseButton(32)));
 
+        // ---- 回调与禁用（批次④）：setOnClose 回调计数回显；setEnabled(false) 禁用态点击无响应 ----
+        final int[] closedCount = {0};
+        final JLabel closeEcho = lbl("setOnClose 回调：未触发");
+        AstCloseButton cb = new AstCloseButton();
+        cb.setOnClose(new Runnable() {
+            public void run() {
+                closedCount[0]++;
+                closeEcho.setText("setOnClose 回调：已触发 " + closedCount[0] + " 次");
+            }
+        });
+        AstCloseButton cbDisabled = new AstCloseButton(32);
+        cbDisabled.setEnabled(false);
+        p.add(ShowcaseSections.interactionArea("点 × 触发 setOnClose 回调回显；右侧禁用态点击无响应",
+                row(null, cb, cbDisabled, lbl("禁用（setEnabled false）"), closeEcho)));
+
         // ---- 展示矩阵 rollout 批 2：明暗对照
         //     （AstCloseButton 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
         p.add(ShowcaseSections.themeCompare("AstCloseButton", new Supplier<JComponent>() {
@@ -4768,6 +4932,43 @@ public class ComponentShowcase {
         spacer.add(lbl("hglue 弹簧(FILL) 推右 → 右"));
         s.getContentColumn().add(spacer, AstColumn.FILL_WIDTH);
 
+        // AstRow 纵向对齐（批次④）：同行「高个按钮 + 矮个标签」的 VAlign 对照——
+        // TOP 顶线 / BOTTOM 底线（默认 CENTER 已由本节其余行隐式演示）
+        AstRow rTop = new AstRow(Space.SM, AstRow.VAlign.TOP);
+        AstButton tallA = new AstButton("主操作", AstButton.PRIMARY, false);
+        tallA.setSize(AstButton.SIZE_LARGE);
+        rTop.add(tallA);
+        rTop.add(lbl("VAlign.TOP：短项贴行顶"));
+        rTop.add(new AstButton("普通项"));
+        s.getContentColumn().add(rTop, AstColumn.FILL_WIDTH);
+        AstRow rBottom = new AstRow(Space.SM, AstRow.VAlign.BOTTOM);
+        AstButton tallB = new AstButton("主操作", AstButton.PRIMARY, false);
+        tallB.setSize(AstButton.SIZE_LARGE);
+        rBottom.add(tallB);
+        rBottom.add(lbl("VAlign.BOTTOM：短项贴行底"));
+        rBottom.add(new AstButton("普通项"));
+        s.getContentColumn().add(rBottom, AstColumn.FILL_WIDTH);
+
+        // AstSpace 竖向（批次④）：v(XL) 定档竖向留白 + vglue 竖向弹簧（推底）——
+        // 弹簧需纵向弹性感知的宿主布局，这里用 BoxLayout.Y_AXIS 的 AstPanel(true)
+        // （AstColumn 块级堆叠不吞竖向剩余高，vglue 无效）
+        AstPanel vhost = new AstPanel(true);
+        vhost.setPadding(Space.MD);
+        vhost.setLayout(new BoxLayout(vhost, BoxLayout.Y_AXIS));
+        JLabel vtop = lbl("上");
+        vtop.setAlignmentX(Component.LEFT_ALIGNMENT);
+        vhost.add(vtop);
+        vhost.add(AstSpace.v(Space.XL));
+        JLabel vmid = lbl("↓ 隔 AstSpace.v(XL)");
+        vmid.setAlignmentX(Component.LEFT_ALIGNMENT);
+        vhost.add(vmid);
+        vhost.add(AstSpace.vglue());
+        JLabel vbottom = lbl("vglue 竖向弹簧推底 → 下");
+        vbottom.setAlignmentX(Component.LEFT_ALIGNMENT);
+        vhost.add(vbottom);
+        fixed(vhost, 340, 150);
+        s.getContentColumn().add(vhost);
+
         // AstPanel：透明分组模式（背景由父级决定） vs 面板模式（fillBlank 底 + 边 + 圆角 + MD 内边距）
         AstRow panels = new AstRow(Space.MD);
         AstPanel transparent = new AstPanel();
@@ -4805,6 +5006,14 @@ public class ComponentShowcase {
         ops.add(new AstButton("重置"));
         filter.add(ops, 2);
         s.getContentColumn().add(filter, AstColumn.FILL_WIDTH); // 筛选区拉满区块宽（两列均分）
+
+        // AstGrid(int, Space, Space) 构造重载（批次④）：自定义间距档——三列信息格取
+        // 列距 LG(24) / 行距 XS(4)（单参构造默认 MD(16)/SM(8)），与上方筛选区对照
+        AstGrid tight = new AstGrid(3, Space.LG, Space.XS);
+        for (int i = 0; i < 6; i++) {
+            tight.add(fillCell("格 " + (i + 1)));
+        }
+        s.getContentColumn().add(tight, AstColumn.FILL_WIDTH);
 
         // 双列表单：4 字段两行铺开 + 动作行（提交触发整表校验回显）
         final AstForm form = new AstForm();
@@ -4913,6 +5122,20 @@ public class ComponentShowcase {
         AstSplit split = new AstSplit(master, detail);
         fixed(split, 860, 200);
         s.add(split);
+
+        // AstSplit 竖向分栏 + 权重（批次④）：setOrientation(VERTICAL_SPLIT) 上下布局；
+        // setResizeWeight(0.7)——容器尺寸增减时增量空间 70% 分给上栏（默认 0.5 对半，
+        // 拖动位置仍可自由调整，权重只决定「额外空间」的分配倾向）
+        AstColumn topPane = new AstColumn(Space.XS);
+        topPane.add(lbl("上栏（工单概览）· resizeWeight=0.7"));
+        topPane.add(lbl("分隔线可拖拽；窗口变高时增量按权重 70/30 分配"));
+        AstColumn bottomPane = new AstColumn(Space.XS);
+        bottomPane.add(lbl("下栏（工序明细）· 剩余 30%"));
+        AstSplit vsplit = new AstSplit(topPane, bottomPane);
+        vsplit.setOrientation(javax.swing.JSplitPane.VERTICAL_SPLIT);
+        vsplit.setResizeWeight(0.7);
+        fixed(vsplit, 860, 180);
+        s.add(vsplit);
 
         // AstContainer：三 setter 把默认 64/220/48 调成 48/180/40（均高于下限 40/160/32）
         AstContainer c = new AstContainer(AstContainer.HORIZONTAL);
@@ -5031,11 +5254,47 @@ public class ComponentShowcase {
                 }
             }
         });
+        // 「横排」开关（批次④）：setHorizontal(true) 转横向条形图——类目轴换到纵轴，
+        // 类别名长 / 类目多时更易读；关 = 回竖向柱状
+        final AstSwitch horizontal = new AstSwitch();
+        horizontal.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) { bar.setHorizontal(horizontal.isSelected()); }
+        });
+        // 「自定义配色」开关（批次④）：setPalette(Color...) 组件级色板覆写（V6 唯一入口，
+        // 槽位 = 系列绝对序，超槽循环取模；主题切换后覆写仍生效），关 = clearPalette() 回主题默认表
+        final AstSwitch palette = new AstSwitch();
+        palette.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                if (palette.isSelected()) {
+                    bar.setPalette(new Color(0x00A6A6), new Color(0xE6A23C));   // 青 / 琥珀 MES 双系列
+                } else {
+                    bar.clearPalette();
+                }
+            }
+        });
+        // 「参考线」按钮（批次④）：addReferenceLine 四参重载——目标线（实线）/ 阈值线（dashed 虚线），
+        // 标签随值画在轴侧。AstChart 无移除 API → 按钮单次添加后自禁用，防重复堆叠
+        final AstButton addTargetLine = new AstButton("加目标线");
+        addTargetLine.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                bar.addReferenceLine(20d, "目标 20", new Color(0x67C23A), false);
+                addTargetLine.setEnabled(false);
+            }
+        });
+        final AstButton addThresholdLine = new AstButton("加阈值虚线");
+        addThresholdLine.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                bar.addReferenceLine(28d, "阈值 28", new Color(0xF56C6C), true);
+                addThresholdLine.setEnabled(false);
+            }
+        });
         JPanel p = vstack();
-        p.add(caption("柱状图（分组 / 堆叠 / 双 Y 轴）"));
+        p.add(caption("柱状图（分组 / 堆叠 / 双 Y 轴 / 横排 / 色板 / 参考线）"));
         p.add(row(null, fixed(bar, CHART_W, CHART_H)));
         p.add(row("操作：", exportPngButton("AstBarChart", bar),
                 lbl("堆叠"), stacked, lbl("副轴"), dualAxis, lbl("副轴：达成率（%）走右轴")));
+        p.add(row("属性：", lbl("横排"), horizontal, lbl("自定义配色"), palette,
+                addTargetLine, addThresholdLine, lbl("参考线：实线目标 / 虚线阈值（单次添加）")));
         p.add(chartCompare("AstBarChart", new Supplier<JComponent>() {
             public JComponent get() { return newBarChart(); }
         }, 440, 260));
@@ -5273,10 +5532,22 @@ public class ComponentShowcase {
 
     private static JComponent demoGauge() {
         final AstGauge gauge = newGauge();
+        // 「拖动设定」滑块（批次④）：setValue 驱动指针动画（animSlow 缓动，值域越界自动钳制）；
+        // AstSlider 联动 + 回显当前值——拖动跨 60/85 阈值可见分段变色
+        final AstSlider gaugeSlider = new AstSlider(0, 100, 72);
+        final JLabel gaugeEcho = lbl("设备负载：72");
+        gaugeSlider.addChangeListener(new javax.swing.event.ChangeListener() {
+            public void stateChanged(javax.swing.event.ChangeEvent e) {
+                int v = gaugeSlider.getValue();
+                gauge.setValue(v);
+                gaugeEcho.setText("设备负载：" + v);
+            }
+        });
         JPanel p = vstack();
-        p.add(caption("仪表盘（阈值分段变色：正常 / 警告 / 危险）"));
+        p.add(caption("仪表盘（阈值分段变色：正常 / 警告 / 危险 · 滑块联动 setValue）"));
         p.add(row(null, fixed(gauge, 300, 240)));
-        p.add(row("操作：", exportPngButton("AstGauge", gauge)));
+        p.add(row("操作：", exportPngButton("AstGauge", gauge),
+                fixed(gaugeSlider, 200, 36), gaugeEcho, lbl("拖动滑块 → setValue 指针动画")));
         p.add(chartCompare("AstGauge", new Supplier<JComponent>() {
             public JComponent get() { return newGauge(); }
         }, 240, 200));
