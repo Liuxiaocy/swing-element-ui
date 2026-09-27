@@ -1121,8 +1121,10 @@ public class ComponentShowcase {
         path.setAlignmentX(Component.LEFT_ALIGNMENT);
         p.add(path);
         // 离开当前详情页先停实时定时器（审查 Minor ①）：Line 实时开关开启时导航到其他
-        // 组件页，被替换的图表会以 10Hz 永久追加——空安全停止，非 Line 页为 no-op
+        // 组件页，被替换的图表会以 10Hz 永久追加——空安全停止，非 Line 页为 no-op。
+        // Carousel 自动轮播同理（审查 R1）：整页重建不停表则旧实例 Timer 泄漏累积
         stopLineRealtimeTimer();
+        stopCarouselAutoplay();
         JComponent demo = e.factory.get();
         demo.setAlignmentX(Component.LEFT_ALIGNMENT);
         p.add(demo);
@@ -3579,6 +3581,7 @@ public class ComponentShowcase {
     }
 
     private static JComponent demoCarousel() {
+        stopCarouselAutoplay();   // 页面重建（主题切换等）进入：上一实例的自动轮播必须停
         JPanel p = vstack();
         p.add(caption("走马灯（圆点指示器 / 左右箭头 / autoplay 关闭）"));
         // 幻灯文字 AA 化（对比度收尾 2026-09-23）：色板底为固定演示色，旧白字对三底仅
@@ -3606,6 +3609,7 @@ public class ComponentShowcase {
         }
         AstCarousel car = new AstCarousel(slides);
         car.setAutoplay(false);
+        autoplayCarousel = car;   // 登记存活实例（离页停表用；开关关闭时 setAutoplay(false) 已停）
         p.add(row(null, fixed(car, 560, 200)));
 
         // ---- setAutoplay 自动轮播开关（demo 补齐批 3）：开 = 3 秒间隔自动切下一张、
@@ -5272,20 +5276,23 @@ public class ComponentShowcase {
                 }
             }
         });
-        // 「参考线」按钮（批次④）：addReferenceLine 四参重载——目标线（实线）/ 阈值线（dashed 虚线），
-        // 标签随值画在轴侧。AstChart 无移除 API → 按钮单次添加后自禁用，防重复堆叠
-        final AstButton addTargetLine = new AstButton("加目标线");
-        addTargetLine.addActionListener(new java.awt.event.ActionListener() {
+        // 「参考线」开关（批次④；审查 R2 改可增删单开关）：addReferenceLine 四参重载——
+        // 目标线（实线）/ 阈值线（dashed 虚线），标签随值画在轴侧；移除走
+        // clearReferenceLines()（清除全部——成对添加成对清除）
+        final AstButton refLines = new AstButton("加参考线");
+        refLines.addActionListener(new java.awt.event.ActionListener() {
+            boolean added = false;
             public void actionPerformed(java.awt.event.ActionEvent e) {
-                bar.addReferenceLine(20d, "目标 20", new Color(0x67C23A), false);
-                addTargetLine.setEnabled(false);
-            }
-        });
-        final AstButton addThresholdLine = new AstButton("加阈值虚线");
-        addThresholdLine.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent e) {
-                bar.addReferenceLine(28d, "阈值 28", new Color(0xF56C6C), true);
-                addThresholdLine.setEnabled(false);
+                if (!added) {
+                    bar.addReferenceLine(20d, "目标 20", new Color(0x67C23A), false);
+                    bar.addReferenceLine(28d, "阈值 28", new Color(0xF56C6C), true);
+                    added = true;
+                    refLines.setText("清除参考线");
+                } else {
+                    bar.clearReferenceLines();
+                    added = false;
+                    refLines.setText("加参考线");
+                }
             }
         });
         JPanel p = vstack();
@@ -5294,7 +5301,7 @@ public class ComponentShowcase {
         p.add(row("操作：", exportPngButton("AstBarChart", bar),
                 lbl("堆叠"), stacked, lbl("副轴"), dualAxis, lbl("副轴：达成率（%）走右轴")));
         p.add(row("属性：", lbl("横排"), horizontal, lbl("自定义配色"), palette,
-                addTargetLine, addThresholdLine, lbl("参考线：实线目标 / 虚线阈值（单次添加）")));
+                refLines, lbl("参考线：目标实线 + 阈值虚线（可增删）")));
         p.add(chartCompare("AstBarChart", new Supplier<JComponent>() {
             public JComponent get() { return newBarChart(); }
         }, 440, 260));
@@ -5309,6 +5316,18 @@ public class ComponentShowcase {
         if (lineRealtimeTimer != null) {
             lineRealtimeTimer.stop();
             lineRealtimeTimer = null;
+        }
+    }
+
+    /** 走马灯「自动轮播」演示的存活实例（审查 R1）：autoplay 开启时组件内部循环 Timer 由
+     *  共享 TimerQueue 强引用，整页重建若不停表则旧实例累积且不可 GC（lineRealtimeTimer 同款）。 */
+    private static AstCarousel autoplayCarousel;
+
+    /** 停掉走马灯自动轮播（页面重建时调用；null 安全，setAutoplay(false) 幂等）。 */
+    private static void stopCarouselAutoplay() {
+        if (autoplayCarousel != null) {
+            autoplayCarousel.setAutoplay(false);
+            autoplayCarousel = null;
         }
     }
 
