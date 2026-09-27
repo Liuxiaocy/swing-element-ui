@@ -2441,7 +2441,9 @@ public class ComponentShowcase {
 
     private static JComponent demoTable() {
         JPanel p = vstack();
-        p.add(caption("小型数据表（4 列 × 6 行）"));
+
+        // ---- 基础数据表：单击选中 / 列头排序 / 双击单元格编辑（2.0 语义）----
+        p.add(caption("基础数据表（4 列 × 6 行 · 单击选中 / 列头排序 / 双击单元格编辑）"));
         AstTable table = new AstTable(new AstTableColumn[]{
                 new AstTableColumn("姓名", 110),
                 new AstTableColumn("工号", 90, AstTable.Align.CENTER),
@@ -2453,7 +2455,299 @@ public class ComponentShowcase {
             table.addRow("员工" + i, 1000 + i, depts[i % depts.length], "2023-0" + (i % 9 + 1) + "-15");
         }
         fixed(table, 500, 190);
-        p.add(row(null, table, lbl("点击行选中 / 点列头排序（完整能力见 AstTableDemo）")));
+        p.add(row(null, table, lbl("编辑提交写覆盖层并标脏（见下方脏行区），Esc 取消")));
+
+        // ---- 列筛选 + 空状态：setFilter 按列包含匹配；筛到 0 行时 setEmptyComponent 显示于视口中央 ----
+        p.add(caption("列筛选与空状态（setFilter / clearFilter / setEmptyComponent）"));
+        final AstTable wo = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("工单号", 120),
+                new AstTableColumn("产线", 100, AstTable.Align.CENTER),
+                new AstTableColumn("计划数量", 90, AstTable.Align.RIGHT),
+                new AstTableColumn("不良数", 70, AstTable.Align.RIGHT),
+        });
+        final List<Object[]> woData = new ArrayList<Object[]>();
+        woData.add(new Object[]{"WO-2609-018", "S2 缸体线", 480, 4});
+        woData.add(new Object[]{"WO-2609-019", "S1 缸盖线", 240, 2});
+        woData.add(new Object[]{"WO-2609-021", "S2 缸体线", 120, 1});
+        woData.add(new Object[]{"WO-2609-023", "S3 曲轴线", 360, 9});
+        woData.add(new Object[]{"WO-2609-025", "S1 缸盖线", 300, 3});
+        woData.add(new Object[]{"WO-2609-027", "S2 缸体线", 200, 5});
+        wo.setRows(woData);
+        wo.setEmptyComponent(new AstEmpty("无匹配工单（筛选无结果）"));
+        fixed(wo, 500, 235);
+        final JLabel filterEcho = lbl("输入产线子串应用筛选；表头漏斗图标可逐列筛选（窄列隐藏入口）");
+        final AstInput lineQuery = new AstInput("如：S2 / 缸盖");
+        lineQuery.setColumns(12);
+        AstButton applyFilter = new AstButton("应用筛选", AstButton.PRIMARY, false);
+        applyFilter.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                String q = lineQuery.getText().trim();
+                wo.setFilter(1, q);   // 空查询 = 清除该列条件（内核既有语义）
+                filterEcho.setText(q.isEmpty()
+                        ? "查询为空：该列筛选已清除，可见 " + wo.getRowCount() + "/6 行"
+                        : "产线包含「" + q + "」：可见 " + wo.getRowCount()
+                                + "/6 行（筛到 0 行触发空状态显示）");
+            }
+        });
+        AstButton clearFilterBtn = new AstButton("清除筛选");
+        clearFilterBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                wo.clearFilter();
+                filterEcho.setText("已 clearFilter：可见 " + wo.getRowCount() + "/6 行（空状态随之退场）");
+            }
+        });
+        p.add(ShowcaseSections.interactionArea("setFilter 为无障碍路径（多列 AND · 列包含匹配）；筛到 0 行时 AstEmpty 居中显示",
+                row(null, wo),
+                row("产线筛选：", lineQuery, applyFilter, clearFilterBtn, filterEcho)));
+
+        // ---- 导出与复制：toTsv / copyTsvToClipboard / exportCsv 均按当前视图（排序 + 筛选后） ----
+        p.add(caption("导出与复制（toTsv / copyTsvToClipboard / exportCsv · 导出当前视图）"));
+        final JLabel exportEcho = lbl("导出取值编辑覆盖层优先（所见即所得）；展开详情/合计行不参与");
+        AstButton copyTsv = new AstButton("复制 TSV", AstButton.PRIMARY, false);
+        copyTsv.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                wo.copyTsvToClipboard();
+                exportEcho.setText("已复制 " + wo.getRowCount() + " 行 × " + wo.getColumnCount()
+                        + " 列 TSV 到剪贴板（Excel 可直接粘贴）");
+            }
+        });
+        AstButton previewTsv = new AstButton("预览 TSV");
+        previewTsv.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                String tsv = wo.toTsv();   // \t 分列、\r\n 分行，首行为叶子列标题
+                exportEcho.setText("TSV 共 " + (tsv.split("\r\n").length - 1) + " 数据行 + 表头；首行："
+                        + tsv.substring(0, tsv.indexOf('\r')));
+            }
+        });
+        AstButton exportCsvBtn = new AstButton("导出 CSV 文件");
+        exportCsvBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                try {
+                    File csv = tempSampleFile("工单导出.csv", 8);   // 已存在的目标文件，exportCsv 覆写
+                    wo.exportCsv(csv);
+                    exportEcho.setText("已导出 " + wo.getRowCount() + " 行 CSV（RFC 4180 · UTF-8 带 BOM）→ "
+                            + csv.getName());
+                } catch (IOException ex) {
+                    exportEcho.setText("导出失败：" + ex.getMessage());
+                }
+            }
+        });
+        p.add(row(null, copyTsv, previewTsv, exportCsvBtn, exportEcho));
+
+        // ---- 表尾合计行：SUM / AVG / COUNT 三聚合器注册（独立表尾组件，token 取色）----
+        p.add(caption("表尾合计行（SUM 求和 / AVG 平均 / COUNT 计数 · setSummary / clearSummary）"));
+        final AstTable sum = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("产品", 110),
+                new AstTableColumn("计划数量", 90, AstTable.Align.RIGHT),
+                new AstTableColumn("不良数", 80, AstTable.Align.RIGHT),
+                new AstTableColumn("返修数", 80, AstTable.Align.RIGHT),
+        });
+        sum.addRow("变速箱壳体", 480, 4, 1);
+        sum.addRow("轮毂端盖", 240, 2, 0);
+        sum.addRow("转向节", 120, 1, 0);
+        sum.addRow("曲轴", 360, 9, 2);
+        final AstSwitch summaryOn = new AstSwitch();
+        summaryOn.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                if (summaryOn.isSelected()) {
+                    sum.setSummary(0, AstTableModel.COUNT);   // 产品列计数 = 4（替换「合计」标签位）
+                    sum.setSummary(1, AstTableModel.SUM);     // 计划数量求和 = 1200
+                    sum.setSummary(2, AstTableModel.AVG);     // 不良数平均 = 4.0
+                    sum.setSummary(3, AstTableModel.SUM);     // 返修数求和 = 3
+                } else {
+                    sum.clearSummary();
+                }
+            }
+        });
+        fixed(sum, 380, 205);
+        p.add(row(null, sum));
+        p.add(row(null, lbl("合计"), summaryOn,
+                lbl("产品=COUNT 4 · 计划数量=SUM 1200 · 不良数=AVG 4.0 · 返修数=SUM 3")));
+
+        // ---- 合并单元格 + 行状态：setSpan 行/列合并（渲染语义）与 setRowStatus 整行着色 ----
+        p.add(caption("合并单元格与行状态（setSpan 行/列合并 · setRowStatus 着色）"));
+        final AstTable plan = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("产线", 110),
+                new AstTableColumn("工单号", 120),
+                new AstTableColumn("工艺路线", 150),
+                new AstTableColumn("数量", 70, AstTable.Align.RIGHT),
+        });
+        final List<Object[]> planData = new ArrayList<Object[]>();
+        planData.add(new Object[]{"S2 缸体线", "WO-2609-018", "OP10→OP20→OP40", 480});
+        planData.add(new Object[]{"S2 缸体线", "WO-2609-021", "OP10→OP20", 120});
+        planData.add(new Object[]{"S1 缸盖线", "WO-2609-023", "OP10→OP30（含外协热处理，说明文本较长）", 360});
+        planData.add(new Object[]{"S1 缸盖线", "WO-2609-025", "OP10", 300});
+        plan.setRows(planData);
+        final AstSwitch spanOn = new AstSwitch();
+        spanOn.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                if (spanOn.isSelected()) {
+                    plan.setSpan(0, 0, 2, 1);   // 产线列：S2 跨 2 行（行合并）
+                    plan.setSpan(2, 0, 2, 1);   // 产线列：S1 跨 2 行
+                    plan.setSpan(2, 2, 1, 2);   // 第 3 行工艺路线横向跨「数量」列（列合并）
+                } else {
+                    plan.getModel().clearSpans();   // 模型侧清 span（无门面清除口）
+                    plan.setRows(planData);         // 门面写入口触发内核重算（span 存在性缓存门控）
+                }
+            }
+        });
+        final AstSwitch statusOn = new AstSwitch();
+        statusOn.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                // 行状态按 raw 行号；DEFAULT 恢复无色（Status 枚举见 AstTableModel）
+                plan.setRowStatus(1, statusOn.isSelected() ? AstTableModel.Status.WARNING : AstTableModel.Status.DEFAULT);
+                plan.setRowStatus(2, statusOn.isSelected() ? AstTableModel.Status.INFO : AstTableModel.Status.DEFAULT);
+                plan.setRowStatus(3, statusOn.isSelected() ? AstTableModel.Status.DANGER : AstTableModel.Status.DEFAULT);
+            }
+        });
+        fixed(plan, 470, 170);
+        p.add(row(null, plan));
+        p.add(row(null, lbl("合并"), spanOn, lbl("行状态"), statusOn,
+                lbl("合并为渲染语义——被覆盖格取值仍按各自叶子格；排序/筛选后合并区随视图重算")));
+
+        // ---- 多选：MULTIPLE 模式（Ctrl 单击勾选 / Shift 区间 / Ctrl+A 全选）----
+        p.add(caption("多选（setSelectionMode MULTIPLE · Ctrl 单击勾选 / Shift 区间 / Ctrl+A 全选）"));
+        final AstTable pick = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("工单号", 130),
+                new AstTableColumn("产品", 130),
+                new AstTableColumn("数量", 70, AstTable.Align.RIGHT),
+        });
+        pick.addRow("WO-2609-018", "变速箱壳体", 480);
+        pick.addRow("WO-2609-019", "轮毂端盖", 240);
+        pick.addRow("WO-2609-021", "转向节", 120);
+        pick.addRow("WO-2609-023", "曲轴", 360);
+        final AstSwitch multiOn = new AstSwitch();
+        multiOn.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                pick.setSelectionMode(multiOn.isSelected()
+                        ? AstTableModel.SelectionMode.MULTIPLE   // 切换模式清空当前选择（既有语义）
+                        : AstTableModel.SelectionMode.SINGLE);
+            }
+        });
+        final JLabel pickEcho = lbl("开多选后 Ctrl+单击勾选多行，再点「读取多选」");
+        AstButton readPick = new AstButton("读取多选", AstButton.PRIMARY, false);
+        readPick.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                int[] rows = pick.getSelectedRows();   // 数据视图行号口径（升序）
+                pickEcho.setText(rows.length == 0 ? "当前无选中行"
+                        : "已选 " + rows.length + " 行（0 起行号）：" + Arrays.toString(rows));
+            }
+        });
+        fixed(pick, 360, 170);
+        p.add(row(null, pick));
+        p.add(row(null, lbl("多选"), multiOn, readPick, pickEcho));
+
+        // ---- 冻结列 + 多级表头：Fixed.LEFT/RIGHT 元数据驱动内核冻结带；children 声明分组表头 ----
+        p.add(caption("冻结列与多级表头（Fixed.LEFT / Fixed.RIGHT · children 分组两段式表头）"));
+        AstTable frozen = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("工单号", 110, AstTable.Align.LEFT, false, AstTableColumn.Fixed.LEFT, null),
+                new AstTableColumn("生产实绩", Arrays.asList(
+                        new AstTableColumn("计划数量", 90, AstTable.Align.RIGHT),
+                        new AstTableColumn("完工数量", 90, AstTable.Align.RIGHT),
+                        new AstTableColumn("不良数", 80, AstTable.Align.RIGHT),
+                        new AstTableColumn("直通率", 90, AstTable.Align.RIGHT))),
+                new AstTableColumn("操作", 90, AstTable.Align.CENTER, false, AstTableColumn.Fixed.RIGHT, null),
+        });
+        frozen.addRow("WO-2609-018", 480, 472, 4, "98.3%", "派工");
+        frozen.addRow("WO-2609-019", 240, 236, 2, "99.2%", "暂停");
+        frozen.addRow("WO-2609-021", 120, 120, 0, "100%", "完工");
+        frozen.addRow("WO-2609-023", 360, 351, 9, "94.2%", "派工");
+        frozen.addRow("WO-2609-025", 300, 288, 3, "97.6%", "报工");
+        fixed(frozen, 430, 240);
+        p.add(row(null, frozen));
+        p.add(row(null, lbl("总列宽 550px 超出 430px 视口——横向滚动时工单号固定左缘、操作固定右缘、生产实绩四列滚动")));
+
+        // ---- 行展开：setRowExpandText 按行返回详情文本，行首箭头切换（与树形模式互斥）----
+        p.add(caption("行展开详情（setRowExpandText · 行首箭头展开 / 收起）"));
+        final String[] woDetails = {
+                "工序进度：OP40 精加工加工中 · 设备 CNC-07 · 责任班组 甲班",
+                "工序进度：OP20 铣面完成待转序 · 设备 CNC-03 · 责任班组 乙班",
+                "工序进度：首件检验合格已批量放开 · 检验员 林芳",
+                "工序进度：OP30 外协热处理在途 · 预计 09-28 回线",
+        };
+        AstTable expand = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("工单号", 130),
+                new AstTableColumn("产品", 120),
+                new AstTableColumn("数量", 70, AstTable.Align.RIGHT),
+        });
+        String[] exProducts = {"变速箱壳体", "轮毂端盖", "转向节", "曲轴"};
+        int[] exQtys = {480, 240, 120, 360};
+        for (int i = 0; i < woDetails.length; i++) {
+            expand.addRow("WO-2609-0" + (18 + i), exProducts[i], exQtys[i]);
+        }
+        expand.setRowExpandText(new java.util.function.Function<Integer, String>() {
+            public String apply(Integer rawRow) {
+                return rawRow != null && rawRow >= 0 && rawRow < woDetails.length ? woDetails[rawRow] : "";
+            }
+        });
+        fixed(expand, 360, 170);
+        p.add(row(null, expand));
+        p.add(row(null, lbl("平表 + C7 展开（与树形模式互斥——树形展开见下方 BOM 区）；双击单元格为编辑，展开走行首箭头")));
+
+        // ---- 单元格编辑器 + 脏行批提交：列元数据 editor(NUMBER/COMBO)；编辑提交写覆盖层即标脏 ----
+        p.add(caption("单元格编辑器与脏行批提交（editor NUMBER/COMBO · getDirtyRows / commitDirtyRows / discardDirtyRows）"));
+        final AstTable edit = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("工单号", 120),
+                new AstTableColumn("完工数量", 90, AstTable.Align.RIGHT)
+                        .editor(AstTableColumn.EditorType.NUMBER),
+                new AstTableColumn("质检结论", 100, AstTable.Align.CENTER)
+                        .editor(AstTableColumn.EditorType.COMBO, new String[]{"合格", "返修", "报废"}),
+                new AstTableColumn("备注", 130),
+        });
+        edit.addRow("WO-2609-018", 472, "合格", "首件已检");
+        edit.addRow("WO-2609-019", 236, "返修", "OP20 尺寸超差");
+        edit.addRow("WO-2609-021", 120, "合格", "—");
+        edit.addRow("WO-2609-023", 356, "返修", "外观划伤");
+        final JLabel dirtyEcho = lbl("双击单元格进入编辑（Enter 提交 / Esc 取消）→ 提交即写覆盖层并标脏");
+        AstButton checkDirty = new AstButton("检测脏行");
+        checkDirty.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                int[] dirty = edit.getDirtyRows();   // 数据视图行号（升序；被筛选隐藏的脏行不出现）
+                dirtyEcho.setText(dirty.length == 0 ? "当前无脏行（isRowDirty 全 false）"
+                        : "脏行 " + dirty.length + " 行（0 起行号）：" + Arrays.toString(dirty));
+            }
+        });
+        AstButton commitDirty = new AstButton("提交脏行", AstButton.PRIMARY, false);
+        commitDirty.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                int n = edit.getDirtyRows().length;
+                edit.commitDirtyRows();   // 遍历脏格经 CellEditListener 通知（库内回调）后清覆盖层与脏标记
+                dirtyEcho.setText(n == 0 ? "无脏行可提交"
+                        : "已提交 " + n + " 行编辑：覆盖层清除、显示回模型原值（持久化在监听回调落库）");
+            }
+        });
+        AstButton discardDirty = new AstButton("丢弃编辑");
+        discardDirty.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                edit.discardDirtyRows();   // 清编辑覆盖层与脏标记，值回模型原值
+                dirtyEcho.setText("已丢弃全部未提交编辑（值回模型原值）");
+            }
+        });
+        fixed(edit, 470, 170);
+        p.add(ShowcaseSections.interactionArea("双击编辑（NUMBER 非法输入拒绝提交 / COMBO 选项 = 列元数据）→ Enter 提交产生脏行 → 批量提交 / 丢弃",
+                row(null, edit),
+                row("脏行：", checkDirty, commitDirty, discardDirty, dirtyEcho)));
+
+        // ---- Excel 粘贴导入（同表）：聚焦后 Ctrl+V → TSV 矩形事务写入 → onPasted 聚合回调 ----
+        p.add(caption("Excel 粘贴导入（setPasteListener · 表格聚焦后 Ctrl+V 写入 TSV 矩形）"));
+        final JLabel pasteEcho = lbl("粘贴事务：从当前选中单元格起写入，逐格按列编辑器类型校验，任一不符整批拒绝");
+        edit.setPasteListener(new AstTable.PasteListener() {
+            public void onPasted(int rowCount, int colCount, int firstRow, int lastRow) {
+                pasteEcho.setText("粘贴完成：写入 " + rowCount + " 行 × " + colCount
+                        + " 列（数据行 " + firstRow + "–" + lastRow + "，已标脏可在上方批量提交）");
+            }
+        });
+        AstButton makeTsv = new AstButton("构造示例 TSV 到剪贴板", AstButton.PRIMARY, false);
+        makeTsv.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                String tsv = "WO-2609-099\t96\nWO-2609-100\t48";   // 对齐前两列（工单号 / 完工数量）
+                java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(
+                        new java.awt.datatransfer.StringSelection(tsv), null);
+                pasteEcho.setText("已写入 2×2 示例 TSV——点击表格「工单号」列任一单元格后按 Ctrl+V（无选中回落首格）");
+            }
+        });
+        p.add(ShowcaseSections.interactionArea("Excel 复制区域后可直接粘贴导入（TSV 口径，写入覆盖层并标脏）",
+                row(null, makeTsv, pasteEcho)));
 
         // ---- 树形层级（V2 树表格）：BOM 三层——经 getModel().addRow(parentRaw, ...) 父行
         //      先行登记激活树模式，expandAll 默认展开，点击行首箭头可收起 / 展开 ----
