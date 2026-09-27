@@ -41,7 +41,8 @@ import java.util.function.Consumer;
  *    未选 end 时悬浮某天预览 [start, hover] 区间。禁用项/其他月份用静音灰（豁免对比度）。
  *  - 单值选中（S-2 修复）：选中日与区间端点同一视觉语言——实心 endpointBg 圆角块（arc 4，内缩 2px）+ 白字。
  *  - 表单值契约：{@link #getFormValue()} 始终用机器格式 "start~end"（ASCII 波浪号），
- *    仅**显示**用「至」；{@link #setFormValue(String)} 同时兼容 "~" 与「至」两种分隔符。
+ *    仅**显示**用 locale 键分隔符（zh「至」/ en "to"，批 2 key 化）；{@link #setFormValue(String)}
+ *    兼容 "~"、显示分隔符（随 locale）与「至」。
  */
 public class AstDatePicker extends AstAbstractComponent implements FormValueProvider, FormInvalidMarker {
     private LocalDate selectedDate;
@@ -307,15 +308,20 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         return selectedDate == null ? "" : selectedDate.format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE);
     }
     /**
-     * 设置表单值。支持 "YYYY-MM-DD" 格式，区间模式支持 "~" 或「至」分隔符。
+     * 设置表单值。支持 "YYYY-MM-DD" 格式，区间模式支持 "~"、显示分隔符（随 locale）或「至」。
      *
      * @param v 表单值字符串，null 或空字符串表示清除
      */
     @Override public void setFormValue(String v) {
         if (v == null || v.isEmpty()) { clear(); return; }
         if (rangeMode) {
-            // 显示用「至」、表单值用 "~"：两种分隔符都要能回填；同时容忍显示态两侧的空白
-            String[] parts = (v.indexOf('至') >= 0 ? v.replace('至', '~') : v).split("~");
+            // 显示用 locale 键分隔符（批 2 key 化）、表单值用 "~"：机器格式与当前显示
+            // 分隔符都要能回填（en 显示 "  to  " 时回填显示文案不断链——审查 R1）；
+            // 同时容忍显示态两侧的空白
+            String disp = rangeSepDisplay();
+            String norm = (v.indexOf('至') >= 0 ? v.replace('至', '~') : v);
+            if (!disp.isEmpty() && norm.indexOf(disp) >= 0) norm = norm.replace(disp, "~");
+            String[] parts = norm.split("~");
             try {
                 LocalDate s = LocalDate.parse(parts[0].trim());
                 if (parts.length > 1 && !parts[1].trim().isEmpty()) {
