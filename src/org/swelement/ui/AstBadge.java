@@ -68,8 +68,10 @@ public class AstBadge extends AstDisplayComponent {
     private static final int[] TIER_BADGE_H = {20, 18, 16};
     /** 各档位红点直径（像素）。评审批 D：{12,10,8}→{10,8,6}（EP 惯例 8） */
     private static final int[] TIER_DOT = {10, 8, 6};
-    /** 内边距：角标偏移量。 */
-    private static final int PAD = 12;
+    /** 内边距：角标偏移量（间距 S3/R5：外扩 12→16 = getSpaceMd() 尺码档，静态常量直取；
+     *  与 AstAvatar BADGE_PAD 同值双文件联动——包可见供 AstAvatar 角标圆心公式引用）。
+     *  角标高/点径尺寸域不动（红线）。 */
+    static final int PAD = 16;
 
     /**
      * 徽标类型枚举，对应 Element 标准 5 种语义色。
@@ -297,7 +299,9 @@ public class AstBadge extends AstDisplayComponent {
         String text = badgeText(count, max);
         int textW = dot ? 0 : fm.stringWidth(text);
 
-        int badgeW = dot ? dotSize : (count > max ? textW + 10 : badgeH);
+        // 宽角标左右余量：间距 S3/R5 slack 10→16 = getSpaceMd() 尺码档（文字↔边框慷慨化；
+        // 右缘防裁剪断言 (≤159) 随 cx=max(PAD, w/2+1) 左移公式结构自洽，不裁剪）
+        int badgeW = dot ? dotSize : (count > max ? textW + 16 : badgeH);
 
         // 角标中心定位在 content 的右上角顶点；宽文本（如 "999+"）左移以避免右侧被裁剪
         int cx = getWidth() - Math.max(PAD, badgeW / 2 + 1);

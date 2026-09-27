@@ -38,14 +38,14 @@ import java.awt.geom.RoundRectangle2D;
  */
 public class AstRichTooltip {
 
-    /** 气泡内边距：左右 14px / 上下 10px（浮层留白）。 */
-    static final int PAD_X = 14, PAD_Y = 10;
+    /** 气泡内边距：左右 16px / 上下 16px（间距 S3/R1：14/10→统一 getSpaceMd() 尺码档，浮层留白）。 */
+    static final int PAD_X = 16, PAD_Y = 16;
     /** 标题区到分隔线、分隔线到首段描述的间距。 */
     static final int SECTION_GAP = 8;
-    /** 描述段与段之间的额外间距。 */
-    static final int PARAGRAPH_GAP = 6;
-    /** 分隔线相对文字左右边的内缩。 */
-    static final int SEP_INSET = 2;
+    /** 描述段与段之间的额外间距（间距 S3/R5：6→8 = getSpaceSm() 尺码档）。 */
+    static final int PARAGRAPH_GAP = 8;
+    /** 分隔线相对文字左右边的内缩（间距 S3：2→4 = getSpaceXs() 尺码档）。 */
+    static final int SEP_INSET = 4;
 
     /** 标题文本。 */
     private final String title;

@@ -51,6 +51,11 @@ public class AstTabs extends AstAbstractComponent {
     private static final int ROW_H = 40;               // 竖向模式每行高
     private static final int DEFAULT_SIDEBAR_W = 200;  // 竖向模式默认侧栏宽
     private static final int CONTENT_W = 280;          // 竖向模式预留内容区宽
+    /** 横向标签文字左右内距（间距 S3/R6：12→16 = getSpaceMd() 尺码档，静态常量直取；
+     *  竖向模式文字左距同值引用）。 */
+    static final int TAB_PAD_X = 16;
+    /** 指示条宽 = 文字宽 + 本值（评审批 D 保持；间距 S3 token 化：8 = getSpaceSm() 尺码档，值不变）。 */
+    static final int IND_EXTRA = 8;
     /** × 命中区宽度（px）：可关闭标签标题尾部预留的自绘命中区（× 图标 12px 居中其中）。 */
     static final int CLOSE_HIT_W = 16;
     /** × 图标绘制尺寸（px），在 CLOSE_HIT_W 命中区与标题行内居中。 */
@@ -281,11 +286,11 @@ public class AstTabs extends AstAbstractComponent {
     }
 
     /**
-     * 单个标签的命中宽度：24（左内距+文字右内距）+ 标题文字宽，可关闭标签追加
-     * × 命中区 {@value #CLOSE_HIT_W}px（tabPositions/tabIndexAt/slideIndicator 同源，避免漂移）。
+     * 单个标签的命中宽度：2×TAB_PAD_X(32)（左内距+文字右内距）+ 标题文字宽，可关闭标签
+     * 追加 × 命中区 {@value #CLOSE_HIT_W}px（tabPositions/tabIndexAt/slideIndicator 同源，避免漂移）。
      */
     int tabWidth(int i, FontMetrics fm) {
-        return 24 + fm.stringWidth(titles.get(i)) + (closableFlags.get(i) ? CLOSE_HIT_W : 0);
+        return 2 * TAB_PAD_X + fm.stringWidth(titles.get(i)) + (closableFlags.get(i) ? CLOSE_HIT_W : 0);
     }
 
     /**
@@ -497,11 +502,12 @@ public class AstTabs extends AstAbstractComponent {
                 if (i == selected) {
                     indXFrom = indXFrom + (indXTo - indXFrom) * anim.getProgress("indX");
                     indWFrom = indWFrom + (indWTo - indWFrom) * anim.getProgress("indW");
-                    // 评审批 D：指示条宽 = 文字宽 + 8（原覆盖整个标签宽含 12px padding）。
-                    // B1：可关闭标签的标签宽含 × 命中区，指示条仍以标题文字为中心
-                    //（= x + 8，与旧公式 x + (24+textW-(textW+8))/2 逐像素等价）。
-                    indXTo = x + 8;
-                    indWTo = fm.stringWidth(titles.get(i)) + 8;
+                    // 评审批 D：指示条宽 = 文字宽 + IND_EXTRA(8)。间距 S3/R6：标签内距 12→16 后
+                    // 条在标签内居中：起点 = x + (2*TAB_PAD_X + textW − (textW+IND_EXTRA))/2
+                    // = x + (2*TAB_PAD_X − IND_EXTRA)/2（文字宽抵消，常量偏移；原 24 系时为 x+8）。
+                    // B1：可关闭标签的标签宽含 × 命中区，指示条仍以标题文字为中心。
+                    indXTo = x + (2 * TAB_PAD_X - IND_EXTRA) / 2;
+                    indWTo = fm.stringWidth(titles.get(i)) + IND_EXTRA;
                     anim.go("indX", 0f, 1f);
                     anim.go("indW", 0f, 1f);
                     return;
@@ -531,10 +537,10 @@ public class AstTabs extends AstAbstractComponent {
             g2.setColor(label);
             assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstTabs unselected text on fillBlank");
             if (mode == MODE_VERTICAL) {
-                g2.drawString(titles.get(i), 12, i * ROW_H + (ROW_H - fm.getHeight()) / 2f + fm.getAscent());
+                g2.drawString(titles.get(i), TAB_PAD_X, i * ROW_H + (ROW_H - fm.getHeight()) / 2f + fm.getAscent());
                 if (closableFlags.get(i)) paintCloseIcon(g2, sidebarWidth - CLOSE_HIT_W, i * ROW_H + (ROW_H - CLOSE_ICON_SIZE) / 2);
             } else {
-                g2.drawString(titles.get(i), xs[i] + 12, (HEADER_H - fm.getHeight()) / 2f + fm.getAscent());
+                g2.drawString(titles.get(i), xs[i] + TAB_PAD_X, (HEADER_H - fm.getHeight()) / 2f + fm.getAscent());
                 if (closableFlags.get(i)) {
                     int w = tabWidth(i, fm);
                     paintCloseIcon(g2, xs[i] + w - CLOSE_HIT_W + (CLOSE_HIT_W - CLOSE_ICON_SIZE) / 2,
@@ -544,9 +550,11 @@ public class AstTabs extends AstAbstractComponent {
         }
         if (!indicatorInit && !titles.isEmpty()) {
             indicatorInit = true;
-            indXFrom = xs[selected] + (24 - (fm.stringWidth(titles.get(selected)) + 8)) / 2;
+            // 与 slideIndicator 同一居中公式：起点 = xs + (2*TAB_PAD_X − IND_EXTRA)/2（文字宽抵消，
+            // 常量偏移）——原式漏 +textW 使长标题首绘指示条左溢出组件，公式化修正为两处同源
+            indXFrom = xs[selected] + (2 * TAB_PAD_X - IND_EXTRA) / 2;
             indXTo = indXFrom;
-            indWFrom = fm.stringWidth(titles.get(selected)) + 8; // 评审批 D：文字宽+8
+            indWFrom = fm.stringWidth(titles.get(selected)) + IND_EXTRA; // 评审批 D：文字宽+IND_EXTRA
             indWTo = indWFrom;
             indYFrom = selected * ROW_H;
             indYTo = selected * ROW_H;
@@ -612,8 +620,8 @@ public class AstTabs extends AstAbstractComponent {
         // S-9 字号映射：标签行文字 = small 档 14（tabPositions 度量与 token 绑定）
         AstTabs f9 = new AstTabs(new String[]{"Tab1", "Tab2"}, 0);
         int[] xs = f9.tabPositions();
-        assert xs[1] == 24 + f9.getFontMetrics(theme().getFontSmall()).stringWidth("Tab1")
-                : "标签宽度度量应基于 small 档 14, xs[1]=" + xs[1];
+        assert xs[1] == 2 * TAB_PAD_X + f9.getFontMetrics(theme().getFontSmall()).stringWidth("Tab1")
+                : "标签宽度度量应基于 small 档 14 + 2*TAB_PAD_X, xs[1]=" + xs[1];
         assert theme().getFontSmall().getSize2D() == 14f
                 : "标签字号应为 small 档 14, got " + theme().getFontSmall().getSize2D();
         // S-10 时长 token：指示器滑动（indX/indH）= base 档
@@ -669,10 +677,10 @@ public class AstTabs extends AstAbstractComponent {
             gg.setColor(Color.WHITE); gg.fillRect(0, 0, 400, 240);
             try { t.paint(gg); } finally { gg.dispose(); }
             // 指示器（非文字元素）对卡片底 ≥ 3.0:1：采样选中标签指示器条内一点实测。
-            // 评审批 D 后指示条 = 文字宽+8 且在标签内居中（起点 = 标签起点+8），
-            // 采样点取 (xs[1]+12, HEADER_H-1) 落在条内。
-            int indX1 = 24 + t.getFontMetrics(theme().getFontSmall()).stringWidth("A");
-            Color ind = new Color(img.getRGB(indX1 + 12, HEADER_H - 1), true);
+            // 评审批 D 后指示条 = 文字宽+IND_EXTRA 且在标签内居中（起点 = xs[1] + (2*TAB_PAD_X-IND_EXTRA)/2），
+            // 采样点取条起点 +4 落在条内。
+            int indX1 = 2 * TAB_PAD_X + t.getFontMetrics(theme().getFontSmall()).stringWidth("A");
+            Color ind = new Color(img.getRGB(indX1 + (2 * TAB_PAD_X - IND_EXTRA) / 2 + 4, HEADER_H - 1), true);
             assertContrast(ind, theme().getFillBlank(), "AstTabs indicator on fillBlank (non-text)", 3.0f);
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
@@ -741,9 +749,10 @@ public class AstTabs extends AstAbstractComponent {
                     iimgHolder[0] = iimg;
                 }}); } catch (Throwable x) { ierr[0] = x; }
                 if (ierr[0] != null) throw new RuntimeException(ierr[0]);
-                // 指示器（选中标签 1）：评审批 D 后条 = 文字宽+8 且在标签内居中（起点 = xs[1]+8），
-                // 采样点取 xs[1]+12 落在条内
-                int sx = 24 + getFontMetrics(theme().getFontSmall()).stringWidth("A") + 12;
+                // 指示器（选中标签 1）：评审批 D 后条 = 文字宽+IND_EXTRA 且在标签内居中
+                //（起点 = xs[1] + (2*TAB_PAD_X-IND_EXTRA)/2），采样点取条起点 +4 落在条内
+                int sx = 2 * TAB_PAD_X + getFontMetrics(theme().getFontSmall()).stringWidth("A")
+                        + (2 * TAB_PAD_X - IND_EXTRA) / 2 + 4;
                 Color sampled = new Color(iimgHolder[0].getRGB(sx, HEADER_H - 1), true);
                 int dSample = Math.abs(sampled.getRed() - ink.getRed())
                         + Math.abs(sampled.getGreen() - ink.getGreen())
@@ -819,9 +828,9 @@ public class AstTabs extends AstAbstractComponent {
         assert ct.isTabClosable(0) && !ct.isTabClosable(1) && ct.isTabClosable(2) : "closable 标志";
         // 命中区宽度进 tabWidth（× 自绘命中区 = 标题尾部 ~16px）
         FontMetrics cfm = ct.getFontMetrics(theme().getFontSmall());
-        assert ct.tabWidth(0, cfm) == 24 + cfm.stringWidth("A") + 16
+        assert ct.tabWidth(0, cfm) == 2 * TAB_PAD_X + cfm.stringWidth("A") + CLOSE_HIT_W
                 : "closable tab 宽应含 × 命中区, got " + ct.tabWidth(0, cfm);
-        assert ct.tabWidth(1, cfm) == 24 + cfm.stringWidth("B")
+        assert ct.tabWidth(1, cfm) == 2 * TAB_PAD_X + cfm.stringWidth("B")
                 : "非 closable tab 宽不含 × 命中区, got " + ct.tabWidth(1, cfm);
         int[] cxs = ct.tabPositions();
         // × 命中：tab0 尾部 16px 内 → 0；标题区 → 非 × 命中
@@ -955,8 +964,8 @@ public class AstTabs extends AstAbstractComponent {
             Graphics2D twg = twImg.createGraphics();
             try { tw.paint(twg); } finally { twg.dispose(); }
             FontMetrics tfm = tw.getFontMetrics(theme().getFontSmall());
-            assert Math.abs(tw.indWTo - (tfm.stringWidth("标签一") + 8)) < 0.51f
-                    : "指示条宽应为文字宽+8, got " + tw.indWTo;
+            assert Math.abs(tw.indWTo - (tfm.stringWidth("标签一") + IND_EXTRA)) < 0.51f
+                    : "指示条宽应为文字宽+IND_EXTRA, got " + tw.indWTo;
             // hover 跟踪
             tw.dispatchEvent(new java.awt.event.MouseEvent(tw, java.awt.event.MouseEvent.MOUSE_MOVED,
                     System.currentTimeMillis(), 0, 5, 10, 0, false));

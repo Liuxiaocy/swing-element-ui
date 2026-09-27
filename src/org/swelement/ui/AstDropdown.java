@@ -66,6 +66,12 @@ public class AstDropdown extends AstInteractiveComponent {
     private boolean open;
     /** 每行高度（像素）。评审批 D：36→32（S-12 选项行高档）。 */
     private static final int ROW_H = 32;
+    /** 菜单项行左右内距（间距 S3/R1：14→16 = getSpaceMd() 尺码档，静态常量直取）。 */
+    private static final int ROW_PAD_X = 16;
+    /** 弹层面板上下留白（间距 S3：6→8 = getSpaceSm() 尺码档；左右 0——行自带左右内距）。 */
+    private static final int PANEL_VPAD = 8;
+    /** 分隔线相对弹层左右边的内缩（间距 S3/R1：12→16 = getSpaceMd() 尺码档，与行内距同值对齐）。 */
+    private static final int SEP_INSET = 16;
     /** 可见行数上限，超出后自动包裹 JScrollPane。 */
     private static final int MAX_VISIBLE = 8;
 
@@ -99,9 +105,9 @@ public class AstDropdown extends AstInteractiveComponent {
         this.invoker.setIcon(new AstIcon(AstIcon.Type.CARET_DOWN, Color.WHITE, 16));
         this.invoker.setIconPosition(AstButton.ICON_RIGHT);
         this.popup = new AnimatedPopup();
-        // 菜单内容与弹层边缘留白（对齐 Element Plus el-dropdown-menu 的 padding: 6px 0）：
-        // 上下 6px，菜单项不贴弹层顶/底边。左/右为 0 —— 菜单项行自带 14px 左右内距。
-        popup.getContent().setBorder(BorderFactory.createEmptyBorder(6, 0, 6, 0));
+        // 菜单内容与弹层边缘留白（间距 S3：上下 6→8 = getSpaceSm()，菜单项不贴弹层顶/底边）：
+        // 左/右为 0 —— 菜单项行自带 16px 左右内距（ROW_PAD_X）。
+        popup.getContent().setBorder(BorderFactory.createEmptyBorder(PANEL_VPAD, 0, PANEL_VPAD, 0));
         popup.setDismissListener(new Runnable() { public void run() { open = false; }});
         this.scrollView = new JPanel();
         scrollView.setLayout(new BoxLayout(scrollView, BoxLayout.Y_AXIS));
@@ -245,7 +251,7 @@ public class AstDropdown extends AstInteractiveComponent {
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
             g2.setColor(theme().getBorderBase());
-            g2.drawLine(12, 0, Math.max(13, getWidth()-12), 0);
+            g2.drawLine(SEP_INSET, 0, Math.max(SEP_INSET + 1, getWidth() - SEP_INSET), 0);
             g2.dispose();
         }
         @Override protected void selfCheck() { }
@@ -281,10 +287,10 @@ public class AstDropdown extends AstInteractiveComponent {
                     hideDropdown();
                 }
             });
-            // Label: left-padding via EmptyBorder
+            // Label: left/right padding via EmptyBorder（间距 S3：14→16，ROW_PAD_X 常量源）
             lbl = new JLabel(item.label);
             lbl.setFont(theme().getFontSmall()); // S-9：菜单行文字 → small 档 14
-            lbl.setBorder(BorderFactory.createEmptyBorder(0, 14, 0, 14));
+            lbl.setBorder(BorderFactory.createEmptyBorder(0, ROW_PAD_X, 0, ROW_PAD_X));
             add(lbl, BorderLayout.CENTER);
         }
 
@@ -505,21 +511,21 @@ public class AstDropdown extends AstInteractiveComponent {
                     }
                 }
                 assert maxRowW > 300 : "长菜单项行首选宽应明显大于触发器宽（内容驱动），实际=" + maxRowW;
-                // show() 时按「弹层首选尺寸 = 内容首选 + 上下 6px 留白 + 四周阴影外扩」定 bounds；
+                // show() 时按「弹层首选尺寸 = 内容首选 + 上下 8px 留白 + 四周阴影外扩」定 bounds；
                 // 断言读 bounds（show 后 content 因快照动画不可见，此时再读首选尺寸只会得到 insets）。
                 assert p3.getWidth() >= maxRowW + 2 * shadowPad
                         : "弹层宽应覆盖最宽菜单项 + 阴影外扩，实际=" + p3.getWidth() + " vs " + (maxRowW + 2 * shadowPad);
-                assert p3.getHeight() == sumRowH + sepH + 12 + 2 * shadowPad
-                        : "弹层高应为 行高和+12(上下留白)+2*阴影外扩，实际=" + p3.getHeight()
-                          + " 期望=" + (sumRowH + sepH + 12 + 2 * shadowPad);
+                assert p3.getHeight() == sumRowH + sepH + 2 * PANEL_VPAD + 2 * shadowPad
+                        : "弹层高应为 行高和+2*PANEL_VPAD(上下留白)+2*阴影外扩，实际=" + p3.getHeight()
+                          + " 期望=" + (sumRowH + sepH + 2 * PANEL_VPAD + 2 * shadowPad);
                 // 显示后内容区不得被阴影外扩压缩（截断回归）
                 assert scv.getWidth() >= maxRowW
                         : "显示后 scrollView 宽应 ≥ 最宽菜单项（内容不被截断），实际=" + scv.getWidth() + " vs " + maxRowW;
                 assert scv.getHeight() >= sumRowH + sepH
                         : "显示后 scrollView 高应容纳所有菜单项，实际=" + scv.getHeight() + " vs " + (sumRowH + sepH);
                 Insets cin = p3.getContent().getInsets();
-                assert cin.top == 6 && cin.bottom == 6
-                        : "菜单弹层上下留白应为 6px，实际 top=" + cin.top + " bottom=" + cin.bottom;
+                assert cin.top == PANEL_VPAD && cin.bottom == PANEL_VPAD
+                        : "菜单弹层上下留白应为 8px，实际 top=" + cin.top + " bottom=" + cin.bottom;
                 ddL.hideDropdown();
             } finally {
                 if (f3[0] != null) f3[0].dispose();   // 断言失败也必须收窗，否则 AWT 线程挂死自检 JVM

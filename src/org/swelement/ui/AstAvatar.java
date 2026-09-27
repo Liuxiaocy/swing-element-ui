@@ -57,9 +57,10 @@ public class AstAvatar extends AstDisplayComponent {
         /** 大号尺寸（64px）。 */ SIZE_LARGE = 64;
     /**
      * 角标外扩边距：组件边界比头像大一圈，给右上角角标完整的绘制空间。
-     * <p>否则角标上半部超出组件 bounds 被 Swing 裁剪（只显示下半圆）。</p>
+     * <p>否则角标上半部超出组件 bounds 被 Swing 裁剪（只显示下半圆）。
+     * 间距 S3/R5：外扩 12→16 = getSpaceMd() 尺码档（与 {@link AstBadge#PAD} 同值双文件联动）。</p>
      */
-    public static final int BADGE_PAD = 12;
+    public static final int BADGE_PAD = 16;
 
     /** 头像尺寸（像素）。 */
     private final int size;
@@ -226,9 +227,9 @@ public class AstAvatar extends AstDisplayComponent {
      * 布局子组件：定位角标到头像右上角，并触发角标内部布局。
      */
     @Override public void doLayout() {
-        // AstBadge 内容 insets (top=12, left=12, bottom=0, right=0)，paintBadge 圆心 = (w-12, 12)（badge 坐标系）。
-        // 目标：圆心落在头像右上角内侧 (BADGE_PAD + size - 12, BADGE_PAD + 12)（组件坐标系）。
-        // 由 bx + w - 12 = BADGE_PAD + size - 12 且 by + 12 = BADGE_PAD + 12 解得：
+        // AstBadge 内容 insets (top/right = AstBadge.PAD=16)，paintBadge 圆心 = (w-PAD, PAD)（badge 坐标系）。
+        // 目标：圆心落在头像右上角内侧 (BADGE_PAD + size - AstBadge.PAD, BADGE_PAD + AstBadge.PAD)（组件坐标系）。
+        // 由 bx + w - AstBadge.PAD = BADGE_PAD + size - AstBadge.PAD 且 by + AstBadge.PAD = BADGE_PAD + AstBadge.PAD 解得：
         badge.setBounds(0, BADGE_PAD, size + BADGE_PAD, size + BADGE_PAD);
         // 离屏/无显示场景下 Swing 不会自动 validate，联动布局 badge 内部
         // （FillLayout 需执行一次才能给 overlay 正确 bounds，否则角标画在 0 尺寸区域）
@@ -314,7 +315,7 @@ public class AstAvatar extends AstDisplayComponent {
                 a2.getPreferredSize().width, a2.getPreferredSize().height, java.awt.image.BufferedImage.TYPE_INT_ARGB);
         Graphics2D bg2 = bi.createGraphics();
         try { a2.setSize(a2.getPreferredSize()); a2.doLayout(); a2.paint(bg2); } finally { bg2.dispose(); }
-        int cx = BADGE_PAD + SIZE_LARGE - 12, cy = BADGE_PAD + 12;
+        int cx = BADGE_PAD + SIZE_LARGE - AstBadge.PAD, cy = BADGE_PAD + AstBadge.PAD;
         // 距圆心 4px（而非 8px）：setCount 触发的 pop 动画可能停在 0.6 缩放（半径 5.4px），
         // 离屏绘制不走 EDT 泵，采样点必须落在缩放后的圆内。旧缺陷下圆心在 y=0，y=20 必在圆外。
         int px = bi.getRGB(cx, cy - 4);

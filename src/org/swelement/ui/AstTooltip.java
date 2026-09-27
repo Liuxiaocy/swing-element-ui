@@ -34,11 +34,11 @@ public class AstTooltip {
     private static final IdentityHashMap<JComponent, MouseAdapter> mouseAdapters = new IdentityHashMap<JComponent, MouseAdapter>();
     private static final IdentityHashMap<JComponent, Timer> pendingTimers = new IdentityHashMap<JComponent, Timer>();
     /**
-     * 气泡内边距：上下 6px / 左右 12px。
-     * 参照 Element Plus tooltip 的内容留白（6px 上下 / 8px 左右级别）：
-     * 文本不得贴气泡边（bug 回归：显示框与文本高度一样）。
+     * 气泡内边距：上下 8px / 左右 16px。
+     * 间距 S3/R1：左右 12→16 = getSpaceMd() 尺码档；上下 6→8 = getSpaceSm() 尺码档
+     * （文字↔边框慷慨化；静态常量直取）。文本不得贴气泡边（bug 回归：显示框与文本高度一样）。
      */
-    private static final int PAD_X = 12, PAD_Y = 6;
+    private static final int PAD_X = 16, PAD_Y = 8;
     private static final AnimatedPopup sharedPopup;
     private static final AstAbstractComponent balloon;
     private static String currentText;
@@ -367,7 +367,7 @@ public class AstTooltip {
                     }
                 }
 
-                // --- 回归（像素级）：文本上下留白 ≈ PAD_Y(6px)，不得与气泡边齐平 ---
+                // --- 回归（像素级）：文本上下留白 ≈ PAD_Y(8px)，不得与气泡边齐平 ---
                 currentText = "Ag"; currentEffect = Effect.DARK;
                 Dimension bp = balloon.getPreferredSize();
                 balloon.setSize(bp);
@@ -385,7 +385,7 @@ public class AstTooltip {
                     if (textRow) { if (top < 0) top = y; bot = y; }
                 }
                 assert top >= PAD_Y - 1 && bp.height - 1 - bot >= PAD_Y - 1
-                        : "气泡文本上下留白应≈6px（bug 回归：显示框与文本高度一样）：top=" + top
+                        : "气泡文本上下留白应≈8px（bug 回归：显示框与文本高度一样）：top=" + top
                           + " bottom=" + (bp.height - 1 - bot) + " h=" + bp.height;
                 currentText = "Hi tooltip!";
 

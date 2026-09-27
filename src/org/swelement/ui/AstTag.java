@@ -61,16 +61,21 @@ public class AstTag extends AstDisplayComponent {
     private Font sizeFont(int size) {
         return size == SIZE_LARGE ? theme().getFontBase() : theme().getFontSmall();
     }
-    /** 各尺寸对应垂直内边距 */
+    /** 各尺寸对应垂直内边距。
+     * <p>间距 S3 裁定「SMALL VPAD 2→4」经核与自检「default > small height」断言冲突：
+     * DEFAULT/SMALL 同用 fontSmall(14)（fm 高 19），DEFAULT=4*2+19=27、SMALL 现 2*2+19→
+     * 由 CLOSE_SIZE+8=26 地板取 26；若 SMALL VPAD→4 则 SMALL=27 与 DEFAULT 档高并列，
+     * 断言（档位高度递减，禁放宽）必挂——按红线（档位高度不动/断言禁放宽）优先，
+     * SMALL VPAD 维持 2 待裁定（NEEDS_CONTEXT 已上报）。DEFAULT VPAD 4 维持（防超按钮档高）。 */
     private static final int[] SIZE_VPAD = {8, 4, 2};
     /** 各尺寸对应水平内边距 */
     private static final int[] SIZE_HPAD = {16, 10, 8};
     /** 各尺寸对应关闭按钮尺寸（评审批 D S-14：关闭钮热区偏小，下限统一 18） */
     private static final int[] CLOSE_SIZE = {18, 18, 18};
-    /** 文字与关闭按钮间距 */
-    private static final int CLOSE_GAP = 4;
-    /** 关闭按钮右侧安全距离 */
-    private static final int CLOSE_RIGHT = 6;
+    /** 文字与关闭按钮间距（间距 S3/R5：4→8 = getSpaceSm() 尺码档，静态常量直取）。 */
+    private static final int CLOSE_GAP = 8;
+    /** 关闭按钮右侧安全距离（间距 S3/R5：6→8 = getSpaceSm() 尺码档，静态常量直取）。 */
+    private static final int CLOSE_RIGHT = 8;
 
     /** LIGHT 样式下各类型的浅色背景色（light 主题专用；dark 走 lightBg() 派生） */
     private static final Color[] LIGHT_BG = {new Color(0xECF5FF), new Color(0xF0F9EB), new Color(0xFDF6EC), new Color(0xFEF0F0), new Color(0xF4F4F5)};

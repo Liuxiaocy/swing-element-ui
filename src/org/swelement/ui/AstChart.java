@@ -1021,7 +1021,9 @@ public abstract class AstChart extends AstDisplayComponent {
                 g2.setColor(theme().getTextPrimary());
                 g2.setFont(theme().getFontSubtitle());
                 g2.drawString(title, pad + axis.x, y + tFm.getAscent());
-                y += tFm.getHeight() + theme().getSpaceSm();
+                // 间距 S3/R4：标题↔下方 SM(8)→MD(16)（全族基线像素下移 8px，探针多从
+                // lastPlotRect 活算自愈；无标题路径零变化）
+                y += tFm.getHeight() + theme().getSpaceMd();
             }
             legendItemRects.clear();
             List<LegendItem> items = legendItems();
@@ -1574,13 +1576,17 @@ public abstract class AstChart extends AstDisplayComponent {
         public Dimension getPreferredSize() {
             org.swelement.core.theme.Theme t = org.swelement.core.theme.ThemeManager.getCurrent();
             FontMetrics fm = getFontMetrics(t.getFontCaption());
+            // 间距 S3/R4：tooltip 内距统一 Element(16) 四边（清 8/16 混档）——宽高公式与
+            // paintComponent 的 pad=getSpaceElement() 同源。行宽最小项 = 名称+值+2*pad+
+            // 色点(8)+点距(spaceXs)+呼吸位(12)，pad 16 时合计 +56（原 pad 8 时 +40 公式同步）。
             int wMax = fm.stringWidth(title);
             for (TipRow r : rows) {
-                wMax = Math.max(wMax, fm.stringWidth(r.name) + fm.stringWidth(r.value) + 40);
+                wMax = Math.max(wMax, fm.stringWidth(r.name) + fm.stringWidth(r.value)
+                        + 2 * t.getSpaceElement() + 8 + t.getSpaceXs() + 12);
             }
-            int h = theme().getSpaceElement() + (title.isEmpty() ? 0 : fm.getHeight())
+            int h = t.getSpaceElement() * 2 + (title.isEmpty() ? 0 : fm.getHeight())
                     + rows.size() * fm.getHeight();
-            return new Dimension(wMax + t.getSpaceElement() * 2, h + t.getSpaceSm());
+            return new Dimension(wMax + t.getSpaceElement() * 2, h);
         }
 
         private org.swelement.core.theme.Theme theme() {
@@ -1602,7 +1608,7 @@ public abstract class AstChart extends AstDisplayComponent {
                 g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, t.getRadiusBase() * 2, t.getRadiusBase() * 2);
                 g2.setFont(t.getFontCaption());
                 FontMetrics fm = g2.getFontMetrics();
-                int pad = t.getSpaceSm();
+                int pad = t.getSpaceElement(); // 间距 S3/R4：内距统一 Element(16) 四边（原 SM=8）
                 int y = pad;
                 if (!title.isEmpty()) {
                     g2.setColor(axisTextColor(t));

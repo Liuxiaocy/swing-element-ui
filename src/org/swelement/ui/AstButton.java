@@ -82,10 +82,14 @@ public class AstButton extends AstInteractiveComponent {
         return theme().getFontSmall();
     }
 
-    /** 各尺寸对应的水平内边距（像素）。 */
-    private static final int[] SIZE_HPAD = {24, 20, 14};
-    /** 各尺寸对应的图标与文字间距（像素）。 */
-    private static final int[] SIZE_ICON_GAP = {10, 8, 6};
+    /** 各尺寸对应的水平内边距（像素）。
+     * <p>间距 S3（R5）：DEFAULT 20→24、SMALL 14→16（LARGE 24 不变），三档收编
+     * getSpaceLg()/getSpaceMd() 尺码档（静态常量直取）；纵向档位高不动（红线）。</p> */
+    private static final int[] SIZE_HPAD = {24, 24, 16};
+    /** 各尺寸对应的图标与文字间距（像素）。
+     * <p>间距 S3（R5）：SMALL 6→8 = getSpaceSm() 尺码档（LARGE 10/DEFAULT 8 维持）；
+     * loading 弧线宽度公式 {@code 16 + SIZE_ICON_GAP[size]} 自动联动。</p> */
+    private static final int[] SIZE_ICON_GAP = {10, 8, 8};
 
     /**
      * 各尺寸档位的固定高度（S-5 档位统一，像素）：40/32/28，与 AstInput/AstSelect/AstInputNumber

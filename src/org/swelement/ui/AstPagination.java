@@ -67,7 +67,10 @@ public class AstPagination extends AstAbstractComponent {
     private int total, pageSize = 10, current = 1;
     private final List<IntConsumer> listeners = new ArrayList<>();
     private final javax.swing.event.EventListenerList swingListeners = new javax.swing.event.EventListenerList();
-    private final JPanel row = new JPanel(new FlowLayout(FlowLayout.CENTER, 4, 4));
+    /** 按钮间水平间隙（间距 S3/R5：4→8 = getSpaceSm() 尺码档，静态常量直取；
+     *  纵向 vgap 4 不动——红线：不撑高分页行高）。 */
+    private static final int BLOCK_GAP = 8;
+    private final JPanel row = new JPanel(new FlowLayout(FlowLayout.CENTER, BLOCK_GAP, 4));
     /**
      * 跳页输入框。
      * <p>
@@ -559,10 +562,11 @@ public class AstPagination extends AstAbstractComponent {
                 r.doLayout();
                 Component[] blocks = r.getComponents();
 
-                // ① 行首选宽度必须计入每个区块 + 区块间 hgap（"总宽度未计入某段"回归防护）
+                // ① 行首选宽度必须计入每个区块 + 区块间 hgap（"总宽度未计入某段"回归防护；
+                //    间距 S3：hgap 4→8，公式随 BLOCK_GAP 常量源同步）
                 int sum = 0;
                 for (Component c : blocks) sum += c.getPreferredSize().width;
-                int need = sum + (blocks.length - 1) * 4;
+                int need = sum + (blocks.length - 1) * BLOCK_GAP;
                 assert r.getPreferredSize().width >= need
                         : "[" + themeName + "] 行首选宽度未计入全部区块与间隙: row="
                           + r.getPreferredSize().width + " need=" + need;

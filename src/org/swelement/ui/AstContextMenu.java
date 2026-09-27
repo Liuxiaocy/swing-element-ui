@@ -51,8 +51,12 @@ public class AstContextMenu extends AstAbstractComponent {
 
     /** 条目行高（default 档控件高，spec §2）。 */
     public static final int ROW_H = 32;
-    /** 条目水平内边距（对齐 AstTable/AstTableCore 的 CELL_PAD_X=12 口径）。 */
-    public static final int CELL_PAD_X = 12;
+    /** 条目水平内边距（间距 S3/R1：12→16 = getSpaceMd() 尺码档；与 S2 后
+     *  AstTable/AstTableCore 的 CELL_PAD_X=16 同值闭合）。 */
+    public static final int CELL_PAD_X = 16;
+    /** 分隔线相对面板左右边的内缩（间距 S3：原 1px 全宽线 → 左右内缩 16 = getSpaceMd()
+     *  尺码档，与 AstDropdown 分隔线同口径统一）。 */
+    static final int SEP_INSET = 16;
     /** hover/激活淡染不透明度（spec §2"primary 8% 底"）。 */
     static final float HOVER_TINT = 0.08f;
 
@@ -332,7 +336,8 @@ public class AstContextMenu extends AstAbstractComponent {
                     g2.setColor(theme().getBorderBase());
                     // 1px 发丝线关 AA：半像素覆盖会把颜色摊进相邻行，颜色断言与视觉锐度双输
                     g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
-                    g2.drawLine(0, y, getWidth() - 1, y);   // borderBase 1px 全宽
+                    // 间距 S3：原全宽线 → 左右内缩 SEP_INSET=16（与 AstDropdown 分隔线同口径）
+                    g2.drawLine(SEP_INSET, y, getWidth() - 1 - SEP_INSET, y);   // borderBase 1px 内缩
                     g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                     y += 1;
                     continue;
@@ -398,11 +403,19 @@ public class AstContextMenu extends AstAbstractComponent {
                         int r0a = 0, r0z = ROW_H;                    // 行 0（常规）带
                         int r1a = ROW_H, r1z = 2 * ROW_H;            // 行 1（禁用）带
                         int r3a = 3 * ROW_H + 1 - ROW_H, r3z = pf.height;   // 行 3（危险）带 = 分隔线之后
-                        // 分隔线：整行 borderBase 逐像素（1px 全宽，y = 2×ROW_H）
-                        for (int x = 0; x < pf.width; x++) {
+                        // 分隔线：内缩段（SEP_INSET..w-1-SEP_INSET）整行 borderBase 逐像素（1px），
+                        // 两侧外缘应为弹层底（不再拖到边——间距 S3 与 AstDropdown 同口径内缩）
+                        for (int x = SEP_INSET; x < pf.width - SEP_INSET; x++) {
                             int px = img.getRGB(x, 2 * ROW_H);
                             assert (px & 0xFFFFFF) == (theme().getBorderBase().getRGB() & 0xFFFFFF)
-                                    : tn + " 分隔线应为 borderBase 1px 全宽, x=" + x + " px=" + Integer.toHexString(px);
+                                    : tn + " 分隔线内缩段应为 borderBase 1px, x=" + x + " px=" + Integer.toHexString(px);
+                        }
+                        for (int x = 0; x < SEP_INSET; x++) {
+                            int pl = img.getRGB(x, 2 * ROW_H);
+                            int pr = img.getRGB(pf.width - 1 - x, 2 * ROW_H);
+                            assert (pl & 0xFFFFFF) == (mpx.surface().getRGB() & 0xFFFFFF)
+                                    && (pr & 0xFFFFFF) == (mpx.surface().getRGB() & 0xFFFFFF)
+                                    : tn + " 分隔线两侧外缘应为弹层底（内缩 " + SEP_INSET + "px）, x=" + x;
                         }
                         // 墨迹 + 色判定：文字走 LCD 亚像素 AA（不存在逐位相等的文字像素）——
                         // 墨迹按覆盖像素数判定（AstTimeline 同口径），色按"行内距弹层底最远

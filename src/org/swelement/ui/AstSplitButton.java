@@ -61,10 +61,10 @@ public class AstSplitButton extends AstInteractiveComponent {
     private int size = SIZE_DEFAULT;
     /** 圆角半径（主区左 / 次区右）：S-6 控件档收敛 6→4（与 AstButton 半径 4px 对齐；arc=直径语义绘制为 RADIUS*2） */
     static final int RADIUS = 4;
-    /** 次级下拉区宽度 */
-    static final int SEC_W = 26;
-    /** 主区文字左右内边距 */
-    static final int PAD_X = 12;
+    /** 次级下拉区宽度（间距 S3：26→32，热区随慷慨化外扩；zone/paint/断言均引用本常量自动联动）。 */
+    static final int SEC_W = 32;
+    /** 主区文字左右内边距（间距 S3/R1：12→16 = getSpaceMd() 尺码档，静态常量直取）。 */
+    static final int PAD_X = 16;
     /** 命中区取值：无 */
     static final int ZONE_NONE = 0;
     /** 命中区取值：主动作区 */
