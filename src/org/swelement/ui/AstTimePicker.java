@@ -6,6 +6,7 @@ import org.swelement.core.ElementTheme;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstContainerComponent;
 import org.swelement.framework.AstInteractiveComponent;
+import org.swelement.framework.util.AstMessages;
 
 import javax.swing.*;
 import java.awt.*;
@@ -436,7 +437,7 @@ public class AstTimePicker extends AstInteractiveComponent {
             // 底部"确定"按钮
             JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 8));
             footer.setOpaque(false);
-            AstButton confirm = new AstButton("确定", AstButton.PRIMARY, false);
+            AstButton confirm = new AstButton(AstMessages.get("messagebox.button.ok"), AstButton.PRIMARY, false); // i18n 批 2 复用批 1 键
             confirm.setPreferredSize(new Dimension(64, 30));
             confirm.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { cb.onConfirm(); }});
             footer.add(confirm);
@@ -474,7 +475,9 @@ public class AstTimePicker extends AstInteractiveComponent {
             int cols2 = showSeconds ? 3 : 2;
             for (int c = 0; c < cols2; c++) {
                 final int col = c;
-                String lab = (col == 0) ? "时" : (col == 1) ? "分" : "秒";
+                String lab = (col == 0) ? AstMessages.get("timepicker.hour") // i18n 批 2 key 化（en 下 Hour/Minute/Second）
+                        : (col == 1) ? AstMessages.get("timepicker.minute")
+                        : AstMessages.get("timepicker.second");
                 int max = (col == 0) ? 24 : 60;
                 int cur = (col == 0) ? hour : (col == 1) ? minute : second;
                 cols.add(makeColumn(col, max, cur, lab, new ColumnCb() {

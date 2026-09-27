@@ -3,6 +3,7 @@ package org.swelement.ui;
 import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
 import org.swelement.framework.AstInteractiveComponent;
+import org.swelement.framework.util.AstMessages;
 
 import javax.swing.*;
 import java.awt.*;
@@ -80,8 +81,15 @@ public class AstCalendar extends AstInteractiveComponent {
     /** 星期表头高度（24 像素） */
     private static final int WEEK_H = 24;
 
-    /** 星期名称数组，从周日开始 */
-    private static final String[] WEEK = { "日", "一", "二", "三", "四", "五", "六" };
+    /** 星期表头键序（i18n 批 2：calendar.weekday.* 7 键，与 AstDatePicker/AstCalendarHeatmap 共用；
+     *  键槽与文案分离——绘制时现取，避免 static final 快照固化语言）。 */
+    private static final String[] WEEKDAY_KEYS = {
+        "calendar.weekday.sun", "calendar.weekday.mon", "calendar.weekday.tue", "calendar.weekday.wed",
+        "calendar.weekday.thu", "calendar.weekday.fri", "calendar.weekday.sat",
+    };
+
+    /** 星期表头文案（按列下标 0=周日..6=周六 现取）。 */
+    private static String weekdayLabel(int i) { return AstMessages.get(WEEKDAY_KEYS[i]); }
 
     /** 导航按钮标识：上一年 */
     private static final int NAV_PREV_YEAR = -4;
@@ -343,8 +351,10 @@ public class AstCalendar extends AstInteractiveComponent {
         // 整面板 alpha 应用：用 ALPHAComposite
         java.awt.Composite oldComp = g2.getComposite();
         g2.setComposite(java.awt.AlphaComposite.SrcOver.derive(Math.max(0.15f, anim.getProgress("fade"))));
-        // 标题栏
-        String title = String.format("%d 年 %02d 月", year, month + 1);
+        // 标题栏（i18n 批 2：calendar.month.title，与 AstDatePicker 共用；%02d 补零在参数侧、
+        // 数值槽传字符串——keymap 契约 1，渲染结果与原 "2026 年 08 月" 逐字等价）
+        String title = AstMessages.getFmt("calendar.month.title",
+                String.valueOf(year), String.format("%02d", month + 1));
         g2.setFont(theme().getFontLarge().deriveFont(Font.BOLD));
         FontMetrics fm = g2.getFontMetrics();
         g2.setColor(theme().getTextPrimary());
@@ -363,7 +373,7 @@ public class AstCalendar extends AstInteractiveComponent {
         g2.setColor(theme().getTextRegular());
         assertContrast(theme().getTextRegular(), getBackground0(), "AstCalendar weekday");
         for (int i = 0; i < 7; i++) {
-            String s = WEEK[i];
+            String s = weekdayLabel(i); // i18n 批 2：表头现取（en 下 Su/Mo/…，宽度按 FontMetrics 居中）
             int sx = ox + i * CELL_W + (CELL_W - fm.stringWidth(s)) / 2;
             g2.drawString(s, sx, oy + fm.getAscent() + 4);
         }

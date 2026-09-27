@@ -3,6 +3,7 @@ package org.swelement.ui;
 import org.swelement.core.Animator;
 import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
+import org.swelement.framework.util.AstMessages;
 
 import javax.swing.*;
 import javax.swing.text.JTextComponent;
@@ -94,7 +95,7 @@ public class AstScanField extends AstInput {
         // a11y 最小语义（B4）：扫码框 key state = 占位语义——内层文本域 AccessibleName
         // = 占位提示（屏幕阅读器聚焦时播报"扫码输入"语义；值本身经 accessible text 读取）
         javax.accessibility.AccessibleContext ac = focusTarget().getAccessibleContext();
-        if (ac != null) ac.setAccessibleName("扫码输入：" + placeholder);
+        if (ac != null) ac.setAccessibleName(AstMessages.getFmt("scanfield.accessible.name", placeholder)); // i18n 批 2 key 化（全角冒号在包值内）
     }
 
     // ==================== 公开 API ====================

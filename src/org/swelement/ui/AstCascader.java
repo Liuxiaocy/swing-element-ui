@@ -6,6 +6,7 @@ import org.swelement.core.ElementTheme;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstContainerComponent;
 import org.swelement.framework.AstInteractiveComponent;
+import org.swelement.framework.util.AstMessages;
 
 import javax.swing.*;
 import java.awt.*;
@@ -124,8 +125,8 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
     /** 多选显示区 pill 间距（px）。 */
     static final int TAG_GAP = 4;
 
-    /** 占位符文本 */
-    private String placeholder = "请选择";
+    /** 占位符文本（i18n 批 2 key 化：cascader.placeholder） */
+    private String placeholder = AstMessages.get("cascader.placeholder");
 
     /** 选择变更监听器 */
     private Consumer<List<String>> selectionListener;

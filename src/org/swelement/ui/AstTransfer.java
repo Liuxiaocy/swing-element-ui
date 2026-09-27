@@ -2,6 +2,7 @@ package org.swelement.ui;
 
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstContainerComponent;
+import org.swelement.framework.util.AstMessages;
 
 import javax.swing.*;
 import javax.swing.border.AbstractBorder;
@@ -104,12 +105,12 @@ public class AstTransfer extends AstContainerComponent {
                 org.swelement.core.theme.ThemeManager.getCurrent().getFillBlank(), 3.0f);
     }
 
-    // --- F4: 自定义文案与空态 ---
-    private String leftTitle = "列表";
-    private String rightTitle = "已选";
+    // --- F4: 自定义文案与空态（i18n 批 2：默认值 key 化，自定义 setter 不变）---
+    private String leftTitle = AstMessages.get("transfer.title.left");
+    private String rightTitle = AstMessages.get("transfer.title.right");
     private String toRightText = "\u2192";
     private String toLeftText = "\u2190";
-    private String emptyText = "无数据";
+    private String emptyText = AstMessages.get("transfer.empty"); // ≠ empty.default（保形独立键，keymap 契约 6）
     private JLabel leftTitleLbl, rightTitleLbl;
     private AstButton toRightBtn, toLeftBtn;
 
@@ -802,8 +803,8 @@ public class AstTransfer extends AstContainerComponent {
 
         // --- F4: setTitles / setButtonTexts / 空态 ---
         AstTransfer tf4 = new AstTransfer(data);
-        assert tf4.getTitles()[0].equals("列表") : "默认左标题";
-        assert tf4.getTitles()[1].equals("已选") : "默认右标题";
+        assert tf4.getTitles()[0].equals(AstMessages.get("transfer.title.left")) : "默认左标题（M2 同源比较）";
+        assert tf4.getTitles()[1].equals(AstMessages.get("transfer.title.right")) : "默认右标题（M2 同源比较）";
         tf4.setTitles("待选列表", "已选列表");
         assert tf4.getTitles()[0].equals("待选列表") : "左标题";
         assert tf4.getTitles()[1].equals("已选列表") : "右标题";

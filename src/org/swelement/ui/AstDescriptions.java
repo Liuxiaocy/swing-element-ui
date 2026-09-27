@@ -3,6 +3,7 @@ package org.swelement.ui;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.core.theme.Space;
 import org.swelement.framework.AstDisplayComponent;
+import org.swelement.framework.util.AstMessages;
 
 import java.awt.Color;
 import java.awt.Dimension;
@@ -162,9 +163,7 @@ public class AstDescriptions extends AstDisplayComponent {
         if (span < 1) throw new IllegalArgumentException("span must be >= 1: " + span);
         items.add(new Item(label, value, span));
         // a11y 最小语义（B4）：条目变化同步 AccessibleName（tooltip 之外补屏幕阅读器语义）
-        javax.accessibility.AccessibleContext ac = getAccessibleContext();
-        if (ac != null) ac.setAccessibleName(
-                (title == null ? "描述列表" : title) + "：" + items.size() + " 项");
+        updateAccessibleName();
         revalidate();
         repaint();
     }
@@ -172,12 +171,23 @@ public class AstDescriptions extends AstDisplayComponent {
     /** 清空全部条目（清空后可重填）。变更 → revalidate+repaint。 */
     public void clearItems() {
         items.clear();
-        // a11y 最小语义（B4）：同步 AccessibleName（null 守卫同 addItem）
-        javax.accessibility.AccessibleContext ac = getAccessibleContext();
-        if (ac != null) ac.setAccessibleName(
-                (title == null ? "描述列表" : title) + "：0 项");
+        // a11y 最小语义（B4）：同步 AccessibleName（null 守卫在助手内，同 addItem）
+        updateAccessibleName();
         revalidate();
         repaint();
+    }
+
+    /**
+     * a11y 最小语义（B4）单一来源：AccessibleName = 「{0}：{1} 项」整串
+     * （i18n 批 2 key 化：descriptions.accessible.name，全角冒号在包值内；
+     * title 未设时 {0} 兜底 descriptions.title.default；条目数按 keymap 契约 1
+     * 传字符串，防 MessageFormat 千位分组）。addItem/clearItems 共用。
+     */
+    private void updateAccessibleName() {
+        javax.accessibility.AccessibleContext ac = getAccessibleContext();
+        if (ac != null) ac.setAccessibleName(AstMessages.getFmt("descriptions.accessible.name",
+                title == null ? AstMessages.get("descriptions.title.default") : title,
+                String.valueOf(items.size())));
     }
 
     /** 当前条目数。 */

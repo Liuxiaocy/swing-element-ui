@@ -6,6 +6,7 @@ import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstAbstractComponent;
+import org.swelement.framework.util.AstMessages;
 
 import javax.swing.*;
 import java.awt.*;
@@ -50,7 +51,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
     private boolean startSelected = false, endSelected = false;
     private LocalDate hoverDate = null;
 
-    private String placeholder = "选择日期";
+    private String placeholder = AstMessages.get("datepicker.placeholder"); // i18n 批 2 key 化
     private Consumer<LocalDate> dateChangeListener;
     private final AstButton invoker;
     private final AnimatedPopup popup;
@@ -63,7 +64,15 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
     public static final int SIZE_LARGE = 0, SIZE_DEFAULT = 1, SIZE_SMALL = 2;
     private int tier = SIZE_DEFAULT;
 
-    private static final String[] WEEKDAYS = {"日", "一", "二", "三", "四", "五", "六"};
+    /** 星期表头键序（i18n 批 2：calendar.weekday.* 7 键，与 AstCalendar/AstCalendarHeatmap 共用；
+     *  键槽与文案分离——绘制时现取，V1 语义下切 locale 后重绘即生效，避免 static final 快照固化语言）。 */
+    private static final String[] WEEKDAY_KEYS = {
+        "calendar.weekday.sun", "calendar.weekday.mon", "calendar.weekday.tue", "calendar.weekday.wed",
+        "calendar.weekday.thu", "calendar.weekday.fri", "calendar.weekday.sat",
+    };
+
+    /** 星期表头文案（按列下标 0=周日..6=周六 现取）。 */
+    private static String weekdayLabel(int i) { return AstMessages.get(WEEKDAY_KEYS[i]); }
     private static final int CELL_W = 36;
     private static final int CELL_H = 32;
     private static final int CAL_W = CELL_W * 7 + 16; // 7 cols + padding
@@ -83,8 +92,10 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
     private static final String BOX_HOVER = "boxHover";
     /** 日历格 hover 底纹动画通道名（由各 CalendarPanel 自己的 AnimationManager 持有）。 */
     private static final String DAY_HOVER = "dayHover";
-    /** 区间**显示**分隔符（两侧留空以拉开两个日期的视觉距离）。 */
-    private static final String RANGE_SEP_DISPLAY = "  至  ";
+    /** 区间**显示**分隔符（两侧留空以拉开两个日期的视觉距离）。
+     *  i18n 批 2 key 化（datepicker.range.separator）：包值整串取用（含两侧空格，勿自行拼），
+     *  现取随 locale。 */
+    private static String rangeSepDisplay() { return AstMessages.get("datepicker.range.separator"); }
     /** 区间**表单值**分隔符，始终用 ASCII 波浪号，保证机器可解析。 */
     private static final String RANGE_SEP_VALUE = "~";
 
@@ -438,7 +449,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         if (rangeMode) {
             String s = startSelected ? formatDate(startDate) : placeholder;
             String e = endSelected ? formatDate(endDate) : placeholder;
-            invoker.setText(s + RANGE_SEP_DISPLAY + e);
+            invoker.setText(s + rangeSepDisplay() + e);
         } else {
             invoker.setText(selectedDate != null ? formatDate(selectedDate) : placeholder);
         }
@@ -643,9 +654,10 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             g2.setColor(bg); g2.fill(rect);
             g2.setColor(borderC); g2.setStroke(new BasicStroke(1f)); g2.draw(rect);
 
-            // Header
+            // Header（i18n 批 2：calendar.month.title，与 AstCalendar 共用；数值槽传字符串——keymap 契约 1）
             int headerY = 0;
-            String headerText = viewMonth.getYear() + " 年 " + viewMonth.getMonthValue() + " 月";
+            String headerText = AstMessages.getFmt("calendar.month.title",
+                    String.valueOf(viewMonth.getYear()), String.valueOf(viewMonth.getMonthValue()));
             g2.setColor(AstDatePicker.this.theme().getTextPrimary());
             AstDatePicker.this.assertContrast(AstDatePicker.this.theme().getTextPrimary(), bg, "AstDatePicker header");
             g2.setFont(AstDatePicker.this.theme().getFontBase().deriveFont(Font.BOLD));
@@ -676,9 +688,10 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             g2.setColor(AstDatePicker.this.theme().getTextRegular());
             AstDatePicker.this.assertContrast(AstDatePicker.this.theme().getTextRegular(), bg, "AstDatePicker weekday");
             for (int i = 0; i < 7; i++) {
-                int cx = 8 + i * CELL_W + (CELL_W - wfm.stringWidth(WEEKDAYS[i])) / 2;
+                String wl = weekdayLabel(i); // i18n 批 2：表头现取（en 下 Su/Mo/…，宽度按 FontMetrics 居中）
+                int cx = 8 + i * CELL_W + (CELL_W - wfm.stringWidth(wl)) / 2;
                 int cy = wky + (WEEKDAY_H - wfm.getHeight()) / 2 + wfm.getAscent();
-                g2.drawString(WEEKDAYS[i], cx, cy);
+                g2.drawString(wl, cx, cy);
             }
 
             // Day grid
@@ -771,7 +784,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             g2.setColor(AstDatePicker.this.theme().getTextRegular());
             g2.setFont(AstDatePicker.this.theme().getFontSmall());
             FontMetrics ffm = g2.getFontMetrics();
-            String footText = "点击今天: " + formatDate(today);
+            String footText = AstMessages.getFmt("datepicker.today.hint", formatDate(today)); // i18n 批 2 key 化
             int fx = (W - ffm.stringWidth(footText)) / 2;
             int fy = footerBaselineY(ffm);
             g2.drawString(footText, fx, fy);
@@ -1199,16 +1212,17 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         }
         if (err5[0] != null) throw new RuntimeException(err5[0]);
 
-        // ===== 区间显示：分隔符用「至」+ 两侧留白；表单值仍用 ASCII "~" =====
+        // ===== 区间显示：分隔符键化整串（datepicker.range.separator，M2 同源比较）+ 两侧留白；表单值仍用 ASCII "~" =====
+        String rangeSep = AstMessages.get("datepicker.range.separator");
         AstDatePicker sdp = new AstDatePicker();
         sdp.setRangeMode(true);
-        assert sdp.getInvokerText().indexOf('至') >= 0
-                : "区间显示应使用「至」分隔，实际=" + sdp.getInvokerText();
+        assert sdp.getInvokerText().contains(rangeSep)
+                : "区间显示应使用键化分隔符(" + rangeSep + ")，实际=" + sdp.getInvokerText();
         assert sdp.getInvokerText().indexOf('~') < 0
                 : "区间显示文案不应再出现波浪号，实际=" + sdp.getInvokerText();
         sdp.setDateRange(LocalDate.of(2026, 8, 5), LocalDate.of(2026, 8, 20));
         String shown = sdp.getInvokerText();
-        assert shown.indexOf('至') >= 0 && shown.indexOf('~') < 0 : "区间显示文案，实际=" + shown;
+        assert shown.contains(rangeSep) && shown.indexOf('~') < 0 : "区间显示文案，实际=" + shown;
         assert shown.indexOf("  ") >= 0 : "两个日期之间必须有留白以拉开距离，实际=" + shown;
         assert sdp.getFormValue().equals("2026-08-05~2026-08-20")
                 : "表单值仍须是 ASCII 波浪号（机器格式），实际=" + sdp.getFormValue();

@@ -5,6 +5,7 @@ import org.swelement.chart.ColorScale;
 import org.swelement.chart.LinearColorScale;
 import org.swelement.core.Easing;
 import org.swelement.framework.AstDisplayComponent;
+import org.swelement.framework.util.AstMessages;
 
 import java.awt.*;
 import java.awt.image.BufferedImage;
@@ -153,12 +154,15 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
                 if (!monthCursor.isBefore(first)) {
                     long col = java.time.temporal.ChronoUnit.WEEKS.between(first, monthCursor);
                     int x = gx + (int) col * cellPitch;
-                    g2.drawString(monthCursor.getMonthValue() + "月", x, gy - 4);
+                    g2.drawString(AstMessages.getFmt("calendar.month.short", // i18n 批 2 key 化（en 下 8M）
+                            String.valueOf(monthCursor.getMonthValue())), x, gy - 4);
                 }
                 monthCursor = monthCursor.plusMonths(1).withDayOfMonth(1);
             }
-            // 星期标签：一/三/五（行 0/2/4）
-            String[] names = {"一", "", "三", "", "五", "", ""};
+            // 星期标签：一/三/五（行 0/2/4；i18n 批 2 复用 calendar.weekday.*，en 下 Mo/We/Fr）
+            String[] names = {AstMessages.get("calendar.weekday.mon"), "",
+                    AstMessages.get("calendar.weekday.wed"), "",
+                    AstMessages.get("calendar.weekday.fri"), "", ""};
             for (int row = 0; row < 7; row++) {
                 if (names[row].isEmpty()) continue;
                 g2.drawString(names[row], theme().getSpaceElement(),
