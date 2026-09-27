@@ -4,6 +4,7 @@ import org.swelement.core.Easing;
 import org.swelement.core.GlassPane;
 import org.swelement.core.theme.ThemeManager;
 import org.swelement.framework.AstAbstractComponent;
+import org.swelement.framework.util.AstMessages;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -53,7 +54,8 @@ public class AstDialog {
      * @throws IllegalArgumentException 如果 owner 或 title 为 null，或 owner 不是 RootPaneContainer
      */
     public static void show(Window owner, String title, JComponent body, final ResultCallback cb) {
-        show(owner, title, "确定", "取消", body, cb);
+        show(owner, title, AstMessages.get("messagebox.button.ok"),
+                AstMessages.get("messagebox.button.cancel"), body, cb);
     }
 
     /**
@@ -472,7 +474,7 @@ public class AstDialog {
             try { Thread.sleep(260); } catch (InterruptedException ignore) {}
             gp = jf.getGlassPane(); c = (Container) gp;
             card = firstPanelChild(c);
-            Component ok2 = findChildByText((Container) card, "确定");
+            Component ok2 = findChildByText((Container) card, AstMessages.get("messagebox.button.ok"));
             assert ok2 != null : "确定 button present";
             Component closeX2 = null;
             Queue<Container> bfs2 = new LinkedList<Container>(); bfs2.add((Container) card);
@@ -492,7 +494,7 @@ public class AstDialog {
             AstDialog.show(jf, "T3", body, new ResultCallback() { public void onResult(int resultCode) { res[0] = resultCode; }});
             try { Thread.sleep(260); } catch (InterruptedException ignore) {}
             card = firstPanelChild((Container) jf.getGlassPane());
-            Component ok3 = findChildByText((Container) card, "确定");
+            Component ok3 = findChildByText((Container) card, AstMessages.get("messagebox.button.ok"));
             clickComponent(ok3);
             try { Thread.sleep(300); } catch (InterruptedException ignore) {}
             assert res[0] == RESULT_OK : "OK still works after × cancel, actual=" + res[0];

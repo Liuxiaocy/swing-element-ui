@@ -1,6 +1,7 @@
 package org.swelement.ui;
 
 import org.swelement.framework.AstContainerComponent;
+import org.swelement.framework.util.AstMessages;
 
 import javax.swing.JComponent;
 import javax.swing.JPanel;
@@ -38,7 +39,7 @@ import java.util.List;
  *       可感知当前步——B4 a11y 最小语义口径）。</li>
  * </ul>
  *
- * <p>文案（"上一步"/"下一步"/"完成"）本轮中文直写（既定 Ruling，i18n 迁移随后续批次）。
+ * <p>文案经 {@link org.swelement.framework.util.AstMessages} 键化（i18n 批 1）。
  */
 public class AstWizard extends AstContainerComponent {
 
@@ -71,8 +72,8 @@ public class AstWizard extends AstContainerComponent {
     /** 内容卡容器（CardLayout 按索引切换）。 */
     private final JPanel cardPanel = new JPanel(new CardLayout());
     /** 上一步/下一步按钮（文案随状态：末步「下一步」→「完成」）。 */
-    private final AstButton prevBtn = new AstButton("上一步");
-    private final AstButton nextBtn = new AstButton("下一步");
+    private final AstButton prevBtn = new AstButton(AstMessages.get("wizard.prev"));
+    private final AstButton nextBtn = new AstButton(AstMessages.get("wizard.next"));
 
     /** 创建空向导：步骤经 {@link #addStep} 添加（首步创建步骤条）。 */
     public AstWizard() {
@@ -176,7 +177,7 @@ public class AstWizard extends AstContainerComponent {
     private void showStep(int idx) {
         current = idx;
         ((CardLayout) cardPanel.getLayout()).show(cardPanel, String.valueOf(idx));
-        cardPanel.getAccessibleContext().setAccessibleName("向导步骤：" + titles.get(idx));
+        cardPanel.getAccessibleContext().setAccessibleName(AstMessages.getFmt("wizard.step.accessible", titles.get(idx)));
         if (stepsBar != null) stepsBar.setCurrent(idx);
         updateButtons();
         repaint();
@@ -191,7 +192,8 @@ public class AstWizard extends AstContainerComponent {
     /** 按钮状态：上一步启用 = 非首步；下一步文案 = 末步「完成」。 */
     private void updateButtons() {
         prevBtn.setEnabled(current > 0);
-        nextBtn.setText(current >= titles.size() - 1 ? "完成" : "下一步");
+        nextBtn.setText(current >= titles.size() - 1
+                ? AstMessages.get("wizard.finish") : AstMessages.get("wizard.next"));
     }
 
     /** 重建步骤条（addStep 时）：AstSteps.setSteps 会重置 current，直接重建并 setCurrent。 */
@@ -259,7 +261,8 @@ public class AstWizard extends AstContainerComponent {
         assert wf.getCurrentStep() == 1 : "到末步";
         assert !wf.next() : "末步 next false";
         assert finCount[0] == 0 : "next() 不隐式完成";
-        assert "完成".equals(wf.nextBtn.getText()) : "末步按钮文案=完成, got " + wf.nextBtn.getText();
+        assert AstMessages.get("wizard.finish").equals(wf.nextBtn.getText())
+                : "末步按钮文案=完成, got " + wf.nextBtn.getText();
         wf.finish();
         assert finCount[0] == 1 : "finish() 触发完成回调";
         // 完成按钮点击路径（AstButton.doClick → onNextButton → finish）
@@ -271,11 +274,11 @@ public class AstWizard extends AstContainerComponent {
         wn.addStep("二", new JPanel());
         wn.nextBtn.doClick();
         assert wn.getCurrentStep() == 1 : "下一步按钮点击前进";
-        assert "完成".equals(wn.nextBtn.getText()) : "到末步后按钮变完成";
+        assert AstMessages.get("wizard.finish").equals(wn.nextBtn.getText()) : "到末步后按钮变完成";
         wn.prevBtn.doClick();
         assert wn.getCurrentStep() == 0 : "上一步按钮点击回退";
         assert !wn.prevBtn.isEnabled() : "首步上一步禁用";
-        assert "下一步".equals(wn.nextBtn.getText()) : "非末步按钮=下一步";
+        assert AstMessages.get("wizard.next").equals(wn.nextBtn.getText()) : "非末步按钮=下一步";
         // 未设置完成回调 → finish 无操作
         AstWizard wnf = new AstWizard();
         wnf.addStep("一", new JPanel());

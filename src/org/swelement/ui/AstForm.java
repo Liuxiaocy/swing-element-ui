@@ -213,7 +213,7 @@ public class AstForm extends AstContainerComponent {
                 catch (NumberFormatException e) { return AstMessages.getFmt("form.validation.number", label); }
             }
             try { java.time.LocalDate.parse(value, java.time.format.DateTimeFormatter.ISO_LOCAL_DATE); return null; }
-            catch (Exception e) { return label + "日期格式应为 yyyy-MM-dd"; }
+            catch (Exception e) { return AstMessages.getFmt("form.validation.date", label); }
         }
     }
 

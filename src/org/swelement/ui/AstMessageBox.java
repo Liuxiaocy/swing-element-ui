@@ -60,9 +60,9 @@ public class AstMessageBox {
             case SUCCESS: return AstMessages.get("common.title.success");
             case WARNING: return AstMessages.get("common.title.warning");
             case ERROR: return AstMessages.get("common.title.error");
-            case QUESTION: return "确认";
+            case QUESTION: return AstMessages.get("messagebox.question.title");
         }
-        return "消息";
+        return AstMessages.get("messagebox.title.default");
     }
 
     /**
@@ -234,7 +234,7 @@ public class AstMessageBox {
             try { Thread.sleep(260); } catch (InterruptedException ignore) {}
             Component gp = jf.getGlassPane(); assert gp != null && gp.isVisible();
             Component card = firstPanelChild((Container) gp);
-            Component ok = findChildByText((Container) card, "确定");
+            Component ok = findChildByText((Container) card, AstMessages.get("messagebox.button.ok"));
             clickComponent(ok);
             try { Thread.sleep(300); } catch (InterruptedException ignore) {}
             // Confirm QUESTION → click 取消
@@ -244,7 +244,7 @@ public class AstMessageBox {
             });
             try { Thread.sleep(260); } catch (InterruptedException ignore) {}
             card = firstPanelChild((Container) jf.getGlassPane());
-            Component cancel = findChildByText((Container) card, "取消");
+            Component cancel = findChildByText((Container) card, AstMessages.get("messagebox.button.cancel"));
             clickComponent(cancel);
             try { Thread.sleep(300); } catch (InterruptedException ignore) {}
             assert cb[1] == 1 : "onCancel should fire once";
@@ -252,7 +252,7 @@ public class AstMessageBox {
             AstMessageBox.confirm(jf, "ok?", new ConfirmCallback() { public void onConfirm() { cb[0]++; }});
             try { Thread.sleep(260); } catch (InterruptedException ignore) {}
             card = firstPanelChild((Container) jf.getGlassPane());
-            Component ok2 = findChildByText((Container) card, "确定");
+            Component ok2 = findChildByText((Container) card, AstMessages.get("messagebox.button.ok"));
             clickComponent(ok2);
             try { Thread.sleep(300); } catch (InterruptedException ignore) {}
             assert cb[0] == 1 : "onConfirm should fire once; actual="+cb[0];

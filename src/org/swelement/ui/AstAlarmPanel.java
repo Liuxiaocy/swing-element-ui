@@ -4,6 +4,7 @@ import org.swelement.core.Animator;
 import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
 import org.swelement.framework.AstContainerComponent;
+import org.swelement.framework.util.AstMessages;
 
 import javax.swing.JComponent;
 import javax.swing.JScrollPane;
@@ -87,8 +88,9 @@ import java.util.List;
  *
  * <p>V1 范围裁定（spec §4）：声光联动、MES 事件总线集成、弹层式报警
  * （AstNotification 语义）、条目持久化/历史查询、操作员姓名/确认备注字段、
- * 多面板聚合、呼吸节奏可配置均不做。文案（"报警"/"未确认"/"无报警"/"确认"）
- * 本轮中文直写（Ruling-1，i18n 迁移随后续批次）。
+ * 多面板聚合、呼吸节奏可配置均不做。文案经
+ * {@link org.swelement.framework.util.AstMessages} 键化（i18n 批 1，含布局测量
+ * 与绘制同源的 R1 修复——换 locale 不再错位）。
  */
 public class AstAlarmPanel extends AstContainerComponent {
 
@@ -317,8 +319,8 @@ public class AstAlarmPanel extends AstContainerComponent {
         updateBreathing();
         // a11y 最小语义（B4）：条目变化同步 AccessibleName，屏幕阅读器可感知报警状态
         javax.accessibility.AccessibleContext ac = getAccessibleContext();
-        if (ac != null) ac.setAccessibleName(
-                "报警面板：未确认 " + getUnacknowledgedCount() + " 条，共 " + entries.size() + " 条");
+        if (ac != null) ac.setAccessibleName(AstMessages.getFmt("alarm.accessible.summary",
+                getUnacknowledgedCount(), entries.size()));
     }
 
     private Entry findById(long alarmId) {
@@ -418,9 +420,14 @@ public class AstAlarmPanel extends AstContainerComponent {
         return new Insets(pad + headerH() + theme().getSpaceSm(), pad, pad, pad);
     }
 
-    /** "确认"按钮宽（px）：文字宽 + 2×{@value #BTN_PAD_X}。 */
+    /** 「确认」按钮文案（i18n 键 alarm.confirm）：布局测量与绘制共用同一取值（R1 同源）。 */
+    String ackText() {
+        return AstMessages.get("alarm.confirm");
+    }
+
+    /** "确认"按钮宽（px）：文字宽 + 2×{@value #BTN_PAD_X}（与绘制同源取 ackText()）。 */
     int ackWidth() {
-        return getFontMetrics(theme().getFontCaption()).stringWidth("确认") + 2 * BTN_PAD_X;
+        return getFontMetrics(theme().getFontCaption()).stringWidth(ackText()) + 2 * BTN_PAD_X;
     }
 
     /** 行 i 的按钮区（视图坐标）：行右缘 {@value #TEXT_PAD} 内缩，垂直居中。 */
@@ -469,7 +476,7 @@ public class AstAlarmPanel extends AstContainerComponent {
         int n = getUnacknowledgedCount();
         if (n <= 0) return new Rectangle(-1, -1, 0, 0);
         FontMetrics fm = getFontMetrics(theme().getFontCaption());
-        int w = fm.stringWidth("未确认 " + n) + 2 * BTN_PAD_X;
+        int w = fm.stringWidth(AstMessages.getFmt("alarm.unacknowledged", n)) + 2 * BTN_PAD_X;
         int h = fm.getHeight() + 6;
         int pad = theme().getSpaceMd();
         int x = getWidth() - pad - w;
@@ -514,11 +521,11 @@ public class AstAlarmPanel extends AstContainerComponent {
         FontMetrics fmT = g2.getFontMetrics(theme().getFontTitle());
         g2.setFont(theme().getFontTitle());
         g2.setColor(theme().getTextPrimary());
-        g2.drawString("报警", pad, pad + fmT.getAscent());
+        g2.drawString(AstMessages.get("alarm.title"), pad, pad + fmT.getAscent());
         Rectangle badge = badgeRect();
         if (badge.width > 0) {
             FontMetrics fmC = g2.getFontMetrics(theme().getFontCaption());
-            String text = "未确认 " + getUnacknowledgedCount();
+            String text = AstMessages.getFmt("alarm.unacknowledged", getUnacknowledgedCount());
             Color ink = badgeInk();
             g2.setColor(ink);
             fillRoundRect(g2, badge.x, badge.y, badge.width, badge.height, badge.height / 2);
@@ -603,9 +610,10 @@ public class AstAlarmPanel extends AstContainerComponent {
             FontMetrics fm = g2.getFontMetrics(theme().getFontCaption());
             g2.setFont(theme().getFontCaption());
             g2.setColor(captionColorFor(theme().getFillBlank()));
-            int x = (getWidth() - fm.stringWidth("无报警")) / 2;
+            String emptyText = AstMessages.get("alarm.empty");   // 测量与绘制同一取值（R1 同源）
+            int x = (getWidth() - fm.stringWidth(emptyText)) / 2;
             float baseline = (getHeight() - fm.getHeight()) / 2f + fm.getAscent();
-            g2.drawString("无报警", Math.max(0, x), baseline);
+            g2.drawString(emptyText, Math.max(0, x), baseline);
         }
 
         private void paintRows(Graphics2D g2) {
@@ -643,7 +651,7 @@ public class AstAlarmPanel extends AstContainerComponent {
                     fillRoundRect(g2, btn.x, btn.y, btn.width, btn.height, btn.height / 2);
                     g2.setFont(theme().getFontCaption());
                     g2.setColor(pickTextColorForBg(ink));
-                    drawCenteredText(g2, "确认", btn.x, btn.width,
+                    drawCenteredText(g2, ackText(), btn.x, btn.width,
                             btn.y + (btn.height + fmCap.getAscent() - fmCap.getDescent()) / 2f);
                 }
             }

@@ -5,6 +5,7 @@ import org.swelement.core.ElementTheme;
 import org.swelement.core.theme.Theme;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstInteractiveComponent;
+import org.swelement.framework.util.AstMessages;
 
 import javax.swing.*;
 import java.awt.*;
@@ -361,7 +362,7 @@ public class AstButton extends AstInteractiveComponent {
             savedEnabled = isEnabled();
             savedText = text;
             setEnabled(false);
-            text = loadingText != null ? loadingText : "加载中";
+            text = loadingText != null ? loadingText : AstMessages.get("button.loading");
             anim.setProgress("load", 0f);
             anim.go("load", 0f, 1f);
         } else {
@@ -381,7 +382,7 @@ public class AstButton extends AstInteractiveComponent {
     public void setLoadingText(String text) {
         this.loadingText = text;
         if (loading) {
-            this.text = text != null ? text : "加载中";
+            this.text = text != null ? text : AstMessages.get("button.loading");
             repaint();
         }
     }
@@ -967,7 +968,8 @@ public class AstButton extends AstInteractiveComponent {
         assert lb.isEnabled() : "button should be enabled initially";
         lb.setLoading(true);
         assert !lb.isEnabled() : "loading button should be disabled";
-        assert "加载中".equals(lb.getText()) : "loading text should default to 加载中, got " + lb.getText();
+        assert AstMessages.get("button.loading").equals(lb.getText())
+                : "loading text should default to button.loading, got " + lb.getText();
         lb.setLoading(false);
         assert lb.isEnabled() : "button should restore enabled after loading";
         assert "提交".equals(lb.getText()) : "button should restore original text after loading, got " + lb.getText();

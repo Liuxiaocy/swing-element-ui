@@ -1,5 +1,7 @@
 package org.swelement.ui;
 
+import org.swelement.framework.util.AstMessages;
+
 import javax.swing.JComponent;
 import javax.swing.SwingUtilities;
 import java.awt.BorderLayout;
@@ -125,7 +127,7 @@ public class AstDynamicForm extends AstForm {
         private final String label;
         RequiredCheckedRule(String label) { this.label = label; }
         public String validate(String value, String fieldLabel) {
-            return "true".equals(value) ? null : label + " 必须勾选";
+            return "true".equals(value) ? null : AstMessages.getFmt("dynamicform.rule.mustCheck", label);
         }
     }
 
@@ -198,7 +200,8 @@ public class AstDynamicForm extends AstForm {
                 rules.add(spec.inputType == InputType.CHECKBOX
                         ? new RequiredCheckedRule(spec.label) : new RequiredRule());
             }
-            if (spec.regex != null) rules.add(new RegexRule(spec.regex, spec.label + " 格式不正确"));
+            if (spec.regex != null) rules.add(new RegexRule(spec.regex,
+                    AstMessages.getFmt("dynamicform.rule.invalidFormat", spec.label)));
             if (spec.inputType == InputType.NUMBER) rules.add(new TypeRule(TypeRule.Kind.NUMBER));
             if (spec.inputType == InputType.DATE) rules.add(new TypeRule(TypeRule.Kind.DATE));
             addField(spec.label, createInput(spec), rules.toArray(new ValidationRule[0]));
