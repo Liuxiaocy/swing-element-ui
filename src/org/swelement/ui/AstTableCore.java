@@ -2656,7 +2656,15 @@ class AstTableCore extends JComponent {
             leafForPaint = t.convertColumnIndexToModel(column);
             setHorizontalAlignment(((CoreTable) t).swingAlign(src.getLeafColumns().get(leafForPaint)));
             // T2：有组列时顶部让出组行高度，默认垂直居中的标题/文字落位到叶子行带
-            setBorder(BorderFactory.createEmptyBorder(groupRowHeight(), CELL_PAD_X, 0, CELL_PAD_X));
+            // P1 §1.1 R1 快修：非左对齐的锚点在右缘——右边距必须加上图标带宽，否则
+            // 省略后的串仍锚在 w−CELL_PAD_X，尾部压进图标带（RIGHT 对齐必现；CENTER
+            // 极端情况下 ~1px）。左对齐锚点在左缘，带宽度已由 availW 扣除，无需加。
+            int band = headerIconBandWidth(leafForPaint,
+                    t.getColumnModel().getColumn(column).getWidth());
+            int rightPad = CELL_PAD_X
+                    + (((CoreTable) t).swingAlign(src.getLeafColumns().get(leafForPaint))
+                       != SwingConstants.LEFT ? band : 0);
+            setBorder(BorderFactory.createEmptyBorder(groupRowHeight(), CELL_PAD_X, 0, rightPad));
             // P1 §1.1：文字可用宽避让右侧操作图标带（漏斗 + 排序 chevron，按列实际启用能力
             // 预留）；超宽省略号截断（AstSelect.ellipsize 同式 clipText），截断时 tooltip 提供
             // 完整标题（内容显示硬规则：不硬裁剪、全名可达）。
@@ -3468,6 +3476,25 @@ class AstTableCore extends JComponent {
             : "P1 §1.1⑴ 文字墨迹与图标带无交叠（可用宽 42 → 文字 ≤ x=58；漏斗 [70, 82)）";
         assert hasInk(bimg12, 70, 8, 96, 28, hbg12)
             : "P1 §1.1⑴ 图标带墨迹照常（漏斗 + 中性 chevron，避让不删图标）";
+        // ⑴b 审查 R1：右对齐表头同场景避让——右边距加带宽后，省略串锚点左移，
+        //    文字墨迹不得压进图标带 [70, 96)（锚点修复对非 LEFT 对齐生效的回归钉）
+        AstTableModel hr12 = new AstTableModel(Arrays.asList(
+            new AstTableColumn("超长表头标题文字避让断言XYZ", 100, AstTable.Align.RIGHT, true,
+                AstTableColumn.Fixed.NONE, null),
+            new AstTableColumn("B", 200)));
+        hr12.addRow("a", "b");
+        final AstTableCore hrc12 = new AstTableCore(hr12);
+        hrc12.refresh();
+        hrc12.table.setSize(300, 96);
+        hrc12.table.doLayout();
+        JTableHeader hh12r = hrc12.table.getTableHeader();
+        hh12r.setSize(300, 36);
+        BufferedImage bimg12r = new BufferedImage(300, 36, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D bg12r = bimg12r.createGraphics();
+        hh12r.paint(bg12r);
+        bg12r.dispose();
+        assert !hasInk(bimg12r, 70, 8, 96, 28, hbg12)
+            : "P1 §1.1⑴b 右对齐表头文字墨迹不压图标带（右边距含带宽）";
         // ⑵ 极窄列（40 < 44：无漏斗、仅 chevron 槽 8 + 间距 6 → 可用宽 = 40−32−14 < 0）：
         //    文字整体让位（空文本，图标优先），标题经 tooltip 可达
         AstTableModel tn12 = new AstTableModel(Arrays.asList(

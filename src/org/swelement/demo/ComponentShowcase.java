@@ -4356,9 +4356,10 @@ public class ComponentShowcase {
         // ---- FULLSCREEN 全屏遮罩（demo 补齐批 3）：作为宿主窗口 GlassPane，全屏冻结
         //     鼠标/键盘事件；防锁死——2.5 秒后 Timer 自动 hideLoading 解冻（组件契约：
         //     hideLoading 淡出后 FULLSCREEN 自行 setVisible(false)）。
-        p.add(caption("全屏遮罩（Mode.FULLSCREEN：GlassPane 冻结输入，2.5 秒自动解除）"));
+        // 审查 Minor④：两功能块页面整页面板化——全屏遮罩块同样入 section 卡片
         final AstLoading[] fsLoader = {null};
-        p.add(row(null,
+        p.add(section("全屏遮罩（Mode.FULLSCREEN：GlassPane 冻结输入，2.5 秒自动解除）",
+                row(null,
                 trigger("全屏提交（自动关闭）", new Runnable() { public void run() {
                     if (frame == null) return;
                     if (fsLoader[0] == null) {          // 惰性单例：首次点击才装 GlassPane
@@ -4373,7 +4374,7 @@ public class ComponentShowcase {
                         }
                     }).start();
                 }}),
-                lbl("全屏期间鼠标/键盘被冻结（演示限时自动解锁）")));
+                lbl("全屏期间鼠标/键盘被冻结（演示限时自动解锁）"))));
         return p;
     }
 

@@ -46,7 +46,8 @@ public class AstTooltip {
     private static final IdentityHashMap<JComponent, Timer> pendingTimers = new IdentityHashMap<JComponent, Timer>();
     /**
      * 动态 Provider（{@link #attachDynamic}）：悬停点 → 文案，返回 null = 该点无提示内容
-     * （不弹）。WeakHashMap（键弱引用）：宿主组件被丢弃后条目自动回收——构造器即挂载的
+     * （不弹）。dynamicProviders 值为弱引用：文本 Provider 本身可随宿主回收（宿主组件条目
+     * 仍由 attached 强持有，与既有 attach 生命周期口径一致——长生命周期控件应显式 detach）——构造器即挂载的
      * 组件无法像显式 attach 的长生命周期控件那样依赖调用方 detach（JComponent 不覆写
      * equals/hashCode，键等价即引用等价）。
      */
