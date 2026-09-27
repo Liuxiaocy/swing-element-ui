@@ -1,16 +1,22 @@
 package org.swelement.ui;
 
+import org.swelement.core.AnimatedPopup;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.core.theme.Space;
 import org.swelement.framework.AstDisplayComponent;
 import org.swelement.framework.util.AstMessages;
 
+import javax.swing.JFrame;
+import javax.swing.JLayeredPane;
+import javax.swing.SwingUtilities;
 import java.awt.Color;
+import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.event.MouseEvent;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
@@ -39,9 +45,11 @@ import java.util.List;
  * 间距全部取 Space 枚举 token（律 1）；标题带 = titleFont 行高 + spaceSm；
  * preferredSize 按内容计算（宽 = 2×内边距 + columns×{@value #PREFERRED_COL_W}）。
  * 超宽文本省略号（AstTable.clipText 同式惯例；退化槽宽连省略号都放不下时返回空串、
- * 不越槽），截断项悬停显示完整内容（内容显示硬规则：省略号截断 + tooltip，
- * 文案按悬停条目动态解析）；无编辑交互（静态展示，spec §3——"无 hover/编辑"
- * 指 V1 无交互式编辑，截断项 tooltip 按内容显示硬规则保留，2026-09-24 实施裁定）。
+ * 不越槽），截断项悬停显示完整内容（内容显示硬规则：省略号截断 + tooltip，文案按
+ * 悬停条目动态解析——P2 起经库内 {@link AstTooltip#attachDynamic} 挂载，样式与库内
+ * 自绘统一；悬停停驻时按当前宽度解析，条目/尺寸变更天然免失效）；无编辑交互
+ * （静态展示，spec §3——"无 hover/编辑"指 V1 无交互式编辑，截断项 tooltip 按
+ * 内容显示硬规则保留，2026-09-24 实施裁定）。
  *
  * <p>V1 范围裁定：静态键值对列表。动态增删条目的局部刷新（数据变更走
  * revalidate+repaint 全量重绘）、value 自定义 renderer、每项独立 loading 均不做。
@@ -100,10 +108,15 @@ public class AstDescriptions extends AstDisplayComponent {
     public AstDescriptions(int columns) {
         if (columns < 1) throw new IllegalArgumentException("columns must be >= 1: " + columns);
         this.columns = columns;
-        // 接入 ToolTipManager：注册哨兵为空串，实际文案经 getToolTipText(MouseEvent)
-        // 按悬停条目动态解析（截断项 tooltip，内容显示硬规则；最简正确形态——
-        // 截断与否依赖当前宽度，只在悬停时计算，条目/尺寸变更天然免失效）
-        setToolTipText("");
+        // 截断项 tooltip（内容显示硬规则）：经库内 AstTooltip.attachDynamic 挂载（P2，
+        // 样式与库内自绘统一）。文案按悬停点在停驻到期时动态解析（fullTextAt）——截断与否
+        // 依赖当前宽度，只在悬停时计算，条目/尺寸变更天然免失效；未截断/悬停在条目外
+        // provider 返回 null → 不弹（语义与原 ToolTipManager 机制等价）
+        AstTooltip.attachDynamic(this, new java.util.function.Function<Point, String>() {
+            public String apply(Point p) {
+                return p == null ? null : fullTextAt(p.x, p.y);
+            }
+        });
     }
 
     // ==================== 公开 API ====================
@@ -321,23 +334,17 @@ public class AstDescriptions extends AstDisplayComponent {
         return contrastRatio(secondary, bg) >= 4.5f ? secondary : theme().getTextRegular();
     }
 
-    // ==================== tooltip（内容显示硬规则） ====================
-
-    /**
-     * 截断项悬停显示完整内容（内容显示硬规则：省略号截断 + tooltip 提供完整内容）。
-     * 文案按悬停点所在条目动态计算（见 {@link #fullTextAt}），未截断/悬停在
-     * 条目之外返回 null（不弹提示）。
-     */
-    @Override
-    public String getToolTipText(MouseEvent event) {
-        return fullTextAt(event.getX(), event.getY());
-    }
+    // ==================== tooltip（内容显示硬规则；P2 迁移 AstTooltip） ====================
 
     /**
      * 悬停点所在条目的完整内容：label 或 value 被省略号截断时返回其完整文本
      * （两者均截断时拼接 "label：value"）；均未截断或悬停点不在条目行带上
-     * 返回 null。截断判据与 paint 的 clipText 入参同口径（isLabelClipped/
+     * 返回 null（不弹提示）。截断判据与 paint 的 clipText 入参同口径（isLabelClipped/
      * isValueClipped，单一来源）。
+     *
+     * <p>经构造器挂载的 {@link AstTooltip#attachDynamic} Provider 在悬停停驻到期时
+     * 以当前悬停点调用本方法（按当下宽度解析——条目/尺寸变更天然免失效）；
+     * 原 {@code getToolTipText(MouseEvent)} 原生机制已移除（P2 迁移）。
      */
     private String fullTextAt(int px, int py) {
         if (items.isEmpty()) return null;
@@ -548,6 +555,8 @@ public class AstDescriptions extends AstDisplayComponent {
         }
         assert org.swelement.core.theme.ThemeManager.getCurrent().getName().equals(savedInk)
                 : "恢复探针主题现场";
+        // ⑻ P2 tooltip 迁移：挂载后 hover 端到端语义探针（AstTooltip 既有测试范式）
+        selfCheckTooltipProbe();
         System.out.println("AstDescriptions self-check OK");
     }
 
@@ -695,14 +704,15 @@ public class AstDescriptions extends AstDisplayComponent {
                 : "⑺ 短值全量墨迹 ±2px, got " + shortRm + " expect≈" + shortExpect;
 
         // ⑺ 扩展（审查）：截断项 tooltip 提供完整内容——超长 value → 完整文本；
-        // 短值未截断 → null（不提示）；覆写接线（MouseEvent 路径）同文案
+        // 短值未截断 → null（不提示）。P2 迁移后由构造器挂载的 AstTooltip.attachDynamic
+        // provider 承接：按悬停点解析（provider 语义探针），端到端 hover 见 ⑻
         assert d3.fullTextAt(lvr.x + 4, lvr.y + rh / 2).equals(longText)
                 : "截断 value 应有完整文本 tooltip";
-        assert d3.getToolTipText(new MouseEvent(d3, MouseEvent.MOUSE_MOVED, 0L, 0,
-                lvr.x + 4, lvr.y + rh / 2, 0, false)).equals(longText)
-                : "getToolTipText(MouseEvent) 应按悬停条目返回完整文本";
+        assert longText.equals(AstTooltip.resolveDynamicForTest(d3, new Point(lvr.x + 4, lvr.y + rh / 2)))
+                : "挂载后 provider 应按悬停点返回截断条目完整文本";
         assert d4.fullTextAt(svr.x + 4, svr.y + rh / 2) == null : "未截断不应有 tooltip";
-        assert "".equals(d3.getToolTipText()) : "tooltip 注册哨兵应为空串（文案动态解析）";
+        assert AstTooltip.resolveDynamicForTest(d4, new Point(svr.x + 4, svr.y + rh / 2)) == null
+                : "挂载后 provider 对未截断条目应返回 null（不弹 tooltip）";
 
         // 审查 M2：无边框 + 超长 label（自然宽 ≥ 槽宽）——label 省略号收于本槽内，
         // 退化 value 槽（宽 0）不画"…"，整行无任何墨迹越过本槽；tooltip = 完整 label
@@ -758,6 +768,112 @@ public class AstDescriptions extends AstDisplayComponent {
         d7.addItem("重填", "ok");
         assert d7.getItemCount() == 1 : "clearItems 后可重填";
         render(d7);
+    }
+
+    /**
+     * ⑻ P2 tooltip 迁移挂载后 hover 端到端探针（AstTooltip 既有测试范式：可见窗口 +
+     * 合成鼠标事件 + 停驻延迟）：
+     * ① 截断条目 hover → 共享弹层出现、文案 = 条目完整文本、气泡宽按文本放开
+     *    （宽 − 2×16 ≥ 文本宽 ⇒ 气泡内不再省略号——内容显示硬规则，320 默认上限不钳制）；
+     * ② 未截断条目 hover → 不弹（provider null 语义，行为与迁移前等价）。
+     * 收尾强制同步收起共享弹层并 dispose 窗口（防悬挂 Timer 拖住自检 JVM）。
+     */
+    private static void selfCheckTooltipProbe() {
+        final String longText = "这是一条非常长的备注内容用于验证省略号裁剪不超过本格边界ABCDEFG";
+        final Throwable[] err = {null};
+        final JFrame[] jfHolder = {null};
+        final AstDescriptions[] dHolder = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                AstDescriptions d = new AstDescriptions(1); // 构造即挂载 attachDynamic
+                d.addItem("备注", longText);
+                d.setSize(240, 100);
+                JFrame jf = new JFrame("AstDescriptions tooltip self-check");
+                jf.setSize(800, 600);
+                jf.getContentPane().setLayout(null);
+                d.setBounds(40, 40, 240, 100);
+                jf.getContentPane().add(d);
+                jfHolder[0] = jf;
+                dHolder[0] = d;
+                jf.setVisible(true);
+                Rectangle vr = d.valueRect(0);
+                d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_ENTERED,
+                        System.currentTimeMillis(), 0, vr.x + 4, vr.y + vr.height / 2, 0, false));
+            }});
+        } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        try { Thread.sleep(AstTooltip.SHOW_DELAY_MS + 150); } catch (InterruptedException ignore) {}
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    JLayeredPane lp = jfHolder[0].getLayeredPane();
+                    AnimatedPopup shown = null;
+                    for (int i = 0; i < lp.getComponentCount(); i++) {
+                        Component c = lp.getComponent(i);
+                        if (c instanceof AnimatedPopup) { shown = (AnimatedPopup) c; break; }
+                    }
+                    assert shown != null : "⑻ 截断条目 hover 后应弹出 AstTooltip 共享弹层";
+                    assert longText.equals(AstTooltip.currentTextForTest())
+                            : "⑻ tooltip 文案应为悬停截断条目完整文本, got "
+                              + AstTooltip.currentTextForTest();
+                    // 气泡宽放开（P2 增强）：宽 = 文本宽 + 2×PAD_X(16)（省略判据同口径）
+                    // → 气泡内不再省略号（内容显示硬规则；320 默认上限不钳制动态文案）
+                    FontMetrics fm = dHolder[0].getFontMetrics(
+                            org.swelement.core.theme.ThemeManager.getCurrent().getFontSmall());
+                    int balloonW = shown.getWidth() - 2 * AnimatedPopup.shadowPad();
+                    assert balloonW >= fm.stringWidth(longText) + 32
+                            : "⑻ 气泡宽应容下完整文本（宽-32≥文本宽 ⇒ paint 不省略）, got " + balloonW
+                              + " textW=" + fm.stringWidth(longText);
+                    // ② 退出 → 收起；解绑本探针的一次性挂载
+                    AstDescriptions d = dHolder[0];
+                    d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_EXITED,
+                            System.currentTimeMillis(), 0, -1, -1, 0, false));
+                    AstTooltip.detach(d);
+                } finally {
+                    AstTooltip.hideSharedForTest(); // 同步收起共享弹层（防悬挂 Timer 拖住 JVM）
+                    jfHolder[0].dispose();
+                }
+            }});
+        } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+
+        // ② 未截断条目 hover：停驻到期 provider 解析为 null → 不弹（语义保持）
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                AstDescriptions d = new AstDescriptions(1);
+                d.addItem("备注", "OK");
+                d.setSize(240, 100);
+                JFrame jf = new JFrame("AstDescriptions tooltip none self-check");
+                jf.setSize(400, 300);
+                jf.getContentPane().setLayout(null);
+                d.setBounds(20, 20, 240, 100);
+                jf.getContentPane().add(d);
+                jfHolder[0] = jf;
+                dHolder[0] = d;
+                jf.setVisible(true);
+                Rectangle vr = d.valueRect(0);
+                d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_ENTERED,
+                        System.currentTimeMillis(), 0, vr.x + 4, vr.y + vr.height / 2, 0, false));
+            }});
+        } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        try { Thread.sleep(AstTooltip.SHOW_DELAY_MS + 150); } catch (InterruptedException ignore) {}
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    JLayeredPane lp = jfHolder[0].getLayeredPane();
+                    for (int i = 0; i < lp.getComponentCount(); i++) {
+                        assert !(lp.getComponent(i) instanceof AnimatedPopup)
+                                : "⑻ 未截断条目 hover 不应弹出任何 tooltip 弹层";
+                    }
+                    AstTooltip.detach(dHolder[0]);
+                } finally {
+                    AstTooltip.hideSharedForTest();
+                    jfHolder[0].dispose();
+                }
+            }});
+        } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
     }
 
     /** IAE 断言助手：应抛且消息含指定片段（house rule：消息附 offending 值）。 */

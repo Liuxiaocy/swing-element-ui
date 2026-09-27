@@ -10,6 +10,8 @@ import java.awt.event.*;
 import java.awt.geom.RoundRectangle2D;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.WeakHashMap;
+import java.util.function.Function;
 
 /**
  * Tooltip 提示。通过 attach 静态方法为 JComponent 绑定文本和方向/主题。
@@ -18,6 +20,15 @@ import java.util.IdentityHashMap;
  *   AstTooltip.attach(btn, "点此保存");
  *   AstTooltip.attach(btn, "编辑内容", AnimatedPopup.Direction.RIGHT, AstTooltip.Effect.LIGHT);
  *   AstTooltip.detach(btn);
+ *
+ * <p><b>动态文案（P2 增强，2026-09-27）</b>：悬停时才知晓文案的自绘组件（如
+ * AstDescriptions 截断条目 tooltip——截断与否依赖当前宽度，只在悬停时计算）用
+ * {@link #attachDynamic} 挂载 Provider：{@code AstTooltip.attachDynamic(target,
+ * point -> point.x < 40 ? "左半区提示" : null)}。悬停停驻 {@value #SHOW_DELAY_MS}ms 后
+ * 按当前悬停点解析文案；null = 该点无提示内容（不弹，如未截断条目）；组件内移动即
+ * 收起并按新悬停点重新停驻计时（ToolTipManager「移动即隐藏、停驻重显示」同语义），
+ * 条目/尺寸变更天然免失效。动态文案气泡宽按文本放开（不受 320 默认上限钳制省略——
+ * Provider 返回非 null 即「须完整显示」的内容显示硬规则语义）。
  */
 public class AstTooltip {
 
@@ -34,11 +45,32 @@ public class AstTooltip {
     private static final IdentityHashMap<JComponent, MouseAdapter> mouseAdapters = new IdentityHashMap<JComponent, MouseAdapter>();
     private static final IdentityHashMap<JComponent, Timer> pendingTimers = new IdentityHashMap<JComponent, Timer>();
     /**
+     * 动态 Provider（{@link #attachDynamic}）：悬停点 → 文案，返回 null = 该点无提示内容
+     * （不弹）。WeakHashMap（键弱引用）：宿主组件被丢弃后条目自动回收——构造器即挂载的
+     * 组件无法像显式 attach 的长生命周期控件那样依赖调用方 detach（JComponent 不覆写
+     * equals/hashCode，键等价即引用等价）。
+     */
+    private static final WeakHashMap<JComponent, Function<Point, String>> dynamicProviders =
+            new WeakHashMap<JComponent, Function<Point, String>>();
+    /** 各动态目标最近悬停点（组件坐标；弱键理由同 {@link #dynamicProviders}）。 */
+    private static final WeakHashMap<JComponent, Point> lastMouse = new WeakHashMap<JComponent, Point>();
+    /**
      * 气泡内边距：上下 8px / 左右 16px。
      * 间距 S3/R1：左右 12→16 = getSpaceMd() 尺码档；上下 6→8 = getSpaceSm() 尺码档
      * （文字↔边框慷慨化；静态常量直取）。文本不得贴气泡边（bug 回归：显示框与文本高度一样）。
      */
     private static final int PAD_X = 16, PAD_Y = 8;
+    /**
+     * 气泡首选宽上限默认档（px）：静态 {@link #attach} 文案恒 320（既有口径零变化，
+     * 超宽气泡内省略号——静态文案本就来自调用方，可自行精简）。
+     */
+    private static final int DEFAULT_MAX_W = 320;
+    /**
+     * 当前气泡首选宽上限：静态展示恒 {@link #DEFAULT_MAX_W}；动态 Provider 文案在
+     * {@link #showPopupFor} 显示时按「文本宽 + 2×PAD_X」放开（Provider 返回非 null 即
+     * 「须完整显示」的内容显示硬规则语义，气泡内不再人工省略）。隐藏/解绑/静态展示复位。
+     */
+    private static int maxBalloonWidth = DEFAULT_MAX_W;
     private static final AnimatedPopup sharedPopup;
     private static final AstAbstractComponent balloon;
     private static String currentText;
@@ -98,7 +130,8 @@ public class AstTooltip {
                 FontMetrics fm = getFontMetrics(f);
                 int w = 2 * PAD_X + fm.stringWidth(currentText == null ? "" : currentText);
                 int h = fm.getHeight() + 2 * PAD_Y;
-                w = Math.min(320, Math.max(48, w));
+                // 上限 = maxBalloonWidth（默认 320；动态文案显示时按文本宽放开——内容显示硬规则）
+                w = Math.min(maxBalloonWidth, Math.max(48, w));
                 return new Dimension(w, h);
             }
             @Override public Dimension getMinimumSize() { return getPreferredSize(); }
@@ -171,6 +204,73 @@ public class AstTooltip {
     }
 
     /**
+     * 为指定的 JComponent 绑定<b>动态</b> Tooltip 提示（悬停时按悬停点解析文案）。
+     * 使用默认方向（下方）和深色主题。
+     *
+     * @param target   要绑定 Tooltip 的组件，不能为 null
+     * @param provider 悬停点（组件坐标）→ 文案；返回 null = 该点无提示内容（不弹），不能为 null
+     * @throws IllegalArgumentException 如果 target 或 provider 为 null
+     */
+    public static void attachDynamic(JComponent target, Function<Point, String> provider) {
+        attachDynamic(target, provider, AnimatedPopup.Direction.BELOW, Effect.DARK);
+    }
+
+    /**
+     * 为指定的 JComponent 绑定<b>动态</b> Tooltip 提示（P2 增强，向后兼容新增）。
+     * 与 {@link #attach} 同一共享弹层与停驻计时（{@value #SHOW_DELAY_MS}ms），区别仅在
+     * 文案来源：计时到期显示时按当前悬停点调用 provider 解析（悬停语义 = 按当下组件
+     * 宽度/内容计算，条目与尺寸变更天然免失效）。
+     * <ul>
+     *   <li>provider 返回 null = 当前悬停点无提示内容 → 不显示（如自绘组件的未截断条目）；</li>
+     *   <li>组件内 mouseMoved 即收起现有弹层并重新停驻计时（ToolTipManager「移动即隐藏、
+     *       停驻重显示」同语义，文案在停驻到期时重新解析）；</li>
+     *   <li>非 null 文案按文本宽放开气泡宽上限（不气泡内省略——内容显示硬规则）；</li>
+     *   <li>provider 存弱键映射，宿主组件丢弃后自动回收；再次 attach/attachDynamic/detach
+     *       均会先解绑旧绑定（与 attach 同口径）。</li>
+     * </ul>
+     *
+     * @param target   要绑定 Tooltip 的组件，不能为 null
+     * @param provider 悬停点（组件坐标）→ 文案；返回 null = 该点无提示内容（不弹），不能为 null
+     * @param dir      Tooltip 弹出的方向，不能为 null
+     * @param effect   Tooltip 的主题效果（DARK 深色 / LIGHT 浅色），不能为 null
+     * @throws IllegalArgumentException 如果任意参数为 null
+     */
+    public static void attachDynamic(JComponent target, Function<Point, String> provider,
+                                     AnimatedPopup.Direction dir, Effect effect) {
+        if (target == null) throw new IllegalArgumentException("target JComponent must not be null");
+        if (provider == null) throw new IllegalArgumentException("tooltip text provider must not be null");
+        if (dir == null) throw new IllegalArgumentException("direction must not be null");
+        if (effect == null) throw new IllegalArgumentException("effect must not be null");
+        detach(target);
+        // 占位绑定：attached 条目让既有 scheduleShow/showPopupFor 机制照常触发，
+        // 文案在显示时刻经 provider 按悬停点解析（见 showPopupFor 动态分支）
+        attached.put(target, new Attached("", dir, effect));
+        dynamicProviders.put(target, provider);
+        MouseAdapter ma = new MouseAdapter() {
+            @Override public void mouseEntered(MouseEvent e) {
+                lastMouse.put(target, e.getPoint());
+                scheduleShow(target);
+            }
+            @Override public void mouseMoved(MouseEvent e) {
+                // 移动即重解析：记录新悬停点 → 收起现有弹层/待触发计时 → 重新停驻计时
+                // （文案在计时到期时按当前悬停点与当前宽度重新计算）
+                lastMouse.put(target, e.getPoint());
+                cancelPendingAndHide(target);
+                scheduleShow(target);
+            }
+            @Override public void mouseExited(MouseEvent e) {
+                cancelPendingAndHide(target);
+            }
+            @Override public void mousePressed(MouseEvent e) {
+                cancelPendingAndHide(target);
+            }
+        };
+        target.addMouseListener(ma);
+        target.addMouseMotionListener(ma);
+        mouseAdapters.put(target, ma);
+    }
+
+    /**
      * 解除目标组件上之前绑定的 Tooltip。
      * 停止待触发的显示定时器、移除鼠标监听器、隐藏弹出的 Tooltip。
      *
@@ -180,13 +280,20 @@ public class AstTooltip {
     public static void detach(JComponent target) {
         if (target == null) throw new IllegalArgumentException("target JComponent must not be null");
         MouseAdapter ma = mouseAdapters.remove(target);
-        if (ma != null) target.removeMouseListener(ma);
+        if (ma != null) {
+            target.removeMouseListener(ma);
+            // attachDynamic 把同一适配器挂为 mouse+motion 双监听（remove 对未注册者无操作）
+            target.removeMouseMotionListener(ma);
+        }
         Timer t = pendingTimers.remove(target);
         if (t != null) t.stop();
         attached.remove(target);
+        dynamicProviders.remove(target);
+        lastMouse.remove(target);
         if (currentInvoker == target) {
             sharedPopup.hideWithAnimation(null);
             currentInvoker = null;
+            maxBalloonWidth = DEFAULT_MAX_W;
         }
     }
 
@@ -228,14 +335,27 @@ public class AstTooltip {
         if (currentInvoker == target) {
             sharedPopup.hideWithAnimation(null);
             currentInvoker = null;
+            maxBalloonWidth = DEFAULT_MAX_W;
         }
     }
 
     /** 为目标组件和绑定信息实际显示弹出层。 */
     private static void showPopupFor(JComponent target, Attached at) {
         if (!target.isShowing()) return;
+        // 动态分支：文案在显示时刻按当前悬停点解析（null = 该点无提示内容 → 不显示）
+        Function<Point, String> provider = dynamicProviders.get(target);
+        String text;
+        if (provider != null) {
+            Point p = lastMouse.get(target);
+            text = p == null ? null : provider.apply(p);
+            if (text == null) return;
+            maxBalloonWidth = relaxedMaxWidth(text);
+        } else {
+            text = at.text;
+            maxBalloonWidth = DEFAULT_MAX_W;
+        }
         currentInvoker = target;
-        currentText = at.text;
+        currentText = text;
         currentEffect = at.effect;
         // 注意：不得对 sharedPopup 调 setPreferredSize(balloon 首选尺寸) ——
         // AnimatedPopup.show 把弹层首选尺寸当作含 2×阴影外扩(8px)的总 bounds 使用，
@@ -246,6 +366,19 @@ public class AstTooltip {
         // 气泡实际留白即 getPreferredSize 里的 6px 上下 / 12px 左右。
         balloon.setSize(balloon.getPreferredSize());
         sharedPopup.show(target, at.dir);
+    }
+
+    /**
+     * 动态文案的气泡首选宽上限：≥ 文本宽 + 2×PAD_X，即 balloon.paintComponent 的
+     * 省略号分支不再触发（省略判据 = 文本宽 &gt; 宽 − 2×PAD_X，与绘制同口径）——
+     * 动态文案是「须完整显示」的内容（内容显示硬规则），不在气泡内二次截断；
+     * 下限仍 {@link #DEFAULT_MAX_W}（短文案维持既有视觉）。字体度量取当前主题
+     * small 档（与 balloon 首选尺寸/绘制同一来源）。
+     */
+    private static int relaxedMaxWidth(String text) {
+        FontMetrics fm = balloon.getFontMetrics(
+                org.swelement.core.theme.ThemeManager.getCurrent().getFontSmall());
+        return Math.max(DEFAULT_MAX_W, 2 * PAD_X + fm.stringWidth(text));
     }
 
     /** 递归遍历容器子组件，按类名包含的片段查找匹配组件，返回第 idx 个匹配项。用于测试场景。 */
@@ -264,6 +397,27 @@ public class AstTooltip {
         return idx < out.size() ? out.get(idx) : null;
     }
 
+    // ==================== 自检探针（包私有，宿主组件自检复用；非公共 API） ====================
+
+    /**
+     * 自检探针：目标组件动态 Provider 按悬停点解析的文案。
+     * 未挂动态 Provider（含已 detach）返回 null——宿主组件（AstDescriptions）用它断言
+     * 「挂载后 provider 按悬停点返回截断条目全文 / 非截断条目返回 null」语义。
+     */
+    static String resolveDynamicForTest(JComponent target, Point p) {
+        Function<Point, String> f = dynamicProviders.get(target);
+        return f == null ? null : f.apply(p);
+    }
+
+    /** 自检探针：当前共享弹层文案（宿主组件 hover 端到端探针断言完整文案用）。 */
+    static String currentTextForTest() { return currentText; }
+
+    /**
+     * 自检探针：强制同步收起共享弹层（{@code setVisible(false)} → hidePopup 同步移除，
+     * 与本类 selfCheck finally 收尾同口径）——宿主组件 hover 探针收尾防悬挂 Timer 拖住 JVM。
+     */
+    static void hideSharedForTest() { sharedPopup.setVisible(false); }
+
     /** 自检方法：校验参数校验逻辑、EDT 下 Tooltip 显示/隐藏流程、DARK/LIGHT 主题渲染等。 */
     static void selfCheck() {
         boolean threw = false;
@@ -277,6 +431,29 @@ public class AstTooltip {
         assert threw : "null effect must throw IAE";
         try { AstTooltip.detach(null); } catch (IllegalArgumentException iae) { threw = true; }
         assert threw;
+
+        // P2 增强：attachDynamic 参数校验（与 attach 同口径）
+        Function<Point, String> okProvider = new Function<Point, String>() {
+            public String apply(Point p) { return "dyn"; }
+        };
+        threw = false;
+        try { AstTooltip.attachDynamic(null, okProvider); } catch (IllegalArgumentException iae) { threw = true; }
+        assert threw : "null target must throw IAE (dynamic)"; threw = false;
+        try { AstTooltip.attachDynamic(new JLabel(), null); } catch (IllegalArgumentException iae) { threw = true; }
+        assert threw : "null provider must throw IAE"; threw = false;
+        try { AstTooltip.attachDynamic(new JLabel(), okProvider, null, Effect.DARK); } catch (IllegalArgumentException iae) { threw = true; }
+        assert threw : "null dir must throw IAE (dynamic)"; threw = false;
+        try { AstTooltip.attachDynamic(new JLabel(), okProvider, AnimatedPopup.Direction.ABOVE, null); } catch (IllegalArgumentException iae) { threw = true; }
+        assert threw : "null effect must throw IAE (dynamic)";
+
+        // P2 增强：detach 清理动态 Provider（再 attach 静态文案不得串入旧 provider）
+        JLabel dynTarget = new JLabel();
+        AstTooltip.attachDynamic(dynTarget, okProvider);
+        assert "dyn".equals(AstTooltip.resolveDynamicForTest(dynTarget, new Point(1, 1)))
+                : "挂载后探针应返回 provider 解析文案";
+        AstTooltip.detach(dynTarget);
+        assert AstTooltip.resolveDynamicForTest(dynTarget, new Point(1, 1)) == null
+                : "detach 应移除动态 Provider";
 
         final Throwable[] err = {null};
         final JFrame[] jfHolder = {null};
