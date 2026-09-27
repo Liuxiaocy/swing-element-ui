@@ -75,6 +75,10 @@ public final class AstMessages {
                 ResourceBundle base = ResourceBundle.getBundle(BUNDLE_BASE, Locale.ROOT, UTF8_CONTROL);
                 return base.getString(key);
             } catch (java.util.MissingResourceException e2) {
+                // 三级回落终点仍缺键 = 资源/类不同步（旧构建产物混跑）或键名笔误。
+                // 门禁/自检全程 -ea：此处立即爆，把「静默裸键上界面」变成构建期错误；
+                // 生产（无 -ea）维持静默回落键名，契约不变。
+                assert false : "i18n 键在三包中均缺失（检查 out 内 resources 是否为最新构建）: " + key;
                 return key;
             }
         }
