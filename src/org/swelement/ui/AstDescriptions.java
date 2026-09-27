@@ -55,10 +55,11 @@ public class AstDescriptions extends AstDisplayComponent {
     public enum Align { LEFT, CENTER, RIGHT }
 
     /**
-     * 单元格文本水平内边距（px）：对齐 AstTableCore.CELL_PAD_X（12）口径
+     * 单元格文本水平内边距（px）：对齐 AstTableCore.CELL_PAD_X（16）口径
      * （裁定 Ruling-2；单元格内边距为组件级常量，语义层无对应用途 token）。
+     * 间距 S2：12 系→16（四文件同源联动；边框格渲染/clip/墨迹探针公式自动跟随）。
      */
-    static final int CELL_PAD_X = 12;
+    static final int CELL_PAD_X = 16;
 
     /**
      * 首选列宽（px）：preferred 宽 = 2×内边距 + columns × 本值。
@@ -195,8 +196,9 @@ public class AstDescriptions extends AstDisplayComponent {
 
     // ==================== 几何（paint 与 selfCheck 单一来源） ====================
 
-    /** 组件内边距：语义 element 档（Space.MD → 16，确定性律 1）。 */
-    int pad() { return Space.MD.resolve(theme()); }
+    /** 组件内边距：语义 group 档（Space.LG → 24，确定性律 1）。
+     * 间距 S2：容器慷慨化 element(16)→group(24)；preferred 宽/高与全部墨迹探针经本方法公式自动跟随。 */
+    int pad() { return Space.LG.resolve(theme()); }
 
     /** 行高：default 档 32（theme().getControlHeight(SizeTier.DEFAULT)，确定性律 2，全主题唯一）。 */
     int rowH() { return theme().getControlHeight(SizeTier.DEFAULT); }

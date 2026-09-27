@@ -342,12 +342,12 @@ public class AstCard extends AstDisplayComponent {
         // headerActions align to the right; use full width minus 8+8 from edges, full 48 title bar height
         headerActions.setBounds(x, y, Math.max(0, w), titleH);
         headerActions.setVisible(titleH > 0);
-        // content body padded 语义 token getSpaceElement() top/bottom/left/right（语义层：
-        // 组件内边距基准，三层映射 element → 尺码层 md 档 → 16px。T3 间距 token 化时
-        // 上下 16 零变化；左右 20→16 统一到 element 基准，标题左缘同步对齐），
+        // content body padded 语义 token getSpaceGroup() top/bottom/left/right（语义层：
+        // 组件内边距基准，三层映射 group → 尺码层 lg 档 → 24px。T3 间距 token 化取 element；
+        // 间距 S2 容器慷慨化 element→group（16→24），标题左缘同步对齐），
         // below title bar separator line (drawn at y+titleH)
         if (content != null) {
-            int padTB = theme().getSpaceElement(), padLR = theme().getSpaceElement();
+            int padTB = theme().getSpaceGroup(), padLR = theme().getSpaceGroup();
             int contentY = y + titleH + padTB;
             int contentH = Math.max(0, h - titleH - 2 * padTB);
             int contentX = x + padLR;
@@ -367,7 +367,7 @@ public class AstCard extends AstDisplayComponent {
     public Dimension getPreferredSize() {
         int titleH = isHeadless() ? 0 : 48;
         int pad = shadowPadPx(); // 带阴影态首选尺寸含四周阴影外边距
-        int padEl = theme().getSpaceElement(); // 内容区内边距语义 token（左右 + 上下各一档 element → md 档）
+        int padEl = theme().getSpaceGroup(); // 内容区内边距语义 token（S2：element→group，左右 + 上下各一档 → lg=24）
         int cw = content != null ? content.getPreferredSize().width + 2 * padEl + 2 * pad : 360;
         int ch = titleH + 2 * padEl + (content != null ? content.getPreferredSize().height : 160) + 2 * pad;
         return new Dimension(Math.max(240, cw), Math.max(120, ch));
@@ -466,7 +466,7 @@ public class AstCard extends AstDisplayComponent {
             shown = shown + ellipsis;
         }
         if (availableW > 20) {
-            g2.drawString(shown, bx + theme().getSpaceElement(), titleBaseline); // 与内容区左缘同一档（element → md）对齐
+            g2.drawString(shown, bx + theme().getSpaceGroup(), titleBaseline); // 与内容区左缘同一档（S2：group → lg=24）对齐
         }
         g2.dispose();
     }
@@ -510,22 +510,23 @@ public class AstCard extends AstDisplayComponent {
                 jf.add(c);
                 c.setBounds(0, 0, 520, 340);
                 c.doLayout();
-                // T3-2 间距 token 化：内容区四周内边距必须等于 getSpaceMd() 档（上下/左右统一 16）
-                int md = ThemeManager.getCurrent().getSpaceMd();
+                // T3-2 间距 token 化：内容区四周内边距必须等于 getSpaceGroup() 档
+                // （S2 容器慷慨化：element(md=16) → group(lg=24)，上下/左右统一 24）
+                int md = ThemeManager.getCurrent().getSpaceGroup();
                 assert c.getContent().getX() == md
-                        : "内容区左内边距应为 getSpaceMd()=" + md + ", got " + c.getContent().getX();
+                        : "内容区左内边距应为 getSpaceGroup()=" + md + ", got " + c.getContent().getX();
                 assert c.getContent().getY() == 48 + md
-                        : "内容区顶内边距应为 48+getSpaceMd()=" + (48 + md) + ", got " + c.getContent().getY();
+                        : "内容区顶内边距应为 48+getSpaceGroup()=" + (48 + md) + ", got " + c.getContent().getY();
                 assert c.getContent().getWidth() == 520 - 2 * md
-                        : "内容区左右内边距应各 getSpaceMd()=" + md + ", got 宽 " + c.getContent().getWidth();
+                        : "内容区左右内边距应各 getSpaceGroup()=" + md + ", got 宽 " + c.getContent().getWidth();
                 assert c.getContent().getHeight() == 340 - 48 - 2 * md
-                        : "内容区高应扣标题栏48+上下各一档 getSpaceMd(), got " + c.getContent().getHeight();
-                // 首选尺寸同源：宽 = 内容宽 + 左右各一档 md；高 = 标题栏48 + 上下各一档 md + 内容高
+                        : "内容区高应扣标题栏48+上下各一档 getSpaceGroup(), got " + c.getContent().getHeight();
+                // 首选尺寸同源：宽 = 内容宽 + 左右各一档 lg；高 = 标题栏48 + 上下各一档 lg + 内容高
                 // （均为下限钳制前的理论值，最小 240×120 由 getPreferredSize 内部保证）
                 assert c.getPreferredSize().width == Math.max(240, body.getPreferredSize().width + 2 * md)
-                        : "首选宽应含左右各一档 getSpaceMd(), got " + c.getPreferredSize().width;
+                        : "首选宽应含左右各一档 getSpaceGroup(), got " + c.getPreferredSize().width;
                 assert c.getPreferredSize().height == Math.max(120, 48 + 2 * md + body.getPreferredSize().height)
-                        : "首选高应含标题栏48+上下各一档 getSpaceMd(), got " + c.getPreferredSize().height;
+                        : "首选高应含标题栏48+上下各一档 getSpaceGroup(), got " + c.getPreferredSize().height;
                 // Force a single paintComponent for paint assertions
                 java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(520, 340, java.awt.image.BufferedImage.TYPE_INT_ARGB);
                 Graphics2D gg = img.createGraphics();

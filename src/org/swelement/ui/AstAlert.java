@@ -61,16 +61,19 @@ public class AstAlert extends AstContainerComponent {
     /** S-9：告警标题字体 = small 档 14 + BOLD（行内强调；绘制与 selfCheck 共用同一公式）。 */
     Font alertTitleFont() { return theme().getFontSmall().deriveFont(Font.BOLD); }
 
-    /** 内边距（标题/描述区域的上下留白）。 */
-    private static final int PAD = 12;
+    /** 内边距（标题/描述区域的上下留白）。间距 S2：12 系→16；首选高公式（computeFixedH）与绘制公式同步。 */
+    private static final int PAD = 16;
     /** 标题行高度（像素）。 */
     private static final int TITLE_LINE_H = 20;
     /** 描述行高度（像素）。 */
     private static final int DESC_LINE_H = 18;
+    /** 标题↔描述垂直间距（computeFixedH 高度公式与 paint 描述行 y 同源）。间距 S2：4→8（sm 档，R5 小 gap 上靠）。 */
+    private static final int TITLE_DESC_GAP = 8;
     /** 左侧内容区起始偏移（预留图标 + 间距）。 */
     private static final int LEFT_PAD = 40;
-    /** 右侧内容区内边距。 */
-    private static final int RIGHT_PAD = 16;
+
+    /** 右侧内容区内边距（S2 token 化：字面 16 → spaceMd 尺码层，值不变）。 */
+    private int rightPad() { return theme().getSpaceMd(); }
 
     /** 关闭动画完成后的回调。 */
     private Runnable onClosed;
@@ -178,7 +181,7 @@ public class AstAlert extends AstContainerComponent {
         super.doLayout();
         if (closeBtn != null) {
             int boxH = Math.min(getHeight(), computeFixedH(getWidth()));
-            closeBtn.setBounds(getWidth() - 16 - 20, (boxH - 20) / 2, 20, 20);
+            closeBtn.setBounds(getWidth() - rightPad() - 20, (boxH - 20) / 2, 20, 20); // S2：右内距字面 16 → rightPad() token
         }
     }
 
@@ -191,9 +194,9 @@ public class AstAlert extends AstContainerComponent {
      */
     private int computeFixedH(int availW) {
         if (desc == null) return 36; // 评审批 D：精简高 40→36
-        int descW = Math.max(20, availW - LEFT_PAD - RIGHT_PAD);
+        int descW = Math.max(20, availW - LEFT_PAD - rightPad());
         int lines = wrapLines(getFontMetrics(theme().getFontSmall()), desc, descW, 2).length;
-        return Math.max(36, PAD + TITLE_LINE_H + 4 + lines * DESC_LINE_H + PAD);
+        return Math.max(36, PAD + TITLE_LINE_H + TITLE_DESC_GAP + lines * DESC_LINE_H + PAD);
     }
 
     @Override public Dimension getPreferredSize() { return new Dimension(360, computeFixedH(360)); }
@@ -270,7 +273,7 @@ public class AstAlert extends AstContainerComponent {
         // EP Alert 为 4px 圆角无竖条
         g2.setClip(oldClip);
 
-        int availW = Math.max(20, w - LEFT_PAD - RIGHT_PAD);
+        int availW = Math.max(20, w - LEFT_PAD - rightPad());
         // 缺陷7修复：标题必须显式设色。历史实现标题色继承「竖条」的 setColor(typeColor)，
         // 评审批 D 移除竖条时把 setColor 一并删除——标题沿用画底的 bgTint 浅色，浅底浅字不可见。
         // 现按 EP Alert 语义（标题=textPrimary、描述=textRegular）显式设色，并断言 AA 对比度。
@@ -297,7 +300,7 @@ public class AstAlert extends AstContainerComponent {
             AstAlert.this.assertContrast(descColor, bgTint(type), "AstAlert 描述字 on 类型 tint 底");
             g2.setColor(new Color(descColor.getRed(), descColor.getGreen(), descColor.getBlue(), a));
             String[] lines = wrapLines(dfm, desc, availW, 2);
-            int y = PAD + TITLE_LINE_H + 4;
+            int y = PAD + TITLE_LINE_H + TITLE_DESC_GAP;
             for (String ln : lines) {
                 g2.drawString(ln, LEFT_PAD, y + dfm.getAscent());
                 y += DESC_LINE_H;
@@ -394,7 +397,9 @@ public class AstAlert extends AstContainerComponent {
         // 长描述 wrap + 截断：固定高度=2 行，绘制不抛异常且盒体不透明
         final AstAlert longA = new AstAlert(AstAlert.INFO, "标题",
                 "这是一段非常长的描述文字，用于测试自动换行与省略号截断功能是否正常生效，内容应当被限制在最多两行并以省略号结尾。", true);
-        assert longA.getPreferredSize().height >= 84 : "长描述应为 2 行固定高度(≥84)，实际=" + longA.getPreferredSize().height;
+        // S2 公式化：长描述 2 行固定高度 = PAD + 标题行 + 标题↔描述 gap + 2×描述行 + PAD（探针随常量走）
+        assert longA.getPreferredSize().height >= PAD + TITLE_LINE_H + TITLE_DESC_GAP + 2 * DESC_LINE_H + PAD
+                : "长描述应为 2 行固定高度, 实际=" + longA.getPreferredSize().height;
         final Throwable[] err2 = {null};
         try {
             Thread.sleep(350); // 等待入场动画完成，确保绘制时 alpha > 0
@@ -405,13 +410,13 @@ public class AstAlert extends AstContainerComponent {
                 try { longA.paint(gg); } finally { gg.dispose(); }
                 int aa = (img.getRGB(20, longA.getHeight() / 2) >>> 24) & 0xFF;
                 assert aa > 120 : "long desc alert box painted, alpha=" + aa;
-                // 类型图标（AstIcon.Type.INFO 矢量绘制）应出现在左侧图标位 (16..32, 14..30)：
+                // 类型图标（AstIcon.Type.INFO 矢量绘制）应出现在左侧图标位（完整模式 y 起 PAD，S2 探针公式化跟随）：
                 // 图标中心像素应为主题 info 色系（非盒体浅底 tint），且图标区非底色像素足够多
                 java.awt.Color infoInk = AstAlert.this.theme().getInfo();
                 java.awt.Color bgTint = AstAlert.this.bgTint(AstAlert.INFO);
                 int iconHits = 0;
                 for (int x = 16; x < 32; x++)
-                    for (int y = 14; y < 30; y++) {
+                    for (int y = PAD + 2; y < PAD + 18; y++) {
                         java.awt.Color p = new java.awt.Color(img.getRGB(x, y), true);
                         if (dist2(p, infoInk) < dist2(p, bgTint)) iconHits++;
                     }

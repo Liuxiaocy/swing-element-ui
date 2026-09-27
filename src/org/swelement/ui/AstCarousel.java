@@ -269,15 +269,16 @@ public class AstCarousel extends AstInteractiveComponent {
             int aw = 36, ah = 36;
             int ay = (h - ah) / 2;
             int a = Math.round(180 * arrowHover);
-            drawArrow(g2, 12, ay, aw, ah, true, a);
-            drawArrow(g2, w - aw - 12, ay, aw, ah, false, a);
+            int arrowPad = theme().getSpaceMd();   // S2：箭头↔边缘 12→16（md 档）
+            drawArrow(g2, arrowPad, ay, aw, ah, true, a);
+            drawArrow(g2, w - aw - arrowPad, ay, aw, ah, false, a);
         }
         // 指示点
         int dotR = 4;
-        int dotGap = 12;
+        int dotGap = theme().getSpaceSm();   // S2：指示点距 12→8（sm 档，点组收紧更精致）
         int dotsW = slides.size() * (dotR * 2) + (slides.size() - 1) * dotGap;
         int dx0 = (w - dotsW) / 2;
-        int dy = h - 16;
+        int dy = h - theme().getSpaceMd();   // S2：点↔底缘字面 16 → md token（值不变）
         for (int i = 0; i < slides.size(); i++) {
             int cx = dx0 + i * (dotR * 2 + dotGap) + dotR;
             if (i == current) {

@@ -85,8 +85,14 @@ public class AstLoading extends AstAbstractComponent {
     private static final int TEXT_MAX_W = 200;
     /** 文案最大行数：超限末行省略号截断，完整文案转 tooltip。 */
     private static final int MAX_TEXT_LINES = 5;
-    /** 多行文案行距附加值（px）：行高 = 字体高度 + 此值。 */
+    /** 多行文案行距附加值（px）：行高 = 字体高度 + 此值。S2 token 化：= Space.XS（4，值不变）。 */
     private static final int TEXT_LINE_GAP = 4;
+    /** spinner↔文字垂直间距（px）。S2：22→24（= Space.LG，R5 收编）。 */
+    private static final int SPINNER_TEXT_GAP = 24;
+    /** 加载卡横向内边距合计（px）：单行/换行卡宽公式共用。S2 token 化：= LG(24)+MD(16)（值不变）。 */
+    private static final int CARD_PAD_X_TOTAL = 24 + 16;
+    /** 单行文案测量加成（px，文字两侧呼吸）。S2 token 化：= LG(24)（值不变）。 */
+    private static final int TEXT_W_BREATHE = 24;
 
     /** 自定义遮罩底色（含 alpha）。null 表示使用模式默认色。 */
     private Color bgColor;                       // null = 用模式默认色
@@ -534,7 +540,7 @@ public class AstLoading extends AstAbstractComponent {
             g2.setColor(tc);
             g2.setFont(theme().getFontBase());
             int lineStep = fm.getHeight() + TEXT_LINE_GAP;
-            int tb = cyBase + r + 22 + fm.getAscent();
+            int tb = cyBase + r + SPINNER_TEXT_GAP + fm.getAscent();
             for (String ln : lines) {
                 int tx = cx - fm.stringWidth(ln) / 2;
                 g2.drawString(ln, tx, tb);
@@ -561,10 +567,10 @@ public class AstLoading extends AstAbstractComponent {
     private Dimension cardSize(FontMetrics fm, String[] lines) {
         int w = CARD_W, h = CARD_H;
         if (lines.length == 1) {
-            int tw = Math.min(TEXT_MAX_W, fm.stringWidth(text) + 24);
-            w = Math.max(CARD_W, tw + 40);
+            int tw = Math.min(TEXT_MAX_W, fm.stringWidth(text) + TEXT_W_BREATHE);
+            w = Math.max(CARD_W, tw + CARD_PAD_X_TOTAL);
         } else {
-            w = TEXT_MAX_W + 40;
+            w = TEXT_MAX_W + CARD_PAD_X_TOTAL;
             h = CARD_H + (lines.length - 1) * (fm.getHeight() + TEXT_LINE_GAP);
         }
         return new Dimension(w, h);

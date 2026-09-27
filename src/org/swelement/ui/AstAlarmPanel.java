@@ -129,8 +129,9 @@ public class AstAlarmPanel extends AstContainerComponent {
     static final int BREATH_CYCLE_MS = 1000;
     /** 呼吸竖条 alpha 下限（spec §2 0.35↔1.0）。 */
     static final float BREATH_ALPHA_MIN = 0.35f;
-    /** 文本/按钮水平内边距（px）：对齐 AstDescriptions.CELL_PAD_X = 12（AstTableCore 口径）。 */
-    static final int TEXT_PAD = 12;
+    /** 文本/按钮水平内边距（px）：对齐 AstDescriptions.CELL_PAD_X = 16（AstTableCore 口径）。 */
+    // 间距 S2：12 系→16（四文件同源联动；命中/tooltip 探针 BAR_W+TEXT_PAD+2 常量跟随）。
+    static final int TEXT_PAD = 16;
     /** 按钮内边距/徽标 pill 内边距（px）：spaceSm 档 8。 */
     static final int BTN_PAD_X = 8;
     /** 滚动面板首选宽（px）：面板首选宽 = 本值 + 2×spaceMd。 */
@@ -414,10 +415,14 @@ public class AstAlarmPanel extends AstContainerComponent {
     /** 标题行带高（px）：fontTitle 行高。 */
     int headerH() { return getFontMetrics(theme().getFontTitle()).getHeight(); }
 
-    /** 组件内边距：四周 spaceMd；顶部额外让出标题行带 + spaceSm（BorderLayout 经此取值）。 */
+    /** 组件四周内边距（单一来源）：spaceLg。
+     * 间距 S2：容器四周 16→24（getInsets/标题绘制/徽标几何同源引用，探针自动跟随）。 */
+    int containerPad() { return theme().getSpaceLg(); }
+
+    /** 组件内边距：四周 containerPad；顶部额外让出标题行带 + spaceMd（S2：标题↔内容 8→16）。 */
     @Override public Insets getInsets() {
-        int pad = theme().getSpaceMd();
-        return new Insets(pad + headerH() + theme().getSpaceSm(), pad, pad, pad);
+        int pad = containerPad();
+        return new Insets(pad + headerH() + theme().getSpaceMd(), pad, pad, pad);
     }
 
     /** 「确认」按钮文案（i18n 键 alarm.confirm）：布局测量与绘制共用同一取值（R1 同源）。 */
@@ -467,7 +472,7 @@ public class AstAlarmPanel extends AstContainerComponent {
 
     /** 标题行带（面板坐标；徽标隐藏探针用）。 */
     Rectangle headerRegionInPanel() {
-        int pad = theme().getSpaceMd();
+        int pad = containerPad();
         return new Rectangle(pad, 0, Math.max(0, getWidth() - 2 * pad), getInsets().top);
     }
 
@@ -478,7 +483,7 @@ public class AstAlarmPanel extends AstContainerComponent {
         FontMetrics fm = getFontMetrics(theme().getFontCaption());
         int w = fm.stringWidth(AstMessages.getFmt("alarm.unacknowledged", n)) + 2 * BTN_PAD_X;
         int h = fm.getHeight() + 6;
-        int pad = theme().getSpaceMd();
+        int pad = containerPad();
         int x = getWidth() - pad - w;
         int y = Math.max(pad, pad + (headerH() - h) / 2);
         return new Rectangle(x, y, w, h);
@@ -517,7 +522,7 @@ public class AstAlarmPanel extends AstContainerComponent {
 
     /** 标题行："报警"（textPrimary）+ 右侧未确认徽标 pill（N=0 隐藏）。 */
     private void paintHeader(Graphics2D g2) {
-        int pad = theme().getSpaceMd();
+        int pad = containerPad();
         FontMetrics fmT = g2.getFontMetrics(theme().getFontTitle());
         g2.setFont(theme().getFontTitle());
         g2.setColor(theme().getTextPrimary());

@@ -293,6 +293,15 @@ public class AstMessage {
         /** S-9：toast 正文字体（small 档 14，正文行文字）；绘制/度量与 selfCheck 共用同一公式。 */
         Font bodyFont() { return theme().getFontSmall(); }
 
+        /** toast 类型图标边长（px）。 */
+        static final int ICON_SIZE = 24;
+        /** toast 水平内边距（S2 token 化：字面 20 → md=16）。 */
+        int padX() { return theme().getSpaceMd(); }
+        /** 图标↔文字间距（S2 token 化：8 → sm=8，值不变）。 */
+        int iconGap() { return theme().getSpaceSm(); }
+        /** 文字起点 x：padX + 图标 + iconGap（绘制与首选宽同一公式，S2 对齐）。 */
+        int textX() { return padX() + ICON_SIZE + iconGap(); }
+
         void setInProgress(float v) { anim.setProgress("in", v); }
         float getInProgress() { return anim.getProgress("in"); }
 
@@ -300,7 +309,9 @@ public class AstMessage {
             Font f = bodyFont(); // S-9：toast 正文行文字 → small 档 14（与绘制同度量）
             FontMetrics fm = getFontMetrics(f);
             int textW = fm.stringWidth(text);
-            int w = 32 + 12 + 8 + textW + 32; // icon 32x32 + 12 icon pad + 8 gap + textW + 32 right pad
+            // S2：首选宽公式与绘制公式对齐——padX(16) + icon 24 + iconGap(8) + textW + padX(16)
+            // （旧 32+12+8+textW+32 为历史图标 32 口径的陈旧账，绘制早已是 24 图标 + 20 内距）
+            int w = padX() + ICON_SIZE + iconGap() + textW + padX();
             w = Math.max(280, Math.min(640, w));
             return new Dimension(w, 48);
         }
@@ -336,14 +347,14 @@ public class AstMessage {
             // （Element WarningFilled 同构）。图标随入场动画整体淡入淡出。
             // 对比度豁免（WCAG 1.4.11 装饰/冗余）：正文文字承载类型与内容语义，
             // 符号为图形非文字，不适用 ≥4.5:1 文字对比度。
-            int iconX = 20, iconY = (getHeight() - 24) / 2;
+            int iconX = padX(), iconY = (getHeight() - ICON_SIZE) / 2;   // S2：left 字面 20 → padX()=16
             Graphics2D ig = (Graphics2D) g2.create();
             ig.setComposite(java.awt.AlphaComposite.SrcOver.derive(a / 255f));
             ig.translate(iconX, iconY);
-            AstIcon.paintIcon(ig, typeIcon(type), accent, 24, 0f);
+            AstIcon.paintIcon(ig, typeIcon(type), accent, ICON_SIZE, 0f);
             ig.dispose();
-            // Text right of icon, at x = 20 + 24 + 8 = 52
-            int tx = 52;
+            // Text right of icon, at textX() = padX + icon + gap（S2：与首选宽同公式）
+            int tx = textX();
             Color textMain = theme().getTextPrimary();
             Color tc = new Color(textMain.getRed(), textMain.getGreen(), textMain.getBlue(), a);
             g2.setColor(tc);
@@ -352,7 +363,7 @@ public class AstMessage {
             FontMetrics tm = g2.getFontMetrics(tf);
             int ty = (getHeight() - tm.getHeight())/2 + tm.getAscent();
             String shown = text;
-            int maxW = Math.max(20, getWidth() - tx - 20);
+            int maxW = Math.max(20, getWidth() - tx - padX());   // S2：右内距字面 20 → padX()=16
             if (tm.stringWidth(shown) > maxW) {
                 String ell = "\u2026"; int ellW = tm.stringWidth(ell);
                 while (shown.length() > 0 && tm.stringWidth(shown) + ellW > maxW) shown = shown.substring(0, shown.length()-1);

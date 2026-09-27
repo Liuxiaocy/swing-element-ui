@@ -820,7 +820,7 @@ public class AstUpload extends AstDisplayComponent {
     }
 
     private int padV() {
-        return theme().getSpaceSm();   // 上下内边距（紧凑面板取小档）
+        return theme().getSpaceMd();   // 上下内边距（间距 S2：8→16；首选高/布局公式经 padV() 同步）
     }
 
     private int gapHeaderRows() {

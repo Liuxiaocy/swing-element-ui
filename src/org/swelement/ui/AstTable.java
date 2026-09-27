@@ -189,7 +189,8 @@ public class AstTable extends AstContainerComponent {
     }
 
     /** 单元格水平内边距（表尾与内核同口径）。 */
-    private static final int CELL_PAD_X = 12;
+    // 间距 S2：12→16（与 AstTableCore.CELL_PAD_X 四文件同源联动；表尾渲染/clip 公式自动跟随）。
+    private static final int CELL_PAD_X = 16;
 
     // --- Fields ---
     /** 表格数据模型（唯一数据源，1.x 同名 API）。 */

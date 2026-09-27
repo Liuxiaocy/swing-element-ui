@@ -13,7 +13,7 @@ import java.util.Locale;
 /**
  * 统计数值（设计文档 §8.5）：label（caption/textSecondary）→ 大数字（fontTitle/
  * textPrimary，400ms 滚动动画）+ 趋势角标（▲ success / ▼ danger，手绘三角）→
- * 可选 AstSparkline（底部 40px）。内边距 getSpaceElement()。
+ * 可选 AstSparkline（底部 40px）。内边距 getSpaceGroup()（S2 容器慷慨化）。
  */
 public class AstStatistic extends AstDisplayComponent {
 
@@ -130,7 +130,8 @@ public class AstStatistic extends AstDisplayComponent {
         FontMetrics big = getFontMetrics(valueFont());
         // 宽按内容测量（V2 T7：原固定 160 会截断长数值）：label 行与「数值+角标」行的
         // 较大者 + 左右内边距；sparkline 挂载时保留 160 最小展示宽（过窄迷你图无意义）
-        int w = theme().getSpaceElement() * 2;
+        // 间距 S2：容器内边距 element(16)→group(24)，首选宽/高公式随 token 同步
+        int w = theme().getSpaceGroup() * 2;
         String text = format.format(displayed); // 与 paintComponent 同源
         int valueW = big.stringWidth(text);
         if (delta != null && delta != 0d) {
@@ -142,7 +143,7 @@ public class AstStatistic extends AstDisplayComponent {
         if (sparkline != null) w = Math.max(w, 160);
         // 角标与数值同行，不增高；label 为空时标题行也不占高（与 paint 一致）
         boolean hasLabel = label != null && !label.isEmpty();
-        int h = theme().getSpaceElement() * 2 + big.getHeight() + (hasLabel ? cap.getHeight() : 0);
+        int h = theme().getSpaceGroup() * 2 + big.getHeight() + (hasLabel ? cap.getHeight() : 0);
         if (sparkline != null) h += SPARK_H;
         return new Dimension(w, h);
     }
@@ -154,7 +155,7 @@ public class AstStatistic extends AstDisplayComponent {
         if (w <= 0 || h <= 0) return;
         Graphics2D g2 = createGraphics(g);
         try {
-            int pad = theme().getSpaceElement();
+            int pad = theme().getSpaceGroup();   // S2：容器 element→group（16→24）
             updateDisplayed();
             FontMetrics cap = g2.getFontMetrics(labelFont());
             FontMetrics big = g2.getFontMetrics(valueFont());

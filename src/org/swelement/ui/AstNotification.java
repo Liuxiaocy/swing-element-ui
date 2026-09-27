@@ -407,8 +407,9 @@ public class AstNotification {
          *  不能做成字段初始化器：initComponent 在 super 构造期间被调，此时字段初始化器
          *  尚未执行（会 NPE）——在 initComponent 内创建。 */
         private AstCloseButton closeBtn;
-        /** 卡片内边距：图标 / 标题 / 描述统一以此为左边距与上边距。 */
-        static final int PAD = 16;
+        /** 卡片内边距：图标 / 标题 / 描述统一以此为左边距与上边距。
+         * 间距 S2：16→24（token 尺码层 lg=24；定位常量 MARGIN/OFFSET 不动）。 */
+        static final int PAD = 24;
         /** 左侧类型图标尺寸。 */
         static final int ICON_SIZE = 20;
         /** 图标与文字的水平间距。 */

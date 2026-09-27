@@ -131,10 +131,10 @@ public class AstTimeline extends AstDisplayComponent {
     private static final int LINE_W = 2;
     /** 卡片包裹开关（评审批 D：可选、默认关——EP 时间线为纯文字列，1px 边框卡片属过度装饰）。 */
     private boolean cardEnabled = false;
-    /** 卡片起始 X 坐标 */
+    /** 卡片起始 X 坐标（= Space.XXL=48：间距不随主题变化，常量直取并注释 token 出处；S2 引用化，值不变）。 */
     private static final int CARD_X = 48;
-    /** 卡片内边距 */
-    private static final int CARD_PAD = 12;
+    /** 卡片内边距。间距 S2：12 系→16（= Space.MD；绘制/折行宽公式 2*CARD_PAD 常量跟随）。 */
+    private static final int CARD_PAD = 16;
 
     // ===== 缺陷5a：留白 token（语义见类注释；邻近法则：组内 ≤ 组间的 50%） =====
     /** 条目内上下内边距（组内）。 */

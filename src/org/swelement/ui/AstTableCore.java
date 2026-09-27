@@ -127,7 +127,9 @@ class AstTableCore extends JComponent {
      */
     private static final int TREE_INDENT = 16;
     /** 单元格水平内边距（旧 CELL_PAD_X）。 */
-    private static final int CELL_PAD_X = 12;
+    // 间距 S2：12 系→16（spaceMd 口径，文字↔边框主拔高）；渲染/表尾/合并格 clip（2*CELL_PAD_X）/
+    // 编辑器边框（CELL_PAD_X-2）全部走本常量，公式自动跟随。纵向行高不动（红线）。
+    private static final int CELL_PAD_X = 16;
     /** 表头拖宽列下限（plan 全局约束）。 */
     private static final int COL_MIN_W = 40;
     /** 表头行高（large/default/small）。 */

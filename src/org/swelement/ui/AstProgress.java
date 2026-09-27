@@ -186,7 +186,9 @@ public class AstProgress extends AstDisplayComponent {
     protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
         float shown = anim.getProgress("fill");
-        int textW = showText ? 46 : 0;
+        // S2：轨道↔文字 6→8（sm token）；textW 预留同步 46→48（+2），文字起点 trackW+gap 公式不变
+        int gap = theme().getSpaceSm();
+        int textW = showText ? 48 : 0;
         int trackW = getWidth() - textW;
         int y = (getHeight() - 6) / 2;
         g2.setColor(trackColor());
@@ -199,7 +201,7 @@ public class AstProgress extends AstDisplayComponent {
             Font f = theme().getFontSmall();
             g2.setFont(f);
             FontMetrics fm = g2.getFontMetrics();
-            g2.drawString(value + "%", trackW + 6, (getHeight() - fm.getHeight()) / 2f + fm.getAscent());
+            g2.drawString(value + "%", trackW + gap, (getHeight() - fm.getHeight()) / 2f + fm.getAscent());
         }
         g2.dispose();
     }

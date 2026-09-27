@@ -39,12 +39,12 @@ public class AstEmpty extends AstDisplayComponent {
     /** 可选操作区（按钮/链接）。 */
     private JComponent action;
 
-    /** 四周边距。 */
-    static final int PAD = 12;
-    /** 图标与描述文字之间的间距。 */
-    private static final int GAP_ICON_TEXT = 12;
-    /** 描述文字与操作按钮之间的间距。 */
-    private static final int GAP_TEXT_ACTION = 20;
+    /** 四周边距。间距 S2：12 系→16（md 档）；下方墨迹带扫描探针公式同步（yy 从字面 12 改引 PAD）。 */
+    static final int PAD = 16;
+    /** 图标与描述文字之间的间距。间距 S2：12→16。 */
+    private static final int GAP_ICON_TEXT = 16;
+    /** 描述文字与操作按钮之间的间距。间距 S2：20→24（lg 档，文案↔按钮主拔高）。 */
+    private static final int GAP_TEXT_ACTION = 24;
     /** 描述文字行高。 */
     private static final int DESC_LINE_H = 22;
     /** 插图尺寸允许区间（AstIcon 静态绘制器上限为 64，见 {@link #effIconSize()}）。 */
@@ -305,10 +305,10 @@ public class AstEmpty extends AstDisplayComponent {
         BufferedImage img2 = new BufferedImage(Math.max(1, e2.getWidth()), Math.max(1, e2.getHeight()), BufferedImage.TYPE_INT_ARGB);
         Graphics2D gg2 = img2.createGraphics();
         try { e2.paint(gg2); } finally { gg2.dispose(); }
-        // 默认插图绘在顶部插图带（y∈[12, 12+iconSize]），扫描该带确认确有像素被画出
+        // 默认插图绘在顶部插图带（y∈[PAD, PAD+iconSize]，S2 探针公式化跟随），扫描该带确认确有像素被画出
         int ih = 64; // 默认 iconSize
         boolean drew = false;
-        for (int yy = 12; yy < 12 + ih && !drew; yy++) {
+        for (int yy = PAD; yy < PAD + ih && !drew; yy++) {
             for (int xx = 0; xx < img2.getWidth(); xx++) {
                 if ((img2.getRGB(xx, yy) >>> 24 & 0xFF) > 0) { drew = true; break; }
             }
@@ -403,8 +403,8 @@ public class AstEmpty extends AstDisplayComponent {
                             Color ink = org.swelement.core.ElementTheme.composite(
                                     theme().getTextPlaceholder(), theme().getFillBlank());
                             int hits = 0;
-                            // 插图带 y∈[12, 12+64]（默认 iconSize=64，见上方 drew 扫描口径）
-                            for (int yy = 12; yy < 76; yy++)
+                            // 插图带 y∈[PAD, PAD+64]（默认 iconSize=64，S2 探针公式化跟随，见上方 drew 扫描口径）
+                            for (int yy = PAD; yy < PAD + 64; yy++)
                                 for (int xx = 0; xx < dimg.getWidth(); xx++) {
                                     Color p = new Color(dimg.getRGB(xx, yy));
                                     int d = Math.abs(p.getRed() - ink.getRed())

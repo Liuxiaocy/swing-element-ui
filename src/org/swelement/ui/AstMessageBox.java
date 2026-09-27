@@ -74,7 +74,9 @@ public class AstMessageBox {
     public static JComponent makeIconPanel(MessageBoxType t) { return new IconPanel(t); }
 
     private static JComponent buildBody(MessageBoxType type, String message) {
-        JPanel wrap = new JPanel(new BorderLayout(24, 8));
+        // S2 token 化：BorderLayout 字面 (24,8) → getSpaceLg()/getSpaceSm()（值不变，纯 token 化，R4 裁定）
+        JPanel wrap = new JPanel(new BorderLayout(
+                ThemeManager.getCurrent().getSpaceLg(), ThemeManager.getCurrent().getSpaceSm()));
         wrap.setOpaque(false);
         JComponent icon = makeIconPanel(type);
         icon.setPreferredSize(new Dimension(64, 80));

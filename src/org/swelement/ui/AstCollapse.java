@@ -252,7 +252,7 @@ public class AstCollapse extends AstAbstractComponent {
             lbl.setFont(theme().getFontSmall().deriveFont(Font.BOLD)); // S-9 small 14 + 评审批 D：标题 BOLD（EP 14/500）
             lbl.setForeground(theme().getTextPrimary());
             assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstCollapse header title");
-            lbl.setBorder(new EmptyBorder(0, theme().getSpaceMd(), 0, 0)); // 归档：16→spaceMd（spec §9.3）
+            lbl.setBorder(new EmptyBorder(0, theme().getSpaceLg(), 0, 0)); // 归档：16→spaceMd（spec §9.3）；间距 S2：标题左缘 md=16→lg=24（R5 裁定）
             header.add(lbl, BorderLayout.CENTER);
             // 箭头图标面板（自绘）
             JPanel arrowPanel = new JPanel() {
