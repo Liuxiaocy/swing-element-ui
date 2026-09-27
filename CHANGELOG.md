@@ -5,6 +5,8 @@
 ---
 
 ## [未发布]
+- i18n 批 2（V2+）：日期时间族与图表 tooltip 术语 64 处 key 化（45 新键 ×3 包）——星期表头三组件共用、图表「暂无数据」统一复用 empty.default（§1.4 一致性债务收口）、MessageFormat 数字槽 String 契约；至此 i18n 全量 114 处收口（批 1+2），completeness 自检覆盖 97 键。
+
 - i18n 批 1（评估 2026-09-27 §4；50 处/11 文件/34 新键 ×3 包）：MES 高频 chrome 文案全量 key 化——表格（筛选弹层/粘贴反馈/表尾合计）、上传（空态/状态/头部按钮/失败 tooltip）、向导（上一步/下一步/完成/步骤 a11y）、报警面板（标题/未确认徽标/空态/确认/a11y 概要）、Dialog 默认按钮（复用 messagebox.button.*）、MessageBox QUESTION「确认」与兜底「消息」（P1-E 漏网清偿）、Button「加载中」、Select（无匹配数据/已选 N 项）、Form 日期校验、DynamicForm（必须勾选/格式不正确）；en 值开发直写（交付前业务校订）。同批：R1 修复——AstAlarmPanel 3 处布局 stringWidth 与绘制同源取值（ackWidth/徽标/空态，换 locale 不再错位）；AstMessages.selfCheck 增三包 completeness 断言（键集两两相等 + 基础包值==zh 包值 + 批 1 键清单齐落）；受影响 selfCheck 断言 M2 化（与键取值比较，locale 无关）；Ruling-1 中文直写豁免废止入组件设计规范（新组件文案一律 key 化，存量按批迁移）。
 - 实时数据 API（ChartData 滑动窗口追加）：`append`/`setWindowSize`/`getWindowSize`——类目名（时间戳）与各系列值按序追加、超窗自动移除最早采样（经既有 `Series.setValues` 重建，覆盖色/可见性保留，Series 零改动）、变更通知恰好一次（校验先于变更，失败不留半截状态）；`setWindowSize` 立即裁剪且仅确有裁剪时通知（负值 IAE 附值），上限持续生效于后续 append。折线图自检补实时场景节（连续 append × hover 悬停 × dataZoom 组合渲染不崩、窗口类目/系列对齐、zoom 窗口随 count 平移、窗口饱和后 lastPlotRect 几何稳定、hover 陈旧索引防御不崩）；组件页新增「实时数据」节（可编译示例）。V1 边界：库内不做采样定时器/节流（业务侧控制节拍，建议 30-50ms 一拍）；dataZoom 需锁定观察窗先关闭缩放。
 - 散点图双 Y 轴接入（V2+）：AstScatterChart 子类镜像基类机制——XYSeries 轴登记、双域渲染、右轴名称；未登记零回归。
