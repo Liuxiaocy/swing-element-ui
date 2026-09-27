@@ -70,7 +70,11 @@ import java.util.function.Function;
  * <h3>展开详情行（控制器裁定）</h3>
  * <ul>
  *   <li>数据行高按 tier（40/32/28），展开行 {@code setRowHeight(viewRow, 80)} 对齐旧 EXPAND_H；</li>
- *   <li>展开行 renderer：column 0 放展开 JComponent/文本，其余列空白；</li>
+ *   <li>展开详情（{@code expandTextFn} 文本 / {@code expandRenderer} 组件）由绘制层
+ *       {@code CoreTable.paintExpandDetails} 横跨<b>滚动区全宽</b>绘制（P1 §1.2：起点 =
+ *       左冻结带右缘的视觉位置（无冻结 = 视口左缘），终点 = 表格右缘；组件仍为直绘、
+ *       不入组件层级、不接收鼠标事件——与旧机制同口径）；展开行 renderer 全列渲染空白
+ *       （column 0 不再承担详情内容——旧实现详情被钉在第一列宽内）；</li>
  *   <li><b>选择层排除展开行</b>：覆写 {@code changeSelection}（键盘导航按方向跳过）+
  *       守卫 ListSelectionModel（区间选择拆段）+ 吞掉展开区鼠标按下
  *       （旧 {@code viewRowAtPoint} 对展开区返回 -1 的语义）。</li>
@@ -79,8 +83,9 @@ import java.util.function.Function;
  * <h3>mac 渲染层（Radiance 分层纪律：行底统一画，渲染器只画内容）</h3>
  * <ul>
  *   <li>表 setOpaque(false)；paintComponent 先铺底色与行底（斑马/状态/选中/hover），
- *       再 super.paintComponent 画单元格（renderer 透明），最后行分隔线；合并单元格
- *       两遍绘制阶段插在行分隔线之后、冻结覆盖层之前（P1-C②，模型无 span 时零开销旁路）；</li>
+ *       再 super.paintComponent 画单元格（renderer 透明），随后展开详情整行（P1 §1.2）、
+ *       脏行条、行分隔线；合并单元格两遍绘制阶段插在行分隔线之后、冻结覆盖层之前
+ *       （P1-C②，模型无 span 时零开销旁路）；</li>
  *   <li>表头：无边框、fillBase 底、底部 1px 分隔 token、排序 chevron；有组列时
  *       两段式（组行跨子列居中 + 叶子行标题/chevron，行间 1px 分隔 token，T2），
  *       无组列时单行且绘制路径与默认 JTableHeader 一致；</li>
@@ -132,6 +137,19 @@ class AstTableCore extends JComponent {
     private static final int CELL_PAD_X = 16;
     /** 表头拖宽列下限（plan 全局约束）。 */
     private static final int COL_MIN_W = 40;
+    /** 表头漏斗启用下限列宽（P1-C③：低于此宽不画漏斗、漏斗命中带不开面板）。 */
+    private static final int FUNNEL_MIN_W = 44;
+    /**
+     * 表头右侧操作图标带槽宽（P1 §1.1，文字避让）：漏斗图标 12px（绘制于 [w−30, w−18)）、
+     * 排序 chevron 8px（绘制于 [w−18, w−10)，笔画端点 cx±4）。表头文字可用宽 =
+     * 列宽 − 2×CELL_PAD_X − 槽宽×启用个数 − {@link #HEADER_ICON_GAP}（与
+     * {@code ElementHeaderRenderer} 的图标绘制坐标同源，公式化同步）。
+     */
+    private static final int HEADER_FUNNEL_SLOT = 12;
+    /** 表头排序 chevron 槽宽（见 {@link #HEADER_FUNNEL_SLOT}）。 */
+    private static final int HEADER_CHEVRON_SLOT = 8;
+    /** 表头文字与图标带的间距（任一图标启用时预留，避免文字贴图标）。 */
+    private static final int HEADER_ICON_GAP = 6;
     /** 表头行高（large/default/small）。 */
     private static final int[] TIER_HEADER_H = {44, 36, 32};
     /** 数据行高。 */
@@ -284,7 +302,7 @@ class AstTableCore extends JComponent {
                 // 组行早退（上方）与 resize/drag 早退（最上方）仍最优先——既有交互零回归。
                 java.awt.Rectangle hr = h.getHeaderRect(viewCol);
                 int localX = e.getX() - hr.x;
-                if (e.getY() >= groupRowHeight() && hr.width >= 44
+                if (e.getY() >= groupRowHeight() && hr.width >= FUNNEL_MIN_W
                         && localX >= hr.width - 40 && localX <= hr.width - 12) {
                     if (!SwingUtilities.isLeftMouseButton(e)) return; // 漏斗带右键让位（P1-C④ 落裁）：面板=左键语义
                     openFilterPopover(viewCol, hr);
@@ -772,14 +790,19 @@ class AstTableCore extends JComponent {
      * 冻结带横向滚动同步：冻结带视觉内容依赖滚动偏移，滚动条步进只重绘暴露区
      * （viewport blit），带内会滞留旧像素，故滚动时整表 + 表头重绘；编辑中的冻结
      * 单元格编辑器跟随视觉位置。以 {@link #hasFrozen()} 门控（无 Fixed 列空操作）。
+     * P1 §1.2：展开详情起点锚定视口（视口左缘/左冻结右缘），横向 blit 会把详情墨迹
+     * 随内容平移出位——可展开表格同样全量重绘联动（仅表体重绘即可，表头/编辑器跟随
+     * 仍以冻结门控）。
      */
     private void installFrozenSync() {
         scroll.getHorizontalScrollBar().addAdjustmentListener(new AdjustmentListener() {
             @Override public void adjustmentValueChanged(AdjustmentEvent e) {
-                if (!hasFrozen()) return;
+                if (!hasFrozen() && !expandable()) return;
                 table.repaint();
-                table.getTableHeader().repaint();
-                repositionFrozenEditor();
+                if (hasFrozen()) {
+                    table.getTableHeader().repaint();
+                    repositionFrozenEditor();
+                }
             }
         });
     }
@@ -1570,12 +1593,16 @@ class AstTableCore extends JComponent {
             return true;   // 有子行：按键由树语义消耗（含状态不变情形）
         }
 
-        /** 渲染层：底色 → 行底（斑马/状态/选中/hover）→ super 画单元格 → 脏行条 → 行分隔线 → 合并单元格 → 冻结覆盖层。 */
+        /** 渲染层：底色 → 行底（斑马/状态/选中/hover）→ super 画单元格 → 展开详情整行（P1 §1.2）
+         *  → 脏行条 → 行分隔线 → 合并单元格 → 冻结覆盖层。 */
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
             paintRowBackgrounds(g2);
             g2.dispose();
             super.paintComponent(g);   // setOpaque(false)：UI 只画单元格，不铺自己的底
+            Graphics2D gx = (Graphics2D) g.create();
+            paintExpandDetails(gx);    // P1 §1.2：展开详情横跨滚动区全宽（旧实现钉在第一列宽内）
+            gx.dispose();
             Graphics2D gd = (Graphics2D) g.create();
             paintDirtyBars(gd);        // P3-T2：脏行行首 3px 竖条（单元格内容之后，行分隔线之前）
             gd.dispose();
@@ -1606,6 +1633,67 @@ class AstTableCore extends JComponent {
                 if (r.y > clip.y + clip.height) break;
                 if (!dirtyRawRows.contains(bridge.rawRowOf(convertRowIndexToModel(vr)))) continue;
                 g2.fillRect(0, r.y, 3, r.height);
+            }
+        }
+
+        /**
+         * 展开详情整行绘制（P1 §1.2，渲染器改造路径）：详情（{@code expandTextFn} 文本 /
+         * {@code expandRenderer} 组件）横跨<b>滚动区全宽</b>——详情矩形起点 = 左冻结带右缘的
+         * <b>视觉位置</b>（{@code vis.x + frozenLeftWidth()}，无冻结 = 视口左缘），终点 =
+         * 表格右缘（{@link #getWidth()}；视口宽于表时由视口背景补足，越出可见区部分被裁剪）。
+         * 起点锚定视觉位置故横向滚动时详情始终铺满滚动区可见宽（冻结带右缘除外，裁定口径）；
+         * 右冻结带下方的详情尾部被冻结覆盖层覆盖（裁定：终点 = 表格右缘，接受让位）。
+         *
+         * <p>组件仍为<b>直绘</b>（{@code inner.paint}，不入组件层级、不接收鼠标事件）——与旧
+         * ExpandContent 机制同口径，滚动平移/列宽变化/行高重铺/主题重装全部经逐帧重读几何与
+         * token 天然联动，无子组件生命周期需清理。锚定视口 + 视口 blit 滚动会出位，故
+         * {@link #installFrozenSync} 对可展开表格在横向滚动时同样全量重绘（与冻结带同款）。</p>
+         *
+         * <p>无展开内容（{@code expandable() == false}，含树模式互斥）零开销旁路——像素与
+         * 基线逐帧一致（回归口径）。</p>
+         */
+        private void paintExpandDetails(Graphics2D g2) {
+            if (!expandable()) return;
+            Rectangle clip = g2.getClipBounds();
+            if (clip == null) clip = getVisibleRect();
+            Rectangle vis = getVisibleRect();
+            int detailX = vis.x + frozenLeftWidth();
+            int detailW = Math.max(0, getWidth() - detailX);
+            if (detailW <= 0) return;
+            int n = getRowCount();
+            int start = Math.max(0, rowAtPoint(new Point(0, clip.y)));
+            for (int vr = start; vr < n; vr++) {
+                Rectangle r = getCellRect(vr, 0, false);
+                if (r.y > clip.y + clip.height) break;
+                if (!bridge.isExpandedRow(convertRowIndexToModel(vr))) continue;
+                Graphics cg = g2.create(detailX, r.y, detailW, r.height);
+                try {
+                    if (expandRenderer != null) {
+                        JComponent inner = expandRenderer.apply(bridge.rawRowOf(convertRowIndexToModel(vr)));
+                        int w = Math.max(0, detailW - 2 * CELL_PAD_X);
+                        int h = Math.max(0, r.height - 8);
+                        inner.setBounds(CELL_PAD_X, 4, w, h);
+                        Graphics ci = cg.create(CELL_PAD_X, 4, w, h);
+                        try {
+                            inner.paint(ci);   // 原点 = 内层组件位（旧 ExpandContent 同式）
+                        } finally {
+                            ci.dispose();
+                        }
+                    } else {
+                        String text = expandTextFn != null
+                            ? expandTextFn.apply(bridge.rawRowOf(convertRowIndexToModel(vr))) : "";
+                        if (text != null && !text.isEmpty()) {
+                            cg.setFont(cellFont);
+                            cg.setColor(rowInk(vr));
+                            java.awt.FontMetrics fm = cg.getFontMetrics();
+                            String clipped = clipText(fm, text, Math.max(0, detailW - 2 * CELL_PAD_X));
+                            int ty = (r.height - fm.getHeight()) / 2 + fm.getAscent();
+                            cg.drawString(clipped, CELL_PAD_X, ty);
+                        }
+                    }
+                } finally {
+                    cg.dispose();
+                }
             }
         }
 
@@ -2285,13 +2373,13 @@ class AstTableCore extends JComponent {
 
     // ===================== 内容渲染器（只画内容，行底在 UI 层）=====================
 
-    /** Element 单元格渲染器：透明底 + 行墨 + 对齐 + 省略号/tooltip + 展开行/指示列。 */
+    /** Element 单元格渲染器：透明底 + 行墨 + 对齐 + 省略号/tooltip + 指示列；
+     *  展开详情行全列空白（详情由 {@code CoreTable.paintExpandDetails} 整行绘制，P1 §1.2）。 */
     private class ElementCellRenderer extends DefaultTableCellRenderer {
         private boolean paintChevron;
         private boolean chevronExpanded;
         /** chevron 绘制 x（组件局部）：C7 恒 2（命中带 [0,16) 内缩）；树模式 = depth×TREE_INDENT + 2。 */
         private int chevronX;
-        private final ExpandContent expandContent = new ExpandContent();
 
         ElementCellRenderer() {
             setOpaque(false);
@@ -2306,8 +2394,10 @@ class AstTableCore extends JComponent {
             paintChevron = false;
             // 树模式互斥（spec §5）：详情行语义整体让位——树模式下 C7 状态行按数据行渲染
             // （该状态仅剩直改模型可达，树交互路径不写 C7 集合）。
+            // P1 §1.2：展开详情行全列渲染空白——详情内容（expandTextFn/expandRenderer）由
+            // CoreTable.paintExpandDetails 横跨滚动区全宽绘制（含冻结覆盖层带外），column 0
+            // 不再承担（旧实现被钉在第一列宽内，列窄时详情被压缩）。
             if (!src.isTreeMode() && bridge.isExpandedRow(mr)) {
-                if (mc == 0) return expandContent.configure(ct, row);
                 super.getTableCellRendererComponent(t, "", false, false, row, column);
                 configureDataCell(ct, row, mc);
                 setText("");
@@ -2356,49 +2446,6 @@ class AstTableCore extends JComponent {
             super.paintComponent(g);
             if (paintChevron)
                 table.drawExpandChevron((Graphics2D) g, chevronX, getHeight() / 2, chevronExpanded, getForeground());
-        }
-    }
-
-    /** 展开详情行内容（column 0）：文本或直接绘制组件（旧 paintExpandRow 方式）。 */
-    private class ExpandContent extends JComponent {
-        private JComponent inner;
-        private String text;
-
-        ExpandContent configure(CoreTable ct, int viewRow) {
-            int raw = bridge.rawRowOf(ct.convertRowIndexToModel(viewRow));
-            setOpaque(false);
-            setFont(cellFont);
-            setForeground(rowInk(viewRow));
-            if (expandRenderer != null) {
-                inner = expandRenderer.apply(raw);
-                text = null;
-            } else {
-                inner = null;
-                text = expandTextFn != null ? expandTextFn.apply(raw) : "";
-            }
-            return this;
-        }
-
-        @Override public Dimension getPreferredSize() { return new Dimension(100, EXPAND_H); }
-
-        @Override protected void paintComponent(Graphics g) {
-            Graphics2D g2 = (Graphics2D) g;
-            if (inner != null) {
-                int w = Math.max(0, getWidth() - 2 * CELL_PAD_X);
-                int h = Math.max(0, getHeight() - 8);
-                inner.setBounds(CELL_PAD_X, 4, w, h);
-                Graphics cg = g2.create(CELL_PAD_X, 4, w, h);
-                inner.paint(cg);
-                cg.dispose();
-                return;
-            }
-            if (text == null || text.isEmpty()) return;
-            g2.setFont(cellFont);
-            g2.setColor(getForeground());
-            String clipped = table.clipText(g2, text, Math.max(0, getWidth() - 2 * CELL_PAD_X));
-            int ty = (getHeight() - g2.getFontMetrics().getHeight()) / 2
-                + g2.getFontMetrics().getAscent();
-            g2.drawString(clipped, CELL_PAD_X, ty);
         }
     }
 
@@ -2590,7 +2637,8 @@ class AstTableCore extends JComponent {
     }
 
     /** Element 表头渲染器：无边框、fillBase 底、底 1px 分隔、排序 chevron（读 src 排序态）；
-     *  有组列时标题与 chevron 下移到叶子行带（组行由 {@link CoreHeader} 叠加绘制）。 */
+     *  有组列时标题与 chevron 下移到叶子行带（组行由 {@link CoreHeader} 叠加绘制）；
+     *  标题文字避让右侧操作图标带（P1 §1.1：超宽省略号截断 + tooltip 完整标题）。 */
     private class ElementHeaderRenderer extends DefaultTableCellRenderer {
         private int leafForPaint = -1;
 
@@ -2609,8 +2657,35 @@ class AstTableCore extends JComponent {
             setHorizontalAlignment(((CoreTable) t).swingAlign(src.getLeafColumns().get(leafForPaint)));
             // T2：有组列时顶部让出组行高度，默认垂直居中的标题/文字落位到叶子行带
             setBorder(BorderFactory.createEmptyBorder(groupRowHeight(), CELL_PAD_X, 0, CELL_PAD_X));
-            setToolTipText(null);
+            // P1 §1.1：文字可用宽避让右侧操作图标带（漏斗 + 排序 chevron，按列实际启用能力
+            // 预留）；超宽省略号截断（AstSelect.ellipsize 同式 clipText），截断时 tooltip 提供
+            // 完整标题（内容显示硬规则：不硬裁剪、全名可达）。
+            int w = t.getColumnModel().getColumn(column).getWidth();
+            int availW = Math.max(0, w - 2 * CELL_PAD_X - headerIconBandWidth(leafForPaint, w));
+            String full = value == null ? "" : String.valueOf(value);
+            java.awt.FontMetrics fm = getFontMetrics(getFont());
+            if (availW <= 0) {
+                setText("");   // 图标带 ≥ 文字区（极窄列）：图标优先，标题整体经 tooltip 可达
+                setToolTipText(full.isEmpty() ? null : full);
+            } else {
+                String clipped = AstTableCore.this.table.clipText(fm, full, availW);
+                setText(clipped);
+                setToolTipText(fm.stringWidth(full) > availW ? full : null);
+            }
             return this;
+        }
+
+        /**
+         * 表头右侧操作图标带宽（P1 §1.1，按列实际启用能力预留）：漏斗恒启用（列宽 ≥
+         * {@link #FUNNEL_MIN_W}，P1-C③ 口径），排序 chevron 按列 sortable；带宽 =
+         * 槽宽×启用个数 + {@link #HEADER_ICON_GAP}（槽宽与 {@code paintComponent} 的
+         * 图标绘制坐标同源）。
+         */
+        private int headerIconBandWidth(int leaf, int w) {
+            int slots = 0;
+            if (w >= FUNNEL_MIN_W) slots += HEADER_FUNNEL_SLOT;
+            if (src.getLeafColumns().get(leaf).sortable) slots += HEADER_CHEVRON_SLOT;
+            return slots == 0 ? 0 : slots + HEADER_ICON_GAP;
         }
 
         @Override protected void paintComponent(Graphics g) {
@@ -2625,7 +2700,7 @@ class AstTableCore extends JComponent {
             // 置于 sortable 早退之前——漏斗为每列入口，与该列可否排序无关。
             // 双色态：该列有筛选 query → primary，无 → placeholder（inactive 豁免，同中性 chevron 裁定）。
             // 组列表头 cy 口径与 chevron 一致（叶子行带内垂直居中）。
-            if (w >= 44) {
+            if (w >= FUNNEL_MIN_W) {
                 String q = filterQueries.get(leafForPaint);
                 Color fc = (q != null) ? filterFunnelInk() : th().getTextPlaceholder();
                 Graphics2D gi = (Graphics2D) g2.create();
@@ -2669,6 +2744,8 @@ class AstTableCore extends JComponent {
      * 排序后展开行仍紧跟其数据行）、过滤（可见行数 + RowFilter 语义 + 展开行跟随）、
      * 展开（指示点击 → 展开行出现且行高 80、展开行不可选）、
      * 斑马纹/选中/分隔线/表头像素断言、多级表头装配（有组两行高/无组单行，T2）、
+     * 表头文字避让图标带（P1 §1.1：省略号截断 + 无交叠 + tooltip 完整标题）、
+     * 行展开详情整行（P1 §1.2：详情宽 == 滚动区宽、冻结组合像素、滚动联动）、
      * 四主题对比度矩阵 + 深色主题离屏绘制。
      */
     static void selfCheck() {
@@ -3061,6 +3138,97 @@ class AstTableCore extends JComponent {
         assert rgbNear(eimg.getRGB(200, 111), sep) : "展开区块底线";
         g2.dispose(); hg.dispose(); cg.dispose(); eg.dispose();
 
+        // --- P1 §1.2: 行展开详情整行（渲染器改造路径：column 0 渲染器全列空白，详情由
+        //     CoreTable.paintExpandDetails 横跨滚动区全宽绘制；起点 = 左冻结带右缘（视觉位，
+        //     无冻结 = 视口左缘），终点 = 表格右缘；组件仍直绘、不入层级（不接收事件，旧口径））---
+        // ⑴ 无冻结 + 组件 renderer：实色详情组件墨迹铺满详情矩形 [0, 表宽) − 2×CELL_PAD_X
+        //    （详情矩形宽 == 滚动区宽断言；旧实现组件被钉在第一列宽内——本断言防复发）
+        AstTableModel em12 = new AstTableModel(Arrays.asList(
+            new AstTableColumn("A", 100), new AstTableColumn("B", 100)));
+        em12.addRow("e0", "x");
+        final AstTableCore ec12 = new AstTableCore(em12);
+        ec12.refresh();
+        final Color det12 = new Color(0x11, 0x77, 0x44);   // 实色探针（与主题 token 均不同）
+        ec12.setRowExpandRenderer(new Function<Integer, JComponent>() {
+            public JComponent apply(Integer r) { return new SolidColorRenderer(det12); }
+        });
+        ec12.toggleExpandedAtViewRow(0);
+        ec12.setSize(200, 190);   // 视口 = 表宽 200：无横向滚动（vis.x = 0）
+        layoutTree(ec12);
+        ec12.table.setSize(200, 32 + EXPAND_H);
+        ec12.table.doLayout();
+        BufferedImage eimg12 = shot(ec12.table, 200, 32 + EXPAND_H);
+        int dLeft12 = leftmostColorInk(eimg12, 0, 36, 199, 106, det12);
+        int dRight12 = rightmostColorInk(eimg12, 0, 36, 199, 106, det12);
+        assert dLeft12 == CELL_PAD_X
+            : "P1 §1.2⑴ 详情组件墨迹左缘 = 详情矩形左缘+CELL_PAD_X, got " + dLeft12;
+        assert dRight12 == 200 - 1 - CELL_PAD_X
+            : "P1 §1.2⑴ 详情组件墨迹右缘 = 表右缘−CELL_PAD_X, got " + dRight12;
+        assert (dRight12 - dLeft12 + 1) == 200 - 2 * CELL_PAD_X
+            : "P1 §1.2⑴ 详情矩形宽 == 滚动区宽（无冻结 = 全表宽 200）, got "
+              + (dRight12 - dLeft12 + 1);
+        // ⑵ 无冻结 + 文本 renderer：文本墨迹跨出第一列边界（旧实现被钉在第一列宽内）+
+        //    按滚动区全宽省略号截断（可用宽 = 200−2×CELL_PAD_X = 168 → 墨迹 ≤ x=184）
+        ec12.setRowExpandText(new Function<Integer, String>() {
+            public String apply(Integer r) {
+                return "整行详情文本跨度断言-THIS-DETAIL-TEXT-MUST-SPAN-ACROSS-THE-FIRST-COLUMN";
+            }
+        });
+        BufferedImage eimg12b = shot(ec12.table, 200, 32 + EXPAND_H);
+        Color ebg12 = ec12.rowBackground(1);   // 展开行底 = fillBase
+        assert hasInk(eimg12b, 100, 36, 170, 106, ebg12)
+            : "P1 §1.2⑵ 详情文本墨迹跨出第一列（x>100；旧实现被钉在第一列宽内）";
+        assert !hasInk(eimg12b, 185, 36, 199, 106, ebg12)
+            : "P1 §1.2⑵ 详情文本按滚动区全宽省略号截断（可用宽 168 → 墨迹 < x=185）";
+        // ⑶ 冻结首列 + 展开组合像素断言（脏条教训防复发）：详情不越入左冻结带、自冻结
+        //    右缘起画至表格右缘（可见区）；横向滚动后详情起点跟随视口、左冻结带逐像素稳定
+        AstTableModel fm12 = new AstTableModel(Arrays.asList(
+            new AstTableColumn("F0", 120, AstTable.Align.LEFT, true, AstTableColumn.Fixed.LEFT, null),
+            new AstTableColumn("M1", 200), new AstTableColumn("M2", 200)));
+        fm12.addRow("f0", "M1-SCROLL-PROBE-CONTENT-0123456789-XYZ", "n");
+        final AstTableCore fc12 = new AstTableCore(fm12);
+        fc12.refresh();
+        fc12.setRowExpandRenderer(new Function<Integer, JComponent>() {
+            public JComponent apply(Integer r) { return new SolidColorRenderer(det12); }
+        });
+        fc12.toggleExpandedAtViewRow(0);
+        fc12.setSize(440, 190);   // 高度容纳表头+2 行+横向滚动条（表宽 520 > 视口 440 必现滚动条）
+        layoutTree(fc12);
+        int flw12 = fc12.frozenLeftWidth();
+        assert flw12 == 120 && fc12.table.getVisibleRect().width == 440
+            : "P1 §1.2⑶ 前置：左冻结带 120 + 视口 440, got " + flw12;
+        BufferedImage f12a = new BufferedImage(440, 190, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D f12ga = f12a.createGraphics();
+        fc12.paint(f12ga);
+        f12ga.dispose();
+        // 展开行带 = 表头 36 + 数据行 32 → y ∈ [68, 148)；详情组件 y ∈ [72, 144)
+        assert !hasColorInk(f12a, 0, 72, flw12 - 1, 144, det12)
+            : "P1 §1.2⑶ 详情不越入左冻结带（起点 = 左冻结右缘，裁定口径）";
+        assert rgbNear(f12a.getRGB(60, 84), fc12.rowBackground(1))
+            : "P1 §1.2⑶ 左冻结带展开行 = 展开行底（无详情残留，脏条教训防复发）";
+        assert leftmostColorInk(f12a, flw12, 72, 439, 144, det12) == flw12 + CELL_PAD_X
+            : "P1 §1.2⑶ 详情墨迹自左冻结右缘+CELL_PAD_X 起, got "
+              + leftmostColorInk(f12a, flw12, 72, 439, 144, det12);
+        assert rightmostColorInk(f12a, flw12, 72, 439, 144, det12) == 439
+            : "P1 §1.2⑶ 详情墨迹达表格右缘（可见区右缘；终点 = 表格右缘）";
+        fc12.scrollHorizontalTo(60);
+        assert fc12.horizontalScroll() == 60 : "P1 §1.2⑶ 前置：横向滚动到位";
+        BufferedImage f12b = new BufferedImage(440, 190, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D f12gb = f12b.createGraphics();
+        fc12.paint(f12gb);
+        f12gb.dispose();
+        assert regionEquals(f12a, f12b, 0, 0, flw12 - 1, 170)
+            : "P1 §1.2⑶ 滚动后左冻结带（含展开行段）逐像素不变";
+        // 视口锚定像素证明：滚动后详情视觉位置逐像素不变（始终紧跟左冻结右缘，裁定口径）
+        assert regionEquals(f12a, f12b, flw12 + 2, 70, 439, 145)
+            : "P1 §1.2⑶ 滚动后详情区（视觉位）逐像素不变（起点锚定视口，不随内容平移）";
+        assert leftmostColorInk(f12b, flw12, 72, 439, 144, det12) == flw12 + CELL_PAD_X
+            : "P1 §1.2⑶ 滚动后详情视觉起点仍 = 左冻结右缘+CELL_PAD_X, got "
+              + leftmostColorInk(f12b, flw12, 72, 439, 144, det12);
+        // 滚动真实发生（对照：中带数据行内容随滚动移动，防止上面两组「不变」断言退化为空转）
+        assert !regionEquals(f12a, f12b, flw12 + 20, 40, flw12 + 80, 64)
+            : "P1 §1.2⑶ 中带数据行内容随滚动移动（滚动真实发生）";
+
         // 斑马纹按可见行序奇偶（M2-3）：筛掉中间行后可见行仍逐行交替，不出现连续同色行
         AstTableModel zm = new AstTableModel(Arrays.asList(
             new AstTableColumn("K", 100), new AstTableColumn("V", 100)));
@@ -3265,6 +3433,64 @@ class AstTableCore extends JComponent {
         assert gm.getSortLeaf() == -1 : "P1-C③⑷ 组行点击不排序（既有语义不变）";
         assert fm7.getSortLeaf() == 1 : "P1-C③⑵ 排序基线全程未被面板路径干扰";
         fg7.dispose();
+
+        // --- P1 §1.1: 表头文字避让右侧操作图标带（漏斗 + 排序 chevron 按列实际启用能力预留；
+        //     文字可用宽 = 列宽 − 2×CELL_PAD_X − 槽宽×个数 − 间距）：超宽省略号截断
+        //     （AstSelect.ellipsize 同式 clipText）且墨迹与图标带无交叠（墨迹探针）；
+        //     截断时 tooltip 提供完整标题（内容显示硬规则）---
+        // ⑴ 窄列表头（100 列，sortable → 漏斗 12 + chevron 8 + 间距 6 = 图标带 26 →
+        //    可用宽 = 100−32−26 = 42；图标带漏斗 [70, 82)、chevron [86, 94]）
+        AstTableModel hm12 = new AstTableModel(Arrays.asList(
+            new AstTableColumn("超长表头标题文字避让断言XYZ", 100, AstTable.Align.LEFT, true,
+                AstTableColumn.Fixed.NONE, null),
+            new AstTableColumn("B", 200)));
+        hm12.addRow("a", "b");
+        final AstTableCore hc12 = new AstTableCore(hm12);
+        hc12.refresh();
+        hc12.table.setSize(300, 96);
+        hc12.table.doLayout();   // 列宽就位（100+200）：未布局时列均回退 75px 默认宽
+        JTableHeader hh12 = hc12.table.getTableHeader();
+        hh12.setSize(300, 36);
+        BufferedImage bimg12 = new BufferedImage(300, 36, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D bg12g = bimg12.createGraphics();
+        hh12.paint(bg12g);
+        bg12g.dispose();
+        javax.swing.JLabel hlb12 = (javax.swing.JLabel) hh12.getDefaultRenderer()
+            .getTableCellRendererComponent(hc12.table, "超长表头标题文字避让断言XYZ", false, false, -1, 0);
+        assert hlb12.getText().endsWith("…")
+            : "P1 §1.1⑴ 窄列表头文字省略号截断, got " + hlb12.getText();
+        assert "超长表头标题文字避让断言XYZ".equals(hlb12.getToolTipText())
+            : "P1 §1.1⑴ 截断表头 tooltip 提供完整标题（内容显示硬规则）";
+        Color hbg12 = hc12.headerBg();
+        assert hasInk(bimg12, 16, 8, 55, 28, hbg12)
+            : "P1 §1.1⑴ 表头文字墨迹存在于可用宽内（文字自 x=16 起）";
+        assert !hasInk(bimg12, 59, 8, 69, 28, hbg12)
+            : "P1 §1.1⑴ 文字墨迹与图标带无交叠（可用宽 42 → 文字 ≤ x=58；漏斗 [70, 82)）";
+        assert hasInk(bimg12, 70, 8, 96, 28, hbg12)
+            : "P1 §1.1⑴ 图标带墨迹照常（漏斗 + 中性 chevron，避让不删图标）";
+        // ⑵ 极窄列（40 < 44：无漏斗、仅 chevron 槽 8 + 间距 6 → 可用宽 = 40−32−14 < 0）：
+        //    文字整体让位（空文本，图标优先），标题经 tooltip 可达
+        AstTableModel tn12 = new AstTableModel(Arrays.asList(
+            new AstTableColumn("窄", 40, AstTable.Align.LEFT, true, AstTableColumn.Fixed.NONE, null),
+            new AstTableColumn("宽", 200)));
+        tn12.addRow("a", "b");
+        final AstTableCore tc12 = new AstTableCore(tn12);
+        tc12.refresh();
+        tc12.table.setSize(240, 96);
+        tc12.table.doLayout();
+        JTableHeader th12 = tc12.table.getTableHeader();
+        th12.setSize(240, 36);
+        BufferedImage timg12 = new BufferedImage(240, 36, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D tg12 = timg12.createGraphics();
+        th12.paint(tg12);
+        tg12.dispose();
+        javax.swing.JLabel tlb12 = (javax.swing.JLabel) th12.getDefaultRenderer()
+            .getTableCellRendererComponent(tc12.table, "窄", false, false, -1, 0);
+        assert "".equals(tlb12.getText())
+            : "P1 §1.1⑵ 极窄列（图标带 ≥ 文字区）文字整体让位, got " + tlb12.getText();
+        assert "窄".equals(tlb12.getToolTipText()) : "P1 §1.1⑵ 极窄列 tooltip 提供完整标题";
+        assert !hasInk(timg12, 0, 8, 21, 28, tc12.headerBg())
+            : "P1 §1.1⑵ 极窄列 chevron（[22, 30]）之前无文字墨迹";
 
         // --- T3: 列冻结（冻结覆盖层 + 命中重定向；冻结带像素/交互/回归断言）---
         AstTableModel fsm = new AstTableModel(Arrays.asList(
@@ -4438,6 +4664,30 @@ class AstTableCore extends JComponent {
         for (int x = x1; x >= x0; x--)
             for (int y = y0; y <= y1; y++)
                 if (!rgbNear(img.getRGB(x, y), bg)) return x;
+        return x0 - 1;
+    }
+
+    /** 区域内最左侧墨迹 x（无墨迹返回 x1+1；P1 §1.2 详情起点判据用）。 */
+    private static int leftmostInk(BufferedImage img, int x0, int y0, int x1, int y1, Color bg) {
+        for (int x = x0; x <= x1; x++)
+            for (int y = y0; y <= y1; y++)
+                if (!rgbNear(img.getRGB(x, y), bg)) return x;
+        return x1 + 1;
+    }
+
+    /** 区域内给定色墨迹的最左 x（无则返回 x1+1；语义同 {@link #hasColorInk}，P1 §1.2 详情矩形判据用）。 */
+    private static int leftmostColorInk(BufferedImage img, int x0, int y0, int x1, int y1, Color c) {
+        for (int x = x0; x <= x1; x++)
+            for (int y = y0; y <= y1; y++)
+                if (rgbNear(img.getRGB(x, y), c)) return x;
+        return x1 + 1;
+    }
+
+    /** 区域内给定色墨迹的最右 x（无则返回 x0-1；语义同 {@link #hasColorInk}，P1 §1.2 详情矩形判据用）。 */
+    private static int rightmostColorInk(BufferedImage img, int x0, int y0, int x1, int y1, Color c) {
+        for (int x = x1; x >= x0; x--)
+            for (int y = y0; y <= y1; y++)
+                if (rgbNear(img.getRGB(x, y), c)) return x;
         return x0 - 1;
     }
 

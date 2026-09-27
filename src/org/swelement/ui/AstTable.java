@@ -733,6 +733,8 @@ public class AstTable extends AstContainerComponent {
     /**
      * 设置展开行文本渲染函数。
      * 点击第一列行首 chevron 切换展开，按 raw 行索引返回显示文本。
+     * 详情文本横跨滚动区全宽绘制（P1 §1.2：起点 = 左冻结带右缘（有冻结时；无冻结 =
+     * 视口左缘），终点 = 表格右缘；超宽省略号截断）。
      * （1.x 的「双击行切换展开」已让位于双击单元格编辑，见类 javadoc 语义变化申报 1。）
      *
      * @param fn 展开文本渲染函数，按 raw 行索引返回字符串
@@ -744,6 +746,8 @@ public class AstTable extends AstContainerComponent {
     /**
      * 设置展开行组件渲染函数。
      * 优先级高于 {@link #setRowExpandText(Function)}。
+     * 组件横跨滚动区全宽定位（P1 §1.2：起点 = 左冻结带右缘（有冻结时），终点 = 表格
+     * 右缘；组件为直绘、不入组件层级——点击不落入详情组件，与旧机制同口径）。
      *
      * @param fn 展开组件渲染函数，按 raw 行索引返回 JComponent
      * @throws IllegalArgumentException 如果 fn 为 null
