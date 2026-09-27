@@ -1198,9 +1198,20 @@ public class ComponentShowcase {
 
     // ==================== 通用小部件 ====================
 
-    /** 垂直排布容器（透明、主题由宿主决定）。 */
+    /**
+     * 垂直排布容器（透明、主题由宿主决定）。
+     * <p>统一靠左（用户需求）：BoxLayout 的子块横向位置由 {@code alignmentX} 决定，
+     * JPanel 默认 0.5（居中）——直加进本容器且未显式设左对齐的图表/面板块此前会居中，
+     * 与 row() 行（LEFT）在同一页面混排。{@code addImpl} 入口统一强制
+     * {@code LEFT_ALIGNMENT}，覆盖全部演示单元的所有直加子块。</p>
+     */
     private static JPanel vstack() {
-        JPanel p = new JPanel();
+        JPanel p = new JPanel() {
+            @Override protected void addImpl(Component comp, Object constraints, int index) {
+                if (comp instanceof JComponent) ((JComponent) comp).setAlignmentX(Component.LEFT_ALIGNMENT);
+                super.addImpl(comp, constraints, index);
+            }
+        };
         p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
         p.setOpaque(false);
         p.setBorder(new EmptyBorder(12, 16, 16, 16));
