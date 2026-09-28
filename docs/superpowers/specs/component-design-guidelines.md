@@ -41,15 +41,18 @@ Color textColor = ElementTheme.pickTextColorForBg(bgColor);
 
 ### 1.4 各 type 深色文字参考（plain 模式用）
 
-在浅色背景上确保 ≥ 4.5:1 对比度的各 type 深色文字：
+在浅色背景上确保 ≥ 4.5:1 对比度的各 type 深色文字。**禁止组件直写这些字面值**：
+深色变体必须经 `Theme` 派生（见 §2.1），组件按语义取 token——主色系已入 map token，
+其余 type 的深文字变体由各组件走 `ElementTheme.ensureContrast(色, 参照底, 4.5f)` 现场派生，
+参照底用实际绘制面（对照 ElementTheme.getDangerText() 范式）：
 
-| type | 原色 | 深色文字 | 对应浅色背景 |
+| type | 原色 | 深色文字（派生来源） | 对应浅色背景 |
 |---|---|---|---|
 | DEFAULT | `#606266` | `#606266` | `#FFFFFF` |
-| PRIMARY | `#409EFF` | `#1d6fb5` | `#ECF5FF` |
-| SUCCESS | `#67C23A` | `#2d6b18` | `#F0F9EB` |
-| WARNING | `#E6A23C` | `#955d12` | `#FDF6EC` |
-| DANGER | `#F56C6C` | `#b83232` | `#FEF0F0` |
+| PRIMARY | `#409EFF` | `Theme.getPrimaryTextDeep()`（light=`#1d6fb5` 字面值 / dark=ensureContrast 派生） | `Theme.getPrimaryFillTint()`（light=`#ECF5FF`） |
+| SUCCESS | `#67C23A` | `ensureContrast` 现场派生（参考锚 `#2d6b18`） | `#F0F9EB` |
+| WARNING | `#E6A23C` | `ensureContrast` 现场派生（参考锚 `#955d12`） | `#FDF6EC` |
+| DANGER | `#F56C6C` | `Theme.getDangerText()` | `#FEF0F0` |
 | INFO | `#909399` | `#606266` | `#F4F4F5` |
 
 ### 1.5 例外
@@ -60,22 +63,26 @@ Color textColor = ElementTheme.pickTextColorForBg(bgColor);
 
 ### 2.1 主题色板
 
-使用 `ElementTheme` 常量，禁止硬编码颜色值：
+使用 `Theme` **实例令牌**（组件内 `theme().getXxx()`，明暗自动切换），禁止硬编码颜色值。
+⚠️ `ElementTheme.PRIMARY`/`SUCCESS`/`FONT` 等静态色/字体常量**已删除**——旧文档/旧代码中出现即编译失败，勿再引用：
 
 ```java
-ElementTheme.PRIMARY   // #409EFF
-ElementTheme.SUCCESS   // #67C23A
-ElementTheme.WARNING   // #E6A23C
-ElementTheme.DANGER    // #F56C6C
-ElementTheme.INFO      // #909399
-ElementTheme.TEXT_MAIN    // #303133
-ElementTheme.TEXT_REGULAR // #606266
-ElementTheme.TEXT_PLACEHOLDER // #C0C4CC
-ElementTheme.BORDER_BASE // #DCDFE6
-ElementTheme.FILL_BLANK  // #FFFFFF
-ElementTheme.FILL_BASE   // #F5F7FA
-ElementTheme.RADIUS      // 4
-ElementTheme.FONT        // Microsoft YaHei 14px
+theme().getPrimary()          // #409EFF（light）
+theme().getSuccess()          // #67C23A
+theme().getWarning()          // #E6A23C
+theme().getDanger()           // #F56C6C；文字场景用 getDangerText()（AA 派生）
+theme().getInfo()             // #909399
+theme().getTextMain()         // #303133（light）
+theme().getTextRegular()      // #606266
+theme().getTextDisabled()     // #C0C4CC（light）/ #8D9095（dark）——禁用墨一律走此 token
+theme().getBorderBase()       // #DCDFE6；浅边框 getBorderLight()=#E4E7ED
+theme().getFillBlank()        // #FFFFFF；浅灰填充 getFillBase()=#F5F7FA
+theme().getRadiusBase()       // 4
+theme().getFontBase()         // 14px；小档 getFontSmall()/大档 getFontLarge()
+// map 派生层（主色变体，组件禁止直写 #ECF5FF/#C6E2FF/#1d6fb5 字面值）：
+theme().getPrimaryFillTint()  // light=#ECF5FF / dark=α18 主色（选中底、淡染面）
+theme().getPrimaryBorderTint()// light=#C6E2FF / dark=fillBase 合成淡染（hover 描边）
+theme().getPrimaryTextDeep()  // light=#1d6fb5 / dark=ensureContrast（主色深文字）
 ```
 
 ### 2.2 颜色插值
@@ -91,7 +98,7 @@ Color c = ElementTheme.lerp(colorA, colorB, progress); // progress 0~1
 ### 3.1 Animator 使用
 
 - 所有动画使用 `Animator`（封装 `javax.swing.Timer`，16ms 帧间隔）
-- 标准时长：hover 200ms，active 120ms，loading 800ms（循环）
+- 标准时长走 `Theme` 动效 token：hover/active 等瞬态 `getAnimFast()`=150ms，标准状态过渡 `getAnimBase()`=220ms，弹层/展开类 `getAnimSlow()`=300ms；loading 循环按组件语义设定（如 800ms/圈）
 - 缓动函数：交互用 `Easing::easeInOut`，循环加载用 `Easing::linear`
 - 每个动画状态独立一个 Animator 实例
 
@@ -191,7 +198,7 @@ ElementTheme.assertContrast(disabledFg, disabledBg, "Xxx disabled");
 
 | 维度 | 约定 |
 |---|---|
-| 时长 | hover/press 100–150ms；focus/selected 150–200ms；弹层/下拉 180–250ms；Dialog/Drawer 250–300ms |
+| 时长 | 以 `Theme` 动效 token 为唯一口径：hover/press 等瞬态 `getAnimFast()`=150ms；focus/selected/标准过渡 `getAnimBase()`=220ms；弹层/下拉/展开 `getAnimSlow()`=300ms（Dialog/Drawer 亦取 slow 档） |
 | 曲线 | 进场 easeOut / Easing.spring（临界阻尼）；退场 easeIn；循环 linear |
 | 可中断 | 新代码的状态动画必须支持中途反向续接（`AnimationManager.start/stop` 已基于 `Animator.playTo`）；存量 anim.go 直驱调用点的迁移分期进行（Phase B backlog）；禁止新增闪回重播 |
 | 帧节拍 | 所有动画统一走 AnimationClock 共享时钟，禁止组件私建 `javax.swing.Timer` 做动画 |
