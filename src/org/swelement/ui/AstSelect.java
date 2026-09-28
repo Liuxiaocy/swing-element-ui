@@ -756,8 +756,10 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                 });
             }
         });
-        // Esc 收起（键盘可达性；不做焦点环，按项目约定）
-        getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke("ESCAPE"), "astselect-close");
+        // Esc 收起（键盘可达性；不做焦点环，按项目约定）。
+        // WHEN_ANCESTOR 而非 WHEN_FOCUSED：filterable 时焦点在内嵌 field（本组件子组件），
+        // WHEN_FOCUSED 不命中（与下方 UP/DOWN/ENTER 的绑定条件同口径）
+        getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke("ESCAPE"), "astselect-close");
         getActionMap().put("astselect-close", new AbstractAction() {
             @Override public void actionPerformed(ActionEvent e) { hidePopup(); }
         });
