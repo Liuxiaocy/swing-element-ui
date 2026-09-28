@@ -146,6 +146,23 @@ public interface Theme {
     default Color getTooltipDarkFg() { return Color.WHITE; }
 
     /**
+     * 链接色（AntD colorLink 对应物，审核 §三.2 补缺）：默认 primary（Element 惯例
+     * 链接与主色同源），主题可覆写为独立链接色。文字场景使用，对比度须达 AA
+     * （light primary 对白底 2.78:1 不达标——链接文字应配 {@link #getLinkHover()}
+     * 场景或经 ensureContrast 派生，参照 textStyleFg 口径；dark primary 6.63:1 已达标）。
+     *
+     * @return 链接色
+     */
+    default Color getLink() { return getPrimary(); }
+
+    /**
+     * 链接 hover 色：默认 primaryTextDeep（light=#1d6fb5，白底 5.0:1）。
+     *
+     * @return 链接 hover 色
+     */
+    default Color getLinkHover() { return getPrimaryTextDeep(); }
+
+    /**
      * 获取信息色，用于信息提示、中性状态等。
      *
      * @return 信息色

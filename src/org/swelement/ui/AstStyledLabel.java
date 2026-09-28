@@ -41,7 +41,7 @@ import java.util.List;
  * label.addStyleRange(0, 3, AstStyledLabel.StyleRange.builder()
  *         .bold(true).build());
  * label.addStyleRange(4, 5, AstStyledLabel.StyleRange.builder()
- *         .fg(ThemeManager.getCurrent().getPrimary()).underline(true).build());
+ *         .fg(ThemeManager.getCurrent().getLink()).underline(true).build());   // 链接文字走 getLink token
  * }</pre>
  *
  * <p>结构照库内模式：{@link AstDisplayComponent} 自绘 + theme() token 取色 + selfCheck + main。</p>

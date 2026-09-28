@@ -359,6 +359,11 @@ public final class ThemeManager {
                     : "light primaryBorderTint 应为历史字面值 #C6E2FF";
             assert lightT.getPrimaryTextDeep().getRGB() == new Color(0x1D, 0x6F, 0xB5).getRGB()
                     : "light primaryTextDeep 应为历史字面值 #1D6FB5";
+            // link token（审核 §三.2 补缺）：默认 primary 同源 + hover 深化
+            assert lightT.getLink().getRGB() == lightT.getPrimary().getRGB()
+                    : "link 默认应与 primary 同源（Element 惯例）";
+            assert lightT.getLinkHover().getRGB() == lightT.getPrimaryTextDeep().getRGB()
+                    : "linkHover 默认应为 primaryTextDeep";
             setCurrent("element-dark");
             Theme darkT = getCurrent();
             Color dp = darkT.getPrimary();
