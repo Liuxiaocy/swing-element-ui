@@ -349,6 +349,28 @@ public final class ThemeManager {
             setCurrent("element-light");
             assert "element-light".equals(getCurrent().getName()) : "should switch back to element-light";
 
+            // 测试12.5: map 层派生 token —— light 保留历史字面值（组件迁移渲染逐位不变），
+            // dark 为派生公式（AntD map token 语义：seed→map 派生，组件禁止直写字面值）
+            setCurrent("element-light");
+            Theme lightT = getCurrent();
+            assert lightT.getPrimaryFillTint().getRGB() == new Color(0xEC, 0xF5, 0xFF).getRGB()
+                    : "light primaryFillTint 应为历史字面值 #ECF5FF";
+            assert lightT.getPrimaryBorderTint().getRGB() == new Color(0xC6, 0xE2, 0xFF).getRGB()
+                    : "light primaryBorderTint 应为历史字面值 #C6E2FF";
+            assert lightT.getPrimaryTextDeep().getRGB() == new Color(0x1D, 0x6F, 0xB5).getRGB()
+                    : "light primaryTextDeep 应为历史字面值 #1D6FB5";
+            setCurrent("element-dark");
+            Theme darkT = getCurrent();
+            Color dp = darkT.getPrimary();
+            assert darkT.getPrimaryFillTint().equals(new Color(dp.getRed(), dp.getGreen(), dp.getBlue(), 18))
+                    : "dark primaryFillTint 应为 α18 主色";
+            assert darkT.getPrimaryBorderTint().getAlpha() == 255
+                    : "dark primaryBorderTint 应为不透明（可作 lerp 终点）";
+            assert darkT.getPrimaryTextDeep().getRGB()
+                    == org.swelement.core.ElementTheme.ensureContrast(dp, darkT.getFillBlank(), 4.5f).getRGB()
+                    : "dark primaryTextDeep 应为 ensureContrast 派生";
+            setCurrent("element-light");
+
             // 测试13: 间距 token 体系 —— 接口 default 值精确断言（4/8pt 栅格、Airbnb 式克制集，
             // 全主题统一值、不随明暗变化，不覆写即继承）
             Theme mock = new MockTheme("token-probe");

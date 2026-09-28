@@ -85,6 +85,52 @@ public interface Theme {
     }
 
     /**
+     * 主色淡染填充面（map token，AntD primary-light-9 对应物）。
+     * <p>light = 历史字面值 #ECF5FF（组件迁移渲染逐位不变）；dark = α18 主色半透明
+     * （调用方叠加在自身底色上，与既有 dark 渲染一致）。AstButton 文字按钮
+     * hover 淡染/对比参照面、AstMenu active 填充 light 分支共用。
+     *
+     * @return 主色淡染填充
+     */
+    default Color getPrimaryFillTint() {
+        if (isDark()) {
+            Color p = getPrimary();
+            return new Color(p.getRed(), p.getGreen(), p.getBlue(), 18);
+        }
+        return new Color(0xEC, 0xF5, 0xFF);
+    }
+
+    /**
+     * 主色淡染描边（map token，AntD primary-light-5 对应物）。
+     * <p>light = 历史字面值 #C6E2FF；dark = α60 主色对 fillBase 合成的<b>不透明</b>
+     * 淡染（旧实现 dark 下直用 light 字面值成刺眼浅蓝；不透明保证可作 lerp 终点不消失）。
+     *
+     * @return 主色淡染描边
+     */
+    default Color getPrimaryBorderTint() {
+        if (isDark()) {
+            Color p = getPrimary();
+            return org.swelement.core.ElementTheme.composite(
+                    new Color(p.getRed(), p.getGreen(), p.getBlue(), 60), getFillBase());
+        }
+        return new Color(0xC6, 0xE2, 0xFF);
+    }
+
+    /**
+     * 主色深文字变体（map token）：原生 primary 在 light 白底仅 2.78:1，文字场景需深化。
+     * <p>light = 历史字面值 #1D6FB5；dark = {@code ensureContrast(primary, fillBlank, 4.5)}
+     * （dark primary 本达标则原样返回）。AstCloseButton hover 墨共用。
+     *
+     * @return 主色深文字变体
+     */
+    default Color getPrimaryTextDeep() {
+        if (isDark()) {
+            return org.swelement.core.ElementTheme.ensureContrast(getPrimary(), getFillBlank(), 4.5f);
+        }
+        return new Color(0x1D, 0x6F, 0xB5);
+    }
+
+    /**
      * 获取信息色，用于信息提示、中性状态等。
      *
      * @return 信息色
