@@ -177,10 +177,10 @@ public class AstCheckbox extends AstInteractiveComponent {
         float focus = focusProgress(); // S-3：聚焦进度（基类 FOCUS 通道）
         Color border = isEnabled()
             ? lerp(theme().getBorderBase(), theme().getPrimary(), Math.max(fill, hover))
-            : new Color(0xC0C4CC);
+            : theme().getTextDisabled();   // light=#C0C4CC 逐位；dark=#8D9095（旧字面值残留浅色）
         if (isEnabled() && focus > 0.01f) border = lerp(border, focusInk(), focus); // S-3 聚焦外框
         Color bg = lerp(theme().getFillBlank(), theme().getPrimary(), fill);
-        if (!isEnabled()) bg = lerp(theme().getFillBlank(), new Color(0xC0C4CC), fill);
+        if (!isEnabled()) bg = lerp(theme().getFillBlank(), theme().getTextDisabled(), fill);
 
         Shape box = new RoundRectangle2D.Float(0, y, 16, 16, 4, 4);
         g2.setColor(bg);
@@ -202,7 +202,7 @@ public class AstCheckbox extends AstInteractiveComponent {
             g2.setClip(old);
         }
 
-        g2.setColor(isEnabled() ? theme().getTextRegular() : new Color(0xC0C4CC));
+        g2.setColor(isEnabled() ? theme().getTextRegular() : theme().getTextDisabled());
         FontMetrics fm = g2.getFontMetrics();
         g2.drawString(text, 24, (getHeight() - fm.getHeight()) / 2f + fm.getAscent());
         g2.dispose();
@@ -224,7 +224,7 @@ public class AstCheckbox extends AstInteractiveComponent {
         Color primary = theme().getPrimary();
         Color borderBase = theme().getBorderBase();
         Color fillBlank = theme().getFillBlank();
-        Color muted = new Color(0xC0C4CC);
+        Color muted = theme().getTextDisabled();   // light=#C0C4CC 逐位；dark 派生
 
         Color bg, border, fg;
         if (!enabled) {
@@ -459,6 +459,17 @@ public class AstCheckbox extends AstInteractiveComponent {
             org.swelement.core.theme.ThemeManager.setCurrent(savedCbFocusTheme);
         }
         assert savedCbFocusTheme.equals(theme().getName()) : "checkbox 焦点矩阵后主题现场应恢复";
+
+        // 禁用墨 token 化：dark 下不得残留 light 字面值 #C0C4CC（textDisabled dark=#8D9095，
+        // 旧字面值在深底上视觉权重错误）
+        String savedCbDisTheme = theme().getName();
+        try {
+            org.swelement.core.theme.ThemeManager.setCurrent("element-dark");
+            assert !theme().getTextDisabled().equals(new Color(0xC0C4CC))
+                : "dark textDisabled 不应等于 light 字面值 #C0C4CC";
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedCbDisTheme);
+        }
 
         assertKeyboardAccessible(this, "AstCheckbox");
         anim.stopAll();

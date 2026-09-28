@@ -825,12 +825,13 @@ public class AstMenu extends AstInteractiveComponent {
     Color caretInk() { return theme().getTextSecondary(); }
 
     /**
-     * 子项禁用文字墨（S-1 token 化）：light 主题保留历史值 #C0C4CC（零变化硬约束——
-     * 无逐位相等的达标 token）；dark 派生 {@code fadeUntilContrast(textRegular, fillBlank, 4.5)}
-     * （原浅灰在深底上不可辨）。
+    /**
+     * 子项禁用文字墨：light = textDisabled token（#C0C4CC 逐位，原「无逐位相等 token」
+     * 的注释系陈旧认知——getTextDisabled() light 恰为该字面值）；dark 派生
+     * {@code fadeUntilContrast(textRegular, fillBlank, 4.5)}（原浅灰在深底上不可辨）。
      */
     Color disabledInk() {
-        if (!theme().isDark()) return new Color(0xC0C4CC);
+        if (!theme().isDark()) return theme().getTextDisabled();
         return ElementTheme.fadeUntilContrast(theme().getTextRegular(), theme().getFillBlank(), 4.5f);
     }
     @Override
