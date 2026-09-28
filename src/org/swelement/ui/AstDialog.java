@@ -117,6 +117,13 @@ public class AstDialog {
         // Trigger fade-in of card by starting its cardAnimator via public startFadeIn method
         DialogCardPanel dcp = (DialogCardPanel) card;
         dcp.startFadeIn();
+        // Esc=取消（AntD Modal 对齐）：GlassPane 内置 Esc 通道（setEscapeAction——Toolkit
+        // 级键监听，激活期窗口级生效，setActive(false) 自动清除）；Enter 装在卡片层
+        // （见 installKeyBindings），不装窗口级——会劫持正文输入框的 Enter。
+        gp.setEscapeAction(new Runnable() { public void run() {
+            JComponent cur = cardHolder[0];
+            if (cur instanceof DialogCardPanel && cur.getParent() == gp) ((DialogCardPanel) cur).triggerCancel();
+        }});
     }
 
     /**
@@ -149,6 +156,10 @@ public class AstDialog {
         final Runnable onClosed;
         final ResultCallback resultCallback;
         private final String okText, cancelText;
+        /** 按钮动作（buildLayout 装配）：键盘触发与按钮点击共用同一动作源。 */
+        private Runnable okAction, cancelAction;
+        /** 防重入结算闸：Esc/Enter/按钮多通道并发触发只结算一次。 */
+        private boolean finished;
 
         @Override
         protected void initComponent() {
@@ -271,16 +282,42 @@ public class AstDialog {
             footer.setLayout(new FlowLayout(FlowLayout.RIGHT, theme().getSpaceMd(), theme().getSpaceLg()));
             footer.setOpaque(false);
             AstButton okBtn = new AstButton(okText, AstButton.PRIMARY, false);
-            okBtn.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { finish(RESULT_OK); }});
+            this.okAction = new Runnable() { public void run() { finish(RESULT_OK); }};
+            okBtn.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { okAction.run(); }});
             boolean hasCancel = cancelText != null && cancelText.length() > 0;
             if (hasCancel) {
                 AstButton cancelBtn = new AstButton(cancelText, AstButton.DEFAULT, false);
-                cancelBtn.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { finish(RESULT_CANCEL); }});
+                this.cancelAction = new Runnable() { public void run() { finish(RESULT_CANCEL); }};
+                cancelBtn.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { cancelAction.run(); }});
                 footer.add(cancelBtn);
             }
             footer.add(okBtn);
             add(footer, BorderLayout.SOUTH);
+            installKeyBindings();
         }
+
+        /**
+         * 键位（AntD Modal 对齐）：
+         * <ul>
+         *   <li>Enter=确认——WHEN_ANCESTOR：焦点在卡片内任一组件（确认/取消按钮）时命中；
+         *       刻意不装窗口级，避免劫持正文输入框的 Enter。</li>
+         *   <li>Esc=取消装在 GlassPane 上（见 show）——模态期 gp.setActive 会抢焦点，
+         *       gp 才是焦点属主；卡片的 WHEN_IN_FOCUSED_WINDOW 注册在该焦点结构下不生效。</li>
+         * </ul>
+         */
+        private void installKeyBindings() {
+            getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+                .put(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ENTER, 0), "ast-dialog-ok");
+            getActionMap().put("ast-dialog-ok", new AbstractAction() {
+                @Override public void actionPerformed(ActionEvent e) { triggerConfirm(); }
+            });
+        }
+
+        /** 键盘触发（Enter）：等价点击确认按钮。 */
+        void triggerConfirm() { if (okAction != null) okAction.run(); }
+
+        /** 键盘触发（Esc）：等价点击取消按钮；无取消按钮时退化为确认。 */
+        void triggerCancel() { if (cancelAction != null) cancelAction.run(); else triggerConfirm(); }
 
         /**
          * 用户点击按钮后触发：调用结果回调，然后启动淡出动画并执行清理。
@@ -288,6 +325,8 @@ public class AstDialog {
          * @param resultCode 结果码（RESULT_OK 或 RESULT_CANCEL）
          */
         private void finish(int resultCode) {
+            if (finished) return;   // 防重入：Esc/Enter/按钮多通道并发触发只结算一次
+            finished = true;
             if (resultCallback != null) {
                 try { resultCallback.onResult(resultCode); } catch (Throwable ignore) { /* swallow — never leak up to dialog internals */ }
             }
@@ -421,6 +460,34 @@ public class AstDialog {
     }
 
     /**
+     * 自检辅助：向事件队列投递按键（与真实键盘同路径——KFM 键位解析可用），并等待分发完成。
+     *
+     * @param target  按键目标（事件源；Enter 场景传焦点所在按钮）
+     * @param keyCode KeyEvent 键码
+     */
+    private static void pressKey(Component target, int keyCode) throws Exception {
+        char keyChar = keyCode == KeyEvent.VK_ENTER ? '\n' : '\u001b';
+        java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue().postEvent(
+                new KeyEvent(target, KeyEvent.KEY_PRESSED, System.currentTimeMillis(), 0, keyCode, keyChar));
+        if (SwingUtilities.isEventDispatchThread()) {
+            Thread.sleep(150);   // EDT 上不能 invokeAndWait 屏障，sleep 让队列推进（post 事件在其后排队）
+        } else {
+            Thread.sleep(120);
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() { } });
+        }
+    }
+
+    /** 自检辅助：构造简单内容区（键位相 T4/T5 用）。 */
+    private static JComponent simpleBody() {
+        JPanel b = new JPanel(new BorderLayout());
+        JLabel info = new JLabel("内容区", JLabel.CENTER);
+        info.setFont(ThemeManager.getCurrent().getFontSmall());
+        info.setForeground(ThemeManager.getCurrent().getTextRegular());
+        b.add(info, BorderLayout.CENTER);
+        return b;
+    }
+
+    /**
      * 自检方法：验证对话框的参数校验、按钮显示、关闭交互、重新打开等功能。
      */
     static void selfCheck() {
@@ -436,8 +503,10 @@ public class AstDialog {
 
         final Throwable[] err = {null};
         final int[] res = {0};
+        final JFrame[] jfHolder = {null};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             JFrame jf = new JFrame("Dialog self-check"); jf.setSize(800, 600); jf.setVisible(true);
+            jfHolder[0] = jf;
             JPanel body = new JPanel(new BorderLayout());
             JLabel info = new JLabel("<html>内容区<br>多行文字信息<br>第三行</html>", JLabel.CENTER);
             info.setFont(ThemeManager.getCurrent().getFontSmall()); info.setForeground(ThemeManager.getCurrent().getTextRegular());
@@ -498,9 +567,42 @@ public class AstDialog {
             clickComponent(ok3);
             try { Thread.sleep(300); } catch (InterruptedException ignore) {}
             assert res[0] == RESULT_OK : "OK still works after × cancel, actual=" + res[0];
-            jf.dispose();
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
+
+        // ---- 键位相（AntD Modal 对齐）：Esc=取消 / Enter=确认 ----
+        // 必须在 EDT 外投递按键：EDT 被 invokeAndWait 占用时队列事件无法分发
+        // （2026-09-28 实证；与 AnimatedPopup selfCheck 同构）
+        final JFrame jf = jfHolder[0];
+        // 第四次：Esc=取消（GlassPane 内置 Esc 通道，窗口级命中）
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            AstDialog.show(jf, "T4", simpleBody(), new ResultCallback() { public void onResult(int resultCode) { res[0] = resultCode; }});
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        try { Thread.sleep(300); } catch (InterruptedException ignore) {}
+        try { pressKey(jf, KeyEvent.VK_ESCAPE); } catch (Exception e) { throw new RuntimeException(e); }
+        try { Thread.sleep(300); } catch (InterruptedException ignore) {}
+        assert res[0] == RESULT_CANCEL : "Esc should cancel, actual=" + res[0];
+        // 第五次：Enter=确认（焦点在确认按钮上时派发）
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            AstDialog.show(jf, "T5", simpleBody(), new ResultCallback() { public void onResult(int resultCode) { res[0] = resultCode; }});
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        try { Thread.sleep(300); } catch (InterruptedException ignore) {}
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            Component card5 = firstPanelChild((Container) jf.getGlassPane());
+            Component ok5 = findChildByText((Container) card5, AstMessages.get("messagebox.button.ok"));
+            assert ok5 != null : "T5 ok button present";
+            // 真实用户点击确认按钮后焦点即在按钮上——先聚焦再派发 Enter（gp 抢焦点不还原，
+            // 是评审 F13 的已知行为；本相只验证 Enter→确认链路）
+            ok5.requestFocusInWindow();
+            try { Thread.sleep(100); } catch (InterruptedException ignore) {}
+            try { pressKey(ok5, KeyEvent.VK_ENTER); } catch (Exception e) { throw new RuntimeException(e); }
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        try { Thread.sleep(300); } catch (InterruptedException ignore) {}
+        assert res[0] == RESULT_OK : "Enter on OK should confirm, actual=" + res[0];
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { jf.dispose(); }}); } catch (Throwable ignore) { }
 
         // ---- dark 分支（回归：卡片底/标题/正文曾硬编码白色，深色主题下白字白底不可见）----
         // 修复后卡片底 = theme().getOverlaySurface()（dark 下 0x262727 提亮一级，与窗口底分层）、

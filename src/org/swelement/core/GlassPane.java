@@ -45,9 +45,38 @@ public class GlassPane extends JPanel {
     /** 淡出结束后把面板藏掉的一次性定时器。重激活时必须取消，否则陈旧的
      *  隐藏动作会在 ~220ms 后关闭刚重新打开的抽屉（快速开关失效的根因）。 */
     private Timer hideTimer;
+    /** Esc 动作（模态期窗口级生效）：AstDialog 等设置，null=无。 */
+    private Runnable escapeAction;
+    /** Esc 全局键监听：仅在设有 escapeAction 的激活期挂载，失活即摘（与弹层惰性
+     *  AWT 监听同款生命周期——Toolkit 级监听是合成按键测试与真实键盘共同可达的
+     *  唯一路径；InputMap 的 WHEN_IN_FOCUSED_WINDOW 注册在 gp 抢焦点结构下不可靠）。 */
+    private final java.awt.event.AWTEventListener escKeyListener = new java.awt.event.AWTEventListener() {
+        public void eventDispatched(AWTEvent event) {
+            if (escapeAction == null || !isVisible()) return;
+            if (event.getID() == java.awt.event.KeyEvent.KEY_PRESSED
+                    && ((java.awt.event.KeyEvent) event).getKeyCode() == java.awt.event.KeyEvent.VK_ESCAPE) {
+                escapeAction.run();
+            }
+        }
+    };
+    private boolean escListenerAttached;
 
     public GlassPane() {
         setOpaque(false);
+    }
+
+    /**
+     * 设置 Esc 动作（模态遮罩激活期窗口级生效，按一次触发一次 run）；null=清除。
+     * 首次设置时挂载全局键监听，{@link #setActive(boolean)} 置 false 时清除动作。
+     *
+     * @param r Esc 按下时执行的动作，可为 null
+     */
+    public void setEscapeAction(Runnable r) {
+        escapeAction = r;
+        if (r != null && !escListenerAttached) {
+            java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(escKeyListener, AWTEvent.KEY_EVENT_MASK);
+            escListenerAttached = true;
+        }
     }
 
     /**
@@ -66,6 +95,7 @@ public class GlassPane extends JPanel {
             alpha = 0;
             alphaAnim.go(0f, 1f);
         } else {
+            if (escapeAction != null) setEscapeAction(null);   // 失活即清除动作并摘监听
             startAlpha = Math.max(1, alpha);
             alpha = startAlpha;
             alphaAnim.go(0f, 1f);
