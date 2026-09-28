@@ -54,8 +54,8 @@ public class Animator {
     /** 上一帧的周期内相位（检测回绕）。 */
     private float lastPhase;
 
-    /** 全局动画开关（默认读系统属性 swelement.animation）。 */
-    private static boolean enabled = !Boolean.getBoolean("swelement.animation");
+    /** 全局动画开关（默认读系统属性 swelement.animation）。volatile：后台线程（自动化测试）设置须对 EDT 可见。 */
+    private static volatile boolean enabled = !Boolean.getBoolean("swelement.animation");
 
     /** 全局启用/禁用动画（无障碍、远程桌面、自动化测试）。禁用时动画直接跳终值。须在 EDT 上调用（非线程安全）。 */
     public static void setAnimationsEnabled(boolean b) { enabled = b; }

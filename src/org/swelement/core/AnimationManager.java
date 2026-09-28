@@ -65,6 +65,7 @@ public class AnimationManager {
      * @return 创建的 Animator 实例
      */
     public Animator register(final String name, int durationMs, Easing easing) {
+        checkDisposed();
         Animator anim = new Animator(durationMs, easing, new Animator.Listener() {
             public void update(float value) {
                 driven.add(name);
@@ -122,6 +123,7 @@ public class AnimationManager {
      * @param name 动画名称
      */
     public void start(String name) {
+        checkDisposed();
         Animator anim = animations.get(name);
         if (anim == null) return;
         if (driven.contains(name)) {
@@ -157,6 +159,7 @@ public class AnimationManager {
      * @param to   结束值
      */
     public void go(String name, float from, float to) {
+        checkDisposed();
         Animator anim = animations.get(name);
         if (anim != null) {
             anim.go(from, to);
@@ -225,6 +228,11 @@ public class AnimationManager {
         disposed = true;
     }
 
+    /** dispose 后调用即抛（销毁语义落地——原 disposed 标志只写不读，审核指出的静默失效）。 */
+    private void checkDisposed() {
+        if (disposed) throw new IllegalStateException("AnimationManager disposed");
+    }
+
     // === 自检 ===
 
     /**
@@ -277,6 +285,13 @@ public class AnimationManager {
         assert !mgr.has("hover") : "dispose should clear hover";
         assert !mgr.has("focus") : "dispose should clear focus";
         assert mgr.getProgress("test") == 0f : "getProgress should return 0 after dispose";
+        // dispose 后调用抛 ISE（销毁语义落地）
+        boolean disThrew = false;
+        try { mgr.start("test"); } catch (IllegalStateException e) { disThrew = true; }
+        assert disThrew : "dispose 后 start 应抛 IllegalStateException";
+        disThrew = false;
+        try { mgr.go("test", 0f, 1f); } catch (IllegalStateException e) { disThrew = true; }
+        assert disThrew : "dispose 后 go 应抛 IllegalStateException";
 
         // null owner 抛 IllegalArgumentException
         try {
