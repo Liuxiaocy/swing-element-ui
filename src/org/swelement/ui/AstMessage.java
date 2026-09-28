@@ -38,6 +38,9 @@ public class AstMessage {
         AnimatedPopup popup;
         ScreenLayer layer;
         Timer timer;
+        /** key 合并语义（AntD message）：非空时同 owner 同 key 的 show 复位本条时长并置顶。 */
+        String key;
+        String text;
         Toast(AnimatedPopup p, ScreenLayer l) { popup = p; layer = l; }
     }
 
@@ -53,10 +56,19 @@ public class AstMessage {
     private static final int DEFAULT_DURATION = 3000;
 
     public static void show(Window owner, MessageType type, String text) {
-        show(owner, type, text, DEFAULT_DURATION);
+        show(owner, type, text, DEFAULT_DURATION, null);
     }
 
     public static void show(final Window owner, final MessageType type, final String text, int durationMs) {
+        show(owner, type, text, durationMs, null);
+    }
+
+    /**
+     * key 合并语义（AntD message 对齐）：key 非空且同 owner 同 key 已可见 → 更新文本、
+     * 复位存活时长并置顶（不新增条目、不参与超限排队）；否则正常入列。
+     * 注：超限后进入 FIFO 队列的同 key 项不合并（队列保持 FIFO 语义）。
+     */
+    public static void show(final Window owner, final MessageType type, final String text, int durationMs, final String key) {
         if (owner == null) throw new IllegalArgumentException("owner must not be null");
         if (type == null) throw new IllegalArgumentException("type must not be null");
         if (text == null) throw new IllegalArgumentException("text must not be null");
@@ -65,7 +77,7 @@ public class AstMessage {
         if (!(owner instanceof RootPaneContainer)) throw new IllegalArgumentException("owner must be RootPaneContainer");
         if (!SwingUtilities.isEventDispatchThread()) {
             final int dur = durationMs;
-            SwingUtilities.invokeLater(new Runnable() { public void run() { show(owner, type, text, dur); }});
+            SwingUtilities.invokeLater(new Runnable() { public void run() { show(owner, type, text, dur, key); }});
             return;
         }
         final RootPaneContainer rpc = (RootPaneContainer) owner;
@@ -73,6 +85,29 @@ public class AstMessage {
         // 直接返回不显示；任一可见项关闭的动画收尾处 drain() 弹出队首一个。
         List<Toast> cur = openPerOwner.get(owner);
         if (cur != null) purgeDisposed(cur, owner);
+        // key 合并判定（purge 之后、超限判定之前）：同 key 复位时长并置顶，恒不新增
+        if (key != null && cur != null) {
+            for (Toast t : cur) {
+                if (key.equals(t.key)) {
+                    if (t.popup.getContent().getComponent(0) instanceof ToastCard) {
+                        ToastCard tc = (ToastCard) t.popup.getContent().getComponent(0);
+                        tc.setText(text);
+                        // 新文本宽度可能不同：窗口尺寸随新首选尺寸重设（含阴影补偿），再置顶重排
+                        Rectangle mscreen = screenOf(owner);
+                        int mpad = AnimatedPopup.shadowPad();
+                        Dimension mwin = new Dimension(tc.getPreferredSize().width + 2 * mpad,
+                                                       tc.getPreferredSize().height + 2 * mpad);
+                        t.popup.setPreferredSize(tc.getPreferredSize());
+                        t.layer.setContent(t.popup, mwin.width, mwin.height);
+                    }
+                    if (t.timer != null) { t.timer.setDelay(durationMs); t.timer.restart(); }
+                    cur.remove(t);
+                    cur.add(0, t);
+                    repositionUpward(owner, cur);
+                    return;
+                }
+            }
+        }
         if (cur != null && cur.size() >= maxVisible) {
             ArrayDeque<Pending> q = pendingPerOwner.get(owner);
             if (q == null) { q = new ArrayDeque<Pending>(); pendingPerOwner.put(owner, q); }
@@ -108,6 +143,8 @@ public class AstMessage {
         Point screenPt = new Point(r.location.x, r.location.y + idx * TOAST_OFFSET);
         final ScreenLayer layer = ScreenLayer.forOwner(owner);
         final Toast toast = new Toast(popup, layer);
+        toast.key = key;
+        toast.text = text;
         layer.setContent(popup, winSize.width, winSize.height);
         layer.setScreenLocation(screenPt.x, screenPt.y);   // 屏幕坐标：不再换算进 JLayeredPane
         layer.show();
@@ -141,6 +178,15 @@ public class AstMessage {
         if (max <= 0) throw new IllegalArgumentException("max must be > 0");
         maxVisible = max;
     }
+
+    /** AntD {@code message.info} 对应（信息提示）。合并语义见五参 {@link #show}。 */
+    public static void info(Window owner, String text) { show(owner, MessageType.INFO, text); }
+    /** AntD {@code message.success} 对应（成功提示）。 */
+    public static void success(Window owner, String text) { show(owner, MessageType.SUCCESS, text); }
+    /** AntD {@code message.warning} 对应（警告提示）。 */
+    public static void warning(Window owner, String text) { show(owner, MessageType.WARNING, text); }
+    /** AntD {@code message.error} 对应（错误提示）。 */
+    public static void error(Window owner, String text) { show(owner, MessageType.ERROR, text); }
 
     /** 当前该 owner 上可见（仍在 openPerOwner 中）的 Toast 数。 */
     public static int getVisibleCount(Window owner) {
@@ -274,7 +320,7 @@ public class AstMessage {
     // ---------- Internal ToastCard paint component ----------
     static final class ToastCard extends AstAbstractComponent {
         final MessageType type;
-        final String text;
+        String text;
 
         @Override
         protected void initComponent() {
@@ -288,6 +334,10 @@ public class AstMessage {
         ToastCard(MessageType t, String s) {
             type = t; text = s;
         }
+
+        /** key 合并（AntD message）：更新正文并重绘。首选尺寸随之变化，由调用方重设窗口尺寸。 */
+        void setText(String s) { text = s; revalidate(); repaint(); }
+
         void startIn() { anim.go("in", 0f, 1f); }
 
         /** S-9：toast 正文字体（small 档 14，正文行文字）；绘制/度量与 selfCheck 共用同一公式。 */
@@ -589,6 +639,32 @@ public class AstMessage {
         }}); } catch (Throwable t) { if (qerr[0] == null) qerr[0] = t; }
         if (qerr[0] != null) throw new RuntimeException(qerr[0]);
         assert qphase[0] == 3 : "排队断言未全部执行（不应发生）";
+
+        // ---- key 合并（AntD message 对齐）：同 owner 同 key 复位时长并置顶（不新增）；
+        //      不同 key 正常新增。长时长（5s）防测试中途自动到期。----
+        final Throwable[] kerr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                JFrame kf = new JFrame("key-merge");
+                kf.setSize(300, 300);
+                kf.setLocation(60, 60);
+                kf.setVisible(true);
+                AstMessage.show(kf, MessageType.INFO, "第一条", 5000, "dup-key");
+                int before = getVisibleCount(kf);
+                assert before == 1 : "key 合并相初始应 1 条可见, got " + before;
+                AstMessage.show(kf, MessageType.INFO, "合并后的新文本", 5000, "dup-key");
+                assert getVisibleCount(kf) == before
+                        : "同 key 合并不新增条目, before=" + before + " after=" + getVisibleCount(kf);
+                assert "合并后的新文本".equals(toastTextAt(kf, 0))
+                        : "合并后文本应更新且置顶, got " + toastTextAt(kf, 0);
+                AstMessage.show(kf, MessageType.INFO, "另一条", 5000, "other-key");
+                assert getVisibleCount(kf) == before + 1 : "不同 key 应正常新增, got " + getVisibleCount(kf);
+                disposeAllForTest();
+                kf.dispose();
+            } catch (Throwable t) { kerr[0] = t; }
+        }}); } catch (Throwable t) { if (kerr[0] == null) kerr[0] = t; }
+        if (kerr[0] != null) throw new RuntimeException(kerr[0]);
+        disposeAllForTest();
 
         // ---- 回归（purge 重入修复）：4 可见 + 1 排队，4 个可见 layer 批量 dispose
         //      （模拟宿主移动自动关闭导致 ScreenLayer 死亡）后再 show —— 旧实现 purge
