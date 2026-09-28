@@ -335,12 +335,15 @@ public class AstTableModel {
     }
 
     /** 复位树形状态（setRows/clearRows 整体替换共用）：登记/模式/子表/展开集全部归零。
-     *  与 C7 {@link #expanded} 的「clearRows 不清」既有行为刻意不同——树展开集是新状态，
-     *  无 1.x 兼容包袱，整体替换后残留旧 raw 索引会错挂到新行（安全优先）。 */
+     *  C7 {@link #expanded} 详情展开集一并清空——展开按 raw 行键控，整体替换后残留旧
+     *  索引会把详情行错挂到新数据行（桥模型自检曾为它打「先收起残余展开」变通补丁，
+     *  现行为修正后已删）。与 treeExpanded 同口径：安全优先。
+     *  1.x「clearRows 不清 expanded」行为废止（CHANGELOG 有记录）。 */
     private void resetTreeState() {
         treeMode = false;
         treeChildren.clear();
         treeExpanded.clear();
+        expanded.clear();
     }
 
     // --- 视图查询 ---

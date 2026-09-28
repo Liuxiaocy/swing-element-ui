@@ -380,9 +380,10 @@ class AstTableBridgeModel extends AbstractTableModel {
             }
         }
         src.sort(1, AstTableModel.SortDir.NONE);
-        src.toggleExpanded(1); // 先收起残余展开：clearRows 不清 expanded 集合（旧模型按 raw 行记录的既有行为）
         src.clearRows();
         assert br.getRowCount() == 0 : "清空后 0 行";
+        assert src.expandedCount() == 0 : "clearRows 必须清空详情展开集（展开按 raw 行键控，"
+            + "残留旧索引会错挂到新数据行；旧 1.x「不清」行为废止）";
 
         // --- src 无通知机制：静默；syncFromSource 触发 fireTableDataChanged ---
         src.addRow("a", 1);
