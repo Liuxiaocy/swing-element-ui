@@ -56,6 +56,25 @@ public class AstNotification {
             new IdentityHashMap<Window, Boolean>();
 
     /**
+     * 活动窗口解析（全局挂载用，审核 F10 尾巴——AntD notification 无 owner 全局用法）：
+     * 活动窗口优先，退焦点窗口；均无返回 null（门面侧以 IAE 语义拒绝）。
+     */
+    private static Window activeWindow() {
+        java.awt.KeyboardFocusManager kfm = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager();
+        Window w = kfm.getActiveWindow();
+        return w != null ? w : kfm.getFocusedWindow();
+    }
+
+    /** AntD {@code notification.info} 全局用法：自动解析活动窗口为宿主。 */
+    public static void info(String title, String message) { show(activeWindow(), NotificationType.INFO, title, message); }
+    /** AntD {@code notification.success} 全局用法。 */
+    public static void success(String title, String message) { show(activeWindow(), NotificationType.SUCCESS, title, message); }
+    /** AntD {@code notification.warning} 全局用法。 */
+    public static void warning(String title, String message) { show(activeWindow(), NotificationType.WARNING, title, message); }
+    /** AntD {@code notification.error} 全局用法。 */
+    public static void error(String title, String message) { show(activeWindow(), NotificationType.ERROR, title, message); }
+
+    /**
      * owner 关闭即清算注册表与屏幕级窗口（审核 F09 强引用泄漏修复：注册表持 Window
      * 强引用，原先仅在下次 show 时惰性 purge——owner 关闭后不再 show 则通知/定时器
      * 永久滞留）。windowClosed 在 dispose 时触发。
@@ -872,6 +891,35 @@ public class AstNotification {
             } catch (Throwable t) { oerr[0] = t; }
         }}); } catch (Throwable t) { if (oerr[0] == null) oerr[0] = t; }
         if (oerr[0] != null) throw new RuntimeException(oerr[0]);
+        disposeAllForTest();
+
+        // ---- 全局挂载（AntD notification 全局用法）：无 owner 自动解析活动窗口为宿主 ----
+        final Throwable[] nerr = {null};
+        final Window[] nfHolder = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                JFrame nf = new JFrame("global-mount");
+                nf.setSize(300, 300);
+                nf.setLocation(60, 60);
+                nf.setVisible(true);
+                nfHolder[0] = nf;
+                nf.requestFocusInWindow();
+            } catch (Throwable t) { nerr[0] = t; }
+        }}); } catch (Throwable t) { if (nerr[0] == null) nerr[0] = t; }
+        try { Thread.sleep(400); } catch (InterruptedException ignore) { }   // 等活动窗口生效
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                AstNotification.info("全局标题", "全局内容");
+                assert getVisibleCount(nfHolder[0]) == 1
+                        : "全局 info 应落在活动窗口, visible=" + getVisibleCount(nfHolder[0]);
+            } catch (Throwable t) { nerr[0] = t; }
+            finally {
+                disposeAllForTest();
+                if (nfHolder[0] != null) { try { nfHolder[0].dispose(); } catch (Throwable ignore) { } }
+            }
+        }}); } catch (Throwable t) { if (nerr[0] == null) nerr[0] = t; }
+        try { Thread.sleep(200); } catch (InterruptedException ignore) { }
+        if (nerr[0] != null) throw new RuntimeException(nerr[0]);
         disposeAllForTest();
 
         // ---- 回归（purge 重入修复）：4 可见 + 1 排队，4 个可见 layer 批量 dispose

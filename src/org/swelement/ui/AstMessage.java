@@ -216,6 +216,25 @@ public class AstMessage {
     /** AntD {@code message.error} 对应（错误提示）。 */
     public static void error(Window owner, String text) { show(owner, MessageType.ERROR, text); }
 
+    /**
+     * 活动窗口解析（全局挂载用，审核 F10 尾巴——AntD message 无 owner 全局用法）：
+     * 活动窗口优先，退焦点窗口；均无返回 null（门面侧以 IAE 语义拒绝）。
+     */
+    private static Window activeWindow() {
+        java.awt.KeyboardFocusManager kfm = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager();
+        Window w = kfm.getActiveWindow();
+        return w != null ? w : kfm.getFocusedWindow();
+    }
+
+    /** AntD {@code message.info(content)} 全局用法：自动解析活动窗口为宿主。 */
+    public static void info(String text) { show(activeWindow(), MessageType.INFO, text); }
+    /** AntD {@code message.success(content)} 全局用法。 */
+    public static void success(String text) { show(activeWindow(), MessageType.SUCCESS, text); }
+    /** AntD {@code message.warning(content)} 全局用法。 */
+    public static void warning(String text) { show(activeWindow(), MessageType.WARNING, text); }
+    /** AntD {@code message.error(content)} 全局用法。 */
+    public static void error(String text) { show(activeWindow(), MessageType.ERROR, text); }
+
     /** 当前该 owner 上可见（仍在 openPerOwner 中）的 Toast 数。 */
     public static int getVisibleCount(Window owner) {
         List<Toast> l = openPerOwner.get(owner);
@@ -724,6 +743,37 @@ public class AstMessage {
             } catch (Throwable t) { cerr[0] = t; }
         }}); } catch (Throwable t) { if (cerr[0] == null) cerr[0] = t; }
         if (cerr[0] != null) throw new RuntimeException(cerr[0]);
+        disposeAllForTest();
+
+        // ---- 全局挂载（AntD message 全局用法）：无 owner 自动解析活动窗口为宿主 ----
+        final Throwable[] gerr = {null};
+        final Window[] gfhHolder = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                JFrame gf = new JFrame("global-mount");
+                gf.setSize(300, 300);
+                gf.setLocation(60, 60);
+                gf.setVisible(true);
+                gfhHolder[0] = gf;
+                gf.requestFocusInWindow();
+            } catch (Throwable t) { gerr[0] = t; }
+        }}); } catch (Throwable t) { if (gerr[0] == null) gerr[0] = t; }
+        try { Thread.sleep(400); } catch (InterruptedException ignore) { }   // 等活动窗口生效
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                AstMessage.info("全局挂载");
+                assert getVisibleCount(gfhHolder[0]) == 1
+                        : "全局 info 应落在活动窗口, visible=" + getVisibleCount(gfhHolder[0]);
+                assert "全局挂载".equals(toastTextAt(gfhHolder[0], 0))
+                        : "全局 info 文本应正确, got " + toastTextAt(gfhHolder[0], 0);
+            } catch (Throwable t) { gerr[0] = t; }
+            finally {
+                disposeAllForTest();
+                if (gfhHolder[0] != null) { try { gfhHolder[0].dispose(); } catch (Throwable ignore) { } }
+            }
+        }}); } catch (Throwable t) { if (gerr[0] == null) gerr[0] = t; }
+        try { Thread.sleep(200); } catch (InterruptedException ignore) { }
+        if (gerr[0] != null) throw new RuntimeException(gerr[0]);
         disposeAllForTest();
 
         // ---- 回归（purge 重入修复）：4 可见 + 1 排队，4 个可见 layer 批量 dispose
