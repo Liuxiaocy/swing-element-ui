@@ -57,15 +57,13 @@ public class AstCloseButton extends AstInteractiveComponent {
     }
 
     /**
-     * 默认 hover 墨（S-1 token 化）：light 主题保留历史值 #1d6fb5（零变化硬约束——
-     * 该值为 primary 深变体字面量，无逐位相等的派生 token；dark 下该色对深底仅 ~2.9:1，
-     * 改派生 {@code ensureContrast(primary, fillBlank, 4.5)}（深色主题下向亮派生的浅变体）。
-     * 宿主组件（AstTag/AstAlert 等）设置的颜色不受本默认值影响。
+     * 默认 hover 墨：整体迁 map token {@link org.swelement.core.theme.Theme#getPrimaryTextDeep}——
+     * light=#1d6fb5 历史字面值（零变化硬约束，与原实现逐位一致）；dark 下原字面值对深底
+     * 仅 ~2.9:1，派生 {@code ensureContrast(primary, fillBlank, 4.5)}（深色主题下向亮派生的
+     * 浅变体）。宿主组件（AstTag/AstAlert 等）设置的颜色不受本默认值影响。
      */
     private Color defaultHoverInk() {
-        if (!theme().isDark()) return new Color(0x1d6fb5);
-        return org.swelement.core.ElementTheme.ensureContrast(
-                theme().getPrimary(), theme().getFillBlank(), 4.5f);
+        return theme().getPrimaryTextDeep();
     }
 
     /**
