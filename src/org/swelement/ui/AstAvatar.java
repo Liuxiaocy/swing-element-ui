@@ -349,6 +349,33 @@ public class AstAvatar extends AstDisplayComponent {
             caughtContrast = true;
         }
         assert caughtContrast : "same-fg-bg contrast should throw via assertContrast";
+        // ---- pickTextColorForBg 策略统一（视觉轮 2026-09-28）：断言口径 = 统一后 ----
+        // 基类版已委托 ElementTheme.pickTextColorForBg（白/textPrimary/黑三候选单源）。
+        // 委托契约 + AA 双钉：对头像全调色板的实际绘制底（含 hover 提亮半程）逐色断言
+        // fg 与 ElementTheme 版逐位一致且对比度 ≥4.5。全 2^24 色域 × 双主题扫描已证
+        // 两版逐位等价（textPrimary 分支在两内置主题下不可达），统一不产生像素变化，
+        // 此处钉契约防未来漂移。
+        {
+            String savedPickTheme = theme().getName();
+            try {
+                for (String tn : new String[]{"element-light", "element-dark"}) {
+                    org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                    for (Color base : ColorFactory.POOL) {
+                        for (float hov : new float[]{0f, 0.5f, 1f}) {
+                            // 复刻 paintComponent 实际绘制底：提亮 15% 再按 hover 半程混合
+                            Color bgPaint = new Color(lerp(base, lerp(base, Color.WHITE, 0.15f), hov * 0.5f).getRGB());
+                            Color fg = pickTextColorForBg(bgPaint);
+                            assert fg.getRGB() == org.swelement.core.ElementTheme.pickTextColorForBg(bgPaint).getRGB()
+                                    : tn + " pickTextColorForBg 统一委托契约破裂: bg=0x"
+                                    + Integer.toHexString(bgPaint.getRGB());
+                            assertContrast(fg, bgPaint, tn + " AstAvatar(pool) hover=" + hov, 4.5f);
+                        }
+                    }
+                }
+            } finally {
+                org.swelement.core.theme.ThemeManager.setCurrent(savedPickTheme);
+            }
+        }
         for (int sz : new int[]{SIZE_SMALL, SIZE_DEFAULT, SIZE_LARGE}) {
             AstAvatar ch = new AstAvatar('P', sz, CIRCLE);
             assert ch.getPreferredSize().width == sz + 2*BADGE_PAD;

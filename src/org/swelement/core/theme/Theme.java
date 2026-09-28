@@ -131,6 +131,29 @@ public interface Theme {
     }
 
     /**
+     * 常态阴影基础 alpha（阴影 token，sm 档：AntD boxShadow 第一级对应物）。
+     * <p>历史字面值 30——AstCard ALWAYS 自绘阴影 baseAlpha 原值入 token（视觉轮
+     * 2026-09-28 单源化，渲染逐位不变）。档位规范见
+     * {@code docs/superpowers/specs/component-design-guidelines.md}「阴影现状与目标档位」节：
+     * sm=卡片常态（AstCard ALWAYS）、md=悬浮（AstCard HOVER）、lg=弹层（PopupShadow
+     * 分层烘焙参数，实现独立、不经本 token）。全主题统一值，主题不应覆写；
+     * ThemeManager.selfCheck 双主题回归钉锚定字面值。
+     *
+     * @return 常态阴影基础 alpha（30）
+     */
+    default int getShadowAlphaSm() { return 30; }
+
+    /**
+     * 悬浮阴影基础 alpha（阴影 token，md 档：AntD boxShadow 第二级对应物）。
+     * <p>历史字面值 52——AstCard HOVER 自绘阴影 baseAlpha 原值入 token（视觉轮
+     * 2026-09-28 单源化，渲染逐位不变）。档位说明见 {@link #getShadowAlphaSm()}。
+     * 全主题统一值，主题不应覆写；ThemeManager.selfCheck 双主题回归钉锚定字面值。
+     *
+     * @return 悬浮阴影基础 alpha（52）
+     */
+    default int getShadowAlphaMd() { return 52; }
+
+    /**
      * 深色 tooltip 表面（Effect.DARK 专用）：明暗主题同取深底——AntD dark tooltip 惯例
      * （light 主题下用深底是有意的样式选择而非主题跟随）。light=#303133 历史字面值。
      *

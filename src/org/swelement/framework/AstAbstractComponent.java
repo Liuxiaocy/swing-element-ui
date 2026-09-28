@@ -272,20 +272,18 @@ public abstract class AstAbstractComponent extends JComponent
     }
 
     /**
-     * 根据背景色自动选择文字颜色（白/黑）。
+     * 根据背景色自动选择文字颜色（白/textPrimary/黑三候选，WCAG AA ≥4.5）。
+     * <p>
+     * 策略已统一（视觉轮 2026-09-28）：委托 {@link ElementTheme#pickTextColorForBg(Color)}
+     * 单源实现（WHITE → textPrimary → BLACK 择优），旧白/黑二候选版删除。经全 2^24 色域 ×
+     * 双主题扫描证明两版逐位等价（textPrimary 分支在两内置主题的 textPrimary 亮度下不可达），
+     * 统一不产生任何渲染像素变化。
      *
      * @param bg 背景色
      * @return 最合适的文字色
      */
     protected Color pickTextColorForBg(Color bg) {
-        // 策略差异显式化（审核记录）：本版=白/黑二候选（头像字等高对比场景，AstAvatar 用）；
-        // ElementTheme.pickTextColorForBg=白/textPrimary/黑三候选（图表标签，中底可选深主文字）。
-        // 两版行为有意不同——统一会改 AstAvatar 渲染像素，留待视觉轮决断。
-        float rW = contrastRatio(Color.WHITE, bg);
-        float rB = contrastRatio(Color.BLACK, bg);
-        if (rW >= 4.5f && rW >= rB) return Color.WHITE;
-        if (rB >= 4.5f) return Color.BLACK;
-        return rW >= rB ? Color.WHITE : Color.BLACK;
+        return ElementTheme.pickTextColorForBg(bg);
     }
 
     // （srgb 私有实现已删除：WCAG 数学合并到 ElementTheme 单源，见 luminance/contrastRatio）
