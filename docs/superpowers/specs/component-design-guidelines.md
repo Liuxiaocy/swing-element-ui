@@ -312,3 +312,24 @@ ElementTheme.assertContrast(disabledFg, disabledBg, "Xxx disabled");
 4. **preferredSize 契约**：布局原语（AstRow/AstColumn/AstGrid）永不压缩子组件低于其 preferredSize（minimum=preferred），拉伸只发生在显式 FILL/FILL_WIDTH 声明。布局原语内部处理 maximumSize/alignmentX，业务代码不得再手写 setAlignmentX/setMaximumSize 防御。
 
 新组件硬规则补充：布局类新组件间距参数一律 `Space` 枚举；尺寸档位一律 `setSize(SizeTier)`（枚举版为推荐入口，旧 int 版兼容保留）。
+
+## 阴影现状与目标档位（2026-09-28 盘点，审核 §三.2）
+
+**现状**（绘制逻辑实际收敛为两处，非审计初判的 10+ 处散画）：
+
+| 入口 | 覆盖面 | 参数 |
+|---|---|---|
+| `core/PopupShadow.get(w, h, radius)` | 弹层全家（经 `AnimatedPopup`：Popover / Dropdown / Select / DatePicker / TimePicker / Cascader / Toast / 通知等） | 预烘焙、LRU 缓存、radius 8、分层黑 α18→3（外扩约 8px） |
+| `AstCard` 自绘 | 卡片（Shadow 枚举 NEVER/HOVER/ALWAYS） | pad 10、baseAlpha HOVER=52 / ALWAYS=30、随 hover 进度淡入 |
+
+**目标档位（AntD boxShadow 三级对应物，迁移留待视觉轮统一评审）**：
+- sm（卡片常态）：blur ≈ 8、α ≈ 30——AstCard ALWAYS 现值即此档；
+- md（悬浮/hover）：blur ≈ 10、α ≈ 52——AstCard HOVER 现值即此档；
+- lg（弹层/模态）：PopupShadow 现烘焙参数即此档。
+
+**迁移原则**：改任何阴影参数都会改渲染像素，必须走视觉轮评审（对照 pickTextColorForBg 策略统一的同款约束）；在视觉轮之前，新组件禁止自绘阴影——弹层类直接经 `AnimatedPopup`（自动获得 PopupShadow），容器卡片类复用 `AstCard` 的 Shadow 枚举。
+
+## 行高与色板阶梯：留待消费者设计（2026-09-28 记录）
+
+- **行高**：多行文本当前由 JTextArea 默认行距承载，无组件消费显式行高 token——按 YAGNI 不预设 token；首个需要可控行距的组件（如富文本/表格多行单元格）出现时，再以 `getLineHeight()`（默认 1.5 倍字号）入 Theme。
+- **色板阶梯（每色 10-12 阶）**：当前 map 层仅主色三变体（fillTint/borderTint/textDeep）+ dangerText；success/warning/info 的浅深变体按 `getDangerText()` 范式在首个消费组件出现时增补，勿预铺全色板。
