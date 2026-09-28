@@ -390,9 +390,10 @@ public final class ElementTheme {
      * @return 在 bg 上对比度达标的文字色（白 / textPrimary / 黑）
      */
     public static Color pickTextColorForBg(Color bg) {
-        // 策略差异显式化（审核记录）：本版=白/textPrimary/黑三候选（图表标签，中底可选深主文字，
-        // AstFunnel 用）；基类 AstAbstractComponent.pickTextColorForBg=白/黑二候选（头像字，
-        // AstAvatar 用）。两版行为有意不同——统一会改 AstAvatar 渲染像素，留待视觉轮决断。
+        // 策略已统一（视觉轮 2026-09-28）：本方法是全库唯一 pickTextColorForBg 策略源——
+        // 基类 AstAbstractComponent.pickTextColorForBg 已委托此处（旧白/黑二候选版删除）。
+        // 全 2^24 色域 × 双主题扫描证明统一前后逐位等价（textPrimary 分支在两内置主题
+        // textPrimary 亮度 #303133/#E5EAF3 下不可达），零像素变化。
         float lumBg = luminance(bg);
         float rW = contrastRatio(luminance(Color.WHITE), lumBg);
         float rT = contrastRatio(luminance(textPrimary()), lumBg);

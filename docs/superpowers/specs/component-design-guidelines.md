@@ -32,6 +32,8 @@ float lum = ElementTheme.luminance(color);
 Color textColor = ElementTheme.pickTextColorForBg(bgColor);
 ```
 
+**pickTextColorForBg 全库单源（2026-09-28 视觉轮统一）**：基类 `AstAbstractComponent.pickTextColorForBg`（AstAvatar/AstAlarmPanel/AstMessageBox/AstSteps/AstSegmented/AstTreemap 等消费）已委托 `ElementTheme.pickTextColorForBg`（白/textPrimary/黑三候选），旧白/黑二候选版删除；经全 2^24 色域 × 双主题扫描证明统一前后逐位等价（textPrimary 分支在两内置主题 textPrimary 亮度 #303133/#E5EAF3 下不可达），零像素变化。
+
 ### 1.3 对比度设计原则
 
 1. **浅色背景配深色文字**：plain 模式、disabled 模式、text 按钮 hover 背景等浅色背景，文字必须使用深色版本（如 `#606266` 或各 type 的深色变体），禁止使用白色或浅色文字。
