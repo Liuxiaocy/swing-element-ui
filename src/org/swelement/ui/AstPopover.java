@@ -246,7 +246,9 @@ public class AstPopover extends AstAbstractComponent {
         hoverShowTimer = new Timer(HOVER_SHOW_DELAY, new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 hoverShowTimer = null;
-                if (!open) showPopover();
+                // 计时到期时宿主可能已被移出层级/隐藏（审核 F11）——此时 show 会把弹层
+                // 弹到陈旧锚点；程序化 showPopover（表格筛选锚点等零尺寸在屏场景）不受此限
+                if (!open && isShowing()) showPopover();
             }
         });
         hoverShowTimer.setRepeats(false);

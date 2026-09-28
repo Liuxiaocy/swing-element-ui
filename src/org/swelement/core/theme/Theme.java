@@ -131,6 +131,21 @@ public interface Theme {
     }
 
     /**
+     * 深色 tooltip 表面（Effect.DARK 专用）：明暗主题同取深底——AntD dark tooltip 惯例
+     * （light 主题下用深底是有意的样式选择而非主题跟随）。light=#303133 历史字面值。
+     *
+     * @return 深色 tooltip 表面
+     */
+    default Color getTooltipDarkBg() { return new Color(0x30, 0x31, 0x33); }
+
+    /**
+     * 深色 tooltip 文字：白对 #303133 ≈ 12.6:1（AA 富余）。
+     *
+     * @return 深色 tooltip 文字
+     */
+    default Color getTooltipDarkFg() { return Color.WHITE; }
+
+    /**
      * 获取信息色，用于信息提示、中性状态等。
      *
      * @return 信息色

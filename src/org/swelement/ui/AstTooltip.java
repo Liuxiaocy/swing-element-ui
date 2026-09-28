@@ -88,8 +88,10 @@ public class AstTooltip {
                 Effect eff = currentEffect;
                 Color bg; Color fg; Color borderC;
                 if (eff == Effect.DARK) {
-                    bg = new Color(0x30, 0x31, 0x33, 0xFF);
-                    fg = Color.WHITE;
+                    // 深色 tooltip 走主题 token（明暗同取深底——AntD dark tooltip 惯例；
+                    // light=#303133 历史字面值逐位不变），对比度钉见 selfCheck
+                    bg = theme().getTooltipDarkBg();
+                    fg = theme().getTooltipDarkFg();
                     borderC = null;
                 } else {
                     // plain 气泡底 = 主题 overlaySurface（浮层表面：light 0xFFFFFF=浅色 fillBlank
@@ -579,6 +581,12 @@ public class AstTooltip {
             }});
         } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
+
+        // DARK 效果 token 化对比度钉（审核 F19）：文字对深底 AA（light=#303133 历史字面值）
+        org.swelement.core.theme.Theme curT = org.swelement.core.theme.ThemeManager.getCurrent();
+        org.swelement.core.ElementTheme.assertContrast(curT.getTooltipDarkFg(), curT.getTooltipDarkBg(),
+                "AstTooltip dark 效果文字", 4.5f);
+
         System.out.println("AstTooltip self-check OK");
     }
     public static void main(String[] args) { selfCheck(); }
