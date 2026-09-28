@@ -99,6 +99,13 @@ public class AstDialog {
             gp.repaint();
         }});
         cardHolder[0] = card;
+        // 二次 show 防吞卡（审核 F03）：同步清算前卡——立即回调取消结果并执行其 onClosed。
+        // 不走异步淡出：前卡的 onClosed 会在新卡激活后误关 GlassPane。
+        // 注意读取顺序：须在覆盖 CARD_KEY 之前取旧值。
+        Component prevCard = (Component) rpc.getRootPane().getClientProperty(CARD_KEY);
+        if (prevCard instanceof DialogCardPanel && prevCard != card) {
+            ((DialogCardPanel) prevCard).finalizeCancel();
+        }
         rpc.getRootPane().putClientProperty(CARD_KEY, card);
         gp.removeAll(); // just to be safe — only one card at a time; removes any lingering previous
         gp.setLayout(null); // absolute positioning: card centered by onShow animator
@@ -318,6 +325,21 @@ public class AstDialog {
 
         /** 键盘触发（Esc）：等价点击取消按钮；无取消按钮时退化为确认。 */
         void triggerCancel() { if (cancelAction != null) cancelAction.run(); else triggerConfirm(); }
+
+        /**
+         * 二次 show 的同步清算（审核 F03）：立即回调取消结果并执行 onClosed，
+         * 不启动淡出动画——异步淡出的 onClosed 会在新卡激活后误关 GlassPane。
+         */
+        void finalizeCancel() {
+            if (finished) return;
+            finished = true;
+            if (resultCallback != null) {
+                try { resultCallback.onResult(RESULT_CANCEL); } catch (Throwable ignore) { }
+            }
+            if (onClosed != null) {
+                try { onClosed.run(); } catch (Throwable ignore) { }
+            }
+        }
 
         /**
          * 用户点击按钮后触发：调用结果回调，然后启动淡出动画并执行清理。
@@ -602,6 +624,32 @@ public class AstDialog {
         if (err[0] != null) throw new RuntimeException(err[0]);
         try { Thread.sleep(300); } catch (InterruptedException ignore) {}
         assert res[0] == RESULT_OK : "Enter on OK should confirm, actual=" + res[0];
+
+        // ---- 二次 show 防吞卡（审核 F03）：前卡回调同步清算 + 新卡正常工作 ----
+        final int[] resA = {Integer.MIN_VALUE};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            AstDialog.show(jf, "T6", simpleBody(), new ResultCallback() { public void onResult(int resultCode) { resA[0] = resultCode; }});
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        try { Thread.sleep(260); } catch (InterruptedException ignore) {}
+        final int[] resB = {Integer.MIN_VALUE};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            AstDialog.show(jf, "T6b", simpleBody(), new ResultCallback() { public void onResult(int resultCode) { resB[0] = resultCode; }});
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        try { Thread.sleep(260); } catch (InterruptedException ignore) {}
+        assert resA[0] == RESULT_CANCEL : "二次 show 应同步清算前卡回调, resA=" + resA[0];
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            Container gpNow = (Container) jf.getGlassPane();
+            Component card6 = firstPanelChild(gpNow);
+            assert card6 != null && gpNow.getComponentCount() == 1
+                : "二次 show 后 GlassPane 应只有一张卡, count=" + gpNow.getComponentCount();
+            Component ok6 = findChildByText((Container) card6, AstMessages.get("messagebox.button.ok"));
+            clickComponent(ok6);
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        try { Thread.sleep(300); } catch (InterruptedException ignore) {}
+        assert resB[0] == RESULT_OK : "新卡确认应正常, resB=" + resB[0];
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { jf.dispose(); }}); } catch (Throwable ignore) { }
 
         // ---- dark 分支（回归：卡片底/标题/正文曾硬编码白色，深色主题下白字白底不可见）----
