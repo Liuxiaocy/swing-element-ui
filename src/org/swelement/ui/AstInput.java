@@ -208,6 +208,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
             eyeBtn.add(eyeIcon);
             eyeBtn.addMouseListener(new MouseAdapter() {
                 public void mousePressed(MouseEvent e) {
+                    if (!isEnabled()) return;   // 禁用输入的眼睛不可切换明文（disabled 级联缺口）
                     pwVisible = !pwVisible;
                     ((JPasswordField) field).setEchoChar(pwVisible ? (char) 0 : '\u25cf');
                     eyeIcon.setType(pwVisible ? AstIcon.EYE_OFF : AstIcon.EYE);

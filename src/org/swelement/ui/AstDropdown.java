@@ -130,6 +130,16 @@ public class AstDropdown extends AstInteractiveComponent {
     }
 
     /**
+     * 禁用级联（审核 F13）：Swing {@code setEnabled} 不传染子组件——不级联则
+     * {@code setEnabled(false)} 后 invoker 仍可点击展开菜单。
+     */
+    @Override
+    public void setEnabled(boolean en) {
+        super.setEnabled(en);
+        invoker.setEnabled(en);
+    }
+
+    /**
      * 容器自身不参与 Tab 顺序：触发器由内部 AstButton 承担焦点与键盘激活，
      * 否则 Tab 会先后停在 AstDropdown 与内部按钮上，产生两个焦点位。
      */
@@ -406,6 +416,12 @@ public class AstDropdown extends AstInteractiveComponent {
         assert threw : "null dir must throw"; threw = false;
         try { new AstDropdown("x", new Item[]{ null }); } catch (IllegalArgumentException iae) { threw = true; }
         assert threw : "null item must throw";
+        // disabled 级联（审核 F13）：setEnabled(false) 必须传染 invoker（否则禁用后仍可展开菜单）
+        AstDropdown ddis = new AstDropdown("禁用", new Item[]{ new Item("a", null) });
+        ddis.setEnabled(false);
+        assert !ddis.invoker.isEnabled() : "setEnabled(false) 应级联禁用 invoker";
+        ddis.setEnabled(true);
+        assert ddis.invoker.isEnabled() : "setEnabled(true) 应级联恢复 invoker";
         // setInvokerText/getInvokerText roundtrip
         AstDropdown dd0 = this;
         assert "菜单".equals(dd0.getInvokerText()) : "getInvokerText incorrect, got: " + dd0.getInvokerText();

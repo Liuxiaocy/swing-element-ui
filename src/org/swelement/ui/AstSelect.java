@@ -348,6 +348,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     @Override
     public void setEnabled(boolean en) {
         super.setEnabled(en);
+        if (field != null) field.setEnabled(en);   // filterable 内嵌输入框同步级联（否则禁用后仍可键入过滤）
         if (tagsPanel != null) {
             for (Component c : tagsPanel.getComponents()) c.setEnabled(en);
             updateClear();
