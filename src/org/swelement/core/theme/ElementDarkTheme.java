@@ -108,13 +108,13 @@ public class ElementDarkTheme implements Theme {
 
     // 字体常量（与浅色主题一致：14/16/18）
     /** 小号字体 14px */
-    private static final Font FONT_SMALL = new Font("Microsoft YaHei", Font.PLAIN, 14);
+    private static final Font FONT_SMALL = ElementTheme.familyFont(Font.PLAIN, 14);   // 字体族回退栈（YaHei 可用时逐位不变）
 
     /** 基础字体 16px */
-    private static final Font FONT_BASE = new Font("Microsoft YaHei", Font.PLAIN, 16);
+    private static final Font FONT_BASE = ElementTheme.familyFont(Font.PLAIN, 16);
 
     /** 大号字体 18px */
-    private static final Font FONT_LARGE = new Font("Microsoft YaHei", Font.PLAIN, 18);
+    private static final Font FONT_LARGE = ElementTheme.familyFont(Font.PLAIN, 18);
 
     /**
      * 获取主题名称。
@@ -271,15 +271,15 @@ public class ElementDarkTheme implements Theme {
         assert theme.getRadiusLarge() == 8 : "radiusLarge should be 8";
 
         // 字体
-        assert "Microsoft YaHei".equals(theme.getFontSmall().getName()) : "fontSmall name mismatch";
+        assert theme.getFontSmall().getName().equals(ElementTheme.resolveCjkFamily()) : "fontSmall 族名应等于解析结果（YaHei 可用时即 YaHei）, got " + theme.getFontSmall().getName();
         assert theme.getFontSmall().getSize() == 14 : "fontSmall size should be 14";
         assert theme.getFontSmall().getStyle() == Font.PLAIN : "fontSmall style should be PLAIN";
 
-        assert "Microsoft YaHei".equals(theme.getFontBase().getName()) : "fontBase name mismatch";
+        assert theme.getFontBase().getName().equals(ElementTheme.resolveCjkFamily()) : "fontBase 族名应等于解析结果, got " + theme.getFontBase().getName();
         assert theme.getFontBase().getSize() == 16 : "fontBase size should be 16";
         assert theme.getFontBase().getStyle() == Font.PLAIN : "fontBase style should be PLAIN";
 
-        assert "Microsoft YaHei".equals(theme.getFontLarge().getName()) : "fontLarge name mismatch";
+        assert theme.getFontLarge().getName().equals(ElementTheme.resolveCjkFamily()) : "fontLarge 族名应等于解析结果, got " + theme.getFontLarge().getName();
         assert theme.getFontLarge().getSize() == 18 : "fontLarge size should be 18";
         assert theme.getFontLarge().getStyle() == Font.PLAIN : "fontLarge style should be PLAIN";
 

@@ -98,6 +98,40 @@ public final class ElementTheme {
 
     // ==================== 与主题无关的工具方法 ====================
 
+    /** 中文字体族偏好序列（跨平台回退栈，审核 §三.2）：Windows 微软雅黑 → macOS 苹方 →
+     *  Linux Noto/思源 → 老系统黑体 → 逻辑字体 Dialog（保底可用）。 */
+    private static final String[] FONT_FAMILY_STACK = {
+            "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC", "SimHei"
+    };
+    private static String resolvedFamily;
+
+    /**
+     * 解析首个可用的中文字体族（缓存）。
+     * <p>修复缺陷：主题字体曾硬编码 "Microsoft YaHei" 单名——非 Windows 机器无该字体时
+     * Java 静默回退 Dialog 逻辑字体，中文渲染质量不可控。YaHei 可用的机器上解析结果
+     * 仍为 YaHei，渲染逐位不变。
+     *
+     * @return 解析出的字体族名；headless 或均不可用时返回 "Dialog"
+     */
+    public static String resolveCjkFamily() {
+        if (resolvedFamily != null) return resolvedFamily;
+        try {
+            java.util.Set<String> available = new java.util.HashSet<String>(java.util.Arrays.asList(
+                    java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment()
+                            .getAvailableFontFamilyNames()));
+            for (String f : FONT_FAMILY_STACK) {
+                if (available.contains(f)) { resolvedFamily = f; return f; }
+            }
+        } catch (Throwable ignore) { /* headless 等极端环境走保底 */ }
+        resolvedFamily = "Dialog";
+        return resolvedFamily;
+    }
+
+    /** 按解析出的中文字体族创建字体（两内置主题的字体常量统一入口）。 */
+    public static Font familyFont(int style, int size) {
+        return new Font(resolveCjkFamily(), style, size);
+    }
+
     /**
      * 在两个颜色之间进行线性插值。
      *
