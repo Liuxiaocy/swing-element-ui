@@ -217,6 +217,108 @@ public class AstForm extends AstContainerComponent {
         }
     }
 
+    /**
+     * 数值范围校验规则：值须落在 [min, max]（双侧含边界）。
+     * <p>
+     * 空值（null/空白）视为通过——必填由 {@link RequiredRule} 负责；非数值串沿用
+     * {@link TypeRule}（{@code Kind.NUMBER}）口径报「必须是数字」。典型组合：
+     * <pre>{@code
+     * form.addField("数量", input,
+     *         new TypeRule(TypeRule.Kind.NUMBER), new RangeRule(1, 100));
+     * }</pre>
+     */
+    public static class RangeRule implements ValidationRule {
+        /** 下界（含）。 */
+        private final double min;
+        /** 上界（含）。 */
+        private final double max;
+
+        /**
+         * 构造数值范围规则。
+         *
+         * @param min 下界（含）
+         * @param max 上界（含）
+         * @throws IllegalArgumentException 当 min &gt; max 时
+         */
+        public RangeRule(double min, double max) {
+            if (min > max) throw new IllegalArgumentException("min must be <= max: " + min + " > " + max);
+            this.min = min;
+            this.max = max;
+        }
+
+        /** {@inheritDoc} */
+        public String validate(String value, String fieldLabel) {
+            if (value == null || value.trim().isEmpty()) return null;
+            double d;
+            try {
+                d = Double.parseDouble(value);
+            } catch (NumberFormatException e) {
+                return AstMessages.getFmt("form.validation.number", fieldLabel);
+            }
+            if (d < min || d > max) {
+                // 边界渲染为 String：MessageFormat 数值槽会千位分组（1000 → "1,000"），
+                // 整数值同时去小数点（18.0 → "18"）
+                return AstMessages.getFmt("form.validation.range", fieldLabel, fmtNum(min), fmtNum(max));
+            }
+            return null;
+        }
+    }
+
+    /**
+     * 日期范围校验规则：值（yyyy-MM-dd，与 {@link TypeRule} {@code Kind.DATE} 同格式口径）
+     * 不早于 min、不晚于 max（双侧含边界；null 边界跳过该侧）。
+     * <p>
+     * 空值视为通过——必填由 {@link RequiredRule} 负责；非 yyyy-MM-dd 串沿用
+     * TypeRule.DATE 口径报格式错误。
+     */
+    public static class DateRangeRule implements ValidationRule {
+        /** 最早日期（含；null 跳过该侧）。 */
+        private final java.time.LocalDate min;
+        /** 最晚日期（含；null 跳过该侧）。 */
+        private final java.time.LocalDate max;
+
+        /**
+         * 构造日期范围规则。
+         *
+         * @param min 最早日期（含；null 表示不设下界）
+         * @param max 最晚日期（含；null 表示不设上界）
+         * @throws IllegalArgumentException 双侧均为 null，或 min 晚于 max
+         */
+        public DateRangeRule(java.time.LocalDate min, java.time.LocalDate max) {
+            if (min == null && max == null) {
+                throw new IllegalArgumentException("at least one bound (min/max) must be non-null");
+            }
+            if (min != null && max != null && min.isAfter(max)) {
+                throw new IllegalArgumentException("min must not be after max: " + min + " > " + max);
+            }
+            this.min = min;
+            this.max = max;
+        }
+
+        /** {@inheritDoc} */
+        public String validate(String value, String fieldLabel) {
+            if (value == null || value.trim().isEmpty()) return null;
+            java.time.LocalDate d;
+            try {
+                d = java.time.LocalDate.parse(value, java.time.format.DateTimeFormatter.ISO_LOCAL_DATE);
+            } catch (Exception e) {
+                return AstMessages.getFmt("form.validation.date", fieldLabel);
+            }
+            if ((min != null && d.isBefore(min)) || (max != null && d.isAfter(max))) {
+                return AstMessages.getFmt("form.validation.date-range", fieldLabel);
+            }
+            return null;
+        }
+    }
+
+    /** 数值渲染（校验消息用）：整数值去小数点（18.0 → "18"），其余按 {@code Double.toString}。 */
+    private static String fmtNum(double d) {
+        if (d == Math.rint(d) && !Double.isInfinite(d) && Math.abs(d) < 1e15) {
+            return String.valueOf((long) d);
+        }
+        return String.valueOf(d);
+    }
+
     // --- Form fields ---
     /** 表单字段列表（保持添加顺序）。 */
     private final List<FormField> fields = new ArrayList<FormField>();
@@ -795,6 +897,51 @@ public class AstForm extends AstContainerComponent {
         assert td.validate("2026-08-24", "f") == null : "type date ok";
         assert td.validate("2026/08/24", "f") != null : "type date fail";
 
+        // ---- 校验规则补齐（路线图批次 A）：RangeRule / DateRangeRule ----
+        RangeRule range = new RangeRule(1, 100);
+        assert range.validate(null, "数量") == null : "range null 视为通过（必填归 RequiredRule）";
+        assert range.validate("", "数量") == null : "range 空串视为通过";
+        assert AstMessages.getFmt("form.validation.number", "数量")
+                .equals(range.validate("abc", "数量")) : "range 非数值沿用 TypeRule.NUMBER 口径";
+        assert range.validate("0", "数量") != null : "range 低于下界失败";
+        assert range.validate("1", "数量") == null : "range 恰在下界通过（含边界）";
+        assert range.validate("50.5", "数量") == null : "range 界内通过";
+        assert range.validate("100", "数量") == null : "range 恰在上界通过（含边界）";
+        assert range.validate("100.5", "数量") != null : "range 超上界失败";
+        boolean rangeThrew = false;
+        try { new RangeRule(10, 1); } catch (IllegalArgumentException e) { rangeThrew = true; }
+        assert rangeThrew : "min > max 必须 IAE";
+        // 边界渲染：整数值无小数点、无千位分组（MessageFormat 数值槽分组规避——传 String）
+        String rangeMsg = new RangeRule(1000, 2000).validate("9999", "金额");
+        assert rangeMsg != null && rangeMsg.contains("1000") && rangeMsg.contains("2000")
+                : "range 消息边界应渲染 1000/2000, got " + rangeMsg;
+        String rangeFrac = new RangeRule(0.25, 0.75).validate("2", "偏差");
+        assert rangeFrac != null && rangeFrac.contains("0.25") && rangeFrac.contains("0.75")
+                : "range 小数边界渲染, got " + rangeFrac;
+
+        DateRangeRule drBoth = new DateRangeRule(java.time.LocalDate.of(2026, 1, 1), java.time.LocalDate.of(2026, 12, 31));
+        assert drBoth.validate(null, "日期") == null : "date-range null 视为通过";
+        assert drBoth.validate("", "日期") == null : "date-range 空串视为通过";
+        assert AstMessages.getFmt("form.validation.date", "日期")
+                .equals(drBoth.validate("2026/01/01", "日期")) : "date-range 非 yyyy-MM-dd 沿用 TypeRule.DATE 口径";
+        assert drBoth.validate("2025-12-31", "日期") != null : "date-range 早于下界失败";
+        assert drBoth.validate("2026-01-01", "日期") == null : "date-range 恰在下界通过（含边界）";
+        assert drBoth.validate("2026-12-31", "日期") == null : "date-range 恰在上界通过（含边界）";
+        assert drBoth.validate("2027-01-01", "日期") != null : "date-range 晚于上界失败";
+        DateRangeRule drMinOnly = new DateRangeRule(java.time.LocalDate.of(2026, 1, 1), null);
+        assert drMinOnly.validate("2027-06-01", "日期") == null : "null max 跳过上界";
+        assert drMinOnly.validate("2025-06-01", "日期") != null : "仅 min 时下界仍生效";
+        DateRangeRule drMaxOnly = new DateRangeRule(null, java.time.LocalDate.of(2026, 12, 31));
+        assert drMaxOnly.validate("2020-06-01", "日期") == null : "null min 跳过下界";
+        assert drMaxOnly.validate("2027-06-01", "日期") != null : "仅 max 时上界仍生效";
+        boolean drThrew = false;
+        try { new DateRangeRule(null, null); } catch (IllegalArgumentException e) { drThrew = true; }
+        assert drThrew : "双侧均 null 必须 IAE";
+        drThrew = false;
+        try { new DateRangeRule(java.time.LocalDate.of(2026, 2, 1), java.time.LocalDate.of(2026, 1, 1)); }
+        catch (IllegalArgumentException e) { drThrew = true; }
+        assert drThrew : "min 晚于 max 必须 IAE";
+
         // extractValue via FormValueProvider
         AstInput ai = new AstInput("");
         ai.setText("abc");
@@ -1019,11 +1166,18 @@ public class AstForm extends AstContainerComponent {
                     : "EN email=" + new EmailRule().validate("bad", "邮箱");
             assert "年龄 must be a number".equals(new TypeRule(TypeRule.Kind.NUMBER).validate("abc", "年龄"))
                     : "EN number=" + new TypeRule(TypeRule.Kind.NUMBER).validate("abc", "年龄");
+            assert "数量 must be between 1 and 100".equals(new RangeRule(1, 100).validate("0", "数量"))
+                    : "EN range=" + new RangeRule(1, 100).validate("0", "数量");
+            assert "日期 is outside the allowed date range".equals(
+                    new DateRangeRule(java.time.LocalDate.of(2026, 1, 1), null).validate("2025-06-01", "日期"))
+                    : "EN date-range=" + new DateRangeRule(java.time.LocalDate.of(2026, 1, 1), null).validate("2025-06-01", "日期");
         } finally {
             AstMessages.setLocale(savedLoc);
         }
         assert "姓名不能为空".equals(new RequiredRule().validate("", "姓名"))
                 : "恢复 zh 后 required=" + new RequiredRule().validate("", "姓名");
+        assert "数量 必须在 1 与 100 之间".equals(new RangeRule(1, 100).validate("0", "数量"))
+                : "恢复 zh 后 range=" + new RangeRule(1, 100).validate("0", "数量");
 
         // ---- 校验时机（AntD Form 对齐，touched 语义）：未触碰不报错；失焦值较获焦基线
         //      变化才校验；已标错字段变更即时复检撤错。焦点/文档事件的离层限制：

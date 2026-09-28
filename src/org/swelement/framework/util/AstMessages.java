@@ -1357,11 +1357,13 @@ public final class AstMessages {
         DEFAULTS.put("dynamicform.rule.must-check", "{0} 必须勾选");
         DEFAULTS.put("empty.default", "暂无数据");
         DEFAULTS.put("form.validation.date", "{0}日期格式应为 yyyy-MM-dd");
+        DEFAULTS.put("form.validation.date-range", "{0} 日期超出允许范围");
         DEFAULTS.put("form.validation.email", "邮箱格式不正确");
         DEFAULTS.put("form.validation.maxlength", "{0}不超过{1}个字符");
         DEFAULTS.put("form.validation.minlength", "{0}至少{1}个字符");
         DEFAULTS.put("form.validation.number", "{0}必须是数字");
         DEFAULTS.put("form.validation.phone", "手机号格式不正确");
+        DEFAULTS.put("form.validation.range", "{0} 必须在 {1} 与 {2} 之间");
         DEFAULTS.put("form.validation.required", "{0}不能为空");
         DEFAULTS.put("messagebox.button.cancel", "取消");
         DEFAULTS.put("messagebox.button.ok", "确定");
@@ -1565,6 +1567,9 @@ public final class AstMessages {
         // String.valueOf/String.format（keymap 契约，G1/G2 迁移同此口径）
         assert "2026 年 08 月".equals(getFmt("calendar.month.title", "2026", "08"))
                 : "zh calendar.month.title(2026,08)=" + getFmt("calendar.month.title", "2026", "08");
+        // 批 3 锚点：范围规则文案（数值槽传字符串，分组规避口径同上）
+        assert "数量 必须在 1 与 100 之间".equals(getFmt("form.validation.range", "数量", "1", "100"))
+                : "zh form.validation.range=" + getFmt("form.validation.range", "数量", "1", "100");
         Locale zhDefault = getLocale();
         assert Locale.SIMPLIFIED_CHINESE.equals(zhDefault) : "默认 locale 应为 zh-CN: " + zhDefault;
 
@@ -1580,6 +1585,8 @@ public final class AstMessages {
                 : "en pagination.total(100)=" + getFmt("pagination.total", 100);
         assert "姓名 is required".equals(getFmt("form.validation.required", "姓名"))
                 : "en required=" + getFmt("form.validation.required", "姓名");
+        assert "数量 must be between 1 and 100".equals(getFmt("form.validation.range", "数量", "1", "100"))
+                : "en form.validation.range=" + getFmt("form.validation.range", "数量", "1", "100");
         for (String k : KEYS) {
             String v = get(k);
             if ("pagination.page".equals(k)) {
