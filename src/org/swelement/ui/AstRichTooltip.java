@@ -295,9 +295,19 @@ public class AstRichTooltip {
         // 2) 注册计数
         assert mgr.registeredCount() == 1 : "register 后应为 1, got " + mgr.registeredCount();
 
-        // 3) hover 延迟 500ms 后弹出：内容面板存在、段落正确、挂在 AnimatedPopup 体系
-        // （1000ms = 500ms 延迟 + 200ms 开启动画 + 余量，避免快照合成未结束的竞态）
-        try { Thread.sleep(1000); } catch (InterruptedException ignore) {}
+        // 3) hover 延迟 500ms 后弹出：内容面板存在、段落正确、挂在 AnimatedPopup 体系。
+        // 轮询等待（固定 sleep 在门禁持续负载下偶发超时——2026-09-28 实证）；
+        // 上限 4s 覆盖 500ms 延迟 + 300ms 动画 + 负载余量
+        long rtDeadline = System.currentTimeMillis() + 4000;
+        while (System.currentTimeMillis() < rtDeadline) {
+            final boolean[] rtReady = {false};
+            onEDT(new Runnable() { public void run() {
+                rtReady[0] = mgr.shownInvoker() == btn[0] && panel.isShowing()
+                        && sharedPopup.getContent().isVisible();
+            }});
+            if (rtReady[0]) break;
+            try { Thread.sleep(50); } catch (InterruptedException ignore) {}
+        }
         onEDT(new Runnable() { public void run() {
             assert mgr.shownInvoker() == btn[0] : "悬停 500ms 后应弹出, shownInvoker=" + mgr.shownInvoker();
             assert panel.isShowing() && panel.getWidth() > 0
