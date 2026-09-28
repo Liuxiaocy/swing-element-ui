@@ -266,6 +266,32 @@ public class AstTableModel {
     }
 
     /**
+     * 批量添加多行平表数据。
+     * <p>
+     * 与逐行 {@link #addRow(Object...)} 的区别：视图只重建一次——逐行添加触发
+     * N 次 rebuildView（每次 O(n)），万行导入为 O(n²)；本接口整体 O(n)。
+     * 校验口径与 addRow 一致且事务性：任一行非法整批拒绝，raw 不产生半更新。
+     *
+     * @param rows 行数据列表，不能为 null，不能包含 null 行，每行长度必须匹配叶子列数
+     * @throws IllegalArgumentException 如果 rows 为 null、包含 null 行或任一行长度不匹配
+     */
+    public void addRows(java.util.List<Object[]> rows) {
+        if (rows == null) throw new IllegalArgumentException("rows must not be null");
+        if (rows.isEmpty()) return;
+        int leaves = leafCount();
+        for (Object[] row : rows) {
+            if (row == null) throw new IllegalArgumentException("row must not be null");
+            if (row.length != leaves)
+                throw new IllegalArgumentException("row length (" + row.length + ") must match leaf columns (" + leaves + ")");
+        }
+        int base = raw.size();
+        for (Object[] row : rows) raw.add(Arrays.copyOf(row, row.length));
+        parentRaw = Arrays.copyOf(parentRaw, raw.size());
+        Arrays.fill(parentRaw, base, parentRaw.length, -1);   // 新段全 -1 = 平表登记
+        rebuildView();
+    }
+
+    /**
      * 设置所有行数据。
      * 清空原有数据后批量添加，自动重建视图和清空选择。
      *
@@ -952,6 +978,23 @@ public class AstTableModel {
      * IAE 三例附值、纯平表 rebuild 逐值同旧（对照实例）。
      */
     static void selfCheck() {
+        // --- addRows 批量登记（缺陷：逐行 addRow 每行 rebuildView → 万行导入 O(n²)）---
+        AstTableModel bm = new AstTableModel(Arrays.asList(
+            new AstTableColumn("A", 80), new AstTableColumn("B", 80)));
+        java.util.List<Object[]> batch = new ArrayList<Object[]>();
+        batch.add(new Object[]{"a", 1});
+        batch.add(new Object[]{"b", 2});
+        bm.addRows(batch);
+        assert bm.rawRowCount() == 2 && bm.viewRowCount() == 2 : "addRows 后 2 行";
+        assert "a".equals(bm.getValueAtView(0, 0)) && "b".equals(bm.getValueAtView(1, 0))
+            : "addRows 顺序保持（登记序）";
+        int bmBefore = bm.rawRowCount();
+        batch.add(null);
+        boolean bmThrew = false;
+        try { bm.addRows(batch); } catch (IllegalArgumentException e) { bmThrew = true; }
+        assert bmThrew : "null 行应整批拒绝（事务性）";
+        assert bm.rawRowCount() == bmBefore : "拒绝后零半更新";
+
         // --- 三层登记：默认全收起（视图 = 根集）；expand 后子行入视图 ---
         // 注：树形登记统一用 addRow(parent, new Object[]{...}) 形式——与平表
         // addRow(Object...) 重载在「数值首参 + varargs」下歧义（JLS 15.12.2.5），

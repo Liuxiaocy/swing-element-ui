@@ -474,6 +474,19 @@ public class AstTable extends AstContainerComponent {
         syncEmptyState();
     }
     /**
+     * 批量添加多行数据（平表）。
+     * <p>
+     * 视图只重建一次：逐行 {@link #addRow(Object...)} 循环导入大数据为 O(n²)，
+     * 本接口 O(n)。校验失败整批拒绝（事务性）。
+     *
+     * @param rows 行数据列表
+     */
+    public void addRows(java.util.List<Object[]> rows) {
+        model.addRows(rows);           // null/arity 守卫在模型（IllegalArgumentException，同 addRow）
+        core.refresh();
+        syncEmptyState();
+    }
+    /**
      * 设置所有行数据。整体替换后清空编辑覆盖层（覆盖层按 raw 行键控，残留值会错挂到同号新行）。
      *
      * @param data 行数据列表
