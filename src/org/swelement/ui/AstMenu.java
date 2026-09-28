@@ -83,12 +83,9 @@ public class AstMenu extends AstInteractiveComponent {
      */
     private int subIndent() { return theme().getSpaceXl(); }
 
-    /**
-     * 选中行淡染底：Element light-blue 惯例色 #ECF5FF。
-     * <p>评审批 D 交互分层：hover 一律 fillBase 灰底，#ECF5FF 蓝底仅保留给选中
-     * （竖向选中子项底 + activeInk 派生墨对照面）——两态不再同色难区分。</p>
-     */
-    static final Color ACTIVE_FILL = new Color(0xEC, 0xF5, 0xFF);
+    // （原 ACTIVE_FILL 常量 #ECF5FF 已迁 Theme.getPrimaryFillTint() 的 light 分支，
+    //   渲染逐位不变；评审批 D 交互分层决策——hover 一律 fillBase 灰底、蓝底仅保留
+    //   给选中——由 activeFill()/hover 配色继续体现。）
 
     /**
      * 菜单项数据：标签、点击动作、子菜单标签与动作、索引。
@@ -798,10 +795,11 @@ public class AstMenu extends AstInteractiveComponent {
     Color rowFill() { return theme().getFillBlank(); }
 
     /**
-     * 激活/悬停淡染底：light 为主色淡染 #ECF5FF（Element 规范），dark 为 fillLight 深色面
-     * （light 逐像素不变；dark 不再亮蓝染白行）。
+     * 激活/悬停淡染底：light 为主色淡染（map token getPrimaryFillTint，light=#ECF5FF
+     * 与原 ACTIVE_FILL 常量逐位一致），dark 为 fillLight 深色面（既有选择不动；
+     * light 逐像素不变；dark 不再亮蓝染白行）。
      */
-    Color activeFill() { return theme().isDark() ? theme().getFillLight() : ACTIVE_FILL; }
+    Color activeFill() { return theme().isDark() ? theme().getFillLight() : theme().getPrimaryFillTint(); }
 
     /**
      * 激活墨：主色对激活/悬停淡染底 {@link #activeFill()} 派生到 ≥ 4.5:1
@@ -837,6 +835,16 @@ public class AstMenu extends AstInteractiveComponent {
     }
     @Override
     protected void selfCheck() {
+        // activeFill light 历史字面值回归钉（原 ACTIVE_FILL 常量迁 map token）
+        String savedMenuAfTheme = theme().getName();
+        try {
+            org.swelement.core.theme.ThemeManager.setCurrent("element-light");
+            assert activeFill().getRGB() == new Color(0xEC, 0xF5, 0xFF).getRGB()
+                : "light activeFill 必须与历史字面值 #ECF5FF 逐位一致";
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedMenuAfTheme);
+        }
+
         // 1. 基础构造
         AstMenu menu = this;
         assert menu.getPreferredSize().height == 40 : "default height 40, got " + menu.getPreferredSize().height;
