@@ -188,6 +188,7 @@ public class AstTooltip {
         if (text == null) throw new IllegalArgumentException("tooltip text must not be null");
         if (dir == null) throw new IllegalArgumentException("direction must not be null");
         if (effect == null) throw new IllegalArgumentException("effect must not be null");
+        purgeDetached();
         // Detach any previous for this target first
         detach(target);
         attached.put(target, new Attached(text, dir, effect));
@@ -204,6 +205,19 @@ public class AstTooltip {
         };
         target.addMouseListener(ma);
         mouseAdapters.put(target, ma);
+    }
+
+    /** 惰性清理（审核 F18）：attach 时顺带摘除已脱离层级组件的注册表条目——
+     *  attached/mouseAdapters 为强引用表，原实现只在显式 detach 时移除。 */
+    private static void purgeDetached() {
+        java.util.Iterator<JComponent> it = mouseAdapters.keySet().iterator();
+        while (it.hasNext()) {
+            if (!it.next().isDisplayable()) it.remove();
+        }
+        it = new java.util.ArrayList<JComponent>(attached.keySet()).iterator();
+        while (it.hasNext()) {
+            if (!it.next().isDisplayable()) it.remove();
+        }
     }
 
     /**

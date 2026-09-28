@@ -50,6 +50,9 @@ public final class ChartExportUtil {
     public static File writePNG(JComponent c, File out, int scale, Color background) throws IOException {
         if (c == null || out == null) throw new IllegalArgumentException("component and file cannot be null");
         if (scale < 1) throw new IllegalArgumentException("scale must be >= 1: " + scale);
+        if (c.getWidth() <= 0 || c.getHeight() <= 0)
+            throw new IllegalArgumentException("component has zero size (not laid out?): "
+                    + c.getWidth() + "x" + c.getHeight());
         Color bg = background != null ? background : ThemeManager.getCurrent().getFillBlank();
         BufferedImage img = new BufferedImage(c.getWidth() * scale, c.getHeight() * scale,
                 BufferedImage.TYPE_INT_ARGB);

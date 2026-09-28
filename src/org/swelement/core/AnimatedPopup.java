@@ -454,7 +454,10 @@ public class AnimatedPopup extends JComponent {
 
     @Override
     public void setVisible(boolean v) {
-        if (!v) hidePopup();
+        if (!v) { hidePopup(); return; }
+        // setVisible(true) 是静默无操作（审核 F18）：弹层显示需要锚点与定位参数，
+        // 请使用 show(invoker, x, y) / show(invoker, dir)。-ea 下断言抓内部误用。
+        assert false : "AnimatedPopup.setVisible(true) 是无操作——请使用 show(...)";
     }
 
     /**
@@ -858,7 +861,14 @@ public class AnimatedPopup extends JComponent {
         validate();
         captureSnapshot();
         content.setVisible(false);
-        pendingAfterHidden = afterHidden;
+        // 双触发防覆盖（审核 F7）：连续两次 hideWithAnimation 的回调链式执行，
+        // 第二次不再吞掉第一次的 afterHidden（与 hidePopup 的取后置空兜底语义一致）
+        final Runnable prevPending = pendingAfterHidden;
+        pendingAfterHidden = (prevPending == null || prevPending == afterHidden) ? afterHidden
+                : new Runnable() { public void run() {
+                    prevPending.run();
+                    if (afterHidden != null) afterHidden.run();
+                }};
         repaint();
         closeAnim.go(0f, 1f, new Runnable() { public void run() {
             if (snapshot != null) { snapshot.flush(); snapshot = null; }
