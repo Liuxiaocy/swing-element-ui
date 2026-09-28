@@ -322,14 +322,14 @@ ElementTheme.assertContrast(disabledFg, disabledBg, "Xxx disabled");
 | 入口 | 覆盖面 | 参数 |
 |---|---|---|
 | `core/PopupShadow.get(w, h, radius)` | 弹层全家（经 `AnimatedPopup`：Popover / Dropdown / Select / DatePicker / TimePicker / Cascader / Toast / 通知等） | 预烘焙、LRU 缓存、radius 8、分层黑 α18→3（外扩约 8px） |
-| `AstCard` 自绘 | 卡片（Shadow 枚举 NEVER/HOVER/ALWAYS） | pad 10、baseAlpha HOVER=52 / ALWAYS=30、随 hover 进度淡入 |
+| `AstCard` 自绘 | 卡片（Shadow 枚举 NEVER/HOVER/ALWAYS） | pad 10、baseAlpha HOVER=52 / ALWAYS=30（2026-09-28 起经 `Theme.getShadowAlphaMd()/getShadowAlphaSm()` token 取值，历史字面值原值入 token、渲染逐位不变）、随 hover 进度淡入 |
 
 **目标档位（AntD boxShadow 三级对应物，迁移留待视觉轮统一评审）**：
-- sm（卡片常态）：blur ≈ 8、α ≈ 30——AstCard ALWAYS 现值即此档；
-- md（悬浮/hover）：blur ≈ 10、α ≈ 52——AstCard HOVER 现值即此档；
-- lg（弹层/模态）：PopupShadow 现烘焙参数即此档。
+- sm（卡片常态）：blur ≈ 8、α ≈ 30——AstCard ALWAYS 现值即此档（**已入 `Theme.getShadowAlphaSm()` token**，ThemeManager.selfCheck 双主题回归钉锚定 30）；
+- md（悬浮/hover）：blur ≈ 10、α ≈ 52——AstCard HOVER 现值即此档（**已入 `Theme.getShadowAlphaMd()` token**，回归钉锚定 52）；
+- lg（弹层/模态）：PopupShadow 现烘焙参数即此档（分层烘焙实现独立，不经 Theme token）。
 
-**迁移原则**：改任何阴影参数都会改渲染像素，必须走视觉轮评审（对照 pickTextColorForBg 策略统一的同款约束）；在视觉轮之前，新组件禁止自绘阴影——弹层类直接经 `AnimatedPopup`（自动获得 PopupShadow），容器卡片类复用 `AstCard` 的 Shadow 枚举。
+**迁移原则**：改任何阴影参数都会改渲染像素，必须走视觉轮评审（对照 pickTextColorForBg 策略统一的同款约束——该项已于 2026-09-28 视觉轮完成，全色域扫描证明零像素变化）；在视觉轮之前，新组件禁止自绘阴影——弹层类直接经 `AnimatedPopup`（自动获得 PopupShadow），容器卡片类复用 `AstCard` 的 Shadow 枚举。
 
 ## 行高与色板阶梯：留待消费者设计（2026-09-28 记录）
 

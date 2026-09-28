@@ -423,7 +423,9 @@ public class AstCard extends AstDisplayComponent {
         // 模拟漫反射投影，取代旧底部单条渐变带。
         float shadowFactor = shadow == Shadow.ALWAYS ? 1f : shadow == Shadow.HOVER ? hover : 0f;
         if (shadowFactor > 0.01f && bw > 4 && bh > 4) {
-            int baseAlpha = shadow == Shadow.HOVER ? 52 : 30;
+            // 阴影 token 单源（视觉轮 2026-09-28，值不变迁移）：HOVER=md 档 α52 / ALWAYS=sm 档 α30，
+            // 历史字面值原值入 Theme token（见 Theme.getShadowAlphaSm/Md javadoc 引规范节）
+            int baseAlpha = shadow == Shadow.HOVER ? theme().getShadowAlphaMd() : theme().getShadowAlphaSm();
             int layers = 4;
             for (int i = layers; i >= 1; i--) {
                 int grow = pad * i / layers;       // 外扩量

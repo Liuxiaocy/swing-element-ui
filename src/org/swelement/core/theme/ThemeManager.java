@@ -376,6 +376,16 @@ public final class ThemeManager {
                     : "dark primaryTextDeep 应为 ensureContrast 派生";
             setCurrent("element-light");
 
+            // 测试12.6: 阴影 token 单源（视觉轮 2026-09-28，值不变迁移）——AstCard 自绘
+            // 阴影 baseAlpha 历史字面值 HOVER=52/ALWAYS=30 原值入 token（sm/md 档，javadoc
+            // 引 guidelines「阴影现状与目标档位」节），双主题统一 default、不覆写即继承
+            for (Theme t : themes.values()) {
+                assert t.getShadowAlphaSm() == 30
+                        : t.getName() + " shadowAlphaSm 应为历史字面值 30, got " + t.getShadowAlphaSm();
+                assert t.getShadowAlphaMd() == 52
+                        : t.getName() + " shadowAlphaMd 应为历史字面值 52, got " + t.getShadowAlphaMd();
+            }
+
             // 测试13: 间距 token 体系 —— 接口 default 值精确断言（4/8pt 栅格、Airbnb 式克制集，
             // 全主题统一值、不随明暗变化，不覆写即继承）
             Theme mock = new MockTheme("token-probe");
