@@ -144,10 +144,12 @@ public final class ThemeManager {
      *
      * @param listener 监听器实例，为 null 时忽略
      */
-    /** Add a theme change listener. Safe to call with null (ignored).
+    /** Add a theme change listener. Safe to call with null (ignored). Idempotent per listener
+     *  instance（identity 去重）：组件 addNotify 重注册与 removeNotify 摘除成对而不双挂，
+     *  不重复回调、不残留幽灵监听。
      * @param listener 监听器实例，为 null 时忽略 */
     public static void addThemeChangeListener(ThemeChangeListener listener) {
-        if (listener != null) {
+        if (listener != null && !listeners.contains(listener)) {
             listeners.add(listener);
         }
     }

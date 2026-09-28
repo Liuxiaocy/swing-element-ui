@@ -16,7 +16,7 @@ import java.util.Map;
  * 所有组件均继承自此类，提供以下基础能力：
  * <ul>
  *   <li>动画管理器（AnimationManager）的持有与生命周期管理</li>
- *   <li>主题系统的自动接入与变更监听</li>
+ *   <li>主题系统的自动接入与变更监听（构造期注册 + addNotify 幂等重挂，remove/re-add 循环后不丢通知）</li>
  *   <li>抗锯齿 Graphics2D 创建</li>
  *   <li>颜色插值、圆角矩形绘制、居中文本绘制等通用绘制辅助</li>
  *   <li>移出显示层级时停止动画（removeNotify→stopAll，保留注册与进度）；明确销毁由调用方显式调用 dispose</li>
@@ -32,6 +32,9 @@ public abstract class AstAbstractComponent extends JComponent
 
     /**
      * 构造方法：初始化动画管理器、设置不透明、注册主题监听、调用初始化钩子。
+     * <p>
+     * 构造期注册保证"尚未入层的组件"也跟随主题切换（AstTable 等缓存 Swing 子组件
+     * 底色的组件依赖此通知刷新缓存）；addNotify 再次注册由 ThemeManager 去重幂等。
      */
     protected AstAbstractComponent() {
         this.anim = new AnimationManager(this);
@@ -304,6 +307,21 @@ public abstract class AstAbstractComponent extends JComponent
     // ==================== 生命周期 ====================
 
     /**
+     * 组件加入显示层级时调用：重新注册主题变更监听（幂等，ThemeManager 按 identity 去重）。
+     * <p>
+     * 修复缺陷：旧实现只在构造期注册、removeNotify 摘除后无处重挂——组件经
+     * JTabbedPane 切页、动态表单重挂一次后，切主题永久不再重绘。现构造期注册
+     * （覆盖未入层组件的缓存刷新契约，见 AstTable）+ 本方法重挂，配合 ThemeManager
+     * 去重保证 remove/re-add 循环后监听恰好一条。
+     * 子类重写此方法时必须调用 {@code super.addNotify()}。
+     */
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        ThemeManager.addThemeChangeListener(this);
+    }
+
+    /**
      * 组件从 UI 层次结构中移除时调用。
      * <p>
      * 负责清理本组件注册的全局资源，包括：
@@ -348,9 +366,14 @@ public abstract class AstAbstractComponent extends JComponent
         final java.util.concurrent.atomic.AtomicReference<AstInteractiveComponent> compRef =
                 new java.util.concurrent.atomic.AtomicReference<AstInteractiveComponent>();
         final javax.swing.JFrame[] frameHolder = new javax.swing.JFrame[1];
+        final int[] themeHits = {0};
         javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             AstInteractiveComponent comp = new AstInteractiveComponent() {
                 @Override protected void selfCheck() { }
+                @Override protected void onThemeUpdated(org.swelement.core.theme.Theme o,
+                                                       org.swelement.core.theme.Theme n) {
+                    themeHits[0]++;
+                }
             };
             javax.swing.JFrame frame = new javax.swing.JFrame("removeNotify self-check");
             frame.setDefaultCloseOperation(javax.swing.JFrame.DISPOSE_ON_CLOSE);
@@ -364,6 +387,16 @@ public abstract class AstAbstractComponent extends JComponent
         AstInteractiveComponent comp = compRef.get();
         assert comp.anim.has(AnimationManager.HOVER) : "add 后基类应已注册 HOVER";
 
+        // 主题监听对称性：入层收通知 → 出层停通知 → 重入层恢复。旧实现构造期一次性
+        // 注册、removeNotify 摘除后无处重挂——JTabbedPane 切页/动态表单重挂一次后，
+        // 切主题该组件永久不再重绘。
+        final String initialTheme = ThemeManager.getCurrent().getName();
+        final String otherTheme = "element-light".equals(initialTheme) ? "element-dark" : "element-light";
+        javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            ThemeManager.setCurrent(otherTheme);
+        }});
+        assert themeHits[0] == 1 : "入层后应收到主题变更通知, got " + themeHits[0];
+
         // remove：注册必须保留（原 dispose 语义会清空）
         javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             frameHolder[0].getContentPane().remove(compRef.get());
@@ -371,11 +404,20 @@ public abstract class AstAbstractComponent extends JComponent
         assert comp.anim.has(AnimationManager.HOVER) : "removeNotify 后动画注册不应被清空";
         assert !comp.anim.get(AnimationManager.HOVER).isRunning() : "removeNotify 后动画应已停止";
 
+        javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            ThemeManager.setCurrent(initialTheme);
+        }});
+        assert themeHits[0] == 1 : "出层后不得再收主题变更通知（removeNotify 摘除生效）, got " + themeHits[0];
+
         // re-add：hover 仍可播放
         javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             frameHolder[0].getContentPane().add(compRef.get());
             frameHolder[0].revalidate();
         }});
+        javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            ThemeManager.setCurrent(otherTheme);
+        }});
+        assert themeHits[0] == 2 : "re-add 后主题通知必须恢复（JTabbedPane 切页/动态表单重挂场景）, got " + themeHits[0];
         comp.anim.start(AnimationManager.HOVER);
         assert comp.anim.get(AnimationManager.HOVER).isRunning() : "re-add 后 hover 动画应可播放";
         comp.anim.stopAll();
@@ -393,6 +435,7 @@ public abstract class AstAbstractComponent extends JComponent
         assert comp.anim.getProgress(AnimationManager.SELECTED) == 1f : "持久状态 SELECTED 不得复位";
 
         javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            ThemeManager.setCurrent(initialTheme);   // 恢复主题现场（此时组件已出层，仅复位全局）
             frameHolder[0].dispose();
         }});
         System.out.println("AstAbstractComponent self-check OK");
