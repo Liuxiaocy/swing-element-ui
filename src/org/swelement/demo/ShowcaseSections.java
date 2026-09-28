@@ -1,6 +1,7 @@
 package org.swelement.demo;
 
 import org.swelement.core.Animator;
+import org.swelement.framework.util.AstMessages;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.core.theme.Theme;
 import org.swelement.core.theme.ThemeManager;
@@ -98,8 +99,8 @@ public final class ShowcaseSections {
      * 无该 API 的控件自动跳过。
      */
     public static AstSection sizeTierRow(JComponent... controls) {
-        AstSection s = new AstSection("尺寸档位（LARGE / DEFAULT / SMALL）",
-                "点右侧档位实时切换本行控件尺寸（setSize(SizeTier)，高度 40/32/28）");
+        AstSection s = new AstSection(AstMessages.get("demo.matrix.size-title"),
+                AstMessages.get("demo.matrix.size-desc"));
         final AstSegmented tiers = new AstSegmented();
         tiers.addItem("LARGE");
         tiers.addItem("DEFAULT");
@@ -116,7 +117,7 @@ public final class ShowcaseSections {
         });
         JPanel segRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
         segRow.setOpaque(false);
-        segRow.add(lbl("档位："));
+        segRow.add(lbl(AstMessages.get("demo.matrix.tier-label")));
         segRow.add(tiers);
         s.add(segRow);
         JPanel ctrlRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 6));
@@ -148,22 +149,22 @@ public final class ShowcaseSections {
      * @param unitFactory  单元行工厂（左右栏各调一次；仅在真实捕获时第二次调用）
      */
     public static JComponent themeCompare(String cacheKey, Supplier<JComponent> unitFactory) {
-        AstSection s = new AstSection("明暗主题对照",
-                "左：当前主题实时组件 · 右：element-dark 快照（构建时离屏捕获，缓存复用）");
+        AstSection s = new AstSection(AstMessages.get("demo.matrix.theme-title"),
+                AstMessages.get("demo.matrix.theme-desc"));
         JPanel cols = new JPanel(new GridLayout(1, 2, 12, 0));
         cols.setOpaque(false);
         cols.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         JPanel lightCol = new JPanel(new BorderLayout());
         lightCol.setOpaque(false);
-        lightCol.add(lbl("当前主题（实时）"), BorderLayout.NORTH);
+        lightCol.add(lbl(AstMessages.get("demo.matrix.light-col")), BorderLayout.NORTH);
         JComponent lightUnit = unitFactory.get();
         lightUnit.setAlignmentX(Component.LEFT_ALIGNMENT);
         lightCol.add(lightUnit, BorderLayout.CENTER);
 
         JPanel darkCol = new JPanel(new BorderLayout());
         darkCol.setOpaque(false);
-        darkCol.add(lbl("深色（快照）"), BorderLayout.NORTH);
+        darkCol.add(lbl(AstMessages.get("demo.matrix.dark-col")), BorderLayout.NORTH);
         JComponent snapshotView = snapshotView(cacheKey, unitFactory);
         snapshotView.setAlignmentX(Component.LEFT_ALIGNMENT);
         darkCol.add(snapshotView, BorderLayout.CENTER);
@@ -243,7 +244,7 @@ public final class ShowcaseSections {
 
     /** 交互演示分区：AstSection 包裹 + 提示文案，内容组件由各组件页自带。 */
     public static AstSection interactionArea(String tip, JComponent... content) {
-        AstSection s = new AstSection("交互演示", tip);
+        AstSection s = new AstSection(AstMessages.get("demo.matrix.interaction-title"), tip);
         for (JComponent c : content) s.add(c);
         return s;
     }
