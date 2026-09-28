@@ -45,7 +45,8 @@ public final class AstRichTooltipManager {
     /**
      * 所有注册组件共用的无状态监听器：只通过事件 source 定位宿主，
      * 不捕获任何组件引用（保证 WeakHashMap 键可回收）。
-     * AWT 对同一实例的重复 add 会去重，register/unregister 幂等。
+     * 注意：AWT 的 addMouseListener 对同一实例重复 add **不去重**（自检实证），
+     * 故 {@link #register} 以「首次注册才挂载」保证幂等，与 unregister 成对。
      */
     private final MouseAdapter sharedListener = new MouseAdapter() {
         @Override public void mouseEntered(MouseEvent e) { scheduleShow(e.getComponent()); }
@@ -76,8 +77,9 @@ public final class AstRichTooltipManager {
     public synchronized void register(Component component, AstRichTooltip tooltip) {
         if (component == null) throw new IllegalArgumentException("component must not be null");
         if (tooltip == null) throw new IllegalArgumentException("tooltip must not be null");
+        boolean alreadyRegistered = tooltips.containsKey(component);
         tooltips.put(component, tooltip);
-        component.addMouseListener(sharedListener);
+        if (!alreadyRegistered) component.addMouseListener(sharedListener);   // AWT 不去重：首挂才加
     }
 
     /**
@@ -149,4 +151,42 @@ public final class AstRichTooltipManager {
         }
         pendingComponent = null;
     }
+
+    // === 自检（i18n 收尾批补：原管理器无任何断言） ===
+
+    /**
+     * 最小自检：IAE 守卫、注册/注销计数与幂等、监听器随注册挂载随注销摘除。
+     * 弹出/隐藏全链路由 AstRichTooltip.selfCheck 覆盖（共享本单例），此处不重复。
+     * 仅在 -ea 下生效。
+     */
+    static void selfCheck() {
+        AstRichTooltipManager mgr = AstRichTooltipManager.getInstance();
+        boolean threw = false;
+        try { mgr.register(null, new AstRichTooltip("t", "d")); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "register(null,..) 应抛 IAE"; threw = false;
+        try { mgr.register(new JButton(), null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "register(..,null) 应抛 IAE"; threw = false;
+        try { mgr.unregister(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "unregister(null) 应抛 IAE";
+
+        int base = mgr.registeredCount();
+        JButton host = new JButton();
+        int listenersBefore = host.getMouseListeners().length;
+        mgr.register(host, new AstRichTooltip("标题", "描述"));
+        assert mgr.registeredCount() == base + 1 : "注册后计数 +1";
+        assert host.getMouseListeners().length == listenersBefore + 1 : "共享监听器应挂载";
+        mgr.register(host, new AstRichTooltip("覆盖", "重复注册覆盖旧值"));
+        assert mgr.registeredCount() == base + 1 : "重复注册覆盖（计数不增）";
+        assert host.getMouseListeners().length == listenersBefore + 1 : "AWT 监听器去重（不重复挂载）";
+        mgr.unregister(host);
+        assert mgr.registeredCount() == base : "注销后计数还原";
+        assert host.getMouseListeners().length == listenersBefore : "注销应摘除监听器";
+        mgr.unregister(host);   // 幂等：不抛
+        assert mgr.registeredCount() == base : "重复注销幂等";
+
+        System.out.println("AstRichTooltipManager self-check OK");
+    }
+
+    /** 程序入口：运行自检。 */
+    public static void main(String[] args) { selfCheck(); }
 }
