@@ -743,6 +743,56 @@ public class AstTable extends AstContainerComponent {
     public String getColumnFilter(int leafCol) {
         return core.getColumnFilter(leafCol);
     }
+
+    // --- 客户端内建分页 ---
+    /**
+     * 设置客户端分页大小（每页行数），内核视图随之刷新为当前页（门面转发模型
+     * {@link AstTableModel#setPageSize(int)}；行号口径不变——数据视图行号即当前页内行号）。
+     * 切片序：筛选 → 排序 → 分页切片；视图派生物（{@link #getRowCount()} /
+     * {@link #getValueAt(int, int)} / 表尾合计 / 导出）均按当前页取值。
+     * 触发视图重建，清空选择（与排序/筛选同口径）。
+     *
+     * <p>{@code size <= 0} 关闭分页（默认态，行为与未开启分页逐位一致）。
+     * <b>V1 边界</b>：树模式（模型存在树形登记）不支持分页——转发模型的
+     * {@link IllegalArgumentException}（AntD 分页也只对平表）。</p>
+     *
+     * @param size 每页行数；<= 0 关闭分页
+     * @throws IllegalArgumentException 如果当前处于树模式
+     */
+    public void setPageSize(int size) {
+        model.setPageSize(size);
+        core.refresh();
+        syncEmptyState();
+    }
+    /**
+     * 获取当前分页大小。
+     *
+     * @return 每页行数；<= 0（默认 0）表示分页关闭
+     */
+    public int getPageSize() { return model.getPageSize(); }
+    /**
+     * 切换到指定页（1 基；越界钳到最后一页，下界钳 1），内核视图刷新为该页。
+     * 触发视图重建，清空选择（与排序/筛选同口径）。
+     *
+     * @param page 目标页号（1 基）
+     */
+    public void setPage(int page) {
+        model.setPage(page);
+        core.refresh();
+        syncEmptyState();
+    }
+    /**
+     * 获取当前页号（1 基；分页关闭或空表时恒 1）。
+     *
+     * @return 当前页号
+     */
+    public int getPage() { return model.getPage(); }
+    /**
+     * 获取总页数（按当前筛选/排序后的全量行数与分页大小计算；分页关闭或空表返回 1）。
+     *
+     * @return 总页数（>= 1）
+     */
+    public int getPageCount() { return model.getPageCount(); }
     /**
      * 设置展开行文本渲染函数。
      * 点击第一列行首 chevron 切换展开，按 raw 行索引返回显示文本。
@@ -2333,6 +2383,37 @@ public class AstTable extends AstContainerComponent {
             } else {
                 System.out.println("[SKIP] 编辑V2 门面 paste selfCheck: 系统剪贴板不可用（headless/受限环境）");
             }
+        }
+
+        // --- 客户端内建分页（门面转发 + 内核刷新）---
+        {
+            AstTable tp = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名称", 100), new AstTableColumn("值", 80)});
+            java.util.List<Object[]> tpRows = new java.util.ArrayList<Object[]>();
+            for (int i = 0; i < 25; i++) tpRows.add(new Object[]{"r" + i, i});
+            tp.addRows(tpRows);
+            assert tp.getRowCount() == 25 && tp.getPageSize() == 0
+                && tp.getPage() == 1 && tp.getPageCount() == 1
+                : "分页门面：默认关闭（getRowCount 全量，零变化默认态）";
+            tp.setPageSize(10);
+            assert tp.getRowCount() == 10 && tp.getPageCount() == 3 && tp.getPage() == 1
+                : "分页门面：setPageSize 转发（内核视图 = 当前页）, got "
+                  + tp.getRowCount() + "/" + tp.getPageCount();
+            tp.setPage(2);
+            assert tp.getPage() == 2 && tp.getRowCount() == 10 && "r10".equals(tp.getValueAt(0, 0))
+                : "分页门面：setPage(2) 首行 = raw 第 11 行, got " + tp.getValueAt(0, 0);
+            tp.setPageSize(0);
+            assert tp.getRowCount() == 25 && tp.getPageCount() == 1 && tp.getPage() == 1
+                : "分页门面：setPageSize(0) 恢复全量";
+            // 树模式组合：门面转发模型 IAE（V1 不支持，javadoc 明示）
+            AstTable tpt = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名称", 100), new AstTableColumn("值", 80)});
+            int tptRoot = tpt.getModel().addRow(-1, new Object[]{"父", 1});
+            tpt.getModel().addRow(tptRoot, new Object[]{"子", 2});
+            tpt.core.refresh();
+            boolean tptThrew = false;
+            try { tpt.setPageSize(5); } catch (IllegalArgumentException e) { tptThrew = true; }
+            assert tptThrew : "分页门面：树模式 setPageSize 应转发模型 IAE";
         }
     }
 
