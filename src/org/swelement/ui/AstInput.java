@@ -710,7 +710,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         float focus = anim.getProgress("focus");
         float hover = anim.getProgress("hover");
         Color border = lerp(theme().getBorderBase(), focusInk(), Math.max(focus, hover));
-        if (!isEnabled()) border = new Color(0xE4E7ED);
+        if (!isEnabled()) border = theme().getBorderLight();
         if (invalid) border = invalidInk();
         Color bg = isEnabled() ? lerp(theme().getFillBlank(), theme().getFillBase(), hover) : theme().getFillBase();
         int radius = borderRadius();
@@ -1063,6 +1063,46 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
             }});
         } catch (Throwable t) { iconErr[0] = t; }
         if (iconErr[0] != null) throw new RuntimeException(iconErr[0]);
+
+        // ---- 禁用描边 token 化回归（缺陷：禁用边框硬编码 light 字面值 #E4E7ED，
+        //      dark 下成为刺眼浅边框。WCAG 1.4.11 豁免禁用控件的对比度，
+        //      但豁免 ≠ 允许色值错误：dark 下描边必须走 borderLight token）----
+        final Throwable[] disErr = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    String savedDark = AstInput.this.theme().getName();
+                    try {
+                        org.swelement.core.theme.ThemeManager.setCurrent("element-dark");
+                        AstInput din = new AstInput("禁用");
+                        din.setSize(din.getPreferredSize());
+                        din.setEnabled(false);   // 探针对象：禁用态描边
+                        java.awt.image.BufferedImage dimg = new java.awt.image.BufferedImage(
+                                din.getWidth(), din.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                        Graphics2D dg = dimg.createGraphics();
+                        try { din.paint(dg); } finally { dg.dispose(); }
+                        Color expBorder = AstInput.this.theme().getBorderLight();
+                        // 左缘中点探针：圆角矩形直线段描边落在 x=0..2（含半像素覆盖）
+                        Color best = null;
+                        int bestD = Integer.MAX_VALUE;
+                        for (int x = 0; x <= 2; x++) {
+                            Color p = new Color(dimg.getRGB(x, din.getHeight() / 2), true);
+                            if (p.getAlpha() < 60) continue;
+                            int d = Math.abs(p.getRed() - expBorder.getRed())
+                                    + Math.abs(p.getGreen() - expBorder.getGreen())
+                                    + Math.abs(p.getBlue() - expBorder.getBlue());
+                            if (d < bestD) { bestD = d; best = p; }
+                        }
+                        assert best != null && bestD <= 30
+                                : "dark 禁用描边应为 borderLight(" + expBorder + "), got "
+                                  + (best == null ? "无边框墨" : best.toString());
+                    } finally {
+                        org.swelement.core.theme.ThemeManager.setCurrent(savedDark);
+                    }
+                } catch (Throwable t) { disErr[0] = t; }
+            }});
+        } catch (Throwable t) { disErr[0] = t; }
+        if (disErr[0] != null) throw new RuntimeException(disErr[0]);
 
         System.out.println("AstInput self-check OK");
     }
