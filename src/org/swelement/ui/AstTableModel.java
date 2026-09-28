@@ -166,8 +166,10 @@ public class AstTableModel {
     private final java.util.Set<Integer> selectedViewRows = new java.util.HashSet<Integer>();
 
     // --- 合并单元格 + 行状态（C9）---
-    /** 合并 span 映射：key = spanKey(rawRow, leafCol) → {rowspan, colspan} */
-    private final Map<Integer, int[]> spans = new HashMap<Integer, int[]>();
+    /** 合并 span 映射：key = spanKey(rawRow, leafCol) → {rowspan, colspan}
+     *  （long 键：rawRow 占高 48 位、leafCol 占低 16 位——旧 int 位拼键在
+     *    rawRow ≥ 65536 时高位截断，与低行号碰撞互相覆盖） */
+    private final Map<Long, int[]> spans = new HashMap<Long, int[]>();
     /** 行状态映射：key = rawRow → Status */
     private final Map<Integer, Status> rowStatus = new HashMap<Integer, Status>();
 
@@ -751,8 +753,12 @@ public class AstTableModel {
 
     /**
      * 将 rawRow 和 leafCol 编码为 Map 键。
+     * long：rawRow 占高 48 位、leafCol 占低 16 位。旧 int 位拼键 {@code (rawRow << 16) | leafCol}
+     * 在 rawRow ≥ 65536 时高位截断——row 65536 的键与 row 0 相同，span 互相覆盖。
      */
-    private static int spanKey(int rawRow, int leafCol) { return (rawRow << 16) | leafCol; }
+    private static long spanKey(int rawRow, int leafCol) {
+        return ((long) rawRow << 16) | (leafCol & 0xFFFFL);
+    }
 
     /**
      * 依据当前 filter + sort 重建视图索引。
@@ -994,6 +1000,19 @@ public class AstTableModel {
         try { bm.addRows(batch); } catch (IllegalArgumentException e) { bmThrew = true; }
         assert bmThrew : "null 行应整批拒绝（事务性）";
         assert bm.rawRowCount() == bmBefore : "拒绝后零半更新";
+
+        // --- span 键碰撞回归：rawRow ≥65536 时旧 int 位拼键高位溢出，row 65537 与 row 0 键碰撞 ---
+        java.util.List<Object[]> bulk = new ArrayList<Object[]>();
+        for (int i = 0; i < 65536; i++) bulk.add(new Object[]{"填充" + i, i});
+        bm.addRows(bulk);   // 共 65538 行（0..65537）
+        assert bm.rawRowCount() == 65538 : "bulk addRows 行数";
+        bm.setSpan(0, 0, 2, 1);
+        bm.setSpan(65536, 0, 1, 2);   // (65536<<16) 截断为 int 低位全 0 → 与 key(0,0) 碰撞
+        assert bm.getSpan(0, 0)[0] == 2 && bm.getSpan(0, 0)[1] == 1
+            : "row 65536 的 span 不得覆盖 row 0（旧 int 键高位溢出碰撞）, got row0="
+              + java.util.Arrays.toString(bm.getSpan(0, 0));
+        assert bm.getSpan(65536, 0)[0] == 1 && bm.getSpan(65536, 0)[1] == 2
+            : "高行 span 正常登记";
 
         // --- 三层登记：默认全收起（视图 = 根集）；expand 后子行入视图 ---
         // 注：树形登记统一用 addRow(parent, new Object[]{...}) 形式——与平表
