@@ -44,12 +44,13 @@ public class AnimatedPopup extends JComponent {
     /** 全局弹层栈，用于管理所有存活的弹层实例 */
     private static final java.util.List<AnimatedPopup> globalStack =
             java.util.Collections.synchronizedList(new java.util.ArrayList<AnimatedPopup>());
-    /** 各 PopupLayer 对应的 z-order 偏移量 */
+    /** 各 PopupLayer 对应的**真实层值**（审核 F8：原 0/100/200 被当层内 position 用，
+     *  三种模式 z-order 语义未落地；现 TOOL/MODAL 浮于 POPUL_LAYER(300) 之上）。 */
     private static final java.util.IdentityHashMap<PopupLayer,Integer> layerZ =
             new java.util.IdentityHashMap<PopupLayer,Integer>() {{
-                put(PopupLayer.POPUP, 0);
-                put(PopupLayer.TOOL, 100);
-                put(PopupLayer.MODAL, 200);
+                put(PopupLayer.POPUP, javax.swing.JLayeredPane.POPUP_LAYER);
+                put(PopupLayer.TOOL, 350);
+                put(PopupLayer.MODAL, 400);
             }};
 
     /** 关闭动画器：控制淡出效果（S-10：时长走主题 base 档 220）。 */
@@ -482,7 +483,7 @@ public class AnimatedPopup extends JComponent {
         Point p = SwingUtilities.convertPoint(invoker, x, y, lp);
         Dimension size = getPreferredSize();
         setBounds(p.x - SHADOW_PAD, p.y - SHADOW_PAD, size.width, size.height);
-        lp.add(this, JLayeredPane.POPUP_LAYER, 0);
+        lp.add(this, layerZ.get(assignedLayer));   // 真实层值（assignedLayer 默认 POPUP=POPUP_LAYER，行为不变）
         lp.repaint(getBounds());
         ensureDismissListenerRegistered();
         installContextWatchers();
@@ -753,7 +754,7 @@ public class AnimatedPopup extends JComponent {
             Point p = new Point(r.location);
             SwingUtilities.convertPointFromScreen(p, lp);
             setBounds(p.x - SHADOW_PAD, p.y - SHADOW_PAD, size.width, size.height);
-            lp.add(this, JLayeredPane.POPUP_LAYER, layerZ.get(assignedLayer));
+            lp.add(this, layerZ.get(assignedLayer));   // 真实层值（审核 F8：原当层内 position 用）
             lp.repaint(getBounds());
             ensureDismissListenerRegistered();
             installContextWatchers();
@@ -993,6 +994,22 @@ public class AnimatedPopup extends JComponent {
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() { } });
         } catch (Exception e) { throw new RuntimeException(e); }
         assert popupHolder[0].getParent() == null : "Esc 应回收弹层（统一键绑定）";
+
+        // Phase 3.6: 真实层值（审核 F8 回归钉）——默认 POPUP → POPUP_LAYER(300)；
+        // registerGlobal(TOOL) → 350。原实现 0/100/200 被当层内 position，语义未落地。
+        onEDT(new Runnable() { public void run() {
+            popupHolder[0].show(invokerHolder[0], 0, invokerHolder[0].getHeight());
+            assert javax.swing.JLayeredPane.getLayer(popupHolder[0]) == javax.swing.JLayeredPane.POPUP_LAYER
+                : "默认 POPUP 应落 POPUP_LAYER, got " + javax.swing.JLayeredPane.getLayer(popupHolder[0]);
+            AnimatedPopup tp = new AnimatedPopup();
+            tp.getContent().add(new JLabel("tool"));
+            tp.setSize(80, 40);
+            registerGlobal(tp, PopupLayer.TOOL);
+            tp.show(invokerHolder[0], 10, 10);
+            assert javax.swing.JLayeredPane.getLayer(tp) == 350
+                : "TOOL 应落真实层 350, got " + javax.swing.JLayeredPane.getLayer(tp);
+            tp.hidePopup();
+        }});
 
         // Phase 3: 再次 show（首次关闭时监听器应已卸载，这里重装一套全新的）
         onEDT(new Runnable() { public void run() {
