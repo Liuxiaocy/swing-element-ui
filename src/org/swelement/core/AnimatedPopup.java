@@ -11,6 +11,7 @@ import java.awt.event.ComponentEvent;
 import java.awt.event.ComponentListener;
 import java.awt.event.HierarchyEvent;
 import java.awt.event.HierarchyListener;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
 
@@ -136,6 +137,23 @@ public class AnimatedPopup extends JComponent {
                 if (isPointInsidePopup(me)) return;
                 hidePopup();
                 if (dismissListener != null) dismissListener.run();
+            } else if (event.getID() == KeyEvent.KEY_PRESSED
+                    && ((KeyEvent) event).getKeyCode() == KeyEvent.VK_ESCAPE) {
+                // Esc 关闭（AntD 对齐）：与外部点击同一用户主动关闭通道——Toast 类
+                // （dismissOnOutsideClick=false）不响应；多弹层并存只关存活栈顶；
+                // 仅当按键发生在弹层所在窗口内（跨窗口 Esc 与本弹层无关）。
+                if (!dismissOnOutsideClick) return;
+                if (AnimatedPopup.this.getParent() == null) return;
+                AnimatedPopup top;
+                synchronized (globalStack) {
+                    top = globalStack.isEmpty() ? null : globalStack.get(globalStack.size() - 1);
+                }
+                if (top != AnimatedPopup.this) return;
+                Component ksrc = ((KeyEvent) event).getComponent();
+                Window pw = ksrc == null ? null : SwingUtilities.getWindowAncestor(ksrc);
+                if (pw == null || pw != SwingUtilities.getWindowAncestor(AnimatedPopup.this)) return;
+                hidePopup();
+                if (dismissListener != null) dismissListener.run();
             }
         }
     };
@@ -202,6 +220,10 @@ public class AnimatedPopup extends JComponent {
         // 全局 AWT 监听不在构造期挂：构造而未 show 的弹层若挂上，Toolkit 强引用
         // awtDismissListener → 整棵弹层子树无法 GC。改为 show 成功路径惰性挂
         // （ensureDismissListenerRegistered），hidePopup 各路径统一摘除。
+        // Esc 关闭同样走该监听（KEY_EVENT_MASK 并入，见 awtDismissListener）——
+        // 不用 content 的 WHEN_IN_FOCUSED_WINDOW InputMap：焦点常驻触发器（弹层
+        // 子树之外），InputMap 预分发机制覆盖不到；Toolkit 级监听与外部点击同
+        // 生命周期（show 挂 / hide 摘），多弹层并存时只关存活栈顶。
         enableEvents(AWTEvent.MOUSE_EVENT_MASK | AWTEvent.MOUSE_MOTION_EVENT_MASK);
     }
 
@@ -426,7 +448,8 @@ public class AnimatedPopup extends JComponent {
     private void ensureDismissListenerRegistered() {
         Toolkit tk = Toolkit.getDefaultToolkit();
         tk.removeAWTEventListener(awtDismissListener);
-        tk.addAWTEventListener(awtDismissListener, AWTEvent.MOUSE_EVENT_MASK);
+        // Esc 关闭并入同一监听生命周期：KEY_EVENT_MASK 与 MOUSE 同挂同摘（惰性注册）
+        tk.addAWTEventListener(awtDismissListener, AWTEvent.MOUSE_EVENT_MASK | AWTEvent.KEY_EVENT_MASK);
     }
 
     @Override
@@ -939,6 +962,21 @@ public class AnimatedPopup extends JComponent {
             assert !globalStack.contains(popupHolder[0]) : "上下文关闭后不得残留全局栈僵尸条目";
             assertNoWatcherLeak(invokerHolder[0], vpHolder[0], baseline, "viewport 滚动");
         }});
+
+        // Phase 3.5: Esc 关闭（AntD 对齐）——awtDismissListener 并入 KEY_EVENT_MASK，
+        // 按键经事件队列系统级分发即命中（与真实键盘同路径），焦点位置无关
+        onEDT(new Runnable() { public void run() {
+            popupHolder[0].show(invokerHolder[0], 0, invokerHolder[0].getHeight());
+            assert popupHolder[0].getParent() != null : "Esc 相 show 失败";
+        }});
+        try {
+            java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue().postEvent(
+                    new KeyEvent(frameHolder[0], KeyEvent.KEY_PRESSED,
+                            System.currentTimeMillis(), 0, KeyEvent.VK_ESCAPE, (char) KeyEvent.VK_ESCAPE));
+            Thread.sleep(150);   // 队列分发 + hidePopup 同步完成余量
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() { } });
+        } catch (Exception e) { throw new RuntimeException(e); }
+        assert popupHolder[0].getParent() == null : "Esc 应回收弹层（统一键绑定）";
 
         // Phase 3: 再次 show（首次关闭时监听器应已卸载，这里重装一套全新的）
         onEDT(new Runnable() { public void run() {
