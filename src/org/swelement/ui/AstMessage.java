@@ -52,6 +52,33 @@ public class AstMessage {
     /** per-owner 待显示队列（与 openPerOwner 平行，键为同一 Window 实例）。 */
     private static final IdentityHashMap<Window, ArrayDeque<Pending>> pendingPerOwner =
             new IdentityHashMap<Window, ArrayDeque<Pending>>();
+    /** 已挂 owner 关闭清理钩子的窗口（防重复挂）。 */
+    private static final IdentityHashMap<Window, Boolean> closeHookAttached =
+            new IdentityHashMap<Window, Boolean>();
+
+    /**
+     * owner 关闭即清算注册表与屏幕级窗口（审核 F09 强引用泄漏修复：注册表持 Window
+     * 强引用，原先仅在下次 show 时惰性 purge——owner 关闭后不再 show 则 Toast/定时器
+     * 永久滞留）。windowClosed 在 dispose 时触发；清空注册表、停定时器、收起屏幕级窗口。
+     */
+    private static void attachOwnerCloseCleanup(final Window owner) {
+        if (closeHookAttached.containsKey(owner)) return;
+        closeHookAttached.put(owner, Boolean.TRUE);
+        owner.addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override public void windowClosed(java.awt.event.WindowEvent e) {
+                List<Toast> open = openPerOwner.remove(owner);
+                if (open != null) {
+                    for (Toast t : open) {
+                        if (t.timer != null) t.timer.stop();
+                        try { t.popup.setVisible(false); } catch (Throwable ignore) { }
+                        try { t.layer.dispose(); } catch (Throwable ignore) { }
+                    }
+                }
+                pendingPerOwner.remove(owner);
+                closeHookAttached.remove(owner);
+            }
+        });
+    }
     private static final int TOAST_OFFSET = 56; // vertical spacing per stacked toast
     private static final int DEFAULT_DURATION = 3000;
 
@@ -80,6 +107,7 @@ public class AstMessage {
             SwingUtilities.invokeLater(new Runnable() { public void run() { show(owner, type, text, dur, key); }});
             return;
         }
+        attachOwnerCloseCleanup(owner);   // owner 关闭即清算（强引用泄漏修复）
         final RootPaneContainer rpc = (RootPaneContainer) owner;
         // 上限排队（O8.1）：可见数已达 maxVisible 时把入参打包进 per-owner FIFO 队列，
         // 直接返回不显示；任一可见项关闭的动画收尾处 drain() 弹出队首一个。
@@ -664,6 +692,38 @@ public class AstMessage {
             } catch (Throwable t) { kerr[0] = t; }
         }}); } catch (Throwable t) { if (kerr[0] == null) kerr[0] = t; }
         if (kerr[0] != null) throw new RuntimeException(kerr[0]);
+        disposeAllForTest();
+
+        // ---- owner 关闭清理（审核 F09 强引用泄漏修复）：dispose 后注册表/队列即清空 ----
+        final Throwable[] cerr = {null};
+        final Window[] cfHolder = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                JFrame cf = new JFrame("close-cleanup");
+                cf.setSize(300, 300);
+                cf.setLocation(60, 60);
+                cf.setVisible(true);
+                cfHolder[0] = cf;
+                AstMessage.show(cf, MessageType.INFO, "随宿主关闭而清", 5000, "close-key");
+                assert getVisibleCount(cf) == 1 : "close 相初始应 1 条可见";
+            } catch (Throwable t) { cerr[0] = t; }
+        }}); } catch (Throwable t) { if (cerr[0] == null) cerr[0] = t; }
+        try { Thread.sleep(300); } catch (InterruptedException ignore) { }
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                if (cfHolder[0] != null) cfHolder[0].dispose();   // windowClosed → 清算钩子
+            } catch (Throwable t) { cerr[0] = t; }
+        }}); } catch (Throwable t) { if (cerr[0] == null) cerr[0] = t; }
+        try { Thread.sleep(300); } catch (InterruptedException ignore) { }
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                Window cf = cfHolder[0];
+                assert getVisibleCount(cf) == 0
+                        : "owner dispose 后可见数应清零, got " + getVisibleCount(cf);
+                assert pendingCount(cf) == 0 : "owner dispose 后队列应清空";
+            } catch (Throwable t) { cerr[0] = t; }
+        }}); } catch (Throwable t) { if (cerr[0] == null) cerr[0] = t; }
+        if (cerr[0] != null) throw new RuntimeException(cerr[0]);
         disposeAllForTest();
 
         // ---- 回归（purge 重入修复）：4 可见 + 1 排队，4 个可见 layer 批量 dispose
