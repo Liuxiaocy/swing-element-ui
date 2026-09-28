@@ -846,7 +846,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         // --- 布局段准备：清组件树 + 总高口径（组件由 layoutWindow 按窗口实例化）---
         optionList.removeAll();
         if (entries.isEmpty()) {
-            JLabel empty = new JLabel(AstMessages.get("select.noMatch"));   // i18n 批 1 键化（select.noMatch）
+            JLabel empty = new JLabel(AstMessages.get("select.no-match"));   // i18n 批 1 键化（select.no-match）
             empty.setForeground(theme().getTextSecondary()); // S-1：原硬编码 0x909399 系 light 值
             empty.setBorder(new EmptyBorder(theme().getSpaceSm(), theme().getSpaceMd(), theme().getSpaceSm(), 0)); // 归档：10→spaceSm、12→spaceMd（spec §9.3）
             Dimension ep = empty.getPreferredSize();
@@ -2344,7 +2344,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                     gsel.rebuildList("无匹配关键词xyz");
                     boolean emptyFgOk = false;
                     for (Component c : gsel.optionList.getComponents()) {
-                        if (c instanceof JLabel && AstMessages.get("select.noMatch").equals(((JLabel) c).getText())) {
+                        if (c instanceof JLabel && AstMessages.get("select.no-match").equals(((JLabel) c).getText())) {
                             emptyFgOk = ((JLabel) c).getForeground().equals(theme().getTextSecondary());
                         }
                     }

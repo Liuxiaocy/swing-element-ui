@@ -265,8 +265,8 @@ public class AstUpload extends AstDisplayComponent {
 
     /** 头部「选择文件」按钮（AstButton 复用，spec §3；i18n 键 upload.pick）。 */
     private final AstButton pickBtn = new AstButton(AstMessages.get("upload.pick"));
-    /** 头部「清除已完成」按钮（有终态条目时可用；i18n 键 upload.clearCompleted）。 */
-    private final AstButton clearBtn = new AstButton(AstMessages.get("upload.clearCompleted"));
+    /** 头部「清除已完成」按钮（有终态条目时可用；i18n 键 upload.clear-completed）。 */
+    private final AstButton clearBtn = new AstButton(AstMessages.get("upload.clear-completed"));
 
     /** 最近一次绘制的行几何（EDT 上重绘重建；命中/tooltip/探针唯一数据源）。 */
     private final List<RowGeom> paintedRows = new ArrayList<RowGeom>();

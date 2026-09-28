@@ -8,8 +8,9 @@ import java.util.PropertyResourceBundle;
 import java.util.ResourceBundle;
 
 /**
- * i18n 文案服务（P1-E）：ResourceBundle 承载 + Locale 切换 + 三级回落
- * （目标语言 → 基础包 messages.properties（zh-CN 内容）→ key 本身）。
+ * i18n 文案服务（P1-E）：ResourceBundle 承载 + Locale 切换 + 四级取值链
+ * （目标语言包 → 基础包 messages.properties（zh-CN 内容）→ 代码内嵌 DEFAULTS 中文
+ * 默认表 → key 本身兜底；缺键在 -ea 下构建期即爆，见 DEFAULTS 断言闸）。
  * <p>
  * JDK 8 适配：自定义 Control 以 UTF-8 读 properties（默认 ISO-8859-1 会乱码）。
  * V1 语义：{@link #setLocale} 后新取值生效；已渲染组件不自动刷新（V2 全局监听）。
@@ -94,8 +95,8 @@ public final class AstMessages {
         DEFAULTS.put("datepicker.today.hint", "点击今天: {0}");
         DEFAULTS.put("descriptions.accessible.name", "{0}：{1} 项");
         DEFAULTS.put("descriptions.title.default", "描述列表");
-        DEFAULTS.put("dynamicform.rule.invalidFormat", "{0} 格式不正确");
-        DEFAULTS.put("dynamicform.rule.mustCheck", "{0} 必须勾选");
+        DEFAULTS.put("dynamicform.rule.invalid-format", "{0} 格式不正确");
+        DEFAULTS.put("dynamicform.rule.must-check", "{0} 必须勾选");
         DEFAULTS.put("empty.default", "暂无数据");
         DEFAULTS.put("form.validation.date", "{0}日期格式应为 yyyy-MM-dd");
         DEFAULTS.put("form.validation.email", "邮箱格式不正确");
@@ -108,7 +109,7 @@ public final class AstMessages {
         DEFAULTS.put("messagebox.button.ok", "确定");
         DEFAULTS.put("messagebox.question.title", "确认");
         DEFAULTS.put("messagebox.title.default", "消息");
-        DEFAULTS.put("pagination.goTo", "前往");
+        DEFAULTS.put("pagination.go-to", "前往");
         DEFAULTS.put("pagination.page", "页");
         DEFAULTS.put("pagination.total", "共 {0} 条");
         DEFAULTS.put("pareto.accessible.summary", "帕累托图：共 {0} 项，首位 {1} {2}");
@@ -120,7 +121,7 @@ public final class AstMessages {
         DEFAULTS.put("radar.min.dimensions", "雷达图至少需要 3 个维度");
         DEFAULTS.put("scanfield.accessible.name", "扫码输入：{0}");
         DEFAULTS.put("scatter.size", "大小");
-        DEFAULTS.put("select.noMatch", "无匹配数据");
+        DEFAULTS.put("select.no-match", "无匹配数据");
         DEFAULTS.put("select.selected.count", "已选 {0} 项");
         DEFAULTS.put("table.filter.clear", "清除");
         DEFAULTS.put("table.filter.contains", "包含…");
@@ -136,7 +137,7 @@ public final class AstMessages {
         DEFAULTS.put("transfer.title.right", "已选");
         DEFAULTS.put("upload.accessible.name", "附件上传：{0} 个条目");
         DEFAULTS.put("upload.canceled", "已取消");
-        DEFAULTS.put("upload.clearCompleted", "清除已完成");
+        DEFAULTS.put("upload.clear-completed", "清除已完成");
         DEFAULTS.put("upload.completed", "{0}/{1} 已完成");
         DEFAULTS.put("upload.empty.hint", "拖拽文件到此处，或点击选择");
         DEFAULTS.put("upload.failed", "失败：{0}");
@@ -210,7 +211,7 @@ public final class AstMessages {
     private static final String[] KEYS = {
         "common.title.info", "common.title.success", "common.title.warning", "common.title.error",
         "messagebox.button.ok", "messagebox.button.cancel",
-        "pagination.total", "pagination.goTo", "pagination.page",
+        "pagination.total", "pagination.go-to", "pagination.page",
         "empty.default",
         "form.validation.required", "form.validation.minlength", "form.validation.maxlength",
         "form.validation.email", "form.validation.phone", "form.validation.number",
@@ -223,7 +224,7 @@ public final class AstMessages {
         "table.filter.contains", "table.filter.clear", "table.filter.title",
         "table.paste.unavailable", "table.paste.rejected",
         // AstUpload（11）
-        "upload.empty.hint", "upload.pick", "upload.clearCompleted", "upload.retry",
+        "upload.empty.hint", "upload.pick", "upload.clear-completed", "upload.retry",
         "upload.waiting", "upload.canceled", "upload.accessible.name", "upload.completed",
         "upload.filter.description", "upload.failed", "upload.failed.default",
         // AstWizard（4）
@@ -235,13 +236,13 @@ public final class AstMessages {
         // AstButton（1）
         "button.loading",
         // AstSelect（2）
-        "select.noMatch", "select.selected.count",
+        "select.no-match", "select.selected.count",
         // AstTable（1）
         "table.summary.total",
         // AstForm（1）
         "form.validation.date",
         // AstDynamicForm（2）
-        "dynamicform.rule.mustCheck", "dynamicform.rule.invalidFormat",
+        "dynamicform.rule.must-check", "dynamicform.rule.invalid-format",
     };
 
     /** i18n 批 2 新增键（45；spec 2026-09-27-i18n-assessment §4 批 2 清单）：三包齐落断言用。
@@ -286,7 +287,7 @@ public final class AstMessages {
         "pareto.accessible.summary",
     };
 
-    /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 三级回落 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
+    /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 四级取值链 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
     public static void main(String[] args) {
         // ① zh 默认值（基础包 = zh-CN 内容）
         assert "信息".equals(get("common.title.info"))

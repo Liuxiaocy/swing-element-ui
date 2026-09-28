@@ -357,7 +357,7 @@ public class AstPagination extends AstAbstractComponent {
         info.setFont(tierFont(tier));
         info.setBorder(new EmptyBorder(0, theme().getSpaceSm(), 0, 0)); // 分区间隙：原常量 INFO_GAP=8 与 spaceSm 同值，归档为 token（spec §9.3）
         row.add(info);
-        JLabel go = new JLabel(AstMessages.get("pagination.goTo"));
+        JLabel go = new JLabel(AstMessages.get("pagination.go-to"));
         go.setForeground(theme().getTextRegular());
         go.setFont(tierFont(tier));
         go.setBorder(new EmptyBorder(0, theme().getSpaceSm(), 0, 0)); // 分区间隙：原常量 INFO_GAP=8 与 spaceSm 同值，归档为 token（spec §9.3）
@@ -669,7 +669,7 @@ public class AstPagination extends AstAbstractComponent {
             pg.setSize(SIZE_DEFAULT); // 触发 rebuild：标签文案按当前 locale 重新取包
             JComponent ren = (JComponent) pg.getComponent(0);
             labelByText(ren, "Total 100");  // pagination.total EN（找不到即抛 AssertionError）
-            labelByText(ren, "Go to");      // pagination.goTo EN
+            labelByText(ren, "Go to");      // pagination.go-to EN
             labelByText(ren, "");           // pagination.page EN 为空串（spec §3）
         } finally {
             AstMessages.setLocale(savedLoc);

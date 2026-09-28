@@ -127,7 +127,7 @@ public class AstDynamicForm extends AstForm {
         private final String label;
         RequiredCheckedRule(String label) { this.label = label; }
         public String validate(String value, String fieldLabel) {
-            return "true".equals(value) ? null : AstMessages.getFmt("dynamicform.rule.mustCheck", label);
+            return "true".equals(value) ? null : AstMessages.getFmt("dynamicform.rule.must-check", label);
         }
     }
 
@@ -201,7 +201,7 @@ public class AstDynamicForm extends AstForm {
                         ? new RequiredCheckedRule(spec.label) : new RequiredRule());
             }
             if (spec.regex != null) rules.add(new RegexRule(spec.regex,
-                    AstMessages.getFmt("dynamicform.rule.invalidFormat", spec.label)));
+                    AstMessages.getFmt("dynamicform.rule.invalid-format", spec.label)));
             if (spec.inputType == InputType.NUMBER) rules.add(new TypeRule(TypeRule.Kind.NUMBER));
             if (spec.inputType == InputType.DATE) rules.add(new TypeRule(TypeRule.Kind.DATE));
             addField(spec.label, createInput(spec), rules.toArray(new ValidationRule[0]));
