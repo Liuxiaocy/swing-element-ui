@@ -35,6 +35,21 @@ ThemeManager.setCurrent("element-light");
 
 > 注意：如果切换到与当前同名的主题，不会触发变更通知。
 
+### 主色 map 派生 token（AntD 色板惯例）
+
+组件中禁止直写主色的浅/深变体字面值（#ECF5FF、#C6E2FF、#1d6fb5 等）——统一从 `Theme` 的 map 派生方法取，明暗自动切换（light 返回历史字面值，dark 从 primary 派生）：
+
+```java
+Theme t = ThemeManager.getCurrent();
+t.getPrimaryFillTint();    // 主色淡染填充面：选中底/hover 淡染（light=#ECF5FF / dark=α18 主色）
+t.getPrimaryBorderTint();  // 主色淡染描边：hover 描边（light=#C6E2FF / dark=不透明淡染）
+t.getPrimaryTextDeep();    // 主色深文字变体：彩色文字场景（light=#1d6fb5 / dark=ensureContrast）
+t.getTooltipDarkBg();      // 深色 tooltip 表面（Effect.DARK 专用，明暗同取深底）
+t.getTooltipDarkFg();      // 深色 tooltip 文字（白，AA 12.6:1）
+```
+
+> 禁用态墨色一律走 `getTextDisabled()`；红字文本走 `getDangerText()`——两者均为派生 token，明暗自动适配。
+
 ### 注册主题
 
 ```java

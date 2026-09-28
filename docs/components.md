@@ -509,6 +509,8 @@ select.setOptions(Arrays.asList(
 
 // 清空选择
 select.clearSelection();
+
+// 弹层打开时按 Esc 收起（键盘可达性；filterable 模式下焦点在输入框同样生效）
 ```
 
 **Option 类：**
@@ -741,6 +743,11 @@ table.addRow("李四", 32, "上海市浦东新区");
 // 行点击监听
 table.setRowClickListener(row -> System.out.println("点击行: " + row));
 
+// 批量添加（视图只重建一次：逐行 addRow 循环导入大数据为 O(n²)，本接口 O(n)；校验失败整批拒绝）
+java.util.List<Object[]> rows = new java.util.ArrayList<>();
+rows.add(new Object[]{"王五", 25, "广州市天河区"});
+table.addRows(rows);
+
 // 启用斑马纹
 table.setStripe(true);
 
@@ -791,6 +798,10 @@ form.setLabelWidth(120);
 | `RegexRule(regex, msg)` | 正则匹配 |
 | `EmailRule` | 邮箱格式 |
 
+**校验时机（AntD Form touched 语义）：** 字段失焦且值较获焦时变化（或该字段已标错）会自动做单字段校验；已标错字段的输入变更即时复检撤错；未触碰的字段不主动报错。整体校验仍走 `validateForm()`。
+
+> 重名 `label` 的字段错误按字段身份独立存储（互不覆盖）；`getErrors()` 聚合导出时同 label 保留先出现字段的错误。
+
 ---
 
 ### 7.16 AstDialog — 对话框
@@ -814,6 +825,10 @@ AstDialog.show(frame, "确认", "确定", "取消", bodyPanel, new AstDialog.Res
     }
 });
 ```
+
+**键盘支持（AntD Modal 对齐）：** `Esc` = 取消（模态期窗口内任意焦点位置生效）；`Enter` = 确认（焦点在卡片内按钮时生效，不影响正文输入框的回车）。对话框打开期间以 GlassPane 遮罩抢占焦点，关闭后焦点自动归还。
+
+> 同一窗口未关闭前再次 `show` 会同步清算前一张卡片（其回调以取消结果触发），不会悬挂。
 
 ---
 
@@ -855,6 +870,8 @@ pop.showPopover();
 pop.hidePopover();
 ```
 
+> 气泡打开时按 `Esc` 可关闭（AntD 对齐）；hover 触发在计时到期前宿主被移出层级时不会误弹。
+
 ---
 
 ### 7.19 AstTooltip — 提示
@@ -893,6 +910,25 @@ AstMessage.show(frame, AstMessage.MessageType.ERROR, "操作失败");
 
 **MessageType 枚举：** `INFO / SUCCESS / WARNING / ERROR`
 
+**类型化快捷门面（AntD `message.*` 对应）：**
+
+```java
+AstMessage.info(frame, "信息");
+AstMessage.success(frame, "成功");
+AstMessage.warning(frame, "警告");
+AstMessage.error(frame, "失败");
+
+// 全局用法（不传 owner：自动解析当前活动窗口为宿主；无活动窗口抛异常）
+AstMessage.info("全局信息");
+```
+
+**key 合并（AntD message 语义）：** 相同业务消息建议携带 key——同 owner 同 key 的消息已可见时，后一次 show 会更新文本、复位存活时长并置顶，不新增条目：
+
+```java
+AstMessage.show(frame, AstMessage.MessageType.INFO, "剩余 3 次", 3000, "retry-key");
+AstMessage.show(frame, AstMessage.MessageType.INFO, "剩余 2 次", 3000, "retry-key"); // 原地更新
+```
+
 ---
 
 ### 7.21 AstNotification — 通知
@@ -922,6 +958,17 @@ AstNotification.show(frame,
 **NotificationType 枚举：** `INFO / SUCCESS / WARNING / ERROR`
 
 **Position 枚举：** `TOP_RIGHT / TOP_LEFT / BOTTOM_RIGHT / BOTTOM_LEFT`
+
+**类型化快捷门面与全局用法（AntD `notification.*` 对应）：**
+
+```java
+AstNotification.success(frame, "操作成功", "数据已保存");
+
+// 全局用法（不传 owner：自动解析当前活动窗口为宿主；无活动窗口抛异常）
+AstNotification.info("提示", "请注意查收");
+```
+
+> 宿主窗口关闭（dispose）时，其名下的通知与队列会自动清算，不残留引用。
 
 ---
 
@@ -1018,8 +1065,15 @@ bc.setItemClickListener(idx -> System.out.println("点击第 " + idx + " 段"));
 Element UI Dropdown 的 Java 实现。
 
 ```java
+AstDropdown dd = new AstDropdown("更多操作", new AstDropdown.Item[]{
+    new AstDropdown.Item("复制", () -> System.out.println("copy")),
+    new AstDropdown.Item("删除", () -> System.out.println("delete"))
+});
+frame.add(dd);
 // 用法参见源码
 ```
+
+> `setEnabled(false)` 会级联禁用内部触发按钮（禁用后不可展开）；菜单打开时按 `Esc` 关闭。
 
 ---
 
