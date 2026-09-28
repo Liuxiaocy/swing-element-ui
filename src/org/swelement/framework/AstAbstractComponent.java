@@ -1,6 +1,7 @@
 package org.swelement.framework;
 
 import org.swelement.core.AnimationManager;
+import org.swelement.core.ElementTheme;
 import org.swelement.core.theme.Theme;
 import org.swelement.core.theme.ThemeManager;
 
@@ -229,9 +230,7 @@ public abstract class AstAbstractComponent extends JComponent
      * @return 相对亮度值 [0, 1]
      */
     protected float luminance(Color c) {
-        return 0.2126f * srgb(c.getRed())
-                + 0.7152f * srgb(c.getGreen())
-                + 0.0722f * srgb(c.getBlue());
+        return ElementTheme.luminance(c);   // WCAG 数学单源（审核：双实现合并）
     }
 
     /**
@@ -242,11 +241,7 @@ public abstract class AstAbstractComponent extends JComponent
      * @return 对比度值
      */
     protected float contrastRatio(Color a, Color b) {
-        float l1 = luminance(a);
-        float l2 = luminance(b);
-        float lighter = Math.max(l1, l2);
-        float darker = Math.min(l1, l2);
-        return (lighter + 0.05f) / (darker + 0.05f);
+        return ElementTheme.contrastRatio(a, b);   // WCAG 数学单源（审核：双实现合并）
     }
 
     /**
@@ -290,19 +285,8 @@ public abstract class AstAbstractComponent extends JComponent
         return rW >= rB ? Color.WHITE : Color.BLACK;
     }
 
-    /**
-     * sRGB 线性化转换。
-     * <p>
-     * 将 8 位 sRGB 颜色分量值转换为线性空间值，用于 WCAG 2.1 相对亮度计算。
-     * 低值区间使用线性近似，高值区间使用 gamma 2.4 幂函数。
-     *
-     * @param v 8 位颜色分量值 [0, 255]
-     * @return 线性化后的分量值 [0, 1]
-     */
-    private static float srgb(int v) {
-        float vv = v / 255f;
-        return vv <= 0.03928f ? vv / 12.92f : (float) Math.pow((vv + 0.055) / 1.055, 2.4);
-    }
+    // （srgb 私有实现已删除：WCAG 数学合并到 ElementTheme 单源，见 luminance/contrastRatio）
+
 
     // ==================== 生命周期 ====================
 

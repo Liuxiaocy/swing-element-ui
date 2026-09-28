@@ -289,6 +289,17 @@ public final class ElementTheme {
     public static float luminance(Color c) {
         return 0.2126f * srgb(c.getRed()) + 0.7152f * srgb(c.getGreen()) + 0.0722f * srgb(c.getBlue());
     }
+
+    /**
+     * 计算两色的 WCAG 对比度（库内唯一数学实现；基类的同名 protected 方法委托到此）。
+     *
+     * @param a 颜色一
+     * @param b 颜色二
+     * @return 对比度，范围 [1, 21]
+     */
+    public static float contrastRatio(Color a, Color b) {
+        return contrastRatio(luminance(a), luminance(b));
+    }
     /**
      * 断言前景色与背景色的对比度 ≥ 4.5:1（WCAG AA 级正文对比度）。
      * <p>
