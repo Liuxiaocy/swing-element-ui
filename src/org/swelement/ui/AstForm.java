@@ -1418,28 +1418,108 @@ public class AstForm extends AstContainerComponent {
         pw2.setText("abc");
         assert pwf.validateForm() : "两次输入一致应通过";
 
+        // ---- 取值静默失败显式化（企业就绪评估 4.3）：注册表 / 未知类型 IAE / 既有类型零回归 ----
+        // ① 注册表命中（精确类）：JPanel 非内建类型，注册后可取值
+        AstForm.registerValueExtractor(javax.swing.JPanel.class,
+                new java.util.function.Function<JComponent, String>() {
+                    public String apply(JComponent c) { return "REG:" + c.getClass().getSimpleName(); }
+                });
+        assert "REG:JPanel".equals(AstForm.extractValueStatic(new JPanel())) : "注册表精确类命中";
+        // 精确匹配语义：注册的 JPanel 子类不回退到父类注册项
+        boolean subThrew = false;
+        try { AstForm.extractValueStatic(new javax.swing.JPanel() { }); }
+        catch (IllegalArgumentException e) { subThrew = true; }
+        assert subThrew : "注册表精确类匹配，未注册子类不沿父类回退（应 IAE）";
+        // ② 未注册未知类型：IAE 且消息附类名与注册指引（静默空串废止）
+        boolean unkThrew = false;
+        try { AstForm.extractValueStatic(new JLabel("x")); }
+        catch (IllegalArgumentException e) {
+            unkThrew = true;
+            assert e.getMessage().contains("javax.swing.JLabel") : "IAE 消息应附组件类名: " + e.getMessage();
+            assert e.getMessage().contains("registerValueExtractor") : "IAE 消息应附注册指引: " + e.getMessage();
+        }
+        assert unkThrew : "未注册未知组件类型必须 IAE（不再静默返回空串）";
+        // addField 同口径：FormField 构造即取初值，未知类型在加字段时立即暴露
+        boolean addThrew = false;
+        try { f0.addField("未知类型", new JLabel("x")); } catch (IllegalArgumentException e) { addThrew = true; }
+        assert addThrew : "addField 未知组件类型应 IAE";
+        // 注册守卫
+        boolean regThrew = false;
+        try { AstForm.registerValueExtractor(null, new java.util.function.Function<JComponent, String>() {
+                    public String apply(JComponent c) { return ""; } }); }
+        catch (IllegalArgumentException e) { regThrew = true; }
+        assert regThrew : "registerValueExtractor(null, ...) 必须 IAE";
+        regThrew = false;
+        try { AstForm.registerValueExtractor(javax.swing.JPanel.class, null); }
+        catch (IllegalArgumentException e) { regThrew = true; }
+        assert regThrew : "registerValueExtractor(type, null) 必须 IAE";
+        // ③ 既有类型零回归
+        assert "abc".equals(AstForm.extractValueStatic(new JTextField("abc"))) : "JTextField 取值零回归";
+        assert "两行\n文本".equals(AstForm.extractValueStatic(new JTextArea("两行\n文本"))) : "JTextArea 取值零回归";
+        JComboBox<String> regCombo = new JComboBox<String>(new String[]{"甲", "乙"});
+        assert "甲".equals(AstForm.extractValueStatic(regCombo)) : "JComboBox 默认选中取值零回归";
+        regCombo.setSelectedIndex(1);
+        assert "乙".equals(AstForm.extractValueStatic(regCombo)) : "JComboBox 换选后取值零回归";
+        assert "".equals(AstForm.extractValueStatic(new JComboBox<String>())) : "JComboBox 空选返回空串零回归";
+        // FormValueProvider 优先于注册表：AstInput 即 provider（上方既有断言覆盖其取值口径）
+
         System.out.println("AstForm self-check OK");
     }
 
 
+    // --- 取值能力注册表（企业就绪评估 4.3：静默失败显式化）---
+    /** 自定义组件类型取值函数注册表（精确类匹配；静态全局；ConcurrentHashMap 线程安全）。 */
+    private static final java.util.Map<Class<? extends JComponent>, java.util.function.Function<JComponent, String>>
+            VALUE_EXTRACTORS = new java.util.concurrent.ConcurrentHashMap<Class<? extends JComponent>, java.util.function.Function<JComponent, String>>();
+
     /**
-     * 从输入组件中提取当前值（静态方法，支持多种组件类型）。
+     * 注册自定义组件类型的取值函数（静态全局注册表，进程级生效）。
      * <p>
-     * 支持的类型：FormValueProvider、JTextField、JTextArea、JComboBox。
-     * 不支持的类型返回空字符串。
+     * 匹配为<strong>精确类</strong>：仅 {@code input.getClass()} 与注册类型相等才命中，
+     * 不沿父类/接口回退（简单可预期——需要族级取值请逐类注册，或让组件实现
+     * {@link FormValueProvider}）。查找顺序：FormValueProvider 实现最优先，其次本注册表
+     * （可覆盖 JTextField/JTextArea/JComboBox 的内建取值），再次内建分支；全部未命中时
+     * 取值入口抛 {@link IllegalArgumentException}。重复注册同一类型覆盖旧函数。
+     *
+     * @param type      组件类型（精确匹配 {@code input.getClass()}）
+     * @param extractor 取值函数（入参保证是该类型实例；返回当前值的字符串表示）
+     * @throws IllegalArgumentException type 或 extractor 为 null
+     */
+    public static void registerValueExtractor(Class<? extends JComponent> type,
+            java.util.function.Function<JComponent, String> extractor) {
+        if (type == null) throw new IllegalArgumentException("type must not be null");
+        if (extractor == null) throw new IllegalArgumentException("extractor must not be null");
+        VALUE_EXTRACTORS.put(type, extractor);
+    }
+
+    /**
+     * 从输入组件中提取当前值（静态方法）。
+     * <p>
+     * 查找顺序：① {@link FormValueProvider} 实现（AstInput/AstSelect/AstInputNumber/
+     * AstDatePicker/AstCascader 等自绘组件）；② {@link #registerValueExtractor} 注册表
+     * （精确类匹配，可覆盖内建取值）；③ 内建支持 JTextField/JTextArea/JComboBox。
+     * <p>
+     * 全部未命中的未知组件类型抛 {@link IllegalArgumentException}（消息附组件类名与
+     * 注册指引）——静默返回空串的行为已废止（企业就绪评估 4.3：自定义容器组件套进
+     * 表单时校验永远按空串跑且用户无感知；{@link #addField} 在取初值时即刻暴露）。
      *
      * @param input 输入组件
      * @return 字符串值
+     * @throws IllegalArgumentException 组件类型未注册取值能力（开发者面向，英文消息）
      */
     static String extractValueStatic(JComponent input) {
         if (input instanceof FormValueProvider) return ((FormValueProvider) input).getFormValue();
+        java.util.function.Function<JComponent, String> registered = VALUE_EXTRACTORS.get(input.getClass());
+        if (registered != null) return registered.apply(input);
         if (input instanceof JTextField) return ((JTextField) input).getText();
         if (input instanceof JTextArea) return ((JTextArea) input).getText();
         if (input instanceof JComboBox) {
             Object sel = ((JComboBox<?>) input).getSelectedItem();
             return sel == null ? "" : sel.toString();
         }
-        return "";
+        throw new IllegalArgumentException("no value extractor registered for "
+                + input.getClass().getName()
+                + " — register via AstForm.registerValueExtractor(...) or implement FormValueProvider");
     }
 
     public static void main(String[] args) {
