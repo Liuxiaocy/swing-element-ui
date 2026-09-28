@@ -74,7 +74,17 @@ final class AnimationClock {
     void tickAll() {
         Animator[] snapshot;
         synchronized (this) { snapshot = active.toArray(new Animator[0]); }
-        for (Animator a : snapshot) a.tick();
+        for (Animator a : snapshot) {
+            try {
+                a.tick();
+            } catch (RuntimeException ex) {
+                // fail-stop 单个：摘出时钟防每帧重复爆，同帧其余动画与后续帧不受影响。
+                // 只接 RuntimeException（与 AsyncTasks.safely 同口径）；Error 必须传播。
+                System.err.println("[AnimationClock] animator listener threw, detached: "
+                        + a + " -> " + ex);
+                try { a.stop(); } catch (RuntimeException ignored) { }
+            }
+        }
     }
 
     /** 自检：注册/注销平衡、tickAll 快照遍历、脉冲源启停。 */
@@ -117,6 +127,31 @@ final class AnimationClock {
         pumped.get(0).run();
         b.stop();
         c.remove(b);
+
+        // 异常隔离（手动脉冲源下完全确定）：坏监听器 fail-stop 单个（摘除+记日志），
+        // 同帧后续动画不受影响。插入序 → badA 先 tick；无隔离时第二帧 boom 裸抛。
+        final int[] goodTicks = {0};
+        final int[] badTicks = {0};
+        Animator badA = new Animator(1000, Easing::linear, new Animator.Listener() {
+            public void update(float v) {
+                badTicks[0]++;
+                if (badTicks[0] >= 2) throw new IllegalStateException("boom");
+            }
+        });
+        Animator goodA = new Animator(1000, Easing::linear, new Animator.Listener() {
+            public void update(float v) { goodTicks[0]++; }
+        });
+        badA.go(0f, 1f);
+        goodA.go(0f, 1f);
+        // go 自动注册但手动脉冲源不自动 tick：go 已各输出首帧（bad=1/good=1），此后全靠手动
+        c.tickAll();   // bad=2 → 抛 → 摘除；good=2
+        assert goodTicks[0] == 2 : "坏监听器不得冻结同帧后续动画, good=" + goodTicks[0];
+        assert c.activeCount() == 1 : "抛异常的 animator 应被摘出时钟";
+        c.tickAll();
+        assert goodTicks[0] == 3 : "后续帧其余动画照常推进";
+        goodA.stop();
+        assert c.activeCount() == 0 : "隔离用例收尾后时钟清空";
+
         // 还原默认脉冲源，避免影响其他自检
         AnimationClock c2 = AnimationClock.getInstance();
         c2.setPulseSource(new PulseSource() {
