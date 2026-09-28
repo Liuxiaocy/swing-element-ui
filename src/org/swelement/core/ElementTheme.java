@@ -110,17 +110,22 @@ public final class ElementTheme {
      * <p>修复缺陷：主题字体曾硬编码 "Microsoft YaHei" 单名——非 Windows 机器无该字体时
      * Java 静默回退 Dialog 逻辑字体，中文渲染质量不可控。YaHei 可用的机器上解析结果
      * 仍为 YaHei，渲染逐位不变。
+     * <p>可用性判定用构造探针而非 getAvailableFontFamilyNames：后者随 locale 返回
+     * 本地化族名（zh-CN 下是「微软雅黑」而非 "Microsoft YaHei"，2026-09-28 实证），
+     * 对照会整表落空；Font 构造对未知名统一落 Dialog，可作可靠的未命中信号，
+     * 另以 canDisplay('中') 兜底确保命中族具备 CJK 字形。
      *
      * @return 解析出的字体族名；headless 或均不可用时返回 "Dialog"
      */
     public static String resolveCjkFamily() {
         if (resolvedFamily != null) return resolvedFamily;
         try {
-            java.util.Set<String> available = new java.util.HashSet<String>(java.util.Arrays.asList(
-                    java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment()
-                            .getAvailableFontFamilyNames()));
             for (String f : FONT_FAMILY_STACK) {
-                if (available.contains(f)) { resolvedFamily = f; return f; }
+                Font probe = new Font(f, Font.PLAIN, 16);
+                if (!"Dialog".equals(probe.getFamily()) && probe.canDisplay('中')) {
+                    resolvedFamily = f;
+                    return f;
+                }
             }
         } catch (Throwable ignore) { /* headless 等极端环境走保底 */ }
         resolvedFamily = "Dialog";
