@@ -258,13 +258,17 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
     public double getValue() { return value; }
 
     /**
-     * 设置数值，自动 clamp 到 [min, max] 范围内。
+     * 设置数值，自动按 precision 归一并 clamp 到 [min, max] 范围内。
      * 值变化时触发 {@link #setValueListener} 回调。
+     * <p>
+     * 精度归一保证「显示=取值」不变式：旧实现 commitText 直存 parse 值，
+     * precision=0 时输入 50.123 显示 "50" 但 getValue()/getFormValue() 返回 50.123。
      *
      * @param v 要设置的值
      */
     public void setValue(double v) {
-        double clamped = clamp(v);
+        double factor = Math.pow(10, precision);
+        double clamped = clamp(Math.round(v * factor) / factor);   // 先归一再 clamp，边界不越界
         if (clamped == value) { field.setText(format(value)); return; }
         this.value = clamped;
         field.setText(format(value));
@@ -501,6 +505,17 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         nf.setValue(2.5);
         assert nf.getValue() == 2.5 : "half value 2.5";
         assert nf.format(2.5).equals("2.5") : "format 2.5";
+
+        // 精度归一回归：存储值恒按 precision 舍入，显示=取值
+        //（旧缺陷：commitText 直存 parse 值，precision=0 时输入 50.123 显示 "50"
+        //  但 getValue()/getFormValue() 返回 50.123）
+        AstInputNumber ni = new AstInputNumber(0, 100, 1, 0, 0);
+        ni.setValue(50.123);
+        assert ni.getValue() == 50.0 : "precision=0 时存储值必须归一到整数, got " + ni.getValue();
+        assert "50".equals(ni.getFormValue()) : "表单值与显示一致, got " + ni.getFormValue();
+        AstInputNumber ni2 = new AstInputNumber(0, 10, 0.5, 0, 1);
+        ni2.setValue(2.555);
+        assert Math.abs(ni2.getValue() - 2.6) < 1e-9 : "precision=1 时按位舍入, got " + ni2.getValue();
 
         // listener
         final double[] got = {-1};
