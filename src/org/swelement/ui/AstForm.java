@@ -220,8 +220,10 @@ public class AstForm extends AstContainerComponent {
     // --- Form fields ---
     /** 表单字段列表（保持添加顺序）。 */
     private final List<FormField> fields = new ArrayList<FormField>();
-    /** 校验错误映射（字段标签 → 错误提示）。 */
-    private final Map<String, String> errors = new LinkedHashMap<String, String>();
+    /** 校验错误映射（按字段身份存储——审核 F15：重名 label 不再互相覆盖；
+     *  对外聚合口径见 {@link #getErrors()}）。 */
+    private final IdentityHashMap<FormField, String> fieldErrors =
+            new IdentityHashMap<FormField, String>();
 
     /** 创建表单：字段区为单列 AstGrid（行为与旧版 BoxLayout+strut 逐像素一致），背景透明。 */
     public AstForm() {
@@ -414,7 +416,7 @@ public class AstForm extends AstContainerComponent {
      * @return true 表示全部通过，false 表示存在校验失败的字段
      */
     public boolean validateForm() {
-        errors.clear();
+        fieldErrors.clear();
         boolean allValid = true;
         for (FormField f : fields) {
             if (!validateField(f)) allValid = false;
@@ -437,11 +439,11 @@ public class AstForm extends AstContainerComponent {
             if (err != null) { firstError = err; break; }
         }
         if (firstError != null) {
-            errors.put(f.label, firstError);
+            fieldErrors.put(f, firstError);
             f.showError(firstError);
             return false;
         }
-        errors.remove(f.label);
+        fieldErrors.remove(f);
         f.clearError();
         return true;
     }
@@ -491,7 +493,7 @@ public class AstForm extends AstContainerComponent {
     /** 失焦判定（真实焦点监听与自检共用）：值较获焦基线变化（或已标错）才校验——untouched 语义。 */
     void onFocusLost(FormField f) {
         String now = extractValue(f.input);
-        if (errors.containsKey(f.label)
+        if (fieldErrors.containsKey(f)
                 || (f.focusBaseline != null && !now.equals(f.focusBaseline))) {
             validateField(f);
         }
@@ -499,7 +501,7 @@ public class AstForm extends AstContainerComponent {
 
     /** 已标错字段的变更复检：错误消除即撤错（未标错的字段不因变更主动报错）。 */
     private void revalidateIfErrored(FormField f) {
-        if (errors.containsKey(f.label)) validateField(f);
+        if (fieldErrors.containsKey(f)) validateField(f);
     }
 
     /**
@@ -507,11 +509,18 @@ public class AstForm extends AstContainerComponent {
      *
      * @return 字段标签 → 错误提示的有序映射
      */
-    public Map<String, String> getErrors() { return new LinkedHashMap<String, String>(errors); }
+    public Map<String, String> getErrors() {
+        Map<String, String> out = new LinkedHashMap<String, String>();
+        for (FormField f : fields) {
+            String err = fieldErrors.get(f);
+            if (err != null && !out.containsKey(f.label)) out.put(f.label, err);   // 重名 label 保留先出现字段
+        }
+        return out;
+    }
 
     /** 清除所有字段的错误状态和错误提示。 */
     public void clearAllErrors() {
-        errors.clear();
+        fieldErrors.clear();
         for (FormField f : fields) f.clearError();
     }
 
@@ -1051,6 +1060,21 @@ public class AstForm extends AstContainerComponent {
         assert lf.getErrors().containsKey("名称") : "值有变化且非法的失焦应报错";
         lfInput.setText("ok");                  // 已标错 + 文档变更 → 即时复检撤错
         assert !lf.getErrors().containsKey("名称") : "已标错字段变更应即时复检撤错";
+
+        // 重名 label（审核 F15）：错误按字段身份存储——A 空 B 填，只 A 报错且聚合仅一条
+        AstInput dupA = new AstInput("A 占位");
+        AstInput dupB = new AstInput("B 占位");
+        AstForm df = new AstForm();
+        df.addField("名称", dupA, new RequiredRule());
+        df.addField("名称", dupB, new RequiredRule());
+        dupB.setText("已填");
+        assert df.validateForm() == false : "重名场景 A 空应校验失败";
+        assert df.getErrors().size() == 1
+                : "重名 label 的错误应聚合一（不互相覆盖）, got " + df.getErrors();
+        assert df.fieldErrors.containsKey(df.fields.get(0)) && df.fieldErrors.size() == 1
+                : "错误应挂在 A 字段（身份存储）";
+        dupA.setText("已补");
+        assert df.validateForm() : "A 补齐后应整体通过";
 
         System.out.println("AstForm self-check OK");
     }
