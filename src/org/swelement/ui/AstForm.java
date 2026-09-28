@@ -417,21 +417,89 @@ public class AstForm extends AstContainerComponent {
         errors.clear();
         boolean allValid = true;
         for (FormField f : fields) {
-            String value = extractValue(f.input);
-            String firstError = null;
-            for (ValidationRule rule : f.rules) {
-                String err = rule.validate(value, f.label);
-                if (err != null) { firstError = err; break; }
-            }
-            if (firstError != null) {
-                errors.put(f.label, firstError);
-                f.showError(firstError);
-                allValid = false;
-            } else {
-                f.clearError();
-            }
+            if (!validateField(f)) allValid = false;
         }
         return allValid;
+    }
+
+    /**
+     * 单字段校验（失焦/变更触发与 {@link #validateForm()} 共用同一口径）：
+     * 只评估该字段规则，并同步 errors 映射与错误行展示。
+     *
+     * @param f 目标字段
+     * @return true 表示该字段通过
+     */
+    private boolean validateField(FormField f) {
+        String value = extractValue(f.input);
+        String firstError = null;
+        for (ValidationRule rule : f.rules) {
+            String err = rule.validate(value, f.label);
+            if (err != null) { firstError = err; break; }
+        }
+        if (firstError != null) {
+            errors.put(f.label, firstError);
+            f.showError(firstError);
+            return false;
+        }
+        errors.remove(f.label);
+        f.clearError();
+        return true;
+    }
+
+    /**
+     * 校验时机接线（AntD Form 对齐，touched 语义）：
+     * <ul>
+     *   <li>失焦且值较获焦时变化（或已标错）→ 全规则校验；未触碰的字段不主动报错；</li>
+     *   <li>已标错字段的文本变更 → 即时复检撤错（错误一旦出现，修复输入立刻消除）。</li>
+     * </ul>
+     * 监听递归装到 input 子树——AstInput 等容器组件的内嵌原生文本框才是焦点/文档事件
+     * 的实际源。 AbstractButton（复选/开关类）走 ItemListener 变更复检。
+     */
+    private void installLiveValidation(final FormField f) {
+        final java.awt.event.FocusListener blur = new java.awt.event.FocusAdapter() {
+            @Override public void focusGained(java.awt.event.FocusEvent e) {
+                f.focusBaseline = extractValue(f.input);
+            }
+            @Override public void focusLost(java.awt.event.FocusEvent e) {
+                onFocusLost(f);
+            }
+        };
+        final javax.swing.event.DocumentListener doc = new javax.swing.event.DocumentListener() {
+            public void insertUpdate(javax.swing.event.DocumentEvent e) { revalidateIfErrored(f); }
+            public void removeUpdate(javax.swing.event.DocumentEvent e) { revalidateIfErrored(f); }
+            public void changedUpdate(javax.swing.event.DocumentEvent e) { revalidateIfErrored(f); }
+        };
+        java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+        q.add(f.input);
+        while (!q.isEmpty()) {
+            Component c = q.poll();
+            c.addFocusListener(blur);
+            if (c instanceof javax.swing.text.JTextComponent) {
+                ((javax.swing.text.JTextComponent) c).getDocument().addDocumentListener(doc);
+            }
+            if (c instanceof Container) {
+                for (Component ch : ((Container) c).getComponents()) q.add(ch);
+            }
+        }
+        if (f.input instanceof AbstractButton) {
+            ((AbstractButton) f.input).addItemListener(new java.awt.event.ItemListener() {
+                public void itemStateChanged(java.awt.event.ItemEvent e) { revalidateIfErrored(f); }
+            });
+        }
+    }
+
+    /** 失焦判定（真实焦点监听与自检共用）：值较获焦基线变化（或已标错）才校验——untouched 语义。 */
+    void onFocusLost(FormField f) {
+        String now = extractValue(f.input);
+        if (errors.containsKey(f.label)
+                || (f.focusBaseline != null && !now.equals(f.focusBaseline))) {
+            validateField(f);
+        }
+    }
+
+    /** 已标错字段的变更复检：错误消除即撤错（未标错的字段不因变更主动报错）。 */
+    private void revalidateIfErrored(FormField f) {
+        if (errors.containsKey(f.label)) validateField(f);
     }
 
     /**
@@ -486,6 +554,8 @@ public class AstForm extends AstContainerComponent {
         float laidOutErrorProgress = -1f;
         /** 字段初始值（用于 reset）。 */
         String initialValue;
+        /** 获焦基线（失焦校验的 untouched 判定用，见 installLiveValidation/onFocusLost）。 */
+        String focusBaseline;
         /** 标签单元格面板。 */
         final JPanel labelCell;
         /** 标签文字。 */
@@ -582,6 +652,8 @@ public class AstForm extends AstContainerComponent {
             else add(labelCell, BorderLayout.EAST);
 
             initialValue = AstForm.this.extractValue(input);
+            // 校验时机接线（AntD Form 对齐）：失焦/变更触发单字段校验
+            installLiveValidation(this);
         }
 
         @Override protected void paintChildren(Graphics g) {
@@ -944,8 +1016,45 @@ public class AstForm extends AstContainerComponent {
         assert "姓名不能为空".equals(new RequiredRule().validate("", "姓名"))
                 : "恢复 zh 后 required=" + new RequiredRule().validate("", "姓名");
 
+        // ---- 校验时机（AntD Form 对齐，touched 语义）：未触碰不报错；失焦值较获焦基线
+        //      变化才校验；已标错字段变更即时复检撤错。焦点/文档事件的离层限制：
+        //      无 peer 组件树不投递 FOCUS 事件（DebugProbe2 实证 gained=0/lost=0），
+        //      故直接驱动 onFocusLost 与文档监听器路径（生产环境组件在窗口内正常投递）。----
+        AstForm lf = new AstForm();
+        AstInput lfInput = new AstInput("占位");
+        lf.addField("名称", lfInput, new RequiredRule());
+        FormField lfField = lf.fields.get(0);
+        // 接线验证：内嵌原生文本组件已挂实时校验 DocumentListener
+        javax.swing.text.Document lfDoc = null;
+        Queue<Component> bfsL = new LinkedList<Component>(); bfsL.add(lfInput);
+        while (!bfsL.isEmpty() && lfDoc == null) {
+            Component cur = bfsL.poll();
+            if (cur instanceof javax.swing.text.JTextComponent) {
+                lfDoc = ((javax.swing.text.JTextComponent) cur).getDocument();
+            } else if (cur instanceof Container) {
+                for (Component ch : ((Container) cur).getComponents()) bfsL.add(ch);
+            }
+        }
+        assert lfDoc != null : "输入子树应含原生文本组件";
+        assert ((javax.swing.text.AbstractDocument) lfDoc).getDocumentListeners().length >= 1 : "内嵌文本组件应挂实时校验 DocumentListener";
+
+        assert lf.getErrors().isEmpty() : "未触碰字段不得报错";
+        lfInput.setText("abc");
+        lfField.focusBaseline = "abc";          // 获焦基线 "abc"（获焦时值为 abc）
+        lf.onFocusLost(lfField);                // 失焦值 "abc" 未变 → 不校验
+        assert lf.getErrors().isEmpty() : "值未变的失焦不得报错（untouched 语义）";
+        lf.onFocusLost(lfField);                // 值 "abc" 合法 → 校验通过仍无错误
+        assert lf.getErrors().isEmpty() : "值有变化且合法的失焦不得报错";
+        lfInput.setText("");                    // 文档变更：未标错 → 不触发
+        assert lf.getErrors().isEmpty() : "未标错字段的变更不主动报错";
+        lf.onFocusLost(lfField);                // 失焦值 "" 非法 → RequiredRule 报错
+        assert lf.getErrors().containsKey("名称") : "值有变化且非法的失焦应报错";
+        lfInput.setText("ok");                  // 已标错 + 文档变更 → 即时复检撤错
+        assert !lf.getErrors().containsKey("名称") : "已标错字段变更应即时复检撤错";
+
         System.out.println("AstForm self-check OK");
     }
+
 
     /**
      * 从输入组件中提取当前值（静态方法，支持多种组件类型）。
