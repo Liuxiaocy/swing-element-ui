@@ -487,23 +487,25 @@ public class AstTable extends AstContainerComponent {
         syncEmptyState();
     }
     /**
-     * 设置所有行数据。整体替换后清空编辑覆盖层（覆盖层按 raw 行键控，残留值会错挂到同号新行）。
+     * 设置所有行数据。整体替换后清空编辑覆盖层与撤销/重做栈（均按 raw 行键控，残留值会错挂到同号新行）。
      *
      * @param data 行数据列表
      */
     public void setRows(List<Object[]> data) {
         model.setRows(data);
         core.clearEditOverlay();       // T2 审查强制项：整体替换数据后必须清覆盖层
+        core.clearUndoHistory();       // 撤销栈同口径清空（raw 键控语义失效）
         core.refresh();
         core.clearSelection();         // 旧 setRows 清空选择（模型口径），JTable 选择同步清
         syncEmptyState();
     }
     /**
-     * 清空所有行数据（同样清空编辑覆盖层）。
+     * 清空所有行数据（同样清空编辑覆盖层与撤销/重做栈）。
      */
     public void clearRows() {
         model.clearRows();
         core.clearEditOverlay();
+        core.clearUndoHistory();       // 撤销栈同口径清空
         core.refresh();
         core.clearSelection();         // 旧 clearRows 清空选择（模型口径），JTable 选择同步清
         syncEmptyState();
@@ -793,6 +795,42 @@ public class AstTable extends AstContainerComponent {
      * @return 总页数（>= 1）
      */
     public int getPageCount() { return model.getPageCount(); }
+
+    // --- 编辑撤销/重做 ---
+    /**
+     * 撤销最近一次编辑（单格编辑提交或整次粘贴事务），值经编辑覆盖层还原，内核视图刷新。
+     * 一次粘贴 = 一个单元（一次 undo 整批还原）。
+     *
+     * <p>栈语义：上限 100 单元（超出丢最旧）；撤销后可经 {@link #redo()} 重做；新编辑提交
+     * 后既有重做分支失效（标准分叉）。<b>边界</b>：{@link #setRows} / {@link #clearRows}
+     * 整体替换数据时清空撤销/重做栈（单元按 raw 行键控，与编辑覆盖层同口径）；撤销目标
+     * 行已被删除时该单元中的越界项跳过（尽力恢复，不抛异常）。空栈时本调用无操作。
+     * {@link #commitDirtyRows()} / {@link #discardDirtyRows()} 不清栈——撤销仍可恢复
+     * 刚提交/丢弃的编辑值。</p>
+     */
+    public void undo() {
+        if (core.undoEdit()) core.refresh();
+    }
+    /**
+     * 重做最近一次撤销的编辑（与 {@link #undo()} 对称，值经编辑覆盖层恢复），内核视图刷新。
+     * 空栈时无操作；新编辑提交后重做栈已失效（分叉语义）。
+     */
+    public void redo() {
+        if (core.redoEdit()) core.refresh();
+    }
+    /**
+     * 是否存在可撤销的编辑单元（仅在实际发生变化的编辑/粘贴后才为 true——默认恒 false，
+     * 行为零变化硬约束）。
+     *
+     * @return true 如果撤销栈非空
+     */
+    public boolean canUndo() { return core.canUndoEdit(); }
+    /**
+     * 是否存在可重做的编辑单元（最近一次操作为 undo 且之后无新编辑时为 true）。
+     *
+     * @return true 如果重做栈非空
+     */
+    public boolean canRedo() { return core.canRedoEdit(); }
     /**
      * 设置展开行文本渲染函数。
      * 点击第一列行首 chevron 切换展开，按 raw 行索引返回显示文本。
@@ -1310,7 +1348,10 @@ public class AstTable extends AstContainerComponent {
      * 无组单行回归、与多选/展开/排序/筛选兼容，2.0 特性补齐 T2）、
      * 显式 setPreferredSize/setMinimumSize 兼容 + 无显式值时 1.x 自然首选/最小公式、
      * 四主题同步与离屏绘制（内核绘制内含对比度断言）、
-     * setColumnRenderer 注入自定义 renderer（V2 T6：sparkline 列 primary 像素 + 未知列抛 IAE）。
+     * setColumnRenderer 注入自定义 renderer（V2 T6：sparkline 列 primary 像素 + 未知列抛 IAE）、
+     * 客户端分页（门面转发：getRowCount 随页切换、setPage 取值、setPageSize(0) 恢复、树模式 IAE 转发）、
+     * 编辑撤销/重做（单格 undo/redo 值往返、同值提交不入栈、新编辑分叉清重做栈、
+     * 粘贴事务一单元一次 undo 整批还原、setRows/clearRows 清栈、空栈 no-op、栈上限 100）。
      */
     @Override
     protected void selfCheck() {
@@ -2414,6 +2455,118 @@ public class AstTable extends AstContainerComponent {
             boolean tptThrew = false;
             try { tpt.setPageSize(5); } catch (IllegalArgumentException e) { tptThrew = true; }
             assert tptThrew : "分页门面：树模式 setPageSize 应转发模型 IAE";
+        }
+
+        // --- 编辑撤销/重做（undo/redo/canUndo/canRedo；编辑提交与粘贴事务入栈）---
+        {
+            AstTable tu = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("姓名", 150), new AstTableColumn("年龄", 150)});
+            tu.addRow("张三", 28); tu.addRow("李四", 34);
+            JTable jtU = tu.core.getTable();
+            jtU.setSize(300, 2 * tu.getRowHeight()); jtU.doLayout();
+            assert !tu.canUndo() && !tu.canRedo() : "撤销/重做栈初始为空（默认态零变化——仅编辑后才非空）";
+            // 单格编辑 → undo 值还原 → redo 值恢复
+            press(jtU, 200, tu.getRowHeight() + tu.getRowHeight() / 2, 2, 0);
+            ((JTextField) jtU.getEditorComponent()).setText("36");
+            jtU.getCellEditor().stopCellEditing();
+            assert Integer.valueOf(36).equals(tu.getValueAt(1, 1)) : "撤销前置：编辑提交 36";
+            assert tu.canUndo() && !tu.canRedo() : "编辑提交后可撤销";
+            tu.undo();
+            assert Integer.valueOf(34).equals(tu.getValueAt(1, 1)) : "undo 值还原（覆盖层回旧值）, got " + tu.getValueAt(1, 1);
+            assert !tu.canUndo() && tu.canRedo() : "undo 后单元转移到重做栈";
+            tu.redo();
+            assert Integer.valueOf(36).equals(tu.getValueAt(1, 1)) : "redo 值恢复";
+            assert tu.canUndo() && !tu.canRedo() : "redo 后可再撤销";
+            // 值相同的提交不入栈（仅记录实际发生变化的格）
+            press(jtU, 200, tu.getRowHeight() + tu.getRowHeight() / 2, 2, 0);
+            ((JTextField) jtU.getEditorComponent()).setText("36");
+            jtU.getCellEditor().stopCellEditing();
+            assert Integer.valueOf(36).equals(tu.getValueAt(1, 1)) : "同值提交照常写入（行为不变）";
+            assert tu.core.undoUnitCount() == 1 : "值相同的提交不入撤销栈, got " + tu.core.undoUnitCount();
+            // 新编辑分叉清空重做栈（标准撤销语义）
+            tu.undo();
+            assert Integer.valueOf(34).equals(tu.getValueAt(1, 1)) : "分叉前置：undo 回 34";
+            press(jtU, 200, tu.getRowHeight() + tu.getRowHeight() / 2, 2, 0);
+            ((JTextField) jtU.getEditorComponent()).setText("38");
+            jtU.getCellEditor().stopCellEditing();
+            assert !tu.canRedo() : "新编辑提交后重做栈失效（分叉）";
+            tu.undo();
+            assert Integer.valueOf(34).equals(tu.getValueAt(1, 1)) : "分叉后 undo 回到分叉前值 34";
+        }
+
+        // --- 撤销/重做：粘贴事务 = 一个单元（一次 undo 整批还原）---
+        {
+            boolean undoCb = false;
+            try { undoCb = java.awt.Toolkit.getDefaultToolkit().getSystemClipboard() != null; }
+            catch (Throwable headless) { }
+            if (undoCb) {
+                AstTable tup = new AstTable(new AstTableColumn[]{
+                    new AstTableColumn("数量", 80).editor(AstTableColumn.EditorType.NUMBER),
+                    new AstTableColumn("名称", 80),
+                    new AstTableColumn("备注", 80)});
+                tup.addRow(Integer.valueOf(1), "a", "x");
+                tup.addRow(Integer.valueOf(2), "b", "y");
+                JTable jtup = tup.core.getTable();
+                jtup.setSize(240, 96);   // = Σ preferred：离屏 doLayout 下列宽落在声明值
+                jtup.doLayout();
+                setClipboardText("7\t甲\t丙\r\n");
+                javax.swing.KeyStroke uks = javax.swing.KeyStroke.getKeyStroke("control V");
+                javax.swing.Action upaste =
+                    jtup.getActionMap().get(jtup.getInputMap(JComponent.WHEN_FOCUSED).get(uks));
+                upaste.actionPerformed(new ActionEvent(jtup, ActionEvent.ACTION_PERFORMED, "paste"));
+                assert Integer.valueOf(7).equals(tup.getValueAt(0, 0)) && "甲".equals(tup.getValueAt(0, 1))
+                    && "丙".equals(tup.getValueAt(0, 2)) : "撤销前置：粘贴 3 格写入";
+                assert tup.canUndo() : "粘贴事务入撤销栈";
+                tup.undo();
+                assert Integer.valueOf(1).equals(tup.getValueAt(0, 0)) && "a".equals(tup.getValueAt(0, 1))
+                    && "x".equals(tup.getValueAt(0, 2))
+                    : "一次 undo 三格全还原（一个粘贴 = 一个单元）, got " + tup.getValueAt(0, 0)
+                      + "/" + tup.getValueAt(0, 1) + "/" + tup.getValueAt(0, 2);
+                assert !tup.canUndo() && tup.canRedo() : "粘贴单元撤销后入重做栈";
+                tup.redo();
+                assert Integer.valueOf(7).equals(tup.getValueAt(0, 0)) && "丙".equals(tup.getValueAt(0, 2))
+                    : "redo 恢复粘贴值";
+            } else {
+                System.out.println("[SKIP] 撤销粘贴 selfCheck: 系统剪贴板不可用（headless/受限环境）");
+            }
+        }
+
+        // --- 撤销/重做：越界防御（setRows/clearRows 清栈）+ 空栈 no-op + 栈上限 ---
+        {
+            AstTable tc2 = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("A", 80), new AstTableColumn("B", 80)});
+            tc2.addRow("a", 1);
+            JTable jtc = tc2.core.getTable();
+            jtc.setSize(160, 48); jtc.doLayout();
+            press(jtc, 40, 16, 2, 0);
+            ((JTextField) jtc.getEditorComponent()).setText("Z");
+            jtc.getCellEditor().stopCellEditing();
+            assert "Z".equals(tc2.getValueAt(0, 0)) && tc2.canUndo() : "清栈前置：编辑后可撤销";
+            java.util.List<Object[]> freshRows = new java.util.ArrayList<Object[]>();
+            freshRows.add(new Object[]{"n", 9});
+            tc2.setRows(freshRows);
+            assert !tc2.canUndo() && !tc2.canRedo()
+                : "setRows 整体替换清空撤销栈（raw 键控语义失效，与 editOverlay 同口径）";
+            // clearRows 同口径 + 空栈 no-op（不抛）
+            press(jtc, 40, 16, 2, 0);
+            ((JTextField) jtc.getEditorComponent()).setText("M");
+            jtc.getCellEditor().stopCellEditing();
+            assert tc2.canUndo() : "clearRows 前置：编辑后可撤销";
+            tc2.clearRows();
+            assert !tc2.canUndo() && !tc2.canRedo() : "clearRows 清空撤销栈";
+            tc2.undo();
+            tc2.redo();   // 空栈 no-op，不抛不写
+            assert !tc2.canUndo() && !tc2.canRedo() : "空栈 undo/redo 无效果";
+            // 栈上限：120 次编辑 → 保留最新 100 单元，撤销到底 = 第 21 次编辑的 old 值
+            AstTable tk = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("A", 80), new AstTableColumn("B", 80)});
+            tk.addRow("k", 1);
+            for (int i = 0; i < 120; i++) tk.core.commitEdit(0, 1, Integer.valueOf(100 + i));
+            assert tk.core.undoUnitCount() == 100
+                : "撤销栈上限 100（120 次编辑丢最旧 20 单元）, got " + tk.core.undoUnitCount();
+            while (tk.canUndo()) tk.undo();
+            assert Integer.valueOf(119).equals(tk.getValueAt(0, 1))
+                : "撤销到底 = 最旧保留单元（第 21 次编辑）的 old 值 119, got " + tk.getValueAt(0, 1);
         }
     }
 
