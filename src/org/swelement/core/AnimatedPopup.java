@@ -197,8 +197,10 @@ public class AnimatedPopup extends JComponent {
         // MOUSE_MOVED/DRAGGED 走 MOUSE_MOTION_EVENT_MASK（另一条 processMouseMotionEvent
         // 通路），只开 MOUSE_EVENT_MASK 时 motion 事件同样在 processEvent 前被丢弃，
         // 故两个 mask 都要 enable。
+        // 全局 AWT 监听不在构造期挂：构造而未 show 的弹层若挂上，Toolkit 强引用
+        // awtDismissListener → 整棵弹层子树无法 GC。改为 show 成功路径惰性挂
+        // （ensureDismissListenerRegistered），hidePopup 各路径统一摘除。
         enableEvents(AWTEvent.MOUSE_EVENT_MASK | AWTEvent.MOUSE_MOTION_EVENT_MASK);
-        Toolkit.getDefaultToolkit().addAWTEventListener(awtDismissListener, AWTEvent.MOUSE_EVENT_MASK);
     }
 
     /**
@@ -569,7 +571,13 @@ public class AnimatedPopup extends JComponent {
         if (snapshot != null) { snapshot.flush(); snapshot = null; }
         lastSnapshotHoverTarget = null;
         if (!content.isVisible()) content.setVisible(true);
-        if (getParent() == null) { teardownExternalWindow(); return; }
+        if (getParent() == null) {
+            // 惰性注册配套：未展示过则监听本就不在（remove 未注册者是无害 no-op）；
+            // 外部窗口已被他处拆除等早退路径在此兜底摘除，Toolkit 不残留强引用。
+            Toolkit.getDefaultToolkit().removeAWTEventListener(awtDismissListener);
+            teardownExternalWindow();
+            return;
+        }
         uninstallContextWatchers();
         Container parent = getParent();
         Rectangle r = getBounds();
@@ -873,6 +881,17 @@ public class AnimatedPopup extends JComponent {
             big.add(invoker);
             JScrollPane scroll = new JScrollPane(big);
             frame.add(scroll, BorderLayout.CENTER);
+
+            // 回归钉：构造不注册全局 AWT 监听（惰性注册）；未展示 hidePopup 也不残留。
+            // 泄漏机制：Toolkit 强引用 awtDismissListener → 弹层整棵子树无法 GC。
+            final int baseAwl = Toolkit.getDefaultToolkit()
+                    .getAWTEventListeners(AWTEvent.MOUSE_EVENT_MASK).length;
+            AnimatedPopup neverShown = new AnimatedPopup();
+            assert Toolkit.getDefaultToolkit().getAWTEventListeners(AWTEvent.MOUSE_EVENT_MASK).length == baseAwl
+                : "构造不得注册全局 AWT 监听（惰性注册）";
+            neverShown.hidePopup();
+            assert Toolkit.getDefaultToolkit().getAWTEventListeners(AWTEvent.MOUSE_EVENT_MASK).length == baseAwl
+                : "未展示路径 hidePopup 不得残留全局监听";
 
             final AnimatedPopup popup = new AnimatedPopup();
             popup.getContent().add(new JLabel("content"));
