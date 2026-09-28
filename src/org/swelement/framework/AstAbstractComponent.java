@@ -278,6 +278,9 @@ public abstract class AstAbstractComponent extends JComponent
      * @return 最合适的文字色
      */
     protected Color pickTextColorForBg(Color bg) {
+        // 策略差异显式化（审核记录）：本版=白/黑二候选（头像字等高对比场景，AstAvatar 用）；
+        // ElementTheme.pickTextColorForBg=白/textPrimary/黑三候选（图表标签，中底可选深主文字）。
+        // 两版行为有意不同——统一会改 AstAvatar 渲染像素，留待视觉轮决断。
         float rW = contrastRatio(Color.WHITE, bg);
         float rB = contrastRatio(Color.BLACK, bg);
         if (rW >= 4.5f && rW >= rB) return Color.WHITE;
