@@ -47,6 +47,8 @@ public class GlassPane extends JPanel {
     private Timer hideTimer;
     /** Esc 动作（模态期窗口级生效）：AstDialog 等设置，null=无。 */
     private Runnable escapeAction;
+    /** 激活前的焦点属主：遮罩关闭后归还（审核 F13——抢焦点的归还半边）。 */
+    private Component previousFocusOwner;
     /** Esc 全局键监听：仅在设有 escapeAction 的激活期挂载，失活即摘（与弹层惰性
      *  AWT 监听同款生命周期——Toolkit 级监听是合成按键测试与真实键盘共同可达的
      *  唯一路径；InputMap 的 WHEN_IN_FOCUSED_WINDOW 注册在 gp 抢焦点结构下不可靠）。 */
@@ -89,6 +91,7 @@ public class GlassPane extends JPanel {
         if (hideTimer != null) { hideTimer.stop(); hideTimer = null; }
         fadeDirectionOut = !active;
         if (active) {
+            previousFocusOwner = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
             setVisible(true);
             requestFocusInWindow();
             startAlpha = 0;
@@ -103,6 +106,13 @@ public class GlassPane extends JPanel {
                 public void actionPerformed(java.awt.event.ActionEvent e) {
                     ((Timer)e.getSource()).stop();
                     setVisible(false);
+                    // 焦点归还激活前属主（审核 F13）：遮罩期 gp 抢焦点，关闭后不还原
+                    // 会让调用方丢焦点上下文。隐藏后归还，且仅在归还目标仍可聚焦时。
+                    Component back = previousFocusOwner;
+                    previousFocusOwner = null;
+                    if (back != null && back.isDisplayable() && back.isFocusable()) {
+                        back.requestFocusInWindow();
+                    }
                 }
             });
             hideTimer.setRepeats(false);
