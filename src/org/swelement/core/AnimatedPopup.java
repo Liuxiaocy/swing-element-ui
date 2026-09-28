@@ -517,7 +517,7 @@ public class AnimatedPopup extends JComponent {
             if (anchorByDirection) {
                 if (!invoker.isShowing()) return;
                 Rectangle inv = new Rectangle(invoker.getLocationOnScreen(), invoker.getSize());
-                PopupPositioner.Result r = new PopupPositioner(size, screenBounds()).calc(inv, anchorDir);
+                PopupPositioner.Result r = new PopupPositioner(size, screenBoundsFor(invoker)).calc(inv, anchorDir);
                 externalWindow.setBounds(r.location.x - SHADOW_PAD, r.location.y - SHADOW_PAD,
                         size.width, size.height);
                 if (snapshot != null) { // 动画进行中：缩放原点跟随实际方向
@@ -586,10 +586,16 @@ public class AnimatedPopup extends JComponent {
         lp.repaint(dirty.x, dirty.y, dirty.width, dirty.height);
     }
 
-    /** 默认屏幕设备可视边界（位置计算用）。 */
-    private static Rectangle screenBounds() {
-        return GraphicsEnvironment.getLocalGraphicsEnvironment()
-                .getDefaultScreenDevice().getDefaultConfiguration().getBounds();
+    /** 宿主所在屏幕的可视边界（位置计算用）。多显示器：按组件屏幕坐标命中屏幕取；
+     *  组件未知或未显示时退回主屏（单屏环境与旧行为逐位一致）。 */
+    private static Rectangle screenBoundsFor(Component host) {
+        GraphicsEnvironment ge = GraphicsEnvironment.getLocalGraphicsEnvironment();
+        Point p = (host != null && host.isShowing()) ? host.getLocationOnScreen() : null;
+        for (GraphicsDevice gd : ge.getScreenDevices()) {
+            Rectangle b = gd.getDefaultConfiguration().getBounds();
+            if (p != null && b.contains(p)) return b;
+        }
+        return ge.getDefaultScreenDevice().getDefaultConfiguration().getBounds();
     }
 
     /** 立即关闭弹层：停止所有动画和定时器，从父容器移除，卸载上下文监听。 */
@@ -737,7 +743,7 @@ public class AnimatedPopup extends JComponent {
         Dimension size = getPreferredSize();
         Rectangle inv = new Rectangle(invoker.getLocationOnScreen(), invoker.getSize());
         Rectangle host = hostBounds(lp);
-        if (host.width <= 0 || host.height <= 0) host = screenBounds(); // 分层窗格未定界的极端兜底，退回屏幕约束
+        if (host.width <= 0 || host.height <= 0) host = screenBoundsFor(invoker); // 分层窗格未定界的极端兜底，退回屏幕约束
         if (size.width <= host.width && size.height <= host.height) {
             // 窗口内放得下：约束在窗口内定位（不越窗口边缘 ⇒ 不被裁剪）
             PopupPositioner.Result r = positionWithin(size, inv, dir, host);
@@ -784,7 +790,7 @@ public class AnimatedPopup extends JComponent {
      * 与「宿主变化即关」语义一致。
      */
     private void showExternal(Window owner, Dimension size, Rectangle invokerRect, Direction dir) {
-        PopupPositioner.Result r = new PopupPositioner(size, screenBounds()).calc(invokerRect, dir);
+        PopupPositioner.Result r = new PopupPositioner(size, screenBoundsFor(owner)).calc(invokerRect, dir);
         final JWindow win = new JWindow(owner);
         win.setFocusableWindowState(false);
         win.getContentPane().setLayout(null);
