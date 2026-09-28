@@ -319,6 +319,109 @@ public class AstForm extends AstContainerComponent {
         return String.valueOf(d);
     }
 
+    /**
+     * 跨字段规则接口：校验需要读取其他字段当前值时实现（包级——查找函数由
+     * {@link AstForm} 校验入口注入；业务侧开箱即用的跨字段比较请用 {@link CrossFieldRule}，
+     * 或在 org.swelement.ui 包内实现本接口写自定义逻辑）。
+     * <p>
+     * {@link ValidationRule#validate(String, String)} 的默认实现返回 null（跳过）：
+     * 无上下文时无法判定，AstForm 校验入口对 ContextualRule 总走三参分支，二参签名
+     * 仅在表单外直接调用时兜底（不误报）。
+     */
+    interface ContextualRule extends ValidationRule {
+        /**
+         * 带上下文校验：可按字段标签读其他字段当前值参与判定。
+         *
+         * @param value        本字段当前值
+         * @param fieldLabel   本字段标签文字（用于生成错误提示）
+         * @param valueOfLabel 按标签取另一字段当前值（无该标签字段返回 null）
+         * @return null 表示通过，错误提示字符串表示不通过
+         */
+        String validate(String value, String fieldLabel, java.util.function.Function<String, String> valueOfLabel);
+
+        /** {@inheritDoc} 无上下文调用时跳过（返回 null，不误报）。 */
+        @Override
+        default String validate(String value, String fieldLabel) { return null; }
+    }
+
+    /**
+     * 跨字段校验规则（便捷构造，比较种类内置）：
+     * <ul>
+     *   <li>{@link #dateAfter(String)}——本字段日期须<strong>严格晚于</strong>指定字段日期
+     *       （yyyy-MM-dd，与 {@link TypeRule} {@code Kind.DATE} 同格式口径；两侧任一为空
+     *       或非该格式时跳过，格式问题归 TypeRule.DATE）；</li>
+     *   <li>{@link #equalsField(String)}——本字段值须与指定字段值相等（null 视同空串；
+     *       指定标签不存在时对侧按空串——本字段非空即报「不一致」，标签配置笔误尽早暴露）。</li>
+     * </ul>
+     * 典型用法（结束日期晚于开始日期 / 两次密码一致）：
+     * <pre>{@code
+     * form.addField("开始日期", start, new RequiredRule(), new TypeRule(TypeRule.Kind.DATE));
+     * form.addField("结束日期", end, new RequiredRule(), new TypeRule(TypeRule.Kind.DATE),
+     *         CrossFieldRule.dateAfter("开始日期"));
+     * form.addField("确认密码", confirm, new RequiredRule(), CrossFieldRule.equalsField("密码"));
+     * }</pre>
+     */
+    public static class CrossFieldRule implements ContextualRule {
+        /** 比较种类。 */
+        private enum Kind { DATE_AFTER, EQUALS }
+        /** 比较种类。 */
+        private final Kind kind;
+        /** 对侧字段标签。 */
+        private final String otherLabel;
+
+        private CrossFieldRule(Kind kind, String otherLabel) {
+            if (otherLabel == null || otherLabel.isEmpty()) {
+                throw new IllegalArgumentException("otherLabel must not be null or empty");
+            }
+            this.kind = kind;
+            this.otherLabel = otherLabel;
+        }
+
+        /**
+         * 本字段日期须晚于 otherLabel 字段日期（严格晚于；两侧任一为空/非 yyyy-MM-dd 跳过）。
+         *
+         * @param otherLabel 对侧字段标签（非 null/非空）
+         * @return 跨字段规则实例
+         * @throws IllegalArgumentException otherLabel 为 null 或空串
+         */
+        public static CrossFieldRule dateAfter(String otherLabel) {
+            return new CrossFieldRule(Kind.DATE_AFTER, otherLabel);
+        }
+
+        /**
+         * 本字段值须与 otherLabel 字段值相等（null 视同空串）。
+         *
+         * @param otherLabel 对侧字段标签（非 null/非空）
+         * @return 跨字段规则实例
+         * @throws IllegalArgumentException otherLabel 为 null 或空串
+         */
+        public static CrossFieldRule equalsField(String otherLabel) {
+            return new CrossFieldRule(Kind.EQUALS, otherLabel);
+        }
+
+        /** {@inheritDoc} */
+        public String validate(String value, String fieldLabel, java.util.function.Function<String, String> valueOfLabel) {
+            String other = valueOfLabel.apply(otherLabel);
+            if (kind == Kind.EQUALS) {
+                String a = value == null ? "" : value;
+                String b = other == null ? "" : other;
+                return a.equals(b) ? null
+                        : AstMessages.getFmt("form.validation.cross.equals", fieldLabel, otherLabel);
+            }
+            // DATE_AFTER：空值/不可解析任一侧跳过（必填与格式归 RequiredRule/TypeRule.DATE）
+            if (value == null || value.trim().isEmpty() || other == null || other.trim().isEmpty()) return null;
+            java.time.LocalDate a, b;
+            try {
+                a = java.time.LocalDate.parse(value, java.time.format.DateTimeFormatter.ISO_LOCAL_DATE);
+                b = java.time.LocalDate.parse(other, java.time.format.DateTimeFormatter.ISO_LOCAL_DATE);
+            } catch (Exception e) {
+                return null;
+            }
+            return a.isAfter(b) ? null
+                    : AstMessages.getFmt("form.validation.cross.date-after", fieldLabel, otherLabel);
+        }
+    }
+
     // --- Form fields ---
     /** 表单字段列表（保持添加顺序）。 */
     private final List<FormField> fields = new ArrayList<FormField>();
@@ -537,7 +640,12 @@ public class AstForm extends AstContainerComponent {
         String value = extractValue(f.input);
         String firstError = null;
         for (ValidationRule rule : f.rules) {
-            String err = rule.validate(value, f.label);
+            // ContextualRule 走三参分支：注入 label→字段当前值 查找（跨字段规则）
+            String err = rule instanceof ContextualRule
+                    ? ((ContextualRule) rule).validate(value, f.label, new java.util.function.Function<String, String>() {
+                        public String apply(String label) { return valueByLabel(label); }
+                    })
+                    : rule.validate(value, f.label);
             if (err != null) { firstError = err; break; }
         }
         if (firstError != null) {
@@ -642,6 +750,22 @@ public class AstForm extends AstContainerComponent {
      */
     private String extractValue(JComponent input) {
         return extractValueStatic(input);
+    }
+
+    /**
+     * 按标签取字段当前值（跨字段规则查找函数的实现）。
+     * <p>
+     * 重名标签取首个添加的字段——与 {@link #getErrors()} 的对外聚合口径一致；
+     * 无该标签字段返回 null。
+     *
+     * @param label 字段标签
+     * @return 字段当前值；无该标签字段为 null
+     */
+    private String valueByLabel(String label) {
+        for (FormField f : fields) {
+            if (f.label.equals(label)) return extractValue(f.input);
+        }
+        return null;
     }
 
     // --- FormField: one row with label + input + error ---
@@ -942,6 +1066,42 @@ public class AstForm extends AstContainerComponent {
         catch (IllegalArgumentException e) { drThrew = true; }
         assert drThrew : "min 晚于 max 必须 IAE";
 
+        // ---- 跨字段规则（ContextualRule / CrossFieldRule，路线图批次 A）----
+        java.util.function.Function<String, String> startLookup =
+                new java.util.function.Function<String, String>() {
+                    public String apply(String label) { return "开始日期".equals(label) ? "2026-09-01" : null; }
+                };
+        java.util.function.Function<String, String> nullLookup =
+                new java.util.function.Function<String, String>() {
+                    public String apply(String label) { return null; }
+                };
+        CrossFieldRule after = CrossFieldRule.dateAfter("开始日期");
+        assert after.validate("2026-09-02", "结束日期", startLookup) == null : "dateAfter 晚于通过";
+        assert AstMessages.getFmt("form.validation.cross.date-after", "结束日期", "开始日期")
+                .equals(after.validate("2026-09-01", "结束日期", startLookup)) : "dateAfter 等于须失败（严格晚于）且文案键正确";
+        assert after.validate("2026-08-31", "结束日期", startLookup) != null : "dateAfter 早于失败";
+        assert after.validate(null, "结束日期", startLookup) == null : "dateAfter 本字段空跳过";
+        assert after.validate("2026/09/02", "结束日期", startLookup) == null : "dateAfter 非 ISO 跳过（格式归 TypeRule.DATE）";
+        assert after.validate("2026-09-02", "结束日期", nullLookup) == null : "dateAfter 对侧缺失跳过";
+        assert after.validate("2026-08-31", "结束日期") == null : "无上下文二参调用跳过（不误报）";
+
+        java.util.function.Function<String, String> pwLookup =
+                new java.util.function.Function<String, String>() {
+                    public String apply(String label) { return "确认密码".equals(label) ? "abc" : null; }
+                };
+        CrossFieldRule eq = CrossFieldRule.equalsField("确认密码");
+        assert eq.validate("abc", "密码", pwLookup) == null : "equals 相等通过";
+        assert AstMessages.getFmt("form.validation.cross.equals", "密码", "确认密码")
+                .equals(eq.validate("abd", "密码", pwLookup)) : "equals 不等失败且文案键正确";
+        assert eq.validate(null, "密码", nullLookup) == null : "equals 两侧均空（null 视同空串）通过";
+        assert eq.validate("x", "密码", nullLookup) != null : "equals 对侧缺失按空串——本字段非空应报不一致";
+        boolean cfThrew = false;
+        try { CrossFieldRule.dateAfter(null); } catch (IllegalArgumentException e) { cfThrew = true; }
+        assert cfThrew : "dateAfter(null) 必须 IAE";
+        cfThrew = false;
+        try { CrossFieldRule.equalsField(""); } catch (IllegalArgumentException e) { cfThrew = true; }
+        assert cfThrew : "equalsField(空串) 必须 IAE";
+
         // extractValue via FormValueProvider
         AstInput ai = new AstInput("");
         ai.setText("abc");
@@ -1229,6 +1389,34 @@ public class AstForm extends AstContainerComponent {
                 : "错误应挂在 A 字段（身份存储）";
         dupA.setText("已补");
         assert df.validateForm() : "A 补齐后应整体通过";
+
+        // ---- 跨字段规则表单级接线：validateField 注入 label→字段当前值 查找 ----
+        AstForm cf = new AstForm();
+        AstInput cfStart = new AstInput("");
+        AstInput cfEnd = new AstInput("");
+        cf.addField("开始日期", cfStart, new RequiredRule(), new TypeRule(TypeRule.Kind.DATE));
+        cf.addField("结束日期", cfEnd, new RequiredRule(), new TypeRule(TypeRule.Kind.DATE),
+                CrossFieldRule.dateAfter("开始日期"));
+        cfStart.setText("2026-09-01");
+        cfEnd.setText("2026-08-31");
+        assert !cf.validateForm() : "结束早于开始应失败";
+        assert cf.getErrors().containsKey("结束日期") : "dateAfter 错误应挂在结束日期字段";
+        cfEnd.setText("2026-09-01");
+        assert !cf.validateForm() : "结束等于开始仍应失败（严格晚于）";
+        cfEnd.setText("2026-09-02");
+        assert cf.validateForm() : "结束晚于开始应通过";
+
+        AstForm pwf = new AstForm();
+        AstInput pw1 = new AstInput("");
+        AstInput pw2 = new AstInput("");
+        pwf.addField("密码", pw1, new RequiredRule());
+        pwf.addField("确认密码", pw2, new RequiredRule(), CrossFieldRule.equalsField("密码"));
+        pw1.setText("abc");
+        pw2.setText("abd");
+        assert !pwf.validateForm() : "两次输入不一致应失败";
+        assert pwf.getErrors().containsKey("确认密码") : "equals 错误应挂在确认字段";
+        pw2.setText("abc");
+        assert pwf.validateForm() : "两次输入一致应通过";
 
         System.out.println("AstForm self-check OK");
     }

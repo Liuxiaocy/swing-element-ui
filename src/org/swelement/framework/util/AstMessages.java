@@ -1356,6 +1356,8 @@ public final class AstMessages {
         DEFAULTS.put("dynamicform.rule.invalid-format", "{0} 格式不正确");
         DEFAULTS.put("dynamicform.rule.must-check", "{0} 必须勾选");
         DEFAULTS.put("empty.default", "暂无数据");
+        DEFAULTS.put("form.validation.cross.date-after", "{0} 必须晚于 {1}");
+        DEFAULTS.put("form.validation.cross.equals", "{0} 与 {1} 不一致");
         DEFAULTS.put("form.validation.date", "{0}日期格式应为 yyyy-MM-dd");
         DEFAULTS.put("form.validation.date-range", "{0} 日期超出允许范围");
         DEFAULTS.put("form.validation.email", "邮箱格式不正确");
@@ -1547,6 +1549,12 @@ public final class AstMessages {
         "pareto.accessible.summary",
     };
 
+    /** i18n 批 3 新增键（4；2026-09-28 路线图批次 A：AstForm 校验规则补齐）：三包齐落断言用。 */
+    private static final String[] BATCH3_KEYS = {
+        "form.validation.range", "form.validation.date-range",
+        "form.validation.cross.date-after", "form.validation.cross.equals",
+    };
+
     /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 四级取值链 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
     public static void main(String[] args) {
         // ① zh 默认值（基础包 = zh-CN 内容）
@@ -1665,6 +1673,9 @@ public final class AstMessages {
         for (String k : BATCH2_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 2 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH3_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 3 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -1674,6 +1685,9 @@ public final class AstMessages {
         }
         for (String k : BATCH2_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 2 键不得为空串: " + k;
+        }
+        for (String k : BATCH3_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 3 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {
