@@ -3493,8 +3493,12 @@ class AstTableCore extends JComponent {
         Graphics2D bg12r = bimg12r.createGraphics();
         hh12r.paint(bg12r);
         bg12r.dispose();
-        assert !hasInk(bimg12r, 70, 8, 96, 28, hbg12)
-            : "P1 §1.1⑴b 右对齐表头文字墨迹不压图标带（右边距含带宽）";
+        // ⑴b 探针取文字/图标带间隙 [59,69]（与 ⑴ 无交叠断言同口径）：原矩形 [70,96)
+        // 圈进漏斗/chevron 图标带自身——图标与对齐无关恒绘制（见 ⑴ 图标带断言），恒假。
+        // 右对齐锚点 = w−CELL_PAD_X−band = 58；避让若回退（锚点回 w−CELL_PAD_X=84），
+        // 省略串尾部进入 [59,69]，本断言即红。
+        assert !hasInk(bimg12r, 59, 8, 69, 28, hbg12)
+            : "P1 §1.1⑴b 右对齐表头文字墨迹不压图标带（探针为间隙 [59,69]）";
         // ⑵ 极窄列（40 < 44：无漏斗、仅 chevron 槽 8 + 间距 6 → 可用宽 = 40−32−14 < 0）：
         //    文字整体让位（空文本，图标优先），标题经 tooltip 可达
         AstTableModel tn12 = new AstTableModel(Arrays.asList(
