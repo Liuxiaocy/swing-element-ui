@@ -72,8 +72,10 @@ public class AnimatedPopup extends JComponent {
     private Runnable dismissListener;
     /** hideWithAnimation 暂存的 afterHidden：淡出被 hidePopup 打断时由兜底路径执行。 */
     private Runnable pendingAfterHidden;
-    /** 当前分配的弹层层级 */
+    /** 当前弹层：分配的层级 */
     private PopupLayer assignedLayer = PopupLayer.POPUP;
+    /** 是否经 registerGlobal 登记：存活期保持在 globalStack（重 show 再入栈，见 beginOpen）。 */
+    private boolean globalRegistered;
     /** 是否在点击弹层外部时自动关闭，默认 true */
     private boolean dismissOnOutsideClick = true;
     /** 内容快照：开/关动画期间的离屏渲染，动画结束置 null（包私有供自检与 PopupShadow 集成）。 */
@@ -365,6 +367,10 @@ public class AnimatedPopup extends JComponent {
 
     /** 开动画启动：布局 → 截快照 → 内容不可见 → 纯合成淡入（原点朝宿主）。 */
     private void beginOpen(Direction d) {
+        // registerGlobal 过的弹层重新展示时再入栈：hidePopup/show 前置关闭会把条目
+        // 摘掉，不重入栈则「栈=存活弹层」失真。三条 show 路径（坐标/方向/外部承载）
+        // 均经此处，收口一点。
+        if (globalRegistered && !globalStack.contains(this)) globalStack.add(this);
         float[] o = originFor(d);
         originX = o[0]; originY = o[1];
         validate();
@@ -565,6 +571,7 @@ public class AnimatedPopup extends JComponent {
 
     /** 立即关闭弹层：停止所有动画和定时器，从父容器移除，卸载上下文监听。 */
     private void hidePopup() {
+        unregisterGlobal();   // 关闭路径统一出栈：不残留僵尸条目（globalRegistered 标志保留）
         openAnim.stop();
         closeAnim.stop();
         alpha = 1f; // 复位透明度，避免残留中间值影响下次 show 的快照烘焙
@@ -813,7 +820,7 @@ public class AnimatedPopup extends JComponent {
      */
     public void hideWithAnimation(final Runnable afterHidden) {
         if (getParent() == null) { if (afterHidden != null) afterHidden.run(); return; }
-        globalStack.remove(this);
+        unregisterGlobal();
         openAnim.stop();
         closeAnim.stop();
         alpha = 1f;
@@ -850,7 +857,17 @@ public class AnimatedPopup extends JComponent {
      */
     public static void registerGlobal(AnimatedPopup p, PopupLayer layer) {
         p.assignedLayer = layer;
+        p.globalRegistered = true;
+        globalStack.remove(p);   // 去重：重复注册只保留一条
         globalStack.add(p);
+    }
+
+    /**
+     * 从全局栈摘除（hidePopup / hideWithAnimation 所有关闭路径统一收口，幂等）。
+     * {@code globalRegistered} 标志保留——重新 show 时经 {@link #beginOpen} 再入栈。
+     */
+    private void unregisterGlobal() {
+        globalStack.remove(this);
     }
 
     /**
@@ -906,6 +923,7 @@ public class AnimatedPopup extends JComponent {
             baseline[2] = vp.getChangeListeners().length;
             popup.show(invoker, 0, invoker.getHeight());
             assert popup.getParent() != null : "popup 未挂到 layered pane";
+            assert globalStack.contains(popup) : "已注册弹层 show 后应在全局栈（存活期保持在栈）";
             assert popup.snapshot != null : "show 后应已生成内容快照";
             assert !popup.getContent().isVisible() : "快照动画期间内容应不可见";
 
@@ -918,6 +936,7 @@ public class AnimatedPopup extends JComponent {
             vpHolder[0].setViewPosition(new Point(0, 100));
             assert dismissed[0] : "viewport 滚动后弹层未自动关闭";
             assert popupHolder[0].getParent() == null : "viewport 滚动后弹层仍挂在 layered pane";
+            assert !globalStack.contains(popupHolder[0]) : "上下文关闭后不得残留全局栈僵尸条目";
             assertNoWatcherLeak(invokerHolder[0], vpHolder[0], baseline, "viewport 滚动");
         }});
 
