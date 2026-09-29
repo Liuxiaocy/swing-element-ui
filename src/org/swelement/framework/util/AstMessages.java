@@ -1392,6 +1392,12 @@ public final class AstMessages {
         DEFAULTS.put("select.selected.count", "已选 {0} 项");
         DEFAULTS.put("spc.mr.ucl", "MR 上限");
         DEFAULTS.put("spc.mr.value", "移动极差");
+        DEFAULTS.put("spc.xbar.lcl", "X̄ 下限");
+        DEFAULTS.put("spc.xbar.mean", "子组均值");
+        DEFAULTS.put("spc.xbar.r-lcl", "R 下限");
+        DEFAULTS.put("spc.xbar.r-ucl", "R 上限");
+        DEFAULTS.put("spc.xbar.range", "子组极差");
+        DEFAULTS.put("spc.xbar.ucl", "X̄ 上限");
         DEFAULTS.put("table.filter.clear", "清除");
         DEFAULTS.put("table.filter.contains", "包含…");
         DEFAULTS.put("table.filter.title", "筛选");
@@ -1568,6 +1574,13 @@ public final class AstMessages {
         "spc.mr.value", "spc.mr.ucl",
     };
 
+    /** i18n 批 5 新增键（6；2026-09-28 SPC X̄-R 子组变体 hover/图题）：三包齐落断言用。
+     *  判异行复用 controlchart.rule/violation/normal（既有键）。 */
+    private static final String[] BATCH5_KEYS = {
+        "spc.xbar.mean", "spc.xbar.range", "spc.xbar.ucl", "spc.xbar.lcl",
+        "spc.xbar.r-ucl", "spc.xbar.r-lcl",
+    };
+
     /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 四级取值链 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
     public static void main(String[] args) {
         // ① zh 默认值（基础包 = zh-CN 内容）
@@ -1596,6 +1609,19 @@ public final class AstMessages {
                 : "zh spc.mr.value=" + get("spc.mr.value");
         assert "MR 上限".equals(get("spc.mr.ucl"))
                 : "zh spc.mr.ucl=" + get("spc.mr.ucl");
+        // 批 5 锚点：X̄-R 子组 hover 行名（AstControlChart X̄-R 联图）
+        assert "子组均值".equals(get("spc.xbar.mean"))
+                : "zh spc.xbar.mean=" + get("spc.xbar.mean");
+        assert "子组极差".equals(get("spc.xbar.range"))
+                : "zh spc.xbar.range=" + get("spc.xbar.range");
+        assert "X̄ 上限".equals(get("spc.xbar.ucl"))
+                : "zh spc.xbar.ucl=" + get("spc.xbar.ucl");
+        assert "X̄ 下限".equals(get("spc.xbar.lcl"))
+                : "zh spc.xbar.lcl=" + get("spc.xbar.lcl");
+        assert "R 上限".equals(get("spc.xbar.r-ucl"))
+                : "zh spc.xbar.r-ucl=" + get("spc.xbar.r-ucl");
+        assert "R 下限".equals(get("spc.xbar.r-lcl"))
+                : "zh spc.xbar.r-lcl=" + get("spc.xbar.r-lcl");
         Locale zhDefault = getLocale();
         assert Locale.SIMPLIFIED_CHINESE.equals(zhDefault) : "默认 locale 应为 zh-CN: " + zhDefault;
 
@@ -1617,6 +1643,18 @@ public final class AstMessages {
                 : "en spc.mr.value=" + get("spc.mr.value");
         assert "MR UCL".equals(get("spc.mr.ucl"))
                 : "en spc.mr.ucl=" + get("spc.mr.ucl");
+        assert "Subgroup mean".equals(get("spc.xbar.mean"))
+                : "en spc.xbar.mean=" + get("spc.xbar.mean");
+        assert "Subgroup range".equals(get("spc.xbar.range"))
+                : "en spc.xbar.range=" + get("spc.xbar.range");
+        assert "X̄ UCL".equals(get("spc.xbar.ucl"))
+                : "en spc.xbar.ucl=" + get("spc.xbar.ucl");
+        assert "X̄ LCL".equals(get("spc.xbar.lcl"))
+                : "en spc.xbar.lcl=" + get("spc.xbar.lcl");
+        assert "R UCL".equals(get("spc.xbar.r-ucl"))
+                : "en spc.xbar.r-ucl=" + get("spc.xbar.r-ucl");
+        assert "R LCL".equals(get("spc.xbar.r-lcl"))
+                : "en spc.xbar.r-lcl=" + get("spc.xbar.r-lcl");
         for (String k : KEYS) {
             String v = get(k);
             if ("pagination.page".equals(k)) {
@@ -1701,6 +1739,9 @@ public final class AstMessages {
         for (String k : BATCH4_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 4 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH5_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 5 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -1716,6 +1757,9 @@ public final class AstMessages {
         }
         for (String k : BATCH4_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 4 键不得为空串: " + k;
+        }
+        for (String k : BATCH5_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 5 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {
