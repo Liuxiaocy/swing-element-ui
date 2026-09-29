@@ -15,12 +15,13 @@ import java.time.temporal.TemporalAdjusters;
 
 /**
  * 日历热力图（V3 spec §6）：GitHub 贡献图风格——列=ISO 周（左→右递增）、行=星期一~日（上→下）。
- * 月份标签顶部、星期标签左侧；未来日期（相对数据最大日期）不画；ColorScale 与 AstHeatmap 共享。
- * 动画："fade" 通道 400ms easeOut。
+ * 月份标签顶部、星期标签左侧（垂直居中对齐所在行格子，格子下限 = 星期字高 + 2）；
+ * 零值/无数据日淡灰底（fillBase 系派生，对画布底 ≥3:1 可辨）；未来日期（相对数据最大日期）
+ * 不画；ColorScale 与 AstHeatmap 共享。动画："fade" 通道 400ms easeOut。
  */
 public class AstCalendarHeatmap extends AstDisplayComponent {
 
-    /** 格子边长（px）。 */
+    /** 基准格子边长（px）——动态下限见 {@link #minCellSize()}。 */
     private static final int CELL = 12;
     /** 格子间隙（px）。 */
     private static final int GAP = 2;
@@ -64,6 +65,29 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
     public void setLegendEnabled(boolean b) { this.legendEnabled = b; repaint(); }
     public boolean isLegendEnabled() { return legendEnabled; }
 
+    /**
+     * 最小格子边长 = 星期 caption 字高 + 2px（用户实测缺陷 b 修复）：旧固定 12px 格子里
+     * caption（YaHei 14px，字高 19）文字比格子大且顶对齐溢出行——格子下限随字高，
+     * 行距按「格子 + 间隙」重算，星期文字才可能与所在行格子对齐。
+     */
+    private int minCellSize() {
+        return getFontMetrics(theme().getFontCaption()).getHeight() + 2;
+    }
+
+    /**
+     * 零值/无数据格底色：fillBase token 系派生，对画布底 fillBlank 保持 ≥3:1
+     * （WCAG 2.1 非文字图形下限；格子无文字，不适用 4.5 文字档）——纯 fillBase
+     * （light #F5F7FA）对白底仅 ~1.06:1，旧实现干脆不画（与背景不可辨，用户实测缺陷 a）。
+     * ensureContrast 自动分支：浅底加深 / 深底提亮，双主题同式。
+     */
+    private Color emptyCellColor() {
+        return org.swelement.core.ElementTheme.ensureContrast(
+                theme().getFillBase(), theme().getFillBlank(), 3f);
+    }
+
+    /** 自检用：零值/无数据格底色。 */
+    Color emptyCellColorForTest() { return emptyCellColor(); }
+
     /** 组件坐标 → 命中格（列/行），网格外或未 paint 前返回 null。 */
     private Point cellAt(int x, int y) {
         if (gridOrigin == null) return null;
@@ -100,8 +124,10 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
     @Override
     public Dimension getPreferredSize() {
         int weeks = 20; // 基准展示宽度（20 周），容器可拉伸按实际数据铺满
-        // 高度含 Less/More 图例带（评审批 D）：7 行格 + 图例 16px
-        return new Dimension(8 + weeks * (CELL + GAP) + 24, 14 + 7 * (CELL + GAP) + 18 + 16);
+        // 高度含 Less/More 图例带（评审批 D）：7 行格 + 图例 16px；
+        // 格子基准取 minCellSize()（字高 + 2，用户实测缺陷 b：格子不小于星期文字）
+        int cell = Math.max(CELL, minCellSize());
+        return new Dimension(8 + weeks * (cell + GAP) + 24, 14 + 7 * (cell + GAP) + 18 + 16);
     }
 
     @Override
@@ -122,25 +148,32 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
             g2.setFont(theme().getFontCaption());
             FontMetrics fm = g2.getFontMetrics();
             // 动态格子边长（用户需求「放大」）：按容器可用宽/周数与高/7 行缩放，
-            // 上限 26px（过大的格子会失去贡献图密度感），下限 4px；间隙固定 GAP
+            // 上限 26px（过大的格子会失去贡献图密度感）；下限 = 字高 + 2（缺陷 b：
+            // 格子不得小于星期文字——间隙固定 GAP，行距 = 格子 + 间隙随之重算）
             long weeks = java.time.temporal.ChronoUnit.WEEKS.between(first, lastAligned) + 1;
             int legendH = legendEnabled ? 16 + 6 : 0;
             int availW = w - gx - theme().getSpaceElement();
             int availH = h - gy - legendH - theme().getSpaceSm();
-            int pitch = (int) Math.max(CELL + GAP, Math.min(
+            int minPitch = Math.max(CELL, minCellSize()) + GAP;
+            int pitch = (int) Math.max(minPitch, Math.min(
                     Math.min(availW / (double) Math.max(1, weeks),
                             availH / 7d), 26 + GAP));
             cellPitch = pitch;
             cellSize = Math.max(4, pitch - GAP);
-            // 格子
+            // 格子：零值/无数据 → 淡灰底（fillBase 系派生，与画布底 ≥3:1 可辨——
+            // 用户实测缺陷 a：旧实现 v==null 直接跳过、零值走色标最低色近白，均与背景不可辨）
             for (LocalDate d = first; !d.isAfter(lastAligned); d = d.plusDays(1)) {
                 if (d.isAfter(last)) continue; // 未来日期不画
                 Double v = data.get(d);
-                if (v == null) continue;
                 long col = java.time.temporal.ChronoUnit.WEEKS.between(first, d);
                 int row = d.getDayOfWeek().getValue() - 1; // MONDAY=1 → 0
                 int x = gx + (int) col * cellPitch;
                 int y = gy + row * cellPitch;
+                if (v == null || v == 0d) {
+                    g2.setColor(withAlpha(emptyCellColor(), alpha));
+                    g2.fillRoundRect(x, y, cellSize, cellSize, CELL_ARC * 2, CELL_ARC * 2);
+                    continue;
+                }
                 double norm = data.getMax() > data.getMin()
                         ? (v - data.getMin()) / (data.getMax() - data.getMin()) : 0.5d;
                 g2.setColor(withAlpha(scale.colorFor(norm), alpha));
@@ -160,13 +193,16 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
                 monthCursor = monthCursor.plusMonths(1).withDayOfMonth(1);
             }
             // 星期标签：一/三/五（行 0/2/4；i18n 批 2 复用 calendar.weekday.*，en 下 Mo/We/Fr）
+            // 垂直居中对齐所在行格子（缺陷 b 修复：旧基线 = 格顶 + ascent，文字从格顶
+            // 向下溢出行；现按格中心 - 字高/2 + ascent 居中，格子下限 ≥ 字高 + 2）
             String[] names = {AstMessages.get("calendar.weekday.mon"), "",
                     AstMessages.get("calendar.weekday.wed"), "",
                     AstMessages.get("calendar.weekday.fri"), "", ""};
             for (int row = 0; row < 7; row++) {
                 if (names[row].isEmpty()) continue;
+                int rowCenterY = gy + row * cellPitch + cellSize / 2;
                 g2.drawString(names[row], theme().getSpaceElement(),
-                        gy + row * cellPitch + fm.getAscent());
+                        rowCenterY - fm.getHeight() / 2 + fm.getAscent());
             }
             // hover 单元格描边（评审批 D）：文本 ink ≥4.5:1，覆盖非文本 3:1 下限
             if (hoverCell != null) {
@@ -234,7 +270,9 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
             // （28 天恰为 4 整周，第 5 列采样点落在网格外，未来日期断言会恒真——已弃用）
             for (int i = 0; i < 33; i++) d.put(start.plusDays(i), i % 4 == 0 ? 0.0 : i / 33d);
             AstCalendarHeatmap cal = new AstCalendarHeatmap(d, LinearColorScale.blueGreenRed());
-            cal.setSize(400, 180);
+            // 400×200：可用高/7 ≈ 21 < 新下限（字高+2+间隙）→ pitch 走下限路径，
+            // 旧固定 12px 下限（pitch≈21、格 19 < 字高+2）在 ⑦ 的格子尺寸断言处被拦截
+            cal.setSize(400, 200);
             BufferedImage img = render(cal);
 
             // ① 首格：start 为周一 → 首列首行（网格原点处）应有格子像素
@@ -288,8 +326,83 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
                         java.awt.event.MouseEvent.MOUSE_EXITED, System.currentTimeMillis(), 0, -1, -1, 0, false));
             }
             // ⑤ 动态格子缩放（用户需求「放大」）：大容器中格子应比基准 12px 大
-            //（400×180 / 5 周 → 限高路径 pitch≈19，格子 17px > 12px）
+            //（400×200 / 5 周 → 下限路径 pitch=23（字高 19+2+间隙 2），格子 21px > 12px）
             assert cal.cellSize > CELL : "大容器格子应放大, got " + cal.cellSize;
+
+            // ⑥ 用户实测缺陷 a：零值/无数据格淡灰底可辨——一年数据（大量零值天 +
+            //    无数据天）离屏绘制，断言灰底像素 rgbNear 且与画布底色可区分（色距断言）
+            {
+                CalendarHeatmapData yr = new CalendarHeatmapData();
+                LocalDate yStart = LocalDate.of(2026, 1, 5); // 周一
+                for (int i = 0; i < 365; i++) {
+                    LocalDate dd = yStart.plusDays(i);
+                    if (i % 3 == 0) yr.put(dd, 0.4 + (i % 7) / 10d); // 有热力天
+                    else if (i % 3 == 1) yr.put(dd, 0.0);            // 零值天（约 1/3）
+                    // i % 3 == 2 → 无数据天（不 put；位于 min/max 之间 → 亦应画灰底）
+                }
+                AstCalendarHeatmap yc = new AstCalendarHeatmap(yr, LinearColorScale.blueGreenRed());
+                yc.setSize(1320, 280);
+                BufferedImage yimg = render(yc);
+                Point yOrig = yc.gridOriginForTest();
+                int yPitch = yc.cellPitchForTest(), yCell = yc.cellSizeForTest();
+                assert yOrig != null && yCell > 0 : "年数据 paint 后应有网格几何";
+                Color emptyC = yc.emptyCellColorForTest();
+                LocalDate zeroDay = yStart.plusDays(1); // i=1 → 0.0
+                LocalDate missDay = yStart.plusDays(2); // i=2 → 未 put（无数据天）
+                LocalDate hotDay = yStart.plusDays(3);  // i=3 → 有值（0.4+）
+                java.util.List<LocalDate> empties = java.util.Arrays.asList(zeroDay, missDay);
+                for (LocalDate dd : empties) {
+                    int px = yOrig.x + (int) java.time.temporal.ChronoUnit.WEEKS.between(yStart, dd) * yPitch + yCell / 2;
+                    int py = yOrig.y + (dd.getDayOfWeek().getValue() - 1) * yPitch + yCell / 2;
+                    int rgb = yimg.getRGB(px, py);
+                    assert ((rgb >>> 24) & 0xFF) == 255
+                            : "零值/无数据格应不透明（灰底实体）, day=" + dd;
+                    assert Math.abs(((rgb >> 16) & 0xFF) - emptyC.getRed()) <= 6
+                            && Math.abs(((rgb >> 8) & 0xFF) - emptyC.getGreen()) <= 6
+                            && Math.abs((rgb & 0xFF) - emptyC.getBlue()) <= 6
+                            : "零值/无数据格像素应为淡灰底（rgbNear）, day=" + dd
+                            + " px=" + Integer.toHexString(rgb) + " exp=" + Integer.toHexString(emptyC.getRGB());
+                }
+                // 有值天不应是灰底（防灰底误刷到正常格）
+                int hx = yOrig.x + (int) java.time.temporal.ChronoUnit.WEEKS.between(yStart, hotDay) * yPitch + yCell / 2;
+                int hy = yOrig.y + (hotDay.getDayOfWeek().getValue() - 1) * yPitch + yCell / 2;
+                int hrgb = yimg.getRGB(hx, hy);
+                int hDist = Math.abs(((hrgb >> 16) & 0xFF) - emptyC.getRed())
+                        + Math.abs(((hrgb >> 8) & 0xFF) - emptyC.getGreen())
+                        + Math.abs((hrgb & 0xFF) - emptyC.getBlue());
+                assert hDist > 30 : "有值天像素不应接近灰底, dist=" + hDist;
+                // 灰底与画布背景（fillBlank）可区分：对比度 ≥2.9（ensureContrast 3f 的实现舍入余量）
+                // + 曼哈顿色距 ≥30——纯 fillBase 对白底仅 ~1.06:1 即缺陷 a 的不可辨根源
+                Color bg = theme().getFillBlank();
+                float l1 = org.swelement.core.ElementTheme.luminance(emptyC);
+                float l2 = org.swelement.core.ElementTheme.luminance(bg);
+                float ratio = (Math.max(l1, l2) + 0.05f) / (Math.min(l1, l2) + 0.05f);
+                assert ratio >= 2.9f : "零值格灰底与画布底对比度不足, got " + ratio;
+                int emptyDist = Math.abs(emptyC.getRed() - bg.getRed())
+                        + Math.abs(emptyC.getGreen() - bg.getGreen())
+                        + Math.abs(emptyC.getBlue() - bg.getBlue());
+                assert emptyDist >= 30 : "零值格灰底与画布底色距不足, got " + emptyDist;
+            }
+
+            // ⑦ 用户实测缺陷 b：星期文字与格子行对齐——「一」墨迹中心 y 与第一行格子
+            //    中心 y 对齐（±2px），格子边长 ≥ 星期字高 + 2px
+            {
+                FontMetrics cfm = cal.getFontMetrics(theme().getFontCaption());
+                assert cal.cellSize >= cfm.getHeight() + 2
+                        : "格子边长应 ≥ 星期字高+2, cell=" + cal.cellSize + " fontH=" + cfm.getHeight();
+                // 左带（x < 网格原点）第一行区间内唯一墨迹 = 星期「一」；月标签在带外（x ≥ gx）
+                long sumY = 0;
+                int cntY = 0;
+                for (int y = origin.y; y < origin.y + cal.cellPitch; y++)
+                    for (int x = 0; x < origin.x; x++)
+                        if (hasInk(img, x, y)) { sumY += y; cntY++; }
+                assert cntY > 0 : "第一行星期文字「一」应有墨迹";
+                double centroidY = sumY / (double) cntY;
+                double row0Center = origin.y + cal.cellSize / 2d;
+                assert Math.abs(centroidY - row0Center) <= 2
+                        : "星期「一」墨迹中心应与第一行格子中心对齐(±2px), ink=" + centroidY
+                        + " cellCenter=" + row0Center;
+            }
 
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
