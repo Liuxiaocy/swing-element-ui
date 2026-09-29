@@ -3369,15 +3369,20 @@ public class ComponentShowcase {
         upload.addFiles(tempSampleFile(AstMessages.get("demo.upload.file-drawing"), 64 * 1024),
                 tempSampleFile(AstMessages.get("demo.upload.file-inspection"), 8 * 1024),
                 tempSampleFile(reportSampleName, 96 * 1024));
-        // ---- setLimit + setAcceptFilter（demo 补齐批 3）：上限 4——已预置 3 条，
-        //      「再添加一个示例文件」首次点击入队成第 4 条，再点即触发「超限被拒」
-        //      （addFiles 返回拒绝数，上方 echo 的超限分支就此激活）；类型过滤器对
-        //      编程式追加/拖入统一生效，白名单外被静默忽略（不计拒绝数）。
+        // ---- setLimit + setAcceptFilter（demo 补齐批 3；白名单 2026-09-29 扩宽）：
+        //      上限 4——已预置 3 条，「再添加一个示例文件」首次点击入队成第 4 条，
+        //      再点即触发「超限被拒」（addFiles 返回拒绝数，上方 echo 的超限分支就此激活）；
+        //      类型过滤器对编程式追加/拖入统一生效，白名单外被静默忽略（不计拒绝数）。
+        //      白名单曾仅 .pdf/.csv/.docx——用户实测选择/拖入常规文件全被静默吞掉（误报
+        //      "没反应"）；扩宽为常见办公/图片/日志类型，演示"过滤"语义的同时不再吞常规文件。
         upload.setLimit(4);
         upload.setAcceptFilter(new java.io.FileFilter() {
             public boolean accept(File pathname) {
                 String n = pathname.getName().toLowerCase();
-                return n.endsWith(".pdf") || n.endsWith(".csv") || n.endsWith(".docx");
+                return n.endsWith(".pdf") || n.endsWith(".csv") || n.endsWith(".docx")
+                        || n.endsWith(".txt") || n.endsWith(".md") || n.endsWith(".log")
+                        || n.endsWith(".png") || n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".gif")
+                        || n.endsWith(".xlsx") || n.endsWith(".xls") || n.endsWith(".zip");
             }
         });
         final JLabel echo = lbl(" ");
