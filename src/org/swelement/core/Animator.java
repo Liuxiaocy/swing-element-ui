@@ -1,5 +1,7 @@
 package org.swelement.core;
 
+import java.util.function.BooleanSupplier;
+
 /**
  * 核心动画引擎：基于共享时钟 + 缓动插值的定时动画器，支持完成回调与中断续接。
  * <p>
@@ -53,6 +55,35 @@ public class Animator {
     private boolean stopAtCycleBreak;
     /** 上一帧的周期内相位（检测回绕）。 */
     private float lastPhase;
+
+    /**
+     * 可见性门控（perf-idle ④，包私有）：null = 无门控（默认，直持 Animator 不装）；
+     * 非 null 时由 {@link AnimationClock#tickAll()} 在每帧快照循环里先询问——<b>仅对循环
+     * 模式动画</b>（{@link #goLoop(int)}，{@link #isLoopMode()}）生效：宿主组件
+     * {@code getAsBoolean()==false}（不在显示中）则跳过该帧驱动。
+     * <p>
+     * {@link AnimationManager#register} 创建的 Animator 统一装配 {@code owner::isShowing}。
+     * <p>
+     * <b>为什么只门控循环</b>：
+     * <ul>
+     *   <li><b>循环是空闲 CPU 的真实漏点</b>：spin/呼吸类 goLoop 永不自停、无完成回调——
+     *       组件处于「隐藏但未 removeNotify」形态（CardLayout 隐藏页/最小化窗口/打包未显示
+     *       窗口）时循环照跑，每帧 update+repaint 打向不可见组件，时钟永久常驻。</li>
+     *   <li><b>一次性动画不可冻结</b>：其 onComplete 携带可观察副作用（组件移除、回调链——
+     *       AstTag.close 的 onClosed 即实例，其自检就在打包未显示的窗口里跑关闭动画），
+     *       门控会把完成时机推迟到宿主重显，行为可变；且一次性动画 ≤ 时长即自释放并注销
+     *       时钟，不构成空闲负担。故 go/playTo 驱动的帧不门控（行为逐位不变）。</li>
+     * </ul>
+     * <b>行为不变论证</b>（循环门控）：被跳过的帧宿主 {@code isShowing()==false} 不参与
+     * 绘制——跳帧等价于删除注定不可见的 update+repaint；循环相位由 {@code System.nanoTime()}
+     * 推导的周期函数（不依赖帧增量），重显后的第一帧即当前墙钟相位，旋转/呼吸的绝对相位
+     * 无视觉意义 → 与一直播放在任意时刻的画面逐像素等价。循环无 onComplete，无完成副作用
+     * 可推迟。另：{@code removeNotify} 已 {@code stopAll} 的组件不在时钟活跃集合里，与门控无关。
+     */
+    BooleanSupplier showingGate;
+
+    /** 当前是否处于 goLoop 循环模式（perf-idle ④ tick 门控的适用域；包私有）。 */
+    boolean isLoopMode() { return loopCycleMs > 0; }
 
     /** 全局动画开关（默认读系统属性 swelement.animation）。volatile：后台线程（自动化测试）设置须对 EDT 可见。 */
     private static volatile boolean enabled = !Boolean.getBoolean("swelement.animation");

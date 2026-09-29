@@ -58,6 +58,12 @@ public class AnimationManager {
      * 动画回调会自动更新进度映射并触发 owner.repaint()。
      * 如果名称已存在，将覆盖原有动画。
      * <p>名称已存在时：停止旧 Animator（含从共享时钟注销）并替换，保留同名进度值，重置该名称的连续性基线（下次 start 视为首次驱动）。
+     * <p>
+     * 创建的 Animator 装配可见性门控（perf-idle ④）：{@code showingGate = owner::isShowing}——
+     * 宿主不在显示中（隐藏卡页/最小化窗口/打包未显示窗口，未触发 removeNotify）时共享时钟
+     * 跳过其<b>循环动画</b>（goLoop）的帧，空闲 CPU 回收核心；一次性动画不门控（onComplete
+     * 携带可观察副作用且自释放，行为逐位不变——AstTag 反例与完整论证见
+     * {@link Animator#showingGate}）。
      *
      * @param name       动画名称
      * @param durationMs 动画持续时间（毫秒）
@@ -73,6 +79,7 @@ public class AnimationManager {
                 owner.repaint();
             }
         });
+        anim.showingGate = owner::isShowing;   // perf-idle ④：循环动画在隐藏宿主上不再逐帧驱动
         Animator old = animations.put(name, anim);
         if (old != null) {
             old.stop(); // 覆盖时停掉旧动画器，避免其残帧继续污染同名进度
@@ -240,6 +247,8 @@ public class AnimationManager {
      * 仅在 -ea 开启时生效。
      */
     static void selfCheck() {
+        // 注：mgr/mgr2/mgr3 的宿主刻意保持游离——perf-idle ④ 门控只作用于循环模式（goLoop）
+        // 动画，一次性动画（go/playTo）不门控，下方推进类断言语义不变、无需真实窗口。
         JComponent comp = new javax.swing.JPanel();
         AnimationManager mgr = new AnimationManager(comp);
 
@@ -334,6 +343,50 @@ public class AnimationManager {
         float gp = mgr3.getProgress("gt");
         assert gp >= 0.5f && gp <= 0.6f : "goTo 应从当前进度续接, got " + gp;
         mgr3.stopAll();
+
+        // ---- perf-idle ④ tick 门控：隐藏但未 removeNotify（CardLayout 隐藏页）不再被驱动 ----
+        javax.swing.JPanel cardHost = new javax.swing.JPanel(new java.awt.CardLayout());
+        javax.swing.JPanel shownPage = new javax.swing.JPanel();
+        javax.swing.JPanel hiddenPage = new javax.swing.JPanel();
+        cardHost.add(shownPage, "A");
+        cardHost.add(hiddenPage, "B");
+        javax.swing.JFrame gateFrame = new javax.swing.JFrame();
+        gateFrame.getContentPane().add(cardHost);
+        gateFrame.setSize(200, 120);
+        gateFrame.setVisible(true);   // Window.show 同步 validate：A 卡显示、B 卡隐藏（均未 removeNotify）
+        assert !hiddenPage.isShowing() && hiddenPage.isDisplayable()
+                : "前置：B 卡应处于「隐藏但未 removeNotify」形态";
+        AnimationManager gm = new AnimationManager(hiddenPage);
+        gm.register("spin", 100, Easing::linear);
+        gm.get("spin").goLoop(100);
+        AnimationClock.getInstance().tickAll();
+        float g1 = gm.getProgress("spin");
+        assert AnimationClock.getInstance().activeCount() >= 1
+                : "隐藏页 goLoop 仍注册时钟（注册关系保留，重显续播的前提）";
+        try { Thread.sleep(60); } catch (InterruptedException ignored) { }
+        AnimationClock.getInstance().tickAll();
+        float g2 = gm.getProgress("spin");
+        assert g2 == g1 : "隐藏页动画不得被 tickAll 驱动（update 不再增长）, " + g1 + " -> " + g2;
+        assert gm.get("spin").isRunning() : "隐藏页动画运行态保留（门控只跳帧，不注销）";
+        // 反向锁定：一次性动画（go/playTo）不门控——隐藏页上照常推进并完成（onComplete 携带
+        // 可观察副作用，冻结会推迟完成时机；AstTag.close 的 onClosed 即实例）
+        AnimationManager gs = new AnimationManager(hiddenPage);
+        gs.register("once", 100, Easing::linear);
+        gs.goTo("once", 1f);
+        try { Thread.sleep(140); } catch (InterruptedException ignored) { }
+        AnimationClock.getInstance().tickAll();
+        assert gs.getProgress("once") >= 0.99f
+                : "一次性动画不得被门控冻结, got " + gs.getProgress("once");
+        gs.stopAll();
+        ((java.awt.CardLayout) cardHost.getLayout()).show(cardHost, "B");
+        assert hiddenPage.isShowing() : "前置：切卡后 B 页应 isShowing";
+        AnimationClock.getInstance().tickAll();
+        float g3 = gm.getProgress("spin");
+        assert g3 != g2 : "重显后应恢复驱动（墙钟相位续播）, " + g2 + " -> " + g3;
+        gm.get("spin").stop();
+        assert AnimationClock.getInstance().activeCount() == 0
+                || !gm.get("spin").isRunning() : "门控用例收尾应清空时钟";
+        gateFrame.dispose();
 
         System.out.println("AnimationManager self-check OK");
     }
