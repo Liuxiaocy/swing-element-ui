@@ -7,6 +7,8 @@ import org.swelement.core.theme.ThemeManager;
 import org.swelement.framework.util.AstMessages;
 
 import javax.swing.*;
+import javax.swing.border.Border;
+import javax.swing.border.EmptyBorder;
 import javax.swing.event.ListSelectionEvent;
 import javax.swing.event.ListSelectionListener;
 import javax.swing.event.RowSorterEvent;
@@ -168,6 +170,34 @@ class AstTableCore extends JComponent {
     /** 状态行淡染比例（旧 0.85，基色从硬编码 WHITE 改为主题 fillBlank）。 */
     private static final float STATUS_FADE = 0.85f;
 
+    // --- 单元格共享边框（F08 性能修复）---
+    // 内边距值恒定（pad / pad+按钮位 / pad+缩进×深度），EmptyBorder 无状态可跨格/跨表
+    // 共享；修复前每格 getTableCellRendererComponent 分配一个新实例（30 行×12 列 ≈ 每帧
+    // 360 次纯垃圾分配），共享后归零。内部类不可持非编译期常量 static 字段，故置本类。
+    /** 常规格：左 CELL_PAD_X。 */
+    private static final Border CELL_BORDER_PAD = new EmptyBorder(0, CELL_PAD_X, 0, CELL_PAD_X);
+    /** 行首 chevron 格：左 CELL_PAD_X + EXPAND_BTN_W（C7 指示位 / 树 depth 0 同值）。 */
+    private static final Border CELL_BORDER_PAD_BTN =
+        new EmptyBorder(0, CELL_PAD_X + EXPAND_BTN_W, 0, CELL_PAD_X);
+    /**
+     * 树模式列 0 按深度共享的缩进边框（索引 = depth，left = CELL_PAD_X + depth×TREE_INDENT
+     * + EXPAND_BTN_W）。仅 EDT 渲染路径访问，惰性扩长无并发；初始仅 depth 0（= 按钮位），
+     * 首见更深层级时一次性补齐——深树登记一次后逐帧零分配。
+     */
+    private static Border[] TREE_CELL_BORDERS = { CELL_BORDER_PAD_BTN };
+
+    /** 树模式列 0 的 depth 级共享边框（越界时按深度补齐扩长后返回）。 */
+    private static Border treeCellBorder(int depth) {
+        if (depth >= TREE_CELL_BORDERS.length) {
+            Border[] grown = new Border[depth + 1];
+            System.arraycopy(TREE_CELL_BORDERS, 0, grown, 0, TREE_CELL_BORDERS.length);
+            for (int d = TREE_CELL_BORDERS.length; d <= depth; d++)
+                grown[d] = new EmptyBorder(0, CELL_PAD_X + d * TREE_INDENT + EXPAND_BTN_W, 0, CELL_PAD_X);
+            TREE_CELL_BORDERS = grown;
+        }
+        return TREE_CELL_BORDERS[depth];
+    }
+
     // --- 状态 ---
     /** 数据源模型（唯一数据源）。 */
     final AstTableModel src;
@@ -306,9 +336,11 @@ class AstTableCore extends JComponent {
     /** 表格级监听：hover 追踪 + 行点击回调 + 表头点击排序 + 选中变化全量重绘（P1-C② 终审 I1）。 */
     private void installTableListeners() {
         // I1：JTable 选中变化的局部重绘只标首/末行脏区，跨行合并区的被覆盖段会短暂残留
-        // 旧的未选中底（两色）。合并底随选中语义走（rowBackground → selectedBg），与 hover
-        // 同一先例（下方 mouseMoved：hover 行变化即 table.repaint() 全量重绘）——选中变化
-        // 远稀于 hover 移动，全量重绘不引入新成本量级，也不必逐次重算合并几何取并集脏区。
+        // 旧的未选中底（两色）。合并底随选中语义走（rowBackground → selectedBg），选中变化
+        // 远稀于 hover 移动，全量重绘不引入新成本量级，也不必逐次重算合并几何取并集脏区
+        // ——选中维持整绘。hover 行变化则改为行带并集脏区（F08，见 repaintHoverChange）：
+        // hover 像素效应只落在旧行/新行两条行带内（hoverOverlay 仅叠加 hover 行、行墨
+        // 只在 hover 行变），行带 = 变化像素全集，免整表重绘。
         table.getSelectionModel().addListSelectionListener(new ListSelectionListener() {
             @Override public void valueChanged(ListSelectionEvent e) {
                 if (!e.getValueIsAdjusting()) table.repaint();
@@ -318,17 +350,17 @@ class AstTableCore extends JComponent {
             @Override public void mouseMoved(MouseEvent e) {
                 if (!highlightOnHover) {
                     // 开关关：摘除现挂 hover（若有）即返回——不追踪、不重绘（hoverRow 无其余消费点）
-                    if (hoverRow != -1) { hoverRow = -1; table.repaint(); }
+                    if (hoverRow != -1) { int old = hoverRow; hoverRow = -1; repaintHoverChange(old, -1); }
                     return;
                 }
                 int r = rowAtPointClamped(e.getPoint());
                 if (r >= 0 && isExpandedDetailViewRow(r)) r = -1;  // 旧语义：展开区无 hover
-                if (r != hoverRow) { hoverRow = r; table.repaint(); }
+                if (r != hoverRow) { int old = hoverRow; hoverRow = r; repaintHoverChange(old, r); }
             }
         });
         table.addMouseListener(new MouseAdapter() {
             @Override public void mouseExited(MouseEvent e) {
-                if (hoverRow != -1) { hoverRow = -1; table.repaint(); }
+                if (hoverRow != -1) { int old = hoverRow; hoverRow = -1; repaintHoverChange(old, -1); }
             }
             @Override public void mousePressed(MouseEvent e) {
                 if (rowClickListener == null) return;
@@ -363,6 +395,48 @@ class AstTableCore extends JComponent {
                 setSort(leaf, next);
             }
         });
+    }
+
+    /**
+     * hover 行迁移的行带并集脏区重绘（F08 性能修复，替代整表 {@code table.repaint()}）。
+     *
+     * <p><b>像素不变论证</b>：hoverOverlay 仅叠加在 hover 行带上（paintRowBackgrounds /
+     * paintFrozenBand），行墨（rowInk → effectiveRowBg）只在 hover 行变，展开详情行恒无
+     * hover——旧行带 ∪ 新行带即两帧变化像素的<b>全集</b>（其余行像素逐位不变）。
+     * {@link #spansPresent} 时按 paintSpans 同款 {@link #maxSpanRows} 回看界把上方跨行
+     * 合并段整段并入：跨行段矩形底色锚定锚点行（rowBackground(锚点)，不含 hover 叠加），
+     * 覆盖行 hover 迁移不改锚矩形像素，并入为冗余安全边（顺带保证锚点行 hover 迁移时
+     * 整个合并矩形一致重绘）。选中变化（稀疏）维持整表重绘（I1 先例）。</p>
+     *
+     * @param oldRow 迁移前 hover 视图行；-1 无
+     * @param newRow 迁移后 hover 视图行；-1 无
+     */
+    private void repaintHoverChange(int oldRow, int newRow) {
+        Rectangle dirty = hoverBandRect(oldRow);
+        Rectangle fresh = hoverBandRect(newRow);
+        if (dirty == null) dirty = fresh;
+        else if (fresh != null) dirty = dirty.union(fresh);
+        if (dirty != null) table.repaint(dirty);
+    }
+
+    /**
+     * 视图行的行带矩形（全表宽，与 paintRowBackgrounds 的填充区同口径）；
+     * {@link #spansPresent} 时向上并入 {@link #maxSpanRows} 回看界内全部行带
+     * （镜像 paintSpans 的回看扫描：跨行段锚点必在其中）。
+     *
+     * @param viewRow 视图行号；无效（-1/越界）返回 null
+     */
+    private Rectangle hoverBandRect(int viewRow) {
+        if (viewRow < 0 || viewRow >= table.getRowCount()) return null;
+        Rectangle r = table.getCellRect(viewRow, 0, false);
+        int top = r.y;
+        if (spansPresent) {
+            for (int counted = 0, i = viewRow - 1; i >= 0 && counted < maxSpanRows; i--) {
+                if (!isExpandedDetailViewRow(i)) counted++;
+                top = table.getCellRect(i, 0, false).y;
+            }
+        }
+        return new Rectangle(0, top, table.getWidth(), r.y + r.height - top);
     }
 
     /** 应用尺寸档位（行高/字体/表头高度）。 */
@@ -410,6 +484,7 @@ class AstTableCore extends JComponent {
         applyRowHeights();
         rescanSpans();   // P1-C②：span 存在性缓存随刷新重算（门面 setSpan 亦经此处刷新）
         hoverRow = -1;   // M2-2：结构变更后行集/行序变化，旧 hover 行号会错挂到别的行，统一重置
+        invalidateRowColorMemo();   // F08：行→raw 映射随结构变更，行级颜色 memo 失效
         revalidate();
         repaint();
     }
@@ -651,6 +726,7 @@ class AstTableCore extends JComponent {
     void setStripe(boolean on) {
         if (this.stripe == on) return;
         this.stripe = on;
+        invalidateRowColorMemo();   // F08：斑马参与行底取舍，开关变更 memo 失效
         table.repaint();
     }
 
@@ -671,6 +747,7 @@ class AstTableCore extends JComponent {
         if (this.highlightOnHover == on) return;
         this.highlightOnHover = on;
         if (!on) hoverRow = -1;   // 关闭即摘除现挂 hover（消费点已门控，此处求语义干净）
+        invalidateRowColorMemo();   // F08：hover 参与实效底/墨合成，开关变更 memo 失效
         table.repaint();
     }
 
@@ -843,6 +920,7 @@ class AstTableCore extends JComponent {
     void themeSync() {
         scroll.getViewport().setBackground(fillBlank());
         table.getTableHeader().setBackground(fillBase());
+        invalidateRowColorMemo();   // F08：主题 token 变更，行级颜色 memo 失效
         revalidate();
         repaint();
     }
@@ -1200,6 +1278,7 @@ class AstTableCore extends JComponent {
         sorter.setRowFilter(buildRowFilter());
         applyRowHeights();
         hoverRow = -1;   // M2-2：过滤改变可见行集，重置 hover（本方法不经 refresh）
+        invalidateRowColorMemo();   // F08：过滤改行→raw 映射（本方法不经 refresh，需自失效）
         table.clearSelection();   // 旧 setFilter → model.filter → rebuildView 清空选择
         table.repaint();
     }
@@ -1654,11 +1733,34 @@ class AstTableCore extends JComponent {
      * 可见行的斑马纹仍逐行交替（若按 src 视图行号取奇偶，筛掉若干行后会出现连续同色行）。
      * 斑马可经 {@link #setStripe(boolean)} 关闭（默认开；关闭时本方法常规行统一 fillBlank，
      * 分隔线由 {@link #hasRowSeparator(int)} 全行补画）。
+     *
+     * <p><b>单行 memo（F08 性能修复）</b>：渲染热路径每格经 configureDataCell →
+     * {@link #rowInk(int)} 连锁到本方法（每格 convertRowIndexToModel + 选中/状态查询 +
+     * composite/lerp 分配）；同行多格共享行级常量——键 =（视图行号，选中态，hover 态）
+     * 命中即复用。失效：键中动态态（选中/hover）变化自然失配；结构（行→raw 映射）、
+     * 主题、斑马/hover 开关变化经 {@link #invalidateRowColorMemo()} 显式失效
+     * （refresh/applyFilter/themeSync/setStripe/setHighlightOnHover 全覆盖）。</p>
      */
     Color rowBackground(int viewRow) {
+        boolean sel = viewRow >= 0 && viewRow < table.getRowCount() && table.isRowSelected(viewRow);
+        boolean hov = viewRow == hoverRow;
+        if (viewRow == rowColorMemoRow && sel == rowColorMemoSelected && hov == rowColorMemoHover)
+            return rowColorMemoBg;
+        Color bg = computeRowBackground(viewRow, sel);
+        rowColorMemoRow = viewRow;
+        rowColorMemoSelected = sel;
+        rowColorMemoHover = hov;
+        rowColorMemoBg = bg;
+        rowColorMemoEffBg = null;   // 派生值随之失效，待下次查询惰性重算
+        rowColorMemoInk = null;
+        return bg;
+    }
+
+    /** rowBackground 的实际计算体（memo 未命中时执行；sel 为预取的选中态）。 */
+    private Color computeRowBackground(int viewRow, boolean sel) {
         if (viewRow < 0 || viewRow >= table.getRowCount()) return fillBlank();
         int mr = table.convertRowIndexToModel(viewRow);
-        if (table.isRowSelected(viewRow)) return selectedBg();
+        if (sel) return selectedBg();
         if (bridge.isExpandedRow(mr)) return fillBase();
         int raw = bridge.rawRowOf(mr);
         AstTableModel.Status st = src.getRowStatus(raw);
@@ -1667,19 +1769,51 @@ class AstTableCore extends JComponent {
         return fillBlank();
     }
 
-    /** 行底 + hover 叠加的实效底色（hover 开关关或非 hover 行 = 行底原样）。 */
+    /** 行底 + hover 叠加的实效底色（hover 开关关或非 hover 行 = 行底原样；memo 同 {@link #rowBackground(int)}）。 */
     Color effectiveRowBg(int viewRow) {
-        Color bg = rowBackground(viewRow);
-        return highlightOnHover && viewRow == hoverRow ? hoverOverlay(bg) : bg;
+        boolean sel = viewRow >= 0 && viewRow < table.getRowCount() && table.isRowSelected(viewRow);
+        boolean hov = viewRow == hoverRow;
+        if (viewRow == rowColorMemoRow && sel == rowColorMemoSelected && hov == rowColorMemoHover
+                && rowColorMemoEffBg != null)
+            return rowColorMemoEffBg;
+        Color bg = rowBackground(viewRow);   // 未命中时先填 memo 槽（键与本方法一致）
+        Color eff = highlightOnHover && viewRow == hoverRow ? hoverOverlay(bg) : bg;
+        rowColorMemoEffBg = eff;
+        return eff;
     }
 
-    /** 行文字墨：textPrimary 对实效行底合成（含断言；所有状态的对比度在此统一把关）。 */
+    /** 行文字墨：textPrimary 对实效行底合成（含断言；所有状态的对比度在此统一把关；memo 同 {@link #rowBackground(int)}）。 */
     Color rowInk(int viewRow) {
         Color bg = effectiveRowBg(viewRow);
+        if (rowColorMemoInk != null) return rowColorMemoInk;   // 键已由 effectiveRowBg 校验命中
         Color ink = ElementTheme.composite(th().getTextPrimary(), bg);
         ElementTheme.assertContrast(ink, bg, "AstTableCore 行文字 vs 行底");
+        rowColorMemoInk = ink;
         return ink;
     }
+
+    // --- 行级颜色单行 memo 状态（F08；见 rowBackground javadoc 的键与失效论证）---
+    /** memo 键：视图行号（{@code Integer.MIN_VALUE} = 未缓存）。 */
+    private int rowColorMemoRow = Integer.MIN_VALUE;
+    /** memo 键：缓存时该行选中态。 */
+    private boolean rowColorMemoSelected;
+    /** memo 键：缓存时该行 hover 态（= hoverRow）。 */
+    private boolean rowColorMemoHover;
+    /** rowBackground 结果。 */
+    private Color rowColorMemoBg;
+    /** effectiveRowBg 结果（行底 + hover 末态；null = 该行此派生值未算）。 */
+    private Color rowColorMemoEffBg;
+    /** rowInk 结果（null = 该行此派生值未算）。 */
+    private Color rowColorMemoInk;
+
+    /**
+     * 行级颜色 memo 失效：行→raw 映射（结构）、主题 token、斑马/hover 开关变化时调用。
+     * 覆盖点：{@link #refresh()}（src 数据/排序/树展开等全部结构变更的统一漏斗）、
+     * {@link #applyFilter()}（内核列筛不经 refresh 的唯一结构变更路径）、
+     * {@link #themeSync()}（主题切换）、{@link #setStripe(boolean)}、
+     * {@link #setHighlightOnHover(boolean)}。
+     */
+    private void invalidateRowColorMemo() { rowColorMemoRow = Integer.MIN_VALUE; }
 
     /**
      * 数据行是否画底部分隔线（旧规则：非选中、非状态、非斑马行；斑马口径同
@@ -2591,7 +2725,7 @@ class AstTableCore extends JComponent {
 
         ElementCellRenderer() {
             setOpaque(false);
-            setBorder(BorderFactory.createEmptyBorder(0, CELL_PAD_X, 0, CELL_PAD_X));
+            setBorder(CELL_BORDER_PAD);
         }
 
         @Override public Component getTableCellRendererComponent(JTable t, Object value,
@@ -2628,15 +2762,14 @@ class AstTableCore extends JComponent {
                 paintChevron = src.hasChildren(raw);
                 chevronExpanded = paintChevron && src.isTreeExpanded(raw);
                 chevronX = indent + 2;   // 镜像 C7 指示 chevron 的 +2 内缩（命中带内）
-                setBorder(BorderFactory.createEmptyBorder(0, CELL_PAD_X + indent + EXPAND_BTN_W, 0, CELL_PAD_X));
+                setBorder(treeCellBorder(src.depthOf(raw)));   // F08：按深度共享（同深度恒同值）
                 return this;
             }
             setText(text);
             paintChevron = expandable() && mc == 0;
             chevronExpanded = paintChevron && src.isExpanded(bridge.rawRowOf(mr));
             chevronX = 2;
-            setBorder(BorderFactory.createEmptyBorder(0,
-                CELL_PAD_X + (paintChevron ? EXPAND_BTN_W : 0), 0, CELL_PAD_X));
+            setBorder(paintChevron ? CELL_BORDER_PAD_BTN : CELL_BORDER_PAD);   // F08：共享实例
             setToolTipText(getPreferredSize().width > t.getColumnModel().getColumn(column).getWidth()
                 - 2 * CELL_PAD_X - (paintChevron ? EXPAND_BTN_W : 0) ? text : null);
             return this;
@@ -3363,6 +3496,113 @@ class AstTableCore extends JComponent {
         assert pc.getStripe() && pc.getHighlightOnHover() : "开关回位";
         assert regionEquals(swOn, shot(pt, 400, 96), 0, 0, 399, 95)
             : "开关 round-trip 后默认渲染逐位一致（默认态零变化）";
+
+        // --- F08 项2：行级颜色单行 memo——同行同引用；选中/hover 态变化重算；结构变更失效 ---
+        Color f08Bg1 = pc.rowBackground(1);
+        assert pc.rowBackground(1) == f08Bg1 && f08Bg1 == zebra
+            : "F08 memo：同行重复查询同引用（斑马行底 = fillBase 实例）";
+        Color f08Ink1 = pc.rowInk(1);
+        assert pc.rowInk(1) == f08Ink1 : "F08 memo：行墨同行重复查询同引用（免重复 convert/合成）";
+        pc.setSelectedRow(1);   // 选中态变化 → 键失配重算
+        assert pc.rowBackground(1).equals(pc.selectedBg()) && pc.rowBackground(1) != f08Bg1
+            : "F08 memo：同行选中态变化重算（选中底胜出）";
+        pc.setSelectedRow(-1);
+        assert pc.rowBackground(1) == zebra : "F08 memo：取消选中后重算回斑马底";
+        pc.hoverRow = 1;   // hover 态变化 → 键失配重算
+        assert pc.effectiveRowBg(1).equals(pc.hoverOverlay(zebra))
+            : "F08 memo：同行 hover 态变化重算（叠加末态）";
+        pc.hoverRow = -1;
+        assert pc.effectiveRowBg(1) == zebra : "F08 memo：hover 摘除后实效底回行底";
+        // 结构/行状态变更经 refresh 统一失效（不失效则命中旧 memo 返回错色）
+        assert pc.rowBackground(0) == blank : "F08 memo 前置：行 0 素底（seed 槽）";
+        pm.setRowStatus(0, AstTableModel.Status.SUCCESS);
+        pc.refresh();
+        assert pc.rowBackground(0).equals(pc.statusBg(AstTableModel.Status.SUCCESS))
+            : "F08 memo：refresh 后行状态变更正确反映（缓存失效全覆盖）";
+        pm.setRowStatus(0, AstTableModel.Status.DEFAULT);
+        pc.refresh();
+        assert pc.rowBackground(0) == blank : "F08 memo：状态复位后还原";
+
+        // --- F08 项3：单元格共享边框——常规/chevron/树缩进格恒同引用（零每格分配）---
+        AstTableModel fbm = new AstTableModel(Arrays.asList(
+            new AstTableColumn("A", 100), new AstTableColumn("B", 100)));
+        fbm.addRow("x", "y");
+        AstTableCore fbc = new AstTableCore(fbm);
+        fbc.setRowExpandText(new Function<Integer, String>() {
+            public String apply(Integer r) { return "E"; }
+        });
+        fbc.refresh();
+        fbc.table.setSize(200, 32);
+        fbc.table.doLayout();
+        ElementCellRenderer fcr = fbc.new ElementCellRenderer();
+        fcr.getTableCellRendererComponent(fbc.table, "x", false, false, 0, 0);
+        Border f08Chevron = fcr.getBorder();
+        fcr.getTableCellRendererComponent(fbc.table, "x", false, false, 0, 0);
+        assert f08Chevron == CELL_BORDER_PAD_BTN && fcr.getBorder() == f08Chevron
+            : "F08 边框：行首 chevron 格共享 CELL_BORDER_PAD_BTN（重复配置同引用）";
+        fcr.getTableCellRendererComponent(fbc.table, "x", false, false, 0, 1);
+        Border f08Plain = fcr.getBorder();
+        fcr.getTableCellRendererComponent(fbc.table, "y", false, false, 0, 1);
+        assert f08Plain == CELL_BORDER_PAD && fcr.getBorder() == f08Plain
+            : "F08 边框：常规格共享 CELL_BORDER_PAD（重复配置同引用）";
+        assert treeCellBorder(0) == CELL_BORDER_PAD_BTN : "F08 边框：树 depth 0 = 按钮位";
+        Border f08Tree3 = treeCellBorder(3);
+        assert treeCellBorder(3) == f08Tree3 : "F08 边框：同深度共享同引用（惰性扩长后稳定）";
+        java.awt.Insets f08Ins = f08Tree3.getBorderInsets(null);
+        assert f08Ins.left == CELL_PAD_X + 3 * TREE_INDENT + EXPAND_BTN_W
+            : "F08 边框：depth 3 左内边距 = pad + 3×缩进 + 按钮位";
+
+        // --- F08 项4：hover 行迁移行带脏区——两帧差分仅行带并集内有墨迹变化 ---
+        // 无 span 现场：-1→行 1 差分限于行 1 带 [32,64)；行 1→行 2 限于两带并集 [32,96)
+        BufferedImage h4a = shot(pt, 400, 96);
+        pt.dispatchEvent(new MouseEvent(pt, MouseEvent.MOUSE_MOVED,
+            System.currentTimeMillis(), 0, 300, 48, 0, false));
+        assert pc.hoverRow == 1 : "F08 脏区：MOUSE_MOVED 追踪行 1";
+        BufferedImage h4b = shot(pt, 400, 96);
+        assert diffConfined(h4a, h4b, 0, 32, 399, 63) && anyDiff(h4a, h4b, 0, 32, 399, 63)
+            : "F08 脏区：hover -1→行 1 两帧差分仅行 1 带内（带外逐位不变）";
+        assert rgbNear(h4b.getRGB(300, 48), pc.hoverOverlay(zebra)) : "F08 脏区：新行叠加像素正确";
+        Rectangle h4Band = pc.hoverBandRect(1);
+        assert h4Band != null && h4Band.x == 0 && h4Band.y == 32
+            && h4Band.width == pt.getWidth() && h4Band.height == 32
+            : "F08 脏区：无 span 行带 = 全表宽 × 单行高";
+        assert pc.hoverBandRect(-1) == null : "F08 脏区：无 hover 行 null";
+        pt.dispatchEvent(new MouseEvent(pt, MouseEvent.MOUSE_MOVED,
+            System.currentTimeMillis(), 0, 300, 80, 0, false));
+        assert pc.hoverRow == 2 : "F08 脏区：MOUSE_MOVED 迁移行 2";
+        BufferedImage h4c = shot(pt, 400, 96);
+        assert diffConfined(h4b, h4c, 0, 32, 399, 95) && anyDiff(h4b, h4c, 0, 32, 399, 95)
+            : "F08 脏区：行 1→行 2 差分仅两行带并集内（旧行恢复 + 新行叠加）";
+        assert rgbNear(h4c.getRGB(300, 48), zebra) : "F08 脏区：旧行 1 恢复非 hover 底";
+        assert rgbNear(h4c.getRGB(300, 80), pc.hoverOverlay(blank)) : "F08 脏区：新行 2 叠加（偶行素底）";
+        // span 现场：跨行段回看界并入——行 3（带+回看 = 行 1..3）迁移后行 0（跨行段锚点带）不变
+        AstTableModel sm4 = new AstTableModel(Arrays.asList(
+            new AstTableColumn("A", 200), new AstTableColumn("B", 200)));
+        for (int i = 0; i < 6; i++) sm4.addRow("s" + i, "v" + i);
+        sm4.setSpan(0, 0, 2, 1);   // (raw0, col0) rowspan 2：行 0-1 的列 0 跨行合并
+        AstTableCore sc4 = new AstTableCore(sm4);
+        sc4.refresh();
+        sc4.table.setSize(400, 192);
+        sc4.table.doLayout();
+        BufferedImage s4a = shot(sc4.table, 400, 192);
+        sc4.table.dispatchEvent(new MouseEvent(sc4.table, MouseEvent.MOUSE_MOVED,
+            System.currentTimeMillis(), 0, 300, 104, 0, false));   // 行 3
+        assert sc4.hoverRow == 3 : "F08 脏区：span 现场 hover 追踪行 3";
+        BufferedImage s4b = shot(sc4.table, 400, 192);
+        assert diffConfined(s4a, s4b, 0, 32, 399, 127) && anyDiff(s4a, s4b, 0, 32, 399, 127)
+            : "F08 脏区：span 现场 -1→行 3 差分限于行带+回看界 [32,128)（锚点行 0 带不变）";
+        sc4.table.dispatchEvent(new MouseEvent(sc4.table, MouseEvent.MOUSE_MOVED,
+            System.currentTimeMillis(), 0, 300, 136, 0, false));   // 行 4
+        assert sc4.hoverRow == 4 : "F08 脏区：span 现场 hover 迁移行 4";
+        BufferedImage s4c = shot(sc4.table, 400, 192);
+        assert diffConfined(s4b, s4c, 0, 32, 399, 159) && anyDiff(s4b, s4c, 0, 32, 399, 159)
+            : "F08 脏区：span 现场 行 3→行 4 差分限于两带（含回看界）并集 [32,160)";
+        Rectangle s4Band = sc4.hoverBandRect(3);
+        assert s4Band.y == 32 && s4Band.height == 96
+            : "F08 脏区：span 回看界并入行带（行 3 带 = 行 1..3 共 96 高）";
+        assert regionEquals(s4a, s4b, 0, 0, 199, 31)
+            : "F08 脏区：跨行合并段（锚 raw0，y<32）hover 迁移后逐位不变";
+
         // 表头像素：fillBase 底 + 底部 1px 分隔 token
         JTableHeader ph = pt.getTableHeader();
         ph.setSize(400, 36);
@@ -5034,6 +5274,27 @@ class AstTableCore extends JComponent {
             for (int x = x0; x <= x1; x++)
                 if (a.getRGB(x, y) != b.getRGB(x, y)) return false;
         return true;
+    }
+
+    /**
+     * F08 脏区语义断言辅助：两帧差异是否<b>完全限于</b> [x0..x1]×[y0..y1] 矩形内
+     * （矩形外逐位相同）——hover 行带并集 repaint 的像素不变论证（带外无墨迹变化）。
+     */
+    private static boolean diffConfined(BufferedImage a, BufferedImage b, int x0, int y0, int x1, int y1) {
+        int w = Math.min(a.getWidth(), b.getWidth()), h = Math.min(a.getHeight(), b.getHeight());
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                if ((x < x0 || x > x1 || y < y0 || y > y1) && a.getRGB(x, y) != b.getRGB(x, y))
+                    return false;
+        return true;
+    }
+
+    /** F08 脏区语义断言辅助：[x0..x1]×[y0..y1] 矩形内是否存在任一像素差异（防空转断言）。 */
+    private static boolean anyDiff(BufferedImage a, BufferedImage b, int x0, int y0, int x1, int y1) {
+        for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++)
+                if (a.getRGB(x, y) != b.getRGB(x, y)) return true;
+        return false;
     }
 
     /** 无窗口递归布局（自检离屏绘制用）。 */
