@@ -34,7 +34,8 @@ import java.util.Map;
  * <ul>
  *   <li><b>布局</b>：标签列宽 = 最宽行标签（fontBase 度量，上限 {@link #LABEL_MAX_W}=160px
  *       省略号）+ spaceXs 内边距；时间轴带 = caption 字高 + spaceXs；行高 {@link #ROW_H}=32
- *       （default 档）；条高 = 行高 − 2×{@link #BAR_V_INSET}（上下各留 4px）。</li>
+ *       （default 档）；条高 = 行高 − 2×{@link #BAR_V_INSET}（上下各留 4px）；
+ *       preferred 高度 = 轴带 + <b>行数 × 行高</b> + 底部余量（全行计入，末行不截断）。</li>
  *   <li><b>时间轴</b>：值域 = 全部条极值 ±5% 边距（退化域 ±10%+1 扩张，AstLineChart 同式）；
  *       均分 {@link #TICK_SEGMENTS}=5 段取整点 ms；标签格式时长自适应
  *       {@link #formatTick(long, long)}（≤48h → HH:mm；≤90 天 → MM-dd；否则 yyyy-MM-dd，
@@ -204,6 +205,7 @@ public class AstGantt extends AstDisplayComponent {
         this.data = d;
         cancelDrag();
         cancelHover();
+        revalidate(); // 行数变化 → preferred 高度变化，容器须重排（AstTable 先例）
         repaint();
     }
 
@@ -409,7 +411,18 @@ public class AstGantt extends AstDisplayComponent {
 
     // ==================== 绘制 ====================
 
-    @Override public Dimension getPreferredSize() { return new Dimension(480, 200); }
+    /**
+     * 首选尺寸：高度计入<b>全部行</b>——轴带 + 行数 × 行高 + 底部 spaceXs 余量
+     * （用户实测缺陷：旧值硬编码 200，6 行 × 32 + 轴带 ≈ 23 = 215 &gt; 200 → 末行
+     * （如 demo「OP60 终检」）下缘被裁 ~15px；任何按 preferred 装配的容器
+     * （BorderLayout/JScrollPane 视口等）都会复现）。少行数据保持旧观感下限 200
+     * （此前全行数一律 200，小数据不缩成窄条）。宽度维持 480 基准（图表横向自适应）。
+     */
+    @Override public Dimension getPreferredSize() {
+        int rows = data == null ? 0 : data.getRowCount();
+        int content = bandTop() + rows * ROW_H + theme().getSpaceXs();
+        return new Dimension(480, Math.max(200, content));
+    }
 
     @Override
     protected void paintComponent(Graphics g) {
@@ -952,6 +965,43 @@ public class AstGantt extends AstDisplayComponent {
         assertContrast(g.nowInk(), fb, "gantt now line vs fillBlank", 3f);
         assertContrast(g.nowInk(), fbase, "gantt now line vs fillBase", 3f);
         assertContrast(theme().getTextPrimary(), fb, "gantt row label vs fillBlank");
+
+        // ---- preferred 全行高度计入（用户实测缺陷：末行「OP60 终检」下半截断——
+        //      旧 getPreferredSize 硬编码 200，6 行 × 32 + 轴带 23 = 215 > 200，裁 15px；
+        //      公式从绘制代码提取：行带区 = bandTop() + rowCount × ROW_H）----
+        {
+            final int N = 6; // 与 demo 同规模：OP10~OP60 六行
+            java.util.List<java.util.List<GanttBar>> rows6 =
+                    new java.util.ArrayList<java.util.List<GanttBar>>();
+            java.util.List<String> labels6 = new java.util.ArrayList<String>();
+            for (int i = 0; i < N; i++) {
+                rows6.add(java.util.Arrays.asList(
+                        new GanttBar(BASE + i * H, BASE + (i + 2) * H, "OP" + (i + 1) * 10, 1)));
+                labels6.add("OP" + (i + 1) * 10);
+            }
+            GanttData d6 = new GanttData(labels6, rows6);
+            AstGantt g6 = new AstGantt();
+            g6.setGanttData(d6);
+            Dimension pref6 = g6.getPreferredSize();
+            int axis6 = g6.axisBandHeight();
+            assert pref6.height >= N * ROW_H + axis6 + theme().getSpaceXs()
+                    : "preferred 高度须计入全部行（轴带+行数×行高+余量）, got " + pref6.height
+                    + " need " + (N * ROW_H + axis6 + theme().getSpaceXs());
+            // 离屏以 preferred 尺寸绘制：末行条墨迹 bbox 完整落在组件高度内（底部 ≥2px 余量）
+            g6.setSize(pref6.width, pref6.height);
+            java.awt.image.BufferedImage img6 = g6.render();
+            Color ink6 = g6.categoryColor(1);
+            int maxY6 = -1;
+            for (int y = img6.getHeight() - 1; y >= 0 && maxY6 < 0; y--)
+                for (int x = 0; x < img6.getWidth(); x++)
+                    if (pixelClose(img6.getRGB(x, y), ink6, 10)) { maxY6 = y; break; }
+            assert maxY6 >= 0 : "应有条墨迹（末行条已绘制）";
+            int expBottom6 = g6.bandTop() + N * ROW_H - BAR_V_INSET; // 末行条底 = 行带底 − 条下留白
+            assert maxY6 >= expBottom6 - 2
+                    : "末行条应完整绘制到底, maxY=" + maxY6 + " exp=" + expBottom6;
+            assert maxY6 <= pref6.height - 2
+                    : "末行条底须落在组件高度内（≥2px 余量）, maxY=" + maxY6 + " H=" + pref6.height;
+        }
 
         // 暗色主题：派生墨随主题重解析 + 双主题对比度（AstWaferMap ⑹ 同款镜像）
         String savedTheme = theme().getName();
