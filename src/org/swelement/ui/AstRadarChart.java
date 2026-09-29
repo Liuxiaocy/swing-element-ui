@@ -31,6 +31,8 @@ public class AstRadarChart extends AstChart {
     private static final int MARK_R = 4;
     /** 多边形描边宽（px，主题不管的图形量）。 */
     private static final float STROKE_W = 2f;
+    /** 维度标签与最外网格多边形的间隙（px）：标签包围盒沿轴向外移的保底距离（缺陷2）。 */
+    private static final int RADAR_LABEL_GAP = 4;
 
     private Double maxOverride;
 
@@ -100,18 +102,17 @@ public class AstRadarChart extends AstChart {
             poly.closePath();
             g2.draw(poly);
         }
-        // 轴线 + 维度标签
+        // 轴线 + 维度标签（标签沿轴向外移出网格线，用户实测缺陷2——原锚点半径
+        // r+spaceXs 上居中绘制，包围盒内半压在最外网格多边形上不清晰）
         for (int i = 0; i < n; i++) {
             double ang = polar.axisAngle(i);
             double[] tip = PolarCoord.toCartesian(cx, cy, r, ang);
             g2.setColor(theme().getBorderLighter());
             g2.drawLine(cx, cy, (int) Math.round(tip[0]), (int) Math.round(tip[1]));
-            double[] lp = PolarCoord.toCartesian(cx, cy, r + theme().getSpaceXs(), ang);
             String label = i < d.getCategories().size() ? d.getCategories().get(i)
                     : AstMessages.getFmt("radar.dimension", String.valueOf(i));
             g2.setColor(axisTextColor(theme()));
-            g2.drawString(label, (float) (lp[0] - capFm.stringWidth(label) / 2.0),
-                    (float) (lp[1] + capFm.getAscent() / 2.0));
+            drawRadarLabel(g2, capFm, cx, cy, r, ang, label);
         }
         // 查看点位辅助线（用户需求）：hover 维度的轴线加亮为 borderBase 1.5px——
         // 与加亮的网格同档、亮于其余轴线，明确指示当前查看的是哪个维度的数据
@@ -222,6 +223,25 @@ public class AstRadarChart extends AstChart {
     /** 雷达半径：绘图区内切圆半径 − 标签 margin。 */
     private int radarRadius(Rectangle plot, FontMetrics capFm) {
         return Math.max(20, Math.min(plot.width, plot.height) / 2 - capFm.getHeight() - theme().getSpaceXs());
+    }
+
+    /**
+     * 维度标签外移绘制（用户实测缺陷2：标签文字压在网格线上不清晰）。
+     * 锚点沿轴向外平移，使文字包围盒（宽 w、字形带 [−ascent, +descent]）内<b>任意点</b>
+     * 在轴向单位向量 u=(sinθ, −cosθ) 上的投影 ≥ r + {@value #RADAR_LABEL_GAP}——按轴向
+     * 分量展开即得八向对齐效果：右轴（|u.x| 大）等效左对齐向外（左缘贴间隙）、左轴右对齐、
+     * 顶/底轴水平居中（底/顶边贴间隙）、对角轴近角贴间隙。包围盒整体位于半径 r 的外接圆
+     * 之外 ⇒ 与最外网格多边形恒无交叠（环多边形内接于该圆）。基线中心点距离：
+     * {@code D = r + GAP + (w/2)·|ux| + (uy>0 ? ascent : descent)·|uy|}。
+     */
+    private void drawRadarLabel(Graphics2D g2, FontMetrics fm, int cx, int cy, int r,
+                                double angleDeg, String label) {
+        int w = fm.stringWidth(label);
+        double rad = Math.toRadians(angleDeg);
+        double ux = Math.sin(rad), uy = -Math.cos(rad);
+        double vert = uy > 0 ? fm.getAscent() : fm.getDescent();
+        double dist = r + RADAR_LABEL_GAP + (w / 2.0) * Math.abs(ux) + vert * Math.abs(uy);
+        g2.drawString(label, (float) (cx + ux * dist - w / 2.0), (float) (cy + uy * dist));
     }
 
     /** 各维值域上界：maxOverride 优先，否则可见数据该维最大值向上 nice（无有效数据为 1）。 */
@@ -427,10 +447,10 @@ public class AstRadarChart extends AstChart {
                 Rectangle p8 = radar.lastPlotRect();
                 int cy8 = p8.y + p8.height / 2;
                 int r8 = radar.radarRadiusForTest(p8, capFm);
-                int ringY8 = cy8 - r8; // 最外环线 y；维度 0 标签以 ringY8 − spaceXs 为绘制中心
+                int ringY8 = cy8 - r8; // 最外环线 y；维度 0 标签带位于环线上方（外移后底边贴 ringY8 − GAP）
                 int numBaseline8 = ringY8 + capFm.getAscent(); // 内移后绘制基线（与 paint 同式）
                 int numTop8 = numBaseline8 - capFm.getAscent(); // 数字像素带顶
-                int labAnchor8 = ringY8 - theme().getSpaceXs(); // 维度 0 标签像素带中心
+                int labAnchor8 = ringY8 - RADAR_LABEL_GAP - capFm.getHeight() / 2; // 维度 0 标签像素带中心（外移后）
                 assert numBaseline8 > ringY8
                         : "最外环数字基线应在环线内侧（内移生效）, numBaseline=" + numBaseline8
                                 + " ringY=" + ringY8;
@@ -448,11 +468,82 @@ public class AstRadarChart extends AstChart {
                         leaked = colorNear(im8, xx, yy, textC8, 60);
                 assert !leaked : "环线上方不应再有环档数字墨水（内移生效）";
             }
+
+            // ⑨（用户实测缺陷2）维度标签外移出网格线：8 轴雷达——最外网格多边形（半径 r
+            // 的内接八边形）之外的墨迹只有维度标签（轴线/环线止于 r、环档数字与系列
+            // 多边形均在 r 内）。断言：轴向楔形内 (r+1.5, r+GAP−1) 环带无墨迹（标签与
+            // 网格 AA 缘之间保有间隙带）、r+GAP−1 之外确有标签墨迹（外移生效）、标签墨迹
+            // 到对应顶点的最近距离 ≥ GAP − 1.5（AA 容差）。墨迹判定走 alpha 通道（与
+            // 主题颜色无关）——暗色主题复跑同一断言（token 派生色不破）。
+            assertLabelsOutsideGrid("element-light");
+            assertLabelsOutsideGrid("element-dark");
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }
 
         System.out.println("AstRadarChart self-check OK");
+    }
+
+    /**
+     * ⑨ 自检辅助（用户实测缺陷2）：在指定主题下构造 8 轴雷达（setMax 锁值域使系列
+     * 顶点远离最外环——只有标签墨迹出现在环外）离屏渲染并做标签外移像素断言；
+     * 渲染后恢复原主题现场。断言内容见 selfCheck ⑨ 注释。
+     */
+    private void assertLabelsOutsideGrid(String themeName) {
+        String saved = org.swelement.core.theme.ThemeManager.getCurrent().getName();
+        try {
+            org.swelement.core.theme.ThemeManager.setCurrent(themeName);
+            ChartData d8 = new ChartData(java.util.Arrays.asList(
+                    "维度一", "维度二", "维度三", "维度四",
+                    "维度五", "维度六", "维度七", "维度八"));
+            d8.addSeries(new Series("S", 400d, 500d, 600d, 700d, 700d, 600d, 500d, 400d));
+            d8.addSeries(new Series("T", 300d, 400d, 500d, 600d, 500d, 400d, 300d, 200d));
+            AstRadarChart rc = new AstRadarChart(d8);
+            rc.setMax(1000d); // 系列顶点 0.7R——环外墨迹只有维度标签（探针前提）
+            rc.setSize(480, 480);
+            BufferedImage im = render(rc);
+            Rectangle p8 = rc.lastPlotRect();
+            FontMetrics capFm = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB)
+                    .createGraphics().getFontMetrics(
+                            org.swelement.core.theme.ThemeManager.getCurrent().getFontCaption());
+            int ccx = p8.x + p8.width / 2, ccy = p8.y + p8.height / 2;
+            int rr = rc.radarRadiusForTest(p8, capFm);
+            PolarCoord polar8 = new PolarCoord(8);
+            for (int i = 0; i < 8; i++) {
+                double ang = polar8.axisAngle(i);
+                double[] vtip = PolarCoord.toCartesian(ccx, ccy, rr, ang);
+                boolean gapInk = false, beyondInk = false;
+                double minVertexDist = Double.MAX_VALUE;
+                int x0 = Math.max(0, ccx - rr - 80), x1 = Math.min(im.getWidth(), ccx + rr + 80);
+                int y0 = Math.max(0, ccy - rr - 80), y1 = Math.min(im.getHeight(), ccy + rr + 80);
+                for (int y = y0; y < y1; y++) {
+                    for (int x = x0; x < x1; x++) {
+                        if (((im.getRGB(x, y) >>> 24) & 0xFF) < 200) continue; // 墨迹=alpha（主题无关）
+                        double dx = x - ccx, dy = y - ccy;
+                        double dist = Math.sqrt(dx * dx + dy * dy);
+                        if (dist <= rr + 1.5 || dist > rr + 80) continue; // 网格 AA 缘内/扫描窗外
+                        double deg = Math.toDegrees(Math.atan2(dx, -dy));
+                        if (deg < 0) deg += 360d;
+                        double diff = Math.abs(deg - ang);
+                        diff = Math.min(diff, 360d - diff);
+                        if (diff > 16.5) continue; // 轴向楔形（±16.5°，邻轴标签不入界）
+                        if (dist < rr + RADAR_LABEL_GAP - 1) {
+                            gapInk = true; // 间隙带内出现墨迹 = 标签贴/压网格线
+                        } else {
+                            beyondInk = true;
+                            double vd = Math.hypot(x - vtip[0], y - vtip[1]);
+                            minVertexDist = Math.min(minVertexDist, vd);
+                        }
+                    }
+                }
+                assert !gapInk : themeName + " 轴" + i + " 间隙带内不应有标签墨迹（标签压网格线）";
+                assert beyondInk : themeName + " 轴" + i + " 顶点外应有维度标签墨迹（外移生效）";
+                assert minVertexDist >= RADAR_LABEL_GAP - 1.5
+                        : themeName + " 轴" + i + " 标签墨迹距顶点应 ≥ 间隙, got " + minVertexDist;
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(saved);
+        }
     }
 
     private ChartData sample() {

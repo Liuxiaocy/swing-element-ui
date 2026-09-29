@@ -1116,6 +1116,141 @@ public class AstLineChart extends AstChart {
             lrt.hoverCategory = -1;
             lrt.hoverSeries = -1;
             lrt.setZoomEnabled(false);
+
+            // ⑬（用户实测缺陷1）横轴类目标签拥挤治理：默认态逐字节不变 + 抽稀不交叠 + 斜排预算。
+            // a) 默认态红线：12 个放得下的短标签——paintXLabels 新路径 vs 桩内逐语句复刻的
+            //    修复前旧循环，samePixels 逐位一致（两级策略只在「放不下」时介入）
+            class XStub extends AstChart {
+                final boolean legacy;
+                final List<String> cats;
+                XStub(boolean legacy, List<String> cats) { this.legacy = legacy; this.cats = cats; }
+                @Override
+                protected Point axisInsets(FontMetrics fm) { return new Point(30, 18); }
+                @Override
+                protected void paintPlot(Graphics2D g2, Rectangle plot, float enterP, float tweenP) {
+                    CategoryScale cs = new CategoryScale(cats.size());
+                    if (!legacy) {
+                        paintXLabels(g2, plot, cs, cats);
+                        return;
+                    }
+                    // —— 修复前旧循环逐语句复刻（samePixels 基线 oracle）——
+                    g2.setFont(theme().getFontCaption());
+                    FontMetrics fm = g2.getFontMetrics();
+                    g2.setColor(axisTextColor(theme()));
+                    int y = plot.y + plot.height + zoomBandStripHeight()
+                            + theme().getSpaceXs() + fm.getAscent();
+                    int n = Math.min(cats.size(), cs.getCount());
+                    for (int i = 0; i < n; i++) {
+                        String label = cats.get(i);
+                        int lw = fm.stringWidth(label);
+                        float cx = (float) (plot.x + cs.bandCenter(i) * plot.width);
+                        g2.drawString(label, cx - lw / 2f, y);
+                    }
+                }
+                @Override
+                protected HoverInfo locateHover(int px, int py) { return null; }
+                @Override
+                protected List<Integer> hitTestBrush(Rectangle selection) {
+                    return java.util.Collections.<Integer>emptyList();
+                }
+                @Override
+                protected List<double[]> brushPoints(List<Integer> indices) {
+                    return java.util.Collections.<double[]>emptyList();
+                }
+            }
+            List<String> cats12 = new ArrayList<String>();
+            for (int i = 0; i < 12; i++) cats12.add(String.valueOf(i + 1));
+            XStub stubNew = new XStub(false, cats12);
+            XStub stubOld = new XStub(true, cats12);
+            stubNew.setSize(480, 320);
+            stubOld.setSize(480, 320);
+            assert samePixels(render(stubNew), render(stubOld))
+                    : "⑬a 默认态（标签放得下）渲染应与修复前逐字节一致";
+
+            // b) 抽稀：120 个 "HH:mm:ss.SSS" 长类目 × 400px 窄图（实时模式实测口径）——
+            //    横轴文字带墨迹竖簇互不交叠（相邻簇间隙 ≥ 最小间隙 − AA 容差）、簇数 =
+            //    抽稀网格期望（i % N == 0）、首标签恒显（簇 0 横跨带 0 中心）
+            List<String> cats120 = new ArrayList<String>();
+            for (int i = 0; i < 120; i++) {
+                cats120.add(String.format("%02d:%02d:%02d.%03d", 10, 8, i % 60, (i * 37) % 1000));
+            }
+            ChartData d120 = new ChartData(cats120);
+            double[] v120 = new double[120];
+            for (int i = 0; i < 120; i++) v120[i] = 20d + (i % 7);
+            d120.addSeries(new Series("RT", v120));
+            AstLineChart l120 = new AstLineChart(d120);
+            l120.setSize(400, 300);
+            BufferedImage img120 = render(l120);
+            Rectangle plot120 = l120.lastPlotRect();
+            java.awt.Graphics2D g120 = img120.createGraphics();
+            FontMetrics fm120 = g120.getFontMetrics(theme().getFontCaption());
+            g120.dispose();
+            int maxW120 = 0;
+            for (String s : cats120) maxW120 = Math.max(maxW120, fm120.stringWidth(s));
+            double pitch120 = plot120.width / 120d;
+            assert maxW120 + X_LABEL_MIN_GAP > pitch120 && maxW120 + X_LABEL_MIN_GAP <= plot120.width
+                    : "⑬b 前置：400px 窄图应触发抽稀而非斜排, maxW=" + maxW120
+                      + " pitch=" + pitch120 + " plotW=" + plot120.width;
+            int stride120 = Math.max(1, (int) Math.ceil((maxW120 + X_LABEL_MIN_GAP) / pitch120));
+            int expCount120 = (120 - 1) / stride120 + 1;
+            int bandTop120 = plot120.y + plot120.height + theme().getSpaceXs();
+            java.util.List<int[]> clusters120 = xLabelInkClusters(img120, plot120,
+                    bandTop120, bandTop120 + fm120.getHeight());
+            assert clusters120.size() == expCount120
+                    : "⑬b 抽稀簇数应 = 网格期望, got " + clusters120.size() + " exp " + expCount120
+                      + " (stride=" + stride120 + ")";
+            for (int ci = 1; ci < clusters120.size(); ci++) {
+                int gapPx = clusters120.get(ci)[0] - clusters120.get(ci - 1)[1] - 1;
+                assert gapPx >= X_LABEL_MIN_GAP - 2
+                        : "⑬b 相邻标签墨迹簇应保有最小间隙, gap=" + gapPx;
+            }
+            float cx0 = plot120.x + (float) ((0.5d / 120d) * plot120.width);
+            assert clusters120.get(0)[0] <= cx0 + 2 && clusters120.get(0)[1] >= cx0 - 2
+                    : "⑬b 首标签应恒显（簇 0 横跨带 0 中心）";
+
+            // c) 斜排：130px 窄图 × 6 个 12 字符时间戳（单标签宽 + 间隙 > 轴宽）——45°
+            //    旋转生效：x 轴下边距加高预算使 plot 恰缩短该量（对照同尺寸短标签图）、
+            //    标签墨迹垂入单行带之下、且不出组件底缘（预算内不被裁剪）
+            List<String> catsRot = new ArrayList<String>();
+            for (int i = 0; i < 6; i++) catsRot.add(String.format("10:08:%02d.123", 10 + i));
+            ChartData dRot = new ChartData(catsRot);
+            dRot.addSeries(new Series("R", 21d, 22d, 23d, 24d, 25d, 26d));
+            AstLineChart lrot = new AstLineChart(dRot);
+            lrot.setSize(130, 170);
+            BufferedImage imgRot = render(lrot);
+            Rectangle plotRot = lrot.lastPlotRect();
+            java.awt.Graphics2D gRot = imgRot.createGraphics();
+            FontMetrics fmRot = gRot.getFontMetrics(theme().getFontCaption());
+            gRot.dispose();
+            int maxWRot = 0;
+            for (String s : catsRot) maxWRot = Math.max(maxWRot, fmRot.stringWidth(s));
+            assert maxWRot + X_LABEL_MIN_GAP > plotRot.width
+                    : "⑬c 前置：130px 窄图应触发斜排, maxW=" + maxWRot + " plotW=" + plotRot.width;
+            int expBudget = Math.max(0, (int) Math.ceil(X_LABEL_DIAG * (maxWRot + fmRot.getHeight()))
+                    + theme().getSpaceXs() - (fmRot.getHeight() + theme().getSpaceXs()));
+            List<String> catsShort = new ArrayList<String>();
+            for (int i = 0; i < 6; i++) catsShort.add(String.valueOf(i + 1));
+            ChartData dShort = new ChartData(catsShort);
+            dShort.addSeries(new Series("R", 21d, 22d, 23d, 24d, 25d, 26d));
+            AstLineChart lshort = new AstLineChart(dShort);
+            lshort.setSize(130, 170);
+            render(lshort);
+            assert lshort.lastPlotRect().height - plotRot.height == expBudget
+                    : "⑬c 斜排应使 x 轴下边距加高预算, diff="
+                      + (lshort.lastPlotRect().height - plotRot.height) + " exp=" + expBudget;
+            int bandBottomRot = plotRot.y + plotRot.height + theme().getSpaceXs()
+                    + fmRot.getHeight();
+            boolean inkBelow = false, inkAtEdge = false;
+            for (int yy = bandBottomRot + 1; yy < imgRot.getHeight(); yy++) {
+                for (int xx = 0; xx < imgRot.getWidth(); xx++) {
+                    if (((imgRot.getRGB(xx, yy) >>> 24) & 0xFF) >= 200) {
+                        inkBelow = true;
+                        if (yy >= imgRot.getHeight() - 1) inkAtEdge = true;
+                    }
+                }
+            }
+            assert inkBelow : "⑬c 斜排标签墨迹应垂入单行带之下（45° 生效）";
+            assert !inkAtEdge : "⑬c 斜排标签不应触组件底缘（预算内不被裁剪）";
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }
@@ -1248,7 +1383,7 @@ public class AstLineChart extends AstChart {
         return n;
     }
 
-    private static BufferedImage render(AstLineChart c) {
+    private static BufferedImage render(AstChart c) {
         BufferedImage bi = new BufferedImage(Math.max(1, c.getWidth()),
                 Math.max(1, c.getHeight()), BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = bi.createGraphics();
@@ -1281,6 +1416,39 @@ public class AstLineChart extends AstChart {
         c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_PRESSED, stamp, mods, x1, y1, 1, false));
         c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_DRAGGED, stamp, mods, x2, y2, 1, false));
         c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_RELEASED, stamp, mods, x2, y2, 1, false));
+    }
+
+    /**
+     * ⑬ 自检辅助：在 [y0,y1) 行带内按列扫描墨迹（alpha ≥ 200，与主题无关），相邻列
+     * 间隙 ≤ 5px 的合并为一个竖簇（AA 碎片与字形内小间隙——冒号/点号侧距可达 4~5px
+     * ——同簇；标签间墨迹间隙 ≥ 最小间隙 8px − AA 2px = 6px，恒不误并），返回升序
+     * 簇列表 {x0, x1}。x 扫描限 plot 横向范围 ±2px。
+     */
+    private static List<int[]> xLabelInkClusters(BufferedImage img, Rectangle plot, int y0, int y1) {
+        List<int[]> clusters = new ArrayList<int[]>();
+        int xStart = Math.max(0, plot.x - 2);
+        int xEnd = Math.min(img.getWidth(), plot.x + plot.width + 2);
+        int yStart = Math.max(0, y0), yEnd = Math.min(img.getHeight(), y1);
+        int[] cur = null;
+        int blankRun = 0;
+        for (int x = xStart; x < xEnd; x++) {
+            boolean ink = false;
+            for (int y = yStart; y < yEnd && !ink; y++) {
+                ink = ((img.getRGB(x, y) >>> 24) & 0xFF) >= 200;
+            }
+            if (ink) {
+                if (cur == null || blankRun > 5) {
+                    cur = new int[]{x, x};
+                    clusters.add(cur);
+                } else {
+                    cur[1] = x;
+                }
+                blankRun = 0;
+            } else if (cur != null) {
+                blankRun++;
+            }
+        }
+        return clusters;
     }
 
     public static void main(String[] args) { new AstLineChart().selfCheck(); }
