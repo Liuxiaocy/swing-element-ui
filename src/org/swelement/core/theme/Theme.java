@@ -23,6 +23,9 @@ import java.awt.Font;
  *   <li>文字色分五个层级：Primary、Regular、Secondary、Placeholder、Disabled</li>
  *   <li>边框色和填充色提供视觉层次</li>
  *   <li>扩展方法支持动态查询非预定义的设计 token</li>
+ *   <li>派生 token 的 default 实现是语义源与自定义主题回退；两个内置主题以
+ *       {@code static final} 字段覆写（构造期一次派生，paint 期取值零分配，perf 2026-09-29，
+ *       值与 default 公式逐位一致，ThemeManager.selfCheck 双锚定）</li>
  * </ul>
  */
 public interface Theme {

@@ -2,6 +2,8 @@ package org.swelement.core.theme;
 
 import java.awt.Color;
 import java.awt.Font;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import org.swelement.core.ElementTheme;
 
@@ -26,9 +28,9 @@ import org.swelement.core.ElementTheme;
  *
  * <h3>状态派生</h3>
  * <p>
- * {@code hoverSurface}/{@code pressSurface} <b>不覆写</b>：默认公式（hover 向亮 20%、
- * press 向暗 10%）在 dark 表面上即 Radiance dark 的 surfaceBright/Dim 叠加语义，
- * 且全状态对比度矩阵断言通过。
+ * {@code hoverSurface}/{@code pressSurface} 公式与浅色主题一致（hover 向亮 20%、
+ * press 向暗 10%，即 Radiance dark 的 surfaceBright/Dim 叠加语义），全状态对比度
+ * 矩阵断言通过；perf 2026-09-29 起以值键 LRU 缓存覆写（同面重复派生免分配，值逐位不变）。
  * </p>
  *
  * @see ThemeManager
@@ -116,6 +118,57 @@ public class ElementDarkTheme implements Theme {
     /** 大号字体 18px */
     private static final Font FONT_LARGE = ElementTheme.familyFont(Font.PLAIN, 18);
 
+    // ==================== 派生 token（static final 字段，perf 2026-09-29） ====================
+    // 原为 Theme 接口 default 方法：每次调用现算（getDangerText 走默认公式、
+    // getPrimaryTextDeep 跑 ensureContrast、getPrimaryBorderTint 跑 composite），
+    // paint 期高频取用是每帧分配热点。落构造期一次算好的静态字段，值=原公式结果
+    // 逐位不变（ThemeManager.selfCheck 以「同实例 + 值与旧公式逐位相等」双锚定）；
+    // 接口 default 保留作自定义主题回退。
+
+    /** 危险文字色：暗色语义别名 danger（对 fillBlank #141414 已 6.36:1 达标）。 */
+    private static final Color DANGER_TEXT = DANGER;
+
+    /** 主色淡染填充面：默认公式 dark 分支——α18 主色半透明（调用方叠加在自身底色上）。 */
+    private static final Color PRIMARY_FILL_TINT =
+            new Color(PRIMARY.getRed(), PRIMARY.getGreen(), PRIMARY.getBlue(), 18);
+
+    /** 主色淡染描边：默认公式 dark 分支——α60 主色对 fillBase 合成的不透明淡染。 */
+    private static final Color PRIMARY_BORDER_TINT = ElementTheme.composite(
+            new Color(PRIMARY.getRed(), PRIMARY.getGreen(), PRIMARY.getBlue(), 60), FILL_BASE);
+
+    /** 主色深文字变体：默认公式 dark 分支——ensureContrast(PRIMARY, FILL_BLANK, 4.5)
+     *  派生（dark primary 对 fillBlank 6.63:1 本达标，原样返回）。 */
+    private static final Color PRIMARY_TEXT_DEEP =
+            ElementTheme.ensureContrast(PRIMARY, FILL_BLANK, 4.5f);
+
+    /** 深色 tooltip 表面：默认公式历史字面值 #303133。 */
+    private static final Color TOOLTIP_DARK_BG = new Color(0x30, 0x31, 0x33);
+
+    /** 深色 tooltip 文字：默认公式白色。 */
+    private static final Color TOOLTIP_DARK_FG = Color.WHITE;
+
+    // hover/press 表面派生缓存（perf 2026-09-29）：surface 入参是有限 token 集
+    //（fillBlank/fillBase/派生底等），按 ARGB 值键 LRU 缓存 lighten/darken 结果，
+    // 同面重复派生免分配；值与接口默认公式逐位一致（selfCheck equals 断言锚定）。
+    /** 单方向表面派生缓存上限（hover 与 press 各一张表）。 */
+    private static final int SURFACE_MEMO_MAX = 32;
+
+    private static final LinkedHashMap<Integer, Color> HOVER_SURFACE_MEMO =
+            new LinkedHashMap<Integer, Color>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<Integer, Color> eldest) {
+                    return size() > SURFACE_MEMO_MAX;
+                }
+            };
+
+    private static final LinkedHashMap<Integer, Color> PRESS_SURFACE_MEMO =
+            new LinkedHashMap<Integer, Color>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<Integer, Color> eldest) {
+                    return size() > SURFACE_MEMO_MAX;
+                }
+            };
+
     /**
      * 获取主题名称。
      *
@@ -133,11 +186,11 @@ public class ElementDarkTheme implements Theme {
     public Color getInfo() { return INFO; }
 
     /**
-     * 危险文字色：暗色语义下不覆写深化——danger {@code #F56C6C} 对 fillBlank
+     * 危险文字色：暗色语义下不深化——danger {@code #F56C6C} 对 fillBlank
      * {@code #141414} 已 6.36:1（≥4.5 达标），红字文本直接用 {@link #getDanger()}。
      */
     @Override
-    public Color getDangerText() { return getDanger(); }
+    public Color getDangerText() { return DANGER_TEXT; }
 
     /** 深色主题标记（组件状态派生公式据此分支）。 */
     public boolean isDark() { return true; }
@@ -175,6 +228,43 @@ public class ElementDarkTheme implements Theme {
     public Font getFontSmall() { return FONT_SMALL; }
     public Font getFontBase() { return FONT_BASE; }
     public Font getFontLarge() { return FONT_LARGE; }
+
+    // 派生 token 覆写（static final 字段；值与接口默认公式逐位一致，ThemeManager.selfCheck 锚定）
+    @Override
+    public Color getPrimaryFillTint() { return PRIMARY_FILL_TINT; }
+    @Override
+    public Color getPrimaryBorderTint() { return PRIMARY_BORDER_TINT; }
+    @Override
+    public Color getPrimaryTextDeep() { return PRIMARY_TEXT_DEEP; }
+    @Override
+    public Color getTooltipDarkBg() { return TOOLTIP_DARK_BG; }
+    @Override
+    public Color getTooltipDarkFg() { return TOOLTIP_DARK_FG; }
+
+    // hover/press 表面派生（值键 LRU 缓存，公式同接口默认：hover=lighten 20%、press=darken 90%）
+    @Override
+    public Color hoverSurface(Color surface) {
+        int key = surface.getRGB();
+        synchronized (HOVER_SURFACE_MEMO) {
+            Color cached = HOVER_SURFACE_MEMO.get(key);
+            if (cached != null) return cached;
+            Color computed = ElementTheme.lighten(surface, 0.2f);
+            HOVER_SURFACE_MEMO.put(key, computed);
+            return computed;
+        }
+    }
+
+    @Override
+    public Color pressSurface(Color surface) {
+        int key = surface.getRGB();
+        synchronized (PRESS_SURFACE_MEMO) {
+            Color cached = PRESS_SURFACE_MEMO.get(key);
+            if (cached != null) return cached;
+            Color computed = ElementTheme.darken(surface, 0.9f);
+            PRESS_SURFACE_MEMO.put(key, computed);
+            return computed;
+        }
+    }
 
     /**
      * 根据键名获取颜色值。
@@ -296,8 +386,8 @@ public class ElementDarkTheme implements Theme {
         assert theme.getFont("nonexistent") == null : "getFont(nonexistent) should return null";
         assert theme.getFont(null) == null : "getFont(null) should return null";
 
-        // 派生公式契约：dark 主题不覆写 hover/press，沿用基类默认公式
-        // （hover=20% 提亮、press=90% 压暗 —— Radiance dark 的 surfaceBright/Dim 叠加语义）
+        // 派生公式契约：dark 主题 hover/press 公式沿用接口默认（hover=20% 提亮、
+        // press=90% 压暗 —— Radiance dark 的 surfaceBright/Dim 叠加语义），仅加值键缓存
         Color probe = new Color(0x40, 0x9E, 0xFF);
         assert theme.hoverSurface(probe).equals(ElementTheme.lighten(probe, 0.2f)) : "hoverSurface 契约";
         assert theme.pressSurface(probe).equals(ElementTheme.darken(probe, 0.9f)) : "pressSurface 契约";

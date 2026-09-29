@@ -2,6 +2,8 @@ package org.swelement.core.theme;
 
 import java.awt.Color;
 import java.awt.Font;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import org.swelement.core.ElementTheme;
 
@@ -98,6 +100,52 @@ public class ElementLightTheme implements Theme {
     /** 大号字体 18px */
     private static final Font FONT_LARGE = ElementTheme.familyFont(Font.PLAIN, 18);
 
+    // ==================== 派生 token（static final 字段，perf 2026-09-29） ====================
+    // 原为 Theme 接口 default 方法：每次调用现算（getDangerText 每次跑 ensureContrast
+    // 完整迭代）/现 new（getPrimaryFillTint 等），paint 期高频取用是每帧分配热点。
+    // 落构造期一次算好的静态字段，值=原公式结果逐位不变（ThemeManager.selfCheck
+    // 以「同实例 + 值与旧公式逐位相等」双锚定）；接口 default 保留作自定义主题回退。
+
+    /** 危险文字色：默认公式 ensureContrast(DANGER, FILL_BLANK, 4.5) 构造期算一次（#BE5454）。 */
+    private static final Color DANGER_TEXT = ElementTheme.ensureContrast(DANGER, FILL_BLANK, 4.5f);
+
+    /** 主色淡染填充面：默认公式 light 分支历史字面值 #ECF5FF。 */
+    private static final Color PRIMARY_FILL_TINT = new Color(0xEC, 0xF5, 0xFF);
+
+    /** 主色淡染描边：默认公式 light 分支历史字面值 #C6E2FF。 */
+    private static final Color PRIMARY_BORDER_TINT = new Color(0xC6, 0xE2, 0xFF);
+
+    /** 主色深文字变体：默认公式 light 分支历史字面值 #1D6FB5。 */
+    private static final Color PRIMARY_TEXT_DEEP = new Color(0x1D, 0x6F, 0xB5);
+
+    /** 深色 tooltip 表面：默认公式历史字面值 #303133。 */
+    private static final Color TOOLTIP_DARK_BG = new Color(0x30, 0x31, 0x33);
+
+    /** 深色 tooltip 文字：默认公式白色。 */
+    private static final Color TOOLTIP_DARK_FG = Color.WHITE;
+
+    // hover/press 表面派生缓存（perf 2026-09-29）：surface 入参是有限 token 集
+    //（fillBlank/fillBase/派生底等），按 ARGB 值键 LRU 缓存 lighten/darken 结果，
+    // 同面重复派生免分配；值与接口默认公式逐位一致（selfCheck equals 断言锚定）。
+    /** 单方向表面派生缓存上限（hover 与 press 各一张表）。 */
+    private static final int SURFACE_MEMO_MAX = 32;
+
+    private static final LinkedHashMap<Integer, Color> HOVER_SURFACE_MEMO =
+            new LinkedHashMap<Integer, Color>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<Integer, Color> eldest) {
+                    return size() > SURFACE_MEMO_MAX;
+                }
+            };
+
+    private static final LinkedHashMap<Integer, Color> PRESS_SURFACE_MEMO =
+            new LinkedHashMap<Integer, Color>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<Integer, Color> eldest) {
+                    return size() > SURFACE_MEMO_MAX;
+                }
+            };
+
     /**
      * 获取主题名称。
      *
@@ -140,6 +188,45 @@ public class ElementLightTheme implements Theme {
     public Font getFontSmall() { return FONT_SMALL; }
     public Font getFontBase() { return FONT_BASE; }
     public Font getFontLarge() { return FONT_LARGE; }
+
+    // 派生 token 覆写（static final 字段；值与接口默认公式逐位一致，ThemeManager.selfCheck 锚定）
+    @Override
+    public Color getDangerText() { return DANGER_TEXT; }
+    @Override
+    public Color getPrimaryFillTint() { return PRIMARY_FILL_TINT; }
+    @Override
+    public Color getPrimaryBorderTint() { return PRIMARY_BORDER_TINT; }
+    @Override
+    public Color getPrimaryTextDeep() { return PRIMARY_TEXT_DEEP; }
+    @Override
+    public Color getTooltipDarkBg() { return TOOLTIP_DARK_BG; }
+    @Override
+    public Color getTooltipDarkFg() { return TOOLTIP_DARK_FG; }
+
+    // hover/press 表面派生（值键 LRU 缓存，公式同接口默认：hover=lighten 20%、press=darken 90%）
+    @Override
+    public Color hoverSurface(Color surface) {
+        int key = surface.getRGB();
+        synchronized (HOVER_SURFACE_MEMO) {
+            Color cached = HOVER_SURFACE_MEMO.get(key);
+            if (cached != null) return cached;
+            Color computed = ElementTheme.lighten(surface, 0.2f);
+            HOVER_SURFACE_MEMO.put(key, computed);
+            return computed;
+        }
+    }
+
+    @Override
+    public Color pressSurface(Color surface) {
+        int key = surface.getRGB();
+        synchronized (PRESS_SURFACE_MEMO) {
+            Color cached = PRESS_SURFACE_MEMO.get(key);
+            if (cached != null) return cached;
+            Color computed = ElementTheme.darken(surface, 0.9f);
+            PRESS_SURFACE_MEMO.put(key, computed);
+            return computed;
+        }
+    }
 
     /**
      * 根据键名获取颜色值。

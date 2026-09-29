@@ -376,6 +376,40 @@ public final class ThemeManager {
                     : "dark primaryTextDeep 应为 ensureContrast 派生";
             setCurrent("element-light");
 
+            // 测试12.55（perf 2026-09-29）: 派生 token 落两内置主题 static final 字段 ——
+            // (a) 连取两次同实例（paint 期取 token 零分配、零派生计算）；
+            // (b) 值与接口默认公式逐位相等（字段构造期由同一公式算出，防缓存错值）。
+            // hover/press 表面派生为参数化方法，无法落单值字段，以值键 LRU 缓存
+            // 覆写达成同等的「同参同实例」保证。
+            for (Theme t : new Theme[]{ lightT, darkT }) {
+                String n = t.getName();
+                assert t.getDangerText() == t.getDangerText() : n + " dangerText 应为同实例（static final 字段）";
+                assert t.getPrimaryFillTint() == t.getPrimaryFillTint() : n + " primaryFillTint 应为同实例";
+                assert t.getPrimaryBorderTint() == t.getPrimaryBorderTint() : n + " primaryBorderTint 应为同实例";
+                assert t.getPrimaryTextDeep() == t.getPrimaryTextDeep() : n + " primaryTextDeep 应为同实例";
+                assert t.getTooltipDarkBg() == t.getTooltipDarkBg() : n + " tooltipDarkBg 应为同实例";
+                assert t.getTooltipDarkFg() == t.getTooltipDarkFg() : n + " tooltipDarkFg 应为同实例";
+                // (b) 值与接口默认公式逐位相等（覆写只许缓存，不许改值）
+                assert t.getDangerText().getRGB() == org.swelement.core.ElementTheme.ensureContrast(
+                        t.getDanger(), t.getFillBlank(), 4.5f).getRGB()
+                        : n + " dangerText 值应等于接口默认公式派生";
+                assert t.getTooltipDarkBg().getRGB() == new Color(0x30, 0x31, 0x33).getRGB()
+                        : n + " tooltipDarkBg 值应等于默认字面值 #303133";
+                assert t.getTooltipDarkFg().equals(Color.WHITE) : n + " tooltipDarkFg 值应为白";
+                // hover/press：同参同实例 + 值与默认公式逐位一致
+                Color surfaceProbe = new Color(0x40, 0x9E, 0xFF);
+                assert t.hoverSurface(surfaceProbe) == t.hoverSurface(surfaceProbe)
+                        : n + " hoverSurface 同参应命中缓存同实例";
+                assert t.pressSurface(surfaceProbe) == t.pressSurface(surfaceProbe)
+                        : n + " pressSurface 同参应命中缓存同实例";
+                assert t.hoverSurface(surfaceProbe).equals(
+                        org.swelement.core.ElementTheme.lighten(surfaceProbe, 0.2f))
+                        : n + " hoverSurface 值应等于默认公式（lighten 0.2）";
+                assert t.pressSurface(surfaceProbe).equals(
+                        org.swelement.core.ElementTheme.darken(surfaceProbe, 0.9f))
+                        : n + " pressSurface 值应等于默认公式（darken 0.9）";
+            }
+
             // 测试12.6: 阴影 token 单源（视觉轮 2026-09-28，值不变迁移）——AstCard 自绘
             // 阴影 baseAlpha 历史字面值 HOVER=52/ALWAYS=30 原值入 token（sm/md 档，javadoc
             // 引 guidelines「阴影现状与目标档位」节），双主题统一 default、不覆写即继承
