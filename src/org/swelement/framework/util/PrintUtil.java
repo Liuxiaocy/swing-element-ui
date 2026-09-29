@@ -1,11 +1,16 @@
 package org.swelement.framework.util;
 
+import java.awt.AlphaComposite;
+import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
@@ -14,9 +19,11 @@ import java.awt.Window;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.InputEvent;
+import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.awt.geom.Rectangle2D;
+import java.awt.geom.RoundRectangle2D;
 import java.lang.reflect.InvocationTargetException;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -24,24 +31,27 @@ import java.util.LinkedList;
 import java.util.Map;
 import java.util.Queue;
 import java.util.WeakHashMap;
+import javax.swing.ButtonModel;
 import javax.swing.JFrame;
+import javax.swing.JButton;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.RootPaneContainer;
 import javax.swing.SwingUtilities;
+import javax.swing.border.EmptyBorder;
 import java.awt.print.PageFormat;
 import java.awt.print.Paper;
 import java.awt.print.Printable;
 import java.awt.print.PrinterException;
 import java.awt.print.PrinterJob;
+import org.swelement.core.Animator;
+import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
+import org.swelement.core.GlassPane;
+import org.swelement.core.theme.SizeTier;
 import org.swelement.core.theme.Theme;
 import org.swelement.core.theme.ThemeManager;
-import org.swelement.ui.AstButton;
-import org.swelement.ui.AstCloseButton;
-import org.swelement.ui.AstDialog;
-import org.swelement.ui.AstMessageBox;
-import org.swelement.ui.AstTable;
 
 /**
  * 打印工具：将任意 {@link Component}（travel card、晶圆图、描述列表等整页面板均可）转为
@@ -65,8 +75,8 @@ import org.swelement.ui.AstTable;
  * <p>
  * 尺寸管理约定：{@link #componentPrintable(Component)} 创建时即将组件临时置为 preferred
  * 尺寸且<b>不恢复</b>——调用方拥有尺寸管理；{@link #printComponent}/{@link #printTable}
- * 则在 {@code finally} 中恢复组件原尺寸。AstTable 的 preferred 尺寸即全表
- * （当前排序 + 过滤视图，与导出口径一致），故 printTable = 全表跨页打印。
+ * 则在 {@code finally} 中恢复组件原尺寸。表格（{@link PrintableTable} 实现，如 AstTable）
+ * 的 preferred 尺寸即全表（当前排序 + 过滤视图，与导出口径一致），故 printTable = 全表跨页打印。
  * </p>
  * <p>
  * 线程约定：公开入口须在 <b>EDT（Event Dispatch Thread）</b>上调用（内部走 {@code c.print}，
@@ -76,8 +86,8 @@ import org.swelement.ui.AstTable;
  * 这是渲染移出 EDT 长占的硬约束，见 {@link PrintPreviewPane}）。
  * </p>
  * <p>
- * 打印预览（P2-F 续，复审 P2 卡顿修复）：{@link #previewComponent(Component, String)}/{@link #previewTable(AstTable, String)}
- * 在组件所在窗口弹出模态预览卡片（AstDialog 卡片 + GlassPane 遮罩；Esc/×/关闭按钮均可关闭）——
+ * 打印预览（P2-F 续，复审 P2 卡顿修复）：{@link #previewComponent(Component, String)}/{@link #previewTable(PrintableTable, String)}
+ * 在组件所在窗口弹出模态预览卡片（自绘圆角卡 + GlassPane 遮罩；Esc/×/关闭按钮三路均可关闭）——
  * 既有 Printable 在离屏 BufferedImage 上逐页渲染（页几何与打印入口同源 {@code PrinterJob.defaultPage()}），
  * 适区缩放保持纵横比 + 1px 页边框线；底部工具条 = 上一页 /「第 x / n 页」/ 下一页 / 打印
  * （打印复用 {@code printComponent}/{@code printTable} 同 jobName 路径，预览不关闭可反复打印）；
@@ -88,8 +98,10 @@ import org.swelement.ui.AstTable;
  * 输入/重绘事件可交错处理）；未就绪页画轻量占位（白纸底 + 边框，无新依赖），就绪后回填
  * 缓存并重绘；翻页快于渲染时过时请求（非当前 ±1）被丢弃防积压；关闭（×/Esc/被新会话取代）
  * 停止 worker、清缓存（daemon 线程不拖住自检 JVM 退出）。
- * 分层说明：本类因表格打印历史上已依赖 ui 包（AstTable），预览 UI 复用 ui 包组件
- * （AstDialog/AstButton/AstMessageBox）不构成新增分层违规。
+ * 分层说明（P2 备案兑现，2026-09-28 依赖反转）：本类对 ui 包 import 清零——表格打印经
+ * framework 侧 {@link PrintableTable} 接口反转（AstTable 实现之，既有调用向上兼容）；预览 UI
+ * 不再复用 ui 包组件，改为 core 风格自绘外壳（GlassPane 既有通道 + 圆角卡 + 轻量自绘按钮，
+ * token 全走 ThemeManager，见 {@link PreviewCardPanel}——core 包零新增依赖）。
  * </p>
  * <p>
  * V1 边界：页眉/页脚定制、横向便捷 API（接受 PageFormat 参数即可）、PDF 导出、
@@ -176,18 +188,32 @@ public final class PrintUtil {
     }
 
     /**
-     * 便捷打印表格全表：{@link AstTable} 的 preferred 尺寸即全表
-     * （<b>当前排序 + 过滤视图</b>的全表，与 {@code exportCsv}/剪贴板导出口径一致），
+     * 便捷打印表格全表：{@link PrintableTable} 实现（如 {@code AstTable}）的 preferred 尺寸
+     * 即全表（<b>当前排序 + 过滤视图</b>的全表，与 {@code exportCsv}/剪贴板导出口径一致），
      * 跨页分片由 {@link #componentPrintable(Component)} 完成。尺寸 {@code finally} 恢复。
+     * <p>
+     * 参数类型为 framework 侧接口 {@link PrintableTable}（分层反转，P2 备案兑现）——
+     * {@code AstTable} 实现该接口，既有 {@code printTable(astTable, ...)} 调用零改动编译
+     * 通过；接口无法约束基类，非 {@code java.awt.Component} 的实现运行期抛 IAE 附类名。
+     * </p>
      *
-     * @param table      待打印表格（非 null；打印为全表普通渲染——冻结带按普通列）
+     * @param table      待打印表格（非 null 且须为 java.awt.Component；打印为全表普通渲染——冻结带按普通列）
      * @param jobName    打印作业名（非 null）
      * @param showDialog true = 先弹系统打印对话框（用户取消则不打印）
      * @throws PrinterException       打印失败
-     * @throws IllegalArgumentException table / jobName 为 null，或全表尺寸 ≤ 0（附值）
+     * @throws IllegalArgumentException table / jobName 为 null，table 不是 Component，或全表尺寸 ≤ 0（附值）
      */
-    public static void printTable(AstTable table, String jobName, boolean showDialog) throws PrinterException {
-        printComponent(table, jobName, showDialog);
+    public static void printTable(PrintableTable table, String jobName, boolean showDialog) throws PrinterException {
+        printComponent(asComponent(table), jobName, showDialog);
+    }
+
+    /** PrintableTable → Component 收口（接口层无法约束基类）：null / 非 Component 实现 → IAE 附类名。 */
+    private static Component asComponent(PrintableTable table) {
+        if (table == null) throw new IllegalArgumentException("table must not be null");
+        if (!(table instanceof Component))
+            throw new IllegalArgumentException("PrintableTable implementation must be a java.awt.Component, got "
+                    + table.getClass().getName());
+        return (Component) table;
     }
 
     // ==================== 打印预览（P2-F 续） ====================
@@ -199,9 +225,15 @@ public final class PrintUtil {
     private static final Map<Component, PreviewSession> previewSessions =
             new WeakHashMap<Component, PreviewSession>();
 
+    /** GlassPane 复用键（root pane client property）：预览自有遮罩，重开/关闭沿用同一实例。 */
+    private static final String PREVIEW_GP_KEY = PrintUtil.class.getName() + ".previewGlass";
+
+    /** 当前预览卡键（root pane client property）：重开取代时同步清算前卡用。 */
+    private static final String PREVIEW_CARD_KEY = PrintUtil.class.getName() + ".previewCard";
+
     /**
      * 预览会话：关闭时要恢复的原尺寸（弱键表的 value；重开链上传递最早的原尺寸）+
-     * 会话关联的预览面板（重开取代时停其渲染 worker 用——AstDialog 二次 show 对前卡走
+     * 会话关联的预览面板（重开取代时停其渲染 worker 用——自绘预览卡二次打开对前卡走
      * 同步清算路径，前卡回调在「被取代」分支不再清资源，须在此显式停，防线程/图像泄漏）。
      * 仅 EDT 访问。
      */
@@ -220,8 +252,8 @@ public final class PrintUtil {
     }
 
     /**
-     * 打印预览任意组件：在组件所在窗口上弹出模态预览卡片（AstDialog 卡片 + GlassPane 遮罩，
-     * Esc/×/关闭按钮均可关闭），逐页离屏渲染既有 {@link #componentPrintable(Component)} 分页。
+     * 打印预览任意组件：在组件所在窗口上弹出模态预览卡片（自绘圆角卡 + GlassPane 遮罩，
+     * Esc/×/关闭按钮三路均可关闭），逐页离屏渲染既有 {@link #componentPrintable(Component)} 分页。
      * <p>
      * 预览卡片：标题 = jobName；居中页面预览区（适区缩放、保持纵横比、1px 页边框线）；
      * 底部工具条 = 上一页 / 「第 x / n 页」/ 下一页 / 打印（打印走 {@link #printComponent(Component, String, boolean)}
@@ -244,16 +276,16 @@ public final class PrintUtil {
 
     /**
      * 打印预览表格全表：分页/渲染与 {@link #previewComponent(Component, String)} 完全一致
-     * （AstTable preferred 尺寸即全表，当前排序 + 过滤视图），打印按钮走
-     * {@link #printTable(AstTable, String, boolean)} 同 jobName 路径。
+     * （{@link PrintableTable} 实现如 {@code AstTable} 的 preferred 尺寸即全表，当前排序 + 过滤视图），
+     * 打印按钮走 {@link #printTable(PrintableTable, String, boolean)} 同 jobName 路径。
      *
-     * @param table   待预览表格（非 null，全表尺寸 &gt; 0，且已加入某窗口）
+     * @param table   待预览表格（非 null 且须为 java.awt.Component，全表尺寸 &gt; 0，且已加入某窗口）
      * @param jobName 预览标题 / 打印作业名（非 null）
-     * @throws IllegalArgumentException  table / jobName 为 null，全表尺寸 ≤ 0（附值），或表格不在任何窗口中
+     * @throws IllegalArgumentException  table / jobName 为 null，table 不是 Component，全表尺寸 ≤ 0（附值），或表格不在任何窗口中
      * @throws IllegalStateException     无头（headless）环境调用
      */
-    public static void previewTable(AstTable table, String jobName) {
-        previewInternal(table, jobName, true);
+    public static void previewTable(PrintableTable table, String jobName) {
+        previewInternal(asComponent(table), jobName, true);
     }
 
     /** 预览公共入口：同步参数校验（IAE）→ headless 防御（ISE）→ 宿主窗口解析 → EDT marshal。 */
@@ -276,7 +308,7 @@ public final class PrintUtil {
         }
     }
 
-    /** 预览装配（EDT 上）：尺寸会话管理 + Printable/页几何同源 + AstDialog 卡片承载。 */
+    /** 预览装配（EDT 上）：尺寸会话管理 + Printable/页几何同源 + GlassPane 遮罩与自绘卡片承载。 */
     private static void openPreviewOnEDT(final Component c, final String jobName, Window owner, final boolean tableMode) {
         PreviewSession prevSession = previewSessions.get(c);
         if (prevSession != null) prevSession.stopRenderer();   // 重开取代：旧卡 worker 立即停（旧卡回调走"被取代"分支不清资源）
@@ -292,23 +324,60 @@ public final class PrintUtil {
                 pageCount(pref.width, pref.height, pf.getImageableWidth(), pf.getImageableHeight()));
         PrintPreviewPane.PrintAction action = new PrintPreviewPane.PrintAction() {
             public void run() throws PrinterException {
-                if (tableMode) PrintUtil.printTable((AstTable) c, jobName, true);
+                if (tableMode) PrintUtil.printTable((PrintableTable) c, jobName, true);
                 else PrintUtil.printComponent(c, jobName, true);
             }
         };
         final PrintPreviewPane pane = new PrintPreviewPane(printable, pf, Math.max(1, total), owner, action);
         session.pane = pane;   // 供重开取代时停 worker
-        AstDialog.show(owner, jobName, AstMessages.get("print.preview.close"), null, pane,
-                new AstDialog.ResultCallback() {
-                    public void onResult(int resultCode) {
+
+        // ---- 遮罩与卡片（自绘外壳，P2 备案兑现：GlassPane 既有通道 + PreviewCardPanel）----
+        final RootPaneContainer rpc = (RootPaneContainer) owner;
+        GlassPane tempGp = (GlassPane) rpc.getRootPane().getClientProperty(PREVIEW_GP_KEY);
+        if (tempGp == null || rpc.getGlassPane() != tempGp) {
+            tempGp = GlassPane.install(rpc);   // 复用仍安装中的预览遮罩（他方装了新 GlassPane 则重装）
+            rpc.getRootPane().putClientProperty(PREVIEW_GP_KEY, tempGp);
+        }
+        final GlassPane gp = tempGp;
+        final PreviewCardPanel[] cardHolder = new PreviewCardPanel[1];
+        final PreviewCardPanel card = new PreviewCardPanel(jobName, pane,
+                new Runnable() {   // 会话结算（× / Esc / 关闭按钮 / 被取代 四路汇于此）
+                    public void run() {
                         if (previewSessions.get(c) == session) {
                             previewSessions.remove(c);
                             pane.disposeCache();   // 停 worker + 清缓存
-                            c.setSize(session.savedSize);   // 关闭恢复原尺寸（× / Esc / 关闭按钮同汇于此）
+                            c.setSize(session.savedSize);   // 关闭恢复原尺寸（三路同汇于此）
                         }
                         // 被新会话取代：worker 已在重开时显式停（stopRenderer），尺寸归新会话管理（原尺寸已链上传递）
                     }
+                },
+                new Runnable() {   // 卡片离场收尾（淡出完成 / 被取代）：失活遮罩 + 摘卡 + 清 CARD_KEY
+                    public void run() {
+                        gp.setActive(false);
+                        gp.remove(cardHolder[0]);
+                        rpc.getRootPane().putClientProperty(PREVIEW_CARD_KEY, null);
+                        gp.repaint();
+                    }
                 });
+        cardHolder[0] = card;
+        // 重开取代：前卡同步清算（立即回调 + 立即摘卡，不走淡出——异步收尾会误关新会话遮罩；AstDialog F03 同款语义）
+        Component prevCard = (Component) rpc.getRootPane().getClientProperty(PREVIEW_CARD_KEY);
+        if (prevCard instanceof PreviewCardPanel && prevCard != card)
+            ((PreviewCardPanel) prevCard).supersede();
+        rpc.getRootPane().putClientProperty(PREVIEW_CARD_KEY, card);
+        gp.removeAll();   // 同一时刻仅一张卡
+        gp.setLayout(null);   // 绝对定位：卡片居中摆放
+        gp.add(card);
+        gp.setActive(true);   // 加卡后再激活遮罩（首绘即见子件）
+        Dimension rootSize = gp.getSize();
+        if (rootSize.width <= 0 || rootSize.height <= 0) rootSize = owner.getSize();   // 遮罩未布局时回退窗口尺寸
+        card.setSize(card.getPreferredSize());
+        int cx = Math.max(0, (rootSize.width - card.getWidth()) / 2);
+        int cy = Math.max(0, (rootSize.height - card.getHeight()) / 2);
+        card.setLocation(cx, cy);
+        card.startFadeIn();
+        // Esc 关闭走 GlassPane 既有通道（Toolkit 级键监听，激活期窗口级生效，失活自动摘除）
+        gp.setEscapeAction(new Runnable() { public void run() { card.userClose(); }});
     }
 
     /**
@@ -486,11 +555,14 @@ public final class PrintUtil {
         assert threw : "printTable null 表格应抛 IAE";
         threw = false;
         try {
-            AstTable t = new AstTable(new AstTable.Column[] {
-                    new AstTable.Column("列A", 120), new AstTable.Column("列B", 120) });
+            PrintableTable t = new FakePrintableTable();
             PrintUtil.printTable(t, null, false);
         } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "printTable null jobName 应抛 IAE";
+        // 接口反转防御：非 Component 的 PrintableTable 实现（接口层无法约束基类）→ IAE 附类名
+        threw = false;
+        try { PrintUtil.printTable(new PrintableTable() { }, "job", false); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "非 Component 的 PrintableTable 实现应抛 IAE";
 
         // ==================== 预览相（P2-F 续：previewComponent / previewTable） ====================
         // ⑥ 页数计算（纯数学、无头安全）：已知组件尺寸 × 页几何（与 Printable 同源公式）
@@ -688,7 +760,7 @@ public final class PrintUtil {
             assert awaitPageCached(pane, total - 2, 4000) : "末页邻页应预取就绪";
             assert cachedCountOnEdt(pane) <= 3 : "任意时刻缓存 ≤ 3 页（LRU 不回归）, got " + cachedCountOnEdt(pane);
 
-            // ---- ⑤ 真实按钮点击路径（AstButton.doClick：编程触发，禁用态忽略）----
+            // ---- ⑤ 真实按钮点击路径（PreviewButton.doClick：JButton 派生，禁用态忽略）----
             edtSync(new Runnable() { public void run() {
                 try {
                     pane.prevButton().doClick();
@@ -822,6 +894,13 @@ public final class PrintUtil {
         }
     }
 
+    /** 自检夹具：PrintableTable 的最小组件实现（接口反转后自检不再依赖 ui 包 AstTable）。 */
+    private static final class FakePrintableTable extends JPanel implements PrintableTable {
+        FakePrintableTable() {
+            setPreferredSize(new Dimension(240, 120));
+        }
+    }
+
     /** 在窗口 GlassPane 子树中 BFS 查找预览面板。 */
     private static PrintPreviewPane findPreviewPane(JFrame f) {
         Component gp = f.getGlassPane();
@@ -839,18 +918,18 @@ public final class PrintUtil {
         return null;
     }
 
-    /** 点击预览卡片标题栏的 × 关闭钮（合成鼠标事件，与 AstDialog 自检同款路径）。 */
+    /** 点击预览卡片标题栏的 × 关闭钮（合成鼠标事件；自绘卡走 PreviewCloseButton 命中）。 */
     private static void clickPreviewClose(JFrame f) {
         Component gp = f.getGlassPane();
         if (!(gp instanceof Container)) return;
         Queue<Container> q = new LinkedList<Container>();
         q.add((Container) gp);
-        AstCloseButton closeX = null;
+        PreviewCloseButton closeX = null;
         while (!q.isEmpty() && closeX == null) {
             Container cur = q.poll();
             for (int i = 0; i < cur.getComponentCount(); i++) {
                 Component ch = cur.getComponent(i);
-                if (ch instanceof AstCloseButton) { closeX = (AstCloseButton) ch; break; }
+                if (ch instanceof PreviewCloseButton) { closeX = (PreviewCloseButton) ch; break; }
                 if (ch instanceof Container) q.add((Container) ch);
             }
         }
@@ -907,9 +986,11 @@ public final class PrintUtil {
         private final Window owner;
         private final PrintAction printAction;
         private final JPanel viewport;
-        private final AstButton prevBtn;
-        private final AstButton nextBtn;
+        private final PreviewButton prevBtn;
+        private final PreviewButton nextBtn;
         private final JLabel pageLabel;
+        /** 打印失败错误条（自绘，仅失败时可见；依赖反转前为 AstMessageBox.alert 弹窗）。 */
+        private final JLabel errorLabel;
         private volatile int current;   // EDT 写（goToPage）、worker 读（过时判定）——volatile
         private final LinkedHashMap<Integer, BufferedImage> cache =
                 new LinkedHashMap<Integer, BufferedImage>(16, 0.75f, true) {
@@ -947,7 +1028,7 @@ public final class PrintUtil {
          * @param printable  分页 Printable（componentPrintable 产物）
          * @param fmt        页几何（与打印入口同源的 PageFormat）
          * @param totalPages 总页数（≥ 1，调用方已按上限截断）
-         * @param owner      宿主窗口（打印失败提示框属主）
+         * @param owner      宿主窗口（保留位：预览属主语境；打印失败提示现为卡内错误条）
          * @param printAction 打印动作
          */
         PrintPreviewPane(Printable printable, PageFormat fmt, int totalPages, Window owner, PrintAction printAction) {
@@ -972,22 +1053,23 @@ public final class PrintUtil {
             viewport.setOpaque(false);
             add(viewport, BorderLayout.CENTER);
 
-            // 底部工具条：上一页 / 页码 / 下一页 / 打印（语义：按钮间隙 md、垂直 sm）
+            // 底部工具条：上一页 / 页码 / 下一页 / 打印（语义：按钮间隙 md、垂直 sm）+ 打印失败错误条
             JPanel bar = new JPanel(new FlowLayout(FlowLayout.CENTER, theme.getSpaceMd(), theme.getSpaceSm()));
             bar.setOpaque(false);
-            prevBtn = new AstButton(AstMessages.get("print.preview.prev"), AstButton.DEFAULT, false);
-            nextBtn = new AstButton(AstMessages.get("print.preview.next"), AstButton.DEFAULT, false);
+            prevBtn = new PreviewButton(AstMessages.get("print.preview.prev"), PreviewButton.DEFAULT);
+            nextBtn = new PreviewButton(AstMessages.get("print.preview.next"), PreviewButton.DEFAULT);
             pageLabel = new JLabel();
             pageLabel.setFont(theme.getFontBase());
             pageLabel.setForeground(theme.getTextRegular());
-            AstButton printBtn = new AstButton(AstMessages.get("print.preview.print"), AstButton.PRIMARY, false);
+            PreviewButton printBtn = new PreviewButton(AstMessages.get("print.preview.print"), PreviewButton.PRIMARY);
             printBtn.addActionListener(new ActionListener() {
                 public void actionPerformed(ActionEvent e) {
+                    clearError();
                     try {
                         printAction.run();   // 同 jobName 路径；预览不关闭，可反复打印
                     } catch (PrinterException ex) {
-                        AstMessageBox.alert(owner, AstMessageBox.MessageBoxType.ERROR,
-                                AstMessages.get("common.title.error") + ": " + ex.getMessage());
+                        // 打印失败提示：卡内自绘错误条承担（依赖反转前为 AstMessageBox.alert 弹窗）
+                        showError(AstMessages.get("common.title.error") + ": " + ex.getMessage());
                     }
                 }
             });
@@ -1001,7 +1083,15 @@ public final class PrintUtil {
             bar.add(pageLabel);
             bar.add(nextBtn);
             bar.add(printBtn);
-            add(bar, BorderLayout.SOUTH);
+            errorLabel = new JLabel();
+            errorLabel.setFont(theme.getFontSmall());
+            errorLabel.setBorder(new EmptyBorder(0, theme.getSpaceGroup(), theme.getSpaceSm(), theme.getSpaceGroup()));
+            errorLabel.setVisible(false);   // 仅打印失败时出现（预览保持打开）
+            JPanel south = new JPanel(new BorderLayout());
+            south.setOpaque(false);
+            south.add(errorLabel, BorderLayout.NORTH);
+            south.add(bar, BorderLayout.SOUTH);
+            add(south, BorderLayout.SOUTH);
             rendererThread = new Thread(new Runnable() {
                 public void run() { renderLoop(); }
             }, "AstPrintPreviewRenderer");
@@ -1189,10 +1279,31 @@ public final class PrintUtil {
         boolean isPageCached(int page) { return cache.containsKey(Integer.valueOf(page)); }
 
         /** 上一页按钮。 */
-        AstButton prevButton() { return prevBtn; }
+        PreviewButton prevButton() { return prevBtn; }
 
         /** 下一页按钮。 */
-        AstButton nextButton() { return nextBtn; }
+        PreviewButton nextButton() { return nextBtn; }
+
+        /** 显示打印失败错误条（danger 对卡片底派生 ≥ 4.5:1，随绘断言）。 */
+        void showError(String message) {
+            Theme theme = ThemeManager.getCurrent();
+            Color fg = ElementTheme.ensureContrast(theme.getDanger(), theme.getOverlaySurface(), 4.5f);
+            ElementTheme.assertContrast(fg, theme.getOverlaySurface(), "PrintUtil preview error text on card bg");
+            errorLabel.setForeground(fg);
+            errorLabel.setText(message);
+            errorLabel.setVisible(true);
+            revalidate();
+            repaint();
+        }
+
+        /** 清除错误条（每次打印尝试前）。 */
+        void clearError() {
+            if (!errorLabel.isVisible()) return;
+            errorLabel.setVisible(false);
+            errorLabel.setText(null);
+            revalidate();
+            repaint();
+        }
 
         /** 当前页码文案（如「第 1 / 3 页」）。 */
         String pageLabelText() { return pageLabel.getText(); }
@@ -1218,6 +1329,343 @@ public final class PrintUtil {
             }
             rendererThread.interrupt();   // 唤醒 lock.wait / 页间 sleep；EDT 内已排队的条带块自见 closed 空转
             cache.clear();
+        }
+    }
+
+    // ==================== 预览卡片外壳（自绘，core 风格） ====================
+
+    /**
+     * 预览卡片（自绘外壳，core 风格——P2 备案兑现：不再经 ui 包 AstDialog）：
+     * GlassPane 遮罩上居中的圆角卡 = 标题栏（jobName + 自绘 ×）+ 预览面板（{@link PrintPreviewPane}）
+     * + 页脚（关闭按钮）。
+     * <p>
+     * 绘制口径对齐 AstDialog.DialogCardPanel 先例：overlaySurface 圆角底（radius =
+     * {@code radiusBase×2}）+ borderBase 1px 描边 + 主题字体——token 全走
+     * {@link ThemeManager#getCurrent()}，零硬编码色；整卡经 core {@link Animator} 淡入淡出
+     * （打开随遮罩淡入、关闭结算后淡出，子件同步消失）。
+     * </p>
+     * <p>
+     * 关闭三路汇于 {@link #userClose()}（标题栏 × / Esc〔GlassPane.setEscapeAction 既有通道〕/
+     * 页脚关闭按钮），{@code finished} 防重入闸；重开取代走 {@link #supersede()}（同步结算 +
+     * 立即摘卡，不走淡出——异步收尾会误关新会话的遮罩，AstDialog 二次 show 同款语义）。
+     * </p>
+     */
+    private static final class PreviewCardPanel extends JPanel {
+        private final String title;
+        private final JComponent body;
+        private final Runnable onClose;     // 会话结算（停 worker / 恢复尺寸；「被取代」分支自判）
+        private final Runnable onRemoved;   // 卡片离场收尾（失活遮罩 + 摘卡 + 清 CARD_KEY）
+        /** 防重入结算闸：× / Esc / 关闭按钮 / 被取代多通道并发触发只结算一次。 */
+        private boolean finished;
+        /** 整卡透明度（Animator 驱动，EDT 写；整卡统一淡入淡出防子件消失不同步）。 */
+        private float cardAlpha;
+        private final Animator fadeAnim;
+
+        PreviewCardPanel(String title, JComponent body, Runnable onClose, Runnable onRemoved) {
+            setLayout(new BorderLayout());
+            setOpaque(false);
+            this.title = title;
+            this.body = body;
+            this.onClose = onClose;
+            this.onRemoved = onRemoved;
+            this.cardAlpha = 0f;
+            this.fadeAnim = new Animator(ThemeManager.getCurrent().getAnimBase(),
+                    new Easing() { public float apply(float t) { return Easing.easeOut(t); } },
+                    new Animator.Listener() {
+                        public void update(float v) { cardAlpha = v; repaint(); }
+                    });
+            buildLayout();
+        }
+
+        /** 标题栏（48px：overlaySurface 底 + borderBase 分隔线 + 主题大字 + 自绘 ×）+ 预览体 + 页脚（64px）。 */
+        private void buildLayout() {
+            final PreviewCloseButton closeX = new PreviewCloseButton();
+            closeX.setOnClick(new Runnable() { public void run() { userClose(); }});
+            final JPanel titleBar = new JPanel() {
+                @Override protected void paintComponent(Graphics g) {
+                    Graphics2D g2 = (Graphics2D) g.create();
+                    try {
+                        Theme theme = ThemeManager.getCurrent();
+                        g2.setColor(theme.getOverlaySurface());
+                        g2.fillRect(0, 0, getWidth(), getHeight());
+                        g2.setColor(theme.getBorderBase());
+                        g2.drawLine(0, getHeight() - 1, getWidth() - 1, getHeight() - 1);
+                        g2.setColor(theme.getTextPrimary());
+                        ElementTheme.assertContrast(theme.getTextPrimary(), theme.getOverlaySurface(),
+                                "PrintUtil preview card title");
+                        g2.setFont(theme.getFontLarge().deriveFont(Font.BOLD));
+                        FontMetrics fm = g2.getFontMetrics();
+                        int baseY = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
+                        g2.drawString(title, theme.getSpaceGroup(), baseY);
+                    } finally {
+                        g2.dispose();
+                    }
+                }
+                @Override public Dimension getPreferredSize() { return new Dimension(480, 48); }
+                @Override public Dimension getMinimumSize() { return new Dimension(200, 48); }
+                @Override public void doLayout() {
+                    super.doLayout();
+                    closeX.setBounds(getWidth() - 16 - 20, (getHeight() - 20) / 2, 20, 20);
+                }
+            };
+            titleBar.setOpaque(false);
+            titleBar.setLayout(null);   // closeX 绝对定位（AstDialog 标题栏同式）
+            titleBar.add(closeX);
+            add(titleBar, BorderLayout.NORTH);
+
+            int pad = ThemeManager.getCurrent().getSpaceGroup();   // 语义 group → lg=24，与 AstDrawer 同源
+            JPanel bodyWrap = new JPanel(new BorderLayout());
+            bodyWrap.setBorder(new EmptyBorder(pad, pad, pad, pad));
+            bodyWrap.setOpaque(false);
+            bodyWrap.add(body, BorderLayout.CENTER);
+            add(bodyWrap, BorderLayout.CENTER);
+
+            final JPanel footer = new JPanel() {
+                @Override protected void paintComponent(Graphics g) {
+                    Graphics2D g2 = (Graphics2D) g.create();
+                    try {
+                        g2.setColor(ThemeManager.getCurrent().getBorderBase());
+                        g2.drawLine(0, 0, getWidth() - 1, 0);
+                    } finally {
+                        g2.dispose();
+                    }
+                }
+                @Override public boolean isOptimizedDrawingEnabled() { return false; }
+                @Override public Dimension getPreferredSize() { return new Dimension(480, 64); }
+                @Override public Dimension getMinimumSize() { return new Dimension(200, 64); }
+            };
+            Theme theme = ThemeManager.getCurrent();
+            // 语义：页脚垂直 lg=24（AstDialog 卡同式）
+            footer.setLayout(new FlowLayout(FlowLayout.RIGHT, theme.getSpaceMd(), theme.getSpaceLg()));
+            footer.setOpaque(false);
+            PreviewButton closeBtn = new PreviewButton(AstMessages.get("print.preview.close"), PreviewButton.PRIMARY);
+            closeBtn.addActionListener(new ActionListener() {
+                public void actionPerformed(ActionEvent e) { userClose(); }
+            });
+            footer.add(closeBtn);
+            add(footer, BorderLayout.SOUTH);
+        }
+
+        /** 启动整卡淡入（随遮罩淡入）。 */
+        void startFadeIn() { fadeAnim.go(0f, 1f); }
+
+        /**
+         * 用户关闭（标题栏 × / Esc / 页脚关闭按钮）：先同步结算（onClose——停 worker、恢复尺寸），
+         * 再整卡淡出，淡出完成摘卡并失活遮罩。
+         */
+        void userClose() {
+            if (finished) return;
+            finished = true;
+            if (onClose != null) { try { onClose.run(); } catch (Throwable ignore) {} }
+            fadeAnim.go(cardAlpha, 0f, new Runnable() { public void run() { removeFromGlass(); }});
+        }
+
+        /** 重开取代：同步结算 + 立即摘卡（不走淡出——异步收尾会误关新会话的遮罩）。 */
+        void supersede() {
+            if (finished) return;
+            finished = true;
+            fadeAnim.stop();   // 同时清除未完成的摘卡回调（Animator.stop 契约）
+            if (onClose != null) { try { onClose.run(); } catch (Throwable ignore) {} }
+            removeFromGlass();
+        }
+
+        /** 摘卡 + 失活遮罩（淡出完成 / 被取代两路汇于此；重复进入由 finished 闸挡住）。 */
+        private void removeFromGlass() {
+            Container parent = getParent();
+            if (parent != null) {
+                parent.remove(PreviewCardPanel.this);
+                parent.repaint();
+            }
+            if (onRemoved != null) { try { onRemoved.run(); } catch (Throwable ignore) {} }
+        }
+
+        /** 卡片首选尺寸（AstDialog 卡同式：宽 480..720、高上限 640；chrome 48+64 + 双侧 group 内衬）。 */
+        @Override public Dimension getPreferredSize() {
+            Dimension bp = body.getPreferredSize();
+            Theme theme = ThemeManager.getCurrent();
+            int pad = theme.getSpaceGroup();
+            int w = Math.max(320, Math.max(480, bp.width + 2 * pad + 40));
+            int h = 48 + 64 + 2 * pad + Math.max(100, bp.height);
+            w = Math.min(w, 720);
+            h = Math.min(h, 640);
+            return new Dimension(w, h);
+        }
+
+        @Override public Dimension getMinimumSize() { return new Dimension(320, 260); }
+
+        @Override public boolean isOptimizedDrawingEnabled() { return false; }
+
+        /** 圆角卡底（overlaySurface）+ 1px borderBase 描边；对比度随绘断言（AstDialog 卡先例照搬）。 */
+        @Override protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                Theme theme = ThemeManager.getCurrent();
+                ElementTheme.assertContrast(theme.getTextRegular(), theme.getOverlaySurface(),
+                        "PrintUtil preview card body");
+                int r = theme.getRadiusBase() * 2;
+                RoundRectangle2D rect = new RoundRectangle2D.Float(0.5f, 0.5f,
+                        getWidth() - 1.5f, getHeight() - 1.5f, r, r);
+                g2.setColor(theme.getOverlaySurface());
+                g2.fill(rect);
+                g2.setColor(theme.getBorderBase());
+                g2.setStroke(new BasicStroke(1f));
+                g2.draw(rect);
+            } finally {
+                g2.dispose();
+            }
+        }
+
+        /** 整卡随 cardAlpha 统一淡入淡出（标题栏/体/页脚同步消失）。 */
+        @Override public void paint(Graphics g) {
+            if (cardAlpha >= 0.999f) { super.paint(g); return; }
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setComposite(AlphaComposite.SrcOver.derive(Math.max(0f, Math.min(1f, cardAlpha))));
+            super.paint(g2);
+            g2.dispose();
+        }
+    }
+
+    /**
+     * 预览卡标题栏自绘 × 关闭钮（core 风格轻量件，替代 ui 包 AstCloseButton）：20px 点击区 +
+     * 矢量 ×（textRegular 常态 / hover 主墨对卡片底派生 ≥ 4.5:1，随绘断言）。无 hover 动画
+     * （预览卡内反馈即时切换，保持轻量）；键盘关闭由 GlassPane Esc 通道承担（窗口级）。
+     */
+    private static final class PreviewCloseButton extends JComponent {
+        private boolean hover;
+        private Runnable onClick;
+
+        PreviewCloseButton() {
+            setPreferredSize(new Dimension(20, 20));
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            addMouseListener(new MouseAdapter() {
+                @Override public void mouseEntered(MouseEvent e) { hover = true; repaint(); }
+                @Override public void mouseExited(MouseEvent e) { hover = false; repaint(); }
+                @Override public void mouseClicked(MouseEvent e) {
+                    if (onClick != null) onClick.run();
+                }
+            });
+        }
+
+        /** 设置点击动作（关闭卡）。 */
+        void setOnClick(Runnable r) { this.onClick = r; }
+
+        @Override protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                Theme theme = ThemeManager.getCurrent();
+                Color ink = hover
+                        ? ElementTheme.ensureContrast(theme.getPrimary(), theme.getOverlaySurface(), 4.5f)
+                        : theme.getTextRegular();
+                ElementTheme.assertContrast(ink, theme.getOverlaySurface(), "PrintUtil preview close x");
+                g2.setColor(ink);
+                g2.setStroke(new BasicStroke(1.6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                int m = 6;   // 20px 点击区内 × 字形边距（8px 字形，比例对齐 AstCloseButton 20px 档）
+                g2.drawLine(m, m, getWidth() - m, getHeight() - m);
+                g2.drawLine(getWidth() - m, m, m, getHeight() - m);
+            } finally {
+                g2.dispose();
+            }
+        }
+    }
+
+    /**
+     * 预览卡自绘按钮（core 风格轻量件，替代 ui 包 AstButton）。派生 {@link JButton} 保留
+     * 焦点遍历 / 空格·Enter 键激活 / doClick 语义（「简单可靠且可聚焦可键盘激活」的取舍），
+     * 绘制全自绘（contentAreaFilled/borderPainted/focusPainted 全关，paintComponent 整绘）。
+     * <p>
+     * 取色口径对齐 AstButton 同档派生：DEFAULT = fillBlank 底 + borderBase 描边 + textRegular
+     * 墨（hover/press：light 主色淡染底 / dark 主题 hover/press 面，墨 = 主色对实效底派生
+     * ≥ 4.5:1）；PRIMARY = 主色加深到白字 ≥ 4.5:1（hover ×0.88 / press ×0.78 沿加深方向）；
+     * 禁用 = textSecondary 对 fillBlank 派生（构造即达标）。焦点 = 2px 主墨描边
+     * （非文字对比 ≥ 3:1，AstButton S-3 范式）。全部状态随绘 assertContrast。
+     * </p>
+     */
+    private static final class PreviewButton extends JButton {
+        static final int DEFAULT = 0;
+        static final int PRIMARY = 1;
+
+        private final int type;
+
+        PreviewButton(String text, int type) {
+            super(text);
+            this.type = type;
+            setFocusPainted(false);
+            setBorderPainted(false);
+            setContentAreaFilled(false);
+            setOpaque(false);
+            setRolloverEnabled(true);
+            setFont(ThemeManager.getCurrent().getFontBase());
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        }
+
+        /** 编程点击（自检用）：禁用态忽略（对齐既有 AstButton.doClick 语义）。 */
+        @Override public void doClick() {
+            if (!getModel().isEnabled()) return;
+            super.doClick();
+        }
+
+        @Override public Dimension getPreferredSize() {
+            Theme theme = ThemeManager.getCurrent();
+            FontMetrics fm = getFontMetrics(getFont());
+            int h = theme.getControlHeight(SizeTier.DEFAULT);
+            String text = getText();
+            int w = fm.stringWidth(text == null ? "" : text) + 2 * theme.getSpaceLg();
+            return new Dimension(Math.max(w, h), h);
+        }
+
+        @Override protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                Theme theme = ThemeManager.getCurrent();
+                ButtonModel m = getModel();
+                Color bg;
+                Color fg;
+                if (!m.isEnabled()) {
+                    bg = theme.getFillBlank();
+                    fg = ElementTheme.ensureContrast(theme.getTextSecondary(), theme.getFillBlank(), 4.5f);
+                } else if (type == PRIMARY) {
+                    bg = ElementTheme.ensureContrast(theme.getPrimary(), Color.WHITE, 4.5f);
+                    fg = Color.WHITE;
+                    if (m.isPressed()) bg = ElementTheme.darken(bg, 0.78f);
+                    else if (m.isRollover()) bg = ElementTheme.darken(bg, 0.88f);
+                } else {
+                    bg = theme.getFillBlank();
+                    if (m.isPressed()) bg = theme.isDark()
+                            ? theme.pressSurface(bg)
+                            : ElementTheme.lighten(theme.getPrimary(), 0.8f);
+                    else if (m.isRollover()) bg = theme.isDark()
+                            ? theme.hoverSurface(bg)
+                            : ElementTheme.lighten(theme.getPrimary(), 0.9f);
+                    fg = (m.isRollover() || m.isPressed())
+                            ? ElementTheme.ensureContrast(theme.getPrimary(), bg, 4.5f)
+                            : theme.getTextRegular();
+                }
+                ElementTheme.assertContrast(fg, bg, "PrintUtil preview button (" + getText() + ")");
+                int r = theme.getRadiusBase();
+                g2.setColor(bg);
+                g2.fillRoundRect(0, 0, getWidth(), getHeight(), r, r);
+                if (type == DEFAULT) {
+                    g2.setColor(theme.getBorderBase());
+                    g2.setStroke(new BasicStroke(1f));
+                    g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, r, r);
+                }
+                if (hasFocus()) {   // 焦点可见性：键盘激活反馈
+                    g2.setColor(ElementTheme.ensureContrast(theme.getPrimary(), theme.getFillBlank(), 3.0f));
+                    g2.setStroke(new BasicStroke(2f));
+                    g2.drawRoundRect(1, 1, getWidth() - 3, getHeight() - 3, r, r);
+                }
+                String text = getText();
+                if (text != null) {
+                    g2.setColor(fg);
+                    g2.setFont(getFont());
+                    FontMetrics fm = g2.getFontMetrics();
+                    int tx = (getWidth() - fm.stringWidth(text)) / 2;
+                    int ty = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
+                    g2.drawString(text, Math.max(tx, 0), ty);
+                }
+            } finally {
+                g2.dispose();
+            }
         }
     }
 
