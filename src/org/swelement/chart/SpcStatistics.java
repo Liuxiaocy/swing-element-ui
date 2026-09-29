@@ -7,9 +7,11 @@ import java.util.EnumSet;
 import java.util.List;
 
 /**
- * SPC 统计工具（I-MR）：均值/移动极差/σ̂/控制限（I 图 3σ 限、MR 图 D3/D4 限）/Cp/Cpk
- * 与 Nelson 1-4 判异。
- * 全静态 final + 私有构造；零 UI 依赖（ui 层消费）。σ̂ = MR̄/D2（D2=1.128，n=2 移动极差组常数）。
+ * SPC 统计工具（I-MR + X̄-R）：均值/移动极差/σ̂/控制限（I 图 3σ 限、MR 图 D3/D4 限）/Cp/Cpk
+ * 与 Nelson 1-4 判异；X̄-R 子组变体（SPC V2+ 清单兑现）= {@link #xbarChart}（可变 n 系数表
+ * A2/D3/D4，n=2..10；末组不足 n 丢弃——SPC 惯例；X̄ 图限 X̄̄±A2·R̄、R 图限 D3·R̄..D4·R̄）。
+ * 全静态 final + 私有构造；零 UI 依赖（ui 层消费）。σ̂ = MR̄/D2（D2=1.128，n=2 移动极差组常数；
+ * X̄-R 个体口径 σ̂ = R̄/d2(n)，见 {@link XbarRStats#sigma}）。
  * 判异口径（spec §2）：R1 |x−cl|&gt;3σ；R2 连续≥9 同侧（=cl 断链）；R3 连续≥6 单调升/降（相等断链）；
  * R4 连续≥14 交替上下（相等断链）。违规标注 = 整段 run 全部点（操作员视角直观）；
  * 多规则命中合并升序去重（boolean 标记数组结构性保证）。
@@ -20,8 +22,9 @@ import java.util.List;
  * 校验：NaN/±∞ → IAE "values must be finite"（附越界下标与值）；n&lt;2 → IAE（消息附 n）；
  * usl≤lsl → IAE（消息附值）；nelsonViolations/violatedRulesAt 的 sigma 须有限且 &gt;0
  * （σ̂=0 的平线在判异入口拒绝——消费方对合法的零变异输入应先行降级，
- * 见 ui.AstControlChart.rebuild；限值入口 imrLimits 则容忍 σ̂=0 塌缩为 {CL,CL,CL}）；
- * 规则集 null/空/含 null → IAE（消息附值）。
+ * 见 ui.AstControlChart.rebuild；限值入口 imrLimits/xbarChart 则容忍 σ̂=0 塌缩）；
+ * 规则集 null/空/含 null → IAE（消息附值）；xbarChart 的 n 不在 2..10 / 样本 &lt;n →
+ * IAE（消息附值）。
  */
 public final class SpcStatistics {
 
@@ -46,6 +49,22 @@ public final class SpcStatistics {
     public static final double D3 = 0.0;
     /** 移动极差控制限系数（子组 n=2）：上限 D4。 */
     public static final double D4 = 3.267;
+
+    /**
+     * X̄-R 可变 n 系数表（n=2..10，下标 n−2，SPC V2+ 清单兑现——标准控制图常数）：
+     * d2（极差法 σ̂ 衰减）、A2（X̄ 图限宽系数，= 3/(d2·√n) 取整）、D3/D4（R 图下/上限系数，
+     * n&lt;7 时 D3=0——极差非负，下限无信息）。n=2 行与上方 D2/D3/D4 常量同源同值
+     * （自检经 xbarChart 公开面抽样互证）。私有：消费方经 {@link #xbarChart} 取限值，
+     * 不直接暴露系数（避免表口径外泄成第二套真相）。
+     */
+    private static final double[] D2_TABLE = {
+            1.128, 1.693, 2.059, 2.326, 2.534, 2.704, 2.847, 2.970, 3.078};
+    private static final double[] A2_TABLE = {
+            1.880, 1.023, 0.729, 0.577, 0.483, 0.419, 0.373, 0.337, 0.308};
+    private static final double[] D3_TABLE = {
+            0d, 0d, 0d, 0d, 0d, 0.076, 0.136, 0.184, 0.223};
+    private static final double[] D4_TABLE = {
+            3.267, 2.574, 2.282, 2.114, 2.004, 1.924, 1.864, 1.808, 1.752};
 
     private SpcStatistics() {
     }
@@ -99,6 +118,93 @@ public final class SpcStatistics {
     public static double[] mrLimits(double[] v) {
         double mrBar = meanMovingRange(v);
         return new double[]{D3 * mrBar, D4 * mrBar};
+    }
+
+    /**
+     * X̄-R 子组统计（SPC V2+ 清单兑现）：按子组大小 n（2..10）把单值样本序列切成
+     * k=⌊N/n⌋ 个满组（末组不足 n 丢弃——SPC 惯例，系数按固定 n 口径），产出
+     * X̄-R 双图统计（见 {@link XbarRStats}）。限值系数取可变 n 系数表
+     * （A2/D3/D4，n=2..10 标准值）。零变异（R̄=0）不抛：双图限值塌缩、
+     * σ̂ 两口径为 0（消费方判异先行降级——imrLimits/mrLimits 同款容忍口径）。
+     * 校验：非有限值 → IAE "values must be finite"；n 不在 2..10 → IAE（消息附 n）；
+     * 样本不足以成一个满组（N&lt;n）→ IAE（消息附 n 与 N，构造期防御）。
+     *
+     * @param samples 单值样本（全有限；按序每 n 个为一组）
+     * @param n       子组大小（2..10）
+     * @return X̄-R 统计（means/ranges 长度 k=⌊N/n⌋）
+     */
+    public static XbarRStats xbarChart(double[] samples, int n) {
+        checkFinite(samples);
+        if (n < 2 || n > 10)
+            throw new IllegalArgumentException("subgroup size must be in 2..10: n=" + n);
+        int k = samples.length / n; // 满组数（末组不足 n 丢弃——SPC 惯例）
+        if (k < 1)
+            throw new IllegalArgumentException(
+                "at least " + n + " samples required for subgroup size " + n
+                + ": got " + samples.length);
+        double[] means = new double[k];
+        double[] ranges = new double[k];
+        for (int g = 0; g < k; g++) {
+            double mn = samples[g * n], mx = mn, sum = 0d;
+            for (int j = 0; j < n; j++) {
+                double v = samples[g * n + j];
+                mn = Math.min(mn, v);
+                mx = Math.max(mx, v);
+                sum += v;
+            }
+            means[g] = sum / n;
+            ranges[g] = mx - mn;
+        }
+        double xbarBar = mean(means); // X̄̄
+        double rBar = mean(ranges);   // R̄
+        double a2 = A2_TABLE[n - 2], d3 = D3_TABLE[n - 2], d4 = D4_TABLE[n - 2];
+        return new XbarRStats(means, ranges,
+                xbarBar, xbarBar + a2 * rBar, xbarBar - a2 * rBar,
+                rBar, d4 * rBar, d3 * rBar,
+                rBar / D2_TABLE[n - 2], // σ̂ = R̄/d2(n)（个体口径，能力指数用）
+                a2 * rBar / 3d);        // σ_x̄ = A2·R̄/3（3σ 阈值 = X̄ 绘制限同口径）
+    }
+
+    /**
+     * X̄-R 统计结果（{@link #xbarChart}）：按子组的均值/极差序列 + 双图控制限 +
+     * σ̂ 两口径。不可变（字段 final；数组引用内部不再改写）。
+     */
+    public static final class XbarRStats {
+        /** 子组均值序列 X̄_i（k=⌊N/n⌋ 组，末组不足 n 丢弃）。 */
+        public final double[] means;
+        /** 子组极差序列 R_i（与 {@link #means} 平行）。 */
+        public final double[] ranges;
+        /** X̄ 图中心线 X̄̄（= 均值序列的均值）。 */
+        public final double xbarCL;
+        /** X̄ 图上限 = X̄̄+A2(n)·R̄。 */
+        public final double xbarUCL;
+        /** X̄ 图下限 = X̄̄−A2(n)·R̄。 */
+        public final double xbarLCL;
+        /** R 图中心线 R̄。 */
+        public final double rCL;
+        /** R 图上限 = D4(n)·R̄。 */
+        public final double rUCL;
+        /** R 图下限 = D3(n)·R̄（n&lt;7 时 D3=0 —— 下限无信息恒 0，消费方不判 &lt;LCL）。 */
+        public final double rLCL;
+        /** σ̂（个体口径 = R̄/d2(n)；能力指数用；R̄=0 时 0）。 */
+        public final double sigma;
+        /** 子组均值口径 σ_x̄ = A2(n)·R̄/3（= 3σ̂/√n 取整表值；Nelson 3σ 阈值与 X̄ 绘制限同口径）。 */
+        public final double sigmaMeans;
+
+        private XbarRStats(double[] means, double[] ranges,
+                double xbarCL, double xbarUCL, double xbarLCL,
+                double rCL, double rUCL, double rLCL, double sigma, double sigmaMeans) {
+            this.means = means;
+            this.ranges = ranges;
+            this.xbarCL = xbarCL;
+            this.xbarUCL = xbarUCL;
+            this.xbarLCL = xbarLCL;
+            this.rCL = rCL;
+            this.rUCL = rUCL;
+            this.rLCL = rLCL;
+            this.sigma = sigma;
+            this.sigmaMeans = sigmaMeans;
+        }
     }
 
     /** 过程能力指数 Cp=(USL−LSL)/(6σ̂)。 */
@@ -343,6 +449,66 @@ public final class SpcStatistics {
                 : "MR UCL=D4×MR̄=4.08375, got " + mlim[1];
         double[] mzero = mrLimits(new double[]{5, 5, 5, 5});
         assert mzero[0] == 0.0 && mzero[1] == 0.0 : "零变异（MR̄=0）mrLimits 应塌缩 {0,0}";
+
+        // ---- X̄-R 子组（SPC V2+ 清单兑现）：5 组×4 手算 + 末组不足丢弃 + 系数抽样（n=2/7/10）+ 零变异 + IAE ----
+        double[] sub = {10, 12, 11, 13, 11, 10, 12, 9, 12, 11, 10, 11, 10, 11, 11, 12, 11, 12, 10, 11};
+        XbarRStats xs = xbarChart(sub, 4);
+        assert xs.means.length == 5 && xs.ranges.length == 5 : "5 组×4 应恰 5 组";
+        double[] expMeans = {11.5, 10.5, 11, 11, 11};
+        double[] expRanges = {3, 3, 2, 2, 2};
+        for (int i = 0; i < 5; i++) {
+            assert Math.abs(xs.means[i] - expMeans[i]) < 1e-12 : "子组均值[" + i + "], got " + xs.means[i];
+            assert Math.abs(xs.ranges[i] - expRanges[i]) < 1e-12 : "子组极差[" + i + "], got " + xs.ranges[i];
+        }
+        assert Math.abs(xs.xbarCL - 11.0) < 1e-12 : "X̄̄=11, got " + xs.xbarCL;
+        assert Math.abs(xs.xbarUCL - (11 + 0.729 * 2.4)) < 1e-9 : "X̄ UCL=X̄̄+A2·R̄=12.7496, got " + xs.xbarUCL;
+        assert Math.abs(xs.xbarLCL - (11 - 0.729 * 2.4)) < 1e-9 : "X̄ LCL=9.2504, got " + xs.xbarLCL;
+        assert Math.abs(xs.rCL - 2.4) < 1e-12 : "R̄=2.4, got " + xs.rCL;
+        assert Math.abs(xs.rUCL - 2.282 * 2.4) < 1e-9 : "R UCL=D4·R̄=5.4768（n=4 表值 D4=2.282）, got " + xs.rUCL;
+        assert xs.rLCL == 0.0 : "n=4（D3=0）R LCL 应无效恒 0, got " + xs.rLCL;
+        assert Math.abs(xs.sigma - 2.4 / 2.059) < 1e-12 : "σ̂=R̄/d2(4), got " + xs.sigma;
+        assert Math.abs(xs.sigmaMeans - 0.729 * 2.4 / 3d) < 1e-12 : "σ_x̄=A2·R̄/3, got " + xs.sigmaMeans;
+        // 末组不足 n 丢弃（SPC 惯例）：+3 个离群样本不改变统计（20+3 → 仍 5 组）
+        double[] subTail = {10, 12, 11, 13, 11, 10, 12, 9, 12, 11, 10, 11, 10, 11, 11, 12, 11, 12, 10, 11, 99, 99, 99};
+        XbarRStats xt = xbarChart(subTail, 4);
+        assert xt.means.length == 5 : "末组不足 4 应丢弃（仍 5 组）, got " + xt.means.length;
+        assert Math.abs(xt.xbarCL - 11.0) < 1e-12 && Math.abs(xt.rCL - 2.4) < 1e-12
+                && Math.abs(xt.xbarUCL - xs.xbarUCL) < 1e-12 && Math.abs(xt.rUCL - xs.rUCL) < 1e-12
+                : "末组丢弃后双图限值应不变";
+        // 系数表抽样（全 n=2..10 抽 3）：n=2 —— A2=1.880/D3=0/D4=3.267（与 n=2 常量同源）
+        XbarRStats x2 = xbarChart(new double[]{0, 10}, 2);
+        assert x2.means.length == 1 && Math.abs(x2.means[0] - 5) < 1e-12 && Math.abs(x2.ranges[0] - 10) < 1e-12;
+        assert Math.abs(x2.xbarUCL - (5 + 1.880 * 10)) < 1e-12 : "n=2 A2=1.880, got " + x2.xbarUCL;
+        assert Math.abs(x2.xbarLCL - (5 - 1.880 * 10)) < 1e-12 : "n=2 X̄ LCL";
+        assert Math.abs(x2.rUCL - D4 * 10) < 1e-12 : "n=2 D4 表值=常量 3.267, got " + x2.rUCL;
+        assert x2.rLCL == 0.0 : "n=2 D3 表值=常量 0";
+        assert Math.abs(x2.sigma - 10 / D2) < 1e-12 : "n=2 d2 表值=常量 1.128, got " + x2.sigma;
+        // 系数抽样：n=7 —— A2=0.419/D3=0.076/D4=1.924（D3>0 下限开始有效）
+        XbarRStats x7 = xbarChart(new double[]{0, 0, 0, 0, 0, 0, 14}, 7);
+        assert x7.means.length == 1 && Math.abs(x7.means[0] - 2) < 1e-12 && Math.abs(x7.ranges[0] - 14) < 1e-12;
+        assert Math.abs(x7.xbarUCL - (2 + 0.419 * 14)) < 1e-12 : "n=7 A2=0.419, got " + x7.xbarUCL;
+        assert Math.abs(x7.xbarLCL - (2 - 0.419 * 14)) < 1e-12 : "n=7 X̄ LCL";
+        assert Math.abs(x7.rUCL - 1.924 * 14) < 1e-12 : "n=7 D4=1.924, got " + x7.rUCL;
+        assert Math.abs(x7.rLCL - 0.076 * 14) < 1e-12 : "n=7 D3=0.076（下限有效）, got " + x7.rLCL;
+        // 系数抽样：n=10 —— A2=0.308/D3=0.256/D4=1.752
+        XbarRStats x10 = xbarChart(new double[]{0, 0, 0, 0, 0, 0, 0, 0, 0, 10}, 10);
+        assert x10.means.length == 1 && Math.abs(x10.means[0] - 1) < 1e-12 && Math.abs(x10.ranges[0] - 10) < 1e-12;
+        assert Math.abs(x10.xbarUCL - (1 + 0.308 * 10)) < 1e-12 : "n=10 A2=0.308, got " + x10.xbarUCL;
+        assert Math.abs(x10.xbarLCL - (1 - 0.308 * 10)) < 1e-12 : "n=10 X̄ LCL";
+        assert Math.abs(x10.rUCL - 1.752 * 10) < 1e-12 : "n=10 D4=1.752, got " + x10.rUCL;
+        assert Math.abs(x10.rLCL - 0.223 * 10) < 1e-12 : "n=10 D3=0.223, got " + x10.rLCL;
+        // 零变异（每组全等值 → R̄=0）：限值塌缩不抛（imrLimits/mrLimits 同款退化口径）
+        XbarRStats xz = xbarChart(new double[]{5, 5, 5, 5, 5, 5, 5, 5}, 4);
+        assert xz.means.length == 2 && xz.xbarCL == 5 && xz.xbarUCL == 5 && xz.xbarLCL == 5
+                : "零变异 X̄ 限应塌缩 {5,5,5}, got " + xz.xbarUCL + "/" + xz.xbarLCL;
+        assert xz.rCL == 0 && xz.rUCL == 0 && xz.rLCL == 0 : "零变异 R 限应塌缩 {0,0,0}";
+        assert xz.sigma == 0 && xz.sigmaMeans == 0 : "零变异 σ̂ 两口径均 0（消费方降级依据）";
+        // IAE 全套：n 越界（0/1/11）+ 样本不足成组（<n）+ 非有限
+        expectIae("subgroup size must be in 2..10", () -> xbarChart(sub, 0));
+        expectIae("subgroup size must be in 2..10", () -> xbarChart(sub, 1));
+        expectIae("subgroup size must be in 2..10", () -> xbarChart(sub, 11));
+        expectIae("at least 4 samples required", () -> xbarChart(new double[]{1, 2, 3}, 4));
+        expectIae("values must be finite", () -> xbarChart(new double[]{1, Double.NaN, 3, 4}, 2));
 
         double usl = 14.0, lsl = 8.0;
         // Cp=(14−8)/(6σ̂)=1.128/1.25=0.9024（精确小数）；Cpk=min(3.2,2.8)/(3σ̂)=0.84224

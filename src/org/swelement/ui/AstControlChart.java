@@ -25,7 +25,8 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * 单值控制图（SPC I 图，设计文档 P1-D②③）：序列折线 + 组件自绘 CL/UCL/LCL 三控制线
+ * 单值控制图（SPC I 图，设计文档 P1-D②③；X̄-R 子组变体见 {@link #setSubgroupSize}，
+ * 类注释末段）：序列折线 + 组件自绘 CL/UCL/LCL 三控制线
  * （CL 实线、UCL/LCL 虚线，1px danger 派生墨——与基类参考线 refLineInk 同式
  * {@code ensureContrast(danger, fillBlank, 3.0)}；基类该方法为 private 且本任务文件范围
  * 不触及 AstChart，故子类同式自派）+ Nelson 1-4 判异点常显 danger 实心圆标红 +
@@ -52,7 +53,21 @@ import java.util.Set;
  * 副图柱 hover 显示移动极差/MR 上限/判异（文案键 {@code spc.mr.*}，判异行复用
  * controlchart.*）；showMr=false（默认）时 MR 判异退出并集、MR hover 不命中，主图
  * 行为与 V1 逐位一致。σ̂=0 平线：MR 判异一并跳过（既有降级口径延伸）。
- * <p>不做（V2+）：X̄-R 子组变体、Westgard 等其他规则族内建
+ * <p>X̄-R 子组变体（SPC V2+ 清单兑现，{@link #setSubgroupSize}）：子组大小 n∈2..10
+ * 时图表切换为 X̄-R 联图——主图 = 子组均值 X̄ 折线（限值 X̄̄±A2·R̄，控制线绘制/
+ * {@link #getControlLimits()} 同一来源），副图 = 子组极差 R 柱（UCL=D4·R̄ 虚线；
+ * LCL=D3·R̄——n&lt;7 时 D3=0 无下限不画不判），共享子组序号轴（类目标签 = 子组号
+ * "1".."k"，沿用既有类目体系；k=⌊N/n⌋ 满组，末组不足 n 丢弃——SPC 惯例）。
+ * 判异：X̄ 图沿用既有规则集管线（Nelson/自定义对子组<b>均值序列</b>计算——序列源
+ * 随图切换，规则语义不变；R1 的 3σ 阈值取 σ_x̄=A2·R̄/3，与绘制限同口径）；R 图只做
+ * 超限判异（&gt;UCL → id {@code "R-UCL"}、&lt;LCL（仅 n≥7）→ id {@code "R-LCL"}——
+ * 对齐 MR-UCL 内建规则先例）；{@link #getViolations()} 联合口径（X̄ 违规 ∪ R 违规，
+ * 均为子组号）。hover：X̄ 点（均值/X̄ 限值/判异）与 R 柱（极差/R 限值/判异）各自命中
+ * （文案键 {@code spc.xbar.*}，R 柱经哨兵 series 复用 MR hover 管线模式）。
+ * 与 I-MR 互斥：子组模式下 setShowMr(true) 抛 IAE（I-MR 与 X̄-R 是两种体系）；
+ * setSubgroupSize(0)（默认）回单值 I 模式，渲染与既有逐位一致。σ̂=0（R̄=0）平线：
+ * 双图限值塌缩、判异跳过（既有降级口径延伸）。
+ * <p>不做（V2+）：Westgard 等其他规则族内建
  * （可经 {@link CustomRule} 自行组合）、每图多规则集、规格线自动绘制。
  */
 public class AstControlChart extends AstChart {
@@ -84,11 +99,23 @@ public class AstControlChart extends AstChart {
      */
     private static final String MR_RULE_ID = "MR-UCL";
     /**
-     * MR hover 的系列哨兵（≠0）：主图 hover 恒 series=0 且 paintHoverMarker 只消费
-     * series==0——MR 柱命中不绘制主图小圆；与主图 hover 经基类 onMoved 的
-     * (category,series) 变更检测互斥共享同一 tooltip 管线（主图↔副图移动内容必换）。
+     * R 图超限判异内建规则 id（X̄-R 兑现）：R_i &gt; UCL（D4·R̄）即违规。归因拼接链与
+     * {@link #MR_RULE_ID} 同式（Nelson 段后 "+" 续接）；getViolations 联合口径
+     * （X̄ 违规 ∪ R 违规，均为子组号）。
      */
-    private static final int MR_HOVER_SERIES = -2;
+    private static final String R_UCL_RULE_ID = "R-UCL";
+    /**
+     * R 图超下限判异内建规则 id（X̄-R 兑现）：R_i &lt; LCL（D3·R̄）即违规——仅 n≥7
+     * （D3&gt;0）时 LCL 有效；n&lt;7 下限无信息不判（rLCL 恒 0、极差非负）。
+     */
+    private static final String R_LCL_RULE_ID = "R-LCL";
+    /**
+     * 副图 hover 的系列哨兵（≠0；MR 柱与 X̄-R 的 R 柱共用）：主图 hover 恒 series=0 且
+     * paintHoverMarker 只消费 series==0——副图柱命中不绘制主图小圆；与主图 hover 经
+     * 基类 onMoved 的 (category,series) 变更检测互斥共享同一 tooltip 管线
+     * （主图↔副图移动内容必换）。
+     */
+    private static final int STRIP_HOVER_SERIES = -2;
 
     /** 单值样本（唯一数据入口缓存；全有限）。 */
     private double[] samples;
@@ -127,6 +154,21 @@ public class AstControlChart extends AstChart {
     /** showMr 绘制时的主图区/副图区矩形（主图 hover 限定与 MR 柱 hover 命中用；showMr=false 不更新）。 */
     private Rectangle mrMainPlot;
     private Rectangle mrStripPlot;
+    /**
+     * 子组大小（0 = 单值 I 模式——默认，渲染/判异与既有逐位一致；2..10 = X̄-R 联图模式，
+     * 与 showMr 互斥）。setSubgroupSize 校验后写入。
+     */
+    private int subgroupSize;
+    /** X̄-R 统计缓存（rebuild 产出；子组模式且样本就绪时非 null）。 */
+    private SpcStatistics.XbarRStats xbarStats;
+    /**
+     * R 图超限标记（按子组，长度 k；recomputeViolations 时与并集同源缓存——柱标红与
+     * hover 归因共用同一份结果，mrMarks/customMarks 同款单源纪律）。I 模式恒空。
+     */
+    private boolean[] rMarks = new boolean[0];
+    /** X̄-R 绘制时的主图区（X̄）/副图区（R）矩形（hover 限定用；I 模式不更新）。 */
+    private Rectangle xrMainPlot;
+    private Rectangle xrStripPlot;
 
     // ==================== 自定义判异规则（SPC V2+） ====================
 
@@ -145,10 +187,12 @@ public class AstControlChart extends AstChart {
         /**
          * 判定违规样本下标集合（每次判异重算调用一次，结果由组件缓存用于标注与归因）。
          *
-         * @param v     单值样本（全有限，与 setSamples 同源）
-         * @param cl    中心线（= imrLimits 的 CL）
-         * @param sigma 估计标准差 σ̂（&gt; 0——零变异平线时组件不调用本方法）
-         * @return 违规样本下标集合（升序由实现保证；无违规为空列表）
+         * @param v     判异序列源（全有限，与 setSamples 同源）：I 模式 = 单值样本；
+         *              X̄-R 子组模式 = 子组均值序列（下标 = 子组号）
+         * @param cl    中心线（I 模式 = imrLimits 的 CL；子组模式 = X̄̄）
+         * @param sigma 估计标准差（&gt; 0——零变异平线时组件不调用本方法）：I 模式 σ̂=MR̄/D2；
+         *              子组模式 σ_x̄=A2·R̄/3（3σ 阈值 = X̄ 图绘制限）
+         * @return 违规下标集合（升序由实现保证；无违规为空列表）
          */
         List<Integer> violations(double[] v, double cl, double sigma);
     }
@@ -159,9 +203,12 @@ public class AstControlChart extends AstChart {
 
     /**
      * 设置单值样本（唯一数据入口）：全有限校验（IAE 消息同 SpcStatistics 口径，
-     * 附越界下标与值）→ 缓存 → 构造 ChartData（类目 "1".."n"、单系列 "I"）→
-     * 重算控制限与 Nelson 判异 → 重绘。样本 &lt; 2 时控制限/判异为空（图不画序列）；
-     * 零变异平线（σ̂=0，全等值）为合法输入：判异降级为空、控制限塌缩 {CL,CL,CL}、
+     * 附越界下标与值）→ 缓存 → 构造 ChartData（I 模式：类目 "1".."n"、单系列 "I"；
+     * X̄-R 子组模式：类目 = 子组号 "1".."k"（k=⌊N/n⌋ 满组，末组不足 n 丢弃）、
+     * 单系列 "X̄" 值 = 子组均值）→ 重算控制限与判异 → 重绘。
+     * 子组模式（{@link #setSubgroupSize} ≥2）下样本不足以成一个满组（&lt;n）→
+     * IAE 附值（构造期防御，缓存不变）。样本 &lt; 2 时控制限/判异为空（图不画序列）；
+     * 零变异平线（σ̂=0 / R̄=0，全等值）为合法输入：判异降级为空、控制限塌缩、
      * 图退化为 CL 处平线。
      */
     public void setSamples(double[] values) {
@@ -170,6 +217,10 @@ public class AstControlChart extends AstChart {
             if (!Double.isFinite(values[i]))
                 throw new IllegalArgumentException("values must be finite: v[" + i + "]=" + values[i]);
         }
+        if (subgroupSize >= 2 && values.length < subgroupSize)
+            throw new IllegalArgumentException("at least " + subgroupSize
+                + " samples required for subgroup size " + subgroupSize
+                + ": got " + values.length);
         samples = values.clone();
         rebuild();
         repaint();
@@ -201,13 +252,20 @@ public class AstControlChart extends AstChart {
         repaint();
     }
 
-    /** I-MR 控制限 {CL, UCL, LCL}（样本 &lt; 2 时 null；副本）。 */
+    /**
+     * 控制限 {CL, UCL, LCL}（样本 &lt; 2 时 null；副本）。I 模式 = I-MR 限；
+     * X̄-R 子组模式 = X̄ 图限 {X̄̄, X̄̄+A2·R̄, X̄̄−A2·R̄}（与主图绘制同一来源）。
+     */
     public double[] getControlLimits() {
         return limits == null ? null : limits.clone();
     }
 
-    /** 判异点索引（升序只读视图；= 启用 Nelson 规则 ∪ 自定义规则 ∪ MR-UCL
-     * （showMr=true 时，超限移动极差归属类目）违规并集；样本 &lt; 2 为空）。 */
+    /**
+     * 判异点索引（升序只读视图；样本 &lt; 2 为空）。I 模式：= 启用 Nelson 规则 ∪
+     * 自定义规则 ∪ MR-UCL（showMr=true 时，超限移动极差归属类目）违规并集；
+     * X̄-R 子组模式：索引 = <b>子组号</b>（0 起），= X̄ 序列违规（Nelson/自定义对
+     * 子组均值序列）∪ R 图超限（R-UCL/R-LCL）的并集。
+     */
     public List<Integer> getViolations() {
         return Collections.unmodifiableList(violations);
     }
@@ -231,11 +289,13 @@ public class AstControlChart extends AstChart {
             if (e.id().equals(id))
                 throw new IllegalArgumentException("duplicate custom rule id: id=" + id);
         }
-        // 事务性登记（审查 Minor ①）：先对当前样本试算一次——用户规则抛异常或返回
-        // null 时不向登记表遗留半注册状态（「校验失败不改登记表」既有纪律延伸）。
-        // σ̂=0 时规则本就不会被调用，跳过试算（与 recompute 守卫同口径）。
-        if (samples != null && samples.length >= 2 && limits != null && sigma > 0) {
-            java.util.List<Integer> trial = r.violations(samples, limits[0], sigma);
+        // 事务性登记（审查 Minor ①）：先对当前判异序列源试算一次——用户规则抛异常或
+        // 返回 null 时不向登记表遗留半注册状态（「校验失败不改登记表」既有纪律延伸）。
+        // σ=0 时规则本就不会被调用，跳过试算（与 recompute 守卫同口径）；序列源
+        // = plotted()（子组模式下自定义规则对均值序列判定，与判异/hover 同源）。
+        double[] seq = plotted();
+        if (seq != null && seq.length >= 2 && limits != null && sigma > 0) {
+            java.util.List<Integer> trial = r.violations(seq, limits[0], sigma);
             if (trial == null)
                 throw new IllegalArgumentException(
                     "custom rule violations() must not return null: id=" + id);
@@ -267,10 +327,20 @@ public class AstControlChart extends AstChart {
     /**
      * 能力摘要（角标文本）：{@code "σ̂=0.0126 Cp=1.42 Cpk=1.31"} 式
      * （σ̂ 4 位小数、Cp/Cpk 2 位小数）；未设规格限、样本 &lt; 2 或零变异
-     * （σ̂=0，能力指数无定义）返回空串。
+     * （σ̂=0，能力指数无定义）返回空串。σ̂ 口径随模式：I 模式 = MR̄/D2
+     * （SpcStatistics.cp/cpk 同源）；X̄-R 子组模式 = R̄/d2(n)（组内极差法——
+     * 子组化数据的标准个体 σ̂ 估计，μ 取 X̄̄；公式同源内联，σ&gt;0 卫兵同款）。
      */
     public String getCapabilitySummary() {
         if (specLimits == null || samples == null || samples.length < 2) return "";
+        if (isSubgroup() && xbarStats != null) {
+            double sd = xbarStats.sigma; // σ̂ = R̄/d2(n)（个体口径）
+            if (!(sd > 0)) return ""; // 零变异（R̄=0）：能力指数无定义
+            double mu = xbarStats.xbarCL; // X̄̄
+            double cp = (specLimits[0] - specLimits[1]) / (6 * sd);
+            double cpk = Math.min(specLimits[0] - mu, mu - specLimits[1]) / (3 * sd);
+            return "σ̂=" + fmt(sd, 4) + " Cp=" + fmt(cp, 2) + " Cpk=" + fmt(cpk, 2);
+        }
         if (!(sigma > 0)) return ""; // 零变异：能力指数无定义（sigma 为 rebuild 缓存值）
         double cp = SpcStatistics.cp(samples, specLimits[0], specLimits[1]);
         double cpk = SpcStatistics.cpk(samples, specLimits[0], specLimits[1]);
@@ -299,6 +369,10 @@ public class AstControlChart extends AstChart {
      * 之间）——V1 未重定位，联图时建议不设 X 轴名称。
      */
     public void setShowMr(boolean b) {
+        if (b && subgroupSize >= 2)
+            throw new IllegalArgumentException(
+                "I-MR (setShowMr) and X-bar-R (setSubgroupSize) are exclusive chart families;"
+                + " call setSubgroupSize(0) first: subgroupSize=" + subgroupSize);
         showMr = b;
         recomputeViolations(); // MR-UCL 判异随开关并入/退出并集（V2；false 回 V1 口径）
         repaint();
@@ -307,6 +381,44 @@ public class AstControlChart extends AstChart {
     /** MR 副图开关（默认 false）。 */
     public boolean isShowMr() {
         return showMr;
+    }
+
+    /**
+     * 设置子组大小（SPC V2+ 清单兑现，X̄-R 子组变体）：0（默认）= 单值 I 模式——
+     * 渲染/判异/hover 与既有逐位一致；2..10 = X̄-R 联图模式——主图切换为子组均值 X̄
+     * 折线（限值 X̄̄±A2·R̄），下方追加 R 副图（子组极差柱 + R UCL 虚线；n≥7 时另画
+     * R LCL 虚线），共享子组序号轴（类目标签 = 子组号，k=⌊N/n⌋ 满组、末组不足 n
+     * 丢弃——SPC 惯例，javadoc 注明于 {@link #setSamples}）。判异/hover 口径见类注释
+     * X̄-R 段（X̄ 图沿用规则集管线、序列源换子组均值；R 图只做超限判异 R-UCL/R-LCL；
+     * {@link #getViolations()} 索引 = 子组号）。模式切换即重算重绘；切换后样本不足
+     * 以成组（&lt;n）→ IAE 附值（构造期防御）；已设样本且 n 有效时无 IAE。
+     * <p>互斥：子组模式下 {@link #setShowMr}(true) 抛 IAE（I-MR 与 X̄-R 是两种
+     * 统计体系——MR 是相邻单值差的散布估计、R 是组内极差，同图并存会双口径打架）；
+     * 对称地，showMr=true 时本方法 n≥2 亦抛 IAE。setSubgroupSize(0) 回 I 模式
+     * （重建类目/序列与切换前逐位一致）。
+     *
+     * @param n 子组大小（0 = I 模式；2..10；其余值 → IllegalArgumentException 消息附值）
+     */
+    public void setSubgroupSize(int n) {
+        if (n != 0 && (n < 2 || n > 10))
+            throw new IllegalArgumentException("subgroup size must be 0 (I mode) or in 2..10: n=" + n);
+        if (n >= 2 && showMr)
+            throw new IllegalArgumentException(
+                "I-MR (setShowMr) and X-bar-R (setSubgroupSize) are exclusive chart families;"
+                + " call setShowMr(false) first: showMr=" + showMr);
+        if (n >= 2 && samples != null && samples.length < n)
+            throw new IllegalArgumentException("at least " + n
+                + " samples required for subgroup size " + n
+                + ": got " + samples.length);
+        subgroupSize = n;
+        if (samples != null) rebuild();
+        else recomputeViolations(); // 无样本时判异态复位（mark 长度随模式切换）
+        repaint();
+    }
+
+    /** 当前子组大小（默认 0 = 单值 I 模式；2..10 = X̄-R 联图模式）。 */
+    public int getSubgroupSize() {
+        return subgroupSize;
     }
 
     /**
@@ -337,66 +449,118 @@ public class AstControlChart extends AstChart {
 
     // ==================== 内部 ====================
 
+    /** 子组模式判定（subgroupSize ∈ 2..10）。 */
+    private boolean isSubgroup() {
+        return subgroupSize >= 2;
+    }
+
+    /**
+     * 绘制/值域/判异的序列源：I 模式 = 单值样本；X̄-R 子组模式 = 子组均值序列
+     * （统计/折线/判异/hover 全部随图源切换——「X̄ 图沿用规则集语义、序列源换均值」
+     * 的单源锚点）。子组模式且统计未就绪（无样本）时 = samples（null 同既有）。
+     */
+    private double[] plotted() {
+        return isSubgroup() && xbarStats != null ? xbarStats.means : samples;
+    }
+
     private void rebuild() {
         limits = null;
         sigma = Double.NaN;
         mrRanges = null;
         mrLim = null;
+        xbarStats = null;
         int n = samples.length;
-        if (n >= 2) {
+        int count; // 类目数 = 序列长（I=样本数；子组=满组数 k）
+        double[] vals;
+        String seriesName;
+        if (isSubgroup()) {
+            xbarStats = SpcStatistics.xbarChart(samples, subgroupSize); // 入口已预检 N≥n
+            limits = new double[]{xbarStats.xbarCL, xbarStats.xbarUCL, xbarStats.xbarLCL};
+            // σ_x̄ = A2·R̄/3：X̄ 图 Nelson 3σ 阈值与绘制限（±A2·R̄）同口径；
+            // R̄=0（零变异）时为 0 → 判异入口先行降级（既有 σ̂=0 语义延伸）
+            sigma = xbarStats.sigmaMeans;
+            vals = xbarStats.means;
+            count = vals.length;
+            seriesName = "X̄";
+        } else if (n >= 2) {
             sigma = SpcStatistics.sigmaFromMR(samples);
             limits = SpcStatistics.imrLimits(samples);
             mrRanges = SpcStatistics.movingRanges(samples); // MR 副图数据（showMr 时绘制）
             mrLim = SpcStatistics.mrLimits(samples);
+            vals = samples;
+            count = n;
+            seriesName = "I";
+        } else {
+            vals = samples;
+            count = n;
+            seriesName = "I";
         }
         recomputeViolations();
-        List<String> cats = new ArrayList<String>(n);
-        double[] vals = new double[n];
-        for (int i = 0; i < n; i++) {
-            cats.add(String.valueOf(i + 1));
-            vals[i] = samples[i];
+        List<String> cats = new ArrayList<String>(count);
+        for (int i = 0; i < count; i++) {
+            cats.add(String.valueOf(i + 1)); // I=样本号；子组=子组号（既有类目体系沿用）
         }
         ChartData d = new ChartData(cats);
-        series = new Series("I", vals);
+        series = new Series(seriesName, vals);
         d.addSeries(series);
         setChartData(d);
     }
 
     /**
-     * 判异重算（setSamples / setViolationRules / setShowMr / add·removeCustomRule 共用
-     * 单路径）：按当前启用 Nelson 规则集判异（CL 取 limits[0]，= mean，imrLimits 内部
-     * 同源同值），再逐个调用自定义规则取违规集，最后并入 MR-UCL 内建规则（showMr=true
-     * 时；标记缓存 mrMarks 供柱标红与归因单源消费），并集合并（boolean 标记数组结构性
-     * 升序去重）。每条自定义规则的违规集回调一次并缓存进 customMarks——并集合并与
-     * hover 归因共用同一份结果，杜绝二次回调口径漂移（Ruling-1 单源同款纪律）。
-     * 零变异（平线）降级：σ̂=0 是合法输入（传感器平线/停线），无变异无从判异——
-     * Nelson、自定义规则与 MR-UCL 一并跳过（既有降级口径延伸：平线判异无意义，
-     * violations 回调不被调用、customMarks/mrMarks 置空，归因随 violatedRuleLabel
-     * 的 σ̂ 卫兵同返空串；nelsonViolations 的 sigma&gt;0 卫兵对限值计算口径是正确的，
-     * 此处先行降级而非放行）。样本 &lt;2（limits 尚为 null）时判异为空。
+     * 判异重算（setSamples / setSubgroupSize / setViolationRules / setShowMr /
+     * add·removeCustomRule 共用单路径）：对判异序列源（{@link #plotted}——I 模式 =
+     * 单值样本；子组模式 = 子组均值）按当前启用 Nelson 规则集判异（CL 取 limits[0]，
+     * 与限值同源同值；子组模式 σ 取 σ_x̄，3σ 阈值 = X̄ 绘制限），再逐个调用自定义规则
+     * 取违规集（序列源同上——自定义规则随图源对均值序列判定），最后并入内建超限规则
+     * （I+showMr = MR-UCL；子组模式 = R-UCL/R-LCL，仅超限判异——对齐 MR-UCL 先例），
+     * 并集合并（boolean 标记数组结构性升序去重；子组模式下索引 = 子组号）。
+     * 每条自定义规则的违规集回调一次并缓存进 customMarks——并集合并与 hover 归因
+     * 共用同一份结果，杜绝二次回调口径漂移（Ruling-1 单源同款纪律）。
+     * 零变异（平线）降级：σ=0（I 模式 σ̂=MR̄/D2；子组模式 R̄=0 → σ_x̄=0）是合法输入
+     * （传感器平线/停线），无变异无从判异——Nelson、自定义规则与内建超限规则一并
+     * 跳过（既有降级口径延伸：violations 回调不被调用、customMarks/mrMarks/rMarks
+     * 置空，归因随 violatedRuleLabel 的 σ 卫兵同返空串；nelsonViolations 的
+     * sigma&gt;0 卫兵对限值计算口径是正确的，此处先行降级而非放行）。
+     * 序列长 &lt;2（含样本 &lt;2、limits 尚为 null）时判异为空。
      */
     private void recomputeViolations() {
         customMarks = new ArrayList<boolean[]>();
         int n = samples == null ? 0 : samples.length;
         mrMarks = new boolean[n];
-        boolean[] mark = new boolean[n];
-        if (samples != null && samples.length >= 2 && limits != null && sigma > 0) {
-            for (int idx : SpcStatistics.nelsonViolations(samples, limits[0], sigma, violationRules))
+        rMarks = new boolean[0];
+        double[] seq = plotted(); // 判异序列源（单源锚点：统计/标红/归因共用）
+        int m = seq == null ? 0 : seq.length;
+        boolean[] mark = new boolean[m];
+        if (seq != null && m >= 2 && limits != null && sigma > 0) {
+            for (int idx : SpcStatistics.nelsonViolations(seq, limits[0], sigma, violationRules))
                 mark[idx] = true;
             for (int ci = 0; ci < customRules.size(); ci++) {
-                boolean[] cm = new boolean[n];
-                for (int idx : customRules.get(ci).violations(samples, limits[0], sigma)) {
-                    if (idx >= 0 && idx < n) cm[idx] = true; // 越界下标忽略（陈旧索引防御同款口径）
+                boolean[] cm = new boolean[m];
+                for (int idx : customRules.get(ci).violations(seq, limits[0], sigma)) {
+                    if (idx >= 0 && idx < m) cm[idx] = true; // 越界下标忽略（陈旧索引防御同款口径）
                 }
                 customMarks.add(cm);
-                for (int i = 0; i < n; i++) if (cm[i]) mark[i] = true;
+                for (int i = 0; i < m; i++) if (cm[i]) mark[i] = true;
             }
-            // MR-UCL 内建规则（SPC V2 兑现）：mrRanges[i] > UCL（D4·MR̄）即违规，归属类目
-            // i+1（「MR_i 归属类目 i+1」绘制同口径）；标记缓存 mrMarks 供柱标红与 hover
-            // 归因单源消费。随 showMr 开关参与/退出并集——false（默认）判异与 V1 逐位一致；
-            // σ̂=0 平线由外层 sigma>0 卫兵一并跳过（MR̄=0、UCL=0，无变异无从判异——既有
-            // 降级口径延伸）。D3=0 下 LCL 无效不判（mrLim[0] 恒 0，极差非负）。
-            if (showMr && mrRanges != null && mrLim != null) {
+            if (isSubgroup() && xbarStats != null) {
+                // R 图超限判异（X̄-R 兑现）：R_i > UCL（D4·R̄）→ "R-UCL"；R_i < LCL
+                // （D3·R̄，仅 n≥7 即 D3>0 时下限有效）→ "R-LCL"。标记缓存 rMarks 供柱标红
+                // 与 hover 归因单源消费，违规子组号直接并入 getViolations 联合口径；
+                // R̄=0 平线由外层 sigma>0（σ_x̄=A2·R̄/3）卫兵一并跳过（降级口径延伸）。
+                rMarks = new boolean[m];
+                for (int i = 0; i < m; i++) {
+                    if (xbarStats.ranges[i] > xbarStats.rUCL
+                            || (xbarStats.rLCL > 0 && xbarStats.ranges[i] < xbarStats.rLCL)) {
+                        rMarks[i] = true;
+                        mark[i] = true;
+                    }
+                }
+            } else if (showMr && mrRanges != null && mrLim != null) {
+                // MR-UCL 内建规则（SPC V2 兑现）：mrRanges[i] > UCL（D4·MR̄）即违规，归属类目
+                // i+1（「MR_i 归属类目 i+1」绘制同口径）；标记缓存 mrMarks 供柱标红与 hover
+                // 归因单源消费。随 showMr 开关参与/退出并集——false（默认）判异与 V1 逐位一致；
+                // σ̂=0 平线由外层 sigma>0 卫兵一并跳过（MR̄=0、UCL=0，无变异无从判异——既有
+                // 降级口径延伸）。D3=0 下 LCL 无效不判（mrLim[0] 恒 0，极差非负）。
                 for (int i = 0; i < mrRanges.length; i++) {
                     if (mrRanges[i] > mrLim[1]) {
                         mrMarks[i + 1] = true;
@@ -406,17 +570,19 @@ public class AstControlChart extends AstChart {
             }
         }
         violations = new ArrayList<Integer>();
-        for (int i = 0; i < n; i++) if (mark[i]) violations.add(i);
+        for (int i = 0; i < m; i++) if (mark[i]) violations.add(i);
     }
 
     /**
-     * 值域：数据极值 ∪ 控制线（CL/UCL/LCL）∪ 用户参考线（foldReferenceDomain），
-     * 退化防护后 ±8% padding——UCL 高于全部数据时图必须能看到线。
+     * 值域：数据极值（序列源 {@link #plotted}——子组模式 = 子组均值）∪ 控制线
+     * （CL/UCL/LCL）∪ 用户参考线（foldReferenceDomain），退化防护后 ±8% padding
+     * ——UCL 高于全部数据时图必须能看到线。
      */
     private double[] domain() {
-        if (samples == null || samples.length < 2) return new double[]{0d, 1d};
-        double dmin = samples[0], dmax = samples[0];
-        for (double v : samples) {
+        double[] vals = plotted();
+        if (vals == null || vals.length < 2) return new double[]{0d, 1d};
+        double dmin = vals[0], dmax = vals[0];
+        for (double v : vals) {
             dmin = Math.min(dmin, v);
             dmax = Math.max(dmax, v);
         }
@@ -465,6 +631,10 @@ public class AstControlChart extends AstChart {
         if (samples == null || samples.length < 2) return;
         ChartData d = getChartData();
         if (d == null) return;
+        if (isSubgroup()) {
+            paintXbarRPlot(g2, plot, d, enterP);
+            return;
+        }
         if (showMr) {
             paintImrPlot(g2, plot, d, enterP);
             return;
@@ -535,6 +705,50 @@ public class AstControlChart extends AstChart {
     }
 
     /**
+     * X̄-R 联图布局（setSubgroupSize(n≥2)，SPC V2+ 兑现）：主图 = 子组均值 X̄ 折线，
+     * 布局与 I-MR 联图同式（主图高 ×0.70 + spaceSm 间隙 + 余下为 R 副图），两图共享
+     * 子组序号轴（同一 CategoryScale、带中心一致），x 类目标签（= 子组号）移至副图下方。
+     * 主图全套能力照画（Y 轴/网格/用户参考线/X̄ 控制线/能力角标/折线/判异点/hover——
+     * 控制线取 X̄̄±A2·R̄，判异点/折线序列源 = 子组均值）；副图 = R 柱 + 限值线
+     * （{@link #paintRStrip}）。I 模式（subgroupSize=0）不进入本方法。
+     */
+    private void paintXbarRPlot(Graphics2D g2, Rectangle plot, ChartData d, float enterP) {
+        double[] dm = domain();
+        double[] ticks = LinearScale.niceTicks(dm[0], dm[1], 5);
+        LinearScale vs = tickAlignedScale(dm[0], dm[1]); // 域对齐 nice 刻度（单图同款）
+        int k = plotted().length;
+        CategoryScale cs = new CategoryScale(k);
+        int mainH = (int) Math.round(plot.height * MR_MAIN_FRACTION);
+        Rectangle main = new Rectangle(plot.x, plot.y, plot.width, mainH);
+        Rectangle strip = new Rectangle(plot.x, plot.y + mainH + theme().getSpaceSm(),
+                plot.width, Math.max(0, plot.height - mainH - theme().getSpaceSm()));
+        xrMainPlot = main;
+        xrStripPlot = strip;
+        // ---- 主图（X̄ 图）：全套能力（仅高度 ~70%）----
+        paintYAxis(g2, main, vs, ticks);
+        paintXGridLines(g2, main, cs, 0, k);
+        paintReferenceLines(g2, main, vs, enterP); // 用户规格线（两组线互不干扰）
+        paintControlLines(g2, main, vs, enterP);   // X̄̄ ± A2·R̄（limits 已是子组口径）
+        paintCapabilityBadge(g2, main);
+        float enter = Math.max(0f, Math.min(1f, enterP));
+        boolean clipEnter = enter < 1f;
+        Graphics2D gg = g2;
+        if (clipEnter) {
+            // 入场=自左向右揭示（与单图同口径，裁剪限定主图区）
+            gg = (Graphics2D) g2.create();
+            gg.clip(new Rectangle(main.x, main.y, (int) (main.width * enter), main.height));
+        }
+        paintSeriesLine(gg, main, cs, vs);   // 序列 = 子组均值（rebuild 构造的 ChartData）
+        paintViolationDots(gg, main, cs, vs); // 索引 = 子组号（X̄ ∪ R 联合口径）
+        paintHoverMarker(gg, main, cs, vs);
+        if (clipEnter) gg.dispose();
+        // ---- 共享 x：类目标签（子组号）画在副图下方（整体区底部，基线同位）----
+        paintXLabels(g2, strip, cs, d.getCategories());
+        // ---- R 副图 ----
+        paintRStrip(g2, strip, cs, enter);
+    }
+
+    /**
      * MR 副图值比例尺（绘制与 selfCheck 同源）：0..max(D4×MR̄, MR 极值)×(1+5% 顶留白)。
      * 0 恒为域底——零变异（MR̄=0 且 MR 全 0）时退化取域顶 1：UCL=0 线恰贴副图底
      * （spec §2.2 javadoc 口径）。
@@ -590,7 +804,7 @@ public class AstControlChart extends AstChart {
                     int top = plotY(mvs, strip, mrRanges[i]);
                     if (top >= bottom) continue;
                     boolean bad = i + 1 < mrMarks.length && mrMarks[i + 1];
-                    boolean hot = hoverCategory == i + 1 && hoverSeries == MR_HOVER_SERIES;
+                    boolean hot = hoverCategory == i + 1 && hoverSeries == STRIP_HOVER_SERIES;
                     gb.setColor(bad ? dangerInk()
                             : hot ? theme().hoverSurface(primaryInk()) : primaryInk());
                     gb.fillRect(cx - barW / 2, top, barW, bottom - top);
@@ -618,6 +832,99 @@ public class AstControlChart extends AstChart {
         } finally {
             g.dispose();
         }
+    }
+
+    /**
+     * R 副图值比例尺（绘制与 selfCheck 同源；mrScale 同式）：0..max(D4×R̄, R 极值)
+     * ×(1+5% 顶留白)。0 恒为域底（极差非负、柱自 0 起）——零变异（R̄=0 且 R 全 0）
+     * 时退化取域顶 1：UCL=0 线恰贴副图底（MR 零变异同款口径）。
+     */
+    private LinearScale rScale() {
+        double hi = xbarStats.rUCL;
+        for (double v : xbarStats.ranges) hi = Math.max(hi, v);
+        if (hi < 1e-12) hi = 1d;
+        return new LinearScale(0d, hi * (1d + MR_DOMAIN_PAD));
+    }
+
+    /**
+     * R 副图（X̄-R 兑现；paintMrStrip 同式、柱位不同——R 柱在<b>每个</b>子组带中心，
+     * 无「首类目无柱」偏移）：底部轴线 → 极差柱（超限柱（R-UCL/R-LCL 判异标记缓存
+     * rMarks 单源）danger 派生墨标红，正常柱 primary 派生墨 + hover 提亮（hoverSurface，
+     * 违规柱恒 danger 不吃提亮）；柱随 enter 左→右揭示，柱宽 min(48px, 带宽×0.6)
+     * AstBarChart 惯例）→ R UCL 虚线 + "R UCL" 标签 → R LCL 虚线 + "R LCL" 标签
+     * （仅 n≥7 即 D3&gt;0 时下限有效；n&lt;7 无下限不画不判）→ 副图右上 "R" 标注。
+     * 文字用 axisTextColor（textSecondary 对 fillBlank &lt;4.5:1 的主题回退
+     * textRegular——文本 AA 最高优先级）。
+     */
+    private void paintRStrip(Graphics2D g2, Rectangle strip, CategoryScale cs, float enter) {
+        if (xbarStats == null || xbarStats.ranges.length == 0) return;
+        LinearScale rvs = rScale();
+        float a = 0.15f + 0.85f * enter; // 控制线同款淡入口径
+        Graphics2D g = (Graphics2D) g2.create();
+        try {
+            g.clip(strip);
+            g.setFont(theme().getFontCaption());
+            FontMetrics fm = g.getFontMetrics();
+            int gap = theme().getSpaceXs();
+            int k = xbarStats.ranges.length;
+            // 底部轴线（柱的落点基准）
+            g.setColor(withAlpha(theme().getBorderLighter(), a));
+            g.drawLine(strip.x, strip.y + strip.height, strip.x + strip.width,
+                    strip.y + strip.height);
+            // 极差柱：每个子组带中心（无 MR 的「归属后点」偏移），随 enter 左→右揭示
+            int bandPx = Math.max(1, strip.width / k);
+            int barW = (int) Math.min(MR_BAR_MAX_W, bandPx * MR_BAR_BAND_RATIO);
+            int bottom = strip.y + strip.height;
+            Graphics2D gb = (Graphics2D) g.create();
+            try {
+                gb.clip(new Rectangle(strip.x, strip.y, (int) (strip.width * enter),
+                        strip.height));
+                for (int i = 0; i < k; i++) {
+                    int cx = (int) Math.round(strip.x + cs.bandCenter(i) * strip.width);
+                    int top = plotY(rvs, strip, xbarStats.ranges[i]);
+                    if (top >= bottom) continue;
+                    boolean bad = i < rMarks.length && rMarks[i];
+                    boolean hot = hoverCategory == i && hoverSeries == STRIP_HOVER_SERIES;
+                    gb.setColor(bad ? dangerInk()
+                            : hot ? theme().hoverSurface(primaryInk()) : primaryInk());
+                    gb.fillRect(cx - barW / 2, top, barW, bottom - top);
+                }
+            } finally {
+                gb.dispose();
+            }
+            // R UCL / R LCL 虚线 + 标签（LCL 仅 n≥7 有效；标签贴顶上放冲突时下放——MR 同款）
+            g.setColor(withAlpha(dangerInk(), a));
+            g.setStroke(CONTROL_DASH);
+            int uy = plotY(rvs, strip, xbarStats.rUCL);
+            g.drawLine(strip.x, uy, strip.x + strip.width, uy);
+            g.setColor(withAlpha(axisTextColor(theme()), a));
+            g.drawString("R UCL", strip.x + strip.width - fm.stringWidth("R UCL"),
+                    stripLabelY(fm, strip, uy, gap));
+            if (xbarStats.rLCL > 0) {
+                g.setColor(withAlpha(dangerInk(), a));
+                g.setStroke(CONTROL_DASH);
+                int ly = plotY(rvs, strip, xbarStats.rLCL);
+                g.drawLine(strip.x, ly, strip.x + strip.width, ly);
+                g.setColor(withAlpha(axisTextColor(theme()), a));
+                g.drawString("R LCL", strip.x + strip.width - fm.stringWidth("R LCL"),
+                        stripLabelY(fm, strip, ly, gap));
+            }
+            // 副图右上 "R" 标注
+            g.setColor(withAlpha(axisTextColor(theme()), a));
+            String r = "R";
+            g.drawString(r, strip.x + strip.width - fm.stringWidth(r),
+                    strip.y + gap + fm.getAscent());
+        } finally {
+            g.dispose();
+        }
+    }
+
+    /** 副图限值线标签 y（线上方一格；贴顶与角标带重叠时改画线下方——MR UCL 标签同款口径）。 */
+    private int stripLabelY(FontMetrics fm, Rectangle strip, int lineY, int gap) {
+        int labelAboveY = lineY - gap - fm.getDescent();
+        boolean above = labelAboveY - fm.getAscent()
+                >= strip.y + gap + fm.getAscent() + gap; // 不与副图右上标注带重叠
+        return above ? labelAboveY : lineY + fm.getAscent() + gap;
     }
 
     /** 三控制线：CL 实线 + UCL/LCL 虚线（1px danger 派生墨）+ 线旁右对齐小标签。 */
@@ -685,24 +992,31 @@ public class AstControlChart extends AstChart {
         g2.draw(path);
     }
 
-    /** 判异点常显标红：danger 派生墨实心圆 r≈4（圆心=带中心×plotY）。 */
+    /**
+     * 判异点常显标红：danger 派生墨实心圆 r≈4（圆心=带中心×plotY）。序列源 =
+     * {@link #plotted}（子组模式 = 子组均值，索引 = 子组号——X̄ 违规与 R 超限违规
+     * 联合口径都在主图 X̄ 点位标红）。
+     */
     private void paintViolationDots(Graphics2D g2, Rectangle plot, CategoryScale cs, LinearScale vs) {
+        double[] vals = plotted();
         g2.setColor(dangerInk());
         for (int idx : violations) {
-            if (idx >= samples.length) continue; // 陈旧索引防御
+            if (idx >= vals.length) continue; // 陈旧索引防御
             int cx = (int) Math.round(plot.x + cs.bandCenter(idx) * plot.width);
-            int cy = plotY(vs, plot, samples[idx]);
+            int cy = plotY(vs, plot, vals[idx]);
             g2.fillOval(cx - DOT_R, cy - DOT_R, DOT_R * 2, DOT_R * 2);
         }
     }
 
     /** hover 小圆（AstLineChart 惯例：fillBlank 外圈 + 系列色内圈）——仅主图 hover
-     * （series==0）；MR 柱 hover（哨兵 series）不画主图小圆，副图以柱提亮反馈。 */
+     * （series==0）；副图柱 hover（哨兵 series——MR 柱/R 柱）不画主图小圆，
+     * 副图以柱提亮反馈。 */
     private void paintHoverMarker(Graphics2D g2, Rectangle plot, CategoryScale cs, LinearScale vs) {
-        if (hoverCategory < 0 || hoverCategory >= samples.length || series == null
+        double[] vals = plotted();
+        if (hoverCategory < 0 || hoverCategory >= vals.length || series == null
                 || hoverSeries != 0) return;
         int mx = (int) Math.round(plot.x + cs.bandCenter(hoverCategory) * plot.width);
-        int my = plotY(vs, plot, samples[hoverCategory]);
+        int my = plotY(vs, plot, vals[hoverCategory]);
         g2.setColor(theme().getFillBlank());
         g2.fillOval(mx - 4, my - 4, 8, 8);
         g2.setColor(effectiveColor(series));
@@ -725,18 +1039,20 @@ public class AstControlChart extends AstChart {
     @Override
     protected HoverInfo locateHover(int px, int py) {
         if (samples == null || samples.length < 2) return null;
-        // 主图命中：showMr 时限定主图区（MR 副图命中走下方 MR hover 分支）
-        Rectangle plot = showMr && mrMainPlot != null ? mrMainPlot : lastPlotRect();
+        double[] vals = plotted();
+        // 主图命中：联图模式限定主图区（MR/R 副图命中走下方副图 hover 分支）
+        Rectangle plot = isSubgroup() && xrMainPlot != null ? xrMainPlot
+                : showMr && mrMainPlot != null ? mrMainPlot : lastPlotRect();
         if (plot != null && plot.contains(px, py)) {
-            CategoryScale cs = new CategoryScale(samples.length);
+            CategoryScale cs = new CategoryScale(vals.length);
             double[] dm = domain();
             LinearScale vs = tickAlignedScale(dm[0], dm[1]); // 与 paintPlot 同源像素口径
-            // 最近样本点 12px 内命中（AstLineChart 口径）
+            // 最近样本点 12px 内命中（AstLineChart 口径；子组模式命中 X̄ 均值点）
             int hit = -1;
             double best = 12;
-            for (int i = 0; i < samples.length; i++) {
+            for (int i = 0; i < vals.length; i++) {
                 double dx = px - (plot.x + cs.bandCenter(i) * plot.width);
-                double dy = py - plotY(vs, plot, samples[i]);
+                double dy = py - plotY(vs, plot, vals[i]);
                 double dist = Math.sqrt(dx * dx + dy * dy);
                 if (dist < best) {
                     best = dist;
@@ -746,15 +1062,24 @@ public class AstControlChart extends AstChart {
             if (hit >= 0) {
                 List<TipRow> rows = new ArrayList<TipRow>();
                 // tooltip 展示原始数据值：0.001 步长至多 3 位小数去尾零（AstLineChart 同口径）
-                rows.add(new TipRow(effectiveColor(series), AstMessages.get("controlchart.value"),
-                        LinearScale.formatTick(samples[hit], 0.001d)));
+                rows.add(new TipRow(effectiveColor(series), AstMessages.get(
+                        isSubgroup() ? "spc.xbar.mean" : "controlchart.value"),
+                        LinearScale.formatTick(vals[hit], 0.001d)));
+                if (isSubgroup()) {
+                    // X̄ 点限值行（X̄-R 兑现）：X̄ 上/下限（danger 派生墨点，与控制线同色）
+                    rows.add(new TipRow(dangerInk(), AstMessages.get("spc.xbar.ucl"),
+                            LinearScale.formatTick(xbarStats.xbarUCL, 0.001d)));
+                    rows.add(new TipRow(dangerInk(), AstMessages.get("spc.xbar.lcl"),
+                            LinearScale.formatTick(xbarStats.xbarLCL, 0.001d)));
+                }
                 String label = violatedRuleLabel(hit);
                 boolean bad = !label.isEmpty();
                 rows.add(new TipRow(bad ? dangerInk() : theme().getTextSecondary(),
                         AstMessages.get("controlchart.rule"),
                         bad ? AstMessages.getFmt("controlchart.violation", label)
                             : AstMessages.get("controlchart.normal")));
-                return new HoverInfo(hit, 0, String.valueOf(hit + 1), rows); // tipTitle=样本号
+                // tipTitle=样本号（I）/ 子组号（X̄-R）
+                return new HoverInfo(hit, 0, String.valueOf(hit + 1), rows);
             }
         }
         // MR 副图柱 hover（SPC V2 兑现）：showMr 时最近柱带命中（半带宽界限——首类目无柱
@@ -764,6 +1089,13 @@ public class AstControlChart extends AstChart {
                 && mrRanges != null && mrRanges.length > 0 && mrLim != null) {
             return locateMrHover(px);
         }
+        // R 副图柱 hover（X̄-R 兑现）：子组模式最近柱带命中（每个子组带中心皆有柱），
+        // tooltip：极差 / R 上限（/ R 下限，仅 n≥7）/ 判异。与主图 hover 经基类
+        // onMoved (category,series) 互斥共享（哨兵 series 同 MR 管线）。
+        if (isSubgroup() && xrStripPlot != null && xrStripPlot.contains(px, py) && xbarStats != null
+                && xbarStats.ranges.length > 0) {
+            return locateRHover(px);
+        }
         return null;
     }
 
@@ -772,7 +1104,7 @@ public class AstControlChart extends AstChart {
      * 同距取小号——首类目无柱带域不命中，MR_i 归属类目 i+1 绘制同口径）。tooltip 三行：
      * 移动极差（primary 派生墨点）/ MR 上限（danger 派生墨点，与 UCL 虚线同色）/
      * 判异（MR-UCL 归因或 正常）；tipTitle = 归属类目号（与主图样本号同式 k+1）；
-     * series = {@link #MR_HOVER_SERIES} 哨兵（不画主图小圆）。σ̂=0 平线：值/上限均 0、
+     * series = {@link #STRIP_HOVER_SERIES} 哨兵（不画主图小圆）。σ̂=0 平线：值/上限均 0、
      * 判异行 正常（MR 判异降级跳过的呈现面）。
      */
     private HoverInfo locateMrHover(int px) {
@@ -798,30 +1130,80 @@ public class AstControlChart extends AstChart {
                 AstMessages.get("controlchart.rule"),
                 bad ? AstMessages.getFmt("controlchart.violation", MR_RULE_ID)
                     : AstMessages.get("controlchart.normal")));
-        return new HoverInfo(hit, MR_HOVER_SERIES, String.valueOf(hit + 1), rows);
+        return new HoverInfo(hit, STRIP_HOVER_SERIES, String.valueOf(hit + 1), rows);
+    }
+
+    /**
+     * R 副图柱命中（X̄-R 兑现）：子组 k∈[0,k) 带内取最近带中心（|px−中心| ≤ 半带宽，
+     * 同距取小号——每个子组带中心皆有柱，无 MR 的首类目偏移）。tooltip 行：极差
+     * （primary 派生墨点）/ R 上限（danger 派生墨点，与 UCL 虚线同色）/ R 下限
+     * （仅 n≥7 即 D3&gt;0 时给出）/ 判异（{@link #R_UCL_RULE_ID}/{@link #R_LCL_RULE_ID}
+     * 归因或 正常）；tipTitle = 子组号（与主图 X̄ 点同式 hit+1）；
+     * series = {@link #STRIP_HOVER_SERIES} 哨兵（不画主图小圆，柱提亮反馈）。
+     * σ=0（R̄=0）平线：值/上限均 0、判异行 正常（R 判异降级跳过的呈现面）。
+     */
+    private HoverInfo locateRHover(int px) {
+        int k = xbarStats.ranges.length;
+        CategoryScale cs = new CategoryScale(k);
+        double halfBand = xrStripPlot.width / (double) k / 2d;
+        int hit = -1;
+        double best = Double.MAX_VALUE;
+        for (int i = 0; i < k; i++) {
+            double dx = Math.abs(px - (xrStripPlot.x + cs.bandCenter(i) * xrStripPlot.width));
+            if (dx <= halfBand && dx < best) {
+                best = dx;
+                hit = i;
+            }
+        }
+        if (hit < 0) return null;
+        boolean bad = hit < rMarks.length && rMarks[hit];
+        String ruleId = bad
+                ? (xbarStats.ranges[hit] > xbarStats.rUCL ? R_UCL_RULE_ID : R_LCL_RULE_ID)
+                : null;
+        List<TipRow> rows = new ArrayList<TipRow>();
+        rows.add(new TipRow(primaryInk(), AstMessages.get("spc.xbar.range"),
+                LinearScale.formatTick(xbarStats.ranges[hit], 0.001d)));
+        rows.add(new TipRow(dangerInk(), AstMessages.get("spc.xbar.r-ucl"),
+                LinearScale.formatTick(xbarStats.rUCL, 0.001d)));
+        if (xbarStats.rLCL > 0) {
+            rows.add(new TipRow(dangerInk(), AstMessages.get("spc.xbar.r-lcl"),
+                    LinearScale.formatTick(xbarStats.rLCL, 0.001d)));
+        }
+        rows.add(new TipRow(bad ? dangerInk() : theme().getTextSecondary(),
+                AstMessages.get("controlchart.rule"),
+                bad ? AstMessages.getFmt("controlchart.violation", ruleId)
+                    : AstMessages.get("controlchart.normal")));
+        return new HoverInfo(hit, STRIP_HOVER_SERIES, String.valueOf(hit + 1), rows);
     }
 
     /**
      * 单点判异归因（悬停提示展示层辅助）：Nelson 部分经 SpcStatistics.violatedRulesAt
      * 单源判定（点属于某启用规则的违规 run 即标注该规则号，与「整段 run 全标」口径同源；
-     * 原 sameSideRun/monotonicRun/alternateRun 显示层复刻已上收 SpcStatistics——Ruling-1），
-     * 拼 "Nelson R1+R2" 式标签；MR-UCL 内建规则（SPC V2 兑现）查 recomputeViolations
-     * 缓存的 mrMarks（超限移动极差归属类目即标注 {@link #MR_RULE_ID}），衔接在 Nelson 段后；
-     * 自定义规则部分查 customMarks（点属于该规则返回的违规集即标注其 id），按登记序以 "+"
-     * 续接——如 "Nelson R1+MR-UCL+westgard-r4"、"MR-UCL+rule-a"。无命中返回空串。
-     * 零变异平线（σ̂=0，文档化合法输入）先行降级返回空串——与 recomputeViolations /
+     * 原 sameSideRun/monotonicRun/alternateRun 显示层复刻已上收 SpcStatistics——Ruling-1；
+     * 序列源 = {@link #plotted}——子组模式对子组均值序列归因，idx = 子组号），
+     * 拼 "Nelson R1+R2" 式标签；内建超限规则衔接在 Nelson 段后——I+showMr 查 mrMarks
+     * （标注 {@link #MR_RULE_ID}），子组模式查 rMarks（按超上/下限标注
+     * {@link #R_UCL_RULE_ID}/{@link #R_LCL_RULE_ID}）；自定义规则部分查 customMarks
+     * （点属于该规则返回的违规集即标注其 id），按登记序以 "+" 续接——如
+     * "Nelson R1+MR-UCL+westgard-r4"、"R-UCL+rule-a"。无命中返回空串。
+     * 零变异平线（σ=0，文档化合法输入）先行降级返回空串——与 recomputeViolations /
      * getCapabilitySummary 的消费方降级约定一致（statistics 层 sigma&gt;0 卫兵不归 hover 触发）。
      */
     private String violatedRuleLabel(int idx) {
-        if (!(sigma > 0)) return ""; // 零变异降级（σ̂=0 判异恒空）；NaN（样本 <2）同式覆盖
+        if (!(sigma > 0)) return ""; // 零变异降级（σ=0 判异恒空）；NaN（样本 <2）同式覆盖
+        double[] seq = plotted();
         StringBuilder sb = new StringBuilder();
-        List<SpcRule> hits = SpcStatistics.violatedRulesAt(samples, idx, limits[0], sigma, violationRules);
+        List<SpcRule> hits = SpcStatistics.violatedRulesAt(seq, idx, limits[0], sigma, violationRules);
         if (!hits.isEmpty()) {
             sb.append("Nelson");
             for (int i = 0; i < hits.size(); i++) sb.append(i == 0 ? " " : "+").append(hits.get(i).name());
         }
         if (showMr && idx >= 0 && idx < mrMarks.length && mrMarks[idx]) {
             sb.append(sb.length() == 0 ? "" : "+").append(MR_RULE_ID);
+        }
+        if (idx >= 0 && idx < rMarks.length && rMarks[idx]) {
+            sb.append(sb.length() == 0 ? "" : "+")
+                    .append(xbarStats.ranges[idx] > xbarStats.rUCL ? R_UCL_RULE_ID : R_LCL_RULE_ID);
         }
         for (int ci = 0; ci < customRules.size() && ci < customMarks.size(); ci++) {
             boolean[] m = customMarks.get(ci);
@@ -1441,6 +1823,307 @@ public class AstControlChart extends AstChart {
             assert tipText(mhf).contains(AstMessages.get("controlchart.normal"))
                     : "平线 MR hover 判异行应为 正常, got " + tipText(mhf);
             flat.setShowMr(false); // 复位默认
+
+            // ⑫ X̄-R 子组变体（SPC V2+ 清单兑现，本批）：setSubgroupSize(n∈2..10) 切换
+            //     X̄-R 联图（主图 = 子组均值折线 + X̄̄±A2·R̄ 限；副图 = 子组极差柱 +
+            //     D4·R̄ 上限线，n≥7 另有 D3·R̄ 下限线）；判异 = X̄ 序列沿用规则集管线
+            //     （R1 阈值与绘制限同口径）∪ R 图超限（R-UCL/R-LCL）；hover = X̄ 点
+            //     （均值/限值/判异）与 R 柱（极差/限值/判异）；与 showMr 互斥；默认 0 =
+            //     I 模式逐位不变。手算（SUBGROUPS_5X4，5 组×4）：means={11.5,10.5,11,11,11}、
+            //     ranges={3,3,2,2,2}、X̄̄=11、R̄=2.4 → n=4（A2=0.729/D3=0/D4=2.282）：
+            //     X̄ 限 {11, 12.7496, 9.2504}、R 限 {2.4, 5.4768, 0}。
+            AstControlChart chart13 = new AstControlChart();
+            chart13.setSize(480, 320);
+            assert chart13.getSubgroupSize() == 0 : "默认子组大小应为 0（I 模式）";
+            chart13.setSamples(SUBGROUPS_5X4);
+            assert chart13.getViolations().isEmpty() : "I 模式基线：SUBGROUPS_5X4 无判异";
+            BufferedImage base13 = render(chart13); // 模式切换默认零变化的对照基线
+            Rectangle plot13 = chart13.lastPlotRect(); // 同实例 I 模式基线绘图区（几何对照）
+            chart13.setSubgroupSize(4);
+            assert chart13.getSubgroupSize() == 4 : "子组大小应为 4";
+            double[] lim13 = chart13.getControlLimits();
+            assert lim13 != null && Math.abs(lim13[0] - 11.0) < 1e-12
+                    && Math.abs(lim13[1] - (11 + 0.729 * 2.4)) < 1e-9
+                    && Math.abs(lim13[2] - (11 - 0.729 * 2.4)) < 1e-9
+                    : "X̄ 限应 {11, 12.7496, 9.2504}, got " + java.util.Arrays.toString(lim13);
+            // 序列源切换：ChartData 类目 = 子组号（5 个）、系列名 "X̄"、值 = 子组均值
+            assert chart13.getChartData().getCategories().size() == 5 : "类目应为 5 个子组号";
+            assert "X̄".equals(chart13.seriesName()) : "系列名应为 X̄";
+            double[] means13 = {11.5, 10.5, 11, 11, 11};
+            for (int i = 0; i < 5; i++) {
+                assert Math.abs(chart13.seriesValue(i) - means13[i]) < 1e-12
+                        : "系列值应为子组均值[" + i + "], got " + chart13.seriesValue(i);
+            }
+            assert chart13.getViolations().isEmpty() : "干净数据子组判异应为空";
+            // IAE：n 越界（1/11/−3）
+            boolean threwSg = false;
+            try {
+                chart13.setSubgroupSize(1);
+            } catch (IllegalArgumentException e) {
+                threwSg = e.getMessage() != null && e.getMessage().contains("subgroup size must be 0");
+            }
+            assert threwSg : "n=1 应抛 IAE 且消息含 subgroup size must be 0";
+            threwSg = false;
+            try {
+                chart13.setSubgroupSize(11);
+            } catch (IllegalArgumentException e) {
+                threwSg = e.getMessage() != null && e.getMessage().contains("subgroup size must be 0");
+            }
+            assert threwSg : "n=11 应抛 IAE";
+            threwSg = false;
+            try {
+                chart13.setSubgroupSize(-3);
+            } catch (IllegalArgumentException e) {
+                threwSg = e.getMessage() != null && e.getMessage().contains("subgroup size must be 0");
+            }
+            assert threwSg : "n=-3 应抛 IAE";
+            // IAE：与 showMr 互斥（双向——子组模式下 setShowMr(true)；showMr 下开子组）
+            threwSg = false;
+            try {
+                chart13.setShowMr(true);
+            } catch (IllegalArgumentException e) {
+                threwSg = e.getMessage() != null && e.getMessage().contains("exclusive");
+            }
+            assert threwSg : "子组模式下 setShowMr(true) 应抛 IAE 且消息含 exclusive";
+            assert !chart13.isShowMr() : "互斥 IAE 后 showMr 不得翻转";
+            chart13.setShowMr(false); // 关闭方向在子组模式合法（无 IAE）
+            AstControlChart chartMr = new AstControlChart();
+            chartMr.setSize(480, 320);
+            chartMr.setShowMr(true);
+            threwSg = false;
+            try {
+                chartMr.setSubgroupSize(4);
+            } catch (IllegalArgumentException e) {
+                threwSg = e.getMessage() != null && e.getMessage().contains("exclusive");
+            }
+            assert threwSg : "showMr=true 时 setSubgroupSize(4) 应抛 IAE（对称互斥）";
+            // IAE：样本不足以成组（<n）——先样本后切模式 / 先模式后设样本（构造期防御）
+            AstControlChart chartFew = new AstControlChart();
+            chartFew.setSize(480, 320);
+            chartFew.setSamples(new double[]{1, 2, 3});
+            threwSg = false;
+            try {
+                chartFew.setSubgroupSize(4);
+            } catch (IllegalArgumentException e) {
+                threwSg = e.getMessage() != null && e.getMessage().contains("at least 4 samples required");
+            }
+            assert threwSg : "3 样本开 n=4 应抛 IAE 且消息附 n";
+            assert chartFew.getSubgroupSize() == 0 : "IAE 后模式不得切换";
+            AstControlChart chartFew2 = new AstControlChart();
+            chartFew2.setSubgroupSize(4); // 先模式后数据（合法次序）
+            threwSg = false;
+            try {
+                chartFew2.setSamples(new double[]{1, 2, 3});
+            } catch (IllegalArgumentException e) {
+                threwSg = e.getMessage() != null && e.getMessage().contains("at least 4 samples required");
+            }
+            assert threwSg : "子组模式下 setSamples(<n) 应抛 IAE（构造期防御）";
+            // 末组不足 n 丢弃（SPC 惯例）：20+3 个样本仍 5 组、限值不变（99 只进丢弃段）
+            AstControlChart chartTail = new AstControlChart();
+            chartTail.setSize(480, 320);
+            chartTail.setSamples(withTail(SUBGROUPS_5X4, 99, 99, 99));
+            chartTail.setSubgroupSize(4);
+            assert chartTail.getChartData().getCategories().size() == 5 : "末组不足 4 应丢弃（仍 5 组）";
+            double[] limTail = chartTail.getControlLimits();
+            for (int i = 0; i < 3; i++) {
+                assert Math.abs(limTail[i] - lim13[i]) < 1e-12 : "末组丢弃后 X̄ 限应不变";
+            }
+            // 布局与内容像素探针（布局与 I-MR 联图同式：主图 ×0.70 + spaceSm 间隙 + R 副图）
+            BufferedImage img13 = render(chart13);
+            Rectangle main13 = chart13.xrMainPlot;
+            Rectangle strip13 = chart13.xrStripPlot;
+            assert main13 != null && strip13 != null : "子组模式绘制后应有主/副图矩形";
+            assert main13.x == plot13.x && main13.width == plot13.width
+                    && strip13.x == plot13.x && strip13.width == plot13.width : "主/副图应共享 x 映射";
+            assert main13.height == (int) Math.round(plot13.height * 0.70)
+                    : "主图高应 = 原绘图区高 ×0.70";
+            assert strip13.y == main13.y + main13.height + theme().getSpaceSm()
+                    && strip13.y + strip13.height == plot13.y + plot13.height
+                    : "R 副图应在 spaceSm 间隙后占据余下区域至绘图区底";
+            double[] dm13 = chart13.domainForTest();
+            LinearScale vs13 = tickAlignedScale(dm13[0], dm13[1]);
+            LinearScale rvs13 = chart13.rScale();
+            // X̄ 控制线在位（UCL 虚线横贯主图）；判异点无（干净数据）
+            assert countRedInkBand(img13, vs13, main13, lim13[1]) >= main13.width / 3
+                    : "X̄ UCL 墨迹应横贯主图";
+            CategoryScale cs13 = new CategoryScale(5);
+            int x13_0 = (int) Math.round(main13.x + cs13.bandCenter(0) * main13.width);
+            int y13_0 = chart13.plotYForTest(vs13, main13, means13[0]);
+            assert !hasRedNear(img13, x13_0, y13_0, DOT_R + 2) : "干净数据 X̄ 点不应标红";
+            // R 副图：每个子组带中心皆有柱（无 MR 的首类目偏移）；柱顶对应极差值；
+            // R UCL 虚线横贯；右上 "R" 标注
+            double[] ranges13 = {3, 3, 2, 2, 2};
+            for (int i = 0; i < 5; i++) {
+                int cx = (int) Math.round(strip13.x + cs13.bandCenter(i) * strip13.width);
+                assert hasColorNear(img13, cx, strip13.y + strip13.height - 3, chart13.primaryInk(), 4)
+                        : "子组 " + i + " 带中心应有 R 柱墨（全部子组有柱）";
+                assert hasColorNear(img13, cx,
+                        chart13.plotYForTest(rvs13, strip13, ranges13[i]), chart13.primaryInk(), 3)
+                        : "R 柱 " + i + " 柱顶应对应极差值高度";
+            }
+            double rUcl13 = 2.282 * 2.4;
+            assert countRedInkBand(img13, rvs13, strip13, rUcl13) >= strip13.width / 3
+                    : "R UCL 虚线墨迹应横贯副图";
+            FontMetrics capFm13 = chart13.getFontMetrics(theme().getFontCaption());
+            int rTw = capFm13.stringWidth("R");
+            assert countColorInRegion(img13, new Rectangle(strip13.x + strip13.width - rTw - 2,
+                    strip13.y, rTw + 4, theme().getSpaceXs() + capFm13.getHeight()),
+                    axisTextColor(theme())) > 0 : "副图右上应有 R 标注墨迹";
+            // X̄ 点 hover（X̄-R 兑现）：均值/X̄ 上限/X̄ 下限/判异 四行（文案键 spc.xbar.*）
+            HoverInfo h13 = chart13.locateHover(x13_0, y13_0);
+            assert h13 != null && h13.category == 0 && h13.series == 0 : "首子组均值点应命中主图 hover";
+            assert h13.tipTitle.equals("1") : "tipTitle 应为子组号, got " + h13.tipTitle;
+            assert h13.tipRows.size() == 4 : "X̄ hover 应四行（均值/上限/下限/判异）, got " + h13.tipRows.size();
+            assert h13.tipRows.get(0).name.equals(AstMessages.get("spc.xbar.mean"))
+                    && h13.tipRows.get(0).value.equals(LinearScale.formatTick(11.5, 0.001d))
+                    : "X̄ hover 首行应为子组均值, got " + h13.tipRows.get(0).value;
+            assert h13.tipRows.get(1).name.equals(AstMessages.get("spc.xbar.ucl"))
+                    && h13.tipRows.get(1).value.equals(LinearScale.formatTick(lim13[1], 0.001d))
+                    : "X̄ hover 次行应为 X̄ 上限, got " + h13.tipRows.get(1).value;
+            assert h13.tipRows.get(2).name.equals(AstMessages.get("spc.xbar.lcl"))
+                    && h13.tipRows.get(2).value.equals(LinearScale.formatTick(lim13[2], 0.001d))
+                    : "X̄ hover 三行应为 X̄ 下限, got " + h13.tipRows.get(2).value;
+            assert tipText(h13).contains(AstMessages.get("controlchart.normal")) : "干净点判异行应为 正常";
+            // R 柱 hover：极差/R 上限/判异 三行（n=4 无下限行——D3=0 下限无效不显示）；
+            // 哨兵 series 非 0（不画主图小圆，与 X̄ hover 经 onMoved 互斥共享管线）
+            int cx13_2 = (int) Math.round(strip13.x + cs13.bandCenter(2) * strip13.width);
+            HoverInfo rh13 = chart13.locateHover(cx13_2, strip13.y + strip13.height / 2);
+            assert rh13 != null && rh13.category == 2 && rh13.series != 0
+                    : "R 柱 2 应命中副图 hover（哨兵 series 非 0）";
+            assert rh13.tipTitle.equals("3") : "R hover 标题应为子组号, got " + rh13.tipTitle;
+            assert rh13.tipRows.size() == 3 : "n=4 R hover 应三行（无下限行）, got " + rh13.tipRows.size();
+            assert rh13.tipRows.get(0).name.equals(AstMessages.get("spc.xbar.range"))
+                    && rh13.tipRows.get(0).value.equals(LinearScale.formatTick(2, 0.001d))
+                    : "R hover 首行应为子组极差, got " + rh13.tipRows.get(0).value;
+            assert rh13.tipRows.get(1).name.equals(AstMessages.get("spc.xbar.r-ucl"))
+                    && rh13.tipRows.get(1).value.equals(LinearScale.formatTick(rUcl13, 0.001d))
+                    : "R hover 次行应为 R 上限, got " + rh13.tipRows.get(1).value;
+            assert tipText(rh13).contains(AstMessages.get("controlchart.normal")) : "正常 R 柱判异行应为 正常";
+            // n=7：D3>0 下限有效——R hover 增第四行（R 下限）；限值 = 系数表 n=7 口径
+            AstControlChart chartN7 = new AstControlChart();
+            chartN7.setSize(480, 320);
+            chartN7.setSamples(XBAR_N7);
+            chartN7.setSubgroupSize(7);
+            assert chartN7.getChartData().getCategories().size() == 2 : "14 样本 n=7 应 2 组";
+            render(chartN7);
+            Rectangle stripN7 = chartN7.xrStripPlot;
+            CategoryScale csN7 = new CategoryScale(2);
+            int cxN7 = (int) Math.round(stripN7.x + csN7.bandCenter(1) * stripN7.width);
+            HoverInfo rhN7 = chartN7.locateHover(cxN7, stripN7.y + stripN7.height / 2);
+            assert rhN7 != null && rhN7.tipRows.size() == 4
+                    : "n=7 R hover 应四行（含下限行）, got " + rhN7.tipRows.size();
+            assert rhN7.tipRows.get(2).name.equals(AstMessages.get("spc.xbar.r-lcl"))
+                    && rhN7.tipRows.get(2).value.equals(LinearScale.formatTick(0.076 * 12, 0.001d))
+                    : "n=7 R hover 三行应为 R 下限 D3·R̄=0.912, got " + rhN7.tipRows.get(2).value;
+            // X̄ 判异（XBAR_SPIKE，子组 2 均值 15）：限值 {11.8, 13.258, 10.342}（R̄=2）、
+            // 15 > 13.258 → R1；ranges {3,3,0,2,2} 全 < UCL=4.564 无 R 违规——证 X̄ 管线独立
+            AstControlChart chartXs = new AstControlChart();
+            chartXs.setSize(480, 320);
+            chartXs.setSamples(XBAR_SPIKE);
+            chartXs.setSubgroupSize(4);
+            assert chartXs.getViolations().equals(java.util.Arrays.asList(2))
+                    : "X̄ 超限均值应判异 {2}, got " + chartXs.getViolations();
+            BufferedImage imgXs = render(chartXs);
+            Rectangle mainXs = chartXs.xrMainPlot;
+            double[] dmXs = chartXs.domainForTest();
+            LinearScale vsXs = tickAlignedScale(dmXs[0], dmXs[1]);
+            int xXs2 = (int) Math.round(mainXs.x + new CategoryScale(5).bandCenter(2) * mainXs.width);
+            int yXs2 = chartXs.plotYForTest(vsXs, mainXs, 15);
+            assert hasColorNear(imgXs, xXs2, yXs2, chartXs.dangerInk(), DOT_R + 2)
+                    : "超限均值点（子组 2）应 danger 标红";
+            HoverInfo hXs2 = chartXs.locateHover(xXs2, yXs2);
+            assert hXs2 != null && hXs2.category == 2 : "超限均值点应命中 hover";
+            assert tipText(hXs2).contains("Nelson R1")
+                    : "X̄ 超限归因应含 Nelson R1, got " + tipText(hXs2);
+            assert !tipText(hXs2).contains("R-UCL") : "无 R 违规时归因不应混入 R-UCL";
+            // R 判异（XBAR_R_SPIKE，子组 3 极差 9 > UCL=8.6716）：柱 danger 红 + 联合口径
+            // 点标红 + hover 归因 R-UCL（纯 R 违规无 Nelson——证 R 判异独立增量）。
+            // 手算：means={11.5,10.5,11,12.25,11}、X̄̄=11.25、R̄=3.8 → X̄ 限
+            // {11.25, 14.0202, 8.4798}（均值全在内）、R 限 {3.8, 8.6716, 0}
+            AstControlChart chartRs = new AstControlChart();
+            chartRs.setSize(480, 320);
+            chartRs.setSamples(XBAR_R_SPIKE);
+            chartRs.setSubgroupSize(4);
+            assert chartRs.getViolations().equals(java.util.Arrays.asList(3))
+                    : "R 超限柱应并入联合判异 {3}, got " + chartRs.getViolations();
+            BufferedImage imgRs = render(chartRs);
+            Rectangle mainRs = chartRs.xrMainPlot;
+            Rectangle stripRs = chartRs.xrStripPlot;
+            LinearScale rvsRs = chartRs.rScale();
+            double[] dmRs = chartRs.domainForTest();
+            LinearScale vsRs = tickAlignedScale(dmRs[0], dmRs[1]);
+            CategoryScale csRs = new CategoryScale(5);
+            int xRs3 = (int) Math.round(stripRs.x + csRs.bandCenter(3) * stripRs.width);
+            int topRs3 = chartRs.plotYForTest(rvsRs, stripRs, 9);
+            assert hasColorNear(imgRs, xRs3, topRs3 + 2, chartRs.dangerInk(), 3) : "超限 R 柱 3 应为 danger 红";
+            int xRs2 = (int) Math.round(stripRs.x + csRs.bandCenter(2) * stripRs.width);
+            int topRs2 = chartRs.plotYForTest(rvsRs, stripRs, 2);
+            assert hasColorNear(imgRs, xRs2, topRs2 + 2, chartRs.primaryInk(), 3) : "正常 R 柱 2 应仍为 primary 墨";
+            // 主图 X̄ 点 3 同子组号标红（联合口径：R 违规 → 该子组主图点标红）
+            int xM3 = (int) Math.round(mainRs.x + csRs.bandCenter(3) * mainRs.width);
+            int yM3 = chartRs.plotYForTest(vsRs, mainRs, 12.25);
+            assert hasColorNear(imgRs, xM3, yM3, chartRs.dangerInk(), DOT_R + 2)
+                    : "纯 R 违规子组的 X̄ 点应标红（联合口径）";
+            HoverInfo hRs3 = chartRs.locateHover(xM3, yM3);
+            assert hRs3 != null && hRs3.category == 3 : "纯 R 违规 X̄ 点应命中主图 hover";
+            assert tipText(hRs3).contains(AstMessages.getFmt("controlchart.violation", "R-UCL"))
+                    && !tipText(hRs3).contains("Nelson")
+                    : "纯 R 违规点归因应仅 R-UCL, got " + tipText(hRs3);
+            HoverInfo rhRs3 = chartRs.locateHover(xRs3, (topRs3 + stripRs.y + stripRs.height) / 2);
+            assert rhRs3 != null && rhRs3.category == 3 && rhRs3.series != 0
+                    : "超限 R 柱 3 应命中副图 hover（哨兵 series 非 0）";
+            assert rhRs3.tipTitle.equals("4") : "R hover 标题应为子组号 4, got " + rhRs3.tipTitle;
+            assert rhRs3.tipRows.get(0).name.equals(AstMessages.get("spc.xbar.range"))
+                    && rhRs3.tipRows.get(0).value.equals(LinearScale.formatTick(9, 0.001d))
+                    : "超限 R hover 首行应为极差 9, got " + rhRs3.tipRows.get(0).value;
+            assert rhRs3.tipRows.get(1).name.equals(AstMessages.get("spc.xbar.r-ucl"))
+                    && rhRs3.tipRows.get(1).value.equals(LinearScale.formatTick(2.282 * 3.8, 0.001d))
+                    : "超限 R hover 次行应为 R 上限 8.6716, got " + rhRs3.tipRows.get(1).value;
+            assert tipText(rhRs3).contains(AstMessages.getFmt("controlchart.violation", "R-UCL"))
+                    : "超限 R 柱判异行应为 R-UCL, got " + tipText(rhRs3);
+            // σ̂=0（R̄=0）降级：全等值样本 → 双图限值塌缩、判异跳过、渲染不抛、hover 正常
+            AstControlChart flatX = new AstControlChart();
+            flatX.setSize(480, 320);
+            flatX.setSamples(new double[]{5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5});
+            flatX.setSubgroupSize(4);
+            double[] flimX = flatX.getControlLimits();
+            assert flimX != null && flimX[0] == 5 && flimX[1] == 5 && flimX[2] == 5
+                    : "零变异 X̄ 限应塌缩 {5,5,5}, got " + java.util.Arrays.toString(flimX);
+            assert flatX.getViolations().isEmpty() : "零变异子组判异应为空";
+            BufferedImage imgFlatX = render(flatX);
+            assert countRedInkBand(imgFlatX, flatX.rScale(), flatX.xrStripPlot, 0d) > 0
+                    : "零变异 R UCL=0 线应贴副图底有墨";
+            Rectangle mainFx = flatX.xrMainPlot;
+            double[] dmFx = flatX.domainForTest();
+            LinearScale vsFx = tickAlignedScale(dmFx[0], dmFx[1]);
+            int xFx = (int) Math.round(mainFx.x + new CategoryScale(3).bandCenter(1) * mainFx.width);
+            int yFx = flatX.plotYForTest(vsFx, mainFx, 5);
+            HoverInfo hFx = flatX.locateHover(xFx, yFx);
+            assert hFx != null && hFx.category == 1 : "零变异 X̄ 点应命中 hover";
+            assert tipText(hFx).contains(AstMessages.get("controlchart.normal"))
+                    : "零变异 X̄ hover 判异行应为 正常, got " + tipText(hFx);
+            HoverInfo rhFx = flatX.locateHover(
+                    (int) Math.round(flatX.xrStripPlot.x
+                            + new CategoryScale(3).bandCenter(1) * flatX.xrStripPlot.width),
+                    flatX.xrStripPlot.y + flatX.xrStripPlot.height / 2);
+            assert rhFx != null && rhFx.category == 1 : "零变异 R 柱位应命中 hover（值 0/上限 0）";
+            assert tipText(rhFx).contains(AstMessages.get("controlchart.normal"))
+                    : "零变异 R hover 判异行应为 正常, got " + tipText(rhFx);
+            // 能力角标（子组模式 σ̂ = R̄/d2(n) = 2.4/2.059 = 1.1656；μ=X̄̄=11）
+            chart13.setSpecLimits(14, 8);
+            assert "σ̂=1.1656 Cp=0.86 Cpk=0.86".equals(chart13.getCapabilitySummary())
+                    : "子组模式能力摘要, got " + chart13.getCapabilitySummary();
+            assert countDarkInRegion(render(chart13), main13) > 0 : "子组模式能力角标应照常（主图左上）";
+            chart13.clearSpecLimits();
+            assert chart13.getCapabilitySummary().isEmpty() : "清除规格限后摘要回空串";
+            // 模式切换回 I：与切换前基线逐像素一致（类目/序列/限值全量重建回 I 口径）
+            chart13.setSubgroupSize(0);
+            assert chart13.getSubgroupSize() == 0 : "setSubgroupSize(0) 应回 I 模式";
+            assert samePixels(base13, render(chart13)) : "切回 I 模式后渲染应与基线逐像素一致";
+            AstControlChart plain13 = new AstControlChart(); // 从未切子组的对照实例
+            plain13.setSize(480, 320);
+            plain13.setSamples(SUBGROUPS_5X4);
+            assert samePixels(base13, render(plain13)) : "默认 I 模式应与从未切子组实例逐像素一致";
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }
@@ -1474,6 +2157,58 @@ public class AstControlChart extends AstChart {
      * MR-UCL={5,6}——类目 6 为纯 MR 违规（Nelson 无），证 MR 判异独立增量。
      */
     private static final double[] MR_SPIKE = {0, 3, 0, 3, 0, 24, 0, 3, 0, 3, 0, 3};
+
+    /**
+     * 自检样本 ⑤（20 点 = 5 组×4，X̄-R 用例·干净基线）：组均值 {11.5,10.5,11,11,11}、
+     * 组极差 {3,3,2,2,2}、X̄̄=11、R̄=2.4 → n=4（A2=0.729/D3=0/D4=2.282）：X̄ 限
+     * {11, 12.7496, 9.2504}、R 限 {2.4, 5.4768, 0}——全在限内（X̄/R 均无违规）；
+     * I 模式基线亦无判异（数据 9..13 距 CL=11 最远 2 &lt; 3σ̂≈3.92、run 均断链）。
+     */
+    private static final double[] SUBGROUPS_5X4 = {
+            10, 12, 11, 13, 11, 10, 12, 9, 12, 11, 10, 11, 10, 11, 11, 12, 11, 12, 10, 11};
+
+    /**
+     * 自检样本 ⑥（20 点，X̄ 超限用例）：组 2（下标 8-11）= 全 15 → 均值 15 &gt;
+     * UCL 13.258（X̄̄=11.8、R̄=2）→ Nelson R1 恰 {2}；极差 {3,3,0,2,2} 全 &lt;
+     * R UCL=4.564 → 无 R 违规（X̄ 管线独立增量）。
+     */
+    private static final double[] XBAR_SPIKE = {
+            10, 12, 11, 13, 11, 10, 12, 9, 15, 15, 15, 15, 10, 11, 11, 12, 11, 12, 10, 11};
+
+    /**
+     * 自检样本 ⑦（20 点，R 超限用例）：组 3（下标 12-15）= {8,8,16,17} → 极差 9 &gt;
+     * R UCL=8.6716（R̄=3.8）→ R-UCL 恰 {3}；均值 {11.5,10.5,11,12.25,11} 全在 X̄ 限
+     * {11.25±2.7702} 内 → 无 Nelson 违规（纯 R 违规——R 判异独立增量 + 联合口径
+     * 主图点标红用例）。σ_x̄=A2·R̄/3=0.9234、3σ=2.7702（与绘制限同口径）。
+     */
+    private static final double[] XBAR_R_SPIKE = {
+            10, 12, 11, 13, 11, 10, 12, 9, 12, 11, 10, 11, 8, 8, 16, 17, 11, 12, 10, 11};
+
+    /**
+     * 自检样本 ⑧（14 点 = 2 组×7，n=7 下限有效用例）：组均值 {2, 10/7}、组极差
+     * {14, 10}、X̄̄=12/7、R̄=12 → R 限 {12, 23.088, 0.912}（D3(7)=0.076&gt;0——
+     * R hover 增下限行）；极差全 &gt; LCL 且 &lt; UCL、均值全在 X̄ 限 12/7±5.028 内 →
+     * 无违规（纯 UI 形态用例）。
+     */
+    private static final double[] XBAR_N7 = {0, 0, 0, 0, 0, 0, 14, 0, 0, 0, 0, 0, 0, 10};
+
+    /** 自检辅助：数组拼接（末组不足丢弃用例的 +3 样本构造）。 */
+    private static double[] withTail(double[] head, double... tail) {
+        double[] out = new double[head.length + tail.length];
+        System.arraycopy(head, 0, out, 0, head.length);
+        System.arraycopy(tail, 0, out, head.length, tail.length);
+        return out;
+    }
+
+    /** 自检辅助：当前系列名（I / X̄——模式切换后序列源探针）。 */
+    String seriesName() {
+        return series == null ? null : series.getName();
+    }
+
+    /** 自检辅助：当前系列第 i 值（I 模式 = 单值样本；子组模式 = 子组均值）。 */
+    double seriesValue(int i) {
+        return series.getValue(i);
+    }
 
     /** tooltip 全文本拼接（判异断言用）。 */
     private static String tipText(HoverInfo h) {
