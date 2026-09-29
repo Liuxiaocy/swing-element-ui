@@ -1423,7 +1423,10 @@ public class ComponentShowcase {
 
     /**
      * 图标显示名 i18n 键（demo 演示批键化：Type 枚举名小写 + 下划线转连字符，
-     * 如 CHECK → demo.icon.check；87 键随三包 + DEFAULTS 同源，缺键在 -ea 下经缺键闸门爆）。
+     * 如 CHECK → demo.icon.check；87 枚举派生键 + 3 个直用键（demo.icon.all /
+     * semantic / spin-hint——图标页分区标题与提示，非枚举成员）= 90 键随三包 +
+     * DEFAULTS 同源，缺键在 -ea 下经缺键闸门爆。注意：派生键 grep 不可见，
+     * 删除任意 demo.icon.* 键前须核本方法调用链）。
      */
     static String iconKey(AstIcon.Type t) {
         return "demo.icon." + t.name().toLowerCase(java.util.Locale.ROOT).replace('_', '-');
