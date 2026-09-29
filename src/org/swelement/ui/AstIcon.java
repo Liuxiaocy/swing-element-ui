@@ -289,6 +289,8 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     private float spinPhase = 0f;
     /** 旋转循环动画（共享时钟 Animator），仅在 spin 启用时运行。 */
     private final Animator spinLoop;
+    /** spin 语义意图（组件应处于旋转态）：移出层级暂停、重挂恢复的依据（perf-idle ②）。 */
+    private boolean spinWanted;
     /** 旋转周期（ms）= 40ms × 16 步（每步 π/8 rad）：与旧 40ms×π/8rad/tick 转速逐毫秒一致。 */
     private static final int SPIN_CYCLE_MS = 640;
 
@@ -441,11 +443,40 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     /** LOADING 等图标的旋转动画（默认关）。
      *  @param on true 开启旋转，false 停止旋转并复位相位 */
     public void setSpinEnabled(boolean on) {
+        spinWanted = on;   // 记录语义意图：removeNotify 暂停后，addNotify 按此恢复（perf-idle ②）
         if (on) {
             spinLoop.goLoop(SPIN_CYCLE_MS);
         } else {
             spinLoop.stop();
             spinPhase = 0f; // 复位相位（goLoop 起步也从 0，语义闭环）
+        }
+    }
+
+    /**
+     * 移出显示层级时补停自旋循环（perf-idle ②）。
+     * <p>
+     * spinLoop 是本组件<b>直持</b>的 Animator（不经 AnimationManager），基类 removeNotify
+     * 的 {@code anim.stopAll()} 管不到它——不在此停，图标移出层级（切页/关窗）后循环仍注册
+     * 在共享时钟上空转（每帧 update+repaint 打到不可见组件），并把这枚图标钉在时钟活跃集里。
+     * <p>
+     * 行为不变论证：移出层级的组件不产像素，停掉其自旋对外零差别；重挂由
+     * {@link #addNotify()} 按 {@code spinWanted} 恢复（周期性旋转，重启相位 0 视觉等价）。
+     */
+    @Override
+    public void removeNotify() {
+        super.removeNotify();   // 先 super（库内纪律，AstAbstractComponent.removeNotify 同序）
+        spinLoop.stop();
+    }
+
+    /**
+     * 重新加入显示层级时恢复自旋：spin 语义仍开启（setSpinEnabled(true) 后曾移出层级）则重启；
+     * {@code isRunning} 守卫保证常规入层（本来就在转）不重置相位、不重复注册。
+     */
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        if (spinWanted && !spinLoop.isRunning()) {
+            spinLoop.goLoop(SPIN_CYCLE_MS);
         }
     }
 
@@ -2064,6 +2095,24 @@ public class AstIcon extends AstDisplayComponent implements Icon {
                     assert ld.getSpinPhase() == 0f : "stop 应复位相位为 0, got " + ld.getSpinPhase();
                     // 特征断言：spin 周期 640ms = 旧 40ms tick × 16 步（每步 π/8 rad），转速逐毫秒一致
                     assert SPIN_CYCLE_MS == 640 : "spin 周期应为 640ms, got " + SPIN_CYCLE_MS;
+                    // ---- 生命周期收尾（perf-idle ②）：移出层级停自旋、重挂恢复 ----
+                    // spinLoop 直持不经 AnimationManager（基类 stopAll 管不到），removeNotify 补停。
+                    // Animator 不变量：isRunning == 已注册共享时钟（stop 即注销），故此处以
+                    // isRunning 翻转锁定"时钟活跃集复原"（AnimationClock 包私有，跨包不可直读）。
+                    AstIcon spin2 = new AstIcon(Type.LOADING, ThemeManager.getCurrent().getPrimary(), 20);
+                    spin2.setSpinEnabled(true);
+                    assert spin2.isSpinRunning() : "spin 开启应注册时钟（isRunning=true）";
+                    JFrame sf = new JFrame();
+                    sf.getContentPane().add(spin2);
+                    sf.pack();   // → addNotify：isRunning 守卫，运行中不得中断/重置
+                    assert spin2.isSpinRunning() : "入层不得中断运行中的自旋";
+                    sf.getContentPane().remove(spin2);   // → removeNotify → 补停（时钟注销）
+                    assert !spin2.isSpinRunning() : "移出层级应停自旋并从时钟注销（修复前常驻空转）";
+                    sf.getContentPane().add(spin2);      // → addNotify → spinWanted 重启
+                    assert spin2.isSpinRunning() : "重挂应按 spinWanted 恢复自旋";
+                    spin2.setSpinEnabled(false);
+                    assert !spin2.isSpinRunning() : "重挂后 setSpinEnabled(false) 应停";
+                    sf.dispose();
                 }
             });
         } catch (Throwable t) {

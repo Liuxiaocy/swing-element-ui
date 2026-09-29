@@ -134,6 +134,18 @@ public class AstCarousel extends AstInteractiveComponent {
                 else if (e.getX() > w - 44) next();
             }
         });
+        // autoplay 可见性门控（perf-idle ⑤）：隐藏卡页/最小化窗口时停表，重显恢复——
+        // 隐藏页无人注视，3s 定时器照转是纯 EDT 空转；重显 = 用户重新注视，节奏重臂可接受。
+        addHierarchyListener(new java.awt.event.HierarchyListener() {
+            public void hierarchyChanged(java.awt.event.HierarchyEvent e) {
+                if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) == 0) return;
+                if (isShowing()) {
+                    if (autoplay && autoTimer == null) startAutoplay();
+                } else {
+                    stopAutoplay();   // 只停表不清 autoplay 语义位，重显按位恢复
+                }
+            }
+        });
     }
 
     /**
@@ -213,6 +225,13 @@ public class AstCarousel extends AstInteractiveComponent {
     private void stopAutoplay() {
         if (autoTimer != null) { autoTimer.stop(); autoTimer = null; }
     }
+
+    /**
+     * autoplay 定时器是否在跑（包私有，自检断言用；perf-idle ⑤ 可见性门控的运行态探针）。
+     *
+     * @return autoTimer 已启动且未停返回 true
+     */
+    boolean isAutoplayTimerRunning() { return autoTimer != null; }
 
     /**
      * 获取组件的首选大小。
@@ -389,6 +408,39 @@ public class AstCarousel extends AstInteractiveComponent {
         assert c.isAutoplay();
         c.setAutoplay(false);
         assert !c.isAutoplay();
+
+        // ---- autoplay 可见性门控（perf-idle ⑤）：隐藏卡页停表、重显恢复 ----
+        try {
+            final AstCarousel gc = new AstCarousel(makeSlides(2));
+            gc.setAutoplay(true);
+            assert gc.isAutoplayTimerRunning() : "autoplay 开启应启动定时器";
+            final javax.swing.JPanel cardHost = new javax.swing.JPanel(new java.awt.CardLayout());
+            final javax.swing.JPanel otherPage = new javax.swing.JPanel();
+            cardHost.add(gc, "carousel");
+            cardHost.add(otherPage, "other");
+            final javax.swing.JFrame gcf = new javax.swing.JFrame();
+            gcf.getContentPane().add(cardHost);
+            gcf.setSize(520, 280);
+            gcf.setVisible(true);   // Window.show 同步 validate：首卡 carousel 显示中
+            assert gc.isShowing() : "前置：走马灯应处于显示卡";
+            ((java.awt.CardLayout) cardHost.getLayout()).show(cardHost, "other");
+            // 层级事件（SHOWING_CHANGED）异步派发，invokeAndWait 冲刷队列保证监听已跑
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() { } });
+            assert !gc.isShowing() : "前置：切卡后走马灯应隐藏（隐藏但未 removeNotify）";
+            assert !gc.isAutoplayTimerRunning() : "隐藏页 autoplay 必须停表（修复前 3s 空转）";
+            assert gc.isAutoplay() : "autoplay 语义位应保留（重显恢复的依据）";
+            ((java.awt.CardLayout) cardHost.getLayout()).show(cardHost, "carousel");
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() { } });
+            assert gc.isShowing() : "前置：切回后走马灯应显示";
+            assert gc.isAutoplayTimerRunning() : "重显应恢复 autoplay 定时器";
+            gc.setAutoplay(false);
+            assert !gc.isAutoplayTimerRunning() : "重显后关闭 autoplay 应停表";
+            gcf.dispose();
+        } catch (InterruptedException e) {
+            throw new RuntimeException(e);
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            throw new RuntimeException(e.getCause());
+        }
 
         // 离屏绘制校验：carousel paint() 应至少绘制出指示点等非透明像素
         c.goTo(0);
