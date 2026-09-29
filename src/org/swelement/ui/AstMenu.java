@@ -127,6 +127,8 @@ public class AstMenu extends AstInteractiveComponent {
     private float laidOutH = -1f;
     /** 上一次滑动指示条的目标位置：避免每帧重启动画。 */
     private float indTargetY = -1f, indTargetH = -1f;
+    /** 上一次 mouseMoved 的命中 {父,子}；-2 = 缓存无效（初始/退出后）。命中未变直接短路（perf-idle ⑥）。 */
+    private int lastHitParent = -2, lastHitSub = -2;
 
     /**
      * 构造菜单组件：注册动画通道，初始化鼠标/键盘事件监听。
@@ -151,6 +153,10 @@ public class AstMenu extends AstInteractiveComponent {
                 onEntryClick(hit[0], hit[1], entries.get(hit[0]));
             }
             public void mouseExited(MouseEvent e) {
+                // 命中缓存必须随退出失效：出→（同位置）再进时 hit 与缓存相同但 hover 已被
+                // 下面循环清 0，若不复位将被 mouseMoved 短路吞掉，hover 无法恢复（perf-idle ⑥）。
+                lastHitParent = -2;
+                lastHitSub = -2;
                 for (int i = 0; i < entries.size(); i++) {
                     anim.goTo("hover_" + i, 0f);
                     Entry en = entries.get(i);
@@ -167,15 +173,27 @@ public class AstMenu extends AstInteractiveComponent {
             public void mouseMoved(MouseEvent e) {
                 if (!isEnabled()) return;
                 int[] hit = hitTest(e.getX(), e.getY());
+                // 无变更短路（perf-idle ⑥，AstTimeline mouseMoved 同款 0.01 门控范式）：
+                // 旧实现对每次 mouseMoved 都向全部 entries + 子项发 O(N) 个 goTo；命中未变时
+                // 各通道目标不变，playTo 命中"已在目标"仍触发 update→repaint ——纯 EDT 空转。
+                // 行为不变：被短路掉的正是值不变的 goTo（目标与当前进度一致）。
+                if (hit[0] == lastHitParent && hit[1] == lastHitSub) return;
+                lastHitParent = hit[0];
+                lastHitSub = hit[1];
                 for (int i = 0; i < entries.size(); i++) {
-                    anim.goTo("hover_" + i,
-                            (i == hit[0] && hit[1] < 0) ? 1f : 0f);
+                    float t = (i == hit[0] && hit[1] < 0) ? 1f : 0f;
+                    if (Math.abs(anim.getProgress("hover_" + i) - t) > 0.01f) {
+                        anim.goTo("hover_" + i, t);
+                    }
                     Entry en = entries.get(i);
                     if (!en.isSub()) continue;
                     for (int s = 0; s < en.subLabels.length; s++) {
                         String ch = "sh_" + i + "_" + s;
                         if (!anim.has(ch)) continue;
-                        anim.goTo(ch, (i == hit[0] && s == hit[1]) ? 1f : 0f);
+                        float ct = (i == hit[0] && s == hit[1]) ? 1f : 0f;
+                        if (Math.abs(anim.getProgress(ch) - ct) > 0.01f) {
+                            anim.goTo(ch, ct);
+                        }
                     }
                 }
             }
@@ -921,6 +939,8 @@ public class AstMenu extends AstInteractiveComponent {
         assert threw : "setSidebarWidth(0) must throw";
 
         // 9. 竖向内联手风琴（2026-09-11）
+        // 注：am/um 宿主保持游离——perf-idle ④ 门控只针对「已挂载但隐藏」的宿主，
+        // 游离宿主全驱动，下方展开动画收敛断言语义不变。
         AstMenu am = new AstMenu();
         am.setMode(AstMenu.MODE_VERTICAL);
         am.addMenuItem("首页", null);
@@ -998,6 +1018,41 @@ public class AstMenu extends AstInteractiveComponent {
         int uh = um.getPreferredSize().height;
         assert uh == 2 * ROW_H + SUB_ROW_H : "手风琴高度只累计一项, got " + uh;
         um.anim.stopAll();
+
+        // ---- mouseMoved 无变更短路（perf-idle ⑥）：同一位置重复 move 不得再驱动任何通道 ----
+        // 观测面 = repaint 调用计数（管理器监听器每帧 update→owner.repaint，dispatchEvent
+        // 同步直达监听器，无异步抖动）。旧实现每次 move 对全部 entries+子项发 O(N) 个 goTo，
+        // 值不变的 playTo 仍触发 update→repaint；短路后同位置重复 move 必须零 repaint。
+        final int[] repaints = {0};
+        AstMenu sm = new AstMenu() {
+            @Override public void repaint() { repaints[0]++; super.repaint(); }
+        };
+        sm.addMenuItem("文件", null);
+        sm.addSubMenu("编辑", new String[]{"复制"}, new Runnable[]{null});
+        JFrame smFrame = new JFrame();
+        smFrame.getContentPane().add(sm);
+        smFrame.pack();
+        smFrame.setVisible(true);
+        try { Thread.sleep(120); } catch (InterruptedException ignore) {}   // 首绘安静
+        MouseEvent moveEv = new MouseEvent(sm, MouseEvent.MOUSE_MOVED,
+                System.currentTimeMillis(), 0, 10, HEADER_H / 2, 0, false);
+        repaints[0] = 0;
+        sm.dispatchEvent(moveEv);
+        assert repaints[0] > 0 : "首次 move 应驱动 hover 通道（repaint>0）";
+        try { Thread.sleep(theme().getAnimFast() + 150); } catch (InterruptedException ignore) {}   // 收敛
+        repaints[0] = 0;
+        sm.dispatchEvent(moveEv);   // 同位置第二次：命中未变 → 必须零 goTo / 零 repaint
+        assert repaints[0] == 0
+                : "无变更 move 必须短路（旧实现每 move 全通道 goTo→update→repaint）, got " + repaints[0];
+        // 回归守护：退出已把 hover 清 0 且命中缓存失效，同位置再进必须重新驱动
+        sm.dispatchEvent(new MouseEvent(sm, MouseEvent.MOUSE_EXITED,
+                System.currentTimeMillis(), 0, -1, -1, 0, false));
+        try { Thread.sleep(theme().getAnimFast() + 150); } catch (InterruptedException ignore) {}
+        repaints[0] = 0;
+        sm.dispatchEvent(moveEv);
+        assert repaints[0] > 0 : "退出后再进同位置不得被命中缓存短路（hover 应重启）";
+        sm.anim.stopAll();
+        smFrame.dispose();
 
         // 点击子项：触发其 action，并记录 activeSub（"一眼看出选的是哪个"）
         final boolean[] subClicked = {false};

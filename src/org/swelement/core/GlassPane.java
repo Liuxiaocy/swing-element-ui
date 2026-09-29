@@ -69,7 +69,16 @@ public class GlassPane extends JPanel {
 
     /**
      * 设置 Esc 动作（模态遮罩激活期窗口级生效，按一次触发一次 run）；null=清除。
-     * 首次设置时挂载全局键监听，{@link #setActive(boolean)} 置 false 时清除动作。
+     * 首次设置非 null 时挂载全局键监听；清除（null）时同步摘除监听器
+     * （{@code removeAWTEventListener}），{@link #setActive(boolean)} 置 false 时经本方法清除。
+     * <p>
+     * 泄漏修复（perf-idle ①）：旧实现只置空动作、Toolkit 监听器常驻——每个 Dialog/
+     * Drawer/PrintPreview 实例化过的窗口都把监听器（连同 this 与宿主窗口的强引用链）
+     * 留在 Toolkit 里，开关联动越多泄漏越大（MB 级）。
+     * <p>
+     * 行为不变论证：监听器首行 {@code escapeAction == null || !isVisible()} 即 return，
+     * 「挂着空转」与「不挂」对外零差别——null 期不响应任何按键；下次设置非 null 时
+     * 复用幂等标志重挂，激活期按键行为与旧实现逐键一致。
      *
      * @param r Esc 按下时执行的动作，可为 null
      */
@@ -78,6 +87,9 @@ public class GlassPane extends JPanel {
         if (r != null && !escListenerAttached) {
             java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(escKeyListener, AWTEvent.KEY_EVENT_MASK);
             escListenerAttached = true;
+        } else if (r == null && escListenerAttached) {
+            java.awt.Toolkit.getDefaultToolkit().removeAWTEventListener(escKeyListener);
+            escListenerAttached = false;
         }
     }
 
@@ -191,6 +203,25 @@ public class GlassPane extends JPanel {
         gp.setActive(true);
         try { Thread.sleep(320); } catch (InterruptedException ignored) {}
         assert gp.isVisible() : "re-activated glass pane must stay visible after stale hide window";
+
+        // ---- Esc 监听器对称性（perf-idle ①，AstGantt D12 范式）：挂载/清除/重挂/失活摘除 ----
+        // 旧实现 setEscapeAction(null) 只置空动作，Toolkit 键监听器常驻（每个宿主窗口泄漏一条）。
+        java.awt.Toolkit tk = java.awt.Toolkit.getDefaultToolkit();
+        int escBefore = tk.getAWTEventListeners(AWTEvent.KEY_EVENT_MASK).length;
+        gp.setEscapeAction(new Runnable() { public void run() { } });
+        assert tk.getAWTEventListeners(AWTEvent.KEY_EVENT_MASK).length == escBefore + 1
+                : "setEscapeAction(非null) 应挂载 Toolkit 键监听（+1）";
+        gp.setEscapeAction(null);
+        assert tk.getAWTEventListeners(AWTEvent.KEY_EVENT_MASK).length == escBefore
+                : "setEscapeAction(null) 应摘除键监听（显式清除路径）";
+        gp.setEscapeAction(new Runnable() { public void run() { } });
+        assert tk.getAWTEventListeners(AWTEvent.KEY_EVENT_MASK).length == escBefore + 1
+                : "重挂路径应复用幂等标志再挂载（+1，不双挂）";
+        gp.setActive(false);   // 失活自动清除（AstDialog/AstMessageBox/PrintPreview 的实际通道）
+        assert tk.getAWTEventListeners(AWTEvent.KEY_EVENT_MASK).length == escBefore
+                : "setActive(false) 应经 setEscapeAction(null) 摘除键监听（修复前常驻）";
+        // 等失活路径的一次性 hideTimer（220ms）落定，不留悬挂定时器
+        try { Thread.sleep(280); } catch (InterruptedException ignored) {}
         jf.dispose();
         System.out.println("GlassPane self-check OK");
     }

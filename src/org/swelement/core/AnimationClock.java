@@ -35,7 +35,12 @@ final class AnimationClock {
             if (timer == null) {
                 timer = new Timer(10, null);
                 timer.setInitialDelay(0);
-                timer.setCoalesce(false); // 丢帧宁可后移，不做合并重放
+                // 合并积压回调（perf-idle ③）：EDT 拥堵时 Timer 事件积压，coalesce=true 使
+                // AWT 只投递一条、其余合并。帧值由 System.nanoTime 推导（Animator.tick 首行），
+                // 不依赖帧增量——合并后单次 tick 直达最新相位，轨迹与终点逐像素一致。
+                // 旧注释"丢帧宁可后移"的理由已不成立：低配机帧间隔 30-60ms 时，false 会
+                // 排队 3-6 条冗余回调逐条重算同一相位（纯浪费的 EDT 占用）。
+                timer.setCoalesce(true);
                 timer.addActionListener(new ActionListener() {
                     public void actionPerformed(ActionEvent e) { tick.run(); }
                 });
@@ -70,11 +75,21 @@ final class AnimationClock {
         source = s;
     }
 
-    /** 推进一帧：快照后逐个 tick，避免回调中增删引发 ConcurrentModification。自检可直接调用做确定性测试。 */
+    /**
+     * 推进一帧：快照后逐个 tick，避免回调中增删引发 ConcurrentModification。自检可直接调用做确定性测试。
+     * <p>
+     * 可见性门控（perf-idle ④）：快照循环内对<b>循环模式</b>动画先问 {@code Animator.showingGate}，
+     * 宿主组件不在显示中（隐藏 CardLayout 页 / 最小化窗口 / 打包未显示窗口等"隐藏但未
+     * removeNotify"形态）则跳过该帧驱动。此前这类组件的循环动画（AstIcon/AstCircularProgress
+     * 的 spin、呼吸类 goLoop 等）照跑不误，时钟永久常驻、每帧 update+repaint 打向不可见组件。
+     * 一次性动画不门控（onComplete 携带可观察副作用且 ≤ 时长自释放，行为须逐位不变）——
+     * 论证与 AstTag 反例见 {@link Animator#showingGate}。
+     */
     void tickAll() {
         Animator[] snapshot;
         synchronized (this) { snapshot = active.toArray(new Animator[0]); }
         for (Animator a : snapshot) {
+            if (a.showingGate != null && a.isLoopMode() && !a.showingGate.getAsBoolean()) continue;
             try {
                 a.tick();
             } catch (RuntimeException ex) {
@@ -152,7 +167,7 @@ final class AnimationClock {
         goodA.stop();
         assert c.activeCount() == 0 : "隔离用例收尾后时钟清空";
 
-        // 还原默认脉冲源，避免影响其他自检
+        // 还原默认脉冲源，避免影响其他自检（与字段初始化的默认源同参数：10ms + coalesce=true，perf-idle ③）
         AnimationClock c2 = AnimationClock.getInstance();
         c2.setPulseSource(new PulseSource() {
             private Timer timer;
@@ -160,7 +175,7 @@ final class AnimationClock {
                 if (timer == null) {
                     timer = new Timer(10, null);
                     timer.setInitialDelay(0);
-                    timer.setCoalesce(false);
+                    timer.setCoalesce(true);
                     timer.addActionListener(new ActionListener() {
                         public void actionPerformed(ActionEvent e) { tick.run(); }
                     });
