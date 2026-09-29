@@ -2,6 +2,41 @@
 
 Element UI 风格的 Java Swing 组件库（JDK 8，零依赖）。
 
+## 快速开始
+
+```
+.\run-demo.bat      # 一键构建并启动组件演示（ComponentShowcase）
+```
+
+Maven 坐标（当前以源码形式分发，见下「构建」；`mvn install` 到本地仓库后即可按坐标引入）：
+
+```xml
+<dependency>
+    <groupId>org.swelement</groupId>
+    <artifactId>swing-element-ui</artifactId>
+    <version>1.0.0</version>
+</dependency>
+```
+
+最小可运行示例（组件可直接放进普通 Swing 容器）：
+
+```java
+import org.swelement.ui.AstButton;
+import javax.swing.JFrame;
+import javax.swing.SwingUtilities;
+
+SwingUtilities.invokeLater(() -> {
+    JFrame f = new JFrame("Hello swing-element-ui");
+    f.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+    f.add(new AstButton("你好，Element 风格"));
+    f.setSize(360, 200);
+    f.setLocationRelativeTo(null);
+    f.setVisible(true);
+});
+```
+
+更多见[入门指南](docs/framework/getting-started.md)。
+
 ## 构建
 
 ```
@@ -136,3 +171,11 @@ java -ea -cp out org.swelement.ui.AstPagination
 `run-checks.bat` 内含 `DocSnippetCheck`：抽取文档中的 ```java 代码块并对照 `out/` 真正编译，
 校验 markdown 链接、命令引用真实存在，从机制上防止文档与代码再次漂移。
 截图由 `tools/DocScreenshotGen.java` 离屏渲染生成，主题更新后重跑即可刷新。
+
+## 已知限制
+
+- **表格树模式不支持分页**：模型登记树形行后 `setPageSize` 抛 `IllegalArgumentException`（客户端分页切片只对平表，AntD 分页同口径）。V1 边界，树形+分页组合待后续版本评估。
+- **AstMessage/AstNotification 全局门面在无活动窗口时抛 `IllegalArgumentException`**：`info/success/warning/error` 无 owner 重载自动解析活动窗口为宿主（活动窗口优先、退焦点窗口），解析不到（尚无窗口显示）即以 IAE 语义拒绝。既定语义——全局用法前确保至少一个窗口已显示，或显式传 owner。
+- **i18n 已渲染组件不自动刷新**：`AstMessages.setLocale` 后新取值生效（`get`/`getFmt` 每次现取），已构建组件需重建或等下一次 `rebuild`；全局 LocaleChange 监听与自动刷新属 V2（见[国际化](docs/framework/i18n.md)）。
+- **demo 的 CODE_SAMPLE_* 示例代码不随 locale 切换**：示例源码是 `SampleCodeCheck` 编译级校验的真实 Java 代码，属 demo i18n 键化的既定例外。
+- **HiDPI 细节与视觉回归基线为备案项**：HiDPI 非整数缩放下的动画脏矩形残影、1px 线条发虚两项防护是条件任务（症状出现时实施，见组件设计规范）；视觉回归目前靠 selfCheck 内联像素断言，跨版本基线文件比对在路线图备案。

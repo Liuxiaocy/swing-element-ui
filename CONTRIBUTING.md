@@ -1,0 +1,80 @@
+# 贡献指南
+
+面向本仓库贡献者的环境、流程与硬性约定。组件库使用方请看 [README](README.md) 与[入门指南](docs/framework/getting-started.md)。
+
+## 环境要求
+
+- **JDK 1.8 定向**：`build.bat` 优先使用本机 JDK 1.8（`C:\Program Files\Java\jdk1.8.0_311`），找不到则回退 PATH 上的 `javac`/`java`（高版本 JDK 编译时自动加 `--release 8` 兜底）。
+- **零第三方依赖**：纯 JDK 标准库；不引入任何外部 jar。
+- Windows 环境（构建/自检入口为 bat 脚本）；IntelliJ IDEA 首次打开需 Reload Maven 项目，见 README「构建」节。
+
+## 开发流程
+
+1. **写代码前**：遵循 `AGENTS.md` 的 Superpowers 工作流（brainstorming → writing-plans → TDD → 代码审查 → 完成前验证）。组件新建或重大修改必须有设计文档 `docs/superpowers/specs/YYYY-MM-DD-<component>-design.md`（含颜色方案与对比度验证、动画、自检方案，并引用组件设计规范）。
+2. **改动后先跑单类自检**（`-ea` 下断言生效，秒级反馈）：
+
+   ```
+   cmd /c build.bat                          # 编译到 out/（并跑一组冒烟自检）
+   java -ea -cp out org.swelement.ui.AstXxx  # 单组件自检：每个组件都有 main → selfCheck
+   ```
+
+3. **提交前全量验证**：`build.bat` 全绿（编译 + i18n 资源拷贝 + 全部组件自检 + DocSnippetCheck 文档一致性 + SampleCodeCheck）；`run-checks.bat` 可单独重跑全量自检套件（当前 147 项）。
+4. 复杂修改先写实施计划 `docs/superpowers/plans/YYYY-MM-DD-<feature>-plan.md`，按可独立验证、独立提交的任务拆分。
+
+## 组件贡献检查清单
+
+新增/修改组件必须满足以下约定，完整规范见 `docs/superpowers/specs/component-design-guidelines.md`，文档覆盖台账见 `docs/framework/api-checklist.md`。
+
+### 四覆盖维度（公共 API 缺一不可）
+
+- [ ] **selfCheck**：静态 `selfCheck()` + `main` 入口，`java -ea` 下断言；新文件纳入 `build.bat` 自检清单与 `run-checks.bat` 条目（自检失败即构建失败）。
+- [ ] **文档页** `docs/components/<name>.md`——自 B3 起新组件建库即带文档页（缺口只出不进）。
+- [ ] **README 索引**：`README.md` 组件表加行。
+- [ ] **Showcase**：`ComponentShowcase` 页内演示入口。
+
+### 对比度 AA（最高优先级）
+
+- [ ] **任何状态下**文字与背景对比度 ≥ 4.5:1（WCAG 2.1 AA）：默认/hover/active/focus/disabled/loading/plain/text 及尺寸档组合全覆盖。
+- [ ] `selfCheck()` 必含所有状态的 `ElementTheme.assertContrast(fg, bg, where)` 断言。
+- [ ] 禁止浅色背景配白色/浅色文字（plain 白字白底、disabled 浅灰字浅蓝底均不允许）；禁用墨一律 `theme().getTextDisabled()`。
+
+### Token 纪律
+
+- [ ] 颜色一律 `theme().getXxx()` 实例令牌（明暗自动切换），禁止硬编码色值；`ElementTheme.PRIMARY`/`FONT` 等静态常量已删除，引用即编译失败。
+- [ ] 间距走语义层 token（`getSpaceInline/Element/Group/Section`）或 `Space` 枚举，禁止 13、7、42 等栅格外字面量；同一组件禁止不对称 padding。
+- [ ] 尺寸档位一律 `SizeTier` 枚举 + `Theme.getControlHeight(SizeTier)`；文字一律取四个排版预设（`getFontTitle/Subtitle/Body/Caption`），禁止手动组合字号与字重。
+
+### 阴影
+
+新组件**禁止自绘阴影**：弹层类经 `AnimatedPopup`（自动获得 `PopupShadow` 预烘焙阴影），容器卡片类复用 `AstCard` 的 `Shadow` 枚举。改任何阴影参数都会改渲染像素，必须走视觉轮评审。
+
+### 动画与文案
+
+- 动画一律 `Animator` + `AnimationClock` 共享时钟，时长取 `Theme` 动效 token（fast/base/slow 三档）；禁止私建 `javax.swing.Timer`、`Thread.sleep`；状态动画必须可中断续接。
+- **用户可见文案一律 `AstMessages` key 化**（2026-09-27 起，中文直写豁免已废止）；selfCheck 断言文案、异常消息、demo 数据不在此列。
+
+## i18n 约定
+
+详见[国际化](docs/framework/i18n.md)与 `src/org/swelement/framework/util/AstMessages.java` 类注释。
+
+- **用户可见文案零裸键**：一律经 `AstMessages.get/getFmt` 取值，任何情况下界面不得出现键名字符串。
+- **四份同源**：`messages.properties`（zh-CN 内容）、`messages_zh_CN.properties`、`messages_en.properties` 三包 + 代码内 `DEFAULTS` 中文默认表——键/值改动必须四处同步（selfCheck 双向断言 DEFAULTS ⇄ 基础包；`DEFAULTS` 由脚本运行时 dump 机械生成，**禁手抄**）。
+- **键命名**：全小写、多词段连字符，`组件前缀.用途段`（如 `messagebox.button.ok`、`form.validation.date-range`）；参数化文案用 `{0}`/`{1}` 占位。
+- **en 非空门禁**：`messages_en.properties` 全键非空由 completeness 自检把关（白名单仅 `pagination.page`）；新增语言包照抄基础包键位翻译值，properties 一律 UTF-8 无 BOM。
+
+## 文档要求
+
+- 示例代码会被 `DocSnippetCheck` 真编译：README 与 `docs/components/` 下的 ```java 语句型代码块合成包装类对照 `out/` 编译（签名漂移即失败）；`docs/framework/` 下片段做 `org.swelement.*` FQCN 存在性校验。**先写代码后写文档，以编译兜底**。
+- 文档中的 `java -cp out <类>` 命令与 markdown 相对链接均要求真实存在。
+- 组件文档页参照既有页面结构（快速开始/用法/方法表），新组件页随代码同批交付。
+
+## 提交规范
+
+`<type>(<scope>): 中文描述`；type 取 `feat` / `fix` / `refactor` / `docs` / `chore`，scope 为模块或组件名。一次提交一个完整、可验证的改动（自检先行，验证证据随提交说明）：
+
+```
+feat(table): 客户端内建分页——模型层切片（筛选→排序→分页）+ 门面转发
+fix(form): 取值静默失败显式化——registerValueExtractor 注册表 + 未知类型抛 IAE
+refactor(theme): pickTextColorForBg 策略统一——基类委托 ElementTheme 三候选单源
+docs(framework): 入门指南增补从原生 Swing 迁移章节
+```
