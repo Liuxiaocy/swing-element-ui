@@ -239,12 +239,10 @@ public final class AstMessages {
         DEFAULTS.put("demo.chart.east-cn", "华东");
         DEFAULTS.put("demo.chart.export", "导出 PNG");
         DEFAULTS.put("demo.chart.export-error-title", "导出错误");
-        DEFAULTS.put("demo.chart.export-failed", "导出失败：{0}");
         DEFAULTS.put("demo.chart.export-title", "导出成功");
         DEFAULTS.put("demo.chart.exported", "已导出：{0}");
         DEFAULTS.put("demo.chart.funnel.section", "转化漏斗（访问 → 咨询 → 成交）");
         DEFAULTS.put("demo.chart.gantt.blanking", "下料 120 件");
-        DEFAULTS.put("demo.chart.gantt.completed", "已完成");
         DEFAULTS.put("demo.chart.gantt.delayed", "延误");
         DEFAULTS.put("demo.chart.gantt.final", "终检");
         DEFAULTS.put("demo.chart.gantt.grinding", "精磨");
@@ -291,7 +289,6 @@ public final class AstMessages {
         DEFAULTS.put("demo.chart.pie.section", "饼图 / 环形图（引导线标签防重叠）");
         DEFAULTS.put("demo.chart.pie.title", "流量来源");
         DEFAULTS.put("demo.chart.radar.price", "价格");
-        DEFAULTS.put("demo.chart.radar.product", "产品");
         DEFAULTS.put("demo.chart.radar.section", "雷达图（多维对比）");
         DEFAULTS.put("demo.chart.radar.service", "服务");
         DEFAULTS.put("demo.chart.radar.speed", "速度");
@@ -381,13 +378,16 @@ public final class AstMessages {
         DEFAULTS.put("demo.collapse.shift-b", "点检班次二");
         DEFAULTS.put("demo.collapse.shift-b-body", "16:00 进行中，剩余 5 项。");
         DEFAULTS.put("demo.common.category-count", "{0}（{1}）");
+        DEFAULTS.put("demo.common.completed", "已完成");
         DEFAULTS.put("demo.common.day", "日");
         DEFAULTS.put("demo.common.disabled", "禁用");
+        DEFAULTS.put("demo.common.export-failed", "导出失败：{0}");
         DEFAULTS.put("demo.common.month", "月");
         DEFAULTS.put("demo.common.not-read", "（尚未读取）");
         DEFAULTS.put("demo.common.off", "关");
         DEFAULTS.put("demo.common.on", "开");
         DEFAULTS.put("demo.common.ops", "操作：");
+        DEFAULTS.put("demo.common.product", "产品");
         DEFAULTS.put("demo.common.props", "属性：");
         DEFAULTS.put("demo.common.refresh", "刷新");
         DEFAULTS.put("demo.common.week", "周");
@@ -510,7 +510,6 @@ public final class AstMessages {
         DEFAULTS.put("demo.descriptions.label-melt", "熔炼炉次");
         DEFAULTS.put("demo.descriptions.label-owner", "负责人");
         DEFAULTS.put("demo.descriptions.label-plan", "计划数");
-        DEFAULTS.put("demo.descriptions.label-product", "产品");
         DEFAULTS.put("demo.descriptions.label-remark", "备注");
         DEFAULTS.put("demo.descriptions.label-status", "状态");
         DEFAULTS.put("demo.descriptions.plain-title", "批次摘要（无边框 · 标签右对齐）");
@@ -600,7 +599,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.float-field.tier", "档位输入");
         DEFAULTS.put("demo.float-field.username", "用户名");
         DEFAULTS.put("demo.float-field.voltage", "电压偏差（V）");
-        DEFAULTS.put("demo.form.date-placeholder", "如 2026-09-26");
+        DEFAULTS.put("demo.form.date-placeholder", "格式：yyyy-MM-dd");
         DEFAULTS.put("demo.form.echo-init", "点击「校验」查看结果");
         DEFAULTS.put("demo.form.fail", "校验失败：{0}");
         DEFAULTS.put("demo.form.label-date", "报工日期");
@@ -881,7 +880,6 @@ public final class AstMessages {
         DEFAULTS.put("demo.layout.s4-desc", "AstSplit 1px 主题色分隔线可拖拽；AstContainer 页头/侧栏/页脚尺寸可配");
         DEFAULTS.put("demo.layout.s4-title", "④ 结构层 · AstSplit 主从分栏 + AstContainer 尺寸可配");
         DEFAULTS.put("demo.layout.selected-org", "已选组织：平台研发部");
-        DEFAULTS.put("demo.layout.st-done", "已完成");
         DEFAULTS.put("demo.layout.st-pay-pending", "待付款");
         DEFAULTS.put("demo.layout.st-shipped", "已发货");
         DEFAULTS.put("demo.layout.submit", "提交");
@@ -1139,7 +1137,6 @@ public final class AstMessages {
         DEFAULTS.put("demo.table.col-material", "物料");
         DEFAULTS.put("demo.table.col-name", "姓名");
         DEFAULTS.put("demo.table.col-plan-qty", "计划数量");
-        DEFAULTS.put("demo.table.col-product", "产品");
         DEFAULTS.put("demo.table.col-qc", "质检结论");
         DEFAULTS.put("demo.table.col-qty", "数量");
         DEFAULTS.put("demo.table.col-remark", "备注");
@@ -1172,7 +1169,6 @@ public final class AstMessages {
         DEFAULTS.put("demo.table.expand-section", "行展开详情（setRowExpandText · 行首箭头展开 / 收起）");
         DEFAULTS.put("demo.table.export-csv", "导出 CSV 文件");
         DEFAULTS.put("demo.table.export-csv-name", "工单导出.csv");
-        DEFAULTS.put("demo.table.export-failed", "导出失败：{0}");
         DEFAULTS.put("demo.table.export-hint", "导出取值编辑覆盖层优先（所见即所得）；展开详情/合计行不参与");
         DEFAULTS.put("demo.table.export-section", "导出与复制（toTsv / copyTsvToClipboard / exportCsv · 导出当前视图）");
         DEFAULTS.put("demo.table.exported", "已导出 {0} 行 CSV（RFC 4180 · UTF-8 带 BOM）→ {1}");
@@ -1228,7 +1224,6 @@ public final class AstMessages {
         DEFAULTS.put("demo.tabs.close-init", "点标签行尾 × 关闭（当前 4 张）");
         DEFAULTS.put("demo.tabs.closed", "已关闭：「{0}」（index {1}），剩余 {2} 张");
         DEFAULTS.put("demo.tabs.doing", "处理中");
-        DEFAULTS.put("demo.tabs.done", "已完成");
         DEFAULTS.put("demo.tabs.h-section", "水平标签页");
         DEFAULTS.put("demo.tabs.log", "操作日志");
         DEFAULTS.put("demo.tabs.log-body", "操作日志：审计追踪。");

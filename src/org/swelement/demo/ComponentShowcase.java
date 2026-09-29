@@ -2997,7 +2997,7 @@ public class ComponentShowcase {
                     wo.exportCsv(csv);
                     exportEcho.setText(AstMessages.getFmt("demo.table.exported", wo.getRowCount(), csv.getName()));
                 } catch (IOException ex) {
-                    exportEcho.setText(AstMessages.getFmt("demo.table.export-failed", ex.getMessage()));
+                    exportEcho.setText(AstMessages.getFmt("demo.common.export-failed", ex.getMessage()));
                 }
             }
         });
@@ -3007,7 +3007,7 @@ public class ComponentShowcase {
 
         // ---- 表尾合计行：SUM / AVG / COUNT 三聚合器注册（独立表尾组件，token 取色）----
         final AstTable sum = new AstTable(new AstTableColumn[]{
-                new AstTableColumn(AstMessages.get("demo.table.col-product"), 256),
+                new AstTableColumn(AstMessages.get("demo.common.product"), 256),
                 new AstTableColumn(AstMessages.get("demo.table.col-plan-qty"), 200, AstTable.Align.RIGHT),
                 new AstTableColumn(AstMessages.get("demo.table.col-defect"), 200, AstTable.Align.RIGHT),
                 new AstTableColumn(AstMessages.get("demo.table.col-rework"), 200, AstTable.Align.RIGHT),
@@ -3081,7 +3081,7 @@ public class ComponentShowcase {
         // ---- 多选：MULTIPLE 模式（Ctrl 单击勾选 / Shift 区间 / Ctrl+A 全选）----
         final AstTable pick = new AstTable(new AstTableColumn[]{
                 new AstTableColumn(AstMessages.get("demo.table.col-wo"), 300),
-                new AstTableColumn(AstMessages.get("demo.table.col-product"), 300),
+                new AstTableColumn(AstMessages.get("demo.common.product"), 300),
                 new AstTableColumn(AstMessages.get("demo.table.col-qty"), 256, AstTable.Align.RIGHT),
         });
         pick.addRow("WO-2609-018", AstMessages.get("demo.product.gearbox-housing"), 480);
@@ -3141,7 +3141,7 @@ public class ComponentShowcase {
         };
         AstTable expand = new AstTable(new AstTableColumn[]{
                 new AstTableColumn(AstMessages.get("demo.table.col-wo"), 300),
-                new AstTableColumn(AstMessages.get("demo.table.col-product"), 320),
+                new AstTableColumn(AstMessages.get("demo.common.product"), 320),
                 new AstTableColumn(AstMessages.get("demo.table.col-qty"), 236, AstTable.Align.RIGHT),
         });
         String[] exProducts = {AstMessages.get("demo.product.gearbox-housing"), AstMessages.get("demo.product.hub-cover"),
@@ -3285,7 +3285,7 @@ public class ComponentShowcase {
         JPanel p = vstack();
         AstDescriptions bordered = new AstDescriptions(3);
         bordered.setTitle(AstMessages.getFmt("demo.descriptions.wo", "WO-2609-018"));
-        bordered.addItem(AstMessages.get("demo.descriptions.label-product"), AstMessages.get("demo.product.gearbox-housing"));
+        bordered.addItem(AstMessages.get("demo.common.product"), AstMessages.get("demo.product.gearbox-housing"));
         bordered.addItem(AstMessages.get("demo.descriptions.label-line"), AstMessages.get("demo.line.s2-cylinder"));
         bordered.addItem(AstMessages.get("demo.descriptions.label-status"), AstMessages.get("demo.status.processing"));
         bordered.addItem(AstMessages.get("demo.descriptions.label-plan"), AstMessages.getFmt("demo.descriptions.qty", "480"));
@@ -3312,7 +3312,7 @@ public class ComponentShowcase {
             public JComponent get() {
                 AstDescriptions d = new AstDescriptions(2);
                 d.setTitle(AstMessages.getFmt("demo.descriptions.wo", "WO-2609-021"));
-                d.addItem(AstMessages.get("demo.descriptions.label-product"), AstMessages.get("demo.product.knuckle"));
+                d.addItem(AstMessages.get("demo.common.product"), AstMessages.get("demo.product.knuckle"));
                 d.addItem(AstMessages.get("demo.descriptions.label-status"), AstMessages.get("demo.status.done"));
                 d.addItem(AstMessages.get("demo.descriptions.label-done"), AstMessages.getFmt("demo.descriptions.qty", "120"));
                 d.addItem(AstMessages.get("demo.descriptions.label-owner"), AstMessages.get("demo.person.wang"));
@@ -3418,7 +3418,7 @@ public class ComponentShowcase {
     private static JComponent demoContextMenu() {
         final AstTable table = new AstTable(new AstTableColumn[]{
                 new AstTableColumn(AstMessages.get("demo.table.col-wo"), 256),
-                new AstTableColumn(AstMessages.get("demo.table.col-product"), 256),
+                new AstTableColumn(AstMessages.get("demo.common.product"), 256),
                 new AstTableColumn(AstMessages.get("demo.table.col-qty"), 160, AstTable.Align.RIGHT),
                 new AstTableColumn(AstMessages.get("demo.contextmenu.col-status"), 184, AstTable.Align.CENTER),
         });
@@ -3620,7 +3620,7 @@ public class ComponentShowcase {
     private static JComponent demoListPage() {
         final AstTable table = new AstTable(new AstTableColumn[]{
                 new AstTableColumn(AstMessages.get("demo.table.col-wo"), 200),
-                new AstTableColumn(AstMessages.get("demo.table.col-product"), 200),
+                new AstTableColumn(AstMessages.get("demo.common.product"), 200),
                 new AstTableColumn(AstMessages.get("demo.table.col-line"), 160),
                 new AstTableColumn(AstMessages.get("demo.table.col-qty"), 120, AstTable.Align.RIGHT),
                 new AstTableColumn(AstMessages.get("demo.contextmenu.col-status"), 160, AstTable.Align.CENTER),
@@ -4658,7 +4658,7 @@ public class ComponentShowcase {
         //      「还原」按钮先摘监听再清场重建（removeTab 同样会触发关闭监听）----
         final AstTabs closable = new AstTabs();
         final String[] closeTitles = {AstMessages.get("demo.tabs.todo"), AstMessages.get("demo.tabs.doing"),
-                AstMessages.get("demo.tabs.done"), AstMessages.get("demo.tabs.archived")};
+                AstMessages.get("demo.common.completed"), AstMessages.get("demo.tabs.archived")};
         for (int i = 0; i < closeTitles.length; i++) {
             closable.addTab(closeTitles[i], lbl(AstMessages.getFmt("demo.tabs.tab-body", closeTitles[i])));
             closable.setTabClosable(i, true);
@@ -5222,7 +5222,7 @@ public class ComponentShowcase {
         AstRow st = new AstRow(Space.SM);
         st.add(lbl(AstMessages.get("demo.filter.status")));
         st.add(new AstSelect(new String[]{AstMessages.get("demo.filter.all"), AstMessages.get("demo.layout.st-pay-pending"),
-                AstMessages.get("demo.layout.st-shipped"), AstMessages.get("demo.layout.st-done")}));
+                AstMessages.get("demo.layout.st-shipped"), AstMessages.get("demo.common.completed")}));
         filter.add(st);
         AstRow ops = new AstRow(Space.SM);
         ops.add(new AstButton(AstMessages.get("demo.filter.search"), AstButton.PRIMARY, false));
@@ -5441,7 +5441,7 @@ public class ComponentShowcase {
                     JOptionPane.showMessageDialog(chart, AstMessages.getFmt("demo.chart.exported", out.getAbsolutePath()),
                             AstMessages.get("demo.chart.export-title"), JOptionPane.INFORMATION_MESSAGE);
                 } catch (IOException ex) {
-                    JOptionPane.showMessageDialog(chart, AstMessages.getFmt("demo.chart.export-failed", String.valueOf(ex.getMessage())),
+                    JOptionPane.showMessageDialog(chart, AstMessages.getFmt("demo.common.export-failed", String.valueOf(ex.getMessage())),
                             AstMessages.get("demo.chart.export-error-title"), JOptionPane.ERROR_MESSAGE);
                 }
             }
@@ -6062,7 +6062,7 @@ public class ComponentShowcase {
     }
 
     private static AstRadarChart newRadarChart() {
-        ChartData d = new ChartData(Arrays.asList(AstMessages.get("demo.chart.radar.product"),
+        ChartData d = new ChartData(Arrays.asList(AstMessages.get("demo.common.product"),
                 AstMessages.get("demo.chart.radar.price"), AstMessages.get("demo.chart.radar.service"),
                 AstMessages.get("demo.chart.radar.speed")));
         d.addSeries(new Series("A", 90d, 75d, 85d, 80d));
@@ -6273,7 +6273,7 @@ public class ComponentShowcase {
                 rows));
         g.setCategory(1, AstMessages.get("demo.chart.gantt.in-progress"), g.categoryColor(1));   // 色取默认 token 派生墨回注（setCategory 须非 null）
         g.setCategory(2, AstMessages.get("demo.chart.gantt.delayed"), g.categoryColor(2));
-        g.setCategory(3, AstMessages.get("demo.chart.gantt.completed"), g.categoryColor(3));
+        g.setCategory(3, AstMessages.get("demo.common.completed"), g.categoryColor(3));
         g.setCategory(4, AstMessages.get("demo.chart.gantt.pending"), g.categoryColor(4));
         g.setNowLine(Long.valueOf(t0 + 14 * H));
         return g;
