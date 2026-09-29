@@ -173,6 +173,13 @@ public abstract class AstChart extends AstDisplayComponent {
     /** 单击判阈（px）：release 时选区宽高均小于此值视为 plot 内单击 → 清除选区。 */
     private static final int BRUSH_CLICK_TOL = 4;
 
+    // ==================== 横轴类目标签拥挤治理（用户实测缺陷1，2026-09-29） ====================
+
+    /** 横轴相邻类目标签的最小间隙（px）：抽稀/斜排判定中的保底空隙。 */
+    static final int X_LABEL_MIN_GAP = 8;
+    /** 45° 斜排的对角系数 sin(π/4)：旋转后标签的水平/竖直占宽 ≈ (w+h)·本值。 */
+    static final double X_LABEL_DIAG = Math.sin(Math.PI / 4);
+
     /** 框选开关（默认 false；spec §6.1 与 zoom 并存——brush 按下优先于 zoom band 命中）。 */
     private boolean brushEnabled;
     /** brush 拖拽进行中（press 登记起点后、release 前为 true）。 */
@@ -1015,6 +1022,9 @@ public abstract class AstChart extends AstDisplayComponent {
             // 双 null（默认）零加成——渲染与布局逐像素零变化
             if (yAxisName != null) axis.x += capFm.getHeight() + theme().getSpaceXs();
             if (xAxisName != null) axis.y += capFm.getHeight() + theme().getSpaceXs();
+            // 斜排高度预算（用户实测缺陷1）：仅单标签宽于轴宽的 45° 斜排模式加高 x 轴
+            // 下边距；默认/仅抽稀时恒 0——布局逐像素零变化（见 xLabelRotateBudget）
+            axis.y += xLabelRotateBudget(capFm, w - pad * 2 - axis.x);
             int y = pad;
             if (title != null) {
                 FontMetrics tFm = g2.getFontMetrics(theme().getFontSubtitle());
@@ -1190,6 +1200,23 @@ public abstract class AstChart extends AstDisplayComponent {
      * {@code labels} 可为缩放窗口子集，{@code fromIdx} 为 labels[0] 的绝对类目索引；
      * 绘制 y 下移 {@link #zoomBandStripHeight()}——滑块带占用 plot 让出的空隙，
      * 标签保持原绝对位置不被带体覆盖。
+     * <p><b>拥挤治理（用户实测缺陷1：实时 append 采样多，横轴时间戳标签挤成一团）</b>——
+     * 两级策略，仅在「放不下」时介入；放得下时逐语句走治理前原路径（渲染逐字节不变，
+     * selfCheck 以桩复刻旧循环做 samePixels 基线对照）：
+     * <ol>
+     * <li><b>抽稀</b>：最宽标签 + {@value #X_LABEL_MIN_GAP}px 最小间隙 &gt; 相邻带中心间距
+     *     （plot 宽 / 类目数）时，隔 {@code N} 取一，{@code N = ceil((最宽标签+间隙)/带距)}——
+     *     相邻被绘标签中心距 = N·带距 ≥ 最宽标签 + 间隙，恒不交叠。抽稀网格对齐窗口内
+     *     相对下标 0：<b>首标签恒显</b>；末标签在网格内自然保留（当 (n−1) mod N = 0），
+     *     不特判恒显（实现从简的口径选择）。</li>
+     * <li><b>斜排</b>：抽稀后仍放不下——单标签宽 + 间隙 &gt; 轴宽（窄图 × 长日期串）——
+     *     标签旋转 45°（屏幕 y 向下，正角顺时针 = 向右下倾斜）：基线中点沿斜向锚在带中心
+     *     （与平排的「带内居中」语义一致），字形顶端贴轴线下方一格间距处；旋转后水平
+     *     占宽收敛为 (w+h)·sin45°，按同式保距抽稀。超出单行带的高度由
+     *     {@link #xLabelRotateBudget} 在布局时预留。</li>
+     * </ol>
+     * 所有直角系消费子类（折线/柱状/箱线/K 线/控制图）共享本方法同步受益；
+     * 各自默认态（标签放得下）渲染逐字节不变。
      */
     protected void paintXLabels(Graphics2D g2, Rectangle plot, CategoryScale xs,
                                 List<String> labels, int fromIdx) {
@@ -1198,12 +1225,87 @@ public abstract class AstChart extends AstDisplayComponent {
         g2.setColor(axisTextColor(theme()));
         int y = plot.y + plot.height + zoomBandStripHeight() + theme().getSpaceXs() + fm.getAscent();
         int n = Math.min(labels.size(), xs.getCount() - fromIdx);
+        if (n <= 0) return;
+        // 量宽不触碰 Graphics 状态——默认路径像素与治理前逐字节一致
+        int maxW = 0;
+        for (int i = 0; i < n; i++) maxW = Math.max(maxW, fm.stringWidth(labels.get(i)));
+        double pitch = plot.width / (double) xs.getCount(); // 相邻带中心间距（类目均分恒定）
+        if (maxW + X_LABEL_MIN_GAP > pitch) {
+            if (maxW + X_LABEL_MIN_GAP > plot.width) {
+                paintXLabelsRotated(g2, plot, xs, labels, fromIdx, n, maxW, pitch, fm);
+            } else {
+                // ① 抽稀：隔 N 取一（首标签恒显；末标签网格内自然保留，见 javadoc 口径）
+                int stride = Math.max(1, (int) Math.ceil((maxW + X_LABEL_MIN_GAP) / pitch));
+                for (int i = 0; i < n; i += stride) {
+                    String label = labels.get(i);
+                    int lw = fm.stringWidth(label);
+                    float cx = (float) (plot.x + xs.bandCenter(fromIdx + i) * plot.width);
+                    g2.drawString(label, cx - lw / 2f, y);
+                }
+            }
+            return;
+        }
         for (int i = 0; i < n; i++) {
             String label = labels.get(i);
             int lw = fm.stringWidth(label);
             float cx = (float) (plot.x + xs.bandCenter(fromIdx + i) * plot.width);
             g2.drawString(label, cx - lw / 2f, y);
         }
+    }
+
+    /**
+     * 45° 斜排绘制（用户实测缺陷1 策略②，由 {@link #paintXLabels} 在单标签宽 + 间隙
+     * &gt; 轴宽时调用）：每标签基线中点沿斜向锚在带中心、顶端贴轴线下方一格间距，
+     * 向右下倾斜；水平占宽 (w+h)·sin45° 按同式保距抽稀（对角系数见
+     * {@link #X_LABEL_DIAG}）。竖向超出单行带的部分依赖 {@link #xLabelRotateBudget}
+     * 预留的布局预算。
+     */
+    private void paintXLabelsRotated(Graphics2D g2, Rectangle plot, CategoryScale xs,
+                                     List<String> labels, int fromIdx, int n, int maxW,
+                                     double pitch, FontMetrics fm) {
+        double rotSpan = X_LABEL_DIAG * (maxW + fm.getHeight()); // 旋转后标签水平占宽
+        int stride = Math.max(1, (int) Math.ceil((rotSpan + X_LABEL_MIN_GAP) / pitch));
+        int top = plot.y + plot.height + zoomBandStripHeight() + theme().getSpaceXs();
+        for (int i = 0; i < n; i += stride) {
+            String label = labels.get(i);
+            int lw = fm.stringWidth(label);
+            float cx = (float) (plot.x + xs.bandCenter(fromIdx + i) * plot.width);
+            // 基线 y：使本标签斜排墨迹的顶端正落轴线下方一格间距处（逐标签自适应宽）
+            float ay = top + (float) (X_LABEL_DIAG * (lw / 2d + fm.getAscent()));
+            Graphics2D rg = (Graphics2D) g2.create();
+            try {
+                rg.translate(cx, ay);
+                rg.rotate(Math.PI / 4); // 屏幕 y 向下 → 正角顺时针 = 向右下倾斜
+                rg.drawString(label, -lw / 2f, 0f);
+            } finally {
+                rg.dispose();
+            }
+        }
+    }
+
+    /**
+     * 45° 斜排模式的 x 轴下边距预算（px）：斜排触发（单标签宽 + {@value #X_LABEL_MIN_GAP}
+     * &gt; 可用轴宽）时，旋转墨迹在单行类目带（字高 + 一格间距，{@link #axisInsets}
+     * 契约已预留）之外还需约 (最宽标签+字高)·sin45° 的竖向空间；非斜排（默认/仅抽稀）
+     * 恒返回 0——布局逐像素零变化。可用轴宽按外层 plot 宽估算；AstLineChart 副轴把
+     * 标签画在更窄的内层矩形上，斜排临界宽度差处的预算可能少预留一格（极端角落接受
+     * 底部少许越界，不构成重叠缺陷）。
+     */
+    protected int xLabelRotateBudget(FontMetrics capFm, int availWidth) {
+        if (availWidth <= 0 || data == null) return 0;
+        int count = data.getCategoryCount();
+        int from = zoomStartIndex(count);
+        int to = zoomEndIndex(count);
+        if (to <= from) return 0;
+        int maxW = 0;
+        for (int i = from; i < to; i++) {
+            maxW = Math.max(maxW, capFm.stringWidth(data.getCategories().get(i)));
+        }
+        if (maxW + X_LABEL_MIN_GAP <= availWidth) return 0; // 斜排未触发（放得下/抽稀可解）
+        int need = (int) Math.ceil(X_LABEL_DIAG * (maxW + capFm.getHeight()))
+                + theme().getSpaceXs(); // 斜排带总需求（自 plot 底）
+        int oneLine = capFm.getHeight() + theme().getSpaceXs(); // 单行类目带（axisInsets 已留）
+        return Math.max(0, need - oneLine);
     }
 
     /** 子类报告轴标注额外边距：(left, bottom)，基于 caption 字体测量。 */
