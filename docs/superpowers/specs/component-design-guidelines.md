@@ -335,3 +335,12 @@ ElementTheme.assertContrast(disabledFg, disabledBg, "Xxx disabled");
 
 - **行高**：多行文本当前由 JTextArea 默认行距承载，无组件消费显式行高 token——按 YAGNI 不预设 token；首个需要可控行距的组件（如富文本/表格多行单元格）出现时，再以 `getLineHeight()`（默认 1.5 倍字号）入 Theme。
 - **色板阶梯（每色 10-12 阶）**：当前 map 层仅主色三变体（fillTint/borderTint/textDeep）+ dangerText；success/warning/info 的浅深变体按 `getDangerText()` 范式在首个消费组件出现时增补，勿预铺全色板。
+
+## 开关命名族裁定（2026-09-29 复审钦定）
+
+布尔开关 setter 两族并存，按语义选定（新组件禁止再混用）：
+- **`setShowXxx(boolean)`**——显示性/内容性开关：控制某块 UI 是否渲染（`setShowText`/`setShowHeaders`/`setShowGuideLines`/`setShowMr`/`setShowSuggestionsOnFocus`）。
+- **`setXxxEnabled(boolean)`**——行为能力开关：控制交互能力是否可用（`setDragEnabled`/`setSpinEnabled`/`setBrushEnabled`/`setDismissOnOutsideClick` 类）。
+判断口诀：关掉后"少一块内容"走 Show，关掉后"少一种交互"走 Enabled。存量 13 例已各自符合，新增 API 按本裁定执行（复审曾指出两族无文档裁定，此节即裁定）。
+
+另备案（复审 P2，暂不动）：PrintUtil 对 ui 包 5 类的依赖面收敛，需"可打印内容"接口反转设计，留待下次分层专项。
