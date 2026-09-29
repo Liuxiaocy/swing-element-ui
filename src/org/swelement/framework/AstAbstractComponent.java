@@ -9,6 +9,10 @@ import javax.swing.JComponent;
 import java.awt.*;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.Toolkit;
+import java.beans.PropertyChangeEvent;
+import java.beans.PropertyChangeListener;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.Map;
 
 /**
@@ -89,6 +93,40 @@ public abstract class AstAbstractComponent extends JComponent
 
     // ==================== 绘制辅助 ====================
 
+    // ==================== 桌面 AA 提示静态缓存（perf 2026-09-29） ====================
+    // 原实现每组件每 paint 查一次 Toolkit.getDesktopProperty("awt.font.desktophints")
+    // （Toolkit 内部含属性查找与 Map 构造），整窗重绘时每帧重复数百次；该属性只在
+    // 系统显示设置变化时改变，故静态缓存一次读取的快照，并经 Toolkit 属性变更钩子
+    // 即时失效——显示设置热切换（ClearType 开关/DPI 变化）后下次 paint 自动取新值。
+
+    /** 缓存的桌面文字 AA 提示快照（防御性拷贝）；null=尚未读取，空表=无可用提示。 */
+    private static volatile Map<RenderingHints.Key, Object> desktopHintsCache;
+
+    static {
+        Toolkit.getDefaultToolkit().addPropertyChangeListener("awt.font.desktophints",
+                new PropertyChangeListener() {
+                    @Override
+                    public void propertyChange(PropertyChangeEvent evt) {
+                        desktopHintsCache = null;   // 失效：下次 paint 重读新值
+                    }
+                });
+    }
+
+    /** 一次性读取桌面 AA 提示并快照；缺失或类型异常时返回空表（调用方回落 LCD_HRGB）。 */
+    private static Map<RenderingHints.Key, Object> readDesktopHints() {
+        Object raw = Toolkit.getDefaultToolkit().getDesktopProperty("awt.font.desktophints");
+        if (raw instanceof Map) {
+            try {
+                @SuppressWarnings("unchecked")
+                Map<RenderingHints.Key, Object> hints = (Map<RenderingHints.Key, Object>) raw;
+                return new HashMap<RenderingHints.Key, Object>(hints);   // 快照：与 Toolkit 内部 Map 解耦
+            } catch (ClassCastException ignored) {
+                // 非 JDK 期望的 map 类型，保持默认
+            }
+        }
+        return Collections.emptyMap();
+    }
+
     /**
      * 创建带抗锯齿设置的 Graphics2D 副本。
      * <p>
@@ -103,6 +141,9 @@ public abstract class AstAbstractComponent extends JComponent
      * （如 Windows 的 LCD 亚像素渲染），则以系统提示覆盖上述灰度默认值；
      * 桌面提示不可用（headless 等）时静默保持灰度 AA 默认值。
      * <p>
+     * perf 2026-09-29：桌面提示经静态缓存读取（原为每组件每 paint 实时查询），
+     * 渲染结果逐位不变；缓存经 Toolkit 属性变更钩子失效。
+     * <p>
      * 调用者使用完毕后必须调用 dispose() 释放资源。
      *
      * @param g 原始 Graphics 对象
@@ -114,17 +155,15 @@ public abstract class AstAbstractComponent extends JComponent
         g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
         // 文字抗锯齿：优先系统桌面提示（Windows ClearType 亚像素）；缺失时回落 LCD_HRGB，
         // 避免灰度 VALUE_TEXT_ANTIALIAS_ON 在小字号下锯齿明显。
-        Object desktopHints = Toolkit.getDefaultToolkit().getDesktopProperty("awt.font.desktophints");
+        Map<RenderingHints.Key, Object> hints = desktopHintsCache;
+        if (hints == null) {
+            hints = readDesktopHints();
+            desktopHintsCache = hints;
+        }
         boolean hasTextAA = false;
-        if (desktopHints instanceof Map) {
-            try {
-                @SuppressWarnings("unchecked")
-                Map<RenderingHints.Key, Object> hints = (Map<RenderingHints.Key, Object>) desktopHints;
-                g2.addRenderingHints(hints);
-                hasTextAA = hints.containsKey(RenderingHints.KEY_TEXT_ANTIALIASING);
-            } catch (ClassCastException ignored) {
-                // 非 JDK 期望的 map 类型，保持默认
-            }
+        if (!hints.isEmpty()) {
+            g2.addRenderingHints(hints);
+            hasTextAA = hints.containsKey(RenderingHints.KEY_TEXT_ANTIALIASING);
         }
         if (!hasTextAA) {
             g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
@@ -257,6 +296,10 @@ public abstract class AstAbstractComponent extends JComponent
 
     /**
      * 指定最小比例的对比度断言。
+     * <p>
+     * perf 2026-09-29：对比度计算内联进 assert 表达式——{@code -ea} 下行为与失败消息
+     * 逐字不变；非 {@code -ea} 时零计算（原实现无条件先算 2×6 次 pow，
+     * 全库每帧数百次调用属纯浪费）。失败消息里的数值按需重算，纯函数故与判定值一致。
      *
      * @param fg       前景色
      * @param bg       背景色
@@ -264,9 +307,9 @@ public abstract class AstAbstractComponent extends JComponent
      * @param minRatio 最小对比度比例
      */
     protected void assertContrast(Color fg, Color bg, String where, float minRatio) {
-        float ratio = contrastRatio(fg, bg);
-        assert ratio >= minRatio : "[CONTRAST FAIL " + where + "] ratio="
-                + String.format("%.2f", ratio) + " (need >= " + String.format("%.2f", minRatio) + ")"
+        assert contrastRatio(fg, bg) >= minRatio : "[CONTRAST FAIL " + where + "] ratio="
+                + String.format("%.2f", contrastRatio(fg, bg))
+                + " (need >= " + String.format("%.2f", minRatio) + ")"
                 + " fg=RGB(" + fg.getRed() + "," + fg.getGreen() + "," + fg.getBlue() + ")"
                 + " bg=RGB(" + bg.getRed() + "," + bg.getGreen() + "," + bg.getBlue() + ")";
     }
@@ -452,6 +495,24 @@ public abstract class AstAbstractComponent extends JComponent
             }
         } finally {
             g2.dispose();
+        }
+        // perf 2026-09-29：桌面提示静态缓存——首用后已填充，且与即时读取逐键一致
+        //（防缓存错值/陈值；热切换正确性由 Toolkit 属性变更钩子失效保证）
+        Map<RenderingHints.Key, Object> cachedHints = desktopHintsCache;
+        assert cachedHints != null : "createGraphics 首用后桌面 AA 提示缓存应已填充";
+        Object liveHints = Toolkit.getDefaultToolkit().getDesktopProperty("awt.font.desktophints");
+        if (liveHints instanceof Map) {
+            @SuppressWarnings("unchecked")
+            Map<RenderingHints.Key, Object> liveMap = (Map<RenderingHints.Key, Object>) liveHints;
+            assert cachedHints.keySet().equals(liveMap.keySet())
+                    : "缓存键集应与即时读取一致, cached=" + cachedHints.keySet() + " live=" + liveMap.keySet();
+            for (Map.Entry<RenderingHints.Key, Object> e : cachedHints.entrySet()) {
+                Object liveVal = liveMap.get(e.getKey());
+                assert e.getValue() == null ? liveVal == null : e.getValue().equals(liveVal)
+                        : "缓存值应与即时读取一致, key=" + e.getKey();
+            }
+        } else {
+            assert cachedHints.isEmpty() : "无桌面提示时缓存应为空表";
         }
         System.out.println("AstAbstractComponent graphics self-check OK");
     }

@@ -399,10 +399,8 @@ public final class ElementTheme {
      * @param minRatio 要求的最小对比度（正文 4.5f；非文本图形 3.0f）
      */
     public static void assertContrast(Color fg, Color bg, String where, float minRatio) {
-        float l1 = luminance(fg), l2 = luminance(bg);
-        float lighter = Math.max(l1, l2), darker = Math.min(l1, l2);
-        float ratio = (lighter + 0.05f) / (darker + 0.05f);
-        assert ratio >= minRatio : "[CONTRAST FAIL " + where + "] ratio=" + String.format("%.2f", ratio)
+        assert contrastRatio(fg, bg) >= minRatio : "[CONTRAST FAIL " + where + "] ratio="
+                + String.format("%.2f", contrastRatio(fg, bg))
                 + " (need >= " + String.format("%.2f", minRatio) + ")"
                 + " fg=RGB(" + fg.getRed() + "," + fg.getGreen() + "," + fg.getBlue() + ")"
                 + " bg=RGB(" + bg.getRed() + "," + bg.getGreen() + "," + bg.getBlue() + ")";
