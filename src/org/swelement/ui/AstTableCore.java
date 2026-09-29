@@ -231,6 +231,18 @@ class AstTableCore extends JComponent {
     private boolean editingEnabled = true;
     /** 当前 hover 的表格视图行；-1 无。 */
     int hoverRow = -1;
+    /**
+     * 斑马纹开关（门面 {@code AstTable.setStripe} 落点）。默认 true = 既有常开口径
+     * （奇数视图行 fillBase 淡底，1.x/2.0 以来默认渲染如此——默认态逐位不变）；
+     * false 常规行统一 fillBlank。
+     */
+    private boolean stripe = true;
+    /**
+     * 行 hover 高亮开关（门面 {@code AstTable.setHighlightOnHover} 落点）。默认 true =
+     * 既有常开口径（鼠标所在视图行 hoverOverlay 叠加）；false 关闭叠加与 MOUSE_MOVED
+     * 追踪重绘（hoverRow 无其余消费点，关闭即整路旁路）。
+     */
+    private boolean highlightOnHover = true;
 
     /**
      * 单元格编辑提交监听（编辑覆盖层写入后回调，门面可做持久化）。
@@ -304,6 +316,11 @@ class AstTableCore extends JComponent {
         });
         table.addMouseMotionListener(new MouseMotionAdapter() {
             @Override public void mouseMoved(MouseEvent e) {
+                if (!highlightOnHover) {
+                    // 开关关：摘除现挂 hover（若有）即返回——不追踪、不重绘（hoverRow 无其余消费点）
+                    if (hoverRow != -1) { hoverRow = -1; table.repaint(); }
+                    return;
+                }
                 int r = rowAtPointClamped(e.getPoint());
                 if (r >= 0 && isExpandedDetailViewRow(r)) r = -1;  // 旧语义：展开区无 hover
                 if (r != hoverRow) { hoverRow = r; table.repaint(); }
@@ -620,6 +637,45 @@ class AstTableCore extends JComponent {
      * @param on true 允许编辑
      */
     void setEditingEnabled(boolean on) { this.editingEnabled = on; }
+
+    /**
+     * 斑马纹开关（门面 {@code AstTable.setStripe} 落点）。默认 true = 既有常开口径：
+     * 奇数视图行 fillBase 淡底、偶数行 fillBlank 且画行底分隔线；false 关闭带状底色
+     * （常规行统一 fillBlank，全部常规行底画分隔线——无带状对比后相邻行仍可分）。
+     * 斑马按<b>视图行号</b>奇偶取底——排序/筛选/分页/展开变化后行色自动跟随当前视图
+     * （重建即重绘，无额外状态）。行底取舍优先级不变：选中 &gt; 展开行 fillBase &gt;
+     * 状态淡染 &gt; 斑马 fillBase &gt; fillBlank。
+     *
+     * @param on true 开启斑马纹（默认）；false 关闭
+     */
+    void setStripe(boolean on) {
+        if (this.stripe == on) return;
+        this.stripe = on;
+        table.repaint();
+    }
+
+    /** 获取斑马纹开关（默认 true，见 {@link #setStripe(boolean)}）。 */
+    boolean getStripe() { return stripe; }
+
+    /**
+     * 行 hover 高亮开关（门面 {@code AstTable.setHighlightOnHover} 落点）。默认 true =
+     * 既有常开口径：鼠标所在视图行以 {@code hoverOverlay} 灰底叠加（fillBase 系 4% 偏移、
+     * 对行底 90% 合成，评审中-7 口径；对选中/状态/斑马底均保持 10% 底色可辨）；
+     * false 关闭叠加与 MOUSE_MOVED 追踪。
+     * 优先级（javadoc 口径）：选中行底 &gt; hover 叠加 &gt; 斑马 &gt; 常规——hover
+     * 对胜出底色做末态合成（选中行 hover 时 = hoverOverlay(selectedBg)）。
+     *
+     * @param on true 开启行 hover 高亮（默认）；false 关闭
+     */
+    void setHighlightOnHover(boolean on) {
+        if (this.highlightOnHover == on) return;
+        this.highlightOnHover = on;
+        if (!on) hoverRow = -1;   // 关闭即摘除现挂 hover（消费点已门控，此处求语义干净）
+        table.repaint();
+    }
+
+    /** 获取行 hover 高亮开关（默认 true，见 {@link #setHighlightOnHover(boolean)}）。 */
+    boolean getHighlightOnHover() { return highlightOnHover; }
 
     /** 设置单元格编辑提交监听。 */
     void setCellEditListener(CellEditListener l) { this.cellEditListener = l; }
@@ -1577,6 +1633,8 @@ class AstTableCore extends JComponent {
      * 表格视图行的行底（选中 &gt; 展开行 fillBase &gt; 状态淡染 &gt; 斑马 fillBase &gt; fillBlank）。
      * 斑马纹按<b>可见行序</b>（当前表格视图行号，含展开详情行占位）奇偶——筛选/排序后
      * 可见行的斑马纹仍逐行交替（若按 src 视图行号取奇偶，筛掉若干行后会出现连续同色行）。
+     * 斑马可经 {@link #setStripe(boolean)} 关闭（默认开；关闭时本方法常规行统一 fillBlank，
+     * 分隔线由 {@link #hasRowSeparator(int)} 全行补画）。
      */
     Color rowBackground(int viewRow) {
         if (viewRow < 0 || viewRow >= table.getRowCount()) return fillBlank();
@@ -1586,14 +1644,14 @@ class AstTableCore extends JComponent {
         int raw = bridge.rawRowOf(mr);
         AstTableModel.Status st = src.getRowStatus(raw);
         if (st != AstTableModel.Status.DEFAULT) return statusBg(st);
-        if (viewRow % 2 == 1) return fillBase();
+        if (stripe && viewRow % 2 == 1) return fillBase();
         return fillBlank();
     }
 
-    /** 行底 + hover 叠加的实效底色。 */
+    /** 行底 + hover 叠加的实效底色（hover 开关关或非 hover 行 = 行底原样）。 */
     Color effectiveRowBg(int viewRow) {
         Color bg = rowBackground(viewRow);
-        return viewRow == hoverRow ? hoverOverlay(bg) : bg;
+        return highlightOnHover && viewRow == hoverRow ? hoverOverlay(bg) : bg;
     }
 
     /** 行文字墨：textPrimary 对实效行底合成（含断言；所有状态的对比度在此统一把关）。 */
@@ -1604,14 +1662,18 @@ class AstTableCore extends JComponent {
         return ink;
     }
 
-    /** 数据行是否画底部分隔线（旧规则：非选中、非状态、非斑马行；斑马口径同 {@link #rowBackground}）。 */
+    /**
+     * 数据行是否画底部分隔线（旧规则：非选中、非状态、非斑马行；斑马口径同
+     * {@link #rowBackground(int)}。斑马关闭（{@code setStripe(false)}）时全部常规行画
+     * 分隔线——无带状底色对比后相邻行靠分隔线区分）。
+     */
     boolean hasRowSeparator(int viewRow) {
         if (viewRow < 0 || viewRow >= table.getRowCount()) return false;
         if (table.isRowSelected(viewRow)) return false;
         int mr = table.convertRowIndexToModel(viewRow);
         if (bridge.isExpandedRow(mr)) return false;
         if (src.getRowStatus(bridge.rawRowOf(mr)) != AstTableModel.Status.DEFAULT) return false;
-        return viewRow % 2 == 0;
+        return !stripe || viewRow % 2 == 0;
     }
 
     // ===================== CoreTable（渲染层 + 交互覆写点）=====================
@@ -1837,7 +1899,7 @@ class AstTableCore extends JComponent {
                 Color bg = rowBackground(vr);
                 g2.setColor(bg);
                 g2.fillRect(0, r.y, getWidth(), r.height);
-                if (vr == hoverRow) {
+                if (highlightOnHover && vr == hoverRow) {
                     g2.setColor(hoverOverlay(bg));
                     g2.fillRect(0, r.y, getWidth(), r.height);
                 }
@@ -2149,7 +2211,7 @@ class AstTableCore extends JComponent {
                 Color bg = rowBackground(vr);
                 g2.setColor(bg);
                 g2.fillRect(bandX, r.y, bandW, r.height);
-                if (vr == hoverRow) {
+                if (highlightOnHover && vr == hoverRow) {
                     g2.setColor(hoverOverlay(bg));
                     g2.fillRect(bandX, r.y, bandW, r.height);
                 }
@@ -3240,6 +3302,48 @@ class AstTableCore extends JComponent {
         pt.paint(g2);
         assert rgbNear(img.getRGB(180, 16), pc.hoverOverlay(blank)) : "hover 行底叠加";
         pc.hoverRow = -1;
+        // --- 斑马纹 / 行 hover 高亮开关（门面承诺兑现：默认 true = 既有常开渲染——
+        //     上方 4 条断言即默认态锁定值；setStripe(false)/setHighlightOnHover(false) 退素底/关叠加）---
+        pc.setSelectedRow(-1);                        // 上方选中/hover 断言遗留，先清
+        assert pc.getStripe() && pc.getHighlightOnHover()
+            : "开关默认 true（= 既有常开渲染，默认态逐位不变）";
+        BufferedImage swOn = shot(pt, 400, 96);       // 默认（开关全开）渲染基线
+        pc.setStripe(false);
+        assert !pc.getStripe() && pc.rowBackground(1).equals(pc.fillBlank())
+            : "stripe off：奇数视图行底退 fillBlank";
+        assert pc.hasRowSeparator(1) : "stripe off：行 1 补画行底分隔线（无带状对比后相邻行仍可分）";
+        BufferedImage swOff = shot(pt, 400, 96);
+        assert rgbNear(swOff.getRGB(180, 48), blank) : "stripe off：行 1 像素 = fillBlank";
+        assert rgbNear(swOff.getRGB(180, 63), sep) : "stripe off：行 1 底分隔线像素";
+        assert rgbNear(swOff.getRGB(180, 16), blank) && rgbNear(swOff.getRGB(180, 31), sep)
+            : "stripe off：行 0（偶数）底与分隔线不变";
+        // hover off：hoverRow 置位不再叠加；MOUSE_MOVED 追踪关闭（置位即清）
+        pc.setHighlightOnHover(false);
+        pc.hoverRow = 1;
+        assert pc.effectiveRowBg(1).equals(pc.rowBackground(1)) : "hover off：实效底 = 行底（无叠加）";
+        assert rgbNear(shot(pt, 400, 96).getRGB(180, 48), blank) : "hover off：置位 hover 行像素无叠加";
+        pt.dispatchEvent(new MouseEvent(pt, MouseEvent.MOUSE_MOVED,
+            System.currentTimeMillis(), 0, 180, 48, 0, false));
+        assert pc.hoverRow == -1 : "hover off：MOUSE_MOVED 不更新追踪（置位即清）";
+        // hover on：追踪恢复 + 叠加像素（对 stripe off 的 fillBlank 底，与既有 hover 口径同式）
+        pc.setHighlightOnHover(true);
+        pt.dispatchEvent(new MouseEvent(pt, MouseEvent.MOUSE_MOVED,
+            System.currentTimeMillis(), 0, 180, 48, 0, false));
+        assert pc.hoverRow == 1 : "hover on：MOUSE_MOVED 追踪视图行 1";
+        assert rgbNear(shot(pt, 400, 96).getRGB(180, 48), pc.hoverOverlay(blank))
+            : "hover on：行 1 = hoverOverlay(fillBlank)";
+        // 优先级（javadoc 口径）：选中 > hover > 斑马 > 常规——hover 对胜出底色做末态合成
+        pc.setSelectedRow(1);
+        pc.hoverRow = 1;
+        assert pc.effectiveRowBg(1).equals(pc.hoverOverlay(pc.selectedBg()))
+            : "优先级：选中行底胜出，hover 叠加在选中底之上";
+        pc.hoverRow = -1;
+        pc.setSelectedRow(-1);
+        // 开关回位默认值：渲染与基线逐位一致（round-trip 零状态泄漏）
+        pc.setStripe(true);
+        assert pc.getStripe() && pc.getHighlightOnHover() : "开关回位";
+        assert regionEquals(swOn, shot(pt, 400, 96), 0, 0, 399, 95)
+            : "开关 round-trip 后默认渲染逐位一致（默认态零变化）";
         // 表头像素：fillBase 底 + 底部 1px 分隔 token
         JTableHeader ph = pt.getTableHeader();
         ph.setSize(400, 36);
@@ -4619,6 +4723,16 @@ class AstTableCore extends JComponent {
                 ElementTheme.assertContrast(tc.rowInk(1), tc.effectiveRowBg(1), tn + " 斑马行文字");
                 tc.hoverRow = 1;
                 ElementTheme.assertContrast(tc.rowInk(1), tc.effectiveRowBg(1), tn + " hover 行文字");
+                tc.hoverRow = -1;
+                // 斑马纹/hover 开关关闭组合（stripe off 素底 / 双关）：行文字 vs 实效底——
+                // 关闭态行底均为既有色对（fillBlank），rowInk 内部断言之外显式留矩阵失败信息
+                tc.setStripe(false);
+                ElementTheme.assertContrast(tc.rowInk(0), tc.effectiveRowBg(0), tn + " 素底行文字（stripe off）");
+                tc.setHighlightOnHover(false);
+                tc.hoverRow = 1;
+                ElementTheme.assertContrast(tc.rowInk(1), tc.effectiveRowBg(1), tn + " stripe+hover 双关行文字");
+                tc.setStripe(true);
+                tc.setHighlightOnHover(true);
                 tc.hoverRow = -1;
                 // P1-C② ⑨：合并锚点文字（默认 renderer 同源 rowInk）vs 合并区底色（rowBackground）
                 ElementTheme.assertContrast(tc.rowInk(0), tc.rowBackground(0), tn + " 合并锚点文字 vs 合并区底色");

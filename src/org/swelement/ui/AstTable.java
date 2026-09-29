@@ -462,6 +462,43 @@ public class AstTable extends AstContainerComponent {
      */
     public int getTier() { return core.getTier(); }
 
+    // --- 斑马纹 / 行 hover 高亮（文档 §7.14 承诺兑现：自 2.0 起内建常开，此为显式开关）---
+    /**
+     * 斑马纹开关：<b>默认 true = 既有默认渲染口径</b>（表格自 1.x/2.0 起常开奇数视图行
+     * fillBase 淡底，默认态逐位不变）；{@code false} 关闭带状底色——常规行统一 fillBlank、
+     * 全部常规行底画分隔线（无带状对比后相邻行仍可分）。
+     * <p>斑马按<b>视图行号</b>奇偶取底：排序/筛选/分页/展开后行色自动跟随当前视图
+     * （视图重建即重绘，无额外状态）。行底取舍优先级：选中 &gt; 展开行 &gt; 状态淡染 &gt;
+     * 斑马 &gt; 常规。对比度纪律：行文字墨经内核 {@code rowInk} 对实效行底统一断言
+     * （fillBase/fillBlank 均为既有达标色对，selfCheck 四主题矩阵覆盖开关组合）。</p>
+     *
+     * @param stripe true 开启斑马纹（默认）；false 关闭
+     */
+    public void setStripe(boolean stripe) { core.setStripe(stripe); }
+    /**
+     * 获取斑马纹开关。
+     *
+     * @return true 开启（默认）；false 关闭
+     */
+    public boolean getStripe() { return core.getStripe(); }
+    /**
+     * 行 hover 高亮开关：<b>默认 true = 既有默认行为</b>（鼠标所在视图行 hoverOverlay
+     * 灰底叠加——fillBase 系 4% 偏移、对行底 90% 合成，灰底口径来自评审中-7）；
+     * {@code false} 关闭叠加与鼠标追踪。
+     * <p>优先级（含选中交互）：<b>选中行底 &gt; hover 叠加 &gt; 斑马 &gt; 常规</b>——hover
+     * 对胜出底色做末态合成（选中行 hover 时 = hoverOverlay(选中淡 accent 底)，状态色仍可辨）。
+     * 展开详情区与既有口径一致无 hover。</p>
+     *
+     * @param on true 开启行 hover 高亮（默认）；false 关闭
+     */
+    public void setHighlightOnHover(boolean on) { core.setHighlightOnHover(on); }
+    /**
+     * 获取行 hover 高亮开关。
+     *
+     * @return true 开启（默认）；false 关闭
+     */
+    public boolean getHighlightOnHover() { return core.getHighlightOnHover(); }
+
     // --- Public API（行号口径见类 javadoc：数据视图行号，展开行不占号）---
     /**
      * 添加一行数据。
@@ -1350,6 +1387,9 @@ public class AstTable extends AstContainerComponent {
      * 四主题同步与离屏绘制（内核绘制内含对比度断言）、
      * setColumnRenderer 注入自定义 renderer（V2 T6：sparkline 列 primary 像素 + 未知列抛 IAE）、
      * 客户端分页（门面转发：getRowCount 随页切换、setPage 取值、setPageSize(0) 恢复、树模式 IAE 转发）、
+     * 斑马纹 / 行 hover 高亮门面（文档 §7.14 承诺兑现：默认 true = 既有渲染口径；
+     * 双关退素底/无叠加像素断言；MOUSE_MOVED/MOUSE_EXITED 经内核监听器追踪；
+     * 开关 round-trip 后默认渲染逐位一致）、
      * 编辑撤销/重做（单格 undo/redo 值往返、同值提交不入栈、新编辑分叉清重做栈、
      * 粘贴事务一单元一次 undo 整批还原、setRows/clearRows 清栈、空栈 no-op、栈上限 100）。
      */
@@ -2455,6 +2495,67 @@ public class AstTable extends AstContainerComponent {
             boolean tptThrew = false;
             try { tpt.setPageSize(5); } catch (IllegalArgumentException e) { tptThrew = true; }
             assert tptThrew : "分页门面：树模式 setPageSize 应转发模型 IAE";
+        }
+
+        // --- 斑马纹 / 行 hover 高亮门面（文档 §7.14 承诺兑现；默认 true = 既有渲染口径）---
+        {
+            AstTable tsh = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名称", 120), new AstTableColumn("值", 80)});
+            tsh.addRow("a", 1);
+            tsh.addRow("b", 2);
+            JTable jsh = tsh.core.getTable();
+            int shRh = tsh.getRowHeight();
+            jsh.setSize(200, 2 * shRh);
+            jsh.doLayout();
+            assert tsh.getStripe() && tsh.getHighlightOnHover()
+                : "门面开关默认 true（= 既有常开渲染，默认态逐位不变）";
+            java.awt.image.BufferedImage shOn =
+                new java.awt.image.BufferedImage(200, 2 * shRh, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D shg = shOn.createGraphics();
+            jsh.paint(shg);
+            shg.dispose();
+            assert rgbNear(shOn.getRGB(100, shRh + shRh / 2), tsh.core.fillBase())
+                : "默认（stripe 开）：奇数视图行 = fillBase（既有斑马口径）";
+            // 双开关关：奇数行退 fillBlank；hoverRow 置位不叠加
+            tsh.setStripe(false);
+            tsh.setHighlightOnHover(false);
+            java.awt.image.BufferedImage shOff =
+                new java.awt.image.BufferedImage(200, 2 * shRh, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D shog = shOff.createGraphics();
+            jsh.paint(shog);
+            shog.dispose();
+            assert rgbNear(shOff.getRGB(100, shRh + shRh / 2), tsh.core.fillBlank())
+                : "stripe off：奇数视图行退 fillBlank";
+            tsh.core.hoverRow = 1;
+            java.awt.image.BufferedImage shHov =
+                new java.awt.image.BufferedImage(200, 2 * shRh, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D shhg = shHov.createGraphics();
+            jsh.paint(shhg);
+            shhg.dispose();
+            assert rgbNear(shHov.getRGB(100, shRh + shRh / 2), tsh.core.fillBlank())
+                : "hover off：hoverRow 置位像素无叠加";
+            // 回位默认 + 合成 MOUSE_MOVED/MOUSE_EXITED：经门面表格的追踪路径 + round-trip 逐位
+            tsh.setStripe(true);
+            tsh.setHighlightOnHover(true);
+            jsh.dispatchEvent(new MouseEvent(jsh, MouseEvent.MOUSE_MOVED,
+                System.currentTimeMillis(), 0, 100, shRh + shRh / 2, 0, false));
+            assert tsh.core.hoverRow == 1 : "hover 开：MOUSE_MOVED 经门面表格追踪视图行";
+            java.awt.image.BufferedImage shHover =
+                new java.awt.image.BufferedImage(200, 2 * shRh, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D shhvg = shHover.createGraphics();
+            jsh.paint(shhvg);
+            shhvg.dispose();
+            assert rgbNear(shHover.getRGB(100, shRh + shRh / 2), tsh.core.hoverOverlay(tsh.core.fillBase()))
+                : "hover 开：行 1 = hoverOverlay(fillBase)（斑马底之上叠加）";
+            jsh.dispatchEvent(new MouseEvent(jsh, MouseEvent.MOUSE_EXITED,
+                System.currentTimeMillis(), 0, 100, shRh + shRh / 2, 0, false));
+            java.awt.image.BufferedImage shBase =
+                new java.awt.image.BufferedImage(200, 2 * shRh, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D shbg = shBase.createGraphics();
+            jsh.paint(shbg);
+            shbg.dispose();
+            assert AstTableCore.regionEquals(shOn, shBase, 0, 0, 199, 2 * shRh - 1)
+                : "开关 round-trip + hover 退出后渲染逐位一致（默认态零状态泄漏）";
         }
 
         // --- 编辑撤销/重做（undo/redo/canUndo/canRedo；编辑提交与粘贴事务入栈）---
