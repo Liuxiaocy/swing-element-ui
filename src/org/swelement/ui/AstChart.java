@@ -728,15 +728,45 @@ public abstract class AstChart extends AstDisplayComponent {
         }
     };
 
+    // ==================== paintSeries 单帧 memo（性能，2026-09-29） ====================
+    // 一次 paint 内 axisInsets→domain 与 paintPlot/paintZoomThumb 各取一次快照
+    // （折线 2-3 次、饼图 3 次全量拆箱拷贝），locateHover 又在每次 MOUSE_MOVED 取一次
+    // ——同输入同输出，同帧及静止帧复用同一份。键四元组任一变化即失效：
+    //   数据集身份（setChartData 换数据）/ 数据版本（fireChanged，含直接改值后手动通知）
+    //   / 系列可见性指纹（toggleSeries 与 Series.setVisible 直改均不经 fireChanged，
+    //                     必须独立入键——自检 ⑤b 隐藏系列后 locateHover 依赖新快照）
+    //   / tween 进度（动画逐帧插值，帧间进度不同必须重算）
+    private ChartData psData;
+    private long psVersion = Long.MIN_VALUE;
+    private int psVis = 0;
+    private float psTweenP = Float.NaN;
+    private List<double[]> psSeries = java.util.Collections.emptyList();
+    private double[][] psTargets = new double[0][];
+
     /**
      * 当前绘制快照：每可见系列一个 double[]（tween 插值后；null 值→NaN）。
      * 隐藏系列不在结果中（索引与 data.getSeries() 不再一一对应——子类如需系列
      * 元数据请用 {@link #visibleSeries()}）。
      * 同时把原始目标值记录为下次 tween 起点。
+     * <p>单帧 memo：键（数据集/版本/可见性指纹/tween 进度）未变的重复调用返回同一
+     * List 与同一 double[] 引用——插值公式确定性 ⇒ 复用值与重算逐位相同（默认渲染
+     * 逐位不变）；调用方不得改写返回数组（全部消费方只读，见各子类）。
      */
     protected List<double[]> paintSeries() {
-        List<Series> all = data == null ? Collections.<Series>emptyList() : data.getSeries();
+        if (data == null) {
+            lastTargets = new double[0][];
+            return new ArrayList<double[]>(); // 保持原路径行为（data==null 不入 memo）
+        }
         float p = anim.getProgress(A_TWEEN);
+        List<Series> all = data.getSeries();
+        int vis = 1;
+        for (int i = 0; i < all.size(); i++) {
+            vis = vis * 31 + (all.get(i).isVisible() ? 1 : 0);
+        }
+        if (data == psData && data.getVersion() == psVersion && vis == psVis && p == psTweenP) {
+            lastTargets = psTargets; // 同帧复用：目标快照同引用重挂（值恒等）
+            return psSeries;
+        }
         List<double[]> out = new ArrayList<double[]>();
         double[][] snap = new double[all.size()][];
         for (int si = 0; si < all.size(); si++) {
@@ -762,6 +792,12 @@ public abstract class AstChart extends AstDisplayComponent {
             out.add(arr);
         }
         lastTargets = snap;
+        psData = data;
+        psVersion = data.getVersion();
+        psVis = vis;
+        psTweenP = p;
+        psSeries = out;
+        psTargets = snap;
         return out;
     }
 
@@ -839,6 +875,48 @@ public abstract class AstChart extends AstDisplayComponent {
         double[] t = LinearScale.niceTicks(dm0, dm1, 5);
         return t.length > 1 ? new LinearScale(t[0], t[t.length - 1])
                             : new LinearScale(dm0, dm1);
+    }
+
+    // ==================== 刻度串缓存（性能，2026-09-29） ====================
+    // formatTick 每刻度走 BigDecimal 链（setScale+stripTrailingZeros+toPlainString），
+    // 且主轴 paintYAxis 画一遍、paintAxisNames 测宽再一遍，副轴 paintSecondaryYAxis
+    // 同串格式化两次、secondaryBandWidth 又一遍——每帧同一刻度集重复格式化 2-4 遍。
+    // 双槽缓存：键 = 刻度数组内容 + 步长（域不变时 niceTicks 输出逐元素相同，formatTick
+    // 确定性 ⇒ 同键必同串）；两槽轮转，主/副轴（及雷达环档）交替调用互不逐出。
+    private final double[][] tickCacheKeys = new double[2][];
+    private final double[] tickCacheSteps = new double[2];
+    private final String[][] tickCacheLabels = new String[2][];
+    private int tickCacheSlot;
+
+    /**
+     * 刻度集的格式化串数组（缓存共享）：同一刻度集重复调用返回同一 String[] 引用，
+     * 供「绘制」与「测宽」两处消费共用一份串（消除同帧重复 BigDecimal 链）。
+     * 子类（axisInsets/环档数值等）同享本缓存。
+     */
+    protected String[] tickLabels(double[] ticks, double step) {
+        for (int s = 0; s < 2; s++) {
+            double[] key = tickCacheKeys[s];
+            if (key != null && tickCacheSteps[s] == step && java.util.Arrays.equals(key, ticks)) {
+                return tickCacheLabels[s];
+            }
+        }
+        String[] labels = new String[ticks.length];
+        for (int i = 0; i < labels.length; i++) labels[i] = LinearScale.formatTick(ticks[i], step);
+        tickCacheSlot ^= 1;
+        tickCacheKeys[tickCacheSlot] = ticks.clone();
+        tickCacheSteps[tickCacheSlot] = step;
+        tickCacheLabels[tickCacheSlot] = labels;
+        return labels;
+    }
+
+    /** 刻度集最宽格式化串像素宽（经 {@link #tickLabels} 缓存；axisInsets 与
+     *  secondaryBandWidth 共用口径：遍历全部刻度取最宽，负值域长标签防低估）。 */
+    protected int widestTickWidth(FontMetrics fm, double[] ticks) {
+        if (ticks == null || ticks.length == 0) return 0;
+        double step = ticks.length > 1 ? ticks[1] - ticks[0] : 1d;
+        int w = 0;
+        for (String s : tickLabels(ticks, step)) w = Math.max(w, fm.stringWidth(s));
+        return w;
     }
 
     // ==================== 通用双 Y 轴（V2 备忘池，spec §2-§5） ====================
@@ -920,13 +998,7 @@ public abstract class AstChart extends AstDisplayComponent {
      * @param ticks 副轴刻度（通常 {@code LinearScale.niceTicks(副域, 5)}）
      */
     protected int secondaryBandWidth(FontMetrics fm, double[] ticks) {
-        int w = 0;
-        if (ticks != null && ticks.length > 1) {
-            double step = ticks[1] - ticks[0];
-            for (double t : ticks) {
-                w = Math.max(w, fm.stringWidth(LinearScale.formatTick(t, step)));
-            }
-        }
+        int w = ticks != null && ticks.length > 1 ? widestTickWidth(fm, ticks) : 0;
         w += theme().getSpaceXs();
         if (secondaryAxisName != null) w += fm.getHeight() + theme().getSpaceXs();
         return w;
@@ -958,27 +1030,27 @@ public abstract class AstChart extends AstDisplayComponent {
         // 右缘轴线（与左轴轴线/网格同档）
         g2.setColor(theme().getBorderLighter());
         g2.drawLine(ax, plot.y, ax, plot.y + plot.height);
-        // 右侧刻度文字（左对齐 plot 右缘 + gap；域外刻度防御同 paintYAxis）
+        // 右侧刻度文字（左对齐 plot 右缘 + gap；域外刻度防御同 paintYAxis）。
+        // 格式化一次共用（原实现画一遍 + 副轴名测宽再遍历格式化一遍——同串 BigDecimal 链×2）
         g2.setColor(axisTextColor(theme()));
         double dmin = ys.getDomainMin(), dmax = ys.getDomainMax();
         double step = ticks.length > 1 ? ticks[1] - ticks[0] : 1d;
-        for (double t : ticks) {
+        String[] labels = tickLabels(ticks, step);
+        int maxW = 0;
+        if (labels.length > 1) {
+            for (String s : labels) maxW = Math.max(maxW, fm.stringWidth(s));
+        }
+        for (int i = 0; i < ticks.length; i++) {
+            double t = ticks[i];
             if (t < dmin - 1e-9 || t > dmax + 1e-9) continue;
             int py = plotY(ys, plot, t);
-            g2.drawString(LinearScale.formatTick(t, step), ax + gap,
-                    py + fm.getAscent() / 2f - 1f);
+            g2.drawString(labels[i], ax + gap, py + fm.getAscent() / 2f - 1f);
         }
         // 可选副轴名称：刻度带外侧一格间距，垂直居中；旋转 +90°（左轴 -90° 镜像）
         if (secondaryAxisName != null) {
             Graphics2D g3 = (Graphics2D) g2.create();
             try {
-                int tickW = 0;
-                if (ticks.length > 1) {
-                    for (double t : ticks) {
-                        tickW = Math.max(tickW, fm.stringWidth(LinearScale.formatTick(t, step)));
-                    }
-                }
-                int x = ax + gap + tickW + gap + 2; // +2 旋转基线微调（paintAxisNames 同式）
+                int x = ax + gap + maxW + gap + 2; // +2 旋转基线微调（paintAxisNames 同式）
                 g3.translate(x, plot.y + plot.height / 2f);
                 g3.rotate(Math.PI / 2);
                 g3.drawString(secondaryAxisName, -fm.stringWidth(secondaryAxisName) / 2f, 0f);
@@ -1045,9 +1117,10 @@ public abstract class AstChart extends AstDisplayComponent {
                 int vMaxText = legendVertical
                         ? Math.max(40, w - pad * 2 - axis.x - SWATCH - theme().getSpaceXs())
                         : Integer.MAX_VALUE;
+                int[] nameW = legendNameWidths(items, capFm); // 名宽缓存（性能）
                 for (int i = 0; i < items.size(); i++) {
                     LegendItem it = items.get(i);
-                    int tw = capFm.stringWidth(it.name);
+                    int tw = nameW[i];
                     String shown = it.name;
                     int ry = legendVertical ? y + i * LEGEND_ROW_H : y;
                     if (legendVertical && tw > vMaxText) {
@@ -1092,6 +1165,32 @@ public abstract class AstChart extends AstDisplayComponent {
                 Math.round(Math.max(0f, Math.min(1f, a)) * 255f));
     }
 
+    // ==================== 图例名宽缓存（性能，2026-09-29） ====================
+    // 每图例项每帧 stringWidth(name)（横排/竖排各一遍）。名宽是 (名列表, 字体) 的
+    // 纯函数——以名列表内容与字体为键（Series.setName 直改不经 fireChanged，故不以
+    // 数据版本为键；同名列表换字体（主题切换）自然失配重算）。
+    private List<String> legendNamesKey;
+    private java.awt.Font legendFontKey;
+    private int[] legendNameWidthsCache;
+
+    /** 图例项名宽数组（缓存共享）：名列表与字体未变的重复调用零测量。
+     *  竖排超长名的省略号截断仍即时测量（罕见路径，保持原行为）。 */
+    private int[] legendNameWidths(List<LegendItem> items, FontMetrics fm) {
+        List<String> names = new ArrayList<String>(items.size());
+        for (LegendItem it : items) names.add(it.name);
+        java.awt.Font f = fm.getFont();
+        if (f.equals(legendFontKey) && names.equals(legendNamesKey)
+                && legendNameWidthsCache != null && legendNameWidthsCache.length == names.size()) {
+            return legendNameWidthsCache;
+        }
+        int[] widths = new int[names.size()];
+        for (int i = 0; i < widths.length; i++) widths[i] = fm.stringWidth(names.get(i));
+        legendNamesKey = names;
+        legendFontKey = f;
+        legendNameWidthsCache = widths;
+        return widths;
+    }
+
     /** 最近一次绘制的绘图区矩形（包私有，自检用）。 */
     Rectangle lastPlotRect() { return lastPlot; }
 
@@ -1121,32 +1220,34 @@ public abstract class AstChart extends AstDisplayComponent {
         // 原「底轴一条重线压着浅网格」观感）
         g2.setColor(theme().getBorderLighter());
         g2.drawLine(plot.x, plot.y + plot.height, plot.x + plot.width, plot.y + plot.height);
-        // 左侧刻度文字
+        // 左侧刻度文字（格式化经 tickLabels 缓存——同刻度集与 paintAxisNames 的
+        // 刻度带宽测量共用一份串，消除同帧重复 BigDecimal 链）
         g2.setColor(axisTextColor(theme()));
         double step = ticks.length > 1 ? ticks[1] - ticks[0] : 1d;
-        for (double t : ticks) {
+        String[] labels = tickLabels(ticks, step);
+        for (int i = 0; i < ticks.length; i++) {
+            double t = ticks[i];
             if (t < dmin - 1e-9 || t > dmax + 1e-9) continue;
             int py = plotY(ys, plot, t);
-            String label = LinearScale.formatTick(t, step);
+            String label = labels[i];
             int lw = fm.stringWidth(label);
             g2.drawString(label, plot.x - gap - lw, py + fm.getAscent() / 2f - 1f);
         }
         // 轴名称（X 下方居中 / Y 左缘旋转；名称非空才画——直角系轴图经 paintYAxis
         // 统一到达此处，雷达/饼/仪表等无轴图不调本方法故不受影响）
-        paintAxisNames(g2, plot, ticks);
+        paintAxisNames(g2, plot, labels, fm);
     }
 
     /**
      * 轴名称绘制（用户需求；名称 null 的轴跳过）：Y 名称沿左缘旋转 -90°、垂直居中于
      * 绘图区，x 位于刻度文字带外侧一格间距处（与刻度数字同带会重叠，散点图 V4 T1 同款
      * 教训）；X 名称在类目文字带之下再让一格间距，水平居中于绘图区。文字 =
-     * {@link #axisTextColor} + caption 字体。由 {@link #paintYAxis} 末尾调用（ticks 供
-     * 测量刻度带宽）。
+     * {@link #axisTextColor} + caption 字体。由 {@link #paintYAxis} 末尾调用
+     * （labels 为其已格式化的刻度串——测刻度带宽直接复用，不再重复格式化）。
      */
-    private void paintAxisNames(Graphics2D g2, Rectangle plot, double[] ticks) {
+    private void paintAxisNames(Graphics2D g2, Rectangle plot, String[] labels, FontMetrics fm) {
         if (xAxisName == null && yAxisName == null) return;
         g2.setFont(theme().getFontCaption());
-        FontMetrics fm = g2.getFontMetrics();
         g2.setColor(axisTextColor(theme()));
         int gap = theme().getSpaceXs();
         if (xAxisName != null) {
@@ -1161,11 +1262,8 @@ public abstract class AstChart extends AstDisplayComponent {
                 // 刻度文字带（最宽刻度数字右缘止于 plot.x − gap）再往左一格间距 +
                 // 一个 ascent（旋转后字高即横向占宽）；+2 为旋转基线微调（V4 T1 同式）
                 int tickW = 0;
-                if (ticks.length > 1) {
-                    double step = ticks[1] - ticks[0];
-                    for (double t : ticks) {
-                        tickW = Math.max(tickW, fm.stringWidth(LinearScale.formatTick(t, step)));
-                    }
+                if (labels.length > 1) {
+                    for (String s : labels) tickW = Math.max(tickW, fm.stringWidth(s));
                 }
                 int x = plot.x - gap - tickW - gap - fm.getAscent() + 2; // 旋转后基线
                 g3.translate(x, plot.y + plot.height / 2f);
@@ -1226,19 +1324,24 @@ public abstract class AstChart extends AstDisplayComponent {
         int y = plot.y + plot.height + zoomBandStripHeight() + theme().getSpaceXs() + fm.getAscent();
         int n = Math.min(labels.size(), xs.getCount() - fromIdx);
         if (n <= 0) return;
-        // 量宽不触碰 Graphics 状态——默认路径像素与治理前逐字节一致
+        // 单遍测量（性能）：一次 stringWidth 存入宽度数组，maxW 判定与绘制共用
+        // （原实现先全量测 maxW、再对每绘制标签重测——每帧 2 遍全量）
+        int[] widths = new int[n];
         int maxW = 0;
-        for (int i = 0; i < n; i++) maxW = Math.max(maxW, fm.stringWidth(labels.get(i)));
+        for (int i = 0; i < n; i++) {
+            widths[i] = fm.stringWidth(labels.get(i));
+            if (widths[i] > maxW) maxW = widths[i];
+        }
         double pitch = plot.width / (double) xs.getCount(); // 相邻带中心间距（类目均分恒定）
         if (maxW + X_LABEL_MIN_GAP > pitch) {
             if (maxW + X_LABEL_MIN_GAP > plot.width) {
-                paintXLabelsRotated(g2, plot, xs, labels, fromIdx, n, maxW, pitch, fm);
+                paintXLabelsRotated(g2, plot, xs, labels, fromIdx, n, widths, maxW, pitch, fm);
             } else {
                 // ① 抽稀：隔 N 取一（首标签恒显；末标签网格内自然保留，见 javadoc 口径）
                 int stride = Math.max(1, (int) Math.ceil((maxW + X_LABEL_MIN_GAP) / pitch));
                 for (int i = 0; i < n; i += stride) {
                     String label = labels.get(i);
-                    int lw = fm.stringWidth(label);
+                    int lw = widths[i];
                     float cx = (float) (plot.x + xs.bandCenter(fromIdx + i) * plot.width);
                     g2.drawString(label, cx - lw / 2f, y);
                 }
@@ -1247,7 +1350,7 @@ public abstract class AstChart extends AstDisplayComponent {
         }
         for (int i = 0; i < n; i++) {
             String label = labels.get(i);
-            int lw = fm.stringWidth(label);
+            int lw = widths[i];
             float cx = (float) (plot.x + xs.bandCenter(fromIdx + i) * plot.width);
             g2.drawString(label, cx - lw / 2f, y);
         }
@@ -1261,14 +1364,14 @@ public abstract class AstChart extends AstDisplayComponent {
      * 预留的布局预算。
      */
     private void paintXLabelsRotated(Graphics2D g2, Rectangle plot, CategoryScale xs,
-                                     List<String> labels, int fromIdx, int n, int maxW,
-                                     double pitch, FontMetrics fm) {
+                                     List<String> labels, int fromIdx, int n, int[] widths,
+                                     int maxW, double pitch, FontMetrics fm) {
         double rotSpan = X_LABEL_DIAG * (maxW + fm.getHeight()); // 旋转后标签水平占宽
         int stride = Math.max(1, (int) Math.ceil((rotSpan + X_LABEL_MIN_GAP) / pitch));
         int top = plot.y + plot.height + zoomBandStripHeight() + theme().getSpaceXs();
         for (int i = 0; i < n; i += stride) {
             String label = labels.get(i);
-            int lw = fm.stringWidth(label);
+            int lw = widths[i]; // 单遍测量复用（见 paintXLabels）
             float cx = (float) (plot.x + xs.bandCenter(fromIdx + i) * plot.width);
             // 基线 y：使本标签斜排墨迹的顶端正落轴线下方一格间距处（逐标签自适应宽）
             float ay = top + (float) (X_LABEL_DIAG * (lw / 2d + fm.getAscent()));
@@ -1291,16 +1394,50 @@ public abstract class AstChart extends AstDisplayComponent {
      * 标签画在更窄的内层矩形上，斜排临界宽度差处的预算可能少预留一格（极端角落接受
      * 底部少许越界，不构成重叠缺陷）。
      */
+    // ==================== 类目最宽标签缓存（性能，2026-09-29） ====================
+    // xLabelRotateBudget 每 paint 全量 stringWidth 一遍（未触发斜排也测），横向条形
+    // axisInsets 的类目带宽估算再测一遍。键 = 数据集 + 数据版本 + 字体 + 区间
+    // [from,to)：版本未变（动画/悬停等非数据帧）命中零测量。单槽不互逐——当前调用方
+    // 中两处同帧同区间（bar 横向 rotateBudget 与 axisInsets 均 [0,count)）；zoom 窗口
+    // 变化/数据变更自然失效重算。
+    private ChartData xlCacheData;
+    private long xlCacheVersion = Long.MIN_VALUE;
+    private java.awt.Font xlCacheFont;
+    private int xlCacheFrom = -1, xlCacheTo = -1, xlCacheMaxW;
+
+    /**
+     * 类目区间 [from,to) 内最宽标签的像素宽（缓存共享）：同一（数据/版本/字体/区间）
+     * 重复调用零测量。消费方：{@link #xLabelRotateBudget}（斜排预算）、横向条形
+     * axisInsets（类目带宽估算）。
+     */
+    protected int xLabelMaxWidth(FontMetrics fm, int from, int to) {
+        ChartData d = data;
+        if (d == null || fm == null) return 0;
+        List<String> cats = d.getCategories();
+        int lo = Math.max(0, from), hi = Math.min(to, cats.size());
+        if (hi <= lo) return 0;
+        java.awt.Font f = fm.getFont();
+        if (d != xlCacheData || d.getVersion() != xlCacheVersion || !f.equals(xlCacheFont)
+                || lo != xlCacheFrom || hi != xlCacheTo) {
+            int w = 0;
+            for (int i = lo; i < hi; i++) w = Math.max(w, fm.stringWidth(cats.get(i)));
+            xlCacheData = d;
+            xlCacheVersion = d.getVersion();
+            xlCacheFont = f;
+            xlCacheFrom = lo;
+            xlCacheTo = hi;
+            xlCacheMaxW = w;
+        }
+        return xlCacheMaxW;
+    }
+
     protected int xLabelRotateBudget(FontMetrics capFm, int availWidth) {
         if (availWidth <= 0 || data == null) return 0;
         int count = data.getCategoryCount();
         int from = zoomStartIndex(count);
         int to = zoomEndIndex(count);
         if (to <= from) return 0;
-        int maxW = 0;
-        for (int i = from; i < to; i++) {
-            maxW = Math.max(maxW, capFm.stringWidth(data.getCategories().get(i)));
-        }
+        int maxW = xLabelMaxWidth(capFm, from, to); // 版本缓存：稳态帧零测量
         if (maxW + X_LABEL_MIN_GAP <= availWidth) return 0; // 斜排未触发（放得下/抽稀可解）
         int need = (int) Math.ceil(X_LABEL_DIAG * (maxW + capFm.getHeight()))
                 + theme().getSpaceXs(); // 斜排带总需求（自 plot 底）
@@ -2062,10 +2199,14 @@ public abstract class AstChart extends AstDisplayComponent {
         assert vRects.get(0).x == vRects.get(1).x : "竖排图例应左对齐";
         StringBuilder longName = new StringBuilder("超长系列名称占位");
         for (int i = 0; i < 20; i++) longName.append("文字");
-        d.getSeries().get(0).setName(longName.toString());
+        int legendWBefore = c.legendItemRects.get(0).width;
+        d.getSeries().get(0).setName(longName.toString()); // setName 直改不经 fireChanged——名宽缓存须失效
         render(c);
         assert c.legendItemRects.get(0).width <= c.getWidth()
                 : "竖排超长图例文字应省略号截断（命中区不越界）";
+        assert c.legendItemRects.get(0).width > legendWBefore
+                : "改系列名后图例名宽缓存应失效重算（新名更宽）, got "
+                  + c.legendItemRects.get(0).width + " vs " + legendWBefore;
         d.getSeries().get(0).setName("A");
         c.setLegendVertical(false);
         render(c);
@@ -2080,6 +2221,48 @@ public abstract class AstChart extends AstDisplayComponent {
             d.fireChanged();
             snap = c.paintSeries();
             assert snap.get(0)[0] == 60d : "禁用动画时 dataChanged 应直接落新值";
+
+            // ④c（性能 2026-09-29）paintSeries 单帧 memo：同帧重复取快照同引用；
+            //     可见性直改（不经 fireChanged，图例 toggle 即此路径）与数据变更
+            //     （版本递增）都必须失效重算
+            java.util.List<double[]> psA = c.paintSeries();
+            java.util.List<double[]> psB = c.paintSeries();
+            assert psA == psB && psA.get(0) == psB.get(0) && psA.get(1) == psB.get(1)
+                    : "同帧重复取快照应复用同一 List 与元素数组引用（单帧 memo）";
+            d.getSeries().get(0).setVisible(false); // 直改可见性：无 fireChanged → 指纹失效
+            java.util.List<double[]> psC = c.paintSeries();
+            assert psC != psA && psC.size() == psA.size() - 1
+                    : "可见性直改应使 memo 失效且系列数随可见集变化";
+            d.getSeries().get(0).setVisible(true);
+            d.getSeries().get(1).setValues(9d, 13d, 11d);
+            d.fireChanged();
+            java.util.List<double[]> psD = c.paintSeries();
+            assert psD != psC && psD.get(1)[0] == 9d
+                    : "数据变更（版本递增）应使 memo 失效并反映新值";
+
+            // ④d（性能）xLabelMaxWidth 版本缓存：同键命中；数据变更后失效重算
+            java.awt.image.BufferedImage tmpImg = new java.awt.image.BufferedImage(
+                    1, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            java.awt.Graphics2D tmpG = tmpImg.createGraphics();
+            FontMetrics tmpFm = tmpG.getFontMetrics(theme().getFontCaption());
+            int xlw0 = c.xLabelMaxWidth(tmpFm, 0, 3);
+            assert xlw0 > 0 : "类目最宽标签宽应 > 0, got " + xlw0;
+            assert c.xLabelMaxWidth(tmpFm, 0, 3) == xlw0 : "同键重复调用应命中缓存同值";
+            d.setCategories(java.util.Arrays.asList("一月", "二月", "三月三月三月"));
+            int xlw1 = c.xLabelMaxWidth(tmpFm, 0, 3);
+            assert xlw1 > xlw0 : "数据变更后缓存应失效并给出更宽标签, got " + xlw1 + " vs " + xlw0;
+            d.setCategories(java.util.Arrays.asList("一月", "二月", "三月"));
+            tmpG.dispose();
+
+            // ④e（性能）tickLabels 双槽缓存：同刻度集同引用；不同刻度集失效；双槽不互逐
+            String[] tl0 = c.tickLabels(new double[]{0d, 50d, 100d}, 50d);
+            String[] tl1 = c.tickLabels(new double[]{0d, 50d, 100d}, 50d);
+            assert tl0 == tl1 : "同刻度集重复格式化应复用缓存串数组";
+            assert tl0[2].equals("100") : "缓存串内容应正确, got " + tl0[2];
+            String[] tl2 = c.tickLabels(new double[]{0d, 100d, 200d}, 100d);
+            assert tl2 != tl0 && tl2[2].equals("200") : "不同刻度集应失效重算";
+            String[] tl3 = c.tickLabels(new double[]{0d, 50d, 100d}, 50d);
+            assert tl3 == tl0 : "双槽下主/副轴刻度交替不互逐（首个键仍命中）";
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }
