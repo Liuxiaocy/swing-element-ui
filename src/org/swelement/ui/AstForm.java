@@ -191,6 +191,10 @@ public class AstForm extends AstContainerComponent {
 
     /**
      * 类型校验规则：校验值是否为指定类型（数字或日期）。
+     * <p>
+     * 数字口径：解析前 trim（与空判定同口径，{@code " 5"} 不误报）；须为<strong>有限数</strong>——
+     * {@code NaN}/{@code Infinity} 可被 {@code Double.parseDouble} 接受，但按非数值口径拒绝
+     * （复审 P1：NaN 与任何数比较均为 false，放行会连带绕过 RangeRule 的范围比较）。
      */
     public static class TypeRule implements ValidationRule {
         /** 支持的类型枚举。 */
@@ -209,8 +213,13 @@ public class AstForm extends AstContainerComponent {
         public String validate(String value, String label) {
             if (value == null || value.trim().isEmpty()) return null;
             if (kind == Kind.NUMBER) {
-                try { Double.parseDouble(value); return null; }
-                catch (NumberFormatException e) { return AstMessages.getFmt("form.validation.number", label); }
+                try {
+                    double d = Double.parseDouble(value.trim());
+                    if (Double.isNaN(d) || Double.isInfinite(d)) {
+                        return AstMessages.getFmt("form.validation.number", label);
+                    }
+                    return null;
+                } catch (NumberFormatException e) { return AstMessages.getFmt("form.validation.number", label); }
             }
             try { java.time.LocalDate.parse(value, java.time.format.DateTimeFormatter.ISO_LOCAL_DATE); return null; }
             catch (Exception e) { return AstMessages.getFmt("form.validation.date", label); }
@@ -221,7 +230,10 @@ public class AstForm extends AstContainerComponent {
      * 数值范围校验规则：值须落在 [min, max]（双侧含边界）。
      * <p>
      * 空值（null/空白）视为通过——必填由 {@link RequiredRule} 负责；非数值串沿用
-     * {@link TypeRule}（{@code Kind.NUMBER}）口径报「必须是数字」。典型组合：
+     * {@link TypeRule}（{@code Kind.NUMBER}）口径报「必须是数字」，{@code NaN}/
+     * {@code Infinity} 同此口径（可被 parseDouble 接受但非有限数——NaN 与任何数比较
+     * 均 false，会绕过范围比较，复审 P1）；解析前 trim——与空判定同口径，{@code " 5"}
+     * 走范围判定而非误报「必须是数字」（复审 P3）。典型组合：
      * <pre>{@code
      * form.addField("数量", input,
      *         new TypeRule(TypeRule.Kind.NUMBER), new RangeRule(1, 100));
@@ -249,10 +261,15 @@ public class AstForm extends AstContainerComponent {
         /** {@inheritDoc} */
         public String validate(String value, String fieldLabel) {
             if (value == null || value.trim().isEmpty()) return null;
+            value = value.trim(); // 解析与空判定同口径（局部重绑定，不动调用方原值语义）
             double d;
             try {
                 d = Double.parseDouble(value);
             } catch (NumberFormatException e) {
+                return AstMessages.getFmt("form.validation.number", fieldLabel);
+            }
+            if (Double.isNaN(d) || Double.isInfinite(d)) {
+                // 非有限数：NaN 与任何数比较均 false 会直接放行，按数字错误口径拒绝（复审 P1）
                 return AstMessages.getFmt("form.validation.number", fieldLabel);
             }
             if (d < min || d > max) {
@@ -342,6 +359,16 @@ public class AstForm extends AstContainerComponent {
         /** {@inheritDoc} 无上下文调用时跳过（返回 null，不误报）。 */
         @Override
         default String validate(String value, String fieldLabel) { return null; }
+
+        /**
+         * 本规则引用的对侧字段标签（依赖联动依据，AntD dependencies 联动语义的轻量版，
+         * 见 {@code AstForm#validateFieldWithDependents}）：实时校验入口复检某字段后，
+         * 按此把引用了该字段的其他字段一并复检——被引用方变更后，引用方的跨字段错误
+         * 即时清除或浮现，不再陈旧滞留。默认 null（不声明依赖，不参与联动）。
+         *
+         * @return 依赖的字段标签；null 表示未声明
+         */
+        default String dependsOnLabel() { return null; }
     }
 
     /**
@@ -353,6 +380,8 @@ public class AstForm extends AstContainerComponent {
      *   <li>{@link #equalsField(String)}——本字段值须与指定字段值相等（null 视同空串；
      *       指定标签不存在时对侧按空串——本字段非空即报「不一致」，标签配置笔误尽早暴露）。</li>
      * </ul>
+     * 两类规则均声明 {@link #dependsOnLabel()}（对侧标签）——对侧字段实时复检时本字段
+     * 一并联动复检（复审 P2，AntD dependencies 轻量版）。
      * 典型用法（结束日期晚于开始日期 / 两次密码一致）：
      * <pre>{@code
      * form.addField("开始日期", start, new RequiredRule(), new TypeRule(TypeRule.Kind.DATE));
@@ -398,6 +427,10 @@ public class AstForm extends AstContainerComponent {
         public static CrossFieldRule equalsField(String otherLabel) {
             return new CrossFieldRule(Kind.EQUALS, otherLabel);
         }
+
+        /** {@inheritDoc} 跨字段比较的对侧标签——被引用字段复检时本字段一并联动复检。 */
+        @Override
+        public String dependsOnLabel() { return otherLabel; }
 
         /** {@inheritDoc} */
         public String validate(String value, String fieldLabel, java.util.function.Function<String, String> valueOfLabel) {
@@ -631,7 +664,8 @@ public class AstForm extends AstContainerComponent {
 
     /**
      * 单字段校验（失焦/变更触发与 {@link #validateForm()} 共用同一口径）：
-     * 只评估该字段规则，并同步 errors 映射与错误行展示。
+     * 只评估该字段规则，并同步 errors 映射与错误行展示。实时校验入口经
+     * {@link #validateFieldWithDependents(FormField)} 包裹（追加跨字段联动复检）。
      *
      * @param f 目标字段
      * @return true 表示该字段通过
@@ -659,10 +693,43 @@ public class AstForm extends AstContainerComponent {
     }
 
     /**
+     * 单字段校验 + 依赖联动（AntD Form dependencies 联动语义的轻量版，复审 P2）：
+     * {@link #validateField(FormField)} 执行后（无论通过与否），对所有含
+     * {@link ContextualRule} 且其 {@link ContextualRule#dependsOnLabel()} 等于
+     * {@code f.label} 的其他字段追加 validateField——被引用字段（如「开始日期」）变更后，
+     * 引用它的字段（如带 {@code CrossFieldRule.dateAfter("开始日期")} 的「结束日期」）
+     * 的跨字段错误即时清除或浮现，不再陈旧滞留。
+     * <p>
+     * 防环：只做<strong>一级联动</strong>——联动引发的复检不再级联。dependsOn 互指
+     * （A↔B）时，任一方的变更都已在本次调用中把对侧复检一遍，各自变更场景均已覆盖。
+     * {@link #validateForm()} 逐字段全量校验不经此入口（行为不变）；无跨字段规则的
+     * 表单无联动命中字段，零追加复检（行为零变化）。
+     *
+     * @param f 目标字段
+     * @return true 表示该字段本身（不含联动字段）通过
+     */
+    private boolean validateFieldWithDependents(FormField f) {
+        boolean pass = validateField(f);
+        for (FormField dep : fields) {
+            if (dep == f) continue;
+            for (ValidationRule rule : dep.rules) {
+                if (rule instanceof ContextualRule
+                        && f.label.equals(((ContextualRule) rule).dependsOnLabel())) {
+                    validateField(dep); // 一级联动：直调 validateField，复检不再级联
+                    break;
+                }
+            }
+        }
+        return pass;
+    }
+
+    /**
      * 校验时机接线（AntD Form 对齐，touched 语义）：
      * <ul>
      *   <li>失焦且值较获焦时变化（或已标错）→ 全规则校验；未触碰的字段不主动报错；</li>
-     *   <li>已标错字段的文本变更 → 即时复检撤错（错误一旦出现，修复输入立刻消除）。</li>
+     *   <li>已标错字段的文本变更 → 即时复检撤错（错误一旦出现，修复输入立刻消除）；</li>
+     *   <li>复检均含跨字段联动（复审 P2）：被引用字段复检后，引用它的字段一并复检
+     *       （见 {@link #validateFieldWithDependents}）。</li>
      * </ul>
      * 监听递归装到 input 子树——AstInput 等容器组件的内嵌原生文本框才是焦点/文档事件
      * 的实际源。 AbstractButton（复选/开关类）走 ItemListener 变更复检。
@@ -700,18 +767,20 @@ public class AstForm extends AstContainerComponent {
         }
     }
 
-    /** 失焦判定（真实焦点监听与自检共用）：值较获焦基线变化（或已标错）才校验——untouched 语义。 */
+    /** 失焦判定（真实焦点监听与自检共用）：值较获焦基线变化（或已标错）才校验——untouched
+     * 语义；校验含跨字段联动（复审 P2，见 {@link #validateFieldWithDependents}）。 */
     void onFocusLost(FormField f) {
         String now = extractValue(f.input);
         if (fieldErrors.containsKey(f)
                 || (f.focusBaseline != null && !now.equals(f.focusBaseline))) {
-            validateField(f);
+            validateFieldWithDependents(f);
         }
     }
 
-    /** 已标错字段的变更复检：错误消除即撤错（未标错的字段不因变更主动报错）。 */
+    /** 已标错字段的变更复检：错误消除即撤错（未标错的字段不因变更主动报错）；
+     *  复检含跨字段联动（复审 P2，见 {@link #validateFieldWithDependents}）。 */
     private void revalidateIfErrored(FormField f) {
-        if (fieldErrors.containsKey(f)) validateField(f);
+        if (fieldErrors.containsKey(f)) validateFieldWithDependents(f);
     }
 
     /**
@@ -1042,6 +1111,31 @@ public class AstForm extends AstContainerComponent {
         String rangeFrac = new RangeRule(0.25, 0.75).validate("2", "偏差");
         assert rangeFrac != null && rangeFrac.contains("0.25") && rangeFrac.contains("0.75")
                 : "range 小数边界渲染, got " + rangeFrac;
+
+        // ---- 复审修复（P1）：NaN/Infinity 不得绕过数字校验 ----
+        // Double.parseDouble("NaN") 成功且 NaN 与任何数比较均 false → d<min || d>max 双双不成立直接放行
+        RangeRule nanRange = new RangeRule(0, 100);
+        assert nanRange.validate("NaN", "数量") != null : "NaN 与任何数比较均 false，不得绕过范围校验";
+        assert nanRange.validate("Infinity", "数量") != null : "Infinity 不得绕过范围校验";
+        assert nanRange.validate("-Infinity", "数量") != null : "-Infinity 不得绕过范围校验";
+        assert AstMessages.getFmt("form.validation.number", "数量").equals(nanRange.validate("NaN", "数量"))
+                : "NaN 应报既有数字错误键（不新增键）";
+        assert AstMessages.getFmt("form.validation.number", "数量").equals(nanRange.validate("Infinity", "数量"))
+                : "Infinity 应报数字错误键而非范围键";
+        assert new TypeRule(TypeRule.Kind.NUMBER).validate("NaN", "年龄") != null : "TypeRule.NUMBER 不得放行 NaN";
+        assert AstMessages.getFmt("form.validation.number", "年龄")
+                .equals(new TypeRule(TypeRule.Kind.NUMBER).validate("Infinity", "年龄"))
+                : "TypeRule.NUMBER 对 Infinity 应报既有数字错误键";
+        // 正常值不受影响（既有 "50.5"/"12.5" 通过断言覆盖；此处补科学计数法与负数）
+        assert nanRange.validate("5e1", "数量") == null : "科学计数法界内应通过";
+        assert new RangeRule(-100, 100).validate("-50", "温度") == null : "负数界内应通过";
+
+        // ---- 复审修复（P3）：trim 口径统一——空判定用 trim 后、解析也须 trim ----
+        assert new TypeRule(TypeRule.Kind.NUMBER).validate(" 5", "年龄") == null : "带空白数字应通过类型校验（解析前 trim）";
+        assert new RangeRule(0, 100).validate(" 50 ", "数量") == null : "带空白数字应 trim 后参与范围判定";
+        String trimRangeMsg = new RangeRule(0, 100).validate(" -1 ", "数量");
+        assert trimRangeMsg != null && !AstMessages.getFmt("form.validation.number", "数量").equals(trimRangeMsg)
+                : "空白数字越界应报范围错误而非「必须是数字」";
 
         DateRangeRule drBoth = new DateRangeRule(java.time.LocalDate.of(2026, 1, 1), java.time.LocalDate.of(2026, 12, 31));
         assert drBoth.validate(null, "日期") == null : "date-range null 视为通过";
@@ -1417,6 +1511,59 @@ public class AstForm extends AstContainerComponent {
         assert pwf.getErrors().containsKey("确认密码") : "equals 错误应挂在确认字段";
         pw2.setText("abc");
         assert pwf.validateForm() : "两次输入一致应通过";
+
+        // ---- 复审修复（P2）：跨字段错误陈旧滞留——被引用字段变更须联动复检引用方 ----
+        // 场景一：A(dateAfter B) 报错后，只改 B 的值（建基线→setText→失焦）→ A 的错误应被清除
+        AstForm lk = new AstForm();
+        AstInput lkStart = new AstInput("");
+        AstInput lkEnd = new AstInput("");
+        lk.addField("开始日期", lkStart, new RequiredRule(), new TypeRule(TypeRule.Kind.DATE));
+        lk.addField("结束日期", lkEnd, new RequiredRule(), new TypeRule(TypeRule.Kind.DATE),
+                CrossFieldRule.dateAfter("开始日期"));
+        lkStart.setText("2026-09-01");
+        FormField lkEndField = lk.fields.get(1);
+        lkEndField.focusBaseline = "";           // 获焦基线：空
+        lkEnd.setText("2026-08-31");             // 结束早于开始 → A 失焦报错挂 A
+        lk.onFocusLost(lkEndField);
+        assert lk.getErrors().containsKey("结束日期") : "联动前置：A 的 dateAfter 错误应挂 A";
+        FormField lkStartField = lk.fields.get(0);
+        lkStartField.focusBaseline = "2026-09-01"; // 只对 B 建获焦基线
+        lkStart.setText("2026-08-01");             // 只改 B——修复对 A 的约束
+        lk.onFocusLost(lkStartField);              // B 失焦：B 通过 + 联动复检 A
+        assert !lk.getErrors().containsKey("结束日期") : "B 修复后 A 的跨字段错误应被联动清除";
+
+        // 场景二（反向）：A 先通过，B 改成违反约束的值 → 联动应让 A 即时浮现错误（而非陈旧无错）
+        AstForm lk2 = new AstForm();
+        AstInput lk2Start = new AstInput(""), lk2End = new AstInput("");
+        lk2.addField("开始日期", lk2Start, new RequiredRule(), new TypeRule(TypeRule.Kind.DATE));
+        lk2.addField("结束日期", lk2End, new RequiredRule(), new TypeRule(TypeRule.Kind.DATE),
+                CrossFieldRule.dateAfter("开始日期"));
+        lk2Start.setText("2026-09-01");
+        FormField lk2EndField = lk2.fields.get(1);
+        lk2EndField.focusBaseline = "";
+        lk2End.setText("2026-09-02");
+        lk2.onFocusLost(lk2EndField);          // A 晚于 B → 通过
+        assert lk2.getErrors().isEmpty() : "联动前置：A 晚于 B 应无错误";
+        FormField lk2StartField = lk2.fields.get(0);
+        lk2StartField.focusBaseline = "2026-09-01";
+        lk2Start.setText("2026-12-31");        // B 后移 → A(09-02) 不再晚于 B(12-31)
+        lk2.onFocusLost(lk2StartField);        // B 失焦 + 联动复检 A
+        assert lk2.getErrors().containsKey("结束日期") : "B 违反约束后 A 应联动浮现跨字段错误";
+
+        // 场景三（互指 dependsOn A↔B）：一级联动双向覆盖——只修 B 应同时清 A 与 B 自身
+        AstForm pw = new AstForm();
+        AstInput m1 = new AstInput(""), m2 = new AstInput("");
+        pw.addField("密码", m1, new RequiredRule(), CrossFieldRule.equalsField("确认密码"));
+        pw.addField("确认密码", m2, new RequiredRule(), CrossFieldRule.equalsField("密码"));
+        m1.setText("a"); m2.setText("b");
+        assert !pw.validateForm() : "互指前置：不一致应双失败";
+        FormField m2f = pw.fields.get(1);
+        m2f.focusBaseline = "b";
+        m2.setText("a");                        // 只修 B（确认侧）
+        pw.onFocusLost(m2f);                    // B 自身复检 + 联动复检 A（不再级联回 B）
+        assert pw.getErrors().isEmpty() : "互指场景只修 B 应同时清 A 与 B 的错误";
+        // 无跨字段规则的表单行为零变化：上方 lf（名称）/df（重名 label）既有断言即回归证据
+        //（联动扫描找不到 dependsOnLabel 命中字段时零追加复检）。
 
         // ---- 取值静默失败显式化（企业就绪评估 4.3）：注册表 / 未知类型 IAE / 既有类型零回归 ----
         // ① 注册表命中（精确类）：JPanel 非内建类型，注册后可取值
