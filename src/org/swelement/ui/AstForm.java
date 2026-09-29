@@ -191,6 +191,10 @@ public class AstForm extends AstContainerComponent {
 
     /**
      * 类型校验规则：校验值是否为指定类型（数字或日期）。
+     * <p>
+     * 数字口径：解析前 trim（与空判定同口径，{@code " 5"} 不误报）；须为<strong>有限数</strong>——
+     * {@code NaN}/{@code Infinity} 可被 {@code Double.parseDouble} 接受，但按非数值口径拒绝
+     * （复审 P1：NaN 与任何数比较均为 false，放行会连带绕过 RangeRule 的范围比较）。
      */
     public static class TypeRule implements ValidationRule {
         /** 支持的类型枚举。 */
@@ -209,8 +213,13 @@ public class AstForm extends AstContainerComponent {
         public String validate(String value, String label) {
             if (value == null || value.trim().isEmpty()) return null;
             if (kind == Kind.NUMBER) {
-                try { Double.parseDouble(value); return null; }
-                catch (NumberFormatException e) { return AstMessages.getFmt("form.validation.number", label); }
+                try {
+                    double d = Double.parseDouble(value.trim());
+                    if (Double.isNaN(d) || Double.isInfinite(d)) {
+                        return AstMessages.getFmt("form.validation.number", label);
+                    }
+                    return null;
+                } catch (NumberFormatException e) { return AstMessages.getFmt("form.validation.number", label); }
             }
             try { java.time.LocalDate.parse(value, java.time.format.DateTimeFormatter.ISO_LOCAL_DATE); return null; }
             catch (Exception e) { return AstMessages.getFmt("form.validation.date", label); }
@@ -221,7 +230,10 @@ public class AstForm extends AstContainerComponent {
      * 数值范围校验规则：值须落在 [min, max]（双侧含边界）。
      * <p>
      * 空值（null/空白）视为通过——必填由 {@link RequiredRule} 负责；非数值串沿用
-     * {@link TypeRule}（{@code Kind.NUMBER}）口径报「必须是数字」。典型组合：
+     * {@link TypeRule}（{@code Kind.NUMBER}）口径报「必须是数字」，{@code NaN}/
+     * {@code Infinity} 同此口径（可被 parseDouble 接受但非有限数——NaN 与任何数比较
+     * 均 false，会绕过范围比较，复审 P1）；解析前 trim——与空判定同口径，{@code " 5"}
+     * 走范围判定而非误报「必须是数字」（复审 P3）。典型组合：
      * <pre>{@code
      * form.addField("数量", input,
      *         new TypeRule(TypeRule.Kind.NUMBER), new RangeRule(1, 100));
@@ -249,10 +261,15 @@ public class AstForm extends AstContainerComponent {
         /** {@inheritDoc} */
         public String validate(String value, String fieldLabel) {
             if (value == null || value.trim().isEmpty()) return null;
+            value = value.trim(); // 解析与空判定同口径（局部重绑定，不动调用方原值语义）
             double d;
             try {
                 d = Double.parseDouble(value);
             } catch (NumberFormatException e) {
+                return AstMessages.getFmt("form.validation.number", fieldLabel);
+            }
+            if (Double.isNaN(d) || Double.isInfinite(d)) {
+                // 非有限数：NaN 与任何数比较均 false 会直接放行，按数字错误口径拒绝（复审 P1）
                 return AstMessages.getFmt("form.validation.number", fieldLabel);
             }
             if (d < min || d > max) {
@@ -1042,6 +1059,31 @@ public class AstForm extends AstContainerComponent {
         String rangeFrac = new RangeRule(0.25, 0.75).validate("2", "偏差");
         assert rangeFrac != null && rangeFrac.contains("0.25") && rangeFrac.contains("0.75")
                 : "range 小数边界渲染, got " + rangeFrac;
+
+        // ---- 复审修复（P1）：NaN/Infinity 不得绕过数字校验 ----
+        // Double.parseDouble("NaN") 成功且 NaN 与任何数比较均 false → d<min || d>max 双双不成立直接放行
+        RangeRule nanRange = new RangeRule(0, 100);
+        assert nanRange.validate("NaN", "数量") != null : "NaN 与任何数比较均 false，不得绕过范围校验";
+        assert nanRange.validate("Infinity", "数量") != null : "Infinity 不得绕过范围校验";
+        assert nanRange.validate("-Infinity", "数量") != null : "-Infinity 不得绕过范围校验";
+        assert AstMessages.getFmt("form.validation.number", "数量").equals(nanRange.validate("NaN", "数量"))
+                : "NaN 应报既有数字错误键（不新增键）";
+        assert AstMessages.getFmt("form.validation.number", "数量").equals(nanRange.validate("Infinity", "数量"))
+                : "Infinity 应报数字错误键而非范围键";
+        assert new TypeRule(TypeRule.Kind.NUMBER).validate("NaN", "年龄") != null : "TypeRule.NUMBER 不得放行 NaN";
+        assert AstMessages.getFmt("form.validation.number", "年龄")
+                .equals(new TypeRule(TypeRule.Kind.NUMBER).validate("Infinity", "年龄"))
+                : "TypeRule.NUMBER 对 Infinity 应报既有数字错误键";
+        // 正常值不受影响（既有 "50.5"/"12.5" 通过断言覆盖；此处补科学计数法与负数）
+        assert nanRange.validate("5e1", "数量") == null : "科学计数法界内应通过";
+        assert new RangeRule(-100, 100).validate("-50", "温度") == null : "负数界内应通过";
+
+        // ---- 复审修复（P3）：trim 口径统一——空判定用 trim 后、解析也须 trim ----
+        assert new TypeRule(TypeRule.Kind.NUMBER).validate(" 5", "年龄") == null : "带空白数字应通过类型校验（解析前 trim）";
+        assert new RangeRule(0, 100).validate(" 50 ", "数量") == null : "带空白数字应 trim 后参与范围判定";
+        String trimRangeMsg = new RangeRule(0, 100).validate(" -1 ", "数量");
+        assert trimRangeMsg != null && !AstMessages.getFmt("form.validation.number", "数量").equals(trimRangeMsg)
+                : "空白数字越界应报范围错误而非「必须是数字」";
 
         DateRangeRule drBoth = new DateRangeRule(java.time.LocalDate.of(2026, 1, 1), java.time.LocalDate.of(2026, 12, 31));
         assert drBoth.validate(null, "日期") == null : "date-range null 视为通过";
