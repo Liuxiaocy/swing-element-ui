@@ -12,3 +12,11 @@ worktrees/
 _c.txt
 _f.txt
 .worktrees/
+
+# 临时探针/构建日志（本地调试产物，复审 P2 补齐）
+tmp-scratch/
+# 性能基准输出（本地生成，不入库）
+benchmark-*.json
+benchmark-results.json
+# 本地解包 JDK（体积大，属环境不属于仓库）
+tools/clean-jdk/
