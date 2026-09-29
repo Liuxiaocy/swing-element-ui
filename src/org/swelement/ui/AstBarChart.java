@@ -77,21 +77,16 @@ public class AstBarChart extends AstChart {
         double[] dm = domain();
         double[] ticks = LinearScale.niceTicks(dm[0], dm[1], 5);
         if (ticks.length > 1) {
-            double step = ticks[1] - ticks[0];
-            for (double t : ticks) {
-                left = Math.max(left, capFm.stringWidth(LinearScale.formatTick(t, step)));
-            }
-            left += theme().getSpaceXs();
+            left = widestTickWidth(capFm, ticks) + theme().getSpaceXs(); // 刻度串缓存共享
         }
         // 横向：类目文字画在 plot.x − spaceXs − lw（右对齐），须预留最宽类目标签宽，
-        // 否则 CJK 两字标签起始 x 为负被裁剪（与纵向按值轴刻度估宽同一口径）
+        // 否则 CJK 两字标签起始 x 为负被裁剪（与纵向按值轴刻度估宽同一口径）；
+        // 与 xLabelRotateBudget 同区间 [0,count) 共享版本缓存（稳态帧零测量）
         int catLeft = 0;
         if (horizontal) {
             ChartData d = getChartData();
-            if (d != null) {
-                for (String label : d.getCategories()) {
-                    catLeft = Math.max(catLeft, capFm.stringWidth(label));
-                }
+            if (d != null && d.getCategoryCount() > 0) {
+                catLeft = xLabelMaxWidth(capFm, 0, d.getCategoryCount());
             }
             catLeft += theme().getSpaceXs();
         }

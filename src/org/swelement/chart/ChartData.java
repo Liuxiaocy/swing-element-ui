@@ -20,6 +20,13 @@ public final class ChartData {
     private final List<ChartDataListener> listeners = new ArrayList<ChartDataListener>();
     /** 滑动窗口上限：>0 生效，0 = 无限制（默认，现状）。 */
     private int windowSize;
+    /**
+     * 数据代次（版本号）：每次 {@link #fireChanged()} 自增——所有变更入口
+     * （setCategories/addSeries/append/setWindowSize 裁剪及手动 fireChanged）都经此
+     * 通知链，消费方可据「版本未变」判定数据内容未变并复用绘制期缓存
+     * （如 AstChart 的类目标签宽度缓存）。只读操作不递增。
+     */
+    private long version;
 
     public ChartData() { }
 
@@ -64,6 +71,10 @@ public final class ChartData {
      * 追加后超窗裁剪（见 {@link #setWindowSize(int)}）并 {@link #fireChanged()}
      * （恰好一次——既有监听链驱动图表 tween+repaint）。校验先于任何变更，
      * 失败的 append 不留下半截状态。
+     * <p>实现（性能）：经 Series 包私有增量方法尾部追加 + 头部裁剪——不再对每系列
+     * 全量重建（每次 append 曾为每系列 {@code new double[N+1]} + N+1 个新 Double +
+     * ArrayList 整体重建，O(N) 分配）；null→NaN 空缺承载与全量重建逐元素等价
+     * （Series.appendValue javadoc），由自检双路径比对门禁。
      */
     public void append(String category, double... values) {
         if (seriesList.isEmpty())
@@ -74,14 +85,7 @@ public final class ChartData {
                     + " != series count " + seriesList.size());
         categories.add(category);
         for (int i = 0; i < seriesList.size(); i++) {
-            Series s = seriesList.get(i);
-            double[] next = new double[s.size() + 1];
-            for (int k = 0; k < s.size(); k++) {
-                Double v = s.getValue(k);
-                next[k] = v == null ? Double.NaN : v; // 空缺以 NaN 承载（绘制同语义）
-            }
-            next[s.size()] = values[i];
-            s.setValues(next); // 仅替换值，overrideColor/visible 天然保留
+            seriesList.get(i).appendValue(values[i]); // 增量追加：overrideColor/visible 天然保留
         }
         trimToWindow();
         fireChanged();
@@ -101,21 +105,16 @@ public final class ChartData {
         if (trimToWindow()) fireChanged();
     }
 
-    /** 超窗裁剪：移除最早 size−windowSize 个（categories 与各系列同步重建）；返回是否确有裁剪。
-     *  斜齐防御：系列短于类目时越界位以 NaN（空缺）补位，不假造 0 值。 */
+    /** 超窗裁剪：移除最早 size−windowSize 个（categories 与各系列同步）；返回是否确有裁剪。
+     *  斜齐防御：系列短于类目时越界位以 NaN（空缺）补位，不假造 0 值。
+     *  实现（性能）：经 Series 包私有 trimWindow 头部移除 + NaN 补位，不整表重建。 */
     private boolean trimToWindow() {
         int n = categories.size();
         if (windowSize <= 0 || n <= windowSize) return false;
         int excess = n - windowSize;
         categories.subList(0, excess).clear();
         for (int i = 0; i < seriesList.size(); i++) {
-            Series s = seriesList.get(i);
-            double[] kept = new double[windowSize];
-            for (int k = 0; k < windowSize; k++) {
-                Double v = s.getValue(excess + k);
-                kept[k] = v == null ? Double.NaN : v;
-            }
-            s.setValues(kept); // 仅替换值，overrideColor/visible 天然保留
+            seriesList.get(i).trimWindow(excess, windowSize);
         }
         return true;
     }
@@ -130,10 +129,14 @@ public final class ChartData {
 
     public void removeListener(ChartDataListener l) { listeners.remove(l); }
 
-    /** 手动触发变更通知（Series 内部值被直接修改后由调用方调用）。 */
+    /** 手动触发变更通知（Series 内部值被直接修改后由调用方调用）；每次通知数据代次 +1。 */
     public void fireChanged() {
+        version++;
         for (ChartDataListener l : new ArrayList<ChartDataListener>(listeners)) l.dataChanged();
     }
+
+    /** 数据代次：每次 {@link #fireChanged()} 自增；消费方以「代次未变」判定内容未变复用缓存。 */
+    public long getVersion() { return version; }
 
     // ==================== 自检 ====================
 
@@ -254,6 +257,93 @@ public final class ChartData {
         assert skew.getSeries().get(0).getValue(0) == 3d
                 && Double.isNaN(skew.getSeries().get(0).getValue(1))
                 : "斜齐裁剪应保留窗内最新值、越界位以空缺补位";
+
+        // ==== 版本号（数据代次，2026-09-29 性能批：绘制期缓存失效键）====
+        ChartData ver = new ChartData(java.util.Arrays.asList("一", "二"));
+        ver.addSeries(new Series("V", 1d, 2d));
+        long v0 = ver.getVersion();
+        ver.getCategoryCount(); // 只读不递增
+        ver.getSeries();
+        assert ver.getVersion() == v0 : "只读操作不应递增版本";
+        ver.append("三", 3d); // 通知一次 → +1
+        assert ver.getVersion() == v0 + 1 : "append 应递增版本一次, got "
+                + (ver.getVersion() - v0);
+        ver.setWindowSize(1); // 即时裁剪通知 → +1
+        assert ver.getVersion() == v0 + 2 : "确有裁剪的 setWindowSize 应递增版本";
+        ver.setWindowSize(1); // 无裁剪不通知 → 不递增
+        assert ver.getVersion() == v0 + 2 : "无裁剪的 setWindowSize 不应递增版本";
+        ver.fireChanged();
+        assert ver.getVersion() == v0 + 3 : "手动 fireChanged 应递增版本";
+
+        // ==== 增量 append 与全量重建逐元素等价（双路径比对：同起点各自 append/裁剪）====
+        // 路径 A（现实现）：增量 appendValue/trimWindow；路径 B（oracle）：逐语句复刻
+        // 修复前全量重建语义（null→NaN + setValues 整表替换）。含空缺（null）与斜齐
+        // （系列短于类目）两个边界口径。
+        java.util.List<Double> startA = java.util.Arrays.asList(1d, null, 3d);
+        java.util.List<Double> startB = java.util.Arrays.asList(1d, null, 3d);
+        Series sa = new Series("A", startA);
+        Series sb = new Series("B", startB);
+        ChartData da = new ChartData(java.util.Arrays.asList("c0", "c1", "c2"));
+        ChartData db = new ChartData(java.util.Arrays.asList("c0", "c1", "c2"));
+        da.addSeries(sa);
+        db.addSeries(sb);
+        da.setWindowSize(4);
+        db.setWindowSize(4);
+        for (int i = 0; i < 5; i++) {
+            double val = 10d + i;
+            da.append("n" + i, val); // A：增量路径
+            // B：oracle——修复前 append 的全量重建逐语句复刻
+            java.util.List<String> bcats = new java.util.ArrayList<String>(db.getCategories());
+            bcats.add("n" + i);
+            db.setCategories(bcats);
+            double[] next = new double[sb.size() + 1];
+            for (int k = 0; k < sb.size(); k++) {
+                Double v = sb.getValue(k);
+                next[k] = v == null ? Double.NaN : v;
+            }
+            next[sb.size()] = val;
+            sb.setValues(next);
+            if (bcats.size() > 4) { // oracle 裁剪（修复前 trimToWindow 逐语句复刻）
+                int excess = bcats.size() - 4;
+                db.setCategories(bcats.subList(excess, bcats.size()));
+                double[] kept = new double[4];
+                for (int k = 0; k < 4; k++) {
+                    Double v = sb.getValue(excess + k);
+                    kept[k] = v == null ? Double.NaN : v;
+                }
+                sb.setValues(kept);
+            }
+            assert da.getCategoryCount() == db.getCategoryCount()
+                    : "增量/全量类目数应一致, i=" + i;
+            assert da.getCategories().equals(db.getCategories())
+                    : "增量/全量类目内容应一致, i=" + i;
+            assert sa.size() == sb.size() : "增量/全量系列长度应一致, i=" + i + " got "
+                    + sa.size() + "/" + sb.size();
+            for (int k = 0; k < sb.size(); k++) {
+                Double va = sa.getValue(k), vb = sb.getValue(k);
+                boolean same = (va == null && vb == null)
+                        || (va != null && vb != null
+                            && (va.doubleValue() == vb.doubleValue()
+                                || (Double.isNaN(va) && Double.isNaN(vb))));
+                assert same : "增量/全量第 " + k + " 值应逐元素一致（null≡NaN 归一）, i=" + i
+                        + " got " + va + " vs " + vb;
+            }
+        }
+        // 斜齐增量裁剪：短系列经 setWindowSize 即时裁剪与全量重建口径一致（NaN 补位/截尾）
+        ChartData sh1 = new ChartData(java.util.Arrays.asList("甲", "乙", "丙", "丁"));
+        Series shs1 = new Series("S", java.util.Arrays.asList(null, 2d, 3d));
+        sh1.addSeries(shs1);
+        sh1.setWindowSize(2);
+        // oracle：修复前 trimToWindow 全量重建逐语句复刻（excess=2, window=2 → 取 [3, NaN]）
+        Series shs2 = new Series("S", 3d, Double.NaN);
+        assert sh1.getCategoryCount() == 2 && shs1.size() == shs2.size()
+                : "斜齐增量/全量尺寸应一致, got cats=" + sh1.getCategoryCount()
+                  + " s1=" + shs1.size() + " s2=" + shs2.size();
+        for (int k = 0; k < shs2.size(); k++) {
+            double va = shs1.getValue(k), vb = shs2.getValue(k);
+            assert va == vb || (Double.isNaN(va) && Double.isNaN(vb))
+                    : "斜齐增量/全量第 " + k + " 值应一致, got " + va + " vs " + vb;
+        }
         System.out.println("ChartData self-check OK");
     }
 
