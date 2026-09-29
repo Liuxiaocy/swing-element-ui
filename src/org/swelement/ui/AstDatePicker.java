@@ -51,6 +51,9 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
     private LocalDate startDate, endDate;
     private boolean startSelected = false, endSelected = false;
     private LocalDate hoverDate = null;
+    /** 区间弹层会话期间冻结的触发框首选尺寸（null = 未冻结；单值模式永不冻结）。
+     *  作用见 {@link #freezeRangePrefForSession()}。 */
+    private Dimension rangeFrozenPref;
 
     private String placeholder = AstMessages.get("datepicker.placeholder"); // i18n 批 2 key 化
     private Consumer<LocalDate> dateChangeListener;
@@ -419,7 +422,37 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             calendarPanel.updateView();
             cc.add(calendarPanel, BorderLayout.CENTER);
         }
+        if (rangeMode) freezeRangePrefForSession(); // 必须先于 popup.show：冻结若加宽，先同步落位再定位
         popup.show(this, AnimatedPopup.Direction.BELOW);
+    }
+
+    /**
+     * 冻结区间弹层会话期间（showDatePicker → 弹层关闭）的触发框首选尺寸。
+     *
+     * <p>会话内触发框文案会经手三种状态：双占位 → 「日期+占位」（首击设起始后）→
+     * 双日期（二击后）。每次变化都经 {@code invoker.setText} 触发 revalidate，若首选宽
+     * 随之变化，按首选尺寸布局的宿主（FlowLayout/BoxLayout 行——demo 与真实表单的常态）
+     * 会重排，本组件作为弹层 invoker 被 resize/move，AnimatedPopup 的「宿主移动/缩放
+     * 即关」watcher 立即关闭弹层 —— 首击选起始即收起，用户必须点开两次（实测缺陷根因）。
+     *
+     * <p>冻结值取 max(当前文案宽, 双日期宽)：由字符串宽度按段可加性，任何中间态宽
+     * （日期+占位）≤ 两者较大者，会话全程首选尺寸恒定，重排不再发生（Element UI 区间
+     * 触发框固定宽的等价实现）。冻结若加宽了首选尺寸，必须**同步落位**
+     * （revalidate + Window.validate）：RepaintManager 的异步 validate 晚于 popup.show
+     * 执行的话，宿主 resize 会落在 watcher 挂上之后，开面板瞬间即被误关。
+     * 解冻收口在 {@link #onPopupClosed()}（所有关闭路径的汇聚点）。</p>
+     */
+    private void freezeRangePrefForSession() {
+        Dimension cur = invoker.getPreferredSize();
+        String saved = invoker.getText();
+        // 双日期态样本（同为 "YYYY-MM-DD" 定宽，取哪天都等宽）
+        invoker.setText(formatDate(LocalDate.now()) + rangeSepDisplay() + formatDate(LocalDate.now()));
+        Dimension full = invoker.getPreferredSize();
+        invoker.setText(saved);
+        rangeFrozenPref = new Dimension(Math.max(cur.width, full.width), Math.max(cur.height, full.height));
+        revalidate();
+        Window w = SwingUtilities.getWindowAncestor(this);
+        if (w != null) w.validate();
     }
 
     /**
@@ -431,9 +464,10 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         popup.hideWithAnimation(null);
     }
 
-    /** 弹层已关闭的收尾：复位 open（所有关闭路径的汇聚点，含内置外部点击关闭）。 */
+    /** 弹层已关闭的收尾：复位 open（所有关闭路径的汇聚点，含内置外部点击关闭）+ 解冻区间会话首选尺寸。 */
     private void onPopupClosed() {
         open = false;
+        rangeFrozenPref = null;
     }
 
     /**
@@ -531,7 +565,10 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         if (rangeMode && startSelected && endSelected) hideDatePicker();
     }
 
-    @Override public Dimension getPreferredSize() { return invoker.getPreferredSize(); }
+    @Override public Dimension getPreferredSize() {
+        if (rangeFrozenPref != null) return new Dimension(rangeFrozenPref);
+        return invoker.getPreferredSize();
+    }
     /**
      * 最小尺寸：宽度可压缩（沿用触发框最小宽），高度不低于首选高度（档位不压缩）。
      * <p>默认实现委托触发框（AstButton 无布局管理器时最小尺寸为 0×0），父容器高度不足
@@ -1224,6 +1261,92 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             }}); } catch (Throwable ignored) {}
         }
         if (err5[0] != null) throw new RuntimeException(err5[0]);
+
+        // ===== 区间会话首击不收起（用户实测缺陷：选起始日后弹层自动关闭，必须点开两次）=====
+        // 真实时序复现：FlowLayout 宿主（demo 行布局同构，按首选宽重排）→ 开动画结束后
+        // 经系统事件队列点击日格（Toolkit 级外部点击判定 + 组件监听都与真实点击同构）→
+        // 泵 EDT 让 setText 触发的 revalidate 布局落地（真实时序里这就发生在点击后一瞬间）。
+        // 根因：区间首击后触发框文案变宽（placeholder→日期）→ 宿主重排 → 弹层 invoker
+        // （AstDatePicker 自身，见 showDatePicker 的 popup.show(this,...)）被 resize/move →
+        // AnimatedPopup「宿主移动/缩放即关」watcher 误关弹层。
+        final Throwable[] err6 = {null};
+        final JFrame[] holder6 = {null};
+        final AstDatePicker[] stRef = {null};
+        final LocalDate[] listenerGot = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    JFrame jf = new JFrame("DatePicker range first-click SC"); holder6[0] = jf;
+                    jf.setSize(900, 600); jf.setVisible(true);
+                    AstDatePicker st = new AstDatePicker();
+                    stRef[0] = st;
+                    st.setRangeMode(true);
+                    st.setPlaceholder("选"); // 短占位：首击后触发框文案必然变宽（重排确定性）
+                    st.setDateChangeListener(new Consumer<LocalDate>() {
+                        public void accept(LocalDate d) { listenerGot[0] = d; }
+                    });
+                    JPanel cp6 = (JPanel) jf.getContentPane(); cp6.setLayout(new FlowLayout());
+                    cp6.add(st);
+                    jf.validate();
+                    st.showDatePicker();
+                } catch (Throwable t) { err6[0] = t; }
+            }});
+            Thread.sleep(400); // 开动画结束（脱离快照期，点击走正常派发路径）
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    AstDatePicker st = stRef[0];
+                    assert st.isOpen() && st.popup.getParent() != null : "前提：弹层已挂载";
+                    st.leftPanel.viewMonth = LocalDate.of(2026, 8, 1);
+                    st.repaintPanels();
+                    // 第一次点击：格中心 (134,148) = 2026-08-12（与单值 handleClick 断言同格），
+                    // 经系统事件队列派发（与真实点击同构：外部点击判定 + 组件监听都看到事件）
+                    long w1 = System.currentTimeMillis();
+                    Toolkit.getDefaultToolkit().getSystemEventQueue().postEvent(new MouseEvent(
+                            st.leftPanel, MouseEvent.MOUSE_PRESSED, w1, 0, 134, 148, 1, false));
+                    Toolkit.getDefaultToolkit().getSystemEventQueue().postEvent(new MouseEvent(
+                            st.leftPanel, MouseEvent.MOUSE_RELEASED, w1, 0, 134, 148, 1, false));
+                    Toolkit.getDefaultToolkit().getSystemEventQueue().postEvent(new MouseEvent(
+                            st.leftPanel, MouseEvent.MOUSE_CLICKED, w1, 0, 134, 148, 1, false));
+                } catch (Throwable t) { err6[0] = t; }
+            }});
+            Thread.sleep(300); // 泵 EDT：revalidate 的布局在此落地（首击后的真实时序）
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    AstDatePicker st = stRef[0];
+                    assert LocalDate.of(2026, 8, 12).equals(st.getStartDate())
+                            : "首击应设起始 2026-08-12, got " + st.getStartDate();
+                    assert st.isOpen() && st.popup.getParent() != null
+                            : "区间首击后弹层必须保持打开（不得被宿主重排误关）, isOpen=" + st.isOpen()
+                              + " parent=" + st.popup.getParent();
+                    // 第二次点击：(162,170) = 2026-08-20 → 设 end 并收起
+                    long w2 = System.currentTimeMillis();
+                    Toolkit.getDefaultToolkit().getSystemEventQueue().postEvent(new MouseEvent(
+                            st.leftPanel, MouseEvent.MOUSE_PRESSED, w2, 0, 162, 170, 1, false));
+                    Toolkit.getDefaultToolkit().getSystemEventQueue().postEvent(new MouseEvent(
+                            st.leftPanel, MouseEvent.MOUSE_RELEASED, w2, 0, 162, 170, 1, false));
+                    Toolkit.getDefaultToolkit().getSystemEventQueue().postEvent(new MouseEvent(
+                            st.leftPanel, MouseEvent.MOUSE_CLICKED, w2, 0, 162, 170, 1, false));
+                } catch (Throwable t) { err6[0] = t; }
+            }});
+            // 首击保持失败（弹层已被误关）时不再续跑二击断言——点击事件会因面板已拆除而被
+            // 派发层丢弃，覆盖性的末端错误（"二击 end=null"）会掩盖真正的首击根因证据。
+            if (err6[0] == null) SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    AstDatePicker st = stRef[0];
+                    assert LocalDate.of(2026, 8, 20).equals(st.getEndDate())
+                            : "二击应设终止 2026-08-20, got " + st.getEndDate();
+                    assert !st.isOpen() : "区间两端齐后应自动收起";
+                    assert listenerGot[0] != null && listenerGot[0].equals(LocalDate.of(2026, 8, 12))
+                            : "区间完成回调应收到起始日期 2026-08-12, got " + listenerGot[0];
+                } catch (Throwable t) { err6[0] = t; }
+            }});
+        } catch (Throwable t2) { err6[0] = t2; }
+        finally {
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                if (holder6[0] != null) { holder6[0].dispose(); holder6[0] = null; }
+            }}); } catch (Throwable ignored) {}
+        }
+        if (err6[0] != null) throw new RuntimeException(err6[0]);
 
         // ===== 区间显示：分隔符键化整串（datepicker.range.separator，M2 同源比较）+ 两侧留白；表单值仍用 ASCII "~" =====
         String rangeSep = AstMessages.get("datepicker.range.separator");
