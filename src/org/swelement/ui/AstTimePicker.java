@@ -43,6 +43,7 @@ import java.util.function.Consumer;
  *  - 弹出面板：AnimatedPopup BELOW，白底圆角。
  *    单值模式：三列（或两列）JList，每列 7 行可见，当前值高亮 PRIMARY，底部"确定"关闭。
  *    区间模式：左"起始" + 右"结束"两块时间面板并排；先选起始再选结束；
+ *      双面板不自带确认栏，底部合并为全弹层唯一的单条操作栏（一个「确定」，缺陷 2② 修复）；
  *      结束面板按整时间戳严格比较级联置灰 ≤ 开始 的备选项（时/分/秒），且不可点选。
  *  - 键盘：上下箭头调整当前聚焦列的值。
  *  - 对比度：触发框文字 TEXT_MAIN on 白底；面板项文字 TEXT_MAIN，选中项白字 PRIMARY 底（按惯例跳过断言）；
@@ -259,9 +260,51 @@ public class AstTimePicker extends AstInteractiveComponent {
     }
 
     /** 获取首选尺寸（高随档位 40/32/28）。 */
-    @Override public Dimension getPreferredSize() { return new Dimension(180, tierHeight(tier)); }
+    @Override public Dimension getPreferredSize() {
+        if (rangeMode) return new Dimension(Math.max(180, rangeTriggerWidth()), tierHeight(tier));
+        return new Dimension(180, tierHeight(tier));
+    }
     /** 获取最小尺寸（高随档位 40/32/28）。 */
-    @Override public Dimension getMinimumSize() { return new Dimension(140, tierHeight(tier)); }
+    @Override public Dimension getMinimumSize() {
+        if (rangeMode) return new Dimension(Math.max(140, rangeTriggerWidth()), tierHeight(tier));
+        return new Dimension(140, tierHeight(tier));
+    }
+
+    /**
+     * 区间触发框首选内容宽（缺陷 2① 修复）：左内边距 + 文字 + 间隙 + 图标 + 右内边距。
+     * <p>首选宽此前固定 180（单值口径），区间文案 "HH:mm:ss ~ HH:mm:ss" 更宽（全 8 样本
+     * 实测 146px），文字右端压进时钟图标区。文字宽取 max(当前文案, 全 8 样本)——
+     * 未选态 "--" 比数字窄，按当态文案测会欠预留、选满后再次压到图标；样本全 8
+     * 兜住比例字体下任意选定值（时/分/秒恒两位数字）。</p>
+     */
+    private int rangeTriggerWidth() {
+        FontMetrics fm = getFontMetrics(theme().getFontBase()); // 与 paintComponent 同字体
+        String sample = showSeconds ? "88:88:88 ~ 88:88:88" : "88:88 ~ 88:88";
+        int textW = Math.max(fm.stringWidth(displayText()), fm.stringWidth(sample));
+        return theme().getSpaceMd() + textW + theme().getSpaceSm() + ICON_SIZE + theme().getSpaceMd();
+    }
+
+    /**
+     * 触发框显示文案（绘制与首选宽测量共用一源，避免两套口径漂移）。
+     *
+     * @return 单值 "HH:mm:ss"（关秒列 "HH:mm"）；区间 "start ~ end"，未选侧 "--:--:--"
+     */
+    private String displayText() {
+        if (rangeMode) {
+            String sf = startSet
+                ? (showSeconds ? String.format("%02d:%02d:%02d", startHour, startMinute, startSecond)
+                               : String.format("%02d:%02d", startHour, startMinute))
+                : (showSeconds ? "--:--:--" : "--:--");
+            String ef = endSet
+                ? (showSeconds ? String.format("%02d:%02d:%02d", endHour, endMinute, endSecond)
+                               : String.format("%02d:%02d", endHour, endMinute))
+                : (showSeconds ? "--:--:--" : "--:--");
+            return sf + " ~ " + ef;
+        }
+        return showSeconds
+            ? String.format("%02d:%02d:%02d", hour, minute, second)
+            : String.format("%02d:%02d", hour, minute);
+    }
     /** 禁用优化绘制以确保动画过渡正确。 */
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
@@ -306,23 +349,8 @@ public class AstTimePicker extends AstInteractiveComponent {
         g2.setColor(borderC);
         g2.setStroke(new BasicStroke(1f));
         g2.draw(rect);
-        // 时间文字
-        String text;
-        if (rangeMode) {
-            String sf = startSet
-                ? (showSeconds ? String.format("%02d:%02d:%02d", startHour, startMinute, startSecond)
-                               : String.format("%02d:%02d", startHour, startMinute))
-                : (showSeconds ? "--:--:--" : "--:--");
-            String ef = endSet
-                ? (showSeconds ? String.format("%02d:%02d:%02d", endHour, endMinute, endSecond)
-                               : String.format("%02d:%02d", endHour, endMinute))
-                : (showSeconds ? "--:--:--" : "--:--");
-            text = sf + " ~ " + ef;
-        } else {
-            text = showSeconds
-                ? String.format("%02d:%02d:%02d", hour, minute, second)
-                : String.format("%02d:%02d", hour, minute);
-        }
+        // 时间文字（displayText：与首选宽测量同源——修 2① 后两处不再各算一套）
+        String text = displayText();
         g2.setColor(theme().getTextPrimary());
         assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstTimePicker field text");
         g2.setFont(theme().getFontBase());
@@ -408,7 +436,7 @@ public class AstTimePicker extends AstInteractiveComponent {
          * @param cb          回调
          */
         TimePanel(boolean showSeconds, int h, int m, int s, Callback cb) {
-            this(showSeconds, h, m, s, cb, false, null);
+            this(showSeconds, h, m, s, cb, false, null, true);
         }
 
         /**
@@ -423,6 +451,25 @@ public class AstTimePicker extends AstInteractiveComponent {
          * @param startSupplier 开始时间 supplier（区间模式使用）
          */
         TimePanel(boolean showSeconds, int h, int m, int s, Callback cb, boolean endMode, java.util.function.Supplier<int[]> startSupplier) {
+            this(showSeconds, h, m, s, cb, endMode, startSupplier, true);
+        }
+
+        /**
+         * 构造时间选择面板（完整参数）。
+         *
+         * @param showSeconds   是否显示秒列
+         * @param h             初始小时
+         * @param m             初始分钟
+         * @param s             初始秒
+         * @param cb            回调
+         * @param endMode       是否为区间模式结束面板
+         * @param startSupplier 开始时间 supplier（区间模式使用）
+         * @param ownFooter     是否自带底部确认栏。单值面板 true；区间双面板 false——
+         *                      两块面板各带一个确认按钮会出现两个「确定」（用户实测缺陷 2②），
+         *                      由 RangePanel 合并出全弹层唯一的单条操作栏。
+         */
+        TimePanel(boolean showSeconds, int h, int m, int s, Callback cb, boolean endMode,
+                  java.util.function.Supplier<int[]> startSupplier, boolean ownFooter) {
             this.showSeconds = showSeconds;
             this.hour = h; this.minute = m; this.second = s;
             this.curH = h; this.curM = m; this.curS = s;
@@ -434,14 +481,25 @@ public class AstTimePicker extends AstInteractiveComponent {
             setFont(theme().getFontSmall()); // S-9：时间列表行文字走主题字体（原 LAF 字体），small 档 14
             setLayout(new BorderLayout());
             add(buildColumns(), BorderLayout.CENTER);
-            // 底部"确定"按钮
+            // 底部"确定"按钮（单值面板自用；区间双面板共用 RangePanel 的合并操作栏）
+            if (ownFooter) add(buildConfirmFooter(cb), BorderLayout.SOUTH);
+        }
+
+        /**
+         * 底部确认操作栏（右对齐「确定」）。
+         * 单值面板自用；区间双面板经 RangePanel 共用一处——保证任一弹层内确认按钮恰好 1 个。
+         *
+         * @param cb 确认回调（onConfirm 被触发）
+         * @return 操作栏组件
+         */
+        static JComponent buildConfirmFooter(final Callback cb) {
             JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 8));
             footer.setOpaque(false);
             AstButton confirm = new AstButton(AstMessages.get("messagebox.button.ok"), AstButton.PRIMARY, false); // i18n 批 2 复用批 1 键
             confirm.setPreferredSize(new Dimension(64, 30));
             confirm.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { cb.onConfirm(); }});
             footer.add(confirm);
-            add(footer, BorderLayout.SOUTH);
+            return footer;
         }
 
         /**
@@ -632,8 +690,12 @@ public class AstTimePicker extends AstInteractiveComponent {
          * @param picker      父级 AstTimePicker 实例
          */
         RangePanel(boolean showSeconds, final AstTimePicker picker) {
-            setLayout(new FlowLayout(FlowLayout.CENTER, theme().getSpaceMd(), theme().getSpaceSm())); // S1：区间双面板 gap 12→16（md token），纵向维持 sm
+            setLayout(new BorderLayout());
             setOpaque(false);
+            // 双时间面板并排区（沿用原 FlowLayout 间距语义：md 横向 / sm 纵向）
+            JPanel pair = new JPanel(new FlowLayout(FlowLayout.CENTER, theme().getSpaceMd(), theme().getSpaceSm()));
+            pair.setOpaque(false);
+            // 两块面板都不自带确认栏（ownFooter=false）——各带一个会出现两个「确定」（缺陷 2②）
             startPanel = new TimePanel(showSeconds, picker.startHour, picker.startMinute, picker.startSecond,
                 new TimePanel.Callback() {
                     public void onPick(int h, int m, int s) {
@@ -641,7 +703,7 @@ public class AstTimePicker extends AstInteractiveComponent {
                         picker.repaint(); endPanel.recomputeDisabled();
                     }
                     public void onConfirm() { picker.hidePicker(); }
-                });
+                }, false, null, false);
             endPanel = new TimePanel(showSeconds, picker.endHour, picker.endMinute, picker.endSecond,
                 new TimePanel.Callback() {
                     public void onPick(int h, int m, int s) {
@@ -651,9 +713,15 @@ public class AstTimePicker extends AstInteractiveComponent {
                     public void onConfirm() { picker.hidePicker(); }
                 }, true, new java.util.function.Supplier<int[]>() {
                     public int[] get() { return new int[]{ picker.startHour, picker.startMinute, picker.startSecond }; }
-                });
-            add(startPanel);
-            add(endPanel);
+                }, false);
+            pair.add(startPanel);
+            pair.add(endPanel);
+            add(pair, BorderLayout.CENTER);
+            // 合并底部单条操作栏：整个区间弹层只有一个「确定」（确认语义不变：关闭弹层）
+            add(TimePanel.buildConfirmFooter(new TimePanel.Callback() {
+                public void onPick(int h, int m, int s) { }
+                public void onConfirm() { picker.hidePicker(); }
+            }), BorderLayout.SOUTH);
         }
         /** 首选尺寸不手工指定：由 FlowLayout（起始 + 结束两块面板并排）自动累加，
          *  避免手算值小于布局需求导致结束面板折行到不可见的第二行。 */
@@ -663,6 +731,27 @@ public class AstTimePicker extends AstInteractiveComponent {
     }
 
     // --- Self-check ---
+
+    /**
+     * 递归统计容器子树内文案为「确定」的 AstButton 个数（确认按钮收敛断言：单值/区间弹层都应恰好 1 个）。
+     *
+     * @param root 子树根容器
+     * @return 确认文案按钮数
+     */
+    private static int countConfirmButtons(Container root) {
+        int n = 0;
+        String ok = AstMessages.get("messagebox.button.ok");
+        java.util.Queue<Container> q = new java.util.LinkedList<Container>(); q.add(root);
+        while (!q.isEmpty()) {
+            Container cur = q.poll();
+            for (int i = 0; i < cur.getComponentCount(); i++) {
+                Component ch = cur.getComponent(i);
+                if (ch instanceof AstButton && ok.equals(((AstButton) ch).getText())) n++;
+                if (ch instanceof Container) q.add((Container) ch);
+            }
+        }
+        return n;
+    }
 
     /**
      * 自检：验证参数合法性校验、get/set 往返、弹出面板挂载与结构、
@@ -765,6 +854,9 @@ public class AstTimePicker extends AstInteractiveComponent {
                                 : "列必须完整落在内容区(纵向): y=" + rb.y + " h=" + rb.height + " popupH=" + found.getHeight();
                         if (rowY < 0) rowY = rb.y; else assert rb.y == rowY : "三列必须同一排（不得折行）";
                     }
+                    // 确认按钮收敛：单值弹层「确定」按钮恰好 1 个（回归守卫）
+                    assert countConfirmButtons(found) == 1
+                            : "单值弹层确认按钮应恰好 1 个，实际=" + countConfirmButtons(found);
                     tp2.hidePicker();
                     try { Thread.sleep(50); } catch (Throwable ignore) {}
                     assert !tp2.isOpen() : "hidePicker 后 open=false";
@@ -881,6 +973,42 @@ public class AstTimePicker extends AstInteractiveComponent {
         try { new AstTimePicker().getTimeRange(); } catch (IllegalStateException ise) { notRangeThrew = true; }
         assert notRangeThrew : "非区间模式 getTimeRange 必须抛 IllegalStateException";
 
+        // ===== 区间触发框：时钟图标与时间文字并排不叠（用户实测缺陷 2①）=====
+        // 首选宽此前固定 180（单值口径），区间文案 "HH:mm:ss ~ HH:mm:ss" 更宽，
+        // 文字右端压进 x = w-ICON_SIZE-spaceMd 处的时钟图标区。
+        AstTimePicker ov = new AstTimePicker(true);
+        ov.setRangeMode(true);
+        ov.setTimeRange(8, 0, 0, 17, 30, 0);
+        Dimension ovp = ov.getPreferredSize();
+        FontMetrics ovfm = ov.getFontMetrics(theme().getFontBase());
+        // 公式断言（任务口径）：首选宽 ≥ 文字宽 + 图标宽 + 间距（左右内边距另计）。
+        // 口径用全 8 样本（比例字体最宽数字）：未选 "--" 态更窄，若按当态文案测会欠预留。
+        String ovSample = "88:88:88 ~ 88:88:88";
+        int ovNeed = theme().getSpaceMd() + ovfm.stringWidth(ovSample)
+                + theme().getSpaceSm() + ICON_SIZE + theme().getSpaceMd();
+        assert ovp.width >= ovNeed
+                : "区间触发框首选宽须容纳 文字(" + ovfm.stringWidth(ovSample) + ")+间距("
+                  + theme().getSpaceSm() + ")+图标(" + ICON_SIZE + ")，需 " + ovNeed + " 实际 " + ovp.width;
+        // 像素断言：图标左缘往左 spaceSm 带必须整列无墨迹（图标区与文字区墨迹不交叠）
+        ov.setSize(ovp.width, ovp.height);
+        java.awt.image.BufferedImage ovImg = new java.awt.image.BufferedImage(
+                ovp.width, ovp.height, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D ovg = ovImg.createGraphics();
+        try { ov.paint(ovg); } finally { ovg.dispose(); }
+        int iconLeft = ovp.width - ICON_SIZE - theme().getSpaceMd(); // 与 paintComponent 同一公式
+        Color ovBg = theme().getFillBlank();
+        // 探测带右端留 1px 图标描边出血余量（drawOval 1.6px 描边抗锯齿可左渗 1px，非文字墨迹）
+        for (int gx = iconLeft - theme().getSpaceSm(); gx < iconLeft - 1; gx++) {
+            for (int gy = ovp.height / 4; gy < ovp.height * 3 / 4; gy++) {
+                int p = ovImg.getRGB(gx, gy);
+                int dS = Math.abs(((p >> 16) & 0xFF) - ovBg.getRed())
+                        + Math.abs(((p >> 8) & 0xFF) - ovBg.getGreen())
+                        + Math.abs((p & 0xFF) - ovBg.getBlue());
+                assert dS <= 6 : "图标左侧 " + theme().getSpaceSm() + "px 带不得有文字墨迹（x=" + gx
+                        + " y=" + gy + " 墨迹压入图标区）";
+            }
+        }
+
         // 弹层区间：含 2 个 TimePanel（秒列 6 个 JList）；结束侧早于开始项被禁用且不可选
         final Throwable[] err2 = { null };
         final JFrame[] holder2 = { null };
@@ -930,6 +1058,10 @@ public class AstTimePicker extends AstInteractiveComponent {
                     assert javax.swing.SwingUtilities.convertRectangle(tps.get(0).getParent(), tps.get(0).getBounds(), foundP).x
                             < javax.swing.SwingUtilities.convertRectangle(tps.get(1).getParent(), tps.get(1).getBounds(), foundP).x
                             : "起始面板必须在左侧、结束面板在右侧";
+                    // ===== 确认按钮收敛（用户实测缺陷 2②）：区间弹层「确定」必须恰好 1 个 =====
+                    // 修复前起/止两块 TimePanel 各自带一个底部确认按钮 → 面板内出现两个「确定」。
+                    assert countConfirmButtons(foundP) == 1
+                            : "区间弹层确认按钮应恰好 1 个（双面板合并后单条操作栏），实际=" + countConfirmButtons(foundP);
                     TimePanel endTp = tps.get(1);
                     int beforeH = endTp.getSelectedHour(); // 14
                     endTp.selectColumn(0, 8); // h=8 ≤ start(09:00:00) 应禁用，不变
