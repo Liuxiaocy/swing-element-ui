@@ -1385,6 +1385,8 @@ public final class AstMessages {
         DEFAULTS.put("scatter.size", "大小");
         DEFAULTS.put("select.no-match", "无匹配数据");
         DEFAULTS.put("select.selected.count", "已选 {0} 项");
+        DEFAULTS.put("spc.mr.ucl", "MR 上限");
+        DEFAULTS.put("spc.mr.value", "移动极差");
         DEFAULTS.put("table.filter.clear", "清除");
         DEFAULTS.put("table.filter.contains", "包含…");
         DEFAULTS.put("table.filter.title", "筛选");
@@ -1555,6 +1557,12 @@ public final class AstMessages {
         "form.validation.cross.date-after", "form.validation.cross.equals",
     };
 
+    /** i18n 批 4 新增键（2；2026-09-28 SPC MR 副图判异/hover）：三包齐落断言用。
+     *  判异行复用 controlchart.rule/violation/normal（既有键）。 */
+    private static final String[] BATCH4_KEYS = {
+        "spc.mr.value", "spc.mr.ucl",
+    };
+
     /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 四级取值链 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
     public static void main(String[] args) {
         // ① zh 默认值（基础包 = zh-CN 内容）
@@ -1578,6 +1586,11 @@ public final class AstMessages {
         // 批 3 锚点：范围规则文案（数值槽传字符串，分组规避口径同上）
         assert "数量 必须在 1 与 100 之间".equals(getFmt("form.validation.range", "数量", "1", "100"))
                 : "zh form.validation.range=" + getFmt("form.validation.range", "数量", "1", "100");
+        // 批 4 锚点：MR 副图 hover 行名（AstControlChart I-MR 联图）
+        assert "移动极差".equals(get("spc.mr.value"))
+                : "zh spc.mr.value=" + get("spc.mr.value");
+        assert "MR 上限".equals(get("spc.mr.ucl"))
+                : "zh spc.mr.ucl=" + get("spc.mr.ucl");
         Locale zhDefault = getLocale();
         assert Locale.SIMPLIFIED_CHINESE.equals(zhDefault) : "默认 locale 应为 zh-CN: " + zhDefault;
 
@@ -1595,6 +1608,10 @@ public final class AstMessages {
                 : "en required=" + getFmt("form.validation.required", "姓名");
         assert "数量 must be between 1 and 100".equals(getFmt("form.validation.range", "数量", "1", "100"))
                 : "en form.validation.range=" + getFmt("form.validation.range", "数量", "1", "100");
+        assert "Moving range".equals(get("spc.mr.value"))
+                : "en spc.mr.value=" + get("spc.mr.value");
+        assert "MR UCL".equals(get("spc.mr.ucl"))
+                : "en spc.mr.ucl=" + get("spc.mr.ucl");
         for (String k : KEYS) {
             String v = get(k);
             if ("pagination.page".equals(k)) {
@@ -1676,6 +1693,9 @@ public final class AstMessages {
         for (String k : BATCH3_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 3 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH4_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 4 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -1688,6 +1708,9 @@ public final class AstMessages {
         }
         for (String k : BATCH3_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 3 键不得为空串: " + k;
+        }
+        for (String k : BATCH4_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 4 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {
