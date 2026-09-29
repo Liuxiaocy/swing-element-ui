@@ -98,6 +98,10 @@ import java.util.function.Function;
  * JTable 原生行为。AstTableModel 无单元格写 API 且本体不可改（Task 约束），提交值写入
  * 内核<b>编辑覆盖层</b>（raw 行 × 叶子列 → 值），本内核所有取值口（渲染/过滤取值/
  * {@code getValueAt}）覆盖层优先；另经 {@link CellEditListener} 通知门面做持久化。</p>
+ * <p>编辑提交与粘贴事务同时记录<b>撤销/重做单元</b>（一次粘贴 = 一个单元；仅记录实际
+ * 发生变化的格；上限 100 单元超限丢最旧；门面 undo/redo/canUndo/canRedo 落点见
+ * {@link #undoEdit()} / {@link #redoEdit()}）。setRows/clearRows 整体替换时随编辑覆盖层
+ * 同口径清空（{@link #clearUndoHistory()}）；越界项（目标行已删除）撤销时跳过（幂等防御）。</p>
  *
  * <h3>列冻结（2.0 特性补齐 T3：冻结覆盖层 + 事件平移命中重定向）</h3>
  * <p>{@code Fixed.LEFT/RIGHT} 列在水平滚动时固定在视口左/右缘。冻结集合 = 按叶子列序
@@ -194,6 +198,31 @@ class AstTableCore extends JComponent {
     private final Map<Integer, String> filterQueries = new HashMap<Integer, String>();
     /** 编辑覆盖层：(raw 行 << 16) | 叶子列 → 编辑提交值。 */
     private final Map<Long, Object> editOverlay = new HashMap<Long, Object>();
+    /**
+     * 撤销/重做单元：一次单格编辑提交或一次粘贴事务 = 一个单元（仅含<b>实际发生变化的格</b>，
+     * 值相同的跳过——空单元不入栈）。键空间与 {@link #editOverlay} 同源
+     * （{@code (raw 行 << 16) | 叶子列}），撤销/重做即对覆盖层的成对回写。
+     */
+    private static final class UndoUnit {
+        /** 变更格键（(raw << 16) | leafCol），与 oldValues/newValues 逐位对应。 */
+        final long[] keys;
+        /** 各格变更前值（覆盖层 + 桥合成口径，提交时刻捕获）。 */
+        final Object[] oldValues;
+        /** 各格变更后值。 */
+        final Object[] newValues;
+
+        UndoUnit(long[] keys, Object[] oldValues, Object[] newValues) {
+            this.keys = keys;
+            this.oldValues = oldValues;
+            this.newValues = newValues;
+        }
+    }
+    /** 撤销栈（栈顶 = 最近单元）；新编辑提交入栈并清空重做栈（标准分叉语义）。 */
+    private final java.util.ArrayDeque<UndoUnit> undoStack = new java.util.ArrayDeque<UndoUnit>();
+    /** 重做栈（栈顶 = 最近撤销的单元）；新编辑提交后失效清空。 */
+    private final java.util.ArrayDeque<UndoUnit> redoStack = new java.util.ArrayDeque<UndoUnit>();
+    /** 撤销栈上限（单元数；超出丢最旧）。 */
+    private static final int UNDO_LIMIT = 100;
     /** 单元格编辑提交监听（门面持久化钩子）。 */
     private CellEditListener cellEditListener;
     /** 粘贴聚合监听（编辑 V2；单监听 null 清除；首/末行参数为桥行号，门面翻译数据视图行号）。 */
@@ -607,6 +636,87 @@ class AstTableCore extends JComponent {
         editOverlay.clear();
         dirtyRawRows.clear();   // P3：数据整体替换/批量提交/丢弃后脏标记随覆盖层清
         table.repaint();
+    }
+
+    // --- 编辑撤销/重做（undo 栈；门面 undo/redo/canUndo/canRedo 落点）---
+
+    /**
+     * 记录一个撤销单元：入撤销栈（超 {@link #UNDO_LIMIT} 丢最旧）并清空重做栈
+     * （标准分叉语义——新编辑后既有重做分支失效）。空单元（键数为 0）不入栈、
+     * 不清重做栈（无变化即无历史分叉）。
+     */
+    private void recordUndo(long[] keys, Object[] oldValues, Object[] newValues) {
+        if (keys.length == 0) return;
+        redoStack.clear();
+        undoStack.addLast(new UndoUnit(keys, oldValues, newValues));
+        while (undoStack.size() > UNDO_LIMIT) undoStack.removeFirst();
+    }
+
+    /**
+     * 应用一个单元到编辑覆盖层（undo = 回写 oldValues，redo = 回写 newValues）。
+     * 越界防御（幂等）：目标 raw 行或叶子列已越出当前模型（行被删除 / 列结构变更 /
+     * 数据整体替换后残留单元）时<b>跳过该项</b>，其余项照常应用——撤销/重做在边界
+     * 场景下降级为「尽力恢复」，不抛异常。写入同时标脏（覆盖层写入即脏，P3 口径）。
+     */
+    private void applyUndoUnit(UndoUnit u, boolean undo) {
+        int rawRows = src.rawRowCount(), leaves = src.leafCount();
+        for (int i = 0; i < u.keys.length; i++) {
+            long key = u.keys[i];
+            int raw = (int) (key >> 16), leaf = (int) (key & 0xFFFF);
+            if (raw < 0 || raw >= rawRows || leaf < 0 || leaf >= leaves) continue;   // 越界项跳过
+            editOverlay.put(key, undo ? u.oldValues[i] : u.newValues[i]);
+            dirtyRawRows.add(raw);
+        }
+        table.revalidate();
+        table.repaint();
+    }
+
+    /**
+     * 撤销最近一个编辑单元（单格编辑或整次粘贴事务）：值回 oldValues，单元转入重做栈。
+     * 空栈返回 false（无操作）。行/列越界的项跳过（见 {@link #applyUndoUnit}）。
+     *
+     * @return true 如果应用了一个单元
+     */
+    boolean undoEdit() {
+        UndoUnit u = undoStack.pollLast();
+        if (u == null) return false;
+        applyUndoUnit(u, true);
+        redoStack.addLast(u);
+        return true;
+    }
+
+    /**
+     * 重做最近撤销的编辑单元：值回 newValues，单元转回撤销栈。
+     * 空栈返回 false（无操作）。行/列越界的项跳过（见 {@link #applyUndoUnit}）。
+     *
+     * @return true 如果应用了一个单元
+     */
+    boolean redoEdit() {
+        UndoUnit u = redoStack.pollLast();
+        if (u == null) return false;
+        applyUndoUnit(u, false);
+        undoStack.addLast(u);
+        return true;
+    }
+
+    /** 是否存在可撤销单元（栈非空即 true；单元内项可能因越界全部跳过——见 applyUndoUnit）。 */
+    boolean canUndoEdit() { return !undoStack.isEmpty(); }
+
+    /** 是否存在可重做单元。 */
+    boolean canRedoEdit() { return !redoStack.isEmpty(); }
+
+    /** 撤销栈当前单元数（自检栈上限断言口）。 */
+    int undoUnitCount() { return undoStack.size(); }
+
+    /**
+     * 清空撤销/重做栈（无重绘）。门面在数据整体替换（setRows/clearRows）时与
+     * {@link #clearEditOverlay()} 同点调用——单元按 raw 行键控，整体替换后残留单元会
+     * 错挂到同号新行（与 editOverlay 同口径）。批量提交（commitDirtyRows）与丢弃
+     * （discardDirtyRows）<b>不清</b>：撤销仍可恢复/重做刚提交或丢弃的编辑值。
+     */
+    void clearUndoHistory() {
+        undoStack.clear();
+        redoStack.clear();
     }
 
     // --- P3-T2 脏行标记与批量提交 ---
@@ -1150,7 +1260,7 @@ class AstTableCore extends JComponent {
         return v != null ? v : bridge.getValueAt(bridgeRow, leafCol);
     }
 
-    /** 编辑提交（JTable setValueAt 落点）：写覆盖层 + 标脏 + 通知监听。 */
+    /** 编辑提交（JTable setValueAt 落点）：写覆盖层 + 标脏 + 通知监听 + 记撤销单元（值变化时）。 */
     void commitEdit(int viewRow, int leafCol, Object value) {
         if (viewRow < 0 || viewRow >= table.getRowCount()) return;
         int mr = table.convertRowIndexToModel(viewRow);
@@ -1159,6 +1269,10 @@ class AstTableCore extends JComponent {
         int raw = bridge.rawRowOf(mr);
         editOverlay.put(((long) raw << 16) | leafCol, value);
         dirtyRawRows.add(raw);   // P3：写覆盖层即脏
+        if (!java.util.Objects.equals(old, value)) {   // 仅记录实际发生变化的格
+            recordUndo(new long[]{((long) raw << 16) | leafCol},
+                new Object[]{old}, new Object[]{value});
+        }
         if (cellEditListener != null) cellEditListener.cellEdited(raw, leafCol, old, value);
         int vc = table.convertColumnIndexToView(leafCol);
         if (vc >= 0) table.repaint(visualRect(viewRow, vc));   // T3：冻结列按视觉口径重绘（底层矩形已滚出视口）
@@ -1232,15 +1346,28 @@ class AstTableCore extends JComponent {
             }
         }
         if (targets.isEmpty()) return;
-        // 事务写：覆盖层 + 脏行 + 逐格通知
+        // 事务写：覆盖层 + 脏行 + 逐格通知；实际变化的格聚合为<b>一个</b>撤销单元（一个粘贴 = 一个单元，
+        // olds 在事务预转换阶段已先于全部写入捕获——单元内 old = 粘贴前合成值）
+        long[] undoKeys = new long[targets.size()];
+        Object[] undoOlds = new Object[targets.size()];
+        Object[] undoNews = new Object[targets.size()];
+        int undoN = 0;
         for (int k = 0; k < targets.size(); k++) {
             int vr = targets.get(k)[0], raw = targets.get(k)[1], leaf = targets.get(k)[2];
             editOverlay.put(((long) raw << 16) | leaf, values.get(k));
             dirtyRawRows.add(raw);
+            if (!java.util.Objects.equals(olds.get(k), values.get(k))) {   // 值相同的格不入单元
+                undoKeys[undoN] = ((long) raw << 16) | leaf;
+                undoOlds[undoN] = olds.get(k);
+                undoNews[undoN] = values.get(k);
+                undoN++;
+            }
             if (cellEditListener != null) {
                 cellEditListener.cellEdited(raw, leaf, olds.get(k), values.get(k));
             }
         }
+        if (undoN > 0) recordUndo(Arrays.copyOf(undoKeys, undoN),
+            Arrays.copyOf(undoOlds, undoN), Arrays.copyOf(undoNews, undoN));
         table.revalidate();   // 单次重排+重绘
         table.repaint();
         // 编辑 V2：onPasted 聚合通知——粘贴事务成功尾部单次回调（EDT 粘贴动作路径；逐格通知

@@ -40,6 +40,10 @@ import java.util.function.Predicate;
  *   <li>2.0 最小扩展：模型侧选择变更回调 {@link SelectionListener}——1.x 模型无任何通知机制
  *       （静默变更），为恢复「模型侧选择驱动 UI」的 1.x 语义而新增；未注册监听器时
  *       与 1.x 行为完全一致（静默）。</li>
+ *   <li>客户端内建分页：{@link #setPageSize(int)} 在平表视图上切片（重建序：筛选→排序→切片），
+ *       {@link #setPage(int)} / {@link #getPage()} / {@link #getPageCount()} 翻页查询。
+ *       默认关闭（{@code getPageSize()==0}），关闭态一切行为与本特性引入前逐位一致；
+ *       树模式组合 V1 不支持（{@link #setPageSize(int)} 抛 IAE）。</li>
  * </ul>
  *
  * @see AstTable
@@ -136,6 +140,14 @@ public class AstTableModel {
     // --- 筛选（C6）---
     /** 行级筛选谓词；null 表示无筛选。 */
     private Predicate<Object[]> filter = null;
+
+    // --- 分页（客户端内建）---
+    /** 分页大小（每页行数）；<= 0 = 分页关闭（默认，视图 = 筛选/排序全量，行为零变化）。 */
+    private int pageSize = 0;
+    /** 当前页号（1 基；分页关闭时恒 1）。 */
+    private int page = 1;
+    /** 总页数缓存：rebuildView 末段按筛选/排序后的全量行数重算（分页关闭恒 1；空表 1）。 */
+    private int pageCount = 1;
 
     // --- 展开行（C7）：以 raw 行记录展开状态 ---
     /** 已展开的原始行索引集合。 */
@@ -444,6 +456,67 @@ public class AstTableModel {
         this.filter = null;
         rebuildView();
     }
+
+    // --- 分页（客户端内建）---
+
+    /**
+     * 设置客户端分页大小（每页行数），触发视图重建（选择清空——与排序/筛选同口径）。
+     *
+     * <p>切片发生在视图重建链末段：<b>筛选 → 排序 → 切片 {@code [(page-1)*size, page*size)}</b>。
+     * 开启后 {@link #viewRowCount()} 语义 = 当前页行数，全部视图派生物（选择 / 表尾合计
+     * {@link #getSummary(int)} / 门面导出等）随之按当前页取值。页号语义：保持当前页号，
+     * 数据量变化时越界钳到最后一页（{@link #rebuildView()} 末段统一钳制）。</p>
+     *
+     * <p>{@code size <= 0} 关闭分页（默认态）：视图恢复筛选/排序全量，页号归 1，
+     * 行为与未开启分页逐位一致。重复设置同值无特殊处理（照常重建）。</p>
+     *
+     * <p><b>V1 边界</b>：树模式（{@link #isTreeMode()} 为 true，即存在 parentRaw &ge; 0 的
+     * 树形登记）不支持分页——本方法抛 {@link IllegalArgumentException}（AntD 分页也只对平表）。
+     * 反向组合（分页开启后再登记树形行）防御性处理：树分支视图不切片，分页实际失效。</p>
+     *
+     * @param size 每页行数；<= 0 关闭分页
+     * @throws IllegalArgumentException 如果当前处于树模式
+     */
+    public void setPageSize(int size) {
+        if (isTreeMode())
+            throw new IllegalArgumentException("树模式不支持分页（V1 边界，分页仅对平表）");
+        this.pageSize = size;
+        rebuildView();
+    }
+
+    /**
+     * 获取当前分页大小。
+     *
+     * @return 每页行数；<= 0（默认 0）表示分页关闭
+     */
+    public int getPageSize() { return pageSize; }
+
+    /**
+     * 切换到指定页（1 基），触发视图重建（选择清空——与排序/筛选同口径）。
+     * 越界钳制：下界钳到 1；上界在 {@link #rebuildView()} 末段按当前数据量统一钳到
+     * 最后一页（空表钳到 1）。分页关闭时本调用无可见效果（页号存储后在重建中归 1）。
+     *
+     * @param p 目标页号（1 基）
+     */
+    public void setPage(int p) {
+        this.page = Math.max(1, p);
+        rebuildView();
+    }
+
+    /**
+     * 获取当前页号（1 基；分页关闭或空表时恒 1）。
+     *
+     * @return 当前页号
+     */
+    public int getPage() { return page; }
+
+    /**
+     * 获取总页数（按当前筛选/排序后的全量行数与分页大小计算）。
+     * 分页关闭或空表时返回 1。
+     *
+     * @return 总页数（>= 1）
+     */
+    public int getPageCount() { return pageCount; }
 
     // --- 展开行（C7）---
 
@@ -769,6 +842,9 @@ public class AstTableModel {
      * 树分支（spec §2.3）：自根 DFS（登记序），只下钻 {@code treeExpanded} 已展开父层；
      * 兄弟集合按既有 sortLeaf/sortDir 比较器递归重排（父定子随）；筛选自上而下裁剪
      * （节点不过 → 整棵子树不入视图）。
+     * 分页（客户端内建）：平表且 pageSize > 0 时在排序结果上切片
+     * {@code [(page-1)*size, page*size)}，页号越界钳到最后一页（末段统一钳——筛选/排序/
+     * 数据变化后保持页号、只钳越界）；树模式不切片（V1 边界，防御性失效）。
      * 清空当前选择（单选和多选），并通知选择监听（2.0：addRow/setRows/sort/filter/
      * 树展开变更经此路径清空选择时，门面得以同步清空 UI 侧选择，1.x 口径）。
      */
@@ -781,6 +857,16 @@ public class AstTableModel {
                 if (filter == null || filter.test(raw.get(i))) base.add(i);
             }
             sortSiblings(base);
+        }
+        if (pageSize > 0 && !treeMode) {
+            int full = base.size();
+            pageCount = Math.max(1, (full + pageSize - 1) / pageSize);
+            if (page > pageCount) page = pageCount;   // 越界钳到最后一页（空表钳 1）
+            int from = (page - 1) * pageSize;
+            base = new ArrayList<Integer>(base.subList(from, Math.min(from + pageSize, full)));
+        } else {
+            pageCount = 1;
+            page = 1;   // 分页关闭页号归位（重新开启从页 1 起）
         }
         view = base;
         viewGen++;
@@ -984,7 +1070,8 @@ public class AstTableModel {
      * 覆盖树形三层登记与视图口径（spec §6-2/3/4/5 模型级）：收起=根集、expand 后含子、
      * depthOf/hasChildren/parentOf 父链、兄弟递归排序父定子随、筛选自上而下裁剪（双向）、
      * 展开 API（toggle/setRowExpanded/expandAll/collapseAll）与 viewGen 自增、
-     * IAE 三例附值、纯平表 rebuild 逐值同旧（对照实例）。
+     * IAE 三例附值、纯平表 rebuild 逐值同旧（对照实例）；
+     * 客户端分页（默认关闭零变化、页切片/页数/钳制、排序/筛选联动、关闭恢复、空表、树模式 IAE）。
      */
     static void selfCheck() {
         // --- addRows 批量登记（缺陷：逐行 addRow 每行 rebuildView → 万行导入 O(n²)）---
@@ -1162,6 +1249,64 @@ public class AstTableModel {
             : "setRows 平表替换复位树状态";
         tm.clearRows();
         assert !tm.isTreeMode() && tm.viewRowCount() == 0 : "clearRows 复位树状态";
+
+        // --- 客户端内建分页（模型层切片：筛选→排序→切片）---
+        AstTableModel pm = new AstTableModel(Arrays.asList(
+            new AstTableColumn("名称", 120), new AstTableColumn("值", 80)));
+        java.util.List<Object[]> prows = new ArrayList<Object[]>();
+        for (int i = 0; i < 25; i++) prows.add(new Object[]{"r" + i, i});
+        pm.addRows(prows);
+        assert pm.getPageSize() == 0 && pm.getPage() == 1 && pm.getPageCount() == 1
+            : "分页默认关闭（getPageSize=0 / page=1 / pageCount=1）";
+        assert pm.viewRowCount() == 25 : "分页关闭时全量 25 行（默认态零变化）";
+        pm.setPageSize(10);
+        assert pm.viewRowCount() == 10 && pm.getPageCount() == 3 && pm.getPage() == 1
+            : "pageSize=10 → 首页 10 行 / 共 3 页";
+        assert pm.rawRowOf(0) == 0 && pm.rawRowOf(9) == 9 : "页 1 = raw [0,10)";
+        pm.setPage(2);
+        assert pm.getPage() == 2 && pm.viewRowCount() == 10 && pm.rawRowOf(0) == 10
+            : "页 2 首行 = raw 第 11 行（rawRowOf(0)==10）";
+        pm.setPage(3);
+        assert pm.viewRowCount() == 5 && pm.rawRowOf(0) == 20 : "末页 5 行（25 % 10）";
+        pm.setPage(99);
+        assert pm.getPage() == 3 : "setPage 越界钳到最后一页";
+        pm.setPage(0);
+        assert pm.getPage() == 1 : "setPage 下界钳到 1";
+        // 排序先于切片：页 1 = 全序前 10（升序值 0..9）
+        pm.sort(1, AstTableModel.SortDir.ASC);
+        assert pm.getPage() == 1 && pm.viewRowCount() == 10 : "排序触发重建仍钳页 1";
+        int pprev = Integer.MIN_VALUE;
+        for (int v = 0; v < 10; v++) {
+            int val = ((Number) pm.getValueAtView(v, 1)).intValue();
+            assert val > pprev : "分页 + 排序：页内为全序前 10, got " + val;
+            pprev = val;
+        }
+        // 筛选收缩钳页：末页上筛到 2 行 → 页号钳回 1（保持页号语义 + 越界钳制）
+        pm.setPage(3);
+        pm.filter(r -> ((Number) r[1]).intValue() < 2);   // 值 0,1 → 2 行
+        assert pm.getPage() == 1 && pm.viewRowCount() == 2 && pm.getPageCount() == 1
+            : "筛选后页号钳到唯一页";
+        pm.clearFilter();
+        assert pm.getPage() == 1 && pm.getPageCount() == 3
+            : "清筛选回 3 页（钳过的页号不回跳）";
+        // 关闭分页恢复全量
+        pm.setPageSize(0);
+        assert pm.viewRowCount() == 25 && pm.getPageCount() == 1 && pm.getPage() == 1
+            : "setPageSize(0) 关闭分页恢复全量 25 行";
+        // 空表 + 分页：1 页 0 行（页号不越界）
+        AstTableModel pe = new AstTableModel(Arrays.asList(
+            new AstTableColumn("名称", 120), new AstTableColumn("值", 80)));
+        pe.setPageSize(10);
+        assert pe.getPageCount() == 1 && pe.getPage() == 1 && pe.viewRowCount() == 0
+            : "空表分页 = 1 页 0 行";
+        // 树模式组合：V1 不支持（AntD 分页也只对平表）——IAE
+        AstTableModel ptree = new AstTableModel(Arrays.asList(
+            new AstTableColumn("名称", 120), new AstTableColumn("值", 80)));
+        int ptreeRoot = ptree.addRow(-1, new Object[]{"父", 1});
+        ptree.addRow(ptreeRoot, new Object[]{"子", 2});
+        boolean ptreeThrew = false;
+        try { ptree.setPageSize(10); } catch (IllegalArgumentException e) { ptreeThrew = true; }
+        assert ptreeThrew : "树模式 setPageSize 应抛 IllegalArgumentException";
 
         System.out.println("AstTableModel self-check OK");
     }
