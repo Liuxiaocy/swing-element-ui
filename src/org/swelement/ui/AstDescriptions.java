@@ -47,9 +47,10 @@ import java.util.List;
  * 超宽文本省略号（AstTable.clipText 同式惯例；退化槽宽连省略号都放不下时返回空串、
  * 不越槽），截断项悬停显示完整内容（内容显示硬规则：省略号截断 + tooltip，文案按
  * 悬停条目动态解析——P2 起经库内 {@link AstTooltip#attachDynamic} 挂载，样式与库内
- * 自绘统一；悬停停驻时按当前宽度解析，条目/尺寸变更天然免失效）；无编辑交互
- * （静态展示，spec §3——"无 hover/编辑"指 V1 无交互式编辑，截断项 tooltip 按
- * 内容显示硬规则保留，2026-09-24 实施裁定）。
+ * 自绘统一；悬停停驻时按当前宽度解析，条目/尺寸变更天然免失效；弹层锚定<b>悬停
+ * 命中的格子</b>——BELOW 出现在该格下方、放不下翻 ABOVE，不随整组件定位）；
+ * 无编辑交互（静态展示，spec §3——"无 hover/编辑"指 V1 无交互式编辑，截断项
+ * tooltip 按 内容显示硬规则保留，2026-09-24 实施裁定）。
  *
  * <p>V1 范围裁定：静态键值对列表。动态增删条目的局部刷新（数据变更走
  * revalidate+repaint 全量重绘）、value 自定义 renderer、每项独立 loading 均不做。
@@ -111,12 +112,22 @@ public class AstDescriptions extends AstDisplayComponent {
         // 截断项 tooltip（内容显示硬规则）：经库内 AstTooltip.attachDynamic 挂载（P2，
         // 样式与库内自绘统一）。文案按悬停点在停驻到期时动态解析（fullTextAt）——截断与否
         // 依赖当前宽度，只在悬停时计算，条目/尺寸变更天然免失效；未截断/悬停在条目外
-        // provider 返回 null → 不弹（语义与原 ToolTipManager 机制等价）
-        AstTooltip.attachDynamic(this, new java.util.function.Function<Point, String>() {
-            public String apply(Point p) {
-                return p == null ? null : fullTextAt(p.x, p.y);
-            }
-        });
+        // provider 返回 null → 不弹（语义与原 ToolTipManager 机制等价）。
+        // 锚点（用户实测缺陷修复）：弹层以<b>悬停命中的格子</b>为锚（cellRectAt 的槽矩形）
+        // ——BELOW 出现在该格下方、放不下翻 ABOVE，不再以整组件 bounds 定位（此前悬停
+        // 上排格子时 tooltip 出现在描述列表整体下方，锚点与格子脱钩）。
+        AstTooltip.attachDynamic(this,
+                new java.util.function.Function<Point, String>() {
+                    public String apply(Point p) {
+                        return p == null ? null : fullTextAt(p.x, p.y);
+                    }
+                },
+                AnimatedPopup.Direction.BELOW, AstTooltip.Effect.DARK,
+                new java.util.function.Function<Point, Rectangle>() {
+                    public Rectangle apply(Point p) {
+                        return p == null ? null : cellRectAt(p.x, p.y);
+                    }
+                });
     }
 
     // ==================== 公开 API ====================
@@ -367,6 +378,26 @@ public class AstDescriptions extends AstDisplayComponent {
         return null;
     }
 
+    /**
+     * 悬停点命中条目的<b>格子矩形</b>（该条目占用的整条槽：label 子格 ∪ value 子格，
+     * 组件坐标；未命中返回 null）。省略 tooltip 的锚定格（用户实测缺陷修复）：弹层
+     * 相对本矩形定向弹出（BELOW 在格下方、放不下翻 ABOVE），命中判定与
+     * {@link #fullTextAt} 同一槽位口径（单一来源）。
+     */
+    Rectangle cellRectAt(int px, int py) {
+        if (items.isEmpty()) return null;
+        int[][] pos = layoutRows();
+        Rectangle grid = gridRect();
+        for (int i = 0; i < items.size(); i++) {
+            int x0 = colX(grid, pos[i][1]);
+            int x1 = colX(grid, pos[i][1] + pos[i][2]);
+            int y = rowY(grid, pos[i][0]);
+            if (px < x0 || px >= x1 || py < y || py >= y + rowH()) continue;
+            return new Rectangle(x0, y, x1 - x0, rowH());
+        }
+        return null;
+    }
+
     /** label 是否被省略号截断（与 paint 的 clipText maxW 同口径）。 */
     private boolean isLabelClipped(int i, int[][] pos, Rectangle grid) {
         FontMetrics fm = getFontMetrics(theme().getFontCaption());
@@ -557,6 +588,9 @@ public class AstDescriptions extends AstDisplayComponent {
                 : "恢复探针主题现场";
         // ⑻ P2 tooltip 迁移：挂载后 hover 端到端语义探针（AstTooltip 既有测试范式）
         selfCheckTooltipProbe();
+        // ⑼ 省略 tooltip 锚点（用户实测缺陷回归）：弹层须锚定悬停命中的格子（BELOW 带内、
+        //     水平对中本格；下方放不下翻 ABOVE），而非整组件 bounds
+        selfCheckTooltipAnchorProbe();
         System.out.println("AstDescriptions self-check OK");
     }
 
@@ -874,6 +908,165 @@ public class AstDescriptions extends AstDisplayComponent {
             }});
         } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
+    }
+
+    /**
+     * ⑼ 省略 tooltip 锚点探针（用户实测缺陷回归：弹层出现在「描述列表组件」相关位置
+     * 而非悬停格子下方）。两行多列、末格省略 → 合成 mouseMoved 命中末格/首行格 →
+     * 停驻到期后断言共享弹层<b>内容顶缘</b>（bounds.y + shadowPad）落在该格下缘
+     * + 8px（PopupPositioner.MARGIN）带内、<b>内容水平中心</b>对齐该格中心 − shadowPad
+     * （PopupPositioner 以含 2×阴影总尺寸居中、坐标模式落点内缩 shadowPad——与方向
+     * 模式既有口径一致；±2px，lp 坐标独立换算比对）；窗口下方放不下 BELOW 时按方向
+     * 语义翻转为 ABOVE（内容底缘 = 格子上缘 − MARGIN − 2×shadowPad，同口径推导）。锚定格 = 悬停条目的槽矩形（labelRect ∪ valueRect，
+     * 探针独立换算，不依赖实现侧任何锚点 API）。几何前提：窗口/面板布局保证以格为锚
+     * 的 BELOW 原始落点完整入窗（不触发回退链），而以整组件为锚的位置与格位错开
+     * ——锚点回归的区分度所在。
+     */
+    private static void selfCheckTooltipAnchorProbe() {
+        final String longText = "超长备注内容验证锚定格子AnchorText";
+        final int margin = 8;   // PopupPositioner.MARGIN（BELOW/ABOVE 与锚格的间隙，同源常量）
+        final int tol = 2;
+        // 探针一/二：末格（第 1 行）与首行格 —— BELOW 带内 + 水平对中本格
+        anchorProbeCase(longText, margin, tol, false);
+        // 探针三：格子贴窗口下缘 —— BELOW 放不下翻转 ABOVE（内容底缘 = 格子上缘 − 8）
+        anchorProbeCase(longText, margin, tol, true);
+    }
+
+    /**
+     * ⑼ 单个锚点探针用例：3 条目 2 列（第 0/1 条第 0 行、第 2 条第 1 行），第 0/2 条值
+     * 超宽省略（首行/末行各一个截断格）。主断言 hover 末格（第 1 行 col0）中心；
+     * BELOW 用例追查首行格；assertAbove 时把面板压到窗口下缘使 BELOW 放不下。
+     * 收尾（detach/hide/dispose）在外层 finally 的独立 EDT 任务——断言失败也必释放
+     * （防可见窗口挂住自检 JVM，AstCollapse/AstTooltip 同款教训）。
+     */
+    private static void anchorProbeCase(final String longText, final int margin, final int tol,
+                                        final boolean assertAbove) {
+        final JFrame[] jfHolder = {null};
+        final AstDescriptions[] dHolder = {null};
+        edtInvoke(new Runnable() { public void run() {
+            AstDescriptions d = new AstDescriptions(2);   // 构造即挂载 attachDynamic
+            d.addItem("备注甲", longText);                 // 第 0 行 col0，窄槽必截断
+            d.addItem("标签乙", "短值");
+            d.addItem("备注", longText);                   // 第 1 行 col0，窄槽必截断
+            d.setSize(528, 112);                           // 2×pad(24) + 2 列×240 + 2 行×32
+            JFrame jf = new JFrame("AstDescriptions anchor probe");
+            jf.setSize(1000, 600);
+            jf.getContentPane().setLayout(null);
+            // BELOW 用例居中放（格锚 BELOW 原始落点完整入窗）；ABOVE 用例压到窗口下缘
+            d.setBounds(200, assertAbove ? 440 : 40, 528, 112);
+            jf.getContentPane().add(d);
+            jfHolder[0] = jf;
+            dHolder[0] = d;
+            jf.setVisible(true);
+            hoverCellCenter(d, 2);
+        }});
+        try {
+            dwellWait();
+            edtInvoke(new Runnable() { public void run() {
+                AstDescriptions d = dHolder[0];
+                AnimatedPopup shown = findShownPopup(jfHolder[0]);
+                assert shown != null : "⑼ 截断格 hover 后应弹出共享 tooltip 弹层";
+                // 锚定格（lp 坐标，独立换算）与弹层内容 bounds（lp 坐标）
+                Rectangle cell = SwingUtilities.convertRectangle(d, itemSlotRect(d, 2),
+                        jfHolder[0].getLayeredPane());
+                int contentTop = shown.getY() + AnimatedPopup.shadowPad();
+                int contentCenterX = shown.getX() + AnimatedPopup.shadowPad()
+                        + (shown.getWidth() - 2 * AnimatedPopup.shadowPad()) / 2;
+                // 水平期望 = 格子中心 − shadowPad：PopupPositioner 以含 2×阴影的总尺寸居中、
+                // 坐标模式落点内缩 shadowPad —— 与方向模式（既有全部 tooltip）同一口径
+                int centerExpect = cell.x + cell.width / 2 - AnimatedPopup.shadowPad();
+                if (assertAbove) {
+                    // ABOVE 翻转：内容底缘 = 格子上缘 − MARGIN − 2×shadowPad（同口径推导）
+                    int contentBottom = shown.getY() + shown.getHeight() - AnimatedPopup.shadowPad();
+                    assert Math.abs(contentBottom - (cell.y - margin - 2 * AnimatedPopup.shadowPad())) <= tol
+                            : "⑼ ABOVE 翻转：弹层内容底缘应在格子上缘下方带内（同 PopupPositioner 口径）, got "
+                              + contentBottom + " cellTop=" + cell.y;
+                    assert contentTop < cell.y : "⑼ ABOVE：弹层应在格子上方";
+                } else {
+                    assert Math.abs(contentTop - (cell.y + cell.height + margin)) <= tol
+                            : "⑼ BELOW：弹层内容顶缘应在格子下缘+" + margin + " 带内, got "
+                              + contentTop + " cellBottom=" + (cell.y + cell.height);
+                    assert Math.abs(contentCenterX - centerExpect) <= tol
+                            : "⑼ 弹层水平中心应与悬停格子中心对齐（不得锚到整组件中心）, got "
+                              + contentCenterX + " expect=" + centerExpect;
+                }
+            }});
+            if (!assertAbove) {
+                // 首行截断格一例：换 hover → 重新停驻 → 同口径断言（BELOW 带内 + 对中本格）
+                edtInvoke(new Runnable() { public void run() {
+                    dHolder[0].dispatchEvent(new MouseEvent(dHolder[0], MouseEvent.MOUSE_EXITED,
+                            System.currentTimeMillis(), 0, -1, -1, 0, false));
+                    AstTooltip.hideSharedForTest();
+                    hoverCellCenter(dHolder[0], 0);
+                }});
+                dwellWait();
+                edtInvoke(new Runnable() { public void run() {
+                    AstDescriptions d = dHolder[0];
+                    AnimatedPopup shown = findShownPopup(jfHolder[0]);
+                    assert shown != null : "⑼ 首行截断格 hover 后应弹出共享 tooltip 弹层";
+                    Rectangle first = SwingUtilities.convertRectangle(d, itemSlotRect(d, 0),
+                            jfHolder[0].getLayeredPane());
+                    int contentTop = shown.getY() + AnimatedPopup.shadowPad();
+                    int contentCenterX = shown.getX() + AnimatedPopup.shadowPad()
+                            + (shown.getWidth() - 2 * AnimatedPopup.shadowPad()) / 2;
+                    int centerExpect = first.x + first.width / 2 - AnimatedPopup.shadowPad();
+                    assert Math.abs(contentTop - (first.y + first.height + margin)) <= tol
+                            : "⑼ 首行格：弹层内容顶缘应在格子下缘+" + margin + " 带内（不得锚到整组件下缘）, got "
+                              + contentTop + " firstCellBottom=" + (first.y + first.height);
+                    assert Math.abs(contentCenterX - centerExpect) <= tol
+                            : "⑼ 首行格：弹层水平中心应与格子中心对齐（同 PopupPositioner 口径）, got "
+                              + contentCenterX + " expect=" + centerExpect;
+                }});
+            }
+        } finally {
+            edtInvoke(new Runnable() { public void run() {
+                if (dHolder[0] != null) AstTooltip.detach(dHolder[0]);
+                AstTooltip.hideSharedForTest();
+                if (jfHolder[0] != null) jfHolder[0].dispose();
+            }});
+        }
+    }
+
+    /** ⑼ 探针辅助：合成 ENTERED+MOVED 停驻在条目 i 槽中心（首次进入即计时）。 */
+    private static void hoverCellCenter(AstDescriptions d, int i) {
+        Rectangle r = itemSlotRect(d, i);
+        int px = r.x + r.width / 2, py = r.y + r.height / 2;
+        d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_ENTERED,
+                System.currentTimeMillis(), 0, px, py, 0, false));
+        d.dispatchEvent(new MouseEvent(d, MouseEvent.MOUSE_MOVED,
+                System.currentTimeMillis(), 0, px, py, 0, false));
+    }
+
+    /** ⑼ 探针辅助：停驻等待（SHOW_DELAY_MS + 余量，AstTooltip 既有范式）。 */
+    private static void dwellWait() {
+        try { Thread.sleep(AstTooltip.SHOW_DELAY_MS + 150); } catch (InterruptedException ignore) {}
+    }
+
+    /** ⑼ 探针辅助：EDT 同步执行（异常包装上抛）。 */
+    private static void edtInvoke(Runnable r) {
+        try {
+            SwingUtilities.invokeAndWait(r);
+        } catch (Throwable t) {
+            throw new RuntimeException(t.getCause() != null ? t.getCause() : t);
+        }
+    }
+
+    /** ⑼ 探针辅助：分层窗格内当前显示的 AnimatedPopup（无则 null）。 */
+    private static AnimatedPopup findShownPopup(JFrame jf) {
+        JLayeredPane lp = jf.getLayeredPane();
+        for (int i = 0; i < lp.getComponentCount(); i++) {
+            Component c = lp.getComponent(i);
+            if (c instanceof AnimatedPopup) return (AnimatedPopup) c;
+        }
+        return null;
+    }
+
+    /** ⑼ 探针用：条目 i 的槽矩形（label ∪ value，组件坐标）——tooltip 应锚定的「格子」。 */
+    private static Rectangle itemSlotRect(AstDescriptions d, int i) {
+        Rectangle lr = d.labelRect(i), vr = d.valueRect(i);
+        int x0 = Math.min(lr.x, vr.x);
+        int x1 = Math.max(lr.x + lr.width, vr.x + vr.width);
+        return new Rectangle(x0, lr.y, x1 - x0, lr.height);
     }
 
     /** IAE 断言助手：应抛且消息含指定片段（house rule：消息附 offending 值）。 */
