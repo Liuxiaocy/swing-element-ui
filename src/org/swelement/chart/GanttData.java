@@ -9,6 +9,7 @@ import java.util.List;
  * <p>
  * 构造时防御拷贝：外层 {@code rows} 与每个行内 List 均拷贝为新 ArrayList
  * （{@link GanttBar} 自身 final 不可变，行内存引用即可）；getter 返回不可变视图。
+ * {@link #setBar} 为唯一变更口（拖拽调度提交路径——整实例替换，不派发通知）。
  * 时间值允许任意 long（不校验"合理 epoch"，业务可建相对时间轴做单测）；
  * 无任何条时 {@link #getTimeMin()}/{@link #getTimeMax()} 返回 0/0（javadoc 注明）。
  * 类别注册表在组件层（chart/ 零 UI 依赖裁定，P2-A 同裁定）。
@@ -93,6 +94,29 @@ public final class GanttData {
 
     /** 行标签不可变视图。 */
     public List<String> getRowLabels() { return Collections.unmodifiableList(rowLabels); }
+
+    /**
+     * 替换行内条（AstGantt 拖拽调度提交路径）。{@link GanttBar} 不可变 → 整实例替换；
+     * 不派发变更通知（数据层无监听机制——组件层提交后自行 repaint）。
+     *
+     * @param r   行号
+     * @param b   行内条序号（绘制顺序位）
+     * @param bar 新条；null → IllegalArgumentException
+     * @throws IndexOutOfBoundsException r/b 越界（消息附 r/b/行内条数，getBar 同口径）
+     */
+    public void setBar(int r, int b, GanttBar bar) {
+        if (bar == null) throw new IllegalArgumentException("bar cannot be null");
+        if (r < 0 || r >= rows.size()) {
+            throw new IndexOutOfBoundsException("row index out of bounds: r=" + r
+                    + " (rows=" + rows.size() + ")");
+        }
+        List<GanttBar> row = rows.get(r);
+        if (b < 0 || b >= row.size()) {
+            throw new IndexOutOfBoundsException("bar index out of bounds: b=" + b
+                    + " (bars=" + row.size() + " r=" + r + ")");
+        }
+        row.set(b, bar);
+    }
 
     /**
      * 全部条起始时刻的最小值；无任何条时返回 0（spec §2：空数据极值 0/0）。
@@ -207,6 +231,24 @@ public final class GanttData {
                 java.util.Collections.singletonList(new java.util.ArrayList<GanttBar>());
         GanttData blank = new GanttData(java.util.Arrays.asList("M1"), noBars);
         assert blank.getTimeMin() == 0L && blank.getTimeMax() == 0L : "有行无条极值 0/0";
+        // setBar（AstGantt 拖拽调度提交路径）：整实例替换 / null IAE / 越界 IOOBE 附 r/b / 极值跟随
+        d2.setBar(0, 0, new GanttBar(200L, 400L, "A2", 2));
+        assert d2.getBar(0, 0).getLabel().equals("A2") && d2.getBar(0, 0).getEndMs() == 400L
+                : "setBar 整实例替换（GanttBar 不可变）";
+        assert d2.getTimeMin() == 200L : "极值随 setBar 重算（min 500→200）";
+        assert d2.getTimeMax() == 5000L : "极值随 setBar 重算（max 不变）";
+        d2.setBar(0, 0, new GanttBar(1000L, 3000L, "A", 1)); // 还原，后续断言现场干净
+        threw = false;
+        try { d2.setBar(0, 0, null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setBar null 应抛 IAE";
+        threw = false;
+        try { d2.setBar(2, 0, new GanttBar(0L, 1L, "X", 1)); }
+        catch (IndexOutOfBoundsException e) { threw = e.getMessage().contains("r=2"); }
+        assert threw : "setBar 行越界应抛 IOOBE 附 r";
+        threw = false;
+        try { d2.setBar(0, 2, new GanttBar(0L, 1L, "X", 1)); }
+        catch (IndexOutOfBoundsException e) { threw = e.getMessage().contains("b=2"); }
+        assert threw : "setBar 条越界应抛 IOOBE 附 b";
         // 零 UI 依赖：公共 API 面（字段/方法签名类型）不得引用 UI 包
         for (java.lang.reflect.Field f : GanttData.class.getDeclaredFields()) {
             assert !isUiType(f.getType()) : "零 UI 依赖（字段 " + f.getName() + "）";
