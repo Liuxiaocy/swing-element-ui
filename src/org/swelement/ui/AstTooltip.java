@@ -53,6 +53,13 @@ public class AstTooltip {
      */
     private static final WeakHashMap<JComponent, Function<Point, String>> dynamicProviders =
             new WeakHashMap<JComponent, Function<Point, String>>();
+    /**
+     * 动态锚点（{@link #attachDynamic(JComponent, Function, AnimatedPopup.Direction, Effect, Function)}
+     * 五参重载）：悬停点 → 锚定矩形（组件坐标；null = 该点无锚，回落整组件 bounds 定位）。
+     * 弱键理由同 {@link #dynamicProviders}。
+     */
+    private static final WeakHashMap<JComponent, Function<Point, Rectangle>> dynamicAnchors =
+            new WeakHashMap<JComponent, Function<Point, Rectangle>>();
     /** 各动态目标最近悬停点（组件坐标；弱键理由同 {@link #dynamicProviders}）。 */
     private static final WeakHashMap<JComponent, Point> lastMouse = new WeakHashMap<JComponent, Point>();
     /**
@@ -254,6 +261,24 @@ public class AstTooltip {
      */
     public static void attachDynamic(JComponent target, Function<Point, String> provider,
                                      AnimatedPopup.Direction dir, Effect effect) {
+        attachDynamic(target, provider, dir, effect, null);
+    }
+
+    /**
+     * 包内扩展：带<b>锚定矩形解析器</b>的动态 tooltip（自绘网格组件的格级锚定——
+     * 如 AstDescriptions 省略条目 tooltip 锚定悬停格子，而非整组件 bounds）。
+     * provider/停驻计时/移动即收起等语义与
+     * {@link #attachDynamic(JComponent, Function, AnimatedPopup.Direction, Effect)} 完全一致，
+     * 区别仅在显示定位：停驻到期显示时按当前悬停点调用 {@code anchor} 解析锚定矩形
+     * （组件坐标；返回 null = 该点无锚，回落既有整组件 bounds 定位），弹层相对<b>该矩形</b>
+     * 按方向弹出——BELOW 为主、放不下翻 ABOVE 的回退链与窗口内钳制语义同
+     * AnimatedPopup 方向模式（PopupPositioner + 分层窗格约束面）。
+     *
+     * @param anchor 悬停点 → 锚定矩形（null 解析器 = 不锚定，同四参行为）
+     */
+    static void attachDynamic(JComponent target, Function<Point, String> provider,
+                              AnimatedPopup.Direction dir, Effect effect,
+                              Function<Point, Rectangle> anchor) {
         if (target == null) throw new IllegalArgumentException("target JComponent must not be null");
         if (provider == null) throw new IllegalArgumentException("tooltip text provider must not be null");
         if (dir == null) throw new IllegalArgumentException("direction must not be null");
@@ -263,6 +288,9 @@ public class AstTooltip {
         // 文案在显示时刻经 provider 按悬停点解析（见 showPopupFor 动态分支）
         attached.put(target, new Attached("", dir, effect));
         dynamicProviders.put(target, provider);
+        if (anchor != null) {
+            dynamicAnchors.put(target, anchor);
+        }
         MouseAdapter ma = new MouseAdapter() {
             @Override public void mouseEntered(MouseEvent e) {
                 lastMouse.put(target, e.getPoint());
@@ -306,6 +334,7 @@ public class AstTooltip {
         if (t != null) t.stop();
         attached.remove(target);
         dynamicProviders.remove(target);
+        dynamicAnchors.remove(target);
         lastMouse.remove(target);
         if (currentInvoker == target) {
             sharedPopup.hideWithAnimation(null);
@@ -361,9 +390,9 @@ public class AstTooltip {
         if (!target.isShowing()) return;
         // 动态分支：文案在显示时刻按当前悬停点解析（null = 该点无提示内容 → 不显示）
         Function<Point, String> provider = dynamicProviders.get(target);
+        Point p = lastMouse.get(target);
         String text;
         if (provider != null) {
-            Point p = lastMouse.get(target);
             text = p == null ? null : provider.apply(p);
             if (text == null) return;
             maxBalloonWidth = relaxedMaxWidth(text);
@@ -382,7 +411,48 @@ public class AstTooltip {
         // （balloon 首选尺寸 fm.height+12 × 文本宽+24 + 2×阴影外扩），
         // 气泡实际留白即 getPreferredSize 里的 6px 上下 / 12px 左右。
         balloon.setSize(balloon.getPreferredSize());
-        sharedPopup.show(target, at.dir);
+        // 动态锚点（格级锚定）：悬停点解析锚定矩形 → 相对该矩形定向弹出；
+        // 无锚解析器 / 该点无锚 → 既有整组件 bounds 定位（行为不变）
+        Rectangle anchorRect = null;
+        Function<Point, Rectangle> anchor = dynamicAnchors.get(target);
+        if (anchor != null && p != null) {
+            anchorRect = anchor.apply(p);
+        }
+        if (anchorRect != null) {
+            showAnchored(target, anchorRect, at.dir);
+        } else {
+            sharedPopup.show(target, at.dir);
+        }
+    }
+
+    /**
+     * 锚定矩形定位显示（{@link #dynamicAnchors} 路径）：锚定矩形换算到屏幕后作为
+     * invokerRect 跑 {@link PopupPositioner}（BELOW 主方向、放不下翻 ABOVE/对侧的
+     * 回退链），约束面与最终钳制同 {@code AnimatedPopup.show(Component, Direction)}
+     * 的窗口内定位（宿主分层窗格屏幕矩形——弹层不越窗口边缘即不被裁剪）；
+     * 落点换回宿主坐标后经坐标模式 {@code show(invoker, x, y)} 挂载（r.location 即
+     * 弹层内容顶缘，与方向模式的换算口径一致）。
+     */
+    private static void showAnchored(JComponent target, Rectangle anchor, AnimatedPopup.Direction dir) {
+        Window w = SwingUtilities.getWindowAncestor(target);
+        if (!(w instanceof RootPaneContainer)) return;
+        JLayeredPane lp = ((RootPaneContainer) w).getLayeredPane();
+        Dimension size = sharedPopup.getPreferredSize();
+        Point anchorTopLeft = new Point(anchor.x, anchor.y);
+        SwingUtilities.convertPointToScreen(anchorTopLeft, target);   // 原地换算（void 返回）
+        Rectangle anchorScreen = new Rectangle(anchorTopLeft, anchor.getSize());
+        Rectangle host = new Rectangle(lp.getLocationOnScreen(), lp.getSize());
+        if (host.width <= 0 || host.height <= 0) {
+            // 分层窗格未定界的极端兜底：退回默认屏约束（AnimatedPopup 同款退路）
+            host = GraphicsEnvironment.getLocalGraphicsEnvironment()
+                    .getDefaultScreenDevice().getDefaultConfiguration().getBounds();
+        }
+        PopupPositioner.Result r = new PopupPositioner(size, host).calc(anchorScreen, dir);
+        int x = Math.max(host.x, Math.min(r.location.x, host.x + host.width - size.width));
+        int y = Math.max(host.y, Math.min(r.location.y, host.y + host.height - size.height));
+        Point p = new Point(x, y);
+        SwingUtilities.convertPointFromScreen(p, target);
+        sharedPopup.show(target, p.x, p.y);
     }
 
     /**

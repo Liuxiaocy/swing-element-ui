@@ -8,17 +8,21 @@ import org.swelement.framework.AstDisplayComponent;
 import org.swelement.framework.util.AstMessages;
 
 import javax.swing.JFileChooser;
+import javax.swing.JFrame;
 import javax.swing.SwingUtilities;
 import javax.swing.ToolTipManager;
 import javax.swing.TransferHandler;
 import java.awt.BasicStroke;
 import java.awt.Color;
+import java.awt.Component;
+import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Point;
 import java.awt.Rectangle;
+import java.awt.Window;
 import java.awt.datatransfer.DataFlavor;
 import java.awt.datatransfer.Transferable;
 import java.awt.dnd.DropTarget;
@@ -611,7 +615,10 @@ public class AstUpload extends AstDisplayComponent {
 
     // ==================== 内部：入口交互 ====================
 
-    /** 「选择文件」→ JFileChooser（多选、FILES_ONLY、acceptFilter 应用）。 */
+    /**
+     * 「选择文件」→ JFileChooser（多选、FILES_ONLY、acceptFilter 应用）。
+     * approve 后的入库链经 {@link #enqueuePicked}（空选集守卫 + 统一走 addFiles）。
+     */
     private void installPickAction() {
         pickBtn.addActionListener(new java.awt.event.ActionListener() {
             @Override
@@ -634,7 +641,7 @@ public class AstUpload extends AstDisplayComponent {
                     });
                 }
                 if (chooser.showOpenDialog(AstUpload.this) == JFileChooser.APPROVE_OPTION) {
-                    addFiles(chooser.getSelectedFiles());   // 守卫/过滤/限额统一走 addFiles
+                    enqueuePicked(chooser.getSelectedFiles());   // 守卫/过滤/限额统一走 addFiles
                 }
             }
         });
@@ -644,6 +651,24 @@ public class AstUpload extends AstDisplayComponent {
                 clearFinished();
             }
         });
+    }
+
+    /**
+     * 「文件已选择」处理入口（选择按钮 approve 后的入库链；自检直调本方法断言
+     * 入队/状态机/handler 推进——文件选择器不可无头合成）。空选集/空数组<b>静默
+     * 无操作</b>：JFileChooser approve 的极端路径（如文件名框键入不存在的文件名）
+     * 下 {@code getSelectedFiles()} 可能为空，此前直接透传 {@link #addFiles} 会在
+     * ActionListener 内抛 IAE 且被 EDT 事件派发吞掉（控制台独报错、用户视角
+     * 「点了没反应」）；非空集走 addFiles 统一守卫/过滤/限额口径。
+     *
+     * @param chosen chooser 选中的文件（可 null/空——静默无操作）
+     * @return 本次因超出限额被拒的数量（无文件入库时 0）
+     */
+    int enqueuePicked(File[] chosen) {
+        if (chosen == null || chosen.length == 0) {
+            return 0;   // 空选集：无文件可入库，不抛（守卫在 addFiles 之上一道）
+        }
+        return addFiles(chosen);
     }
 
     /** 行内命中：重试链接 → retry；× → remove（命中矩形 = 绘制登记矩形）。 */
@@ -1863,7 +1888,130 @@ public class AstUpload extends AstDisplayComponent {
         }
         assert savedTheme.equals(theme().getName()) : "自检后主题现场应恢复";
 
+        // ---- ⑭ 选择路径端到端（真实窗口 + 真实 JFileChooser：用户实测「点按钮没反应」回归）----
+        // 合成点击「选择文件」→ ActionListener 真实执行 → JFileChooser 模态对话框弹出
+        // （后台扫描线程捕获并 dispose 解除模态阻塞——模态泵期间 EDT 仍派发事件）。
+        // 证明按钮→监听器→选择器接线完好（空选集守卫在 ⑮，状态机在 ⑮⑯）。
+        edtr(new Runnable() { public void run() {
+            final AstUpload p = new AstUpload();
+            final JFrame jf = new JFrame("AstUpload pick e2e self-check");
+            final boolean[] chooserSeen = {false};
+            try {
+                jf.setSize(500, 300);
+                jf.getContentPane().setLayout(null);
+                p.setBounds(20, 20, 440, 200);
+                jf.getContentPane().add(p);
+                jf.setVisible(true);   // 层级 validate → doLayout → pickBtn 定界
+                Thread closer = new Thread(new Runnable() { public void run() {
+                    long deadline = System.currentTimeMillis() + 5000;
+                    while (System.currentTimeMillis() < deadline) {
+                        for (final Window w : Window.getWindows()) {
+                            if (w instanceof javax.swing.JDialog && w.isVisible()
+                                    && containsFileChooser(w)) {
+                                chooserSeen[0] = true;
+                                try {
+                                    SwingUtilities.invokeAndWait(new Runnable() { public void run() { w.dispose(); }});
+                                } catch (Exception ignore) {}
+                                return;
+                            }
+                        }
+                        try { Thread.sleep(25); } catch (InterruptedException ignore) { return; }
+                    }
+                }}, "astupload-chooser-closer");
+                closer.start();
+                final java.awt.Component pick = p.pickBtn;
+                int px = pick.getWidth() / 2, py = pick.getHeight() / 2;
+                long when = System.currentTimeMillis();
+                pick.dispatchEvent(new MouseEvent(pick, MouseEvent.MOUSE_PRESSED, when, 0,
+                        px, py, 1, false, MouseEvent.BUTTON1));
+                pick.dispatchEvent(new MouseEvent(pick, MouseEvent.MOUSE_RELEASED, when, 0,
+                        px, py, 1, false, MouseEvent.BUTTON1));
+                try { closer.join(6000); } catch (InterruptedException ignore) {}
+                assert chooserSeen[0] : "⑭ 点击「选择文件」应真实弹出 JFileChooser（选择路径接线）";
+                assert p.getItems().isEmpty() : "⑭ 对话框被 dispose（DISAPPROVE）不入队";
+            } finally {
+                jf.dispose();
+            }
+        }});
+
+        // ---- ⑮ choose 后处理入口：文件已选择 → 入队 → handler 推进全链 + 空选集守卫 ----
+        final File fp = tempFile();
+        edtr(new Runnable() { public void run() {
+            AstUpload up = new AstUpload();
+            final int[] uploads = {0};
+            up.setUploadHandler(new AstUpload.UploadHandler() {
+                public void upload(AstUpload.Item item, AstUpload.Callback cb) {
+                    uploads[0]++;
+                    cb.progress(40);
+                    cb.success();
+                }
+            });
+            int rejected = up.enqueuePicked(new File[]{fp});
+            assert rejected == 0 : "⑮ choose 入口：无超限拒绝";
+            assert up.getItems().size() == 1 : "⑮ choose 入口：文件入队";
+            assert up.getItems().get(0).getStatus() == AstUpload.Item.Status.SUCCESS
+                    : "⑮ choose 入口：WAITING→UPLOADING→SUCCESS 全链推进, got "
+                      + up.getItems().get(0).getStatus();
+            assert uploads[0] == 1 : "⑮ choose 入口：handler 被调用（登记即 dispatch）";
+            // 空选集守卫（approve 极端路径）：空数组/null 静默无操作——不得抛 IAE
+            // 穿透 ActionListener（此前直接透传 addFiles 会被 EDT 派发吞掉）
+            up.enqueuePicked(new File[0]);
+            up.enqueuePicked(null);
+            assert up.getItems().size() == 1 : "⑮ 空选集静默无操作（无入队、无 IAE）";
+        }});
+
+        // ---- ⑯ 拖拽路径状态机（importData + handler：drop → 入队 → UPLOADING → SUCCESS）----
+        edtr(new Runnable() { public void run() {
+            final File fd2 = tempFile("astup-drop-sm", ".pdf");
+            final int[] uploads = {0};
+            AstUpload pd = new AstUpload();
+            pd.setUploadHandler(new AstUpload.UploadHandler() {
+                public void upload(AstUpload.Item item, AstUpload.Callback cb) {
+                    uploads[0]++;
+                    cb.success();
+                }
+            });
+            Transferable fileList = new Transferable() {
+                public DataFlavor[] getTransferDataFlavors() {
+                    return new DataFlavor[]{DataFlavor.javaFileListFlavor};
+                }
+
+                public boolean isDataFlavorSupported(DataFlavor flavor) {
+                    return DataFlavor.javaFileListFlavor.equals(flavor);
+                }
+
+                public Object getTransferData(DataFlavor flavor) {
+                    return java.util.Arrays.asList((Object) fd2);
+                }
+            };
+            assert pd.getTransferHandler().canImport(new TransferHandler.TransferSupport(pd, fileList))
+                    : "⑯ 文件列表 flavor 可导入";
+            assert pd.getTransferHandler().importData(new TransferHandler.TransferSupport(pd, fileList))
+                    : "⑯ drop 导入成功";
+            assert uploads[0] == 1 : "⑯ drop 即触发 handler（登记即 dispatch）";
+            assert pd.getItems().size() == 1
+                    && pd.getItems().get(0).getStatus() == AstUpload.Item.Status.SUCCESS
+                    : "⑯ drop 路径状态机推进至 SUCCESS, got "
+                      + (pd.getItems().isEmpty() ? "empty" : pd.getItems().get(0).getStatus());
+        }});
+
         System.out.println("AstUpload self-check OK");
+    }
+
+    /** ⑭ 探针辅助：窗口组件树内是否含 JFileChooser（locale 无关的 chooser 识别）。 */
+    private static boolean containsFileChooser(Window w) {
+        java.util.Queue<Container> q = new java.util.LinkedList<Container>();
+        q.add(w);
+        while (!q.isEmpty()) {
+            Container c = q.poll();
+            if (c instanceof JFileChooser) return true;
+            for (int i = 0; i < c.getComponentCount(); i++) {
+                Component ch = c.getComponent(i);
+                if (ch instanceof JFileChooser) return true;
+                if (ch instanceof Container) q.add((Container) ch);
+            }
+        }
+        return false;
     }
 
     /**
