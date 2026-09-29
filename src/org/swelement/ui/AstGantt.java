@@ -9,13 +9,19 @@ import org.swelement.framework.AstAbstractComponent;
 import org.swelement.framework.AstDisplayComponent;
 
 import javax.swing.Timer;
+import java.awt.AWTEvent;
 import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Toolkit;
+import java.awt.event.AWTEventListener;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.Rectangle2D;
@@ -23,7 +29,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * 只读甘特图（P2-B spec §3）：左侧资源行标签列 + 顶部时间轴 + 状态色块条 + 当前线 + 条悬停气泡。
+ * 甘特图（P2-B spec §3；V2 备案兑现：拖拽调度，默认关闭）：左侧资源行标签列 + 顶部时间轴 +
+ * 状态色块条 + 当前线 + 条悬停气泡 + 拖拽调度。
  * <ul>
  *   <li><b>布局</b>：标签列宽 = 最宽行标签（fontBase 度量，上限 {@link #LABEL_MAX_W}=160px
  *       省略号）+ spaceXs 内边距；时间轴带 = caption 字高 + spaceXs；行高 {@link #ROW_H}=32
@@ -50,7 +57,16 @@ import java.util.Map;
  *       {@code 行标签 · 条标签 · 起始 ~ 结束}（区间格式自适应条时长）；移出/换条收旧。
  *       AstTimeline/AstWaferMap 静态 AnimatedPopup+balloon 先例（共享弹层，收尾须强制收起
  *       防 JVM 挂住）。</li>
- *   <li><b>V1 边界</b>：拖拽调度/缩放平移/依赖箭头 = V2（spec §1/§3 范围裁定）。</li>
+ *   <li><b>拖拽调度（V2 备案兑现，默认关闭）</b>：{@link #setDragEnabled}(true) 开启——
+ *       条身按住水平拖动 = 整体平移（起止同移）；条两端 8px 热区 = 单端调整（最小条长 1ms =
+ *       GanttBar endMs&gt;startMs 契约）；像素↔时间换算与绘制共用同一比例尺（msAt/xAt 同源，
+ *       防漂移）；拖动中条实时预览（<b>不写数据</b>——防 domain 随数据重算的反馈环）且 hover
+ *       气泡抑制；越界钳制到按下时刻的时间域（domain ±5% 边距）；松开提交——GanttData.setBar
+ *       写回 + {@link ScheduleListener} 回调新旧起止（恰好一次；原地点击/ESC/中途关闸/换数据
+ *       不触发）；ESC 取消还原（Toolkit KEY_EVENT_MASK 系统级键监听，焦点无关——AnimatedPopup
+ *       Esc 同路径；拖拽期挂/结束摘，不泄漏）。<b>默认 false = 零变化</b>（渲染与事件行为与
+ *       未开启时逐位一致，自检 D1 断言）。</li>
+ *   <li><b>边界</b>：缩放平移/依赖箭头仍 V2+（spec §1/§3 范围裁定）。</li>
  * </ul>
  */
 public class AstGantt extends AstDisplayComponent {
@@ -84,6 +100,35 @@ public class AstGantt extends AstDisplayComponent {
     private GanttData data;
     private Long nowLine;
     private final Map<Integer, Category> categories = new LinkedHashMap<Integer, Category>();
+
+    // ---- 拖拽调度（V2 备案兑现；默认关闭 = 零变化） ----
+    /** 端点热区（px）：条两端 8px 内按下 = 单端调整。 */
+    private static final int EDGE_HOT_PX = 8;
+    /** 命中容差（px）：极窄条（1ms → 0~1px 宽）左右各放 2px 可抓。 */
+    private static final int HIT_SLOP_PX = 2;
+    /** 最小条时长（ms）：GanttBar 契约 endMs &gt; startMs → 单端拖拽钳制的最小宽度。 */
+    private static final long MIN_BAR_MS = 1L;
+    /** 拖拽模式：无 / 整体平移 / 调起点 / 调终点。 */
+    private static final int DRAG_NONE = 0, DRAG_MOVE = 1, DRAG_START = 2, DRAG_END = 3;
+
+    private boolean dragEnabled = false;
+    private ScheduleListener scheduleListener;
+    private int dragMode = DRAG_NONE, dragRow = -1, dragBar = -1;
+    private long dragOrigStart, dragOrigEnd;   // 按下时刻的原始起止（提交/取消的基准）
+    private long dragCurStart, dragCurEnd;     // 拖动中的预览起止（实时跟随）
+    private long dragDomMin, dragDomMax;       // 按下时刻的时间域（越界钳制目标，不随预览抖动）
+    private long dragGrabMs;                   // 按下点的 ms（整体平移的位移基准）
+
+    /** ESC 取消监听：拖拽期挂 Toolkit（KEY_EVENT_MASK，焦点无关）/ 结束即摘（防泄漏）。 */
+    private final AWTEventListener escListener = new AWTEventListener() {
+        public void eventDispatched(AWTEvent ev) {
+            if (dragMode == DRAG_NONE) return;
+            if (ev instanceof KeyEvent && ev.getID() == KeyEvent.KEY_PRESSED
+                    && ((KeyEvent) ev).getKeyCode() == KeyEvent.VK_ESCAPE) {
+                cancelDrag();
+            }
+        }
+    };
 
     // ---- hover 状态（气泡泡层为静态共享，AstTimeline/AstWaferMap 先例） ----
     private int hoverRow = -1, hoverBar = -1;
@@ -133,6 +178,7 @@ public class AstGantt extends AstDisplayComponent {
         super();
         resetCategories();
         initHover();
+        initDrag();
     }
 
     // ==================== 数据 / 类别 / 当前线 ====================
@@ -140,11 +186,13 @@ public class AstGantt extends AstDisplayComponent {
     /**
      * 设置甘特数据。
      *
-     * @param d 行 × 条数据；null → IllegalArgumentException（消息附值裁定）
+     * @param d 行 × 条数据；null → IllegalArgumentException（消息附值裁定）。
+     *          拖拽进行中换数据 → 拖拽取消还原（行/条索引对新数据失效；不提交不回调）。
      */
     public void setGanttData(GanttData d) {
         if (d == null) throw new IllegalArgumentException("data cannot be null");
         this.data = d;
+        cancelDrag();
         cancelHover();
         repaint();
     }
@@ -224,6 +272,48 @@ public class AstGantt extends AstDisplayComponent {
 
     /** 当前线时刻；null = 隐藏。 */
     public Long getNowLine() { return nowLine; }
+
+    // ==================== 拖拽调度（V2 备案兑现，默认关闭 = 零变化） ====================
+
+    /**
+     * 开关拖拽调度。<b>默认 false = 零行为变化</b>：渲染、事件响应、光标与未开启时逐位一致。
+     * 拖拽中途关闭 → 当前拖拽取消还原（不提交、不回调、光标复位）。
+     */
+    public void setDragEnabled(boolean b) {
+        if (dragEnabled == b) return;
+        cancelDrag();
+        dragEnabled = b;
+        if (!b) setCursor(Cursor.getDefaultCursor());
+    }
+
+    /** 拖拽调度是否开启（默认 false）。 */
+    public boolean isDragEnabled() { return dragEnabled; }
+
+    /** 是否处于拖拽进行中（按下条起至松开/取消；自检/测试用）。 */
+    public boolean isDragActive() { return dragMode != DRAG_NONE; }
+
+    /**
+     * 设置调度提交回调（null 清除）。松开鼠标且起止<b>确有变化</b>时触发恰好一次；
+     * 原地点击、ESC 取消、中途关闸/换数据均不触发。
+     */
+    public void setScheduleListener(ScheduleListener l) { this.scheduleListener = l; }
+
+    /** 当前调度提交回调；null = 未设置。 */
+    public ScheduleListener getScheduleListener() { return scheduleListener; }
+
+    /**
+     * 拖拽调度提交回调（函数式接口，按 GanttBar 实际字段类型取 long）。
+     */
+    public interface ScheduleListener {
+        /**
+         * @param bar      提交后的新条实例（已写入 GanttData；label/类别保留）
+         * @param oldStart 提交前起始（ms）
+         * @param oldEnd   提交前结束（ms）
+         * @param newStart 提交后起始（ms）
+         * @param newEnd   提交后结束（ms）
+         */
+        void onScheduled(GanttBar bar, long oldStart, long oldEnd, long newStart, long newEnd);
+    }
 
     // ==================== 几何（paint/命中/自检共用） ====================
 
@@ -351,8 +441,15 @@ public class AstGantt extends AstDisplayComponent {
                 for (int b = 0; b < data.getBarCount(r); b++) {
                     GanttBar bar = data.getBar(r, b);
                     Color ink = categoryColor(bar.getCategory());
-                    int x1 = (int) Math.round(xAt(bar.getStartMs(), w, labelW));
-                    int x2 = (int) Math.round(xAt(bar.getEndMs(), w, labelW));
+                    // 拖动中：被拖条以预览起止绘制（实时跟随；不写数据——domain 由数据派生，
+                    // 写数据会使钳制基准随拖动抖动形成反馈环）
+                    long bs = bar.getStartMs(), be = bar.getEndMs();
+                    if (dragMode != DRAG_NONE && r == dragRow && b == dragBar) {
+                        bs = dragCurStart;
+                        be = dragCurEnd;
+                    }
+                    int x1 = (int) Math.round(xAt(bs, w, labelW));
+                    int x2 = (int) Math.round(xAt(be, w, labelW));
                     int bw = Math.max(1, x2 - x1);
                     int by = rowTop(r) + BAR_V_INSET;
                     int bh = ROW_H - 2 * BAR_V_INSET;
@@ -441,6 +538,7 @@ public class AstGantt extends AstDisplayComponent {
     }
 
     private void onMoved(MouseEvent e) {
+        if (dragMode != DRAG_NONE) return; // 拖动中抑制 hover 重臂
         if (data == null) return;
         int[] rb = barAt(e.getX(), e.getY());
         int r = rb != null ? rb[0] : -1, b = rb != null ? rb[1] : -1;
@@ -510,6 +608,148 @@ public class AstGantt extends AstDisplayComponent {
      */
     public boolean isBarHover() {
         return hoverRow >= 0 && hoverBar >= 0 && ganttPopup.getParent() != null;
+    }
+
+    // ==================== 拖拽调度（交互） ====================
+
+    private void initDrag() {
+        addMouseListener(new MouseAdapter() {
+            @Override public void mousePressed(MouseEvent e) { onPressed(e); }
+            @Override public void mouseReleased(MouseEvent e) { onReleased(e); }
+            @Override public void mouseExited(MouseEvent e) {
+                // 非拖拽期离组件 → 还原光标（拖拽期保持模式光标直到松开）
+                if (dragEnabled && dragMode == DRAG_NONE
+                        && getCursor() != Cursor.getDefaultCursor()) {
+                    setCursor(Cursor.getDefaultCursor());
+                }
+            }
+        });
+        addMouseMotionListener(new MouseAdapter() {
+            @Override public void mouseDragged(MouseEvent e) { onDragged(e); }
+            @Override public void mouseMoved(MouseEvent e) { updateCursorFor(e); }
+        });
+    }
+
+    /**
+     * 拖拽命中（像素几何口径，与绘制同源）：行 y → 行号；条像素区间 [x1-2, x2+2] 内命中，
+     * 距两端 ≤8px 取近端（平手取先遍历者）= 单端调整，否则整体平移。命中行内第一条。
+     *
+     * @return {row, bar, DRAG_MOVE/DRAG_START/DRAG_END}；未命中 null
+     */
+    private int[] dragHitAt(int x, int y) {
+        if (data == null) return null;
+        int top = bandTop();
+        if (y < top || y >= top + data.getRowCount() * ROW_H) return null;
+        int r = (y - top) / ROW_H;
+        int w = getWidth();
+        int labelW = labelColumnWidth(w);
+        for (int b = 0; b < data.getBarCount(r); b++) {
+            GanttBar bar = data.getBar(r, b);
+            int x1 = (int) Math.round(xAt(bar.getStartMs(), w, labelW));
+            int x2 = (int) Math.round(xAt(bar.getEndMs(), w, labelW));
+            if (x < x1 - HIT_SLOP_PX || x > x2 + HIT_SLOP_PX) continue;
+            int ds = Math.abs(x - x1), de = Math.abs(x - x2);
+            int mode = (ds <= EDGE_HOT_PX && ds <= de) ? DRAG_START
+                    : (de <= EDGE_HOT_PX ? DRAG_END : DRAG_MOVE);
+            return new int[]{r, b, mode};
+        }
+        return null;
+    }
+
+    private void onPressed(MouseEvent e) {
+        if (!dragEnabled || data == null || dragMode != DRAG_NONE) return;
+        if (e.getButton() != MouseEvent.BUTTON1) return;
+        int[] hit = dragHitAt(e.getX(), e.getY());
+        if (hit == null) return;
+        dragMode = hit[2];
+        dragRow = hit[0];
+        dragBar = hit[1];
+        GanttBar bar = data.getBar(dragRow, dragBar);
+        dragOrigStart = bar.getStartMs();
+        dragOrigEnd = bar.getEndMs();
+        dragCurStart = dragOrigStart;
+        dragCurEnd = dragOrigEnd;
+        double[] dm = domain(); // 按下时刻的域界：钳制目标不随预览/数据抖动
+        dragDomMin = Math.round(dm[0]);
+        dragDomMax = Math.round(dm[1]);
+        dragGrabMs = msAt(e.getX(), getWidth(), labelColumnWidth(getWidth()));
+        setCursor(dragMode == DRAG_START ? Cursor.getPredefinedCursor(Cursor.W_RESIZE_CURSOR)
+                : dragMode == DRAG_END ? Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR)
+                : Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR));
+        cancelHover(); // 拖拽期间抑制 hover 气泡（含待触发定时器）
+        Toolkit tk = Toolkit.getDefaultToolkit();
+        tk.removeAWTEventListener(escListener); // 幂等重挂（AnimatedPopup ensureDismissListenerRegistered 同式）
+        tk.addAWTEventListener(escListener, AWTEvent.KEY_EVENT_MASK);
+        repaint();
+    }
+
+    private void onDragged(MouseEvent e) {
+        if (dragMode == DRAG_NONE) return;
+        // 像素→时间：与绘制同一反算（msAt/xAt 同一 domain/labelW，同源防漂移）
+        long curMs = msAt(e.getX(), getWidth(), labelColumnWidth(getWidth()));
+        if (dragMode == DRAG_MOVE) {
+            long shift = curMs - dragGrabMs;
+            if (dragOrigStart + shift < dragDomMin) shift = dragDomMin - dragOrigStart;
+            if (dragOrigEnd + shift > dragDomMax) shift = dragDomMax - dragOrigEnd;
+            dragCurStart = dragOrigStart + shift;
+            dragCurEnd = dragOrigEnd + shift;
+        } else if (dragMode == DRAG_START) {
+            // 起不得晚于止：钳到 [域下界, 原终点 − 最小条长]
+            dragCurStart = clampMs(curMs, dragDomMin, dragOrigEnd - MIN_BAR_MS);
+        } else {
+            // 止不得早于起：钳到 [原起点 + 最小条长, 域上界]
+            dragCurEnd = clampMs(curMs, dragOrigStart + MIN_BAR_MS, dragDomMax);
+        }
+        repaint();
+    }
+
+    private void onReleased(MouseEvent e) {
+        if (dragMode == DRAG_NONE) return;
+        if (e.getButton() != MouseEvent.BUTTON1) return;
+        final int r = dragRow, b = dragBar;
+        final long os = dragOrigStart, oe = dragOrigEnd, ns = dragCurStart, ne = dragCurEnd;
+        GanttBar oldBar = data.getBar(r, b);
+        endDragState();
+        if (ns == os && ne == oe) return; // 原地点击/零位移 → 不提交不回调
+        GanttBar nb = new GanttBar(ns, ne, oldBar.getLabel(), oldBar.getCategory());
+        data.setBar(r, b, nb);
+        repaint();
+        if (scheduleListener != null) {
+            scheduleListener.onScheduled(nb, os, oe, ns, ne);
+        }
+    }
+
+    /** 光标反馈：可拖热区条身 MOVE / 起点 W / 终点 E，其余默认；仅开启拖拽时生效。 */
+    private void updateCursorFor(MouseEvent e) {
+        if (!dragEnabled || dragMode != DRAG_NONE) return;
+        int[] hit = dragHitAt(e.getX(), e.getY());
+        Cursor c = Cursor.getDefaultCursor();
+        if (hit != null) {
+            if (hit[2] == DRAG_START) c = Cursor.getPredefinedCursor(Cursor.W_RESIZE_CURSOR);
+            else if (hit[2] == DRAG_END) c = Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR);
+            else c = Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR);
+        }
+        if (getCursor() != c) setCursor(c);
+    }
+
+    private static long clampMs(long v, long lo, long hi) {
+        return v < lo ? lo : (v > hi ? hi : v);
+    }
+
+    /** ESC/中途关闸/换数据：取消拖拽恢复原位（不写数据、不回调）。 */
+    private void cancelDrag() {
+        if (dragMode == DRAG_NONE) return;
+        endDragState();
+    }
+
+    /** 清拖拽态 + 摘 ESC 监听 + 光标复位 + 重绘（提交/取消共用收尾）。 */
+    private void endDragState() {
+        dragMode = DRAG_NONE;
+        dragRow = -1;
+        dragBar = -1;
+        Toolkit.getDefaultToolkit().removeAWTEventListener(escListener);
+        if (getCursor() != Cursor.getDefaultCursor()) setCursor(Cursor.getDefaultCursor());
+        repaint();
     }
 
     // ==================== 自检 ====================
@@ -794,7 +1034,393 @@ public class AstGantt extends AstDisplayComponent {
         } catch (Throwable t) { errPop[0] = t; }
         if (errPop[0] != null) throw new RuntimeException(errPop[0]);
 
+        // ---- 拖拽调度（V2 备案兑现）：默认关零变化 / 光标三态 / 整体平移（拖动中预览）/
+        //      端点单动 / 双越界钳制 / ESC 取消 / hover 抑制 / 中途关闸·换数据取消 / ESC 监听器零泄漏 ----
+        final java.awt.Toolkit tk = java.awt.Toolkit.getDefaultToolkit();
+        final int escBefore = tk.getAWTEventListeners(java.awt.AWTEvent.KEY_EVENT_MASK).length;
+        final javax.swing.JFrame[] dgFrame = {null};
+        final Throwable[] errDrag = {null};
+        try {
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    dgFrame[0] = new javax.swing.JFrame("Gantt drag SC");
+                    dgFrame[0].getContentPane().setLayout(null);
+                    dgFrame[0].setSize(W + 60, HT + 60);
+                    dgFrame[0].setVisible(true);
+                } catch (Throwable t) { errDrag[0] = t; }
+            }});
+
+            // (D1) 默认关闭 = 零行为变化：合成 press→drag→release 后数据不动、零回调、光标不动
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    AstGantt gz = new AstGantt();
+                    gz.setGanttData(freshDragFixture(BASE));
+                    gz.setBounds(30, 30, W, HT);
+                    dgFrame[0].getContentPane().add(gz);
+                    assert !gz.isDragEnabled() : "拖拽默认关闭";
+                    final int[] calls0 = {0};
+                    gz.setScheduleListener(new ScheduleListener() {
+                        public void onScheduled(GanttBar bar, long os, long oe, long ns, long ne) { calls0[0]++; }
+                    });
+                    final int cy0 = gz.bandTop() + ROW_H / 2;
+                    final int bx0 = (int) Math.round(gz.xAt(BASE + H, W, labelW));
+                    gz.dispatchEvent(new MouseEvent(gz, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK, bx0, cy0, 1, false, MouseEvent.BUTTON1));
+                    gz.dispatchEvent(new MouseEvent(gz, MouseEvent.MOUSE_DRAGGED,
+                            System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK, bx0 + 80, cy0, 1, false, MouseEvent.BUTTON1));
+                    gz.dispatchEvent(new MouseEvent(gz, MouseEvent.MOUSE_RELEASED,
+                            System.currentTimeMillis(), 0, bx0 + 80, cy0, 1, false, MouseEvent.BUTTON1));
+                    assert gz.getGanttData().getBar(0, 0).getStartMs() == BASE
+                            && gz.getGanttData().getBar(0, 0).getEndMs() == BASE + 2 * H
+                            : "默认关闭不得写数据";
+                    assert calls0[0] == 0 : "默认关闭不得触发回调";
+                    assert gz.getCursor() == Cursor.getDefaultCursor() : "默认关闭光标不动";
+                    assert !gz.isDragActive() : "默认关闭无拖拽状态";
+                    dgFrame[0].getContentPane().remove(gz);
+                } catch (Throwable t) { errDrag[0] = t; }
+            }});
+
+            // (D2+D3) 光标三态 / 原地点击零提交 / 整体平移：拖动中预览（数据未写、像素随动）
+            //      + 松开提交（起止同移、回调新旧值、像素随新值）
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    final AstGantt gm = new AstGantt();
+                    final GanttData fx = freshDragFixture(BASE);
+                    gm.setGanttData(fx);
+                    gm.setDragEnabled(true);
+                    gm.setBounds(30, 30, W, HT);
+                    dgFrame[0].getContentPane().add(gm);
+                    final int[] calls = {0};
+                    final long[] got = new long[4];
+                    final GanttBar[] gotBar = {null};
+                    gm.setScheduleListener(new ScheduleListener() {
+                        public void onScheduled(GanttBar bar, long os, long oe, long ns, long ne) {
+                            calls[0]++; got[0] = os; got[1] = oe; got[2] = ns; got[3] = ne; gotBar[0] = bar;
+                        }
+                    });
+                    // 行 1 条（[BASE+1h, BASE+5h]，域内部条）——平移不改变全域极值，像素映射前后同源
+                    final int cy1 = gm.bandTop() + ROW_H + ROW_H / 2;
+                    final int bx = (int) Math.round(gm.xAt(BASE + 3 * H, W, labelW));
+                    final int sx = (int) Math.round(gm.xAt(BASE + H, W, labelW));
+                    final int ex = (int) Math.round(gm.xAt(BASE + 5 * H, W, labelW));
+                    // 光标反馈：条身 MOVE / 左端 W / 右端 E / 空白默认
+                    gm.dispatchEvent(new MouseEvent(gm, MouseEvent.MOUSE_MOVED,
+                            System.currentTimeMillis(), 0, bx, cy1, 0, false));
+                    assert gm.getCursor() == Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR) : "条身应 MOVE 光标";
+                    gm.dispatchEvent(new MouseEvent(gm, MouseEvent.MOUSE_MOVED,
+                            System.currentTimeMillis(), 0, sx + 1, cy1, 0, false));
+                    assert gm.getCursor() == Cursor.getPredefinedCursor(Cursor.W_RESIZE_CURSOR) : "左端热区应 W_RESIZE 光标";
+                    gm.dispatchEvent(new MouseEvent(gm, MouseEvent.MOUSE_MOVED,
+                            System.currentTimeMillis(), 0, ex - 1, cy1, 0, false));
+                    assert gm.getCursor() == Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR) : "右端热区应 E_RESIZE 光标";
+                    gm.dispatchEvent(new MouseEvent(gm, MouseEvent.MOUSE_MOVED,
+                            System.currentTimeMillis(), 0, 4, cy1, 0, false));
+                    assert gm.getCursor() == Cursor.getDefaultCursor() : "标签列空白应默认光标";
+                    // 原地点击（press=release 同点）：零位移 → 不提交不回调
+                    gm.dispatchEvent(new MouseEvent(gm, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK, bx, cy1, 1, false, MouseEvent.BUTTON1));
+                    gm.dispatchEvent(new MouseEvent(gm, MouseEvent.MOUSE_RELEASED,
+                            System.currentTimeMillis(), 0, bx, cy1, 1, false, MouseEvent.BUTTON1));
+                    assert calls[0] == 0 && fx.getBar(1, 0).getStartMs() == BASE + H : "原地点击零提交零回调";
+                    // 整体平移 +30px：拖动中预览不写数据，条实时跟随；松开提交起止同移
+                    final long delta = gm.msAt(bx + 30, W, labelW) - gm.msAt(bx, W, labelW);
+                    gm.dispatchEvent(new MouseEvent(gm, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK, bx, cy1, 1, false, MouseEvent.BUTTON1));
+                    assert gm.isDragActive() : "按下条身进入拖拽";
+                    gm.dispatchEvent(new MouseEvent(gm, MouseEvent.MOUSE_DRAGGED,
+                            System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK, bx + 30, cy1, 1, false, MouseEvent.BUTTON1));
+                    assert fx.getBar(1, 0).getStartMs() == BASE + H : "拖动中不得写数据（预览态）";
+                    java.awt.image.BufferedImage pimg = gm.render();
+                    int pv = -1;
+                    for (int x = 1; x < W; x++) {
+                        if (pixelClose(pimg.getRGB(x, cy1), gm.categoryColor(3), 10)) { pv = x; break; }
+                    }
+                    final int expPx = (int) Math.round(gm.xAt(BASE + H + delta, W, labelW));
+                    assert pv > 0 && Math.abs(pv - expPx) <= 2
+                            : "拖动中条应实时预览于 " + expPx + ", got " + pv;
+                    gm.dispatchEvent(new MouseEvent(gm, MouseEvent.MOUSE_RELEASED,
+                            System.currentTimeMillis(), 0, bx + 30, cy1, 1, false, MouseEvent.BUTTON1));
+                    assert !gm.isDragActive() : "松开后拖拽结束";
+                    GanttBar nb = fx.getBar(1, 0);
+                    assert nb.getStartMs() == BASE + H + delta && nb.getEndMs() == BASE + 5 * H + delta
+                            : "整体平移起止同移: " + nb.getStartMs() + "~" + nb.getEndMs();
+                    assert "检验".equals(nb.getLabel()) && nb.getCategory() == 3 : "标签/类别保留";
+                    assert fx.getBar(0, 0).getStartMs() == BASE
+                            && fx.getBar(0, 1).getEndMs() == BASE + 6 * H : "他条不动";
+                    assert calls[0] == 1 : "恰好一次回调, got " + calls[0];
+                    assert got[0] == BASE + H && got[1] == BASE + 5 * H
+                            && got[2] == nb.getStartMs() && got[3] == nb.getEndMs() : "回调新旧起止";
+                    assert gotBar[0] == nb : "回调传提交后的新条实例";
+                    java.awt.image.BufferedImage cimg = gm.render();
+                    int cv = -1;
+                    for (int x = 1; x < W; x++) {
+                        if (pixelClose(cimg.getRGB(x, cy1), gm.categoryColor(3), 10)) { cv = x; break; }
+                    }
+                    assert cv > 0 && Math.abs(cv - expPx) <= 2 : "提交后条位置随新值移动";
+                    dgFrame[0].getContentPane().remove(gm);
+                } catch (Throwable t) { errDrag[0] = t; }
+            }});
+
+            // (D4+D5+D6) 端点单动（右端只动终点）/ 左端最小宽钳制 / 整体双越界钳制（域界）
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    // D4：右端拖拽只动终点（行 1 条 +40px，未触域界）
+                    AstGantt gr = new AstGantt();
+                    GanttData fxr = freshDragFixture(BASE);
+                    gr.setGanttData(fxr);
+                    gr.setDragEnabled(true);
+                    gr.setBounds(30, 30, W, HT);
+                    dgFrame[0].getContentPane().add(gr);
+                    final long[] gotr = new long[4];
+                    final int[] callsR = {0};
+                    gr.setScheduleListener(new ScheduleListener() {
+                        public void onScheduled(GanttBar bar, long os, long oe, long ns, long ne) {
+                            callsR[0]++; gotr[0] = os; gotr[1] = oe; gotr[2] = ns; gotr[3] = ne;
+                        }
+                    });
+                    final int cy1 = gr.bandTop() + ROW_H + ROW_H / 2;
+                    final int exr = (int) Math.round(gr.xAt(BASE + 5 * H, W, labelW));
+                    gr.dispatchEvent(new MouseEvent(gr, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK, exr - 2, cy1, 1, false, MouseEvent.BUTTON1));
+                    gr.dispatchEvent(new MouseEvent(gr, MouseEvent.MOUSE_DRAGGED,
+                            System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK, exr - 2 + 40, cy1, 1, false, MouseEvent.BUTTON1));
+                    gr.dispatchEvent(new MouseEvent(gr, MouseEvent.MOUSE_RELEASED,
+                            System.currentTimeMillis(), 0, exr - 2 + 40, cy1, 1, false, MouseEvent.BUTTON1));
+                    final long expEndR = gr.msAt(exr - 2 + 40, W, labelW);
+                    assert fxr.getBar(1, 0).getStartMs() == BASE + H : "右端拖拽起点不动";
+                    assert fxr.getBar(1, 0).getEndMs() == expEndR
+                            : "右端拖拽终点随拖点: " + fxr.getBar(1, 0).getEndMs() + " exp=" + expEndR;
+                    assert callsR[0] == 1 && gotr[1] == BASE + 5 * H && gotr[3] == expEndR : "端点回调新旧值";
+                    dgFrame[0].getContentPane().remove(gr);
+
+                    // D5：左端拖过条自身终点 → 钳到 end-1（最小条长 1ms，GanttBar 契约）
+                    AstGantt gl = new AstGantt();
+                    GanttData fxl = freshDragFixture(BASE);
+                    gl.setGanttData(fxl);
+                    gl.setDragEnabled(true);
+                    gl.setBounds(30, 30, W, HT);
+                    dgFrame[0].getContentPane().add(gl);
+                    final int cy1l = gl.bandTop() + ROW_H + ROW_H / 2;
+                    final int sxl = (int) Math.round(gl.xAt(BASE + H, W, labelW));
+                    final int exl = (int) Math.round(gl.xAt(BASE + 5 * H, W, labelW));
+                    gl.dispatchEvent(new MouseEvent(gl, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK, sxl + 2, cy1l, 1, false, MouseEvent.BUTTON1));
+                    gl.dispatchEvent(new MouseEvent(gl, MouseEvent.MOUSE_DRAGGED,
+                            System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK, exl + 120, cy1l, 1, false, MouseEvent.BUTTON1));
+                    gl.dispatchEvent(new MouseEvent(gl, MouseEvent.MOUSE_RELEASED,
+                            System.currentTimeMillis(), 0, exl + 120, cy1l, 1, false, MouseEvent.BUTTON1));
+                    assert fxl.getBar(1, 0).getStartMs() == BASE + 5 * H - 1
+                            : "左端拖过终点应钳到 end-1, got " + fxl.getBar(1, 0).getStartMs();
+                    assert fxl.getBar(1, 0).getEndMs() == BASE + 5 * H : "左端拖拽终点不动";
+                    assert fxl.getBar(1, 0).getEndMs() - fxl.getBar(1, 0).getStartMs() == 1 : "最小条长 1ms";
+                    dgFrame[0].getContentPane().remove(gl);
+
+                    // D6a：整体右越界 → 终点钳到域上界（按下时刻的 domain，条宽保持）
+                    AstGantt gc = new AstGantt();
+                    GanttData fxc = freshDragFixture(BASE);
+                    gc.setGanttData(fxc);
+                    gc.setDragEnabled(true);
+                    gc.setBounds(30, 30, W, HT);
+                    dgFrame[0].getContentPane().add(gc);
+                    final double[] dm = gc.domain(); // 拖拽前的域界（钳制目标）
+                    final int cy0c = gc.bandTop() + ROW_H / 2;
+                    final int bxc = (int) Math.round(gc.xAt(BASE + H, W, labelW));
+                    gc.dispatchEvent(new MouseEvent(gc, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK, bxc, cy0c, 1, false, MouseEvent.BUTTON1));
+                    gc.dispatchEvent(new MouseEvent(gc, MouseEvent.MOUSE_DRAGGED,
+                            System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK, W + 500, cy0c, 1, false, MouseEvent.BUTTON1));
+                    gc.dispatchEvent(new MouseEvent(gc, MouseEvent.MOUSE_RELEASED,
+                            System.currentTimeMillis(), 0, W + 500, cy0c, 1, false, MouseEvent.BUTTON1));
+                    assert fxc.getBar(0, 0).getEndMs() == Math.round(dm[1])
+                            : "右越界终点钳到域上界, got " + fxc.getBar(0, 0).getEndMs() + " exp=" + Math.round(dm[1]);
+                    assert fxc.getBar(0, 0).getEndMs() - fxc.getBar(0, 0).getStartMs() == 2 * H : "整体平移条宽保持";
+                    dgFrame[0].getContentPane().remove(gc);
+
+                    // D6b：整体左越界 → 起点钳到域下界
+                    AstGantt gcl = new AstGantt();
+                    GanttData fxcl = freshDragFixture(BASE);
+                    gcl.setGanttData(fxcl);
+                    gcl.setDragEnabled(true);
+                    gcl.setBounds(30, 30, W, HT);
+                    dgFrame[0].getContentPane().add(gcl);
+                    final int cy0l = gcl.bandTop() + ROW_H / 2;
+                    final int bxl = (int) Math.round(gcl.xAt(BASE + H, W, labelW));
+                    gcl.dispatchEvent(new MouseEvent(gcl, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK, bxl, cy0l, 1, false, MouseEvent.BUTTON1));
+                    gcl.dispatchEvent(new MouseEvent(gcl, MouseEvent.MOUSE_DRAGGED,
+                            System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK, -500, cy0l, 1, false, MouseEvent.BUTTON1));
+                    gcl.dispatchEvent(new MouseEvent(gcl, MouseEvent.MOUSE_RELEASED,
+                            System.currentTimeMillis(), 0, -500, cy0l, 1, false, MouseEvent.BUTTON1));
+                    assert fxcl.getBar(0, 0).getStartMs() == Math.round(dm[0])
+                            : "左越界起点钳到域下界, got " + fxcl.getBar(0, 0).getStartMs() + " exp=" + Math.round(dm[0]);
+                    assert fxcl.getBar(0, 0).getEndMs() - fxcl.getBar(0, 0).getStartMs() == 2 * H : "钳制后条宽保持";
+                    dgFrame[0].getContentPane().remove(gcl);
+                } catch (Throwable t) { errDrag[0] = t; }
+            }});
+
+            // (D7) ESC 取消：press→drag→Esc → 值还原、无回调、像素回原位（KeyEvent 经系统事件队列
+            //      真分发路径命中 Toolkit KEY_EVENT_MASK 监听——AnimatedPopup Phase 3.5 同款）
+            final AstGantt[] ge = {null};
+            final GanttData[] fxe = {null};
+            final int[] callsE = {0};
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    ge[0] = new AstGantt();
+                    fxe[0] = freshDragFixture(BASE);
+                    ge[0].setGanttData(fxe[0]);
+                    ge[0].setDragEnabled(true);
+                    ge[0].setBounds(30, 30, W, HT);
+                    dgFrame[0].getContentPane().add(ge[0]);
+                    ge[0].setScheduleListener(new ScheduleListener() {
+                        public void onScheduled(GanttBar bar, long os, long oe, long ns, long ne) { callsE[0]++; }
+                    });
+                    final int cy1e = ge[0].bandTop() + ROW_H + ROW_H / 2;
+                    final int bxe = (int) Math.round(ge[0].xAt(BASE + 3 * H, W, labelW));
+                    ge[0].dispatchEvent(new MouseEvent(ge[0], MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK, bxe, cy1e, 1, false, MouseEvent.BUTTON1));
+                    ge[0].dispatchEvent(new MouseEvent(ge[0], MouseEvent.MOUSE_DRAGGED,
+                            System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK, bxe + 60, cy1e, 1, false, MouseEvent.BUTTON1));
+                    assert ge[0].isDragActive() : "Esc 前应处于拖拽中";
+                } catch (Throwable t) { errDrag[0] = t; }
+            }});
+            try {
+                tk.getSystemEventQueue().postEvent(new KeyEvent(dgFrame[0], KeyEvent.KEY_PRESSED,
+                        System.currentTimeMillis(), 0, KeyEvent.VK_ESCAPE, (char) KeyEvent.VK_ESCAPE));
+                Thread.sleep(150);   // 队列分发 + cancelDrag 同步完成余量
+                javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() { } });
+            } catch (Exception e) { throw new RuntimeException(e); }
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    assert !ge[0].isDragActive() : "Esc 后拖拽应已取消";
+                    assert fxe[0].getBar(1, 0).getStartMs() == BASE + H
+                            && fxe[0].getBar(1, 0).getEndMs() == BASE + 5 * H : "Esc 后数据应还原";
+                    assert callsE[0] == 0 : "Esc 取消不得回调";
+                    java.awt.image.BufferedImage eimg = ge[0].render();
+                    final int cy1e = ge[0].bandTop() + ROW_H + ROW_H / 2;
+                    final int sxe = (int) Math.round(ge[0].xAt(BASE + H, W, labelW));
+                    int ev = -1;
+                    for (int x = 1; x < W; x++) {
+                        if (pixelClose(eimg.getRGB(x, cy1e), ge[0].categoryColor(3), 10)) { ev = x; break; }
+                    }
+                    assert ev > 0 && Math.abs(ev - sxe) <= 2 : "Esc 后条应回原位像素";
+                    dgFrame[0].getContentPane().remove(ge[0]);
+                } catch (Throwable t) { errDrag[0] = t; }
+            }});
+
+            // (D8) hover 气泡抑制：move 臂定时器 → press 即消 → 定时器期满也不出泡
+            final AstGantt[] gh = {null};
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    gh[0] = new AstGantt();
+                    gh[0].setGanttData(freshDragFixture(BASE));
+                    gh[0].setDragEnabled(true);
+                    gh[0].setBounds(30, 30, W, HT);
+                    dgFrame[0].getContentPane().add(gh[0]);
+                    final int cy1h = gh[0].bandTop() + ROW_H + ROW_H / 2;
+                    final int bxh = (int) Math.round(gh[0].xAt(BASE + 3 * H, W, labelW));
+                    gh[0].dispatchEvent(new MouseEvent(gh[0], MouseEvent.MOUSE_MOVED,
+                            System.currentTimeMillis(), 0, bxh, cy1h, 0, false));
+                    gh[0].dispatchEvent(new MouseEvent(gh[0], MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK, bxh, cy1h, 1, false, MouseEvent.BUTTON1));
+                    assert gh[0].isDragActive() : "press 后拖拽进行中";
+                } catch (Throwable t) { errDrag[0] = t; }
+            }});
+            try { Thread.sleep(500); } catch (InterruptedException e) { throw new RuntimeException(e); }
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    assert !gh[0].isBarHover() : "拖拽期间 hover 气泡应被抑制";
+                    gh[0].dispatchEvent(new MouseEvent(gh[0], MouseEvent.MOUSE_RELEASED,
+                            System.currentTimeMillis(), 0,
+                            (int) Math.round(gh[0].xAt(BASE + 3 * H, W, labelW)),
+                            gh[0].bandTop() + ROW_H + ROW_H / 2, 1, false, MouseEvent.BUTTON1));
+                    dgFrame[0].getContentPane().remove(gh[0]);
+                } catch (Throwable t) { errDrag[0] = t; }
+            }});
+
+            // (D9+D10) 中途关闸取消 / 中途换数据取消（AstFunnel 监听器泄漏教训的解挂口径）
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    AstGantt gd = new AstGantt();
+                    GanttData fxd = freshDragFixture(BASE);
+                    gd.setGanttData(fxd);
+                    gd.setDragEnabled(true);
+                    gd.setBounds(30, 30, W, HT);
+                    dgFrame[0].getContentPane().add(gd);
+                    final int[] callsD = {0};
+                    gd.setScheduleListener(new ScheduleListener() {
+                        public void onScheduled(GanttBar bar, long os, long oe, long ns, long ne) { callsD[0]++; }
+                    });
+                    final int cy1d = gd.bandTop() + ROW_H + ROW_H / 2;
+                    final int bxd = (int) Math.round(gd.xAt(BASE + 3 * H, W, labelW));
+                    gd.dispatchEvent(new MouseEvent(gd, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK, bxd, cy1d, 1, false, MouseEvent.BUTTON1));
+                    gd.dispatchEvent(new MouseEvent(gd, MouseEvent.MOUSE_DRAGGED,
+                            System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK, bxd + 60, cy1d, 1, false, MouseEvent.BUTTON1));
+                    gd.setDragEnabled(false); // 拖拽中途关闸
+                    assert !gd.isDragActive() : "中途关闸应取消拖拽";
+                    assert fxd.getBar(1, 0).getStartMs() == BASE + H : "中途关闸不提交";
+                    assert callsD[0] == 0 : "中途关闸不回调";
+                    assert gd.getCursor() == Cursor.getDefaultCursor() : "关闸后光标还原";
+                    gd.dispatchEvent(new MouseEvent(gd, MouseEvent.MOUSE_RELEASED,
+                            System.currentTimeMillis(), 0, bxd + 60, cy1d, 1, false, MouseEvent.BUTTON1));
+                    assert fxd.getBar(1, 0).getStartMs() == BASE + H : "关闸后的 release 不得提交";
+                    dgFrame[0].getContentPane().remove(gd);
+
+                    AstGantt gs = new AstGantt();
+                    GanttData fxs = freshDragFixture(BASE);
+                    gs.setGanttData(fxs);
+                    gs.setDragEnabled(true);
+                    gs.setBounds(30, 30, W, HT);
+                    dgFrame[0].getContentPane().add(gs);
+                    final int[] callsS = {0};
+                    gs.setScheduleListener(new ScheduleListener() {
+                        public void onScheduled(GanttBar bar, long os, long oe, long ns, long ne) { callsS[0]++; }
+                    });
+                    final int cy1s = gs.bandTop() + ROW_H + ROW_H / 2;
+                    final int bxs = (int) Math.round(gs.xAt(BASE + 3 * H, W, labelW));
+                    gs.dispatchEvent(new MouseEvent(gs, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK, bxs, cy1s, 1, false, MouseEvent.BUTTON1));
+                    gs.dispatchEvent(new MouseEvent(gs, MouseEvent.MOUSE_DRAGGED,
+                            System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK, bxs + 60, cy1s, 1, false, MouseEvent.BUTTON1));
+                    gs.setGanttData(freshDragFixture(BASE)); // 拖拽中途换数据 → 索引失效须取消
+                    assert !gs.isDragActive() : "中途换数据应取消拖拽";
+                    assert fxs.getBar(1, 0).getStartMs() == BASE + H : "旧数据对象不被写入";
+                    assert callsS[0] == 0 : "中途换数据不回调";
+                    gs.dispatchEvent(new MouseEvent(gs, MouseEvent.MOUSE_RELEASED,
+                            System.currentTimeMillis(), 0, bxs + 60, cy1s, 1, false, MouseEvent.BUTTON1));
+                    dgFrame[0].getContentPane().remove(gs);
+                } catch (Throwable t) { errDrag[0] = t; }
+            }});
+
+            // ESC 监听器零泄漏：拖拽期挂/结束摘（含取消路径），全部用例后 KEY_EVENT_MASK 计数复原
+            assert tk.getAWTEventListeners(java.awt.AWTEvent.KEY_EVENT_MASK).length == escBefore
+                    : "ESC 监听器必须随拖拽结束摘除（AstFunnel 监听器泄漏教训）";
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    ganttPopup.setVisible(false); // 共享弹层收尾（防 JVM 挂住，hover 节同款）
+                    assert ganttPopup.getParent() == null : "共享气泡弹层自检后必须脱离层级";
+                    if (dgFrame[0] != null) dgFrame[0].dispose();
+                } catch (Throwable t) { errDrag[0] = t; }
+            }});
+        } catch (Throwable t) { errDrag[0] = t; }
+        if (errDrag[0] != null) throw new RuntimeException(errDrag[0]);
+
         System.out.println("AstGantt self-check OK");
+    }
+
+    /** 拖拽自检夹具（与像素断言夹具同构，每次独立实例防用例间数据串写）。 */
+    private static GanttData freshDragFixture(long base) {
+        final long H = 3600_000L;
+        java.util.List<GanttBar> rowA = new java.util.ArrayList<GanttBar>();
+        rowA.add(new GanttBar(base, base + 2 * H, "备料", 1));
+        rowA.add(new GanttBar(base + 2 * H, base + 6 * H, "加工", 2));
+        java.util.List<GanttBar> rowB = new java.util.ArrayList<GanttBar>();
+        rowB.add(new GanttBar(base + H, base + 5 * H, "检验", 3));
+        java.util.List<java.util.List<GanttBar>> rows =
+                new java.util.ArrayList<java.util.List<GanttBar>>();
+        rows.add(rowA);
+        rows.add(rowB);
+        return new GanttData(java.util.Arrays.asList("M1", "M2"), rows);
     }
 
     public static void main(String[] args) {
