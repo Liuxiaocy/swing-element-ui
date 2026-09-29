@@ -343,4 +343,4 @@ ElementTheme.assertContrast(disabledFg, disabledBg, "Xxx disabled");
 - **`setXxxEnabled(boolean)`**——行为能力开关：控制交互能力是否可用（`setDragEnabled`/`setSpinEnabled`/`setBrushEnabled`/`setDismissOnOutsideClick` 类）。
 判断口诀：关掉后"少一块内容"走 Show，关掉后"少一种交互"走 Enabled。存量 13 例已各自符合，新增 API 按本裁定执行（复审曾指出两族无文档裁定，此节即裁定）。
 
-另备案（复审 P2，暂不动）：PrintUtil 对 ui 包 5 类的依赖面收敛，需"可打印内容"接口反转设计，留待下次分层专项。
+备案已兑现（2026-09-29 refactor/print-inversion）：PrintUtil 对 ui 包的 import 已清零——表格打印经零方法接口 `PrintableTable`（契约：实现须为 Component、preferredSize=全表视图、普通渲染）反转，预览外壳改 core 自绘卡（GlassPane + token 化绘制）；AstTable 经接口正当保留为唯一服务对象（非 import 依赖）。framework→ui 反向依赖仅剩 BenchRunner/MemoryProbe/UiLargeBench 测试基建例外。
