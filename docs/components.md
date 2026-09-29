@@ -748,10 +748,11 @@ java.util.List<Object[]> rows = new java.util.ArrayList<>();
 rows.add(new Object[]{"王五", 25, "广州市天河区"});
 table.addRows(rows);
 
-// 启用斑马纹
+// 启用斑马纹（默认 true = 既有默认渲染：奇数视图行 fillBase 淡底，排序/筛选/分页后行色跟随视图行号）
 table.setStripe(true);
 
-// 启用 hover 高亮
+// 启用 hover 高亮（默认 true = 既有默认行为：鼠标所在行 hoverOverlay 灰底叠加；
+// 优先级 选中行底 > hover 叠加 > 斑马 > 常规；false 关闭叠加与鼠标追踪）
 table.setHighlightOnHover(true);
 
 // 尺寸
