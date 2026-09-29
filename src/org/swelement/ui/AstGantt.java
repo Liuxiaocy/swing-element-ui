@@ -60,12 +60,14 @@ import java.util.Map;
  *   <li><b>拖拽调度（V2 备案兑现，默认关闭）</b>：{@link #setDragEnabled}(true) 开启——
  *       条身按住水平拖动 = 整体平移（起止同移）；条两端 8px 热区 = 单端调整（最小条长 1ms =
  *       GanttBar endMs&gt;startMs 契约）；像素↔时间换算与绘制共用同一比例尺（msAt/xAt 同源，
- *       防漂移）；拖动中条实时预览（<b>不写数据</b>——防 domain 随数据重算的反馈环）且 hover
- *       气泡抑制；越界钳制到按下时刻的时间域（domain ±5% 边距）；松开提交——GanttData.setBar
- *       写回 + {@link ScheduleListener} 回调新旧起止（恰好一次；原地点击/ESC/中途关闸/换数据
- *       不触发）；ESC 取消还原（Toolkit KEY_EVENT_MASK 系统级键监听，焦点无关——AnimatedPopup
- *       Esc 同路径；拖拽期挂/结束摘，不泄漏）。<b>默认 false = 零变化</b>（渲染与事件行为与
- *       未开启时逐位一致，自检 D1 断言）。</li>
+ *       防漂移；拖动中组件变宽/变窄——分割面板拖动——时位移换算冻结按下时刻比例尺
+ *       msAtFrozen，几何未变时恒等）；拖动中条实时预览（<b>不写数据</b>——防 domain 随数据
+ *       重算的反馈环）且 hover 气泡抑制；越界钳制到按下时刻的时间域（domain ±5% 边距）；
+ *       松开提交——GanttData.setBar 写回 + {@link ScheduleListener} 回调新旧起止（恰好一次；
+ *       原地点击/ESC/中途关闸/换数据不触发）；ESC 取消还原（Toolkit KEY_EVENT_MASK 系统级
+ *       键监听，焦点无关——AnimatedPopup Esc 同路径；拖拽期挂/结束摘——宿主 dispose/移出
+ *       层级经 removeNotify 收口 + 监听器 !isShowing 自愈双保险，不泄漏）。
+ *       <b>默认 false = 零变化</b>（渲染与事件行为与未开启时逐位一致，自检 D1 断言）。</li>
  *   <li><b>边界</b>：缩放平移/依赖箭头仍 V2+（spec §1/§3 范围裁定）。</li>
  * </ul>
  */
@@ -118,11 +120,19 @@ public class AstGantt extends AstDisplayComponent {
     private long dragCurStart, dragCurEnd;     // 拖动中的预览起止（实时跟随）
     private long dragDomMin, dragDomMax;       // 按下时刻的时间域（越界钳制目标，不随预览抖动）
     private long dragGrabMs;                   // 按下点的 ms（整体平移的位移基准）
+    // 按下时刻冻结的换算几何（复审 P2 修复：拖动中组件变宽/变窄——分割面板拖动——时，
+    // dragGrabMs 与 onDragged 的 curMs 若各用各的实时几何，两次像素→ms 比例尺不同，
+    // shift 失真条跳变；换算输入全部取按下时刻，几何未变时与 msAt 逐位恒等）
+    private int dragFrozenW = -1, dragFrozenLabelW = -1;
+    private double dragDomMinD, dragDomMaxD;   // 按下时刻域界的 double 基准（冻结换算同式）
 
     /** ESC 取消监听：拖拽期挂 Toolkit（KEY_EVENT_MASK，焦点无关）/ 结束即摘（防泄漏）。 */
     private final AWTEventListener escListener = new AWTEventListener() {
         public void eventDispatched(AWTEvent ev) {
             if (dragMode == DRAG_NONE) return;
+            // 自愈（复审 P2 修复）：拖拽中宿主窗口 dispose/隐藏时无 release、无后续组件事件
+            // 可达——任一系统事件到达即收口摘监听，防 Toolkit 全局监听器永久持有本组件子树
+            if (!AstGantt.this.isShowing()) { endDragState(); return; }
             if (ev instanceof KeyEvent && ev.getID() == KeyEvent.KEY_PRESSED
                     && ((KeyEvent) ev).getKeyCode() == KeyEvent.VK_ESCAPE) {
                 cancelDrag();
@@ -380,6 +390,18 @@ public class AstGantt extends AstDisplayComponent {
         double[] dm = domain();
         if (w <= labelW) return Math.round(dm[0]);
         return Math.round(dm[0] + (x - labelW) / (double) (w - labelW) * (dm[1] - dm[0]));
+    }
+
+    /**
+     * 冻结几何的像素→ms（拖拽位移换算专用，复审 P2 修复）：全部输入取按下时刻——
+     * {@link #dragFrozenW}/{@link #dragFrozenLabelW}/{@link #dragDomMinD}/{@link #dragDomMaxD}
+     * （msAt 的全部输入清单），公式与 {@link #msAt} 逐位同式——几何未变时两者恒等；
+     * 拖动中组件变宽/变窄不失真。e.getX() 仍是当前事件坐标：指针相对按下时刻的位移。
+     */
+    private long msAtFrozen(int x) {
+        if (dragFrozenW <= dragFrozenLabelW) return Math.round(dragDomMinD);
+        return Math.round(dragDomMinD + (x - dragFrozenLabelW)
+                / (double) (dragFrozenW - dragFrozenLabelW) * (dragDomMaxD - dragDomMinD));
     }
 
     /** 行 r 顶 y。 */
@@ -672,7 +694,13 @@ public class AstGantt extends AstDisplayComponent {
         double[] dm = domain(); // 按下时刻的域界：钳制目标不随预览/数据抖动
         dragDomMin = Math.round(dm[0]);
         dragDomMax = Math.round(dm[1]);
-        dragGrabMs = msAt(e.getX(), getWidth(), labelColumnWidth(getWidth()));
+        // 冻结换算几何（复审 P2）：位移换算的 w/labelW/域界全部定格按下时刻，
+        // 拖动中尺寸变化不失真（见 dragFrozenW 字段注释与 msAtFrozen）
+        dragFrozenW = getWidth();
+        dragFrozenLabelW = labelColumnWidth(dragFrozenW);
+        dragDomMinD = dm[0];
+        dragDomMaxD = dm[1];
+        dragGrabMs = msAtFrozen(e.getX());
         setCursor(dragMode == DRAG_START ? Cursor.getPredefinedCursor(Cursor.W_RESIZE_CURSOR)
                 : dragMode == DRAG_END ? Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR)
                 : Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR));
@@ -685,8 +713,10 @@ public class AstGantt extends AstDisplayComponent {
 
     private void onDragged(MouseEvent e) {
         if (dragMode == DRAG_NONE) return;
-        // 像素→时间：与绘制同一反算（msAt/xAt 同一 domain/labelW，同源防漂移）
-        long curMs = msAt(e.getX(), getWidth(), labelColumnWidth(getWidth()));
+        // 像素→时间：冻结的按下时刻比例尺（与 dragGrabMs 同一基准——复审 P2 修复：
+        // 拖动中组件变宽/变窄时若各用各的实时几何，两次换算比例尺不同 → shift 失真条跳变；
+        // 域界 domain() 换数据即取消拖拽，数据期不变，冻结 double 基准 = msAt 同式）
+        long curMs = msAtFrozen(e.getX());
         if (dragMode == DRAG_MOVE) {
             long shift = curMs - dragGrabMs;
             if (dragOrigStart + shift < dragDomMin) shift = dragDomMin - dragOrigStart;
@@ -747,9 +777,26 @@ public class AstGantt extends AstDisplayComponent {
         dragMode = DRAG_NONE;
         dragRow = -1;
         dragBar = -1;
+        dragFrozenW = -1;       // 冻结几何随拖拽结束清空（下次按下重取）
+        dragFrozenLabelW = -1;
+        dragDomMinD = 0d;
+        dragDomMaxD = 0d;
         Toolkit.getDefaultToolkit().removeAWTEventListener(escListener);
         if (getCursor() != Cursor.getDefaultCursor()) setCursor(Cursor.getDefaultCursor());
         repaint();
+    }
+
+    /**
+     * 拖拽中宿主窗口 dispose / 本组件移出显示层级（复审 P2 修复）：既无 release 也无
+     * ESC 可达——在此收口（还原 + 摘 Toolkit 全局监听），防进程级泄漏（与 AnimatedPopup
+     * 构造期注册同型教训）。先 super（库内纪律，AstAbstractComponent.removeNotify 同序；
+     * 此后 peer 已拆，cancelDrag 内 setCursor 为纯字段写、repaint 对离层组件安全无害）；
+     * 与 escListener 的 isShowing 自愈守卫构成双保险。
+     */
+    @Override
+    public void removeNotify() {
+        super.removeNotify();
+        if (dragMode != DRAG_NONE) cancelDrag();
     }
 
     // ==================== 自检 ====================
@@ -1035,7 +1082,8 @@ public class AstGantt extends AstDisplayComponent {
         if (errPop[0] != null) throw new RuntimeException(errPop[0]);
 
         // ---- 拖拽调度（V2 备案兑现）：默认关零变化 / 光标三态 / 整体平移（拖动中预览）/
-        //      端点单动 / 双越界钳制 / ESC 取消 / hover 抑制 / 中途关闸·换数据取消 / ESC 监听器零泄漏 ----
+        //      端点单动 / 双越界钳制 / ESC 取消 / hover 抑制 / 中途关闸·换数据取消 /
+        //      拖动中 resize 冻结比例尺（D11）/ 拖拽中移出层级·dispose·隐藏收口（D12）/ ESC 监听器零泄漏 ----
         final java.awt.Toolkit tk = java.awt.Toolkit.getDefaultToolkit();
         final int escBefore = tk.getAWTEventListeners(java.awt.AWTEvent.KEY_EVENT_MASK).length;
         final javax.swing.JFrame[] dgFrame = {null};
@@ -1389,6 +1437,153 @@ public class AstGantt extends AstDisplayComponent {
                     gs.dispatchEvent(new MouseEvent(gs, MouseEvent.MOUSE_RELEASED,
                             System.currentTimeMillis(), 0, bxs + 60, cy1s, 1, false, MouseEvent.BUTTON1));
                     dgFrame[0].getContentPane().remove(gs);
+                } catch (Throwable t) { errDrag[0] = t; }
+            }});
+
+            // (D11) 拖拽中组件变窄（分割面板拖动语义，复审 P2——resize 基准失真）：
+            //      位移换算冻结按下时刻比例尺——不冻结时 curMs 按新宽度换算，两次比例尺
+            //      不同 → shift 失真、条预览跳变；冻结后预览与提交像素均与手算一致
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    AstGantt grz = new AstGantt();
+                    GanttData fxz = freshDragFixture(BASE);
+                    grz.setGanttData(fxz);
+                    grz.setDragEnabled(true);
+                    grz.setBounds(30, 30, W, HT);
+                    dgFrame[0].getContentPane().add(grz);
+                    final int cy1z = grz.bandTop() + ROW_H + ROW_H / 2;
+                    final int bxz = (int) Math.round(grz.xAt(BASE + 3 * H, W, labelW));
+                    grz.dispatchEvent(new MouseEvent(grz, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK, bxz, cy1z, 1, false, MouseEvent.BUTTON1));
+                    assert grz.isDragActive() : "resize 用例：按下条身进入拖拽";
+                    final int W2 = W - 140;
+                    grz.setSize(W2, HT); // 拖动中途变窄（实时几何 ≠ 按下几何）
+                    grz.dispatchEvent(new MouseEvent(grz, MouseEvent.MOUSE_DRAGGED,
+                            System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK, bxz + 30, cy1z, 1, false, MouseEvent.BUTTON1));
+                    assert fxz.getBar(1, 0).getStartMs() == BASE + H : "拖动中不得写数据（预览态）";
+                    // 手算（冻结比例尺 = 按下时刻几何 W/labelW）：30px 位移 → deltaZ；
+                    // 预览像素按当前（窄）几何渲染 → 期望 x = xAt(BASE+H+deltaZ, W2)
+                    final long deltaZ = grz.msAt(bxz + 30, W, labelW) - grz.msAt(bxz, W, labelW);
+                    final int labelW2 = grz.labelColumnWidth(W2);
+                    final int expPxZ = (int) Math.round(grz.xAt(BASE + H + deltaZ, W2, labelW2));
+                    java.awt.image.BufferedImage zimg = grz.render();
+                    int zv = -1;
+                    for (int x = 1; x < W2; x++) {
+                        if (pixelClose(zimg.getRGB(x, cy1z), grz.categoryColor(3), 10)) { zv = x; break; }
+                    }
+                    assert zv > 0 && Math.abs(zv - expPxZ) <= 2
+                            : "变窄后预览应按冻结比例尺计算于 " + expPxZ + "（不跳变）, got " + zv;
+                    grz.dispatchEvent(new MouseEvent(grz, MouseEvent.MOUSE_RELEASED,
+                            System.currentTimeMillis(), 0, bxz + 30, cy1z, 1, false, MouseEvent.BUTTON1));
+                    GanttBar nbz = fxz.getBar(1, 0);
+                    assert nbz.getStartMs() == BASE + H + deltaZ && nbz.getEndMs() == BASE + 5 * H + deltaZ
+                            : "提交值须按冻结比例尺: " + nbz.getStartMs() + "~" + nbz.getEndMs()
+                                    + " exp=" + (BASE + H + deltaZ) + "~" + (BASE + 5 * H + deltaZ);
+                    java.awt.image.BufferedImage zcimg = grz.render();
+                    int zcv = -1;
+                    for (int x = 1; x < W2; x++) {
+                        if (pixelClose(zcimg.getRGB(x, cy1z), grz.categoryColor(3), 10)) { zcv = x; break; }
+                    }
+                    assert zcv > 0 && Math.abs(zcv - expPxZ) <= 2 : "提交后像素与冻结手算一致";
+                    dgFrame[0].getContentPane().remove(grz);
+                } catch (Throwable t) { errDrag[0] = t; }
+            }});
+
+            // (D12) 拖拽中宿主移出层级 / 整窗 dispose / 隐藏（复审 P2——ESC 监听器泄漏）：
+            //      双保险 = removeNotify→cancelDrag（容器 remove 与 dispose 均触发）+
+            //      监听器 !isShowing 自愈（隐藏不触发 removeNotify，任一事件到达即收口）
+            final AstGantt[] gdc = {null};
+            final javax.swing.JFrame[] rf3 = {null};
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    // ①a 容器 remove → removeNotify → cancelDrag（摘监听 + 拖拽取消）
+                    javax.swing.JFrame rf = new javax.swing.JFrame("Gantt drag remove SC");
+                    rf.getContentPane().setLayout(null);
+                    rf.setSize(W + 60, HT + 60);
+                    rf.setVisible(true);
+                    AstGantt ga = new AstGantt();
+                    ga.setGanttData(freshDragFixture(BASE));
+                    ga.setDragEnabled(true);
+                    ga.setBounds(30, 30, W, HT);
+                    rf.getContentPane().add(ga);
+                    final int cya = ga.bandTop() + ROW_H + ROW_H / 2;
+                    final int bxa = (int) Math.round(ga.xAt(BASE + 3 * H, W, labelW));
+                    ga.dispatchEvent(new MouseEvent(ga, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK, bxa, cya, 1, false, MouseEvent.BUTTON1));
+                    ga.dispatchEvent(new MouseEvent(ga, MouseEvent.MOUSE_DRAGGED,
+                            System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK, bxa + 60, cya, 1, false, MouseEvent.BUTTON1));
+                    assert ga.isDragActive() : "移除用例：拖拽进行中";
+                    assert tk.getAWTEventListeners(java.awt.AWTEvent.KEY_EVENT_MASK).length == escBefore + 1
+                            : "拖拽期 ESC 监听器应恰挂一条（+1）";
+                    rf.getContentPane().remove(ga); // 移出显示层级
+                    assert !ga.isDragActive() : "移出层级应经 removeNotify 取消拖拽";
+                    assert tk.getAWTEventListeners(java.awt.AWTEvent.KEY_EVENT_MASK).length == escBefore
+                            : "移出层级后 ESC 监听器必须摘除（removeNotify 路径）";
+                    rf.dispose();
+
+                    // ①b 整窗 dispose（removeNotify 级联到全部子组件）
+                    javax.swing.JFrame rf2 = new javax.swing.JFrame("Gantt drag dispose SC");
+                    rf2.getContentPane().setLayout(null);
+                    rf2.setSize(W + 60, HT + 60);
+                    rf2.setVisible(true);
+                    AstGantt gb = new AstGantt();
+                    GanttData fxb = freshDragFixture(BASE);
+                    gb.setGanttData(fxb);
+                    gb.setDragEnabled(true);
+                    gb.setBounds(30, 30, W, HT);
+                    rf2.getContentPane().add(gb);
+                    final int cyb = gb.bandTop() + ROW_H + ROW_H / 2;
+                    final int bxb = (int) Math.round(gb.xAt(BASE + 3 * H, W, labelW));
+                    gb.dispatchEvent(new MouseEvent(gb, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK, bxb, cyb, 1, false, MouseEvent.BUTTON1));
+                    gb.dispatchEvent(new MouseEvent(gb, MouseEvent.MOUSE_DRAGGED,
+                            System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK, bxb + 60, cyb, 1, false, MouseEvent.BUTTON1));
+                    assert gb.isDragActive() && tk.getAWTEventListeners(java.awt.AWTEvent.KEY_EVENT_MASK).length == escBefore + 1
+                            : "dispose 用例：拖拽进行中且监听器在挂";
+                    rf2.dispose(); // 拖拽未松开时 dispose 宿主 → 无 release、无 ESC 可达
+                    assert !gb.isDragActive() : "宿主 dispose 应经 removeNotify 取消拖拽";
+                    assert fxb.getBar(1, 0).getStartMs() == BASE + H : "dispose 取消不写数据";
+                    assert tk.getAWTEventListeners(java.awt.AWTEvent.KEY_EVENT_MASK).length == escBefore
+                            : "宿主 dispose 后 ESC 监听器必须摘除（进程级零泄漏）";
+
+                    // ② 监听器自愈：窗口隐藏（isShowing false 且不触发 removeNotify）
+                    rf3[0] = new javax.swing.JFrame("Gantt drag hide SC");
+                    rf3[0].getContentPane().setLayout(null);
+                    rf3[0].setSize(W + 60, HT + 60);
+                    rf3[0].setVisible(true);
+                    gdc[0] = new AstGantt();
+                    gdc[0].setGanttData(freshDragFixture(BASE));
+                    gdc[0].setDragEnabled(true);
+                    gdc[0].setBounds(30, 30, W, HT);
+                    rf3[0].getContentPane().add(gdc[0]);
+                    final int cyc = gdc[0].bandTop() + ROW_H + ROW_H / 2;
+                    final int bxc = (int) Math.round(gdc[0].xAt(BASE + 3 * H, W, labelW));
+                    gdc[0].dispatchEvent(new MouseEvent(gdc[0], MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK, bxc, cyc, 1, false, MouseEvent.BUTTON1));
+                    gdc[0].dispatchEvent(new MouseEvent(gdc[0], MouseEvent.MOUSE_DRAGGED,
+                            System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK, bxc + 60, cyc, 1, false, MouseEvent.BUTTON1));
+                    assert gdc[0].isDragActive() && tk.getAWTEventListeners(java.awt.AWTEvent.KEY_EVENT_MASK).length == escBefore + 1
+                            : "自愈用例：拖拽进行中且监听器在挂";
+                    rf3[0].setVisible(false); // 隐藏不触发 removeNotify——只剩监听器自愈一路
+                    assert gdc[0].isDragActive() : "隐藏瞬间尚无事件到达，拖拽态仍在（待自愈）";
+                } catch (Throwable t) { errDrag[0] = t; }
+            }});
+            try {
+                // 非 ESC 键（VK_F2）经系统事件队列真分发 → 监听器首行 !isShowing 守卫收口
+                //（证明自愈先于 ESC 键判定——事件本身不携带取消语义）
+                tk.getSystemEventQueue().postEvent(new KeyEvent(dgFrame[0], KeyEvent.KEY_PRESSED,
+                        System.currentTimeMillis(), 0, KeyEvent.VK_F2, (char) KeyEvent.VK_F2));
+                Thread.sleep(150);   // 队列分发 + endDragState 同步完成余量（D7 同式）
+                javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() { } });
+            } catch (Exception e) { throw new RuntimeException(e); }
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    if (gdc[0] != null) { // 前置用例失败时不叠加 NPE（错误归因首个断言）
+                        assert !gdc[0].isDragActive() : "隐藏后任一事件到达应自愈取消拖拽";
+                        assert tk.getAWTEventListeners(java.awt.AWTEvent.KEY_EVENT_MASK).length == escBefore
+                                : "自愈路径后 ESC 监听器必须摘除（监听器自愈路径）";
+                    }
+                    if (rf3[0] != null) rf3[0].dispose();
                 } catch (Throwable t) { errDrag[0] = t; }
             }});
 
