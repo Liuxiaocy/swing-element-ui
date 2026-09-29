@@ -83,6 +83,9 @@ public class AstControlChart extends AstChart {
             BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
     private static final Stroke CONTROL_DASH = new BasicStroke(1f,
             BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 0f, new float[]{4f, 4f}, 0f);
+    /** 序列折线描边（LINE_W / 圆帽圆角）——常量静态共享（原每帧 new）。 */
+    private static final Stroke SERIES_STROKE = new BasicStroke(
+            LINE_W, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
     /** showMr 主图高度占比（spec §2.2：~70%）。 */
     private static final double MR_MAIN_FRACTION = 0.70;
     /** MR 值域顶留白比例（spec §2.2：±5%）。 */
@@ -617,11 +620,7 @@ public class AstControlChart extends AstChart {
         double[] ticks = LinearScale.niceTicks(dm[0], dm[1], 5);
         int left = 0;
         if (ticks.length > 1) {
-            double step = ticks[1] - ticks[0];
-            for (double t : ticks) {
-                left = Math.max(left, capFm.stringWidth(LinearScale.formatTick(t, step)));
-            }
-            left += theme().getSpaceXs();
+            left = widestTickWidth(capFm, ticks) + theme().getSpaceXs(); // 刻度串缓存共享
         }
         return new Point(left, capFm.getHeight() + theme().getSpaceXs());
     }
@@ -988,7 +987,7 @@ public class AstControlChart extends AstChart {
         }
         if (!started) return;
         g2.setColor(effectiveColor(series));
-        g2.setStroke(new BasicStroke(LINE_W, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g2.setStroke(SERIES_STROKE);
         g2.draw(path);
     }
 

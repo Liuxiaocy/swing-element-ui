@@ -48,6 +48,8 @@ public class AstPieChart extends AstChart {
     private static final int LABEL_LINE_MIN = 6, LABEL_LINE_MAX = 40;
     /** 薄扇区不画标签的扫角下限（度）。 */
     private static final double MIN_LABELED_SWEEP = 6d;
+    /** 扇区分隔描边（1px，fillBlank 色）与引导线描边——常量静态共享（原每帧 new）。 */
+    private static final java.awt.BasicStroke SEPARATOR_STROKE = new java.awt.BasicStroke(1f);
 
     /** 环形模式（默认 false）。 */
     private boolean donut;
@@ -143,7 +145,7 @@ public class AstPieChart extends AstChart {
         g2.setFont(theme().getFontCaption());
         FontMetrics fm = g2.getFontMetrics();
         g2.setColor(axisTextColor(theme()));
-        g2.setStroke(new BasicStroke(1f));
+        g2.setStroke(SEPARATOR_STROKE);
         double start = 90d;
         // 左右分侧收集：a = {径向起点x, 径向起点y, 外点x, 外点y, 折点y（compressByY 可调）, 侧向(+1右/-1左), 扇区索引}
         List<double[]> right = new ArrayList<double[]>(), left = new ArrayList<double[]>();
@@ -274,7 +276,7 @@ public class AstPieChart extends AstChart {
             lastPieHoverTarget = pieHoverTarget;
             anim.goTo("pieHover", pieHoverTarget);
         }
-        BasicStroke separator = new BasicStroke(1f);
+        BasicStroke separator = SEPARATOR_STROKE; // 静态共享（原每帧 new BasicStroke(1f)）
         for (int i = 0; i < n; i++) {
             double v = vals[i];
             if (!itemOn(i) || Double.isNaN(v) || v < 0) continue; // 负值按 0：不画扇区（Excel 策略，V2 spec §9）

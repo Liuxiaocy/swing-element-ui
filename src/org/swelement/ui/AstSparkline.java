@@ -26,6 +26,9 @@ public class AstSparkline extends AstDisplayComponent {
     private static final int INSET = 2;
     /** 面积填充 alpha。 */
     private static final float AREA_ALPHA = 0.15f;
+    /** 折线描边（LINE_W / 圆帽圆角）——常量静态共享（原每帧 new）。 */
+    private static final BasicStroke LINE_STROKE = new BasicStroke(
+            LINE_W, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
 
     private double[] values = new double[0];
     private double[] tweenFrom;
@@ -126,7 +129,7 @@ public class AstSparkline extends AstDisplayComponent {
                         Math.round(AREA_ALPHA * 255f)));
                 g2.fill(fill);
                 g2.setColor(c);
-                g2.setStroke(new BasicStroke(LINE_W, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g2.setStroke(LINE_STROKE);
                 g2.draw(path);
             }
         } finally {

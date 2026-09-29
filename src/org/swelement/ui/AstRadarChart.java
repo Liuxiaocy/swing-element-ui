@@ -33,6 +33,14 @@ public class AstRadarChart extends AstChart {
     private static final float STROKE_W = 2f;
     /** 维度标签与最外网格多边形的间隙（px）：标签包围盒沿轴向外移的保底距离（缺陷2）。 */
     private static final int RADAR_LABEL_GAP = 4;
+    // 常量描边静态共享（性能，2026-09-29：原网格/hover 轴/系列描边各每帧 new BasicStroke）
+    /** 同心网格环描边（1px）。 */
+    private static final BasicStroke GRID_STROKE = new BasicStroke(1f);
+    /** hover 维度轴线加亮描边（1.5px）。 */
+    private static final BasicStroke HOVER_AXIS_STROKE = new BasicStroke(1.5f);
+    /** 系列多边形描边（STROKE_W / 圆帽圆角）。 */
+    private static final BasicStroke SERIES_STROKE = new BasicStroke(
+            STROKE_W, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
 
     private Double maxOverride;
 
@@ -92,7 +100,7 @@ public class AstRadarChart extends AstChart {
         // 同心多边形网格（GRID_RINGS 环）。borderBase 一档深灰（用户反馈：网格线需要
         // 更明显——原与轴线同为 borderLighter，环线/轴线/数据描边混在一起难以分辨层级）
         g2.setColor(theme().getBorderBase());
-        g2.setStroke(new BasicStroke(1f));
+        g2.setStroke(GRID_STROKE);
         for (int ring = 1; ring <= GRID_RINGS; ring++) {
             Path2D poly = new Path2D.Float();
             for (int i = 0; i < n; i++) {
@@ -121,17 +129,22 @@ public class AstRadarChart extends AstChart {
         if (hoverCategory >= 0 && hoverCategory < n) {
             double[] tipH = PolarCoord.toCartesian(cx, cy, r, polar.axisAngle(hoverCategory));
             g2.setColor(theme().getBorderBase());
-            g2.setStroke(new BasicStroke(1.5f));
+            g2.setStroke(HOVER_AXIS_STROKE);
             g2.drawLine(cx, cy, (int) Math.round(tipH[0]), (int) Math.round(tipH[1]));
         }
         // 环档数值沿第一轴（12 点钟）标注在环线下方内侧（V4 T1：让出维度标签带，
-        // 最外环数字不再与维度 0 标签同带重叠；原 lp.y − 2 使数字带与标签带同带）
+        // 最外环数字不再与维度 0 标签同带重叠；原 lp.y − 2 使数字带与标签带同带）。
+        // 格式化经基类 tickLabels 双槽缓存（maxima 不变的动画/悬停帧零 BigDecimal 链）
         g2.setColor(axisTextColor(theme()));
         double step0 = maxima[0] / GRID_RINGS;
+        double[] ringVals = new double[GRID_RINGS];
         for (int ring = 1; ring <= GRID_RINGS; ring++) {
-            double v = maxima[0] * ring / (double) GRID_RINGS;
+            ringVals[ring - 1] = maxima[0] * ring / (double) GRID_RINGS;
+        }
+        String[] ringLabels = tickLabels(ringVals, step0);
+        for (int ring = 1; ring <= GRID_RINGS; ring++) {
             double[] lp = PolarCoord.toCartesian(cx, cy, r * ring / (double) GRID_RINGS, 0d);
-            g2.drawString(LinearScale.formatTick(v, step0),
+            g2.drawString(ringLabels[ring - 1],
                     (float) lp[0] + 2, (float) lp[1] + capFm.getAscent());
         }
         // 系列多边形
@@ -151,7 +164,7 @@ public class AstRadarChart extends AstChart {
             g2.setColor(withAlpha(color, POLY_ALPHA));
             g2.fill(poly);
             g2.setColor(color);
-            g2.setStroke(new BasicStroke(STROKE_W, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g2.setStroke(SERIES_STROKE);
             g2.draw(poly);
             // hover 维度点标记（blank 底 + 系列色内核）
             if (hoverCategory >= 0 && hoverCategory < n) {

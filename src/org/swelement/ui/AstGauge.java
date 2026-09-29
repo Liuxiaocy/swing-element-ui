@@ -33,6 +33,12 @@ public class AstGauge extends AstDisplayComponent {
     private static final int TICK_LEN = 8;
     /** 指针基座半宽（px）。 */
     private static final int NEEDLE_BASE = 5;
+    // 常量描边静态共享（性能，2026-09-29：原弧带/基座描边各每帧 new BasicStroke）
+    /** 弧带描边（STROKE / 平帽斜接）。 */
+    private static final BasicStroke BAND_STROKE = new BasicStroke(
+            STROKE, BasicStroke.CAP_BUTT, BasicStroke.JOIN_BEVEL);
+    /** 指针基座描边（1.5px）。 */
+    private static final BasicStroke BASE_RING_STROKE = new BasicStroke(1.5f);
 
     private double min, max;
     private double value;
@@ -42,6 +48,12 @@ public class AstGauge extends AstDisplayComponent {
     private double warn, danger;
     private Color singleColor;
     private String label;
+    /**
+     * 刻度格式化串缓存（性能，2026-09-29）：刻度集是 (min,max) 的纯函数且二者仅在
+     * 构造器赋值（setThresholds 只改 warn/danger）——首帧格式化一次，此后滚动动画
+     * 逐帧复用（原每帧每刻度一遍 BigDecimal 链）。
+     */
+    private String[] tickLabelCache;
 
     public AstGauge(double value, double min, double max) {
         if (min >= max) throw new IllegalArgumentException("min must be < max: " + min + " >= " + max);
@@ -155,10 +167,18 @@ public class AstGauge extends AstDisplayComponent {
             // 数字锚点钳制在组件内缘（用户反馈「20 的 2、80 的 0 被遮挡」：±72° 处
             // sin≈0.95，居中文字半宽越出组件左右缘被裁）
             double[] ticks = LinearScale.niceTicks(min, max, TICK_COUNT);
+            if (tickLabelCache == null || tickLabelCache.length != ticks.length) {
+                double step = ticks.length > 1 ? ticks[1] - ticks[0] : 1d;
+                String[] labels = new String[ticks.length];
+                for (int i = 0; i < ticks.length; i++) {
+                    labels[i] = LinearScale.formatTick(ticks[i], step);
+                }
+                tickLabelCache = labels; // (min,max) 构造后不变 → 一次格式化终身复用
+            }
             g2.setColor(labelTextColor());
-            double step = ticks.length > 1 ? ticks[1] - ticks[0] : 1d;
             int bandOuter = r + STROKE / 2;
-            for (double t : ticks) {
+            for (int i = 0; i < ticks.length; i++) {
+                double t = ticks[i];
                 // 刻度线：径向、垂直于弧带，自外沿 +1 伸出 TICK_LEN
                 double[] t0 = PolarCoord.toCartesian(cx, cy, bandOuter + 1, angleOf(t));
                 double[] t1 = PolarCoord.toCartesian(cx, cy, bandOuter + 1 + TICK_LEN, angleOf(t));
@@ -166,7 +186,7 @@ public class AstGauge extends AstDisplayComponent {
                         (int) Math.round(t1[0]), (int) Math.round(t1[1]));
                 double[] lp = PolarCoord.toCartesian(cx, cy,
                         bandOuter + 1 + TICK_LEN + gap4() + fm.getAscent() / 2.0, angleOf(t));
-                String s = LinearScale.formatTick(t, step);
+                String s = tickLabelCache[i];
                 float lx = (float) (lp[0] - fm.stringWidth(s) / 2.0);
                 float ly = (float) (lp[1] + fm.getAscent() / 2.0);
                 lx = Math.max(2f, Math.min(lx, w - fm.stringWidth(s) - 2f));
@@ -191,7 +211,7 @@ public class AstGauge extends AstDisplayComponent {
             g2.setColor(theme().getTextSecondary());
             g2.fillOval(cx - 6, cy - 6, 12, 12);
             g2.setColor(theme().getFillBlank());
-            g2.setStroke(new BasicStroke(1.5f));
+            g2.setStroke(BASE_RING_STROKE);
             g2.drawOval(cx - 6, cy - 6, 12, 12);
             // 中心当前值 + 标签（评审批 D：基线偏移按 FontMetrics 派生 = 行高一半，
             // 原硬编码 cy+12 按实测度量写死、字号变化即错位）
@@ -225,7 +245,7 @@ public class AstGauge extends AstDisplayComponent {
         float extent = (float) -(chartEnd - chartStart);
         if (extent >= 0f || extent <= -360f) return;
         g2.setColor(color);
-        g2.setStroke(new BasicStroke(STROKE, BasicStroke.CAP_BUTT, BasicStroke.JOIN_BEVEL));
+        g2.setStroke(BAND_STROKE);
         g2.draw(new Arc2D.Float(cx - r, cy - r, r * 2f, r * 2f, start, extent, Arc2D.OPEN));
     }
 

@@ -34,6 +34,12 @@ public class AstLineChart extends AstChart {
     /** 点位辅助线（crosshair）虚线样式 {4,3}——静态共享，避免每帧分配。 */
     private static final BasicStroke CROSSHAIR_STROKE = new BasicStroke(
             1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, new float[]{4f, 3f}, 0f);
+    /** 系列折线描边（LINE_W / 圆帽圆角）——常量静态共享（原每系列每帧 new）。 */
+    private static final BasicStroke LINE_STROKE = new BasicStroke(
+            LINE_W, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
+    /** 缩略条微缩折线描边（1px）——常量静态共享。 */
+    private static final BasicStroke THUMB_STROKE = new BasicStroke(
+            1f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
 
     /** 平滑曲线：二次贝塞尔中点法。 */
     private boolean smooth;
@@ -79,11 +85,7 @@ public class AstLineChart extends AstChart {
         double[] ticks = LinearScale.niceTicks(dm[0], dm[1], 5);
         int left = 0;
         if (ticks.length > 1) {
-            double step = ticks[1] - ticks[0];
-            for (double t : ticks) {
-                left = Math.max(left, capFm.stringWidth(LinearScale.formatTick(t, step)));
-            }
-            left += theme().getSpaceXs();
+            left = widestTickWidth(capFm, ticks) + theme().getSpaceXs(); // 刻度串缓存共享
         }
         return new Point(left, capFm.getHeight() + theme().getSpaceXs());
     }
@@ -231,7 +233,7 @@ public class AstLineChart extends AstChart {
                 g2.fill(buildFillPath(runs, inner));
             }
             g2.setColor(color);
-            g2.setStroke(new BasicStroke(LINE_W, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g2.setStroke(LINE_STROKE);
             g2.draw(path);
             // hover 数据点标记（仅 hover 类目时显示；陈旧索引防御——基类 dataChanged
             // 不重置 hoverCategory（T4 已知 minor，立案勿顺手修），数据变短后可能越界；
@@ -269,7 +271,7 @@ public class AstLineChart extends AstChart {
             secVs = new LinearScale(secDm[0], secDm[1]);
         }
         CategoryScale cs = new CategoryScale(d.getCategoryCount());
-        g2.setStroke(new BasicStroke(1f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g2.setStroke(THUMB_STROKE);
         for (int si = 0; si < ps.size(); si++) {
             g2.setColor(effectiveColor(series.get(si)));
             Path2D path = buildStrokePath(collectRuns(ps.get(si), cs,
