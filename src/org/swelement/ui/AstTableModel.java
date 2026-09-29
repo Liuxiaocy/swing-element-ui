@@ -115,8 +115,15 @@ public class AstTableModel {
     private final List<AstTableColumn> columns;
     /** 原始行数据。 */
     private final List<Object[]> raw = new ArrayList<Object[]>();
-    /** 视图行索引列表：每个元素是对应原始行的索引。排序/筛选后重建。 */
-    private List<Integer> view = new ArrayList<Integer>();
+    /**
+     * 视图行索引数组：每个元素是对应原始行的索引。排序/筛选后重建（F08 去装箱：
+     * 原 {@code List<Integer>} 的全部消费点改为 {@code int[] + viewCount}——逐帧读取
+     * 零装箱，装箱只发生在排序激活时的重建路径）。有效长度 = {@link #viewCount}
+     * （分页切片后数组超长段为陈旧数据，消费一律以 viewCount 界定）。
+     */
+    private int[] view = new int[0];
+    /** {@link #view} 的有效长度（视图行数；数组容量可能大于它）。 */
+    private int viewCount = 0;
 
     /**
      * 结构代数：{@code view} 或 {@code expanded} 每次变更即自增（2.0 性能修复）。
@@ -125,7 +132,7 @@ public class AstTableModel {
      * 自增点即映射状态的全部改写点，缺一即缓存失真：
      * {@code view} 只在 {@link #rebuildView()}（含 addRow/setRows/sort/filter/clearFilter、
      * 树展开 toggleTreeExpanded/setRowExpanded/expandAll/collapseAll 路径）、
-     * {@link #setRows}（{@code view.clear()} 后立即自增，覆盖行校验异常导致的半更新状态）、
+     * {@link #setRows}（{@code view}/{@code viewCount} 归零后立即自增，覆盖行校验异常导致的半更新状态）、
      * {@link #clearRows}（原地清空，不经 rebuildView）被改写；
      * {@code expanded} 只在 {@link #toggleExpanded} 被改写。新增改写点必须同步自增。
      */
@@ -170,6 +177,26 @@ public class AstTableModel {
     // --- 合计行（C8）---
     /** 列聚合器映射：叶子列索引 → 聚合器 */
     private final Map<Integer, Aggregator> summaries = new HashMap<Integer, Aggregator>();
+
+    /**
+     * 数据代数（F08 性能修复）：{@code view}（行集/行序）、{@code raw}（行数据）或
+     * {@code summaries}（聚合器注册）任一变更即自增。唯一消费者是 {@link #getSummary(int)}
+     * 的 (leafCol, dataVersion) 结果缓存——表尾合计行每 paint 逐列查询，无缓存时每列
+     * 全量重建视图行 List 再跑聚合（1 万行 × 5 合计列 = 每 paint 5 万次行引用拷贝）。
+     * 自增点即聚合输入的全部改写点，缺一即缓存失真：
+     * {@link #rebuildView()}（addRow/addRows/sort/filter/clearFilter/分页/树展开的唯一落点）、
+     * {@link #setRows} 与 {@link #clearRows}（{@code view}/{@code raw} 原地改写）、
+     * {@link #setSummary} / {@link #clearSummary}（聚合器身份变更）。
+     * 注：编辑覆盖层（AstTableCore.editOverlay）不写回本模型——提交后合计仍按模型原值
+     * （既有语义），故无需在编辑路径失效。
+     */
+    private long dataVersion = 0;
+
+    /** getSummary 结果缓存：叶子列索引 → 聚合结果（与 {@link #summaryCacheVersion} 配套整体失效）。 */
+    private final Map<Integer, Object> summaryCache = new HashMap<Integer, Object>();
+
+    /** {@link #summaryCache} 构建时的 {@link #dataVersion}；不等即整体失效重填。 */
+    private long summaryCacheVersion = -1;
 
     // --- 选择（C1 单选 + C4 多选）---
     /** 单选：当前选中的视图行索引；-1 表示无选中 */
@@ -315,8 +342,10 @@ public class AstTableModel {
     public void setRows(List<Object[]> data) {
         if (data == null) throw new IllegalArgumentException("data must not be null");
         raw.clear();
-        view.clear();
+        view = new int[0];
+        viewCount = 0;
         viewGen++;
+        dataVersion++;   // raw/view 整体改写 = 聚合输入变更（F08 缓存失效点）
         resetTreeState();   // setRows 为平表整体替换（无父口径）：树登记/展开一并复位
         parentRaw = new int[0];   // 先归零：行校验异常半更新态下 parentOf 恒 -1（不残留旧父链）
         for (Object[] row : data) {
@@ -337,8 +366,10 @@ public class AstTableModel {
      */
     public void clearRows() {
         raw.clear();
-        view.clear();
+        view = new int[0];
+        viewCount = 0;
         viewGen++;
+        dataVersion++;   // raw/view 整体改写 = 聚合输入变更（F08 缓存失效点）
         resetTreeState();
         parentRaw = new int[0];
         selectedViewRow = -1;
@@ -372,7 +403,7 @@ public class AstTableModel {
      *
      * @return 视图行数量
      */
-    public int viewRowCount() { return view.size(); }
+    public int viewRowCount() { return viewCount; }
 
     /**
      * 将视图行号转换为原始行号。
@@ -382,8 +413,8 @@ public class AstTableModel {
      * @throws IndexOutOfBoundsException 如果 v 超出有效范围
      */
     public int rawRowOf(int v) {
-        if (v < 0 || v >= view.size()) throw new IndexOutOfBoundsException("view row " + v);
-        return view.get(v);
+        if (v < 0 || v >= viewCount) throw new IndexOutOfBoundsException("view row " + v);
+        return view[v];
     }
 
     /**
@@ -394,7 +425,8 @@ public class AstTableModel {
      * @return 该单元格的值
      */
     public Object getValueAtView(int v, int leafCol) {
-        return raw.get(view.get(v))[leafCol];
+        if (v < 0 || v >= viewCount) throw new IndexOutOfBoundsException("view row " + v);
+        return raw.get(view[v])[leafCol];
     }
 
     /**
@@ -561,7 +593,7 @@ public class AstTableModel {
      * @return true 如果该视图行已展开
      */
     public boolean isExpandedView(int v) {
-        return v >= 0 && v < view.size() && expanded.contains(view.get(v));
+        return v >= 0 && v < viewCount && expanded.contains(view[v]);
     }
 
     /**
@@ -571,7 +603,7 @@ public class AstTableModel {
      */
     public int expandedCount() {
         int c = 0;
-        for (Integer v : view) if (expanded.contains(v)) c++;
+        for (int i = 0; i < viewCount; i++) if (expanded.contains(view[i])) c++;
         return c;
     }
 
@@ -675,6 +707,12 @@ public class AstTableModel {
     /**
      * 列聚合器接口：对当前视图中的行在指定叶子列上求值。
      * 用于表尾合计行的数值计算。
+     *
+     * <p><b>纯函数约定</b>：{@link #getSummary(int)} 的结果按 (leafCol, 数据代数) 缓存
+     * （F08 性能修复——表尾每 paint 逐列查询，不缓存则每列全量重建行集重跑聚合），
+     * 同一数据代数内聚合器只会被调用一次。因此聚合器<b>必须是纯函数</b>：对同一行集与
+     * 列索引恒返回相同结果（内建 SUM/AVG/COUNT 均满足）；依赖外部可变状态或返回随机/
+     * 时变值的聚合器会拿到缓存的首算值。</p>
      */
     public interface Aggregator {
         /**
@@ -731,6 +769,7 @@ public class AstTableModel {
     /**
      * 注册列聚合器。
      * 注册后表尾合计行将显示该列的聚合结果。agg 为 null 时默认使用 SUM。
+     * 注册/覆盖均使 {@link #getSummary(int)} 缓存按新聚合器重算（数据代数自增）。
      *
      * @param leafCol 叶子列索引
      * @param agg     聚合器；为 null 时默认使用求和
@@ -739,12 +778,17 @@ public class AstTableModel {
     public void setSummary(int leafCol, Aggregator agg) {
         if (leafCol < 0 || leafCol >= leafCount()) throw new IndexOutOfBoundsException("leafCol " + leafCol);
         summaries.put(leafCol, agg == null ? SUM : agg);
+        dataVersion++;   // 聚合器身份变更 = 聚合输入变更（F08 缓存失效点）
     }
 
     /**
      * 清空所有聚合器。
+     * 清空后 {@link #getSummary(int)} 对全部列返回空字符串（数据代数自增，缓存失效）。
      */
-    public void clearSummary() { summaries.clear(); }
+    public void clearSummary() {
+        summaries.clear();
+        dataVersion++;   // 聚合器注册变更（F08 缓存失效点）
+    }
 
     /**
      * 判断是否有聚合器注册。
@@ -765,15 +809,30 @@ public class AstTableModel {
      * 对当前视图行（含筛选结果）求指定列的聚合值。
      * 未注册的列返回空字符串。
      *
+     * <p><b>结果缓存（F08 性能修复）</b>：表尾合计行每 paint 逐列调用本方法，而聚合需
+     * 全量遍历视图行（行集 List 重建 + 聚合器扫描，O(view)/列/paint）。结果按
+     * (leafCol, 数据代数) memo——同一数据代数内同列重复查询直接返回缓存值（同引用），
+     * 行数据/筛选/排序/分页/树展开/聚合器注册任一变更（数据代数自增）即整体失效重算。
+     * 这要求聚合器为纯函数（见 {@link Aggregator} javadoc 的纯函数约定）。
+     * 编辑覆盖层不写回本模型，编辑提交不触发失效（合计按模型原值，既有语义不变）。</p>
+     *
      * @param leafCol 叶子列索引
      * @return 聚合结果
      */
     public Object getSummary(int leafCol) {
         Aggregator a = summaries.get(leafCol);
         if (a == null) return "";
-        List<Object[]> rows = new ArrayList<Object[]>();
-        for (Integer ri : view) rows.add(raw.get(ri));
-        return a.apply(rows, leafCol);
+        if (summaryCacheVersion != dataVersion) {
+            summaryCache.clear();
+            summaryCacheVersion = dataVersion;
+        }
+        Integer key = Integer.valueOf(leafCol);
+        if (summaryCache.containsKey(key)) return summaryCache.get(key);   // 命中：跳过行集重建与聚合
+        List<Object[]> rows = new ArrayList<Object[]>(viewCount);
+        for (int i = 0; i < viewCount; i++) rows.add(raw.get(view[i]));
+        Object result = a.apply(rows, leafCol);
+        summaryCache.put(key, result);
+        return result;
     }
 
     // --- 合并单元格 + 行状态（C9）---
@@ -850,71 +909,106 @@ public class AstTableModel {
     }
 
     /**
-     * 依据当前 filter + sort 重建视图索引。
-     * 平表分支：先筛选 raw → 得到 base 列表 → 在 base 上排序 → 赋值给 view（既有口径逐值不动）。
-     * 树分支（spec §2.3）：自根 DFS（登记序），只下钻 {@code treeExpanded} 已展开父层；
-     * 兄弟集合按既有 sortLeaf/sortDir 比较器递归重排（父定子随）；筛选自上而下裁剪
-     * （节点不过 → 整棵子树不入视图）。
+     * 依据当前 filter + sort 重建视图索引（F08 去装箱：{@code int[]} 单遍填充）。
+     * 平表分支：先筛选 raw → 单遍填充 base（int[]，计数游标）→ 排序（激活时）→
+     * 赋值给 view（既有口径逐值不动）。树分支（spec §2.3）：自根 DFS（登记序），
+     * 只下钻 {@code treeExpanded} 已展开父层；兄弟集合按既有 sortLeaf/sortDir 比较
+     * 器递归重排（父定子随）；筛选自上而下裁剪（节点不过 → 整棵子树不入视图）。
      * 分页（客户端内建）：平表且 pageSize > 0 时在排序结果上切片
-     * {@code [(page-1)*size, page*size)}，页号越界钳到最后一页（末段统一钳——筛选/排序/
-     * 数据变化后保持页号、只钳越界）；树模式不切片（V1 边界，防御性失效）。
+     * {@code [(page-1)*size, page*size)}（arraycopy 前移，免 subList 装箱拷贝），页号
+     * 越界钳到最后一页（末段统一钳——筛选/排序/数据变化后保持页号、只钳越界）；
+     * 树模式不切片（V1 边界，防御性失效）。
      * 清空当前选择（单选和多选），并通知选择监听（2.0：addRow/setRows/sort/filter/
      * 树展开变更经此路径清空选择时，门面得以同步清空 UI 侧选择，1.x 口径）。
      */
     private void rebuildView() {
-        List<Integer> base = new ArrayList<Integer>();
+        int[] base = new int[raw.size()];
+        int n;
         if (treeMode) {
-            rebuildTreeView(base);
+            n = rebuildTreeView(base);
         } else {
+            n = 0;
             for (int i = 0; i < raw.size(); i++) {
-                if (filter == null || filter.test(raw.get(i))) base.add(i);
+                if (filter == null || filter.test(raw.get(i))) base[n++] = i;
             }
-            sortSiblings(base);
+            sortFlatView(base, n);
         }
         if (pageSize > 0 && !treeMode) {
-            int full = base.size();
+            int full = n;
             pageCount = Math.max(1, (full + pageSize - 1) / pageSize);
             if (page > pageCount) page = pageCount;   // 越界钳到最后一页（空表钳 1）
             int from = (page - 1) * pageSize;
-            base = new ArrayList<Integer>(base.subList(from, Math.min(from + pageSize, full)));
+            int to = Math.min(from + pageSize, full);
+            if (from > 0) System.arraycopy(base, from, base, 0, to - from);   // 切片段前移（单遍）
+            n = to - from;
         } else {
             pageCount = 1;
             page = 1;   // 分页关闭页号归位（重新开启从页 1 起）
         }
         view = base;
+        viewCount = n;
         viewGen++;
+        dataVersion++;   // view 改写 = 聚合输入变更（F08 缓存失效点；rebuildView 是 view 的唯一落点）
         selectedViewRow = -1;
         selectedViewRows.clear();
         fireSelectionChanged();
     }
 
     /**
-     * 树分支视图重建：取根集合（登记序）→ 兄弟排序 → 逐根 DFS。
+     * 树分支视图重建：取根集合（登记序）→ 兄弟排序 → 逐根 DFS 填充 int[]。
      * 未展开父的整棵子树不入视图；filter.test 不过的节点连同子树整体裁剪（自上而下）。
+     *
+     * @param out 输出数组（容量 ≥ raw 行数）
+     * @return 填充的视图行数
      */
-    private void rebuildTreeView(List<Integer> out) {
+    private int rebuildTreeView(int[] out) {
         List<Integer> roots = new ArrayList<Integer>();
         for (int i = 0; i < parentRaw.length; i++) if (parentRaw[i] < 0) roots.add(i);
         sortSiblings(roots);
-        for (Integer root : roots) dfsTreeView(root, out);
+        int n = 0;
+        for (Integer root : roots) n = dfsTreeView(root, out, n);
+        return n;
     }
 
-    /** 树 DFS 单节点：筛选裁剪 → 入视图 → 已展开才下钻子层（兄弟递归排序，父定子随）。 */
-    private void dfsTreeView(int rawRow, List<Integer> out) {
-        if (filter != null && !filter.test(raw.get(rawRow))) return;   // 自上而下裁剪
-        out.add(rawRow);
-        if (!treeExpanded.contains(rawRow)) return;
+    /** 树 DFS 单节点：筛选裁剪 → 入视图 → 已展开才下钻子层（兄弟递归排序，父定子随）。
+     *  游标 n 透传返回（DFS 总写入量 ≤ raw 行数，无越界）。 */
+    private int dfsTreeView(int rawRow, int[] out, int n) {
+        if (filter != null && !filter.test(raw.get(rawRow))) return n;   // 自上而下裁剪
+        out[n++] = rawRow;
+        if (!treeExpanded.contains(rawRow)) return n;
         List<Integer> kids = treeChildren.get(rawRow);
-        if (kids == null) return;
+        if (kids == null) return n;
         List<Integer> ordered = new ArrayList<Integer>(kids);
         sortSiblings(ordered);
-        for (Integer kid : ordered) dfsTreeView(kid, out);
+        for (Integer kid : ordered) n = dfsTreeView(kid, out, n);
+        return n;
+    }
+
+    /**
+     * 平表视图段排序（F08 去装箱：view 改 int[] 后平表分支的排序落点）。
+     * 与旧 {@code Collections.sort(base)} 同比较器同口径、同稳定性（TimSort），
+     * 排序结果逐值不变；装箱仅发生在排序激活的重建路径（用户点排序时一次），
+     * 逐帧读取零装箱。无排序时零开销直过。
+     */
+    private void sortFlatView(int[] a, int n) {
+        if (sortDir == SortDir.NONE || sortLeaf < 0) return;
+        final int col = sortLeaf;
+        Integer[] boxed = new Integer[n];
+        for (int i = 0; i < n; i++) boxed[i] = Integer.valueOf(a[i]);
+        Arrays.sort(boxed, 0, n, new Comparator<Integer>() {
+            public int compare(Integer x, Integer y) {
+                int c = compareValues(raw.get(x)[col], raw.get(y)[col]);
+                return sortDir == SortDir.ASC ? c : -c;
+            }
+        });
+        for (int i = 0; i < n; i++) a[i] = boxed[i];
     }
 
     /**
      * 兄弟集合按既有排序口径重排（spec §2.3-2）：无排序时保持原序（登记序/DFS 产出的
      * 父随序）；排序激活时用 sortLeaf/sortDir 比较器（与平表分支同一 compareValues 口径）。
-     * 平表全局扁平排序与树模式兄弟递归排序共用本比较器，语义一处维护。
+     * 树模式兄弟递归排序专用（平表全局扁平排序在 {@link #sortFlatView(int[], int)}，
+     * int[] 去装箱落点）——两处比较器语义一处维护（同 compareValues + 同方向翻转）。
      */
     private void sortSiblings(List<Integer> siblings) {
         if (sortDir == SortDir.NONE || sortLeaf < 0) return;
@@ -973,10 +1067,10 @@ public class AstTableModel {
      * 变更后通知选择监听（2.0；门面借此把模型侧选择驱动到 UI 内核）。
      *
      * @param v 视图行索引；-1 表示取消选中
-     * @throws IndexOutOfBoundsException 如果 v 超出有效范围（v &lt; -1 或 v &gt;= view.size()）
+     * @throws IndexOutOfBoundsException 如果 v 超出有效范围（v &lt; -1 或 v &gt;= viewRowCount()）
      */
     public void setSelectedViewRow(int v) {
-        if (v < -1 || v >= view.size()) throw new IndexOutOfBoundsException("view row " + v);
+        if (v < -1 || v >= viewCount) throw new IndexOutOfBoundsException("view row " + v);
         this.selectedViewRow = v;
         selectedViewRows.clear();
         if (v >= 0) selectedViewRows.add(v);
@@ -1013,7 +1107,7 @@ public class AstTableModel {
      * @param v 视图行索引
      */
     public void toggleSelectedViewRow(int v) {
-        if (v < 0 || v >= view.size()) return;
+        if (v < 0 || v >= viewCount) return;
         if (selectionMode == SelectionMode.SINGLE) selectedViewRow = (v == selectedViewRow) ? -1 : v;
         else if (selectedViewRows.contains(v)) selectedViewRows.remove(v);
         else selectedViewRows.add(v);
@@ -1027,8 +1121,8 @@ public class AstTableModel {
      */
     public void toggleSelectAll() {
         if (selectionMode != SelectionMode.MULTIPLE) return;
-        if (selectedViewRows.size() == view.size()) selectedViewRows.clear();
-        else for (int i = 0; i < view.size(); i++) selectedViewRows.add(i);
+        if (selectedViewRows.size() == viewCount) selectedViewRows.clear();
+        else for (int i = 0; i < viewCount; i++) selectedViewRows.add(i);
         fireSelectionChanged();
     }
 
@@ -1184,7 +1278,8 @@ public class AstTableModel {
         // 根层升序 R2(1)<R1(2)；子层独立升序：R1→[R1-a,R1-b]、R2→[R2-b(5),R2-a(6)]
         assert sm.rawRowOf(0) == 3 && sm.rawRowOf(1) == 4 && sm.rawRowOf(2) == 5
             && sm.rawRowOf(3) == 0 && sm.rawRowOf(4) == 2 && sm.rawRowOf(5) == 1
-            : "兄弟递归排序、子随父（父定子随）, view=" + java.util.Arrays.toString(sm.view.toArray());
+            : "兄弟递归排序、子随父（父定子随）, view="
+              + java.util.Arrays.toString(java.util.Arrays.copyOf(sm.view, sm.viewCount));
         sm.sort(1, AstTableModel.SortDir.DESC);
         assert sm.rawRowOf(0) == 0 && sm.rawRowOf(1) == 1 && sm.rawRowOf(2) == 2
             && sm.rawRowOf(3) == 3 && sm.rawRowOf(4) == 5 && sm.rawRowOf(5) == 4
@@ -1320,6 +1415,36 @@ public class AstTableModel {
         boolean ptreeThrew = false;
         try { ptree.setPageSize(10); } catch (IllegalArgumentException e) { ptreeThrew = true; }
         assert ptreeThrew : "树模式 setPageSize 应抛 IllegalArgumentException";
+
+        // --- 合计缓存（F08）：getSummary 按 (leafCol, dataVersion) memo——命中同引用，mutator 后失效重算 ---
+        AstTableModel scm = new AstTableModel(Arrays.asList(
+            new AstTableColumn("A", 80), new AstTableColumn("B", 80)));
+        scm.addRow("a", 1); scm.addRow("b", 2);
+        scm.setSummary(1, SUM);
+        Object s1 = scm.getSummary(1);
+        assert Integer.valueOf(3).equals(s1) : "F08 SUM=3";
+        assert scm.getSummary(1) == s1 : "F08 缓存命中：数据未变更时同引用（免行集重建与聚合）";
+        scm.addRow("c", 7);   // 行数据变更 → 失效重算
+        assert Integer.valueOf(10).equals(scm.getSummary(1)) : "F08 addRow 后合计重算=10";
+        scm.filter(r -> ((Number) r[1]).intValue() > 2);   // 筛选 → 失效（仅剩 c=7）
+        assert Integer.valueOf(7).equals(scm.getSummary(1)) : "F08 筛选后合计=7";
+        scm.sort(0, AstTableModel.SortDir.ASC);   // 排序 → 失效（值集不变仍 7）
+        assert Integer.valueOf(7).equals(scm.getSummary(1)) : "F08 排序后重算仍 7";
+        scm.clearFilter();
+        scm.setSummary(1, AVG);   // 聚合器变更 → 失效
+        assert Double.valueOf(10.0 / 3).equals(scm.getSummary(1)) : "F08 换 AVG 后重算";
+        scm.setSummary(1, null);   // 覆盖回 SUM → 失效
+        scm.setPageSize(2);   // 分页切片 → 失效
+        scm.setPage(2);
+        assert Integer.valueOf(7).equals(scm.getSummary(1)) : "F08 分页后合计按当前页（页 2 仅 c=7）";
+        // F08 去装箱：int[] + viewCount——分页切片后有效段以 viewCount 界定（越段抛界，防读陈旧尾段）
+        assert scm.viewRowCount() == 1 && scm.rawRowOf(0) == 2 : "F08 分页后视图段 = 页内行";
+        boolean f08Range = false;
+        try { scm.rawRowOf(1); } catch (IndexOutOfBoundsException e) { f08Range = true; }
+        assert f08Range : "F08 去装箱：越 viewCount 读取抛 IndexOutOfBoundsException（不读陈旧尾段）";
+        scm.clearSummary();
+        assert "".equals(scm.getSummary(1)) : "F08 clearSummary 后空串";
+        assert "".equals(scm.getSummary(0)) : "F08 未注册列恒空串";
 
         System.out.println("AstTableModel self-check OK");
     }
