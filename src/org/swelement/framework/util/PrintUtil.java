@@ -19,6 +19,8 @@ import java.awt.Window;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.InputEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
@@ -317,6 +319,19 @@ public final class PrintUtil {
                 : c.getSize();
         final PreviewSession session = new PreviewSession(savedSize);
         previewSessions.put(c, session);
+        // 兜底（复审 P3）：宿主窗口被程序化 dispose 时卡片结算回调可能不达，组件会滞留
+        // preferred 尺寸——windowClosed 时若本会话仍活跃则恢复尺寸并清会话（与结算回调
+        // 同款身份守卫，幂等；监听器触发即自摘，多次预览不累积）
+        owner.addWindowListener(new WindowAdapter() {
+            @Override public void windowClosed(WindowEvent e) {
+                ((java.awt.Window) e.getSource()).removeWindowListener(this);
+                if (previewSessions.get(c) == session) {
+                    previewSessions.remove(c);
+                    session.stopRenderer();
+                    c.setSize(session.savedSize);
+                }
+            }
+        });
         Dimension pref = validate(c);
         final Printable printable = componentPrintable(c);   // 置 preferred 尺寸（预览会话托管）
         PageFormat pf = PrinterJob.getPrinterJob().defaultPage();   // 页几何与 doPrint 同源
@@ -836,8 +851,31 @@ public final class PrintUtil {
             assert awaitSizeRestored(tall, orig[0], 4000)
                     : "关闭（marshal 路径）后尺寸应恢复, got " + tall.getSize();
             assert awaitRendererStopped(pane3[0], 4000) : "关闭（marshal 路径）后渲染线程应终止";
+
+            // ---- ⑨ 宿主窗口 dispose 兜底：卡片结算回调不达时 windowClosed 恢复尺寸（复审 P3）----
+            final JFrame f2 = new JFrame("PrintUtil dispose-bailout");
+            final JPanel tall2 = new JPanel();
+            tall2.setPreferredSize(new Dimension(300, 3000));
+            final Dimension[] orig2 = { null };
+            edtSync(new Runnable() { public void run() {
+                try {
+                    f2.setSize(700, 600);
+                    f2.add(tall2, BorderLayout.CENTER);
+                    f2.setVisible(true);
+                    orig2[0] = new Dimension(tall2.getSize());
+                    PrintUtil.previewComponent(tall2, "dispose 兜底");
+                    assert tall2.getHeight() == 3000 : "预览期 preferred（前置）, got " + tall2.getHeight();
+                    f2.dispose();   // 程序化关闭窗口：卡片回调可能不达
+                } catch (Throwable t) { err[0] = t; }
+            }});
+            if (err[0] != null) throw new RuntimeException(err[0]);
+            assert awaitSizeRestored(tall2, orig2[0], 4000)
+                    : "宿主 dispose 后 windowClosed 兜底应恢复尺寸, got " + tall2.getSize() + " 期望 " + orig2[0];
         } finally {
-            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { f.dispose(); }}); } catch (Throwable ignore) {}
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                f.dispose();
+                // tall2 的宿主已在 ⑨ 内 dispose；再 dispose 幂等无害
+            }}); } catch (Throwable ignore) {}
         }
     }
 

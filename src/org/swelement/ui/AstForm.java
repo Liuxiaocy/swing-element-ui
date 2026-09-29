@@ -389,6 +389,9 @@ public class AstForm extends AstContainerComponent {
      *         CrossFieldRule.dateAfter("开始日期"));
      * form.addField("确认密码", confirm, new RequiredRule(), CrossFieldRule.equalsField("密码"));
      * }</pre>
+     * <p>构造形态说明：本类用<b>私有构造 + 静态工厂</b>而非库内其他规则的公有构造——
+     * Kind 枚举决定比较语义，静态工厂是防非法组合（直接构造无法保证 kind 与参数语义
+     * 匹配）的类型安全入口；自定义跨字段规则请实现 {@link ContextualRule}。</p>
      */
     public static class CrossFieldRule implements ContextualRule {
         /** 比较种类。 */
