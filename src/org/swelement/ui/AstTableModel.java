@@ -397,6 +397,19 @@ public class AstTableModel {
         return raw.get(view.get(v))[leafCol];
     }
 
+    /**
+     * 按 raw 行取模型原值（内核撤销/重做判定「编辑值是否已回到原值」用——
+     * 回到原值时摘除覆盖层条目与脏标记，避免 commit 产生 old==new 的空通知）。
+     * 包私有：仅内核消费，非公开 API。
+     *
+     * @param rawRow  原始行索引
+     * @param leafCol 叶子列索引
+     * @return 模型原值
+     */
+    Object getValueAtRaw(int rawRow, int leafCol) {
+        return raw.get(rawRow)[leafCol];
+    }
+
     // --- 排序 + 筛选（C5/C6）---
 
     /**

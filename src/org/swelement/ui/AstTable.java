@@ -2794,6 +2794,34 @@ public class AstTable extends AstContainerComponent {
             while (tk.canUndo()) tk.undo();
             assert Integer.valueOf(119).equals(tk.getValueAt(0, 1))
                 : "撤销到底 = 最旧保留单元（第 21 次编辑）的 old 值 119, got " + tk.getValueAt(0, 1);
+
+            // undo 回到模型原值 → 覆盖层条目与脏标记同步摘除（复审 P3：原实现仍标脏，
+            // commitDirtyRows 会产生 old==new 的空通知）
+            AstTable tb = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("A", 80), new AstTableColumn("B", 80)});
+            tb.addRow("b0", 1);
+            tb.core.commitEdit(0, 1, Integer.valueOf(5));   // 1 → 5 标脏
+            assert tb.isRowDirty(0) : "编辑后行标脏（前置）";
+            tb.undo();                                       // 5 → 1 回模型原值
+            assert Integer.valueOf(1).equals(tb.getValueAt(0, 1)) : "undo 值还原（前置）";
+            assert !tb.isRowDirty(0) && tb.getDirtyRows().length == 0
+                : "undo 回原值后行应摘脏, got " + java.util.Arrays.toString(tb.getDirtyRows());
+            final int[] tbEvents = {0};
+            tb.core.setCellEditListener(new AstTableCore.CellEditListener() {
+                public void cellEdited(int rawRow, int leafCol, Object oldVal, Object newVal) { tbEvents[0]++; }
+            });
+            tb.commitDirtyRows();
+            assert tbEvents[0] == 0 : "无脏格时 commit 不得产生空通知, got " + tbEvents[0];
+            // 交叉：同行另一格仍脏时，单格 undo 回原值只摘该格、行保持脏
+            AstTable tx = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("A", 80), new AstTableColumn("B", 80)});
+            tx.addRow("x0", 1);
+            tx.core.commitEdit(0, 0, "X");        // A 列改（保持脏）
+            tx.core.commitEdit(0, 1, Integer.valueOf(5));
+            tx.undo();                             // 只撤最后一个单元（B 列回原值，A 保持 X）
+            assert tx.isRowDirty(0) : "同行另一格仍脏时行保持脏";
+            assert "X".equals(tx.getValueAt(0, 0)) && Integer.valueOf(1).equals(tx.getValueAt(0, 1))
+                : "交叉场景值正确（A=X, B 回 1）";
         }
     }
 

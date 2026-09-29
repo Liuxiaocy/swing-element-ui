@@ -712,16 +712,35 @@ class AstTableCore extends JComponent {
      * 应用一个单元到编辑覆盖层（undo = 回写 oldValues，redo = 回写 newValues）。
      * 越界防御（幂等）：目标 raw 行或叶子列已越出当前模型（行被删除 / 列结构变更 /
      * 数据整体替换后残留单元）时<b>跳过该项</b>，其余项照常应用——撤销/重做在边界
-     * 场景下降级为「尽力恢复」，不抛异常。写入同时标脏（覆盖层写入即脏，P3 口径）。
+     * 场景下降级为「尽力恢复」，不抛异常。
+     * <p>回到原值即摘除（复审 P3 修复）：应用值等于模型原值时删除该格覆盖层条目
+     * （编辑值与模型一致 = 未编辑），行内已无任何覆盖层条目时同步摘除脏标记——
+     * commitDirtyRows 不再产生 old==new 的空通知。
      */
     private void applyUndoUnit(UndoUnit u, boolean undo) {
         int rawRows = src.rawRowCount(), leaves = src.leafCount();
+        java.util.Set<Integer> touchedRaw = new java.util.HashSet<Integer>();
         for (int i = 0; i < u.keys.length; i++) {
             long key = u.keys[i];
             int raw = (int) (key >> 16), leaf = (int) (key & 0xFFFF);
             if (raw < 0 || raw >= rawRows || leaf < 0 || leaf >= leaves) continue;   // 越界项跳过
-            editOverlay.put(key, undo ? u.oldValues[i] : u.newValues[i]);
-            dirtyRawRows.add(raw);
+            Object applied = undo ? u.oldValues[i] : u.newValues[i];
+            if (applied.equals(src.getValueAtRaw(raw, leaf))) {
+                editOverlay.remove(key);   // 回到模型原值 = 未编辑
+            } else {
+                editOverlay.put(key, applied);
+                dirtyRawRows.add(raw);
+            }
+            touchedRaw.add(raw);
+        }
+        // 行内已无覆盖层条目 → 摘脏（同格回原值或全格回原值时）
+        for (Integer raw : touchedRaw) {
+            if (!dirtyRawRows.contains(raw)) continue;
+            boolean anyOverlay = false;
+            for (long k : editOverlay.keySet()) {
+                if ((int) (k >> 16) == raw) { anyOverlay = true; break; }
+            }
+            if (!anyOverlay) dirtyRawRows.remove(raw);
         }
         table.revalidate();
         table.repaint();
