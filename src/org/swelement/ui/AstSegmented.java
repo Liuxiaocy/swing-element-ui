@@ -502,7 +502,7 @@ public class AstSegmented extends AstInteractiveComponent {
 
             // 整体胶囊轨道
             g2.setColor(track);
-            g2.fill(new RoundRectangle2D.Float(0, 0, w - 1, h - 1, RADIUS * 2f, RADIUS * 2f));
+            g2.fill(new RoundRectangle2D.Float(0.5f, 0.5f, w - 1, h - 1, RADIUS * 2f, RADIUS * 2f));
 
             // 选中 sink 底：随 selSlide 通道在段间滑动（评审批 D，参照 Tabs 指示器）
             float sp = anim.getProgress("selSlide");

@@ -715,7 +715,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         if (invalid) border = invalidInk();
         Color bg = isEnabled() ? lerp(theme().getFillBlank(), theme().getFillBase(), hover) : theme().getFillBase();
         int radius = borderRadius();
-        Shape shape = new RoundRectangle2D.Float(0, 0, getWidth() - 1, getHeight() - 1, radius, radius);
+        Shape shape = new RoundRectangle2D.Float(0.5f, 0.5f, getWidth() - 1, getHeight() - 1, radius, radius);
         g2.setColor(bg);
         g2.fill(shape);
         g2.setColor(border);
@@ -1105,7 +1105,52 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         } catch (Throwable t) { disErr[0] = t; }
         if (disErr[0] != null) throw new RuntimeException(disErr[0]);
 
+        // ---- 边框四边等厚（用户实测：下/右边比上/左边厚——半像素几何缺陷）----
+        // 整数原点 Shape + 1px 居中笔画：左/上路径在 0 上被裁一半（墨量 ~50%），
+        // 右/下在 w-1 上 AA 分摊到两列（两列合计 ~100%）。0.5f 几何修复后笔画整落
+        // 单像素行/列，四边墨量对称。探针：白底预填画布 + 组件直边中段外缘 2px 条带
+        // 墨量和（对白底色距），断言左右/上下对称（±25%）。
+        {
+            final Throwable[] bsErr = {null};
+            try {
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try {
+                        AstInput bi = new AstInput("对称");
+                        bi.setSize(160, 32);
+                        java.awt.image.BufferedImage bimg = new java.awt.image.BufferedImage(
+                                160, 32, java.awt.image.BufferedImage.TYPE_INT_RGB);
+                        Graphics2D bg2 = bimg.createGraphics();
+                        bg2.setColor(java.awt.Color.WHITE);
+                        bg2.fillRect(0, 0, 160, 32);
+                        try { bi.paint(bg2); } finally { bg2.dispose(); }
+                        double left = inkWeight(bimg, 0, 2, 8, 24, java.awt.Color.WHITE);      // 左直边中段外缘 2 列
+                        double right = inkWeight(bimg, 158, 160, 8, 24, java.awt.Color.WHITE);
+                        double top = inkWeight(bimg, 60, 100, 0, 2, java.awt.Color.WHITE);    // 上直边中段外缘 2 行
+                        double bottom = inkWeight(bimg, 60, 100, 30, 32, java.awt.Color.WHITE);
+                        assert Math.abs(left - right) <= Math.max(left, right) * 0.25
+                                : "左右描边应等厚, left=" + left + " right=" + right;
+                        assert Math.abs(top - bottom) <= Math.max(top, bottom) * 0.25
+                                : "上下描边应等厚, top=" + top + " bottom=" + bottom;
+                    } catch (Throwable t) { bsErr[0] = t; }
+                }});
+            } catch (Throwable t) { bsErr[0] = t; }
+            if (bsErr[0] != null) throw new RuntimeException(bsErr[0]);
+        }
+
         System.out.println("AstInput self-check OK");
+    }
+
+    /** 像素带内墨迹量（对基准色距离和，RGB 三通道和/765 归一）——边框等厚探针用。 */
+    private static double inkWeight(java.awt.image.BufferedImage img, int x0, int x1, int y0, int y1, Color base) {
+        double sum = 0;
+        for (int y = y0; y < y1; y++)
+            for (int x = x0; x < x1; x++) {
+                Color p = new Color(img.getRGB(x, y));
+                sum += (Math.abs(p.getRed() - base.getRed())
+                        + Math.abs(p.getGreen() - base.getGreen())
+                        + Math.abs(p.getBlue() - base.getBlue())) / 765.0;
+            }
+        return sum;
     }
 
     /** 测试辅助：向 AstInput 内的 AstCloseButton 派发点击事件（同包访问私有字段）。 */

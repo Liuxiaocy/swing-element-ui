@@ -517,7 +517,7 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             if (invalid) border = invalidInk();
             int radius = theme().getRadiusBase() * 2;
             Shape shape = new java.awt.geom.RoundRectangle2D.Float(
-                    0, 0, getWidth() - 1, getHeight() - 1, radius, radius);
+                    0.5f, 0.5f, getWidth() - 1, getHeight() - 1, radius, radius);
             g2.setColor(isEnabled() ? theme().getFillBlank() : theme().getFillBase());
             g2.fill(shape);
             g2.setColor(border);

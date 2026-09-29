@@ -439,7 +439,7 @@ public class AstFloatField extends AstAbstractComponent {
         try {
             int tierH = tierHeight();
             // 底（fillBlank 圆角矩形，仅边框区高度，不含错误文字行）
-            Shape shape = new RoundRectangle2D.Float(0, 0, w - 1, tierH - 1, RADIUS * 2f, RADIUS * 2f);
+            Shape shape = new RoundRectangle2D.Float(0.5f, 0.5f, w - 1, tierH - 1, RADIUS * 2f, RADIUS * 2f);
             g2.setColor(theme().getFillBlank());
             g2.fill(shape);
 

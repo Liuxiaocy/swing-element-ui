@@ -211,7 +211,7 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
         if (invalid) border = invalidInk();
         Color bg = isEnabled() ? lerp(theme().getFillBlank(), theme().getFillBase(), hover) : theme().getFillBase();
         int radius = borderRadius();
-        Shape shape = new RoundRectangle2D.Float(0, 0, getWidth() - 1, getHeight() - 1, radius, radius);
+        Shape shape = new RoundRectangle2D.Float(0.5f, 0.5f, getWidth() - 1, getHeight() - 1, radius, radius);
         g2.setColor(bg);
         g2.fill(shape);
         g2.setColor(border);

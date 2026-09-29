@@ -771,7 +771,7 @@ public class AstButton extends AstInteractiveComponent {
         }
 
         float arc = borderArc();
-        Shape shape = new RoundRectangle2D.Float(0, 0, getWidth() - 1, getHeight() - 1, arc, arc);
+        Shape shape = new RoundRectangle2D.Float(0.5f, 0.5f, getWidth() - 1, getHeight() - 1, arc, arc);
         if (!textStyle || hover > 0) {
             g2.setColor(bg);
             g2.fill(shape);

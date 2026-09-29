@@ -1253,7 +1253,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         // S-6：圆角走主题圆角 token（arc=直径语义，radiusBase*2 → 半径 4px，与输入家族一致，
         // light/dark 下与旧硬编码 8 逐像素零变化）
         int radius = borderRadius();
-        Shape shape = new RoundRectangle2D.Float(0, 0, getWidth() - 1, getHeight() - 1, radius, radius);
+        Shape shape = new RoundRectangle2D.Float(0.5f, 0.5f, getWidth() - 1, getHeight() - 1, radius, radius);
         // 字段底 = 主题 fillBlank（light #FFFFFF 零变化；dark 下不再白底浅字）
         g2.setColor(isEnabled() ? theme().getFillBlank() : theme().getFillBase());
         g2.fill(shape);

@@ -182,7 +182,7 @@ public class AstCheckbox extends AstInteractiveComponent {
         Color bg = lerp(theme().getFillBlank(), theme().getPrimary(), fill);
         if (!isEnabled()) bg = lerp(theme().getFillBlank(), theme().getTextDisabled(), fill);
 
-        Shape box = new RoundRectangle2D.Float(0, y, 16, 16, 4, 4);
+        Shape box = new RoundRectangle2D.Float(0.5f, y + 0.5f, 15, 15, 4, 4);
         g2.setColor(bg);
         g2.fill(box);
         g2.setColor(border);
@@ -429,15 +429,16 @@ public class AstCheckbox extends AstInteractiveComponent {
                             assert fc.isFocusedFlag() : "真实键盘焦点应落地（isFocusedFlag）";
                             fc.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 1f); // 确定性：跳过 200ms 动画
                             java.awt.image.BufferedImage f1 = paintToImage(fc);
-                            // (8,6) 为 1px 描边中心压在像素边界上的 AA 50% 混合行：
-                            // 期望 = lerp(焦点墨, fillBlank, 0.5)；未聚焦时该行为 borderBase 50% 混合（色距 >100，判别充分）
+                            // (8,6) 为描边像素行（0.5f 几何修复 2026-09-29 后笔画整落该行）：
+                            // 期望 = 焦点墨对 fillBlank 的 ≥90% 混合（旧整数几何为半裁 50% 混合，
+                            // 正是四边不等厚的根因；未聚焦时该行为 borderBase 混合，色距判别充分）
                             Color fInk = focusInk();
-                            Color fExpect = lerp(fInk, theme().getFillBlank(), 0.5f);
+                            Color fExpect = lerp(fInk, theme().getFillBlank(), 0.1f);
                             assert f0[0].getRGB(8, 6) != f1.getRGB(8, 6) : "聚焦后勾选框外框像素必须变化";
                             Color fp = new Color(f1.getRGB(8, 6));
                             int fd = Math.abs(fp.getRed() - fExpect.getRed()) + Math.abs(fp.getGreen() - fExpect.getGreen())
                                     + Math.abs(fp.getBlue() - fExpect.getBlue());
-                            assert fd <= 60 : "聚焦外框应为焦点墨系(AA 50% 混合), px=" + fp + " expect=" + fExpect;
+                            assert fd <= 60 : "聚焦外框应为焦点墨系(0.5f 几何整落行), px=" + fp + " expect=" + fExpect;
                         } catch (Throwable t) { cbFocusErr[0] = t; }
                     }});
                 }

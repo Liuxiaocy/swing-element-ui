@@ -467,9 +467,9 @@ public class AstSplitButton extends AstInteractiveComponent {
 
             // 整体胶囊以次级区底色填充，再裁剪出主区矩形盖主区底色 → 左右各自圆角
             g2.setColor(zoneBg(ZONE_SEC));
-            g2.fill(new RoundRectangle2D.Float(0, 0, w - 1, h - 1, RADIUS * 2f, RADIUS * 2f));
+            g2.fill(new RoundRectangle2D.Float(0.5f, 0.5f, w - 1, h - 1, RADIUS * 2f, RADIUS * 2f));
             Shape oldClip = g2.getClip();
-            g2.setClip(new RoundRectangle2D.Float(0, 0, w - 1, h - 1, RADIUS * 2f, RADIUS * 2f));
+            g2.setClip(new RoundRectangle2D.Float(0.5f, 0.5f, w - 1, h - 1, RADIUS * 2f, RADIUS * 2f));
             g2.setColor(zoneBg(ZONE_MAIN));
             g2.fill(leftRounded(0, 0, sx, h, RADIUS));
             g2.setClip(oldClip);
