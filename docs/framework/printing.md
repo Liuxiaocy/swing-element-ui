@@ -21,9 +21,9 @@ MES 车间的纸质落地需求——过站旅行卡、晶圆图、描述列表�
 |------|------|
 | `static void printComponent(Component c, String jobName, boolean showDialog)` | 打印任意组件：可选弹系统打印对话框（用户取消则不打印）；作业名显示在打印队列 |
 | `static Printable componentPrintable(Component c)` | 高级：只取 Printable（分页数学可独立自检；尺寸管理归调用方） |
-| `static void printTable(AstTable table, String jobName, boolean showDialog)` | 表格全表打印（当前排序 + 过滤视图） |
+| `static void printTable(PrintableTable table, String jobName, boolean showDialog)` | 表格全表打印（当前排序 + 过滤视图；`PrintableTable` 接口，AstTable 即实现） |
 | `static void previewComponent(Component c, String jobName)` | 组件打印预览：模态卡片翻页浏览 + 打印按钮 |
-| `static void previewTable(AstTable table, String jobName)` | 表格全表打印预览（同上，打印走 printTable 路径） |
+| `static void previewTable(PrintableTable table, String jobName)` | 表格全表打印预览（同上，打印走 printTable 路径） |
 
 校验：`c`/`jobName` 为 null，或组件 preferred 宽/高 ≤ 0 → `IllegalArgumentException`（附值）。
 
@@ -46,8 +46,11 @@ try {
 
 ## 表格全表打印：printTable
 
-AstTable 的 preferred 尺寸即全表，`printTable` 直接跨页打印**当前排序 + 过滤视图**的
-全表（与 `exportCsv`/剪贴板导出口径一致）：
+表格参数为 framework 侧接口 `org.swelement.framework.util.PrintableTable`（分层依赖反转：
+framework util 包不再 import ui 包；AstTable 即实现，**既有 `printTable(astTable, ...)` 调用
+向上兼容零改动**）。契约：实现须为 `java.awt.Component` 且 preferred 尺寸 = 全表
+（当前排序 + 过滤视图）——AstTable 天然满足，`printTable` 直接跨页打印全表
+（与 `exportCsv`/剪贴板导出口径一致）：
 
 ```java
 import org.swelement.framework.util.PrintUtil;
@@ -70,8 +73,8 @@ try {
 
 ## 打印预览：previewComponent / previewTable
 
-在**组件所在窗口**上弹出模态预览卡片（AstDialog 卡片 + GlassPane 遮罩；
-Esc / 标题栏 × / 关闭按钮三路均可关闭），送印前先看清分页效果：
+在**组件所在窗口**上弹出模态预览卡片（自绘圆角卡 + GlassPane 遮罩——core 风格外壳，
+token 全走 ThemeManager；Esc / 标题栏 × / 关闭按钮三路均可关闭），送印前先看清分页效果：
 
 ```java
 import org.swelement.framework.util.PrintUtil;
@@ -97,7 +100,7 @@ PrintUtil.previewTable(table, "批次全表");   // 全表跨页预览；打印�
 
 - **居中页面预览区**：适区缩放（缩放到预览区、保持纵横比）+ 1px 页边框线（阴影禁自绘规范）；
 - **底部工具条**：上一页 /「第 x / n 页」/ 下一页 / 打印（弹系统打印对话框，预览不关闭可反复打印）；
-  翻页到边界时上一页/下一页按钮禁用。
+  翻页到边界时上一页/下一页按钮禁用；打印失败经卡内自绘错误条提示（预览保持打开）。
 
 渲染与性能：各页由既有 `componentPrintable` 的 Printable 在离屏 `BufferedImage` 上渲染
 （页几何与打印入口同源 `PrinterJob.defaultPage()`）；**只渲染当前页 ±1 邻接页**（访问序 LRU

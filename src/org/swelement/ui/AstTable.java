@@ -143,12 +143,17 @@ import java.util.function.Function;
  * 无组列时单行表头与既有像素完全一致。组列不支持排序（组行点击无效果，最小语义），
  * 组列所在叶子位置在叶子行画其子列自身标题、不重复画组标题（2.0 特性补齐 T2）。</p>
  *
+ * <p>打印契约：本类实现 framework 侧 {@link org.swelement.framework.util.PrintableTable}
+ * 接口（P2 备案兑现的依赖反转——{@code PrintUtil.printTable/previewTable} 参数为该接口，
+ * framework util 包不再 import 本类）。契约义务：preferred 尺寸 = 全表（当前排序 + 过滤视图，
+ * 见 {@link #getPreferredSize()}），打印为全表普通渲染（冻结带按普通列）。</p>
+ *
  * @see AstTableCore
  * @see AstTableBridgeModel
  * @see AstTableModel
  * @see AstTableColumn
  */
-public class AstTable extends AstContainerComponent {
+public class AstTable extends AstContainerComponent implements org.swelement.framework.util.PrintableTable {
 
     /**
      * 列文本对齐方式。
