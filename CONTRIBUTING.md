@@ -52,6 +52,7 @@
 
 - 动画一律 `Animator` + `AnimationClock` 共享时钟，时长取 `Theme` 动效 token（fast/base/slow 三档）；禁止私建 `javax.swing.Timer`、`Thread.sleep`；状态动画必须可中断续接。
 - **用户可见文案一律 `AstMessages` key 化**（2026-09-27 起，中文直写豁免已废止）；selfCheck 断言文案、异常消息、demo 数据不在此列。
+- **周期任务必须自熄或可见性门控**（perf-idle，2026-09-29）：新增任何 `javax.swing.Timer` 循环或 `Animator.goLoop` 常驻动画，必须二选一——① **自熄**：到达目标/宿主隐藏时自停（范本：`AstChart.tipMoveTimer`——位移 `|dx|≤1` 到达即 `stop()`，`!tipLayer.isShowing()` 也 `stop()`）；② **可见性门控**：`AnimationManager.register` 创建的动画已统一按宿主 showing 门控（隐藏卡页/最小化窗口不驱动），独立 Swing Timer 照 `AstCarousel` autoplay 挂 `HierarchyListener`（隐藏停表、重显按语义位重臂）。每个新 Timer/goLoop 的 selfCheck 必须附**停点断言**（隐藏或结束后 `isRunning()==false`/定时器停转/重显恢复三态），否则组件在隐藏页常驻空转、空闲 CPU 永不回收。
 
 ## i18n 约定
 
