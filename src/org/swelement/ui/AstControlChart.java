@@ -46,8 +46,13 @@ import java.util.Set;
  * violations 回调不被调用，hover 判异行报"正常"（既有降级口径延伸）。
  * <p>I-MR 联图（SPC V2，{@link #setShowMr}）：主图下方追加 MR 副图（移动极差柱 +
  * D4 控制上限虚线 + "MR" 标注），共享类目 x 轴；默认关闭——关闭时渲染与单图逐像素
- * 一致。MR 副图 V1 无 hover/判异（MR 判异、X̄-R 子组变体等 V2+）。
- * <p>不做（V2+）：MR 判异与 MR hover、X̄-R 子组变体、Westgard 等其他规则族内建
+ * 一致。MR 副图判异与 hover 已兑现（V2 备案兑现）：MR_i &gt; UCL（D4·MR̄）即违规——
+ * 内建规则 id {@code "MR-UCL"} 随 setShowMr(true) 并入判异并集（{@link #getViolations()}
+ * 联合口径：超限柱 danger 红 + 主图违规点标红 + hover 归因；D3=0 下 LCL 无效不判），
+ * 副图柱 hover 显示移动极差/MR 上限/判异（文案键 {@code spc.mr.*}，判异行复用
+ * controlchart.*）；showMr=false（默认）时 MR 判异退出并集、MR hover 不命中，主图
+ * 行为与 V1 逐位一致。σ̂=0 平线：MR 判异一并跳过（既有降级口径延伸）。
+ * <p>不做（V2+）：X̄-R 子组变体、Westgard 等其他规则族内建
  * （可经 {@link CustomRule} 自行组合）、每图多规则集、规格线自动绘制。
  */
 public class AstControlChart extends AstChart {
@@ -71,6 +76,19 @@ public class AstControlChart extends AstChart {
     private static final int MR_BAR_MAX_W = 48;
     /** MR 柱类目带宽占比：AstBarChart BAR_BAND_RATIO 同款。 */
     private static final double MR_BAR_BAND_RATIO = 0.6;
+    /**
+     * MR 判异内建规则 id（SPC V2 兑现）：MR_i &gt; UCL（D4·MR̄）即违规。与 Nelson 规则号/
+     * 自定义规则 id 并轨进 hover 归因 "+" 拼接链（内建段 "Nelson R#"+本 id，再接自定义）；
+     * getViolations 联合口径（随 showMr 开关参与/退出并集）。D3=0（n=2 移动极差组常数）
+     * 下 LCL 无信息不判——极差非负、下限恒 0。
+     */
+    private static final String MR_RULE_ID = "MR-UCL";
+    /**
+     * MR hover 的系列哨兵（≠0）：主图 hover 恒 series=0 且 paintHoverMarker 只消费
+     * series==0——MR 柱命中不绘制主图小圆；与主图 hover 经基类 onMoved 的
+     * (category,series) 变更检测互斥共享同一 tooltip 管线（主图↔副图移动内容必换）。
+     */
+    private static final int MR_HOVER_SERIES = -2;
 
     /** 单值样本（唯一数据入口缓存；全有限）。 */
     private double[] samples;
@@ -100,7 +118,13 @@ public class AstControlChart extends AstChart {
     private double[] mrRanges;
     /** MR 控制限 {LCL, UCL}={D3×MR̄, D4×MR̄}（rebuild 缓存；样本 &lt; 2 为 null）。 */
     private double[] mrLim;
-    /** showMr 绘制时的主图区/副图区矩形（hover 限定主图区用；showMr=false 不更新）。 */
+    /**
+     * MR-UCL 违规标记（长度 n；recomputeViolations 时与并集同源缓存——柱标红与 hover
+     * 归因共用同一份结果，customMarks 同款单源纪律）。mrRanges[i] 超限置位 i+1
+     * （「MR_i 归属类目 i+1」绘制同口径）；showMr=false 恒空。
+     */
+    private boolean[] mrMarks = new boolean[0];
+    /** showMr 绘制时的主图区/副图区矩形（主图 hover 限定与 MR 柱 hover 命中用；showMr=false 不更新）。 */
     private Rectangle mrMainPlot;
     private Rectangle mrStripPlot;
 
@@ -182,7 +206,8 @@ public class AstControlChart extends AstChart {
         return limits == null ? null : limits.clone();
     }
 
-    /** 判异点索引（升序只读视图；= 启用 Nelson 规则 ∪ 自定义规则违规并集；样本 &lt; 2 为空）。 */
+    /** 判异点索引（升序只读视图；= 启用 Nelson 规则 ∪ 自定义规则 ∪ MR-UCL
+     * （showMr=true 时，超限移动极差归属类目）违规并集；样本 &lt; 2 为空）。 */
     public List<Integer> getViolations() {
         return Collections.unmodifiableList(violations);
     }
@@ -255,18 +280,27 @@ public class AstControlChart extends AstChart {
     /**
      * 开关 I-MR 联图（SPC V2，默认 false）。true 后主图压缩至原绘图区高的
      * {@value #MR_MAIN_FRACTION} 倍，间隙 spaceSm 后下方余下区域为 MR 副图（约 22%）：
-     * 移动极差柱（primary 派生墨，柱宽 = min(48px, 类目带宽×0.6)，柱顶 =
-     * |x_i − x_{i−1}| 绘于类目 i+1 中心——行业惯例 MR_i 归属后点，首类目（i=0）无柱）
-     * + MR UCL 虚线（danger 派生墨 + "MR UCL" 标签）+ 副图右上 "MR" 标注 + 底部轴线。
+     * 移动极差柱（超限柱 danger 红、余者 primary 派生墨 + hover 提亮，柱宽 =
+     * min(48px, 类目带宽×0.6)，柱顶 = |x_i − x_{i−1}| 绘于类目 i+1 中心——行业惯例
+     * MR_i 归属后点，首类目（i=0）无柱）+ MR UCL 虚线（danger 派生墨 + "MR UCL" 标签）
+     * + 副图右上 "MR" 标注 + 底部轴线。
      * 两图共享类目 x 映射（带中心一致），x 类目标签移至副图下方（绝对位置与单图一致）。
      * MR 值域 0..max(D4×MR̄, MR 极值)×1.05（0 恒在副图底——零变异 σ̂=0 时 MR 全 0、
-     * UCL=0 线贴副图底）。主图 hover/判异点/能力角标/参考线能力不变（hover 命中限定
-     * 主图区）；MR 副图 V1 无 hover、无判异。false（默认）渲染与既有单图逐像素一致。
+     * UCL=0 线贴副图底）。
+     * <p>MR 判异与 MR hover（V2 备案兑现）：开启即生效——MR_i &gt; UCL（D4·MR̄）即违规
+     * （内建规则 id {@code "MR-UCL"}，D3=0 下 LCL 无效不判），违规自动并入
+     * {@link #getViolations()} 联合口径（超限柱标红 + 主图违规点标红 + hover 归因），
+     * 与 {@link #setViolationRules} 的 Nelson 子集及自定义规则互不干扰（MR 判异独立于
+     * 规则集，无单独开关——setShowMr 即开关）；副图柱 hover（值/上限/判异三行，文案键
+     * {@code spc.mr.*}）与主图 hover 经基类管线互斥共享。σ̂=0 平线：MR 判异一并跳过
+     * （Nelson/自定义同款降级）。false（默认）时 MR 判异退出并集、MR hover 不命中，
+     * 渲染与既有单图逐像素一致（V1 行为逐位保真）。
      * <p>注：{@code setAxisNames} 的 X 轴名称在 showMr 下仍按主图底定位（画于主/副图
      * 之间）——V1 未重定位，联图时建议不设 X 轴名称。
      */
     public void setShowMr(boolean b) {
         showMr = b;
+        recomputeViolations(); // MR-UCL 判异随开关并入/退出并集（V2；false 回 V1 口径）
         repaint();
     }
 
@@ -329,20 +363,22 @@ public class AstControlChart extends AstChart {
     }
 
     /**
-     * 判异重算（setSamples / setViolationRules / add·removeCustomRule 共用单路径）：
-     * 按当前启用 Nelson 规则集判异（CL 取 limits[0]，= mean，imrLimits 内部同源同值），
-     * 再逐个调用自定义规则取违规集，并集合并（boolean 标记数组结构性升序去重）。
-     * 每条自定义规则的违规集回调一次并缓存进 customMarks——并集合并与 hover 归因共用
-     * 同一份结果，杜绝二次回调口径漂移（Ruling-1 单源同款纪律）。零变异（平线）降级：
-     * σ̂=0 是合法输入（传感器平线/停线），无变异无从判异——Nelson 与自定义规则一并跳过
-     * （既有降级口径延伸：平线判异无意义，violations 回调不被调用、customMarks 置空，
-     * 归因随 violatedRuleLabel 的 σ̂ 卫兵同返空串；nelsonViolations 的 sigma&gt;0 卫兵
-     * 对限值计算口径是正确的，此处先行降级而非放行）。样本 &lt;2（limits 尚为 null）时
-     * 判异为空。
+     * 判异重算（setSamples / setViolationRules / setShowMr / add·removeCustomRule 共用
+     * 单路径）：按当前启用 Nelson 规则集判异（CL 取 limits[0]，= mean，imrLimits 内部
+     * 同源同值），再逐个调用自定义规则取违规集，最后并入 MR-UCL 内建规则（showMr=true
+     * 时；标记缓存 mrMarks 供柱标红与归因单源消费），并集合并（boolean 标记数组结构性
+     * 升序去重）。每条自定义规则的违规集回调一次并缓存进 customMarks——并集合并与
+     * hover 归因共用同一份结果，杜绝二次回调口径漂移（Ruling-1 单源同款纪律）。
+     * 零变异（平线）降级：σ̂=0 是合法输入（传感器平线/停线），无变异无从判异——
+     * Nelson、自定义规则与 MR-UCL 一并跳过（既有降级口径延伸：平线判异无意义，
+     * violations 回调不被调用、customMarks/mrMarks 置空，归因随 violatedRuleLabel
+     * 的 σ̂ 卫兵同返空串；nelsonViolations 的 sigma&gt;0 卫兵对限值计算口径是正确的，
+     * 此处先行降级而非放行）。样本 &lt;2（limits 尚为 null）时判异为空。
      */
     private void recomputeViolations() {
         customMarks = new ArrayList<boolean[]>();
         int n = samples == null ? 0 : samples.length;
+        mrMarks = new boolean[n];
         boolean[] mark = new boolean[n];
         if (samples != null && samples.length >= 2 && limits != null && sigma > 0) {
             for (int idx : SpcStatistics.nelsonViolations(samples, limits[0], sigma, violationRules))
@@ -354,6 +390,19 @@ public class AstControlChart extends AstChart {
                 }
                 customMarks.add(cm);
                 for (int i = 0; i < n; i++) if (cm[i]) mark[i] = true;
+            }
+            // MR-UCL 内建规则（SPC V2 兑现）：mrRanges[i] > UCL（D4·MR̄）即违规，归属类目
+            // i+1（「MR_i 归属类目 i+1」绘制同口径）；标记缓存 mrMarks 供柱标红与 hover
+            // 归因单源消费。随 showMr 开关参与/退出并集——false（默认）判异与 V1 逐位一致；
+            // σ̂=0 平线由外层 sigma>0 卫兵一并跳过（MR̄=0、UCL=0，无变异无从判异——既有
+            // 降级口径延伸）。D3=0 下 LCL 无效不判（mrLim[0] 恒 0，极差非负）。
+            if (showMr && mrRanges != null && mrLim != null) {
+                for (int i = 0; i < mrRanges.length; i++) {
+                    if (mrRanges[i] > mrLim[1]) {
+                        mrMarks[i + 1] = true;
+                        mark[i + 1] = true;
+                    }
+                }
             }
         }
         violations = new ArrayList<Integer>();
@@ -504,9 +553,11 @@ public class AstControlChart extends AstChart {
     }
 
     /**
-     * MR 副图：底部轴线（borderLighter，与主图轴线同款）→ 移动极差柱（primary 派生墨，
-     * MR_i=|x_i−x_{i−1}| 绘于类目 i+1 中心——Ruling-1 后点归属，首类目无柱；柱随 enter
-     * 左→右揭示，柱宽 min(48px, 带宽×0.6) AstBarChart 惯例）→ MR UCL 虚线（danger 派生墨，
+     * MR 副图：底部轴线（borderLighter，与主图轴线同款）→ 移动极差柱（MR_i=|x_i−x_{i−1}|
+     * 绘于类目 i+1 中心——Ruling-1 后点归属，首类目无柱；超限柱（MR-UCL 违规，V2 兑现）
+     * danger 派生墨标红——主图违规点同色口径，正常柱 primary 派生墨 + hover 提亮
+     * （hoverSurface，AstBarChart 同款；违规柱恒 danger 不吃提亮）；柱随 enter 左→右揭示，
+     * 柱宽 min(48px, 带宽×0.6) AstBarChart 惯例）→ MR UCL 虚线（danger 派生墨，
      * 控制线淡入口径）→ "MR UCL" 标签（常规线上方右对齐；副图矮、UCL 贴顶时上放会与
      * "MR" 标注带重叠，改画线下方）→ 副图右上 "MR" 标注。文字用 axisTextColor
      * （textSecondary 对 fillBlank &lt;4.5:1 的主题回退 textRegular——文本 AA 最高优先级）。
@@ -525,7 +576,8 @@ public class AstControlChart extends AstChart {
             g.setColor(withAlpha(theme().getBorderLighter(), a));
             g.drawLine(strip.x, strip.y + strip.height, strip.x + strip.width,
                     strip.y + strip.height);
-            // 极差柱：MR_i 绘于类目 i+1 中心（首类目无），随 enter 左→右揭示
+            // 极差柱：MR_i 绘于类目 i+1 中心（首类目无），随 enter 左→右揭示；
+            // 超限柱 danger 红（MR-UCL 判异标记缓存 mrMarks 单源），正常柱 hover 提亮
             int bandPx = Math.max(1, strip.width / samples.length);
             int barW = (int) Math.min(MR_BAR_MAX_W, bandPx * MR_BAR_BAND_RATIO);
             int bottom = strip.y + strip.height;
@@ -533,11 +585,15 @@ public class AstControlChart extends AstChart {
             try {
                 gb.clip(new Rectangle(strip.x, strip.y, (int) (strip.width * enter),
                         strip.height));
-                gb.setColor(primaryInk());
                 for (int i = 0; i < mrRanges.length; i++) {
                     int cx = (int) Math.round(strip.x + cs.bandCenter(i + 1) * strip.width);
                     int top = plotY(mvs, strip, mrRanges[i]);
-                    if (top < bottom) gb.fillRect(cx - barW / 2, top, barW, bottom - top);
+                    if (top >= bottom) continue;
+                    boolean bad = i + 1 < mrMarks.length && mrMarks[i + 1];
+                    boolean hot = hoverCategory == i + 1 && hoverSeries == MR_HOVER_SERIES;
+                    gb.setColor(bad ? dangerInk()
+                            : hot ? theme().hoverSurface(primaryInk()) : primaryInk());
+                    gb.fillRect(cx - barW / 2, top, barW, bottom - top);
                 }
             } finally {
                 gb.dispose();
@@ -640,9 +696,11 @@ public class AstControlChart extends AstChart {
         }
     }
 
-    /** hover 小圆（AstLineChart 惯例：fillBlank 外圈 + 系列色内圈）。 */
+    /** hover 小圆（AstLineChart 惯例：fillBlank 外圈 + 系列色内圈）——仅主图 hover
+     * （series==0）；MR 柱 hover（哨兵 series）不画主图小圆，副图以柱提亮反馈。 */
     private void paintHoverMarker(Graphics2D g2, Rectangle plot, CategoryScale cs, LinearScale vs) {
-        if (hoverCategory < 0 || hoverCategory >= samples.length || series == null) return;
+        if (hoverCategory < 0 || hoverCategory >= samples.length || series == null
+                || hoverSeries != 0) return;
         int mx = (int) Math.round(plot.x + cs.bandCenter(hoverCategory) * plot.width);
         int my = plotY(vs, plot, samples[hoverCategory]);
         g2.setColor(theme().getFillBlank());
@@ -667,44 +725,90 @@ public class AstControlChart extends AstChart {
     @Override
     protected HoverInfo locateHover(int px, int py) {
         if (samples == null || samples.length < 2) return null;
-        // showMr 时命中限定主图区（MR 副图无 hover——V1 spec §2.2/Ruling-2b）
+        // 主图命中：showMr 时限定主图区（MR 副图命中走下方 MR hover 分支）
         Rectangle plot = showMr && mrMainPlot != null ? mrMainPlot : lastPlotRect();
-        if (plot == null || !plot.contains(px, py)) return null;
+        if (plot != null && plot.contains(px, py)) {
+            CategoryScale cs = new CategoryScale(samples.length);
+            double[] dm = domain();
+            LinearScale vs = tickAlignedScale(dm[0], dm[1]); // 与 paintPlot 同源像素口径
+            // 最近样本点 12px 内命中（AstLineChart 口径）
+            int hit = -1;
+            double best = 12;
+            for (int i = 0; i < samples.length; i++) {
+                double dx = px - (plot.x + cs.bandCenter(i) * plot.width);
+                double dy = py - plotY(vs, plot, samples[i]);
+                double dist = Math.sqrt(dx * dx + dy * dy);
+                if (dist < best) {
+                    best = dist;
+                    hit = i;
+                }
+            }
+            if (hit >= 0) {
+                List<TipRow> rows = new ArrayList<TipRow>();
+                // tooltip 展示原始数据值：0.001 步长至多 3 位小数去尾零（AstLineChart 同口径）
+                rows.add(new TipRow(effectiveColor(series), AstMessages.get("controlchart.value"),
+                        LinearScale.formatTick(samples[hit], 0.001d)));
+                String label = violatedRuleLabel(hit);
+                boolean bad = !label.isEmpty();
+                rows.add(new TipRow(bad ? dangerInk() : theme().getTextSecondary(),
+                        AstMessages.get("controlchart.rule"),
+                        bad ? AstMessages.getFmt("controlchart.violation", label)
+                            : AstMessages.get("controlchart.normal")));
+                return new HoverInfo(hit, 0, String.valueOf(hit + 1), rows); // tipTitle=样本号
+            }
+        }
+        // MR 副图柱 hover（SPC V2 兑现）：showMr 时最近柱带命中（半带宽界限——首类目无柱
+        // 的带域不命中），tooltip 三行：移动极差 / MR 上限 / 判异（文案键对齐主图 hover 风格，
+        // 判异行复用 controlchart.*）。与主图 hover 经基类 onMoved (category,series) 互斥共享。
+        if (showMr && mrStripPlot != null && mrStripPlot.contains(px, py)
+                && mrRanges != null && mrRanges.length > 0 && mrLim != null) {
+            return locateMrHover(px);
+        }
+        return null;
+    }
+
+    /**
+     * MR 副图柱命中（SPC V2 兑现）：类目 k∈[1,n) 的柱带内取最近带中心（|px−中心| ≤ 半带宽，
+     * 同距取小号——首类目无柱带域不命中，MR_i 归属类目 i+1 绘制同口径）。tooltip 三行：
+     * 移动极差（primary 派生墨点）/ MR 上限（danger 派生墨点，与 UCL 虚线同色）/
+     * 判异（MR-UCL 归因或 正常）；tipTitle = 归属类目号（与主图样本号同式 k+1）；
+     * series = {@link #MR_HOVER_SERIES} 哨兵（不画主图小圆）。σ̂=0 平线：值/上限均 0、
+     * 判异行 正常（MR 判异降级跳过的呈现面）。
+     */
+    private HoverInfo locateMrHover(int px) {
         CategoryScale cs = new CategoryScale(samples.length);
-        double[] dm = domain();
-        LinearScale vs = tickAlignedScale(dm[0], dm[1]); // 与 paintPlot 同源像素口径
-        // 最近样本点 12px 内命中（AstLineChart 口径）
+        double halfBand = mrStripPlot.width / (double) samples.length / 2d;
         int hit = -1;
-        double best = 12;
-        for (int i = 0; i < samples.length; i++) {
-            double dx = px - (plot.x + cs.bandCenter(i) * plot.width);
-            double dy = py - plotY(vs, plot, samples[i]);
-            double dist = Math.sqrt(dx * dx + dy * dy);
-            if (dist < best) {
-                best = dist;
-                hit = i;
+        double best = Double.MAX_VALUE;
+        for (int k = 1; k < samples.length; k++) { // 首类目无柱（mrRanges[i] 绘于类目 i+1）
+            double dx = Math.abs(px - (mrStripPlot.x + cs.bandCenter(k) * mrStripPlot.width));
+            if (dx <= halfBand && dx < best) {
+                best = dx;
+                hit = k;
             }
         }
         if (hit < 0) return null;
+        boolean bad = hit < mrMarks.length && mrMarks[hit];
         List<TipRow> rows = new ArrayList<TipRow>();
-        // tooltip 展示原始数据值：0.001 步长至多 3 位小数去尾零（AstLineChart 同口径）
-        rows.add(new TipRow(effectiveColor(series), AstMessages.get("controlchart.value"),
-                LinearScale.formatTick(samples[hit], 0.001d)));
-        String label = violatedRuleLabel(hit);
-        boolean bad = !label.isEmpty();
-        rows.add(new TipRow(bad ? dangerInk() : theme().getTextSecondary(), AstMessages.get("controlchart.rule"),
-                bad ? AstMessages.getFmt("controlchart.violation", label)
+        rows.add(new TipRow(primaryInk(), AstMessages.get("spc.mr.value"),
+                LinearScale.formatTick(mrRanges[hit - 1], 0.001d)));
+        rows.add(new TipRow(dangerInk(), AstMessages.get("spc.mr.ucl"),
+                LinearScale.formatTick(mrLim[1], 0.001d)));
+        rows.add(new TipRow(bad ? dangerInk() : theme().getTextSecondary(),
+                AstMessages.get("controlchart.rule"),
+                bad ? AstMessages.getFmt("controlchart.violation", MR_RULE_ID)
                     : AstMessages.get("controlchart.normal")));
-        return new HoverInfo(hit, 0, String.valueOf(hit + 1), rows); // tipTitle=样本号
+        return new HoverInfo(hit, MR_HOVER_SERIES, String.valueOf(hit + 1), rows);
     }
 
     /**
      * 单点判异归因（悬停提示展示层辅助）：Nelson 部分经 SpcStatistics.violatedRulesAt
      * 单源判定（点属于某启用规则的违规 run 即标注该规则号，与「整段 run 全标」口径同源；
      * 原 sameSideRun/monotonicRun/alternateRun 显示层复刻已上收 SpcStatistics——Ruling-1），
-     * 拼 "Nelson R1+R2" 式标签；自定义规则部分查 recomputeViolations 缓存的 customMarks
-     * （点属于该规则返回的违规集即标注其 id），按登记序以 "+" 续接在 Nelson 段后——
-     * 如 "Nelson R1+westgard-r4"、"rule-a+rule-b"。无命中返回空串。
+     * 拼 "Nelson R1+R2" 式标签；MR-UCL 内建规则（SPC V2 兑现）查 recomputeViolations
+     * 缓存的 mrMarks（超限移动极差归属类目即标注 {@link #MR_RULE_ID}），衔接在 Nelson 段后；
+     * 自定义规则部分查 customMarks（点属于该规则返回的违规集即标注其 id），按登记序以 "+"
+     * 续接——如 "Nelson R1+MR-UCL+westgard-r4"、"MR-UCL+rule-a"。无命中返回空串。
      * 零变异平线（σ̂=0，文档化合法输入）先行降级返回空串——与 recomputeViolations /
      * getCapabilitySummary 的消费方降级约定一致（statistics 层 sigma&gt;0 卫兵不归 hover 触发）。
      */
@@ -715,6 +819,9 @@ public class AstControlChart extends AstChart {
         if (!hits.isEmpty()) {
             sb.append("Nelson");
             for (int i = 0; i < hits.size(); i++) sb.append(i == 0 ? " " : "+").append(hits.get(i).name());
+        }
+        if (showMr && idx >= 0 && idx < mrMarks.length && mrMarks[idx]) {
+            sb.append(sb.length() == 0 ? "" : "+").append(MR_RULE_ID);
         }
         for (int ci = 0; ci < customRules.size() && ci < customMarks.size(); ci++) {
             boolean[] m = customMarks.get(ci);
@@ -948,15 +1055,23 @@ public class AstControlChart extends AstChart {
             assert countColorInRegion(mrOn, new Rectangle(strip.x + strip.width - mrTw - 2,
                     strip.y, mrTw + 4, theme().getSpaceXs() + capFm.getHeight()),
                     axisTextColor(theme())) > 0 : "副图右上应有 MR 标注墨迹";
-            // 主图能力照常（Ruling-2b）：判异点/hover 在主图区原位；副图内 hover 不命中；
-            // 能力角标照常（主图左上）
+            // 主图能力照常（Ruling-2b）：判异点/hover 在主图区原位；能力角标照常（主图左上）。
+            // MR 副图 hover（V2 兑现）：类目 9 柱位命中 MR hover（哨兵 series 非 0 → 不画主图
+            // 小圆，与主图 hover 经 onMoved 的 (category,series) 变更检测互斥共享同一管线）；
+            // 首类目（无柱，MR_i 归属类目 i+1）带域内不命中。
             int x9m = (int) Math.round(mainR.x + cs.bandCenter(9) * mainR.width);
             int y9m = chart.plotYForTest(vs, mainR, SAMPLES[9]);
             assert hasColorNear(mrOn, x9m, y9m, ink, DOT_R + 2) : "showMr 下判异点应照常在主图区";
             HoverInfo hm = chart.locateHover(x9m, y9m);
             assert hm != null && hm.category == 9 : "showMr 下 hover 应照常命中尖峰点";
-            assert chart.locateHover(x9m, strip.y + strip.height / 2) == null
-                    : "副图区域内不应命中 hover（限定主图区）";
+            HoverInfo mh9 = chart.locateHover(x9m, strip.y + strip.height / 2);
+            assert mh9 != null && mh9.category == 9 && mh9.series != 0
+                    : "副图类目 9 柱位应命中 MR hover（哨兵 series 非 0）";
+            assert tipText(mh9).contains(AstMessages.getFmt("controlchart.violation", "MR-UCL"))
+                    : "SAMPLES 的类目 9 MR=9 > UCL≈5.85，柱 9 hover 判异行应含 MR-UCL, got " + tipText(mh9);
+            int cx0b = (int) Math.round(strip.x + cs.bandCenter(0) * strip.width);
+            assert chart.locateHover(cx0b, strip.y + strip.height / 2) == null
+                    : "首类目（无柱）带域内不应命中 MR hover";
             chart.setSpecLimits(106, 96);
             assert countDarkInRegion(render(chart), mainR) > 0
                     : "showMr 下能力角标应照常（主图左上）";
@@ -1212,6 +1327,120 @@ public class AstControlChart extends AstChart {
             assert tipText(fh2).contains(AstMessages.get("controlchart.normal"))
                     : "平线 hover 判异行应为 正常（含自定义登记）, got " + tipText(fh2);
             render(flat); // 平线 + 自定义登记渲染不抛
+
+            // ⑪ MR 副图判异 + hover（V2 备案兑现，本批）：MR_i > UCL（D4·MR̄）即违规——
+            //     内建规则 id "MR-UCL" 随 setShowMr(true) 并入判异并集（getViolations 联合
+            //     口径：超限柱 danger 红 + 主图违规点标红 + hover 归因），D3=0 下 LCL 无效
+            //     不判；副图柱 hover 显示移动极差/MR 上限/判异三行。样本 MR_SPIKE：
+            //     Nelson 全四={5}（R1 尖峰）、MR-UCL={5,6}（mr[4]=mr[5]=24 > UCL=22.275）——
+            //     类目 6 为纯 MR 违规（Nelson 无），证 MR 判异独立增量；showMr=false 时
+            //     判异回 {5}（V1 口径保真，MR 标记不泄漏进默认态）。
+            AstControlChart chart12 = new AstControlChart();
+            chart12.setSize(480, 320);
+            chart12.setSamples(MR_SPIKE);
+            assert chart12.getViolations().equals(java.util.Arrays.asList(5))
+                    : "showMr=false 时 MR 判异不参与（V1 口径）, got " + chart12.getViolations();
+            BufferedImage base12 = render(chart12);
+            Rectangle plot12 = chart12.lastPlotRect();
+            CategoryScale cs12 = new CategoryScale(MR_SPIKE.length);
+            double[] dm12 = chart12.domainForTest();
+            LinearScale vs12 = tickAlignedScale(dm12[0], dm12[1]);
+            int x6p = (int) Math.round(plot12.x + cs12.bandCenter(6) * plot12.width);
+            int y6p = chart12.plotYForTest(vs12, plot12, MR_SPIKE[6]);
+            assert !hasRedNear(base12, x6p, y6p, DOT_R + 2)
+                    : "默认态纯 MR 违规点 6 不应有红标（V1 主图行为逐位保真）";
+            chart12.setShowMr(true);
+            assert chart12.getViolations().equals(java.util.Arrays.asList(5, 6))
+                    : "MR-UCL 应并入判异并集 {5,6}, got " + chart12.getViolations();
+            BufferedImage mr12 = render(chart12);
+            Rectangle main12 = chart12.mrMainPlot;
+            Rectangle strip12 = chart12.mrStripPlot;
+            LinearScale mvs12 = chart12.mrScale();
+            double[] mrArr12 = SpcStatistics.movingRanges(MR_SPIKE);
+            double mUcl12 = SpcStatistics.mrLimits(MR_SPIKE)[1];
+            // 主图：MR 并集在主图呈现——纯 MR 违规点 6 标红（V1 无、V2 有；点 5 由 R1 既有覆盖）
+            int x6m = (int) Math.round(main12.x + cs12.bandCenter(6) * main12.width);
+            int y6m = chart12.plotYForTest(vs12, main12, MR_SPIKE[6]);
+            assert hasColorNear(mr12, x6m, y6m, chart12.dangerInk(), DOT_R + 2)
+                    : "showMr 下纯 MR 违规点 6 应在主图标红（联合口径）";
+            // 副图：超限柱（类目 5、6，MR=24 > UCL=22.275）danger 红；正常柱（类目 2，MR=3）primary 不红
+            int x5s = (int) Math.round(strip12.x + cs12.bandCenter(5) * strip12.width);
+            int x6s = (int) Math.round(strip12.x + cs12.bandCenter(6) * strip12.width);
+            int x2s = (int) Math.round(strip12.x + cs12.bandCenter(2) * strip12.width);
+            int top5 = chart12.plotYForTest(mvs12, strip12, mrArr12[4]);
+            int top6 = chart12.plotYForTest(mvs12, strip12, mrArr12[5]);
+            int top2 = chart12.plotYForTest(mvs12, strip12, mrArr12[1]);
+            assert hasColorNear(mr12, x5s, top5 + 2, chart12.dangerInk(), 3) : "超限柱 5 应为 danger 红";
+            assert hasColorNear(mr12, x6s, top6 + 2, chart12.dangerInk(), 3) : "超限柱 6 应为 danger 红";
+            assert hasColorNear(mr12, x2s, top2 + 2, chart12.primaryInk(), 3) : "正常柱 2 应仍为 primary 墨";
+            assert !hasRedNear(mr12, x2s, top2, 6) : "正常 MR 柱不应标红";
+            // 主图 hover 归因：点 5 "Nelson R1+MR-UCL"（内建规则衔接在 Nelson 段后）、
+            // 点 6 "MR-UCL"（纯 MR 违规，无 Nelson）
+            HoverInfo h5m = chart12.locateHover(
+                    (int) Math.round(main12.x + cs12.bandCenter(5) * main12.width),
+                    chart12.plotYForTest(vs12, main12, MR_SPIKE[5]));
+            assert tipText(h5m).contains(AstMessages.getFmt("controlchart.violation", "Nelson R1+MR-UCL"))
+                    : "双规则点归因应 Nelson R1+MR-UCL, got " + tipText(h5m);
+            HoverInfo h6m = chart12.locateHover(x6m, y6m);
+            assert h6m != null && h6m.category == 6 : "纯 MR 违规点应命中主图 hover";
+            assert tipText(h6m).contains(AstMessages.getFmt("controlchart.violation", "MR-UCL"))
+                    && !tipText(h6m).contains("Nelson")
+                    : "纯 MR 违规点归因应仅 MR-UCL, got " + tipText(h6m);
+            // MR 柱 hover：移动极差/MR 上限/判异三行（文案键对齐主图 hover 风格）+
+            // 哨兵 series（不画主图小圆）；tipTitle = 归属类目号（与主图同式 hit+1）
+            HoverInfo mh6 = chart12.locateHover(x6s, (top6 + strip12.y + strip12.height) / 2);
+            assert mh6 != null && mh6.category == 6 && mh6.series != 0
+                    : "副图柱 6 应命中 MR hover（哨兵 series 非 0）";
+            assert "7".equals(mh6.tipTitle)
+                    : "MR hover 标题应为归属类目号（mrRanges[5] 归属类目 6 → \"7\"）, got " + mh6.tipTitle;
+            assert mh6.tipRows.get(0).name.equals(AstMessages.get("spc.mr.value"))
+                    && mh6.tipRows.get(0).value.equals(LinearScale.formatTick(mrArr12[5], 0.001d))
+                    : "MR hover 首行应为移动极差值, got " + mh6.tipRows.get(0).value;
+            assert mh6.tipRows.get(1).name.equals(AstMessages.get("spc.mr.ucl"))
+                    && mh6.tipRows.get(1).value.equals(LinearScale.formatTick(mUcl12, 0.001d))
+                    : "MR hover 次行应为 MR 上限, got " + mh6.tipRows.get(1).value;
+            assert tipText(mh6).contains(AstMessages.getFmt("controlchart.violation", "MR-UCL"))
+                    : "MR 柱 hover 判异行应为 MR-UCL, got " + tipText(mh6);
+            HoverInfo mh2 = chart12.locateHover(x2s, (top2 + strip12.y + strip12.height) / 2);
+            assert mh2 != null && mh2.category == 2 : "正常柱应命中 MR hover";
+            assert tipText(mh2).contains(AstMessages.get("controlchart.normal"))
+                    : "正常 MR 柱判异行应为 正常, got " + tipText(mh2);
+            assert chart12.locateHover(
+                    (int) Math.round(strip12.x + cs12.bandCenter(0) * strip12.width),
+                    strip12.y + strip12.height / 2) == null : "首类目（无柱）不应命中 MR hover";
+            // MR 判异独立于 Nelson 规则集：仅 R2（该数据无 R2）下并集仍 = MR-UCL {5,6}
+            chart12.setViolationRules(EnumSet.of(SpcRule.R2));
+            assert chart12.getViolations().equals(java.util.Arrays.asList(5, 6))
+                    : "仅 R2 时 MR-UCL 仍应独立判异 {5,6}, got " + chart12.getViolations();
+            assert tipText(chart12.locateHover(x6m, y6m)).contains("MR-UCL")
+                    && !tipText(chart12.locateHover(x6m, y6m)).contains("Nelson")
+                    : "仅 R2 时点 6 归因应仅 MR-UCL";
+            assert tipText(chart12.locateHover(
+                    (int) Math.round(main12.x + cs12.bandCenter(5) * main12.width),
+                    chart12.plotYForTest(vs12, main12, MR_SPIKE[5]))).contains(
+                            AstMessages.getFmt("controlchart.violation", "MR-UCL"))
+                    && !tipText(chart12.locateHover(
+                            (int) Math.round(main12.x + cs12.bandCenter(5) * main12.width),
+                            chart12.plotYForTest(vs12, main12, MR_SPIKE[5]))).contains("Nelson")
+                    : "仅 R2 时点 5 归因应仅 MR-UCL（R1 未启用）";
+            chart12.setViolationRules(EnumSet.allOf(SpcRule.class)); // 复原
+            // toggle 回默认：含纯 MR 违规数据下主图与 V1 逐像素一致（MR 标记不泄漏进默认态）
+            chart12.setShowMr(false);
+            assert chart12.getViolations().equals(java.util.Arrays.asList(5))
+                    : "setShowMr(false) 后 MR-UCL 应退出并集回 V1 口径";
+            assert samePixels(base12, render(chart12))
+                    : "setShowMr(false) 后渲染应与 V1 逐像素一致（纯 MR 违规数据）";
+            // σ̂=0 平线 + showMr：MR 判异一并跳过（降级守卫延伸）；MR hover 判异行 正常
+            flat.setShowMr(true);
+            assert flat.getViolations().isEmpty() : "σ̂=0 平线 MR 判异应一并跳过";
+            render(flat);
+            int fxm = (int) Math.round(flat.mrStripPlot.x
+                    + new CategoryScale(5).bandCenter(2) * flat.mrStripPlot.width);
+            HoverInfo mhf = flat.locateHover(fxm, flat.mrStripPlot.y + flat.mrStripPlot.height / 2);
+            assert mhf != null && mhf.category == 2 : "平线 MR 柱位应命中 hover（值 0/上限 0）";
+            assert tipText(mhf).contains(AstMessages.get("controlchart.normal"))
+                    : "平线 MR hover 判异行应为 正常, got " + tipText(mhf);
+            flat.setShowMr(false); // 复位默认
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }
@@ -1236,6 +1465,15 @@ public class AstControlChart extends AstChart {
      * → 全四判异 = {0..9}（R2∪R1）；仅 R1 = {9}；仅 R4 = {}（最长交替 3）。
      */
     private static final double[] RULE_MIX = {1, 1, 1, 1, 1, 1, 1, 1, 1, 8, 1, 1};
+
+    /**
+     * 自检样本 ④（12 点，MR 副图判异用例）：{0,3} 交替基线 + 下标 5 尖峰 24。手算：
+     * CL=39/12=3.25、MR̄=75/11≈6.818、σ̂≈6.045、3σ̂≈18.13 → R1={5}（|24−3.25|=20.75 越限，
+     * 其余点距 CL ≤0.25）；R2 最长同侧 6、R3 最长单调 3、R4 需 14 点（n=12 不及）→
+     * Nelson 全四={5}。MR UCL=D4×MR̄=3.267×75/11=22.275 &lt; mr[4]=mr[5]=24 →
+     * MR-UCL={5,6}——类目 6 为纯 MR 违规（Nelson 无），证 MR 判异独立增量。
+     */
+    private static final double[] MR_SPIKE = {0, 3, 0, 3, 0, 24, 0, 3, 0, 3, 0, 3};
 
     /** tooltip 全文本拼接（判异断言用）。 */
     private static String tipText(HoverInfo h) {
