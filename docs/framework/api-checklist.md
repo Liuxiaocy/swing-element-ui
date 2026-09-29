@@ -12,18 +12,24 @@
 | README 索引 | `README.md` 组件表行（链接文档页或「—」） |
 | Showcase | `ComponentShowcase` 页内演示入口 |
 
-## 已覆盖（组件文档页 49 = 46 既有 + 2 新增（B3）+ 1（Table 收尾）；另有框架页 8 篇，含 README 索引）
+## 已覆盖（组件文档页 55 = 46 既有 + 2 新增（B3）+ 1（Table 收尾）+ 6（批次 B：Form/Cascader/Tree/Dialog/Message/MessageBox）；另有框架页 8 篇，含 README 索引）
 
 图表族（19）：BarChart、LineChart、PieChart、Sparkline、RadarChart、ScatterChart、Gauge、
 Funnel、Heatmap、CalendarHeatmap、Treemap、SankeyChart、CandlestickChart、BoxPlotChart、
 WaterfallChart、ControlChart、ParetoChart、Gantt、WaferMap。
 
-表单/选择族（11）：Button、Input、DatePicker、TimePicker、Select、Slider、Checkbox、Radio、
-Switch、ScanField、DynamicForm（B3 新增，建库即带文档页）。
+表单/选择族（13）：Button、Input、DatePicker、TimePicker、Select、Slider、Checkbox、Radio、
+Switch、ScanField、DynamicForm（B3 新增，建库即带文档页）、Form、Cascader
+（批次 B 新增：Form 覆盖规则全家桶含 RangeRule/DateRangeRule/CrossFieldRule 跨字段、
+touched 校验时机、registerValueExtractor 取值注册表、重名 label 身份存储；
+Cascader 覆盖 B2 多选叶级勾选/getSelectedPaths）。
 
-导航族（6）：Breadcrumb、Steps、Menu、Pagination、Tabs、Wizard（B3 新增，建库即带文档页）。
+导航族（7）：Breadcrumb、Steps、Menu、Pagination、Tabs、Wizard（B3 新增，建库即带文档页）、
+Tree（批次 B 新增：TreeNode 模型/展开折叠/单选/三态复选传播）。
 
-反馈族（5）：Alert、Notification、AlarmPanel、ContextMenu、Progress。
+反馈族（8）：Alert、Notification、AlarmPanel、ContextMenu、Progress、Dialog、Message、
+MessageBox（批次 B 新增三件套：Dialog 含 Esc/Enter 键位、二次 show 清算、GlassPane
+模态；Message 含 key 合并/上限排队/全局门面；MessageBox 含 alert/confirm 口径）。
 
 数据展示族（8）：Badge、Collapse、Descriptions、Empty、Statistic、Table（旗舰组件
 AstTable 页，编辑/导出/合并冻结等全量语义，2026-09 收尾）、Tag、Timeline。
@@ -35,13 +41,8 @@ async-and-throttle、i18n、printing、custom-component。
 
 ### 高频（建议先补）
 
-- **Cascader** 级联选择——B2 后含多选语义（`setMultiple` 叶级勾选/`getSelectedPaths`），
-  文档缺口随多选能力放大；
-- **Form** 表单——`docs/components.md` §7.15 有段落但无独立页；DynamicForm 页已回链；
-- **Table** 表格——**已闭合**：`docs/components/table.md`（快速开始/数据/排序筛选/
-  编辑粘贴脏行/导出/合并冻结/行展开合计右键空态 + 公开成员全列方法表，V1 最大的文档缺口清偿）；
-- **Tree** 树形控件；
-- **Dialog / MessageBox / Message** 弹层与消息三件套。
+——已清零（批次 B 闭合）：Cascader、Form、Tree 与 Dialog / MessageBox / Message
+三件套六篇文档页全部落地；Table 已于收尾批闭合。
 
 ### 中频
 
