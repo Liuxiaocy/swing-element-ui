@@ -2918,10 +2918,22 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
         a.actionPerformed(new ActionEvent(t, ActionEvent.ACTION_PERFORMED, stroke, mods));
     }
 
-    /** 合成剪贴板文本（编辑 V2 门面粘贴自检用；与内核 setClipboardText 同一系统剪贴板通道）。 */
+    /** 合成剪贴板文本（编辑 V2 门面粘贴自检用；与内核 setClipboardText 同一系统剪贴板通道）。
+     *  Windows 剪贴板为全系统单例锁——并发进程（IDE/输入法等）瞬时持锁时 OpenClipboard
+     *  抛 IllegalStateException；短重试去抖（2026-09-29 门禁两次环境性失败实证后加固）。 */
     private static void setClipboardText(String s) {
         java.awt.datatransfer.StringSelection sel = new java.awt.datatransfer.StringSelection(s);
-        java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(sel, sel);
+        IllegalStateException last = null;
+        for (int i = 0; i < 5; i++) {
+            try {
+                java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(sel, sel);
+                return;
+            } catch (IllegalStateException e) {
+                last = e;
+                try { Thread.sleep(250); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; }
+            }
+        }
+        throw last;
     }
 
     /**
