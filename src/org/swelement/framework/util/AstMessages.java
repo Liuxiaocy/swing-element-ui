@@ -1379,6 +1379,11 @@ public final class AstMessages {
         DEFAULTS.put("pareto.legend.cumulative", "累积%");
         DEFAULTS.put("pie.item", "项目 {0}");
         DEFAULTS.put("pie.percent", "占比");
+        DEFAULTS.put("print.preview.close", "关闭");
+        DEFAULTS.put("print.preview.next", "下一页");
+        DEFAULTS.put("print.preview.page-of", "第 {0} / {1} 页");
+        DEFAULTS.put("print.preview.prev", "上一页");
+        DEFAULTS.put("print.preview.print", "打印");
         DEFAULTS.put("radar.dimension", "维度 {0}");
         DEFAULTS.put("radar.min.dimensions", "雷达图至少需要 3 个维度");
         DEFAULTS.put("scanfield.accessible.name", "扫码输入：{0}");
