@@ -100,6 +100,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | CloseButton 关闭按钮 | — | — |
 | Collapse 折叠面板 | [文档](docs/components/collapse.md) | Showcase·数据展示 |
 | Container 布局容器 | — | Showcase·布局 |
+| ControlChart 控制图（SPC） | [文档](docs/components/controlchart.md) | Showcase·图表 |
 | DatePicker 日期选择 | [文档](docs/components/datepicker.md) | Showcase·表单 |
 | Dialog 对话框 | — | — |
 | Divider 分割线 | — | — |
@@ -119,6 +120,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | Message 消息 | — | — |
 | MessageBox 弹框 | — | — |
 | Pagination 分页 | [文档](docs/components/pagination.md) | Showcase·导航 |
+| ParetoChart 帕累托图 | [文档](docs/components/paretochart.md) | Showcase·图表 |
 | PieChart 饼图 | [文档](docs/components/piechart.md) | Showcase·图表 |
 | Popover 弹出框 | — | Showcase·反馈 |
 | Progress 进度条 | [文档](docs/components/progress.md) | Showcase·反馈 |
@@ -127,6 +129,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | Rate 评分 | — | — |
 | SankeyChart 桑基图 | [文档](docs/components/sankeychart.md) | Showcase·图表 |
 | ScatterChart 散点图 | [文档](docs/components/scatterchart.md) | Showcase·图表 |
+| ScanField 扫码录入 | [文档](docs/components/scanfield.md) | — |
 | Select 选择器 | [文档](docs/components/select.md) | Showcase·表单 |
 | Slider 滑块 | [文档](docs/components/slider.md) | Showcase·表单 |
 | Sparkline 迷你图 | [文档](docs/components/sparkline.md) | Showcase·图表 |
@@ -144,6 +147,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | Tree 树形控件 | — | — |
 | Treemap 矩形树图 | [文档](docs/components/treemap.md) | Showcase·图表 |
 | Upload 附件上传面板 | [文档](docs/components/upload.md) | — |
+| WaferMap 晶圆图 | [文档](docs/components/wafermap.md) | Showcase·图表 |
 | WaterfallChart 瀑布图 | [文档](docs/components/waterfallchart.md) | Showcase·图表 |
 | Wizard 向导 | [文档](docs/components/wizard.md) | — |
 

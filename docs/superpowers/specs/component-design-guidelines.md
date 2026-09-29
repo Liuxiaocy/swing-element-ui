@@ -336,11 +336,13 @@ ElementTheme.assertContrast(disabledFg, disabledBg, "Xxx disabled");
 - **行高**：多行文本当前由 JTextArea 默认行距承载，无组件消费显式行高 token——按 YAGNI 不预设 token；首个需要可控行距的组件（如富文本/表格多行单元格）出现时，再以 `getLineHeight()`（默认 1.5 倍字号）入 Theme。
 - **色板阶梯（每色 10-12 阶）**：当前 map 层仅主色三变体（fillTint/borderTint/textDeep）+ dangerText；success/warning/info 的浅深变体按 `getDangerText()` 范式在首个消费组件出现时增补，勿预铺全色板。
 
-## 开关命名族裁定（2026-09-29 复审钦定）
+## 开关命名族裁定（2026-09-29 复审钦定；二轮检验补第三族）
 
-布尔开关 setter 两族并存，按语义选定（新组件禁止再混用）：
+布尔开关 setter 三族并存，按语义选定（新组件禁止再混用）：
 - **`setShowXxx(boolean)`**——显示性/内容性开关：控制某块 UI 是否渲染（`setShowText`/`setShowHeaders`/`setShowGuideLines`/`setShowMr`/`setShowSuggestionsOnFocus`）。
 - **`setXxxEnabled(boolean)`**——行为能力开关：控制交互能力是否可用（`setDragEnabled`/`setSpinEnabled`/`setBrushEnabled`/`setDismissOnOutsideClick` 类）。
-判断口诀：关掉后"少一块内容"走 Show，关掉后"少一种交互"走 Enabled。存量 13 例已各自符合，新增 API 按本裁定执行（复审曾指出两族无文档裁定，此节即裁定）。
+- **`setXxx(boolean)`（样式性，二轮检验 2026-09-29 补族）**——改变既有内容的呈现样式，既不增删内容块也不增删交互（`setStripe` 斑马纹/`setBordered` 类）。
+判断口诀：关掉后"少一块内容"走 Show，关掉后"少一种交互"走 Enabled，关掉后"内容仍在、样式变了"直接 setXxx。
+**特例登记**：`setHighlightOnHover`——语义是行为性（关掉停 hover 追踪=少一种交互反馈，按口诀应名 setHoverHighlightEnabled），但"触发条件后缀"写法在 Swing 生态惯见（setHighlightOnFocus 类），特批保留原名，登记为下轮大版本更名候选（改名成本＞收益，二轮检验裁定）。
 
 备案已兑现（2026-09-29 refactor/print-inversion）：PrintUtil 对 ui 包的 import 已清零——表格打印经零方法接口 `PrintableTable`（契约：实现须为 Component、preferredSize=全表视图、普通渲染）反转，预览外壳改 core 自绘卡（GlassPane + token 化绘制）；AstTable 经接口正当保留为唯一服务对象（非 import 依赖）。framework→ui 反向依赖仅剩 BenchRunner/MemoryProbe/UiLargeBench 测试基建例外。

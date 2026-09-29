@@ -343,7 +343,7 @@ public final class PrintUtil {
                 else PrintUtil.printComponent(c, jobName, true);
             }
         };
-        final PrintPreviewPane pane = new PrintPreviewPane(printable, pf, Math.max(1, total), owner, action);
+        final PrintPreviewPane pane = new PrintPreviewPane(printable, pf, Math.max(1, total), action);
         session.pane = pane;   // 供重开取代时停 worker
 
         // ---- 遮罩与卡片（自绘外壳，P2 备案兑现：GlassPane 既有通道 + PreviewCardPanel）----
@@ -795,7 +795,7 @@ public final class PrintUtil {
                     int bt = Math.min(MAX_PREVIEW_PAGES, pageCount(tall.getWidth(), tall.getHeight(),
                             bpf[0].getImageableWidth(), bpf[0].getImageableHeight()));
                     tp[0] = PrintUtil.componentPrintable(tall);
-                    bandPane[0] = new PrintPreviewPane(tp[0], bpf[0], Math.max(1, bt), f,
+                    bandPane[0] = new PrintPreviewPane(tp[0], bpf[0], Math.max(1, bt),
                             new PrintPreviewPane.PrintAction() { public void run() {} });
                 } catch (Throwable t) { err[0] = t; }
             }});
@@ -1021,7 +1021,6 @@ public final class PrintUtil {
         private final int totalPages;
         private final int pageW;
         private final int pageH;
-        private final Window owner;
         private final PrintAction printAction;
         private final JPanel viewport;
         private final PreviewButton prevBtn;
@@ -1062,21 +1061,22 @@ public final class PrintUtil {
 
         /**
          * 构造预览面板并渲染第 1 页（含邻页预取）。
+         * <p>不持有宿主窗口引用（二轮检验 P3 修复）：预览会话表以组件为弱键，
+         * pane 若强持 owner 会形成 值→键 强引用链，宿主 HIDE_ON_CLOSE 隐藏且
+         * 永不 dispose 时钉住整窗组件树。属主语境经调用方（卡片装配层）管理。
          *
          * @param printable  分页 Printable（componentPrintable 产物）
          * @param fmt        页几何（与打印入口同源的 PageFormat）
          * @param totalPages 总页数（≥ 1，调用方已按上限截断）
-         * @param owner      宿主窗口（保留位：预览属主语境；打印失败提示现为卡内错误条）
          * @param printAction 打印动作
          */
-        PrintPreviewPane(Printable printable, PageFormat fmt, int totalPages, Window owner, PrintAction printAction) {
+        PrintPreviewPane(Printable printable, PageFormat fmt, int totalPages, PrintAction printAction) {
             super(new BorderLayout());
             this.printable = printable;
             this.fmt = fmt;
             this.totalPages = Math.max(1, totalPages);
             this.pageW = (int) Math.ceil(fmt.getWidth());
             this.pageH = (int) Math.ceil(fmt.getHeight());
-            this.owner = owner;
             this.printAction = printAction;
             setOpaque(false);
             Theme theme = ThemeManager.getCurrent();

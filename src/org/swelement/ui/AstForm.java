@@ -221,7 +221,7 @@ public class AstForm extends AstContainerComponent {
                     return null;
                 } catch (NumberFormatException e) { return AstMessages.getFmt("form.validation.number", label); }
             }
-            try { java.time.LocalDate.parse(value, java.time.format.DateTimeFormatter.ISO_LOCAL_DATE); return null; }
+            try { java.time.LocalDate.parse(value.trim(), java.time.format.DateTimeFormatter.ISO_LOCAL_DATE); return null; }   // trim 口径与 NUMBER 同源（二轮检验 P3）
             catch (Exception e) { return AstMessages.getFmt("form.validation.date", label); }
         }
     }
@@ -317,7 +317,7 @@ public class AstForm extends AstContainerComponent {
             if (value == null || value.trim().isEmpty()) return null;
             java.time.LocalDate d;
             try {
-                d = java.time.LocalDate.parse(value, java.time.format.DateTimeFormatter.ISO_LOCAL_DATE);
+                d = java.time.LocalDate.parse(value.trim(), java.time.format.DateTimeFormatter.ISO_LOCAL_DATE);   // trim 口径统一（二轮检验 P3）
             } catch (Exception e) {
                 return AstMessages.getFmt("form.validation.date", fieldLabel);
             }
@@ -392,6 +392,9 @@ public class AstForm extends AstContainerComponent {
      * <p>构造形态说明：本类用<b>私有构造 + 静态工厂</b>而非库内其他规则的公有构造——
      * Kind 枚举决定比较语义，静态工厂是防非法组合（直接构造无法保证 kind 与参数语义
      * 匹配）的类型安全入口；自定义跨字段规则请实现 {@link ContextualRule}。</p>
+     * <p>寻址口径：按 label 字符串寻址对侧字段，<b>重名 label 取先登记者</b>（与
+     * getErrors 聚合口径一致）——依赖方变更触发的联动复检会命中所有含同义
+     * ContextualRule 的字段。需要精确寻址时请保证字段 label 唯一。</p>
      */
     public static class CrossFieldRule implements ContextualRule {
         /** 比较种类。 */
@@ -448,8 +451,8 @@ public class AstForm extends AstContainerComponent {
             if (value == null || value.trim().isEmpty() || other == null || other.trim().isEmpty()) return null;
             java.time.LocalDate a, b;
             try {
-                a = java.time.LocalDate.parse(value, java.time.format.DateTimeFormatter.ISO_LOCAL_DATE);
-                b = java.time.LocalDate.parse(other, java.time.format.DateTimeFormatter.ISO_LOCAL_DATE);
+                a = java.time.LocalDate.parse(value.trim(), java.time.format.DateTimeFormatter.ISO_LOCAL_DATE);   // trim 口径统一（二轮检验 P3）
+                b = java.time.LocalDate.parse(other.trim(), java.time.format.DateTimeFormatter.ISO_LOCAL_DATE);
             } catch (Exception e) {
                 return null;
             }
@@ -660,6 +663,7 @@ public class AstForm extends AstContainerComponent {
         fieldErrors.clear();
         boolean allValid = true;
         for (FormField f : fields) {
+            f.touched = true;   // 全量提交后视为已触碰：后续依赖方变更的联动复检可亮其错
             if (!validateField(f)) allValid = false;
         }
         return allValid;
@@ -718,7 +722,11 @@ public class AstForm extends AstContainerComponent {
             for (ValidationRule rule : dep.rules) {
                 if (rule instanceof ContextualRule
                         && f.label.equals(((ContextualRule) rule).dependsOnLabel())) {
-                    validateField(dep); // 一级联动：直调 validateField，复检不再级联
+                    // 一级联动 touched 守卫（二轮检验 P2 修复）：只复检已触碰或已标错的
+                    // 依赖字段——未触碰字段不得被依赖方变更提前亮错（与 touched 语义一致；
+                    // AntD dependencies 会全量触发，本项目以自我声明的 touched 语义为准）。
+                    // 复检不再级联（一级）。
+                    if (dep.touched || fieldErrors.containsKey(dep)) validateField(dep);
                     break;
                 }
             }
@@ -776,6 +784,7 @@ public class AstForm extends AstContainerComponent {
         String now = extractValue(f.input);
         if (fieldErrors.containsKey(f)
                 || (f.focusBaseline != null && !now.equals(f.focusBaseline))) {
+            f.touched = true;   // 失焦校验过即已触碰（联动复检的守卫前提）
             validateFieldWithDependents(f);
         }
     }
@@ -863,6 +872,9 @@ public class AstForm extends AstContainerComponent {
         String initialValue;
         /** 获焦基线（失焦校验的 untouched 判定用，见 installLiveValidation/onFocusLost）。 */
         String focusBaseline;
+        /** 已触碰标记（二轮检验 P2 修复）：失焦校验过或随 validateForm 全量校验过即为 true——
+         *  联动复检只对 touched 或已标错的字段执行，未触碰字段不被依赖方变更提前亮错。 */
+        boolean touched;
         /** 标签单元格面板。 */
         final JPanel labelCell;
         /** 标签文字。 */
@@ -1516,6 +1528,49 @@ public class AstForm extends AstContainerComponent {
         assert pwf.validateForm() : "两次输入一致应通过";
 
         // ---- 复审修复（P2）：跨字段错误陈旧滞留——被引用字段变更须联动复检引用方 ----
+        // 场景零（二轮检验 P2：touched 守卫）：A 未触碰且空（带 RequiredRule + dateAfter(B)），
+        // 只填 B 并失焦 → 联动不得对未触碰的 A 提前亮 Required 错（touched 语义不被联动击穿）
+        AstForm lk0 = new AstForm();
+        AstInput lk0Start = new AstInput(""), lk0End = new AstInput("");
+        lk0.addField("开始日期", lk0Start, new RequiredRule(), new TypeRule(TypeRule.Kind.DATE));
+        lk0.addField("结束日期", lk0End, new RequiredRule(), new TypeRule(TypeRule.Kind.DATE),
+                CrossFieldRule.dateAfter("开始日期"));
+        lk0Start.setText("2026-09-01");
+        FormField lk0StartField = lk0.fields.get(0);
+        lk0StartField.focusBaseline = "";
+        lk0.onFocusLost(lk0StartField);   // B 失焦校验 + 联动：A 从未触碰
+        assert lk0.getErrors().isEmpty()
+                : "未触碰的依赖字段不得被联动提前亮错（touched 守卫）, got " + lk0.getErrors();
+        // A 填合法值并失焦（真实触碰：值有变化）→ 后续 B 变更触发联动即可亮 A 的错
+        FormField lk0EndField = lk0.fields.get(1);
+        lk0EndField.focusBaseline = "";
+        lk0End.setText("2026-09-05");      // 晚于 B 当前值，A 合法通过
+        lk0.onFocusLost(lk0EndField);
+        assert lk0.getErrors().isEmpty() : "A 合法失焦应无错（前置）";
+        lk0Start.setText("2026-10-01");    // B 改晚——已触碰的 A 现在违反 dateAfter
+        FormField lk0StartField2 = lk0.fields.get(0);
+        lk0StartField2.focusBaseline = "2026-09-01";
+        lk0.onFocusLost(lk0StartField2);   // B 失焦：联动复检已触碰的 A → 应亮
+        assert lk0.getErrors().containsKey("结束日期")
+                : "已触碰依赖字段应被联动复检亮错, got " + lk0.getErrors();
+        // validateForm 后全字段 touched——后续联动对空依赖字段同样可亮
+        lk0.clearAllErrors();
+        lk0.validateForm();
+        lk0.clearAllErrors();
+        lk0Start.setText("2026-11-01");
+        lk0StartField2.focusBaseline = "2026-10-01";
+        lk0.onFocusLost(lk0StartField2);
+        assert lk0.getErrors().containsKey("结束日期")
+                : "validateForm 后依赖字段视为已触碰，联动可亮, got " + lk0.getErrors();
+
+        // ---- 二轮检验 P3：DATE 族 trim 口径统一 ----
+        assert new TypeRule(TypeRule.Kind.DATE).validate(" 2026-09-01 ", "日期") == null
+                : "带空白的合法日期应通过（trim 口径统一）";
+        assert new DateRangeRule(java.time.LocalDate.parse("2026-01-01"), null)
+                .validate("  2026-06-01", "日期") == null : "DateRangeRule 应 trim 后解析";
+        assert CrossFieldRule.dateAfter("对侧").validate(" 2026-09-02 ", "本侧", l -> "2026-09-01") == null
+                : "dateAfter 应 trim 后解析（两侧）";
+
         // 场景一：A(dateAfter B) 报错后，只改 B 的值（建基线→setText→失焦）→ A 的错误应被清除
         AstForm lk = new AstForm();
         AstInput lkStart = new AstInput("");

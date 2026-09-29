@@ -339,9 +339,20 @@ AstTable 门面公开成员全列（3 构造器 + 43 方法；另有自检入口
 
 | 方法 | 说明 |
 |---|---|
-| `exportCsv(File)` | 导出 CSV（RFC 4180 + UTF-8 BOM；throws IOException） |
-| `toTsv()` | TSV 文本（首行叶子列标题） |
-| `copyTsvToClipboard()` | TSV 复制到系统剪贴板（Excel 直接粘贴） |
+| `exportCsv(File)` | 导出 CSV（RFC 4180 + UTF-8 BOM；throws IOException）——**分页开启时仅当前页** |
+| `exportCsv(File, boolean allRows)` | allRows=true 时绕过分页切片导出全量视图（排序+筛选后全部行；导出后页号/选择不变） |
+| `exportTsv(File, boolean allRows)` | 同口径 TSV 落盘（UTF-8 无 BOM） |
+| `toTsv()` | TSV 文本（首行叶子列标题；分页开启时仅当前页） |
+| `copyTsvToClipboard()` | TSV 复制到系统剪贴板（Excel 直接粘贴；分页开启时仅当前页） |
+
+### 行外观开关（2026-09-29 兑现文档承诺）
+
+| 方法 | 说明 |
+|---|---|
+| `setStripe(boolean)` / `getStripe()` | 斑马纹（默认 **true**——内核既有常开口径暴露为开关；按**视图行号**奇偶，排序/筛选/分页后自动跟随；false 时常规行统一 fillBlank 并全行补画分隔线） |
+| `setHighlightOnHover(boolean)` / `getHighlightOnHover()` | 行 hover 高亮（默认 **true**；false 关闭叠加并停 MOUSE_MOVED 追踪） |
+
+行底优先级：**选中行底 > hover 叠加 > 斑马 > 常规**（hover 对胜出底色做末态合成）。
 
 ### 合并与行状态
 

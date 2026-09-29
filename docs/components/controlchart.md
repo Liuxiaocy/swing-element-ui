@@ -182,15 +182,38 @@ chart.setShowMr(true);  // 主图下方追加 MR 副图（移动极差柱 + D4 �
 - 主图 hover/判异点/能力角标/参考线能力不变（hover 命中限定主图区）；MR 副图
   V1 无 hover、无判异。
 
-## V1 边界
+## X̄-R 子组联图（subgroupSize，SPC V2+ 兑现 2026-09-29）
 
-- I-MR 联图已入 V1（见上节）；MR 判异、MR hover、X̄-R 子组变体、联动缩放为 V2+
-  （MR 序列仍可经 `SpcStatistics.movingRanges` 自行取用）；
+`setSubgroupSize(int n)`（2..10；默认 0 = 单值 I 模式，行为与未设置逐位一致）切换为
+子组均值控制图体系：主图 = 各子组均值 X̄ 折线（控制限 X̄̄ ± A2·R̄，系数表 A2/D3/D4/d2
+内建 n=2..10 标准值）、副图 = 各子组极差 R 柱（UCL=D4·R̄；LCL=D3·R̄ 仅 n≥7 有效绘制
+与判异），共享子组序号轴（类目 = 子组号 1..k）。
+
+```java
+AstControlChart chart = new AstControlChart();
+chart.setSubgroupSize(4);   // 切 X̄-R 联图；setSubgroupSize(0) 回 I 模式（逐像素复原）
+```
+
+- **分组规则**：k=⌊N/n⌋ 满组，**末组不足 n 丢弃**（SPC 惯例）；样本不足成组（N&lt;n）
+  抛 IllegalArgumentException 附值；
+- **互斥（双向）**：I-MR 与 X̄-R 是两种体系——子组模式下 `setShowMr(true)` 抛 IAE、
+  showMr 开启时 `setSubgroupSize(n≥2)` 对称抛 IAE；
+- **判异**：X̄ 序列沿用规则集语义（Nelson/自定义对子组均值序列计算，σ_x̄=A2·R̄/3 与
+  绘制限严格同口径）；R 图仅超限判异（`R-UCL`/`R-LCL` 内建规则 id，联合进 getViolations；
+  纯 R 违规子组的主图点同样标红）；
+- **hover**：X̄ 点四行（均值/UCL/LCL/判异归因）、R 柱三行（极差/UCL/判异，n≥7 增 LCL 行）；
+- **能力角标**：子组模式 σ̂=R̄/d2(n)、μ=X̄̄；
+- **零变异降级**：R̄=0 时双图限值塌缩、Nelson/自定义/R 判异一并跳过（既有口径延伸）。
+
+## 边界说明
+
+- I-MR 联图与 MR 判异/hover 均已入当前版本（见前两节）；**X̄-R 子组变体已兑现**
+  （见上节）；联动缩放为 V2+（MR 序列仍可经 `SpcStatistics.movingRanges` 自行取用）；
 - 样本须全有限（NaN/±∞ 抛 IllegalArgumentException），样本 <2 时不绘制序列且控制限为 null；
 - 零变异平线（σ̂=0，如传感器平线/停线）为合法输入：判异为空（无变异无从判异）、
-  控制限塌缩为 {CL, CL, CL}、能力摘要为空串，图退化为 CL 处平线；
+  控制限塌缩为 {CL, CL, CL}、能力摘要为空串，图退化为 CL 处平线（X̄-R 下 R̄=0 同口径）；
 - 判异规则集可配置已入 V1（见上节）；自定义判异规则已入 V2+（见上节，Westgard 等
   规则族可经其组合，暂无内建）；每图多规则集为后续；
-- 不做：X̄-R 等子组变体、规格线自动绘制、CL 线持久化选择。
+- 不做：规格线自动绘制、CL 线持久化选择。
 
 自检：`java -ea -cp out org.swelement.ui.AstControlChart`
