@@ -1099,11 +1099,14 @@ public class AstTable extends AstContainerComponent {
         return w;
     }
 
-    // ==================== 导出（P1-C①） ====================
+    // ==================== 导出（P1-C①；分页口径 2026-09-28 明示 + allRows 重载） ====================
 
     /**
      * 导出当前视图为 CSV 文件（RFC 4180、UTF-8 带 BOM）：排序+过滤后的可见行 × 叶子列，
      * 首行为叶子列标题；行展开详情/合计行/行状态不参与。
+     * <p><b>分页口径</b>：{@code setPageSize} 开启分页时本方法导出<b>仅当前页</b>
+     * （视图派生物随页切换——与 {@link #getRowCount()} / {@link #getValueAt(int, int)} 同口径）；
+     * 需要跨页全量时用 {@link #exportCsv(java.io.File, boolean)}（{@code allRows=true}）。</p>
      * <p>合并视觉（P1-C② 已实现）不影响导出——仍按叶子格数据逐行（被合并格各自导出自身值）。
      * 单元格取值「编辑覆盖层优先」——
      * 导出包含未提交的编辑（所见即所得）。</p>
@@ -1116,12 +1119,52 @@ public class AstTable extends AstContainerComponent {
         return org.swelement.framework.util.TableExportUtil.exportCsv(out, leafTitles(), exportCells());
     }
 
-    /** 生成当前视图的 TSV 文本（剪贴板口径，见 {@link #copyTsvToClipboard()}）。 */
+    /**
+     * 导出视图为 CSV 文件（口径开关）：{@code allRows=false} 与 {@link #exportCsv(java.io.File)}
+     * 同口径（分页开启 = 仅当前页）；{@code allRows=true} 遍历<b>模型全量视图</b>——
+     * 筛选+排序后的全部行（绕过分页切片，含全部页）。全量收集为只读遍历：临时绕过切片、
+     * 收集后即恢复分页几何与页号，<b>不改动当前页状态与选择</b>（内核选中与模型侧镜像
+     * 均保持）；分页未开启时两口径等价。
+     *
+     * @param out     目标文件（非 null）
+     * @param allRows true = 全量视图（跨页）；false = 当前视图（分页开启 = 当前页）
+     * @return 目标文件
+     * @throws java.io.IOException 写入失败
+     */
+    public java.io.File exportCsv(java.io.File out, boolean allRows) throws java.io.IOException {
+        return org.swelement.framework.util.TableExportUtil.exportCsv(
+            out, leafTitles(), allRows ? exportCellsAllRows() : exportCells());
+    }
+
+    /**
+     * 导出视图为 TSV 文件（UTF-8 无 BOM、{@code \r\n} 行界——{@link #toTsv()} 同文本口径落盘）。
+     * {@code allRows} 语义同 {@link #exportCsv(java.io.File, boolean)}：分页开启时
+     * {@code false} = 当前页（与 {@link #toTsv()} 一致）、{@code true} = 全量视图（跨页，
+     * 只读收集不扰动分页几何与选择）。
+     *
+     * @param out     目标文件（非 null）
+     * @param allRows true = 全量视图（跨页）；false = 当前视图（分页开启 = 当前页）
+     * @return 目标文件
+     * @throws java.io.IOException 写入失败
+     */
+    public java.io.File exportTsv(java.io.File out, boolean allRows) throws java.io.IOException {
+        String tsv = org.swelement.framework.util.TableExportUtil.toTsv(
+            leafTitles(), allRows ? exportCellsAllRows() : exportCells());
+        java.nio.file.Files.write(out.toPath(), tsv.getBytes("UTF-8"));
+        return out;
+    }
+
+    /**
+     * 生成当前视图的 TSV 文本（剪贴板口径，见 {@link #copyTsvToClipboard()}）。
+     * <b>分页口径</b>：分页开启时 = 当前页（与 {@link #exportCsv(java.io.File)} 同口径）；
+     * 全量落盘用 {@link #exportTsv(java.io.File, boolean)}。
+     */
     public String toTsv() {
         return org.swelement.framework.util.TableExportUtil.toTsv(leafTitles(), exportCells());
     }
 
-    /** 把当前视图以 TSV 复制到系统剪贴板（EDT 调用；Excel 可直接粘贴）。 */
+    /** 把当前视图以 TSV 复制到系统剪贴板（EDT 调用；Excel 可直接粘贴）。
+     * 分页开启时 = 当前页（同 {@link #toTsv()} 口径）。 */
     public void copyTsvToClipboard() {
         java.awt.datatransfer.StringSelection sel =
                 new java.awt.datatransfer.StringSelection(toTsv());
@@ -1146,6 +1189,59 @@ public class AstTable extends AstContainerComponent {
             }
             cells.add(row);
         }
+        return cells;
+    }
+
+    /**
+     * 全量视图导出格（{@code allRows=true} 口径，P2 2026-09-28）：分页开启时临时绕过
+     * 切片收集「筛选+排序后的全部行」，随后恢复分页几何与页号——<b>只读遍历，不改动
+     * 当前页状态与选择</b>。
+     *
+     * <p>实现口径：先按 <b>raw 行</b>快照当前选择（视图行号跨重建失效，raw 行稳定），
+     * 再直接改模型 {@code setPageSize(0)}（全量视图）→ 经桥遍历（桥映射按 {@code viewGen}
+     * 惰性重建，自动读全量行；期间不 {@code core.refresh()}——UI 全程不见中间态）→
+     * finally 恢复 {@code setPageSize(原值) + setPage(原页号)} → 末尾一次
+     * {@code core.refresh()}（桥/行高/span 与恢复后视图重同步，数据与导出前逐值一致）。
+     * 两处状态还原：① 模型分页重建触发 {@code selectionChanged}（门面监听会把内核选择
+     * 清掉）——遍历期间以 {@link #syncingSelection} 守卫抑制「模型 → UI」驱动；
+     * ② {@code refresh()} 的 {@code fireTableDataChanged()} 会清 JTable 选择（HEADER_ROW
+     * 事件，JTable 既有行为）——恢复后视图行集与导出前一致，按快照 raw 行映射回桥行经
+     * {@code core.setSelectedRows} 恢复内核选择，选择事件再驱动 {@link #mirrorSelectionToModel()}
+     * 回镜模型侧（末尾显式补一次，等值即跳过）。分页未开启时与 {@link #exportCells()}
+     * 同一结果。</p>
+     */
+    private java.util.List<java.util.List<String>> exportCellsAllRows() {
+        if (model.getPageSize() <= 0) return exportCells();   // 分页未开启：两口径等价
+        final int savedSize = model.getPageSize();
+        final int savedPage = model.getPage();
+        java.util.List<Integer> selRaw = new java.util.ArrayList<Integer>();   // 选择快照（raw 行键控）
+        for (int br : core.getSelectedRows()) {
+            if (!core.bridge.isExpandedRow(br)) selRaw.add(core.bridge.rawRowOf(br));
+        }
+        java.util.List<java.util.List<String>> cells;
+        syncingSelection = true;   // 抑制模型分页重建的选择事件驱动内核（选择零扰动）
+        try {
+            model.setPageSize(0);  // 全量视图（绕过分页切片；不 refresh——UI 不见中间态）
+            try {
+                cells = exportCells();
+            } finally {
+                model.setPageSize(savedSize);   // 恢复分页几何
+                model.setPage(savedPage);       // 恢复页号（重建路径中页号被归位过，显式回设）
+            }
+        } finally {
+            syncingSelection = false;
+        }
+        core.refresh();   // fireTableDataChanged 清 JTable 选择——下面按快照恢复（视图行集已复原）
+        if (!selRaw.isEmpty()) {
+            int[] brs = new int[selRaw.size()];
+            int n = 0;
+            for (int br = 0, m = core.bridge.getRowCount(); br < m; br++) {
+                if (core.bridge.isExpandedRow(br)) continue;
+                if (selRaw.contains(core.bridge.rawRowOf(br))) brs[n++] = br;
+            }
+            core.setSelectedRows(Arrays.copyOf(brs, n));
+        }
+        mirrorSelectionToModel();   // 重建清了模型侧选择：从内核选择回镜恢复（等值即跳过）
         return cells;
     }
 
@@ -1387,6 +1483,8 @@ public class AstTable extends AstContainerComponent {
      * 四主题同步与离屏绘制（内核绘制内含对比度断言）、
      * setColumnRenderer 注入自定义 renderer（V2 T6：sparkline 列 primary 像素 + 未知列抛 IAE）、
      * 客户端分页（门面转发：getRowCount 随页切换、setPage 取值、setPageSize(0) 恢复、树模式 IAE 转发）、
+     * 导出双口径（分页开启：单参 exportCsv/toTsv = 当前页；exportTsv(File, true) = 全量 25 行，
+     * 分页几何/页号/选择零扰动；exportTsv(File, false) 与单参同口径）、
      * 斑马纹 / 行 hover 高亮门面（文档 §7.14 承诺兑现：默认 true = 既有渲染口径；
      * 双关退素底/无叠加像素断言；MOUSE_MOVED/MOUSE_EXITED 经内核监听器追踪；
      * 开关 round-trip 后默认渲染逐位一致）、
@@ -2483,6 +2581,34 @@ public class AstTable extends AstContainerComponent {
             tp.setPage(2);
             assert tp.getPage() == 2 && tp.getRowCount() == 10 && "r10".equals(tp.getValueAt(0, 0))
                 : "分页门面：setPage(2) 首行 = raw 第 11 行, got " + tp.getValueAt(0, 0);
+            // 导出双口径（分页开启）：单参 = 当前页；allRows = 全量视图（分页几何/选择零扰动）
+            assert tp.toTsv().split("\r\n", -1).length == 11
+                : "分页开启：toTsv = 当前页 10 行 + 表头, got " + tp.toTsv().split("\r\n", -1).length;
+            java.io.File pexCsv = java.io.File.createTempFile("atpg", ".csv");
+            pexCsv.deleteOnExit();
+            tp.exportCsv(pexCsv);
+            String pexText = new String(java.nio.file.Files.readAllBytes(pexCsv.toPath()), "UTF-8");
+            if (pexText.startsWith("\uFEFF")) pexText = pexText.substring(1);
+            assert pexText.split("\r\n", -1).length == 11
+                : "分页开启：exportCsv(File) = 当前页 10 行 + 表头, got " + pexText.split("\r\n", -1).length;
+            tp.setSelectedRow(0);                     // 当前页行 0（raw 10）：allRows 导出后应保持选中
+            java.io.File pexTsv = java.io.File.createTempFile("atpg", ".tsv");
+            pexTsv.deleteOnExit();
+            tp.exportTsv(pexTsv, true);
+            String pexAllText = new String(java.nio.file.Files.readAllBytes(pexTsv.toPath()), "UTF-8");
+            String[] pexAllLines = pexAllText.split("\r\n", -1);
+            assert pexAllLines.length == 26 && pexAllLines[1].startsWith("r0\t")
+                && pexAllLines[25].startsWith("r24\t")
+                : "exportTsv(File, true) = 全量 25 行 + 表头（r0..r24）, got " + pexAllLines.length;
+            assert tp.getPage() == 2 && tp.getRowCount() == 10 && "r10".equals(tp.getValueAt(0, 0))
+                : "allRows 导出后分页现场不变（页号/行数/行值）";
+            assert tp.getSelectedRow() == 0 && tp.getModel().getSelectedViewRows().size() == 1
+                : "allRows 导出后选择保持（内核选中 + 模型镜像恢复）";
+            tp.exportTsv(pexTsv, false);
+            String pexCurText = new String(java.nio.file.Files.readAllBytes(pexTsv.toPath()), "UTF-8");
+            assert pexCurText.split("\r\n", -1).length == 11
+                : "exportTsv(File, false) = 当前页（与单参 exportCsv/toTsv 同口径）, got "
+                  + pexCurText.split("\r\n", -1).length;
             tp.setPageSize(0);
             assert tp.getRowCount() == 25 && tp.getPageCount() == 1 && tp.getPage() == 1
                 : "分页门面：setPageSize(0) 恢复全量";
