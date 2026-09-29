@@ -171,6 +171,26 @@ public class AstTableModel {
     /** 列聚合器映射：叶子列索引 → 聚合器 */
     private final Map<Integer, Aggregator> summaries = new HashMap<Integer, Aggregator>();
 
+    /**
+     * 数据代数（F08 性能修复）：{@code view}（行集/行序）、{@code raw}（行数据）或
+     * {@code summaries}（聚合器注册）任一变更即自增。唯一消费者是 {@link #getSummary(int)}
+     * 的 (leafCol, dataVersion) 结果缓存——表尾合计行每 paint 逐列查询，无缓存时每列
+     * 全量重建视图行 List 再跑聚合（1 万行 × 5 合计列 = 每 paint 5 万次行引用拷贝）。
+     * 自增点即聚合输入的全部改写点，缺一即缓存失真：
+     * {@link #rebuildView()}（addRow/addRows/sort/filter/clearFilter/分页/树展开的唯一落点）、
+     * {@link #setRows} 与 {@link #clearRows}（{@code view}/{@code raw} 原地改写）、
+     * {@link #setSummary} / {@link #clearSummary}（聚合器身份变更）。
+     * 注：编辑覆盖层（AstTableCore.editOverlay）不写回本模型——提交后合计仍按模型原值
+     * （既有语义），故无需在编辑路径失效。
+     */
+    private long dataVersion = 0;
+
+    /** getSummary 结果缓存：叶子列索引 → 聚合结果（与 {@link #summaryCacheVersion} 配套整体失效）。 */
+    private final Map<Integer, Object> summaryCache = new HashMap<Integer, Object>();
+
+    /** {@link #summaryCache} 构建时的 {@link #dataVersion}；不等即整体失效重填。 */
+    private long summaryCacheVersion = -1;
+
     // --- 选择（C1 单选 + C4 多选）---
     /** 单选：当前选中的视图行索引；-1 表示无选中 */
     private int selectedViewRow = -1;
@@ -317,6 +337,7 @@ public class AstTableModel {
         raw.clear();
         view.clear();
         viewGen++;
+        dataVersion++;   // raw/view 整体改写 = 聚合输入变更（F08 缓存失效点）
         resetTreeState();   // setRows 为平表整体替换（无父口径）：树登记/展开一并复位
         parentRaw = new int[0];   // 先归零：行校验异常半更新态下 parentOf 恒 -1（不残留旧父链）
         for (Object[] row : data) {
@@ -339,6 +360,7 @@ public class AstTableModel {
         raw.clear();
         view.clear();
         viewGen++;
+        dataVersion++;   // raw/view 整体改写 = 聚合输入变更（F08 缓存失效点）
         resetTreeState();
         parentRaw = new int[0];
         selectedViewRow = -1;
@@ -675,6 +697,12 @@ public class AstTableModel {
     /**
      * 列聚合器接口：对当前视图中的行在指定叶子列上求值。
      * 用于表尾合计行的数值计算。
+     *
+     * <p><b>纯函数约定</b>：{@link #getSummary(int)} 的结果按 (leafCol, 数据代数) 缓存
+     * （F08 性能修复——表尾每 paint 逐列查询，不缓存则每列全量重建行集重跑聚合），
+     * 同一数据代数内聚合器只会被调用一次。因此聚合器<b>必须是纯函数</b>：对同一行集与
+     * 列索引恒返回相同结果（内建 SUM/AVG/COUNT 均满足）；依赖外部可变状态或返回随机/
+     * 时变值的聚合器会拿到缓存的首算值。</p>
      */
     public interface Aggregator {
         /**
@@ -731,6 +759,7 @@ public class AstTableModel {
     /**
      * 注册列聚合器。
      * 注册后表尾合计行将显示该列的聚合结果。agg 为 null 时默认使用 SUM。
+     * 注册/覆盖均使 {@link #getSummary(int)} 缓存按新聚合器重算（数据代数自增）。
      *
      * @param leafCol 叶子列索引
      * @param agg     聚合器；为 null 时默认使用求和
@@ -739,12 +768,17 @@ public class AstTableModel {
     public void setSummary(int leafCol, Aggregator agg) {
         if (leafCol < 0 || leafCol >= leafCount()) throw new IndexOutOfBoundsException("leafCol " + leafCol);
         summaries.put(leafCol, agg == null ? SUM : agg);
+        dataVersion++;   // 聚合器身份变更 = 聚合输入变更（F08 缓存失效点）
     }
 
     /**
      * 清空所有聚合器。
+     * 清空后 {@link #getSummary(int)} 对全部列返回空字符串（数据代数自增，缓存失效）。
      */
-    public void clearSummary() { summaries.clear(); }
+    public void clearSummary() {
+        summaries.clear();
+        dataVersion++;   // 聚合器注册变更（F08 缓存失效点）
+    }
 
     /**
      * 判断是否有聚合器注册。
@@ -765,15 +799,30 @@ public class AstTableModel {
      * 对当前视图行（含筛选结果）求指定列的聚合值。
      * 未注册的列返回空字符串。
      *
+     * <p><b>结果缓存（F08 性能修复）</b>：表尾合计行每 paint 逐列调用本方法，而聚合需
+     * 全量遍历视图行（行集 List 重建 + 聚合器扫描，O(view)/列/paint）。结果按
+     * (leafCol, 数据代数) memo——同一数据代数内同列重复查询直接返回缓存值（同引用），
+     * 行数据/筛选/排序/分页/树展开/聚合器注册任一变更（数据代数自增）即整体失效重算。
+     * 这要求聚合器为纯函数（见 {@link Aggregator} javadoc 的纯函数约定）。
+     * 编辑覆盖层不写回本模型，编辑提交不触发失效（合计按模型原值，既有语义不变）。</p>
+     *
      * @param leafCol 叶子列索引
      * @return 聚合结果
      */
     public Object getSummary(int leafCol) {
         Aggregator a = summaries.get(leafCol);
         if (a == null) return "";
-        List<Object[]> rows = new ArrayList<Object[]>();
+        if (summaryCacheVersion != dataVersion) {
+            summaryCache.clear();
+            summaryCacheVersion = dataVersion;
+        }
+        Integer key = Integer.valueOf(leafCol);
+        if (summaryCache.containsKey(key)) return summaryCache.get(key);   // 命中：跳过行集重建与聚合
+        List<Object[]> rows = new ArrayList<Object[]>(view.size());
         for (Integer ri : view) rows.add(raw.get(ri));
-        return a.apply(rows, leafCol);
+        Object result = a.apply(rows, leafCol);
+        summaryCache.put(key, result);
+        return result;
     }
 
     // --- 合并单元格 + 行状态（C9）---
@@ -883,6 +932,7 @@ public class AstTableModel {
         }
         view = base;
         viewGen++;
+        dataVersion++;   // view 改写 = 聚合输入变更（F08 缓存失效点；rebuildView 是 view 的唯一落点）
         selectedViewRow = -1;
         selectedViewRows.clear();
         fireSelectionChanged();
@@ -1320,6 +1370,31 @@ public class AstTableModel {
         boolean ptreeThrew = false;
         try { ptree.setPageSize(10); } catch (IllegalArgumentException e) { ptreeThrew = true; }
         assert ptreeThrew : "树模式 setPageSize 应抛 IllegalArgumentException";
+
+        // --- 合计缓存（F08）：getSummary 按 (leafCol, dataVersion) memo——命中同引用，mutator 后失效重算 ---
+        AstTableModel scm = new AstTableModel(Arrays.asList(
+            new AstTableColumn("A", 80), new AstTableColumn("B", 80)));
+        scm.addRow("a", 1); scm.addRow("b", 2);
+        scm.setSummary(1, SUM);
+        Object s1 = scm.getSummary(1);
+        assert Integer.valueOf(3).equals(s1) : "F08 SUM=3";
+        assert scm.getSummary(1) == s1 : "F08 缓存命中：数据未变更时同引用（免行集重建与聚合）";
+        scm.addRow("c", 7);   // 行数据变更 → 失效重算
+        assert Integer.valueOf(10).equals(scm.getSummary(1)) : "F08 addRow 后合计重算=10";
+        scm.filter(r -> ((Number) r[1]).intValue() > 2);   // 筛选 → 失效（仅剩 c=7）
+        assert Integer.valueOf(7).equals(scm.getSummary(1)) : "F08 筛选后合计=7";
+        scm.sort(0, AstTableModel.SortDir.ASC);   // 排序 → 失效（值集不变仍 7）
+        assert Integer.valueOf(7).equals(scm.getSummary(1)) : "F08 排序后重算仍 7";
+        scm.clearFilter();
+        scm.setSummary(1, AVG);   // 聚合器变更 → 失效
+        assert Double.valueOf(10.0 / 3).equals(scm.getSummary(1)) : "F08 换 AVG 后重算";
+        scm.setSummary(1, null);   // 覆盖回 SUM → 失效
+        scm.setPageSize(2);   // 分页切片 → 失效
+        scm.setPage(2);
+        assert Integer.valueOf(7).equals(scm.getSummary(1)) : "F08 分页后合计按当前页（页 2 仅 c=7）";
+        scm.clearSummary();
+        assert "".equals(scm.getSummary(1)) : "F08 clearSummary 后空串";
+        assert "".equals(scm.getSummary(0)) : "F08 未注册列恒空串";
 
         System.out.println("AstTableModel self-check OK");
     }
