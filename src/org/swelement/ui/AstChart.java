@@ -519,7 +519,7 @@ public abstract class AstChart extends AstDisplayComponent {
      * 与 AstRate.warningInk / AstButton focusInk 同款「派生墨」惯例。
      */
     private Color refLineInk() {
-        return org.swelement.core.ElementTheme.ensureContrast(
+        return org.swelement.core.ElementTheme.ensureContrastMemo(
                 theme().getDanger(), theme().getFillBlank(), 3.0f);
     }
 

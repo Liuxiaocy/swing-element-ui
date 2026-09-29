@@ -305,7 +305,7 @@ public class AstBreadcrumb extends AstAbstractComponent {
      * 文字全不达 AA，下划线也低于非文字 3.0 下限（light/dark）。
      * 派生墨保留主色相（#409EFF→#3077BF、#0A84FF→#0974DF），视觉变化仅色值微调。</p>
      */
-    Color hoverInk() { return ElementTheme.ensureContrast(theme().getPrimary(), theme().getFillBlank(), 4.5f); }
+    Color hoverInk() { return ElementTheme.ensureContrastMemo(theme().getPrimary(), theme().getFillBlank(), 4.5f); }
 
     /**
      * 末段（当前页）字体：{@code fontSmall + BOLD}（S-4 强调字重 + S-9 行文字 small 档 14，EP 惯例——当前页加粗强调）。

@@ -175,7 +175,7 @@ public class AstCircularProgress extends AstDisplayComponent {
      * @return 派生后的弧段 ink
      */
     private Color arcInk() {
-        return org.swelement.core.ElementTheme.ensureContrast(theme().getPrimary(), trackRef(), 3.0f);
+        return org.swelement.core.ElementTheme.ensureContrastMemo(theme().getPrimary(), trackRef(), 3.0f);
     }
 
     /**

@@ -4,6 +4,8 @@ import org.swelement.core.theme.ThemeManager;
 
 import java.awt.Color;
 import java.awt.Font;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * 颜色与对比度工具类（含 WCAG 断言）。
@@ -18,6 +20,7 @@ import java.awt.Font;
      *   <li><b>推荐使用</b>：{@link #lerp(Color, Color, float)}、{@link #luminance(Color)}、
      *       {@link #assertContrast(Color, Color, String)}、{@link #pickTextColorForBg(Color)}、
      *       {@link #composite(Color, Color)}、{@link #ensureContrast(Color, Color, float)}、
+     *       {@link #ensureContrastMemo(Color, Color, float)}（paint 期/高频调用点优先）、
      *       {@link #fadeUntilContrast(Color, Color, float)}
      *       等与具体主题无关的纯算法工具 —— 无替代实现，静态上下文亦可直接调用。</li>
  * </ul>
@@ -260,6 +263,33 @@ public final class ElementTheme {
                 : "light textDisabled 对白底应 < 4.5:1，got " + ratio(new Color(0xC0C4CC), Color.WHITE);
         assert fadeUntilContrast(new Color(0xC0C4CC), Color.WHITE, 4.5f).equals(new Color(0xC0C4CC))
                 : "本就低于阈值的墨原样返回（不冒名顶替为达标色）";
+
+        // ---- ensureContrastMemo（perf 2026-09-29）：纯函数值缓存，结果与原函数逐位一致 ----
+        // 同参两次同实例：用两个新 new 的入参（值相等、引用不同）证明键按值编码
+        Color m1 = ensureContrastMemo(new Color(0x409EFF), new Color(255, 255, 255), 4.5f);
+        Color m2 = ensureContrastMemo(new Color(0x409EFF), new Color(255, 255, 255), 4.5f);
+        assert m1 == m2 : "ensureContrastMemo 同参应命中缓存返回同一实例";
+        assert m1.equals(ensureContrast(new Color(0x409EFF), new Color(255, 255, 255), 4.5f))
+                : "ensureContrastMemo 结果必须与原函数逐位一致";
+        assert m1.equals(deepen) : "memo 应与上方本体断言同源同值（primary 对白底 4.5 派生）";
+        // alpha 参与键：同 RGB 不同 alpha 是不同键（composite 语义依赖 alpha），不得串味
+        Color semi1 = ensureContrastMemo(new Color(0x40, 0x9E, 0xFF, 128), Color.WHITE, 4.5f);
+        Color semi2 = ensureContrastMemo(new Color(0x40, 0x9E, 0xFF, 128), Color.WHITE, 4.5f);
+        assert semi1 == semi2 : "带 alpha 入参同参应命中缓存";
+        assert semi1 != m1 : "不同 alpha 必须是不同缓存条目（键含 alpha）";
+        assert semi1.equals(ensureContrast(new Color(0x40, 0x9E, 0xFF, 128), Color.WHITE, 4.5f))
+                : "带 alpha 的 memo 结果必须与原函数逐位一致";
+        // LRU 上限：灌入远超容量的不同键后，缓存大小必须封顶在 MEMO_MAX
+        for (int i = 0; i < ENSURE_CONTRAST_MEMO_MAX + 64; i++) {
+            ensureContrastMemo(new Color((i << 8) & 0xFFFFFF), Color.WHITE, 4.5f);
+        }
+        assert ENSURE_CONTRAST_MEMO.size() == ENSURE_CONTRAST_MEMO_MAX
+                : "LRU 应把缓存封顶在 " + ENSURE_CONTRAST_MEMO_MAX
+                + "，实际=" + ENSURE_CONTRAST_MEMO.size();
+        // 驱逐后正确性不受影响（新键照常计算，老键重算亦同值）
+        Color afterEvict = ensureContrastMemo(new Color(0x409EFF), new Color(255, 255, 255), 4.5f);
+        assert afterEvict.equals(ensureContrast(new Color(0x409EFF), Color.WHITE, 4.5f))
+                : "LRU 驱逐后重算必须仍与原函数逐位一致";
         // 行为级断言：便捷 getter 必须跟随 ThemeManager.setCurrent() 实时切换
         org.swelement.core.theme.Theme original =
                 org.swelement.core.theme.ThemeManager.getCurrent();
@@ -358,6 +388,10 @@ public final class ElementTheme {
      * <p>
      * 与 {@link #assertContrast(Color, Color, String)} 类似，但允许自定义最小对比度。
      * 非文本 UI 元素（如必填字段星号、强调边框）使用 3.0f（WCAG 1.4.11 非文本对比度）。
+     * <p>
+     * perf 2026-09-29：对比度计算全部内联进 assert 表达式——{@code -ea} 下行为与
+     * 失败消息逐字不变；非 {@code -ea} 时零计算（原实现无条件先算 2×6 次 pow，
+     * 全库每帧数百次调用属纯浪费）。失败消息里的数值按需重算，纯函数故与判定值一致。
      *
      * @param fg       前景色
      * @param bg       背景色
@@ -469,6 +503,80 @@ public final class ElementTheme {
             if (ratio(out, reference) >= minRatio) return out;
         }
         return out;
+    }
+
+    // ==================== ensureContrast 结果缓存（perf 2026-09-29） ====================
+    // 派生数学是纯函数：同 (color 值, reference 值, minRatio) 必得同结果。此前组件
+    // paint 期每帧重跑整条迭代（每步 1-2 个 Color 分配 + 每次判比 2×3 次 Math.pow，
+    // 最坏 40 步），是全库最广的每帧 CPU 热点；落静态 LRU 后每帧只余一次 map 查找。
+
+    /** memo 容量上限：双主题 × 语义色 × 参照面 × 阈值的实际组合是有限小集，
+     * 128 既完整覆盖又封顶内存（每项 ~40B，满载 < 6KB）。 */
+    private static final int ENSURE_CONTRAST_MEMO_MAX = 128;
+
+    /** ensureContrast 的值键（纯函数缓存键：两色的 ARGB 值 + 阈值的位模式）。
+     *  按值编码而非 Color 引用——热点调用点的入参多为主题单例，但合成参照面
+     *  （composite 产物）是每次 new 的，值键保证它们同样命中。 */
+    private static final class ContrastKey {
+        final int colorArgb;
+        final int referenceArgb;
+        final int ratioBits;
+
+        ContrastKey(int colorArgb, int referenceArgb, int ratioBits) {
+            this.colorArgb = colorArgb;
+            this.referenceArgb = referenceArgb;
+            this.ratioBits = ratioBits;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (!(o instanceof ContrastKey)) return false;
+            ContrastKey k = (ContrastKey) o;
+            return colorArgb == k.colorArgb && referenceArgb == k.referenceArgb
+                    && ratioBits == k.ratioBits;
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * (31 * colorArgb + referenceArgb) + ratioBits;
+        }
+    }
+
+    /** accessOrder=true 的 LinkedHashMap 即 LRU；paint 只发生在 EDT（单线程），
+     *  synchronized 纯属保险（自定义主题可能在其它线程构造期派生），锁成本
+     *  远低于被缓存掉的迭代计算本身。 */
+    private static final LinkedHashMap<ContrastKey, Color> ENSURE_CONTRAST_MEMO =
+            new LinkedHashMap<ContrastKey, Color>(64, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<ContrastKey, Color> eldest) {
+                    return size() > ENSURE_CONTRAST_MEMO_MAX;
+                }
+            };
+
+    /**
+     * {@link #ensureContrast(Color, Color, float)} 的 memo 包装：同参（按颜色值与阈值
+     * 编码）重复调用直接返回缓存实例，首次计算委托原函数——结果逐位一致。
+     * <p>
+     * 供组件 paint 期/高频调用点使用（构造期一次性调用用原函数亦可）。
+     * 返回的缓存 Color 实例在全库共享：{@code java.awt.Color} 不可变，共享天然安全；
+     * 调用方不得对结果做身份语义比较（值相同即视为相同，同参必同实例、
+     * 异参即使值同也不同实例）。
+     *
+     * @param color     待调整色（可带 alpha，先按 reference 合成——alpha 参与缓存键）
+     * @param reference 对照面（底或墨，须不透明）
+     * @param minRatio  要求的最小对比度（正文 4.5f；非文字图形 3.0f）
+     * @return 调整后的不透明色（与 ensureContrast 逐位一致；同参返回同一实例）
+     */
+    public static Color ensureContrastMemo(Color color, Color reference, float minRatio) {
+        ContrastKey key = new ContrastKey(color.getRGB(), reference.getRGB(),
+                Float.floatToIntBits(minRatio));
+        synchronized (ENSURE_CONTRAST_MEMO) {
+            Color cached = ENSURE_CONTRAST_MEMO.get(key);
+            if (cached != null) return cached;
+            Color computed = ensureContrast(color, reference, minRatio);
+            ENSURE_CONTRAST_MEMO.put(key, computed);
+            return computed;
+        }
     }
 
     /**

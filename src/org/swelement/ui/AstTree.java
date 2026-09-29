@@ -804,13 +804,13 @@ public class AstTree extends AstInteractiveComponent {
      * 选中行文字墨（S-8）：primary 派生到对选中浅底 selectedBg ≥ 4.5:1
      * （light 下参照面即 #ECF5FF，与 AstButton.textStyleFg 同参照；dark 下 primary 本达标时原样返回）。
      */
-    Color selectedInk() { return ElementTheme.ensureContrast(theme().getPrimary(), selectedBg(), 4.5f); }
+    Color selectedInk() { return ElementTheme.ensureContrastMemo(theme().getPrimary(), selectedBg(), 4.5f); }
 
     /**
      * 选中行左指示条墨（S-8）：2px 左指示条为非文字图形，primary 派生到对 selectedBg ≥ 3.0:1
      * （WCAG 1.4.11；light 生 primary 对 #ECF5FF 仅 2.53:1，需派生）。
      */
-    Color indicatorInk() { return ElementTheme.ensureContrast(theme().getPrimary(), selectedBg(), 3.0f); }
+    Color indicatorInk() { return ElementTheme.ensureContrastMemo(theme().getPrimary(), selectedBg(), 3.0f); }
 
     /**
      * hover 末态墨：主色对"满 hover 淡染合成面"（α18 主色叠 fillBlank 行底）派生到 ≥ 4.5:1
@@ -820,7 +820,7 @@ public class AstTree extends AstInteractiveComponent {
         Color p = theme().getPrimary();
         Color hoverFill = ElementTheme.composite(
                 new Color(p.getRed(), p.getGreen(), p.getBlue(), 18), theme().getFillBlank());
-        return ElementTheme.ensureContrast(p, hoverFill, 4.5f);
+        return ElementTheme.ensureContrastMemo(p, hoverFill, 4.5f);
     }
 
     @Override

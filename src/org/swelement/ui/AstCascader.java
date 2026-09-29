@@ -371,7 +371,7 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
      * （双主题自动定向，borderInk 同式派生口径）。
      */
     Color checkboxInk() {
-        return ElementTheme.ensureContrast(theme().getTextRegular(), theme().getFillBlank(), 3.0f);
+        return ElementTheme.ensureContrastMemo(theme().getTextRegular(), theme().getFillBlank(), 3.0f);
     }
 
     /**
@@ -585,10 +585,10 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
     }
 
     /** 展开/焦点描边 ink（AstSelect 同式）：primary 派生到对 fillBlank ≥3.0:1（非文本）。 */
-    Color borderInk() { return ElementTheme.ensureContrast(theme().getPrimary(), theme().getFillBlank(), 3.0f); }
+    Color borderInk() { return ElementTheme.ensureContrastMemo(theme().getPrimary(), theme().getFillBlank(), 3.0f); }
 
     /** invalid 描边 ink（AstSelect 同式）：danger 派生到对 fillBlank ≥3.0:1。 */
-    Color invalidInk() { return ElementTheme.ensureContrast(theme().getDanger(), theme().getFillBlank(), 3.0f); }
+    Color invalidInk() { return ElementTheme.ensureContrastMemo(theme().getDanger(), theme().getFillBlank(), 3.0f); }
 
     /**
      * 重建所有列面板。
@@ -955,7 +955,7 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
      * 全不达 AA —— 列表选中行不是按钮实心，不适用 guidelines 的"实心按钮白字"例外。
      * 派生底保留主色相（#409EFF→#3077BF、#0A84FF→#0974DF），视觉变化仅色值微调。</p>
      */
-    Color selectedBg() { return ElementTheme.ensureContrast(theme().getPrimary(), Color.WHITE, 4.5f); }
+    Color selectedBg() { return ElementTheme.ensureContrastMemo(theme().getPrimary(), Color.WHITE, 4.5f); }
 
     /**
      * hover 末态墨：主色对"满 hover 淡染合成面"（α18 主色叠 fillBlank 行底，light ≈ #F2F8FF）派生到 ≥ 4.5:1。
@@ -965,7 +965,7 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
     Color hoverInk() {
         Color p = theme().getPrimary();
         Color hoverFill = ElementTheme.composite(new Color(p.getRed(), p.getGreen(), p.getBlue(), 18), theme().getFillBlank());
-        return ElementTheme.ensureContrast(p, hoverFill, 4.5f);
+        return ElementTheme.ensureContrastMemo(p, hoverFill, 4.5f);
     }
 
     /**

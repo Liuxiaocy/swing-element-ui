@@ -604,7 +604,7 @@ public class AstControlChart extends AstChart {
 
     /** danger 派生墨（非文本图形 ≥3:1）——AstChart.refLineInk 同式（private，子类自派）。 */
     private Color dangerInk() {
-        return org.swelement.core.ElementTheme.ensureContrast(
+        return org.swelement.core.ElementTheme.ensureContrastMemo(
                 theme().getDanger(), theme().getFillBlank(), 3.0f);
     }
 
@@ -762,7 +762,7 @@ public class AstControlChart extends AstChart {
 
     /** MR 柱派生墨：primary 推进到对图表表面 ≥3:1（非文本 WCAG 1.4.11，dangerInk 同式）。 */
     private Color primaryInk() {
-        return org.swelement.core.ElementTheme.ensureContrast(
+        return org.swelement.core.ElementTheme.ensureContrastMemo(
                 theme().getPrimary(), theme().getFillBlank(), 3.0f);
     }
 

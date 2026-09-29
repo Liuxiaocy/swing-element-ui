@@ -263,7 +263,7 @@ public class AstLoading extends AstAbstractComponent {
      * @return 派生后的指示器 ink
      */
     private Color spinInk() {
-        return org.swelement.core.ElementTheme.ensureContrast(
+        return org.swelement.core.ElementTheme.ensureContrastMemo(
                 theme().getPrimary(),
                 org.swelement.core.ElementTheme.composite(getBgColor(), maskHostRef()), 3.0f);
     }

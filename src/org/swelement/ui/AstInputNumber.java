@@ -211,7 +211,7 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
     /** 外框描边 ink：启用 borderBase、禁用 borderLight；invalid 时 danger 派生到 ≥3.0:1。 */
     private Color borderInk() {
         if (invalid) {
-            return org.swelement.core.ElementTheme.ensureContrast(
+            return org.swelement.core.ElementTheme.ensureContrastMemo(
                     theme().getDanger(), theme().getFillBlank(), 3.0f);
         }
         return isEnabled() ? theme().getBorderBase() : theme().getBorderLight();

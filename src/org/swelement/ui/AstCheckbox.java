@@ -154,7 +154,7 @@ public class AstCheckbox extends AstInteractiveComponent {
      * 非文字对比度）。聚焦时勾选框外框/按钮态边框 lerp 到本墨（推广 AstInput 焦点范式）。
      */
     private Color focusInk() {
-        return org.swelement.core.ElementTheme.ensureContrast(
+        return org.swelement.core.ElementTheme.ensureContrastMemo(
                 theme().getPrimary(), theme().getFillBlank(), 3.0f);
     }
 

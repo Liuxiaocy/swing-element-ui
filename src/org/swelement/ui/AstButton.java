@@ -476,7 +476,7 @@ public class AstButton extends AstInteractiveComponent {
      * 保证白字在 base/hover/active 三态全部达标。</p>
      */
     private Color solidTypeBg(Color typeColor) {
-        return ElementTheme.ensureContrast(typeColor, Color.WHITE, 4.5f);
+        return ElementTheme.ensureContrastMemo(typeColor, Color.WHITE, 4.5f);
     }
 
     /**
@@ -551,7 +551,7 @@ public class AstButton extends AstInteractiveComponent {
      */
     private Color defaultInk() {
         Color ref = theme().isDark() ? hoverBg(DEFAULT) : activeBg(DEFAULT);
-        return ElementTheme.ensureContrast(theme().getPrimary(), ref, 4.5f);
+        return ElementTheme.ensureContrastMemo(theme().getPrimary(), ref, 4.5f);
     }
 
     /**
@@ -579,7 +579,7 @@ public class AstButton extends AstInteractiveComponent {
      * 加 2px 本墨描边（text 型按钮无底/无边框，描边即唯一焦点载体）。</p>
      */
     private Color focusInk() {
-        return ElementTheme.ensureContrast(theme().getPrimary(), theme().getFillBlank(), 3.0f);
+        return ElementTheme.ensureContrastMemo(theme().getPrimary(), theme().getFillBlank(), 3.0f);
     }
 
     /**
@@ -606,7 +606,7 @@ public class AstButton extends AstInteractiveComponent {
         Color ref = theme().isDark()
                 ? ElementTheme.composite(tint, theme().getFillBlank())
                 : tint;
-        return ElementTheme.ensureContrast(theme().getPrimary(), ref, 4.5f);
+        return ElementTheme.ensureContrastMemo(theme().getPrimary(), ref, 4.5f);
     }
 
     /**

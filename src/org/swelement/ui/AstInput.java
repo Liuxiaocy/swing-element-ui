@@ -694,13 +694,13 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
      * @return 派生后的焦点描边 ink
      */
     private Color focusInk() {
-        return org.swelement.core.ElementTheme.ensureContrast(
+        return org.swelement.core.ElementTheme.ensureContrastMemo(
                 theme().getPrimary(), theme().getFillBase(), 3.0f);
     }
 
     /** invalid 描边 ink：danger 派生到对 fillBase ≥3.0:1（light danger 对白仅 2.90）。 */
     private Color invalidInk() {
-        return org.swelement.core.ElementTheme.ensureContrast(
+        return org.swelement.core.ElementTheme.ensureContrastMemo(
                 theme().getDanger(), theme().getFillBase(), 3.0f);
     }
 
