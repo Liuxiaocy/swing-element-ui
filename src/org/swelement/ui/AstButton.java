@@ -11,6 +11,7 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
 import javax.swing.event.EventListenerList;
 
@@ -906,6 +907,32 @@ public class AstButton extends AstInteractiveComponent {
         assert b.getPreferredSize().height < new AstButton("测试").getPreferredSize().height
                 : "SIZE_SMALL should be shorter than SIZE_DEFAULT";
 
+        // ---- perf2-lazy 内存口径：交互组件构造期仅注册基座通道，ACTIVE 等标准态通道首驱点注册 ----
+        // AstButton 基座 = HOVER（基类）+ "load"（本类构造期自有加载通道）= 2；
+        // 旧实现基座 = HOVER + ACTIVE + FOCUS + SELECTED + load = 5，每按钮省 3 个 Animator。
+        AstButton[] lazyBtns = new AstButton[50];
+        int lazyRegSum = 0;
+        for (int i = 0; i < lazyBtns.length; i++) {
+            lazyBtns[i] = new AstButton("lb" + i);
+            lazyRegSum += registeredAnimators(lazyBtns[i].anim);
+        }
+        assert lazyRegSum == lazyBtns.length * 2
+                : "perf2-lazy：50 个 AstButton 构造后 Animator 总数应为 " + (lazyBtns.length * 2)
+                  + "（仅 HOVER+load）, got " + lazyRegSum;
+        for (AstButton lb : lazyBtns) {
+            // 首次按下 → 基类 mousePressed 首驱注册 ACTIVE。注：AstButton.doClick 覆写为
+            // 直接 fireActionPerformed（不经基类 ACTIVE 驱动，旧实现亦然），故用真实
+            // MOUSE_PRESSED 派发路径断言（合成鼠标事件可直达监听器，与焦点事件不同）。
+            lb.dispatchEvent(new MouseEvent(lb, MouseEvent.MOUSE_PRESSED,
+                    System.currentTimeMillis(), MouseEvent.BUTTON1_MASK, 5, 5, 1, false));
+        }
+        lazyRegSum = 0;
+        for (AstButton lb : lazyBtns) lazyRegSum += registeredAnimators(lb.anim);
+        assert lazyRegSum == lazyBtns.length * 3
+                : "perf2-lazy：首次按下后应为 " + (lazyBtns.length * 3)
+                  + "（HOVER+load+ACTIVE）, got " + lazyRegSum;
+        for (AstButton lb : lazyBtns) lb.anim.stopAll();   // 收尾：不留活动动画
+
         // ---- S-5 高度档位统一：固定高度表 {40,32,28}（不再随字体度量浮动），
         //      文字更长的按钮同档位高度不变 ----
         int[] expHeights = {40, 32, 28};
@@ -1127,11 +1154,17 @@ public class AstButton extends AstInteractiveComponent {
         final Throwable[] btnFocusErr = {null};
         final JFrame[] btnFocusHolder = {null};
         final AstButton[] btnFocusTarget = {null};
+        final int[] btnFocusRegBefore = {0};
         try {
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 try {
                     AstButton fb = new AstButton("聚焦"); btnFocusTarget[0] = fb;
                     fb.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 0f);
+                    // perf2-lazy：setProgress(FOCUS, 0) 复位不注册——计数保持基座 2（HOVER+load）
+                    assert registeredAnimators(fb.anim) == 2
+                            : "perf2-lazy：setProgress(FOCUS,0) 不得触发 FOCUS 注册, got "
+                              + registeredAnimators(fb.anim);
+                    btnFocusRegBefore[0] = registeredAnimators(fb.anim);
                     JFrame jf = new JFrame("AstButton focus SC"); btnFocusHolder[0] = jf;
                     JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout());
                     cp.add(fb); jf.pack(); jf.setVisible(true);
@@ -1164,6 +1197,10 @@ public class AstButton extends AstInteractiveComponent {
                         try {
                             AstButton fb = btnFocusTarget[0];
                             assert fb.isFocusedFlag() : "真实键盘焦点应落地（isFocusedFlag）";
+                            // perf2-lazy：focusGained 首驱注册 FOCUS（+1）
+                            assert registeredAnimators(fb.anim) == btnFocusRegBefore[0] + 1
+                                    : "perf2-lazy：真实聚焦后 FOCUS 应首驱注册（+1）, got "
+                                      + registeredAnimators(fb.anim);
                             fb.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 1f);
                             java.awt.image.BufferedImage b1 = paintToImageBt(fb);
                             // 左边缘中点 (0, h/2)：聚焦前为 1px borderBase 系边框，聚焦后为 1.5px 焦点墨

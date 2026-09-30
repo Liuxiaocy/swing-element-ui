@@ -11,6 +11,12 @@ import java.util.Set;
  * <p>
  * 每个组件持有一个 AnimationManager 实例，通过名称注册和控制多个动画。
  * 所有动画更新都会触发所属组件的 repaint()。
+ * <p>
+ * perf2-lazy（2026-09-30）：三集合（animations/progress/driven）延迟到首次
+ * {@link #register} 分配——未注册前 get/has/getProgress 走「未注册」分支（get=null、
+ * has=false、getProgress=0f），与旧空集合语义逐位一致；配合通道级惰性注册
+ * （见 AstInteractiveComponent#ensureChannel），纯展示组件零动画常驻、交互组件
+ * 构造期只付基座通道。
  */
 public class AnimationManager {
     /** 悬停动画名称常量 */
@@ -29,14 +35,29 @@ public class AnimationManager {
     public static final String SELECTED = "selected";
 
     private final JComponent owner;
-    private final Map<String, Animator> animations;
-    private final Map<String, Float> progress;
-    /** 已被驱动过（监听器已输出过帧）的动画名：有连续性，start/stop 走 playTo 续接。 */
-    private final Set<String> driven;
+    /**
+     * 已注册动画（name → Animator）。perf2-lazy：null = 从未 register 过——延迟到
+     * 首次 register 按需分配，纯展示组件（图表/表格等从不注册通道）常驻省 3 个空 HashMap
+     * （≈48B×3）；所有读接口对 null 走「未注册」分支，语义与空集合逐位一致。
+     */
+    private Map<String, Animator> animations;
+    /**
+     * 动画进度（name → 当前进度）。null = 从未写入。perf2-lazy 惰性分配同 {@link #animations}；
+     * 未注册名的 getProgress 恒返回 0f——与「已注册未驱动」的种子 0f（register 时
+     * {@code progress.put(name, 0f)}）渲染完全一致，是通道级惰性注册效果不变的论证基础。
+     */
+    private Map<String, Float> progress;
+    /** 已被驱动过（监听器已输出过帧）的动画名：有连续性，start/stop 走 playTo 续接。
+     *  perf2-lazy：null = 从未 register，惰性分配同上。 */
+    private Set<String> driven;
     private boolean disposed;
 
     /**
      * 创建动画管理器。
+     * <p>perf2-lazy：不再预分配任何集合——animations/progress/driven 三集合延迟到首次
+     * {@link #register} 时一并分配；分配前 get/has/getProgress 呈「未注册」语义（get 返回
+     * null、has 返回 false、getProgress 返回 0f），与旧实现空集合上的返回值逐位相同，
+     * 语义零变化。
      *
      * @param owner 所属组件，不能为 null
      * @throws IllegalArgumentException 如果 owner 为 null
@@ -46,9 +67,9 @@ public class AnimationManager {
             throw new IllegalArgumentException("owner cannot be null");
         }
         this.owner = owner;
-        this.animations = new HashMap<String, Animator>();
-        this.progress = new HashMap<String, Float>();
-        this.driven = new HashSet<String>();
+        this.animations = null;
+        this.progress = null;
+        this.driven = null;
         this.disposed = false;
     }
 
@@ -72,6 +93,17 @@ public class AnimationManager {
      */
     public Animator register(final String name, int durationMs, Easing easing) {
         checkDisposed();
+        // perf2-lazy：首次 register 时按需分配。三集合各自独立判空——setProgress 可能已
+        // 单独分配 progress（非零写入），此处不得整组重建丢弃既有进度。
+        if (animations == null) {
+            animations = new HashMap<String, Animator>();
+        }
+        if (progress == null) {
+            progress = new HashMap<String, Float>();
+        }
+        if (driven == null) {
+            driven = new HashSet<String>();
+        }
         Animator anim = new Animator(durationMs, easing, new Animator.Listener() {
             public void update(float value) {
                 driven.add(name);
@@ -98,7 +130,7 @@ public class AnimationManager {
      * @return 动画器实例，未注册返回 null
      */
     public Animator get(String name) {
-        return animations.get(name);
+        return animations != null ? animations.get(name) : null;
     }
 
     /**
@@ -108,6 +140,7 @@ public class AnimationManager {
      * @return 进度值 [0, 1]，未注册返回 0
      */
     public float getProgress(String name) {
+        if (progress == null) return 0f;   // perf2-lazy：未分配 = 未注册，与空集合返回值一致
         Float p = progress.get(name);
         return p != null ? p : 0f;
     }
@@ -119,7 +152,7 @@ public class AnimationManager {
      * @return true 表示已注册
      */
     public boolean has(String name) {
-        return animations.containsKey(name);
+        return animations != null && animations.containsKey(name);
     }
 
     /**
@@ -131,7 +164,7 @@ public class AnimationManager {
      */
     public void start(String name) {
         checkDisposed();
-        Animator anim = animations.get(name);
+        Animator anim = animations != null ? animations.get(name) : null;
         if (anim == null) return;
         if (driven.contains(name)) {
             anim.playTo(1f);
@@ -148,7 +181,7 @@ public class AnimationManager {
      * @param name 动画名称
      */
     public void stop(String name) {
-        Animator anim = animations.get(name);
+        Animator anim = animations != null ? animations.get(name) : null;
         if (anim == null) return;
         if (driven.contains(name)) {
             anim.playTo(0f);
@@ -167,7 +200,7 @@ public class AnimationManager {
      */
     public void go(String name, float from, float to) {
         checkDisposed();
-        Animator anim = animations.get(name);
+        Animator anim = animations != null ? animations.get(name) : null;
         if (anim != null) {
             anim.go(from, to);
         }
@@ -187,7 +220,7 @@ public class AnimationManager {
      * @param target 目标进度
      */
     public void goTo(String name, float target) {
-        Animator anim = animations.get(name);
+        Animator anim = animations != null ? animations.get(name) : null;
         if (anim == null) return;
         if (driven.contains(name)) {
             anim.playTo(target);
@@ -199,25 +232,38 @@ public class AnimationManager {
     /**
      * 立即设置进度（不带动画，停止当前动画）。
      * 值会自动钳制到 [0, 1] 范围。
+     * <p>perf2-lazy 惰性集合下的写时分配语义（与旧实现逐位等价的论证）：进度映射为 null
+     * 且写入值为 0 时<b>跳过写入</b>——getProgress 对缺失名本就返回 0f，可观察行为不变，
+     * 且 removeNotify 对未注册名的 0 复位（图表等纯展示组件的常态路径）不再触发集合分配；
+     * 写入值非 0 时按需分配进度映射并写入（自检的确定性跳动画路径
+     * {@code setProgress(FOCUS, 1f)} 依赖此读回语义），不注册 Animator——注册计数不变。
      *
      * @param name  动画名称
      * @param value 进度值
      */
     public void setProgress(String name, float value) {
         float clamped = Math.max(0f, Math.min(1f, value));
-        Animator anim = animations.get(name);
+        Animator anim = animations != null ? animations.get(name) : null;
         if (anim != null) {
             anim.stop();
         }
-        driven.remove(name); // 位置被硬重置，旧续接基线作废，下次 start/stop 从新进度起全程过渡
-        progress.put(name, clamped);
+        if (driven != null) {
+            driven.remove(name); // 位置被硬重置，旧续接基线作废，下次 start/stop 从新进度起全程过渡
+        }
+        if (clamped != 0f || progress != null) {
+            if (progress == null) {
+                progress = new HashMap<String, Float>();   // perf2-lazy：非零写入按需分配
+            }
+            progress.put(name, clamped);
+        }
         owner.repaint();
     }
 
     /**
-     * 停止所有动画。
+     * 停止所有动画。（perf2-lazy：未分配集合时为 no-op——无动画可停，语义一致。）
      */
     public void stopAll() {
+        if (animations == null) return;
         for (Animator anim : animations.values()) {
             anim.stop();
         }
@@ -226,13 +272,25 @@ public class AnimationManager {
     /**
      * 销毁：停止所有动画并清空资源。
      * 调用后所有动画被清除，getProgress 返回 0。
+     * <p>perf2-lazy：清空改为置 null（比旧空集合再省 3 个空 HashMap 壳）。
      */
     public void dispose() {
         stopAll();
-        animations.clear();
-        progress.clear();
-        driven.clear();
+        animations = null;
+        progress = null;
+        driven = null;
         disposed = true;
+    }
+
+    /**
+     * 已注册动画通道数（perf2-lazy 自检口径，包私有）。
+     * <p>供构造期内存断言：N 个交互组件构造后总数应为 N×基座通道数（标准通道仅 HOVER，
+     * 各组件另有自有构造期通道，如 AstButton 的 load）；未分配集合返回 0。
+     *
+     * @return 已注册通道数
+     */
+    int registeredCount() {
+        return animations != null ? animations.size() : 0;
     }
 
     /** dispose 后调用即抛（销毁语义落地——原 disposed 标志只写不读，审核指出的静默失效）。 */
@@ -309,6 +367,31 @@ public class AnimationManager {
         } catch (IllegalArgumentException expected) {
             // ok
         }
+
+        // ---- perf2-lazy：三集合惰性分配——未 register 前全部接口走「未注册」分支（语义零变化）----
+        AnimationManager lazy = new AnimationManager(comp);
+        assert lazy.registeredCount() == 0 : "未 register 前注册计数应为 0";
+        assert !lazy.has("x") : "惰性集合：未注册名 has=false";
+        assert lazy.get("x") == null : "惰性集合：未注册名 get=null";
+        assert lazy.getProgress("x") == 0f
+                : "惰性集合：未注册名进度=0（与已注册未驱动的种子 0f 渲染一致）";
+        lazy.start("x"); lazy.stop("x"); lazy.go("x", 0f, 1f); lazy.goTo("x", 1f);   // 未注册安全不抛
+        lazy.stopAll();   // null 集合安全
+        lazy.setProgress("x", 0f);   // null 集合 + 0 值：跳过写入（getProgress 仍 0f，可观察行为等价）
+        assert lazy.registeredCount() == 0 : "setProgress(x, 0) 不得触发集合分配";
+        lazy.setProgress("x", 0.5f); // 非零值按需写入进度（removeNotify 复位/自检确定性路径依赖）
+        assert lazy.getProgress("x") == 0.5f : "非零 setProgress 应可读回";
+        assert lazy.registeredCount() == 0 : "写进度不等于注册（不建 Animator）";
+        Animator lazyAnim = lazy.register("x", 200, Easing::linear);   // 首次 register 触发分配
+        assert lazy.registeredCount() == 1 : "首次 register 后计数应为 1";
+        assert lazyAnim != null : "惰性路径 register 应返回 Animator";
+        assert lazy.getProgress("x") == 0.5f
+                : "register 覆盖同名保留既有进度（首次驱动时注册语义的进度连续前提）";
+        lazy.dispose();   // 已分配集合的 dispose 路径
+        assert lazy.registeredCount() == 0 : "dispose 后计数归零";
+        AnimationManager lazy2 = new AnimationManager(comp);
+        lazy2.dispose();  // 未分配集合的 dispose 路径（null 安全）
+        assert lazy2.registeredCount() == 0 : "未分配 dispose 后计数为 0";
 
         // 中途反向续接：stop 后首帧应从当前进度出发，无跳变（线性缓动 10ms 步进 = 0.05 恒速）
         AnimationManager mgr2 = new AnimationManager(comp);
