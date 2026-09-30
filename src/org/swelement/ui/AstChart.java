@@ -23,12 +23,14 @@ import java.awt.GraphicsEnvironment;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.GraphicsConfiguration;
 import java.awt.Insets;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.Stroke;
 import java.awt.Image;
 import java.awt.Toolkit;
+import java.awt.image.VolatileImage;
 import java.awt.datatransfer.DataFlavor;
 import java.awt.datatransfer.Transferable;
 import java.awt.datatransfer.UnsupportedFlavorException;
@@ -44,6 +46,7 @@ import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 图表组件基类（设计文档 §7）：三段式布局（标题/图例/绘图区）、四个命名动画通道
@@ -937,6 +940,7 @@ public abstract class AstChart extends AstDisplayComponent {
             throw new IllegalArgumentException("axis must be 0 or 1: axis=" + axis);
         }
         seriesAxis.put(s, axis);
+        layoutStamp++; // 静态层失效：副轴内层收缩/轴线几何随登记直改变（perf2）
         repaint();
     }
 
@@ -970,6 +974,7 @@ public abstract class AstChart extends AstDisplayComponent {
      */
     public void setSecondaryAxisName(String name) {
         secondaryAxisName = name;
+        layoutStamp++; // 静态层失效：名称带加宽改变副轴内层收缩（perf2）
         repaint();
     }
 
@@ -1023,13 +1028,24 @@ public abstract class AstChart extends AstDisplayComponent {
      */
     protected void paintSecondaryYAxis(Graphics2D g2, Rectangle plot, LinearScale ys, double[] ticks) {
         if (ticks == null || ticks.length == 0) return; // 与 secondaryBandWidth 的 null 防御契约一致
+        paintSecondaryYAxisGeometry(g2, plot);
+        paintSecondaryYAxisText(g2, plot, ys, ticks);
+    }
+
+    /** 副轴<b>几何</b>（静态层通道，perf2）：右缘竖轴线（borderLighter，与左轴同档）。 */
+    protected void paintSecondaryYAxisGeometry(Graphics2D g2, Rectangle plot) {
+        g2.setColor(theme().getBorderLighter());
+        int ax = plot.x + plot.width;
+        g2.drawLine(ax, plot.y, ax, plot.y + plot.height);
+    }
+
+    /** 副轴<b>文字</b>（动态层通道，perf2）：右侧刻度数字 + 可选名称（动态直绘，LCD 保真）。 */
+    protected void paintSecondaryYAxisText(Graphics2D g2, Rectangle plot, LinearScale ys, double[] ticks) {
+        if (ticks == null || ticks.length == 0) return;
+        int ax = plot.x + plot.width;
         g2.setFont(theme().getFontCaption());
         FontMetrics fm = g2.getFontMetrics();
         int gap = theme().getSpaceXs();
-        int ax = plot.x + plot.width;
-        // 右缘轴线（与左轴轴线/网格同档）
-        g2.setColor(theme().getBorderLighter());
-        g2.drawLine(ax, plot.y, ax, plot.y + plot.height);
         // 右侧刻度文字（左对齐 plot 右缘 + gap；域外刻度防御同 paintYAxis）。
         // 格式化一次共用（原实现画一遍 + 副轴名测宽再遍历格式化一遍——同串 BigDecimal 链×2）
         g2.setColor(axisTextColor(theme()));
@@ -1087,82 +1103,577 @@ public abstract class AstChart extends AstDisplayComponent {
         if (w <= 0 || h <= 0) return;
         Graphics2D g2 = createGraphics(g);
         try {
-            int pad = theme().getSpaceGroup();
-            FontMetrics capFm = g2.getFontMetrics(theme().getFontCaption());
-            Point axis = axisInsets(capFm); // 子类轴标注边距（left, bottom）
-            // 轴名称带（基类统一加成）：名称非空时各加一行 caption 高 + 间距；
-            // 双 null（默认）零加成——渲染与布局逐像素零变化
-            if (yAxisName != null) axis.x += capFm.getHeight() + theme().getSpaceXs();
-            if (xAxisName != null) axis.y += capFm.getHeight() + theme().getSpaceXs();
-            // 斜排高度预算（用户实测缺陷1）：仅单标签宽于轴宽的 45° 斜排模式加高 x 轴
-            // 下边距；默认/仅抽稀时恒 0——布局逐像素零变化（见 xLabelRotateBudget）
-            axis.y += xLabelRotateBudget(capFm, w - pad * 2 - axis.x);
-            int y = pad;
-            if (title != null) {
-                FontMetrics tFm = g2.getFontMetrics(theme().getFontSubtitle());
-                g2.setColor(theme().getTextPrimary());
-                g2.setFont(theme().getFontSubtitle());
-                g2.drawString(title, pad + axis.x, y + tFm.getAscent());
-                // 间距 S3/R4：标题↔下方 SM(8)→MD(16)（全族基线像素下移 8px，探针多从
-                // lastPlotRect 活算自愈；无标题路径零变化）
-                y += tFm.getHeight() + theme().getSpaceMd();
-            }
-            legendItemRects.clear();
-            List<LegendItem> items = legendItems();
-            if (legendVisible && !items.isEmpty()) {
-                g2.setFont(theme().getFontCaption());
-                float legendP = anim.getProgress(A_LEGEND);
-                int x = pad + axis.x;
-                // 竖排：逐项下行，长文字按绘图区可用宽度省略号截断（用户需求）
-                int vMaxText = legendVertical
-                        ? Math.max(40, w - pad * 2 - axis.x - SWATCH - theme().getSpaceXs())
-                        : Integer.MAX_VALUE;
-                int[] nameW = legendNameWidths(items, capFm); // 名宽缓存（性能）
-                for (int i = 0; i < items.size(); i++) {
-                    LegendItem it = items.get(i);
-                    int tw = nameW[i];
-                    String shown = it.name;
-                    int ry = legendVertical ? y + i * LEGEND_ROW_H : y;
-                    if (legendVertical && tw > vMaxText) {
-                        shown = AstSelect.ellipsize(capFm, it.name, vMaxText);
-                        tw = capFm.stringWidth(shown);
-                    }
-                    Rectangle r = new Rectangle(x, ry, SWATCH + theme().getSpaceXs() + tw, LEGEND_ROW_H);
-                    legendItemRects.add(r);
-                    float a = legendAlpha(it, legendP);
-                    Color sw = withAlpha(it.color, a);
-                    g2.setColor(sw);
-                    fillRoundRect(g2, r.x, r.y + (LEGEND_ROW_H - SWATCH) / 2, SWATCH, SWATCH,
-                            theme().getRadiusSmall());
-                    g2.setColor(withAlpha(it.on ? theme().getTextRegular() : theme().getTextPlaceholder(), a));
-                    g2.drawString(shown, r.x + SWATCH + theme().getSpaceXs(),
-                            ry + (LEGEND_ROW_H + capFm.getAscent()) / 2f - 1);
-                    if (!legendVertical) x += r.width + theme().getSpaceInline();
-                }
-                y += (legendVertical ? items.size() * LEGEND_ROW_H : LEGEND_ROW_H)
-                        + theme().getSpaceElement();
-            }
-            Rectangle plot = new Rectangle(pad + axis.x, y,
-                    w - pad * 2 - axis.x, h - y - pad - axis.y);
-            if (zoomEnabled) plot.height = Math.max(0, plot.height - zoomBandStripHeight());
-            lastPlot = plot;
-            paintPlot(g2, plot, anim.getProgress(A_ENTER), anim.getProgress(A_TWEEN));
-            if (zoomEnabled) {
-                zoomBand = new Rectangle(plot.x, plot.y + plot.height + theme().getSpaceSm(),
-                        plot.width, ZOOM_BAND_H);
-                paintZoomBand(g2, zoomBand);
+            // 分层缓存（perf2）：已迁移子类双通道（静态几何面 + 动态直绘）；未迁移子类
+            // 走原全量路径，渲染逐字节不变
+            if (isPlotLayered()) {
+                paintLayeredFrame(g2, w, h);
             } else {
-                zoomBand = null;
+                paintFullFrame(g2, w, h);
             }
-            paintBrushSelection(g2); // 框选选区（V5 T8）：覆盖在 plot/zoomBand 之上
         } finally {
             g2.dispose();
+        }
+    }
+
+    /** 未分层原路径：逐语句保持 paintComponent 原实现（未迁移子类零回归红线）。 */
+    private void paintFullFrame(Graphics2D g2, int w, int h) {
+        int pad = theme().getSpaceGroup();
+        FontMetrics capFm = g2.getFontMetrics(theme().getFontCaption());
+        Point axis = axisInsets(capFm); // 子类轴标注边距（left, bottom）
+        // 轴名称带（基类统一加成）：名称非空时各加一行 caption 高 + 间距；
+        // 双 null（默认）零加成——渲染与布局逐像素零变化
+        if (yAxisName != null) axis.x += capFm.getHeight() + theme().getSpaceXs();
+        if (xAxisName != null) axis.y += capFm.getHeight() + theme().getSpaceXs();
+        // 斜排高度预算（用户实测缺陷1）：仅单标签宽于轴宽的 45° 斜排模式加高 x 轴
+        // 下边距；默认/仅抽稀时恒 0——布局逐像素零变化（见 xLabelRotateBudget）
+        axis.y += xLabelRotateBudget(capFm, w - pad * 2 - axis.x);
+        int y = pad;
+        if (title != null) {
+            FontMetrics tFm = g2.getFontMetrics(theme().getFontSubtitle());
+            g2.setColor(theme().getTextPrimary());
+            g2.setFont(theme().getFontSubtitle());
+            g2.drawString(title, pad + axis.x, y + tFm.getAscent());
+            // 间距 S3/R4：标题↔下方 SM(8)→MD(16)（全族基线像素下移 8px，探针多从
+            // lastPlotRect 活算自愈；无标题路径零变化）
+            y += tFm.getHeight() + theme().getSpaceMd();
+        }
+        legendItemRects.clear();
+        List<LegendItem> items = legendItems();
+        if (legendVisible && !items.isEmpty()) {
+            g2.setFont(theme().getFontCaption());
+            float legendP = anim.getProgress(A_LEGEND);
+            int x = pad + axis.x;
+            // 竖排：逐项下行，长文字按绘图区可用宽度省略号截断（用户需求）
+            int vMaxText = legendVertical
+                    ? Math.max(40, w - pad * 2 - axis.x - SWATCH - theme().getSpaceXs())
+                    : Integer.MAX_VALUE;
+            int[] nameW = legendNameWidths(items, capFm); // 名宽缓存（性能）
+            for (int i = 0; i < items.size(); i++) {
+                LegendItem it = items.get(i);
+                int tw = nameW[i];
+                String shown = it.name;
+                int ry = legendVertical ? y + i * LEGEND_ROW_H : y;
+                if (legendVertical && tw > vMaxText) {
+                    shown = AstSelect.ellipsize(capFm, it.name, vMaxText);
+                    tw = capFm.stringWidth(shown);
+                }
+                Rectangle r = new Rectangle(x, ry, SWATCH + theme().getSpaceXs() + tw, LEGEND_ROW_H);
+                legendItemRects.add(r);
+                float a = legendAlpha(it, legendP);
+                Color sw = withAlpha(it.color, a);
+                g2.setColor(sw);
+                fillRoundRect(g2, r.x, r.y + (LEGEND_ROW_H - SWATCH) / 2, SWATCH, SWATCH,
+                        theme().getRadiusSmall());
+                g2.setColor(withAlpha(it.on ? theme().getTextRegular() : theme().getTextPlaceholder(), a));
+                g2.drawString(shown, r.x + SWATCH + theme().getSpaceXs(),
+                        ry + (LEGEND_ROW_H + capFm.getAscent()) / 2f - 1);
+                if (!legendVertical) x += r.width + theme().getSpaceInline();
+            }
+            y += (legendVertical ? items.size() * LEGEND_ROW_H : LEGEND_ROW_H)
+                    + theme().getSpaceElement();
+        }
+        Rectangle plot = new Rectangle(pad + axis.x, y,
+                w - pad * 2 - axis.x, h - y - pad - axis.y);
+        if (zoomEnabled) plot.height = Math.max(0, plot.height - zoomBandStripHeight());
+        lastPlot = plot;
+        paintPlot(g2, plot, anim.getProgress(A_ENTER), anim.getProgress(A_TWEEN));
+        if (zoomEnabled) {
+            zoomBand = new Rectangle(plot.x, plot.y + plot.height + theme().getSpaceSm(),
+                    plot.width, ZOOM_BAND_H);
+            paintZoomBand(g2, zoomBand);
+        } else {
+            zoomBand = null;
+        }
+        paintBrushSelection(g2); // 框选选区（V5 T8）：覆盖在 plot/zoomBand 之上
+    }
+
+    // ==================== 分层帧（perf2-chartlayer，2026-09-30） ====================
+    // A_HOVER(150ms≈15帧)/A_ENTER/A_TWEEN(slow 300ms≈30帧) 每帧全图自绘是仪表盘多图
+    // 场景核心成本。已迁移子类拆两路：与动画进度无关的静态几何（轴线/网格/滑块带轨道）
+    // 缓存到离屏面，键不变帧一次 blit；其余（全部文字 + 系列 + hover + brush）每帧直绘。
+    // 文字不入静态层的实证依据：加速面（D3D/OGL）与软件路径的 LCD 子像素合成/AA 覆盖率
+    // 舍入不逐位一致（本机探针：几何 765px、文字 165px 差异），且图表组件透明底
+    // （AstAbstractComponent setOpaque(false)），文字离屏化会同时破坏屏上 ClearType 观感
+    // 与双路像素断言——故分层边界 = 几何（静态）/ 文字+系列（动态）。
+
+    /** 一帧纯布局结果（无绘制副作用；分层路径供键计算/静态渲染/动态绘制三方共用）。 */
+    private static final class ChartLayout {
+        final int w, h;
+        final int pad;
+        /** 轴标注边距（left, bottom）——轴名带与斜排预算并入后的终值。 */
+        final Point axis;
+        final Rectangle plot;
+        /** dataZoom 滑块带矩形（null = 无带）。 */
+        final Rectangle band;
+
+        ChartLayout(int w, int h, int pad, Point axis, Rectangle plot, Rectangle band) {
+            this.w = w;
+            this.h = h;
+            this.pad = pad;
+            this.axis = axis;
+            this.plot = plot;
+            this.band = band;
+        }
+    }
+
+    /**
+     * 布局计算：与 {@link #paintFullFrame} 同源公式（pad/axisInsets/轴名带/斜排预算/
+     * 标题高/图例高/plot/滑块带），但不做任何绘制——静态层键（plot 矩形承载全部布局
+     * 后果：标题/图例增删、轴名、字体变化均以 plot 变化进入失效键）。
+     */
+    private ChartLayout computeChartLayout(Graphics2D g2, int w, int h) {
+        int pad = theme().getSpaceGroup();
+        FontMetrics capFm = g2.getFontMetrics(theme().getFontCaption());
+        Point axis = axisInsets(capFm);
+        if (yAxisName != null) axis.x += capFm.getHeight() + theme().getSpaceXs();
+        if (xAxisName != null) axis.y += capFm.getHeight() + theme().getSpaceXs();
+        axis.y += xLabelRotateBudget(capFm, w - pad * 2 - axis.x);
+        int y = pad;
+        if (title != null) {
+            y += g2.getFontMetrics(theme().getFontSubtitle()).getHeight() + theme().getSpaceMd();
+        }
+        List<LegendItem> items = legendItems();
+        if (legendVisible && !items.isEmpty()) {
+            y += (legendVertical ? items.size() * LEGEND_ROW_H : LEGEND_ROW_H)
+                    + theme().getSpaceElement();
+        }
+        Rectangle plot = new Rectangle(pad + axis.x, y,
+                w - pad * 2 - axis.x, h - y - pad - axis.y);
+        Rectangle band = null;
+        if (zoomEnabled) {
+            plot.height = Math.max(0, plot.height - zoomBandStripHeight());
+            band = new Rectangle(plot.x, plot.y + plot.height + theme().getSpaceSm(),
+                    plot.width, ZOOM_BAND_H);
+        }
+        return new ChartLayout(w, h, pad, axis, plot, band);
+    }
+
+    /** 分层帧：静态面 blit（键失效时先重渲染）→ 动态层直绘。 */
+    private void paintLayeredFrame(Graphics2D g2, int w, int h) {
+        ChartLayout L = computeChartLayout(g2, w, h);
+        lastPlot = L.plot;
+        zoomBand = L.band;
+        float enterP = anim.getProgress(A_ENTER);
+        float tweenP = anim.getProgress(A_TWEEN);
+        // 静态层：缓存面 blit；无可用面（headless/GC 不可解析/创建失败）→ 静态内容
+        // 直绘（分层路径永不缺层——回退的是缓存不是内容）
+        if (!blitStaticLayer(g2, L, enterP, tweenP)) {
+            paintPlotLayers(g2, L.plot, enterP, tweenP, true);
+            if (L.band != null) paintZoomBandTrack(g2, L.band);
+        }
+        // 动态层：标题/图例（文字+色块，LCD 直绘保屏上观感）→ 子类动态通道 → 滑块带
+        // 覆盖物（缩略随 tween 插值）→ brush 框
+        paintDynamicChrome(g2, L);
+        paintPlotLayers(g2, L.plot, enterP, tweenP, false);
+        if (L.band != null) paintZoomBandOverlay(g2, L.band);
+        paintBrushSelection(g2);
+    }
+
+    /** 动态 chrome：标题文字 + 图例（布局/命中矩形/色块/文字——与 paintFullFrame 逐语句同源）。 */
+    private void paintDynamicChrome(Graphics2D g2, ChartLayout L) {
+        int y = L.pad;
+        if (title != null) {
+            FontMetrics tFm = g2.getFontMetrics(theme().getFontSubtitle());
+            g2.setColor(theme().getTextPrimary());
+            g2.setFont(theme().getFontSubtitle());
+            g2.drawString(title, L.pad + L.axis.x, y + tFm.getAscent());
+            y += tFm.getHeight() + theme().getSpaceMd();
+        }
+        legendItemRects.clear();
+        List<LegendItem> items = legendItems();
+        if (legendVisible && !items.isEmpty()) {
+            FontMetrics capFm = g2.getFontMetrics(theme().getFontCaption());
+            g2.setFont(theme().getFontCaption());
+            float legendP = anim.getProgress(A_LEGEND);
+            int x = L.pad + L.axis.x;
+            int vMaxText = legendVertical
+                    ? Math.max(40, L.w - L.pad * 2 - L.axis.x - SWATCH - theme().getSpaceXs())
+                    : Integer.MAX_VALUE;
+            int[] nameW = legendNameWidths(items, capFm); // 名宽缓存（性能）
+            for (int i = 0; i < items.size(); i++) {
+                LegendItem it = items.get(i);
+                int tw = nameW[i];
+                String shown = it.name;
+                int ry = legendVertical ? y + i * LEGEND_ROW_H : y;
+                if (legendVertical && tw > vMaxText) {
+                    shown = AstSelect.ellipsize(capFm, it.name, vMaxText);
+                    tw = capFm.stringWidth(shown);
+                }
+                Rectangle r = new Rectangle(x, ry, SWATCH + theme().getSpaceXs() + tw, LEGEND_ROW_H);
+                legendItemRects.add(r);
+                float a = legendAlpha(it, legendP);
+                Color sw = withAlpha(it.color, a);
+                g2.setColor(sw);
+                fillRoundRect(g2, r.x, r.y + (LEGEND_ROW_H - SWATCH) / 2, SWATCH, SWATCH,
+                        theme().getRadiusSmall());
+                g2.setColor(withAlpha(it.on ? theme().getTextRegular() : theme().getTextPlaceholder(), a));
+                g2.drawString(shown, r.x + SWATCH + theme().getSpaceXs(),
+                        ry + (LEGEND_ROW_H + capFm.getAscent()) / 2f - 1);
+                if (!legendVertical) x += r.width + theme().getSpaceInline();
+            }
         }
     }
 
     private Color withAlpha(Color c, float a) {
         return new Color(c.getRed(), c.getGreen(), c.getBlue(),
                 Math.round(Math.max(0f, Math.min(1f, a)) * 255f));
+    }
+
+    // ==================== 静态层缓存面（VolatileImage / BufferedImage 回退，perf2） ====================
+
+    /** 全透明清面色（配合 AlphaComposite.Src 清面——VI 初始内容未定义，BI 复用防残留）。 */
+    private static final Color FULLY_TRANSPARENT = new Color(0, 0, 0, 0);
+
+    /** 静态层缓存键：任一分量变 → 重建。动画进度（enter/tween/hover/legend）<b>不入键</b>——
+     *  协议契约静态层内容与动画无关，动画帧复用静态层正是本优化的目的。 */
+    private static final class StaticLayerKey {
+        /** 组件尺寸（缓存面尺寸）。 */
+        final int w, h;
+        /** 数据集身份（setChartData 换集）。 */
+        final ChartData data;
+        /** 数据版本（fireChanged/append 等一切经 ChartData 的变更）。 */
+        final long dataVersion;
+        /** 主题代（onThemeUpdated 递增——颜色/字体/间距 token 全部后果）。 */
+        final int themeGeneration;
+        /** 绘图区矩形：承载全部布局后果（尺寸/标题/图例/轴名/斜排预算/字体测量）。 */
+        final Rectangle plot;
+        /** 滑块带开关与缩放窗口（带几何存在性 + 窗位 + 纵向网格密度——坐标域）。 */
+        final boolean zoomEnabled;
+        final double zoomStart, zoomEnd;
+        /** 系列可见性指纹（副轴收缩/网格密度；直改可见性不经 fireChanged，须独立入键——
+         *  与 paintSeries memo 同款教训）。 */
+        final int visFingerprint;
+        /** 直改布局计数（setSeriesAxis / setSecondaryAxisName——不经数据版本与 plot 的内层收缩）。 */
+        final int layoutStamp;
+
+        StaticLayerKey(int w, int h, ChartData data, long dataVersion, int themeGeneration,
+                       Rectangle plot, boolean zoomEnabled, double zoomStart, double zoomEnd,
+                       int visFingerprint, int layoutStamp) {
+            this.w = w;
+            this.h = h;
+            this.data = data;
+            this.dataVersion = dataVersion;
+            this.themeGeneration = themeGeneration;
+            this.plot = plot;
+            this.zoomEnabled = zoomEnabled;
+            this.zoomStart = zoomStart;
+            this.zoomEnd = zoomEnd;
+            this.visFingerprint = visFingerprint;
+            this.layoutStamp = layoutStamp;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (!(o instanceof StaticLayerKey)) return false;
+            StaticLayerKey k = (StaticLayerKey) o;
+            return w == k.w && h == k.h && data == k.data && dataVersion == k.dataVersion
+                    && themeGeneration == k.themeGeneration && plot.equals(k.plot)
+                    && zoomEnabled == k.zoomEnabled && zoomStart == k.zoomStart
+                    && zoomEnd == k.zoomEnd && visFingerprint == k.visFingerprint
+                    && layoutStamp == k.layoutStamp;
+        }
+
+        @Override
+        public int hashCode() {
+            int c = 31 * w + h;
+            c = 31 * c + (data == null ? 0 : System.identityHashCode(data));
+            c = 31 * c + (int) (dataVersion ^ (dataVersion >>> 32));
+            c = 31 * c + themeGeneration;
+            c = 31 * c + plot.hashCode();
+            c = 31 * c + (zoomEnabled ? 1 : 0);
+            c = 31 * c + (int) (Double.doubleToRawLongBits(zoomStart) >>> 32);
+            c = 31 * c + (int) Double.doubleToRawLongBits(zoomEnd);
+            c = 31 * c + visFingerprint;
+            return 31 * c + layoutStamp;
+        }
+    }
+
+    /** VI 主面（逐位校验通过的环境启用；null = 未建/已释放）。 */
+    private VolatileImage staticVi;
+    /** BI 软件面回退（D3D/OGL 管线像素不等、headless、VI 创建失败）。 */
+    private BufferedImage staticBi;
+    /** 当前缓存面内容键（两面对独占使用）；null = 面内容无效。 */
+    private StaticLayerKey staticKey;
+    /** VI 创建/使用失败烙印（会话内永久回退 BI，避免每帧重试失败路径）。 */
+    private boolean viUnavailable;
+    /** 主题代计数（onThemeUpdated 递增，入键）。 */
+    private int themeGeneration;
+    /** 直改布局计数（setSeriesAxis / setSecondaryAxisName 递增，入键）。 */
+    private int layoutStamp;
+    /** 自检探针：静态层重建次数（renderStaticLayer 实际执行）。 */
+    int staticLayerBuildCount;
+    /** 自检探针：静态层命中次数（键不变直接 blit 的帧）。 */
+    int staticLayerHitCount;
+
+    /** 当前静态层缓存键（数据/主题/布局/坐标域/可见性全量入键——见 StaticLayerKey）。 */
+    private StaticLayerKey buildStaticLayerKey(ChartLayout L) {
+        int vis = 1;
+        if (data != null) {
+            List<Series> all = data.getSeries();
+            for (int i = 0; i < all.size(); i++) {
+                vis = vis * 31 + (all.get(i).isVisible() ? 1 : 0);
+            }
+        }
+        return new StaticLayerKey(L.w, L.h, data,
+                data == null ? Long.MIN_VALUE : data.getVersion(),
+                themeGeneration, L.plot, zoomEnabled,
+                zoom.getStart(), zoom.getEnd(), vis, layoutStamp);
+    }
+
+    /**
+     * 静态层输出到帧图形：返回 true = 已 blit（命中或重渲染后）；false = 无可用缓存面
+     * （headless/GC 不可解析/面创建失败——调用方直绘静态内容，回退的是缓存不是内容）。
+     * <p>VolatileImage 舞蹈（ThemeTransition.captureWindows 同款加速面纪律）：
+     * validate → {@code IMAGE_INCOMPATIBLE} 重建面 / {@code IMAGE_RESTORED} 内容失效 →
+     * 键变时渲染 → drawImage → {@code contentsLost()} 复检整循环（显示途中面丢失则
+     * 重走一遍）。BI 回退面无丢失语义，键检查直通。
+     */
+    private boolean blitStaticLayer(Graphics2D g2, ChartLayout L, float enterP, float tweenP) {
+        StaticLayerKey key = buildStaticLayerKey(L);
+        // ---- VI 主路：逐位校验通过 + 本会话未烙印失败 ----
+        if (!viUnavailable && volatileLayerSafe()) {
+            GraphicsConfiguration gc = resolveGraphicsConfig();
+            VolatileImage vi = staticVi;
+            if (gc != null) {
+                try {
+                    do {
+                        if (vi == null || vi.getWidth() != L.w || vi.getHeight() != L.h) {
+                            if (vi != null) vi.flush();
+                            vi = gc.createCompatibleVolatileImage(L.w, L.h, VolatileImage.TRANSLUCENT);
+                            staticKey = null;
+                        }
+                        int vc = vi.validate(gc);
+                        if (vc == VolatileImage.IMAGE_INCOMPATIBLE) {
+                            vi.flush();
+                            vi = gc.createCompatibleVolatileImage(L.w, L.h, VolatileImage.TRANSLUCENT);
+                            staticKey = null;
+                        } else if (vc == VolatileImage.IMAGE_RESTORED) {
+                            staticKey = null; // 内容丢失后恢复为空白——必须重渲染
+                        }
+                        if (!key.equals(staticKey)) {
+                            Graphics2D sg = vi.createGraphics();
+                            try {
+                                renderStaticLayer(sg, L, enterP, tweenP);
+                            } finally {
+                                sg.dispose();
+                            }
+                            staticKey = key;
+                            staticLayerBuildCount++;
+                        } else {
+                            staticLayerHitCount++;
+                        }
+                        g2.drawImage(vi, 0, 0, null);
+                    } while (vi.contentsLost());
+                    staticVi = vi;
+                    return true;
+                } catch (Exception e) {
+                    viUnavailable = true; // 本会话回退 BI（下次 paint 生效）
+                    if (vi != null) vi.flush();
+                    if (staticVi != null) staticVi.flush();
+                    staticVi = null;
+                    staticKey = null;
+                } catch (OutOfMemoryError e) {
+                    viUnavailable = true;
+                    if (vi != null) vi.flush();
+                    if (staticVi != null) staticVi.flush();
+                    staticVi = null;
+                    staticKey = null; // 面分配失败：回退直绘（下一行 return false 路径）
+                    return false;
+                }
+            }
+        }
+        // ---- BI 软件面回退：与直绘同一软件光栅器（逐位同源由双路 samePixels 自检实证） ----
+        BufferedImage bi = staticBi;
+        if (bi == null || bi.getWidth() != L.w || bi.getHeight() != L.h || !key.equals(staticKey)) {
+            bi = new BufferedImage(L.w, L.h, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D sg = bi.createGraphics();
+            try {
+                renderStaticLayer(sg, L, enterP, tweenP);
+            } finally {
+                sg.dispose();
+            }
+            staticLayerBuildCount++;
+            staticBi = bi;
+            staticKey = key;
+        } else {
+            staticLayerHitCount++;
+        }
+        g2.drawImage(bi, 0, 0, null);
+        return true;
+    }
+
+    /**
+     * 静态层内容渲染（面无关——同一函数渲染进 VI 或 BI，分层分解与面型解耦）：
+     * 清面 → 渲染提示对齐 → 子类静态几何（{@code paintPlotLayers staticPass}）→
+     * 滑块带轨道/窗底。<b>不含任何文字</b>（LCD 子像素合成差异，见分层帧节注释）。
+     */
+    private void renderStaticLayer(Graphics2D sg, ChartLayout L, float enterP, float tweenP) {
+        sg.setComposite(java.awt.AlphaComposite.Src);
+        sg.setColor(FULLY_TRANSPARENT);
+        sg.fillRect(0, 0, L.w, L.h);
+        sg.setComposite(java.awt.AlphaComposite.SrcOver);
+        applyStaticHints(sg);
+        paintPlotLayers(sg, L.plot, enterP, tweenP, true);
+        if (L.band != null) paintZoomBandTrack(sg, L.band);
+    }
+
+    /**
+     * 静态层渲染提示：与 {@code AstAbstractComponent.createGraphics} 同源逻辑（AA /
+     * STROKE_PURE / 桌面文字 AA 优先、缺失回落 LCD_HRGB）。静态层当前不含文字，但保持
+     * 同源提示使未来入层内容口径与直绘一致。自持副本而非改基类：createGraphics 是全体
+     * 组件热路径（并行改动域），本副本只随图表静态层演进。
+     */
+    private static void applyStaticHints(Graphics2D g2) {
+        g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING,
+                java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+        g2.setRenderingHint(java.awt.RenderingHints.KEY_STROKE_CONTROL,
+                java.awt.RenderingHints.VALUE_STROKE_PURE);
+        boolean hasTextAA = false;
+        Object raw = Toolkit.getDefaultToolkit().getDesktopProperty("awt.font.desktophints");
+        if (raw instanceof Map) {
+            try {
+                @SuppressWarnings("unchecked")
+                Map<java.awt.RenderingHints.Key, Object> hints =
+                        (Map<java.awt.RenderingHints.Key, Object>) raw;
+                if (!hints.isEmpty()) {
+                    g2.addRenderingHints(hints);
+                    hasTextAA = hints.containsKey(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING);
+                }
+            } catch (ClassCastException ignored) {
+                // 非 JDK 期望的 map 类型，保持默认
+            }
+        }
+        if (!hasTextAA) {
+            g2.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING,
+                    java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_LCD_HRGB);
+        }
+    }
+
+    /** VI 逐位校验结果（会话级缓存；null = 未校验）。 */
+    private static volatile Boolean volatileLayerSafe;
+
+    /**
+     * VolatileImage 逐位能力校验（一次性，会话缓存）：静态层全部图元类型（AA 横/斜线、
+     * 虚线、圆角填充、半透明填充）分别渲染进 TRANSLUCENT VI 与 BI，逐位比对。
+     * D3D/OGL 管线的加速面 AA 覆盖率舍入与软件路径不一致（perf2 探针实测：本机 D3D
+     * 几何 765px 差异、LCD 文字 165px 差异）→ false 回退 BI 软件面；软件管线
+     * （如 {@code -Dsun.java2d.d3d=false}）下 VI 由同一软件循环渲染 → true。
+     * headless / 默认屏配置不可得 → false。
+     */
+    private static boolean volatileLayerSafe() {
+        Boolean v = volatileLayerSafe;
+        if (v != null) return v.booleanValue();
+        synchronized (AstChart.class) {
+            if (volatileLayerSafe != null) return volatileLayerSafe.booleanValue();
+            boolean ok = false;
+            try {
+                if (!GraphicsEnvironment.isHeadless()) {
+                    GraphicsConfiguration gc = GraphicsEnvironment.getLocalGraphicsEnvironment()
+                            .getDefaultScreenDevice().getDefaultConfiguration();
+                    if (gc != null) {
+                        ok = calibrateVolatileOn(gc);
+                    }
+                }
+            } catch (Throwable t) {
+                ok = false;
+            }
+            volatileLayerSafe = Boolean.valueOf(ok);
+            return ok;
+        }
+    }
+
+    /** 校准主体：VI/BI 双面同图元渲染 + 逐位比对（失败/异常一律 false）。 */
+    private static boolean calibrateVolatileOn(GraphicsConfiguration gc) {
+        final int w = 41, h = 29;
+        BufferedImage ref = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D rg = ref.createGraphics();
+        try {
+            applyStaticHints(rg);
+            paintCalibration(rg, w, h);
+        } finally {
+            rg.dispose();
+        }
+        VolatileImage vi = gc.createCompatibleVolatileImage(w, h, VolatileImage.TRANSLUCENT);
+        try {
+            do {
+                if (vi.validate(gc) == VolatileImage.IMAGE_INCOMPATIBLE) return false;
+                Graphics2D vg = vi.createGraphics();
+                try {
+                    applyStaticHints(vg);
+                    paintCalibration(vg, w, h);
+                } finally {
+                    vg.dispose();
+                }
+            } while (vi.contentsLost());
+            BufferedImage shot = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D sg = shot.createGraphics();
+            try {
+                sg.drawImage(vi, 0, 0, null);
+            } finally {
+                sg.dispose();
+            }
+            return samePixels(ref, shot);
+        } finally {
+            vi.flush();
+        }
+    }
+
+    /** 校准图元集：静态层图元类型代表样本（半透明填充兼暴露 BITMASK 1-bit alpha 量化）。 */
+    private static void paintCalibration(Graphics2D g2, int w, int h) {
+        g2.setComposite(java.awt.AlphaComposite.Src);
+        g2.setColor(FULLY_TRANSPARENT);
+        g2.fillRect(0, 0, w, h);
+        g2.setComposite(java.awt.AlphaComposite.SrcOver);
+        g2.setColor(new Color(0xEBEEF5));
+        g2.drawLine(2, 3, w - 2, 3);            // 水平网格线
+        g2.drawLine(5, 2, 9, h - 2);            // 斜线（AA 覆盖率路径）
+        g2.setStroke(new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER,
+                10f, new float[]{4f, 3f}, 0f));
+        g2.setColor(new Color(0xDCDFE6));
+        g2.drawLine(2, h - 5, w - 2, h - 5);    // 虚线（参考线描边）
+        g2.setStroke(new BasicStroke(1f));
+        g2.setColor(new Color(0x409EFF));
+        g2.fillRoundRect(2, 8, 12, 12, 4, 4);   // 圆角填充（图例色块/滑块带轨道）
+        g2.setColor(new Color(103, 194, 58, 89)); // 0.35 alpha（图例弱化项）
+        g2.fillOval(20, 10, 9, 9);
+        g2.drawOval(w - 14, 10, 10, 10);        // AA 圆环（marker）
+    }
+
+    /** 组件 GC；游离组件（无 peer 无父窗——离屏自检常态）回落默认屏配置；不可得返回 null。 */
+    private GraphicsConfiguration resolveGraphicsConfig() {
+        GraphicsConfiguration gc = getGraphicsConfiguration();
+        if (gc != null) return gc;
+        try {
+            return GraphicsEnvironment.getLocalGraphicsEnvironment()
+                    .getDefaultScreenDevice().getDefaultConfiguration();
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /**
+     * 释放静态层缓存面（removeNotify；下次 paint 按需重建）。内存护栏：单图一面、
+     * 尺寸 = 组件尺寸——N 图仪表盘静态层合计 ≈ N × W × H × 4B（480×320 单图 ≈ 0.6MB）。
+     */
+    private void releaseStaticLayer() {
+        if (staticVi != null) {
+            staticVi.flush();
+            staticVi = null;
+        }
+        staticBi = null;
+        staticKey = null;
+    }
+
+    /** 自检探针：静态层缓存面是否已释放（removeNotify 后应为 true）。 */
+    boolean staticLayerReleased() {
+        return staticVi == null && staticBi == null && staticKey == null;
+    }
+
+    /** 自检/诊断探针：当前环境静态层缓存面型（headless 回退 / VI 逐位校准 / BI 校准回退）。 */
+    static String staticLayerSurfaceName() {
+        if (GraphicsEnvironment.isHeadless()) return "BufferedImage (headless 回退)";
+        return volatileLayerSafe() ? "VolatileImage (逐位校准通过)"
+                : "BufferedImage (加速管线像素不等, 校准回退)";
     }
 
     // ==================== 图例名宽缓存（性能，2026-09-29） ====================
@@ -1199,11 +1710,19 @@ public abstract class AstChart extends AstDisplayComponent {
         return (int) Math.round(plot.y + plot.height * (1d - ys.normalize(v)));
     }
 
-    /** 水平网格线 + 左侧刻度文字 + 底部轴线 + 轴名称（{@link #paintAxisNames}）。 */
+    /** 水平网格线 + 左侧刻度文字 + 底部轴线 + 轴名称（{@link #paintAxisNames}）。
+     *  分层缓存（perf2）：本方法 = {@link #paintYAxisGeometry} + {@link #paintYAxisText}
+     *  顺序组合——几何入静态层、文字入动态层，未分层路径两者相邻调用，像素不变。 */
     protected void paintYAxis(Graphics2D g2, Rectangle plot, LinearScale ys, double[] ticks) {
-        g2.setFont(theme().getFontCaption());
-        FontMetrics fm = g2.getFontMetrics();
-        int gap = theme().getSpaceXs();
+        paintYAxisGeometry(g2, plot, ys, ticks);
+        paintYAxisText(g2, plot, ys, ticks);
+    }
+
+    /**
+     * Y 轴<b>几何</b>（静态层通道，perf2）：水平网格线（不含底边）+ 底部轴线。
+     * 内容只依赖尺寸/数据域/主题/zoom——与 enter/tween/hover 进度无关。
+     */
+    protected void paintYAxisGeometry(Graphics2D g2, Rectangle plot, LinearScale ys, double[] ticks) {
         // 域外刻度防御（域对齐后理论不触发）：normalize 会把域外值钳到绘图区边缘致字形
         // 粘连——比例尺域外（含容差）的刻度跳过网格线与文字，绘制恒在域内均匀展开
         double dmin = ys.getDomainMin(), dmax = ys.getDomainMax();
@@ -1220,6 +1739,17 @@ public abstract class AstChart extends AstDisplayComponent {
         // 原「底轴一条重线压着浅网格」观感）
         g2.setColor(theme().getBorderLighter());
         g2.drawLine(plot.x, plot.y + plot.height, plot.x + plot.width, plot.y + plot.height);
+    }
+
+    /**
+     * Y 轴<b>文字</b>（动态层通道，perf2）：左侧刻度数字 + 轴名称。
+     * 文字渲染进离屏加速面无法与直绘逐位一致（LCD 子像素合成差异），故恒走动态直绘。
+     */
+    protected void paintYAxisText(Graphics2D g2, Rectangle plot, LinearScale ys, double[] ticks) {
+        g2.setFont(theme().getFontCaption());
+        FontMetrics fm = g2.getFontMetrics();
+        int gap = theme().getSpaceXs();
+        double dmin = ys.getDomainMin(), dmax = ys.getDomainMax();
         // 左侧刻度文字（格式化经 tickLabels 缓存——同刻度集与 paintAxisNames 的
         // 刻度带宽测量共用一份串，消除同帧重复 BigDecimal 链）
         g2.setColor(axisTextColor(theme()));
@@ -1451,6 +1981,41 @@ public abstract class AstChart extends AstDisplayComponent {
     /** 绘制绘图区内容（数据已由基类插值）。 */
     protected abstract void paintPlot(Graphics2D g2, Rectangle plot, float enterP, float tweenP);
 
+    // ==================== 静态层分层协议（perf2-chartlayer，2026-09-30） ====================
+    // paintComponent 双路：未分层子类走原 paintComponent 全量路径（零风险零收益）；
+    // 已迁移子类（isPlotLayered()==true，当前：AstLineChart）拆两路——
+    //   静态层（标题/刻度串/图例等全部<b>文字</b>与系列/hover/brush 之外的家具备份：
+    //   轴线+网格线等几何 + 缩略带轨道/窗底）缓存到离屏面，键不变帧直接 blit；
+    //   动态层每帧直绘：全部文字（LCD 文字进离屏面无法逐位保真，见 paintStaticLayer
+    //   javadoc）+ 系列/hover 指示/enter 揭示/参考线/brush 框。
+    // 契约：staticPass 分支的内容必须是 enterP/tweenP/hover <b>无关</b>量（键不含动画
+    // 进度，动画帧复用静态层正是本优化的目的）；violation 会以「动画帧像素漂移」暴露。
+
+    /**
+     * 本子类是否启用静态层分层缓存：true 时基类以 {@link #paintPlotLayers} 双通道
+     * 绘制（静态几何入缓存面 + 动态内容每帧直绘）；默认 false = 未迁移子类走原
+     * {@link #paintPlot} 单路径，渲染逐字节不变。覆写为 true 的子类必须同时覆写
+     * {@link #paintPlotLayers} 拆分两通道（几何入 staticPass，其余入动态通道）。
+     */
+    protected boolean isPlotLayered() { return false; }
+
+    /**
+     * 分层双通道入口（仅 {@link #isPlotLayered()}==true 时被基类调用）：
+     * <ul>
+     *   <li>{@code staticPass==true}：绘制与动画进度无关的静态几何（网格线/轴线/
+     *       纵向类目网格等）——进入 VolatileImage/离屏缓存面，键失效才重绘；</li>
+     *   <li>{@code staticPass==false}：绘制其余内容（刻度文字/类目标签/参考线/
+     *       系列/hover 指示）——每帧直绘到组件 Graphics。</li>
+     * </ul>
+     * 默认实现（未迁移子类）：动态通道委托全量 {@link #paintPlot}，静态通道无操作
+     * （静态面为空——缓存无收益但不改变任何像素）。
+     */
+    protected void paintPlotLayers(Graphics2D g2, Rectangle plot, float enterP, float tweenP,
+                                   boolean staticPass) {
+        if (!staticPass) paintPlot(g2, plot, enterP, tweenP);
+    }
+
+
     /** hover 命中（返回 null = 无命中）。 */
     protected abstract HoverInfo locateHover(int px, int py);
 
@@ -1602,8 +2167,18 @@ public abstract class AstChart extends AstDisplayComponent {
      * ③ 缩略渲染钩子（{@link #paintZoomThumb}）→ ④ 窗外 alpha 0.4 遮罩（fillBlank，
      * 弱化窗外缩略）→ ⑤ 选中窗 borderBase 1px 边框 → ⑥ 左右手柄（6px 竖条 textSecondary）。
      * 全程裁剪到圆角带内。
+     * 分层缓存（perf2）：= {@link #paintZoomBandTrack}（①②，静态层——窗位由键的
+     * zoomStamp 失效）+ {@link #paintZoomBandOverlay}（③④⑤⑥，动态层——缩略随
+     * tween 插值逐帧直绘），顺序组合像素不变。
      */
     private void paintZoomBand(Graphics2D g2, Rectangle band) {
+        if (band.width <= 0 || band.height <= 0) return;
+        paintZoomBandTrack(g2, band);
+        paintZoomBandOverlay(g2, band);
+    }
+
+    /** 滑块带<b>静态层</b>（perf2）：① 轨道圆角带 + ② 选中窗底（几何，与 tween/hover 无关）。 */
+    private void paintZoomBandTrack(Graphics2D g2, Rectangle band) {
         if (band.width <= 0 || band.height <= 0) return;
         Graphics2D g3 = (Graphics2D) g2.create();
         try {
@@ -1620,6 +2195,22 @@ public abstract class AstChart extends AstDisplayComponent {
             // ② 选中窗底（fillLight：窗内缩略在浅底上可辨，与窗外弱化形成层次）
             g3.setColor(theme().getFillLight());
             g3.fillRect(win.x, band.y, win.width, band.height);
+        } finally {
+            g3.dispose();
+        }
+    }
+
+    /** 滑块带<b>动态层</b>（perf2）：③ 缩略渲染 + ④ 窗外遮罩 + ⑤ 窗边框 + ⑥ 手柄。 */
+    private void paintZoomBandOverlay(Graphics2D g2, Rectangle band) {
+        if (band.width <= 0 || band.height <= 0) return;
+        Graphics2D g3 = (Graphics2D) g2.create();
+        try {
+            g3.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING,
+                    java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+            int arc = theme().getRadiusSmall() * 2;
+            g3.clip(new java.awt.geom.RoundRectangle2D.Float(
+                    band.x, band.y, band.width, band.height, arc, arc));
+            Rectangle win = zoomWindowRect(band);
             // ③ 缩略渲染钩子（默认=窗内 primary 0.3 色带条；折线覆写全量微缩折线）
             paintZoomThumb(g3, band);
             // ④ 窗外 alpha 0.4 遮罩（fillBlank 半透明弱化窗外缩略）
@@ -1789,6 +2380,7 @@ public abstract class AstChart extends AstDisplayComponent {
     @Override
     public void removeNotify() {
         hideChartTip();
+        releaseStaticLayer(); // 静态层缓存面释放（perf2 内存护栏：离屏即回收）
         super.removeNotify();
     }
 
@@ -1796,6 +2388,7 @@ public abstract class AstChart extends AstDisplayComponent {
     protected void onThemeUpdated(org.swelement.core.theme.Theme oldTheme,
                                   org.swelement.core.theme.Theme newTheme) {
         palette = ChartPalette.resolve(newTheme);
+        themeGeneration++; // 静态层失效：颜色/字体/间距 token 全部后果入代计数（perf2）
         hideChartTip();
         repaint();
     }
@@ -3004,6 +3597,117 @@ public abstract class AstChart extends AstDisplayComponent {
             if (expTmp1 != null) expTmp1.delete();
             if (expTmpDir != null) expTmpDir.delete();
         }
+
+        // ⑫ 静态层分层缓存（perf2-chartlayer）：双路 samePixels oracle + 失效矩阵 + 释放护栏。
+        //     双路 = 同一图「分层缓存路」vs「无缓存直绘路」（覆写 isPlotLayered=false 的对照
+        //     实例）逐位比对——分层分解（静态几何 / 动态文字+系列+hover）像素不变的最强证明。
+        //     矩阵：双主题（light/dark）× 双尺寸（初始/resize 后）+ hover 态 + enter/tween
+        //     中程（动画全局禁用保证确定性，⑪ 同款纪律）。
+        String savedTheme12 = org.swelement.core.theme.ThemeManager.getCurrent().getName();
+        boolean prevAnim12 = org.swelement.core.Animator.isAnimationsEnabled();
+        try {
+            org.swelement.core.Animator.setAnimationsEnabled(false);
+            for (String tn : new String[]{"element-light", "element-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                for (int[] size : new int[][]{{560, 360}, {640, 420}}) {
+                    ChartData d12 = new ChartData(java.util.Arrays.asList(
+                            "一月", "二月", "三月", "四月", "五月", "六月"));
+                    d12.addSeries(new Series("甲", 120d, 200d, 150d, 80d, 170d));
+                    d12.addSeries(new Series("乙", 90d, 130d, 110d, 160d, 60d));
+                    AstLineChart cachePath = new AstLineChart(d12);
+                    cachePath.setTitle("分层缓存 oracle");
+                    cachePath.setAxisNames("类目", "数值"); // 轴名（动态层文字）
+                    cachePath.setZoomEnabled(true);        // 滑块带（静态轨道 + 动态缩略）
+                    cachePath.addReferenceLine(180d, "UCL"); // 参考线（动态层，enterP 淡入）
+                    cachePath.setSize(size[0], size[1]);
+                    BufferedImage built12 = render(cachePath);
+                    BufferedImage hit12 = render(cachePath); // 缓存命中帧
+                    assert samePixels(built12, hit12) : "⑫ 静态层命中帧应与构建帧逐位一致 ("
+                            + tn + " " + size[0] + "x" + size[1] + ")";
+                    assert cachePath.staticLayerBuildCount >= 1 && cachePath.staticLayerHitCount >= 1
+                            : "⑫ 缓存路应至少一次构建与一次命中";
+                    AstLineChart directPath = new AstLineChart(d12) {
+                        @Override
+                        protected boolean isPlotLayered() { return false; } // 无缓存直绘对照路
+                    };
+                    directPath.setTitle("分层缓存 oracle");
+                    directPath.setAxisNames("类目", "数值");
+                    directPath.setZoomEnabled(true);
+                    directPath.addReferenceLine(180d, "UCL");
+                    directPath.setSize(size[0], size[1]);
+                    assert samePixels(built12, render(directPath))
+                            : "⑫ 缓存路应与无缓存直绘路逐位一致 (" + tn + " " + size[0] + "x" + size[1] + ")";
+
+                    // hover 态：crosshair + 数据点标记（动态层）双路一致
+                    cachePath.hoverCategory = 2;
+                    cachePath.hoverSeries = 0;
+                    BufferedImage hover12 = render(cachePath);
+                    assert samePixels(hover12, render(cachePath)) : "⑫ hover 命中帧确定性";
+                    directPath.hoverCategory = 2;
+                    directPath.hoverSeries = 0;
+                    assert samePixels(hover12, render(directPath)) : "⑫ hover 态双路一致";
+
+                    // 中程动画态：enter 揭示 clip 40% + tween 插值 50%（fireChanged 后
+                    // setProgress 钉住中程——插值真实参与两路取值）双路一致
+                    cachePath.anim.setProgress(A_ENTER, 0.4f);
+                    d12.fireChanged(); // tweenFrom = 上次绘制目标
+                    cachePath.anim.setProgress(A_TWEEN, 0.5f);
+                    BufferedImage mid12 = render(cachePath);
+                    assert samePixels(mid12, render(cachePath)) : "⑫ 中程动画命中帧确定性";
+                    directPath.anim.setProgress(A_ENTER, 0.4f);
+                    directPath.anim.setProgress(A_TWEEN, 0.5f);
+                    assert samePixels(mid12, render(directPath)) : "⑫ 中程动画（enter clip + tween 插值）双路一致";
+
+                    // 释放护栏：离屏即回收（多图仪表盘内存 = N×W×H×4B 的上限依据）
+                    cachePath.removeNotify();
+                    assert cachePath.staticLayerReleased()
+                            : "⑫ removeNotify 应释放静态层缓存面 (VolatileImage flush + BI 置空)";
+                    directPath.removeNotify();
+                }
+            }
+            org.swelement.core.theme.ThemeManager.setCurrent(savedTheme12);
+
+            // ⑫-2 失效矩阵：键任一分量变 → 重建；无变化帧 → 命中零重建
+            ChartData dz = new ChartData(java.util.Arrays.asList(
+                    "一月", "二月", "三月", "四月", "五月", "六月", "七月", "八月"));
+            dz.addSeries(new Series("甲", 120d, 200d, 150d, 80d, 170d, 140d, 190d));
+            dz.addSeries(new Series("乙", 90d, 130d, 110d, 160d, 60d, 100d, 120d));
+            AstLineChart zc = new AstLineChart(dz);
+            zc.setTitle("失效矩阵");
+            zc.setZoomEnabled(true);
+            zc.setSize(480, 320);
+            render(zc);
+            int builds = zc.staticLayerBuildCount, hits = zc.staticLayerHitCount;
+            assert builds >= 1 : "⑫-2 前置：首帧应构建静态层";
+            render(zc);
+            assert zc.staticLayerBuildCount == builds && zc.staticLayerHitCount == hits + 1
+                    : "⑫-2 无变化帧应命中不重建";
+            dz.fireChanged();
+            render(zc);
+            assert zc.staticLayerBuildCount == builds + 1 : "⑫-2 数据版本（fireChanged）应重建";
+            zc.setSize(500, 340);
+            render(zc);
+            assert zc.staticLayerBuildCount == builds + 2 : "⑫-2 尺寸变化应重建";
+            zc.getZoom().setRange(0.25, 0.75);
+            render(zc);
+            assert zc.staticLayerBuildCount == builds + 3 : "⑫-2 坐标域（zoom 窗口）应重建";
+            dz.getSeries().get(0).setVisible(false); // 直改可见性不经 fireChanged
+            render(zc);
+            assert zc.staticLayerBuildCount == builds + 4 : "⑫-2 系列可见性指纹（直改）应重建";
+            zc.setSeriesAxis(dz.getSeries().get(1), 1); // 副轴登记：内层收缩直改
+            render(zc);
+            assert zc.staticLayerBuildCount == builds + 5 : "⑫-2 setSeriesAxis（layoutStamp）应重建";
+            org.swelement.core.theme.ThemeManager.setCurrent("element-dark");
+            render(zc);
+            assert zc.staticLayerBuildCount == builds + 6 : "⑫-2 主题代（onThemeUpdated）应重建";
+            render(zc);
+            assert zc.staticLayerBuildCount == builds + 6 : "⑫-2 主题切换后稳态帧应命中";
+            zc.removeNotify();
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedTheme12);
+            org.swelement.core.Animator.setAnimationsEnabled(prevAnim12);
+        }
+        System.out.println("AstChart static layer surface: " + staticLayerSurfaceName());
 
         System.out.println("AstChart self-check OK");
     }

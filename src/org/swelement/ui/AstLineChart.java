@@ -151,13 +151,51 @@ public class AstLineChart extends AstChart {
      *  Pareto 同款——与 paintPlot/locateHover 几何同源）。 */
     Rectangle innerPlotRect() { return innerPlot; }
 
-    @Override
-    protected void paintPlot(Graphics2D g2, Rectangle plot, float enterP, float tweenP) {
+    /** 一帧绘图区上下文：窗口/值域/比例尺/副轴内层收缩的头部计算（分层两通道共用）。 */
+    private static final class PlotCtx {
+        final ChartData d;
+        final List<double[]> ps;
+        final List<Series> series;
+        /** 缩放窗口子集 [from,to)（bandCenter 仍用绝对索引）。 */
+        final int from, to;
+        final double[] ticks;
+        final LinearScale vs;
+        final boolean hasSec;
+        final LinearScale secVs;
+        final double[] secTicks;
+        final Rectangle inner;
+        final CategoryScale cs;
+
+        PlotCtx(ChartData d, List<double[]> ps, List<Series> series, int from, int to,
+                double[] ticks, LinearScale vs, boolean hasSec, LinearScale secVs,
+                double[] secTicks, Rectangle inner, CategoryScale cs) {
+            this.d = d;
+            this.ps = ps;
+            this.series = series;
+            this.from = from;
+            this.to = to;
+            this.ticks = ticks;
+            this.vs = vs;
+            this.hasSec = hasSec;
+            this.secVs = secVs;
+            this.secTicks = secTicks;
+            this.inner = inner;
+            this.cs = cs;
+        }
+
+        /** 副轴带有效刻度（与 paintSecondaryYAxis 内部 null/空防御同语义——几何/文字分支共用）。 */
+        boolean secTicksValid() {
+            return secTicks != null && secTicks.length > 0;
+        }
+    }
+
+    /** paintPlot 头部计算（data==null / 类目 &lt; 2 / 无可见系列 → null；innerPlot 同步刷新）。 */
+    private PlotCtx plotCtx(Graphics2D g2, Rectangle plot) {
         ChartData d = getChartData();
-        if (d == null || d.getCategoryCount() < 2) return; // 折线至少需要 2 个类目
+        if (d == null || d.getCategoryCount() < 2) return null; // 折线至少需要 2 个类目
         List<double[]> ps = paintSeries();
         List<Series> series = visibleSeries();
-        if (ps.isEmpty()) return;
+        if (ps.isEmpty()) return null;
         // 缩放窗口（V4 T8）：类目遍历取窗口子集 [from,to)，bandCenter 仍用绝对索引；
         // 值域/类目刻度保持全量（缩略条需数据全貌，y 轴不随窗口跳动）
         int from = zoomStartIndex(d.getCategoryCount());
@@ -181,14 +219,76 @@ public class AstLineChart extends AstChart {
         }
         innerPlot = inner;
         CategoryScale cs = new CategoryScale(d.getCategoryCount());
-        paintYAxis(g2, inner, vs, ticks);
-        if (hasSec) {
-            // 右轴（spec §3）：与左轴同层——轴/网格后、参考线与系列前
-            paintSecondaryYAxis(g2, inner, secVs, secTicks);
+        return new PlotCtx(d, ps, series, from, to, ticks, vs, hasSec, secVs, secTicks, inner, cs);
+    }
+
+    /**
+     * 折线启用静态层分层缓存（perf2）：静态通道 = 家具几何，动态通道 = 家具文字 +
+     * 参考线 + 系列/hover 指示。分解与未分层路径像素一致性由 AstChart selfCheck 的
+     * 双路 samePixels 断言实证（含双主题/多尺寸/hover 态）。
+     */
+    @Override
+    protected boolean isPlotLayered() { return true; }
+
+    /**
+     * 分层双通道（perf2，仅 isPlotLayered()==true 时由基类调用）：
+     * <ul>
+     *   <li>staticPass：Y 网格+底轴 / 副轴右缘轴线 / 纵向类目网格——与 enter/tween/hover
+     *       进度无关，渲染进静态缓存面（键失效才重建）；</li>
+     *   <li>动态通道：刻度数字/轴名/类目标签（文字直绘保 LCD）/ 参考线（enterP 淡入）/
+     *       enter 揭示 clip + crosshair + 系列 + hover 标记——每帧直绘。</li>
+     * </ul>
+     * 几何与文字的绘制区互不重叠（文字恒在绘图区外侧带），通道重组不改变相互覆盖关系；
+     * 系列/参考线恒在几何之上（动态覆盖静态）与未分层顺序一致。
+     */
+    @Override
+    protected void paintPlotLayers(Graphics2D g2, Rectangle plot, float enterP, float tweenP,
+                                   boolean staticPass) {
+        PlotCtx c = plotCtx(g2, plot);
+        if (c == null) return;
+        if (staticPass) {
+            paintYAxisGeometry(g2, c.inner, c.vs, c.ticks);
+            if (c.hasSec && c.secTicksValid()) {
+                paintSecondaryYAxisGeometry(g2, c.inner); // 右轴轴线（spec §3：与左轴同层）
+            }
+            paintXGridLines(g2, c.inner, c.cs, c.from, c.to); // 纵向网格（轴/网格不参与入场揭示）
+            return;
         }
-        paintXLabels(g2, inner, cs, d.getCategories().subList(from, to), from);
-        paintXGridLines(g2, inner, cs, from, to); // 纵向网格线（轴/网格不参与入场揭示）
-        paintReferenceLines(g2, inner, vs, enterP); // 参考线（横向，网格后、系列前；随入场淡入）
+        paintYAxisText(g2, c.inner, c.vs, c.ticks);
+        if (c.hasSec && c.secTicksValid()) {
+            paintSecondaryYAxisText(g2, c.inner, c.secVs, c.secTicks);
+        }
+        paintXLabels(g2, c.inner, c.cs, c.d.getCategories().subList(c.from, c.to), c.from);
+        paintReferenceLines(g2, c.inner, c.vs, enterP); // 参考线（横向，网格后、系列前；随入场淡入）
+        paintLineSeries(g2, c, enterP);
+    }
+
+    /** 未分层路径（基类 paintPlot 契约）：头部 + 家具（原顺序）+ 系列——逐语句保持原实现。 */
+    @Override
+    protected void paintPlot(Graphics2D g2, Rectangle plot, float enterP, float tweenP) {
+        PlotCtx c = plotCtx(g2, plot);
+        if (c == null) return;
+        paintYAxis(g2, c.inner, c.vs, c.ticks);
+        if (c.hasSec) {
+            // 右轴（spec §3）：与左轴同层——轴/网格后、参考线与系列前
+            paintSecondaryYAxis(g2, c.inner, c.secVs, c.secTicks);
+        }
+        paintXLabels(g2, c.inner, c.cs, c.d.getCategories().subList(c.from, c.to), c.from);
+        paintXGridLines(g2, c.inner, c.cs, c.from, c.to); // 纵向网格（轴/网格不参与入场揭示）
+        paintReferenceLines(g2, c.inner, c.vs, enterP); // 参考线（横向，网格后、系列前；随入场淡入）
+        paintLineSeries(g2, c, enterP);
+    }
+
+    /** 系列 + hover 指示（分层动态通道 = 未分层 paintPlot 尾段，逐语句同源）。 */
+    private void paintLineSeries(Graphics2D g2, PlotCtx c, float enterP) {
+        List<double[]> ps = c.ps;
+        List<Series> series = c.series;
+        LinearScale vs = c.vs;
+        LinearScale secVs = c.secVs;
+        Rectangle inner = c.inner;
+        CategoryScale cs = c.cs;
+        ChartData d = c.d;
+        int from = c.from, to = c.to;
         float enter = Math.max(0f, Math.min(1f, enterP));
         boolean clipEnter = enter < 1f;
         if (clipEnter) {
