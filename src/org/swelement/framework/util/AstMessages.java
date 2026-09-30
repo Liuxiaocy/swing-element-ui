@@ -1509,6 +1509,27 @@ public final class AstMessages {
         DEFAULTS.put("spc.xbar.r-ucl", "R 上限");
         DEFAULTS.put("spc.xbar.range", "子组极差");
         DEFAULTS.put("spc.xbar.ucl", "X̄ 上限");
+        DEFAULTS.put("spcpage.cap.cp", "Cp");
+        DEFAULTS.put("spcpage.cap.cpk", "Cpk");
+        DEFAULTS.put("spcpage.cap.mean", "均值 μ");
+        DEFAULTS.put("spcpage.cap.sigma", "σ̂");
+        DEFAULTS.put("spcpage.cap.violation-ratio", "违规点占比");
+        DEFAULTS.put("spcpage.col.desc", "说明");
+        DEFAULTS.put("spcpage.col.rule", "规则");
+        DEFAULTS.put("spcpage.col.sample", "样本号");
+        DEFAULTS.put("spcpage.mode.i", "I");
+        DEFAULTS.put("spcpage.mode.imr", "I-MR");
+        DEFAULTS.put("spcpage.mode.xbar-r", "X̄-R");
+        DEFAULTS.put("spcpage.panel.capability", "过程能力");
+        DEFAULTS.put("spcpage.panel.violations", "判异清单");
+        DEFAULTS.put("spcpage.rule.mr-ucl", "移动极差超出 MR 上限");
+        DEFAULTS.put("spcpage.rule.r-lcl", "子组极差低于 R 下限");
+        DEFAULTS.put("spcpage.rule.r-ucl", "子组极差超出 R 上限");
+        DEFAULTS.put("spcpage.rule.r1", "单点超出 3σ 控制限");
+        DEFAULTS.put("spcpage.rule.r2", "连续 9 点落在中心线同一侧");
+        DEFAULTS.put("spcpage.rule.r3", "连续 6 点单调上升或下降");
+        DEFAULTS.put("spcpage.rule.r4", "连续 14 点交替上下");
+        DEFAULTS.put("spcpage.spec-unset", "未设置");
         DEFAULTS.put("table.filter.clear", "清除");
         DEFAULTS.put("table.filter.contains", "包含…");
         DEFAULTS.put("table.filter.title", "筛选");
@@ -1773,6 +1794,23 @@ public final class AstMessages {
         "demo.masterview.remark-a", "demo.masterview.remark-b", "demo.masterview.remark-c",
     };
 
+    /** i18n 批 12 新增键（21；2026-09-30 组合层批三：AstSpcAnalysisPage SPC 质量分析工作台。
+     *  I-MR/X̄-R/I、Cp/Cpk/σ̂/μ、Nelson、"USL"/"LSL"、"MR-UCL"/"R-UCL"/"R-LCL" 为 SPC
+     *  标准记号不翻译；判异行复用 controlchart.* 既有键）：三包齐落断言用。 */
+    private static final String[] BATCH12_KEYS = {
+        // 模式切换（AstSegmented 三段）
+        "spcpage.mode.imr", "spcpage.mode.xbar-r", "spcpage.mode.i",
+        // 底部双面板标题 + 判异清单三列名
+        "spcpage.panel.violations", "spcpage.panel.capability",
+        "spcpage.col.sample", "spcpage.col.rule", "spcpage.col.desc",
+        // 能力面板五条目 + 未设规格限占位
+        "spcpage.cap.cp", "spcpage.cap.cpk", "spcpage.cap.sigma", "spcpage.cap.mean",
+        "spcpage.cap.violation-ratio", "spcpage.spec-unset",
+        // 判异规则说明（Nelson R1-R4 + 内建超限规则三 id）
+        "spcpage.rule.r1", "spcpage.rule.r2", "spcpage.rule.r3", "spcpage.rule.r4",
+        "spcpage.rule.mr-ucl", "spcpage.rule.r-ucl", "spcpage.rule.r-lcl",
+    };
+
     /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 四级取值链 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
     public static void main(String[] args) {
         // ① zh 默认值（基础包 = zh-CN 内容）
@@ -1856,6 +1894,15 @@ public final class AstMessages {
                 : "zh demo.kpiboard.click-toast=" + getFmt("demo.kpiboard.click-toast", "今日产量");
         assert "已选中：M-001（铝锭 A356）".equals(getFmt("demo.masterview.select-echo", "M-001", "铝锭 A356"))
                 : "zh demo.masterview.select-echo=" + getFmt("demo.masterview.select-echo", "M-001", "铝锭 A356");
+        // 批 12 锚点（组合层批三 SPC 分析页）
+        assert "判异清单".equals(get("spcpage.panel.violations"))
+                : "zh spcpage.panel.violations=" + get("spcpage.panel.violations");
+        assert "未设置".equals(get("spcpage.spec-unset"))
+                : "zh spcpage.spec-unset=" + get("spcpage.spec-unset");
+        assert "单点超出 3σ 控制限".equals(get("spcpage.rule.r1"))
+                : "zh spcpage.rule.r1=" + get("spcpage.rule.r1");
+        assert "I-MR".equals(get("spcpage.mode.imr")) && "I".equals(get("spcpage.mode.i"))
+                : "zh spcpage.mode.* 标准记号=" + get("spcpage.mode.imr") + "/" + get("spcpage.mode.i");
         Locale zhDefault = getLocale();
         assert Locale.SIMPLIFIED_CHINESE.equals(zhDefault) : "默认 locale 应为 zh-CN: " + zhDefault;
 
@@ -1921,6 +1968,13 @@ public final class AstMessages {
                 : "en demo.component.kpiboard=" + get("demo.component.kpiboard");
         assert "Master-detail view".equals(get("demo.component.masterview"))
                 : "en demo.component.masterview=" + get("demo.component.masterview");
+        // 批 12 锚点（组合层批三 SPC 分析页）
+        assert "Rule violations".equals(get("spcpage.panel.violations"))
+                : "en spcpage.panel.violations=" + get("spcpage.panel.violations");
+        assert "Not set".equals(get("spcpage.spec-unset"))
+                : "en spcpage.spec-unset=" + get("spcpage.spec-unset");
+        assert "One point beyond 3σ control limits".equals(get("spcpage.rule.r1"))
+                : "en spcpage.rule.r1=" + get("spcpage.rule.r1");
         for (String k : KEYS) {
             String v = get(k);
             if ("pagination.page".equals(k)) {
@@ -2026,6 +2080,9 @@ public final class AstMessages {
         for (String k : BATCH11_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 11 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH12_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 12 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -2062,6 +2119,9 @@ public final class AstMessages {
         }
         for (String k : BATCH11_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 11 键不得为空串: " + k;
+        }
+        for (String k : BATCH12_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 12 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {
