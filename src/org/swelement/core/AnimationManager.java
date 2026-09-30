@@ -172,6 +172,7 @@ public class AnimationManager {
         driven.remove(name); // 新动画器尚未驱动，无连续性
         if (dirtyBounds != null) {
             if (this.dirtyBounds == null) this.dirtyBounds = new HashMap<String, java.util.function.Supplier<Rectangle>>();
+            if (this.lastDirty == null) this.lastDirty = new HashMap<String, Rectangle>();
             this.dirtyBounds.put(name, dirtyBounds);
         } else if (this.dirtyBounds != null) {
             this.dirtyBounds.remove(name);
@@ -201,7 +202,7 @@ public class AnimationManager {
         if (b != null && b.width > 0 && b.height > 0) {
             Rectangle clamped = b.intersection(new Rectangle(0, 0, owner.getWidth(), owner.getHeight()));
             if (!clamped.isEmpty()) {
-                Rectangle last = lastDirty.get(name);
+                Rectangle last = lastDirty == null ? null : lastDirty.get(name);   // 防御：供应商先于记忆表存在（不应发生，惰性分配同步）
                 dirty = (last != null) ? last.union(clamped) : clamped;
             }
         }
