@@ -414,6 +414,10 @@ public abstract class AstAbstractComponent extends JComponent
 
         AstInteractiveComponent comp = compRef.get();
         assert comp.anim.has(AnimationManager.HOVER) : "add 后基类应已注册 HOVER";
+        // perf2-lazy 通用锚：纯交互组件构造期仅 HOVER 一个通道（ACTIVE/FOCUS/SELECTED 首驱点注册）
+        assert AstInteractiveComponent.registeredAnimators(comp.anim) == 1
+                : "perf2-lazy：交互组件构造期应仅注册 HOVER, got "
+                  + AstInteractiveComponent.registeredAnimators(comp.anim);
 
         // 主题监听对称性：入层收通知 → 出层停通知 → 重入层恢复。旧实现构造期一次性
         // 注册、removeNotify 摘除后无处重挂——JTabbedPane 切页/动态表单重挂一次后，

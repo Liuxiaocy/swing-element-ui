@@ -132,6 +132,11 @@ public class AstMenu extends AstInteractiveComponent {
 
     /**
      * 构造菜单组件：注册动画通道，初始化鼠标/键盘事件监听。
+     * <p>perf2-lazy（2026-09-30）：仅注册 4 个基座指示条通道（indX/W/Y/H）+ 基类 HOVER；
+     * 每项通道 hover_N / expand_N / sh_N_M 延迟到首次交互（悬停命中 / 展开 / 选中子项）
+     * 经 {@link #ensureItemChannel} 注册——菜单项常以百计，旧实现每项构造即建 1-3 个
+     * Animator，百项菜单空置即占 100-500 个；未注册名 getProgress 恒 0f，与旧「已注册
+     * 未驱动」种子 0f 渲染一致，效果不变。
      */
     public AstMenu() {
         // S-9 字号映射：主项为导航行文字 → 主题 small 档 14（原 base 16；子项本就是 small 档，
@@ -183,15 +188,21 @@ public class AstMenu extends AstInteractiveComponent {
                 for (int i = 0; i < entries.size(); i++) {
                     float t = (i == hit[0] && hit[1] < 0) ? 1f : 0f;
                     if (Math.abs(anim.getProgress("hover_" + i) - t) > 0.01f) {
+                        // perf2-lazy：门控通过才注册/驱动——未注册项进度恒 0f，t=0 时门控
+                        // 必不通过，ensureItemChannel 实际只在「首次悬停命中（t=1）」时建通道
+                        ensureItemChannel("hover_" + i, theme().getAnimFast());
                         anim.goTo("hover_" + i, t);
                     }
                     Entry en = entries.get(i);
                     if (!en.isSub()) continue;
                     for (int s = 0; s < en.subLabels.length; s++) {
                         String ch = "sh_" + i + "_" + s;
-                        if (!anim.has(ch)) continue;
                         float ct = (i == hit[0] && s == hit[1]) ? 1f : 0f;
+                        // perf2-lazy：未注册且目标 0——进度已 0f，无过渡也无需建通道；
+                        // 命中（ct=1）时首次注册再驱动
+                        if (!anim.has(ch) && ct == 0f) continue;
                         if (Math.abs(anim.getProgress(ch) - ct) > 0.01f) {
+                            ensureItemChannel(ch, theme().getAnimFast());
                             anim.goTo(ch, ct);
                         }
                     }
@@ -215,7 +226,22 @@ public class AstMenu extends AstInteractiveComponent {
     }
 
     /**
+     * 每项动画通道首次驱动点注册（perf2-lazy）：未注册则按档位注册，已注册为 no-op。
+     * <p>hover_N = fast（悬停淡染）、expand_N = base（S-10 展开）、sh_N_M = fast（子项悬停）。
+     * 未注册名 getProgress 恒 0f（== 旧「已注册未驱动」种子 0f），渲染侧无需感知注册时机。
+     *
+     * @param name       通道名（hover_N / expand_N / sh_N_M）
+     * @param durationMs 动画时长（毫秒）
+     */
+    private void ensureItemChannel(String name, int durationMs) {
+        if (!anim.has(name)) {
+            anim.register(name, durationMs, Easing::easeInOut);
+        }
+    }
+
+    /**
      * 添加普通菜单项（无子菜单）。
+     * <p>perf2-lazy：不再注册 hover_N——首次悬停命中时经 {@link #ensureItemChannel} 注册。
      *
      * @param label  菜单项文字
      * @param action 点击回调，可为 null
@@ -223,13 +249,13 @@ public class AstMenu extends AstInteractiveComponent {
     public void addMenuItem(String label, Runnable action) {
         int idx = entries.size();
         entries.add(new Entry(label, action, idx));
-        anim.register("hover_" + idx, theme().getAnimFast(), Easing::easeInOut);
         recomputePreferredSize();
         repaint();
     }
 
     /**
      * 添加带子菜单的父项。
+     * <p>perf2-lazy：不再注册 hover_N/expand_N/sh_N_M——首次交互时按需注册。
      *
      * @param label      父项文字
      * @param subLabels  子项文字数组
@@ -238,13 +264,6 @@ public class AstMenu extends AstInteractiveComponent {
     public void addSubMenu(String label, String[] subLabels, Runnable[] subActions) {
         int idx = entries.size();
         entries.add(new Entry(label, null, subLabels, subActions, idx));
-        anim.register("hover_" + idx, theme().getAnimFast(), Easing::easeInOut);
-        anim.register("expand_" + idx, theme().getAnimBase(), Easing::easeInOut); // S-10：展开=base（原 EXPAND_MS 220）
-        if (subLabels != null) {
-            for (int s = 0; s < subLabels.length; s++) {
-                anim.register("sh_" + idx + "_" + s, theme().getAnimFast(), Easing::easeInOut);
-            }
-        }
         recomputePreferredSize();
         repaint();
     }
@@ -359,6 +378,7 @@ public class AstMenu extends AstInteractiveComponent {
         }
         if (index >= 0) {
             expandedSet.add(index);
+            ensureItemChannel("expand_" + index, theme().getAnimBase());   // perf2-lazy：首次展开时注册（S-10：base 档）
             anim.goTo("expand_" + index, 1f);
         }
         slideIndicator();
@@ -1053,6 +1073,49 @@ public class AstMenu extends AstInteractiveComponent {
         assert repaints[0] > 0 : "退出后再进同位置不得被命中缓存短路（hover 应重启）";
         sm.anim.stopAll();
         smFrame.dispose();
+
+        // ---- perf2-lazy 每项通道惰性：百项菜单构造后 hover_N 计数=0，首次悬停命中才注册 ----
+        // 旧实现：addMenuItem/addSubMenu 即注册 hover_N（父项）/expand_N/sh_N_M（子项），
+        // 百项菜单空置即占 100-500 个 Animator；新语义：未注册名 getProgress 恒 0f，
+        // 与旧「已注册未驱动」种子 0f 渲染一致，首交互经 ensureItemChannel 补注册。
+        AstMenu lm = new AstMenu();
+        lm.setMode(AstMenu.MODE_VERTICAL);
+        for (int i = 0; i < 100; i++) lm.addMenuItem("项" + i, null);
+        assert registeredAnimators(lm.anim) == 5
+                : "perf2-lazy：百项菜单构造后应仅基座 5 通道（HOVER+indX/W/Y/H）, got "
+                  + registeredAnimators(lm.anim);
+        // 首次悬停命中第 0 行（真实事件路径，竖向坐标确定性命中）
+        lm.dispatchEvent(new MouseEvent(lm, MouseEvent.MOUSE_MOVED,
+                System.currentTimeMillis(), 0, 10, ROW_H / 2, 0, false));
+        assert registeredAnimators(lm.anim) == 6
+                : "perf2-lazy：首次悬停后应恰好 +1（hover_0）, got " + registeredAnimators(lm.anim);
+        assert lm.anim.has("hover_0") : "首次悬停应注册 hover_0";
+        assert !lm.anim.has("hover_1") : "未交互项不得注册 hover_1";
+        assert !lm.anim.has("hover_99") : "未交互项不得注册 hover_99";
+        // 移入第 1 行：hover_1 首驱注册（+1）
+        lm.dispatchEvent(new MouseEvent(lm, MouseEvent.MOUSE_MOVED,
+                System.currentTimeMillis(), 0, 10, ROW_H + ROW_H / 2, 0, false));
+        assert registeredAnimators(lm.anim) == 7 && lm.anim.has("hover_1")
+                : "二次悬停应注册 hover_1（+1）, got " + registeredAnimators(lm.anim);
+        // 展开：expand_N 首次展开注册；sh_N_M 首次悬停子项注册
+        AstMenu lm2 = new AstMenu();
+        lm2.setMode(AstMenu.MODE_VERTICAL);
+        lm2.addSubMenu("设置", new String[]{"权限", "日志"}, new Runnable[]{null, null});
+        assert registeredAnimators(lm2.anim) == 5
+                : "perf2-lazy：带子菜单项构造后 expand/sh 不得注册, got " + registeredAnimators(lm2.anim);
+        lm2.toggleExpanded(0);
+        assert registeredAnimators(lm2.anim) == 6 && lm2.anim.has("expand_0")
+                : "首次展开应注册 expand_0（+1）, got " + registeredAnimators(lm2.anim);
+        assert !lm2.anim.has("sh_0_0") : "子项悬停通道未交互不得注册";
+        lm2.anim.stopAll();
+        lm2.anim.setProgress("expand_0", 1f);   // 确定性：子块几何立即就位（展开动画可能未出帧）
+        lm2.dispatchEvent(new MouseEvent(lm2, MouseEvent.MOUSE_MOVED,
+                System.currentTimeMillis(), 0, 10, ROW_H + SUB_ROW_H / 2, 0, false));
+        assert registeredAnimators(lm2.anim) == 7 && lm2.anim.has("sh_0_0")
+                : "首次悬停子项应注册 sh_0_0（+1）, got " + registeredAnimators(lm2.anim);
+        assert !lm2.anim.has("sh_0_1") : "未悬停的兄弟子项不得注册";
+        lm.anim.stopAll();
+        lm2.anim.stopAll();
 
         // 点击子项：触发其 action，并记录 activeSub（"一眼看出选的是哪个"）
         final boolean[] subClicked = {false};

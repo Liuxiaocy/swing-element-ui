@@ -306,6 +306,11 @@ public class AstCheckbox extends AstInteractiveComponent {
         assert c.isSelected() : "setSelected true";
         c.setSelected(false);
         assert !c.isSelected() : "setSelected false";
+        // perf2-lazy：构造基座 = HOVER+fill+check = 3；首次 setSelected 补 SELECTED = 4
+        //（旧实现构造即注册 HOVER/ACTIVE/FOCUS/SELECTED+fill+check = 6）
+        assert registeredAnimators(c.anim) == 4
+                : "perf2-lazy：首次 setSelected 后应为 4（HOVER+fill+check+SELECTED）, got "
+                  + registeredAnimators(c.anim);
         assertContrast(theme().getTextRegular(), theme().getFillBlank(), "checkbox text on fill");
         // 实心 primary 选中填充上的白色对勾 ≈2.78:1（WCAG 1.4.11 既有裁定豁免：
         // 实心语义控件家族与 AstSwitch 同口径；选中状态另有填充面积变化承载）

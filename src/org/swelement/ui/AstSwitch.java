@@ -130,6 +130,7 @@ public class AstSwitch extends AstInteractiveComponent {
                 dragMoved = false;
                 pressX = e.getX();
                 updateDragFactor(e.getX());
+                ensureChannel(AnimationManager.ACTIVE, theme().getAnimFast());   // perf2-lazy：thumb 直驱 ACTIVE，首驱点注册
                 anim.start(AnimationManager.ACTIVE);
                 onActiveChanged(true);
                 requestFocusInWindow();
@@ -138,7 +139,7 @@ public class AstSwitch extends AstInteractiveComponent {
             }
             if (id == MouseEvent.MOUSE_RELEASED && dragging) {
                 dragging = false;
-                anim.stop(AnimationManager.ACTIVE);
+                anim.stop(AnimationManager.ACTIVE);   // 按下点已 ensureChannel 注册，直接停
                 onActiveChanged(false);
                 boolean target = dragMoved ? dragFactor > 0.5f : !isSelected();
                 if (target != isSelected()) {

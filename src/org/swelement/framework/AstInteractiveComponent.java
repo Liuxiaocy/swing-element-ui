@@ -29,6 +29,10 @@ import javax.swing.event.EventListenerList;
  * 子类可通过 {@link #hoverProgress()}、{@link #activeProgress()}、{@link #focusProgress()}
  * 获取当前动画进度，并在绘制时使用。
  * <p>
+ * <b>perf2-lazy（2026-09-30）</b>：四通道中仅 HOVER 构造期注册；ACTIVE/FOCUS/SELECTED
+ * 延迟到首次驱动点经 {@link #ensureChannel} 注册（未注册名 getProgress 恒 0f，与旧
+ * 「已注册未驱动」的种子 0f 渲染一致，效果不变），构造期每组件省 3 个 Animator。
+ * <p>
  * 仅在组件启用（isEnabled()）时响应交互事件。
  */
 public abstract class AstInteractiveComponent extends AstAbstractComponent
@@ -52,20 +56,68 @@ public abstract class AstInteractiveComponent extends AstAbstractComponent
 
     /**
      * 初始化交互组件：注册标准动画、安装事件监听、启用键盘可达性、设置手型光标。
+     * <p>
+     * perf2-lazy（2026-09-30）：仅 HOVER 保持构造期注册——它是事实上最高频通道（收益小），
+     * 且 {@code AstAbstractComponent.selfCheckRemoveNotify} 以 {@code anim.has(HOVER)} /
+     * {@code get(HOVER)} 锚定「注册不因移出显示层级而丢」的生命周期契约。ACTIVE / FOCUS /
+     * SELECTED 改为<b>首次驱动点注册</b>（{@link #ensureChannel}）：未注册名 getProgress
+     * 返回 0f，与旧「构造期注册、从未驱动」的种子进度 0f 渲染完全一致，效果不变；21 个交互
+     * 组件子类每个构造期少付 3 个 Animator（≈80B/个 + 匿名监听 + HashMap 节点 + Float 盒）。
      */
     @Override
     protected void initComponent() {
         super.initComponent();
-        // 注册三个标准动画
+        // 注册悬停动画（唯一构造期注册的标准通道，见方法 javadoc 论证）
         anim.register(AnimationManager.HOVER, theme().getAnimFast(), Easing::easeInOut);
-        anim.register(AnimationManager.ACTIVE, theme().getAnimFast(), Easing::easeInOut);
-        anim.register(AnimationManager.FOCUS, theme().getAnimBase(), Easing::easeInOut);
-        anim.register(AnimationManager.SELECTED, theme().getAnimBase(), Easing::easeInOut);
         // 安装事件监听
         installInteractionListeners();
         // 键盘可达性：企业应用硬需求，所有交互组件默认可聚焦且可用键盘激活
         installKeyboardSupport();
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+    }
+
+    // ==================== 惰性通道注册（perf2-lazy） ====================
+
+    /**
+     * 确保交互状态通道已注册（perf2-lazy：ACTIVE/FOCUS/SELECTED 首次驱动点注册）。
+     * <p>
+     * <b>效果不变论证</b>：AnimationManager 对未注册名 getProgress 返回 0f，与旧实现
+     * 「构造期注册、从未驱动」的种子进度 0f 渲染完全一致；本方法在首次 start/go 前补注册，
+     * {@code register} 的同名覆盖语义（停旧 Animator、<b>保留同名进度</b>、清连续性基线）
+     * 保证补注册不产生任何进度跳变——补注册前进度映射若已有值（setProgress 写入），
+     * 首次驱动从该值出发，与旧实现行为相同。已注册时为纯查询 no-op。
+     * <p>
+     * 时长取 {@code theme()} 当前档位：Theme 接口档位为常量默认（fast=150/base=220），
+     * 全库无主题覆写，驱动期取值与旧构造期取值恒等。
+     * <p>
+     * protected 供子类直驱点接线（如 AstSwitch thumb 拖动直驱 ACTIVE）。
+     *
+     * @param name       通道名（AnimationManager.ACTIVE / FOCUS / SELECTED）
+     * @param durationMs 动画时长（毫秒）
+     */
+    protected final void ensureChannel(String name, int durationMs) {
+        if (!anim.has(name)) {
+            anim.register(name, durationMs, Easing::easeInOut);
+        }
+    }
+
+    /**
+     * 惰性通道停止接线（perf2-lazy）：仅当进度非 0（停止确会产生 0 向过渡）时先补注册再停，
+     * 避免 hover-only 常规路径（未按下即移出、未聚焦即禁用）把通道建起来，白费惰性。
+     * <p>
+     * 语义等价论证：进度为 0 且未注册时 stop 本就是 no-op（未驱动 + 进度 0 无过渡可播），
+     * 与旧实现「已注册 + 未驱动 + 进度 0」的 stop 行为一致；进度非 0 时通道必已被驱动注册
+     * （ensure 变 no-op），或进度经 setProgress 硬置（此时注册保留进度、清连续性基线，
+     * stop 走 {@code go(p, 0)}——与旧实现 setProgress 后 stop 的分支完全相同）。
+     *
+     * @param name       通道名
+     * @param durationMs 动画时长（毫秒）
+     */
+    private void stopChannel(String name, int durationMs) {
+        if (anim.getProgress(name) != 0f) {
+            ensureChannel(name, durationMs);
+        }
+        anim.stop(name);
     }
 
     // ==================== 键盘可达性 ====================
@@ -110,11 +162,12 @@ public abstract class AstInteractiveComponent extends AstAbstractComponent
         if (!isEnabled()) return;
         // 短暂的按下视觉反馈
         pressing = true;
+        ensureChannel(AnimationManager.ACTIVE, theme().getAnimFast());   // perf2-lazy：首驱点注册
         anim.start(AnimationManager.ACTIVE);
         onActiveChanged(true);
         performAction();
         pressing = false;
-        anim.stop(AnimationManager.ACTIVE);
+        stopChannel(AnimationManager.ACTIVE, theme().getAnimFast());
         onActiveChanged(false);
         repaint();
     }
@@ -159,7 +212,7 @@ public abstract class AstInteractiveComponent extends AstAbstractComponent
                 hovering = false;
                 pressing = false;
                 anim.stop(AnimationManager.HOVER);
-                anim.stop(AnimationManager.ACTIVE);
+                stopChannel(AnimationManager.ACTIVE, theme().getAnimFast());   // perf2-lazy
                 onHoverChanged(false);
                 onActiveChanged(false);
             }
@@ -170,6 +223,7 @@ public abstract class AstInteractiveComponent extends AstAbstractComponent
                 if (SwingUtilities.isLeftMouseButton(e)) {
                     pressing = true;
                     pressStarted = true;
+                    ensureChannel(AnimationManager.ACTIVE, theme().getAnimFast());   // perf2-lazy：首驱点注册
                     anim.start(AnimationManager.ACTIVE);
                     onActiveChanged(true);
                     // 请求焦点
@@ -182,7 +236,7 @@ public abstract class AstInteractiveComponent extends AstAbstractComponent
                 if (!isEnabled()) return;
                 if (pressing) {
                     pressing = false;
-                    anim.stop(AnimationManager.ACTIVE);
+                    stopChannel(AnimationManager.ACTIVE, theme().getAnimFast());   // perf2-lazy
                     onActiveChanged(false);
                 }
                 // sticky 行为：只要 pressStarted 为 true，释放时切换选中状态（仅切换模式下）
@@ -199,6 +253,7 @@ public abstract class AstInteractiveComponent extends AstAbstractComponent
             public void focusGained(FocusEvent e) {
                 if (!isEnabled()) return;
                 focused = true;
+                ensureChannel(AnimationManager.FOCUS, theme().getAnimBase());   // perf2-lazy：首驱点注册
                 anim.start(AnimationManager.FOCUS);
                 onFocusChanged(true);
             }
@@ -207,7 +262,7 @@ public abstract class AstInteractiveComponent extends AstAbstractComponent
             public void focusLost(FocusEvent e) {
                 if (!isEnabled()) return;
                 focused = false;
-                anim.stop(AnimationManager.FOCUS);
+                stopChannel(AnimationManager.FOCUS, theme().getAnimBase());   // perf2-lazy
                 onFocusChanged(false);
             }
         });
@@ -301,6 +356,7 @@ public abstract class AstInteractiveComponent extends AstAbstractComponent
         if (this.selected == selected) return;
         boolean old = this.selected;
         this.selected = selected;
+        ensureChannel(AnimationManager.SELECTED, theme().getAnimBase());   // perf2-lazy：首驱点注册
         anim.go(AnimationManager.SELECTED, old ? 1f : 0f, selected ? 1f : 0f);
         fireItemStateChanged(selected);
         onSelectedChanged(selected);
@@ -401,6 +457,27 @@ public abstract class AstInteractiveComponent extends AstAbstractComponent
         }
     }
 
+    // ==================== 惰性注册内存自检辅助（perf2-lazy） ====================
+
+    /**
+     * 读取管理器的已注册通道数（自检内存口径）。
+     * <p>AnimationManager#registeredCount 为 core 包私有自检口径；framework/ui 包的
+     * selfCheck 经反射取数（构造 N 个组件后断言总数 == N×基座通道数）。反射失败直接抛
+     * RuntimeException（自检环境无安全管理器，setAccessible 恒可用）。
+     *
+     * @param mgr 目标管理器
+     * @return 已注册通道数
+     */
+    protected static int registeredAnimators(AnimationManager mgr) {
+        try {
+            java.lang.reflect.Method m = AnimationManager.class.getDeclaredMethod("registeredCount");
+            m.setAccessible(true);
+            return (Integer) m.invoke(mgr);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("registeredCount 反射读取失败", e);
+        }
+    }
+
     // ==================== 禁用态处理 ====================
 
     /**
@@ -419,9 +496,10 @@ public abstract class AstInteractiveComponent extends AstAbstractComponent
             focused = false;
             pressStarted = false;
             anim.stop(AnimationManager.HOVER);
-            anim.stop(AnimationManager.ACTIVE);
-            anim.stop(AnimationManager.FOCUS);
-            anim.stop(AnimationManager.SELECTED);
+            // perf2-lazy：三惰性通道经 stopChannel 接线（进度为 0 时不建通道，语义等价论证见该方法）
+            stopChannel(AnimationManager.ACTIVE, theme().getAnimFast());
+            stopChannel(AnimationManager.FOCUS, theme().getAnimBase());
+            stopChannel(AnimationManager.SELECTED, theme().getAnimBase());
         }
     }
 
