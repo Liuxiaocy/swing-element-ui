@@ -3439,7 +3439,7 @@ public class ComponentShowcase {
         p.add(row(null, fixed(upload, 440, 200)));
         p.add(row(AstMessages.get("demo.common.ops"), addMore, echo,
                 lbl(AstMessages.get("demo.upload.drag-hint"))));
-        // ---- 类型过滤演示行：白名单 .pdf/.csv/.docx——.tmp 追加被静默忽略 ----
+        // ---- 类型过滤演示行：白名单外（如 .tmp）被静默忽略；白名单为常见办公/图片/日志/压缩类型 ----
         AstButton addTmp = new AstButton(AstMessages.get("demo.upload.add-tmp"));
         addTmp.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent ev) {
@@ -3453,6 +3453,27 @@ public class ComponentShowcase {
         });
         p.add(row(AstMessages.get("demo.upload.filter-row-label"), addTmp,
                 lbl(AstMessages.get("demo.upload.limit-hint"))));
+        // ---- 队列摘要 API 演示行：getFileCount/getFailedCount/getFileNames 对账 +
+        //      分号文件名往返——临时文件名注入分号（Windows 文件名允许 ';'，白名单 .pdf 放行），
+        //      getFileNames 列表无损承载 vs getFormValue 分号串切分膨胀（有损边界就地可见）；
+        //      摘要行本身（「N 个文件，M 个失败」）见 AstDynamicForm UPLOAD 字段 ----
+        AstButton summary = new AstButton(AstMessages.get("demo.upload.summary-btn"));
+        summary.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent ev) {
+                upload.addFiles(tempSampleFile(AstMessages.getFmt(
+                        "demo.upload.file-semicolon", System.currentTimeMillis() % 1000), 4 * 1024));
+                StringBuilder names = new StringBuilder();
+                for (String n : upload.getFileNames()) {
+                    if (names.length() > 0) names.append(", ");
+                    names.append(n);
+                }
+                echo.setText(AstMessages.getFmt("demo.upload.summary-echo",
+                        upload.getFileCount(), upload.getFailedCount(),
+                        names.toString(), upload.getFormValue()));
+            }
+        });
+        p.add(row(AstMessages.get("demo.upload.summary-row-label"), summary,
+                lbl(AstMessages.get("demo.upload.summary-hint"))));
         return p;
     }
 
@@ -3571,8 +3592,9 @@ public class ComponentShowcase {
 
     private static JComponent demoWizard() {
         final AstWizard wizard = new AstWizard();
-        // 步骤一：安全确认——两项未勾齐时校验器阻止下一步（V1 校验失败不展示文案，
-        // 提示由本 demo 页的 echo 行承载）
+        // 步骤一：安全确认——两项未勾齐时校验器阻止下一步，并覆写 validateMessage()
+        // 走定制文案通道（i18n 键 demo.wizard.step-error）：错误行在按钮栏上方展示
+        // 该文案 + 抖动，下一步成功或回退时收起；不覆写则兜底 wizard.validation-failed
         JPanel step1 = new JPanel(new GridLayout(0, 1));
         step1.setOpaque(false);
         final AstCheckbox locked = new AstCheckbox(AstMessages.get("demo.wizard.loto"));
@@ -3594,6 +3616,10 @@ public class ComponentShowcase {
         step3.add(lbl(AstMessages.get("demo.wizard.confirm-text")));
         wizard.addStep(AstMessages.get("demo.wizard.step-safety"), step1, new AstWizard.StepValidator() {
             public boolean validateStep() { return locked.isSelected() && powered.isSelected(); }
+
+            @Override public String validateMessage() {   // 定制错误行文案（default 方法兼容扩展）
+                return AstMessages.get("demo.wizard.step-error");
+            }
         });
         wizard.addStep(AstMessages.get("demo.wizard.step-inspect"), step2);
         wizard.addStep(AstMessages.get("demo.wizard.step-confirm"), step3);

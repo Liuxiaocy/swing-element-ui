@@ -1462,14 +1462,19 @@ public final class AstMessages {
         DEFAULTS.put("demo.upload.file-drawing", "工单WO-2609-018图纸.pdf");
         DEFAULTS.put("demo.upload.file-inspection", "首件检验记录.csv");
         DEFAULTS.put("demo.upload.file-report", "质检报告扫描件.pdf");
+        DEFAULTS.put("demo.upload.file-semicolon", "受控点检;变更单-v{0}.pdf");
         DEFAULTS.put("demo.upload.file-tmp", "临时导出-{0}.tmp");
         DEFAULTS.put("demo.upload.filter-row-label", "限额/过滤：");
         DEFAULTS.put("demo.upload.filtered", "已滤除：.tmp 不在白名单（setAcceptFilter 静默忽略，不计拒绝数）");
-        DEFAULTS.put("demo.upload.limit-hint", "setLimit(4)：第 5 条起「超限被拒」；白名单 .pdf / .csv / .docx");
+        DEFAULTS.put("demo.upload.limit-hint", "setLimit(4)：第 5 条起「超限被拒」；白名单外文件（如 .tmp）被静默忽略，支持 pdf/csv/docx/txt/md/log/png/jpg/jpeg/gif/xlsx/xls/zip");
         DEFAULTS.put("demo.upload.limit-rejected", "超限被拒 {0} 个");
         DEFAULTS.put("demo.upload.mock-failure", "存储桶不可写（模拟 502）");
         DEFAULTS.put("demo.upload.retry-hint", "（行内「重试」可重发）");
         DEFAULTS.put("demo.upload.section", "附件上传（队列状态机 WAITING→UPLOADING→SUCCESS/FAILED/CANCELED）");
+        DEFAULTS.put("demo.upload.summary-btn", "队列摘要");
+        DEFAULTS.put("demo.upload.summary-echo", "摘要：{0} 条 / 失败 {1}；名单 [ {2} ]；表单值 {3}（分号名切分膨胀）");
+        DEFAULTS.put("demo.upload.summary-hint", "文件名含分号时 getFormValue 分号串切分有损，逐名消费改用 getFileNames");
+        DEFAULTS.put("demo.upload.summary-row-label", "摘要 API：");
         DEFAULTS.put("demo.upload.tmp-leak", ".tmp 意外入队（过滤器未生效？）");
         DEFAULTS.put("demo.wizard.confirm-text", "确认前三步信息无误后点击「完成」归档点检记录。");
         DEFAULTS.put("demo.wizard.done", "设备点检记录已归档（模拟），可继续下一台设备");
@@ -1482,6 +1487,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.wizard.screw", "丝杠润滑正常");
         DEFAULTS.put("demo.wizard.section", "向导（设备点检三步流程 · 步骤校验 · 末步「完成」）");
         DEFAULTS.put("demo.wizard.step-confirm", "确认提交");
+        DEFAULTS.put("demo.wizard.step-error", "该步骤未通过安全确认");
         DEFAULTS.put("demo.wizard.step-inspect", "点检作业");
         DEFAULTS.put("demo.wizard.step-safety", "安全确认");
         DEFAULTS.put("crudpage.create", "新增");
@@ -1896,6 +1902,16 @@ public final class AstMessages {
         "form.field.upload-failed", "form.field.upload-summary",
     };
 
+    /** i18n 批 15 新增键（6；2026-09-30 组合层复审 docs/demo 批：demoWizard 定制错误
+     *  文案路（validateMessage → demo.wizard.step-error）1 键 + demoUpload 队列摘要
+     *  演示行（按钮/行标/边界提示/分号文件名/回显）5 键）：三包齐落断言用。 */
+    private static final String[] BATCH15_KEYS = {
+        "demo.wizard.step-error",
+        "demo.upload.summary-btn", "demo.upload.summary-echo",
+        "demo.upload.summary-hint", "demo.upload.summary-row-label",
+        "demo.upload.file-semicolon",
+    };
+
     /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 四级取值链 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
     public static void main(String[] args) {
         // ① zh 默认值（基础包 = zh-CN 内容）
@@ -2013,6 +2029,13 @@ public final class AstMessages {
                 : "zh form.field.upload-summary(3)=" + getFmt("form.field.upload-summary", "3");
         assert "2 个文件，1 个失败".equals(getFmt("form.field.upload-failed", "2", "1"))
                 : "zh form.field.upload-failed(2,1)=" + getFmt("form.field.upload-failed", "2", "1");
+        // 批 15 锚点（组合层复审 docs/demo 批：向导定制错误文案 + 上传队列摘要演示行）
+        assert "该步骤未通过安全确认".equals(get("demo.wizard.step-error"))
+                : "zh demo.wizard.step-error=" + get("demo.wizard.step-error");
+        assert "摘要：2 条 / 失败 1；名单 [ 受控点检;变更单-v7.pdf ]；表单值 受控点检;变更单-v7.pdf（分号名切分膨胀）"
+                .equals(getFmt("demo.upload.summary-echo", 2, 1, "受控点检;变更单-v7.pdf", "受控点检;变更单-v7.pdf"))
+                : "zh demo.upload.summary-echo=" + getFmt("demo.upload.summary-echo", 2, 1,
+                        "受控点检;变更单-v7.pdf", "受控点检;变更单-v7.pdf");
         Locale zhDefault = getLocale();
         assert Locale.SIMPLIFIED_CHINESE.equals(zhDefault) : "默认 locale 应为 zh-CN: " + zhDefault;
 
@@ -2108,6 +2131,11 @@ public final class AstMessages {
                 : "en form.field.upload-summary(3)=" + getFmt("form.field.upload-summary", "3");
         assert "2 files, 1 failed".equals(getFmt("form.field.upload-failed", "2", "1"))
                 : "en form.field.upload-failed(2,1)=" + getFmt("form.field.upload-failed", "2", "1");
+        // 批 15 锚点（组合层复审 docs/demo 批：向导定制错误文案 + 上传队列摘要演示行）
+        assert "This step has not passed the safety confirmation".equals(get("demo.wizard.step-error"))
+                : "en demo.wizard.step-error=" + get("demo.wizard.step-error");
+        assert "Queue summary".equals(get("demo.upload.summary-btn"))
+                : "en demo.upload.summary-btn=" + get("demo.upload.summary-btn");
         for (String k : KEYS) {
             String v = get(k);
             if ("pagination.page".equals(k)) {
@@ -2222,6 +2250,9 @@ public final class AstMessages {
         for (String k : BATCH14_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 14 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH15_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 15 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -2267,6 +2298,9 @@ public final class AstMessages {
         }
         for (String k : BATCH14_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 14 键不得为空串: " + k;
+        }
+        for (String k : BATCH15_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 15 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {
