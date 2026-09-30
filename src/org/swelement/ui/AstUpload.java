@@ -104,6 +104,10 @@ import java.util.TooManyListenersException;
  * <p><b>表单取值契约（FormValueProvider）</b>：值 = 已入队文件名按入队序分号连接
  * （"a.pdf;b.csv"）；{@link #setFormValue(String)} 为值级复位——清空队列并把分号串
  * 记录为<b>待补文件名</b>（仅表单回显用，不重建队列条目，边界见该方法 javadoc）。
+ * 队列摘要（条目数/失败数/逐名列表）另经 {@link #getFileCount()}/
+ * {@link #getFailedCount()}/{@link #getFileNames()} 暴露——表单级反馈
+ * （摘要行「N 个文件 / M 个失败」）与提交方对账用；getFileNames 与 getFormValue
+ * 同源但列表承载，文件名含分号的切分有损边界由列表口径闭合。
  */
 public class AstUpload extends AstDisplayComponent implements FormValueProvider {
 
@@ -497,12 +501,66 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
         return Collections.unmodifiableList(new ArrayList<Item>(items));
     }
 
+    // ==================== 队列摘要（表单摘要行/提交方消费口径） ====================
+
+    /**
+     * 队列条目数：WAITING/UPLOADING/SUCCESS/FAILED/CANCELED 全部计入（非终态+终态之和）。
+     * 表单级反馈（如 AstDynamicForm UPLOAD 字段的「N 个文件」摘要行）与提交方对账用；
+     * {@link #setFormValue(String)} 写入的<b>待补文件名不计入</b>（仅表单值回显口径，
+     * 逐名列表见 {@link #getFileNames()}）。
+     *
+     * @return 队列条目数（EDT 上调用，与公开 API 线程口径一致）
+     */
+    public int getFileCount() {
+        return items.size();
+    }
+
+    /**
+     * 失败条目数：状态恰为 {@link Item.Status#FAILED} 的条目数（摘要行「M 个失败」/
+     * 提交方失败对账口径）。
+     *
+     * @return FAILED 条目数（EDT 上调用）
+     */
+    public int getFailedCount() {
+        int n = 0;
+        for (Item it : items) {
+            if (it.status == Item.Status.FAILED) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    /**
+     * 文件名列表（按入队序）：与 {@link #getFormValue()} <b>同源口径</b>但以列表承载。
+     * {@code getFormValue()} 的分号连接串在<b>文件名本身含分号</b>时无法无损切分
+     * （"a;b.pdf;c.csv" 既可能是两个含分号名、也可能是三个名）——需要逐名的消费方
+     * （表单摘要行/提交方）应改用本方法，分号串切分损失文件名的边界就此闭合。
+     * 待补文件名（{@link #setFormValue(String)} 写入且此后无真实入队）按记录序返回
+     * （与 getFormValue 回显同源；写入侧 split 的有损为既定边界，见该方法 javadoc）。
+     *
+     * @return 不可变名字列表（下游修改抛 UnsupportedOperationException；EDT 上调用）
+     */
+    public List<String> getFileNames() {
+        if (pendingNames != null) {
+            return Collections.unmodifiableList(new ArrayList<String>(pendingNames));
+        }
+        List<String> names = new ArrayList<String>(items.size());
+        for (Item it : items) {
+            names.add(it.getName());
+        }
+        return Collections.unmodifiableList(names);
+    }
+
     // ==================== 表单取值契约（FormValueProvider 清偿） ====================
 
     /**
      * 表单值：已入队文件名按入队序分号连接（"a.pdf;b.csv"）；空队列为空串。
      * 若 {@link #setFormValue(String)} 写入过待补文件名（且此后无真实文件入队），
      * 返回待补名分号串（回显口径）。
+     * <p><b>边界申报</b>：分号即分隔符，<b>文件名本身含分号</b>时本串无法无损切分
+     * （切分消费方会得到膨胀的段集）——需要逐名列表的消费方改用
+     * {@link #getFileNames()}（同源口径，列表无损承载）。
      *
      * @return 文件名分号连接串（EDT 上调用，与公开 API 线程口径一致）
      */
@@ -2077,6 +2135,69 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
             fvpUp.addFiles(n1);
             assert n1.getName().equals(ufvp.getFormValue())
                     : "⑰ 入队后值应为真实文件名, got " + ufvp.getFormValue();
+        }});
+
+        // ---- ⑱ 队列摘要 API（getFileCount/getFailedCount/getFileNames）：表单摘要行/提交方消费口径 ----
+        final File fq = tempFile();
+        edtr(new Runnable() { public void run() {
+            // 空队列：0/0/空列表；getFileNames 不可变快照
+            AstUpload up = new AstUpload();
+            assert up.getFileCount() == 0 && up.getFailedCount() == 0
+                    : "⑱ 空队列计数 0/0, got " + up.getFileCount() + "/" + up.getFailedCount();
+            assert up.getFileNames().isEmpty() : "⑱ 空队列名字列表为空";
+            boolean ro18 = false;
+            try { up.getFileNames().clear(); } catch (UnsupportedOperationException e) { ro18 = true; }
+            assert ro18 : "⑱ getFileNames 必须不可变";
+
+            // 非终态（无 handler 挂起 WAITING）全部计入；名字按入队序
+            File f1 = tempFile(), f2 = tempFile();
+            up.addFiles(f1, f2);
+            assert up.getFileCount() == 2 : "⑱ 非终态条目计入计数, got " + up.getFileCount();
+            assert up.getFailedCount() == 0 : "⑱ 无失败 0, got " + up.getFailedCount();
+            assert up.getFileNames().equals(java.util.Arrays.asList(f1.getName(), f2.getName()))
+                    : "⑱ 名字按入队序, got " + up.getFileNames();
+
+            // 终态计入 + FAILED 恰计 + 移除/清终态后计数同步（拉取口径恒正确）
+            AstUpload uf = new AstUpload();
+            uf.setUploadHandler(new AstUpload.UploadHandler() {
+                public void upload(AstUpload.Item item, AstUpload.Callback cb) {
+                    if (item.getName().endsWith(".bad")) cb.failure("x"); else cb.success();
+                }
+            });
+            File g1 = tempFile(".bad"), g2 = tempFile(".pdf"), g3 = tempFile(".dat");
+            uf.addFiles(g1, g2, g3);
+            assert uf.getFileCount() == 3 : "⑱ 终态条目同样计入, got " + uf.getFileCount();
+            assert uf.getFailedCount() == 1 : "⑱ 恰计 1 笔 FAILED, got " + uf.getFailedCount();
+            assert uf.getFileNames().size() == 3 : "⑱ 名字列表与队列同长";
+            for (AstUpload.Item it : uf.getItems()) {
+                if (it.getStatus() == AstUpload.Item.Status.FAILED) uf.remove(it);
+            }
+            assert uf.getFileCount() == 2 && uf.getFailedCount() == 0
+                    : "⑱ 移除失败行后计数同步, got " + uf.getFileCount() + "/" + uf.getFailedCount();
+            uf.clearFinished();
+            assert uf.getFileCount() == 0 && uf.getFileNames().isEmpty()
+                    : "⑱ clearFinished 后归零, got " + uf.getFileCount();
+
+            // 文件名含分号：getFormValue 分号串切分有损，getFileNames 无损承载（边界闭合）
+            File s1 = tempFile("astup-semi-a;b", ".pdf"), s2 = tempFile("astup-semi-b", ".csv");
+            AstUpload us = new AstUpload();
+            us.addFiles(s1, s2);
+            assert us.getFileNames().equals(java.util.Arrays.asList(s1.getName(), s2.getName()))
+                    : "⑱ 含分号名列表无损往返, got " + us.getFileNames();
+            assert us.getFormValue().split(";").length > us.getFileNames().size()
+                    : "⑱ 前置：分号串按分号切分确实有损（段数膨胀）——列表口径的必要性实证";
+
+            // 待补文件名分支：与 getFormValue 同源（记录序返回），不计入队列计数
+            AstUpload upn = new AstUpload();
+            upn.setFormValue("a.pdf;b.csv");
+            assert upn.getFileNames().equals(java.util.Arrays.asList("a.pdf", "b.csv"))
+                    : "⑱ 待补名同源口径（getFormValue 同源返回列表）, got " + upn.getFileNames();
+            assert upn.getFileCount() == 0 && upn.getFailedCount() == 0
+                    : "⑱ 待补名不计入队列计数（仅表单值回显）";
+            upn.addFiles(fq);
+            assert upn.getFileCount() == 1 && upn.getFileNames().equals(
+                    java.util.Collections.singletonList(fq.getName()))
+                    : "⑱ 真实入队后回到真实队列口径";
         }});
 
         System.out.println("AstUpload self-check OK");

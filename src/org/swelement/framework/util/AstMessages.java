@@ -1508,6 +1508,8 @@ public final class AstMessages {
         DEFAULTS.put("empty.default", "暂无数据");
         DEFAULTS.put("filterbar.query", "查询");
         DEFAULTS.put("filterbar.reset", "重置");
+        DEFAULTS.put("form.field.upload-failed", "{0} 个文件，{1} 个失败");
+        DEFAULTS.put("form.field.upload-summary", "{0} 个文件");
         DEFAULTS.put("form.validation.cross.date-after", "{0} 必须晚于 {1}");
         DEFAULTS.put("form.validation.cross.equals", "{0} 与 {1} 不一致");
         DEFAULTS.put("form.validation.date", "{0}日期格式应为 yyyy-MM-dd");
@@ -1885,6 +1887,13 @@ public final class AstMessages {
         "demo.devicemonitor.m-pressure", "demo.devicemonitor.m-takt",
     };
 
+    /** i18n 批 14 新增键（2；2026-09-30 AstUpload 队列摘要联动：AstDynamicForm UPLOAD
+     *  字段摘要行「N 个文件 / N 个文件，M 个失败」——BATCH14，与并行 wizard 分支键前缀
+     *  不同无冲突）：三包齐落断言用。 */
+    private static final String[] BATCH14_KEYS = {
+        "form.field.upload-failed", "form.field.upload-summary",
+    };
+
     /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 四级取值链 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
     public static void main(String[] args) {
         // ① zh 默认值（基础包 = zh-CN 内容）
@@ -1994,6 +2003,11 @@ public final class AstMessages {
         assert "热处理炉（OVEN-02）处于故障状态，请派工检修"
                 .equals(getFmt("demo.devicemonitor.fault-toast", "热处理炉", "OVEN-02"))
                 : "zh demo.devicemonitor.fault-toast=" + getFmt("demo.devicemonitor.fault-toast", "热处理炉", "OVEN-02");
+        // 批 14 锚点（AstUpload 队列摘要联动：DynamicForm UPLOAD 字段摘要行；数值槽传字符串防千位分组）
+        assert "3 个文件".equals(getFmt("form.field.upload-summary", "3"))
+                : "zh form.field.upload-summary(3)=" + getFmt("form.field.upload-summary", "3");
+        assert "2 个文件，1 个失败".equals(getFmt("form.field.upload-failed", "2", "1"))
+                : "zh form.field.upload-failed(2,1)=" + getFmt("form.field.upload-failed", "2", "1");
         Locale zhDefault = getLocale();
         assert Locale.SIMPLIFIED_CHINESE.equals(zhDefault) : "默认 locale 应为 zh-CN: " + zhDefault;
 
@@ -2080,6 +2094,11 @@ public final class AstMessages {
                 : "en demo.component.spcpage=" + get("demo.component.spcpage");
         assert "Device monitor wall".equals(get("demo.component.devicemonitor"))
                 : "en demo.component.devicemonitor=" + get("demo.component.devicemonitor");
+        // 批 14 锚点（AstUpload 队列摘要联动：DynamicForm UPLOAD 字段摘要行）
+        assert "3 files".equals(getFmt("form.field.upload-summary", "3"))
+                : "en form.field.upload-summary(3)=" + getFmt("form.field.upload-summary", "3");
+        assert "2 files, 1 failed".equals(getFmt("form.field.upload-failed", "2", "1"))
+                : "en form.field.upload-failed(2,1)=" + getFmt("form.field.upload-failed", "2", "1");
         for (String k : KEYS) {
             String v = get(k);
             if ("pagination.page".equals(k)) {
@@ -2191,6 +2210,9 @@ public final class AstMessages {
         for (String k : BATCH13_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 13 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH14_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 14 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -2233,6 +2255,9 @@ public final class AstMessages {
         }
         for (String k : BATCH13_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 13 键不得为空串: " + k;
+        }
+        for (String k : BATCH14_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 14 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {
