@@ -1364,6 +1364,8 @@ public final class AstMessages {
         DEFAULTS.put("form.validation.phone", "手机号格式不正确");
         DEFAULTS.put("form.validation.range", "{0} 必须在 {1} 与 {2} 之间");
         DEFAULTS.put("form.validation.required", "{0}不能为空");
+        DEFAULTS.put("formdialog.saving", "保存中…");
+        DEFAULTS.put("formdialog.submit", "提交");
         DEFAULTS.put("messagebox.button.cancel", "取消");
         DEFAULTS.put("messagebox.button.ok", "确定");
         DEFAULTS.put("messagebox.question.title", "确认");
@@ -1583,6 +1585,12 @@ public final class AstMessages {
         "filterbar.query", "filterbar.reset",
     };
 
+    /** i18n 批 7 新增键（2；2026-09-30 组合层首期：AstFormDialog Spec 驱动弹窗表单。
+     *  取消按钮复用 messagebox.button.cancel，不另立键）：三包齐落断言用。 */
+    private static final String[] BATCH7_KEYS = {
+        "formdialog.submit", "formdialog.saving",
+    };
+
     /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 四级取值链 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
     public static void main(String[] args) {
         // ① zh 默认值（基础包 = zh-CN 内容）
@@ -1629,6 +1637,11 @@ public final class AstMessages {
                 : "zh filterbar.query=" + get("filterbar.query");
         assert "重置".equals(get("filterbar.reset"))
                 : "zh filterbar.reset=" + get("filterbar.reset");
+        // 批 7 锚点：FormDialog 提交按钮/异步 loading 文案
+        assert "提交".equals(get("formdialog.submit"))
+                : "zh formdialog.submit=" + get("formdialog.submit");
+        assert "保存中…".equals(get("formdialog.saving"))
+                : "zh formdialog.saving=" + get("formdialog.saving");
         Locale zhDefault = getLocale();
         assert Locale.SIMPLIFIED_CHINESE.equals(zhDefault) : "默认 locale 应为 zh-CN: " + zhDefault;
 
@@ -1667,6 +1680,11 @@ public final class AstMessages {
                 : "en filterbar.query=" + get("filterbar.query");
         assert "Reset".equals(get("filterbar.reset"))
                 : "en filterbar.reset=" + get("filterbar.reset");
+        // 批 7 锚点（组合层 FormDialog）
+        assert "Submit".equals(get("formdialog.submit"))
+                : "en formdialog.submit=" + get("formdialog.submit");
+        assert "Saving…".equals(get("formdialog.saving"))
+                : "en formdialog.saving=" + get("formdialog.saving");
         for (String k : KEYS) {
             String v = get(k);
             if ("pagination.page".equals(k)) {
@@ -1757,6 +1775,9 @@ public final class AstMessages {
         for (String k : BATCH6_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 6 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH7_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 7 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -1778,6 +1799,9 @@ public final class AstMessages {
         }
         for (String k : BATCH6_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 6 键不得为空串: " + k;
+        }
+        for (String k : BATCH7_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 7 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {
