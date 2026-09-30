@@ -12,7 +12,7 @@
 | README 索引 | `README.md` 组件表行（链接文档页或「—」） |
 | Showcase | `ComponentShowcase` 页内演示入口 |
 
-## 已覆盖（组件文档页 57 = 46 既有 + 2 新增（B3）+ 1（Table 收尾）+ 6（批次 B：Form/Cascader/Tree/Dialog/Message/MessageBox）+ 2（组合层 CrudPage/FormDialog，2026-09-30）；另有框架页 8 篇，含 README 索引）
+## 已覆盖（组件文档页 59 = 46 既有 + 2 新增（B3）+ 1（Table 收尾）+ 6（批次 B：Form/Cascader/Tree/Dialog/Message/MessageBox）+ 2（组合层 CrudPage/FormDialog，2026-09-30）+ 2（组合层批二 KpiBoard/MasterDetailView，2026-09-30）；另有框架页 8 篇，含 README 索引）
 
 图表族（19）：BarChart、LineChart、PieChart、Sparkline、RadarChart、ScatterChart、Gauge、
 Funnel、Heatmap、CalendarHeatmap、Treemap、SankeyChart、CandlestickChart、BoxPlotChart、
@@ -45,6 +45,14 @@ async-and-throttle、i18n、printing、custom-component。
 - **AstFormDialog**：selfCheck ✓（同上路径 formdialog）/ 文档页 ✓（formdialog.md，
   SubmitListener 契约 + setAsync + 九类型清单）/ README 索引 ✓ /
   Showcase ✓（聚合组件·弹窗表单）；
+- **AstKpiBoard**（批二）：selfCheck ✓（同上路径 kpiboard，build.bat 挂项由主线补）/
+  文档页 ✓（kpiboard.md，KpiCardSpec 链式 + delta AA 派生色 + setKpis 整组刷新 +
+  V1 边界）/ README 索引 ✓ / Showcase ✓（聚合组件·指标墙，4 列×3 卡 + 刷新数据 +
+  卡点击 toast）；
+- **AstMasterDetailView**（批二）：selfCheck ✓（同上路径 masterview，build.bat
+  挂项由主线补）/ 文档页 ✓（masterview.md，选择联动三路统一 + renderer 兜底契约 +
+  V1 内存边界）/ README 索引 ✓ / Showcase ✓（聚合组件·主从视图，物料 12 行 +
+  描述列表联动 + 清除选择）；
 - **AstFilterBar**：selfCheck ✓ / 文档页 —（无独立页，经 crudpage.md「FilterBar 联动」
   节覆盖规格/值类型/事件边界）/ README 索引 —/ Showcase ✓（经 CrudPage 节
   setFilterFields 声明接线真实实例化，TEXT/SELECT/DATE 三控件）；
