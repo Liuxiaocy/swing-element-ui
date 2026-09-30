@@ -122,3 +122,45 @@ public class AstMasterDetailView extends org.swelement.framework.AstContainerCom
 ### 批二不做（留档）
 
 KpiBoard 的 loader/实时通道（setKpis 重放已覆盖）、master 侧 loader/分页（批三 MES 件评估）、虚拟滚动大 master。
+
+---
+
+## 批三追加（2026-09-30 · MES 领域件，吃批一/二地基）：AstSpcAnalysisPage + AstDeviceMonitorView
+
+### AstSpcAnalysisPage（Page 后缀，SPC 质量分析工作台）
+
+```java
+public class AstSpcAnalysisPage extends org.swelement.framework.AstContainerComponent {
+    public AstSpcAnalysisPage()                       // 布局：顶控制条 + 中控制图 + 底判异/能力面板
+    public void setSamples(double[] samples)          // 主数据（I 图口径；X̄-R 由 setSubgroupSize 切）
+    public void setSubgroupSize(int n)                // 透传 AstControlChart（0=I 模式）
+    public void setShowMr(boolean b)                  // 透传（I-MR；与子组互斥由底层 IAE 兜底）
+    public void setViolationRules(org.swelement.chart.SpcStatistics.SpcRule... rules)  // 透传
+    public void setLslUsl(double lsl, double usl)     // 规格限 → 底部能力面板 Cp/Cpk + 直方图叠加参考线
+    public void setSampleLabels(java.util.List<String> labels)  // 类目标签（时间戳/批次号）
+    // 底部自动：判异清单表（AstTable：样本号/违规规则/Nelson 编号）+ 能力面板（AstDescriptions：Cp/Cpk/σ̂/均值）+ 违规点占比
+}
+```
+组合：AstControlChart（主图全能力）+ AstSegmented（I-MR/X̄-R 模式切换）+ AstTable（判异清单）+ AstDescriptions（能力摘要）。**不重复实现统计**——全部经 SpcStatistics 既有公开口径（violatedRulesAt/getViolations/cp 等）。
+
+### AstDeviceMonitorView（View 后缀，设备监控墙）
+
+```java
+public class AstDeviceMonitorView extends org.swelement.framework.AstContainerComponent {
+    public static final class DeviceSpec {
+        public DeviceSpec(String id, String name)
+        public DeviceSpec metric(String label, double value, String unit)   // 可多次：多指标
+        public DeviceSpec status(DeviceStatus s)             // RUNNING/IDLE/FAULT/OFFLINE
+        public DeviceSpec trend(String metricLabel, double... points)      // 指标迷你趋势
+    }
+    public AstDeviceMonitorView(int columns)                  // 卡墙栅格（同 KpiBoard 列 clamp）
+    public void addDevice(DeviceSpec spec) / setDevices(List<DeviceSpec>)   // 整组刷新
+    public void updateMetric(String deviceId, String metricLabel, double value)  // 实时单点更新（不重建卡）
+    public void setStatus(String deviceId, DeviceStatus s)
+    public void setOnDeviceClick(java.util.function.Consumer<String> deviceId)
+    public int getFaultCount()                                // FAULT 计数（顶部汇总徽标用）
+}
+```
+组合：AstCard×N（设备卡：状态灯 token 色 + 名称 + 指标行 + sparkline）+ 卡头状态徽标（RUNNING=success 系/RUNNING 呼吸可选不做/FAULT=danger 系脉动/idle=info 系/offline=textSecondary）+ FAULT 卡自动置顶？不做（顺序保持）。**实时通道**：updateMetric 单点改 Statistic 值（400ms 滚动复用）+ trend 尾追。
+
+两件均：组合层依赖单向；i18n 前缀 `spcpage.*`/`devicemonitor.*`；selfCheck 含像素与联动断言；demo/文档/门禁 +2（152→154）收尾批同前两批范式。
