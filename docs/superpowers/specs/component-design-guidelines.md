@@ -212,7 +212,7 @@ ElementTheme.assertContrast(disabledFg, disabledBg, "Xxx disabled");
 
 以下两条坑来自 spec O4.2（2026-09-12-smoothness-optimization-design.md），现阶段仅备案不实施；实际出现对应症状时按此防护落地：
 
-- **动画残影**：HiDPI 非整数缩放（如 125%/150%）下，逐帧动画若做脏区重绘（`repaint(dirtyRect)`），小数像素映射会在旧帧边界留下残影——防护：动画期间改整组件重绘（`repaint()`），动画结束再恢复脏区优化。
+- **动画残影**：HiDPI 非整数缩放（如 125%/150%）下，逐帧动画若做脏区重绘（`repaint(dirtyRect)`），小数像素映射会在旧帧边界留下残影——防护：动画期间改整组件重绘（`repaint()`），动画结束再恢复脏区优化。〔已落地（M3#16，perf/perf2-dirtyrect）：`AnimationManager.register` 四参重载的通道级脏区统一采用「自动回退整绘」案——`fractionalScreenScale()`（`Toolkit.getScreenResolution() % 96 != 0`，进程内缓存）判定非整数缩放或无法判定时，所有脏区通道每帧回退整绘，残影在源头不可达。〕
 - **1px 线条发虚**：非整数缩放下逻辑 1px 线条落在两个物理像素之间，渲染发虚——防护：按物理像素画（FlatLaf `HiDPIUtils.paintAtScale1x` 思想：先平移到整数物理像素坐标再绘制边框/分隔线，保证锐利）。
 
 ## 设计理念（2026-09-14 确立，所有新组件与改动必须遵循）
