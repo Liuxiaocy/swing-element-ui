@@ -4,6 +4,7 @@ import org.swelement.core.ElementTheme;
 import org.swelement.framework.util.AstMessages;
 import org.swelement.ui.AstButton;
 import org.swelement.ui.AstColumn;
+import org.swelement.ui.AstDatePicker;
 import org.swelement.ui.AstDialog;
 import org.swelement.ui.AstMessageBox;
 import org.swelement.ui.AstNotification;
@@ -34,6 +35,7 @@ import java.awt.event.MouseEvent;
 import java.awt.event.MouseListener;
 import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -69,7 +71,9 @@ import java.util.function.IntConsumer;
  * 由分页器前端切片，filterParams 对全量做<b>包含匹配</b>过滤）。两 setter 后调者生效且页号回 1；
  * loader 在途回填被序号作废（快速翻页/查询不串页）。<b>load 抛异常/返回 null →
  * {@code AstNotification.error}（宿主 = 页面窗口祖先），当前数据与页号不动</b>；内存过滤语义：
- * 参数键先按列标题定位列（命中则只对该列做不区分大小写包含匹配），无同名列则对整行任意列匹配。</p>
+ * 参数键先按列标题定位列（命中则只对该列做不区分大小写包含匹配），无同名列则对整行任意列匹配；
+ * 参数值与单元格做<b>类型对齐</b>——Number 参数数值包含（规范化后，非数字单元格回退串包含）、
+ * LocalDate 参数双向 ISO 化后包含（LocalDate / ISO 串〔含日期时间前缀〕/ java.util.Date 系单元格）。</p>
  *
  * <p><b>CRUD 三通道</b>：{@link #onCreate} 工具栏出现 PRIMARY「新增」按钮（toolbar 槽空则自动建
  * {@code AstRow}；已设 AstRow 工具行则复用追加，非 AstRow 自定义工具栏抛 {@code IllegalStateException}
@@ -344,8 +348,26 @@ public class AstCrudPage extends AstListPage {
         return true;
     }
 
-    /** 参数匹配：键先按列标题定位（只查该列），无同名列则任意列；不区分大小写包含。 */
+    /** 参数匹配：键先按列标题定位（只查该列），无同名列则任意列；不区分大小写包含。
+     *  类型对齐（FilterBar 值类型）：参数为 Number → 数值包含（单元格串 parse 为 double 后
+     *  规范化串包含，parse 失败回退串包含）；参数为 LocalDate → 双向 ISO 化后串包含
+     *  （单元格 LocalDate/ISO 串〔含日期时间前缀〕/java.util.Date 系，其余回退串包含）。
+     *  动机：Double 参数 String.valueOf 得 "18.0"，对整型单元格 "18" 的直接串包含恒 false。 */
     private boolean cellMatches(Object[] row, String label, Object value) {
+        if (value instanceof Number) {
+            String needle = numericString(((Number) value).doubleValue());
+            Integer col = columnIndexOf(label);
+            if (col != null) return col < row.length && numericCellMatches(row[col], needle);
+            for (Object cell : row) if (numericCellMatches(cell, needle)) return true;
+            return false;
+        }
+        if (value instanceof LocalDate) {
+            String needle = value.toString();               // ISO yyyy-MM-dd
+            Integer col = columnIndexOf(label);
+            if (col != null) return col < row.length && dateCellMatches(row[col], needle);
+            for (Object cell : row) if (dateCellMatches(cell, needle)) return true;
+            return false;
+        }
         String needle = String.valueOf(value).toLowerCase(java.util.Locale.ROOT);
         if (needle.isEmpty()) return true;
         Integer col = columnIndexOf(label);
@@ -354,6 +376,49 @@ public class AstCrudPage extends AstListPage {
         }
         for (Object cell : row) if (containsIgnoreCase(cell, needle)) return true;
         return false;
+    }
+
+    /** 数值包含：单元格 Number 直取 / 串可 parse 则 parse，双方规范化（18.0→"18"）后包含；
+     *  串不可 parse（如 "18A"）回退原串包含（宽松筛选口径）。 */
+    private static boolean numericCellMatches(Object cell, String canonicalNeedle) {
+        if (cell == null) return false;
+        if (cell instanceof Number) {
+            return numericString(((Number) cell).doubleValue()).contains(canonicalNeedle);
+        }
+        String s = String.valueOf(cell).trim();
+        try {
+            return numericString(Double.parseDouble(s)).contains(canonicalNeedle);
+        } catch (NumberFormatException e) {
+            return s.toLowerCase(java.util.Locale.ROOT).contains(canonicalNeedle);
+        }
+    }
+
+    /** 数值规范化串：整值域内去小数点（18.0→"18"），与 FilterBar NUMBER 默认值归一同式。 */
+    private static String numericString(double d) {
+        if (d == Math.rint(d) && !Double.isInfinite(d) && Math.abs(d) < 1e15) {
+            return String.valueOf((long) d);
+        }
+        return String.valueOf(d);
+    }
+
+    /** 日期包含：单元格 LocalDate / ISO 串（含日期时间串前缀）/ java.util.Date 系（默认时区
+     *  yyyy-MM-dd 格式化）双向 ISO 化后包含；其余回退原串包含。 */
+    private static boolean dateCellMatches(Object cell, String isoNeedle) {
+        if (cell == null) return false;
+        if (cell instanceof LocalDate) return cell.toString().contains(isoNeedle);
+        if (cell instanceof java.util.Date) {
+            return new java.text.SimpleDateFormat("yyyy-MM-dd").format((java.util.Date) cell)
+                    .contains(isoNeedle);
+        }
+        String s = String.valueOf(cell).trim();
+        if (s.length() >= 10) {
+            try {
+                return LocalDate.parse(s.substring(0, 10)).toString().contains(isoNeedle);
+            } catch (java.time.format.DateTimeParseException ignore) {
+                // 非日期串 → 回退
+            }
+        }
+        return s.toLowerCase(java.util.Locale.ROOT).contains(isoNeedle);
     }
 
     private Integer columnIndexOf(String title) {
@@ -475,6 +540,13 @@ public class AstCrudPage extends AstListPage {
      * {@code AstMessageBox.confirm}「确认删除选中的 N 行？」→ 确认后回调 cb 收选中 rawRows、
      * 完成自动 {@link #reload}；取消不动。未选中点击删除仅提示不弹确认。
      *
+     * <p><b>数据源更新责任在回调方</b>：回调收行号后须自行更新数据，否则 reload 后被删行
+     * 会回来——loader 模式由回调内重取数据 + 完成后的自动 {@link #reload} 覆盖（或回调内
+     * 自行 {@link #reload}）；<b>内存模式 reload 只是重切原 memoryRows，被删行必然「复活」</b>
+     * ——回调内改调 {@link #removeMemoryRows}(rawRows)（便捷闭环）或 {@link #setData} 重灌全量。
+     * 确认期间数据被刷新（在途异步装载回填/翻页/查询）则确认作废：提示重新选择、不执行
+     * 回调（防错删，见类注释）。</p>
+     *
      * @param cb 删除执行体（非 null）
      * @return this（链式）
      * @throws IllegalArgumentException cb 为 null
@@ -485,6 +557,41 @@ public class AstCrudPage extends AstListPage {
         selectionMode = SELECTION_MULTIPLE;      // 删除通道契约：MULTI 选择
         applySelectionMode();
         ensureDeleteButton();
+        return this;
+    }
+
+    /**
+     * 内存模式删除便捷通道：按<b>数据视图行号</b>（与 {@link #setDeleteConfirm} 回调收到的
+     * rawRows、{@code getSelectedRows/getValueAt} 同一索引空间）从内存全量中移除对应行并
+     * 重切片（页号回 1，与 {@link #setData} 同款语义）。行定位经「当前过滤视图 + 当前页
+     * 偏移」映射回底层行对象后<b>按对象身份</b>从 memoryRows 移除（Object[] 的 equals 即
+     * 身份）；越界/重复行号安全忽略（重复去重、越界跳过）。
+     *
+     * <p>删除闭环一行式：{@code page.setDeleteConfirm(rawRows -> page.removeMemoryRows(rawRows));}
+     * ——回调即删，其后的自动 reload 重切已更新的内存全量，被删行不再「复活」。</p>
+     *
+     * @param rawRows 数据视图行号（非 null；空数组为无害 no-op）
+     * @return this（链式）
+     * @throws IllegalArgumentException rawRows 为 null
+     * @throws IllegalStateException 非 内存模式（loader 模式内存全量不在档——回调内请重取数据）
+     */
+    public AstCrudPage removeMemoryRows(int[] rawRows) {
+        if (rawRows == null) throw new IllegalArgumentException("rows must not be null");
+        if (memoryRows == null) {
+            throw new IllegalStateException(
+                    "removeMemoryRows 仅内存模式可用（先 setData；loader 模式请在删除回调中重取数据）");
+        }
+        if (rawRows.length == 0) return this;
+        List<Object[]> source = filteredMemory();
+        int pageSize = pager.getPageSize();
+        int from = (pager.getCurrentPage() - 1) * pageSize;
+        List<Object[]> doomed = new ArrayList<Object[]>();
+        for (int r : rawRows) {
+            int idx = from + r;
+            if (r >= 0 && idx >= 0 && idx < source.size()) doomed.add(source.get(idx));
+        }
+        memoryRows.removeAll(doomed);          // Object[] equals 即身份：精确移除映射到的底层行
+        restartAtFirstPage();
         return this;
     }
 
@@ -977,6 +1084,62 @@ public class AstCrudPage extends AstListPage {
         sleep(400);
         assert deleted.size() == 1 : "取消不应回调, got " + deleted.size();
 
+        // ---- ⒓-2 P2：内存模式删除闭环——removeMemoryRows 按视图行号移除且不「复活」 ----
+        try { page.removeMemoryRows(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "removeMemoryRows(null) 应 IAE"; threw = false;
+        page.getPagination().setCurrentPage(2);          // 第 2 页：行11..行20
+        assert "行11".equals(page.getTable().getValueAt(0, 0)) : "P2 前置：第 2 页 行11";
+        page.removeMemoryRows(new int[]{ 0, 2 });        // 视图行 0、2 = 行11、行13
+        assert page.getPagination().getCurrentPage() == 1 : "删除后页号回 1（setData 同款语义）";
+        assert page.getPagination().getTotalCount() == 23
+                : "内存全量应 25-2=23, got " + page.getPagination().getTotalCount();
+        assert "行1".equals(page.getTable().getValueAt(0, 0)) : "回第 1 页首行 行1";
+        // 被删行确已从内存全量消失（过滤单行计数）、未选行保留
+        kw.setText("行11"); queryBtn.doClick();
+        assert page.getPagination().getTotalCount() == 0 : "行11 应已删除";
+        kw.setText("行13"); queryBtn.doClick();
+        assert page.getPagination().getTotalCount() == 0 : "行13 应已删除";
+        kw.setText("行12"); queryBtn.doClick();
+        assert page.getPagination().getTotalCount() == 1 : "未选行 行12 应保留";
+        resetBtn.doClick();
+        assert page.getPagination().getTotalCount() == 23 : "重置后全量 23";
+        // 闭环链路：setDeleteConfirm 回调内 removeMemoryRows → 自动 reload 重切新全量，不复活
+        final List<int[]> memDeleted = new ArrayList<int[]>();
+        page.setDeleteConfirm(new Consumer<int[]>() {
+            public void accept(int[] rawRows) {
+                memDeleted.add(rawRows.clone());
+                page.removeMemoryRows(rawRows);          // 回调方负责更新数据源（内存模式便捷通道）
+            }
+        });
+        page.getTable().setSelectedRows(new int[]{ 4, 5 });
+        deleteBtn.doClick();
+        AstButton memOk = null;
+        for (int i = 0; i < 40 && memOk == null; i++) { sleep(100); memOk = findDialogPrimaryButton(); }
+        assert memOk != null : "闭环删除 confirm 应弹出";
+        memOk.doClick();
+        sleep(400);
+        assert memDeleted.size() == 1 && memDeleted.get(0).length == 2
+                && memDeleted.get(0)[0] == 4 && memDeleted.get(0)[1] == 5
+                : "闭环回调应收视图行 {4,5}, got " + Arrays.deepToString(memDeleted.toArray());
+        assert page.getPagination().getTotalCount() == 21
+                : "回调内 removeMemoryRows + 自动 reload 后不复活：全量应 21, got "
+                + page.getPagination().getTotalCount();
+        kw.setText("行5"); queryBtn.doClick();
+        assert page.getPagination().getTotalCount() == 0 : "被删行 行5 不应复活";
+        resetBtn.doClick();
+        // loader 模式（内存全量不在档）调用 → ISE
+        final AstCrudPage loaderOnly = new AstCrudPage();
+        loaderOnly.setColumns(new AstTableColumn("名称", 120));
+        loaderOnly.setDataLoader(new DataLoader() {
+            public PageResult load(int p, int ps, Map<String, Object> params) {
+                return new PageResult(new ArrayList<Object[]>(), 0);
+            }
+        });
+        sleep(400);
+        try { loaderOnly.removeMemoryRows(new int[]{ 0 }); }
+        catch (IllegalStateException e) { threw = true; }
+        assert threw : "loader 模式 removeMemoryRows 应 ISE（内存全量不在档）";
+
         // ---- ⒀ DirtyBar 全流程：真实编辑会话→出现计数→提交消失/放弃消失 → disabled 回退 ----
         assert page.getTable().getDirtyRows().length == 0 : "前置无脏行";
         editCell(inner, 0, 0, "行1改");
@@ -1045,6 +1208,48 @@ public class AstCrudPage extends AstListPage {
         org.swelement.ui.AstListPage.bind(bindTable, bindPager, bindRows30, 10);
         assert bindPager.getTotalCount() == 30 && bindTable.getRowCount() == 10 : "ui 别名 bind 仍可用";
 
+        // ---- ⑮-2 P2：内存过滤类型对齐——FilterBar NUMBER(Double)/DATE(LocalDate) 参数不再假阴性 ----
+        page.setColumns(new AstTableColumn("名称", 120), new AstTableColumn("数量", 80),
+                new AstTableColumn("日期", 90));
+        List<Object[]> typed = new ArrayList<Object[]>();
+        typed.add(new Object[]{ "甲", 18, LocalDate.of(2026, 9, 1) });
+        typed.add(new Object[]{ "乙", 185, LocalDate.of(2026, 9, 30) });
+        typed.add(new Object[]{ "丙", "18A", "2026-09-30 12:30" });   // 非数字单元格 / 日期时间串
+        typed.add(new Object[]{ "丁", 7, new java.util.Date(2026 - 1900, 8, 30) });   // java.util.Date 系单元格（toString 非 ISO）
+        page.setData(typed);
+        page.setFilterFields(
+                new AstFilterBar.FilterFieldSpec("数量", AstFilterBar.FilterFieldSpec.Type.NUMBER),
+                new AstFilterBar.FilterFieldSpec("日期", AstFilterBar.FilterFieldSpec.Type.DATE));
+        AstFilterBar typedBar = page.getFilterBarForTest();
+        JTextComponent numField = findText(typedBar);             // NUMBER 内嵌文本框（DatePicker 无 JTextComponent）
+        assert numField != null : "应能定位 NUMBER 内嵌文本框";
+        AstDatePicker dateField = findDatePicker(typedBar);
+        assert dateField != null : "应能定位 DATE 控件";
+        AstButton typedQuery = findPrimaryButton(typedBar);
+        // NUMBER：输入 85 → FilterBar 收集为 Double 85.0；单元格 185 应数值包含命中
+        //（旧实现 needle "85.0" 对 "185" 串包含恒 false —— 假阴性）；
+        // 数值包含语义与 TEXT 包含同构：18 命中 18 与 185，非数字单元格 "18A" 回退串包含仍命中。
+        numField.setText("85");
+        typedQuery.doClick();
+        assert page.getPagination().getTotalCount() == 1 && "乙".equals(page.getTable().getValueAt(0, 0))
+                : "NUMBER=85 应数值包含命中 185 一行, got " + page.getPagination().getTotalCount();
+        numField.setText("18");
+        typedQuery.doClick();
+        assert page.getPagination().getTotalCount() == 3
+                : "NUMBER=18 应命中 18/185/\"18A\" 三行（数值包含 + 非数字回退）, got "
+                + page.getPagination().getTotalCount();
+        // DATE：LocalDate 参数 ↔ LocalDate / ISO 串 / java.util.Date 系单元格 双向 ISO 化后包含
+        numField.setText("");
+        dateField.setDate(LocalDate.of(2026, 9, 30));
+        typedQuery.doClick();
+        assert page.getPagination().getTotalCount() == 3
+                : "DATE=2026-09-30 应命中 LocalDate/ISO串/java.sql.Date 三行, got "
+                + page.getPagination().getTotalCount();
+        // 清场：回内存常规现场（后续 i18n 断言不依赖筛选）
+        dateField.clear();
+        typedQuery.doClick();
+        page.setFilterFields(new AstFilterBar.FilterFieldSpec("名称", AstFilterBar.FilterFieldSpec.Type.TEXT));
+
         // ---- ⒃ i18n BATCH8（zh 默认 + en） ----
         assert "新增".equals(AstMessages.get("crudpage.create")) : "zh crudpage.create=" + AstMessages.get("crudpage.create");
         assert "删除".equals(AstMessages.get("crudpage.delete")) : "zh crudpage.delete";
@@ -1112,12 +1317,25 @@ public class AstCrudPage extends AstListPage {
         return null;
     }
 
+    /** BFS 定位容器子树内首个文本组件（AstInput 内嵌 JTextField 才是文档/动作事件源）。 */
     private static JTextComponent findText(Container root) {
         java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
         q.add(root);
         while (!q.isEmpty()) {
             Component c = q.poll();
             if (c instanceof JTextComponent) return (JTextComponent) c;
+            if (c instanceof Container) for (Component ch : ((Container) c).getComponents()) q.add(ch);
+        }
+        return null;
+    }
+
+    /** BFS 定位 FilterBar 子树内 DATE 控件（AstDatePicker）。 */
+    private static AstDatePicker findDatePicker(Container root) {
+        java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+        q.add(root);
+        while (!q.isEmpty()) {
+            Component c = q.poll();
+            if (c instanceof AstDatePicker) return (AstDatePicker) c;
             if (c instanceof Container) for (Component ch : ((Container) c).getComponents()) q.add(ch);
         }
         return null;

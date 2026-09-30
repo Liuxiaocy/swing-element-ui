@@ -33,13 +33,16 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 /**
  * 设备监控墙（组合层，场景后缀 <b>View</b>，spec 批三追加节）：{@link DeviceSpec}
  * 声明的设备卡 N 列栅格墙——MES 车间「一屏看全部机台状态」场景。每卡 = 状态徽标
  * （token 色圆点 + 状态文字）+ 设备名 + 指标行 + 可选趋势 sparkline；卡头状态与
- * 指标值均支持<b>不重建卡</b>的单点实时更新（{@link #setStatus} / {@link #updateMetric}）。
+ * 指标值均支持<b>不重建卡</b>的单点实时更新（{@link #setStatus} / {@link #updateMetric}，
+ * 两入口任意线程可调——非 EDT 自动 marshal 到 EDT）。
  *
  * <p><b>用法</b>：
  * <pre>
@@ -192,6 +195,8 @@ public class AstDeviceMonitorView extends AstContainerComponent {
      * 自绘行直接落值重绘（无滚动，见类 javadoc 裁定）。命中带 trend 的指标时新值
      * 追加入趋势序列（滑窗 {@link #MAX_TREND_POINTS}）。
      *
+     * <p><b>线程</b>：任意线程可调——非 EDT 调用自动 marshal 到 EDT 执行（EDT 上同步执行）。</p>
+     *
      * <p><b>静默忽略</b>：deviceId / metricLabel 为 null、未知设备、未知指标——不抛
      * 不重建、原值保持（实时数据源抖动不应炸 UI）。</p>
      *
@@ -199,16 +204,20 @@ public class AstDeviceMonitorView extends AstContainerComponent {
      * @param metricLabel 指标标签（{@link DeviceSpec#metric} 第一参）
      * @param value 新值
      */
-    public void updateMetric(String deviceId, String metricLabel, double value) {
+    public void updateMetric(final String deviceId, final String metricLabel, final double value) {
         if (deviceId == null || metricLabel == null) return;
-        DeviceCard card = byId.get(deviceId);
-        if (card == null) return;                       // 未知设备：静默忽略
-        card.updateMetric(metricLabel, value);
+        runOnEdt(new Runnable() { public void run() {
+            DeviceCard card = byId.get(deviceId);
+            if (card == null) return;                       // 未知设备：静默忽略
+            card.updateMetric(metricLabel, value);
+        }});
     }
 
     /**
      * 状态单点更新：状态点/徽标色与文字就地重绘（<b>不重建卡</b>），
      * {@link #getFaultCount()} 实时增减。
+     *
+     * <p><b>线程</b>：任意线程可调——非 EDT 调用自动 marshal 到 EDT 执行（EDT 上同步执行）。</p>
      *
      * <p><b>静默忽略</b>：deviceId 为 null 或未知设备——不抛、状态保持。</p>
      *
@@ -216,15 +225,23 @@ public class AstDeviceMonitorView extends AstContainerComponent {
      * @param s 新状态（非 null）
      * @throws IllegalArgumentException s 为 null
      */
-    public void setStatus(String deviceId, DeviceStatus s) {
+    public void setStatus(final String deviceId, final DeviceStatus s) {
         if (s == null) throw new IllegalArgumentException("status must not be null");
         if (deviceId == null) return;
-        DeviceCard card = byId.get(deviceId);
-        if (card == null) return;                       // 未知设备：静默忽略
-        if (card.status == s) return;
-        if (card.status == DeviceStatus.FAULT) faultCount--;
-        if (s == DeviceStatus.FAULT) faultCount++;
-        card.setStatus(s);
+        runOnEdt(new Runnable() { public void run() {
+            DeviceCard card = byId.get(deviceId);
+            if (card == null) return;                       // 未知设备：静默忽略
+            if (card.status == s) return;
+            if (card.status == DeviceStatus.FAULT) faultCount--;
+            if (s == DeviceStatus.FAULT) faultCount++;
+            card.setStatus(s);
+        }});
+    }
+
+    /** EDT 单线程落点：EDT 上同步执行，否则 invokeLater marshal（Swing 状态写回纪律）。 */
+    private static void runOnEdt(Runnable r) {
+        if (SwingUtilities.isEventDispatchThread()) r.run();
+        else SwingUtilities.invokeLater(r);
     }
 
     /**
@@ -871,9 +888,51 @@ public class AstDeviceMonitorView extends AstContainerComponent {
                     runSelfCheck();
                 } catch (Throwable t) { err[0] = t; }
             }});
+            if (err[0] == null) {
+                // P2 EDT 纪律子检跑在自检调用线程（非 EDT——invokeAndWait 已返回，
+                // 与既有「selfCheck 不得在 EDT 调用」前提一致）
+                try { runEdtDisciplineCheck(); } catch (Throwable t) { err[0] = t; }
+            }
         } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
         System.out.println("AstDeviceMonitorView self-check OK");
+    }
+
+    /**
+     * P2 EDT 纪律：updateMetric/setStatus 任意线程可调——非 EDT 调用必须 marshal 到 EDT。
+     * 钉住 EDT（invokeLater + CountDownLatch）后从非 EDT 直调两入口：值不得提前落地
+     * （RED：旧实现直接改字段立即生效），放行排空后生效（FIFO：marshal 排在钉柱之后，
+     * 校验 invokeAndWait 又排在其后——确定性无竞态）。
+     */
+    private void runEdtDisciplineCheck() throws Exception {
+        final AstDeviceMonitorView view = new AstDeviceMonitorView(1);
+        view.addDevice(new DeviceSpec("EDT-1", "线程纪律机")
+                .status(DeviceStatus.RUNNING).metric("a", 1, "").metric("b", 2, ""));
+        final DeviceCard card = view.cards.get(0);
+        final CountDownLatch edtPinned = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        SwingUtilities.invokeLater(new Runnable() { public void run() {
+            edtPinned.countDown();
+            try { release.await(5, TimeUnit.SECONDS); } catch (InterruptedException e) { }
+        }});
+        assert edtPinned.await(5, TimeUnit.SECONDS) : "EDT 钉柱应就位";
+        view.updateMetric("EDT-1", "a", 42);                // 非 EDT 调用：只许排队
+        view.setStatus("EDT-1", DeviceStatus.FAULT);
+        assert card.rows.getValue("a") != 42d
+                : "P2：非 EDT updateMetric 不得立即落地（须 marshal 到 EDT）";
+        assert card.status != DeviceStatus.FAULT
+                : "P2：非 EDT setStatus 不得立即落地（须 marshal 到 EDT）";
+        assert view.getFaultCount() == 0 : "P2：非 EDT setStatus 不得立即改故障计数";
+        release.countDown();
+        final Throwable[] err = {null};
+        SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                assert card.rows.getValue("a") == 42d : "P2：marshal 排空后 updateMetric 应生效";
+                assert card.status == DeviceStatus.FAULT : "P2：marshal 排空后 setStatus 应生效";
+                assert view.getFaultCount() == 1 : "P2：marshal 排空后故障计数应为 1";
+            } catch (Throwable t) { err[0] = t; }
+        }});
+        if (err[0] != null) throw new RuntimeException(err[0]);
     }
 
     private void runSelfCheck() {

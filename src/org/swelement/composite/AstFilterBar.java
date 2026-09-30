@@ -166,14 +166,20 @@ public class AstFilterBar extends AstContainerComponent {
      * 查询（PRIMARY）/重置（DEFAULT）按钮。
      *
      * @param specs 字段规格（可变参数；元素非 null；SELECT 须已 options）
-     * @throws IllegalArgumentException specs 为 null、元素为 null、SELECT 缺 options，
+     * @throws IllegalArgumentException specs 为 null、元素为 null、SELECT 缺 options、
+     *                                  <b>标签重复</b>（附重复标签——标签是 collectParams
+     *                                  的键与控件寻址键，重复会使首个控件被静默覆盖成死控件）、
      *                                  或默认值与类型不符（消息附标签与值）
      */
     public AstFilterBar(FilterFieldSpec... specs) {
         if (specs == null) throw new IllegalArgumentException("specs must not be null");
         this.specs = new ArrayList<FilterFieldSpec>();
+        java.util.Set<String> seenLabels = new java.util.HashSet<String>();
         for (FilterFieldSpec s : specs) {
             if (s == null) throw new IllegalArgumentException("spec must not be null");
+            if (!seenLabels.add(s.getLabel())) {
+                throw new IllegalArgumentException("duplicate filter label: " + s.getLabel());
+            }
             this.specs.add(s);
         }
         setLayout(new BorderLayout());
@@ -494,7 +500,20 @@ public class AstFilterBar extends AstContainerComponent {
         try { new AstFilterBar(new FilterFieldSpec("s", FilterFieldSpec.Type.SELECT)
                 .options(java.util.Arrays.asList("甲", "乙")).defaultValue("丙")); }
         catch (IllegalArgumentException e) { threw = true; }
-        assert threw : "SELECT 默认值不在 options 应 IAE";
+        assert threw : "SELECT 默认值不在 options 应 IAE"; threw = false;
+        // P2：重复标签（标签是 collectParams 键与 controls 寻址键——重复即静默覆盖，
+        // 首个控件成为死控件）构造期 IAE 附重复值
+        try { new AstFilterBar(new FilterFieldSpec("重复", FilterFieldSpec.Type.TEXT),
+                new FilterFieldSpec("重复", FilterFieldSpec.Type.SELECT)
+                        .options(java.util.Arrays.asList("甲", "乙"))); }
+        catch (IllegalArgumentException e) { threw = String.valueOf(e.getMessage()).contains("重复"); }
+        assert threw : "重复标签应 IAE 附标签值"; threw = false;
+        try { new AstFilterBar(new FilterFieldSpec("甲", FilterFieldSpec.Type.TEXT),
+                new FilterFieldSpec("乙", FilterFieldSpec.Type.SELECT)
+                        .options(java.util.Arrays.asList("1", "2")),
+                new FilterFieldSpec("甲", FilterFieldSpec.Type.DATE)); }
+        catch (IllegalArgumentException e) { threw = String.valueOf(e.getMessage()).contains("甲"); }
+        assert threw : "跨类型重复标签同样应 IAE";
 
         // ---- ⑵ 装配：控件数与类型（含默认值落位） ----
         final AstFilterBar bar = new AstFilterBar(

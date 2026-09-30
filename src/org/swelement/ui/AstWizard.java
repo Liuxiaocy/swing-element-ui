@@ -43,8 +43,10 @@ import java.util.List;
  *   <li>步骤条复用 {@link AstSteps}（横向；首步添加时创建，后续 addStep 重建并
  *       {@code setCurrent} 到当前位置——AstSteps.setSteps 会重置 current，故重建）；</li>
  *   <li>内容卡 CardLayout 按步骤索引切换，切换与步骤条同步；</li>
- *   <li>末步「下一步」按钮变「完成」：点击触发 {@link #setFinishAction} 的动作
- *       （未设置则无操作）；{@link #next()} 在末步返回 false（不隐式完成）；</li>
+ *   <li>末步「下一步」按钮变「完成」：点击先过<b>当前步（末步）校验器</b>（与 next()
+ *       同款口径，含错误行展示），通过才触发 {@link #setFinishAction} 的动作
+ *       （未设置则无操作）；{@link #next()} 在末步返回 false（不隐式完成）；
+ *       {@link #finish()} 为程序直连入口不做校验；</li>
  *   <li>前一步不做校验（标准向导语义）；</li>
  *   <li>校验失败错误行（内部件 {@code ErrorRow}，按钮栏上方）：dangerText 图标 + 文案
  *       （fillBlank 底 AA ≥4.5:1 双主题断言）+ 展开动画与一次性抖动（AstForm 错误行
@@ -181,6 +183,14 @@ public class AstWizard extends AstContainerComponent {
      */
     public boolean next() {
         if (current >= titles.size() - 1) return false;
+        if (!validateCurrentStep()) return false;
+        showStep(current + 1);
+        return true;
+    }
+
+    /** 当前步校验（next 与末步完成共用）：失败展示错误行（validateMessage 缺省兜底）返回
+     *  false；通过收起错误行返回 true。 */
+    private boolean validateCurrentStep() {
         StepValidator v = validators.get(current);
         if (v != null && !v.validateStep()) {
             String msg = v.validateMessage();
@@ -188,7 +198,6 @@ public class AstWizard extends AstContainerComponent {
             return false;
         }
         clearValidationError();
-        showStep(current + 1);
         return true;
     }
 
@@ -206,8 +215,10 @@ public class AstWizard extends AstContainerComponent {
     }
 
     /**
-     * 触发完成动作（末步「完成」按钮路径）：finishAction 未设置为无操作。
-     * 完成后不自动重置步骤（业务侧可自行 {@code showStep(0)} 或弃用组件）。
+     * 触发完成动作（末步「完成」按钮路径经 {@code onNextButton} 先过末步校验器后调用；
+     * 本方法为程序直连入口，不做校验——需要同款校验闸时请走按钮路径或先自行校验）：
+     * finishAction 未设置为无操作。完成后不自动重置步骤（业务侧可自行
+     * {@code showStep(0)} 或弃用组件）。
      */
     public void finish() {
         Runnable r = finishAction;
@@ -232,10 +243,14 @@ public class AstWizard extends AstContainerComponent {
         repaint();
     }
 
-    /** 「下一步/完成」按钮：末步触发完成动作，否则前进一步（校验失败由 next 阻止）。 */
+    /** 「下一步/完成」按钮：非末步前进一步（校验失败由 next 阻止）；末步（按钮=「完成」）
+     *  先过当前步校验器（与 next() 同款口径，含 validateMessage 错误行）——通过才 finish。 */
     private void onNextButton() {
-        if (current >= titles.size() - 1) finish();
-        else next();
+        if (current >= titles.size() - 1) {
+            if (validateCurrentStep()) finish();
+        } else {
+            next();
+        }
     }
 
     /** 按钮状态：上一步启用 = 非首步；下一步文案 = 末步「完成」。 */
@@ -590,6 +605,28 @@ public class AstWizard extends AstContainerComponent {
             assert wb.previous() : "上一步不受校验影响";
             assert wb.getCurrentStep() == 0 : "回退到步骤一";
             assert wb.errorRow.errorProgress() == 0f : "回退应收起错误行";
+
+            // f) 末步校验闸（P2）：完成按钮先过末步校验器（同 next() 口径）——false 阻止
+            //    finish + 错误行（validateMessage 文案）；通过才触发 finishAction 且收起错误行
+            AstWizard wfin = new AstWizard();
+            final int[] finGated = {0};
+            wfin.setFinishAction(new Runnable() { public void run() { finGated[0]++; } });
+            final boolean[] lastOk = {false};
+            wfin.addStep("一", new JPanel());
+            wfin.addStep("二", new JPanel(), new AstWizard.StepValidator() {
+                public boolean validateStep() { return lastOk[0]; }
+                public String validateMessage() { return "末步校验未通过"; }
+            });
+            assert wfin.next() : "到末步（步骤一无校验器）";
+            wfin.nextBtn.doClick();   // 末步按钮 = 「完成」：须先过末步校验器
+            assert finGated[0] == 0 : "P2：末步校验失败应阻止完成（不旁路触发 finishAction）";
+            assert wfin.getCurrentStep() == 1 : "P2：阻止后仍在末步";
+            assert "末步校验未通过".equals(wfin.errorRow.errorText())
+                    : "P2：末步校验失败应展示错误行, got " + wfin.errorRow.errorText();
+            lastOk[0] = true;
+            wfin.nextBtn.doClick();
+            assert finGated[0] == 1 : "P2：末步校验通过后应触发完成";
+            assert wfin.errorRow.errorProgress() == 0f : "P2：通过后错误行应收起";
 
             // e) 像素 + AA 双主题（错误行唯一视觉状态：dangerText 文案/图标 on fillBlank）
             final String savedThemeErr = org.swelement.core.theme.ThemeManager.getCurrent().getName();
