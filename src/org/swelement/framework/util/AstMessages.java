@@ -1459,6 +1459,12 @@ public final class AstMessages {
         DEFAULTS.put("crudpage.load-error-title", "加载失败");
         DEFAULTS.put("descriptions.accessible.name", "{0}：{1} 项");
         DEFAULTS.put("descriptions.title.default", "描述列表");
+        DEFAULTS.put("devicemonitor.empty", "暂无设备");
+        DEFAULTS.put("devicemonitor.status.fault", "故障");
+        DEFAULTS.put("devicemonitor.status.idle", "待机");
+        DEFAULTS.put("devicemonitor.status.offline", "离线");
+        DEFAULTS.put("devicemonitor.status.running", "运行中");
+        DEFAULTS.put("devicemonitor.status.unset", "未知");
         DEFAULTS.put("dynamicform.rule.invalid-format", "{0} 格式不正确");
         DEFAULTS.put("dynamicform.rule.must-check", "{0} 必须勾选");
         DEFAULTS.put("empty.default", "暂无数据");
@@ -1773,6 +1779,14 @@ public final class AstMessages {
         "demo.masterview.remark-a", "demo.masterview.remark-b", "demo.masterview.remark-c",
     };
 
+    /** i18n 批 12 新增键（6；2026-09-30 组合层批三：AstDeviceMonitorView 设备监控墙
+     *  ——状态五名〔四态 + 未设默认〕+ 空态描述）：三包齐落断言用。 */
+    private static final String[] BATCH12_KEYS = {
+        "devicemonitor.empty", "devicemonitor.status.fault", "devicemonitor.status.idle",
+        "devicemonitor.status.offline", "devicemonitor.status.running",
+        "devicemonitor.status.unset",
+    };
+
     /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 四级取值链 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
     public static void main(String[] args) {
         // ① zh 默认值（基础包 = zh-CN 内容）
@@ -1856,6 +1870,13 @@ public final class AstMessages {
                 : "zh demo.kpiboard.click-toast=" + getFmt("demo.kpiboard.click-toast", "今日产量");
         assert "已选中：M-001（铝锭 A356）".equals(getFmt("demo.masterview.select-echo", "M-001", "铝锭 A356"))
                 : "zh demo.masterview.select-echo=" + getFmt("demo.masterview.select-echo", "M-001", "铝锭 A356");
+        // 批 12 锚点（组合层批三 AstDeviceMonitorView 设备监控墙：空态/状态名）
+        assert "暂无设备".equals(get("devicemonitor.empty"))
+                : "zh devicemonitor.empty=" + get("devicemonitor.empty");
+        assert "故障".equals(get("devicemonitor.status.fault"))
+                : "zh devicemonitor.status.fault=" + get("devicemonitor.status.fault");
+        assert "未知".equals(get("devicemonitor.status.unset"))
+                : "zh devicemonitor.status.unset=" + get("devicemonitor.status.unset");
         Locale zhDefault = getLocale();
         assert Locale.SIMPLIFIED_CHINESE.equals(zhDefault) : "默认 locale 应为 zh-CN: " + zhDefault;
 
@@ -1921,6 +1942,13 @@ public final class AstMessages {
                 : "en demo.component.kpiboard=" + get("demo.component.kpiboard");
         assert "Master-detail view".equals(get("demo.component.masterview"))
                 : "en demo.component.masterview=" + get("demo.component.masterview");
+        // 批 12 锚点（组合层批三 AstDeviceMonitorView 设备监控墙：空态/状态名）
+        assert "No devices".equals(get("devicemonitor.empty"))
+                : "en devicemonitor.empty=" + get("devicemonitor.empty");
+        assert "Fault".equals(get("devicemonitor.status.fault"))
+                : "en devicemonitor.status.fault=" + get("devicemonitor.status.fault");
+        assert "Unknown".equals(get("devicemonitor.status.unset"))
+                : "en devicemonitor.status.unset=" + get("devicemonitor.status.unset");
         for (String k : KEYS) {
             String v = get(k);
             if ("pagination.page".equals(k)) {
@@ -2026,6 +2054,9 @@ public final class AstMessages {
         for (String k : BATCH11_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 11 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH12_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 12 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -2062,6 +2093,9 @@ public final class AstMessages {
         }
         for (String k : BATCH11_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 11 键不得为空串: " + k;
+        }
+        for (String k : BATCH12_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 12 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {
