@@ -1,10 +1,13 @@
 package org.swelement.core;
 
 import javax.swing.JComponent;
+import java.awt.Rectangle;
+import java.awt.Toolkit;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * 动画管理器，统一管理组件的所有命名动画。
@@ -50,6 +53,19 @@ public class AnimationManager {
     /** 已被驱动过（监听器已输出过帧）的动画名：有连续性，start/stop 走 playTo 续接。
      *  perf2-lazy：null = 从未 register，惰性分配同上。 */
     private Set<String> driven;
+    /**
+     * 通道级脏区供应商（M3#16 通道级脏矩形）：name → 该通道视觉变化像素全集的矩形。
+     * 未登记（三参 register / 四参传 null）的通道整绘——原语义零变化。
+     * perf2-lazy 同口径：null = 从未用四参 register，首次登记时分配。
+     */
+    private Map<String, java.util.function.Supplier<Rectangle>> dirtyBounds;
+    /**
+     * 通道上次提交的脏区记忆（新旧并集防残影）：动画物体位移时旧位置也要重绘，
+     * 每帧提交 {@code union(上次脏区, 本次供应商矩形)}。单调增长（run 内只增不减），
+     * 保证任意时刻的脏区 ⊇「上一次绘制帧矩形 ∪ 当前帧矩形」——见 {@link #repaintChannel}。
+     * 重新 register 同名通道时清除。与 {@link #dirtyBounds} 同批惰性分配。
+     */
+    private Map<String, Rectangle> lastDirty;
     private boolean disposed;
 
     /**
@@ -67,9 +83,13 @@ public class AnimationManager {
             throw new IllegalArgumentException("owner cannot be null");
         }
         this.owner = owner;
+        // perf2-lazy：五集合全惰性（dirtyBounds/lastDirty 首次四参 register 时分配——
+        // 纯展示组件与整绘通道场景一个都不建）
         this.animations = null;
         this.progress = null;
         this.driven = null;
+        this.dirtyBounds = null;
+        this.lastDirty = null;
         this.disposed = false;
     }
 
@@ -92,6 +112,39 @@ public class AnimationManager {
      * @return 创建的 Animator 实例
      */
     public Animator register(final String name, int durationMs, Easing easing) {
+        return register(name, durationMs, easing, null);
+    }
+
+    /**
+     * 注册命名动画并声明<b>通道级脏区</b>（M3#16），返回创建的 Animator。
+     *
+     * <p>与三参 {@link #register(String, int, Easing)} 的唯一差别：监听器每帧 update 时，
+     * 若满足下述全部条件，则以 {@code owner.repaint(union(上次脏区, 本次脏区))} 替代
+     * {@code owner.repaint()} 整绘：</p>
+     * <ul>
+     *   <li>供应商返回非 null 且与 owner 界相交非空；</li>
+     *   <li>owner 宽高均 &gt; 0（未布局完成时整绘）；</li>
+     *   <li>整数屏幕缩放（见 {@link #fractionalScreenScale()}——HiDPI 护栏）。</li>
+     * </ul>
+     * <p>任一条件不满足 → 整绘（与三参语义一致）。供应商须返回<b>该通道本帧视觉变化像素的
+     * 全集</b>矩形（组件坐标系）：位移类通道（指示器/滑块）交由管理器的 per-channel
+     * {@link #lastDirty} 新旧并集记忆防残影；供应商自身也可返回更大的包络（如起点∪终点）
+     * 换取更强裕度。绘制期间抛异常或返回越界矩形均安全：矩形先与 owner 界取交，空交整绘。</p>
+     *
+     * <p><b>像素不变论证</b>：脏区重绘只裁剪 repaint 范围（RepaintManager 按区调度），
+     * paintComponent 逻辑不变；单调并集记忆保证任意 paint 时刻提交的脏区 ⊇
+     * 「上次绘制帧矩形 ∪ 本次帧矩形」——progress 只经 update() 变化（setProgress 走整绘），
+     * 记忆包含每个输出过的帧矩形，故旧位置恒被覆盖，无残影。组件级两帧差分 +
+     * 双路 samePixels 断言见各接入组件 selfCheck。</p>
+     *
+     * @param name       动画名称
+     * @param durationMs 动画持续时间（毫秒）
+     * @param easing     缓动函数
+     * @param dirtyBounds 脏区供应商（每帧 update 时调用，EDT）；null = 整绘（三参语义）
+     * @return 创建的 Animator 实例
+     */
+    public Animator register(final String name, int durationMs, Easing easing,
+                             Supplier<Rectangle> dirtyBounds) {
         checkDisposed();
         // perf2-lazy：首次 register 时按需分配。三集合各自独立判空——setProgress 可能已
         // 单独分配 progress（非零写入），此处不得整组重建丢弃既有进度。
@@ -108,7 +161,7 @@ public class AnimationManager {
             public void update(float value) {
                 driven.add(name);
                 progress.put(name, value);
-                owner.repaint();
+                repaintChannel(name);
             }
         });
         anim.showingGate = owner::isShowing;   // perf-idle ④：循环动画在隐藏宿主上不再逐帧驱动
@@ -117,11 +170,75 @@ public class AnimationManager {
             old.stop(); // 覆盖时停掉旧动画器，避免其残帧继续污染同名进度
         }
         driven.remove(name); // 新动画器尚未驱动，无连续性
+        if (dirtyBounds != null) {
+            if (this.dirtyBounds == null) this.dirtyBounds = new HashMap<String, java.util.function.Supplier<Rectangle>>();
+            this.dirtyBounds.put(name, dirtyBounds);
+        } else if (this.dirtyBounds != null) {
+            this.dirtyBounds.remove(name);
+        }
+        if (this.lastDirty != null) this.lastDirty.remove(name); // 新通道无上次脏区
         if (!progress.containsKey(name)) {
             progress.put(name, 0f);
         }
         return anim;
     }
+
+    /**
+     * 通道帧重绘调度（M3#16 核心）：有脏区供应商且护栏全过 → 区域 repaint（新旧并集），
+     * 否则整绘（原行为）。护栏三条件见 {@link #register(String, int, Easing, Supplier)}。
+     *
+     * @param name 通道名
+     */
+    private void repaintChannel(String name) {
+        java.util.function.Supplier<Rectangle> supplier = dirtyBounds == null ? null : dirtyBounds.get(name);
+        if (supplier == null || fractionalScreenScale()
+                || owner.getWidth() <= 0 || owner.getHeight() <= 0) {
+            owner.repaint(); // 整绘：无供应商 / 非整数缩放回退（HiDPI 备案）/ 未布局
+            return;
+        }
+        Rectangle dirty = null;
+        Rectangle b = supplier.get();
+        if (b != null && b.width > 0 && b.height > 0) {
+            Rectangle clamped = b.intersection(new Rectangle(0, 0, owner.getWidth(), owner.getHeight()));
+            if (!clamped.isEmpty()) {
+                Rectangle last = lastDirty.get(name);
+                dirty = (last != null) ? last.union(clamped) : clamped;
+            }
+        }
+        if (dirty == null) {
+            owner.repaint(); // 供应商给不出有效脏区（null/空/全越界）→ 整绘兜底
+            return;
+        }
+        lastDirty.put(name, dirty);
+        owner.repaint(dirty.x, dirty.y, dirty.width, dirty.height);
+    }
+
+    /**
+     * 屏幕是否处于<b>非整数</b>缩放（HiDPI 护栏，M3#16）。
+     * <p>判定（备案条款的落地实现，见 docs/superpowers/specs/component-design-guidelines.md
+     * 「HiDPI 注意事项 · 动画残影」）：{@code Toolkit.getDefaultToolkit().getScreenResolution()}
+     * 与 96 的比值非整数（即 DPI 不是 96 的整数倍：120=125%、144=150% 等分数缩放）时，
+     * 小数像素映射会让区域重绘在旧帧边界留下残影——所有通道级脏区自动回退整绘；
+     * 100%/200%（96/192…）整数倍安全。无法判定（headless 等）按非整数处理（保守回退）。
+     * 进程内首次判定后缓存。</p>
+     *
+     * @return true = 非整数缩放（脏区回退整绘）；false = 整数缩放（脏区可用）
+     */
+    static boolean fractionalScreenScale() {
+        Boolean cached = fractionalScaleCache;
+        if (cached != null) return cached;
+        boolean frac;
+        try {
+            frac = Toolkit.getDefaultToolkit().getScreenResolution() % 96 != 0;
+        } catch (Throwable t) {
+            frac = true; // headless/无工具包环境无从判定——保守按非整数回退（=现行为整绘）
+        }
+        fractionalScaleCache = frac;
+        return frac;
+    }
+
+    /** {@link #fractionalScreenScale()} 的进程级缓存（null=未判定）。 */
+    private static volatile Boolean fractionalScaleCache;
 
     /**
      * 获取指定名称的动画器。
@@ -279,6 +396,8 @@ public class AnimationManager {
         animations = null;
         progress = null;
         driven = null;
+        dirtyBounds = null;
+        lastDirty = null;
         disposed = true;
     }
 
@@ -471,7 +590,143 @@ public class AnimationManager {
                 || !gm.get("spin").isRunning() : "门控用例收尾应清空时钟";
         gateFrame.dispose();
 
+        // ---- M3#16 通道级脏区：register 四参重载的 repaint 调度语义 ----
+        // 通过录制版 RepaintManager 断言提交给 RepaintManager 的脏区矩形（绕开 EDT 时序）：
+        // full repaint（Component.repaint() → repaint(0,0,w,h)）与区域 repaint 殊途同归
+        // addDirtyRegion(JComponent,int,int,int,int)，覆写一处即可全录。
+        javax.swing.RepaintManager savedRm = javax.swing.RepaintManager.currentManager(null);
+        RecordingRepaintManager rec = new RecordingRepaintManager();
+        javax.swing.RepaintManager.setCurrentManager(rec);
+        try {
+            JComponent dc = new javax.swing.JPanel();
+            dc.setSize(400, 300);
+            AnimationManager dm = new AnimationManager(dc);
+            boolean intScale = !fractionalScreenScale(); // 本机整数缩放才有区域路径，非整数回退整绘
+
+            // ① 三参 register：整绘（语义零变化）。断言后立即 stop——真实时钟仍会驱动
+            //    在飞动画产生额外 update，避免串扰后续 reset 后的录制。
+            rec.reset();
+            dm.register("full", 100, Easing::linear);
+            dm.get("full").go(0f, 1f); // begin() 同步输出首帧 update(from)
+            Rectangle full = new Rectangle(0, 0, 400, 300);
+            assert full.equals(rec.region(dc)) : "三参 register 应整绘, got " + rec.region(dc);
+            dm.get("full").stop();
+
+            // ② 四参 + 固定矩形：整缩放 → 区域；非整缩放 → 整绘（护栏回退）
+            rec.reset();
+            dm.register("fix", 100, Easing::linear, new Supplier<Rectangle>() {
+                public Rectangle get() { return new Rectangle(10, 20, 30, 40); }
+            });
+            dm.get("fix").go(0f, 1f);
+            Rectangle expectFix = intScale ? new Rectangle(10, 20, 30, 40) : full;
+            assert expectFix.equals(rec.region(dc))
+                    : "固定脏区应" + (intScale ? "按区域提交" : "回退整绘") + ", got " + rec.region(dc);
+            dm.get("fix").stop();
+
+            // ③ 新旧并集记忆：首帧 A，清录制，次帧 B → 提交 A∪B（旧位置防残影）
+            if (intScale) {
+                rec.reset();
+                final int[] bx = {10};
+                dm.register("mv", 100, Easing::linear, new Supplier<Rectangle>() {
+                    public Rectangle get() { return new Rectangle(bx[0], 5, 20, 20); }
+                });
+                dm.get("mv").go(0f, 1f);                 // 首帧：x=10
+                assert new Rectangle(10, 5, 20, 20).equals(rec.region(dc))
+                        : "首帧应提交供应商矩形, got " + rec.region(dc);
+                rec.reset();
+                bx[0] = 80;                               // 次帧：物体位移到 x=80
+                dm.get("mv").go(0f, 1f);                 // go 重启 → update(from) → 供应商现值
+                assert new Rectangle(10, 5, 90, 20).equals(rec.region(dc))
+                        : "次帧应提交新旧并集（旧位置防残影）, got " + rec.region(dc);
+                dm.get("mv").stop();
+                // 重新 register 同名通道：记忆清零，仅提交新矩形
+                rec.reset();
+                dm.register("mv", 100, Easing::linear, new Supplier<Rectangle>() {
+                    public Rectangle get() { return new Rectangle(200, 5, 20, 20); }
+                });
+                dm.get("mv").go(0f, 1f);
+                assert new Rectangle(200, 5, 20, 20).equals(rec.region(dc))
+                        : "重新 register 后记忆应清零, got " + rec.region(dc);
+                dm.get("mv").stop();
+            }
+
+            // ④ 供应商返回 null / 全越界矩形：整绘兜底
+            rec.reset();
+            dm.register("nullb", 100, Easing::linear, new Supplier<Rectangle>() {
+                public Rectangle get() { return null; }
+            });
+            dm.get("nullb").go(0f, 1f);
+            assert full.equals(rec.region(dc))
+                    : "null 脏区应整绘兜底, got " + rec.region(dc);
+            dm.get("nullb").stop();
+            rec.reset();
+            dm.register("outside", 100, Easing::linear, new Supplier<Rectangle>() {
+                public Rectangle get() { return new Rectangle(500, 500, 10, 10); }
+            });
+            dm.get("outside").go(0f, 1f);
+            assert full.equals(rec.region(dc)) : "全越界脏区应整绘兜底, got " + rec.region(dc);
+            dm.get("outside").stop();
+
+            // ⑤ 部分越界：与 owner 界取交后提交交集
+            if (intScale) {
+                rec.reset();
+                dm.register("clip", 100, Easing::linear, new Supplier<Rectangle>() {
+                    public Rectangle get() { return new Rectangle(390, 290, 50, 50); }
+                });
+                dm.get("clip").go(0f, 1f);
+                assert new Rectangle(390, 290, 10, 10).equals(rec.region(dc))
+                        : "越界部分应裁到 owner 界, got " + rec.region(dc);
+                dm.get("clip").stop();
+            }
+
+            // ⑥ owner 未布局（0 尺寸）：整绘护栏
+            JComponent zero = new javax.swing.JPanel();
+            AnimationManager zm = new AnimationManager(zero);
+            rec.reset();
+            zm.register("z", 100, Easing::linear, new Supplier<Rectangle>() {
+                public Rectangle get() { return new Rectangle(0, 0, 10, 10); }
+            });
+            zm.get("z").go(0f, 1f);
+            Rectangle zr = rec.region(zero);
+            assert zr == null || zr.isEmpty() || zr.width <= 1
+                    : "0 尺寸宿主整绘路径不应提交区域脏区, got " + zr;
+            // （0 尺寸下整绘 repaint 提交 0×0 矩形，RepaintManager 记为空——不与区域矩形混淆）
+            zm.get("z").stop();
+
+            // ⑦ dispose 后 dirty 表清空（get 路径无 NPE）
+            dm.dispose();
+        } finally {
+            javax.swing.RepaintManager.setCurrentManager(savedRm);
+        }
+
         System.out.println("AnimationManager self-check OK");
+    }
+
+    /**
+     * 自检辅助：录制版 RepaintManager——记录每个组件收到的 addDirtyRegion 并集矩形，
+     * 供 M3#16 脏区断言同步查询（绕开 EDT paintDirtyRegions 的时序竞争）。
+     */
+    private static final class RecordingRepaintManager extends javax.swing.RepaintManager {
+        private final Map<JComponent, Rectangle> regions = new HashMap<JComponent, Rectangle>();
+
+        @Override
+        public void addDirtyRegion(JComponent c, int x, int y, int w, int h) {
+            synchronized (regions) {
+                Rectangle cur = regions.get(c);
+                Rectangle add = new Rectangle(x, y, Math.max(0, w), Math.max(0, h));
+                regions.put(c, cur != null && !cur.isEmpty() ? cur.union(add) : add);
+            }
+            super.addDirtyRegion(c, x, y, w, h);
+        }
+
+        Rectangle region(JComponent c) {
+            synchronized (regions) {
+                Rectangle r = regions.get(c);
+                return r != null ? new Rectangle(r) : null;
+            }
+        }
+
+        void reset() { synchronized (regions) { regions.clear(); } }
     }
 
     /**

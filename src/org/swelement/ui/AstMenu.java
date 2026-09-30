@@ -143,10 +143,14 @@ public class AstMenu extends AstInteractiveComponent {
         // 主/子同档与 Element Plus 菜单一致，层级由缩进/指示条承载，不再靠字号区分）：
         // 原 UIManager.getFont("Label.font") = 12pt/LAF 族已先行 token 化。
         setFont(theme().getFontSmall());
-        anim.register("indX", theme().getAnimBase(), Easing::easeInOut);
-        anim.register("indW", theme().getAnimBase(), Easing::easeInOut);
-        anim.register("indY", theme().getAnimBase(), Easing::easeInOut);   // 竖向模式指示器（左竖条）
-        anim.register("indH", theme().getAnimBase(), Easing::easeInOut);
+        // M3#16 通道级脏区：指示器四通道共享同一供应商；hover_i/sh_i_s 行带供应商在
+        // addMenuItem/addSubMenu 注册（索引已知）；expand_i 通道改变布局几何（后续行整体
+        // 位移 + revalidate）→ 维持整绘；SubMenuItem("hover") 是弹层内 140×32 小组件，
+        // 全界重绘已够便宜 → 跳过（裁定见任务报告）。
+        anim.register("indX", theme().getAnimBase(), Easing::easeInOut, this::indicatorDirtyBounds);
+        anim.register("indW", theme().getAnimBase(), Easing::easeInOut, this::indicatorDirtyBounds);
+        anim.register("indY", theme().getAnimBase(), Easing::easeInOut, this::indicatorDirtyBounds);   // 竖向模式指示器（左竖条）
+        anim.register("indH", theme().getAnimBase(), Easing::easeInOut, this::indicatorDirtyBounds);
         subList.setOpaque(false);
         subList.setLayout(new BoxLayout(subList, BoxLayout.Y_AXIS));
         subPopup.getContent().add(subList, BorderLayout.CENTER);
@@ -235,8 +239,33 @@ public class AstMenu extends AstInteractiveComponent {
      */
     private void ensureItemChannel(String name, int durationMs) {
         if (!anim.has(name)) {
-            anim.register(name, durationMs, Easing::easeInOut);
+            anim.register(name, durationMs, Easing::easeInOut, itemDirtyBounds(name));
         }
+    }
+
+    /**
+     * 按通道名解析脏区供应商（M3#16 × perf2-lazy 语义合并：惰性注册 + 注册即带脏区）：
+     * {@code hover_N} → 项行带；{@code sh_N_M} → 子项行带；{@code expand_N} → null
+     * （展开是几何变化 + revalidate，维持整绘）。注册时机惰性（首次交互），但注册进去
+     * 的通道与 dirtyrect 批的构造期注册完全同款——脏区语义不因惰性而丢失。
+     */
+    private java.util.function.Supplier<Rectangle> itemDirtyBounds(String name) {
+        int us = name.indexOf('_');
+        if (us < 0) return null;
+        String kind = name.substring(0, us);
+        String rest = name.substring(us + 1);
+        if ("hover".equals(kind)) {
+            final int i = Integer.parseInt(rest);
+            return () -> entryHoverDirtyBounds(i);
+        }
+        if ("sh".equals(kind)) {
+            int us2 = rest.indexOf('_');
+            if (us2 < 0) return null;
+            final int i = Integer.parseInt(rest.substring(0, us2));
+            final int s = Integer.parseInt(rest.substring(us2 + 1));
+            return () -> subHoverDirtyBounds(i, s);
+        }
+        return null;   // expand_N：几何变化整绘
     }
 
     /**
@@ -249,6 +278,8 @@ public class AstMenu extends AstInteractiveComponent {
     public void addMenuItem(String label, Runnable action) {
         int idx = entries.size();
         entries.add(new Entry(label, action, idx));
+        // perf2-lazy × M3#16 合并口径：构造期不注册——首次悬停命中经 ensureItemChannel
+        // 注册，注册时经 itemDirtyBounds 自动带行带脏区（两分支语义并存）
         recomputePreferredSize();
         repaint();
     }
@@ -264,6 +295,8 @@ public class AstMenu extends AstInteractiveComponent {
     public void addSubMenu(String label, String[] subLabels, Runnable[] subActions) {
         int idx = entries.size();
         entries.add(new Entry(label, null, subLabels, subActions, idx));
+        // perf2-lazy × M3#16 合并口径：同 addMenuItem——expand/sh 通道首交互经
+        // ensureItemChannel 惰性注册（expand 走 itemDirtyBounds=null 整绘，几何变化语义）
         recomputePreferredSize();
         repaint();
     }
@@ -704,6 +737,52 @@ public class AstMenu extends AstInteractiveComponent {
         }
     }
 
+    // ==================== M3#16 通道级脏区供应商 ====================
+
+    /**
+     * 指示条脏区（indX/indW/indY/indH 四通道共享）：当前进度位置 ∪ 目标位置
+     * （{@link #indTargetY}/{@link #indTargetH}，横向复用为 x/宽）的全程包络——
+     * 本组件通道 progress 即<b>像素坐标</b>（slideIndicator 以 go(当前, 目标) 驱动），
+     * 插值全程落在两端点之间，floor/ceil 包络覆盖任一帧；管理器侧 per-channel 新旧
+     * 并集记忆再叠加（中断续接时 slideIndicator 已把当前值捕获为新 go 起点，包络同步
+     * 收窄，恒覆盖）。指示条宽/高按焦点态 4px 上界（S-3 聚焦加宽，焦点切换另有整绘覆盖）。
+     */
+    Rectangle indicatorDirtyBounds() {
+        if (getWidth() <= 0 || getHeight() <= 0 || active < 0 || indTargetY < 0f) return null;
+        if (mode == MODE_VERTICAL) {
+            float cy = anim.getProgress("indY"), ch = anim.getProgress("indH");
+            int y0 = (int) Math.floor(Math.min(cy, indTargetY));
+            int y1 = (int) Math.ceil(Math.max(cy + ch, indTargetY + indTargetH));
+            return new Rectangle(0, y0, 4, y1 - y0);
+        }
+        float cx = anim.getProgress("indX"), cw = anim.getProgress("indW");
+        int x0 = (int) Math.floor(Math.min(cx, indTargetY));
+        int x1 = (int) Math.ceil(Math.max(cx + cw, indTargetY + indTargetH));
+        return new Rectangle(x0, HEADER_H - 4, x1 - x0, 4);
+    }
+
+    /**
+     * 父项行带脏区（hover_i 通道）：行底淡染（fillRect 全行宽）与行墨同限行带内
+     * （hover 不改行文字色——评审批 D 后 activeInk 仅选中态）。
+     */
+    Rectangle entryHoverDirtyBounds(int i) {
+        if (getWidth() <= 0 || getHeight() <= 0 || i < 0 || i >= entries.size()) return null;
+        if (mode == MODE_VERTICAL) return new Rectangle(0, rowY(i), sidebarWidth, ROW_H);
+        int x = 0;
+        for (int k = 0; k < i; k++) x += entryExtent(entries.get(k));
+        return new Rectangle(x, 0, entryExtent(entries.get(i)), HEADER_H);
+    }
+
+    /**
+     * 子项行带脏区（sh_i_s 通道）：与 paintComponent 子行几何同式
+     * （rowY(父) + ROW_H + s*SUB_ROW_H，全侧栏宽）。
+     */
+    Rectangle subHoverDirtyBounds(int i, int s) {
+        if (getWidth() <= 0 || getHeight() <= 0 || i < 0 || i >= entries.size()
+                || !entries.get(i).isSub() || s < 0 || s >= entries.get(i).subLabels.length) return null;
+        return new Rectangle(0, rowY(i) + ROW_H + s * SUB_ROW_H, sidebarWidth, SUB_ROW_H);
+    }
+
     @Override
     protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
@@ -1040,12 +1119,17 @@ public class AstMenu extends AstInteractiveComponent {
         um.anim.stopAll();
 
         // ---- mouseMoved 无变更短路（perf-idle ⑥）：同一位置重复 move 不得再驱动任何通道 ----
-        // 观测面 = repaint 调用计数（管理器监听器每帧 update→owner.repaint，dispatchEvent
-        // 同步直达监听器，无异步抖动）。旧实现每次 move 对全部 entries+子项发 O(N) 个 goTo，
-        // 值不变的 playTo 仍触发 update→repaint；短路后同位置重复 move 必须零 repaint。
+        // 观测面 = repaint 提交计数（管理器监听器每帧 update→owner.repaint，dispatchEvent
+        // 同步直达监听器，无异步抖动）。M3#16 后 hover 通道走区域 repaint(x,y,w,h)，与整绘
+        // repaint() 殊途同归到 repaint(tm,x,y,w,h)——计数挂共同漏斗，两路都覆盖。
+        // 旧实现每次 move 对全部 entries+子项发 O(N) 个 goTo，值不变的 playTo 仍触发
+        // update→repaint；短路后同位置重复 move 必须零 repaint。
         final int[] repaints = {0};
         AstMenu sm = new AstMenu() {
-            @Override public void repaint() { repaints[0]++; super.repaint(); }
+            @Override public void repaint(long tm, int x, int y, int w, int h) {
+                repaints[0]++;
+                super.repaint(tm, x, y, w, h);
+            }
         };
         sm.addMenuItem("文件", null);
         sm.addSubMenu("编辑", new String[]{"复制"}, new Runnable[]{null});
@@ -1368,6 +1452,118 @@ public class AstMenu extends AstInteractiveComponent {
         }
         assert savedMenuFocusTheme.equals(theme().getName()) : "menu 焦点矩阵后主题现场应恢复";
 
+        // ---- M3#16 通道级脏区像素不变：两帧差分 confined + 双路 samePixels ----
+        // 协议同 AstTabs：状态先落定（整绘覆盖激活变色），仅驱动通道进度；驱动用
+        // anim.get(ch).go(v, target)（go 同步输出 from，帧值确定，不依赖时钟）。
+        {
+            // ① 横向指示器：indX/indW 半程帧
+            AstMenu mi = new AstMenu();
+            mi.addMenuItem("File", null);
+            mi.addMenuItem("Editxx", null);
+            mi.addMenuItem("View", null);
+            mi.setSize(520, 40);
+            mi.setActive(2);   // slideIndicator：go(当前, 目标) → 首帧 from 同步输出
+            mi.anim.get("indX").stop();   // 冻结起点帧值，隔离真实时钟 tick
+            mi.anim.get("indW").stop();
+            Rectangle r1 = mi.indicatorDirtyBounds();
+            java.awt.image.BufferedImage i1 = paintToImageMn(mi);
+            float x0 = mi.anim.getProgress("indX"), w0 = mi.anim.getProgress("indW");
+            float x1 = mi.indTargetY, w1 = mi.indTargetH;
+            mi.anim.get("indX").go((x0 + x1) / 2f, x1);   // 半程帧
+            mi.anim.get("indW").go((w0 + w1) / 2f, w1);
+            mi.anim.get("indX").stop();   // 冻结半程帧值
+            mi.anim.get("indW").stop();
+            Rectangle r2 = mi.indicatorDirtyBounds();
+            java.awt.image.BufferedImage i2 = paintOverImageMn(mi, i1);
+            Rectangle dirty = r1.union(r2);
+            assert AstTabs.diffConfined(i1, i2, dirty.x, dirty.y,
+                    dirty.x + dirty.width - 1, dirty.y + dirty.height - 1)
+                    : "menu 指示器两帧差分应限于脏区 " + dirty;
+            assert AstTabs.anyDiff(i1, i2, dirty.x, dirty.y,
+                    dirty.x + dirty.width - 1, dirty.y + dirty.height - 1)
+                    : "menu 指示器位移应在脏区内产生实际差异";
+            java.awt.image.BufferedImage i3 = new java.awt.image.BufferedImage(
+                    i1.getWidth(), i1.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g3 = i3.createGraphics();
+            g3.drawImage(i1, 0, 0, null);
+            g3.setClip(dirty);
+            try { mi.paint(g3); } finally { g3.dispose(); }
+            assert AstTabs.samePixels(i3, i2) : "menu 指示器脏区裁剪重绘应与整绘逐位一致";
+
+            // ② 横向 hover 行带：hover_1 通道淡染半程帧
+            AstMenu mh = new AstMenu();
+            mh.addMenuItem("File", null);
+            mh.addMenuItem("Editxx", null);
+            mh.setSize(520, 40);
+            mh.anim.get("hover_1").go(0f, 1f);   // 首帧 0（无淡染）
+            mh.anim.get("hover_1").stop();   // 冻结帧值，隔离真实时钟 tick
+            Rectangle h1r = mh.entryHoverDirtyBounds(1);
+            java.awt.image.BufferedImage h1 = paintToImageMn(mh);
+            mh.anim.get("hover_1").go(0.5f, 1f); // 半程淡染
+            mh.anim.get("hover_1").stop();   // 冻结半程帧值
+            Rectangle h2r = mh.entryHoverDirtyBounds(1);
+            java.awt.image.BufferedImage h2 = paintOverImageMn(mh, h1);
+            Rectangle hDirty = h1r.union(h2r);
+            assert AstTabs.diffConfined(h1, h2, hDirty.x, hDirty.y,
+                    hDirty.x + hDirty.width - 1, hDirty.y + hDirty.height - 1)
+                    : "menu hover 两帧差分应限于行带 " + hDirty;
+            assert AstTabs.anyDiff(h1, h2, hDirty.x, hDirty.y,
+                    hDirty.x + hDirty.width - 1, hDirty.y + hDirty.height - 1)
+                    : "menu hover 应在行带内产生实际差异";
+            java.awt.image.BufferedImage h3img = new java.awt.image.BufferedImage(
+                    h1.getWidth(), h1.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D hg3 = h3img.createGraphics();
+            hg3.drawImage(h1, 0, 0, null);
+            hg3.setClip(hDirty);
+            try { mh.paint(hg3); } finally { hg3.dispose(); }
+            assert AstTabs.samePixels(h3img, h2) : "menu hover 行带裁剪重绘应与整绘逐位一致";
+            mh.anim.stopAll();
+
+            // ③ 竖向指示器 + 子项行带（sh_1_0）：展开落定后驱动
+            AstMenu mv = new AstMenu();
+            mv.setMode(AstMenu.MODE_VERTICAL);
+            mv.addMenuItem("首页", null);
+            mv.addSubMenu("设置", new String[]{"权限", "日志"}, new Runnable[]{null, null});
+            mv.toggleExpanded(1);
+            mv.anim.stopAll();
+            mv.anim.setProgress("expand_1", 1f);   // 展开落定（expand 通道整绘语义不受影响）
+            mv.setSize(DEFAULT_SIDEBAR_W, 2 * ROW_H + 2 * SUB_ROW_H);
+            mv.setActive(1, 0);
+            mv.anim.get("indY").stop();   // 冻结起点帧值
+            mv.anim.get("indH").stop();
+            Rectangle vy1 = mv.indicatorDirtyBounds();
+            java.awt.image.BufferedImage v1 = paintToImageMn(mv);
+            float y0 = mv.anim.getProgress("indY"), hh0 = mv.anim.getProgress("indH");
+            mv.anim.get("indY").go((y0 + mv.indTargetY) / 2f, mv.indTargetY);
+            mv.anim.get("indH").go((hh0 + mv.indTargetH) / 2f, mv.indTargetH);
+            mv.anim.get("indY").stop();   // 冻结半程帧值
+            mv.anim.get("indH").stop();
+            Rectangle vy2 = mv.indicatorDirtyBounds();
+            java.awt.image.BufferedImage v2 = paintToImageMn(mv);
+            Rectangle vDirty = vy1.union(vy2);
+            assert AstTabs.diffConfined(v1, v2, vDirty.x, vDirty.y,
+                    vDirty.x + vDirty.width - 1, vDirty.y + vDirty.height - 1)
+                    : "menu 竖向指示器两帧差分应限于脏区 " + vDirty;
+            // 子项行带（取非选中子行 sh_1_1——选中子行恒 activeFill 不随 sh 变化）
+            Rectangle s1r = mv.subHoverDirtyBounds(1, 1);
+            mv.anim.get("sh_1_1").go(0f, 1f);
+            mv.anim.get("sh_1_1").stop();   // 冻结帧值，隔离真实时钟 tick
+            java.awt.image.BufferedImage s1 = paintToImageMn(mv);
+            mv.anim.get("sh_1_1").go(0.5f, 1f);
+            mv.anim.get("sh_1_1").stop();   // 冻结半程帧值
+            Rectangle s2r = mv.subHoverDirtyBounds(1, 1);
+            java.awt.image.BufferedImage s2 = paintToImageMn(mv);
+            Rectangle sDirty = s1r.union(s2r);
+            assert AstTabs.diffConfined(s1, s2, sDirty.x, sDirty.y,
+                    sDirty.x + sDirty.width - 1, sDirty.y + sDirty.height - 1)
+                    : "menu 子项 hover 两帧差分应限于行带 " + sDirty;
+            assert AstTabs.anyDiff(s1, s2, sDirty.x, sDirty.y,
+                    sDirty.x + sDirty.width - 1, sDirty.y + sDirty.height - 1)
+                    : "menu 子项 hover 应在行带内产生实际差异";
+            mv.anim.stopAll();
+            mi.anim.stopAll();
+        }
+
         System.out.println("AstMenu self-check OK");
     }
 
@@ -1376,6 +1572,17 @@ public class AstMenu extends AstInteractiveComponent {
         java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
                 Math.max(1, c.getWidth()), Math.max(1, c.getHeight()), java.awt.image.BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = img.createGraphics();
+        try { c.paint(g); } finally { g.dispose(); }
+        return img;
+    }
+
+    /** 在上一帧内容之上无裁剪整绘（M3#16 双路等价参照——真实 RepaintManager 语义）。 */
+    private static java.awt.image.BufferedImage paintOverImageMn(javax.swing.JComponent c,
+            java.awt.image.BufferedImage prev) {
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
+                prev.getWidth(), prev.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        g.drawImage(prev, 0, 0, null);
         try { c.paint(g); } finally { g.dispose(); }
         return img;
     }

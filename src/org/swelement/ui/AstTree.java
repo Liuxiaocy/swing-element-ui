@@ -151,6 +151,9 @@ public class AstTree extends AstInteractiveComponent {
     private static final int MAX_VISIBLE_ROWS_DEFAULT = 12;
 
     private int hoverIndex = -1;
+    /** hover 动画当前作用的行（M3#16 脏区供应商用）：hoverIndex 置 -1（移出）后淡出
+     *  动画仍作用在原行——行号须独立记忆，不随 hoverIndex 清空。 */
+    private int hoverBandRow = -1;
 
     // --- 复选模式（WebLaF TreeCheckingModel 语义，mac 批 4） ---
     /** 复选框边长（px），与 AstTriStateCheckBox.BOX 一致 */
@@ -175,11 +178,24 @@ public class AstTree extends AstInteractiveComponent {
     // 实现简化：折叠时立即从扁平列表移除；展开时立即加入。用 alpha 过渡做平滑淡入淡出。
     private final java.util.IdentityHashMap<TreeNode, Float> rowAlpha = new java.util.IdentityHashMap<TreeNode, Float>();
 
-    /** 初始化组件：注册 hover 动画。 */
+    /** 初始化组件：注册 hover 动画（M3#16：行带脏区）。 */
     @Override
     protected void initComponent() {
         super.initComponent();
-        anim.register("hover", theme().getAnimFast(), Easing::easeInOut);
+        anim.register("hover", theme().getAnimFast(), Easing::easeInOut, this::hoverRowDirtyBounds);
+    }
+
+    /**
+     * hover 行带脏区（M3#16，"hover" 通道）：hover 淡染底 + 行墨 lerp 全限在 hover 行带内
+     * （与 paintRow 同几何：y = 行号×rowH + 2，全组件宽）。原地 alpha 类——单 bounds 即可，
+     * 行迁移（A→B）的旧行带由管理器 per-channel 并集记忆覆盖。
+     *
+     * @return 行带矩形；未布局/无 hover 记忆返回 null（整绘兜底）
+     */
+    Rectangle hoverRowDirtyBounds() {
+        if (getWidth() <= 0 || getHeight() <= 0 || hoverBandRow < 0
+                || hoverBandRow >= flatRows.size()) return null;
+        return new Rectangle(0, hoverBandRow * rowH + 2, getWidth(), rowH);
     }
 
     /**
@@ -204,6 +220,7 @@ public class AstTree extends AstInteractiveComponent {
                 int idx = rowAtPoint(e.getPoint());
                 if (idx != hoverIndex) {
                     hoverIndex = idx;
+                    if (idx >= 0) hoverBandRow = idx;   // M3#16：淡出（idx<0）沿用原行记忆
                     anim.goTo("hover", idx >= 0 ? 1f : 0f);
                 }
             }
@@ -1244,6 +1261,49 @@ public class AstTree extends AstInteractiveComponent {
             gt.setShowGuideLines(true);
             assert gt.isShowGuideLines() : "setShowGuideLines(true) 应生效";
         }
+        // ---- M3#16 hover 行带脏区像素不变：两帧差分 confined + 双路 samePixels ----
+        // 协议同 AstTabs：仅驱动 "hover" 通道进度（行墨 lerp + 淡染底是唯一视觉变化）。
+        {
+            TreeNode hr = new TreeNode("r");
+            hr.addChild(new TreeNode("行一"));
+            hr.addChild(new TreeNode("行二"));
+            AstTree ht = new AstTree(hr);
+            ht.setSize(240, 5 * 26 + 4);
+            ht.hoverIndex = 2;
+            ht.hoverBandRow = 2;   // 驱动通道（不派发鼠标事件，直接指定动画作用行）
+            ht.anim.get("hover").go(0f, 1f);
+            ht.anim.get("hover").stop();   // 冻结帧值，隔离真实时钟 tick
+            Rectangle r1 = ht.hoverRowDirtyBounds();
+            java.awt.image.BufferedImage i1 = new java.awt.image.BufferedImage(
+                    ht.getWidth(), ht.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g1 = i1.createGraphics();
+            try { ht.paint(g1); } finally { g1.dispose(); }
+            ht.anim.get("hover").go(0.5f, 1f);
+            ht.anim.get("hover").stop();   // 冻结半程帧值
+            Rectangle r2 = ht.hoverRowDirtyBounds();
+            // 双路参照：上一帧之上无裁剪整绘（真实 RepaintManager 语义）
+            java.awt.image.BufferedImage i2 = new java.awt.image.BufferedImage(
+                    ht.getWidth(), ht.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g2 = i2.createGraphics();
+            g2.drawImage(i1, 0, 0, null);
+            try { ht.paint(g2); } finally { g2.dispose(); }
+            Rectangle dirty = r1.union(r2);
+            assert AstTabs.diffConfined(i1, i2, dirty.x, dirty.y,
+                    dirty.x + dirty.width - 1, dirty.y + dirty.height - 1)
+                    : "tree hover 两帧差分应限于行带 " + dirty;
+            assert AstTabs.anyDiff(i1, i2, dirty.x, dirty.y,
+                    dirty.x + dirty.width - 1, dirty.y + dirty.height - 1)
+                    : "tree hover 应在行带内产生实际差异";
+            java.awt.image.BufferedImage i3 = new java.awt.image.BufferedImage(
+                    i1.getWidth(), i1.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g3 = i3.createGraphics();
+            g3.drawImage(i1, 0, 0, null);
+            g3.setClip(dirty);
+            try { ht.paint(g3); } finally { g3.dispose(); }
+            assert AstTabs.samePixels(i3, i2) : "tree hover 行带裁剪重绘应与整绘逐位一致";
+            ht.anim.stopAll();
+        }
+
         System.out.println("AstTree self-check OK");
     }
 

@@ -94,6 +94,9 @@ public class AstSegmented extends AstInteractiveComponent {
     private int selectedIndex = -1;
     /** 当前悬停段下标，-1 = 无 */
     private int hoverIndex = -1;
+    /** hover 动画当前作用的段（M3#16 脏区供应商用）：退出淡出（hoverIndex=-1）仍作用在
+     *  原 hover 段——段号独立记忆，不随 hoverIndex 清空。 */
+    private int hoverBandIdx = -1;
     /** 当前尺寸档位（布局 T11 档位化） */
     private int sizeTier = SIZE_DEFAULT;
 
@@ -122,9 +125,10 @@ public class AstSegmented extends AstInteractiveComponent {
         // 排版：基准字号随主题 token
         setFont(theme().getFontBase());
         // hover 淡灰底动画：goTo 中断续接（快速划过多段速度连续、无闪回）
-        anim.register("segHover", theme().getAnimFast(), Easing::easeInOut);
+        // M3#16 通道级脏区：segHover = hover 段矩形；selSlide = 滑块滑动包络
+        anim.register("segHover", theme().getAnimFast(), Easing::easeInOut, this::segHoverDirtyBounds);
         // 选中底滑动动画：base 档（220ms，S-10 三档收敛；评审 200ms 就近映射，同 AstTabs 指示器）
-        anim.register("selSlide", theme().getAnimBase(), Easing::easeInOut);
+        anim.register("selSlide", theme().getAnimBase(), Easing::easeInOut, this::selSlideDirtyBounds);
         // 鼠标：按下选中、移动跟踪 hover 段
         addMouseListener(new MouseAdapter() {
             @Override
@@ -403,8 +407,41 @@ public class AstSegmented extends AstInteractiveComponent {
     private void updateHover(int idx) {
         if (idx == hoverIndex) return;
         hoverIndex = idx;
+        if (idx >= 0) hoverBandIdx = idx;   // M3#16：退出淡出（idx<0）沿用原段记忆
         anim.goTo("segHover", hoverIndex >= 0 ? 1f : 0f);
         repaint();
+    }
+
+    // ==================== M3#16 通道级脏区供应商 ====================
+
+    /**
+     * hover 段脏区（segHover 通道）：hover 淡灰叠加（fillRect 段矩形）是唯一视觉效应，
+     * 全限在 hover 段内（文字/分隔线/选中底不随 segHover 变）。原地 alpha 类——单
+     * bounds；段间 hover 迁移的旧段矩形由管理器 per-channel 并集记忆覆盖。
+     */
+    Rectangle segHoverDirtyBounds() {
+        if (getWidth() <= 0 || getHeight() <= 0
+                || hoverBandIdx < 0 || hoverBandIdx >= segments.size()) return null;
+        int[] w = segmentWidths();
+        return new Rectangle(segmentLeft(hoverBandIdx), 0, w[hoverBandIdx], getHeight());
+    }
+
+    /**
+     * 选中滑块脏区（selSlide 通道）：起点 ∪ 终点 ∪ 当前插值的水平包络——滑块全程可驻
+     * 位置全集（中断续接时 slideSelection 已把当前插值捕获为新 From，包络同步收窄恒覆盖）。
+     * 选中段文字变色在 setSelectedIndex 时由整绘覆盖（不随 selSlide 帧变化）。
+     */
+    Rectangle selSlideDirtyBounds() {
+        if (getWidth() <= 0 || getHeight() <= 0) return null;
+        float p = anim.getProgress("selSlide");
+        float curL = selLeftFrom + (selLeftTo - selLeftFrom) * p;
+        float curW = selWFrom + (selWTo - selWFrom) * p;
+        float l = Math.min(Math.min(curL, selLeftFrom), selLeftTo);
+        float r = Math.max(Math.max(curL + curW, selLeftFrom + selWFrom), selLeftTo + selWTo);
+        int x0 = (int) Math.floor(l);
+        int x1 = (int) Math.ceil(r);
+        if (x1 - x0 <= 0) return null;   // 无选中空态（宽 0）→ 整绘兜底
+        return new Rectangle(x0, 0, x1 - x0, getHeight());
     }
 
     /** ← / → 键移动选中段（两端钳制；无选中时任意方向选中第 0 段）。 */
@@ -811,11 +848,97 @@ public class AstSegmented extends AstInteractiveComponent {
         }
         assert savedSegRingTheme.equals(theme().getName()) : "AstSegmented 非文字矩阵后主题现场应恢复";
 
+        // ---- M3#16 通道级脏区像素不变：selSlide 滑块包络 + segHover 段带 ----
+        // 协议：新鲜画布两帧差分（通道视觉变化 confined）；双路等价按「同前帧内容下
+        // 脏区内逐位一致」（组件胶囊描边/文字 AA 在旧帧上重画会多累积一步，带外差异
+        // 属真实全量重绘同样存在的既有属性）。驱动用 anim.get(ch).go(v,1)+stop 冻结帧值。
+        {
+            AstSegmented sg = new AstSegmented();
+            sg.addItem("一");
+            sg.addItem("二两");
+            sg.addItem("三");
+            sg.setSize(300, 32);
+            // ① selSlide：段 0 落定后滑向段 2（选中段文字变色由 setSelectedIndex 整绘覆盖）
+            sg.setSelectedIndex(0);
+            sg.anim.setProgress("selSlide", 1f);
+            sg.setSelectedIndex(2);
+            sg.anim.get("selSlide").stop();   // 冻结起点帧（滑块在段 0）
+            Rectangle r1 = sg.selSlideDirtyBounds();
+            BufferedImage i1 = snap(sg);
+            sg.anim.get("selSlide").go(0.5f, 1f);
+            sg.anim.get("selSlide").stop();   // 冻结半程帧
+            Rectangle r2 = sg.selSlideDirtyBounds();
+            BufferedImage i2f = snap(sg);
+            Rectangle dirty = r1.union(r2);
+            assert AstTabs.diffConfined(i1, i2f, dirty.x, dirty.y,
+                    dirty.x + dirty.width - 1, dirty.y + dirty.height - 1)
+                    : "segmented 滑块两帧差分应限于包络 " + dirty;
+            assert AstTabs.anyDiff(i1, i2f, dirty.x, dirty.y,
+                    dirty.x + dirty.width - 1, dirty.y + dirty.height - 1)
+                    : "segmented 滑块应在包络内产生实际差异";
+            BufferedImage i2 = snapOver(sg, i1);
+            BufferedImage i3 = snapClip(sg, i1, dirty);
+            assert AstTabs.samePixelsInRect(i2, i3, dirty.x, dirty.y,
+                    dirty.x + dirty.width - 1, dirty.y + dirty.height - 1)
+                    : "segmented 滑块包络裁剪重绘应与整绘（同前帧）逐位一致";
+
+            // ② segHover：真实事件路径 hover 段 1，半程淡染帧
+            AstSegmented sh = new AstSegmented();
+            sh.addItem("一");
+            sh.addItem("二两");
+            sh.addItem("三");
+            sh.setSize(300, 32);
+            sh.dispatchEvent(new MouseEvent(sh, MouseEvent.MOUSE_MOVED,
+                    System.currentTimeMillis(), 0, 95, 16, 0, false));
+            sh.anim.get("segHover").stop();   // 冻结起点帧（无淡染）
+            Rectangle h1 = sh.segHoverDirtyBounds();
+            BufferedImage j1 = snap(sh);
+            assert h1 != null && h1.x > 0 : "hover 段 1 应落在段 1 矩形, got " + h1;
+            sh.anim.get("segHover").go(0.5f, 1f);
+            sh.anim.get("segHover").stop();   // 冻结半程帧
+            Rectangle h2 = sh.segHoverDirtyBounds();
+            BufferedImage j2f = snap(sh);
+            Rectangle hDirty = h1.union(h2);
+            assert AstTabs.diffConfined(j1, j2f, hDirty.x, hDirty.y,
+                    hDirty.x + hDirty.width - 1, hDirty.y + hDirty.height - 1)
+                    : "segmented hover 两帧差分应限于段带 " + hDirty;
+            assert AstTabs.anyDiff(j1, j2f, hDirty.x, hDirty.y,
+                    hDirty.x + hDirty.width - 1, hDirty.y + hDirty.height - 1)
+                    : "segmented hover 应在段带内产生实际差异";
+            BufferedImage j2 = snapOver(sh, j1);
+            BufferedImage j3 = snapClip(sh, j1, hDirty);
+            assert AstTabs.samePixelsInRect(j2, j3, hDirty.x, hDirty.y,
+                    hDirty.x + hDirty.width - 1, hDirty.y + hDirty.height - 1)
+                    : "segmented hover 段带裁剪重绘应与整绘（同前帧）逐位一致";
+            sh.anim.stopAll();
+            sg.anim.stopAll();
+        }
+
         System.out.println("AstSegmented self-check OK");
     }
 
     // ==================== 自检辅助 ====================
 
+    /** 在上一帧内容之上无裁剪整绘（M3#16 双路等价参照——真实 RepaintManager 语义）。 */
+    private static BufferedImage snapOver(AstSegmented seg, BufferedImage prev) {
+        BufferedImage bi = new BufferedImage(prev.getWidth(), prev.getHeight(), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D gx = bi.createGraphics();
+        gx.drawImage(prev, 0, 0, null);
+        seg.paint(gx);
+        gx.dispose();
+        return bi;
+    }
+
+    /** 在上一帧内容之上按脏区裁剪重绘（M3#16 双路等价脏区路）。 */
+    private static BufferedImage snapClip(AstSegmented seg, BufferedImage prev, Rectangle clip) {
+        BufferedImage bi = new BufferedImage(prev.getWidth(), prev.getHeight(), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D gx = bi.createGraphics();
+        gx.drawImage(prev, 0, 0, null);
+        gx.setClip(clip);
+        seg.paint(gx);
+        gx.dispose();
+        return bi;
+    }
     private static BufferedImage snap(AstSegmented seg) {
         BufferedImage bi = new BufferedImage(Math.max(1, seg.getWidth()), Math.max(1, seg.getHeight()),
                 BufferedImage.TYPE_INT_ARGB);

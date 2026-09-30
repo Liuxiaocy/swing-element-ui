@@ -51,6 +51,9 @@ public class AstBreadcrumb extends AstAbstractComponent {
     private Consumer<Integer> itemClickListener;
     /** 当前鼠标悬停的项索引，-1 表示无悬停。 */
     private int hoverIndex = -1;
+    /** hover 动画当前作用的项（M3#16 脏区供应商用）：退出淡出（hoverIndex=-1）仍作用在
+     *  原项——项号独立记忆，不随 hoverIndex 清空。 */
+    private int hoverBandIdx = -1;
 
     /** 文字左右内边距（像素）。 */
     private static final int ITEM_PAD = 8;
@@ -65,7 +68,33 @@ public class AstBreadcrumb extends AstAbstractComponent {
     @Override
     protected void initComponent() {
         super.initComponent();
-        anim.register("hover", theme().getAnimFast(), Easing::easeInOut);
+        // M3#16 通道级脏区：hover 通道 = hover 项带（文字 lerp + 下划线全限项内）
+        anim.register("hover", theme().getAnimFast(), Easing::easeInOut, this::hoverItemDirtyBounds);
+    }
+
+    /**
+     * hover 项带脏区（M3#16，"hover" 通道）：hover 视觉效应 = 项文字色 lerp + 下划线
+     * 淡入，全限在项矩形（含 ITEM_PAD）内。度量循环与 paintComponent/itemIndexAt 同式
+     * （末段 BOLD 用 lastSegmentFont 度量，分隔符随当前项字体度量累计）。
+     * 原地 alpha 类——单 bounds；项间 hover 迁移旧项带由管理器并集记忆覆盖。
+     *
+     * @return 项带矩形；未布局/无 hover 记忆返回 null（整绘兜底）
+     */
+    Rectangle hoverItemDirtyBounds() {
+        if (getWidth() <= 0 || getHeight() <= 0) return null;
+        int idx = hoverIndex >= 0 ? hoverIndex : hoverBandIdx;
+        if (idx < 0 || idx >= items.size()) return null;
+        FontMetrics fm = getFontMetrics(theme().getFontSmall());
+        int x = 0;
+        int itemW = 0;
+        for (int i = 0; i <= idx; i++) {
+            boolean isLast = (i == items.size() - 1);
+            FontMetrics m = isLast ? getFontMetrics(lastSegmentFont()) : fm;
+            String clipped = clip(m, items.get(i), 200);
+            itemW = m.stringWidth(clipped) + 2 * ITEM_PAD;
+            if (i < idx) x += itemW + m.stringWidth(separator) + 2 * SEP_PAD;
+        }
+        return new Rectangle(x, 0, itemW, ROW_H);
     }
 
     /**
@@ -97,6 +126,7 @@ public class AstBreadcrumb extends AstAbstractComponent {
                     hoverIndex = idx;
                     // 末段不 hover 高亮
                     if (idx == items.size() - 1) idx = -1;
+                    if (idx >= 0) hoverBandIdx = idx;   // M3#16：淡出沿用原项记忆
                     anim.goTo("hover", idx >= 0 ? 1f : 0f);
                 }
             }
@@ -425,6 +455,53 @@ public class AstBreadcrumb extends AstAbstractComponent {
             assert bcD.getPreferredSize().height == 28
                     : "行高应为 28（评审批 D 24→28）, got " + bcD.getPreferredSize().height;
         }
+        // ---- M3#16 hover 通道脏区像素不变：两帧差分 confined + 双路等价 ----
+        // 动画帧唯一视觉变化 = 项 1 文字色 lerp + 下划线淡入（透明底组件：双路等价按
+        // 同前帧内容下脏区内逐位一致，见 AstTabs.samePixelsInRect 注释）。
+        {
+            AstBreadcrumb hb = new AstBreadcrumb(Arrays.asList("首页", "用户管理", "详情"));
+            int hw = Math.max(hb.getPreferredSize().width, 40);
+            hb.setSize(hw, ROW_H);
+            hb.hoverIndex = 1;
+            hb.hoverBandIdx = 1;   // 不派发鼠标事件，直接指定动画作用项
+            hb.anim.get("hover").go(0f, 1f);
+            hb.anim.get("hover").stop();   // 冻结起点帧值，隔离真实时钟 tick
+            Rectangle r1 = hb.hoverItemDirtyBounds();
+            java.awt.image.BufferedImage i1 = new java.awt.image.BufferedImage(
+                    hw, ROW_H, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g1 = i1.createGraphics();
+            try { hb.paint(g1); } finally { g1.dispose(); }
+            hb.anim.get("hover").go(0.5f, 1f);
+            hb.anim.get("hover").stop();   // 冻结半程帧值
+            Rectangle r2 = hb.hoverItemDirtyBounds();
+            java.awt.image.BufferedImage i2f = new java.awt.image.BufferedImage(
+                    hw, ROW_H, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D gf = i2f.createGraphics();
+            try { hb.paint(gf); } finally { gf.dispose(); }
+            Rectangle dirty = r1.union(r2);
+            assert AstTabs.diffConfined(i1, i2f, dirty.x, dirty.y,
+                    dirty.x + dirty.width - 1, dirty.y + dirty.height - 1)
+                    : "breadcrumb hover 两帧差分应限于项带 " + dirty;
+            assert AstTabs.anyDiff(i1, i2f, dirty.x, dirty.y,
+                    dirty.x + dirty.width - 1, dirty.y + dirty.height - 1)
+                    : "breadcrumb hover 应在项带内产生实际差异";
+            java.awt.image.BufferedImage i2 = new java.awt.image.BufferedImage(
+                    hw, ROW_H, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g2 = i2.createGraphics();
+            g2.drawImage(i1, 0, 0, null);
+            try { hb.paint(g2); } finally { g2.dispose(); }
+            java.awt.image.BufferedImage i3 = new java.awt.image.BufferedImage(
+                    hw, ROW_H, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g3 = i3.createGraphics();
+            g3.drawImage(i1, 0, 0, null);
+            g3.setClip(dirty);
+            try { hb.paint(g3); } finally { g3.dispose(); }
+            assert AstTabs.samePixelsInRect(i2, i3, dirty.x, dirty.y,
+                    dirty.x + dirty.width - 1, dirty.y + dirty.height - 1)
+                    : "breadcrumb hover 项带裁剪重绘应与整绘（同前帧）逐位一致";
+            hb.anim.stopAll();
+        }
+
         System.out.println("AstBreadcrumb self-check OK");
     }
 
