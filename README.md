@@ -102,6 +102,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | Container 布局容器 | — | Showcase·布局 |
 | ControlChart 控制图（SPC） | [文档](docs/components/controlchart.md) | Showcase·图表 |
 | CrudPage 增删改查页 | [文档](docs/components/crudpage.md) | Showcase·聚合组件 |
+| DataLoader 数据装载契约 | [文档](docs/components/crudpage.md)（数据双模式节） | Showcase·聚合组件 |
 | DatePicker 日期选择 | [文档](docs/components/datepicker.md) | Showcase·表单 |
 | DeviceMonitorView 设备监控墙 | [文档](docs/components/devicemonitorview.md) | Showcase·聚合组件 |
 | Dialog 对话框 | — | — |
@@ -109,6 +110,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | Drawer 抽屉 | — | — |
 | Dropdown 下拉菜单 | — | — |
 | DynamicForm 动态表单 | [文档](docs/components/dynamicform.md) | — |
+| FilterBar 声明式筛选条 | [文档](docs/components/crudpage.md)（FilterBar 联动节） | Showcase·聚合组件 |
 | Funnel 漏斗图 | [文档](docs/components/funnel.md) | Showcase·图表 |
 | Form 表单 | — | Showcase·表单 |
 | FormDialog 弹窗表单 | [文档](docs/components/formdialog.md) | Showcase·聚合组件 |
@@ -119,6 +121,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | InputNumber 数字输入 | — | — |
 | KpiBoard 指标墙 | [文档](docs/components/kpiboard.md) | Showcase·聚合组件 |
 | LineChart 折线图 | [文档](docs/components/linechart.md) | Showcase·图表 |
+| ListPage 四槽列表页 | [文档](docs/components/crudpage.md)（基件 API 附录节） | Showcase·数据展示 |
 | Loading 加载 | — | Showcase·反馈 |
 | MasterDetailView 主从视图 | [文档](docs/components/masterview.md) | Showcase·聚合组件 |
 | Menu 导航菜单 | [文档](docs/components/menu.md) | Showcase·导航 |

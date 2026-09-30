@@ -346,3 +346,45 @@ ElementTheme.assertContrast(disabledFg, disabledBg, "Xxx disabled");
 **特例登记**：`setHighlightOnHover`——语义是行为性（关掉停 hover 追踪=少一种交互反馈，按口诀应名 setHoverHighlightEnabled），但"触发条件后缀"写法在 Swing 生态惯见（setHighlightOnFocus 类），特批保留原名，登记为下轮大版本更名候选（改名成本＞收益，二轮检验裁定）。
 
 备案已兑现（2026-09-29 refactor/print-inversion）：PrintUtil 对 ui 包的 import 已清零——表格打印经零方法接口 `PrintableTable`（契约：实现须为 Component、preferredSize=全表视图、普通渲染）反转，预览外壳改 core 自绘卡（GlassPane + token 化绘制）；AstTable 经接口正当保留为唯一服务对象（非 import 依赖）。framework→ui 反向依赖仅剩 BenchRunner/MemoryProbe/UiLargeBench 测试基建例外。
+
+## 组合层规范（2026-09-30 建层钦定，所有组合层组件必须遵循）
+
+组合层（`org.swelement.composite` 包）= 聚合组件层：把 ui 基础件组装成**场景级**
+工作台（增删改查页 / 弹窗表单 / 筛选条 / 指标墙 / 主从视图 / 设备监控墙……），
+与 ui/core/framework/chart 平级。先例与完整设计见
+`docs/superpowers/specs/2026-09-30-composite-components-design.md`。
+
+### 标识与依赖（两条硬约束，门禁断言）
+
+1. **场景后缀词表封闭**：composite 包内 `Ast*` 组件类名必须以场景后缀
+   **Page / Dialog / Bar / Board / View** 之一结尾——后缀即「场景聚合」的语言学
+   标记，禁止引入第六个后缀（扩词表须评审修订本节）。非 `Ast` 前缀的契约类型
+   （如 `DataLoader`）不占场景后缀，豁免；
+2. **依赖单向**：composite → ui/core/framework/chart **只进不出**——基础层四包
+   源码零 `import org.swelement.composite`（含静态 import）。反向依赖 = 分层
+   破坏，宁可把能力下沉基础件也不许反向引用。
+
+两条约束由 `tools/CompositeBoundaryCheck.java` 门禁断言（javac 编译到 out/、
+run-checks 挂项、违规打印文件行号、退出码非 0 即红）。
+
+### 新组合件检查单（建件即过，缺一不算完成）
+
+- [ ] `selfCheck()` 全量断言（含所有状态对比度 AA，`java -ea` 下运行）并挂入
+      build.bat / run-checks.bat 自检列表（门禁计数同步 bump）；
+- [ ] 文档页 `docs/components/<name>.md`（示例代码会被 DocSnippetCheck 真编译，
+      先写代码后写文档）；
+- [ ] ComponentShowcase 演示节（「聚合组件」分类 + `demo.<name>.*` i18n 键
+      **四份同源**：DEFAULTS + messages / messages_zh_CN / messages_en.properties，
+      BATCH 键数组齐落断言）；
+- [ ] `tools/CompositeBoundaryCheck` 通过（后缀词表 + 依赖单向两条均绿）。
+
+### 组合层语义约定
+
+- **场景生长而非布局重来**：纯四槽布局用 `AstListPage`（布局本职），CRUD 等
+  场景通道生长在其子类（`AstCrudPage` 先例）——继承层级承载「本职 vs 场景」
+  的边界，不复制布局代码；
+- **不重造基础件**：组合层聚合 ui 件的能力（表格/表单/弹窗），不 fork 基础件
+  行为；基础件缺能力时下沉到基础件再消费（如 `AstDynamicForm` UPLOAD 字段
+  经 `AstUpload` 队列摘要 API 取数，而非组合层自算）；
+- **契约类型轻量化**：非 UI 的数据契约（如 `DataLoader`）为接口 + 值对象，
+  不带 Swing 依赖面（实现侧的线程/参数契约在 javadoc 钉死）。

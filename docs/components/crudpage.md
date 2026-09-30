@@ -207,3 +207,35 @@ API 缺口），变更经查询按钮 / 回车收集。
 
 自检：`java -ea -cp out org.swelement.composite.AstCrudPage`
 （Showcase 演示：「聚合组件 → 增删改查页」，含切异步模式与模拟加载失败路）
+
+## 基件 API 附录（FilterBar / ListPage）
+
+CrudPage 之下两个组合层基件不设独立文档页（按台账裁定，经本页覆盖）——
+核心 API 备查如下，完整契约与断言见各自源码 `selfCheck()`
+（`java -ea -cp out org.swelement.composite.AstFilterBar` /
+`java -ea -cp out org.swelement.composite.AstListPage`）。
+
+### AstFilterBar（声明式筛选条）
+
+| 方法 / 类型 | 说明 |
+|------|------|
+| `AstFilterBar(FilterFieldSpec... specs)` | 按规格声明式建条（TEXT/SELECT/DATE/NUMBER 四型控件自动展开 + 查询/重置按钮） |
+| `FilterFieldSpec(label, type)` | 链式规格：`.options(List<String>)`（SELECT 选项，必填）、`.defaultValue(Object)`（初始值） |
+| `collectParams()` | 参数快照（标签 → 当前值；空值不含键）：TEXT 去空白 String / SELECT 选中 String / DATE `LocalDate` / NUMBER `Double` 或原始串 |
+| `reset()` | 重置为 defaultValue（无则清空）并触发收集回调 |
+| `setOnQuery(Runnable)` | 查询按钮 / TEXT 回车触发 |
+| `setOnParamsChanged(Runnable)` | 参数变化触发（SELECT 无选中监听 API，经查询按钮收集——既定边界） |
+
+### AstListPage（四槽列表页，纯布局本职）
+
+| 方法 | 说明 |
+|------|------|
+| `setFilter(Component f)` | 筛选区槽（建议 AstGrid；null 抛 IAE），与表格间距 GROUP(24) |
+| `setToolbar(Component b)` | 可选工具行槽（建议 AstRow），与表格间距 INLINE(8) |
+| `setTable(Component t)` | 表格槽（建议 AstTable），CENTER 拉伸填满剩余空间 |
+| `setPagination(Component p)` | 可选分页器槽（建议 AstPagination），SOUTH 右对齐 |
+| `bind(table, pager, allRows, pageSize)`（static） | 全量数据翻页样板：pager 总数/页大小接线 + 翻页切片灌表（防御性副本）；同一 pager 重复 bind 单槽语义（先移除旧切片闭包） |
+
+`org.swelement.ui.AstListPage` 为迁移期薄弃用别名（extends 本类，下个大版本
+删除）；纯布局场景继续用 ListPage，CRUD 通道用 [CrudPage](#crudpage-增删改查页)
+（见页首「组合层语义」）。

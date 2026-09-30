@@ -18,13 +18,21 @@
 Funnel、Heatmap、CalendarHeatmap、Treemap、SankeyChart、CandlestickChart、BoxPlotChart、
 WaterfallChart、ControlChart、ParetoChart、Gantt、WaferMap。
 
-表单/选择族（13）：Button、Input、DatePicker、TimePicker、Select、Slider、Checkbox、Radio、
-Switch、ScanField、DynamicForm（B3 新增，建库即带文档页）、Form、Cascader
+表单/选择族（13 + Upload）：Button、Input、DatePicker、TimePicker、Select、Slider、Checkbox、Radio、
+Switch、ScanField、DynamicForm（B3 新增，建库即带文档页；**尾批 API 增补（2026-09-30 组合层复审）**：
+InputType 九型齐全（TEXTAREA/SWITCH/RATE/UPLOAD 展开与值口径）、UPLOAD 字段队列摘要行
+「N 个文件，M 个失败」、`getField` 解包返回 AstUpload 本体、build 失败可重试（无半构建残留））、
+Upload（V2 备忘池销账新增，建库即带文档页；**尾批 API 增补（2026-09-30 组合层复审）**：队列摘要
+三 API `getFileCount`/`getFailedCount`/`getFileNames` + `getFormValue`/`setFormValue`
+待补文件名语义（分号串回显、不重建队列条目））、Form、Cascader
 （批次 B 新增：Form 覆盖规则全家桶含 RangeRule/DateRangeRule/CrossFieldRule 跨字段、
 touched 校验时机、registerValueExtractor 取值注册表、重名 label 身份存储；
 Cascader 覆盖 B2 多选叶级勾选/getSelectedPaths）。
 
-导航族（7）：Breadcrumb、Steps、Menu、Pagination、Tabs、Wizard（B3 新增，建库即带文档页）、
+导航族（7）：Breadcrumb、Steps、Menu、Pagination、Tabs、Wizard（B3 新增，建库即带文档页；
+**尾批 API 增补（2026-09-30 组合层复审）**：`StepValidator.validateMessage()` 错误文案
+通道（default 方法零破坏扩展，兜底键 `wizard.validation-failed`）+ `finish()` /
+`getCurrentStep()` 导航 API）、
 Tree（批次 B 新增：TreeNode 模型/展开折叠/单选/三态复选传播）。
 
 反馈族（8）：Alert、Notification、AlarmPanel、ContextMenu、Progress、Dialog、Message、
