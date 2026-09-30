@@ -1,0 +1,209 @@
+# CrudPage 增删改查页
+
+组合层（`org.swelement.composite` 包）聚合组件：在四槽列表页 `AstListPage`
+（布局本职：filter / toolbar / table / pagination）之上向上生长的**三通道 CRUD
+工作台**——表格 + 筛选 + 分页 + 增删改查场景的一行级收敛。
+
+**组合层语义**：类名场景后缀 **Page** 属组合层封闭后缀词表（Page / Dialog /
+Bar / Board / View）——四槽容器是 `AstListPage` 的本职（纯布局场景继续用它），
+CRUD 通道生长在子类 `AstCrudPage`。依赖方向 composite → ui/core/framework
+**单向**，反向 import 由 `tools/CompositeBoundaryCheck.java` 门禁断言。
+
+三条通道与一个附加件：
+
+| 通道 | 入口 | 行为 |
+|------|------|------|
+| 数据双模式 | `setDataLoader(DataLoader)` / `setData(List<Object[]>)` | 异步分页装载 / 内存全量前端切片，后调者生效且页号回 1 |
+| CRUD 操作 | `onCreate` / `setRowEditor` / `setDeleteConfirm` | 工具栏「新增」按钮 / 行双击编辑 / 勾选删除确认 |
+| 声明式筛选 | `setFilterFields(FilterFieldSpec...)` | 自动建 `AstFilterBar` 占 filter 槽并接线查询链 |
+| 脏行提交（附加） | DirtyBar（自动） | 表尾「N 行已修改 [提交][放弃]」随脏行数出现/消失 |
+
+## 快速开始
+
+内存模式三行起步：列定义 → 全量数据 → 分页器前端切片翻页。
+
+```java
+import java.util.Arrays;
+import java.util.List;
+import org.swelement.composite.AstCrudPage;
+import org.swelement.ui.AstTableColumn;
+
+AstCrudPage page = new AstCrudPage()
+        .setColumns(new AstTableColumn("编码", 120), new AstTableColumn("名称", 200));
+List<Object[]> allRows = Arrays.asList(          // 内存模式：全量交给分页器前端切片
+        new Object[]{"M-001", "轴承座"},
+        new Object[]{"M-002", "密封圈"},
+        new Object[]{"M-003", "端铣刀 D20"});
+page.setData(allRows);                           // 进入内存模式（loader 失效），页号回 1
+page.getPagination().setPageSize(2);             // 内部驱动分页器（getPagination 可读）
+```
+
+构造即自动装配：table 槽建占位 `AstTable`（`setColumns` 重建换列并自动迁移
+双击 / 脏行 / 选择接线），pagination 槽建「DirtyBar + 分页器」组合件并接翻页监听。
+
+## 数据双模式（DataLoader）
+
+`setDataLoader` 进入 **loader 模式**：翻页 / 查询 / 刷新均经 `AsyncTasks`
+（SwingWorker 封装）在工作线程调 `load(page, pageSize, filterParams 快照)`，
+回填与 `PageResult.totalCount` 驱动分页器在 EDT 完成。`setData` 进入**内存模式**：
+全量数据由分页器前端切片，`filterParams` 对全量做**包含匹配**过滤
+（参数键先按列标题定位列，命中则只对该列不区分大小写包含匹配；无同名列则对整行任意列匹配）。
+
+```java
+import java.util.ArrayList;
+import java.util.List;
+import org.swelement.composite.AstCrudPage;
+import org.swelement.composite.DataLoader;
+import org.swelement.ui.AstTableColumn;
+
+final List<Object[]> allRows = new ArrayList<Object[]>();     // 此处以内存清单模拟服务端数据源
+allRows.add(new Object[]{"M-001", "轴承座"});
+allRows.add(new Object[]{"M-002", "密封圈"});
+allRows.add(new Object[]{"M-003", "端铣刀 D20"});
+AstCrudPage page = new AstCrudPage()
+        .setColumns(new AstTableColumn("编码", 120), new AstTableColumn("名称", 200));
+page.setDataLoader((pageNo, pageSize, params) -> {   // 函数式接口：lambda 直赋
+    try { Thread.sleep(80); }                        // 模拟远程往返（工作线程执行，勿触碰 Swing）
+    catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+    int from = Math.min((pageNo - 1) * pageSize, allRows.size());
+    int to = Math.min(from + pageSize, allRows.size());
+    return new DataLoader.PageResult(                // rows + totalCount（< 0 修正为 rows.size()）
+            new ArrayList<Object[]>(allRows.subList(from, to)), allRows.size());
+});
+```
+
+复杂查询 / 复用场景建议命名 loader 类（下方为类声明摘录块，DocSnippetCheck
+对类块仅做类型存在性校验，不参与编译探针）：
+
+```java
+import java.util.List;
+import java.util.Map;
+import org.swelement.composite.DataLoader;
+
+static final class MaterialDaoLoader implements DataLoader {
+    @Override
+    public DataLoader.PageResult load(int page, int pageSize, Map<String, Object> filterParams) {
+        List<Object[]> rows = dao.query(page, pageSize, filterParams);   // 可阻塞（工作线程）
+        return new DataLoader.PageResult(rows, dao.count(filterParams)); // totalCount 与页行数无关时直给
+    }
+}
+// 接线：page.setDataLoader(new MaterialDaoLoader());
+```
+
+**契约要点**（逐条对应 `DataLoader` 类注释）：
+
+- `page` 从 1 起；`filterParams` 为 `AstFilterBar.collectParams()` 快照
+  （TEXT/SELECT → String，DATE → LocalDate，NUMBER → Double 或原始串；空值不含键），
+  调用方按不可变对待；
+- `load` 在工作线程执行——**实现不得在其中触碰 Swing 组件**；
+- **load 抛异常 / 返回 null → `AstNotification.error`**（宿主 = 页面窗口祖先），
+  当前数据与页号**不动**，恢复由业务再次 `reload()`；
+- 在途回填被**序号作废**（快速翻页 / 查询不串页）；两 setter 后调者生效且页号回 1。
+
+## CRUD 三通道 API
+
+| 方法 / 常量 | 说明 |
+|------|------|
+| `setColumns(AstTableColumn... cols)` | 重建 table 槽（双击 / 脏行 / 选择接线自动迁移）；列标题登记为内存过滤的参数键定位表。IAE：null / 空数组 |
+| `setTable(Component t)` | 覆写：换入 `AstTable` 自动迁移 CRUD 接线；非 AstTable 按布局槽原语义装入（无接线） |
+| `setToolbar(Component b)` | 覆写：`AstRow` 工具行可被 CRUD 按钮复用追加；非 AstRow 自定义工具栏在首个 CRUD 通道配置时抛 `IllegalStateException` |
+| `getTable()` / `getPagination()` | 当前 table 槽 AstTable / 内部驱动分页器（替换 pagination 槽将失去自动翻页） |
+| `setData(List<Object[]> allRows)` | 内存模式（loader 置 null，防御性拷贝，页号回 1）。IAE：null |
+| `setDataLoader(DataLoader l)` | loader 模式（页号回 1 立即首载）。IAE：null |
+| `reload()` | 当前页重载（双模式通用） |
+| `setFilterFields(AstFilterBar.FilterFieldSpec... specs)` | 声明式筛选（见下节）。IAE：null |
+| `currentFilterParams()` | 最近一次查询的参数快照（无 FilterBar 或未查询过为空 Map，永不为 null） |
+| `onCreate(Runnable r)` | 工具栏出现 PRIMARY「新增」按钮。IAE：null |
+| `setRowEditor(BiConsumer<AstTable, Integer> ed)` | 表行**双击**回调 `(table, rawRow)`；rawRow 为数据视图行号（与 getValueAt / getSelectedRows 同索引空间）；单击不触发。IAE：null |
+| `setDeleteConfirm(Consumer<int[]> cb)` | 自动启用 MULTI 选择 + 工具栏 DANGER「删除」按钮 → `AstMessageBox.confirm`「确认删除选中的 N 行？」→ 确认后回调收选中 rawRows、完成后自动 `reload`，取消不动。IAE：null |
+| `setRowSelection(int mode)` | `SELECTION_NONE` / `SELECTION_SINGLE` / `SELECTION_MULTIPLE`（常量 0/1/2；NONE 经内层表 rowSelectionAllowed 实现）。IAE：未知模式 |
+| `setDirtyBarEnabled(boolean b)` | 脏条开关（默认 true），见下节 |
+
+三条操作通道的典型接线（lambda 形态）：
+
+```java
+import java.util.Map;
+import javax.swing.JFrame;
+import org.swelement.composite.AstCrudPage;
+import org.swelement.composite.AstFormDialog;
+import org.swelement.ui.AstDynamicForm;
+import org.swelement.ui.AstTableColumn;
+
+AstCrudPage page = new AstCrudPage()
+        .setColumns(new AstTableColumn("编码", 120), new AstTableColumn("名称", 200));
+JFrame frame = new JFrame();
+page.onCreate(() -> AstFormDialog.show(frame, "新增物料",       // ① 新增：一行接 FormDialog
+        new AstDynamicForm.FieldSpec[]{
+                new AstDynamicForm.FieldSpec("名称", AstDynamicForm.InputType.TEXT).required(true)},
+        values -> { /* save(values); */ page.reload(); return true; }));
+page.setRowEditor((table, rawRow) -> {                          // ② 双击行：回填编辑（rawRow 数据视图行号）
+    Object code = table.getValueAt(rawRow, 0);
+    // 典型接法：new AstFormDialog("编辑", specs).setInitialValues(rowValues).show(frame, ...)
+});
+page.setDeleteConfirm(rawRows -> {                              // ③ 勾选删除：确认后收选中行号，完成自动 reload
+    for (int rawRow : rawRows) { /* remove(page.getTable().getValueAt(rawRow, 0)); */ }
+});
+```
+
+未配置的通道不出现对应按钮。选择模式可经 `setRowSelection` 显式指定
+（可覆盖 `setDeleteConfirm` 的自动 MULTI）。
+
+## FilterBar 联动（声明式筛选）
+
+`setFilterFields` 按规格自动建 `AstFilterBar` 占 filter 槽并接线：
+**查询按钮 / TEXT 回车 / 重置**（FilterBar 自带）→ `collectParams()` 参数快照 →
+页号回 1 → loader 模式重载第 1 页 / 内存模式重新过滤切片。与自备 `setFilter`
+（继承自 AstListPage）互斥，后设者占槽。
+
+```java
+import org.swelement.composite.AstCrudPage;
+import org.swelement.composite.AstFilterBar;
+import java.util.Arrays;
+import java.util.Map;
+
+AstCrudPage page = new AstCrudPage();
+page.setFilterFields(
+        new AstFilterBar.FilterFieldSpec("名称", AstFilterBar.FilterFieldSpec.Type.TEXT),
+        new AstFilterBar.FilterFieldSpec("类型", AstFilterBar.FilterFieldSpec.Type.SELECT)
+                .options(Arrays.asList("原材料", "标准件")),
+        new AstFilterBar.FilterFieldSpec("更新日期", AstFilterBar.FilterFieldSpec.Type.DATE));
+Map<String, Object> snapshot = page.currentFilterParams();   // 最近查询快照（空 Map 起步）
+```
+
+字段规格四型与值类型（空值不含键）：TEXT → `AstInput`（去空白 String）、
+SELECT → `AstSelect`（选中项 String）、DATE → `AstDatePicker`（`LocalDate`）、
+NUMBER → `AstInput`（可解析为 `Double`，否则原始串透传——筛选宽松，强校验归表单）。
+SELECT **不触发** `onParamsChanged`（`AstSelect` 无公开选中变化监听，库内既有
+API 缺口），变更经查询按钮 / 回车收集。
+
+## DirtyBar（脏行提交通道）
+
+表尾「N 行已修改 [提交][放弃]」条随 `table.getDirtyRows()` 计数自动出现 / 消失；
+提交 / 放弃各经 `AstMessageBox.confirm` 确认后 `commitDirtyRows()` /
+`discardDirtyRows()` + `reload()`。`setDirtyBarEnabled(false)` 时永不出现
+（业务手接 `AstTable` 脏行 API 的路径保留）。
+
+可见性接线为三点混合（AstTable 无脏行变化监听，公开 API 无从感知编辑提交）：
+① 内层 JTable 的 `"tableCellEditor"` 属性事件（编辑器装 / 卸必经）；② 桥模型
+`TableModelEvent`（setRows / reload 等脏行清零路径）；③ CrudPage 自身动作路径
+（提交 / 放弃按钮、删除完成、装载回填）后直调刷新。
+
+## V1 边界
+
+- **服务端排序协议不做**：loader 只收到 `page / pageSize / filterParams`；
+  表头排序仅对已灌入的当前页行生效，跨页排序归业务查询实现；
+- **表内 Ctrl+Z 撤销 / Ctrl+V 粘贴不产生接线事件**：脏条计数延迟到下一次编辑器
+  或模型事件时校正（AstTable 公开 API 无从感知，最小侵入取舍——不为边界场景修改基础件）；
+- load 抛异常 / 返回 null → Notification 且数据与页号不动，**无自动重试**；
+- DirtyBar 提交 / 放弃**无业务持久化钩子**：确认后仅清脏 + reload，
+  持久化由业务数据源在 reload 的 loader 侧自行对账；
+- 行**双击与单元格编辑同源**：双击既进入单元格编辑也触发 `rowEditor`
+  （两通道按需择一接线）；
+- 工具栏槽被非 `AstRow` 自定义组件占用时，首个 CRUD 通道配置抛
+  `IllegalStateException`（按钮落位需要行容器）；
+- 分页器为内部驱动件（`getPagination` 可读），覆盖 pagination 槽将失去自动翻页；
+- 内存过滤为包含匹配（非区间 / 多选协议）；DATE 参数在内存模式下按
+  `LocalDate.toString()`（yyyy-MM-dd）与单元格文本做包含匹配。
+
+自检：`java -ea -cp out org.swelement.composite.AstCrudPage`
+（Showcase 演示：「聚合组件 → 增删改查页」，含切异步模式与模拟加载失败路）

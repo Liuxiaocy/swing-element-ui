@@ -12,7 +12,7 @@
 | README 索引 | `README.md` 组件表行（链接文档页或「—」） |
 | Showcase | `ComponentShowcase` 页内演示入口 |
 
-## 已覆盖（组件文档页 55 = 46 既有 + 2 新增（B3）+ 1（Table 收尾）+ 6（批次 B：Form/Cascader/Tree/Dialog/Message/MessageBox）；另有框架页 8 篇，含 README 索引）
+## 已覆盖（组件文档页 57 = 46 既有 + 2 新增（B3）+ 1（Table 收尾）+ 6（批次 B：Form/Cascader/Tree/Dialog/Message/MessageBox）+ 2（组合层 CrudPage/FormDialog，2026-09-30）；另有框架页 8 篇，含 README 索引）
 
 图表族（19）：BarChart、LineChart、PieChart、Sparkline、RadarChart、ScatterChart、Gauge、
 Funnel、Heatmap、CalendarHeatmap、Treemap、SankeyChart、CandlestickChart、BoxPlotChart、
@@ -37,6 +37,25 @@ AstTable 页，编辑/导出/合并冻结等全量语义，2026-09 收尾）、T
 框架（8 篇，含 README 索引）：README、getting-started、theme-system、animation-system、
 async-and-throttle、i18n、printing、custom-component。
 
+组合层（composite 包，2026-09-30 建层 + demo 批；四维度按现状标注）：
+
+- **AstCrudPage**：selfCheck ✓（`java -ea -cp out org.swelement.composite.AstCrudPage`，
+  build.bat 挂项由主线补）/ 文档页 ✓（crudpage.md，双模式 + 三通道 + DirtyBar + V1 边界）/
+  README 索引 ✓ / Showcase ✓（聚合组件·增删改查页）；
+- **AstFormDialog**：selfCheck ✓（同上路径 formdialog）/ 文档页 ✓（formdialog.md，
+  SubmitListener 契约 + setAsync + 九类型清单）/ README 索引 ✓ /
+  Showcase ✓（聚合组件·弹窗表单）；
+- **AstFilterBar**：selfCheck ✓ / 文档页 —（无独立页，经 crudpage.md「FilterBar 联动」
+  节覆盖规格/值类型/事件边界）/ README 索引 —/ Showcase ✓（经 CrudPage 节
+  setFilterFields 声明接线真实实例化，TEXT/SELECT/DATE 三控件）；
+- **DataLoader**：selfCheck ✓（PageResult 修正契约 + lambda 形态）/ 文档页 —
+  （契约类型，经 crudpage.md「数据双模式」节覆盖线程/参数契约）/ README 索引 —/
+  Showcase ✓（经 CrudPage 节「切异步模式」内置示例 loader，80ms 延迟 + 偶发失败路）；
+- **AstListPage（迁移注记）**：2026-09-30 自 `org.swelement.ui` 迁入 composite
+  （内容零行为改动，四槽布局本职保留）；`org.swelement.ui.AstListPage` 留薄弃用
+  别名 extends 本类（bind 等既有调用零破坏，下个大版本删除）——文档/Showcase
+  落位沿用既有口径（Showcase·数据展示「列表页」实景）。
+
 ## 待补列表（缺文档页，按用户感知优先级分组）
 
 ### 高频（建议先补）
@@ -48,7 +67,8 @@ async-and-throttle、i18n、printing、custom-component。
 
 - InputNumber、TextArea、Transfer、Dropdown、Drawer、Tooltip、RichTooltip、Popover、
   Loading、Progress、ProgressOverlay、CircularProgress、Rate、Calendar、AutoComplete、
-  FloatField、Segmented、SplitButton、Carousel、ListPage。
+  FloatField、Segmented、SplitButton、Carousel、ListPage（2026-09-30 迁入 composite 包，
+  见上方「组合层」迁移注记）。
 
 ### 低频 / 基础
 

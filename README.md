@@ -101,6 +101,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | Collapse 折叠面板 | [文档](docs/components/collapse.md) | Showcase·数据展示 |
 | Container 布局容器 | — | Showcase·布局 |
 | ControlChart 控制图（SPC） | [文档](docs/components/controlchart.md) | Showcase·图表 |
+| CrudPage 增删改查页 | [文档](docs/components/crudpage.md) | Showcase·聚合组件 |
 | DatePicker 日期选择 | [文档](docs/components/datepicker.md) | Showcase·表单 |
 | Dialog 对话框 | — | — |
 | Divider 分割线 | — | — |
@@ -109,6 +110,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | DynamicForm 动态表单 | [文档](docs/components/dynamicform.md) | — |
 | Funnel 漏斗图 | [文档](docs/components/funnel.md) | Showcase·图表 |
 | Form 表单 | — | Showcase·表单 |
+| FormDialog 弹窗表单 | [文档](docs/components/formdialog.md) | Showcase·聚合组件 |
 | Gauge 仪表盘 | [文档](docs/components/gauge.md) | Showcase·图表 |
 | Heatmap 热力图 | [文档](docs/components/heatmap.md) | Showcase·图表 |
 | Icon 图标 | — | Showcase·数据展示 |
