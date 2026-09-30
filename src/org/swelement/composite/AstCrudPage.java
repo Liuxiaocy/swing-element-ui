@@ -179,9 +179,19 @@ public class AstCrudPage extends AstListPage {
     /**
      * {@inheritDoc}
      * <p>AstCrudPage 扩展：换入 {@link AstTable} 时自动迁移 CRUD 接线（行双击、脏条监听、
-     * 选择模式）；非 AstTable 组件按布局槽原语义装入（无 CRUD 接线）。</p>
+     * 选择模式）。<b>table 槽须为 AstTable</b>——本类按其扩展 API（脏行/多选/数据行号/
+     * setRows）装配 CRUD 通道，传入非 AstTable 组件抛 {@code IllegalArgumentException}
+     * （旧实现的「装入但不接线」幽灵表路径会使 {@link #getTable} 与槽内实际组件脱钩、
+     * 旧表接线残留，属误用，构造期即拦；null 语义归基类）。</p>
+     *
+     * @throws IllegalArgumentException t 为 null（基类），或 t 非 {@link AstTable}
      */
     @Override public void setTable(Component t) {
+        if (t != null && !(t instanceof AstTable)) {
+            throw new IllegalArgumentException(
+                    "AstCrudPage 的 table 槽须为 AstTable（CRUD 通道按其扩展 API 装配）, got: "
+                            + t.getClass().getName());
+        }
         super.setTable(t);
         if (t instanceof AstTable) wireTable((AstTable) t);
     }
@@ -464,10 +474,12 @@ public class AstCrudPage extends AstListPage {
                 });
     }
 
-    /** 装载失败呈现（AstNotification error，宿主=页面窗口祖先；不动数据不翻页）。 */
+    /** 装载失败呈现（AstNotification error，宿主=页面窗口祖先——确定性，不依赖活动窗口
+     *  解析；页面未入窗回退全局门面；不动数据不翻页）。 */
     private void notifyLoadError(Exception e) {
         String detail = e.getMessage() == null || e.getMessage().isEmpty() ? e.toString() : e.getMessage();
-        AstNotification.error(AstMessages.get("crudpage.load-error-title"),
+        notifyUser(AstNotification.NotificationType.ERROR,
+                AstMessages.get("crudpage.load-error-title"),
                 AstMessages.getFmt("crudpage.load-error", detail));
     }
 
@@ -667,7 +679,8 @@ public class AstCrudPage extends AstListPage {
         if (table == null || deleteHandler == null) return;
         final int[] selected = table.getSelectedRows();
         if (selected == null || selected.length == 0) {
-            AstNotification.warning(AstMessages.get("crudpage.delete"),
+            notifyUser(AstNotification.NotificationType.WARNING,
+                    AstMessages.get("crudpage.delete"),
                     AstMessages.get("crudpage.delete-none"));
             return;
         }
@@ -833,7 +846,13 @@ public class AstCrudPage extends AstListPage {
         try { new AstCrudPage().setFilterFields((AstFilterBar.FilterFieldSpec[]) null); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "setFilterFields(null) 应 IAE"; threw = false;
         try { new AstCrudPage().setRowSelection(9); } catch (IllegalArgumentException e) { threw = true; }
-        assert threw : "setRowSelection(未知模式) 应 IAE";
+        assert threw : "setRowSelection(未知模式) 应 IAE"; threw = false;
+        // P3：table 槽须为 AstTable（非 AstTable 旧路径=装入但不接线 → getTable 与槽内容
+        // 脱钩的幽灵表，构造期拦截）
+        try { new AstCrudPage().setTable(new JPanel()); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setTable(非 AstTable) 应 IAE"; threw = false;
+        try { new AstCrudPage().setTable(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setTable(null) 应 IAE（基类语义保持）";
 
         // ---- ⑵ 构造占槽：table=自动 AstTable、pagination=自动 AstPagination、无 CRUD 按钮无脏条 ----
         AstCrudPage page = new AstCrudPage();

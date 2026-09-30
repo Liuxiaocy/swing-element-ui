@@ -57,7 +57,8 @@ import java.util.Map;
  * AstDialog.ResultCallback)} 全套（GlassPane 模态/Esc/二次 show 防吞卡/淡入淡出）。AstDialog 卡片的
  * 确认通道（{@code DialogCardPanel.okAction}，按钮与 Enter 两路汇聚点）为包私有且闭死——组合层经
  * <b>单点反射</b>替换该 Runnable 挂校验闸（库内反射先例：ComponentShowcase 对 setCardAlpha 的离屏
- * 展示反射、AstForm 的 setSize(int) 档位下发反射）；AstDialog 内部结构变更会在首用即抛
+ * 展示反射、AstForm 的 setSize(int) 档位下发反射）；AstDialog 内部结构变更或 JPMS 下
+ * {@code setAccessible} 被拒（{@code InaccessibleObjectException}）会在首用即抛
  * {@code IllegalStateException}（fail-fast，自检/门禁即刻暴露），后续若开放公开确认闸可零成本换直连。</p>
  */
 public class AstFormDialog {
@@ -80,7 +81,6 @@ public class AstFormDialog {
     private final AstDynamicForm.FieldSpec[] specs;
     /** 构造期即构建的表单（可先取值/回填再 show；重复 show 复用同一表单实例，用户输入保留）。 */
     private final AstDynamicForm form;
-    private Map<String, String> pendingInitialValues;
     private String okText;
     private String cancelText;
     private int width;
@@ -124,7 +124,6 @@ public class AstFormDialog {
                 ((FormValueProvider) field).setFormValue(e.getValue());
             }
         }
-        this.pendingInitialValues = new LinkedHashMap<String, String>(values);
         return this;
     }
 
@@ -313,6 +312,11 @@ public class AstFormDialog {
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(
                     "AstFormDialog: AstDialog.DialogCardPanel.okAction 反射挂载失败（AstDialog 内部结构变更？）", e);
+        } catch (RuntimeException e) {
+            // JPMS：setAccessible 对未开放包抛 InaccessibleObjectException（RuntimeException
+            // 子类，不在 ReflectiveOperationException 继承域内）——同归 ISE fail-fast 语义
+            throw new IllegalStateException(
+                    "AstFormDialog: AstDialog.DialogCardPanel.okAction 反射挂载失败（setAccessible 被拒——JPMS 模块封锁？）", e);
         }
     }
 
