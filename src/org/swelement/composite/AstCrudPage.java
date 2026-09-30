@@ -39,6 +39,8 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
@@ -76,7 +78,9 @@ import java.util.function.IntConsumer;
  * JTable 鼠标事件接入——AstTable 门面唯一行监听 {@code setRowClickListener} 为单击语义，不适用）；
  * {@link #setDeleteConfirm} 自动启用 MULTI 选择 + 工具栏出现 DANGER「删除」按钮 →
  * {@code AstMessageBox.confirm(宿主, "确认删除选中的 N 行？")} → 确认回调收选中 rawRows、完成后自动
- * {@link #reload}，取消不动。未配置的通道不出现对应按钮。选择模式可经 {@link #setRowSelection}
+ * {@link #reload}，取消不动。<b>确认期间数据被刷新（在途异步装载回填/翻页/查询——GlassPane
+ * 模态不阻塞 EDT 队列）则确认作废</b>：提示重新选择、不执行回调（捕获期行号已不指向用户
+ * 当初选中的记录，防错删）。未配置的通道不出现对应按钮。选择模式可经 {@link #setRowSelection}
  * 显式指定（NONE 经内层表 rowSelectionAllowed=false 实现——AstTableModel 无 NONE 枚举值）。</p>
  *
  * <p><b>DirtyBar 可见性接线（读源裁定）</b>：AstTable 无脏行变化监听（{@code CellEditListener}
@@ -121,6 +125,10 @@ public class AstCrudPage extends AstListPage {
     private Consumer<int[]> deleteHandler;
     private int selectionMode = SELECTION_NONE;
     private int loadSeq;
+    /** 数据纪元：每次表内容落表（sliceMemory/loadAsync onSuccess 的 setRows）递增。
+     *  删除确认竞态守卫用——confirm（GlassPane 模态）不阻塞 EDT 上已排队的异步回填，
+     *  序号不变但内容已换的场景由纪元捕捉（见 onDeleteClicked）。 */
+    private int dataEpoch;
 
     private JTable innerTable;
     private MouseListener doubleClickListener;
@@ -316,6 +324,7 @@ public class AstCrudPage extends AstListPage {
         int from = Math.min((page - 1) * pageSize, source.size());
         int to = Math.min(from + pageSize, source.size());
         table.setRows(new ArrayList<Object[]>(source.subList(from, to)));
+        dataEpoch++;
         refreshDirtyBar();
     }
 
@@ -378,6 +387,7 @@ public class AstCrudPage extends AstListPage {
                         }
                         table.setRows(new ArrayList<Object[]>(result.rows));
                         pager.setTotal(result.totalCount);
+                        dataEpoch++;
                         refreshDirtyBar();
                     }
                 },
@@ -540,7 +550,12 @@ public class AstCrudPage extends AstListPage {
         row.add(deleteButton);
     }
 
-    /** 删除按钮落点：无选中→提示；有选中→confirm（确认=回调+reload，取消不动）。 */
+    /** 删除按钮落点：无选中→提示；有选中→confirm（确认=回调+reload，取消不动）。
+     *  <b>P1 竞态守卫</b>：点击时刻快照 loadSeq / filterParams 引用 / dataEpoch（每次
+     *  setRows 落表递增）。confirm 的 GlassPane 模态不阻塞 EDT 上已排队的在途异步装载
+     *  回填——确认时任一已变即数据已刷新，捕获期视图行号不再指向用户当初选中的记录：
+     *  提示重新选择、<b>不执行回调</b>（回调签名收 int[] 行号，方案 a 以快照守卫实现
+     *  签名零变化）。 */
     private void onDeleteClicked() {
         if (table == null || deleteHandler == null) return;
         final int[] selected = table.getSelectedRows();
@@ -549,14 +564,41 @@ public class AstCrudPage extends AstListPage {
                     AstMessages.get("crudpage.delete-none"));
             return;
         }
+        final int seqAtClick = loadSeq;
+        final Map<String, Object> paramsAtClick = filterParams;
+        final int epochAtClick = dataEpoch;
         AstMessageBox.confirm(ownerWindow(), AstMessages.getFmt("crudpage.delete-confirm", selected.length),
                 new AstMessageBox.ConfirmCallback() {
                     public void onConfirm() {
+                        if (seqAtClick != loadSeq || paramsAtClick != filterParams
+                                || epochAtClick != dataEpoch) {
+                            // 数据已刷新：旧索引作废（防错删）。复用 crudpage.delete-none
+                            // （「请先选中要删除的行」——i18n 三包同步纪律，专用键
+                            // crudpage.delete-stale 归 properties 批次落键后一行切换）。
+                            notifyUser(AstNotification.NotificationType.WARNING,
+                                    AstMessages.get("crudpage.delete"),
+                                    AstMessages.get("crudpage.delete-none"));
+                            return;
+                        }
                         deleteHandler.accept(selected);
                         reload();
                     }
                     public void onCancel() { }
                 });
+    }
+
+    /** 通知落点：页面窗口祖先为宿主（确定性，不依赖活动窗口解析；页面未入窗/宿主异常时
+     *  回退全局门面）。 */
+    private void notifyUser(AstNotification.NotificationType type, String title, String message) {
+        Window w = ownerWindow();
+        if (w instanceof javax.swing.RootPaneContainer) {
+            AstNotification.show(w, type, title, message);
+            return;
+        }
+        if (type == AstNotification.NotificationType.ERROR) AstNotification.error(title, message);
+        else if (type == AstNotification.NotificationType.SUCCESS) AstNotification.success(title, message);
+        else if (type == AstNotification.NotificationType.INFO) AstNotification.info(title, message);
+        else AstNotification.warning(title, message);
     }
 
     // ==================== 脏行提交通道（DirtyBar） ====================
@@ -817,6 +859,71 @@ public class AstCrudPage extends AstListPage {
         assert "L1".equals(page.getTable().getValueAt(0, 0)) : "loader 再接管首行 L1, got " + page.getTable().getValueAt(0, 0);
         assert page.getPagination().getCurrentPage() == 1 : "loader 切入页号回 1";
 
+        // ---- ⑼-2 P1 竞态：confirm 开着时在途异步装载回填换数据 → 确认不得把旧索引交回调 ----
+        // 场景合成：慢装载（CountDownLatch 门控）在途时选中行并点删除（捕获旧视图行号）→
+        // confirm 弹层开着（GlassPane 模态不阻塞 EDT 队列）→ 放行装载 → onSuccess setRows
+        // 换数据（行号 0 已指向不同记录）→ 点确认。旧索引若交回调即「删错行」。
+        final CountDownLatch slowGate = new CountDownLatch(1);
+        final int[] slowCalls = { 0 };
+        page.setDataLoader(new DataLoader() {
+            public PageResult load(int p, int ps, Map<String, Object> params) {
+                if (slowCalls[0]++ == 0) {
+                    return new PageResult(genRows(ps), 42);      // 首载：行1..行10 立即回
+                }
+                try { slowGate.await(5, TimeUnit.SECONDS); }
+                catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                List<Object[]> rows = new ArrayList<Object[]>();
+                for (int i = 1; i <= ps; i++) rows.add(new Object[]{ "刷新行" + p + "-" + i, i });
+                return new PageResult(rows, 42);
+            }
+        });
+        sleep(400);
+        assert "行1".equals(page.getTable().getValueAt(0, 0)) : "P1 前置：首载行1, got " + page.getTable().getValueAt(0, 0);
+        final List<int[]> staleDeleted = new ArrayList<int[]>();
+        page.setDeleteConfirm(new Consumer<int[]>() {
+            public void accept(int[] rawRows) { staleDeleted.add(rawRows.clone()); }
+        });
+        AstButton p1DeleteBtn = findButtonByText(page, AstMessages.get("crudpage.delete"));
+        assert p1DeleteBtn != null : "P1 前置：删除按钮在位";
+        page.getTable().setSelectedRows(new int[]{ 0, 2 });     // 选中 行1、行3（视图行号）
+        page.reload();                                          // 慢装载 #2 在途（阻塞于 slowGate）
+        final String selBefore = String.valueOf(page.getTable().getValueAt(0, 0));
+        p1DeleteBtn.doClick();                                  // confirm 弹层（此刻捕获旧索引）
+        AstButton staleOk = null;
+        for (int i = 0; i < 40 && staleOk == null; i++) { sleep(100); staleOk = findDialogPrimaryButton(); }
+        assert staleOk != null : "P1：confirm 应弹出";
+        slowGate.countDown();                                   // confirm 开着：在途回填换数据
+        boolean applied = false;
+        for (int i = 0; i < 40 && !applied; i++) {
+            sleep(100);
+            applied = "刷新行1-1".equals(String.valueOf(page.getTable().getValueAt(0, 0)));
+        }
+        assert applied : "P1：confirm 期间在途回填应换数据（合成回填路径）";
+        assert !selBefore.equals(String.valueOf(page.getTable().getValueAt(0, 0)))
+                : "P1 前置：行号 0 已指向不同记录（旧索引即错删）";
+        int notifyBefore = countNotificationCards();
+        staleOk.doClick();                                      // 确认 → 旧索引指向新数据
+        sleep(400);
+        boolean warned = false;
+        for (int i = 0; i < 20 && !warned; i++) {
+            if (countNotificationCards() > notifyBefore) warned = true;
+            else sleep(100);
+        }
+        assert warned : "P1：数据已刷新时确认应出现提示（Notification 卡片）";
+        assert staleDeleted.isEmpty()
+                : "P1：数据已刷新，回调不得收到旧索引, got " + Arrays.deepToString(staleDeleted.toArray());
+        // 绿路（防过拦）：无在途装载/数据未变时，确认照常回调索引
+        page.getTable().setSelectedRows(new int[]{ 1 });
+        p1DeleteBtn.doClick();
+        AstButton greenOk = null;
+        for (int i = 0; i < 40 && greenOk == null; i++) { sleep(100); greenOk = findDialogPrimaryButton(); }
+        assert greenOk != null : "P1 绿路：confirm 应弹出";
+        greenOk.doClick();
+        sleep(400);
+        assert staleDeleted.size() == 1 && staleDeleted.get(0).length == 1 && staleDeleted.get(0)[0] == 1
+                : "P1 绿路：数据未变时确认应照常回调选中索引, got "
+                + Arrays.deepToString(staleDeleted.toArray());
+
         // ---- ⑽ CRUD·onCreate：PRIMARY「新增」按钮 → 回调 ----
         page.setData(genRows(25));
         final int[] created = { 0 };
@@ -1075,5 +1182,20 @@ public class AstCrudPage extends AstListPage {
     private static AstButton findDialogDefaultButton() {
         JComponent card = findDialogCard();
         return card == null ? null : findDefaultButton(card);
+    }
+
+    /** 屏上 AstNotification 卡片计数（跨包不可见，按类 SimpleName 探针；通知窗口为 ScreenLayer JWindow）。 */
+    private static int countNotificationCards() {
+        int n = 0;
+        for (Window w : Window.getWindows()) {
+            java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+            q.add(w);
+            while (!q.isEmpty()) {
+                Component c = q.poll();
+                if ("NotificationCard".equals(c.getClass().getSimpleName())) n++;
+                if (c instanceof Container) for (Component ch : ((Container) c).getComponents()) q.add(ch);
+            }
+        }
+        return n;
     }
 }
