@@ -1,11 +1,16 @@
 package org.swelement.ui;
 
+import org.swelement.core.ElementTheme;
 import org.swelement.framework.util.AstMessages;
 
 import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Graphics2D;
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -41,7 +46,10 @@ import java.util.Map;
  *       setFormValue 越界钳制并按步进对齐）；</li>
  *   <li>UPLOAD → {@link AstUpload}（表单值 = 已入队文件名分号连接；defaultValue
  *       作预置文件名——因 addFiles 须真实文件，预置名仅记录用于表单回显，
- *       见 {@link AstUpload#setFormValue(String)}）。</li>
+ *       见 {@link AstUpload#setFormValue(String)}）。字段下方以<b>错误行同位</b>渲染
+ *       队列摘要行「N 个文件 / N 个文件，M 个失败」（failed&gt;0 时 dangerText 色，
+ *       AstUpload listener 刷新，空队列不渲染——见 UploadFieldCell）；
+ *       {@link #getField(String)} 对 UPLOAD 字段返回 AstUpload 本体（摘要行属装配内部）。</li>
  * </ul>
  * 规格附加：required → {@link AstForm.RequiredRule}（CHECKBOX/SWITCH 为必勾规则，
  * "false" 不通过）；regex → {@link AstForm.RegexRule}（错误文案 = 标签 + " 格式不正确"）；
@@ -232,6 +240,9 @@ public class AstDynamicForm extends AstForm {
     /**
      * 获取指定标签的字段输入组件（首个同名规格；业务侧读取/写入字段值入口）。
      * 依赖「构建顺序即字段区添加顺序」约定（AstGrid 行优先与规格列表同序）。
+     * <p>UPLOAD 字段解包：该类型装配了摘要行单元格（UploadFieldCell），本方法返回
+     * 其内的 {@link AstUpload} 本体——业务侧增删文件/挂 handler/AstFormDialog 回填
+     * 取值的既有入口不变，摘要行属装配内部不透出。
      *
      * @param label 字段标签
      * @return 输入组件；无该标签字段返回 null
@@ -241,7 +252,8 @@ public class AstDynamicForm extends AstForm {
         for (int i = 0; i < specs.size(); i++) {
             if (specs.get(i).label.equals(label)) { idx = i; break; }
         }
-        return idx < 0 ? null : fieldAt(idx);
+        JComponent c = idx < 0 ? null : fieldAt(idx);
+        return c instanceof UploadFieldCell ? ((UploadFieldCell) c).upload : c;
     }
 
     // ==================== 展开 ====================
@@ -331,7 +343,7 @@ public class AstDynamicForm extends AstForm {
             case UPLOAD: {
                 AstUpload in = new AstUpload();
                 if (spec.defaultValue != null) in.setFormValue(spec.defaultValue);   // 预置文件名（分号串）
-                return in;
+                return new UploadFieldCell(in);   // 摘要行单元格（错误行同位；getField 解包返回本体）
             }
             default: throw new IllegalStateException("unreachable input type: " + spec.inputType);
         }
@@ -357,7 +369,106 @@ public class AstDynamicForm extends AstForm {
                 .getLayoutComponent(BorderLayout.CENTER);
     }
 
+    // ==================== UPLOAD 字段摘要行（错误行同位的轻量队列反馈） ====================
+
+    /**
+     * UPLOAD 字段单元格（装配内部件）：CENTER = {@link AstUpload} 本体，SOUTH = 队列
+     * 摘要行（错误行同位——与 FormField 错误行同样的字段下方槽位；间距取 xs 同距）。
+     * 摘要行随 AstUpload {@link AstUpload.Listener}（登记/状态转移/进度）刷新
+     * 「N 个文件」/「N 个文件，M 个失败」（M&gt;0 时 dangerText 色）；空队列不渲染
+     * （不占位）。文案经 i18n 键 {@code form.field.upload-summary} / {@code form.field.upload-failed}。
+     * <p>实现 {@link FormValueProvider} 全量委托 AstUpload——AstForm 的取值/校验/
+     * reset/初值口径与裸 AstUpload 字段逐位一致；{@link #getField(String)} 对 UPLOAD
+     * 字段解包返回 AstUpload 本体。
+     * <p><b>刷新触发边界</b>（AstUpload Listener 契约）：remove/clearFinished 为列表
+     * 成员变化不触发 Listener——摘要行在这两路后的下一次监听触发前可能短暂滞后；
+     * 表单值与队列摘要 API（getFileCount/getFailedCount/getFileNames）为拉取口径，
+     * 恒即时正确。
+     */
+    private final class UploadFieldCell extends JPanel implements FormValueProvider {
+        /** 上传组件本体（字段的实际输入组件）。 */
+        final AstUpload upload;
+        /** 队列摘要行标签（空队列不可见——不占位）。 */
+        final JLabel summaryLabel;
+
+        UploadFieldCell(AstUpload upload) {
+            super(new BorderLayout(0, theme().getSpaceXs()));   // 摘要行-上传框间距 = xs（错误行同位同距）
+            setOpaque(false);
+            this.upload = upload;
+            summaryLabel = new JLabel();
+            summaryLabel.setFont(theme().getFontSmall());
+            summaryLabel.setVisible(false);   // 空队列不渲染（不占位）
+            add(upload, BorderLayout.CENTER);
+            add(summaryLabel, BorderLayout.SOUTH);
+            upload.addListener(new AstUpload.Listener() {
+                public void onChanged(AstUpload.Item item) { syncSummary(); }
+            });
+            syncSummary();   // defaultValue 预置名不产生队列条目 → 初态不渲染；真实入队由监听刷新
+        }
+
+        /** 摘要常态墨：textSecondary 派生 AA 4.5（AstUpload caption 同口径）。 */
+        private Color summaryInk() {
+            return ElementTheme.ensureContrast(theme().getTextSecondary(), theme().getFillBlank(), 4.5f);
+        }
+
+        /** 按队列摘要刷新标签：N 个文件 / N 个文件，M 个失败（M&gt;0 dangerText）。 */
+        private void syncSummary() {
+            int n = upload.getFileCount();
+            if (n == 0) {
+                if (summaryLabel.isVisible()) {
+                    summaryLabel.setVisible(false);
+                    revalidate();
+                }
+                return;
+            }
+            int failed = upload.getFailedCount();
+            summaryLabel.setText(failed > 0
+                    ? AstMessages.getFmt("form.field.upload-failed", String.valueOf(n), String.valueOf(failed))
+                    : AstMessages.getFmt("form.field.upload-summary", String.valueOf(n)));
+            summaryLabel.setForeground(failed > 0 ? theme().getDangerText() : summaryInk());
+            if (!summaryLabel.isVisible()) {
+                summaryLabel.setVisible(true);
+                revalidate();
+            }
+            repaint();
+        }
+
+        @Override public String getFormValue() { return upload.getFormValue(); }
+
+        @Override public void setFormValue(String value) {
+            upload.setFormValue(value);
+            syncSummary();   // setFormValue 不触发 Listener（AstUpload 契约）——单元格侧自刷（表单 reset 路径）
+        }
+    }
+
     // ==================== 自检 ====================
+
+    /** ⑸d 自检辅助：创建清理挂号的临时文件（按后缀区分 handler 行为分支）。 */
+    private static File tmp(String suffix) {
+        try {
+            File f = File.createTempFile("astform-selfcheck-", suffix);
+            f.deleteOnExit();
+            return f;
+        } catch (java.io.IOException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    /** ⑸d 探针：定位 UPLOAD 字段单元格的队列摘要行标签（错误行同位的 SOUTH 槽）。
+     *  非该字段形态（裸输入组件/无 SOUTH 标签）返回 null——摘要行未装配即红。 */
+    private static JLabel summaryProbe(AstDynamicForm form, String label) {
+        int idx = -1;
+        for (int i = 0; i < form.specs.size(); i++) {
+            if (form.specs.get(i).label.equals(label)) { idx = i; break; }
+        }
+        if (idx < 0) return null;
+        JComponent cell = form.fieldAt(idx);
+        if (!(cell instanceof java.awt.Container)) return null;
+        java.awt.Container c = (java.awt.Container) cell;
+        if (!(c.getLayout() instanceof BorderLayout)) return null;
+        java.awt.Component south = ((BorderLayout) c.getLayout()).getLayoutComponent(BorderLayout.SOUTH);
+        return south instanceof JLabel ? (JLabel) south : null;
+    }
 
     /** 自检入口：规格守卫（IAE 附值）、一次性展开守卫、五类型展开 + 默认值、
      *  validateForm 继承行为、getField 定位、双主题离屏绘制烟雾。 */
@@ -502,6 +613,77 @@ public class AstDynamicForm extends AstForm {
         assert read != null && read.isSelected() && "true".equals(read.getFormValue())
                 : "CHECKBOX 真组件 true";
         assert fx.validateForm() : "补值后应通过, errs=" + fx.getErrors();
+
+        // ---- ⑸d UPLOAD 字段队列摘要行（错误行同位：出现/刷新/failed 变色 + AA 双主题）----
+        final Throwable[] errD = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            AstDynamicForm fs = new AstDynamicForm();
+            fs.addFieldSpec(new FieldSpec("上传", InputType.UPLOAD));
+            fs.build();
+            // getField 解包：UPLOAD 字段返回 AstUpload 本体（AstFormDialog 回填/取值、业务增删入口不变）
+            AstUpload att = (AstUpload) fs.getField("上传");
+            assert att != null : "⑸d getField(UPLOAD) 应返回 AstUpload 本体";
+            JLabel sum = summaryProbe(fs, "上传");
+            assert sum != null : "⑸d UPLOAD 字段应装配队列摘要行（错误行同位）";
+            assert !sum.isVisible() : "⑸d 空队列不渲染摘要行";
+            // 入队 1（成功）→「1 个文件」常态色（textSecondary 派生 AA）
+            att.setUploadHandler(new AstUpload.UploadHandler() {
+                public void upload(AstUpload.Item item, AstUpload.Callback cb) {
+                    if (item.getName().endsWith(".bad")) cb.failure("x"); else cb.success();
+                }
+            });
+            att.addFiles(tmp("sum-a.pdf"));
+            assert sum.isVisible() : "⑸d 入队后摘要行出现";
+            assert AstMessages.getFmt("form.field.upload-summary", "1").equals(sum.getText())
+                    : "⑸d 摘要文案「1 个文件」, got '" + sum.getText() + "'";
+            Color inkNormal = ElementTheme.ensureContrast(
+                    fs.theme().getTextSecondary(), fs.theme().getFillBlank(), 4.5f);
+            assert sum.getForeground().equals(inkNormal)
+                    : "⑸d 常态摘要墨 = textSecondary 派生 AA, got " + sum.getForeground();
+            // 再入队 1（失败）→「2 个文件，1 个失败」dangerText
+            att.addFiles(tmp("sum-b.bad"));
+            assert AstMessages.getFmt("form.field.upload-failed", "2", "1").equals(sum.getText())
+                    : "⑸d failed>0 文案切换, got '" + sum.getText() + "'";
+            assert fs.theme().getDangerText().equals(sum.getForeground())
+                    : "⑅d failed>0 摘要墨 = dangerText, got " + sum.getForeground();
+            // 离屏渲染烟雾（摘要行可见态整表绘制不炸）
+            fs.setSize(460, 400);
+            java.awt.image.BufferedImage imgD = new java.awt.image.BufferedImage(
+                    460, 400, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D gd = imgD.createGraphics();
+            try { fs.paint(gd); } finally { gd.dispose(); }
+            // 表单 reset 路径：值级复位（setFormValue 经单元格委托，不触发 Listener）→ 队列清空 → 摘要隐藏
+            fs.reset();
+            assert att.getItems().isEmpty() : "⑸d 前置：reset 清空队列";
+            assert !sum.isVisible() : "⑅d 表单 reset 后摘要行应隐藏（单元格自刷）";
+            // 对比度 AA：常态/失败两态墨色对 fillBlank ≥4.5（light/dark 双主题构造）
+            String savedD = fs.theme().getName();
+            try {
+                for (final String tn : new String[]{"element-light", "element-dark"}) {
+                    org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                    AstDynamicForm fn = new AstDynamicForm();
+                    fn.addFieldSpec(new FieldSpec("附件" + tn, InputType.UPLOAD));
+                    fn.build();
+                    AstUpload au = (AstUpload) fn.getField("附件" + tn);
+                    au.setUploadHandler(new AstUpload.UploadHandler() {
+                        public void upload(AstUpload.Item item, AstUpload.Callback cb) {
+                            if (item.getName().endsWith(".bad")) cb.failure("x"); else cb.success();
+                        }
+                    });
+                    au.addFiles(tmp("sum-ok.pdf"));
+                    JLabel sn = summaryProbe(fn, "附件" + tn);
+                    assert sn != null && sn.isVisible() : tn + " 常态摘要行在位";
+                    ElementTheme.assertContrast(sn.getForeground(), fn.theme().getFillBlank(),
+                            tn + " UPLOAD 摘要常态墨");
+                    au.addFiles(tmp("sum-no.bad"));
+                    ElementTheme.assertContrast(sn.getForeground(), fn.theme().getFillBlank(),
+                            tn + " UPLOAD 摘要失败墨");
+                }
+            } finally {
+                org.swelement.core.theme.ThemeManager.setCurrent(savedD);
+            }
+        }}); } catch (Throwable t) { errD[0] = t; }
+        if (errD[0] != null) throw new RuntimeException(errD[0]);
 
         // ---- ⑸c build 可重试：失败复位到可再 build，无半构建字段残留 ----
         AstDynamicForm rb = new AstDynamicForm();
