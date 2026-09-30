@@ -18,11 +18,16 @@ import org.swelement.chart.TreemapNode;
 import org.swelement.chart.WaferMapData;
 import org.swelement.chart.XYChartData;
 import org.swelement.chart.XYSeries;
+import org.swelement.composite.AstCrudPage;
+import org.swelement.composite.AstFilterBar;
+import org.swelement.composite.AstFormDialog;
+import org.swelement.composite.DataLoader;
 import org.swelement.core.AnimatedPopup;
 import org.swelement.core.ElementTheme;
 import org.swelement.core.theme.Space;
 import org.swelement.core.theme.Theme;
 import org.swelement.core.theme.ThemeManager;
+import org.swelement.framework.AsyncTasks;
 import org.swelement.framework.util.AstMessages;
 import org.swelement.framework.util.ChartExportUtil;
 import org.swelement.ui.AstAlarmPanel;
@@ -134,6 +139,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -142,7 +149,8 @@ import java.util.function.Supplier;
  * <p>展示面板本身完全由本框架自己的组件搭建：
  * <ul>
  *   <li>整体骨架：{@link AstContainer}（HORIZONTAL：header 工具条 + aside 菜单 + main 内容区）</li>
- *   <li>左侧导航：{@link AstMenu} 竖向菜单，分类分组（基础/输入/数据展示/图表/反馈/导航/其他/布局），
+ *   <li>左侧导航：{@link AstMenu} 竖向菜单，分类分组（基础/输入/数据展示/图表/反馈/导航/其他/
+ *       聚合组件/布局），
  *       使用 2.0 的子菜单多开能力（{@code setUniqueOpen(false)}），多个分类可同时展开</li>
  *   <li>顶部工具条：{@link AstInput} 搜索框（150ms 轮询实时过滤菜单项——按中文显示名/英文类名/
  *       关键词匹配，无匹配的分类整体隐藏）+ {@link AstSegmented} 主题切换
@@ -259,7 +267,8 @@ public class ComponentShowcase {
         }
     }
 
-    /** 八大分类名（顺序即菜单顺序；「布局」为布局体系 P1/P2 实景页，非单组件 Entry）。 */
+    /** 分类名（顺序即菜单顺序；「聚合组件」= 组合层 composite 包场景件；
+     *  「布局」为布局体系 P1/P2 实景页，非单组件 Entry）。 */
     private static final String CAT_BASIC = "demo.category.basic";
     private static final String CAT_INPUT = "demo.category.input";
     private static final String CAT_DATA = "demo.category.data";
@@ -267,6 +276,7 @@ public class ComponentShowcase {
     private static final String CAT_FEEDBACK = "demo.category.feedback";
     private static final String CAT_NAV = "demo.category.nav";
     private static final String CAT_OTHER = "demo.category.other";
+    private static final String CAT_COMPOSITE = "demo.category.composite";
     private static final String CAT_LAYOUT = "demo.category.layout";
 
     /**
@@ -814,6 +824,15 @@ public class ComponentShowcase {
                 new Supplier<JComponent>() { public JComponent get() { return demoEmpty(); } });
         reg(CAT_OTHER, "AstCloseButton", AstMessages.get("demo.component.close-button"), AstMessages.get("demo.keywords.close-button"),
                 new Supplier<JComponent>() { public JComponent get() { return demoCloseButton(); } });
+
+        // ---------- 聚合组件（组合层 composite 包；2026-09-30 demo 批）----------
+        // AstFilterBar / DataLoader 无独立 Entry：FilterBar 经 AstCrudPage 演示节的
+        // setFilterFields 声明接线真实实例化（TEXT/SELECT/DATE 三控件），DataLoader 经
+        // 「切异步模式」内置示例 loader 真实装载（80ms 延迟 + 偶发失败路）。
+        reg(CAT_COMPOSITE, "AstCrudPage", AstMessages.get("demo.component.crudpage"), AstMessages.get("demo.keywords.crudpage"),
+                new Supplier<JComponent>() { public JComponent get() { return demoCrudPage(); } });
+        reg(CAT_COMPOSITE, "AstFormDialog", AstMessages.get("demo.component.formdialog"), AstMessages.get("demo.keywords.formdialog"),
+                new Supplier<JComponent>() { public JComponent get() { return demoFormDialog(); } });
 
         // ---------- 布局 ----------
         // 布局体系（P1 原语 + P2 结构/模板）实景页：一页四节由 AstSection 组织——
@@ -3683,6 +3702,373 @@ public class ComponentShowcase {
         return p;
     }
 
+    /**
+     * 聚合组件页（AstCrudPage 三通道工作台，组合层 composite 包）：
+     * 内存模式物料清单（setData 全量 + 前端切片）+ 「切异步模式」内置示例 DataLoader
+     * （80ms 模拟延迟 / 「模拟一次加载失败」触发 load-error Notification）+
+     * FilterBar 声明筛选（物料名称 TEXT + 类型 SELECT + 更新日期 DATE）+
+     * CRUD 三通道（onCreate → FormDialog 新增 / setRowEditor → 双击回填编辑 /
+     * setDeleteConfirm → 勾选删除确认）+ 单元格编辑脏条（提交/放弃）。
+     */
+    private static JComponent demoCrudPage() {
+        final String colCode = AstMessages.get("demo.crudpage.col-code");
+        final String colName = AstMessages.get("demo.crudpage.col-name");
+        final String colType = AstMessages.get("demo.crudpage.col-type");
+        final String colQty = AstMessages.get("demo.crudpage.col-qty");
+        final String colDate = AstMessages.get("demo.crudpage.col-date");
+        final String[] mats = {AstMessages.get("demo.crudpage.mat-1"), AstMessages.get("demo.crudpage.mat-2"),
+                AstMessages.get("demo.crudpage.mat-3"), AstMessages.get("demo.crudpage.mat-4"),
+                AstMessages.get("demo.crudpage.mat-5"), AstMessages.get("demo.crudpage.mat-6")};
+        final String[] types = {AstMessages.get("demo.crudpage.type-raw"), AstMessages.get("demo.crudpage.type-std"),
+                AstMessages.get("demo.crudpage.type-aux"), AstMessages.get("demo.crudpage.type-spare")};
+        // 共享数据源：内存全量 = loader 模拟服务端（增删改两模式共用一份清单；loader 快照读、EDT 写，synchronized 防竞态）
+        final List<Object[]> rows = new ArrayList<Object[]>();
+        for (int i = 1; i <= 23; i++) {
+            rows.add(new Object[]{String.format("M-%03d", i), mats[i % mats.length], types[i % types.length],
+                    40 * i + 60, LocalDate.of(2026, 9, 1 + i % 28)});
+        }
+        final boolean[] asyncMode = {false};
+        final boolean[] failNext = {false};
+        final AstCrudPage page = new AstCrudPage()
+                .setColumns(new AstTableColumn(colCode, 120),
+                        new AstTableColumn(colName, 190),
+                        new AstTableColumn(colType, 90),
+                        new AstTableColumn(colQty, 100, AstTable.Align.RIGHT),
+                        new AstTableColumn(colDate, 120, AstTable.Align.CENTER));
+        page.setFilterFields(
+                new AstFilterBar.FilterFieldSpec(colName, AstFilterBar.FilterFieldSpec.Type.TEXT),
+                new AstFilterBar.FilterFieldSpec(colType, AstFilterBar.FilterFieldSpec.Type.SELECT)
+                        .options(Arrays.asList(types)),
+                new AstFilterBar.FilterFieldSpec(colDate, AstFilterBar.FilterFieldSpec.Type.DATE));
+        final JLabel echo = lbl(AstMessages.get("demo.crudpage.echo-init"));
+
+        // ---- CRUD 通道①：新增（PRIMARY「新增」按钮 → FormDialog → 提交后重灌）----
+        page.onCreate(new Runnable() { public void run() {
+            AstFormDialog.show(ownerOf(page), AstMessages.get("demo.crudpage.create-title"),
+                    crudFieldSpecs(colName, colType, colQty, types, null),
+                    new AstFormDialog.SubmitListener() {
+                        public boolean onSubmit(Map<String, String> values) {
+                            int code = nextMaterialCode(rows);
+                            synchronized (rows) {
+                                rows.add(new Object[]{String.format("M-%03d", code), values.get(colName),
+                                        values.get(colType), values.get(colQty), LocalDate.now()});
+                            }
+                            refreshCrudSource(rows, page, asyncMode[0]);
+                            echo.setText(AstMessages.getFmt("demo.crudpage.echo-created", values.get(colName)));
+                            return true;
+                        }
+                    });
+        }});
+
+        // ---- CRUD 通道②：行双击编辑（回填 initialValues → 提交按物料编码写回清单）----
+        page.setRowEditor(new BiConsumer<AstTable, Integer>() {
+            public void accept(final AstTable t, final Integer rawRow) {
+                final String code = String.valueOf(t.getValueAt(rawRow, 0));
+                final String oldName = String.valueOf(t.getValueAt(rawRow, 1));
+                Map<String, String> init = new LinkedHashMap<String, String>();
+                init.put(colName, oldName);
+                init.put(colType, String.valueOf(t.getValueAt(rawRow, 2)));
+                init.put(colQty, String.valueOf(t.getValueAt(rawRow, 3)));
+                new AstFormDialog(AstMessages.get("demo.crudpage.edit-title"),
+                        crudFieldSpecs(colName, colType, colQty, types, null))
+                        .setInitialValues(init)
+                        .show(ownerOf(page), new AstFormDialog.SubmitListener() {
+                            public boolean onSubmit(Map<String, String> values) {
+                                synchronized (rows) {
+                                    for (Object[] r : rows) {
+                                        if (code.equals(String.valueOf(r[0]))) {
+                                            r[1] = values.get(colName);
+                                            r[2] = values.get(colType);
+                                            r[3] = values.get(colQty);
+                                            break;
+                                        }
+                                    }
+                                }
+                                refreshCrudSource(rows, page, asyncMode[0]);
+                                echo.setText(AstMessages.getFmt("demo.crudpage.echo-updated", values.get(colName)));
+                                return true;
+                            }
+                        });
+            }
+        });
+
+        // ---- CRUD 通道③：勾选删除（确认后按物料编码移除；回调后 CrudPage 自动 reload）----
+        page.setDeleteConfirm(new Consumer<int[]>() {
+            public void accept(int[] rawRows) {
+                Set<String> codes = new LinkedHashSet<String>();
+                for (int r : rawRows) codes.add(String.valueOf(page.getTable().getValueAt(r, 0)));
+                synchronized (rows) {
+                    for (int i = rows.size() - 1; i >= 0; i--) {
+                        if (codes.contains(String.valueOf(rows.get(i)[0]))) rows.remove(i);
+                    }
+                }
+                refreshCrudSource(rows, page, asyncMode[0]);   // 内存模式 setData 重灌（自动 reload 只切旧拷贝）
+                echo.setText(AstMessages.getFmt("demo.crudpage.echo-deleted", rawRows.length));
+            }
+        });
+
+        // ---- 双模式切换 + 偶发失败演示按钮 ----
+        final AstButton modeBtn = new AstButton(AstMessages.get("demo.crudpage.to-async"), AstButton.PRIMARY, true);
+        final AstButton failBtn = new AstButton(AstMessages.get("demo.crudpage.fail-next"));
+        final JLabel modeLbl = lbl(AstMessages.get("demo.crudpage.mode-memory"));
+        modeBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                asyncMode[0] = !asyncMode[0];
+                if (asyncMode[0]) {
+                    page.setDataLoader(new SampleMaterialLoader(rows, failNext,
+                            new String[]{colName, colType, colQty, colDate, colCode}));
+                    modeBtn.setText(AstMessages.get("demo.crudpage.to-memory"));
+                    modeLbl.setText(AstMessages.get("demo.crudpage.mode-async"));
+                } else {
+                    page.setData(rows);
+                    modeBtn.setText(AstMessages.get("demo.crudpage.to-async"));
+                    modeLbl.setText(AstMessages.get("demo.crudpage.mode-memory"));
+                }
+            }
+        });
+        failBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                failNext[0] = true;                       // 装填：下一次 load 抛异常 → load-error Notification
+                if (asyncMode[0]) page.reload();          // 异步模式立即触发（内存模式待切换后首个装载生效）
+                echo.setText(AstMessages.get("demo.crudpage.fail-armed"));
+            }
+        });
+
+        page.setData(rows);
+        fixed(page, 880, 470);
+        JPanel p = vstack();
+        p.add(section(AstMessages.get("demo.crudpage.section"),
+                row(null, lbl(AstMessages.get("demo.crudpage.memory-hint"))),
+                row(null, lbl(AstMessages.get("demo.crudpage.async-hint"))),
+                row(null, page),
+                row(null, lbl(AstMessages.get("demo.crudpage.toolbar-hint"))),
+                row(null, lbl(AstMessages.get("demo.crudpage.dirty-hint"))),
+                row(AstMessages.get("demo.common.ops"), modeBtn, failBtn, modeLbl, echo)
+        ));
+        return p;
+    }
+
+    /**
+     * 聚合组件页（AstFormDialog Spec 驱动弹窗表单，组合层 composite 包）：
+     * 三个按钮——同步提交（名称空首提校验失败保窗 → 补值再提成功 toast）、
+     * 编辑回填（setInitialValues 三字段 → 提交回显新旧名）、异步提交
+     * （setAsync + 2 秒真后台延迟 + 首提故意抛异常保窗；后台完成后重放提交关窗——
+     * SubmitListener 契约「先返回 false，完成后自行重新提交」的实景示范）。
+     */
+    private static JComponent demoFormDialog() {
+        final String colName = AstMessages.get("demo.crudpage.col-name");
+        final String colType = AstMessages.get("demo.crudpage.col-type");
+        final String colQty = AstMessages.get("demo.crudpage.col-qty");
+        final String[] types = {AstMessages.get("demo.crudpage.type-raw"), AstMessages.get("demo.crudpage.type-std"),
+                AstMessages.get("demo.crudpage.type-aux"), AstMessages.get("demo.crudpage.type-spare")};
+        final JLabel echo = lbl(AstMessages.get("demo.formdialog.echo-init"));
+
+        // ---- 同步提交：名称默认空 → 首提校验失败保窗；补值再提 → 成功 toast + 关窗 ----
+        final AstButton syncBtn = new AstButton(AstMessages.get("demo.formdialog.sync-btn"), AstButton.PRIMARY, false);
+        syncBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                AstFormDialog.show(ownerOf(syncBtn), AstMessages.get("demo.formdialog.create-title"),
+                        crudFieldSpecs(colName, colType, colQty, types, null),
+                        new AstFormDialog.SubmitListener() {
+                            public boolean onSubmit(Map<String, String> values) {
+                                String done = AstMessages.getFmt("demo.formdialog.saved",
+                                        values.get(colName), values.get(colQty));
+                                AstMessage.success(done);
+                                echo.setText(done);
+                                return true;
+                            }
+                        });
+            }
+        });
+
+        // ---- 编辑回填：三字段 initialValues → 提交回显「旧名 → 新名」 ----
+        final AstButton editBtn = new AstButton(AstMessages.get("demo.formdialog.edit-btn"));
+        editBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                Map<String, String> init = new LinkedHashMap<String, String>();
+                init.put(colName, AstMessages.get("demo.crudpage.mat-2"));
+                init.put(colType, AstMessages.get("demo.crudpage.type-std"));
+                init.put(colQty, "18");
+                final String oldName = init.get(colName);
+                new AstFormDialog(AstMessages.get("demo.formdialog.edit-title"),
+                        crudFieldSpecs(colName, colType, colQty, types, null))
+                        .setInitialValues(init)
+                        .show(ownerOf(editBtn), new AstFormDialog.SubmitListener() {
+                            public boolean onSubmit(Map<String, String> values) {
+                                echo.setText(AstMessages.getFmt("demo.formdialog.edit-echo",
+                                        oldName, values.get(colName)));
+                                return true;
+                            }
+                        });
+            }
+        });
+
+        // ---- 异步提交：setAsync + 2 秒真后台延迟；奇数次提交故意抛异常（保窗 + 按钮恢复），
+        //      偶数次立即返回 false 保窗（EDT 不阻塞、loading 可见），后台完成后重放提交关窗 ----
+        final AstButton asyncBtn = new AstButton(AstMessages.get("demo.formdialog.async-btn"));
+        final int[] submits = {0};
+        final boolean[] finishing = {false};
+        asyncBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                new AstFormDialog(AstMessages.get("demo.formdialog.async-title"),
+                        crudFieldSpecs(colName, colType, colQty, types, AstMessages.get("demo.crudpage.mat-1")))
+                        .setAsync(true)
+                        .show(ownerOf(asyncBtn), new AstFormDialog.SubmitListener() {
+                            public boolean onSubmit(Map<String, String> values) {
+                                if (finishing[0]) return true;         // 后台完成后的重放路：返回 true → loading 中淡出关窗
+                                submits[0]++;
+                                if (submits[0] % 2 == 1) {             // 首提故意抛异常：保窗 + 恢复按钮
+                                    echo.setText(AstMessages.getFmt("demo.formdialog.async-boom", submits[0]));
+                                    throw new IllegalStateException(AstMessages.get("demo.formdialog.boom-title"));
+                                }
+                                echo.setText(AstMessages.getFmt("demo.formdialog.async-done",
+                                        submits[0], values.get(colName), values.get(colQty)));
+                                final Window owner = ownerOf(asyncBtn);
+                                AsyncTasks.run(new AsyncTasks.BackgroundTask<Boolean>() {
+                                    public Boolean run() {
+                                        try { Thread.sleep(2000); }               // 2 秒模拟保存往返
+                                        catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
+                                        return Boolean.TRUE;
+                                    }
+                                }, new AsyncTasks.SuccessCallback<Boolean>() {
+                                    public void onSuccess(Boolean done) {
+                                        finishing[0] = true;
+                                        AstButton ok = findDialogPrimaryButton(owner);
+                                        if (ok != null) ok.doClick();    // 完成后自行重新提交（重放路返回 true 关窗）
+                                        else finishing[0] = false;       // 卡片已不在（用户已取消）：复位待下次
+                                    }
+                                }, new AsyncTasks.FailureCallback() {
+                                    public void onFailure(Exception ex) { finishing[0] = false; }
+                                });
+                                return false;                            // 保窗：loading 持续 2 秒（EDT 不阻塞）
+                            }
+                        });
+            }
+        });
+
+        JPanel p = vstack();
+        p.add(section(AstMessages.get("demo.formdialog.section"),
+                row(null, lbl(AstMessages.get("demo.formdialog.contract-hint"))),
+                row(AstMessages.get("demo.common.ops"), syncBtn, editBtn, asyncBtn, echo),
+                row(null, lbl(AstMessages.get("demo.formdialog.sync-hint"))),
+                row(null, lbl(AstMessages.get("demo.formdialog.edit-hint"))),
+                row(null, lbl(AstMessages.get("demo.formdialog.async-hint")))
+        ));
+        return p;
+    }
+
+    /** CrudPage/FormDialog 演示共享：物料三字段规格（名称必填 TEXT / 类型 SELECT / 数量 NUMBER
+     *  默认 18）；defaultName 非空时作为名称默认值（异步页预填避开校验噪声）。 */
+    private static AstDynamicForm.FieldSpec[] crudFieldSpecs(String nameLbl, String typeLbl, String qtyLbl,
+                                                             String[] typeOptions, String defaultName) {
+        AstDynamicForm.FieldSpec name = new AstDynamicForm.FieldSpec(nameLbl, AstDynamicForm.InputType.TEXT)
+                .required(true);
+        if (defaultName != null) name = name.defaultValue(defaultName);
+        return new AstDynamicForm.FieldSpec[]{name,
+                new AstDynamicForm.FieldSpec(typeLbl, AstDynamicForm.InputType.SELECT).options(typeOptions),
+                new AstDynamicForm.FieldSpec(qtyLbl, AstDynamicForm.InputType.NUMBER).defaultValue("18")};
+    }
+
+    /** CrudPage 演示：数据源变更后按当前模式重灌（内存 = setData 重拷贝切片；异步 = reload 经 loader 快照）。 */
+    private static void refreshCrudSource(List<Object[]> rows, AstCrudPage page, boolean asyncMode) {
+        if (asyncMode) page.reload();
+        else page.setData(rows);
+    }
+
+    /** CrudPage 演示：取下一个物料编码（M-NNN，现清单最大序号 + 1，删除后不复用）。 */
+    private static int nextMaterialCode(List<Object[]> rows) {
+        int max = 0;
+        synchronized (rows) {
+            for (Object[] r : rows) {
+                String s = String.valueOf(r[0]);
+                if (s.startsWith("M-")) {
+                    try { max = Math.max(max, Integer.parseInt(s.substring(2))); }
+                    catch (NumberFormatException ignore) { }
+                }
+            }
+        }
+        return max + 1;
+    }
+
+    /** 演示组件当前窗口祖先（弹层宿主；构建期离屏自检无窗口时为 null——弹层回调仅在用户交互后触发）。 */
+    private static Window ownerOf(Component c) {
+        return SwingUtilities.getWindowAncestor(c);
+    }
+
+    /** 宿主 GlassPane 子树 BFS 定位 AstDialog 卡片内 PRIMARY 按钮（异步完成重放提交用；
+     *  AstFormDialog 自检同款定位法：卡内唯一 PRIMARY = 确定按钮）。 */
+    private static AstButton findDialogPrimaryButton(Window owner) {
+        if (!(owner instanceof javax.swing.RootPaneContainer)) return null;
+        Component gp = ((javax.swing.RootPaneContainer) owner).getGlassPane();
+        if (!(gp instanceof Container)) return null;
+        java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+        q.add(gp);
+        while (!q.isEmpty()) {
+            Component c = q.poll();
+            if (c instanceof AstButton && ((AstButton) c).getType() == AstButton.PRIMARY) return (AstButton) c;
+            if (c instanceof Container) for (Component ch : ((Container) c).getComponents()) q.add(ch);
+        }
+        return null;
+    }
+
+    /** CrudPage 演示内置 DataLoader（异步模式示例）：共享物料清单快照 + 参数包含匹配
+     *  （与内存模式同语义：参数键按列标题定位列、不区分大小写包含）+ 80ms 模拟远程往返 +
+     *  failNext 偶发失败（load 抛异常 → CrudPage 经 AstNotification 呈现且数据/页号不动）。
+     *  线程契约（DataLoader 类注释）：load 在工作线程执行，全程不触碰 Swing。 */
+    private static final class SampleMaterialLoader implements DataLoader {
+        private final List<Object[]> source;
+        private final boolean[] failNext;
+        private final String[] columnTitles;
+
+        SampleMaterialLoader(List<Object[]> source, boolean[] failNext, String[] columnTitles) {
+            this.source = source;
+            this.failNext = failNext;
+            this.columnTitles = columnTitles;
+        }
+
+        public DataLoader.PageResult load(int page, int pageSize, Map<String, Object> params) {
+            if (failNext[0]) {
+                failNext[0] = false;      // 一次性：失败后下次装载自动恢复
+                throw new RuntimeException(AstMessages.get("demo.crudpage.fail-next"));
+            }
+            try { Thread.sleep(80); }     // 模拟远程往返延迟
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            List<Object[]> filtered = new ArrayList<Object[]>();
+            synchronized (source) {
+                for (Object[] r : source) if (matches(r, params)) filtered.add(r);
+            }
+            int from = Math.min((page - 1) * pageSize, filtered.size());
+            int to = Math.min(from + pageSize, filtered.size());
+            return new DataLoader.PageResult(
+                    new ArrayList<Object[]>(filtered.subList(from, to)), filtered.size());
+        }
+
+        /** 参数包含匹配：键先按列标题定位列（无同名列则任意列），不区分大小写。 */
+        private boolean matches(Object[] row, Map<String, Object> params) {
+            for (Map.Entry<String, Object> param : params.entrySet()) {
+                String needle = String.valueOf(param.getValue()).toLowerCase(java.util.Locale.ROOT);
+                if (needle.isEmpty()) continue;
+                Integer col = null;
+                for (int i = 0; i < columnTitles.length; i++) {
+                    if (columnTitles[i].equals(param.getKey())) { col = Integer.valueOf(i); break; }
+                }
+                if (col != null) {
+                    int c = col.intValue();
+                    if (c >= row.length || !containsIgnoreCase(row[c], needle)) return false;
+                } else {
+                    boolean any = false;
+                    for (Object cell : row) if (containsIgnoreCase(cell, needle)) { any = true; break; }
+                    if (!any) return false;
+                }
+            }
+            return true;
+        }
+
+        private static boolean containsIgnoreCase(Object cell, String needle) {
+            return cell != null && String.valueOf(cell).toLowerCase(java.util.Locale.ROOT).contains(needle);
+        }
+    }
+
     private static JComponent demoCollapse() {
         JPanel p = vstack();
         // 高度自适应（用户反馈 2026-09-27「所有面板都展开后，展开面板高度自动减小，内容被截断」）：
@@ -6395,6 +6781,9 @@ public class ComponentShowcase {
                             {"AstAlarmPanel", "报警"}, {"AstListPage", "列表页"},
                             // 既有图表页新增能力开关同样可检索
                             {"AstLineChart", "双轴"}, {"AstLineChart", "实时"}, {"AstBarChart", "双轴"},
+                            // 组合层 demo 批（2026-09-30）：聚合组件分类两 Entry 关键词可检出
+                            {"AstCrudPage", "增删改查"}, {"AstCrudPage", "脏行"},
+                            {"AstFormDialog", "弹窗表单"}, {"AstFormDialog", "保窗"},
                     };
                     for (String[] hit : newEntryHits) {
                         Entry ne = findEntry(hit[0]);
@@ -6405,6 +6794,8 @@ public class ComponentShowcase {
                     assert navPositions.containsKey("AstScanField") : "搜索「扫码」应命中 AstScanField";
                     buildMenu("帕累托");
                     assert navPositions.containsKey("AstParetoChart") : "搜索「帕累托」应命中 AstParetoChart";
+                    buildMenu("增删改查");
+                    assert navPositions.containsKey("AstCrudPage") : "搜索「增删改查」应命中 AstCrudPage（聚合组件分类）";
                     buildMenu("");                         // 恢复全量导航键（⑤ 重建菜单会再次覆盖）
 
                     // ---- ② 根骨架 + 宿主窗口（ProgressOverlay 需要 JLayeredPane 祖先）----

@@ -184,6 +184,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.cascader.tip", "setMultiple 多选级联 · 叶级勾选触发 setSelectionListener 回显");
         DEFAULTS.put("demo.category.basic", "基础组件");
         DEFAULTS.put("demo.category.chart", "图表");
+        DEFAULTS.put("demo.category.composite", "聚合组件");
         DEFAULTS.put("demo.category.data", "数据展示");
         DEFAULTS.put("demo.category.feedback", "反馈");
         DEFAULTS.put("demo.category.input", "输入组件");
@@ -413,6 +414,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.container", "布局容器");
         DEFAULTS.put("demo.component.context-menu", "右键菜单");
         DEFAULTS.put("demo.component.control", "控制图");
+        DEFAULTS.put("demo.component.crudpage", "增删改查页");
         DEFAULTS.put("demo.component.date-picker", "日期选择器");
         DEFAULTS.put("demo.component.descriptions", "描述列表");
         DEFAULTS.put("demo.component.dialog", "对话框");
@@ -423,6 +425,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.empty", "空状态");
         DEFAULTS.put("demo.component.float-field", "浮动标签输入框");
         DEFAULTS.put("demo.component.form", "表单");
+        DEFAULTS.put("demo.component.formdialog", "弹窗表单");
         DEFAULTS.put("demo.component.funnel", "漏斗图");
         DEFAULTS.put("demo.component.gantt", "甘特图");
         DEFAULTS.put("demo.component.gauge", "仪表盘");
@@ -493,6 +496,39 @@ public final class AstMessages {
         DEFAULTS.put("demo.contextmenu.scrapped", "工单已报废（危险项，模拟）");
         DEFAULTS.put("demo.contextmenu.section", "右键菜单（表格行右键 · 常规 / 禁用 / 分隔线 / 危险项）");
         DEFAULTS.put("demo.contextmenu.view-route", "查看工艺路线");
+        DEFAULTS.put("demo.crudpage.async-hint", "异步模式：内置示例 DataLoader（80ms 模拟延迟 · 工作线程装载 · 序号防在途串页 · 失败 Notification 且数据不动）");
+        DEFAULTS.put("demo.crudpage.col-code", "物料编码");
+        DEFAULTS.put("demo.crudpage.col-date", "更新日期");
+        DEFAULTS.put("demo.crudpage.col-name", "物料名称");
+        DEFAULTS.put("demo.crudpage.col-qty", "库存数量");
+        DEFAULTS.put("demo.crudpage.col-type", "类型");
+        DEFAULTS.put("demo.crudpage.create-title", "新增物料");
+        DEFAULTS.put("demo.crudpage.deleted", "已删除 {0} 行（清单与分页已重载）");
+        DEFAULTS.put("demo.crudpage.dirty-hint", "双击单元格改值提交 → 表尾出现脏条「N 行已修改」，提交/放弃各经确认后重载");
+        DEFAULTS.put("demo.crudpage.echo-created", "新增：{0}");
+        DEFAULTS.put("demo.crudpage.echo-deleted", "删除 {0} 行");
+        DEFAULTS.put("demo.crudpage.echo-init", "操作回显区");
+        DEFAULTS.put("demo.crudpage.echo-updated", "编辑：{0}");
+        DEFAULTS.put("demo.crudpage.edit-title", "编辑物料");
+        DEFAULTS.put("demo.crudpage.fail-armed", "已装填失败：下次装载（翻页/查询/刷新）将抛异常，演示 load-error 通知");
+        DEFAULTS.put("demo.crudpage.fail-next", "模拟一次加载失败");
+        DEFAULTS.put("demo.crudpage.mat-1", "铝锭 A356");
+        DEFAULTS.put("demo.crudpage.mat-2", "轴承座");
+        DEFAULTS.put("demo.crudpage.mat-3", "液压油 L-HM46");
+        DEFAULTS.put("demo.crudpage.mat-4", "密封圈");
+        DEFAULTS.put("demo.crudpage.mat-5", "接近传感器");
+        DEFAULTS.put("demo.crudpage.mat-6", "端铣刀 D20");
+        DEFAULTS.put("demo.crudpage.memory-hint", "内存模式：物料清单全量 setData，分页器前端切片；查询/回车/重置经 FilterBar 声明接线");
+        DEFAULTS.put("demo.crudpage.mode-async", "当前：异步模式");
+        DEFAULTS.put("demo.crudpage.mode-memory", "当前：内存模式");
+        DEFAULTS.put("demo.crudpage.section", "三通道工作台（双模式数据 · 声明筛选 · 新增/双击编辑/勾选删除 · 脏行提交）");
+        DEFAULTS.put("demo.crudpage.to-async", "切异步模式");
+        DEFAULTS.put("demo.crudpage.to-memory", "切回内存模式");
+        DEFAULTS.put("demo.crudpage.toolbar-hint", "工具栏：「新增」弹窗录入提交后重载；勾选行「删除」确认后移除；双击行回填编辑");
+        DEFAULTS.put("demo.crudpage.type-aux", "辅料");
+        DEFAULTS.put("demo.crudpage.type-raw", "原材料");
+        DEFAULTS.put("demo.crudpage.type-spare", "备件");
+        DEFAULTS.put("demo.crudpage.type-std", "标准件");
         DEFAULTS.put("demo.date-picker.not-selected", "（尚未选择）");
         DEFAULTS.put("demo.date-picker.open-hint", "← 点击展开日历面板");
         DEFAULTS.put("demo.date-picker.range-hint", "开 = 区间模式，先选起日后选止日");
@@ -626,6 +662,23 @@ public final class AstMessages {
         DEFAULTS.put("demo.form.validate-report", "校验报工");
         DEFAULTS.put("demo.form.wo-placeholder", "如 WO-2609-018");
         DEFAULTS.put("demo.form.wo-rule", "工单号须为 WO-XXXX-XXX（4 位年月 + 3 位流水）");
+        DEFAULTS.put("demo.formdialog.async-boom", "异步第 {0} 次提交：listener 抛异常（模拟）→ 保窗 + 按钮恢复，可再次提交");
+        DEFAULTS.put("demo.formdialog.async-btn", "异步提交（2 秒延迟 · 首提故意抛异常）");
+        DEFAULTS.put("demo.formdialog.async-done", "异步第 {0} 次提交成功：延迟 2 秒后关窗（{1} × {2}）");
+        DEFAULTS.put("demo.formdialog.async-hint", "提交期按钮 loading「保存中…」；首提故意抛异常保窗，再次提交成功关窗");
+        DEFAULTS.put("demo.formdialog.async-title", "异步提交（2 秒模拟延迟）");
+        DEFAULTS.put("demo.formdialog.boom-title", "保存失败（模拟）");
+        DEFAULTS.put("demo.formdialog.contract-hint", "契约：listener 返回 true 关窗；false / 抛异常保窗（取消/Esc 不回调）");
+        DEFAULTS.put("demo.formdialog.create-title", "新增物料（同步）");
+        DEFAULTS.put("demo.formdialog.echo-init", "操作回显区");
+        DEFAULTS.put("demo.formdialog.edit-btn", "编辑回填（initialValues）");
+        DEFAULTS.put("demo.formdialog.edit-echo", "编辑提交：{0} → {1}");
+        DEFAULTS.put("demo.formdialog.edit-hint", "三字段经 setInitialValues 回填；提交回显「旧名 → 新名」");
+        DEFAULTS.put("demo.formdialog.edit-title", "编辑物料");
+        DEFAULTS.put("demo.formdialog.saved", "已提交：{0} × {1}（返回 true → 关窗）");
+        DEFAULTS.put("demo.formdialog.section", "弹窗表单（Spec 驱动 · 校验闸 · SubmitListener 契约 · setAsync）");
+        DEFAULTS.put("demo.formdialog.sync-btn", "同步提交（校验失败 → 补值 → 成功）");
+        DEFAULTS.put("demo.formdialog.sync-hint", "名称留空点提交：校验失败不关窗（错误文案 + 首错聚焦）；补值再提交 → 成功 toast");
         DEFAULTS.put("demo.icon.all", "全部图标（{0} 枚 · 每行 10 枚 · 中文名对照）");
         DEFAULTS.put("demo.icon.arrow-down", "向下箭头");
         DEFAULTS.put("demo.icon.arrow-left", "向左箭头");
@@ -769,6 +822,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.container", "container 布局容器 layout header aside main footer");
         DEFAULTS.put("demo.keywords.context-menu", "context menu 右键菜单 弹出菜单 危险项 分隔线");
         DEFAULTS.put("demo.keywords.control", "control chart 控制图 SPC 判异 I-MR Nelson UCL Cp Cpk 过程能力");
+        DEFAULTS.put("demo.keywords.crudpage", "crud page 列表 增删改查 双模式 异步 loader 筛选 脏行 dirtybar");
         DEFAULTS.put("demo.keywords.date-picker", "date picker 日期选择 calendar range");
         DEFAULTS.put("demo.keywords.descriptions", "descriptions 描述列表 键值 工单详情 详情");
         DEFAULTS.put("demo.keywords.dialog", "dialog 对话框 modal 模态");
@@ -779,6 +833,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.empty", "empty 空状态 无数据");
         DEFAULTS.put("demo.keywords.float-field", "float field 浮动标签输入");
         DEFAULTS.put("demo.keywords.form", "form 表单 校验 validate rule");
+        DEFAULTS.put("demo.keywords.formdialog", "form dialog 弹窗表单 校验 提交 异步 回填 保窗");
         DEFAULTS.put("demo.keywords.funnel", "funnel chart 漏斗图 转化");
         DEFAULTS.put("demo.keywords.gantt", "gantt chart 甘特图 工序 排程 工单 进度 当前线");
         DEFAULTS.put("demo.keywords.gauge", "gauge chart 仪表盘 进度 阈值");
@@ -1611,6 +1666,37 @@ public final class AstMessages {
         "crudpage.load-error-title",
     };
 
+    /** i18n 批 9 新增键（55；2026-09-30 组合层 demo 批：Showcase「聚合组件」分类 +
+     *  AstCrudPage/AstFormDialog 两演示节文案。节点内文案键复用 demo.crudpage.col-*
+     *  列名键作 FilterBar 字段标签/FormDialog 字段标签，跨页复用同 demo.status.* 先例）：
+     *  三包齐落断言用。 */
+    private static final String[] BATCH9_KEYS = {
+        // 注册表（分类 + 两 Entry 的显示名/关键词）
+        "demo.category.composite",
+        "demo.component.crudpage", "demo.keywords.crudpage",
+        "demo.component.formdialog", "demo.keywords.formdialog",
+        // AstCrudPage 演示节（33）
+        "demo.crudpage.async-hint", "demo.crudpage.col-code", "demo.crudpage.col-date",
+        "demo.crudpage.col-name", "demo.crudpage.col-qty", "demo.crudpage.col-type",
+        "demo.crudpage.create-title", "demo.crudpage.deleted", "demo.crudpage.dirty-hint",
+        "demo.crudpage.echo-created", "demo.crudpage.echo-deleted", "demo.crudpage.echo-init",
+        "demo.crudpage.echo-updated", "demo.crudpage.edit-title", "demo.crudpage.fail-armed",
+        "demo.crudpage.fail-next", "demo.crudpage.mat-1", "demo.crudpage.mat-2",
+        "demo.crudpage.mat-3", "demo.crudpage.mat-4", "demo.crudpage.mat-5", "demo.crudpage.mat-6",
+        "demo.crudpage.memory-hint", "demo.crudpage.mode-async", "demo.crudpage.mode-memory",
+        "demo.crudpage.section", "demo.crudpage.to-async", "demo.crudpage.to-memory",
+        "demo.crudpage.toolbar-hint", "demo.crudpage.type-aux", "demo.crudpage.type-raw",
+        "demo.crudpage.type-spare", "demo.crudpage.type-std",
+        // AstFormDialog 演示节（17）
+        "demo.formdialog.async-boom", "demo.formdialog.async-btn", "demo.formdialog.async-done",
+        "demo.formdialog.async-hint", "demo.formdialog.async-title", "demo.formdialog.boom-title",
+        "demo.formdialog.contract-hint",
+        "demo.formdialog.create-title", "demo.formdialog.echo-init", "demo.formdialog.edit-btn",
+        "demo.formdialog.edit-echo", "demo.formdialog.edit-hint", "demo.formdialog.edit-title",
+        "demo.formdialog.saved", "demo.formdialog.section", "demo.formdialog.sync-btn",
+        "demo.formdialog.sync-hint",
+    };
+
     /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 四级取值链 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
     public static void main(String[] args) {
         // ① zh 默认值（基础包 = zh-CN 内容）
@@ -1671,6 +1757,17 @@ public final class AstMessages {
                 : "zh crudpage.dirty-count(2)=" + getFmt("crudpage.dirty-count", 2);
         assert "确认删除选中的 3 行？".equals(getFmt("crudpage.delete-confirm", 3))
                 : "zh crudpage.delete-confirm(3)=" + getFmt("crudpage.delete-confirm", 3);
+        // 批 9 锚点（组合层 demo：聚合组件分类 + CrudPage/FormDialog 演示节）
+        assert "聚合组件".equals(get("demo.category.composite"))
+                : "zh demo.category.composite=" + get("demo.category.composite");
+        assert "增删改查页".equals(get("demo.component.crudpage"))
+                : "zh demo.component.crudpage=" + get("demo.component.crudpage");
+        assert "弹窗表单".equals(get("demo.component.formdialog"))
+                : "zh demo.component.formdialog=" + get("demo.component.formdialog");
+        assert "已删除 2 行（清单与分页已重载）".equals(getFmt("demo.crudpage.deleted", 2))
+                : "zh demo.crudpage.deleted(2)=" + getFmt("demo.crudpage.deleted", 2);
+        assert "编辑提交：轴承座 → 铝锭 A356".equals(getFmt("demo.formdialog.edit-echo", "轴承座", "铝锭 A356"))
+                : "zh demo.formdialog.edit-echo=" + getFmt("demo.formdialog.edit-echo", "轴承座", "铝锭 A356");
         Locale zhDefault = getLocale();
         assert Locale.SIMPLIFIED_CHINESE.equals(zhDefault) : "默认 locale 应为 zh-CN: " + zhDefault;
 
@@ -1721,6 +1818,13 @@ public final class AstMessages {
                 : "en crudpage.delete=" + get("crudpage.delete");
         assert "2 rows modified".equals(getFmt("crudpage.dirty-count", 2))
                 : "en crudpage.dirty-count(2)=" + getFmt("crudpage.dirty-count", 2);
+        // 批 9 锚点（组合层 demo）
+        assert "Composite".equals(get("demo.category.composite"))
+                : "en demo.category.composite=" + get("demo.category.composite");
+        assert "CRUD page".equals(get("demo.component.crudpage"))
+                : "en demo.component.crudpage=" + get("demo.component.crudpage");
+        assert "Form dialog".equals(get("demo.component.formdialog"))
+                : "en demo.component.formdialog=" + get("demo.component.formdialog");
         for (String k : KEYS) {
             String v = get(k);
             if ("pagination.page".equals(k)) {
@@ -1817,6 +1921,9 @@ public final class AstMessages {
         for (String k : BATCH8_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 8 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH9_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 9 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -1844,6 +1951,9 @@ public final class AstMessages {
         }
         for (String k : BATCH8_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 8 键不得为空串: " + k;
+        }
+        for (String k : BATCH9_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 9 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {
