@@ -1,0 +1,80 @@
+# 聚合组件首期设计：组合层体系 + AstFormDialog + AstCrudPage
+
+> 2026-09-30 · 脑暴五问结论 + §7 分层标识补充后的完整 spec。
+> 决策记录：通用优先（MES 领域件后续吃地基）/ 双模式数据契约（内存 + DataLoader）/ 首批两件（CrudPage + FormDialog）/ AstListPage 进化迁移 / FormDialog 用 Spec 驱动。
+
+## 1. 目标与非目标
+
+**目标**：把 demo 中最高频的两类手工拼装（模式 1+2：表格+操作排+筛选+分页，16+3 处；模式 3+6：表单+弹窗，多处）收敛为一行级 API 的组合组件；同时建立组合层与基础层的物理边界（包/命名/依赖方向），让后续聚合件（Board/View/MES 件）有固定落位。
+
+**非目标（YAGNI 留档）**：列设置面板、拖拽列序持久化、服务端排序/筛选协议（filterParams 只传原始值）、URL 状态同步、visibleIf 字段联动、栅格 span、JSON Schema 解析、i18n 运行时刷新。
+
+## 2. 组合层标识体系
+
+- **包**：`org.swelement.composite`（顶层包，与 ui/chart/core/framework 平级）；源码 `src/org/swelement/composite/`。
+- **依赖方向**：`composite → ui/core/framework` 单向；反向禁止。门禁 grep 断言（新自检类 CompositeBoundaryCheck 或挂 AstMessages 类似静态检查，run-checks 接入）。
+- **命名**：`Ast + 业务名词 + 场景后缀`；后缀词表 v1 封闭枚举 **Page / Dialog / Bar / Board / View**。ui 包（基础组件）禁用五后缀——现状核查零冲突。
+- **AstListPage 迁移**：类整体迁入 composite 并进化（见 §5）；`ui/AstListPage` 留薄弃用别名 `extends org.swelement.composite.AstListPage`（@Deprecated，javadoc 指新址），bind() 等既有调用零破坏；下个大版本删除。
+- **配套**：api-checklist 增「组合层」分区；ComponentShowcase 注册表加「聚合组件」分类；docs/components/ 平级收录。
+
+## 3. 前置：AstDynamicForm 类型扩展（InputType 补齐 + FormValueProvider 清偿）
+
+新增 InputType：`TEXTAREA`（AstTextArea）、`SWITCH`（AstSwitch）、`CHECKBOX`（AstCheckbox）、`RATE`（AstRate）、`UPLOAD`（AstUpload，值=文件名列表，分号连接）。
+
+同步清偿 FormValueProvider 缺口：AstSwitch（"true"/"false"）、AstCheckbox（同）、AstRate（数字串）、AstUpload（上述列表串）各自实现接口——AstDynamicForm 内私造 ValueCheckbox 的临时包装删除，改用真组件。build() 失败永久冻结行为改为可重试（抛出前状态复位，javadoc 更新）。
+
+## 4. AstFormDialog（composite 包，Spec 驱动弹窗表单）
+
+**API**：
+```java
+// 快捷门面
+AstFormDialog.show(owner, "新增物料", specs, new FormSubmitListener() {
+    public boolean onSubmit(Map<String,String> values) { /* 返回 true 关窗；false/异常保窗 */ }
+});
+// 实例配置（编辑回填场景）
+AstFormDialog d = new AstFormDialog("编辑", specs);
+d.setInitialValues(map); d.setOkText("保存"); d.setWidth(480); d.setAsync(true /*onSubmit 内可异步，完成前按钮 loading*/);
+d.show(owner, listener);
+```
+
+**内部结构**：build DynamicForm（扩展后类型系统）→ AstDialog 卡片承载 → 确定=validateForm（失败：首个错误字段抖动聚焦、不关窗；touched 校验/CrossFieldRule 联动全部白得）→ 通过后 onSubmit；取消/Esc/× = 直接关（onCancel 可选回调）。异步模式：按钮 loading（AstButton 既有），onSubmit 返回 false 或抛异常保窗。
+
+**边界**：二次打开防吞卡（AstDialog 既有）；Enter=提交/Esc=取消既有；表单值/校验全权委托 DynamicForm，FormDialog 不重复造表单逻辑。
+
+## 5. AstCrudPage（composite 包，AstListPage 进化）
+
+**类关系（消除歧义）**：`composite/AstListPage` = 迁移后的四槽布局容器（本职不变：四槽 + bind 内存切片）；`AstCrudPage extends composite.AstListPage` 向上生长三通道；`ui/AstListPage` 薄弃用别名 extends composite 版（bind 语义原位）。即"同一类系进化"而非另起炉灶——纯布局用户可继续用 ListPage，CRUD 用户上 CrudPage。
+
+**保留兼容**：四槽布局（filter/toolbar/table/pagination）；static `bind(table, pager, allRows, pageSize)` 内存模式原签名原语义。
+
+**新增三通道**：
+
+1. **DataLoader 双模式**：`setDataLoader(DataLoader)`，接口 `PageResult load(int page, int pageSize, Map<String,Object> filterParams)`（PageResult{List<Object[]> rows; int totalCount}）。设了 loader → 翻页/筛选/刷新均异步加载（AstAsyncTasks，失败走 AstNotification error 不炸页面；可选 loading 提示）；未设 → 内存全量+前端切片（bind 路径）。
+2. **CRUD 操作通道**：
+   - `onCreate(Runnable)`：工具栏自动出现「新增」主按钮（典型接法一行：`page.onCreate(() -> AstFormDialog.show(..., this::reload))`）。
+   - `setRowEditor(BiConsumer<AstTable,Integer>)`：行双击/编辑入口 → 调用方拿表与 rawRow（典型接 FormDialog 回填编辑，提交后 reload）。
+   - `setDeleteConfirm(Consumer<int[]>)`：内置 AstMessageBox.confirm → 回调拿选中 rawRows，完成后自动刷新当前页；未配则不出现删除按钮。
+   - 行选择模式随 CRUD 配置自动启用（`setRowSelection(SINGLE/MULTI/NONE)`）。
+3. **声明式筛选栏 AstFilterBar**（composite 包独立类，可单独用）：
+   - `setFilterFields(FilterFieldSpec...)`（label + 控件类型 TEXT/SELECT/DATE/NUMBER + 可选 options/默认值）→ 自动生成控件行 + 「查询」「重置」按钮。
+   - 接线自动化：查询/控件回车 → 收集 params（label→当前值）→ loader.load 回第 1 页（内存模式则对全量数据前端过滤：值包含匹配）；重置回默认值。声明式与自备 setFilter 互斥（后者供完全自定义场景，调用方自接线——兼容现状）。
+
+**脏行提交通道**：编辑态表格内置 DirtyBar——`getDirtyRows().length>0` 时表尾自动出现「N 行已修改 [提交] [放弃]」条（AstMessage 计数联动），提交/放弃走 AstMessageBox confirm → commitDirtyRows/discardDirtyRows + reload；`setDirtyBarEnabled(false)` 关闭回退手接（demo 现状路径保留）。
+
+**刷新 API**：`reload()`（当前页重载，双模式通用）、`refreshTotals()`。
+
+## 6. 文件清单
+
+- 新建：`composite/AstListPage.java`（自 ui 迁移，四槽容器本职）、`composite/AstCrudPage.java`（extends 上者，三通道）、`composite/AstFormDialog.java`、`composite/AstFilterBar.java`、`composite/DataLoader.java`+`PageResult.java`（小契约类，可合并单文件）
+- 修改：`ui/AstListPage.java` → 薄弃用别名；`ui/AstDynamicForm.java`（类型+可重试）；`ui/AstSwitch/AstCheckbox/AstRate/AstUpload`（FormValueProvider 实现）；`ui/AstButton`（不改动，仅引用其 loading）；ComponentShowcase 两个演示节（CrudPage 演示含双模式切换、FormDialog 演示含异步）；api-checklist/README/CHANGELOG；run-checks +2（FormDialog/CrudPage）+1（组合层边界 grep 自检）。
+
+## 7. 测试策略（库规全套）
+
+- selfCheck 像素/交互断言：FormDialog（校验失败不关窗+抖动聚焦/成功回调值/异步 loading 保窗/Esc 取消/回填正确）；CrudPage（双模式切换不串数据/filterParams 自动收集/重置回默认/脏行条计数与提交流程/DataLoader 异常 Notification 不抛/onCreate·rowEditor·delete 按钮出现与回调/bind 既有语义回归）；FilterBar（控件生成/收集/重置/回车触发）；DynamicForm 新类型（值往返/UPLOAD 列表串/可重试）。
+- 兼容性证明：demo 三处 bind() 零改动编译+自检通过。
+- 边界断言：composite 包零 ui→composite 反向 import（grep 进 run-checks）。
+- 147 门禁全绿 + build.bat 全量。
+
+## 8. 后续目录（本期不做，留档锚点）
+
+AstKpiBoard（Board）、AstMasterDetailView（View）、MES 领域件（工单报工台/设备监控墙/SPC 分析页——吃本期 DataLoader+FormDialog 地基）、AstWizard 错误文案增强、AstUpload→FormDialog 深度联动（文件列展示）。
