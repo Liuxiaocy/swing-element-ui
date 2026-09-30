@@ -1432,6 +1432,7 @@ public final class AstMessages {
         DEFAULTS.put("form.validation.required", "{0}不能为空");
         DEFAULTS.put("formdialog.saving", "保存中…");
         DEFAULTS.put("formdialog.submit", "提交");
+        DEFAULTS.put("masterview.placeholder", "选择左侧条目查看详情");
         DEFAULTS.put("messagebox.button.cancel", "取消");
         DEFAULTS.put("messagebox.button.ok", "确定");
         DEFAULTS.put("messagebox.question.title", "确认");
@@ -1697,6 +1698,12 @@ public final class AstMessages {
         "demo.formdialog.sync-hint",
     };
 
+    /** i18n 批 10 新增键（1；2026-09-30 组合层批二：AstMasterDetailView 主从视图占位文案）：
+     *  三包齐落断言用。 */
+    private static final String[] BATCH10_KEYS = {
+        "masterview.placeholder",
+    };
+
     /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 四级取值链 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
     public static void main(String[] args) {
         // ① zh 默认值（基础包 = zh-CN 内容）
@@ -1768,6 +1775,9 @@ public final class AstMessages {
                 : "zh demo.crudpage.deleted(2)=" + getFmt("demo.crudpage.deleted", 2);
         assert "编辑提交：轴承座 → 铝锭 A356".equals(getFmt("demo.formdialog.edit-echo", "轴承座", "铝锭 A356"))
                 : "zh demo.formdialog.edit-echo=" + getFmt("demo.formdialog.edit-echo", "轴承座", "铝锭 A356");
+        // 批 10 锚点（组合层批二 MasterDetailView 占位）
+        assert "选择左侧条目查看详情".equals(get("masterview.placeholder"))
+                : "zh masterview.placeholder=" + get("masterview.placeholder");
         Locale zhDefault = getLocale();
         assert Locale.SIMPLIFIED_CHINESE.equals(zhDefault) : "默认 locale 应为 zh-CN: " + zhDefault;
 
@@ -1825,6 +1835,9 @@ public final class AstMessages {
                 : "en demo.component.crudpage=" + get("demo.component.crudpage");
         assert "Form dialog".equals(get("demo.component.formdialog"))
                 : "en demo.component.formdialog=" + get("demo.component.formdialog");
+        // 批 10 锚点（组合层批二 MasterDetailView 占位）
+        assert "Select an item to view details".equals(get("masterview.placeholder"))
+                : "en masterview.placeholder=" + get("masterview.placeholder");
         for (String k : KEYS) {
             String v = get(k);
             if ("pagination.page".equals(k)) {
@@ -1924,6 +1937,9 @@ public final class AstMessages {
         for (String k : BATCH9_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 9 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH10_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 10 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -1954,6 +1970,9 @@ public final class AstMessages {
         }
         for (String k : BATCH9_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 9 键不得为空串: " + k;
+        }
+        for (String k : BATCH10_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 10 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {
