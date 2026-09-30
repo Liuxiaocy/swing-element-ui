@@ -1,0 +1,750 @@
+package org.swelement.composite;
+
+import org.swelement.core.ElementTheme;
+import org.swelement.core.theme.Theme;
+import org.swelement.core.theme.ThemeManager;
+import org.swelement.framework.AstContainerComponent;
+import org.swelement.ui.AstCard;
+import org.swelement.ui.AstEmpty;
+import org.swelement.ui.AstGrid;
+import org.swelement.ui.AstSparkline;
+import org.swelement.ui.AstStatistic;
+
+import javax.swing.JComponent;
+import javax.swing.SwingUtilities;
+import java.awt.Color;
+import java.awt.Cursor;
+import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.event.MouseEvent;
+import java.awt.geom.Path2D;
+import java.awt.image.BufferedImage;
+import java.text.FieldPosition;
+import java.text.Format;
+import java.text.ParsePosition;
+import java.text.NumberFormat;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * 指标墙（组合层，场景后缀 <b>Board</b>）：{@link KpiCardSpec} 声明的 KPI 指标卡
+ * N 列栅格墙——仪表盘「一行 N 张指标卡」场景的一行级收敛。内部 = 无头 {@link AstCard}
+ * × N（{@link AstGrid} 定宽列栅格）+ 每卡一颗 {@link AstStatistic}；数值滚动动画、
+ * sparkline 直接复用 Statistic 既有能力（读源裁定：{@code setValue} 400ms 滚动与
+ * {@code attachSparkline} 均已存在，无缺口）。
+ *
+ * <p><b>用法</b>：
+ * <pre>
+ *   AstKpiBoard board = new AstKpiBoard(4);   // 4 列（1..6，越界 IAE 附值）
+ *   board.addKpi(new KpiCardSpec("今日产量").value(12800).unit("件")
+ *                   .trend(90, 100, 120, 118, 132).delta(12.5)
+ *                   .onClick(() -&gt; openDetail("产量")))
+ *          .addKpi(new KpiCardSpec("良率").value(99.2).unit("%").delta(-0.4))
+ *          .addKpi(new KpiCardSpec("稼动率").valueText("87%").delta(3.1));
+ *   // 看板刷新：整组替换（清旧卡重建，旧卡监听随卡对象一并丢弃，无泄漏）
+ *   board.setKpis(java.util.Arrays.asList(specA, specB, specC));
+ * </pre></p>
+ *
+ * <p><b>读源裁定（批二 spec §AstKpiBoard 兑现口径）</b>：</p>
+ * <ul>
+ *   <li><b>delta 徽标</b>：{@link AstStatistic#setDelta} 既有，但其色取
+ *       {@code getSuccess()}/{@code getDanger()} 原值 token——element-light 下
+ *       #67C23A/#F56C6C 对卡底 overlaySurface(#FFFFFF) 对比度仅约 2.0:1/3.1:1，
+ *       不满足本库最高优先级规范 WCAG 2.1 AA（≥4.5:1）。故 KpiBoard 不走
+ *       Statistic 角标，卡内自绘 delta 徽标行：色向仍走 token 系——
+ *       {@code ElementTheme.ensureContrast(getSuccess()/getDanger(), overlaySurface, 4.5f)}
+ *       派生（与 {@link Theme#getDangerText()} 同一策略；dark 主题原值达标时原样返回），
+ *       ▲/▼ 手绘三角 + {@code %.1f%%} 百分数，对比度断言入绘制路径。</li>
+ *   <li><b>onClick</b>：AstCard 无头部点击区 API（headerActions 仅摆按钮）——采用
+ *       卡片级鼠标监听（整卡可点 + 手型光标可供性），无 onClick 的卡保持默认光标。</li>
+ *   <li><b>等高</b>：AstGrid 行内布局取各子项 preferred 高（顶对齐不拉伸），本件装配后
+ *       统一记录行内最大自然高（全墙取 max，跨行也等高——看板视觉惯例），布局时各卡
+ *       高度取该统一值。</li>
+ *   <li><b>空态</b>：0 卡占 {@link AstEmpty}，描述复用既有通用键 {@code empty.default}
+ *       （「暂无数据」/「No data」），不新增 i18n 键；本件无自有文案。</li>
+ *   <li><b>数值动画</b>：value() 走 Statistic 既有 400ms 数值滚动（0→目标值起步）；
+ *       {@code Animator.setAnimationsEnabled(false)} 时立即落终值（Statistic 既有契约）。
+ *       valueText 为静态直显，不参与滚动。</li>
+ * </ul>
+ *
+ * <p><b>V1 边界（留档）</b>：无 loader/实时通道（setKpis 整组替换已覆盖刷新场景）；
+ * setKpis 重建即新组件，不重放旧卡动画（spec 列为可选参数，批三评估）；同一 spec
+ * 重复 addKpi 会装配等价副本（spec 无身份语义）。</p>
+ */
+public class AstKpiBoard extends AstContainerComponent {
+
+    /** 列数上限（clamp 1..6：超出看板可读性的密度上限）。 */
+    public static final int MAX_COLUMNS = 6;
+
+    /** 指标卡栅格（定宽列）。 */
+    private final AstGrid grid;
+    /** 空态占位（0 卡时可见；描述走 empty.default）。 */
+    private final AstEmpty empty;
+    /** 按装配序的卡片（与 specs 一一对应）。 */
+    private final List<KpiCard> cards = new ArrayList<KpiCard>();
+    /** 按装配序的规格快照。 */
+    private final List<KpiCardSpec> specs = new ArrayList<KpiCardSpec>();
+
+    /**
+     * 创建指标墙。
+     *
+     * @param columns 列数（1..6，越界抛 IAE 附实际值）
+     */
+    public AstKpiBoard(int columns) {
+        if (columns < 1 || columns > MAX_COLUMNS) {
+            throw new IllegalArgumentException(
+                    "columns " + columns + " 超出区间 1.." + MAX_COLUMNS);
+        }
+        this.grid = new AstGrid(columns);
+        this.empty = new AstEmpty();   // 默认描述 = empty.default
+        setLayout(null);               // 手动布局（grid / empty 二选一铺满）
+        add(grid);
+        add(empty);
+        rebuild();                     // 初态 = 0 卡空态（empty 占位、grid 隐藏）
+    }
+
+    /**
+     * 追加一张指标卡（整墙重建后生效；KPI 墙 N 小，重建成本可忽略）。
+     *
+     * @param spec 卡片规格（非 null）
+     * @return this（链式）
+     * @throws IllegalArgumentException spec 为 null
+     */
+    public AstKpiBoard addKpi(KpiCardSpec spec) {
+        if (spec == null) throw new IllegalArgumentException("spec must not be null");
+        specs.add(spec);
+        rebuild();
+        return this;
+    }
+
+    /**
+     * 整组替换（看板刷新场景）：清空旧卡与规格，按新列表重建。旧卡连同其
+     * 监听器/动画状态随卡对象一并丢弃（AstCard 无状态可直接移除），空列表清空回空态。
+     *
+     * @param list 新规格列表（非 null；元素非 null；空列表 = 清空）
+     * @throws IllegalArgumentException list 为 null 或含 null 元素
+     */
+    public void setKpis(List<KpiCardSpec> list) {
+        if (list == null) throw new IllegalArgumentException("list must not be null");
+        for (KpiCardSpec s : list) {
+            if (s == null) throw new IllegalArgumentException("list 含 null 元素");
+        }
+        specs.clear();
+        specs.addAll(list);
+        rebuild();
+    }
+
+    /** 当前卡片数（装配序规格数）。 */
+    public int getKpiCount() { return specs.size(); }
+
+    /** 清旧卡 → 逐规格装配 → 等高统一 → 空态/栅格可见性切换。 */
+    private void rebuild() {
+        grid.removeAll();
+        cards.clear();
+        for (KpiCardSpec spec : specs) {
+            KpiCard card = buildCard(spec);
+            cards.add(card);
+            grid.add(card);
+        }
+        unifyHeights();
+        boolean hasCards = !cards.isEmpty();
+        grid.setVisible(hasCards);
+        empty.setVisible(!hasCards);
+        revalidate();
+        repaint();
+    }
+
+    /**
+     * 按规格装配一张无头指标卡：AstStatistic（label=title、value/valueText/unit、
+     * trend→attachSparkline）+ 可选 DeltaBadge 行 + 可选整卡点击。
+     */
+    private KpiCard buildCard(KpiCardSpec spec) {
+        KpiCard card = new KpiCard();
+        AstStatistic st = new AstStatistic(spec.title == null ? "" : spec.title, 0d);
+        if (spec.valueText != null) {
+            // 文本模式：固定串直显（unit 存在则拼后缀），displayed 恒 0 无碍
+            StringBuilder text = new StringBuilder(spec.valueText);
+            if (spec.unit != null) text.append(' ').append(spec.unit);
+            st.setFormat(new FixedTextFormat(text.toString()));
+        } else {
+            // 数值模式：走 Statistic 既有 400ms 数值滚动（0→目标起步；禁动画立即终值）
+            st.setValue(spec.value == null ? 0d : spec.value);
+            if (spec.unit != null) st.setFormat(new UnitFormat(spec.unit));
+        }
+        st.setAlignmentX(LEFT_ALIGNMENT);
+        if (spec.trend != null && spec.trend.length > 0) {
+            st.attachSparkline(new AstSparkline(spec.trend.clone()));
+        }
+        if (spec.delta != null && spec.delta != 0d) {
+            card.setContent(st, new DeltaBadge(spec.delta));
+        } else {
+            card.setContent(st);
+        }
+        if (spec.onClick != null) {
+            card.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            final Runnable r = spec.onClick;
+            card.addMouseListener(new java.awt.event.MouseAdapter() {
+                @Override public void mouseClicked(MouseEvent e) { r.run(); }
+            });
+        }
+        return card;
+    }
+
+    /** 全墙统一高：各行自然 preferred 高取 max 写入各卡（AstGrid 布局取 preferred 高，等高落位）。 */
+    private void unifyHeights() {
+        int max = 0;
+        for (KpiCard c : cards) max = Math.max(max, c.naturalPrefHeight());
+        for (KpiCard c : cards) c.setUniformHeight(max);
+    }
+
+    /** 主题切换：字体/间距变化改变自然高，等高需随主题重算。 */
+    @Override
+    protected void onThemeUpdated(Theme oldTheme, Theme newTheme) {
+        super.onThemeUpdated(oldTheme, newTheme);
+        unifyHeights();
+    }
+
+    /** 手动布局：可见子件（栅格或空态）铺满本件；栅格内卡片随 AstGrid 落位后再摆卡内内容。 */
+    @Override
+    public void doLayout() {
+        super.doLayout();
+        int w = getWidth(), h = getHeight();
+        if (w <= 0 || h <= 0) return;
+        if (grid.isVisible()) {
+            grid.setBounds(0, 0, w, h);
+            grid.doLayout();
+            for (KpiCard c : cards) c.doLayout();   // null-layout 卡的手动内容落位
+        }
+        if (empty.isVisible()) {
+            empty.setBounds(0, 0, w, h);
+            empty.doLayout();
+        }
+    }
+
+    /** 首选尺寸 = 可见子件首选（栅格路径已含等高卡；空态路径 = Empty 首选）。 */
+    @Override
+    public Dimension getPreferredSize() {
+        return cards.isEmpty() ? empty.getPreferredSize() : grid.getPreferredSize();
+    }
+
+    @Override
+    public Dimension getMinimumSize() { return getPreferredSize(); }
+
+    // ==================== KPI 卡规格（链式） ====================
+
+    /**
+     * KPI 指标卡规格：title + 链式 value/valueText（二选一，后设覆盖）、unit、trend、
+     * delta、onClick。规格在 {@link #addKpi}/{@link #setKpis} 装配时快照读取，
+     * 装配后改规格不回灌既有卡。
+     */
+    public static final class KpiCardSpec {
+        private final String title;
+        private Double value;
+        private String valueText;
+        private String unit;
+        private double[] trend;
+        private Double delta;
+        private Runnable onClick;
+
+        /**
+         * 创建指标卡规格。
+         *
+         * @param title 卡片标题（null 视为无标题：卡内不绘制标签行）
+         */
+        public KpiCardSpec(String title) { this.title = title; }
+
+        /** 数值模式：滚动动画落值（既有 400ms；禁动画时立即终值）。后设覆盖 valueText。 */
+        public KpiCardSpec value(double v) {
+            this.value = v;
+            this.valueText = null;
+            return this;
+        }
+
+        /** 自定义串模式：静态直显（如 "99.2%"、"—"）。后设覆盖 value（不参与滚动）。null 抛 IAE。 */
+        public KpiCardSpec valueText(String s) {
+            if (s == null) throw new IllegalArgumentException("valueText must not be null");
+            this.valueText = s;
+            return this;
+        }
+
+        /** 单位后缀（数值模式数字后拼「 值」；文本模式串后拼「 值」）。null 清除。 */
+        public KpiCardSpec unit(String u) { this.unit = u; return this; }
+
+        /** 趋势迷你图（复用 {@link AstStatistic#attachSparkline}）。null/空数组清除。 */
+        public KpiCardSpec trend(double... points) { this.trend = points; return this; }
+
+        /** 环比角标（%）：正=▲ success 系、负=▼ danger 系（AA 派生色，见类 javadoc）；0 不显示。 */
+        public KpiCardSpec delta(double pct) { this.delta = pct; return this; }
+
+        /** 卡片点击回调（null 清除；存在时整卡手型光标）。 */
+        public KpiCardSpec onClick(Runnable r) { this.onClick = r; return this; }
+    }
+
+    // ==================== 等高无头卡 ====================
+
+    /**
+     * 无头指标卡：preferred 高取「自然高与全墙统一高」较大者——AstGrid 布局按
+     * preferred 高落位，由此达成行内（及跨行）等高；宽保持自然。
+     */
+    private static final class KpiCard extends AstCard {
+        private int uniformH;
+
+        KpiCard() { super("", true, Shadow.NEVER); }
+
+        /** 内容堆叠容器（多参 setContent 的 BoxLayout 面板）随卡手动布局：
+         *  AstCard.doLayout 只摆到 content 一层，堆叠内部需递归（null-layout 手动
+         *  布局路径下无 validate 链，板 doLayout 逐层驱动）。 */
+        @Override
+        public void doLayout() {
+            super.doLayout();
+            JComponent content = getContentContainer();
+            if (content != null) content.doLayout();
+        }
+
+        /** 自然首选高（未放大，等高统一的基准）。 */
+        int naturalPrefHeight() { return super.getPreferredSize().height; }
+
+        /** 写入全墙统一高（仅放大不缩小）。 */
+        void setUniformHeight(int h) { this.uniformH = h; }
+
+        @Override
+        public Dimension getPreferredSize() {
+            Dimension d = super.getPreferredSize();
+            if (uniformH > 0 && d.height < uniformH) d.height = uniformH;
+            return d;
+        }
+    }
+
+    // ==================== delta 徽标（AA 派生色自绘） ====================
+
+    /** 徽标三角边长（px）。 */
+    private static final int TRI = 8;
+
+    /**
+     * 环比徽标行：▲/▼ 手绘三角 + {@code %.1f%%}。色向走 token 系——
+     * {@code ensureContrast(getSuccess()/getDanger(), overlaySurface, 4.5f)} 派生
+     * （正=getSuccess 系、负=getDanger 系；dark 主题原值达标时即原值），
+     * 对比度断言入绘制路径（-ea 下每次绘制校验）。
+     */
+    private static final class DeltaBadge extends org.swelement.framework.AstDisplayComponent {
+        private final double pct;
+
+        DeltaBadge(double pct) {
+            this.pct = pct;
+            setAlignmentX(LEFT_ALIGNMENT);
+        }
+
+        /** 私有装配件：不独立自检（板级 selfCheck 覆盖像素/对比度断言）。 */
+        @Override
+        protected void selfCheck() { }
+
+        /** AA 派生墨色（对真实卡底 overlaySurface）。 */
+        Color ink() {
+            Theme t = ThemeManager.getCurrent();
+            Color token = pct > 0 ? t.getSuccess() : t.getDanger();
+            return ElementTheme.ensureContrast(token, t.getOverlaySurface(), 4.5f);
+        }
+
+        private String text() {
+            return String.format(Locale.CHINA, "%.1f%%", Math.abs(pct));
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            FontMetrics fm = getFontMetrics(ThemeManager.getCurrent().getFontSmall());
+            return new Dimension(
+                    TRI + ThemeManager.getCurrent().getSpaceXs() + fm.stringWidth(text()),
+                    fm.getHeight());
+        }
+
+        @Override
+        public Dimension getMinimumSize() { return getPreferredSize(); }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            Graphics2D g2 = createGraphics(g);
+            try {
+                Theme t = ThemeManager.getCurrent();
+                Color c = ink();
+                assertContrast(c, t.getOverlaySurface(), "AstKpiBoard.delta", 4.5f);
+                g2.setColor(c);
+                Font f = t.getFontSmall();
+                g2.setFont(f);
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                FontMetrics fm = g2.getFontMetrics(f);
+                boolean up = pct > 0;
+                // 三角垂直居中于文字行
+                int cy = getHeight() / 2;
+                Path2D tri = new Path2D.Float();
+                if (up) {
+                    tri.moveTo(0, cy + TRI / 2d);
+                    tri.lineTo(TRI, cy + TRI / 2d);
+                    tri.lineTo(TRI / 2d, cy - TRI / 2d);
+                } else {
+                    tri.moveTo(0, cy - TRI / 2d);
+                    tri.lineTo(TRI, cy - TRI / 2d);
+                    tri.lineTo(TRI / 2d, cy + TRI / 2d);
+                }
+                tri.closePath();
+                g2.fill(tri);
+                g2.drawString(text(), TRI + t.getSpaceXs(),
+                        cy - fm.getHeight() / 2 + fm.getAscent());
+            } finally {
+                g2.dispose();
+            }
+        }
+    }
+
+    // ==================== Format 适配（valueText / unit） ====================
+
+    /** 固定串 Format：valueText 直显（忽略传入数值，返回构造期固定串）。 */
+    private static final class FixedTextFormat extends Format {
+        private final String text;
+
+        FixedTextFormat(String text) { this.text = text; }
+
+        @Override
+        public StringBuffer format(Object obj, StringBuffer toAppendTo, FieldPosition pos) {
+            return toAppendTo.append(text);
+        }
+
+        @Override
+        public Object parseObject(String source, ParsePosition status) {
+            status.setIndex(source.length());
+            return text;
+        }
+    }
+
+    /** 单位后缀 Format：数字（库默认 CHINA 千分位）+ 空格 + 单位。 */
+    private static final class UnitFormat extends Format {
+        private final String unit;
+        private final NumberFormat number = NumberFormat.getNumberInstance(Locale.CHINA);
+
+        UnitFormat(String unit) { this.unit = unit; }
+
+        @Override
+        public StringBuffer format(Object obj, StringBuffer toAppendTo, FieldPosition pos) {
+            toAppendTo.append(number.format(obj)).append(' ').append(unit);
+            return toAppendTo;
+        }
+
+        @Override
+        public Object parseObject(String source, ParsePosition status) {
+            return number.parseObject(source, status);
+        }
+    }
+
+    // ==================== 自检 ====================
+
+    /** 自检入口：列 clamp IAE/装配计数/栅格列几何与等高、valueText 直显、value 滚动落值、
+     *  delta 双向色向像素探针 + AA 对比度（light/dark）、sparkline attach、onClick 回调、
+     *  setKpis 替换计数与旧卡出树、空态占位与 i18n。 */
+    public static void main(String[] args) {
+        new AstKpiBoard(2).selfCheck();
+    }
+
+    @Override
+    protected void selfCheck() {
+        final Throwable[] err = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    runSelfCheck();
+                } catch (Throwable t) { err[0] = t; }
+            }});
+        } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        System.out.println("AstKpiBoard self-check OK");
+    }
+
+    private void runSelfCheck() {
+        // ---- ⑴ 列数 clamp：0/7 抛 IAE 附值，1/6 合法 ----
+        boolean threw = false;
+        try { new AstKpiBoard(0); } catch (IllegalArgumentException e) {
+            threw = String.valueOf(e.getMessage()).contains("0");
+        }
+        assert threw : "columns=0 应 IAE 附值";
+        threw = false;
+        try { new AstKpiBoard(7); } catch (IllegalArgumentException e) {
+            threw = String.valueOf(e.getMessage()).contains("7");
+        }
+        assert threw : "columns=7 应 IAE 附值";
+        new AstKpiBoard(1);
+        new AstKpiBoard(MAX_COLUMNS);
+        // spec/list 守卫
+        try { new AstKpiBoard(2).addKpi(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "addKpi(null) 应 IAE"; threw = false;
+        try { new AstKpiBoard(2).setKpis(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setKpis(null) 应 IAE"; threw = false;
+        try { new AstKpiBoard(2).setKpis(java.util.Arrays.asList(new KpiCardSpec("a"), null)); }
+        catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setKpis 含 null 元素应 IAE"; threw = false;
+        try { new KpiCardSpec("a").valueText(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "valueText(null) 应 IAE";
+
+        // ---- ⑵ 装配计数：2 列 3 spec → 3 卡 3 Statistic 1 Sparkline ----
+        final AstKpiBoard board = new AstKpiBoard(2);
+        board.addKpi(new KpiCardSpec("产量").value(12800).unit("件")
+                .trend(90, 100, 120, 118, 132).delta(12.5))
+               .addKpi(new KpiCardSpec("良率").value(99.2).unit("%").delta(-0.4))
+               .addKpi(new KpiCardSpec("稼动率").valueText("87%").delta(3.1));
+        assert board.getKpiCount() == 3 : "应装配 3 张卡, got " + board.getKpiCount();
+        assert countInstances(board, AstCard.class) == 3
+                : "树内应 3 张 AstCard, got " + countInstances(board, AstCard.class);
+        assert countInstances(board, AstStatistic.class) == 3 : "树内应 3 颗 AstStatistic";
+        // sparkline 经 attachSparkline 挂为 Statistic 字段引用（不入组件树，paint 期手绘），
+        // 计数走 hasSparkline()
+        assert statisticOf(board.cards.get(0)).hasSparkline() : "trend 卡应挂载 sparkline";
+        assert countInstances(board, AstEmpty.class) == 1 : "空态组件常驻（隐藏）";
+        assert board.grid.isVisible() && !board.empty.isVisible() : "有卡时栅格可见/空态隐藏";
+
+        // ---- ⑶ 栅格列几何与等高：2 列 2 卡（一高卡 trend+delta / 一矮卡） ----
+        AstKpiBoard geo = new AstKpiBoard(2);
+        KpiCardSpec tall = new KpiCardSpec("高卡").value(1).trend(1, 2, 3).delta(5);
+        KpiCardSpec shortS = new KpiCardSpec("矮卡").value(2);
+        geo.addKpi(tall).addKpi(shortS);
+        geo.setSize(500, 400);
+        geo.doLayout();
+        KpiCard c0 = geo.cards.get(0), c1 = geo.cards.get(1);
+        int md = ThemeManager.getCurrent().getSpaceMd();
+        int expectCol = (500 - md) / 2;
+        assert Math.abs(c0.getWidth() - expectCol) <= 1
+                : "首列宽应=" + expectCol + "±1, got " + c0.getWidth();
+        assert Math.abs(c1.getWidth() - expectCol) <= 1 : "次列宽应与首列等宽±1";
+        assert Math.abs(c1.getX() - (c0.getX() + c0.getWidth() + md)) <= 1
+                : "列距应为 md=" + md;
+        assert c0.getY() == c1.getY() : "同行卡应顶对齐";
+        int naturalMax = Math.max(c0.naturalPrefHeight(), c1.naturalPrefHeight());
+        assert c0.naturalPrefHeight() > c1.naturalPrefHeight() : "前置：trend+delta 卡自然高应更高";
+        assert c0.getHeight() == naturalMax && c1.getHeight() == naturalMax
+                : "卡片应等高=行内 max preferred(" + naturalMax + "), got "
+                        + c0.getHeight() + "/" + c1.getHeight();
+        // 3 卡 2 列：第三卡换行
+        geo.addKpi(new KpiCardSpec("三卡").value(3));
+        geo.setSize(500, 400);
+        geo.doLayout();
+        assert geo.cards.get(2).getY() > geo.cards.get(0).getY() : "第三卡应换行";
+
+        // ---- ⑷ valueText 直显：Format 文本断言 + 像素 ----
+        AstKpiBoard tb = new AstKpiBoard(1);
+        tb.addKpi(new KpiCardSpec("稼动率").valueText("87%"));
+        AstStatistic ts = statisticOf(tb.cards.get(0));
+        assert "87%".equals(ts.getFormat().format(0d))
+                : "valueText 应经 Format 直显 '87%', got " + ts.getFormat().format(0d);
+        // unit 拼接（数值 + 文本两模式）
+        tb.addKpi(new KpiCardSpec("U1").valueText("1,234").unit("件"));
+        tb.addKpi(new KpiCardSpec("U2").value(5).unit("kg"));
+        assert "1,234 件".equals(statisticOf(tb.cards.get(1)).getFormat().format(0d))
+                : "valueText+unit 应拼后缀";
+        assert "5 kg".equals(statisticOf(tb.cards.get(2)).getFormat().format(5d))
+                : "value+unit 应为 '数字 单位', got "
+                        + statisticOf(tb.cards.get(2)).getFormat().format(5d);
+        // value/valueText 后设覆盖
+        KpiCardSpec over = new KpiCardSpec("覆盖").value(9);
+        over.valueText("X");
+        assert "X".equals(over.valueText) : "valueText 后设应覆盖 value 标记";
+        over.value(9);
+        assert over.valueText == null : "value 后设应覆盖回数值模式";
+        // 直显像素：渲染整卡，textPrimary 像素应出现
+        KpiCard tcard = tb.cards.get(0);
+        tcard.setSize(tcard.getPreferredSize());
+        tcard.doLayout();
+        BufferedImage timg = render(tcard);
+        assert countNear(timg, ThemeManager.getCurrent().getTextPrimary()) > 0
+                : "valueText 卡渲染应有主文字色像素";
+
+        // ---- ⑸ value 数值动画路径：禁动画装配即落终值（走 setValue 通道） ----
+        boolean prevAnim = org.swelement.core.Animator.isAnimationsEnabled();
+        org.swelement.core.Animator.setAnimationsEnabled(false);
+        AstKpiBoard vb = null;
+        try {
+            vb = new AstKpiBoard(1);
+            vb.addKpi(new KpiCardSpec("数值").value(6688));
+            assert statisticOf(vb.cards.get(0)).getDisplayed() == 6688d
+                    : "禁动画装配应立即落终值（setValue 通道）";
+        } finally {
+            org.swelement.core.Animator.setAnimationsEnabled(prevAnim);
+        }
+
+        // ---- ⑹ delta 双向色向：像素探针（AA 派生色）+ 对比度（light/dark） ----
+        AstKpiBoard db = new AstKpiBoard(2);
+        db.addKpi(new KpiCardSpec("正").value(1).delta(12.5))
+          .addKpi(new KpiCardSpec("负").value(1).delta(-0.4));
+        db.setSize(db.getPreferredSize().width, db.getPreferredSize().height);
+        db.doLayout();
+        Theme th = ThemeManager.getCurrent();
+        Color posInk = ElementTheme.ensureContrast(th.getSuccess(), th.getOverlaySurface(), 4.5f);
+        Color negInk = ElementTheme.ensureContrast(th.getDanger(), th.getOverlaySurface(), 4.5f);
+        assertContrast(posInk, th.getOverlaySurface(), "AstKpiBoard.delta+ light", 4.5f);
+        assertContrast(negInk, th.getOverlaySurface(), "AstKpiBoard.delta- light", 4.5f);
+        BufferedImage dimg = render(db);
+        assert countNear(dimg, posInk) > 0 : "正 delta 应有 success 系派生色像素";
+        assert countNear(dimg, negInk) > 0 : "负 delta 应有 danger 系派生色像素";
+        // 单卡定向：正卡无 danger 派生色、负卡无 success 派生色
+        KpiCard pcard = db.cards.get(0), ncard = db.cards.get(1);
+        BufferedImage pimg = renderSized(pcard), nimg = renderSized(ncard);
+        assert countNear(pimg, posInk) > 0 && countNear(pimg, negInk) == 0
+                : "正卡应仅 success 系徽标";
+        assert countNear(nimg, negInk) > 0 && countNear(nimg, posInk) == 0
+                : "负卡应仅 danger 系徽标";
+        // 无 delta 卡无徽标色
+        AstKpiBoard nd = new AstKpiBoard(1);
+        nd.addKpi(new KpiCardSpec("无角标").value(1).delta(0));
+        nd.setSize(nd.getPreferredSize());
+        nd.doLayout();
+        BufferedImage ndimg = render(nd);
+        assert countNear(ndimg, posInk) == 0 && countNear(ndimg, negInk) == 0
+                : "delta=0 不应显示徽标";
+        // dark 主题：原值达标即原值，AA 同样成立
+        String savedTheme = ThemeManager.getCurrent().getName();
+        try {
+            ThemeManager.setCurrent("element-dark");
+            AstKpiBoard ddb = new AstKpiBoard(1);
+            ddb.addKpi(new KpiCardSpec("暗").value(1).delta(9.9));
+            Theme dth = ThemeManager.getCurrent();
+            Color dInk = ElementTheme.ensureContrast(dth.getSuccess(), dth.getOverlaySurface(), 4.5f);
+            assertContrast(dInk, dth.getOverlaySurface(), "AstKpiBoard.delta+ dark", 4.5f);
+            ddb.setSize(ddb.getPreferredSize());
+            ddb.doLayout();
+            assert countNear(render(ddb), dInk) > 0 : "dark 正 delta 徽标像素应出现";
+        } finally {
+            ThemeManager.setCurrent(savedTheme);
+        }
+        assert savedTheme.equals(ThemeManager.getCurrent().getName()) : "dark 分支后主题现场应恢复";
+
+        // ---- ⑺ sparkline attach：挂载生效 + preferred 增高 SM+40 ----
+        AstStatistic s7 = statisticOf(board.cards.get(0));
+        assert s7.hasSparkline() : "trend 卡 sparkline 应挂载";
+        assert !statisticOf(board.cards.get(1)).hasSparkline() : "无 trend 卡不应挂载";
+        AstStatistic bare = new AstStatistic("裸", 1);
+        int hNo = bare.getPreferredSize().height;
+        bare.attachSparkline(new AstSparkline(1, 3, 2, 5));
+        assert bare.getPreferredSize().height
+                == hNo + ThemeManager.getCurrent().getSpaceSm() + 40
+                : "Statistic 既有挂载增高契约应保持";
+
+        // ---- ⑻ onClick：整卡点击回调 + 手型光标 + 无回调卡默认光标 ----
+        final int[] clicks = {0};
+        AstKpiBoard cb = new AstKpiBoard(2);
+        cb.addKpi(new KpiCardSpec("可点").value(1).onClick(new Runnable() {
+            public void run() { clicks[0]++; }
+        })).addKpi(new KpiCardSpec("不可点").value(2));
+        KpiCard clickCard = cb.cards.get(0), plainCard = cb.cards.get(1);
+        assert clickCard.getCursor() == Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+                : "onClick 卡应为手型光标";
+        assert plainCard.getCursor() != Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+                : "无 onClick 卡应保持默认光标";
+        clickCard.dispatchEvent(new MouseEvent(clickCard, MouseEvent.MOUSE_CLICKED,
+                System.currentTimeMillis(), 0, 5, 5, 1, false));
+        clickCard.dispatchEvent(new MouseEvent(clickCard, MouseEvent.MOUSE_CLICKED,
+                System.currentTimeMillis(), 0, 5, 5, 1, false));
+        assert clicks[0] == 2 : "两次点击应回调两次, got " + clicks[0];
+
+        // ---- ⑼ setKpis 替换：计数清零重建 + 旧卡出树（监听随卡弃） ----
+        AstKpiBoard rb = new AstKpiBoard(3);
+        rb.addKpi(new KpiCardSpec("a").value(1))
+          .addKpi(new KpiCardSpec("b").value(2))
+          .addKpi(new KpiCardSpec("c").value(3));
+        List<KpiCard> oldCards = new ArrayList<KpiCard>(rb.cards);
+        rb.setKpis(java.util.Arrays.asList(new KpiCardSpec("x").value(9)));
+        assert rb.getKpiCount() == 1 : "替换后应 1 卡, got " + rb.getKpiCount();
+        assert countInstances(rb, AstCard.class) == 1 : "树内旧卡应清零重建";
+        for (KpiCard old : oldCards) {
+            assert SwingUtilities.getWindowAncestor(old) == null && old.getParent() == null
+                    : "旧卡应脱离组件树";
+        }
+        // 清空回空态
+        rb.setKpis(new ArrayList<KpiCardSpec>());
+        assert rb.getKpiCount() == 0 && !rb.grid.isVisible() && rb.empty.isVisible()
+                : "setKpis(空) 应回空态";
+
+        // ---- ⑽ 空态：占位 + 既有键 empty.default + i18n en ----
+        AstKpiBoard eb = new AstKpiBoard(2);
+        assert eb.empty.isVisible() && !eb.grid.isVisible() : "0 卡时空态应占位";
+        assert eb.empty.getDescription().equals(org.swelement.framework.util.AstMessages.get("empty.default"))
+                : "空态描述应复用 empty.default, got " + eb.empty.getDescription();
+        assert "暂无数据".equals(eb.empty.getDescription())
+                : "zh 空态应为「暂无数据」";
+        eb.addKpi(new KpiCardSpec("回填").value(1));
+        assert !eb.empty.isVisible() && eb.grid.isVisible() : "addKpi 后应离开空态";
+        // en：新构造现场解析（AstMessages V1 语义：已渲染组件不自动刷新）
+        org.swelement.framework.util.AstMessages.setLocale(Locale.ENGLISH);
+        try {
+            AstKpiBoard en = new AstKpiBoard(2);
+            assert "No data".equals(en.empty.getDescription())
+                    : "en 空态应为 'No data', got " + en.empty.getDescription();
+        } finally {
+            org.swelement.framework.util.AstMessages.setLocale(Locale.SIMPLIFIED_CHINESE);
+        }
+
+        // ---- ⑾ 烟雾：整板离屏渲染（含 sparkline/delta/valueText 全要素）不抛 ----
+        board.setSize(board.getPreferredSize());
+        board.doLayout();
+        render(board);
+    }
+
+    /** 自检辅助：卡内 Statistic（多参 setContent 时包堆叠容器，BFS 取）。 */
+    private static AstStatistic statisticOf(KpiCard card) {
+        java.util.ArrayDeque<java.awt.Component> q = new java.util.ArrayDeque<java.awt.Component>();
+        q.add(card);
+        while (!q.isEmpty()) {
+            java.awt.Component c = q.poll();
+            if (c instanceof AstStatistic) return (AstStatistic) c;
+            if (c instanceof java.awt.Container) {
+                for (java.awt.Component ch : ((java.awt.Container) c).getComponents()) q.add(ch);
+            }
+        }
+        throw new IllegalStateException("卡内无 AstStatistic");
+    }
+
+    /** 自检辅助：按首选尺寸落位并渲染（含子树）。 */
+    private static BufferedImage renderSized(KpiCard card) {
+        card.setSize(card.getPreferredSize());
+        card.doLayout();
+        return render(card);
+    }
+
+    /** 自检辅助：离屏渲染组件树。 */
+    private static BufferedImage render(java.awt.Component c) {
+        BufferedImage bi = new BufferedImage(Math.max(1, c.getWidth()),
+                Math.max(1, c.getHeight()), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = bi.createGraphics();
+        try { c.paint(g); } finally { g.dispose(); }
+        return bi;
+    }
+
+    /** 自检辅助：近似色像素计数（±30 容差，AstStatistic 同款口径）。 */
+    private static int countNear(BufferedImage img, Color c) {
+        int n = 0;
+        for (int y = 0; y < img.getHeight(); y++)
+            for (int x = 0; x < img.getWidth(); x++) {
+                int px = img.getRGB(x, y);
+                if (((px >>> 24) & 0xFF) < 200) continue;
+                int r = (px >> 16) & 0xFF, g = (px >> 8) & 0xFF, b = px & 0xFF;
+                if (Math.abs(r - c.getRed()) <= 30 && Math.abs(g - c.getGreen()) <= 30
+                        && Math.abs(b - c.getBlue()) <= 30) n++;
+            }
+        return n;
+    }
+
+    /** 自检辅助：子树内某类型实例计数（AstFilterBar 同款）。 */
+    private static int countInstances(java.awt.Container root, Class<?> type) {
+        int n = 0;
+        java.util.ArrayDeque<java.awt.Component> q = new java.util.ArrayDeque<java.awt.Component>();
+        q.add(root);
+        while (!q.isEmpty()) {
+            java.awt.Component c = q.poll();
+            if (type.isInstance(c)) n++;
+            if (c instanceof java.awt.Container) {
+                for (java.awt.Component ch : ((java.awt.Container) c).getComponents()) q.add(ch);
+            }
+        }
+        return n;
+    }
+}
