@@ -1,5 +1,6 @@
 package org.swelement.ui;
 
+import org.swelement.core.Easing;
 import org.swelement.framework.AstContainerComponent;
 import org.swelement.framework.util.AstMessages;
 
@@ -9,23 +10,32 @@ import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.FontMetrics;
+import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
  * 向导（阶段三收尾 B3）——步骤条（复用 {@link AstSteps}）+ 内容卡 + 上一步/下一步/完成
- * 导航。每步可选 {@link StepValidator} 校验回调，校验失败阻止 next（V1 仅阻止，不展示
- * 错误文案——错误展示由业务在步骤内容内自行承载）。
+ * 导航。每步可选 {@link StepValidator} 校验回调，校验失败阻止 next 并在按钮栏上方展示
+ * 错误行（dangerText 图标 + 文案 + 抖动；文案取 {@link StepValidator#validateMessage()}，
+ * 未提供时兜底 {@code wizard.validation-failed}；下一步成功或回退时收起）。
  *
  * <p><b>用法</b>：
  * <pre>
  *   AstWizard wizard = new AstWizard();
  *   wizard.addStep("基本信息", step1Panel);
- *   wizard.addStep("确认信息", step2Panel, () -> !requiredMissing);   // 校验失败阻止 next
+ *   wizard.addStep("确认信息", step2Panel, new AstWizard.StepValidator() {
+ *       public boolean validateStep() { return !requiredMissing; }   // 校验失败阻止 next
+ *       public String validateMessage() { return "必填项未填齐"; }    // 可选：错误行文案（缺省兜底）
+ *   });
  *   wizard.setFinishAction(() -> submit());
  *   wizard.next();                       // 前进一步（校验通过才动）
- *   wizard.previous();                   // 回退（不做校验）
+ *   wizard.previous();                   // 回退（不做校验，并收起错误行）
  * </pre>
  *
  * <p><b>设计要点</b>：
@@ -36,11 +46,15 @@ import java.util.List;
  *   <li>末步「下一步」按钮变「完成」：点击触发 {@link #setFinishAction} 的动作
  *       （未设置则无操作）；{@link #next()} 在末步返回 false（不隐式完成）；</li>
  *   <li>前一步不做校验（标准向导语义）；</li>
- *   <li>步骤切换时给内容卡设置 AccessibleName = 步骤标题（最小语义，屏幕阅读器
- *       可感知当前步——B4 a11y 最小语义口径）。</li>
+ *   <li>校验失败错误行（内部件 {@code ErrorRow}，按钮栏上方）：dangerText 图标 + 文案
+ *       （fillBlank 底 AA ≥4.5:1 双主题断言）+ 展开动画与一次性抖动（AstForm 错误行
+ *       同构先例）；「阻止即可见」——错误行持续展示至下一步成功或回退时收起，抖动位移
+ *       在通道结束（~animSlow）自动归零；</li>
+ *   <li>步骤切换时给内容卡设置 AccessibleName = 步骤标题、错误行 AccessibleName =
+ *       错误文案（最小语义，屏幕阅读器可感知当前步与失败原因——B4 a11y 最小语义口径）。</li>
  * </ul>
  *
- * <p>文案经 {@link org.swelement.framework.util.AstMessages} 键化（i18n 批 1）。
+ * <p>文案经 {@link org.swelement.framework.util.AstMessages} 键化（i18n 批 1/14）。
  */
 public class AstWizard extends AstContainerComponent {
 
@@ -55,6 +69,17 @@ public class AstWizard extends AstContainerComponent {
          * @return true = 放行；false = 阻止 next
          */
         boolean validateStep();
+
+        /**
+         * 错误文案通道（双轨兼容扩展）：{@link #validateStep()} 返回 false 后调用，
+         * 返回值展示在向导底部错误行（按钮栏上方）；返回 null / 不覆写 → 兜底文案
+         * {@code wizard.validation-failed}（「校验未通过，请检查当前步骤」）。
+         * 只实现 {@code validateStep()} 的既有校验器零改动兼容（default 扩展，
+         * 接口仍为单抽象方法、lambda 可用）。
+         *
+         * @return 错误文案；null = 使用兜底文案
+         */
+        default String validateMessage() { return null; }
     }
 
     /** 步骤标题列表（与 contents/validators 平行）。 */
@@ -75,6 +100,8 @@ public class AstWizard extends AstContainerComponent {
     /** 上一步/下一步按钮（文案随状态：末步「下一步」→「完成」）。 */
     private final AstButton prevBtn = new AstButton(AstMessages.get("wizard.prev"));
     private final AstButton nextBtn = new AstButton(AstMessages.get("wizard.next"));
+    /** 校验错误行（按钮栏上方；校验失败展开，成功/回退收起——实现见类底部）。 */
+    private final ErrorRow errorRow = new ErrorRow();
 
     /** 创建空向导：步骤经 {@link #addStep} 添加（首步创建步骤条）。 */
     public AstWizard() {
@@ -93,7 +120,13 @@ public class AstWizard extends AstContainerComponent {
         buttons.add(nextBtn);
         // 间距 S1：按钮区上边距 group(24)（内容→按钮，照 AstForm.setActions 模式）
         buttons.setBorder(BorderFactory.createEmptyBorder(theme().getSpaceGroup(), 0, 0, 0));
-        add(buttons, BorderLayout.SOUTH);
+        // 南区两行：校验错误行（NORTH，默认收起 0 高）+ 按钮行（SOUTH）——
+        // 错误行展开时出现在按钮栏上方，BorderLayout 0 gap 使收起态高度恒 0（零视觉变化）
+        JPanel south = new JPanel(new BorderLayout(0, 0));
+        south.setOpaque(false);
+        south.add(errorRow, BorderLayout.NORTH);
+        south.add(buttons, BorderLayout.SOUTH);
+        add(south, BorderLayout.SOUTH);
     }
 
     // ==================== 公开 API ====================
@@ -110,7 +143,9 @@ public class AstWizard extends AstContainerComponent {
     }
 
     /**
-     * 添加带校验器的步骤（重载）：该步的 next() 前先执行校验，false 阻止前进。
+     * 添加带校验器的步骤（重载）：该步的 next() 前先执行校验，false 阻止前进并在
+     * 按钮栏上方展示错误行（文案取 {@link StepValidator#validateMessage()}，缺省兜底
+     * {@code wizard.validation-failed}；下一步成功或回退时收起）。
      *
      * @param title     步骤标题（非 null）
      * @param content   该步内容组件（非 null）
@@ -137,7 +172,9 @@ public class AstWizard extends AstContainerComponent {
     public void setFinishAction(Runnable r) { this.finishAction = r; }
 
     /**
-     * 前进一步：当前步有校验器且校验失败 → 阻止（不动，返回 false）；
+     * 前进一步：当前步有校验器且校验失败 → 阻止（不动，返回 false）并在按钮栏上方
+     * 展示错误行（文案取 {@link StepValidator#validateMessage()}，null 时兜底
+     * {@code wizard.validation-failed}；下一步成功或回退时收起）；
      * 已是末步 → 返回 false（不隐式完成，完成走「完成」按钮/finishAction）。
      *
      * @return 成功前进返回 true
@@ -145,18 +182,25 @@ public class AstWizard extends AstContainerComponent {
     public boolean next() {
         if (current >= titles.size() - 1) return false;
         StepValidator v = validators.get(current);
-        if (v != null && !v.validateStep()) return false;
+        if (v != null && !v.validateStep()) {
+            String msg = v.validateMessage();
+            showValidationError(msg != null ? msg : AstMessages.get("wizard.validation-failed"));
+            return false;
+        }
+        clearValidationError();
         showStep(current + 1);
         return true;
     }
 
     /**
-     * 回退一步（不做校验）；已是第一步返回 false。
+     * 回退一步（不做校验）；已是第一步返回 false。回退时收起错误行——错误随步骤
+     * 离开而失效（回退本身不受校验影响）。
      *
      * @return 成功回退返回 true
      */
     public boolean previous() {
         if (current <= 0) return false;
+        clearValidationError();
         showStep(current - 1);
         return true;
     }
@@ -211,10 +255,156 @@ public class AstWizard extends AstContainerComponent {
         revalidate();
     }
 
+    // ==================== 校验错误行 ====================
+
+    /**
+     * 展示校验错误（next 被校验阻止时调用，按钮栏上方）。
+     *
+     * @param msg 错误文案（null 不展示文案，仅图标位——由调用方保证非 null）
+     */
+    private void showValidationError(String msg) {
+        errorRow.show(msg);
+    }
+
+    /** 收起校验错误行（下一步成功 / 回退时——错误随步骤离开而失效）。 */
+    private void clearValidationError() {
+        errorRow.clear();
+    }
+
+    /**
+     * 校验错误行（AstForm 错误行同构先例）：实心 dangerText 圆底叉号图标 + dangerText
+     * 文案，展开动画（0→{@link #EXPANDED_H}px，animBase/easeOut）+ 一次性抖动
+     * （animSlow/easeInOut，3px 衰减正弦位移——AstForm FormField.paintComponent 同式，
+     * 动画结束位移自动归零）。
+     *
+     * <p><b>展示语义（裁定）</b>：错误行<b>持续展示</b>至「下一步成功」或「回退」时收起
+     * ——「阻止即可见」，不闪现即隐（AstForm 错误行同口径：错误持续可见直至被解决）；
+     * 抖动为一次性感测提示，通道结束（~animSlow，200ms 量级）位移自动清除。
+     *
+     * <p><b>对比度</b>：文案 dangerText on fillBlank 全主题 AA ≥4.5:1（构造与主题切换
+     * 双断言，light 下 dangerText 为 danger 深化派生 #BE5454=4.58:1）；图标为实心圆底 +
+     * 白色叉的图形（WCAG 1.4.11 ≥3:1 达标），语义由文案冗余承载——AstAlert.paintTypeIcon
+     * 同论证。
+     */
+    private final class ErrorRow extends org.swelement.framework.AstAbstractComponent {
+
+        /** 展开后的行高（fontSmall 档，与 AstForm 错误行同高）。 */
+        private static final int EXPANDED_H = 20;
+        /** 图标边长（px；AstIcon.paintIcon 合法域 [12,64] 内）。 */
+        private static final int ICON_SIZE = 14;
+
+        /** 错误文案；null = 从未展示。收起动画期间保留（alpha 渐隐载体）。 */
+        private String text;
+        /** 上次已据其布局过的展开进度：只在变化时 revalidate，避免每帧重排（AstForm 同式守卫）。 */
+        private float laidOutProgress = -1f;
+
+        /** 创建收起态（0 高）错误行。 */
+        ErrorRow() {
+            setPreferredSize(new Dimension(0, 0));
+        }
+
+        @Override
+        protected void initComponent() {
+            anim.register("error", theme().getAnimBase(), Easing::easeOut);
+            anim.register("shake", theme().getAnimSlow(), Easing::easeInOut);
+            assertContrast(theme().getDangerText(), theme().getFillBlank(), "AstWizard error text");
+        }
+
+        @Override
+        protected void selfCheck() { }
+
+        /**
+         * B4 最小语义：{@code java.awt.Component.getAccessibleContext()} 默认返回 null
+         * （JComponent 不覆写，JPanel/JLabel 等各自自带——cardPanel 先例是 JPanel 才可用），
+         * 照 JPanel 口径惰性创建 {@link JComponent.AccessibleJComponent}，错误文案经
+         * AccessibleName 暴露给辅助技术。
+         */
+        @Override
+        public javax.accessibility.AccessibleContext getAccessibleContext() {
+            if (accessibleContext == null) {
+                accessibleContext = new JComponent.AccessibleJComponent() { };
+            }
+            return accessibleContext;
+        }
+
+        /** 当前展开进度（自检口径）。 */
+        float errorProgress() { return anim.getProgress("error"); }
+
+        /** 当前文案（自检口径；null = 从未展示）。 */
+        String errorText() { return text; }
+
+        /** 展示错误：置文案、展开（从当前进度续接）并触发一次性抖动。 */
+        void show(String msg) {
+            text = msg;
+            getAccessibleContext().setAccessibleName(msg);   // 最小语义（B4 口径；AccessibleContext 见覆写说明）
+            anim.stop("error");
+            anim.go("error", anim.getProgress("error"), 1f);
+            anim.go("shake", 0f, 1f);
+            revalidate();
+            repaint();
+        }
+
+        /** 收起错误（文案保留至动画归零——渐隐载体，AstForm clearError 同式）。 */
+        void clear() {
+            anim.stop("error");
+            anim.go("error", anim.getProgress("error"), 0f);
+        }
+
+        @Override
+        protected void onThemeUpdated(org.swelement.core.theme.Theme oldTheme,
+                                      org.swelement.core.theme.Theme newTheme) {
+            super.onThemeUpdated(oldTheme, newTheme);
+            assertContrast(newTheme.getDangerText(), newTheme.getFillBlank(), "AstWizard error text");
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            float p = anim.getProgress("error");
+            if (p <= 0f) {
+                if (laidOutProgress != 0f) {   // 动画归零：收起（一次）
+                    laidOutProgress = 0f;
+                    setPreferredSize(new Dimension(0, 0));
+                    revalidate();
+                }
+                return;
+            }
+            // 高度随展开进度（0→20）；只在进度变化时重排（AstForm FormField 同式守卫——
+            // setPreferredSize 不触发布局，不显式 revalidate 展开永远不发生）
+            if (p != laidOutProgress) {
+                laidOutProgress = p;
+                setPreferredSize(new Dimension(0, Math.round(EXPANDED_H * p)));
+                revalidate();
+            }
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            // 抖动位移：3px 衰减正弦（AstForm FormField 同式）；通道结束（进度 1）位移恒 0
+            float shake = anim.getProgress("shake");
+            if (shake > 0f && shake < 1f) {
+                g2.translate((int) (3 * (1 - shake) * Math.sin(shake * Math.PI * 4)), 0);
+            }
+            int rowH = Math.round(EXPANDED_H * p);
+            g2.setComposite(java.awt.AlphaComposite.SrcOver.derive(Math.min(1f, p)));
+            Color c = theme().getDangerText();
+            // 图标：实心 dangerText 圆底 + 白叉（传入色契约——paintIcon 只在传 null 时回落主题色）
+            AstIcon.paintIcon(g2, AstIcon.Type.ERROR, c, ICON_SIZE, 0f);
+            // 文案：fontSmall，垂直居中于当前展开高度
+            g2.setFont(theme().getFontSmall());
+            g2.setColor(c);
+            FontMetrics fm = g2.getFontMetrics();
+            if (text != null) {
+                g2.drawString(text, ICON_SIZE + theme().getSpaceXs(),
+                        (rowH - fm.getHeight()) / 2 + fm.getAscent());
+            }
+            g2.dispose();
+        }
+    }
+
     // ==================== 自检 ====================
 
     /** 自检：addStep 守卫、导航（next/previous/边界/校验阻止）、完成回调、
-     *  按钮状态与点击路径、步骤条复用、离屏绘制烟雾。 */
+     *  按钮状态与点击路径、步骤条复用、离屏绘制烟雾、校验错误行（兜底/自定义文案/
+     *  成功与回退清除/像素与 AA 双主题）。 */
     @Override
     protected void selfCheck() {
         // ---- ⑴ addStep 守卫 ----
@@ -339,6 +529,112 @@ public class AstWizard extends AstContainerComponent {
         }
         assert savedTheme.equals(org.swelement.core.theme.ThemeManager.getCurrent().getName())
                 : "Wizard 自检后主题现场应恢复";
+
+        // ---- ⑦ 校验错误行（校验失败 → 错误文案展示：兜底/自定义/成功清除/回退清除/像素/AA）----
+        // 禁动画：go 直接落终值，展开/收起同步确定（Animator 全局禁用语义；AstStatistic
+        // 数值滚动自检同口径），避免展开进度依赖 EDT 时钟推进的非确定性。
+        boolean animSaved = org.swelement.core.Animator.isAnimationsEnabled();
+        org.swelement.core.Animator.setAnimationsEnabled(false);
+        try {
+            // 初始态：无错误行
+            AstWizard w0 = new AstWizard();
+            w0.addStep("一", new JPanel());
+            assert w0.errorRow.errorText() == null && w0.errorRow.errorProgress() == 0f
+                    : "初始应无错误行";
+
+            // a) 兜底路：validator 只返回 false（validateMessage 未覆写 → default null）
+            AstWizard we = new AstWizard();
+            final boolean[] pass = {false};
+            we.addStep("一", new JPanel(), new AstWizard.StepValidator() {
+                public boolean validateStep() { return pass[0]; }
+            });
+            we.addStep("二", new JPanel());
+            assert !we.next() : "校验失败仍应阻止 next";
+            assert we.getCurrentStep() == 0 : "阻止后 current 不变";
+            assert AstMessages.get("wizard.validation-failed").equals(we.errorRow.errorText())
+                    : "兜底文案应为 wizard.validation-failed, got " + we.errorRow.errorText();
+            assert AstMessages.get("wizard.validation-failed")
+                    .equals(we.errorRow.getAccessibleContext().getAccessibleName())
+                    : "错误行 AccessibleName 应同步文案（B4 最小语义）";
+            assert we.errorRow.errorProgress() == 1f
+                    : "禁动画下错误行展开进度应立即 1, got " + we.errorRow.errorProgress();
+
+            // b) 下一步成功 → 错误行清除
+            pass[0] = true;
+            assert we.next() : "校验通过后应放行";
+            assert we.getCurrentStep() == 1 : "放行后 current 1";
+            assert we.errorRow.errorProgress() == 0f : "下一步成功应收起错误行";
+
+            // c) 带文案路：validateMessage 自定义文案原样展示
+            AstWizard wc = new AstWizard();
+            wc.addStep("一", new JPanel(), new AstWizard.StepValidator() {
+                public boolean validateStep() { return false; }
+                public String validateMessage() { return "两项安全确认未勾齐"; }
+            });
+            wc.addStep("二", new JPanel());
+            assert !wc.next() : "带文案 validator 同样阻止";
+            assert "两项安全确认未勾齐".equals(wc.errorRow.errorText())
+                    : "自定义文案应原样展示, got " + wc.errorRow.errorText();
+
+            // d) 按钮点击路径（校验失败 → 阻止 + 错误行）+ 回退不受校验影响且清除错误行
+            AstWizard wb = new AstWizard();
+            wb.addStep("一", new JPanel());
+            wb.addStep("二", new JPanel(), new AstWizard.StepValidator() {
+                public boolean validateStep() { return false; }   // 恒阻止
+            });
+            wb.addStep("三", new JPanel());   // 三步：被阻止步非末步，按钮文案仍为「下一步」
+            assert wb.next() : "步骤一无校验器放行";
+            wb.nextBtn.doClick();   // 按钮路径：校验失败 → 阻止 + 错误行
+            assert wb.getCurrentStep() == 1 : "按钮路径校验失败应阻止";
+            assert wb.errorRow.errorText() != null : "按钮路径同样展示错误行";
+            assert wb.previous() : "上一步不受校验影响";
+            assert wb.getCurrentStep() == 0 : "回退到步骤一";
+            assert wb.errorRow.errorProgress() == 0f : "回退应收起错误行";
+
+            // e) 像素 + AA 双主题（错误行唯一视觉状态：dangerText 文案/图标 on fillBlank）
+            final String savedThemeErr = org.swelement.core.theme.ThemeManager.getCurrent().getName();
+            try {
+                for (final String tn : new String[]{"element-light", "element-dark"}) {
+                    final Throwable[] perr = {null};
+                    try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                        org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                        assertContrast(theme().getDangerText(), theme().getFillBlank(),
+                                "AstWizard error text [" + tn + "]");
+                        AstWizard wpx = new AstWizard();
+                        wpx.addStep("一", new JPanel(), new AstWizard.StepValidator() {
+                            public boolean validateStep() { return false; }
+                        });
+                        wpx.addStep("二", new JPanel());
+                        wpx.next();   // 失败 → 错误行展开（禁动画 → 同步进度 1）
+                        wpx.errorRow.setBounds(0, 0, 420, 20);   // 展开态高度，离屏直接绘制错误行
+                        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
+                                420, 20, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                        Graphics2D gg = img.createGraphics();
+                        try { wpx.errorRow.paint(gg); } finally { gg.dispose(); }
+                        Color want = theme().getDangerText();
+                        int hits = 0;
+                        for (int y = 0; y < 20; y++) {
+                            for (int x = 0; x < 420; x++) {
+                                int rgb = img.getRGB(x, y);
+                                if (((rgb >>> 24) & 0xFF) < 200) continue;   // 跳过透明/抗锯齿边缘
+                                int d = Math.abs(((rgb >> 16) & 0xFF) - want.getRed())
+                                        + Math.abs(((rgb >> 8) & 0xFF) - want.getGreen())
+                                        + Math.abs((rgb & 0xFF) - want.getBlue());
+                                if (d <= 24) hits++;
+                            }
+                        }
+                        assert hits >= 40 : "[" + tn + "] 错误行应含 dangerText 系像素（图标实心圆底+文案）, got " + hits;
+                    }}); } catch (Throwable t) { perr[0] = t; }
+                    if (perr[0] != null) throw new RuntimeException(perr[0]);
+                }
+            } finally {
+                org.swelement.core.theme.ThemeManager.setCurrent(savedThemeErr);
+            }
+            assert savedThemeErr.equals(org.swelement.core.theme.ThemeManager.getCurrent().getName())
+                    : "错误行自检后主题现场应恢复";
+        } finally {
+            org.swelement.core.Animator.setAnimationsEnabled(animSaved);
+        }
 
         System.out.println("AstWizard self-check OK");
     }

@@ -1604,6 +1604,7 @@ public final class AstMessages {
         DEFAULTS.put("wizard.next", "下一步");
         DEFAULTS.put("wizard.prev", "上一步");
         DEFAULTS.put("wizard.step.accessible", "向导步骤：{0}");
+        DEFAULTS.put("wizard.validation-failed", "校验未通过，请检查当前步骤");
     }
 
     /** 切换语言（null → IAE）；此后 {@link #get} 走新语言，已渲染组件不自动刷新（V1）。 */
@@ -1885,6 +1886,12 @@ public final class AstMessages {
         "demo.devicemonitor.m-pressure", "demo.devicemonitor.m-takt",
     };
 
+    /** i18n 批 14 新增键（1；2026-09-30 AstWizard 校验错误文案增强——validator 只返回
+     *  false 不给文案时错误行的兜底展示）：三包齐落断言用。 */
+    private static final String[] BATCH14_KEYS = {
+        "wizard.validation-failed",
+    };
+
     /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 四级取值链 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
     public static void main(String[] args) {
         // ① zh 默认值（基础包 = zh-CN 内容）
@@ -1994,6 +2001,9 @@ public final class AstMessages {
         assert "热处理炉（OVEN-02）处于故障状态，请派工检修"
                 .equals(getFmt("demo.devicemonitor.fault-toast", "热处理炉", "OVEN-02"))
                 : "zh demo.devicemonitor.fault-toast=" + getFmt("demo.devicemonitor.fault-toast", "热处理炉", "OVEN-02");
+        // 批 14 锚点（AstWizard 校验错误行兜底文案）
+        assert "校验未通过，请检查当前步骤".equals(get("wizard.validation-failed"))
+                : "zh wizard.validation-failed=" + get("wizard.validation-failed");
         Locale zhDefault = getLocale();
         assert Locale.SIMPLIFIED_CHINESE.equals(zhDefault) : "默认 locale 应为 zh-CN: " + zhDefault;
 
@@ -2080,6 +2090,10 @@ public final class AstMessages {
                 : "en demo.component.spcpage=" + get("demo.component.spcpage");
         assert "Device monitor wall".equals(get("demo.component.devicemonitor"))
                 : "en demo.component.devicemonitor=" + get("demo.component.devicemonitor");
+        // 批 14 锚点（AstWizard 校验错误行兜底文案）
+        assert "Validation failed. Please check the current step."
+                .equals(get("wizard.validation-failed"))
+                : "en wizard.validation-failed=" + get("wizard.validation-failed");
         for (String k : KEYS) {
             String v = get(k);
             if ("pagination.page".equals(k)) {
@@ -2191,6 +2205,9 @@ public final class AstMessages {
         for (String k : BATCH13_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 13 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH14_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 14 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -2233,6 +2250,9 @@ public final class AstMessages {
         }
         for (String k : BATCH13_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 13 键不得为空串: " + k;
+        }
+        for (String k : BATCH14_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 14 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {
