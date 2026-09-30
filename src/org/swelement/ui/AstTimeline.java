@@ -168,7 +168,10 @@ public class AstTimeline extends AstDisplayComponent {
         for (Item it : items) if (it == null) throw new IllegalArgumentException("item must not be null");
         this.items = new ArrayList<Item>(items);
         for (int i = 0; i < this.items.size(); i++) {
-            anim.register("hover_" + i, theme().getAnimFast(), Easing::easeInOut);
+            final int fi = i;
+            // M3#16：hover_i 通道 = 项卡行带脏区（卡片底淡染在项带内；hover 不改文字墨）
+            anim.register("hover_" + i, theme().getAnimFast(), Easing::easeInOut,
+                    () -> itemDirtyBounds(fi));
         }
         addMouseMotionListener(new java.awt.event.MouseMotionAdapter() {
             @Override public void mouseMoved(java.awt.event.MouseEvent e) {
@@ -214,6 +217,20 @@ public class AstTimeline extends AstDisplayComponent {
     }
 
     // ==================== 缺陷5：布局（间距 token + 描述两行截断） ====================
+
+    /**
+     * 项卡行带脏区（M3#16，hover_i 通道）：hover 视觉效应 = 卡片底 fillBlank→fillBase
+     * 淡染（cardEnabled 时）——完全落在项带 [itemTop, itemTop+itemH] 内；节点/文字/时间戳
+     * 不随 hover 变。原地 alpha 类——单 bounds；项间 hover 迁移的旧项带由管理器并集记忆覆盖。
+     *
+     * @return 项带矩形（全组件宽）；未布局/索引无效返回 null（整绘兜底）
+     */
+    Rectangle itemDirtyBounds(int i) {
+        if (getWidth() <= 0 || getHeight() <= 0) return null;
+        ensureLayout(Math.max(getWidth(), 1));
+        if (itemTop == null || i < 0 || i >= itemTop.length) return null;
+        return new Rectangle(0, itemTop[i], getWidth(), itemH[i]);
+    }
 
     /**
      * 计算布局（每项 top/height、描述折行与截断标记、总高）。
@@ -814,6 +831,59 @@ public class AstTimeline extends AstDisplayComponent {
             }});
         } catch (Throwable t) { errPop[0] = t; }
         if (errPop[0] != null) throw new RuntimeException(errPop[0]);
+
+        // ---- M3#16 hover_i 项带脏区像素不变：两帧差分 confined + 双路 samePixels ----
+        // 注：hover 视觉效应只在 cardEnabled（卡片底淡染）时存在，测试须开启。
+        {
+            List<Item> hitems = new ArrayList<Item>();
+            hitems.add(new Item("2026-08-01", "启动", Type.PRIMARY));
+            hitems.add(new Item("2026-08-10", "里程碑", "描述文字", Type.SUCCESS));
+            hitems.add(new Item("2026-08-21", "验收", Type.WARNING));
+            AstTimeline ht = new AstTimeline(hitems);
+            ht.setCardEnabled(true);
+            int hw = 440, hh = Math.max(1, ht.getPreferredSize().height);
+            ht.setSize(hw, hh);
+            ht.anim.get("hover_1").go(0f, 1f);
+            ht.anim.get("hover_1").stop();   // 冻结帧值（progress 保留），隔离真实时钟 tick
+            Rectangle r1 = ht.itemDirtyBounds(1);
+            java.awt.image.BufferedImage i1 = new java.awt.image.BufferedImage(
+                    hw, hh, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g1 = i1.createGraphics();
+            try { ht.paint(g1); } finally { g1.dispose(); }
+            ht.anim.get("hover_1").go(0.5f, 1f);
+            ht.anim.get("hover_1").stop();   // 冻结半程帧值
+            Rectangle r2 = ht.itemDirtyBounds(1);
+            // ① 新鲜画布整绘帧 B：与帧 A 差分 = 纯通道视觉变化（不受旧帧 AA 累积干扰）
+            java.awt.image.BufferedImage i2f = new java.awt.image.BufferedImage(
+                    hw, hh, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D gf = i2f.createGraphics();
+            try { ht.paint(gf); } finally { gf.dispose(); }
+            Rectangle dirty = r1.union(r2);
+            assert AstTabs.diffConfined(i1, i2f, dirty.x, dirty.y,
+                    dirty.x + dirty.width - 1, dirty.y + dirty.height - 1)
+                    : "timeline hover 两帧差分应限于项带 " + dirty;
+            assert AstTabs.anyDiff(i1, i2f, dirty.x, dirty.y,
+                    dirty.x + dirty.width - 1, dirty.y + dirty.height - 1)
+                    : "timeline hover 应在项带内产生实际差异";
+            // ② 双路等价（同前帧内容）：整绘路 = i1 之上无裁剪重绘；脏区路 = i1 之上裁剪重绘。
+            //    AstTimeline 无背景填充，整绘路会顺带重画带外静态文字（LCD AA 在旧帧上多累积
+            //    一步——真实全量重绘同样存在且收敛），故等价断言限定脏区内逐位一致。
+            java.awt.image.BufferedImage i2 = new java.awt.image.BufferedImage(
+                    hw, hh, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g2 = i2.createGraphics();
+            g2.drawImage(i1, 0, 0, null);
+            try { ht.paint(g2); } finally { g2.dispose(); }
+            java.awt.image.BufferedImage i3 = new java.awt.image.BufferedImage(
+                    hw, hh, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g3 = i3.createGraphics();
+            g3.drawImage(i1, 0, 0, null);
+            g3.setClip(dirty);
+            try { ht.paint(g3); } finally { g3.dispose(); }
+            assert AstTabs.samePixelsInRect(i2, i3, dirty.x, dirty.y,
+                    dirty.x + dirty.width - 1, dirty.y + dirty.height - 1)
+                    : "timeline hover 项带裁剪重绘应与整绘（同前帧）逐位一致";
+            ht.anim.stopAll();
+        }
 
         System.out.println("AstTimeline self-check OK");
     }

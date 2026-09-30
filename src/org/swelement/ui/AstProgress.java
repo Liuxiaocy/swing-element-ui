@@ -41,12 +41,29 @@ public class AstProgress extends AstDisplayComponent {
     private boolean showText = true;
 
     /**
-     * 初始化组件：注册填充动画通道。
+     * 初始化组件：注册填充动画通道（M3#16：填充条带脏区）。
      */
     @Override
     protected void initComponent() {
         super.initComponent();
-        anim.register("fill", theme().getAnimSlow(), Easing::easeOut);
+        anim.register("fill", theme().getAnimSlow(), Easing::easeOut, this::fillDirtyBounds);
+    }
+
+    /**
+     * 填充条脏区（M3#16，fill 通道）：填充沿轨道伸缩，视觉变化 = 填充前缘推移——
+     * 当前填充矩形（增/缩的旧前缘由管理器 per-channel 并集记忆覆盖；setValue 时的
+     * 文字更新走整绘）。y/宽与 paintComponent 同式（y=(h-6)/2，fillW=round(trackW×p)）。
+     *
+     * @return 填充矩形；未布局/零填充返回 null（整绘兜底）
+     */
+    Rectangle fillDirtyBounds() {
+        if (getWidth() <= 0 || getHeight() <= 0) return null;
+        int textW = showText ? 48 : 0;
+        int trackW = getWidth() - textW;
+        int y = (getHeight() - 6) / 2;
+        int fillW = Math.round(trackW * anim.getProgress("fill"));
+        if (fillW <= 0) return null;
+        return new Rectangle(0, y, fillW, 6);
     }
 
     /**
@@ -247,6 +264,50 @@ public class AstProgress extends AstDisplayComponent {
             org.swelement.core.theme.ThemeManager.setCurrent(savedProgressTheme);
         }
         assert savedProgressTheme.equals(theme().getName()) : "AstProgress 自检应恢复原主题现场";
+
+        // ---- M3#16 fill 通道脏区像素不变：两帧差分 confined + 双路等价（同前帧，脏区内逐位） ----
+        {
+            AstProgress fp = new AstProgress(60);
+            fp.setSize(320, 20);
+            fp.anim.get("fill").go(0.3f, 1f);
+            fp.anim.get("fill").stop();   // 冻结起点帧值，隔离真实时钟 tick
+            Rectangle r1 = fp.fillDirtyBounds();
+            java.awt.image.BufferedImage i1 = new java.awt.image.BufferedImage(
+                    320, 20, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g1 = i1.createGraphics();
+            try { fp.paint(g1); } finally { g1.dispose(); }
+            fp.anim.get("fill").go(0.65f, 1f);
+            fp.anim.get("fill").stop();   // 冻结推进帧值
+            Rectangle r2 = fp.fillDirtyBounds();
+            java.awt.image.BufferedImage i2f = new java.awt.image.BufferedImage(
+                    320, 20, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D gf = i2f.createGraphics();
+            try { fp.paint(gf); } finally { gf.dispose(); }
+            Rectangle dirty = r1.union(r2);
+            assert AstTabs.diffConfined(i1, i2f, dirty.x, dirty.y,
+                    dirty.x + dirty.width - 1, dirty.y + dirty.height - 1)
+                    : "progress 两帧差分应限于填充带 " + dirty;
+            assert AstTabs.anyDiff(i1, i2f, dirty.x, dirty.y,
+                    dirty.x + dirty.width - 1, dirty.y + dirty.height - 1)
+                    : "progress 填充前缘应在脏区内产生实际差异";
+            // 双路等价：同前帧内容下，整绘路 vs 裁剪路在脏区内逐位一致（文字带外 AA 累积
+            // 属真实全量重绘同样存在的既有属性，见 AstTabs.samePixelsInRect 注释）
+            java.awt.image.BufferedImage i2 = new java.awt.image.BufferedImage(
+                    320, 20, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g2 = i2.createGraphics();
+            g2.drawImage(i1, 0, 0, null);
+            try { fp.paint(g2); } finally { g2.dispose(); }
+            java.awt.image.BufferedImage i3 = new java.awt.image.BufferedImage(
+                    320, 20, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g3 = i3.createGraphics();
+            g3.drawImage(i1, 0, 0, null);
+            g3.setClip(dirty);
+            try { fp.paint(g3); } finally { g3.dispose(); }
+            assert AstTabs.samePixelsInRect(i2, i3, dirty.x, dirty.y,
+                    dirty.x + dirty.width - 1, dirty.y + dirty.height - 1)
+                    : "progress 填充带裁剪重绘应与整绘（同前帧）逐位一致";
+            fp.anim.stopAll();
+        }
 
         System.out.println("AstProgress self-check OK");
     }

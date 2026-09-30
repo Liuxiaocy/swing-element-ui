@@ -102,12 +102,39 @@ public class AstTabs extends AstAbstractComponent {
     @Override
     protected void initComponent() {
         super.initComponent();
-        anim.register("indX", theme().getAnimBase(), Easing::easeInOut);
-        anim.register("indW", theme().getAnimBase(), Easing::easeInOut);
-        anim.register("indY", theme().getAnimBase(), Easing::easeInOut);   // 竖向模式指示器（左侧竖条）
-        anim.register("indH", theme().getAnimBase(), Easing::easeInOut);
+        // M3#16 通道级脏区：指示器四通道共享同一供应商（指示条位移的像素全集）；
+        // "content" 通道是整卡区 alpha 淡入淡出（视觉面 = 组件全界）→ 维持整绘。
+        anim.register("indX", theme().getAnimBase(), Easing::easeInOut, this::indicatorDirtyBounds);
+        anim.register("indW", theme().getAnimBase(), Easing::easeInOut, this::indicatorDirtyBounds);
+        anim.register("indY", theme().getAnimBase(), Easing::easeInOut, this::indicatorDirtyBounds);   // 竖向模式指示器（左侧竖条）
+        anim.register("indH", theme().getAnimBase(), Easing::easeInOut, this::indicatorDirtyBounds);
         anim.register("content", theme().getAnimBase(), Easing::easeInOut);
         anim.setProgress("content", 1f);
+    }
+
+    /**
+     * 指示条脏区（M3#16，indX/indW/indY/indH 四通道共享）：起点矩形 ∪ 终点矩形 ∪
+     * 当前插值矩形——位移全程可驻位置的全集包络（paint 以 [From,To] 插值 + Math.round
+     * 落像素，floor/ceil 包络覆盖任一帧；管理器侧再叠加 per-channel 新旧并集记忆，
+     * 双保险防残影）。竖向取左缘 2px 竖条、横向取底部 2px 横条（与 paintComponent
+     * 同几何）。未布局/空表返回 null（整绘兜底）。
+     */
+    Rectangle indicatorDirtyBounds() {
+        if (getWidth() <= 0 || getHeight() <= 0 || titles.isEmpty()) return null;
+        float px = anim.getProgress("indX"), pw = anim.getProgress("indW");
+        float py = anim.getProgress("indY"), ph = anim.getProgress("indH");
+        float cx = indXFrom + (indXTo - indXFrom) * px;
+        float cw = indWFrom + (indWTo - indWFrom) * pw;
+        float cy = indYFrom + (indYTo - indYFrom) * py;
+        float ch = indHFrom + (indHTo - indHFrom) * ph;
+        if (mode == MODE_VERTICAL) {
+            int y0 = (int) Math.floor(Math.min(Math.min(cy, indYFrom), indYTo));
+            int y1 = (int) Math.ceil(Math.max(Math.max(cy + ch, indYFrom + indHFrom), indYTo + indHTo));
+            return new Rectangle(0, y0, 2, y1 - y0);
+        }
+        int x0 = (int) Math.floor(Math.min(Math.min(cx, indXFrom), indXTo));
+        int x1 = (int) Math.ceil(Math.max(Math.max(cx + cw, indXFrom + indWFrom), indXTo + indWTo));
+        return new Rectangle(x0, HEADER_H - 2, x1 - x0, 2);
     }
 
     /**
@@ -578,6 +605,54 @@ public class AstTabs extends AstAbstractComponent {
         ig.dispose();
     }
 
+    // ==================== M3#16 像素不变断言工具（包内可见，各接入组件 selfCheck 复用；AstTableCore.regionEquals 包内复用先例） ====================
+
+    /**
+     * 两帧差异是否<b>完全限于</b> [x0..x1]×[y0..y1] 矩形内（含端点，矩形外逐位相同）
+     * ——脏区供应商返回「视觉变化像素全集」的差分论证（P1 perf-table diffConfined 同款）。
+     */
+    static boolean diffConfined(java.awt.image.BufferedImage a, java.awt.image.BufferedImage b,
+                                int x0, int y0, int x1, int y1) {
+        int w = Math.min(a.getWidth(), b.getWidth()), h = Math.min(a.getHeight(), b.getHeight());
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                if ((x < x0 || x > x1 || y < y0 || y > y1) && a.getRGB(x, y) != b.getRGB(x, y))
+                    return false;
+        return true;
+    }
+
+    /** [x0..x1]×[y0..y1] 矩形内是否存在任一像素差异（防空转断言）。 */
+    static boolean anyDiff(java.awt.image.BufferedImage a, java.awt.image.BufferedImage b,
+                           int x0, int y0, int x1, int y1) {
+        for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++)
+                if (a.getRGB(x, y) != b.getRGB(x, y)) return true;
+        return false;
+    }
+
+    /** 两图全幅逐像素一致（双路渲染等价证明：脏区裁剪重绘 == 整绘）。 */
+    static boolean samePixels(java.awt.image.BufferedImage a, java.awt.image.BufferedImage b) {
+        if (a.getWidth() != b.getWidth() || a.getHeight() != b.getHeight()) return false;
+        for (int y = 0; y < a.getHeight(); y++)
+            for (int x = 0; x < a.getWidth(); x++)
+                if (a.getRGB(x, y) != b.getRGB(x, y)) return false;
+        return true;
+    }
+
+    /**
+     * 两图在 [x0..x1]×[y0..y1]（含端点）区域内逐像素一致（双路等价的区域版）。
+     * <p>用于无背景填充的透明底组件：整绘会顺带重画带外静态内容，其 LCD 文字/AA
+     * 边缘在旧帧上多累积一步（真实 Swing 全量重绘同样存在且收敛，脏区重绘严格更少
+     * 累积）——带外差异属该既有属性，双路等价按「同前帧内容下脏区内逐位一致」断言。</p>
+     */
+    static boolean samePixelsInRect(java.awt.image.BufferedImage a, java.awt.image.BufferedImage b,
+                                    int x0, int y0, int x1, int y1) {
+        for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++)
+                if (a.getRGB(x, y) != b.getRGB(x, y)) return false;
+        return true;
+    }
+
     // ==================== 颜色派生（包私有：自检用同一公式断言，避免绘制与断言两套算法漂移）====================
 
     /**
@@ -974,7 +1049,86 @@ public class AstTabs extends AstAbstractComponent {
                     System.currentTimeMillis(), 0, -1, -1, 0, false));
             assert tw.hoverIndex == -1 : "退出 hover 应清空";
         }
+        // --- M3#16 指示器脏区像素不变：两帧差分 confined to 脏区 + 双路 samePixels ---
+        // 协议：选中态先落定（setSelectedIndex 的整绘覆盖文字变色），随后仅驱动 indX/indW
+        // 通道进度——两帧间唯一视觉变化 = 指示条位移，必须完全落在供应商脏区（起点∪终点包络）内；
+        // 再证明「frame1 + 脏区裁剪重绘 == frame2 整绘」逐位一致（裁剪重绘即 RepaintManager
+        // 区域调度的离屏等价物）。驱动用 anim.get(ch).go(v,1f)：go 同步输出 from，帧值确定。
+        {
+            AstTabs dt = new AstTabs(new String[]{"A", "BBBB", "C"}, 0);
+            dt.setBounds(0, 0, 400, 240);
+            dt.setSelectedIndex(2);   // slideIndicator 落 From=tab0 → To=tab2（文字变色已由整绘覆盖）
+            dt.anim.get("indX").stop();   // 冻结起点帧值（progress 保留），隔离真实时钟 tick
+            dt.anim.get("indW").stop();
+            Rectangle r1 = dt.indicatorDirtyBounds();
+            java.awt.image.BufferedImage i1 = paintTabsFrame(dt, 400, 240);
+            dt.anim.get("indX").go(0.5f, 1f);   // 半程帧
+            dt.anim.get("indW").go(0.5f, 1f);
+            dt.anim.get("indX").stop();   // 冻结半程帧值
+            dt.anim.get("indW").stop();
+            Rectangle r2 = dt.indicatorDirtyBounds();
+            java.awt.image.BufferedImage i2 = paintTabsFrameOver(dt, i1);
+            Rectangle dirty = r1.union(r2);
+            assert diffConfined(i1, i2, dirty.x, dirty.y,
+                    dirty.x + dirty.width - 1, dirty.y + dirty.height - 1)
+                    : "指示器两帧差分应限于脏区 " + dirty;
+            assert anyDiff(i1, i2, dirty.x, dirty.y,
+                    dirty.x + dirty.width - 1, dirty.y + dirty.height - 1)
+                    : "指示器位移应在脏区内产生实际差异（防空转）";
+            java.awt.image.BufferedImage i3 = new java.awt.image.BufferedImage(
+                    400, 240, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g3 = i3.createGraphics();
+            g3.drawImage(i1, 0, 0, null);
+            g3.setClip(dirty);
+            try { dt.paint(g3); } finally { g3.dispose(); }
+            assert samePixels(i3, i2) : "脏区裁剪重绘应与整绘逐位一致（双路等价）";
+        }
+        // 竖向分支：同一协议覆盖 indY/indH 通道
+        {
+            AstTabs dt = new AstTabs(new String[]{"A", "B", "C"}, 0);
+            dt.setMode(AstTabs.MODE_VERTICAL);
+            dt.setBounds(0, 0, 480, 200);
+            dt.setSelectedIndex(2);
+            dt.anim.get("indY").stop();
+            dt.anim.get("indH").stop();
+            Rectangle r1 = dt.indicatorDirtyBounds();
+            java.awt.image.BufferedImage i1 = paintTabsFrame(dt, 480, 200);
+            dt.anim.get("indY").go(0.5f, 1f);
+            dt.anim.get("indH").go(0.5f, 1f);
+            dt.anim.get("indY").stop();
+            dt.anim.get("indH").stop();
+            Rectangle r2 = dt.indicatorDirtyBounds();
+            java.awt.image.BufferedImage i2 = paintTabsFrame(dt, 480, 200);
+            Rectangle dirty = r1.union(r2);
+            assert diffConfined(i1, i2, dirty.x, dirty.y,
+                    dirty.x + dirty.width - 1, dirty.y + dirty.height - 1)
+                    : "竖向指示器两帧差分应限于脏区 " + dirty;
+            assert anyDiff(i1, i2, dirty.x, dirty.y,
+                    dirty.x + dirty.width - 1, dirty.y + dirty.height - 1)
+                    : "竖向指示器位移应在脏区内产生实际差异";
+        }
         System.out.println("AstTabs self-check OK");
+    }
+
+    /** 自检辅助：组件整绘到 ARGB 画布（M3#16 两帧差分用）。 */
+    private static java.awt.image.BufferedImage paintTabsFrame(AstTabs t, int w, int h) {
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(w, h,
+                java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        try { t.paint(g); } finally { g.dispose(); }
+        return img;
+    }
+
+    /** 自检辅助：在上一帧内容之上无裁剪整绘（真实 RepaintManager 语义——整绘同样画在
+     *  旧帧上，非透明底组件的 AA 边缘在两路下同等累积，双路等价才与屏幕行为一致）。 */
+    private static java.awt.image.BufferedImage paintTabsFrameOver(AstTabs t,
+            java.awt.image.BufferedImage prev) {
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
+                prev.getWidth(), prev.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        g.drawImage(prev, 0, 0, null);
+        try { t.paint(g); } finally { g.dispose(); }
+        return img;
     }
 
     public static void main(String[] args) {

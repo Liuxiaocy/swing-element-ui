@@ -35,6 +35,31 @@ public class AstRate extends AstInteractiveComponent {
     private int gap = 8;
 
     private float hoverValue = -1f; // -1 = no hover
+    /** hover 动画当前作用的星（M3#16 脏区供应商用）：退出淡出（hoverValue=-1）仍作用在
+     *  原星——星号独立记忆，不随 hoverValue 清空。 */
+    private int hoverBandIdx = -1;
+
+    /**
+     * hover 星脏区（M3#16，"hover" 通道）：动画帧的唯一视觉效应 = hover 星 1.0→1.12 缩放
+     * ——该星外扩矩形即全集（星间距 ≥8px，邻星不越界；预览填充切换在 mouseMoved 整绘时
+     * 已完成）。原地 alpha/缩放类——单 bounds；hover 迁移旧星窗由管理器并集记忆覆盖。
+     *
+     * @return 星矩形（1.12 缩放 + AA 裕度）；未布局/无 hover 记忆返回 null（整绘兜底）
+     */
+    Rectangle hoverStarDirtyBounds() {
+        if (getWidth() <= 0 || getHeight() <= 0) return null;
+        int idx = hoverValue >= 0 ? Math.round(hoverValue) - 1 : hoverBandIdx;
+        if (idx < 0 || idx >= max) return null;
+        float cx = 2 + idx * (starSize + gap) + starSize / 2f;
+        float cy = 2 + starSize / 2f;
+        float r = starSize / 2f * 1.12f + 1f;
+        int x0 = Math.max(0, (int) Math.floor(cx - r));
+        int y0 = Math.max(0, (int) Math.floor(cy - r));
+        int x1 = Math.min(getWidth(), (int) Math.ceil(cx + r));
+        int y1 = Math.min(getHeight(), (int) Math.ceil(cy + r));
+        if (x1 - x0 <= 0 || y1 - y0 <= 0) return null;
+        return new Rectangle(x0, y0, x1 - x0, y1 - y0);   // 钳到组件界（视觉变化不可能越界）
+    }
 
     /**
      * 创建 5 星评分组件，不允许半星，初始值 0。
@@ -68,7 +93,7 @@ public class AstRate extends AstInteractiveComponent {
         this.max = max;
         this.allowHalf = allowHalf;
         this.value = initialValue;
-        anim.register("hover", theme().getAnimFast(), Easing::easeInOut);
+        anim.register("hover", theme().getAnimFast(), Easing::easeInOut, this::hoverStarDirtyBounds);
         // 焦点由基类 AstInteractiveComponent.installKeyboardSupport() 统一设置
         addMouseMotionListener(new MouseMotionAdapter() {
             @Override public void mouseMoved(MouseEvent e) {
@@ -76,6 +101,7 @@ public class AstRate extends AstInteractiveComponent {
                 float hv = valueAt(e.getPoint());
                 if (hv != hoverValue) {
                     hoverValue = hv;
+                    if (hv >= 0) hoverBandIdx = Math.round(hv) - 1;   // M3#16：淡出沿用原星记忆
                     anim.stop("hover");
                     anim.goTo("hover", 1f);
                     repaint();
@@ -550,6 +576,54 @@ public class AstRate extends AstInteractiveComponent {
         assert savedRateDarkTheme.equals(theme().getName()) : "Rate dark 分支后主题现场应恢复";
 
         assertKeyboardAccessible(this, "AstRate");
+
+        // ---- M3#16 hover 通道脏区像素不变：两帧差分 confined + 双路等价 ----
+        // 动画帧唯一视觉变化 = hover 星缩放（预览填充切换在 mouseMoved 整绘完成）。
+        {
+            AstRate hr = new AstRate(5, false, 0);
+            int hw = hr.getPreferredSize().width, hh = hr.getPreferredSize().height;
+            hr.setSize(hw, hh);
+            hr.hoverValue = 2f;   // hover 值 2 → 第 2 星缩放（不派发鼠标事件，直接指定）
+            hr.hoverBandIdx = Math.round(2f) - 1;   // 与 mouseMoved 的记忆公式同源
+            hr.anim.get("hover").go(0f, 1f);
+            hr.anim.get("hover").stop();   // 冻结起点帧值，隔离真实时钟 tick
+            Rectangle hr1 = hr.hoverStarDirtyBounds();
+            java.awt.image.BufferedImage i1 = new java.awt.image.BufferedImage(
+                    hw, hh, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g1 = i1.createGraphics();
+            try { hr.paint(g1); } finally { g1.dispose(); }
+            hr.anim.get("hover").go(0.5f, 1f);
+            hr.anim.get("hover").stop();   // 冻结半程帧值（星放大 6%）
+            Rectangle hr2 = hr.hoverStarDirtyBounds();
+            java.awt.image.BufferedImage i2f = new java.awt.image.BufferedImage(
+                    hw, hh, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D gf = i2f.createGraphics();
+            try { hr.paint(gf); } finally { gf.dispose(); }
+            Rectangle dirty = hr1.union(hr2);
+            assert AstTabs.diffConfined(i1, i2f, dirty.x, dirty.y,
+                    dirty.x + dirty.width - 1, dirty.y + dirty.height - 1)
+                    : "rate hover 两帧差分应限于星窗 " + dirty;
+            assert AstTabs.anyDiff(i1, i2f, dirty.x, dirty.y,
+                    dirty.x + dirty.width - 1, dirty.y + dirty.height - 1)
+                    : "rate hover 缩放应在星窗内产生实际差异";
+            // 双路等价：同前帧内容下，整绘路 vs 裁剪路在脏区内逐位一致
+            java.awt.image.BufferedImage i2 = new java.awt.image.BufferedImage(
+                    hw, hh, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g2 = i2.createGraphics();
+            g2.drawImage(i1, 0, 0, null);
+            try { hr.paint(g2); } finally { g2.dispose(); }
+            java.awt.image.BufferedImage i3 = new java.awt.image.BufferedImage(
+                    hw, hh, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g3 = i3.createGraphics();
+            g3.drawImage(i1, 0, 0, null);
+            g3.setClip(dirty);
+            try { hr.paint(g3); } finally { g3.dispose(); }
+            assert AstTabs.samePixelsInRect(i2, i3, dirty.x, dirty.y,
+                    dirty.x + dirty.width - 1, dirty.y + dirty.height - 1)
+                    : "rate hover 星窗裁剪重绘应与整绘（同前帧）逐位一致";
+            hr.anim.stopAll();
+        }
+
         System.out.println("AstRate self-check OK");
     }
 

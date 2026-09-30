@@ -52,8 +52,9 @@ public class AstSlider extends AstInteractiveComponent {
      */
     public AstSlider(int min, int max, int value) {
         this.min = min; this.max = max; this.value = value;
-        anim.register("thumb", theme().getAnimBase(), Easing::easeOut);
-        anim.register("hover", theme().getAnimFast(), Easing::easeInOut);
+        // M3#16 通道级脏区：thumb/hover 共用圆点窗口供应商（hover 缩放也在圆点窗内）
+        anim.register("thumb", theme().getAnimBase(), Easing::easeOut, this::thumbDirtyBounds);
+        anim.register("hover", theme().getAnimFast(), Easing::easeInOut, this::thumbDirtyBounds);
         MouseAdapter m = new MouseAdapter() {
             public void mousePressed(MouseEvent e)  { if (!isEnabled()) return; dragging = true; setValueFrom(e.getX()); }
             public void mouseDragged(MouseEvent e)  { if (!isEnabled()) return; setValueFrom(e.getX()); }
@@ -218,6 +219,20 @@ public class AstSlider extends AstInteractiveComponent {
      * 断言均引用本方法，公式化自动跟随）。</p>
      */
     static int trackInset() { return 16; }
+
+    /**
+     * 圆点脏区（M3#16，thumb/hover 通道共享）：以圆点中心为界的 24px 窗口——覆盖 hover
+     * 最大半径 10（thumbRadius(1f)）+ 2px 描边 + AA 裕度。thumb 位移（含填充前缘
+     * left..cx 段的变化）的旧位置由管理器 per-channel 并集记忆覆盖（每帧步长远小于窗口宽，
+     * 轨迹窗并集连续）；hover 缩放原地发生，单窗口即全集。
+     *
+     * @return 圆点窗口矩形；未布局返回 null（整绘兜底）
+     */
+    Rectangle thumbDirtyBounds() {
+        if (getWidth() <= 0 || getHeight() <= 0) return null;
+        int cx = Math.round(anim.getProgress("thumb"));
+        return new Rectangle(cx - 12, 0, 24, getHeight());
+    }
 
     /**
      * 绘制滑块：轨道（圆角矩形）+ 填充条 + 圆点。
@@ -546,6 +561,66 @@ public class AstSlider extends AstInteractiveComponent {
             org.swelement.core.theme.ThemeManager.setCurrent(savedSliderTheme);
         }
         assert savedSliderTheme.equals(theme().getName()) : "AstSlider 自检应恢复原主题现场";
+
+        // ---- M3#16 thumb/hover 通道脏区像素不变：两帧差分 confined + 双路等价 ----
+        {
+            AstSlider fs = new AstSlider(0, 100, 20);
+            fs.setSize(240, 32);
+            java.awt.image.BufferedImage p0 = paintToImageSl(fs);   // 首绘：初始化 lastTarget
+            assert p0 != null;
+            fs.setValue(80);   // 程序改值 → paint 内 goTo(thumb, 目标)：首帧 from 同步输出
+            Graphics2D pg = p0.createGraphics();
+            try { fs.paint(pg); } finally { pg.dispose(); }   // 触发 paint 中的 goTo（驱动通道）
+            fs.anim.get("thumb").stop();     // 冻结起点帧值，隔离真实时钟 tick
+            Rectangle r1 = fs.thumbDirtyBounds();
+            java.awt.image.BufferedImage i1 = paintToImageSl(fs);
+            float t0 = fs.anim.getProgress("thumb");
+            float t1 = fs.thumbTargetX();
+            fs.anim.get("thumb").go((t0 + t1) / 2f, t1);   // 半程帧
+            fs.anim.get("thumb").stop();     // 冻结半程帧值
+            Rectangle r2 = fs.thumbDirtyBounds();
+            java.awt.image.BufferedImage i2f = paintToImageSl(fs);
+            Rectangle dirty = r1.union(r2);
+            assert AstTabs.diffConfined(i1, i2f, dirty.x, dirty.y,
+                    dirty.x + dirty.width - 1, dirty.y + dirty.height - 1)
+                    : "slider 两帧差分应限于圆点窗并集 " + dirty;
+            assert AstTabs.anyDiff(i1, i2f, dirty.x, dirty.y,
+                    dirty.x + dirty.width - 1, dirty.y + dirty.height - 1)
+                    : "slider 圆点/填充前缘应在脏区内产生实际差异";
+            // 双路等价：同前帧内容下，整绘路 vs 裁剪路在脏区内逐位一致
+            java.awt.image.BufferedImage i2 = new java.awt.image.BufferedImage(
+                    i1.getWidth(), i1.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D dg2 = i2.createGraphics();
+            dg2.drawImage(i1, 0, 0, null);
+            try { fs.paint(dg2); } finally { dg2.dispose(); }
+            java.awt.image.BufferedImage i3 = new java.awt.image.BufferedImage(
+                    i1.getWidth(), i1.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D dg3 = i3.createGraphics();
+            dg3.drawImage(i1, 0, 0, null);
+            dg3.setClip(dirty);
+            try { fs.paint(dg3); } finally { dg3.dispose(); }
+            assert AstTabs.samePixelsInRect(i2, i3, dirty.x, dirty.y,
+                    dirty.x + dirty.width - 1, dirty.y + dirty.height - 1)
+                    : "slider 圆点窗裁剪重绘应与整绘（同前帧）逐位一致";
+            // hover 通道（同一窗口供应商）：原地缩放
+            fs.dispatchEvent(new MouseEvent(fs, MouseEvent.MOUSE_ENTERED,
+                    System.currentTimeMillis(), 0, 120, 16, 0, false));
+            fs.anim.get("hover").stop();
+            Rectangle h1 = fs.thumbDirtyBounds();
+            java.awt.image.BufferedImage j1 = paintToImageSl(fs);
+            fs.anim.get("hover").go(0.5f, 1f);
+            fs.anim.get("hover").stop();
+            Rectangle h2 = fs.thumbDirtyBounds();
+            java.awt.image.BufferedImage j2f = paintToImageSl(fs);
+            Rectangle hDirty = h1.union(h2);
+            assert AstTabs.diffConfined(j1, j2f, hDirty.x, hDirty.y,
+                    hDirty.x + hDirty.width - 1, hDirty.y + hDirty.height - 1)
+                    : "slider hover 两帧差分应限于圆点窗 " + hDirty;
+            assert AstTabs.anyDiff(j1, j2f, hDirty.x, hDirty.y,
+                    hDirty.x + hDirty.width - 1, hDirty.y + hDirty.height - 1)
+                    : "slider hover 缩放应在圆点窗内产生实际差异";
+            fs.anim.stopAll();
+        }
 
         System.out.println("AstSlider self-check OK");
     }
