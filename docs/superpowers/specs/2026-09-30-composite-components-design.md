@@ -78,3 +78,47 @@ d.show(owner, listener);
 ## 8. 后续目录（本期不做，留档锚点）
 
 AstKpiBoard（Board）、AstMasterDetailView（View）、MES 领域件（工单报工台/设备监控墙/SPC 分析页——吃本期 DataLoader+FormDialog 地基）、AstWizard 错误文案增强、AstUpload→FormDialog 深度联动（文件列展示）。
+
+---
+
+## 批二追加（2026-09-30 · §8 目录兑现）：AstKpiBoard + AstMasterDetailView
+
+沿用 §2 组合层体系（composite 包/后缀/单向依赖），范式与门禁同批一。
+
+### AstKpiBoard（Board 后缀）
+
+```java
+public class AstKpiBoard extends org.swelement.framework.AstContainerComponent {
+    public static final class KpiCardSpec {          // 链式
+        public KpiCardSpec(String title)
+        public KpiCardSpec value(double v) / valueText(String s)   // 数值（可动画）或自定义串
+        public KpiCardSpec unit(String u)             // 单位后缀
+        public KpiCardSpec trend(double... points)    // sparkline（AstStatistic.attachSparkline 既有）
+        public KpiCardSpec delta(double pct)          // 环比：正=success 色+▲、负=danger 色+▼（token 取色）
+        public KpiCardSpec onClick(Runnable r)        // 卡片头部点击
+    }
+    public AstKpiBoard(int columns)                   // N 列栅格（AstGrid），列数 clamp 1..6
+    public AstKpiBoard addKpi(KpiCardSpec spec)
+    public void setKpis(java.util.List<KpiCardSpec>)  // 整组替换（看板刷新场景，重放动画可选参数）
+}
+```
+内部 = AstCard×N + AstStatistic（value/delta/sparkline 聚合在 Statistic 既有能力上，读现状对齐——若 Statistic 无 delta/sparkline API 则本件内自绘小徽标，报告裁定）；卡片等高；空态（0 卡）占 Empty。selfCheck：列数/卡片装配、valueText 直显、delta 双向色向（像素断言）+对比度、sparkline attach、点击回调、setKpis 替换计数、列 clamp。
+
+### AstMasterDetailView（View 后缀）
+
+```java
+public class AstMasterDetailView extends org.swelement.framework.AstContainerComponent {
+    public AstMasterDetailView()                       // 左 master（AstTable 简列表）+ 右 detail，AstSplit 可拖分栏
+    public void setMasterColumns(AstTableColumn... cols)
+    public void setMasterData(java.util.List<Object[]> rows)        // V1 内存（loader 留批三）
+    public void setDetailRenderer(BiFunction<Integer, Object[], JComponent> r)  // rawRow,行值→详情组件
+    public void setDetailPlaceholder(JComponent c)     // 无选择占位（默认 AstEmpty 提示）
+    public int getSelectedRawRow()                     // -1 无选择
+    public void setSelectedRawRow(int rawRow)          // 程序选中→联动详情
+}
+```
+选择联动：master 行选择变化 → renderer 渲染右侧（渲染失败兜底占位+System.err，不炸）；空选择回占位。selfCheck：初始占位、选中渲染联动（值正确）、切选更新、清选回占位、setSelectedRawRow 程序路、split 分栏存在与拖动不炸、i18n 占位文案键 `masterview.placeholder`。
+
+### 批二不做（留档）
+
+KpiBoard 的 loader/实时通道（setKpis 重放已覆盖）、master 侧 loader/分页（批三 MES 件评估）、虚拟滚动大 master。
