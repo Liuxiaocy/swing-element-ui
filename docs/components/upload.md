@@ -60,6 +60,33 @@ upload.clearFinished();   // 清除已完成（终态）条目
 `setAcceptFilter` 对选择/拖入/编程式追加统一生效，被滤除的忽略（不计入
 `addFiles` 返回的被拒数——返回值只统计超限拒绝）。
 
+## 队列摘要 API
+
+表单级反馈与提交方对账用的三个只读口径（EDT 上调用，拉取即得、恒即时正确）：
+
+| 方法 | 说明 |
+|------|------|
+| `getFileCount()` | 队列条目数：WAITING/UPLOADING/SUCCESS/FAILED/CANCELED **全部计入**；`setFormValue` 写入的待补文件名不计入 |
+| `getFailedCount()` | 状态恰为 FAILED 的条目数（摘要行「M 个失败」/失败对账口径） |
+| `getFileNames()` | 按入队序的文件名列表（不可变快照，下游修改抛 UnsupportedOperationException）；待补文件名按记录序返回 |
+
+**分号边界（已申报）**：`getFormValue()` 的分号连接串在**文件名本身含分号**
+时无法无损切分（"a;b.pdf;c.csv" 既可能是两个含分号名、也可能是三个名）——
+需要逐名的消费方（表单摘要行 / 提交方对账）应改用 `getFileNames()`（与
+getFormValue 同源口径，列表无损承载），分号串切分膨胀的边界就此闭合。
+
+`getFormValue` / `setFormValue`（FormValueProvider 表单取值契约，EDT 上调用）：
+
+- `getFormValue()` = 已入队文件名按入队序分号连接（"a.pdf;b.csv"；空队列为
+  空串）；`setFormValue` 写入过待补文件名且此后无真实入队时，返回待补名
+  分号串（回显口径）；
+- `setFormValue(v)` 为**值级复位**：清空队列（含 UPLOADING 条目——不中断
+  业务侧传输，迟到回报按已移除条目忽略）并把分号串记录为**待补文件名**——
+  仅用于表单值回显与必填校验，**不重建队列条目**（`addFiles` 要求文件真实
+  存在，表单回填的文件名本地往往无对应文件；真实文件仍须经 `addFiles`
+  入队，入队后待补名被真实条目取代）。null / 空段（";;"）按无名字处理；
+  不触发 Listener（与 remove/clearFinished 口径一致）。
+
 ## 线程纪律
 
 - handler 回调（`cb.progress/success/failure`）可来自任意线程——组件内部经
@@ -78,10 +105,12 @@ upload.clearFinished();   // 清除已完成（终态）条目
 ## 自检与门禁
 
 `java -ea -cp out org.swelement.ui.AstUpload`（build.bat / run-checks.bat 挂项，
-门禁 140→141）：状态机全链（即答式与后台线程回调收敛）、终态封印（迟到回报不改
+门禁现行 154）：状态机全链（即答式与后台线程回调收敛）、终态封印（迟到回报不改
 状态/不通知）、cancel/retry/remove 转换规则（非法静默）、IAE 守卫（全非法入参附值、
 setLimit 负值）、limit 拒绝与被拒数、acceptFilter 统一过滤、clearFinished 只清终态、
-getItems 不可变快照；像素域（行结构墨迹、进度细条随 pct 伸长、ellipsis+tooltip、
-空态提示）、命中即绘制（重试链接/× 命中方 == 绘制方，hover 显隐）、TransferHandler
-直喂 `javaFileListFlavor` 入队与拖入高亮探针、双主题全状态对比度（文字 AA 4.5、
-图形 3.0）。
+getItems 不可变快照、FormValueProvider 表单取值契约（入队名分号串 + setFormValue
+待补名边界与真实入队取代）、队列摘要 API（getFileCount/getFailedCount/getFileNames
+口径、不可变快照、终态与待补名计数）；像素域（行结构墨迹、进度细条随 pct 伸长、
+ellipsis+tooltip、空态提示）、命中即绘制（重试链接/× 命中方 == 绘制方，hover 显隐）、
+TransferHandler 直喂 `javaFileListFlavor` 入队与拖入高亮探针、双主题全状态对比度
+（文字 AA 4.5、图形 3.0）。
