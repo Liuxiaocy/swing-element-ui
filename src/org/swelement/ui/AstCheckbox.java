@@ -38,8 +38,9 @@ import java.awt.geom.RoundRectangle2D;
  * @author swelement
  * @version 1.0
  * @see AstInteractiveComponent
+ * @see FormValueProvider
  */
-public class AstCheckbox extends AstInteractiveComponent {
+public class AstCheckbox extends AstInteractiveComponent implements FormValueProvider {
     /** 复选框标签文本 */
     private final String text;
 
@@ -56,6 +57,29 @@ public class AstCheckbox extends AstInteractiveComponent {
     public AstCheckbox(String text) {
         super();
         this.text = text;
+    }
+
+    // ==================== 表单取值契约（FormValueProvider 清偿） ====================
+
+    /**
+     * 表单值：勾选 → "true"，未勾选 → "false"（与选中状态一一对应；
+     * 勾选框态与按钮态同口径——表单值只随选中状态，与样式无关）。
+     */
+    @Override
+    public String getFormValue() { return isSelected() ? "true" : "false"; }
+
+    /**
+     * 表单值写回："true" → 勾选，"false" → 取消；<b>其他值（含 null）静默忽略</b>，
+     * 状态保持不变、不抛异常（表单 reset/回填对脏数据的容错口径，
+     * 与 {@link AstSwitch#setFormValue(String)} 一致）。
+     *
+     * @param value 要写入的值（仅识别 "true"/"false"）
+     */
+    @Override
+    public void setFormValue(String value) {
+        if ("true".equals(value)) setSelected(true);
+        else if ("false".equals(value)) setSelected(false);
+        // 其他值忽略不抛
     }
 
     /**
@@ -387,6 +411,28 @@ public class AstCheckbox extends AstInteractiveComponent {
         c.anim.stopAll();
         xMu.anim.stopAll();
         yMu.anim.stopAll();
+
+        // ---- FormValueProvider 契约（表单取值清偿）：值 "true"/"false"，非法值忽略不抛 ----
+        AstCheckbox fvpCb = new AstCheckbox("表单值");
+        assert fvpCb instanceof FormValueProvider : "AstCheckbox 应实现 FormValueProvider";
+        FormValueProvider fvp = (FormValueProvider) fvpCb;
+        assert "false".equals(fvp.getFormValue()) : "默认未勾表单值应为 false";
+        fvp.setFormValue("true");
+        assert fvpCb.isSelected() && "true".equals(fvp.getFormValue()) : "setFormValue(true) 应勾选";
+        fvp.setFormValue("false");
+        assert !fvpCb.isSelected() && "false".equals(fvp.getFormValue()) : "setFormValue(false) 应取消";
+        fvp.setFormValue("yes");   // 非法值：忽略不抛，状态保持
+        assert !fvpCb.isSelected() && "false".equals(fvp.getFormValue()) : "非法值应忽略不抛";
+        fvp.setFormValue(null);    // null：忽略不抛
+        assert !fvpCb.isSelected() : "null 应忽略";
+        // 按钮态同口径（表单值只随选中状态，与样式无关）
+        AstCheckbox fvpBtn = new AstCheckbox("按钮态");
+        fvpBtn.setButtonStyle(true);
+        FormValueProvider fvpB = (FormValueProvider) fvpBtn;
+        fvpB.setFormValue("true");
+        assert fvpBtn.isSelected() && "true".equals(fvpB.getFormValue()) : "按钮态表单值同口径";
+        fvpCb.anim.stopAll();
+        fvpBtn.anim.stopAll();
 
         // ===== S-3 焦点可见性（真实焦点路径）：窗口显示 + requestFocusInWindow → 外框焦点描边 =====
         // 终审修复：JDK8 上合成（非系统生成）FocusEvent 会被 KeyboardFocusManager.dispatchEvent

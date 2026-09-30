@@ -45,8 +45,9 @@ import java.awt.geom.RoundRectangle2D;
  * }</pre>
  *
  * @see AstInteractiveComponent
+ * @see FormValueProvider
  */
-public class AstSwitch extends AstInteractiveComponent {
+public class AstSwitch extends AstInteractiveComponent implements FormValueProvider {
 
     /** 是否处于滑块拖动态（按住滑块后连续跟手）。 */
     private boolean dragging;
@@ -235,6 +236,29 @@ public class AstSwitch extends AstInteractiveComponent {
     public AstSwitch() {
     }
 
+    // ==================== 表单取值契约（FormValueProvider 清偿） ====================
+
+    /**
+     * 表单值：开 → "true"，关 → "false"（与选中状态一一对应，供
+     * {@code AstForm#validateForm} 取值 / DynamicForm SWITCH 字段使用）。
+     */
+    @Override
+    public String getFormValue() { return isSelected() ? "true" : "false"; }
+
+    /**
+     * 表单值写回："true" → 开，"false" → 关；<b>其他值（含 null）静默忽略</b>，
+     * 状态保持不变、不抛异常（表单 reset/回填对脏数据的容错口径，
+     * 与 {@link AstCheckbox#setFormValue(String)} 一致）。
+     *
+     * @param value 要写入的值（仅识别 "true"/"false"）
+     */
+    @Override
+    public void setFormValue(String value) {
+        if ("true".equals(value)) setSelected(true);
+        else if ("false".equals(value)) setSelected(false);
+        // 其他值忽略不抛
+    }
+
     /**
      * 关态轨道色（S-1 token 化）：light 主题保持历史值 #DCDFE6（EP borderBase 系，零变化；
      * borderBase 带 alpha 的主题下派生值与历史字面量不一致，故 light 统一返回历史字面量）；
@@ -327,6 +351,20 @@ public class AstSwitch extends AstInteractiveComponent {
         assert s.isSelected() : "setSelected true";
         s.setSelected(false);
         assert !s.isSelected() : "setSelected false";
+
+        // ---- FormValueProvider 契约（表单取值清偿）：值 "true"/"false"，非法值忽略不抛 ----
+        AstSwitch fvpSw = new AstSwitch();
+        assert fvpSw instanceof FormValueProvider : "AstSwitch 应实现 FormValueProvider";
+        FormValueProvider fvp = (FormValueProvider) fvpSw;
+        assert "false".equals(fvp.getFormValue()) : "默认关态表单值应为 false";
+        fvp.setFormValue("true");
+        assert fvpSw.isSelected() && "true".equals(fvp.getFormValue()) : "setFormValue(true) 应开";
+        fvp.setFormValue("false");
+        assert !fvpSw.isSelected() && "false".equals(fvp.getFormValue()) : "setFormValue(false) 应关";
+        fvp.setFormValue("maybe");   // 非法值：忽略不抛，状态保持
+        assert !fvpSw.isSelected() && "false".equals(fvp.getFormValue()) : "非法值应忽略不抛";
+        fvp.setFormValue(null);      // null：忽略不抛
+        assert !fvpSw.isSelected() : "null 应忽略";
         // 对比度：白色滑块 vs 选中轨道色（PRIMARY）
         // 滑块为图形元素，WCAG 2.1 非文本对比度（1.4.11）要求 3:1
         // Element UI 原生设计下对比度约 2.78:1，略低于 3:1，为保持设计一致性接受此值

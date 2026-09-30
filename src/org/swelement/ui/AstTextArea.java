@@ -34,7 +34,7 @@ import java.awt.geom.RoundRectangle2D;
  *   首选高 = 行高 × rows + 档位上下内边距（{10,8,6}，与 AstInput TIER_VPAD 同表；
  *   默认档 8 与旧实现逐像素一致，占位符顶对齐 y 同步随档位内边距）。
  */
-public class AstTextArea extends AstAbstractComponent implements FormInvalidMarker {
+public class AstTextArea extends AstAbstractComponent implements FormInvalidMarker, FormValueProvider {
     /** 尺寸档位：大号（档位内边距 10）。 */
     public static final int SIZE_LARGE = 0,
         /** 尺寸档位：默认（档位内边距 8）。 */ SIZE_DEFAULT = 1,
@@ -249,6 +249,21 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
     public void setText(String t) { area.setText(t); }
 
     /**
+     * 表单值：等同 {@link #getText()}（全文，含换行；AstForm.validateForm 提取口径）。
+     */
+    @Override
+    public String getFormValue() { return getText(); }
+
+    /**
+     * 表单值写回（等同 {@link #setText(String)}，null 视为空串——与
+     * {@link AstInput#setFormValue(String)} 同口径）。
+     *
+     * @param v 要设置的值
+     */
+    @Override
+    public void setFormValue(String v) { setText(v == null ? "" : v); }
+
+    /**
      * 设置启用状态，联动底层 JTextArea。
      *
      * @param enabled 是否启用
@@ -266,6 +281,15 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
         assert ta.getText().isEmpty() : "initial empty";
         ta.setText("hello");
         assert "hello".equals(ta.getText()) : "setText works";
+        // ---- FormValueProvider 契约（表单取值）：全文往返（含换行），null 视为空串 ----
+        assert ta instanceof FormValueProvider : "AstTextArea 应实现 FormValueProvider（表单取值提取）";
+        FormValueProvider tafvp = (FormValueProvider) ta;
+        assert "hello".equals(tafvp.getFormValue()) : "getFormValue = getText";
+        tafvp.setFormValue("第一行\n第二行\n");
+        assert "第一行\n第二行\n".equals(tafvp.getFormValue()) && "第一行\n第二行\n".equals(ta.getText())
+                : "多行含换行往返, got '" + tafvp.getFormValue() + "'";
+        tafvp.setFormValue(null);
+        assert "".equals(tafvp.getFormValue()) : "null 应视为空串";
         AstTextArea tall = new AstTextArea("p", 8, 20);
         assert tall.getPreferredSize().height > ta.getPreferredSize().height
                 : "rows drive height: " + tall.getPreferredSize().height + " vs " + ta.getPreferredSize().height;

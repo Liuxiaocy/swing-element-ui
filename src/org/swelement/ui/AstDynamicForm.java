@@ -33,13 +33,21 @@ import java.util.Map;
  *   <li>NUMBER → {@link AstInputNumber}（范围 [-1e12, 1e12]，步进 1）+ {@link AstForm.TypeRule}（NUMBER）；</li>
  *   <li>DATE → {@link AstDatePicker}（单值模式）+ {@link AstForm.TypeRule}（DATE）；</li>
  *   <li>SELECT → {@link AstSelect}（单选、不可筛选，标签即值；options 必填）；</li>
- *   <li>CHECKBOX → 值适配的 {@link AstCheckbox}（表单值 "true"/"false"；
- *       {@link AstCheckbox} 本身不实现 FormValueProvider，由私有 ValueCheckbox 包装）。</li>
+ *   <li>CHECKBOX → {@link AstCheckbox}（自身实现 FormValueProvider，表单值 "true"/"false"；
+ *       历史上曾用私有 ValueCheckbox 包装，组件清偿接口后已删除）；</li>
+ *   <li>TEXTAREA → {@link AstTextArea}（多行文本，表单值 = 全文含换行）；</li>
+ *   <li>SWITCH → {@link AstSwitch}（表单值 "true"/"false"）；</li>
+ *   <li>RATE → {@link AstRate}（默认 5 星不允许半星；表单值数字串 "0".."5"，
+ *       setFormValue 越界钳制并按步进对齐）；</li>
+ *   <li>UPLOAD → {@link AstUpload}（表单值 = 已入队文件名分号连接；defaultValue
+ *       作预置文件名——因 addFiles 须真实文件，预置名仅记录用于表单回显，
+ *       见 {@link AstUpload#setFormValue(String)}）。</li>
  * </ul>
- * 规格附加：required → {@link AstForm.RequiredRule}（CHECKBOX 为必勾规则，"false" 不通过）；
- * regex → {@link AstForm.RegexRule}（错误文案 = 标签 + " 格式不正确"）；defaultValue →
- * 构建时写入组件初始值（NUMBER 须可解析数值、DATE 须 yyyy-MM-dd、CHECKBOX 须 true/false，
- * 违反即 {@link IllegalArgumentException} 且消息附值）。
+ * 规格附加：required → {@link AstForm.RequiredRule}（CHECKBOX/SWITCH 为必勾规则，
+ * "false" 不通过）；regex → {@link AstForm.RegexRule}（错误文案 = 标签 + " 格式不正确"）；
+ * defaultValue → 构建时写入组件初始值（NUMBER 须可解析数值、DATE 须 yyyy-MM-dd、
+ * CHECKBOX/SWITCH 须 true/false、RATE 须可解析数值（越界钳制到 [0,5]、步进对齐）、
+ * TEXT/TEXTAREA/UPLOAD 任意串，违反即 {@link IllegalArgumentException} 且消息附值）。
  *
  * <p>文案（regex 错误提示等）本轮中文直写（既定 Ruling，i18n 迁移随后续批次）。
  */
@@ -47,8 +55,9 @@ public class AstDynamicForm extends AstForm {
 
     // ==================== 公共类型 ====================
 
-    /** 字段输入类型（B3）：TEXT/NUMBER/DATE/SELECT/CHECKBOX。 */
-    public enum InputType { TEXT, NUMBER, DATE, SELECT, CHECKBOX }
+    /** 字段输入类型：TEXT/NUMBER/DATE/SELECT/CHECKBOX/TEXTAREA/SWITCH/RATE/UPLOAD
+     *  （展开映射见类注释「展开规则」）。 */
+    public enum InputType { TEXT, NUMBER, DATE, SELECT, CHECKBOX, TEXTAREA, SWITCH, RATE, UPLOAD }
 
     /**
      * 字段规格：label + inputType（SELECT 需 options）+ required + regex + defaultValue。
@@ -122,20 +131,13 @@ public class AstDynamicForm extends AstForm {
         public String getDefaultValue() { return defaultValue; }
     }
 
-    /** CHECKBOX 必勾规则："false"/"" 均不通过（RequiredRule 只挡空串，"false" 会漏过）。 */
+    /** CHECKBOX/SWITCH 必勾规则："false"/"" 均不通过（RequiredRule 只挡空串，"false" 会漏过）。 */
     private static final class RequiredCheckedRule implements ValidationRule {
         private final String label;
         RequiredCheckedRule(String label) { this.label = label; }
         public String validate(String value, String fieldLabel) {
             return "true".equals(value) ? null : AstMessages.getFmt("dynamicform.rule.must-check", label);
         }
-    }
-
-    /** CHECKBOX 字段值适配：包装出 "true"/"false" 表单值（AstForm.extractValueStatic 识别 FormValueProvider）。 */
-    private static final class ValueCheckbox extends AstCheckbox implements FormValueProvider {
-        ValueCheckbox(String text) { super(text); }
-        @Override public String getFormValue() { return isSelected() ? "true" : "false"; }
-        @Override public void setFormValue(String v) { setSelected("true".equals(v)); }
     }
 
     // ==================== 状态 ====================
@@ -181,30 +183,49 @@ public class AstDynamicForm extends AstForm {
     public boolean isBuilt() { return built; }
 
     /**
-     * 构建期一次性展开：按添加顺序把每个规格映射为具体字段组件 + 规则，逐个
-     * {@link AstForm#addField}（含 required/regex/type 内建规则）。构建后规格冻结
+     * 构建期展开：按添加顺序把每个规格映射为具体字段组件 + 规则，逐个
+     * {@link AstForm#addField}（含 required/regex/type 内建规则）。构建成功后规格冻结
      * （addFieldSpec/clearFieldSpecs/再次 build 均 {@link IllegalArgumentException}）。
      *
-     * <p><b>失败语义</b>：构建开始即置位已构建标志——任一规格非法（SELECT 缺 options、
-     * defaultValue 与类型不符）抛 {@link IllegalArgumentException} 时表单处于<b>半构建且
-     * 永久冻结</b>状态：已展开的字段保留、无重试；重新组装规格需新建实例。
+     * <p><b>失败可重试</b>：展开分两阶段——阶段一先整体构造全部输入组件与规则
+     * （可失败段：SELECT 缺 options、defaultValue 与类型不符在此抛出），全部成功后
+     * 阶段二才统一落字段（装配段无现实失败路径：label 已由 FieldSpec 构造器保证非空、
+     * 输入组件已由阶段一保证非空）。因此任一规格非法抛 {@link IllegalArgumentException}
+     * 时<b>无半构建字段残留</b>，且抛出前已复位为未构建态——调用方可修正规格
+     * （{@link #clearFieldSpecs}/{@link #addFieldSpec} 在此之后重新可用）后再次 build。
+     * （旧行为：构建开始即置位冻结标志、失败后永久半构建——已废除。）
      *
-     * @throws IllegalArgumentException 表单已构建，或规格不合法（消息附标签与值）
+     * @throws IllegalArgumentException 表单已构建（成功后），或规格不合法（消息附标签与值）
      */
     public void build() {
         if (built) throw new IllegalArgumentException("build() must be called once");
         built = true;
-        for (FieldSpec spec : specs) {
-            List<ValidationRule> rules = new ArrayList<ValidationRule>();
-            if (spec.required) {
-                rules.add(spec.inputType == InputType.CHECKBOX
-                        ? new RequiredCheckedRule(spec.label) : new RequiredRule());
+        try {
+            // 阶段一：逐规格构造输入组件与规则（可失败段——此阶段结束前不向表单落入任何字段）
+            int n = specs.size();
+            JComponent[] inputs = new JComponent[n];
+            ValidationRule[][] rulesAll = new ValidationRule[n][];
+            for (int i = 0; i < n; i++) {
+                FieldSpec spec = specs.get(i);
+                List<ValidationRule> rules = new ArrayList<ValidationRule>();
+                if (spec.required) {
+                    rules.add(spec.inputType == InputType.CHECKBOX || spec.inputType == InputType.SWITCH
+                            ? new RequiredCheckedRule(spec.label) : new RequiredRule());
+                }
+                if (spec.regex != null) rules.add(new RegexRule(spec.regex,
+                        AstMessages.getFmt("dynamicform.rule.invalid-format", spec.label)));
+                if (spec.inputType == InputType.NUMBER) rules.add(new TypeRule(TypeRule.Kind.NUMBER));
+                if (spec.inputType == InputType.DATE) rules.add(new TypeRule(TypeRule.Kind.DATE));
+                rulesAll[i] = rules.toArray(new ValidationRule[0]);
+                inputs[i] = createInput(spec);
             }
-            if (spec.regex != null) rules.add(new RegexRule(spec.regex,
-                    AstMessages.getFmt("dynamicform.rule.invalid-format", spec.label)));
-            if (spec.inputType == InputType.NUMBER) rules.add(new TypeRule(TypeRule.Kind.NUMBER));
-            if (spec.inputType == InputType.DATE) rules.add(new TypeRule(TypeRule.Kind.DATE));
-            addField(spec.label, createInput(spec), rules.toArray(new ValidationRule[0]));
+            // 阶段二：装配（按规格顺序落字段；addField 的 null 守卫输入已被上游排除）
+            for (int i = 0; i < n; i++) {
+                addField(specs.get(i).label, inputs[i], rulesAll[i]);
+            }
+        } catch (RuntimeException e) {
+            built = false;   // 失败复位：回到可再 build 状态（无字段落入或全量未启动）
+            throw e;
         }
     }
 
@@ -268,13 +289,48 @@ public class AstDynamicForm extends AstForm {
                 return in;
             }
             case CHECKBOX: {
-                ValueCheckbox in = new ValueCheckbox(spec.label);
+                AstCheckbox in = new AstCheckbox(spec.label);
                 if (spec.defaultValue != null) {
-                    if ("true".equals(spec.defaultValue)) in.setSelected(true);
-                    else if ("false".equals(spec.defaultValue)) in.setSelected(false);
-                    else throw new IllegalArgumentException(
-                            "CHECKBOX defaultValue must be true/false: " + spec.defaultValue);
+                    if (!"true".equals(spec.defaultValue) && !"false".equals(spec.defaultValue)) {
+                        throw new IllegalArgumentException(
+                                "CHECKBOX defaultValue must be true/false: " + spec.defaultValue);
+                    }
+                    in.setFormValue(spec.defaultValue);
                 }
+                return in;
+            }
+            case SWITCH: {
+                AstSwitch in = new AstSwitch();
+                if (spec.defaultValue != null) {
+                    if (!"true".equals(spec.defaultValue) && !"false".equals(spec.defaultValue)) {
+                        throw new IllegalArgumentException(
+                                "SWITCH defaultValue must be true/false: " + spec.defaultValue);
+                    }
+                    in.setFormValue(spec.defaultValue);
+                }
+                return in;
+            }
+            case TEXTAREA: {
+                AstTextArea in = new AstTextArea("", 3, 20);
+                if (spec.defaultValue != null) in.setText(spec.defaultValue);
+                return in;
+            }
+            case RATE: {
+                AstRate in = new AstRate();
+                if (spec.defaultValue != null) {
+                    try {
+                        Float.parseFloat(spec.defaultValue.trim());
+                    } catch (NumberFormatException e) {
+                        throw new IllegalArgumentException(
+                                "RATE defaultValue must be numeric: " + spec.defaultValue);
+                    }
+                    in.setFormValue(spec.defaultValue);   // 越界钳制 + 步进对齐见 AstRate#setFormValue
+                }
+                return in;
+            }
+            case UPLOAD: {
+                AstUpload in = new AstUpload();
+                if (spec.defaultValue != null) in.setFormValue(spec.defaultValue);   // 预置文件名（分号串）
                 return in;
             }
             default: throw new IllegalStateException("unreachable input type: " + spec.inputType);
@@ -361,7 +417,7 @@ public class AstDynamicForm extends AstForm {
         assert "2026-01-15".equals(hired.getFormValue()) : "DATE 默认值, got '" + hired.getFormValue() + "'";
         AstSelect dept = (AstSelect) f.getField("部门");
         assert "质检部".equals(dept.getFormValue()) : "SELECT 默认值, got '" + dept.getFormValue() + "'";
-        ValueCheckbox agree = (ValueCheckbox) f.getField("同意协议");
+        AstCheckbox agree = (AstCheckbox) f.getField("同意协议");
         assert !agree.isSelected() && "false".equals(agree.getFormValue()) : "CHECKBOX 默认 false";
         assert f.getField("不存在") == null : "未知标签返回 null";
 
@@ -410,6 +466,65 @@ public class AstDynamicForm extends AstForm {
             bad.build();
         } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "SELECT 缺 options 应 IAE";
+
+        // ---- ⑸b 五类型扩展值往返（TEXTAREA/SWITCH/RATE/UPLOAD + CHECKBOX 真组件）----
+        final AstDynamicForm fx = new AstDynamicForm();
+        fx.addFieldSpec(new FieldSpec("备注", InputType.TEXTAREA).required(true).defaultValue("首行\n第二行"));
+        fx.addFieldSpec(new FieldSpec("启用", InputType.SWITCH).required(true).defaultValue("false"));
+        fx.addFieldSpec(new FieldSpec("评分", InputType.RATE).defaultValue("3"));
+        fx.addFieldSpec(new FieldSpec("附件", InputType.UPLOAD).defaultValue("a.pdf;b.csv"));
+        fx.addFieldSpec(new FieldSpec("已读", InputType.CHECKBOX).defaultValue("true"));
+        fx.build();
+        // TEXTAREA：多行含换行往返
+        AstTextArea memo = (AstTextArea) fx.getField("备注");
+        assert memo != null && "首行\n第二行".equals(memo.getFormValue())
+                : "TEXTAREA 默认值多行往返, got '" + (memo == null ? "null" : memo.getFormValue()) + "'";
+        memo.setText("a\nb\nc");
+        assert "a\nb\nc".equals(memo.getFormValue()) : "TEXTAREA 换行往返";
+        // SWITCH：必开规则（"false" 不通过）+ "true" 串往返
+        AstSwitch en = (AstSwitch) fx.getField("启用");
+        assert en != null && "false".equals(en.getFormValue()) : "SWITCH 默认 false";
+        assert !fx.validateForm() : "必填 SWITCH=false 应失败";
+        assert fx.getErrors().containsKey("启用") : "SWITCH 必开应报错";
+        en.setFormValue("true");
+        assert en.isSelected() && "true".equals(en.getFormValue()) : "SWITCH setFormValue(true)";
+        // RATE：数字串默认 + 越界钳制
+        AstRate score = (AstRate) fx.getField("评分");
+        assert score != null && "3".equals(score.getFormValue()) : "RATE 默认 3";
+        score.setFormValue("9");
+        assert "5".equals(score.getFormValue()) : "RATE 越界 clamp 到 max, got " + score.getFormValue();
+        // UPLOAD：分号串预置（队列空、值回显）
+        AstUpload att = (AstUpload) fx.getField("附件");
+        assert att != null && att.getItems().isEmpty() : "UPLOAD defaultValue 不入队";
+        assert "a.pdf;b.csv".equals(att.getFormValue()) : "UPLOAD 预置文件名回显";
+        // CHECKBOX：真组件（AstCheckbox）值口径不变
+        AstCheckbox read = (AstCheckbox) fx.getField("已读");
+        assert read != null && read.isSelected() && "true".equals(read.getFormValue())
+                : "CHECKBOX 真组件 true";
+        assert fx.validateForm() : "补值后应通过, errs=" + fx.getErrors();
+
+        // ---- ⑸c build 可重试：失败复位到可再 build，无半构建字段残留 ----
+        AstDynamicForm rb = new AstDynamicForm();
+        rb.addFieldSpec(new FieldSpec("好", InputType.TEXT));
+        rb.addFieldSpec(new FieldSpec("坏", InputType.SWITCH).defaultValue("yes"));
+        threw = false;
+        try { rb.build(); } catch (IllegalArgumentException e) { threw = String.valueOf(e.getMessage()).contains("yes"); }
+        assert threw : "SWITCH 坏默认值应 IAE 附值";
+        assert !rb.isBuilt() : "build 失败后应复位为可再 build（旧：永久冻结）";
+        rb.clearFieldSpecs();   // 复位后规格可再改
+        rb.addFieldSpec(new FieldSpec("好", InputType.TEXT).defaultValue("v"));
+        rb.addFieldSpec(new FieldSpec("坏", InputType.RATE).defaultValue("x"));
+        threw = false;
+        try { rb.build(); } catch (IllegalArgumentException e) { threw = String.valueOf(e.getMessage()).contains("x"); }
+        assert threw : "RATE 坏默认值应 IAE 附值";
+        assert !rb.isBuilt() : "二次失败同样复位";
+        rb.clearFieldSpecs();
+        rb.addFieldSpec(new FieldSpec("唯一", InputType.TEXT));
+        rb.build();
+        assert rb.isBuilt() : "修复规格后二次 build 应成功";
+        assert rb.getField("唯一") != null && rb.getField("好") == null
+                : "失败尝试的字段不得残留（无半构建）";
+        assert rb.validateForm() : "重建后可正常校验";
 
         // ---- ⑹ clearFieldSpecs（build 前）有效 ----
         AstDynamicForm c = new AstDynamicForm();

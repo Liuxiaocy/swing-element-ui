@@ -24,7 +24,7 @@ import java.util.function.Consumer;
  * hover 时实时预览（不改变 value，仅视觉），离开恢复。点击设置 value。
  * 半星：左半填充 + 右半边框。动画：hover 缩放 1.0→1.12（150ms easeOut）。
  */
-public class AstRate extends AstInteractiveComponent {
+public class AstRate extends AstInteractiveComponent implements FormValueProvider {
     private int max = 5;
     private float value;
     private boolean allowHalf;
@@ -160,6 +160,40 @@ public class AstRate extends AstInteractiveComponent {
      */
     @Override
     protected boolean isToggleMode() { return false; }
+
+    // ==================== 表单取值契约（FormValueProvider 清偿） ====================
+
+    /**
+     * 表单值：当前评分的数字串（取值域 [0, max]，见 {@link #setValue(float)}）。
+     * 整数值不带小数点（"4"），半星值一位小数（"3.5"）。
+     */
+    @Override
+    public String getFormValue() {
+        return value == (long) value ? String.valueOf((long) value) : String.valueOf(value);
+    }
+
+    /**
+     * 表单值写回：数字串解析后<b>钳制到取值域 [0, max] 并对齐步进</b>
+     * （允许半星 → 最近的 0.5 倍数；不允许 → 最近整数），经 {@link #setValue(float)}
+     * 单一写入口生效（重绘 + 监听器通知）。
+     * <b>null 或不可解析的值静默忽略</b>、不抛异常（表单 reset/回填对脏数据的容错口径）。
+     *
+     * @param value 数字串（如 "3"、"3.5"；越界值钳制到域内）
+     */
+    @Override
+    public void setFormValue(String value) {
+        if (value == null) return;
+        float v;
+        try {
+            v = Float.parseFloat(value.trim());
+        } catch (NumberFormatException e) {
+            return;   // 不可解析：忽略不抛
+        }
+        if (v < 0f) v = 0f;
+        if (v > max) v = max;
+        float snapped = allowHalf ? Math.round(v * 2f) / 2f : Math.round(v);
+        if (snapped != this.value) setValue(snapped);
+    }
 
     /**
      * 设置评分值变化监听器。
@@ -406,6 +440,33 @@ public class AstRate extends AstInteractiveComponent {
         assert threw : "null listener"; threw = false;
         try { r0.setStarSize(5); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "starSize too small";
+
+        // ---- FormValueProvider 契约（表单取值清偿）：数字串（0..max），写回解析 + 域内钳制 ----
+        AstRate fvpRate = new AstRate(5, true, 2.5f);
+        assert fvpRate instanceof FormValueProvider : "AstRate 应实现 FormValueProvider";
+        FormValueProvider rfvp = (FormValueProvider) fvpRate;
+        assert "2.5".equals(rfvp.getFormValue()) : "初始值数字串, got " + rfvp.getFormValue();
+        rfvp.setFormValue("4");
+        assert fvpRate.getValue() == 4f && "4".equals(rfvp.getFormValue()) : "整数串写入";
+        rfvp.setFormValue("3.5");
+        assert fvpRate.getValue() == 3.5f && "3.5".equals(rfvp.getFormValue()) : "半星串写入";
+        rfvp.setFormValue("9");
+        assert fvpRate.getValue() == 5f : "越界应钳制到 max=5, got " + fvpRate.getValue();
+        rfvp.setFormValue("-2");
+        assert fvpRate.getValue() == 0f : "负值应钳制到 0, got " + fvpRate.getValue();
+        assert "0".equals(rfvp.getFormValue()) : "钳 0 后数字串, got " + rfvp.getFormValue();
+        rfvp.setFormValue("3.7");   // 非 0.5 步进：对齐最近半星
+        assert fvpRate.getValue() == 3.5f : "非步进值应对齐 0.5 步进, got " + fvpRate.getValue();
+        rfvp.setFormValue("abc");   // 不可解析：忽略不抛
+        assert fvpRate.getValue() == 3.5f : "不可解析应忽略";
+        rfvp.setFormValue(null);    // null：忽略不抛
+        assert fvpRate.getValue() == 3.5f : "null 应忽略";
+        // 非半星实例：步进对齐到整数
+        AstRate fvpInt = new AstRate(5, false);
+        FormValueProvider ifvp = (FormValueProvider) fvpInt;
+        ifvp.setFormValue("3.7");
+        assert fvpInt.getValue() == 4f : "非半星模式应对齐最近整数, got " + fvpInt.getValue();
+        assert "4".equals(ifvp.getFormValue()) : "整数格式化, got " + ifvp.getFormValue();
 
         AstRate r = this;
         assert r.getValue() == 2.5f : "value 2.5";

@@ -100,8 +100,12 @@ import java.util.TooManyListenersException;
  * <p>V1 边界：分片/断点续传（传输语义属业务层）、缩略预览/文件类型图标
  * （AstIcon 无通用文件图标，不强造）、并发调度、目录递归拖入均不做。
  * 文案经 {@link AstMessages} 键化（i18n 批 1；en 值开发直写，交付前业务校订）。
+ *
+ * <p><b>表单取值契约（FormValueProvider）</b>：值 = 已入队文件名按入队序分号连接
+ * （"a.pdf;b.csv"）；{@link #setFormValue(String)} 为值级复位——清空队列并把分号串
+ * 记录为<b>待补文件名</b>（仅表单回显用，不重建队列条目，边界见该方法 javadoc）。
  */
-public class AstUpload extends AstDisplayComponent {
+public class AstUpload extends AstDisplayComponent implements FormValueProvider {
 
     // ==================== 常量（spec §4 锚点；间距均引用主题语义 token） ====================
 
@@ -282,6 +286,9 @@ public class AstUpload extends AstDisplayComponent {
     private final Point lastMouse = new Point(-1, -1);
     /** 拖入悬停（dragOver 高亮开关，动画经 ANIM_DRAG 通道过渡）。 */
     private boolean dragHover;
+    /** 待补文件名（setFormValue 写入；null = 未启用——表单值以 items 队列为准）。
+     *  仅 {@link #getFormValue()} 回显用，不产生队列条目（见 setFormValue 边界）。 */
+    private List<String> pendingNames;
 
     /** 创建空上传面板（无 handler——登记条目挂起 WAITING，setUploadHandler 后恢复）。 */
     public AstUpload() {
@@ -361,6 +368,7 @@ public class AstUpload extends AstDisplayComponent {
             }
             Item it = new Item(f);
             items.add(it);
+            pendingNames = null;   // 真实条目取代待补文件名（表单值回到真实队列口径）
             fireChanged(it);   // 登记即通知（WAITING）
             dispatch(it);      // 即加即触发（handler 为 null 时挂起 WAITING）
         }
@@ -487,6 +495,56 @@ public class AstUpload extends AstDisplayComponent {
      */
     public List<Item> getItems() {
         return Collections.unmodifiableList(new ArrayList<Item>(items));
+    }
+
+    // ==================== 表单取值契约（FormValueProvider 清偿） ====================
+
+    /**
+     * 表单值：已入队文件名按入队序分号连接（"a.pdf;b.csv"）；空队列为空串。
+     * 若 {@link #setFormValue(String)} 写入过待补文件名（且此后无真实文件入队），
+     * 返回待补名分号串（回显口径）。
+     *
+     * @return 文件名分号连接串（EDT 上调用，与公开 API 线程口径一致）
+     */
+    @Override
+    public String getFormValue() {
+        if (pendingNames != null) {
+            return String.join(";", pendingNames);
+        }
+        StringBuilder sb = new StringBuilder();
+        for (Item it : items) {
+            if (sb.length() > 0) sb.append(';');
+            sb.append(it.getName());
+        }
+        return sb.toString();
+    }
+
+    /**
+     * 表单值写回（值级复位，EDT 上调用）：清空队列后把分号串拆分为文件名，
+     * 记录为<b>待补文件名</b>——仅用于表单值回显（{@link #getFormValue()} 读回、
+     * 表单必填校验），<b>不重建队列条目</b>。
+     * <p><b>边界裁定</b>：{@link #addFiles(File...)} 要求文件真实存在（全非法抛
+     * IAE），表单回填的文件名在本地往往无对应文件，绕过守卫伪造条目会破坏状态机
+     * （size 无从定格、dispatch 会用假名触发传输）。故本方法语义定为：清空队列 +
+     * 记录名字供回显；真实文件仍须经 addFiles 入队（入队后待补名被真实条目取代）。
+     * 进行中（UPLOADING）条目同样被移除——不中断业务侧传输，迟到回报按已移除条目忽略。
+     * null / 空段（";;"）按无名字处理（值为空串）；不触发 {@link Listener}
+     * （列表成员变化，与 remove/clearFinished 口径一致）。
+     *
+     * @param value 文件名分号连接串（null = 清空为空值）
+     */
+    @Override
+    public void setFormValue(String value) {
+        items.clear();
+        pendingNames = new ArrayList<String>();
+        if (value != null) {
+            for (String seg : value.split(";")) {
+                if (!seg.isEmpty()) pendingNames.add(seg);
+            }
+        }
+        syncHeader();
+        repaint();
+        revalidate();
     }
 
     // ==================== 内部：状态机 ====================
@@ -1993,6 +2051,32 @@ public class AstUpload extends AstDisplayComponent {
                     && pd.getItems().get(0).getStatus() == AstUpload.Item.Status.SUCCESS
                     : "⑯ drop 路径状态机推进至 SUCCESS, got "
                       + (pd.getItems().isEmpty() ? "empty" : pd.getItems().get(0).getStatus());
+        }});
+
+        // ---- ⑰ FormValueProvider 契约（表单取值清偿）：入队名分号串 + setFormValue 待补文件名边界 ----
+        edtr(new Runnable() { public void run() {
+            AstUpload fvpUp = new AstUpload();
+            assert fvpUp instanceof FormValueProvider : "AstUpload 应实现 FormValueProvider";
+            FormValueProvider ufvp = (FormValueProvider) fvpUp;
+            assert "".equals(ufvp.getFormValue()) : "空队列值应为空串";
+            File n1 = tempFile("astup-fvp-a", ".pdf"), n2 = tempFile("astup-fvp-b", ".csv");
+            fvpUp.addFiles(n1, n2);
+            assert (n1.getName() + ";" + n2.getName()).equals(ufvp.getFormValue())
+                    : "⑰ 已入队文件名应按入队序分号连接, got " + ufvp.getFormValue();
+            // setFormValue：清空队列 + 记录待补文件名（仅表单回显，不重建队列条目——边界见 javadoc）
+            ufvp.setFormValue("a.pdf;b.csv");
+            assert fvpUp.getItems().isEmpty() : "⑰ setFormValue 应清空队列";
+            assert "a.pdf;b.csv".equals(ufvp.getFormValue()) : "⑰ 待补文件名回显, got " + ufvp.getFormValue();
+            // null / 空段：值为空串、队列仍空
+            ufvp.setFormValue(null);
+            assert fvpUp.getItems().isEmpty() && "".equals(ufvp.getFormValue()) : "⑰ null 值 → 空串";
+            ufvp.setFormValue(";;");
+            assert "".equals(ufvp.getFormValue()) : "⑰ 空段应跳过, got '" + ufvp.getFormValue() + "'";
+            // 真实入队后回到真实队列口径（待补名被真实条目取代）
+            ufvp.setFormValue("x.pdf;y.xlsx");
+            fvpUp.addFiles(n1);
+            assert n1.getName().equals(ufvp.getFormValue())
+                    : "⑰ 入队后值应为真实文件名, got " + ufvp.getFormValue();
         }});
 
         System.out.println("AstUpload self-check OK");
