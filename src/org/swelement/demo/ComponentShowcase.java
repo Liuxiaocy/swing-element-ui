@@ -21,6 +21,8 @@ import org.swelement.chart.XYSeries;
 import org.swelement.composite.AstCrudPage;
 import org.swelement.composite.AstFilterBar;
 import org.swelement.composite.AstFormDialog;
+import org.swelement.composite.AstKpiBoard;
+import org.swelement.composite.AstMasterDetailView;
 import org.swelement.composite.DataLoader;
 import org.swelement.core.AnimatedPopup;
 import org.swelement.core.ElementTheme;
@@ -833,6 +835,11 @@ public class ComponentShowcase {
                 new Supplier<JComponent>() { public JComponent get() { return demoCrudPage(); } });
         reg(CAT_COMPOSITE, "AstFormDialog", AstMessages.get("demo.component.formdialog"), AstMessages.get("demo.keywords.formdialog"),
                 new Supplier<JComponent>() { public JComponent get() { return demoFormDialog(); } });
+        // 批二收尾（2026-09-30）：指标墙 + 主从视图两节
+        reg(CAT_COMPOSITE, "AstKpiBoard", AstMessages.get("demo.component.kpiboard"), AstMessages.get("demo.keywords.kpiboard"),
+                new Supplier<JComponent>() { public JComponent get() { return demoKpiBoard(); } });
+        reg(CAT_COMPOSITE, "AstMasterDetailView", AstMessages.get("demo.component.masterview"), AstMessages.get("demo.keywords.masterview"),
+                new Supplier<JComponent>() { public JComponent get() { return demoMasterDetailView(); } });
 
         // ---------- 布局 ----------
         // 布局体系（P1 原语 + P2 结构/模板）实景页：一页四节由 AstSection 组织——
@@ -4069,6 +4076,166 @@ public class ComponentShowcase {
         }
     }
 
+    /**
+     * 聚合组件页（AstKpiBoard 指标墙，组合层 composite 包）：4 列×3 卡 MES 指标看板——
+     * 数值卡（unit 后缀 + Statistic 既有 400ms 滚动）、valueText 直显卡、trend sparkline 卡、
+     * delta 正负各一（+8.2/-0.4/-12.0/-0.08）；「刷新数据」按钮 setKpis 整组替换（数值随机
+     * 扰动后重放滚动动画，固定种子可复现）；产量/出货/等级三卡 onClick → Message toast。
+     */
+    private static JComponent demoKpiBoard() {
+        // 演示状态：state[0] = 8 张 value 卡当前值（产量/良率/能耗/节拍/直通率/停机/出货/不良率），
+        // state[1..3] = 三张 trend 卡当前序列（能耗/节拍/出货）——刷新按钮原地扰动后整组重建
+        final double[][] state = {
+                {12800, 99.26, 42.6, 58.3, 96.8, 126, 9800, 0.74},
+                {45.2, 44.6, 44.1, 43.8, 43.2, 42.9},
+                {61.5, 60.2, 59.8, 58.9, 58.6, 58.3},
+                {9100, 9250, 9400, 9550, 9680, 9800}};
+        final java.util.Random rnd = new java.util.Random(20260930L);   // 固定种子：扰动序列可复现
+        final AstKpiBoard board = new AstKpiBoard(4);
+        for (AstKpiBoard.KpiCardSpec spec : kpiBoardSpecs(state[0],
+                new double[][]{state[1], state[2], state[3]})) {
+            board.addKpi(spec);
+        }
+        final AstButton refreshBtn = new AstButton(AstMessages.get("demo.kpiboard.refresh"), AstButton.PRIMARY, false);
+        refreshBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                for (int i = 0; i < state[0].length; i++) {           // 数值卡 ±6% 随机扰动
+                    state[0][i] = round3(state[0][i] * (1 + (rnd.nextDouble() * 0.12 - 0.06)));
+                }
+                for (int t = 1; t <= 3; t++) {                        // trend 卡逐点 ±4% 扰动
+                    for (int i = 0; i < state[t].length; i++) {
+                        state[t][i] = round3(state[t][i] * (1 + (rnd.nextDouble() * 0.08 - 0.04)));
+                    }
+                }
+                board.setKpis(kpiBoardSpecs(state[0],
+                        new double[][]{state[1], state[2], state[3]}));   // 整组替换：清旧卡重建重放动画
+            }
+        });
+        fixed(board, 880, 480);
+        JPanel p = vstack();
+        p.add(section(AstMessages.get("demo.kpiboard.section"),
+                row(null, lbl(AstMessages.get("demo.kpiboard.hint-scroll"))),
+                row(null, board),
+                row(null, lbl(AstMessages.get("demo.kpiboard.hint-badge"))),
+                row(AstMessages.get("demo.common.ops"), refreshBtn)
+        ));
+        return p;
+    }
+
+    /** KpiBoard 演示：12 卡规格整组构建（values = value 卡当前值 / trends = 三张 trend 卡序列）。 */
+    private static List<AstKpiBoard.KpiCardSpec> kpiBoardSpecs(double[] values, double[][] trends) {
+        final String pcs = AstMessages.get("demo.kpiboard.unit-pcs");
+        final String pct = AstMessages.get("demo.kpiboard.unit-percent");
+        List<AstKpiBoard.KpiCardSpec> specs = new ArrayList<AstKpiBoard.KpiCardSpec>();
+        // 行 1：产量（滚动+delta+点击）/ 良率（delta 负）/ 稼动率（valueText+delta）/ 能耗（trend）
+        specs.add(new AstKpiBoard.KpiCardSpec(AstMessages.get("demo.kpiboard.kpi-output"))
+                .value(values[0]).unit(pcs).delta(8.2)
+                .onClick(kpiToast(AstMessages.get("demo.kpiboard.kpi-output"))));
+        specs.add(new AstKpiBoard.KpiCardSpec(AstMessages.get("demo.kpiboard.kpi-yield"))
+                .value(values[1]).unit(pct).delta(-0.4));
+        specs.add(new AstKpiBoard.KpiCardSpec(AstMessages.get("demo.kpiboard.kpi-oee"))
+                .valueText("87%").delta(3.1));
+        specs.add(new AstKpiBoard.KpiCardSpec(AstMessages.get("demo.kpiboard.kpi-energy"))
+                .value(values[2]).unit(AstMessages.get("demo.kpiboard.unit-kwh")).trend(trends[0]));
+        // 行 2：在制（valueText+unit）/ 节拍（trend）/ 直通率（delta 正）/ 停机（delta 负）
+        specs.add(new AstKpiBoard.KpiCardSpec(AstMessages.get("demo.kpiboard.kpi-wip"))
+                .valueText("36").unit(AstMessages.get("demo.kpiboard.unit-order")));
+        specs.add(new AstKpiBoard.KpiCardSpec(AstMessages.get("demo.kpiboard.kpi-takt"))
+                .value(values[3]).unit(AstMessages.get("demo.kpiboard.unit-sec")).trend(trends[1]));
+        specs.add(new AstKpiBoard.KpiCardSpec(AstMessages.get("demo.kpiboard.kpi-fpy"))
+                .value(values[4]).unit(pct).delta(1.5));
+        specs.add(new AstKpiBoard.KpiCardSpec(AstMessages.get("demo.kpiboard.kpi-downtime"))
+                .value(values[5]).unit(AstMessages.get("demo.kpiboard.unit-min")).delta(-12.0));
+        // 行 3：出货（trend+点击）/ 出勤（valueText）/ 不良率（delta 负）/ 等级（valueText+点击）
+        specs.add(new AstKpiBoard.KpiCardSpec(AstMessages.get("demo.kpiboard.kpi-shipment"))
+                .value(values[6]).unit(pcs).trend(trends[2])
+                .onClick(kpiToast(AstMessages.get("demo.kpiboard.kpi-shipment"))));
+        specs.add(new AstKpiBoard.KpiCardSpec(AstMessages.get("demo.kpiboard.kpi-attendance"))
+                .valueText("142 / 148"));
+        specs.add(new AstKpiBoard.KpiCardSpec(AstMessages.get("demo.kpiboard.kpi-defect"))
+                .value(values[7]).unit(pct).delta(-0.08));
+        specs.add(new AstKpiBoard.KpiCardSpec(AstMessages.get("demo.kpiboard.kpi-grade"))
+                .valueText("A").onClick(kpiToast(AstMessages.get("demo.kpiboard.kpi-grade"))));
+        return specs;
+    }
+
+    /** KpiBoard 演示：卡点击 toast 回调（标题入文案）。 */
+    private static Runnable kpiToast(final String title) {
+        return new Runnable() {
+            public void run() {
+                AstMessage.success(AstMessages.getFmt("demo.kpiboard.click-toast", title));
+            }
+        };
+    }
+
+    /** KpiBoard 演示：扰动值三位小数收口（避免浮点长尾串进滚动终值）。 */
+    private static double round3(double v) {
+        return Math.round(v * 1000d) / 1000d;
+    }
+
+    /**
+     * 聚合组件页（AstMasterDetailView 主从视图，组合层 composite 包）：物料主数据 12 行——
+     * 左 master 三列表（编码/名称/类型，前六物料复用 CrudPage 键）单选，右 detail 经
+     * setDetailRenderer 按行渲染 AstDescriptions（编码/名称/类型/备注跨两列）；初始右侧占位
+     * （masterview.placeholder），点击/键盘切行联动换装，「清除选择」setSelectedRawRow(-1) 回占位。
+     */
+    private static JComponent demoMasterDetailView() {
+        final String colCode = AstMessages.get("demo.crudpage.col-code");
+        final String colName = AstMessages.get("demo.crudpage.col-name");
+        final String colType = AstMessages.get("demo.crudpage.col-type");
+        final String lblRemark = AstMessages.get("demo.descriptions.label-remark");
+        final String[] mats = {
+                AstMessages.get("demo.crudpage.mat-1"), AstMessages.get("demo.crudpage.mat-2"),
+                AstMessages.get("demo.crudpage.mat-3"), AstMessages.get("demo.crudpage.mat-4"),
+                AstMessages.get("demo.crudpage.mat-5"), AstMessages.get("demo.crudpage.mat-6"),
+                AstMessages.get("demo.masterview.mat-7"), AstMessages.get("demo.masterview.mat-8"),
+                AstMessages.get("demo.masterview.mat-9"), AstMessages.get("demo.masterview.mat-10"),
+                AstMessages.get("demo.masterview.mat-11"), AstMessages.get("demo.masterview.mat-12")};
+        final String[] types = {AstMessages.get("demo.crudpage.type-raw"), AstMessages.get("demo.crudpage.type-std"),
+                AstMessages.get("demo.crudpage.type-aux"), AstMessages.get("demo.crudpage.type-spare")};
+        final String[] remarks = {AstMessages.get("demo.masterview.remark-a"),
+                AstMessages.get("demo.masterview.remark-b"), AstMessages.get("demo.masterview.remark-c")};
+        final List<Object[]> rows = new ArrayList<Object[]>();
+        for (int i = 0; i < mats.length; i++) {
+            rows.add(new Object[]{String.format("M-%03d", i + 1), mats[i], types[i % types.length]});
+        }
+        final JLabel echo = lbl(AstMessages.get("demo.masterview.echo-init"));
+        final AstMasterDetailView view = new AstMasterDetailView();
+        view.setMasterColumns(new AstTableColumn(colCode, 110),
+                new AstTableColumn(colName, 180), new AstTableColumn(colType, 90));
+        view.setDetailRenderer(new java.util.function.BiFunction<Integer, Object[], JComponent>() {
+            public JComponent apply(Integer row, Object[] v) {
+                echo.setText(AstMessages.getFmt("demo.masterview.select-echo",
+                        String.valueOf(v[0]), String.valueOf(v[1])));
+                AstDescriptions d = new AstDescriptions(2);
+                d.setTitle(AstMessages.getFmt("demo.masterview.detail-title", String.valueOf(v[0])));
+                d.addItem(colCode, String.valueOf(v[0]));
+                d.addItem(colName, String.valueOf(v[1]));
+                d.addItem(colType, String.valueOf(v[2]));
+                d.addItem(lblRemark, remarks[row.intValue() % remarks.length], 2);   // 备注跨两列
+                return d;
+            }
+        });
+        view.setMasterData(rows);
+        final AstButton clearBtn = new AstButton(AstMessages.get("demo.masterview.clear-sel"));
+        clearBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                view.setSelectedRawRow(-1);   // 清选 → 右侧回占位
+                echo.setText(AstMessages.get("demo.masterview.clear-echo"));
+            }
+        });
+        fixed(view, 880, 420);
+        JPanel p = vstack();
+        p.add(section(AstMessages.get("demo.masterview.section"),
+                row(null, lbl(AstMessages.get("demo.masterview.hint-select"))),
+                row(null, view),
+                row(null, lbl(AstMessages.get("demo.masterview.hint-renderer"))),
+                row(null, lbl(AstMessages.get("demo.masterview.hint-boundary"))),
+                row(AstMessages.get("demo.common.ops"), clearBtn, echo)
+        ));
+        return p;
+    }
+
     private static JComponent demoCollapse() {
         JPanel p = vstack();
         // 高度自适应（用户反馈 2026-09-27「所有面板都展开后，展开面板高度自动减小，内容被截断」）：
@@ -6784,6 +6951,9 @@ public class ComponentShowcase {
                             // 组合层 demo 批（2026-09-30）：聚合组件分类两 Entry 关键词可检出
                             {"AstCrudPage", "增删改查"}, {"AstCrudPage", "脏行"},
                             {"AstFormDialog", "弹窗表单"}, {"AstFormDialog", "保窗"},
+                            // 组合层批二收尾 demo（2026-09-30）：指标墙/主从视图两 Entry 关键词可检出
+                            {"AstKpiBoard", "指标墙"}, {"AstKpiBoard", "sparkline"},
+                            {"AstMasterDetailView", "主从"}, {"AstMasterDetailView", "联动"},
                     };
                     for (String[] hit : newEntryHits) {
                         Entry ne = findEntry(hit[0]);
@@ -6796,6 +6966,10 @@ public class ComponentShowcase {
                     assert navPositions.containsKey("AstParetoChart") : "搜索「帕累托」应命中 AstParetoChart";
                     buildMenu("增删改查");
                     assert navPositions.containsKey("AstCrudPage") : "搜索「增删改查」应命中 AstCrudPage（聚合组件分类）";
+                    buildMenu("指标墙");
+                    assert navPositions.containsKey("AstKpiBoard") : "搜索「指标墙」应命中 AstKpiBoard（聚合组件分类）";
+                    buildMenu("主从");
+                    assert navPositions.containsKey("AstMasterDetailView") : "搜索「主从」应命中 AstMasterDetailView（聚合组件分类）";
                     buildMenu("");                         // 恢复全量导航键（⑤ 重建菜单会再次覆盖）
 
                     // ---- ② 根骨架 + 宿主窗口（ProgressOverlay 需要 JLayeredPane 祖先）----
