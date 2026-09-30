@@ -1,0 +1,1079 @@
+package org.swelement.composite;
+
+import org.swelement.core.ElementTheme;
+import org.swelement.framework.util.AstMessages;
+import org.swelement.ui.AstButton;
+import org.swelement.ui.AstColumn;
+import org.swelement.ui.AstDialog;
+import org.swelement.ui.AstMessageBox;
+import org.swelement.ui.AstNotification;
+import org.swelement.ui.AstPagination;
+import org.swelement.ui.AstRow;
+import org.swelement.ui.AstTable;
+import org.swelement.ui.AstTableColumn;
+
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JTable;
+import javax.swing.SwingUtilities;
+import javax.swing.border.EmptyBorder;
+import javax.swing.event.TableModelEvent;
+import javax.swing.event.TableModelListener;
+import javax.swing.text.JTextComponent;
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.FlowLayout;
+import java.awt.Graphics2D;
+import java.awt.Rectangle;
+import java.awt.Window;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.event.MouseListener;
+import java.beans.PropertyChangeEvent;
+import java.beans.PropertyChangeListener;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
+
+/**
+ * 三通道 CRUD 工作台（组合层，场景后缀 <b>Page</b>）：在四槽列表页
+ * {@link AstListPage}（布局本职）之上向上生长的三条通道——
+ * <b>数据双模式</b>（内存全量切片 / {@link DataLoader} 异步分页）、<b>CRUD 操作</b>
+ * （新增按钮 / 行双击编辑 / 删除确认）、<b>声明式筛选</b>（{@link AstFilterBar} 自动接线），
+ * 外加<b>脏行提交通道</b>（表尾 DirtyBar）。表格+筛选+分页+增删改查场景的一行级收敛。
+ *
+ * <p><b>用法</b>：
+ * <pre>
+ *   AstCrudPage page = new AstCrudPage()
+ *           .setColumns(new AstTableColumn("名称", 160), new AstTableColumn("数量", 80));
+ *   page.setDataLoader((p, ps, params) -&gt; dao.page(p, ps, params));      // 或 setData(allRows) 内存模式
+ *   page.setFilterFields(new AstFilterBar.FilterFieldSpec("名称", FilterFieldSpec.Type.TEXT));
+ *   page.onCreate(() -&gt; AstFormDialog.show(frame, "新增", specs, v -&gt; { save(v); page.reload(); return true; }));
+ *   page.setRowEditor((table, rawRow) -&gt; editRow(table, rawRow));
+ *   page.setDeleteConfirm(rawRows -&gt; { remove(rawRows); });              // 确认后自动 reload
+ * </pre></p>
+ *
+ * <p><b>双模式与切换语义</b>：{@link #setDataLoader} 进入 loader 模式（翻页/查询/刷新均经
+ * {@code AsyncTasks} 在工作线程调 {@code load(page, pageSize, filterParams 快照)}，回填与
+ * 分页器 totalCount 驱动在 EDT）；{@link #setData} 进入内存模式（loader 失效置 null，全量数据
+ * 由分页器前端切片，filterParams 对全量做<b>包含匹配</b>过滤）。两 setter 后调者生效且页号回 1；
+ * loader 在途回填被序号作废（快速翻页/查询不串页）。<b>load 抛异常/返回 null →
+ * {@code AstNotification.error}（宿主 = 页面窗口祖先），当前数据与页号不动</b>；内存过滤语义：
+ * 参数键先按列标题定位列（命中则只对该列做不区分大小写包含匹配），无同名列则对整行任意列匹配。</p>
+ *
+ * <p><b>CRUD 三通道</b>：{@link #onCreate} 工具栏出现 PRIMARY「新增」按钮（toolbar 槽空则自动建
+ * {@code AstRow}；已设 AstRow 工具行则复用追加，非 AstRow 自定义工具栏抛 {@code IllegalStateException}
+ * ——按钮落位需要行容器）；{@link #setRowEditor} 表行<b>双击</b>回调 {@code (table, rawRow)}
+ * （数据视图行号，与 getValueAt/getSelectedRows/getDirtyRows 同一索引空间；单击不触发；经内层
+ * JTable 鼠标事件接入——AstTable 门面唯一行监听 {@code setRowClickListener} 为单击语义，不适用）；
+ * {@link #setDeleteConfirm} 自动启用 MULTI 选择 + 工具栏出现 DANGER「删除」按钮 →
+ * {@code AstMessageBox.confirm(宿主, "确认删除选中的 N 行？")} → 确认回调收选中 rawRows、完成后自动
+ * {@link #reload}，取消不动。未配置的通道不出现对应按钮。选择模式可经 {@link #setRowSelection}
+ * 显式指定（NONE 经内层表 rowSelectionAllowed=false 实现——AstTableModel 无 NONE 枚举值）。</p>
+ *
+ * <p><b>DirtyBar 可见性接线（读源裁定）</b>：AstTable 无脏行变化监听（{@code CellEditListener}
+ * 包私有、门面未暴露），且编辑提交路径（CoreTable.setValueAt → commitEdit）只重绘不触发
+ * TableModelEvent——桥模型事件仅覆盖 setRows 等结构变更。故接线取三点混合：
+ * ① 内层 JTable 的 {@code PropertyChangeListener}（"tableCellEditor"——编辑器装/卸必经，
+ * 覆盖单元格编辑提交与取消）；② 内层表 TableModel 的 {@code TableModelListener}（桥
+ * {@code syncFromSource} 的 fireTableDataChanged——覆盖 setRows/reload 等脏行清零路径）；
+ * ③ CrudPage 自身动作路径（提交/放弃按钮、删除完成、装载回填）后直调 {@code refreshDirtyBar()}。
+ * 已知边界：表内 Ctrl+Z 撤销/Ctrl+V 粘贴不产生上述任一事件，脏条计数延迟到下一次编辑器或模型
+ * 事件时校正（AstTable 公开 API 无从感知，最小侵入取舍——不为边界场景修改基础件）。</p>
+ *
+ * <p><b>槽位所有权</b>：table 与 pagination 槽由本类自动装配（构造建占位 AstTable，
+ * {@link #setColumns} 重建换列并自动迁移双击/脏行/选择接线；pagination 槽 = DirtyBar +
+ * 分页器组合件）。覆盖 {@code setTable} 可换入自备 AstTable（接线自动迁移）；分页器为内部
+ * 驱动件（{@link #getPagination} 可读），替换 pagination 槽将失去自动翻页。</p>
+ */
+public class AstCrudPage extends AstListPage {
+
+    /** 行选择模式常量：无选择。 */
+    public static final int SELECTION_NONE = 0;
+    /** 行选择模式常量：单选。 */
+    public static final int SELECTION_SINGLE = 1;
+    /** 行选择模式常量：多选。 */
+    public static final int SELECTION_MULTIPLE = 2;
+
+    private AstTable table;
+    private final AstPagination pager = new AstPagination();
+    private final DirtyBar dirtyBar = new DirtyBar();
+    private AstRow toolbarRow;
+    private Component externalToolbar;
+    private AstButton createButton;
+    private AstButton deleteButton;
+    private AstFilterBar filterBar;
+    private DataLoader loader;
+    private List<Object[]> memoryRows;
+    private Map<String, Object> filterParams = new LinkedHashMap<String, Object>();
+    private List<String> columnTitles = new ArrayList<String>();
+    private boolean dirtyBarEnabled = true;
+    private Runnable onCreateAction;
+    private BiConsumer<AstTable, Integer> rowEditor;
+    private Consumer<int[]> deleteHandler;
+    private int selectionMode = SELECTION_NONE;
+    private int loadSeq;
+
+    private JTable innerTable;
+    private MouseListener doubleClickListener;
+    private PropertyChangeListener editorListener;
+    private TableModelListener tableModelListener;
+
+    /** 构造：table 槽自动建占位 AstTable（列经 {@link #setColumns} 配置时重建）、
+     *  pagination 槽自动建「DirtyBar + 分页器」组合件并接翻页监听。 */
+    public AstCrudPage() {
+        JPanel pagerLine = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        pagerLine.setOpaque(false);
+        pagerLine.add(pager);
+        AstColumn south = new AstColumn(org.swelement.core.theme.Space.SM);
+        south.add(dirtyBar, AstColumn.FILL_WIDTH);
+        south.add(pagerLine, AstColumn.FILL_WIDTH);
+        dirtyBar.setVisible(false);
+        setTable(new AstTable(new AstTableColumn[]{ new AstTableColumn("", 120) }));
+        setPagination(south);
+        pager.addPageChangeListener(new IntConsumer() {
+            public void accept(int page) { onPageChanged(page); }
+        });
+    }
+
+    // ==================== 列与表格槽 ====================
+
+    /**
+     * 设置列（重建 table 槽的 AstTable，双击/脏行/选择接线自动迁移）。
+     * 列标题同时登记为内存过滤的参数键定位表（见类注释「内存过滤语义」）。
+     *
+     * @param cols 列定义（非 null、非空；元素 null 由 AstTable 拒绝）
+     * @return this（链式）
+     * @throws IllegalArgumentException cols 为 null 或空数组
+     */
+    public AstCrudPage setColumns(AstTableColumn... cols) {
+        if (cols == null) throw new IllegalArgumentException("cols must not be null");
+        if (cols.length == 0) throw new IllegalArgumentException("cols must have at least one column");
+        List<String> titles = new ArrayList<String>();
+        for (AstTableColumn c : cols) titles.add(c == null ? null : c.title);
+        columnTitles = titles;
+        setTable(new AstTable(cols));
+        return this;
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>AstCrudPage 扩展：换入 {@link AstTable} 时自动迁移 CRUD 接线（行双击、脏条监听、
+     * 选择模式）；非 AstTable 组件按布局槽原语义装入（无 CRUD 接线）。</p>
+     */
+    @Override public void setTable(Component t) {
+        super.setTable(t);
+        if (t instanceof AstTable) wireTable((AstTable) t);
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>AstCrudPage 扩展：记录当前工具栏组件——{@link AstRow} 可被 {@link #onCreate}/
+     * {@link #setDeleteConfirm} 复用追加按钮；非 AstRow 的自定义工具栏在首个 CRUD 通道
+     * 配置时抛 {@code IllegalStateException}（按钮落位需要行容器）。</p>
+     */
+    @Override public void setToolbar(Component b) {
+        super.setToolbar(b);
+        externalToolbar = b;
+        toolbarRow = b instanceof AstRow ? (AstRow) b : null;
+    }
+
+    /** 当前 table 槽的 AstTable（构造即有；setColumns/setTable 后为最新实例）。 */
+    public AstTable getTable() { return table; }
+
+    /** 内部驱动的分页器（与 DirtyBar 组合占据 pagination 槽）。 */
+    public AstPagination getPagination() { return pager; }
+
+    /** 换表接线：卸旧表监听 → 挂新表（双击/编辑器/桥模型事件）→ 应用选择模式 → 刷新脏条。 */
+    private void wireTable(AstTable nt) {
+        unwireInnerTable();
+        table = nt;
+        innerTable = findInnerTable(nt);
+        if (innerTable != null) {
+            innerTable.addMouseListener(doubleClickListener = new MouseAdapter() {
+                @Override public void mouseClicked(MouseEvent e) { handleRowDoubleClick(e); }
+            });
+            innerTable.addPropertyChangeListener(editorListener = new PropertyChangeListener() {
+                public void propertyChange(PropertyChangeEvent e) {
+                    if ("tableCellEditor".equals(e.getPropertyName())) refreshDirtyBar();
+                }
+            });
+            innerTable.getModel().addTableModelListener(tableModelListener = new TableModelListener() {
+                public void tableChanged(TableModelEvent e) { refreshDirtyBar(); }
+            });
+        }
+        applySelectionMode();
+        refreshDirtyBar();
+    }
+
+    /** 卸掉旧内层表上的全部接线（换表/setColumns 重建时）。 */
+    private void unwireInnerTable() {
+        if (innerTable != null) {
+            if (doubleClickListener != null) innerTable.removeMouseListener(doubleClickListener);
+            if (editorListener != null) innerTable.removePropertyChangeListener(editorListener);
+            if (tableModelListener != null && innerTable.getModel() != null) {
+                innerTable.getModel().removeTableModelListener(tableModelListener);
+            }
+        }
+        innerTable = null;
+        doubleClickListener = null;
+        editorListener = null;
+        tableModelListener = null;
+    }
+
+    /** 行双击（clickCount==2）→ rowEditor(table, 数据行号)；单击与无配置不触发。 */
+    private void handleRowDoubleClick(MouseEvent e) {
+        if (rowEditor == null || e.getClickCount() != 2 || !(e.getSource() instanceof JTable)) return;
+        JTable inner = (JTable) e.getSource();
+        int viewRow = inner.rowAtPoint(e.getPoint());
+        if (viewRow < 0) return;
+        int dataRow = dataRowOfInner(inner, viewRow);
+        if (dataRow >= 0) rowEditor.accept(table, dataRow);
+    }
+
+    /**
+     * 内层表视图行 → AstTable 数据视图行号（跳过展开详情行的桥行重演，仅用公开模型 API：
+     * {@code viewRowCount}/{@code isExpandedView}——与门面 dataRowOfBridgeRow 同构）。
+     */
+    private int dataRowOfInner(JTable inner, int viewRow) {
+        int bridgeRow = inner.convertRowIndexToModel(viewRow);
+        if (bridgeRow < 0) return -1;
+        org.swelement.ui.AstTableModel m = table.getModel();
+        int bridgeCursor = 0;
+        int rows = m.viewRowCount();
+        for (int v = 0; v < rows; v++) {
+            if (bridgeCursor == bridgeRow) return v;
+            bridgeCursor++;
+            if (m.isExpandedView(v)) bridgeCursor++;
+        }
+        return -1;
+    }
+
+    // ==================== 数据双模式 ====================
+
+    /**
+     * 进入 loader 模式（内存数据失效；页号回 1 立即首载）。
+     *
+     * @param l 数据装载器（非 null；线程契约见 {@link DataLoader} 类注释）
+     * @return this（链式）
+     * @throws IllegalArgumentException l 为 null
+     */
+    public AstCrudPage setDataLoader(DataLoader l) {
+        if (l == null) throw new IllegalArgumentException("loader must not be null");
+        loader = l;
+        memoryRows = null;
+        restartAtFirstPage();
+        return this;
+    }
+
+    /**
+     * 进入内存模式：loader 失效（置 null），全量数据交分页器前端切片翻页；
+     * filterParams 对全量做包含匹配过滤（见类注释「内存过滤语义」）。页号回 1。
+     *
+     * @param allRows 全量行数据（非 null；防御性拷贝）
+     * @throws IllegalArgumentException allRows 为 null
+     */
+    public void setData(List<Object[]> allRows) {
+        if (allRows == null) throw new IllegalArgumentException("allRows must not be null");
+        loader = null;
+        memoryRows = new ArrayList<Object[]>(allRows);
+        restartAtFirstPage();
+    }
+
+    /** 当前页重载（双模式通用）：loader 模式异步重取当前页，内存模式按当前过滤重切片。 */
+    public void reload() {
+        loadSeq++;
+        if (loader != null) loadAsync(pager.getCurrentPage());
+        else sliceMemory(pager.getCurrentPage());
+    }
+
+    /** 翻页监听落点：按当前模式装载目标页。 */
+    private void onPageChanged(int page) {
+        if (loader != null) loadAsync(page);
+        else sliceMemory(page);
+    }
+
+    /** 作废在途回填并回第 1 页（setCurrentPage 恒触发页监听，即使页号未变）。 */
+    private void restartAtFirstPage() {
+        loadSeq++;
+        pager.setCurrentPage(1);
+    }
+
+    /** 内存模式切片：过滤 → 总数驱动分页器 → 当前页切片灌表。 */
+    private void sliceMemory(int page) {
+        if (table == null) return;
+        List<Object[]> source = filteredMemory();
+        int pageSize = pager.getPageSize();
+        pager.setTotal(source.size());
+        int from = Math.min((page - 1) * pageSize, source.size());
+        int to = Math.min(from + pageSize, source.size());
+        table.setRows(new ArrayList<Object[]>(source.subList(from, to)));
+        refreshDirtyBar();
+    }
+
+    /** 内存全量按 filterParams 包含匹配过滤（无参数即全量）。 */
+    private List<Object[]> filteredMemory() {
+        if (memoryRows == null) return new ArrayList<Object[]>();
+        if (filterParams.isEmpty()) return memoryRows;
+        List<Object[]> out = new ArrayList<Object[]>();
+        for (Object[] row : memoryRows) if (rowMatches(row)) out.add(row);
+        return out;
+    }
+
+    private boolean rowMatches(Object[] row) {
+        for (Map.Entry<String, Object> p : filterParams.entrySet()) {
+            if (!cellMatches(row, p.getKey(), p.getValue())) return false;
+        }
+        return true;
+    }
+
+    /** 参数匹配：键先按列标题定位（只查该列），无同名列则任意列；不区分大小写包含。 */
+    private boolean cellMatches(Object[] row, String label, Object value) {
+        String needle = String.valueOf(value).toLowerCase(java.util.Locale.ROOT);
+        if (needle.isEmpty()) return true;
+        Integer col = columnIndexOf(label);
+        if (col != null) {
+            return col < row.length && containsIgnoreCase(row[col], needle);
+        }
+        for (Object cell : row) if (containsIgnoreCase(cell, needle)) return true;
+        return false;
+    }
+
+    private Integer columnIndexOf(String title) {
+        for (int i = 0; i < columnTitles.size(); i++) {
+            if (title != null && title.equals(columnTitles.get(i))) return i;
+        }
+        return null;
+    }
+
+    private static boolean containsIgnoreCase(Object cell, String needle) {
+        return cell != null && String.valueOf(cell).toLowerCase(java.util.Locale.ROOT).contains(needle);
+    }
+
+    /** loader 模式异步装载（序号防在途串页；异常/null 回填走 Notification，数据与页号不动）。 */
+    private void loadAsync(final int page) {
+        final DataLoader l = loader;
+        if (l == null || table == null) return;
+        final int seq = ++loadSeq;
+        final int pageSize = pager.getPageSize();
+        final Map<String, Object> params = filterParams;
+        org.swelement.framework.AsyncTasks.run(
+                new org.swelement.framework.AsyncTasks.BackgroundTask<DataLoader.PageResult>() {
+                    public DataLoader.PageResult run() { return l.load(page, pageSize, params); }
+                },
+                new org.swelement.framework.AsyncTasks.SuccessCallback<DataLoader.PageResult>() {
+                    public void onSuccess(DataLoader.PageResult result) {
+                        if (seq != loadSeq) return;           // 在途作废（翻页/查询/模式切换）
+                        if (result == null) {                // 契约：null 按异常路径处理
+                            notifyLoadError(new IllegalStateException("loader returned null PageResult"));
+                            return;
+                        }
+                        table.setRows(new ArrayList<Object[]>(result.rows));
+                        pager.setTotal(result.totalCount);
+                        refreshDirtyBar();
+                    }
+                },
+                new org.swelement.framework.AsyncTasks.FailureCallback() {
+                    public void onFailure(Exception e) {
+                        if (seq != loadSeq) return;
+                        notifyLoadError(e);
+                    }
+                });
+    }
+
+    /** 装载失败呈现（AstNotification error，宿主=页面窗口祖先；不动数据不翻页）。 */
+    private void notifyLoadError(Exception e) {
+        String detail = e.getMessage() == null || e.getMessage().isEmpty() ? e.toString() : e.getMessage();
+        AstNotification.error(AstMessages.get("crudpage.load-error-title"),
+                AstMessages.getFmt("crudpage.load-error", detail));
+    }
+
+    // ==================== 声明式筛选通道 ====================
+
+    /**
+     * 声明式筛选：按规格自动建 {@link AstFilterBar} 占 filter 槽并接线——
+     * 查询/回车/重置（FilterBar 自带，经 onQuery 链）→ 参数快照 → 页号回 1 →
+     * loader 模式重载第 1 页 / 内存模式重新过滤切片。与自备 {@code setFilter} 互斥（后设者占槽）。
+     *
+     * @param specs 字段规格（非 null；元素约束见 AstFilterBar）
+     * @return this（链式）
+     * @throws IllegalArgumentException specs 为 null
+     */
+    public AstCrudPage setFilterFields(AstFilterBar.FilterFieldSpec... specs) {
+        if (specs == null) throw new IllegalArgumentException("specs must not be null");
+        filterBar = new AstFilterBar(specs);
+        filterBar.setOnQuery(new Runnable() {
+            public void run() { onFilterQuery(); }
+        });
+        setFilter(filterBar);
+        return this;
+    }
+
+    /** FilterBar onQuery 落点：快照参数 → 回第 1 页（双模式各自装载）。 */
+    private void onFilterQuery() {
+        filterParams = filterBar.collectParams();
+        restartAtFirstPage();
+    }
+
+    /** 最近一次查询的筛选参数快照（无 FilterBar 或未查询过为空 Map；永不为 null）。 */
+    public Map<String, Object> currentFilterParams() {
+        return new LinkedHashMap<String, Object>(filterParams);
+    }
+
+    // ==================== CRUD 操作通道 ====================
+
+    /**
+     * 新增通道：工具栏出现 PRIMARY「新增」按钮，点击回调 r。
+     * 典型接法一行：{@code page.onCreate(() -> AstFormDialog.show(frame, "新增", specs, v -> { save(v); page.reload(); return true; }))}。
+     *
+     * @param r 新增动作（非 null）
+     * @return this（链式）
+     * @throws IllegalArgumentException r 为 null；工具栏槽已被非 AstRow 组件占用时
+     *         {@code IllegalStateException}
+     */
+    public AstCrudPage onCreate(Runnable r) {
+        if (r == null) throw new IllegalArgumentException("action must not be null");
+        onCreateAction = r;
+        ensureCreateButton();
+        return this;
+    }
+
+    /**
+     * 行编辑通道：表行<b>双击</b>回调 {@code ed(table, rawRow)}——rawRow 为数据视图行号
+     * （与 getValueAt/getSelectedRows 同索引空间），典型接 FormDialog 回填编辑、提交后 reload。
+     *
+     * @param ed 编辑入口（非 null）
+     * @return this（链式）
+     * @throws IllegalArgumentException ed 为 null
+     */
+    public AstCrudPage setRowEditor(BiConsumer<AstTable, Integer> ed) {
+        if (ed == null) throw new IllegalArgumentException("editor must not be null");
+        rowEditor = ed;
+        return this;
+    }
+
+    /**
+     * 删除通道：自动启用 MULTI 行选择 + 工具栏出现 DANGER「删除」按钮 →
+     * {@code AstMessageBox.confirm}「确认删除选中的 N 行？」→ 确认后回调 cb 收选中 rawRows、
+     * 完成自动 {@link #reload}；取消不动。未选中点击删除仅提示不弹确认。
+     *
+     * @param cb 删除执行体（非 null）
+     * @return this（链式）
+     * @throws IllegalArgumentException cb 为 null
+     */
+    public AstCrudPage setDeleteConfirm(Consumer<int[]> cb) {
+        if (cb == null) throw new IllegalArgumentException("handler must not be null");
+        deleteHandler = cb;
+        selectionMode = SELECTION_MULTIPLE;      // 删除通道契约：MULTI 选择
+        applySelectionMode();
+        ensureDeleteButton();
+        return this;
+    }
+
+    /**
+     * 行选择模式（NONE/SINGLE/MULTI 常量）。NONE 经内层表 rowSelectionAllowed=false 实现
+     * （AstTableModel 无 NONE 枚举值）；显式调用可覆盖 {@link #setDeleteConfirm} 的自动 MULTI。
+     *
+     * @param mode {@link #SELECTION_NONE}/{@link #SELECTION_SINGLE}/{@link #SELECTION_MULTIPLE}
+     * @return this（链式）
+     * @throws IllegalArgumentException mode 不在常量集内
+     */
+    public AstCrudPage setRowSelection(int mode) {
+        if (mode < SELECTION_NONE || mode > SELECTION_MULTIPLE) {
+            throw new IllegalArgumentException("unknown selection mode: " + mode);
+        }
+        selectionMode = mode;
+        applySelectionMode();
+        return this;
+    }
+
+    private void applySelectionMode() {
+        if (table == null) return;
+        table.setSelectionMode(selectionMode == SELECTION_MULTIPLE
+                ? AstTable.SELECTION_MULTIPLE : AstTable.SELECTION_SINGLE);
+        if (innerTable != null) {
+            boolean allow = selectionMode != SELECTION_NONE;
+            innerTable.setRowSelectionAllowed(allow);
+            if (!allow) table.clearRowSelection();
+        }
+    }
+
+    /** 工具行惰性建立/复用（用户已设 AstRow 则追加；非 AstRow 自定义工具栏 fail-fast）。 */
+    private AstRow ensureToolbar() {
+        if (toolbarRow != null) return toolbarRow;
+        if (externalToolbar != null) {
+            throw new IllegalStateException(
+                    "AstCrudPage 工具栏按钮需要 AstRow 工具行；当前工具栏槽为非 AstRow 自定义组件");
+        }
+        toolbarRow = new AstRow();
+        setToolbar(toolbarRow);
+        return toolbarRow;
+    }
+
+    private void ensureCreateButton() {
+        AstRow row = ensureToolbar();
+        if (createButton != null) return;
+        createButton = new AstButton(AstMessages.get("crudpage.create"), AstButton.PRIMARY, false);
+        createButton.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (onCreateAction != null) onCreateAction.run();
+            }
+        });
+        row.add(createButton);
+    }
+
+    private void ensureDeleteButton() {
+        AstRow row = ensureToolbar();
+        if (deleteButton != null) return;
+        deleteButton = new AstButton(AstMessages.get("crudpage.delete"), AstButton.DANGER, true);
+        deleteButton.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) { onDeleteClicked(); }
+        });
+        row.add(deleteButton);
+    }
+
+    /** 删除按钮落点：无选中→提示；有选中→confirm（确认=回调+reload，取消不动）。 */
+    private void onDeleteClicked() {
+        if (table == null || deleteHandler == null) return;
+        final int[] selected = table.getSelectedRows();
+        if (selected == null || selected.length == 0) {
+            AstNotification.warning(AstMessages.get("crudpage.delete"),
+                    AstMessages.get("crudpage.delete-none"));
+            return;
+        }
+        AstMessageBox.confirm(ownerWindow(), AstMessages.getFmt("crudpage.delete-confirm", selected.length),
+                new AstMessageBox.ConfirmCallback() {
+                    public void onConfirm() {
+                        deleteHandler.accept(selected);
+                        reload();
+                    }
+                    public void onCancel() { }
+                });
+    }
+
+    // ==================== 脏行提交通道（DirtyBar） ====================
+
+    /**
+     * 脏行提交通道开关（默认 true）：表尾「N 行已修改 [提交][放弃]」条随
+     * {@code table.getDirtyRows()} 计数自动出现/消失（接线方案见类注释），提交/放弃各经
+     * confirm 后 commitDirtyRows/discardDirtyRows + reload；false 时永不出现（手接路径保留）。
+     */
+    public AstCrudPage setDirtyBarEnabled(boolean b) {
+        dirtyBarEnabled = b;
+        refreshDirtyBar();
+        return this;
+    }
+
+    /** 脏条刷新（三点接线汇入：编辑器属性事件/桥模型事件/自身动作路径）。 */
+    private void refreshDirtyBar() {
+        int n = table == null ? 0 : table.getDirtyRows().length;
+        dirtyBar.update(n);
+    }
+
+    /** 脏行提交通道表尾条（warning tint 底 + 计数 + 提交/放弃）。 */
+    private final class DirtyBar extends JPanel {
+        final JLabel label = new JLabel();
+        final AstButton commitButton = new AstButton(
+                AstMessages.get("crudpage.dirty-commit"), AstButton.PRIMARY, true);
+        final AstButton discardButton = new AstButton(
+                AstMessages.get("crudpage.dirty-discard"), AstButton.DEFAULT, false);
+
+        DirtyBar() {
+            super(new BorderLayout(AstCrudPage.this.theme().getSpaceInline(), 0));
+            setOpaque(false);
+            commitButton.setSize(AstButton.SIZE_SMALL);
+            discardButton.setSize(AstButton.SIZE_SMALL);
+            label.setFont(AstCrudPage.this.theme().getFontBase());
+            label.setForeground(AstCrudPage.this.theme().getTextPrimary());
+            JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT,
+                    AstCrudPage.this.theme().getSpaceInline(), 0));
+            buttons.setOpaque(false);
+            buttons.add(commitButton);
+            buttons.add(discardButton);
+            add(label, BorderLayout.CENTER);
+            add(buttons, BorderLayout.EAST);
+            setBorder(new EmptyBorder(AstCrudPage.this.theme().getSpaceSm(),
+                    AstCrudPage.this.theme().getSpaceMd(),
+                    AstCrudPage.this.theme().getSpaceSm(),
+                    AstCrudPage.this.theme().getSpaceMd()));
+            commitButton.addActionListener(new java.awt.event.ActionListener() {
+                public void actionPerformed(java.awt.event.ActionEvent e) {
+                    final int n = table == null ? 0 : table.getDirtyRows().length;
+                    if (n == 0) return;
+                    AstMessageBox.confirm(ownerWindow(), AstMessages.getFmt("crudpage.dirty-confirm-commit", n),
+                            new AstMessageBox.ConfirmCallback() {
+                                public void onConfirm() {
+                                    if (table != null) table.commitDirtyRows();
+                                    reload();
+                                }
+                            });
+                }
+            });
+            discardButton.addActionListener(new java.awt.event.ActionListener() {
+                public void actionPerformed(java.awt.event.ActionEvent e) {
+                    final int n = table == null ? 0 : table.getDirtyRows().length;
+                    if (n == 0) return;
+                    AstMessageBox.confirm(ownerWindow(), AstMessages.getFmt("crudpage.dirty-confirm-discard", n),
+                            new AstMessageBox.ConfirmCallback() {
+                                public void onConfirm() {
+                                    if (table != null) table.discardDirtyRows();
+                                    reload();
+                                }
+                            });
+                }
+            });
+        }
+
+        /** 按脏行数更新可见性与文案（disabled 或 0 行时隐藏）。 */
+        void update(int dirtyCount) {
+            setVisible(dirtyBarEnabled && dirtyCount > 0);
+            label.setText(AstMessages.getFmt("crudpage.dirty-count", dirtyCount));
+        }
+
+        @Override protected void paintComponent(java.awt.Graphics g) {
+            Color tint = ElementTheme.lerp(AstCrudPage.this.theme().getWarning(),
+                    AstCrudPage.this.theme().getFillBlank(), 0.9f);
+            AstCrudPage.this.assertContrast(AstCrudPage.this.theme().getTextPrimary(), tint,
+                    "AstCrudPage DirtyBar 文案 on warning tint 底");
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.setColor(tint);
+                g2.fillRoundRect(0, 0, getWidth(), getHeight(),
+                        AstCrudPage.this.theme().getRadiusBase() * 2,
+                        AstCrudPage.this.theme().getRadiusBase() * 2);
+            } finally {
+                g2.dispose();
+            }
+        }
+    }
+
+    private Window ownerWindow() {
+        return SwingUtilities.getWindowAncestor(AstCrudPage.this);
+    }
+
+    // ==================== 自检（java -ea） ====================
+
+    /** 自检入口。 */
+    public static void main(String[] args) { new AstCrudPage().selfCheck(); }
+
+    @Override protected void selfCheck() {
+        // ---- ⑴ 守卫（IAE） ----
+        boolean threw = false;
+        try { new AstCrudPage().setColumns((AstTableColumn[]) null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setColumns(null) 应 IAE"; threw = false;
+        try { new AstCrudPage().setColumns(new AstTableColumn[0]); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setColumns(空数组) 应 IAE"; threw = false;
+        try { new AstCrudPage().setData(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setData(null) 应 IAE"; threw = false;
+        try { new AstCrudPage().setDataLoader(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setDataLoader(null) 应 IAE"; threw = false;
+        try { new AstCrudPage().onCreate(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "onCreate(null) 应 IAE"; threw = false;
+        try { new AstCrudPage().setRowEditor(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setRowEditor(null) 应 IAE"; threw = false;
+        try { new AstCrudPage().setDeleteConfirm(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setDeleteConfirm(null) 应 IAE"; threw = false;
+        try { new AstCrudPage().setFilterFields((AstFilterBar.FilterFieldSpec[]) null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setFilterFields(null) 应 IAE"; threw = false;
+        try { new AstCrudPage().setRowSelection(9); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setRowSelection(未知模式) 应 IAE";
+
+        // ---- ⑵ 构造占槽：table=自动 AstTable、pagination=自动 AstPagination、无 CRUD 按钮无脏条 ----
+        AstCrudPage page = new AstCrudPage();
+        assert page.getTable() != null && page.getTable() instanceof AstTable
+                : "构造后 table 槽应自动建 AstTable, got " + page.getTable();
+        assert page.getPagination() != null && page.getPagination() instanceof AstPagination
+                : "构造后 pagination 槽应自动建 AstPagination";
+        assert page.currentFilterParams().isEmpty() : "未配筛选时 currentFilterParams 应为空 Map";
+        assert findButtonByText(page, AstMessages.get("crudpage.create")) == null
+                : "未配 onCreate 不应出现「新增」按钮";
+        assert findButtonByText(page, AstMessages.get("crudpage.delete")) == null
+                : "未配 setDeleteConfirm 不应出现「删除」按钮";
+        assert !page.dirtyBar.isVisible() : "无脏行时 DirtyBar 不应可见";
+
+        // ---- ⑶ 内存模式：setData 全量 + 前端切片翻页 ----
+        page.setColumns(new AstTableColumn("名称", 120), new AstTableColumn("数量", 80));
+        page.setData(genRows(25));
+        assert page.getPagination().getTotalCount() == 25
+                : "内存模式 total=25, got " + page.getPagination().getTotalCount();
+        assert page.getTable().getRowCount() == 10 : "首屏应 10 行, got " + page.getTable().getRowCount();
+        assert "行1".equals(page.getTable().getValueAt(0, 0)) : "首行 行1, got " + page.getTable().getValueAt(0, 0);
+        page.getPagination().setCurrentPage(2);
+        assert page.getTable().getRowCount() == 10 && "行11".equals(page.getTable().getValueAt(0, 0))
+                : "第 2 页应 行11 起, got " + page.getTable().getValueAt(0, 0);
+        page.getPagination().setCurrentPage(3);
+        assert page.getTable().getRowCount() == 5 && "行21".equals(page.getTable().getValueAt(0, 0))
+                : "第 3 页应 5 行且 行21 起";
+        page.getPagination().setCurrentPage(1);
+        assert "行1".equals(page.getTable().getValueAt(0, 0)) : "回第 1 页";
+
+        // ---- ⑷ FilterBar 接线（内存模式前端过滤）：查询→第 1 页+包含匹配；reset→回默认 ----
+        page.setFilterFields(new AstFilterBar.FilterFieldSpec("名称", AstFilterBar.FilterFieldSpec.Type.TEXT));
+        JTextComponent kw = findText(page.getFilterBarForTest());
+        assert kw != null : "应能定位 FilterBar TEXT 内嵌文本框";
+        kw.setText("行1");
+        AstButton queryBtn = findPrimaryButton(page.getFilterBarForTest());
+        assert queryBtn != null : "应能定位 FilterBar 查询按钮";
+        queryBtn.doClick();
+        assert page.getPagination().getCurrentPage() == 1 : "查询后应回第 1 页";
+        assert page.getPagination().getTotalCount() == 11
+                : "「行1」包含匹配应 11 行（行1、行10..行19）, got " + page.getPagination().getTotalCount();
+        assert page.getTable().getRowCount() == 10 : "过滤后第 1 页 10 行";
+        assert "行1".equals(page.getTable().getValueAt(0, 0)) : "过滤后首行 行1";
+        Map<String, Object> snap = page.currentFilterParams();
+        assert "行1".equals(snap.get("名称")) : "currentFilterParams 应为查询快照, got " + snap;
+        AstButton resetBtn = findDefaultButton(page.getFilterBarForTest());
+        resetBtn.doClick();
+        assert page.getPagination().getTotalCount() == 25 : "重置后应回全量 25";
+        assert page.currentFilterParams().isEmpty() : "重置后快照为空";
+
+        // ---- ⑸ 交互宿主窗口（通知/confirm 弹层/编辑会话需要宿主；后续全部用例共用） ----
+        javax.swing.JFrame host = new javax.swing.JFrame("CrudPage SC");
+        host.setDefaultCloseOperation(javax.swing.JFrame.DISPOSE_ON_CLOSE);
+        host.getContentPane().setLayout(new BorderLayout());
+        host.getContentPane().add(page, BorderLayout.CENTER);
+        host.setSize(760, 520);
+        host.setVisible(true);
+
+        // ---- ⑹ loader 模式：page/pageSize/params 精确透传 + totalCount 驱动分页 + 翻页 ----
+        final List<int[]> calls = new ArrayList<int[]>();
+        final List<Map<String, Object>> callParams = new ArrayList<Map<String, Object>>();
+        final RuntimeException[] boom = { null };
+        page.setDataLoader(new DataLoader() {
+            public PageResult load(int p, int ps, Map<String, Object> params) {
+                if (boom[0] != null) throw boom[0];
+                calls.add(new int[]{ p, ps });
+                callParams.add(new LinkedHashMap<String, Object>(params));
+                List<Object[]> rows = new ArrayList<Object[]>();
+                for (int i = 1; i <= ps; i++) rows.add(new Object[]{ "页" + p + "行" + i, i });
+                return new PageResult(rows, 42);
+            }
+        });
+        sleep(400);
+        assert calls.size() == 1 && calls.get(0)[0] == 1 && calls.get(0)[1] == 10
+                : "loader 首载应 load(1,10), got " + Arrays.deepToString(calls.toArray());
+        assert page.getPagination().getTotalCount() == 42 : "totalCount=42 驱动分页, got " + page.getPagination().getTotalCount();
+        assert page.getPagination().getTotalPages() == 5 : "42/10 → 5 页, got " + page.getPagination().getTotalPages();
+        assert page.getTable().getRowCount() == 10 : "loader 页行灌表";
+        assert "页1行1".equals(page.getTable().getValueAt(0, 0)) : "loader 首行, got " + page.getTable().getValueAt(0, 0);
+        page.getPagination().setCurrentPage(3);
+        sleep(400);
+        assert calls.size() == 2 && calls.get(1)[0] == 3 : "翻页应 load(3,...), got " + Arrays.deepToString(calls.toArray());
+        assert "页3行1".equals(page.getTable().getValueAt(0, 0)) : "第 3 页内容, got " + page.getTable().getValueAt(0, 0);
+
+        // ---- ⑺ loader 模式查询带 params：查询→第 1 页 + 快照透传 ----
+        kw.setText("页3");
+        queryBtn.doClick();
+        sleep(400);
+        assert calls.get(calls.size() - 1)[0] == 1 : "查询应回第 1 页, got " + Arrays.deepToString(calls.toArray());
+        assert "页3".equals(callParams.get(callParams.size() - 1).get("名称"))
+                : "查询 params 应透传, got " + callParams.get(callParams.size() - 1);
+        assert "页3".equals(page.currentFilterParams().get("名称")) : "currentFilterParams 快照";
+
+        // ---- ⑻ loader 抛异常：AstNotification error、不动当前数据、后续可恢复 ----
+        final int rowsBefore = page.getTable().getRowCount();
+        final String cellBefore = String.valueOf(page.getTable().getValueAt(0, 0));
+        boom[0] = new RuntimeException("boom（CrudPage 自检异常路径）");
+        page.getPagination().setCurrentPage(2);
+        sleep(400);
+        assert page.getTable().getRowCount() == rowsBefore : "异常后行数不变, got " + page.getTable().getRowCount();
+        assert cellBefore.equals(String.valueOf(page.getTable().getValueAt(0, 0))) : "异常后数据不变";
+        assert page.getPagination().getCurrentPage() == 2 : "异常路径停留请求页 2";
+        boom[0] = null;
+        page.reload();
+        sleep(400);
+        assert "页2行1".equals(page.getTable().getValueAt(0, 0)) : "异常恢复后 reload 正常, got " + page.getTable().getValueAt(0, 0);
+
+        // ---- ⑼ 模式切换：setData 后 loader 失效（后者生效）+ 页号回 1 ----
+        // 前置：经 FilterBar 重置清掉 ⑦ 的筛选快照（「名称=页3」会把内存行 全滤空——
+        //       筛选跨模式持久是既定语义：currentFilterParams 即当前查询）。
+        resetBtn.doClick();
+        sleep(400);
+        assert page.currentFilterParams().isEmpty() : "重置后筛选快照为空";
+        int callsBeforeSwitch = calls.size();
+        page.setData(genRows(25));
+        assert page.getPagination().getCurrentPage() == 1 : "模式切换页号回 1";
+        assert "行1".equals(page.getTable().getValueAt(0, 0)) : "内存接管首行 行1";
+        sleep(300);
+        assert calls.size() == callsBeforeSwitch : "setData 后 loader 不应再被调用, got +" + (calls.size() - callsBeforeSwitch);
+        page.getPagination().setCurrentPage(2);
+        assert "行11".equals(page.getTable().getValueAt(0, 0)) : "内存翻页恢复";
+        page.setDataLoader(new DataLoader() {
+            public PageResult load(int p, int ps, Map<String, Object> params) {
+                List<Object[]> rows = new ArrayList<Object[]>();
+                rows.add(new Object[]{ "L" + p, 1 });
+                return new PageResult(rows, 1);
+            }
+        });
+        sleep(400);
+        assert "L1".equals(page.getTable().getValueAt(0, 0)) : "loader 再接管首行 L1, got " + page.getTable().getValueAt(0, 0);
+        assert page.getPagination().getCurrentPage() == 1 : "loader 切入页号回 1";
+
+        // ---- ⑽ CRUD·onCreate：PRIMARY「新增」按钮 → 回调 ----
+        page.setData(genRows(25));
+        final int[] created = { 0 };
+        page.onCreate(new Runnable() { public void run() { created[0]++; } });
+        AstButton createBtn = findButtonByText(page, AstMessages.get("crudpage.create"));
+        assert createBtn != null && createBtn.getType() == AstButton.PRIMARY : "onCreate 后应出现 PRIMARY 新增按钮";
+        createBtn.doClick();
+        assert created[0] == 1 : "新增按钮应触发回调, got " + created[0];
+
+        // ---- ⑾ setRowEditor：双击回调 (table, rawRow)；单击不触发 ----
+        final List<int[]> edited = new ArrayList<int[]>();
+        page.setRowEditor(new BiConsumer<AstTable, Integer>() {
+            public void accept(AstTable t, Integer rawRow) { edited.add(new int[]{ rawRow }); }
+        });
+        JTable inner = findInnerTable(page.getTable());
+        assert inner != null : "应能定位内层 JTable";
+        dispatchDoubleClick(inner, 1);
+        assert edited.size() == 1 && edited.get(0)[0] == 1
+                : "双击行 1 应回调 rawRow=1, got " + edited;
+        dispatchDoubleClick(inner, 0);
+        assert edited.size() == 2 && edited.get(1)[0] == 0 : "双击行 0 回调 rawRow=0";
+        dispatchSingleClick(inner, 2);
+        assert edited.size() == 2 : "单击不应触发 rowEditor, got " + edited.size();
+
+        // ---- ⑿ setDeleteConfirm：MULTI 选择 + DANGER 删除按钮 + confirm 接受/取消两路 + 完成后 reload ----
+        final List<int[]> deleted = new ArrayList<int[]>();
+        page.setDeleteConfirm(new Consumer<int[]>() {
+            public void accept(int[] rawRows) { deleted.add(rawRows.clone()); }
+        });
+        AstButton deleteBtn = findButtonByText(page, AstMessages.get("crudpage.delete"));
+        assert deleteBtn != null && deleteBtn.getType() == AstButton.DANGER : "setDeleteConfirm 后应出现 DANGER 删除按钮";
+        assert inner.getSelectionModel().getSelectionMode()
+                == javax.swing.ListSelectionModel.MULTIPLE_INTERVAL_SELECTION
+                : "setDeleteConfirm 应自动启用 MULTI 选择, got " + inner.getSelectionModel().getSelectionMode();
+        page.getTable().setSelectedRows(new int[]{ 0, 2 });
+        deleteBtn.doClick();
+        AstButton confirmOk = null;
+        for (int i = 0; i < 40 && confirmOk == null; i++) { sleep(100); confirmOk = findDialogPrimaryButton(); }
+        assert confirmOk != null : "删除应弹 confirm 对话框";
+        confirmOk.doClick();
+        sleep(400);
+        assert deleted.size() == 1 && deleted.get(0).length == 2
+                && deleted.get(0)[0] == 0 && deleted.get(0)[1] == 2
+                : "确认后回调应收到选中 rawRows {0,2}, got " + Arrays.deepToString(deleted.toArray());
+        page.getTable().setSelectedRows(new int[]{ 1 });
+        deleteBtn.doClick();
+        AstButton confirmCancel = null;
+        for (int i = 0; i < 40 && confirmCancel == null; i++) { sleep(100); confirmCancel = findDialogDefaultButton(); }
+        assert confirmCancel != null : "取消路对话框";
+        confirmCancel.doClick();
+        sleep(400);
+        assert deleted.size() == 1 : "取消不应回调, got " + deleted.size();
+
+        // ---- ⒀ DirtyBar 全流程：真实编辑会话→出现计数→提交消失/放弃消失 → disabled 回退 ----
+        assert page.getTable().getDirtyRows().length == 0 : "前置无脏行";
+        editCell(inner, 0, 0, "行1改");
+        assert page.getTable().getDirtyRows().length == 1 : "编辑 1 行后脏行=1";
+        assert page.dirtyBar.isVisible() : "编辑后 DirtyBar 应出现";
+        assert AstMessages.getFmt("crudpage.dirty-count", 1).equals(page.dirtyBar.label.getText())
+                : "脏条计数文案, got " + page.dirtyBar.label.getText();
+        editCell(inner, 1, 0, "行2改");
+        assert page.dirtyBar.isVisible() && AstMessages.getFmt("crudpage.dirty-count", 2).equals(page.dirtyBar.label.getText())
+                : "脏条计数 2, got " + page.dirtyBar.label.getText();
+        page.dirtyBar.commitButton.doClick();
+        AstButton commitOk = null;
+        for (int i = 0; i < 40 && commitOk == null; i++) { sleep(100); commitOk = findDialogPrimaryButton(); }
+        assert commitOk != null : "提交应弹 confirm";
+        commitOk.doClick();
+        sleep(400);
+        assert page.getTable().getDirtyRows().length == 0 : "提交后脏行清零";
+        assert !page.dirtyBar.isVisible() : "提交后 DirtyBar 消失";
+        assert "行1".equals(page.getTable().getValueAt(0, 0)) : "提交后 reload 回数据源值, got " + page.getTable().getValueAt(0, 0);
+        editCell(inner, 2, 0, "行3改");
+        assert page.dirtyBar.isVisible() : "放弃用例前置条出现";
+        page.dirtyBar.discardButton.doClick();
+        AstButton discardOk = null;
+        for (int i = 0; i < 40 && discardOk == null; i++) { sleep(100); discardOk = findDialogPrimaryButton(); }
+        discardOk.doClick();
+        sleep(400);
+        assert !page.dirtyBar.isVisible() : "放弃后 DirtyBar 消失";
+        assert page.getTable().getDirtyRows().length == 0 : "放弃后脏行清零";
+        page.setDirtyBarEnabled(false);
+        editCell(inner, 3, 0, "行4改");
+        assert page.getTable().getDirtyRows().length == 1 : "disabled 不影响脏行本身";
+        assert !page.dirtyBar.isVisible() : "setDirtyBarEnabled(false) 后永不出现";
+        page.setDirtyBarEnabled(true);
+        assert page.dirtyBar.isVisible() : "重新启用后按当前脏行恢复可见";
+        page.getTable().discardDirtyRows();
+        page.setDirtyBarEnabled(true);
+        assert !page.dirtyBar.isVisible() : "脏行清后条隐藏";
+
+        // ---- ⒁ setRowSelection 三态 + setDeleteConfirm 自动 MULTI ----
+        page.setRowSelection(AstCrudPage.SELECTION_NONE);
+        assert !findInnerTable(page.getTable()).getRowSelectionAllowed() : "NONE 应禁止行选择";
+        page.setRowSelection(AstCrudPage.SELECTION_SINGLE);
+        page.getTable().setSelectedRow(1);
+        assert page.getTable().getSelectedRow() == 1 : "SINGLE 可选";
+        page.setRowSelection(AstCrudPage.SELECTION_MULTIPLE);
+        page.getTable().setSelectedRows(new int[]{ 0, 1, 2 });
+        assert page.getTable().getSelectedRows().length == 3 : "MULTI 可多选";
+        page.setDeleteConfirm(new Consumer<int[]>() { public void accept(int[] r) { } });
+        assert findInnerTable(page.getTable()).getSelectionModel().getSelectionMode()
+                == javax.swing.ListSelectionModel.MULTIPLE_INTERVAL_SELECTION
+                : "setDeleteConfirm 自动 MULTI";
+
+        // ---- ⒂ bind() static 兼容回归（迁移后原语义 + ui 别名可达） ----
+        List<Object[]> bindRows = new ArrayList<Object[]>();
+        List<Object[]> bindRows30 = new ArrayList<Object[]>();
+        for (int i = 1; i <= 30; i++) {
+            if (i <= 25) bindRows.add(new Object[]{ "行" + i });
+            bindRows30.add(new Object[]{ "新行" + i });
+        }
+        AstTable bindTable = new AstTable(new AstTableColumn[]{ new AstTableColumn("名称", 120) });
+        AstPagination bindPager = new AstPagination();
+        AstListPage.bind(bindTable, bindPager, bindRows, 10);
+        assert bindPager.getTotalCount() == 25 && bindTable.getRowCount() == 10 : "bind 首屏";
+        bindPager.setCurrentPage(3);
+        assert bindTable.getRowCount() == 5 : "bind 第 3 页 5 行";
+        org.swelement.ui.AstListPage.bind(bindTable, bindPager, bindRows30, 10);
+        assert bindPager.getTotalCount() == 30 && bindTable.getRowCount() == 10 : "ui 别名 bind 仍可用";
+
+        // ---- ⒃ i18n BATCH8（zh 默认 + en） ----
+        assert "新增".equals(AstMessages.get("crudpage.create")) : "zh crudpage.create=" + AstMessages.get("crudpage.create");
+        assert "删除".equals(AstMessages.get("crudpage.delete")) : "zh crudpage.delete";
+        assert "2 行已修改".equals(AstMessages.getFmt("crudpage.dirty-count", 2)) : "zh crudpage.dirty-count";
+        assert "提交 2 行修改？".equals(AstMessages.getFmt("crudpage.dirty-confirm-commit", 2)) : "zh dirty-confirm-commit";
+        assert "确认删除选中的 3 行？".equals(AstMessages.getFmt("crudpage.delete-confirm", 3)) : "zh delete-confirm";
+        AstMessages.setLocale(java.util.Locale.ENGLISH);
+        try {
+            assert "Create".equals(AstMessages.get("crudpage.create")) : "en create=" + AstMessages.get("crudpage.create");
+            assert "Delete".equals(AstMessages.get("crudpage.delete")) : "en delete";
+            assert "2 rows modified".equals(AstMessages.getFmt("crudpage.dirty-count", 2)) : "en dirty-count";
+        } finally {
+            AstMessages.setLocale(java.util.Locale.SIMPLIFIED_CHINESE);
+        }
+
+        host.dispose();
+        System.out.println("AstCrudPage self-check OK");
+    }
+
+    // ==================== 测试辅助（自检专用，非公开 API） ====================
+
+    AstFilterBar getFilterBarForTest() { return filterBar; }
+
+    private static List<Object[]> genRows(int n) {
+        List<Object[]> rows = new ArrayList<Object[]>();
+        for (int i = 1; i <= n; i++) rows.add(new Object[]{ "行" + i, i });
+        return rows;
+    }
+
+    private static void sleep(long ms) {
+        try { Thread.sleep(ms); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+    }
+
+    /** BFS 子树内按文案找 AstButton。 */
+    private static AstButton findButtonByText(Container root, String text) {
+        java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+        q.add(root);
+        while (!q.isEmpty()) {
+            Component c = q.poll();
+            if (c instanceof AstButton && text.equals(((AstButton) c).getText())) return (AstButton) c;
+            if (c instanceof Container) for (Component ch : ((Container) c).getComponents()) q.add(ch);
+        }
+        return null;
+    }
+
+    private static AstButton findPrimaryButton(Container root) {
+        java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+        q.add(root);
+        while (!q.isEmpty()) {
+            Component c = q.poll();
+            if (c instanceof AstButton && ((AstButton) c).getType() == AstButton.PRIMARY) return (AstButton) c;
+            if (c instanceof Container) for (Component ch : ((Container) c).getComponents()) q.add(ch);
+        }
+        return null;
+    }
+
+    private static AstButton findDefaultButton(Container root) {
+        java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+        q.add(root);
+        while (!q.isEmpty()) {
+            Component c = q.poll();
+            if (c instanceof AstButton && ((AstButton) c).getType() == AstButton.DEFAULT) return (AstButton) c;
+            if (c instanceof Container) for (Component ch : ((Container) c).getComponents()) q.add(ch);
+        }
+        return null;
+    }
+
+    private static JTextComponent findText(Container root) {
+        java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+        q.add(root);
+        while (!q.isEmpty()) {
+            Component c = q.poll();
+            if (c instanceof JTextComponent) return (JTextComponent) c;
+            if (c instanceof Container) for (Component ch : ((Container) c).getComponents()) q.add(ch);
+        }
+        return null;
+    }
+
+    /** BFS 定位 AstTable 子树内层 JTable（经 JScrollPane viewport）。 */
+    static JTable findInnerTable(Container root) {
+        java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+        q.add(root);
+        while (!q.isEmpty()) {
+            Component c = q.poll();
+            if (c instanceof JTable) return (JTable) c;
+            if (c instanceof Container) for (Component ch : ((Container) c).getComponents()) q.add(ch);
+        }
+        return null;
+    }
+
+    /** 在内层表指定行派发双击事件（真实 MouseEvent 路径）。 */
+    private static void dispatchDoubleClick(JTable inner, int row) {
+        Rectangle r = inner.getCellRect(row, 0, true);
+        inner.dispatchEvent(new MouseEvent(inner, MouseEvent.MOUSE_CLICKED,
+                System.currentTimeMillis(), 0, r.x + 2, r.y + r.height / 2, 2, false));
+    }
+
+    private static void dispatchSingleClick(JTable inner, int row) {
+        Rectangle r = inner.getCellRect(row, 0, true);
+        inner.dispatchEvent(new MouseEvent(inner, MouseEvent.MOUSE_CLICKED,
+                System.currentTimeMillis(), 0, r.x + 2, r.y + r.height / 2, 1, false));
+    }
+
+    /** 经真实编辑会话改值并提交（editCellAt → 编辑器组件改值 → stopCellEditing → commitEdit 标脏）。 */
+    private static void editCell(JTable inner, int row, int col, String value) {
+        assert inner.editCellAt(row, col) : "editCellAt 应成功";
+        Component ed = inner.getCellEditor().getTableCellEditorComponent(inner, value, false, row, col);
+        if (ed instanceof JTextComponent) ((JTextComponent) ed).setText(value);
+        boolean stopped = inner.getCellEditor().stopCellEditing();
+        assert stopped : "stopCellEditing 应成功";
+    }
+
+    /** 全部窗口 GlassPane 子树 BFS 定位 AstDialog 卡片（confirm 弹层按钮定位用）。 */
+    private static JComponent findDialogCard() {
+        for (Window w : Window.getWindows()) {
+            if (!(w instanceof javax.swing.RootPaneContainer)) continue;
+            Component gp = ((javax.swing.RootPaneContainer) w).getGlassPane();
+            if (!(gp instanceof Container)) continue;
+            java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+            q.add(gp);
+            while (!q.isEmpty()) {
+                Component c = q.poll();
+                if (c instanceof AstDialog.DialogCardPanel) return (JComponent) c;
+                if (c instanceof Container) for (Component ch : ((Container) c).getComponents()) q.add(ch);
+            }
+        }
+        return null;
+    }
+
+    private static AstButton findDialogPrimaryButton() {
+        JComponent card = findDialogCard();
+        return card == null ? null : findPrimaryButton(card);
+    }
+
+    private static AstButton findDialogDefaultButton() {
+        JComponent card = findDialogCard();
+        return card == null ? null : findDefaultButton(card);
+    }
+}

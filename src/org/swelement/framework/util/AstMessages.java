@@ -1346,6 +1346,17 @@ public final class AstMessages {
         DEFAULTS.put("demo.wizard.step-confirm", "确认提交");
         DEFAULTS.put("demo.wizard.step-inspect", "点检作业");
         DEFAULTS.put("demo.wizard.step-safety", "安全确认");
+        DEFAULTS.put("crudpage.create", "新增");
+        DEFAULTS.put("crudpage.delete", "删除");
+        DEFAULTS.put("crudpage.delete-confirm", "确认删除选中的 {0} 行？");
+        DEFAULTS.put("crudpage.delete-none", "请先选中要删除的行");
+        DEFAULTS.put("crudpage.dirty-commit", "提交");
+        DEFAULTS.put("crudpage.dirty-confirm-commit", "提交 {0} 行修改？");
+        DEFAULTS.put("crudpage.dirty-confirm-discard", "放弃 {0} 行修改？");
+        DEFAULTS.put("crudpage.dirty-count", "{0} 行已修改");
+        DEFAULTS.put("crudpage.dirty-discard", "放弃");
+        DEFAULTS.put("crudpage.load-error", "数据加载失败：{0}");
+        DEFAULTS.put("crudpage.load-error-title", "加载失败");
         DEFAULTS.put("descriptions.accessible.name", "{0}：{1} 项");
         DEFAULTS.put("descriptions.title.default", "描述列表");
         DEFAULTS.put("dynamicform.rule.invalid-format", "{0} 格式不正确");
@@ -1591,6 +1602,15 @@ public final class AstMessages {
         "formdialog.submit", "formdialog.saving",
     };
 
+    /** i18n 批 8 新增键（11；2026-09-30 组合层首期：AstCrudPage 三通道工作台。
+     *  确认框标题/按钮复用 messagebox.* 既有键）：三包齐落断言用。 */
+    private static final String[] BATCH8_KEYS = {
+        "crudpage.create", "crudpage.delete", "crudpage.delete-confirm", "crudpage.delete-none",
+        "crudpage.dirty-commit", "crudpage.dirty-confirm-commit", "crudpage.dirty-confirm-discard",
+        "crudpage.dirty-count", "crudpage.dirty-discard", "crudpage.load-error",
+        "crudpage.load-error-title",
+    };
+
     /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 四级取值链 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
     public static void main(String[] args) {
         // ① zh 默认值（基础包 = zh-CN 内容）
@@ -1642,6 +1662,15 @@ public final class AstMessages {
                 : "zh formdialog.submit=" + get("formdialog.submit");
         assert "保存中…".equals(get("formdialog.saving"))
                 : "zh formdialog.saving=" + get("formdialog.saving");
+        // 批 8 锚点（组合层 CrudPage 三通道/脏条/删除确认/加载失败）
+        assert "新增".equals(get("crudpage.create"))
+                : "zh crudpage.create=" + get("crudpage.create");
+        assert "删除".equals(get("crudpage.delete"))
+                : "zh crudpage.delete=" + get("crudpage.delete");
+        assert "2 行已修改".equals(getFmt("crudpage.dirty-count", 2))
+                : "zh crudpage.dirty-count(2)=" + getFmt("crudpage.dirty-count", 2);
+        assert "确认删除选中的 3 行？".equals(getFmt("crudpage.delete-confirm", 3))
+                : "zh crudpage.delete-confirm(3)=" + getFmt("crudpage.delete-confirm", 3);
         Locale zhDefault = getLocale();
         assert Locale.SIMPLIFIED_CHINESE.equals(zhDefault) : "默认 locale 应为 zh-CN: " + zhDefault;
 
@@ -1685,6 +1714,13 @@ public final class AstMessages {
                 : "en formdialog.submit=" + get("formdialog.submit");
         assert "Saving…".equals(get("formdialog.saving"))
                 : "en formdialog.saving=" + get("formdialog.saving");
+        // 批 8 锚点（组合层 CrudPage）
+        assert "Create".equals(get("crudpage.create"))
+                : "en crudpage.create=" + get("crudpage.create");
+        assert "Delete".equals(get("crudpage.delete"))
+                : "en crudpage.delete=" + get("crudpage.delete");
+        assert "2 rows modified".equals(getFmt("crudpage.dirty-count", 2))
+                : "en crudpage.dirty-count(2)=" + getFmt("crudpage.dirty-count", 2);
         for (String k : KEYS) {
             String v = get(k);
             if ("pagination.page".equals(k)) {
@@ -1778,6 +1814,9 @@ public final class AstMessages {
         for (String k : BATCH7_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 7 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH8_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 8 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -1802,6 +1841,9 @@ public final class AstMessages {
         }
         for (String k : BATCH7_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 7 键不得为空串: " + k;
+        }
+        for (String k : BATCH8_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 8 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {
