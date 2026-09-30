@@ -1,0 +1,647 @@
+package org.swelement.composite;
+
+import org.swelement.framework.AstContainerComponent;
+import org.swelement.framework.util.AstMessages;
+import org.swelement.ui.AstButton;
+import org.swelement.ui.AstDatePicker;
+import org.swelement.ui.AstGrid;
+import org.swelement.ui.AstInput;
+import org.swelement.ui.AstSelect;
+import org.swelement.ui.FormValueProvider;
+
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.border.EmptyBorder;
+import javax.swing.text.JTextComponent;
+import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.Graphics2D;
+import java.awt.event.ActionEvent;
+import java.awt.event.ActionListener;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 声明式筛选条（组合层，场景后缀 <b>Bar</b>）：按 {@link FilterFieldSpec} 列表自动生成
+ * 「标签 + 控件」行并附「查询 / 重置」按钮——表格+筛选场景（demo 手工拼装模式 1）的一行级收敛。
+ * 可单独使用，也是 {@code AstCrudPage.setFilterFields} 的筛选槽实现。
+ *
+ * <p><b>用法</b>：
+ * <pre>
+ *   AstFilterBar bar = new AstFilterBar(
+ *           new AstFilterBar.FilterFieldSpec("关键字", FilterFieldSpec.Type.TEXT),
+ *           new AstFilterBar.FilterFieldSpec("状态", FilterFieldSpec.Type.SELECT)
+ *                   .options(java.util.Arrays.asList("启用", "停用")),
+ *           new AstFilterBar.FilterFieldSpec("日期", FilterFieldSpec.Type.DATE));
+ *   bar.setOnQuery(() -&gt; reload(bar.collectParams()));
+ *   bar.setOnParamsChanged(() -&gt; liveFilter(bar.collectParams()));
+ * </pre></p>
+ *
+ * <p><b>控件装配与值类型</b>（{@link #collectParams} 返回「标签 → 当前值」，空值不含该键）：
+ * <ul>
+ *   <li>TEXT → {@link AstInput}，值 = 去空白后的 String（空白视为空）；</li>
+ *   <li>SELECT → {@link AstSelect}（单选、未选即空），值 = 选中项 String；</li>
+ *   <li>DATE → {@link AstDatePicker}，值 = {@link LocalDate}（未选即空）；</li>
+ *   <li>NUMBER → {@link AstInput}（数字文本），值 = 可解析时 Double，否则原始 String
+ *       （数字型参数供服务端查询直用；非数字输入不拦截——筛选宽松，强校验归表单）。</li>
+ * </ul></p>
+ *
+ * <p><b>事件接线</b>：</p>
+ * <ul>
+ *   <li>{@link #setOnQuery}：查询按钮点击、TEXT/NUMBER 控件回车（内嵌 JTextField
+ *       ActionEvent）、{@link #reset()} 复位完成后触发；</li>
+ *   <li>{@link #setOnParamsChanged}：TEXT/NUMBER 文本变化（DocumentListener）、DATE 用户
+ *       选值（{@code setDateChangeListener}，程序写值不触发）时触发。<b>SELECT 不触发</b>——
+ *       {@code AstSelect} 现无公开选中变化监听（库内既有 API 缺口），SELECT 变更经
+ *       查询按钮/回车收集；reset 的批量复位属程序写值，同样不逐字段触发（只触发一次 onQuery）。</li>
+ * </ul>
+ *
+ * <p><b>默认值</b>：{@link FilterFieldSpec#defaultValue}（链式）在构造与 {@link #reset()}
+ * 时写入控件；DATE 接受 LocalDate 或 yyyy-MM-dd 串、NUMBER 接受 Number 或数字串、
+ * SELECT 默认值须在 options 内，违反即 {@link IllegalArgumentException}（构造期暴露，消息附标签与值）。</p>
+ */
+public class AstFilterBar extends AstContainerComponent {
+
+    /**
+     * 筛选字段规格：标签 + 控件类型 + 可选 SELECT 选项/默认值。setter 链式返回 this，
+     * 便于声明式组装；规格在 {@link AstFilterBar} 构造时快照装配，构造后改规格不生效。
+     */
+    public static final class FilterFieldSpec {
+        /** 控件类型：TEXT 文本 / SELECT 下拉单选 / DATE 日期 / NUMBER 数字文本。 */
+        public enum Type { TEXT, SELECT, DATE, NUMBER }
+
+        private final String label;
+        private final Type type;
+        private List<String> options;
+        private Object defaultValue;
+
+        /**
+         * 创建筛选字段规格。
+         *
+         * @param label 字段标签（非 null，同时作为 collectParams 的键）
+         * @param type  控件类型（非 null；SELECT 需经 {@link #options} 提供选项）
+         * @throws IllegalArgumentException label 或 type 为 null
+         */
+        public FilterFieldSpec(String label, Type type) {
+            if (label == null) throw new IllegalArgumentException("label must not be null");
+            if (type == null) throw new IllegalArgumentException("type must not be null");
+            this.label = label;
+            this.type = type;
+        }
+
+        /**
+         * 设置 SELECT 选项（标签即值；整体替换既有选项）。
+         *
+         * @param vals 选项列表（非 null、非空、不含 null 元素）
+         * @return this（链式）
+         * @throws IllegalArgumentException vals 为 null/空或含 null 元素
+         */
+        public FilterFieldSpec options(List<String> vals) {
+            if (vals == null || vals.isEmpty()) throw new IllegalArgumentException("options must not be empty");
+            for (String v : vals) if (v == null) throw new IllegalArgumentException("option must not be null");
+            this.options = new ArrayList<String>(vals);
+            return this;
+        }
+
+        /**
+         * 设置默认值（构造与 reset 时写入控件；类型约束见类注释「默认值」段）。
+         *
+         * @param v 默认值（null = 无默认，控件空态）
+         * @return this（链式）
+         */
+        public FilterFieldSpec defaultValue(Object v) {
+            this.defaultValue = v;
+            return this;
+        }
+
+        /** 字段标签（collectParams 的键）。 */
+        public String getLabel() { return label; }
+        /** 控件类型。 */
+        public Type getType() { return type; }
+        /** SELECT 选项（防御性拷贝；未设置为 null）。 */
+        public List<String> getOptions() { return options == null ? null : new ArrayList<String>(options); }
+        /** 默认值（未设置为 null）。 */
+        public Object getDefaultValue() { return defaultValue; }
+    }
+
+    /** 单字段装配结果：控件 + 复位值（默认值经类型解析归一）。 */
+    private static final class ControlBuilt {
+        final Component control;
+        final Object resetValue;
+        ControlBuilt(Component control, Object resetValue) {
+            this.control = control;
+            this.resetValue = resetValue;
+        }
+    }
+
+    // ==================== 状态 ====================
+
+    /** 字段规格快照（构造序）。 */
+    private final List<FilterFieldSpec> specs;
+    /** 标签 → 控件（构造序）。 */
+    private final Map<String, Component> controls = new LinkedHashMap<String, Component>();
+    /** 标签 → 复位值（构造期解析归一后的默认值）。 */
+    private final Map<String, Object> resetValues = new LinkedHashMap<String, Object>();
+    /** 查询回调（查询按钮/回车/reset 后触发）。 */
+    private Runnable onQuery;
+    /** 值变化回调（TEXT/DATE 用户变更触发；SELECT 限制见类注释）。 */
+    private Runnable onParamsChanged;
+    /** 程序写值守卫：构造应用默认值与 reset 期间抑制 onParamsChanged。 */
+    private boolean mutating;
+    /** 查询按钮（PRIMARY；自检/测试定位用字段，树内 DatePicker 另有内嵌按钮不可按类型 BFS）。 */
+    private final AstButton queryButton;
+    /** 重置按钮（DEFAULT）。 */
+    private final AstButton resetButton;
+
+    // ==================== 构造与装配 ====================
+
+    /**
+     * 创建筛选条：按 specs 顺序生成「标签+控件」栅格（每行至多 4 字段，超出换行）+
+     * 查询（PRIMARY）/重置（DEFAULT）按钮。
+     *
+     * @param specs 字段规格（可变参数；元素非 null；SELECT 须已 options）
+     * @throws IllegalArgumentException specs 为 null、元素为 null、SELECT 缺 options，
+     *                                  或默认值与类型不符（消息附标签与值）
+     */
+    public AstFilterBar(FilterFieldSpec... specs) {
+        if (specs == null) throw new IllegalArgumentException("specs must not be null");
+        this.specs = new ArrayList<FilterFieldSpec>();
+        for (FilterFieldSpec s : specs) {
+            if (s == null) throw new IllegalArgumentException("spec must not be null");
+            this.specs.add(s);
+        }
+        setLayout(new BorderLayout());
+        setOpaque(false);
+
+        // 标签统一宽度：取最宽标签（含全角冒号）度量，行内左对齐、随控件高垂直居中
+        int labelWidth = 0;
+        for (FilterFieldSpec s : this.specs) {
+            labelWidth = Math.max(labelWidth, new JLabel(s.getLabel() + "：").getPreferredSize().width);
+        }
+        if (!this.specs.isEmpty()) {
+            assertContrast(theme().getTextRegular(), theme().getFillBlank(), "AstFilterBar label");
+        }
+
+        AstGrid grid = new AstGrid(Math.max(1, Math.min(this.specs.size(), 4)));
+        for (FilterFieldSpec s : this.specs) {
+            ControlBuilt built = createControl(s);
+            controls.put(s.getLabel(), built.control);
+            resetValues.put(s.getLabel(), built.resetValue);
+
+            JLabel lbl = new JLabel(s.getLabel() + "：");
+            lbl.setFont(theme().getFontBase());
+            lbl.setForeground(theme().getTextRegular());
+            JPanel labelCell = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+            labelCell.setOpaque(false);
+            labelCell.setPreferredSize(new Dimension(labelWidth, built.control.getPreferredSize().height));
+            labelCell.add(lbl);
+
+            JPanel unit = new JPanel(new BorderLayout(theme().getSpaceInline(), 0));
+            unit.setOpaque(false);
+            unit.add(labelCell, BorderLayout.WEST);
+            unit.add(built.control, BorderLayout.CENTER);
+            grid.add(unit);
+        }
+
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, theme().getSpaceInline(), 0));
+        buttons.setOpaque(false);
+        buttons.setBorder(new EmptyBorder(0, theme().getSpaceMd(), 0, 0));
+        AstButton queryBtn = new AstButton(AstMessages.get("filterbar.query"), AstButton.PRIMARY, false);
+        queryBtn.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) { fireQuery(); }
+        });
+        AstButton resetBtn = new AstButton(AstMessages.get("filterbar.reset"), AstButton.DEFAULT, false);
+        resetBtn.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) { reset(); }
+        });
+        buttons.add(queryBtn);
+        buttons.add(resetBtn);
+        this.queryButton = queryBtn;
+        this.resetButton = resetBtn;
+
+        add(grid, BorderLayout.CENTER);
+        add(buttons, BorderLayout.EAST);
+
+        // 默认值落位（构造期 onParamsChanged 尚未注册；守卫为语义完备而设）
+        applyDefaults();
+    }
+
+    /** 按规格创建控件并接线（值变化/回车查询），解析默认值为复位形态。 */
+    private ControlBuilt createControl(FilterFieldSpec spec) {
+        switch (spec.getType()) {
+            case TEXT:
+            case NUMBER: {
+                AstInput in = new AstInput("");
+                wireTextField(in);
+                String resetText = "";
+                if (spec.getDefaultValue() != null) {
+                    resetText = spec.getType() == FilterFieldSpec.Type.NUMBER
+                            ? normalizeNumberDefault(spec) : String.valueOf(spec.getDefaultValue());
+                }
+                return new ControlBuilt(in, resetText);
+            }
+            case SELECT: {
+                if (spec.getOptions() == null || spec.getOptions().isEmpty()) {
+                    throw new IllegalArgumentException("SELECT spec needs options: " + spec.getLabel());
+                }
+                AstSelect sel = new AstSelect(spec.getOptions().toArray(new String[0]));
+                // AstSelect 无公开选中变化监听——onParamsChanged 不覆盖 SELECT（类注释已注）
+                String resetSel = null;
+                if (spec.getDefaultValue() != null) {
+                    resetSel = String.valueOf(spec.getDefaultValue());
+                    if (!spec.getOptions().contains(resetSel)) {
+                        throw new IllegalArgumentException("SELECT defaultValue must be one of options: "
+                                + spec.getLabel() + " = " + resetSel);
+                    }
+                }
+                return new ControlBuilt(sel, resetSel);
+            }
+            case DATE: {
+                AstDatePicker dp = new AstDatePicker();
+                dp.setDateChangeListener(new java.util.function.Consumer<LocalDate>() {
+                    public void accept(LocalDate d) { fireParamsChanged(); }
+                });
+                LocalDate resetDate = spec.getDefaultValue() == null ? null : normalizeDateDefault(spec);
+                return new ControlBuilt(dp, resetDate);
+            }
+            default:
+                throw new IllegalArgumentException("unknown filter type: " + spec.getType());
+        }
+    }
+
+    /** TEXT/NUMBER 控件接线：内嵌文本框 DocumentListener→onParamsChanged、回车 Action→onQuery。 */
+    private void wireTextField(AstInput in) {
+        JTextComponent inner = findTextComponent(in);
+        if (inner == null) return;
+        inner.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            public void insertUpdate(javax.swing.event.DocumentEvent e) { onTextTouched(); }
+            public void removeUpdate(javax.swing.event.DocumentEvent e) { onTextTouched(); }
+            public void changedUpdate(javax.swing.event.DocumentEvent e) { onTextTouched(); }
+        });
+        if (inner instanceof javax.swing.JTextField) {
+            ((javax.swing.JTextField) inner).addActionListener(new ActionListener() {
+                public void actionPerformed(ActionEvent e) { fireQuery(); }
+            });
+        }
+    }
+
+    /** 文本变化统一入口：程序写值守卫（构造默认值/reset 不触发 onParamsChanged）。 */
+    private void onTextTouched() {
+        if (!mutating) fireParamsChanged();
+    }
+
+    /** BFS 定位容器子树中首个文本组件（AstInput 内嵌 JTextField 才是文档/动作事件源）。 */
+    private static JTextComponent findTextComponent(Container root) {
+        java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+        q.add(root);
+        while (!q.isEmpty()) {
+            Component c = q.poll();
+            if (c instanceof JTextComponent) return (JTextComponent) c;
+            if (c instanceof Container) {
+                for (Component ch : ((Container) c).getComponents()) q.add(ch);
+            }
+        }
+        return null;
+    }
+
+    // ==================== 默认值解析 ====================
+
+    /** NUMBER 默认值归一为文本：Number → 干净数字串；String → 校验可解析（IAE 附值）。 */
+    private static String normalizeNumberDefault(FilterFieldSpec spec) {
+        Object v = spec.getDefaultValue();
+        if (v instanceof Number) {
+            double d = ((Number) v).doubleValue();
+            if (d == Math.rint(d) && !Double.isInfinite(d) && Math.abs(d) < 1e15) {
+                return String.valueOf((long) d);
+            }
+            return String.valueOf(d);
+        }
+        String s = String.valueOf(v);
+        try {
+            Double.parseDouble(s.trim());
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(
+                    "NUMBER defaultValue must be numeric: " + spec.getLabel() + " = " + s);
+        }
+        return s;
+    }
+
+    /** DATE 默认值归一：LocalDate 原样；String 须 yyyy-MM-dd（IAE 附值）。 */
+    private static LocalDate normalizeDateDefault(FilterFieldSpec spec) {
+        Object v = spec.getDefaultValue();
+        if (v instanceof LocalDate) return (LocalDate) v;
+        if (v instanceof String) {
+            try {
+                return LocalDate.parse(((String) v).trim());
+            } catch (Exception e) {
+                throw new IllegalArgumentException(
+                        "DATE defaultValue must be yyyy-MM-dd: " + spec.getLabel() + " = " + v);
+            }
+        }
+        throw new IllegalArgumentException(
+                "DATE defaultValue must be LocalDate or yyyy-MM-dd String: " + spec.getLabel() + " = " + v);
+    }
+
+    /** 按复位值批量写回控件（构造/reset 共用；mutating 守卫抑制逐字段变更事件）。 */
+    private void applyDefaults() {
+        mutating = true;
+        try {
+            for (FilterFieldSpec s : specs) {
+                applyResetValue(s, resetValues.get(s.getLabel()));
+            }
+        } finally {
+            mutating = false;
+        }
+    }
+
+    private void applyResetValue(FilterFieldSpec s, Object v) {
+        Component c = controls.get(s.getLabel());
+        switch (s.getType()) {
+            case TEXT:
+            case NUMBER:
+                ((AstInput) c).setText(v == null ? "" : (String) v);
+                break;
+            case SELECT:
+                if (v == null) ((AstSelect) c).clearSelection();
+                else ((AstSelect) c).setSelectedValue(v);
+                break;
+            case DATE:
+                if (v == null) ((AstDatePicker) c).clear();
+                else ((AstDatePicker) c).setDate((LocalDate) v);
+                break;
+            default:
+                throw new IllegalArgumentException("unknown filter type: " + s.getType());
+        }
+    }
+
+    // ==================== 公共 API ====================
+
+    /**
+     * 收集当前筛选参数（标签 → 当前值；值类型见类注释「控件装配与值类型」）。
+     * 空值（TEXT/NUMBER 空白、SELECT 未选、DATE 未选）不含该键。
+     *
+     * @return 参数快照（构造序 LinkedHashMap；永不为 null）
+     */
+    public Map<String, Object> collectParams() {
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        for (FilterFieldSpec s : specs) {
+            Component c = controls.get(s.getLabel());
+            switch (s.getType()) {
+                case TEXT: {
+                    String v = ((FormValueProvider) c).getFormValue().trim();
+                    if (!v.isEmpty()) out.put(s.getLabel(), v);
+                    break;
+                }
+                case NUMBER: {
+                    String t = ((FormValueProvider) c).getFormValue().trim();
+                    if (t.isEmpty()) break;
+                    try {
+                        out.put(s.getLabel(), Double.valueOf(Double.parseDouble(t)));
+                    } catch (NumberFormatException e) {
+                        out.put(s.getLabel(), t);   // 非数字：原始串透传（宽松筛选，见类注释）
+                    }
+                    break;
+                }
+                case SELECT: {
+                    Object v = ((AstSelect) c).getSelectedValue();
+                    if (v != null) out.put(s.getLabel(), v);
+                    break;
+                }
+                case DATE: {
+                    LocalDate d = ((AstDatePicker) c).getDate();
+                    if (d != null) out.put(s.getLabel(), d);
+                    break;
+                }
+                default:
+                    throw new IllegalArgumentException("unknown filter type: " + s.getType());
+            }
+        }
+        return out;
+    }
+
+    /**
+     * 复位：全部控件回默认值（无默认即空态）并触发一次 {@code onQuery}
+     * （批量复位不逐字段触发 onParamsChanged——见类注释「事件接线」）。
+     */
+    public void reset() {
+        applyDefaults();
+        fireQuery();
+    }
+
+    /**
+     * 设置查询回调：查询按钮点击、TEXT/NUMBER 回车、{@link #reset()} 完成后触发。
+     *
+     * @param r 回调（null = 清除）
+     */
+    public void setOnQuery(Runnable r) { this.onQuery = r; }
+
+    /**
+     * 设置值变化回调：TEXT/NUMBER 文本变化、DATE 用户选值触发（SELECT 不触发，见类注释）。
+     *
+     * @param r 回调（null = 清除）
+     */
+    public void setOnParamsChanged(Runnable r) { this.onParamsChanged = r; }
+
+    private void fireQuery() {
+        if (onQuery != null) onQuery.run();
+    }
+
+    private void fireParamsChanged() {
+        if (onParamsChanged != null) onParamsChanged.run();
+    }
+
+    // ==================== 自检（java -ea）====================
+
+    /** 自检入口：规格守卫、控件装配数与类型、collectParams 值类型与空值排除、
+     *  reset 回默认并触发 onQuery（不触发 onParamsChanged）、查询/重置按钮路径、
+     *  回车触发、onParamsChanged 文本变化触发、i18n 双语、离屏绘制烟雾。 */
+    public static void main(String[] args) {
+        new AstFilterBar(new FilterFieldSpec("自检", FilterFieldSpec.Type.TEXT)).selfCheck();
+    }
+
+    /** 自检主体（{@code AstForm} 同款范式：断言用例现场自建实例，不依赖宿主 this）。 */
+    @Override
+    protected void selfCheck() {
+        // ---- ⑴ 规格守卫 ----
+        boolean threw = false;
+        try { new AstFilterBar((FilterFieldSpec[]) null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "null specs"; threw = false;
+        try { new AstFilterBar(new FilterFieldSpec("a", FilterFieldSpec.Type.TEXT), null); }
+        catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "null spec 元素"; threw = false;
+        try { new FilterFieldSpec(null, FilterFieldSpec.Type.TEXT); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "null label"; threw = false;
+        try { new FilterFieldSpec("a", null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "null type"; threw = false;
+        try { new AstFilterBar(new FilterFieldSpec("s", FilterFieldSpec.Type.SELECT)); }
+        catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "SELECT 缺 options"; threw = false;
+        try { new FilterFieldSpec("s", FilterFieldSpec.Type.SELECT).options(new ArrayList<String>()); }
+        catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "空 options"; threw = false;
+        try { new AstFilterBar(new FilterFieldSpec("d", FilterFieldSpec.Type.DATE).defaultValue("2026/01/01")); }
+        catch (IllegalArgumentException e) { threw = String.valueOf(e.getMessage()).contains("2026/01/01"); }
+        assert threw : "DATE 坏默认值应 IAE 附值"; threw = false;
+        try { new AstFilterBar(new FilterFieldSpec("n", FilterFieldSpec.Type.NUMBER).defaultValue("abc")); }
+        catch (IllegalArgumentException e) { threw = String.valueOf(e.getMessage()).contains("abc"); }
+        assert threw : "NUMBER 坏默认值应 IAE 附值"; threw = false;
+        try { new AstFilterBar(new FilterFieldSpec("s", FilterFieldSpec.Type.SELECT)
+                .options(java.util.Arrays.asList("甲", "乙")).defaultValue("丙")); }
+        catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "SELECT 默认值不在 options 应 IAE";
+
+        // ---- ⑵ 装配：控件数与类型（含默认值落位） ----
+        final AstFilterBar bar = new AstFilterBar(
+                new FilterFieldSpec("关键字", FilterFieldSpec.Type.TEXT).defaultValue("轴承"),
+                new FilterFieldSpec("状态", FilterFieldSpec.Type.SELECT)
+                        .options(java.util.Arrays.asList("启用", "停用")).defaultValue("停用"),
+                new FilterFieldSpec("日期", FilterFieldSpec.Type.DATE),
+                new FilterFieldSpec("数量", FilterFieldSpec.Type.NUMBER));
+        assert countInstances(bar, AstInput.class) == 2
+                : "TEXT+NUMBER 应装配 2 个 AstInput, got " + countInstances(bar, AstInput.class);
+        assert countInstances(bar, AstSelect.class) == 1 : "SELECT 应装配 1 个 AstSelect";
+        assert countInstances(bar, AstDatePicker.class) == 1 : "DATE 应装配 1 个 AstDatePicker";
+        assert bar.queryButton != null && bar.queryButton.getType() == AstButton.PRIMARY
+                : "查询按钮应为 PRIMARY";
+        assert bar.resetButton != null && bar.resetButton.getType() == AstButton.DEFAULT
+                : "重置按钮应为 DEFAULT";
+        assert AstMessages.get("filterbar.query").equals(bar.queryButton.getText())
+                : "查询按钮文案应走 i18n: " + bar.queryButton.getText();
+        assert AstMessages.get("filterbar.reset").equals(bar.resetButton.getText())
+                : "重置按钮文案应走 i18n";
+
+        // ---- ⑶ collectParams：默认态（TEXT/SELECT 有默认，DATE/NUMBER 空） ----
+        Map<String, Object> p0 = bar.collectParams();
+        assert p0.size() == 2 : "默认态应收集 2 键（关键字/状态）, got " + p0;
+        assert "轴承".equals(p0.get("关键字")) : "TEXT 默认值, got " + p0.get("关键字");
+        assert "停用".equals(p0.get("状态")) : "SELECT 默认值, got " + p0.get("状态");
+
+        // ---- ⑷ collectParams：全类型赋值与值类型 ----
+        ((FormValueProvider) controlOf(bar, "关键字")).setFormValue("  SKF  ");
+        ((AstSelect) controlOf(bar, "状态")).setSelectedValue("启用");
+        ((AstDatePicker) controlOf(bar, "日期")).setDate(LocalDate.of(2026, 9, 30));
+        ((FormValueProvider) controlOf(bar, "数量")).setFormValue("18");
+        Map<String, Object> p1 = bar.collectParams();
+        assert p1.size() == 4 : "全赋值应收集 4 键, got " + p1;
+        assert "SKF".equals(p1.get("关键字")) : "TEXT 应去空白, got '" + p1.get("关键字") + "'";
+        assert "启用".equals(p1.get("状态")) : "SELECT 选值";
+        assert LocalDate.of(2026, 9, 30).equals(p1.get("日期")) : "DATE 值应为 LocalDate, got " + p1.get("日期");
+        assert Double.valueOf(18.0).equals(p1.get("数量")) : "NUMBER 可解析应为 Double, got " + p1.get("数量");
+
+        // 空值排除与宽松 NUMBER
+        ((FormValueProvider) controlOf(bar, "关键字")).setFormValue("   ");
+        ((FormValueProvider) controlOf(bar, "数量")).setFormValue("abc");
+        Map<String, Object> p2 = bar.collectParams();
+        assert !p2.containsKey("关键字") : "TEXT 空白应不含键";
+        assert "abc".equals(p2.get("数量")) : "NUMBER 非数字应原串透传, got " + p2.get("数量");
+
+        // ---- ⑸ reset：回默认 + onQuery 恰一次 + onParamsChanged 不触发 ----
+        final int[] queryCount = {0};
+        final int[] changeCount = {0};
+        bar.setOnQuery(new Runnable() { public void run() { queryCount[0]++; } });
+        bar.setOnParamsChanged(new Runnable() { public void run() { changeCount[0]++; } });
+        int beforeQuery = queryCount[0];
+        int beforeChange = changeCount[0];
+        bar.reset();
+        assert "轴承".equals(bar.collectParams().get("关键字")) : "reset 应回 TEXT 默认";
+        assert "停用".equals(bar.collectParams().get("状态")) : "reset 应回 SELECT 默认";
+        assert !bar.collectParams().containsKey("日期") : "reset 应清空无默认 DATE";
+        assert queryCount[0] == beforeQuery + 1
+                : "reset 应触发 onQuery 恰一次, got +" + (queryCount[0] - beforeQuery);
+        assert changeCount[0] == beforeChange
+                : "reset 不应逐字段触发 onParamsChanged, got +" + (changeCount[0] - beforeChange);
+
+        // 查询/重置按钮路径（AstButton.doClick 同步触发）+ onParamsChanged 文本变化。
+        // 口径：onParamsChanged 按文档事件触发（setText 换串 = remove+insert 两个事件），
+        // 去抖归调用方（Task C 可选接 Debouncer）——此处断言「有触发」而非精确次数。
+        ((FormValueProvider) controlOf(bar, "关键字")).setFormValue("X");
+        assert changeCount[0] - beforeChange >= 1
+                : "文本变化应触发 onParamsChanged, got +" + (changeCount[0] - beforeChange);
+        bar.queryButton.doClick();
+        assert queryCount[0] == beforeQuery + 2 : "查询按钮应触发 onQuery";
+        bar.resetButton.doClick();
+        assert queryCount[0] == beforeQuery + 3 : "重置按钮应触发 onQuery（经 reset）";
+        assert "轴承".equals(bar.collectParams().get("关键字")) : "重置按钮应回默认";
+
+        // ---- ⑹ i18n 英文（新构造现场解析） ----
+        AstMessages.setLocale(java.util.Locale.ENGLISH);
+        try {
+            AstFilterBar en = new AstFilterBar(new FilterFieldSpec("kw", FilterFieldSpec.Type.TEXT));
+            assert "Query".equals(en.queryButton.getText())
+                    : "en 查询文案, got " + en.queryButton.getText();
+            assert "Reset".equals(en.resetButton.getText()) : "en 重置文案";
+        } finally {
+            AstMessages.setLocale(java.util.Locale.SIMPLIFIED_CHINESE);
+        }
+
+        // ---- ⑺ 离屏绘制烟雾（触发控件主题绘制路径） ----
+        bar.setSize(640, 64);
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
+                640, 64, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D gg = img.createGraphics();
+        try { bar.paint(gg); } finally { gg.dispose(); }
+
+        // ---- ⑻ 回车触发 onQuery（真实按键事件路径，AstDialog selfCheck 同款投递） ----
+        final Throwable[] err = {null};
+        try {
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                javax.swing.JFrame f = new javax.swing.JFrame("FilterBar SC");
+                f.setDefaultCloseOperation(javax.swing.JFrame.DISPOSE_ON_CLOSE);
+                f.getContentPane().setLayout(new BorderLayout());
+                f.getContentPane().add(bar, BorderLayout.CENTER);
+                f.setSize(700, 120);
+                f.setVisible(true);
+            }});
+
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                JTextComponent inner = findTextComponent((Container) controlOf(bar, "关键字"));
+                assert inner != null : "应能定位 TEXT 内嵌文本框";
+                inner.requestFocusInWindow();
+            }});
+            Thread.sleep(150);
+            int beforeEnter = queryCount[0];
+            JTextComponent inner2 = findTextComponent((Container) controlOf(bar, "关键字"));
+            java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue().postEvent(
+                    new java.awt.event.KeyEvent(inner2, java.awt.event.KeyEvent.KEY_PRESSED,
+                            System.currentTimeMillis(), 0, java.awt.event.KeyEvent.VK_ENTER, '\n'));
+            Thread.sleep(250);
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() { } });
+            assert queryCount[0] > beforeEnter : "TEXT 回车应触发 onQuery（+" + (queryCount[0] - beforeEnter) + "）";
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                java.awt.Window w = javax.swing.SwingUtilities.windowForComponent(bar);
+                if (w != null) w.dispose();
+            }});
+        } catch (Throwable t) {
+            err[0] = t;
+        }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+
+        System.out.println("AstFilterBar self-check OK");
+    }
+
+    /** 自检辅助：子树内某类型实例计数（含嵌套容器）。 */
+    private static int countInstances(Container root, Class<?> type) {
+        int n = 0;
+        java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+        q.add(root);
+        while (!q.isEmpty()) {
+            Component c = q.poll();
+            if (type.isInstance(c)) n++;
+            if (c instanceof Container) {
+                for (Component ch : ((Container) c).getComponents()) q.add(ch);
+            }
+        }
+        return n;
+    }
+
+    /** 自检辅助：按标签取控件。 */
+    private static Component controlOf(AstFilterBar bar, String label) {
+        return bar.controls.get(label);
+    }
+}
