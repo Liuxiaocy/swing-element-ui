@@ -1495,6 +1495,7 @@ public class AstMenu extends AstInteractiveComponent {
             mh.addMenuItem("File", null);
             mh.addMenuItem("Editxx", null);
             mh.setSize(520, 40);
+            mh.ensureItemChannel("hover_1", theme().getAnimFast());   // perf2-lazy：先补注册（含脏区）
             mh.anim.get("hover_1").go(0f, 1f);   // 首帧 0（无淡染）
             mh.anim.get("hover_1").stop();   // 冻结帧值，隔离真实时钟 tick
             Rectangle h1r = mh.entryHoverDirtyBounds(1);
@@ -1546,6 +1547,7 @@ public class AstMenu extends AstInteractiveComponent {
                     : "menu 竖向指示器两帧差分应限于脏区 " + vDirty;
             // 子项行带（取非选中子行 sh_1_1——选中子行恒 activeFill 不随 sh 变化）
             Rectangle s1r = mv.subHoverDirtyBounds(1, 1);
+            mv.ensureItemChannel("sh_1_1", theme().getAnimFast());   // perf2-lazy：先补注册（含脏区）
             mv.anim.get("sh_1_1").go(0f, 1f);
             mv.anim.get("sh_1_1").stop();   // 冻结帧值，隔离真实时钟 tick
             java.awt.image.BufferedImage s1 = paintToImageMn(mv);
