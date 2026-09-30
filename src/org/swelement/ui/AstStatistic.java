@@ -177,7 +177,13 @@ public class AstStatistic extends AstDisplayComponent {
             int textW = big.stringWidth(text);
             if (delta != null && delta != 0d) {
                 boolean up = delta > 0;
-                Color dc = up ? theme().getSuccess() : theme().getDanger();
+                // delta 色 ensureContrast 派生（AA 修复 2026-09-30）：生 success/danger 对
+                // 白底仅 ~2.0:1/3.1:1 不达非文字 3:1 更不达文本 4.5:1——角标含 % 文本
+                // （有文字语义），按文本档派生；AstKpiBoard 的 DeltaBadge 同策略先例
+                Color dc = org.swelement.core.ElementTheme.ensureContrast(
+                        up ? theme().getSuccess() : theme().getDanger(),
+                        theme().getFillBlank(), 4.5f);
+                assertContrast(dc, theme().getFillBlank(), "AstStatistic delta 角标");
                 int tx = pad + textW + theme().getSpaceXs();
                 int triCy = y + big.getAscent() - big.getAscent() / 3;
                 g2.setColor(dc);
@@ -220,16 +226,21 @@ public class AstStatistic extends AstDisplayComponent {
         st.setSize(200, 120);
         assert "#12,345.6".substring(1).equals(df.format(12345.6)) : "格式化基准自证";
 
-        // ① 数值与角标渲染：success 三角像素出现
+        // ① 数值与角标渲染：派生 success 三角像素出现（AA 修复后色 = ensureContrast 派生，
+        // 与绘制路径同式；断言对比度而非原色——原色对白底 2.0:1 正是本修复的靶）
         st.setDelta(12.3);
         BufferedImage img = render(st);
-        assert countColor(img, theme().getSuccess()) > 0 : "正 delta 应有 success 三角";
+        Color expectUp = org.swelement.core.ElementTheme.ensureContrast(
+                theme().getSuccess(), theme().getFillBlank(), 4.5f);
+        assert countColor(img, expectUp) > 0 : "正 delta 应有派生 success 三角";
         assert countColor(img, theme().getTextPrimary()) > 0 : "数值文字应有主文字色像素";
 
-        // ② 负角标 danger
+        // ② 负角标 danger（派生色，同 ① 口径）
         st.setDelta(-3.5);
         img = render(st);
-        assert countColor(img, theme().getDanger()) > 0 : "负 delta 应有 danger 三角";
+        Color expectDown = org.swelement.core.ElementTheme.ensureContrast(
+                theme().getDanger(), theme().getFillBlank(), 4.5f);
+        assert countColor(img, expectDown) > 0 : "负 delta 应有派生 danger 三角";
 
         // ③ setValue 滚动（禁用动画直接落终值）
         boolean prev = org.swelement.core.Animator.isAnimationsEnabled();
@@ -256,7 +267,7 @@ public class AstStatistic extends AstDisplayComponent {
         st.clearDelta();
         img = render(st);
         assert countColor(img, theme().getSuccess()) == 0
-                && countColor(img, theme().getDanger()) == 0 : "clearDelta 后无角标";
+                && countColor(img, expectDown) == 0 : "clearDelta 后无角标";
 
         // ⑥ 文字对比度（fillBlank 面）：标签色按可访问性策略解析后须达标
         assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "statistic 数值", 4.5f);
