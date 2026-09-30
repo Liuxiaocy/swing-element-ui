@@ -103,6 +103,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | ControlChart 控制图（SPC） | [文档](docs/components/controlchart.md) | Showcase·图表 |
 | CrudPage 增删改查页 | [文档](docs/components/crudpage.md) | Showcase·聚合组件 |
 | DatePicker 日期选择 | [文档](docs/components/datepicker.md) | Showcase·表单 |
+| DeviceMonitorView 设备监控墙 | [文档](docs/components/devicemonitorview.md) | Showcase·聚合组件 |
 | Dialog 对话框 | — | — |
 | Divider 分割线 | — | — |
 | Drawer 抽屉 | — | — |
@@ -137,6 +138,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | Select 选择器 | [文档](docs/components/select.md) | Showcase·表单 |
 | Slider 滑块 | [文档](docs/components/slider.md) | Showcase·表单 |
 | Sparkline 迷你图 | [文档](docs/components/sparkline.md) | Showcase·图表 |
+| SpcAnalysisPage SPC 分析页 | [文档](docs/components/spcanalysispage.md) | Showcase·聚合组件 |
 | Statistic 统计数值 | [文档](docs/components/statistic.md) | Showcase·数据展示 |
 | Steps 步骤条 | [文档](docs/components/steps.md) | Showcase·导航 |
 | Switch 开关 | [文档](docs/components/switch.md) | Showcase·表单 |

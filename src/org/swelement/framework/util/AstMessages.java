@@ -417,6 +417,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.crudpage", "增删改查页");
         DEFAULTS.put("demo.component.date-picker", "日期选择器");
         DEFAULTS.put("demo.component.descriptions", "描述列表");
+        DEFAULTS.put("demo.component.devicemonitor", "设备监控墙");
         DEFAULTS.put("demo.component.dialog", "对话框");
         DEFAULTS.put("demo.component.divider", "分割线");
         DEFAULTS.put("demo.component.drawer", "抽屉");
@@ -460,6 +461,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.select", "选择器");
         DEFAULTS.put("demo.component.slider", "滑动输入条");
         DEFAULTS.put("demo.component.sparkline", "迷你图");
+        DEFAULTS.put("demo.component.spcpage", "SPC 分析页");
         DEFAULTS.put("demo.component.split-button", "拆分按钮");
         DEFAULTS.put("demo.component.statistic", "统计数值");
         DEFAULTS.put("demo.component.steps", "步骤条");
@@ -555,6 +557,27 @@ public final class AstMessages {
         DEFAULTS.put("demo.descriptions.remark", "OP40 外协热处理延误 4 小时，已通知计划员调整后续工序排程并同步追补班次");
         DEFAULTS.put("demo.descriptions.section", "描述列表（工单详情键值对 · 边框 / 无边框 · 跨列）");
         DEFAULTS.put("demo.descriptions.wo", "工单 {0}");
+        // 设备监控墙页（AstDeviceMonitorView；单位取国际符号 % / ℃ / MPa / m/s / m/min / s 不翻译）
+        DEFAULTS.put("demo.devicemonitor.section", "设备监控墙（8 设备 3 列卡墙 · 四态徽标 · 单指标滚动 / 多指标紧凑行 · trend · 实时更新）");
+        DEFAULTS.put("demo.devicemonitor.hint-status", "状态四态 token 系 AA 派生色（圆点 + 状态文字同墨色）：运行中 = success 系 / 待机 = info 系 / 故障 = danger 系 / 离线 = textSecondary 系");
+        DEFAULTS.put("demo.devicemonitor.hint-metrics", "单指标卡内嵌 Statistic（400ms 数值滚动 + sparkline）；多指标卡自绘紧凑指标行（label 左 · value/unit 右，直接落值重绘）；trend 随 updateMetric 尾追");
+        DEFAULTS.put("demo.devicemonitor.hint-live", "「实时更新」开启后 800ms 随机扰动 updateMetric 单点更新（不重建卡；关闭即停表）；故障卡点击弹 warning toast（setOnDeviceClick 回传 deviceId）");
+        DEFAULTS.put("demo.devicemonitor.live", "实时更新");
+        DEFAULTS.put("demo.devicemonitor.fault-toast", "{0}（{1}）处于故障状态，请派工检修");
+        DEFAULTS.put("demo.devicemonitor.dev-cnc", "CNC 加工中心");
+        DEFAULTS.put("demo.devicemonitor.dev-agv", "AGV 运输车");
+        DEFAULTS.put("demo.devicemonitor.dev-oven", "热处理炉");
+        DEFAULTS.put("demo.devicemonitor.dev-air", "气源机组");
+        DEFAULTS.put("demo.devicemonitor.dev-inspect", "在线检测台");
+        DEFAULTS.put("demo.devicemonitor.dev-assembly", "装配线");
+        DEFAULTS.put("demo.devicemonitor.dev-washer", "清洗机");
+        DEFAULTS.put("demo.devicemonitor.dev-conveyor", "输送线");
+        DEFAULTS.put("demo.devicemonitor.m-load", "主轴负载");
+        DEFAULTS.put("demo.devicemonitor.m-speed", "速度");
+        DEFAULTS.put("demo.devicemonitor.m-furnace", "炉温");
+        DEFAULTS.put("demo.devicemonitor.m-oxygen", "氧含量");
+        DEFAULTS.put("demo.devicemonitor.m-pressure", "供气压力");
+        DEFAULTS.put("demo.devicemonitor.m-takt", "节拍");
         DEFAULTS.put("demo.dialog.btn-cancel", "取 消");
         DEFAULTS.put("demo.dialog.btn-ok", "确 定");
         DEFAULTS.put("demo.dialog.open", "打开对话框");
@@ -827,6 +850,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.crudpage", "crud page 列表 增删改查 双模式 异步 loader 筛选 脏行 dirtybar");
         DEFAULTS.put("demo.keywords.date-picker", "date picker 日期选择 calendar range");
         DEFAULTS.put("demo.keywords.descriptions", "descriptions 描述列表 键值 工单详情 详情");
+        DEFAULTS.put("demo.keywords.devicemonitor", "device monitor 设备监控 机台 状态 四态 实时 updateMetric 车间 监控墙");
         DEFAULTS.put("demo.keywords.dialog", "dialog 对话框 modal 模态");
         DEFAULTS.put("demo.keywords.divider", "divider 分割线 分隔");
         DEFAULTS.put("demo.keywords.drawer", "drawer 抽屉 滑出");
@@ -870,6 +894,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.select", "select 选择器 下拉 multiple filterable");
         DEFAULTS.put("demo.keywords.slider", "slider 滑块 滑杆 滑动输入条");
         DEFAULTS.put("demo.keywords.sparkline", "sparkline chart 迷你图 走势 趋势线 sparkbar");
+        DEFAULTS.put("demo.keywords.spcpage", "spc analysis page 判异 规格限 模式切换 过程能力 Cp Cpk 工作台");
         DEFAULTS.put("demo.keywords.split-button", "split button 拆分按钮");
         DEFAULTS.put("demo.keywords.statistic", "statistic 统计 数值 指标 delta");
         DEFAULTS.put("demo.keywords.steps", "steps 步骤条 流程");
@@ -1176,6 +1201,19 @@ public final class AstMessages {
         DEFAULTS.put("demo.slider.echo-init", "送丝速度：40");
         DEFAULTS.put("demo.slider.section", "滑块（正常 / 禁用）");
         DEFAULTS.put("demo.slider.tip", "拖动滑块，addChangeListener 实时回显（高频回调轻量刷新）");
+        // SPC 分析页（AstSpcAnalysisPage；模式 / 规则 / 规格限为 SPC 标准记号不翻译）
+        DEFAULTS.put("demo.spcpage.section", "SPC 质量分析工作台（30 点样本 · 三模式切换 · 规格限参考线 · 判异清单 + 过程能力联动）");
+        DEFAULTS.put("demo.spcpage.hint-mode", "顶部分段切换 I-MR ↔ X̄-R ↔ I：切换自身先解除互斥轴再落地（全程无 IAE）；X̄-R 默认子组 n=5（30 点恰 6 组）");
+        DEFAULTS.put("demo.spcpage.hint-panels", "底部联动收口：左判异清单三列（样本号 / 规则 / 说明）行数 ≡ 底层 getViolations；右过程能力五项随模式 / 规格限 / 规则集重算");
+        DEFAULTS.put("demo.spcpage.hint-spec", "setLslUsl(9.8, 10.2)：主图叠加 USL/LSL 默认墨色虚线参考线（与组件控制线互不干扰），能力面板出现 Cp/Cpk 行");
+        DEFAULTS.put("demo.spcpage.hint-labels", "样本号列经 setSampleLabels 显示时间戳标签 T01–T30（按当前模式序列源下标取用，X̄-R 下为子组号回退数字号）");
+        DEFAULTS.put("demo.spcpage.sample-label", "样本");
+        DEFAULTS.put("demo.spcpage.sample-spike", "含尖峰");
+        DEFAULTS.put("demo.spcpage.sample-drift", "漂移趋势");
+        DEFAULTS.put("demo.spcpage.sample-steady", "稳态平线");
+        DEFAULTS.put("demo.spcpage.rules-label", "判异规则");
+        DEFAULTS.put("demo.spcpage.rules-all", "全四");
+        DEFAULTS.put("demo.spcpage.rules-r1", "仅 R1");
         DEFAULTS.put("demo.splitbutton.disabled-hint", "右侧禁用（setEnabled false）");
         DEFAULTS.put("demo.splitbutton.export-pdf", "导出 PDF");
         DEFAULTS.put("demo.splitbutton.print-preview", "打印预览");
@@ -1823,6 +1861,30 @@ public final class AstMessages {
         "devicemonitor.status.unset",
     };
 
+    /** i18n 批 13 新增键（36；2026-09-30 组合层批三收尾：SpcAnalysisPage/DeviceMonitorView
+     *  演示节——注册表 4 + SPC 分析页节 12 + 设备监控墙节 20。SPC 记号 / 单位为 locale
+     *  中性串；节点内复用 demo.common.ops）：三包齐落断言用。 */
+    private static final String[] BATCH13_KEYS = {
+        "demo.component.spcpage", "demo.component.devicemonitor",
+        "demo.keywords.spcpage", "demo.keywords.devicemonitor",
+        // AstSpcAnalysisPage 演示节（12）
+        "demo.spcpage.section", "demo.spcpage.hint-mode", "demo.spcpage.hint-panels",
+        "demo.spcpage.hint-spec", "demo.spcpage.hint-labels", "demo.spcpage.sample-label",
+        "demo.spcpage.sample-spike", "demo.spcpage.sample-drift", "demo.spcpage.sample-steady",
+        "demo.spcpage.rules-label", "demo.spcpage.rules-all", "demo.spcpage.rules-r1",
+        // AstDeviceMonitorView 演示节（20）
+        "demo.devicemonitor.section", "demo.devicemonitor.hint-status",
+        "demo.devicemonitor.hint-metrics", "demo.devicemonitor.hint-live",
+        "demo.devicemonitor.live", "demo.devicemonitor.fault-toast",
+        "demo.devicemonitor.dev-cnc", "demo.devicemonitor.dev-agv",
+        "demo.devicemonitor.dev-oven", "demo.devicemonitor.dev-air",
+        "demo.devicemonitor.dev-inspect", "demo.devicemonitor.dev-assembly",
+        "demo.devicemonitor.dev-washer", "demo.devicemonitor.dev-conveyor",
+        "demo.devicemonitor.m-load", "demo.devicemonitor.m-speed",
+        "demo.devicemonitor.m-furnace", "demo.devicemonitor.m-oxygen",
+        "demo.devicemonitor.m-pressure", "demo.devicemonitor.m-takt",
+    };
+
     /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 四级取值链 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
     public static void main(String[] args) {
         // ① zh 默认值（基础包 = zh-CN 内容）
@@ -1924,6 +1986,14 @@ public final class AstMessages {
                 : "zh devicemonitor.status.fault=" + get("devicemonitor.status.fault");
         assert "未知".equals(get("devicemonitor.status.unset"))
                 : "zh devicemonitor.status.unset=" + get("devicemonitor.status.unset");
+        // 批 13 锚点（组合层批三收尾 demo：SPC 分析页 / 设备监控墙演示节）
+        assert "SPC 分析页".equals(get("demo.component.spcpage"))
+                : "zh demo.component.spcpage=" + get("demo.component.spcpage");
+        assert "设备监控墙".equals(get("demo.component.devicemonitor"))
+                : "zh demo.component.devicemonitor=" + get("demo.component.devicemonitor");
+        assert "热处理炉（OVEN-02）处于故障状态，请派工检修"
+                .equals(getFmt("demo.devicemonitor.fault-toast", "热处理炉", "OVEN-02"))
+                : "zh demo.devicemonitor.fault-toast=" + getFmt("demo.devicemonitor.fault-toast", "热处理炉", "OVEN-02");
         Locale zhDefault = getLocale();
         assert Locale.SIMPLIFIED_CHINESE.equals(zhDefault) : "默认 locale 应为 zh-CN: " + zhDefault;
 
@@ -2005,6 +2075,11 @@ public final class AstMessages {
                 : "en devicemonitor.status.fault=" + get("devicemonitor.status.fault");
         assert "Unknown".equals(get("devicemonitor.status.unset"))
                 : "en devicemonitor.status.unset=" + get("devicemonitor.status.unset");
+        // 批 13 锚点（组合层批三收尾 demo）
+        assert "SPC analysis page".equals(get("demo.component.spcpage"))
+                : "en demo.component.spcpage=" + get("demo.component.spcpage");
+        assert "Device monitor wall".equals(get("demo.component.devicemonitor"))
+                : "en demo.component.devicemonitor=" + get("demo.component.devicemonitor");
         for (String k : KEYS) {
             String v = get(k);
             if ("pagination.page".equals(k)) {
@@ -2113,6 +2188,9 @@ public final class AstMessages {
         for (String k : BATCH12_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 12 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH13_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 13 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -2152,6 +2230,9 @@ public final class AstMessages {
         }
         for (String k : BATCH12_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 12 键不得为空串: " + k;
+        }
+        for (String k : BATCH13_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 13 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {

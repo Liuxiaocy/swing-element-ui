@@ -19,10 +19,12 @@ import org.swelement.chart.WaferMapData;
 import org.swelement.chart.XYChartData;
 import org.swelement.chart.XYSeries;
 import org.swelement.composite.AstCrudPage;
+import org.swelement.composite.AstDeviceMonitorView;
 import org.swelement.composite.AstFilterBar;
 import org.swelement.composite.AstFormDialog;
 import org.swelement.composite.AstKpiBoard;
 import org.swelement.composite.AstMasterDetailView;
+import org.swelement.composite.AstSpcAnalysisPage;
 import org.swelement.composite.DataLoader;
 import org.swelement.core.AnimatedPopup;
 import org.swelement.core.ElementTheme;
@@ -840,6 +842,11 @@ public class ComponentShowcase {
                 new Supplier<JComponent>() { public JComponent get() { return demoKpiBoard(); } });
         reg(CAT_COMPOSITE, "AstMasterDetailView", AstMessages.get("demo.component.masterview"), AstMessages.get("demo.keywords.masterview"),
                 new Supplier<JComponent>() { public JComponent get() { return demoMasterDetailView(); } });
+        // 批三收尾（2026-09-30）：SPC 分析工作台 + 设备监控墙两节
+        reg(CAT_COMPOSITE, "AstSpcAnalysisPage", AstMessages.get("demo.component.spcpage"), AstMessages.get("demo.keywords.spcpage"),
+                new Supplier<JComponent>() { public JComponent get() { return demoSpcAnalysisPage(); } });
+        reg(CAT_COMPOSITE, "AstDeviceMonitorView", AstMessages.get("demo.component.devicemonitor"), AstMessages.get("demo.keywords.devicemonitor"),
+                new Supplier<JComponent>() { public JComponent get() { return demoDeviceMonitorView(); } });
 
         // ---------- 布局 ----------
         // 布局体系（P1 原语 + P2 结构/模板）实景页：一页四节由 AstSection 组织——
@@ -4236,6 +4243,182 @@ public class ComponentShowcase {
         return p;
     }
 
+    /**
+     * 聚合组件页（AstSpcAnalysisPage SPC 质量分析工作台，组合层 composite 包）：30 点
+     * 含尖峰样本（下标 17 = 10.31 &gt; USL 10.2，批三 selfCheck SPIKE 同款构造口径）——
+     * 顶部分段三模式可切换（I-MR ↔ X̄-R ↔ I，组件自身先解除互斥轴再落地，全程无 IAE）；
+     * setLslUsl(9.8, 10.2) 规格限 → 主图 USL/LSL 默认墨色虚线参考线 + 能力面板 Cp/Cpk 行；
+     * 「样本」三档重灌 setSamples（尖峰 / 漂移趋势 / 稳态平线）、「判异规则」全四 / 仅 R1；
+     * 判异清单与过程能力面板随模式 / 规格限 / 规则集联动重算。
+     */
+    private static JComponent demoSpcAnalysisPage() {
+        final AstSpcAnalysisPage page = new AstSpcAnalysisPage();
+        // 三组等长样本（30 点：X̄-R 默认子组 n=5 时恰 6 组整除）
+        final double[] spike = {
+                10.02, 9.98, 10.01, 10.03, 9.99,
+                10.00, 10.02, 9.97, 10.01, 10.00,
+                9.99, 10.03, 10.02, 9.98, 10.01,
+                10.00, 9.99, 10.31, 10.02, 9.98,
+                10.01, 10.00, 10.02, 9.99, 10.03,
+                10.00, 9.98, 10.01, 10.00, 10.02};
+        final double[] drift = new double[30];
+        for (int i = 0; i < drift.length; i++) drift[i] = round3(9.85 + 0.01 * i);   // 严格单调升 → Nelson R3
+        final double[] steady = new double[30];
+        java.util.Arrays.fill(steady, 10.00);                                        // 零变异平线（合法输入）
+        final double[][] samples = {spike, drift, steady};
+        page.setSamples(spike);
+        page.setLslUsl(9.8, 10.2);   // 规格限：主图 USL/LSL 虚线参考线 + 能力面板 Cp/Cpk 行
+        List<String> labels = new ArrayList<String>();
+        for (int i = 0; i < spike.length; i++) labels.add(String.format("T%02d", i + 1));
+        page.setSampleLabels(labels);   // 样本号列显示时间戳标签（X̄-R 下按子组号回退）
+        // 样本三档：切换即 setSamples 整批重灌（清单/能力随联动收口重算）
+        final AstSegmented sampleSeg = new AstSegmented();
+        sampleSeg.addItem(AstMessages.get("demo.spcpage.sample-spike"));
+        sampleSeg.addItem(AstMessages.get("demo.spcpage.sample-drift"));
+        sampleSeg.addItem(AstMessages.get("demo.spcpage.sample-steady"));
+        sampleSeg.addSelectionListener(new java.util.function.IntConsumer() {
+            public void accept(int idx) { page.setSamples(samples[idx]); }
+        });
+        sampleSeg.setSelectedIndex(0);
+        // 判异规则两档：Nelson 全四（默认）/ 仅 R1（单点超 3σ）
+        final AstSegmented rulesSeg = new AstSegmented();
+        rulesSeg.addItem(AstMessages.get("demo.spcpage.rules-all"));
+        rulesSeg.addItem(AstMessages.get("demo.spcpage.rules-r1"));
+        rulesSeg.addSelectionListener(new java.util.function.IntConsumer() {
+            public void accept(int idx) {
+                page.setViolationRules(idx == 1
+                        ? new SpcRule[]{SpcRule.R1}
+                        : new SpcRule[]{SpcRule.R1, SpcRule.R2, SpcRule.R3, SpcRule.R4});
+            }
+        });
+        fixed(page, 880, 560);
+        JPanel p = vstack();
+        p.add(section(AstMessages.get("demo.spcpage.section"),
+                row(null, lbl(AstMessages.get("demo.spcpage.hint-mode"))),
+                row(null, page),
+                row(null, lbl(AstMessages.get("demo.spcpage.hint-panels"))),
+                row(null, lbl(AstMessages.get("demo.spcpage.hint-spec"))),
+                row(null, lbl(AstMessages.get("demo.spcpage.hint-labels"))),
+                row(AstMessages.get("demo.common.ops"),
+                        lbl(AstMessages.get("demo.spcpage.sample-label")), sampleSeg,
+                        lbl(AstMessages.get("demo.spcpage.rules-label")), rulesSeg)
+        ));
+        return p;
+    }
+
+    /** 设备监控墙「实时更新」演示的存活定时器：页面重建（主题切换等）重新进 demo 页时
+     *  先停旧实例防累积（lineRealtimeTimer 同款周期任务自熄规范）。 */
+    private static javax.swing.Timer deviceMonitorTimer;
+
+    /** 停掉设备监控墙「实时更新」定时器（开关关闭 / 页面重建时调用；null 安全）。 */
+    private static void stopDeviceMonitorTimer() {
+        if (deviceMonitorTimer != null) {
+            deviceMonitorTimer.stop();
+            deviceMonitorTimer = null;
+        }
+    }
+
+    /**
+     * 聚合组件页（AstDeviceMonitorView 设备监控墙，组合层 composite 包）：8 设备 3 列卡墙
+     * （CNC 加工中心 / AGV 运输车 / 热处理炉〔FAULT〕/ 气源机组 / 在线检测台 / 装配线 /
+     * 清洗机〔OFFLINE·0 指标状态卡〕/ 输送线）——四态各有（运行中 ×3 / 待机 ×2 / 故障 ×1 /
+     * 离线 ×1）；单指标卡内嵌 Statistic（400ms 滚动，CNC/检测台/输送线三卡带 trend）、
+     * 热处理炉多指标紧凑行 + trend；「实时更新」开关挂 javax.swing.Timer 800ms 随机
+     * 扰动 updateMetric 单点更新（不重建卡，trend 尾追；关闭即停表）；FAULT 卡点击
+     * warning toast（setOnDeviceClick view 级回调回传 deviceId）。
+     */
+    private static JComponent demoDeviceMonitorView() {
+        stopDeviceMonitorTimer();   // 页面重建（主题切换等）进入：上一实例的实时定时器必须停
+        final String mLoad = AstMessages.get("demo.devicemonitor.m-load");
+        final String mSpeed = AstMessages.get("demo.devicemonitor.m-speed");
+        final String mFurnace = AstMessages.get("demo.devicemonitor.m-furnace");
+        final String mOxygen = AstMessages.get("demo.devicemonitor.m-oxygen");
+        final String mPressure = AstMessages.get("demo.devicemonitor.m-pressure");
+        final String mTakt = AstMessages.get("demo.devicemonitor.m-takt");
+        final AstDeviceMonitorView wall = new AstDeviceMonitorView(3);
+        final Map<String, String> names = new java.util.LinkedHashMap<String, String>();   // id → 设备名（toast 用）
+        final java.util.Set<String> faultIds = new java.util.HashSet<String>();             // FAULT 设备 id（toast 触发条件）
+        // 8 设备：四态各有；单位取国际符号（% / ℃ / MPa / m/s / m/min / s）locale 中性不翻译
+        wall.addDevice(new AstDeviceMonitorView.DeviceSpec("CNC-01", AstMessages.get("demo.devicemonitor.dev-cnc"))
+                .status(AstDeviceMonitorView.DeviceStatus.RUNNING)
+                .metric(mLoad, 62, "%").trend(mLoad, 55, 58, 60, 62));
+        wall.addDevice(new AstDeviceMonitorView.DeviceSpec("AGV-03", AstMessages.get("demo.devicemonitor.dev-agv"))
+                .status(AstDeviceMonitorView.DeviceStatus.RUNNING)
+                .metric(mSpeed, 1.2, "m/s"));
+        wall.addDevice(new AstDeviceMonitorView.DeviceSpec("OVEN-02", AstMessages.get("demo.devicemonitor.dev-oven"))
+                .status(AstDeviceMonitorView.DeviceStatus.FAULT)
+                .metric(mFurnace, 812, "\u2103").metric(mOxygen, 3.2, "%")
+                .trend(mFurnace, 790, 800, 806, 812));
+        wall.addDevice(new AstDeviceMonitorView.DeviceSpec("AIR-01", AstMessages.get("demo.devicemonitor.dev-air"))
+                .status(AstDeviceMonitorView.DeviceStatus.IDLE)
+                .metric(mPressure, 0.65, "MPa"));
+        wall.addDevice(new AstDeviceMonitorView.DeviceSpec("INS-04", AstMessages.get("demo.devicemonitor.dev-inspect"))
+                .status(AstDeviceMonitorView.DeviceStatus.RUNNING)
+                .metric(mTakt, 45, "s").trend(mTakt, 48, 47, 46, 45));
+        wall.addDevice(new AstDeviceMonitorView.DeviceSpec("ASM-01", AstMessages.get("demo.devicemonitor.dev-assembly"))
+                .status(AstDeviceMonitorView.DeviceStatus.IDLE)
+                .metric(mTakt, 58, "s"));
+        wall.addDevice(new AstDeviceMonitorView.DeviceSpec("WSH-02", AstMessages.get("demo.devicemonitor.dev-washer"))
+                .status(AstDeviceMonitorView.DeviceStatus.OFFLINE));   // 0 指标状态卡（离线停报）
+        wall.addDevice(new AstDeviceMonitorView.DeviceSpec("CNV-05", AstMessages.get("demo.devicemonitor.dev-conveyor"))
+                .status(AstDeviceMonitorView.DeviceStatus.RUNNING)
+                .metric(mSpeed, 12.5, "m/min").trend(mSpeed, 11.8, 12.1, 12.0, 12.5));
+        for (String[] dn : new String[][]{
+                {"CNC-01", AstMessages.get("demo.devicemonitor.dev-cnc")},
+                {"AGV-03", AstMessages.get("demo.devicemonitor.dev-agv")},
+                {"OVEN-02", AstMessages.get("demo.devicemonitor.dev-oven")},
+                {"AIR-01", AstMessages.get("demo.devicemonitor.dev-air")},
+                {"INS-04", AstMessages.get("demo.devicemonitor.dev-inspect")},
+                {"ASM-01", AstMessages.get("demo.devicemonitor.dev-assembly")},
+                {"WSH-02", AstMessages.get("demo.devicemonitor.dev-washer")},
+                {"CNV-05", AstMessages.get("demo.devicemonitor.dev-conveyor")}}) {
+            names.put(dn[0], dn[1]);
+        }
+        faultIds.add("OVEN-02");
+        wall.setOnDeviceClick(new java.util.function.Consumer<String>() {
+            public void accept(String id) {
+                if (faultIds.contains(id)) {   // FAULT 卡点击 → warning toast（其余卡静默）
+                    AstMessage.warning(AstMessages.getFmt("demo.devicemonitor.fault-toast",
+                            names.get(id), id));
+                }
+            }
+        });
+        // 「实时更新」开关：800ms 随机扰动 updateMetric（单点更新不重建卡，命中 trend 指标尾追）；
+        // 关闭即停表（stopDeviceMonitorTimer），页面重建时 demo 入口先停防累积
+        final AstSwitch live = new AstSwitch();
+        final java.util.Random rnd = new java.util.Random(20260930L);   // 固定种子：扰动序列可复现
+        final String[][] pool = {   // 实时通道指标池（标签与卡内同源——updateMetric 以标签寻址）
+                {"CNC-01", mLoad}, {"OVEN-02", mFurnace}, {"OVEN-02", mOxygen},
+                {"INS-04", mTakt}, {"CNV-05", mSpeed}, {"AIR-01", mPressure}};
+        final double[] base = {62, 812, 3.2, 45, 12.5, 0.65};
+        live.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                if (live.isSelected()) {
+                    deviceMonitorTimer = new javax.swing.Timer(800, new java.awt.event.ActionListener() {
+                        public void actionPerformed(java.awt.event.ActionEvent ev) {
+                            int i = rnd.nextInt(pool.length);
+                            wall.updateMetric(pool[i][0], pool[i][1],
+                                    round3(base[i] * (1 + (rnd.nextDouble() * 0.1 - 0.05))));   // ±5% 扰动
+                        }
+                    });
+                    deviceMonitorTimer.start();
+                } else {
+                    stopDeviceMonitorTimer();
+                }
+            }
+        });
+        fixed(wall, 880, 470);
+        JPanel p = vstack();
+        p.add(section(AstMessages.get("demo.devicemonitor.section"),
+                row(null, lbl(AstMessages.get("demo.devicemonitor.hint-status"))),
+                row(null, wall),
+                row(null, lbl(AstMessages.get("demo.devicemonitor.hint-metrics"))),
+                row(null, lbl(AstMessages.get("demo.devicemonitor.hint-live"))),
+                row(AstMessages.get("demo.common.ops"), lbl(AstMessages.get("demo.devicemonitor.live")), live)
+        ));
+        return p;
+    }
+
     private static JComponent demoCollapse() {
         JPanel p = vstack();
         // 高度自适应（用户反馈 2026-09-27「所有面板都展开后，展开面板高度自动减小，内容被截断」）：
@@ -6954,6 +7137,9 @@ public class ComponentShowcase {
                             // 组合层批二收尾 demo（2026-09-30）：指标墙/主从视图两 Entry 关键词可检出
                             {"AstKpiBoard", "指标墙"}, {"AstKpiBoard", "sparkline"},
                             {"AstMasterDetailView", "主从"}, {"AstMasterDetailView", "联动"},
+                            // 组合层批三收尾 demo（2026-09-30）：SPC 分析页/设备监控墙两 Entry 关键词可检出
+                            {"AstSpcAnalysisPage", "判异"}, {"AstSpcAnalysisPage", "规格限"},
+                            {"AstDeviceMonitorView", "监控"}, {"AstDeviceMonitorView", "实时"},
                     };
                     for (String[] hit : newEntryHits) {
                         Entry ne = findEntry(hit[0]);
@@ -6970,6 +7156,10 @@ public class ComponentShowcase {
                     assert navPositions.containsKey("AstKpiBoard") : "搜索「指标墙」应命中 AstKpiBoard（聚合组件分类）";
                     buildMenu("主从");
                     assert navPositions.containsKey("AstMasterDetailView") : "搜索「主从」应命中 AstMasterDetailView（聚合组件分类）";
+                    buildMenu("SPC 分析");
+                    assert navPositions.containsKey("AstSpcAnalysisPage") : "搜索「SPC 分析」应命中 AstSpcAnalysisPage（聚合组件分类）";
+                    buildMenu("设备监控");
+                    assert navPositions.containsKey("AstDeviceMonitorView") : "搜索「设备监控」应命中 AstDeviceMonitorView（聚合组件分类）";
                     buildMenu("");                         // 恢复全量导航键（⑤ 重建菜单会再次覆盖）
 
                     // ---- ② 根骨架 + 宿主窗口（ProgressOverlay 需要 JLayeredPane 祖先）----
