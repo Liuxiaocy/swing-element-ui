@@ -667,8 +667,7 @@ public class AstSegmented extends AstInteractiveComponent {
         assert seg.segmentAt(widths[0]) == 1 : "段 0 后应命中段 1";
         assert seg.segmentAt(sum) == -1 && seg.segmentAt(-1) == -1 : "范围外应返回 -1";
 
-        seg.setSelectedIndex(1);
-        seg.anim.setProgress("selSlide", 1f); // settle：滑动动画落位后断言（像素断言不依赖中间帧）
+        seg.settleSel(1, 1f);
         BufferedImage bi = snap(seg);
         Color track = trackColor();
         // 采样点取段内左缘（PAD 区，避开文字笔画）：段 0 左缘 x=3，段 1 左缘 x=widths[0]+3
@@ -753,8 +752,7 @@ public class AstSegmented extends AstInteractiveComponent {
         if (kerr[0] != null) throw new RuntimeException("键盘自检异常", kerr[0]);
 
         // ---- 组⑤：hover 动画（goTo 中断续接）----
-        seg.setSelectedIndex(0);
-        seg.anim.setProgress("selSlide", 1f);          // settle：选中底已落位段 0
+        seg.settleSel(0, 1f);                         // settle：选中底已落位段 0
         enter(seg, widths[0] + widths[1] / 2);         // 悬停未选中段 1
         sleep(220);
         int[] hovPx = rgb(snap(seg), widths[0] + 3, h / 2);
@@ -771,8 +769,7 @@ public class AstSegmented extends AstInteractiveComponent {
         assert anim.get("selSlide").getBaseDurationMs() == theme().getAnimBase()
                 : "选中底滑动应为 base 档, got " + anim.get("selSlide").getBaseDurationMs();
         // b) 滑动到位：切换后 progress=1 时 overlay 左缘/宽度 = 目标段几何（像素断言）
-        seg.setSelectedIndex(2);
-        seg.anim.setProgress("selSlide", 1f);
+        seg.settleSel(2, 1f);
         int[] seg2Px = rgb(snap(seg), widths[0] + widths[1] + 3, h / 2);
         int[] seg2Expect = rgbOf(composite(selOverlay(), track));
         assert near(seg2Px, seg2Expect, 14)
@@ -781,20 +778,17 @@ public class AstSegmented extends AstInteractiveComponent {
         assert near(seg0Px, rgbOf(track), 10)
                 : "滑动落位后段 0 应回轨道色, got " + hex(seg0Px);
         // c) 中断续接：动画进行中（progress=0.5）再次切换，起点应捕获当前插值位置（无闪回）
-        seg.setSelectedIndex(0);
-        seg.anim.setProgress("selSlide", 0.5f);        // 停在段 2→段 0 半程
+        seg.settleSel(0, 0.5f);                       // 停在段 2→段 0 半程
         float midLeft = seg.selLeftFrom + (seg.selLeftTo - seg.selLeftFrom) * 0.5f;
         seg.setSelectedIndex(1);                        // 半程打断 → 目标段 1
         float newFrom = seg.selLeftFrom;
         assert Math.abs(newFrom - midLeft) <= 1.0f
                 : "中断续接应捕获当前插值位置, mid=" + midLeft + " newFrom=" + newFrom;
-        seg.anim.setProgress("selSlide", 1f);
+        seg.settleSel(-2, 1f);                          // 仅落值（选择已由上一行设置）
         // d) 取消选中：宽度收缩至 0（无 overlay）
-        seg.setSelectedIndex(-1);
-        seg.anim.setProgress("selSlide", 1f);
+        seg.settleSel(-1, 1f);
         assert seg.selWTo == 0f : "取消选中宽度应收缩至 0";
-        seg.setSelectedIndex(0);
-        seg.anim.setProgress("selSlide", 1f);
+        seg.settleSel(0, 1f);
 
         // e) 布局 T11：档位切换后选中段绘制随高度自适应（LARGE 档 40 像素断言）
         seg.setSize(SIZE_LARGE);
@@ -859,8 +853,7 @@ public class AstSegmented extends AstInteractiveComponent {
             sg.addItem("三");
             sg.setSize(300, 32);
             // ① selSlide：段 0 落定后滑向段 2（选中段文字变色由 setSelectedIndex 整绘覆盖）
-            sg.setSelectedIndex(0);
-            sg.anim.setProgress("selSlide", 1f);
+            sg.settleSel(0, 1f);
             sg.setSelectedIndex(2);
             sg.anim.get("selSlide").stop();   // 冻结起点帧（滑块在段 0）
             Rectangle r1 = sg.selSlideDirtyBounds();
@@ -946,6 +939,30 @@ public class AstSegmented extends AstInteractiveComponent {
         seg.paint(gx);
         gx.dispose();
         return bi;
+    }
+
+    /**
+     * 确定性 settle（自检竞态修复 2026-09-30）：{@code setSelectedIndex} 启动 selSlide 后，
+     * main 线程直接 {@code setProgress} 与 EDT 时钟在途 tick 存在 TOCTOU——{@code tickAll}
+     * 快照迭代中的 {@code Animator.tick} 可晚于 settle 写回 elapsed 值（覆写 1f →
+     * 「选中段应呈 sink 深底」像素断言负载敏感偶发红，6 次 4 败实证）。本助手把
+     * 「选段（可选）+落值」收进 EDT 单线程执行，与时钟 tick 天然串行——settle 返回后
+     * 该通道已 stop 且无任何并发写者，后续 main 线程读数/离屏快照确定。
+     *
+     * @param s        目标组件
+     * @param idx      要设置的选中段；-2 = 不动选择（仅落值）；-1 = 取消选中
+     * @param progress 落位进度值
+     */
+    private void settleSel(final int idx, final float progress) {
+        final AstSegmented self = this;
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                if (idx != -2 && self.getSelectedIndex() != idx) self.setSelectedIndex(idx);
+                self.anim.setProgress("selSlide", progress);
+            }});
+        } catch (Throwable t) {
+            throw new RuntimeException("settleSel 失败 idx=" + idx, t);
+        }
     }
 
     private static int[] rgb(BufferedImage bi, int x, int y) {
