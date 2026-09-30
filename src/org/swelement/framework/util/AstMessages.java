@@ -433,10 +433,12 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.icon", "图标");
         DEFAULTS.put("demo.component.input", "输入框");
         DEFAULTS.put("demo.component.input-number", "数字输入框");
+        DEFAULTS.put("demo.component.kpiboard", "指标墙");
         DEFAULTS.put("demo.component.layout-system", "布局体系");
         DEFAULTS.put("demo.component.line", "折线图");
         DEFAULTS.put("demo.component.list-page", "列表页");
         DEFAULTS.put("demo.component.loading", "加载中");
+        DEFAULTS.put("demo.component.masterview", "主从视图");
         DEFAULTS.put("demo.component.menu", "菜单");
         DEFAULTS.put("demo.component.message", "消息提示");
         DEFAULTS.put("demo.component.message-box", "弹框");
@@ -841,10 +843,12 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.icon", "icon 图标 vector check search setting");
         DEFAULTS.put("demo.keywords.input", "input 输入框 text password search 搜索");
         DEFAULTS.put("demo.keywords.input-number", "input number 数字输入 计数器 step");
+        DEFAULTS.put("demo.keywords.kpiboard", "kpi board 指标墙 看板 指标卡 delta 徽标 sparkline");
         DEFAULTS.put("demo.keywords.layout-system", "layout 布局 布局体系 row column grid form listpage split container");
         DEFAULTS.put("demo.keywords.line", "line chart 折线图 平滑 面积 smooth area 多系列 双轴 实时");
         DEFAULTS.put("demo.keywords.list-page", "list page 列表页 工单 筛选 分页 模板 bind");
         DEFAULTS.put("demo.keywords.loading", "loading 加载 加载中 遮罩 spinner wrap");
+        DEFAULTS.put("demo.keywords.masterview", "master detail 主从 联动 详情 分栏 单选");
         DEFAULTS.put("demo.keywords.menu", "menu 菜单 导航 vertical unique-open");
         DEFAULTS.put("demo.keywords.message", "message 消息提示 toast 全局");
         DEFAULTS.put("demo.keywords.message-box", "message box 弹框 alert confirm");
@@ -886,6 +890,29 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.wafer", "wafer map 晶圆图 die 比对 良品 不良 半导体 缺陷");
         DEFAULTS.put("demo.keywords.waterfall", "waterfall chart 瀑布图 增量 合计 total");
         DEFAULTS.put("demo.keywords.wizard", "wizard 向导 步骤 点检 流程 校验");
+        DEFAULTS.put("demo.kpiboard.section", "指标墙（4 列×3 卡 MES 看板 · 数值 400ms 滚动 · sparkline · delta 徽标 · setKpis 整组刷新）");
+        DEFAULTS.put("demo.kpiboard.hint-scroll", "数值卡复用 Statistic 既有 400ms 滚动（0→目标起步）；「刷新数据」经 setKpis 整组替换，数值随机扰动后重放动画");
+        DEFAULTS.put("demo.kpiboard.hint-badge", "delta 徽标 ▲/▼ 为 token 系 AA 派生色（ensureContrast 4.5:1：正=success 系、负=danger 系）；产量/出货/等级三卡可点击（toast）");
+        DEFAULTS.put("demo.kpiboard.refresh", "刷新数据");
+        DEFAULTS.put("demo.kpiboard.click-toast", "点击卡片：{0}");
+        DEFAULTS.put("demo.kpiboard.unit-pcs", "件");
+        DEFAULTS.put("demo.kpiboard.unit-percent", "%");
+        DEFAULTS.put("demo.kpiboard.unit-kwh", "kWh/件");
+        DEFAULTS.put("demo.kpiboard.unit-min", "分钟");
+        DEFAULTS.put("demo.kpiboard.unit-sec", "秒/件");
+        DEFAULTS.put("demo.kpiboard.unit-order", "单");
+        DEFAULTS.put("demo.kpiboard.kpi-output", "今日产量");
+        DEFAULTS.put("demo.kpiboard.kpi-yield", "一次良率");
+        DEFAULTS.put("demo.kpiboard.kpi-oee", "设备稼动率");
+        DEFAULTS.put("demo.kpiboard.kpi-energy", "单位能耗");
+        DEFAULTS.put("demo.kpiboard.kpi-wip", "在制工单");
+        DEFAULTS.put("demo.kpiboard.kpi-takt", "日节拍");
+        DEFAULTS.put("demo.kpiboard.kpi-fpy", "直通率");
+        DEFAULTS.put("demo.kpiboard.kpi-downtime", "停机时长");
+        DEFAULTS.put("demo.kpiboard.kpi-shipment", "今日出货");
+        DEFAULTS.put("demo.kpiboard.kpi-attendance", "人员出勤");
+        DEFAULTS.put("demo.kpiboard.kpi-defect", "不良率");
+        DEFAULTS.put("demo.kpiboard.kpi-grade", "能源效率等级");
         DEFAULTS.put("demo.layout.amount-range", "金额区间");
         DEFAULTS.put("demo.layout.aside-180", "Aside 180px（默认 220）");
         DEFAULTS.put("demo.layout.batch-export", "批量导出");
@@ -962,6 +989,24 @@ public final class AstMessages {
         DEFAULTS.put("demo.loading.start", "开始加载");
         DEFAULTS.put("demo.loading.stop", "停止加载");
         DEFAULTS.put("demo.loading.text", "拼命加载中…");
+        DEFAULTS.put("demo.masterview.section", "主从视图（物料主数据 12 行 · 左表单选 → 右侧描述列表联动 · Split 可拖分栏 40/60）");
+        DEFAULTS.put("demo.masterview.hint-select", "点击左侧任一行 → 右侧按行渲染物料详情；键盘上下键 / 程序选择同一联动（内层 ListSelectionModel 三路统一）");
+        DEFAULTS.put("demo.masterview.hint-renderer", "renderer 收（行号, 行值快照）：切行即换装、同值重选不重复渲染；抛异常 / 返回 null 保持旧详情不炸");
+        DEFAULTS.put("demo.masterview.hint-boundary", "master 数据 V1 内存全量（setMasterData 防御性拷贝，行宽须匹配列数）；loader 通道留批三");
+        DEFAULTS.put("demo.masterview.clear-sel", "清除选择");
+        DEFAULTS.put("demo.masterview.clear-echo", "已清除选择（右侧回占位）");
+        DEFAULTS.put("demo.masterview.select-echo", "已选中：{0}（{1}）");
+        DEFAULTS.put("demo.masterview.echo-init", "操作回显区");
+        DEFAULTS.put("demo.masterview.detail-title", "物料详情（{0}）");
+        DEFAULTS.put("demo.masterview.mat-7", "定位夹具");
+        DEFAULTS.put("demo.masterview.mat-8", "伺服电机 750W");
+        DEFAULTS.put("demo.masterview.mat-9", "过滤芯 5μm");
+        DEFAULTS.put("demo.masterview.mat-10", "冷却液 EMU-10");
+        DEFAULTS.put("demo.masterview.mat-11", "O 型圈 NBR70");
+        DEFAULTS.put("demo.masterview.mat-12", "编码器线缆 2m");
+        DEFAULTS.put("demo.masterview.remark-a", "重点物料，库位 A-12，双人复核发料");
+        DEFAULTS.put("demo.masterview.remark-b", "定期盘点物料，安全库存 200，低于补货点自动生成请购");
+        DEFAULTS.put("demo.masterview.remark-c", "易损件，按班次消耗统计，月度齐套率纳入供应商考核");
         DEFAULTS.put("demo.matrix.dark-col", "深色（快照）");
         DEFAULTS.put("demo.matrix.interaction-title", "交互演示");
         DEFAULTS.put("demo.matrix.light-col", "当前主题（实时）");
@@ -1704,6 +1749,30 @@ public final class AstMessages {
         "masterview.placeholder",
     };
 
+    /** i18n 批 11 新增键（45；2026-09-30 组合层批二收尾：KpiBoard/MasterDetailView 演示节
+     *  ——注册表 4 + 指标墙节 23 + 主从视图节 18）：三包齐落断言用。 */
+    private static final String[] BATCH11_KEYS = {
+        "demo.component.kpiboard", "demo.component.masterview",
+        "demo.keywords.kpiboard", "demo.keywords.masterview",
+        // AstKpiBoard 演示节（23）
+        "demo.kpiboard.section", "demo.kpiboard.hint-scroll", "demo.kpiboard.hint-badge",
+        "demo.kpiboard.refresh", "demo.kpiboard.click-toast",
+        "demo.kpiboard.unit-pcs", "demo.kpiboard.unit-percent", "demo.kpiboard.unit-kwh",
+        "demo.kpiboard.unit-min", "demo.kpiboard.unit-sec", "demo.kpiboard.unit-order",
+        "demo.kpiboard.kpi-output", "demo.kpiboard.kpi-yield", "demo.kpiboard.kpi-oee",
+        "demo.kpiboard.kpi-energy", "demo.kpiboard.kpi-wip", "demo.kpiboard.kpi-takt",
+        "demo.kpiboard.kpi-fpy", "demo.kpiboard.kpi-downtime", "demo.kpiboard.kpi-shipment",
+        "demo.kpiboard.kpi-attendance", "demo.kpiboard.kpi-defect", "demo.kpiboard.kpi-grade",
+        // AstMasterDetailView 演示节（18；列名/类型/前六物料复用 demo.crudpage.*，备注标签
+        // 复用 demo.descriptions.label-remark）
+        "demo.masterview.section", "demo.masterview.hint-select", "demo.masterview.hint-renderer",
+        "demo.masterview.hint-boundary", "demo.masterview.clear-sel", "demo.masterview.clear-echo",
+        "demo.masterview.select-echo", "demo.masterview.echo-init", "demo.masterview.detail-title",
+        "demo.masterview.mat-7", "demo.masterview.mat-8", "demo.masterview.mat-9",
+        "demo.masterview.mat-10", "demo.masterview.mat-11", "demo.masterview.mat-12",
+        "demo.masterview.remark-a", "demo.masterview.remark-b", "demo.masterview.remark-c",
+    };
+
     /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 四级取值链 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
     public static void main(String[] args) {
         // ① zh 默认值（基础包 = zh-CN 内容）
@@ -1778,6 +1847,15 @@ public final class AstMessages {
         // 批 10 锚点（组合层批二 MasterDetailView 占位）
         assert "选择左侧条目查看详情".equals(get("masterview.placeholder"))
                 : "zh masterview.placeholder=" + get("masterview.placeholder");
+        // 批 11 锚点（组合层批二收尾 demo：KpiBoard/MasterDetailView 演示节）
+        assert "指标墙".equals(get("demo.component.kpiboard"))
+                : "zh demo.component.kpiboard=" + get("demo.component.kpiboard");
+        assert "主从视图".equals(get("demo.component.masterview"))
+                : "zh demo.component.masterview=" + get("demo.component.masterview");
+        assert "点击卡片：今日产量".equals(getFmt("demo.kpiboard.click-toast", "今日产量"))
+                : "zh demo.kpiboard.click-toast=" + getFmt("demo.kpiboard.click-toast", "今日产量");
+        assert "已选中：M-001（铝锭 A356）".equals(getFmt("demo.masterview.select-echo", "M-001", "铝锭 A356"))
+                : "zh demo.masterview.select-echo=" + getFmt("demo.masterview.select-echo", "M-001", "铝锭 A356");
         Locale zhDefault = getLocale();
         assert Locale.SIMPLIFIED_CHINESE.equals(zhDefault) : "默认 locale 应为 zh-CN: " + zhDefault;
 
@@ -1838,6 +1916,11 @@ public final class AstMessages {
         // 批 10 锚点（组合层批二 MasterDetailView 占位）
         assert "Select an item to view details".equals(get("masterview.placeholder"))
                 : "en masterview.placeholder=" + get("masterview.placeholder");
+        // 批 11 锚点（组合层批二收尾 demo）
+        assert "KPI board".equals(get("demo.component.kpiboard"))
+                : "en demo.component.kpiboard=" + get("demo.component.kpiboard");
+        assert "Master-detail view".equals(get("demo.component.masterview"))
+                : "en demo.component.masterview=" + get("demo.component.masterview");
         for (String k : KEYS) {
             String v = get(k);
             if ("pagination.page".equals(k)) {
@@ -1940,6 +2023,9 @@ public final class AstMessages {
         for (String k : BATCH10_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 10 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH11_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 11 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -1973,6 +2059,9 @@ public final class AstMessages {
         }
         for (String k : BATCH10_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 10 键不得为空串: " + k;
+        }
+        for (String k : BATCH11_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 11 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {

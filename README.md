@@ -116,8 +116,10 @@ java -ea -cp out org.swelement.ui.AstPagination
 | Icon 图标 | — | Showcase·数据展示 |
 | Input 输入框 | [文档](docs/components/input.md) | Showcase·表单 |
 | InputNumber 数字输入 | — | — |
+| KpiBoard 指标墙 | [文档](docs/components/kpiboard.md) | Showcase·聚合组件 |
 | LineChart 折线图 | [文档](docs/components/linechart.md) | Showcase·图表 |
 | Loading 加载 | — | Showcase·反馈 |
+| MasterDetailView 主从视图 | [文档](docs/components/masterview.md) | Showcase·聚合组件 |
 | Menu 导航菜单 | [文档](docs/components/menu.md) | Showcase·导航 |
 | Message 消息 | — | — |
 | MessageBox 弹框 | — | — |
