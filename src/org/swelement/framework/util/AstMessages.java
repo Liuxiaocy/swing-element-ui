@@ -1459,6 +1459,12 @@ public final class AstMessages {
         DEFAULTS.put("crudpage.load-error-title", "加载失败");
         DEFAULTS.put("descriptions.accessible.name", "{0}：{1} 项");
         DEFAULTS.put("descriptions.title.default", "描述列表");
+        DEFAULTS.put("devicemonitor.empty", "暂无设备");
+        DEFAULTS.put("devicemonitor.status.fault", "故障");
+        DEFAULTS.put("devicemonitor.status.idle", "待机");
+        DEFAULTS.put("devicemonitor.status.offline", "离线");
+        DEFAULTS.put("devicemonitor.status.running", "运行中");
+        DEFAULTS.put("devicemonitor.status.unset", "未知");
         DEFAULTS.put("dynamicform.rule.invalid-format", "{0} 格式不正确");
         DEFAULTS.put("dynamicform.rule.must-check", "{0} 必须勾选");
         DEFAULTS.put("empty.default", "暂无数据");
@@ -1794,9 +1800,11 @@ public final class AstMessages {
         "demo.masterview.remark-a", "demo.masterview.remark-b", "demo.masterview.remark-c",
     };
 
-    /** i18n 批 12 新增键（21；2026-09-30 组合层批三：AstSpcAnalysisPage SPC 质量分析工作台。
-     *  I-MR/X̄-R/I、Cp/Cpk/σ̂/μ、Nelson、"USL"/"LSL"、"MR-UCL"/"R-UCL"/"R-LCL" 为 SPC
-     *  标准记号不翻译；判异行复用 controlchart.* 既有键）：三包齐落断言用。 */
+
+    /** i18n 批 12 新增键（21+6；2026-09-30 组合层批三双件合并：AstSpcAnalysisPage 21 键 +
+     *  AstDeviceMonitorView 6 键。I-MR/X̄-R/I、Cp/Cpk/σ̂/μ、Nelson、"USL"/"LSL"、
+     *  "MR-UCL"/"R-UCL"/"R-LCL" 为 SPC 标准记号不翻译；判异行复用 controlchart.* 既有键）：
+     *  三包齐落断言用。 */
     private static final String[] BATCH12_KEYS = {
         // 模式切换（AstSegmented 三段）
         "spcpage.mode.imr", "spcpage.mode.xbar-r", "spcpage.mode.i",
@@ -1809,6 +1817,10 @@ public final class AstMessages {
         // 判异规则说明（Nelson R1-R4 + 内建超限规则三 id）
         "spcpage.rule.r1", "spcpage.rule.r2", "spcpage.rule.r3", "spcpage.rule.r4",
         "spcpage.rule.mr-ucl", "spcpage.rule.r-ucl", "spcpage.rule.r-lcl",
+        // 设备监控墙（状态五名〔四态 + 未设默认〕+ 空态描述）
+        "devicemonitor.empty", "devicemonitor.status.fault", "devicemonitor.status.idle",
+        "devicemonitor.status.offline", "devicemonitor.status.running",
+        "devicemonitor.status.unset",
     };
 
     /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 四级取值链 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
@@ -1894,6 +1906,7 @@ public final class AstMessages {
                 : "zh demo.kpiboard.click-toast=" + getFmt("demo.kpiboard.click-toast", "今日产量");
         assert "已选中：M-001（铝锭 A356）".equals(getFmt("demo.masterview.select-echo", "M-001", "铝锭 A356"))
                 : "zh demo.masterview.select-echo=" + getFmt("demo.masterview.select-echo", "M-001", "铝锭 A356");
+
         // 批 12 锚点（组合层批三 SPC 分析页）
         assert "判异清单".equals(get("spcpage.panel.violations"))
                 : "zh spcpage.panel.violations=" + get("spcpage.panel.violations");
@@ -1903,6 +1916,14 @@ public final class AstMessages {
                 : "zh spcpage.rule.r1=" + get("spcpage.rule.r1");
         assert "I-MR".equals(get("spcpage.mode.imr")) && "I".equals(get("spcpage.mode.i"))
                 : "zh spcpage.mode.* 标准记号=" + get("spcpage.mode.imr") + "/" + get("spcpage.mode.i");
+
+        // 批 12 锚点（组合层批三 AstDeviceMonitorView 设备监控墙：空态/状态名）
+        assert "暂无设备".equals(get("devicemonitor.empty"))
+                : "zh devicemonitor.empty=" + get("devicemonitor.empty");
+        assert "故障".equals(get("devicemonitor.status.fault"))
+                : "zh devicemonitor.status.fault=" + get("devicemonitor.status.fault");
+        assert "未知".equals(get("devicemonitor.status.unset"))
+                : "zh devicemonitor.status.unset=" + get("devicemonitor.status.unset");
         Locale zhDefault = getLocale();
         assert Locale.SIMPLIFIED_CHINESE.equals(zhDefault) : "默认 locale 应为 zh-CN: " + zhDefault;
 
@@ -1968,6 +1989,7 @@ public final class AstMessages {
                 : "en demo.component.kpiboard=" + get("demo.component.kpiboard");
         assert "Master-detail view".equals(get("demo.component.masterview"))
                 : "en demo.component.masterview=" + get("demo.component.masterview");
+
         // 批 12 锚点（组合层批三 SPC 分析页）
         assert "Rule violations".equals(get("spcpage.panel.violations"))
                 : "en spcpage.panel.violations=" + get("spcpage.panel.violations");
@@ -1975,6 +1997,14 @@ public final class AstMessages {
                 : "en spcpage.spec-unset=" + get("spcpage.spec-unset");
         assert "One point beyond 3σ control limits".equals(get("spcpage.rule.r1"))
                 : "en spcpage.rule.r1=" + get("spcpage.rule.r1");
+
+        // 批 12 锚点（组合层批三 AstDeviceMonitorView 设备监控墙：空态/状态名）
+        assert "No devices".equals(get("devicemonitor.empty"))
+                : "en devicemonitor.empty=" + get("devicemonitor.empty");
+        assert "Fault".equals(get("devicemonitor.status.fault"))
+                : "en devicemonitor.status.fault=" + get("devicemonitor.status.fault");
+        assert "Unknown".equals(get("devicemonitor.status.unset"))
+                : "en devicemonitor.status.unset=" + get("devicemonitor.status.unset");
         for (String k : KEYS) {
             String v = get(k);
             if ("pagination.page".equals(k)) {
