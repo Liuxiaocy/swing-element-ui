@@ -1609,6 +1609,14 @@ public final class AstMessages {
         DEFAULTS.put("timepicker.hour", "时");
         DEFAULTS.put("timepicker.minute", "分");
         DEFAULTS.put("timepicker.second", "秒");
+        DEFAULTS.put("trace.kind.incoming", "来料");
+        DEFAULTS.put("trace.kind.process", "工序");
+        DEFAULTS.put("trace.kind.product", "成品");
+        DEFAULTS.put("trace.kind.shipment", "出货");
+        DEFAULTS.put("trace.kind.suffix", "[{0}]");
+        DEFAULTS.put("trace.placeholder", "输入批次号查看谱系");
+        DEFAULTS.put("trace.step.unit", "步骤 {0}");
+        DEFAULTS.put("trace.timeline.empty", "暂无工序时间线");
         DEFAULTS.put("transfer.empty", "无数据");
         DEFAULTS.put("transfer.title.left", "列表");
         DEFAULTS.put("transfer.title.right", "已选");
@@ -2121,6 +2129,19 @@ public final class AstMessages {
         assert "合格/不良/报废不能全为 0".equals(get("woreport.warn-all-zero"))
                 : "zh woreport.warn-all-zero=" + get("woreport.warn-all-zero");
         assert "累计报废".equals(get("woreport.sum.scrap")) : "zh 汇总名";
+        // 批 16 锚点（组合层批四 AstTraceabilityView 批次追溯：占位/Kind 四名/后缀/步骤槽）
+        assert "输入批次号查看谱系".equals(get("trace.placeholder"))
+                : "zh trace.placeholder=" + get("trace.placeholder");
+        assert "暂无工序时间线".equals(get("trace.timeline.empty"))
+                : "zh trace.timeline.empty=" + get("trace.timeline.empty");
+        assert "来料".equals(get("trace.kind.incoming")) && "工序".equals(get("trace.kind.process"))
+                && "成品".equals(get("trace.kind.product")) && "出货".equals(get("trace.kind.shipment"))
+                : "zh trace.kind.* 四名=" + get("trace.kind.incoming") + "/" + get("trace.kind.process")
+                  + "/" + get("trace.kind.product") + "/" + get("trace.kind.shipment");
+        assert "[来料]".equals(getFmt("trace.kind.suffix", "来料"))
+                : "zh trace.kind.suffix(来料)=" + getFmt("trace.kind.suffix", "来料");
+        assert "步骤 03".equals(getFmt("trace.step.unit", "03"))
+                : "zh trace.step.unit(03)=" + getFmt("trace.step.unit", "03");
         Locale zhDefault = getLocale();
         assert Locale.SIMPLIFIED_CHINESE.equals(zhDefault) : "默认 locale 应为 zh-CN: " + zhDefault;
 
@@ -2232,6 +2253,19 @@ public final class AstMessages {
                 : "en woreport.wo-empty=" + get("woreport.wo-empty");
         assert "Good/defect/scrap cannot all be zero".equals(get("woreport.warn-all-zero"))
                 : "en woreport.warn-all-zero=" + get("woreport.warn-all-zero");
+        // 批 16 锚点（组合层批四 AstTraceabilityView 批次追溯）
+        assert "Enter a lot number to view its genealogy".equals(get("trace.placeholder"))
+                : "en trace.placeholder=" + get("trace.placeholder");
+        assert "No process timeline".equals(get("trace.timeline.empty"))
+                : "en trace.timeline.empty=" + get("trace.timeline.empty");
+        assert "Incoming".equals(get("trace.kind.incoming")) && "Process".equals(get("trace.kind.process"))
+                && "Product".equals(get("trace.kind.product")) && "Shipment".equals(get("trace.kind.shipment"))
+                : "en trace.kind.* 四名=" + get("trace.kind.incoming") + "/" + get("trace.kind.process")
+                  + "/" + get("trace.kind.product") + "/" + get("trace.kind.shipment");
+        assert "[Incoming]".equals(getFmt("trace.kind.suffix", "Incoming"))
+                : "en trace.kind.suffix(Incoming)=" + getFmt("trace.kind.suffix", "Incoming");
+        assert "Step 03".equals(getFmt("trace.step.unit", "03"))
+                : "en trace.step.unit(03)=" + getFmt("trace.step.unit", "03");
         for (String k : KEYS) {
             String v = get(k);
             if ("pagination.page".equals(k)) {
