@@ -264,3 +264,39 @@ public AstFormDialog setSteps(java.util.List<java.lang.String> titles)   // 单�
 与 AstWizard 的差异（javadoc 申报）：FormDialog 分步=单弹窗内分组录入（无每步自定义内容）；Wizard=任意自定义步骤页。两者互补不合并。
 
 四路均：兼容硬约束（既有 API/默认行为零变化）；i18n 键前缀 `crudpage.colpanel.*`/`kpiboard.live.*`/`masterview.load.*`/`formdialog.step.*`；selfCheck RED-GREEN；demo 增强既有四节（不新增节）；门禁 157 不增项（挂既有四件自检内）。
+
+---
+
+## 批六追加（2026-10-01 · 基础件缺口补齐，组合层绕行根因三处）
+
+### B1 AstTree 节点级渲染定制
+
+```java
+public interface NodeStyler {                    // 每节点墨/类型点定制（null=默认）
+    org.swelement.core.theme.Theme serverityTheme();  // 不需要——简化：
+}
+// 简化契约：
+public void setNodeStyler(java.util.function.Function<Object, AstTag.Type> kindOf)  
+// userObject→AstTag.Type（PRIMARY/INFO/SUCCESS/WARNING/DANGER/null默认）——树绘制时节点前置类型点着色 + 文字墨随类型 token 派生（ensureContrast AA）
+public void setNodeLabelFormatter(java.util.function.Function<Object, String> labelOf)  // userObject→显示文案（默认 label 串现状）
+```
+TraceabilityView 的 Kind 四色即本通道的消费示范（回头接入由后续小批）。
+
+### B2 AstSelect 选中变化监听
+
+```java
+public interface SelectionListener { void onSelectionChanged(String value, boolean selected) }  // 单选：value=选中项 value
+public void addSelectionListener(SelectionListener l) / removeSelectionListener(SelectionListener l)
+// 触发点：选项点击选中/清空选择/clearSelection/setFormValue 生效选择变化；同值重选不触发
+```
+FilterBar 的 SELECT onParamsChanged 缺口即消费方。
+
+### B3 AstTimeline 可变 items
+
+```java
+public void setItems(java.util.List<Item> items)   // 整组替换（同构造守卫），重建内部布局+revalidate/repaint
+public void addItem(Item item)                     // 追加（尾部）
+```
+TraceabilityView.setTimeline 的整体重建即改为 setItems 复用组件。
+
+三处均：默认行为零变化；selfCheck RED-GREEN（含组合层消费方口径的接入断言——B1 树着色像素/B2 触发矩阵/B3 替换后渲染）；i18n 零新键预期。
