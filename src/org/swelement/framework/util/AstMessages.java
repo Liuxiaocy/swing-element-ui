@@ -1591,6 +1591,14 @@ public final class AstMessages {
         DEFAULTS.put("timepicker.hour", "时");
         DEFAULTS.put("timepicker.minute", "分");
         DEFAULTS.put("timepicker.second", "秒");
+        DEFAULTS.put("trace.kind.incoming", "来料");
+        DEFAULTS.put("trace.kind.process", "工序");
+        DEFAULTS.put("trace.kind.product", "成品");
+        DEFAULTS.put("trace.kind.shipment", "出货");
+        DEFAULTS.put("trace.kind.suffix", "[{0}]");
+        DEFAULTS.put("trace.placeholder", "输入批次号查看谱系");
+        DEFAULTS.put("trace.step.unit", "步骤 {0}");
+        DEFAULTS.put("trace.timeline.empty", "暂无工序时间线");
         DEFAULTS.put("transfer.empty", "无数据");
         DEFAULTS.put("transfer.title.left", "列表");
         DEFAULTS.put("transfer.title.right", "已选");
@@ -1912,6 +1920,15 @@ public final class AstMessages {
         "demo.upload.file-semicolon",
     };
 
+    /** i18n 批 16 新增键（8；2026-09-30 组合层批四：AstTraceabilityView 批次追溯
+     *  ——谱系占位 / 空时间线占位 / 步骤序号槽 / Kind 四名 + 节点后缀。批号/物料/工序
+     *  分隔符「·」为 locale 中性排版符号不入包）：三包齐落断言用。 */
+    private static final String[] BATCH16_KEYS = {
+        "trace.placeholder", "trace.timeline.empty", "trace.step.unit",
+        "trace.kind.incoming", "trace.kind.process", "trace.kind.product",
+        "trace.kind.shipment", "trace.kind.suffix",
+    };
+
     /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 四级取值链 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
     public static void main(String[] args) {
         // ① zh 默认值（基础包 = zh-CN 内容）
@@ -2036,6 +2053,19 @@ public final class AstMessages {
                 .equals(getFmt("demo.upload.summary-echo", 2, 1, "受控点检;变更单-v7.pdf", "受控点检;变更单-v7.pdf"))
                 : "zh demo.upload.summary-echo=" + getFmt("demo.upload.summary-echo", 2, 1,
                         "受控点检;变更单-v7.pdf", "受控点检;变更单-v7.pdf");
+        // 批 16 锚点（组合层批四 AstTraceabilityView 批次追溯：占位/Kind 四名/后缀/步骤槽）
+        assert "输入批次号查看谱系".equals(get("trace.placeholder"))
+                : "zh trace.placeholder=" + get("trace.placeholder");
+        assert "暂无工序时间线".equals(get("trace.timeline.empty"))
+                : "zh trace.timeline.empty=" + get("trace.timeline.empty");
+        assert "来料".equals(get("trace.kind.incoming")) && "工序".equals(get("trace.kind.process"))
+                && "成品".equals(get("trace.kind.product")) && "出货".equals(get("trace.kind.shipment"))
+                : "zh trace.kind.* 四名=" + get("trace.kind.incoming") + "/" + get("trace.kind.process")
+                  + "/" + get("trace.kind.product") + "/" + get("trace.kind.shipment");
+        assert "[来料]".equals(getFmt("trace.kind.suffix", "来料"))
+                : "zh trace.kind.suffix(来料)=" + getFmt("trace.kind.suffix", "来料");
+        assert "步骤 03".equals(getFmt("trace.step.unit", "03"))
+                : "zh trace.step.unit(03)=" + getFmt("trace.step.unit", "03");
         Locale zhDefault = getLocale();
         assert Locale.SIMPLIFIED_CHINESE.equals(zhDefault) : "默认 locale 应为 zh-CN: " + zhDefault;
 
@@ -2136,6 +2166,19 @@ public final class AstMessages {
                 : "en demo.wizard.step-error=" + get("demo.wizard.step-error");
         assert "Queue summary".equals(get("demo.upload.summary-btn"))
                 : "en demo.upload.summary-btn=" + get("demo.upload.summary-btn");
+        // 批 16 锚点（组合层批四 AstTraceabilityView 批次追溯）
+        assert "Enter a lot number to view its genealogy".equals(get("trace.placeholder"))
+                : "en trace.placeholder=" + get("trace.placeholder");
+        assert "No process timeline".equals(get("trace.timeline.empty"))
+                : "en trace.timeline.empty=" + get("trace.timeline.empty");
+        assert "Incoming".equals(get("trace.kind.incoming")) && "Process".equals(get("trace.kind.process"))
+                && "Product".equals(get("trace.kind.product")) && "Shipment".equals(get("trace.kind.shipment"))
+                : "en trace.kind.* 四名=" + get("trace.kind.incoming") + "/" + get("trace.kind.process")
+                  + "/" + get("trace.kind.product") + "/" + get("trace.kind.shipment");
+        assert "[Incoming]".equals(getFmt("trace.kind.suffix", "Incoming"))
+                : "en trace.kind.suffix(Incoming)=" + getFmt("trace.kind.suffix", "Incoming");
+        assert "Step 03".equals(getFmt("trace.step.unit", "03"))
+                : "en trace.step.unit(03)=" + getFmt("trace.step.unit", "03");
         for (String k : KEYS) {
             String v = get(k);
             if ("pagination.page".equals(k)) {
@@ -2253,6 +2296,9 @@ public final class AstMessages {
         for (String k : BATCH15_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 15 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH16_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 16 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -2301,6 +2347,9 @@ public final class AstMessages {
         }
         for (String k : BATCH15_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 15 键不得为空串: " + k;
+        }
+        for (String k : BATCH16_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 16 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {
