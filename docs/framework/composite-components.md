@@ -1,0 +1,96 @@
+# 组合组件（Composite）
+
+## 概述
+
+组合组件（`org.swelement.composite` 包）是把多个基础组件按高频业务模式**预先组装、接线并校验**后的成品件——目标是把 demo 中反复手写的多组件拼装（表格+工具栏+筛选+分页+弹窗表单，统计卡+图表卡片墙等）收敛为一行级 API。
+
+与基础组件（`org.swelement.ui`）的分工：
+
+| | 基础组件（ui 包） | 组合组件（composite 包） |
+|---|---|---|
+| 粒度 | 单一控件（按钮/表格/图表） | 业务模式级组合件（工作台/看板/视图） |
+| 定制 | 属性级（setColor/setXxx） | 声明级（Spec 链式/回调/listener） |
+| 后缀 | 无固定后缀 | **封闭五后缀**：Page / Dialog / Bar / Board / View |
+| 依赖 | ui ↔ core/framework | composite → ui/core/framework **单向**（反向由 CompositeBoundaryCheck 门禁禁止） |
+
+**选型口诀**：需要控件级自由度 → 用 ui 包基础件自己拼；需要"开箱即用的业务模式" → 用 composite 包组合件；组合件的每个插槽仍可拿到基础组件本体做深度定制（各件 API 均暴露内部基础件或提供 escape hatch）。
+
+## 场景后缀词表（封闭）
+
+| 后缀 | 语义 | 组件 |
+|---|---|---|
+| `Page` | 整页工作台（自带布局与数据通道） | AstCrudPage、AstSpcAnalysisPage、AstWorkOrderReportPage |
+| `Dialog` | 模态弹窗聚合 | AstFormDialog |
+| `Bar` | 嵌入式条状件 | AstFilterBar |
+| `Board` | 看板/墙（N 列卡栅格） | AstKpiBoard |
+| `View` | 视图区聚合（分栏联动） | AstMasterDetailView、AstBomExplorerView、AstTraceabilityView、AstDeviceMonitorView |
+
+新增组合件必须使用词表内后缀；`tools/CompositeBoundaryCheck`（已入门禁）会拒绝违规类名与反向 import。
+
+## 组件目录（12 件 + 1 契约）
+
+### 列表与 CRUD
+
+- **[AstCrudPage](../components/crudpage.md)** — CRUD 工作台：AstTable + 工具栏 + 声明式筛选 + 分页 + 弹窗表单 + 脏行提交通道 + 列设置面板。数据双模式：内存 `setData`（前端切片）或 `setDataLoader`（异步分页）。
+- **[AstFormDialog](../components/formdialog.md)** — Spec 驱动弹窗表单：FieldSpec 列表一步生成录入弹窗（校验失败抖动聚焦不关窗、异步提交 loading、`FieldSpec.step` 分步表单）。
+- **[AstFilterBar](../components/crudpage.md#filterbar)** — 声明式筛选条：TEXT/SELECT/DATE/NUMBER 字段自动装配 + 查询/重置 + 参数收集（`collectParams()`）。
+
+### 看板与视图
+
+- **[AstKpiBoard](../components/kpiboard.md)** — KPI 指标墙：KpiCardSpec 链式（数值滚动/sparkline/±delta 徽标 AA 派生/卡片点击）+ N 列栅格 + `setLiveSource` 实时通道。
+- **[AstMasterDetailView](../components/masterview.md)** — 主从视图：左表选择 → 右详情渲染器联动（AstSplit 可拖分栏；V2 支持异步分页装载）。
+- **[AstDeviceMonitorView](../components/devicemonitorview.md)** — 设备监控墙：设备卡（状态四色徽标 AA/多指标/sparkline）+ `updateMetric` 实时单点更新（任意线程可调）。
+
+### MES 领域
+
+- **[AstSpcAnalysisPage](../components/spcanalysispage.md)** — SPC 质量分析工作台：控制图（I-MR/X̄-R 切换）+ 判异清单 + Cp/Cpk 能力面板 + 规格限参考线，联动自动刷新。
+- **[AstWorkOrderReportPage](../components/workorderreportpage.md)** — 工单报工台：工单信息卡 + 报工录入表单（连续报工语义）+ 今日报工列表 + 合格/不良/报废汇总。
+- **[AstBomExplorerView](../components/bomexplorerview.md)** — BOM 浏览器：多阶树表 + 节点详情联动 + 展开收起。
+- **[AstTraceabilityView](../components/traceabilityview.md)** — 批次追溯：谱系树（上溯递归）+ 工序时间线。
+
+### 契约与基座
+
+- **DataLoader / PageResult** — 列表类组件的异步数据契约：`load(page, pageSize, filterParams)` 返回 `PageResult(rows, totalCount)`；实现可在任意线程执行耗时部分（组件经 AsyncTasks 包装调度）。
+- **AstListPage** — 四槽布局容器（filter/toolbar/table/pagination）+ 内存切片 `bind()`；AstCrudPage 的布局基座，简单只读列表页可直接用。
+
+## 快速开始
+
+```java
+import org.swelement.composite.*;
+
+// ── 1) CRUD 工作台：表格 + 筛选 + 弹窗表单 + 分页，约十行 ──
+AstCrudPage page = new AstCrudPage();
+page.setColumns(new AstTableColumn("物料", 120), new AstTableColumn("数量", 80, AstTable.Align.RIGHT));
+page.setFilterFields(
+        new AstFilterBar.FilterFieldSpec("物料", AstFilterBar.FilterFieldSpec.Type.TEXT),
+        new AstFilterBar.FilterFieldSpec("类型", AstFilterBar.FilterFieldSpec.Type.SELECT).options(Arrays.asList("原料", "半成品")));
+page.setDataLoader((pg, size, params) ->
+        new DataLoader.PageResult(loadFromDb(pg, size, params), countFromDb(params)));   // 你的查询
+page.onCreate(() -> AstFormDialog.show(
+        frame, "新增物料", newSpecs(), values -> { insertDb(values); return true; }));
+page.setRowEditor((table, rawRow) -> editDialogFor(table, rawRow));
+page.setDeleteConfirm(rows -> deleteDb(rows));          // 确认弹窗内置
+frame.add(page);
+
+// ── 2) KPI 指标墙 ──
+AstKpiBoard board = new AstKpiBoard(4);
+board.addKpi(new AstKpiBoard.KpiCardSpec("今日产量").value(12864).unit("件")
+        .trend(history).delta(8.2).onClick(() -> showDetail()));
+frame.add(board);
+
+// ── 3) 弹窗表单（分步）──
+AstFormDialog dialog = new AstFormDialog("物料录入", specs);
+dialog.setSteps(Arrays.asList("基本信息", "数量与单位"));
+dialog.show(owner, values -> { save(values); return true; });
+```
+
+## 组合层开发规范
+
+新增组合件遵循 `component-design-guidelines.md`「组合层规范」节，检查单：
+
+1. 类名 = `Ast + 业务名词 + 词表后缀`，放入 `composite` 包；
+2. 依赖单向（不 import 回 composite 的基础层组件），`CompositeBoundaryCheck` 门禁通过；
+3. selfCheck 含像素/交互断言（默认行为逐位不变 + 新特性 RED-GREEN）；
+4. `docs/components/` 文档页（片段经 DocSnippetCheck 真编译）+ README 索引 + demo 演示节（i18n 四份同源）+ run-checks 门禁条目。
+
+各件 V1 边界与深化通道（loader/实时/分步等）见各自文档页「V1 边界」节。
