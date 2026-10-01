@@ -228,3 +228,39 @@ public class AstTraceabilityView extends org.swelement.framework.AstContainerCom
 边界：上溯单向（正向追溯 = 反转谱系树由业务构造）；不做图数据库查询。
 
 三件均：组合层依赖单向/场景后缀合规；统计零重复（复用基础件能力）；i18n 前缀 `woreport.*`/`bom.*`/`trace.*`；selfCheck 含像素与联动断言；demo/文档/门禁 154→157 收尾同前三批范式。
+
+---
+
+## 批五追加（2026-10-01 · 既有件 V2 深化，用户定向）：四路深化
+
+### V2-1 AstCrudPage 列设置面板
+
+```java
+public AstCrudPage setColumnPanelEnabled(boolean b)   // 默认 false；true 时工具栏尾出现「列设置」按钮
+// 面板（AstPopover 承载）：每列 AstCheckbox 勾选可见性 + 「恢复默认」；实时生效（列移除/恢复不丢数据）
+```
+内部经 AstTableColumn 可见性控制（读 AstTableCore 列隐藏现状——若无公开 API 则本批补最小 `setColumnVisible(String title, boolean)`）。
+
+### V2-2 AstKpiBoard 实时通道
+
+```java
+public interface KpiValueSupplier { double currentValue(String cardTitle); }   // 单卡取值
+public AstKpiBoard setLiveSource(KpiValueSupplier s, int intervalMs)          // 内部 javax.swing.Timer 周期拉取→定位卡→statistic.setValue（滚动复用）；setLiveSource(null) 停表
+```
+周期任务自熄规范（CONTRIBUTING 条款）：null/组件 removeNotify 停表。
+
+### V2-3 AstMasterDetailView loader 模式
+
+```java
+public void setMasterLoader(DataLoader l)            // 代替/共存 setMasterData：异步装载 + AstPagination 底部翻页；detail 渲染契约不变（rawRow 语义=当前页内行号，javadoc 申报）
+```
+复用批一 DataLoader 契约与 CrudPage 装载范式（seq 防串页）。
+
+### V2-4 AstFormDialog 分步表单（向导式）
+
+```java
+public AstFormDialog setSteps(java.util.List<java.lang.String> titles)   // 单页表单切多步：FieldSpec 按添加序分组（步骤分隔符 spec 或均分？——**设计裁定：新增 FieldSpec.step(String) 标记**，无标记归首步）；底部出现步骤指示（AstSteps 迷你）+ 上一步/下一步；每步独立校验（下一步=validateForm 对当前步字段），末步=提交
+```
+与 AstWizard 的差异（javadoc 申报）：FormDialog 分步=单弹窗内分组录入（无每步自定义内容）；Wizard=任意自定义步骤页。两者互补不合并。
+
+四路均：兼容硬约束（既有 API/默认行为零变化）；i18n 键前缀 `crudpage.colpanel.*`/`kpiboard.live.*`/`masterview.load.*`/`formdialog.step.*`；selfCheck RED-GREEN；demo 增强既有四节（不新增节）；门禁 157 不增项（挂既有四件自检内）。
