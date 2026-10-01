@@ -1490,6 +1490,24 @@ public final class AstMessages {
         DEFAULTS.put("demo.wizard.step-error", "该步骤未通过安全确认");
         DEFAULTS.put("demo.wizard.step-inspect", "点检作业");
         DEFAULTS.put("demo.wizard.step-safety", "安全确认");
+        // BOM 浏览器（AstBomExplorerView，批四追加；类型三名为结构推导默认：叶=原料/根=成品/中间=半成品）
+        DEFAULTS.put("bom.col.material", "物料号");
+        DEFAULTS.put("bom.col.name", "名称");
+        DEFAULTS.put("bom.col.qty", "用量");
+        DEFAULTS.put("bom.col.unit", "单位");
+        DEFAULTS.put("bom.col.type", "类型");
+        DEFAULTS.put("bom.detail.title", "BOM 节点详情");
+        DEFAULTS.put("bom.detail.material", "物料号");
+        DEFAULTS.put("bom.detail.name", "名称");
+        DEFAULTS.put("bom.detail.qty", "用量");
+        DEFAULTS.put("bom.detail.unit", "单位");
+        DEFAULTS.put("bom.detail.type", "类型");
+        DEFAULTS.put("bom.detail.depth", "层级深度");
+        DEFAULTS.put("bom.placeholder", "选择左侧 BOM 节点查看详情");
+        DEFAULTS.put("bom.empty", "暂无 BOM 数据");
+        DEFAULTS.put("bom.type.raw", "原料");
+        DEFAULTS.put("bom.type.semifinished", "半成品");
+        DEFAULTS.put("bom.type.finished", "成品");
         DEFAULTS.put("crudpage.create", "新增");
         DEFAULTS.put("crudpage.delete", "删除");
         DEFAULTS.put("crudpage.delete-confirm", "确认删除选中的 {0} 行？");
@@ -1938,9 +1956,10 @@ public final class AstMessages {
         "demo.upload.file-semicolon",
     };
 
-    /** i18n 批 16 新增键（26；2026-10-01 组合层批四：AstWorkOrderReportPage
-     *  工单报工台——工单卡〔标题/四标签/进度标签/未设占位〕7 + 报工表单〔标题/五字段
-     *  标签/按钮〕7 + 下拉占位 1 + 今日报工〔标题/六列名〕7 + 汇总三名 + 全零警告 1）：
+    /** i18n 批 16 新增键（26+17+8；2026-10-01 组合层批四三件合并：AstWorkOrderReportPage
+     *  工单报工台 26 键〔工单卡 7/表单 7/下拉占位 1/今日报工 7/汇总 3/全零警告 1〕+
+     *  AstBomExplorerView BOM 浏览器 17 键〔树表五列名/详情六标签/详情标题/占位/空 BOM/类型三名〕+
+     *  AstTraceabilityView 批次追溯 8 键〔占位/空时间线/步骤单位/Kind 四名/后缀〕）：
      *  三包齐落断言用。 */
     private static final String[] BATCH16_KEYS = {
         "woreport.wo.title", "woreport.wo.id", "woreport.wo.material",
@@ -1955,6 +1974,15 @@ public final class AstMessages {
         "woreport.col.team",
         "woreport.sum.good", "woreport.sum.defect", "woreport.sum.scrap",
         "woreport.warn-all-zero",
+        "bom.col.material", "bom.col.name", "bom.col.qty", "bom.col.unit", "bom.col.type",
+        "bom.detail.title",
+        "bom.detail.material", "bom.detail.name", "bom.detail.qty",
+        "bom.detail.unit", "bom.detail.type", "bom.detail.depth",
+        "bom.placeholder", "bom.empty",
+        "bom.type.raw", "bom.type.semifinished", "bom.type.finished",
+        "trace.placeholder", "trace.timeline.empty", "trace.step.unit",
+        "trace.kind.incoming", "trace.kind.process", "trace.kind.product", "trace.kind.shipment",
+        "trace.kind.suffix",
     };
 
     /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 四级取值链 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
