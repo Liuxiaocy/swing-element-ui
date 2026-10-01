@@ -164,3 +164,67 @@ public class AstDeviceMonitorView extends org.swelement.framework.AstContainerCo
 组合：AstCard×N（设备卡：状态灯 token 色 + 名称 + 指标行 + sparkline）+ 卡头状态徽标（RUNNING=success 系/RUNNING 呼吸可选不做/FAULT=danger 系脉动/idle=info 系/offline=textSecondary）+ FAULT 卡自动置顶？不做（顺序保持）。**实时通道**：updateMetric 单点改 Statistic 值（400ms 滚动复用）+ trend 尾追。
 
 两件均：组合层依赖单向；i18n 前缀 `spcpage.*`/`devicemonitor.*`；selfCheck 含像素与联动断言；demo/文档/门禁 +2（152→154）收尾批同前两批范式。
+
+---
+
+## 批四追加（2026-10-01 · MES 领域深水区，用户三选）：AstWorkOrderReportPage + AstBomExplorerView + AstTraceabilityView
+
+### AstWorkOrderReportPage（Page 后缀，工单报工台）
+
+```java
+public class AstWorkOrderReportPage extends org.swelement.framework.AstContainerComponent {
+    public static final class WorkOrder { /* 工单号/物料/计划数/已完成数/工艺路线 getters（纯数据类） */
+        public WorkOrder(String id, String material, int planned, int completed) }
+    public static final class ReportEntry { /* 报工记录：时间/工位/合格/不良/报废/班组 */
+        public ReportEntry(String time, String station, int good, int defect, int scrap, String team) }
+    public AstWorkOrderReportPage()
+    public void setWorkOrder(WorkOrder wo)               // 顶部工单卡：Descriptions（单号/物料/进度 完成数/计划数 + 进度条）
+    public void setStations(java.util.List<String> s)    // 工位下拉数据源
+    public void setTeams(java.util.List<String> t)       // 班组下拉
+    public interface ReportListener { void onReport(ReportEntry entry, ReportSummary summary); }
+    public void setReportListener(ReportListener l)      // 报工提交回调（校验后）
+    public void addReport(ReportEntry e)                 // 记录入列（今日列表 + 汇总重算）
+    public static final class ReportSummary { int good, defect, scrap; /* getters + 合计 */ }
+    public ReportSummary getSummary()
+    // 内部：报工表单（内嵌 AstDynamicForm：工位 SELECT/班组 SELECT/合格 NUMBER/不良 NUMBER/报废 NUMBER）
+    //      + 提交按钮（FormDialog 风格校验：数字≥0、三项不全为 0）+ 今日报工 AstTable + 汇总 Statistic 行
+}
+```
+边界：不做与 MES 服务端对接（listener 由业务实现）；进度=完成数/计划数（只读展示）。
+
+### AstBomExplorerView（View 后缀，BOM 浏览器）
+
+```java
+public class AstBomExplorerView extends org.swelement.framework.AstContainerComponent {
+    public static final class BomNode { /* 物料号/名称/用量/单位/类型（原料/半成品/成品）+ 子节点 */
+        public BomNode(String material, String name, double qty, String unit)
+        public BomNode child(BomNode c)                  // 链式
+        public java.util.List<BomNode> children() }
+    public AstBomExplorerView()
+    public void setBom(BomNode root)                    // 左侧树表（AstTable 树模式：物料/名称/用量/单位/类型五列）
+    public void setDetailRenderer(java.util.function.Function<BomNode, JComponent> r)  // 右侧详情（默认 Descriptions 五项）
+    public void expandAll() / collapseAll()
+    public BomNode getSelected()                         // 当前选中节点（null=未选）
+    // 布局：AstSplit 左树表右详情（MasterDetailView 思路但树模式 + BomNode 域类型）
+}
+```
+边界：只读浏览（不做编辑/版本对比）；用量汇总不递归计算（各层用量即该层 BOM 用量，展开可见）。
+
+### AstTraceabilityView（View 后缀，批次追溯）
+
+```java
+public class AstTraceabilityView extends org.swelement.framework.AstContainerComponent {
+    public static final class TraceNode { /* 批次号/物料/工序/时间/类型（来料/工序/成品/出货）+ 子节点 */
+        public TraceNode(String lot, String material, String process, String time, Kind kind)
+        public TraceNode upstream(TraceNode n)           // 链式：添加来料/上工序
+        public java.util.List<TraceNode> upstreams() }
+    public AstTraceabilityView()
+    public void setTrace(TraceNode currentLot)           // 中枢批次：上溯谱系（AstTree 展示，节点=批号+物料+工序）
+    public void setTimeline(java.util.List<String> steps)// 底部工序时间线（AstTimeline：步骤文案）
+    public TraceNode getSelected()
+    // 布局：上 60% 谱系树 + 下 40% 时间线（AstSplit 纵向）；节点选中可选联动（详情由外部经 getSelected 拉取）
+}
+```
+边界：上溯单向（正向追溯 = 反转谱系树由业务构造）；不做图数据库查询。
+
+三件均：组合层依赖单向/场景后缀合规；统计零重复（复用基础件能力）；i18n 前缀 `woreport.*`/`bom.*`/`trace.*`；selfCheck 含像素与联动断言；demo/文档/门禁 154→157 收尾同前三批范式。
