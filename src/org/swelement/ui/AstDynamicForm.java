@@ -78,6 +78,8 @@ public class AstDynamicForm extends AstForm {
         private boolean required;
         private String regex;
         private String defaultValue;
+        /** 分步标记（V2-4）：字段归属的分步标题；null = 无标记（分步模式归首步）。 */
+        private String step;
 
         /**
          * 创建字段规格。
@@ -112,6 +114,22 @@ public class AstDynamicForm extends AstForm {
         public FieldSpec defaultValue(String v) { this.defaultValue = v; return this; }
 
         /**
+         * 设置分步标记（V2-4，批五追加）：声明本字段归属的分步<b>标题</b>——
+         * {@code AstFormDialog.setSteps(List<String>)} 启用分步模式时按标题等值匹配归位
+         * （标记不在 titles 内由 setSteps 构造期 IAE 拦截）；<b>无标记（默认 null）归首步</b>。
+         * 单页模式（未 setSteps）下标记无效果、零行为变化。
+         *
+         * @param title 步骤标题（非 null、非空；须与 setSteps 某标题等值）
+         * @return this（链式）
+         * @throws IllegalArgumentException title 为 null 或空串
+         */
+        public FieldSpec step(String title) {
+            if (title == null || title.isEmpty()) throw new IllegalArgumentException("step title must not be null or empty");
+            this.step = title;
+            return this;
+        }
+
+        /**
          * 设置 SELECT 选项（标签即值）。
          *
          * @param opts 选项标签（非空、不含 null）
@@ -137,6 +155,8 @@ public class AstDynamicForm extends AstForm {
         public String getRegex() { return regex; }
         /** 默认值（未设置为 null）。 */
         public String getDefaultValue() { return defaultValue; }
+        /** 分步标记（未设置为 null = 分步模式归首步；见 {@link #step(String)}）。 */
+        public String getStep() { return step; }
     }
 
     /** CHECKBOX/SWITCH 必勾规则："false"/"" 均不通过（RequiredRule 只挡空串，"false" 会漏过）。 */
@@ -254,6 +274,72 @@ public class AstDynamicForm extends AstForm {
         }
         JComponent c = idx < 0 ? null : fieldAt(idx);
         return c instanceof UploadFieldCell ? ((UploadFieldCell) c).upload : c;
+    }
+
+    // ==================== 字段子集校验与字段行显隐（V2-4 分步表单通道） ====================
+
+    /**
+     * 校验字段子集（V2-4，批五追加；分步表单「下一步=当前步字段校验」的通道，
+     * 消费方 {@code org.swelement.composite.AstFormDialog} 跨包故为 public）：
+     * <b>判定只看 {@code labels} 子集</b>——子集内全部字段通过即 true，子集外字段失败
+     * 不影响判定。
+     *
+     * <p><b>实现机制申报（读源裁定）</b>：AstForm 校验族按全量表单闭合（{@code FormField}
+     * 行组件与 {@code validateField} 均为 AstForm 私有，无字段子集公开通道），本方法复用
+     * 继承的 {@link #validateForm()} 全量机制执行——错误行呈现（展开/抖动/dangerText）与
+     * touched 语义均由既有机制白得；<b>子集外字段的连带错误行也会被点亮</b>（对分步消费方
+     * 不可见——非当前步字段行已隐藏），分步推进路径在判定通过后经 {@link #clearAllErrors()}
+     * 净场（见 AstFormDialog「下一步」路径），单页业务侧如需精准子集错误面请自行清理。</p>
+     *
+     * @param labels 字段标签集合（非 null；元素须为已登记标签——未知标签构造期 IAE 拦截；
+     *               空集合恒过〔无字段须校验〕）
+     * @return true = 子集内全部字段校验通过
+     * @throws IllegalArgumentException labels 为 null，或含未知字段标签
+     */
+    public boolean validateFields(java.util.Collection<String> labels) {
+        if (labels == null) throw new IllegalArgumentException("labels must not be null");
+        for (String label : labels) {
+            if (indexOfSpec(label) < 0) {
+                throw new IllegalArgumentException("unknown field label: " + label);
+            }
+        }
+        validateForm();                       // 全量机制执行（错误行/touched 由既有机制呈现）
+        Map<String, String> errs = getErrors();
+        for (String label : labels) {
+            if (errs.containsKey(label)) return false;
+        }
+        return true;
+    }
+
+    /**
+     * 设置字段行可见性（V2-4 分步表单分组显隐通道）：隐藏/显示「标签 + 输入组件 +
+     * 错误行」的整字段行（经 {@link #fieldAt} 定位行内单元格后上行到 FormField 行，
+     * UPLOAD 字段的摘要行随行隐藏——{@code getField} 解包路径不受影响）。
+     * 分步消费方（AstFormDialog）按步整体应用；不影响校验（隐藏字段仍参与
+     * {@link #validateForm()}/{@link #validateFields}——全量机制不看可见性）。
+     *
+     * @param label   字段标签（非 null；须为已登记标签）
+     * @param visible true 显示 / false 隐藏
+     * @throws IllegalArgumentException label 为 null 或未知标签
+     */
+    public void setFieldVisible(String label, boolean visible) {
+        if (label == null) throw new IllegalArgumentException("label must not be null");
+        int idx = indexOfSpec(label);
+        if (idx < 0) throw new IllegalArgumentException("unknown field label: " + label);
+        JComponent cell = fieldAt(idx);       // 未构建时无行可隐（build 后由调用方重应用）
+        if (cell == null) return;
+        java.awt.Container row = cell.getParent();
+        if (row != null) row.setVisible(visible);
+        revalidate();
+        repaint();
+    }
+
+    /** 按标签定位规格序（首个同名匹配；与 getField 同口径）。 */
+    private int indexOfSpec(String label) {
+        for (int i = 0; i < specs.size(); i++) {
+            if (specs.get(i).label.equals(label)) return i;
+        }
+        return -1;
     }
 
     // ==================== 展开 ====================
@@ -740,6 +826,61 @@ public class AstDynamicForm extends AstForm {
                     : "档位下发后 SELECT 字段高应 40, got " + s.getPreferredSize().height;
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
+
+        // ---- ⑻ V2-4：FieldSpec.step 标记 + validateFields 子集校验 + setFieldVisible 字段行显隐 ----
+        // step 标记：默认 null（归首步）；null/空串 IAE；链式往返
+        threw = false;
+        try { new FieldSpec("x", InputType.TEXT).step(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "step(null) 应 IAE"; threw = false;
+        try { new FieldSpec("x", InputType.TEXT).step(""); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "step(空串) 应 IAE";
+        assert new FieldSpec("x", InputType.TEXT).getStep() == null
+                : "默认 step 应为 null（无标记归首步）";
+        assert "基本".equals(new FieldSpec("x", InputType.TEXT).step("基本").getStep())
+                : "step 标记应链式往返";
+
+        // validateFields 子集校验：判定只看子集，全量机制执行（错误行由既有机制呈现）
+        AstDynamicForm vf = new AstDynamicForm();
+        vf.addFieldSpec(new FieldSpec("甲", InputType.TEXT).required(true));
+        vf.addFieldSpec(new FieldSpec("乙", InputType.TEXT));
+        vf.build();
+        threw = false;
+        try { vf.validateFields(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "validateFields(null) 应 IAE"; threw = false;
+        try { vf.validateFields(java.util.Collections.singleton("不存在")); }
+        catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "validateFields(未知标签) 应 IAE";
+        assert vf.validateFields(new ArrayList<String>()) : "空集合应恒过（无字段须校验）";
+        ((AstInput) vf.getField("乙")).setText("值");
+        assert !vf.validateFields(java.util.Collections.singleton("甲"))
+                : "子集内字段失败应 false";
+        assert vf.validateFields(java.util.Collections.singleton("乙"))
+                : "子集外字段失败不得影响子集判定";
+        assert vf.getErrors().containsKey("甲")
+                : "全量机制应已执行（连带错误行由既有机制呈现，调用方按场景清理）";
+        ((AstInput) vf.getField("甲")).setText("a");
+        assert vf.validateFields(java.util.Arrays.asList("甲", "乙"))
+                : "子集全通过应 true";
+        assert vf.validateForm() : "与全量通道一致（全通过）";
+
+        // setFieldVisible 字段行显隐（分步表单分组显隐通道；隐藏整行=标签+输入+错误行）
+        AstDynamicForm hf = new AstDynamicForm();
+        hf.addFieldSpec(new FieldSpec("丙", InputType.TEXT));
+        hf.addFieldSpec(new FieldSpec("附件", InputType.UPLOAD));
+        hf.build();
+        assert hf.getField("丙").getParent().isVisible() : "默认字段行可见";
+        hf.setFieldVisible("丙", false);
+        assert !hf.getField("丙").getParent().isVisible() : "setFieldVisible(false) 应隐藏字段行";
+        hf.setFieldVisible("丙", true);
+        assert hf.getField("丙").getParent().isVisible() : "恢复可见";
+        hf.setFieldVisible("附件", false);
+        assert !hf.getField("附件").getParent().getParent().isVisible()
+                : "UPLOAD 字段行应隐藏（getField 解包两层到字段行）";
+        threw = false;
+        try { hf.setFieldVisible(null, true); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setFieldVisible(null) 应 IAE"; threw = false;
+        try { hf.setFieldVisible("不存在", true); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setFieldVisible(未知标签) 应 IAE";
 
         System.out.println("AstDynamicForm self-check OK");
     }

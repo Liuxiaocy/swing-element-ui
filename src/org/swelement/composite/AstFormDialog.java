@@ -4,18 +4,24 @@ import org.swelement.framework.util.AstMessages;
 import org.swelement.ui.AstButton;
 import org.swelement.ui.AstDialog;
 import org.swelement.ui.AstDynamicForm;
+import org.swelement.ui.AstSteps;
 import org.swelement.ui.FormValueProvider;
 
 import javax.swing.JComponent;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
+import javax.swing.border.EmptyBorder;
 import javax.swing.text.JTextComponent;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
+import java.awt.FlowLayout;
 import java.awt.Window;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -50,6 +56,13 @@ import java.util.Map;
  *   <li>{@link #setAsync}(true)：提交时确定按钮进入 loading（{@link AstButton} 既有公开
  *       {@code setLoading}/{@code setLoadingText}，文案 {@code formdialog.saving} 保存中…），
  *       listener 返回 true 后关窗、返回 false/抛异常恢复按钮保窗；</li>
+ *   <li><b>分步模式（V2-4）</b>：{@link #setSteps}(List&lt;String&gt;) 启用——{@code FieldSpec.step(标题)}
+ *       标记分组（无标记归首步），底部按钮行上方出现 {@link AstSteps} 迷你指示 + 「上一步」
+ *       按钮加入按钮行（首步禁用）；确定按钮非末步 =「下一步」（每步独立校验
+ *       {@code validateFields}，失败停留+错误行+聚焦首错）、末步 = 提交文案（既有 onSubmit
+ *       契约不变，全量校验首错落非当前步时自动跳回聚焦）。未 setSteps = 单页原样（零变化）。
+ *       与 {@link org.swelement.ui.AstWizard} 的差异：FormDialog 分步 = <b>单弹窗内分组录入</b>
+ *       （无每步自定义内容）；Wizard = <b>任意自定义步骤页</b>。两者互补不合并；</li>
  *   <li>线程：{@link #show} 可在任意线程调用（非 EDT 自动 invokeLater，弹层组装/挂钩全部在 EDT）。</li>
  * </ul>
  *
@@ -85,6 +98,20 @@ public class AstFormDialog {
     private String cancelText;
     private int width;
     private boolean async;
+
+    // ---- 分步模式状态（V2-4，批五追加；stepTitles == null = 单页模式，默认） ----
+    /** 分步模式步骤标题（show 前经 setSteps 配置；null = 单页模式）。 */
+    private List<String> stepTitles;
+    /** 各 spec 归属步骤索引（与 specs 等长；无标记 = 0 首步；setSteps 构造期算定）。 */
+    private int[] specStepIdx;
+    /** 当前步骤索引（每次 show 重置 0；分步模式专用）。 */
+    private int currentStep;
+    /** 步骤指示条（分步模式 show 时装配；AstSteps 迷你 simple 风格）。 */
+    private AstSteps stepsBar;
+    /** 「上一步」按钮（分步模式 show 时插进卡片按钮行，位于确定按钮左侧）。 */
+    private AstButton prevButton;
+    /** 卡片确定按钮引用（分步模式随步切换文案：非末步=下一步，末步=提交）。 */
+    private AstButton cardOkButton;
 
     // ==================== 构造与配置 ====================
 
@@ -179,6 +206,57 @@ public class AstFormDialog {
         return this;
     }
 
+    /**
+     * 启用<b>分步表单模式</b>（V2-4，批五追加）：单页表单按 {@code FieldSpec.step(String)}
+     * 标记分组为多步向导——底部（按钮行上方）出现 {@link AstSteps} 迷你步骤指示 +
+     * 按钮行加入「上一步」（首步禁用）；确定/取消文案随步切换（<b>非末步 = 「下一步」
+     * {@code formdialog.step.next}，末步 = 提交文案 {@code formdialog.submit} 或自定
+     * {@link #setOkText}；取消文案不变）。字段归组：{@code FieldSpec.step(title)} 标记按
+     * <b>标题等值</b>匹配 titles 归位，<b>无标记（默认）归首步</b>；标记不在 titles 内
+     * 构造期 IAE（fail-fast）。允许存在无字段的步骤（推进时该校验空集恒过）。
+     *
+     * <p><b>步进语义</b>：下一步 = 当前步字段的分组校验
+     * （{@link AstDynamicForm#validateFields}——判定只看当前步标签；子集外字段的连带
+     * 错误行在推进前经 clearAllErrors 净场），校验失败<b>停留 + 错误行 + 聚焦首错</b>
+     * （呈现同单页模式）；末步提交 = 既有 onSubmit 契约（全量 validateForm 闸——首错落
+     * 在非当前步〔回退后改值等场景〕时自动跳回该步聚焦，返回 true 关窗/false/异常保窗
+     * 不变）。上一步<b>不校验</b>、数据与已过步校验态保留；Enter 键走确认闸（非末步
+     * = 下一步）。每次 {@link #show} 从首步开始（表单实例复用，已输入值保留）。
+     * <b>须在 show 前调用</b>（show 时装配分步 UI；show 后调用对已开卡片不生效，下次
+     * show 生效）。</p>
+     *
+     * <p><b>与 {@link org.swelement.ui.AstWizard} 的差异</b>：FormDialog 分步 =
+     * <b>单弹窗内分组录入</b>（字段级分组 + 每步独立校验，无每步自定义内容）；
+     * Wizard = <b>任意自定义步骤页</b>（每步任意 JComponent 内容 + 自定义导航文案）。
+     * 两者互补不合并：字段分组向导用本件，内容异构向导用 Wizard。</p>
+     *
+     * @param titles 步骤标题（非 null、非空、不含 null 元素；FieldSpec.step 按其等值归组）
+     * @return this（链式）
+     * @throws IllegalArgumentException titles 为 null/空/含 null 元素，或存在 step 标记
+     *                                  不在 titles 内（消息附字段标签与标记）
+     */
+    public AstFormDialog setSteps(List<String> titles) {
+        if (titles == null) throw new IllegalArgumentException("titles must not be null");
+        if (titles.isEmpty()) throw new IllegalArgumentException("titles must not be empty");
+        for (String t : titles) {
+            if (t == null) throw new IllegalArgumentException("step title must not be null");
+        }
+        int[] idx = new int[specs.length];
+        for (int i = 0; i < specs.length; i++) {
+            String marker = specs[i].getStep();
+            if (marker == null) { idx[i] = 0; continue; }     // 无标记归首步
+            int at = titles.indexOf(marker);
+            if (at < 0) {
+                throw new IllegalArgumentException("field step marker not found in titles (field \""
+                        + specs[i].getLabel() + "\", marker \"" + marker + "\")");
+            }
+            idx[i] = at;
+        }
+        this.stepTitles = new ArrayList<String>(titles);
+        this.specStepIdx = idx;
+        return this;
+    }
+
     // ==================== 显示与提交闸 ====================
 
     /**
@@ -208,8 +286,9 @@ public class AstFormDialog {
         new AstFormDialog(title, specs).show(owner, l);
     }
 
-    /** EDT 上组装弹层：AstDialog.show 承载 → 定位卡片 → 反射挂确认闸。 */
+    /** EDT 上组装弹层：AstDialog.show 承载 → 定位卡片 → 分步模式装配步骤 UI → 反射挂确认闸。 */
     private void openOnEdt(final Window owner, final SubmitListener listener) {
+        currentStep = 0;                       // 每次 show 从首步开始（表单实例/已输入值复用）
         JComponent body = form;
         if (width > 0) {
             final int bodyWidth = width - CARD_CHROME_W;
@@ -223,22 +302,72 @@ public class AstFormDialog {
             wrap.add(form, BorderLayout.CENTER);
             body = wrap;
         }
+        if (stepTitles != null) {
+            // 分步模式：body = 表单（居中）+ 步骤指示条（底部、按钮行上方，迷你 simple 风格）
+            stepsBar = new AstSteps(new ArrayList<String>(stepTitles));
+            stepsBar.setSimple(true);
+            JPanel stepsLine = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0));
+            stepsLine.setOpaque(false);
+            stepsLine.setBorder(new EmptyBorder(
+                    org.swelement.core.theme.ThemeManager.getCurrent().getSpaceSm(), 0, 0, 0));
+            stepsLine.add(stepsBar);
+            JPanel stepped = new JPanel(new BorderLayout());
+            stepped.setOpaque(false);
+            stepped.add(body, BorderLayout.CENTER);
+            stepped.add(stepsLine, BorderLayout.SOUTH);
+            body = stepped;
+        }
         // ResultCallback 传 null：确定路径由确认闸接管（onSubmit 语义），取消路径无需转发
         AstDialog.show(owner, title,
-                okText != null ? okText : AstMessages.get("formdialog.submit"),
+                stepTitles != null ? stepOkText()
+                        : (okText != null ? okText : AstMessages.get("formdialog.submit")),
                 cancelText != null ? cancelText : AstMessages.get("messagebox.button.cancel"),
                 body, null);
         final JComponent card = findDialogCard(owner);
         if (card == null) {
             throw new IllegalStateException("AstFormDialog: 未找到 AstDialog 卡片（弹层结构异常）");
         }
+        if (stepTitles != null) {
+            // 「上一步」按钮插进卡片按钮行：确定按钮左侧（取消 | 上一步 | 下一步/提交）
+            cardOkButton = findOkButton(card);
+            Container footer = cardOkButton != null ? cardOkButton.getParent() : null;
+            if (cardOkButton != null && footer != null) {
+                prevButton = new AstButton(AstMessages.get("formdialog.step.prev"), AstButton.DEFAULT, false);
+                prevButton.addActionListener(new java.awt.event.ActionListener() {
+                    public void actionPerformed(java.awt.event.ActionEvent e) {
+                        if (currentStep > 0) applyStep(currentStep - 1);   // 回退不校验，数据保留
+                    }
+                });
+                footer.add(prevButton, footer.getComponentZOrder(cardOkButton));
+            }
+            applyStep(0);
+        }
         hookCardConfirm(card, new GuardedConfirm() {
             final boolean[] closed = {false};   // 一次结算闸：淡出期二次点击不重复回调
             public void run(final Runnable finishOk) {
                 if (closed[0]) return;
-                if (!form.validateForm()) {
-                    focusFirstError();
-                    return;                     // 校验失败：不关窗（卡片留在 GlassPane）
+                if (stepTitles != null) {
+                    if (currentStep < stepTitles.size() - 1) {
+                        // 非末步：下一步 = 当前步字段的分组校验（判定只看当前步标签）
+                        List<String> labels = labelsOfStep(currentStep);
+                        if (!form.validateFields(labels)) {
+                            focusFirstError(labels);        // 错误行呈现同单页（validateForm 机制）
+                            return;                         // 校验失败：停留，不回调不关窗
+                        }
+                        form.clearAllErrors();             // 推进前净场（子集外连带错误行清除）
+                        applyStep(currentStep + 1);
+                        return;
+                    }
+                    // 末步：提交闸 = 既有全量 validateForm（首错落非当前步时跳回该步聚焦）
+                    if (!form.validateForm()) {
+                        jumpToFirstErrorStep();
+                        return;                             // 校验失败：不关窗（卡片留在 GlassPane）
+                    }
+                } else {
+                    if (!form.validateForm()) {
+                        focusFirstError();
+                        return;                             // 校验失败：不关窗（卡片留在 GlassPane）
+                    }
                 }
                 boolean close = false;
                 AstButton okBtn = findOkButton(card);
@@ -250,7 +379,7 @@ public class AstFormDialog {
                     close = listener.onSubmit(collectValues());
                 } catch (Throwable t) {
                     System.err.println("AstFormDialog: SubmitListener threw (dialog kept open)");
-                    t.printStackTrace();
+                    t.printStackTrace(System.err);
                 } finally {
                     if (async && okBtn != null && !close) okBtn.setLoading(false);
                 }
@@ -262,15 +391,77 @@ public class AstFormDialog {
         });
     }
 
-    /** 校验失败时聚焦首个错误字段（BFS 找内嵌文本组件；AstInput 等容器组件的焦点目标在内层）。 */
-    private void focusFirstError() {
-        Map<String, String> errors = form.getErrors();
-        if (errors.isEmpty()) return;
-        String firstLabel = errors.keySet().iterator().next();
-        JComponent field = form.getField(firstLabel);
+    // ==================== 分步模式内部装配（V2-4） ====================
+
+    /** 当前步确定按钮文案：非末步 =「下一步」，末步 = 提交文案（okText 优先）。 */
+    private String stepOkText() {
+        if (stepTitles != null && currentStep < stepTitles.size() - 1) {
+            return AstMessages.get("formdialog.step.next");
+        }
+        return okText != null ? okText : AstMessages.get("formdialog.submit");
+    }
+
+    /** 指定步的字段标签集合（规格序；无字段的步骤为空集合）。 */
+    private List<String> labelsOfStep(int stepIdx) {
+        List<String> out = new ArrayList<String>();
+        for (int i = 0; i < specs.length; i++) {
+            if (specStepIdx[i] == stepIdx) out.add(specs[i].getLabel());
+        }
+        return out;
+    }
+
+    /** 应用步骤态：指示条步进 + 字段行分组显隐 + 确定/上一步按钮文案与可用性。 */
+    private void applyStep(int idx) {
+        currentStep = idx;
+        if (stepsBar != null) stepsBar.setCurrent(idx);
+        for (int i = 0; i < specs.length; i++) {
+            form.setFieldVisible(specs[i].getLabel(), specStepIdx[i] == idx);
+        }
+        if (cardOkButton != null) {
+            cardOkButton.setText(stepOkText());
+            cardOkButton.revalidate();
+        }
+        if (prevButton != null) prevButton.setEnabled(idx > 0);
+    }
+
+    /** 末步全量校验失败落点：首错标签归哪步跳回哪步（回退后改值等场景），再聚焦首错。 */
+    private void jumpToFirstErrorStep() {
+        String first = firstErrorLabel(null);
+        if (first == null) return;
+        int target = -1;
+        for (int i = 0; i < specs.length; i++) {
+            if (specs[i].getLabel().equals(first)) { target = specStepIdx[i]; break; }
+        }
+        if (target >= 0 && target != currentStep) applyStep(target);
+        focusLabel(first);
+    }
+
+    /** 校验失败时聚焦首个错误字段（scope 非空 = 规格序内首个属 scope 的错误；BFS 找内嵌文本组件）。 */
+    private void focusFirstError() { focusFirstError(null); }
+
+    private void focusFirstError(Collection<String> scope) {
+        String firstLabel = firstErrorLabel(scope);
+        if (firstLabel == null) return;
+        focusLabel(firstLabel);
+    }
+
+    /** 按标签聚焦字段（AstInput 等容器组件的焦点目标在内层文本组件）。 */
+    private void focusLabel(String label) {
+        JComponent field = form.getField(label);
         if (field == null) return;
         JTextComponent text = findTextComponent(field);
         (text != null ? text : field).requestFocusInWindow();
+    }
+
+    /** 规格序内首个错误标签（scope 非空时限定该集合；无匹配 null）。 */
+    private String firstErrorLabel(Collection<String> scope) {
+        Map<String, String> errors = form.getErrors();
+        if (errors.isEmpty()) return null;
+        if (scope == null) return errors.keySet().iterator().next();
+        for (AstDynamicForm.FieldSpec s : specs) {
+            if (scope.contains(s.getLabel()) && errors.containsKey(s.getLabel())) return s.getLabel();
+        }
+        return null;
     }
 
     /** 收集全部字段值（FieldSpec 构造序；FormValueProvider 优先，JTextField 兜底）。 */
@@ -594,13 +785,231 @@ public class AstFormDialog {
                 assert findDialogCard(ff) == null : "返回 true 后应关窗";
             }});
 
+            // ---- ⑼ V2-4 分步表单：守卫 + 分组显隐 + 步进校验 + 回退保留 + 末步提交 + 跳回首错步 ----
+            // ⑼-a 守卫：null/空列表/含 null 元素/step 标记不在 titles → IAE；链式返回
+            try { new AstFormDialog("t").setSteps(null); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "setSteps(null) 应 IAE"; threw = false;
+            try { new AstFormDialog("t").setSteps(new java.util.ArrayList<String>()); }
+            catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "setSteps(空列表) 应 IAE"; threw = false;
+            try { new AstFormDialog("t").setSteps(java.util.Arrays.asList("甲", null)); }
+            catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "setSteps(含 null 元素) 应 IAE"; threw = false;
+            try {
+                new AstFormDialog("t", new AstDynamicForm.FieldSpec("名称",
+                        AstDynamicForm.InputType.TEXT).step("不存在步")).setSteps(java.util.Arrays.asList("甲"));
+            } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "step 标记不在 titles 应 IAE"; threw = false;
+            AstFormDialog chained = new AstFormDialog("t");
+            assert chained.setSteps(java.util.Arrays.asList("甲")) == chained
+                    : "setSteps 应链式返回 this";
+
+            // ⑼-b 三步分步（基本/扩展/确认）：备注无标记归首步（混合标记）
+            final boolean[] stepCalled = { false };
+            @SuppressWarnings("unchecked") final Map<String, String>[] stepValues = new Map[]{ null };
+            final AstFormDialog sd = new AstFormDialog("分步用例",
+                    new AstDynamicForm.FieldSpec("名称", AstDynamicForm.InputType.TEXT).required(true).step("基本"),
+                    new AstDynamicForm.FieldSpec("备注", AstDynamicForm.InputType.TEXT),
+                    new AstDynamicForm.FieldSpec("工号", AstDynamicForm.InputType.TEXT).required(true).step("扩展"),
+                    new AstDynamicForm.FieldSpec("日期", AstDynamicForm.InputType.DATE).step("确认"));
+            sd.setSteps(java.util.Arrays.asList("基本", "扩展", "确认"));
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                sd.show(f, new SubmitListener() {
+                    public boolean onSubmit(Map<String, String> values) {
+                        stepCalled[0] = true;
+                        stepValues[0] = values;
+                        return true;
+                    }
+                });
+            }});
+            Thread.sleep(260);
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                JComponent scard = findDialogCard(f);
+                assert scard != null : "分步用例卡片";
+                AstSteps sbar = findAstSteps(scard);
+                assert sbar != null && sbar.getStepCount() == 3
+                        : "分步模式应装配 AstSteps 指示（3 步）, got " + sbar;
+                assert sbar.isSimple() : "步骤指示应为迷你（simple）风格";
+                assert sbar.getCurrent() == 0 : "show 后应从首步开始";
+                AstButton sPrev = findButtonByText(scard, AstMessages.get("formdialog.step.prev"));
+                assert sPrev != null : "分步模式按钮行应有「上一步」";
+                assert !sPrev.isEnabled() : "首步「上一步」应禁用";
+                AstButton sOk = findOkButton(scard);
+                assert AstMessages.get("formdialog.step.next").equals(sOk.getText())
+                        : "非末步确定按钮应为「下一步」文案, got " + sOk.getText();
+                assert fieldRowVisible(sd, "名称") && fieldRowVisible(sd, "备注")
+                        : "首步字段（含无标记归首步的备注）应可见";
+                assert !fieldRowVisible(sd, "数量") && !fieldRowVisible(sd, "日期")
+                        : "非首步字段首步不可见";
+                // 下一步=首步校验：名称空 → 停留 + 错误行 + 不回调
+                sOk.doClick();
+                assert !stepCalled[0] : "首步校验失败不应触发 onSubmit";
+                assert findAstSteps(scard).getCurrent() == 0 : "校验失败应停留首步";
+                assert sd.form.getErrors().containsKey("名称")
+                        : "错误行应呈现（getErrors 含名称）, got " + sd.form.getErrors();
+            }});
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                ((FormValueProvider) sd.form.getField("名称")).setFormValue("轴承");
+                JComponent scard = findDialogCard(f);
+                findOkButton(scard).doClick();
+                assert findAstSteps(scard).getCurrent() == 1 : "补值后应推进第 2 步";
+                assert fieldRowVisible(sd, "工号") : "第 2 步字段应可见";
+                assert !fieldRowVisible(sd, "名称") : "第 1 步字段应隐藏";
+                assert AstMessages.get("formdialog.step.next").equals(findOkButton(scard).getText())
+                        : "第 2 步（非末步）仍应为「下一步」文案";
+                assert findButtonByText(scard, AstMessages.get("formdialog.step.prev")).isEnabled()
+                        : "非首步「上一步」应可用";
+            }});
+            // 上一步回退：数据保留
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                JComponent scard = findDialogCard(f);
+                findButtonByText(scard, AstMessages.get("formdialog.step.prev")).doClick();
+                assert findAstSteps(scard).getCurrent() == 0 : "上一步应回退首步";
+                assert "轴承".equals(((FormValueProvider) sd.form.getField("名称")).getFormValue())
+                        : "上一步回退数据应保留";
+                assert fieldRowVisible(sd, "名称") : "回退后首步字段恢复可见";
+                findOkButton(scard).doClick();
+                assert findAstSteps(scard).getCurrent() == 1 : "再次推进第 2 步";
+            }});
+            // 第 2 步校验失败（数量空）停留；补值推进末步 → 提交文案
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                JComponent scard = findDialogCard(f);
+                findOkButton(scard).doClick();
+                assert findAstSteps(scard).getCurrent() == 1 : "工号空应停留第 2 步";
+                assert sd.form.getErrors().containsKey("工号") : "工号错误行应呈现";
+                assert !stepCalled[0] : "中途校验失败不触发 onSubmit";
+                ((FormValueProvider) sd.form.getField("工号")).setFormValue("W123456");
+                findOkButton(scard).doClick();
+                assert findAstSteps(scard).getCurrent() == 2 : "补值后应推进末步";
+                assert AstMessages.get("formdialog.submit").equals(findOkButton(scard).getText())
+                        : "末步确定按钮应为提交文案, got " + findOkButton(scard).getText();
+                assert fieldRowVisible(sd, "日期") : "末步字段应可见";
+                findOkButton(scard).doClick();          // 末步提交
+                assert stepCalled[0] : "末步提交应触发 onSubmit";
+            }});
+            Thread.sleep(400);
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                assert stepValues[0] != null && "轴承".equals(stepValues[0].get("名称"))
+                        && "W123456".equals(stepValues[0].get("工号"))
+                        : "listener 应收全部字段值（跨步）, got " + stepValues[0];
+                assert stepValues[0].containsKey("备注") && stepValues[0].containsKey("日期")
+                        : "无值字段也应在值集中（空串）";
+                assert findDialogCard(f) == null : "末步返回 true 后应关窗";
+            }});
+
+            // ⑼-c 末步全量校验首错在非当前步：跳回该步 + 保窗不回调
+            final boolean[] jumpCalled = { false };
+            final AstFormDialog jd = new AstFormDialog("跳回用例",
+                    new AstDynamicForm.FieldSpec("甲名", AstDynamicForm.InputType.TEXT).required(true).step("一"),
+                    new AstDynamicForm.FieldSpec("乙量", AstDynamicForm.InputType.NUMBER).required(true).step("二"));
+            jd.setSteps(java.util.Arrays.asList("一", "二"));
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                jd.show(f, new SubmitListener() {
+                    public boolean onSubmit(Map<String, String> values) { jumpCalled[0] = true; return true; }
+                });
+            }});
+            Thread.sleep(260);
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                JComponent jcard = findDialogCard(f);
+                ((FormValueProvider) jd.form.getField("甲名")).setFormValue("甲");
+                findOkButton(jcard).doClick();                       // → 第 2 步（末步）
+                assert findAstSteps(jcard).getCurrent() == 1 : "跳回用例前置：末步在位";
+                ((FormValueProvider) jd.form.getField("乙量")).setFormValue("5");
+                // 程序破坏首步字段（模拟回退后业务/异步改值），末步全量校验首错落首步
+                ((FormValueProvider) jd.form.getField("甲名")).setFormValue("");
+                findOkButton(jcard).doClick();
+                assert findAstSteps(jcard).getCurrent() == 0
+                        : "末步全量校验首错在首步应跳回首步, got " + findAstSteps(jcard).getCurrent();
+                assert !jumpCalled[0] : "校验失败不应触发 onSubmit";
+                assert findDialogCard(f) != null : "校验失败保窗";
+                clickCancelButton(jcard);
+            }});
+            Thread.sleep(400);
+
+            // ⑼-d 单页模式零变化：无 setSteps → 无步骤指示无上一步按钮
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                new AstFormDialog("单页回归", new AstDynamicForm.FieldSpec("名称",
+                        AstDynamicForm.InputType.TEXT)).show(f, noopListener());
+            }});
+            Thread.sleep(260);
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                JComponent pcard = findDialogCard(f);
+                assert pcard != null : "单页回归卡片";
+                assert findAstSteps(pcard) == null : "未 setSteps 不应出现步骤指示";
+                assert findButtonByText(pcard, AstMessages.get("formdialog.step.prev")) == null
+                        : "未 setSteps 不应出现「上一步」按钮";
+                assert AstMessages.get("formdialog.submit").equals(findOkButton(pcard).getText())
+                        : "单页确定按钮仍为提交文案";
+                clickCancelButton(pcard);
+            }});
+            Thread.sleep(400);
+
+            // ⑼-e i18n：formdialog.step.prev/next zh+en 锚点
+            assert "上一步".equals(AstMessages.get("formdialog.step.prev"))
+                    : "zh formdialog.step.prev=" + AstMessages.get("formdialog.step.prev");
+            assert "下一步".equals(AstMessages.get("formdialog.step.next"))
+                    : "zh formdialog.step.next=" + AstMessages.get("formdialog.step.next");
+            AstMessages.setLocale(java.util.Locale.ENGLISH);
+            try {
+                assert "Previous".equals(AstMessages.get("formdialog.step.prev"))
+                        : "en formdialog.step.prev=" + AstMessages.get("formdialog.step.prev");
+                assert "Next".equals(AstMessages.get("formdialog.step.next"))
+                        : "en formdialog.step.next=" + AstMessages.get("formdialog.step.next");
+            } finally {
+                AstMessages.setLocale(java.util.Locale.SIMPLIFIED_CHINESE);
+            }
+
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() { f.dispose(); }});
         } catch (Throwable t) {
             err[0] = t;
+        } finally {
+            // 失败兜底：断言红时宿主窗口也须退场（否则 EDT 残留挂住自检 JVM，掩盖失败输出）
+            final javax.swing.JFrame leak = fh[0];
+            if (leak != null) {
+                try {
+                    javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                        leak.dispose();
+                    }});
+                } catch (Throwable ignore) { }
+            }
         }
         if (err[0] != null) throw new RuntimeException(err[0]);
 
         System.out.println("AstFormDialog self-check OK");
+    }
+
+    /** BFS 卡片树内定位 AstSteps（分步指示条）。 */
+    private static AstSteps findAstSteps(Container root) {
+        java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+        q.add(root);
+        while (!q.isEmpty()) {
+            Component c = q.poll();
+            if (c instanceof AstSteps) return (AstSteps) c;
+            if (c instanceof Container) {
+                for (Component ch : ((Container) c).getComponents()) q.add(ch);
+            }
+        }
+        return null;
+    }
+
+    /** BFS 卡片树内按文案找 AstButton。 */
+    private static AstButton findButtonByText(Container root, String text) {
+        java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+        q.add(root);
+        while (!q.isEmpty()) {
+            Component c = q.poll();
+            if (c instanceof AstButton && text.equals(((AstButton) c).getText())) return (AstButton) c;
+            if (c instanceof Container) {
+                for (Component ch : ((Container) c).getComponents()) q.add(ch);
+            }
+        }
+        return null;
+    }
+
+    /** 字段行可见性探针（getField 输入组件上行到 FormField 行；自检专用）。 */
+    private static boolean fieldRowVisible(AstFormDialog d, String label) {
+        JComponent field = d.form.getField(label);
+        return field != null && field.getParent() != null && field.getParent().isVisible();
     }
 
     /** 自检辅助：空监听。 */

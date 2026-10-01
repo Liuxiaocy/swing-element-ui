@@ -1608,6 +1608,8 @@ public final class AstMessages {
         DEFAULTS.put("form.validation.range", "{0} 必须在 {1} 与 {2} 之间");
         DEFAULTS.put("form.validation.required", "{0}不能为空");
         DEFAULTS.put("formdialog.saving", "保存中…");
+        DEFAULTS.put("formdialog.step.next", "下一步");
+        DEFAULTS.put("formdialog.step.prev", "上一步");
         DEFAULTS.put("formdialog.submit", "提交");
         DEFAULTS.put("masterview.load-error", "数据加载失败：{0}");
         DEFAULTS.put("masterview.load-error-title", "加载失败");
@@ -2089,9 +2091,10 @@ public final class AstMessages {
         "demo.trace.step-4", "demo.trace.step-5",
     };
 
-    /** i18n 批 18 新增键（批五追加 V2-3：AstMasterDetailView loader 模式装载失败呈现）：
-     *  三包齐落断言用。 */
+    /** i18n 批 18 新增键（批五追加 V2-3/V2-4：AstMasterDetailView loader 失败呈现 +
+     *  AstFormDialog 分步导航文案）：三包齐落断言用。 */
     private static final String[] BATCH18_KEYS = {
+        "formdialog.step.next", "formdialog.step.prev",
         "masterview.load-error", "masterview.load-error-title",
     };
 
