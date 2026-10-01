@@ -92,6 +92,33 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         }
     }
 
+    /**
+     * 选中变化监听器（批六追加 B2）：选择集<b>实际变化</b>时按值回调（同值重选不触发）。
+     * <p>口径（per-value 转移语义，单/多选统一）：</p>
+     * <ul>
+     *   <li>值 v 由未选 → 已选：{@code onSelectionChanged(String.valueOf(v), true)}</li>
+     *   <li>值 v 由已选 → 未选：{@code onSelectionChanged(String.valueOf(v), false)}——
+     *       清空类路径（清空 ×、标签 ×、{@code clearSelection()}、{@code setFormValue("")}/差异替换）
+     *       对每个被移除的已选值逐个回调其<b>旧值</b>（单选至多一条；空选择再清空不触发）</li>
+     *   <li>单选切换选中项 = 旧值 false + 新值 true 两条；单选点击已选项（同值重选）、
+     *       {@code setFormValue} 结果集与原集一致 → 均不触发</li>
+     *   <li>{@code setFormValue} 整组替换差异：先回调被移除值（false，原选中序），
+     *       再回调新增值（true，新值序）；{@code setSelectedValue}/{@code setSelectedIndex}
+     *       与选项点击同一套语义（全部"选择实际变化"写点均通知）</li>
+     *   <li>回调在触发线程（通常 EDT）同步执行；监听器抛异常不影响后续监听器回调与
+     *       组件状态（堆栈打印 System.err，AstFormDialog SubmitListener 同策略）</li>
+     * </ul>
+     */
+    public interface SelectionListener {
+        /**
+         * 选择实际变化回调。
+         *
+         * @param value    发生转移的选项值（String.valueOf；清空类路径为被移除的旧值）
+         * @param selected true = 该值被选中；false = 该值被取消选中
+         */
+        void onSelectionChanged(String value, boolean selected);
+    }
+
     private final List<Option> options = new ArrayList<>();
     private final List<Option> selected = new ArrayList<>();
     private final JTextField field;
@@ -426,6 +453,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
      * @param value 要选中的值
      */
     public void setSelectedValue(Object value) {
+        List<Option> before = selectionSnapshot();
         selected.clear();
         if (value != null) {
             for (Option o : options) {
@@ -433,6 +461,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             }
         }
         updateDisplay();
+        fireSelectionDiff(before);
     }
 
     /**
@@ -450,9 +479,11 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
      * @param i 选项索引
      */
     public void setSelectedIndex(int i) {
+        List<Option> before = selectionSnapshot();
         selected.clear();
         if (i >= 0 && i < options.size()) selected.add(options.get(i));
         updateDisplay();
+        fireSelectionDiff(before);
     }
 
     /**
@@ -476,9 +507,70 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     public List<Option> getSelected() { return new ArrayList<>(selected); }
 
     /**
-     * 清除所有选中项。
+     * 清除所有选中项（B2 起经统一写点出口触发选中变化通知：对每个被移除的已选值
+     * 回调 {@code (旧值, false)}；空选择再清空不触发）。
      */
-    public void clearSelection() { selected.clear(); updateDisplay(); }
+    public void clearSelection() {
+        List<Option> before = selectionSnapshot();
+        selected.clear();
+        updateDisplay();
+        fireSelectionDiff(before);
+    }
+
+    // --- 选中变化监听（批六追加 B2） ---
+    /** 监听器列表（强引用持有，AstTree.checkListeners / AstSegmented.selectionListeners 同口径）。 */
+    private final List<SelectionListener> selectionListeners = new ArrayList<>();
+
+    /**
+     * 添加选中变化监听器（批六追加 B2）：选择集实际变化时按值回调（口径见
+     * {@link SelectionListener}；同值重选不触发）。
+     *
+     * @param l 监听器，不能为 null
+     * @throws IllegalArgumentException 如果 l 为 null
+     */
+    public void addSelectionListener(SelectionListener l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        selectionListeners.add(l);
+    }
+
+    /**
+     * 移除选中变化监听器（移除后不再回调；未注册的监听器移除为无害操作）。
+     *
+     * @param l 要移除的监听器
+     */
+    public void removeSelectionListener(SelectionListener l) {
+        selectionListeners.remove(l);
+    }
+
+    /** 选中集快照（B2 写点统一出口：变更前捕获）。 */
+    private List<Option> selectionSnapshot() { return new ArrayList<>(selected); }
+
+    /**
+     * 选中集差异通知（B2 写点统一出口）：before/after 按 Option 引用 diff——
+     * 被移除值逐个 {@code (value,false)}（before 序）、新增值逐个 {@code (value,true)}（after 序）；
+     * 无差异（同值重选/同结果集 setFormValue）零回调。监听器为空时 O(n) contains 免过（早退）。
+     */
+    private void fireSelectionDiff(List<Option> before) {
+        if (selectionListeners.isEmpty()) return;
+        for (Option o : before) if (!selected.contains(o)) fireSelectionChanged(o, false);
+        for (Option o : selected) if (!before.contains(o)) fireSelectionChanged(o, true);
+    }
+
+    /**
+     * 单值转移回调（B2）：快照迭代（监听器内允许再操作组件）；逐监听器异常隔离——
+     * 打印 System.err 后继续后续监听器与组件流程（AstFormDialog SubmitListener 同策略）。
+     */
+    private void fireSelectionChanged(Option o, boolean sel) {
+        String value = String.valueOf(o.value);
+        for (SelectionListener l : selectionListeners.toArray(new SelectionListener[0])) {
+            try {
+                l.onSelectionChanged(value, sel);
+            } catch (Throwable t) {
+                System.err.println("AstSelect: SelectionListener threw (ignored)");
+                t.printStackTrace(System.err);
+            }
+        }
+    }
 
     /**
      * @return 所有选项列表的副本
@@ -495,6 +587,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         return v == null ? "" : String.valueOf(v);
     }
     @Override public void setFormValue(String v) {
+        List<Option> before = selectionSnapshot();
         selected.clear();
         if (v != null && !v.isEmpty()) {
             for (String tok : v.split(",")) {
@@ -502,6 +595,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             }
         }
         updateDisplay();
+        fireSelectionDiff(before);
     }
     @Override public void setInvalid(boolean inv) { this.invalid = inv; repaint(); }
 
@@ -560,12 +654,14 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
      */
     private void clearOnClick() {
         if (multiple) return;
+        List<Option> before = selectionSnapshot();
         selected.clear();
         if (field != null) field.setText("");
         updateDisplay();
         rebuildList(null);
         if (popupShown) activeIndex = firstSelectableIndex();   // V2：entries 重建后激活对齐首项（防悬空索引）
         repaint();
+        fireSelectionDiff(before);
     }
 
     /** 命中测试：给定组件坐标，是否落在可清空 ×（区分于展开箭头）区域内。 */
@@ -1054,6 +1150,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
      * @param o 要选择的选项
      */
     private void choose(Option o) {
+        List<Option> before = selectionSnapshot();
         if (multiple) {
             if (selected.contains(o)) selected.remove(o);
             else selected.add(o);
@@ -1076,6 +1173,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             rebuildList(null);      // 单选：弹层随选中收起，重建只影响下次打开（回顶无可见影响）
         }
         repaint();
+        fireSelectionDiff(before);  // B2：点击/Enter 选中变化通知（同值重选 diff 为空 → 不触发）
     }
 
     /**
@@ -1171,16 +1269,25 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         tag.setEffect(TAG_EFFECT);
         tag.setSize(TIER_TAG[tier]);
         tag.setEnabled(isEnabled());
-        tag.setOnClosed(() -> {
-            selected.remove(o);
-            updateDisplay();
-            // 标签 × 关闭：只变选择——弹层若开着保留滚动位与实时筛选视图（与多选勾选同口径，
-            // 终审 Fix Round 2：filterable 时按当前输入框文本过滤，不丢键入筛选）；弹层没开时
-            // 保留与否无差异（layoutWindow 门控在 popupShown）。
-            rebuildList(filterable ? field.getText() : null, true);
-            repaint();
-        });
+        tag.setOnClosed(() -> deselectOption(o));
         return tag;
+    }
+
+    /**
+     * 移除单个已选项（批六追加 B2 起为标签 × 关闭的统一写点出口）：
+     * 只变选择——弹层若开着保留滚动位与实时筛选视图（与多选勾选同口径，
+     * filterable 时按当前输入框文本过滤，不丢键入筛选）。
+     * 包内可见（自检模拟标签 × 路径，AstTree.toggleCheck 同先例口径）。
+     *
+     * @param o 要移除的已选选项
+     */
+    void deselectOption(Option o) {
+        List<Option> before = selectionSnapshot();
+        selected.remove(o);
+        updateDisplay();
+        rebuildList(filterable ? field.getText() : null, true);
+        repaint();
+        fireSelectionDiff(before);  // B2：标签 × 选中变化通知
     }
 
     /**
@@ -2374,6 +2481,109 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         org.swelement.core.theme.ThemeManager.setCurrent(savedSelS1Dark);
         if (selS1Err[0] != null) throw new RuntimeException(selS1Err[0]);
         assert savedSelS1Dark.equals(theme().getName()) : "Select S-1 dark 断言后主题现场应恢复";
+
+        // ---- B2 选中变化监听（批六追加）：触发矩阵 + 同值守卫 + 异常隔离 ----
+        final Throwable[] errB2 = {null};
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                // 参数守卫
+                boolean b2Thrown = false;
+                try { new AstSelect(new String[]{"x"}).addSelectionListener(null); }
+                catch (IllegalArgumentException e) { b2Thrown = true; }
+                assert b2Thrown : "B2 addSelectionListener(null) 应 IAE";
+
+                // ---- 单选：点击/切换/清空 ×/clearSelection/setFormValue/setSelectedValue/Index ----
+                final List<String> log = new ArrayList<>();
+                AstSelect.SelectionListener l = (v, s) -> log.add((s ? "+" : "-") + v);
+                AstSelect b2 = new AstSelect(new String[]{"甲", "乙", "丙"});
+                b2.addSelectionListener(l);
+                // ① 选项点击选中（choose = 点击与 Enter 共同路径）→ (甲,true)
+                b2.choose(b2.getOptions().get(0));
+                assert log.equals(java.util.Collections.singletonList("+甲"))
+                        : "B2 ① 点击选中应触发 (+甲,true), got " + log;
+                // ② 同值重选不触发
+                b2.choose(b2.getOptions().get(0));
+                assert log.size() == 1 : "B2 ② 同值重选不应触发, got " + log;
+                // ③ 切换选中项 = 旧值 false + 新值 true
+                b2.choose(b2.getOptions().get(1));
+                assert log.equals(java.util.Arrays.asList("+甲", "-甲", "+乙"))
+                        : "B2 ③ 切换应为 (-甲,+乙), got " + log;
+                // ④ clearSelection → (-乙,false)；空选择再清不触发
+                b2.clearSelection();
+                assert log.size() == 4 && "-乙".equals(log.get(3))
+                        : "B2 ④ clearSelection 应触发 (-乙,false), got " + log;
+                b2.clearSelection();
+                assert log.size() == 4 : "B2 ④ 空选择再清空不应触发, got " + log;
+                // ⑤ setFormValue 同结果集不触发 / 差异按值触发（先移除后新增）
+                b2.setFormValue("甲");
+                assert log.size() == 5 && "+甲".equals(log.get(4))
+                        : "B2 ⑤a setFormValue 生效应触发 (+甲), got " + log;
+                b2.setFormValue("甲");
+                assert log.size() == 5 : "B2 ⑤b setFormValue 同值不触发, got " + log;
+                b2.setFormValue("乙");
+                assert log.size() == 7 && "-甲".equals(log.get(5)) && "+乙".equals(log.get(6))
+                        : "B2 ⑤c setFormValue 差异应为 (-甲,+乙), got " + log;
+                b2.setFormValue("");
+                assert log.size() == 8 && "-乙".equals(log.get(7))
+                        : "B2 ⑤d setFormValue('') 应触发 (-乙,false), got " + log;
+                // ⑥ setSelectedValue / setSelectedIndex 同语义（写点全覆盖）
+                b2.setSelectedValue("丙");
+                assert log.size() == 9 && "+丙".equals(log.get(8))
+                        : "B2 ⑥a setSelectedValue 应触发 (+丙), got " + log;
+                b2.setSelectedValue("丙");
+                assert log.size() == 9 : "B2 ⑥b setSelectedValue 同值不触发, got " + log;
+                b2.setSelectedIndex(1);
+                assert log.size() == 11 && "-丙".equals(log.get(9)) && "+乙".equals(log.get(10))
+                        : "B2 ⑥c setSelectedIndex 差异应为 (-丙,+乙), got " + log;
+                // ⑦ 清空 × 按钮（clearOnClick）：clear 动画满进度 + 命中 × 坐标（clearBtnClickForTest）
+                b2.anim.setProgress("clear", 1f);
+                b2.setSize(200, 32);
+                clearBtnClickForTest(b2);
+                assert log.size() == 12 && "-乙".equals(log.get(11))
+                        : "B2 ⑦ 清空 × 应触发 (-乙,false), got " + log;
+                b2.anim.setProgress("clear", 0f);
+                // ⑧ remove 后不再触发
+                b2.removeSelectionListener(l);
+                b2.choose(b2.getOptions().get(0));
+                assert log.size() == 12 : "B2 ⑧ removeSelectionListener 后不应触发, got " + log;
+
+                // ---- 多选：勾选/取消 + setFormValue 整组差异 + 标签 ×（deselectOption）+ clearSelection ----
+                final List<String> mlog = new ArrayList<>();
+                AstSelect b2m = new AstSelect(true, false);
+                b2m.addOption(new AstSelect.Option("A", "a"));
+                b2m.addOption(new AstSelect.Option("B", "b"));
+                b2m.addOption(new AstSelect.Option("C", "c"));
+                b2m.addSelectionListener((v, s) -> mlog.add((s ? "+" : "-") + v));
+                b2m.choose(b2m.getOptions().get(0));   // 勾选 a
+                b2m.choose(b2m.getOptions().get(1));   // 勾选 b
+                b2m.choose(b2m.getOptions().get(0));   // 取消 a（同项再点 = 取消，触发 -a）
+                assert mlog.equals(java.util.Arrays.asList("+a", "+b", "-a"))
+                        : "B2 ⑨a 多选勾选/取消应为 (+a,+b,-a), got " + mlog;
+                b2m.setFormValue("a,c");               // {b} → {a,c}：-b +a +c
+                assert mlog.equals(java.util.Arrays.asList("+a", "+b", "-a", "-b", "+a", "+c"))
+                        : "B2 ⑨b setFormValue 整组差异应先移除后新增, got " + mlog;
+                b2m.deselectOption(b2m.getOptions().get(2));   // 标签 × 写点 → -c
+                assert mlog.size() == 7 && "-c".equals(mlog.get(6))
+                        : "B2 ⑨c 标签 ×（deselectOption）应触发 (-c,false), got " + mlog;
+                b2m.clearSelection();                  // → -a
+                assert mlog.size() == 8 && "-a".equals(mlog.get(7))
+                        : "B2 ⑨d 多选 clearSelection 应逐值触发, got " + mlog;
+                b2m.clearSelection();
+                assert mlog.size() == 8 : "B2 ⑨e 多选空选择再清空不触发, got " + mlog;
+
+                // ⑩ 监听器异常隔离：第一个监听器抛 RuntimeException，后续监听器仍回调、组件状态不受影响
+                AstSelect b2x = new AstSelect(new String[]{"x", "y"});
+                final List<String> xlog = new ArrayList<>();
+                b2x.addSelectionListener((v, s) -> { throw new RuntimeException("boom-" + v); });
+                b2x.addSelectionListener((v, s) -> xlog.add((s ? "+" : "-") + v));
+                b2x.choose(b2x.getOptions().get(0));   // 不得抛出
+                assert xlog.equals(java.util.Collections.singletonList("+x"))
+                        : "B2 ⑩ 异常监听器后仍应回调后续监听器, got " + xlog;
+                assert "x".equals(b2x.getSelectedValue())
+                        : "B2 ⑩ 组件状态不受监听器异常影响";
+            });
+        } catch (Throwable t) { errB2[0] = t; }
+        if (errB2[0] != null) throw new RuntimeException(errB2[0]);
 
         System.out.println("AstSelect self-check OK");
     }
