@@ -53,12 +53,15 @@ import java.util.Locale;
  *       成品=success 系/出货=warning 系」色向在树上无处落笔——Kind 经节点文案尾部
  *       {@code trace.kind.suffix}（{@code [{0}]}）区分；树节点→域对象映射走
  *       {@code TreeNode.userObject} 携带 {@link TraceNode}。</li>
- *   <li><b>时间线整体换装（非 setItems）</b>：读源 {@link AstTimeline}——items 构造后不可变、
- *       无 setItems 通道，{@link #setTimeline} 每次整体重建 AstTimeline 装入下区宿主
- *       （AstMasterDetailView detail 换装同构）；步骤文案 → {@link AstTimeline.Item} 标题、
- *       序号槽（{@code trace.step.unit}「步骤 01」式，两位数字串避免 MessageFormat 千位分组）
- *       → 时间戳，类型统一 PRIMARY（步骤间无语义级差，不虚构 SUCCESS/WARNING 级差）。
- *       本用法不带描述（description=null），不触发 AstTimeline 长描述气泡通道。</li>
+ *   <li><b>时间线复用换装（批六 B3 setItems 通道）</b>：读源 {@link AstTimeline}——批六后
+ *       items 可变（{@code setItems(List<Item>)} 整组替换 + {@code addItem} 尾部追加，守卫同
+ *       构造），{@link #setTimeline} 首次（或空占位后重新）非空调用构建 AstTimeline 装入下区
+ *       宿主，此后连续非空调用<b>复用同一组件实例</b>经 setItems 换内容（批六前 items 构造后
+ *       不可变、每次整体重建——本组合件是该绕行根因的申报方之一）；步骤文案 →
+ *       {@link AstTimeline.Item} 标题、序号槽（{@code trace.step.unit}「步骤 01」式，两位数字串
+ *       避免 MessageFormat 千位分组）→ 时间戳，类型统一 PRIMARY（步骤间无语义级差，不虚构
+ *       SUCCESS/WARNING 级差）。本用法不带描述（description=null），不触发 AstTimeline
+ *       长描述气泡通道。</li>
  *   <li><b>纵向分栏直用 {@link AstSplit}</b>：构造为水平，但
  *       {@code setOrientation(VERTICAL_SPLIT)} 一 call 即得上下分栏（其自检明言「垂直方向可用：
  *       first 在上、分隔线仍 1px」）——上 60% 谱系树 / 下 40% 时间线经
@@ -219,8 +222,11 @@ public class AstTraceabilityView extends AstContainerComponent {
 
     /**
      * 设置底部工序时间线（工序顺序）：步骤文案逐条映射 {@link AstTimeline.Item}
-     * （标题=步骤文案、时间戳=序号槽「步骤 01」式、类型 PRIMARY），整体重建换装；
-     * 空列表回空态占位（{@code trace.timeline.empty}）。
+     * （标题=步骤文案、时间戳=序号槽「步骤 01」式、类型 PRIMARY）；空列表回空态占位
+     * （{@code trace.timeline.empty}，时间线卸载置空——下次非空调用重新构建）。
+     * 换装通道（批六 B3 接入）：连续非空调用<b>复用同一 AstTimeline 组件实例</b>经
+     * {@link AstTimeline#setItems} 整组替换（替代批六前的每次整体重建——items 不可变
+     * 的绕行根因已补齐）；空列表 → 非空边界重建新实例。
      *
      * @param steps 步骤文案列表（非 null、不含 null 元素；空列表 = 占位）
      * @throws IllegalArgumentException steps 为 null 或含 null 元素
@@ -230,20 +236,27 @@ public class AstTraceabilityView extends AstContainerComponent {
         for (String s : steps) {
             if (s == null) throw new IllegalArgumentException("steps 含 null 元素");
         }
-        timelinePane.removeAll();
         if (steps.isEmpty()) {
+            // 空列表回最小高占位（非 0 高）；既有时间线卸载并置空（复用通道以本边界为界）
             timeline = null;
-            timelinePane.add(timelineEmpty, BorderLayout.CENTER);   // 空列表回最小高占位（非 0 高）
+            timelinePane.removeAll();
+            timelinePane.add(timelineEmpty, BorderLayout.CENTER);
         } else {
-            // AstTimeline items 构造后不可变（无 setItems 通道）→ 整体重建换装（类 javadoc 裁定）
             List<AstTimeline.Item> items = new ArrayList<AstTimeline.Item>(steps.size());
             for (int i = 0; i < steps.size(); i++) {
                 items.add(new AstTimeline.Item(
                         AstMessages.getFmt("trace.step.unit", String.format("%02d", i + 1)),
                         steps.get(i), AstTimeline.Type.PRIMARY));
             }
-            timeline = new AstTimeline(items);
-            timelinePane.add(timeline, BorderLayout.CENTER);
+            if (timeline == null) {
+                // 首次构建（或空占位后重建）：新 AstTimeline 装入下区宿主（占位卸载）
+                timelinePane.removeAll();
+                timeline = new AstTimeline(items);
+                timelinePane.add(timeline, BorderLayout.CENTER);
+            } else {
+                // 批六 B3：连续非空调用复用既有组件——setItems 整组替换（自带失效/revalidate/repaint）
+                timeline.setItems(items);
+            }
         }
         revalidate();
         repaint();
@@ -434,14 +447,17 @@ public class AstTraceabilityView extends AstContainerComponent {
         BufferedImage timg = renderComponent(v.timeline);
         assert countNear(timg, th.getTextPrimary()) > 20
                 : "时间线应渲染出步骤标题墨迹, ink=" + countNear(timg, th.getTextPrimary());
-        // 换 5 步：整体换装（仍恰一实例）、高度按 5 步派生
+        // 换 5 步：B3 复用换装（连续非空调用经 setItems 整组替换，仍恰一实例且同一实例）、高度按 5 步派生
+        final AstTimeline tl3 = v.timeline;   // B3 接入探针：三条目实例引用（复用前身份）
         v.setTimeline(Arrays.asList("S1", "S2", "S3", "S4", "S5"));
+        assert v.timeline == tl3 : "B3：连续 setTimeline 应复用同一 AstTimeline 实例（setItems 换装）";
         assert countInstances(v, AstTimeline.class) == 1 : "换装后仍恰一 AstTimeline";
         int expectH5 = 5 * rowNoDesc + 4 * th.getSpaceLg();
         assert v.timeline.getPreferredSize().height == expectH5
                 : "5 步首选高应 " + expectH5 + ", got " + v.timeline.getPreferredSize().height;
-        // 恢复 3 步（后续几何/烟雾用）
+        // 恢复 3 步（后续几何/烟雾用）：复用通道下仍为同一实例
         v.setTimeline(Arrays.asList("OP10 下料", "OP20 铣削", "OP30 滚齿"));
+        assert v.timeline == tl3 : "B3：往返 setTimeline 仍应复用同一 AstTimeline 实例";
 
         // ---- ⑺ 空 timeline 占位（最小高占位，非 0 高——高度由 60/40 分栏比例保证，
         //      几何证明入 ⑫ 布局断言；自定义件 getMinimumSize 常为 0 不作探针） ----
@@ -449,6 +465,8 @@ public class AstTraceabilityView extends AstContainerComponent {
         assert v.timeline == null && v.timelineEmpty.getParent() != null
                 && countInstances(v, AstTimeline.class) == 0 : "空列表应回占位且无 AstTimeline";
         v.setTimeline(Arrays.asList("OP10 下料"));
+        assert v.timeline != null && v.timeline != tl3
+                : "空占位后非空调用应重建新 AstTimeline 实例（复用通道以「已卸载置空」为界）";
 
         // ---- ⑻ null 守卫 ----
         try { v.setTrace(null); } catch (IllegalArgumentException e) { threw = true; }
