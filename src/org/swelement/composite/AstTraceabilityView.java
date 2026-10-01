@@ -47,12 +47,15 @@ import java.util.Locale;
  *
  * <p><b>读源裁定</b>：</p>
  * <ul>
- *   <li><b>Kind 区分 = 文本后缀 {@code [来料]} 式（非渲染定制）</b>：读源 {@link AstTree}——
- *       {@link AstTree.TreeNode} 仅承载 {@code label} 串与自由数据 {@code userObject}，无逐节点
- *       渲染器/颜色定制 API（与 JTree renderer 不同），故 spec 注记的「来料=info 系/工序=primary 系/
- *       成品=success 系/出货=warning 系」色向在树上无处落笔——Kind 经节点文案尾部
- *       {@code trace.kind.suffix}（{@code [{0}]}）区分；树节点→域对象映射走
- *       {@code TreeNode.userObject} 携带 {@link TraceNode}。</li>
+ *   <li><b>Kind 区分 = 真彩类型点（批六 B1 {@code setNodeStyler} 通道消费方）</b>：
+ *       构造时经 {@link AstTree#setNodeStyler} 装配 {@code userObject → NodeKind} 映射——
+ *       来料 incoming→INFO / 工序 process→PRIMARY / 成品 product→SUCCESS / 出货
+ *       shipment→WARNING（spec 注记色向逐值落笔），谱系树节点绘制为「类型点（标签前缀位
+ *       小圆点）+ 类型语义深墨文字」（对比度对实际行底派生 ≥4.5:1，AstTree B1 契约）；
+ *       节点文案 =「批号 · 物料 · 工序」<b>不再拼 [类型名] 后缀</b>（V1 的
+ *       {@code trace.kind.suffix} 后缀通道由本批升级废止——键保留供外部复用，见
+ *       {@link #kindName}）；树节点→域对象映射走 {@code TreeNode.userObject} 携带
+ *       {@link TraceNode}（styler 即经该 userObject 查询类型）。</li>
  *   <li><b>时间线复用换装（批六 B3 setItems 通道）</b>：读源 {@link AstTimeline}——批六后
  *       items 可变（{@code setItems(List<Item>)} 整组替换 + {@code addItem} 尾部追加，守卫同
  *       构造），{@link #setTimeline} 首次（或空占位后重新）非空调用构建 AstTimeline 装入下区
@@ -87,7 +90,8 @@ public class AstTraceabilityView extends AstContainerComponent {
     /** 上区占比（谱系树）：AstSplit 纵向 resizeWeight，下区占其余 40%。 */
     public static final double TREE_WEIGHT = 0.6;
 
-    /** 谱系环节类型（spec：来料/工序/成品/出货四类；节点文案以 [类型名] 后缀区分）。 */
+    /** 谱系环节类型（spec：来料/工序/成品/出货四类；树上经 setNodeStyler 类型点/类型墨区分，
+     *  映射见 {@link #kindToNodeKind}）。 */
     public enum Kind {
         /** 来料（外购/原材料入厂环节）。 */
         INCOMING,
@@ -189,6 +193,13 @@ public class AstTraceabilityView extends AstContainerComponent {
     public AstTraceabilityView() {
         setLayout(new BorderLayout());
         this.tree = new AstTree(new AstTree.TreeNode(AstMessages.get("trace.placeholder")));
+        // 批六 B1 消费方：Kind 四值 → NodeKind 类型色映射（真彩类型点 + 类型语义深墨，AstTree B1 契约）；
+        // 占位 dummy 根 userObject=null → styler 返回 null → 默认墨色（构造期装一次，setRoot 不清 styler）
+        this.tree.setNodeStyler(new java.util.function.Function<Object, AstTree.NodeKind>() {
+            public AstTree.NodeKind apply(Object u) {
+                return u instanceof TraceNode ? kindToNodeKind(((TraceNode) u).getKind()) : null;
+            }
+        });
         this.treeEmpty = new AstEmpty(AstMessages.get("trace.placeholder"));
         this.timelineEmpty = new AstEmpty(AstMessages.get("trace.timeline.empty"));
         treePane.add(treeEmpty, BorderLayout.CENTER);
@@ -204,8 +215,9 @@ public class AstTraceabilityView extends AstContainerComponent {
     /**
      * 设置中枢批次：上区按 <b>根=中枢批次、children=upstreams 递归</b>构建谱系树
      * （来料/上工序层层上溯），构建后全展（深层上溯直接可见）；换 trace 整体重建、
-     * 旧选择清空。节点文案 =「批号 · 物料 · 工序[类型名]」（空段省略），树节点经
-     * userObject 携带 {@link TraceNode}（{@link #getSelected} 映射域对象）。
+     * 旧选择清空。节点文案 =「批号 · 物料 · 工序」（空段省略），节点经 userObject 携带
+     * {@link TraceNode}（{@link #getSelected} 映射域对象；构造期装配的 styler 据此
+     * 派生类型点/类型墨——来料 INFO / 工序 PRIMARY / 成品 SUCCESS / 出货 WARNING）。
      *
      * @param currentLot 中枢批次节点，非 null
      * @throws IllegalArgumentException currentLot 为 null
@@ -284,18 +296,33 @@ public class AstTraceabilityView extends AstContainerComponent {
     }
 
     /**
-     * 节点文案：「批号 · 物料 · 工序」+ Kind 后缀——空段（null/空串）省略；
-     * 分隔符「·」为 locale 中性排版符号（不入包，同批号/工序为业务数据不翻译）。
+     * 节点文案：「批号 · 物料 · 工序」——空段（null/空串）省略；分隔符「·」为 locale
+     * 中性排版符号（不入包，同批号/工序为业务数据不翻译）。Kind 类型经 B1 类型点区分，
+     * 文案<b>不拼后缀</b>（V1 的 {@code trace.kind.suffix} 后缀已废止，键保留供外部复用）。
      */
     static String nodeLabel(TraceNode n) {
         StringBuilder sb = new StringBuilder(n.getLot());
         if (notBlank(n.getMaterial())) sb.append(" · ").append(n.getMaterial());
         if (notBlank(n.getProcess())) sb.append(" · ").append(n.getProcess());
-        sb.append(AstMessages.getFmt("trace.kind.suffix", kindName(n.getKind())));
         return sb.toString();
     }
 
-    /** Kind → i18n 四名（trace.kind.*；随 Locale 取值，节点构建时刻生效）。 */
+    /** Kind 四值 → NodeKind 类型色映射（B1 消费方核心）：来料 INFO / 工序 PRIMARY /
+     *  成品 SUCCESS / 出货 WARNING（spec 色向逐值落笔；永不出 null——Kind 无第五值）。 */
+    static AstTree.NodeKind kindToNodeKind(Kind k) {
+        switch (k) {
+            case INCOMING: return AstTree.NodeKind.INFO;
+            case PROCESS:  return AstTree.NodeKind.PRIMARY;
+            case PRODUCT:  return AstTree.NodeKind.SUCCESS;
+            case SHIPMENT: return AstTree.NodeKind.WARNING;
+            default:       return null;
+        }
+    }
+
+    /** Kind → i18n 四名（trace.kind.*；随 Locale 取值）。<b>可选外部复用件</b>：树节点
+     *  文案自批六升级起不再拼类型后缀（类型点区分），本方法与 {@code trace.kind.suffix}
+     *  格式键保留供调用方自组后缀/tooltip（如 {@code getFmt("trace.kind.suffix", kindName(k))}）。
+     */
     static String kindName(Kind k) {
         switch (k) {
             case INCOMING: return AstMessages.get("trace.kind.incoming");
@@ -311,9 +338,10 @@ public class AstTraceabilityView extends AstContainerComponent {
 
     // ==================== 自检（java -ea）====================
 
-    /** 自检入口：覆盖 TraceNode 契约、初态占位、谱系树构建（多层递归）、选择联动、
-     *  换 trace 重建清选择、时间线渲染（AstTimeline 口径 + 离屏烟雾）、空占位、
-     *  null 守卫、i18n（zh 锚点 + en 新构造）、60/40 分栏几何、对比度矩阵、整页烟雾。 */
+    /** 自检入口：覆盖 TraceNode 契约、初态占位、谱系树构建（多层递归 + Kind 类型点/类型墨
+     *  像素——B1 消费方）、选择联动、换 trace 重建清选择、时间线渲染（AstTimeline 口径 +
+     *  离屏烟雾）、空占位、null 守卫、i18n（zh 锚点 + en 新构造 + 后缀格式键保留可用性）、
+     *  60/40 分栏几何、对比度矩阵、整页烟雾。 */
     public static void main(String[] args) {
         new AstTraceabilityView().selfCheck();
     }
@@ -394,20 +422,50 @@ public class AstTraceabilityView extends AstContainerComponent {
         assert v.tree.getRoot().isExpanded()
                 && v.tree.getRoot().getChildren().get(0).isExpanded()
                 : "setTrace 后应全展（深层上溯可见）";
-        // 文案：批号 · 物料 · 工序 + Kind 后缀（zh 现场逐串锚定）
-        assert "FG-99 · V6 缸体 · OP50 终检[成品]".equals(v.tree.getRoot().label)
-                : "根文案=批号·物料·工序[成品], got " + v.tree.getRoot().label;
+        // 文案：批号 · 物料 · 工序（空段省略；批六升级后不拼 [类型名] 后缀——Kind 走类型点）
+        assert "FG-99 · V6 缸体 · OP50 终检".equals(v.tree.getRoot().label)
+                : "根文案=批号·物料·工序, got " + v.tree.getRoot().label;
         AstTree.TreeNode midNode = v.tree.getRoot().getChildren().get(0);
-        assert "SF-11 · 缸体毛坯 · OP20 铣削[工序]".equals(midNode.label)
-                : "上工序文案应含批号+工序+[工序], got " + midNode.label;
+        assert "SF-11 · 缸体毛坯 · OP20 铣削".equals(midNode.label)
+                : "上工序文案应含批号+工序, got " + midNode.label;
         AstTree.TreeNode leaf1Node = midNode.getChildren().get(0);
-        assert "RM-01 · 铝合金锭[来料]".equals(leaf1Node.label)
+        assert "RM-01 · 铝合金锭".equals(leaf1Node.label)
                 : "无工序来料文案应省略空段, got " + leaf1Node.label;
-        assert v.tree.getRoot().getChildren().get(1).label.endsWith("[来料]") : "第二上溯为来料";
+        assert "RM-02 · 主轴钢".equals(v.tree.getRoot().getChildren().get(1).label)
+                : "第二上溯文案（无工序来料）, got " + v.tree.getRoot().getChildren().get(1).label;
         // 逐层域对象映射
         assert midNode.userObject == mid1 && leaf1Node.userObject == leaf1
                 && v.tree.getRoot().getChildren().get(1).userObject == leaf2
                 : "各树节点应经 userObject 携带对应 TraceNode";
+
+        // ---- ⑶b Kind 真彩类型点（批六 B1 消费方）----
+        // 四值映射：来料 INFO / 工序 PRIMARY / 成品 SUCCESS / 出货 WARNING
+        assert kindToNodeKind(Kind.INCOMING) == AstTree.NodeKind.INFO
+                && kindToNodeKind(Kind.PROCESS) == AstTree.NodeKind.PRIMARY
+                && kindToNodeKind(Kind.PRODUCT) == AstTree.NodeKind.SUCCESS
+                && kindToNodeKind(Kind.SHIPMENT) == AstTree.NodeKind.WARNING
+                : "Kind 四值应映射 NodeKind 四色";
+        // 节点文案不再含后缀方括号
+        assert !v.tree.getRoot().label.contains("[") && !midNode.label.contains("[")
+                : "升级后节点文案不应含 [ 类型后缀";
+        // 类型点像素（AstTree 默认档 rowH=26、行顶 y=2+行号*26；dotX=4+depth*20+16+4+3）：
+        // 期望色与 AstTree.kindDotInk 同式派生（kindColor(token) 对 fillBlank ensureContrastMemo 3.0f）
+        v.tree.setSize(360, 4 * 26 + 4);
+        BufferedImage treeImg = renderComponent(v.tree);
+        assert nearColor(new Color(treeImg.getRGB(27, 2 + 13)), dotColor(AstTree.NodeKind.SUCCESS))
+                : "根行（成品）应出现 SUCCESS 类型点, px=" + new Color(treeImg.getRGB(27, 15))
+                  + " expected=" + dotColor(AstTree.NodeKind.SUCCESS);
+        assert nearColor(new Color(treeImg.getRGB(47, 2 + 26 + 13)), dotColor(AstTree.NodeKind.PRIMARY))
+                : "上工序行应出现 PRIMARY 类型点";
+        assert nearColor(new Color(treeImg.getRGB(67, 2 + 2 * 26 + 13)), dotColor(AstTree.NodeKind.INFO))
+                : "二层来料行应出现 INFO 类型点";
+        assert nearColor(new Color(treeImg.getRGB(47, 2 + 3 * 26 + 13)), dotColor(AstTree.NodeKind.INFO))
+                : "第二来料行应出现 INFO 类型点";
+        // 类型墨：行带内出现类型语义深墨像素（同式派生 4.5f——根行 SUCCESS 墨）
+        Color rootInk = org.swelement.core.ElementTheme.ensureContrastMemo(
+                ThemeManager.getCurrent().getSuccess(), ThemeManager.getCurrent().getFillBlank(), 4.5f);
+        assert countNear(treeImg.getSubimage(0, 2, 360, 26), rootInk) > 0
+                : "根行文字应为 SUCCESS 派生墨";
 
         // ---- ⑷ 选择联动 getSelected（树节点 → 域对象） ----
         v.tree.selectNode(midNode);
@@ -425,7 +483,8 @@ public class AstTraceabilityView extends AstContainerComponent {
         assert countTreeNodes(v.tree.getRoot()) == 2 : "重建后应 2 节点";
         assert v.tree.getRoot().userObject == root2 && v.tree.getRoot().label.contains("FG-77")
                 : "重建后根应换为新域对象";
-        assert v.tree.getRoot().label.endsWith("[出货]") : "Kind.SHIPMENT 后缀应为 [出货]";
+        assert "FG-77 · 变速箱总成 · OP60 装配".equals(v.tree.getRoot().label)
+                : "Kind.SHIPMENT 节点文案同样不带后缀, got " + v.tree.getRoot().label;
 
         // ---- ⑹ setTimeline 步骤渲染（AstTimeline 口径 + 离屏烟雾） ----
         v.setTimeline(Arrays.asList("OP10 下料", "OP20 铣削", "OP30 滚齿"));
@@ -481,6 +540,7 @@ public class AstTraceabilityView extends AstContainerComponent {
                 && kindName(Kind.PRODUCT).equals("成品") && kindName(Kind.SHIPMENT).equals("出货")
                 : "Kind 四名 zh=" + kindName(Kind.INCOMING) + "/" + kindName(Kind.PROCESS)
                    + "/" + kindName(Kind.PRODUCT) + "/" + kindName(Kind.SHIPMENT);
+        // 后缀格式键保留可用性断言（升级后树节点不再消费——外部复用通道，见 kindName javadoc）
         assert AstMessages.getFmt("trace.kind.suffix", "来料").equals("[来料]") : "后缀格式 [{0}]";
         assert AstMessages.getFmt("trace.step.unit", "03").equals("步骤 03") : "步骤槽「步骤 {0}」";
         Locale savedLocale = AstMessages.getLocale();
@@ -493,8 +553,8 @@ public class AstTraceabilityView extends AstContainerComponent {
             assert "No process timeline".equals(ve.timelineEmpty.getDescription())
                     : "en 时间线占位, got " + ve.timelineEmpty.getDescription();
             ve.setTrace(new TraceNode("FG-EN", "Gearbox", "OP60", "t", Kind.SHIPMENT));
-            assert ve.tree.getRoot().label.endsWith("[Shipment]")
-                    : "en 节点后缀, got " + ve.tree.getRoot().label;
+            assert "FG-EN · Gearbox · OP60".equals(ve.tree.getRoot().label)
+                    : "en 节点文案（无后缀——类型点不随 locale 变）, got " + ve.tree.getRoot().label;
         } finally {
             AstMessages.setLocale(savedLocale);
         }
@@ -557,6 +617,29 @@ public class AstTraceabilityView extends AstContainerComponent {
     }
 
     // ==================== 自检辅助 ====================
+
+    /** 两色接近判定（通道容差和 ≤6，AstTree.nearColor8 同口径——类型点像素断言用）。 */
+    private static boolean nearColor(Color a, Color b) {
+        return Math.abs(a.getRed() - b.getRed()) + Math.abs(a.getGreen() - b.getGreen())
+                + Math.abs(a.getBlue() - b.getBlue()) <= 6;
+    }
+
+    /** NodeKind → 主题类型色 token（与 AstTree.kindColor 包私有同源映射：PRIMARY→primary、
+     *  SUCCESS→success、WARNING→warning、INFO→info；消费方自检以同式派生期望色，防两套算法漂移）。 */
+    private static Color kindTokenColor(AstTree.NodeKind k) {
+        switch (k) {
+            case PRIMARY: return ThemeManager.getCurrent().getPrimary();
+            case SUCCESS: return ThemeManager.getCurrent().getSuccess();
+            case WARNING: return ThemeManager.getCurrent().getWarning();
+            default:      return ThemeManager.getCurrent().getInfo();
+        }
+    }
+
+    /** 类型点期望色（AstTree.kindDotInk 同式：token 对 fillBlank ensureContrastMemo 3.0f）。 */
+    private static Color dotColor(AstTree.NodeKind k) {
+        return org.swelement.core.ElementTheme.ensureContrastMemo(
+                kindTokenColor(k), ThemeManager.getCurrent().getFillBlank(), 3.0f);
+    }
 
     /** 递归统计 TreeNode 子树节点数（含自身）。 */
     private static int countTreeNodes(AstTree.TreeNode n) {

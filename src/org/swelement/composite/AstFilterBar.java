@@ -57,9 +57,10 @@ import java.util.Map;
  *   <li>{@link #setOnQuery}：查询按钮点击、TEXT/NUMBER 控件回车（内嵌 JTextField
  *       ActionEvent）、{@link #reset()} 复位完成后触发；</li>
  *   <li>{@link #setOnParamsChanged}：TEXT/NUMBER 文本变化（DocumentListener）、DATE 用户
- *       选值（{@code setDateChangeListener}，程序写值不触发）时触发。<b>SELECT 不触发</b>——
- *       {@code AstSelect} 现无公开选中变化监听（库内既有 API 缺口），SELECT 变更经
- *       查询按钮/回车收集；reset 的批量复位属程序写值，同样不逐字段触发（只触发一次 onQuery）。</li>
+ *       选值（{@code setDateChangeListener}，程序写值不触发）、<b>SELECT 选中变化</b>
+ *       （批六 B2 通道 {@code AstSelect.addSelectionListener}——选择集实际变化时按值回调，
+ *       同值重选不触发；程序写值同样通知，故 reset 的批量复位经内部 mutating 守卫抑制
+ *       逐字段回调，仍只触发一次 onQuery 不触发 N 次 onParamsChanged）时触发。</li>
  * </ul>
  *
  * <p><b>默认值</b>：{@link FilterFieldSpec#defaultValue}（链式）在构造与 {@link #reset()}
@@ -150,7 +151,8 @@ public class AstFilterBar extends AstContainerComponent {
     private final Map<String, Object> resetValues = new LinkedHashMap<String, Object>();
     /** 查询回调（查询按钮/回车/reset 后触发）。 */
     private Runnable onQuery;
-    /** 值变化回调（TEXT/DATE 用户变更触发；SELECT 限制见类注释）。 */
+    /** 值变化回调（TEXT/NUMBER 文本、DATE 用户选值、SELECT 选中变化触发——程序写值
+     *  经 mutating 守卫抑制，见类注释「事件接线」）。 */
     private Runnable onParamsChanged;
     /** 程序写值守卫：构造应用默认值与 reset 期间抑制 onParamsChanged。 */
     private boolean mutating;
@@ -257,7 +259,11 @@ public class AstFilterBar extends AstContainerComponent {
                     throw new IllegalArgumentException("SELECT spec needs options: " + spec.getLabel());
                 }
                 AstSelect sel = new AstSelect(spec.getOptions().toArray(new String[0]));
-                // AstSelect 无公开选中变化监听——onParamsChanged 不覆盖 SELECT（类注释已注）
+                // 批六 B2 通道消费方：选中变化 → onParamsChanged（程序写值也通知——reset 的
+                // 批量复位经 mutating 守卫抑制，见 onSelectTouched；同值重选 B2 自带不触发）
+                sel.addSelectionListener(new AstSelect.SelectionListener() {
+                    public void onSelectionChanged(String value, boolean selected) { onSelectTouched(); }
+                });
                 String resetSel = null;
                 if (spec.getDefaultValue() != null) {
                     resetSel = String.valueOf(spec.getDefaultValue());
@@ -299,6 +305,13 @@ public class AstFilterBar extends AstContainerComponent {
 
     /** 文本变化统一入口：程序写值守卫（构造默认值/reset 不触发 onParamsChanged）。 */
     private void onTextTouched() {
+        if (!mutating) fireParamsChanged();
+    }
+
+    /** SELECT 选中变化统一入口（批六 B2）：程序写值守卫同文本路——B2 对程序写值同样
+     *  通知（clearSelection/setSelectedValue 均触发），reset 批量复位期间由 mutating 抑制
+     *  逐字段 onParamsChanged（仍只 fire 一次 onQuery）。 */
+    private void onSelectTouched() {
         if (!mutating) fireParamsChanged();
     }
 
@@ -448,7 +461,9 @@ public class AstFilterBar extends AstContainerComponent {
     public void setOnQuery(Runnable r) { this.onQuery = r; }
 
     /**
-     * 设置值变化回调：TEXT/NUMBER 文本变化、DATE 用户选值触发（SELECT 不触发，见类注释）。
+     * 设置值变化回调：TEXT/NUMBER 文本变化、DATE 用户选值、SELECT 选中变化（批六 B2
+     *  {@code AstSelect.SelectionListener} 接入；同值重选不触发）时触发；reset 批量复位
+     *  不逐字段触发（mutating 守卫抑制，见类注释「事件接线」）。
      *
      * @param r 回调（null = 清除）
      */
@@ -465,8 +480,9 @@ public class AstFilterBar extends AstContainerComponent {
     // ==================== 自检（java -ea）====================
 
     /** 自检入口：规格守卫、控件装配数与类型、collectParams 值类型与空值排除、
-     *  reset 回默认并触发 onQuery（不触发 onParamsChanged）、查询/重置按钮路径、
-     *  回车触发、onParamsChanged 文本变化触发、i18n 双语、离屏绘制烟雾。 */
+     *  reset 回默认并触发 onQuery（mutating 守卫下不逐字段触发 onParamsChanged——
+     *  含 SELECT 程序写值抑制）、查询/重置按钮路径、回车触发、onParamsChanged 文本变化
+     *  与 SELECT 选中变化触发（B2 接入 + 同值重选不触发）、i18n 双语、离屏绘制烟雾。 */
     public static void main(String[] args) {
         new AstFilterBar(new FilterFieldSpec("自检", FilterFieldSpec.Type.TEXT)).selfCheck();
     }
@@ -582,11 +598,23 @@ public class AstFilterBar extends AstContainerComponent {
         ((FormValueProvider) controlOf(bar, "关键字")).setFormValue("X");
         assert changeCount[0] - beforeChange >= 1
                 : "文本变化应触发 onParamsChanged, got +" + (changeCount[0] - beforeChange);
+        // B2 接入（批六消费方）：SELECT 选中变化触发 onParamsChanged（单选切换 = 旧值 false +
+        // 新值 true 两次回调，断言「有触发」口径同文本路）；同值重选 B2 自带守卫不触发
+        int beforeSel = changeCount[0];
+        ((AstSelect) controlOf(bar, "状态")).setSelectedValue("启用");
+        assert changeCount[0] - beforeSel >= 1
+                : "SELECT 选中变化应触发 onParamsChanged（B2 接入）, got +" + (changeCount[0] - beforeSel);
+        int beforeSame = changeCount[0];
+        ((AstSelect) controlOf(bar, "状态")).setSelectedValue("启用");
+        assert changeCount[0] == beforeSame
+                : "SELECT 同值重选不应触发 onParamsChanged（B2 同值守卫）, got +" + (changeCount[0] - beforeSame);
         bar.queryButton.doClick();
         assert queryCount[0] == beforeQuery + 2 : "查询按钮应触发 onQuery";
         bar.resetButton.doClick();
         assert queryCount[0] == beforeQuery + 3 : "重置按钮应触发 onQuery（经 reset）";
         assert "轴承".equals(bar.collectParams().get("关键字")) : "重置按钮应回默认";
+        assert "停用".equals(bar.collectParams().get("状态"))
+                : "重置按钮应回 SELECT 默认（B2 程序写值经 mutating 抑制仍落值）";
 
         // ---- ⑹ i18n 英文（新构造现场解析） ----
         AstMessages.setLocale(java.util.Locale.ENGLISH);
