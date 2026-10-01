@@ -1613,6 +1613,32 @@ public final class AstMessages {
         DEFAULTS.put("wizard.prev", "上一步");
         DEFAULTS.put("wizard.step.accessible", "向导步骤：{0}");
         DEFAULTS.put("wizard.validation-failed", "校验未通过，请检查当前步骤");
+        DEFAULTS.put("woreport.col.defect", "不良");
+        DEFAULTS.put("woreport.col.good", "合格");
+        DEFAULTS.put("woreport.col.scrap", "报废");
+        DEFAULTS.put("woreport.col.station", "工位");
+        DEFAULTS.put("woreport.col.team", "班组");
+        DEFAULTS.put("woreport.col.time", "时间");
+        DEFAULTS.put("woreport.form.defect", "不良数量");
+        DEFAULTS.put("woreport.form.good", "合格数量");
+        DEFAULTS.put("woreport.form.scrap", "报废数量");
+        DEFAULTS.put("woreport.form.station", "工位");
+        DEFAULTS.put("woreport.form.submit", "报工");
+        DEFAULTS.put("woreport.form.team", "班组");
+        DEFAULTS.put("woreport.form.title", "报工录入");
+        DEFAULTS.put("woreport.option.placeholder", "待下发");
+        DEFAULTS.put("woreport.sum.defect", "累计不良");
+        DEFAULTS.put("woreport.sum.good", "累计合格");
+        DEFAULTS.put("woreport.sum.scrap", "累计报废");
+        DEFAULTS.put("woreport.today.title", "今日报工");
+        DEFAULTS.put("woreport.warn-all-zero", "合格/不良/报废不能全为 0");
+        DEFAULTS.put("woreport.wo.completed", "已完成");
+        DEFAULTS.put("woreport.wo-empty", "未设置工单，请先调用 setWorkOrder");
+        DEFAULTS.put("woreport.wo.id", "工单号");
+        DEFAULTS.put("woreport.wo.material", "物料");
+        DEFAULTS.put("woreport.wo.planned", "计划数");
+        DEFAULTS.put("woreport.wo.progress", "完成进度");
+        DEFAULTS.put("woreport.wo.title", "工单信息");
     }
 
     /** 切换语言（null → IAE）；此后 {@link #get} 走新语言，已渲染组件不自动刷新（V1）。 */
@@ -1912,6 +1938,25 @@ public final class AstMessages {
         "demo.upload.file-semicolon",
     };
 
+    /** i18n 批 16 新增键（26；2026-10-01 组合层批四：AstWorkOrderReportPage
+     *  工单报工台——工单卡〔标题/四标签/进度标签/未设占位〕7 + 报工表单〔标题/五字段
+     *  标签/按钮〕7 + 下拉占位 1 + 今日报工〔标题/六列名〕7 + 汇总三名 + 全零警告 1）：
+     *  三包齐落断言用。 */
+    private static final String[] BATCH16_KEYS = {
+        "woreport.wo.title", "woreport.wo.id", "woreport.wo.material",
+        "woreport.wo.planned", "woreport.wo.completed", "woreport.wo.progress",
+        "woreport.wo-empty",
+        "woreport.form.title", "woreport.form.station", "woreport.form.team",
+        "woreport.form.good", "woreport.form.defect", "woreport.form.scrap",
+        "woreport.form.submit",
+        "woreport.option.placeholder",
+        "woreport.today.title", "woreport.col.time", "woreport.col.station",
+        "woreport.col.good", "woreport.col.defect", "woreport.col.scrap",
+        "woreport.col.team",
+        "woreport.sum.good", "woreport.sum.defect", "woreport.sum.scrap",
+        "woreport.warn-all-zero",
+    };
+
     /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 四级取值链 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
     public static void main(String[] args) {
         // ① zh 默认值（基础包 = zh-CN 内容）
@@ -2036,6 +2081,18 @@ public final class AstMessages {
                 .equals(getFmt("demo.upload.summary-echo", 2, 1, "受控点检;变更单-v7.pdf", "受控点检;变更单-v7.pdf"))
                 : "zh demo.upload.summary-echo=" + getFmt("demo.upload.summary-echo", 2, 1,
                         "受控点检;变更单-v7.pdf", "受控点检;变更单-v7.pdf");
+        // 批 16 锚点（组合层批四 AstWorkOrderReportPage 工单报工台）
+        assert "报工".equals(get("woreport.form.submit"))
+                : "zh woreport.form.submit=" + get("woreport.form.submit");
+        assert "合格数量".equals(get("woreport.form.good"))
+                && "报废数量".equals(get("woreport.form.scrap")) : "zh 表单数量字段标签";
+        assert "工单信息".equals(get("woreport.wo.title"))
+                && "今日报工".equals(get("woreport.today.title")) : "zh 三节标题";
+        assert "未设置工单，请先调用 setWorkOrder".equals(get("woreport.wo-empty"))
+                : "zh woreport.wo-empty=" + get("woreport.wo-empty");
+        assert "合格/不良/报废不能全为 0".equals(get("woreport.warn-all-zero"))
+                : "zh woreport.warn-all-zero=" + get("woreport.warn-all-zero");
+        assert "累计报废".equals(get("woreport.sum.scrap")) : "zh 汇总名";
         Locale zhDefault = getLocale();
         assert Locale.SIMPLIFIED_CHINESE.equals(zhDefault) : "默认 locale 应为 zh-CN: " + zhDefault;
 
@@ -2136,6 +2193,17 @@ public final class AstMessages {
                 : "en demo.wizard.step-error=" + get("demo.wizard.step-error");
         assert "Queue summary".equals(get("demo.upload.summary-btn"))
                 : "en demo.upload.summary-btn=" + get("demo.upload.summary-btn");
+        // 批 16 锚点（组合层批四 AstWorkOrderReportPage 工单报工台）
+        assert "Report".equals(get("woreport.form.submit"))
+                : "en woreport.form.submit=" + get("woreport.form.submit");
+        assert "Good qty".equals(get("woreport.form.good"))
+                && "Scrap qty".equals(get("woreport.form.scrap")) : "en 表单数量字段标签";
+        assert "Work order info".equals(get("woreport.wo.title"))
+                && "Today's reports".equals(get("woreport.today.title")) : "en 三节标题";
+        assert "No work order set. Call setWorkOrder first.".equals(get("woreport.wo-empty"))
+                : "en woreport.wo-empty=" + get("woreport.wo-empty");
+        assert "Good/defect/scrap cannot all be zero".equals(get("woreport.warn-all-zero"))
+                : "en woreport.warn-all-zero=" + get("woreport.warn-all-zero");
         for (String k : KEYS) {
             String v = get(k);
             if ("pagination.page".equals(k)) {
@@ -2253,6 +2321,9 @@ public final class AstMessages {
         for (String k : BATCH15_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 15 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH16_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 16 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -2301,6 +2372,9 @@ public final class AstMessages {
         }
         for (String k : BATCH15_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 15 键不得为空串: " + k;
+        }
+        for (String k : BATCH16_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 16 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {
