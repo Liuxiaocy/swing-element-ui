@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * 树形控件 — Element UI Tree 的 Java 实现。
@@ -128,10 +129,27 @@ public class AstTree extends AstInteractiveComponent {
         public void setSelected(boolean s) { this.selected = s; }
     }
 
+    /**
+     * 节点语义类型（批六追加 B1）：{@link #setNodeStyler} 的返回类型，
+     * 映射到与 AstTag 五类型同源的主题类型色 token
+     * （PRIMARY→primary、SUCCESS→success、WARNING→warning、DANGER→danger、INFO→info，
+     * 同 AstTag 的类型色映射口径），绘制为节点前置类型点 + 类型语义深墨文字。
+     */
+    public enum NodeKind { PRIMARY, SUCCESS, WARNING, DANGER, INFO }
+
     // --- Fields ---
     private TreeNode root;
     private Consumer<TreeNode> nodeClickListener;
     private Consumer<TreeNode> nodeToggleListener;
+    // --- 节点级渲染定制（批六追加 B1） ---
+    /** 节点 styler：userObject → NodeKind（未设 / userObject 为 null / 返回 null = 默认墨色现状）。 */
+    private Function<Object, NodeKind> nodeStyler;
+    /** 节点显示文案 formatter：userObject → 文案（未设 / userObject 为 null / 返回 null = 回退 node.label）。 */
+    private Function<Object, String> nodeLabelFormatter;
+    /** 类型点直径（px）：画在标签前缀位（expander 列之后的文字起点，不与 ▶/▼ 冲突）。 */
+    private static final int KIND_DOT_D = 6;
+    /** 类型点与标签文字的间距（px）。 */
+    private static final int KIND_DOT_GAP = 4;
     // 扁平化后的可见节点行
     private final List<FlatRow> flatRows = new ArrayList<FlatRow>();
     // 每个节点的展开动画进度 (0=折叠, 1=展开)
@@ -295,6 +313,40 @@ public class AstTree extends AstInteractiveComponent {
     public void setNodeToggleListener(Consumer<TreeNode> l) {
         if (l == null) throw new IllegalArgumentException("listener must not be null");
         this.nodeToggleListener = l;
+    }
+
+    /**
+     * 设置节点 styler（批六追加 B1）：绘制时每个可见节点以 {@code node.userObject}
+     * <b>（非 null 时）</b>查询语义类型；返回非 null → 节点标签前绘制类型点（小圆点）
+     * 且文字墨用该类型语义深墨（类型色 token 对<b>实际行底</b>——默认 fillBlank / 选中
+     * selectedBg / hover 合成面——经 ensureContrast 派生 ≥4.5:1，类型点 ≥3:1，AA 断言入绘制路径）。
+     * <p>回退契约：styler 为 null、节点 userObject 为 null 或 styler 返回 null →
+     * 该节点按默认墨色现状渲染；未设 styler 的整树渲染与本批之前逐位一致
+     * （自检以 samePixels 基线断言）。类型点画在<b>标签前缀位</b>（expander 列之后的
+     * 文字起点，文字右移 KIND_DOT_D+KIND_DOT_GAP），与 ▶/▼ 展开箭头（expX..expX+16）
+     * 不冲突，叶子节点的空 expander 槽保持原样（层级视觉对齐不变）。</p>
+     * <p>颜色全部绘制期从当前主题派生（无缓存），主题切换经基类
+     * {@code onThemeUpdated}（默认 repaint）自动按新主题重绘。与
+     * {@link #setNodeLabelFormatter} 独立、可共存。</p>
+     *
+     * @param kindOf userObject → {@link NodeKind} 映射；传 null 清除（恢复默认渲染）
+     */
+    public void setNodeStyler(Function<Object, NodeKind> kindOf) {
+        this.nodeStyler = kindOf;
+        repaint();
+    }
+
+    /**
+     * 设置节点显示文案 formatter（批六追加 B1）：绘制时每个可见节点以 {@code node.userObject}
+     * <b>（非 null 时）</b>查询显示文案；返回非 null → 以该文案绘制（省略号截断规则不变）。
+     * formatter 为 null、节点 userObject 为 null 或返回 null → 回退 {@code node.label} 默认现状。
+     * 与 {@link #setNodeStyler} 独立、可共存。
+     *
+     * @param labelOf userObject → 显示文案映射；传 null 清除（恢复默认）
+     */
+    public void setNodeLabelFormatter(Function<Object, String> labelOf) {
+        this.nodeLabelFormatter = labelOf;
+        repaint();
     }
 
     /** 递归展开所有节点。 */
@@ -648,7 +700,10 @@ public class AstTree extends AstInteractiveComponent {
             caret.paintIcon(this, g2, ix, iy);
         }
         // 标签
-        g2.setColor(textColor);
+        // （ setColor 位置是历史行为的一部分：checkable 模式下 paintCheckBox 会改写画笔色，
+        //   旧实现标签实际继承复选框遗留墨——默认渲染逐位不变硬约束下本批保持原状，不顺势"修复"）
+        Color labelInk = textColor;
+        g2.setColor(labelInk);
         g2.setFont(nodeFont);
         FontMetrics fm = g2.getFontMetrics();
         int labelX = expX + EXPANDER_W + 4;
@@ -657,8 +712,24 @@ public class AstTree extends AstInteractiveComponent {
             paintCheckBox(g2, row.node, checkboxX(depth), y + (rowH - CHECK_BOX) / 2);
             labelX += CHECK_BOX + CHECK_GAP;
         }
+        // B1 节点级着色：类型点画在标签前缀位（expander 列之后的文字起点，不与 ▶/▼ 冲突），
+        // 文字墨改用类型语义深墨；默认路径（kind == null）绘制语句与原版逐位一致
+        NodeKind kind = kindOf(row.node);
+        if (kind != null) {
+            // 实际行底（画布底）：默认 fillBlank / 选中 selectedBg / hover 半透明覆盖先合成
+            Color canvas = isSelected ? selectedBg()
+                    : ElementTheme.composite(bg, theme().getFillBlank());
+            labelInk = kindInk(kind, canvas);
+            assertContrast(labelInk, canvas, "AstTree typed row ink");
+            Color dotInk = kindDotInk(kind, canvas);
+            assertContrast(dotInk, canvas, "AstTree typed dot", 3.0f);
+            g2.setColor(dotInk);
+            g2.fillOval(labelX, y + (rowH - KIND_DOT_D) / 2, KIND_DOT_D, KIND_DOT_D);
+            labelX += KIND_DOT_D + KIND_DOT_GAP;
+            g2.setColor(labelInk);   // 新特性路径无历史包袱：类型墨显式落笔
+        }
         int labelY = y + (rowH - fm.getHeight()) / 2 + fm.getAscent();
-        String label = row.node.label;
+        String label = labelOf(row.node);
         int maxW = w - labelX - 8;
         if (fm.stringWidth(label) > maxW) {
             String ell = "\u2026";
@@ -838,6 +909,51 @@ public class AstTree extends AstInteractiveComponent {
         Color hoverFill = ElementTheme.composite(
                 new Color(p.getRed(), p.getGreen(), p.getBlue(), 18), theme().getFillBlank());
         return ElementTheme.ensureContrastMemo(p, hoverFill, 4.5f);
+    }
+
+    // --- B1 节点级着色派生（批六追加；包私有：自检用同一公式断言，避免绘制与断言两套算法漂移） ---
+
+    /**
+     * 类型 → 主题类型色 token（B1）：与 AstTag 五类型色同源映射
+     * （PRIMARY→primary、SUCCESS→success、WARNING→warning、DANGER→danger、INFO→info）。
+     */
+    Color kindColor(NodeKind k) {
+        switch (k) {
+            case PRIMARY: return theme().getPrimary();
+            case SUCCESS: return theme().getSuccess();
+            case WARNING: return theme().getWarning();
+            case DANGER:  return theme().getDanger();
+            default:      return theme().getInfo();
+        }
+    }
+
+    /**
+     * 类型行文字墨（B1）：类型色对<b>实际行底</b>（画布底：默认 fillBlank / 选中 selectedBg /
+     * hover 合成面）派生到 ≥4.5:1（WCAG AA，绘制路径断言；canvas 须不透明）。
+     */
+    Color kindInk(NodeKind k, Color canvas) {
+        return ElementTheme.ensureContrastMemo(kindColor(k), canvas, 4.5f);
+    }
+
+    /**
+     * 类型点墨（B1）：类型色对实际行底派生到 ≥3:1（WCAG 1.4.11 非文字图形，
+     * 选中行左指示条 indicatorInk 同族口径；canvas 须不透明）。
+     */
+    Color kindDotInk(NodeKind k, Color canvas) {
+        return ElementTheme.ensureContrastMemo(kindColor(k), canvas, 3.0f);
+    }
+
+    /** 节点类型解析（B1）：styler 未设 / userObject 为 null / 返回 null → null（默认渲染）。 */
+    private NodeKind kindOf(TreeNode n) {
+        if (nodeStyler == null || n.userObject == null) return null;
+        return nodeStyler.apply(n.userObject);
+    }
+
+    /** 节点显示文案解析（B1）：formatter 未设 / userObject 为 null / 返回 null → 回退 node.label。 */
+    private String labelOf(TreeNode n) {
+        if (nodeLabelFormatter == null || n.userObject == null) return n.label;
+        String s = nodeLabelFormatter.apply(n.userObject);
+        return s != null ? s : n.label;
     }
 
     @Override
@@ -1302,6 +1418,179 @@ public class AstTree extends AstInteractiveComponent {
             try { ht.paint(g3); } finally { g3.dispose(); }
             assert AstTabs.samePixels(i3, i2) : "tree hover 行带裁剪重绘应与整绘逐位一致";
             ht.anim.stopAll();
+        }
+
+        // ---- B1 节点级渲染定制（批六追加）：默认逐位不变 + 类型点/类型墨 + 文案 formatter + 双主题 AA ----
+        {
+            // 场景：根(无 userObject) > 甲("warn"→WARNING) / 乙("info"→INFO) / 丙(无 userObject)
+            TreeNode kbRoot = new TreeNode("根");
+            TreeNode kA = new TreeNode("甲"); kA.userObject = "warn";
+            TreeNode kB = new TreeNode("乙"); kB.userObject = "info";
+            TreeNode kC = new TreeNode("丙");
+            kbRoot.addChild(kA); kbRoot.addChild(kB); kbRoot.addChild(kC);
+            AstTree b1 = new AstTree(kbRoot);
+            assert b1.flatRows.size() == 4 : "B1 前置 flat=4, actual=" + b1.flatRows.size();
+            final int kW = 320, kH = 4 * 26 + 4;
+            b1.setSize(kW, kH);
+            java.awt.image.BufferedImage kDefault = new java.awt.image.BufferedImage(
+                    kW, kH, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D kg1 = kDefault.createGraphics();
+            try { b1.paint(kg1); } finally { kg1.dispose(); }
+
+            // ⑴ null 回退逐位一致：styler 返回 null + formatter 返回 null == 未设（samePixels 全图）
+            b1.setNodeStyler(u -> null);
+            b1.setNodeLabelFormatter(u -> null);
+            java.awt.image.BufferedImage kNullBack = new java.awt.image.BufferedImage(
+                    kW, kH, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D kg2 = kNullBack.createGraphics();
+            try { b1.paint(kg2); } finally { kg2.dispose(); }
+            assert AstTabs.samePixels(kDefault, kNullBack)
+                    : "B1 styler/formatter 返回 null 应逐位回退默认渲染";
+
+            // ⑵ 类型点 + 类型墨：甲=WARNING、乙=INFO，丙（无 userObject）默认
+            //    lambda 用 u.toString() 自证「库内只对非 null userObject 查询」契约（null 入参必 NPE）
+            b1.setNodeStyler(u -> "warn".equals(u.toString()) ? NodeKind.WARNING
+                    : ("info".equals(u.toString()) ? NodeKind.INFO : null));
+            java.awt.image.BufferedImage kTyped = new java.awt.image.BufferedImage(
+                    kW, kH, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D kg3 = kTyped.createGraphics();
+            try { b1.paint(kg3); } finally { kg3.dispose(); }
+            int dotX = LEFT_PAD + 1 * INDENT + EXPANDER_W + 4 + KIND_DOT_D / 2;   // 深度 1 行标签前缀位圆心
+            Color expWarnDot = b1.kindDotInk(NodeKind.WARNING, theme().getFillBlank());
+            Color expInfoDot = b1.kindDotInk(NodeKind.INFO, theme().getFillBlank());
+            assert nearColor8(new Color(kTyped.getRGB(dotX, 2 + 26 + 13)), expWarnDot)
+                    : "B1 甲行应出现 WARNING 类型点, px=" + new Color(kTyped.getRGB(dotX, 41))
+                      + " expected=" + expWarnDot;
+            assert nearColor8(new Color(kTyped.getRGB(dotX, 2 + 2 * 26 + 13)), expInfoDot)
+                    : "B1 乙行应出现 INFO 类型点";
+            // 未标记行（丙，无 userObject）：前缀位不得出现类型点（仍为行底）
+            assert nearColor8(new Color(kTyped.getRGB(dotX, 2 + 3 * 26 + 13)), theme().getFillBlank())
+                    : "B1 丙行（无 userObject）不应出现类型点";
+            // 未标记行（根/丙）整行带逐位不变（默认墨色现状）
+            assert AstTabs.samePixelsInRect(kDefault, kTyped, 0, 2, kW - 1, 2 + 26 - 1)
+                    : "B1 根行（无 userObject）应逐位不变";
+            assert AstTabs.samePixelsInRect(kDefault, kTyped, 0, 2 + 3 * 26, kW - 1, 2 + 4 * 26 - 1)
+                    : "B1 丙行（无 userObject）应逐位不变";
+            // 标记行文字墨 = 类型语义深墨（对画布底派生，行带内出现派生色像素）
+            assert countNear(kTyped.getSubimage(0, 2 + 26, kW, 26),
+                    b1.kindInk(NodeKind.WARNING, theme().getFillBlank()), 60) > 0
+                    : "B1 甲行文字应为 WARNING 派生墨";
+            assert countNear(kTyped.getSubimage(0, 2 + 2 * 26, kW, 26),
+                    b1.kindInk(NodeKind.INFO, theme().getFillBlank()), 60) > 0
+                    : "B1 乙行文字应为 INFO 派生墨";
+            // 类型色 token 映射（AstTag 五类型色同源）
+            assert b1.kindColor(NodeKind.PRIMARY).equals(theme().getPrimary())
+                    && b1.kindColor(NodeKind.SUCCESS).equals(theme().getSuccess())
+                    && b1.kindColor(NodeKind.WARNING).equals(theme().getWarning())
+                    && b1.kindColor(NodeKind.DANGER).equals(theme().getDanger())
+                    && b1.kindColor(NodeKind.INFO).equals(theme().getInfo())
+                    : "B1 类型色映射应与主题 token 一致";
+
+            // ⑶ setNodeStyler(null) 清除 → 全图逐位回默认
+            b1.setNodeStyler(null);
+            java.awt.image.BufferedImage kCleared = new java.awt.image.BufferedImage(
+                    kW, kH, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D kg4 = kCleared.createGraphics();
+            try { b1.paint(kg4); } finally { kg4.dispose(); }
+            assert AstTabs.samePixels(kDefault, kCleared) : "B1 setNodeStyler(null) 应逐位回默认";
+
+            // ⑷ 文案 formatter：替换（u.length() 对 null 必 NPE，兼证「无 userObject 不查询」）
+            b1.setNodeLabelFormatter(u -> "◆" + u + "号");
+            java.awt.image.BufferedImage kFmt = new java.awt.image.BufferedImage(
+                    kW, kH, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D kg5 = kFmt.createGraphics();
+            try { b1.paint(kg5); } finally { kg5.dispose(); }
+            assert !AstTabs.samePixelsInRect(kDefault, kFmt, 0, 2 + 26, kW - 1, 2 + 2 * 26 - 1)
+                    : "B1 formatter 应替换甲行文案（行带应有差异）";
+            assert AstTabs.samePixelsInRect(kDefault, kFmt, 0, 2, kW - 1, 2 + 26 - 1)
+                    && AstTabs.samePixelsInRect(kDefault, kFmt, 0, 2 + 3 * 26, kW - 1, 2 + 4 * 26 - 1)
+                    : "B1 无 userObject 行文案不应被 formatter 改动";
+            // formatter 返回 null → 回退 node.label（全图逐位）
+            b1.setNodeLabelFormatter(u -> null);
+            java.awt.image.BufferedImage kFmtNull = new java.awt.image.BufferedImage(
+                    kW, kH, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D kg6 = kFmtNull.createGraphics();
+            try { b1.paint(kg6); } finally { kg6.dispose(); }
+            assert AstTabs.samePixels(kDefault, kFmtNull) : "B1 formatter 返回 null 应逐位回默认";
+            b1.setNodeLabelFormatter(null);
+
+            // ⑸ 两 styler 共存：类型点 + 派生墨 + 替换文案同帧可见
+            b1.setNodeStyler(u -> "warn".equals(u.toString()) ? NodeKind.DANGER
+                    : ("info".equals(u.toString()) ? NodeKind.SUCCESS : null));
+            b1.setNodeLabelFormatter(u -> "#" + u);
+            java.awt.image.BufferedImage kBoth = new java.awt.image.BufferedImage(
+                    kW, kH, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D kg7 = kBoth.createGraphics();
+            try { b1.paint(kg7); } finally { kg7.dispose(); }
+            assert nearColor8(new Color(kBoth.getRGB(dotX, 2 + 26 + 13)),
+                    b1.kindDotInk(NodeKind.DANGER, theme().getFillBlank()))
+                    : "B1 共存：甲行应出现 DANGER 类型点";
+            assert countNear(kBoth.getSubimage(0, 2 + 26, kW, 26),
+                    b1.kindInk(NodeKind.DANGER, theme().getFillBlank()), 60) > 0
+                    : "B1 共存：甲行文字应为 DANGER 派生墨";
+            assert !AstTabs.samePixelsInRect(kTyped, kBoth, 54, 2 + 26, kW - 9, 2 + 2 * 26 - 1)
+                    : "B1 共存：formatter 文案替换应同时可见";
+            b1.setNodeStyler(null);
+            b1.setNodeLabelFormatter(null);
+
+            // ⑹ 选中行上的类型点/文字墨：对 selectedBg 派生（选中浅底上的类型墨）
+            b1.setNodeStyler(u -> "warn".equals(u.toString()) ? NodeKind.WARNING : null);
+            b1.selectNode(kA);
+            java.awt.image.BufferedImage kSel = new java.awt.image.BufferedImage(
+                    kW, kH, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D kg8 = kSel.createGraphics();
+            try { b1.paint(kg8); } finally { kg8.dispose(); }
+            assert nearColor8(new Color(kSel.getRGB(dotX, 2 + 26 + 13)),
+                    b1.kindDotInk(NodeKind.WARNING, b1.selectedBg()))
+                    : "B1 选中行类型点应对 selectedBg 派生";
+            assert countNear(kSel.getSubimage(0, 2 + 26, kW, 26),
+                    b1.kindInk(NodeKind.WARNING, b1.selectedBg()), 60) > 0
+                    : "B1 选中行文字应为 WARNING 对 selectedBg 的派生墨";
+            kA.setSelected(false);
+            b1.setNodeStyler(null);
+
+            // ⑺ 明暗双主题 AA 矩阵 + 派生随主题（light ≠ dark）+ dark 离屏绘制触发绘制路径断言
+            String savedB1Theme = theme().getName();
+            Color b1InkLight = null, b1DotLight = null, b1InkDark = null, b1DotDark = null;
+            try {
+                for (String tn : new String[]{"element-light", "element-dark"}) {
+                    org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                    for (NodeKind k : NodeKind.values()) {
+                        assertContrast(kindInk(k, theme().getFillBlank()), theme().getFillBlank(),
+                                tn + " B1 " + k + " 文字墨 on 行底");
+                        assertContrast(kindDotInk(k, theme().getFillBlank()), theme().getFillBlank(),
+                                tn + " B1 " + k + " 类型点 on 行底", 3.0f);
+                        assertContrast(kindInk(k, selectedBg()), selectedBg(),
+                                tn + " B1 " + k + " 文字墨 on 选中底");
+                    }
+                    if (tn.endsWith("light")) {
+                        b1InkLight = kindInk(NodeKind.WARNING, theme().getFillBlank());
+                        b1DotLight = kindDotInk(NodeKind.WARNING, theme().getFillBlank());
+                    } else {
+                        b1InkDark = kindInk(NodeKind.WARNING, theme().getFillBlank());
+                        b1DotDark = kindDotInk(NodeKind.WARNING, theme().getFillBlank());
+                    }
+                }
+                assert !b1InkLight.equals(b1InkDark) : "B1 类型墨派生应随主题变化（light≠dark）";
+                assert !b1DotLight.equals(b1DotDark) : "B1 类型点派生应随主题变化（light≠dark）";
+                // dark 离屏绘制（触发绘制路径 AA 断言）+ 采样类型点像素 = dark 派生色
+                TreeNode dRoot = new TreeNode("根");
+                TreeNode dA = new TreeNode("甲"); dA.userObject = "warn";
+                dRoot.addChild(dA);
+                AstTree b1d = new AstTree(dRoot);
+                b1d.setNodeStyler(u -> "warn".equals(u.toString()) ? NodeKind.WARNING : null);
+                b1d.setSize(kW, 2 * 26 + 4);
+                java.awt.image.BufferedImage kDark = new java.awt.image.BufferedImage(
+                        kW, 2 * 26 + 4, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                Graphics2D kg9 = kDark.createGraphics();
+                try { b1d.paint(kg9); } finally { kg9.dispose(); }
+                assert nearColor8(new Color(kDark.getRGB(dotX, 2 + 26 + 13)), b1DotDark)
+                        : "B1 dark 主题类型点应取 dark 派生色, px="
+                          + new Color(kDark.getRGB(dotX, 41)) + " expected=" + b1DotDark;
+            } finally {
+                org.swelement.core.theme.ThemeManager.setCurrent(savedB1Theme);
+            }
+            assert savedB1Theme.equals(theme().getName()) : "B1 主题矩阵后主题现场应恢复";
         }
 
         System.out.println("AstTree self-check OK");
