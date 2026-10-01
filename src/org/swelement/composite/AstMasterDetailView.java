@@ -4,6 +4,8 @@ import org.swelement.core.theme.ThemeManager;
 import org.swelement.framework.AstContainerComponent;
 import org.swelement.framework.util.AstMessages;
 import org.swelement.ui.AstEmpty;
+import org.swelement.ui.AstNotification;
+import org.swelement.ui.AstPagination;
 import org.swelement.ui.AstSplit;
 import org.swelement.ui.AstTable;
 import org.swelement.ui.AstTableColumn;
@@ -15,18 +17,24 @@ import javax.swing.JPanel;
 import javax.swing.JTable;
 import javax.swing.JSplitPane;
 import javax.swing.SwingUtilities;
+import javax.swing.border.EmptyBorder;
 import javax.swing.event.ListSelectionEvent;
 import javax.swing.event.ListSelectionListener;
 import javax.swing.table.JTableHeader;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.FlowLayout;
 import java.awt.Rectangle;
+import java.awt.Window;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.function.BiFunction;
+import java.util.function.IntConsumer;
 
 /**
  * 主从视图（组合层，场景后缀 <b>View</b>）：左 master（{@link AstTable} 简列表，
@@ -37,9 +45,20 @@ import java.util.function.BiFunction;
  * <pre>
  *   AstMasterDetailView view = new AstMasterDetailView();
  *   view.setMasterColumns(new AstTableColumn("名称", 140), new AstTableColumn("数量", 80));
- *   view.setMasterData(rows);                                        // V1 内存（loader 留批三）
+ *   view.setMasterData(rows);                                        // 内存全量（默认）
+ *   // 或 loader 模式（V2-3）：异步分页装载 + 底部 AstPagination
+ *   view.setMasterLoader((page, pageSize, params) -&gt; dao.page(page, pageSize));
  *   view.setDetailRenderer((rawRow, values) -&gt; buildDetail(values)); // 行值 → 详情组件
  * </pre></p>
+ *
+ * <p><b>数据双模式（V2-3）</b>：{@link #setMasterData} 内存全量（默认，无分页器）；
+ * {@link #setMasterLoader} loader 模式——{@code load(page, pageSize, 空参数快照)} 经
+ * {@code AsyncTasks} 工作线程执行、EDT 回填，底部出现 {@link AstPagination}（totalCount
+ * 驱动）。两者互斥<b>后设者生效</b>，切换页号回 1（AstCrudPage 同口径）。装载范式与
+ * {@link AstCrudPage} 同构：序号防串页（在途回填按装载序号作废）；{@code load} 抛异常/
+ * 返回 null → {@code AstNotification.error}（宿主 = 窗口祖先），数据与页号不动。
+ * <b>rawRow 语义申报：loader 模式下 = 当前页内行号</b>（翻页重置，见
+ * {@link #setMasterLoader} javadoc；renderer 收到的行值快照仍正确）。</p>
  *
  * <p><b>选择联动语义（读源裁定）</b>：master 行<b>选择变化</b>（非点击）→ 右侧换装。
  * AstTable 门面唯一行监听 {@code setRowClickListener} 为<b>单击</b>语义（单槽、
@@ -98,6 +117,14 @@ public class AstMasterDetailView extends AstContainerComponent {
     private BiFunction<Integer, Object[], JComponent> lastRenderedRenderer;
     /** 上次成功渲染时的数据版本。 */
     private int lastRenderedDataVersion = -1;
+    /** 底部分页器（V2-3 loader 模式出现并 totalCount 驱动；内存模式在档但隐藏）。 */
+    private final AstPagination pager = new AstPagination();
+    /** loader 模式数据装载器（{@link #setMasterData} 置 null 互斥——后设者生效）。 */
+    private DataLoader loader;
+    /** 装载序号（防在途回填串页：每次装载启动/模式切换/换列自增，回填时等值才落表）。 */
+    private int loadSeq;
+    /** loader 模式筛选参数快照（本件无筛选通道，恒空只读 Map——{@link DataLoader} 参数契约）。 */
+    private static final Map<String, Object> EMPTY_FILTER_PARAMS = Collections.emptyMap();
 
     /**
      * 构造：左 master（占位单列 AstTable，SINGLE 单选）+ 右 detail（默认占位
@@ -114,6 +141,16 @@ public class AstMasterDetailView extends AstContainerComponent {
         AstSplit split = new AstSplit(masterHolder, detailPane);
         split.setResizeWeight(MASTER_SPLIT_WEIGHT);
         add(split, BorderLayout.CENTER);
+        // V2-3：loader 模式底部翻页器（默认隐藏；setMasterLoader 时出现，与 AstCrudPage 右对齐同构）
+        JPanel pagerLine = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        pagerLine.setOpaque(false);
+        pagerLine.setBorder(new EmptyBorder(theme().getSpaceSm(), 0, 0, 0));
+        pagerLine.add(pager);
+        pager.setVisible(false);
+        pager.addPageChangeListener(new IntConsumer() {
+            public void accept(int page) { onPageChanged(page); }
+        });
+        add(pagerLine, BorderLayout.SOUTH);
     }
 
     // ==================== master 列与数据 ====================
@@ -131,14 +168,16 @@ public class AstMasterDetailView extends AstContainerComponent {
         if (cols.length == 0) throw new IllegalArgumentException("cols must have at least one column");
         data = new ArrayList<Object[]>();
         dataVersion++;
+        loadSeq++;                              // 作废在途回填（旧列宽与新页行不匹配，不得落新表）
         installMaster(new AstTable(cols));
         showPlaceholder();                      // 换表无选择事件，直接回占位
     }
 
     /**
-     * 设置 master 行数据（V1 内存全量；loader 留批三）。行数组经防御性逐行拷贝后
-     * 灌表（调用方后续改原数组不影响视图与 renderer 收值）；AstTable {@code setRows}
-     * 清空选择（既有口径）→ 右侧回占位。行宽须匹配当前列数。
+     * 设置 master 行数据（内存模式全量直显；loader 模式见 {@link #setMasterLoader}，
+     * 两者互斥后设者生效）。行数组经防御性逐行拷贝后灌表（调用方后续改原数组不影响
+     * 视图与 renderer 收值）；AstTable {@code setRows} 清空选择（既有口径）→ 右侧回占位。
+     * 行宽须匹配当前列数。
      *
      * @param rows 行数据（非 null；元素非 null 且长度 == 当前列数）
      * @throws IllegalArgumentException rows 为 null，或任一行为 null / 行宽不匹配
@@ -155,10 +194,106 @@ public class AstMasterDetailView extends AstContainerComponent {
             }
             copy.add(Arrays.copyOf(row, row.length));
         }
+        loader = null;                          // 互斥：后设者生效（内存接管，loader 失效）
+        pager.setVisible(false);
+        restartAtFirstPage();                   // 作废在途回填 + 页号回 1（CrudPage 同口径）
         data = copy;
         dataVersion++;
         master.setRows(copy);                   // 清选事件路 → refreshDetail
         refreshDetailFromSelection();           // 无事件路径（本就无选择）确定性收口
+    }
+
+    // ==================== master 数据 loader 模式（V2-3） ====================
+
+    /**
+     * 进入 loader 模式（V2-3）：master 数据改由 {@link DataLoader} 异步分页装载——
+     * {@code load(page, pageSize, 空参数快照)} 在 {@code AsyncTasks} 工作线程执行，
+     * 回填（灌表 + 分页器 totalCount 驱动）在 EDT；底部出现 {@link AstPagination}
+     * （右对齐，AstCrudPage 同构）。页号回 1 立即首载；与 {@link #setMasterData}
+     * 互斥——<b>后设者生效</b>（内存接管时 loader 失效、分页器隐藏；再设 loader 重新接管）。
+     *
+     * <p><b>rawRow 语义申报（loader 模式）</b>：选择联动契约不变，但 renderer 收到的
+     * rawRow / {@link #getSelectedRawRow()} / {@link #setSelectedRawRow(int)} 均为
+     * <b>当前页内行号</b>（0 起，翻页重置）——不是全量行号。renderer 收到的行值数组
+     * 仍是当前页该行的原始值快照（正确性不受影响）；业务需要全量定位时请在 loader 侧
+     * 以「页号 × 页大小 + 页内行号」自行换算。</p>
+     *
+     * <p>装载范式与 {@link AstCrudPage} 同构（seq 防串页：快速翻页/模式切换/换列时在途
+     * 回填按序号作废）；{@code load} 抛异常或返回 null → {@code AstNotification.error}
+     * （宿主 = 组件窗口祖先，页面未入窗回退全局门面），<b>当前数据与页号不动</b>。
+     * 本件无筛选通道，{@code filterParams} 恒为空只读 Map（{@link DataLoader} 参数契约）。
+     * 页大小取分页器当前值（默认 10，可经 {@link AstPagination#setPageSize} 调整）。</p>
+     *
+     * @param l 数据装载器（非 null；线程契约见 {@link DataLoader} 类注释）
+     * @throws IllegalArgumentException l 为 null
+     */
+    public void setMasterLoader(DataLoader l) {
+        if (l == null) throw new IllegalArgumentException("loader must not be null");
+        loader = l;
+        pager.setVisible(true);
+        restartAtFirstPage();
+    }
+
+    /** 翻页监听落点：loader 在档即装载目标页（内存模式本件无分页切片，no-op）。 */
+    private void onPageChanged(int page) {
+        if (loader != null) loadAsync(page);
+    }
+
+    /** 作废在途回填并回第 1 页（AstPagination setCurrentPage 恒触发页监听，即使页号未变）。 */
+    private void restartAtFirstPage() {
+        loadSeq++;
+        pager.setCurrentPage(1);
+    }
+
+    /** loader 模式异步装载（序号防在途串页；异常/null 回填走 Notification，数据与页号不动）。 */
+    private void loadAsync(final int page) {
+        final DataLoader l = loader;
+        if (l == null || master == null) return;
+        final int seq = ++loadSeq;
+        final int pageSize = pager.getPageSize();
+        org.swelement.framework.AsyncTasks.run(
+                new org.swelement.framework.AsyncTasks.BackgroundTask<DataLoader.PageResult>() {
+                    public DataLoader.PageResult run() { return l.load(page, pageSize, EMPTY_FILTER_PARAMS); }
+                },
+                new org.swelement.framework.AsyncTasks.SuccessCallback<DataLoader.PageResult>() {
+                    public void onSuccess(DataLoader.PageResult result) {
+                        if (seq != loadSeq) return;           // 在途作废（翻页/模式切换/换列）
+                        if (result == null) {                // 契约：null 按异常路径处理
+                            notifyLoadError(new IllegalStateException("loader returned null PageResult"));
+                            return;
+                        }
+                        List<Object[]> copy = new ArrayList<Object[]>(result.rows.size());
+                        for (Object[] row : result.rows) {
+                            copy.add(row == null ? new Object[master.getColumnCount()]
+                                                 : Arrays.copyOf(row, row.length));
+                        }
+                        data = copy;
+                        dataVersion++;
+                        pager.setTotal(result.totalCount);
+                        master.setRows(copy);                // 清选事件路 → 回占位
+                        refreshDetailFromSelection();        // 无事件路径确定性收口
+                    }
+                },
+                new org.swelement.framework.AsyncTasks.FailureCallback() {
+                    public void onFailure(Exception e) {
+                        if (seq != loadSeq) return;
+                        notifyLoadError(e);
+                    }
+                });
+    }
+
+    /** 装载失败呈现（AstNotification error，宿主=组件窗口祖先——确定性，不依赖活动窗口
+     *  解析；组件未入窗回退全局门面；不动数据不翻页）。 */
+    private void notifyLoadError(Exception e) {
+        String detail = e.getMessage() == null || e.getMessage().isEmpty() ? e.toString() : e.getMessage();
+        String title = AstMessages.get("masterview.load-error-title");
+        String message = AstMessages.getFmt("masterview.load-error", detail);
+        Window w = SwingUtilities.getWindowAncestor(this);
+        if (w instanceof javax.swing.RootPaneContainer) {
+            AstNotification.show(w, AstNotification.NotificationType.ERROR, title, message);
+            return;
+        }
+        AstNotification.error(title, message);
     }
 
     // ==================== detail 渲染通道 ====================
@@ -195,7 +330,8 @@ public class AstMasterDetailView extends AstContainerComponent {
     // ==================== 选择 API（数据视图行号口径） ====================
 
     /**
-     * 当前选中行（数据视图行号口径，与 renderer 收到的 rawRow 同一空间）。
+     * 当前选中行（数据视图行号口径，与 renderer 收到的 rawRow 同一空间；
+     * <b>loader 模式下 = 当前页内行号</b>，翻页重置——见类注释「数据双模式」）。
      *
      * @return 选中行号；无选择返回 -1
      */
@@ -516,6 +652,172 @@ public class AstMasterDetailView extends AstContainerComponent {
             AstMessages.setLocale(java.util.Locale.SIMPLIFIED_CHINESE);
         }
 
+        // ---- ⑯ V2-3 loader 守卫：setMasterLoader(null) IAE ----
+        boolean threwL = false;
+        try { new AstMasterDetailView().setMasterLoader(null); } catch (IllegalArgumentException e) { threwL = true; }
+        assert threwL : "setMasterLoader(null) 应 IAE";
+
+        // ---- ⑰ loader 模式：透传(page/pageSize)/工作线程装载/回填/totalCount 驱动分页器 ----
+        final AstMasterDetailView lv = new AstMasterDetailView();
+        lv.setMasterColumns(new AstTableColumn("名称", 140), new AstTableColumn("数量", 80));
+        assert findAstPagination(lv) != null && !findAstPagination(lv).isVisible()
+                : "未设 loader 前分页器应在档但不可见";
+        javax.swing.JFrame lvHost = new javax.swing.JFrame("MasterDetailView loader SC");
+        lvHost.setDefaultCloseOperation(javax.swing.JFrame.DISPOSE_ON_CLOSE);
+        lvHost.getContentPane().setLayout(new BorderLayout());
+        lvHost.getContentPane().add(lv, BorderLayout.CENTER);
+        lvHost.setSize(800, 480);
+        lvHost.setVisible(true);
+        final List<int[]> lCalls = new ArrayList<int[]>();
+        final boolean[] lOnEdt = { true };
+        final RuntimeException[] lBoom = { null };
+        lv.setMasterLoader(new DataLoader() {
+            public PageResult load(int p, int ps, Map<String, Object> filterParams) {
+                if (lBoom[0] != null) throw lBoom[0];
+                assert filterParams != null && filterParams.isEmpty()
+                        : "filterParams 应为空快照（非 null）, got " + filterParams;
+                lCalls.add(new int[]{ p, ps });
+                lOnEdt[0] = SwingUtilities.isEventDispatchThread();
+                List<Object[]> rows = new ArrayList<Object[]>();
+                for (int i = 1; i <= ps; i++) rows.add(new Object[]{ "页" + p + "行" + i, i });
+                return new PageResult(rows, 35);
+            }
+        });
+        sleepMs(400);
+        assert lCalls.size() == 1 && lCalls.get(0)[0] == 1 && lCalls.get(0)[1] == 10
+                : "loader 首载应 load(1,10), got " + Arrays.deepToString(lCalls.toArray());
+        assert !lOnEdt[0] : "load 应在 AsyncTasks 工作线程执行（非 EDT）";
+        AstPagination lvPager = findAstPagination(lv);
+        assert lvPager.isVisible() : "loader 模式底部应出现分页器";
+        assert lvPager.getTotalCount() == 35 : "totalCount=35 驱动分页器, got " + lvPager.getTotalCount();
+        assert lvPager.getTotalPages() == 4 : "35/10 → 4 页, got " + lvPager.getTotalPages();
+        AstTable lvMaster = findAstTable(lv);
+        assert lvMaster.getRowCount() == 10 && "页1行1".equals(lvMaster.getValueAt(0, 0))
+                : "loader 页行应灌表, got " + lvMaster.getRowCount() + " 行";
+
+        // ---- ⑱ 选择联动（页内行号语义）：renderer 收 (页内 rawRow, 行值快照) ----
+        final List<Integer> ldRows = new ArrayList<Integer>();
+        final List<Object[]> ldVals = new ArrayList<Object[]>();
+        lv.setDetailRenderer(new BiFunction<Integer, Object[], JComponent>() {
+            public JComponent apply(Integer row, Object[] vals) {
+                ldRows.add(row);
+                ldVals.add(vals);
+                return new JLabel("ld-" + vals[0]);
+            }
+        });
+        clickRow(findInnerTable(lv), 2);
+        assert lv.getSelectedRawRow() == 2 : "loader 模式选择联动不变, got " + lv.getSelectedRawRow();
+        assert ldRows.size() == 1 && ldRows.get(0) == 2
+                : "rawRow 应为当前页内行号 2, got " + ldRows;
+        assert "页1行3".equals(ldVals.get(0)[0])
+                : "renderer 行值快照应取自当前页, got " + Arrays.toString(ldVals.get(0));
+        lvPager.setCurrentPage(2);
+        sleepMs(400);
+        assert lCalls.size() == 2 && lCalls.get(1)[0] == 2
+                : "翻页应 load(2,..), got " + Arrays.deepToString(lCalls.toArray());
+        assert "页2行1".equals(lvMaster.getValueAt(0, 0)) : "第 2 页内容, got " + lvMaster.getValueAt(0, 0);
+        assert lv.getSelectedRawRow() == -1 : "换页清选（AstTable setRows 口径）";
+        assert findAstEmpty(lv) != null : "换页后右侧应回占位";
+        clickRow(findInnerTable(lv), 0);
+        assert ldRows.size() == 2 && ldRows.get(1) == 0 && "页2行1".equals(ldVals.get(1)[0])
+                : "第 2 页 rawRow 应重新从 0 起（页内行号语义）, got " + ldRows;
+
+        // ---- ⑲ load 异常：AstNotification error（宿主=窗口祖先）、数据不动、可恢复 ----
+        final int rowsBefore = lvMaster.getRowCount();
+        final String cellBefore = String.valueOf(lvMaster.getValueAt(0, 0));
+        lBoom[0] = new RuntimeException("boom（MasterDetailView 自检异常路径）");
+        int notifBefore = countNotificationCards();
+        lvPager.setCurrentPage(3);
+        sleepMs(400);
+        assert lvMaster.getRowCount() == rowsBefore : "异常后行数不动, got " + lvMaster.getRowCount();
+        assert cellBefore.equals(String.valueOf(lvMaster.getValueAt(0, 0))) : "异常后数据不动";
+        assert lvPager.getCurrentPage() == 3 : "异常路径页号停留请求页 3, got " + lvPager.getCurrentPage();
+        boolean notified = false;
+        for (int i = 0; i < 20 && !notified; i++) {
+            if (countNotificationCards() > notifBefore) notified = true;
+            else sleepMs(100);
+        }
+        assert notified : "load 异常应出现 AstNotification error 卡片";
+        lBoom[0] = null;
+        lvPager.setCurrentPage(4);
+        sleepMs(400);
+        assert "页4行1".equals(String.valueOf(lvMaster.getValueAt(0, 0)))
+                : "异常恢复后翻页正常, got " + lvMaster.getValueAt(0, 0);
+
+        // ---- ⑳ 序号防串页：慢装载在途连翻，收敛到最后一次请求页 ----
+        final java.util.concurrent.CountDownLatch slowGate = new java.util.concurrent.CountDownLatch(1);
+        lv.setMasterLoader(new DataLoader() {
+            public PageResult load(int p, int ps, Map<String, Object> filterParams) {
+                try { slowGate.await(5, java.util.concurrent.TimeUnit.SECONDS); }
+                catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                List<Object[]> rows = new ArrayList<Object[]>();
+                rows.add(new Object[]{ "慢" + p, p });
+                return new PageResult(rows, 40);
+            }
+        });
+        sleepMs(200);
+        lvPager.setCurrentPage(3);
+        slowGate.countDown();
+        boolean settled = false;
+        for (int i = 0; i < 40 && !settled; i++) {
+            sleepMs(100);
+            settled = "慢3".equals(String.valueOf(findAstTable(lv).getValueAt(0, 0)));
+        }
+        assert settled : "在途回填应按装载序号收敛到最后请求页（防串页）, got "
+                + findAstTable(lv).getValueAt(0, 0);
+
+        // ---- ㉑ 互斥切换：setMasterData 后 loader 失效+分页器隐藏+页号回 1；loader 再接管重首载 ----
+        final List<Integer> muxPages = new ArrayList<Integer>();
+        final DataLoader muxLoader = new DataLoader() {
+            public PageResult load(int p, int ps, Map<String, Object> filterParams) {
+                muxPages.add(p);
+                List<Object[]> rows = new ArrayList<Object[]>();
+                rows.add(new Object[]{ "M" + p, p });
+                return new PageResult(rows, 20);
+            }
+        };
+        lv.setMasterLoader(muxLoader);
+        sleepMs(300);
+        assert muxPages.size() == 1 && muxPages.get(0) == 1 : "互斥前置：loader 再接管应 load(1), got " + muxPages;
+        assert findAstPagination(lv).getCurrentPage() == 1 : "loader 接管页号回 1";
+        int muxCallsBefore = muxPages.size();
+        lv.setMasterData(rows);
+        assert !findAstPagination(lv).isVisible() : "内存接管分页器应隐藏";
+        assert findAstPagination(lv).getCurrentPage() == 1 : "内存接管页号回 1";
+        assert lvMaster.getRowCount() == 3 && "A".equals(lvMaster.getValueAt(0, 0))
+                : "内存接管应全量灌表, got " + lvMaster.getValueAt(0, 0);
+        sleepMs(300);
+        assert muxPages.size() == muxCallsBefore
+                : "setMasterData 后 loader 不得再被调用, got +" + (muxPages.size() - muxCallsBefore);
+        lvPager.setCurrentPage(2);
+        assert lvMaster.getRowCount() == 3 && "A".equals(lvMaster.getValueAt(0, 0))
+                && "B".equals(lvMaster.getValueAt(1, 0))
+                : "内存模式全量直显（分页器翻页不切片）, got "
+                  + lvMaster.getValueAt(0, 0) + "/" + lvMaster.getValueAt(1, 0);
+        sleepMs(200);
+        assert muxPages.size() == muxCallsBefore : "内存模式翻页不应触发 loader";
+        lv.setMasterLoader(muxLoader);
+        sleepMs(300);
+        assert muxPages.size() == muxCallsBefore + 1 && muxPages.get(muxPages.size() - 1) == 1
+                : "loader 再接管应重首载 load(1), got " + muxPages;
+        assert findAstPagination(lv).getCurrentPage() == 1 : "loader 再接管页号回 1";
+
+        // ---- ㉒ i18n：masterview.load-error / load-error-title zh+en ----
+        assert "加载失败".equals(AstMessages.get("masterview.load-error-title"))
+                : "zh masterview.load-error-title=" + AstMessages.get("masterview.load-error-title");
+        assert "数据加载失败：boom".equals(AstMessages.getFmt("masterview.load-error", "boom"))
+                : "zh masterview.load-error=" + AstMessages.getFmt("masterview.load-error", "boom");
+        AstMessages.setLocale(java.util.Locale.ENGLISH);
+        try {
+            assert "Load failed".equals(AstMessages.get("masterview.load-error-title"))
+                    : "en masterview.load-error-title=" + AstMessages.get("masterview.load-error-title");
+            assert "Failed to load data: boom".equals(AstMessages.getFmt("masterview.load-error", "boom"))
+                    : "en masterview.load-error=" + AstMessages.getFmt("masterview.load-error", "boom");
+        } finally {
+            AstMessages.setLocale(java.util.Locale.SIMPLIFIED_CHINESE);
+        }
+
+        lvHost.dispose();
         System.out.println("AstMasterDetailView self-check OK");
     }
 
@@ -579,6 +881,38 @@ public class AstMasterDetailView extends AstContainerComponent {
             if (c instanceof Container) for (Component ch : ((Container) c).getComponents()) q.add(ch);
         }
         return null;
+    }
+
+    /** BFS 子树内定位 AstPagination（loader 模式底部翻页器）。 */
+    private static AstPagination findAstPagination(Container root) {
+        java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+        q.add(root);
+        while (!q.isEmpty()) {
+            Component c = q.poll();
+            if (c instanceof AstPagination) return (AstPagination) c;
+            if (c instanceof Container) for (Component ch : ((Container) c).getComponents()) q.add(ch);
+        }
+        return null;
+    }
+
+    /** selfCheck 等待辅助（异步装载回填落地）。 */
+    private static void sleepMs(long ms) {
+        try { Thread.sleep(ms); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+    }
+
+    /** 屏上 AstNotification 卡片计数（跨包不可见，按类 SimpleName 探针；与 AstCrudPage 自检同款）。 */
+    private static int countNotificationCards() {
+        int n = 0;
+        for (Window w : Window.getWindows()) {
+            java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+            q.add(w);
+            while (!q.isEmpty()) {
+                Component c = q.poll();
+                if ("NotificationCard".equals(c.getClass().getSimpleName())) n++;
+                if (c instanceof Container) for (Component ch : ((Container) c).getComponents()) q.add(ch);
+            }
+        }
+        return n;
     }
 
     /** 在内层表指定行派发真实鼠标按下/释放/点击（BasicTableUI 选择路径；
