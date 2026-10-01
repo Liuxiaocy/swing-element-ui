@@ -1490,6 +1490,24 @@ public final class AstMessages {
         DEFAULTS.put("demo.wizard.step-error", "该步骤未通过安全确认");
         DEFAULTS.put("demo.wizard.step-inspect", "点检作业");
         DEFAULTS.put("demo.wizard.step-safety", "安全确认");
+        // BOM 浏览器（AstBomExplorerView，批四追加；类型三名为结构推导默认：叶=原料/根=成品/中间=半成品）
+        DEFAULTS.put("bom.col.material", "物料号");
+        DEFAULTS.put("bom.col.name", "名称");
+        DEFAULTS.put("bom.col.qty", "用量");
+        DEFAULTS.put("bom.col.unit", "单位");
+        DEFAULTS.put("bom.col.type", "类型");
+        DEFAULTS.put("bom.detail.title", "BOM 节点详情");
+        DEFAULTS.put("bom.detail.material", "物料号");
+        DEFAULTS.put("bom.detail.name", "名称");
+        DEFAULTS.put("bom.detail.qty", "用量");
+        DEFAULTS.put("bom.detail.unit", "单位");
+        DEFAULTS.put("bom.detail.type", "类型");
+        DEFAULTS.put("bom.detail.depth", "层级深度");
+        DEFAULTS.put("bom.placeholder", "选择左侧 BOM 节点查看详情");
+        DEFAULTS.put("bom.empty", "暂无 BOM 数据");
+        DEFAULTS.put("bom.type.raw", "原料");
+        DEFAULTS.put("bom.type.semifinished", "半成品");
+        DEFAULTS.put("bom.type.finished", "成品");
         DEFAULTS.put("crudpage.create", "新增");
         DEFAULTS.put("crudpage.delete", "删除");
         DEFAULTS.put("crudpage.delete-confirm", "确认删除选中的 {0} 行？");
@@ -1912,6 +1930,17 @@ public final class AstMessages {
         "demo.upload.file-semicolon",
     };
 
+    /** i18n 批 16 新增键（17；2026-10-01 批四追加 AstBomExplorerView——树表五列名 +
+     *  详情六标签 + 详情标题 + 无选择占位 + 空 BOM 提示 + 类型三名）：三包齐落断言用。 */
+    private static final String[] BATCH16_KEYS = {
+        "bom.col.material", "bom.col.name", "bom.col.qty", "bom.col.unit", "bom.col.type",
+        "bom.detail.title",
+        "bom.detail.material", "bom.detail.name", "bom.detail.qty",
+        "bom.detail.unit", "bom.detail.type", "bom.detail.depth",
+        "bom.placeholder", "bom.empty",
+        "bom.type.raw", "bom.type.semifinished", "bom.type.finished",
+    };
+
     /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 四级取值链 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
     public static void main(String[] args) {
         // ① zh 默认值（基础包 = zh-CN 内容）
@@ -2253,6 +2282,9 @@ public final class AstMessages {
         for (String k : BATCH15_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 15 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH16_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 16 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -2301,6 +2333,9 @@ public final class AstMessages {
         }
         for (String k : BATCH15_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 15 键不得为空串: " + k;
+        }
+        for (String k : BATCH16_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 16 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {
