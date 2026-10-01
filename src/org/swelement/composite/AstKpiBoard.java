@@ -72,7 +72,13 @@ import java.util.Locale;
  *       valueText 为静态直显，不参与滚动。</li>
  * </ul>
  *
- * <p><b>V1 边界（留档）</b>：无 loader/实时通道（setKpis 整组替换已覆盖刷新场景）；
+ * <p><b>V2 实时通道（批五 V2-2）</b>：{@link #setLiveSource(KpiValueSupplier, int)} 接入
+ * {@link KpiValueSupplier} 周期取值——javax.swing.Timer 按 intervalMs（≥100，IAE 附值）在
+ * EDT 上对每张<b>有标题</b>的卡 {@code currentValue(title) → statistic.setValue}（既有 400ms
+ * 滚动通道自动）；{@code setLiveSource(null, 0)} / 组件 removeNotify 停表，重挂 addNotify
+ * 恢复（AstIcon 自旋生命周期先例）；valueText 卡经 Format 直显不受实时值影响（数值卡通道）。</p>
+ *
+ * <p><b>V1 边界（留档）</b>：无 loader 通道（内存整组 setKpis + 实时通道已覆盖刷新场景）；
  * setKpis 重建即新组件，不重放旧卡动画（spec 列为可选参数，批三评估）；同一 spec
  * 重复 addKpi 会装配等价副本（spec 无身份语义）。</p>
  */
@@ -159,6 +165,117 @@ public class AstKpiBoard extends AstContainerComponent {
         repaint();
     }
 
+    // ==================== 实时通道（V2-2） ====================
+
+    /** 实时取值接口：单卡按标题取当前值（EDT 上周期调用，实现方应快速返回、勿阻塞）。 */
+    public interface KpiValueSupplier {
+
+        /**
+         * 按卡片标题取当前值。
+         *
+         * @param cardTitle 卡片标题（{@link KpiCardSpec} 构造标题；未设标题的卡不会被问到）
+         * @return 当前值（写入该卡 Statistic，走既有 400ms 数值滚动）
+         */
+        double currentValue(String cardTitle);
+    }
+
+    /** 实时周期下限（ms）：低于本值的间隔抛 IAE 附实际值（防高频空转打满 EDT）。 */
+    public static final int MIN_LIVE_INTERVAL_MS = 100;
+
+    /** 实时取值源（null = 未开启；语义意图标记——removeNotify 停表后 addNotify 据此恢复）。 */
+    private KpiValueSupplier liveSource;
+
+    /** 实时周期（ms）。 */
+    private int liveIntervalMs;
+
+    /** 实时周期计时器（直持 javax.swing.Timer，EDT 回调；null = 停）。 */
+    private javax.swing.Timer liveTimer;
+
+    /**
+     * 实时通道（V2-2）：{@code javax.swing.Timer} 按 {@code intervalMs} 周期在 EDT 上对
+     * 每张<b>有标题</b>的卡调 {@code s.currentValue(title)} → 定位卡（title→卡映射，装配序）
+     * → {@code statistic.setValue}（既有 400ms 数值滚动通道自动；禁动画立即落终值）。
+     * 未设标题（null）的卡不参与取值；supplier 只会被问到板上真实卡标题——未知标题的值
+     * 无落点、安全忽略。{@code setKpis/addKpi} 重建后周期照常打新卡（tick 按当前 cards 列表）。
+     *
+     * <p><b>停表三路</b>（周期任务自熄规范，CONTRIBUTING 条款）：① {@code setLiveSource(null, 0)}
+     * 显式停（interval 随 s==null 忽略）；② 组件 {@code removeNotify} 停（AstIcon 自旋生命
+     * 周期先例——直持 Timer 不经 AnimationManager，基类 stopAll 管不到）；③ 重挂
+     * {@code addNotify} 按语义意图恢复（liveSource 仍在则重启，等价周期）。
+     * valueText 卡经 Format 直显，实时值不改变其显示（数值卡专用通道）。</p>
+     *
+     * @param s          取值源；null = 停表（此时 intervalMs 忽略）
+     * @param intervalMs 周期（ms，≥ {@link #MIN_LIVE_INTERVAL_MS}）
+     * @return this（链式）
+     * @throws IllegalArgumentException s 非 null 且 intervalMs &lt; 100（附实际值）
+     */
+    public AstKpiBoard setLiveSource(KpiValueSupplier s, int intervalMs) {
+        if (s == null) {                       // 停表路：s==null 时 interval 忽略（不校验）
+            liveSource = null;
+            stopLiveTimer();
+            return this;
+        }
+        if (intervalMs < MIN_LIVE_INTERVAL_MS) {
+            throw new IllegalArgumentException(
+                    "intervalMs " + intervalMs + " < " + MIN_LIVE_INTERVAL_MS + "（实时周期下限）");
+        }
+        liveSource = s;
+        liveIntervalMs = intervalMs;
+        restartLiveTimer();
+        return this;
+    }
+
+    /** （重）启实时计时器：先停旧表再建新表（换源/换周期同一路径）。 */
+    private void restartLiveTimer() {
+        stopLiveTimer();
+        if (liveSource == null) return;
+        liveTimer = new javax.swing.Timer(liveIntervalMs, new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) { tickLive(); }
+        });
+        liveTimer.start();
+    }
+
+    /** 停表并清计时器引用（null = 停的哨兵）。 */
+    private void stopLiveTimer() {
+        if (liveTimer != null) {
+            liveTimer.stop();
+            liveTimer = null;
+        }
+    }
+
+    /** 周期落点：对每张<b>有标题</b>的卡取值 → statistic.setValue（滚动通道自动）。
+     *  未设标题（null）卡跳过；supplier 只被问到真实卡标题（未知标题返回值无落点、安全忽略）；
+     *  setKpis/addKpi 重建后按当前 cards 列表打新卡。取值异常不灭表（下一周期重试），
+     *  栈迹走 System.err（AstFormDialog 回调保窗同策略）。 */
+    private void tickLive() {
+        KpiValueSupplier s = liveSource;
+        if (s == null) return;
+        for (int i = 0; i < cards.size() && i < specs.size(); i++) {
+            String title = specs.get(i).title;
+            if (title == null) continue;
+            try {
+                cards.get(i).statistic.setValue(s.currentValue(title));
+            } catch (RuntimeException ex) {
+                System.err.println("AstKpiBoard live tick failed for '" + title + "': " + ex);
+            }
+        }
+    }
+
+    /** 移出显示层级停表（AstIcon 自旋生命周期先例：直持 Timer 不经 AnimationManager，
+     *  基类 removeNotify 的 anim.stopAll 管不到；语义意图 liveSource 保留，重挂恢复）。 */
+    @Override
+    public void removeNotify() {
+        super.removeNotify();   // 先 super（库内纪律，AstAbstractComponent.removeNotify 同序）
+        stopLiveTimer();
+    }
+
+    /** 重挂显示层级恢复周期：liveSource 仍在且表未走（liveTimer==null）则重启（等价周期）。 */
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        if (liveSource != null && liveTimer == null) restartLiveTimer();
+    }
+
     /**
      * 按规格装配一张无头指标卡：AstStatistic（label=title、value/valueText/unit、
      * trend→attachSparkline）+ 可选 DeltaBadge 行 + 可选整卡点击。
@@ -166,6 +283,7 @@ public class AstKpiBoard extends AstContainerComponent {
     private KpiCard buildCard(KpiCardSpec spec) {
         KpiCard card = new KpiCard();
         AstStatistic st = new AstStatistic(spec.title == null ? "" : spec.title, 0d);
+        card.statistic = st;   // V2-2：实时通道直接落点（免树内 BFS）
         if (spec.valueText != null) {
             // 文本模式：固定串直显（unit 存在则拼后缀），displayed 恒 0 无碍
             StringBuilder text = new StringBuilder(spec.valueText);
@@ -293,6 +411,8 @@ public class AstKpiBoard extends AstContainerComponent {
      */
     private static final class KpiCard extends AstCard {
         private int uniformH;
+        /** 卡内指标（V2-2 实时通道 tick 落点；buildCard 装配时写入，替代树内 BFS 检索）。 */
+        AstStatistic statistic;
 
         KpiCard() { super("", true, Shadow.NEVER); }
 
@@ -460,7 +580,107 @@ public class AstKpiBoard extends AstContainerComponent {
             }});
         } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
+        runLiveSourceSelfCheck();   // V2-2 实时通道：主线程驱动（EDT 计时器事件需主线程让路休眠）
         System.out.println("AstKpiBoard self-check OK");
+    }
+
+    /** V2-2 实时通道自检（主线程）：间隔 clamp IAE / 周期调用与卡值更新 / 未设标题卡忽略 /
+     *  null 停表计数冻结 / removeNotify 停表 + addNotify 恢复。禁动画使落值确定（⑸ 同款）。 */
+    private void runLiveSourceSelfCheck() {
+        final KpiValueSupplier dummy = new KpiValueSupplier() {
+            public double currentValue(String cardTitle) { return 0; }
+        };
+        // ---- 间隔 clamp：< 100 IAE 附值；边界值 100 合法（null 收尾停表不悬挂） ----
+        boolean threw = false;
+        try { new AstKpiBoard(1).setLiveSource(dummy, MIN_LIVE_INTERVAL_MS - 1); }
+        catch (IllegalArgumentException e) { threw = String.valueOf(e.getMessage()).contains("99"); }
+        assert threw : "setLiveSource(s, 99) 应 IAE 附值 99";
+        new AstKpiBoard(1).setLiveSource(dummy, MIN_LIVE_INTERVAL_MS).setLiveSource(null, 0);
+
+        boolean prevAnim = org.swelement.core.Animator.isAnimationsEnabled();
+        org.swelement.core.Animator.setAnimationsEnabled(false);
+        try {
+            // ---- 周期调用与卡值更新：等 ≥2 个周期断言计数与卡值；未设标题卡不被问/不更新 ----
+            final java.util.concurrent.atomic.AtomicInteger calls =
+                    new java.util.concurrent.atomic.AtomicInteger();
+            final AstKpiBoard lb = new AstKpiBoard(2);
+            lb.addKpi(new KpiCardSpec("产量").value(0));
+            lb.addKpi(new KpiCardSpec(null).value(0));   // 未设标题卡：不参与取值（安全忽略）
+            lb.setLiveSource(new KpiValueSupplier() {
+                public double currentValue(String cardTitle) {
+                    calls.incrementAndGet();
+                    return 42;
+                }
+            }, 120);
+            sleepQuietly(600);
+            assert calls.get() >= 2 : "等 2 个周期计数应 ≥2, got " + calls.get();
+            assert statisticOf(lb.cards.get(0)).getDisplayed() == 42d
+                    : "卡值应更新为 42, got " + statisticOf(lb.cards.get(0)).getDisplayed();
+            assert statisticOf(lb.cards.get(1)).getDisplayed() == 0d
+                    : "未设标题卡不应被更新（返回值安全忽略）";
+
+            // ---- null 停表：计数冻结 ----
+            lb.setLiveSource(null, 0);
+            int frozen = calls.get();
+            sleepQuietly(450);
+            assert calls.get() == frozen
+                    : "setLiveSource(null,0) 后计数应冻结, +" + (calls.get() - frozen);
+
+            // ---- removeNotify 停表（AstIcon 自旋生命周期先例）+ addNotify 恢复 ----
+            final java.util.concurrent.atomic.AtomicInteger calls2 =
+                    new java.util.concurrent.atomic.AtomicInteger();
+            final AstKpiBoard lb2 = new AstKpiBoard(1);
+            lb2.addKpi(new KpiCardSpec("产量").value(0));
+            lb2.setLiveSource(new KpiValueSupplier() {
+                public double currentValue(String cardTitle) { calls2.incrementAndGet(); return 7; }
+            }, 120);
+            final javax.swing.JFrame[] host = new javax.swing.JFrame[1];
+            runEdt(new Runnable() { public void run() {
+                host[0] = new javax.swing.JFrame("KpiBoard live SC");
+                host[0].setDefaultCloseOperation(javax.swing.JFrame.DISPOSE_ON_CLOSE);
+                host[0].getContentPane().add(lb2);
+                host[0].setSize(420, 220);
+                host[0].setVisible(true);
+            }});
+            sleepQuietly(450);
+            assert calls2.get() >= 2 : "挂窗后周期照常, got " + calls2.get();
+            runEdt(new Runnable() { public void run() { host[0].getContentPane().remove(lb2); } });
+            int frozen2 = calls2.get();
+            sleepQuietly(450);
+            assert calls2.get() == frozen2
+                    : "removeNotify 后计数应冻结, +" + (calls2.get() - frozen2);
+            runEdt(new Runnable() { public void run() {
+                host[0].getContentPane().add(lb2);
+                host[0].validate();
+            }});
+            int resumed = calls2.get();
+            sleepQuietly(450);
+            assert calls2.get() > resumed : "重挂（addNotify）应恢复周期";
+            assert statisticOf(lb2.cards.get(0)).getDisplayed() == 7d : "恢复后卡值照常更新";
+            runEdt(new Runnable() { public void run() {
+                lb2.setLiveSource(null, 0);
+                host[0].dispose();
+            }});
+        } finally {
+            org.swelement.core.Animator.setAnimationsEnabled(prevAnim);
+        }
+    }
+
+    /** 主线程静默休眠（让 EDT 泵计时器事件）。 */
+    private static void sleepQuietly(long ms) {
+        try { Thread.sleep(ms); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+    }
+
+    /** EDT 同步执行（窗口/层级变更与 EDT 绘制同线程），失败解包重抛。 */
+    private static void runEdt(Runnable r) {
+        try {
+            SwingUtilities.invokeAndWait(r);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RuntimeException(e);
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            throw new RuntimeException(e.getCause());
+        }
     }
 
     private void runSelfCheck() {
