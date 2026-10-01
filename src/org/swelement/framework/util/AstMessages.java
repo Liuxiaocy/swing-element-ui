@@ -1570,6 +1570,9 @@ public final class AstMessages {
         DEFAULTS.put("bom.type.raw", "原料");
         DEFAULTS.put("bom.type.semifinished", "半成品");
         DEFAULTS.put("bom.type.finished", "成品");
+        DEFAULTS.put("crudpage.colpanel.button", "列设置");
+        DEFAULTS.put("crudpage.colpanel.reset", "恢复默认");
+        DEFAULTS.put("crudpage.colpanel.title", "列显示");
         DEFAULTS.put("crudpage.create", "新增");
         DEFAULTS.put("crudpage.delete", "删除");
         DEFAULTS.put("crudpage.delete-confirm", "确认删除选中的 {0} 行？");

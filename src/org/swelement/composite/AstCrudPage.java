@@ -1,14 +1,17 @@
 package org.swelement.composite;
 
+import org.swelement.core.AnimatedPopup;
 import org.swelement.core.ElementTheme;
 import org.swelement.framework.util.AstMessages;
 import org.swelement.ui.AstButton;
+import org.swelement.ui.AstCheckbox;
 import org.swelement.ui.AstColumn;
 import org.swelement.ui.AstDatePicker;
 import org.swelement.ui.AstDialog;
 import org.swelement.ui.AstMessageBox;
 import org.swelement.ui.AstNotification;
 import org.swelement.ui.AstPagination;
+import org.swelement.ui.AstPopover;
 import org.swelement.ui.AstRow;
 import org.swelement.ui.AstTable;
 import org.swelement.ui.AstTableColumn;
@@ -124,6 +127,12 @@ public class AstCrudPage extends AstListPage {
     private Map<String, Object> filterParams = new LinkedHashMap<String, Object>();
     private List<String> columnTitles = new ArrayList<String>();
     private boolean dirtyBarEnabled = true;
+    /** 列设置面板开关（V2-1，默认 false——默认行为零变化）。 */
+    private boolean columnPanelEnabled;
+    /** 列设置面板载体（开启后唯一；关闭撤除）。 */
+    private AstPopover columnPanelPopover;
+    /** 列设置面板体（AstPopover body；随 setColumns/setTable 重建内容）。 */
+    private final JPanel columnPanelBody = new JPanel();
     private Runnable onCreateAction;
     private BiConsumer<AstTable, Integer> rowEditor;
     private Consumer<int[]> deleteHandler;
@@ -234,6 +243,7 @@ public class AstCrudPage extends AstListPage {
         }
         applySelectionMode();
         refreshDirtyBar();
+        if (columnPanelEnabled) rebuildColumnPanelBody();   // V2-1：换表后列全显，面板体随新列重建
     }
 
     /** 卸掉旧内层表上的全部接线（换表/setColumns 重建时）。 */
@@ -362,20 +372,29 @@ public class AstCrudPage extends AstListPage {
      *  类型对齐（FilterBar 值类型）：参数为 Number → 数值包含（单元格串 parse 为 double 后
      *  规范化串包含，parse 失败回退串包含）；参数为 LocalDate → 双向 ISO 化后串包含
      *  （单元格 LocalDate/ISO 串〔含日期时间前缀〕/java.util.Date 系，其余回退串包含）。
-     *  动机：Double 参数 String.valueOf 得 "18.0"，对整型单元格 "18" 的直接串包含恒 false。 */
+     *  动机：Double 参数 String.valueOf 得 "18.0"，对整型单元格 "18" 的直接串包含恒 false。
+     *  <p>V2-1 裁定（所见即所筛）：隐藏列不参与前端筛选——参数命中的同名列被隐藏时该参数
+     *  被忽略（不过滤任何行）；任意列回退路径只扫可见列。loader 模式 params 照常透传。</p> */
     private boolean cellMatches(Object[] row, String label, Object value) {
+        // V2-1 裁定（所见即所筛）：隐藏列不参与前端筛选——参数命中的同名列被隐藏时该参数忽略
+        Integer namedCol = columnIndexOf(label);
+        if (namedCol != null && !filterColumnVisible(namedCol)) return true;
         if (value instanceof Number) {
             String needle = numericString(((Number) value).doubleValue());
             Integer col = columnIndexOf(label);
             if (col != null) return col < row.length && numericCellMatches(row[col], needle);
-            for (Object cell : row) if (numericCellMatches(cell, needle)) return true;
+            for (int i = 0; i < row.length; i++) {
+                if (filterColumnVisible(i) && numericCellMatches(row[i], needle)) return true;
+            }
             return false;
         }
         if (value instanceof LocalDate) {
             String needle = value.toString();               // ISO yyyy-MM-dd
             Integer col = columnIndexOf(label);
             if (col != null) return col < row.length && dateCellMatches(row[col], needle);
-            for (Object cell : row) if (dateCellMatches(cell, needle)) return true;
+            for (int i = 0; i < row.length; i++) {
+                if (filterColumnVisible(i) && dateCellMatches(row[i], needle)) return true;
+            }
             return false;
         }
         String needle = String.valueOf(value).toLowerCase(java.util.Locale.ROOT);
@@ -384,8 +403,19 @@ public class AstCrudPage extends AstListPage {
         if (col != null) {
             return col < row.length && containsIgnoreCase(row[col], needle);
         }
-        for (Object cell : row) if (containsIgnoreCase(cell, needle)) return true;
+        for (int i = 0; i < row.length; i++) {
+            if (filterColumnVisible(i) && containsIgnoreCase(row[i], needle)) return true;
+        }
         return false;
+    }
+
+    /** 前端筛选列可见性（V2-1 所见即所筛）：列索引在当前 table 中被隐藏 → false；
+     *  table 未建/索引越界（自备表与列集不齐的既有现场）→ true（宽松，保持既有行为不抛）。 */
+    private boolean filterColumnVisible(int colIndex) {
+        if (table == null) return true;
+        List<AstTableColumn> leaves = table.getModel().getLeafColumns();
+        if (colIndex < 0 || colIndex >= leaves.size()) return true;
+        return table.isColumnVisible(leaves.get(colIndex).title);
     }
 
     /** 数值包含：单元格 Number 直取 / 串可 parse 则 parse，双方规范化（18.0→"18"）后包含；
@@ -513,6 +543,84 @@ public class AstCrudPage extends AstListPage {
     /** 最近一次查询的筛选参数快照（无 FilterBar 或未查询过为空 Map；永不为 null）。 */
     public Map<String, Object> currentFilterParams() {
         return new LinkedHashMap<String, Object>(filterParams);
+    }
+
+    // ==================== 列设置面板（V2-1） ====================
+
+    /**
+     * 列设置面板开关（V2-1，默认 false）：true 时工具栏出现「列设置」DEFAULT 按钮，
+     * 点击经 {@link AstPopover} 弹出列显示面板——每列一行 {@link org.swelement.ui.AstCheckbox}
+     * （label=列标题，勾选=可见），勾选变化<b>即时生效</b>（经
+     * {@link AstTable#setColumnVisible(String, boolean)} 视图层移出/恢复，<b>数据不丢</b>——
+     * 恢复即回）；面板尾「恢复默认」链接按钮（textStyle）一键回全显。false 撤按钮与面板
+     * （已隐藏列不自动恢复——开关只管面板在否，列状态归面板操作与表格 API）。
+     *
+     * <p><b>与列筛选的正交裁定（所见即所筛/所导）</b>：隐藏列<b>不参与前端筛选</b>——
+     * 内存模式 {@code cellMatches} 中，参数键命中的列若被隐藏则该参数<b>被忽略</b>（不过滤
+     * 任何行），「无同名列对整行任意列匹配」的回退路径也只扫可见列；loader 模式 params 照常
+     * 透传（后端契约，前端不代裁）。导出口径归 {@link AstTable}（所见即所导，见其 javadoc）。
+     * setColumns/setTable 重建表格后列全显、面板体随新列重建。</p>
+     *
+     * @param b true 开启；false 关闭（默认）
+     * @return this（链式）
+     */
+    public AstCrudPage setColumnPanelEnabled(boolean b) {
+        if (columnPanelEnabled == b) return this;
+        columnPanelEnabled = b;
+        if (b) {
+            AstRow row = ensureToolbar();
+            rebuildColumnPanelBody();
+            columnPanelPopover = new AstPopover(AstMessages.get("crudpage.colpanel.title"),
+                    columnPanelBody, AnimatedPopup.Direction.BELOW,
+                    AstMessages.get("crudpage.colpanel.button"));
+            row.add(columnPanelPopover);
+        } else if (columnPanelPopover != null) {
+            if (columnPanelPopover.getParent() != null) {
+                columnPanelPopover.getParent().remove(columnPanelPopover);
+            }
+            columnPanelPopover = null;
+        }
+        return this;
+    }
+
+    /** 重建面板体：按当前 table 叶子列逐列一行 AstCheckbox（勾选态 = 当前列可见性）+
+     *  尾部「恢复默认」链接按钮（textStyle）。setColumns/setTable 重建表格后经
+     *  {@link #wireTable} 调用（新表全显 → 全勾）。 */
+    private void rebuildColumnPanelBody() {
+        columnPanelBody.removeAll();
+        columnPanelBody.setOpaque(false);
+        columnPanelBody.setLayout(new javax.swing.BoxLayout(columnPanelBody, javax.swing.BoxLayout.Y_AXIS));
+        columnPanelBody.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+        if (table != null) {
+            for (final AstTableColumn leaf : table.getModel().getLeafColumns()) {
+                final AstCheckbox cb = new AstCheckbox(leaf.title);
+                cb.setSelected(table.isColumnVisible(leaf.title));
+                cb.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+                cb.addItemListener(new java.awt.event.ItemListener() {
+                    public void itemStateChanged(java.awt.event.ItemEvent e) {
+                        table.setColumnVisible(leaf.title, cb.isSelected());   // 即时生效
+                    }
+                });
+                columnPanelBody.add(cb);
+            }
+        }
+        AstButton reset = new AstButton(AstMessages.get("crudpage.colpanel.reset"), AstButton.PRIMARY, false);
+        reset.setTextStyle(true);   // 链接按钮（textStyle 墨 AA 由 AstButton 既有断言覆盖）
+        reset.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+        reset.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) { resetColumnsToDefault(); }
+        });
+        columnPanelBody.add(javax.swing.Box.createVerticalStrut(theme().getSpaceSm()));
+        columnPanelBody.add(reset);
+        columnPanelBody.revalidate();
+        columnPanelBody.repaint();
+    }
+
+    /** 「恢复默认」落点：面板复选框全勾（ItemListener 即时驱动表格全显，幂等）。 */
+    private void resetColumnsToDefault() {
+        for (Component c : columnPanelBody.getComponents()) {
+            if (c instanceof AstCheckbox) ((AstCheckbox) c).setSelected(true);
+        }
     }
 
     // ==================== CRUD 操作通道 ====================
@@ -1269,17 +1377,111 @@ public class AstCrudPage extends AstListPage {
         typedQuery.doClick();
         page.setFilterFields(new AstFilterBar.FilterFieldSpec("名称", AstFilterBar.FilterFieldSpec.Type.TEXT));
 
+        // ---- ⒂-3 V2-1 列设置面板（按钮在位/即时生效/数据不丢/恢复默认/隐藏列不参与筛选与导出） ----
+        // 现场重置：名称/数量 两列 + 内存 25 行（typed 现场用毕，回归常规列集）。
+        // 本节全部 TableColumnModel 变更（勾选/恢复/开关面板）经 edt() 收进 EDT——
+        // 主线程直改活列模型会与 EDT 表头绘制竞态（BasicTableHeaderUI.paint AIOOBE）。
+        page.setColumns(new AstTableColumn("名称", 120), new AstTableColumn("数量", 80));
+        page.setData(genRows(25));
+        JTable colInner = findInnerTable(page.getTable());
+        assert colInner.getColumnModel().getColumnCount() == 2 : "前置：两列在视";
+        AstFilterBar colBar = page.getFilterBarForTest();          // ⒂-2 末重建的 TEXT(名称) 条
+        JTextComponent colKw = findText(colBar);
+        AstButton colQuery = findPrimaryButton(colBar);
+        // 默认关：无「列设置」按钮
+        assert findColumnPopover(page) == null : "默认列设置面板关，不应出现 AstPopover";
+        edt(new Runnable() { public void run() { page.setColumnPanelEnabled(true); } });
+        AstPopover colPop = findColumnPopover(page);
+        assert colPop != null : "开启后应出现列设置 AstPopover";
+        // 触发按钮 = DEFAULT 型「列设置」
+        AstButton colTrigger = findButtonByText(colPop, AstMessages.get("crudpage.colpanel.button"));
+        assert colTrigger != null && colTrigger.getType() == AstButton.DEFAULT
+                : "列设置触发按钮应为 DEFAULT 型";
+        // 面板体：每列一行 AstCheckbox（勾选=可见）+「恢复默认」链接按钮（textStyle）
+        Container colBody = colPop.getBody();
+        final AstCheckbox cbName = findCheckbox(colBody, "名称");
+        final AstCheckbox cbQty = findCheckbox(colBody, "数量");
+        assert cbName != null && cbQty != null : "面板应含每列一行 AstCheckbox";
+        assert cbName.isSelected() && cbQty.isSelected() : "默认全勾（全显）";
+        AstButton colReset = findTextStyleButton(colBody);
+        assert colReset != null && AstMessages.get("crudpage.colpanel.reset").equals(colReset.getText())
+                : "面板应含「恢复默认」链接按钮（textStyle）";
+        // 触发器真实路径：点击 → 面板打开（AstPopover/AnimatedPopup 承载）
+        edt(new Runnable() { public void run() { colTrigger.doClick(); } });
+        assert colPop.isOpen() : "点击列设置按钮应打开面板";
+        edt(new Runnable() { public void run() { colPop.hidePopover(); } });
+        // 勾掉「数量」→ 即时生效：表头无该列、数据行仍在、叶子口径可读（数据不丢）
+        edt(new Runnable() { public void run() { cbQty.setSelected(false); } });
+        assert colInner.getColumnModel().getColumnCount() == 1
+                : "勾掉一列后表头列数应 2→1, got " + colInner.getColumnModel().getColumnCount();
+        assert !"数量".equals(colInner.getColumnName(0)) : "「数量」标题不在表头";
+        assert page.getTable().getRowCount() == 10 && page.getPagination().getTotalCount() == 25
+                : "数据行仍在（行数不变，数据不丢）";
+        assert Integer.valueOf(1).equals(page.getTable().getValueAt(0, 1))
+                : "隐藏列数据仍可经叶子口径读取";
+        // 重新勾选 → 列与数据恢复（叶子序原位）
+        edt(new Runnable() { public void run() { cbQty.setSelected(true); } });
+        assert colInner.getColumnModel().getColumnCount() == 2
+                && "数量".equals(colInner.getColumnName(1)) : "重新勾选应恢复列";
+        assert Integer.valueOf(1).equals(page.getTable().getValueAt(0, 1)) : "恢复即回";
+        // 隐藏列不参与前端筛选：隐藏「名称」→ 同名参数被忽略（全量 25，所见即所筛）
+        edt(new Runnable() { public void run() { cbName.setSelected(false); } });
+        colKw.setText("行1");
+        colQuery.doClick();
+        assert page.getPagination().getTotalCount() == 25
+                : "隐藏列参数应被忽略（所见即所筛）, got " + page.getPagination().getTotalCount();
+        // 对照：恢复可见 → 同一查询回既有 11 行语义（正交不互扰）
+        edt(new Runnable() { public void run() { cbName.setSelected(true); } });
+        colQuery.doClick();
+        assert page.getPagination().getTotalCount() == 11
+                : "恢复可见后同名参数恢复既有过滤语义, got " + page.getPagination().getTotalCount();
+        AstButton colResetFilter = findDefaultButton(colBar);
+        colResetFilter.doClick();
+        assert page.getPagination().getTotalCount() == 25 : "重置筛选回全量";
+        // 隐藏列不参与导出：隐藏「数量」→ toTsv 表头无「数量」、行值仅可见列
+        edt(new Runnable() { public void run() { cbQty.setSelected(false); } });
+        String colTsv = page.getTable().toTsv();
+        assert !colTsv.contains("数量") : "隐藏列不应出现在导出";
+        assert colTsv.split("\r\n", -1).length == 11 && "行1".equals(colTsv.split("\r\n")[1])
+                : "导出 = 表头 + 当前页 10 行、每行仅可见列值, got " + colTsv;
+        edt(new Runnable() { public void run() { cbQty.setSelected(true); } });
+        assert page.getTable().toTsv().contains("数量") : "恢复可见后导出回归";
+        // 恢复默认：勾掉一列 → reset → 全显
+        edt(new Runnable() { public void run() { cbQty.setSelected(false); } });
+        edt(new Runnable() { public void run() { colReset.doClick(); } });
+        assert colInner.getColumnModel().getColumnCount() == 2 : "恢复默认应全显";
+        assert cbName.isSelected() && cbQty.isSelected() : "恢复默认复选框全勾";
+        // setColumns 重建：新表全显 + 面板体随新列重建
+        edt(new Runnable() { public void run() {
+            page.setColumns(new AstTableColumn("名称", 120), new AstTableColumn("数量", 80),
+                    new AstTableColumn("日期", 90));
+        } });
+        colInner = findInnerTable(page.getTable());
+        assert colInner.getColumnModel().getColumnCount() == 3 : "重建后三列全显";
+        AstCheckbox cbDate = findCheckbox(findColumnPopover(page).getBody(), "日期");
+        assert cbDate != null && cbDate.isSelected() : "面板体应随新列重建（日期在列且勾选）";
+        // 关闭开关：按钮与面板撤
+        edt(new Runnable() { public void run() { page.setColumnPanelEnabled(false); } });
+        assert findColumnPopover(page) == null : "关闭后不应再有列设置面板";
+
         // ---- ⒃ i18n BATCH8（zh 默认 + en） ----
         assert "新增".equals(AstMessages.get("crudpage.create")) : "zh crudpage.create=" + AstMessages.get("crudpage.create");
         assert "删除".equals(AstMessages.get("crudpage.delete")) : "zh crudpage.delete";
         assert "2 行已修改".equals(AstMessages.getFmt("crudpage.dirty-count", 2)) : "zh crudpage.dirty-count";
         assert "提交 2 行修改？".equals(AstMessages.getFmt("crudpage.dirty-confirm-commit", 2)) : "zh dirty-confirm-commit";
         assert "确认删除选中的 3 行？".equals(AstMessages.getFmt("crudpage.delete-confirm", 3)) : "zh delete-confirm";
+        assert "列设置".equals(AstMessages.get("crudpage.colpanel.button")) : "zh crudpage.colpanel.button";
+        assert "列显示".equals(AstMessages.get("crudpage.colpanel.title")) : "zh crudpage.colpanel.title";
+        assert "恢复默认".equals(AstMessages.get("crudpage.colpanel.reset")) : "zh crudpage.colpanel.reset";
         AstMessages.setLocale(java.util.Locale.ENGLISH);
         try {
             assert "Create".equals(AstMessages.get("crudpage.create")) : "en create=" + AstMessages.get("crudpage.create");
             assert "Delete".equals(AstMessages.get("crudpage.delete")) : "en delete";
             assert "2 rows modified".equals(AstMessages.getFmt("crudpage.dirty-count", 2)) : "en dirty-count";
+            assert "Columns".equals(AstMessages.get("crudpage.colpanel.button"))
+                    : "en colpanel.button=" + AstMessages.get("crudpage.colpanel.button");
+            assert "Reset".equals(AstMessages.get("crudpage.colpanel.reset"))
+                    : "en colpanel.reset=" + AstMessages.get("crudpage.colpanel.reset");
         } finally {
             AstMessages.setLocale(java.util.Locale.SIMPLIFIED_CHINESE);
         }
@@ -1300,6 +1502,18 @@ public class AstCrudPage extends AstListPage {
 
     private static void sleep(long ms) {
         try { Thread.sleep(ms); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+    }
+
+    /** 自检辅助：EDT 同步执行（列模型等结构性变更与 EDT 绘制同线程，消除跨线程竞态）。 */
+    private static void edt(Runnable r) {
+        try {
+            SwingUtilities.invokeAndWait(r);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RuntimeException(e);
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            throw new RuntimeException(e.getCause());
+        }
     }
 
     /** BFS 子树内按文案找 AstButton。 */
@@ -1367,6 +1581,42 @@ public class AstCrudPage extends AstListPage {
         while (!q.isEmpty()) {
             Component c = q.poll();
             if (c instanceof JTable) return (JTable) c;
+            if (c instanceof Container) for (Component ch : ((Container) c).getComponents()) q.add(ch);
+        }
+        return null;
+    }
+
+    /** BFS 定位子树内 AstPopover（列设置面板载体，自检专用）。 */
+    private static AstPopover findColumnPopover(Container root) {
+        java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+        q.add(root);
+        while (!q.isEmpty()) {
+            Component c = q.poll();
+            if (c instanceof AstPopover) return (AstPopover) c;
+            if (c instanceof Container) for (Component ch : ((Container) c).getComponents()) q.add(ch);
+        }
+        return null;
+    }
+
+    /** BFS 定位容器子树内指定文案的 AstCheckbox（列设置面板行，自检专用）。 */
+    private static AstCheckbox findCheckbox(Container root, String text) {
+        java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+        q.add(root);
+        while (!q.isEmpty()) {
+            Component c = q.poll();
+            if (c instanceof AstCheckbox && text.equals(((AstCheckbox) c).getText())) return (AstCheckbox) c;
+            if (c instanceof Container) for (Component ch : ((Container) c).getComponents()) q.add(ch);
+        }
+        return null;
+    }
+
+    /** BFS 定位容器子树内首个 textStyle AstButton（链接按钮，自检专用）。 */
+    private static AstButton findTextStyleButton(Container root) {
+        java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+        q.add(root);
+        while (!q.isEmpty()) {
+            Component c = q.poll();
+            if (c instanceof AstButton && ((AstButton) c).isTextStyle()) return (AstButton) c;
             if (c instanceof Container) for (Component ch : ((Container) c).getComponents()) q.add(ch);
         }
         return null;

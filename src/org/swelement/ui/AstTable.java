@@ -913,6 +913,57 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
     public void setColumnRenderer(String title, javax.swing.table.TableCellRenderer renderer) {
         core.setColumnRenderer(title, renderer);
     }
+
+    /**
+     * 按列标题设置列可见性（V2 列设置通道）：{@code visible=false} 把该列的
+     * {@code TableColumn} 从视图列模型移出（表头与单元格即时消失），{@code true} 按叶子序
+     * 回插原位。<b>数据不丢</b>——隐藏只是视图层移出，数据模型与编辑覆盖层不动，
+     * {@link #getValueAt(int, int)}/{@link #getColumnCount()}（叶子口径）照常可读，恢复即回。
+     *
+     * <p><b>所见即所导</b>（裁定）：导出（{@link #toTsv()} / {@code exportCsv/exportTsv}
+     * /剪贴板复制）只含可见列——隐藏列的标题与值不参与导出。与行筛选
+     * （{@link #setFilter(int, String)}）正交：行筛选按数据模型进行，不受列隐藏影响。
+     * 首个同名标题命中（与 {@link #setColumnRenderer} 同口径）；重复隐藏/恢复幂等。</p>
+     *
+     * <p>边界：内核经 TableColumn 移出/回插实现，本库表格默认关闭列拖动重排（视图序=叶子序），
+     * 恢复位按叶子序计算；与列冻结/合并跨列的组合未定义（最小通道，列设置面板场景无此组合）。</p>
+     *
+     * @param title   列标题（非 null；须命中叶子列）
+     * @param visible true 恢复可见；false 隐藏
+     * @throws IllegalArgumentException title 为 null 或未命中任何叶子列
+     */
+    public void setColumnVisible(String title, boolean visible) {
+        if (title == null) throw new IllegalArgumentException("title must not be null");
+        core.setColumnVisible(leafIndexOf(title), visible);
+    }
+
+    /**
+     * 按列标题读取列可见性（{@link #setColumnVisible(String, boolean)} 读侧）。
+     * 与写侧不同，未知标题<b>不抛</b>而返回 true（「未隐藏」）：组合层以其裁列筛选口径时，
+     * 自备 table 与标题集不一致的既有现场保持既有行为不抛。
+     *
+     * @param title 列标题
+     * @return 可见 true；已隐藏 false；未知标题 true（未隐藏）
+     */
+    public boolean isColumnVisible(String title) {
+        int leaf = indexOfLeafTitled(title);
+        return leaf < 0 ? true : core.isLeafColumnVisible(leaf);
+    }
+
+    /** 按标题解析叶子索引（首个命中；-1 = 未命中）。 */
+    private int leafIndexOf(String title) {
+        int leaf = indexOfLeafTitled(title);
+        if (leaf < 0) throw new IllegalArgumentException("no column titled: " + title);
+        return leaf;
+    }
+
+    private int indexOfLeafTitled(String title) {
+        List<AstTableColumn> leaves = model.getLeafColumns();
+        for (int i = 0; i < leaves.size(); i++) {
+            if (title.equals(leaves.get(i).title)) return i;
+        }
+        return -1;
+    }
     /**
      * 挂载表体右键菜单（P1-C④）：popup trigger → 命中行同步选中（标准表格 UX）→ 菜单在光标处弹出；
      * null 撤销挂载。命中按几何行列（合并区被覆盖格命中为其自身格，P1-C② 注记沿用）；
@@ -1107,7 +1158,8 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
     // ==================== 导出（P1-C①；分页口径 2026-09-28 明示 + allRows 重载） ====================
 
     /**
-     * 导出当前视图为 CSV 文件（RFC 4180、UTF-8 带 BOM）：排序+过滤后的可见行 × 叶子列，
+     * 导出当前视图为 CSV 文件（RFC 4180、UTF-8 带 BOM）：排序+过滤后的可见行 × <b>可见</b>
+     * 叶子列（{@code setColumnVisible(title,false)} 隐藏的列不参与导出——所见即所导，V2-1 裁定），
      * 首行为叶子列标题；行展开详情/合计行/行状态不参与。
      * <p><b>分页口径</b>：{@code setPageSize} 开启分页时本方法导出<b>仅当前页</b>
      * （视图派生物随页切换——与 {@link #getRowCount()} / {@link #getValueAt(int, int)} 同口径）；
@@ -1178,7 +1230,10 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
 
     private java.util.List<String> leafTitles() {
         java.util.List<String> titles = new java.util.ArrayList<String>();
-        for (AstTableColumn c : model.getLeafColumns()) titles.add(c.title);
+        for (int i = 0; i < model.getLeafColumns().size(); i++) {
+            if (!core.isLeafColumnVisible(i)) continue;   // 所见即所导：隐藏列标题不参与
+            titles.add(model.getLeafColumns().get(i).title);
+        }
         return titles;
     }
 
@@ -1189,6 +1244,7 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
             if (!bridgeRowVisible(br) || core.bridge.isExpandedRow(br)) continue; // 展开详情行不参与
             java.util.List<String> row = new java.util.ArrayList<String>(cols);
             for (int c = 0; c < cols; c++) {
+                if (!core.isLeafColumnVisible(c)) continue;   // 所见即所导：隐藏列值不参与
                 Object v = core.getValueAt(br, c); // 桥行寻址；内核取值口覆盖层优先，与 getValueAt 语义一致
                 row.add(v == null ? "" : String.valueOf(v));
             }
@@ -2827,6 +2883,52 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
             assert tx.isRowDirty(0) : "同行另一格仍脏时行保持脏";
             assert "X".equals(tx.getValueAt(0, 0)) && Integer.valueOf(1).equals(tx.getValueAt(0, 1))
                 : "交叉场景值正确（A=X, B 回 1）";
+        }
+
+        // --- V2-1 列可见性通道（门面转发内核 TableColumn 移出/回插；数据不丢；所见即所导）---
+        {
+            AstTable cv = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名称", 100), new AstTableColumn("数量", 80)});
+            cv.addRow("行1", 1);
+            cv.addRow("行2", 2);
+            // 守卫：null/未知标题写侧 IAE
+            boolean cvThrew = false;
+            try { cv.setColumnVisible(null, false); } catch (IllegalArgumentException e) { cvThrew = true; }
+            assert cvThrew : "setColumnVisible(null) 应 IAE"; cvThrew = false;
+            try { cv.setColumnVisible("不存在", false); } catch (IllegalArgumentException e) { cvThrew = true; }
+            assert cvThrew : "setColumnVisible(未知标题) 应 IAE";
+            JTable cvInner = cv.core.getTable();
+            assert cvInner.getColumnModel().getColumnCount() == 2 : "前置：两列在视";
+            assert cv.isColumnVisible("数量") : "前置：默认全可见";
+            // 隐藏：视图列 2→1、剩余列标题正确、数据行数与叶子列数不动、叶子口径取值仍可达
+            cv.setColumnVisible("数量", false);
+            assert cvInner.getColumnModel().getColumnCount() == 1
+                : "隐藏后视图列应 2→1, got " + cvInner.getColumnModel().getColumnCount();
+            assert "名称".equals(cvInner.getColumnName(0)) : "剩余列应为 名称, got " + cvInner.getColumnName(0);
+            assert cv.getRowCount() == 2 && cv.getColumnCount() == 2
+                : "数据不丢：行数与叶子列数（模型口径）不动";
+            assert Integer.valueOf(1).equals(cv.getValueAt(0, 1))
+                : "隐藏列数据仍可经 getValueAt 叶子口径读取";
+            assert !cv.isColumnVisible("数量") : "isColumnVisible 应报隐藏";
+            // 所见即所导：toTsv 仅含可见列（表头与行值）
+            String cvTsv = cv.toTsv();
+            assert !cvTsv.contains("数量") : "隐藏列不应出现在导出表头";
+            assert cvTsv.split("\r\n", -1).length == 3 && "行1".equals(cvTsv.split("\r\n")[1])
+                : "导出应每行仅可见列值, got " + cvTsv;
+            // 恢复：回叶子序原位，数据与导出回归；重复隐藏/恢复幂等
+            cv.setColumnVisible("数量", true);
+            assert cvInner.getColumnModel().getColumnCount() == 2
+                && "数量".equals(cvInner.getColumnName(1)) : "恢复后列回叶子序原位";
+            assert Integer.valueOf(2).equals(cv.getValueAt(1, 1)) : "恢复后数据即回";
+            assert cv.toTsv().contains("数量") : "恢复后导出回归";
+            cv.setColumnVisible("数量", true);
+            assert cvInner.getColumnModel().getColumnCount() == 2 : "重复恢复幂等";
+            cv.setColumnVisible("数量", false);
+            cv.setColumnVisible("数量", false);
+            assert cvInner.getColumnModel().getColumnCount() == 1 : "重复隐藏幂等";
+            cv.setColumnVisible("数量", true);
+            // 未知标题读侧：不抛、true（宽松读，组合层筛选裁定依赖）
+            assert cv.isColumnVisible("不存在") : "未知标题读侧应 true（未隐藏）";
         }
     }
 

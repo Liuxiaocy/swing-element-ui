@@ -706,6 +706,75 @@ class AstTableCore extends JComponent {
         throw new IllegalArgumentException("no column titled: " + title);
     }
 
+    // --- 列可见性（V2-1 最小通道：TableColumn 移出/回插，数据不动）---
+
+    /** 被隐藏列：叶子索引 → 移出的 TableColumn（保留对象与注入的 renderer，恢复即回）。 */
+    private final java.util.Map<Integer, TableColumn> hiddenColumns =
+            new java.util.LinkedHashMap<Integer, TableColumn>();
+
+    /**
+     * 叶子列可见性内核落点（门面 {@code AstTable.setColumnVisible} 转发）：
+     * {@code false} 把该叶子列的 {@code TableColumn} 从视图列模型移出并暂存（表头/单元格
+     * 即时消失，<b>数据模型与编辑覆盖层不动——数据不丢</b>）；{@code true} 暂存列按
+     * <b>叶子序</b>回插（本库表格默认关闭列拖动重排，视图序=叶子序，回插位=视图中
+     * 模型索引更小的可见列数）。重复隐藏/恢复幂等。移出/回插后重算表头首选宽并重排重绘。
+     *
+     * @param leaf    叶子列索引（0..leafCount-1）
+     * @param visible true 恢复可见；false 隐藏
+     * @throws IllegalArgumentException leaf 越界
+     */
+    void setColumnVisible(int leaf, boolean visible) {
+        if (leaf < 0 || leaf >= src.leafCount()) {
+            throw new IllegalArgumentException("leaf column index " + leaf + " out of range 0.." + (src.leafCount() - 1));
+        }
+        TableColumnModel cm = table.getColumnModel();
+        if (!visible) {
+            if (hiddenColumns.containsKey(leaf)) return;          // 已隐藏：幂等
+            for (int vc = 0; vc < table.getColumnCount(); vc++) {
+                if (table.convertColumnIndexToModel(vc) == leaf) {
+                    TableColumn tc = cm.getColumn(vc);
+                    cm.removeColumn(tc);
+                    hiddenColumns.put(leaf, tc);
+                    afterColumnVisibilityChanged();
+                    return;
+                }
+            }
+            return;   // 视图列模型中未找到（防御：理论不可达——列模型与桥同源建出）
+        }
+        TableColumn tc = hiddenColumns.remove(leaf);
+        if (tc == null) return;                                    // 本就可见：幂等
+        cm.addColumn(tc);                                          // 先追加到尾
+        int insertAt = 0;                                          // 再按叶子序移回应在位
+        for (int vc = 0; vc < table.getColumnCount(); vc++) {
+            if (table.convertColumnIndexToModel(vc) < leaf) insertAt++;
+        }
+        int last = table.getColumnCount() - 1;
+        if (insertAt != last) cm.moveColumn(last, insertAt);
+        afterColumnVisibilityChanged();
+    }
+
+    /** 叶子列是否可见（门面 isColumnVisible 读侧；未隐藏即 true）。 */
+    boolean isLeafColumnVisible(int leaf) {
+        return leaf >= 0 && leaf < src.leafCount() && !hiddenColumns.containsKey(leaf);
+    }
+
+    /** 可见性变更后的几何收尾：表头首选宽按可见列重算（无隐藏 = 既有 totalLeafWidth 口径）+ 重排重绘。 */
+    private void afterColumnVisibilityChanged() {
+        table.getTableHeader().setPreferredSize(
+            new Dimension(Math.max(1, headerPrefWidth()), headerHeight()));
+        revalidate();
+        repaint();
+    }
+
+    /** 表头首选宽：无隐藏列 = 全叶子定义宽（既有口径逐位不变）；有隐藏列 = 可见 TableColumn 首选宽和。 */
+    private int headerPrefWidth() {
+        if (hiddenColumns.isEmpty()) return totalLeafWidth();
+        TableColumnModel cm = table.getColumnModel();
+        int w = 0;
+        for (int i = 0; i < cm.getColumnCount(); i++) w += cm.getColumn(i).getPreferredWidth();
+        return w;
+    }
+
     /**
      * 设置编辑开关（2.0 默认开启；关闭后双击/F2 不再进入编辑）。
      *
