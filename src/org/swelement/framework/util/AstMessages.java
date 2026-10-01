@@ -131,10 +131,25 @@ public final class AstMessages {
         DEFAULTS.put("demo.badge.todo", "待办");
         DEFAULTS.put("demo.bom.assembly", "XF-300 变速箱总成");
         DEFAULTS.put("demo.bom.bearing-seat", "轴承座");
+        DEFAULTS.put("demo.bom.collapse-all", "全部收起");
+        DEFAULTS.put("demo.bom.custom-btn", "自定义详情");
         DEFAULTS.put("demo.bom.drain-plug", "放油塞");
+        DEFAULTS.put("demo.bom.echo", "选中：{0} · {1}（用量 {2} {3}）");
+        DEFAULTS.put("demo.bom.echo-init", "选中节点物料号经自定义 renderer 回显");
+        DEFAULTS.put("demo.bom.expand-all", "全部展开");
         DEFAULTS.put("demo.bom.gasket", "密封垫");
         DEFAULTS.put("demo.bom.gear-shaft", "齿轮轴");
+        DEFAULTS.put("demo.bom.hint-qty", "用量为该层 BOM 用量（不递归汇总）；视图只读，无编辑通道");
+        DEFAULTS.put("demo.bom.hint-reload", "「重灌 BOM」演示 setBom 重建登记与映射并清空选择（右侧回占位，默认收起仅根可见）");
+        DEFAULTS.put("demo.bom.hint-renderer", "「自定义详情」按钮 setDetailRenderer 配置即生效：按当前选中立即渲染富详情并回显物料号；renderer 异常或返回 null 时保持旧详情不炸");
+        DEFAULTS.put("demo.bom.hint-select", "点行 / 键盘上下 → 右侧默认详情六项联动（类型按结构推导：叶=原料、根=成品、中间=半成品）；展开/收起/重灌均清选回占位");
+        DEFAULTS.put("demo.bom.hint-split", "AstSplit 55/45 可拖分栏（拖动分隔线重排两侧不炸）");
+        DEFAULTS.put("demo.bom.hint-tree", "左树表五列（物料号/名称/用量/单位/类型）DFS 先序登记；setBom 后默认收起仅根可见，全部展开后 7 行");
         DEFAULTS.put("demo.bom.lower", "下壳体总成");
+        DEFAULTS.put("demo.bom.rd-children", "子件数");
+        DEFAULTS.put("demo.bom.reload-btn", "重灌 BOM");
+        DEFAULTS.put("demo.bom.render-title", "节点详情（自定义 renderer）");
+        DEFAULTS.put("demo.bom.section", "BOM 浏览器（三层树表 · 行选择详情联动 · 自定义 renderer · 可拖分栏）");
         DEFAULTS.put("demo.bom.upper", "上壳体总成");
         DEFAULTS.put("demo.breadcrumb.echo", "点击：index {0}");
         DEFAULTS.put("demo.breadcrumb.echo-init", "点击：—");
@@ -398,6 +413,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.avatar", "头像");
         DEFAULTS.put("demo.component.badge", "徽标");
         DEFAULTS.put("demo.component.bar", "柱状图");
+        DEFAULTS.put("demo.component.bomexplorer", "BOM 浏览器");
         DEFAULTS.put("demo.component.box-plot", "箱线图");
         DEFAULTS.put("demo.component.breadcrumb", "面包屑");
         DEFAULTS.put("demo.component.button", "按钮");
@@ -474,6 +490,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.time-picker", "时间选择器");
         DEFAULTS.put("demo.component.timeline", "时间线");
         DEFAULTS.put("demo.component.tooltip", "文字提示");
+        DEFAULTS.put("demo.component.traceability", "批次追溯");
         DEFAULTS.put("demo.component.transfer", "穿梭框");
         DEFAULTS.put("demo.component.tree", "树形控件");
         DEFAULTS.put("demo.component.treemap", "矩形树图");
@@ -482,6 +499,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.wafer", "晶圆图");
         DEFAULTS.put("demo.component.waterfall", "瀑布图");
         DEFAULTS.put("demo.component.wizard", "向导");
+        DEFAULTS.put("demo.component.woreport", "工单报工台");
         DEFAULTS.put("demo.container.aside", "Aside 侧栏");
         DEFAULTS.put("demo.container.footer", "Footer 页脚");
         DEFAULTS.put("demo.container.header", "Header 页头");
@@ -831,6 +849,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.avatar", "avatar 头像 circle square");
         DEFAULTS.put("demo.keywords.badge", "badge 徽标 角标 dot count");
         DEFAULTS.put("demo.keywords.bar", "bar chart 柱状图 分组 堆叠 stacked horizontal 双轴");
+        DEFAULTS.put("demo.keywords.bomexplorer", "BOM explorer 物料清单 浏览器 树表 详情 联动 setDetailRenderer expandAll 半成品 原料 用量");
         DEFAULTS.put("demo.keywords.box-plot", "box plot 箱线图 五数 中位数 异常点 outlier");
         DEFAULTS.put("demo.keywords.breadcrumb", "breadcrumb 面包屑 路径");
         DEFAULTS.put("demo.keywords.button", "button 按钮 click primary success warning danger plain round circle loading");
@@ -907,6 +926,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.time-picker", "time picker 时间选择 seconds");
         DEFAULTS.put("demo.keywords.timeline", "timeline 时间线 活动");
         DEFAULTS.put("demo.keywords.tooltip", "tooltip 文字提示 hover");
+        DEFAULTS.put("demo.keywords.traceability", "traceability 批次追溯 谱系 上溯 来料 工序 时间线 setTrace getSelected 批号");
         DEFAULTS.put("demo.keywords.transfer", "transfer 穿梭框 穿梭 双栏");
         DEFAULTS.put("demo.keywords.tree", "tree 树形节点 树形控件 hierarchy");
         DEFAULTS.put("demo.keywords.treemap", "treemap chart 矩形树图 下钻 squarify");
@@ -915,6 +935,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.wafer", "wafer map 晶圆图 die 比对 良品 不良 半导体 缺陷");
         DEFAULTS.put("demo.keywords.waterfall", "waterfall chart 瀑布图 增量 合计 total");
         DEFAULTS.put("demo.keywords.wizard", "wizard 向导 步骤 点检 流程 校验");
+        DEFAULTS.put("demo.keywords.woreport", "work order report 工单 报工 报工台 连班 工位 班组 合格 不良 报废 setWorkOrder addReport 今日报工 汇总");
         DEFAULTS.put("demo.kpiboard.section", "指标墙（4 列×3 卡 MES 看板 · 数值 400ms 滚动 · sparkline · delta 徽标 · setKpis 整组刷新）");
         DEFAULTS.put("demo.kpiboard.hint-scroll", "数值卡复用 Statistic 既有 400ms 滚动（0→目标起步）；「刷新数据」经 setKpis 整组替换，数值随机扰动后重放动画");
         DEFAULTS.put("demo.kpiboard.hint-badge", "delta 徽标 ▲/▼ 为 token 系 AA 派生色（ensureContrast 4.5:1：正=success 系、负=danger 系）；产量/出货/等级三卡可点击（toast）");
@@ -1432,6 +1453,26 @@ public final class AstMessages {
         DEFAULTS.put("demo.tooltip.save", "保存");
         DEFAULTS.put("demo.tooltip.save-tip", "保存当前文档（Ctrl+S）");
         DEFAULTS.put("demo.tooltip.section", "文字提示（悬停 500ms 弹出）");
+        // 批次追溯页（AstTraceabilityView，批四收尾 demo；批号/「步骤 01」序号槽为业务数据不翻译）
+        DEFAULTS.put("demo.trace.echo", "批号 {0} · 工序 {1} · 时间 {2}");
+        DEFAULTS.put("demo.trace.echo-init", "点击谱系节点回显批号 / 工序 / 时间");
+        DEFAULTS.put("demo.trace.echo-label", "选中节点：");
+        DEFAULTS.put("demo.trace.hint-genealogy", "上区谱系树：根=中枢批次、children=upstreams 递归上溯，setTrace 构建后全展（成品批 ← 工序批 ← 来料批 ×2 三层）");
+        DEFAULTS.put("demo.trace.hint-select", "节点选择回显（getSelected 拉取式——V1 无内置详情面板，回显区 150ms 轮询演示外部联动）");
+        DEFAULTS.put("demo.trace.hint-suffix", "Kind 经节点文案尾部后缀区分（[来料]/[工序]/[成品]——AstTree 无逐节点渲染定制，读源裁定）");
+        DEFAULTS.put("demo.trace.hint-timeline", "下区工序时间线五步：步骤文案 → 标题、序号槽「步骤 01」式 → 时间戳、类型统一 PRIMARY；setTimeline 整体换装");
+        DEFAULTS.put("demo.trace.hint-weight", "AstSplit 纵向 60/40（上谱系 / 下时间线）；空步骤列表回最小高占位（非 0 高）");
+        DEFAULTS.put("demo.trace.mat-blank", "缸体毛坯");
+        DEFAULTS.put("demo.trace.mat-finished", "V6 缸体");
+        DEFAULTS.put("demo.trace.mat-ingot", "铝合金锭 A356");
+        DEFAULTS.put("demo.trace.mat-steel", "主轴钢");
+        DEFAULTS.put("demo.trace.none", "—");
+        DEFAULTS.put("demo.trace.section", "批次追溯（谱系树上溯 · 工序时间线 · 节点选择回显）");
+        DEFAULTS.put("demo.trace.step-1", "OP10 下料");
+        DEFAULTS.put("demo.trace.step-2", "OP20 铣削");
+        DEFAULTS.put("demo.trace.step-3", "OP40 精镗");
+        DEFAULTS.put("demo.trace.step-4", "OP50 终检");
+        DEFAULTS.put("demo.trace.step-5", "OP60 入库");
         DEFAULTS.put("demo.transfer.item-api", "接口定义");
         DEFAULTS.put("demo.transfer.item-deploy", "部署脚本");
         DEFAULTS.put("demo.transfer.item-design", "设计稿");
@@ -1490,6 +1531,27 @@ public final class AstMessages {
         DEFAULTS.put("demo.wizard.step-error", "该步骤未通过安全确认");
         DEFAULTS.put("demo.wizard.step-inspect", "点检作业");
         DEFAULTS.put("demo.wizard.step-safety", "安全确认");
+        // 工单报工台页（AstWorkOrderReportPage，批四收尾 demo；工位 CNC-01/CNC-02 与时间为业务数据不翻译）
+        DEFAULTS.put("demo.woreport.echo", "{0} · {1} · 合格 {2} / 不良 {3} / 报废 {4} · {5}");
+        DEFAULTS.put("demo.woreport.echo-init", "点「报工」后回显 listener 收到的本笔与今日累计");
+        DEFAULTS.put("demo.woreport.echo-label", "最近一笔报工：");
+        DEFAULTS.put("demo.woreport.echo-sum", "今日累计：合格 {0} · 不良 {1} · 报废 {2} · 合计 {3}");
+        DEFAULTS.put("demo.woreport.hint-continue", "提交成功后数字三字段清零、工位/班组保留（同工位同班组连报是产线常态）");
+        DEFAULTS.put("demo.woreport.hint-form", "表单五字段：工位/班组 SELECT（setStations/setTeams）+ 合格/不良/报废 NUMBER（regex ≥ 0，负值提交在字段下方呈现错误行，不弹窗）");
+        DEFAULTS.put("demo.woreport.hint-reject", "listener 抛异常 = 业务拒绝：本笔不入列、数字不清零");
+        DEFAULTS.put("demo.woreport.hint-today", "今日报工表六列 + 汇总三颗 Statistic 随入列重算；listener 收到含本笔的汇总快照（先于入列）");
+        DEFAULTS.put("demo.woreport.hint-unset", "「清空工单」看未设态：顶部 AstEmpty 占位 + 报工按钮禁用，表单可预填");
+        DEFAULTS.put("demo.woreport.hint-wo", "工单卡：AstDescriptions 四项 + 完成进度条（320/500 = 64%）；setWorkOrder 由 MES 服务端唯一真相源驱动，报工不自动回写完成数");
+        DEFAULTS.put("demo.woreport.hint-zero", "三项全 0 提交 → warning toast「合格/不良/报废不能全为 0」，不回调不入列");
+        DEFAULTS.put("demo.woreport.section", "工单报工台（工单卡 · 五字段报工表单 · 今日报工表 + 汇总三 Statistic）");
+        DEFAULTS.put("demo.woreport.st-bending", "折弯");
+        DEFAULTS.put("demo.woreport.st-welding", "焊接");
+        DEFAULTS.put("demo.woreport.team-a", "甲班");
+        DEFAULTS.put("demo.woreport.team-b", "乙班");
+        DEFAULTS.put("demo.woreport.team-c", "丙班");
+        DEFAULTS.put("demo.woreport.wo-clear-btn", "清空工单");
+        DEFAULTS.put("demo.woreport.wo-material", "铝合金支架");
+        DEFAULTS.put("demo.woreport.wo-set-btn", "重设工单");
         // BOM 浏览器（AstBomExplorerView，批四追加；类型三名为结构推导默认：叶=原料/根=成品/中间=半成品）
         DEFAULTS.put("bom.col.material", "物料号");
         DEFAULTS.put("bom.col.name", "名称");
@@ -1993,6 +2055,38 @@ public final class AstMessages {
         "trace.kind.suffix",
     };
 
+    /** i18n 批 17 新增键（60；2026-10-01 组合层批四收尾：三件演示节——AstWorkOrderReportPage
+     *  22 键〔注册 2 + 节 1 + 提示 7 + 物料/工位/班组 6 + 工单切换 2 + 回显 4〕+
+     *  AstBomExplorerView 17 键〔注册 2 + 节 1 + 提示 6 + 按钮 4 + 回显 2 + renderer 详情 2〕+
+     *  AstTraceabilityView 21 键〔注册 2 + 节 1 + 提示 5 + 回显 4 + 物料 4 + 工序步骤 5〕
+     *  ——节点名复用既有 demo.bom.assembly 等 7 键，renderer 详情标签复用 bom.detail.*）：
+     *  三包齐落断言用。 */
+    private static final String[] BATCH17_KEYS = {
+        "demo.component.woreport", "demo.keywords.woreport",
+        "demo.woreport.section", "demo.woreport.hint-wo", "demo.woreport.hint-form",
+        "demo.woreport.hint-zero", "demo.woreport.hint-continue", "demo.woreport.hint-reject",
+        "demo.woreport.hint-today", "demo.woreport.hint-unset", "demo.woreport.wo-material",
+        "demo.woreport.st-bending", "demo.woreport.st-welding",
+        "demo.woreport.team-a", "demo.woreport.team-b", "demo.woreport.team-c",
+        "demo.woreport.wo-clear-btn", "demo.woreport.wo-set-btn",
+        "demo.woreport.echo-label", "demo.woreport.echo-init",
+        "demo.woreport.echo", "demo.woreport.echo-sum",
+        "demo.component.bomexplorer", "demo.keywords.bomexplorer",
+        "demo.bom.section", "demo.bom.hint-tree", "demo.bom.hint-select",
+        "demo.bom.hint-renderer", "demo.bom.hint-qty", "demo.bom.hint-split",
+        "demo.bom.hint-reload", "demo.bom.expand-all", "demo.bom.collapse-all",
+        "demo.bom.custom-btn", "demo.bom.reload-btn", "demo.bom.echo-init",
+        "demo.bom.echo", "demo.bom.render-title", "demo.bom.rd-children",
+        "demo.component.traceability", "demo.keywords.traceability",
+        "demo.trace.section", "demo.trace.hint-genealogy", "demo.trace.hint-suffix",
+        "demo.trace.hint-timeline", "demo.trace.hint-weight", "demo.trace.hint-select",
+        "demo.trace.echo-label", "demo.trace.echo-init", "demo.trace.echo",
+        "demo.trace.none", "demo.trace.mat-finished", "demo.trace.mat-blank",
+        "demo.trace.mat-ingot", "demo.trace.mat-steel",
+        "demo.trace.step-1", "demo.trace.step-2", "demo.trace.step-3",
+        "demo.trace.step-4", "demo.trace.step-5",
+    };
+
     /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 四级取值链 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
     public static void main(String[] args) {
         // ① zh 默认值（基础包 = zh-CN 内容）
@@ -2142,6 +2236,29 @@ public final class AstMessages {
                 : "zh trace.kind.suffix(来料)=" + getFmt("trace.kind.suffix", "来料");
         assert "步骤 03".equals(getFmt("trace.step.unit", "03"))
                 : "zh trace.step.unit(03)=" + getFmt("trace.step.unit", "03");
+        // 批 17 锚点（组合层批四收尾 demo：工单报工台 / BOM 浏览器 / 批次追溯演示节；
+        //      数值槽传字符串防千位分组——demo.kpiBoard/上传摘要同口径）
+        assert "工单报工台".equals(get("demo.component.woreport"))
+                : "zh demo.component.woreport=" + get("demo.component.woreport");
+        assert "BOM 浏览器".equals(get("demo.component.bomexplorer"))
+                : "zh demo.component.bomexplorer=" + get("demo.component.bomexplorer");
+        assert "批次追溯".equals(get("demo.component.traceability"))
+                : "zh demo.component.traceability=" + get("demo.component.traceability");
+        assert "10:05:47 · 折弯 · 合格 74 / 不良 4 / 报废 2 · 甲班"
+                .equals(getFmt("demo.woreport.echo", "10:05:47", "折弯", "74", "4", "2", "甲班"))
+                : "zh demo.woreport.echo=" + getFmt("demo.woreport.echo",
+                        "10:05:47", "折弯", "74", "4", "2", "甲班");
+        assert "今日累计：合格 258 · 不良 9 · 报废 3 · 合计 270"
+                .equals(getFmt("demo.woreport.echo-sum", "258", "9", "3", "270"))
+                : "zh demo.woreport.echo-sum=" + getFmt("demo.woreport.echo-sum", "258", "9", "3", "270");
+        assert "选中：ZC-62 · 轴承座（用量 2 个）"
+                .equals(getFmt("demo.bom.echo", "ZC-62", "轴承座", "2", "个"))
+                : "zh demo.bom.echo=" + getFmt("demo.bom.echo", "ZC-62", "轴承座", "2", "个");
+        assert "批号 RM-2610-012 · 工序 — · 时间 2026-09-27"
+                .equals(getFmt("demo.trace.echo", "RM-2610-012",
+                        get("demo.trace.none"), "2026-09-27"))
+                : "zh demo.trace.echo=" + getFmt("demo.trace.echo", "RM-2610-012",
+                        get("demo.trace.none"), "2026-09-27");
         Locale zhDefault = getLocale();
         assert Locale.SIMPLIFIED_CHINESE.equals(zhDefault) : "默认 locale 应为 zh-CN: " + zhDefault;
 
@@ -2266,6 +2383,24 @@ public final class AstMessages {
                 : "en trace.kind.suffix(Incoming)=" + getFmt("trace.kind.suffix", "Incoming");
         assert "Step 03".equals(getFmt("trace.step.unit", "03"))
                 : "en trace.step.unit(03)=" + getFmt("trace.step.unit", "03");
+        // 批 17 锚点（组合层批四收尾 demo：三件演示节）
+        assert "Work order report desk".equals(get("demo.component.woreport"))
+                : "en demo.component.woreport=" + get("demo.component.woreport");
+        assert "BOM explorer".equals(get("demo.component.bomexplorer"))
+                : "en demo.component.bomexplorer=" + get("demo.component.bomexplorer");
+        assert "Lot traceability".equals(get("demo.component.traceability"))
+                : "en demo.component.traceability=" + get("demo.component.traceability");
+        assert "10:05:47 · Bending · good 74 / defect 4 / scrap 2 · Shift A"
+                .equals(getFmt("demo.woreport.echo", "10:05:47", "Bending", "74", "4", "2", "Shift A"))
+                : "en demo.woreport.echo=" + getFmt("demo.woreport.echo",
+                        "10:05:47", "Bending", "74", "4", "2", "Shift A");
+        assert "Selected: ZC-62 · Bearing seat (qty 2 pcs)"
+                .equals(getFmt("demo.bom.echo", "ZC-62", "Bearing seat", "2", "pcs"))
+                : "en demo.bom.echo=" + getFmt("demo.bom.echo", "ZC-62", "Bearing seat", "2", "pcs");
+        assert "Lot RM-2610-012 · process — · time 2026-09-27"
+                .equals(getFmt("demo.trace.echo", "RM-2610-012", get("demo.trace.none"), "2026-09-27"))
+                : "en demo.trace.echo=" + getFmt("demo.trace.echo", "RM-2610-012",
+                        get("demo.trace.none"), "2026-09-27");
         for (String k : KEYS) {
             String v = get(k);
             if ("pagination.page".equals(k)) {
@@ -2386,6 +2521,9 @@ public final class AstMessages {
         for (String k : BATCH16_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 16 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH17_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 17 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -2437,6 +2575,9 @@ public final class AstMessages {
         }
         for (String k : BATCH16_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 16 键不得为空串: " + k;
+        }
+        for (String k : BATCH17_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 17 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {

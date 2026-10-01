@@ -18,6 +18,7 @@ import org.swelement.chart.TreemapNode;
 import org.swelement.chart.WaferMapData;
 import org.swelement.chart.XYChartData;
 import org.swelement.chart.XYSeries;
+import org.swelement.composite.AstBomExplorerView;
 import org.swelement.composite.AstCrudPage;
 import org.swelement.composite.AstDeviceMonitorView;
 import org.swelement.composite.AstFilterBar;
@@ -25,6 +26,8 @@ import org.swelement.composite.AstFormDialog;
 import org.swelement.composite.AstKpiBoard;
 import org.swelement.composite.AstMasterDetailView;
 import org.swelement.composite.AstSpcAnalysisPage;
+import org.swelement.composite.AstTraceabilityView;
+import org.swelement.composite.AstWorkOrderReportPage;
 import org.swelement.composite.DataLoader;
 import org.swelement.core.AnimatedPopup;
 import org.swelement.core.ElementTheme;
@@ -847,6 +850,13 @@ public class ComponentShowcase {
                 new Supplier<JComponent>() { public JComponent get() { return demoSpcAnalysisPage(); } });
         reg(CAT_COMPOSITE, "AstDeviceMonitorView", AstMessages.get("demo.component.devicemonitor"), AstMessages.get("demo.keywords.devicemonitor"),
                 new Supplier<JComponent>() { public JComponent get() { return demoDeviceMonitorView(); } });
+        // 批四收尾（2026-10-01）：工单报工台 + BOM 浏览器 + 批次追溯三节
+        reg(CAT_COMPOSITE, "AstWorkOrderReportPage", AstMessages.get("demo.component.woreport"), AstMessages.get("demo.keywords.woreport"),
+                new Supplier<JComponent>() { public JComponent get() { return demoWorkOrderReportPage(); } });
+        reg(CAT_COMPOSITE, "AstBomExplorerView", AstMessages.get("demo.component.bomexplorer"), AstMessages.get("demo.keywords.bomexplorer"),
+                new Supplier<JComponent>() { public JComponent get() { return demoBomExplorerView(); } });
+        reg(CAT_COMPOSITE, "AstTraceabilityView", AstMessages.get("demo.component.traceability"), AstMessages.get("demo.keywords.traceability"),
+                new Supplier<JComponent>() { public JComponent get() { return demoTraceabilityView(); } });
 
         // ---------- 布局 ----------
         // 布局体系（P1 原语 + P2 结构/模板）实景页：一页四节由 AstSection 组织——
@@ -4445,6 +4455,243 @@ public class ComponentShowcase {
         return p;
     }
 
+    /**
+     * 聚合组件页（AstWorkOrderReportPage 工单报工台，组合层 composite 包）：示例工单
+     * WO-2026-0448 铝合金支架（计划 500 / 已完成 320 → 进度条 64%）；工位四选
+     * （CNC-01/CNC-02/折弯/焊接）+ 班组三选（甲/乙/丙）；预置三笔今日报工（累计
+     * 258/9/3）；「报工」实操——五字段填报 → PRIMARY 报工按钮 → listener 回显本笔
+     * （时间/工位/三量/班组）与今日累计汇总；「清空工单 / 重设工单」演示未设工单态
+     * （AstEmpty 占位 + 按钮禁用，表单可预填）；表单校验：负数走字段错误行、三项
+     * 全 0 走 warning toast（提示行文案可见）。
+     */
+    private static JComponent demoWorkOrderReportPage() {
+        final AstWorkOrderReportPage page = new AstWorkOrderReportPage();
+        // 示例工单：WO-2026-0448 铝合金支架，计划 500 / 已完成 320（进度条 64%）
+        final AstWorkOrderReportPage.WorkOrder wo = new AstWorkOrderReportPage.WorkOrder(
+                "WO-2026-0448", AstMessages.get("demo.woreport.wo-material"), 500, 320);
+        page.setWorkOrder(wo);
+        // 工位四选 + 班组三选（CNC-01/CNC-02 为中性编码不翻译）
+        final String bending = AstMessages.get("demo.woreport.st-bending");
+        final String teamA = AstMessages.get("demo.woreport.team-a");
+        final String teamB = AstMessages.get("demo.woreport.team-b");
+        final String teamC = AstMessages.get("demo.woreport.team-c");
+        page.setStations(Arrays.asList("CNC-01", "CNC-02",
+                bending, AstMessages.get("demo.woreport.st-welding")));
+        page.setTeams(Arrays.asList(teamA, teamB, teamC));
+        // 预置三笔今日报工（累计 258/9/3，合计 270——echo-sum 锚点同数）
+        page.addReport(new AstWorkOrderReportPage.ReportEntry("08:15:20", "CNC-01", 96, 3, 1, teamA));
+        page.addReport(new AstWorkOrderReportPage.ReportEntry("09:40:05", "CNC-02", 88, 2, 0, teamB));
+        page.addReport(new AstWorkOrderReportPage.ReportEntry("10:05:47", bending, 74, 4, 2, teamC));
+        // 「报工」实操回显：listener 收到本笔 entry + 含本笔的汇总快照（数值槽传字符串防千位分组）
+        final JLabel echoEntry = lbl(AstMessages.get("demo.woreport.echo-init"));
+        final JLabel echoSum = lbl(AstMessages.get("demo.woreport.echo-init"));
+        page.setReportListener(new AstWorkOrderReportPage.ReportListener() {
+            public void onReport(AstWorkOrderReportPage.ReportEntry entry,
+                    AstWorkOrderReportPage.ReportSummary summary) {
+                echoEntry.setText(AstMessages.getFmt("demo.woreport.echo",
+                        entry.getTime(), entry.getStation(), String.valueOf(entry.getGood()),
+                        String.valueOf(entry.getDefect()), String.valueOf(entry.getScrap()),
+                        entry.getTeam()));
+                echoSum.setText(AstMessages.getFmt("demo.woreport.echo-sum",
+                        String.valueOf(summary.getGood()), String.valueOf(summary.getDefect()),
+                        String.valueOf(summary.getScrap()), String.valueOf(summary.getTotal())));
+            }
+        });
+        // 「清空工单 / 重设工单」：未设工单态演示（顶部占位 + 报工按钮禁用，表单可预填）
+        final AstButton woToggle = new AstButton(AstMessages.get("demo.woreport.wo-clear-btn"));
+        final boolean[] cleared = {false};
+        woToggle.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                cleared[0] = !cleared[0];
+                page.setWorkOrder(cleared[0] ? null : wo);
+                woToggle.setText(AstMessages.get(cleared[0]
+                        ? "demo.woreport.wo-set-btn" : "demo.woreport.wo-clear-btn"));
+            }
+        });
+        fixed(page, 880, 660);
+        JPanel p = vstack();
+        p.add(section(AstMessages.get("demo.woreport.section"),
+                row(null, lbl(AstMessages.get("demo.woreport.hint-wo"))),
+                row(null, page),
+                row(null, lbl(AstMessages.get("demo.woreport.hint-form"))),
+                row(null, lbl(AstMessages.get("demo.woreport.hint-zero"))),
+                row(null, lbl(AstMessages.get("demo.woreport.hint-continue"))),
+                row(null, lbl(AstMessages.get("demo.woreport.hint-reject"))),
+                row(null, lbl(AstMessages.get("demo.woreport.hint-today"))),
+                row(null, lbl(AstMessages.get("demo.woreport.hint-unset"))),
+                row(AstMessages.get("demo.common.ops"), woToggle,
+                        lbl(AstMessages.get("demo.woreport.echo-label")), echoEntry),
+                row(null, echoSum)
+        ));
+        return p;
+    }
+
+    /**
+     * 聚合组件页（AstBomExplorerView BOM 浏览器，组合层 composite 包）：三层 BOM
+     * XF-300 变速箱总成 → 两半成品（上/下壳体总成）→ 各原料（轴承座/密封垫/放油塞/
+     * 齿轮轴，7 节点，节点名复用 AstTable 树模式演示同域键）；「全部展开 / 全部收起」
+     * 按钮走模型展开集（清选回占位）；行选择 → 右侧默认六项详情联动；「自定义详情」
+     * 按钮 setDetailRenderer 配置即生效（富详情 + 选中物料号回显；单向——V1 无恢复
+     * 默认 API，点后自禁用防重复装配）；「重灌 BOM」演示 setBom 重建登记与映射并
+     * 清空选择（右侧回占位，默认收起仅根可见）。
+     */
+    private static JComponent demoBomExplorerView() {
+        final AstBomExplorerView view = new AstBomExplorerView();
+        view.setBom(buildDemoBom());
+        view.expandAll();
+        final AstButton expandBtn = new AstButton(AstMessages.get("demo.bom.expand-all"), AstButton.PRIMARY, false);
+        expandBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) { view.expandAll(); }
+        });
+        final AstButton collapseBtn = new AstButton(AstMessages.get("demo.bom.collapse-all"));
+        collapseBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) { view.collapseAll(); }
+        });
+        // 「自定义详情」：setDetailRenderer 配置即生效（有选中时立即按当前选中渲染，
+        // 无选中保持占位）。单向演示——V1 无恢复默认渲染器 API，点击后自禁用防重复装配。
+        final JLabel bomEcho = lbl(AstMessages.get("demo.bom.echo-init"));
+        final AstButton customBtn = new AstButton(AstMessages.get("demo.bom.custom-btn"));
+        customBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                view.setDetailRenderer(new java.util.function.Function<AstBomExplorerView.BomNode, JComponent>() {
+                    public JComponent apply(AstBomExplorerView.BomNode n) {
+                        bomEcho.setText(AstMessages.getFmt("demo.bom.echo", n.getMaterial(),
+                                n.getName(), bomQtyText(n.getQty()), n.getUnit()));
+                        return buildDemoBomDetail(n);
+                    }
+                });
+                customBtn.setEnabled(false);
+            }
+        });
+        // 「重灌 BOM」：setBom 重建登记与映射并清空选择（右侧回占位；默认收起仅根可见）
+        final AstButton reloadBtn = new AstButton(AstMessages.get("demo.bom.reload-btn"));
+        reloadBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) { view.setBom(buildDemoBom()); }
+        });
+        fixed(view, 880, 520);
+        JPanel p = vstack();
+        p.add(section(AstMessages.get("demo.bom.section"),
+                row(null, lbl(AstMessages.get("demo.bom.hint-tree"))),
+                row(null, view),
+                row(null, lbl(AstMessages.get("demo.bom.hint-select"))),
+                row(null, lbl(AstMessages.get("demo.bom.hint-renderer"))),
+                row(null, lbl(AstMessages.get("demo.bom.hint-qty"))),
+                row(null, lbl(AstMessages.get("demo.bom.hint-split"))),
+                row(null, lbl(AstMessages.get("demo.bom.hint-reload"))),
+                row(AstMessages.get("demo.common.ops"),
+                        expandBtn, collapseBtn, customBtn, reloadBtn, bomEcho)
+        ));
+        return p;
+    }
+
+    /** BOM 浏览器演示样本：三层 7 节点（成品 → 两半成品 → 各两原料；XF-300 域与
+     *  AstTable 树模式演示同源，节点名复用 demo.bom.* 既有键；物料号/单位中性不翻译）。 */
+    private static AstBomExplorerView.BomNode buildDemoBom() {
+        return new AstBomExplorerView.BomNode("XF-300", AstMessages.get("demo.bom.assembly"), 1, "台")
+                .child(new AstBomExplorerView.BomNode("XF-300-A", AstMessages.get("demo.bom.upper"), 1, "件")
+                        .child(new AstBomExplorerView.BomNode("ZC-62", AstMessages.get("demo.bom.bearing-seat"), 2, "个"))
+                        .child(new AstBomExplorerView.BomNode("MF-80", AstMessages.get("demo.bom.gasket"), 1, "片")))
+                .child(new AstBomExplorerView.BomNode("XF-300-B", AstMessages.get("demo.bom.lower"), 1, "件")
+                        .child(new AstBomExplorerView.BomNode("FY-12", AstMessages.get("demo.bom.drain-plug"), 1, "个"))
+                        .child(new AstBomExplorerView.BomNode("CL-35", AstMessages.get("demo.bom.gear-shaft"), 4, "根")));
+    }
+
+    /** BOM 浏览器演示：自定义 renderer 富详情（AstDescriptions 四项；标签复用
+     *  bom.detail.* 组件键，标题/子件数走 demo.bom.render-title / rd-children）。 */
+    private static JComponent buildDemoBomDetail(AstBomExplorerView.BomNode n) {
+        AstDescriptions d = new AstDescriptions(2);
+        d.setTitle(AstMessages.get("demo.bom.render-title"));
+        d.addItem(AstMessages.get("bom.detail.material"), n.getMaterial());
+        d.addItem(AstMessages.get("bom.detail.name"), n.getName());
+        d.addItem(AstMessages.get("bom.detail.qty"), bomQtyText(n.getQty()) + " " + n.getUnit());
+        d.addItem(AstMessages.get("demo.bom.rd-children"), String.valueOf(n.children().size()));
+        return d;
+    }
+
+    /** BOM 演示用量文案：整数值去小数尾（1.0 → "1"，AstBomExplorerView.qtyText 同口径）。 */
+    private static String bomQtyText(double q) {
+        return q == Math.rint(q) && !Double.isInfinite(q) && Math.abs(q) < 1e15
+                ? String.valueOf((long) q) : String.valueOf(q);
+    }
+
+    /** 批次追溯「节点选择回显」演示的轮询定时器：页面重建（主题切换等）重新进 demo 页
+     *  时先停旧实例防累积（deviceMonitorTimer 同款周期任务自熄规范）。 */
+    private static javax.swing.Timer traceEchoTimer;
+
+    /** 停掉批次追溯回显轮询定时器（null 安全）。 */
+    private static void stopTraceEchoTimer() {
+        if (traceEchoTimer != null) {
+            traceEchoTimer.stop();
+            traceEchoTimer = null;
+        }
+    }
+
+    /**
+     * 聚合组件页（AstTraceabilityView 批次追溯，组合层 composite 包）：三层谱系
+     * FG-2610-118 V6 缸体[成品] ← SF-2610-044 缸体毛坯[工序]（再上溯铝合金锭 A356）
+     * + 主轴钢[来料]；工序时间线五步（OP10 下料 → OP60 入库，序号槽「步骤 01」式）；
+     * 节点选择回显批号/工序/时间（getSelected 拉取式——V1 无内置详情面板，150ms
+     * 轮询演示外部联动；null 工序/时间以「—」占位）。
+     */
+    private static JComponent demoTraceabilityView() {
+        stopTraceEchoTimer();   // 页面重建（主题切换等）进入：上一实例的回显轮询必须停
+        final AstTraceabilityView view = new AstTraceabilityView();
+        view.setTrace(buildDemoTrace());
+        view.setTimeline(Arrays.asList(
+                AstMessages.get("demo.trace.step-1"), AstMessages.get("demo.trace.step-2"),
+                AstMessages.get("demo.trace.step-3"), AstMessages.get("demo.trace.step-4"),
+                AstMessages.get("demo.trace.step-5")));
+        // 节点选择回显：getSelected 拉取式轮询（150ms，pollSearch 同周期；身份比对防重复 setText）
+        final JLabel traceEcho = lbl(AstMessages.get("demo.trace.echo-init"));
+        final AstTraceabilityView.TraceNode[] lastSel = {null};
+        traceEchoTimer = new javax.swing.Timer(150, new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                AstTraceabilityView.TraceNode sel = view.getSelected();
+                if (sel == lastSel[0]) return;
+                lastSel[0] = sel;
+                if (sel == null) {
+                    traceEcho.setText(AstMessages.get("demo.trace.echo-init"));
+                    return;
+                }
+                String none = AstMessages.get("demo.trace.none");
+                traceEcho.setText(AstMessages.getFmt("demo.trace.echo", sel.getLot(),
+                        sel.getProcess() == null ? none : sel.getProcess(),
+                        sel.getTime() == null ? none : sel.getTime()));
+            }
+        });
+        traceEchoTimer.start();
+        fixed(view, 880, 560);
+        JPanel p = vstack();
+        p.add(section(AstMessages.get("demo.trace.section"),
+                row(null, lbl(AstMessages.get("demo.trace.hint-genealogy"))),
+                row(null, view),
+                row(null, lbl(AstMessages.get("demo.trace.hint-suffix"))),
+                row(null, lbl(AstMessages.get("demo.trace.hint-timeline"))),
+                row(null, lbl(AstMessages.get("demo.trace.hint-weight"))),
+                row(null, lbl(AstMessages.get("demo.trace.hint-select"))),
+                row(AstMessages.get("demo.common.ops"),
+                        lbl(AstMessages.get("demo.trace.echo-label")), traceEcho)
+        ));
+        return p;
+    }
+
+    /** 批次追溯演示样本：三层谱系（成品批 ← 工序批〔再上溯来料〕+ 来料批 ×2；
+     *  批号/日期为业务数据不翻译，工序复用 demo.trace.step-* 时间线步骤键）。 */
+    private static AstTraceabilityView.TraceNode buildDemoTrace() {
+        return new AstTraceabilityView.TraceNode("FG-2610-118",
+                AstMessages.get("demo.trace.mat-finished"), AstMessages.get("demo.trace.step-4"),
+                "2026-10-01", AstTraceabilityView.Kind.PRODUCT)
+                .upstream(new AstTraceabilityView.TraceNode("SF-2610-044",
+                        AstMessages.get("demo.trace.mat-blank"), AstMessages.get("demo.trace.step-2"),
+                        "2026-09-28", AstTraceabilityView.Kind.PROCESS)
+                        .upstream(new AstTraceabilityView.TraceNode("RM-2610-007",
+                                AstMessages.get("demo.trace.mat-ingot"), null,
+                                "2026-09-26", AstTraceabilityView.Kind.INCOMING)))
+                .upstream(new AstTraceabilityView.TraceNode("RM-2610-012",
+                        AstMessages.get("demo.trace.mat-steel"), null,
+                        "2026-09-27", AstTraceabilityView.Kind.INCOMING));
+    }
+
     private static JComponent demoCollapse() {
         JPanel p = vstack();
         // 高度自适应（用户反馈 2026-09-27「所有面板都展开后，展开面板高度自动减小，内容被截断」）：
@@ -7166,6 +7413,10 @@ public class ComponentShowcase {
                             // 组合层批三收尾 demo（2026-09-30）：SPC 分析页/设备监控墙两 Entry 关键词可检出
                             {"AstSpcAnalysisPage", "判异"}, {"AstSpcAnalysisPage", "规格限"},
                             {"AstDeviceMonitorView", "监控"}, {"AstDeviceMonitorView", "实时"},
+                            // 组合层批四收尾 demo（2026-10-01）：工单报工台/BOM 浏览器/批次追溯三 Entry 关键词可检出
+                            {"AstWorkOrderReportPage", "报工"}, {"AstWorkOrderReportPage", "工位"},
+                            {"AstBomExplorerView", "BOM"}, {"AstBomExplorerView", "物料清单"},
+                            {"AstTraceabilityView", "追溯"}, {"AstTraceabilityView", "谱系"},
                     };
                     for (String[] hit : newEntryHits) {
                         Entry ne = findEntry(hit[0]);
@@ -7186,6 +7437,12 @@ public class ComponentShowcase {
                     assert navPositions.containsKey("AstSpcAnalysisPage") : "搜索「SPC 分析」应命中 AstSpcAnalysisPage（聚合组件分类）";
                     buildMenu("设备监控");
                     assert navPositions.containsKey("AstDeviceMonitorView") : "搜索「设备监控」应命中 AstDeviceMonitorView（聚合组件分类）";
+                    buildMenu("工单报工");
+                    assert navPositions.containsKey("AstWorkOrderReportPage") : "搜索「工单报工」应命中 AstWorkOrderReportPage（聚合组件分类）";
+                    buildMenu("BOM 浏览");
+                    assert navPositions.containsKey("AstBomExplorerView") : "搜索「BOM 浏览」应命中 AstBomExplorerView（聚合组件分类）";
+                    buildMenu("批次追溯");
+                    assert navPositions.containsKey("AstTraceabilityView") : "搜索「批次追溯」应命中 AstTraceabilityView（聚合组件分类）";
                     buildMenu("");                         // 恢复全量导航键（⑤ 重建菜单会再次覆盖）
 
                     // ---- ② 根骨架 + 宿主窗口（ProgressOverlay 需要 JLayeredPane 祖先）----
