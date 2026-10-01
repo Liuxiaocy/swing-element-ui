@@ -22,6 +22,8 @@ import java.util.List;
  *   items.add(new AstTimeline.Item("2026-08-21", "P2 进行中", AstTimeline.Type.WARNING));
  *   AstTimeline tl = new AstTimeline(items);
  *   frame.add(tl);
+ *   tl.setItems(refreshed);                  // 批六 B3：整组替换（守卫同构造，布局/首选尺寸重算）
+ *   tl.addItem(new Item("2026-09-30", "验收", Type.DANGER));  // 尾部追加
  * }</pre>
  *
  * 设计：
@@ -115,8 +117,8 @@ public class AstTimeline extends AstDisplayComponent {
         public AstIcon.Type getIcon() { return icon; }
     }
 
-    /** 事件项列表（构造后不可变） */
-    private final List<Item> items;
+    /** 事件项列表（构造后可经 {@link #setItems}/{@link #addItem} 变更，变更走统一失效路径） */
+    private List<Item> items;
     /** 节点 X 坐标（距左侧） */
     private static final int NODE_X = 20;
     /** 无图标节点的直径 */
@@ -198,6 +200,64 @@ public class AstTimeline extends AstDisplayComponent {
                 cancelDescPopup();
             }
         });
+    }
+
+    // ==================== 批六 B3：可变 items（setItems 整组替换 / addItem 尾部追加） ====================
+
+    /**
+     * 整组替换事件项（批六 B3，spec §批六追加·B3）。
+     * 守卫口径与构造器一致：items 为 null、空或包含 null 元素均抛
+     * {@link IllegalArgumentException}（消息与构造器同串）；替换为入参的防御拷贝，
+     * 此后布局缓存作废、首选尺寸按新列表动态重算（{@link #getPreferredSize} 非
+     * 构造期定格），hover 通道随新长度对齐并复位，revalidate + repaint。
+     * 悬停中的「查看全部」气泡（若在显示）随替换收起——旧行索引语义已失效。
+     *
+     * @param newItems 新事件项列表，不可为 null、空或包含 null 元素
+     * @throws IllegalArgumentException 如果 newItems 或任一 item 为 null，或 newItems 为空
+     */
+    public void setItems(List<Item> newItems) {
+        if (newItems == null) throw new IllegalArgumentException("items must not be null");
+        if (newItems.isEmpty()) throw new IllegalArgumentException("items must not be empty");
+        for (Item it : newItems) if (it == null) throw new IllegalArgumentException("item must not be null");
+        this.items = new ArrayList<Item>(newItems);   // 整组替换内部列表引用（防御拷贝）
+        itemsChanged();
+    }
+
+    /**
+     * 尾部追加一个事件项（批六 B3）：同 {@link #setItems} 的失效路径——布局缓存作废、
+     * 首选尺寸重算、追加点 hover 通道注册、revalidate + repaint。既有行位置不动
+     * （追加不改变前缀布局结果）。
+     *
+     * @param item 追加的事件项，不可为 null
+     * @throws IllegalArgumentException 如果 item 为 null
+     */
+    public void addItem(Item item) {
+        if (item == null) throw new IllegalArgumentException("item must not be null");
+        items.add(item);
+        itemsChanged();
+    }
+
+    /**
+     * 项集合变更的公共失效路径（setItems/addItem 共用）：
+     * 布局缓存作废（{@link #ensureLayout} 按当前 items 重算——首选尺寸随之动态变化）+
+     * hover 通道对齐新长度（缺者按构造同式注册；全量进度复位 0——新列表行是别的条目，
+     * 旧 hover 淡染不得移植）+ revalidate/repaint。
+     */
+    private void itemsChanged() {
+        cancelDescPopup();   // 待触发/在显的「查看全部」气泡随内容变更收起（旧行索引语义已变）
+        anim.stopAll();   // 停掉进行中的 hover 过渡（缩列表后的多余尾通道此后不再被读取）
+        for (int i = 0; i < items.size(); i++) {
+            final int fi = i;
+            String ch = "hover_" + i;
+            if (!anim.has(ch)) {
+                anim.register(ch, theme().getAnimFast(), Easing::easeInOut,
+                        () -> itemDirtyBounds(fi));
+            }
+            anim.setProgress(ch, 0f);
+        }
+        layoutKey = null;   // 宽度+主题键失效 → ensureLayout 重算 itemTop/itemH/desc*/totalHeight
+        revalidate();
+        repaint();
     }
 
     /**
@@ -883,6 +943,85 @@ public class AstTimeline extends AstDisplayComponent {
                     dirty.x + dirty.width - 1, dirty.y + dirty.height - 1)
                     : "timeline hover 项带裁剪重绘应与整绘（同前帧）逐位一致";
             ht.anim.stopAll();
+        }
+
+        // ===== 批六 B3：可变 items（setItems 整组替换 / addItem 尾部追加，spec §批六追加·B3） =====
+        {
+            // 守卫：与构造同口径（null / 空 / 含 null 元素），失败不得污染现场
+            List<Item> b3Seed = new ArrayList<Item>();
+            b3Seed.add(new Item("2026-10-01", "种子", Type.INFO));
+            AstTimeline b3Mt = new AstTimeline(b3Seed);
+            int b3SeedH = b3Mt.getPreferredSize().height;   // 构造期已缓存种子布局
+            assert b3SeedH == rowNoDesc : "种子单条目高应为 token 行高, got " + b3SeedH;
+            try { b3Mt.setItems(null); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "setItems(null) 应 IAE"; threw = false;
+            try { b3Mt.setItems(new ArrayList<Item>()); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "setItems(空列表) 应 IAE"; threw = false;
+            List<Item> b3Bad = new ArrayList<Item>();
+            b3Bad.add(new Item("t", "x", Type.INFO));
+            b3Bad.add(null);
+            try { b3Mt.setItems(b3Bad); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "setItems(含 null 元素) 应 IAE"; threw = false;
+            try { b3Mt.addItem(null); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "addItem(null) 应 IAE"; threw = false;
+            assert b3Mt.getPreferredSize().height == b3SeedH : "守卫失败不得污染现场（应仍为种子高度）";
+
+            // 整组替换：首选尺寸/布局数组随新列表动态重算（非构造期定格——种子布局已被读定格在先）
+            AstTimeline b3Direct = new AstTimeline(items);  // 与上文 tl 同源三条目（2 无描述 + 1 单行描述）
+            b3Mt.setItems(items);
+            assert b3Mt.getPreferredSize().height == expectedH
+                    : "setItems 后首选高应按新三条目重算 " + expectedH
+                      + ", got " + b3Mt.getPreferredSize().height;
+            b3Mt.ensureLayout(440);
+            assert b3Mt.itemTop.length == items.size() : "布局数组长度应随新列表";
+            for (int i = 0; i < items.size(); i++) {
+                assert b3Mt.anim.has("hover_" + i) : "hover 通道应随新列表长度对齐 i=" + i;
+                assert b3Mt.anim.getProgress("hover_" + i) == 0f : "替换后 hover 进度应复位 i=" + i;
+            }
+
+            // 等价证明：构造 N 项 vs 种子构造 + setItems 同 N 项 —— 离屏渲染逐位一致
+            b3Direct.setSize(440, b3Direct.getPreferredSize().height);
+            java.awt.image.BufferedImage b3ImgDirect = new java.awt.image.BufferedImage(
+                    440, expectedH, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D b3Gd = b3ImgDirect.createGraphics();
+            try { b3Direct.paint(b3Gd); } finally { b3Gd.dispose(); }
+            b3Mt.setSize(440, b3Mt.getPreferredSize().height);
+            java.awt.image.BufferedImage b3ImgMut = new java.awt.image.BufferedImage(
+                    440, b3Mt.getPreferredSize().height, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D b3Gm = b3ImgMut.createGraphics();
+            try { b3Mt.paint(b3Gm); } finally { b3Gm.dispose(); }
+            assert AstTabs.samePixels(b3ImgDirect, b3ImgMut)
+                    : "构造 N 项 vs 种子构造+setItems(N) 默认渲染应逐位一致";
+
+            // addItem 尾部追加：高度 +1 行 + 1 组间距；尾项 DANGER 节点像素存在；尾行 hover 通道就绪
+            b3Mt.addItem(new Item("2026-10-12", "终检", Type.DANGER));
+            int b3AfterAddH = expectedH + theme().getSpaceLg() + rowNoDesc;
+            assert b3Mt.getPreferredSize().height == b3AfterAddH
+                    : "addItem 后高应增一行+组间距 " + b3AfterAddH
+                      + ", got " + b3Mt.getPreferredSize().height;
+            assert b3Mt.anim.has("hover_" + items.size()) : "追加行 hover 通道应注册";
+            b3Mt.setSize(440, b3Mt.getPreferredSize().height);
+            java.awt.image.BufferedImage b3ImgAdd = new java.awt.image.BufferedImage(
+                    440, b3AfterAddH, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D b3Ga = b3ImgAdd.createGraphics();
+            try { b3Mt.paint(b3Ga); } finally { b3Ga.dispose(); }
+            int b3TailTop = b3Mt.itemTop[items.size()];
+            int b3TailCY = b3TailTop + theme().getSpaceSm() + tfm.getHeight() / 2;
+            int b3TailPx = b3ImgAdd.getRGB(NODE_X, b3TailCY);
+            assert ((b3TailPx >>> 24) & 0xFF) > 120
+                    : "addItem 尾项节点应绘制, alpha=" + ((b3TailPx >>> 24) & 0xFF);
+            assert (b3TailPx & 0xFFFFFF) == (theme().getDanger().getRGB() & 0xFFFFFF)
+                    : "尾项节点应为 DANGER 色, got " + Integer.toHexString(b3TailPx & 0xFFFFFF);
+
+            // 往返幂等：再 setItems 回三条目 → 渲染仍与构造路径逐位一致
+            b3Mt.setItems(items);
+            assert b3Mt.getPreferredSize().height == expectedH : "往返替换后高应复原";
+            b3Mt.setSize(440, expectedH);
+            java.awt.image.BufferedImage b3ImgBack = new java.awt.image.BufferedImage(
+                    440, expectedH, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D b3Gb = b3ImgBack.createGraphics();
+            try { b3Mt.paint(b3Gb); } finally { b3Gb.dispose(); }
+            assert AstTabs.samePixels(b3ImgDirect, b3ImgBack) : "往返 setItems 渲染应与构造等价";
         }
 
         System.out.println("AstTimeline self-check OK");
