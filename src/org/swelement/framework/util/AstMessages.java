@@ -527,6 +527,9 @@ public final class AstMessages {
         DEFAULTS.put("demo.crudpage.create-title", "新增物料");
         DEFAULTS.put("demo.crudpage.deleted", "已删除 {0} 行（清单与分页已重载）");
         DEFAULTS.put("demo.crudpage.dirty-hint", "双击单元格改值提交 → 表尾出现脏条「N 行已修改」，提交/放弃各经确认后重载");
+        DEFAULTS.put("demo.crudpage.colpanel-on", "开启列设置");
+        DEFAULTS.put("demo.crudpage.colpanel-off", "关闭列设置");
+        DEFAULTS.put("demo.crudpage.colpanel-hint", "列设置面板（V2-1）：开启后工具栏出现「列设置」按钮 → 弹出列显示面板，勾掉列即时隐藏（数据不丢，恢复即回）；「恢复默认」一键回全显");
         DEFAULTS.put("demo.crudpage.echo-created", "新增：{0}");
         DEFAULTS.put("demo.crudpage.echo-deleted", "删除 {0} 行");
         DEFAULTS.put("demo.crudpage.echo-init", "操作回显区");
@@ -722,6 +725,12 @@ public final class AstMessages {
         DEFAULTS.put("demo.formdialog.section", "弹窗表单（Spec 驱动 · 校验闸 · SubmitListener 契约 · setAsync）");
         DEFAULTS.put("demo.formdialog.sync-btn", "同步提交（校验失败 → 补值 → 成功）");
         DEFAULTS.put("demo.formdialog.sync-hint", "名称留空点提交：校验失败不关窗（错误文案 + 首错聚焦）；补值再提交 → 成功 toast");
+        DEFAULTS.put("demo.formdialog.steps-btn", "分步表单");
+        DEFAULTS.put("demo.formdialog.steps-title", "新增物料（分步）");
+        DEFAULTS.put("demo.formdialog.step-basic", "基本信息");
+        DEFAULTS.put("demo.formdialog.step-confirm", "确认提交");
+        DEFAULTS.put("demo.formdialog.steps-echo", "分步提交：{0} × {1}");
+        DEFAULTS.put("demo.formdialog.steps-hint", "分步模式（V2-4）：setSteps 两步（基本信息/确认提交）——FieldSpec.step 标记归组；「下一步」逐步校验、末步提交走既有 onSubmit 契约（首错落非当前步自动跳回）");
         DEFAULTS.put("demo.icon.all", "全部图标（{0} 枚 · 每行 10 枚 · 中文名对照）");
         DEFAULTS.put("demo.icon.arrow-down", "向下箭头");
         DEFAULTS.put("demo.icon.arrow-left", "向左箭头");
@@ -939,7 +948,9 @@ public final class AstMessages {
         DEFAULTS.put("demo.kpiboard.section", "指标墙（4 列×3 卡 MES 看板 · 数值 400ms 滚动 · sparkline · delta 徽标 · setKpis 整组刷新）");
         DEFAULTS.put("demo.kpiboard.hint-scroll", "数值卡复用 Statistic 既有 400ms 滚动（0→目标起步）；「刷新数据」经 setKpis 整组替换，数值随机扰动后重放动画");
         DEFAULTS.put("demo.kpiboard.hint-badge", "delta 徽标 ▲/▼ 为 token 系 AA 派生色（ensureContrast 4.5:1：正=success 系、负=danger 系）；产量/出货/等级三卡可点击（toast）");
+        DEFAULTS.put("demo.kpiboard.hint-live", "实时通道（V2-2）：开关开 = setLiveSource 800ms 周期对 8 张数值卡 ±1% 扰动（走 Statistic 400ms 滚动）；关 = setLiveSource(null, 0) 停表；页面重建随组件 removeNotify 自熄");
         DEFAULTS.put("demo.kpiboard.refresh", "刷新数据");
+        DEFAULTS.put("demo.kpiboard.live", "实时更新");
         DEFAULTS.put("demo.kpiboard.click-toast", "点击卡片：{0}");
         DEFAULTS.put("demo.kpiboard.unit-pcs", "件");
         DEFAULTS.put("demo.kpiboard.unit-percent", "%");
@@ -1039,8 +1050,12 @@ public final class AstMessages {
         DEFAULTS.put("demo.masterview.hint-select", "点击左侧任一行 → 右侧按行渲染物料详情；键盘上下键 / 程序选择同一联动（内层 ListSelectionModel 三路统一）");
         DEFAULTS.put("demo.masterview.hint-renderer", "renderer 收（行号, 行值快照）：切行即换装、同值重选不重复渲染；抛异常 / 返回 null 保持旧详情不炸");
         DEFAULTS.put("demo.masterview.hint-boundary", "master 数据 V1 内存全量（setMasterData 防御性拷贝，行宽须匹配列数）；loader 通道留批三");
+        DEFAULTS.put("demo.masterview.hint-loader", "loader 模式（V2-3）：master 数据经 DataLoader 异步分页装载（80ms 模拟延迟、序号防串页、失败走 Notification 数据不动）；与内存模式互斥——后设者生效，回拨经 setMasterData 收回");
         DEFAULTS.put("demo.masterview.clear-sel", "清除选择");
         DEFAULTS.put("demo.masterview.clear-echo", "已清除选择（右侧回占位）");
+        DEFAULTS.put("demo.masterview.to-loader", "切异步装载");
+        DEFAULTS.put("demo.masterview.to-memory", "回内存模式");
+        DEFAULTS.put("demo.masterview.loader-echo", "已切 loader 模式：80ms 模拟延迟异步分页（默认页大小 10 → 2 页）");
         DEFAULTS.put("demo.masterview.select-echo", "已选中：{0}（{1}）");
         DEFAULTS.put("demo.masterview.echo-init", "操作回显区");
         DEFAULTS.put("demo.masterview.detail-title", "物料详情（{0}）");
@@ -1459,7 +1474,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.trace.echo-label", "选中节点：");
         DEFAULTS.put("demo.trace.hint-genealogy", "上区谱系树：根=中枢批次、children=upstreams 递归上溯，setTrace 构建后全展（成品批 ← 工序批 ← 来料批 ×2 三层）");
         DEFAULTS.put("demo.trace.hint-select", "节点选择回显（getSelected 拉取式——V1 无内置详情面板，回显区 150ms 轮询演示外部联动）");
-        DEFAULTS.put("demo.trace.hint-suffix", "Kind 经节点文案尾部后缀区分（[来料]/[工序]/[成品]——AstTree 无逐节点渲染定制，读源裁定）");
+        DEFAULTS.put("demo.trace.hint-suffix", "谱系节点真彩类型点（批六 B1 setNodeStyler 消费方）：来料=info / 工序=primary / 成品=success / 出货=warning——标签前缀位类型点 + 类型语义深墨；节点文案不带 [类型] 后缀（V1 后缀格式键 trace.kind.suffix 保留供外部复用）");
         DEFAULTS.put("demo.trace.hint-timeline", "下区工序时间线五步：步骤文案 → 标题、序号槽「步骤 01」式 → 时间戳、类型统一 PRIMARY；setTimeline 整体换装");
         DEFAULTS.put("demo.trace.hint-weight", "AstSplit 纵向 60/40（上谱系 / 下时间线）；空步骤列表回最小高占位（非 0 高）");
         DEFAULTS.put("demo.trace.mat-blank", "缸体毛坯");
@@ -2101,6 +2116,20 @@ public final class AstMessages {
         "masterview.load-error", "masterview.load-error-title",
     };
 
+    /** i18n 批 19 新增键（15；2026-10-01 批六消费方升级 demo V2 四节增强——CrudPage 列设置
+     *  开关 3 键 + KpiBoard 实时更新开关 2 键 + MasterDetailView 切异步开关 4 键 +
+     *  FormDialog 分步表单按钮 6 键；另改值 1 键 demo.trace.hint-suffix——追溯节点视觉从
+     *  文本后缀升级真彩类型点，非新增故不入本清单）：三包齐落断言用。 */
+    private static final String[] BATCH19_KEYS = {
+        "demo.crudpage.colpanel-on", "demo.crudpage.colpanel-off", "demo.crudpage.colpanel-hint",
+        "demo.kpiboard.hint-live", "demo.kpiboard.live",
+        "demo.masterview.hint-loader", "demo.masterview.to-loader",
+        "demo.masterview.to-memory", "demo.masterview.loader-echo",
+        "demo.formdialog.steps-btn", "demo.formdialog.steps-title",
+        "demo.formdialog.step-basic", "demo.formdialog.step-confirm",
+        "demo.formdialog.steps-echo", "demo.formdialog.steps-hint",
+    };
+
     /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 四级取值链 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
     public static void main(String[] args) {
         // ① zh 默认值（基础包 = zh-CN 内容）
@@ -2273,6 +2302,15 @@ public final class AstMessages {
                         get("demo.trace.none"), "2026-09-27"))
                 : "zh demo.trace.echo=" + getFmt("demo.trace.echo", "RM-2610-012",
                         get("demo.trace.none"), "2026-09-27");
+        // 批 19 锚点（批六消费方升级 demo V2 四节增强；数值槽传字符串防千位分组）
+        assert "开启列设置".equals(get("demo.crudpage.colpanel-on"))
+                && "实时更新".equals(get("demo.kpiboard.live"))
+                && "基本信息".equals(get("demo.formdialog.step-basic"))
+                : "zh 批 19 三节按钮/步骤名";
+        assert "分步提交：轴承座 × 18".equals(getFmt("demo.formdialog.steps-echo", "轴承座", "18"))
+                : "zh demo.formdialog.steps-echo=" + getFmt("demo.formdialog.steps-echo", "轴承座", "18");
+        assert get("demo.trace.hint-suffix").contains("真彩类型点")
+                : "zh demo.trace.hint-suffix 应已改值为真彩类型点描述, got " + get("demo.trace.hint-suffix");
         Locale zhDefault = getLocale();
         assert Locale.SIMPLIFIED_CHINESE.equals(zhDefault) : "默认 locale 应为 zh-CN: " + zhDefault;
 
@@ -2541,6 +2579,9 @@ public final class AstMessages {
         for (String k : BATCH18_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 18 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH19_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 19 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -2598,6 +2639,9 @@ public final class AstMessages {
         }
         for (String k : BATCH18_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 18 键不得为空串: " + k;
+        }
+        for (String k : BATCH19_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 19 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {

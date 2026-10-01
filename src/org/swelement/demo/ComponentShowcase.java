@@ -3758,7 +3758,8 @@ public class ComponentShowcase {
      * （80ms 模拟延迟 / 「模拟一次加载失败」触发 load-error Notification）+
      * FilterBar 声明筛选（物料名称 TEXT + 类型 SELECT + 更新日期 DATE）+
      * CRUD 三通道（onCreate → FormDialog 新增 / setRowEditor → 双击回填编辑 /
-     * setDeleteConfirm → 勾选删除确认）+ 单元格编辑脏条（提交/放弃）。
+     * setDeleteConfirm → 勾选删除确认）+ 单元格编辑脏条（提交/放弃）+
+     * 「列设置」开关（V2-1 setColumnPanelEnabled：工具栏列显示面板，勾掉列即时隐藏）。
      */
     private static JComponent demoCrudPage() {
         final String colCode = AstMessages.get("demo.crudpage.col-code");
@@ -3884,6 +3885,19 @@ public class ComponentShowcase {
             }
         });
 
+        // ---- 列设置面板开关（V2-1 演示）：开 = 工具栏出现「列设置」按钮 → Popover 列显示面板，
+        //      勾掉列即时隐藏（数据不丢，恢复即回）；关 = 撤按钮与面板（已隐藏列不自动恢复） ----
+        final boolean[] colPanelOn = {false};
+        final AstButton colBtn = new AstButton(AstMessages.get("demo.crudpage.colpanel-on"));
+        colBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                colPanelOn[0] = !colPanelOn[0];
+                page.setColumnPanelEnabled(colPanelOn[0]);
+                colBtn.setText(AstMessages.get(colPanelOn[0]
+                        ? "demo.crudpage.colpanel-off" : "demo.crudpage.colpanel-on"));
+            }
+        });
+
         page.setData(rows);
         fixed(page, 880, 470);
         JPanel p = vstack();
@@ -3893,7 +3907,8 @@ public class ComponentShowcase {
                 row(null, page),
                 row(null, lbl(AstMessages.get("demo.crudpage.toolbar-hint"))),
                 row(null, lbl(AstMessages.get("demo.crudpage.dirty-hint"))),
-                row(AstMessages.get("demo.common.ops"), modeBtn, failBtn, modeLbl, echo)
+                row(null, lbl(AstMessages.get("demo.crudpage.colpanel-hint"))),
+                row(AstMessages.get("demo.common.ops"), modeBtn, failBtn, colBtn, modeLbl, echo)
         ));
         return p;
     }
@@ -3996,13 +4011,40 @@ public class ComponentShowcase {
             }
         });
 
+        // ---- 分步表单（V2-4 演示）：setSteps 两步（基本信息/确认提交）——FieldSpec.step
+        //      标记归组（名称/类型 → 首步、数量 → 末步）；下一步逐步校验、末步走既有 onSubmit ----
+        final AstButton stepsBtn = new AstButton(AstMessages.get("demo.formdialog.steps-btn"));
+        stepsBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                final String stepBasic = AstMessages.get("demo.formdialog.step-basic");
+                final String stepConfirm = AstMessages.get("demo.formdialog.step-confirm");
+                AstDynamicForm.FieldSpec[] stepSpecs = {
+                        new AstDynamicForm.FieldSpec(colName, AstDynamicForm.InputType.TEXT)
+                                .required(true).step(stepBasic),
+                        new AstDynamicForm.FieldSpec(colType, AstDynamicForm.InputType.SELECT)
+                                .options(types).step(stepBasic),
+                        new AstDynamicForm.FieldSpec(colQty, AstDynamicForm.InputType.NUMBER)
+                                .defaultValue("18").step(stepConfirm)};
+                new AstFormDialog(AstMessages.get("demo.formdialog.steps-title"), stepSpecs)
+                        .setSteps(java.util.Arrays.asList(stepBasic, stepConfirm))
+                        .show(ownerOf(stepsBtn), new AstFormDialog.SubmitListener() {
+                            public boolean onSubmit(Map<String, String> values) {
+                                echo.setText(AstMessages.getFmt("demo.formdialog.steps-echo",
+                                        values.get(colName), values.get(colQty)));
+                                return true;
+                            }
+                        });
+            }
+        });
+
         JPanel p = vstack();
         p.add(section(AstMessages.get("demo.formdialog.section"),
                 row(null, lbl(AstMessages.get("demo.formdialog.contract-hint"))),
-                row(AstMessages.get("demo.common.ops"), syncBtn, editBtn, asyncBtn, echo),
+                row(AstMessages.get("demo.common.ops"), syncBtn, editBtn, asyncBtn, stepsBtn, echo),
                 row(null, lbl(AstMessages.get("demo.formdialog.sync-hint"))),
                 row(null, lbl(AstMessages.get("demo.formdialog.edit-hint"))),
-                row(null, lbl(AstMessages.get("demo.formdialog.async-hint")))
+                row(null, lbl(AstMessages.get("demo.formdialog.async-hint"))),
+                row(null, lbl(AstMessages.get("demo.formdialog.steps-hint")))
         ));
         return p;
     }
@@ -4123,7 +4165,9 @@ public class ComponentShowcase {
      * 聚合组件页（AstKpiBoard 指标墙，组合层 composite 包）：4 列×3 卡 MES 指标看板——
      * 数值卡（unit 后缀 + Statistic 既有 400ms 滚动）、valueText 直显卡、trend sparkline 卡、
      * delta 正负各一（+8.2/-0.4/-12.0/-0.08）；「刷新数据」按钮 setKpis 整组替换（数值随机
-     * 扰动后重放滚动动画，固定种子可复现）；产量/出货/等级三卡 onClick → Message toast。
+     * 扰动后重放滚动动画，固定种子可复现）；产量/出货/等级三卡 onClick → Message toast；
+     * 「实时更新」开关（V2-2）接 setLiveSource——800ms 周期 KpiValueSupplier 扰动 8 张
+     * 数值卡（关 = setLiveSource(null,0) 停表，页面重建随 removeNotify 自熄）。
      */
     private static JComponent demoKpiBoard() {
         // 演示状态：state[0] = 8 张 value 卡当前值（产量/良率/能耗/节拍/直通率/停机/出货/不良率），
@@ -4154,13 +4198,48 @@ public class ComponentShowcase {
                         new double[][]{state[1], state[2], state[3]}));   // 整组替换：清旧卡重建重放动画
             }
         });
+        // 「实时更新」开关（V2-2 演示）：开 = setLiveSource 800ms 周期对 8 张数值卡 ±1%
+        // 扰动（经 KpiValueSupplier 按标题取值，走 Statistic 既有 400ms 滚动）；关 =
+        // setLiveSource(null, 0) 显式停表。页面重建自熄：换页/主题切换重建 demo 面板时旧
+        // board 随面板卸载走 removeNotify 停表（V2-2 停表三路之二）——本节不直持 Timer，
+        // 无需 devicemonitor 式 stopXxxTimer 静态自熄（彼处 wall.updateMetric 直持 Timer 才需要）
+        final AstSwitch live = new AstSwitch();
+        final Map<String, Integer> liveIdx = new LinkedHashMap<String, Integer>();
+        liveIdx.put(AstMessages.get("demo.kpiboard.kpi-output"), 0);
+        liveIdx.put(AstMessages.get("demo.kpiboard.kpi-yield"), 1);
+        liveIdx.put(AstMessages.get("demo.kpiboard.kpi-energy"), 2);
+        liveIdx.put(AstMessages.get("demo.kpiboard.kpi-takt"), 3);
+        liveIdx.put(AstMessages.get("demo.kpiboard.kpi-fpy"), 4);
+        liveIdx.put(AstMessages.get("demo.kpiboard.kpi-downtime"), 5);
+        liveIdx.put(AstMessages.get("demo.kpiboard.kpi-shipment"), 6);
+        liveIdx.put(AstMessages.get("demo.kpiboard.kpi-defect"), 7);
+        live.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                if (live.isSelected()) {
+                    board.setLiveSource(new AstKpiBoard.KpiValueSupplier() {
+                        public double currentValue(String cardTitle) {
+                            Integer i = liveIdx.get(cardTitle);
+                            if (i == null) return 0d;   // valueText 卡（稼动率/在制/出勤/等级）：实时通道不改其直显
+                            int idx = i.intValue();
+                            state[0][idx] = round3(state[0][idx] * (1 + (rnd.nextDouble() * 0.02 - 0.01)));
+                            return state[0][idx];
+                        }
+                    }, 800);
+                } else {
+                    board.setLiveSource(null, 0);      // 停表路①：开关关闭显式停
+                }
+            }
+        });
+
         fixed(board, 880, 480);
         JPanel p = vstack();
         p.add(section(AstMessages.get("demo.kpiboard.section"),
                 row(null, lbl(AstMessages.get("demo.kpiboard.hint-scroll"))),
                 row(null, board),
                 row(null, lbl(AstMessages.get("demo.kpiboard.hint-badge"))),
-                row(AstMessages.get("demo.common.ops"), refreshBtn)
+                row(null, lbl(AstMessages.get("demo.kpiboard.hint-live"))),
+                row(AstMessages.get("demo.common.ops"), refreshBtn,
+                        lbl(AstMessages.get("demo.kpiboard.live")), live)
         ));
         return p;
     }
@@ -4220,7 +4299,9 @@ public class ComponentShowcase {
      * 聚合组件页（AstMasterDetailView 主从视图，组合层 composite 包）：物料主数据 12 行——
      * 左 master 三列表（编码/名称/类型，前六物料复用 CrudPage 键）单选，右 detail 经
      * setDetailRenderer 按行渲染 AstDescriptions（编码/名称/类型/备注跨两列）；初始右侧占位
-     * （masterview.placeholder），点击/键盘切行联动换装，「清除选择」setSelectedRawRow(-1) 回占位。
+     * （masterview.placeholder），点击/键盘切行联动换装，「清除选择」setSelectedRawRow(-1) 回占位；
+     * 「切异步」开关（V2-3）接 setMasterLoader——示例 DataLoader 80ms 延迟返回同数据切片，
+     * 底部分页器出现（页大小 10 → 2 页），回拨经 setMasterData 收回内存模式。
      */
     private static JComponent demoMasterDetailView() {
         final String colCode = AstMessages.get("demo.crudpage.col-code");
@@ -4267,6 +4348,42 @@ public class ComponentShowcase {
                 echo.setText(AstMessages.get("demo.masterview.clear-echo"));
             }
         });
+        // 「切异步」开关（V2-3 演示）：loader 模式——setMasterLoader 接内置示例 DataLoader
+        // （80ms 模拟延迟，快照读同一份 12 行数据切片；默认页大小 10 → 2 页，底部出现分页器，
+        // 序号防串页）；与 setMasterData 互斥、后设者生效——开关回拨经 setMasterData 收回内存模式
+        final boolean[] loaderMode = {false};
+        final AstButton loadBtn = new AstButton(AstMessages.get("demo.masterview.to-loader"),
+                AstButton.PRIMARY, true);
+        loadBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                loaderMode[0] = !loaderMode[0];
+                if (loaderMode[0]) {
+                    view.setMasterLoader(new DataLoader() {
+                        public DataLoader.PageResult load(int page, int pageSize,
+                                Map<String, Object> params) {
+                            try { Thread.sleep(80); }   // 模拟远程往返延迟
+                            catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
+                            List<Object[]> copy = new ArrayList<Object[]>();
+                            int total;
+                            synchronized (rows) {
+                                total = rows.size();
+                                int from = Math.min((page - 1) * pageSize, total);
+                                int to = Math.min(from + pageSize, total);
+                                for (Object[] r : rows.subList(from, to)) {
+                                    copy.add(r.clone());   // 行值快照（同数据切片）
+                                }
+                            }
+                            return new DataLoader.PageResult(copy, total);
+                        }
+                    });
+                    loadBtn.setText(AstMessages.get("demo.masterview.to-memory"));
+                    echo.setText(AstMessages.get("demo.masterview.loader-echo"));
+                } else {
+                    view.setMasterData(rows);   // 内存接管：loader 失效、分页器隐藏
+                    loadBtn.setText(AstMessages.get("demo.masterview.to-loader"));
+                }
+            }
+        });
         fixed(view, 880, 420);
         JPanel p = vstack();
         p.add(section(AstMessages.get("demo.masterview.section"),
@@ -4274,7 +4391,8 @@ public class ComponentShowcase {
                 row(null, view),
                 row(null, lbl(AstMessages.get("demo.masterview.hint-renderer"))),
                 row(null, lbl(AstMessages.get("demo.masterview.hint-boundary"))),
-                row(AstMessages.get("demo.common.ops"), clearBtn, echo)
+                row(null, lbl(AstMessages.get("demo.masterview.hint-loader"))),
+                row(AstMessages.get("demo.common.ops"), clearBtn, loadBtn, echo)
         ));
         return p;
     }
