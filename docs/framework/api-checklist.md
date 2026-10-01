@@ -12,7 +12,7 @@
 | README 索引 | `README.md` 组件表行（链接文档页或「—」） |
 | Showcase | `ComponentShowcase` 页内演示入口 |
 
-## 已覆盖（组件文档页 61 = 46 既有 + 2 新增（B3）+ 1（Table 收尾）+ 6（批次 B：Form/Cascader/Tree/Dialog/Message/MessageBox）+ 2（组合层 CrudPage/FormDialog，2026-09-30）+ 2（组合层批二 KpiBoard/MasterDetailView，2026-09-30）+ 2（组合层批三 SpcAnalysisPage/DeviceMonitorView，2026-09-30）；另有框架页 8 篇，含 README 索引）
+## 已覆盖（组件文档页 64 = 46 既有 + 2 新增（B3）+ 1（Table 收尾）+ 6（批次 B：Form/Cascader/Tree/Dialog/Message/MessageBox）+ 2（组合层 CrudPage/FormDialog，2026-09-30）+ 2（组合层批二 KpiBoard/MasterDetailView，2026-09-30）+ 2（组合层批三 SpcAnalysisPage/DeviceMonitorView，2026-09-30）+ 3（组合层批四 WorkOrderReportPage/BomExplorerView/TraceabilityView，2026-10-01）；另有框架页 8 篇，含 README 索引）
 
 图表族（19）：BarChart、LineChart、PieChart、Sparkline、RadarChart、ScatterChart、Gauge、
 Funnel、Heatmap、CalendarHeatmap、Treemap、SankeyChart、CandlestickChart、BoxPlotChart、
@@ -70,6 +70,18 @@ async-and-throttle、i18n、printing、custom-component。
   AA 语义表 + updateMetric 实时通道 + V1 边界）/ README 索引 ✓ /
   Showcase ✓（聚合组件·设备监控墙，8 设备 3 列 + 四态徽标 + 800ms 实时扰动 +
   FAULT 卡点击 toast）；
+- **AstWorkOrderReportPage**（批四）：selfCheck ✓（同上路径 woreport）/ 文档页 ✓
+  （workorderreportpage.md，三区结构 + API 表 + 校验与提交事务语义 + 未设工单行为 +
+  V1 边界）/ README 索引 ✓ / Showcase ✓（聚合组件·工单报工台，示例工单
+  WO-2026-0448 + 四工位三班组 + 预置三笔报工 + listener 回显 + 清空/重设工单切未设态）；
+- **AstBomExplorerView**（批四）：selfCheck ✓（同上路径 bomexplorerview）/ 文档页 ✓
+  （bomexplorerview.md，BomNode 链式 + 树表/详情/展开 API 表 + 类型推导语义 + V1
+  只读/用量不递归边界）/ README 索引 ✓ / Showcase ✓（聚合组件·BOM 浏览器，三层
+  7 节点树表 + 展开收起 + 自定义 renderer 回显 + 重灌 BOM）；
+- **AstTraceabilityView**（批四）：selfCheck ✓（同上路径 traceabilityview）/ 文档页 ✓
+  （traceabilityview.md，TraceNode 链式 + 谱系/时间线 API 表 + Kind 后缀语义 + V1
+  上溯单向边界）/ README 索引 ✓ / Showcase ✓（聚合组件·批次追溯，三层谱系 4 节点 +
+  五步时间线 + 节点选择回显）；
 - **AstFilterBar**：selfCheck ✓ / 文档页 —（无独立页，经 crudpage.md「FilterBar 联动」
   节覆盖规格/值类型/事件边界）/ README 索引 —/ Showcase ✓（经 CrudPage 节
   setFilterFields 声明接线真实实例化，TEXT/SELECT/DATE 三控件）；

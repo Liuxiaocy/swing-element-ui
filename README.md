@@ -87,6 +87,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | Avatar 头像 | — | Showcase·数据展示 |
 | Badge 角标 | [文档](docs/components/badge.md) | Showcase·数据展示 |
 | BarChart 柱状图 | [文档](docs/components/barchart.md) | Showcase·图表 |
+| BomExplorerView BOM 浏览器 | [文档](docs/components/bomexplorerview.md) | Showcase·聚合组件 |
 | BoxPlotChart 箱线图 | [文档](docs/components/boxplotchart.md) | Showcase·图表 |
 | Breadcrumb 面包屑 | [文档](docs/components/breadcrumb.md) | Showcase·导航 |
 | Button 按钮 | [文档](docs/components/button.md) | Showcase·表单 |
@@ -152,6 +153,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | TimePicker 时间选择 | [文档](docs/components/timepicker.md) | Showcase·表单 |
 | Timeline 时间线 | [文档](docs/components/timeline.md) | Showcase·数据展示 |
 | Tooltip 文字提示 | — | Showcase·反馈 |
+| TraceabilityView 批次追溯 | [文档](docs/components/traceabilityview.md) | Showcase·聚合组件 |
 | Transfer 穿梭框 | — | — |
 | Tree 树形控件 | — | — |
 | Treemap 矩形树图 | [文档](docs/components/treemap.md) | Showcase·图表 |
@@ -159,6 +161,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | WaferMap 晶圆图 | [文档](docs/components/wafermap.md) | Showcase·图表 |
 | WaterfallChart 瀑布图 | [文档](docs/components/waterfallchart.md) | Showcase·图表 |
 | Wizard 向导 | [文档](docs/components/wizard.md) | — |
+| WorkOrderReportPage 工单报工台 | [文档](docs/components/workorderreportpage.md) | Showcase·聚合组件 |
 
 ## 数据可视化 V5 变更注记
 
