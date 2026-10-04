@@ -239,6 +239,7 @@ public class AstTree extends AstInteractiveComponent {
         });
         addMouseListener(new MouseAdapter() {
             @Override public void mousePressed(MouseEvent e) {
+                if (!AstTree.this.isEnabled()) return;   // 二审：禁用态不可交互
                 Point p = e.getPoint();
                 int idx = rowAtPoint(p);
                 if (idx < 0 || idx >= flatRows.size()) return;

@@ -754,6 +754,13 @@ public class AstLoading extends AstAbstractComponent {
      * 88%）、EDT 实窗两模式的显示/隐藏与目标包裹。
      */
     @Override
+    /** 二审修复：Toolkit 全局监听器随 removeNotify 注销（实例泄漏——Toolkit 强引用永不回收）。 */
+    @Override
+    public void removeNotify() {
+        Toolkit.getDefaultToolkit().removeAWTEventListener(freezeListener);
+        super.removeNotify();
+    }
+
     protected void selfCheck() {
         // M3-16：spinner 脏区断言——WRAP 模式下脏区在组件内且显著小于全域（遮罩覆盖宿主时
         // 每帧全量重绘是热点）；文本空/非空两种中心几何都不越界

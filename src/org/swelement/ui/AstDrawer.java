@@ -157,7 +157,7 @@ public class AstDrawer {
             public void componentResized(java.awt.event.ComponentEvent e) {
                 card.placeIn(gp.getSize());
                 card.validate();
-                gp.removeComponentListener(this);
+                // 二审修复：去掉一次性自摘——后续 resize 仍需重排抽屉卡片
             }
         });
         card.placeIn(gp.getSize());

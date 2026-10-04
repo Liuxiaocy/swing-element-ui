@@ -116,7 +116,8 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
      * @param columns     显示列数（字符数）
      */
     public AstTextArea(String placeholder, int rows, int columns) {
-        this.placeholder = placeholder;
+        // null 占位符绘制 NPE 修复（二审）：字段归一（参数被内类引用不可重赋）
+        this.placeholder = placeholder == null ? "" : placeholder;
         setLayout(new BorderLayout());
         area = new JTextArea(rows, columns) {
             @Override protected void paintComponent(Graphics g) {

@@ -696,9 +696,19 @@ public class AstTransfer extends AstContainerComponent {
         super.onThemeUpdated(oldTheme, newTheme);
         // 标题/计数 JLabel 构建期快照色滞留修复（2026-10-05 审查）
         java.awt.Color tp = newTheme.getTextPrimary(), tr = newTheme.getTextRegular();
+        // 先递归刷标题色，再显式覆盖计数色（二审修复：上版顺序反了——递归把计数覆盖为 titlePrimary）
+        for (java.awt.Component c : getComponents()) refreshHeaderColors(c, tp);
         if (leftCount != null) leftCount.setForeground(tr);
         if (rightCount != null) rightCount.setForeground(tr);
-        for (java.awt.Component c : getComponents()) refreshHeaderColors(c, tp);
+        // 选中态配色同源刷新（二审新发现：构建期快照切主题后滞留）
+        if (leftList != null) {
+            leftList.setSelectionBackground(newTheme.getFillBase());
+            leftList.setSelectionForeground(newTheme.getTextPrimary());
+        }
+        if (rightList != null) {
+            rightList.setSelectionBackground(newTheme.getFillBase());
+            rightList.setSelectionForeground(newTheme.getTextPrimary());
+        }
         if (leftList != null) leftList.setBackground(newTheme.getFillBlank());
         if (rightList != null) rightList.setBackground(newTheme.getFillBlank());
     }

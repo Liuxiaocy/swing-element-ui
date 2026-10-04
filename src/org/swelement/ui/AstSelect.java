@@ -830,7 +830,9 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         KeyStroke up = KeyStroke.getKeyStroke(KeyEvent.VK_UP, 0);
         KeyStroke down = KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0);
         KeyStroke enter = KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0);
+        KeyStroke esc = KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0);
         if (popupShown) {
+            im.put(esc, "astselect-close");   // ESC 随弹层装卸（二审修复回归：构造期净空对遗留）
             im.put(up, "astselect-up");
             im.put(down, "astselect-down");
             im.put(enter, "astselect-enter");
@@ -842,6 +844,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                 fim.put(enter, "astselect-enter");
             }
         } else {
+            im.remove(esc);
             im.remove(up);
             im.remove(down);
             im.remove(enter);
@@ -895,10 +898,8 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         // Esc 收起（键盘可达性；不做焦点环，按项目约定）。
         // WHEN_ANCESTOR 而非 WHEN_FOCUSED：filterable 时焦点在内嵌 field（本组件子组件），
         // WHEN_FOCUSED 不命中（与下方 UP/DOWN/ENTER 的绑定条件同口径）
-        // ESC 装入移至 syncKbdBindings（2026-10-05 审查修复：构造期常驻=弹层关后仍劫持 Esc、
-        // 外层 Dialog/OptionPane 的取消语义失效；与 UP/DOWN/ENTER 同装卸纪律）
-        getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke("ESCAPE"), "astselect-close");
-        getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).remove(KeyStroke.getKeyStroke("ESCAPE"));
+        // ESC InputMap 装入在 syncKbdBindings（二审修复：上版 put 后立即 remove 为净空操作
+        // 且 syncKbdBindings 未加 ESC——弹层开态 Esc 完全失效的回归在此修正）
         getActionMap().put("astselect-close", new AbstractAction() {
             @Override public void actionPerformed(ActionEvent e) { hidePopup(); }
         });

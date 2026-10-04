@@ -811,10 +811,11 @@ public class AnimatedPopup extends JComponent {
      * @param dir     弹出方向
      */
     public void show(Component invoker, Direction dir) {
+        // 先 hide 再覆盖 invoker（同 show(x,y) 二审修复：show(dir) 上轮漏改——旧序摘错宿主监听器）
+        hidePopup();
         this.invoker = invoker;
         anchorByDirection = true;
         anchorDir = dir;
-        hidePopup();
         Window w = SwingUtilities.getWindowAncestor(invoker);
         if (!(w instanceof RootPaneContainer)) return;
         JLayeredPane lp = ((RootPaneContainer) w).getLayeredPane();

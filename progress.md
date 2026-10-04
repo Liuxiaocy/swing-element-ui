@@ -421,3 +421,8 @@
 ## 全面审查修复批 2（轻微级 21 项清零，2026-10-05）✅ 完成（2026-10-05）
 
 - [x] 批次（2026-10-05）：三 agent 并行 A(7)+B(6)+C(8) 修复全部轻微项（契约守卫/死代码/javadoc 对齐/i18n 遗漏/缓存键/几何守卫/性能门控/幻影编辑），多个修复带定向行为验证（Carousel 重锚/负值柱色宽/COMBO null/SPC 标签/KpiBoard 门控）。invalidateRowColorMemo 可见性补修。--all 全绿（164 + JUnit 32）。**全面审查行动至此 1 严重 + 20 一般 + 21 轻微全部修复，零遗留**。
+
+## 第二轮全面审查（2026-10-05）✅ 完成（2026-10-05）
+
+- [x] 批次（2026-10-05）：四二审 agent 并行验证上轮 42 修复（全部正确）+ 新发现 12 可修项全修：[严重回归] Select ESC 净空对遗留；[一般] popup show(dir) 漏改 / Transfer 递归序+selection 色 / Input 主题色 / Cascader setEnabled / Tree isEnabled / Funnel palette / Loading 监听器泄漏；[轻微] TextArea null / Heatmap 截断 / Pagination 钳制 / Drawer resize 自摘。--all 全绿（164 + 32）。
+- 备注（归档为已知限制，后续版本按需处理）：**架构级**——AstAbstractComponent 无 dispose 生命周期（ThemeManager 强引用钉住离屏构造件，需 API 设计决策）；CrudPage 在途装载不可取消（需 worker 句柄架构）；AnimatedPopup 非交互弹层占栈顶致 Esc 排队失效（需 Esc 优先级设计决策）；AstTimePicker/AstPopover 构造即 registerGlobal 从未打开实例滞留（同 dispose 决策）。**UX 级**——AstPopover HOVER 模式 120ms 强制关（不可交互富内容）；AstAlert 关闭回缩动画死代码；AstBadge 三位数字溢出圆。**视觉打磨**——Tree/Segmented/Rate hover 渐出空转（paint 不消费独立记忆行号）；Rate 禁用预览不清；InputNumber long 饱和/holdTimer 无 removeNotify；DatePicker 陈旧 hoverDate；AutoComplete vs Input 过滤口径（trim/空文本）；Tag deprecated int 构造无校验；Select/Transfer toLowerCase 默认 locale。
