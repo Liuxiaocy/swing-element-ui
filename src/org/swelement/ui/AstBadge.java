@@ -135,6 +135,10 @@ public class AstBadge extends AstDisplayComponent {
         anim.setProgress("pop", 1f); // 默认全显（对应原 scale=1f），dot/未触发 pop 时为满尺寸
     }
 
+    /**
+     * 禁用 Swing 绘制优化：角标浮层与内容组件有重叠，必须保证 Z 序绘制不被双缓冲
+     * 优化跳过。
+     */
     @Override
     public boolean isOptimizedDrawingEnabled() {
         return false;
@@ -355,16 +359,37 @@ public class AstBadge extends AstDisplayComponent {
      * 自定义布局管理器：content 填充 insets 内区域，overlay 填充整个 AstBadge（含 padding）以绘制角标。
      */
     private class FillLayout implements LayoutManager {
+        /**
+         * LayoutManager 空实现（本布局不按名约束，无操作）。
+         */
         public void addLayoutComponent(String name, Component comp) {}
+        /**
+         * LayoutManager 空实现（无操作）。
+         */
         public void removeLayoutComponent(Component comp) {}
 
+        /**
+         * 首选尺寸 = 宿主组件首选尺寸（内容撑起整体）。
+         *
+         * @param parent 宿主容器
+         * @return 组件首选尺寸
+         */
         public Dimension preferredLayoutSize(Container parent) {
             return getPreferredSize();
         }
+        /**
+         * 最小尺寸 = 宿主组件最小尺寸。
+         *
+         * @param parent 宿主容器
+         * @return 组件最小尺寸
+         */
         public Dimension minimumLayoutSize(Container parent) {
             return getMinimumSize();
         }
 
+        /**
+         * 布局：角标浮层铺满整个宿主（叠加层），内容组件填 insets 内区域（底层）。
+         */
         public void layoutContainer(Container parent) {
             Insets ins = parent.getInsets();
             int cw = parent.getWidth() - ins.left - ins.right;
@@ -626,6 +651,9 @@ public class AstBadge extends AstDisplayComponent {
         return n;
     }
 
+    /**
+     * 自检入口：执行 {@code selfCheck}。
+     */
     public static void main(String[] args) {
         new AstBadge().selfCheck();
     }

@@ -44,11 +44,19 @@ public class AstRadarChart extends AstChart {
 
     private Double maxOverride;
 
+    /**
+     * 创建空数据雷达图（{@code setChartData} 后开始渲染；preferredSize 走基类自治）。
+     */
     public AstRadarChart() { }
 
     // 不覆写 getPreferredSize（原固定 520×400）：基类 preferredSize 自治（spec §9.5）
     // 统一供数——有界父内填满可用区、无父兜底 480×320，子类覆写会使自治失效。
 
+    /**
+     * 用指定数据创建雷达图（委托 {@code setChartData} 触发首绘与入场动画）。
+     *
+     * @param d 图表数据（类目 = 各维，null 画空态）
+     */
     public AstRadarChart(ChartData d) { setChartData(d); }
 
     /** 全局锁定各维最大值（>0 且有限）。 */
@@ -60,6 +68,9 @@ public class AstRadarChart extends AstChart {
         repaint();
     }
 
+    /**
+     * 清除全局最大值锁定，恢复按各维数据自适应。
+     */
     public void clearMax() {
         maxOverride = null;
         repaint();
@@ -67,11 +78,21 @@ public class AstRadarChart extends AstChart {
 
     // ==================== 绘制 ====================
 
+    /**
+     * 轴边距恒 (0,0)：维度标签画在绘图区内（半径已为标签留 margin）。
+     *
+     * @param capFm caption 字体量测（未使用）
+     * @return (0,0)
+     */
     @Override
     protected Point axisInsets(FontMetrics capFm) {
         return new Point(0, 0); // 标签画在绘图区内（R 已为标签留 margin）
     }
 
+    /**
+     * 绘制雷达图：各维按本维最大值（或 {@code setMax} 全局锁定的上界）归一，逐系列画
+     * 多边形（半透明填充 + 描边，入场随进度展开）+ 同心环刻度线与维度标签。
+     */
     @Override
     protected void paintPlot(Graphics2D g2, Rectangle plot, float enterP, float tweenP) {
         ChartData d = getChartData();
@@ -180,6 +201,14 @@ public class AstRadarChart extends AstChart {
         }
     }
 
+    /**
+     * 悬停定位：按极角找最近维度轴、半径不超 R + 一行标签带的区域命中，tooltip 逐可
+     * 见系列列本维值（非有限值不入行）。
+     *
+     * @param px 指针 x（组件坐标）
+     * @param py 指针 y（组件坐标）
+     * @return 命中描述；维度不足/圆外/无数据返回 null
+     */
     @Override
     protected HoverInfo locateHover(int px, int py) {
         ChartData d = getChartData();
@@ -295,6 +324,12 @@ public class AstRadarChart extends AstChart {
         return java.util.Collections.emptyList();
     }
 
+    /**
+     * 非刷选消费方——坐标明细恒为空列表。
+     *
+     * @param indices 命中索引（本类型不会非空）
+     * @return 空列表
+     */
     @Override
     protected List<double[]> brushPoints(List<Integer> indices) {
         return java.util.Collections.emptyList();
@@ -302,6 +337,10 @@ public class AstRadarChart extends AstChart {
 
     // ==================== 自检 ====================
 
+    /**
+     * 断言自检（先全量复验基类 {@code selfCheck}）：各维顶点像素色与极角对位、环档
+     * 数值标签、setMax 全局锁定与维度归一、hover 等契约（禁动画确定性断言）。
+     */
     @Override
     protected void selfCheck() {
         super.selfCheck();
@@ -618,5 +657,8 @@ public class AstRadarChart extends AstChart {
         return false;
     }
 
+    /**
+     * 自检入口：执行 {@link #selfCheck}（样例数据在方法内构造）。
+     */
     public static void main(String[] args) { new AstRadarChart().selfCheck(); }
 }

@@ -286,6 +286,9 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
         });
         // T1：模型侧选择写入口（toggleSelectAll 等）→ 驱动内核选择（1.x「模型口驱动 UI」语义恢复）
         model.addSelectionListener(new AstTableModel.SelectionListener() {
+            /**
+             * 模型选择变化监听：模型侧写入口（toggleSelectAll 等）反向驱动内核选择（模型口驱动 UI 语义）。
+             */
             public void selectionChanged() { applyModelSelectionToCore(); }
         });
     }
@@ -633,6 +636,14 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
     public void setPasteListener(final PasteListener l) {
         if (l == null) { core.setPasteListener(null); return; }
         core.setPasteListener(new PasteListener() {
+            /**
+             * 粘贴事件转发：把内核回报的桥行区间换算为数据行区间后再回调业务监听器。
+             *
+             * @param rowCount 粘贴行数
+             * @param colCount 粘贴列数
+             * @param firstBridgeRow 受影响首行（桥行口径）
+             * @param lastBridgeRow 受影响末行（桥行口径）
+             */
             public void onPasted(int rowCount, int colCount, int firstBridgeRow, int lastBridgeRow) {
                 l.onPasted(rowCount, colCount,
                     dataRowOfBridgeRow(firstBridgeRow), dataRowOfBridgeRow(lastBridgeRow));
@@ -1720,6 +1731,12 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
                 menuA.close();
                 t9.setSelectedRow(-1);
                 t9.setRowExpandText(new Function<Integer, String>() {
+                    /**
+                     * 自检 P1-C④ 探针：展开详情文案（详情行不可选中断言）。
+                     *
+                     * @param r 数据行 raw 下标
+                     * @return 详情文案
+                     */
                     public String apply(Integer r) { return "详情#" + r; }
                 });
                 t9.getModel().toggleExpanded(0);
@@ -2452,6 +2469,17 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
                     new javax.swing.table.DefaultTableCellRenderer() {
                         private final AstSparkline spark = new AstSparkline();
                         { spark.setOpaque(false); }
+                        /**
+                         * 演示渲染器：double[] 单元格值喂给内嵌迷你趋势图（AstSparkline）并以之作为渲染组件。
+                         *
+                         * @param table 宿主表格
+                         * @param value 单元格值（double[] 时更新趋势数据）
+                         * @param isSelected 是否选中（未使用）
+                         * @param hasFocus 是否聚焦（未使用）
+                         * @param row 行下标（未使用）
+                         * @param column 列下标（未使用）
+                         * @return 迷你趋势图组件
+                         */
                         @Override
                         public java.awt.Component getTableCellRendererComponent(javax.swing.JTable table,
                                 Object value, boolean isSelected, boolean hasFocus, int row, int column) {
@@ -2552,6 +2580,14 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
             // commit：逐格通知 + 清覆盖层与标记
             final int[] p3commit = {0};
             p3t2.core.setCellEditListener(new AstTableCore.CellEditListener() {
+                /**
+                 * 自检 P3-T2 计数探针：commitDirtyRows 逐格通知计数。
+                 *
+                 * @param rawRow 数据行 raw 下标
+                 * @param leafCol 叶列下标
+                 * @param oldVal 编辑前值
+                 * @param newVal 编辑后值
+                 */
                 public void cellEdited(int rawRow, int leafCol, Object oldVal, Object newVal) { p3commit[0]++; }
             });
             p3t2.commitDirtyRows();
@@ -2597,6 +2633,14 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
                 final int[] v2ffire = {0};
                 final int[][] v2fargs = {{-1}, {-1}, {-1}, {-1}};   // 最近一次 rowCount/colCount/firstRow/lastRow
                 v2f.setPasteListener(new PasteListener() {
+                    /**
+                     * 自检探针：粘贴聚合回调计数并记录最近一次参数。
+                     *
+                     * @param rowCount 粘贴行数
+                     * @param colCount 粘贴列数
+                     * @param firstRow 受影响首行
+                     * @param lastRow 受影响末行
+                     */
                     public void onPasted(int rowCount, int colCount, int firstRow, int lastRow) {
                         v2ffire[0]++;
                         v2fargs[0][0] = rowCount; v2fargs[1][0] = colCount;
@@ -2869,6 +2913,14 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
                 : "undo 回原值后行应摘脏, got " + java.util.Arrays.toString(tb.getDirtyRows());
             final int[] tbEvents = {0};
             tb.core.setCellEditListener(new AstTableCore.CellEditListener() {
+                /**
+                 * 自检探针：无脏格 commit 不得产生空通知的计数基线。
+                 *
+                 * @param rawRow 数据行 raw 下标
+                 * @param leafCol 叶列下标
+                 * @param oldVal 编辑前值
+                 * @param newVal 编辑后值
+                 */
                 public void cellEdited(int rawRow, int leafCol, Object oldVal, Object newVal) { tbEvents[0]++; }
             });
             tb.commitDirtyRows();

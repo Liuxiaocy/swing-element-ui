@@ -26,6 +26,13 @@ public final class ChartPalette {
 
     private ChartPalette(Color[] colors) { this.colors = colors; }
 
+    /**
+     * 从主题解析 8 槽位色板（每槽位独立按四层回落：主题显式图表色 chartSeriesN →
+     * 前 5 槽位语义色 → 内置浅色默认表 → 深色主题扩展槽位提亮 20%）。
+     *
+     * @param theme 主题（null → IllegalArgumentException）
+     * @return 全槽位非 null 的色板实例
+     */
     public static ChartPalette resolve(Theme theme) {
         if (theme == null) throw new IllegalArgumentException("theme cannot be null");
         Color[] cs = new Color[SIZE];
@@ -44,6 +51,7 @@ public final class ChartPalette {
         return colors[Math.floorMod(index, colors.length)];
     }
 
+    /** 色板槽数（恒 {@link #SIZE}）。 */
     public int colorCount() { return colors.length; }
 
     /**
@@ -108,32 +116,57 @@ public final class ChartPalette {
 
         // ⑥ 主题显式覆写优先：匿名主题覆写 chartSeries1
         Theme custom = new Theme() {
+            /** 自检夹具主题名。 */
             public String getName() { return "chart-palette-test"; }
+            /** 夹具：语义色统一红（自检只关心 chartSeries1 显式覆写通道）。 */
             public Color getPrimary() { return Color.RED; }
+            /** 夹具：语义色统一红。 */
             public Color getSuccess() { return Color.RED; }
+            /** 夹具：语义色统一红。 */
             public Color getWarning() { return Color.RED; }
+            /** 夹具：语义色统一红。 */
             public Color getDanger() { return Color.RED; }
+            /** 夹具：语义色统一红。 */
             public Color getInfo() { return Color.RED; }
+            /** 夹具：文本色占位。 */
             public Color getTextPrimary() { return Color.BLACK; }
+            /** 夹具：文本色占位。 */
             public Color getTextRegular() { return Color.BLACK; }
+            /** 夹具：文本色占位。 */
             public Color getTextSecondary() { return Color.DARK_GRAY; }
+            /** 夹具：文本色占位。 */
             public Color getTextPlaceholder() { return Color.GRAY; }
+            /** 夹具：文本色占位。 */
             public Color getTextDisabled() { return Color.LIGHT_GRAY; }
+            /** 夹具：边框色占位。 */
             public Color getBorderBase() { return Color.GRAY; }
+            /** 夹具：边框色占位。 */
             public Color getBorderLight() { return Color.LIGHT_GRAY; }
+            /** 夹具：边框色占位。 */
             public Color getBorderLighter() { return Color.LIGHT_GRAY; }
+            /** 夹具：填充色占位。 */
             public Color getFillBlank() { return Color.WHITE; }
+            /** 夹具：填充色占位。 */
             public Color getFillBase() { return Color.WHITE; }
+            /** 夹具：填充色占位。 */
             public Color getFillLight() { return Color.WHITE; }
+            /** 夹具：圆角占位。 */
             public int getRadiusSmall() { return 2; }
+            /** 夹具：圆角占位。 */
             public int getRadiusBase() { return 4; }
+            /** 夹具：圆角占位。 */
             public int getRadiusLarge() { return 8; }
+            /** 夹具：字体占位。 */
             public java.awt.Font getFontSmall() { return new java.awt.Font("Dialog", 0, 12); }
+            /** 夹具：字体占位。 */
             public java.awt.Font getFontBase() { return new java.awt.Font("Dialog", 0, 14); }
+            /** 夹具：字体占位。 */
             public java.awt.Font getFontLarge() { return new java.awt.Font("Dialog", 0, 16); }
+            /** 夹具唯一有效通道：仅 chartSeries1 返回 MAGENTA（验证显式覆写最优先）。 */
             public Color getColor(String key) {
                 return "chartSeries1".equals(key) ? Color.MAGENTA : null;
             }
+            /** 夹具：无字体映射通道。 */
             public java.awt.Font getFont(String key) { return null; }
         };
         ChartPalette pc = resolve(custom);
@@ -167,5 +200,6 @@ public final class ChartPalette {
         return Math.sqrt(dr * dr + dg * dg + db * db);
     }
 
+    /** 自检入口：槽位回落序/语义色/区分度/循环取模/显式覆写/overlay 合成等断言。 */
     public static void main(String[] args) { selfCheck(); }
 }

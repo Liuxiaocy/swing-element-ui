@@ -575,6 +575,9 @@ public class AstTag extends AstDisplayComponent {
         System.out.println("AstTag self-check OK");
     }
 
+    /**
+     * 自检入口：对 PRIMARY 可关闭样例执行 {@code selfCheck}。
+     */
     public static void main(String[] args) {
         new AstTag("test", PRIMARY, false).selfCheck();
     }

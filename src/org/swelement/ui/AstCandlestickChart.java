@@ -52,12 +52,20 @@ public class AstCandlestickChart extends AstChart {
         }
     };
 
+    /**
+     * 创建空数据 K 线图：隐藏图例（单序列语义），入场时长沿用基类 token 注册。
+     */
     public AstCandlestickChart() {
         setLegendVisible(false);
         // enter 通道时长 = 基类 token 注册（getAnimSlow 慢档，评审中-4 收敛后基类即慢档，
         // 此前这里的显式覆写已冗余）
     }
 
+    /**
+     * 用指定行情数据创建 K 线图（委托 {@link #setCandleData} 挂监听并触发入场）。
+     *
+     * @param d K 线数据（null = 空态）
+     */
     public AstCandlestickChart(CandleData d) {
         this();
         setCandleData(d);
@@ -81,6 +89,9 @@ public class AstCandlestickChart extends AstChart {
         repaint();
     }
 
+    /**
+     * 当前 K 线数据（可能为 null）。
+     */
     public CandleData getCandleData() { return candles; }
 
     /** 涨跌配色模式（null 回退默认 CHINA，防后续比较歧义）。 */
@@ -89,6 +100,9 @@ public class AstCandlestickChart extends AstChart {
         repaint();
     }
 
+    /**
+     * 涨跌配色模式（CHINA 默认：涨 danger 红跌 success 绿；INTERNATIONAL 反之）。
+     */
     public ColorMode getColorMode() { return colorMode; }
 
     // ==================== 涨跌色 ====================
@@ -118,6 +132,12 @@ public class AstCandlestickChart extends AstChart {
 
     // ==================== 绘制 ====================
 
+    /**
+     * 轴边距：左 = 值轴全部刻度最宽格式化串 + 一格间距（负号防低估），底 = 单行类目带。
+     *
+     * @param capFm caption 字体量测
+     * @return (left, bottom) 边距（px）
+     */
     @Override
     protected Point axisInsets(FontMetrics capFm) {
         // 左：值轴最宽刻度文字 + spaceXs（AstBarChart 同口径——只量末档会低估负号宽）
@@ -138,6 +158,11 @@ public class AstCandlestickChart extends AstChart {
         return new Point(left, bottom);
     }
 
+    /**
+     * 绘制 K 线：类目遍历取缩放窗口子集 [from,to)（值域/刻度保持全量，y 轴不随窗口
+     * 跳动）；逐烛按涨跌色绘制影线与实体（十字星退化为影线），逐烛错峰渐入（全量归一
+     * stagger 保证长序列末项可见），hover 烛提亮。
+     */
     @Override
     protected void paintPlot(Graphics2D g2, Rectangle plot, float enterP, float tweenP) {
         CandleData d = getCandleData();
@@ -194,6 +219,14 @@ public class AstCandlestickChart extends AstChart {
         return Math.max(1, (int) Math.min(MAX_CANDLE_W, cs.bandExtent() * plot.width * CANDLE_BAND_RATIO));
     }
 
+    /**
+     * 悬停定位：缩放窗口子集内取最近类目带中心（窗外位置吸附窗内最近类目），tooltip
+     * 列开/高/低/收与相对开盘的涨跌幅（open=0 按 0 防除零，色随烛色）。
+     *
+     * @param px 指针 x（组件坐标）
+     * @param py 指针 y（组件坐标）
+     * @return 命中描述；无数据/未命中返回 null
+     */
     @Override
     protected HoverInfo locateHover(int px, int py) {
         CandleData d = getCandleData();
@@ -236,6 +269,12 @@ public class AstCandlestickChart extends AstChart {
         return java.util.Collections.emptyList();
     }
 
+    /**
+     * 非刷选消费方——坐标明细恒为空列表。
+     *
+     * @param indices 命中索引（本类型不会非空）
+     * @return 空列表
+     */
     @Override
     protected List<double[]> brushPoints(List<Integer> indices) {
         return java.util.Collections.emptyList();
@@ -243,6 +282,10 @@ public class AstCandlestickChart extends AstChart {
 
     // ==================== 自检 ====================
 
+    /**
+     * 断言自检（先全量复验基类 {@code selfCheck}）：阳/阴线实体与影线像素色、十字星
+     * 退化、涨跌配色模式互换、缩放窗口、hover 行为与文字对比度等契约（禁动画确定性断言）。
+     */
     @Override
     protected void selfCheck() {
         super.selfCheck(); // ⑦ 基类行为全量复验
@@ -505,5 +548,8 @@ public class AstCandlestickChart extends AstChart {
                 && Math.abs(b - c.getBlue()) <= 30;
     }
 
+    /**
+     * 自检入口：执行 {@link #selfCheck}（样例数据在方法内构造）。
+     */
     public static void main(String[] args) { new AstCandlestickChart().selfCheck(); }
 }

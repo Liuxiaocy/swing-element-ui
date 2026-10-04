@@ -46,10 +46,26 @@ public class AstPopover extends AstAbstractComponent {
     private static final int HOVER_SHOW_DELAY = 200;
     private static final int HOVER_HIDE_DELAY = 120;
 
+    /**
+     * 构造气泡卡片（默认触发按钮文案 Popover）。
+     *
+     * @param title 卡片标题
+     * @param body  卡片内容组件
+     * @param dir   弹出方向
+     */
     public AstPopover(String title, JComponent body, AnimatedPopup.Direction dir) {
         this(title, body, dir, null);
     }
 
+    /**
+     * 构造气泡卡片：注册全局弹出层并以自建 AstButton 为触发器（hover/click 触发）。
+     *
+     * @param title       卡片标题（null 抛 IAE）
+     * @param body        卡片内容组件（null 抛 IAE）
+     * @param dir         弹出方向（null 抛 IAE）
+     * @param triggerText 触发按钮文案（null 回落 Popover）
+     * @throws IllegalArgumentException title/body/dir 为 null
+     */
     public AstPopover(String title, JComponent body, AnimatedPopup.Direction dir, String triggerText) {
         if (title == null) throw new IllegalArgumentException("title must not be null");
         if (body == null) throw new IllegalArgumentException("body must not be null");
@@ -100,6 +116,11 @@ public class AstPopover extends AstAbstractComponent {
         // CLICK 模式
         if (isButton && c instanceof AstButton) {
             ((AstButton) c).addActionListener(new ActionListener() {
+                /**
+                 * AstButton 宿主 CLICK 触发：切换气泡显隐。
+                 *
+                 * @param e 动作事件（未使用）
+                 */
                 public void actionPerformed(ActionEvent e) {
                     if (trigger == Trigger.CLICK) toggle();
                 }
@@ -244,6 +265,11 @@ public class AstPopover extends AstAbstractComponent {
     private void scheduleHoverShow() {
         cancelHoverShow();
         hoverShowTimer = new Timer(HOVER_SHOW_DELAY, new ActionListener() {
+            /**
+             * 悬停显示定时到期：宿主仍在层级且未打开时弹出气泡（移出 / 隐藏场景不开）。
+             *
+             * @param e 动作事件（未使用）
+             */
             public void actionPerformed(ActionEvent e) {
                 hoverShowTimer = null;
                 // 计时到期时宿主可能已被移出层级/隐藏（审核 F11）——此时 show 会把弹层
@@ -269,6 +295,11 @@ public class AstPopover extends AstAbstractComponent {
     private void scheduleHoverHide() {
         cancelHoverHide();
         hoverHideTimer = new Timer(HOVER_HIDE_DELAY, new ActionListener() {
+            /**
+             * 悬停隐藏定时到期：打开状态则收起气泡。
+             *
+             * @param e 动作事件（未使用）
+             */
             public void actionPerformed(ActionEvent e) {
                 hoverHideTimer = null;
                 if (open) hidePopover();
@@ -383,6 +414,10 @@ public class AstPopover extends AstAbstractComponent {
         }
     }
 
+    /**
+     * 断言自检：构造/setTitle/setBody/setTrigger/wrap 的 null IAE、标题内容热更新、
+     * EDT 实窗弹出与关闭刷新。
+     */
     @Override
     protected void selfCheck() {
         boolean threw = false;
@@ -518,6 +553,9 @@ public class AstPopover extends AstAbstractComponent {
 
         System.out.println("AstPopover self-check OK");
     }
+    /**
+     * 自检入口：执行 {@link #selfCheck}。
+     */
     public static void main(String[] args) {
         new AstPopover("test", new JLabel("body"), AnimatedPopup.Direction.BELOW).selfCheck();
     }

@@ -119,6 +119,10 @@ public class AstSegmented extends AstInteractiveComponent {
     @Override
     protected boolean isToggleMode() { return false; }
 
+    /**
+     * 初始化：基准字号走主题 token，注册 segHover（hover 段淡灰底）与 selSlide
+     * （选中底滑动）两个带脏区的动画通道，安装按下选中/hover 跟踪监听。
+     */
     @Override
     protected void initComponent() {
         super.initComponent();
@@ -131,6 +135,11 @@ public class AstSegmented extends AstInteractiveComponent {
         anim.register("selSlide", theme().getAnimBase(), Easing::easeInOut, this::selSlideDirtyBounds);
         // 鼠标：按下选中、移动跟踪 hover 段
         addMouseListener(new MouseAdapter() {
+            /**
+             * 按下（仅左键、启用态）：命中段即选中。
+             *
+             * @param e 鼠标事件
+             */
             @Override
             public void mousePressed(MouseEvent e) {
                 if (!isEnabled() || !SwingUtilities.isLeftMouseButton(e)) return;
@@ -138,6 +147,11 @@ public class AstSegmented extends AstInteractiveComponent {
                 if (idx >= 0) setSelectedIndex(idx);
             }
 
+            /**
+             * 移出：清 hover 段（禁用时忽略）。
+             *
+             * @param e 鼠标事件（未使用）
+             */
             @Override
             public void mouseExited(MouseEvent e) {
                 if (!isEnabled()) return;
@@ -145,6 +159,11 @@ public class AstSegmented extends AstInteractiveComponent {
             }
         });
         addMouseMotionListener(new java.awt.event.MouseMotionAdapter() {
+            /**
+             * 移动：跟踪 hover 段变化。
+             *
+             * @param e 鼠标事件
+             */
             @Override
             public void mouseMoved(MouseEvent e) {
                 updateHover(segmentAt(e.getX()));
@@ -152,6 +171,11 @@ public class AstSegmented extends AstInteractiveComponent {
         });
         // 键盘：← / → 切换选中段（两端钳制）
         addKeyListener(new KeyAdapter() {
+            /**
+             * 键盘：← / → 切换选中段（两端钳制）并消耗事件。
+             *
+             * @param e 按键事件
+             */
             @Override
             public void keyPressed(KeyEvent e) {
                 if (!isEnabled() || segments.isEmpty()) return;
@@ -347,6 +371,9 @@ public class AstSegmented extends AstInteractiveComponent {
         return new Dimension(totalWidth(), tierHeight());
     }
 
+    /**
+     * 最小尺寸 = 首选尺寸（分段控件不压缩）。
+     */
     @Override
     public Dimension getMinimumSize() { return getPreferredSize(); }
 
@@ -456,6 +483,9 @@ public class AstSegmented extends AstInteractiveComponent {
         }
     }
 
+    /**
+     * 启停控件：禁用时静默清空 hover 段并把 hover 过渡进度归零（不触发动画）。
+     */
     @Override
     public void setEnabled(boolean enabled) {
         super.setEnabled(enabled);
@@ -527,6 +557,10 @@ public class AstSegmented extends AstInteractiveComponent {
 
     // ==================== 绘制 ====================
 
+    /**
+     * 自绘分段控件：整体胶囊轨道 + 选中底随 selSlide 通道在段间滑动 + 未选中段
+     * hover 淡灰叠加 + 图标/文字（选中态主色）。
+     */
     @Override
     protected void paintComponent(Graphics g) {
         int w = getWidth(), h = getHeight();

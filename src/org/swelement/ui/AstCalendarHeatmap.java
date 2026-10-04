@@ -40,6 +40,13 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
     /** Less/More 图例开关（评审批 D：补齐 AstHeatmap 同款图例）。 */
     private boolean legendEnabled = true;
 
+    /**
+     * 构造日历热力图：注册 fade 入场通道、装载数据与色阶，并安装 hover 单元格描边监听
+     * （对照 AstHeatmap 的 hover 反馈）。
+     *
+     * @param data 日期→值映射（null 拒绝，见 {@link #setData}）
+     * @param scale 连续色阶（null 拒绝，见 {@link #setColorScale}）
+     */
     public AstCalendarHeatmap(CalendarHeatmapData data, ColorScale scale) {
         anim.register("fade", theme().getAnimSlow(), Easing::easeOut);
         setData(data);
@@ -63,6 +70,9 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
 
     /** 图例开关。 */
     public void setLegendEnabled(boolean b) { this.legendEnabled = b; repaint(); }
+    /**
+     * 图例开关（Less/More 色标带，默认 true）。
+     */
     public boolean isLegendEnabled() { return legendEnabled; }
 
     /**
@@ -99,6 +109,12 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
         return new Point(col, row);
     }
 
+    /**
+     * 替换日期数据并重放 fade 入场动画。
+     *
+     * @param d 新数据（null 抛 IAE）
+     * @throws IllegalArgumentException d 为 null
+     */
     public final void setData(CalendarHeatmapData d) {
         if (d == null) throw new IllegalArgumentException("data cannot be null");
         this.data = d;
@@ -106,14 +122,26 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
         repaint();
     }
 
+    /**
+     * 替换连续色阶并重绘。
+     *
+     * @param s 新色阶（null 抛 IAE）
+     * @throws IllegalArgumentException s 为 null
+     */
     public final void setColorScale(ColorScale s) {
         if (s == null) throw new IllegalArgumentException("scale cannot be null");
         this.scale = s;
         repaint();
     }
 
+    /**
+     * 当前日期数据（构造/setData 原样返回）。
+     */
     public CalendarHeatmapData getData() { return data; }
 
+    /**
+     * 当前色阶（构造/setColorScale 原样返回）。
+     */
     public ColorScale getColorScale() { return scale; }
 
     /** 当周周一（纯函数）。 */
@@ -121,6 +149,10 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
         return d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
     }
 
+    /**
+     * 首选尺寸：按 20 周基准宽 × 7 行（周一开头）+ 星期/月份标签带 + Less/More 图例带
+     * 推导，格子基准取「caption 字高 + 2」下限。
+     */
     @Override
     public Dimension getPreferredSize() {
         int weeks = 20; // 基准展示宽度（20 周），容器可拉伸按实际数据铺满
@@ -130,6 +162,11 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
         return new Dimension(8 + weeks * (cell + GAP) + 24, 14 + 7 * (cell + GAP) + 18 + 16);
     }
 
+    /**
+     * 自绘日历格：按容器动态缩放格子边长（上限 26px、下限字高 + 2），零值/无数据画
+     * 可辨淡灰底、有值经色阶着色（整体随 fade 淡入），月份标签带 + 星期标签带 + 可选
+     * Less/More 色标图例。
+     */
     @Override
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
@@ -253,6 +290,10 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
 
     // ==================== 自检 ====================
 
+    /**
+     * 断言自检：alignToMonday 纯数学（周三/周一对齐）、禁动画离屏渲染下格子颜色映射、
+     * 零值/未来日期绘制口径与图例几何。
+     */
     @Override
     protected void selfCheck() {
         // alignToMonday 纯数学
@@ -461,6 +502,9 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
         return n;
     }
 
+    /**
+     * 自检入口：确保默认主题后对样例数据执行 {@link #selfCheck}。
+     */
     public static void main(String[] args) {
         org.swelement.core.theme.ThemeManager.ensureDefaultTheme();
         CalendarHeatmapData d = new CalendarHeatmapData();

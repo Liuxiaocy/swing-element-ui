@@ -156,54 +156,210 @@ public class ElementLightTheme implements Theme {
     }
 
     // 语义色
+    /**
+     * 主色 #409EFF（Element 蓝）：主要按钮、链接、聚焦状态的语义色源。
+     *
+     * @return 主色常量（浅暗主题同值，保证品牌一致）
+     */
     public Color getPrimary() { return PRIMARY; }
+    /**
+     * 成功色 #67C23A：成功提示、完成操作的语义色。
+     *
+     * @return 成功色常量（浅暗主题同值）
+     */
     public Color getSuccess() { return SUCCESS; }
+    /**
+     * 警告色 #E6A23C：警告提示、需注意操作的语义色。
+     *
+     * @return 警告色常量（浅暗主题同值）
+     */
     public Color getWarning() { return WARNING; }
+    /**
+     * 危险色 #F56C6C：错误状态、删除等危险操作的语义色；作正文红字时须改用
+     * {@link #getDangerText()}（本值对白底仅 2.90:1 不达 AA）。
+     *
+     * @return 危险色常量（浅暗主题同值）
+     */
     public Color getDanger() { return DANGER; }
+    /**
+     * 信息色 #909399：中性信息提示；浅色下按 fillBlank（白底）校准 AA，
+     * 绘制在更亮的底色上需另行校验对比度。
+     *
+     * @return 信息色常量
+     */
     public Color getInfo() { return INFO; }
 
     // 文字色
+    /**
+     * 主文字色 #303133：标题、重要信息文字（浅色主题最深层文字）。
+     *
+     * @return 主文字色常量
+     */
     public Color getTextPrimary() { return TEXT_PRIMARY; }
+    /**
+     * 常规文字色 #606266：正文内容文字。
+     *
+     * @return 常规文字色常量
+     */
     public Color getTextRegular() { return TEXT_REGULAR; }
+    /**
+     * 次要文字色 #909399：辅助说明、时间戳等次要文字。
+     *
+     * @return 次要文字色常量
+     */
     public Color getTextSecondary() { return TEXT_SECONDARY; }
+    /**
+     * 占位文字色 #C0C4CC：输入框占位文本（弱化文字，不承担正文对比度义务）。
+     *
+     * @return 占位文字色常量
+     */
     public Color getTextPlaceholder() { return TEXT_PLACEHOLDER; }
+    /**
+     * 禁用文字色 #C0C4CC：禁用状态文字（与占位同档弱化）。
+     *
+     * @return 禁用文字色常量
+     */
     public Color getTextDisabled() { return TEXT_DISABLED; }
 
     // 边框色
+    /**
+     * 基础边框色 #DCDFE6：输入框、卡片等常规描边。
+     *
+     * @return 基础边框色常量
+     */
     public Color getBorderBase() { return BORDER_BASE; }
+    /**
+     * 浅色边框 #E4E7ED：分割线、次级边框。
+     *
+     * @return 浅色边框色常量
+     */
     public Color getBorderLight() { return BORDER_LIGHT; }
+    /**
+     * 更浅边框 #EBEEF5：极淡分割线、背景性描边。
+     *
+     * @return 更浅边框色常量
+     */
     public Color getBorderLighter() { return BORDER_LIGHTER; }
 
     // 填充色
+    /**
+     * 空白填充 #FFFFFF：页面、卡片、弹窗背景（浅色主题即纯白，也是对比度校准基准底）。
+     *
+     * @return 空白填充色常量
+     */
     public Color getFillBlank() { return FILL_BLANK; }
+    /**
+     * 基础填充 #F5F7FA：表格斑马纹、次级背景。
+     *
+     * @return 基础填充色常量
+     */
     public Color getFillBase() { return FILL_BASE; }
+    /**
+     * 浅色填充 #FAFAFA：悬停、选中状态的弱化底色。
+     *
+     * @return 浅色填充色常量
+     */
     public Color getFillLight() { return FILL_LIGHT; }
 
     // 圆角
+    /**
+     * 小圆角 2px：标签、徽章等小尺寸组件。
+     *
+     * @return 2（px，浅暗主题一致）
+     */
     public int getRadiusSmall() { return RADIUS_SMALL; }
+    /**
+     * 基础圆角 4px：按钮、输入框等常规组件。
+     *
+     * @return 4（px，浅暗主题一致）
+     */
     public int getRadiusBase() { return RADIUS_BASE; }
+    /**
+     * 大圆角 8px：卡片、弹窗等大尺寸组件。
+     *
+     * @return 8（px，浅暗主题一致）
+     */
     public int getRadiusLarge() { return RADIUS_LARGE; }
 
     // 字体
+    /**
+     * 小号字体 14px PLAIN：辅助/说明文字（caption 档的字号来源）。
+     *
+     * @return 小号字体常量（CJK 回退族）
+     */
     public Font getFontSmall() { return FONT_SMALL; }
+    /**
+     * 基础字体 16px PLAIN：正文文字（body 档的字号来源）。
+     *
+     * @return 基础字体常量（CJK 回退族）
+     */
     public Font getFontBase() { return FONT_BASE; }
+    /**
+     * 大号字体 18px PLAIN：标题文字（title 档的字号来源）。
+     *
+     * @return 大号字体常量（CJK 回退族）
+     */
     public Font getFontLarge() { return FONT_LARGE; }
 
     // 派生 token 覆写（static final 字段；值与接口默认公式逐位一致，ThemeManager.selfCheck 锚定）
+    /**
+     * 危险文字色（红字文本）：浅色默认公式派生值 #BE5454——danger #F56C6C 对
+     * 白底仅 2.90:1，向黑混合至派生网格最浅合格值（4.58:1 达 AA）；
+     * 以 static final 字段构造期一次算好（perf 2026-09-29），值与接口默认公式逐位一致。
+     *
+     * @return 危险文字色常量（#BE5454）
+     */
     @Override
     public Color getDangerText() { return DANGER_TEXT; }
+    /**
+     * 主色淡染填充面（map token）：light 分支历史字面值 #ECF5FF——文字按钮
+     * hover 淡染、菜单 active 填充共用；static final 覆写，值与接口默认公式逐位一致。
+     *
+     * @return 主色淡染填充常量（#ECF5FF）
+     */
     @Override
     public Color getPrimaryFillTint() { return PRIMARY_FILL_TINT; }
+    /**
+     * 主色淡染描边（map token）：light 分支历史字面值 #C6E2FF；static final 覆写，
+     * 值与接口默认公式逐位一致。
+     *
+     * @return 主色淡染描边常量（#C6E2FF）
+     */
     @Override
     public Color getPrimaryBorderTint() { return PRIMARY_BORDER_TINT; }
+    /**
+     * 主色深文字变体（map token）：light 分支历史字面值 #1D6FB5（白底 5.0:1），
+     * primary 作文字时的 AA 替代（原生 primary 仅 2.78:1）。
+     *
+     * @return 主色深文字常量（#1D6FB5）
+     */
     @Override
     public Color getPrimaryTextDeep() { return PRIMARY_TEXT_DEEP; }
+    /**
+     * 深色 tooltip 表面 #303133：Effect.DARK 专用，明暗主题同取深底
+     * （light 下用深底是有意的样式选择而非主题跟随）。
+     *
+     * @return 深色 tooltip 表面常量（#303133）
+     */
     @Override
     public Color getTooltipDarkBg() { return TOOLTIP_DARK_BG; }
+    /**
+     * 深色 tooltip 文字：白色，对 #303133 约 12.6:1（AA 富余）。
+     *
+     * @return 深色 tooltip 文字常量（WHITE）
+     */
     @Override
     public Color getTooltipDarkFg() { return TOOLTIP_DARK_FG; }
 
     // hover/press 表面派生（值键 LRU 缓存，公式同接口默认：hover=lighten 20%、press=darken 90%）
+    /**
+     * 悬停态表面派生：lighten(surface, 0.2f) 向亮 20%（Radiance 体块感模型，
+     * 文字/边框 token 不参与派生）；按 ARGB 值键 LRU 缓存（上限 32，
+     * paint 期同面重复派生免分配），结果与接口默认公式逐位一致。
+     *
+     * @param surface 表面基准色（有限 token 集：fillBlank/fillBase/派生底等）
+     * @return 悬停态表面色（命中缓存时返回同一实例）
+     */
     @Override
     public Color hoverSurface(Color surface) {
         int key = surface.getRGB();
@@ -216,6 +372,13 @@ public class ElementLightTheme implements Theme {
         }
     }
 
+    /**
+     * 按下态表面派生：darken(surface, 0.9f) 等比压暗 10%（体块感公式的暗向操作）；
+     * 值键 LRU 缓存机制同 {@link #hoverSurface}，结果与接口默认公式逐位一致。
+     *
+     * @param surface 表面基准色（有限 token 集）
+     * @return 按下态表面色（命中缓存时返回同一实例）
+     */
     @Override
     public Color pressSurface(Color surface) {
         int key = surface.getRGB();
@@ -366,6 +529,12 @@ public class ElementLightTheme implements Theme {
         System.out.println("ElementLightTheme self-check OK");
     }
 
+    /**
+     * 自检入口：执行 {@code selfCheck()} 断言全部 token 值与派生契约
+     * （用法：{@code java -ea org.swelement.core.theme.ElementLightTheme}）。
+     *
+     * @param args 命令行参数（未使用）
+     */
     public static void main(String[] args) {
         selfCheck();
     }

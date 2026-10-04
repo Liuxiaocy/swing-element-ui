@@ -54,6 +54,12 @@ public final class ScreenLayer {
         }
     }
 
+    /**
+     * 为宿主窗口创建屏幕级浮层（每窗口一个 ScreenLayer，由调用方持有）。
+     *
+     * @param owner 宿主窗口（浮层随其关闭自动 dispose；可为 null = 无主独立浮层）
+     * @return 新建的浮层宿主实例
+     */
     public static ScreenLayer forOwner(Window owner) { return new ScreenLayer(owner); }
 
     /** 当前设备是否支持逐像素透明（不支持时本类退回不透明白底）。

@@ -297,30 +297,55 @@ public final class ElementTheme {
         try {
             // 构造一个不同主色的主题，注册并切换
             org.swelement.core.theme.Theme brand = new org.swelement.core.theme.Theme() {
+                /** 探测主题名（注册/切换/恢复现场用）。 */
                 public String getName() { return "probe-brand"; }
+                /** 探测主题唯一特化项：主色改红色（便捷 getter 跟随切换的探针）。 */
                 public Color getPrimary() { return new Color(0xFF0000); }
+                /** 其余通道原样转发原主题。 */
                 public Color getSuccess() { return original.getSuccess(); }
+                /** 其余通道原样转发原主题。 */
                 public Color getWarning() { return original.getWarning(); }
+                /** 其余通道原样转发原主题。 */
                 public Color getDanger()  { return original.getDanger(); }
+                /** 其余通道原样转发原主题。 */
                 public Color getInfo()    { return original.getInfo(); }
+                /** 其余通道原样转发原主题。 */
                 public Color getTextPrimary()    { return original.getTextPrimary(); }
+                /** 其余通道原样转发原主题。 */
                 public Color getTextRegular()    { return original.getTextRegular(); }
+                /** 其余通道原样转发原主题。 */
                 public Color getTextSecondary()  { return original.getTextSecondary(); }
+                /** 其余通道原样转发原主题。 */
                 public Color getTextPlaceholder(){ return original.getTextPlaceholder(); }
+                /** 其余通道原样转发原主题。 */
                 public Color getTextDisabled()   { return original.getTextDisabled(); }
+                /** 其余通道原样转发原主题。 */
                 public Color getBorderBase()     { return original.getBorderBase(); }
+                /** 其余通道原样转发原主题。 */
                 public Color getBorderLight()    { return original.getBorderLight(); }
+                /** 其余通道原样转发原主题。 */
                 public Color getBorderLighter()  { return original.getBorderLighter(); }
+                /** 其余通道原样转发原主题。 */
                 public Color getFillBlank()      { return original.getFillBlank(); }
+                /** 其余通道原样转发原主题。 */
                 public Color getFillBase()       { return original.getFillBase(); }
+                /** 其余通道原样转发原主题。 */
                 public Color getFillLight()      { return original.getFillLight(); }
+                /** 其余通道原样转发原主题。 */
                 public int  getRadiusSmall()     { return original.getRadiusSmall(); }
+                /** 其余通道原样转发原主题。 */
                 public int  getRadiusBase()      { return original.getRadiusBase(); }
+                /** 其余通道原样转发原主题。 */
                 public int  getRadiusLarge()     { return original.getRadiusLarge(); }
+                /** 其余通道原样转发原主题。 */
                 public Font getFontSmall()       { return original.getFontSmall(); }
+                /** 其余通道原样转发原主题。 */
                 public Font getFontBase()        { return original.getFontBase(); }
+                /** 其余通道原样转发原主题。 */
                 public Font getFontLarge()       { return original.getFontLarge(); }
+                /** 探测主题无显式色通道。 */
                 public Color getColor(String k)  { return null; }
+                /** 探测主题无显式字体通道。 */
                 public Font  getFont(String k)   { return null; }
             };
             org.swelement.core.theme.ThemeManager.registerTheme(brand);
@@ -526,6 +551,7 @@ public final class ElementTheme {
             this.ratioBits = ratioBits;
         }
 
+        /** 值相等判定：三个键分量（两色 ARGB + 阈值位模式）全等。 */
         @Override
         public boolean equals(Object o) {
             if (!(o instanceof ContrastKey)) return false;
@@ -534,6 +560,7 @@ public final class ElementTheme {
                     && ratioBits == k.ratioBits;
         }
 
+        /** 标准混合哈希：31×(31×colorArgb + referenceArgb) + ratioBits。 */
         @Override
         public int hashCode() {
             return 31 * (31 * colorArgb + referenceArgb) + ratioBits;
@@ -545,6 +572,7 @@ public final class ElementTheme {
      *  远低于被缓存掉的迭代计算本身。 */
     private static final LinkedHashMap<ContrastKey, Color> ENSURE_CONTRAST_MEMO =
             new LinkedHashMap<ContrastKey, Color>(64, 0.75f, true) {
+                /** LRU 淘汰：访问序 LinkedHashMap 上限 {@code ENSURE_CONTRAST_MEMO_MAX}，超出淘汰最久未用条目。 */
                 @Override
                 protected boolean removeEldestEntry(Map.Entry<ContrastKey, Color> eldest) {
                     return size() > ENSURE_CONTRAST_MEMO_MAX;

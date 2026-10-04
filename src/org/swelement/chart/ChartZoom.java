@@ -51,18 +51,25 @@ public final class ChartZoom {
         }
     }
 
+    /** 窗口起点（归一化，∈[0, 1−{@link #MIN_WINDOW}]）。 */
     public double getStart() { return start; }
 
+    /** 窗口终点（归一化，∈[{@link #MIN_WINDOW}, 1]）。 */
     public double getEnd() { return end; }
 
+    /** 窗宽 = end − start（≥ {@link #MIN_WINDOW}）。 */
     public double getWindowSize() { return end - start; }
 
+    /** 是否为默认全窗 [0,1]（reset 后的状态）。 */
     public boolean isDefault() { return start <= 0d && end >= 1d; }
 
+    /** 重置为全窗 [0,1]（经 {@link #setRange}，会触发通知）。 */
     public void reset() { setRange(0d, 1d); }
 
+    /** 注册区间变更监听（同一监听可重复注册，回调多次）。 */
     public void addListener(ZoomListener l) { listeners.add(l); }
 
+    /** 注销监听（未注册时无操作）。 */
     public void removeListener(ZoomListener l) { listeners.remove(l); }
 
     // ==================== 自检（关键断言） ====================
@@ -107,5 +114,6 @@ public final class ChartZoom {
         System.out.println("ChartZoom self-check OK");
     }
 
+    /** 自检入口：钳制/交换/最小窗宽滑移/通知语义/非有限值拒绝等断言。 */
     public static void main(String[] args) { selfCheck(); }
 }

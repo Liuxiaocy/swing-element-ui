@@ -17,10 +17,22 @@ public final class XYSeries {
     private boolean visible = true;
     private Color overrideColor;
 
+    /**
+     * 以变参点集创建系列。
+     *
+     * @param name   系列名（null → IllegalArgumentException）
+     * @param points 点集（每个为 {x,y} 或 {x,y,size}，其他长度/null 点 → IllegalArgumentException）
+     */
     public XYSeries(String name, double[]... points) {
         this(name, toList(points));
     }
 
+    /**
+     * 以点列表创建系列（内部逐点克隆拷贝，隔离外部修改）。
+     *
+     * @param name   系列名（null → IllegalArgumentException）
+     * @param points 点列表（元素长度校验同变参构造；传 null 列表 = 空系列）
+     */
     public XYSeries(String name, List<double[]> points) {
         if (name == null) throw new IllegalArgumentException("name cannot be null");
         this.name = name;
@@ -42,8 +54,14 @@ public final class XYSeries {
         points.add(p.clone());
     }
 
+    /** 系列名（图例与按名查找用）。 */
     public String getName() { return name; }
 
+    /**
+     * 改系列名。
+     *
+     * @param name 新名（null → IllegalArgumentException）
+     */
     public void setName(String name) {
         if (name == null) throw new IllegalArgumentException("name cannot be null");
         this.name = name;
@@ -52,20 +70,25 @@ public final class XYSeries {
     /** 不可变视图；元素为内部数组的活引用，需拷贝用 {@link #getPoint(int)}。 */
     public List<double[]> getPoints() { return Collections.unmodifiableList(points); }
 
+    /** 点数。 */
     public int size() { return points.size(); }
 
     /** 返回第 i 点的拷贝。越界抛 IndexOutOfBoundsException。 */
     public double[] getPoint(int i) { return points.get(i).clone(); }
 
+    /** 全量替换点集（清空后逐点克隆写入；非法长度 → IllegalArgumentException）。 */
     public void setPoints(double[]... points) {
         this.points.clear();
         if (points != null) for (double[] p : points) addPoint(p);
     }
 
+    /** 是否可见（图例开关；不可见系列不参与绘制）。 */
     public boolean isVisible() { return visible; }
 
+    /** 设置可见性（不触发通知，变更由 XYChartData 粗粒度口径统一）。 */
     public void setVisible(boolean visible) { this.visible = visible; }
 
+    /** 覆盖色（null = 使用色板/主题色）。 */
     public Color getOverrideColor() { return overrideColor; }
 
     /** null = 使用色板色。 */
@@ -118,5 +141,6 @@ public final class XYSeries {
         System.out.println("XYSeries self-check OK");
     }
 
+    /** 自检入口：点长度校验/拷贝隔离/不可变视图/可见性与覆盖色读写等断言。 */
     public static void main(String[] args) { selfCheck(); }
 }

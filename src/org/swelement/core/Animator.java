@@ -91,6 +91,7 @@ public class Animator {
     /** 全局启用/禁用动画（无障碍、远程桌面、自动化测试）。禁用时动画直接跳终值。须在 EDT 上调用（非线程安全）。 */
     public static void setAnimationsEnabled(boolean b) { enabled = b; }
 
+    /** 全局动画开关现状（默认读系统属性 swelement.animation；禁用时动画直接跳终值）。 */
     public static boolean isAnimationsEnabled() { return enabled; }
 
     /**
@@ -312,6 +313,7 @@ public class Animator {
         // 1. go 注册到共享时钟，tickAll 推进，lastValue 连续
         final float[] got = {Float.NaN};
         Animator a = new Animator(200, Easing::easeOut, new Animator.Listener() {
+            /** 自检监听：记录最近一帧插值（场景 1 连续性与场景 2 续接无跳变探针）。 */
             public void update(float v) { got[0] = v; }
         });
         a.go(0f, 1f);
@@ -342,6 +344,7 @@ public class Animator {
 
         // 4. go(from,to,cb) 正常完成回调
         Animator b = new Animator(80, Easing::linear, new Animator.Listener() {
+            /** 自检监听：场景 4 只关心完成回调，帧值丢弃。 */
             public void update(float v) { }
         });
         b.go(0f, 1f, new Runnable() { public void run() { fired[0] = true; } });
@@ -356,6 +359,7 @@ public class Animator {
             final float[] got2 = {Float.NaN};
             final boolean[] fired2 = {false};
             Animator c = new Animator(200, Easing::easeOut, new Animator.Listener() {
+                /** 自检监听：场景 5 断言禁用模式直接落终值。 */
                 public void update(float v) { got2[0] = v; }
             });
             int before = clock.activeCount();
@@ -371,6 +375,7 @@ public class Animator {
         // 6. playTo 未启动过的实例：直接落终值
         final float[] got3 = {Float.NaN};
         Animator d = new Animator(200, Easing::linear, new Animator.Listener() {
+            /** 自检监听：场景 6 断言未启动实例 playTo 直接落终值。 */
             public void update(float v) { got3[0] = v; }
         });
         d.playTo(0.5f);
@@ -380,6 +385,7 @@ public class Animator {
         final float[] got4 = {Float.NaN};
         final boolean[] fired3 = {false};
         Animator e = new Animator(200, Easing::easeOut, new Animator.Listener() {
+            /** 自检监听：场景 7 断言 playTo 结转回调与终值。 */
             public void update(float v) { got4[0] = v; }
         });
         e.go(0f, 1f, new Runnable() { public void run() { fired3[0] = true; } });
@@ -399,6 +405,7 @@ public class Animator {
         final float[] got5 = {Float.NaN};
         final boolean[] fired4 = {false};
         Animator f = new Animator(200, Easing::linear, new Animator.Listener() {
+            /** 自检监听：场景 8 断言禁用模式 playTo 触发结转回调。 */
             public void update(float v) { got5[0] = v; }
         });
         f.go(0f, 1f, new Runnable() { public void run() { fired4[0] = true; } });
@@ -415,6 +422,7 @@ public class Animator {
             //    先禁用再 go(cb)——回调被 go 的同步完成消费一次；随后的 playTo 不重复触发、不注册时钟。
             final int[] fired5 = {0};
             Animator g = new Animator(200, Easing::linear, new Animator.Listener() {
+                /** 自检监听：场景 9 只断言 fire-once 回调计数，帧值丢弃。 */
                 public void update(float v) { }
             });
             g.go(0f, 1f, new Runnable() { public void run() { fired5[0]++; } });
@@ -431,6 +439,7 @@ public class Animator {
         // 10. 退化 go(x,x) 后续接：fullDistance 被钳到 1e-6，时长必须封顶 base（而非 base×remaining/1e-6 天文数字）
         final float[] got6 = {Float.NaN};
         Animator h = new Animator(200, Easing::linear, new Animator.Listener() {
+            /** 自检监听：场景 10 断言退化 fullDistance 后 playTo 时长封顶 base。 */
             public void update(float v) { got6[0] = v; }
         });
         h.go(0.5f, 0.5f);
@@ -447,6 +456,7 @@ public class Animator {
         // 11. 循环动画：值周期回绕、stop 生效、cycle-break 停在边界
         final float[] loopV = {Float.NaN};
         Animator loop = new Animator(100, Easing::linear, new Animator.Listener() {
+            /** 自检监听：场景 11 断言循环帧值回绕在 [0,1)。 */
             public void update(float v) { loopV[0] = v; }
         });
         loop.goLoop(100);
@@ -459,6 +469,7 @@ public class Animator {
         assert clock.activeCount() == 0 || !loop.isRunning() : "循环停止后应注销时钟";
 
         Animator loop2 = new Animator(50, Easing::linear, new Animator.Listener() {
+            /** 自检监听：场景 11 后半断言 cycle-break 停在周期内相位。 */
             public void update(float v) { loopV[0] = v; }
         });
         loop2.goLoop(50);
@@ -473,5 +484,6 @@ public class Animator {
         System.out.println("Animator self-check OK");
     }
 
+    /** 自检入口：续接连续性/时长缩放/完成回调/禁用开关/时钟注册平衡等 11 组断言。 */
     public static void main(String[] args) throws Exception { selfCheck(); }
 }

@@ -350,6 +350,11 @@ public class AstKpiBoard extends AstContainerComponent {
         return cards.isEmpty() ? empty.getPreferredSize() : grid.getPreferredSize();
     }
 
+    /**
+     * 最小尺寸 = 首选尺寸：KPI 墙内容（等高卡栅格或空态）不可压缩，小于自然尺寸时由外层布局兜底。
+     *
+     * @return 与 {@link #getPreferredSize()} 相同
+     */
     @Override
     public Dimension getMinimumSize() { return getPreferredSize(); }
 
@@ -432,6 +437,12 @@ public class AstKpiBoard extends AstContainerComponent {
         /** 写入全墙统一高（仅放大不缩小）。 */
         void setUniformHeight(int h) { this.uniformH = h; }
 
+        /**
+         * 首选尺寸：自然首选与全墙统一高取大者（仅放大不缩小；AstGrid 按 preferred 高落位，
+         * 行内/跨行等高由此达成，宽保持自然）。
+         *
+         * @return 可能已抬高至 uniformH 的首选尺寸
+         */
         @Override
         public Dimension getPreferredSize() {
             Dimension d = super.getPreferredSize();
@@ -474,6 +485,11 @@ public class AstKpiBoard extends AstContainerComponent {
             return String.format(Locale.CHINA, "%.1f%%", Math.abs(pct));
         }
 
+        /**
+         * 首选尺寸：三角宽 + XS 间隙 + 文字宽（fontSmall 度量 {@code %.1f%%}），高 = 字体行高。
+         *
+         * @return 徽标行首选尺寸
+         */
         @Override
         public Dimension getPreferredSize() {
             FontMetrics fm = getFontMetrics(ThemeManager.getCurrent().getFontSmall());
@@ -482,9 +498,21 @@ public class AstKpiBoard extends AstContainerComponent {
                     fm.getHeight());
         }
 
+        /**
+         * 最小 = 首选（自绘徽标行不可压缩）。
+         *
+         * @return getPreferredSize()
+         */
         @Override
         public Dimension getMinimumSize() { return getPreferredSize(); }
 
+        /**
+         * 自绘徽标：AA 派生墨色（对卡底 overlaySurface，正负色向 success/danger 系）画
+         * ▲/▼ 手绘三角（垂直居中于文字行）+ {@code %.1f%%} 文字（CHINA locale）；
+         * -ea 下断言对比度。
+         *
+         * @param g 目标画笔
+         */
         @Override
         protected void paintComponent(Graphics g) {
             super.paintComponent(g);
@@ -529,11 +557,26 @@ public class AstKpiBoard extends AstContainerComponent {
 
         FixedTextFormat(String text) { this.text = text; }
 
+        /**
+         * 固定串格式化：忽略传入数值，追加构造期固定文本（valueText 直显模式专用）。
+         *
+         * @param obj 待格式化对象（忽略）
+         * @param toAppendTo 追加目标缓冲
+         * @param pos 字段位置（未使用）
+         * @return toAppendTo（追加固定串后返回）
+         */
         @Override
         public StringBuffer format(Object obj, StringBuffer toAppendTo, FieldPosition pos) {
             return toAppendTo.append(text);
         }
 
+        /**
+         * 解析恒成功：整体消费 source 并返回构造期固定串（展示型回读口径）。
+         *
+         * @param source 源字符串
+         * @param status 解析位置游标（置为全部消费）
+         * @return 构造期固定串
+         */
         @Override
         public Object parseObject(String source, ParsePosition status) {
             status.setIndex(source.length());
@@ -548,12 +591,27 @@ public class AstKpiBoard extends AstContainerComponent {
 
         UnitFormat(String unit) { this.unit = unit; }
 
+        /**
+         * 单位后缀格式化：数字按 CHINA 千分位格式化后追加空格 + 单位。
+         *
+         * @param obj 待格式化的数值对象
+         * @param toAppendTo 追加目标缓冲
+         * @param pos 字段位置（未使用）
+         * @return toAppendTo（追加结果后返回）
+         */
         @Override
         public StringBuffer format(Object obj, StringBuffer toAppendTo, FieldPosition pos) {
             toAppendTo.append(number.format(obj)).append(' ').append(unit);
             return toAppendTo;
         }
 
+        /**
+         * 解析委托数字部分（单位后缀不参与回读——展示型 Format 口径）。
+         *
+         * @param source 源字符串
+         * @param status 解析位置游标
+         * @return 数字值（Number）
+         */
         @Override
         public Object parseObject(String source, ParsePosition status) {
             return number.parseObject(source, status);
@@ -569,6 +627,11 @@ public class AstKpiBoard extends AstContainerComponent {
         new AstKpiBoard(2).selfCheck();
     }
 
+    /**
+     * 自检：EDT 上跑 {@code runSelfCheck}（几何/像素探针/AA/替换计数等），异常聚拢为
+     * RuntimeException 抛出；随后在主线程跑 V2-2 实时通道子检
+     * {@code runLiveSourceSelfCheck}（EDT 计时器事件需主线程让路休眠）。
+     */
     @Override
     protected void selfCheck() {
         final Throwable[] err = {null};

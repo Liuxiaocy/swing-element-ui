@@ -80,6 +80,11 @@ public class AstPagination extends AstAbstractComponent {
      * borderBase token，随主题实时切换。</p>
      */
     private final JTextField jumper = new JTextField(3) {
+        /**
+         * 跳页输入框自绘：paintJumper 绘制边框 / 底色（字段已透明，LAF 仅画文字）。
+         *
+         * @param g 画布
+         */
         @Override
         protected void paintComponent(Graphics g) {
             paintJumper(g, this);
@@ -409,6 +414,11 @@ public class AstPagination extends AstAbstractComponent {
             setFont(tierFont(tier));
             if (page > 0) {
                 addMouseListener(new MouseAdapter() {
+                    /**
+                     * 页码按钮点击：启用时跳转到该按钮的目标页。
+                     *
+                     * @param e 鼠标事件（未使用）
+                     */
                     public void mousePressed(MouseEvent e) { if (!isEnabled()) return; setCurrentPage(page); }
                 });
             }
@@ -427,14 +437,25 @@ public class AstPagination extends AstAbstractComponent {
             setPreferredSize(new Dimension(page > 0 ? TIER_BTN_W[tier] : TIER_BTN_W[tier] - 4, tierBtnH(tier)));
             if (page > 0) {
                 addMouseListener(new MouseAdapter() {
+                    /**
+                     * 箭头按钮（prev/next）点击：启用时跳转到目标页（首尾页按钮禁用）。
+                     *
+                     * @param e 鼠标事件（未使用）
+                     */
                     public void mousePressed(MouseEvent e) { if (!isEnabled()) return; setCurrentPage(page); }
                 });
             }
         }
 
+        /**
+         * 页码按钮非 toggle 语义（active 由当前页判定，不锁按下态）。
+         */
         @Override
         protected boolean isToggleMode() { return false; }
 
+        /**
+         * 按钮无独立自检（分页级 selfCheck 覆盖；空实现防基类断言重复执行）。
+         */
         @Override
         protected void selfCheck() {}
 
@@ -480,6 +501,10 @@ public class AstPagination extends AstAbstractComponent {
         } catch (NumberFormatException ignore) { }
     }
 
+    /**
+     * 断言自检：页窗省略算法（首尾恒显、当前页邻域、-1 占位省略号）、尺寸档位与
+     * 按钮高/跳页框字体联动、跳页框圆角与回调契约。
+     */
     @Override
     protected void selfCheck() {
         assert pageWindow(1, 10).equals(java.util.Arrays.asList(1, 2, 3, -1, 10));
@@ -731,6 +756,9 @@ public class AstPagination extends AstAbstractComponent {
     /** {a,r,g,b} → 可读串（失败信息用）。 */
     private static String hex(int[] c) { return String.format("#%02X%02X%02X", c[1], c[2], c[3]); }
 
+    /**
+     * 自检入口：执行 {@link #selfCheck}。
+     */
     public static void main(String[] args) {
         new AstPagination(100, 10, 1).selfCheck();
     }

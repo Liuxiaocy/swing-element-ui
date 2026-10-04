@@ -158,6 +158,7 @@ public final class SankeyLayout {
                     bary.put(n, Double.valueOf(sum / ps.size()));
                 }
                 Collections.sort(col, new Comparator<String>() {
+                    /** 重心松弛排序：先按对端 y 中心均值（bary）升序，并列回退名称字典序（稳定）。 */
                     public int compare(String a, String b) {
                         int byBary = Double.compare(bary.get(a).doubleValue(), bary.get(b).doubleValue());
                         return byBary != 0 ? byBary : a.compareTo(b);
@@ -235,6 +236,17 @@ public final class SankeyLayout {
         public final double ty1;
         public final double width;
 
+        /**
+         * 创建连线段（布局内部按链接声明序逐段累积偏移构造，消费方通常经 {@link Result} 取段）。
+         *
+         * @param sx    源侧 x（源节点右沿）
+         * @param sy0   源侧上沿 y
+         * @param sy1   源侧下沿 y
+         * @param tx    目标侧 x（目标节点左沿）
+         * @param ty0   目标侧上沿 y
+         * @param ty1   目标侧下沿 y
+         * @param width 段宽 = value/nodeThroughput(src) × nodeHeight(src)
+         */
         public Segment(double sx, double sy0, double sy1, double tx, double ty0, double ty1, double width) {
             this.sx = sx;
             this.sy0 = sy0;
@@ -609,6 +621,7 @@ public final class SankeyLayout {
         }
         for (List<String> col : byCol.values()) {
             col.sort(new Comparator<String>() {
+                /** 自检排序：按布局后的节点 y 升序整理列内顺序（供累加断言逐节点核对）。 */
                 public int compare(String a, String b) {
                     return Double.compare(r.nodePosition(a).y, r.nodePosition(b).y);
                 }
@@ -670,6 +683,7 @@ public final class SankeyLayout {
         return crossings;
     }
 
+    /** 自检入口：列分层/x 均分/手算段基准/守恒不变量/重心松弛/防御与 IAE 全套等断言。 */
     public static void main(String[] args) {
         selfCheck();
     }

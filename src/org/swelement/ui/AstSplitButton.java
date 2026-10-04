@@ -108,6 +108,10 @@ public class AstSplitButton extends AstInteractiveComponent {
     @Override
     protected boolean isToggleMode() { return false; }
 
+    /**
+     * 初始化：注册 hover/press 过渡通道，创建次级弹层（全局 POPUP 层）并安装
+     * 主按钮/次级箭头两区独立命中语义的鼠标监听。
+     */
     @Override
     protected void initComponent() {
         super.initComponent();
@@ -121,6 +125,11 @@ public class AstSplitButton extends AstInteractiveComponent {
         AnimatedPopup.registerGlobal(popup, AnimatedPopup.PopupLayer.POPUP);
         // 鼠标：两区独立命中语义（基类监听只管 focus/瞬态视觉，动作语义在此）
         addMouseListener(new MouseAdapter() {
+            /**
+             * 按下（仅左键、启用态）：按 x 命中主 / 次区驱动 press 动画；次级区命中即开关菜单。
+             *
+             * @param e 鼠标事件
+             */
             @Override
             public void mousePressed(MouseEvent e) {
                 if (!isEnabled() || !SwingUtilities.isLeftMouseButton(e)) return;
@@ -132,6 +141,11 @@ public class AstSplitButton extends AstInteractiveComponent {
                 repaint();
             }
 
+            /**
+             * 释放：撤销 press 态动画并重绘。
+             *
+             * @param e 鼠标事件（未使用）
+             */
             @Override
             public void mouseReleased(MouseEvent e) {
                 if (pressZone != ZONE_NONE) {
@@ -141,6 +155,11 @@ public class AstSplitButton extends AstInteractiveComponent {
                 }
             }
 
+            /**
+             * 移出：清 hover 区并淡出（禁用时忽略）。
+             *
+             * @param e 鼠标事件（未使用）
+             */
             @Override
             public void mouseExited(MouseEvent e) {
                 if (!isEnabled()) return;
@@ -150,6 +169,11 @@ public class AstSplitButton extends AstInteractiveComponent {
             }
         });
         addMouseMotionListener(new java.awt.event.MouseMotionAdapter() {
+            /**
+             * 移动：hover 区变化时更新 hover 动画（禁用时视为无命中区）。
+             *
+             * @param e 鼠标事件
+             */
             @Override
             public void mouseMoved(MouseEvent e) {
                 int zone = isEnabled() ? zoneAt(e.getX()) : ZONE_NONE;
@@ -162,6 +186,11 @@ public class AstSplitButton extends AstInteractiveComponent {
         });
         // 键盘：↓ 打开/收起次级菜单（Space/Enter 由基类绑定走 doClick → 主区动作）
         addKeyListener(new KeyAdapter() {
+            /**
+             * ↓ 键开关次级菜单并消耗事件（Space / Enter 由基类绑定走主区动作）。
+             *
+             * @param e 按键事件
+             */
             @Override
             public void keyPressed(KeyEvent e) {
                 if (!isEnabled() || e.getKeyCode() != KeyEvent.VK_DOWN) return;
@@ -302,6 +331,9 @@ public class AstSplitButton extends AstInteractiveComponent {
         return new Dimension(fm.stringWidth(text) + 2 * PAD_X + SEC_W, tierHeight());
     }
 
+    /**
+     * 最小尺寸 = 首选尺寸（按钮不压缩）。
+     */
     @Override
     public Dimension getMinimumSize() { return getPreferredSize(); }
 
@@ -372,6 +404,9 @@ public class AstSplitButton extends AstInteractiveComponent {
         repaint();
     }
 
+    /**
+     * 启停按钮：禁用时清空两区 hover/press 状态、动画进度归零并收起次级弹层。
+     */
     @Override
     public void setEnabled(boolean enabled) {
         super.setEnabled(enabled);
@@ -456,6 +491,10 @@ public class AstSplitButton extends AstInteractiveComponent {
         return p;
     }
 
+    /**
+     * 自绘分隔按钮：主按钮区 + 分隔缝 + 次级箭头区（各自 hover/press 过渡态、
+     * 禁用降alpha），次级弹层打开时箭头区高亮。
+     */
     @Override
     protected void paintComponent(Graphics g) {
         int w = getWidth(), h = getHeight();

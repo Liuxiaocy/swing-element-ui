@@ -84,6 +84,10 @@ public class AstContextMenu extends AstAbstractComponent {
     /** 菜单面板（自绘行 + 交互 + 键盘绑定）。 */
     private final MenuPanel panel = new MenuPanel();
 
+    /**
+     * 构造上下文菜单：菜单面板装入全局 POPUP 弹层，外部点击/宿主移动等内建路径
+     * 关闭后复位激活行。
+     */
     public AstContextMenu() {
         popup.getContent().setLayout(new BorderLayout());
         popup.getContent().add(panel, BorderLayout.CENTER);

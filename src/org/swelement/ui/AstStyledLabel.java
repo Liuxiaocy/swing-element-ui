@@ -159,6 +159,9 @@ public class AstStyledLabel extends AstDisplayComponent {
      */
     public AstStyledLabel() { }
 
+    /**
+     * 初始化：组件字体对齐主题基准（paint 基线与字体度量一致性依赖它）。
+     */
     @Override
     protected void initComponent() {
         super.initComponent();
@@ -227,6 +230,10 @@ public class AstStyledLabel extends AstDisplayComponent {
 
     // ==================== 布局与分段 ====================
 
+    /**
+     * 首选尺寸：各样式段的串宽之和（按段字体分别度量）+ 左右内距，高 = 基准行高 +
+     * 上下内距。
+     */
     @Override
     public Dimension getPreferredSize() {
         int w = 0;
@@ -278,6 +285,10 @@ public class AstStyledLabel extends AstDisplayComponent {
 
     // ==================== 绘制 ====================
 
+    /**
+     * 自绘富文本标签：按 computeRuns 分段，逐段应用前景色/段背景/粗斜体/下划线
+     * （未指定前景色回落 textRegular），段背景先于文字填充。
+     */
     @Override
     protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);

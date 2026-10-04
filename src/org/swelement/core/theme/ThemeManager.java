@@ -509,6 +509,13 @@ public final class ThemeManager {
         }
     }
 
+    /**
+     * 自检入口：执行 {@code selfCheck()}——注册/默认主题/切换/监听通知、
+     * 派生 token 双主题回归等断言，结束后恢复注册表现场
+     * （用法：{@code java -ea org.swelement.core.theme.ThemeManager}）。
+     *
+     * @param args 命令行参数（未使用）
+     */
     public static void main(String[] args) {
         selfCheck();
     }
@@ -521,30 +528,157 @@ public final class ThemeManager {
             this.name = name;
         }
 
+        /**
+         * Mock 主题名（构造注入的自检桩，验证注册与切换按名寻址）。
+         *
+         * @return 构造时传入的固定名串
+         */
         public String getName() { return name; }
+        /**
+         * 主色桩值：AWT {@code Color.BLUE}（自检 Mock 主题，非设计 token）。
+         *
+         * @return Color.BLUE
+         */
         public Color getPrimary() { return Color.BLUE; }
+        /**
+         * 成功色桩值：AWT {@code Color.GREEN}。
+         *
+         * @return Color.GREEN
+         */
         public Color getSuccess() { return Color.GREEN; }
+        /**
+         * 警告色桩值：AWT {@code Color.YELLOW}。
+         *
+         * @return Color.YELLOW
+         */
         public Color getWarning() { return Color.YELLOW; }
+        /**
+         * 危险色桩值：AWT {@code Color.RED}。
+         *
+         * @return Color.RED
+         */
         public Color getDanger() { return Color.RED; }
+        /**
+         * 信息色桩值：AWT {@code Color.GRAY}。
+         *
+         * @return Color.GRAY
+         */
         public Color getInfo() { return Color.GRAY; }
+        /**
+         * 主文字色桩值：AWT {@code Color.BLACK}。
+         *
+         * @return Color.BLACK
+         */
         public Color getTextPrimary() { return Color.BLACK; }
+        /**
+         * 常规文字色桩值：AWT {@code Color.DARK_GRAY}。
+         *
+         * @return Color.DARK_GRAY
+         */
         public Color getTextRegular() { return Color.DARK_GRAY; }
+        /**
+         * 次要文字色桩值：AWT {@code Color.GRAY}。
+         *
+         * @return Color.GRAY
+         */
         public Color getTextSecondary() { return Color.GRAY; }
+        /**
+         * 占位文字色桩值：AWT {@code Color.LIGHT_GRAY}。
+         *
+         * @return Color.LIGHT_GRAY
+         */
         public Color getTextPlaceholder() { return Color.LIGHT_GRAY; }
+        /**
+         * 禁用文字色桩值：AWT {@code Color.LIGHT_GRAY}（与占位同值）。
+         *
+         * @return Color.LIGHT_GRAY
+         */
         public Color getTextDisabled() { return Color.LIGHT_GRAY; }
+        /**
+         * 基础边框色桩值：AWT {@code Color.GRAY}。
+         *
+         * @return Color.GRAY
+         */
         public Color getBorderBase() { return Color.GRAY; }
+        /**
+         * 浅色边框桩值：AWT {@code Color.LIGHT_GRAY}。
+         *
+         * @return Color.LIGHT_GRAY
+         */
         public Color getBorderLight() { return Color.LIGHT_GRAY; }
+        /**
+         * 更浅边框桩值：AWT {@code Color.WHITE}。
+         *
+         * @return Color.WHITE
+         */
         public Color getBorderLighter() { return Color.WHITE; }
+        /**
+         * 空白填充桩值：AWT {@code Color.WHITE}。
+         *
+         * @return Color.WHITE
+         */
         public Color getFillBlank() { return Color.WHITE; }
+        /**
+         * 基础填充桩值：AWT {@code Color.LIGHT_GRAY}。
+         *
+         * @return Color.LIGHT_GRAY
+         */
         public Color getFillBase() { return Color.LIGHT_GRAY; }
+        /**
+         * 浅色填充桩值：AWT {@code Color.WHITE}。
+         *
+         * @return Color.WHITE
+         */
         public Color getFillLight() { return Color.WHITE; }
+        /**
+         * 小圆角桩值（与内置主题一致的 2px）。
+         *
+         * @return 2（px）
+         */
         public int getRadiusSmall() { return 2; }
+        /**
+         * 基础圆角桩值（与内置主题一致的 4px）。
+         *
+         * @return 4（px）
+         */
         public int getRadiusBase() { return 4; }
+        /**
+         * 大圆角桩值（与内置主题一致的 8px）。
+         *
+         * @return 8（px）
+         */
         public int getRadiusLarge() { return 8; }
+        /**
+         * 小号字体桩值：Dialog 13px PLAIN（每次新建，自检用量可忽略）。
+         *
+         * @return 新建的 Font 实例
+         */
         public Font getFontSmall() { return new Font("Dialog", Font.PLAIN, 13); }
+        /**
+         * 基础字体桩值：Dialog 14px PLAIN。
+         *
+         * @return 新建的 Font 实例
+         */
         public Font getFontBase() { return new Font("Dialog", Font.PLAIN, 14); }
+        /**
+         * 大号字体桩值：Dialog 17px PLAIN。
+         *
+         * @return 新建的 Font 实例
+         */
         public Font getFontLarge() { return new Font("Dialog", Font.PLAIN, 17); }
+        /**
+         * 扩展颜色键查询桩：恒未命中（自检不消费扩展 token）。
+         *
+         * @param key 颜色键名（任意）
+         * @return 恒 null
+         */
         public Color getColor(String key) { return null; }
+        /**
+         * 扩展字体键查询桩：恒未命中。
+         *
+         * @param key 字体键名（任意）
+         * @return 恒 null
+         */
         public Font getFont(String key) { return null; }
     }
 }

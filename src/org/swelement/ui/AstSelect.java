@@ -128,6 +128,11 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
      * width-25、箭头左缘 width-22，任何状态下文字都不得顶进 × / 箭头绘制区。</p>
      */
     private final JLabel display = new JLabel() {
+        /**
+         * 单选显示区绘制：文字超宽时省略号截断（完整内容经 tooltip 可见），右侧预留 × / 箭头绘制区。
+         *
+         * @param g 画布
+         */
         @Override
         protected void paintComponent(Graphics g) {
             String text = getText();
@@ -260,7 +265,17 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             field.setBorder(new EmptyBorder(0, multiple ? theme().getSpaceSm() : theme().getSpaceMd(), 0, TEXT_RESERVE_R)); // 归档：6→spaceSm、12→spaceMd（spec §9.3）
             field.setFont(theme().getFontBase());
             field.addFocusListener(new FocusAdapter() {
+                /**
+                 * 筛选输入框聚焦：置 fieldFocus 标记并重绘（焦点态描边）。
+                 *
+                 * @param e 焦点事件（未使用）
+                 */
                 public void focusGained(FocusEvent e) { fieldFocus = true; repaint(); }
+                /**
+                 * 筛选输入框失焦：清 fieldFocus 标记并重绘。
+                 *
+                 * @param e 焦点事件（未使用）
+                 */
                 public void focusLost(FocusEvent e) { fieldFocus = false; repaint(); }
             });
             // P3-③ 实时筛选（缺陷修复）：此前筛选文本只在弹层（重）打开时经 showPopup 应用——
@@ -296,10 +311,20 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         add(east, BorderLayout.EAST);
 
         MouseAdapter hoverM = new MouseAdapter() {
+            /**
+             * hover 进入：置 hovering 并刷新清空 × 的淡入显隐。
+             *
+             * @param e 鼠标事件（未使用）
+             */
             public void mouseEntered(MouseEvent e) {
                 hovering = true;
                 updateClear();
             }
+            /**
+             * hover 退出：撤 hovering 并刷新清空 × 显隐。
+             *
+             * @param e 鼠标事件（未使用）
+             */
             public void mouseExited(MouseEvent e)  {
                 hovering = false;
                 updateClear();
@@ -708,6 +733,11 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
      */
     private void installPress(Component c) {
         c.addMouseListener(new MouseAdapter() {
+            /**
+             * 统一按下处理：把子组件坐标转换到 AstSelect 后走 handlePress（命中 × 清空，否则展开下拉）。
+             *
+             * @param e 鼠标事件
+             */
             public void mousePressed(MouseEvent e) {
                 Point p = (c == AstSelect.this) ? e.getPoint()
                         : SwingUtilities.convertPoint(c, e.getPoint(), AstSelect.this);
@@ -1456,20 +1486,38 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             setPreferredSize(new Dimension(Math.max(180, AstSelect.this.getWidth()), 32));
             if (option.disabled) setEnabled(false);
             addMouseListener(new MouseAdapter() {
+                /**
+                 * 选项行点击：非禁用即选中该项（choose）。
+                 *
+                 * @param e 鼠标事件（未使用）
+                 */
                 public void mousePressed(MouseEvent e) { if (!option.disabled) choose(option); }
             });
         }
 
+        /**
+         * 选项行不是切换模式，恒返回 {@code false}。
+         *
+         * @return {@code false}
+         */
         @Override
         protected boolean isToggleMode() {
             return false;
         }
 
+        /**
+         * 空自检（内部类，自检由外部类负责）。
+         */
         @Override
         protected void selfCheck() {
             // 内部类，自检由外部类负责
         }
 
+        /**
+         * 选项行绘制：hover / 键盘激活行底淡染（同源派生底色）+ 文字（禁用走淡化墨）。
+         *
+         * @param g 画布
+         */
         @Override
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
@@ -1534,6 +1582,9 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         return ElementTheme.fadeUntilContrast(theme().getTextRegular(), theme().getFillBlank(), 4.5f);
     }
 
+    /**
+     * 自检：matches 大小写不敏感匹配、双主题对比度与渲染断言。
+     */
     @Override
     protected void selfCheck() {
         assert matches("Apple", "app");

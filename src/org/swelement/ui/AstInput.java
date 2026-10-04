@@ -298,6 +298,9 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         revalidate();
     }
 
+    /**
+     * 首选尺寸：宽度沿用内部布局推导，高度钉住档位（tier 对应 40/32/28）。
+     */
     @Override
     public Dimension getPreferredSize() {
         Dimension d = super.getPreferredSize();
@@ -568,7 +571,13 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
                 public void mouseExited(MouseEvent e)  { hover = false; repaint(); }
             });
         }
+        /**
+         * 建议项首选尺寸：固定宽 120 × 行高 32。
+         */
         public Dimension getPreferredSize() { return new Dimension(120, ITEM_HEIGHT); }
+        /**
+         * 自绘建议项：hover/选中态 fillLight 底 + textRegular 文字（fontSmall）垂直居中。
+         */
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
             boolean hl = hover || value.equals(suggestionSelectedValue);
@@ -615,6 +624,15 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     }
 
     private class MaxLengthFilter extends DocumentFilter {
+        /**
+         * 文档插入过滤：截断超出 maxLength 剩余额度的插入文本（不限长时直通）。
+         *
+         * @param fb  过滤通道
+         * @param off 插入偏移
+         * @param str 插入文本（null 按空串）
+         * @param a   属性集
+         * @throws BadLocationException off 越界（透传超类）
+         */
         public void insertString(FilterBypass fb, int off, String str, AttributeSet a) throws BadLocationException {
             if (maxLength <= 0) { super.insertString(fb, off, str, a); return; }
             int remain = maxLength - fb.getDocument().getLength();
@@ -623,6 +641,16 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
             if (s.length() > remain) s = s.substring(0, remain);
             super.insertString(fb, off, s, a);
         }
+        /**
+         * 文档替换过滤：删除恒放行；替换文本按「现有长 − 被换长」后的剩余额度截断。
+         *
+         * @param fb  过滤通道
+         * @param off 替换偏移
+         * @param len 被替换长度
+         * @param str 替换文本
+         * @param a   属性集
+         * @throws BadLocationException off/len 越界（透传超类）
+         */
         public void replace(FilterBypass fb, int off, int len, String str, AttributeSet a) throws BadLocationException {
             if (maxLength <= 0) { super.replace(fb, off, len, str, a); return; }
             if (str == null || str.isEmpty()) { super.replace(fb, off, len, str, a); return; } // 删除始终放行
@@ -704,6 +732,10 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
                 theme().getDanger(), theme().getFillBase(), 3.0f);
     }
 
+    /**
+     * 自绘输入框底板：圆角填充 + 边框（borderBase→focusInk 随 focus/hover 插值，
+     * disabled/invalid 各有专属色），focus 态叠 4px primary 半透明光环。
+     */
     @Override
     protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
@@ -796,6 +828,10 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         clearBtn.setInteractive(enabled && anim.getProgress("clear") > 0.5f);
     }
 
+    /**
+     * 断言自检：建议行高 32、focus/hover/clear 过渡时长 token 档位、占位符/清空钮/
+     * 字数统计与前缀图标的渲染契约。
+     */
     @Override
     protected void selfCheck() {
         // S-12 行高统一：输入建议候选行 = 32（原 36）

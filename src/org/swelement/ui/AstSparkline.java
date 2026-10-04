@@ -35,11 +35,22 @@ public class AstSparkline extends AstDisplayComponent {
     private SparklineType type = SparklineType.LINE;
     private Color color; // null = 主题 primary
 
+    /**
+     * 构造迷你图：注册 tween 过渡通道并装载初始值序列。
+     *
+     * @param values 初始值序列（null/空 = 空态不绘制）
+     */
     public AstSparkline(double... values) {
         anim.register("tween", theme().getAnimSlow(), Easing::easeInOut);
         setValues(values);
     }
 
+    /**
+     * 替换值序列：以当前显示值（可能处于上次 tween 中点）为新起点启动过渡，保证
+     * 续接连续。
+     *
+     * @param values 新值序列（null 视为空数组）
+     */
     public void setValues(double... values) {
         // 当前显示值（可能处于上次 tween 中点）作为新起点，保证续接连续
         this.tweenFrom = displayed();
@@ -48,14 +59,26 @@ public class AstSparkline extends AstDisplayComponent {
         repaint();
     }
 
+    /**
+     * 值序列副本（内部数组防御性拷贝，调用方改写不影响组件）。
+     */
     public double[] getValues() { return Arrays.copyOf(values, values.length); }
 
+    /**
+     * 设置绘制形态（折线/柱状）并重绘。
+     *
+     * @param t 新形态（null 抛 IAE）
+     * @throws IllegalArgumentException t 为 null
+     */
     public void setType(SparklineType t) {
         if (t == null) throw new IllegalArgumentException("type cannot be null");
         type = t;
         repaint();
     }
 
+    /**
+     * 当前绘制形态。
+     */
     public SparklineType getType() { return type; }
 
     /** null = 跟随主题 primary。 */
@@ -64,6 +87,9 @@ public class AstSparkline extends AstDisplayComponent {
         repaint();
     }
 
+    /**
+     * 显式线条/柱色（null = 跟随主题 primary）。
+     */
     public Color getColor() { return color; }
 
     private Color effectiveColor() {
@@ -82,9 +108,16 @@ public class AstSparkline extends AstDisplayComponent {
         return out;
     }
 
+    /**
+     * 固定首选尺寸 80×24。
+     */
     @Override
     public Dimension getPreferredSize() { return new Dimension(80, 24); }
 
+    /**
+     * 自绘迷你图：值序列按 [min,max] 归一（全等值设防 ±1），LINE 形态画折线、
+     * BAR 形态画自零基线起算的迷你柱，tween 过渡期间插值显示。
+     */
     @Override
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
@@ -139,6 +172,10 @@ public class AstSparkline extends AstDisplayComponent {
 
     // ==================== 自检 ====================
 
+    /**
+     * 断言自检：LINE/BAR 两形态有主题色像素、setValues 过渡直落终值、显式色优先于
+     * 主题色等契约。
+     */
     @Override
     protected void selfCheck() {
         AstSparkline sp = new AstSparkline(1, 3, 2, 5, 4);
@@ -205,5 +242,8 @@ public class AstSparkline extends AstDisplayComponent {
         return n;
     }
 
+    /**
+     * 自检入口：对示例序列执行 {@link #selfCheck}。
+     */
     public static void main(String[] args) { new AstSparkline(1, 2, 3).selfCheck(); }
 }

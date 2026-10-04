@@ -1283,6 +1283,11 @@ class AstTableCore extends JComponent {
         input.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
             .put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "filterCommit");
         input.getActionMap().put("filterCommit", new javax.swing.AbstractAction() {
+            /**
+             * 过滤弹层 ENTER 提交动作：执行 commit（应用过滤并关闭弹层）。
+             *
+             * @param e 动作事件（未使用）
+             */
             public void actionPerformed(java.awt.event.ActionEvent e) { commit.run(); }
         });
         clear.addActionListener(new java.awt.event.ActionListener() { public void actionPerformed(java.awt.event.ActionEvent e) {
@@ -2929,6 +2934,11 @@ class AstTableCore extends JComponent {
                     if (datePicker == null) {
                         datePicker = new AstDatePicker();
                         datePicker.setDateChangeListener(new Consumer<LocalDate>() {
+                            /**
+                             * DATE 编辑器选即提交：日期选定即停止编辑器（回写值并结束编辑）。
+                             *
+                             * @param d 选定的日期（未使用）
+                             */
                             public void accept(LocalDate d) { stopCellEditing(); }   // 选即提交
                         });
                     }
@@ -2945,6 +2955,9 @@ class AstTableCore extends JComponent {
                     // 弹层上下文监听当作「宿主移动」误判 dismiss——等编辑器落位后的下一事件拍再弹。
                     // 已摘除（父为 null）则跳过（取消/提交先于本拍到达的收尾守卫）。
                     SwingUtilities.invokeLater(new Runnable() {
+                        /**
+                         * 编辑器落位后下一事件拍弹开日期选择弹层（规避层级事件误判 dismiss；组件已摘除或弹层已打开则跳过）。
+                         */
                         public void run() {
                             if (datePicker.getParent() != null && !datePicker.isOpen()) {
                                 datePicker.showDatePicker();   // 离屏自检：无窗口，open 置位、弹层本体静默跳过
@@ -3292,6 +3305,14 @@ class AstTableCore extends JComponent {
         final int[] editEvents = {0};
         final Object[] editArgs = new Object[4];
         core.setCellEditListener(new CellEditListener() {
+            /**
+             * 自检探针：记录编辑事件计数与最近一次参数（rawRow/leafCol/oldVal/newVal）。
+             *
+             * @param rawRow 数据行 raw 下标
+             * @param leafCol 叶列下标
+             * @param oldVal 编辑前值
+             * @param newVal 编辑后值
+             */
             public void cellEdited(int rawRow, int leafCol, Object oldVal, Object newVal) {
                 editEvents[0]++;
                 editArgs[0] = rawRow; editArgs[1] = leafCol; editArgs[2] = oldVal; editArgs[3] = newVal;
@@ -3354,6 +3375,12 @@ class AstTableCore extends JComponent {
         t2.setSize(500, 96);
         t2.doLayout();
         core2.setRowExpandText(new Function<Integer, String>() {
+            /**
+             * 自检展开详情文案（文本 renderer 路径）：「展开#raw行号」。
+             *
+             * @param r 数据行 raw 下标
+             * @return 详情文案
+             */
             public String apply(Integer r) { return "展开#" + r; }
         });
         assert core2.expandable();
@@ -3411,10 +3438,22 @@ class AstTableCore extends JComponent {
         assert expandAdjacencyHolds(core2) : "无序时展开详情行紧跟其数据行";
         // 组件 renderer 路径
         core2.setRowExpandRenderer(new Function<Integer, JComponent>() {
+            /**
+             * 自检展开详情组件（renderer 路径）：返回占位 JLabel。
+             *
+             * @param r 数据行 raw 下标
+             * @return 占位组件
+             */
             public JComponent apply(Integer r) { return new JLabel("组件#" + r); }
         });
         assert t2.getRowCount() == 4 && core2.bridge.isExpandedRow(1) : "组件 renderer 下展开行仍在";
         core2.setRowExpandText(new Function<Integer, String>() {
+            /**
+             * 自检展开详情文案（指示点击收起/再展开回归探针）。
+             *
+             * @param r 数据行 raw 下标
+             * @return 详情文案
+             */
             public String apply(Integer r) { return "展开#" + r; }
         });
         press(t2, 4, 16, 1, 0);   // 收起
@@ -3431,6 +3470,12 @@ class AstTableCore extends JComponent {
         t4.setSize(500, 5 * 32);
         t4.doLayout();
         core4.setRowExpandText(new Function<Integer, String>() {
+            /**
+             * 自检展开详情文案（H1 Shift 扩展/收缩跨详情行回归探针）。
+             *
+             * @param r 数据行 raw 下标
+             * @return 详情文案
+             */
             public String apply(Integer r) { return "D" + r; }
         });
         m4.toggleExpanded(1);
@@ -3598,6 +3643,12 @@ class AstTableCore extends JComponent {
         fbm.addRow("x", "y");
         AstTableCore fbc = new AstTableCore(fbm);
         fbc.setRowExpandText(new Function<Integer, String>() {
+            /**
+             * 自检展开详情文案（F08 单元格共享边框探针）。
+             *
+             * @param r 数据行 raw 下标
+             * @return 详情文案「E」
+             */
             public String apply(Integer r) { return "E"; }
         });
         fbc.refresh();
@@ -3692,6 +3743,12 @@ class AstTableCore extends JComponent {
         pm.clearRows();
         pm.addRow("e0", "x");
         pc.setRowExpandText(new Function<Integer, String>() {
+            /**
+             * 自检展开详情文案（展开行像素探针：fillBase 底 + 底线）。
+             *
+             * @param r 数据行 raw 下标
+             * @return 详情文案
+             */
             public String apply(Integer r) { return "EXPAND-CONTENT"; }
         });
         pc.refresh();
@@ -3717,6 +3774,12 @@ class AstTableCore extends JComponent {
         ec12.refresh();
         final Color det12 = new Color(0x11, 0x77, 0x44);   // 实色探针（与主题 token 均不同）
         ec12.setRowExpandRenderer(new Function<Integer, JComponent>() {
+            /**
+             * 自检展开详情组件：实色渲染器探针（P1 §1.2⑴ 详情矩形跨滚动区全宽断言）。
+             *
+             * @param r 数据行 raw 下标
+             * @return 实色探针组件
+             */
             public JComponent apply(Integer r) { return new SolidColorRenderer(det12); }
         });
         ec12.toggleExpandedAtViewRow(0);
@@ -3737,6 +3800,12 @@ class AstTableCore extends JComponent {
         // ⑵ 无冻结 + 文本 renderer：文本墨迹跨出第一列边界（旧实现被钉在第一列宽内）+
         //    按滚动区全宽省略号截断（可用宽 = 200−2×CELL_PAD_X = 168 → 墨迹 ≤ x=184）
         ec12.setRowExpandText(new Function<Integer, String>() {
+            /**
+             * 自检展开详情文案：超长文本探针（P1 §1.2⑵ 跨列 + 滚动区全宽省略号截断断言）。
+             *
+             * @param r 数据行 raw 下标
+             * @return 超长详情文本
+             */
             public String apply(Integer r) {
                 return "整行详情文本跨度断言-THIS-DETAIL-TEXT-MUST-SPAN-ACROSS-THE-FIRST-COLUMN";
             }
@@ -3756,6 +3825,12 @@ class AstTableCore extends JComponent {
         final AstTableCore fc12 = new AstTableCore(fm12);
         fc12.refresh();
         fc12.setRowExpandRenderer(new Function<Integer, JComponent>() {
+            /**
+             * 自检展开详情组件：实色渲染器探针（P1 §1.2⑶ 冻结列组合：详情不越入左冻结带断言）。
+             *
+             * @param r 数据行 raw 下标
+             * @return 实色探针组件
+             */
             public JComponent apply(Integer r) { return new SolidColorRenderer(det12); }
         });
         fc12.toggleExpandedAtViewRow(0);
@@ -4187,6 +4262,12 @@ class AstTableCore extends JComponent {
         fc.setSort(0, AstTableModel.SortDir.NONE);
         // 冻结列行首展开指示（视觉坐标）
         fc.setRowExpandText(new Function<Integer, String>() {
+            /**
+             * 自检展开详情文案（T3 冻结列行首展开指示视觉坐标探针）。
+             *
+             * @param r 数据行 raw 下标
+             * @return 详情文案
+             */
             public String apply(Integer r) { return "X" + r; }
         });
         press(fc.table, 4 + 200, 16, 1, 0);
@@ -4302,6 +4383,12 @@ class AstTableCore extends JComponent {
 
         // ⑷ C7 互斥（spec §5/§6-8）：树模式 expandable() 短路——详情不渲染不命中
         trc.setRowExpandText(new java.util.function.Function<Integer, String>() {
+            /**
+             * 自检展开详情文案（V2 C7 互斥探针：树模式 expandable 让位、树命中优先）。
+             *
+             * @param r 数据行 raw 下标
+             * @return 详情文案
+             */
             public String apply(Integer r) { return "DETAIL#" + r; }
         });
         assert !trc.expandable() : "V2 树模式 expandable() 语义让位（互斥）";
@@ -4543,6 +4630,12 @@ class AstTableCore extends JComponent {
         // ⑤ 展开行跳过：展开 vr=0 详情 + span(0,0,2,1) → 锚点墨迹垂直中心 ≈ r0+r2 中点 72（±8，
         //    详情行不计数）；被覆盖数据行（vr=2）无墨迹（基线有）
         spc.setRowExpandText(new Function<Integer, String>() {
+            /**
+             * 自检展开详情文案（P1-C②⑤ 展开行跳过 span 渲染探针）。
+             *
+             * @param r 数据行 raw 下标
+             * @return 详情文案
+             */
             public String apply(Integer r) { return "详情#" + r; }
         });
         spc.toggleExpandedAtViewRow(0);
@@ -4707,6 +4800,14 @@ class AstTableCore extends JComponent {
             t1t.doLayout();
             final int[] t1Events = {0};
             t1c.setCellEditListener(new CellEditListener() {
+                /**
+                 * 自检探针：编辑 V2 之前置——P3-T1 编辑器类型化提交事件计数。
+                 *
+                 * @param rawRow 数据行 raw 下标
+                 * @param leafCol 叶列下标
+                 * @param oldVal 编辑前值
+                 * @param newVal 编辑后值
+                 */
                 public void cellEdited(int rawRow, int leafCol, Object oldVal, Object newVal) { t1Events[0]++; }
             });
 
@@ -4802,6 +4903,14 @@ class AstTableCore extends JComponent {
                 p3t.doLayout();
                 final int[] p3cnt = {0};
                 p3c.setCellEditListener(new CellEditListener() {
+                    /**
+                     * 自检探针：P3-T2 粘贴往返逐格编辑事件计数。
+                     *
+                     * @param rawRow 数据行 raw 下标
+                     * @param leafCol 叶列下标
+                     * @param oldVal 编辑前值
+                     * @param newVal 编辑后值
+                     */
                     public void cellEdited(int rawRow, int leafCol, Object oldVal, Object newVal) { p3cnt[0]++; }
                 });
                 // 粘贴动作取自 p3t 自身的绑定（Action 落点 = 所属内核的 pasteFromClipboard）
@@ -4915,11 +5024,27 @@ class AstTableCore extends JComponent {
             v2t.doLayout();
             final int[] v2cellCnt = {0};   // 逐格通知计数（与聚合通知并存口径）
             v2core.setCellEditListener(new CellEditListener() {
+                /**
+                 * 自检探针：编辑 V2 逐格通知计数（与 onPasted 聚合通知并存的口径断言）。
+                 *
+                 * @param rawRow 数据行 raw 下标
+                 * @param leafCol 叶列下标
+                 * @param oldVal 编辑前值
+                 * @param newVal 编辑后值
+                 */
                 public void cellEdited(int rawRow, int leafCol, Object oldVal, Object newVal) { v2cellCnt[0]++; }
             });
             final int[] v2fires = {0};     // onPasted 聚合回调计数
             final int[][] v2args = {{-1}, {-1}, {-1}, {-1}};   // 最近一次 rowCount/colCount/firstRow/lastRow
             v2core.setPasteListener(new AstTable.PasteListener() {
+                /**
+                 * 自检探针：编辑 V2 粘贴聚合回调计数并记录最近一次 rowCount/colCount/firstRow/lastRow。
+                 *
+                 * @param rowCount 本次粘贴的行数
+                 * @param colCount 本次粘贴的列数
+                 * @param firstRow 受影响首行（桥行）
+                 * @param lastRow 受影响末行（桥行）
+                 */
                 public void onPasted(int rowCount, int colCount, int firstRow, int lastRow) {
                     v2fires[0]++;
                     v2args[0][0] = rowCount; v2args[1][0] = colCount;

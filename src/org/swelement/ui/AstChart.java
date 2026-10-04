@@ -236,6 +236,14 @@ public abstract class AstChart extends AstDisplayComponent {
         public final boolean on;
         public final Runnable onToggle;
 
+        /**
+         * 构造图例项。
+         *
+         * @param name     系列名（图例文字）
+         * @param color    色块颜色（系列生效色）
+         * @param on       当前是否可见（false = 弱化态）
+         * @param onToggle 点击该项的显隐切换回调
+         */
         public LegendItem(String name, Color color, boolean on, Runnable onToggle) {
             this.name = name;
             this.color = color;
@@ -250,6 +258,13 @@ public abstract class AstChart extends AstDisplayComponent {
         public final String name;
         public final String value;
 
+        /**
+         * 构造 tooltip 行。
+         *
+         * @param color 行首色点颜色（null 时画不出彩点，调用方约定非 null）
+         * @param name  行名称（左对齐，textRegular）
+         * @param value 行值（右对齐，textPrimary）
+         */
         public TipRow(Color color, String name, String value) {
             this.color = color;
             this.name = name;
@@ -264,6 +279,14 @@ public abstract class AstChart extends AstDisplayComponent {
         public final String tipTitle;
         public final List<TipRow> tipRows;
 
+        /**
+         * 构造 hover 命中描述。
+         *
+         * @param category 命中类目索引（无类目语义的子类可自定含义）
+         * @param series   命中系列索引
+         * @param tipTitle tooltip 标题（空串 = 不画标题行）
+         * @param tipRows  tooltip 数据行（null 由消费方兜底为空列表）
+         */
         public HoverInfo(int category, int series, String tipTitle, List<TipRow> tipRows) {
             this.category = category;
             this.series = series;
@@ -327,6 +350,13 @@ public abstract class AstChart extends AstDisplayComponent {
 
     // ==================== 公开 API ====================
 
+    /**
+     * 替换整个数据集：解绑旧数据监听、清空 tween 起点快照并隐藏 tooltip；新数据非 null
+     * 时重绑监听、按当前主题解析默认色板并重放入场动画（A_ENTER）。缩放窗口与系列轴登记
+     * 不受影响（模型独立于数据实例）。
+     *
+     * @param d 新数据集（null = 清空图表，保留缩放状态）
+     */
     public void setChartData(ChartData d) {
         if (data != null) data.removeListener(dataListener);
         data = d;
@@ -341,20 +371,37 @@ public abstract class AstChart extends AstDisplayComponent {
         repaint();
     }
 
+    /**
+     * 当前数据集（{@code setChartData} 原样返回，可能为 null）。
+     */
     public ChartData getChartData() { return data; }
 
+    /**
+     * 设置图表标题。
+     *
+     * @param t 标题文字（null = 不显示标题行，布局相应回收）
+     */
     public void setTitle(String t) {
         title = t;
         repaint();
     }
 
+    /**
+     * 标题文字（null = 未设置）。
+     */
     public String getTitle() { return title; }
 
+    /**
+     * 显示/隐藏图例带（隐藏后绘图区回收图例占位高度）。
+     */
     public void setLegendVisible(boolean b) {
         legendVisible = b;
         repaint();
     }
 
+    /**
+     * 是否显示图例。
+     */
     public boolean isLegendVisible() { return legendVisible; }
 
     /**
@@ -388,6 +435,9 @@ public abstract class AstChart extends AstDisplayComponent {
         repaint();
     }
 
+    /**
+     * 图例是否竖排（默认横排）。
+     */
     public boolean isLegendVertical() { return legendVertical; }
 
     // ==================== 参考线（P1-D①） ====================
@@ -550,6 +600,9 @@ public abstract class AstChart extends AstDisplayComponent {
         repaint();
     }
 
+    /**
+     * 是否已启用内嵌 dataZoom 滑块（能力查询对所有图表类型可用）。
+     */
     public boolean isZoomEnabled() { return zoomEnabled; }
 
     /** 缩放窗口模型（T7 ChartZoom，initComponent 即建、组件构造完成前可用）。 */
@@ -597,10 +650,23 @@ public abstract class AstChart extends AstDisplayComponent {
         repaint();
     }
 
+    /**
+     * 是否已启用框选刷选（默认 false）。
+     */
     public boolean isBrushEnabled() { return brushEnabled; }
 
+    /**
+     * 注册框选监听器（选区命中/清除回调；快照遍历，回调中增删监听器安全）。
+     *
+     * @param l 监听器
+     */
     public void addBrushListener(BrushListener l) { brushListeners.add(l); }
 
+    /**
+     * 移除框选监听器（未注册时无操作）。
+     *
+     * @param l 监听器
+     */
     public void removeBrushListener(BrushListener l) { brushListeners.remove(l); }
 
     /** 选区命中回调入口（子类/基类交互态共用；监听器快照遍历，回调中增删安全）。 */
@@ -1096,6 +1162,10 @@ public abstract class AstChart extends AstDisplayComponent {
         return new Dimension(DEFAULT_PREF_W, DEFAULT_PREF_H);
     }
 
+    /**
+     * 主绘制入口：尺寸为正时按 {@link #isPlotLayered()} 分流——已迁移子类走
+     * 「静态面 blit + 动态直绘」分层帧，未迁移子类走原全量路径（渲染逐字节不变）。
+     */
     @Override
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
@@ -1362,6 +1432,13 @@ public abstract class AstChart extends AstDisplayComponent {
             this.layoutStamp = layoutStamp;
         }
 
+        /**
+         * 缓存键值相等：全部键分量（尺寸/数据集身份/数据版本/主题代/绘图区/zoom 开关与
+         * 窗口/系列可见性指纹/直改布局戳）逐项相等才视为同一静态层内容。
+         *
+         * @param o 比较对象
+         * @return 键分量全等返回 true
+         */
         @Override
         public boolean equals(Object o) {
             if (!(o instanceof StaticLayerKey)) return false;
@@ -1373,6 +1450,11 @@ public abstract class AstChart extends AstDisplayComponent {
                     && layoutStamp == k.layoutStamp;
         }
 
+        /**
+         * 与 {@link #equals} 一致的键哈希（31 混合，zoom 边界取 raw 位高低半段参与）。
+         *
+         * @return 键哈希值
+         */
         @Override
         public int hashCode() {
             int c = 31 * w + h;
@@ -1961,6 +2043,16 @@ public abstract class AstChart extends AstDisplayComponent {
         return xlCacheMaxW;
     }
 
+    /**
+     * 45° 斜排模式的 x 轴下边距预算（px）：斜排触发（缩放窗口内最宽标签 +
+     * {@value #X_LABEL_MIN_GAP} &gt; 可用轴宽）时返回「旋转墨迹竖向需求 − 单行类目带」的
+     * 差值，否则恒 0（默认/仅抽稀时布局逐像素零变化）。标签宽度经
+     * {@link #xLabelMaxWidth} 版本缓存，稳态帧零测量。
+     *
+     * @param capFm     caption 字体量测
+     * @param availWidth 可用轴宽（px，外层 plot 宽口径）
+     * @return 需额外预留的下边距（px，非斜排为 0）
+     */
     protected int xLabelRotateBudget(FontMetrics capFm, int availWidth) {
         if (availWidth <= 0 || data == null) return 0;
         int count = data.getCategoryCount();
@@ -2291,6 +2383,14 @@ public abstract class AstChart extends AstDisplayComponent {
         repaint();
     }
 
+    /**
+     * 显示/跟随图表 tooltip 的便捷入口：内容视为已变更（等价于 contentChanged=true，
+     * 命中目标变更时原位换内容）。
+     *
+     * @param px   命中点 x（组件坐标）
+     * @param py   命中点 y（组件坐标）
+     * @param info 命中描述（标题 + 数据行）
+     */
     protected void showChartTip(int px, int py, HoverInfo info) {
         showChartTip(px, py, info, true);
     }
@@ -2367,6 +2467,10 @@ public abstract class AstChart extends AstDisplayComponent {
         if (tipLayer != null) tipHideTimer.restart();
     }
 
+    /**
+     * 立即销毁 tooltip 面板并停掉跟随/宽限定时器（不走 600ms 宽限期；数据变更与
+     * 组件移除时使用）。
+     */
     protected void hideChartTip() {
         if (tipMoveTimer != null) tipMoveTimer.stop();
         if (tipHideTimer != null) tipHideTimer.stop();
@@ -2377,6 +2481,10 @@ public abstract class AstChart extends AstDisplayComponent {
         }
     }
 
+    /**
+     * 组件离屏钩子：销毁 tooltip、释放静态层缓存面（内存护栏——N 图仪表盘离屏即回收），
+     * 再交超类（下次显示时按需重建）。
+     */
     @Override
     public void removeNotify() {
         hideChartTip();
@@ -2384,6 +2492,13 @@ public abstract class AstChart extends AstDisplayComponent {
         super.removeNotify();
     }
 
+    /**
+     * 主题切换回调：按新主题重解析默认色板（组件级覆写照常叠加）、递增主题代使静态层
+     * 缓存全量失效、隐藏 tooltip 并重绘。
+     *
+     * @param oldTheme 切换前主题
+     * @param newTheme 切换后主题
+     */
     @Override
     protected void onThemeUpdated(org.swelement.core.theme.Theme oldTheme,
                                   org.swelement.core.theme.Theme newTheme) {
@@ -2404,6 +2519,10 @@ public abstract class AstChart extends AstDisplayComponent {
             setOpaque(false);
         }
 
+        /**
+         * tooltip 面板首选尺寸：按当前主题 caption 字体量测标题与各行（名称+值+色点+呼吸位）
+         * 的最大宽度，四边加 Element 档内距；高度 = 内距×2 + 标题行 + 数据行数 × 行高。
+         */
         @Override
         public Dimension getPreferredSize() {
             org.swelement.core.theme.Theme t = org.swelement.core.theme.ThemeManager.getCurrent();
@@ -2425,6 +2544,10 @@ public abstract class AstChart extends AstDisplayComponent {
             return org.swelement.core.theme.ThemeManager.getCurrent();
         }
 
+        /**
+         * 自绘 tooltip：overlaySurface 圆角面板 + borderLight 描边，标题行（axisTextColor）
+         * 与「色点 名称 … 值」数据行（值右对齐 textPrimary）。
+         */
         @Override
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
@@ -2554,16 +2677,34 @@ public abstract class AstChart extends AstDisplayComponent {
 
         ImageSelection(Image image) { this.image = image; }
 
+        /**
+         * 支持的 flavor 集：仅 {@link DataFlavor#imageFlavor}。
+         *
+         * @return 单元素数组（每次新数组，调用方可安全持有）
+         */
         @Override
         public DataFlavor[] getTransferDataFlavors() {
             return new DataFlavor[]{DataFlavor.imageFlavor};
         }
 
+        /**
+         * 仅支持 {@link DataFlavor#imageFlavor}。
+         *
+         * @param flavor 待查询 flavor
+         * @return 是否为 imageFlavor
+         */
         @Override
         public boolean isDataFlavorSupported(DataFlavor flavor) {
             return DataFlavor.imageFlavor.equals(flavor);
         }
 
+        /**
+         * 返回承载图像。
+         *
+         * @param flavor 请求 flavor
+         * @return 构造时传入的图像对象
+         * @throws UnsupportedFlavorException flavor 非 imageFlavor
+         */
         @Override
         public Object getTransferData(DataFlavor flavor) throws UnsupportedFlavorException {
             if (!DataFlavor.imageFlavor.equals(flavor)) throw new UnsupportedFlavorException(flavor);
@@ -2576,6 +2717,11 @@ public abstract class AstChart extends AstDisplayComponent {
     /** 自检专用：模拟图例点击。 */
     void onLegendClickForTest(java.awt.Point p) { onLegendClick(p); }
 
+    /**
+     * 断言自检（{@code java -ea} 下运行）：四动画通道时长对齐主题 token、preferredSize
+     * 三态自治（无父默认/有界父填充/父小于下限兜底，EDT 实窗验证）、纵向类目网格线等
+     * 渲染契约。
+     */
     @Override
     protected void selfCheck() {
         // ⓪（评审中-4）四动画通道时长 = 主题 token（enter/tween=slow、hover=fast、legend=base），

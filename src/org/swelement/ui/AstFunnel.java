@@ -38,6 +38,13 @@ public class AstFunnel extends AstDisplayComponent {
         public void dataChanged() { repaint(); }
     };
 
+    /**
+     * 构造漏斗图：注册 enter 入场通道、解析主题色板、装载数据并安装 hover 监听
+     * （mouseMoved/exited 同一 adapter 双注册 + 事件掩码启用）。
+     *
+     * @param data 图表数据（第一可见系列的正值为各层值；null 抛 IAE）
+     * @throws IllegalArgumentException data 为 null
+     */
     public AstFunnel(ChartData data) {
         if (data == null) throw new IllegalArgumentException("data cannot be null");
         anim.register("enter", theme().getAnimSlow(), org.swelement.core.Easing::easeOut);
@@ -73,6 +80,9 @@ public class AstFunnel extends AstDisplayComponent {
         repaint();
     }
 
+    /**
+     * 当前数据集（{@code setData} 原样返回，可能为 null）。
+     */
     public ChartData getChartData() { return data; }
 
     private void onMoved(MouseEvent e) {
@@ -86,9 +96,16 @@ public class AstFunnel extends AstDisplayComponent {
     private final List<String> lastNames = new ArrayList<String>();
     private final List<Double> lastValues = new ArrayList<Double>();
 
+    /**
+     * 固定首选尺寸 280×240。
+     */
     @Override
     public Dimension getPreferredSize() { return new Dimension(280, 240); }
 
+    /**
+     * 自绘漏斗：可见正值项（负值/NaN 不画不命中）自上而下逐层居中收窄，层宽 ∝ 值，
+     * 层内对比色标签（名 + 值 + 占比），hover 层提亮；同帧登记层矩形供命中。
+     */
     @Override
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
@@ -181,6 +198,10 @@ public class AstFunnel extends AstDisplayComponent {
 
     // ==================== 自检 ====================
 
+    /**
+     * 断言自检：顶层色板色与左右对称、层宽 ∝ 值递减、层内标签文字与对比度（WCAG AA）、
+     * 负值层跳过与 hover 提亮等契约（禁动画确定性断言）。
+     */
     @Override
     protected void selfCheck() {
         boolean prev = org.swelement.core.Animator.isAnimationsEnabled();
@@ -314,6 +335,9 @@ public class AstFunnel extends AstDisplayComponent {
         return n;
     }
 
+    /**
+     * 自检入口：确保默认主题后对两阶段样例执行 {@link #selfCheck}。
+     */
     public static void main(String[] args) {
         org.swelement.core.theme.ThemeManager.ensureDefaultTheme();
         ChartData d = new ChartData(java.util.Arrays.asList("访问", "咨询"));

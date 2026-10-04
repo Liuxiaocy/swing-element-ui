@@ -140,8 +140,23 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
         area.setForeground(theme().getTextPrimary());
         applyTier(); // 档位边框（默认档 {8,12,8,8} 与旧实现逐像素一致）
         area.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            /**
+             * 插入文本：按当前是否有内容更新 hasText 标记（浮动标签显隐依据）并重绘。
+             *
+             * @param e 文档事件（未使用）
+             */
             public void insertUpdate(javax.swing.event.DocumentEvent e) { hasText = !area.getText().isEmpty(); repaint(); }
+            /**
+             * 删除文本：按当前是否有内容更新 hasText 标记并重绘。
+             *
+             * @param e 文档事件（未使用）
+             */
             public void removeUpdate(javax.swing.event.DocumentEvent e) { hasText = !area.getText().isEmpty(); repaint(); }
+            /**
+             * 属性变化（纯文本无此路）：空实现。
+             *
+             * @param e 文档事件（未使用）
+             */
             public void changedUpdate(javax.swing.event.DocumentEvent e) {}
         });
         scroll = new JScrollPane(area);
@@ -152,11 +167,31 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
         add(scroll, BorderLayout.CENTER);
 
         area.addFocusListener(new FocusAdapter() {
+            /**
+             * 聚焦：focus 描边动画淡入。
+             *
+             * @param e 焦点事件（未使用）
+             */
             public void focusGained(FocusEvent e) { anim.goTo("focus", 1f); }
+            /**
+             * 失焦：focus 描边动画淡出。
+             *
+             * @param e 焦点事件（未使用）
+             */
             public void focusLost(FocusEvent e)   { anim.goTo("focus", 0f); }
         });
         MouseAdapter m = new MouseAdapter() {
+            /**
+             * hover 进入：hover 边框动画淡入。
+             *
+             * @param e 鼠标事件（未使用）
+             */
             public void mouseEntered(MouseEvent e) { anim.goTo("hover", 1f); }
+            /**
+             * hover 退出：hover 边框动画淡出。
+             *
+             * @param e 鼠标事件（未使用）
+             */
             public void mouseExited(MouseEvent e)  { anim.goTo("hover", 0f); }
         };
         addMouseListener(m);
@@ -413,6 +448,9 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
         System.out.println("AstTextArea self-check OK");
     }
 
+    /**
+     * 自检入口：对 3 行 × 20 列样例执行 {@code selfCheck}。
+     */
     public static void main(String[] args) {
         new AstTextArea("test", 3, 20).selfCheck();
     }

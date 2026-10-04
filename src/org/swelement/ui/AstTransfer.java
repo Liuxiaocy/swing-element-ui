@@ -158,6 +158,9 @@ public class AstTransfer extends AstContainerComponent {
         revalidate(); repaint();
     }
 
+    /**
+     * 是否启用顶部过滤框（默认 false）。
+     */
     public boolean isFilterable() { return filterable; }
 
     /**
@@ -921,6 +924,9 @@ public class AstTransfer extends AstContainerComponent {
 
         System.out.println("AstTransfer self-check OK");
     }
+    /**
+     * 自检入口：执行 {@code selfCheck}。
+     */
     public static void main(String[] args) {
         new AstTransfer(new ArrayList<Item>()).selfCheck();
     }

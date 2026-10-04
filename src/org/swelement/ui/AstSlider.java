@@ -56,8 +56,23 @@ public class AstSlider extends AstInteractiveComponent {
         anim.register("thumb", theme().getAnimBase(), Easing::easeOut, this::thumbDirtyBounds);
         anim.register("hover", theme().getAnimFast(), Easing::easeInOut, this::thumbDirtyBounds);
         MouseAdapter m = new MouseAdapter() {
+            /**
+             * 按下（启用态）：进入拖动并按 x 定位滑块值。
+             *
+             * @param e 鼠标事件
+             */
             public void mousePressed(MouseEvent e)  { if (!isEnabled()) return; dragging = true; setValueFrom(e.getX()); }
+            /**
+             * 拖动（启用态）：随 x 更新滑块值。
+             *
+             * @param e 鼠标事件
+             */
             public void mouseDragged(MouseEvent e)  { if (!isEnabled()) return; setValueFrom(e.getX()); }
+            /**
+             * 释放：结束拖动态。
+             *
+             * @param e 鼠标事件（未使用）
+             */
             public void mouseReleased(MouseEvent e) { dragging = false; }
         };
         // hover（进入/离开）由基类 AstInteractiveComponent.installInteractionListeners()

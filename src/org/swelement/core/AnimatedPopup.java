@@ -57,8 +57,10 @@ public class AnimatedPopup extends JComponent {
     private final Animator closeAnim = new Animator(
             org.swelement.core.theme.ThemeManager.getCurrent().getAnimBase(),
             new org.swelement.core.Easing() {
+                /** 关闭缓动：委托三次方缓入（淡出起步慢、收尾快）。 */
                 public float apply(float t) { return org.swelement.core.Easing.easeIn(t); }
             }, new Animator.Listener() {
+                /** 淡出帧回调：透明度随进度反向（alpha = 1−v）并请求重绘。 */
                 public void update(float v) { alpha = 1f - v; repaint(); }
             });
 
@@ -124,6 +126,11 @@ public class AnimatedPopup extends JComponent {
     /** 这些监听挂在哪些对象上，hidePopup 时按引用精确摘除，避免误摘宿主原有监听 */
     private JViewport watchedViewport;
     private final AWTEventListener awtDismissListener = new AWTEventListener() {
+        /**
+         * 全局关闭通道：按下点在弹层与宿主之外（且不在弹层 bounds 壳内）→ 关闭并回调
+         * dismissListener；同窗口内 Esc 且本弹层为存活栈顶 → 同通道关闭。
+         * Toast 类（dismissOnOutsideClick=false）不响应。
+         */
         public void eventDispatched(AWTEvent event) {
             if (event.getID() == MouseEvent.MOUSE_PRESSED) {
                 if (!dismissOnOutsideClick) return;
@@ -183,6 +190,7 @@ public class AnimatedPopup extends JComponent {
         setBorder(new EmptyBorder(SHADOW_PAD, SHADOW_PAD, SHADOW_PAD, SHADOW_PAD));
         setLayout(new BorderLayout());
         content = new JPanel() {
+            /** 弹层壳绘制：主题 overlaySurface 圆角填充 + popupBorderColor 描边，整体乘以当前 alpha。 */
             @Override
             protected void paintComponent(Graphics g) {
                 Graphics2D g2 = (Graphics2D) g.create();
@@ -309,6 +317,7 @@ public class AnimatedPopup extends JComponent {
      * 无重入/递归风险：{@code dispatchEvent} 直达目标组件，不经 Toolkit 级 AWTEventListener
      * （外部点击判定不会重复处理），事件也不会冒泡回弹层壳再次进入本方法。
      */
+    /** 壳鼠标事件入口：快照动画期先透传给 content 子树的真实命中组件，再走默认派发。 */
     @Override
     protected void processMouseEvent(MouseEvent e) {
         if (isSnapshotAnimating()) forwardSnapshotMouse(e);
@@ -408,6 +417,7 @@ public class AnimatedPopup extends JComponent {
         openAnim.go(0f, 1f, new Runnable() { public void run() { endSnapshotMode(); } });
     }
 
+    /** 壳绘制：阴影贴图 + 快照期合成淡入/缩放（原点朝宿主）；正常期 content 自绘。 */
     @Override
     protected void paintComponent(Graphics g) {
         Graphics2D g2 = (Graphics2D) g.create();
@@ -455,6 +465,11 @@ public class AnimatedPopup extends JComponent {
         tk.addAWTEventListener(awtDismissListener, AWTEvent.MOUSE_EVENT_MASK | AWTEvent.KEY_EVENT_MASK);
     }
 
+    /**
+     * 可见性入口路由：false → hidePopup()（含淡出）；true 是静默无操作（审核 F18）——
+     * 弹层显示需要锚点与定位参数，请使用 {@code show(invoker, x, y)} / {@code show(invoker, dir)}，
+     * -ea 下断言抓内部误用。
+     */
     @Override
     public void setVisible(boolean v) {
         if (!v) { hidePopup(); return; }
@@ -463,16 +478,6 @@ public class AnimatedPopup extends JComponent {
         assert false : "AnimatedPopup.setVisible(true) 是无操作——请使用 show(...)";
     }
 
-    /**
-     * 在指定坐标位置显示弹层。
-     * <p>
-     * 坐标相对于宿主组件，会自动转换为分层面板坐标。
-     * 显示前会先关闭已有弹层，并安装上下文监听器。
-     *
-     * @param invoker 宿主组件
-     * @param x       相对于宿主的 x 坐标
-     * @param y       相对于宿主的 y 坐标
-     */
     /**
      * 豁免「上下文变化 dismiss」（expiryMs 毫秒时间窗，窗内全部放行非单次），触发时把弹层
      * 重锚到宿主正下方 (0, 新高)。用于内容驱动的良性增高——如多选 AstSelect 用户在弹层上
@@ -487,6 +492,25 @@ public class AnimatedPopup extends JComponent {
         invokerResizeSuppressUntil = System.currentTimeMillis() + expiryMs;
     }
 
+    /**
+     * 在指定坐标位置显示弹层（完整参数语义见上方「在指定坐标位置显示弹层」注释块）：
+     * 先静默关闭已有实例，坐标换算到窗口分层窗格（含阴影外扩补偿）后按 assignedLayer
+     * 入层，挂全局关闭监听并播放入场动画；宿主窗口非 RootPaneContainer 时静默忽略。
+     *
+     * @param invoker 宿主组件
+     * @param x       相对于宿主的 x 坐标
+     * @param y       相对于宿主的 y 坐标
+     */
+    /**
+     * 在指定坐标位置显示弹层。
+     * <p>
+     * 坐标相对于宿主组件，会自动转换为分层面板坐标。
+     * 显示前会先关闭已有弹层，并安装上下文监听器。
+     *
+     * @param invoker 宿主组件
+     * @param x       相对于宿主的 x 坐标
+     * @param y       相对于宿主的 y 坐标
+     */
     public void show(Component invoker, int x, int y) {
         this.invoker = invoker;
         anchorByDirection = false;
@@ -657,9 +681,13 @@ public class AnimatedPopup extends JComponent {
     private void installContextWatchers() {
         if (invoker == null) return;
         invokerMoveListener = new ComponentListener() {
+            /** 宿主缩放 → 上下文关闭（良性豁免期外）。 */
             public void componentResized(ComponentEvent e) { dismissForContextChange(); }
+            /** 宿主移动 → 上下文关闭。 */
             public void componentMoved(ComponentEvent e)   { dismissForContextChange(); }
+            /** 宿主重显：与弹层联动无意义，忽略（避免误关）。 */
             public void componentShown(ComponentEvent e)   { }
+            /** 宿主隐藏 → 上下文关闭（弹层失去参照）。 */
             public void componentHidden(ComponentEvent e)   { dismissForContextChange(); }
         };
         invoker.addComponentListener(invokerMoveListener);
@@ -671,6 +699,7 @@ public class AnimatedPopup extends JComponent {
             if (vp != null) {
                 watchedViewport = vp;
                 viewportChangeListener = new ChangeListener() {
+                    /** 所在滚动窗格 viewport 滚动/变化 → 上下文关闭（弹层随滚动脱钩）。 */
                     public void stateChanged(javax.swing.event.ChangeEvent e) {
                         dismissForContextChange();
                     }
@@ -681,6 +710,7 @@ public class AnimatedPopup extends JComponent {
 
         // 祖先容器变化（如被重新布局）也可能拖动弹层
         invokerHierarchyListener = new HierarchyListener() {
+            /** 宿祖先链变化（父换/祖先移动/缩放）→ 上下文关闭（原 viewport 可能已失效）。 */
             public void hierarchyChanged(HierarchyEvent e) {
                 long flags = HierarchyEvent.PARENT_CHANGED | HierarchyEvent.ANCESTOR_MOVED
                         | HierarchyEvent.ANCESTOR_RESIZED;
@@ -1257,6 +1287,7 @@ public class AnimatedPopup extends JComponent {
                 final int[] fired = {0};
                 JButton btn = new JButton("click-me");
                 btn.addActionListener(new java.awt.event.ActionListener() {
+                    /** 自检监听：按钮点击计数（快照期点击透传探针）。 */
                     public void actionPerformed(java.awt.event.ActionEvent e) { fired[0]++; }
                 });
                 p.getContent().add(btn);
@@ -1277,11 +1308,14 @@ public class AnimatedPopup extends JComponent {
                 // 只有同时 enable MOUSE_MOTION_EVENT_MASK 才收得到——此断言同时守住该前提。
                 final int[] entered = {0}, moved = {0}, exited = {0};
                 java.awt.event.MouseAdapter hoverL = new java.awt.event.MouseAdapter() {
+                    /** 自检监听：ENTERED 计数（快照期 hover 透传探针）。 */
                     public void mouseEntered(MouseEvent e) { entered[0]++; }
+                    /** 自检监听：EXITED 计数（快照期 hover 透传探针）。 */
                     public void mouseExited(MouseEvent e) { exited[0]++; }
                 };
                 btn.addMouseListener(hoverL);
                 btn.addMouseMotionListener(new java.awt.event.MouseMotionAdapter() {
+                    /** 自检监听：MOVED 计数（MOUSE_MOTION_EVENT_MASK 通路探针）。 */
                     public void mouseMoved(MouseEvent e) { moved[0]++; }
                 });
                 p.dispatchEvent(new MouseEvent(p, MouseEvent.MOUSE_ENTERED, when, 0, at.x, at.y, 0, false));
@@ -1494,5 +1528,6 @@ public class AnimatedPopup extends JComponent {
         }
     }
 
+    /** 自检入口：显示/关闭动画、快照期事件透传、外部点击与 Esc 关闭等全量断言。 */
     public static void main(String[] args) { selfCheck(); }
 }

@@ -114,15 +114,56 @@ public class AstNotification {
         }
     }
 
+    /**
+     * 显示通知（全默认参数：默认时长、右上角、无关闭回调）。
+     *
+     * @param owner   宿主窗口（须为 RootPaneContainer）
+     * @param type    通知类型（图标/主题色）
+     * @param title   标题
+     * @param message 正文
+     */
     public static void show(Window owner, NotificationType type, String title, String message) {
         show(owner, type, title, message, DEFAULT_DURATION, Position.TOP_RIGHT, null);
     }
+    /**
+     * 显示通知（默认右上角、无关闭回调）。
+     *
+     * @param owner      宿主窗口（须为 RootPaneContainer）
+     * @param type       通知类型
+     * @param title      标题
+     * @param message    正文
+     * @param durationMs 停留时长（ms；≤0 取默认，实际下限 500）
+     */
     public static void show(Window owner, NotificationType type, String title, String message, int durationMs) {
         show(owner, type, title, message, durationMs, Position.TOP_RIGHT, null);
     }
+    /**
+     * 显示通知（无关闭回调）。
+     *
+     * @param owner      宿主窗口（须为 RootPaneContainer）
+     * @param type       通知类型
+     * @param title      标题
+     * @param message    正文
+     * @param durationMs 停留时长（ms；≤0 取默认，实际下限 500）
+     * @param pos        出现角位
+     */
     public static void show(Window owner, NotificationType type, String title, String message, int durationMs, Position pos) {
         show(owner, type, title, message, durationMs, pos, null);
     }
+    /**
+     * 显示通知（全参入口，其余重载委托此）：非 EDT 自动转 EDT；同 owner 可见数达上限
+     * （O8.1）时入 per-owner FIFO 队列，任一可见项关闭后弹出队首；owner 关闭即清算全部
+     * 关联通知（强引用泄漏修复）。
+     *
+     * @param owner      宿主窗口（null / 非 RootPaneContainer 抛 IAE）
+     * @param type       通知类型（null 抛 IAE）
+     * @param title      标题
+     * @param message    正文
+     * @param durationMs 停留时长（ms；≤0 取默认，实际下限 500）
+     * @param pos        出现角位
+     * @param onClose    关闭完成回调（null = 无）
+     * @throws IllegalArgumentException owner/type 为 null 或 owner 不实现 RootPaneContainer
+     */
     public static void show(final Window owner, final NotificationType type, final String title, final String message,
                             final int durationMs, final Position pos, final Runnable onClose) {
         if (owner == null) throw new IllegalArgumentException("owner must not be null");
@@ -466,6 +507,10 @@ public class AstNotification {
             this.type = t; this.pos = pos; this.title = title; this.message = message;
         }
 
+        /**
+         * 卡片初始化：注册 in 入场通道、安装关闭 × 命中/hover 监听并挂 AstCloseButton
+         * （点击/× 触发 hideCard 收尾动画）。
+         */
         @Override
         protected void initComponent() {
             super.initComponent();
@@ -1070,5 +1115,8 @@ public class AstNotification {
 
         System.out.println("AstNotification self-check OK");
     }
+    /**
+     * 自检入口：执行类级 {@code selfCheck}。
+     */
     public static void main(String[] args) { selfCheck(); }
 }

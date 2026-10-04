@@ -442,6 +442,11 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
             });
         }
 
+        /**
+         * 自绘步进按钮：fillBlank 底（hover 渐变到 fillBase、禁用 fillBase）、内侧
+         * （加在左/减在右）1px 竖分隔线 + 居中加/减矢量符号（墨色随启用态，启用时断言
+         * 对比度 >=4.5:1）。
+         */
         @Override
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
@@ -470,11 +475,18 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
             g2.dispose();
         }
 
+        /**
+         * 步进按钮无独立自检（组件级 selfCheck 覆盖；空实现防基类断言重复执行）。
+         */
         @Override
         protected void selfCheck() { }
     }
 
     // --- Self-check ---
+    /**
+     * 断言自检：步进按钮文字对比度、构造参数 IAE（min>max/step 0/precision 负/
+     * null 监听器）、初值与 setValue 契约、步进/钳制与精度舍入。
+     */
     @Override
     protected void selfCheck() {
         // 对比度：步进按钮文字 vs 按钮底（fillBlank，light #FFFFFF 与旧白底一致）

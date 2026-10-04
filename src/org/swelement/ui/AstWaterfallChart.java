@@ -50,12 +50,20 @@ public class AstWaterfallChart extends AstChart {
     /** 最近一次 paint 的各位置累计值快照（paint 顺序 run 值；自检用）。 */
     private double[] lastRunning = new double[0];
 
+    /**
+     * 创建空数据瀑布图：隐藏图例（单序列语义），入场时长沿用基类 token 注册。
+     */
     public AstWaterfallChart() {
         setLegendVisible(false);
         // enter 通道时长 = 基类 token 注册（getAnimSlow 慢档，评审中-4 收敛后基类即慢档，
         // 此前覆盖基类 400ms 裸数字的显式覆写已冗余）
     }
 
+    /**
+     * 用指定数据创建瀑布图（委托 {@code setChartData} 触发首绘与入场）。
+     *
+     * @param d 图表数据（取第一可见系列为各项值；null = 空态）
+     */
     public AstWaterfallChart(ChartData d) {
         this();
         setChartData(d);
@@ -69,6 +77,9 @@ public class AstWaterfallChart extends AstChart {
         repaint();
     }
 
+    /**
+     * 增/减配色模式（CHINA 默认：增 danger 红减 success 绿；INTERNATIONAL 反之）。
+     */
     public ColorMode getColorMode() { return colorMode; }
 
     /**
@@ -87,6 +98,9 @@ public class AstWaterfallChart extends AstChart {
         repaint();
     }
 
+    /**
+     * 合计柱类目索引（-1 = 无合计柱）。
+     */
     public int getTotalItem() { return totalItem; }
 
     /** 自检用：最近一次 paint 后各位置累计值快照（run 数组，长度 = 项数；合计项位置 run 不变）。 */
@@ -156,6 +170,12 @@ public class AstWaterfallChart extends AstChart {
 
     // ==================== 绘制 ====================
 
+    /**
+     * 轴边距：左 = 值轴全部刻度最宽格式化串 + 一格间距（负号防低估），底 = 单行类目带。
+     *
+     * @param capFm caption 字体量测
+     * @return (left, bottom) 边距（px）
+     */
     @Override
     protected Point axisInsets(FontMetrics capFm) {
         // 左：值轴最宽刻度文字 + spaceXs（AstBarChart/T4/T5 同口径——只量末档会低估负号宽）
@@ -176,6 +196,10 @@ public class AstWaterfallChart extends AstChart {
         return new Point(left, bottom);
     }
 
+    /**
+     * 绘制瀑布图：逐类目按 run 累计绘制浮动柱（增/减配色，合计柱按绝对值 [0,v] 画
+     * 且不推进 run），入场自累计基线生长；paint 后快照 run 数组供自检。
+     */
     @Override
     protected void paintPlot(Graphics2D g2, Rectangle plot, float enterP, float tweenP) {
         ChartData d = getChartData();
@@ -236,6 +260,14 @@ public class AstWaterfallChart extends AstChart {
         }
     }
 
+    /**
+     * 悬停定位：最近类目带中心命中，tooltip 列本项增/减值与处理后累计值（合计项列
+     * 合计值本身；缺失项 NaN 不可命中）。
+     *
+     * @param px 指针 x（组件坐标）
+     * @param py 指针 y（组件坐标）
+     * @return 命中描述；无数据/未命中返回 null
+     */
     @Override
     protected HoverInfo locateHover(int px, int py) {
         ChartData d = getChartData();
@@ -278,6 +310,12 @@ public class AstWaterfallChart extends AstChart {
         return java.util.Collections.emptyList();
     }
 
+    /**
+     * 非刷选消费方——坐标明细恒为空列表。
+     *
+     * @param indices 命中索引（本类型不会非空）
+     * @return 空列表
+     */
     @Override
     protected List<double[]> brushPoints(List<Integer> indices) {
         return java.util.Collections.emptyList();
@@ -285,6 +323,10 @@ public class AstWaterfallChart extends AstChart {
 
     // ==================== 自检 ====================
 
+    /**
+     * 断言自检（先全量复验基类 {@code selfCheck}）：构造隐藏图例、totalItem 读写、
+     * 禁动画离屏渲染下增/减/合计柱像素色与 run 累计快照、hover 与配色模式等契约。
+     */
     @Override
     protected void selfCheck() {
         super.selfCheck(); // ⑦ 基类行为全量复验
@@ -555,5 +597,8 @@ public class AstWaterfallChart extends AstChart {
                 && Math.abs(b - c.getBlue()) <= 12;
     }
 
+    /**
+     * 自检入口：执行 {@link #selfCheck}（样例数据在方法内构造）。
+     */
     public static void main(String[] args) { new AstWaterfallChart().selfCheck(); }
 }

@@ -379,3 +379,8 @@
 
 - [x] 批次（2026-10-04）：AsyncRule（同步口径恒通过）+ validateFormAsync（EDT 快取值 → AsyncTasks 后台 Checker → EDT 置错回调；异常包装 i18n 错误）。盘点口径修正：数值范围/日期比较/跨字段三类源码已有，仅异步为真缺口。JUnit 3 例 + selfCheck 四路集成 + demo 查重演示 + form.md 节 + i18n 六键三包与 DEFAULTS 同步（断言闸揪出值不同步笔误）+ runner 资源自愈改无条件拷贝。--all 全绿（164 + 18）。
 - 备注：M2 全部完成（6-11 项逐一核对：Table 分页/编辑 V2 ✓、Upload V2 ✓、校验增强本批 ✓、ShowcaseDemo ✓、README/文档 ✓、AstTableModel selfCheck ✓）；后续进入 M3 长期可维护项（Javadoc 80%/常量枚举/无障碍/HiDPI/动画脏矩形/迁移指南）。
+
+## Javadoc 90% + 迁移指南（盘点行动第 5 项 / M3-13、M3-18，2026-10-04）✅ 完成（2026-10-04）
+
+- [x] 批次（2026-10-04）：四 agent 并行补方法级 javadoc ~930 条（纯插入零删除、编译零错误），库口径覆盖率 44%→90%（chart/core 100%、ui 91%、theme 93%）超额达成 80% 目标；composite/util 低项为匿名类 override 惯例不写（抽查确认）。新增 migration-guide.md（概念映射/七项行为变化/工具链/坑），README 链接。修 AnimatedPopup 孤立 javadoc 块；pom 注释更新。--all 全绿。
+- 备注：M3 剩余：常量枚举统一（M3-12，Breaking 需 spec 先行）、无障碍基础（M3-14）、HiDPI（M3-15 备案条件任务）、动画脏矩形优化（M3-16）；failOnError=false 保留（跨平台 doclint 历史告警收敛后移除）。

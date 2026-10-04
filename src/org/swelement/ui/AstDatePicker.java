@@ -172,6 +172,9 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         g2.dispose();
     }
 
+    /**
+     * 初始化：注册触发框 hover 过渡通道（fast 档）。
+     */
     @Override
     protected void initComponent() {
         super.initComponent();
@@ -904,6 +907,10 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
      */
     Color todayInk() { return ElementTheme.ensureContrast(theme().getPrimary(), theme().getFillBlank(), 4.5f); }
 
+    /**
+     * 断言自检：null 初始值容忍与 null setter IAE、默认单值模式、EDT 实窗单值/区间
+     * 两种模式的选值回调与回显。
+     */
     @Override
     protected void selfCheck() {
         // Constructor: null initial → empty (no selection) picker, not an error

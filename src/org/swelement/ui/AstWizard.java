@@ -318,6 +318,9 @@ public class AstWizard extends AstContainerComponent {
             setPreferredSize(new Dimension(0, 0));
         }
 
+        /**
+         * 错误行初始化：注册 error（基速档）/shake（慢速档）动画通道并断言 dangerText 对 fillBlank 对比度。
+         */
         @Override
         protected void initComponent() {
             anim.register("error", theme().getAnimBase(), Easing::easeOut);
@@ -325,6 +328,9 @@ public class AstWizard extends AstContainerComponent {
             assertContrast(theme().getDangerText(), theme().getFillBlank(), "AstWizard error text");
         }
 
+        /**
+         * 空自检（ErrorRow 由 AstWizard.selfCheck 统一覆盖）。
+         */
         @Override
         protected void selfCheck() { }
 
@@ -365,6 +371,12 @@ public class AstWizard extends AstContainerComponent {
             anim.go("error", anim.getProgress("error"), 0f);
         }
 
+        /**
+         * 主题切换后重断言 dangerText 对 fillBlank 对比度（双主题 AA）。
+         *
+         * @param oldTheme 切换前主题（未使用）
+         * @param newTheme 切换后主题
+         */
         @Override
         protected void onThemeUpdated(org.swelement.core.theme.Theme oldTheme,
                                       org.swelement.core.theme.Theme newTheme) {
@@ -372,6 +384,11 @@ public class AstWizard extends AstContainerComponent {
             assertContrast(newTheme.getDangerText(), newTheme.getFillBlank(), "AstWizard error text");
         }
 
+        /**
+         * 错误行绘制：高度随展开进度变化（仅进度变化时 revalidate，避免每帧重排）；归零收起为 0 高；展开态绘制 danger 图标 + 文案（随进度渐隐）。
+         *
+         * @param g 画布
+         */
         @Override
         protected void paintComponent(Graphics g) {
             super.paintComponent(g);
@@ -441,6 +458,11 @@ public class AstWizard extends AstContainerComponent {
         JPanel p0 = new JPanel(), p1 = new JPanel(), p2 = new JPanel();
         w.addStep("步骤一", p0);
         w.addStep("步骤二", p1, new AstWizard.StepValidator() {
+            /**
+             * 自检 ⑵ 探针：恒返回失败的校验器（阻止 next 断言）。
+             *
+             * @return 恒 false
+             */
             public boolean validateStep() { return false; }   // 恒阻止
         });
         w.addStep("步骤三", p2);
@@ -561,6 +583,11 @@ public class AstWizard extends AstContainerComponent {
             AstWizard we = new AstWizard();
             final boolean[] pass = {false};
             we.addStep("一", new JPanel(), new AstWizard.StepValidator() {
+                /**
+                 * 自检 ⑷a 探针：由 pass 标志控制的校验器（先失败后放行）。
+                 *
+                 * @return pass 标志当前值
+                 */
                 public boolean validateStep() { return pass[0]; }
             });
             we.addStep("二", new JPanel());
@@ -583,7 +610,17 @@ public class AstWizard extends AstContainerComponent {
             // c) 带文案路：validateMessage 自定义文案原样展示
             AstWizard wc = new AstWizard();
             wc.addStep("一", new JPanel(), new AstWizard.StepValidator() {
+                /**
+                 * 自检 ⑷c 探针：恒失败的校验器（自定义文案路断言）。
+                 *
+                 * @return 恒 false
+                 */
                 public boolean validateStep() { return false; }
+                /**
+                 * 自检 ⑷c 探针：自定义校验失败文案（原样展示断言）。
+                 *
+                 * @return 自定义文案
+                 */
                 public String validateMessage() { return "两项安全确认未勾齐"; }
             });
             wc.addStep("二", new JPanel());
@@ -595,6 +632,11 @@ public class AstWizard extends AstContainerComponent {
             AstWizard wb = new AstWizard();
             wb.addStep("一", new JPanel());
             wb.addStep("二", new JPanel(), new AstWizard.StepValidator() {
+                /**
+                 * 自检 ⑷d 探针：恒失败的校验器（按钮点击路径断言）。
+                 *
+                 * @return 恒 false
+                 */
                 public boolean validateStep() { return false; }   // 恒阻止
             });
             wb.addStep("三", new JPanel());   // 三步：被阻止步非末步，按钮文案仍为「下一步」
@@ -614,7 +656,17 @@ public class AstWizard extends AstContainerComponent {
             final boolean[] lastOk = {false};
             wfin.addStep("一", new JPanel());
             wfin.addStep("二", new JPanel(), new AstWizard.StepValidator() {
+                /**
+                 * 自检 ⑷d 探针：由 lastOk 标志控制的末步门校验器。
+                 *
+                 * @return lastOk 标志当前值
+                 */
                 public boolean validateStep() { return lastOk[0]; }
+                /**
+                 * 自检 ⑷d 探针：末步校验失败文案。
+                 *
+                 * @return 自定义文案
+                 */
                 public String validateMessage() { return "末步校验未通过"; }
             });
             assert wfin.next() : "到末步（步骤一无校验器）";
@@ -639,6 +691,11 @@ public class AstWizard extends AstContainerComponent {
                                 "AstWizard error text [" + tn + "]");
                         AstWizard wpx = new AstWizard();
                         wpx.addStep("一", new JPanel(), new AstWizard.StepValidator() {
+                            /**
+                             * 自检 ⑷e 探针：恒失败的校验器（错误行像素/对比度探针）。
+                             *
+                             * @return 恒 false
+                             */
                             public boolean validateStep() { return false; }
                         });
                         wpx.addStep("二", new JPanel());
@@ -676,6 +733,11 @@ public class AstWizard extends AstContainerComponent {
         System.out.println("AstWizard self-check OK");
     }
 
+    /**
+     * 自检入口。
+     *
+     * @param args 命令行参数（未使用）
+     */
     public static void main(String[] args) {
         new AstWizard().selfCheck();
     }

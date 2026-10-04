@@ -65,6 +65,7 @@ public final class Squarify {
         Integer[] order = new Integer[n];
         for (int i = 0; i < n; i++) order[i] = Integer.valueOf(i);
         Arrays.sort(order, new Comparator<Integer>() {
+            /** 按节点值降序比较（i2 与 i1 逆置）；Arrays.sort 稳定，并列保持原始顺序。 */
             public int compare(Integer i1, Integer i2) {
                 return Double.compare(children.get(i2.intValue()).getValue(),
                         children.get(i1.intValue()).getValue());
@@ -190,14 +191,19 @@ public final class Squarify {
             this.path = path.clone();
         }
 
+        /** 矩形左上角 x（容器坐标系）。 */
         public double getX() { return x; }
 
+        /** 矩形左上角 y（容器坐标系）。 */
         public double getY() { return y; }
 
+        /** 矩形宽（> 0，极端悬殊下溢退化除外）。 */
         public double getW() { return w; }
 
+        /** 矩形高。 */
         public double getH() { return h; }
 
+        /** 对应的叶子节点。 */
         public TreemapNode getNode() { return node; }
 
         /** 每层子索引（顶层子树序号 → …）；防御性拷贝。 */
@@ -356,5 +362,6 @@ public final class Squarify {
         System.out.println("Squarify self-check OK");
     }
 
+    /** 自检入口：面积守恒/纵横比/手算基准/两级递归 path/退化悬殊/IAE 全套等断言。 */
     public static void main(String[] args) { selfCheck(); }
 }

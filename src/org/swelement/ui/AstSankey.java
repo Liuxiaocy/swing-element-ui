@@ -149,6 +149,13 @@ public class AstSankey extends AstDisplayComponent {
             List<Integer> ids = en.getValue();
             if (ids.size() < 2) continue;
             Collections.sort(ids, new Comparator<Integer>() {
+                /**
+                 * 同目标入边排序：按源侧中点纵坐标升序（消交叉的重排依据）。
+                 *
+                 * @param a 边下标 a
+                 * @param b 边下标 b
+                 * @return 源侧中点纵坐标差符号
+                 */
                 public int compare(Integer a, Integer b) {
                     SankeyLayout.Segment sa = out.get(a.intValue()).seg;
                     SankeyLayout.Segment sb = out.get(b.intValue()).seg;
@@ -272,9 +279,19 @@ public class AstSankey extends AstDisplayComponent {
 
     // ==================== 绘制 ====================
 
+    /**
+     * 首选尺寸：固定 480×320。
+     *
+     * @return 首选尺寸
+     */
     @Override
     public Dimension getPreferredSize() { return new Dimension(480, 320); }
 
+    /**
+     * 桑基图绘制：尺寸/数据无效时清空命中缓存；执行 SankeyLayout 布局与缎带构建，按「缎带（源色 alpha 0.35×fade）→ 节点矩形（1px 描边）→ 节点名标签」顺序绘制，并缓存布局结果供命中判定。
+     *
+     * @param g 画布
+     */
     @Override
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
@@ -366,6 +383,14 @@ public class AstSankey extends AstDisplayComponent {
 
     // ==================== tooltip（ScreenLayer 模式，AstTreemap 同款） ====================
 
+    /**
+     * 显示 tooltip（ScreenLayer 模式）：在锚点右下偏移 12px 的屏幕位置展示标题 + 单值行。
+     *
+     * @param px 锚点 x（组件坐标）
+     * @param py 锚点 y（组件坐标）
+     * @param title 标题（节点名）
+     * @param value 值文案
+     */
     protected void showTip(int px, int py, String title, String value) {
         hideTip();
         Window w = SwingUtilities.getWindowAncestor(this);
@@ -380,16 +405,28 @@ public class AstSankey extends AstDisplayComponent {
         tipLayer.show();
     }
 
+    /**
+     * 关闭并释放当前 tooltip 层（无 tooltip 时空操作）。
+     */
     protected void hideTip() {
         if (tipLayer != null) { tipLayer.dispose(); tipLayer = null; }
     }
 
+    /**
+     * 组件移除显示层级时关闭 tooltip（防孤儿浮层）。
+     */
     @Override
     public void removeNotify() {
         hideTip();
         super.removeNotify();
     }
 
+    /**
+     * 主题切换：关闭 tooltip 并重绘。
+     *
+     * @param oldTheme 切换前主题（未使用）
+     * @param newTheme 切换后主题（未使用）
+     */
     @Override
     protected void onThemeUpdated(org.swelement.core.theme.Theme oldTheme,
                                   org.swelement.core.theme.Theme newTheme) {
@@ -412,6 +449,11 @@ public class AstSankey extends AstDisplayComponent {
             return org.swelement.core.theme.ThemeManager.getCurrent();
         }
 
+        /**
+         * tooltip 面板首选尺寸：标题与值文案宽 + 水平内边距，高 = caption 行高 + 垂直内边距。
+         *
+         * @return 首选尺寸
+         */
         @Override
         public Dimension getPreferredSize() {
             org.swelement.core.theme.Theme t = theme();
@@ -420,6 +462,11 @@ public class AstSankey extends AstDisplayComponent {
             return new Dimension(w, fm.getHeight() + t.getSpaceSm() * 2);
         }
 
+        /**
+         * tooltip 面板绘制：fillBlank 圆角底 + 浅边框 + 标题/值文案。
+         *
+         * @param g 画布
+         */
         @Override
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
@@ -446,6 +493,9 @@ public class AstSankey extends AstDisplayComponent {
 
     // ==================== 自检 ====================
 
+    /**
+     * 自检：禁动画后对布局、缎带无缝平铺、命中与渲染执行断言。
+     */
     @Override
     protected void selfCheck() {
         org.swelement.core.Animator.setAnimationsEnabled(false);
@@ -627,6 +677,13 @@ public class AstSankey extends AstDisplayComponent {
             List<Ribbon> g = en.getValue();
             if (g.size() < 2) continue;
             Collections.sort(g, new Comparator<Ribbon>() {
+                /**
+                 * 自检探针：按目标带起点纵坐标排序入边（无缝平铺断言的比较器）。
+                 *
+                 * @param a 缎带 a
+                 * @param b 缎带 b
+                 * @return 目标带起点纵坐标差符号
+                 */
                 public int compare(Ribbon a, Ribbon b) { return Double.compare(a.seg.ty0, b.seg.ty0); }
             });
             double expect = lay.nodePosition(en.getKey()).y;
@@ -716,6 +773,11 @@ public class AstSankey extends AstDisplayComponent {
                 && Math.abs(b - c.getBlue()) <= tol;
     }
 
+    /**
+     * 自检入口（确保默认主题后用演示数据执行自检）。
+     *
+     * @param args 命令行参数（未使用）
+     */
     public static void main(String[] args) {
         org.swelement.core.theme.ThemeManager.ensureDefaultTheme();
         new AstSankey(demoData()).selfCheck();

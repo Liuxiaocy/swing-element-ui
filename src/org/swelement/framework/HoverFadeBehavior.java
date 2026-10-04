@@ -61,6 +61,12 @@ public final class HoverFadeBehavior extends MouseAdapter {
         }
     }
 
+    /**
+     * 鼠标进入：启动 hover 动画（{@code anim.start(HOVER)}）；未 attach，或禁用守卫
+     * 命中（guardEnabled 且组件已禁用）时直接返回不驱动。
+     *
+     * @param e 鼠标事件（未使用）
+     */
     @Override
     public void mouseEntered(MouseEvent e) {
         if (!attached) return;
@@ -68,6 +74,12 @@ public final class HoverFadeBehavior extends MouseAdapter {
         anim.start(AnimationManager.HOVER);
     }
 
+    /**
+     * 鼠标离开：停止 hover 动画（{@code anim.stop(HOVER)}）；未 attach 或禁用守卫
+     * 命中时直接返回。
+     *
+     * @param e 鼠标事件（未使用）
+     */
     @Override
     public void mouseExited(MouseEvent e) {
         if (!attached) return;

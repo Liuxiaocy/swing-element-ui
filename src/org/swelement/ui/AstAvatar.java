@@ -422,6 +422,9 @@ public class AstAvatar extends AstDisplayComponent {
         assert savedAvTheme.equals(theme().getName()) : "AstAvatar dark 回归后主题现场应恢复";
         System.out.println("AstAvatar self-check OK");
     }
+    /**
+     * 自检入口：对默认尺寸圆形头像样例执行 {@code selfCheck}。
+     */
     public static void main(String[] args) {
         new AstAvatar('A', SIZE_DEFAULT, CIRCLE).selfCheck();
     }

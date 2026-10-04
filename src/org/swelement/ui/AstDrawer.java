@@ -594,5 +594,8 @@ public class AstDrawer {
 
         System.out.println("AstDrawer self-check OK");
     }
+    /**
+     * 自检入口：执行类级 {@code selfCheck}。
+     */
     public static void main(String[] args) { selfCheck(); }
 }

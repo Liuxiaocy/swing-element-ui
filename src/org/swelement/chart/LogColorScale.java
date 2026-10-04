@@ -39,6 +39,13 @@ public final class LogColorScale implements ColorScale {
         this.base = base;
     }
 
+    /**
+     * 归一值 t → 感知重映射后插值色：t' = log(1+(base−1)t)/log(base)，再 lerp(low, high, t')。
+     * t 先钳制到 [0,1]（NaN 落 low）；端点精确（t=0→low、t=1→high）、单调不减。
+     *
+     * @param normalized 归一值（域外值合法，钳制处理；NaN → low）
+     * @return 插值色（中点偏 high 侧——低值区分辨率优先）
+     */
     @Override
     public Color colorFor(double normalized) {
         if (Double.isNaN(normalized)) return low;
@@ -103,5 +110,6 @@ public final class LogColorScale implements ColorScale {
         System.out.println("LogColorScale self-check OK");
     }
 
+    /** 自检入口：端点精确/中点重映射数值/base 边界与非法值拒绝等断言。 */
     public static void main(String[] args) { selfCheck(); }
 }

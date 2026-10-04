@@ -27,5 +27,6 @@ public enum ColorMode {
         System.out.println("ColorMode self-check OK");
     }
 
+    /** 自检入口：枚举成员/默认序（CHINA 为 ordinal 0）断言。 */
     public static void main(String[] args) { selfCheck(); }
 }

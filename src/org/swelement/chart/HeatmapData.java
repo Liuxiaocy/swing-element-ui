@@ -16,6 +16,14 @@ public final class HeatmapData {
     private final List<String> colNames;
     private final double[][] values;
 
+    /**
+     * 创建热力图数据（不可变值对象：行/列名防御拷贝 + 值矩阵深拷贝）。
+     *
+     * @param rowNames 行名（null/空 → IllegalArgumentException）
+     * @param colNames 列名（null/空 → IllegalArgumentException）
+     * @param values   值矩阵，须为 rows×cols（null 行/锯齿行/尺寸不符 → IllegalArgumentException）；
+     *                 元素 ±∞ 拒绝（NaN 保留 = 空格语义）
+     */
     public HeatmapData(List<String> rowNames, List<String> colNames, double[][] values) {
         if (rowNames == null || rowNames.isEmpty()) {
             throw new IllegalArgumentException("rowNames cannot be null or empty");
@@ -44,12 +52,16 @@ public final class HeatmapData {
         for (int i = 0; i < values.length; i++) this.values[i] = values[i].clone();
     }
 
+    /** 行名列表（不可变视图，与构造同序）。 */
     public List<String> getRowNames() { return Collections.unmodifiableList(rowNames); }
 
+    /** 列名列表（不可变视图，与构造同序）。 */
     public List<String> getColNames() { return Collections.unmodifiableList(colNames); }
 
+    /** 行数。 */
     public int getRowCount() { return rowNames.size(); }
 
+    /** 列数。 */
     public int getColCount() { return colNames.size(); }
 
     /** 深拷贝值矩阵。 */
@@ -68,6 +80,7 @@ public final class HeatmapData {
     /** 非空格值极值（全空格 0/0）。 */
     public double getMin() { return extreme(true); }
 
+    /** 非空格值的最大值；全空格返回 0（与 {@link #getMin()} 同口径）。 */
     public double getMax() { return extreme(false); }
 
     private double extreme(boolean min) {
@@ -161,5 +174,6 @@ public final class HeatmapData {
         System.out.println("HeatmapData self-check OK");
     }
 
+    /** 自检入口：空格语义/深拷贝/尺寸与 ±∞ 校验/极值哨兵边界等断言。 */
     public static void main(String[] args) { selfCheck(); }
 }

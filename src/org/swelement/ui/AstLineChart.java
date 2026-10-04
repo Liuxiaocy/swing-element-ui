@@ -52,30 +52,60 @@ public class AstLineChart extends AstChart {
      */
     private Rectangle innerPlot;
 
+    /**
+     * 创建空数据折线图（{@code setChartData} 后开始渲染）。
+     */
     public AstLineChart() { }
 
+    /**
+     * 用指定数据创建折线图（委托 {@code setChartData} 触发首绘与入场动画）。
+     *
+     * @param d 图表数据（null 画空态）
+     */
     public AstLineChart(ChartData d) { setChartData(d); }
 
     /** 折线是 dataZoom 消费方（V5 T2 契约：支持者覆写 true，开启不抛）。 */
     @Override
     protected boolean supportsZoom() { return true; }
 
+    /**
+     * 切换平滑曲线模式（平滑样条拟合折点，替代直线段连接）并重绘。
+     *
+     * @param b true = 平滑曲线
+     */
     public void setSmooth(boolean b) {
         smooth = b;
         repaint();
     }
 
+    /**
+     * 是否平滑曲线模式（默认 false 直线段）。
+     */
     public boolean isSmooth() { return smooth; }
 
+    /**
+     * 切换面积图模式（折线与类目轴之间填充系列色半透明面积）并重绘。
+     *
+     * @param b true = 面积图
+     */
     public void setArea(boolean b) {
         area = b;
         repaint();
     }
 
+    /**
+     * 是否面积图模式（默认 false 纯折线）。
+     */
     public boolean isArea() { return area; }
 
     // ==================== 绘制 ====================
 
+    /**
+     * 轴边距：左 = 值轴全部刻度最宽格式化串 + 一格间距（负号防低估），底 = 单行类目带。
+     *
+     * @param capFm caption 字体量测
+     * @return (left, bottom) 边距（px）
+     */
     @Override
     protected Point axisInsets(FontMetrics capFm) {
         // 估算值轴最大刻度文字宽：遍历全部刻度取最宽（与 T5 横向类目标签同一口径）。
@@ -380,6 +410,14 @@ public class AstLineChart extends AstChart {
         }
     }
 
+    /**
+     * 悬停定位：缩放窗口子集内取最近类目带中心（副轴开启时命中界=内层收缩矩形），
+     * tooltip 逐可见系列列值——主/副轴系列各按本轴比例尺取 y。
+     *
+     * @param px 指针 x（组件坐标）
+     * @param py 指针 y（组件坐标）
+     * @return 命中描述；类目不足/未绘制/未命中返回 null
+     */
     @Override
     protected HoverInfo locateHover(int px, int py) {
         ChartData d = getChartData();
@@ -590,6 +628,10 @@ public class AstLineChart extends AstChart {
 
     // ==================== 自检 ====================
 
+    /**
+     * 断言自检（先全量复验基类 {@code selfCheck}）：线过数据点像素、平滑模式真实改变
+     * 形状、面积图填充、双轴系列分域、缩放窗口过滤与图例显隐等契约（禁动画确定性断言）。
+     */
     @Override
     protected void selfCheck() {
         super.selfCheck(); // 基类行为全量复验
@@ -1553,5 +1595,8 @@ public class AstLineChart extends AstChart {
         return clusters;
     }
 
+    /**
+     * 自检入口：执行 {@link #selfCheck}（样例数据在方法内构造）。
+     */
     public static void main(String[] args) { new AstLineChart().selfCheck(); }
 }

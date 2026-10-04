@@ -24,22 +24,58 @@ public class AstMessageBox {
         default void onCancel() { }
     }
 
+    /**
+     * 信息式警告框（INFO 类型、仅「确定」按钮）。
+     *
+     * @param owner   宿主窗口
+     * @param message 提示正文
+     */
     public static void alert(Window owner, String message) { alert(owner, MessageBoxType.INFO, message); }
 
+    /**
+     * 警告框：按类型出标题/图标与正文，单「确定」按钮，结果回调忽略。
+     *
+     * @param owner   宿主窗口（null 抛 IAE）
+     * @param type    框类型（标题/图标来源；null 抛 IAE）
+     * @param message 提示正文（null 抛 IAE）
+     * @throws IllegalArgumentException owner/type/message 为 null
+     */
     public static void alert(final Window owner, final MessageBoxType type, final String message) {
         if (owner == null) throw new IllegalArgumentException("owner must not be null");
         if (type == null) throw new IllegalArgumentException("type must not be null");
         if (message == null) throw new IllegalArgumentException("message must not be null");
         final JComponent body = buildBody(type, message);
         AstDialog.show(owner, titleFor(type), AstMessages.get("messagebox.button.ok"), "", body, new AstDialog.ResultCallback() {
+            /**
+             * alert 不消费结果（空实现）。
+             *
+             * @param resultCode 结果码（未使用）
+             */
             public void onResult(int resultCode) { /* alert ignores result */ }
         });
     }
 
+    /**
+     * 确认框（QUESTION 类型、「确定/取消」双按钮）。
+     *
+     * @param owner   宿主窗口
+     * @param message 提示正文
+     * @param cb      结果回调（确认/取消各一路）
+     */
     public static void confirm(Window owner, String message, ConfirmCallback cb) {
         confirm(owner, MessageBoxType.QUESTION, message, cb);
     }
 
+    /**
+     * 确认框全参入口：确定 → {@code cb.onConfirm()}，其余（取消/关闭）→ 
+     * {@code cb.onCancel()}。
+     *
+     * @param owner   宿主窗口（null 抛 IAE）
+     * @param type    框类型（null 抛 IAE）
+     * @param message 提示正文（null 抛 IAE）
+     * @param cb      结果回调（null 抛 IAE）
+     * @throws IllegalArgumentException 任一参数为 null
+     */
     public static void confirm(final Window owner, final MessageBoxType type, final String message, final ConfirmCallback cb) {
         if (owner == null) throw new IllegalArgumentException("owner must not be null");
         if (type == null) throw new IllegalArgumentException("type must not be null");
@@ -47,6 +83,11 @@ public class AstMessageBox {
         if (cb == null) throw new IllegalArgumentException("callback must not be null");
         final JComponent body = buildBody(type, message);
         AstDialog.show(owner, titleFor(type), AstMessages.get("messagebox.button.ok"), AstMessages.get("messagebox.button.cancel"), body, new AstDialog.ResultCallback() {
+            /**
+             * 结果分发：OK 走 onConfirm，其余走 onCancel。
+             *
+             * @param resultCode 弹层结果码
+             */
             public void onResult(int resultCode) {
                 if (resultCode == AstDialog.RESULT_OK) cb.onConfirm();
                 else cb.onCancel();
@@ -241,7 +282,13 @@ public class AstMessageBox {
             try { Thread.sleep(300); } catch (InterruptedException ignore) {}
             // Confirm QUESTION → click 取消
             AstMessageBox.confirm(jf, AstMessageBox.MessageBoxType.QUESTION, "确认删除？", new ConfirmCallback() {
+                /**
+                 * 自检探针：确认计数。
+                 */
                 public void onConfirm() { cb[0]++; }
+                /**
+                 * 自检探针：取消计数。
+                 */
                 public void onCancel() { cb[1]++; }
             });
             try { Thread.sleep(260); } catch (InterruptedException ignore) {}
@@ -316,5 +363,8 @@ public class AstMessageBox {
 
         System.out.println("AstMessageBox self-check OK");
     }
+    /**
+     * 自检入口：执行类级 {@code selfCheck}。
+     */
     public static void main(String[] args) { selfCheck(); }
 }

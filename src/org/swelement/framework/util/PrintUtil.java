@@ -1529,8 +1529,19 @@ public final class PrintUtil {
             return new Dimension(w, h);
         }
 
+        /**
+         * 卡片最小尺寸 320×260（AstDialog 卡同款下限：body 首选过小时卡片仍保持可用）。
+         *
+         * @return 固定尺寸（320, 260）
+         */
         @Override public Dimension getMinimumSize() { return new Dimension(320, 260); }
 
+        /**
+         * 恒关闭「兄弟互不重叠」绘制优化：卡内子件存在绝对定位/重叠布局
+         * （标题栏 null-layout 关闭钮等），优化裁剪路径会漏绘重叠区。
+         *
+         * @return 恒 false
+         */
         @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
         /** 圆角卡底（overlaySurface）+ 1px borderBase 描边；对比度随绘断言（AstDialog 卡先例照搬）。 */
@@ -1587,6 +1598,13 @@ public final class PrintUtil {
         /** 设置点击动作（关闭卡）。 */
         void setOnClick(Runnable r) { this.onClick = r; }
 
+        /**
+         * 自绘矢量 ×：常态 textRegular、hover 主墨（primary 对卡片底 overlaySurface 派生
+         * ≥ 4.5:1）；1.6f 圆头笔画两对角线（20px 点击区内 8px 字形，比例对齐
+         * AstCloseButton 20px 档）；随绘断言对比度。
+         *
+         * @param g 目标画笔
+         */
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
             try {
@@ -1642,6 +1660,12 @@ public final class PrintUtil {
             super.doClick();
         }
 
+        /**
+         * 首选尺寸：高 = 控件高度 DEFAULT 档，宽 = 文字宽 + 双侧 LG 内边距，
+         * 且宽不低于高（空文字时退化为近方形）。
+         *
+         * @return 按当前主题与文字计算的首选尺寸
+         */
         @Override public Dimension getPreferredSize() {
             Theme theme = ThemeManager.getCurrent();
             FontMetrics fm = getFontMetrics(getFont());
@@ -1651,6 +1675,14 @@ public final class PrintUtil {
             return new Dimension(Math.max(w, h), h);
         }
 
+        /**
+         * 全自绘按钮面：按模型状态取色——PRIMARY = 主色深化到白字 AA（hover ×0.88、
+         * press ×0.78 沿深化方向）；DEFAULT = fillBlank 底 + 淡染 hover/press 面 +
+         * 主墨对实效底派生；禁用 = textSecondary 对 fillBlank 派生；radiusBase 圆角，
+         * DEFAULT 档另描边 + 焦点 2px 主墨框；全部状态随绘 assertContrast。
+         *
+         * @param g 目标画笔
+         */
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
             try {

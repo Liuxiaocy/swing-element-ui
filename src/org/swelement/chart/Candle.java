@@ -15,6 +15,15 @@ public final class Candle {
     private final double low;
     private final double close;
 
+    /**
+     * 创建一根 K 线（不可变值对象）。
+     *
+     * @param open  开盘价
+     * @param high  最高价（须 ≥ max(open, close)）
+     * @param low   最低价（须 ≤ min(open, close)）
+     * @param close 收盘价
+     * @throws IllegalArgumentException 任一参数 NaN/±∞，或 high/low 越出实体区间（消息附值）
+     */
     public Candle(double open, double high, double low, double close) {
         // V5 T1：四参逐一拒绝 NaN/±∞（必须在最前——NaN 会让下面的比较恒 false 静默漏过）
         if (Double.isNaN(open) || Double.isInfinite(open)) throw new IllegalArgumentException(
@@ -37,12 +46,16 @@ public final class Candle {
         this.close = close;
     }
 
+    /** 开盘价。 */
     public double getOpen() { return open; }
 
+    /** 最高价（上影线顶点）。 */
     public double getHigh() { return high; }
 
+    /** 最低价（下影线底点）。 */
     public double getLow() { return low; }
 
+    /** 收盘价。 */
     public double getClose() { return close; }
 
     /** 阳线 = close >= open（开=收的十字星按阳线）。 */
@@ -93,5 +106,6 @@ public final class Candle {
         System.out.println("Candle self-check OK");
     }
 
+    /** 自检入口：OHLC 读回/isBull 口径/阴影区间校验/NaN 拒绝等断言。 */
     public static void main(String[] args) { selfCheck(); }
 }

@@ -28,10 +28,17 @@ public final class ChartData {
      */
     private long version;
 
+    /** 创建空数据集（无类目、无系列；可后续 {@link #setCategories} 补充）。 */
     public ChartData() { }
 
+    /** 以初始类目创建数据集（等价于空构造 + {@link #setCategories}，触发一次通知）。 */
     public ChartData(List<String> categories) { setCategories(categories); }
 
+    /**
+     * 整体替换类目列表（{@link #fireChanged()} 通知一次）。
+     *
+     * @param categories 新类目列表（null → IllegalArgumentException）
+     */
     public void setCategories(List<String> categories) {
         if (categories == null) throw new IllegalArgumentException("categories cannot be null");
         this.categories.clear();
@@ -39,28 +46,39 @@ public final class ChartData {
         fireChanged();
     }
 
+    /** 类目列表（不可变视图，按 setCategories/append 顺序）。 */
     public List<String> getCategories() { return Collections.unmodifiableList(categories); }
 
+    /** 类目数（与系列值长度独立，斜齐由消费方对齐）。 */
     public int getCategoryCount() { return categories.size(); }
 
+    /**
+     * 追加一个系列到列表尾部并通知。
+     *
+     * @param s 系列（null → IllegalArgumentException）
+     */
     public void addSeries(Series s) {
         if (s == null) throw new IllegalArgumentException("series cannot be null");
         seriesList.add(s);
         fireChanged();
     }
 
+    /** 移除系列（按引用相等；未命中无操作）并通知。 */
     public void removeSeries(Series s) {
         seriesList.remove(s);
         fireChanged();
     }
 
+    /** 清空全部系列（类目保留）并通知。 */
     public void clearSeries() {
         seriesList.clear();
         fireChanged();
     }
 
+    /** 系列列表（不可变视图，按 add 顺序）。 */
     public List<Series> getSeries() { return Collections.unmodifiableList(seriesList); }
 
+    /** 系列数。 */
     public int getSeriesCount() { return seriesList.size(); }
 
     // ==================== 实时数据（滑动窗口追加） ====================
@@ -125,8 +143,10 @@ public final class ChartData {
         return null;
     }
 
+    /** 注册数据变更监听（粗粒度 dataChanged；同一监听可重复注册，回调多次）。 */
     public void addListener(ChartDataListener l) { listeners.add(l); }
 
+    /** 注销监听（未注册时无操作）。 */
     public void removeListener(ChartDataListener l) { listeners.remove(l); }
 
     /** 手动触发变更通知（Series 内部值被直接修改后由调用方调用）；每次通知数据代次 +1。 */
@@ -347,5 +367,6 @@ public final class ChartData {
         System.out.println("ChartData self-check OK");
     }
 
+    /** 自检入口：类目/系列变更通知、滑动窗口裁剪、增量与全量重建等价性等断言。 */
     public static void main(String[] args) { selfCheck(); }
 }

@@ -350,6 +350,11 @@ public class AstDeviceMonitorView extends AstContainerComponent {
         return cards.isEmpty() ? empty.getPreferredSize() : grid.getPreferredSize();
     }
 
+    /**
+     * 最小尺寸 = 首选尺寸：设备墙内容（等高卡栅格或空态）不可压缩，小于自然尺寸时由外层布局兜底。
+     *
+     * @return 与 {@link #getPreferredSize()} 相同
+     */
     @Override
     public Dimension getMinimumSize() { return getPreferredSize(); }
 
@@ -592,6 +597,12 @@ public class AstDeviceMonitorView extends AstContainerComponent {
         /** 写入全墙统一高（仅放大不缩小）。 */
         void setUniformHeight(int h) { this.uniformH = h; }
 
+        /**
+         * 首选尺寸：自然首选与全墙统一高取大者（仅放大不缩小；AstGrid 按 preferred 高落位，
+         * 行内/跨行等高由此达成，宽保持自然）。
+         *
+         * @return 可能已抬高至 uniformH 的首选尺寸
+         */
         @Override
         public Dimension getPreferredSize() {
             Dimension d = super.getPreferredSize();
@@ -631,6 +642,12 @@ public class AstDeviceMonitorView extends AstContainerComponent {
             return t.getFontLarge().deriveFont(Font.BOLD);
         }
 
+        /**
+         * 首选尺寸：设备名宽（fontLarge BOLD 度量）+ MD 间隙 + 状态圆点 + XS 间隙 +
+         * 状态文字宽（fontSmall 度量）；高取两字体行高的较大者。
+         *
+         * @return 卡头行首选尺寸
+         */
         @Override
         public Dimension getPreferredSize() {
             Theme t = ThemeManager.getCurrent();
@@ -642,6 +659,11 @@ public class AstDeviceMonitorView extends AstContainerComponent {
             return new Dimension(w, Math.max(nf.getHeight(), sf.getHeight()));
         }
 
+        /**
+         * 最小 = 首选（自绘单行不可压缩）。
+         *
+         * @return getPreferredSize()
+         */
         @Override
         public Dimension getMinimumSize() { return getPreferredSize(); }
 
@@ -651,6 +673,12 @@ public class AstDeviceMonitorView extends AstContainerComponent {
             return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
         }
 
+        /**
+         * 自绘卡头：左设备名（fontLarge BOLD、textPrimary）+ 右状态组（token 系 AA 派生墨色
+         * 的圆点与状态文字，色向见 {@code statusInk}）；-ea 下对卡底 overlaySurface 逐项断言对比度。
+         *
+         * @param g 目标画笔
+         */
         @Override
         protected void paintComponent(Graphics g) {
             super.paintComponent(g);
@@ -723,9 +751,18 @@ public class AstDeviceMonitorView extends AstContainerComponent {
         /** 自检辅助：行数。 */
         int rowCount() { return rows.size(); }
 
+        /**
+         * 私有装配件：不独立自检（View 级 selfCheck 覆盖改值/行数断言）。
+         */
         @Override
         protected void selfCheck() { }
 
+        /**
+         * 首选尺寸：逐行取 label + MD 间隙 + value + unit（含 XS 间隙）的最宽行；
+         * 高 = 行数 × fontSmall 行高 + 行间 SM。
+         *
+         * @return 指标行堆首选尺寸
+         */
         @Override
         public Dimension getPreferredSize() {
             Theme t = ThemeManager.getCurrent();
@@ -741,9 +778,19 @@ public class AstDeviceMonitorView extends AstContainerComponent {
             return new Dimension(w, h);
         }
 
+        /**
+         * 最小 = 首选（自绘行堆不可压缩）。
+         *
+         * @return getPreferredSize()
+         */
         @Override
         public Dimension getMinimumSize() { return getPreferredSize(); }
 
+        /**
+         * 横向可铺满、纵向钉高（BoxLayout Y 轴栈内全宽对齐）。
+         *
+         * @return 宽无限、高锁定首选高的尺寸
+         */
         @Override
         public Dimension getMaximumSize() {
             return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
@@ -757,6 +804,12 @@ public class AstDeviceMonitorView extends AstContainerComponent {
             return m.unit == null ? 0 : t.getSpaceXs() + fm.stringWidth(m.unit);
         }
 
+        /**
+         * 自绘指标行堆：label 左（AA 解析墨色）、value 右（fontSmall BOLD textPrimary）+
+         * unit 后缀（textRegular），右对齐、行距 SM；-ea 下逐行断言三项墨色对卡底的对比度。
+         *
+         * @param g 目标画笔
+         */
         @Override
         protected void paintComponent(Graphics g) {
             super.paintComponent(g);
@@ -822,22 +875,46 @@ public class AstDeviceMonitorView extends AstContainerComponent {
             setAlignmentX(LEFT_ALIGNMENT);
         }
 
+        /**
+         * 私有装配件：不独立自检（View 级 selfCheck 覆盖挂载与几何断言）。
+         */
         @Override
         protected void selfCheck() { }
 
+        /**
+         * 首选：宽 = max(SPARK_MIN_W, sparkline 首选宽)（过窄迷你图无意义），高 = SPARK_H（40px 档）。
+         *
+         * @return 趋势区首选尺寸
+         */
         @Override
         public Dimension getPreferredSize() {
             return new Dimension(Math.max(SPARK_MIN_W, spark.getPreferredSize().width), SPARK_H);
         }
 
+        /**
+         * 最小 = 首选（铺底转发区不可压缩）。
+         *
+         * @return getPreferredSize()
+         */
         @Override
         public Dimension getMinimumSize() { return getPreferredSize(); }
 
+        /**
+         * 横向可铺满、纵向钉高（与卡内其他自绘件同口径）。
+         *
+         * @return 宽无限、高锁定首选高的尺寸
+         */
         @Override
         public Dimension getMaximumSize() {
             return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
         }
 
+        /**
+         * 全宽铺底转发：把内嵌 {@code AstSparkline} 尺寸设为本区大小后，以裁剪画笔直调其
+         * {@code paint}（值 tween 动画由 AstSparkline 既有 400ms 通道承担，本类只负责定位）。
+         *
+         * @param g 目标画笔
+         */
         @Override
         protected void paintComponent(Graphics g) {
             super.paintComponent(g);
@@ -858,12 +935,27 @@ public class AstDeviceMonitorView extends AstContainerComponent {
 
         UnitFormat(String unit) { this.unit = unit; }
 
+        /**
+         * 单位后缀格式化：数字按 CHINA 千分位格式化后追加空格 + 单位（AstKpiBoard 同款）。
+         *
+         * @param obj 待格式化的数值对象
+         * @param toAppendTo 追加目标缓冲
+         * @param pos 字段位置（未使用）
+         * @return toAppendTo（追加结果后返回）
+         */
         @Override
         public StringBuffer format(Object obj, StringBuffer toAppendTo, FieldPosition pos) {
             toAppendTo.append(number.format(obj)).append(' ').append(unit);
             return toAppendTo;
         }
 
+        /**
+         * 解析委托数字部分（单位后缀不参与回读——展示型 Format 口径）。
+         *
+         * @param source 源字符串
+         * @param status 解析位置游标
+         * @return 数字值（Number）
+         */
         @Override
         public Object parseObject(String source, ParsePosition status) {
             return number.parseObject(source, status);
@@ -879,6 +971,11 @@ public class AstDeviceMonitorView extends AstContainerComponent {
         new AstDeviceMonitorView(2).selfCheck();
     }
 
+    /**
+     * 自检：EDT 上跑 {@code runSelfCheck}（几何/像素探针/AA/i18n 等），异常聚拢为
+     * RuntimeException 抛出；随后在调用线程跑 P2 EDT 纪律子检
+     * （updateMetric/setStatus 非 EDT 调用必须 marshal 到 EDT）。
+     */
     @Override
     protected void selfCheck() {
         final Throwable[] err = {null};

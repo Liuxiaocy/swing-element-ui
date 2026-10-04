@@ -242,6 +242,10 @@ public class AstDivider extends AstDisplayComponent {
     }
 
     // --- Self-check ---
+    /**
+     * 断言自检：非法方向/对齐枚举与 null 线色的 IAE、水平/垂直与带文案模式的渲染
+     * 像素。
+     */
     @Override
     protected void selfCheck() {
         boolean threw = false;
@@ -335,6 +339,9 @@ public class AstDivider extends AstDisplayComponent {
         try { c.paint(gg); } finally { gg.dispose(); }
     }
 
+    /**
+     * 自检入口：执行 {@code selfCheck}。
+     */
     public static void main(String[] args) {
         new AstDivider(HORIZONTAL).selfCheck();
     }

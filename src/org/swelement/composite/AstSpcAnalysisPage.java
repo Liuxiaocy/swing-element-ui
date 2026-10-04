@@ -525,6 +525,10 @@ public class AstSpcAnalysisPage extends AstContainerComponent {
         new AstSpcAnalysisPage().selfCheck();
     }
 
+    /**
+     * 自检：EDT 上跑 {@code runSelfCheck}（骨架三区/联动清单/能力一致性/规格限参考线/
+     * 模式互斥与切换/归因/i18n/渲染烟雾），异常聚拢为 RuntimeException 抛出。
+     */
     @Override
     protected void selfCheck() {
         final Throwable[] err = {null};

@@ -31,6 +31,7 @@ final class AnimationClock {
     private final Set<Animator> active = new LinkedHashSet<Animator>();
     private PulseSource source = new PulseSource() {
         private Timer timer;
+        /** 默认脉冲源启动：懒建 10ms Swing Timer（initialDelay=0、coalesce=true），可重入只 start。 */
         public void start(final Runnable tick) {
             if (timer == null) {
                 timer = new Timer(10, null);
@@ -42,11 +43,13 @@ final class AnimationClock {
                 // 排队 3-6 条冗余回调逐条重算同一相位（纯浪费的 EDT 占用）。
                 timer.setCoalesce(true);
                 timer.addActionListener(new ActionListener() {
+                    /** Timer 到期即转发 tick（回调天然在 EDT）。 */
                     public void actionPerformed(ActionEvent e) { tick.run(); }
                 });
             }
             timer.start();
         }
+        /** 停表（Timer 惰性保留，下次 start 复用）。 */
         public void stop() { if (timer != null) timer.stop(); }
     };
 
@@ -114,6 +117,7 @@ final class AnimationClock {
 
         final int[] ticks = {0};
         Animator a = new Animator(1000, Easing::linear, new Animator.Listener() {
+            /** 自检监听：帧计数（首帧 + 每 tickAll 一次）。 */
             public void update(float v) { ticks[0]++; }
         });
         a.go(0f, 1f);
@@ -135,10 +139,13 @@ final class AnimationClock {
         // 换成手动脉冲源验证可插拔
         final java.util.List<Runnable> pumped = new java.util.ArrayList<Runnable>();
         c.setPulseSource(new PulseSource() {
+            /** 手动脉冲源：记录 tick 回调供自检显式触发（不真正定时）。 */
             public void start(Runnable tick) { pumped.add(tick); }
+            /** 手动脉冲源：无状态可停。 */
             public void stop() { }
         });
         Animator b = new Animator(1000, Easing::linear, new Animator.Listener() {
+            /** 自检监听：本场景只验证脉冲源可插拔，帧值丢弃。 */
             public void update(float v) { }
         });
         b.go(0f, 1f);
@@ -153,12 +160,14 @@ final class AnimationClock {
         final int[] goodTicks = {0};
         final int[] badTicks = {0};
         Animator badA = new Animator(1000, Easing::linear, new Animator.Listener() {
+            /** 自检监听：第 2 帧起抛 IllegalStateException（fail-stop 隔离探针）。 */
             public void update(float v) {
                 badTicks[0]++;
                 if (badTicks[0] >= 2) throw new IllegalStateException("boom");
             }
         });
         Animator goodA = new Animator(1000, Easing::linear, new Animator.Listener() {
+            /** 自检监听：帧计数（坏监听器不得冻结同帧后续动画）。 */
             public void update(float v) { goodTicks[0]++; }
         });
         badA.go(0f, 1f);
@@ -176,17 +185,20 @@ final class AnimationClock {
         AnimationClock c2 = AnimationClock.getInstance();
         c2.setPulseSource(new PulseSource() {
             private Timer timer;
+            /** 还原默认源启动：与字段初始化同参数（10ms + coalesce=true，perf-idle ③）。 */
             public void start(final Runnable tick) {
                 if (timer == null) {
                     timer = new Timer(10, null);
                     timer.setInitialDelay(0);
                     timer.setCoalesce(true);
                     timer.addActionListener(new ActionListener() {
+                        /** Timer 到期即转发 tick（回调天然在 EDT）。 */
                         public void actionPerformed(ActionEvent e) { tick.run(); }
                     });
                 }
                 timer.start();
             }
+            /** 停表（Timer 惰性保留，下次 start 复用）。 */
             public void stop() { if (timer != null) timer.stop(); }
         });
 
@@ -198,5 +210,6 @@ final class AnimationClock {
         System.out.println("AnimationClock self-check OK");
     }
 
+    /** 自检入口：注册/注销平衡、快照遍历、脉冲源可插拔、坏监听器隔离等断言。 */
     public static void main(String[] args) { selfCheck(); }
 }

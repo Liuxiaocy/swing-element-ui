@@ -48,26 +48,60 @@ public class AstBarChart extends AstChart {
     /** 画柱时的系列登记（paintBar 写入 lastBarSeries；绘制前由 paintPlot 设置）。 */
     private int recordingSeries = -1;
 
+    /**
+     * 创建空数据柱状图（{@code setChartData} 后开始渲染）。
+     */
     public AstBarChart() { }
 
+    /**
+     * 用指定数据创建柱状图（委托 {@code setChartData} 触发首绘与入场动画）。
+     *
+     * @param d 图表数据（null 画空态）
+     */
     public AstBarChart(ChartData d) { setChartData(d); }
 
+    /**
+     * 切换堆叠/分组模式：堆叠模式下同类目各系列纵向叠成一柱（正值上累、负值下累），
+     * 分组模式下各系列并列。
+     *
+     * @param b true = 堆叠模式
+     */
     public void setStacked(boolean b) {
         stacked = b;
         repaint();
     }
 
+    /**
+     * 是否堆叠模式（默认 false 分组）。
+     */
     public boolean isStacked() { return stacked; }
 
+    /**
+     * 切换横向条形图/纵向柱状图：横向时类目轴纵排（左侧）、值轴横排（底部），几何
+     * 整体镜像。
+     *
+     * @param b true = 横向条形图
+     */
     public void setHorizontal(boolean b) {
         horizontal = b;
         repaint();
     }
 
+    /**
+     * 是否横向条形图（默认 false 纵向柱状）。
+     */
     public boolean isHorizontal() { return horizontal; }
 
     // ==================== 绘制 ====================
 
+    /**
+     * 轴边距：纵向 = 左侧最宽值轴刻度串宽（经 {@code tickLabels} 缓存）+ 一格间距、
+     * 底部单行类目带；横向 = 左侧最宽类目标签宽（{@code xLabelMaxWidth} 版本缓存，
+     * CJK 两字防裁剪）+ 一格间距、底部单行值轴刻度带。
+     *
+     * @param capFm caption 字体量测
+     * @return (left, bottom) 边距（px）
+     */
     @Override
     protected Point axisInsets(FontMetrics capFm) {
         // 估算值轴最大刻度文字宽：遍历全部刻度取最宽（与 AstLineChart 同一口径）。
@@ -95,6 +129,11 @@ public class AstBarChart extends AstChart {
                 horizontal ? capFm.getHeight() + theme().getSpaceXs() : bottom);
     }
 
+    /**
+     * 绘制柱/条形：值轴域对齐 nice 刻度；纵向支持分组与堆叠（副轴系列走副域比例尺，
+     * 右轴以 {@code secondaryBandWidth} 内层收缩承载）；横向镜像布局；入场按柱高生长；
+     * 同帧登记柱命中矩形（{@code lastBars}/{@code lastBarSeries}，hover 与录制共用）。
+     */
     @Override
     protected void paintPlot(Graphics2D g2, Rectangle plot, float enterP, float tweenP) {
         ChartData d = getChartData();
@@ -264,6 +303,15 @@ public class AstBarChart extends AstChart {
         }
     }
 
+    /**
+     * 悬停定位：先按类目带中心最近者定类目，再在登记的柱矩形中找命中系列（纵向副轴
+     * 开启时命中界=内层收缩矩形）；tooltip 以类目名为标题、逐可见系列列「名 值」，
+     * 未命中返回 null。
+     *
+     * @param px 指针 x（组件坐标）
+     * @param py 指针 y（组件坐标）
+     * @return 命中描述；无数据/未命中返回 null
+     */
     @Override
     protected HoverInfo locateHover(int px, int py) {
         ChartData d = getChartData();
@@ -460,6 +508,12 @@ public class AstBarChart extends AstChart {
         return java.util.Collections.emptyList();
     }
 
+    /**
+     * 非刷选消费方（配合 {@code hitTestBrush} 恒空命中）——坐标明细恒为空列表。
+     *
+     * @param indices 命中索引（本类型不会非空）
+     * @return 空列表
+     */
     @Override
     protected List<double[]> brushPoints(List<Integer> indices) {
         return java.util.Collections.emptyList();
@@ -467,6 +521,11 @@ public class AstBarChart extends AstChart {
 
     // ==================== 自检 ====================
 
+    /**
+     * 断言自检（先全量复验基类 {@code selfCheck}）：禁动画离屏渲染下断言分组柱系列色、
+     * 堆叠柱顶几何、横向条形、图例隐藏系列、hover 提亮色、zoom 能力门（柱状图开 zoom
+     * 抛 IAE）、色板覆写/清除与双 Y 轴内层收缩几何。
+     */
     @Override
     protected void selfCheck() {
         super.selfCheck(); // 基类行为全量复验
@@ -982,5 +1041,8 @@ public class AstBarChart extends AstChart {
         return n;
     }
 
+    /**
+     * 自检入口：执行 {@link #selfCheck}（样例数据在方法内构造）。
+     */
     public static void main(String[] args) { new AstBarChart().selfCheck(); }
 }

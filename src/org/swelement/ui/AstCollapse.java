@@ -202,6 +202,9 @@ public class AstCollapse extends AstAbstractComponent {
         private final int prefW;    // 首选宽度：由标题文字与内容算出，绝不用 Short.MAX_VALUE
         private float laidOutProgress = -1f; // 上次已据此布局过的 "open" 进度
 
+        /**
+         * 折叠项初始化：注册内容展开（open）与箭头旋转（arrow）两个过渡通道。
+         */
         @Override
         protected void initComponent() {
             super.initComponent();
@@ -209,6 +212,9 @@ public class AstCollapse extends AstAbstractComponent {
             anim.register("arrow", theme().getAnimBase(), Easing::easeInOut);
         }
 
+        /**
+         * 折叠项无独立自检（AstCollapse 类级 selfCheck 覆盖）。
+         */
         @Override
         protected void selfCheck() {
             // CollapseItem 的自检由 AstCollapse.selfCheck() 覆盖

@@ -508,6 +508,9 @@ public class AstAlarmPanel extends AstContainerComponent {
         return super.getPreferredSize();   // BorderLayout：insets（含标题带）+ scroll 首选
     }
 
+    /**
+     * 自绘面板容器：容器基类口径的圆角底与描边 + 标题行（报警标题 + 未确认徽标 pill）。
+     */
     @Override
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
@@ -595,6 +598,10 @@ public class AstAlarmPanel extends AstContainerComponent {
         @Override public boolean getScrollableTracksViewportWidth() { return true; }
         @Override public boolean getScrollableTracksViewportHeight() { return false; }
 
+        /**
+         * 自绘列表区：无报警时空态文案居中，否则逐行渲染报警条目（级别色标/消息/时间
+         * 与确认态）。
+         */
         @Override
         protected void paintComponent(Graphics g) {
             super.paintComponent(g);

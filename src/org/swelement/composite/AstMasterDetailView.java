@@ -458,6 +458,10 @@ public class AstMasterDetailView extends AstContainerComponent {
     /** 自检入口。 */
     public static void main(String[] args) { new AstMasterDetailView().selfCheck(); }
 
+    /**
+     * 自检（java -ea）：守卫（列/数据/渲染器/占位 null 的 IAE）→ 构造（40/60 分栏、
+     * 初始占位、无选择）→ 主表选择联动 Detail 渲染等分组断言。
+     */
     @Override protected void selfCheck() {
         ThemeManager.ensureDefaultTheme();
 

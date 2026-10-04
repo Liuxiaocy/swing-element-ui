@@ -13,6 +13,14 @@ public final class LinearColorScale implements ColorScale {
     private final Color high;
     private final boolean threeStop;
 
+    /**
+     * 三段色标：low→mid→high（t≤0.5 走 low→mid 段、t&gt;0.5 走 mid→high 段，各段内线性）。
+     *
+     * @param low  低端色
+     * @param mid  中点色（t=0.5 精确落此）
+     * @param high 高端色
+     * @throws IllegalArgumentException 任一色为 null
+     */
     public LinearColorScale(Color low, Color mid, Color high) {
         if (low == null || mid == null || high == null) {
             throw new IllegalArgumentException("colors cannot be null");
@@ -23,6 +31,13 @@ public final class LinearColorScale implements ColorScale {
         this.threeStop = true;
     }
 
+    /**
+     * 两段色标：low→high 全程线性（中点无驻色）。
+     *
+     * @param low  低端色
+     * @param high 高端色
+     * @throws IllegalArgumentException 任一色为 null
+     */
     public LinearColorScale(Color low, Color high) {
         if (low == null || high == null) {
             throw new IllegalArgumentException("colors cannot be null");
@@ -38,6 +53,13 @@ public final class LinearColorScale implements ColorScale {
         return new LinearColorScale(new Color(0x409EFF), new Color(0x67C23A), new Color(0xF56C6C));
     }
 
+    /**
+     * 归一值 t → 插值色。t 先钳制到 [0,1]（NaN 落 low）；三段色标按半程切分
+     * （t≤0.5 用 2t 于 low→mid、t&gt;0.5 用 2(t−0.5) 于 mid→high），两段直接 lerp。
+     *
+     * @param normalized 归一值（域外值合法，钳制处理；NaN → low）
+     * @return 插值色
+     */
     @Override
     public Color colorFor(double normalized) {
         if (Double.isNaN(normalized)) return low;
@@ -90,5 +112,6 @@ public final class LinearColorScale implements ColorScale {
         System.out.println("LinearColorScale self-check OK");
     }
 
+    /** 自检入口：端点精确/中点驻色/单调性/越界钳制/NaN 口径等断言。 */
     public static void main(String[] args) { selfCheck(); }
 }

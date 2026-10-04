@@ -15,10 +15,22 @@ public final class Series {
     private boolean visible = true;
     private Color overrideColor;
 
+    /**
+     * 以变参数组创建系列。
+     *
+     * @param name   系列名（null → IllegalArgumentException）
+     * @param values 值序列（可为空变参 = 空系列）
+     */
     public Series(String name, double... values) {
         this(name, toList(values));
     }
 
+    /**
+     * 以值列表创建系列（内部拷贝入参，隔离外部修改）。
+     *
+     * @param name   系列名（null → IllegalArgumentException）
+     * @param values 值列表（元素可为 null = 空缺；传 null 列表 = 空系列）
+     */
     public Series(String name, List<Double> values) {
         if (name == null) throw new IllegalArgumentException("name cannot be null");
         this.name = name;
@@ -32,8 +44,14 @@ public final class Series {
         return l;
     }
 
+    /** 系列名（图例与按名查找用）。 */
     public String getName() { return name; }
 
+    /**
+     * 改系列名。
+     *
+     * @param name 新名（null → IllegalArgumentException）
+     */
     public void setName(String name) {
         if (name == null) throw new IllegalArgumentException("name cannot be null");
         this.name = name;
@@ -47,8 +65,10 @@ public final class Series {
         return (i >= 0 && i < values.size()) ? values.get(i) : null;
     }
 
+    /** 值个数（含空缺）。 */
     public int size() { return values.size(); }
 
+    /** 全量替换值序列（清空后按序写入；原有空缺收敛为 NaN 语义在增量路径维护）。 */
     public void setValues(double... values) {
         this.values.clear();
         for (double v : values) this.values.add(v);
@@ -91,10 +111,13 @@ public final class Series {
         }
     }
 
+    /** 是否可见（图例开关；不可见系列不参与绘制）。 */
     public boolean isVisible() { return visible; }
 
+    /** 设置可见性（不触发通知，变更由 ChartData 粗粒度口径统一）。 */
     public void setVisible(boolean visible) { this.visible = visible; }
 
+    /** 覆盖色（null = 使用色板/主题色）。 */
     public Color getOverrideColor() { return overrideColor; }
 
     /** null = 使用色板色。 */
@@ -136,5 +159,6 @@ public final class Series {
         System.out.println("Series self-check OK");
     }
 
+    /** 自检入口：读写/空缺语义/不可变视图/构造拷贝等断言。 */
     public static void main(String[] args) { selfCheck(); }
 }

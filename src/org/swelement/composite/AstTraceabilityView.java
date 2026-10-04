@@ -346,6 +346,10 @@ public class AstTraceabilityView extends AstContainerComponent {
         new AstTraceabilityView().selfCheck();
     }
 
+    /**
+     * 自检：EDT 上跑 {@code runSelfCheck}（追溯链装配/空占位/null 守卫/i18n/60/40 分栏
+     * 几何/对比度矩阵/整页离屏烟雾），异常聚拢为 RuntimeException 抛出。
+     */
     @Override
     protected void selfCheck() {
         final Throwable[] err = {null};

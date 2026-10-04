@@ -112,6 +112,11 @@ public class AstLoading extends AstAbstractComponent {
      * 常驻注册 + isFreezing() 快速短路，无需管理注册/注销时序。
      */
     private final java.awt.event.AWTEventListener freezeListener = new java.awt.event.AWTEventListener() {
+        /**
+         * 冻结监听（常驻注册）：FREEZING 态下 FULLSCREEN 消费一切鼠标事件，WRAP 仅消费 wrap 边界内事件。
+         *
+         * @param ev 待分派的 AWT 事件
+         */
         public void eventDispatched(AWTEvent ev) {
             if (!isFreezing()) return;
             if (ev instanceof java.awt.event.MouseEvent) {
@@ -166,6 +171,11 @@ public class AstLoading extends AstAbstractComponent {
         // 新实现每轮从 0 起步——旋转是周期的，视觉等价；angle 无外部依赖）。
         // fade 门控保留旧 spinTimer 语义：遮罩 alpha ≤ 0.01（淡出后）不重绘。
         spinLoop = new Animator(SPIN_CYCLE_MS, Easing::linear, new Animator.Listener() {
+            /**
+             * 旋转循环回调：把相位 v 映射为 0..2π 旋转角；遮罩淡出后（fade ≤ 0.01）不重绘。
+             *
+             * @param v 循环相位 [0,1)
+             */
             public void update(float v) {
                 angle = v * 2f * (float) Math.PI;
                 if (anim.getProgress("fade") > 0.01f) repaint();
@@ -710,6 +720,10 @@ public class AstLoading extends AstAbstractComponent {
         return hue == 1 ? (r > g + 40 && r > b + 40) : (b > r + 40 && b > g + 20);
     }
 
+    /**
+     * 断言自检：WRAP 模式 null 目标与 null 模式 IAE、遮罩 alpha 档位（亮 70%/暗
+     * 88%）、EDT 实窗两模式的显示/隐藏与目标包裹。
+     */
     @Override
     protected void selfCheck() {
         // Constructor null checks (can run outside EDT — pure argument validation)

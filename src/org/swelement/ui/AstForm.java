@@ -196,6 +196,14 @@ public class AstForm extends AstContainerComponent {
             this.pattern = java.util.regex.Pattern.compile(regex);
             this.message = message;
         }
+        /**
+         * 正则校验：空/纯空白放行（空值交由 RequiredRule 负责），非空但不匹配正则返回
+         * 失败消息。
+         *
+         * @param value       待校验值
+         * @param fieldLabel  字段标签（消息占位用）
+         * @return null = 通过；非 null = 失败消息文本
+         */
         public String validate(String value, String fieldLabel) {
             if (value == null || value.trim().isEmpty()) return null; // Let RequiredRule handle empty
             if (!pattern.matcher(value).matches()) return message;
@@ -1078,6 +1086,10 @@ public class AstForm extends AstContainerComponent {
             if (xOffset != 0) g.translate(-xOffset, 0);
         }
 
+        /**
+         * 每帧动画收尾：按 shake 进度更新抖动 x 偏移、按 error 进度展开/收起错误行
+         * （高度与文字 alpha 随进度），进度变化时触发一次 revalidate 使错误行占位生效。
+         */
         @Override
         protected void paintComponent(Graphics g) {
             super.paintComponent(g);
@@ -1109,6 +1121,9 @@ public class AstForm extends AstContainerComponent {
             }
         }
 
+        /**
+         * 字段卡无独立自检（表单级 selfCheck 覆盖；空实现防基类断言重复执行）。
+         */
         @Override
         protected void selfCheck() { }
 
@@ -1161,6 +1176,10 @@ public class AstForm extends AstContainerComponent {
     }
 
     // --- Self-check ---
+    /**
+     * 断言自检：addField null 参数 IAE、各校验规则（必填/长度上下限/邮箱/手机号/
+     * 类型）通过与拒绝路径、表单结构契约。
+     */
     @Override
     protected void selfCheck() {
         // Null guards
@@ -1824,6 +1843,13 @@ public class AstForm extends AstContainerComponent {
                 + " — register via AstForm.registerValueExtractor(...) or implement FormValueProvider");
     }
 
+    /**
+     * 自检入口：同步规则断言（selfCheckRules）+ EDT 异步校验集成断言
+     * （asyncSelfCheck）。
+     *
+     * @param args 命令行参数（未使用）
+     * @throws Exception EDT 调度异常透传
+     */
     public static void main(String[] args) throws Exception {
         new AstForm().selfCheckRules();
         asyncSelfCheck();

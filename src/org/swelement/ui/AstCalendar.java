@@ -522,6 +522,10 @@ public class AstCalendar extends AstInteractiveComponent {
         return n;
     }
 
+    /**
+     * 断言自检：null 监听器与非法年月日参数 IAE、网格信息（月首星期/天数）、选中
+     * roundtrip、前后月切换跨年与渲染像素。
+     */
     @Override
     protected void selfCheck() {
         boolean threw = false;

@@ -46,6 +46,7 @@ public final class GanttData {
         }
     }
 
+    /** 资源行数。 */
     public int getRowCount() { return rows.size(); }
 
     /**
@@ -268,5 +269,6 @@ public final class GanttData {
         return n.startsWith("java.awt.") || n.startsWith("javax.swing.") || n.startsWith("org.swelement.ui.");
     }
 
+    /** 自检入口：构造拷贝/时间值域/setBar 变更口/零 UI 依赖等断言。 */
     public static void main(String[] args) { selfCheck(); }
 }

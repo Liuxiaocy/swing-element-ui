@@ -956,6 +956,10 @@ public class AstTree extends AstInteractiveComponent {
         return s != null ? s : n.label;
     }
 
+    /**
+     * 断言自检：null 根节点/监听器/节点参数的 IAE 契约、三层样例树的展开/折叠/
+     * 选中与渲染像素。
+     */
     @Override
     protected void selfCheck() {
         // Constructor null guard
@@ -1616,6 +1620,9 @@ public class AstTree extends AstInteractiveComponent {
         return n;
     }
 
+    /**
+     * 自检入口：对单根样例树执行 {@code selfCheck}。
+     */
     public static void main(String[] args) {
         TreeNode root = new TreeNode("root");
         new AstTree(root).selfCheck();

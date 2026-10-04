@@ -505,6 +505,9 @@ public class AstBreadcrumb extends AstAbstractComponent {
         System.out.println("AstBreadcrumb self-check OK");
     }
 
+    /**
+     * 自检入口：执行 {@code selfCheck}。
+     */
     public static void main(String[] args) {
         new AstBreadcrumb().selfCheck();
     }

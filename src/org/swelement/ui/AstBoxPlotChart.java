@@ -53,12 +53,20 @@ public class AstBoxPlotChart extends AstChart {
         }
     };
 
+    /**
+     * 创建空数据箱线图：隐藏图例（单序列语义），入场时长沿用基类 token 注册。
+     */
     public AstBoxPlotChart() {
         setLegendVisible(false);
         // enter 通道时长 = 基类 token 注册（getAnimSlow 慢档，评审中-4 收敛后基类即慢档，
         // 此前覆盖基类 400ms 裸数字的显式覆写已冗余）
     }
 
+    /**
+     * 用指定统计数据创建箱线图（委托 {@link #setBoxPlotData} 挂监听并触发入场）。
+     *
+     * @param d 箱线统计数据（null = 空态）
+     */
     public AstBoxPlotChart(BoxPlotData d) {
         this();
         setBoxPlotData(d);
@@ -78,6 +86,9 @@ public class AstBoxPlotChart extends AstChart {
         repaint();
     }
 
+    /**
+     * 当前箱线统计数据（可能为 null）。
+     */
     public BoxPlotData getBoxPlotData() { return boxData; }
 
     // ==================== 颜色与几何 ====================
@@ -108,6 +119,12 @@ public class AstBoxPlotChart extends AstChart {
 
     // ==================== 绘制 ====================
 
+    /**
+     * 轴边距：左 = 值轴全部刻度最宽格式化串 + 一格间距（负号防低估），底 = 单行类目带。
+     *
+     * @param capFm caption 字体量测
+     * @return (left, bottom) 边距（px）
+     */
     @Override
     protected Point axisInsets(FontMetrics capFm) {
         // 左：值轴最宽刻度文字 + spaceXs（AstBarChart/T4 K 线同口径——只量末档会低估负号宽）
@@ -128,6 +145,11 @@ public class AstBoxPlotChart extends AstChart {
         return new Point(left, bottom);
     }
 
+    /**
+     * 绘制箱线图：值轴域对齐刻度 + 类目标签与纵向网格；逐类目绘制须线（min~Q1/Q3~max
+     * 带端帽）、Q1~Q3 箱体（系列色 alpha 0.15 填充 + 2px 描边）、中位线与空心离群点；
+     * 入场自中位线两向展开且逐箱错峰渐入，hover 箱提亮。
+     */
     @Override
     protected void paintPlot(Graphics2D g2, Rectangle plot, float enterP, float tweenP) {
         BoxPlotData d = getBoxPlotData();
@@ -198,6 +220,14 @@ public class AstBoxPlotChart extends AstChart {
         }
     }
 
+    /**
+     * 悬停定位：类目带宽 0.7 区域内命中（带间留白不命中；单类目按全绘图区），tooltip
+     * 列 min/Q1/中位/Q3/max 与离群点数（单序列语义 series 恒 -1）。
+     *
+     * @param px 指针 x（组件坐标）
+     * @param py 指针 y（组件坐标）
+     * @return 命中描述；无数据/未命中返回 null
+     */
     @Override
     protected HoverInfo locateHover(int px, int py) {
         BoxPlotData d = getBoxPlotData();
@@ -237,6 +267,12 @@ public class AstBoxPlotChart extends AstChart {
         return java.util.Collections.emptyList();
     }
 
+    /**
+     * 非刷选消费方——坐标明细恒为空列表。
+     *
+     * @param indices 命中索引（本类型不会非空）
+     * @return 空列表
+     */
     @Override
     protected List<double[]> brushPoints(List<Integer> indices) {
         return java.util.Collections.emptyList();
@@ -244,6 +280,10 @@ public class AstBoxPlotChart extends AstChart {
 
     // ==================== 自检 ====================
 
+    /**
+     * 断言自检（先全量复验基类 {@code selfCheck}）：构造隐藏图例、数据 getter、禁动画
+     * 离屏渲染下逐像素断言须线/箱体/中位线/离群点几何与颜色、hover 提亮与空数据行为。
+     */
     @Override
     protected void selfCheck() {
         super.selfCheck(); // ⑦ 基类行为全量复验
@@ -506,5 +546,8 @@ public class AstBoxPlotChart extends AstChart {
         return n;
     }
 
+    /**
+     * 自检入口：执行 {@link #selfCheck}（样例数据在方法内构造）。
+     */
     public static void main(String[] args) { new AstBoxPlotChart().selfCheck(); }
 }

@@ -89,6 +89,9 @@ public class AstCard extends AstDisplayComponent {
      */
     private int shadowPadPx() { return shadow == Shadow.NEVER ? 0 : SHADOW_PAD; }
 
+    /**
+     * 初始化：注册 hover 阴影过渡通道（fast 档）。
+     */
     @Override
     protected void initComponent() {
         super.initComponent();
@@ -322,6 +325,9 @@ public class AstCard extends AstDisplayComponent {
      */
     public JComponent getContent() { return content; }
 
+    /**
+     * 禁用 Swing 绘制优化：阴影环带与内容有重叠，须保证 Z 序绘制不被双缓冲优化跳过。
+     */
     @Override
     public boolean isOptimizedDrawingEnabled() { return false; }
 

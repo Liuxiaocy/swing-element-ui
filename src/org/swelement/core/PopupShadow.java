@@ -22,6 +22,7 @@ final class PopupShadow {
 
     private static final Map<String, BufferedImage> CACHE =
             new LinkedHashMap<String, BufferedImage>(32, 0.75f, true) {
+                /** LRU 淘汰：访问序 LinkedHashMap 上限 32 幅，超出淘汰最久未用条目。 */
                 @Override
                 protected boolean removeEldestEntry(Map.Entry<String, BufferedImage> eldest) {
                     return size() > MAX_CACHE;
@@ -71,5 +72,6 @@ final class PopupShadow {
         System.out.println("PopupShadow self-check OK");
     }
 
+    /** 自检入口：缓存命中同实例/参数化键/烘焙图规格等断言。 */
     public static void main(String[] args) { selfCheck(); }
 }

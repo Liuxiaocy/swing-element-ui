@@ -402,6 +402,10 @@ public class AstDropdown extends AstInteractiveComponent {
         return ElementTheme.ensureContrast(p, hoverFill, 4.5f);
     }
     // --- Self-check ---
+    /**
+     * 断言自检：构造 null/空条目 IAE、禁用级联到 invoker、文案 roundtrip 与 EDT
+     * 实窗展开/选择回调。
+     */
     @Override
     protected void selfCheck() {
         // Constructor null guards
@@ -596,6 +600,9 @@ public class AstDropdown extends AstInteractiveComponent {
         assert invoker.getIcon() != null : "触发器应有矢量 caret 图标";
         System.out.println("AstDropdown self-check OK");
     }
+    /**
+     * 自检入口：对两条目样例执行 {@code selfCheck}。
+     */
     public static void main(String[] args) {
         new AstDropdown("菜单", new Item[]{ new Item("操作1", null), new Item("操作2", null) }).selfCheck();
     }

@@ -556,6 +556,9 @@ public class AstAlert extends AstContainerComponent {
         System.out.println("AstAlert self-check OK");
     }
 
+    /**
+     * 自检入口：对 INFO 样例执行 {@code selfCheck}。
+     */
     public static void main(String[] args) {
         new AstAlert(INFO, "title", "desc", true).selfCheck();
     }

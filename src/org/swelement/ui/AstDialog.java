@@ -168,12 +168,18 @@ public class AstDialog {
         /** 防重入结算闸：Esc/Enter/按钮多通道并发触发只结算一次。 */
         private boolean finished;
 
+        /**
+         * 卡片初始化：注册 fade 关闭过渡通道。
+         */
         @Override
         protected void initComponent() {
             super.initComponent();
             anim.register("fade", theme().getAnimBase(), Easing::easeOut);
         }
 
+        /**
+         * 卡片自检：断言标题/正文文字对卡片底（overlaySurface）对比度达标。
+         */
         @Override
         protected void selfCheck() {
             assertCardContrast();

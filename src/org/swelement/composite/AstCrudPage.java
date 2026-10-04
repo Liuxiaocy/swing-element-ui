@@ -908,6 +908,12 @@ public class AstCrudPage extends AstListPage {
             label.setText(AstMessages.getFmt("crudpage.dirty-count", dirtyCount));
         }
 
+        /**
+         * 自绘脏条背景：warning 向 fillBlank 插值 90% 的淡染底 + 圆角（radiusBase×2）；
+         * -ea 下断言 textPrimary 对该淡染底的对比度。
+         *
+         * @param g 目标画笔
+         */
         @Override protected void paintComponent(java.awt.Graphics g) {
             Color tint = ElementTheme.lerp(AstCrudPage.this.theme().getWarning(),
                     AstCrudPage.this.theme().getFillBlank(), 0.9f);
@@ -934,6 +940,10 @@ public class AstCrudPage extends AstListPage {
     /** 自检入口。 */
     public static void main(String[] args) { new AstCrudPage().selfCheck(); }
 
+    /**
+     * 自检（java -ea）：守卫 IAE → 装配/双模式数据装载口径 → CRUD 三通道回调时序 →
+     * DirtyBar 可见性接线 → 列设置面板（V2-1）等分组断言（见方法体内分组注释）。
+     */
     @Override protected void selfCheck() {
         // ---- ⑴ 守卫（IAE） ----
         boolean threw = false;

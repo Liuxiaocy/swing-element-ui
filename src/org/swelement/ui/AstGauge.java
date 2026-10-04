@@ -55,6 +55,14 @@ public class AstGauge extends AstDisplayComponent {
      */
     private String[] tickLabelCache;
 
+    /**
+     * 构造仪表盘：注册 count 滚动通道，warn/danger 阈值默认取量程的 60%/85%。
+     *
+     * @param value 初始值（域外将被钳制到 [min,max]）
+     * @param min   量程下限
+     * @param max   量程上限（必须 > min）
+     * @throws IllegalArgumentException min ≥ max
+     */
     public AstGauge(double value, double min, double max) {
         if (min >= max) throw new IllegalArgumentException("min must be < max: " + min + " >= " + max);
         anim.register("count", theme().getAnimSlow(), Easing::easeOut);
@@ -65,6 +73,12 @@ public class AstGauge extends AstDisplayComponent {
         setValue(value);
     }
 
+    /**
+     * 设置目标值：域外钳制到 [min,max]，从当前显示值起启动 count 通道滚动插值
+     * （禁动画时立即落终值）。
+     *
+     * @param v 新目标值
+     */
     public void setValue(double v) {
         tweenFromValue = displayed;
         value = Math.max(min, Math.min(max, v));
@@ -77,13 +91,22 @@ public class AstGauge extends AstDisplayComponent {
         displayed = tweenFromValue + (value - tweenFromValue) * anim.getProgress("count");
     }
 
+    /**
+     * 目标值（钳制后；{@code setValue} 语义，非插值中的显示值）。
+     */
     public double getValue() { return value; }
 
     /** 当前显示值（滚动插值后）。 */
     public double getDisplayed() { return displayed; }
 
+    /**
+     * 量程下限。
+     */
     public double getMin() { return min; }
 
+    /**
+     * 量程上限。
+     */
     public double getMax() { return max; }
 
     /** 分段阈值：绝对值，按 [min,max] 钳制后须 warn < danger（NaN 钳制不消解，须拒绝）。 */
@@ -103,13 +126,22 @@ public class AstGauge extends AstDisplayComponent {
         repaint();
     }
 
+    /**
+     * 单色模式色（null = 三段语义色：success/warning/danger 按阈值分段）。
+     */
     public Color getColor() { return singleColor; }
 
+    /**
+     * 设置中心下方标签文字（null = 不画）。
+     */
     public void setLabel(String label) {
         this.label = label;
         repaint();
     }
 
+    /**
+     * 标签文字（可能为 null）。
+     */
     public String getLabel() { return label; }
 
     /** 值 → 图表角（度）：min→240°，max→240°+240°=480°≡120°（值增大顺时针经顶部）。
@@ -120,6 +152,9 @@ public class AstGauge extends AstDisplayComponent {
         return START_ANGLE + frac * SWEEP_ANGLE;
     }
 
+    /**
+     * 固定首选尺寸 200×180（容纳刻度线与外移刻度数字）。
+     */
     @Override
     public Dimension getPreferredSize() { return new Dimension(200, 180); } // 放大（用户需求）：容纳刻度线+外移数字
 
@@ -135,6 +170,10 @@ public class AstGauge extends AstDisplayComponent {
                 ? secondary : theme().getTextRegular();
     }
 
+    /**
+     * 自绘仪表盘：上半 240° 弧形色带（单色或三段语义色）、径向刻度线 + 外侧刻度数字、
+     * 值方向指针、中心数值（滚动插值中）与可选标签。
+     */
     @Override
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
@@ -262,6 +301,10 @@ public class AstGauge extends AstDisplayComponent {
 
     // ==================== 自检 ====================
 
+    /**
+     * 断言自检：角度数学（min→240°/max→480°/中值→360°）、三段色带弧带像素、指针
+     * 像素、单色模式整带同色、滚动直落终值与域外钳制、阈值校验等契约。
+     */
     @Override
     protected void selfCheck() {
         AstGauge gauge = new AstGauge(30, 0, 100);
@@ -439,5 +482,8 @@ public class AstGauge extends AstDisplayComponent {
         return bi;
     }
 
+    /**
+     * 自检入口：对 0~100 量程示例执行 {@link #selfCheck}。
+     */
     public static void main(String[] args) { new AstGauge(50, 0, 100).selfCheck(); }
 }

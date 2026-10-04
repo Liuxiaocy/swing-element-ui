@@ -734,6 +734,10 @@ public class AstSteps extends AstAbstractComponent {
     }
 
     // --- Self-check ---
+    /**
+     * 断言自检：null/空步骤与 null 监听器 IAE、current 越界 IOOB、setSteps 重置
+     * 当前步、进行中/等待节点文字对比度。
+     */
     @Override
     protected void selfCheck() {
         boolean threw = false;

@@ -40,16 +40,22 @@ public final class BoxPlotData {
             this.outliers = new ArrayList<Double>(outliers); // 防御拷贝（不可变值对象）
         }
 
+        /** 类目名（同类目在数据集中唯一）。 */
         public String getCategory() { return category; }
 
+        /** 下须须尖（箱外正常下界，五数最小值）。 */
         public double getMin() { return min; }
 
+        /** 下四分位数 Q1（箱体下沿，25% 分位）。 */
         public double getQ1() { return q1; }
 
+        /** 中位数（箱内横线，50% 分位）。 */
         public double getMedian() { return median; }
 
+        /** 上四分位数 Q3（箱体上沿，75% 分位）。 */
         public double getQ3() { return q3; }
 
+        /** 上须须尖（箱外正常上界，五数最大值）。 */
         public double getMax() { return max; }
 
         /** 不可变视图。 */
@@ -59,8 +65,10 @@ public final class BoxPlotData {
     private final List<BoxItem> items = new ArrayList<BoxItem>();
     private final List<BoxPlotDataListener> listeners = new ArrayList<BoxPlotDataListener>();
 
+    /** 创建空数据集（无类目、无监听）。 */
     public BoxPlotData() { }
 
+    /** 类目数（含五数相等与已挂异常点的类目）。 */
     public int size() { return items.size(); }
 
     /** 越界抛 IndexOutOfBoundsException。 */
@@ -140,8 +148,10 @@ public final class BoxPlotData {
         return found ? best : 0d;
     }
 
+    /** 注册数据变更监听（add/addOutlier 成功后回调；同一监听可重复注册，回调多次）。 */
     public void addListener(BoxPlotDataListener l) { listeners.add(l); }
 
+    /** 注销监听（未注册时无操作）。 */
     public void removeListener(BoxPlotDataListener l) { listeners.remove(l); }
 
     private void fireChanged() {
@@ -218,6 +228,7 @@ public final class BoxPlotData {
         // removeListener 后不再通知（独立数据集：仅 l 的回调改 fired，T3 先例）
         BoxPlotData d3 = new BoxPlotData();
         BoxPlotData.BoxPlotDataListener l = new BoxPlotData.BoxPlotDataListener() {
+            /** 自检监听：以 100 为步进计数，与主监听（步进 1）区分注销效果。 */
             public void dataChanged() { fired[0] += 100; }
         };
         d3.addListener(l);
@@ -257,5 +268,6 @@ public final class BoxPlotData {
         System.out.println("BoxPlotData self-check OK");
     }
 
+    /** 自检入口：五数校验/异常点挂载/值域口径/监听注销/NaN 拒绝等全量断言。 */
     public static void main(String[] args) { selfCheck(); }
 }

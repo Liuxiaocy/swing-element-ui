@@ -164,6 +164,9 @@ public class AstTriStateCheckBox extends AstInteractiveComponent {
     @Override
     public Dimension getPreferredSize() { return new Dimension(BOX + INSET * 2, BOX + INSET * 2); }
 
+    /**
+     * 最小尺寸 = 首选尺寸（三态复选框不压缩）。
+     */
     @Override
     public Dimension getMinimumSize() { return getPreferredSize(); }
 
@@ -291,6 +294,11 @@ public class AstTriStateCheckBox extends AstInteractiveComponent {
         cb.setState(State.UNSELECTED); // 先回未选，保证后续 setState 均为真实状态变化
         final int[] selectedEvents = {0}, deselectedEvents = {0};
         ItemListener il = new ItemListener() {
+            /**
+             * 自检探针：按 SELECTED / DESELECTED 分别计数 ItemListener 通知。
+             *
+             * @param e 条目事件
+             */
             public void itemStateChanged(ItemEvent e) {
                 if (e.getStateChange() == ItemEvent.SELECTED) selectedEvents[0]++;
                 else deselectedEvents[0]++;

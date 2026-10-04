@@ -138,5 +138,6 @@ public final class QuantileColorScale implements ColorScale {
         System.out.println("QuantileColorScale self-check OK");
     }
 
+    /** 自检入口：分段插值/断点边界/越界钳制/NaN 口径/构造校验等断言。 */
     public static void main(String[] args) { selfCheck(); }
 }

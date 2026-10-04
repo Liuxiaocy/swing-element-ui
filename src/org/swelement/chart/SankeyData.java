@@ -33,10 +33,13 @@ public final class SankeyData {
             this.value = value;
         }
 
+        /** 源节点名（须已注册）。 */
         public String getSrc() { return src; }
 
+        /** 目标节点名（须已注册）。 */
         public String getDst() { return dst; }
 
+        /** 链接流量值（> 0，布局按此分配带宽）。 */
         public double getValue() { return value; }
     }
 
@@ -78,8 +81,10 @@ public final class SankeyData {
     /** 不可变链接视图（{@link Link} 本身不可变，视图即防御边界）。 */
     public List<Link> getLinks() { return Collections.unmodifiableList(links); }
 
+    /** 节点数（含孤立节点）。 */
     public int nodeCount() { return nodes.size(); }
 
+    /** 链接数。 */
     public int linkCount() { return links.size(); }
 
     /** 入流 + 出流之和；未命中节点抛 IAE。孤立节点（无任何链接）返回 0。 */
@@ -113,8 +118,10 @@ public final class SankeyData {
         return false;
     }
 
+    /** 注册数据变更监听（addNode/addLink 成功后回调；同一监听可重复注册，回调多次）。 */
     public void addListener(SankeyDataListener l) { listeners.add(l); }
 
+    /** 注销监听（未注册时无操作）。 */
     public void removeListener(SankeyDataListener l) { listeners.remove(l); }
 
     private void fireChanged() {
@@ -248,6 +255,7 @@ public final class SankeyData {
 
         // listener：remove 后不再通知
         SankeyData.SankeyDataListener l = new SankeyData.SankeyDataListener() {
+            /** 自检监听：以 100 为步进计数，与主监听（步进 1）区分注销效果。 */
             public void dataChanged() { fired[0] += 100; }
         };
         d.addListener(l);
@@ -259,5 +267,6 @@ public final class SankeyData {
         System.out.println("SankeyData self-check OK");
     }
 
+    /** 自检入口：成环检测/吞吐口径/唯一性校验/监听注销等断言。 */
     public static void main(String[] args) { selfCheck(); }
 }

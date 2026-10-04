@@ -498,26 +498,42 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         return spinPhase;
     }
 
+    /**
+     * 首选尺寸 = size×size（正方形图标）。
+     */
     @Override
     public Dimension getPreferredSize() {
         return new Dimension(size, size);
     }
 
+    /**
+     * 最小尺寸与首选一致。
+     */
     @Override
     public Dimension getMinimumSize() {
         return getPreferredSize();
     }
 
+    /**
+     * 图标宽（Icon 契约）= size。
+     */
     @Override
     public int getIconWidth() {
         return size;
     }
 
+    /**
+     * 图标高（Icon 契约）= size。
+     */
     @Override
     public int getIconHeight() {
         return size;
     }
 
+    /**
+     * Icon 契约绘制：在指定位置以当前旋转相位绘制矢量图标（供 JLabel/JButton 等
+     * 宿主使用；组件自绘走 {@code paintComponent} 同一底层绘制函数）。
+     */
     @Override
     public void paintIcon(Component c, Graphics g, int x, int y) {
         Graphics2D g2 = (Graphics2D) g.create();
@@ -526,6 +542,10 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         g2.dispose();
     }
 
+    /**
+     * 组件自绘：在组件原点按类型/颜色/尺寸与旋转相位绘制矢量图标（自旋动画驱动
+     * spinPhase）。
+     */
     @Override
     protected void paintComponent(Graphics g) {
         paintIcon((Graphics2D) g, type, color, size, spinPhase);
@@ -1793,6 +1813,10 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     }
 
     // --- Self-check ---
+    /**
+     * 断言自检：构造参数防御（类型越界/null 色/尺寸过小抛 IAE）、各类型图标离屏渲染
+     * 不抛异常与像素出现、对比度等契约。
+     */
     @Override
     protected void selfCheck() {
         boolean threw = false;

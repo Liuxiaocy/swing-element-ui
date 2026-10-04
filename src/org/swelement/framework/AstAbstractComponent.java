@@ -521,6 +521,13 @@ public abstract class AstAbstractComponent extends JComponent
         System.out.println("AstAbstractComponent graphics self-check OK");
     }
 
+    /**
+     * 自检入口：先跑图形环境缓存自检（{@code selfCheckGraphics}：缓存表与即时读取
+     * 一致性、无桌面时空表），再跑 removeNotify 生命周期自检（{@code selfCheckRemoveNotify}）。
+     *
+     * @param args 命令行参数（未使用）
+     * @throws Exception 自检断言失败或等待中断时
+     */
     public static void main(String[] args) throws Exception {
         selfCheckGraphics();
         selfCheckRemoveNotify();

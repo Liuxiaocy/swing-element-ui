@@ -83,6 +83,9 @@ public class AstScatterChart extends AstChart {
     private Rectangle innerPlot;
 
     private final XYChartData.XYDataListener dataListener = new XYChartData.XYDataListener() {
+        /**
+         * 数据变化监听：把当前点位快照为 tween 插值起点、关闭 tooltip、启动 tween 过渡并重绘。
+         */
         public void dataChanged() {
             tweenFrom = lastTargets.isEmpty() ? null : snapshot(lastTargets);
             hideChartTip();
@@ -91,8 +94,16 @@ public class AstScatterChart extends AstChart {
         }
     };
 
+    /**
+     * 创建空数据散点图（setXYData 后开始渲染）。
+     */
     public AstScatterChart() { }
 
+    /**
+     * 用指定数据创建散点图（委托 setXYData 挂监听并触发入场）。
+     *
+     * @param d 散点数据（空安全——空数据绘制空态）
+     */
     public AstScatterChart(XYChartData d) { setXYData(d); }
 
     /** 散点是 dataZoom 消费方（V5 T2 契约：支持者覆写 true，开启不抛）。 */
@@ -113,6 +124,11 @@ public class AstScatterChart extends AstChart {
         repaint();
     }
 
+    /**
+     * 读取绑定的散点数据模型。
+     *
+     * @return 当前 XYChartData（未绑定为 null）
+     */
     public XYChartData getXYData() { return xyData; }
 
     /** 气泡模式开关（默认 false）：第三维 size → 半径 [BUBBLE_MIN, BUBBLE_MAX] 线性映射。 */
@@ -121,6 +137,11 @@ public class AstScatterChart extends AstChart {
         repaint();
     }
 
+    /**
+     * 气泡模式是否启用。
+     *
+     * @return 启用返回 true
+     */
     public boolean isBubbleEnabled() { return bubble; }
 
     // ==================== 双 Y 轴登记（V2+ 并行批 A，镜像基类 Series 登记语义） ====================
@@ -243,6 +264,12 @@ public class AstScatterChart extends AstChart {
     // 不覆写 getPreferredSize（原固定 480×320）：基类 preferredSize 自治（spec §9.5）
     // 统一供数——有界父内填满可用区、无父兜底 480×320，子类覆写会使自治失效。
 
+    /**
+     * 轴内边距：左 = Y 轴最宽刻度宽 + spaceXs，下 = X 轴刻度行高 + spaceXs（轴名称带由基类统一加成）。
+     *
+     * @param capFm 刻度字体度量
+     * @return (左, 下) 内边距
+     */
     @Override
     protected Point axisInsets(FontMetrics capFm) {
         // 左：Y 轴最宽刻度 + spaceXs；下：X 轴刻度行高 + spaceXs。
@@ -258,6 +285,14 @@ public class AstScatterChart extends AstChart {
         return new Point(left, capFm.getHeight() + theme().getSpaceXs());
     }
 
+    /**
+     * 散点绘制：按可见系列在域内映射点位，入场/插值进度驱动渐显与位置插值；气泡模式把第三维线性映射为半径。
+     *
+     * @param g2 画布
+     * @param plot 绘图区矩形
+     * @param enterP 入场进度 0-1
+     * @param tweenP 数据切换插值进度
+     */
     @Override
     protected void paintPlot(Graphics2D g2, Rectangle plot, float enterP, float tweenP) {
         if (xyData == null) return;
@@ -334,6 +369,13 @@ public class AstScatterChart extends AstChart {
         }
     }
 
+    /**
+     * hover 命中最近数据点（副轴开启时命中界为内层收缩矩形，右刻度带不命中）。
+     *
+     * @param px 指针 x（组件坐标）
+     * @param py 指针 y（组件坐标）
+     * @return 命中点信息；未命中返回 null
+     */
     @Override
     protected HoverInfo locateHover(int px, int py) {
         if (xyData == null) return null;
@@ -431,6 +473,11 @@ public class AstScatterChart extends AstChart {
         return new Color(c.getRed(), c.getGreen(), c.getBlue(), Math.round(clamped * 255f));
     }
 
+    /**
+     * 系列级图例：每可见 XYSeries 一项（色为生效色，点击切换显隐）。
+     *
+     * @return 图例项列表（无数据为空表）
+     */
     @Override
     protected List<LegendItem> legendItems() {
         List<LegendItem> items = new ArrayList<LegendItem>();
@@ -639,6 +686,9 @@ public class AstScatterChart extends AstChart {
 
     // ==================== 自检 ====================
 
+    /**
+     * 自检：禁动画后对散点/气泡渲染、hover 命中与刷选联动执行断言。
+     */
     @Override
     protected void selfCheck() {
         super.selfCheck();
@@ -835,6 +885,12 @@ public class AstScatterChart extends AstChart {
             final List<Integer> selIdx = new ArrayList<Integer>();
             final List<double[]> selPts = new ArrayList<double[]>();
             AstChart.BrushListener bl = new AstChart.BrushListener() {
+                /**
+                 * 自检刷选探针：记录选中下标集与点位集。
+                 *
+                 * @param idx 选中的点下标集
+                 * @param pts 选中的点坐标集
+                 */
                 public void brushSelected(List<Integer> idx, List<double[]> pts) {
                     selCalls[0]++;
                     selIdx.clear();
@@ -842,6 +898,9 @@ public class AstScatterChart extends AstChart {
                     selPts.clear();
                     selPts.addAll(pts);
                 }
+                /**
+                 * 自检刷选清除探针：空实现（本探针不断言清除路）。
+                 */
                 public void brushCleared() { }
             };
             sc.addBrushListener(bl);
@@ -1205,5 +1264,10 @@ public class AstScatterChart extends AstChart {
         c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_RELEASED, stamp, mods, x2, y2, 1, false));
     }
 
+    /**
+     * 自检入口。
+     *
+     * @param args 命令行参数（未使用）
+     */
     public static void main(String[] args) { new AstScatterChart().selfCheck(); }
 }

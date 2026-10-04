@@ -417,6 +417,10 @@ public class AstDescriptions extends AstDisplayComponent {
 
     // ==================== 绘制 ====================
 
+    /**
+     * 首选尺寸：宽 = columns × 列基准宽 + 内距、高 = 标题行 + 行数 × 行高 + 行距 +
+     * 内距（无条目时高仅内距与标题）。
+     */
     @Override
     public Dimension getPreferredSize() {
         int rows = rowCount();
@@ -425,6 +429,10 @@ public class AstDescriptions extends AstDisplayComponent {
                 2 * pad() + titleH() + gridH);
     }
 
+    /**
+     * 自绘描述列表：可选标题（fontTitle）+ 按边框模式（带分隔线网格/无边框留白）
+     * 渲染 label-内容栅格。
+     */
     @Override
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
@@ -551,6 +559,10 @@ public class AstDescriptions extends AstDisplayComponent {
 
     // ==================== 自检 ====================
 
+    /**
+     * 断言自检：构造/addItem/setLabelAlign 的 IAE 契约（消息附违规值）、空条目安全
+     * 渲染与首选高、带边框/无边框像素与文字对比度（锚定浅色主题断言）。
+     */
     @Override
     protected void selfCheck() {
         // ⓪ 构造/校验 IAE 全套（消息附 offending 值）
@@ -1166,6 +1178,9 @@ public class AstDescriptions extends AstDisplayComponent {
         return bi;
     }
 
+    /**
+     * 自检入口：对 3 列实例执行 {@link #selfCheck}。
+     */
     public static void main(String[] args) {
         new AstDescriptions(3).selfCheck();
     }

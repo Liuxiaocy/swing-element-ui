@@ -34,13 +34,16 @@ public final class GanttBar {
         this.category = category;
     }
 
+    /** 起始时刻（毫秒，可为负/相对时间轴）。 */
     public long getStartMs() { return startMs; }
 
+    /** 结束时刻（毫秒，恒 &gt; startMs）。 */
     public long getEndMs() { return endMs; }
 
     /** 条上标签；可 null。 */
     public String getLabel() { return label; }
 
+    /** 类别码（纯数据；语义色/标签由组件层注册表解析）。 */
     public int getCategory() { return category; }
 
     // ==================== 自检 ====================
@@ -88,5 +91,6 @@ public final class GanttBar {
         return n.startsWith("java.awt.") || n.startsWith("javax.swing.") || n.startsWith("org.swelement.ui.");
     }
 
+    /** 自检入口：取值/null 标签/负时间域/区间校验/零 UI 依赖反射断言。 */
     public static void main(String[] args) { selfCheck(); }
 }

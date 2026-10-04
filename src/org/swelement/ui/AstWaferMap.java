@@ -151,6 +151,9 @@ public class AstWaferMap extends AstDisplayComponent {
         AnimatedPopup.registerGlobal(waferPopup, AnimatedPopup.PopupLayer.TOOL);
     }
 
+    /**
+     * 构造晶圆图：恢复默认类别注册表（PASS/FAIL/EDGE）并安装 hover 监听。
+     */
     public AstWaferMap() {
         super();
         resetCategories();
@@ -177,6 +180,9 @@ public class AstWaferMap extends AstDisplayComponent {
         repaint();
     }
 
+    /**
+     * 当前晶圆数据（可能为 null——尚未 setWaferData）。
+     */
     public WaferMapData getWaferData() { return data; }
 
     // ==================== 比对模式（V2 首项） ====================
@@ -313,8 +319,14 @@ public class AstWaferMap extends AstDisplayComponent {
         repaint();
     }
 
+    /**
+     * 定位槽类型（NOTCH 三角槽 / FLAT 平边，默认 NOTCH）。
+     */
     public NotchType getNotchType() { return notchType; }
 
+    /**
+     * 定位槽方位（默认 S）。
+     */
     public Orientation getNotchOrientation() { return notchOrientation; }
 
     // ==================== 几何 ====================
@@ -373,6 +385,10 @@ public class AstWaferMap extends AstDisplayComponent {
 
     @Override public Dimension getPreferredSize() { return new Dimension(320, 320); }
 
+    /**
+     * 自绘晶圆图：圆形晶圆裁剪内按 die 码着色（类别色，比对模式叠加基线差分高亮），
+     * 外圆描边 + 定位槽（三角/平边），hover die 描边，墨迹不越晶圆界。
+     */
     @Override
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
@@ -497,6 +513,11 @@ public class AstWaferMap extends AstDisplayComponent {
         Timer tm = new Timer(AstTooltip.SHOW_DELAY_MS, null);
         tm.setRepeats(false);
         tm.addActionListener(new java.awt.event.ActionListener() {
+            /**
+             * hover 延迟计时到期：显示晶圆图气泡提示。
+             *
+             * @param ev 动作事件（未使用）
+             */
             public void actionPerformed(java.awt.event.ActionEvent ev) { showBalloon(); }
         });
         hoverTimer = tm;
@@ -571,6 +592,10 @@ public class AstWaferMap extends AstDisplayComponent {
                 && Math.abs((rgb & 0xFF) - expected.getBlue()) <= tol;
     }
 
+    /**
+     * 断言自检：null 数据/类别字段/定位槽的 IAE 契约、类别注册表（默认三类别/覆盖/
+     * reset/未注册兜底）、定位槽几何与比对模式渲染等。
+     */
     @Override
     protected void selfCheck() {
         // ---- 契约：null 数据 / null 类别字段 / null notch → IAE（消息附值） ----
@@ -1050,6 +1075,9 @@ public class AstWaferMap extends AstDisplayComponent {
         System.out.println("AstWaferMap self-check OK");
     }
 
+    /**
+     * 自检入口：执行 {@link #selfCheck}。
+     */
     public static void main(String[] args) {
         new AstWaferMap().selfCheck();
     }

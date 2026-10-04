@@ -27,6 +27,12 @@ public final class PopupPositioner {
     public static final class Result {
         public final Point location;
         public final AnimatedPopup.Direction actualDirection;
+        /**
+         * 创建位置结果。
+         *
+         * @param l 计算出的弹窗位置（左上角，屏幕坐标系）
+         * @param a 实际使用的方向（屏幕边界约束下可能相对 preferred 翻转）
+         */
         public Result(Point l, AnimatedPopup.Direction a) { location = l; actualDirection = a; }
     }
     private final Dimension popupSize;
@@ -150,5 +156,6 @@ public final class PopupPositioner {
                 : "对侧也放不下应尝试垂直方向, got " + rFull.actualDirection;
         System.out.println("PopupPositioner self-check OK");
     }
+    /** 自检入口：各方向定位/屏幕边界翻转/边距约束等断言。 */
     public static void main(String[] args) { selfCheck(); }
 }

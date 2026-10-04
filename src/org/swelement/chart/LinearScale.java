@@ -10,15 +10,30 @@ public class LinearScale implements Scale {
     private final double min;
     private final double max;
 
+    /**
+     * 创建线性比例尺（构造时自动整理两端口径）。
+     *
+     * @param domainMin 域下端（与 domainMax 反序传入时自动交换）
+     * @param domainMax 域上端
+     */
     public LinearScale(double domainMin, double domainMax) {
         this.min = Math.min(domainMin, domainMax);
         this.max = Math.max(domainMin, domainMax);
     }
 
+    /** 域下端（构造整理后）。 */
     public double getDomainMin() { return min; }
 
+    /** 域上端（构造整理后）。 */
     public double getDomainMax() { return max; }
 
+    /**
+     * 值 → [0,1] 归一：(v−min)/(max−min)，越界钳制到 [0,1]；
+     * 退化域（两端差 &lt; 1e-12）恒返 0.5。
+     *
+     * @param v 待归一值（域外值合法，钳制处理）
+     * @return 归一结果，t∈[0,1]
+     */
     @Override
     public double normalize(double v) {
         if (max - min < 1e-12) return 0.5;
@@ -92,5 +107,6 @@ public class LinearScale implements Scale {
         System.out.println("LinearScale self-check OK");
     }
 
+    /** 自检入口：normalize 单调/端点/钳制/退化、niceTicks 档位、formatTick 小数位等断言。 */
     public static void main(String[] args) { selfCheck(); }
 }

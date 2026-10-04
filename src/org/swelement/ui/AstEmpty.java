@@ -279,6 +279,10 @@ public class AstEmpty extends AstDisplayComponent {
     }
 
     // --- self-check ---
+    /**
+     * 断言自检：null 描述容忍、自定义描述/图标/操作按钮渲染不透明像素、默认插图
+     * 带确有绘制。
+     */
     @Override
     protected void selfCheck() {
         ThemeManager.ensureDefaultTheme();
@@ -436,5 +440,8 @@ public class AstEmpty extends AstDisplayComponent {
 
         System.out.println("AstEmpty self-check OK");
     }
+    /**
+     * 自检入口：对默认空态执行 {@code selfCheck}。
+     */
     public static void main(String[] args) { new AstEmpty().selfCheck(); }
 }

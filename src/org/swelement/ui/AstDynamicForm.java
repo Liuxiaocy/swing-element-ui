@@ -163,6 +163,13 @@ public class AstDynamicForm extends AstForm {
     private static final class RequiredCheckedRule implements ValidationRule {
         private final String label;
         RequiredCheckedRule(String label) { this.label = label; }
+        /**
+         * 必勾校验：勾选框值字符串为 "true" 才通过，否则返回「必须勾选 ××」消息。
+         *
+         * @param value       复选框当前值（"true"/"false" 字符串语义）
+         * @param fieldLabel  字段标签（消息占位用）
+         * @return null = 通过；非 null = 失败消息文本
+         */
         public String validate(String value, String fieldLabel) {
             return "true".equals(value) ? null : AstMessages.getFmt("dynamicform.rule.must-check", label);
         }

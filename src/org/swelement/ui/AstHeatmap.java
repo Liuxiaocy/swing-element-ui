@@ -44,6 +44,12 @@ public class AstHeatmap extends AstDisplayComponent {
     private ScreenLayer tipLayer;
     private int hoverRow = -1, hoverCol = -1;
 
+    /**
+     * 构造热力图：注册 fade 入场通道，装载数据与色阶并启动 hover 监听。
+     *
+     * @param data  行×列值矩阵（null 拒绝，见 {@link #setData}）
+     * @param scale 连续色阶（null 拒绝，见 {@link #setColorScale}）
+     */
     public AstHeatmap(HeatmapData data, ColorScale scale) {
         anim.register("fade", theme().getAnimSlow(), Easing::easeOut);
         setData(data);
@@ -51,6 +57,12 @@ public class AstHeatmap extends AstDisplayComponent {
         initHover();
     }
 
+    /**
+     * 替换数据矩阵：隐藏 tooltip、重放 fade 入场动画并重绘；hover 状态按坐标重算。
+     *
+     * @param d 新数据（null 抛 IAE）
+     * @throws IllegalArgumentException d 为 null
+     */
     public final void setData(HeatmapData d) {
         if (d == null) throw new IllegalArgumentException("data cannot be null");
         this.data = d;
@@ -59,22 +71,40 @@ public class AstHeatmap extends AstDisplayComponent {
         repaint();
     }
 
+    /**
+     * 替换连续色阶（影响全部单元格与色条着色）并重绘。
+     *
+     * @param s 新色阶（null 抛 IAE）
+     * @throws IllegalArgumentException s 为 null
+     */
     public final void setColorScale(ColorScale s) {
         if (s == null) throw new IllegalArgumentException("scale cannot be null");
         this.scale = s;
         repaint();
     }
 
+    /**
+     * 当前数据矩阵（构造/setData 原样返回）。
+     */
     public HeatmapData getData() { return data; }
 
+    /**
+     * 当前色阶（构造/setColorScale 原样返回）。
+     */
     public ColorScale getColorScale() { return scale; }
 
+    /**
+     * 显示/隐藏行列标题带（隐藏后网格回收标题占位，触发 revalidate + repaint）。
+     */
     public void setShowHeaders(boolean b) {
         showHeaders = b;
         revalidate();
         repaint();
     }
 
+    /**
+     * 是否显示行列标题（默认 true）。
+     */
     public boolean isShowHeaders() { return showHeaders; }
 
     private void initHover() {
@@ -103,9 +133,17 @@ public class AstHeatmap extends AstDisplayComponent {
 
     // ==================== 绘制 ====================
 
+    /**
+     * 固定首选尺寸 320×200（本组件不做内容自治测量）。
+     */
     @Override
     public Dimension getPreferredSize() { return new Dimension(320, 200); }
 
+    /**
+     * 自绘整图：单元格按值在 [min,max] 归一后经色阶着色（空格不画、整体随 fade 通道
+     * 淡入且 alpha 下限 0.15）、hover 单元格外描边、右侧色条垂直渐变 + min/max 标注、
+     * 可选行列标题（行标题带宽 40px 内省略号截断）。
+     */
     @Override
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
@@ -225,6 +263,15 @@ public class AstHeatmap extends AstDisplayComponent {
         }
     }
 
+    /**
+     * 在命中点右下偏移 12px 处显示单元格 tooltip 浮层（先销毁旧层再建；无 Window 祖先
+     * 时早退——离屏自检常态）。
+     *
+     * @param px    命中点 x（组件坐标）
+     * @param py    命中点 y（组件坐标）
+     * @param title 标题（「行名 × 列名」）
+     * @param value 单元格值文本
+     */
     protected void showTip(int px, int py, String title, String value) {
         hideTip();
         Window w = SwingUtilities.getWindowAncestor(this);
@@ -239,16 +286,28 @@ public class AstHeatmap extends AstDisplayComponent {
         tipLayer.show();
     }
 
+    /**
+     * 立即销毁 tooltip 浮层（幂等，无浮层时无操作）。
+     */
     protected void hideTip() {
         if (tipLayer != null) { tipLayer.dispose(); tipLayer = null; }
     }
 
+    /**
+     * 组件离屏钩子：销毁 tooltip 浮层防止悬空引用，再交超类。
+     */
     @Override
     public void removeNotify() {
         hideTip();
         super.removeNotify();
     }
 
+    /**
+     * 主题切换回调：隐藏 tooltip 并重绘（色阶为数据侧对象，不受主题影响）。
+     *
+     * @param oldTheme 切换前主题
+     * @param newTheme 切换后主题
+     */
     @Override
     protected void onThemeUpdated(org.swelement.core.theme.Theme oldTheme,
                                   org.swelement.core.theme.Theme newTheme) {
@@ -271,6 +330,10 @@ public class AstHeatmap extends AstDisplayComponent {
             return org.swelement.core.theme.ThemeManager.getCurrent();
         }
 
+        /**
+         * tooltip 面板首选尺寸：标题与值同行共宽 + Element 档左右内距 + 20px 呼吸位，
+         * 高 = caption 行高 + SM×2。
+         */
         @Override
         public Dimension getPreferredSize() {
             org.swelement.core.theme.Theme t = theme();
@@ -279,6 +342,10 @@ public class AstHeatmap extends AstDisplayComponent {
             return new Dimension(w, fm.getHeight() + t.getSpaceSm() * 2);
         }
 
+        /**
+         * 自绘 tooltip：fillBlank 圆角面板 + borderLight 描边，标题左对齐（textRegular）、
+         * 值右对齐（textPrimary）。
+         */
         @Override
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
@@ -305,6 +372,10 @@ public class AstHeatmap extends AstDisplayComponent {
 
     // ==================== 自检 ====================
 
+    /**
+     * 断言自检（{@code java -ea}）：单元格颜色映射（极值落蓝/红端）、空格不绘制、
+     * 色条上下端渐变方向、hover 命中状态机（(1,1)）与表头/标注文字对比度 ≥4.5:1。
+     */
     @Override
     protected void selfCheck() {
         org.swelement.core.Animator.setAnimationsEnabled(false);
@@ -398,6 +469,9 @@ public class AstHeatmap extends AstDisplayComponent {
                 && Math.abs(b - c.getBlue()) <= tol;
     }
 
+    /**
+     * 自检入口：确保默认主题后对 1×1 样例矩阵执行 {@link #selfCheck}。
+     */
     public static void main(String[] args) {
         org.swelement.core.theme.ThemeManager.ensureDefaultTheme();
         new AstHeatmap(new HeatmapData(java.util.Arrays.asList("r"), java.util.Arrays.asList("c"),

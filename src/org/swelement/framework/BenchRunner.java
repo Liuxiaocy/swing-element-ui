@@ -58,6 +58,14 @@ public final class BenchRunner {
 
     private BenchRunner() { }
 
+    /**
+     * 基准入口：解析 {@code --large}（100k 行大表套件）与 {@code --out <文件>}（结果 JSON
+     * 路径，缺省按套件取 benchmark-results.json / benchmark-large.json）；打印环境信息后
+     * 在 EDT 跑场景（帧渲染需显示环境，headless 场景写 skipped 标记），最后写 JSON。
+     *
+     * @param args 可选 --large、--out &lt;文件&gt;
+     * @throws Exception 场景执行失败、EDT 等待中断或 JSON 写盘失败时
+     */
     public static void main(String[] args) throws Exception {
         String out = null;
         boolean large = false;

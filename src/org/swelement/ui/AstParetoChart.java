@@ -80,6 +80,9 @@ public class AstParetoChart extends AstChart {
     /** 最近一次绘制的内层绘图区矩形（右轴带已收缩；包私有，自检与 hover 同源）。 */
     private Rectangle innerPlot;
 
+    /**
+     * 创建空数据帕累托图（{@code setParetoData} 为唯一数据入口）。
+     */
     public AstParetoChart() { }
 
     // ==================== 公开 API ====================
@@ -206,6 +209,13 @@ public class AstParetoChart extends AstChart {
 
     // ==================== 绘制 ====================
 
+    /**
+     * 轴边距：左 = 左值轴全部刻度最宽格式化串 + 一格间距，底 = 单行类目标签带
+     * （右轴刻度带由 paintPlot 内层收缩预留，不进本边距）。
+     *
+     * @param capFm caption 字体量测
+     * @return (left, bottom) 边距（px）
+     */
     @Override
     protected Point axisInsets(FontMetrics capFm) {
         // 与 AstControlChart 同式：左轴全部刻度取最宽 + 一格间距；底部类目标签带一行
@@ -224,6 +234,10 @@ public class AstParetoChart extends AstChart {
         return new Point(left, capFm.getHeight() + theme().getSpaceXs());
     }
 
+    /**
+     * 绘制帕累托图：内层矩形收缩预留右轴刻度带后，画降序柱（primary）+ 累积百分比
+     * 折线（danger 色，右轴 0~100% 域）+ 左/右双轴刻度；入场柱高生长。
+     */
     @Override
     protected void paintPlot(Graphics2D g2, Rectangle plot, float enterP, float tweenP) {
         if (names == null || names.length < 1) return; // 空数据：绘图区空（安全渲染）
@@ -359,6 +373,14 @@ public class AstParetoChart extends AstChart {
 
     // ==================== hover ====================
 
+    /**
+     * 悬停定位：内层矩形内最近柱顶中心 12px 命中，tooltip 列频次值、单项 % 与累积 %
+     * （合计 0 时百分比行省略）。
+     *
+     * @param px 指针 x（组件坐标）
+     * @param py 指针 y（组件坐标）
+     * @return 命中描述；无数据/未命中返回 null
+     */
     @Override
     protected HoverInfo locateHover(int px, int py) {
         if (names == null || names.length < 1) return null;
@@ -395,11 +417,23 @@ public class AstParetoChart extends AstChart {
 
     // ==================== brush（V1 不启用） ====================
 
+    /**
+     * 非刷选消费方——框选命中恒为空列表。
+     *
+     * @param selection 选区矩形（组件坐标）
+     * @return 空列表
+     */
     @Override
     protected List<Integer> hitTestBrush(Rectangle selection) {
         return Collections.<Integer>emptyList();
     }
 
+    /**
+     * 非刷选消费方——坐标明细恒为空列表。
+     *
+     * @param indices 命中索引（本类型不会非空）
+     * @return 空列表
+     */
     @Override
     protected List<double[]> brushPoints(List<Integer> indices) {
         return Collections.<double[]>emptyList();
@@ -413,6 +447,10 @@ public class AstParetoChart extends AstChart {
 
     // ==================== 自检 ====================
 
+    /**
+     * 断言自检（先全量复验基类 {@code selfCheck}）：数据排序稳定性与累积百分比口径、
+     * 降序柱与累积折线像素、右轴刻度带、hover 与能力对比度等契约（禁动画确定性断言）。
+     */
     @Override
     protected void selfCheck() {
         super.selfCheck(); // 基类行为全量复验
@@ -804,6 +842,9 @@ public class AstParetoChart extends AstChart {
                 java.awt.event.MouseEvent.MOUSE_MOVED, System.currentTimeMillis(), 0, x, y, 0, false));
     }
 
+    /**
+     * 自检入口：执行 {@link #selfCheck}（样例数据在方法内构造）。
+     */
     public static void main(String[] args) {
         new AstParetoChart().selfCheck();
     }

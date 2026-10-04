@@ -123,6 +123,9 @@ public final class AstProgressOverlay {
             if (!isInstalled()) return;
             target.putClientProperty(CLIENT_KEY, null);
             overlay.beginHide(new Runnable() {
+                /**
+                 * 遮罩移除收尾：淡出完成后卸载同步监听、从层级摘除、销毁动画管理器并刷新目标容器。
+                 */
                 public void run() {
                     overlay.uninstallSyncListeners(target);
                     layered.remove(overlay);
@@ -223,6 +226,11 @@ public final class AstProgressOverlay {
                 @Override public void componentMoved(ComponentEvent e) { follow(target); }
             };
             ancestorListener = new PropertyChangeListener() {
+                /**
+                 * ancestor 属性变化：遮罩跟随目标容器重新定位。
+                 *
+                 * @param evt 属性变化事件（未使用）
+                 */
                 public void propertyChange(PropertyChangeEvent evt) { follow(target); }
             };
             target.addComponentListener(boundsListener);
@@ -274,6 +282,10 @@ public final class AstProgressOverlay {
             addMouseWheelListener(blocker);
         }
 
+        /**
+         * 自绘遮罩：主题派生遮罩底（alpha 随 fade 通道淡入淡出）+ 12 段旋转指示器
+         * （段亮度随相位回绕，spinInk 派生色）。
+         */
         @Override
         protected void paintComponent(Graphics g) {
             int w = getWidth(), h = getHeight();

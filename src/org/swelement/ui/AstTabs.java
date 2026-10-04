@@ -85,6 +85,11 @@ public class AstTabs extends AstAbstractComponent {
     private final CardLayout cards = new CardLayout();
     /** 内容面板集合，CardLayout 按索引切换显示 */
     private final JPanel cardPanel = new JPanel(cards) {
+        /**
+         * 内容面板绘制：按 content 通道进度做透明度合成（标签切换淡入）。
+         *
+         * @param g 画布
+         */
         @Override
         protected void paintComponent(Graphics g) {
             float contentAlpha = anim.getProgress("content");
@@ -150,6 +155,11 @@ public class AstTabs extends AstAbstractComponent {
         add(cardPanel, BorderLayout.CENTER);
         setFocusable(true);
         addMouseListener(new MouseAdapter() {
+            /**
+             * 标签点击：先命中 × 关闭对应标签，否则命中标签即切换选中（禁用时忽略）。
+             *
+             * @param e 鼠标事件
+             */
             public void mousePressed(MouseEvent e) {
                 if (!isEnabled()) return;
                 int closeIdx = closeHitAt(e.getX(), e.getY());
@@ -157,11 +167,21 @@ public class AstTabs extends AstAbstractComponent {
                 int idx = tabIndexAt(e.getX(), e.getY());
                 if (idx >= 0) setSelectedIndex(idx);
             }
+            /**
+             * 移出：清 hover 标签并重绘。
+             *
+             * @param e 鼠标事件（未使用）
+             */
             public void mouseExited(MouseEvent e) {
                 if (hoverIndex != -1) { hoverIndex = -1; repaint(); }
             }
         });
         addMouseMotionListener(new java.awt.event.MouseMotionAdapter() {
+            /**
+             * 移动：hover 标签变化时更新并重绘（禁用时忽略）。
+             *
+             * @param e 鼠标事件
+             */
             public void mouseMoved(MouseEvent e) {
                 if (!isEnabled()) return;
                 int idx = tabIndexAt(e.getX(), e.getY());
@@ -169,6 +189,11 @@ public class AstTabs extends AstAbstractComponent {
             }
         });
         addKeyListener(new KeyAdapter() {
+            /**
+             * 键盘：方向键移动选中标签（竖向上下键 / 横向左右键）并消耗事件。
+             *
+             * @param e 按键事件
+             */
             public void keyPressed(KeyEvent e) {
                 if (!isEnabled() || titles.isEmpty()) return;
                 int k = e.getKeyCode();
@@ -733,6 +758,11 @@ public class AstTabs extends AstAbstractComponent {
         // Change listener
         final int[] changed = {-1};
         tabs.addChangeListener(new ChangeListener() {
+            /**
+             * 自检探针：记录 ChangeEvent 触发后的选中索引。
+             *
+             * @param e 变化事件（未使用）
+             */
             public void stateChanged(javax.swing.event.ChangeEvent e) {
                 changed[0] = tabs.getSelectedIndex();
             }
@@ -932,9 +962,19 @@ public class AstTabs extends AstAbstractComponent {
         final java.util.List<Integer> got1 = new ArrayList<Integer>();
         final java.util.List<Integer> got2 = new ArrayList<Integer>();
         java.util.function.Consumer<Integer> l1 = new java.util.function.Consumer<Integer>() {
+            /**
+             * 自检探针：关闭监听器 1 记录被关闭标签的原索引。
+             *
+             * @param i 被关闭标签的原索引
+             */
             public void accept(Integer i) { got1.add(i); }
         };
         java.util.function.Consumer<Integer> l2 = new java.util.function.Consumer<Integer>() {
+            /**
+             * 自检探针：关闭监听器 2 记录被关闭标签的原索引（多监听器并存断言）。
+             *
+             * @param i 被关闭标签的原索引
+             */
             public void accept(Integer i) { got2.add(i); }
         };
         ct.addTabCloseListener(l1);
@@ -951,6 +991,11 @@ public class AstTabs extends AstAbstractComponent {
         // 关闭选中 tab → 焦点移相邻（优先后继，末位取前驱），并触发 ChangeListener
         final int[] selAfter = {-2};
         ct.addChangeListener(new ChangeListener() {
+            /**
+             * 自检探针：记录关闭选中标签后焦点迁移到的新索引。
+             *
+             * @param e 变化事件（未使用）
+             */
             public void stateChanged(javax.swing.event.ChangeEvent e) { selAfter[0] = ct.getSelectedIndex(); }
         });
         ct.setSelectedIndex(1); // C
@@ -1131,6 +1176,9 @@ public class AstTabs extends AstAbstractComponent {
         return img;
     }
 
+    /**
+     * 自检入口：执行 {@code selfCheck}。
+     */
     public static void main(String[] args) {
         new AstTabs().selfCheck();
     }

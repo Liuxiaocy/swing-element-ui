@@ -228,6 +228,11 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
         /** @return 失败原因（仅 FAILED 态非 null；原样回报，可为 null） */
         public String getReason() { return reason; }
 
+        /**
+         * 条目概览串（调试用）：名称 + 状态 + 进度，FAILED 附原因。
+         *
+         * @return "Item[name status pct=N (reason=..)]" 形式字符串
+         */
         @Override
         public String toString() {
             return "Item[" + name + " " + status + " pct=" + pct
@@ -627,16 +632,29 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
      */
     private Callback callbackFor(final Item it) {
         return new Callback() {
+            /**
+             * 进度回报入口：非 EDT 来源先收敛，再转 {@code applyProgress}（钳制与终态封印在那里统一处理）。
+             *
+             * @param pct 业务侧回报的进度百分比（原样透传，0-100 语义）
+             */
             @Override
             public void progress(int pct) {
                 converge(new Runnable() { public void run() { applyProgress(it, pct); } });
             }
 
+            /**
+             * 成功回报入口：非 EDT 来源先收敛，再转 {@code applySuccess}。
+             */
             @Override
             public void success() {
                 converge(new Runnable() { public void run() { applySuccess(it); } });
             }
 
+            /**
+             * 失败回报入口：非 EDT 来源先收敛，再转 {@code applyFailure}。
+             *
+             * @param reason 失败原因（可 null，原样透传）
+             */
             @Override
             public void failure(final String reason) {
                 converge(new Runnable() { public void run() { applyFailure(it, reason); } });
@@ -737,6 +755,11 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
      */
     private void installPickAction() {
         pickBtn.addActionListener(new java.awt.event.ActionListener() {
+            /**
+             * 「选择文件」点击：弹出 JFileChooser（多选、仅文件、应用 acceptFilter），approve 后经 {@code enqueuePicked} 入库。
+             *
+             * @param e 动作事件（未使用）
+             */
             @Override
             public void actionPerformed(java.awt.event.ActionEvent e) {
                 JFileChooser chooser = new JFileChooser();
@@ -745,11 +768,22 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
                 final FileFilter ff = acceptFilterRef;
                 if (ff != null) {
                     chooser.setFileFilter(new javax.swing.filechooser.FileFilter() {
+                        /**
+                         * chooser 过滤器包装：目录恒放行（保证可浏览），文件按业务 {@code acceptFilterRef} 判定。
+                         *
+                         * @param f 待判定文件
+                         * @return 目录或通过业务过滤器的文件返回 true
+                         */
                         @Override
                         public boolean accept(File f) {
                             return f.isDirectory() || ff.accept(f);
                         }
 
+                        /**
+                         * 过滤器下拉描述文案（i18n 键 upload.filter.description）。
+                         *
+                         * @return 描述文案
+                         */
                         @Override
                         public String getDescription() {
                             return AstMessages.get("upload.filter.description");
@@ -762,6 +796,11 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
             }
         });
         clearBtn.addActionListener(new java.awt.event.ActionListener() {
+            /**
+             * 「清除已完成」点击：移除全部终态条目（委托 clearFinished）。
+             *
+             * @param e 动作事件（未使用）
+             */
             @Override
             public void actionPerformed(java.awt.event.ActionEvent e) {
                 clearFinished();
@@ -790,12 +829,22 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
     /** 行内命中：重试链接 → retry；× → remove（命中矩形 = 绘制登记矩形）。 */
     private void installMouse() {
         addMouseListener(new MouseAdapter() {
+            /**
+             * 按下：记录指针位置并按绘制登记的命中矩形分发点击（重试链接 / ×）。
+             *
+             * @param e 鼠标事件
+             */
             @Override
             public void mousePressed(MouseEvent e) {
                 lastMouse.setLocation(e.getX(), e.getY());
                 handleClick(e.getPoint());
             }
 
+            /**
+             * 移出：清空指针位置并撤销 hover 态。
+             *
+             * @param e 鼠标事件（未使用）
+             */
             @Override
             public void mouseExited(MouseEvent e) {
                 lastMouse.setLocation(-1, -1);
@@ -803,6 +852,11 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
             }
         });
         addMouseMotionListener(new MouseMotionAdapter() {
+            /**
+             * 移动：记录指针位置并更新 hover 行与 × 悬停墨级。
+             *
+             * @param e 鼠标事件
+             */
             @Override
             public void mouseMoved(MouseEvent e) {
                 lastMouse.setLocation(e.getX(), e.getY());
@@ -867,6 +921,12 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
         return paintedRows;
     }
 
+    /**
+     * 动态 tooltip：名称区返回全名（ellipsis 截断的完整信息）；FAILED 行状态区返回失败原因文案；其余区域返回 null。
+     *
+     * @param event 悬停事件（以坐标判定命中区）
+     * @return 对应 tooltip 文案；无命中或不适用时 null
+     */
     @Override
     public String getToolTipText(MouseEvent event) {
         RowGeom g = rowGeomAt(event.getX(), event.getY());
@@ -900,6 +960,12 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
     /** TransferHandler（javaFileListFlavor）+ DropTarget 附加监听（拖入高亮驱动）。 */
     private void installTransferHandler() {
         setTransferHandler(new TransferHandler() {
+            /**
+             * 拖入可导入判定：仅接受 javaFileListFlavor，其余 flavor 拒绝。
+             *
+             * @param ts 传输描述
+             * @return 数据含文件列表 flavor 时 true
+             */
             @Override
             public boolean canImport(TransferSupport ts) {
                 for (DataFlavor f : ts.getDataFlavors()) {
@@ -910,6 +976,12 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
                 return false;
             }
 
+            /**
+             * 拖放导入：取文件列表后撤除拖入高亮，统一走 {@code addFiles}（守卫/过滤/限额同口径）；flavor 不符或取数失败返回 false 而不抛。
+             *
+             * @param ts 传输描述
+             * @return 导入成功 true；否则 false
+             */
             @Override
             public boolean importData(TransferSupport ts) {
                 if (!canImport(ts)) {
@@ -933,16 +1005,31 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
         if (dt != null) {
             try {
                 dt.addDropTargetListener(new DropTargetAdapter() {
+                    /**
+                     * 拖入进入：开启高亮（150ms 动画过渡）。
+                     *
+                     * @param e 拖拽事件（未使用）
+                     */
                     @Override
                     public void dragEnter(DropTargetDragEvent e) {
                         setDragHover(true);
                     }
 
+                    /**
+                     * 拖离：撤除高亮。
+                     *
+                     * @param e 拖拽事件（未使用）
+                     */
                     @Override
                     public void dragExit(DropTargetEvent e) {
                         setDragHover(false);
                     }
 
+                    /**
+                     * 落放：撤除高亮（实际导入由 TransferHandler 的 importData 承担）。
+                     *
+                     * @param e 落放事件（未使用）
+                     */
                     @Override
                     public void drop(DropTargetDropEvent e) {
                         setDragHover(false);
@@ -972,6 +1059,11 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
         return theme().getControlHeight(SizeTier.DEFAULT);   // 行高 = 控件默认档（32）
     }
 
+    /**
+     * 首选尺寸：宽固定 {@code PREF_W}；高 = 上下内边距 + 头部行 + 间距 + 队列行数×行高（空队列取空态提示区高）。
+     *
+     * @return 首选尺寸
+     */
     @Override
     public Dimension getPreferredSize() {
         int rows = items.size();
@@ -980,6 +1072,9 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
         return new Dimension(PREF_W, h);
     }
 
+    /**
+     * 头部按钮定位：「选择文件」靠左、「清除已完成」靠右，按各自首选尺寸置于头部行高内。
+     */
     @Override
     public void doLayout() {
         int headerH = rowH();
@@ -991,6 +1086,11 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
 
     // T2-GREEN：paintComponent 渲染 + 几何登记（命中/tooltip 唯一数据源）
 
+    /**
+     * 面板自绘与几何登记：fillBlank 圆角底 + 边框（拖入态 primary 描边/渗色过渡）、头部聚合进度、逐行名称/大小/状态区/重试链接/× 绘制（命中矩形登记进 paintedRows，命中即绘制）；空队列绘制居中提示行。
+     *
+     * @param g 画布
+     */
     @Override
     protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
@@ -1431,6 +1531,12 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
             // acceptFilter：选择/拖入/编程式统一过滤，被滤除的忽略（不算拒绝数）
             AstUpload upf = new AstUpload();
             upf.setAcceptFilter(new FileFilter() {
+                /**
+                 * 自检 ⑵ 过滤器：仅放行 .pdf 后缀。
+                 *
+                 * @param pathname 待判定文件
+                 * @return 名称以 .pdf 结尾时 true
+                 */
                 public boolean accept(File pathname) { return pathname.getName().endsWith(".pdf"); }
             });
             File pdf = tempFile(".pdf"), txt = tempFile();
@@ -1441,10 +1547,22 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
             AstUpload upc = new AstUpload();   // 无 handler：f1 挂起 WAITING
             upc.addFiles(f1);
             upc.setUploadHandler(new AstUpload.UploadHandler() {
+                /**
+                 * 自检 ⑵ 即答式 handler：立即回报成功。
+                 *
+                 * @param item 条目（按名称分流时读取）
+                 * @param cb 回报通道
+                 */
                 public void upload(AstUpload.Item item, AstUpload.Callback cb) { cb.success(); }
             });
             upc.addFiles(f2);   // → SUCCESS
             upc.setUploadHandler(new AstUpload.UploadHandler() {
+                /**
+                 * 自检 ⑵ 即答式 handler：立即回报失败（验证 handler 更换只对新 dispatch 生效）。
+                 *
+                 * @param item 条目（未使用）
+                 * @param cb 回报通道
+                 */
                 public void upload(AstUpload.Item item, AstUpload.Callback cb) { cb.failure("x"); }
             });
             // handler 更换只对「新 dispatch」生效——已 SUCCESS 的 f2 不回退
@@ -1469,6 +1587,11 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
             final boolean[] allOnEdt = {true};
             AstUpload up = new AstUpload();
             up.addListener(new AstUpload.Listener() {
+                /**
+                 * 自检 ⑶ 探针：记录状态通知序列并断言全程 EDT。
+                 *
+                 * @param item 变化后的条目
+                 */
                 public void onChanged(AstUpload.Item item) {
                     seen.add(item.getStatus());
                     if (!SwingUtilities.isEventDispatchThread()) {
@@ -1477,6 +1600,12 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
                 }
             });
             up.setUploadHandler(new AstUpload.UploadHandler() {
+                /**
+                 * 自检 ⑶ 即答式 handler：progress(30)→progress(80)→success 依次回报。
+                 *
+                 * @param item 条目（按名称分流时读取）
+                 * @param cb 回报通道
+                 */
                 public void upload(AstUpload.Item item, AstUpload.Callback cb) {
                     cb.progress(30);
                     cb.progress(80);
@@ -1498,6 +1627,12 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
             // failure 链：reason 回报 + pct 定格最后进度
             AstUpload uf = new AstUpload();
             uf.setUploadHandler(new AstUpload.UploadHandler() {
+                /**
+                 * 自检 ⑶ 即答式 handler：progress(10) 后 failure（失败定格进度断言）。
+                 *
+                 * @param item 条目（按名称分流时读取）
+                 * @param cb 回报通道
+                 */
                 public void upload(AstUpload.Item item, AstUpload.Callback cb) {
                     cb.progress(10);
                     cb.failure("磁盘已满");
@@ -1518,9 +1653,20 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
             final int[] fired = {0};
             AstUpload up = new AstUpload();
             up.addListener(new AstUpload.Listener() {
+                /**
+                 * 自检 ⑷ 计数探针：为终态封印断言提供监听触发基线。
+                 *
+                 * @param item 变化后的条目
+                 */
                 public void onChanged(AstUpload.Item item) { fired[0]++; }
             });
             up.setUploadHandler(new AstUpload.UploadHandler() {
+                /**
+                 * 自检 ⑷ handler：扣下回报通道并立即成功（供迟到回报封印断言）。
+                 *
+                 * @param item 条目（按名称分流时读取）
+                 * @param cb 回报通道
+                 */
                 public void upload(AstUpload.Item item, AstUpload.Callback cb) {
                     late[0] = cb;
                     cb.success();
@@ -1547,6 +1693,12 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
             final AstUpload.Callback[] cap = {null};
             AstUpload up = new AstUpload();
             up.setUploadHandler(new AstUpload.UploadHandler() {
+                /**
+                 * 自检 ⑸ handler：扣下通道不回报（制造 UPLOADING 挂起态）。
+                 *
+                 * @param item 条目（按名称分流时读取）
+                 * @param cb 回报通道
+                 */
                 public void upload(AstUpload.Item item, AstUpload.Callback cb) { cap[0] = cb; }
             });
             up.addFiles(fc);
@@ -1577,6 +1729,12 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
             // remove(UPLOADING) 静默（上传中不可移除——spec §5）；retry(UPLOADING) 静默
             AstUpload ur = new AstUpload();
             ur.setUploadHandler(new AstUpload.UploadHandler() {
+                /**
+                 * 自检 ⑸ handler：挂起不回报（remove(UPLOADING) 静默断言）。
+                 *
+                 * @param item 条目（未使用）
+                 * @param cb 回报通道（未使用）
+                 */
                 public void upload(AstUpload.Item item, AstUpload.Callback cb) { /* 挂起不回报 */ }
             });
             ur.addFiles(fc);
@@ -1596,6 +1754,12 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
             AstUpload ut = new AstUpload();
             final boolean[] failMode = {true};
             ut.setUploadHandler(new AstUpload.UploadHandler() {
+                /**
+                 * 自检 ⑸ 可切换 handler：首次失败、retry 后成功（重走全链断言）。
+                 *
+                 * @param item 条目（读取名称，未使用）
+                 * @param cb 回报通道
+                 */
                 public void upload(AstUpload.Item item, AstUpload.Callback cb) {
                     if (failMode[0]) { cb.failure("超时"); } else { cb.progress(50); cb.success(); }
                 }
@@ -1614,6 +1778,12 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
             AstUpload ut2 = new AstUpload();
             final AstUpload.Callback[] hold = {null};
             ut2.setUploadHandler(new AstUpload.UploadHandler() {
+                /**
+                 * 自检 ⑸ handler：扣下通道（retry 清残留 pct 断言）。
+                 *
+                 * @param item 条目（按名称分流时读取）
+                 * @param cb 回报通道
+                 */
                 public void upload(AstUpload.Item item, AstUpload.Callback cb) { hold[0] = cb; }
             });
             ut2.addFiles(fc);
@@ -1638,6 +1808,11 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
             final AstUpload.Callback[] cap = {null};
             final AstUpload up = new AstUpload();
             up.addListener(new AstUpload.Listener() {
+                /**
+                 * 自检 ⑹ 探针：记录每笔通知是否到达 EDT（后台回调收敛断言）。
+                 *
+                 * @param item 变化后的条目
+                 */
                 public void onChanged(AstUpload.Item item) {
                     synchronized (edtFlags) {
                         edtFlags.add(SwingUtilities.isEventDispatchThread());
@@ -1645,6 +1820,12 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
                 }
             });
             up.setUploadHandler(new AstUpload.UploadHandler() {
+                /**
+                 * 自检 ⑹ handler：扣下通道交后台线程回报（非 EDT 来源收敛断言）。
+                 *
+                 * @param item 条目（未使用）
+                 * @param cb 回报通道
+                 */
                 public void upload(AstUpload.Item item, AstUpload.Callback cb) {
                     cap[0] = cb;   // 扣下通道，交由后台线程回报
                 }
@@ -1653,6 +1834,9 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
             bgItem[0] = up.getItems().get(0);
             final AstUpload.Callback cb = cap[0];
             new Thread(new Runnable() {
+                /**
+                 * 自检 ⑹ 后台线程：经扣下的通道回报 progress(50)/success（非 EDT 来源）。
+                 */
                 public void run() {
                     cb.progress(50);
                     cb.success();
@@ -1661,6 +1845,11 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
         }});
         try {
             awaitTrue("后台回调收敛至 SUCCESS", 5000, new java.util.concurrent.Callable<Boolean>() {
+                /**
+                 * 自检 ⑹ 轮询条件：EDT 快照读目标条目是否已收敛至 SUCCESS。
+                 *
+                 * @return 已达 SUCCESS 时 true
+                 */
                 public Boolean call() {
                     // 每次 EDT 快照读（invokeAndWait 同步可见性）
                     final boolean[] ok = {false};
@@ -1697,6 +1886,12 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
                     && up.getItems().get(1).getStatus() == AstUpload.Item.Status.WAITING
                     : "无 handler：登记挂起 WAITING";
             up.setUploadHandler(new AstUpload.UploadHandler() {
+                /**
+                 * 自检 ⑦ 即答式 handler：回报成功（置回恢复断言）。
+                 *
+                 * @param item 条目（未使用）
+                 * @param cb 回报通道
+                 */
                 public void upload(AstUpload.Item item, AstUpload.Callback cb) { cb.success(); }
             });
             assert up.getItems().get(0).getStatus() == AstUpload.Item.Status.SUCCESS
@@ -1711,6 +1906,12 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
         edtr(new Runnable() { public void run() {
             AstUpload p = new AstUpload();
             p.setUploadHandler(new AstUpload.UploadHandler() {
+                /**
+                 * 自检 ⑻-⑪ 样本 handler：按文件名前缀分流——a 成功、b 挂起供进度探针、c 失败、e 挂起待取消。
+                 *
+                 * @param item 条目（读取名称分流）
+                 * @param cb 回报通道
+                 */
                 public void upload(AstUpload.Item item, AstUpload.Callback cb) {
                     smpUploads[0]++;
                     String n = item.getName();
@@ -1899,17 +2100,40 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
             final File txt = tempFile("astup-drop-b", ".txt");
             AstUpload pd = new AstUpload();
             pd.setAcceptFilter(new FileFilter() {
+                /**
+                 * 自检 ⑫ 过滤器：仅放行 .pdf（drop 过滤同口径断言）。
+                 *
+                 * @param pathname 待判定文件
+                 * @return 名称以 .pdf 结尾时 true
+                 */
                 public boolean accept(File pathname) { return pathname.getName().endsWith(".pdf"); }
             });
             Transferable fileList = new Transferable() {
+                /**
+                 * 自检 ⑫ 测试 Transferable：声明文件列表 flavor。
+                 *
+                 * @return 仅含 javaFileListFlavor
+                 */
                 public DataFlavor[] getTransferDataFlavors() {
                     return new DataFlavor[]{DataFlavor.javaFileListFlavor};
                 }
 
+                /**
+                 * 自检 ⑫ 测试 Transferable：仅支持文件列表 flavor。
+                 *
+                 * @param flavor 待查询 flavor
+                 * @return 为 javaFileListFlavor 时 true
+                 */
                 public boolean isDataFlavorSupported(DataFlavor flavor) {
                     return DataFlavor.javaFileListFlavor.equals(flavor);
                 }
 
+                /**
+                 * 自检 ⑫ 测试 Transferable：返回 pdf+txt 两个测试文件（供过滤断言）。
+                 *
+                 * @param flavor 请求的 flavor
+                 * @return 测试文件列表
+                 */
                 public Object getTransferData(DataFlavor flavor) {
                     return java.util.Arrays.asList(pdf, txt);
                 }
@@ -1923,8 +2147,25 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
                     : "drop 无 handler → WAITING";
             // 非 flavor 拒绝
             Transferable text = new Transferable() {
+                /**
+                 * 自检 ⑫ 测试 Transferable：仅声明字符串 flavor（非文件 flavor 拒绝断言）。
+                 *
+                 * @return 仅含 stringFlavor
+                 */
                 public DataFlavor[] getTransferDataFlavors() { return new DataFlavor[]{DataFlavor.stringFlavor}; }
+                /**
+                 * 自检 ⑫ 测试 Transferable：仅支持字符串 flavor。
+                 *
+                 * @param flavor 待查询 flavor
+                 * @return 为 stringFlavor 时 true
+                 */
                 public boolean isDataFlavorSupported(DataFlavor flavor) { return DataFlavor.stringFlavor.equals(flavor); }
+                /**
+                 * 自检 ⑫ 测试 Transferable：返回占位字符串。
+                 *
+                 * @param flavor 请求的 flavor
+                 * @return "x"
+                 */
                 public Object getTransferData(DataFlavor flavor) { return "x"; }
             };
             assert !pd.getTransferHandler().canImport(new TransferHandler.TransferSupport(pd, text))
@@ -1960,6 +2201,12 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
                     AstUpload p = new AstUpload();   // 新面板按当前主题派生墨
                     p.addFiles(tempFile());          // WAITING 行
                     p.setUploadHandler(new AstUpload.UploadHandler() {
+                        /**
+                         * 自检 ⑬ 主题探针 handler：.pdf 成功、.png 失败、其余挂起供 cancel 成 CANCELED 行。
+                         *
+                         * @param item 条目（读取名称分流）
+                         * @param cb 回报通道
+                         */
                         public void upload(AstUpload.Item item, AstUpload.Callback cb) {
                             if (item.getName().endsWith(".pdf")) {
                                 cb.success();
@@ -2056,6 +2303,12 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
             AstUpload up = new AstUpload();
             final int[] uploads = {0};
             up.setUploadHandler(new AstUpload.UploadHandler() {
+                /**
+                 * 自检 ⑮ 即答式 handler：计数并回报 progress(40)/success（choose 入口全链断言）。
+                 *
+                 * @param item 条目（按名称分流时读取）
+                 * @param cb 回报通道
+                 */
                 public void upload(AstUpload.Item item, AstUpload.Callback cb) {
                     uploads[0]++;
                     cb.progress(40);
@@ -2082,20 +2335,43 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
             final int[] uploads = {0};
             AstUpload pd = new AstUpload();
             pd.setUploadHandler(new AstUpload.UploadHandler() {
+                /**
+                 * 自检 ⑯ 即答式 handler：计数并回报成功（drop 路径状态机断言）。
+                 *
+                 * @param item 条目（未使用）
+                 * @param cb 回报通道
+                 */
                 public void upload(AstUpload.Item item, AstUpload.Callback cb) {
                     uploads[0]++;
                     cb.success();
                 }
             });
             Transferable fileList = new Transferable() {
+                /**
+                 * 自检 ⑯ 测试 Transferable：声明文件列表 flavor。
+                 *
+                 * @return 仅含 javaFileListFlavor
+                 */
                 public DataFlavor[] getTransferDataFlavors() {
                     return new DataFlavor[]{DataFlavor.javaFileListFlavor};
                 }
 
+                /**
+                 * 自检 ⑯ 测试 Transferable：仅支持文件列表 flavor。
+                 *
+                 * @param flavor 待查询 flavor
+                 * @return 为 javaFileListFlavor 时 true
+                 */
                 public boolean isDataFlavorSupported(DataFlavor flavor) {
                     return DataFlavor.javaFileListFlavor.equals(flavor);
                 }
 
+                /**
+                 * 自检 ⑯ 测试 Transferable：返回单个测试文件。
+                 *
+                 * @param flavor 请求的 flavor
+                 * @return 测试文件列表
+                 */
                 public Object getTransferData(DataFlavor flavor) {
                     return java.util.Arrays.asList((Object) fd2);
                 }
@@ -2160,6 +2436,12 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
             // 终态计入 + FAILED 恰计 + 移除/清终态后计数同步（拉取口径恒正确）
             AstUpload uf = new AstUpload();
             uf.setUploadHandler(new AstUpload.UploadHandler() {
+                /**
+                 * 自检 ⑱ 即答式 handler：.bad 失败、其余成功（队列摘要计数口径断言）。
+                 *
+                 * @param item 条目（读取名称分流）
+                 * @param cb 回报通道
+                 */
                 public void upload(AstUpload.Item item, AstUpload.Callback cb) {
                     if (item.getName().endsWith(".bad")) cb.failure("x"); else cb.success();
                 }

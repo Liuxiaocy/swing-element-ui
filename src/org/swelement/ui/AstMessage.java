@@ -82,10 +82,25 @@ public class AstMessage {
     private static final int TOAST_OFFSET = 56; // vertical spacing per stacked toast
     private static final int DEFAULT_DURATION = 3000;
 
+    /**
+     * 显示 toast 消息（默认时长 3000ms、无合并 key）。
+     *
+     * @param owner 宿主窗口（须为 RootPaneContainer）
+     * @param type  消息类型（图标/主题色）
+     * @param text  正文
+     */
     public static void show(Window owner, MessageType type, String text) {
         show(owner, type, text, DEFAULT_DURATION, null);
     }
 
+    /**
+     * 显示 toast 消息（无合并 key）。
+     *
+     * @param owner      宿主窗口（须为 RootPaneContainer）
+     * @param type       消息类型
+     * @param text       正文
+     * @param durationMs 停留时长（ms；≤0 取默认 3000，实际下限 500）
+     */
     public static void show(final Window owner, final MessageType type, final String text, int durationMs) {
         show(owner, type, text, durationMs, null);
     }
@@ -369,12 +384,18 @@ public class AstMessage {
         final MessageType type;
         String text;
 
+        /**
+         * 卡片初始化：注册 in 入场过渡通道。
+         */
         @Override
         protected void initComponent() {
             super.initComponent();
             anim.register("in", theme().getAnimBase(), Easing::easeOut);
         }
 
+        /**
+         * 卡片无独立自检（类级 selfCheck 覆盖；空实现防基类断言重复执行）。
+         */
         @Override
         protected void selfCheck() {}
 
@@ -857,5 +878,8 @@ public class AstMessage {
 
         System.out.println("AstMessage self-check OK");
     }
+    /**
+     * 自检入口：执行类级 {@code selfCheck}。
+     */
     public static void main(String[] args) { selfCheck(); }
 }

@@ -8,11 +8,17 @@ public class CategoryScale implements Scale {
 
     private final int count;
 
+    /**
+     * 创建 count 个类目的比例尺。
+     *
+     * @param count 类目数，&ge; 1（违者 IllegalArgumentException 附值）
+     */
     public CategoryScale(int count) {
         if (count < 1) throw new IllegalArgumentException("count must be >= 1: " + count);
         this.count = count;
     }
 
+    /** 类目数。 */
     public int getCount() { return count; }
 
     /** 带宽（归一化）= 1/count。 */
@@ -54,5 +60,6 @@ public class CategoryScale implements Scale {
         System.out.println("CategoryScale self-check OK");
     }
 
+    /** 自检入口：带宽/带中心/normalize 钳制/构造校验等断言。 */
     public static void main(String[] args) { selfCheck(); }
 }

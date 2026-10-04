@@ -63,9 +63,22 @@ public class AstColumn extends AstContainerComponent {
     @Override public Dimension getMinimumSize() { return getPreferredSize(); }
 
     private final class ColumnLayout implements LayoutManager {
+        /**
+         * LayoutManager 空实现（无操作）。
+         */
         public void addLayoutComponent(String name, Component comp) { }
+        /**
+         * LayoutManager 空实现（无操作）。
+         */
         public void removeLayoutComponent(Component comp) { }
 
+        /**
+         * 首选尺寸：宽 = 最宽可见子项、高 = 可见子项高之和 + 间隙 ×（n−1），insets
+         * 计入（容器带边框时真实参与）。
+         *
+         * @param parent 宿主容器
+         * @return 首选尺寸
+         */
         public Dimension preferredLayoutSize(Container parent) {
             int g = gap.resolve(theme());
             Insets in = parent.getInsets();
@@ -82,8 +95,18 @@ public class AstColumn extends AstContainerComponent {
             return new Dimension(w + in.left + in.right, h + in.top + in.bottom);
         }
 
+        /**
+         * 最小尺寸 = 首选尺寸（本布局不压缩）。
+         *
+         * @param parent 宿主容器
+         * @return 首选尺寸
+         */
         public Dimension minimumLayoutSize(Container parent) { return preferredLayoutSize(parent); }
 
+        /**
+         * 纵向排布：可见子项自 insets 顶向下按首选高堆叠（间隙 = 主题 token），fill
+         * 子项宽拉伸到容器内宽，其余按各自首选宽。
+         */
         public void layoutContainer(Container parent) {
             int g = gap.resolve(theme());
             Insets in = parent.getInsets();

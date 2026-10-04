@@ -679,6 +679,7 @@ public final class SpcStatistics {
         }
     }
 
+    /** 自检入口：手算样例/系数表抽样/判异四规则/规则集子集/归因一致性/IAE 全套等断言。 */
     public static void main(String[] args) {
         selfCheck();
         System.out.println("SpcStatistics self-check OK");

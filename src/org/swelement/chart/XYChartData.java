@@ -16,24 +16,33 @@ public final class XYChartData {
     private final List<XYSeries> seriesList = new ArrayList<XYSeries>();
     private final List<XYDataListener> listeners = new ArrayList<XYDataListener>();
 
+    /**
+     * 追加一个 XY 系列到列表尾部并通知。
+     *
+     * @param s 系列（null → IllegalArgumentException）
+     */
     public void addXYSeries(XYSeries s) {
         if (s == null) throw new IllegalArgumentException("series cannot be null");
         seriesList.add(s);
         fireChanged();
     }
 
+    /** 移除系列（按引用相等；未命中无操作）并通知。 */
     public void removeXYSeries(XYSeries s) {
         seriesList.remove(s);
         fireChanged();
     }
 
+    /** 清空全部系列并通知。 */
     public void clearSeries() {
         seriesList.clear();
         fireChanged();
     }
 
+    /** 系列列表（不可变视图，按 add 顺序）。 */
     public List<XYSeries> getXYSeries() { return Collections.unmodifiableList(seriesList); }
 
+    /** 系列数。 */
     public int getSeriesCount() { return seriesList.size(); }
 
     /** 按名查找，未命中返回 null。 */
@@ -42,8 +51,10 @@ public final class XYChartData {
         return null;
     }
 
+    /** 注册数据变更监听（粗粒度 dataChanged；同一监听可重复注册，回调多次）。 */
     public void addListener(XYDataListener l) { listeners.add(l); }
 
+    /** 注销监听（未注册时无操作）。 */
     public void removeListener(XYDataListener l) { listeners.remove(l); }
 
     /** 手动触发变更通知。 */
@@ -82,5 +93,6 @@ public final class XYChartData {
         System.out.println("XYChartData self-check OK");
     }
 
+    /** 自检入口：增删系列通知/按名查找/不可变视图/手动通知等断言。 */
     public static void main(String[] args) { selfCheck(); }
 }

@@ -9,11 +9,17 @@ public final class PolarCoord {
 
     private final int axisCount;
 
+    /**
+     * 创建 N 轴极坐标。
+     *
+     * @param axisCount 轴数，&ge; 1（违者 IllegalArgumentException 附值）
+     */
     public PolarCoord(int axisCount) {
         if (axisCount < 1) throw new IllegalArgumentException("axisCount must be >= 1: " + axisCount);
         this.axisCount = axisCount;
     }
 
+    /** 轴数。 */
     public int getAxisCount() { return axisCount; }
 
     /** 第 i 轴（0-based）的图表角（度）：12 点钟起始顺时针均分。 */
@@ -66,5 +72,6 @@ public final class PolarCoord {
         System.out.println("PolarCoord self-check OK");
     }
 
+    /** 自检入口：轴角均分/四方向直角坐标恒等式/构造与越界校验等断言。 */
     public static void main(String[] args) { selfCheck(); }
 }

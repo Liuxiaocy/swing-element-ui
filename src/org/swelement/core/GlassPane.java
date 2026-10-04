@@ -28,6 +28,7 @@ public class GlassPane extends JPanel {
     static final int MASK_ALPHA = 128;
 
     private final Animator.Listener fadeListener = new Animator.Listener() {
+        /** 淡入淡出帧回调：按方向换算 alpha（淡出从 startAlpha 起衰减、淡入升至 MASK_ALPHA）并重绘。 */
         public void update(float v) {
             alpha = fadeDirectionOut ? Math.round((1f - v) * startAlpha) : Math.round(v * MASK_ALPHA);
             repaint();
@@ -37,6 +38,7 @@ public class GlassPane extends JPanel {
     private final Animator alphaAnim = new Animator(
             org.swelement.core.theme.ThemeManager.getCurrent().getAnimBase(),
             new org.swelement.core.Easing() {
+                /** 遮罩缓动：委托三次方缓出（淡入起步快、收尾平滑）。 */
                 public float apply(float t) { return org.swelement.core.Easing.easeOut(t); }
             }, fadeListener);
     private int startAlpha = 0;
@@ -53,6 +55,7 @@ public class GlassPane extends JPanel {
      *  AWT 监听同款生命周期——Toolkit 级监听是合成按键测试与真实键盘共同可达的
      *  唯一路径；InputMap 的 WHEN_IN_FOCUSED_WINDOW 注册在 gp 抢焦点结构下不可靠）。 */
     private final java.awt.event.AWTEventListener escKeyListener = new java.awt.event.AWTEventListener() {
+        /** Esc 全局键监听：激活期窗口按 Esc → 触发 escapeAction；未设动作/未显示时直返。 */
         public void eventDispatched(AWTEvent event) {
             if (escapeAction == null || !isVisible()) return;
             if (event.getID() == java.awt.event.KeyEvent.KEY_PRESSED
@@ -68,6 +71,7 @@ public class GlassPane extends JPanel {
      *  escapeAction）全量受测，仅绕过 Toolkit 布线（AstGantt.escListenerForTest 同款）。 */
     public java.awt.event.AWTEventListener escKeyListenerForTest() { return escKeyListener; }
 
+    /** 创建透明玻璃面板（默认不透明度 0，配合 {@link #setActive(boolean)} 使用）。 */
     public GlassPane() {
         setOpaque(false);
     }
@@ -120,6 +124,7 @@ public class GlassPane extends JPanel {
             alpha = startAlpha;
             alphaAnim.go(0f, 1f);
             hideTimer = new Timer(220, new java.awt.event.ActionListener() {
+                /** 一次性隐藏回调：淡出结束后藏面板并把焦点归还激活前属主（仍可聚焦时）。 */
                 public void actionPerformed(java.awt.event.ActionEvent e) {
                     ((Timer)e.getSource()).stop();
                     setVisible(false);
@@ -230,5 +235,6 @@ public class GlassPane extends JPanel {
         jf.dispose();
         System.out.println("GlassPane self-check OK");
     }
+    /** 自检入口：遮罩 alpha 档位/淡出隐藏/快速开关回归/Esc 监听器对称性等断言。 */
     public static void main(String[] args) { selfCheck(); }
 }

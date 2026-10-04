@@ -200,6 +200,9 @@ public class AstControlChart extends AstChart {
         List<Integer> violations(double[] v, double cl, double sigma);
     }
 
+    /**
+     * 创建空数据控制图（{@code setSamples} 为唯一数据入口）。
+     */
     public AstControlChart() { }
 
     // ==================== 公开 API ====================
@@ -613,6 +616,13 @@ public class AstControlChart extends AstChart {
 
     // ==================== 绘制 ====================
 
+    /**
+     * 轴边距：左 = 值轴全部刻度最宽格式化串 + 一格间距（负值域长标签防左溢），
+     * 底 = 单行类目带。
+     *
+     * @param capFm caption 字体量测
+     * @return (left, bottom) 边距（px）
+     */
     @Override
     protected Point axisInsets(FontMetrics capFm) {
         // 与 AstLineChart 同式：遍历全部刻度取最宽（负值域长标签防左溢）+ 一格间距
@@ -625,6 +635,11 @@ public class AstControlChart extends AstChart {
         return new Point(left, capFm.getHeight() + theme().getSpaceXs());
     }
 
+    /**
+     * 按模式分流绘制：X̄-R 子组模式画主图（X̄ 均值线）+ R 副图；I-MR 模式画主图
+     * （单值线）+ 移动极差副图；纯 I 模式画单值折线——均含 CL/UCL/LCL 控制限、判异
+     * 点标红与西电规则标记。
+     */
     @Override
     protected void paintPlot(Graphics2D g2, Rectangle plot, float enterP, float tweenP) {
         if (samples == null || samples.length < 2) return;
@@ -1035,6 +1050,14 @@ public class AstControlChart extends AstChart {
 
     // ==================== hover ====================
 
+    /**
+     * 悬停定位：主图区（联图模式限定主图矩形）内最近样本点 12px 命中，子组模式命中
+     * X̄ 均值点；联图模式下移动极差/极差副图另行命中（同一 mouseMoved 事件内分流）。
+     *
+     * @param px 指针 x（组件坐标）
+     * @param py 指针 y（组件坐标）
+     * @return 命中描述（值/均值 + 控制限参考）；样本不足/未命中返回 null
+     */
     @Override
     protected HoverInfo locateHover(int px, int py) {
         if (samples == null || samples.length < 2) return null;
@@ -1215,11 +1238,23 @@ public class AstControlChart extends AstChart {
 
     // ==================== brush（V1 不启用） ====================
 
+    /**
+     * 非刷选消费方——框选命中恒为空列表。
+     *
+     * @param selection 选区矩形（组件坐标）
+     * @return 空列表
+     */
     @Override
     protected List<Integer> hitTestBrush(Rectangle selection) {
         return Collections.<Integer>emptyList();
     }
 
+    /**
+     * 非刷选消费方——坐标明细恒为空列表。
+     *
+     * @param indices 命中索引（本类型不会非空）
+     * @return 空列表
+     */
     @Override
     protected List<double[]> brushPoints(List<Integer> indices) {
         return Collections.<double[]>emptyList();
@@ -1227,6 +1262,11 @@ public class AstControlChart extends AstChart {
 
     // ==================== 自检 ====================
 
+    /**
+     * 断言自检（先全量复验基类 {@code selfCheck}）：空数据安全与空态查询 API、控制限
+     * 计算（I/X̄-R 两模式）、判异规则命中、规格限能力摘要与像素渲染等契约（禁动画
+     * 确定性断言）。
+     */
     @Override
     protected void selfCheck() {
         super.selfCheck(); // 基类行为全量复验
@@ -2344,6 +2384,9 @@ public class AstControlChart extends AstChart {
         return bi;
     }
 
+    /**
+     * 自检入口：执行 {@link #selfCheck}（样例数据在方法内构造）。
+     */
     public static void main(String[] args) {
         new AstControlChart().selfCheck();
     }

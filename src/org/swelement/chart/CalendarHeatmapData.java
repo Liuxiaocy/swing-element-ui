@@ -12,6 +12,12 @@ public final class CalendarHeatmapData {
 
     private final TreeMap<LocalDate, Double> values = new TreeMap<LocalDate, Double>();
 
+    /**
+     * 写入一条日期 → 值映射（同日期覆盖）。
+     *
+     * @param date  日期（null → IllegalArgumentException）
+     * @param value 值（NaN/±∞ → IllegalArgumentException，消息含 must be finite）
+     */
     public void put(LocalDate date, double value) {
         if (date == null) throw new IllegalArgumentException("date cannot be null");
         if (Double.isNaN(value) || Double.isInfinite(value)) throw new IllegalArgumentException(
@@ -24,12 +30,16 @@ public final class CalendarHeatmapData {
         return date == null ? null : values.get(date);
     }
 
+    /** 最早日期（TreeMap 首键；空数据返回 null）。 */
     public LocalDate getMinDate() { return values.isEmpty() ? null : values.firstKey(); }
 
+    /** 最晚日期（TreeMap 末键；空数据返回 null）。 */
     public LocalDate getMaxDate() { return values.isEmpty() ? null : values.lastKey(); }
 
+    /** 全部值的最小值；空数据返回 0（found 标记模式，±MAX_VALUE 为合法极值）。 */
     public double getMin() { return extreme(true); }
 
+    /** 全部值的最大值；空数据返回 0（found 标记模式，±MAX_VALUE 为合法极值）。 */
     public double getMax() { return extreme(false); }
 
     private double extreme(boolean min) {
@@ -42,6 +52,7 @@ public final class CalendarHeatmapData {
         return found ? best : 0d;
     }
 
+    /** 已写入的日期条数（同日期覆盖不重复计数）。 */
     public int size() { return values.size(); }
 
     /** 有序条目视图（只读），供组件按日期范围遍历。 */
@@ -81,5 +92,6 @@ public final class CalendarHeatmapData {
         System.out.println("CalendarHeatmapData self-check OK");
     }
 
+    /** 自检入口：取值/日期范围/值域哨兵边界/null 与非有限值拒绝等断言。 */
     public static void main(String[] args) { selfCheck(); }
 }

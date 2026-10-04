@@ -168,6 +168,9 @@ public class AstRadio extends AstInteractiveComponent {
             final Group group = this;
             final Runnable prevHook = radio.selectionChangeHook;
             radio.selectionChangeHook = new Runnable() {
+                /**
+                 * 选中变化钩子：链式执行前驱钩子后通知组（组维护单选互斥）。
+                 */
                 public void run() {
                     if (prevHook != null) prevHook.run();
                     group.onRadioSelected(radio);

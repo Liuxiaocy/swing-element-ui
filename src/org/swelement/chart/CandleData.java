@@ -20,16 +20,23 @@ public final class CandleData {
     private final List<Candle> candles = new ArrayList<Candle>();
     private final List<CandleDataListener> listeners = new ArrayList<CandleDataListener>();
 
+    /**
+     * 以类目列表创建数据集（每根 K 线对应一个类目，容量上限 = 类目数）。
+     *
+     * @param categories 类目列表（null → IllegalArgumentException；内部防御拷贝，隔离外部修改）
+     */
     public CandleData(List<String> categories) {
         if (categories == null) throw new IllegalArgumentException("categories cannot be null");
         this.categories = new ArrayList<String>(categories);
     }
 
+    /** 类目列表（不可变视图，与构造时同序）。 */
     public List<String> getCategories() { return Collections.unmodifiableList(categories); }
 
     /** 不可变视图。 */
     public List<Candle> getCandles() { return Collections.unmodifiableList(candles); }
 
+    /** 已加入的 K 线根数（≤ 类目数）。 */
     public int size() { return candles.size(); }
 
     /** 越界抛 IndexOutOfBoundsException。 */
@@ -51,8 +58,10 @@ public final class CandleData {
         for (Candle c : candles) add(c);
     }
 
+    /** 注册数据变更监听（add/addAll 成功后回调；同一监听可重复注册，回调多次）。 */
     public void addListener(CandleDataListener l) { listeners.add(l); }
 
+    /** 注销监听（未注册时无操作）。 */
     public void removeListener(CandleDataListener l) { listeners.remove(l); }
 
     private void fireChanged() {
@@ -126,5 +135,6 @@ public final class CandleData {
         System.out.println("CandleData self-check OK");
     }
 
+    /** 自检入口：容量上限/通知语义/不可变视图/值域口径等断言。 */
     public static void main(String[] args) { selfCheck(); }
 }

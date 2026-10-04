@@ -197,9 +197,16 @@ public class AstTreemap extends AstDisplayComponent {
 
     // ==================== 绘制 ====================
 
+    /**
+     * 固定首选尺寸 480×320。
+     */
     @Override
     public Dimension getPreferredSize() { return new Dimension(480, 320); }
 
+    /**
+     * 自绘矩形树图：Squarify 布局当前层级叶子（色按 path[0] 色板槽、随 fade 淡入），
+     * hover 叶描边、放得下的叶画名称与值标签；绘制后登记矩形供命中与下钻。
+     */
     @Override
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
@@ -268,6 +275,15 @@ public class AstTreemap extends AstDisplayComponent {
 
     // ==================== tooltip（ScreenLayer 模式，AstHeatmap 同款） ====================
 
+    /**
+     * 在命中点右下偏移 12px 处显示叶子 tooltip 浮层（先销毁旧层再建；无 Window 祖先
+     * 时早退）。
+     *
+     * @param px    命中点 x（组件坐标）
+     * @param py    命中点 y（组件坐标）
+     * @param title 标题（叶子名）
+     * @param value 值文本
+     */
     protected void showTip(int px, int py, String title, String value) {
         hideTip();
         Window w = SwingUtilities.getWindowAncestor(this);
@@ -282,16 +298,28 @@ public class AstTreemap extends AstDisplayComponent {
         tipLayer.show();
     }
 
+    /**
+     * 立即销毁 tooltip 浮层（幂等）。
+     */
     protected void hideTip() {
         if (tipLayer != null) { tipLayer.dispose(); tipLayer = null; }
     }
 
+    /**
+     * 组件离屏钩子：销毁 tooltip 浮层防止悬空引用，再交超类。
+     */
     @Override
     public void removeNotify() {
         hideTip();
         super.removeNotify();
     }
 
+    /**
+     * 主题切换回调：隐藏 tooltip 并重绘（色板按新主题重解析）。
+     *
+     * @param oldTheme 切换前主题
+     * @param newTheme 切换后主题
+     */
     @Override
     protected void onThemeUpdated(org.swelement.core.theme.Theme oldTheme,
                                   org.swelement.core.theme.Theme newTheme) {
@@ -314,6 +342,10 @@ public class AstTreemap extends AstDisplayComponent {
             return org.swelement.core.theme.ThemeManager.getCurrent();
         }
 
+        /**
+         * tooltip 面板首选尺寸：标题与值同行共宽 + Element 档左右内距 + 20px 呼吸位，
+         * 高 = caption 行高 + SM×2。
+         */
         @Override
         public Dimension getPreferredSize() {
             org.swelement.core.theme.Theme t = theme();
@@ -322,6 +354,10 @@ public class AstTreemap extends AstDisplayComponent {
             return new Dimension(w, fm.getHeight() + t.getSpaceSm() * 2);
         }
 
+        /**
+         * 自绘 tooltip：fillBlank 圆角面板 + borderLight 描边，标题左对齐（textRegular）、
+         * 值右对齐（textPrimary）。
+         */
         @Override
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
@@ -348,6 +384,10 @@ public class AstTreemap extends AstDisplayComponent {
 
     // ==================== 自检 ====================
 
+    /**
+     * 断言自检（禁动画确定性断言）：Squarify 全部叶子矩形与色板槽像素、标签只出现在
+     * 足够大的矩形、hover 与下钻/上钻层级切换等契约。
+     */
     @Override
     protected void selfCheck() {
         org.swelement.core.Animator.setAnimationsEnabled(false);
@@ -594,6 +634,9 @@ public class AstTreemap extends AstDisplayComponent {
                 && Math.abs(b - c.getBlue()) <= tol;
     }
 
+    /**
+     * 自检入口：确保默认主题后对演示树执行 {@link #selfCheck}。
+     */
     public static void main(String[] args) {
         org.swelement.core.theme.ThemeManager.ensureDefaultTheme();
         new AstTreemap(demoTree()).selfCheck();

@@ -54,8 +54,10 @@ public final class WaferMapData {
         }
     }
 
+    /** die 矩阵行数（晶圆径向格数）。 */
     public int getRows() { return rows; }
 
+    /** die 矩阵列数。 */
     public int getCols() { return cols; }
 
     /**
@@ -154,5 +156,6 @@ public final class WaferMapData {
         return n.startsWith("java.awt.") || n.startsWith("javax.swing.") || n.startsWith("org.swelement.ui.");
     }
 
+    /** 自检入口：取值/越界/深拷贝契约/构造校验/零 UI 依赖反射断言。 */
     public static void main(String[] args) { selfCheck(); }
 }

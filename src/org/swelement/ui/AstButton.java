@@ -1252,6 +1252,9 @@ public class AstButton extends AstInteractiveComponent {
         return img;
     }
 
+    /**
+     * 自检入口：执行 {@code selfCheck}。
+     */
     public static void main(String[] args) {
         new AstButton("测试").selfCheck();
     }

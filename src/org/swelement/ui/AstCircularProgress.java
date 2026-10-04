@@ -184,6 +184,9 @@ public class AstCircularProgress extends AstDisplayComponent {
     @Override
     public Dimension getPreferredSize() { return new Dimension(diameter + 4, diameter + 4); }
 
+    /**
+     * 最小尺寸 = 首选尺寸（环形进度不压缩）。
+     */
     @Override
     public Dimension getMinimumSize() { return getPreferredSize(); }
 

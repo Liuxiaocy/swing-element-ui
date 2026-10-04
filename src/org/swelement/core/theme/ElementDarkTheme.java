@@ -179,10 +179,37 @@ public class ElementDarkTheme implements Theme {
     }
 
     // 语义色
+    /**
+     * 主色 #409EFF（Element 蓝）：主要按钮、链接、聚焦状态的语义色源；
+     * 暗色主题沿用浅色值（品牌一致，对窗口底 #141414 已 6.63:1 达 AA）。
+     *
+     * @return 主色常量（浅暗主题同值）
+     */
     public Color getPrimary() { return PRIMARY; }
+    /**
+     * 成功色 #67C23A：成功提示、完成操作的语义色（沿用浅色值）。
+     *
+     * @return 成功色常量（浅暗主题同值）
+     */
     public Color getSuccess() { return SUCCESS; }
+    /**
+     * 警告色 #E6A23C：警告提示、需注意操作的语义色（沿用浅色值）。
+     *
+     * @return 警告色常量（浅暗主题同值）
+     */
     public Color getWarning() { return WARNING; }
+    /**
+     * 危险色 #F56C6C：错误状态、删除等危险操作的语义色（沿用浅色值）；
+     * 暗色下红字文本直接用本值（对 #141414 已 6.36:1 达 AA）。
+     *
+     * @return 危险色常量（浅暗主题同值）
+     */
     public Color getDanger() { return DANGER; }
+    /**
+     * 信息色 #909399：中性信息提示（沿用浅色值）。
+     *
+     * @return 信息色常量
+     */
     public Color getInfo() { return INFO; }
 
     /**
@@ -196,20 +223,76 @@ public class ElementDarkTheme implements Theme {
     public boolean isDark() { return true; }
 
     // 文字色
+    /**
+     * 主文字色 #E5EAF3：标题、重要信息文字（暗色主题最亮层文字）。
+     *
+     * @return 主文字色常量
+     */
     public Color getTextPrimary() { return TEXT_PRIMARY; }
+    /**
+     * 常规文字色 #CFD3DC：正文内容文字。
+     *
+     * @return 常规文字色常量
+     */
     public Color getTextRegular() { return TEXT_REGULAR; }
+    /**
+     * 次要文字色 #B0B4BC：辅助说明、时间戳等次要文字；由 EP dark 原值 #A3A6AD
+     * 提亮而来（原值在 hoverSurface(fillBlank) 派生面上仅 4.06:1，提亮后 4.76:1 达 AA）。
+     *
+     * @return 次要文字色常量
+     */
     public Color getTextSecondary() { return TEXT_SECONDARY; }
+    /**
+     * 占位文字色 #8D9095：输入框占位文本（弱化文字，不承担正文对比度义务）。
+     *
+     * @return 占位文字色常量
+     */
     public Color getTextPlaceholder() { return TEXT_PLACEHOLDER; }
+    /**
+     * 禁用文字色 #8D9095：禁用状态文字（与占位同档弱化，口径同浅色主题）。
+     *
+     * @return 禁用文字色常量
+     */
     public Color getTextDisabled() { return TEXT_DISABLED; }
 
     // 边框色
+    /**
+     * 基础边框色 #4C4D4F：输入框、卡片等常规描边（暗色下比窗口底亮一档）。
+     *
+     * @return 基础边框色常量
+     */
     public Color getBorderBase() { return BORDER_BASE; }
+    /**
+     * 浅色边框 #414243：分割线、次级边框。
+     *
+     * @return 浅色边框色常量
+     */
     public Color getBorderLight() { return BORDER_LIGHT; }
+    /**
+     * 更浅边框 #363637：极淡分割线、背景性描边。
+     *
+     * @return 更浅边框色常量
+     */
     public Color getBorderLighter() { return BORDER_LIGHTER; }
 
     // 填充色
+    /**
+     * 空白填充（窗口底）#141414：页面背景，也是暗色对比度校准基准底。
+     *
+     * @return 空白填充色常量
+     */
     public Color getFillBlank() { return FILL_BLANK; }
+    /**
+     * 基础填充 #303030：表格斑马纹、次级背景。
+     *
+     * @return 基础填充色常量
+     */
     public Color getFillBase() { return FILL_BASE; }
+    /**
+     * 浅色填充 #262727：悬停、选中状态的弱化底色（暗色语义下为「提亮」而非变白）。
+     *
+     * @return 浅色填充色常量
+     */
     public Color getFillLight() { return FILL_LIGHT; }
 
     /**
@@ -220,28 +303,94 @@ public class ElementDarkTheme implements Theme {
     public Color getOverlaySurface() { return OVERLAY_SURFACE; }
 
     // 圆角
+    /**
+     * 小圆角 2px：标签、徽章等小尺寸组件（与浅色主题一致，圆角不随明暗变化）。
+     *
+     * @return 2（px）
+     */
     public int getRadiusSmall() { return RADIUS_SMALL; }
+    /**
+     * 基础圆角 4px：按钮、输入框等常规组件（与浅色主题一致）。
+     *
+     * @return 4（px）
+     */
     public int getRadiusBase() { return RADIUS_BASE; }
+    /**
+     * 大圆角 8px：卡片、弹窗等大尺寸组件（与浅色主题一致）。
+     *
+     * @return 8（px）
+     */
     public int getRadiusLarge() { return RADIUS_LARGE; }
 
     // 字体
+    /**
+     * 小号字体 14px PLAIN：辅助/说明文字（与浅色主题一致，字号不随明暗变化）。
+     *
+     * @return 小号字体常量（CJK 回退族）
+     */
     public Font getFontSmall() { return FONT_SMALL; }
+    /**
+     * 基础字体 16px PLAIN：正文文字（与浅色主题一致）。
+     *
+     * @return 基础字体常量（CJK 回退族）
+     */
     public Font getFontBase() { return FONT_BASE; }
+    /**
+     * 大号字体 18px PLAIN：标题文字（与浅色主题一致）。
+     *
+     * @return 大号字体常量（CJK 回退族）
+     */
     public Font getFontLarge() { return FONT_LARGE; }
 
     // 派生 token 覆写（static final 字段；值与接口默认公式逐位一致，ThemeManager.selfCheck 锚定）
+    /**
+     * 主色淡染填充面（map token）：dark 分支——α18 主色半透明（调用方叠加在自身
+     * 底色上）；static final 覆写，值与接口默认公式逐位一致。
+     *
+     * @return 主色淡染填充常量（α18 半透明主色）
+     */
     @Override
     public Color getPrimaryFillTint() { return PRIMARY_FILL_TINT; }
+    /**
+     * 主色淡染描边（map token）：dark 分支——α60 主色对 fillBase 合成的不透明
+     * 淡染（不透明保证可作 lerp 终点不消失）；static final 覆写，值逐位一致。
+     *
+     * @return 主色淡染描边常量（不透明合成色）
+     */
     @Override
     public Color getPrimaryBorderTint() { return PRIMARY_BORDER_TINT; }
+    /**
+     * 主色深文字变体（map token）：dark 分支——ensureContrast(primary, fillBlank, 4.5)
+     * 派生；dark primary 对 #141414 已 6.63:1 达标故原样返回。
+     *
+     * @return 主色深文字常量（= primary）
+     */
     @Override
     public Color getPrimaryTextDeep() { return PRIMARY_TEXT_DEEP; }
+    /**
+     * 深色 tooltip 表面 #303133：明暗主题同取深底（Element 惯例，非主题跟随）。
+     *
+     * @return 深色 tooltip 表面常量（#303133）
+     */
     @Override
     public Color getTooltipDarkBg() { return TOOLTIP_DARK_BG; }
+    /**
+     * 深色 tooltip 文字：白色，对 #303133 约 12.6:1（AA 富余）。
+     *
+     * @return 深色 tooltip 文字常量（WHITE）
+     */
     @Override
     public Color getTooltipDarkFg() { return TOOLTIP_DARK_FG; }
 
     // hover/press 表面派生（值键 LRU 缓存，公式同接口默认：hover=lighten 20%、press=darken 90%）
+    /**
+     * 悬停态表面派生：lighten(surface, 0.2f) 向亮 20%——dark 语义即 Radiance 的
+     * surfaceBright 叠加（暗底上「提亮」体块感）；按 ARGB 值键 LRU 缓存
+     * （上限 32，paint 期同面重复派生免分配），结果与接口默认公式逐位一致。
+     *
+     * @param surface 表面基准色（有限 token 集：fillBlank/fillBase/派生底等）
+     * @return 悬停态表面色（命中缓存时返回同一实例）
+     */
     @Override
     public Color hoverSurface(Color surface) {
         int key = surface.getRGB();
@@ -254,6 +403,13 @@ public class ElementDarkTheme implements Theme {
         }
     }
 
+    /**
+     * 按下态表面派生：darken(surface, 0.9f) 等比压暗 10%（Radiance surfaceDim
+     * 叠加语义）；值键 LRU 缓存机制同 {@link #hoverSurface}，结果逐位一致。
+     *
+     * @param surface 表面基准色（有限 token 集）
+     * @return 按下态表面色（命中缓存时返回同一实例）
+     */
     @Override
     public Color pressSurface(Color surface) {
         int key = surface.getRGB();
@@ -432,6 +588,12 @@ public class ElementDarkTheme implements Theme {
         System.out.println("ElementDarkTheme self-check OK");
     }
 
+    /**
+     * 自检入口：执行 {@code selfCheck()} 断言全部 token 值与
+     * 全状态对比度矩阵（用法：{@code java -ea org.swelement.core.theme.ElementDarkTheme}）。
+     *
+     * @param args 命令行参数（未使用）
+     */
     public static void main(String[] args) {
         selfCheck();
     }

@@ -66,15 +66,33 @@ public class AstPieChart extends AstChart {
     /** 标签命中区对应的类目索引。 */
     private final List<Integer> labelIndex = new ArrayList<Integer>();
 
+    /**
+     * 创建空数据饼图（setChartData 后开始渲染）。
+     */
     public AstPieChart() { }
 
+    /**
+     * 用指定数据创建饼图（委托 setChartData 触发首绘）。
+     *
+     * @param d 图表数据（空安全——空数据绘制空态）
+     */
     public AstPieChart(ChartData d) { setChartData(d); }
 
+    /**
+     * 切换环形 / 实心饼模式并重绘。
+     *
+     * @param b true 为环形（中心镂空）
+     */
     public void setDonut(boolean b) {
         donut = b;
         repaint();
     }
 
+    /**
+     * 是否环形模式。
+     *
+     * @return 环形返回 true
+     */
     public boolean isDonut() { return donut; }
 
     /** 环形内圆半径占比；越界钳制 0~0.9（0=实心饼）。 */
@@ -83,8 +101,16 @@ public class AstPieChart extends AstChart {
         repaint();
     }
 
+    /**
+     * 读取环形内圆半径占比。
+     *
+     * @return 占比（设置时已钳制 0~0.9）
+     */
     public float getDonutRatio() { return donutRatio; }
 
+    /**
+     * 初始化：注册 hover 外扩过渡动画通道，并挂独立的标签点击监听（AWT 多播，不干扰基类图例点击/hover）。
+     */
     @Override
     protected void initComponent() {
         super.initComponent();
@@ -93,6 +119,11 @@ public class AstPieChart extends AstChart {
         // 标签点击：独立 MouseListener（不干扰基类图例点击/ hover——AWT 多播各自触发，
         // 基类 onLegendClick 只命中图例矩形，标签在绘图区不会误触）
         addMouseListener(new MouseAdapter() {
+            /**
+             * 标签命中点击：落在引导线标签命中矩形时切换对应类目显隐（与图例联动）。
+             *
+             * @param e 鼠标事件
+             */
             @Override
             public void mousePressed(MouseEvent e) {
                 for (int k = 0; k < labelRects.size(); k++) {
@@ -115,6 +146,11 @@ public class AstPieChart extends AstChart {
         repaint();
     }
 
+    /**
+     * 引导线标签是否启用。
+     *
+     * @return 启用返回 true
+     */
     public boolean isLabelEnabled() { return labelEnabled; }
 
     /** 自检专用：最近一次 paint 的标签命中区（包私有转调，防回退断言用）。 */
@@ -126,6 +162,11 @@ public class AstPieChart extends AstChart {
         repaint();
     }
 
+    /**
+     * 读取引导线延伸长度。
+     *
+     * @return 长度（px，设置时已钳制 [6,40]）
+     */
     public int getLabelLineLength() { return labelLineLength; }
 
     /** 绘制与命中共用的有效半径：标签启用时收缩腾出标签带（paint/locate 一致性——
@@ -228,11 +269,25 @@ public class AstPieChart extends AstChart {
 
     // ==================== 绘制 ====================
 
+    /**
+     * 饼图无坐标轴：内边距恒 (0,0)。
+     *
+     * @param capFm 标题字体度量（未使用）
+     * @return (0,0)
+     */
     @Override
     protected Point axisInsets(FontMetrics capFm) {
         return new Point(0, 0); // 饼图无轴
     }
 
+    /**
+     * 饼/环扇区绘制：空数据时清空标签命中区（防幽灵点击）；按有效值序列绘制扇区（入场比例截断角度），环形按 donutRatio 镂空；标签启用时收缩半径并绘制引导线标签且登记命中区。
+     *
+     * @param g2 画布
+     * @param plot 绘图区矩形
+     * @param enterP 入场动画进度 0-1
+     * @param tweenP 数据切换插值进度
+     */
     @Override
     protected void paintPlot(Graphics2D g2, Rectangle plot, float enterP, float tweenP) {
         ChartData d = getChartData();
@@ -322,6 +377,13 @@ public class AstPieChart extends AstChart {
         }
     }
 
+    /**
+     * hover 定位：半径（与绘制同口径，环形镂空区不命中）+ 12 点钟顺时针角度定位扇区；提示行为「值 (百分比)」，series 恒 -1（饼图不区分系列）。
+     *
+     * @param px 指针 x（组件坐标）
+     * @param py 指针 y（组件坐标）
+     * @return 命中扇区信息；未命中 / 空数据返回 null
+     */
     @Override
     protected HoverInfo locateHover(int px, int py) {
         ChartData d = getChartData();
@@ -355,6 +417,11 @@ public class AstPieChart extends AstChart {
 
     // ==================== 类目图例 ====================
 
+    /**
+     * 类目级图例：每个类目一项（色取 palette、点击切换显隐、隐藏项划线）。
+     *
+     * @return 图例项列表（空数据为空表）
+     */
     @Override
     protected List<LegendItem> legendItems() {
         List<LegendItem> items = new ArrayList<LegendItem>();
@@ -454,6 +521,12 @@ public class AstPieChart extends AstChart {
         return java.util.Collections.emptyList();
     }
 
+    /**
+     * 饼图非刷选消费方：恒空集。
+     *
+     * @param indices 刷选类目下标（未使用）
+     * @return 空表
+     */
     @Override
     protected List<double[]> brushPoints(List<Integer> indices) {
         return java.util.Collections.emptyList();
@@ -461,6 +534,9 @@ public class AstPieChart extends AstChart {
 
     // ==================== 自检 ====================
 
+    /**
+     * 自检：禁用动画后执行渲染、hover 命中、引导线标签、环形镂空与图例联动等断言。
+     */
     @Override
     protected void selfCheck() {
         super.selfCheck();
@@ -754,5 +830,10 @@ public class AstPieChart extends AstChart {
         return bi;
     }
 
+    /**
+     * 自检入口。
+     *
+     * @param args 命令行参数（未使用）
+     */
     public static void main(String[] args) { new AstPieChart().selfCheck(); }
 }

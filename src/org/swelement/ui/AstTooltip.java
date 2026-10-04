@@ -521,6 +521,12 @@ public class AstTooltip {
 
         // P2 增强：attachDynamic 参数校验（与 attach 同口径）
         Function<Point, String> okProvider = new Function<Point, String>() {
+            /**
+             * 自检探针：动态 tooltip 提供器（恒返回占位文案）。
+             *
+             * @param p 指针位置（未使用）
+             * @return 占位文案 "dyn"
+             */
             public String apply(Point p) { return "dyn"; }
         };
         threw = false;
@@ -673,5 +679,8 @@ public class AstTooltip {
 
         System.out.println("AstTooltip self-check OK");
     }
+    /**
+     * 自检入口：执行类级 {@code selfCheck}。
+     */
     public static void main(String[] args) { selfCheck(); }
 }

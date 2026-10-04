@@ -730,6 +730,13 @@ public class AstTableModel {
      * 对当前视图中所有行的指定列求和；无可聚合数值时返回空字符串。
      */
     public static final Aggregator SUM = new Aggregator() {
+        /**
+         * 求和聚合：对视图中指定叶列的数值求和（无可聚合值返回空串；整数值结果返回 Integer）。
+         *
+         * @param rows 当前视图行
+         * @param leafCol 叶列下标
+         * @return 求和结果或空串
+         */
         public Object apply(List<Object[]> rows, int leafCol) {
             double s = 0; boolean any = false;
             for (Object[] r : rows) {
@@ -747,6 +754,13 @@ public class AstTableModel {
      * 对当前视图中所有行的指定列求平均值；无可聚合数值时返回空字符串。
      */
     public static final Aggregator AVG = new Aggregator() {
+        /**
+         * 平均聚合：对视图中指定叶列的数值求算术平均（无可聚合值返回空串）。
+         *
+         * @param rows 当前视图行
+         * @param leafCol 叶列下标
+         * @return 平均值或空串
+         */
         public Object apply(List<Object[]> rows, int leafCol) {
             double s = 0; int n = 0;
             for (Object[] r : rows) {
@@ -763,6 +777,13 @@ public class AstTableModel {
      * 返回当前视图中行的总数。
      */
     public static final Aggregator COUNT = new Aggregator() {
+        /**
+         * 计数聚合：返回当前视图的行总数。
+         *
+         * @param rows 当前视图行
+         * @param leafCol 叶列下标（未使用）
+         * @return 行数（Integer）
+         */
         public Object apply(List<Object[]> rows, int leafCol) { return Integer.valueOf(rows.size()); }
     };
 
@@ -996,6 +1017,13 @@ public class AstTableModel {
         Integer[] boxed = new Integer[n];
         for (int i = 0; i < n; i++) boxed[i] = Integer.valueOf(a[i]);
         Arrays.sort(boxed, 0, n, new Comparator<Integer>() {
+            /**
+             * 平表排序比较器：按 sortLeaf 列值比较（compareValues 口径），DESC 方向取反。
+             *
+             * @param x 行下标 x
+             * @param y 行下标 y
+             * @return 比较结果（方向已按 sortDir 翻转）
+             */
             public int compare(Integer x, Integer y) {
                 int c = compareValues(raw.get(x)[col], raw.get(y)[col]);
                 return sortDir == SortDir.ASC ? c : -c;
@@ -1014,6 +1042,13 @@ public class AstTableModel {
         if (sortDir == SortDir.NONE || sortLeaf < 0) return;
         final int col = sortLeaf;
         Collections.sort(siblings, new Comparator<Integer>() {
+            /**
+             * 树模式兄弟排序比较器：与平表排序同一 compareValues 口径与方向翻转（一处维护）。
+             *
+             * @param a 行下标 a
+             * @param b 行下标 b
+             * @return 比较结果
+             */
             public int compare(Integer a, Integer b) {
                 int c = compareValues(raw.get(a)[col], raw.get(b)[col]);
                 return sortDir == SortDir.ASC ? c : -c;

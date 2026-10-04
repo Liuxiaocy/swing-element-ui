@@ -158,6 +158,7 @@ public class AnimationManager {
             driven = new HashSet<String>();
         }
         Animator anim = new Animator(durationMs, easing, new Animator.Listener() {
+            /** 通道帧回调：标记已驱动、记录进度、经 {@code repaintChannel} 按脏区/整绘重绘。 */
             public void update(float value) {
                 driven.add(name);
                 progress.put(name, value);
@@ -616,6 +617,7 @@ public class AnimationManager {
             // ② 四参 + 固定矩形：整缩放 → 区域；非整缩放 → 整绘（护栏回退）
             rec.reset();
             dm.register("fix", 100, Easing::linear, new Supplier<Rectangle>() {
+                /** 自检供应商：恒返回固定矩形（② 场景区域/整绘分叉探针）。 */
                 public Rectangle get() { return new Rectangle(10, 20, 30, 40); }
             });
             dm.get("fix").go(0f, 1f);
@@ -629,6 +631,7 @@ public class AnimationManager {
                 rec.reset();
                 final int[] bx = {10};
                 dm.register("mv", 100, Easing::linear, new Supplier<Rectangle>() {
+                    /** 自检供应商：返回 bx[0] 处矩形（③ 场景新旧并集记忆探针）。 */
                     public Rectangle get() { return new Rectangle(bx[0], 5, 20, 20); }
                 });
                 dm.get("mv").go(0f, 1f);                 // 首帧：x=10
@@ -643,6 +646,7 @@ public class AnimationManager {
                 // 重新 register 同名通道：记忆清零，仅提交新矩形
                 rec.reset();
                 dm.register("mv", 100, Easing::linear, new Supplier<Rectangle>() {
+                    /** 自检供应商：重新 register 后的新位置矩形（③ 场景记忆清零探针）。 */
                     public Rectangle get() { return new Rectangle(200, 5, 20, 20); }
                 });
                 dm.get("mv").go(0f, 1f);
@@ -654,6 +658,7 @@ public class AnimationManager {
             // ④ 供应商返回 null / 全越界矩形：整绘兜底
             rec.reset();
             dm.register("nullb", 100, Easing::linear, new Supplier<Rectangle>() {
+                /** 自检供应商：恒返回 null（④ 场景整绘兜底探针）。 */
                 public Rectangle get() { return null; }
             });
             dm.get("nullb").go(0f, 1f);
@@ -662,6 +667,7 @@ public class AnimationManager {
             dm.get("nullb").stop();
             rec.reset();
             dm.register("outside", 100, Easing::linear, new Supplier<Rectangle>() {
+                /** 自检供应商：恒返回 owner 界外矩形（④ 场景全越界整绘兜底探针）。 */
                 public Rectangle get() { return new Rectangle(500, 500, 10, 10); }
             });
             dm.get("outside").go(0f, 1f);
@@ -672,6 +678,7 @@ public class AnimationManager {
             if (intScale) {
                 rec.reset();
                 dm.register("clip", 100, Easing::linear, new Supplier<Rectangle>() {
+                    /** 自检供应商：返回部分越界矩形（⑤ 场景与 owner 界取交探针）。 */
                     public Rectangle get() { return new Rectangle(390, 290, 50, 50); }
                 });
                 dm.get("clip").go(0f, 1f);
@@ -685,6 +692,7 @@ public class AnimationManager {
             AnimationManager zm = new AnimationManager(zero);
             rec.reset();
             zm.register("z", 100, Easing::linear, new Supplier<Rectangle>() {
+                /** 自检供应商：任意矩形（⑥ 场景 0 尺寸宿主整绘护栏探针）。 */
                 public Rectangle get() { return new Rectangle(0, 0, 10, 10); }
             });
             zm.get("z").go(0f, 1f);
@@ -710,6 +718,7 @@ public class AnimationManager {
     private static final class RecordingRepaintManager extends javax.swing.RepaintManager {
         private final Map<JComponent, Rectangle> regions = new HashMap<JComponent, Rectangle>();
 
+        /** 录制 addDirtyRegion：按组件累积提交矩形的并集（供脏区断言同步查询）。 */
         @Override
         public void addDirtyRegion(JComponent c, int x, int y, int w, int h) {
             synchronized (regions) {

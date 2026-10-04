@@ -140,6 +140,9 @@ public class AstFloatField extends AstAbstractComponent {
         });
     }
 
+    /**
+     * 初始化：注册 label 浮动过渡通道（FLOAT，easeInOut）。
+     */
     @Override
     protected void initComponent() {
         super.initComponent();
@@ -275,6 +278,9 @@ public class AstFloatField extends AstAbstractComponent {
         repaint();
     }
 
+    /**
+     * 首选尺寸：宽取内部布局与 160 的较大者，高 = 档位高 +（有错误时）错误行高。
+     */
     @Override
     public Dimension getPreferredSize() {
         int w = Math.max(super.getPreferredSize().width, 160);
@@ -299,6 +305,9 @@ public class AstFloatField extends AstAbstractComponent {
 
     // ==================== 布局与浮动状态 ====================
 
+    /**
+     * 布局委托：摆放内嵌输入框（错误行高度由 preferred 尺寸承载）。
+     */
     @Override
     public void doLayout() {
         layoutField();
@@ -431,6 +440,10 @@ public class AstFloatField extends AstAbstractComponent {
 
     // ==================== 绘制 ====================
 
+    /**
+     * 自绘浮动输入框：fillBlank 圆角底 + 前导图标 + 浮动 label（字号/纵向位置随
+     * FLOAT 进度插值，占位灰任何状态 ≥4.5:1）+ 错误行文字与禁用态处理。
+     */
     @Override
     protected void paintComponent(Graphics g) {
         int w = getWidth(), h = getHeight();

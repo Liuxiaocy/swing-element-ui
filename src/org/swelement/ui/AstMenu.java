@@ -155,12 +155,22 @@ public class AstMenu extends AstInteractiveComponent {
         subList.setLayout(new BoxLayout(subList, BoxLayout.Y_AXIS));
         subPopup.getContent().add(subList, BorderLayout.CENTER);
         addMouseListener(new MouseAdapter() {
+            /**
+             * 菜单点击：命中主项/子项后按命中结果触发 onEntryClick（禁用时忽略）。
+             *
+             * @param e 鼠标事件
+             */
             public void mousePressed(MouseEvent e) {
                 if (!isEnabled()) return;
                 int[] hit = hitTest(e.getX(), e.getY());
                 if (hit[0] < 0) return;
                 onEntryClick(hit[0], hit[1], entries.get(hit[0]));
             }
+            /**
+             * 移出：失效命中缓存并把全部主项/子项 hover 通道归零（避免再进时被短路吞掉，perf-idle ⑥）。
+             *
+             * @param e 鼠标事件（未使用）
+             */
             public void mouseExited(MouseEvent e) {
                 // 命中缓存必须随退出失效：出→（同位置）再进时 hit 与缓存相同但 hover 已被
                 // 下面循环清 0，若不复位将被 mouseMoved 短路吞掉，hover 无法恢复（perf-idle ⑥）。
@@ -179,6 +189,11 @@ public class AstMenu extends AstInteractiveComponent {
             }
         });
         addMouseMotionListener(new MouseAdapter() {
+            /**
+             * 移动：命中主项/子项未变时短路（避免 O(N) goTo 空转）；变化时驱动对应 hover 通道过渡。
+             *
+             * @param e 鼠标事件
+             */
             public void mouseMoved(MouseEvent e) {
                 if (!isEnabled()) return;
                 int[] hit = hitTest(e.getX(), e.getY());
@@ -214,6 +229,11 @@ public class AstMenu extends AstInteractiveComponent {
             }
         });
         addKeyListener(new KeyAdapter() {
+            /**
+             * 键盘导航：方向键移动激活项（竖向上下键 / 横向左右键）并消耗事件。
+             *
+             * @param e 按键事件
+             */
             public void keyPressed(KeyEvent e) {
                 if (!isEnabled() || entries.isEmpty()) return;
                 int k = e.getKeyCode();
@@ -668,8 +688,23 @@ public class AstMenu extends AstInteractiveComponent {
             setPreferredSize(new Dimension(140, 32));
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             addMouseListener(new MouseAdapter() {
+                /**
+                 * 子菜单项悬停进入：hover 通道淡入（启用态）。
+                 *
+                 * @param e 鼠标事件（未使用）
+                 */
                 public void mouseEntered(MouseEvent e) { if (isEnabled()) anim.goTo("hover", 1f); }
+                /**
+                 * 子菜单项悬停退出：hover 通道淡出。
+                 *
+                 * @param e 鼠标事件（未使用）
+                 */
                 public void mouseExited(MouseEvent e) { anim.goTo("hover", 0f); }
+                /**
+                 * 子菜单项点击：关闭子菜单弹层并执行登记的动作（禁用时忽略）。
+                 *
+                 * @param e 鼠标事件
+                 */
                 public void mousePressed(MouseEvent e) {
                     if (!isEnabled()) return;
                     subPopup.setVisible(false);
@@ -678,6 +713,11 @@ public class AstMenu extends AstInteractiveComponent {
             });
         }
 
+        /**
+         * 子菜单项绘制：hover 行底 fillBlank→fillBase 淡染 + small 档文字（禁用走淡化墨）。
+         *
+         * @param g 画布
+         */
         @Override
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
@@ -698,6 +738,9 @@ public class AstMenu extends AstInteractiveComponent {
             g2.dispose();
         }
 
+        /**
+         * 空自检（SubMenuItem 由 AstMenu.selfCheck 统一覆盖）。
+         */
         @Override
         protected void selfCheck() { }
     }
@@ -783,6 +826,11 @@ public class AstMenu extends AstInteractiveComponent {
         return new Rectangle(0, rowY(i) + ROW_H + s * SUB_ROW_H, sidebarWidth, SUB_ROW_H);
     }
 
+    /**
+     * 菜单绘制：竖向模式高度随子菜单展开动画触发 revalidate；按模式绘制主项行、内联子项与指示条（横向底条 / 竖向左条）。
+     *
+     * @param g 画布
+     */
     @Override
     protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
@@ -951,6 +999,9 @@ public class AstMenu extends AstInteractiveComponent {
         if (!theme().isDark()) return theme().getTextDisabled();
         return ElementTheme.fadeUntilContrast(theme().getTextRegular(), theme().getFillBlank(), 4.5f);
     }
+    /**
+     * 自检：activeFill 等主题迁移回归钉与交互/渲染断言。
+     */
     @Override
     protected void selfCheck() {
         // activeFill light 历史字面值回归钉（原 ACTIVE_FILL 常量迁 map token）

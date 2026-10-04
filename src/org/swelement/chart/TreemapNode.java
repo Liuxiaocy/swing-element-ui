@@ -62,13 +62,16 @@ public final class TreemapNode {
         return new TreemapNode(name, sum, Collections.unmodifiableList(new ArrayList<TreemapNode>(children)));
     }
 
+    /** 节点名（叶子标签/分组标题）。 */
     public String getName() { return name; }
 
+    /** 节点值：叶子为正值，分组 = 子节点值递归和。 */
     public double getValue() { return value; }
 
     /** 叶子返回空列表；分组返回不可修改视图（防御性拷贝构造）。 */
     public List<TreemapNode> getChildren() { return children; }
 
+    /** 是否叶子（children 为空即叶子；无「空分组」形态——group 至少一个子节点）。 */
     public boolean isLeaf() { return children.isEmpty(); }
 
     // ==================== 自检 ====================
@@ -150,5 +153,6 @@ public final class TreemapNode {
         System.out.println("TreemapNode self-check OK");
     }
 
+    /** 自检入口：leaf/group 校验/递归求和/不可变视图等断言。 */
     public static void main(String[] args) { selfCheck(); }
 }

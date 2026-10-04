@@ -616,6 +616,11 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
      *  addReport 入列汇总/未设工单防路/渲染与对比度/i18n。 */
     public static void main(String[] args) { new AstWorkOrderReportPage().selfCheck(); }
 
+    /**
+     * 自检：EDT 上跑 {@code runSelfCheck}（三区骨架/工单卡与进度/五字段与校验/全零警告/
+     * 提交链路与连续报工/addReport 入列汇总/渲染与对比度/i18n），异常聚拢为
+     * RuntimeException 抛出。
+     */
     @Override
     protected void selfCheck() {
         final Throwable[] err = {null};

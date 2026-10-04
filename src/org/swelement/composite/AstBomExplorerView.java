@@ -399,6 +399,10 @@ public class AstBomExplorerView extends AstContainerComponent {
     /** 自检入口。 */
     public static void main(String[] args) { new AstBomExplorerView().selfCheck(); }
 
+    /**
+     * 自检（java -ea）：守卫（setDetailRenderer/BomNode null 的 IAE 与归一）→ 构造
+     * （55/45 分栏、初始占位、空态）→ 树表联动/展开/Detail 渲染等分组断言。
+     */
     @Override protected void selfCheck() {
         ThemeManager.ensureDefaultTheme();
 
@@ -634,6 +638,13 @@ public class AstBomExplorerView extends AstContainerComponent {
         final List<String> labels = new ArrayList<String>();
         final List<String> values = new ArrayList<String>();
         RecordingDescriptions(int columns) { super(columns); }
+        /**
+         * 录制重写：在 super.addItem 之外把 label/value 对位记录（AstDescriptions 无单项
+         * 读取 API，自检借此断言装配内容）。
+         *
+         * @param label 记录并转发的描述标签
+         * @param value 记录并转发的描述值
+         */
         @Override public void addItem(String label, String value) {
             labels.add(label); values.add(value);
             super.addItem(label, value);

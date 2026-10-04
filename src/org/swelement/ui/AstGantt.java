@@ -190,6 +190,9 @@ public class AstGantt extends AstDisplayComponent {
         AnimatedPopup.registerGlobal(ganttPopup, AnimatedPopup.PopupLayer.TOOL);
     }
 
+    /**
+     * 构造甘特图：恢复默认类别注册表并安装 hover 与拖拽监听。
+     */
     public AstGantt() {
         super();
         resetCategories();
@@ -214,6 +217,9 @@ public class AstGantt extends AstDisplayComponent {
         repaint();
     }
 
+    /**
+     * 当前甘特数据（可能为 null——尚未 setGanttData）。
+     */
     public GanttData getGanttData() { return data; }
 
     /**
@@ -429,6 +435,10 @@ public class AstGantt extends AstDisplayComponent {
         return new Dimension(480, Math.max(200, content));
     }
 
+    /**
+     * 自绘甘特图：顶部时间轴刻度 + 当前时间线（可选）、行斑马底、左侧行标签列、
+     * 按类别色绘制条形（hover 高亮、拖拽跟随），坐标随数据时间域映射。
+     */
     @Override
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
@@ -835,6 +845,10 @@ public class AstGantt extends AstDisplayComponent {
         return img;
     }
 
+    /**
+     * 断言自检：null 数据/类别字段 IAE、类别注册表与默认色、时间域映射像素、
+     * hover/拖拽状态机与当前线等契约。
+     */
     @Override
     protected void selfCheck() {
         // ---- 契约：null 数据 / null 类别字段 → IAE；当前线默认隐藏 ----
@@ -1697,6 +1711,9 @@ public class AstGantt extends AstDisplayComponent {
         return new GanttData(java.util.Arrays.asList("M1", "M2"), rows);
     }
 
+    /**
+     * 自检入口：执行 {@link #selfCheck}。
+     */
     public static void main(String[] args) {
         new AstGantt().selfCheck();
     }

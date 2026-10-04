@@ -90,9 +90,22 @@ public class AstGrid extends AstContainerComponent {
     }
 
     private final class Grid2Layout implements LayoutManager {
+        /**
+         * LayoutManager 空实现（无操作）。
+         */
         public void addLayoutComponent(String name, Component comp) { }
+        /**
+         * LayoutManager 空实现（无操作）。
+         */
         public void removeLayoutComponent(Component comp) { }
 
+        /**
+         * 首选尺寸：列宽 = 各行同列项（跨列项宽度均摊到覆盖列）的最大值 + 列距，
+         * 高 = 各行最高项之和 + 行距，insets 计入。
+         *
+         * @param parent 宿主容器
+         * @return 首选尺寸
+         */
         public Dimension preferredLayoutSize(Container parent) {
             int hg = hGap.resolve(theme()), vg = vGap.resolve(theme());
             Insets in = parent.getInsets();
@@ -123,8 +136,18 @@ public class AstGrid extends AstContainerComponent {
             return new Dimension(w + in.left + in.right, h + in.top + in.bottom);
         }
 
+        /**
+         * 最小尺寸 = 首选尺寸（本布局不压缩）。
+         *
+         * @param parent 宿主容器
+         * @return 首选尺寸
+         */
         public Dimension minimumLayoutSize(Container parent) { return preferredLayoutSize(parent); }
 
+        /**
+         * 栅格排布：等分内容区宽为 columns 列（余数归首列），跨 span 列的项横跨邻列
+         * （含中间列距），各行按行内最高项排高，行距/列距走主题 token。
+         */
         public void layoutContainer(Container parent) {
             int hg = hGap.resolve(theme()), vg = vGap.resolve(theme());
             Insets in = parent.getInsets();

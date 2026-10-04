@@ -31,6 +31,12 @@ public class AstStatistic extends AstDisplayComponent {
     private Double delta;
     private AstSparkline sparkline;
 
+    /**
+     * 构造统计卡：注册 count 滚动通道，初始显示值即目标值（无首帧滚动）。
+     *
+     * @param label 标签文字（null = 不画标签行）
+     * @param value 初始数值
+     */
     public AstStatistic(String label, double value) {
         anim.register("count", theme().getAnimSlow(), Easing::easeOut);
         this.label = label;
@@ -38,6 +44,12 @@ public class AstStatistic extends AstDisplayComponent {
         this.displayed = value;
     }
 
+    /**
+     * 设置目标数值：从当前显示值起启动 count 通道滚动插值（禁动画时立即落终值），
+     * 趋势角标不随值联动（由 {@link #setDelta} 独立指定）。
+     *
+     * @param v 新目标值
+     */
     public void setValue(double v) {
         tweenFromValue = displayed;
         value = v;
@@ -46,6 +58,9 @@ public class AstStatistic extends AstDisplayComponent {
         repaint();
     }
 
+    /**
+     * 目标数值（{@code setValue} 原样返回，非插值中的显示值）。
+     */
     public double getValue() { return value; }
 
     /** 当前显示值（滚动插值后；自检/格式化用）。 */
@@ -57,18 +72,32 @@ public class AstStatistic extends AstDisplayComponent {
         displayed = tweenFromValue + (value - tweenFromValue) * p;
     }
 
+    /**
+     * 设置标签文字（null/空串 = 不画标签行，布局相应回收）。
+     */
     public void setLabel(String label) {
         this.label = label;
         repaint();
     }
 
+    /**
+     * 标签文字（可能为 null）。
+     */
     public String getLabel() { return label; }
 
+    /**
+     * 设置数值格式化器（大数字与首选宽测量共用）。
+     *
+     * @param f 新格式化器（null 回落中国区 NumberFormat 默认值）
+     */
     public void setFormat(java.text.Format f) {
         format = f == null ? NumberFormat.getNumberInstance(Locale.CHINA) : f;
         repaint();
     }
 
+    /**
+     * 当前数值格式化器（永不为 null）。
+     */
     public java.text.Format getFormat() { return format; }
 
     /** >0 ▲ success、<0 ▼ danger、0 无角标。 */
@@ -77,25 +106,43 @@ public class AstStatistic extends AstDisplayComponent {
         repaint();
     }
 
+    /**
+     * 清除趋势角标（不再绘制 ▲/▼ 与百分比）。
+     */
     public void clearDelta() {
         delta = null;
         repaint();
     }
 
+    /**
+     * 趋势百分比（未设置时 0；>0 绘 ▲ success、<0 绘 ▼ danger）。
+     */
     public double getDelta() { return delta == null ? 0d : delta; }
 
+    /**
+     * 挂载底部迷你趋势图（占位 SM 间隙 + 40px 高；本组件只负责定位与重绘，
+     * 主题自适应由 sparkline 自身处理）。
+     *
+     * @param s 迷你图组件
+     */
     public void attachSparkline(AstSparkline s) {
         sparkline = s;
         revalidate();
         repaint();
     }
 
+    /**
+     * 卸载底部迷你趋势图并回收占位。
+     */
     public void detachSparkline() {
         sparkline = null;
         revalidate();
         repaint();
     }
 
+    /**
+     * 是否已挂载迷你趋势图。
+     */
     public boolean hasSparkline() { return sparkline != null; }
 
     /**
@@ -124,6 +171,11 @@ public class AstStatistic extends AstDisplayComponent {
                 ? secondary : theme().getTextRegular();
     }
 
+    /**
+     * 按内容测宽的首选尺寸：宽 = label 行与「数值 + 角标」行的较大者 + group 内距×2
+     * （挂载 sparkline 时保底 160）；高 = 内距×2 + 数值行高 +（有标签）标签行高 + SM +
+     * （挂载 sparkline）SM + 40。
+     */
     @Override
     public Dimension getPreferredSize() {
         FontMetrics cap = getFontMetrics(labelFont());
@@ -151,6 +203,11 @@ public class AstStatistic extends AstDisplayComponent {
         return new Dimension(w, h);
     }
 
+    /**
+     * 自绘：标签行（fontSmall + 可访问性回退色）→ 大数字（fontLarge×1.4 BOLD，滚动
+     * 插值中）与同行趋势角标（手绘三角 + 百分比，色经 ensureContrast 派生至 ≥4.5:1）→
+     * 挂载的 sparkline 定位重绘。
+     */
     @Override
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
@@ -218,6 +275,11 @@ public class AstStatistic extends AstDisplayComponent {
 
     // ==================== 自检 ====================
 
+    /**
+     * 断言自检（{@code java -ea}）：正/负角标派生色像素、禁动画 setValue 直落终值、
+     * sparkline 挂载/卸载与首选高增量、clearDelta 后无角标、数值与标签文字对比度 ≥4.5:1、
+     * 按内容测宽与字号层级（fontLarge×1.4 BOLD）。
+     */
     @Override
     protected void selfCheck() {
         java.text.DecimalFormat df = new java.text.DecimalFormat("#,##0.##");
@@ -319,5 +381,8 @@ public class AstStatistic extends AstDisplayComponent {
         return n;
     }
 
+    /**
+     * 自检入口：对示例实例执行 {@link #selfCheck}。
+     */
     public static void main(String[] args) { new AstStatistic("示例", 1).selfCheck(); }
 }

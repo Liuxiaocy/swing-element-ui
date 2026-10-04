@@ -92,5 +92,6 @@ public interface Easing {
         System.out.println("Easing self-check OK");
     }
 
+    /** 自检入口：全部内置曲线的值域/单调性/端点断言。 */
     public static void main(String[] args) { selfCheck(); }
 }

@@ -336,11 +336,21 @@ public class AstTimePicker extends AstInteractiveComponent {
             // 会折行到不可见的第二行（秒列/分列丢失、区间结束面板丢失的根因）。
         } else {
             TimePanel tp = new TimePanel(showSeconds, hour, minute, second, new TimePanel.Callback() {
+                /**
+                 * 单值模式选值回调：写入当前时分秒、重绘并通知 timeChangeListener。
+                 *
+                 * @param h 选中的小时（0-23）
+                 * @param m 选中的分钟（0-59）
+                 * @param s 选中的秒（0-59）
+                 */
                 public void onPick(int h, int m, int s) {
                     hour = h; minute = m; second = s;
                     repaint();
                     if (timeChangeListener != null) timeChangeListener.accept(new int[]{ h, m, s });
                 }
+                /**
+                 * 确认回调：关闭弹层（值已由 onPick 即时写入）。
+                 */
                 public void onConfirm() { hidePicker(); }
             });
             cc.add(tp, BorderLayout.CENTER);
@@ -561,6 +571,11 @@ public class AstTimePicker extends AstInteractiveComponent {
                 int max = (col == 0) ? 24 : 60;
                 int cur = (col == 0) ? hour : (col == 1) ? minute : second;
                 cols.add(makeColumn(col, max, cur, lab, new ColumnCb() {
+                    /**
+                     * 列选择回调：把选定值应用到对应列（时/分/秒域）。
+                     *
+                     * @param v 选定的列值（时 0-23，分/秒 0-59）
+                     */
                     public void onSel(int v) { applySelection(col, v); }
                 }));
             }
@@ -618,6 +633,11 @@ public class AstTimePicker extends AstInteractiveComponent {
                 }
             });
             list.addListSelectionListener(new javax.swing.event.ListSelectionListener() {
+                /**
+                 * 列 JList 选择变化：调整期与 suppress 守卫跳过，稳定选中即回调列选择。
+                 *
+                 * @param e 选择事件
+                 */
                 public void valueChanged(javax.swing.event.ListSelectionEvent e) {
                     if (e.getValueIsAdjusting() || suppress) return;
                     int idx = list.getSelectedIndex();
@@ -720,20 +740,45 @@ public class AstTimePicker extends AstInteractiveComponent {
             // 两块面板都不自带确认栏（ownFooter=false）——各带一个会出现两个「确定」（缺陷 2②）
             startPanel = new TimePanel(showSeconds, picker.startHour, picker.startMinute, picker.startSecond,
                 new TimePanel.Callback() {
+                    /**
+                     * 区间起始面板选值回调：写入开始时分秒、标记 startSet、重绘并重算结束面板置灰。
+                     *
+                     * @param h 选中的小时
+                     * @param m 选中的分钟
+                     * @param s 选中的秒
+                     */
                     public void onPick(int h, int m, int s) {
                         picker.startHour = h; picker.startMinute = m; picker.startSecond = s; picker.startSet = true;
                         picker.repaint(); endPanel.recomputeDisabled();
                     }
+                    /**
+                     * 区间起始面板确认回调：关闭弹层。
+                     */
                     public void onConfirm() { picker.hidePicker(); }
                 }, false, null, false);
             endPanel = new TimePanel(showSeconds, picker.endHour, picker.endMinute, picker.endSecond,
                 new TimePanel.Callback() {
+                    /**
+                     * 区间结束面板选值回调：写入结束时分秒、标记 endSet 并重绘。
+                     *
+                     * @param h 选中的小时
+                     * @param m 选中的分钟
+                     * @param s 选中的秒
+                     */
                     public void onPick(int h, int m, int s) {
                         picker.endHour = h; picker.endMinute = m; picker.endSecond = s; picker.endSet = true;
                         picker.repaint();
                     }
+                    /**
+                     * 区间结束面板确认回调：关闭弹层。
+                     */
                     public void onConfirm() { picker.hidePicker(); }
                 }, true, new java.util.function.Supplier<int[]>() {
+                    /**
+                     * 开始时间供给器：供结束面板级联置灰比较（返回当前 start 时分秒）。
+                     *
+                     * @return 开始时间数组 [时, 分, 秒]
+                     */
                     public int[] get() { return new int[]{ picker.startHour, picker.startMinute, picker.startSecond }; }
                 }, false);
             pair.add(startPanel);
@@ -741,7 +786,13 @@ public class AstTimePicker extends AstInteractiveComponent {
             add(pair, BorderLayout.CENTER);
             // 合并底部单条操作栏：整个区间弹层只有一个「确定」（确认语义不变：关闭弹层）
             add(TimePanel.buildConfirmFooter(new TimePanel.Callback() {
+                /**
+                 * 自检空回调（结构/像素探针，不消费选值）。
+                 */
                 public void onPick(int h, int m, int s) { }
+                /**
+                 * 区间底部合并操作栏确认回调：关闭弹层（onPick 空实现——footer 只承担确认）。
+                 */
                 public void onConfirm() { picker.hidePicker(); }
             }), BorderLayout.SOUTH);
         }
@@ -805,6 +856,11 @@ public class AstTimePicker extends AstInteractiveComponent {
         final AstTimePicker tp2 = new AstTimePicker();
         tp2.setTime(14, 30, 0);
         tp2.setTimeChangeListener(new java.util.function.Consumer<int[]>() {
+            /**
+             * 自检监听器探针：计数并记录最近一次回调携带的小时值。
+             *
+             * @param hms 回调时间 [时, 分, 秒]
+             */
             public void accept(int[] hms) { fired[0]++; firedHour[0] = hms[0]; }
         });
 
@@ -933,7 +989,13 @@ public class AstTimePicker extends AstInteractiveComponent {
         assert a > 120 : "trigger field painted alpha=" + a;
         // 离屏绘制 TimePanel 校验布局（含三列 JList + 确定按钮）
         TimePanel panel = new TimePanel(true, 14, 30, 0, new TimePanel.Callback() {
+            /**
+             * 自检空回调（结构/像素探针，不消费选值）。
+             */
             public void onPick(int h, int m, int s) {}
+            /**
+             * 自检空回调（离屏结构探针）。
+             */
             public void onConfirm() {}
         });
         // 结构校验：递归查找应至少含 3 个 JList（时/分/秒）和 1 个 Button（确定）
@@ -955,7 +1017,13 @@ public class AstTimePicker extends AstInteractiveComponent {
         // 回归断言（hideSeconds）：关闭秒列后“分”列不得丢失——按首选尺寸离屏布局，
         // 2 列滚动区必须同排且完整落在面板内（修复前宽度被压缩 16px，分列折行丢失）
         TimePanel panel2col = new TimePanel(false, 14, 30, 0, new TimePanel.Callback() {
+            /**
+             * 自检空回调（结构/像素探针，不消费选值）。
+             */
             public void onPick(int h, int m, int s) {}
+            /**
+             * 自检空回调（hideSeconds 两列回归探针）。
+             */
             public void onConfirm() {}
         });
         panel2col.setSize(panel2col.getPreferredSize());
@@ -1161,7 +1229,13 @@ public class AstTimePicker extends AstInteractiveComponent {
                     // 下拉列表面板：入窗布局（嵌套 JList 需 validate）后离屏绘制，
                     // 统计列表行底：应大面积为 fillBlank，且不残留纯白行底
                     TimePanel dtp = new TimePanel(false, 8, 30, 0, new TimePanel.Callback() {
+                        /**
+                         * 自检空回调（结构/像素探针，不消费选值）。
+                         */
                         public void onPick(int h, int m, int s) {}
+                        /**
+                         * 自检空回调（暗色主题渲染探针）。
+                         */
                         public void onConfirm() {}
                     });
                     JFrame dholder = new JFrame();

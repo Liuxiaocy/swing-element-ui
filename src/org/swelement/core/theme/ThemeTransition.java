@@ -100,6 +100,12 @@ final class ThemeTransition {
             repaint();
         }
 
+        /**
+         * 按当前 alpha 绘制全窗快照：SrcOver 合成（透明度裁剪到 [0,1]），
+         * 独立画笔 create/dispose 不污染外层；淡出动画期间每帧调用一次。
+         *
+         * @param g 目标画笔
+         */
         @Override
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
@@ -186,5 +192,12 @@ final class ThemeTransition {
         return n;
     }
 
+    /**
+     * 自检入口：三场景断言——无可见窗口同步直执、覆盖层出现且淡出后
+     * 移除、进行中的二次切换不叠加覆盖层。
+     *
+     * @param args 命令行参数（未使用）
+     * @throws Exception EDT invokeAndWait 或线程等待被中断时
+     */
     public static void main(String[] args) throws Exception { selfCheck(); }
 }

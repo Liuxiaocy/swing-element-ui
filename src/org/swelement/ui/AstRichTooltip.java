@@ -151,6 +151,10 @@ public class AstRichTooltip {
 
         String[] currentParagraphs() { return paragraphs; }
 
+        /**
+         * 自绘富提示面板：fillBlank 圆角底 + borderBase 描边、粗体标题、分隔线与多段
+         * 描述（对比度断言 >=4.5:1）。
+         */
         @Override
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
@@ -199,6 +203,10 @@ public class AstRichTooltip {
             g2.dispose();
         }
 
+        /**
+         * 首选尺寸：宽 = 标题与各段描述最宽者 + 左右内距，高 = 标题行 +（有描述时）
+         * 分隔线区 + 各段行高与段距 + 上下内距。
+         */
         @Override
         public Dimension getPreferredSize() {
             Font titleFont = theme().getFontBase().deriveFont(Font.BOLD);
@@ -217,9 +225,15 @@ public class AstRichTooltip {
             return new Dimension(w, h);
         }
 
+        /**
+         * 最小尺寸 = 首选尺寸（面板不压缩）。
+         */
         @Override
         public Dimension getMinimumSize() { return getPreferredSize(); }
 
+        /**
+         * 面板无独立自检（类级 selfCheck 覆盖；空实现防基类断言重复执行）。
+         */
         @Override
         protected void selfCheck() { }
     }
