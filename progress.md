@@ -369,3 +369,8 @@
 
 - [x] 批次（2026-10-04）：JUnit 引入（test/ 根 + lib jar + pom test-scope）+ 首批 15 个数据层单测（Easing/SpcStatistics/Squarify，手算基准）+ tools/run-checks.py 跨平台重写（探测 PATH/JAVA8_HOME；bat/--junit/--discover/--all 四模式）+ 动态发现根治清单漏跑（揪出 DataLoader/GlassPane/PopupPositioner/AnimatedPopup 4 个漏项）+ bat 清单 157→164 + runner 资源自愈（out 资源缺失→i18n fallback→17 项连锁假失败的实测教训）。验证 --all 全绿。
 - 备注：junit-compile 曾因 JDK8 javac 不自动建 -d 目录失败（补 mkdir）；AnimatedPopup 在 macOS 由 runner 平台豁免表跳过（窗口缩放事件不派发，待自适应回退后移除豁免）。
+
+## 23 个组件文档补齐（盘点行动第 3 项，2026-10-04）✅ 完成（2026-10-04）
+
+- [x] 批次（2026-10-04）：三路并行（弹层反馈 8 / 表单输入 8 / 数据展示布局 7）补齐 README 文档列全部「—」，API 表对照源码真实提取；form/cascader/tree 旧版重写经 git diff 复核无关键 API 丢失。README 23 处链接替换。DocSnippetCheck 全仓 94 篇 OK。至此组件文档全覆盖（M2-10 完成）。
+- 备注：新文档未配截图（docs/screenshots 仅覆盖 50 张旧图，截图补齐可后续用 tools/DocScreenshotGen 批量生成）；DocSnippetCheck 不接受多文件参数（以项目根扫描）——多 agent 并行写作时的自验口径统一为全仓绿。

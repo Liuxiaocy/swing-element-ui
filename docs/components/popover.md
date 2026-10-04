@@ -1,0 +1,93 @@
+# Popover 气泡卡片
+
+点击触发器（或悬停）后弹出的带标题卡片浮层。与 Tooltip 的区别：Popover 容纳富内容
+（任意 JComponent），默认点击触发、不随鼠标移开消失。卡片为浮层表面圆角卡：36px
+标题栏（粗体 + 底部分隔线）+ 内容区（16px 内边距）。
+
+## 基本用法
+
+构造时给出标题、内容组件与弹出方向；默认自带一个 PRIMARY 触发按钮，第四参可定制
+按钮文字。再次点击触发器、点击卡片外部或调用 `hidePopover()` 关闭。
+
+```java
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import org.swelement.ui.AstPopover;
+
+JPanel tip = new JPanel();
+tip.add(new JLabel("卡片里可放任意组件：表格、表单、图文…"));
+
+AstPopover pop = new AstPopover("操作提示", tip, org.swelement.core.AnimatedPopup.Direction.BELOW, "点我");
+
+JFrame frame = new JFrame();
+frame.add(pop);
+frame.setSize(480, 320);
+frame.setVisible(true);
+```
+
+## 既有组件作触发器
+
+`wrap` 静态方法把一个既有 JComponent 作为触发器（自动接管其鼠标 / 按钮事件），返回
+配置好的实例；也可用 `showPopover` / `toggle` 程序化开合。
+
+```java
+import javax.swing.JButton;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import org.swelement.ui.AstPopover;
+
+JButton trigger = new JButton("更多");
+JPanel card = new JPanel();
+card.add(new JLabel("富内容卡片"));
+
+AstPopover pop = AstPopover.wrap(trigger, "更多操作", card, org.swelement.core.AnimatedPopup.Direction.RIGHT);
+
+pop.showPopover();     // 程序化打开（已打开则不重复）
+pop.hidePopover();     // 带动画关闭
+boolean opened = pop.isOpen();
+```
+
+## 悬停触发
+
+`setTrigger(Trigger.HOVER)` 切换为悬停模式：停驻 200ms 显示，移开 120ms 后隐藏
+（与 Tooltip 同节奏）。
+
+```java
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import org.swelement.ui.AstPopover;
+
+JPanel tip = new JPanel();
+tip.add(new JLabel("悬停查看说明"));
+
+AstPopover hoverPop = new AstPopover("说明", tip, org.swelement.core.AnimatedPopup.Direction.ABOVE);
+hoverPop.setTrigger(AstPopover.Trigger.HOVER);   // 默认为 CLICK
+```
+
+## Popover 属性
+
+| 参数 | 说明 | 类型 | 可选值 | 默认值 |
+|------|------|------|--------|--------|
+| title | 卡片标题（超长省略号截断；打开中修改即时刷新） | String | 非空 | —（必填） |
+| body | 卡片内容（任意 JComponent；打开中修改即时刷新） | JComponent | 非空 | —（必填） |
+| dir | 弹出方向 | AnimatedPopup.Direction | ABOVE / BELOW / LEFT / RIGHT（窗口内放不下自动翻转 / 钳制） | —（必填） |
+| triggerText | 默认触发按钮文字 | String | — | "Popover" |
+| trigger | 触发方式 | Trigger | CLICK / HOVER | CLICK |
+
+## Popover 方法
+
+| 方法名 | 说明 | 参数 | 返回值 |
+|--------|------|------|--------|
+| AstPopover | 构造（默认触发按钮） | String title, JComponent body, AnimatedPopup.Direction dir | — |
+| AstPopover | 构造（定制触发按钮文字） | String title, JComponent body, AnimatedPopup.Direction dir, String triggerText | — |
+| wrap | 用既有组件作触发器 | JComponent invoker, String title, JComponent body, AnimatedPopup.Direction dir | AstPopover |
+| setTrigger / getTrigger | 触发方式（null 抛 IAE） | Trigger t | void / Trigger |
+| setTitle / getTitle | 卡片标题（null 抛 IAE） | String t | void / String |
+| setBody / getBody | 卡片内容（null 抛 IAE） | JComponent b | void / JComponent |
+| showPopover | 显示气泡（已打开则不重复显示） | 无 | void |
+| hidePopover | 隐藏气泡（带动画） | 无 | void |
+| toggle | 切换显示 / 隐藏 | 无 | void |
+| isOpen | 查询打开状态 | 无 | boolean |
+
+自检：java -ea -cp out org.swelement.ui.AstPopover

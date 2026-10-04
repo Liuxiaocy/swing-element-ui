@@ -1,0 +1,91 @@
+# Icon 图标
+
+矢量图标组件：87 种自绘线稿图标（线宽随尺寸缩放），实现 `javax.swing.Icon` 可直接用于 JLabel / JButton 等组件，另提供零实例的静态绘制入口。
+
+## 基本用法
+
+用 `Type` 枚举（推荐）或旧 int 常量构造，默认主题色 16px。
+
+```java
+import org.swelement.ui.AstIcon;
+import java.awt.Color;
+
+AstIcon search = new AstIcon(AstIcon.Type.SEARCH);
+AstIcon warn = new AstIcon(AstIcon.Type.WARNING, Color.ORANGE, 24);
+AstIcon legacy = new AstIcon(AstIcon.CLOSE);          // 旧 int 常量，等价 Type.CLOSE
+JLabel label = new JLabel("搜索", search, JLabel.LEFT);
+```
+
+## 颜色与尺寸
+
+颜色与边长可随时修改：边长范围 [12, 64]，默认取主题 `textRegular` 色。组件同时实现 `javax.swing.Icon`（`getIconWidth` / `getIconHeight` / `paintIcon`），可作为图标对象传给任意 Swing 组件。
+
+```java
+AstIcon icon = new AstIcon(AstIcon.Type.SETTING);
+icon.setColor(new Color(64, 158, 255));
+icon.setSizeValue(32);
+AstIcon.Type t = icon.getTypeEnum();   // 当前枚举类型
+int type = icon.getType();             // 旧 int 常量值（枚举序号）
+int w = icon.getIconWidth();           // 32
+```
+
+## 类型切换
+
+同一实例可切换图标类型，避免重建组件；支持枚举与 int 两种重载。
+
+```java
+AstIcon status = new AstIcon(AstIcon.Type.SUCCESS);
+status.setType(AstIcon.Type.ERROR);   // 枚举入口
+status.setType(AstIcon.ERROR);        // int 常量入口（越界抛 IAE）
+```
+
+## LOADING 旋转
+
+`LOADING` 图标可开启旋转动画（640ms 一周，共享时钟）；组件移出显示层级自动暂停，重新挂载按原意图恢复。
+
+```java
+AstIcon loading = new AstIcon(AstIcon.Type.LOADING, Color.BLUE, 20);
+loading.setSpinEnabled(true);
+boolean running = loading.isSpinRunning();
+float phase = loading.getSpinPhase();   // 当前旋转相位（弧度）
+loading.setSpinEnabled(false);          // 停止并复位相位
+```
+
+## 静态绘制（自绘组件内嵌图标）
+
+任意自绘组件可在 `paintComponent` 中零实例调用静态 `paintIcon`（状态图标传 null 色回落当前主题语义色）。
+
+```java
+java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
+        32, 32, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+AstIcon.paintIcon(img.createGraphics(), AstIcon.Type.CHECK, Color.GREEN, 16, 0f);
+```
+
+`Type` 枚举共 87 个图标，按用途分组：基础操作（CHECK / CLOSE / PLUS / SEARCH / EDIT / DELETE 等）、方向箭头（ARROW_* 实心、CARET_* 细三角、CHEVRON_* / DOUBLE_CHEVRON_* V 形）、状态提示（INFO / SUCCESS / WARNING / ERROR / QUESTION / LOADING 等）、用户交互（USER / EYE / LOCK / BELL 等）、内容媒体（CALENDAR / CLOCK / UPLOAD / DOWNLOAD 等）与 MES 行业组（EQUIPMENT / WAFER / RECIPE / SCAN 等设备、物料、工艺、扫码图标）。旧 int 常量（`AstIcon.CHECK` 至 `AstIcon.EYE_OFF` 共 20 个）值等于对应枚举序号，保留向后兼容。
+
+## Icon 属性
+
+| 参数 | 说明 | 类型 | 可选值 | 默认值 |
+|------|------|------|--------|--------|
+| type | 图标类型 | Type 枚举（87 种）/ int 常量 | — | 构造参数 |
+| color | 前景色 | Color | — | 主题 textRegular |
+| size | 边长（px） | int | 12 - 64 | 16 |
+| spin | 是否旋转（LOADING 用） | boolean | — | false |
+
+## Icon 方法
+
+| 方法名 | 说明 | 参数 | 返回值 |
+|--------|------|------|--------|
+| AstIcon | 用 int 常量构造（默认色 16px） | int type | 构造器 |
+| AstIcon | 用 int 常量构造，指定颜色与尺寸 | int type, Color color, int size | 构造器 |
+| AstIcon | 用 Type 枚举构造（默认色 16px） | Type type | 构造器 |
+| AstIcon | 用 Type 枚举构造，指定颜色与尺寸 | Type type, Color color, int size | 构造器 |
+| setType / getType | 设置 / 获取图标类型（int 常量口径） | int t 或 Type t / — | void / int |
+| setType / getTypeEnum | 设置 / 获取图标类型（枚举口径，null 抛 IAE） | Type t / — | void / Type |
+| setColor / getColor | 设置 / 获取前景色（null 抛 IAE） | Color c / — | void / Color |
+| setSizeValue / getSizeValue | 设置 / 获取边长（越界抛 IAE） | int s / — | void / int |
+| setSpinEnabled | 开关旋转（false 停止并复位相位） | boolean on | void |
+| isSpinRunning / getSpinPhase | 旋转是否运行 / 当前相位（弧度） | — | boolean / float |
+| getIconWidth / getIconHeight | Icon 接口尺寸（= 边长） | — | int |
+| paintIcon | 实例绘制（Icon 接口） | Component c, Graphics g, int x, int y | void |
+| paintIcon | 静态零实例绘制（状态图标传 null 色回落主题语义色） | Graphics2D g, Type t, Color c, int size, float spin | void |

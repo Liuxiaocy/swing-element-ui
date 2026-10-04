@@ -1,0 +1,76 @@
+# InputNumber 数字输入框
+
+带 +/- 步进按钮的数字输入组件：支持 min/max/step、小数精度、长按加速、键盘上下箭头步进，越界自动钳制。
+
+## 基本用法
+
+通过构造器指定范围、步进与初始值。
+
+```java
+import org.swelement.ui.AstInputNumber;
+
+AstInputNumber count = new AstInputNumber(0, 100, 1, 0);       // [0,100]，步进 1，初始 0
+count.setValue(50);
+AstInputNumber weight = new AstInputNumber(0, 10, 0.5, 0.0, 1); // 精度重载：步进 0.5，1 位小数
+double v = weight.getValue();
+```
+
+## 步进与监听
+
+点击 +/- 按钮按 `step` 步进；长按 500ms 后每 100ms 自动步进（加速）；键盘上 / 下箭头同样步进。输入框失焦或回车时提交解析，非法输入恢复原值；越界值钳制到 `[min, max]`，并按 `precision` 归一（保证「显示 = 取值」）。
+
+```java
+AstInputNumber num = new AstInputNumber(0, 100, 1, 0);
+num.setValueListener(new java.util.function.Consumer<Double>() { public void accept(Double v) { System.out.println("值: " + v); } }); // sample: skip
+num.setValue(120);      // 越界自动钳制为 100
+num.setValue(3.7);      // 精度 0 时归一为 4.0
+```
+
+## 尺寸档位
+
+三档控件高度 40 / 32 / 28，档位联动字体与步进按钮尺寸。
+
+```java
+AstInputNumber num = new AstInputNumber(0, 100, 1, 0);
+num.setSize(AstInputNumber.SIZE_LARGE);
+num.setSize(org.swelement.core.theme.SizeTier.SMALL);   // 类型安全枚举入口，等价 int 档位
+```
+
+## 禁用与表单集成
+
+组件实现 `FormValueProvider` / `FormInvalidMarker`：可直接 `AstForm.addField("数量", num, ...)` 参与校验与取值，整数取值返回干净整数串（如 `"50"` 而非 `"50.0"`）。`setDisabled(true)` 与标准 `setEnabled(false)` 两条入口状态一致，禁用时文本框与步进按钮均不可交互、键盘步进被拒绝。
+
+```java
+AstInputNumber num = new AstInputNumber(0, 100, 1, 0);
+num.setFormValue("66");       // 字符串写回（解析失败设为 0）
+String value = num.getFormValue();
+num.setInvalid(true);         // 校验失败红框
+num.setDisabled(true);        // 禁用
+num.setEnabled(true);         // 重新启用
+```
+
+## InputNumber 属性
+
+| 参数 | 说明 | 类型 | 可选值 | 默认值 |
+|------|------|------|--------|--------|
+| min | 最小值（构造时设定，min &gt; max 抛 IAE） | double | — | 构造参数 |
+| max | 最大值（构造时设定） | double | — | 构造参数 |
+| step | 步进值（构造时设定，须 &gt; 0） | double | &gt; 0 | 构造参数 |
+| precision | 小数位数（构造时设定） | int | 0 - 6 | 0（int 重载） |
+| value | 当前值（始终在 [min, max] 内，按精度归一） | double | [min, max] | clamp(initial) |
+| disabled | 禁用状态 | boolean | — | false |
+
+## InputNumber 方法
+
+| 方法名 | 说明 | 参数 | 返回值 |
+|--------|------|------|--------|
+| AstInputNumber | 构造数字输入框（整数精度） | double min, double max, double step, int initial | 构造器 |
+| AstInputNumber | 构造数字输入框，指定小数精度 | double min, double max, double step, double initial, int precision | 构造器 |
+| getValue | 获取当前数值 | — | double |
+| setValue | 设置数值（按精度归一并钳制，触发监听器） | double v | void |
+| setValueListener | 设置值变化监听器（null 抛 IAE） | Consumer&lt;Double&gt; l | void |
+| setDisabled / setEnabled | 禁用 / 启用（联动文本框与步进按钮） | boolean d / boolean enabled | void |
+| setSize | 尺寸档位（int 或 SizeTier 枚举，越界抛 IAE） | int t 或 SizeTier tier | void |
+| getFormValue | 表单取值（整数返回干净整数串） | — | String |
+| setFormValue | 表单值写回（解析失败设为 0） | String v | void |
+| setInvalid | 校验失败红框开关 | boolean inv | void |

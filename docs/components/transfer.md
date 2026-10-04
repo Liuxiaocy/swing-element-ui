@@ -1,0 +1,83 @@
+# Transfer 穿梭框
+
+双列多选转移组件：左列为可选数据，右列为已选数据，中间「→ / ←」按钮转移勾选项，支持搜索过滤与文案自定义。
+
+## 基本用法
+
+用 `Item`（key 唯一标识 + label 显示文本）构造数据列表，勾选后点按钮转移。
+
+```java
+import org.swelement.ui.AstTransfer;
+
+java.util.List<AstTransfer.Item> data = new java.util.ArrayList<AstTransfer.Item>();
+data.add(new AstTransfer.Item("1", "选项一"));
+data.add(new AstTransfer.Item("2", "选项二"));
+data.add(new AstTransfer.Item("3", "选项三"));
+
+AstTransfer transfer = new AstTransfer(data);
+transfer.setChangeListener(
+        new java.util.function.Consumer<java.util.List<AstTransfer.Item>>() { public void accept(java.util.List<AstTransfer.Item> selected) { /* 转移完成后处理 */ } });
+```
+
+## 预选与取值
+
+`setSelectedKeys` 替换式预设已选项（无效 key 忽略并触发回调）；`getSelected` / `getSelectedKeys` 按添加顺序返回右列数据。
+
+```java
+java.util.List<AstTransfer.Item> data = new java.util.ArrayList<AstTransfer.Item>();
+data.add(new AstTransfer.Item("1", "选项一"));
+data.add(new AstTransfer.Item("2", "选项二"));
+AstTransfer transfer = new AstTransfer(data);
+transfer.setSelectedKeys(java.util.Arrays.asList("1", "2"));
+java.util.List<AstTransfer.Item> selected = transfer.getSelected();   // 右列已选项
+java.util.List<String> keys = transfer.getSelectedKeys();             // ["1", "2"]
+```
+
+## 搜索过滤
+
+开启后左右面板标题下方出现搜索框，回车按包含文本过滤对应列表（不区分大小写）。
+
+```java
+AstTransfer transfer = new AstTransfer(
+        java.util.Arrays.asList(new AstTransfer.Item("a", "选项甲"), new AstTransfer.Item("b", "选项乙")));
+transfer.setFilterable(true);
+boolean filterable = transfer.isFilterable();
+```
+
+## 文案自定义与尺寸
+
+左右面板标题、转移按钮文案、空列表提示均可自定义；按钮宽度随文案自适应不被截断。列表最多显示 8 行，空列表居中显示空态提示。
+
+```java
+AstTransfer transfer = new AstTransfer(
+        java.util.Arrays.asList(new AstTransfer.Item("a", "选项甲"), new AstTransfer.Item("b", "选项乙")));
+transfer.setTitles("待选设备", "已选设备");
+transfer.setButtonTexts("加入", "移除");
+transfer.setEmptyText("暂无数据");
+transfer.setSize(AstTransfer.SIZE_SMALL);   // 行高 32 / 28 / 28（三档）
+```
+
+## Transfer 属性
+
+| 参数 | 说明 | 类型 | 可选值 | 默认值 |
+|------|------|------|--------|--------|
+| filterable | 是否显示搜索过滤框 | boolean | — | false |
+| sizeTier | 尺寸档位（列表行高 32 / 28 / 28） | int | SIZE_LARGE / SIZE_DEFAULT / SIZE_SMALL | SIZE_DEFAULT |
+
+## Transfer 方法
+
+| 方法名 | 说明 | 参数 | 返回值 |
+|--------|------|------|--------|
+| AstTransfer | 构造穿梭框（items 为 null 或含 null 项抛 IAE） | List&lt;Item&gt; items | 构造器 |
+| setChangeListener | 数据转移变化监听器（null 抛 IAE） | Consumer&lt;List&lt;Item&gt;&gt; l | void |
+| setFilterable / isFilterable | 开关搜索过滤 / 查询 | boolean f / — | void / boolean |
+| setSelectedKeys | 替换式预设已选项（无效 key 忽略） | Collection&lt;String&gt; keys | void |
+| getSelected | 当前已选项列表（按添加顺序） | — | List&lt;Item&gt; |
+| getSelectedKeys | 当前已选项 key 列表 | — | List&lt;String&gt; |
+| setTitles / getTitles | 自定义左右面板标题 | String left, String right / — | void / String[] |
+| setButtonTexts / getButtonTexts | 自定义转移按钮文案（宽度自适应） | String toRight, String toLeft / — | void / String[] |
+| setEmptyText / getEmptyText | 空列表提示文案（空串不显示） | String t / — | void / String |
+| setSize | 尺寸档位（int 或 SizeTier 枚举，越界抛 IAE） | int tier 或 SizeTier tier | void |
+| centerColumnWidth | 中列（按钮列）所需宽度 | — | int |
+
+数据项模型 `AstTransfer.Item`：`Item(String key, String label)`（key / label 均不可为 null），公开终态字段 `key`、`label`。

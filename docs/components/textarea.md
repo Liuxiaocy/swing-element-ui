@@ -1,0 +1,68 @@
+# TextArea 多行文本输入框
+
+多行文本输入组件：透明滚动面板包裹 JTextArea（自动换行、按词折行），复用输入框家族的边框 / 聚焦光晕 / 占位符视觉语言。
+
+## 基本用法
+
+指定占位符、显示行数与列数。
+
+```java
+import org.swelement.ui.AstTextArea;
+
+AstTextArea memo = new AstTextArea("请输入备注信息", 3, 20);
+memo.setText("第一行内容");
+String text = memo.getText();
+```
+
+## 占位符与自动换行
+
+无文本且未聚焦时在左上角显示占位符（顶对齐），输入内容后消失；内嵌 JTextArea 开启 `lineWrap` + `wrapStyleWord`，长文本按词折行。聚焦时边框变主题色并带 4px 外发光，hover 时背景过渡；最小高度钉在首选高度，父容器空间不足时不会被压成单行残条。
+
+```java
+AstTextArea desc = new AstTextArea("请输入详细描述", 5, 30);
+desc.setText("设备异常描述……");
+String value = desc.getFormValue();   // 等同 getText()，含换行
+```
+
+## 行数与尺寸档位
+
+首选高度由 `rows` 驱动（行高 × rows + 档位上下内边距 10 / 8 / 6），`columns` 决定宽度基准；三档尺寸只调内边距与首选高。
+
+```java
+AstTextArea tall = new AstTextArea("请输入", 8, 20);   // 8 行比 3 行更高
+tall.setSize(AstTextArea.SIZE_LARGE);                  // SIZE_LARGE / SIZE_DEFAULT / SIZE_SMALL
+int tier = tall.getSizeTier();
+```
+
+## 表单集成与禁用
+
+组件实现 `FormValueProvider` / `FormInvalidMarker`：可直接 `AstForm.addField("备注", area, new AstForm.MaxLengthRule(200))` 参与校验与取值；校验失败红描边优先于 focus / hover 态。禁用时联动内嵌 JTextArea。
+
+```java
+AstTextArea remark = new AstTextArea("请输入备注", 3, 20);
+remark.setFormValue("第一批次\n复检合格");   // null 视为空串
+remark.setInvalid(true);                    // 校验失败红描边
+remark.setEnabled(false);                   // 禁用（联动内嵌 JTextArea）
+```
+
+## TextArea 属性
+
+| 参数 | 说明 | 类型 | 可选值 | 默认值 |
+|------|------|------|--------|--------|
+| placeholder | 占位符文本（构造时设定） | String | — | 构造参数 |
+| rows | 显示行数（驱动首选高度） | int | &gt; 0 | 构造参数 |
+| columns | 显示列数（字符数） | int | &gt; 0 | 构造参数 |
+| sizeTier | 尺寸档位（上下内边距 10 / 8 / 6） | int | SIZE_LARGE / SIZE_DEFAULT / SIZE_SMALL | SIZE_DEFAULT |
+
+## TextArea 方法
+
+| 方法名 | 说明 | 参数 | 返回值 |
+|--------|------|------|--------|
+| AstTextArea | 构造多行文本输入框 | String placeholder, int rows, int columns | 构造器 |
+| getText | 获取全部文本（含换行） | — | String |
+| setText | 设置文本 | String t | void |
+| setSize / getSizeTier | 尺寸档位（int 或 SizeTier 枚举，越界抛 IAE）/ 查询档位 | int t 或 SizeTier tier / — | void / int |
+| setEnabled | 启用 / 禁用（联动内嵌 JTextArea） | boolean enabled | void |
+| getFormValue | 表单取值（等同 getText） | — | String |
+| setFormValue | 表单值写回（null 视为空串） | String v | void |
+| setInvalid | 校验失败红描边开关 | boolean inv | void |
