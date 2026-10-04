@@ -408,3 +408,7 @@
 ## 基础组件校验（2026-10-05）✅ 完成（2026-10-05）
 
 - [x] 批次（2026-10-05）：基础件自检 24/24 全绿 + ElementTheme（色彩数学：lerp/contrastRatio/ensureContrast/memo 一致性/null 契约）与 Space/SizeTier（token 定值/档位/单源/单调）JUnit 14 例（18→32）。#409EFF 对白对比度精确基准 2.782:1（手算首版误记 3.03 被 JUnit 纠正——精确基准的校验价值实证）。
+
+## AstAutoComplete 高亮错位修复（用户实测，2026-10-05）✅ 完成（2026-10-05）
+
+- [x] 批次（2026-10-05）：contains 匹配改后高亮仍取头部（substring(0,prefixLen)）——输入 va 时 JavaFX 高亮 Ja 而非 va。改三段绘制 + indexOfIgnoreCase 同口径命中定位 + 6 条回归断言；全库同类排查无他处。--all 全绿（164 + JUnit 32）。

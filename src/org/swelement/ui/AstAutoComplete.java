@@ -286,13 +286,22 @@ public class AstAutoComplete extends AstAbstractComponent {
         getPopup(); // 确保 popup + items 面板已创建（幂等）
         this.matchedPrefix = prefix == null ? "" : prefix;
         itemsPanel.removeAll();
-        for (String s : items) itemsPanel.add(new CompletionItem(s, Math.min(matchedPrefix.length(), s.length())));
+        for (String s : items) {
+            int idx = indexOfIgnoreCase(s, matchedPrefix);
+            itemsPanel.add(new CompletionItem(s, idx, idx >= 0 ? matchedPrefix.length() : 0));
+        }
         int h = Math.min(items.size() * ITEM_HEIGHT, MAX_ITEMS * ITEM_HEIGHT);
         JScrollPane sp = (JScrollPane) popup.getContent().getComponent(0);
         int w = Math.max(input.getWidth(), 160);
         sp.setPreferredSize(new Dimension(w, Math.max(ITEM_HEIGHT, h)));
         sp.revalidate();
         popup.getContent().revalidate();
+    }
+
+    /** 忽略大小写的 contains 首次命中索引；未命中 -1（与 computeFiltered 同匹配口径）。 */
+    private static int indexOfIgnoreCase(String s, String sub) {
+        if (sub.isEmpty()) return -1;
+        return s.toLowerCase(java.util.Locale.ROOT).indexOf(sub.toLowerCase(java.util.Locale.ROOT));
     }
 
     /** 浮层已展示时随输入框重新定位（同 AstInput 输入建议）。 */
@@ -364,11 +373,13 @@ public class AstAutoComplete extends AstAbstractComponent {
      */
     private class CompletionItem extends JPanel {
         final String value;
-        final int prefixLen;
+        final int matchStart;   // contains 匹配的起始索引（-1 = 无匹配段，不高亮）
+        final int matchLen;
 
-        CompletionItem(String v, int prefixLen) {
+        CompletionItem(String v, int matchStart, int matchLen) {
             this.value = v;
-            this.prefixLen = prefixLen;
+            this.matchStart = matchStart;
+            this.matchLen = matchLen;
             setLayout(null);
             setOpaque(false);
             setFocusable(false);
@@ -408,20 +419,30 @@ public class AstAutoComplete extends AstAbstractComponent {
             Font bold = plain.deriveFont(Font.BOLD);
             FontMetrics fm = g2.getFontMetrics(plain);
             int baseline = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
-            String pfx = value.substring(0, Math.min(prefixLen, value.length()));
-            String rest = value.substring(pfx.length());
             int x = theme().getSpaceMd(); // S1：候选项左缘 12→16（md token；下方 (x - startX) 同源换算）
             int startX = x;
             int maxW = getWidth() - theme().getSpaceMd(); // S1：右侧预留 24→16（与左缘同档 md，对称）
-            // 前缀段：加粗 + 加深 primary
-            if (!pfx.isEmpty()) {
+            // 三段绘制（2026-10-05 修复：contains 匹配后高亮错位——输入 "va" 时 "JavaFX"
+            // 高亮的是头部 "Ja" 而非索引 2 处的 "va"；旧实现 substring(0, prefixLen) 永远取头部）
+            String before = matchStart > 0 ? value.substring(0, matchStart) : "";
+            String match = matchStart >= 0 ? value.substring(matchStart, Math.min(matchStart + matchLen, value.length())) : "";
+            String rest = matchStart >= 0 ? value.substring(matchStart + match.length()) : value;
+            // 匹配前段：textRegular
+            g2.setFont(plain);
+            g2.setColor(theme().getTextRegular());
+            if (!before.isEmpty()) {
+                g2.drawString(before, x, baseline);
+                x += fm.stringWidth(before);
+            }
+            // 匹配段：加粗 + 加深 primary（高亮落在实际 contains 命中的字符上）
+            if (!match.isEmpty()) {
                 g2.setFont(bold);
                 FontMetrics fmb = g2.getFontMetrics(bold);
                 g2.setColor(prefixHighlight());
-                g2.drawString(pfx, x, baseline);
-                x += fmb.stringWidth(pfx);
+                g2.drawString(match, x, baseline);
+                x += fmb.stringWidth(match);
             }
-            // 其余段：textRegular，超宽截断加省略号
+            // 匹配后段：textRegular，超宽截断加省略号
             g2.setFont(plain);
             g2.setColor(theme().getTextRegular());
             if (fm.stringWidth(rest) + (x - startX) > maxW) {
@@ -460,6 +481,18 @@ public class AstAutoComplete extends AstAbstractComponent {
         try { new AstAutoComplete(new AstInput("x")).addCompletionListener(null); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "null completion listener";
 
+        // ---- 高亮落位（2026-10-05 修复回归：contains 匹配的高亮应落在实际命中字符上，
+        //      而非候选头部——输入 "va" 时 "JavaFX" 应高亮索引 2 处的 "va" 而非 "Ja"）----
+        assert indexOfIgnoreCase("JavaFX", "va") == 2 : "va 在 JavaFX 的命中索引应为 2";
+        assert indexOfIgnoreCase("JavaFX", "jav") == 0 : "jav 前缀命中索引 0";
+        assert indexOfIgnoreCase("JavaFX", "xyz") == -1 : "未命中 -1";
+        assert indexOfIgnoreCase("JavaFX", "") == -1 : "空前缀不高亮（-1）";
+        assert indexOfIgnoreCase("Spring Framework", "frame") == 7 : "中段命中";
+        CompletionItem ci = new CompletionItem("JavaFX", 2, 2);
+        assert ci.matchStart == 2 && ci.matchLen == 2 && ci.matchStart + ci.matchLen <= 5
+                : "CompletionItem 匹配段构造: start=" + ci.matchStart + " len=" + ci.matchLen;
+        CompletionItem noMatch = new CompletionItem("JavaFX", -1, 0);
+        assert noMatch.matchStart == -1 : "未命中项不高亮";
         // ---- 布局 T12：档位透传内嵌 AstInput（默认档行为零变化）----
         AstInput tin = new AstInput("档位");
         AstAutoComplete tac = new AstAutoComplete(tin);
