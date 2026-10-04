@@ -300,6 +300,7 @@ public class AstButton extends AstInteractiveComponent {
      * @param size 尺寸档位，使用 {@link #SIZE_LARGE}、{@link #SIZE_DEFAULT} 或 {@link #SIZE_SMALL}
      */
     public void setSize(int size) {
+        if (size < 0 || size > 2) throw new IllegalArgumentException("size tier must be 0-2: " + size);
         this.size = size;
         revalidate();
         repaint();

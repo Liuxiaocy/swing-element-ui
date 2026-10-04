@@ -101,6 +101,7 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
     /** 组件坐标 → 命中格（列/行），网格外或未 paint 前返回 null。 */
     private Point cellAt(int x, int y) {
         if (gridOrigin == null) return null;
+        if (x < gridOrigin.x || y < gridOrigin.y) return null; // 负偏移截断为 0 会误判第 0 列/行
         int col = (x - gridOrigin.x) / cellPitch;
         int row = (y - gridOrigin.y) / cellPitch;
         if (col < 0 || row < 0 || row > 6) return null;
@@ -250,22 +251,25 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
                 g2.drawRect(hx - 1, hy - 1, cellSize + 2, cellSize + 2);
             }
             // Less/More 图例（评审批 D，对照 AstHeatmap 色条图例）：底部 5 档渐变小格
+            // 文案经 AstMessages 本地化（i18n：宽度和绘制取同一本地串）
             if (legendEnabled) {
+                String less = AstMessages.get("heatmap.less");
+                String more = AstMessages.get("heatmap.more");
                 int ly = gy + 7 * cellPitch + 6;
                 int sw = 10;
                 int lx = gx;
                 g2.setFont(theme().getFontCaption());
                 FontMetrics lfm = g2.getFontMetrics();
                 g2.setColor(labelTextColor());
-                g2.drawString("Less", lx, ly + lfm.getAscent());
-                lx += lfm.stringWidth("Less") + 6;
+                g2.drawString(less, lx, ly + lfm.getAscent());
+                lx += lfm.stringWidth(less) + 6;
                 for (int i = 0; i < 5; i++) {
                     g2.setColor(withAlpha(scale.colorFor(i / 4d), alpha));
                     g2.fillRect(lx, ly, sw, sw);
                     lx += sw + 2;
                 }
                 g2.setColor(labelTextColor());
-                g2.drawString("More", lx + 4, ly + lfm.getAscent());
+                g2.drawString(more, lx + 4, ly + lfm.getAscent());
             }
         } finally {
             g2.dispose();

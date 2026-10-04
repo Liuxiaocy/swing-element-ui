@@ -463,10 +463,10 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     /** 计算当前应展示的建议项（空文本返回全部；否则按包含匹配，大小写不敏感）。 */
     List<String> computeFiltered() {
         if (!suggestionsEnabled) return Collections.emptyList();
-        String t = getText().trim().toLowerCase();
+        String t = getText().trim().toLowerCase(java.util.Locale.ROOT);
         if (t.isEmpty()) return new ArrayList<>(suggestions);
         List<String> out = new ArrayList<>();
-        for (String s : suggestions) if (s.toLowerCase().contains(t)) out.add(s);
+        for (String s : suggestions) if (s.toLowerCase(java.util.Locale.ROOT).contains(t)) out.add(s);
         return out;
     }
 

@@ -151,6 +151,7 @@ public class AstBadge extends AstDisplayComponent {
      * @param c 内容组件
      */
     public void setContent(JComponent c) {
+        if (c == null) throw new IllegalArgumentException("content must not be null");
         if (content != null) remove(content);
         content = c;
         add(content); // 追加到末尾，index > overlay，先绘制（底层）

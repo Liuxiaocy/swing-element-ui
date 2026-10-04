@@ -18,7 +18,7 @@ import java.util.function.Function;
 /**
  * 树形控件 — Element UI Tree 的 Java 实现。
  * TreeNode 模型（带 children、expanded、selected），递归绘制；▶/▼ 展开图标。
- * 支持折叠/展开动画、节点选中、连接线、自定义图标回调。
+ * 支持节点选中、连接线、自定义图标回调；折叠/展开为瞬时切换（无高度过渡动画）。
  * 可选复选模式（{@link #setCheckable(boolean)}，WebLaF TreeCheckingModel 语义）：
  * 每行前三态复选框，勾父全选子、子全勾父自动勾、部分子勾 = 父半选；勾选状态
  * 独立于节点数据模型（外部集合登记，不写 {@link TreeNode} 字段）。
@@ -41,7 +41,7 @@ import java.util.function.Function;
  * - 展开图标 ▶/▼ 绘制在 depth*INDENT + 8 处；标签紧随其后。
  * - 选中行（S-8 选中态语言统一）：#ECF5FF 系浅底 + primary 派生文字 + 2px 左指示条；
  *   hover 用 PRIMARY 半透明覆盖。
- * - 折叠/展开带高度过渡动画（每行 alpha + 位移），200ms easeOut。
+ * - 折叠/展开为瞬时切换（行立即加入/移除扁平列表，无高度过渡动画）。
  */
 public class AstTree extends AstInteractiveComponent {
 
@@ -152,8 +152,6 @@ public class AstTree extends AstInteractiveComponent {
     private static final int KIND_DOT_GAP = 4;
     // 扁平化后的可见节点行
     private final List<FlatRow> flatRows = new ArrayList<FlatRow>();
-    // 每个节点的展开动画进度 (0=折叠, 1=展开)
-    private final java.util.IdentityHashMap<TreeNode, float[]> expandAnim = new java.util.IdentityHashMap<TreeNode, float[]>();
 
     public static final int SIZE_LARGE = 0, SIZE_DEFAULT = 1, SIZE_SMALL = 2;
     private static final int[] TIER_ROW_H = {34, 26, 22};
@@ -191,10 +189,6 @@ public class AstTree extends AstInteractiveComponent {
 
     /** 节点勾选三态：未选 / 半选（部分子节点勾选）/ 已选 */
     enum CheckState { UNCHECKED, PARTIAL, CHECKED }
-
-    // 行背景动画：当节点折叠/展开时，对应行的过渡 (高度从 0→1 或 1→0)
-    // 实现简化：折叠时立即从扁平列表移除；展开时立即加入。用 alpha 过渡做平滑淡入淡出。
-    private final java.util.IdentityHashMap<TreeNode, Float> rowAlpha = new java.util.IdentityHashMap<TreeNode, Float>();
 
     /** 初始化组件：注册 hover 动画（M3#16：行带脏区）。 */
     @Override

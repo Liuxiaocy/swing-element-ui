@@ -2,6 +2,7 @@ package org.swelement.ui;
 
 import org.swelement.core.AnimatedPopup;
 import org.swelement.framework.AstAbstractComponent;
+import org.swelement.framework.util.AstMessages;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -47,7 +48,7 @@ public class AstPopover extends AstAbstractComponent {
     private static final int HOVER_HIDE_DELAY = 120;
 
     /**
-     * 构造气泡卡片（默认触发按钮文案 Popover）。
+     * 构造气泡卡片（默认触发按钮文案取 {@code popover.default-trigger} 键，zh「弹出框」/ en「Popover」）。
      *
      * @param title 卡片标题
      * @param body  卡片内容组件
@@ -63,7 +64,7 @@ public class AstPopover extends AstAbstractComponent {
      * @param title       卡片标题（null 抛 IAE）
      * @param body        卡片内容组件（null 抛 IAE）
      * @param dir         弹出方向（null 抛 IAE）
-     * @param triggerText 触发按钮文案（null 回落 Popover）
+     * @param triggerText 触发按钮文案（null 回落 {@code popover.default-trigger} 键文案）
      * @throws IllegalArgumentException title/body/dir 为 null
      */
     public AstPopover(String title, JComponent body, AnimatedPopup.Direction dir, String triggerText) {
@@ -76,7 +77,7 @@ public class AstPopover extends AstAbstractComponent {
         this.popup = new AnimatedPopup();
         popup.setDismissListener(new Runnable() { public void run() { open = false; }});
         AnimatedPopup.registerGlobal(popup, AnimatedPopup.PopupLayer.POPUP);
-        AstButton invokerBtn = new AstButton(triggerText == null ? "Popover" : triggerText, AstButton.Type.DEFAULT, false);
+        AstButton invokerBtn = new AstButton(triggerText == null ? AstMessages.get("popover.default-trigger") : triggerText, AstButton.Type.DEFAULT, false);
         this.invokerComp = invokerBtn;
         installInvoker(invokerBtn, true);
         setLayout(new BorderLayout());

@@ -681,6 +681,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             if (y < HEADER_H) return null;
             int wky = HEADER_H;
             if (y >= wky + WEEKDAY_H && y < wky + WEEKDAY_H + 6 * CELL_H) {
+                if (x < gridPad()) return null; // 左留白负偏移截断为 0 会误判第 0 列（y 守卫对称）
                 int col = (x - gridPad()) / CELL_W;
                 int row = (y - wky - WEEKDAY_H) / CELL_H;
                 if (col >= 0 && col < 7 && row >= 0 && row < 6) {

@@ -707,6 +707,11 @@ public final class AstMessages {
         DEFAULTS.put("a11y.value", "当前值：{0}");
         DEFAULTS.put("a11y.star", "{0} 星");
         DEFAULTS.put("a11y.close", "关闭");
+        // 修复批 B：AstCalendarHeatmap 图例文案键化（zh 少/多 / en Less/More）
+        DEFAULTS.put("heatmap.less", "少");
+        DEFAULTS.put("heatmap.more", "多");
+        // 审查批 A：AstPopover 默认触发钮文案键化（zh 弹出框 / en Popover）
+        DEFAULTS.put("popover.default-trigger", "弹出框");
         DEFAULTS.put("form.validation.async-error", "后台校验执行异常");
         DEFAULTS.put("demo.form.async-section", "异步校验（用户名查重模拟）");
         DEFAULTS.put("demo.form.async-hint", "输入用户名后失焦：同步规则先过，后台 120ms 模拟查重（admin 已占用）");

@@ -1494,6 +1494,12 @@ class AstTableCore extends JComponent {
         int mr = table.convertRowIndexToModel(viewRow);
         if (mr < 0 || bridge.isExpandedRow(mr)) return;
         Object old = cellValueAt(mr, leafCol);
+        // COMBO null 幻影编辑守卫（批 C 修复）：单元格现值不在选项中时编辑器不预选
+        // （getTableCellEditorComponent 里 convertEditorValue 失败 → setSelectedItem(null)），
+        // 用户不做任何选择直接停表（Enter/点击他处）会把 null 经本方法写入——而覆盖层的
+        // null 本就被 cellValueAt 视作"无编辑"（回落模型原值），写它只会留下脏行标记 +
+        // old→null 的撤销单元 + null 值监听通知的幻影。现值非 null 时按无操作取消编辑。
+        if (value == null && old != null) return;
         int raw = bridge.rawRowOf(mr);
         editOverlay.put(((long) raw << 16) | leafCol, value);
         dirtyRawRows.add(raw);   // P3：写覆盖层即脏
@@ -1887,7 +1893,7 @@ class AstTableCore extends JComponent {
      * {@link #themeSync()}（主题切换）、{@link #setStripe(boolean)}、
      * {@link #setHighlightOnHover(boolean)}。
      */
-    private void invalidateRowColorMemo() { rowColorMemoRow = Integer.MIN_VALUE; }
+    void invalidateRowColorMemo() { rowColorMemoRow = Integer.MIN_VALUE; }
 
     /**
      * 数据行是否画底部分隔线（旧规则：非选中、非状态、非斑马行；斑马口径同

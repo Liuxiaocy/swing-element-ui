@@ -141,18 +141,23 @@ public final class ElementTheme {
     }
 
     /**
-     * 在两个颜色之间进行线性插值。
+     * 在两个颜色之间进行线性插值（RGBA 四通道，批 C 修复）。
+     * <p>alpha 通道同步插值（对齐 framework/AstAbstractComponent.lerp 的口径——
+     * 旧实现丢 alpha，两枚带 alpha 的颜色插值结果会瞬间变为不透明）；插值因子
+     * 钳制到 {@code [0, 1]}，越界输入不再外推出通道域外的非法颜色。</p>
      *
      * @param a 起始颜色
      * @param b 目标颜色
-     * @param t 插值因子，范围 {@code [0, 1]}，0 返回 a，1 返回 b
-     * @return 插值后的颜色
+     * @param t 插值因子，钳制到 {@code [0, 1]}，0 返回 a，1 返回 b
+     * @return 插值后的颜色（含插值后的 alpha）
      */
     public static Color lerp(Color a, Color b, float t) {
+        t = Math.max(0f, Math.min(1f, t));
         return new Color(
             lerp(a.getRed(), b.getRed(), t),
             lerp(a.getGreen(), b.getGreen(), t),
-            lerp(a.getBlue(), b.getBlue(), t));
+            lerp(a.getBlue(), b.getBlue(), t),
+            lerp(a.getAlpha(), b.getAlpha(), t));
     }
 
     /**

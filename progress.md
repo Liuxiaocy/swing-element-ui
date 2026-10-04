@@ -417,3 +417,7 @@
 
 - [x] 批次（2026-10-05）：四 agent 并行深读全库产出 1S+20G+16M 清单。修 15 项：GlassPane ESC 窗口过滤（发现 getWindowAncestor(JFrame)=null JDK 细节）、AnimatedPopup invoker 覆盖序+外部 Esc、Calendar/Input/InputNumber(Locale+NaN)/Tabs(setRowStatus memo)/Select(ESC 劫持)/Transfer(主题色滞留)/Sparkline(NaN)/ListPage(页码)。--all 全绿。
 - 备注：轻微级 16 项清单已归档待批量（LineChart 缓存键/CalendarHeatmap Less/More 硬编码/Carousel resize/TimePicker 倒挂/COMBO null/CrudPage 取消/KpiBoard timer/SPC 错位/ChartZoom reset/Funnel 死代码/Cascader setFormValue/Popover 硬编码/Button setSize/DatePicker x 界/Heatmap 命中偏移/relayout 快照态）。
+
+## 全面审查修复批 2（轻微级 21 项清零，2026-10-05）✅ 完成（2026-10-05）
+
+- [x] 批次（2026-10-05）：三 agent 并行 A(7)+B(6)+C(8) 修复全部轻微项（契约守卫/死代码/javadoc 对齐/i18n 遗漏/缓存键/几何守卫/性能门控/幻影编辑），多个修复带定向行为验证（Carousel 重锚/负值柱色宽/COMBO null/SPC 标签/KpiBoard 门控）。invalidateRowColorMemo 可见性补修。--all 全绿（164 + JUnit 32）。**全面审查行动至此 1 严重 + 20 一般 + 21 轻微全部修复，零遗留**。

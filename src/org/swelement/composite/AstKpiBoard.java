@@ -230,7 +230,10 @@ public class AstKpiBoard extends AstContainerComponent {
         stopLiveTimer();
         if (liveSource == null) return;
         liveTimer = new javax.swing.Timer(liveIntervalMs, new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent e) { tickLive(); }
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (!isShowing()) return;   // 批 C 修复：隐藏页不空转（Animator.showingGate 同口径）
+                tickLive();
+            }
         });
         liveTimer.start();
     }
@@ -647,7 +650,8 @@ public class AstKpiBoard extends AstContainerComponent {
         System.out.println("AstKpiBoard self-check OK");
     }
 
-    /** V2-2 实时通道自检（主线程）：间隔 clamp IAE / 周期调用与卡值更新 / 未设标题卡忽略 /
+    /** V2-2 实时通道自检（主线程）：间隔 clamp IAE / 周期调用与卡值更新（挂可见离屏窗口——
+     *  批 C isShowing 门控下隐藏宿主不取值）/ 未设标题卡忽略 / 宿主隐藏门控停跳 /
      *  null 停表计数冻结 / removeNotify 停表 + addNotify 恢复。禁动画使落值确定（⑸ 同款）。 */
     private void runLiveSourceSelfCheck() {
         final KpiValueSupplier dummy = new KpiValueSupplier() {
@@ -664,11 +668,22 @@ public class AstKpiBoard extends AstContainerComponent {
         org.swelement.core.Animator.setAnimationsEnabled(false);
         try {
             // ---- 周期调用与卡值更新：等 ≥2 个周期断言计数与卡值；未设标题卡不被问/不更新 ----
+            // （批 C isShowing 门控后本段须挂可见窗口驱动——与下方 removeNotify 段同款环境；
+            //  窗口挪屏幕外，不闪窗抢焦点，AstSelect 自检同款）
             final java.util.concurrent.atomic.AtomicInteger calls =
                     new java.util.concurrent.atomic.AtomicInteger();
             final AstKpiBoard lb = new AstKpiBoard(2);
             lb.addKpi(new KpiCardSpec("产量").value(0));
             lb.addKpi(new KpiCardSpec(null).value(0));   // 未设标题卡：不参与取值（安全忽略）
+            final javax.swing.JFrame[] host0 = new javax.swing.JFrame[1];
+            runEdt(new Runnable() { public void run() {
+                host0[0] = new javax.swing.JFrame("KpiBoard live SC tick");
+                host0[0].setDefaultCloseOperation(javax.swing.JFrame.DISPOSE_ON_CLOSE);
+                host0[0].getContentPane().add(lb);
+                host0[0].setSize(420, 220);
+                host0[0].setLocation(-3000, -3000);
+                host0[0].setVisible(true);
+            }});
             lb.setLiveSource(new KpiValueSupplier() {
                 public double currentValue(String cardTitle) {
                     calls.incrementAndGet();
@@ -682,12 +697,22 @@ public class AstKpiBoard extends AstContainerComponent {
             assert statisticOf(lb.cards.get(1)).getDisplayed() == 0d
                     : "未设标题卡不应被更新（返回值安全忽略）";
 
+            // ---- 宿主窗口隐藏 → 门控停跳（批 C：隐藏页不空转，Animator.showingGate 同口径；
+            //      隐藏不触发 removeNotify，正是门控要堵的「隐藏但未摘除」形态）----
+            runEdt(new Runnable() { public void run() { host0[0].setVisible(false); }});
+            int hiddenFrozen = calls.get();
+            sleepQuietly(450);
+            assert calls.get() == hiddenFrozen
+                    : "宿主隐藏后应停止取值（isShowing 门控）, +" + (calls.get() - hiddenFrozen);
+            runEdt(new Runnable() { public void run() { host0[0].setVisible(true); }});
+
             // ---- null 停表：计数冻结 ----
             lb.setLiveSource(null, 0);
             int frozen = calls.get();
             sleepQuietly(450);
             assert calls.get() == frozen
                     : "setLiveSource(null,0) 后计数应冻结, +" + (calls.get() - frozen);
+            runEdt(new Runnable() { public void run() { host0[0].dispose(); }});
 
             // ---- removeNotify 停表（AstIcon 自旋生命周期先例）+ addNotify 恢复 ----
             final java.util.concurrent.atomic.AtomicInteger calls2 =

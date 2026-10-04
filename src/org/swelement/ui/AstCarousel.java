@@ -249,6 +249,42 @@ public class AstCarousel extends AstInteractiveComponent {
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
     /**
+     * 宽度变化后重锚 slide 动画通道的像素偏移。
+     *
+     * <p>goTo 把「页索引 × 当时宽度」的像素偏移写入 slide 通道，paint 按当前宽度铺条带——
+     * resize 后通道里的旧宽偏移按新宽换算即错位（可见区落在两页之间）。宽度变化时若
+     * slide 动画在跑或当前偏移非零，直接跳到当前页的精确偏移 {@code -current × 新宽}。</p>
+     *
+     * <p>跳变经 {@code anim.go("slide", target, target)}（零距离动画）而非 setProgress：
+     * 后者按 0..1 进度语义钳制，负像素偏移会被截为 0；零距离 go 立即落终值并经通道
+     * update() 写回进度映射（动画禁用时同步落值）。</p>
+     *
+     * @param oldW 变更前宽度
+     * @param newW 变更后宽度
+     */
+    private void reanchorSlideOffset(int oldW, int newW) {
+        if (newW <= 0 || newW == oldW) return;
+        org.swelement.core.Animator slide = anim.get("slide");
+        float offset = anim.getProgress("slide");
+        if ((slide != null && slide.isRunning()) || offset != 0f) {
+            float target = -(float) current * newW;
+            anim.go("slide", target, target);
+        }
+    }
+
+    @Override public void setSize(int width, int height) {
+        int oldW = getWidth();
+        super.setSize(width, height);
+        reanchorSlideOffset(oldW, getWidth());
+    }
+
+    @Override public void setBounds(int x, int y, int width, int height) {
+        int oldW = getWidth();
+        super.setBounds(x, y, width, height);
+        reanchorSlideOffset(oldW, getWidth());
+    }
+
+    /**
      * 活动指示点 ink：primary 派生到对主题标准面 ≥3.0:1（WCAG 1.4.11 非文字对比度）。
      * <p>活动点是「当前页」状态的唯一图形载体；对照面取 fillBase（浅色主题最不利标准面），
      * 对 WHITE 自动达标。幻灯片内容为用户自绘（任意像素），不在组件可控范围内。
