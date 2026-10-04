@@ -305,13 +305,13 @@ public class AstTransfer extends AstContainerComponent {
     private JComponent buildCenterPanel() {
         JPanel p = new JPanel(); p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS)); p.setOpaque(false);
         p.add(Box.createVerticalGlue());
-        toRightBtn = new AstButton(toRightText, AstButton.PRIMARY, false);
+        toRightBtn = new AstButton(toRightText, AstButton.Type.PRIMARY, false);
         sizeButton(toRightBtn, toRightText);
         toRightBtn.setAlignmentX(Component.CENTER_ALIGNMENT);
         toRightBtn.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { moveRight(); }});
         p.add(toRightBtn);
         p.add(Box.createVerticalStrut(12));
-        toLeftBtn = new AstButton(toLeftText, AstButton.DEFAULT, false);
+        toLeftBtn = new AstButton(toLeftText, AstButton.Type.DEFAULT, false);
         sizeButton(toLeftBtn, toLeftText);
         toLeftBtn.setAlignmentX(Component.CENTER_ALIGNMENT);
         toLeftBtn.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { moveLeft(); }});

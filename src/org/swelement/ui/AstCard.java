@@ -508,8 +508,8 @@ public class AstCard extends AstDisplayComponent {
         JLabel line2 = new JLabel("邮箱：zhangsan@example.com"); line2.setForeground(ThemeManager.getCurrent().getTextRegular());
         body.add(line1); body.add(Box.createVerticalStrut(6)); body.add(line2);
         c.setContent(body);
-        c.addHeaderAction(new AstButton("编辑", AstButton.DEFAULT, false));
-        c.addHeaderAction(new AstButton("删除", AstButton.DANGER, false));
+        c.addHeaderAction(new AstButton("编辑", AstButton.Type.DEFAULT, false));
+        c.addHeaderAction(new AstButton("删除", AstButton.Type.DANGER, false));
         final Throwable[] err = {null};
         try {
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {

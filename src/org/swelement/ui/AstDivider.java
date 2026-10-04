@@ -19,15 +19,35 @@ import java.awt.*;
  * 对比度由 assertContrast 校验（仅水平带文字模式）。
  */
 public class AstDivider extends AstDisplayComponent {
-    /** 水平方向常量。 */
+    /**
+     * 分割线方向（M3-12 常量体系统一）：枚举序数与旧 int 常量严格一致——注意本类
+     * 值序 {@code HORIZONTAL=0 / VERTICAL=1}，与 AstContainer.Direction 相反
+     * （各按本文件旧值定义，不跨组件对齐）；旧 int 调用经 deprecated 构造通道继续
+     * 可用；一致性由 selfCheck 逐值断言守护（int 常量须保持字面值：绘制分支与
+     * switch-case 依赖编译期常量，不能取 ordinal()）。
+     */
+    public enum Direction { HORIZONTAL, VERTICAL }
+
+    /**
+     * 文字对齐方式（M3-12 常量体系统一）：枚举序数与旧 ALIGN_* 常量严格一致
+     * （{@code Alignment.LEFT.ordinal() == ALIGN_LEFT == 0}）。
+     */
+    public enum Alignment { LEFT, CENTER, RIGHT }
+
+    /** 水平方向常量。@deprecated 用 {@link Direction#HORIZONTAL}。 */
+    @Deprecated
     public static final int HORIZONTAL = 0;
-    /** 垂直方向常量。 */
+    /** 垂直方向常量。@deprecated 用 {@link Direction#VERTICAL}。 */
+    @Deprecated
     public static final int VERTICAL = 1;
-    /** 左对齐常量。 */
+    /** 左对齐常量。@deprecated 用 {@link Alignment#LEFT}。 */
+    @Deprecated
     public static final int ALIGN_LEFT = 0;
-    /** 居中对齐常量。 */
+    /** 居中对齐常量。@deprecated 用 {@link Alignment#CENTER}。 */
+    @Deprecated
     public static final int ALIGN_CENTER = 1;
-    /** 右对齐常量。 */
+    /** 右对齐常量。@deprecated 用 {@link Alignment#RIGHT}。 */
+    @Deprecated
     public static final int ALIGN_RIGHT = 2;
 
     /** 分割线方向（HORIZONTAL 或 VERTICAL）。 */
@@ -44,10 +64,41 @@ public class AstDivider extends AstDisplayComponent {
     private Color textColor;
 
     /**
+     * 创建水平或垂直方向的分割线（推荐入口），无文字，居中对齐。
+     *
+     * @param direction 方向枚举（null 按 {@link Direction#HORIZONTAL} 处理）
+     */
+    public AstDivider(Direction direction) { this(direction, null, Alignment.CENTER); }
+
+    /**
+     * 创建带文字的水平分割线（推荐入口），居中对齐。
+     *
+     * @param direction 方向枚举
+     * @param text      分割线上的文字
+     */
+    public AstDivider(Direction direction, String text) { this(direction, text, Alignment.CENTER); }
+
+    /**
+     * 创建指定方向、文字和对齐方式的分割线（推荐入口：类型安全的枚举通道）。
+     *
+     * @param direction 方向枚举（null 按 {@link Direction#HORIZONTAL} 处理）
+     * @param text      分割线上的文字（可为 null，表示纯线条无文字）
+     * @param align     对齐枚举（null 按 {@link Alignment#CENTER} 处理）
+     */
+    public AstDivider(Direction direction, String text, Alignment align) {
+        this(direction == null ? Direction.HORIZONTAL.ordinal() : direction.ordinal(),
+                text,
+                align == null ? Alignment.CENTER.ordinal() : align.ordinal());
+    }
+
+    /**
      * 创建水平或垂直方向的分割线，无文字，居中对齐。
      *
      * @param direction 方向，仅接受 {@link #HORIZONTAL} 或 {@link #VERTICAL}
+     * @deprecated 用 {@link #AstDivider(Direction)}（M3-12 常量枚举统一；
+     *             int 值 = Direction/Alignment 序数，两通道行为逐位一致）
      */
+    @Deprecated
     public AstDivider(int direction) { this(direction, null, ALIGN_CENTER); }
 
     /**
@@ -55,7 +106,10 @@ public class AstDivider extends AstDisplayComponent {
      *
      * @param direction 方向
      * @param text      分割线上的文字
+     * @deprecated 用 {@link #AstDivider(Direction, String)}（M3-12 常量枚举统一；
+     *             int 值 = Direction/Alignment 序数，两通道行为逐位一致）
      */
+    @Deprecated
     public AstDivider(int direction, String text) { this(direction, text, ALIGN_CENTER); }
 
     /**
@@ -65,7 +119,10 @@ public class AstDivider extends AstDisplayComponent {
      * @param text      分割线上的文字（可为 null，表示纯线条无文字）
      * @param align     对齐方式，接受 {@link #ALIGN_LEFT}、{@link #ALIGN_CENTER} 或 {@link #ALIGN_RIGHT}
      * @throws IllegalArgumentException 当 direction 或 align 不合法时
+     * @deprecated 用 {@link #AstDivider(Direction, String, Alignment)}（M3-12 常量枚举统一；
+     *             int 值 = Direction/Alignment 序数，两通道行为逐位一致）
      */
+    @Deprecated
     public AstDivider(int direction, String text, int align) {
         if (direction != HORIZONTAL && direction != VERTICAL)
             throw new IllegalArgumentException("direction must be HORIZONTAL or VERTICAL");
@@ -92,11 +149,23 @@ public class AstDivider extends AstDisplayComponent {
     public void setText(String t) { this.text = t; repaint(); }
 
     /**
+     * 设置文字对齐方式（推荐入口：类型安全的对齐枚举）。
+     *
+     * @param a 对齐枚举（null 按 {@link Alignment#CENTER} 处理）
+     */
+    public void setAlign(Alignment a) {
+        setAlign(a == null ? Alignment.CENTER.ordinal() : a.ordinal());
+    }
+
+    /**
      * 设置文字对齐方式。
      *
      * @param a 对齐方式，接受 {@link #ALIGN_LEFT}、{@link #ALIGN_CENTER} 或 {@link #ALIGN_RIGHT}
      * @throws IllegalArgumentException 当 a 不合法时
+     * @deprecated 用 {@link #setAlign(Alignment)}（M3-12 常量枚举统一；
+     *             int 值 = Alignment 序数，两通道行为逐位一致）
      */
+    @Deprecated
     public void setAlign(int a) {
         if (a != ALIGN_LEFT && a != ALIGN_CENTER && a != ALIGN_RIGHT)
             throw new IllegalArgumentException("align must be ALIGN_LEFT/CENTER/RIGHT");
@@ -248,6 +317,13 @@ public class AstDivider extends AstDisplayComponent {
      */
     @Override
     protected void selfCheck() {
+        // M3-12 枚举⇄int 常量逐值一致（int 保持字面量，绘制分支依赖编译期常量，漂移在此拦截）
+        assert Direction.values().length == 2 && Direction.HORIZONTAL.ordinal() == HORIZONTAL
+                && Direction.VERTICAL.ordinal() == VERTICAL
+                : "Direction 枚举序数须与旧 int 常量一致（本类 HORIZONTAL=0/VERTICAL=1，勿与 AstContainer 跨组件对齐）";
+        assert Alignment.values().length == 3 && Alignment.LEFT.ordinal() == ALIGN_LEFT
+                && Alignment.CENTER.ordinal() == ALIGN_CENTER
+                && Alignment.RIGHT.ordinal() == ALIGN_RIGHT : "Alignment 枚举序数须与旧 int 常量一致";
         boolean threw = false;
         try { new AstDivider(9); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "bad direction"; threw = false;

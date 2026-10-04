@@ -101,9 +101,9 @@ public class AstDropdown extends AstInteractiveComponent {
         this.dir = dir;
         // 评审批 D：触发器「▾」文本字符箭头 → AstButton 右置矢量 caret 图标
         //（与 AstSelect 手绘矢量箭头风格统一；AstButton 对 AstIcon 自动跟随按钮前景色）
-        this.invoker = new AstButton(invokerLabel, AstButton.PRIMARY, false);
+        this.invoker = new AstButton(invokerLabel, AstButton.Type.PRIMARY, false);
         this.invoker.setIcon(new AstIcon(AstIcon.Type.CARET_DOWN, Color.WHITE, 16));
-        this.invoker.setIconPosition(AstButton.ICON_RIGHT);
+        this.invoker.setIconPosition(AstButton.IconSide.RIGHT);
         this.popup = new AnimatedPopup();
         // 菜单内容与弹层边缘留白（间距 S3：上下 6→8 = getSpaceSm()，菜单项不贴弹层顶/底边）：
         // 左/右为 0 —— 菜单项行自带 16px 左右内距（ROW_PAD_X）。

@@ -55,9 +55,19 @@ import java.util.List;
  * </ul>
  */
 public class AstMenu extends AstInteractiveComponent {
-    /** 水平模式常量。 */
+    /**
+     * 菜单模式（M3-12 常量体系统一）：枚举序数与旧 int 常量严格一致
+     * （{@code Mode.HORIZONTAL.ordinal() == MODE_HORIZONTAL == 0}），旧 int 调用经
+     * {@link #setMode(int)} deprecated 通道继续可用；一致性由 selfCheck 逐值断言守护
+     * （int 常量须保持字面值：绘制/键盘分支依赖编译期常量，不能取 ordinal()）。
+     */
+    public enum Mode { HORIZONTAL, VERTICAL }
+
+    /** 水平模式常量。@deprecated 用 {@link Mode#HORIZONTAL}。 */
+    @Deprecated
     public static final int MODE_HORIZONTAL = 0;
-    /** 竖向模式常量。 */
+    /** 竖向模式常量。@deprecated 用 {@link Mode#VERTICAL}。 */
+    @Deprecated
     public static final int MODE_VERTICAL = 1;
 
     /** 水平模式顶栏行高（px）。 */
@@ -490,11 +500,23 @@ public class AstMenu extends AstInteractiveComponent {
     }
 
     /**
+     * 设置菜单模式（推荐入口：类型安全的模式枚举）。
+     *
+     * @param m 模式枚举（null 按 {@link Mode#HORIZONTAL} 处理）
+     */
+    public void setMode(Mode m) {
+        setMode(m == null ? Mode.HORIZONTAL.ordinal() : m.ordinal());
+    }
+
+    /**
      * 设置菜单模式。
      *
      * @param m {@link #MODE_HORIZONTAL} 或 {@link #MODE_VERTICAL}
      * @throws IllegalArgumentException 非法模式值时抛出
+     * @deprecated 用 {@link #setMode(Mode)}（M3-12 常量枚举统一；
+     *             int 值 = Mode 序数，两通道行为逐位一致）
      */
+    @Deprecated
     public void setMode(int m) {
         if (m != MODE_HORIZONTAL && m != MODE_VERTICAL) throw new IllegalArgumentException("invalid mode: " + m);
         this.mode = m;
@@ -1004,6 +1026,10 @@ public class AstMenu extends AstInteractiveComponent {
      */
     @Override
     protected void selfCheck() {
+        // M3-12 枚举⇄int 常量逐值一致（int 保持字面量，绘制/键盘分支依赖编译期常量，漂移在此拦截）
+        assert Mode.values().length == 2 && Mode.HORIZONTAL.ordinal() == MODE_HORIZONTAL
+                && Mode.VERTICAL.ordinal() == MODE_VERTICAL
+                : "Mode 枚举序数须与旧 int 常量一致（HORIZONTAL=0/VERTICAL=1）";
         // activeFill light 历史字面值回归钉（原 ACTIVE_FILL 常量迁 map token）
         String savedMenuAfTheme = theme().getName();
         try {

@@ -222,7 +222,8 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     /** 档位 → 多选标签尺寸：档位越高标签越大，小档位统一取 SMALL 以免撑破输入框高度。 */
     private static final int[] TIER_TAG = {AstTag.SIZE_DEFAULT, AstTag.SIZE_SMALL, AstTag.SIZE_SMALL};
     /** 多选已选项标签配色：INFO + light（浅灰底深灰字，与输入框白底协调且对比度达标）。 */
-    private static final int TAG_TYPE = AstTag.INFO, TAG_EFFECT = AstTag.EFFECT_LIGHT;
+    private static final AstTag.Type TAG_TYPE = AstTag.Type.INFO;
+    private static final AstTag.Effect TAG_EFFECT = AstTag.Effect.LIGHT;
     private int tier = SIZE_DEFAULT;
 
     /**

@@ -43,9 +43,19 @@ import java.awt.geom.RoundRectangle2D;
  * </ul>
  */
 public class AstAlert extends AstContainerComponent {
-    /** 告警类型常量：成功。 */
-    public static final int SUCCESS = 0, /** 告警类型常量：警告。 */ WARNING = 1,
-        /** 告警类型常量：信息。 */ INFO = 2, /** 告警类型常量：错误。 */ ERROR = 3;
+    /**
+     * 告警类型（M3-12 常量体系统一）：枚举序数与旧 int 常量严格一致
+     * （{@code Type.ERROR.ordinal() == ERROR == 3}），旧 int 调用经
+     * {@link #AstAlert(int, String, String, boolean)} deprecated 通道继续可用；
+     * 一致性由 selfCheck 逐值断言守护（int 常量须保持字面值：switch-case 依赖
+     * 编译期常量，不能取 ordinal()）。
+     */
+    public enum Type { SUCCESS, WARNING, INFO, ERROR }
+
+    /** 告警类型常量：成功。@deprecated 用 {@link Type#SUCCESS}。 */
+    @Deprecated
+    public static final int SUCCESS = 0, /** 告警类型常量：警告。@deprecated 用 {@link Type#WARNING}。 */ WARNING = 1,
+        /** 告警类型常量：信息。@deprecated 用 {@link Type#INFO}。 */ INFO = 2, /** 告警类型常量：错误。@deprecated 用 {@link Type#ERROR}。 */ ERROR = 3;
 
     /**
      * 四种告警类型的背景 tint（S-1 token 化）：{@code lerp(类型语义色, fillBlank, 0.9)} 派生。
@@ -151,13 +161,28 @@ public class AstAlert extends AstContainerComponent {
     }
 
     /**
+     * 构造告警提示组件（推荐入口：类型安全的 {@link Type} 枚举）。
+     *
+     * @param type    告警类型枚举（null 按 {@link Type#SUCCESS} 处理）
+     * @param title   标题文本
+     * @param desc    描述文本，传入 {@code null} 时使用精简模式（仅显示标题，高度 36px）
+     * @param closable 是否显示关闭按钮，点击关闭按钮后可触发退场动画
+     */
+    public AstAlert(Type type, String title, String desc, boolean closable) {
+        this((type == null ? Type.SUCCESS : type).ordinal(), title, desc, closable);
+    }
+
+    /**
      * 构造告警提示组件。
      *
      * @param type    告警类型，使用 {@link #SUCCESS}、{@link #WARNING}、{@link #INFO}、{@link #ERROR} 常量
      * @param title   标题文本
      * @param desc    描述文本，传入 {@code null} 时使用精简模式（仅显示标题，高度 36px）
      * @param closable 是否显示关闭按钮，点击关闭按钮后可触发退场动画
+     * @deprecated 用 {@link #AstAlert(Type, String, String, boolean)}（M3-12 常量枚举统一；
+     *             int 值 = Type 序数，两通道行为逐位一致）
      */
+    @Deprecated
     public AstAlert(int type, String title, String desc, boolean closable) {
         this.type = type;
         this.title = title;
@@ -368,6 +393,10 @@ public class AstAlert extends AstContainerComponent {
      */
     @Override
     protected void selfCheck() {
+        // M3-12 枚举⇄int 常量逐值一致（int 保持字面量供 switch-case，漂移在此拦截）
+        assert Type.values().length == 4 && Type.SUCCESS.ordinal() == SUCCESS
+                && Type.WARNING.ordinal() == WARNING && Type.INFO.ordinal() == INFO
+                && Type.ERROR.ordinal() == ERROR : "Type 枚举序数须与旧 int 常量一致";
         // S-10 时长 token：入场 = slow 档、退场 = base 档
         assert anim.get("in").getBaseDurationMs() == theme().getAnimSlow()
                 : "Alert in 时长应为 slow 档, got " + anim.get("in").getBaseDurationMs();

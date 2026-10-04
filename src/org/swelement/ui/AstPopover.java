@@ -76,7 +76,7 @@ public class AstPopover extends AstAbstractComponent {
         this.popup = new AnimatedPopup();
         popup.setDismissListener(new Runnable() { public void run() { open = false; }});
         AnimatedPopup.registerGlobal(popup, AnimatedPopup.PopupLayer.POPUP);
-        AstButton invokerBtn = new AstButton(triggerText == null ? "Popover" : triggerText, AstButton.DEFAULT, false);
+        AstButton invokerBtn = new AstButton(triggerText == null ? "Popover" : triggerText, AstButton.Type.DEFAULT, false);
         this.invokerComp = invokerBtn;
         installInvoker(invokerBtn, true);
         setLayout(new BorderLayout());

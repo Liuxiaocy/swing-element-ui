@@ -28,11 +28,22 @@ import java.util.List;
  * 故表单校验方法命名为 validateForm() 以避免返回类型冲突。
  */
 public class AstForm extends AstContainerComponent {
-    /** 标签位于字段左侧。 */
+    /**
+     * 标签位置（M3-12 常量体系统一）：枚举序数与旧 POS_* 常量严格一致
+     * （{@code LabelPosition.LEFT.ordinal() == POS_LEFT == 0}），旧 int 调用经
+     * {@link #setLabelPosition(int)} deprecated 通道继续可用；一致性由 selfCheck 逐值
+     * 断言守护（int 常量须保持字面值：布局分支依赖编译期常量，不能取 ordinal()）。
+     */
+    public enum LabelPosition { LEFT, TOP, RIGHT }
+
+    /** 标签位于字段左侧。@deprecated 用 {@link LabelPosition#LEFT}。 */
+    @Deprecated
     public static final int POS_LEFT = 0;
-    /** 标签位于字段上方。 */
+    /** 标签位于字段上方。@deprecated 用 {@link LabelPosition#TOP}。 */
+    @Deprecated
     public static final int POS_TOP = 1;
-    /** 标签位于字段右侧。 */
+    /** 标签位于字段右侧。@deprecated 用 {@link LabelPosition#RIGHT}。 */
+    @Deprecated
     public static final int POS_RIGHT = 2;
     /** 标签位置（POS_LEFT / POS_TOP / POS_RIGHT）。 */
     private int labelPosition = POS_LEFT;
@@ -520,11 +531,23 @@ public class AstForm extends AstContainerComponent {
     }
 
     /**
+     * 设置标签位置（推荐入口：类型安全的标签位置枚举）。
+     *
+     * @param p 标签位置枚举（null 按 {@link LabelPosition#LEFT} 处理）
+     */
+    public void setLabelPosition(LabelPosition p) {
+        setLabelPosition(p == null ? LabelPosition.LEFT.ordinal() : p.ordinal());
+    }
+
+    /**
      * 设置标签位置。
      *
      * @param p 位置常量，接受 {@link #POS_LEFT}、{@link #POS_TOP} 或 {@link #POS_RIGHT}
      * @throws IllegalArgumentException 当 p 不合法时
+     * @deprecated 用 {@link #setLabelPosition(LabelPosition)}（M3-12 常量枚举统一；
+     *             int 值 = LabelPosition 序数，两通道行为逐位一致）
      */
+    @Deprecated
     public void setLabelPosition(int p) {
         if (p < POS_LEFT || p > POS_RIGHT) throw new IllegalArgumentException("label position");
         this.labelPosition = p;
@@ -1182,6 +1205,11 @@ public class AstForm extends AstContainerComponent {
      */
     @Override
     protected void selfCheck() {
+        // M3-12 枚举⇄int 常量逐值一致（int 保持字面量，布局分支依赖编译期常量，漂移在此拦截）
+        assert LabelPosition.values().length == 3 && LabelPosition.LEFT.ordinal() == POS_LEFT
+                && LabelPosition.TOP.ordinal() == POS_TOP
+                && LabelPosition.RIGHT.ordinal() == POS_RIGHT
+                : "LabelPosition 枚举序数须与旧 int 常量一致";
         // Null guards
         boolean threw = false;
         AstForm f0 = this;

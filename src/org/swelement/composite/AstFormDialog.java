@@ -332,7 +332,7 @@ public class AstFormDialog {
             cardOkButton = findOkButton(card);
             Container footer = cardOkButton != null ? cardOkButton.getParent() : null;
             if (cardOkButton != null && footer != null) {
-                prevButton = new AstButton(AstMessages.get("formdialog.step.prev"), AstButton.DEFAULT, false);
+                prevButton = new AstButton(AstMessages.get("formdialog.step.prev"), AstButton.Type.DEFAULT, false);
                 prevButton.addActionListener(new java.awt.event.ActionListener() {
                     public void actionPerformed(java.awt.event.ActionEvent e) {
                         if (currentStep > 0) applyStep(currentStep - 1);   // 回退不校验，数据保留
@@ -533,7 +533,7 @@ public class AstFormDialog {
         q.add(card);
         while (!q.isEmpty()) {
             Component c = q.poll();
-            if (c instanceof AstButton && ((AstButton) c).getType() == AstButton.PRIMARY) return (AstButton) c;
+            if (c instanceof AstButton && ((AstButton) c).getType() == AstButton.Type.PRIMARY.ordinal()) return (AstButton) c;
             if (c instanceof Container) {
                 for (Component ch : ((Container) c).getComponents()) q.add(ch);
             }
@@ -1039,7 +1039,7 @@ public class AstFormDialog {
         q.add(card);
         while (!q.isEmpty()) {
             Component c = q.poll();
-            if (c instanceof AstButton && ((AstButton) c).getType() == AstButton.DEFAULT) {
+            if (c instanceof AstButton && ((AstButton) c).getType() == AstButton.Type.DEFAULT.ordinal()) {
                 ((AstButton) c).doClick();
                 return;
             }

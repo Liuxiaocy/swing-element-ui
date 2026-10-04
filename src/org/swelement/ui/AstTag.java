@@ -32,22 +32,45 @@ import java.awt.event.MouseEvent;
  * - 对比度：light/plain 模式下文字使用 DEEP_FG 深色变体，与对应背景对比度 &gt;= 4.5:1（WCAG AA）。
  */
 public class AstTag extends AstDisplayComponent {
-    /** 主题类型：蓝色 */
+    /**
+     * 标签类型（M3-12 常量体系统一）：枚举序数与旧 int 常量严格一致
+     * （{@code Type.PRIMARY.ordinal() == PRIMARY == 0}），旧 int 调用经
+     * {@link #AstTag(String, int, boolean)} deprecated 通道继续可用；一致性由 selfCheck
+     * 逐值断言守护（int 常量须保持字面值：switch-case 依赖编译期常量，不能取 ordinal()）。
+     */
+    public enum Type { PRIMARY, SUCCESS, WARNING, DANGER, INFO }
+
+    /**
+     * 标签样式（M3-12 常量体系统一）：枚举序数与旧 EFFECT_* 常量严格一致
+     * （{@code Effect.PLAIN.ordinal() == EFFECT_PLAIN == 2}），旧 int 调用经
+     * {@link #setEffect(int)} deprecated 通道继续可用；一致性由 selfCheck 逐值断言守护。
+     */
+    public enum Effect { DARK, LIGHT, PLAIN }
+
+    /** 主题类型：蓝色。@deprecated 用 {@link Type#PRIMARY}。 */
+    @Deprecated
     public static final int PRIMARY = 0;
-    /** 主题类型：绿色 */
+    /** 主题类型：绿色。@deprecated 用 {@link Type#SUCCESS}。 */
+    @Deprecated
     public static final int SUCCESS = 1;
-    /** 主题类型：橙色 */
+    /** 主题类型：橙色。@deprecated 用 {@link Type#WARNING}。 */
+    @Deprecated
     public static final int WARNING = 2;
-    /** 主题类型：红色 */
+    /** 主题类型：红色。@deprecated 用 {@link Type#DANGER}。 */
+    @Deprecated
     public static final int DANGER = 3;
-    /** 主题类型：灰色 */
+    /** 主题类型：灰色。@deprecated 用 {@link Type#INFO}。 */
+    @Deprecated
     public static final int INFO = 4;
 
-    /** 样式：深色实底白字 */
+    /** 样式：深色实底白字。@deprecated 用 {@link Effect#DARK}。 */
+    @Deprecated
     public static final int EFFECT_DARK = 0;
-    /** 样式：浅色背景 + 深色文字 + 浅色边框（默认） */
+    /** 样式：浅色背景 + 深色文字 + 浅色边框（默认）。@deprecated 用 {@link Effect#LIGHT}。 */
+    @Deprecated
     public static final int EFFECT_LIGHT = 1;
-    /** 样式：页面底色芯片（light=白，dark=fillBlank）+ 类型色文字/边框 */
+    /** 样式：页面底色芯片（light=白，dark=fillBlank）+ 类型色文字/边框。@deprecated 用 {@link Effect#PLAIN}。 */
+    @Deprecated
     public static final int EFFECT_PLAIN = 2;
 
     /** 尺寸：大（主题 base 档 16） */
@@ -103,12 +126,26 @@ public class AstTag extends AstDisplayComponent {
     private String text;
 
     /**
+     * 构造一个标签（推荐入口：类型安全的 {@link Type} 枚举）。
+     *
+     * @param text     标签文本
+     * @param type     类型枚举（null 按 {@link Type#PRIMARY} 处理）
+     * @param closable 是否可关闭
+     */
+    public AstTag(String text, Type type, boolean closable) {
+        this(text, (type == null ? Type.PRIMARY : type).ordinal(), closable);
+    }
+
+    /**
      * 构造一个标签。
      *
      * @param text     标签文本
      * @param type     类型，{@link #PRIMARY} / {@link #SUCCESS} / {@link #WARNING} / {@link #DANGER} / {@link #INFO}
      * @param closable 是否可关闭
+     * @deprecated 用 {@link #AstTag(String, Type, boolean)}（M3-12 常量枚举统一；
+     *             int 值 = Type 序数，两通道行为逐位一致）
      */
+    @Deprecated
     public AstTag(String text, int type, boolean closable) {
         this.text = text;
         this.type = type;
@@ -187,10 +224,21 @@ public class AstTag extends AstDisplayComponent {
     }
 
     /**
+     * 设置样式（推荐入口：类型安全的 {@link Effect} 枚举）。
+     *
+     * @param effect 样式枚举（null 按 {@link Effect#LIGHT} 处理）
+     */
+    public void setEffect(Effect effect) {
+        setEffect((effect == null ? Effect.LIGHT : effect).ordinal());
+    }
+
+    /**
      * 设置样式。
      *
      * @param effect 样式常量，{@link #EFFECT_DARK} / {@link #EFFECT_LIGHT} / {@link #EFFECT_PLAIN}
+     * @deprecated 用 {@link #setEffect(Effect)}（M3-12 常量枚举统一；int 值 = Effect 序数）
      */
+    @Deprecated
     public void setEffect(int effect) {
         this.effect = effect;
         updateCloseColors();
@@ -385,6 +433,14 @@ public class AstTag extends AstDisplayComponent {
     /** 自检：验证对比度、预禁用状态同步、preferredSize 尊重、尺寸三档、关闭按钮位置、点击关闭回调等。 */
     @Override
     protected void selfCheck() {
+        // M3-12 枚举⇄int 常量逐值一致（int 保持字面量供 switch-case，漂移在此拦截）
+        assert Type.values().length == 5 && Type.PRIMARY.ordinal() == PRIMARY
+                && Type.SUCCESS.ordinal() == SUCCESS && Type.WARNING.ordinal() == WARNING
+                && Type.DANGER.ordinal() == DANGER && Type.INFO.ordinal() == INFO
+                : "Type 枚举序数须与旧 int 常量一致";
+        assert Effect.values().length == 3 && Effect.DARK.ordinal() == EFFECT_DARK
+                && Effect.LIGHT.ordinal() == EFFECT_LIGHT && Effect.PLAIN.ordinal() == EFFECT_PLAIN
+                : "Effect 枚举序数须与旧 int 常量一致";
         // 对比度：light 与 plain 各 type 深色文字变体 vs 对应背景
         for (int t = 0; t < 5; t++) {
             assertContrast(DEEP_FG[t], LIGHT_BG[t], "tag light type=" + t);

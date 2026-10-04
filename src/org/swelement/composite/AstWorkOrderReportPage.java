@@ -320,7 +320,7 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
         woSection.add(woEmpty);
 
         // ---- 中部报工表单（按钮先建，表单重建时复用）----
-        submitBtn = new AstButton(AstMessages.get("woreport.form.submit"), AstButton.PRIMARY, false);
+        submitBtn = new AstButton(AstMessages.get("woreport.form.submit"), AstButton.Type.PRIMARY, false);
         submitBtn.setEnabled(false);               // 未设工单禁用（类注释「未设工单」裁定）
         submitBtn.addActionListener(new ActionListener() {
             @Override public void actionPerformed(ActionEvent e) { onSubmitReport(); }
@@ -664,7 +664,7 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
         assert getSummary().getTotal() == 0 : "初态汇总应全零";
         assert woEmpty.isVisible() && !woPanel.isVisible() : "未设工单应占位可见/卡隐藏";
         assert !submitBtn.isEnabled() : "未设工单报工按钮应禁用（裁定）";
-        assert submitBtn.getType() == AstButton.PRIMARY : "报工按钮应为 PRIMARY";
+        assert submitBtn.getType() == AstButton.Type.PRIMARY.ordinal() : "报工按钮应为 PRIMARY";
         assert woInfo.getItemCount() == 0 : "未设工单卡四项应空";
         // 下拉未配置：单占位项
         org.swelement.ui.AstSelect stSel =
@@ -889,7 +889,7 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
         q.add(root);
         while (!q.isEmpty()) {
             Component c = q.poll();
-            if (c instanceof AstButton && ((AstButton) c).getType() == AstButton.PRIMARY) {
+            if (c instanceof AstButton && ((AstButton) c).getType() == AstButton.Type.PRIMARY.ordinal()) {
                 return (AstButton) c;
             }
             if (c instanceof Container) {

@@ -1268,8 +1268,8 @@ class AstTableCore extends JComponent {
         final AstInput input = new AstInput(AstMessages.get("table.filter.contains"));
         String cur = filterQueries.get(leaf);
         input.setText(cur == null ? "" : cur);   // ① 预填当前 query
-        final AstButton ok = new AstButton(AstMessages.get("messagebox.button.ok"), AstButton.PRIMARY, false);
-        final AstButton clear = new AstButton(AstMessages.get("table.filter.clear"), AstButton.DEFAULT, false);
+        final AstButton ok = new AstButton(AstMessages.get("messagebox.button.ok"), AstButton.Type.PRIMARY, false);
+        final AstButton clear = new AstButton(AstMessages.get("table.filter.clear"), AstButton.Type.DEFAULT, false);
         Runnable commit = new Runnable() { public void run() {
             setFilter(leaf, input.getText());   // ② 空文本 = 清除该列条件（内核既有语义）
             closeFilterPopover();

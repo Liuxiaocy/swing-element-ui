@@ -527,7 +527,7 @@ public class AstTimePicker extends AstInteractiveComponent {
         static JComponent buildConfirmFooter(final Callback cb) {
             JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 8));
             footer.setOpaque(false);
-            AstButton confirm = new AstButton(AstMessages.get("messagebox.button.ok"), AstButton.PRIMARY, false); // i18n 批 2 复用批 1 键
+            AstButton confirm = new AstButton(AstMessages.get("messagebox.button.ok"), AstButton.Type.PRIMARY, false); // i18n 批 2 复用批 1 键
             confirm.setPreferredSize(new Dimension(64, 30));
             confirm.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { cb.onConfirm(); }});
             footer.add(confirm);

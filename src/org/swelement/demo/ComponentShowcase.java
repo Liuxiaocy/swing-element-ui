@@ -31,6 +31,7 @@ import org.swelement.composite.AstWorkOrderReportPage;
 import org.swelement.composite.DataLoader;
 import org.swelement.core.AnimatedPopup;
 import org.swelement.core.ElementTheme;
+import org.swelement.core.theme.SizeTier;
 import org.swelement.core.theme.Space;
 import org.swelement.core.theme.Theme;
 import org.swelement.core.theme.ThemeManager;
@@ -361,8 +362,8 @@ public class ComponentShowcase {
     // ==================== 示例代码片段（T3，与页面内容一致；SampleCodeCheck 校验签名不漂移） ====================
 
     private static final String CODE_SAMPLE_BUTTON =
-            "AstButton ok = new AstButton(\"确定\", AstButton.PRIMARY, false);\n" +
-            "AstButton plain = new AstButton(\"朴素\", AstButton.PRIMARY, true);   // plain 朴素\n" +
+            "AstButton ok = new AstButton(\"确定\", AstButton.Type.PRIMARY, false);\n" +
+            "AstButton plain = new AstButton(\"朴素\", AstButton.Type.PRIMARY, true);   // plain 朴素\n" +
             "AstButton text = new AstButton(\"文本按钮\");\n" +
             "text.setTextStyle(true);                 // 文本按钮（无边框）\n" +
             "ok.setSize(SizeTier.LARGE);              // 档位 LARGE/DEFAULT/SMALL（高 40/32/28）\n" +
@@ -375,7 +376,7 @@ public class ComponentShowcase {
 
     private static final String CODE_SAMPLE_INPUT =
             "AstInput input = new AstInput(\"请输入内容\");              // 占位提示\n" +
-            "AstInput pwd = new AstInput(\"请输入密码\", AstInput.PASSWORD);\n" +
+            "AstInput pwd = new AstInput(\"请输入密码\", AstInput.Mode.PASSWORD);\n" +
             "input.setColumns(16);                    // 建议列宽\n" +
             "input.setPrefixIcon(AstIcon.SEARCH);     // 前缀图标\n" +
             "input.setSize(SizeTier.SMALL);           // 档位 LARGE/DEFAULT/SMALL\n" +
@@ -943,7 +944,7 @@ public class ComponentShowcase {
      * 包私有可见：selfcheck 复用。
      */
     static JComponent buildRoot() {
-        rootContainer = new AstContainer(AstContainer.HORIZONTAL);
+        rootContainer = new AstContainer(AstContainer.Direction.HORIZONTAL);
 
         rootContainer.setHeader(buildToolbar());
 
@@ -1068,7 +1069,7 @@ public class ComponentShowcase {
      */
     private static AstMenu buildMenu(String filter) {
         AstMenu m = new AstMenu();
-        m.setMode(AstMenu.MODE_VERTICAL);
+        m.setMode(AstMenu.Mode.VERTICAL);
         m.setUniqueOpen(false);
         navPositions.clear();
         navPositions.put(HOME_KEY, new int[]{0, -1});
@@ -1236,7 +1237,7 @@ public class ComponentShowcase {
         area.setBorder(new EmptyBorder(8, 8, 8, 8));
         JScrollPane scroll = new JScrollPane(area);
         final JLabel feedback = lbl(" ");
-        AstButton copyBtn = new AstButton(AstMessages.get("demo.code.copy"), AstButton.PRIMARY, false);
+        AstButton copyBtn = new AstButton(AstMessages.get("demo.code.copy"), AstButton.Type.PRIMARY, false);
         copyBtn.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent ev) {
                 try {
@@ -1462,46 +1463,46 @@ public class ComponentShowcase {
         JPanel p = vstack();
         p.add(section(AstMessages.get("demo.button.types"),
                 row(null, new AstButton("Default"),
-                    new AstButton("Primary", AstButton.PRIMARY, false),
-                    new AstButton("Success", AstButton.SUCCESS, false),
-                    new AstButton("Warning", AstButton.WARNING, false),
-                    new AstButton("Danger", AstButton.DANGER, false),
-                    new AstButton("Info", AstButton.INFO, false))
+                    new AstButton("Primary", AstButton.Type.PRIMARY, false),
+                    new AstButton("Success", AstButton.Type.SUCCESS, false),
+                    new AstButton("Warning", AstButton.Type.WARNING, false),
+                    new AstButton("Danger", AstButton.Type.DANGER, false),
+                    new AstButton("Info", AstButton.Type.INFO, false))
         ));
         JPanel plainRow = row(null,
-                new AstButton("Plain", AstButton.PRIMARY, true),
-                new AstButton("Plain", AstButton.SUCCESS, true),
-                new AstButton("Plain", AstButton.DANGER, true));
+                new AstButton("Plain", AstButton.Type.PRIMARY, true),
+                new AstButton("Plain", AstButton.Type.SUCCESS, true),
+                new AstButton("Plain", AstButton.Type.DANGER, true));
         AstButton textStyle = new AstButton("Text Button");
         textStyle.setTextStyle(true);
         plainRow.add(textStyle);
         p.add(section(AstMessages.get("demo.button.plain-text"),
                 plainRow
         ));
-        AstButton large = new AstButton("Large", AstButton.PRIMARY, false);
-        large.setSize(AstButton.SIZE_LARGE);
-        AstButton small = new AstButton("Small", AstButton.PRIMARY, false);
-        small.setSize(AstButton.SIZE_SMALL);
-        AstButton round = new AstButton("Round", AstButton.PRIMARY, false);
+        AstButton large = new AstButton("Large", AstButton.Type.PRIMARY, false);
+        large.setSize(SizeTier.LARGE);
+        AstButton small = new AstButton("Small", AstButton.Type.PRIMARY, false);
+        small.setSize(SizeTier.SMALL);
+        AstButton round = new AstButton("Round", AstButton.Type.PRIMARY, false);
         round.setRound(true);
-        AstButton circle = new AstButton("", AstButton.PRIMARY, false);
+        AstButton circle = new AstButton("", AstButton.Type.PRIMARY, false);
         circle.setCircle(true);
         circle.setIcon(new AstIcon(AstIcon.Type.PLUS));
-        AstButton disabled = new AstButton(AstMessages.get("demo.common.disabled"), AstButton.PRIMARY, false);
+        AstButton disabled = new AstButton(AstMessages.get("demo.common.disabled"), AstButton.Type.PRIMARY, false);
         disabled.setEnabled(false);
-        AstButton loading = new AstButton(AstMessages.get("button.loading"), AstButton.PRIMARY, false);
+        AstButton loading = new AstButton(AstMessages.get("button.loading"), AstButton.Type.PRIMARY, false);
         loading.setLoading(true);
         p.add(section(AstMessages.get("demo.button.sizes"),
                 row(null, large, small, round, circle, disabled, loading)
         ));
-        AstButton iconLeft = new AstButton(AstMessages.get("demo.button.download"), AstButton.PRIMARY, false);
+        AstButton iconLeft = new AstButton(AstMessages.get("demo.button.download"), AstButton.Type.PRIMARY, false);
         iconLeft.setIcon(new AstIcon(AstIcon.Type.DOWNLOAD));   // 对照：默认 ICON_LEFT
-        AstButton iconRight = new AstButton(AstMessages.get("demo.button.download"), AstButton.PRIMARY, false);
+        AstButton iconRight = new AstButton(AstMessages.get("demo.button.download"), AstButton.Type.PRIMARY, false);
         iconRight.setIcon(new AstIcon(AstIcon.Type.DOWNLOAD));
-        iconRight.setIconPosition(AstButton.ICON_RIGHT);        // 图标挪到文字右侧
+        iconRight.setIconPosition(AstButton.IconSide.RIGHT);        // 图标挪到文字右侧
         // setLoadingText（批次④）：自定义加载文案（默认「加载中」）；点击进入加载态，
         // 1.8s 单发定时器自动恢复——定时器不重发、无累积（页面重建时随组件一并丢弃）
-        final AstButton submitLoading = new AstButton(AstMessages.get("demo.button.submit"), AstButton.PRIMARY, false);
+        final AstButton submitLoading = new AstButton(AstMessages.get("demo.button.submit"), AstButton.Type.PRIMARY, false);
         submitLoading.setLoadingText(AstMessages.get("demo.button.submitting"));
         submitLoading.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
@@ -1520,9 +1521,9 @@ public class ComponentShowcase {
         ));
 
         // ---- 展示矩阵（T2 试点）：尺寸档位 / 明暗对照 / 交互演示 ----
-        AstButton tierA = new AstButton(AstMessages.get("messagebox.button.ok"), AstButton.PRIMARY, false);
+        AstButton tierA = new AstButton(AstMessages.get("messagebox.button.ok"), AstButton.Type.PRIMARY, false);
         AstButton tierB = new AstButton(AstMessages.get("demo.button.secondary"));
-        AstButton tierC = new AstButton(AstMessages.get("demo.common.disabled"), AstButton.PRIMARY, false);
+        AstButton tierC = new AstButton(AstMessages.get("demo.common.disabled"), AstButton.Type.PRIMARY, false);
         tierC.setEnabled(false);
         p.add(ShowcaseSections.sizeTierRow(tierA, tierB, tierC));
         p.add(ShowcaseSections.themeCompare("AstButton", new Supplier<JComponent>() {
@@ -1530,7 +1531,7 @@ public class ComponentShowcase {
         }));
         final int[] clicks = {0};
         final JLabel clickEcho = lbl(AstMessages.getFmt("demo.button.click-echo", 0));
-        AstButton clickMe = new AstButton(AstMessages.get("demo.button.click-me"), AstButton.PRIMARY, false);
+        AstButton clickMe = new AstButton(AstMessages.get("demo.button.click-me"), AstButton.Type.PRIMARY, false);
         clickMe.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
                 clicks[0]++;
@@ -1546,9 +1547,9 @@ public class ComponentShowcase {
         JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
         u.setOpaque(false);
         u.add(new AstButton("Default"));
-        u.add(new AstButton("Primary", AstButton.PRIMARY, false));
-        u.add(new AstButton("Success", AstButton.SUCCESS, false));
-        u.add(new AstButton("Danger", AstButton.DANGER, false));
+        u.add(new AstButton("Primary", AstButton.Type.PRIMARY, false));
+        u.add(new AstButton("Success", AstButton.Type.SUCCESS, false));
+        u.add(new AstButton("Danger", AstButton.Type.DANGER, false));
         return u;
     }
 
@@ -1794,23 +1795,23 @@ public class ComponentShowcase {
     private static JComponent demoTag() {
         JPanel p = vstack();
         p.add(section(AstMessages.get("demo.tag.types"),
-                row(null, new AstTag("Primary", AstTag.PRIMARY, false),
-                    new AstTag("Success", AstTag.SUCCESS, false),
-                    new AstTag("Warning", AstTag.WARNING, false),
-                    new AstTag("Danger", AstTag.DANGER, false),
-                    new AstTag("Info", AstTag.INFO, false))
+                row(null, new AstTag("Primary", AstTag.Type.PRIMARY, false),
+                    new AstTag("Success", AstTag.Type.SUCCESS, false),
+                    new AstTag("Warning", AstTag.Type.WARNING, false),
+                    new AstTag("Danger", AstTag.Type.DANGER, false),
+                    new AstTag("Info", AstTag.Type.INFO, false))
         ));
-        AstTag plain = new AstTag("Plain", AstTag.PRIMARY, false);
-        plain.setEffect(AstTag.EFFECT_PLAIN);
-        AstTag closable = new AstTag(AstMessages.get("demo.tag.closable"), AstTag.DANGER, true);
-        AstTag disabled = new AstTag(AstMessages.get("demo.common.disabled"), AstTag.INFO, false);
+        AstTag plain = new AstTag("Plain", AstTag.Type.PRIMARY, false);
+        plain.setEffect(AstTag.Effect.PLAIN);
+        AstTag closable = new AstTag(AstMessages.get("demo.tag.closable"), AstTag.Type.DANGER, true);
+        AstTag disabled = new AstTag(AstMessages.get("demo.common.disabled"), AstTag.Type.INFO, false);
         disabled.setEnabled(false);
         p.add(section(AstMessages.get("demo.tag.plain-closable"),
                 row(null, plain, closable, disabled)
         ));
 
         // ---- 展示矩阵 rollout 批 1：尺寸档位 / 明暗对照 ----
-        p.add(ShowcaseSections.sizeTierRow(new AstTag(AstMessages.get("demo.tag.tier"), AstTag.PRIMARY, false)));
+        p.add(ShowcaseSections.sizeTierRow(new AstTag(AstMessages.get("demo.tag.tier"), AstTag.Type.PRIMARY, false)));
         p.add(ShowcaseSections.themeCompare("AstTag", new Supplier<JComponent>() {
             public JComponent get() { return tagCompareUnit(); }
         }));
@@ -1825,7 +1826,7 @@ public class ComponentShowcase {
         String[] closableNames = {AstMessages.get("demo.tag.spindle-01"),
                 AstMessages.get("demo.tag.spindle-03"), AstMessages.get("demo.tag.table-02")};
         for (int i = 0; i < closableNames.length; i++) {
-            final AstTag ct = new AstTag(closableNames[i], AstTag.PRIMARY, true);
+            final AstTag ct = new AstTag(closableNames[i], AstTag.Type.PRIMARY, true);
             ct.setOnClosed(new Runnable() {
                 public void run() {
                     tagHost.remove(ct);
@@ -1836,8 +1837,8 @@ public class ComponentShowcase {
             });
             tagHost.add(ct);
         }
-        AstTag light = new AstTag("EFFECT_LIGHT", AstTag.SUCCESS, false);
-        light.setEffect(AstTag.EFFECT_LIGHT);   // 默认效果显式声明：浅彩底 + 同系描边
+        AstTag light = new AstTag("EFFECT_LIGHT", AstTag.Type.SUCCESS, false);
+        light.setEffect(AstTag.Effect.LIGHT);   // 默认效果显式声明：浅彩底 + 同系描边
         tagHost.add(light);
         p.add(section(AstMessages.get("demo.tag.closed-section"),
                 ShowcaseSections.interactionArea(AstMessages.get("demo.tag.closed-tip"),
@@ -1850,11 +1851,11 @@ public class ComponentShowcase {
     private static JComponent tagCompareUnit() {
         JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
         u.setOpaque(false);
-        AstTag pl = new AstTag("Plain", AstTag.PRIMARY, false);
-        pl.setEffect(AstTag.EFFECT_PLAIN);
-        u.add(new AstTag("Primary", AstTag.PRIMARY, false));
-        u.add(new AstTag("Success", AstTag.SUCCESS, false));
-        u.add(new AstTag("Danger", AstTag.DANGER, false));
+        AstTag pl = new AstTag("Plain", AstTag.Type.PRIMARY, false);
+        pl.setEffect(AstTag.Effect.PLAIN);
+        u.add(new AstTag("Primary", AstTag.Type.PRIMARY, false));
+        u.add(new AstTag("Success", AstTag.Type.SUCCESS, false));
+        u.add(new AstTag("Danger", AstTag.Type.DANGER, false));
         u.add(pl);
         return u;
     }
@@ -1862,13 +1863,13 @@ public class ComponentShowcase {
     private static JComponent demoDivider() {
         JPanel p = vstack();
         p.add(section(AstMessages.get("demo.divider.horizontal"),
-                row(null, fixed(new AstDivider(AstDivider.HORIZONTAL, AstMessages.get("demo.divider.align-left"), AstDivider.ALIGN_LEFT), 280, 24)),
-                row(null, fixed(new AstDivider(AstDivider.HORIZONTAL, AstMessages.get("demo.divider.align-center")), 280, 24)),
-                row(null, fixed(new AstDivider(AstDivider.HORIZONTAL, AstMessages.get("demo.divider.align-right"), AstDivider.ALIGN_RIGHT), 280, 24))
+                row(null, fixed(new AstDivider(AstDivider.Direction.HORIZONTAL, AstMessages.get("demo.divider.align-left"), AstDivider.Alignment.LEFT), 280, 24)),
+                row(null, fixed(new AstDivider(AstDivider.Direction.HORIZONTAL, AstMessages.get("demo.divider.align-center")), 280, 24)),
+                row(null, fixed(new AstDivider(AstDivider.Direction.HORIZONTAL, AstMessages.get("demo.divider.align-right"), AstDivider.Alignment.RIGHT), 280, 24))
         ));
         p.add(section(AstMessages.get("demo.divider.vertical"),
-                row(null, new AstButton(AstMessages.get("demo.divider.prev-page")), new AstDivider(AstDivider.VERTICAL),
-                    new AstButton(AstMessages.get("demo.divider.next-page")), new AstDivider(AstDivider.VERTICAL),
+                row(null, new AstButton(AstMessages.get("demo.divider.prev-page")), new AstDivider(AstDivider.Direction.VERTICAL),
+                    new AstButton(AstMessages.get("demo.divider.next-page")), new AstDivider(AstDivider.Direction.VERTICAL),
                     new AstButton(AstMessages.get("demo.common.refresh")))
         ));
 
@@ -1889,11 +1890,11 @@ public class ComponentShowcase {
     private static JComponent dividerCompareUnit() {
         JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
         u.setOpaque(false);
-        AstDivider h = new AstDivider(AstDivider.HORIZONTAL, AstMessages.get("demo.divider.align-center"));
+        AstDivider h = new AstDivider(AstDivider.Direction.HORIZONTAL, AstMessages.get("demo.divider.align-center"));
         h.setBackground(ThemeManager.getCurrent().getFillBlank());
         u.add(fixed(h, 280, 24));
         u.add(new AstButton(AstMessages.get("demo.divider.prev-page")));
-        u.add(new AstDivider(AstDivider.VERTICAL));
+        u.add(new AstDivider(AstDivider.Direction.VERTICAL));
         u.add(new AstButton(AstMessages.get("demo.divider.next-page")));
         return u;
     }
@@ -1909,8 +1910,8 @@ public class ComponentShowcase {
         AstCard hover = new AstCard(AstMessages.get("demo.card.hover"), true, AstCard.Shadow.HOVER);
         JPanel hc = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
         hc.setOpaque(false);
-        hc.add(new AstButton(AstMessages.get("demo.card.action"), AstButton.PRIMARY, true));
-        hc.add(new AstButton(AstMessages.get("demo.card.detail"), AstButton.DEFAULT, false));
+        hc.add(new AstButton(AstMessages.get("demo.card.action"), AstButton.Type.PRIMARY, true));
+        hc.add(new AstButton(AstMessages.get("demo.card.detail"), AstButton.Type.DEFAULT, false));
         hover.setContent(hc);
         p.add(section(AstMessages.get("demo.card.section"),
                 row(null, fixed(simple, 260, 140), fixed(hover, 260, 140))
@@ -1931,11 +1932,11 @@ public class ComponentShowcase {
         dc.add(lbl(AstMessages.get("demo.card.load")));
         device.setContent(dc);
         final JLabel cardEcho = lbl(" ");
-        AstButton refresh = new AstButton(AstMessages.get("demo.common.refresh"), AstButton.PRIMARY, false);
+        AstButton refresh = new AstButton(AstMessages.get("demo.common.refresh"), AstButton.Type.PRIMARY, false);
         refresh.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) { cardEcho.setText(AstMessages.get("demo.card.refreshed")); }
         });
-        AstButton exportCard = new AstButton(AstMessages.get("demo.card.export"), AstButton.DEFAULT, false);
+        AstButton exportCard = new AstButton(AstMessages.get("demo.card.export"), AstButton.Type.DEFAULT, false);
         exportCard.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) { cardEcho.setText(AstMessages.get("demo.card.exported")); }
         });
@@ -1962,10 +1963,10 @@ public class ComponentShowcase {
     private static JComponent demoAvatar() {
         JPanel p = vstack();
         p.add(section(AstMessages.get("demo.avatar.section"),
-                row(null, new AstAvatar('S', 48, AstAvatar.CIRCLE),
-                    new AstAvatar(new Color(0x67C23A), "El", 48, AstAvatar.SQUARE),
-                    new AstAvatar('U', 32, AstAvatar.CIRCLE),
-                    new AstAvatar(new Color(0xE6A23C), "Admin", 64, AstAvatar.SQUARE))
+                row(null, new AstAvatar('S', 48, AstAvatar.AvatarShape.CIRCLE),
+                    new AstAvatar(new Color(0x67C23A), "El", 48, AstAvatar.AvatarShape.SQUARE),
+                    new AstAvatar('U', 32, AstAvatar.AvatarShape.CIRCLE),
+                    new AstAvatar(new Color(0xE6A23C), "Admin", 64, AstAvatar.AvatarShape.SQUARE))
         ));
 
         // ---- 展示矩阵 rollout 批 1：明暗对照
@@ -1989,10 +1990,10 @@ public class ComponentShowcase {
         } finally {
             fg2.dispose();
         }
-        AstAvatar pic = new AstAvatar(new javax.swing.ImageIcon(face), 64, AstAvatar.CIRCLE);
-        AstAvatar picBadge = new AstAvatar(new javax.swing.ImageIcon(face), 64, AstAvatar.SQUARE);
+        AstAvatar pic = new AstAvatar(new javax.swing.ImageIcon(face), 64, AstAvatar.AvatarShape.CIRCLE);
+        AstAvatar picBadge = new AstAvatar(new javax.swing.ImageIcon(face), 64, AstAvatar.AvatarShape.SQUARE);
         picBadge.setBadgeCount(5);
-        AstAvatar picDot = new AstAvatar(new javax.swing.ImageIcon(face), 48, AstAvatar.CIRCLE);
+        AstAvatar picDot = new AstAvatar(new javax.swing.ImageIcon(face), 48, AstAvatar.AvatarShape.CIRCLE);
         picDot.setBadgeDot(true);
         p.add(section(AstMessages.get("demo.avatar.pic-section"),
                 row(null, pic, lbl(AstMessages.get("demo.avatar.pic-only")), picBadge, lbl("setBadgeCount(5)"),
@@ -2005,8 +2006,8 @@ public class ComponentShowcase {
     private static JComponent avatarCompareUnit() {
         JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
         u.setOpaque(false);
-        u.add(new AstAvatar('S', 48, AstAvatar.CIRCLE));
-        u.add(new AstAvatar(new Color(0x67C23A), "El", 48, AstAvatar.SQUARE));
+        u.add(new AstAvatar('S', 48, AstAvatar.AvatarShape.CIRCLE));
+        u.add(new AstAvatar(new Color(0x67C23A), "El", 48, AstAvatar.AvatarShape.SQUARE));
         return u;
     }
 
@@ -2023,7 +2024,7 @@ public class ComponentShowcase {
         overflow.setMax(9);
         overflow.setCount(99);
         AstBadge avatarBadge = new AstBadge();
-        avatarBadge.setContent(new AstAvatar('A', 48, AstAvatar.CIRCLE));
+        avatarBadge.setContent(new AstAvatar('A', 48, AstAvatar.AvatarShape.CIRCLE));
         avatarBadge.setCount(6);
         p.add(section(AstMessages.get("demo.badge.section"),
                 row(null, count, dot, overflow, avatarBadge)
@@ -2075,7 +2076,7 @@ public class ComponentShowcase {
 
     private static JComponent demoContainer() {
         JPanel p = vstack();
-        AstContainer c = new AstContainer(AstContainer.HORIZONTAL);
+        AstContainer c = new AstContainer(AstContainer.Direction.HORIZONTAL);
         JLabel head = lbl(AstMessages.get("demo.container.header"));
         head.setHorizontalAlignment(SwingConstants.CENTER);
         c.setHeader(head);
@@ -2102,7 +2103,7 @@ public class ComponentShowcase {
 
     /** 明暗对照单元（AstContainer 页）：四区域小型布局容器。 */
     private static JComponent containerCompareUnit() {
-        AstContainer unit = new AstContainer(AstContainer.HORIZONTAL);
+        AstContainer unit = new AstContainer(AstContainer.Direction.HORIZONTAL);
         JLabel head = lbl(AstMessages.get("demo.container.header"));
         head.setHorizontalAlignment(SwingConstants.CENTER);
         unit.setHeader(head);
@@ -2128,7 +2129,7 @@ public class ComponentShowcase {
         AstInput small = new AstInput(AstMessages.get("demo.input.small"));
         small.setSize(AstInput.SIZE_SMALL);
         small.setColumns(14);
-        AstInput pwd = new AstInput(AstMessages.get("demo.input.password"), AstInput.PASSWORD);
+        AstInput pwd = new AstInput(AstMessages.get("demo.input.password"), AstInput.Mode.PASSWORD);
         pwd.setColumns(14);
         AstInput search = new AstInput(AstMessages.get("demo.input.search"));
         search.setPrefixIcon(AstIcon.SEARCH);
@@ -2977,7 +2978,7 @@ public class ComponentShowcase {
         email.setColumns(16);
         form.addField(AstMessages.get("demo.form.label-email"), email, new AstForm.RequiredRule(), new AstForm.EmailRule());
         final JLabel echo = lbl(AstMessages.get("demo.form.echo-init"));
-        AstButton validate = new AstButton(AstMessages.get("demo.form.validate"), AstButton.PRIMARY, false);
+        AstButton validate = new AstButton(AstMessages.get("demo.form.validate"), AstButton.Type.PRIMARY, false);
         validate.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
                 echo.setText(form.validateForm() ? AstMessages.get("demo.form.pass")
@@ -3003,7 +3004,7 @@ public class ComponentShowcase {
                     }
                 }));
         final JLabel asyncEcho = lbl(AstMessages.get("demo.form.async-hint"));
-        AstButton asyncBtn = new AstButton(AstMessages.get("demo.form.validate"), AstButton.PRIMARY, false);
+        AstButton asyncBtn = new AstButton(AstMessages.get("demo.form.validate"), AstButton.Type.PRIMARY, false);
         asyncBtn.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
                 asyncEcho.setText(AstMessages.get("demo.form.async-hint"));
@@ -3027,8 +3028,8 @@ public class ComponentShowcase {
         posSeg.setSelectedIndex(0);
         posSeg.addSelectionListener(new java.util.function.IntConsumer() {
             public void accept(int index) {
-                form.setLabelPosition(index == 0 ? AstForm.POS_LEFT
-                        : index == 1 ? AstForm.POS_TOP : AstForm.POS_RIGHT);
+                form.setLabelPosition(index == 0 ? AstForm.LabelPosition.LEFT
+                        : index == 1 ? AstForm.LabelPosition.TOP : AstForm.LabelPosition.RIGHT);
             }
         });
         AstButton resetBtn = new AstButton(AstMessages.get("demo.form.reset"));
@@ -3055,7 +3056,7 @@ public class ComponentShowcase {
         dateIn.setColumns(14);
         report.addField(AstMessages.get("demo.form.label-date"), dateIn, new AstForm.TypeRule(AstForm.TypeRule.Kind.DATE));
         final JLabel ruleEcho = lbl(AstMessages.get("demo.form.rule-echo-init"));
-        AstButton ruleBtn = new AstButton(AstMessages.get("demo.form.validate-report"), AstButton.PRIMARY, false);
+        AstButton ruleBtn = new AstButton(AstMessages.get("demo.form.validate-report"), AstButton.Type.PRIMARY, false);
         ruleBtn.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
                 ruleEcho.setText(report.validateForm() ? AstMessages.get("demo.form.report-pass")
@@ -3132,7 +3133,7 @@ public class ComponentShowcase {
         final JLabel filterEcho = lbl(AstMessages.get("demo.table.filter-hint"));
         final AstInput lineQuery = new AstInput(AstMessages.get("demo.table.line-query-placeholder"));
         lineQuery.setColumns(12);
-        AstButton applyFilter = new AstButton(AstMessages.get("demo.table.apply-filter"), AstButton.PRIMARY, false);
+        AstButton applyFilter = new AstButton(AstMessages.get("demo.table.apply-filter"), AstButton.Type.PRIMARY, false);
         applyFilter.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
                 String q = lineQuery.getText().trim();
@@ -3157,7 +3158,7 @@ public class ComponentShowcase {
 
         // ---- 导出与复制：toTsv / copyTsvToClipboard / exportCsv 均按当前视图（排序 + 筛选后） ----
         final JLabel exportEcho = lbl(AstMessages.get("demo.table.export-hint"));
-        AstButton copyTsv = new AstButton(AstMessages.get("demo.table.copy-tsv"), AstButton.PRIMARY, false);
+        AstButton copyTsv = new AstButton(AstMessages.get("demo.table.copy-tsv"), AstButton.Type.PRIMARY, false);
         copyTsv.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
                 wo.copyTsvToClipboard();
@@ -3280,7 +3281,7 @@ public class ComponentShowcase {
             }
         });
         final JLabel pickEcho = lbl(AstMessages.get("demo.table.multi-echo-init"));
-        AstButton readPick = new AstButton(AstMessages.get("demo.table.read-multi"), AstButton.PRIMARY, false);
+        AstButton readPick = new AstButton(AstMessages.get("demo.table.read-multi"), AstButton.Type.PRIMARY, false);
         readPick.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
                 int[] rows = pick.getSelectedRows();   // 数据视图行号口径（升序）
@@ -3367,7 +3368,7 @@ public class ComponentShowcase {
                         : AstMessages.getFmt("demo.table.dirty-rows", dirty.length, Arrays.toString(dirty)));
             }
         });
-        AstButton commitDirty = new AstButton(AstMessages.get("demo.table.commit-dirty"), AstButton.PRIMARY, false);
+        AstButton commitDirty = new AstButton(AstMessages.get("demo.table.commit-dirty"), AstButton.Type.PRIMARY, false);
         commitDirty.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
                 int n = edit.getDirtyRows().length;
@@ -3397,7 +3398,7 @@ public class ComponentShowcase {
                 pasteEcho.setText(AstMessages.getFmt("demo.table.pasted", rowCount, colCount, firstRow, lastRow));
             }
         });
-        AstButton makeTsv = new AstButton(AstMessages.get("demo.table.make-tsv"), AstButton.PRIMARY, false);
+        AstButton makeTsv = new AstButton(AstMessages.get("demo.table.make-tsv"), AstButton.Type.PRIMARY, false);
         makeTsv.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
                 String tsv = "WO-2609-099\t96\nWO-2609-100\t48";   // 对齐前两列（工单号 / 完工数量）
@@ -3722,7 +3723,7 @@ public class ComponentShowcase {
                 .defaultValue(java.time.LocalDate.now().toString()));
         form.build();   // 构建期一次性展开（等价逐个 addField + 内建规则）
         final JLabel echo = lbl(AstMessages.get("demo.dynamicform.echo-init"));
-        AstButton submit = new AstButton(AstMessages.get("demo.dynamicform.submit"), AstButton.PRIMARY, false);
+        AstButton submit = new AstButton(AstMessages.get("demo.dynamicform.submit"), AstButton.Type.PRIMARY, false);
         submit.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
                 if (form.validateForm()) {
@@ -3866,12 +3867,12 @@ public class ComponentShowcase {
                 AstMessages.get("demo.status.paused")}));
         filter.add(st);
         AstRow ops = new AstRow(Space.SM);
-        ops.add(new AstButton(AstMessages.get("demo.filter.search"), AstButton.PRIMARY, false));
+        ops.add(new AstButton(AstMessages.get("demo.filter.search"), AstButton.Type.PRIMARY, false));
         ops.add(new AstButton(AstMessages.get("demo.filter.reset")));
         filter.add(ops, 2);
         // 工具行：主操作居左，「刷新」推到行尾
         AstRow toolbarRow = new AstRow();
-        toolbarRow.add(new AstButton(AstMessages.get("demo.listpage.new-wo"), AstButton.PRIMARY, false));
+        toolbarRow.add(new AstButton(AstMessages.get("demo.listpage.new-wo"), AstButton.Type.PRIMARY, false));
         toolbarRow.add(new AstButton(AstMessages.get("demo.listpage.batch-dispatch")));
         toolbarRow.add(AstSpace.hglue(), AstRow.FILL);
         toolbarRow.add(new AstButton(AstMessages.get("demo.common.refresh")));
@@ -3996,7 +3997,7 @@ public class ComponentShowcase {
         });
 
         // ---- 双模式切换 + 偶发失败演示按钮 ----
-        final AstButton modeBtn = new AstButton(AstMessages.get("demo.crudpage.to-async"), AstButton.PRIMARY, true);
+        final AstButton modeBtn = new AstButton(AstMessages.get("demo.crudpage.to-async"), AstButton.Type.PRIMARY, true);
         final AstButton failBtn = new AstButton(AstMessages.get("demo.crudpage.fail-next"));
         final JLabel modeLbl = lbl(AstMessages.get("demo.crudpage.mode-memory"));
         modeBtn.addActionListener(new java.awt.event.ActionListener() {
@@ -4066,7 +4067,7 @@ public class ComponentShowcase {
         final JLabel echo = lbl(AstMessages.get("demo.formdialog.echo-init"));
 
         // ---- 同步提交：名称默认空 → 首提校验失败保窗；补值再提 → 成功 toast + 关窗 ----
-        final AstButton syncBtn = new AstButton(AstMessages.get("demo.formdialog.sync-btn"), AstButton.PRIMARY, false);
+        final AstButton syncBtn = new AstButton(AstMessages.get("demo.formdialog.sync-btn"), AstButton.Type.PRIMARY, false);
         syncBtn.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
                 AstFormDialog.show(ownerOf(syncBtn), AstMessages.get("demo.formdialog.create-title"),
@@ -4234,7 +4235,7 @@ public class ComponentShowcase {
         q.add(gp);
         while (!q.isEmpty()) {
             Component c = q.poll();
-            if (c instanceof AstButton && ((AstButton) c).getType() == AstButton.PRIMARY) return (AstButton) c;
+            if (c instanceof AstButton && ((AstButton) c).getType() == AstButton.Type.PRIMARY.ordinal()) return (AstButton) c;
             if (c instanceof Container) for (Component ch : ((Container) c).getComponents()) q.add(ch);
         }
         return null;
@@ -4320,7 +4321,7 @@ public class ComponentShowcase {
                 new double[][]{state[1], state[2], state[3]})) {
             board.addKpi(spec);
         }
-        final AstButton refreshBtn = new AstButton(AstMessages.get("demo.kpiboard.refresh"), AstButton.PRIMARY, false);
+        final AstButton refreshBtn = new AstButton(AstMessages.get("demo.kpiboard.refresh"), AstButton.Type.PRIMARY, false);
         refreshBtn.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
                 for (int i = 0; i < state[0].length; i++) {           // 数值卡 ±6% 随机扰动
@@ -4490,7 +4491,7 @@ public class ComponentShowcase {
         // 序号防串页）；与 setMasterData 互斥、后设者生效——开关回拨经 setMasterData 收回内存模式
         final boolean[] loaderMode = {false};
         final AstButton loadBtn = new AstButton(AstMessages.get("demo.masterview.to-loader"),
-                AstButton.PRIMARY, true);
+                AstButton.Type.PRIMARY, true);
         loadBtn.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
                 loaderMode[0] = !loaderMode[0];
@@ -4794,7 +4795,7 @@ public class ComponentShowcase {
         final AstBomExplorerView view = new AstBomExplorerView();
         view.setBom(buildDemoBom());
         view.expandAll();
-        final AstButton expandBtn = new AstButton(AstMessages.get("demo.bom.expand-all"), AstButton.PRIMARY, false);
+        final AstButton expandBtn = new AstButton(AstMessages.get("demo.bom.expand-all"), AstButton.Type.PRIMARY, false);
         expandBtn.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) { view.expandAll(); }
         });
@@ -5227,7 +5228,7 @@ public class ComponentShowcase {
         final JLabel dynEcho = lbl(AstMessages.get("demo.progress.idle"));
         final javax.swing.Timer[] dynTimer = {null};
         final int[] dynPct = {0};
-        AstButton startDyn = new AstButton(AstMessages.get("demo.progress.start"), AstButton.PRIMARY, false);
+        AstButton startDyn = new AstButton(AstMessages.get("demo.progress.start"), AstButton.Type.PRIMARY, false);
         startDyn.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
                 if (dynTimer[0] != null && dynTimer[0].isRunning()) return;   // 幂等：运行中忽略
@@ -5310,10 +5311,10 @@ public class ComponentShowcase {
     private static JComponent demoAlert() {
         JPanel p = vstack();
         p.add(section(AstMessages.get("demo.alert.section"),
-                row(null, fixed(new AstAlert(AstAlert.SUCCESS, AstMessages.get("demo.alert.title-success"), AstMessages.get("demo.alert.body-success"), false), 560, 72)),
-                row(null, fixed(new AstAlert(AstAlert.WARNING, AstMessages.get("demo.alert.title-warning"), AstMessages.get("demo.alert.body-warning"), false), 560, 72)),
-                row(null, fixed(new AstAlert(AstAlert.INFO, AstMessages.get("demo.alert.title-info"), AstMessages.get("demo.alert.body-info"), false), 560, 72)),
-                row(null, fixed(new AstAlert(AstAlert.ERROR, AstMessages.get("demo.alert.title-error"), AstMessages.get("demo.alert.body-error"), true), 560, 72))
+                row(null, fixed(new AstAlert(AstAlert.Type.SUCCESS, AstMessages.get("demo.alert.title-success"), AstMessages.get("demo.alert.body-success"), false), 560, 72)),
+                row(null, fixed(new AstAlert(AstAlert.Type.WARNING, AstMessages.get("demo.alert.title-warning"), AstMessages.get("demo.alert.body-warning"), false), 560, 72)),
+                row(null, fixed(new AstAlert(AstAlert.Type.INFO, AstMessages.get("demo.alert.title-info"), AstMessages.get("demo.alert.body-info"), false), 560, 72)),
+                row(null, fixed(new AstAlert(AstAlert.Type.ERROR, AstMessages.get("demo.alert.title-error"), AstMessages.get("demo.alert.body-error"), true), 560, 72))
         ));
 
         // ---- 展示矩阵 rollout 批 2：明暗对照
@@ -5328,14 +5329,14 @@ public class ComponentShowcase {
     private static JComponent alertCompareUnit() {
         JPanel u = new JPanel(new GridLayout(0, 1, 0, 6));
         u.setOpaque(false);
-        u.add(fixed(new AstAlert(AstAlert.SUCCESS, AstMessages.get("demo.alert.title-success"), AstMessages.get("demo.alert.body-success"), false), 440, 64));
-        u.add(fixed(new AstAlert(AstAlert.ERROR, AstMessages.get("demo.alert.title-error"), AstMessages.get("demo.alert.body-error-short"), true), 440, 64));
+        u.add(fixed(new AstAlert(AstAlert.Type.SUCCESS, AstMessages.get("demo.alert.title-success"), AstMessages.get("demo.alert.body-success"), false), 440, 64));
+        u.add(fixed(new AstAlert(AstAlert.Type.ERROR, AstMessages.get("demo.alert.title-error"), AstMessages.get("demo.alert.body-error-short"), true), 440, 64));
         return u;
     }
 
     /** 静态弹出型组件的触发按钮。 */
     private static AstButton trigger(String text, final Runnable action) {
-        AstButton b = new AstButton(text, AstButton.PRIMARY, false);
+        AstButton b = new AstButton(text, AstButton.Type.PRIMARY, false);
         b.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) { action.run(); }
         });
@@ -5889,7 +5890,7 @@ public class ComponentShowcase {
                 row(null, h)
         ));
         AstMenu v = new AstMenu();
-        v.setMode(AstMenu.MODE_VERTICAL);
+        v.setMode(AstMenu.Mode.VERTICAL);
         v.addMenuItem(AstMessages.get("demo.menu.v-home"), null);
         v.addSubMenu(AstMessages.get("demo.menu.v-components"), new String[]{AstMessages.get("demo.menu.v-basic"), AstMessages.get("demo.menu.v-input"), AstMessages.get("demo.menu.v-feedback")}, new Runnable[]{null, null, null});
         v.addMenuItem(AstMessages.get("demo.menu.v-settings"), null);
@@ -5909,7 +5910,7 @@ public class ComponentShowcase {
     /** 明暗对照单元（AstMenu 页）：竖向菜单（子菜单内联展开），每栏各自新建实例。 */
     private static JComponent menuCompareUnit() {
         AstMenu v = new AstMenu();
-        v.setMode(AstMenu.MODE_VERTICAL);
+        v.setMode(AstMenu.Mode.VERTICAL);
         v.addMenuItem(AstMessages.get("demo.menu.v-home"), null);
         v.addSubMenu(AstMessages.get("demo.menu.v-components"), new String[]{AstMessages.get("demo.menu.v-basic"), AstMessages.get("demo.menu.v-input"), AstMessages.get("demo.menu.v-feedback")}, new Runnable[]{null, null, null});
         v.addMenuItem(AstMessages.get("demo.menu.v-settings"), null);
@@ -6094,9 +6095,9 @@ public class ComponentShowcase {
         sb.setMenuSupplier(new Supplier<JComponent>() {
             public JComponent get() {
                 JPanel m = new JPanel(new GridLayout(0, 1, 0, 2));
-                m.add(new AstButton(AstMessages.get("demo.splitbutton.save-as"), AstButton.DEFAULT, false));
-                m.add(new AstButton(AstMessages.get("demo.splitbutton.export-pdf"), AstButton.DEFAULT, false));
-                m.add(new AstButton(AstMessages.get("demo.splitbutton.print-preview"), AstButton.DEFAULT, false));
+                m.add(new AstButton(AstMessages.get("demo.splitbutton.save-as"), AstButton.Type.DEFAULT, false));
+                m.add(new AstButton(AstMessages.get("demo.splitbutton.export-pdf"), AstButton.Type.DEFAULT, false));
+                m.add(new AstButton(AstMessages.get("demo.splitbutton.print-preview"), AstButton.Type.DEFAULT, false));
                 return m;
             }
         });
@@ -6105,7 +6106,7 @@ public class ComponentShowcase {
         sbDisabled.setMenuSupplier(new Supplier<JComponent>() {
             public JComponent get() {
                 JPanel m = new JPanel(new GridLayout(0, 1, 0, 2));
-                m.add(new AstButton(AstMessages.get("demo.splitbutton.save-as"), AstButton.DEFAULT, false));
+                m.add(new AstButton(AstMessages.get("demo.splitbutton.save-as"), AstButton.Type.DEFAULT, false));
                 return m;
             }
         });
@@ -6128,8 +6129,8 @@ public class ComponentShowcase {
         sb.setMenuSupplier(new Supplier<JComponent>() {
             public JComponent get() {
                 JPanel m = new JPanel(new GridLayout(0, 1, 0, 2));
-                m.add(new AstButton(AstMessages.get("demo.splitbutton.save-as"), AstButton.DEFAULT, false));
-                m.add(new AstButton(AstMessages.get("demo.splitbutton.export-pdf"), AstButton.DEFAULT, false));
+                m.add(new AstButton(AstMessages.get("demo.splitbutton.save-as"), AstButton.Type.DEFAULT, false));
+                m.add(new AstButton(AstMessages.get("demo.splitbutton.export-pdf"), AstButton.Type.DEFAULT, false));
                 return m;
             }
         });
@@ -6172,7 +6173,7 @@ public class ComponentShowcase {
                 }
             }
         });
-        AstButton nextStep = new AstButton(AstMessages.get("wizard.next"), AstButton.PRIMARY, false);
+        AstButton nextStep = new AstButton(AstMessages.get("wizard.next"), AstButton.Type.PRIMARY, false);
         nextStep.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
                 if (!vert.next()) {
@@ -6295,7 +6296,7 @@ public class ComponentShowcase {
         AstEmpty e1 = new AstEmpty(AstMessages.get("empty.default"));
         AstEmpty e2 = new AstEmpty(AstMessages.get("demo.empty.custom"));
         e2.setIconType(AstIcon.Type.SEARCH);
-        AstButton create = new AstButton(AstMessages.get("demo.empty.create"), AstButton.PRIMARY, false);
+        AstButton create = new AstButton(AstMessages.get("demo.empty.create"), AstButton.Type.PRIMARY, false);
         e2.setAction(create);
         p.add(section(AstMessages.get("demo.empty.section"),
                 row(null, fixed(e1, 280, 200), fixed(e2, 280, 200))
@@ -6338,7 +6339,7 @@ public class ComponentShowcase {
         AstEmpty e1 = new AstEmpty(AstMessages.get("empty.default"));
         AstEmpty e2 = new AstEmpty(AstMessages.get("demo.empty.custom"));
         e2.setIconType(AstIcon.Type.SEARCH);
-        e2.setAction(new AstButton(AstMessages.get("demo.empty.create"), AstButton.PRIMARY, false));
+        e2.setAction(new AstButton(AstMessages.get("demo.empty.create"), AstButton.Type.PRIMARY, false));
         JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
         u.setOpaque(false);
         u.add(fixed(e1, 220, 150));
@@ -6413,7 +6414,7 @@ public class ComponentShowcase {
         // AstRow：默认 SM(8) 行距；末格 AstRow.FILL 撑满剩余宽
         // （区块内容列默认按 preferred 宽堆叠——FILL 语义需把所在行拉满区块宽才可见）
         AstRow row = new AstRow();
-        row.add(new AstTag(AstMessages.get("demo.layout.row-tag"), AstTag.PRIMARY, false));
+        row.add(new AstTag(AstMessages.get("demo.layout.row-tag"), AstTag.Type.PRIMARY, false));
         row.add(new AstButton(AstMessages.get("demo.layout.btn-a")));
         row.add(new AstButton(AstMessages.get("demo.layout.btn-b")));
         row.add(fillCell(AstMessages.get("demo.layout.fill-cell")), AstRow.FILL);
@@ -6439,15 +6440,15 @@ public class ComponentShowcase {
         // AstRow 纵向对齐（批次④）：同行「高个按钮 + 矮个标签」的 VAlign 对照——
         // TOP 顶线 / BOTTOM 底线（默认 CENTER 已由本节其余行隐式演示）
         AstRow rTop = new AstRow(Space.SM, AstRow.VAlign.TOP);
-        AstButton tallA = new AstButton(AstMessages.get("demo.layout.main-action"), AstButton.PRIMARY, false);
-        tallA.setSize(AstButton.SIZE_LARGE);
+        AstButton tallA = new AstButton(AstMessages.get("demo.layout.main-action"), AstButton.Type.PRIMARY, false);
+        tallA.setSize(SizeTier.LARGE);
         rTop.add(tallA);
         rTop.add(lbl(AstMessages.get("demo.layout.valign-top")));
         rTop.add(new AstButton(AstMessages.get("demo.layout.normal-item")));
         s.getContentColumn().add(rTop, AstColumn.FILL_WIDTH);
         AstRow rBottom = new AstRow(Space.SM, AstRow.VAlign.BOTTOM);
-        AstButton tallB = new AstButton(AstMessages.get("demo.layout.main-action"), AstButton.PRIMARY, false);
-        tallB.setSize(AstButton.SIZE_LARGE);
+        AstButton tallB = new AstButton(AstMessages.get("demo.layout.main-action"), AstButton.Type.PRIMARY, false);
+        tallB.setSize(SizeTier.LARGE);
         rBottom.add(tallB);
         rBottom.add(lbl(AstMessages.get("demo.layout.valign-bottom")));
         rBottom.add(new AstButton(AstMessages.get("demo.layout.normal-item")));
@@ -6507,7 +6508,7 @@ public class ComponentShowcase {
                 AstMessages.get("demo.layout.st-shipped"), AstMessages.get("demo.common.completed")}));
         filter.add(st);
         AstRow ops = new AstRow(Space.SM);
-        ops.add(new AstButton(AstMessages.get("demo.filter.search"), AstButton.PRIMARY, false));
+        ops.add(new AstButton(AstMessages.get("demo.filter.search"), AstButton.Type.PRIMARY, false));
         ops.add(new AstButton(AstMessages.get("demo.filter.reset")));
         filter.add(ops, 2);
         s.getContentColumn().add(filter, AstColumn.FILL_WIDTH); // 筛选区拉满区块宽（两列均分）
@@ -6537,7 +6538,7 @@ public class ComponentShowcase {
         phone.setColumns(14);
         form.addField(AstMessages.get("demo.layout.f-phone"), phone, new AstForm.PhoneRule());
         final JLabel echo = lbl(AstMessages.get("demo.layout.form-echo-init"));
-        AstButton submit = new AstButton(AstMessages.get("demo.layout.submit"), AstButton.PRIMARY, false);
+        AstButton submit = new AstButton(AstMessages.get("demo.layout.submit"), AstButton.Type.PRIMARY, false);
         submit.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
                 echo.setText(form.validateForm() ? AstMessages.get("demo.form.pass")
@@ -6583,13 +6584,13 @@ public class ComponentShowcase {
         range.add(new AstSelect(new String[]{AstMessages.get("demo.filter.all"), "0-1000", "1000-3000", AstMessages.get("demo.layout.gt3000")}));
         filter.add(range);
         AstRow ops = new AstRow(Space.SM);
-        ops.add(new AstButton(AstMessages.get("demo.filter.search"), AstButton.PRIMARY, false));
+        ops.add(new AstButton(AstMessages.get("demo.filter.search"), AstButton.Type.PRIMARY, false));
         ops.add(new AstButton(AstMessages.get("demo.filter.reset")));
         filter.add(ops, 2);
 
         // 工具行：主操作居左，hglue 弹簧(FILL 标记)把「刷新」推到行尾
         AstRow toolbarRow = new AstRow();
-        toolbarRow.add(new AstButton(AstMessages.get("demo.layout.new-order"), AstButton.PRIMARY, false));
+        toolbarRow.add(new AstButton(AstMessages.get("demo.layout.new-order"), AstButton.Type.PRIMARY, false));
         toolbarRow.add(new AstButton(AstMessages.get("demo.layout.batch-export")));
         toolbarRow.add(AstSpace.hglue(), AstRow.FILL);
         toolbarRow.add(new AstButton(AstMessages.get("demo.common.refresh")));
@@ -6648,7 +6649,7 @@ public class ComponentShowcase {
         s.add(vsplit);
 
         // AstContainer：三 setter 把默认 64/220/48 调成 48/180/40（均高于下限 40/160/32）
-        AstContainer c = new AstContainer(AstContainer.HORIZONTAL);
+        AstContainer c = new AstContainer(AstContainer.Direction.HORIZONTAL);
         c.setHeaderHeight(48);
         c.setAsideWidth(180);
         c.setFooterHeight(40);

@@ -294,12 +294,12 @@ public class AstDialog {
             // 语义：按钮间 inline→md(16)、垂直 base→lg(24)（token 化微调，spec §7.4 已更正）
             footer.setLayout(new FlowLayout(FlowLayout.RIGHT, theme().getSpaceMd(), theme().getSpaceLg()));
             footer.setOpaque(false);
-            AstButton okBtn = new AstButton(okText, AstButton.PRIMARY, false);
+            AstButton okBtn = new AstButton(okText, AstButton.Type.PRIMARY, false);
             this.okAction = new Runnable() { public void run() { finish(RESULT_OK); }};
             okBtn.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { okAction.run(); }});
             boolean hasCancel = cancelText != null && cancelText.length() > 0;
             if (hasCancel) {
-                AstButton cancelBtn = new AstButton(cancelText, AstButton.DEFAULT, false);
+                AstButton cancelBtn = new AstButton(cancelText, AstButton.Type.DEFAULT, false);
                 this.cancelAction = new Runnable() { public void run() { finish(RESULT_CANCEL); }};
                 cancelBtn.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { cancelAction.run(); }});
                 footer.add(cancelBtn);

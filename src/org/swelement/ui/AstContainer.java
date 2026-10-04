@@ -25,11 +25,22 @@ import java.awt.*;
  *  - 使用 BorderLayout 组合各区域，主内容区自动填充剩余空间
  */
 public class AstContainer extends AstContainerComponent {
-    /** 垂直布局方向（侧边栏在上方）。 */
+    /**
+     * 布局方向（M3-12 常量体系统一）：枚举序数与旧 int 常量严格一致
+     * （{@code Direction.VERTICAL.ordinal() == VERTICAL == 0}），旧 int 调用经
+     * {@link #AstContainer(int)} deprecated 通道继续可用；一致性由 selfCheck 逐值断言守护
+     * （int 常量须保持字面值：switch-case 依赖编译期常量，不能取 ordinal()）。
+     */
+    public enum Direction { VERTICAL, HORIZONTAL }
+
+    /** 垂直布局方向（侧边栏在上方）。@deprecated 用 {@link Direction#VERTICAL}。 */
+    @Deprecated
     public static final int VERTICAL = 0;
     /**
      * 水平布局方向（侧边栏在左侧）。
+     * @deprecated 用 {@link Direction#HORIZONTAL}。
      */
+    @Deprecated
     public static final int HORIZONTAL = 1;
     /** 页头默认高度（像素），下限 {@value #MIN_HEADER_H}，可经 {@link #setHeaderHeight(int)} 调整。 */
     public static final int HEADER_H = 64;
@@ -57,10 +68,22 @@ public class AstContainer extends AstContainerComponent {
     private final JPanel centerStack;
 
     /**
+     * 构造页面容器（推荐入口：类型安全的方向枚举）。
+     *
+     * @param direction 布局方向枚举（null 按 {@link Direction#HORIZONTAL} 处理）
+     */
+    public AstContainer(Direction direction) {
+        this(direction == null ? Direction.HORIZONTAL.ordinal() : direction.ordinal());
+    }
+
+    /**
      * 构造页面容器。
      *
      * @param direction 布局方向，{@link #VERTICAL} 或 {@link #HORIZONTAL}
+     * @deprecated 用 {@link #AstContainer(Direction)}（M3-12 常量枚举统一；
+     *             int 值 = Direction 序数，两通道行为逐位一致）
      */
+    @Deprecated
     public AstContainer(int direction) {
         this.direction = direction;
         setBackground(theme().getFillBlank());
@@ -223,6 +246,10 @@ public class AstContainer extends AstContainerComponent {
      */
     @Override
     protected void selfCheck() {
+        // M3-12 枚举⇄int 常量逐值一致（int 保持字面量，漂移在此拦截）
+        assert Direction.values().length == 2 && Direction.VERTICAL.ordinal() == VERTICAL
+                && Direction.HORIZONTAL.ordinal() == HORIZONTAL
+                : "Direction 枚举序数须与旧 int 常量一致（VERTICAL=0/HORIZONTAL=1）";
         final AstContainer c = this;
         // 默认值钉住：未经任何 setter 前，三尺寸字段必须等于公开默认常量（布局 P3 T7）
         assert c.headerHeight == HEADER_H && c.asideWidth == ASIDE_W && c.footerHeight == FOOTER_H

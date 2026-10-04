@@ -49,8 +49,18 @@ import java.awt.geom.RoundRectangle2D;
  * </ul>
  */
 public class AstAvatar extends AstDisplayComponent {
-    /** 圆形头像。 */
-    public static final int CIRCLE = 0, /** 圆角方形头像。 */ SQUARE = 1;
+    /**
+     * 头像形状（M3-12 常量体系统一）：枚举序数与旧 int 常量严格一致
+     * （{@code AvatarShape.SQUARE.ordinal() == SQUARE == 1}），旧 int 调用经
+     * {@link #AstAvatar(char, int, int)} 等 deprecated 通道继续可用；一致性由
+     * selfCheck 逐值断言守护。命名避开 Shape：本类绘制代码以简单名使用
+     * {@link java.awt.Shape}，嵌套同名枚举会遮蔽 java.awt.* 的 on-demand 导入。
+     */
+    public enum AvatarShape { CIRCLE, SQUARE }
+
+    /** 圆形头像。@deprecated 用 {@link AvatarShape#CIRCLE}。 */
+    @Deprecated
+    public static final int CIRCLE = 0, /** 圆角方形头像。@deprecated 用 {@link AvatarShape#SQUARE}。 */ SQUARE = 1;
     /** 小号尺寸（32px）。 */
     public static final int SIZE_SMALL = 32,
         /** 默认尺寸（40px）。 */ SIZE_DEFAULT = 40,
@@ -76,14 +86,41 @@ public class AstAvatar extends AstDisplayComponent {
     private final AstBadge badge;
 
     /**
+     * 使用单字符构造头像（推荐入口：类型安全的 {@link AvatarShape} 枚举），
+     * 自动根据字符分配背景色。
+     *
+     * @param c     用于显示的单个字符（取首字母）
+     * @param size  尺寸，使用 {@link #SIZE_SMALL}、{@link #SIZE_DEFAULT} 或 {@link #SIZE_LARGE}
+     * @param shape 形状枚举（null 按 {@link AvatarShape#CIRCLE} 处理）
+     */
+    public AstAvatar(char c, int size, AvatarShape shape) {
+        this(c, size, (shape == null ? AvatarShape.CIRCLE : shape).ordinal());
+    }
+
+    /**
      * 使用单字符构造头像，自动根据字符分配背景色。
      *
      * @param c     用于显示的单个字符（取首字母）
      * @param size  尺寸，使用 {@link #SIZE_SMALL}、{@link #SIZE_DEFAULT} 或 {@link #SIZE_LARGE}
      * @param shape 形状，使用 {@link #CIRCLE} 或 {@link #SQUARE}
+     * @deprecated 用 {@link #AstAvatar(char, int, AvatarShape)}（M3-12 常量枚举统一；
+     *             int 值 = AvatarShape 序数，两通道行为逐位一致）
      */
+    @Deprecated
     public AstAvatar(char c, int size, int shape) {
         this(ColorFactory.pick(c), String.valueOf(c), null, size, shape);
+    }
+
+    /**
+     * 使用自定义文本和背景色构造头像（推荐入口：类型安全的 {@link AvatarShape} 枚举）。
+     *
+     * @param bg    背景填充色
+     * @param text  显示文本（最多取前 2 个字符）
+     * @param size  尺寸
+     * @param shape 形状枚举（null 按 {@link AvatarShape#CIRCLE} 处理）
+     */
+    public AstAvatar(Color bg, String text, int size, AvatarShape shape) {
+        this(bg, text, size, (shape == null ? AvatarShape.CIRCLE : shape).ordinal());
     }
 
     /**
@@ -93,9 +130,25 @@ public class AstAvatar extends AstDisplayComponent {
      * @param text  显示文本（最多取前 2 个字符）
      * @param size  尺寸
      * @param shape 形状
+     * @deprecated 用 {@link #AstAvatar(Color, String, int, AvatarShape)}（M3-12 常量枚举统一；
+     *             int 值 = AvatarShape 序数，两通道行为逐位一致）
      */
+    @Deprecated
     public AstAvatar(Color bg, String text, int size, int shape) {
         this(bg, text, null, size, shape);
+    }
+
+    /**
+     * 使用图片图标构造头像（推荐入口：类型安全的 {@link AvatarShape} 枚举）。
+     * <p>背景填充色取主题占位底（{@code fillBase}）：图片完整覆盖时底色不可见，
+     * 只在图片缺失/透明像素处露出（无图占位态）；dark 下不再使用旧硬编码白底。</p>
+     *
+     * @param icon  图片图标
+     * @param size  尺寸
+     * @param shape 形状枚举（null 按 {@link AvatarShape#CIRCLE} 处理）
+     */
+    public AstAvatar(ImageIcon icon, int size, AvatarShape shape) {
+        this(icon, size, (shape == null ? AvatarShape.CIRCLE : shape).ordinal());
     }
 
     /**
@@ -106,7 +159,10 @@ public class AstAvatar extends AstDisplayComponent {
      * @param icon  图片图标
      * @param size  尺寸
      * @param shape 形状
+     * @deprecated 用 {@link #AstAvatar(ImageIcon, int, AvatarShape)}（M3-12 常量枚举统一；
+     *             int 值 = AvatarShape 序数，两通道行为逐位一致）
      */
+    @Deprecated
     public AstAvatar(ImageIcon icon, int size, int shape) {
         this(null, "", icon, size, shape); // null bg = 主题占位底，paint 期解析（随主题切换）
     }
@@ -262,6 +318,9 @@ public class AstAvatar extends AstDisplayComponent {
      * 自检方法：验证不同尺寸/形状的绘制、角标可见性、对比度检查和首选尺寸。
      */
     @Override protected void selfCheck() {
+        // M3-12 枚举⇄int 常量逐值一致（int 保持字面量供 if 分派，漂移在此拦截）
+        assert AvatarShape.values().length == 2 && AvatarShape.CIRCLE.ordinal() == CIRCLE
+                && AvatarShape.SQUARE.ordinal() == SQUARE : "AvatarShape 枚举序数须与旧 int 常量一致";
         // ---- 评审批 D：方形 arc=radiusBase（4），hover 不再绘 primary 描边 ----
         assert squareArc() == theme().getRadiusBase()
                 : "方形头像圆角应 = radiusBase（EP 4）, got " + squareArc();

@@ -61,19 +61,36 @@ import javax.swing.event.EventListenerList;
  * </ul>
  */
 public class AstButton extends AstInteractiveComponent {
-    /** 默认类型（灰色）。 */
+    /**
+     * 按钮类型（M3-12 常量体系统一，2026-10-05）：枚举序数与旧 int 常量严格一致
+     * （{@code Type.PRIMARY.ordinal() == PRIMARY == 1}），旧 int 调用经
+     * {@link #AstButton(String, int, boolean)} deprecated 通道继续可用；一致性由 selfCheck
+     * 逐值断言守护（int 常量须保持字面值：switch-case 依赖编译期常量，不能取 ordinal()）。
+     */
+    public enum Type { DEFAULT, PRIMARY, SUCCESS, WARNING, DANGER, INFO }
+
+    /** 尺寸档（枚举序数与旧 SIZE_* 常量一致）。 */
+    public enum Size { LARGE, DEFAULT, SMALL }
+
+    /** 图标侧（枚举序数与旧 ICON_* 常量一致）。 */
+    public enum IconSide { LEFT, RIGHT }
+
+    /** 默认类型（灰色）。@deprecated 用 {@link Type#DEFAULT}。 */
+    @Deprecated
     public static final int DEFAULT = 0,
-        /** 主题色类型（蓝色）。 */ PRIMARY = 1,
-        /** 成功类型（绿色）。 */ SUCCESS = 2,
-        /** 警告类型（橙色）。 */ WARNING = 3,
-        /** 危险类型（红色）。 */ DANGER = 4,
-        /** 信息类型（灰色）。 */ INFO = 5;
-    /** 大号尺寸。 */
+        /** 主题色类型（蓝色）。@deprecated 用 {@link Type#PRIMARY}。 */ PRIMARY = 1,
+        /** 成功类型（绿色）。@deprecated 用 {@link Type#SUCCESS}。 */ SUCCESS = 2,
+        /** 警告类型（橙色）。@deprecated 用 {@link Type#WARNING}。 */ WARNING = 3,
+        /** 危险类型（红色）。@deprecated 用 {@link Type#DANGER}。 */ DANGER = 4,
+        /** 信息类型（灰色）。@deprecated 用 {@link Type#INFO}。 */ INFO = 5;
+    /** 大号尺寸。@deprecated 用 {@link Size#LARGE}。 */
+    @Deprecated
     public static final int SIZE_LARGE = 0,
-        /** 默认尺寸。 */ SIZE_DEFAULT = 1,
-        /** 小号尺寸。 */ SIZE_SMALL = 2;
-    /** 图标在文字左侧。 */
-    public static final int ICON_LEFT = 0, /** 图标在文字右侧。 */ ICON_RIGHT = 1;
+        /** 默认尺寸。@deprecated 用 {@link Size#DEFAULT}。 */ SIZE_DEFAULT = 1,
+        /** 小号尺寸。@deprecated 用 {@link Size#SMALL}。 */ SIZE_SMALL = 2;
+    /** 图标在文字左侧。@deprecated 用 {@link IconSide#LEFT}。 */
+    @Deprecated
+    public static final int ICON_LEFT = 0, /** 图标在文字右侧。@deprecated 用 {@link IconSide#RIGHT}。 */ ICON_RIGHT = 1;
 
     /** 各尺寸对应的主题字体：大号 large(18)；默认/小号统一 fontSmall(14)（评审 AstButton
      *  排版项：default 档原 fontBase 16 比同表单输入框（S-5 后 32 档 AstInput=14）大 2px，
@@ -146,12 +163,30 @@ public class AstButton extends AstInteractiveComponent {
     }
 
     /**
+     * 使用指定文字、类型枚举和朴素样式构造按钮（推荐入口）。
+     *
+     * @param text  按钮文字
+     * @param type  按钮类型枚举（非 null）
+     * @param plain 是否为朴素样式
+     */
+    public AstButton(String text, Type type, boolean plain) {
+        this(text, type == null ? Type.DEFAULT : type, false, true);
+    }
+
+    private AstButton(String text, Type type, boolean plain, boolean byEnum) {
+        this(text, type.ordinal(), plain);
+    }
+
+    /**
      * 使用指定文字、类型和朴素样式构造按钮。
      *
      * @param text  按钮文字
      * @param type  按钮类型，使用 {@link #DEFAULT}、{@link #PRIMARY} 等常量
      * @param plain 是否为朴素样式
+     * @deprecated 用 {@link #AstButton(String, Type, boolean)}（M3-12 常量枚举统一；
+     *             int 值 = Type 序数，两通道行为逐位一致）
      */
+    @Deprecated
     public AstButton(String text, int type, boolean plain) {
         super();
         this.text = text;
@@ -336,10 +371,21 @@ public class AstButton extends AstInteractiveComponent {
     }
 
     /**
+     * 设置图标位置（左/右，枚举入口）。
+     *
+     * @param side 图标侧（null 按 {@link IconSide#LEFT}）
+     */
+    public void setIconPosition(IconSide side) {
+        setIconPosition(side == null ? ICON_LEFT : side.ordinal());
+    }
+
+    /**
      * 设置图标位置（左/右）。
      *
      * @param pos 图标位置，使用 {@link #ICON_LEFT} 或 {@link #ICON_RIGHT}
+     * @deprecated 用 {@link #setIconPosition(IconSide)}（M3-12）
      */
+    @Deprecated
     public void setIconPosition(int pos) {
         this.iconPosition = pos;
         repaint();
@@ -899,6 +945,15 @@ public class AstButton extends AstInteractiveComponent {
      */
     @Override
     protected void selfCheck() {
+        // M3-12 枚举⇄int 常量逐值一致（int 保持字面量供 switch-case，漂移在此拦截）
+        assert Type.values().length == 6 && Type.DEFAULT.ordinal() == DEFAULT
+                && Type.PRIMARY.ordinal() == PRIMARY && Type.SUCCESS.ordinal() == SUCCESS
+                && Type.WARNING.ordinal() == WARNING && Type.DANGER.ordinal() == DANGER
+                && Type.INFO.ordinal() == INFO : "Type 枚举序数须与旧 int 常量一致";
+        assert Size.LARGE.ordinal() == SIZE_LARGE && Size.DEFAULT.ordinal() == SIZE_DEFAULT
+                && Size.SMALL.ordinal() == SIZE_SMALL : "Size 枚举序数须与旧 int 常量一致";
+        assert IconSide.LEFT.ordinal() == ICON_LEFT && IconSide.RIGHT.ordinal() == ICON_RIGHT
+                : "IconSide 枚举序数须与旧 int 常量一致";
         AstButton b = new AstButton("测试");
         b.setSize(AstButton.SIZE_LARGE);
         assert b.getPreferredSize().height > new AstButton("测试").getPreferredSize().height

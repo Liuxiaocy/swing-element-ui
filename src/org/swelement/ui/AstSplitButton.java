@@ -632,7 +632,7 @@ public class AstSplitButton extends AstInteractiveComponent {
                     int secX = sb.getWidth() - SEC_W / 2;   // 次级区中心（按实际宽度）
                     // 3a. AstMenu → AnimatedPopup
                     AstMenu menu = new AstMenu();
-                    menu.setMode(AstMenu.MODE_VERTICAL);
+                    menu.setMode(AstMenu.Mode.VERTICAL);
                     menu.addMenuItem("另存为...", null);
                     sb.setMenuSupplier(() -> menu);
                     pressAndRelease(sb, secX);

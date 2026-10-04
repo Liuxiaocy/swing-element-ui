@@ -220,11 +220,11 @@ public class AstFilterBar extends AstContainerComponent {
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, theme().getSpaceInline(), 0));
         buttons.setOpaque(false);
         buttons.setBorder(new EmptyBorder(0, theme().getSpaceMd(), 0, 0));
-        AstButton queryBtn = new AstButton(AstMessages.get("filterbar.query"), AstButton.PRIMARY, false);
+        AstButton queryBtn = new AstButton(AstMessages.get("filterbar.query"), AstButton.Type.PRIMARY, false);
         queryBtn.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) { fireQuery(); }
         });
-        AstButton resetBtn = new AstButton(AstMessages.get("filterbar.reset"), AstButton.DEFAULT, false);
+        AstButton resetBtn = new AstButton(AstMessages.get("filterbar.reset"), AstButton.Type.DEFAULT, false);
         resetBtn.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) { reset(); }
         });
@@ -542,9 +542,9 @@ public class AstFilterBar extends AstContainerComponent {
                 : "TEXT+NUMBER 应装配 2 个 AstInput, got " + countInstances(bar, AstInput.class);
         assert countInstances(bar, AstSelect.class) == 1 : "SELECT 应装配 1 个 AstSelect";
         assert countInstances(bar, AstDatePicker.class) == 1 : "DATE 应装配 1 个 AstDatePicker";
-        assert bar.queryButton != null && bar.queryButton.getType() == AstButton.PRIMARY
+        assert bar.queryButton != null && bar.queryButton.getType() == AstButton.Type.PRIMARY.ordinal()
                 : "查询按钮应为 PRIMARY";
-        assert bar.resetButton != null && bar.resetButton.getType() == AstButton.DEFAULT
+        assert bar.resetButton != null && bar.resetButton.getType() == AstButton.Type.DEFAULT.ordinal()
                 : "重置按钮应为 DEFAULT";
         assert AstMessages.get("filterbar.query").equals(bar.queryButton.getText())
                 : "查询按钮文案应走 i18n: " + bar.queryButton.getText();

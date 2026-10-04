@@ -285,8 +285,8 @@ public final class ShowcaseSections {
         Theme t = ThemeManager.getCurrent();
 
         // ---- ① sizeTierRow：子组件数 + 档位实时切换 ----
-        AstButton b1 = new AstButton("档位甲", AstButton.PRIMARY, false);
-        AstButton b2 = new AstButton("档位乙", AstButton.PRIMARY, false);
+        AstButton b1 = new AstButton("档位甲", AstButton.Type.PRIMARY, false);
+        AstButton b2 = new AstButton("档位乙", AstButton.Type.PRIMARY, false);
         AstSection tierSec = sizeTierRow(b1, b2);
         assert tierSec.getContentColumn().getComponentCount() == 2
                 : "sizeTierRow 内容列应含「档位行 + 控件行」2 块, got "
@@ -308,8 +308,8 @@ public final class ShowcaseSections {
             public JComponent get() {
                 JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
                 u.setOpaque(false);
-                u.add(new AstButton("浅暗对照", AstButton.PRIMARY, false));
-                AstButton d = new AstButton("禁用", AstButton.PRIMARY, false);
+                u.add(new AstButton("浅暗对照", AstButton.Type.PRIMARY, false));
+                AstButton d = new AstButton("禁用", AstButton.Type.PRIMARY, false);
                 d.setEnabled(false);
                 u.add(d);
                 return u;
@@ -345,7 +345,7 @@ public final class ShowcaseSections {
         try {
             // 专用缓存 key：保证真实捕获（缓存命中不会 setCurrent、探针收不到回调）
             themeCompare("check.capture.probe", new Supplier<JComponent>() {
-                public JComponent get() { return new AstButton("探针", AstButton.PRIMARY, false); }
+                public JComponent get() { return new AstButton("探针", AstButton.Type.PRIMARY, false); }
             });
         } finally {
             ThemeManager.removeThemeChangeListener(probe);   // 用后注销，不污染后续监听

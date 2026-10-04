@@ -18,7 +18,7 @@ import java.awt.image.BufferedImage;
  *   empty.setImage(customIcon);              // 自定义插图（优先级最高）
  *   empty.setIconType(AstIcon.SEARCH);       // 或指定 AstIcon 类型作为插图
  *   empty.setDescription("没有找到相关内容");
- *   empty.setAction(new AstButton("刷新", AstButton.PRIMARY, false)); // 可选操作按钮
+ *   empty.setAction(new AstButton("刷新", AstButton.Type.PRIMARY, false)); // 可选操作按钮
  *
  * 设计：
  *  - 竖向布局：插图（自定义 Icon / AstIcon / 内置默认空插图）→ 描述文字 → 可选操作按钮。
@@ -293,7 +293,7 @@ public class AstEmpty extends AstDisplayComponent {
         AstEmpty e = new AstEmpty("暂无数据");
         e.setDescription("没有找到相关内容");
         e.setIconType(AstIcon.INFO);
-        e.setAction(new AstButton("刷新", AstButton.PRIMARY, false));
+        e.setAction(new AstButton("刷新", AstButton.Type.PRIMARY, false));
         e.setSize(e.getPreferredSize());
         e.doLayout();
         BufferedImage img = new BufferedImage(Math.max(1, e.getWidth()), Math.max(1, e.getHeight()), BufferedImage.TYPE_INT_ARGB);
@@ -327,7 +327,7 @@ public class AstEmpty extends AstDisplayComponent {
         AstEmpty ec = new AstEmpty("暂无数据");
         ec.setIconType(AstIcon.INFO);
         ec.setIconSize(64);
-        ec.setAction(new AstButton("重试", AstButton.PRIMARY, false));
+        ec.setAction(new AstButton("重试", AstButton.Type.PRIMARY, false));
         final int wideW = 420, tallH = 520;
         ec.setSize(wideW, tallH);
         ec.doLayout();

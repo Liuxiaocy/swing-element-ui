@@ -116,7 +116,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
      */
     public AstDatePicker(LocalDate initial) {
         this.selectedDate = initial;
-        this.invoker = new AstButton((initial == null ? placeholder : formatDate(initial)), AstButton.DEFAULT, false);
+        this.invoker = new AstButton((initial == null ? placeholder : formatDate(initial)), AstButton.Type.DEFAULT, false);
         invoker.setIcon(new AstIcon(AstIcon.Type.CALENDAR));
         this.popup = new AnimatedPopup();
         popup.setDismissListener(new Runnable() { public void run() { onPopupClosed(); }});

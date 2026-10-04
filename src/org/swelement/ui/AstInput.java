@@ -96,8 +96,17 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
 
     private int tier = SIZE_DEFAULT;
 
-    /** 文本模式常量。 */
-    public static final int TEXT = 0, /** 密码模式常量。 */ PASSWORD = 1;
+    /**
+     * 输入模式（M3-12 常量体系统一）：枚举序数与旧 int 常量严格一致
+     * （{@code Mode.PASSWORD.ordinal() == PASSWORD == 1}），旧 int 调用经
+     * {@link #AstInput(String, int)} deprecated 通道继续可用；一致性由 selfCheck
+     * 逐值断言守护（int 常量须保持字面值：等值比较依赖编译期常量，不能取 ordinal()）。
+     */
+    public enum Mode { TEXT, PASSWORD }
+
+    /** 文本模式常量。@deprecated 用 {@link Mode#TEXT}。 */
+    @Deprecated
+    public static final int TEXT = 0, /** 密码模式常量。@deprecated 用 {@link Mode#PASSWORD}。 */ PASSWORD = 1;
     /**
      * 前/后缀/眼睛图标墨（S-1 token 化）：textRegular。
      * <p>light=#606266 与旧硬编码 ICON_COLOR 逐位一致（零变化）；dark=#CFD3DC 浅灰图标。</p>
@@ -157,14 +166,27 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
      *
      * @param placeholder 占位提示文字
      */
-    public AstInput(String placeholder) { this(placeholder, TEXT); }
+    public AstInput(String placeholder) { this(placeholder, Mode.TEXT); }
+
+    /**
+     * 构造输入框，指定模式（推荐入口：类型安全的 {@link Mode} 枚举）。
+     *
+     * @param placeholder 占位提示文字
+     * @param mode        输入模式枚举（null 按 {@link Mode#TEXT} 处理）
+     */
+    public AstInput(String placeholder, Mode mode) {
+        this(placeholder, (mode == null ? Mode.TEXT : mode).ordinal());
+    }
 
     /**
      * 构造输入框，指定模式。
      *
      * @param placeholder 占位提示文字
      * @param type        输入模式：{@link #TEXT} 或 {@link #PASSWORD}
+     * @deprecated 用 {@link #AstInput(String, Mode)}（M3-12 常量枚举统一；
+     *             int 值 = Mode 序数，两通道行为逐位一致）
      */
+    @Deprecated
     public AstInput(String placeholder, int type) {
         this.placeholder = placeholder;
         this.password = (type == PASSWORD);
@@ -834,6 +856,9 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
      */
     @Override
     protected void selfCheck() {
+        // M3-12 枚举⇄int 常量逐值一致（int 保持字面量供等值比较，漂移在此拦截）
+        assert Mode.values().length == 2 && Mode.TEXT.ordinal() == TEXT
+                && Mode.PASSWORD.ordinal() == PASSWORD : "Mode 枚举序数须与旧 int 常量一致";
         // S-12 行高统一：输入建议候选行 = 32（原 36）
         assert ITEM_HEIGHT == 32 : "输入建议候选行高应为 32, got " + ITEM_HEIGHT;
         // S-10 时长 token：focus 状态过渡 = base 档（原 200）、hover/clear = fast 档

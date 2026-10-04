@@ -384,3 +384,8 @@
 
 - [x] 批次（2026-10-04）：四 agent 并行补方法级 javadoc ~930 条（纯插入零删除、编译零错误），库口径覆盖率 44%→90%（chart/core 100%、ui 91%、theme 93%）超额达成 80% 目标；composite/util 低项为匿名类 override 惯例不写（抽查确认）。新增 migration-guide.md（概念映射/七项行为变化/工具链/坑），README 链接。修 AnimatedPopup 孤立 javadoc 块；pom 注释更新。--all 全绿。
 - 备注：M3 剩余：常量枚举统一（M3-12，Breaking 需 spec 先行）、无障碍基础（M3-14）、HiDPI（M3-15 备案条件任务）、动画脏矩形优化（M3-16）；failOnError=false 保留（跨平台 doclint 历史告警收敛后移除）。
+
+## 常量枚举统一（盘点行动第 6 项 / M3-12，2026-10-05）✅ 完成（2026-10-05）
+
+- [x] 批次（2026-10-05）：九组件 int 常量域枚举化（不破坏双轨：枚举序数=int 值 + selfCheck 逐值断言守护 + 旧 int 通道 @Deprecated + 枚举重载 null 安全）；int 常量保持字面值（switch-case 编译期常量约束，样板首版 ordinal() 踩坑定案）；库内 168 处调用点迁移枚举通道、deprecation 警告清零；AstIcon 的「枚举+int 别名」为历史先例，AstListPage 等历史 deprecated 不动。验证：像素级奇偶（枚举/int 通道渲染逐位一致）+ 全量重编零错误 + --all 全绿。
+- 备注：M3 剩余：无障碍基础（M3-14）、HiDPI（M3-15 条件任务）、动画脏矩形优化（M3-16）；文档示例的 int 用法走 deprecated 通道可编译，随文档轮换渐进迁移；下次 major 版本可移除 deprecated int 通道（Breaking）。

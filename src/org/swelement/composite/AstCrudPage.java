@@ -3,6 +3,7 @@ package org.swelement.composite;
 import org.swelement.core.AnimatedPopup;
 import org.swelement.core.ElementTheme;
 import org.swelement.framework.util.AstMessages;
+import org.swelement.core.theme.SizeTier;
 import org.swelement.ui.AstButton;
 import org.swelement.ui.AstCheckbox;
 import org.swelement.ui.AstColumn;
@@ -604,7 +605,7 @@ public class AstCrudPage extends AstListPage {
                 columnPanelBody.add(cb);
             }
         }
-        AstButton reset = new AstButton(AstMessages.get("crudpage.colpanel.reset"), AstButton.PRIMARY, false);
+        AstButton reset = new AstButton(AstMessages.get("crudpage.colpanel.reset"), AstButton.Type.PRIMARY, false);
         reset.setTextStyle(true);   // 链接按钮（textStyle 墨 AA 由 AstButton 既有断言覆盖）
         reset.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
         reset.addActionListener(new java.awt.event.ActionListener() {
@@ -758,7 +759,7 @@ public class AstCrudPage extends AstListPage {
     private void ensureCreateButton() {
         AstRow row = ensureToolbar();
         if (createButton != null) return;
-        createButton = new AstButton(AstMessages.get("crudpage.create"), AstButton.PRIMARY, false);
+        createButton = new AstButton(AstMessages.get("crudpage.create"), AstButton.Type.PRIMARY, false);
         createButton.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
                 if (onCreateAction != null) onCreateAction.run();
@@ -770,7 +771,7 @@ public class AstCrudPage extends AstListPage {
     private void ensureDeleteButton() {
         AstRow row = ensureToolbar();
         if (deleteButton != null) return;
-        deleteButton = new AstButton(AstMessages.get("crudpage.delete"), AstButton.DANGER, true);
+        deleteButton = new AstButton(AstMessages.get("crudpage.delete"), AstButton.Type.DANGER, true);
         deleteButton.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) { onDeleteClicked(); }
         });
@@ -852,15 +853,15 @@ public class AstCrudPage extends AstListPage {
     private final class DirtyBar extends JPanel {
         final JLabel label = new JLabel();
         final AstButton commitButton = new AstButton(
-                AstMessages.get("crudpage.dirty-commit"), AstButton.PRIMARY, true);
+                AstMessages.get("crudpage.dirty-commit"), AstButton.Type.PRIMARY, true);
         final AstButton discardButton = new AstButton(
-                AstMessages.get("crudpage.dirty-discard"), AstButton.DEFAULT, false);
+                AstMessages.get("crudpage.dirty-discard"), AstButton.Type.DEFAULT, false);
 
         DirtyBar() {
             super(new BorderLayout(AstCrudPage.this.theme().getSpaceInline(), 0));
             setOpaque(false);
-            commitButton.setSize(AstButton.SIZE_SMALL);
-            discardButton.setSize(AstButton.SIZE_SMALL);
+            commitButton.setSize(SizeTier.SMALL);
+            discardButton.setSize(SizeTier.SMALL);
             label.setFont(AstCrudPage.this.theme().getFontBase());
             label.setForeground(AstCrudPage.this.theme().getTextPrimary());
             JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT,
@@ -1173,7 +1174,7 @@ public class AstCrudPage extends AstListPage {
         final int[] created = { 0 };
         page.onCreate(new Runnable() { public void run() { created[0]++; } });
         AstButton createBtn = findButtonByText(page, AstMessages.get("crudpage.create"));
-        assert createBtn != null && createBtn.getType() == AstButton.PRIMARY : "onCreate 后应出现 PRIMARY 新增按钮";
+        assert createBtn != null && createBtn.getType() == AstButton.Type.PRIMARY.ordinal() : "onCreate 后应出现 PRIMARY 新增按钮";
         createBtn.doClick();
         assert created[0] == 1 : "新增按钮应触发回调, got " + created[0];
 
@@ -1198,7 +1199,7 @@ public class AstCrudPage extends AstListPage {
             public void accept(int[] rawRows) { deleted.add(rawRows.clone()); }
         });
         AstButton deleteBtn = findButtonByText(page, AstMessages.get("crudpage.delete"));
-        assert deleteBtn != null && deleteBtn.getType() == AstButton.DANGER : "setDeleteConfirm 后应出现 DANGER 删除按钮";
+        assert deleteBtn != null && deleteBtn.getType() == AstButton.Type.DANGER.ordinal() : "setDeleteConfirm 后应出现 DANGER 删除按钮";
         assert inner.getSelectionModel().getSelectionMode()
                 == javax.swing.ListSelectionModel.MULTIPLE_INTERVAL_SELECTION
                 : "setDeleteConfirm 应自动启用 MULTI 选择, got " + inner.getSelectionModel().getSelectionMode();
@@ -1405,7 +1406,7 @@ public class AstCrudPage extends AstListPage {
         assert colPop != null : "开启后应出现列设置 AstPopover";
         // 触发按钮 = DEFAULT 型「列设置」
         AstButton colTrigger = findButtonByText(colPop, AstMessages.get("crudpage.colpanel.button"));
-        assert colTrigger != null && colTrigger.getType() == AstButton.DEFAULT
+        assert colTrigger != null && colTrigger.getType() == AstButton.Type.DEFAULT.ordinal()
                 : "列设置触发按钮应为 DEFAULT 型";
         // 面板体：每列一行 AstCheckbox（勾选=可见）+「恢复默认」链接按钮（textStyle）
         Container colBody = colPop.getBody();
@@ -1543,7 +1544,7 @@ public class AstCrudPage extends AstListPage {
         q.add(root);
         while (!q.isEmpty()) {
             Component c = q.poll();
-            if (c instanceof AstButton && ((AstButton) c).getType() == AstButton.PRIMARY) return (AstButton) c;
+            if (c instanceof AstButton && ((AstButton) c).getType() == AstButton.Type.PRIMARY.ordinal()) return (AstButton) c;
             if (c instanceof Container) for (Component ch : ((Container) c).getComponents()) q.add(ch);
         }
         return null;
@@ -1554,7 +1555,7 @@ public class AstCrudPage extends AstListPage {
         q.add(root);
         while (!q.isEmpty()) {
             Component c = q.poll();
-            if (c instanceof AstButton && ((AstButton) c).getType() == AstButton.DEFAULT) return (AstButton) c;
+            if (c instanceof AstButton && ((AstButton) c).getType() == AstButton.Type.DEFAULT.ordinal()) return (AstButton) c;
             if (c instanceof Container) for (Component ch : ((Container) c).getComponents()) q.add(ch);
         }
         return null;
