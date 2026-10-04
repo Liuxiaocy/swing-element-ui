@@ -967,7 +967,9 @@ public class ComponentShowcase {
         rootContainer.setMain(centerScroll);
 
         rebuildMenu();
-        navigate(HOME_KEY);
+        // currentKey 而非 HOME_KEY：主题切换整体重建后保持当前示例页（注释与行为对齐；
+        // 首次启动 currentKey 初值即 HOME_KEY，行为不变）
+        navigate(currentKey);
         return rootContainer;
     }
 
@@ -978,7 +980,11 @@ public class ComponentShowcase {
 
         // 左：AstStyledLabel 标题（主色加粗 + 默认正文）
         AstStyledLabel title = new AstStyledLabel(AstMessages.get("demo.toolbar.title"));
-        title.addStyleRange(0, 16, AstStyledLabel.StyleRange.builder()
+        // 样式区按英文前缀实际长度计算（zh/en 标题同以 "Swing Element UI" 开头；
+        // 硬编码 16 恰好双语言成立但文案一改即错。addStyleRange 越界钳制，无需守卫）
+        int titleAccentLen = Math.min("Swing Element UI".length(),
+                AstMessages.get("demo.toolbar.title").length());
+        title.addStyleRange(0, titleAccentLen, AstStyledLabel.StyleRange.builder()
                 .fg(ThemeManager.getCurrent().getPrimary()).bold().build());
         JPanel west = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         west.setOpaque(false);
@@ -1109,6 +1115,13 @@ public class ComponentShowcase {
 
     /** 切换中央内容区到指定导航键。 */
     private static void navigate(String key) {
+        // 离页全局熄火：三个循环演示定时器（设备监控 800ms / 追溯回显 150ms / 折线实时
+        // 100ms）原本只「进页停旧」，离开页面后继续对已脱离层级的组件轮询且经 TimerQueue
+        // 强引用旧页面组件树不可 GC——导航切换时统一停表（null 安全，幂等；目标页构建
+        // 时自行重建自身定时器）
+        stopDeviceMonitorTimer();
+        stopTraceEchoTimer();
+        stopLineRealtimeTimer();
         currentKey = key;
         Entry e = HOME_KEY.equals(key) ? null : findEntry(key);
         JComponent content = e == null ? buildOverview() : buildSection(e);
@@ -5550,12 +5563,16 @@ public class ComponentShowcase {
                 trigger(AstMessages.get("demo.progress-overlay.install"), new Runnable() { public void run() {
                     if (handle[0] != null) return;      // 幂等：已装则忽略
                     handle[0] = AstProgressOverlay.install(target);
-                    new javax.swing.Timer(2500, new java.awt.event.ActionListener() {
+                    // 单发自熄（setRepeats(false)）：默认 repeats=true 会永久空转——
+                    // 首次触发置空 handle 后每 2.5s 空跑，多次点击累积（上方全屏 Loading 同款有显式 stop）
+                    javax.swing.Timer autoRemove = new javax.swing.Timer(2500, new java.awt.event.ActionListener() {
                         public void actionPerformed(java.awt.event.ActionEvent e) {
                             if (handle[0] != null && handle[0].isInstalled()) handle[0].remove();
                             handle[0] = null;
                         }
-                    }).start();
+                    });
+                    autoRemove.setRepeats(false);
+                    autoRemove.start();
                 }}),
                 lbl(AstMessages.get("demo.progress-overlay.mounted-hint"))));
         // ---- 展示矩阵 rollout 批 2：themeCompare 豁免——AstProgressOverlay 为全屏进度遮罩

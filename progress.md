@@ -344,3 +344,13 @@
 
 - [x] 批次（2026-09-21）：布局体系 P1 全量落地（T1-T7）——Space/SizeTier 枚举 + `Theme.getControlHeight(SizeTier)` 档位唯一来源（T1）；六个新组件 AstSpace、AstRow、AstColumn、AstPanel、AstSection、AstGrid（T2-T4，几何断言像素级）；AstForm 升级多列/自适应标签宽/按钮区 AstRow 化（T5）；AstDialog/AstDrawer/AstCard 间距 token 化来源收敛（T6；Card gap 12→16、Dialog footer 按钮间 12→16/垂直 16→24 为微调，已入 spec §9.4 风险表）；「确定性四律」写入 component-design-guidelines.md（T7）；run-checks.bat 147 项全绿。
 - 2026-09-22 展示矩阵 rollout：themeCompare 计数器可重入改造 + 47 页全量接入（52 themeCompare + 22 sizeTierRow，55/55 闭合，4 页豁免有据）+ AstBreadcrumb 暗色对比度缺陷修复（8b5d1ae/7028294）；run-checks 121 全绿
+
+## 跨平台自检修复（macOS 全量回归，无 spec——检验驱动）✅ 完成（2026-10-04）
+
+- [x] 批次（2026-10-04）：macOS/JDK 8 复刻 run-checks.bat 全量 158 项自检（run-checks.py 写死 Windows java.exe 不可用，以等价解析器逐条执行），首轮 149/9 失败逐项根因定位后全绿 ×2。修复九件——① Animator 冷启动吞时长（真缺陷：startNanos 在时钟注册前捕获，首动画把 AWT/Swing Timer 懒启动数百 ms 计入时长；锚定收敛到 add() monitor 内 anchorStart()）；② AstTable/AstTableCore 多选合成点击 6 处硬编码 CTRL 改 multiSelectMods()（BasicTableUI 按平台菜单快捷键掩码判 toggle，macOS=Cmd）+ table.md 平台说明；③ AstTableCore span 覆盖格探针起点 38→44 避让高字体锚点墨迹带；④ AstSteps 首选高 max(LABEL_H, 字体 ascent+descent)（macOS 字体高 1px 致标签真实裁剪）；⑤ AstRow 共线断言 ±1 舍入容差（奇数高子项中心 n+0.5）；⑥ AstGantt 像素探针 6 处跳过标签列（灰系类别色 × Quartz AA 灰阶误匹配）+ ESC/F2 系统队列投递自适应回退（macOS 不向无焦点窗口分发合成 KeyEvent，超时直喂 escListenerForTest()，分支逻辑全量受测）；⑦ AstCalendar 采样避让白色数字 AA 边缘 + setProgress("fade",1f) 中和淡入；⑧ 焦点族尽力断言 ×9（TriState/Switch/Radio/Checkbox/Button/Menu/Slider 焦点落地 + FloatField 点击聚焦 + Notification/Message 全局挂载，无焦点/无活动窗口 stderr 注记跳过）；⑨ AstDialog/AstFormDialog 的 ESC/Enter 键路投递自适应回退（GlassPane.escKeyListenerForTest 直喂 / InputMap 动作直执行——macOS 不向无焦点窗口分发合成 KeyEvent，旧失败路径还因对话框未关致 EDT 常驻→套件 120s 超时）。Windows 行为不变（容差/回退在原路径恒等）；失败断言消息补计数与监听器清单（泄漏类问题可直读）。
+- 备注：AstFilterBar 自检的 TEXT 回车 postEvent 已同款回退（postActionEvent 直发，不在 run-checks 清单但独立可跑）；AnimatedPopup 自检（992 行）的 ESC postEvent 在 macOS 同样不可达（不在 run-checks 清单、未阻塞），后续若入清单需同款自适应回退；对比度 WCAG AA 断言全平台内建如常。
+
+## demo 演示代码审查修复（2026-10-04）✅ 完成（2026-10-04）
+
+- [x] 批次（2026-10-04）：审查 ComponentShowcase（7859 行结构化审查）/ShowcaseSections/SampleCodeCheck 全量 + i18n 键全量核对（1374 引用键 × 3 properties 零缺失零死键）。修四处：主题切换保持当前页（navigate(currentKey)）；ProgressOverlay 自卸 Timer setRepeats(false)（原永久空转累积）；navigate() 离页全局熄火三循环 Timer（原离页不熄、旧页面组件树被 TimerQueue 强引用滞留）；标题样式区长度按前缀计算（原硬编码 16）。通过项：EDT 纪律/i18n/颜色规范/跨平台雷区全零命中。验证：demo 三项自检全绿（93 面板构建 + 24 样本编译 + 快照工厂）。
+- 备注：AstInput 未暴露文档监听是库 API 缺口（searchTimer 150ms 轮询 workaround 已注明），后续可在组件库补文本变化回调。
