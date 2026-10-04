@@ -676,6 +676,20 @@ public class AstFormDialog {
                             System.currentTimeMillis(), 0, java.awt.event.KeyEvent.VK_ESCAPE, '\u001b'));
             Thread.sleep(400);
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() { } });
+            // 自适应回退：无焦点窗口的合成 KeyEvent 在 macOS 不经 Toolkit 监听器分发
+            //（Windows 正常派发），投递未生效时直喂 GlassPane 的 ESC 监听器（AstDialog 同款）
+            if (findDialogCard(f) != null) {
+                System.err.println("[AstFormDialog] 自检降级：ESC 系统队列投递未达（平台不向无焦点窗口分发键事件），改为直喂 GlassPane escKeyListener");
+                javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    if (f.getGlassPane() instanceof org.swelement.core.GlassPane) {
+                        ((org.swelement.core.GlassPane) f.getGlassPane()).escKeyListenerForTest().eventDispatched(
+                                new java.awt.event.KeyEvent(f, java.awt.event.KeyEvent.KEY_PRESSED,
+                                        System.currentTimeMillis(), 0, java.awt.event.KeyEvent.VK_ESCAPE, '\u001b'));
+                    }
+                }});
+                try { Thread.sleep(400); } catch (InterruptedException ignore) { }
+                javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() { } });
+            }
             assert !calledEsc[0] : "Esc 取消不应回调 onSubmit";
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 assert findDialogCard(f) == null : "Esc 后卡片应已摘除";

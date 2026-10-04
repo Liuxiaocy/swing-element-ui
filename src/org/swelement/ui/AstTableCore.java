@@ -3266,12 +3266,12 @@ class AstTableCore extends JComponent {
         key(t, "shift DOWN", "selectNextRowExtendSelection");
         assert Arrays.equals(core.getSelectedRows(), new int[]{0, 1, 2})
             : "Shift+Down 连续扩展到全选, got " + Arrays.toString(core.getSelectedRows());
-        // Ctrl+点击（合成鼠标事件，toggle 语义；新旧修饰位并集 = 真实 AWT 事件口径）
-        press(t, 460, 2 * 32 + 16, 1, InputEvent.CTRL_DOWN_MASK | InputEvent.CTRL_MASK);
+        // Ctrl/Cmd+点击（合成鼠标事件，toggle 语义；修饰键按平台菜单快捷键掩码，见 multiSelectMods）
+        press(t, 460, 2 * 32 + 16, 1, multiSelectMods());
         assert Arrays.equals(core.getSelectedRows(), new int[]{0, 1})
-            : "Ctrl 点已选行 2 = 取消勾选, got " + Arrays.toString(core.getSelectedRows());
-        press(t, 460, 2 * 32 + 16, 1, InputEvent.CTRL_DOWN_MASK | InputEvent.CTRL_MASK);
-        assert Arrays.equals(core.getSelectedRows(), new int[]{0, 1, 2}) : "Ctrl 再点行 2 恢复勾选";
+            : "Ctrl/Cmd 点已选行 2 = 取消勾选, got " + Arrays.toString(core.getSelectedRows());
+        press(t, 460, 2 * 32 + 16, 1, multiSelectMods());
+        assert Arrays.equals(core.getSelectedRows(), new int[]{0, 1, 2}) : "Ctrl/Cmd 再点行 2 恢复勾选";
         core.clearSelection();
 
         // --- 批量选择 setSelectedRows（2.0 特性补齐 T1）---
@@ -4500,7 +4500,11 @@ class AstTableCore extends JComponent {
         spc.refresh();
         imgSpan = shot(spt, 300, 4 * 32);
         assert hasInk(spBase, 14, 38, 96, 58, spBg1) : "P1-C②② 前置：基线被覆盖格 (1,0) 有文本墨迹";
-        assert !hasInk(imgSpan, 14, 38, 96, 58, spBg0) : "P1-C②② span 后被覆盖格无文本墨迹";
+        // 探针带起点 38→44：锚点文本在合并区（高 64）垂直居中，墨迹下缘 = 32+字高/2——
+        // macOS CJK 逻辑字体替换后字高更高（实测下缘 y38），38 起点会扫到锚点自身墨迹。
+        // 44 起点容忍锚点字高 ≤ 24px（再高必顶破 32px 行高契约）；回归时被覆盖格自身
+        // 文本带仍以行 1 中心 y≈48 成带（约 [42,54]），与 [44,58] 必相交，检出能力不减。
+        assert !hasInk(imgSpan, 14, 44, 96, 58, spBg0) : "P1-C②② span 后被覆盖格无文本墨迹";
         assert rgbNear(imgSpan.getRGB(50, 48), spBg0) : "P1-C②② 被覆盖格填充 = 合并区底色";
         // ③ 跨行：锚点墨迹垂直中心 ≈ r0+r1 中点 32（±行高/4 = ±8）；r0/r1 分隔线在锚点列区间
         //    被覆盖填色抹除（合并区外 col2 分隔线保持）
@@ -5188,6 +5192,17 @@ class AstTableCore extends JComponent {
         c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_PRESSED, now, mods, x, y, clickCount, false));
         c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_RELEASED, now + 10, mods, x, y, clickCount, false));
         c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_CLICKED, now + 10, mods, x, y, clickCount, false));
+    }
+
+    /** 多选合成修饰键（新旧位并集 = 真实 AWT 口径）：JDK 的 BasicTableUI 按平台菜单快捷键
+     *  掩码判定多选 toggle（Windows=Ctrl、macOS=Cmd/META），合成事件必须同口径——
+     *  Windows 上恒等旧硬编码 CTRL；macOS 上 Cmd 才触发 toggle（Ctrl+单击是平台右键语义）。 */
+    private static int multiSelectMods() {
+        int mask = java.awt.Toolkit.getDefaultToolkit().getMenuShortcutKeyMask();
+        int mods = 0;
+        if ((mask & InputEvent.CTRL_MASK) != 0) mods |= InputEvent.CTRL_DOWN_MASK | InputEvent.CTRL_MASK;
+        if ((mask & InputEvent.META_MASK) != 0) mods |= InputEvent.META_DOWN_MASK | InputEvent.META_MASK;
+        return mods != 0 ? mods : InputEvent.CTRL_DOWN_MASK | InputEvent.CTRL_MASK;
     }
 
     /** 合成剪贴板文本（P3-T2 粘贴自检用；与 copyTsvToClipboard 同一系统剪贴板通道）。

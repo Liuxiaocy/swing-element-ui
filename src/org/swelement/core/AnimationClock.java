@@ -57,6 +57,11 @@ final class AnimationClock {
         boolean wasEmpty = active.isEmpty();
         active.add(a);
         if (wasEmpty) source.start(this::tickAll);
+        // 起点锚定必须发生在 monitor 内（tickAll 快照同把锁）：首个动画触发脉冲源懒启动
+        // （AWT/Swing Timer 首启在慢机上可达数百毫秒），该耗时不计入动画时长——否则
+        // 冷启动动画在 go() 返回前就"走掉"大半甚至直达终值。注册期间 EDT tickAll
+        // 阻塞在快照锁上，放行后必然读到锚定后的新值，无竞态。
+        a.anchorStart();
     }
 
     /** 动画结束/取消时注销；无活跃动画时停表。 */

@@ -316,6 +316,8 @@ AstTable 门面公开成员全列（3 构造器 + 43 方法；另有自检入口
 | `clearRowSelection()` | 清空选择 |
 | `setSelectionMode(SelectionMode)` | 单选/多选（切换清空选择；多选 = 单击替换、Ctrl toggle、Shift 区间、Ctrl+A 全选） |
 
+> **多选修饰键随平台**（Swing 内核按平台菜单快捷键掩码判定 toggle）：Windows/Linux 为 **Ctrl+单击**，macOS 为 **Cmd+单击**（Ctrl+单击在 macOS 是系统右键语义，不触发多选）。
+
 ### 排序与筛选
 
 | 方法 | 说明 |

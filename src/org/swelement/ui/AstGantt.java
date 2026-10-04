@@ -141,6 +141,11 @@ public class AstGantt extends AstDisplayComponent {
         }
     };
 
+    /** 自检访问器：macOS 等平台向无焦点窗口 post 的 KeyEvent 不经 Toolkit 监听器分发，
+     *  自检在投递超时后直接向监听器喂同一 KeyEvent——真分支逻辑（键码判定/cancelDrag/
+     *  endDragState 摘监听）全量受测，仅绕过 Toolkit 布线。 */
+    AWTEventListener escListenerForTest() { return escListener; }
+
     // ---- hover 状态（气泡泡层为静态共享，AstTimeline/AstWaferMap 先例） ----
     private int hoverRow = -1, hoverBar = -1;
     private Timer hoverTimer;
@@ -906,8 +911,11 @@ public class AstGantt extends AstDisplayComponent {
         java.awt.image.BufferedImage img = g.render();
 
         // ⑴ 条 x 映射：条起点/终点像素 ±2px 与 (start−domMin)/(domMax−domMin) 线性映射一致
+        //    扫描起点跳过标签列：灰色系类别色（如 info 类）与标签文本的 AA 灰阶像素可
+        //    在容差内误匹配（macOS Quartz AA 实证 x=6 处 (140,140,141)≈cat3）；条体受
+        //    5% 域内边距保护，左缘恒 > labelW + 边距，跳过标签列不丢检出。
         int left1 = -1, right1 = -1, right2 = -1, left3 = -1, right3 = -1;
-        for (int x = 1; x < W; x++) {
+        for (int x = labelW + 2; x < W; x++) {
             int p0 = img.getRGB(x, rowCY0), p1 = img.getRGB(x, rowCY1);
             if (pixelClose(p0, cat1, 10)) { if (left1 < 0) left1 = x; right1 = x; }
             if (pixelClose(p0, cat2, 10)) right2 = x;
@@ -1230,7 +1238,7 @@ public class AstGantt extends AstDisplayComponent {
                     assert fx.getBar(1, 0).getStartMs() == BASE + H : "拖动中不得写数据（预览态）";
                     java.awt.image.BufferedImage pimg = gm.render();
                     int pv = -1;
-                    for (int x = 1; x < W; x++) {
+                    for (int x = labelW + 2; x < W; x++) {
                         if (pixelClose(pimg.getRGB(x, cy1), gm.categoryColor(3), 10)) { pv = x; break; }
                     }
                     final int expPx = (int) Math.round(gm.xAt(BASE + H + delta, W, labelW));
@@ -1251,7 +1259,7 @@ public class AstGantt extends AstDisplayComponent {
                     assert gotBar[0] == nb : "回调传提交后的新条实例";
                     java.awt.image.BufferedImage cimg = gm.render();
                     int cv = -1;
-                    for (int x = 1; x < W; x++) {
+                    for (int x = labelW + 2; x < W; x++) {
                         if (pixelClose(cimg.getRGB(x, cy1), gm.categoryColor(3), 10)) { cv = x; break; }
                     }
                     assert cv > 0 && Math.abs(cv - expPx) <= 2 : "提交后条位置随新值移动";
@@ -1387,6 +1395,15 @@ public class AstGantt extends AstDisplayComponent {
                 Thread.sleep(150);   // 队列分发 + cancelDrag 同步完成余量
                 javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() { } });
             } catch (Exception e) { throw new RuntimeException(e); }
+            // 自适应回退：无焦点窗口的合成 KeyEvent 在 macOS 不经 Toolkit 监听器分发
+            //（Windows 正常派发），投递超时后直接喂监听器走同一分支逻辑
+            if (ge[0] != null && ge[0].isDragActive()) {
+                System.err.println("[AstGantt] 自检降级：ESC 系统队列投递未达（平台不向无焦点窗口分发键事件），改为直喂 escListener");
+                javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    ge[0].escListenerForTest().eventDispatched(new KeyEvent(dgFrame[0], KeyEvent.KEY_PRESSED,
+                            System.currentTimeMillis(), 0, KeyEvent.VK_ESCAPE, (char) KeyEvent.VK_ESCAPE));
+                }});
+            }
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 try {
                     assert !ge[0].isDragActive() : "Esc 后拖拽应已取消";
@@ -1397,7 +1414,7 @@ public class AstGantt extends AstDisplayComponent {
                     final int cy1e = ge[0].bandTop() + ROW_H + ROW_H / 2;
                     final int sxe = (int) Math.round(ge[0].xAt(BASE + H, W, labelW));
                     int ev = -1;
-                    for (int x = 1; x < W; x++) {
+                    for (int x = labelW + 2; x < W; x++) {
                         if (pixelClose(eimg.getRGB(x, cy1e), ge[0].categoryColor(3), 10)) { ev = x; break; }
                     }
                     assert ev > 0 && Math.abs(ev - sxe) <= 2 : "Esc 后条应回原位像素";
@@ -1518,7 +1535,7 @@ public class AstGantt extends AstDisplayComponent {
                     final int expPxZ = (int) Math.round(grz.xAt(BASE + H + deltaZ, W2, labelW2));
                     java.awt.image.BufferedImage zimg = grz.render();
                     int zv = -1;
-                    for (int x = 1; x < W2; x++) {
+                    for (int x = labelW2 + 2; x < W2; x++) {
                         if (pixelClose(zimg.getRGB(x, cy1z), grz.categoryColor(3), 10)) { zv = x; break; }
                     }
                     assert zv > 0 && Math.abs(zv - expPxZ) <= 2
@@ -1531,7 +1548,7 @@ public class AstGantt extends AstDisplayComponent {
                                     + " exp=" + (BASE + H + deltaZ) + "~" + (BASE + 5 * H + deltaZ);
                     java.awt.image.BufferedImage zcimg = grz.render();
                     int zcv = -1;
-                    for (int x = 1; x < W2; x++) {
+                    for (int x = labelW2 + 2; x < W2; x++) {
                         if (pixelClose(zcimg.getRGB(x, cy1z), grz.categoryColor(3), 10)) { zcv = x; break; }
                     }
                     assert zcv > 0 && Math.abs(zcv - expPxZ) <= 2 : "提交后像素与冻结手算一致";
@@ -1626,6 +1643,14 @@ public class AstGantt extends AstDisplayComponent {
                 Thread.sleep(150);   // 队列分发 + endDragState 同步完成余量（D7 同式）
                 javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() { } });
             } catch (Exception e) { throw new RuntimeException(e); }
+            // 自适应回退（D7 同因）：投递未达时直喂监听器，!isShowing 自愈守卫照常受测
+            if (gdc[0] != null && gdc[0].isDragActive()) {
+                System.err.println("[AstGantt] 自检降级：F2 系统队列投递未达（平台不向无焦点窗口分发键事件），改为直喂 escListener");
+                javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    gdc[0].escListenerForTest().eventDispatched(new KeyEvent(dgFrame[0], KeyEvent.KEY_PRESSED,
+                            System.currentTimeMillis(), 0, KeyEvent.VK_F2, (char) KeyEvent.VK_F2));
+                }});
+            }
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 try {
                     if (gdc[0] != null) { // 前置用例失败时不叠加 NPE（错误归因首个断言）
@@ -1639,7 +1664,11 @@ public class AstGantt extends AstDisplayComponent {
 
             // ESC 监听器零泄漏：拖拽期挂/结束摘（含取消路径），全部用例后 KEY_EVENT_MASK 计数复原
             assert tk.getAWTEventListeners(java.awt.AWTEvent.KEY_EVENT_MASK).length == escBefore
-                    : "ESC 监听器必须随拖拽结束摘除（AstFunnel 监听器泄漏教训）";
+                    : "ESC 监听器必须随拖拽结束摘除（AstFunnel 监听器泄漏教训）, actual="
+                      + tk.getAWTEventListeners(java.awt.AWTEvent.KEY_EVENT_MASK).length
+                      + " escBefore=" + escBefore
+                      + " listeners=" + java.util.Arrays.toString(
+                          tk.getAWTEventListeners(java.awt.AWTEvent.KEY_EVENT_MASK));
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 try {
                     ganttPopup.setVisible(false); // 共享弹层收尾（防 JVM 挂住，hover 节同款）

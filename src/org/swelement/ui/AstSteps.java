@@ -467,7 +467,12 @@ public class AstSteps extends AstAbstractComponent {
             // 高度必须容得下「节点 + LABEL_GAP + 一行标签」。
             // 此前写死 `NODE_D + 24`（52）与 `SIMPLE_H`（24），而标签基线算到 40 还要再加字高，
             // 于是标签被容器裁掉；简洁风格 24px 更是把文字整个画到组件外面。
-            return new Dimension(w, labelTopY() + LABEL_H + 2);
+            // LABEL_H 是 token 常量，标签实际占高 = 平台字体 ascent+descent——macOS 逻辑
+            // 字体替换后可比 Windows 高 1px+（2026-10-04 自检实证 63 > 62 裁掉下缘），
+            // 取两者较大值：Windows 尺寸不变，字体更高的平台自适应撑开。
+            java.awt.FontMetrics fmP = getFontMetrics(theme().getFontBase());
+            return new Dimension(w, labelTopY()
+                + Math.max(LABEL_H, fmP.getAscent() + fmP.getDescent()) + 2);
         } else {
             int node = simple ? SIMPLE_DOT_D : NODE_D;
             int seg = simple ? 20 : 28;

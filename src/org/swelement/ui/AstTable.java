@@ -2006,8 +2006,8 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
         assert t4.getSelectedRow() == 3 && t4.core.getSelectedRows().length == 1
             : "C4 2.0 单击替换（不再累加）";
         assert t4.getModel().getSelectedViewRow() == 3 : "M1 镜像跟随最新选择";
-        // Ctrl+单击 toggle（2.0 惯例）
-        press(jt4, 30, 2 * rh4 + rh4 / 2, 1, InputEvent.CTRL_DOWN_MASK | InputEvent.CTRL_MASK);
+        // Ctrl/Cmd+单击 toggle（2.0 惯例；修饰键按平台菜单快捷键掩码，见 multiSelectMods）
+        press(jt4, 30, 2 * rh4 + rh4 / 2, 1, multiSelectMods());
         assert t4.core.getSelectedRows().length == 2
             && t4.core.getSelectedRows()[0] == 2 && t4.core.getSelectedRows()[1] == 3
             : "C4 Ctrl+单击累加 {2,3}, got " + Arrays.toString(t4.core.getSelectedRows());
@@ -2042,9 +2042,9 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
         // UI 多选（Ctrl+点击合成，跨展开行）→ 模型 getSelectedViewRows/isSelectedView 一致
         // 视图行布局：vr0/vr1 各 32px，vr2 为展开行 80px，vr3/vr4 各 32px
         press(jtsel, 30, rhS / 2, 1, 0);                                        // 数据行 0（桥行 0）
-        press(jtsel, 30, rhS + rhS / 2, 1, InputEvent.CTRL_DOWN_MASK | InputEvent.CTRL_MASK);      // +数据行 1
+        press(jtsel, 30, rhS + rhS / 2, 1, multiSelectMods());                   // +数据行 1
         press(jtsel, 30, 3 * rhS + AstTableCore.EXPAND_H + rhS / 2, 1,
-            InputEvent.CTRL_DOWN_MASK | InputEvent.CTRL_MASK);                                     // +数据行 3（桥行 4）
+            multiSelectMods());                                                  // +数据行 3（桥行 4）
         assert Arrays.equals(tsel.getSelectedRows(), new int[]{0, 1, 3})
             : "T1 门面多选读取 {0,1,3}, got " + Arrays.toString(tsel.getSelectedRows());
         assert tsel.getModel().getSelectedViewRows().equals(new HashSet<Integer>(Arrays.asList(0, 1, 3)))
@@ -2117,9 +2117,9 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
             : "模型口 MULTIPLE 驱动内核 Swing 选择模式, got "
               + jtmode.getSelectionModel().getSelectionMode();
         press(jtmode, 30, rhm / 2, 1, 0);                                          // 单击行 0
-        press(jtmode, 30, rhm + rhm / 2, 1, InputEvent.CTRL_DOWN_MASK | InputEvent.CTRL_MASK);   // Ctrl+行 1
+        press(jtmode, 30, rhm + rhm / 2, 1, multiSelectMods());                     // Ctrl/Cmd+行 1
         assert Arrays.equals(tmode.getSelectedRows(), new int[]{0, 1})
-            : "模型口多选下 Ctrl+点击第二行两行都选中, got " + Arrays.toString(tmode.getSelectedRows());
+            : "模型口多选下 Ctrl/Cmd+点击第二行两行都选中, got " + Arrays.toString(tmode.getSelectedRows());
         assert tmode.getModel().getSelectedViewRows().equals(new HashSet<Integer>(Arrays.asList(0, 1)))
             : "模型口多选 Ctrl 镜像保持完整集合, got " + tmode.getModel().getSelectedViewRows();
         // 模型口切回单选：内核模式跟随且选择清空
@@ -2998,13 +2998,24 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
         return bottom == Integer.MIN_VALUE ? Integer.MIN_VALUE : (top + bottom) / 2;
     }
 
-    /** 合成鼠标按下/释放/点击（组件局部坐标；并入 BUTTON1 与新旧修饰位 = 真实 AWT 口径）。 */
+    /** 合成鼠标左键按下/释放/点击（组件局部坐标；并入 BUTTON1 与新旧修饰位 = 真实 AWT 口径）。 */
     private static void press(java.awt.Component c, int x, int y, int clickCount, int modifiers) {
         int mods = modifiers | InputEvent.BUTTON1_DOWN_MASK | InputEvent.BUTTON1_MASK;
         long now = System.currentTimeMillis();
         c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_PRESSED, now, mods, x, y, clickCount, false));
         c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_RELEASED, now + 10, mods, x, y, clickCount, false));
         c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_CLICKED, now + 10, mods, x, y, clickCount, false));
+    }
+
+    /** 多选合成修饰键（新旧位并集 = 真实 AWT 口径）：JDK 的 BasicTableUI 按平台菜单快捷键
+     *  掩码判定多选 toggle（Windows=Ctrl、macOS=Cmd/META），合成事件必须同口径——
+     *  Windows 上恒等旧硬编码 CTRL；macOS 上 Cmd 才触发 toggle（Ctrl+单击是平台右键语义）。 */
+    private static int multiSelectMods() {
+        int mask = java.awt.Toolkit.getDefaultToolkit().getMenuShortcutKeyMask();
+        int mods = 0;
+        if ((mask & InputEvent.CTRL_MASK) != 0) mods |= InputEvent.CTRL_DOWN_MASK | InputEvent.CTRL_MASK;
+        if ((mask & InputEvent.META_MASK) != 0) mods |= InputEvent.META_DOWN_MASK | InputEvent.META_MASK;
+        return mods != 0 ? mods : InputEvent.CTRL_DOWN_MASK | InputEvent.CTRL_MASK;
     }
 
     /** 合成按键：按 InputMap 解析 stroke 对应 Action 并执行（与真实按键同一路径）。 */

@@ -63,6 +63,11 @@ public class GlassPane extends JPanel {
     };
     private boolean escListenerAttached;
 
+    /** 自检访问器：macOS 等平台向无焦点窗口 post 的 KeyEvent 不经 Toolkit 监听器分发，
+     *  自检在投递超时后直接向监听器喂同一 KeyEvent——真分支逻辑（激活守卫/键码判定/
+     *  escapeAction）全量受测，仅绕过 Toolkit 布线（AstGantt.escListenerForTest 同款）。 */
+    public java.awt.event.AWTEventListener escKeyListenerForTest() { return escKeyListener; }
+
     public GlassPane() {
         setOpaque(false);
     }

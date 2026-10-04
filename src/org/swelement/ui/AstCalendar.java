@@ -607,6 +607,10 @@ public class AstCalendar extends AstInteractiveComponent {
         if (todayCal.get(java.util.Calendar.YEAR) == 2026 && todayCal.get(java.util.Calendar.MONTH) == 7
                 && todayCal.get(java.util.Calendar.DAY_OF_MONTH) == 15) selDayForTest = 16;
         cal2.selDay = selDayForTest;
+        // 中和 setup 触发的翻月/setSelected 淡入：整面板 AlphaComposite 随 fade 进度走，
+        // 快机上离屏采样常落在动画中段（实测 α≈0.7 混白），Windows 慢机冷启动恰好放完
+        // 才全绿——setProgress 自带 stop，是库内确定性跳动画的既定通道
+        cal2.anim.setProgress("fade", 1f);
         java.awt.image.BufferedImage selImg = new java.awt.image.BufferedImage(
                 cal2.getWidth(), cal2.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
         Graphics2D sg = selImg.createGraphics();
@@ -614,12 +618,19 @@ public class AstCalendar extends AstInteractiveComponent {
         int selCell = cal2.gridInfo()[0] + selDayForTest - 1;
         int bx = 8 + (selCell % 7) * CELL_W, by = HEADER_H + WEEK_H + 8 + (selCell / 7) * CELL_H;
         Color selExpected = cal2.endpointBg();
-        Color selCenter = new Color(selImg.getRGB(bx + CELL_W / 2, by + CELL_H / 2));
-        int selDiff = Math.abs(selCenter.getRed() - selExpected.getRed())
-                + Math.abs(selCenter.getGreen() - selExpected.getGreen())
-                + Math.abs(selCenter.getBlue() - selExpected.getBlue());
-        assert selDiff <= 6 : "选中日期格中心应为 endpointBg 实心底（Bug 6 回归 + S-8/S-13）, px="
-                + selCenter + " expected=" + selExpected;
+        // 采样点避开居中绘制的白色日期数字：其 AA 边缘可恰扫过格正中心（数字宽度/
+        // 字距随平台字体浮动，macOS 实测中心=白蓝混色）。取数字带上方 (by+5) 与下方
+        // (by+CELL_H-4) 两处——均在 (x+2,y+2,CELL_W-4,CELL_H-4) 圆角矩形实心区内，
+        // 且与 fontSmall 数字带（fm 高 ≤ 20px）上下各留 ≥1px 隔离
+        int[] probeYs = { by + 5, by + CELL_H - 4 };
+        for (int probeY : probeYs) {
+            Color selCenter = new Color(selImg.getRGB(bx + CELL_W / 2, probeY));
+            int selDiff = Math.abs(selCenter.getRed() - selExpected.getRed())
+                    + Math.abs(selCenter.getGreen() - selExpected.getGreen())
+                    + Math.abs(selCenter.getBlue() - selExpected.getBlue());
+            assert selDiff <= 6 : "选中日期格实心底应为 endpointBg（Bug 6 回归 + S-8/S-13）, y=" + probeY
+                    + " px=" + selCenter + " expected=" + selExpected;
+        }
         boolean whiteInk = false;
         for (int y = by + 4; y < by + CELL_H - 4 && !whiteInk; y++) {
             for (int x = bx + 4; x < bx + CELL_W - 4; x++) {

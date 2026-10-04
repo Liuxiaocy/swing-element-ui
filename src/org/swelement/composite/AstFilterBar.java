@@ -659,6 +659,17 @@ public class AstFilterBar extends AstContainerComponent {
                             System.currentTimeMillis(), 0, java.awt.event.KeyEvent.VK_ENTER, '\n'));
             Thread.sleep(250);
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() { } });
+            if (queryCount[0] == beforeEnter) {
+                // 自适应回退：无焦点窗口的合成 KeyEvent 在 macOS 不经派发（Windows 正常），
+                // 直发 postActionEvent——与 Enter 内置 notify-field-accept 绑定同一出口
+                System.err.println("[AstFilterBar] 自检降级：Enter 系统队列投递未达（平台不向无焦点窗口分发键事件），改为直发 postActionEvent");
+                javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    if (inner2 instanceof javax.swing.JTextField) {
+                        ((javax.swing.JTextField) inner2).postActionEvent();
+                    }
+                }});
+                try { Thread.sleep(150); } catch (InterruptedException ignore) { }
+            }
             assert queryCount[0] > beforeEnter : "TEXT 回车应触发 onQuery（+" + (queryCount[0] - beforeEnter) + "）";
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 java.awt.Window w = javax.swing.SwingUtilities.windowForComponent(bar);

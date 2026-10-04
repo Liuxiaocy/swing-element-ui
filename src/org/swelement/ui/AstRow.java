@@ -145,7 +145,10 @@ public class AstRow extends AstContainerComponent {
                 int g = b.getX() - (l.getX() + l.getWidth());
                 assert g == theme().getSpaceSm() : "默认 gap 应为 sm=" + theme().getSpaceSm() + ", got " + g;
                 int lc = l.getY() + l.getHeight() / 2, bc = b.getY() + b.getHeight() / 2;
-                assert lc == bc : "垂直居中：中心线应共线, label=" + lc + " button=" + bc;
+                // ±1 整数舍入容差：奇数高子项的真实中心是 n+0.5，整除对齐后与偶数高
+                // 子项的中心线最多差 1px（macOS 逻辑字体下标签高 23 vs 按钮高 32 实证）
+                assert Math.abs(lc - bc) <= 1
+                        : "垂直居中：中心线应共线(±1 舍入), label=" + lc + " button=" + bc;
                 // —— 无 FILL：多余空间留尾部不分配 ——
                 assert l.getWidth() == l.getPreferredSize().width : "自然子项宽度不被拉伸";
                 // —— FILL：吃满剩余；多个 FILL 均分 ——

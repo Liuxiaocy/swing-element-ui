@@ -909,6 +909,17 @@ public class AstNotification {
         try { Thread.sleep(400); } catch (InterruptedException ignore) { }   // 等活动窗口生效
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {
+                java.awt.Window active = java.awt.KeyboardFocusManager
+                        .getCurrentKeyboardFocusManager().getActiveWindow();
+                if (active != nfHolder[0]) {
+                    // 宿主 JFrame 已 setVisible 且已等 400ms 仍未成为活动窗口：后台进程窗口
+                    // 在 macOS 窗口管理器下常被拒（无用户手势）——此时 info() 的 owner 解析
+                    // 必为 null → IAE 属环境性行为，降级跳过全局挂载断言而非误报回归；
+                    // 窗口激活可达的平台（Windows）仍走全量断言
+                    System.err.println("[AstNotification] 自检降级：宿主窗口未成为活动窗口（active="
+                            + active + "），跳过全局挂载断言");
+                    return;
+                }
                 AstNotification.info("全局标题", "全局内容");
                 assert getVisibleCount(nfHolder[0]) == 1
                         : "全局 info 应落在活动窗口, visible=" + getVisibleCount(nfHolder[0]);

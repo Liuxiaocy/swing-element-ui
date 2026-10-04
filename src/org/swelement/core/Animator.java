@@ -232,9 +232,8 @@ public class Animator {
             if (cb != null) cb.run();
             return;
         }
-        startNanos = System.nanoTime();
         running = true;
-        AnimationClock.getInstance().add(this);
+        AnimationClock.getInstance().add(this); // 起点由时钟在注册完成时锚定（anchorStart）
         listener.update(from);
     }
 
@@ -245,11 +244,18 @@ public class Animator {
             listener.update(0f);
             return;
         }
-        startNanos = System.nanoTime();
         running = true;
-        AnimationClock.getInstance().add(this);
+        AnimationClock.getInstance().add(this); // 起点由时钟在注册完成时锚定（anchorStart）
         listener.update(0f);
     }
+
+    /**
+     * 时钟注册完成时锚定起点（仅 AnimationClock.add 在 monitor 内调用）。
+     * 注册路径含脉冲源懒启动（首个动画时 AWT/Swing Timer 首启），起点后移到注册完成
+     * 才能把这段开销排除在动画时长之外；已注册状态下的 playTo 再注册经此重新锚定，
+     * 与旧版 begin 内联赋值语义等价。
+     */
+    void anchorStart() { startNanos = System.nanoTime(); }
 
     /** 共享时钟推进一帧（包私有，仅 AnimationClock 调用）。 */
     void tick() {
