@@ -364,3 +364,8 @@
 
 - [x] 批次（2026-10-04）：多选标签全量展示不折叠——TagsLayout 换行流式重写（单行垂直居中保持档位高、多行自适应）+ 高度 getter 覆写型显式 revalidate + "+N" 折叠路径退役（文档同步）+ AnimatedPopup.suppressNextInvokerResizeRelocate 良性 resize 豁免（解决「高度恒定防弹层自闭」历史约束）+ filterable 输入框并入标签流。自检改写四断言组（全量/换行/自适应/弹层保持）。验证：四项自检全绿 + 300px/8 标签渲染取证。
 - 备注：豁免机制为通用通道，后续 AstCascader 等复用 AnimatedPopup 的组件若做内容增高可同款声明；方向模式（anchorByDirection）下豁免退化为正常关闭（本需求仅坐标模式）。
+
+## 测试体系落地（盘点行动第 1 项，2026-10-04）✅ 完成（2026-10-04）
+
+- [x] 批次（2026-10-04）：JUnit 引入（test/ 根 + lib jar + pom test-scope）+ 首批 15 个数据层单测（Easing/SpcStatistics/Squarify，手算基准）+ tools/run-checks.py 跨平台重写（探测 PATH/JAVA8_HOME；bat/--junit/--discover/--all 四模式）+ 动态发现根治清单漏跑（揪出 DataLoader/GlassPane/PopupPositioner/AnimatedPopup 4 个漏项）+ bat 清单 157→164 + runner 资源自愈（out 资源缺失→i18n fallback→17 项连锁假失败的实测教训）。验证 --all 全绿。
+- 备注：junit-compile 曾因 JDK8 javac 不自动建 -d 目录失败（补 mkdir）；AnimatedPopup 在 macOS 由 runner 平台豁免表跳过（窗口缩放事件不派发，待自适应回退后移除豁免）。
