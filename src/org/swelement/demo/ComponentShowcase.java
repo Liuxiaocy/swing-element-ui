@@ -956,6 +956,9 @@ public class ComponentShowcase {
         menuScroll.setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1,
                 ThemeManager.getCurrent().getBorderBase()));
         menuScroll.getViewport().setBackground(ThemeManager.getCurrent().getFillBlank());
+        // 滚轮/箭头单位增量对齐中央区 20px 口径（JPanel 默认 1px/格——菜单几十项时
+        // 滚动极慢，用户反馈「垂直滚动很小」；与下方 centerScroll 同款）
+        menuScroll.getVerticalScrollBar().setUnitIncrement(20);
         rootContainer.setAside(menuScroll);
 
         // 中央：JScrollPane 包裹示例面板
@@ -1288,9 +1291,11 @@ public class ComponentShowcase {
         return p;
     }
 
-    /** 一行（可选说明前缀）：FlowLayout 左对齐。 */
+    /** 一行（可选说明前缀）：FlowLayout 左对齐；间距走 Space token（SM 水平/XS 垂直，
+     *  2026-10-04 排版审查：原 (10,6) 魔法数与页面级 24 处 (8,4) 主流口径不一致）。 */
     private static JPanel row(Object caption, JComponent... cs) {
-        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 6));
+        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT,
+                Space.SM.resolve(ThemeManager.getCurrent()), Space.XS.resolve(ThemeManager.getCurrent())));
         p.setOpaque(false);
         p.setAlignmentX(Component.LEFT_ALIGNMENT);
         if (caption instanceof String) p.add(lbl((String) caption));
@@ -1303,7 +1308,7 @@ public class ComponentShowcase {
         JLabel l = new JLabel(text);
         l.setFont(ThemeManager.getCurrent().getFontBase().deriveFont(Font.BOLD));
         l.setForeground(ThemeManager.getCurrent().getTextPrimary());
-        l.setBorder(new EmptyBorder(10, 0, 2, 0));
+        l.setBorder(new EmptyBorder(Space.SM.resolve(ThemeManager.getCurrent()), 0, 2, 0));
         l.setAlignmentX(Component.LEFT_ALIGNMENT);
         return l;
     }
@@ -1314,6 +1319,91 @@ public class ComponentShowcase {
         l.setForeground(ThemeManager.getCurrent().getTextRegular());
         l.setFont(ThemeManager.getCurrent().getFontSmall());
         return l;
+    }
+
+    /**
+     * 折行段落标签（长提示文案专用）——自绘多行：CJK 任意字符断行、ASCII 词边界优先
+     * （行内空格回退），preferred 宽恒 WRAP_W、高按行数。2026-10-04 排版审查：此前长
+     * hint 用单行 lbl()，JLabel 首选宽 = 整段文本单行宽（最长 151 字 ≈1800px），把 6 个
+     * 页面撑出横向滚动条；HTML body 定宽方案在 macOS JDK8 不参与 preferred 计算弃用。
+     */
+    private static JComponent lblWrap(String text) {
+        WrapLabel l = new WrapLabel(text);
+        l.setForeground(ThemeManager.getCurrent().getTextRegular());
+        l.setFont(ThemeManager.getCurrent().getFontSmall());
+        return l;
+    }
+
+    /** 折行宽度：页内容 948 − vstack 边框 32 − 竖滚动条 15 − 余量 = 848；section 内
+     *  （948−32−50=866 可用）同样满足。中文标点行首禁则未实现（demo 提示文案可接受）。 */
+    private static final int WRAP_W = 848;
+
+    /** 自绘折行文本组件（lblWrap 的实现；字体/前景色由调用方设置）。 */
+    private static final class WrapLabel extends JComponent {
+        private final String text;
+        private java.util.List<String> lines = java.util.Collections.emptyList();
+
+        WrapLabel(String text) {
+            this.text = text;
+            setOpaque(false);
+            setAlignmentX(Component.LEFT_ALIGNMENT);
+        }
+
+        /** 贪心断行：不超宽则续；超宽时行内有空格则回退到最近空格（词优先），否则硬断。 */
+        private void reflow() {
+            FontMetrics fm = getFontMetrics(getFont());
+            java.util.List<String> ls = new java.util.ArrayList<String>();
+            StringBuilder cur = new StringBuilder();
+            int lastSpace = -1;
+            for (int i = 0; i < text.length(); i++) {
+                char ch = text.charAt(i);
+                if (ch == '\n') {                       // 显式换行尊重
+                    ls.add(cur.toString());
+                    cur.setLength(0);
+                    lastSpace = -1;
+                    continue;
+                }
+                if (fm.stringWidth(cur.toString() + ch) <= WRAP_W) {
+                    if (ch == ' ') lastSpace = cur.length();
+                    cur.append(ch);
+                } else if (lastSpace > 0) {              // 词边界回退断行
+                    ls.add(cur.substring(0, lastSpace));
+                    cur.delete(0, lastSpace + 1);
+                    cur.append(ch);
+                    lastSpace = -1;
+                } else {                                 // CJK/无空格：硬断
+                    ls.add(cur.toString());
+                    cur.setLength(0);
+                    cur.append(ch);
+                }
+            }
+            ls.add(cur.toString());
+            lines = ls;
+        }
+
+        @Override public Dimension getPreferredSize() {
+            reflow();
+            FontMetrics fm = getFontMetrics(getFont());
+            return new Dimension(WRAP_W, Math.max(1, lines.size()) * fm.getHeight() + 2);
+        }
+
+        @Override public Dimension getMaximumSize() {
+            return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
+        }
+
+        @Override protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            reflow();
+            Graphics2D g2 = (Graphics2D) g;
+            g2.setFont(getFont());
+            g2.setColor(getForeground());
+            FontMetrics fm = g2.getFontMetrics();
+            int y = fm.getAscent();
+            for (String line : lines) {
+                g2.drawString(line, 0, y);
+                y += fm.getHeight();
+            }
+        }
     }
 
     /**
@@ -1358,9 +1448,11 @@ public class ComponentShowcase {
         }
         return card;
     }
-    /** 固定首选尺寸。 */
+    /** 固定尺寸（preferred = max 同值：排版审查补 max 钳制——防拉伸容器中纵向/横向变形；
+     *  所在 FlowLayout/GridLayout 场景不受影响）。 */
     private static JComponent fixed(JComponent c, int w, int h) {
         c.setPreferredSize(new Dimension(w, h));
+        c.setMaximumSize(new Dimension(w, h));
         return c;
     }
 
@@ -2985,7 +3077,8 @@ public class ComponentShowcase {
         }
         fixed(table, 860, 190);
         p.add(section(AstMessages.get("demo.table.basic-section"),
-                row(null, table, lbl(AstMessages.get("demo.table.basic-hint")))
+                row(null, table),                       // 860 表独占一行（排版审查：表+提示同排撑宽 1227 出横向滚动）
+                row(null, lbl(AstMessages.get("demo.table.basic-hint")))
         ));
 
         // ---- 列筛选 + 空状态：setFilter 按列包含匹配；筛到 0 行时 setEmptyComponent 显示于视口中央 ----
@@ -3474,8 +3567,8 @@ public class ComponentShowcase {
                         : AstMessages.get("demo.upload.tmp-leak"));
             }
         });
-        p.add(row(AstMessages.get("demo.upload.filter-row-label"), addTmp,
-                lbl(AstMessages.get("demo.upload.limit-hint"))));
+        p.add(row(AstMessages.get("demo.upload.filter-row-label"), addTmp));
+        p.add(row(null, lblWrap(AstMessages.get("demo.upload.limit-hint"))));   // 折行段落独占一行（排版审查：与按钮同排 848+按钮 撑宽出横向滚动）
         // ---- 队列摘要 API 演示行：getFileCount/getFailedCount/getFileNames 对账 +
         //      分号文件名往返——临时文件名注入分号（Windows 文件名允许 ';'，白名单 .pdf 放行），
         //      getFileNames 列表无损承载 vs getFormValue 分号串切分膨胀（有损边界就地可见）；
@@ -3916,7 +4009,7 @@ public class ComponentShowcase {
         JPanel p = vstack();
         p.add(section(AstMessages.get("demo.crudpage.section"),
                 row(null, lbl(AstMessages.get("demo.crudpage.memory-hint"))),
-                row(null, lbl(AstMessages.get("demo.crudpage.async-hint"))),
+                row(null, lblWrap(AstMessages.get("demo.crudpage.async-hint"))),
                 row(null, page),
                 row(null, lbl(AstMessages.get("demo.crudpage.toolbar-hint"))),
                 row(null, lbl(AstMessages.get("demo.crudpage.dirty-hint"))),
@@ -4057,7 +4150,7 @@ public class ComponentShowcase {
                 row(null, lbl(AstMessages.get("demo.formdialog.sync-hint"))),
                 row(null, lbl(AstMessages.get("demo.formdialog.edit-hint"))),
                 row(null, lbl(AstMessages.get("demo.formdialog.async-hint"))),
-                row(null, lbl(AstMessages.get("demo.formdialog.steps-hint")))
+                row(null, lblWrap(AstMessages.get("demo.formdialog.steps-hint")))
         ));
         return p;
     }
@@ -4249,8 +4342,8 @@ public class ComponentShowcase {
         p.add(section(AstMessages.get("demo.kpiboard.section"),
                 row(null, lbl(AstMessages.get("demo.kpiboard.hint-scroll"))),
                 row(null, board),
-                row(null, lbl(AstMessages.get("demo.kpiboard.hint-badge"))),
-                row(null, lbl(AstMessages.get("demo.kpiboard.hint-live"))),
+                row(null, lblWrap(AstMessages.get("demo.kpiboard.hint-badge"))),
+                row(null, lblWrap(AstMessages.get("demo.kpiboard.hint-live"))),
                 row(AstMessages.get("demo.common.ops"), refreshBtn,
                         lbl(AstMessages.get("demo.kpiboard.live")), live)
         ));
@@ -4404,7 +4497,7 @@ public class ComponentShowcase {
                 row(null, view),
                 row(null, lbl(AstMessages.get("demo.masterview.hint-renderer"))),
                 row(null, lbl(AstMessages.get("demo.masterview.hint-boundary"))),
-                row(null, lbl(AstMessages.get("demo.masterview.hint-loader"))),
+                row(null, lblWrap(AstMessages.get("demo.masterview.hint-loader"))),
                 row(AstMessages.get("demo.common.ops"), clearBtn, loadBtn, echo)
         ));
         return p;
@@ -4463,8 +4556,8 @@ public class ComponentShowcase {
         p.add(section(AstMessages.get("demo.spcpage.section"),
                 row(null, lbl(AstMessages.get("demo.spcpage.hint-mode"))),
                 row(null, page),
-                row(null, lbl(AstMessages.get("demo.spcpage.hint-panels"))),
-                row(null, lbl(AstMessages.get("demo.spcpage.hint-spec"))),
+                row(null, lblWrap(AstMessages.get("demo.spcpage.hint-panels"))),
+                row(null, lblWrap(AstMessages.get("demo.spcpage.hint-spec"))),
                 row(null, lbl(AstMessages.get("demo.spcpage.hint-labels"))),
                 row(AstMessages.get("demo.common.ops"),
                         lbl(AstMessages.get("demo.spcpage.sample-label")), sampleSeg,
@@ -4577,10 +4670,10 @@ public class ComponentShowcase {
         fixed(wall, 880, 470);
         JPanel p = vstack();
         p.add(section(AstMessages.get("demo.devicemonitor.section"),
-                row(null, lbl(AstMessages.get("demo.devicemonitor.hint-status"))),
+                row(null, lblWrap(AstMessages.get("demo.devicemonitor.hint-status"))),
                 row(null, wall),
-                row(null, lbl(AstMessages.get("demo.devicemonitor.hint-metrics"))),
-                row(null, lbl(AstMessages.get("demo.devicemonitor.hint-live"))),
+                row(null, lblWrap(AstMessages.get("demo.devicemonitor.hint-metrics"))),
+                row(null, lblWrap(AstMessages.get("demo.devicemonitor.hint-live"))),
                 row(AstMessages.get("demo.common.ops"), lbl(AstMessages.get("demo.devicemonitor.live")), live)
         ));
         return p;
@@ -4642,9 +4735,9 @@ public class ComponentShowcase {
         fixed(page, 880, 660);
         JPanel p = vstack();
         p.add(section(AstMessages.get("demo.woreport.section"),
-                row(null, lbl(AstMessages.get("demo.woreport.hint-wo"))),
+                row(null, lblWrap(AstMessages.get("demo.woreport.hint-wo"))),
                 row(null, page),
-                row(null, lbl(AstMessages.get("demo.woreport.hint-form"))),
+                row(null, lblWrap(AstMessages.get("demo.woreport.hint-form"))),
                 row(null, lbl(AstMessages.get("demo.woreport.hint-zero"))),
                 row(null, lbl(AstMessages.get("demo.woreport.hint-continue"))),
                 row(null, lbl(AstMessages.get("demo.woreport.hint-reject"))),
@@ -4705,7 +4798,7 @@ public class ComponentShowcase {
                 row(null, lbl(AstMessages.get("demo.bom.hint-tree"))),
                 row(null, view),
                 row(null, lbl(AstMessages.get("demo.bom.hint-select"))),
-                row(null, lbl(AstMessages.get("demo.bom.hint-renderer"))),
+                row(null, lblWrap(AstMessages.get("demo.bom.hint-renderer"))),
                 row(null, lbl(AstMessages.get("demo.bom.hint-qty"))),
                 row(null, lbl(AstMessages.get("demo.bom.hint-split"))),
                 row(null, lbl(AstMessages.get("demo.bom.hint-reload"))),
@@ -4794,9 +4887,9 @@ public class ComponentShowcase {
         fixed(view, 880, 560);
         JPanel p = vstack();
         p.add(section(AstMessages.get("demo.trace.section"),
-                row(null, lbl(AstMessages.get("demo.trace.hint-genealogy"))),
+                row(null, lblWrap(AstMessages.get("demo.trace.hint-genealogy"))),
                 row(null, view),
-                row(null, lbl(AstMessages.get("demo.trace.hint-suffix"))),
+                row(null, lblWrap(AstMessages.get("demo.trace.hint-suffix"))),
                 row(null, lbl(AstMessages.get("demo.trace.hint-timeline"))),
                 row(null, lbl(AstMessages.get("demo.trace.hint-weight"))),
                 row(null, lbl(AstMessages.get("demo.trace.hint-select"))),
@@ -5339,9 +5432,15 @@ public class ComponentShowcase {
         // ---- 展示矩阵 rollout 批 2：明暗对照（confirm 卡片形态：AstMessageBox 弹框即
         //      AstDialog.makeCard + 图标面板正文，公开 API 组装，参照 Dialog 试点 dialogCompareUnit 先例；
         //      AstMessageBox 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
-        p.add(ShowcaseSections.themeCompare("AstMessageBox", new Supplier<JComponent>() {
-            public JComponent get() { return messageBoxCompareUnit(); }
-        }));
+        // 排版审查（2026-10-04）：confirm 卡首选宽 643 > themeCompare 双栏上限 410——钳制对
+        // 自算 preferred 的自绘卡无效，硬塞双栏必然横向溢出或裁剪；改上下排对照（活卡全宽
+        // ≤ 页内容 916 无冲突 + 暗色快照行），明暗对照语义保留
+        p.add(section(AstMessages.get("demo.matrix.theme-title"),
+                row(null, messageBoxCompareUnit()),
+                row(null, ShowcaseSections.snapshotView("AstMessageBox", new Supplier<JComponent>() {
+                    public JComponent get() { return messageBoxCompareUnit(); }
+                }))
+        ));
         return p;
     }
 

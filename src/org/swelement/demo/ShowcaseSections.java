@@ -58,8 +58,13 @@ public final class ShowcaseSections {
     /** 快照统一使用的暗色主题名（与 ComponentShowcase.THEME_NAMES 的 Dark 对应）。 */
     static final String DARK_THEME = "element-dark";
 
-    /** 快照图最大宽（px）：双栏各占一半时保证总宽不撑出页面横向滚动条（页面内容宽约 948）。 */
-    private static final int MAX_UNIT_W = 460;
+    /**
+     * 单元行最大宽（px，活单元与快照共用上限）：保证双栏 + 列间距不撑出横向滚动条。
+     * 2026-10-04 排版审查修正 460→410：全场景最窄可用宽 = section 内（页面内容宽 948
+     * − vstack 边框 32 − 竖滚动条 15 − section 左右内距 50 ≈ 851），双栏需 ≤851−12=839
+     * → 取 410（832，留 7px 余量；顶层 vstack 场景 410×2+12+32=864 更宽裕）。
+     */
+    private static final int MAX_UNIT_W = 410;
 
     /** 快照图最大高（px）：多数单元行 ≤80，上限 300 为 AstDialog 卡片（标题栏+内容+按钮栏 ≈252）留量。 */
     private static final int MAX_UNIT_H = 300;
@@ -159,6 +164,11 @@ public final class ShowcaseSections {
         lightCol.setOpaque(false);
         lightCol.add(lbl(AstMessages.get("demo.matrix.light-col")), BorderLayout.NORTH);
         JComponent lightUnit = unitFactory.get();
+        // 活单元与快照同上限钳宽（2026-10-04 排版审查：此前左栏不限宽——DialogCard 等
+        // 超宽实卡（实测 643px）与右栏 460 快照失真且把页面撑出横向滚动条）。钳宽后由
+        // 单元自身布局重排（流式内容换行，不截断），与快照口径对称。
+        Dimension ud = lightUnit.getPreferredSize();
+        if (ud.width > MAX_UNIT_W) lightUnit.setPreferredSize(new Dimension(MAX_UNIT_W, ud.height));
         lightUnit.setAlignmentX(Component.LEFT_ALIGNMENT);
         lightCol.add(lightUnit, BorderLayout.CENTER);
 
@@ -175,8 +185,10 @@ public final class ShowcaseSections {
         return s;
     }
 
-    /** 快照视图：缓存命中复用图；未命中真实捕获。 */
-    private static JComponent snapshotView(String cacheKey, Supplier<JComponent> unitFactory) {
+    /** 快照视图：缓存命中复用图；未命中真实捕获。
+     *  包私有：超宽单元（如 643px 弹框卡 > 双栏上限）改上下排对照的 demo 页复用
+     *  （themeCompare 双栏放不下的活卡全宽展示 + 本视图作暗色对照行，语义保留）。 */
+    static JComponent snapshotView(String cacheKey, Supplier<JComponent> unitFactory) {
         BufferedImage img = DARK_SNAPSHOTS.get(cacheKey);
         if (img == null) img = captureDarkSnapshot(cacheKey, unitFactory);
         JLabel view = new JLabel(new ImageIcon(img));
