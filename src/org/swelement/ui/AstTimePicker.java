@@ -155,6 +155,11 @@ public class AstTimePicker extends AstInteractiveComponent {
     public void setRangeMode(boolean on) {
         this.rangeMode = on;
         if (on) { startSet = false; endSet = false; }
+        // 首选宽随模式切换（单值 180 ↔ 区间文案宽），而本组件 preferred 是覆写 getter 型
+        // ——变化不自动触发容器 revalidate，FlowLayout 仍按旧宽 180 布局，区间文字
+        // （"HH:mm:ss ~ HH:mm:ss" 实测需 ~162px）右端压进时钟图标区（148px 起）。
+        // 显式 revalidate 让容器按新 preferred 重排（用户反馈：区间模式秒位与图标重叠）
+        revalidate();
         repaint();
     }
 
@@ -272,14 +277,24 @@ public class AstTimePicker extends AstInteractiveComponent {
 
     /**
      * 区间触发框首选内容宽（缺陷 2① 修复）：左内边距 + 文字 + 间隙 + 图标 + 右内边距。
-     * <p>首选宽此前固定 180（单值口径），区间文案 "HH:mm:ss ~ HH:mm:ss" 更宽（全 8 样本
-     * 实测 146px），文字右端压进时钟图标区。文字宽取 max(当前文案, 全 8 样本)——
-     * 未选态 "--" 比数字窄，按当态文案测会欠预留、选满后再次压到图标；样本全 8
-     * 兜住比例字体下任意选定值（时/分/秒恒两位数字）。</p>
+     * <p>首选宽此前固定 180（单值口径），区间文案 "HH:mm:ss ~ HH:mm:ss" 更宽，文字右端压进
+     * 时钟图标区。文字宽取 max(当前文案, 最宽数字样本)——未选态 "--" 比数字窄，按当态
+     * 文案测会欠预留、选满后再次压到图标；样本数字取当前字体 0-9 实测最宽者（2026-10-04
+     * 修正：proportional 字体最宽数字不定，macOS 逻辑字体 '0' 宽于 '8'，全 8 样本欠
+     * 7px；时/分/秒恒两位数字，最宽数字逐位填充兜住任意选定值）。</p>
      */
     private int rangeTriggerWidth() {
         FontMetrics fm = getFontMetrics(theme().getFontBase()); // 与 paintComponent 同字体
-        String sample = showSeconds ? "88:88:88 ~ 88:88:88" : "88:88 ~ 88:88";
+        // 样本数字取当前字体 0-9 实测最宽者（proportional 字体最宽数字不定——macOS 逻辑
+        // 字体 '0' 宽于 '8'，全 8 样本欠 7px 致文字距时钟图标仅 1px；Windows 最宽仍 8，
+        // 行为不变）。未选态 "--" 比数字窄，按当态文案测会欠预留，样本兜底口径保留。
+        char widest = '8';
+        int wmax = -1;
+        for (char d = '0'; d <= '9'; d++) {
+            int dw = fm.charWidth(d);
+            if (dw > wmax) { wmax = dw; widest = d; }
+        }
+        String sample = (showSeconds ? "00:00:00 ~ 00:00:00" : "00:00 ~ 00:00").replace('0', widest);
         int textW = Math.max(fm.stringWidth(displayText()), fm.stringWidth(sample));
         return theme().getSpaceMd() + textW + theme().getSpaceSm() + ICON_SIZE + theme().getSpaceMd();
     }
@@ -354,7 +369,14 @@ public class AstTimePicker extends AstInteractiveComponent {
         g2.setColor(theme().getTextPrimary());
         assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstTimePicker field text");
         g2.setFont(theme().getFontBase());
-        FontMetrics fm = g2.getFontMetrics();
+        // metrics 与首选宽测量（rangeTriggerWidth）同源取组件口径，且绘制关闭
+        // fractional metrics：glyph advance 由 Graphics 的 FRC 决定，createGraphics
+        // 的桌面文字提示在 macOS（PingFang）下使 advance 比组件 integer metrics 宽
+        // ~8%（19 字符实测差 12px），两套口径漂移把文字画进图标预留区（用户反馈：
+        // 区间模式秒位与图标重叠/贴边）。OFF 仅取整 advance，文字 AA 不受影响。
+        FontMetrics fm = getFontMetrics(theme().getFontBase());
+        g2.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS,
+                RenderingHints.VALUE_FRACTIONALMETRICS_OFF);
         int baseY = (h - fm.getHeight()) / 2 + fm.getAscent();
         g2.drawString(text, theme().getSpaceMd(), baseY); // S1：触发框文字左缘 12→16（md token）
         // 时钟图标（右侧）
