@@ -394,3 +394,8 @@
 
 - [x] 批次（2026-10-05）：19 个零覆盖交互组件 AccessibleName 全补（构造/状态变化联动 + selfCheck 断言），JDK8 JComponent.getAccessibleContext() null 经惰性覆写（AstWizard B4 先例）；a11y 组 9 键三包+DEFAULTS；纯新增零删除。--all 全绿（164 + 18）。
 - 备注：M3 剩余两项均为条件/性能专项——HiDPI（症状出现时实施）与动画脏矩形优化（M3-16，性能专项建议独立批次 spec 先行）；AccessibleAction/Role 精细化与键盘遍历序留后续版本；AstDatePicker 零代码改动（触发框是 AstButton，其 name 联动天然覆盖）。
+
+## 动画脏矩形优化（盘点行动第 8 项 / M3-16，2026-10-05）✅ 完成（2026-10-05）
+
+- [x] 批次（2026-10-05）：盘点循环动画 repaint 面——AstIcon/AstCircularProgress 组件 bounds≈图标区天然脏区，真热点为 AstLoading 遮罩常驻态每帧全域。spin 回调状态分流（淡变期/FULLSCREEN 全域、常驻 WRAP 脏区 spinnerDirtyRect 与绘制同源几何 + 2px AA 余量）；fade 无独立 listener，淡变期全域即其刷新来源（脏区仅常驻态启用）。selfCheck 脏区四断言。--all 全绿。
+- 备注：**M3 全部可执行项完成**（12 枚举/13 Javadoc/14 无障碍/16 脏矩形/17 测试/18 迁移指南；15 HiDPI 为条件任务按设计备案「症状出现时实施」）。盘点行动八项收官。

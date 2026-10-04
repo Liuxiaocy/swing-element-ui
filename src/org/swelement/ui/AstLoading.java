@@ -178,12 +178,41 @@ public class AstLoading extends AstAbstractComponent {
              */
             public void update(float v) {
                 angle = v * 2f * (float) Math.PI;
-                if (anim.getProgress("fade") > 0.01f) repaint();
+                float fade = anim.getProgress("fade");
+                if (fade <= 0.01f) return;                // 淡出后不重绘（原门控）
+                if (fade < 0.99f || mode == Mode.FULLSCREEN) {
+                    repaint();                            // 淡入/淡出中（遮罩与文字 alpha 变化）或
+                    return;                               // 全屏模式（卡几何复杂且低频）——全域
+                }
+                repaint(spinnerDirtyRect());              // 常驻 WRAP：仅 spinner 旋转脏区（M3-16，
+                                                           // 遮罩覆盖宿主全域时每帧全量重绘是热点）
             }
         });
         Toolkit.getDefaultToolkit().addAWTEventListener(freezeListener,
                 AWTEvent.MOUSE_EVENT_MASK | AWTEvent.MOUSE_MOTION_EVENT_MASK
                         | AWTEvent.MOUSE_WHEEL_EVENT_MASK | AWTEvent.KEY_EVENT_MASK);
+    }
+
+    /**
+     * spinner 旋转脏区（M3-16 脏矩形优化）：与 paintComponent 的 WRAP 模式 spinner 几何
+     * 同源（中心 cx=W/2、cy=H/2−(有文案?14:0)，外延 r+lineLen/2+strokeW/2），加 2px AA
+     * 余量并钳到组件边界。FULLSCREEN 模式不走此路（回调内已分流全域）。
+     *
+     * @return spinner 外接脏矩形（组件坐标）
+     */
+    java.awt.Rectangle spinnerDirtyRect() {
+        int W = getWidth(), H = getHeight();
+        if (W <= 0 || H <= 0) return new java.awt.Rectangle(0, 0, 0, 0);
+        int cx = W / 2;
+        int cy = H / 2 - (text.isEmpty() ? 0 : 14);
+        float scale = spinnerSize / (float) DEFAULT_SPINNER_SIZE;
+        int lineLen = Math.max(4, Math.round(spinnerSize * 12f / DEFAULT_SPINNER_SIZE));
+        int r = Math.max(lineLen / 2 + 1, spinnerSize / 2 - lineLen / 2);
+        float strokeW = Math.max(2f, 4.5f * scale);
+        int ext = Math.round(r + lineLen / 2f + strokeW / 2f) + 2;   // +2 AA 余量
+        int x = Math.max(0, cx - ext), y = Math.max(0, cy - ext);
+        int w = Math.min(W, cx + ext) - x, h = Math.min(H, cy + ext) - y;
+        return new java.awt.Rectangle(x, y, Math.max(1, w), Math.max(1, h));
     }
 
     /**
@@ -726,6 +755,19 @@ public class AstLoading extends AstAbstractComponent {
      */
     @Override
     protected void selfCheck() {
+        // M3-16：spinner 脏区断言——WRAP 模式下脏区在组件内且显著小于全域（遮罩覆盖宿主时
+        // 每帧全量重绘是热点）；文本空/非空两种中心几何都不越界
+        setSize(400, 300);
+        java.awt.Rectangle dr = spinnerDirtyRect();
+        assert dr.x >= 0 && dr.y >= 0 && dr.x + dr.width <= 400 && dr.y + dr.height <= 300
+                : "spinner 脏区须在组件内: " + dr;
+        assert dr.width < 400 && dr.height < 300
+                : "spinner 脏区应显著小于全域: " + dr;
+        setSpinnerSize(64);
+        java.awt.Rectangle drBig = spinnerDirtyRect();
+        assert drBig.contains(200, 150, 1, 1) : "spinner 脏区应包含中心: " + drBig;
+        assert drBig.width >= 64 : "64px spinner 脏区外延应不小于 spinner 直径: " + drBig;
+        setSpinnerSize(DEFAULT_SPINNER_SIZE);
         // Constructor null checks (can run outside EDT — pure argument validation)
         boolean threw = false;
         try { new AstLoading(Mode.WRAP, null); } catch (IllegalArgumentException iae) { threw = true; }
