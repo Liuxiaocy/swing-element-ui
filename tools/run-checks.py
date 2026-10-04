@@ -200,8 +200,9 @@ def ensure_resources():
     os.makedirs(dst_dir, exist_ok=True)
     for f in glob.glob(os.path.join(src_dir, "messages*.properties")):
         dst = os.path.join(dst_dir, os.path.basename(f))
-        if not os.path.exists(dst):
-            shutil.copy2(f, dst)
+        # 无条件覆盖（幂等）：只判存在会漏「src 已更新、out 是旧文件」——2026-10-04
+        # 实测新增 i18n 键后 AstMessages 自检因旧资源缺失键连锁失败
+        shutil.copy2(f, dst)
 
 
 def main():

@@ -374,3 +374,8 @@
 
 - [x] 批次（2026-10-04）：三路并行（弹层反馈 8 / 表单输入 8 / 数据展示布局 7）补齐 README 文档列全部「—」，API 表对照源码真实提取；form/cascader/tree 旧版重写经 git diff 复核无关键 API 丢失。README 23 处链接替换。DocSnippetCheck 全仓 94 篇 OK。至此组件文档全覆盖（M2-10 完成）。
 - 备注：新文档未配截图（docs/screenshots 仅覆盖 50 张旧图，截图补齐可后续用 tools/DocScreenshotGen 批量生成）；DocSnippetCheck 不接受多文件参数（以项目根扫描）——多 agent 并行写作时的自验口径统一为全仓绿。
+
+## AstForm 异步校验（盘点行动第 4 项 / M2-8，2026-10-04）✅ 完成（2026-10-04）
+
+- [x] 批次（2026-10-04）：AsyncRule（同步口径恒通过）+ validateFormAsync（EDT 快取值 → AsyncTasks 后台 Checker → EDT 置错回调；异常包装 i18n 错误）。盘点口径修正：数值范围/日期比较/跨字段三类源码已有，仅异步为真缺口。JUnit 3 例 + selfCheck 四路集成 + demo 查重演示 + form.md 节 + i18n 六键三包与 DEFAULTS 同步（断言闸揪出值不同步笔误）+ runner 资源自愈改无条件拷贝。--all 全绿（164 + 18）。
+- 备注：M2 全部完成（6-11 项逐一核对：Table 分页/编辑 V2 ✓、Upload V2 ✓、校验增强本批 ✓、ShowcaseDemo ✓、README/文档 ✓、AstTableModel selfCheck ✓）；后续进入 M3 长期可维护项（Javadoc 80%/常量枚举/无障碍/HiDPI/动画脏矩形/迁移指南）。

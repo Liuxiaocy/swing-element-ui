@@ -2988,6 +2988,37 @@ public class ComponentShowcase {
                 row(null, form, validate, echo)
         ));
 
+        // ---- 异步校验（M2-8）：同步规则先行，后台 120ms 模拟查重（admin 已占用）----
+        final AstForm asyncForm = new AstForm();
+        final AstInput asyncUser = new AstInput(AstMessages.get("demo.form.async-label"));
+        asyncUser.setColumns(14);
+        asyncForm.addField(AstMessages.get("demo.form.async-label"), asyncUser,
+                new AstForm.RequiredRule(), new AstForm.MinLengthRule(3),
+                new AstForm.AsyncRule(new AstForm.AsyncRule.Checker() {
+                    public String check(String value, String fieldLabel) {
+                        try { Thread.sleep(120); }   // 模拟远程查重往返（后台线程）
+                        catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
+                        return "admin".equals(value)
+                                ? AstMessages.get("demo.form.async-echo-taken") : null;
+                    }
+                }));
+        final JLabel asyncEcho = lbl(AstMessages.get("demo.form.async-hint"));
+        AstButton asyncBtn = new AstButton(AstMessages.get("demo.form.validate"), AstButton.PRIMARY, false);
+        asyncBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                asyncEcho.setText(AstMessages.get("demo.form.async-hint"));
+                asyncForm.validateFormAsync(new java.util.function.Consumer<Boolean>() {
+                    public void accept(Boolean ok) {
+                        asyncEcho.setText(ok ? AstMessages.get("demo.form.async-echo-ok")
+                                : AstMessages.getFmt("demo.form.fail", asyncForm.getErrors()));
+                    }
+                });
+            }
+        });
+        p.add(section(AstMessages.get("demo.form.async-section"),
+                row(null, asyncForm, asyncBtn, asyncEcho)
+        ));
+
         // ---- 标签位置三态 + 一键还原：setLabelPosition(POS_*) / reset ----
         final AstSegmented posSeg = new AstSegmented();
         posSeg.addItem(AstMessages.get("demo.form.pos-left"));

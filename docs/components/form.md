@@ -76,6 +76,28 @@ form.setSize(AstForm.SIZE_SMALL);         // 档位下发给支持的字段组�
 | columns | 字段区列数 | int | 1 - 4 | 1 |
 | sizeTier | 尺寸档位（下发给字段组件） | int | SIZE_LARGE / SIZE_DEFAULT / SIZE_SMALL | SIZE_DEFAULT |
 
+## 异步校验
+
+慢速/远程校验（用户名查重、唯一性检查）用 `AsyncRule`：同步规则先行，通过后 Checker 在后台线程执行，结果回 EDT 置错——错误展示与同步规则同一位置。
+
+```java
+AstForm form = new AstForm();
+AstInput username = new AstInput("用户名");
+form.addField("用户名", username, new AstForm.RequiredRule(),
+        new AstForm.AsyncRule(new AstForm.AsyncRule.Checker() {
+            public String check(String value, String fieldLabel) {
+                // 后台线程执行——不得触碰 Swing 组件；返回 null 通过、字符串为错误
+                return "admin".equals(value) ? "用户名已被占用" : null;
+            }
+        }));
+// 同步 + 异步整体校验：onDone 恒在 EDT 回调
+form.validateFormAsync(new java.util.function.Consumer<Boolean>() {
+    public void accept(Boolean ok) { /* true = 全部通过（含后台） */ }
+});
+```
+
+Checker 抛异常按「后台校验执行异常」置错（不裸抛）；同步规则失败时短路（后台不执行）。
+
 ## Form 方法
 
 | 方法名 | 说明 | 参数 | 返回值 |

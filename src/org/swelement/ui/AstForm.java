@@ -71,6 +71,40 @@ public class AstForm extends AstContainerComponent {
 
     // --- Validation rules ---
     /**
+     * 异步校验规则（2026-10-04 M2-8 补齐）：慢速/远程校验（用户名查重、唯一性检查等）
+     * 在后台线程执行，不阻塞 EDT 与同步校验流。
+     * <p>口径：本规则的 {@link #validate} 同步路径<b>恒返回 null</b>（通过）——异步规则
+     * 不参与 {@link #validateForm()} 的同步判定，由 {@link #validateFormAsync} 统一调度：
+     * 同步规则全部通过后，字段值在 EDT 上快照、全部 AsyncRule 的 {@link Checker} 在后台
+     * 线程执行（<b>不得触碰任何 Swing 组件</b>），结果回 EDT 置错（与同步错误同一展示位）。
+     * <p>Checker 抛异常按「后台校验执行异常」置错（i18n form.validation.async-error），
+     * 不让异常在 EDT 外裸抛。
+     */
+    public static class AsyncRule implements ValidationRule {
+        /** 后台校验函数：值 → 错误提示（null 通过）。在非 EDT 线程执行。 */
+        public interface Checker { String check(String value, String fieldLabel); }
+
+        private final Checker checker;
+
+        /**
+         * 构造异步规则。
+         *
+         * @param checker 后台校验函数（非 null）
+         * @throws IllegalArgumentException checker 为 null
+         */
+        public AsyncRule(Checker checker) {
+            if (checker == null) throw new IllegalArgumentException("checker must not be null");
+            this.checker = checker;
+        }
+
+        /** 同步口径恒通过（见类注释）；真实校验经 {@link AstForm#validateFormAsync} 调度。 */
+        @Override public String validate(String value, String fieldLabel) { return null; }
+
+        /** 后台校验函数（包私有：validateFormAsync 调度取用）。 */
+        Checker checker() { return checker; }
+    }
+
+    /**
      * 字段校验规则接口。
      * <p>
      * 实现此接口定义校验逻辑，返回 null 表示校验通过，返回非 null 字符串表示错误提示。
@@ -667,6 +701,69 @@ public class AstForm extends AstContainerComponent {
             if (!validateField(f)) allValid = false;
         }
         return allValid;
+    }
+
+    /**
+     * 异步整体校验（2026-10-04 M2-8）：同步规则先行（失败即回调 false，错误已按同步口径展示），
+     * 通过后把含 {@link AsyncRule} 字段的当前值在 EDT 快照，全部 Checker 在后台线程执行
+     * （AsyncTasks，值快照传递——后台不得触碰 Swing 组件），结果回 EDT：任一失败置该字段
+     * 错误并回调 false，全过回调 true。无异步规则的表单等价于 validateForm() 后立即回调。
+     * <p>线程与重入：onDone 恒在 EDT 回调；连续调用不排队——后完成者覆盖先完成者的
+     * 错误状态（第二次调用的同步段会先清空全部错误）。
+     *
+     * @param onDone 完成回调（EDT；true = 全部通过）
+     */
+    public void validateFormAsync(final java.util.function.Consumer<Boolean> onDone) {
+        if (!validateForm()) {
+            javax.swing.SwingUtilities.invokeLater(new Runnable() {
+                public void run() { onDone.accept(Boolean.FALSE); }
+            });
+            return;
+        }
+        // EDT 快照：字段 × 当前值 × 异步规则（后台线程只拿不可变快照）
+        final java.util.List<Object[]> jobs = new java.util.ArrayList<Object[]>();
+        for (final FormField f : fields) {
+            String value = extractValue(f.input);
+            for (ValidationRule rule : f.rules) {
+                if (rule instanceof AsyncRule) jobs.add(new Object[]{f, value, (AsyncRule) rule});
+            }
+        }
+        if (jobs.isEmpty()) {
+            javax.swing.SwingUtilities.invokeLater(new Runnable() {
+                public void run() { onDone.accept(Boolean.TRUE); }
+            });
+            return;
+        }
+        org.swelement.framework.AsyncTasks.run(
+            new org.swelement.framework.AsyncTasks.BackgroundTask<java.util.List<String>>() {
+                public java.util.List<String> run() {
+                    java.util.List<String> errs = new java.util.ArrayList<String>();
+                    for (Object[] job : jobs) {
+                        AsyncRule r = (AsyncRule) job[2];
+                        try {
+                            errs.add(r.checker().check((String) job[1], ((FormField) job[0]).label));
+                        } catch (RuntimeException ex) {
+                            errs.add(AstMessages.get("form.validation.async-error"));
+                        }
+                    }
+                    return errs;
+                }
+            },
+            new org.swelement.framework.AsyncTasks.SuccessCallback<java.util.List<String>>() {
+                public void onSuccess(java.util.List<String> errs) {   // AsyncTasks 回调已在 EDT
+                    boolean allValid = true;
+                    for (int i = 0; i < jobs.size(); i++) {
+                        String err = errs.get(i);
+                        FormField f = (FormField) jobs.get(i)[0];
+                        if (err != null) {
+                            fieldErrors.put(f, err);
+                            f.showError(err);
+                            allValid = false;
+                        }
+                    }
+                    onDone.accept(allValid);
+                }
+            });
     }
 
     /**
@@ -1727,7 +1824,90 @@ public class AstForm extends AstContainerComponent {
                 + " — register via AstForm.registerValueExtractor(...) or implement FormValueProvider");
     }
 
-    public static void main(String[] args) {
-        new AstForm().selfCheck();
+    public static void main(String[] args) throws Exception {
+        new AstForm().selfCheckRules();
+        asyncSelfCheck();
     }
+
+    /** 规则与结构断言（原 selfCheck 主体，无 EDT 依赖部分维持原样）。 */
+    private void selfCheckRules() { selfCheck(); }
+
+    /**
+     * 异步校验集成断言（2026-10-04 M2-8）：须真实 EDT（快取值与错误置位都在 EDT）。
+     * 四路：通过回调 true / 拒绝置错回调 false / 同步失败先行短路（后台不执行）/
+     * Checker 异常包装为 async-error（不裸抛）。结果经静态数组跨 EDT 回调，
+     * 主线程轮询收敛后统一断言。
+     */
+    static final boolean[] A_OK = {false};
+    static final boolean[] A_BAD_DONE = {true};
+    static final String[] A_BAD_ERR = {null};
+    static final boolean[] A_SYNC_DONE = {true};
+    static final int[] A_SYNC_RAN = {0};
+    static final boolean[] A_EX_DONE = {true};
+    static final String[] A_EX_ERR = {null};
+    static final int[] A_SETTLED = {0};   // 已完成回调路数（4 = 全收敛）
+
+    static void asyncSelfCheck() throws Exception {
+        SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            AstMessages.setLocale(java.util.Locale.SIMPLIFIED_CHINESE);
+            // ① 通过路径
+            AstForm f1 = new AstForm();
+            javax.swing.JTextField u1 = new javax.swing.JTextField("bob");
+            f1.addField("用户名", u1, new RequiredRule(), new AsyncRule(new AsyncRule.Checker() {
+                public String check(String value, String fieldLabel) {
+                    return "admin".equals(value) ? "occupied" : null;
+                }
+            }));
+            f1.validateFormAsync(new java.util.function.Consumer<Boolean>() {
+                public void accept(Boolean ok) { A_OK[0] = ok; A_SETTLED[0]++; }
+            });
+            // ② 拒绝路径
+            final AstForm f2 = new AstForm();
+            javax.swing.JTextField u2 = new javax.swing.JTextField("admin");
+            f2.addField("用户名", u2, new RequiredRule(), new AsyncRule(new AsyncRule.Checker() {
+                public String check(String value, String fieldLabel) { return "occupied-msg"; }
+            }));
+            f2.validateFormAsync(new java.util.function.Consumer<Boolean>() {
+                public void accept(Boolean ok) {
+                    A_BAD_DONE[0] = ok;
+                    A_BAD_ERR[0] = f2.getErrors().get("用户名");
+                    A_SETTLED[0]++;
+                }
+            });
+            // ③ 同步失败先行短路（后台哨兵不得执行）
+            AstForm f3 = new AstForm();
+            javax.swing.JTextField u3 = new javax.swing.JTextField("");
+            f3.addField("用户名", u3, new RequiredRule(), new AsyncRule(new AsyncRule.Checker() {
+                public String check(String value, String fieldLabel) { A_SYNC_RAN[0]++; return null; }
+            }));
+            f3.validateFormAsync(new java.util.function.Consumer<Boolean>() {
+                public void accept(Boolean ok) { A_SYNC_DONE[0] = ok; A_SETTLED[0]++; }
+            });
+            // ④ Checker 异常包装
+            final AstForm f4 = new AstForm();
+            javax.swing.JTextField u4 = new javax.swing.JTextField("x");
+            f4.addField("用户名", u4, new RequiredRule(), new AsyncRule(new AsyncRule.Checker() {
+                public String check(String value, String fieldLabel) { throw new IllegalStateException("boom"); }
+            }));
+            f4.validateFormAsync(new java.util.function.Consumer<Boolean>() {
+                public void accept(Boolean ok) {
+                    A_EX_DONE[0] = ok;
+                    A_EX_ERR[0] = f4.getErrors().get("用户名");
+                    A_SETTLED[0]++;
+                }
+            });
+        }});
+        // 主线程收敛：①③④ 各一次回调 + ② 一次（同步短路路径 ③ 的回调经 invokeLater 同样到达）
+        for (int i = 0; i < 200 && A_SETTLED[0] < 4; i++) Thread.sleep(30);
+        assert A_SETTLED[0] == 4 : "四路回调应全部收敛, got " + A_SETTLED[0];
+        assert A_OK[0] : "① 可用用户名应回调 true";
+        assert !A_BAD_DONE[0] && "occupied-msg".equals(A_BAD_ERR[0])
+                : "② admin 应回调 false 且置错, done=" + A_BAD_DONE[0] + " err=" + A_BAD_ERR[0];
+        assert !A_SYNC_DONE[0] && A_SYNC_RAN[0] == 0
+                : "③ 同步失败应短路（后台不执行）, ran=" + A_SYNC_RAN[0];
+        assert !A_EX_DONE[0] && A_EX_ERR[0] != null
+                : "④ Checker 异常应包装置错而非裸抛, err=" + A_EX_ERR[0];
+        System.out.println("AstForm async self-check OK");
+    }
+
 }

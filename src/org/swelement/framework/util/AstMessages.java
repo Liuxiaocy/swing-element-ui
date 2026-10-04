@@ -696,6 +696,13 @@ public final class AstMessages {
         DEFAULTS.put("demo.form.pos-left", "左");
         DEFAULTS.put("demo.form.pos-right", "右");
         DEFAULTS.put("demo.form.pos-section", "标签位置与一键还原（setLabelPosition 左/上/右 · reset）");
+        // M2-8 异步校验（2026-10-04）
+        DEFAULTS.put("form.validation.async-error", "后台校验执行异常");
+        DEFAULTS.put("demo.form.async-section", "异步校验（用户名查重模拟）");
+        DEFAULTS.put("demo.form.async-hint", "输入用户名后失焦：同步规则先过，后台 120ms 模拟查重（admin 已占用）");
+        DEFAULTS.put("demo.form.async-label", "用户名");
+        DEFAULTS.put("demo.form.async-echo-ok", "用户名可用");
+        DEFAULTS.put("demo.form.async-echo-taken", "用户名已被占用");
         DEFAULTS.put("demo.form.pos-top", "上");
         DEFAULTS.put("demo.form.qty-placeholder", "如 480");
         DEFAULTS.put("demo.form.report-pass", "报工校验通过");
