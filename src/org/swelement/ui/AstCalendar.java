@@ -331,9 +331,10 @@ public class AstCalendar extends AstInteractiveComponent {
      */
     private int cellAt(int x, int y) {
         int ox = 8, oy = HEADER_H + WEEK_H + 8;
+        if (x < ox || y < oy) return -1;   // 2026-10-05 审查修复：整数除法向零截断，表头带误命中首行
         int cx = (x - ox) / CELL_W;
         int cy = (y - oy) / CELL_H;
-        if (cx < 0 || cx > 6 || cy < 0 || cy > 5) return -1;
+        if (cx > 6 || cy > 5) return -1;
         return cy * 7 + cx;
     }
 

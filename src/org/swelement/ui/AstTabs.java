@@ -304,7 +304,8 @@ public class AstTabs extends AstAbstractComponent {
             selected = selected - 1;
         }
         if (!titles.isEmpty()) cards.show(cardPanel, String.valueOf(selected));
-        if (selected != old) {
+        // 同索引接管（关选中标签后 selected 数值不变但指向已换）：内容已切换必须通知（2026-10-05 审查修复）
+        if (selected != old || index == old) {
             slideIndicator();
             fireStateChanged();
         }

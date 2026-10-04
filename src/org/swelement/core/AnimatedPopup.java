@@ -512,11 +512,15 @@ public class AnimatedPopup extends JComponent {
      * @param y       相对于宿主的 y 坐标
      */
     public void show(Component invoker, int x, int y) {
+        // 先 hide 再覆盖 invoker（2026-10-05 全面审查修复）：hidePopup 内的
+        // uninstallContextWatchers 用 this.invoker 摘监听——先覆盖再 hide 会用
+        // 新 invoker 去 remove 旧 invoker 上的监听器（永远摘不掉，泄漏 +
+        // 旧 invoker 一动就误关新弹层）
+        hidePopup();
         this.invoker = invoker;
         anchorByDirection = false;
         anchorX = x;
         anchorY = y;
-        hidePopup();
         Window w = SwingUtilities.getWindowAncestor(invoker);
         if (!(w instanceof RootPaneContainer)) return;
         JLayeredPane lp = ((RootPaneContainer) w).getLayeredPane();

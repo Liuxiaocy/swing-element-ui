@@ -412,3 +412,8 @@
 ## AstAutoComplete 高亮错位修复（用户实测，2026-10-05）✅ 完成（2026-10-05）
 
 - [x] 批次（2026-10-05）：contains 匹配改后高亮仍取头部（substring(0,prefixLen)）——输入 va 时 JavaFX 高亮 Ja 而非 va。改三段绘制 + indexOfIgnoreCase 同口径命中定位 + 6 条回归断言；全库同类排查无他处。--all 全绿（164 + JUnit 32）。
+
+## 全面审查修复批 1（严重+一般 15 项，2026-10-05）✅ 完成（2026-10-05）
+
+- [x] 批次（2026-10-05）：四 agent 并行深读全库产出 1S+20G+16M 清单。修 15 项：GlassPane ESC 窗口过滤（发现 getWindowAncestor(JFrame)=null JDK 细节）、AnimatedPopup invoker 覆盖序+外部 Esc、Calendar/Input/InputNumber(Locale+NaN)/Tabs(setRowStatus memo)/Select(ESC 劫持)/Transfer(主题色滞留)/Sparkline(NaN)/ListPage(页码)。--all 全绿。
+- 备注：轻微级 16 项清单已归档待批量（LineChart 缓存键/CalendarHeatmap Less/More 硬编码/Carousel resize/TimePicker 倒挂/COMBO null/CrudPage 取消/KpiBoard timer/SPC 错位/ChartZoom reset/Funnel 死代码/Cascader setFormValue/Popover 硬编码/Button setSize/DatePicker x 界/Heatmap 命中偏移/relayout 快照态）。

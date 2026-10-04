@@ -406,6 +406,7 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
      * @return clamp 后的值
      */
     private double clamp(double v) {
+        if (Double.isNaN(v)) return min;   // NaN 穿透钳制（2026-10-05 审查修复）
         if (v < min) return min;
         if (v > max) return max;
         return v;
@@ -419,7 +420,7 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
      */
     private String format(double v) {
         if (precision == 0) return String.valueOf((long) Math.round(v));
-        return String.format("%." + precision + "f", v);
+        return String.format(java.util.Locale.ROOT, "%." + precision + "f", v);
     }
 
     @Override public Dimension getPreferredSize() { return new Dimension(140, tierHeight(tier)); }

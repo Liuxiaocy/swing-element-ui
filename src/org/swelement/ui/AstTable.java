@@ -1094,6 +1094,7 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      * @throws IllegalArgumentException 如果 status 为 null
      */
     public void setRowStatus(int rawRow, AstTableModel.Status st) {
+        core.invalidateRowColorMemo();   // 行色 memo 键不含 status（2026-10-05 审查修复）
         if (st == null) throw new IllegalArgumentException("status must not be null");
         model.setRowStatus(rawRow, st);
         core.repaint();

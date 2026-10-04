@@ -58,10 +58,22 @@ public class GlassPane extends JPanel {
         /** Esc 全局键监听：激活期窗口按 Esc → 触发 escapeAction；未设动作/未显示时直返。 */
         public void eventDispatched(AWTEvent event) {
             if (escapeAction == null || !isVisible()) return;
-            if (event.getID() == java.awt.event.KeyEvent.KEY_PRESSED
-                    && ((java.awt.event.KeyEvent) event).getKeyCode() == java.awt.event.KeyEvent.VK_ESCAPE) {
-                escapeAction.run();
+            if (event.getID() != java.awt.event.KeyEvent.KEY_PRESSED
+                    || ((java.awt.event.KeyEvent) event).getKeyCode() != java.awt.event.KeyEvent.VK_ESCAPE) return;
+            // 窗口归属过滤（2026-10-05 全面审查修复）：Toolkit 级监听在组件 InputMap
+            // 消费之前收到事件——不过滤窗口则 A 窗按 Esc 会触发 B 窗对话框 cancel（双窗齐关）；
+            // 弹层（AnimatedPopup 同款口径）先消费 Esc 时同帧仍触发（对话框内弹层场景
+            // 丢输入）。按键窗口须属于本 GlassPane 的宿主窗口才响应。
+            java.awt.Component src2 = ((java.awt.event.KeyEvent) event).getComponent();
+            if (src2 != null) {
+                // 源组件本身是 Window 时直接用（getWindowAncestor 从 getParent() 起遍历，
+                // 对 JFrame 等顶层组件返回 null——2026-10-05 修复发现并修正）
+                java.awt.Window keyWin = src2 instanceof java.awt.Window
+                        ? (java.awt.Window) src2 : javax.swing.SwingUtilities.getWindowAncestor(src2);
+                java.awt.Window myWin = javax.swing.SwingUtilities.getWindowAncestor(GlassPane.this);
+                if (keyWin != null && keyWin != myWin) return;
             }
+            escapeAction.run();
         }
     };
     private boolean escListenerAttached;

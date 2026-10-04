@@ -138,6 +138,7 @@ public class AstListPage extends AstContainerComponent {
                             final List<Object[]> allRows, final int pageSize) {
         if (table == null || pager == null || allRows == null)
             throw new IllegalArgumentException("bind args must not be null");
+        pager.setCurrentPage(1);   // 重绑数据变少时高页码致空表（2026-10-05 审查修复，须在 null 校验后）
         if (pageSize < 1) throw new IllegalArgumentException("pageSize: " + pageSize);
         final IntConsumer slice = new IntConsumer() {
             public void accept(int page) {

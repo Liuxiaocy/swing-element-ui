@@ -694,9 +694,22 @@ public class AstTransfer extends AstContainerComponent {
     @Override
     protected void onThemeUpdated(org.swelement.core.theme.Theme oldTheme, org.swelement.core.theme.Theme newTheme) {
         super.onThemeUpdated(oldTheme, newTheme);
+        // 标题/计数 JLabel 构建期快照色滞留修复（2026-10-05 审查）
+        java.awt.Color tp = newTheme.getTextPrimary(), tr = newTheme.getTextRegular();
+        if (leftCount != null) leftCount.setForeground(tr);
+        if (rightCount != null) rightCount.setForeground(tr);
+        for (java.awt.Component c : getComponents()) refreshHeaderColors(c, tp);
         if (leftList != null) leftList.setBackground(newTheme.getFillBlank());
         if (rightList != null) rightList.setBackground(newTheme.getFillBlank());
     }
+    /** 递归刷新 JLabel 前景色为当前主题文字色（onThemeUpdated 联动）。 */
+    private static void refreshHeaderColors(java.awt.Component c, java.awt.Color color) {
+        if (c instanceof JLabel) c.setForeground(color);
+        if (c instanceof java.awt.Container) {
+            for (java.awt.Component k : ((java.awt.Container) c).getComponents()) refreshHeaderColors(k, color);
+        }
+    }
+
 
     /**
      * 自检方法：覆盖参数校验、数据转移逻辑、过滤功能、尺寸档位、自定义文案、空态渲染等。

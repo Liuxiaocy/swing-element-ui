@@ -52,6 +52,12 @@ public class AstSparkline extends AstDisplayComponent {
      * @param values 新值序列（null 视为空数组）
      */
     public void setValues(double... values) {
+        if (values != null && values.length > 0) {   // 非有限值跳过（2026-10-05 审查修复：单 NaN 毒化 min/max 整图塌斑）
+            java.util.List<Double> finite = new java.util.ArrayList<Double>(values.length);
+            for (double v : values) if (!Double.isNaN(v) && !Double.isInfinite(v)) finite.add(v);
+            values = finite.isEmpty() ? new double[0] : new double[finite.size()];
+            for (int i = 0; i < finite.size(); i++) values[i] = finite.get(i);
+        }
         // 当前显示值（可能处于上次 tween 中点）作为新起点，保证续接连续
         this.tweenFrom = displayed();
         this.values = values == null ? new double[0] : Arrays.copyOf(values, values.length);

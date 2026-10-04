@@ -712,6 +712,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
 
     /** 占位符绘制：x 取边框左内边距，随尺寸档位联动。 */
     private void paintPlaceholder(Graphics g, JTextComponent c) {
+        if (placeholder == null || placeholder.isEmpty()) return;   // null 占位符 NPE（2026-10-05 审查修复）
         if (!hasText && !c.isFocusOwner()) {
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setColor(theme().getTextPlaceholder());
