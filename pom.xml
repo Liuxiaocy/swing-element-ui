@@ -43,9 +43,21 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     </properties>
 
+    <dependencies>
+        <!-- 仅测试期（test scope 不进发版产物，运行时零依赖承诺不变）；
+             离线环境可用 lib/ 下的同名 jar：javac -cp out:lib/junit-4.13.2.jar:lib/hamcrest-core-1.3.jar -->
+        <dependency>
+            <groupId>junit</groupId>
+            <artifactId>junit</artifactId>
+            <version>4.13.2</version>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
     <build>
         <!-- 本项目源码直接放在 src/ 下（非 Maven 标准的 src/main/java），显式声明源码根 -->
         <sourceDirectory>src</sourceDirectory>
+        <testSourceDirectory>test</testSourceDirectory>
         <!-- 编译输出统一到 out/：与 build.bat / run-checks.bat / README 的 `-cp out` 完全一致。
              否则 IDEA 以 Maven 模块导入时模块输出默认是 target/classes（空目录），
              运行 Demo 会报「找不到或无法加载主类」。 -->

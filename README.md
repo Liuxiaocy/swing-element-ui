@@ -40,8 +40,17 @@ SwingUtilities.invokeLater(() -> {
 ## 构建
 
 ```
-.\build.bat        # 编译到 out/ 并跑全部组件自检
-.\run-checks.bat   # 仅跑全部组件自检（含文档-代码一致性校验）
+.\build.bat            # 编译到 out/ 并跑全部组件自检
+.\run-checks.bat       # 仅跑全部组件自检（164 项，含文档-代码一致性校验）
+```
+
+**macOS / Linux** 用跨平台运行器（与 bat 结果等价，含 JUnit 与动态发现）：
+
+```
+python3 tools/run-checks.py --all       # bat 清单 + JUnit 数据层单测 + selfCheck 动态发现
+python3 tools/run-checks.py             # 仅 bat 清单全量
+python3 tools/run-checks.py --discover  # 扫出未入清单的 selfCheck 类（新增组件防漏跑）
+python3 tools/run-checks.py --junit     # 编译 test/ 并跑 JUnit（数据层单测体系）
 ```
 
 > **在 IDEA 中运行**：本项目源码根是 `src/`、编译输出是 `out/`，`pom.xml` 已显式声明
