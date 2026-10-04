@@ -3,6 +3,7 @@ package org.swelement.ui;
 import org.swelement.core.Easing;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstInteractiveComponent;
+import org.swelement.framework.util.AstMessages;
 
 import java.awt.*;
 import javax.swing.*;
@@ -69,6 +70,7 @@ public class AstRadio extends AstInteractiveComponent {
     @Override
     protected void onSelectedChanged(boolean selected) {
         super.onSelectedChanged(selected);
+        updateAccessibleName();   // M3-14：选中态变化联动 AccessibleName
         anim.goTo("border", selected ? 1f : 0f);
         anim.goTo("dot", selected ? 1f : 0f);
         anim.goTo("fill", selected ? 1f : 0f);
@@ -132,6 +134,30 @@ public class AstRadio extends AstInteractiveComponent {
      */
     public AstRadio(String text) {
         this.text = text;
+        updateAccessibleName();
+    }
+
+    /**
+     * M3-14 无障碍基础：{@code java.awt.Component.getAccessibleContext()} 默认返回 null
+     * （JComponent 不覆写），照 JPanel/AstWizard 口径惰性创建
+     * {@link JComponent.AccessibleJComponent}，本组件语义经 AccessibleName 暴露给辅助技术。
+     */
+    @Override
+    public javax.accessibility.AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new JComponent.AccessibleJComponent() { };
+        }
+        return accessibleContext;
+    }
+
+    /**
+     * M3-14 无障碍基础：AccessibleName = 单选文案 + "，" + 选中态键
+     * （a11y.selected / a11y.unselected），构造与选中变化处联动更新。
+     */
+    private void updateAccessibleName() {
+        String label = text != null ? text : "";
+        String state = AstMessages.get(isSelected() ? "a11y.selected" : "a11y.unselected");
+        getAccessibleContext().setAccessibleName(label.isEmpty() ? state : label + "，" + state);
     }
 
     /**
@@ -353,12 +379,19 @@ public class AstRadio extends AstInteractiveComponent {
     @Override
     protected void selfCheck() {
         AstRadio r = new AstRadio("选项");
+        // M3-14 无障碍基础：AccessibleName = 文案+选中态键，选中变化联动更新
+        assert ("选项，" + AstMessages.get("a11y.unselected")).equals(r.getAccessibleContext().getAccessibleName())
+                : "AstRadio 初始 accessibleName 应为 文案+未选中, got " + r.getAccessibleContext().getAccessibleName();
         assert r.getPreferredSize().height == 28 : "default height, got " + r.getPreferredSize().height;
         assert !r.isSelected() : "default not selected";
         r.setSelected(true);
         assert r.isSelected() : "setSelected true";
+        assert ("选项，" + AstMessages.get("a11y.selected")).equals(r.getAccessibleContext().getAccessibleName())
+                : "AstRadio 选中后 accessibleName 应联动为 已选中, got " + r.getAccessibleContext().getAccessibleName();
         r.setSelected(false);
         assert !r.isSelected() : "setSelected false";
+        assert ("选项，" + AstMessages.get("a11y.unselected")).equals(r.getAccessibleContext().getAccessibleName())
+                : "AstRadio 取消后 accessibleName 应联动为 未选中, got " + r.getAccessibleContext().getAccessibleName();
         // 对比度：文字 vs 背景（填充色）
         assertContrast(theme().getTextRegular(), theme().getFillBlank(), "radio text on fill");
         assertKeyboardAccessible(this, "AstRadio");

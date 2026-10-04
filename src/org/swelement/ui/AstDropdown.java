@@ -120,6 +120,9 @@ public class AstDropdown extends AstInteractiveComponent {
             // separator: thin BORDER_BASE line between rows
             if (rows.size() < items.length) scrollView.add(new Separator());
         }
+        // M3-14 无障碍基础：菜单弹层容器 AccessibleName = 触发器标题（invoker 按钮
+        // 自身已由 AstButton 以文字设名；行项不逐项设——JLabel 子项天然可读）
+        scrollView.getAccessibleContext().setAccessibleName(invokerLabel);
         AnimatedPopup.registerGlobal(popup, AnimatedPopup.PopupLayer.POPUP);
         // Invoker click = toggle
         final ActionListener toggleL = new ActionListener() { public void actionPerformed(ActionEvent e) { toggle(); }};
@@ -193,6 +196,8 @@ public class AstDropdown extends AstInteractiveComponent {
     public void setInvokerText(String s) {
         if (s == null) throw new IllegalArgumentException("invoker text must not be null");
         invoker.setText(s);
+        // M3-14：标题变化联动菜单弹层容器 AccessibleName
+        scrollView.getAccessibleContext().setAccessibleName(s);
     }
 
     /**
@@ -429,8 +434,14 @@ public class AstDropdown extends AstInteractiveComponent {
         // setInvokerText/getInvokerText roundtrip
         AstDropdown dd0 = this;
         assert "菜单".equals(dd0.getInvokerText()) : "getInvokerText incorrect, got: " + dd0.getInvokerText();
+        // M3-14 无障碍基础：菜单弹层容器 AccessibleName = 标题（构造确立，非空）
+        assert "菜单".equals(dd0.scrollView.getAccessibleContext().getAccessibleName())
+                : "菜单容器 accessibleName 应为标题「菜单」, got " + dd0.scrollView.getAccessibleContext().getAccessibleName();
         dd0.setInvokerText("新名称");
         assert "新名称".equals(dd0.getInvokerText()) : "setInvokerText incorrect";
+        // M3-14：标题变化联动更新
+        assert "新名称".equals(dd0.scrollView.getAccessibleContext().getAccessibleName())
+                : "setInvokerText 后菜单容器 accessibleName 应联动为「新名称」, got " + dd0.scrollView.getAccessibleContext().getAccessibleName();
 
         final Throwable[] err = {null};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {

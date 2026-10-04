@@ -138,6 +138,11 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
         area.setWrapStyleWord(true);
         area.setFont(theme().getFontSmall()); // S-9：多行输入正文 → small 档 14（与 AstInput default 一致）
         area.setForeground(theme().getTextPrimary());
+        // M3-14 无障碍基础：焦点目标（内层 JTextArea）AccessibleName = placeholder
+        //（无 placeholder 不设；placeholder 为 final 无变化联动点，AstInput 同口径）
+        if (placeholder != null && !placeholder.isEmpty()) {
+            area.getAccessibleContext().setAccessibleName(placeholder);
+        }
         applyTier(); // 档位边框（默认档 {8,12,8,8} 与旧实现逐像素一致）
         area.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
             /**
@@ -313,6 +318,9 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
     @Override
     protected void selfCheck() {
         AstTextArea ta = new AstTextArea("请输入内容", 3, 20);
+        // M3-14 无障碍基础：焦点目标（内层 JTextArea）AccessibleName = placeholder
+        assert "请输入内容".equals(ta.area.getAccessibleContext().getAccessibleName())
+                : "AstTextArea accessibleName 应为 placeholder, got " + ta.area.getAccessibleContext().getAccessibleName();
         assert ta.getText().isEmpty() : "initial empty";
         ta.setText("hello");
         assert "hello".equals(ta.getText()) : "setText works";

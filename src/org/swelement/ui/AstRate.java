@@ -3,6 +3,7 @@ package org.swelement.ui;
 import org.swelement.core.Easing;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstInteractiveComponent;
+import org.swelement.framework.util.AstMessages;
 
 import javax.swing.*;
 import java.awt.*;
@@ -128,6 +129,30 @@ public class AstRate extends AstInteractiveComponent implements FormValueProvide
                 }
             }
         });
+        updateAccessibleName();
+    }
+
+    /**
+     * M3-14 无障碍基础：{@code java.awt.Component.getAccessibleContext()} 默认返回 null
+     * （JComponent 不覆写），照 JPanel/AstWizard 口径惰性创建
+     * {@link JComponent.AccessibleJComponent}，本组件语义经 AccessibleName 暴露给辅助技术。
+     */
+    @Override
+    public javax.accessibility.AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new JComponent.AccessibleJComponent() { };
+        }
+        return accessibleContext;
+    }
+
+    /**
+     * M3-14 无障碍基础：AccessibleName = a11y.star（当前分值，整数不带小数点/
+     * 半星一位小数，口径同 {@link #getFormValue()}），构造与 setValue 处联动更新。
+     */
+    private void updateAccessibleName() {
+        getAccessibleContext().setAccessibleName(
+                AstMessages.getFmt("a11y.star", value == (long) value
+                        ? String.valueOf((long) value) : String.valueOf(value)));
     }
 
     /**
@@ -150,6 +175,7 @@ public class AstRate extends AstInteractiveComponent implements FormValueProvide
         if (!allowHalf && v != Math.floor(v))
             throw new IllegalArgumentException("non-half value must be integer");
         this.value = v;
+        updateAccessibleName();   // M3-14：分值变化联动 AccessibleName
         repaint();
         if (valueListener != null) valueListener.accept(v);
     }
@@ -419,6 +445,13 @@ public class AstRate extends AstInteractiveComponent implements FormValueProvide
      */
     @Override
     protected void selfCheck() {
+        // M3-14 无障碍基础：AccessibleName = a11y.star（分值），setValue 联动更新
+        AstRate a11yRate = new AstRate(5, true, 3.5f);
+        assert AstMessages.getFmt("a11y.star", "3.5").equals(a11yRate.getAccessibleContext().getAccessibleName())
+                : "AstRate 初始 accessibleName 应为 3.5 星, got " + a11yRate.getAccessibleContext().getAccessibleName();
+        a11yRate.setValue(4f);
+        assert AstMessages.getFmt("a11y.star", "4").equals(a11yRate.getAccessibleContext().getAccessibleName())
+                : "AstRate 改值后 accessibleName 应联动为 4 星, got " + a11yRate.getAccessibleContext().getAccessibleName();
         boolean threw = false;
         try { new AstRate(0, false); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "max 0"; threw = false;

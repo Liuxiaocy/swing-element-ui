@@ -4,6 +4,7 @@ import org.swelement.core.AnimationManager;
 import org.swelement.core.Animator;
 import org.swelement.core.Easing;
 import org.swelement.framework.AstInteractiveComponent;
+import org.swelement.framework.util.AstMessages;
 
 import javax.swing.*;
 import java.awt.*;
@@ -84,6 +85,7 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
     @Override
     protected void onSelectedChanged(boolean selected) {
         super.onSelectedChanged(selected);
+        updateAccessibleName();   // M3-14：开/关切换联动 AccessibleName
         anim.goTo("slide", selected ? 0.95f : 0.05f);
     }
 
@@ -234,6 +236,29 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
      * 创建开关组件，初始状态为未选中。
      */
     public AstSwitch() {
+        updateAccessibleName();
+    }
+
+    /**
+     * M3-14 无障碍基础：{@code java.awt.Component.getAccessibleContext()} 默认返回 null
+     * （JComponent 不覆写），照 JPanel/AstWizard 口径惰性创建
+     * {@link JComponent.AccessibleJComponent}，本组件语义经 AccessibleName 暴露给辅助技术。
+     */
+    @Override
+    public javax.accessibility.AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new JComponent.AccessibleJComponent() { };
+        }
+        return accessibleContext;
+    }
+
+    /**
+     * M3-14 无障碍基础：AccessibleName = 开关状态键（构造器无 label 参数，
+     * a11y.state-on / a11y.state-off），构造与切换处联动更新。
+     */
+    private void updateAccessibleName() {
+        getAccessibleContext().setAccessibleName(
+                AstMessages.get(isSelected() ? "a11y.state-on" : "a11y.state-off"));
     }
 
     // ==================== 表单取值契约（FormValueProvider 清偿） ====================
@@ -343,14 +368,21 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
         assert anim.get("slide").getBaseDurationMs() == theme().getAnimSlow()
                 : "Switch slide 时长应为 slow 档, got " + anim.get("slide").getBaseDurationMs();
         AstSwitch s = new AstSwitch();
+        // M3-14 无障碍基础：AccessibleName = 开关状态键，切换联动更新
+        assert AstMessages.get("a11y.state-off").equals(s.getAccessibleContext().getAccessibleName())
+                : "AstSwitch 初始 accessibleName 应为 已关闭, got " + s.getAccessibleContext().getAccessibleName();
         // S-14 热区：默认 48×26（原 44×22）
         assert s.getPreferredSize().width == 48 : "default width, got " + s.getPreferredSize().width;
         assert s.getPreferredSize().height == 26 : "default height, got " + s.getPreferredSize().height;
         assert !s.isSelected() : "default not selected";
         s.setSelected(true);
         assert s.isSelected() : "setSelected true";
+        assert AstMessages.get("a11y.state-on").equals(s.getAccessibleContext().getAccessibleName())
+                : "AstSwitch 开态 accessibleName 应联动为 已开启, got " + s.getAccessibleContext().getAccessibleName();
         s.setSelected(false);
         assert !s.isSelected() : "setSelected false";
+        assert AstMessages.get("a11y.state-off").equals(s.getAccessibleContext().getAccessibleName())
+                : "AstSwitch 关态 accessibleName 应联动为 已关闭, got " + s.getAccessibleContext().getAccessibleName();
 
         // ---- FormValueProvider 契约（表单取值清偿）：值 "true"/"false"，非法值忽略不抛 ----
         AstSwitch fvpSw = new AstSwitch();

@@ -195,6 +195,11 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         field.setOpaque(false);
         field.setFont(theme().getFontBase());
         field.setForeground(theme().getTextPrimary());
+        // M3-14 无障碍基础：焦点目标（内层文本域）AccessibleName = placeholder
+        //（无 placeholder 不设；placeholder 为 final 无变化联动点，AstScanField 同口径）
+        if (placeholder != null && !placeholder.isEmpty()) {
+            field.getAccessibleContext().setAccessibleName(placeholder);
+        }
         field.getDocument().addDocumentListener(new DocumentListener() {
             public void insertUpdate(DocumentEvent e) { onTextChanged(); }
             public void removeUpdate(DocumentEvent e) { onTextChanged(); }
@@ -867,6 +872,12 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         assert anim.get("hover").getBaseDurationMs() == theme().getAnimFast()
                 : "Input hover 时长应为 fast 档, got " + anim.get("hover").getBaseDurationMs();
         AstInput df = new AstInput("默认");
+        // M3-14 无障碍基础：焦点目标（内层文本域）AccessibleName = placeholder；无 placeholder 不设
+        assert "默认".equals(df.field.getAccessibleContext().getAccessibleName())
+                : "AstInput accessibleName 应为 placeholder, got " + df.field.getAccessibleContext().getAccessibleName();
+        AstInput noPh = new AstInput("");
+        assert noPh.field.getAccessibleContext().getAccessibleName() == null
+                : "空 placeholder 不应设置 accessibleName, got " + noPh.field.getAccessibleContext().getAccessibleName();
         assert df.getPreferredSize().height == 32 : "DEFAULT height 32, got " + df.getPreferredSize().height;
         AstInput lg = new AstInput("大");
         lg.setSize(AstInput.SIZE_LARGE);

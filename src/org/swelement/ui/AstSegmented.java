@@ -3,6 +3,7 @@ package org.swelement.ui;
 import org.swelement.core.Easing;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstInteractiveComponent;
+import org.swelement.framework.util.AstMessages;
 
 import javax.swing.*;
 import java.awt.*;
@@ -288,8 +289,34 @@ public class AstSegmented extends AstInteractiveComponent {
         int old = selectedIndex;
         selectedIndex = i;
         slideSelection(old, i);
+        updateAccessibleName();   // M3-14：切换选中段联动 AccessibleName
         fireSelectionChanged(i);
         repaint();
+    }
+
+    /**
+     * M3-14 无障碍基础：{@code java.awt.Component.getAccessibleContext()} 默认返回 null
+     * （JComponent 不覆写），照 JPanel/AstButton 口径惰性创建
+     * {@link JComponent.AccessibleJComponent}，选中段语义经 AccessibleName 暴露给辅助技术。
+     */
+    @Override
+    public javax.accessibility.AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new JComponent.AccessibleJComponent() { };
+        }
+        return accessibleContext;
+    }
+
+    /**
+     * M3-14 无障碍基础：AccessibleName = 当前选中段文字（屏幕阅读器可读的语义名）。
+     * 纯图标段无文字可读，回落既有键 {@code a11y.value}（「当前值：{0}」）携带段下标；
+     * 取消选中（-1）不设，避免清空已有语义（AstButton 同口径）。
+     */
+    private void updateAccessibleName() {
+        if (selectedIndex < 0) return;
+        Segment s = segments.get(selectedIndex);
+        String name = s.text != null ? s.text : AstMessages.getFmt("a11y.value", selectedIndex);
+        getAccessibleContext().setAccessibleName(name);
     }
 
     /**
@@ -673,6 +700,10 @@ public class AstSegmented extends AstInteractiveComponent {
         iconSeg0.addItem(new AstIcon(AstIcon.Type.CHECK));
         // 纯图标段计数生效（demo 迁移：组件原只断 addItem 返回非 null，未断计数）
         assert iconSeg0.getItemCount() == 2 : "纯图标段应计入段数, got " + iconSeg0.getItemCount();
+        // M3-14 无障碍基础：纯图标段选中 → AccessibleName 回落既有键 a11y.value（当前值：{0}）
+        iconSeg0.setSelectedIndex(1);
+        assert AstMessages.getFmt("a11y.value", 1).equals(iconSeg0.getAccessibleContext().getAccessibleName())
+                : "纯图标段 accessibleName 应回落 a11y.value, got " + iconSeg0.getAccessibleContext().getAccessibleName();
 
         // ---- 组②：几何与绘制 ----
         seg.addItem("日").addItem("周").addItem("月");
@@ -724,10 +755,16 @@ public class AstSegmented extends AstInteractiveComponent {
         seg.addSelectionListener(listener);
         press(seg, widths[0] + widths[1] / 2);        // 按下段 1
         assert seg.getSelectedIndex() == 1 && fired[0] == 1 : "按下段 1 应选中并通知";
+        // M3-14 无障碍基础：AccessibleName 非空（= 当前选中段文字）
+        assert "周".equals(seg.getAccessibleContext().getAccessibleName())
+                : "选中段 1 后 accessibleName 应为「周」, got " + seg.getAccessibleContext().getAccessibleName();
         press(seg, 10);                                // 按下段 0
         assert seg.getSelectedIndex() == 0 && fired[0] == 0 : "按下段 0 应选中并通知";
         seg.setSelectedIndex(2);                       // 程序化选中
         assert seg.getSelectedIndex() == 2 && fired[0] == 2 : "setSelectedIndex 应通知";
+        // M3-14：切换后 AccessibleName 已更新
+        assert "月".equals(seg.getAccessibleContext().getAccessibleName())
+                : "程序化切到段 2 后 accessibleName 应联动为「月」, got " + seg.getAccessibleContext().getAccessibleName();
         fired[0] = -1;
         seg.setSelectedIndex(2);                       // 同值去重
         assert fired[0] == -1 : "同值 setSelectedIndex 不得重复通知";

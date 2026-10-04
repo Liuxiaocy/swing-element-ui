@@ -308,6 +308,8 @@ public class AstMenu extends AstInteractiveComponent {
     public void addMenuItem(String label, Runnable action) {
         int idx = entries.size();
         entries.add(new Entry(label, action, idx));
+        // M3-14 无障碍基础：首项确立菜单容器语义名（行项自绘不逐项设）
+        updateAccessibleName();
         // perf2-lazy × M3#16 合并口径：构造期不注册——首次悬停命中经 ensureItemChannel
         // 注册，注册时经 itemDirtyBounds 自动带行带脏区（两分支语义并存）
         recomputePreferredSize();
@@ -325,10 +327,35 @@ public class AstMenu extends AstInteractiveComponent {
     public void addSubMenu(String label, String[] subLabels, Runnable[] subActions) {
         int idx = entries.size();
         entries.add(new Entry(label, null, subLabels, subActions, idx));
+        // M3-14 无障碍基础：首项确立菜单容器语义名（行项自绘不逐项设）
+        updateAccessibleName();
         // perf2-lazy × M3#16 合并口径：同 addMenuItem——expand/sh 通道首交互经
         // ensureItemChannel 惰性注册（expand 走 itemDirtyBounds=null 整绘，几何变化语义）
         recomputePreferredSize();
         repaint();
+    }
+
+    /**
+     * M3-14 无障碍基础：{@code java.awt.Component.getAccessibleContext()} 默认返回 null
+     * （JComponent 不覆写），照 JPanel/AstButton 口径惰性创建
+     * {@link JComponent.AccessibleJComponent}，菜单容器语义经 AccessibleName 暴露给辅助技术。
+     */
+    @Override
+    public javax.accessibility.AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new JComponent.AccessibleJComponent() { };
+        }
+        return accessibleContext;
+    }
+
+    /**
+     * M3-14 无障碍基础：菜单容器 AccessibleName = 首项标签。
+     * <p>AstMenu 无标题 API，主项行为自绘（非组件、不逐项设名）——容器级语义名
+     * 让屏幕阅读器可定位菜单；entries 只追加，首项确立后稳定。</p>
+     */
+    private void updateAccessibleName() {
+        if (entries.isEmpty()) return;
+        getAccessibleContext().setAccessibleName(entries.get(0).label);
     }
 
     /**
@@ -691,6 +718,8 @@ public class AstMenu extends AstInteractiveComponent {
             SubMenuItem item = new SubMenuItem(en.subLabels[s], a);
             subList.add(item);
         }
+        // M3-14 无障碍基础：子菜单弹层容器 AccessibleName = 父项标签（标题语义）
+        subList.getAccessibleContext().setAccessibleName(en.label);
         subList.revalidate();
         int x = 0;
         for (int k = 0; k < i; k++) x += entryExtent(entries.get(k));
@@ -1063,6 +1092,9 @@ public class AstMenu extends AstInteractiveComponent {
         String[] subLabels = {"New", "Open"};
         Runnable[] subActions = {null, null};
         menu.addSubMenu("Help", subLabels, subActions);
+        // M3-14 无障碍基础：菜单容器 AccessibleName = 首项（无标题 API；行项自绘不逐项设）
+        assert "File".equals(menu.getAccessibleContext().getAccessibleName())
+                : "菜单容器 accessibleName 应为首项 File, got " + menu.getAccessibleContext().getAccessibleName();
 
         // 6. 禁用态渲染
         menu.setEnabled(false);
@@ -1233,6 +1265,11 @@ public class AstMenu extends AstInteractiveComponent {
         sm.dispatchEvent(moveEv);
         assert repaints[0] > 0 : "退出后再进同位置不得被命中缓存短路（hover 应重启）";
         sm.anim.stopAll();
+        // M3-14 无障碍基础：横向子菜单弹层容器 AccessibleName = 父项标签（标题语义）
+        sm.onEntryClick(1, -1, sm.entries.get(1));
+        assert "编辑".equals(sm.subList.getAccessibleContext().getAccessibleName())
+                : "子菜单弹层容器 accessibleName 应为父项「编辑」, got " + sm.subList.getAccessibleContext().getAccessibleName();
+        sm.subPopup.setVisible(false);
         smFrame.dispose();
 
         // ---- perf2-lazy 每项通道惰性：百项菜单构造后 hover_N 计数=0，首次悬停命中才注册 ----

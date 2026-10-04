@@ -24,6 +24,12 @@ import java.util.List;
  *        禁用灰对比度低于 AA，但属于 WCAG 1.4.3 明确豁免的"disabled UI"场景，符合规范。
  */
 public class AstCloseButton extends AstInteractiveComponent {
+    /** M3-14：JComponent 默认 getAccessibleContext() 为 null，惰性创建（AstWizard B4 口径）。 */
+    @Override public javax.accessibility.AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) accessibleContext = new AccessibleJComponent() {};
+        return accessibleContext;
+    }
+
     private int size;
     private Color color;
     private Color hoverColor;
@@ -42,6 +48,8 @@ public class AstCloseButton extends AstInteractiveComponent {
      * @param size 按钮的宽度和高度（像素），必须为正数
      */
     public AstCloseButton(int size) {
+        getAccessibleContext().setAccessibleName(
+                org.swelement.framework.util.AstMessages.get("a11y.close"));   // M3-14 无障碍基础
         this.size = size;
         // S-1 token 化：默认墨在构造期从当前主题派生（此后仍可被宿主组件 setColor/setHoverColor 覆盖）。
         this.color = theme().getTextRegular();

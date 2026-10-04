@@ -389,3 +389,8 @@
 
 - [x] 批次（2026-10-05）：九组件 int 常量域枚举化（不破坏双轨：枚举序数=int 值 + selfCheck 逐值断言守护 + 旧 int 通道 @Deprecated + 枚举重载 null 安全）；int 常量保持字面值（switch-case 编译期常量约束，样板首版 ordinal() 踩坑定案）；库内 168 处调用点迁移枚举通道、deprecation 警告清零；AstIcon 的「枚举+int 别名」为历史先例，AstListPage 等历史 deprecated 不动。验证：像素级奇偶（枚举/int 通道渲染逐位一致）+ 全量重编零错误 + --all 全绿。
 - 备注：M3 剩余：无障碍基础（M3-14）、HiDPI（M3-15 条件任务）、动画脏矩形优化（M3-16）；文档示例的 int 用法走 deprecated 通道可编译，随文档轮换渐进迁移；下次 major 版本可移除 deprecated int 通道（Breaking）。
+
+## 交互组件无障碍基础（盘点行动第 7 项 / M3-14，2026-10-05）✅ 完成（2026-10-05）
+
+- [x] 批次（2026-10-05）：19 个零覆盖交互组件 AccessibleName 全补（构造/状态变化联动 + selfCheck 断言），JDK8 JComponent.getAccessibleContext() null 经惰性覆写（AstWizard B4 先例）；a11y 组 9 键三包+DEFAULTS；纯新增零删除。--all 全绿（164 + 18）。
+- 备注：M3 剩余两项均为条件/性能专项——HiDPI（症状出现时实施）与动画脏矩形优化（M3-16，性能专项建议独立批次 spec 先行）；AccessibleAction/Role 精细化与键盘遍历序留后续版本；AstDatePicker 零代码改动（触发框是 AstButton，其 name 联动天然覆盖）。

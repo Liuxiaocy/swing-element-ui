@@ -697,6 +697,16 @@ public final class AstMessages {
         DEFAULTS.put("demo.form.pos-right", "右");
         DEFAULTS.put("demo.form.pos-section", "标签位置与一键还原（setLabelPosition 左/上/右 · reset）");
         // M2-8 异步校验（2026-10-04）
+        // M3-14 无障碍基础（2026-10-05）
+        DEFAULTS.put("a11y.state-on", "已开启");
+        DEFAULTS.put("a11y.state-off", "已关闭");
+        DEFAULTS.put("a11y.selected", "已选中");
+        DEFAULTS.put("a11y.unselected", "未选中");
+        DEFAULTS.put("a11y.partial", "半选中");
+        DEFAULTS.put("a11y.page", "第{0}页，共{1}页");
+        DEFAULTS.put("a11y.value", "当前值：{0}");
+        DEFAULTS.put("a11y.star", "{0} 星");
+        DEFAULTS.put("a11y.close", "关闭");
         DEFAULTS.put("form.validation.async-error", "后台校验执行异常");
         DEFAULTS.put("demo.form.async-section", "异步校验（用户名查重模拟）");
         DEFAULTS.put("demo.form.async-hint", "输入用户名后失焦：同步规则先过，后台 120ms 模拟查重（admin 已占用）");

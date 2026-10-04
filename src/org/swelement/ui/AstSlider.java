@@ -2,6 +2,7 @@ package org.swelement.ui;
 
 import org.swelement.core.Easing;
 import org.swelement.framework.AstInteractiveComponent;
+import org.swelement.framework.util.AstMessages;
 
 import javax.swing.*;
 import javax.swing.event.ChangeEvent;
@@ -79,6 +80,27 @@ public class AstSlider extends AstInteractiveComponent {
         // 统一驱动 HOVER 通道，此处不再重复挂监听（"hover" 通道名与基类 HOVER 相同）。
         addMouseListener(m);
         addMouseMotionListener(m);
+        updateAccessibleName();
+    }
+
+    /**
+     * M3-14 无障碍基础：{@code java.awt.Component.getAccessibleContext()} 默认返回 null
+     * （JComponent 不覆写），照 JPanel/AstWizard 口径惰性创建
+     * {@link JComponent.AccessibleJComponent}，本组件语义经 AccessibleName 暴露给辅助技术。
+     */
+    @Override
+    public javax.accessibility.AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new JComponent.AccessibleJComponent() { };
+        }
+        return accessibleContext;
+    }
+
+    /**
+     * M3-14 无障碍基础：AccessibleName = a11y.value（当前值），构造与 setValue 处联动更新。
+     */
+    private void updateAccessibleName() {
+        getAccessibleContext().setAccessibleName(AstMessages.getFmt("a11y.value", value));
     }
 
     /**
@@ -139,6 +161,7 @@ public class AstSlider extends AstInteractiveComponent {
         int nv = Math.max(min, Math.min(max, v));
         if (nv != value) {
             value = nv;
+            updateAccessibleName();   // M3-14：值变化联动 AccessibleName
             fire();
         }
         repaint();
@@ -330,10 +353,15 @@ public class AstSlider extends AstInteractiveComponent {
         // 1. 构造函数边界测试
         AstSlider s0 = this;
         assert s0.getValue() == 50 : "initial value 50, got " + s0.getValue();
+        // M3-14 无障碍基础：AccessibleName = a11y.value（当前值），setValue 联动更新
+        assert AstMessages.getFmt("a11y.value", 50).equals(s0.getAccessibleContext().getAccessibleName())
+                : "AstSlider 初始 accessibleName 应为 当前值：50, got " + s0.getAccessibleContext().getAccessibleName();
 
         // 2. setValue 边界
         s0.setValue(0);
         assert s0.getValue() == 0 : "min value 0";
+        assert AstMessages.getFmt("a11y.value", 0).equals(s0.getAccessibleContext().getAccessibleName())
+                : "AstSlider 改值后 accessibleName 应联动为 当前值：0, got " + s0.getAccessibleContext().getAccessibleName();
         s0.setValue(100);
         assert s0.getValue() == 100 : "max value 100";
         s0.setValue(-10);

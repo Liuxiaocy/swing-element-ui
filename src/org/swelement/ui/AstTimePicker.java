@@ -105,6 +105,29 @@ public class AstTimePicker extends AstInteractiveComponent {
             @Override public void mousePressed(MouseEvent e) { toggle(); }
         });
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        updateAccessibleName();   // M3-14：构造期即确立 AccessibleName（默认 00:00:00）
+    }
+
+    /**
+     * M3-14 无障碍基础：{@code java.awt.Component.getAccessibleContext()} 默认返回 null
+     * （JComponent 不覆写），照 JPanel/AstButton 口径惰性创建
+     * {@link JComponent.AccessibleJComponent}，触发框语义经 AccessibleName 暴露给辅助技术。
+     */
+    @Override
+    public javax.accessibility.AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new JComponent.AccessibleJComponent() { };
+        }
+        return accessibleContext;
+    }
+
+    /**
+     * M3-14 无障碍基础：AccessibleName = 触发框当前显示值（{@link #displayText()} 同源，
+     * 无占位态——时间恒有值）。构造与全部选值写点（setTime / setTimeRange / setRangeMode /
+     * 弹层 onPick 即时写值）联动刷新。
+     */
+    private void updateAccessibleName() {
+        getAccessibleContext().setAccessibleName(displayText());
     }
 
     /**
@@ -120,6 +143,7 @@ public class AstTimePicker extends AstInteractiveComponent {
         if (m < 0 || m > 59) throw new IllegalArgumentException("minute out of range: " + m);
         if (s < 0 || s > 59) throw new IllegalArgumentException("second out of range: " + s);
         this.hour = h; this.minute = m; this.second = s;
+        updateAccessibleName();   // M3-14：选值联动 AccessibleName
         repaint();
     }
 
@@ -159,6 +183,7 @@ public class AstTimePicker extends AstInteractiveComponent {
         // ——变化不自动触发容器 revalidate，FlowLayout 仍按旧宽 180 布局，区间文字
         // （"HH:mm:ss ~ HH:mm:ss" 实测需 ~162px）右端压进时钟图标区（148px 起）。
         // 显式 revalidate 让容器按新 preferred 重排（用户反馈：区间模式秒位与图标重叠）
+        updateAccessibleName();   // M3-14：单值/区间显示文案切换联动 AccessibleName
         revalidate();
         repaint();
     }
@@ -189,6 +214,7 @@ public class AstTimePicker extends AstInteractiveComponent {
             throw new IllegalArgumentException("结束时间必须严格晚于开始时间");
         startHour = sh; startMinute = sm; startSecond = ss; startSet = true;
         endHour = eh; endMinute = em; endSecond = es; endSet = true;
+        updateAccessibleName();   // M3-14：区间选值联动 AccessibleName
         repaint();
     }
 
@@ -345,6 +371,7 @@ public class AstTimePicker extends AstInteractiveComponent {
                  */
                 public void onPick(int h, int m, int s) {
                     hour = h; minute = m; second = s;
+                    updateAccessibleName();   // M3-14：弹层选值即时联动 AccessibleName
                     repaint();
                     if (timeChangeListener != null) timeChangeListener.accept(new int[]{ h, m, s });
                 }
@@ -850,6 +877,11 @@ public class AstTimePicker extends AstInteractiveComponent {
         int[] t = tp.getTime();
         assert t[0] == 9 && t[1] == 5 && t[2] == 30 : "getTime roundtrip";
         assert !tp.isRangeMode() : "默认应为非区间模式"; // demo 迁移：组件原未断默认档
+        // M3-14 无障碍基础：AccessibleName 非空 + 选值联动（构造默认 00:00:00 → 选值 09:05:30）
+        assert "00:00:00".equals(new AstTimePicker().getAccessibleContext().getAccessibleName())
+                : "TimePicker 构造期 accessibleName 应为 00:00:00, got " + new AstTimePicker().getAccessibleContext().getAccessibleName();
+        assert "09:05:30".equals(tp.getAccessibleContext().getAccessibleName())
+                : "TimePicker 选值后 accessibleName 应联动为 09:05:30, got " + tp.getAccessibleContext().getAccessibleName();
 
         final int[] fired = {0};
         final int[] firedHour = {-1}; // demo 迁移：监听器应携带选中小时值（净覆盖保全）
@@ -1059,6 +1091,9 @@ public class AstTimePicker extends AstInteractiveComponent {
         rp.setTimeRange(9, 5, 30, 14, 30, 0);
         int[][] rg = rp.getTimeRange();
         assert rg[0][0] == 9 && rg[0][1] == 5 && rg[0][2] == 30 && rg[1][0] == 14 && rg[1][1] == 30 && rg[1][2] == 0 : "getTimeRange roundtrip";
+        // M3-14 无障碍基础：区间选值联动（"start ~ end"，未选侧 --:--:--）
+        assert "09:05:30 ~ 14:30:00".equals(rp.getAccessibleContext().getAccessibleName())
+                : "TimePicker 区间选值后 accessibleName 应联动为区间文案, got " + rp.getAccessibleContext().getAccessibleName();
         boolean notRangeThrew = false;
         try { new AstTimePicker().getTimeRange(); } catch (IllegalStateException ise) { notRangeThrew = true; }
         assert notRangeThrew : "非区间模式 getTimeRange 必须抛 IllegalStateException";

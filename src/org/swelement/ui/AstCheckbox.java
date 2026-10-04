@@ -3,6 +3,7 @@ package org.swelement.ui;
 import org.swelement.core.Easing;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstInteractiveComponent;
+import org.swelement.framework.util.AstMessages;
 
 import javax.swing.*;
 import java.awt.*;
@@ -57,6 +58,30 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
     public AstCheckbox(String text) {
         super();
         this.text = text;
+        updateAccessibleName();
+    }
+
+    /**
+     * M3-14 无障碍基础：{@code java.awt.Component.getAccessibleContext()} 默认返回 null
+     * （JComponent 不覆写），照 JPanel/AstWizard 口径惰性创建
+     * {@link JComponent.AccessibleJComponent}，本组件语义经 AccessibleName 暴露给辅助技术。
+     */
+    @Override
+    public javax.accessibility.AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new JComponent.AccessibleJComponent() { };
+        }
+        return accessibleContext;
+    }
+
+    /**
+     * M3-14 无障碍基础：AccessibleName = 复选文案 + "，" + 选中态键
+     * （a11y.selected / a11y.unselected），构造与选中变化处联动更新。
+     */
+    private void updateAccessibleName() {
+        String label = text != null ? text : "";
+        String state = AstMessages.get(isSelected() ? "a11y.selected" : "a11y.unselected");
+        getAccessibleContext().setAccessibleName(label.isEmpty() ? state : label + "，" + state);
     }
 
     // ==================== 表单取值契约（FormValueProvider 清偿） ====================
@@ -169,6 +194,7 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
      */
     @Override
     protected void onSelectedChanged(boolean selected) {
+        updateAccessibleName();   // M3-14：选中态变化联动 AccessibleName
         anim.goTo("fill", selected ? 1f : 0f);
         anim.goTo("check", selected ? 1f : 0f);
     }
@@ -324,12 +350,19 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
     @Override
     protected void selfCheck() {
         AstCheckbox c = new AstCheckbox("选项");
+        // M3-14 无障碍基础：AccessibleName = 文案+选中态键，选中变化联动更新
+        assert ("选项，" + AstMessages.get("a11y.unselected")).equals(c.getAccessibleContext().getAccessibleName())
+                : "AstCheckbox 初始 accessibleName 应为 文案+未选中, got " + c.getAccessibleContext().getAccessibleName();
         assert c.getPreferredSize().height == 28 : "default height, got " + c.getPreferredSize().height;
         assert !c.isSelected() : "default not selected";
         c.setSelected(true);
         assert c.isSelected() : "setSelected true";
+        assert ("选项，" + AstMessages.get("a11y.selected")).equals(c.getAccessibleContext().getAccessibleName())
+                : "AstCheckbox 选中后 accessibleName 应联动为 已选中, got " + c.getAccessibleContext().getAccessibleName();
         c.setSelected(false);
         assert !c.isSelected() : "setSelected false";
+        assert ("选项，" + AstMessages.get("a11y.unselected")).equals(c.getAccessibleContext().getAccessibleName())
+                : "AstCheckbox 取消后 accessibleName 应联动为 未选中, got " + c.getAccessibleContext().getAccessibleName();
         // perf2-lazy：构造基座 = HOVER+fill+check = 3；首次 setSelected 补 SELECTED = 4
         //（旧实现构造即注册 HOVER/ACTIVE/FOCUS/SELECTED+fill+check = 6）
         assert registeredAnimators(c.anim) == 4

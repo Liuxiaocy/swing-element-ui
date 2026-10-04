@@ -1050,6 +1050,19 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         dpTest.setFormValue("");
         assert dpTest.getFormValue().isEmpty() : "DatePicker clear";
 
+        // M3-14 无障碍基础：触发框（AstButton）AccessibleName = 当前显示值——未选 = 占位
+        // （datepicker.placeholder）、选值 = 日期；updateInvokerText → invoker.setText →
+        // AstButton.updateAccessibleName 已联动（选值/清空/区间/占位全路径），此处断言锁定该契约。
+        String dpPh = AstMessages.get("datepicker.placeholder");
+        assert dpPh.equals(dpTest.invoker.getAccessibleContext().getAccessibleName())
+                : "DatePicker 未选态 invoker name 应为占位「选择日期」, got " + dpTest.invoker.getAccessibleContext().getAccessibleName();
+        dpTest.setDate(LocalDate.of(2026, 8, 24));
+        assert "2026-08-24".equals(dpTest.invoker.getAccessibleContext().getAccessibleName())
+                : "DatePicker 选值后 invoker name 应联动为日期, got " + dpTest.invoker.getAccessibleContext().getAccessibleName();
+        dpTest.clear();
+        assert dpPh.equals(dpTest.invoker.getAccessibleContext().getAccessibleName())
+                : "DatePicker clear 后 invoker name 应回落占位, got " + dpTest.invoker.getAccessibleContext().getAccessibleName();
+
         // 尺寸档位（LARGE>DEFAULT>SMALL）
         AstDatePicker dpSz = new AstDatePicker(LocalDate.of(2026, 8, 24));
         int hDef = dpSz.getPreferredSize().height;

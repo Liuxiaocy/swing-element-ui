@@ -369,6 +369,8 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                 repaint();
             }
         });
+        // M3-14 无障碍基础：构造期即确立触发框 AccessibleName（空选择 → 占位「请选择」）
+        updateTriggerAccessibleName();
     }
 
     /**
@@ -1242,9 +1244,41 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             display.getAccessibleContext().setAccessibleName(
                     selected.isEmpty() ? null : selected.get(0).label);
         }
+        // M3-14 无障碍基础：触发框（本组件）级 AccessibleName —— 屏幕阅读器感知当前选择
+        updateTriggerAccessibleName();
         tagsPanel.revalidate();
         tagsPanel.repaint();
         updateClear();
+    }
+
+    /**
+     * M3-14 无障碍基础：{@code java.awt.Component.getAccessibleContext()} 默认返回 null
+     * （JComponent 不覆写），照 JPanel/AstButton 口径惰性创建
+     * {@link JComponent.AccessibleJComponent}，触发框语义经 AccessibleName 暴露给辅助技术。
+     */
+    @Override
+    public javax.accessibility.AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new JComponent.AccessibleJComponent() { };
+        }
+        return accessibleContext;
+    }
+
+    /**
+     * M3-14 无障碍基础：触发框 AccessibleName 单一来源。
+     * <p>单选 = 选中项 label；未选复用既有占位键 {@code cascader.placeholder}（「请选择」，
+     * 与 Element UI el-select 默认占位同文案，不另造键）。多选 = {@code select.selected.count}
+     * 已选概要（标签区 B4 语义同款）。构造期（空选择占位态）与每次 {@link #updateDisplay()}
+     * （选值/清空/宽度变化重排）均经此刷新。</p>
+     */
+    private void updateTriggerAccessibleName() {
+        String name;
+        if (multiple) {
+            name = AstMessages.getFmt("select.selected.count", selected.size());
+        } else {
+            name = selected.isEmpty() ? AstMessages.get("cascader.placeholder") : selected.get(0).label;
+        }
+        getAccessibleContext().setAccessibleName(name);
     }
 
     /** 标签区可用宽度（未布局时退回默认宽度）。 */
@@ -1750,6 +1784,22 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         assert "a,c".equals(ms.getFormValue()) : "AstSelect multi getFormValue, got " + ms.getFormValue();
         ms.setFormValue("");
         assert ms.getFormValue().isEmpty() : "AstSelect multi empty after setFormValue('')";
+
+        // --- M3-14 无障碍基础：触发框 AccessibleName 非空 + 选值联动更新 ---
+        AstSelect a11yS = new AstSelect(new String[]{"甲", "乙"});
+        assert AstMessages.get("cascader.placeholder").equals(a11yS.getAccessibleContext().getAccessibleName())
+                : "单选空选择触发框 name 应为占位「请选择」, got " + a11yS.getAccessibleContext().getAccessibleName();
+        a11yS.setSelectedIndex(1);
+        assert "乙".equals(a11yS.getAccessibleContext().getAccessibleName())
+                : "单选选中后触发框 name 应为选中项 label, got " + a11yS.getAccessibleContext().getAccessibleName();
+        AstSelect a11yM = new AstSelect(true, false);
+        a11yM.addOption(new Option("A", "a"));
+        a11yM.addOption(new Option("B", "b"));
+        assert AstMessages.getFmt("select.selected.count", 0).equals(a11yM.getAccessibleContext().getAccessibleName())
+                : "多选空选择触发框 name 应为「已选 0 项」, got " + a11yM.getAccessibleContext().getAccessibleName();
+        a11yM.setFormValue("a,b");
+        assert AstMessages.getFmt("select.selected.count", 2).equals(a11yM.getAccessibleContext().getAccessibleName())
+                : "多选选值后触发框 name 应联动为「已选 2 项」, got " + a11yM.getAccessibleContext().getAccessibleName();
 
         // --- 多选：已选项用 AstTag 展示（P2.2）---
         final AstSelect mt = new AstSelect(true, false);

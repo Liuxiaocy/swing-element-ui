@@ -4,6 +4,7 @@ import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstAbstractComponent;
 import org.swelement.framework.AstInteractiveComponent;
 import org.swelement.core.theme.Theme;
+import org.swelement.framework.util.AstMessages;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -113,6 +114,7 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         this.value = clamp(initial);
         this.field = new JTextField(format(value));
         this.field.setHorizontalAlignment(JTextField.CENTER);
+        updateAccessibleName();
         this.field.setFont(tierFont(tier));
         this.field.setBorder(new EmptyBorder(0, theme().getSpaceSm(), 0, theme().getSpaceSm())); // 归档：4→spaceXs（spec §9.3）；间距 S1：步进 gap 4→8（spaceSm token 源）
         syncFieldLook();
@@ -271,8 +273,20 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         double clamped = clamp(Math.round(v * factor) / factor);   // 先归一再 clamp，边界不越界
         if (clamped == value) { field.setText(format(value)); return; }
         this.value = clamped;
+        updateAccessibleName();   // M3-14：值变化联动 AccessibleName
         field.setText(format(value));
         if (valueListener != null) valueListener.accept(value);
+    }
+
+    /**
+     * M3-14 无障碍基础：AccessibleName = a11y.value（当前值，格式与显示文本同源
+     * {@link #format(double)}），构造与 setValue 处联动更新。
+     * <p>注：本组件构造器不收 placeholder（无占位文案语义），焦点目标（内层文本域）
+     * 的语义名改用既有键 a11y.value 承载——与 AstSlider 同语义、未新增 i18n 键。</p>
+     */
+    private void updateAccessibleName() {
+        this.field.getAccessibleContext().setAccessibleName(
+                AstMessages.getFmt("a11y.value", format(value)));
     }
 
     /**
@@ -491,6 +505,13 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
     protected void selfCheck() {
         // 对比度：步进按钮文字 vs 按钮底（fillBlank，light #FFFFFF 与旧白底一致）
         assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "InputNumber btn text on fillBlank");
+        // M3-14 无障碍基础：无 placeholder，AccessibleName = a11y.value（当前值），setValue 联动更新
+        AstInputNumber a11yNum = new AstInputNumber(0, 100, 1, 50);
+        assert AstMessages.getFmt("a11y.value", "50").equals(a11yNum.field.getAccessibleContext().getAccessibleName())
+                : "AstInputNumber 初始 accessibleName 应为 当前值：50, got " + a11yNum.field.getAccessibleContext().getAccessibleName();
+        a11yNum.setValue(8);
+        assert AstMessages.getFmt("a11y.value", "8").equals(a11yNum.field.getAccessibleContext().getAccessibleName())
+                : "AstInputNumber 改值后 accessibleName 应联动为 当前值：8, got " + a11yNum.field.getAccessibleContext().getAccessibleName();
 
         boolean threw = false;
         try { new AstInputNumber(10, 1, 1, 0); } catch (IllegalArgumentException e) { threw = true; }

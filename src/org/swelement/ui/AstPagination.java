@@ -333,6 +333,19 @@ public class AstPagination extends AstAbstractComponent {
     Color jumperBorder() { return theme().getBorderBase(); }
 
     /**
+     * M3-14 无障碍基础：{@code java.awt.Component.getAccessibleContext()} 默认返回 null
+     * （JComponent 不覆写），照 JPanel/AstButton 口径惰性创建
+     * {@link JComponent.AccessibleJComponent}，分页状态经 AccessibleName 暴露给辅助技术。
+     */
+    @Override
+    public javax.accessibility.AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new JComponent.AccessibleJComponent() { };
+        }
+        return accessibleContext;
+    }
+
+    /**
      * 重新构建分页 UI 组件树。
      * <p>包括：上一页按钮、页码按钮（含省略号）、下一页按钮、总条数提示、跳页输入框。</p>
      * <p>所有文字块（省略号 / "共 N 条" / "前往" / "页"）的前景与字体均取自当前主题 token：
@@ -373,6 +386,9 @@ public class AstPagination extends AstAbstractComponent {
         page.setForeground(theme().getTextRegular());
         page.setFont(tierFont(tier));
         row.add(page);
+        // M3-14 无障碍基础：组件级 AccessibleName = 「第{0}页，共{1}页」——翻页/改总数/改页大小
+        // 均经 rebuild() 收口，屏幕阅读器可感知当前分页状态（a11y.page）
+        getAccessibleContext().setAccessibleName(AstMessages.getFmt("a11y.page", current, pages()));
         row.revalidate();
         row.repaint();
     }
@@ -549,6 +565,15 @@ public class AstPagination extends AstAbstractComponent {
         lr.setCurrentPage(3);
         assert fired[0] == 1 : "移除后翻页不应再回调, got " + fired[0];
         lr.removePageChangeListener(counting); // 幂等：重复移除/移除未注册监听器不抛异常
+
+        // --- M3-14 无障碍：accessibleName 非空 + 翻页后已更新（a11y.page = 第{0}页，共{1}页）---
+        String n1 = lr.getAccessibleContext().getAccessibleName();
+        assert n1 != null && n1.contains("第3页") && n1.contains("共3页")
+                : "分页 accessibleName 应为「第3页，共3页」, got " + n1;
+        lr.setCurrentPage(1);
+        String n2 = lr.getAccessibleContext().getAccessibleName();
+        assert n2 != null && n2.contains("第1页") && !n2.equals(n1)
+                : "翻页后 accessibleName 应联动更新为「第1页…」, got " + n2;
 
         // --- 文字块（… / 共 N 条 / 前往 / 页）字体随档位、且四个都在行上 ---
         // 改前四个 JLabel 只设前景未设字体 → 落 LAF 默认 12pt，与同排 14pt 页码数字不一致

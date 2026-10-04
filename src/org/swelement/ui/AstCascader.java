@@ -216,6 +216,8 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         setLayout(new BorderLayout());
         add(invoker, BorderLayout.CENTER);
         applyTier();
+        // M3-14 无障碍基础：构造期即确立触发框 AccessibleName（未选 → 占位符）
+        updateInvokerAccessibleName();
     }
 
     /**
@@ -472,7 +474,30 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
      * 更新触发框文本显示（TriggerField 绘制时实时取 {@link #displayText()}，此处只需重绘）。
      */
     private void updateInvokerText() {
+        updateInvokerAccessibleName();   // M3-14：AccessibleName 与显示刷新同点联动（选值/清空/切模式/改占位）
         invoker.repaint();
+    }
+
+    /**
+     * M3-14 无障碍基础：触发框 AccessibleName 单一来源。
+     * <p>单选 = 显示文案（路径或占位符，与 {@link #displayText()} 同源）；多选有勾选 =
+     * 勾选叶标签「，」连接（显示区 pill 的语义等价物），无勾选 = 占位符。
+     * 构造期与 {@link #updateInvokerText()} 全部调用点（onColumnClick 选值 / clear /
+     * setMultiple / setPlaceholder）联动刷新。</p>
+     */
+    private void updateInvokerAccessibleName() {
+        String name;
+        if (multiple && !checkedLeaves.isEmpty()) {
+            StringBuilder sb = new StringBuilder();
+            for (String lb : checkedLeafLabels()) {
+                if (sb.length() > 0) sb.append("，");
+                sb.append(lb);
+            }
+            name = sb.toString();
+        } else {
+            name = displayText();
+        }
+        invoker.getAccessibleContext().setAccessibleName(name);
     }
 
     /** 触发框显示文本：未选择 = 占位符，已选择 = 路径标签 " / " 连接（不含箭头字符）。
@@ -501,6 +526,19 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             addMouseListener(new MouseAdapter() {
                 @Override public void mousePressed(MouseEvent e) { toggle(); }
             });
+        }
+
+        /**
+         * M3-14 无障碍基础：{@code java.awt.Component.getAccessibleContext()} 默认返回 null
+         * （JComponent 不覆写），照 JPanel/AstButton 口径惰性创建
+         * {@link JComponent.AccessibleJComponent}，触发框语义经 AccessibleName 暴露给辅助技术。
+         */
+        @Override
+        public javax.accessibility.AccessibleContext getAccessibleContext() {
+            if (accessibleContext == null) {
+                accessibleContext = new JComponent.AccessibleJComponent() { };
+            }
+            return accessibleContext;
         }
 
         @Override public Dimension getPreferredSize() { return new Dimension(200, triggerTierH(tier)); }
@@ -1012,6 +1050,9 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         roots.add(gd); roots.add(sh);
         AstCascader cascader = new AstCascader(roots, 3);
         cascader.setPlaceholder("请选择城市");
+        // M3-14 无障碍基础：未选态触发框 AccessibleName = 占位符
+        assert "请选择城市".equals(cascader.invoker.getAccessibleContext().getAccessibleName())
+                : "Cascader 未选态 accessibleName 应为占位符, got " + cascader.invoker.getAccessibleContext().getAccessibleName();
 
         final Throwable[] err = {null};
         final List<String> selected = new ArrayList<String>();
@@ -1094,6 +1135,10 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             // Verify invoker text updated
             String invokerText = cascader.getSelectedPath().toString();
             assert invokerText.contains("广东") : "invoker shows selected path";
+            // M3-14 无障碍基础：选中后触发框 AccessibleName 已更新为选中路径
+            String a11yName = cascader.invoker.getAccessibleContext().getAccessibleName();
+            assert a11yName != null && a11yName.contains("广东") && a11yName.contains("天河区")
+                    : "Cascader 选中后 accessibleName 应含完整路径, got " + a11yName;
 
             // Off-screen paint a CascaderRow to trigger assertContrast
             AstCascader c2 = new AstCascader(roots, 3);
@@ -1295,6 +1340,10 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
                 clickRow(mrow3);
                 try { Thread.sleep(50); } catch (Throwable ignore) {}
                 assert mc.getSelectedPaths().size() == 2 : "两条勾选路径, got " + mc.getSelectedPaths().size();
+                // M3-14 无障碍基础：多选勾选后触发框 AccessibleName = 勾选叶标签「，」连接
+                String mA11y = mc.invoker.getAccessibleContext().getAccessibleName();
+                assert "天河区，越秀区".equals(mA11y)
+                        : "Cascader 多选 accessibleName 应为勾选叶标签连接, got " + mA11y;
                 assert mc.isOpen() : "弹层仍开";
                 // 标签显示：两条勾选 → 显示区 pill 布局可见 2 条；离屏绘制有墨迹
                 assert mc.tagLayout(280)[0] == 2
@@ -1334,6 +1383,9 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
                 // clear 清空多选
                 mc.clear();
                 assert mc.getSelectedPaths().isEmpty() : "clear 应清空多选";
+                // M3-14：清空后 AccessibleName 回落到占位符
+                assert AstMessages.get("cascader.placeholder").equals(mc.invoker.getAccessibleContext().getAccessibleName())
+                        : "Cascader clear 后 accessibleName 应回落占位符, got " + mc.invoker.getAccessibleContext().getAccessibleName();
                 // 切回单选：选中态清空，单选路径回归（multiple=false 零行为变化）
                 mc.setMultiple(false);
                 assert !mc.isMultiple() : "setMultiple(false)";

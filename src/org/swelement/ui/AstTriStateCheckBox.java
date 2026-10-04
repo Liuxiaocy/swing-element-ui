@@ -2,6 +2,7 @@ package org.swelement.ui;
 
 import org.swelement.core.Easing;
 import org.swelement.framework.AstInteractiveComponent;
+import org.swelement.framework.util.AstMessages;
 
 import javax.swing.*;
 import java.awt.*;
@@ -54,6 +55,30 @@ public class AstTriStateCheckBox extends AstInteractiveComponent {
      */
     public AstTriStateCheckBox() {
         super();
+        updateAccessibleName();
+    }
+
+    /**
+     * M3-14 无障碍基础：{@code java.awt.Component.getAccessibleContext()} 默认返回 null
+     * （JComponent 不覆写），照 JPanel/AstWizard 口径惰性创建
+     * {@link JComponent.AccessibleJComponent}，本组件语义经 AccessibleName 暴露给辅助技术。
+     */
+    @Override
+    public javax.accessibility.AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new JComponent.AccessibleJComponent() { };
+        }
+        return accessibleContext;
+    }
+
+    /**
+     * M3-14 无障碍基础：AccessibleName = 选中态键（无标签文案，三态各用
+     * a11y.unselected / a11y.partial / a11y.selected），构造与 setState 处联动更新。
+     */
+    private void updateAccessibleName() {
+        String key = state == State.SELECTED ? "a11y.selected"
+                : state == State.INDETERMINATE ? "a11y.partial" : "a11y.unselected";
+        getAccessibleContext().setAccessibleName(AstMessages.get(key));
     }
 
     /**
@@ -92,6 +117,7 @@ public class AstTriStateCheckBox extends AstInteractiveComponent {
     public void setState(State s) {
         if (s == null || s == state) return;
         state = s;
+        updateAccessibleName();   // M3-14：三态变化联动 AccessibleName
         syncMarkAnimations();
         fireItemStateChanged(s == State.SELECTED);
     }
@@ -261,17 +287,26 @@ public class AstTriStateCheckBox extends AstInteractiveComponent {
         AstTriStateCheckBox cb = this;
 
         // ---- 组①：点击循环顺序 ----
+        // M3-14 无障碍基础：AccessibleName = 三态键，setState/点击循环联动更新
+        assert AstMessages.get("a11y.unselected").equals(cb.getAccessibleContext().getAccessibleName())
+                : "TriState 初始 accessibleName 应为 未选中, got " + cb.getAccessibleContext().getAccessibleName();
         cb.setState(State.UNSELECTED);
         assert cb.getState() == State.UNSELECTED : "初始应为 UNSELECTED";
         cb.doClick();
         assert cb.getState() == State.INDETERMINATE
                 : "第 1 次点击应为 INDETERMINATE, got " + cb.getState();
+        assert AstMessages.get("a11y.partial").equals(cb.getAccessibleContext().getAccessibleName())
+                : "半选后 accessibleName 应联动为 a11y.partial, got " + cb.getAccessibleContext().getAccessibleName();
         cb.doClick();
         assert cb.getState() == State.SELECTED
                 : "第 2 次点击应为 SELECTED, got " + cb.getState();
+        assert AstMessages.get("a11y.selected").equals(cb.getAccessibleContext().getAccessibleName())
+                : "选中后 accessibleName 应联动为 a11y.selected, got " + cb.getAccessibleContext().getAccessibleName();
         cb.doClick();
         assert cb.getState() == State.UNSELECTED
                 : "第 3 次点击应回到 UNSELECTED, got " + cb.getState();
+        assert AstMessages.get("a11y.unselected").equals(cb.getAccessibleContext().getAccessibleName())
+                : "回未选后 accessibleName 应联动为 a11y.unselected, got " + cb.getAccessibleContext().getAccessibleName();
         assert !cb.isSelected() && !cb.isIndeterminate() : "UNSELECTED 态两个布尔均 false";
 
         // ---- 组②：setState 直设与布尔语义 ----

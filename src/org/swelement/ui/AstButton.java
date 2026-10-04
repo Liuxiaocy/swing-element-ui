@@ -193,6 +193,30 @@ public class AstButton extends AstInteractiveComponent {
         this.type = type;
         this.plain = plain;
         // 焦点由基类 AstInteractiveComponent.installKeyboardSupport() 统一设置
+        updateAccessibleName();
+    }
+
+    /**
+     * M3-14 无障碍基础：{@code java.awt.Component.getAccessibleContext()} 默认返回 null
+     * （JComponent 不覆写），照 JPanel/AstWizard 口径惰性创建
+     * {@link JComponent.AccessibleJComponent}，本组件语义经 AccessibleName 暴露给辅助技术。
+     */
+    @Override
+    public javax.accessibility.AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new JComponent.AccessibleJComponent() { };
+        }
+        return accessibleContext;
+    }
+
+    /**
+     * M3-14 无障碍基础：AccessibleName = 按钮文字（构造与 {@link #setText} 联动；
+     * 空文字不设，避免清空屏幕阅读器已有语义）。loading 态临时换文不联动（退出后经
+     * setText/构造路径恢复，name 保持按钮常态语义）。
+     */
+    private void updateAccessibleName() {
+        if (text == null || text.isEmpty()) return;
+        getAccessibleContext().setAccessibleName(text);
     }
 
     // ==================== 初始化 ====================
@@ -246,6 +270,7 @@ public class AstButton extends AstInteractiveComponent {
      */
     public void setText(String text) {
         this.text = text;
+        updateAccessibleName();   // M3-14：文字变化联动 AccessibleName
         revalidate();
         repaint();
     }
@@ -954,6 +979,13 @@ public class AstButton extends AstInteractiveComponent {
                 && Size.SMALL.ordinal() == SIZE_SMALL : "Size 枚举序数须与旧 int 常量一致";
         assert IconSide.LEFT.ordinal() == ICON_LEFT && IconSide.RIGHT.ordinal() == ICON_RIGHT
                 : "IconSide 枚举序数须与旧 int 常量一致";
+        // M3-14 无障碍基础：AccessibleName = 按钮文字，setText 联动更新
+        AstButton a11yBtn = new AstButton("确认");
+        assert "确认".equals(a11yBtn.getAccessibleContext().getAccessibleName())
+                : "AstButton accessibleName 应为按钮文字, got " + a11yBtn.getAccessibleContext().getAccessibleName();
+        a11yBtn.setText("取消");
+        assert "取消".equals(a11yBtn.getAccessibleContext().getAccessibleName())
+                : "AstButton setText 后 accessibleName 应联动更新, got " + a11yBtn.getAccessibleContext().getAccessibleName();
         AstButton b = new AstButton("测试");
         b.setSize(AstButton.SIZE_LARGE);
         assert b.getPreferredSize().height > new AstButton("测试").getPreferredSize().height
