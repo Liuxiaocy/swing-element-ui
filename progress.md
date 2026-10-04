@@ -354,3 +354,13 @@
 
 - [x] 批次（2026-10-04）：审查 ComponentShowcase（7859 行结构化审查）/ShowcaseSections/SampleCodeCheck 全量 + i18n 键全量核对（1374 引用键 × 3 properties 零缺失零死键）。修四处：主题切换保持当前页（navigate(currentKey)）；ProgressOverlay 自卸 Timer setRepeats(false)（原永久空转累积）；navigate() 离页全局熄火三循环 Timer（原离页不熄、旧页面组件树被 TimerQueue 强引用滞留）；标题样式区长度按前缀计算（原硬编码 16）。通过项：EDT 纪律/i18n/颜色规范/跨平台雷区全零命中。验证：demo 三项自检全绿（93 面板构建 + 24 样本编译 + 快照工厂）。
 - 备注：AstInput 未暴露文档监听是库 API 缺口（searchTimer 150ms 轮询 workaround 已注明），后续可在组件库补文本变化回调。
+
+## demo 排版布局修复（2026-10-04，审查驱动）✅ 完成（2026-10-04）
+
+- [x] 批次（2026-10-04）：探针实测（双语言 93 页量化首选宽 + 最宽子块链根因定位 + 溢出页 948px 渲染取证）发现 6 页横向溢出，根因两类——长提示单行 lbl()（16 处 >70 字，最长 151 字≈1800px）与超宽混合行/双栏。修复七件：WrapLabel 自绘折行组件（HTML 定宽 macOS JDK8 不参与 preferred 弃用）+ 16 处接入；AstTable 860 表独占行；AstUpload 折行段落独占行；AstMessageBox themeCompare 双栏→上下排（643 自绘卡钳不住）+ snapshotView 包私有复用；themeCompare 活单元钳宽 + MAX_UNIT_W 460→410（全场景最窄可用重算）；row() (10,6)→SM/XS token、caption 顶距→SM；fixed() 补 max 钳制。探针回归 6 页→0（zh/en 对称），demo 三项自检全绿，渲染取证确认折行/间距/无裁切。
+- 备注：FlowLayout「row换行」检测伪影（首选尺寸按单行算，测不出受限宽换行）已识别作废；messageBoxCompareUnit 内 html 定宽 360 的 msg 标签仍在（卡内 467 单行渲染由 HTML painter 折行兜底，全宽场景无溢出）；中文标点行首禁则未实现（demo 提示文案可接受）。
+
+## AstSelect 多选标签换行多行（2026-10-04，用户需求）✅ 完成（2026-10-04）
+
+- [x] 批次（2026-10-04）：多选标签全量展示不折叠——TagsLayout 换行流式重写（单行垂直居中保持档位高、多行自适应）+ 高度 getter 覆写型显式 revalidate + "+N" 折叠路径退役（文档同步）+ AnimatedPopup.suppressNextInvokerResizeRelocate 良性 resize 豁免（解决「高度恒定防弹层自闭」历史约束）+ filterable 输入框并入标签流。自检改写四断言组（全量/换行/自适应/弹层保持）。验证：四项自检全绿 + 300px/8 标签渲染取证。
+- 备注：豁免机制为通用通道，后续 AstCascader 等复用 AnimatedPopup 的组件若做内容增高可同款声明；方向模式（anchorByDirection）下豁免退化为正常关闭（本需求仅坐标模式）。
