@@ -404,3 +404,7 @@
 
 - [x] 批次（2026-10-05）：Windows 用户反馈脚本不生效——bat 被工具改写为 LF（cmd 解析失败）。恢复 CRLF + .gitattributes 平台换行策略（bat/cmd 恒 CRLF、sh 恒 LF、二进制标记）。近期八 commit 全面复核无其他平台敏感问题。
 - 备注：工具链纪律入档——凡改 .bat 文件必须 CRLF 写入（python open 用 newline='\r\n' 或二进制模式）；.gitattributes 已从机制上杜绝（checkout 端强制转换）。
+
+## 基础组件校验（2026-10-05）✅ 完成（2026-10-05）
+
+- [x] 批次（2026-10-05）：基础件自检 24/24 全绿 + ElementTheme（色彩数学：lerp/contrastRatio/ensureContrast/memo 一致性/null 契约）与 Space/SizeTier（token 定值/档位/单源/单调）JUnit 14 例（18→32）。#409EFF 对白对比度精确基准 2.782:1（手算首版误记 3.03 被 JUnit 纠正——精确基准的校验价值实证）。
