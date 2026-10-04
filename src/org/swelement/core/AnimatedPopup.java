@@ -117,6 +117,8 @@ public class AnimatedPopup extends JComponent {
      * 与 Element Plus 行为一致：发生上述事件时直接关闭弹层，而非重新计算。
      */
     private ComponentListener invokerMoveListener;
+    /** invoker 良性 resize 豁免截止时刻（epoch ms；0 = 无豁免）。见 suppressNextInvokerResizeRelocate。 */
+    private long invokerResizeSuppressUntil;
     private ChangeListener viewportChangeListener;
     private HierarchyListener invokerHierarchyListener;
     /** 这些监听挂在哪些对象上，hidePopup 时按引用精确摘除，避免误摘宿主原有监听 */
@@ -471,6 +473,20 @@ public class AnimatedPopup extends JComponent {
      * @param x       相对于宿主的 x 坐标
      * @param y       相对于宿主的 y 坐标
      */
+    /**
+     * 豁免「上下文变化 dismiss」（expiryMs 毫秒时间窗，窗内全部放行非单次），触发时把弹层
+     * 重锚到宿主正下方 (0, 新高)。用于内容驱动的良性增高——如多选 AstSelect 用户在弹层上
+     * 点选、标签换行撑高选择框：弹层应跟随下移而非关闭。增高引发的重排链条包含组件自身
+     * resize、祖先 resize 与滚动视口 extent 变化，故豁免在 dismiss 公共出口统一拦截（2026-10-04
+     * 修正：此前只拦 componentResized，真实滚动页面经 viewport 事件仍会关闭——固定窗口自检
+     * 场景走不到该路径而漏测）。过期后移动/滚动/窗口缩放等照常关闭。
+     *
+     * @param expiryMs 豁免有效期（毫秒），从调用时刻起算
+     */
+    public void suppressNextInvokerResizeRelocate(long expiryMs) {
+        invokerResizeSuppressUntil = System.currentTimeMillis() + expiryMs;
+    }
+
     public void show(Component invoker, int x, int y) {
         this.invoker = invoker;
         anchorByDirection = false;
@@ -680,6 +696,23 @@ public class AnimatedPopup extends JComponent {
     /** 上下文变化时（宿主移动/滚动/缩放）关闭弹层并触发 dismissListener。 */
     private void dismissForContextChange() {
         if (getParent() == null) return;
+        // 良性豁免统一出口：宿主内容增高引发的重排链条上，除组件自身 componentResized 外
+        // 还会派生 viewport extent 变化与 ANCESTOR_RESIZED（真实滚动页面场景实测——固定
+        // 窗口无 scroll 的场景只走前者，故此前仅拦 componentResized 在自检里通过而实机
+        // 关闭）。豁免期内一律视为良性：吞掉本次关闭并重锚到宿主正下方。
+        if (System.currentTimeMillis() < invokerResizeSuppressUntil) {
+            // 不做一次性消费：宿主内容增高引发的重排链条派生「一连串」上下文事件
+            // （invoker 自身 resize → 所在页面 view resize → viewport extent/state →
+            // ANCESTOR_RESIZED…），单次消费会被链首吃掉、链尾仍关闭（demo 实测栈：
+            // JViewport$ViewListener.componentResized → fireStateChanged → 本方法）。
+            // 时间窗内全部放行并按宿主最新 bounds 重锚；窗过期自然恢复「一律关闭」。
+            if (invoker != null && !anchorByDirection) {
+                anchorX = 0;
+                anchorY = invoker.getHeight();
+                relayout();
+            }
+            return;
+        }
         hidePopup();
         if (dismissListener != null) dismissListener.run();
     }
