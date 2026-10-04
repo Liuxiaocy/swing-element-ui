@@ -399,3 +399,8 @@
 
 - [x] 批次（2026-10-05）：盘点循环动画 repaint 面——AstIcon/AstCircularProgress 组件 bounds≈图标区天然脏区，真热点为 AstLoading 遮罩常驻态每帧全域。spin 回调状态分流（淡变期/FULLSCREEN 全域、常驻 WRAP 脏区 spinnerDirtyRect 与绘制同源几何 + 2px AA 余量）；fade 无独立 listener，淡变期全域即其刷新来源（脏区仅常驻态启用）。selfCheck 脏区四断言。--all 全绿。
 - 备注：**M3 全部可执行项完成**（12 枚举/13 Javadoc/14 无障碍/16 脏矩形/17 测试/18 迁移指南；15 HiDPI 为条件任务按设计备案「症状出现时实施」）。盘点行动八项收官。
+
+## run-checks.bat 换行修复 + .gitattributes（用户反馈，2026-10-05）✅ 完成（2026-10-05）
+
+- [x] 批次（2026-10-05）：Windows 用户反馈脚本不生效——bat 被工具改写为 LF（cmd 解析失败）。恢复 CRLF + .gitattributes 平台换行策略（bat/cmd 恒 CRLF、sh 恒 LF、二进制标记）。近期八 commit 全面复核无其他平台敏感问题。
+- 备注：工具链纪律入档——凡改 .bat 文件必须 CRLF 写入（python open 用 newline='\r\n' 或二进制模式）；.gitattributes 已从机制上杜绝（checkout 端强制转换）。

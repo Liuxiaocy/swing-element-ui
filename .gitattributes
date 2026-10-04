@@ -1,4 +1,13 @@
-# 行尾治理（V8）：文本文件入库统一 LF（renormalize 后仓库无行尾噪音 diff）；
-# bat 脚本 checkout 时强制 CRLF——cmd 解析依赖 \r\n，新克隆即便 autocrlf=false 也不会解析损坏。
-* text=auto
+# 换行策略（2026-10-05 修复：run-checks.bat 曾被工具改写为 LF 导致 Windows cmd 解析失败）
 *.bat text eol=crlf
+*.cmd text eol=crlf
+*.sh text eol=lf
+*.py text eol=lf
+*.java text
+*.md text
+*.xml text
+*.properties text
+*.yml text
+*.json text
+*.jar binary
+*.png binary
