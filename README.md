@@ -41,7 +41,7 @@ SwingUtilities.invokeLater(() -> {
 
 ```
 .\build.bat            # 编译到 out/ 并跑全部组件自检
-.\run-checks.bat       # 仅跑全部组件自检（164 项，含文档-代码一致性校验）
+.\run-checks.bat       # 仅跑全部组件自检（168 项，含文档-代码一致性校验）
 ```
 
 **macOS / Linux** 用跨平台运行器（与 bat 结果等价，含 JUnit 与动态发现）：
@@ -124,6 +124,8 @@ java -ea -cp out org.swelement.ui.AstPagination
 | Funnel 漏斗图 | [文档](docs/components/funnel.md) | Showcase·图表 |
 | Form 表单 | [文档](docs/components/form.md) | Showcase·表单 |
 | FormDialog 弹窗表单 | [文档](docs/components/formdialog.md) | Showcase·聚合组件 |
+| FormDrawer 抽屉表单 | [文档](docs/components/formdrawer.md) | Showcase·聚合组件 |
+| FormList 动态字段组 | [文档](docs/components/formlist.md) | Showcase·聚合组件 |
 | Gauge 仪表盘 | [文档](docs/components/gauge.md) | Showcase·图表 |
 | Heatmap 热力图 | [文档](docs/components/heatmap.md) | Showcase·图表 |
 | Icon 图标 | [文档](docs/components/icon.md) | Showcase·数据展示 |
@@ -149,6 +151,8 @@ java -ea -cp out org.swelement.ui.AstPagination
 | ScatterChart 散点图 | [文档](docs/components/scatterchart.md) | Showcase·图表 |
 | ScanField 扫码录入 | [文档](docs/components/scanfield.md) | — |
 | Select 选择器 | [文档](docs/components/select.md) | Showcase·表单 |
+| ShellPage 工作台壳 | [文档](docs/components/shellpage.md) | Showcase·聚合组件 |
+| Skeleton 骨架屏 | [文档](docs/components/skeleton.md) | Showcase·聚合组件 |
 | Slider 滑块 | [文档](docs/components/slider.md) | Showcase·表单 |
 | Sparkline 迷你图 | [文档](docs/components/sparkline.md) | Showcase·图表 |
 | SpcAnalysisPage SPC 分析页 | [文档](docs/components/spcanalysispage.md) | Showcase·聚合组件 |

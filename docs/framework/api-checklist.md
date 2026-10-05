@@ -12,7 +12,7 @@
 | README 索引 | `README.md` 组件表行（链接文档页或「—」） |
 | Showcase | `ComponentShowcase` 页内演示入口 |
 
-## 已覆盖（组件文档页 64 = 46 既有 + 2 新增（B3）+ 1（Table 收尾）+ 6（批次 B：Form/Cascader/Tree/Dialog/Message/MessageBox）+ 2（组合层 CrudPage/FormDialog，2026-09-30）+ 2（组合层批二 KpiBoard/MasterDetailView，2026-09-30）+ 2（组合层批三 SpcAnalysisPage/DeviceMonitorView，2026-09-30）+ 3（组合层批四 WorkOrderReportPage/BomExplorerView/TraceabilityView，2026-10-01）；另有框架页 8 篇，含 README 索引）
+## 已覆盖（组件文档页 68 = 46 既有 + 2 新增（B3）+ 1（Table 收尾）+ 6（批次 B：Form/Cascader/Tree/Dialog/Message/MessageBox）+ 2（组合层 CrudPage/FormDialog，2026-09-30）+ 2（组合层批二 KpiBoard/MasterDetailView，2026-09-30）+ 2（组合层批三 SpcAnalysisPage/DeviceMonitorView，2026-09-30）+ 3（组合层批四 WorkOrderReportPage/BomExplorerView/TraceabilityView，2026-10-01）+ 4（组合层批七 ShellPage/Skeleton/FormList/FormDrawer，2026-10-05）；另有框架页 8 篇，含 README 索引）
 
 图表族（19）：BarChart、LineChart、PieChart、Sparkline、RadarChart、ScatterChart、Gauge、
 Funnel、Heatmap、CalendarHeatmap、Treemap、SankeyChart、CandlestickChart、BoxPlotChart、
@@ -82,6 +82,19 @@ async-and-throttle、i18n、printing、custom-component。
   （traceabilityview.md，TraceNode 链式 + 谱系/时间线 API 表 + Kind 后缀语义 + V1
   上溯单向边界）/ README 索引 ✓ / Showcase ✓（聚合组件·批次追溯，三层谱系 4 节点 +
   五步时间线 + 节点选择回显）；
+- **AstShellPage**（批七）：selfCheck ✓（同上路径 shellpage）/ 文档页 ✓（shellpage.md，
+  NavItem 树 + setNav/setTitle/setUserArea/showPage/折叠 API 表 + 双态侧栏/面包屑
+  接线裁定 + V1 两级菜单边界）/ README 索引 ✓ / Showcase ✓（聚合组件·工作台壳，
+  三组菜单树 + userArea + 折叠切换 + 页回显）；
+- **AstSkeleton**（批七）：selfCheck ✓（同上路径 skeleton）/ 文档页 ✓（skeleton.md，
+  六型表 + of/setRows API + 呼吸动画口径 + V1 无切换封装边界）/ README 索引 ✓ /
+  Showcase ✓（聚合组件·骨架屏，六型各一 + 数据↔骨架切换按钮对）；
+- **AstFormList**（批七）：selfCheck ✓（同上路径 formlist）/ 文档页 ✓（formlist.md，
+  GroupSpec 模板 + 组管理/取值回填 API 表 + 结构契约 + V1 边界）/ README 索引 ✓ /
+  Showcase ✓（聚合组件·动态字段组，预填 2 组 + 增删实操 + 收集值回显）；
+- **AstFormDrawer**（批七）：selfCheck ✓（同上路径 formdrawer）/ 文档页 ✓（formdrawer.md，
+  FormDialog 同构差异项表 + 承载层差异 + V1 薄变体边界）/ README 索引 ✓ /
+  Showcase ✓（聚合组件·抽屉表单，提交/校验失败/Esc 三路回显）；
 - **AstFilterBar**：selfCheck ✓ / 文档页 —（无独立页，经 crudpage.md「FilterBar 联动」
   节覆盖规格/值类型/事件边界）/ README 索引 —/ Showcase ✓（经 CrudPage 节
   setFilterFields 声明接线真实实例化，TEXT/SELECT/DATE 三控件）；
