@@ -19,15 +19,18 @@
 
 | 后缀 | 语义 | 组件 |
 |---|---|---|
-| `Page` | 整页工作台（自带布局与数据通道） | AstCrudPage、AstSpcAnalysisPage、AstWorkOrderReportPage |
+| `Page` | 整页工作台（自带布局与数据通道） | AstCrudPage、AstSpcAnalysisPage、AstWorkOrderReportPage、AstShellPage |
 | `Dialog` | 模态弹窗聚合 | AstFormDialog |
 | `Bar` | 嵌入式条状件 | AstFilterBar |
 | `Board` | 看板/墙（N 列卡栅格） | AstKpiBoard |
 | `View` | 视图区聚合（分栏联动） | AstMasterDetailView、AstBomExplorerView、AstTraceabilityView、AstDeviceMonitorView |
+| `Drawer` | 抽屉面板聚合 | AstFormDrawer |
+| `List` | 同构条目组（动态增删） | AstFormList |
+| `Skeleton` | 加载占位骨架 | AstSkeleton（组合层；与基础件 ui.AstSkeleton 同名，包路径区分） |
 
 新增组合件必须使用词表内后缀；`tools/CompositeBoundaryCheck`（已入门禁）会拒绝违规类名与反向 import。
 
-## 组件目录（12 件 + 1 契约）
+## 组件目录（16 件 + 1 契约）
 
 ### 列表与 CRUD
 
@@ -51,6 +54,14 @@
 ### 契约与基座
 
 - **DataLoader / PageResult** — 列表类组件的异步数据契约：`load(page, pageSize, filterParams)` 返回 `PageResult(rows, totalCount)`；实现可在任意线程执行耗时部分（组件经 AsyncTasks 包装调度）。
+
+### 批七：ProComponents 对齐（ShellPage/Skeleton/FormList/FormDrawer）
+
+- **[AstShellPage](../components/shellpage.md)** — 工作台壳（ProLayout 对齐）：NavItem 树三区布局（可折叠侧栏/面包屑/userArea）+ `showPage` 页路由 + 折叠记忆。
+- **[AstSkeleton](../components/skeleton-composite.md)** — 骨架屏（ProSkeleton 对齐）：六型 Kind（TEXT/TITLE/AVATAR/CARD/TABLE/LIST）+ 行数 API + 呼吸占位动画（宿主隐藏零帧驱动）。
+  同名避让：基础件 `org.swelement.ui.AstSkeleton`（四形态 + setActive 交叉淡化 + 扫光）独立并存，见 [skeleton.md](../components/skeleton.md)。
+- **[AstFormList](../components/formlist.md)** — 动态字段组（ProForm 对齐）：GroupSpec 模板生成同构条目组，动态增删/序号重排/按组收集回填。
+- **[AstFormDrawer](../components/formdrawer.md)** — 抽屉表单（ProForm 对齐）：FieldSpec 复用 AstFormDialog 语义，抽屉形态（ESC 队列/提交校验门/异步提交恢复）。
 - **AstListPage** — 四槽布局容器（filter/toolbar/table/pagination）+ 内存切片 `bind()`；AstCrudPage 的布局基座，简单只读列表页可直接用。
 
 ## 快速开始

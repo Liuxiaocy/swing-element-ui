@@ -1472,8 +1472,9 @@ public class AstButton extends AstInteractiveComponent {
                     Font bf = pr.sizeFont(pr.size);
                     FontMetrics fm = pr.getFontMetrics(bf);
                     float baseY = (ps.height - fm.getHeight()) / 2f + fm.getAscent();
-                    int uy = Math.round(baseY + fm.getDescent() + 1f);
-                    int textRow = Math.max(1, Math.round(baseY) - 2);
+                    // 半像素容错：下划线是 1px BasicStroke 画在 float y 上，栅格落 floor 行（baseY+descent+1=n.5 时 Math.round 取 n+1 扫错侧，微软雅黑 14/高 32 按钮必现；2026-10-05 批七合并修复）
+                    int uy = (int) Math.floor(baseY + fm.getDescent() + 1f);
+                    int textRow = Math.max(1, (int) Math.floor(baseY)) - 2;   // 同上 floor 口径（半像素不扫错侧）
                     int textHits = 0, ulHits = 0;
                     for (int x = 1; x < ps.width - 1; x++) {
                         if (!new Color(i0.getRGB(x, textRow)).equals(java.awt.Color.WHITE)) textHits++;

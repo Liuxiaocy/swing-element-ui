@@ -480,6 +480,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.select", "选择器");
         DEFAULTS.put("demo.component.shellpage", "工作台壳");
         DEFAULTS.put("demo.component.skeleton", "骨架屏");
+        DEFAULTS.put("demo.component.skeleton-composite", "骨架屏（组合）");   // 批七合并：与远端 ui.AstSkeleton（基础件）同名键避让
         DEFAULTS.put("demo.component.slider", "滑动输入条");
         DEFAULTS.put("demo.component.sparkline", "迷你图");
         DEFAULTS.put("demo.component.spcpage", "SPC 分析页");
@@ -978,7 +979,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.segmented", "segmented 分段控制器 segment");
         DEFAULTS.put("demo.keywords.select", "select 选择器 下拉 multiple filterable");
         DEFAULTS.put("demo.keywords.shellpage", "shell page 工作台 壳 顶栏 折叠 侧栏 面包屑 setNav showPage setUserArea setCollapsed NavItem");
-        DEFAULTS.put("demo.keywords.skeleton", "skeleton 骨架屏 占位 加载 placeholder TEXT TITLE AVATAR CARD TABLE LIST of Kind setRows 呼吸");
+        DEFAULTS.put("demo.keywords.skeleton-composite", "skeleton 骨架屏 占位 加载 placeholder TEXT TITLE AVATAR CARD TABLE LIST of Kind setRows 呼吸");   // 批七合并：组合层键加后缀避让，基础件键见下
         DEFAULTS.put("demo.keywords.skeleton", "skeleton 骨架屏 占位 加载 扫光 placeholder");
         DEFAULTS.put("demo.keywords.slider", "slider 滑块 滑杆 滑动输入条");
         DEFAULTS.put("demo.keywords.sparkline", "sparkline chart 迷你图 走势 趋势线 sparkbar");
@@ -1343,7 +1344,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.shell.order-status-wait", "待开工");
         DEFAULTS.put("demo.shell.order-status-done", "已完结");
         // 骨架屏演示节（AstSkeleton；批七收尾 2026-10-05）
-        DEFAULTS.put("demo.skeleton.section", "骨架屏（六型灰块 · 呼吸占位 · 数据 ↔ 骨架切换）");
+        DEFAULTS.put("demo.skeleton.composite-section", "骨架屏（六型灰块 · 呼吸占位 · 数据 ↔ 骨架切换）");   // 批七合并：组合层节标题键加后缀避让（基础件节标题见 :1310 demo.skeleton.section）
         DEFAULTS.put("demo.skeleton.hint-kinds", "六型各一：TEXT(3) 文本条 / TITLE 标题条（50% 宽）/ AVATAR 单圆 / CARD 卡片壳 / TABLE(4) 表头 + 斑马行 / LIST(3) 头像 + 双条；行数经 of(Kind, rows) 或 setRows 调整");
         DEFAULTS.put("demo.skeleton.hint-pulse", "呼吸动画：alpha 0.55↔1.0 往返（|sin| 映射，周期边界连续无跳变）；全局禁动画时静态 0.85；宿主隐藏时零帧驱动（showingGate）");
         DEFAULTS.put("demo.skeleton.hint-toggle", "加载占位语义：同一区域「显示骨架 / 显示数据」互换——数据未就绪时占位、就绪后由业务方换装真实内容（V1 无 loading→内容切换封装）");
@@ -2281,8 +2282,10 @@ public final class AstMessages {
      *  菜单 8 名 + 四子页示意 4 + 工单表格 5〕+ P2 AstSkeleton 骨架屏 12 键〔六型行 +
      *  呼吸 + 数据↔骨架切换 + 真内容 4〕+ P3 AstFormList 动态字段组 14 键〔模板/收集/
      *  预填 + 类型三选 + 字段 2〕+ P4 AstFormDrawer 抽屉表单 12 键〔三路 echo + 两字段
-     *  + 打开按钮〕；FormDrawer 组件键零新增复用 formdialog.*，本批全为 demo.* 键）：
-     *  三包齐落断言用。 */
+     *  + 打开按钮〕；FormDrawer 组件键零新增复用 formdialog.*，本批全为 demo.* 键。
+     *  2026-10-05 批七合并修订：远端 origin/main 已落地基础件 ui.AstSkeleton（demo.component/
+     *  keywords.skeleton、demo.skeleton.section 三键归基础件，见批 23），本批组合层
+     *  AstSkeleton 三键加 -composite / -composite-section 后缀避让）：三包齐落断言用。 */
     private static final String[] BATCH21_KEYS = {
         "demo.component.shellpage", "demo.keywords.shellpage",
         "demo.shell.section", "demo.shell.hint-nav", "demo.shell.hint-collapse",
@@ -2295,8 +2298,8 @@ public final class AstMessages {
         "demo.shell.page-report", "demo.shell.page-spc",
         "demo.shell.order-col-no", "demo.shell.order-col-status",
         "demo.shell.order-status-run", "demo.shell.order-status-wait", "demo.shell.order-status-done",
-        "demo.component.skeleton", "demo.keywords.skeleton",
-        "demo.skeleton.section", "demo.skeleton.hint-kinds", "demo.skeleton.hint-pulse",
+        "demo.component.skeleton-composite", "demo.keywords.skeleton-composite",
+        "demo.skeleton.composite-section", "demo.skeleton.hint-kinds", "demo.skeleton.hint-pulse",
         "demo.skeleton.hint-toggle", "demo.skeleton.to-skeleton", "demo.skeleton.to-data",
         "demo.skeleton.data-title", "demo.skeleton.data-row-1",
         "demo.skeleton.data-row-2", "demo.skeleton.data-row-3",
@@ -2310,24 +2313,28 @@ public final class AstMessages {
         "demo.formdrawer.title", "demo.formdrawer.field-name", "demo.formdrawer.field-qty",
         "demo.formdrawer.echo-init", "demo.formdrawer.echo-submitted",
         "demo.formdrawer.echo-invalid", "demo.formdrawer.echo-cancel",
-    /** i18n 批 20 新增键（11；2026-10-03 AstSkeleton 骨架屏组件 demo 页——组件名/关键词
-     *  2 键 + 四形态节 1 键 + 加载切换节（开关/按钮/内容卡）8 键）：三包齐落断言用。 */
-    private static final String[] BATCH20_KEYS = {
-        "demo.component.skeleton", "demo.keywords.skeleton",
-        "demo.skeleton.section", "demo.skeleton.switch-section",
-        "demo.skeleton.start", "demo.skeleton.stop",
-        "demo.skeleton.anim-on", "demo.skeleton.anim-off",
-        "demo.skeleton.title", "demo.skeleton.loaded-1", "demo.skeleton.loaded-2",
     };
 
     /** i18n 批 21 新增键（9；2026-10-03 AstTreeSelect 树形选择组件——组件级筛选提示 1 键 +
      *  demo 页注册 2 键 + 两节标题/占位/提示/回显 6 键）：三包齐落断言用。 */
-    private static final String[] BATCH21_KEYS = {
+    private static final String[] BATCH22_KEYS = {
         "tree-select.filter-hint",
         "demo.component.tree-select", "demo.keywords.tree-select",
         "demo.tree-select.section", "demo.tree-select.filter-section",
         "demo.tree-select.placeholder", "demo.tree-select.hint",
         "demo.tree-select.selected", "demo.tree-select.none",
+    };
+
+    /** i18n 批 23 新增键（11；2026-10-03 远端 3c3c4aa ui.AstSkeleton 基础件 demo——四形态
+     *  静态展示 + setActive 加载切换 + 扫光开关；原远端批号 20，2026-10-05 批七合并时
+     *  本会话批 20 已被 shell+formlist 占用而改host至此；component/keywords/section 三键
+     *  与组合层批 21 避让规则：基础件持原名，组合层加 -composite 后缀）：三包齐落断言用。 */
+    private static final String[] BATCH23_KEYS = {
+        "demo.component.skeleton", "demo.keywords.skeleton",
+        "demo.skeleton.section", "demo.skeleton.switch-section",
+        "demo.skeleton.start", "demo.skeleton.stop",
+        "demo.skeleton.anim-on", "demo.skeleton.anim-off",
+        "demo.skeleton.title", "demo.skeleton.loaded-1", "demo.skeleton.loaded-2",
     };
 
     /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 四级取值链 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
@@ -2848,6 +2855,12 @@ public final class AstMessages {
         for (String k : BATCH21_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 21 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH22_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 22 键三包应齐落, 缺失: " + k;
+        }
+        for (String k : BATCH23_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 23 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -2914,6 +2927,12 @@ public final class AstMessages {
         }
         for (String k : BATCH21_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 21 键不得为空串: " + k;
+        }
+        for (String k : BATCH22_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 22 键不得为空串: " + k;
+        }
+        for (String k : BATCH23_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 23 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {
