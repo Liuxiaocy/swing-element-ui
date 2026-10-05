@@ -1646,6 +1646,10 @@ public final class AstMessages {
         DEFAULTS.put("formdialog.step.next", "下一步");
         DEFAULTS.put("formdialog.step.prev", "上一步");
         DEFAULTS.put("formdialog.submit", "提交");
+        DEFAULTS.put("formlist.add", "添加{0}");
+        DEFAULTS.put("formlist.empty", "点击添加添加第一组");
+        DEFAULTS.put("formlist.group-title", "{0} {1}");
+        DEFAULTS.put("formlist.remove", "删除");
         DEFAULTS.put("masterview.load-error", "数据加载失败：{0}");
         DEFAULTS.put("masterview.load-error-title", "加载失败");
         DEFAULTS.put("masterview.placeholder", "选择左侧条目查看详情");
@@ -2147,6 +2151,13 @@ public final class AstMessages {
         "demo.formdialog.steps-echo", "demo.formdialog.steps-hint",
     };
 
+    /** i18n 批 20 新增键（4；2026-10-05 批七追加 P3 AstFormList 动态字段组——
+     *  组标题/删除/添加/空态；P4 AstFormDrawer 零新键复用 formdialog.*）：
+     *  三包齐落断言用（值锚点在 AstFormList.selfCheck ⑪ zh+en）。 */
+    private static final String[] BATCH20_KEYS = {
+        "formlist.group-title", "formlist.remove", "formlist.add", "formlist.empty",
+    };
+
     /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 四级取值链 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
     public static void main(String[] args) {
         // ① zh 默认值（基础包 = zh-CN 内容）
@@ -2599,6 +2610,9 @@ public final class AstMessages {
         for (String k : BATCH19_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 19 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH20_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 20 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -2659,6 +2673,9 @@ public final class AstMessages {
         }
         for (String k : BATCH19_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 19 键不得为空串: " + k;
+        }
+        for (String k : BATCH20_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 20 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {
