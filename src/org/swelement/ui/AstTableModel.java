@@ -377,6 +377,84 @@ public class AstTableModel {
         fireSelectionChanged();
     }
 
+    // --- 行拖拽排序（AntD Table drag-sort 对齐；门面 setDragSortable → 内核 → 本方法）---
+
+    /**
+     * 行重排（行拖拽排序的模型落点）：把原始行 from 移动到原始位置 to。
+     * 语义与 {@code DefaultTableModel.moveRow} 单行一致：先移除 from，再在 to 插入
+     * （to 按「移除 from 之后」的坐标系解释）；{@code from == to} 无操作（不动视图）。
+     *
+     * <p>随行同步移动的 raw 键控状态：详情展开标记（{@link #toggleExpanded}）、行状态
+     * （{@link #setRowStatus}）、合并单元格（{@link #setSpan}）——状态属于行业务记录，
+     * 不随位置丢失。树模式抛 {@link IllegalArgumentException}（V1 边界：父行先行登记的
+     * raw 序是树结构不变量，重排会破坏「父先于子」约束；拖拽手势在树模式下前置禁用，
+     * 本守卫为直改模型的防御层）。视图重建按既有口径清空模型侧选择并通知
+     * {@link SelectionListener}（门面同步清 UI 侧选择，拖拽落位后由内核重选被拖行）。</p>
+     *
+     * @param from 移动源的原始行索引
+     * @param to   移动目标的原始行索引（移除 from 之后的坐标系）
+     * @throws IndexOutOfBoundsException 如果 from 或 to 越出原始行范围
+     * @throws IllegalArgumentException 如果当前处于树模式
+     */
+    public void moveRow(int from, int to) {
+        if (from < 0 || from >= raw.size()) throw new IndexOutOfBoundsException("from " + from);
+        if (to < 0 || to >= raw.size()) throw new IndexOutOfBoundsException("to " + to);
+        if (isTreeMode())
+            throw new IllegalArgumentException("树模式不支持 moveRow（父行先行登记的 raw 序为树结构不变量）");
+        if (from == to) return;
+        raw.add(to, raw.remove(from));
+        int[] map = rawMoveMap(from, to, raw.size());
+        remapRawSet(map, expanded);
+        remapRawSet(map, treeExpanded);
+        if (!rowStatus.isEmpty()) {
+            Map<Integer, Status> st = new HashMap<Integer, Status>();
+            for (Map.Entry<Integer, Status> e : rowStatus.entrySet())
+                st.put(Integer.valueOf(map[e.getKey().intValue()]), e.getValue());
+            rowStatus.clear();
+            rowStatus.putAll(st);
+        }
+        if (!spans.isEmpty()) {
+            Map<Long, int[]> sp = new HashMap<Long, int[]>();
+            for (Map.Entry<Long, int[]> e : spans.entrySet())
+                sp.put(spanKey(map[(int) (e.getKey() >> 16)], (int) (e.getKey() & 0xFFFFL)), e.getValue());
+            spans.clear();
+            spans.putAll(sp);
+        }
+        // parentRaw 不重排：树模式已在上文排除，平表恒 -1（无语义可随行移动）
+        rebuildView();
+    }
+
+    /**
+     * 行移动的 raw 索引映射（old → new）：被移动行落 to；两个区间段整体平移一格
+     * （from &lt; to 时 (from, to] 各下移一位、from &gt; to 时 [to, from) 各上移一位）。
+     * 模型 {@link #moveRow(int, int)} 与内核 raw 键控状态（编辑覆盖层/撤销栈）重排共用。
+     *
+     * @param from  移动源（旧坐标系）
+     * @param to    移动目标（移除 from 之后的坐标系）
+     * @param count 行数
+     * @return old raw → new raw 映射数组
+     */
+    static int[] rawMoveMap(int from, int to, int count) {
+        int[] map = new int[count];
+        for (int i = 0; i < count; i++) map[i] = i;
+        map[from] = to;
+        if (from < to) {
+            for (int i = from + 1; i <= to; i++) map[i] = i - 1;
+        } else {
+            for (int i = to; i < from; i++) map[i] = i + 1;
+        }
+        return map;
+    }
+
+    /** raw 键控集合按映射重排（原地；空集合零开销）。 */
+    private static void remapRawSet(int[] map, Set<Integer> set) {
+        if (set.isEmpty()) return;
+        Set<Integer> out = new HashSet<Integer>(set.size());
+        for (Integer k : set) out.add(Integer.valueOf(map[k.intValue()]));
+        set.clear();
+        set.addAll(out);
+    }
+
     /** 复位树形状态（setRows/clearRows 整体替换共用）：登记/模式/子表/展开集全部归零。
      *  C7 {@link #expanded} 详情展开集一并清空——展开按 raw 行键控，整体替换后残留旧
      *  索引会把详情行错挂到新数据行（桥模型自检曾为它打「先收起残余展开」变通补丁，
@@ -1213,7 +1291,9 @@ public class AstTableModel {
      * depthOf/hasChildren/parentOf 父链、兄弟递归排序父定子随、筛选自上而下裁剪（双向）、
      * 展开 API（toggle/setRowExpanded/expandAll/collapseAll）与 viewGen 自增、
      * IAE 三例附值、纯平表 rebuild 逐值同旧（对照实例）；
-     * 客户端分页（默认关闭零变化、页切片/页数/钳制、排序/筛选联动、关闭恢复、空表、树模式 IAE）。
+     * 客户端分页（默认关闭零变化、页切片/页数/钳制、排序/筛选联动、关闭恢复、空表、树模式 IAE）、
+     * moveRow 行重排（行拖拽排序模型落点：数据与 raw 键控状态随行移动、原位 no-op、
+     * 越界抛、选择清空通知、树模式 IAE）。
      */
     static void selfCheck() {
         // --- addRows 批量登记（缺陷：逐行 addRow 每行 rebuildView → 万行导入 O(n²)）---
@@ -1480,6 +1560,58 @@ public class AstTableModel {
         scm.clearSummary();
         assert "".equals(scm.getSummary(1)) : "F08 clearSummary 后空串";
         assert "".equals(scm.getSummary(0)) : "F08 未注册列恒空串";
+
+        // --- moveRow（行拖拽排序模型落点）：数据 + raw 键控状态随行移动；树模式 IAE ---
+        AstTableModel mm = new AstTableModel(Arrays.asList(cn, ca));
+        mm.addRow("a", 1);
+        mm.addRow("b", 2);
+        mm.addRow("c", 3);
+        mm.moveRow(0, 2);   // [a,b,c] → [b,c,a]
+        assert "b".equals(mm.getValueAtView(0, 0)) && "c".equals(mm.getValueAtView(1, 0))
+            && "a".equals(mm.getValueAtView(2, 0)) : "moveRow(0,2) → [b,c,a]";
+        mm.moveRow(2, 0);   // [b,c,a] → [a,b,c]
+        assert "a".equals(mm.getValueAtView(0, 0)) && "b".equals(mm.getValueAtView(1, 0))
+            && "c".equals(mm.getValueAtView(2, 0)) : "moveRow(2,0) 还原 [a,b,c]";
+        int mmGen = mm.viewGen;
+        mm.moveRow(1, 1);   // 原位 no-op
+        assert mm.viewGen == mmGen : "from == to 无操作（viewGen 不自增、视图不动）";
+        boolean mmThrew = false;
+        try { mm.moveRow(-1, 0); } catch (IndexOutOfBoundsException e) { mmThrew = true; }
+        assert mmThrew : "moveRow from 越界应抛 IndexOutOfBoundsException";
+        mmThrew = false;
+        try { mm.moveRow(0, 9); } catch (IndexOutOfBoundsException e) { mmThrew = true; }
+        assert mmThrew : "moveRow to 越界应抛 IndexOutOfBoundsException";
+        // raw 键控状态随行移动：expanded / rowStatus / span 键重排
+        mm.setRowStatus(0, Status.WARNING);
+        mm.setSpan(0, 0, 2, 1);
+        mm.toggleExpanded(0);
+        mm.moveRow(0, 2);   // 携带状态的 raw0（a）移到 raw2
+        assert mm.isExpanded(2) && !mm.isExpanded(0) : "展开标记随行移动（raw0 → raw2）";
+        assert mm.getRowStatus(2) == Status.WARNING && mm.getRowStatus(0) == Status.DEFAULT
+            : "行状态随行移动（raw0 → raw2）";
+        assert mm.getSpan(2, 0)[0] == 2 && mm.getSpan(0, 0)[0] == 1
+            : "span 键随行移动（锚点 raw0 → raw2）";
+        // 视图重建口径：清空模型侧选择 + SelectionListener 通知（与 sort/filter 同口径）
+        final int[] mmSel = {0};
+        mm.addSelectionListener(new SelectionListener() {
+            /** 自检探针：moveRow 触发选择监听计数。 */
+            public void selectionChanged() { mmSel[0]++; }
+        });
+        mm.setSelectedViewRow(0);
+        int mmSelBefore = mmSel[0];
+        mm.moveRow(2, 0);   // [b,c,a] → [a,b,c]（携带状态的 a 回到 raw0）
+        assert mm.getSelectedViewRow() == -1 && mm.getSelectedViewRows().isEmpty()
+            : "moveRow 视图重建清空选择";
+        assert mmSel[0] > mmSelBefore : "moveRow 通知 SelectionListener";
+        assert mm.isExpanded(0) && mm.getRowStatus(0) == Status.WARNING
+            : "再移回后状态还原到 raw0";
+        // 树模式 IAE（V1 边界：父行先行登记的 raw 序为树结构不变量）
+        AstTableModel mtree2 = new AstTableModel(Arrays.asList(cn, ca));
+        int mtRoot = mtree2.addRow(-1, new Object[]{"父", 1});
+        mtree2.addRow(mtRoot, new Object[]{"子", 2});
+        mmThrew = false;
+        try { mtree2.moveRow(0, 1); } catch (IllegalArgumentException e) { mmThrew = true; }
+        assert mmThrew : "树模式 moveRow 应抛 IllegalArgumentException";
 
         System.out.println("AstTableModel self-check OK");
     }

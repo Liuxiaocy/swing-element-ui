@@ -1380,6 +1380,10 @@ public final class AstMessages {
         DEFAULTS.put("demo.table.detail-2", "工序进度：OP20 铣面完成待转序 · 设备 CNC-03 · 责任班组 乙班");
         DEFAULTS.put("demo.table.detail-3", "工序进度：首件检验合格已批量放开 · 检验员 林芳");
         DEFAULTS.put("demo.table.detail-4", "工序进度：OP30 外协热处理在途 · 预计 09-28 回线");
+        DEFAULTS.put("demo.table.drag-echo-init", "拖动一行到新位置：回调回显 from → to（原始行号）");
+        DEFAULTS.put("demo.table.drag-moved", "已重排：原始行 {0} → 原始行 {1}（模型数据与行状态/编辑值随行移动）");
+        DEFAULTS.put("demo.table.drag-section", "行拖拽排序（setDragSortable · addRowDragListener）");
+        DEFAULTS.put("demo.table.drag-tip", "按住行左键拖动 ≥5px 触发（MOVE 光标 + 指示线）→ 松开重排并回调；Esc 取消还原；排序/筛选激活时不可用");
         DEFAULTS.put("demo.table.dirty-hint", "双击单元格进入编辑（Enter 提交 / Esc 取消）→ 提交即写覆盖层并标脏");
         DEFAULTS.put("demo.table.dirty-row-label", "脏行：");
         DEFAULTS.put("demo.table.dirty-rows", "脏行 {0} 行（0 起行号）：{1}");

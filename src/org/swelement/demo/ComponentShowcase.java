@@ -3398,6 +3398,29 @@ public class ComponentShowcase {
                 row(null, lbl(AstMessages.get("demo.table.multi-label")), multiOn, readPick, pickEcho)
         ));
 
+        // ---- 行拖拽排序：setDragSortable 开启 + addRowDragListener 回调回显（Esc 取消还原）----
+        final AstTable drag = new AstTable(new AstTableColumn[]{
+                new AstTableColumn(AstMessages.get("demo.table.col-wo"), 400),
+                new AstTableColumn(AstMessages.get("demo.common.product"), 460),
+        });
+        drag.addRow("WO-2609-018", AstMessages.get("demo.product.gearbox-housing"));
+        drag.addRow("WO-2609-019", AstMessages.get("demo.product.hub-cover"));
+        drag.addRow("WO-2609-021", AstMessages.get("demo.product.knuckle"));
+        drag.addRow("WO-2609-023", AstMessages.get("demo.product.crankshaft"));
+        drag.setDragSortable(true);   // 排序/筛选激活时开启会被忽略（数据重排无意义）
+        final JLabel dragEcho = lbl(AstMessages.get("demo.table.drag-echo-init"));
+        drag.addRowDragListener(new AstTable.RowDragListener() {
+            public void onRowDragged(int fromRaw, int toRaw) {
+                dragEcho.setText(AstMessages.getFmt("demo.table.drag-moved", fromRaw, toRaw));
+            }
+        });
+        fixed(drag, 860, 170);
+        p.add(section(AstMessages.get("demo.table.drag-section"),
+                ShowcaseSections.interactionArea(AstMessages.get("demo.table.drag-tip"),
+                    row(null, drag),
+                    row(null, dragEcho))
+        ));
+
         // ---- 冻结列 + 多级表头：Fixed.LEFT/RIGHT 元数据驱动内核冻结带；children 声明分组表头 ----
         AstTable frozen = new AstTable(new AstTableColumn[]{
                 new AstTableColumn(AstMessages.get("demo.table.col-wo"), 200, AstTable.Align.LEFT, false, AstTableColumn.Fixed.LEFT, null),
