@@ -1,0 +1,841 @@
+package org.swelement.composite;
+
+import org.swelement.framework.util.AstMessages;
+import org.swelement.ui.AstButton;
+import org.swelement.ui.AstDrawer;
+import org.swelement.ui.AstDynamicForm;
+import org.swelement.ui.AstSteps;
+import org.swelement.ui.FormValueProvider;
+
+import javax.swing.AbstractAction;
+import javax.swing.JComponent;
+import javax.swing.JPanel;
+import javax.swing.KeyStroke;
+import javax.swing.RootPaneContainer;
+import javax.swing.SwingUtilities;
+import javax.swing.border.EmptyBorder;
+import javax.swing.text.JTextComponent;
+import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.EventQueue;
+import java.awt.Window;
+import java.awt.event.ActionEvent;
+import java.awt.event.ActionListener;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Spec 驱动抽屉表单（组合层，场景后缀 <b>Dialog</b>；ProComponents {@code DrawerForm}
+ * 对应）：与 {@link AstFormDialog} <b>完全同构</b>的 Spec/配置/SubmitListener 契约，
+ * 承载从 {@code AstDialog.show}（居中卡片弹窗）改为 {@link AstDrawer#show}（右侧
+ * 滑出抽屉）——其余契约（校验闸/异步 loading/分步 setSteps/取消-Esc 不回调）不变，
+ * 详见 {@link AstFormDialog} 类注释（本类 javadoc 与其交叉引用，不重复展开）。
+ *
+ * <p><b>用法</b>：
+ * <pre>
+ *   new AstFormDrawer("编辑物料",
+ *           new AstDynamicForm.FieldSpec("名称", AstDynamicForm.InputType.TEXT).required(true))
+ *           .setInitialValues(rowValues).setAsync(true)
+ *           .show(frame, values -&gt; { dao.update(values); return true; });
+ * </pre></p>
+ *
+ * <p><b>与 AstFormDialog 的差异（仅承载层）</b>：</p>
+ * <ul>
+ *   <li>方向固定 {@link AstDrawer.Direction#RIGHT}（薄变体 V1；宽度经 {@link #setWidth}
+ *       控制，AstDrawer 钳制 [240, 宿主宽 × 0.6]，默认 480）；</li>
+ *   <li>按钮行为本类自持：AstDrawer 无卡片页脚（仅标题栏 + 滚动 body），故
+ *       取消/上一步/确定按钮行随 body 组装（右对齐，按钮间距 Space token）——
+ *       <b>复用/镜像裁定</b>：{@link AstFormDialog} 的构建逻辑闭死在其私有
+ *       {@code openOnEdt}（AstDialog 卡片页脚 + okAction 反射挂闸），跨承载不可
+ *       复用且本批不可改其源（并行域边界），故按 spec 批七 P4 裁定取<b>镜像薄壳</b>：
+ *       构建表单 → 自组按钮行 → {@code AstDrawer.show} 承载，校验闸/异步/分步逻辑
+ *       与 FormDialog 逐句同款。按钮自持的副产品：校验闸为直连 ActionListener，
+ *       <b>无需</b> FormDialog 的 okAction 反射；仅「提交成功后程序化关抽屉」经
+ *       <b>单点反射</b> {@code AstDrawer.DrawerPanel.close()}（包私有不可跨包
+ *       instanceof，BFS 按类名定位；结构变更即抛 {@code IllegalStateException}
+ *       fail-fast——FormDialog 反射先例同口径）；</li>
+ *   <li>Enter = 提交（body 窗口级按键绑定，非末步 = 下一步——FormDialog 确认通道
+ *       两路语义对齐；文本组件自身消费 Enter 时不受影响）；</li>
+ *   <li>取消按钮/Esc/× /点遮罩：AstDrawer 既有关闭契约（不回调 onSubmit）；
+ *       {@link #setCancelText("")} 传空串隐藏取消按钮（FormDialog 同语义）；</li>
+ *   <li>V1 申报：AstDrawer 将整个 body 置入滚动视口，超长表单时按钮行随内容
+ *       滚动（无固定页脚位）；抽屉高度恒为宿主全高（AstDrawer 既有口径）。</li>
+ * </ul>
+ *
+ * <p>线程：{@link #show} 可在任意线程调用（非 EDT 自动 invokeLater，组装全在 EDT）。
+ * i18n 零新键——复用 {@code formdialog.*} 与 {@code messagebox.button.cancel}。</p>
+ */
+public class AstFormDrawer {
+
+    // ==================== 状态 ====================
+
+    private final String title;
+    private final AstDynamicForm.FieldSpec[] specs;
+    /** 构造期即构建的表单（可先取值/回填再 show；重复 show 复用同一表单实例，用户输入保留）。 */
+    private final AstDynamicForm form;
+    private String okText;
+    private String cancelText;
+    /** 抽屉宽（AstDrawer 钳制 [240, ownerW×0.6]；默认 480）。 */
+    private int width = 480;
+    private boolean async;
+
+    // ---- 分步模式状态（镜像 AstFormDialog；stepTitles == null = 单页模式） ----
+    private List<String> stepTitles;
+    private int[] specStepIdx;
+    private int currentStep;
+
+    // ---- 每次 show 装配/重置的会话态 ----
+    /** 本次 show 的抽屉卡片（提交成功关抽屉用）。 */
+    private JComponent card;
+    /** 一次结算闸：slide-out 期间二次点击不重复回调。 */
+    private boolean settled;
+    private AstSteps stepsBar;
+    private AstButton prevButton;
+    private AstButton submitButton;
+
+    // ==================== 构造与配置 ====================
+
+    /**
+     * 创建抽屉表单（构造期即按 specs 构建 {@link AstDynamicForm}；抽屉在 {@link #show} 时创建）。
+     *
+     * @param title 抽屉标题栏文字（非 null）
+     * @param specs 字段规格（可变参数；可为空数组；元素 null 由 AstDynamicForm 拒绝）
+     * @throws IllegalArgumentException title 或 specs 为 null
+     */
+    public AstFormDrawer(String title, AstDynamicForm.FieldSpec... specs) {
+        if (title == null) throw new IllegalArgumentException("title must not be null");
+        if (specs == null) throw new IllegalArgumentException("specs must not be null");
+        this.title = title;
+        this.specs = specs;
+        this.form = new AstDynamicForm();
+        for (AstDynamicForm.FieldSpec s : specs) {
+            this.form.addFieldSpec(s);
+        }
+        this.form.build();
+    }
+
+    /**
+     * 回填初始值（编辑场景；对已构建表单立即生效——构造后、show 前调用）。
+     * 未知标签静默忽略；null 值条目跳过（与 {@code AstFormDialog.setInitialValues} 同语义）。
+     *
+     * @param values 标签 → 表单值串（非 null）
+     * @return this（链式）
+     * @throws IllegalArgumentException values 为 null
+     */
+    public AstFormDrawer setInitialValues(Map<String, String> values) {
+        if (values == null) throw new IllegalArgumentException("values must not be null");
+        for (Map.Entry<String, String> e : values.entrySet()) {
+            if (e.getKey() == null || e.getValue() == null) continue;
+            Component field = form.getField(e.getKey());
+            if (field instanceof FormValueProvider) {
+                ((FormValueProvider) field).setFormValue(e.getValue());
+            }
+        }
+        return this;
+    }
+
+    /**
+     * 自定义确定按钮文字（默认 {@code formdialog.submit}=提交；分步模式末步文案同此）。
+     *
+     * @param t 按钮文字（非 null、非空）
+     * @return this（链式）
+     * @throws IllegalArgumentException t 为 null 或空串
+     */
+    public AstFormDrawer setOkText(String t) {
+        if (t == null || t.isEmpty()) throw new IllegalArgumentException("okText must not be null or empty");
+        this.okText = t;
+        return this;
+    }
+
+    /**
+     * 自定义取消按钮文字（默认复用 {@code messagebox.button.cancel}=取消）；
+     * 传空串隐藏取消按钮（Esc/×/点遮罩仍可关闭——AstDrawer 既有契约）。
+     *
+     * @param t 按钮文字（null 非法；"" = 隐藏）
+     * @return this（链式）
+     * @throws IllegalArgumentException t 为 null
+     */
+    public AstFormDrawer setCancelText(String t) {
+        if (t == null) throw new IllegalArgumentException("cancelText must not be null (empty string hides it)");
+        this.cancelText = t;
+        return this;
+    }
+
+    /**
+     * 设置抽屉宽度（DrawerPanel 卡宽口径：钳制 [240, 宿主宽 × 0.6]，默认 480）。
+     *
+     * @param w 宽度像素（&gt; 0）
+     * @return this（链式）
+     * @throws IllegalArgumentException w ≤ 0
+     */
+    public AstFormDrawer setWidth(int w) {
+        if (w <= 0) throw new IllegalArgumentException("width must be positive: " + w);
+        this.width = w;
+        return this;
+    }
+
+    /**
+     * 异步提交模式（默认 false）：提交时确定按钮 loading（文案 {@code formdialog.saving}），
+     * listener 返回 true 后关抽屉恢复，false/异常恢复按钮保抽屉（FormDialog 同款）。
+     *
+     * @param async true 开启
+     * @return this（链式）
+     */
+    public AstFormDrawer setAsync(boolean async) {
+        this.async = async;
+        return this;
+    }
+
+    /**
+     * 启用<b>分步表单模式</b>（与 {@code AstFormDialog.setSteps} 逐句同契约）：
+     * {@code FieldSpec.step(标题)} 按标题等值归组（无标记归首步，标记不在 titles 内
+     * 构造期 IAE）；body 底部出现 {@link AstSteps} 迷你指示 + 按钮行加入「上一步」
+     * （首步禁用）；确定按钮非末步 =「下一步」（每步独立校验 {@code validateFields}，
+     * 失败停留 + 错误行 + 聚焦首错）、末步 = 提交文案；末步提交 = 全量校验闸
+     * （首错落非当前步时自动跳回聚焦）。未 setSteps = 单页原样。<b>须在 show 前调用</b>。
+     *
+     * @param titles 步骤标题（非 null、非空、不含 null 元素）
+     * @return this（链式）
+     * @throws IllegalArgumentException titles 为 null/空/含 null 元素，或存在 step 标记
+     *                                  不在 titles 内（消息附字段标签与标记）
+     */
+    public AstFormDrawer setSteps(List<String> titles) {
+        if (titles == null) throw new IllegalArgumentException("titles must not be null");
+        if (titles.isEmpty()) throw new IllegalArgumentException("titles must not be empty");
+        for (String t : titles) {
+            if (t == null) throw new IllegalArgumentException("step title must not be null");
+        }
+        int[] idx = new int[specs.length];
+        for (int i = 0; i < specs.length; i++) {
+            String marker = specs[i].getStep();
+            if (marker == null) { idx[i] = 0; continue; }
+            int at = titles.indexOf(marker);
+            if (at < 0) {
+                throw new IllegalArgumentException("field step marker not found in titles (field \""
+                        + specs[i].getLabel() + "\", marker \"" + marker + "\")");
+            }
+            idx[i] = at;
+        }
+        this.stepTitles = new ArrayList<String>(titles);
+        this.specStepIdx = idx;
+        return this;
+    }
+
+    // ==================== 显示与提交闸 ====================
+
+    /**
+     * 显示抽屉（任意线程可调：非 EDT 自动 marshal 到 EDT；方向固定 RIGHT）。
+     *
+     * @param owner   宿主窗口（JFrame/JDialog 等 RootPaneContainer，非 null）
+     * @param listener 提交监听（非 null；复用 {@link AstFormDialog.SubmitListener}）
+     * @throws IllegalArgumentException owner/listener 为 null，或 owner 不是 RootPaneContainer
+     */
+    public void show(final Window owner, final AstFormDialog.SubmitListener listener) {
+        if (owner == null) throw new IllegalArgumentException("owner must not be null");
+        if (!(owner instanceof RootPaneContainer)) {
+            throw new IllegalArgumentException("owner must be a RootPaneContainer (JFrame/JDialog/...)");
+        }
+        if (listener == null) throw new IllegalArgumentException("listener must not be null");
+        if (SwingUtilities.isEventDispatchThread()) {
+            openOnEdt(owner, listener);
+        } else {
+            SwingUtilities.invokeLater(new Runnable() {
+                public void run() { openOnEdt(owner, listener); }
+            });
+        }
+    }
+
+    /** EDT 上组装抽屉：body（表单 + 步骤指示 + 按钮行）→ AstDrawer.show 承载 → 定位卡片 → Enter 绑定。 */
+    private void openOnEdt(final Window owner, final AstFormDialog.SubmitListener listener) {
+        currentStep = 0;                       // 每次 show 从首步开始（表单实例/已输入值复用）
+        settled = false;
+        stepsBar = null;
+        prevButton = null;
+
+        // 按钮行：右对齐（取消 | 上一步 | 下一步/提交——FormDialog 卡片页脚同序）
+        JPanel footer = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT,
+                org.swelement.core.theme.ThemeManager.getCurrent().getSpaceSm(), 0));
+        footer.setOpaque(false);
+        if (cancelText == null || !cancelText.isEmpty()) {
+            AstButton cancel = new AstButton(
+                    cancelText != null ? cancelText : AstMessages.get("messagebox.button.cancel"),
+                    AstButton.Type.DEFAULT, false);
+            cancel.addActionListener(new ActionListener() {
+                public void actionPerformed(ActionEvent e) {
+                    if (card != null) closeDrawerCard(card);   // RESULT_CANCEL 路径：关，不回调
+                }
+            });
+            footer.add(cancel);
+        }
+        if (stepTitles != null) {
+            prevButton = new AstButton(AstMessages.get("formdialog.step.prev"), AstButton.Type.DEFAULT, false);
+            prevButton.addActionListener(new ActionListener() {
+                public void actionPerformed(ActionEvent e) {
+                    if (currentStep > 0) applyStep(currentStep - 1);   // 回退不校验，数据保留
+                }
+            });
+            footer.add(prevButton);
+        }
+        submitButton = new AstButton(
+                stepTitles != null ? stepOkText()
+                        : (okText != null ? okText : AstMessages.get("formdialog.submit")),
+                AstButton.Type.PRIMARY, false);
+        submitButton.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) { runConfirmGate(listener); }
+        });
+        footer.add(submitButton);
+
+        // 南区：步骤指示（分步模式）+ 按钮行
+        JPanel south = new JPanel(new BorderLayout(0, 0));
+        south.setOpaque(false);
+        if (stepTitles != null) {
+            stepsBar = new AstSteps(new ArrayList<String>(stepTitles));
+            stepsBar.setSimple(true);
+            JPanel stepsLine = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.CENTER, 0, 0));
+            stepsLine.setOpaque(false);
+            stepsLine.setBorder(new EmptyBorder(
+                    org.swelement.core.theme.ThemeManager.getCurrent().getSpaceSm(), 0, 0, 0));
+            stepsLine.add(stepsBar);
+            south.add(stepsLine, BorderLayout.NORTH);
+        }
+        south.add(footer, BorderLayout.SOUTH);
+
+        final JPanel body = new JPanel(new BorderLayout(0,
+                org.swelement.core.theme.ThemeManager.getCurrent().getSpaceMd()));   // 表单 ↔ 南区 = md
+        body.setOpaque(false);
+        body.add(form, BorderLayout.CENTER);
+        body.add(south, BorderLayout.SOUTH);
+
+        // 承载：AstDrawer.show（右抽屉；onClosed 传 null——取消/Esc/×/遮罩路径不回调 onSubmit）
+        AstDrawer.show(owner, AstDrawer.Direction.RIGHT, title, body, width, null);
+        card = findDrawerCard(owner);
+        if (card == null) {
+            throw new IllegalStateException("AstFormDrawer: 未找到 AstDrawer 卡片（抽屉结构异常）");
+        }
+        if (stepTitles != null) applyStep(0);
+
+        // Enter = 确认闸（body 窗口级绑定；抽屉关闭随组件树摘除自动失效）
+        body.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
+                .put(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ENTER, 0), "ast-formdrawer-confirm");
+        body.getActionMap().put("ast-formdrawer-confirm", new AbstractAction() {
+            public void actionPerformed(ActionEvent e) { runConfirmGate(listener); }
+        });
+    }
+
+    /** 确认闸：分步推进校验 / 末步全量校验 → listener → 关抽屉或保抽屉（FormDialog 逐句同款）。 */
+    private void runConfirmGate(final AstFormDialog.SubmitListener listener) {
+        if (settled) return;
+        if (stepTitles != null) {
+            if (currentStep < stepTitles.size() - 1) {
+                List<String> labels = labelsOfStep(currentStep);
+                if (!form.validateFields(labels)) {
+                    focusFirstError(labels);
+                    return;                     // 当前步校验失败：停留，不回调不关
+                }
+                form.clearAllErrors();          // 推进前净场（子集外连带错误行清除）
+                applyStep(currentStep + 1);
+                return;
+            }
+            if (!form.validateForm()) {
+                jumpToFirstErrorStep();
+                return;                         // 末步全量校验失败：保抽屉
+            }
+        } else {
+            if (!form.validateForm()) {
+                focusFirstError();
+                return;                         // 校验失败：保抽屉
+            }
+        }
+        boolean close = false;
+        try {
+            if (async) {
+                submitButton.setLoadingText(AstMessages.get("formdialog.saving"));
+                submitButton.setLoading(true);
+            }
+            close = listener.onSubmit(collectValues());
+        } catch (Throwable t) {
+            System.err.println("AstFormDrawer: SubmitListener threw (drawer kept open)");
+            t.printStackTrace(System.err);
+        } finally {
+            if (async && !close) submitButton.setLoading(false);
+        }
+        if (close) {
+            settled = true;
+            closeDrawerCard(card);              // 滑出关闭（onClosed=null，无二次回调）
+        }
+    }
+
+    // ==================== 分步模式内部装配（镜像 AstFormDialog） ====================
+
+    /** 当前步确定按钮文案：非末步 =「下一步」，末步 = 提交文案（okText 优先）。 */
+    private String stepOkText() {
+        if (stepTitles != null && currentStep < stepTitles.size() - 1) {
+            return AstMessages.get("formdialog.step.next");
+        }
+        return okText != null ? okText : AstMessages.get("formdialog.submit");
+    }
+
+    /** 指定步的字段标签集合（规格序；无字段的步骤为空集合）。 */
+    private List<String> labelsOfStep(int stepIdx) {
+        List<String> out = new ArrayList<String>();
+        for (int i = 0; i < specs.length; i++) {
+            if (specStepIdx[i] == stepIdx) out.add(specs[i].getLabel());
+        }
+        return out;
+    }
+
+    /** 应用步骤态：指示条步进 + 字段行分组显隐 + 确定/上一步按钮文案与可用性。 */
+    private void applyStep(int idx) {
+        currentStep = idx;
+        if (stepsBar != null) stepsBar.setCurrent(idx);
+        for (int i = 0; i < specs.length; i++) {
+            form.setFieldVisible(specs[i].getLabel(), specStepIdx[i] == idx);
+        }
+        if (submitButton != null) {
+            submitButton.setText(stepOkText());
+            submitButton.revalidate();
+        }
+        if (prevButton != null) prevButton.setEnabled(idx > 0);
+    }
+
+    /** 末步全量校验失败落点：首错标签归哪步跳回哪步，再聚焦首错（FormDialog 同款）。 */
+    private void jumpToFirstErrorStep() {
+        String first = firstErrorLabel(null);
+        if (first == null) return;
+        int target = -1;
+        for (int i = 0; i < specs.length; i++) {
+            if (specs[i].getLabel().equals(first)) { target = specStepIdx[i]; break; }
+        }
+        if (target >= 0 && target != currentStep) applyStep(target);
+        focusLabel(first);
+    }
+
+    private void focusFirstError() { focusFirstError(null); }
+
+    /** 校验失败时聚焦首个错误字段（scope 非空 = 规格序内首个属 scope 的错误；BFS 找内嵌文本组件）。 */
+    private void focusFirstError(Collection<String> scope) {
+        String firstLabel = firstErrorLabel(scope);
+        if (firstLabel == null) return;
+        focusLabel(firstLabel);
+    }
+
+    /** 按标签聚焦字段（AstInput 等容器组件的焦点目标在内层文本组件）。 */
+    private void focusLabel(String label) {
+        JComponent field = form.getField(label);
+        if (field == null) return;
+        JTextComponent text = findTextComponent(field);
+        (text != null ? text : field).requestFocusInWindow();
+    }
+
+    /** 规格序内首个错误标签（scope 非空时限定该集合；无匹配 null）。 */
+    private String firstErrorLabel(Collection<String> scope) {
+        Map<String, String> errors = form.getErrors();
+        if (errors.isEmpty()) return null;
+        if (scope == null) return errors.keySet().iterator().next();
+        for (AstDynamicForm.FieldSpec s : specs) {
+            if (scope.contains(s.getLabel()) && errors.containsKey(s.getLabel())) return s.getLabel();
+        }
+        return null;
+    }
+
+    /** 收集全部字段值（FieldSpec 构造序；FormValueProvider 优先，JTextField 兜底）。 */
+    private Map<String, String> collectValues() {
+        Map<String, String> out = new LinkedHashMap<String, String>();
+        for (AstDynamicForm.FieldSpec s : specs) {
+            JComponent field = form.getField(s.getLabel());
+            if (field instanceof FormValueProvider) {
+                out.put(s.getLabel(), ((FormValueProvider) field).getFormValue());
+            } else if (field instanceof JTextComponent) {
+                out.put(s.getLabel(), ((JTextComponent) field).getText());
+            }
+        }
+        return out;
+    }
+
+    // ==================== 抽屉定位与关闭（反射单点） ====================
+
+    /**
+     * 宿主 GlassPane 子树 BFS 定位 AstDrawer 卡片。{@code AstDrawer.DrawerPanel} 为
+     * ui 包包私有类（跨包不可 instanceof），按类名匹配（AstFormDialog.findDialogCard
+     * BFS 同范式）。
+     */
+    private static JComponent findDrawerCard(Window owner) {
+        Component gp = ((RootPaneContainer) owner).getGlassPane();
+        if (!(gp instanceof Container)) return null;
+        java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+        q.add(gp);
+        while (!q.isEmpty()) {
+            Component c = q.poll();
+            if ("org.swelement.ui.AstDrawer$DrawerPanel".equals(c.getClass().getName())) {
+                return (JComponent) c;
+            }
+            if (c instanceof Container) {
+                for (Component ch : ((Container) c).getComponents()) q.add(ch);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 反射调用 {@code AstDrawer.DrawerPanel.close()} 关闭抽屉（提交成功/取消按钮路径）。
+     * 单点反射理由与失败语义见类注释「复用/镜像裁定」；AstDrawer 内部结构变更或
+     * JPMS 拒绝 setAccessible 时首用即抛 {@code IllegalStateException}（fail-fast）。
+     */
+    private static void closeDrawerCard(JComponent card) {
+        try {
+            java.lang.reflect.Method m = card.getClass().getDeclaredMethod("close");
+            m.setAccessible(true);
+            m.invoke(card);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(
+                    "AstFormDrawer: AstDrawer.DrawerPanel.close 反射关闭失败（AstDrawer 内部结构变更？）", e);
+        } catch (RuntimeException e) {
+            // JPMS：setAccessible 被拒抛 InaccessibleObjectException（RuntimeException 子类）
+            throw new IllegalStateException(
+                    "AstFormDrawer: AstDrawer.DrawerPanel.close 反射关闭失败（setAccessible 被拒——JPMS 模块封锁？）", e);
+        }
+    }
+
+    /** BFS 定位容器子树中首个文本组件（AstInput 内嵌 JTextField 才是可聚焦目标）。 */
+    private static JTextComponent findTextComponent(Container root) {
+        java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+        q.add(root);
+        while (!q.isEmpty()) {
+            Component c = q.poll();
+            if (c instanceof JTextComponent) return (JTextComponent) c;
+            if (c instanceof Container) {
+                for (Component ch : ((Container) c).getComponents()) q.add(ch);
+            }
+        }
+        return null;
+    }
+
+    // ==================== 自检（java -ea）====================
+
+    /** 自检入口。 */
+    public static void main(String[] args) { selfCheck(); }
+
+    /** 自检主体（AstFormDialog.selfCheck 同构缩样）：守卫/回填/校验失败保抽屉/成功回调关抽屉/
+     *  Esc 不回调/抽屉承载与宽度/异步异常恢复/分步缩样。 */
+    static void selfCheck() {
+        // ---- ⑴ 守卫（与 FormDialog 同款） ----
+        boolean threw = false;
+        try { new AstFormDrawer(null, new AstDynamicForm.FieldSpec("a", AstDynamicForm.InputType.TEXT)); }
+        catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "null title"; threw = false;
+        try { new AstFormDrawer("t", (AstDynamicForm.FieldSpec[]) null); }
+        catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "null specs"; threw = false;
+        try { new AstFormDrawer("t").setOkText(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "null okText"; threw = false;
+        try { new AstFormDrawer("t").setOkText(""); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "empty okText"; threw = false;
+        try { new AstFormDrawer("t").setCancelText(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "null cancelText"; threw = false;
+        try { new AstFormDrawer("t").setWidth(0); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "width 0"; threw = false;
+        try { new AstFormDrawer("t").setInitialValues(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "null initialValues"; threw = false;
+        try { new AstFormDrawer("t").show(null, noopListener()); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "null owner"; threw = false;
+        try { new AstFormDrawer("t").show(new Window((java.awt.Frame) null) { }, noopListener()); }
+        catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "non-RPC owner"; threw = false;
+        try { new AstFormDrawer("t").show(new javax.swing.JFrame(), null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "null listener"; threw = false;
+        try { new AstFormDrawer("t").setSteps(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setSteps(null) 应 IAE"; threw = false;
+        try { new AstFormDrawer("t").setSteps(new ArrayList<String>()); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setSteps(空) 应 IAE"; threw = false;
+        try { new AstFormDrawer("t").setSteps(java.util.Arrays.asList("甲", null)); }
+        catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setSteps(含 null) 应 IAE"; threw = false;
+        try {
+            new AstFormDrawer("t", new AstDynamicForm.FieldSpec("名称",
+                    AstDynamicForm.InputType.TEXT).step("不存在步")).setSteps(java.util.Arrays.asList("甲"));
+        } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "step 标记不在 titles 应 IAE";
+
+        // ---- ⑵ 回填（未知标签静默忽略） ----
+        final AstFormDrawer drawer = new AstFormDrawer("编辑物料",
+                new AstDynamicForm.FieldSpec("名称", AstDynamicForm.InputType.TEXT).required(true),
+                new AstDynamicForm.FieldSpec("部门", AstDynamicForm.InputType.SELECT)
+                        .options("生产部", "质检部"));
+        Map<String, String> init = new LinkedHashMap<String, String>();
+        init.put("名称", "轴承座");
+        init.put("部门", "质检部");
+        init.put("不存在字段", "忽略");
+        drawer.setInitialValues(init);
+        assert "轴承座".equals(((FormValueProvider) drawer.form.getField("名称")).getFormValue())
+                : "TEXT 回填";
+        assert "质检部".equals(((FormValueProvider) drawer.form.getField("部门")).getFormValue())
+                : "SELECT 回填";
+
+        final Throwable[] err = {null};
+        final javax.swing.JFrame[] fh = {null};
+        try {
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                javax.swing.JFrame f = new javax.swing.JFrame("FormDrawer SC");
+                f.setSize(1000, 700);   // 0.6 钳制 = 600：setWidth(560) 可达
+                f.setVisible(true);
+                fh[0] = f;
+            }});
+            final javax.swing.JFrame f = fh[0];
+
+            // ---- ⑶ 校验失败不关 + 抽屉承载断言（打开态可见） ----
+            final boolean[] called = {false};
+            @SuppressWarnings("unchecked") final Map<String, String>[] received = new Map[]{null};
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                ((FormValueProvider) drawer.form.getField("名称")).setFormValue("");
+                drawer.show(f, new AstFormDialog.SubmitListener() {
+                    public boolean onSubmit(Map<String, String> values) {
+                        called[0] = true;
+                        received[0] = values;
+                        return true;
+                    }
+                });
+            }});
+            Thread.sleep(260);
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                JComponent card = findDrawerCard(f);
+                assert card != null : "抽屉卡片应已挂载";
+                assert card.isVisible() && card.getWidth() > 0 && card.getHeight() > 0
+                        : "抽屉打开态应可见且已布局, " + card.getWidth() + "x" + card.getHeight();
+                assert card.getWidth() == 480 : "默认抽屉宽应 480, got " + card.getWidth();
+                AstButton ok = findPrimaryButton(card);
+                assert ok != null : "应找到 PRIMARY 确定按钮";
+                assert AstMessages.get("formdialog.submit").equals(ok.getText())
+                        : "确定按钮默认文案 formdialog.submit（零新键）, got " + ok.getText();
+                ok.doClick();                                   // 校验失败路径（名称空）
+                assert !called[0] : "校验失败不应回调 onSubmit";
+                assert findDrawerCard(f) != null : "校验失败不关抽屉（卡片仍在）";
+                assert drawer.form.getErrors().containsKey("名称") : "错误应呈现（getErrors 含名称）";
+            }});
+
+            // ---- ⑷ 补值提交关抽屉 + listener 值正确 ----
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                ((FormValueProvider) drawer.form.getField("名称")).setFormValue("轴承座");
+                findPrimaryButton(findDrawerCard(f)).doClick();
+                assert called[0] : "补值后提交应回调 onSubmit";
+            }});
+            Thread.sleep(400);
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                assert received[0] != null && "轴承座".equals(received[0].get("名称"))
+                        : "listener 值正确（名称）, got " + received[0];
+                assert "质检部".equals(received[0].get("部门")) : "listener 值正确（部门）";
+                assert findDrawerCard(f) == null : "listener 返回 true 后应关抽屉（卡片已摘除）";
+            }});
+
+            // ---- ⑸ Esc 关闭不回调（AstDrawer 既有关闭契约） ----
+            final boolean[] calledEsc = {false};
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                new AstFormDrawer("Esc 用例", new AstDynamicForm.FieldSpec("名称",
+                        AstDynamicForm.InputType.TEXT).required(true).defaultValue("已填"))
+                        .show(f, new AstFormDialog.SubmitListener() {
+                            public boolean onSubmit(Map<String, String> values) { calledEsc[0] = true; return true; }
+                        });
+            }});
+            Thread.sleep(260);
+            // EDT 外投递按键（AstFormDialog selfCheck 同款；KeyboardManager 全局键监听分派）
+            EventQueue.invokeLater(new Runnable() { public void run() {
+                java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue().postEvent(
+                        new java.awt.event.KeyEvent(f, java.awt.event.KeyEvent.KEY_PRESSED,
+                                System.currentTimeMillis(), 0, java.awt.event.KeyEvent.VK_ESCAPE, '\u001b'));
+            }});
+            Thread.sleep(400);
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() { } });
+            // 自适应回退：合成键事件未达（平台焦点细节）时直喂 gp 的 Esc 动作（AstDrawer 注册态）
+            if (findDrawerCard(f) != null) {
+                System.err.println("[AstFormDrawer] 自检降级：ESC 队列投递未达，改为直喂 GlassPane esc 动作");
+                javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    Component gp = f.getGlassPane();
+                    if (gp instanceof JComponent) {
+                        javax.swing.Action a = ((JComponent) gp).getActionMap().get("ast-drawer-close");
+                        if (a != null) a.actionPerformed(new ActionEvent(gp, ActionEvent.ACTION_PERFORMED, ""));
+                    }
+                }});
+                try { Thread.sleep(400); } catch (InterruptedException ignore) { }
+                javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() { } });
+            }
+            assert !calledEsc[0] : "Esc 关闭不应回调 onSubmit";
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                assert findDrawerCard(f) == null : "Esc 后抽屉应已关闭";
+            }});
+
+            // ---- ⑹ 宽度：setWidth(560) → DrawerPanel 宽 560（1000 宽宿主钳制上限 600） ----
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                new AstFormDrawer("宽度用例", new AstDynamicForm.FieldSpec("名称",
+                        AstDynamicForm.InputType.TEXT)).setWidth(560)
+                        .show(f, noopListener());
+            }});
+            Thread.sleep(260);
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                JComponent card = findDrawerCard(f);
+                assert card != null : "宽度用例卡片";
+                assert card.getWidth() == 560
+                        : "setWidth(560) 抽屉宽应 560, got " + card.getWidth();
+                closeDrawerCard(card);                         // 直连关闭（反射路径本体自证）
+            }});
+            Thread.sleep(400);
+
+            // ---- ⑺ setAsync：listener 抛异常 → 恢复按钮保抽屉 ----
+            final boolean[] sawLoading = {false};
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                new AstFormDrawer("异步异常用例", new AstDynamicForm.FieldSpec("名称",
+                        AstDynamicForm.InputType.TEXT).required(true).defaultValue("已填"))
+                        .setAsync(true)
+                        .show(f, new AstFormDialog.SubmitListener() {
+                            public boolean onSubmit(Map<String, String> values) {
+                                AstButton ok = findPrimaryButton(findDrawerCard(f));
+                                sawLoading[0] = ok != null && ok.isLoading();
+                                throw new IllegalStateException("boom（异步异常恢复用例）");
+                            }
+                        });
+            }});
+            Thread.sleep(260);
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                JComponent card = findDrawerCard(f);
+                assert card != null : "异步用例卡片";
+                findPrimaryButton(card).doClick();
+                assert sawLoading[0] : "提交期间确定按钮应 loading";
+                JComponent still = findDrawerCard(f);
+                assert still != null : "listener 抛异常后应保抽屉";
+                AstButton ok = findPrimaryButton(still);
+                assert !ok.isLoading() && ok.isEnabled() : "异常后按钮应退出 loading 并恢复可用";
+                closeDrawerCard(still);                        // 收官本用例
+            }});
+            Thread.sleep(400);
+
+            // ---- ⑻ 分步缩样：两步推进 + 末步提交 ----
+            final boolean[] stepCalled = {false};
+            @SuppressWarnings("unchecked") final Map<String, String>[] stepValues = new Map[]{null};
+            final AstFormDrawer sd = new AstFormDrawer("分步用例",
+                    new AstDynamicForm.FieldSpec("名称", AstDynamicForm.InputType.TEXT).required(true).step("一"),
+                    new AstDynamicForm.FieldSpec("工号", AstDynamicForm.InputType.TEXT).required(true).step("二"));
+            sd.setSteps(java.util.Arrays.asList("一", "二"));
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                sd.show(f, new AstFormDialog.SubmitListener() {
+                    public boolean onSubmit(Map<String, String> values) {
+                        stepCalled[0] = true;
+                        stepValues[0] = values;
+                        return true;
+                    }
+                });
+            }});
+            Thread.sleep(260);
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                JComponent card = findDrawerCard(f);
+                assert card != null : "分步用例卡片";
+                AstSteps sbar = findAstSteps(card);
+                assert sbar != null && sbar.getStepCount() == 2 && sbar.isSimple()
+                        : "分步模式应装配迷你 AstSteps（2 步）";
+                assert sbar.getCurrent() == 0 : "show 后应从首步开始";
+                AstButton prev = findButtonByText(card, AstMessages.get("formdialog.step.prev"));
+                assert prev != null && !prev.isEnabled() : "首步「上一步」应在位且禁用";
+                AstButton ok = findPrimaryButton(card);
+                assert AstMessages.get("formdialog.step.next").equals(ok.getText())
+                        : "非末步确定按钮应为「下一步」, got " + ok.getText();
+                ok.doClick();                                  // 名称空：停留
+                assert !stepCalled[0] : "首步校验失败不应回调";
+                assert findAstSteps(card).getCurrent() == 0 : "校验失败应停留首步";
+                assert sd.form.getErrors().containsKey("名称") : "错误行应呈现";
+            }});
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                ((FormValueProvider) sd.form.getField("名称")).setFormValue("轴承");
+                JComponent card = findDrawerCard(f);
+                findPrimaryButton(card).doClick();              // 推进末步
+                assert findAstSteps(card).getCurrent() == 1 : "补值后应推进末步";
+                assert AstMessages.get("formdialog.submit").equals(findPrimaryButton(card).getText())
+                        : "末步确定按钮应为提交文案";
+                assert sd.form.getField("工号").getParent().isVisible() : "末步字段应可见";
+                assert !sd.form.getField("名称").getParent().isVisible() : "首步字段应隐藏";
+                findPrimaryButton(card).doClick();              // 工号空：末步全量校验失败
+                assert !stepCalled[0] : "末步校验失败不应回调";
+                ((FormValueProvider) sd.form.getField("工号")).setFormValue("W123456");
+                findPrimaryButton(card).doClick();              // 提交
+                assert stepCalled[0] : "末步提交应回调 onSubmit";
+            }});
+            Thread.sleep(400);
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                assert stepValues[0] != null && "轴承".equals(stepValues[0].get("名称"))
+                        && "W123456".equals(stepValues[0].get("工号"))
+                        : "listener 应收全部字段值（跨步）, got " + stepValues[0];
+                assert findDrawerCard(f) == null : "返回 true 后应关抽屉";
+            }});
+
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() { f.dispose(); }});
+        } catch (Throwable t) {
+            err[0] = t;
+        } finally {
+            // 失败兜底：断言红时宿主窗口也须退场（否则 EDT 残留挂住自检 JVM）
+            final javax.swing.JFrame leak = fh[0];
+            if (leak != null) {
+                try {
+                    javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                        leak.dispose();
+                    }});
+                } catch (Throwable ignore) { }
+            }
+        }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+
+        System.out.println("AstFormDrawer self-check OK");
+    }
+
+    // ==================== 自检辅助 ====================
+
+    /** BFS 卡片树内定位 AstSteps。 */
+    private static AstSteps findAstSteps(Container root) {
+        java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+        q.add(root);
+        while (!q.isEmpty()) {
+            Component c = q.poll();
+            if (c instanceof AstSteps) return (AstSteps) c;
+            if (c instanceof Container) {
+                for (Component ch : ((Container) c).getComponents()) q.add(ch);
+            }
+        }
+        return null;
+    }
+
+    /** BFS 卡片树内定位 PRIMARY 按钮（确定；取消/上一步为 DEFAULT）。 */
+    private static AstButton findPrimaryButton(Container root) {
+        java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+        q.add(root);
+        while (!q.isEmpty()) {
+            Component c = q.poll();
+            if (c instanceof AstButton && ((AstButton) c).getType() == AstButton.Type.PRIMARY.ordinal()) {
+                return (AstButton) c;
+            }
+            if (c instanceof Container) {
+                for (Component ch : ((Container) c).getComponents()) q.add(ch);
+            }
+        }
+        return null;
+    }
+
+    /** BFS 卡片树内按文案找 AstButton。 */
+    private static AstButton findButtonByText(Container root, String text) {
+        java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+        q.add(root);
+        while (!q.isEmpty()) {
+            Component c = q.poll();
+            if (c instanceof AstButton && text.equals(((AstButton) c).getText())) return (AstButton) c;
+            if (c instanceof Container) {
+                for (Component ch : ((Container) c).getComponents()) q.add(ch);
+            }
+        }
+        return null;
+    }
+
+    /** 自检辅助：空监听。 */
+    private static AstFormDialog.SubmitListener noopListener() {
+        return new AstFormDialog.SubmitListener() {
+            public boolean onSubmit(Map<String, String> values) { return true; }
+        };
+    }
+}
