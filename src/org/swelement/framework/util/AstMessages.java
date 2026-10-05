@@ -495,6 +495,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.traceability", "批次追溯");
         DEFAULTS.put("demo.component.transfer", "穿梭框");
         DEFAULTS.put("demo.component.tree", "树形控件");
+        DEFAULTS.put("demo.component.tree-select", "树形选择");
         DEFAULTS.put("demo.component.treemap", "矩形树图");
         DEFAULTS.put("demo.component.tri-state", "三态复选框");
         DEFAULTS.put("demo.component.upload", "附件上传");
@@ -966,6 +967,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.traceability", "traceability 批次追溯 谱系 上溯 来料 工序 时间线 setTrace getSelected 批号");
         DEFAULTS.put("demo.keywords.transfer", "transfer 穿梭框 穿梭 双栏");
         DEFAULTS.put("demo.keywords.tree", "tree 树形节点 树形控件 hierarchy");
+        DEFAULTS.put("demo.keywords.tree-select", "tree-select 树形选择 下拉树 部门树 分类树 区域树 filterable");
         DEFAULTS.put("demo.keywords.treemap", "treemap chart 矩形树图 下钻 squarify");
         DEFAULTS.put("demo.keywords.tri-state", "tri state 三态 复选 indeterminate");
         DEFAULTS.put("demo.keywords.upload", "upload 附件上传 上传队列 进度 拖拽 重试");
@@ -1551,6 +1553,12 @@ public final class AstMessages {
         DEFAULTS.put("demo.tree.data", "数据展示");
         DEFAULTS.put("demo.tree.root", "组件库");
         DEFAULTS.put("demo.tree.section", "树形节点（默认展开）");
+        DEFAULTS.put("demo.tree-select.filter-section", "可筛选（输入关键词实时过滤 · 匹配节点的祖先保持可见）");
+        DEFAULTS.put("demo.tree-select.hint", "点击节点选中并收起；hover 触发框出现 × 可清空；Esc / 点击外部收起");
+        DEFAULTS.put("demo.tree-select.none", "（未选择）");
+        DEFAULTS.put("demo.tree-select.placeholder", "请选择区域");
+        DEFAULTS.put("demo.tree-select.section", "树形选择（区域树 · 单选 · 选中即关）");
+        DEFAULTS.put("demo.tree-select.selected", "当前选中：{0}");
         DEFAULTS.put("demo.tri-state.checked", "全选");
         DEFAULTS.put("demo.tri-state.indeterminate", "半选");
         DEFAULTS.put("demo.tri-state.section", "三态复选（未选 / 半选 / 全选）");
@@ -1750,6 +1758,7 @@ public final class AstMessages {
         DEFAULTS.put("transfer.empty", "无数据");
         DEFAULTS.put("transfer.title.left", "列表");
         DEFAULTS.put("transfer.title.right", "已选");
+        DEFAULTS.put("tree-select.filter-hint", "输入关键词过滤");
         DEFAULTS.put("upload.accessible.name", "附件上传：{0} 个条目");
         DEFAULTS.put("upload.canceled", "已取消");
         DEFAULTS.put("upload.clear-completed", "清除已完成");
@@ -2186,6 +2195,16 @@ public final class AstMessages {
         "demo.skeleton.title", "demo.skeleton.loaded-1", "demo.skeleton.loaded-2",
     };
 
+    /** i18n 批 21 新增键（9；2026-10-03 AstTreeSelect 树形选择组件——组件级筛选提示 1 键 +
+     *  demo 页注册 2 键 + 两节标题/占位/提示/回显 6 键）：三包齐落断言用。 */
+    private static final String[] BATCH21_KEYS = {
+        "tree-select.filter-hint",
+        "demo.component.tree-select", "demo.keywords.tree-select",
+        "demo.tree-select.section", "demo.tree-select.filter-section",
+        "demo.tree-select.placeholder", "demo.tree-select.hint",
+        "demo.tree-select.selected", "demo.tree-select.none",
+    };
+
     /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 四级取值链 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
     public static void main(String[] args) {
         // ① zh 默认值（基础包 = zh-CN 内容）
@@ -2373,6 +2392,14 @@ public final class AstMessages {
         assert "加载切换（段落 5 行 · setActive 骨架↔内容 200ms 交叉过渡 · 扫光开关）"
                 .equals(get("demo.skeleton.switch-section"))
                 : "zh demo.skeleton.switch-section=" + get("demo.skeleton.switch-section");
+        // 批 21 锚点（AstTreeSelect 树形选择：组件名 + 筛选提示 + 回显格式）
+        assert "树形选择".equals(get("demo.component.tree-select"))
+                : "zh demo.component.tree-select=" + get("demo.component.tree-select");
+        assert "输入关键词过滤".equals(get("tree-select.filter-hint"))
+                : "zh tree-select.filter-hint=" + get("tree-select.filter-hint");
+        assert "当前选中：华东区/上海/浦东新区"
+                .equals(getFmt("demo.tree-select.selected", "华东区/上海/浦东新区"))
+                : "zh demo.tree-select.selected=" + getFmt("demo.tree-select.selected", "华东区/上海/浦东新区");
         Locale zhDefault = getLocale();
         assert Locale.SIMPLIFIED_CHINESE.equals(zhDefault) : "默认 locale 应为 zh-CN: " + zhDefault;
 
@@ -2520,6 +2547,11 @@ public final class AstMessages {
                 : "en demo.component.skeleton=" + get("demo.component.skeleton");
         assert "Load finished".equals(get("demo.skeleton.stop"))
                 : "en demo.skeleton.stop=" + get("demo.skeleton.stop");
+        // 批 21 锚点（AstTreeSelect 树形选择：组件名 + 筛选提示）
+        assert "TreeSelect".equals(get("demo.component.tree-select"))
+                : "en demo.component.tree-select=" + get("demo.component.tree-select");
+        assert "Type to filter".equals(get("tree-select.filter-hint"))
+                : "en tree-select.filter-hint=" + get("tree-select.filter-hint");
         for (String k : KEYS) {
             String v = get(k);
             if ("pagination.page".equals(k)) {
@@ -2652,6 +2684,9 @@ public final class AstMessages {
         for (String k : BATCH20_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 20 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH21_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 21 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -2715,6 +2750,9 @@ public final class AstMessages {
         }
         for (String k : BATCH20_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 20 键不得为空串: " + k;
+        }
+        for (String k : BATCH21_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 21 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {

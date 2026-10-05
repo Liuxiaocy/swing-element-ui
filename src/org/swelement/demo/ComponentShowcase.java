@@ -128,6 +128,7 @@ import org.swelement.ui.AstTimeline;
 import org.swelement.ui.AstTooltip;
 import org.swelement.ui.AstTransfer;
 import org.swelement.ui.AstTree;
+import org.swelement.ui.AstTreeSelect;
 import org.swelement.ui.AstUpload;
 import org.swelement.ui.AstTreemap;
 import org.swelement.ui.AstTriStateCheckBox;
@@ -173,7 +174,7 @@ import java.util.function.Supplier;
  * {@link Entry} = {英文类名（导航键）, 中文显示名, 关键词, Supplier&lt;JComponent&gt; 示例工厂
  * [, String codeSample 示例代码片段（试点组件）]}。
  * 菜单/概览网格/详情页标题显示中文组件名（按钮、输入框、级联选择器……）。
- * 覆盖 ui 包全部 85 个公开组件（66 widget + 19 图表，图表页恢复自退役 AstChartDemo——
+ * 覆盖 ui 包全部 86 个公开组件（67 widget + 19 图表，图表页恢复自退役 AstChartDemo——
  * 暗色图表批 T3；MES 扩展批新增 SPC 控制图/帕累托/晶圆图/甘特与描述列表/上传/
  * 右键菜单/扫码框/动态表单/向导/报警面板/列表页；
  * AstTableColumn / AstTableModel 等模型支撑类
@@ -187,7 +188,7 @@ import java.util.function.Supplier;
  * <ul>
  *   <li>无参：GUI 展示（EDT 启动）</li>
  *   <li>{@code --selfcheck}：无头构建注册表全部示例面板（invokeAndWait）+
-     *       断言注册表条目数 ≥ {@link #MIN_REGISTRY}(85) 且 ≥ 覆盖清单
+     *       断言注册表条目数 ≥ {@link #MIN_REGISTRY}(86) 且 ≥ 覆盖清单
  *       {@link #EXPECTED_COMPONENTS} 的每一项、每条工厂无异常实例化并离屏绘制、
  *       菜单过滤行数、双主题 setCurrent 往返不抛异常、
  *       {@link ShowcaseSections} 三工厂基本断言（尺寸档位/明暗快照/交互区）、
@@ -201,9 +202,9 @@ public class ComponentShowcase {
     // ==================== 注册表 ====================
 
     /** 注册表条目数下限（验收硬指标：≥ ui 包公开组件数）。 */
-    static final int MIN_REGISTRY = 85;
+    static final int MIN_REGISTRY = 86;
 
-    /** 覆盖核对清单：ui 包全部公开组件（85 项 = 66 widget + 19 图表）。 */
+    /** 覆盖核对清单：ui 包全部公开组件（86 项 = 67 widget + 19 图表）。 */
     static final String[] EXPECTED_COMPONENTS = { "AstStatistic",
             // 基础组件
             "AstButton", "AstIcon", "AstStyledLabel", "AstTag", "AstDivider", "AstCard",
@@ -212,7 +213,7 @@ public class ComponentShowcase {
             "AstInput", "AstSearchInput", "AstTextArea", "AstFloatField", "AstInputNumber", "AstSelect",
             "AstAutoComplete", "AstCheckbox", "AstRadio", "AstTriStateCheckBox", "AstSwitch",
             "AstSlider", "AstRate", "AstDatePicker", "AstTimePicker", "AstCalendar",
-            "AstCascader", "AstTransfer", "AstForm",
+            "AstCascader", "AstTreeSelect", "AstTransfer", "AstForm",
             // 输入组件（MES 扩展批：扫码输入框 / 动态表单）
             "AstScanField", "AstDynamicForm",
             // 数据展示
@@ -703,6 +704,9 @@ public class ComponentShowcase {
                 new Supplier<JComponent>() { public JComponent get() { return demoCalendar(); } });
         reg(CAT_INPUT, "AstCascader", AstMessages.get("demo.component.cascader"), AstMessages.get("demo.keywords.cascader"),
                 new Supplier<JComponent>() { public JComponent get() { return demoCascader(); } });
+        // 层级选择件二：树形选择（下拉弹层内嵌 AstTree，路径单选 + filterable 实时过滤）
+        reg(CAT_INPUT, "AstTreeSelect", AstMessages.get("demo.component.tree-select"), AstMessages.get("demo.keywords.tree-select"),
+                new Supplier<JComponent>() { public JComponent get() { return demoTreeSelect(); } });
         reg(CAT_INPUT, "AstTransfer", AstMessages.get("demo.component.transfer"), AstMessages.get("demo.keywords.transfer"),
                 new Supplier<JComponent>() { public JComponent get() { return demoTransfer(); } });
         reg(CAT_INPUT, "AstForm", AstMessages.get("demo.component.form"), AstMessages.get("demo.keywords.form"),
@@ -2955,6 +2959,62 @@ public class ComponentShowcase {
     /** 明暗对照单元（AstCascader 页）：三级级联选择器。 */
     private static JComponent cascaderCompareUnit() {
         return new AstCascader(cascaderSampleOptions(), 3);
+    }
+
+    /** 树形选择页（AstTreeSelect）：区域树单选（选中即关）+ 尺寸档位/明暗对照 + filterable 回显。 */
+    private static JComponent demoTreeSelect() {
+        JPanel p = vstack();
+        // ① 基本用法：区域树单选，默认预选一条三级路径展示触发框路径显示
+        AstTreeSelect ts = new AstTreeSelect(treeSelectSampleRoot());
+        ts.setPlaceholder(AstMessages.get("demo.tree-select.placeholder"));
+        ts.setSelectedPath(AstMessages.get("demo.region.east") + "/" + AstMessages.get("demo.region.shanghai")
+                + "/" + AstMessages.get("demo.region.pudong"));
+        p.add(section(AstMessages.get("demo.tree-select.section"),
+                row(null, ts, lbl(AstMessages.get("demo.cascader.pick-hint")))
+        ));
+
+        // ---- 展示矩阵 rollout 批 1：尺寸档位（高 40/32/28）/ 明暗对照 ----
+        p.add(ShowcaseSections.sizeTierRow(new AstTreeSelect(treeSelectSampleRoot())));
+        p.add(ShowcaseSections.themeCompare("AstTreeSelect", new Supplier<JComponent>() {
+            public JComponent get() { return treeSelectCompareUnit(); }
+        }));
+
+        // ② filterable：弹层顶部搜索框实时过滤（匹配节点的祖先保持可见），选中路径回显
+        final AstTreeSelect fts = new AstTreeSelect(treeSelectSampleRoot());
+        fts.setFilterable(true);
+        fts.setPlaceholder(AstMessages.get("demo.tree-select.placeholder"));
+        final JLabel tsEcho = lbl(AstMessages.get("demo.tree-select.none"));
+        fts.setSelectionListener(new Consumer<String>() {
+            public void accept(String path) {
+                tsEcho.setText(path.isEmpty()
+                        ? AstMessages.get("demo.tree-select.none")
+                        : AstMessages.getFmt("demo.tree-select.selected", path));
+            }
+        });
+        p.add(section(AstMessages.get("demo.tree-select.filter-section"),
+                ShowcaseSections.interactionArea(AstMessages.get("demo.tree-select.hint"),
+                        row(null, fts, tsEcho))
+        ));
+        return p;
+    }
+
+    /** 树形选择样例数据（华东三级区域树）：各演示组件独立新建，避免共享 Node 树。 */
+    private static AstTreeSelect.Node treeSelectSampleRoot() {
+        AstTreeSelect.Node east = new AstTreeSelect.Node(AstMessages.get("demo.region.east"));
+        AstTreeSelect.Node sh = new AstTreeSelect.Node(AstMessages.get("demo.region.shanghai"));
+        sh.addChild(new AstTreeSelect.Node(AstMessages.get("demo.region.pudong")));
+        sh.addChild(new AstTreeSelect.Node(AstMessages.get("demo.region.xuhui")));
+        east.addChild(sh);
+        east.addChild(new AstTreeSelect.Node(AstMessages.get("demo.region.hangzhou")));
+        return east;
+    }
+
+    /** 明暗对照单元（AstTreeSelect 页）：预选三级路径的树形选择器。 */
+    private static JComponent treeSelectCompareUnit() {
+        AstTreeSelect unit = new AstTreeSelect(treeSelectSampleRoot());
+        unit.setSelectedPath(AstMessages.get("demo.region.east") + "/" + AstMessages.get("demo.region.shanghai")
+                + "/" + AstMessages.get("demo.region.pudong"));
+        return unit;
     }
 
     private static JComponent demoTransfer() {
@@ -7665,7 +7725,7 @@ public class ComponentShowcase {
 
     /**
      * 无头自检（{@code java -ea -cp out org.swelement.demo.ComponentShowcase --selfcheck}）：
-     * ① 注册表完整性（条目数 ≥ {@link #MIN_REGISTRY}(85)、覆盖 {@link #EXPECTED_COMPONENTS} 全集、
+     * ① 注册表完整性（条目数 ≥ {@link #MIN_REGISTRY}(86)、覆盖 {@link #EXPECTED_COMPONENTS} 全集、
      * 名字唯一、每分类非空、中文显示名全量合规 + 抽样 5 个中文名 + 中文/英文搜索命中
      * + MES 补齐批新项关键词可检出——registry 直查与菜单过滤双路径）；
      * ② 全量示例工厂无异常实例化（面板非 null 断言 + 构建计数）+ 离屏绘制；
@@ -7757,6 +7817,8 @@ public class ComponentShowcase {
                             {"AstSearchInput", "搜索框"}, {"AstSearchInput", "回车"},
                             // AstSkeleton（2026-10-03）：骨架屏新组件关键词可检出
                             {"AstSkeleton", "骨架屏"}, {"AstSkeleton", "扫光"},
+                            // AstTreeSelect（2026-10-03）：树形选择新组件关键词可检出
+                            {"AstTreeSelect", "树形选择"}, {"AstTreeSelect", "下拉树"},
                             {"AstDynamicForm", "动态表单"}, {"AstWizard", "向导"},
                             {"AstAlarmPanel", "报警"}, {"AstListPage", "列表页"},
                             // 既有图表页新增能力开关同样可检索
