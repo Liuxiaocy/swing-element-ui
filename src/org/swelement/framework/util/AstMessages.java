@@ -1672,6 +1672,8 @@ public final class AstMessages {
         DEFAULTS.put("scatter.size", "大小");
         DEFAULTS.put("select.no-match", "无匹配数据");
         DEFAULTS.put("select.selected.count", "已选 {0} 项");
+        // 批七追加 P2（2026-10-05 AstSkeleton 骨架屏）：无障碍名（键前缀 skeleton.*）
+        DEFAULTS.put("skeleton.accessible.name", "加载中");
         DEFAULTS.put("spc.mr.ucl", "MR 上限");
         DEFAULTS.put("spc.mr.value", "移动极差");
         DEFAULTS.put("spc.xbar.lcl", "X̄ 下限");
