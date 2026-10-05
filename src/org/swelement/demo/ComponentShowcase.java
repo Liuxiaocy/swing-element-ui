@@ -103,9 +103,11 @@ import org.swelement.ui.AstRow;
 import org.swelement.ui.AstSankey;
 import org.swelement.ui.AstScanField;
 import org.swelement.ui.AstScatterChart;
+import org.swelement.ui.AstSearchInput;
 import org.swelement.ui.AstSegmented;
 import org.swelement.ui.AstSection;
 import org.swelement.ui.AstSelect;
+import org.swelement.ui.AstSkeleton;
 import org.swelement.ui.AstSlider;
 import org.swelement.ui.AstSpace;
 import org.swelement.ui.AstSparkline;
@@ -171,7 +173,7 @@ import java.util.function.Supplier;
  * {@link Entry} = {英文类名（导航键）, 中文显示名, 关键词, Supplier&lt;JComponent&gt; 示例工厂
  * [, String codeSample 示例代码片段（试点组件）]}。
  * 菜单/概览网格/详情页标题显示中文组件名（按钮、输入框、级联选择器……）。
- * 覆盖 ui 包全部 83 个公开组件（64 widget + 19 图表，图表页恢复自退役 AstChartDemo——
+ * 覆盖 ui 包全部 85 个公开组件（66 widget + 19 图表，图表页恢复自退役 AstChartDemo——
  * 暗色图表批 T3；MES 扩展批新增 SPC 控制图/帕累托/晶圆图/甘特与描述列表/上传/
  * 右键菜单/扫码框/动态表单/向导/报警面板/列表页；
  * AstTableColumn / AstTableModel 等模型支撑类
@@ -185,7 +187,7 @@ import java.util.function.Supplier;
  * <ul>
  *   <li>无参：GUI 展示（EDT 启动）</li>
  *   <li>{@code --selfcheck}：无头构建注册表全部示例面板（invokeAndWait）+
-     *       断言注册表条目数 ≥ {@link #MIN_REGISTRY}(83) 且 ≥ 覆盖清单
+     *       断言注册表条目数 ≥ {@link #MIN_REGISTRY}(85) 且 ≥ 覆盖清单
  *       {@link #EXPECTED_COMPONENTS} 的每一项、每条工厂无异常实例化并离屏绘制、
  *       菜单过滤行数、双主题 setCurrent 往返不抛异常、
  *       {@link ShowcaseSections} 三工厂基本断言（尺寸档位/明暗快照/交互区）、
@@ -199,15 +201,15 @@ public class ComponentShowcase {
     // ==================== 注册表 ====================
 
     /** 注册表条目数下限（验收硬指标：≥ ui 包公开组件数）。 */
-    static final int MIN_REGISTRY = 83;
+    static final int MIN_REGISTRY = 85;
 
-    /** 覆盖核对清单：ui 包全部公开组件（83 项 = 64 widget + 19 图表）。 */
+    /** 覆盖核对清单：ui 包全部公开组件（85 项 = 66 widget + 19 图表）。 */
     static final String[] EXPECTED_COMPONENTS = { "AstStatistic",
             // 基础组件
             "AstButton", "AstIcon", "AstStyledLabel", "AstTag", "AstDivider", "AstCard",
             "AstAvatar", "AstBadge", "AstContainer",
             // 输入组件
-            "AstInput", "AstTextArea", "AstFloatField", "AstInputNumber", "AstSelect",
+            "AstInput", "AstSearchInput", "AstTextArea", "AstFloatField", "AstInputNumber", "AstSelect",
             "AstAutoComplete", "AstCheckbox", "AstRadio", "AstTriStateCheckBox", "AstSwitch",
             "AstSlider", "AstRate", "AstDatePicker", "AstTimePicker", "AstCalendar",
             "AstCascader", "AstTransfer", "AstForm",
@@ -220,7 +222,7 @@ public class ComponentShowcase {
             "AstDescriptions", "AstUpload", "AstListPage",
             // 反馈
             "AstAlert", "AstMessage", "AstNotification", "AstMessageBox", "AstDialog",
-            "AstDrawer", "AstLoading", "AstProgressOverlay", "AstPopover", "AstTooltip",
+            "AstDrawer", "AstLoading", "AstSkeleton", "AstProgressOverlay", "AstPopover", "AstTooltip",
             "AstRichTooltip",
             // 反馈（MES 扩展批：报警面板）
             "AstAlarmPanel",
@@ -636,8 +638,9 @@ public class ComponentShowcase {
             "AstStatistic users = new AstStatistic(\"活跃用户\", 12864);\n" +            "users.setDelta(12.5);                      // 增长率（正负自动着色）\n" +            "users.setValue(15320);                     // 更新数值\n" +            "users.setLabel(\"日活\");                   // 更新标签\n" +            "users.setFormat(java.text.NumberFormat.getNumberInstance()); // 数值格式   // sample: skip";
 
     /**
-     * 构建全量注册表（84 条 = ui 包 83 个公开组件 Entry（64 widget + 19 图表）+ 1 页「布局体系」实景；
-     * displayName = 菜单/概览显示中文名）。图表 15 条为暗色图表批 T3 自退役 AstChartDemo（d582830）
+     * 构建全量注册表（94 条 = ui 包 84 个公开组件 Entry（65 widget + 19 图表）+ 聚合组件批
+     * 9 页 + 「布局体系」实景 1 页；displayName = 菜单/概览显示中文名）。
+     * 图表 15 条为暗色图表批 T3 自退役 AstChartDemo（d582830）
      * 恢复改写：每图一页，页内保留原对数色标开关（热力/日历热力）与「导出 PNG」按钮（全图）；
      * MES 扩展批新增控制图/帕累托/晶圆图/甘特 4 条与折线/柱状/散点页的双轴·实时开关，
      * 另补描述列表/上传/右键菜单/扫码框/动态表单/向导/报警面板/列表页 8 条。
@@ -668,6 +671,8 @@ public class ComponentShowcase {
         // ---------- 输入组件 ----------
         reg(CAT_INPUT, "AstInput", AstMessages.get("demo.component.input"), AstMessages.get("demo.keywords.input"),
                 new Supplier<JComponent>() { public JComponent get() { return demoInput(); } }, CODE_SAMPLE_INPUT);
+        reg(CAT_INPUT, "AstSearchInput", AstMessages.get("demo.component.search-input"), AstMessages.get("demo.keywords.search-input"),
+                new Supplier<JComponent>() { public JComponent get() { return demoSearchInput(); } });
         reg(CAT_INPUT, "AstTextArea", AstMessages.get("demo.component.textarea"), AstMessages.get("demo.keywords.textarea"),
                 new Supplier<JComponent>() { public JComponent get() { return demoTextArea(); } });
         reg(CAT_INPUT, "AstFloatField", AstMessages.get("demo.component.float-field"), AstMessages.get("demo.keywords.float-field"),
@@ -792,6 +797,8 @@ public class ComponentShowcase {
                 new Supplier<JComponent>() { public JComponent get() { return demoDrawer(); } });
         reg(CAT_FEEDBACK, "AstLoading", AstMessages.get("demo.component.loading"), AstMessages.get("demo.keywords.loading"),
                 new Supplier<JComponent>() { public JComponent get() { return demoLoading(); } });
+        reg(CAT_FEEDBACK, "AstSkeleton", AstMessages.get("demo.component.skeleton"), AstMessages.get("demo.keywords.skeleton"),
+                new Supplier<JComponent>() { public JComponent get() { return demoSkeleton(); } });
         reg(CAT_FEEDBACK, "AstProgressOverlay", AstMessages.get("demo.component.progress-overlay"), AstMessages.get("demo.keywords.progress-overlay"),
                 new Supplier<JComponent>() { public JComponent get() { return demoProgressOverlay(); } });
         reg(CAT_FEEDBACK, "AstPopover", AstMessages.get("demo.component.popover"), AstMessages.get("demo.keywords.popover"),
@@ -2194,6 +2201,15 @@ public class ComponentShowcase {
         p.add(section(AstMessages.get("demo.input.compound-section"),
                 row(null, site, lbl(AstMessages.get("demo.input.prefix-hint")), qty, lbl(AstMessages.get("demo.input.unit-hint")))
         ));
+
+        // ---- 前置/后置内容（addon）：自绘灰色拼接块（与上方复合型组件路径对照） ----
+        AstInput domain = new AstInput("example");
+        domain.setColumns(10);
+        domain.setPrepend("https://");
+        domain.setAppend(".com");
+        p.add(section(AstMessages.get("demo.input.addon-section"),
+                row(null, domain, lbl(AstMessages.get("demo.input.addon-hint")))
+        ));
         return p;
     }
 
@@ -2209,6 +2225,33 @@ public class ComponentShowcase {
         u.add(a);
         u.add(d);
         return u;
+    }
+
+    /** 搜索框页（AstSearchInput）：基础交互回显 + 无按钮模式。 */
+    private static JComponent demoSearchInput() {
+        JPanel p = vstack();
+        // 基础：搜索图标 + 输入 + 搜索按钮，回车/按钮触发 setSearchListener 回显
+        final AstSearchInput search = new AstSearchInput(AstMessages.get("demo.search.placeholder"));
+        search.setColumns(22);
+        final JLabel echo = lbl(AstMessages.get("demo.search.echo-init"));
+        search.setSearchListener(new java.util.function.Consumer<String>() {
+            public void accept(String keyword) {
+                echo.setText(AstMessages.getFmt("demo.search.echo", keyword));
+            }
+        });
+        p.add(section(AstMessages.get("demo.search.section"),
+                row(null, search, echo),
+                row(null, lblWrap(AstMessages.get("demo.search.hint")))
+        ));
+
+        // 无按钮模式：setShowButton(false) 仅回车触发
+        AstSearchInput noButton = new AstSearchInput(AstMessages.get("demo.search.placeholder"));
+        noButton.setColumns(22);
+        noButton.setShowButton(false);
+        p.add(section(AstMessages.get("demo.search.no-button-section"),
+                row(null, noButton)
+        ));
+        return p;
     }
 
     private static JComponent demoTextArea() {
@@ -5681,6 +5724,51 @@ public class ComponentShowcase {
         return p;
     }
 
+    /** 骨架屏页（AstSkeleton）：四形态静态展示 + setActive 加载切换（content 淡入）+ 扫光开关。 */
+    private static JComponent demoSkeleton() {
+        JPanel p = vstack();
+        // ① 四种形态：段落（默认 3 行）/ 头像（圆 + 两行）/ 图片 / 按钮
+        p.add(section(AstMessages.get("demo.skeleton.section"),
+                row(null, fixed(new AstSkeleton(AstSkeleton.Shape.PARAGRAPH), 220, 72),
+                        fixed(new AstSkeleton(AstSkeleton.Shape.AVATAR), 216, 44),
+                        fixed(new AstSkeleton(AstSkeleton.Shape.IMAGE), 160, 120),
+                        fixed(new AstSkeleton(AstSkeleton.Shape.BUTTON), 80, 32))
+        ));
+
+        // ② 加载切换：段落 5 行（末行收窄），setActive(false) 骨架淡出、真实内容卡淡入
+        final AstSkeleton sk = new AstSkeleton();
+        sk.setRows(5);
+        AstCard real = new AstCard(AstMessages.get("demo.skeleton.title"));
+        JPanel rc = new JPanel(new GridLayout(2, 1, 0, 4));
+        rc.setOpaque(false);
+        rc.add(lbl(AstMessages.get("demo.skeleton.loaded-1")));
+        rc.add(lbl(AstMessages.get("demo.skeleton.loaded-2")));
+        real.setContent(rc);
+        sk.setContent(real);
+        p.add(section(AstMessages.get("demo.skeleton.switch-section"),
+                row(null, fixed(sk, 300, 150),
+                        trigger(AstMessages.get("demo.skeleton.start"), new Runnable() { public void run() { sk.setActive(true); } }),
+                        trigger(AstMessages.get("demo.skeleton.stop"), new Runnable() { public void run() { sk.setActive(false); } }),
+                        trigger(AstMessages.get("demo.skeleton.anim-on"), new Runnable() { public void run() { sk.setAnimated(true); } }),
+                        trigger(AstMessages.get("demo.skeleton.anim-off"), new Runnable() { public void run() { sk.setAnimated(false); } }))
+        ));
+
+        // ---- 展示矩阵 rollout 批 2：明暗对照（静态灰块形态，快照捕获期全局动画禁用即静态块）----
+        p.add(ShowcaseSections.themeCompare("AstSkeleton", new Supplier<JComponent>() {
+            public JComponent get() { return skeletonCompareUnit(); }
+        }));
+        return p;
+    }
+
+    /** 明暗对照单元（AstSkeleton 页）：段落 + 头像两枚骨架。 */
+    private static JComponent skeletonCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        u.add(fixed(new AstSkeleton(AstSkeleton.Shape.PARAGRAPH), 200, 72));
+        u.add(fixed(new AstSkeleton(AstSkeleton.Shape.AVATAR), 200, 44));
+        return u;
+    }
+
     private static JComponent demoProgressOverlay() {
         JPanel p = vstack();
         p.add(caption(AstMessages.get("demo.progress-overlay.section")));
@@ -7577,7 +7665,7 @@ public class ComponentShowcase {
 
     /**
      * 无头自检（{@code java -ea -cp out org.swelement.demo.ComponentShowcase --selfcheck}）：
-     * ① 注册表完整性（条目数 ≥ {@link #MIN_REGISTRY}(83)、覆盖 {@link #EXPECTED_COMPONENTS} 全集、
+     * ① 注册表完整性（条目数 ≥ {@link #MIN_REGISTRY}(85)、覆盖 {@link #EXPECTED_COMPONENTS} 全集、
      * 名字唯一、每分类非空、中文显示名全量合规 + 抽样 5 个中文名 + 中文/英文搜索命中
      * + MES 补齐批新项关键词可检出——registry 直查与菜单过滤双路径）；
      * ② 全量示例工厂无异常实例化（面板非 null 断言 + 构建计数）+ 离屏绘制；
@@ -7666,6 +7754,9 @@ public class ComponentShowcase {
                             {"AstWaferMap", "比对"}, {"AstGantt", "甘特"},
                             {"AstDescriptions", "描述列表"}, {"AstUpload", "上传"},
                             {"AstContextMenu", "右键"}, {"AstScanField", "扫码"},
+                            {"AstSearchInput", "搜索框"}, {"AstSearchInput", "回车"},
+                            // AstSkeleton（2026-10-03）：骨架屏新组件关键词可检出
+                            {"AstSkeleton", "骨架屏"}, {"AstSkeleton", "扫光"},
                             {"AstDynamicForm", "动态表单"}, {"AstWizard", "向导"},
                             {"AstAlarmPanel", "报警"}, {"AstListPage", "列表页"},
                             // 既有图表页新增能力开关同样可检索
@@ -7691,6 +7782,8 @@ public class ComponentShowcase {
                     }
                     buildMenu("扫码");
                     assert navPositions.containsKey("AstScanField") : "搜索「扫码」应命中 AstScanField";
+                    buildMenu("搜索框");
+                    assert navPositions.containsKey("AstSearchInput") : "搜索「搜索框」应命中 AstSearchInput";
                     buildMenu("帕累托");
                     assert navPositions.containsKey("AstParetoChart") : "搜索「帕累托」应命中 AstParetoChart";
                     buildMenu("增删改查");

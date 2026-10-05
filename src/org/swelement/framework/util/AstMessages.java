@@ -472,9 +472,11 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.rich-tooltip", "富文本提示");
         DEFAULTS.put("demo.component.sankey", "桑基图");
         DEFAULTS.put("demo.component.scan-field", "扫码输入框");
+        DEFAULTS.put("demo.component.search-input", "搜索框");
         DEFAULTS.put("demo.component.scatter", "散点图");
         DEFAULTS.put("demo.component.segmented", "分段控制器");
         DEFAULTS.put("demo.component.select", "选择器");
+        DEFAULTS.put("demo.component.skeleton", "骨架屏");
         DEFAULTS.put("demo.component.slider", "滑动输入条");
         DEFAULTS.put("demo.component.sparkline", "迷你图");
         DEFAULTS.put("demo.component.spcpage", "SPC 分析页");
@@ -874,6 +876,8 @@ public final class AstMessages {
         DEFAULTS.put("demo.input.tier-b", "档位输入乙");
         DEFAULTS.put("demo.input.unit-hint", "后缀 单位");
         DEFAULTS.put("demo.input.unit-suffix", " 件");
+        DEFAULTS.put("demo.input.addon-section", "前置/后置内容（setPrepend / setAppend 灰色拼接块）");
+        DEFAULTS.put("demo.input.addon-hint", "前置 https:// · 后置 .com");
         DEFAULTS.put("demo.keywords.alarm-panel", "alarm panel 报警面板 报警 确认 呼吸 车间");
         DEFAULTS.put("demo.keywords.alert", "alert 警告 提示条 警告提示 closable");
         DEFAULTS.put("demo.keywords.autocomplete", "autocomplete 自动补全 候选");
@@ -939,9 +943,11 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.rich-tooltip", "rich tooltip 富提示 富文本提示 标题描述");
         DEFAULTS.put("demo.keywords.sankey", "sankey chart 桑基图 能量流 流量");
         DEFAULTS.put("demo.keywords.scan-field", "scan field 扫码输入框 扫码枪 批码 报工 enter");
+        DEFAULTS.put("demo.keywords.search-input", "search input 搜索框 搜索 回车 按钮");
         DEFAULTS.put("demo.keywords.scatter", "scatter chart 散点图 气泡 bubble brush 框选 双轴");
         DEFAULTS.put("demo.keywords.segmented", "segmented 分段控制器 segment");
         DEFAULTS.put("demo.keywords.select", "select 选择器 下拉 multiple filterable");
+        DEFAULTS.put("demo.keywords.skeleton", "skeleton 骨架屏 占位 加载 扫光 placeholder");
         DEFAULTS.put("demo.keywords.slider", "slider 滑块 滑杆 滑动输入条");
         DEFAULTS.put("demo.keywords.sparkline", "sparkline chart 迷你图 走势 趋势线 sparkbar");
         DEFAULTS.put("demo.keywords.spcpage", "spc analysis page 判异 规格限 模式切换 过程能力 Cp Cpk 工作台");
@@ -1223,6 +1229,14 @@ public final class AstMessages {
         DEFAULTS.put("demo.scanfield.pending", "待检");
         DEFAULTS.put("demo.scanfield.placeholder", "扫描批次条码（如 LOT-2609-118|OK）");
         DEFAULTS.put("demo.scanfield.section", "扫码输入框（扫码枪语义：字符流 + Enter 提交 · 空码脉冲 · 同码去重）");
+        // 搜索框页（AstSearchInput；demo.search.button 为库组件 AstSearchInput 默认按钮文案）
+        DEFAULTS.put("demo.search.button", "搜索");
+        DEFAULTS.put("demo.search.placeholder", "搜索关键词");
+        DEFAULTS.put("demo.search.section", "搜索框（搜索图标 + 输入 + 回车/按钮触发回调）");
+        DEFAULTS.put("demo.search.hint", "回车或点右侧「搜索」按钮触发 setSearchListener 回调");
+        DEFAULTS.put("demo.search.no-button-section", "无按钮模式（setShowButton(false) 仅回车触发）");
+        DEFAULTS.put("demo.search.echo", "搜索：{0}");
+        DEFAULTS.put("demo.search.echo-init", "搜索：—");
         DEFAULTS.put("demo.season.autumn", "秋");
         DEFAULTS.put("demo.season.spring", "春");
         DEFAULTS.put("demo.season.summer", "夏");
@@ -1255,6 +1269,16 @@ public final class AstMessages {
         DEFAULTS.put("demo.select.read-tip", "选择后点「读取选中」回显（AstSelect 未暴露选择监听）");
         DEFAULTS.put("demo.select.single-section", "单选（默认选中）");
         DEFAULTS.put("demo.select.vision", "影像仪（维保中）");
+        // 骨架屏页（AstSkeleton；演示页文案）
+        DEFAULTS.put("demo.skeleton.anim-off", "关闭扫光");
+        DEFAULTS.put("demo.skeleton.anim-on", "开启扫光");
+        DEFAULTS.put("demo.skeleton.loaded-1", "主轴温度 82°C · 正常");
+        DEFAULTS.put("demo.skeleton.loaded-2", "冷却液流量 12 L/min");
+        DEFAULTS.put("demo.skeleton.section", "四种形态（段落 / 头像 / 图片 / 按钮）");
+        DEFAULTS.put("demo.skeleton.start", "模拟加载");
+        DEFAULTS.put("demo.skeleton.stop", "加载完成");
+        DEFAULTS.put("demo.skeleton.switch-section", "加载切换（段落 5 行 · setActive 骨架↔内容 200ms 交叉过渡 · 扫光开关）");
+        DEFAULTS.put("demo.skeleton.title", "设备状态");
         DEFAULTS.put("demo.slider.echo", "送丝速度：{0}");
         DEFAULTS.put("demo.slider.echo-init", "送丝速度：40");
         DEFAULTS.put("demo.slider.section", "滑块（正常 / 禁用）");
@@ -2152,6 +2176,16 @@ public final class AstMessages {
         "demo.formdialog.steps-echo", "demo.formdialog.steps-hint",
     };
 
+    /** i18n 批 20 新增键（11；2026-10-03 AstSkeleton 骨架屏组件 demo 页——组件名/关键词
+     *  2 键 + 四形态节 1 键 + 加载切换节（开关/按钮/内容卡）8 键）：三包齐落断言用。 */
+    private static final String[] BATCH20_KEYS = {
+        "demo.component.skeleton", "demo.keywords.skeleton",
+        "demo.skeleton.section", "demo.skeleton.switch-section",
+        "demo.skeleton.start", "demo.skeleton.stop",
+        "demo.skeleton.anim-on", "demo.skeleton.anim-off",
+        "demo.skeleton.title", "demo.skeleton.loaded-1", "demo.skeleton.loaded-2",
+    };
+
     /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 四级取值链 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
     public static void main(String[] args) {
         // ① zh 默认值（基础包 = zh-CN 内容）
@@ -2333,6 +2367,12 @@ public final class AstMessages {
                 : "zh demo.formdialog.steps-echo=" + getFmt("demo.formdialog.steps-echo", "轴承座", "18");
         assert get("demo.trace.hint-suffix").contains("真彩类型点")
                 : "zh demo.trace.hint-suffix 应已改值为真彩类型点描述, got " + get("demo.trace.hint-suffix");
+        // 批 20 锚点（AstSkeleton 骨架屏 demo：组件名 + 切换节标题）
+        assert "骨架屏".equals(get("demo.component.skeleton"))
+                : "zh demo.component.skeleton=" + get("demo.component.skeleton");
+        assert "加载切换（段落 5 行 · setActive 骨架↔内容 200ms 交叉过渡 · 扫光开关）"
+                .equals(get("demo.skeleton.switch-section"))
+                : "zh demo.skeleton.switch-section=" + get("demo.skeleton.switch-section");
         Locale zhDefault = getLocale();
         assert Locale.SIMPLIFIED_CHINESE.equals(zhDefault) : "默认 locale 应为 zh-CN: " + zhDefault;
 
@@ -2475,6 +2515,11 @@ public final class AstMessages {
                 .equals(getFmt("demo.trace.echo", "RM-2610-012", get("demo.trace.none"), "2026-09-27"))
                 : "en demo.trace.echo=" + getFmt("demo.trace.echo", "RM-2610-012",
                         get("demo.trace.none"), "2026-09-27");
+        // 批 20 锚点（AstSkeleton 骨架屏 demo）
+        assert "Skeleton".equals(get("demo.component.skeleton"))
+                : "en demo.component.skeleton=" + get("demo.component.skeleton");
+        assert "Load finished".equals(get("demo.skeleton.stop"))
+                : "en demo.skeleton.stop=" + get("demo.skeleton.stop");
         for (String k : KEYS) {
             String v = get(k);
             if ("pagination.page".equals(k)) {
@@ -2604,6 +2649,9 @@ public final class AstMessages {
         for (String k : BATCH19_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 19 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH20_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 20 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -2664,6 +2712,9 @@ public final class AstMessages {
         }
         for (String k : BATCH19_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 19 键不得为空串: " + k;
+        }
+        for (String k : BATCH20_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 20 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {

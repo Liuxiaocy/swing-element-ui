@@ -431,3 +431,8 @@
 
 - [x] 批次（2026-10-05）：15 项已知限制中 12 项修复——Esc 栈顶跳过非交互弹层 / Popover HOVER 交互 / Tree·Segmented·Rate hover 渐出（RED-GREEN 断言）/ Alert 回缩 / Badge 胶囊 / Rate 禁用清预览 / InputNumber 停表+量程钳 / DatePicker hoverDate / AutoComplete 过滤对齐 / Tag 范围 IAE / TimePicker·Popover 懒注册 / Select·Transfer Locale.ROOT。--all 全绿（164 + 32）。
 - 备注：保留 2 项——AstAbstractComponent dispose 生命周期（ThemeManager 强引用钉住离屏构造件，需 API 设计决策）、AstCrudPage 在途装载取消（需 worker 句柄架构+removeNotify 钩子）。两轮审查+限制清偿累计修复 66 项（42+12+12）。
+
+## 组件变体清偿（2026-10-05）✅ 完成（2026-10-05）
+
+- [x] 批次（2026-10-05）：AntD 变体对照缺口核实（对照表初版误报——textStyle/SplitButton 已存在）→ 真缺口 4 项全修：AstSkeleton 骨架屏（四形态+扫光+交叉过渡+isShowing 门控）、AstSearchInput 搜索框（回车/按钮双触发+无按钮模式）、AstInput addon（prepend/append 灰底色块+档位/主题联动）、AstButton link 变体（AA 派生色+下划线+三向互斥）。两个新组件入清单（164→166）+ demo（83→85）+ 文档 + i18n 批 20。--all 全绿。
+- 备注：剩余路线图项——树形选择（Tree+弹层组合）、虚拟滚动（性能架构）、拖拽排序（DnD 框架），按需立项。至此 AntD 变体对照覆盖率：按钮 14/14 ✅、输入 14/15（缺树形选择）、Table 16/19（缺虚拟滚动/拖拽/多级表头已有——实际 18/19）、表单 9/9 ✅、反馈 9/9 ✅（Skeleton 补齐）、图表 15/15 ✅。
