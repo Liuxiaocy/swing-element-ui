@@ -300,3 +300,80 @@ public void addItem(Item item)                     // 追加（尾部）
 TraceabilityView.setTimeline 的整体重建即改为 setItems 复用组件。
 
 三处均：默认行为零变化；selfCheck RED-GREEN（含组合层消费方口径的接入断言——B1 树着色像素/B2 触发矩阵/B3 替换后渲染）；i18n 零新键预期。
+
+---
+
+## 批七追加（2026-10-02 · ProComponents 对齐批，用户定向"灵活用栅格/布局/间隔"）：四件
+
+> 对照 ProComponents 缺口分析结论：本批后中后台「壳→表→表单→加载」全链路模板化。全程复用 Space 语义层与 AstGrid/AstRow/AstColumn 布局原语——组合件自身的内部间距**禁止裸数字**，一律走 token（getSpaceXs/Sm/Md/Lg/Xl/Section/Inline/Element/Group）与既有布局件，示范组合层规范。
+
+### P1 AstShellPage（Page 后缀，工作台壳——ProLayout+PageContainer 对应）
+
+```java
+public class AstShellPage extends org.swelement.framework.AstContainerComponent {
+    public static final class NavItem { /* 菜单项/页面：id/标题/图标键/内容组件/子项 */
+        public NavItem(String id, String title, javax.swing.JComponent content)
+        public NavItem child(NavItem c)                  // 链式：二级菜单
+        public java.util.List<NavItem> children() }
+    public AstShellPage()
+    public AstShellPage setTitle(String t)               // 顶栏左标题（产品名）
+    public AstShellPage setUserArea(javax.swing.JComponent c)  // 顶栏右区（用户头像/退出按钮自备）
+    public AstShellPage setNav(java.util.List<NavItem> nav)    // 菜单树 → 侧边 AstMenu（可折叠）
+    public AstShellPage setContent(javax.swing.JComponent c)   // 直接内容（不经菜单）
+    public AstShellPage showPage(String id)              // 菜单选中 → 内容区换页 + 面包屑刷新
+    public String getCurrentPageId()
+    public void setOnPageChanged(java.util.function.Consumer<String> id)
+    // 内部布局（全部复用布局原语）：
+    //   外层 BorderLayout：NORTH=顶栏（AstRow: 标题+折叠钮+弹性+userArea，高度=getControlHeight(DEFAULT)+Space.SM×2 边距）
+    //   CENTER=JSplitPane 水平（AstSplit）：左=折叠面板（NavMenu，折叠宽=图标列）右=内容栈（CardLayout）
+    //   内容栈每页包 PageContainer 结构：面包屑（AstBreadcrumb，根=产品名）+ 标题行（AstRow: 页标题+弹性+操作区预留）+ 内容
+    //   分隔线/间距全走 borderBase token 与 Space 语义档；页面切换动画不做（V1 即换）
+}
+```
+面包屑 = 产品名 › 一级 › 二级（NavItem 树路径自动生成）。折叠 = 侧栏收成图标列（宽 getControlHeight(DEFAULT) 量级）。
+
+### P2 AstSkeleton（Bar 后缀，骨架屏——ProSkeleton 对应）
+
+```java
+public class AstSkeleton extends org.swelement.framework.AstAbstractComponent {
+    public enum Kind { TEXT, TITLE, AVATAR, CARD, TABLE, LIST }
+    public static AstSkeleton of(Kind k, int rows)      // 快捷：骨架行数（CARD/TABLE/LIST 组合内建）
+    public AstSkeleton(Kind k) / setRows(int)
+    @Override public void paintComponent(...)            // 灰块（fillBase token）+ 圆角(radiusBase)+呼吸动画
+                                                        // （AnimationManager "pulse" 通道 alpha 0.55↔1.0，animBase 档，
+                                                        //  disable 动画时静态 0.85——与库内动画开关口径一致）
+}
+```
+灰块色 fillBase、行高=当前档位控件高、行距 Space.SM、头像圆、TABLE=表头带+斑马行、CARD=AstCard 尺寸灰壳。间隔全部 Space token。
+
+### P3 AstFormList（Bar 后缀，动态字段组——ProFormList 对应）
+
+```java
+public class AstFormList extends org.swelement.framework.AstContainerComponent {
+    public static final class GroupSpec {               // 一组的字段模板
+        public GroupSpec(AstDynamicForm.FieldSpec... fields)
+        public java.util.List<AstDynamicForm.FieldSpec> fields() }
+    public AstFormList(String groupLabel, GroupSpec template)  // groupLabel 如「联系方式」→「联系方式 1/2…」行标题
+    public void addGroup() / removeGroup(int idx) / getGroupCount()
+    public java.util.List<java.util.Map<String,String>> getValues()  // 每组 label→值
+    public void setValues(java.util.List<java.util.Map<String,String>> v)  // 回填（组数随之增减）
+    // 内部：每组 = AstSection（标题=组标签+序号，头部右侧「删除」textStyle 小按钮）内嵌 AstDynamicForm（组内校验白得）
+    //      组间间距 Space.LG（区块级）；底部「添加」DEFAULT 按钮（+ groupLabel）；空态「至少一组」由 min 参数控（V1 min=0）
+}
+```
+组内校验复用 AstDynamicForm（validateForm 子表单级）；AstFormDialog 可直接嵌本件（FormValueProvider 暂不做——值经 getValues 由业务在 onSubmit 组装，V1 边界申报）。
+
+### P4 AstFormDrawer（Dialog 后缀，抽屉表单——DrawerForm 对应；薄变体）
+
+```java
+public class AstFormDrawer {
+    // 与 AstFormDialog 完全同构的 Spec/配置/SubmitListener 契约（共用内部构建逻辑或镜像实现——裁定：镜像薄壳，
+    // 承载从 AstDialog.show 改为 AstDrawer.show，其余契约（校验/异步/分步 setSteps）不变，javadoc 交叉引用）
+    public AstFormDrawer(String title, AstDynamicForm.FieldSpec... specs)
+    同 setInitialValues/setOkText/setCancelText/setWidth/setAsync/setSteps 链式
+    public void show(java.awt.Window owner, SubmitListener listener)
+}
+```
+SubmitListener 复用 AstFormDialog 的接口（同包可见）。
+
+四件均：组合层规范全项（后缀/单向/selfCheck RED-GREEN/文档页/demo 节/门禁 +4→162）；i18n 前缀 `shell.*`/`skeleton.*`/`formlist.*`（P4 零新键复用 formdialog.*）。
