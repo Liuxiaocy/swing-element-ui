@@ -1676,6 +1676,8 @@ public final class AstMessages {
         DEFAULTS.put("scatter.size", "大小");
         DEFAULTS.put("select.no-match", "无匹配数据");
         DEFAULTS.put("select.selected.count", "已选 {0} 项");
+        // 批七追加 P2（2026-10-05 AstSkeleton 骨架屏）：无障碍名（键前缀 skeleton.*）
+        DEFAULTS.put("skeleton.accessible.name", "加载中");
         DEFAULTS.put("spc.mr.ucl", "MR 上限");
         DEFAULTS.put("spc.mr.value", "移动极差");
         DEFAULTS.put("spc.xbar.lcl", "X̄ 下限");
@@ -2155,18 +2157,13 @@ public final class AstMessages {
         "demo.formdialog.steps-echo", "demo.formdialog.steps-hint",
     };
 
-<<<<<<< HEAD
-    /** i18n 批 20 新增键（3；批七 P1 AstShellPage 工作台壳：折叠钮 tooltip 双态 +
-     *  产品名默认值）：三包齐落断言用。 */
+    /** i18n 批 20 新增键（3+4；2026-10-05 批七合并：P1 AstShellPage 工作台壳 3 键
+     *  〔折叠 tooltip 双态 + 产品名默认〕+ P3 AstFormList 动态字段组 4 键〔组标题/
+     *  删除/添加/空态〕；P2 AstSkeleton 1 键随其分支、P4 FormDrawer 零新键复用
+     *  formdialog.*）：三包齐落断言用。 */
     private static final String[] BATCH20_KEYS = {
         "shell.collapse", "shell.expand", "shell.title.default",
-=======
-    /** i18n 批 20 新增键（4；2026-10-05 批七追加 P3 AstFormList 动态字段组——
-     *  组标题/删除/添加/空态；P4 AstFormDrawer 零新键复用 formdialog.*）：
-     *  三包齐落断言用（值锚点在 AstFormList.selfCheck ⑪ zh+en）。 */
-    private static final String[] BATCH20_KEYS = {
         "formlist.group-title", "formlist.remove", "formlist.add", "formlist.empty",
->>>>>>> feat/b7-forms
     };
 
     /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 四级取值链 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
