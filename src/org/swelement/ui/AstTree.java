@@ -45,6 +45,9 @@ import java.util.function.Function;
  */
 public class AstTree extends AstInteractiveComponent {
 
+    /** 当前行高（px，随档位 34/26/22；2026-10-05 实现合理性审查补充）。 */
+    public int getRowHeight() { return rowH; }
+
     /** 层级虚线连接线开关（评审批 D）：默认关闭（EP 默认无连接线）。 */
     private boolean showGuideLines = false;
 
@@ -959,7 +962,6 @@ public class AstTree extends AstInteractiveComponent {
      * 断言自检：null 根节点/监听器/节点参数的 IAE 契约、三层样例树的展开/折叠/
      * 选中与渲染像素。
      */
-    @Override
     protected void selfCheck() {
         // Constructor null guard
         boolean threw = false;

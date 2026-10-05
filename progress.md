@@ -446,3 +446,8 @@
 
 - [x] 批次（2026-10-05）：三层落地（Model.moveRow / Core 手势+视觉+门控 / Facade 回调）+ 合成手势自检 + 四主题 AA 像素断言。开发中发现两个实现缺陷（坐标换算/valueIsAdjusting 泄漏）当场修复。--all 全绿（167 + 32）。**AntD 变体对照表 6 大族全部全覆盖 ✅**。
 - 备注：虚拟滚动经分析确认为伪缺口——Swing JTable+JScrollPane 架构天然只绘可见行（渲染优化已内建），大数据量场景实际需求是分页装载（AstCrudPage DataLoader 已覆盖），无需额外实现。
+
+## 实现合理性审查修复（2026-10-05）✅ 完成（2026-10-05）
+
+- [x] 批次（2026-10-05）：六对象审查（Skeleton/TreeSelect/SearchInput/拖拽/枚举双轨/Select 换行）4 合理 0 不合理 → 5 项改进落地：SearchInput 基类、TreeSelect setSelected(Node)+行高 token 化、ScopedKeyCancel 提取、migration-guide 下线策略。--all 全绿（167 + 32）。
+- 备注：selfCheck 中 198 处 Thread.sleep 为测试方法基础设施性约束（确定性同步改造涉及全部自检，另行立项）；AnimatedPopup.suppressNextInvokerResizeRelocate 的 600ms 时间窗经审查确认有充分实机证据链支撑（demo 实测调用栈级联派生），不改。

@@ -1,6 +1,6 @@
 package org.swelement.ui;
 
-import org.swelement.framework.AstContainerComponent;
+import org.swelement.framework.AstAbstractComponent;
 import org.swelement.framework.util.AstMessages;
 
 import javax.swing.*;
@@ -36,7 +36,7 @@ import java.util.function.Consumer;
  *   search.setShowButton(false);                              // 无按钮模式（仅回车）
  * </pre>
  */
-public class AstSearchInput extends AstContainerComponent {
+public class AstSearchInput extends AstAbstractComponent {
 
     /** 内嵌输入框（带 SEARCH 前缀图标）。 */
     private final AstInput input;

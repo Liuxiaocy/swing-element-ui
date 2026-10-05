@@ -57,7 +57,7 @@ import java.util.function.Consumer;
  *       （getFormValue = getSelectedPath，setFormValue = setSelectedPath）</li>
  *   <li>触发框 AstSelect 同款输入框外观：fillBlank 底 + borderBase 圆角边框（展开时 2px 焦点
  *       描边）+ 右侧旋转 caret + 占位符 textPlaceholder 色；hover 且有选中时手绘 × 淡入，点击清空</li>
- *   <li>弹层 {@link AnimatedPopup}：与触发框同宽，高度按树 preferred 高（限高 300px 超出滚动）；
+ *   <li>弹层 {@link AnimatedPopup}：与触发框同宽，高度按树 preferred 高（限高 10 行×档位行高 超出滚动）；
  *       选中节点 / Esc / 点击弹层外部自动关闭（Esc 与外部点击由 AnimatedPopup 全局通道处理）</li>
  *   <li>Node → {@link AstTree.TreeNode} 转换：视图节点 userObject 回挂 Node 模型实例，
  *       选中路径按 label 从根逐级匹配（"/" 分隔）</li>
@@ -185,8 +185,9 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
 
     /** 默认宽度（与 AstSelect 同款 248）。 */
     private static final int DEFAULT_W = 248;
-    /** 弹层内树的最大高度（超出滚动；spec：限高 300px）。 */
-    private static final int MAX_POPUP_H = 300;
+    /** 弹层内树的最大高度（超出滚动；spec：限高 10 行×档位行高）。 */
+    /** 弹层内树的最大高度——按可见行数×档位行高推导（与 AstSelect MAX_VISIBLE_ROWS 口径对齐）。 */
+    private static final int MAX_VISIBLE_TREE_ROWS = 10;
     /** 触发框文字右侧预留（caret / 清空 × 绘制区）。 */
     private static final int ICON_RESERVE = 28;
 
@@ -348,7 +349,14 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
     /**
      * 清空选中（触发框回到占位文案；表单值回到 ""）。
      */
-    public void clearSelection() {
+        /** 按节点实例设置选中（身份写入口——不依赖 label 路径，label 含 "/" 时安全）。null 清空。 */
+    public void setSelected(Node node) {
+        if (node == null) { clearSelection(); return; }
+        applySelection(node);
+    }
+
+    /** 按路径清空选中。 */
+public void clearSelection() {
         applySelection(null);
     }
 
@@ -728,7 +736,7 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
             refreshView();
             treeScroll.setViewportView(tree);
             int treeH = tree.getPreferredSize().height;
-            treeScroll.setPreferredSize(new Dimension(w, Math.min(treeH, MAX_POPUP_H)));
+            treeScroll.setPreferredSize(new Dimension(w, Math.min(treeH, MAX_VISIBLE_TREE_ROWS * tree.getRowHeight())));
             cc.add(treeScroll, BorderLayout.CENTER);
         }
         cc.revalidate();
