@@ -23,8 +23,12 @@ import org.swelement.composite.AstCrudPage;
 import org.swelement.composite.AstDeviceMonitorView;
 import org.swelement.composite.AstFilterBar;
 import org.swelement.composite.AstFormDialog;
+import org.swelement.composite.AstFormDrawer;
+import org.swelement.composite.AstFormList;
 import org.swelement.composite.AstKpiBoard;
 import org.swelement.composite.AstMasterDetailView;
+import org.swelement.composite.AstShellPage;
+import org.swelement.composite.AstSkeleton;
 import org.swelement.composite.AstSpcAnalysisPage;
 import org.swelement.composite.AstTraceabilityView;
 import org.swelement.composite.AstWorkOrderReportPage;
@@ -858,6 +862,15 @@ public class ComponentShowcase {
                 new Supplier<JComponent>() { public JComponent get() { return demoBomExplorerView(); } });
         reg(CAT_COMPOSITE, "AstTraceabilityView", AstMessages.get("demo.component.traceability"), AstMessages.get("demo.keywords.traceability"),
                 new Supplier<JComponent>() { public JComponent get() { return demoTraceabilityView(); } });
+        // 批七收尾（2026-10-05）：工作台壳 + 骨架屏 + 动态字段组 + 抽屉表单四节
+        reg(CAT_COMPOSITE, "AstShellPage", AstMessages.get("demo.component.shellpage"), AstMessages.get("demo.keywords.shellpage"),
+                new Supplier<JComponent>() { public JComponent get() { return demoShellPage(); } });
+        reg(CAT_COMPOSITE, "AstSkeleton", AstMessages.get("demo.component.skeleton"), AstMessages.get("demo.keywords.skeleton"),
+                new Supplier<JComponent>() { public JComponent get() { return demoSkeleton(); } });
+        reg(CAT_COMPOSITE, "AstFormList", AstMessages.get("demo.component.formlist"), AstMessages.get("demo.keywords.formlist"),
+                new Supplier<JComponent>() { public JComponent get() { return demoFormList(); } });
+        reg(CAT_COMPOSITE, "AstFormDrawer", AstMessages.get("demo.component.formdrawer"), AstMessages.get("demo.keywords.formdrawer"),
+                new Supplier<JComponent>() { public JComponent get() { return demoFormDrawer(); } });
 
         // ---------- 布局 ----------
         // 布局体系（P1 原语 + P2 结构/模板）实景页：一页四节由 AstSection 组织——
@@ -4948,6 +4961,278 @@ public class ComponentShowcase {
                         "2026-09-27", AstTraceabilityView.Kind.INCOMING));
     }
 
+    /**
+     * 聚合组件页（AstShellPage 工作台壳，组合层 composite 包，批七收尾 2026-10-05）：
+     * 三组菜单树——仪表盘[概览+设备] / 生产[工单列表+报工] / 质量[SPC]（面包屑三级 =
+     * 产品名›组›页；子页以简单 JLabel / 表格示意，不嵌其它 demo）；顶栏产品名
+     * 「SW Element MES」+ setUserArea（AstAvatar 头像 + 退出按钮示意）；折叠切换演示
+     * （宽版竖向菜单 ↔ 图标列）；onPageChanged 回显当前页——壳内每页页头自带面包屑
+     * 随换页刷新（setItems 整表重建）。
+     */
+    private static JComponent demoShellPage() {
+        final AstShellPage shell = new AstShellPage();
+        shell.setTitle("SW Element MES");                      // 顶栏产品名 = 面包屑根（中性产品名不翻译）
+        JPanel userArea = row(null,
+                new AstAvatar('李', 28, AstAvatar.AvatarShape.CIRCLE),
+                new AstButton(AstMessages.get("demo.shell.logout")));
+        shell.setUserArea(userArea);
+        final JLabel pageEcho = lbl(AstMessages.getFmt("demo.shell.page-echo", "dash.overview"));
+        shell.setOnPageChanged(new Consumer<String>() {        // 先挂回调：setNav 自动落首叶即触发一次
+            public void accept(String id) { pageEcho.setText(AstMessages.getFmt("demo.shell.page-echo", id)); }
+        });
+        shell.setNav(Arrays.asList(
+                new AstShellPage.NavItem("dash", AstMessages.get("demo.shell.nav-dashboard"), null)
+                        .child(new AstShellPage.NavItem("dash.overview", AstMessages.get("demo.shell.nav-overview"),
+                                lbl(AstMessages.get("demo.shell.page-overview"))))
+                        .child(new AstShellPage.NavItem("dash.devices", AstMessages.get("demo.shell.nav-devices"),
+                                lbl(AstMessages.get("demo.shell.page-devices")))),
+                new AstShellPage.NavItem("prod", AstMessages.get("demo.shell.nav-production"), null)
+                        .child(new AstShellPage.NavItem("prod.orders", AstMessages.get("demo.shell.nav-orders"),
+                                shellOrdersTable()))
+                        .child(new AstShellPage.NavItem("prod.report", AstMessages.get("demo.shell.nav-report"),
+                                lbl(AstMessages.get("demo.shell.page-report")))),
+                new AstShellPage.NavItem("quality", AstMessages.get("demo.shell.nav-quality"), null)
+                        .child(new AstShellPage.NavItem("quality.spc", AstMessages.get("demo.shell.nav-spc"),
+                                lbl(AstMessages.get("demo.shell.page-spc"))))));
+        final AstButton collapseBtn = new AstButton(AstMessages.get("demo.shell.collapse"));
+        collapseBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                shell.setCollapsed(!shell.isCollapsed());
+            }
+        });
+        fixed(shell, 880, 560);
+        JPanel p = vstack();
+        p.add(section(AstMessages.get("demo.shell.section"),
+                row(null, lblWrap(AstMessages.get("demo.shell.hint-nav"))),
+                row(null, shell),
+                row(null, lbl(AstMessages.get("demo.shell.hint-collapse"))),
+                row(null, lbl(AstMessages.get("demo.shell.hint-userarea"))),
+                row(null, lblWrap(AstMessages.get("demo.shell.hint-echo"))),
+                row(AstMessages.get("demo.common.ops"), collapseBtn, pageEcho)
+        ));
+        return p;
+    }
+
+    /** 工作台壳演示「工单列表」子页：普通 JTable 两列三行示意（任务书口径——子页简单
+     *  JLabel/表格示意即可，不嵌其它 demo 件）。 */
+    private static JComponent shellOrdersTable() {
+        return new JScrollPane(new javax.swing.JTable(new Object[][]{
+                {"WO-2026-0448", AstMessages.get("demo.shell.order-status-run")},
+                {"WO-2026-0451", AstMessages.get("demo.shell.order-status-wait")},
+                {"WO-2026-0455", AstMessages.get("demo.shell.order-status-done")}},
+                new String[]{AstMessages.get("demo.shell.order-col-no"),
+                        AstMessages.get("demo.shell.order-col-status")}));
+    }
+
+    /**
+     * 聚合组件页（AstSkeleton 骨架屏，组合层 composite 包，批七收尾 2026-10-05）：
+     * 六型各一（TEXT(3)/TITLE/AVATAR/CARD/TABLE(4)/LIST(3)）+「显示骨架 / 显示数据」
+     * 按钮对——同一区域 CardLayout 双卡互换（TABLE 骨架 ↔ 设备清单真内容），加载
+     * 占位语义演示（数据未就绪占位、就绪后业务方换装）。
+     */
+    private static JComponent demoSkeleton() {
+        JComponent kinds = row(null,
+                AstSkeleton.of(AstSkeleton.Kind.TEXT, 3),
+                AstSkeleton.of(AstSkeleton.Kind.TITLE, 1),
+                AstSkeleton.of(AstSkeleton.Kind.AVATAR, 1),
+                AstSkeleton.of(AstSkeleton.Kind.CARD, 3),
+                AstSkeleton.of(AstSkeleton.Kind.TABLE, 4),
+                AstSkeleton.of(AstSkeleton.Kind.LIST, 3));
+        final JPanel host = new JPanel(new CardLayout());
+        host.setOpaque(false);
+        host.add(AstSkeleton.of(AstSkeleton.Kind.TABLE, 4), "skeleton");
+        host.add(skeletonRealData(), "data");
+        final AstButton skelBtn = new AstButton(AstMessages.get("demo.skeleton.to-skeleton"));
+        skelBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                ((CardLayout) host.getLayout()).show(host, "skeleton");
+            }
+        });
+        final AstButton dataBtn = new AstButton(AstMessages.get("demo.skeleton.to-data"), AstButton.Type.PRIMARY, false);
+        dataBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                ((CardLayout) host.getLayout()).show(host, "data");
+            }
+        });
+        JPanel p = vstack();
+        p.add(section(AstMessages.get("demo.skeleton.section"),
+                row(null, lblWrap(AstMessages.get("demo.skeleton.hint-kinds"))),
+                kinds,
+                row(null, lbl(AstMessages.get("demo.skeleton.hint-pulse"))),
+                row(null, lblWrap(AstMessages.get("demo.skeleton.hint-toggle"))),
+                row(null, host),
+                row(AstMessages.get("demo.common.ops"), skelBtn, dataBtn)
+        ));
+        return p;
+    }
+
+    /** 骨架屏演示真内容卡：设备清单（标题 + 三行数据标签；四边距 spaceMd 与 TABLE
+     *  骨架内边距同 token，互换时视觉对位）。 */
+    private static JComponent skeletonRealData() {
+        int pad = Space.MD.resolve(ThemeManager.getCurrent());
+        JPanel p = new JPanel(new GridLayout(0, 1, 0, Space.SM.resolve(ThemeManager.getCurrent())));
+        p.setOpaque(false);
+        p.setBorder(new EmptyBorder(pad, pad, pad, pad));
+        JLabel title = lbl(AstMessages.get("demo.skeleton.data-title"));
+        title.setFont(ThemeManager.getCurrent().getFontBase().deriveFont(Font.BOLD));
+        title.setForeground(ThemeManager.getCurrent().getTextPrimary());
+        p.add(title);
+        p.add(lbl(AstMessages.get("demo.skeleton.data-row-1")));
+        p.add(lbl(AstMessages.get("demo.skeleton.data-row-2")));
+        p.add(lbl(AstMessages.get("demo.skeleton.data-row-3")));
+        return p;
+    }
+
+    /**
+     * 聚合组件页（AstFormList 动态字段组，组合层 composite 包，批七收尾 2026-10-05）：
+     * 「联系方式」组（类型 SELECT + 号码 TEXT 必填）；setValues 预填 2 组（演示编辑
+     * 回填）；底部「添加」/ 组头「删除」实操（删除后序号自动重排 1..N）；「收集值」
+     * 按钮回显 getValues 按组收集结果。
+     */
+    private static JComponent demoFormList() {
+        final String typeL = AstMessages.get("demo.formlist.field-type");
+        final String phoneL = AstMessages.get("demo.formlist.field-phone");
+        final AstFormList list = new AstFormList(AstMessages.get("demo.formlist.group-label"),
+                new AstFormList.GroupSpec(
+                        new AstDynamicForm.FieldSpec(typeL, AstDynamicForm.InputType.SELECT)
+                                .options(AstMessages.get("demo.formlist.type-mobile"),
+                                        AstMessages.get("demo.formlist.type-tel"),
+                                        AstMessages.get("demo.formlist.type-email")),
+                        new AstDynamicForm.FieldSpec(phoneL, AstDynamicForm.InputType.TEXT).required(true)));
+        List<Map<String, String>> preset = new ArrayList<Map<String, String>>();
+        Map<String, String> g1 = new LinkedHashMap<String, String>();
+        g1.put(typeL, AstMessages.get("demo.formlist.type-mobile"));
+        g1.put(phoneL, "138-0013-8000");                       // 号码为业务数据不翻译
+        Map<String, String> g2 = new LinkedHashMap<String, String>();
+        g2.put(typeL, AstMessages.get("demo.formlist.type-tel"));
+        g2.put(phoneL, "0571-8765-4321");
+        preset.add(g1);
+        preset.add(g2);
+        list.setValues(preset);                                // 预填 2 组（不足补建 + 逐组回填）
+        final JLabel echo = lbl(AstMessages.get("demo.formlist.echo-init"));
+        final AstButton collectBtn = new AstButton(AstMessages.get("demo.formlist.collect"), AstButton.Type.PRIMARY, false);
+        collectBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                List<Map<String, String>> vals = list.getValues();
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < vals.size(); i++) {
+                    if (i > 0) sb.append("；");
+                    sb.append(typeL).append("=").append(vals.get(i).get(typeL))
+                            .append(", ").append(phoneL).append("=").append(vals.get(i).get(phoneL));
+                }
+                echo.setText(AstMessages.getFmt("demo.formlist.collected",
+                        String.valueOf(vals.size()), sb.toString()));
+            }
+        });
+        JPanel p = vstack();
+        p.add(section(AstMessages.get("demo.formlist.section"),
+                row(null, lblWrap(AstMessages.get("demo.formlist.hint"))),
+                row(null, list),
+                row(null, lbl(AstMessages.get("demo.formlist.hint-collect"))),
+                row(AstMessages.get("demo.common.ops"), collectBtn, echo)
+        ));
+        return p;
+    }
+
+    /**
+     * 聚合组件页（AstFormDrawer 抽屉表单，组合层 composite 包，批七收尾 2026-10-05）：
+     * 「抽屉编辑」按钮打开两字段表单（名称必填 + 数量默认 18）；三路 echo——提交
+     * （SubmitListener 回显值并关抽屉）/ 校验失败（确定按钮追加 listener 读卡片内
+     * AstDynamicForm 错误表——闸先行、失败保抽屉时错误非空）/ Esc·×·取消（宿主
+     * GlassPane 容器监听：卡片被摘除且未提交 → AstDrawer 既有关闭契约不回调）。
+     */
+    private static JComponent demoFormDrawer() {
+        final String nameL = AstMessages.get("demo.formdrawer.field-name");
+        final String qtyL = AstMessages.get("demo.formdrawer.field-qty");
+        final JLabel echo = lbl(AstMessages.get("demo.formdrawer.echo-init"));
+        final AstButton openBtn = new AstButton(AstMessages.get("demo.formdrawer.open-btn"), AstButton.Type.PRIMARY, false);
+        final java.awt.event.ContainerListener[] cancelWatch = {null};   // 每 show 会话一个，重开先摘旧
+        openBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                final Window owner = ownerOf(openBtn);
+                final boolean[] submitted = {false};
+                new AstFormDrawer(AstMessages.get("demo.formdrawer.title"),
+                        new AstDynamicForm.FieldSpec(nameL, AstDynamicForm.InputType.TEXT).required(true),
+                        new AstDynamicForm.FieldSpec(qtyL, AstDynamicForm.InputType.NUMBER).defaultValue("18"))
+                        .show(owner, new AstFormDialog.SubmitListener() {
+                            public boolean onSubmit(Map<String, String> values) {
+                                submitted[0] = true;            // 先置位：后续卡片摘除不判为取消
+                                echo.setText(AstMessages.getFmt("demo.formdrawer.echo-submitted",
+                                        values.get(nameL), values.get(qtyL)));
+                                return true;                    // true → 滑出关抽屉
+                            }
+                        });
+                // 校验失败路：确定（PRIMARY）按钮追加 listener——校验闸先行（失败置错误行保抽屉），
+                // 本 listener 后行读错误表；成功路 submitted 已置位不误报
+                final AstDynamicForm form = findFormInDrawer(owner);
+                AstButton ok = findDialogPrimaryButton(owner);
+                if (form != null && ok != null) {
+                    ok.addActionListener(new java.awt.event.ActionListener() {
+                        public void actionPerformed(java.awt.event.ActionEvent ev) {
+                            if (!submitted[0] && !form.getErrors().isEmpty()) {
+                                echo.setText(AstMessages.get("demo.formdrawer.echo-invalid"));
+                            }
+                        }
+                    });
+                }
+                // 取消路（Esc / × / 取消按钮 / 点遮罩）：AstDrawer 既有关闭契约不回调 onSubmit——
+                // GlassPane 容器监听兜底侦测：抽屉卡片不在宿主且未提交 → 取消收场
+                Component gpRaw = (owner instanceof javax.swing.RootPaneContainer)
+                        ? ((javax.swing.RootPaneContainer) owner).getGlassPane() : null;
+                if (gpRaw instanceof Container) {
+                    final Container gp = (Container) gpRaw;
+                    if (cancelWatch[0] != null) gp.removeContainerListener(cancelWatch[0]);
+                    cancelWatch[0] = new java.awt.event.ContainerAdapter() {
+                        public void componentRemoved(java.awt.event.ContainerEvent ev) {
+                            if (submitted[0]) return;
+                            if (findDrawerCardIn(owner) == null) {
+                                echo.setText(AstMessages.get("demo.formdrawer.echo-cancel"));
+                            }
+                        }
+                    };
+                    gp.addContainerListener(cancelWatch[0]);
+                }
+            }
+        });
+        JPanel p = vstack();
+        p.add(section(AstMessages.get("demo.formdrawer.section"),
+                row(null, lblWrap(AstMessages.get("demo.formdrawer.hint"))),
+                row(AstMessages.get("demo.common.ops"), openBtn, echo)
+        ));
+        return p;
+    }
+
+    /** FormDrawer 演示：宿主 GlassPane 子树 BFS 定位 AstDrawer 卡片（DrawerPanel 为
+     *  ui 包包私有类，按类名匹配——AstFormDrawer.findDrawerCard 同范式）。 */
+    private static JComponent findDrawerCardIn(Window owner) {
+        if (!(owner instanceof javax.swing.RootPaneContainer)) return null;
+        Component gp = ((javax.swing.RootPaneContainer) owner).getGlassPane();
+        if (!(gp instanceof Container)) return null;
+        java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+        q.add(gp);
+        while (!q.isEmpty()) {
+            Component c = q.poll();
+            if ("org.swelement.ui.AstDrawer$DrawerPanel".equals(c.getClass().getName())) return (JComponent) c;
+            if (c instanceof Container) for (Component ch : ((Container) c).getComponents()) q.add(ch);
+        }
+        return null;
+    }
+
+    /** FormDrawer 演示：抽屉卡片子树 BFS 定位 AstDynamicForm（校验失败路读错误表用）。 */
+    private static AstDynamicForm findFormInDrawer(Window owner) {
+        if (!(owner instanceof javax.swing.RootPaneContainer)) return null;
+        Component gp = ((javax.swing.RootPaneContainer) owner).getGlassPane();
+        if (!(gp instanceof Container)) return null;
+        java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+        q.add(gp);
+        while (!q.isEmpty()) {
+            Component c = q.poll();
+            if (c instanceof AstDynamicForm) return (AstDynamicForm) c;
+            if (c instanceof Container) for (Component ch : ((Container) c).getComponents()) q.add(ch);
+        }
+        return null;
+    }
+
     private static JComponent demoCollapse() {
         JPanel p = vstack();
         // 高度自适应（用户反馈 2026-09-27「所有面板都展开后，展开面板高度自动减小，内容被截断」）：
@@ -7683,6 +7968,11 @@ public class ComponentShowcase {
                             {"AstWorkOrderReportPage", "报工"}, {"AstWorkOrderReportPage", "工位"},
                             {"AstBomExplorerView", "BOM"}, {"AstBomExplorerView", "物料清单"},
                             {"AstTraceabilityView", "追溯"}, {"AstTraceabilityView", "谱系"},
+                            // 组合层批七收尾 demo（2026-10-05）：工作台壳/骨架屏/动态字段组/抽屉表单四 Entry 关键词可检出
+                            {"AstShellPage", "工作台"}, {"AstShellPage", "折叠"},
+                            {"AstSkeleton", "骨架"}, {"AstSkeleton", "占位"},
+                            {"AstFormList", "字段组"}, {"AstFormList", "联系方式"},
+                            {"AstFormDrawer", "抽屉"}, {"AstFormDrawer", "校验"},
                     };
                     for (String[] hit : newEntryHits) {
                         Entry ne = findEntry(hit[0]);
@@ -7709,6 +7999,14 @@ public class ComponentShowcase {
                     assert navPositions.containsKey("AstBomExplorerView") : "搜索「BOM 浏览」应命中 AstBomExplorerView（聚合组件分类）";
                     buildMenu("批次追溯");
                     assert navPositions.containsKey("AstTraceabilityView") : "搜索「批次追溯」应命中 AstTraceabilityView（聚合组件分类）";
+                    buildMenu("工作台壳");
+                    assert navPositions.containsKey("AstShellPage") : "搜索「工作台壳」应命中 AstShellPage（聚合组件分类）";
+                    buildMenu("骨架屏");
+                    assert navPositions.containsKey("AstSkeleton") : "搜索「骨架屏」应命中 AstSkeleton（聚合组件分类）";
+                    buildMenu("动态字段组");
+                    assert navPositions.containsKey("AstFormList") : "搜索「动态字段组」应命中 AstFormList（聚合组件分类）";
+                    buildMenu("抽屉表单");
+                    assert navPositions.containsKey("AstFormDrawer") : "搜索「抽屉表单」应命中 AstFormDrawer（聚合组件分类）";
                     buildMenu("");                         // 恢复全量导航键（⑤ 重建菜单会再次覆盖）
 
                     // ---- ② 根骨架 + 宿主窗口（ProgressOverlay 需要 JLayeredPane 祖先）----

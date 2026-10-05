@@ -443,6 +443,8 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.float-field", "浮动标签输入框");
         DEFAULTS.put("demo.component.form", "表单");
         DEFAULTS.put("demo.component.formdialog", "弹窗表单");
+        DEFAULTS.put("demo.component.formdrawer", "抽屉表单");
+        DEFAULTS.put("demo.component.formlist", "动态字段组");
         DEFAULTS.put("demo.component.funnel", "漏斗图");
         DEFAULTS.put("demo.component.gantt", "甘特图");
         DEFAULTS.put("demo.component.gauge", "仪表盘");
@@ -475,6 +477,8 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.scatter", "散点图");
         DEFAULTS.put("demo.component.segmented", "分段控制器");
         DEFAULTS.put("demo.component.select", "选择器");
+        DEFAULTS.put("demo.component.shellpage", "工作台壳");
+        DEFAULTS.put("demo.component.skeleton", "骨架屏");
         DEFAULTS.put("demo.component.slider", "滑动输入条");
         DEFAULTS.put("demo.component.sparkline", "迷你图");
         DEFAULTS.put("demo.component.spcpage", "SPC 分析页");
@@ -748,6 +752,30 @@ public final class AstMessages {
         DEFAULTS.put("demo.formdialog.step-confirm", "确认提交");
         DEFAULTS.put("demo.formdialog.steps-echo", "分步提交：{0} × {1}");
         DEFAULTS.put("demo.formdialog.steps-hint", "分步模式（V2-4）：setSteps 两步（基本信息/确认提交）——FieldSpec.step 标记归组；「下一步」逐步校验、末步提交走既有 onSubmit 契约（首错落非当前步自动跳回）");
+        // 抽屉表单演示节（AstFormDrawer；批七收尾 2026-10-05）
+        DEFAULTS.put("demo.formdrawer.section", "抽屉表单（FormDialog 同构契约 · 右侧滑出 · 提交/校验/Esc 三路）");
+        DEFAULTS.put("demo.formdrawer.hint", "「抽屉编辑」打开两字段表单（名称必填 + 数量默认 18）：提交 → 回显值并关抽屉；名称留空提交 → 校验失败保抽屉（首错聚焦 + 错误行）；Esc / × / 取消 → 关闭不回调（取消路回显）。与 AstFormDialog 完全同构（Spec / SubmitListener / setAsync / setSteps 复用），仅承载从居中弹窗换右侧抽屉（宽度 setWidth 钳制 [240, 宿主宽×0.6]）");
+        DEFAULTS.put("demo.formdrawer.open-btn", "抽屉编辑");
+        DEFAULTS.put("demo.formdrawer.title", "编辑物料（抽屉）");
+        DEFAULTS.put("demo.formdrawer.field-name", "名称");
+        DEFAULTS.put("demo.formdrawer.field-qty", "数量");
+        DEFAULTS.put("demo.formdrawer.echo-init", "提交 / 校验失败 / Esc 三路回显区");
+        DEFAULTS.put("demo.formdrawer.echo-submitted", "提交：{0} × {1}（返回 true → 关抽屉）");
+        DEFAULTS.put("demo.formdrawer.echo-invalid", "校验失败：名称必填——抽屉保持打开，首错聚焦");
+        DEFAULTS.put("demo.formdrawer.echo-cancel", "已取消（Esc / × / 取消路径，不回调 onSubmit）");
+        // 动态字段组演示节（AstFormList；批七收尾 2026-10-05）
+        DEFAULTS.put("demo.formlist.section", "动态字段组（GroupSpec 模板 · 组增删 · 序号重排 · 收集/回填）");
+        DEFAULTS.put("demo.formlist.hint", "「联系方式」组 = 类型 SELECT + 号码 TEXT（必填）；组头部「删除」直接删（V1 无确认——业务可继承 removeGroup 前置拦截）；删除后序号自动重排 1..N");
+        DEFAULTS.put("demo.formlist.hint-collect", "「收集值」经 getValues 按组收集（每组 标签 → 值串）；预填 2 组经 setValues 先对齐组数再逐组回填（编辑场景）");
+        DEFAULTS.put("demo.formlist.group-label", "联系方式");
+        DEFAULTS.put("demo.formlist.field-type", "类型");
+        DEFAULTS.put("demo.formlist.field-phone", "号码");
+        DEFAULTS.put("demo.formlist.type-mobile", "手机");
+        DEFAULTS.put("demo.formlist.type-tel", "座机");
+        DEFAULTS.put("demo.formlist.type-email", "邮箱");
+        DEFAULTS.put("demo.formlist.collect", "收集值");
+        DEFAULTS.put("demo.formlist.collected", "{0} 组：{1}");
+        DEFAULTS.put("demo.formlist.echo-init", "点击「收集值」回显 getValues");
         DEFAULTS.put("demo.icon.all", "全部图标（{0} 枚 · 每行 10 枚 · 中文名对照）");
         DEFAULTS.put("demo.icon.arrow-down", "向下箭头");
         DEFAULTS.put("demo.icon.arrow-left", "向左箭头");
@@ -905,6 +933,8 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.float-field", "float field 浮动标签输入");
         DEFAULTS.put("demo.keywords.form", "form 表单 校验 validate rule");
         DEFAULTS.put("demo.keywords.formdialog", "form dialog 弹窗表单 校验 提交 异步 回填 保窗");
+        DEFAULTS.put("demo.keywords.formdrawer", "form drawer DrawerForm 抽屉表单 抽屉 滑出 编辑 校验 Esc setWidth setAsync");
+        DEFAULTS.put("demo.keywords.formlist", "form list 动态字段组 联系方式 组 addGroup removeGroup getValues setValues GroupSpec 模板 序号");
         DEFAULTS.put("demo.keywords.funnel", "funnel chart 漏斗图 转化");
         DEFAULTS.put("demo.keywords.gantt", "gantt chart 甘特图 工序 排程 工单 进度 当前线");
         DEFAULTS.put("demo.keywords.gauge", "gauge chart 仪表盘 进度 阈值");
@@ -937,6 +967,8 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.scatter", "scatter chart 散点图 气泡 bubble brush 框选 双轴");
         DEFAULTS.put("demo.keywords.segmented", "segmented 分段控制器 segment");
         DEFAULTS.put("demo.keywords.select", "select 选择器 下拉 multiple filterable");
+        DEFAULTS.put("demo.keywords.shellpage", "shell page 工作台 壳 顶栏 折叠 侧栏 面包屑 setNav showPage setUserArea setCollapsed NavItem");
+        DEFAULTS.put("demo.keywords.skeleton", "skeleton 骨架屏 占位 加载 placeholder TEXT TITLE AVATAR CARD TABLE LIST of Kind setRows 呼吸");
         DEFAULTS.put("demo.keywords.slider", "slider 滑块 滑杆 滑动输入条");
         DEFAULTS.put("demo.keywords.sparkline", "sparkline chart 迷你图 走势 趋势线 sparkbar");
         DEFAULTS.put("demo.keywords.spcpage", "spc analysis page 判异 规格限 模式切换 过程能力 Cp Cpk 工作台");
@@ -1254,6 +1286,43 @@ public final class AstMessages {
         DEFAULTS.put("demo.slider.echo-init", "送丝速度：40");
         DEFAULTS.put("demo.slider.section", "滑块（正常 / 禁用）");
         DEFAULTS.put("demo.slider.tip", "拖动滑块，addChangeListener 实时回显（高频回调轻量刷新）");
+        // 工作台壳演示节（AstShellPage；批七收尾 2026-10-05。产品名「SW Element MES」/工单号为中性数据不翻译）
+        DEFAULTS.put("demo.shell.section", "工作台壳（顶栏产品名 + userArea · 可折叠侧栏 · 面包屑随页刷新 · setNav 三组树）");
+        DEFAULTS.put("demo.shell.hint-nav", "侧栏菜单 = setNav 三组六叶（仪表盘 › 概览/设备、生产 › 工单列表/报工、质量 › SPC）；点击叶子换页——内容栈换卡、菜单选中联动（含自动展开父组）");
+        DEFAULTS.put("demo.shell.hint-collapse", "折叠钮（或「折叠/展开侧栏」按钮）切换双态侧栏：宽版 200px 竖向菜单 ↔ 折叠 32px 图标列（图标列点组节点回展宽版）");
+        DEFAULTS.put("demo.shell.hint-userarea", "顶栏右区 setUserArea 自备：AstAvatar 头像 + 退出按钮示意；产品名经 setTitle（面包屑根同步刷新）");
+        DEFAULTS.put("demo.shell.hint-echo", "onPageChanged 仅页 id 实际变化时触发（同 id 重复 showPage 不触发）；每页页头自带面包屑（根 = 产品名 + 菜单树路径逐级），随换页整表刷新");
+        DEFAULTS.put("demo.shell.collapse", "折叠/展开侧栏");
+        DEFAULTS.put("demo.shell.logout", "退出");
+        DEFAULTS.put("demo.shell.page-echo", "当前页：{0}");
+        DEFAULTS.put("demo.shell.nav-dashboard", "仪表盘");
+        DEFAULTS.put("demo.shell.nav-overview", "概览");
+        DEFAULTS.put("demo.shell.nav-devices", "设备");
+        DEFAULTS.put("demo.shell.nav-production", "生产");
+        DEFAULTS.put("demo.shell.nav-orders", "工单列表");
+        DEFAULTS.put("demo.shell.nav-report", "报工");
+        DEFAULTS.put("demo.shell.nav-quality", "质量");
+        DEFAULTS.put("demo.shell.nav-spc", "SPC");
+        DEFAULTS.put("demo.shell.page-overview", "概览页内容（示意）：三线 OEE 92.4% · 今日产量 1,286 件 · 直通率 96.1%");
+        DEFAULTS.put("demo.shell.page-devices", "设备页内容（示意）：CNC-01 运行中 · CNC-02 待机 · 热处理炉升温中");
+        DEFAULTS.put("demo.shell.page-report", "报工页内容（示意）：甲班已报 3 笔 · 合格 214 / 不良 5");
+        DEFAULTS.put("demo.shell.page-spc", "SPC 页内容（示意）：Cpk 1.42 · 连续 25 点无判异");
+        DEFAULTS.put("demo.shell.order-col-no", "工单号");
+        DEFAULTS.put("demo.shell.order-col-status", "状态");
+        DEFAULTS.put("demo.shell.order-status-run", "加工中");
+        DEFAULTS.put("demo.shell.order-status-wait", "待开工");
+        DEFAULTS.put("demo.shell.order-status-done", "已完结");
+        // 骨架屏演示节（AstSkeleton；批七收尾 2026-10-05）
+        DEFAULTS.put("demo.skeleton.section", "骨架屏（六型灰块 · 呼吸占位 · 数据 ↔ 骨架切换）");
+        DEFAULTS.put("demo.skeleton.hint-kinds", "六型各一：TEXT(3) 文本条 / TITLE 标题条（50% 宽）/ AVATAR 单圆 / CARD 卡片壳 / TABLE(4) 表头 + 斑马行 / LIST(3) 头像 + 双条；行数经 of(Kind, rows) 或 setRows 调整");
+        DEFAULTS.put("demo.skeleton.hint-pulse", "呼吸动画：alpha 0.55↔1.0 往返（|sin| 映射，周期边界连续无跳变）；全局禁动画时静态 0.85；宿主隐藏时零帧驱动（showingGate）");
+        DEFAULTS.put("demo.skeleton.hint-toggle", "加载占位语义：同一区域「显示骨架 / 显示数据」互换——数据未就绪时占位、就绪后由业务方换装真实内容（V1 无 loading→内容切换封装）");
+        DEFAULTS.put("demo.skeleton.to-skeleton", "显示骨架");
+        DEFAULTS.put("demo.skeleton.to-data", "显示数据");
+        DEFAULTS.put("demo.skeleton.data-title", "设备清单（真实数据）");
+        DEFAULTS.put("demo.skeleton.data-row-1", "CNC-01 · 运行中 · 主轴 8,400 rpm");
+        DEFAULTS.put("demo.skeleton.data-row-2", "CNC-02 · 待机 · 无报警");
+        DEFAULTS.put("demo.skeleton.data-row-3", "热处理炉 · 升温中 · 612 ℃");
         // SPC 分析页（AstSpcAnalysisPage；模式 / 规则 / 规格限为 SPC 标准记号不翻译）
         DEFAULTS.put("demo.spcpage.section", "SPC 质量分析工作台（30 点样本 · 三模式切换 · 规格限参考线 · 判异清单 + 过程能力联动）");
         DEFAULTS.put("demo.spcpage.hint-mode", "顶部分段切换 I-MR ↔ X̄-R ↔ I：切换自身先解除互斥轴再落地（全程无 IAE）；X̄-R 默认子组 n=5（30 点恰 6 组）");
@@ -2166,6 +2235,42 @@ public final class AstMessages {
         "formlist.group-title", "formlist.remove", "formlist.add", "formlist.empty",
     };
 
+    /** i18n 批 21 新增键（65；2026-10-05 批七收尾 demo：聚合分类四节——P1 AstShellPage
+     *  工作台壳 27 键〔component/keywords + section/4 hints + 折叠·退出·页回显 + 三组
+     *  菜单 8 名 + 四子页示意 4 + 工单表格 5〕+ P2 AstSkeleton 骨架屏 12 键〔六型行 +
+     *  呼吸 + 数据↔骨架切换 + 真内容 4〕+ P3 AstFormList 动态字段组 14 键〔模板/收集/
+     *  预填 + 类型三选 + 字段 2〕+ P4 AstFormDrawer 抽屉表单 12 键〔三路 echo + 两字段
+     *  + 打开按钮〕；FormDrawer 组件键零新增复用 formdialog.*，本批全为 demo.* 键）：
+     *  三包齐落断言用。 */
+    private static final String[] BATCH21_KEYS = {
+        "demo.component.shellpage", "demo.keywords.shellpage",
+        "demo.shell.section", "demo.shell.hint-nav", "demo.shell.hint-collapse",
+        "demo.shell.hint-userarea", "demo.shell.hint-echo",
+        "demo.shell.collapse", "demo.shell.logout", "demo.shell.page-echo",
+        "demo.shell.nav-dashboard", "demo.shell.nav-overview", "demo.shell.nav-devices",
+        "demo.shell.nav-production", "demo.shell.nav-orders", "demo.shell.nav-report",
+        "demo.shell.nav-quality", "demo.shell.nav-spc",
+        "demo.shell.page-overview", "demo.shell.page-devices",
+        "demo.shell.page-report", "demo.shell.page-spc",
+        "demo.shell.order-col-no", "demo.shell.order-col-status",
+        "demo.shell.order-status-run", "demo.shell.order-status-wait", "demo.shell.order-status-done",
+        "demo.component.skeleton", "demo.keywords.skeleton",
+        "demo.skeleton.section", "demo.skeleton.hint-kinds", "demo.skeleton.hint-pulse",
+        "demo.skeleton.hint-toggle", "demo.skeleton.to-skeleton", "demo.skeleton.to-data",
+        "demo.skeleton.data-title", "demo.skeleton.data-row-1",
+        "demo.skeleton.data-row-2", "demo.skeleton.data-row-3",
+        "demo.component.formlist", "demo.keywords.formlist",
+        "demo.formlist.section", "demo.formlist.hint", "demo.formlist.hint-collect",
+        "demo.formlist.group-label", "demo.formlist.field-type", "demo.formlist.field-phone",
+        "demo.formlist.type-mobile", "demo.formlist.type-tel", "demo.formlist.type-email",
+        "demo.formlist.collect", "demo.formlist.collected", "demo.formlist.echo-init",
+        "demo.component.formdrawer", "demo.keywords.formdrawer",
+        "demo.formdrawer.section", "demo.formdrawer.hint", "demo.formdrawer.open-btn",
+        "demo.formdrawer.title", "demo.formdrawer.field-name", "demo.formdrawer.field-qty",
+        "demo.formdrawer.echo-init", "demo.formdrawer.echo-submitted",
+        "demo.formdrawer.echo-invalid", "demo.formdrawer.echo-cancel",
+    };
+
     /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 四级取值链 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
     public static void main(String[] args) {
         // ① zh 默认值（基础包 = zh-CN 内容）
@@ -2354,6 +2459,18 @@ public final class AstMessages {
                 : "zh shell.expand=" + get("shell.expand");
         assert "中后台工作台".equals(get("shell.title.default"))
                 : "zh shell.title.default=" + get("shell.title.default");
+        // 批 21 锚点（批七收尾 demo：聚合分类四节中文名 + 两处参数化回显）
+        assert "工作台壳".equals(get("demo.component.shellpage"))
+                : "zh demo.component.shellpage=" + get("demo.component.shellpage");
+        assert "抽屉表单".equals(get("demo.component.formdrawer"))
+                : "zh demo.component.formdrawer=" + get("demo.component.formdrawer");
+        assert "当前页：prod.orders".equals(getFmt("demo.shell.page-echo", "prod.orders"))
+                : "zh demo.shell.page-echo(prod.orders)=" + getFmt("demo.shell.page-echo", "prod.orders");
+        assert "2 组：甲".equals(getFmt("demo.formlist.collected", "2", "甲"))
+                : "zh demo.formlist.collected(2,甲)=" + getFmt("demo.formlist.collected", "2", "甲");
+        assert "提交：轴承座 × 18（返回 true → 关抽屉）"
+                .equals(getFmt("demo.formdrawer.echo-submitted", "轴承座", "18"))
+                : "zh demo.formdrawer.echo-submitted=" + getFmt("demo.formdrawer.echo-submitted", "轴承座", "18");
         Locale zhDefault = getLocale();
         assert Locale.SIMPLIFIED_CHINESE.equals(zhDefault) : "默认 locale 应为 zh-CN: " + zhDefault;
 
@@ -2503,6 +2620,16 @@ public final class AstMessages {
                 : "en shell.expand=" + get("shell.expand");
         assert "Admin workbench".equals(get("shell.title.default"))
                 : "en shell.title.default=" + get("shell.title.default");
+        // 批 21 锚点（批七收尾 demo：聚合分类四节英文名 + 两处参数化回显）
+        assert "Workbench shell".equals(get("demo.component.shellpage"))
+                : "en demo.component.shellpage=" + get("demo.component.shellpage");
+        assert "Drawer form".equals(get("demo.component.formdrawer"))
+                : "en demo.component.formdrawer=" + get("demo.component.formdrawer");
+        assert "Current page: prod.orders".equals(getFmt("demo.shell.page-echo", "prod.orders"))
+                : "en demo.shell.page-echo(prod.orders)=" + getFmt("demo.shell.page-echo", "prod.orders");
+        assert "Submitted: ZC-62 × 18 (returned true → drawer closed)"
+                .equals(getFmt("demo.formdrawer.echo-submitted", "ZC-62", "18"))
+                : "en demo.formdrawer.echo-submitted=" + getFmt("demo.formdrawer.echo-submitted", "ZC-62", "18");
         for (String k : KEYS) {
             String v = get(k);
             if ("pagination.page".equals(k)) {
@@ -2635,6 +2762,9 @@ public final class AstMessages {
         for (String k : BATCH20_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 20 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH21_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 21 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -2698,6 +2828,9 @@ public final class AstMessages {
         }
         for (String k : BATCH20_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 20 键不得为空串: " + k;
+        }
+        for (String k : BATCH21_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 21 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {
