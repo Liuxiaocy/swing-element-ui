@@ -467,10 +467,12 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         popup.hideWithAnimation(null);
     }
 
-    /** 弹层已关闭的收尾：复位 open（所有关闭路径的汇聚点，含内置外部点击关闭）+ 解冻区间会话首选尺寸。 */
+    /** 弹层已关闭的收尾：复位 open（所有关闭路径的汇聚点，含内置外部点击关闭）+ 解冻区间会话首选尺寸
+     * + 清 hoverDate（上一会话残留会导致重开 RangePanel 立即画陈旧高亮带）。 */
     private void onPopupClosed() {
         open = false;
         rangeFrozenPref = null;
+        hoverDate = null;
     }
 
     /**

@@ -753,7 +753,6 @@ public class AstLoading extends AstAbstractComponent {
      * 断言自检：WRAP 模式 null 目标与 null 模式 IAE、遮罩 alpha 档位（亮 70%/暗
      * 88%）、EDT 实窗两模式的显示/隐藏与目标包裹。
      */
-    @Override
     /** 二审修复：Toolkit 全局监听器随 removeNotify 注销（实例泄漏——Toolkit 强引用永不回收）。 */
     @Override
     public void removeNotify() {

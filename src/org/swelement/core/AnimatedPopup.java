@@ -154,9 +154,17 @@ public class AnimatedPopup extends JComponent {
                 // 仅当按键发生在弹层所在窗口内（跨窗口 Esc 与本弹层无关）。
                 if (!dismissOnOutsideClick) return;
                 if (AnimatedPopup.this.getParent() == null) return;
+                // 栈顶查找跳过非交互弹层（二审归档修复）：Toast 类（dismissOnOutsideClick=false）
+                // 常驻栈顶数秒期间 Esc 永远关不掉任何弹层——向下找最近的交互弹层作 Esc 目标
                 AnimatedPopup top;
                 synchronized (globalStack) {
-                    top = globalStack.isEmpty() ? null : globalStack.get(globalStack.size() - 1);
+                    top = null;
+                    for (int i = globalStack.size() - 1; i >= 0; i--) {
+                        AnimatedPopup candidate = globalStack.get(i);
+                        if (candidate.dismissOnOutsideClick && candidate.getParent() != null) {
+                            top = candidate; break;
+                        }
+                    }
                 }
                 if (top != AnimatedPopup.this) return;
                 Component ksrc = ((KeyEvent) event).getComponent();

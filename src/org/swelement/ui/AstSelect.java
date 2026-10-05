@@ -657,7 +657,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
      * @return 是否匹配
      */
     static boolean matches(String label, String filter) {
-        return label.toLowerCase().contains(filter.toLowerCase());
+        return label.toLowerCase(java.util.Locale.ROOT).contains(filter.toLowerCase(java.util.Locale.ROOT));
     }
 
     /**

@@ -223,6 +223,8 @@ public class AstTree extends AstInteractiveComponent {
         // 焦点由基类 AstInteractiveComponent.installKeyboardSupport() 统一设置
         addMouseListener(new MouseAdapter() {
             @Override public void mouseExited(MouseEvent e) {
+                // 批 B：置 -1 前记忆原行——淡出期间 paint 判定消费 hoverBandRow（渐出仍作用原行）
+                if (hoverIndex >= 0) hoverBandRow = hoverIndex;
                 hoverIndex = -1;
                 anim.goTo("hover", 0f);
             }
@@ -617,7 +619,9 @@ public class AstTree extends AstInteractiveComponent {
         for (int i = 0; i < flatRows.size(); i++) {
             FlatRow row = flatRows.get(i);
             int y = i * rowH + 2;
-            paintRow(g2, row, y, i == hoverIndex, hoverAlpha);
+            // 批 B：hover 判定消费记忆行——渐出期间 hoverIndex=-1 但 hoverBandRow 记住原行，
+            // 淡染底随 goTo(0f) 渐隐而非瞬断（与 hoverRowDirtyBounds 同源）
+            paintRow(g2, row, y, i == hoverIndex || i == hoverBandRow, hoverAlpha);
         }
         g2.dispose();
     }
@@ -1590,6 +1594,33 @@ public class AstTree extends AstInteractiveComponent {
                 org.swelement.core.theme.ThemeManager.setCurrent(savedB1Theme);
             }
             assert savedB1Theme.equals(theme().getName()) : "B1 主题矩阵后主题现场应恢复";
+        }
+
+        // ---- 批 B：hover 渐出消费记忆行——mouseExited 后 hoverIndex=-1，淡出帧原行仍受染 ----
+        {
+            TreeNode hbRoot = new TreeNode("r");
+            hbRoot.addChild(new TreeNode("一"));
+            hbRoot.addChild(new TreeNode("二"));
+            hbRoot.addChild(new TreeNode("三"));
+            AstTree hbt = new AstTree(hbRoot);
+            hbt.setSize(240, 3 * 26 + 4);
+            hbt.hoverIndex = -1;                  // mouseExited 后现场
+            hbt.hoverBandRow = 1;                 // 记忆行 = 原 hover 行
+            hbt.anim.setProgress("hover", 0.5f);  // 淡出半程
+            java.awt.image.BufferedImage hbImg = new java.awt.image.BufferedImage(
+                    240, 3 * 26 + 4, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D hbg = hbImg.createGraphics();
+            try { hbt.paint(hbg); } finally { hbg.dispose(); }
+            Color hbp = theme().getPrimary();
+            Color hbExpect = ElementTheme.composite(
+                    new Color(hbp.getRed(), hbp.getGreen(), hbp.getBlue(), Math.round(18 * 0.5f)),
+                    theme().getFillBlank());
+            Color hbGot = new Color(hbImg.getRGB(200, 1 * 26 + 2 + 13));
+            assert nearColor8(hbGot, hbExpect)
+                    : "批B 渐出半程原行应仍受 hover 淡染, got " + hbGot + " expect " + hbExpect;
+            Color hbIdle = new Color(hbImg.getRGB(200, 2 * 26 + 2 + 13));
+            assert nearColor8(hbIdle, theme().getFillBlank())
+                    : "批B 非记忆行不应受染, got " + hbIdle;
         }
 
         System.out.println("AstTree self-check OK");

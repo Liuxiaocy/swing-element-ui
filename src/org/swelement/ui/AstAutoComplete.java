@@ -23,7 +23,7 @@ import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * 自动完成输入 — 包装既有 {@link AstInput}，按当前文本前缀匹配候选并在输入框下方
+ * 自动完成输入 — 包装既有 {@link AstInput}，按当前文本包含匹配候选并在输入框下方
  * 以 {@link AnimatedPopup} 弹出候选列表（mac 批 4）。
  * <p>
  * 功能特性：
@@ -221,16 +221,18 @@ public class AstAutoComplete extends AstAbstractComponent {
     // ==================== 匹配与浮层 ====================
 
     /**
-     * 计算当前应展示的候选：以输入框全文做忽略大小写的 contains 匹配
-     * （评审批 D：与 AstInput 建议同语义，原 startsWith 前缀匹配与同库另一套建议语义不一致），
-     * 按候选原顺序最多取 {@value #MAX_ITEMS} 条；空文本/无候选时为空列表。
+     * 计算当前应展示的候选：与 AstInput 建议同匹配口径——先 trim、再做
+     * {@link java.util.Locale#ROOT} 忽略大小写的 contains 匹配，按候选原顺序最多取
+     * {@value #MAX_ITEMS} 条。
+     * <p>与 AstInput 的差异仅在空文本（trim 后）：AstInput 返回全部建议，
+     * 此处返回空列表不弹浮层（弹空建议无意义，需输入后再匹配）。</p>
      *
      * @return 匹配结果，不为 null
      */
     List<String> computeFiltered() {
         if (suggestions.isEmpty()) return Collections.emptyList();
-        String p = input.getText();
-        if (p.isEmpty()) return Collections.emptyList(); // 空文本不弹（需输入后再匹配）
+        String p = input.getText().trim();
+        if (p.isEmpty()) return Collections.emptyList(); // 空文本不弹（AstInput 此处返回全量；弹空建议无意义）
         String lp = p.toLowerCase(java.util.Locale.ROOT);
         List<String> out = new ArrayList<String>();
         for (String s : suggestions) {
@@ -513,7 +515,7 @@ public class AstAutoComplete extends AstAbstractComponent {
         assert tacThrew && tac.getSizeTier() == tacBefore
                 : "非法档必须抛 IAE 且 getSizeTier() 保持原档, got " + tac.getSizeTier();
 
-        // ---- contains 匹配（评审批 D：startsWith → contains，与 AstInput 建议同语义）----
+        // ---- contains 匹配（评审批 D：startsWith → contains；匹配口径同 AstInput：trim + ROOT 折叠，差异：空文本不弹）----
         AstAutoComplete ac = new AstAutoComplete(new AstInput("自动完成"));
         ac.setSuggestions("apple", "apricot", "banana", "Grape");
         ac.input.setText("AP"); // 忽略大小写 contains：apple/apricot/Grape 均含 "ap"
@@ -529,6 +531,11 @@ public class AstAutoComplete extends AstAbstractComponent {
         assert f.size() == 1 && f.get(0).equals("Grape") : "'rap' contains → [Grape], got " + f;
         ac.input.setText("");
         assert ac.computeFiltered().isEmpty() : "空文本不弹候选";
+        ac.input.setText("   ");
+        assert ac.computeFiltered().isEmpty() : "纯空白文本（trim 后空）不弹候选";
+        ac.input.setText("  AP  "); // 批 C：与 AstInput 同口径，先 trim 再匹配
+        f = ac.computeFiltered();
+        assert f.size() == 3 : "'  AP  ' trim 后匹配 3 条, got " + f.size();
         ac.input.setText("zzz");
         assert ac.computeFiltered().isEmpty() : "无匹配为空";
         // 8 条上限

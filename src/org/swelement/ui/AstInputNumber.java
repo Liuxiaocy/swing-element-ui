@@ -72,6 +72,12 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
 
     /** 步进按钮宽度（px）。 */
     private static final int BTN_W = 32;
+    /**
+     * 量程上限（批 B）：min/max 绝对值不得超过 1e15（&lt; 2^53 ≈ 9.007e15，double 整数码
+     * 与 long 域均精确），超出在构造器抛 IAE——否则 |value| ≥ 2^63 时 getFormValue/format
+     * 的 long 强转饱和为 Long.MAX_VALUE，显示失真。
+     */
+    private static final double RANGE_LIMIT = 1e15;
     /** 大号尺寸档位常量。 */
     public static final int SIZE_LARGE = 0, /** 默认尺寸档位常量。 */ SIZE_DEFAULT = 1, /** 小号尺寸档位常量。 */ SIZE_SMALL = 2;
     /** 三档控件高度（布局 T11 数组源迁移）：高度唯一来源 = theme().getControlHeight(SizeTier.of(t))，
@@ -108,6 +114,10 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
      */
     public AstInputNumber(double min, double max, double step, double initial, int precision) {
         if (min > max) throw new IllegalArgumentException("min > max");
+        // 批 B：量程守卫——|value| 超 2^53 后 double 无精确整数码，2^63 处 long 强转饱和截断
+        // （getFormValue 的 Long.toString((long) v) 与 format 的 (long) Math.round(v) 均失真）
+        if (min < -RANGE_LIMIT || max > RANGE_LIMIT)
+            throw new IllegalArgumentException("range too wide for precise integer display");
         if (step <= 0) throw new IllegalArgumentException("step must be > 0");
         if (precision < 0 || precision > 6) throw new IllegalArgumentException("precision in [0,6]");
         this.min = min; this.max = max; this.step = step; this.precision = precision;
@@ -368,6 +378,23 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         plusBtn.setEnabled(!d);
         syncFieldLook();
         repaint();
+    }
+
+    /**
+     * 移出显示层级时停长按步进表（批 B，参照 AstIcon.removeNotify 停 spinLoop 先例）。
+     * <p>
+     * holdTimer 是本组件<b>直持</b>的 Swing Timer（不经 AnimationManager），基类 removeNotify
+     * 的 {@code anim.stopAll()} 管不到它；且只在 StepButton 的 mouseReleased/mouseExited
+     * 中停表——组件整体出层（切页/关窗/换页签）后按钮收不到任何鼠标事件，表将带着在途
+     * 长按状态每 100ms 空转步进。此处一并复位 holding 标记（手势是瞬态，重挂后无按下态，
+     * 不必在 addNotify 恢复）。
+     */
+    @Override
+    public void removeNotify() {
+        super.removeNotify();   // 先 super（库内纪律，AstAbstractComponent.removeNotify 同序）
+        holdTimer.stop();
+        holdingPlus = false;
+        holdingMinus = false;
     }
 
     /**
@@ -732,6 +759,36 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
             } catch (Throwable t) { disErr[0] = t; }
         }}); } catch (Throwable t) { disErr[0] = t; }
         if (disErr[0] != null) throw new RuntimeException(disErr[0]);
+
+        // ---- 批 B：量程守卫（±1e15）+ holdTimer removeNotify 收口 ----
+        // ① |min|/|max| 超 ±1e15 → IAE（超 2^53 无精确整数码，2^63 处 long 强转饱和）
+        threw = false;
+        try { new AstInputNumber(-1e16, 1e16, 1, 0); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "批B 双侧量程超 ±1e15 应抛 IAE"; threw = false;
+        try { new AstInputNumber(0, 1e16, 1, 0); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "批B max 超 +1e15 应抛 IAE"; threw = false;
+        try { new AstInputNumber(-1e16, 0, 1, 0); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "批B min 超 -1e15 应抛 IAE";
+        AstInputNumber wide = new AstInputNumber(-1e15, 1e15, 1, 999999999999999d, 0);
+        assert "999999999999999".equals(wide.getFormValue())
+                : "批B 域内大整数应精确显示, got " + wide.getFormValue();
+        assert wide.format(1e15).equals("1000000000000000")
+                : "批B 域边界 format 应精确, got " + wide.format(1e15);
+
+        // ② holdTimer：长按启动后 removeNotify 必须停表（出层后无 mouseReleased/mouseExited 可停）
+        final Throwable[] holdErr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                AstInputNumber hn = new AstInputNumber(0, 100, 1, 50);
+                hn.minusBtn.dispatchEvent(new MouseEvent(hn.minusBtn, MouseEvent.MOUSE_PRESSED,
+                        System.currentTimeMillis(), 0, 5, 5, 1, false, MouseEvent.BUTTON1));
+                assert hn.holdTimer.isRunning() : "批B 前置：长按应启动 holdTimer";
+                hn.removeNotify();
+                assert !hn.holdTimer.isRunning() : "批B removeNotify 应停止 holdTimer";
+                assert !hn.holdingPlus && !hn.holdingMinus : "批B removeNotify 应清长按标记";
+            } catch (Throwable t) { holdErr[0] = t; }
+        }}); } catch (Throwable t) { holdErr[0] = t; }
+        if (holdErr[0] != null) throw new RuntimeException(holdErr[0]);
 
         System.out.println("AstInputNumber self-check OK");
     }

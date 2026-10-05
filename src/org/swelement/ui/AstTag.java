@@ -147,6 +147,8 @@ public class AstTag extends AstDisplayComponent {
      */
     @Deprecated
     public AstTag(String text, int type, boolean closable) {
+        if (type < 0 || type >= 5) // 批 C 范围校验：5 = Type.values().length，防 LIGHT_BG[type] 等 AIOOBE
+            throw new IllegalArgumentException("type must be 0-4: " + type);
         this.text = text;
         this.type = type;
         this.closable = closable;
@@ -240,6 +242,8 @@ public class AstTag extends AstDisplayComponent {
      */
     @Deprecated
     public void setEffect(int effect) {
+        if (effect < 0 || effect >= 3) // 批 C 范围校验：3 = Effect.values().length
+            throw new IllegalArgumentException("effect must be 0-2: " + effect);
         this.effect = effect;
         updateCloseColors();
         repaint();
@@ -574,6 +578,19 @@ public class AstTag extends AstDisplayComponent {
         closable.setEffect(AstTag.EFFECT_DARK);
         closable.setEffect(AstTag.EFFECT_PLAIN);
         closable.setEffect(AstTag.EFFECT_LIGHT);
+        // 批 C：int 通道范围校验（防 LIGHT_BG[type]/effect 分支越界或静默漂移）
+        boolean threwType = false;
+        try { new AstTag("x", 5, false); } catch (IllegalArgumentException e) { threwType = true; }
+        assert threwType : "type=5 必须抛 IllegalArgumentException";
+        threwType = false;
+        try { new AstTag("x", -1, false); } catch (IllegalArgumentException e) { threwType = true; }
+        assert threwType : "type=-1 必须抛 IllegalArgumentException";
+        boolean threwEffect = false;
+        try { closable.setEffect(3); } catch (IllegalArgumentException e) { threwEffect = true; }
+        assert threwEffect : "effect=3 必须抛 IllegalArgumentException";
+        threwEffect = false;
+        try { closable.setEffect(-1); } catch (IllegalArgumentException e) { threwEffect = true; }
+        assert threwEffect : "effect=-1 必须抛 IllegalArgumentException";
         // 尺寸三档高度递减
         AstTag l = new AstTag("尺寸", AstTag.INFO, false); l.setSize(AstTag.SIZE_LARGE);
         AstTag d = new AstTag("尺寸", AstTag.INFO, false);

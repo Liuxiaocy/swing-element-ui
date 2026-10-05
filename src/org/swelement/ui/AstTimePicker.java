@@ -68,6 +68,8 @@ public class AstTimePicker extends AstInteractiveComponent {
     private Consumer<int[]> timeChangeListener;
     /** 弹出面板（AnimatedPopup） */
     private final AnimatedPopup popup;
+    /** 弹层是否已懒注册到全局栈（首次 show 时）。 */
+    private boolean popupRegistered;
     /** 弹出面板是否可见 */
     private boolean open;
     /** 大号尺寸档位常量。 */
@@ -96,7 +98,7 @@ public class AstTimePicker extends AstInteractiveComponent {
         this.showSeconds = showSeconds;
         this.popup = new AnimatedPopup();
         this.popup.setDismissListener(new Runnable() { public void run() { open = false; }});
-        AnimatedPopup.registerGlobal(popup, AnimatedPopup.PopupLayer.POPUP);
+        // 懒注册（限制批修复）：同 AstPopover——构造期入静态栈钉住组件树
         anim.register("hover", theme().getAnimFast(), Easing::easeInOut);
         setFont(theme().getFontSmall()); // S-9：触发框时间文字走主题字体（原 LAF 字体），small 档 14
         addMouseListener(new MouseAdapter() {
@@ -244,6 +246,10 @@ public class AstTimePicker extends AstInteractiveComponent {
 
     /** 显示弹出选择面板。 */
     public void showPicker() {
+        if (!popupRegistered) {
+            AnimatedPopup.registerGlobal(popup, AnimatedPopup.PopupLayer.POPUP);
+            popupRegistered = true;
+        }
         if (open) return;
         open = true;
         buildPanel();

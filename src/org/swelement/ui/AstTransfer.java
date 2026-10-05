@@ -217,7 +217,7 @@ public class AstTransfer extends AstContainerComponent {
             BorderFactory.createEmptyBorder(2, theme().getSpaceSm(), 2, theme().getSpaceSm()))); // S1：搜索框左右垫 6→8（sm token）
         leftSearch.setVisible(false);
         leftSearch.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) {
-            leftFilter = leftSearch.getText().trim().toLowerCase();
+            leftFilter = leftSearch.getText().trim().toLowerCase(java.util.Locale.ROOT);
             refreshModels();
         }});
         // header + search 用 BoxLayout 纵向堆叠在 NORTH 区（BorderLayout 每个方位只能放一个组件）
@@ -268,7 +268,7 @@ public class AstTransfer extends AstContainerComponent {
             BorderFactory.createEmptyBorder(2, theme().getSpaceSm(), 2, theme().getSpaceSm()))); // S1：搜索框左右垫 6→8（sm token）
         rightSearch.setVisible(false);
         rightSearch.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) {
-            rightFilter = rightSearch.getText().trim().toLowerCase();
+            rightFilter = rightSearch.getText().trim().toLowerCase(java.util.Locale.ROOT);
             refreshModels();
         }});
         top.add(rightSearch);
@@ -495,12 +495,12 @@ public class AstTransfer extends AstContainerComponent {
         int leftTotal = 0, rightTotal = 0;
         for (Item it : allItems.values()) {
             if (rightKeys.contains(it.key)) {
-                if (rightFilter.isEmpty() || it.label.toLowerCase().contains(rightFilter)) {
+                if (rightFilter.isEmpty() || it.label.toLowerCase(java.util.Locale.ROOT).contains(rightFilter)) {
                     rightModel.addElement(it.key);
                     rightTotal++;
                 }
             } else {
-                if (leftFilter.isEmpty() || it.label.toLowerCase().contains(leftFilter)) {
+                if (leftFilter.isEmpty() || it.label.toLowerCase(java.util.Locale.ROOT).contains(leftFilter)) {
                     leftModel.addElement(it.key);
                     leftTotal++;
                 }
