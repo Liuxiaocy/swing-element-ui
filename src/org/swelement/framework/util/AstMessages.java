@@ -1766,6 +1766,10 @@ public final class AstMessages {
         DEFAULTS.put("woreport.wo.planned", "计划数");
         DEFAULTS.put("woreport.wo.progress", "完成进度");
         DEFAULTS.put("woreport.wo.title", "工单信息");
+        // 批七 P1 AstShellPage 工作台壳（2026-10-05）
+        DEFAULTS.put("shell.collapse", "折叠侧栏");
+        DEFAULTS.put("shell.expand", "展开侧栏");
+        DEFAULTS.put("shell.title.default", "中后台工作台");
     }
 
     /** 切换语言（null → IAE）；此后 {@link #get} 走新语言，已渲染组件不自动刷新（V1）。 */
@@ -2147,6 +2151,12 @@ public final class AstMessages {
         "demo.formdialog.steps-echo", "demo.formdialog.steps-hint",
     };
 
+    /** i18n 批 20 新增键（3；批七 P1 AstShellPage 工作台壳：折叠钮 tooltip 双态 +
+     *  产品名默认值）：三包齐落断言用。 */
+    private static final String[] BATCH20_KEYS = {
+        "shell.collapse", "shell.expand", "shell.title.default",
+    };
+
     /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 四级取值链 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
     public static void main(String[] args) {
         // ① zh 默认值（基础包 = zh-CN 内容）
@@ -2328,6 +2338,13 @@ public final class AstMessages {
                 : "zh demo.formdialog.steps-echo=" + getFmt("demo.formdialog.steps-echo", "轴承座", "18");
         assert get("demo.trace.hint-suffix").contains("真彩类型点")
                 : "zh demo.trace.hint-suffix 应已改值为真彩类型点描述, got " + get("demo.trace.hint-suffix");
+        // 批 20 锚点（批七 P1 AstShellPage 工作台壳：折叠钮 tooltip 双态 + 产品名默认值）
+        assert "折叠侧栏".equals(get("shell.collapse"))
+                : "zh shell.collapse=" + get("shell.collapse");
+        assert "展开侧栏".equals(get("shell.expand"))
+                : "zh shell.expand=" + get("shell.expand");
+        assert "中后台工作台".equals(get("shell.title.default"))
+                : "zh shell.title.default=" + get("shell.title.default");
         Locale zhDefault = getLocale();
         assert Locale.SIMPLIFIED_CHINESE.equals(zhDefault) : "默认 locale 应为 zh-CN: " + zhDefault;
 
@@ -2470,6 +2487,13 @@ public final class AstMessages {
                 .equals(getFmt("demo.trace.echo", "RM-2610-012", get("demo.trace.none"), "2026-09-27"))
                 : "en demo.trace.echo=" + getFmt("demo.trace.echo", "RM-2610-012",
                         get("demo.trace.none"), "2026-09-27");
+        // 批 20 锚点（批七 P1 AstShellPage 工作台壳：折叠钮 tooltip 双态 + 产品名默认值）
+        assert "Collapse sidebar".equals(get("shell.collapse"))
+                : "en shell.collapse=" + get("shell.collapse");
+        assert "Expand sidebar".equals(get("shell.expand"))
+                : "en shell.expand=" + get("shell.expand");
+        assert "Admin workbench".equals(get("shell.title.default"))
+                : "en shell.title.default=" + get("shell.title.default");
         for (String k : KEYS) {
             String v = get(k);
             if ("pagination.page".equals(k)) {
@@ -2599,6 +2623,9 @@ public final class AstMessages {
         for (String k : BATCH19_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 19 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH20_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 20 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -2659,6 +2686,9 @@ public final class AstMessages {
         }
         for (String k : BATCH19_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 19 键不得为空串: " + k;
+        }
+        for (String k : BATCH20_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 20 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {

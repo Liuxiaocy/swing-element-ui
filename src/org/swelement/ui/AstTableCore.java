@@ -1888,6 +1888,7 @@ class AstTableCore extends JComponent {
      * {@link #setHighlightOnHover(boolean)}。
      */
     void invalidateRowColorMemo() { rowColorMemoRow = Integer.MIN_VALUE; }   // 包私有：门面 setRowStatus 经此失效行色 memo（e1c518f 落地补口）
+    void invalidateRowColorMemo() { rowColorMemoRow = Integer.MIN_VALUE; }
 
     /**
      * 数据行是否画底部分隔线（旧规则：非选中、非状态、非斑马行；斑马口径同
