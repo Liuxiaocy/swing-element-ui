@@ -492,6 +492,7 @@ public abstract class AstChart extends AstDisplayComponent {
 
     private void addRefLine(ReferenceLine r) {
         refLines.add(r);
+        refLineStamp++; // 静态层失效：参考线与其折叠值域均入静态层，增删不走 fireChanged
         repaint();
     }
 
@@ -499,6 +500,7 @@ public abstract class AstChart extends AstDisplayComponent {
     public void clearReferenceLines() {
         if (!refLines.isEmpty()) {
             refLines.clear();
+            refLineStamp++; // 静态层失效：同 addRefLine 口径
             repaint();
         }
     }
@@ -1415,10 +1417,13 @@ public abstract class AstChart extends AstDisplayComponent {
         final int visFingerprint;
         /** 直改布局计数（setSeriesAxis / setSecondaryAxisName——不经数据版本与 plot 的内层收缩）。 */
         final int layoutStamp;
+        /** 参考线变更戳（addRefLine/clearReferenceLines 递增——增删线不走 fireChanged，
+         *  线本身与其折叠值域 foldReferenceDomain 均属静态层内容，须独立入键）。 */
+        final int refLineStamp;
 
         StaticLayerKey(int w, int h, ChartData data, long dataVersion, int themeGeneration,
                        Rectangle plot, boolean zoomEnabled, double zoomStart, double zoomEnd,
-                       int visFingerprint, int layoutStamp) {
+                       int visFingerprint, int layoutStamp, int refLineStamp) {
             this.w = w;
             this.h = h;
             this.data = data;
@@ -1430,6 +1435,7 @@ public abstract class AstChart extends AstDisplayComponent {
             this.zoomEnd = zoomEnd;
             this.visFingerprint = visFingerprint;
             this.layoutStamp = layoutStamp;
+            this.refLineStamp = refLineStamp;
         }
 
         /**
@@ -1447,7 +1453,7 @@ public abstract class AstChart extends AstDisplayComponent {
                     && themeGeneration == k.themeGeneration && plot.equals(k.plot)
                     && zoomEnabled == k.zoomEnabled && zoomStart == k.zoomStart
                     && zoomEnd == k.zoomEnd && visFingerprint == k.visFingerprint
-                    && layoutStamp == k.layoutStamp;
+                    && layoutStamp == k.layoutStamp && refLineStamp == k.refLineStamp;
         }
 
         /**
@@ -1466,7 +1472,8 @@ public abstract class AstChart extends AstDisplayComponent {
             c = 31 * c + (int) (Double.doubleToRawLongBits(zoomStart) >>> 32);
             c = 31 * c + (int) Double.doubleToRawLongBits(zoomEnd);
             c = 31 * c + visFingerprint;
-            return 31 * c + layoutStamp;
+            c = 31 * c + layoutStamp;
+            return 31 * c + refLineStamp;
         }
     }
 
@@ -1482,6 +1489,8 @@ public abstract class AstChart extends AstDisplayComponent {
     private int themeGeneration;
     /** 直改布局计数（setSeriesAxis / setSecondaryAxisName 递增，入键）。 */
     private int layoutStamp;
+    /** 参考线变更计数（addRefLine/clearReferenceLines 递增，入键）。 */
+    private int refLineStamp;
     /** 自检探针：静态层重建次数（renderStaticLayer 实际执行）。 */
     int staticLayerBuildCount;
     /** 自检探针：静态层命中次数（键不变直接 blit 的帧）。 */
@@ -1499,7 +1508,7 @@ public abstract class AstChart extends AstDisplayComponent {
         return new StaticLayerKey(L.w, L.h, data,
                 data == null ? Long.MIN_VALUE : data.getVersion(),
                 themeGeneration, L.plot, zoomEnabled,
-                zoom.getStart(), zoom.getEnd(), vis, layoutStamp);
+                zoom.getStart(), zoom.getEnd(), vis, layoutStamp, refLineStamp);
     }
 
     /**

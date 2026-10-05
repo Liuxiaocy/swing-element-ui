@@ -63,7 +63,7 @@ public final class ChartZoom {
     /** 是否为默认全窗 [0,1]（reset 后的状态）。 */
     public boolean isDefault() { return start <= 0d && end >= 1d; }
 
-    /** 重置为全窗 [0,1]（经 {@link #setRange}，会触发通知）。 */
+    /** 重置为全窗 [0,1]（经 {@link #setRange}；已处全窗时零通知——setRange 同区间不通知口径）。 */
     public void reset() { setRange(0d, 1d); }
 
     /** 注册区间变更监听（同一监听可重复注册，回调多次）。 */

@@ -44,8 +44,9 @@ public class GlassPane extends JPanel {
     private int startAlpha = 0;
     private boolean fadeDirectionOut = false;
     private int alpha;
-    /** 淡出结束后把面板藏掉的一次性定时器。重激活时必须取消，否则陈旧的
-     *  隐藏动作会在 ~220ms 后关闭刚重新打开的抽屉（快速开关失效的根因）。 */
+    /** 淡出结束后把面板藏掉的一次性定时器（时长 = 主题 animBase，与 alphaAnim 同源）。
+     *  重激活时必须取消，否则陈旧的隐藏动作会在淡出时长后关闭刚重新打开的抽屉
+     *  （快速开关失效的根因）。 */
     private Timer hideTimer;
     /** Esc 动作（模态期窗口级生效）：AstDialog 等设置，null=无。 */
     private Runnable escapeAction;
@@ -135,7 +136,11 @@ public class GlassPane extends JPanel {
             startAlpha = Math.max(1, alpha);
             alpha = startAlpha;
             alphaAnim.go(0f, 1f);
-            hideTimer = new Timer(220, new java.awt.event.ActionListener() {
+            hideTimer = new Timer(
+                    // 批 C 修复：隐藏延迟与 alphaAnim 淡出时长同源（主题 base 档）——
+                    // 硬编码 220 在主题改档后会比淡出更晚收尾（或过早藏起未完成的淡出）
+                    org.swelement.core.theme.ThemeManager.getCurrent().getAnimBase(),
+                    new java.awt.event.ActionListener() {
                 /** 一次性隐藏回调：淡出结束后藏面板并把焦点归还激活前属主（仍可聚焦时）。 */
                 public void actionPerformed(java.awt.event.ActionEvent e) {
                     ((Timer)e.getSource()).stop();

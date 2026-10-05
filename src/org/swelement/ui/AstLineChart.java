@@ -368,7 +368,8 @@ public class AstLineChart extends AstChart {
             // hover 数据点标记（仅 hover 类目时显示；陈旧索引防御——基类 dataChanged
             // 不重置 hoverCategory（T4 已知 minor，立案勿顺手修），数据变短后可能越界；
             // 窗口外类目不画标记（V4 T8：与 locateHover 窗口过滤一致））
-            if (hoverCategory >= from && hoverCategory < cs.getCount()
+            if (hoverCategory >= from && hoverCategory < to
+                    && hoverCategory < cs.getCount()
                     && hoverCategory < ps.get(si).length) {
                 double v = ps.get(si)[hoverCategory];
                 if (!Double.isNaN(v)) {

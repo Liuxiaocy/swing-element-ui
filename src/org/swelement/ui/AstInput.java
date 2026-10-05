@@ -25,6 +25,7 @@ import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.geom.Line2D;
 import java.awt.geom.RoundRectangle2D;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -40,6 +41,7 @@ import java.util.List;
  *   <li>三种尺寸档位（{@link #SIZE_LARGE} / {@link #SIZE_DEFAULT} / {@link #SIZE_SMALL}），
  *       对应 Element UI 的 large / default / small</li>
  *   <li>前缀/后缀图标与自定义组件（复合型输入框）</li>
+ *   <li>前置/后置内容 addon（{@link #setPrepend} / {@link #setAppend}，如 "https://" + ".com"）</li>
  *   <li>密码模式下自动提供显示/隐藏密码的眼睛按钮</li>
  *   <li>可清空按钮（hover/focus 时淡入）</li>
  *   <li>最大长度限制 + 尾部字数统计</li>
@@ -149,6 +151,12 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     private int maxLength = 0;            // 0 = 不限制
     private boolean counterVisible = false;
     private JLabel counterLabel;
+
+    // ---- 前后置内容（prepend/append addon，AntD compound input） ----
+    /** 前置内容（null = 无）：输入框左侧灰色拼接块（如 "https://"）。 */
+    private String prependText;
+    /** 后置内容（null = 无）：输入框右侧灰色拼接块（如 ".com"）。 */
+    private String appendText;
 
     /**
      * 初始化组件：注册 focus / hover / clear 三个动画通道。
@@ -322,11 +330,13 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         clearBtn.setButtonSize(TIER_CLEAR[tier]);
         if (counterLabel != null) counterLabel.setFont(tierFont(tier));
         if (west != null) relayoutWest();
+        applyAddonInsets();   // 档位字体变化 → addon 宽度随字体度量重算
         revalidate();
     }
 
     /**
-     * 首选尺寸：宽度沿用内部布局推导，高度钉住档位（tier 对应 40/32/28）。
+     * 首选尺寸：宽度沿用内部布局推导（BorderLayout 计入前后置 addon 的空边框 insets，
+     * 即每块 {@code stringWidth(text) + 2*spaceSm}），高度钉住档位（tier 对应 40/32/28）。
      */
     @Override
     public Dimension getPreferredSize() {
@@ -379,6 +389,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         if (eyeIcon != null) eyeIcon.setColor(iconInk());
         if (prefixIcon != null) prefixIcon.setColor(iconInk());
         if (suffixIcon != null) suffixIcon.setColor(iconInk());
+        applyAddonInsets();   // 主题字体/尺码 token 变化 → addon 宽度重算
     }
 
     /** 复合型输入框：前缀元素（标签或按钮），置于边框内左侧。与 `setPrefixIcon` 可并存。
@@ -398,6 +409,65 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         this.suffixComp = c;
         relayoutEast();
         revalidate(); repaint();
+    }
+
+    // ===================== 前后置内容（prepend/append addon） =====================
+
+    /**
+     * 设置前置内容（AntD addon-before）：输入框左侧拼接的灰色文字块（如 "https://"）。
+     * <p>非独立组件——{@link #paintComponent} 自绘（fillBase 底 + textRegular 字 +
+     * borderBase 右分隔线）；内嵌 field / west / east 布局区经组件空边框 insets 右移让位
+     * （等价 x 偏移跳过前置区），首选宽度随之增加 {@code stringWidth + 2*spaceSm}。</p>
+     *
+     * @param text 前置文字；null 或空串清除
+     */
+    public void setPrepend(String text) {
+        this.prependText = normalizeAddon(text);
+        applyAddonInsets();
+    }
+
+    /**
+     * 设置后置内容（AntD addon-after）：输入框右侧拼接的灰色文字块（如 ".com"）。
+     *
+     * @param text 后置文字；null 或空串清除
+     */
+    public void setAppend(String text) {
+        this.appendText = normalizeAddon(text);
+        applyAddonInsets();
+    }
+
+    /** 获取前置内容（null = 无）。
+     * @return 前置文字，null 表示未设置
+     */
+    public String getPrepend() { return prependText; }
+
+    /** 获取后置内容（null = 无）。
+     * @return 后置文字，null 表示未设置
+     */
+    public String getAppend() { return appendText; }
+
+    /** addon 归一化：null / 空串 → null（清除语义，宽度归零）。 */
+    private static String normalizeAddon(String text) {
+        return (text == null || text.isEmpty()) ? null : text;
+    }
+
+    /** addon 块宽：文字宽（档位字体度量）+ 两侧各 spaceSm 内距。 */
+    private int addonWidth(String text) {
+        if (text == null) return 0;
+        return getFontMetrics(tierFont(tier)).stringWidth(text) + 2 * theme().getSpaceSm();
+    }
+
+    private int prependWidth() { return addonWidth(prependText); }
+
+    private int appendWidth() { return addonWidth(appendText); }
+
+    /**
+     * 前后置占位落地：组件空边框 insets（左 = 前置宽、右 = 后置宽）——BorderLayout
+     * 按 insets 排布内嵌 field/west/east（x 偏移跳过前后置区），首选尺寸自动计入；
+     * {@link JComponent#setBorder} 自带 invalidate + repaint。
+     */
+    private void applyAddonInsets() {
+        setBorder(BorderFactory.createEmptyBorder(0, prependWidth(), 0, appendWidth()));
     }
 
     /** 懒创建 west 面板（前缀容器），仅在设置前缀图标/元素时建立。 */
@@ -463,10 +533,10 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     /** 计算当前应展示的建议项（空文本返回全部；否则按包含匹配，大小写不敏感）。 */
     List<String> computeFiltered() {
         if (!suggestionsEnabled) return Collections.emptyList();
-        String t = getText().trim().toLowerCase();
+        String t = getText().trim().toLowerCase(java.util.Locale.ROOT);
         if (t.isEmpty()) return new ArrayList<>(suggestions);
         List<String> out = new ArrayList<>();
-        for (String s : suggestions) if (s.toLowerCase().contains(t)) out.add(s);
+        for (String s : suggestions) if (s.toLowerCase(java.util.Locale.ROOT).contains(t)) out.add(s);
         return out;
     }
 
@@ -763,6 +833,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     /**
      * 自绘输入框底板：圆角填充 + 边框（borderBase→focusInk 随 focus/hover 插值，
      * disabled/invalid 各有专属色），focus 态叠 4px primary 半透明光环。
+     * 前后置 addon 块在底板填充之后、边框描边之前绘制（边框/焦点环压住色块边缘）。
      */
     @Override
     protected void paintComponent(Graphics g) {
@@ -778,6 +849,8 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         Shape shape = new RoundRectangle2D.Float(0.5f, 0.5f, getWidth() - 1, getHeight() - 1, radius, radius);
         g2.setColor(bg);
         g2.fill(shape);
+        paintAddon(g2, true);
+        paintAddon(g2, false);
         g2.setColor(border);
         g2.setStroke(new BasicStroke(focus > 0 ? 2f : 1f));
         g2.draw(shape);
@@ -788,6 +861,36 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
             g2.draw(shape);
         }
         g2.dispose();
+    }
+
+    /**
+     * 前后置 addon 块绘制：fillBase 底 + textRegular 字（档位字体，垂直居中）+
+     * borderBase 分隔线（前置画右缘、后置画左缘），裁剪到边框内缩 1px 的圆角形
+     * （不越边框、不啃圆角外的底色）。
+     *
+     * @param g2      绘制上下文（组件坐标系）
+     * @param prepend true 画前置块（输入区左侧），false 画后置块（输入区右侧）
+     */
+    private void paintAddon(Graphics2D g2, boolean prepend) {
+        String text = prepend ? prependText : appendText;
+        if (text == null) return;
+        int w = prepend ? prependWidth() : appendWidth();
+        int x = prepend ? 1 : getWidth() - 1 - w;
+        Graphics2D a = (Graphics2D) g2.create();
+        int radius = borderRadius();
+        a.clip(new RoundRectangle2D.Float(1f, 1f, getWidth() - 2f, getHeight() - 2f, radius, radius));
+        a.setColor(theme().getFillBase());
+        a.fillRect(x, 1, w, getHeight() - 2);
+        a.setColor(theme().getBorderBase());
+        a.setStroke(new BasicStroke(1f));
+        float sep = prepend ? x + w + 0.5f : x - 0.5f;   // 分隔线落在与输入区交界的 field 一侧
+        a.draw(new Line2D.Float(sep, 1f, sep, getHeight() - 2f));
+        a.setColor(theme().getTextRegular());
+        a.setFont(tierFont(tier));
+        FontMetrics fm = a.getFontMetrics();
+        float ty = (getHeight() - fm.getHeight()) / 2f + fm.getAscent();
+        a.drawString(text, x + theme().getSpaceSm(), ty);
+        a.dispose();
     }
 
     /**
@@ -1210,6 +1313,84 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
             if (bsErr[0] != null) throw new RuntimeException(bsErr[0]);
         }
 
+        // ---- 前后置内容（prepend/append addon）：首选宽增加 / field x 偏移 / 像素可见 / 对比度 ----
+        {
+            final Throwable[] addonErr = {null};
+            try {
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try {
+                        AstInput base = new AstInput("站点");
+                        base.setColumns(12);
+                        int w0 = base.getPreferredSize().width;
+                        int sm = base.theme().getSpaceSm();
+                        AstInput ad = new AstInput("站点");
+                        ad.setColumns(12);
+                        ad.setPrepend("https://");
+                        int expPre = ad.getFontMetrics(ad.tierFont(ad.tier)).stringWidth("https://") + 2 * sm;
+                        assert ad.getPreferredSize().width == w0 + expPre
+                                : "前置块应加宽首选尺寸: " + ad.getPreferredSize().width + " vs " + (w0 + expPre);
+                        ad.setAppend(".com");
+                        int expApp = ad.getFontMetrics(ad.tierFont(ad.tier)).stringWidth(".com") + 2 * sm;
+                        assert ad.getPreferredSize().width == w0 + expPre + expApp
+                                : "后置块应继续加宽首选尺寸, got " + ad.getPreferredSize().width;
+                        ad.setPrepend(null);
+                        assert ad.getPreferredSize().width == w0 + expApp
+                                : "null 前置应清除占位, got " + ad.getPreferredSize().width;
+                        ad.setAppend(null);
+                        assert ad.getPreferredSize().width == w0
+                                : "null 后置应清除占位, got " + ad.getPreferredSize().width;
+                        // 内嵌 field 的 x 偏移须跳过前置区（空边框 insets → BorderLayout 平移）
+                        ad.setPrepend("https://");
+                        Dimension ps = ad.getPreferredSize();
+                        ad.setSize(ps.width, ps.height);
+                        ad.doLayout();
+                        JTextComponent tc = findTextComponent(ad);
+                        assert tc.getX() == expPre
+                                : "内嵌 field x 应跳过前置区 " + expPre + ", got " + tc.getX();
+                        // 离屏绘制：不抛异常 + 前置色块像素可见（fillBase 底 + textRegular 字）
+                        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
+                                ps.width, ps.height, java.awt.image.BufferedImage.TYPE_INT_RGB);
+                        Graphics2D ag = img.createGraphics();
+                        ag.setColor(java.awt.Color.WHITE);
+                        ag.fillRect(0, 0, ps.width, ps.height);
+                        try { ad.paint(ag); } finally { ag.dispose(); }
+                        Color blockBg = new Color(img.getRGB(sm, 3));   // 前置块内、文字带上方：纯块底
+                        Color expFill = ad.theme().getFillBase();
+                        int dBg = Math.abs(blockBg.getRed() - expFill.getRed())
+                                + Math.abs(blockBg.getGreen() - expFill.getGreen())
+                                + Math.abs(blockBg.getBlue() - expFill.getBlue());
+                        assert dBg <= 30 : "前置块底色应为 fillBase(" + expFill + "), got " + blockBg;
+                        Color ink = ad.theme().getTextRegular();
+                        int hits = 0;
+                        for (int y = 4; y < ps.height - 4; y++)
+                            for (int x = 1; x < 1 + expPre; x++) {
+                                Color p = new Color(img.getRGB(x, y));
+                                int d = Math.abs(p.getRed() - ink.getRed())
+                                        + Math.abs(p.getGreen() - ink.getGreen())
+                                        + Math.abs(p.getBlue() - ink.getBlue());
+                                if (d <= 60) hits++;   // 抗锯齿文字：核心笔画邻近带即可判别
+                            }
+                        assert hits > 2 : "前置块文字应以 textRegular 绘制, hits=" + hits + " ink=" + ink;
+                        // 对比度（双主题）：addon 文字 on fillBase ≥ 4.5:1（WCAG AA）
+                        String savedAddonTheme = AstInput.this.theme().getName();
+                        try {
+                            for (String tn : new String[]{"element-light", "element-dark"}) {
+                                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                                AstInput.this.assertContrast(AstInput.this.theme().getTextRegular(),
+                                        AstInput.this.theme().getFillBase(),
+                                        tn + " AstInput 前后置块文字 on fillBase");
+                            }
+                        } finally {
+                            org.swelement.core.theme.ThemeManager.setCurrent(savedAddonTheme);
+                        }
+                        assert savedAddonTheme.equals(AstInput.this.theme().getName())
+                                : "前后置对比度矩阵后主题现场应恢复";
+                    } catch (Throwable t) { addonErr[0] = t; }
+                }});
+            } catch (Throwable t) { addonErr[0] = t; }
+            if (addonErr[0] != null) throw new RuntimeException(addonErr[0]);
+        }
+
         System.out.println("AstInput self-check OK");
     }
 
@@ -1281,7 +1462,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
 
     /**
      * 自检入口：验证尺寸档位、密码模式、清空按钮、前后缀图标/元素、
-     * 最大长度限制、输入建议、表单值契约及对比度。
+     * 前后置内容 addon、最大长度限制、输入建议、表单值契约及对比度。
      *
      * @param args 命令行参数（未使用）
      */

@@ -12,6 +12,7 @@ import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.MouseEvent;
+import java.awt.geom.Line2D;
 import java.awt.geom.RoundRectangle2D;
 import javax.swing.event.EventListenerList;
 
@@ -24,7 +25,7 @@ import javax.swing.event.EventListenerList;
  * <ul>
  *   <li>6 种类型：DEFAULT、PRIMARY、SUCCESS、WARNING、DANGER、INFO</li>
  *   <li>3 种尺寸：大号（SIZE_LARGE）、默认（SIZE_DEFAULT）、小号（SIZE_SMALL）</li>
- *   <li>3 种外观模式：实心（默认）、朴素（plain）、文本（textStyle）</li>
+ *   <li>4 种外观模式：实心（默认）、朴素（plain）、文本（textStyle）、链接（link）</li>
  *   <li>支持圆形（circle）和圆角（round）按钮</li>
  *   <li>支持图标（左/右位置）和加载状态（loading）</li>
  *   <li>支持 ActionListener 事件注册和键盘快捷键（Space/Enter）</li>
@@ -136,6 +137,9 @@ public class AstButton extends AstInteractiveComponent {
     private boolean plain;
     /** 是否为文本样式（无背景/边框，hover 时显示浅色背景）。 */
     private boolean textStyle;
+    /** 是否为链接样式（AntD link button：无边框无底色，语义色文字 + 下划线，hover 加深）。
+     *  与 plain / textStyle 互斥（启用 link 强制两者 false，反向激活亦清除 link）。 */
+    private boolean link = false;
     /** 是否为圆角按钮。 */
     private boolean round = false;
     /** 是否为圆形按钮（宽高相等）。 */
@@ -300,6 +304,7 @@ public class AstButton extends AstInteractiveComponent {
      * @param size 尺寸档位，使用 {@link #SIZE_LARGE}、{@link #SIZE_DEFAULT} 或 {@link #SIZE_SMALL}
      */
     public void setSize(int size) {
+        if (size < 0 || size > 2) throw new IllegalArgumentException("size tier must be 0-2: " + size);
         this.size = size;
         revalidate();
         repaint();
@@ -326,11 +331,12 @@ public class AstButton extends AstInteractiveComponent {
     }
 
     /**
-     * 设置朴素样式并刷新绘制。
+     * 设置朴素样式并刷新绘制（激活时清除互斥的 link 变体）。
      *
      * @param plain {@code true} 启用朴素样式
      */
     public void setPlain(boolean plain) {
+        if (plain) this.link = false;   // 互斥：plain 激活时清除 link
         this.plain = plain;
         repaint();
     }
@@ -345,12 +351,38 @@ public class AstButton extends AstInteractiveComponent {
     }
 
     /**
-     * 设置文本样式并刷新绘制。
+     * 设置文本样式并刷新绘制（激活时清除互斥的 link 变体）。
      *
      * @param textStyle {@code true} 启用文本样式
      */
     public void setTextStyle(boolean textStyle) {
+        if (textStyle) this.link = false;   // 互斥：textStyle 激活时清除 link
         this.textStyle = textStyle;
+        repaint();
+    }
+
+    /**
+     * 判断是否为链接样式。
+     *
+     * @return {@code true} 表示链接样式
+     */
+    public boolean isLinkStyle() {
+        return link;
+    }
+
+    /**
+     * 设置链接样式（AntD link button）：无边框无底色，文字 = {@code type} 对应语义色
+     * （AA 派生，如 PRIMARY→蓝）+ 文字下方 1px 下划线；hover 文字色加深（lerp 10% 黑）。
+     * <p>与 textStyle / plain 互斥——启用 link 时强制两者为 false。</p>
+     *
+     * @param link {@code true} 启用链接样式
+     */
+    public void setLinkStyle(boolean link) {
+        if (link) {
+            this.plain = false;       // 互斥：link 激活时强制 plain/textStyle = false
+            this.textStyle = false;
+        }
+        this.link = link;
         repaint();
     }
 
@@ -682,6 +714,32 @@ public class AstButton extends AstInteractiveComponent {
     }
 
     /**
+     * 链接按钮墨：类型语义色对 fillBlank 派生到 ≥ 4.5:1（WCAG AA——生 primary
+     * #409EFF 对白底仅 2.78:1，与 textStyleFg 同式派生保留色相）；
+     * DEFAULT 用 textRegular（中性灰，本身达标）。
+     *
+     * @param type 按钮类型
+     * @return 链接样式文字色
+     */
+    private Color linkFg(int type) {
+        if (type == DEFAULT) return theme().getTextRegular();
+        return ElementTheme.ensureContrastMemo(typeColor(type), theme().getFillBlank(), 4.5f);
+    }
+
+    /**
+     * 链接按钮 hover 墨：文字色加深 10%（lerp 黑——AntD link hover 语义）；
+     * 再经 ensureContrast 兜底（dark 下派生色可能贴近 4.5 边界，加深会越线时回调）。
+     *
+     * @param type 按钮类型
+     * @return 链接样式 hover 文字色
+     */
+    private Color linkHoverFg(int type) {
+        return ElementTheme.ensureContrastMemo(
+                ElementTheme.lerp(linkFg(type), Color.BLACK, 0.1f),
+                theme().getFillBlank(), 4.5f);
+    }
+
+    /**
      * 根据按钮类型返回朴素样式背景色。
      * <p>
      * dark 分支：向暗基面派生（fillBase 混入 15% 类型色做淡染面板底），
@@ -795,7 +853,14 @@ public class AstButton extends AstInteractiveComponent {
         }
 
         Color bg, fg, border;
-        if (textStyle) {
+        if (link) {
+            // link 变体（AntD link button）：无边框无底色，文字 = 类型语义色（AA 派生）
+            // + 下划线；hover 文字加深 10%（lerp 黑）
+            bg = new Color(0, 0, 0, 0);
+            border = new Color(0, 0, 0, 0);
+            fg = !isEnabled() ? theme().getTextRegular()
+                    : lerp(linkFg(type), linkHoverFg(type), hover);
+        } else if (textStyle) {
             if (!isEnabled()) {
                 bg = new Color(0, 0, 0, 0);
                 fg = theme().getTextRegular();
@@ -844,11 +909,13 @@ public class AstButton extends AstInteractiveComponent {
 
         float arc = borderArc();
         Shape shape = new RoundRectangle2D.Float(0.5f, 0.5f, getWidth() - 1, getHeight() - 1, arc, arc);
-        if (!textStyle || hover > 0) {
+        if (link) {
+            // link：恒无底色（bg/border 均全透明，跳过填充与描边两路）
+        } else if (!textStyle || hover > 0) {
             g2.setColor(bg);
             g2.fill(shape);
         }
-        if (!textStyle) {
+        if (!textStyle && !link) {
             g2.setColor(border);
             g2.setStroke(new BasicStroke(1f));
             g2.draw(shape);
@@ -888,13 +955,16 @@ public class AstButton extends AstInteractiveComponent {
             cursorX += loadW;
         }
 
+        float textX = cursorX;   // 文字起点（link 下划线跨度锚点）
         if (!loading && icon != null) {
             int iy = (getHeight() - icon.getIconHeight()) / 2;
             if (iconPosition == ICON_LEFT) {
                 paintButtonIcon(g2, icon, fg, Math.round(cursorX), iy);
                 cursorX += iconW + gap;
+                textX = cursorX;
                 g2.drawString(displayText, cursorX, baseY);
             } else {
+                textX = cursorX;
                 g2.drawString(displayText, cursorX, baseY);
                 cursorX += textW + gap;
                 paintButtonIcon(g2, icon, fg, Math.round(cursorX), iy);
@@ -902,7 +972,28 @@ public class AstButton extends AstInteractiveComponent {
         } else {
             g2.drawString(displayText, cursorX, baseY);
         }
+        if (link && textW > 0) {
+            paintLinkUnderline(g2, textX, textX + textW, baseY, fm, fg);
+        }
         g2.dispose();
+    }
+
+    /**
+     * 链接按钮下划线：1px {@link BasicStroke} 画在文字下方（基线下 descent + 1px），
+     * 墨色与文字同步（hover 加深联动）。
+     *
+     * @param g2    图形上下文
+     * @param x0    文字左缘 x
+     * @param x1    文字右缘 x
+     * @param baseY 文字基线 y
+     * @param fm    字体度量（descent 定位下划线）
+     * @param c     下划线颜色（与文字同墨）
+     */
+    private void paintLinkUnderline(Graphics2D g2, float x0, float x1, float baseY, FontMetrics fm, Color c) {
+        g2.setColor(c);
+        g2.setStroke(new BasicStroke(1f));
+        float uy = baseY + fm.getDescent() + 1f;
+        g2.draw(new Line2D.Float(x0 + 0.5f, uy, x1 - 0.5f, uy));
     }
 
     /**
@@ -1326,6 +1417,89 @@ public class AstButton extends AstInteractiveComponent {
             org.swelement.core.theme.ThemeManager.setCurrent(savedBtnFocusTheme);
         }
         assert savedBtnFocusTheme.equals(theme().getName()) : "button 焦点矩阵后主题现场应恢复";
+
+        // ---- link 变体（AntD link button）：互斥 / 无底无边像素 / 语义墨 + 下划线 / hover 加深 ----
+        AstButton lk = new AstButton("链接按钮");
+        lk.setPlain(true);
+        lk.setTextStyle(true);
+        lk.setLinkStyle(true);
+        assert lk.isLinkStyle() && !lk.isPlain() && !lk.isTextStyle()
+                : "link=true 应强制 plain=false 且 textStyle=false";
+        lk.setPlain(true);
+        assert !lk.isLinkStyle() && lk.isPlain() : "setPlain(true) 应清除 link";
+        lk.setLinkStyle(true);
+        lk.setTextStyle(true);
+        assert !lk.isLinkStyle() && lk.isTextStyle() : "setTextStyle(true) 应清除 link";
+
+        // 墨色矩阵：类型语义色 + hover 加深 10%（lerp 黑）全类型 × 双主题 ≥4.5:1，且 hover 有色变
+        String savedLinkTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                for (int t = 0; t < 6; t++) {
+                    assertContrast(linkFg(t), theme().getFillBlank(), tn + " link fg type=" + t);
+                    assertContrast(linkHoverFg(t), theme().getFillBlank(), tn + " link hover fg type=" + t);
+                    assert !linkFg(t).equals(linkHoverFg(t))
+                            : tn + " link hover 墨应加深变化 type=" + t;
+                }
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedLinkTheme);
+        }
+        assert savedLinkTheme.equals(theme().getName()) : "link 墨色矩阵后主题现场应恢复";
+
+        // 离屏渲染：无底色/无边框像素（白底保持）+ 文字有色 + 下划线（基线下 1px 带）+ hover 像素变化
+        final Throwable[] linkErr = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    AstButton pr = new AstButton("链接", AstButton.PRIMARY, false);
+                    pr.setLinkStyle(true);
+                    Dimension ps = pr.getPreferredSize();
+                    pr.setSize(ps);
+                    java.awt.image.BufferedImage i0 = new java.awt.image.BufferedImage(
+                            ps.width, ps.height, java.awt.image.BufferedImage.TYPE_INT_RGB);
+                    Graphics2D lg0 = i0.createGraphics();
+                    lg0.setColor(java.awt.Color.WHITE);
+                    lg0.fillRect(0, 0, ps.width, ps.height);
+                    try { pr.paint(lg0); } finally { lg0.dispose(); }
+                    // 无底色：文字带上方行中段保持纯白；无边框：左缘中点保持纯白
+                    assert new Color(i0.getRGB(ps.width / 2, 2)).equals(java.awt.Color.WHITE)
+                            : "link 模式不应有底色像素: " + new Color(i0.getRGB(ps.width / 2, 2));
+                    assert new Color(i0.getRGB(0, ps.height / 2)).equals(java.awt.Color.WHITE)
+                            : "link 模式不应有边框像素: " + new Color(i0.getRGB(0, ps.height / 2));
+                    // 文字有色 + 下划线在文字下方 1px（同一公式定位下划线行）
+                    Font bf = pr.sizeFont(pr.size);
+                    FontMetrics fm = pr.getFontMetrics(bf);
+                    float baseY = (ps.height - fm.getHeight()) / 2f + fm.getAscent();
+                    int uy = Math.round(baseY + fm.getDescent() + 1f);
+                    int textRow = Math.max(1, Math.round(baseY) - 2);
+                    int textHits = 0, ulHits = 0;
+                    for (int x = 1; x < ps.width - 1; x++) {
+                        if (!new Color(i0.getRGB(x, textRow)).equals(java.awt.Color.WHITE)) textHits++;
+                        boolean ulHere = uy < ps.height && !new Color(i0.getRGB(x, uy)).equals(java.awt.Color.WHITE);
+                        if (!ulHere && uy + 1 < ps.height
+                                && !new Color(i0.getRGB(x, uy + 1)).equals(java.awt.Color.WHITE)) ulHere = true;
+                        if (ulHere) ulHits++;
+                    }
+                    assert textHits > 2 : "link 文字应有有色像素, hits=" + textHits;
+                    assert ulHits > 2 : "link 下划线应在文字下方 1px 绘制, hits=" + ulHits;
+                    // hover 色变：hover 进度 0→1 后整幅像素变化（文字 + 下划线同步加深）
+                    pr.anim.setProgress(org.swelement.core.AnimationManager.HOVER, 1f);
+                    java.awt.image.BufferedImage i1 = new java.awt.image.BufferedImage(
+                            ps.width, ps.height, java.awt.image.BufferedImage.TYPE_INT_RGB);
+                    Graphics2D lg1 = i1.createGraphics();
+                    lg1.setColor(java.awt.Color.WHITE);
+                    lg1.fillRect(0, 0, ps.width, ps.height);
+                    try { pr.paint(lg1); } finally { lg1.dispose(); }
+                    assert !java.util.Arrays.equals(
+                            i0.getRGB(0, 0, ps.width, ps.height, null, 0, ps.width),
+                            i1.getRGB(0, 0, ps.width, ps.height, null, 0, ps.width))
+                            : "link hover 后像素应变化（文字/下划线加深）";
+                } catch (Throwable t) { linkErr[0] = t; }
+            }});
+        } catch (Throwable t) { linkErr[0] = t; }
+        if (linkErr[0] != null) throw new RuntimeException(linkErr[0]);
 
         System.out.println("Button self-check OK");
     }

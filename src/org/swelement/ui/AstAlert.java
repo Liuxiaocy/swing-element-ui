@@ -1,5 +1,6 @@
 package org.swelement.ui;
 
+import org.swelement.core.Animator;
 import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
 import org.swelement.core.theme.Theme;
@@ -188,7 +189,8 @@ public class AstAlert extends AstContainerComponent {
         this.title = title;
         this.desc = desc;
         this.closable = closable;
-        setPreferredSize(new Dimension(360, desc == null ? 36 : 56)); // 评审批 D：精简高 40→36
+        // 不预置显式 preferredSize：getter 已尊重显式值（close 回缩动画通路），预置的
+        // 36/56 粗略值会钉死布局并屏蔽 computeFixedH 自动计算（完整模式多行时高度不足）
         setLayout(null); // AstCloseButton 绝对定位
         if (closable) {
             closeBtn = new AstCloseButton(20);
@@ -224,7 +226,16 @@ public class AstAlert extends AstContainerComponent {
         return Math.max(36, PAD + TITLE_LINE_H + TITLE_DESC_GAP + lines * DESC_LINE_H + PAD);
     }
 
-    @Override public Dimension getPreferredSize() { return new Dimension(360, computeFixedH(360)); }
+    /**
+     * 首选尺寸：显式 setPreferredSize 过的值优先，否则按内容自动计算（360 宽 + computeFixedH）。
+     * <p>回缩动画通路修复：close 动画期间 paintComponent 逐帧 {@code setPreferredSize(origW, h)}
+     * 收缩，而布局管理器只读本 getter——恒返回自动计算值会把显式值忽略掉，回缩沦为死代码。
+     * 动画结束回调 {@code setPreferredSize(null)} 后恢复自动计算。</p>
+     */
+    @Override public Dimension getPreferredSize() {
+        return isPreferredSizeSet() ? new Dimension(super.getPreferredSize())
+                                    : new Dimension(360, computeFixedH(360));
+    }
     @Override public Dimension getMaximumSize() { return new Dimension(Integer.MAX_VALUE, computeFixedH(360)); }
 
     /**
@@ -247,6 +258,9 @@ public class AstAlert extends AstContainerComponent {
         origW = getPreferredSize().width;
         origH = getPreferredSize().height;
         anim.get("out").go(0f, 1f, () -> {
+            // 回缩动画结束：清除逐帧写入的显式 preferredSize，恢复 getter 自动计算
+            setPreferredSize(null);
+            revalidate();
             if (this.onClosed != null) {
                 Runnable r = this.onClosed;
                 this.onClosed = null;
@@ -410,6 +424,65 @@ public class AstAlert extends AstContainerComponent {
                 : "closable alert has AstCloseButton child, count=" + a.getComponentCount();
         AstAlert b = new AstAlert(AstAlert.INFO, "标题", null, false);
         assert b.getComponentCount() == 0 : "non-closable alert has no child";
+
+        // ===== 回缩动画 preferredSize 通路回归（原为死代码：getter 覆写忽略显式值）=====
+        // 1) getter 语义：未显式设置 → 自动计算；显式设置 → 优先；清除 → 恢复自动
+        AstAlert ps = new AstAlert(AstAlert.Type.INFO, "标题", null, false);
+        assert !ps.isPreferredSizeSet() : "构造后不应预置显式 preferredSize（会屏蔽自动计算）";
+        assert ps.getPreferredSize().height == 36 : "精简模式自动高 36, got " + ps.getPreferredSize().height;
+        ps.setPreferredSize(new Dimension(300, 20));
+        assert ps.getPreferredSize().width == 300 && ps.getPreferredSize().height == 20
+                : "显式 setPreferredSize 应被 getter 尊重, got " + ps.getPreferredSize();
+        ps.setPreferredSize(null);
+        assert !ps.isPreferredSizeSet() && ps.getPreferredSize().height == 36
+                : "清除显式值后应恢复自动计算, got " + ps.getPreferredSize();
+
+        // 2) 动画中段：out 进度 0.5 时 paint 写入收缩中的显式 preferredSize（布局管理器可见）
+        final AstAlert mid = new AstAlert(AstAlert.Type.INFO, "标题", "描述文字", true);
+        final int midFullH = mid.getPreferredSize().height;
+        assert midFullH > 36 : "完整模式自动高应 > 36, got " + midFullH;
+        final Throwable[] errMid = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    mid.close(null);                    // 记录 origW/origH（自动计算值）
+                    mid.anim.setProgress("out", 0.5f);   // 硬重置采样到动画中段（停掉计时，无 tick 时序依赖）
+                    mid.setSize(360, midFullH);
+                    java.awt.image.BufferedImage mimg = new java.awt.image.BufferedImage(
+                            360, midFullH, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D mg = mimg.createGraphics();
+                    try { mid.paint(mg); } finally { mg.dispose(); }
+                    assert mid.isPreferredSizeSet() : "回缩中 paint 应写入显式 preferredSize";
+                    Dimension mp = mid.getPreferredSize();
+                    assert mp.width == 360 && mp.height >= 1 && mp.height < midFullH
+                            : "回缩中高度应收缩, got " + mp.height + " full=" + midFullH;
+                } catch (Throwable t) { errMid[0] = t; }
+            }});
+        } catch (Throwable t) { errMid[0] = t; }
+        if (errMid[0] != null) throw new RuntimeException(errMid[0]);
+
+        // 3) 完成回调恢复：禁用动画使 go() 同步落终值并触发 onComplete（Animator 语义），
+        //    验证 close 结束时 setPreferredSize(null) 恢复自动计算
+        final Throwable[] errFin = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    boolean prevEnabled = Animator.isAnimationsEnabled();
+                    Animator.setAnimationsEnabled(false);
+                    try {
+                        final boolean[] finDone = {false};
+                        AstAlert fin = new AstAlert(AstAlert.Type.INFO, "标题", null, true);
+                        fin.setPreferredSize(new Dimension(360, 24)); // 模拟动画中写入的收缩值
+                        fin.close(() -> finDone[0] = true);
+                        assert finDone[0] : "禁用动画时 close 完成回调应同步触发";
+                        assert !fin.isPreferredSizeSet() : "完成回调应 setPreferredSize(null) 恢复自动计算";
+                        assert fin.getPreferredSize().height == 36 : "恢复后应回到自动计算高度, got "
+                                + fin.getPreferredSize().height;
+                    } finally { Animator.setAnimationsEnabled(prevEnabled); }
+                } catch (Throwable t) { errFin[0] = t; }
+            }});
+        } catch (Throwable t) { errFin[0] = t; }
+        if (errFin[0] != null) throw new RuntimeException(errFin[0]);
         // close() 动画完成后回调触发（Animator 走 EDT）
         final Throwable[] err = {null};
         final boolean[] closed = {false};
@@ -422,6 +495,9 @@ public class AstAlert extends AstContainerComponent {
         } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
         assert closed[0] : "onClosed callback should fire after close animation";
+        assert !a.isPreferredSizeSet() : "close 完成后不应残留显式 preferredSize";
+        assert a.getPreferredSize().height == a.origH : "完成后应恢复自动计算高度, got "
+                + a.getPreferredSize().height + " origH=" + a.origH;
 
         // 长描述 wrap + 截断：固定高度=2 行，绘制不抛异常且盒体不透明
         final AstAlert longA = new AstAlert(AstAlert.INFO, "标题",

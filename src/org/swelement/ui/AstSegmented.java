@@ -460,8 +460,11 @@ public class AstSegmented extends AstInteractiveComponent {
     /** 更新悬停段：变化时驱动 segHover 动画（goTo 中断续接，回调在 EDT）。 */
     private void updateHover(int idx) {
         if (idx == hoverIndex) return;
+        // 批 B：置 -1 前记忆原段（渐出仍作用原段，paint 判定消费 hoverBandIdx；
+        // 与 move-in 路径的 M3#16 记忆写在一处）
+        if (idx >= 0) hoverBandIdx = idx;
+        else if (hoverIndex >= 0) hoverBandIdx = hoverIndex;
         hoverIndex = idx;
-        if (idx >= 0) hoverBandIdx = idx;   // M3#16：退出淡出（idx<0）沿用原段记忆
         anim.goTo("segHover", hoverIndex >= 0 ? 1f : 0f);
         repaint();
     }
@@ -612,9 +615,11 @@ public class AstSegmented extends AstInteractiveComponent {
             }
 
             // 未选中段 hover 淡灰叠加
+            // 批 B：hover 判定消费记忆段——渐出期间 hoverIndex=-1 但 hoverBandIdx 记住原段，
+            // 淡灰叠加随 goTo(0f) 渐隐而非瞬断（与 segHoverDirtyBounds 同源）
             for (int i = 0; i < widths.length; i++) {
                 int x = segmentLeft(i);
-                if (i != selectedIndex && i == hoverIndex && isEnabled() && hover > 0.01f) {
+                if (i != selectedIndex && (i == hoverIndex || i == hoverBandIdx) && isEnabled() && hover > 0.01f) {
                     g2.setColor(hoverOverlay(hover));
                     g2.fillRect(x, 1, widths[i] - 1, h - 2);
                 }
@@ -976,6 +981,26 @@ public class AstSegmented extends AstInteractiveComponent {
                     : "segmented hover 段带裁剪重绘应与整绘（同前帧）逐位一致";
             sh.anim.stopAll();
             sg.anim.stopAll();
+        }
+
+        // ---- 批 B：hover 渐出消费记忆段——mouseExited 后 hoverIndex=-1，淡出帧原段仍受染 ----
+        {
+            AstSegmented sb = new AstSegmented();
+            sb.addItem("一"); sb.addItem("二"); sb.addItem("三");
+            sb.setSize(sb.getPreferredSize().width, 32);
+            sb.hoverIndex = -1;                       // mouseExited 后现场
+            sb.hoverBandIdx = 1;                      // 记忆段 = 原 hover 段
+            sb.anim.setProgress("segHover", 1f);      // 渐出起始帧（淡出动画自进度 1 起步）
+            BufferedImage sbi = snap(sb);
+            int[] sbW = sb.segmentWidths();
+            int[] sbExpect = rgbOf(composite(hoverOverlay(1f), trackColor()));
+            int[] sbGot = rgb(sbi, sbW[0] + 3, 16);
+            assert near(sbGot, sbExpect, 20)
+                    : "批B 渐出起始帧原段应仍受 hover 淡染, expect " + hex(sbExpect) + " got " + hex(sbGot);
+            int[] sbIdle = rgb(sbi, sbW[0] + sbW[1] + 3, 16);
+            assert near(sbIdle, rgbOf(trackColor()), 14)
+                    : "批B 非记忆段应回轨道色, got " + hex(sbIdle);
+            sb.anim.stopAll();
         }
 
         System.out.println("AstSegmented self-check OK");

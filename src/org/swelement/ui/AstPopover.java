@@ -2,6 +2,7 @@ package org.swelement.ui;
 
 import org.swelement.core.AnimatedPopup;
 import org.swelement.framework.AstAbstractComponent;
+import org.swelement.framework.util.AstMessages;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -10,6 +11,7 @@ import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.event.MouseListener;
 import java.awt.geom.RoundRectangle2D;
 
 /**
@@ -28,7 +30,8 @@ import java.awt.geom.RoundRectangle2D;
  *  - 触发器：默认使用 Button（PRIMARY 风格），可替换为任意 JComponent（wrap 静态方法）。
  *  - 内容卡片：白底、BORDER_BASE 边框、RADIUS 圆角，标题栏 36px（TEXT_MAIN 粗体，白底），
  *    下接 1px 分隔线，body 区域 padding 16。
- *  - 触发方式：CLICK（默认）/ HOVER。HOVER 模式参考 Tooltip 延时 200ms 显示，离开后 120ms 隐藏。
+ *  - 触发方式：CLICK（默认）/ HOVER。HOVER 模式参考 Tooltip 延时 200ms 显示，离开后 120ms 隐藏
+ *    （hide 超时时鼠标已移入弹层则保持打开——富内容可交互；离开弹层再启动新一轮 120ms 隐藏延时）。
  *  - 关闭：再次点击触发器、点击卡片外部（AnimatedPopup 内置 AWT dismiss）、或调用 hidePopover()。
  */
 public class AstPopover extends AstAbstractComponent {
@@ -38,6 +41,8 @@ public class AstPopover extends AstAbstractComponent {
     private JComponent body;
     private final AnimatedPopup.Direction dir;
     private final AnimatedPopup popup;
+    /** 弹层是否已懒注册到全局栈（首次 show 时）。 */
+    private boolean popupRegistered;
     private Trigger trigger = Trigger.CLICK;
     private boolean open;
     private JComponent invokerComp;      // 真正的触发组件（按钮或 wrap 进来的 JComponent）
@@ -47,7 +52,7 @@ public class AstPopover extends AstAbstractComponent {
     private static final int HOVER_HIDE_DELAY = 120;
 
     /**
-     * 构造气泡卡片（默认触发按钮文案 Popover）。
+     * 构造气泡卡片（默认触发按钮文案取 {@code popover.default-trigger} 键，zh「弹出框」/ en「Popover」）。
      *
      * @param title 卡片标题
      * @param body  卡片内容组件
@@ -63,7 +68,7 @@ public class AstPopover extends AstAbstractComponent {
      * @param title       卡片标题（null 抛 IAE）
      * @param body        卡片内容组件（null 抛 IAE）
      * @param dir         弹出方向（null 抛 IAE）
-     * @param triggerText 触发按钮文案（null 回落 Popover）
+     * @param triggerText 触发按钮文案（null 回落 {@code popover.default-trigger} 键文案）
      * @throws IllegalArgumentException title/body/dir 为 null
      */
     public AstPopover(String title, JComponent body, AnimatedPopup.Direction dir, String triggerText) {
@@ -75,8 +80,11 @@ public class AstPopover extends AstAbstractComponent {
         this.dir = dir;
         this.popup = new AnimatedPopup();
         popup.setDismissListener(new Runnable() { public void run() { open = false; }});
-        AnimatedPopup.registerGlobal(popup, AnimatedPopup.PopupLayer.POPUP);
-        AstButton invokerBtn = new AstButton(triggerText == null ? "Popover" : triggerText, AstButton.Type.DEFAULT, false);
+        installPopupHoverBridge();
+        // 懒注册（限制批修复）：构造期 registerGlobal 使从未打开的实例永久滞留静态栈（强引用钉住
+        // 整棵组件树不可回收）——改为首次 showPopover 时注册
+        // AnimatedPopup.registerGlobal(popup, AnimatedPopup.PopupLayer.POPUP);
+        AstButton invokerBtn = new AstButton(triggerText == null ? AstMessages.get("popover.default-trigger") : triggerText, AstButton.Type.DEFAULT, false);
         this.invokerComp = invokerBtn;
         installInvoker(invokerBtn, true);
         setLayout(new BorderLayout());
@@ -208,6 +216,10 @@ public class AstPopover extends AstAbstractComponent {
      * <p>如果已打开则不重复显示。调用后 open 状态变为 true。</p>
      */
     public void showPopover() {
+        if (!popupRegistered) {   // 懒注册：首次展示时入全局栈（限制批修复）
+            AnimatedPopup.registerGlobal(popup, AnimatedPopup.PopupLayer.POPUP);
+            popupRegistered = true;
+        }
         if (open) return;
         open = true;
         updatePopupContent();
@@ -290,19 +302,26 @@ public class AstPopover extends AstAbstractComponent {
 
     /**
      * 调度悬停隐藏定时器。
-     * <p>延迟 HOVER_HIDE_DELAY（120ms）后隐藏气泡卡片，期间重复调用会取消前一次调度。</p>
+     * <p>延迟 HOVER_HIDE_DELAY（120ms）后隐藏气泡卡片（到期时鼠标若已移入弹层范围则顺延重查），
+     * 期间重复调用会取消前一次调度。</p>
      */
     private void scheduleHoverHide() {
         cancelHoverHide();
         hoverHideTimer = new Timer(HOVER_HIDE_DELAY, new ActionListener() {
             /**
-             * 悬停隐藏定时到期：打开状态则收起气泡。
+             * 悬停隐藏定时到期：打开状态且鼠标不在弹层范围内才收起气泡。
+             * <p>富内容交互修复：鼠标已从触发器移入弹层（移动途中 120ms 已到）时取消本次
+             * 隐藏并重启下一轮检查——卡片与弹层边界间的阴影外扩带不触发 content 的
+             * enter/exit 事件，只有持续检查才能在鼠标真正离开弹层后收起；
+             * 交互期间由弹层 mouseEntered 取消整条检查链。</p>
              *
              * @param e 动作事件（未使用）
              */
             public void actionPerformed(ActionEvent e) {
                 hoverHideTimer = null;
-                if (open) hidePopover();
+                if (!open) return;
+                if (mouseInsidePopup()) { scheduleHoverHide(); return; }
+                hidePopover();
             }
         });
         hoverHideTimer.setRepeats(false);
@@ -314,6 +333,44 @@ public class AstPopover extends AstAbstractComponent {
      */
     private void cancelHoverHide() {
         if (hoverHideTimer != null) { hoverHideTimer.stop(); hoverHideTimer = null; }
+    }
+
+    /**
+     * HOVER 模式弹层桥接：鼠标进入弹层取消隐藏延时（富内容获得交互时间），离开弹层启动新一轮隐藏延时。
+     * <p>挂在 {@code popup.getContent()} 而非 CardPanel——setTitle/setBody 热更新会重建 CardPanel，
+     * content 面板随弹层实例长存，监听不会丢失。CLICK 模式下监听器内直接跳过（不产生任何副作用）。</p>
+     */
+    private void installPopupHoverBridge() {
+        popup.getContent().addMouseListener(new MouseAdapter() {
+            /** 鼠标进入弹层：取消挂起的 hide 延时，交互窗口开启。 */
+            @Override public void mouseEntered(MouseEvent e) {
+                if (trigger != Trigger.HOVER) return;
+                cancelHoverHide();
+            }
+            /** 鼠标离开弹层：启动新一轮 120ms hide 延时。 */
+            @Override public void mouseExited(MouseEvent e) {
+                if (trigger != Trigger.HOVER) return;
+                scheduleHoverHide();
+            }
+        });
+    }
+
+    /**
+     * 当前鼠标位置是否在弹层屏幕范围内（含 2×阴影外扩带，宽松判定利于触发器→弹层的移动衔接）。
+     * <p>归属判定参考 AstSelect.installFocusDismiss 的 isWithin 先例——弹层在独立窗口层级，
+     * 须按屏幕坐标而非组件树判断。包可见而非 private：selfCheck 以匿名子类覆写注入结果
+     * （MouseInfo 读的是真实全局鼠标，自检环境无法控制其位置）。</p>
+     *
+     * @return 鼠标在弹层范围内返回 true；弹层未显示或取不到位置信息返回 false
+     */
+    boolean mouseInsidePopup() {
+        if (!popup.isShowing()) return false;
+        PointerInfo pi = MouseInfo.getPointerInfo();
+        if (pi == null) return false;
+        Point o;
+        try { o = popup.getLocationOnScreen(); }
+        catch (IllegalComponentStateException ex) { return false; }
+        return new Rectangle(o.x, o.y, popup.getWidth(), popup.getHeight()).contains(pi.getLocation());
     }
 
     // --- 卡片面板：标题 + 分隔线 + body ---
@@ -505,6 +562,68 @@ public class AstPopover extends AstAbstractComponent {
             }});
         } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
+
+        // ---- 回归：HOVER 富内容交互——hide 超时遇「鼠标在弹层内」不得关闭 ----
+        // 注意：等待必须放在调用线程——EDT runnable 内 sleep 会阻塞事件队列，Swing Timer
+        // 回调无法派发，断言会退化为恒真/恒假。mouseInsidePopup 以匿名子类覆写注入
+        // （MouseInfo 是真实全局鼠标，自检不可控其位置）。
+        final boolean[] inside = {false};
+        final AstPopover hpop = new AstPopover("悬停标题", new JLabel("富内容"), AnimatedPopup.Direction.BELOW) {
+            /** 注入式鼠标位置判定结果。 */
+            @Override boolean mouseInsidePopup() { return inside[0]; }
+        };
+        hpop.setTrigger(Trigger.HOVER);
+        final JFrame[] hframe = {null};
+        final Throwable[] herr = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    hframe[0] = new JFrame("AstPopover HOVER SC"); hframe[0].setSize(800, 600); hframe[0].setVisible(true);
+                    JPanel cp2 = (JPanel) hframe[0].getContentPane(); cp2.setLayout(new FlowLayout()); cp2.add(hpop); hframe[0].validate();
+                    hpop.showPopover();
+                    assert hpop.isOpen() : "hpop showPopover 应打开";
+                } catch (Throwable t) { herr[0] = t; }
+            }});
+            if (herr[0] == null) Thread.sleep(250); // 等展开动画（调用线程）
+            // 场景1：鼠标在弹层内，hide 超时不得关闭（120ms 后仍在轮询保持打开）
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                inside[0] = true;           // 模拟鼠标移入弹层范围
+                hpop.scheduleHoverHide();   // 模拟触发器 mouseExited 引发的隐藏调度
+            }});
+            Thread.sleep(300);
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                assert hpop.isOpen() : "hide 超时时鼠标在弹层内：不得关闭（富内容交互窗口）";
+            }});
+            // 场景2：事件通路——弹层 mouseEntered 取消挂起 hide / mouseExited 启动新一轮
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    Container hcontent = hpop.popup.getContent();
+                    MouseListener[] hls = hcontent.getMouseListeners();
+                    assert hls.length > 0 : "弹层内容面板应挂 mouse 监听（hover 桥接）";
+                    hpop.scheduleHoverHide();
+                    assert hpop.hoverHideTimer != null : "hide 延时应已调度";
+                    MouseEvent enterEv = new MouseEvent(hcontent, MouseEvent.MOUSE_ENTERED,
+                            System.currentTimeMillis(), 0, 5, 5, 0, false);
+                    for (MouseListener ml : hls) ml.mouseEntered(enterEv);
+                    assert hpop.hoverHideTimer == null : "弹层 mouseEntered 应取消 hide 延时";
+                    MouseEvent exitEv = new MouseEvent(hcontent, MouseEvent.MOUSE_EXITED,
+                            System.currentTimeMillis(), 0, -5, -5, 0, false);
+                    for (MouseListener ml : hls) ml.mouseExited(exitEv);
+                    assert hpop.hoverHideTimer != null : "弹层 mouseExited 应启动新一轮 hide 延时";
+                    inside[0] = false;      // 鼠标离开弹层范围（此后调用线程等该轮 hide 到期）
+                } catch (Throwable t) { herr[0] = t; }
+            }});
+            if (herr[0] == null) Thread.sleep(300);
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                assert !hpop.isOpen() : "鼠标离开弹层后 hide 超时应关闭";
+            }});
+        } catch (Throwable t) { herr[0] = t; }
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                if (hframe[0] != null) hframe[0].dispose();
+            }});
+        } catch (Throwable ignore) {}
+        if (herr[0] != null) throw new RuntimeException(herr[0]);
 
         // 离屏绘制 CardPanel 校验对比度断言
         JLabel info = new JLabel("正文"); info.setForeground(theme().getTextRegular());

@@ -474,6 +474,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.rich-tooltip", "富文本提示");
         DEFAULTS.put("demo.component.sankey", "桑基图");
         DEFAULTS.put("demo.component.scan-field", "扫码输入框");
+        DEFAULTS.put("demo.component.search-input", "搜索框");
         DEFAULTS.put("demo.component.scatter", "散点图");
         DEFAULTS.put("demo.component.segmented", "分段控制器");
         DEFAULTS.put("demo.component.select", "选择器");
@@ -497,6 +498,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.traceability", "批次追溯");
         DEFAULTS.put("demo.component.transfer", "穿梭框");
         DEFAULTS.put("demo.component.tree", "树形控件");
+        DEFAULTS.put("demo.component.tree-select", "树形选择");
         DEFAULTS.put("demo.component.treemap", "矩形树图");
         DEFAULTS.put("demo.component.tri-state", "三态复选框");
         DEFAULTS.put("demo.component.upload", "附件上传");
@@ -711,6 +713,11 @@ public final class AstMessages {
         DEFAULTS.put("a11y.value", "当前值：{0}");
         DEFAULTS.put("a11y.star", "{0} 星");
         DEFAULTS.put("a11y.close", "关闭");
+        // 修复批 B：AstCalendarHeatmap 图例文案键化（zh 少/多 / en Less/More）
+        DEFAULTS.put("heatmap.less", "少");
+        DEFAULTS.put("heatmap.more", "多");
+        // 审查批 A：AstPopover 默认触发钮文案键化（zh 弹出框 / en Popover）
+        DEFAULTS.put("popover.default-trigger", "弹出框");
         DEFAULTS.put("form.validation.async-error", "后台校验执行异常");
         DEFAULTS.put("demo.form.async-section", "异步校验（用户名查重模拟）");
         DEFAULTS.put("demo.form.async-hint", "输入用户名后失焦：同步规则先过，后台 120ms 模拟查重（admin 已占用）");
@@ -897,6 +904,8 @@ public final class AstMessages {
         DEFAULTS.put("demo.input.tier-b", "档位输入乙");
         DEFAULTS.put("demo.input.unit-hint", "后缀 单位");
         DEFAULTS.put("demo.input.unit-suffix", " 件");
+        DEFAULTS.put("demo.input.addon-section", "前置/后置内容（setPrepend / setAppend 灰色拼接块）");
+        DEFAULTS.put("demo.input.addon-hint", "前置 https:// · 后置 .com");
         DEFAULTS.put("demo.keywords.alarm-panel", "alarm panel 报警面板 报警 确认 呼吸 车间");
         DEFAULTS.put("demo.keywords.alert", "alert 警告 提示条 警告提示 closable");
         DEFAULTS.put("demo.keywords.autocomplete", "autocomplete 自动补全 候选");
@@ -964,11 +973,13 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.rich-tooltip", "rich tooltip 富提示 富文本提示 标题描述");
         DEFAULTS.put("demo.keywords.sankey", "sankey chart 桑基图 能量流 流量");
         DEFAULTS.put("demo.keywords.scan-field", "scan field 扫码输入框 扫码枪 批码 报工 enter");
+        DEFAULTS.put("demo.keywords.search-input", "search input 搜索框 搜索 回车 按钮");
         DEFAULTS.put("demo.keywords.scatter", "scatter chart 散点图 气泡 bubble brush 框选 双轴");
         DEFAULTS.put("demo.keywords.segmented", "segmented 分段控制器 segment");
         DEFAULTS.put("demo.keywords.select", "select 选择器 下拉 multiple filterable");
         DEFAULTS.put("demo.keywords.shellpage", "shell page 工作台 壳 顶栏 折叠 侧栏 面包屑 setNav showPage setUserArea setCollapsed NavItem");
         DEFAULTS.put("demo.keywords.skeleton", "skeleton 骨架屏 占位 加载 placeholder TEXT TITLE AVATAR CARD TABLE LIST of Kind setRows 呼吸");
+        DEFAULTS.put("demo.keywords.skeleton", "skeleton 骨架屏 占位 加载 扫光 placeholder");
         DEFAULTS.put("demo.keywords.slider", "slider 滑块 滑杆 滑动输入条");
         DEFAULTS.put("demo.keywords.sparkline", "sparkline chart 迷你图 走势 趋势线 sparkbar");
         DEFAULTS.put("demo.keywords.spcpage", "spc analysis page 判异 规格限 模式切换 过程能力 Cp Cpk 工作台");
@@ -987,6 +998,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.traceability", "traceability 批次追溯 谱系 上溯 来料 工序 时间线 setTrace getSelected 批号");
         DEFAULTS.put("demo.keywords.transfer", "transfer 穿梭框 穿梭 双栏");
         DEFAULTS.put("demo.keywords.tree", "tree 树形节点 树形控件 hierarchy");
+        DEFAULTS.put("demo.keywords.tree-select", "tree-select 树形选择 下拉树 部门树 分类树 区域树 filterable");
         DEFAULTS.put("demo.keywords.treemap", "treemap chart 矩形树图 下钻 squarify");
         DEFAULTS.put("demo.keywords.tri-state", "tri state 三态 复选 indeterminate");
         DEFAULTS.put("demo.keywords.upload", "upload 附件上传 上传队列 进度 拖拽 重试");
@@ -1250,6 +1262,14 @@ public final class AstMessages {
         DEFAULTS.put("demo.scanfield.pending", "待检");
         DEFAULTS.put("demo.scanfield.placeholder", "扫描批次条码（如 LOT-2609-118|OK）");
         DEFAULTS.put("demo.scanfield.section", "扫码输入框（扫码枪语义：字符流 + Enter 提交 · 空码脉冲 · 同码去重）");
+        // 搜索框页（AstSearchInput；demo.search.button 为库组件 AstSearchInput 默认按钮文案）
+        DEFAULTS.put("demo.search.button", "搜索");
+        DEFAULTS.put("demo.search.placeholder", "搜索关键词");
+        DEFAULTS.put("demo.search.section", "搜索框（搜索图标 + 输入 + 回车/按钮触发回调）");
+        DEFAULTS.put("demo.search.hint", "回车或点右侧「搜索」按钮触发 setSearchListener 回调");
+        DEFAULTS.put("demo.search.no-button-section", "无按钮模式（setShowButton(false) 仅回车触发）");
+        DEFAULTS.put("demo.search.echo", "搜索：{0}");
+        DEFAULTS.put("demo.search.echo-init", "搜索：—");
         DEFAULTS.put("demo.season.autumn", "秋");
         DEFAULTS.put("demo.season.spring", "春");
         DEFAULTS.put("demo.season.summer", "夏");
@@ -1282,6 +1302,16 @@ public final class AstMessages {
         DEFAULTS.put("demo.select.read-tip", "选择后点「读取选中」回显（AstSelect 未暴露选择监听）");
         DEFAULTS.put("demo.select.single-section", "单选（默认选中）");
         DEFAULTS.put("demo.select.vision", "影像仪（维保中）");
+        // 骨架屏页（AstSkeleton；演示页文案）
+        DEFAULTS.put("demo.skeleton.anim-off", "关闭扫光");
+        DEFAULTS.put("demo.skeleton.anim-on", "开启扫光");
+        DEFAULTS.put("demo.skeleton.loaded-1", "主轴温度 82°C · 正常");
+        DEFAULTS.put("demo.skeleton.loaded-2", "冷却液流量 12 L/min");
+        DEFAULTS.put("demo.skeleton.section", "四种形态（段落 / 头像 / 图片 / 按钮）");
+        DEFAULTS.put("demo.skeleton.start", "模拟加载");
+        DEFAULTS.put("demo.skeleton.stop", "加载完成");
+        DEFAULTS.put("demo.skeleton.switch-section", "加载切换（段落 5 行 · setActive 骨架↔内容 200ms 交叉过渡 · 扫光开关）");
+        DEFAULTS.put("demo.skeleton.title", "设备状态");
         DEFAULTS.put("demo.slider.echo", "送丝速度：{0}");
         DEFAULTS.put("demo.slider.echo-init", "送丝速度：40");
         DEFAULTS.put("demo.slider.section", "滑块（正常 / 禁用）");
@@ -1418,6 +1448,10 @@ public final class AstMessages {
         DEFAULTS.put("demo.table.detail-2", "工序进度：OP20 铣面完成待转序 · 设备 CNC-03 · 责任班组 乙班");
         DEFAULTS.put("demo.table.detail-3", "工序进度：首件检验合格已批量放开 · 检验员 林芳");
         DEFAULTS.put("demo.table.detail-4", "工序进度：OP30 外协热处理在途 · 预计 09-28 回线");
+        DEFAULTS.put("demo.table.drag-echo-init", "拖动一行到新位置：回调回显 from → to（原始行号）");
+        DEFAULTS.put("demo.table.drag-moved", "已重排：原始行 {0} → 原始行 {1}（模型数据与行状态/编辑值随行移动）");
+        DEFAULTS.put("demo.table.drag-section", "行拖拽排序（setDragSortable · addRowDragListener）");
+        DEFAULTS.put("demo.table.drag-tip", "按住行左键拖动 ≥5px 触发（MOVE 光标 + 指示线）→ 松开重排并回调；Esc 取消还原；排序/筛选激活时不可用");
         DEFAULTS.put("demo.table.dirty-hint", "双击单元格进入编辑（Enter 提交 / Esc 取消）→ 提交即写覆盖层并标脏");
         DEFAULTS.put("demo.table.dirty-row-label", "脏行：");
         DEFAULTS.put("demo.table.dirty-rows", "脏行 {0} 行（0 起行号）：{1}");
@@ -1591,6 +1625,12 @@ public final class AstMessages {
         DEFAULTS.put("demo.tree.data", "数据展示");
         DEFAULTS.put("demo.tree.root", "组件库");
         DEFAULTS.put("demo.tree.section", "树形节点（默认展开）");
+        DEFAULTS.put("demo.tree-select.filter-section", "可筛选（输入关键词实时过滤 · 匹配节点的祖先保持可见）");
+        DEFAULTS.put("demo.tree-select.hint", "点击节点选中并收起；hover 触发框出现 × 可清空；Esc / 点击外部收起");
+        DEFAULTS.put("demo.tree-select.none", "（未选择）");
+        DEFAULTS.put("demo.tree-select.placeholder", "请选择区域");
+        DEFAULTS.put("demo.tree-select.section", "树形选择（区域树 · 单选 · 选中即关）");
+        DEFAULTS.put("demo.tree-select.selected", "当前选中：{0}");
         DEFAULTS.put("demo.tri-state.checked", "全选");
         DEFAULTS.put("demo.tri-state.indeterminate", "半选");
         DEFAULTS.put("demo.tri-state.section", "三态复选（未选 / 半选 / 全选）");
@@ -1796,6 +1836,7 @@ public final class AstMessages {
         DEFAULTS.put("transfer.empty", "无数据");
         DEFAULTS.put("transfer.title.left", "列表");
         DEFAULTS.put("transfer.title.right", "已选");
+        DEFAULTS.put("tree-select.filter-hint", "输入关键词过滤");
         DEFAULTS.put("upload.accessible.name", "附件上传：{0} 个条目");
         DEFAULTS.put("upload.canceled", "已取消");
         DEFAULTS.put("upload.clear-completed", "清除已完成");
@@ -2269,6 +2310,24 @@ public final class AstMessages {
         "demo.formdrawer.title", "demo.formdrawer.field-name", "demo.formdrawer.field-qty",
         "demo.formdrawer.echo-init", "demo.formdrawer.echo-submitted",
         "demo.formdrawer.echo-invalid", "demo.formdrawer.echo-cancel",
+    /** i18n 批 20 新增键（11；2026-10-03 AstSkeleton 骨架屏组件 demo 页——组件名/关键词
+     *  2 键 + 四形态节 1 键 + 加载切换节（开关/按钮/内容卡）8 键）：三包齐落断言用。 */
+    private static final String[] BATCH20_KEYS = {
+        "demo.component.skeleton", "demo.keywords.skeleton",
+        "demo.skeleton.section", "demo.skeleton.switch-section",
+        "demo.skeleton.start", "demo.skeleton.stop",
+        "demo.skeleton.anim-on", "demo.skeleton.anim-off",
+        "demo.skeleton.title", "demo.skeleton.loaded-1", "demo.skeleton.loaded-2",
+    };
+
+    /** i18n 批 21 新增键（9；2026-10-03 AstTreeSelect 树形选择组件——组件级筛选提示 1 键 +
+     *  demo 页注册 2 键 + 两节标题/占位/提示/回显 6 键）：三包齐落断言用。 */
+    private static final String[] BATCH21_KEYS = {
+        "tree-select.filter-hint",
+        "demo.component.tree-select", "demo.keywords.tree-select",
+        "demo.tree-select.section", "demo.tree-select.filter-section",
+        "demo.tree-select.placeholder", "demo.tree-select.hint",
+        "demo.tree-select.selected", "demo.tree-select.none",
     };
 
     /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 四级取值链 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
@@ -2471,6 +2530,20 @@ public final class AstMessages {
         assert "提交：轴承座 × 18（返回 true → 关抽屉）"
                 .equals(getFmt("demo.formdrawer.echo-submitted", "轴承座", "18"))
                 : "zh demo.formdrawer.echo-submitted=" + getFmt("demo.formdrawer.echo-submitted", "轴承座", "18");
+        // 批 20 锚点（AstSkeleton 骨架屏 demo：组件名 + 切换节标题）
+        assert "骨架屏".equals(get("demo.component.skeleton"))
+                : "zh demo.component.skeleton=" + get("demo.component.skeleton");
+        assert "加载切换（段落 5 行 · setActive 骨架↔内容 200ms 交叉过渡 · 扫光开关）"
+                .equals(get("demo.skeleton.switch-section"))
+                : "zh demo.skeleton.switch-section=" + get("demo.skeleton.switch-section");
+        // 批 21 锚点（AstTreeSelect 树形选择：组件名 + 筛选提示 + 回显格式）
+        assert "树形选择".equals(get("demo.component.tree-select"))
+                : "zh demo.component.tree-select=" + get("demo.component.tree-select");
+        assert "输入关键词过滤".equals(get("tree-select.filter-hint"))
+                : "zh tree-select.filter-hint=" + get("tree-select.filter-hint");
+        assert "当前选中：华东区/上海/浦东新区"
+                .equals(getFmt("demo.tree-select.selected", "华东区/上海/浦东新区"))
+                : "zh demo.tree-select.selected=" + getFmt("demo.tree-select.selected", "华东区/上海/浦东新区");
         Locale zhDefault = getLocale();
         assert Locale.SIMPLIFIED_CHINESE.equals(zhDefault) : "默认 locale 应为 zh-CN: " + zhDefault;
 
@@ -2630,6 +2703,16 @@ public final class AstMessages {
         assert "Submitted: ZC-62 × 18 (returned true → drawer closed)"
                 .equals(getFmt("demo.formdrawer.echo-submitted", "ZC-62", "18"))
                 : "en demo.formdrawer.echo-submitted=" + getFmt("demo.formdrawer.echo-submitted", "ZC-62", "18");
+        // 批 20 锚点（AstSkeleton 骨架屏 demo）
+        assert "Skeleton".equals(get("demo.component.skeleton"))
+                : "en demo.component.skeleton=" + get("demo.component.skeleton");
+        assert "Load finished".equals(get("demo.skeleton.stop"))
+                : "en demo.skeleton.stop=" + get("demo.skeleton.stop");
+        // 批 21 锚点（AstTreeSelect 树形选择：组件名 + 筛选提示）
+        assert "TreeSelect".equals(get("demo.component.tree-select"))
+                : "en demo.component.tree-select=" + get("demo.component.tree-select");
+        assert "Type to filter".equals(get("tree-select.filter-hint"))
+                : "en tree-select.filter-hint=" + get("tree-select.filter-hint");
         for (String k : KEYS) {
             String v = get(k);
             if ("pagination.page".equals(k)) {

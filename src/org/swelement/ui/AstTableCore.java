@@ -20,9 +20,11 @@ import javax.swing.table.TableColumn;
 import javax.swing.table.TableColumnModel;
 import javax.swing.table.TableRowSorter;
 
+import java.awt.AWTEvent;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.FontMetrics;
@@ -30,9 +32,11 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Point;
 import java.awt.Rectangle;
+import java.awt.Toolkit;
 import java.awt.event.ActionEvent;
 import java.awt.event.AdjustmentEvent;
 import java.awt.event.AdjustmentListener;
+import java.awt.event.AWTEventListener;
 import java.awt.event.InputEvent;
 import java.awt.KeyboardFocusManager;
 import java.awt.event.KeyEvent;
@@ -273,6 +277,57 @@ class AstTableCore extends JComponent {
      * 追踪重绘（hoverRow 无其余消费点，关闭即整路旁路）。
      */
     private boolean highlightOnHover = true;
+
+    // --- 行拖拽排序（AntD Table drag-sort 对齐；默认禁用 = 手势路径整体旁路，零变化口径）---
+    /** 拖拽启动阈值（px）：按下后位移超过该值（平方口径比较）才升级为拖拽——单击选中不受干扰。 */
+    private static final int DRAG_START_THRESHOLD_PX = 5;
+    /** 拖拽排序开关（门面 {@code AstTable.setDragSortable} 落点）。 */
+    private boolean dragSortable = false;
+    /** 行拖拽完成回调（fromRaw/toRaw，重排后触发；门面多播 RowDragListener）。 */
+    private AstTable.RowDragListener rowDragCallback;
+    /** 手势按下候选桥行（-1 无；阈值升级前只记录不激活）。 */
+    private int dragPressBridge = -1;
+    /** 按下点（阈值判定基准）。 */
+    private int dragPressX, dragPressY;
+    /** 拖拽已激活（阈值已过，MOUSE_DRAGGED 由本内核接管）。 */
+    private boolean dragActive = false;
+    /** 被拖行 raw / 桥行索引。 */
+    private int dragFromRaw = -1, dragFromBridge = -1;
+    /** 当前插入间隙（可见数据行序口径 0..可见数据行数；-1 无）。 */
+    private int dragGapData = -1;
+    /** 拖拽落位后紧随的合成 CLICKED 吞除标记（release 已被吞，点击不再派发）。 */
+    private boolean dragSwallowClick = false;
+
+    /**
+     * ESC 取消监听（拖拽期挂 Toolkit KEY_EVENT_MASK——焦点无关，AstGantt 拖拽同式）：
+     * ESC 按下 → 取消拖拽还原（不写模型、不回调）；任一系统事件到达时宿主已离显示层级
+     * （窗口 dispose/移出）则直接收口摘监听（防 Toolkit 全局监听器泄漏）。
+     */
+    private final AWTEventListener dragEscListener = new AWTEventListener() {
+        /**
+         * 拖拽期系统键监听：ESC 取消；宿主离层自愈。
+         *
+         * @param ev 系统事件
+         */
+        public void eventDispatched(AWTEvent ev) {
+            if (!dragActive) return;
+            if (!AstTableCore.this.isShowing()) { endDragSortState(false); return; }
+            if (ev instanceof KeyEvent && ev.getID() == KeyEvent.KEY_PRESSED
+                    && ((KeyEvent) ev).getKeyCode() == KeyEvent.VK_ESCAPE) {
+                cancelDragSort();
+            }
+        }
+    };
+
+    /** 自检访问器：macOS 等平台向无焦点窗口 post 的 KeyEvent 不经 Toolkit 监听器分发，
+     *  自检直接向监听器喂同一 KeyEvent（AstGantt escListenerForTest 同式）。 */
+    AWTEventListener dragEscListenerForTest() { return dragEscListener; }
+
+    /** 自检访问器：拖拽是否激活。 */
+    boolean dragActiveForTest() { return dragActive; }
+
+    /** 自检访问器：当前插入间隙（可见数据行序口径）。 */
+    int dragGapForTest() { return dragGapData; }
 
     /**
      * 单元格编辑提交监听（编辑覆盖层写入后回调，门面可做持久化）。
@@ -1452,6 +1507,283 @@ class AstTableCore extends JComponent {
         if (viewRow < table.getRowCount()) setSelectedRow(viewRow);
     }
 
+    // --- 行拖拽排序（AntD Table drag-sort 对齐；手势判定/视觉/落位/取消）---
+
+    /**
+     * 拖拽排序开关（门面 {@code AstTable.setDragSortable} 落点）。默认 false = 手势路径整体
+     * 旁路（按下候选不记录、拖动直过 BasicTableUI，渲染与交互零变化）。开启后：普通左键按住
+     * 数据行移动超过 {@link #DRAG_START_THRESHOLD_PX} 进入拖拽（MOVE 光标 + 被拖行淡染 +
+     * 插入指示线），松开落位（{@link AstTableModel#moveRow} 重排 + {@code RowDragCallback}
+     * 回调），Esc 取消还原。排序/筛选激活或树模式下手势不可用（可用性在按下时实时判定，
+     * 开关不被开启后的状态变化破坏）。
+     *
+     * @param on true 开启行拖拽排序
+     */
+    void setDragSortable(boolean on) {
+        this.dragSortable = on;
+        if (!on) cancelDragSort();
+    }
+
+    /** 获取拖拽排序开关（默认 false）。 */
+    boolean isDragSortable() { return dragSortable; }
+
+    /** 设置行拖拽完成回调（单监听；门面注册多播桥，null 清除）。 */
+    void setRowDragCallback(AstTable.RowDragListener l) { this.rowDragCallback = l; }
+
+    /**
+     * 拖拽手势可用性（按下时实时判定）：开关开启 + 平表 + 无排序 + 无筛选（内核列筛与
+     * 模型行筛双路）——排序/筛选激活时 viewRow↔rawRow 映射不连续，行重排无意义。
+     *
+     * @return true 如果当前可开始拖拽手势
+     */
+    private boolean dragSortAvailable() {
+        return dragSortable && !src.isTreeMode()
+            && src.getSortLeaf() < 0 && !src.getFilterActive() && !isFilterActive();
+    }
+
+    /**
+     * 按下候选记录（{@code CoreTable.processMouseEvent} 的 PRESSED 分支落点；row 为表格
+     * 视图行）。仅普通左键、无修饰键、单击（count 1）、命中数据行且拖拽可用时记录；
+     * 展开详情行/展开指示区/树形指示区的按下已在其上游早退（不达此处）。
+     *
+     * @param viewRow 按下命中的表格视图行；-1 = 行区域外（清理候选）
+     * @param e       按下事件
+     */
+    void recordDragPressCandidate(int viewRow, MouseEvent e) {
+        dragPressBridge = -1;
+        if (!dragSortAvailable()) return;
+        if (viewRow < 0 || viewRow >= table.getRowCount()) return;
+        if (!SwingUtilities.isLeftMouseButton(e) || e.isPopupTrigger()) return;
+        if (e.getClickCount() != 1) return;   // 双击（编辑启动）不进拖拽
+        if ((e.getModifiersEx() & (InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK
+                | InputEvent.ALT_DOWN_MASK | InputEvent.META_DOWN_MASK)) != 0) return;   // 修饰键 = 多选语义
+        int br = table.convertRowIndexToModel(viewRow);
+        if (br < 0 || bridge.isExpandedRow(br)) return;
+        dragPressBridge = br;
+        dragPressX = e.getX();
+        dragPressY = e.getY();
+    }
+
+    /**
+     * 拖动更新（{@code CoreTable.processMouseMotionEvent} 的 DRAGGED 接管落点）：
+     * 位移超过阈值升级为拖拽（锁定被拖行 + MOVE 光标 + 挂 ESC 监听）；激活期间按指针 y
+     * 更新插入间隙并重绘。阈值前无视觉（普通点击不受干扰）。
+     *
+     * @param e 拖动事件
+     */
+    void updateDragSortGesture(MouseEvent e) {
+        if (dragPressBridge < 0) return;
+        if (!dragActive) {
+            int dx = e.getX() - dragPressX, dy = e.getY() - dragPressY;
+            if (dx * dx + dy * dy <= DRAG_START_THRESHOLD_PX * DRAG_START_THRESHOLD_PX) return;
+            // 升级为拖拽：重校验候选行仍有效（防御结构变化窗口）
+            if (dragPressBridge >= bridge.getRowCount() || bridge.isExpandedRow(dragPressBridge)) {
+                dragPressBridge = -1;
+                return;
+            }
+            dragActive = true;
+            dragFromBridge = dragPressBridge;
+            dragFromRaw = bridge.rawRowOf(dragFromBridge);
+            dragGapData = dataOrdinalOfBridge(dragFromBridge);   // 指示线先落原位
+            table.setCursor(Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR));
+            Toolkit tk = Toolkit.getDefaultToolkit();
+            tk.removeAWTEventListener(dragEscListener);   // 幂等重挂（AstGantt 同式）
+            tk.addAWTEventListener(dragEscListener, AWTEvent.KEY_EVENT_MASK);
+        }
+        dragGapData = dragGapAtY(e.getY());
+        table.repaint();
+    }
+
+    /**
+     * 鼠标 y → 插入间隙（可见数据行序 0..可见数据行数）：过半即越行。
+     * 展开详情行<b>不可作为拖拽目标</b>（跳过）——其区域归属「其数据行之后」的间隙
+     * （详情块随其数据行整体移动，插入线落在详情块与下一数据行之间）。
+     *
+     * @param y 表格局部坐标 y
+     * @return 插入间隙（可见数据行序）
+     */
+    private int dragGapAtY(int y) {
+        int gap = 0;
+        for (int vr = 0, n = table.getRowCount(); vr < n; vr++) {
+            int mr = table.convertRowIndexToModel(vr);
+            if (bridge.isExpandedRow(mr)) continue;
+            Rectangle r = table.getCellRect(vr, 0, false);
+            if (y < r.y + r.height / 2) return gap;
+            gap++;
+        }
+        return gap;
+    }
+
+    /** 桥行的可见数据行序（其之前可见数据行个数；展开详情行不计）。 */
+    private int dataOrdinalOfBridge(int bridgeRow) {
+        int d = 0;
+        for (int br = 0; br < bridgeRow && br < bridge.getRowCount(); br++)
+            if (!bridge.isExpandedRow(br)) d++;
+        return d;
+    }
+
+    /**
+     * 拖拽松开落位（{@code CoreTable.processMouseEvent} 的 RELEASED 接管落点）：
+     * 目标有效（≠原位）→ {@link #moveRowForDrag} 重排 + 回调；原位/无效 → 取消语义
+     * （不写模型、不回调，与 ESC 同收尾）。
+     */
+    void finishDragSort() {
+        if (!dragActive) { dragPressBridge = -1; return; }
+        int fromRaw = dragFromRaw;
+        int gap = dragGapData;
+        endDragSortState(true);   // 先清态（回调里状态干净，紧随 CLICKED 被吞）
+        Integer toRaw = dropTargetRaw(fromRaw, gap);
+        if (toRaw == null || toRaw.intValue() == fromRaw) return;   // 原位：不重排不回调
+        moveRowForDrag(fromRaw, toRaw.intValue());
+        if (rowDragCallback != null) rowDragCallback.onRowDragged(fromRaw, toRaw.intValue());
+    }
+
+    /**
+     * 插入间隙 → 目标 raw 位（{@code DefaultTableModel.moveRow} 坐标系：先移除 from 再
+     * 在 to 插入）。落位计算基于「无排序无筛选 = 可见数据行序 == raw 升序」的手势前置
+     * （{@link #dragSortAvailable()}）。间隙为<b>全量</b>可见数据行序（含被拖行，
+     * 0..可见数据行数），换算到「其余行序列」的插入位后再映射 raw。
+     *
+     * @param fromRaw 被拖行 raw 索引
+     * @param gap     插入间隙（可见数据行序，含被拖行）
+     * @return 目标 raw 位；间隙越界返回 null
+     */
+    private Integer dropTargetRaw(int fromRaw, int gap) {
+        java.util.List<Integer> others = new java.util.ArrayList<Integer>();
+        int fromOrdinal = -1, seen = 0;
+        for (int br = 0, m = bridge.getRowCount(); br < m; br++) {
+            if (bridge.isExpandedRow(br)) continue;
+            int raw = bridge.rawRowOf(br);
+            if (raw == fromRaw) fromOrdinal = seen;
+            else others.add(Integer.valueOf(raw));
+            seen++;
+        }
+        if (fromOrdinal < 0 || gap < 0 || gap > seen) return null;
+        int p = gap > fromOrdinal ? gap - 1 : gap;   // 全量间隙 → 其余行序列插入位
+        if (others.isEmpty()) return Integer.valueOf(fromRaw);   // 单行：恒原位
+        if (p == others.size()) return Integer.valueOf(src.rawRowCount() - 1);   // 末位
+        int rawAfter = others.get(p);   // 插到该行之前（换算移除 from 后的坐标）
+        return Integer.valueOf(rawAfter > fromRaw ? rawAfter - 1 : rawAfter);
+    }
+
+    /**
+     * 行重排执行：{@link AstTableModel#moveRow}（数据 + 模型侧 raw 键控状态随行移动，
+     * 视图重建清空选择）→ 内核 raw 键控状态重排（编辑覆盖层/脏行/撤销栈）→ 桥行级轻量
+     * 通知（fireTableRowsUpdated——非结构变更，列宽不重算）→ 重选被拖行（AntD 口径）。
+     *
+     * @param fromRaw 被拖行 raw 索引
+     * @param toRaw   目标 raw 位
+     */
+    private void moveRowForDrag(int fromRaw, int toRaw) {
+        src.moveRow(fromRaw, toRaw);
+        remapKernelRawState(fromRaw, toRaw);
+        bridge.syncRowsMoved();   // 行级 UPDATE 事件：JTable 保留列结构（列宽不重算）
+        applyRowHeights();
+        rescanSpans();
+        hoverRow = -1;
+        invalidateRowColorMemo();   // 行→raw 映射随重排变化，行级颜色 memo 失效
+        revalidate();
+        repaint();
+        int br = bridgeRowOfRaw(toRaw);   // 被拖行保持选中（AntD 口径；选择已被模型重建清空）
+        if (br >= 0) setSelectedRow(br);
+    }
+
+    /**
+     * 内核 raw 键控状态随行重排：编辑覆盖层（{@link #editOverlay}）、脏行集合
+     * （{@link #dirtyRawRows}）、撤销/重做栈单元键——状态属于行业务记录，不随位置错挂。
+     *
+     * @param fromRaw 被拖行 raw 索引
+     * @param toRaw   目标 raw 位
+     */
+    private void remapKernelRawState(int fromRaw, int toRaw) {
+        int n = src.rawRowCount();
+        int[] map = AstTableModel.rawMoveMap(fromRaw, toRaw, n);
+        if (!editOverlay.isEmpty()) {
+            Map<Long, Object> out = new HashMap<Long, Object>();
+            for (Map.Entry<Long, Object> en : editOverlay.entrySet()) {
+                int raw = (int) (en.getKey() >> 16);
+                out.put(((long) (raw >= 0 && raw < n ? map[raw] : raw) << 16) | (en.getKey() & 0xFFFFL),
+                    en.getValue());
+            }
+            editOverlay.clear();
+            editOverlay.putAll(out);
+        }
+        if (!dirtyRawRows.isEmpty()) {
+            java.util.TreeSet<Integer> out = new java.util.TreeSet<Integer>();
+            for (Integer raw : dirtyRawRows)
+                out.add(Integer.valueOf(raw >= 0 && raw < n ? map[raw] : raw));
+            dirtyRawRows.clear();
+            dirtyRawRows.addAll(out);
+        }
+        remapUndoStack(undoStack, map, n);
+        remapUndoStack(redoStack, map, n);
+    }
+
+    /** 撤销/重做栈单元的 raw 键重排（越界键原样保留——应用时本就跳过）。 */
+    private static void remapUndoStack(java.util.ArrayDeque<UndoUnit> stack, int[] map, int n) {
+        if (stack.isEmpty()) return;
+        java.util.ArrayDeque<UndoUnit> out = new java.util.ArrayDeque<UndoUnit>(stack.size());
+        for (UndoUnit u : stack) {
+            long[] keys = new long[u.keys.length];
+            for (int i = 0; i < u.keys.length; i++) {
+                int raw = (int) (u.keys[i] >> 16);
+                keys[i] = ((long) (raw >= 0 && raw < n ? map[raw] : raw) << 16) | (u.keys[i] & 0xFFFFL);
+            }
+            out.addLast(new UndoUnit(keys, u.oldValues, u.newValues));
+        }
+        stack.clear();
+        stack.addAll(out);
+    }
+
+    /** Esc 取消 / 开关关闭：取消拖拽还原（不写模型、不回调）。 */
+    void cancelDragSort() {
+        if (!dragActive) return;
+        endDragSortState(false);
+    }
+
+    /**
+     * 清拖拽态 + 摘 ESC 监听 + 光标复位 + 重绘（落位/取消共用收尾）。
+     *
+     * @param swallowNextClick true = 紧随的合成 CLICKED 吞除（落位路径——release 已被吞）
+     */
+    private void endDragSortState(boolean swallowNextClick) {
+        boolean wasActive = dragActive;
+        dragActive = false;
+        dragPressBridge = -1;
+        dragFromRaw = -1;
+        dragFromBridge = -1;
+        dragGapData = -1;
+        dragSwallowClick = swallowNextClick;
+        Toolkit.getDefaultToolkit().removeAWTEventListener(dragEscListener);
+        Cursor def = Cursor.getDefaultCursor();
+        if (table.getCursor() != def) table.setCursor(def);
+        if (wasActive) {
+            // release 被吞 → BasicTableUI 按下时开启的选择调整括弧（valueIsAdjusting）不会
+            // 由其收尾关闭，须在此闭合——否则后续选择事件恒 adjusting=true，门面镜像监听
+            // 永不触发（拖拽落位后的重选镜像不到模型侧）。闭合自身派发末次 adjusting=false 事件。
+            ListSelectionModel sm = table.getSelectionModel();
+            if (sm.getValueIsAdjusting()) sm.setValueIsAdjusting(false);
+            table.repaint();
+        }
+    }
+
+    /** raw 行当前的桥行（重排后重选被拖行用）；不可达返回 -1。 */
+    private int bridgeRowOfRaw(int rawRow) {
+        for (int br = 0, m = bridge.getRowCount(); br < m; br++)
+            if (!bridge.isExpandedRow(br) && bridge.rawRowOf(br) == rawRow) return br;
+        return -1;
+    }
+
+    /**
+     * 拖拽中宿主窗口 dispose / 本组件移出显示层级：既无 release 也无 Esc 可达——在此收口
+     * （还原 + 摘 Toolkit 全局监听，防进程级泄漏；AstGantt.removeNotify 同式），与
+     * {@link #dragEscListener} 的 isShowing 自愈守卫构成双保险。
+     */
+    @Override public void removeNotify() {
+        super.removeNotify();
+        if (dragActive) cancelDragSort();
+    }
+
     // --- 行映射 / 取值（桥行号口径）---
 
     /** 表格视图行是否为展开详情行。 */
@@ -1494,6 +1826,12 @@ class AstTableCore extends JComponent {
         int mr = table.convertRowIndexToModel(viewRow);
         if (mr < 0 || bridge.isExpandedRow(mr)) return;
         Object old = cellValueAt(mr, leafCol);
+        // COMBO null 幻影编辑守卫（批 C 修复）：单元格现值不在选项中时编辑器不预选
+        // （getTableCellEditorComponent 里 convertEditorValue 失败 → setSelectedItem(null)），
+        // 用户不做任何选择直接停表（Enter/点击他处）会把 null 经本方法写入——而覆盖层的
+        // null 本就被 cellValueAt 视作"无编辑"（回落模型原值），写它只会留下脏行标记 +
+        // old→null 的撤销单元 + null 值监听通知的幻影。现值非 null 时按无操作取消编辑。
+        if (value == null && old != null) return;
         int raw = bridge.rawRowOf(mr);
         editOverlay.put(((long) raw << 16) | leafCol, value);
         dirtyRawRows.add(raw);   // P3：写覆盖层即脏
@@ -1777,6 +2115,28 @@ class AstTableCore extends JComponent {
         return c;
     }
 
+    /**
+     * 被拖行淡染底（行拖拽排序视觉）：primary 20% 半透明（与选中行 {@link #SELECT_ALPHA}
+     * 同口径，被拖行「离面」半透明感）。叠于实效行底之上——行墨对比度在 selfCheck 四主题
+     * 矩阵对「淡染 ∘ {素底, 斑马底, 选中底}」三态显式断言。
+     */
+    Color dragRowVeil() {
+        Color p = th().getPrimary();
+        return new Color(p.getRed(), p.getGreen(), p.getBlue(), SELECT_ALPHA);
+    }
+
+    /**
+     * 拖拽插入指示线墨（行拖拽排序视觉）：primary 的非文本 3:1 派生墨——脏行条同款
+     * {@code ensureContrast} 惯例，对素行底/斑马底双底断言（浅色主题 raw primary 对素底
+     * 不足 3:1 时自动加深，深色原色已达标则原样）。
+     */
+    Color dragInsertInk() {
+        Color c = ElementTheme.ensureContrast(th().getPrimary(), fillBase(), 3.0f);
+        ElementTheme.assertContrast(c, fillBlank(), "AstTableCore 拖拽插入线 vs 素行底", 3.0f);
+        ElementTheme.assertContrast(c, fillBase(), "AstTableCore 拖拽插入线 vs 斑马底", 3.0f);
+        return c;
+    }
+
     /** 表头底 token。 */
     Color headerBg() { return fillBase(); }
 
@@ -1887,7 +2247,7 @@ class AstTableCore extends JComponent {
      * {@link #themeSync()}（主题切换）、{@link #setStripe(boolean)}、
      * {@link #setHighlightOnHover(boolean)}。
      */
-    void invalidateRowColorMemo() { rowColorMemoRow = Integer.MIN_VALUE; }   // 包私有：门面 setRowStatus 经此失效行色 memo（e1c518f 落地补口；2026-10-05 批七收尾去重——3554f62 合并双分支同位修复各留一行，取一）
+    void invalidateRowColorMemo() { rowColorMemoRow = Integer.MIN_VALUE; }   // 包私有：门面 setRowStatus 经此失效行色 memo（e1c518f 落地补口；远端/本地双线同位修复合并去重取一）
 
     /**
      * 数据行是否画底部分隔线（旧规则：非选中、非状态、非斑马行；斑马口径同
@@ -2033,6 +2393,49 @@ class AstTableCore extends JComponent {
                 paintFrozenOverlay(gf);
                 gf.dispose();
             }
+            if (dragActive) {   // 行拖拽排序视觉叠加（末段：冻结覆盖层之上，指示线全宽可见）
+                Graphics2D gds = (Graphics2D) g.create();
+                paintDragSortOverlay(gds);
+                gds.dispose();
+            }
+        }
+
+        /**
+         * 拖拽排序视觉叠加（paintComponent 末段、冻结覆盖层之上）：
+         * ① 被拖行 primary 淡染底（{@link AstTableCore#dragRowVeil()} 半透明高亮）；
+         * ② 插入位置 2px {@link AstTableCore#dragInsertInk()} 横线（间隙上缘，AntD 指示线口径）。
+         * 未激活拖拽时零开销旁路（paintComponent 门控）。
+         */
+        private void paintDragSortOverlay(Graphics2D g2) {
+            if (dragFromBridge >= 0 && dragFromBridge < getRowCount()) {
+                Rectangle r = getCellRect(dragFromBridge, 0, false);
+                g2.setColor(AstTableCore.this.dragRowVeil());
+                g2.fillRect(0, r.y, getWidth(), r.height);
+            }
+            int raw = dragInsertLineY();
+            if (raw >= 0) {
+                int lineY = Math.min(raw, getHeight() - 2);   // 表尾间隙钳制在可视下缘
+                g2.setColor(AstTableCore.this.dragInsertInk());
+                g2.fillRect(0, lineY, getWidth(), 2);
+            }
+        }
+
+        /**
+         * 插入指示线 y（表局部坐标）：间隙 g = 目标数据行<b>上缘</b>；g == 可见数据行数 =
+         * 末桥行下缘（表尾间隙）；无效（-1）返回 -1。展开详情行不占间隙（其区域归入
+         * 「其数据行之后」的间隙——插入线画在详情块下缘与下一数据行上缘的同一位置）。
+         */
+        private int dragInsertLineY() {
+            int dataCount = 0;
+            int lastBottom = -1;
+            for (int vr = 0, n = getRowCount(); vr < n; vr++) {
+                Rectangle r = getCellRect(vr, 0, false);
+                lastBottom = r.y + r.height;
+                if (bridge.isExpandedRow(convertRowIndexToModel(vr))) continue;
+                if (dataCount == dragGapData) return r.y;
+                dataCount++;
+            }
+            return dragGapData == dataCount ? lastBottom : -1;
         }
 
         /** 脏行行首 3px primary 派生墨竖条（仅数据行；展开详情行不画；左冻结带内由
@@ -2340,6 +2743,14 @@ class AstTableCore extends JComponent {
          * 原样（零改动口径）。</p>
          */
         @Override protected void processMouseEvent(MouseEvent e) {
+            int id0 = e.getID();
+            if (id0 == MouseEvent.MOUSE_RELEASED) {
+                if (dragActive) { AstTableCore.this.finishDragSort(); return; }   // 拖拽落位：release 被吞（UI 点击收尾让位）
+                dragPressBridge = -1;   // 未升级为拖拽的按下候选随释放清理
+            } else if (id0 == MouseEvent.MOUSE_CLICKED && dragSwallowClick) {
+                dragSwallowClick = false;   // 落位后紧随的合成点击吞除
+                return;
+            }
             MouseEvent te = e;
             int id = e.getID();
             if (id == MouseEvent.MOUSE_PRESSED || id == MouseEvent.MOUSE_RELEASED
@@ -2359,8 +2770,23 @@ class AstTableCore extends JComponent {
                     // 平表 src.isTreeMode()=false 零开销旁路（零改动口径）。
                     if (hitTreeExpandIndicator(row, p)) { toggleTreeExpandedAtViewRow(row); return; }
                 }
+                // 行拖拽手势候选（普通左键数据行按下；不可用/非候选时清理——row 可为 -1）
+                AstTableCore.this.recordDragPressCandidate(row, te);
             }
             super.processMouseEvent(te);
+        }
+
+        /**
+         * 行拖拽排序手势接管：存在按下候选或拖拽激活时，MOUSE_DRAGGED 全部由本内核消费
+         * （不进 super——BasicTableUI 的拖动扩选让位于行拖拽；阈值未过时无视觉）。
+         * 无候选（拖拽关闭/不可用）时零改动直过（回归口径）。
+         */
+        @Override protected void processMouseMotionEvent(MouseEvent e) {
+            if (e.getID() == MouseEvent.MOUSE_DRAGGED && (dragActive || dragPressBridge >= 0)) {
+                AstTableCore.this.updateDragSortGesture(e);
+                return;
+            }
+            super.processMouseMotionEvent(e);
         }
 
         /** 事件坐标平移（同组件同事件类型，仅改 x；仅 EDT 单线程使用，无共享状态）。 */
@@ -3177,6 +3603,8 @@ class AstTableCore extends JComponent {
      * 斑马纹/选中/分隔线/表头像素断言、多级表头装配（有组两行高/无组单行，T2）、
      * 表头文字避让图标带（P1 §1.1：省略号截断 + 无交叠 + tooltip 完整标题）、
      * 行展开详情整行（P1 §1.2：详情宽 == 滚动区宽、冻结组合像素、滚动联动）、
+     * 行拖拽排序（开关闭环、5px 阈值防误触、重排+回调、原位 no-op、筛选门控、
+     * 展开详情行跳过、被拖行淡染 + 插入线像素、光标复位；对比度随四主题矩阵）、
      * 四主题对比度矩阵 + 深色主题离屏绘制。
      */
     static void selfCheck() {
@@ -5146,6 +5574,107 @@ class AstTableCore extends JComponent {
             }
         }
 
+        // --- 行拖拽排序（内核：阈值防误触 / 重排+回调 / 原位 no-op / 展开行跳过 / 筛选门控 / 视觉像素）---
+        {
+            AstTableModel dm = new AstTableModel(Arrays.asList(
+                new AstTableColumn("A", 200), new AstTableColumn("B", 200)));
+            dm.addRow("r0", 10);
+            dm.addRow("r1", 11);
+            dm.addRow("r2", 12);
+            final AstTableCore dc = new AstTableCore(dm);
+            dc.refresh();
+            CoreTable dt = dc.table;
+            int rhD = dc.rowHeight();
+            dt.setSize(400, 3 * rhD);
+            dt.doLayout();
+            assert !dc.isDragSortable() : "拖拽默认禁用";
+            dc.setDragSortable(true);
+            assert dc.isDragSortable() : "开关闭环（内核）";
+            final int[] fired = {0, -1, -1};
+            dc.setRowDragCallback(new AstTable.RowDragListener() {
+                /**
+                 * 自检探针：内核拖拽回调计数与最近一次参数。
+                 *
+                 * @param fromRaw 拖拽起始 raw 行
+                 * @param toRaw 拖拽落位 raw 行
+                 */
+                public void onRowDragged(int fromRaw, int toRaw) {
+                    fired[0]++; fired[1] = fromRaw; fired[2] = toRaw;
+                }
+            });
+            // ① 阈值防误触：按下 + 2px 位移 + 原位释放 = 普通点击（不激活、不重排、不回调）
+            selfCheckDrag(dt, 40, rhD / 2, 42, rhD / 2 + 1);
+            assert !dc.dragActiveForTest() && fired[0] == 0 && dc.getSelectedRow() == 0
+                : "内核：2px 位移不进入拖拽（点击选中照常）";
+            assert "r0".equals(dm.getValueAtView(0, 0)) : "内核：阈值内不重排";
+            // ② 行 0 拖到行 2 中心（间隙 3）：激活 + 指示线像素 + 重排 [r1,r2,r0] + 回调 (0,2)
+            selfCheckDrag(dt, 40, rhD / 2, 40, 2 * rhD + rhD / 2);
+            assert fired[0] == 1 && fired[1] == 0 && fired[2] == 2
+                : "内核：回调 (0,2), got " + fired[0] + " 次 (" + fired[1] + "," + fired[2] + ")";
+            assert "r1".equals(dm.getValueAtView(0, 0)) && "r2".equals(dm.getValueAtView(1, 0))
+                && "r0".equals(dm.getValueAtView(2, 0)) : "内核：重排后 [r1,r2,r0]";
+            assert dc.getSelectedRow() == 2
+                : "内核：重排后被拖行保持选中（r0 = raw2 → 桥行 2，AntD 口径）, got " + dc.getSelectedRow();
+            // ③ 原位释放（拖行 0 到自身上方间隙 0）：no-op 不回调
+            int firedBefore = fired[0];
+            selfCheckDrag(dt, 40, 3, 40, 6);   // 位移 3px < 阈值 → 不激活（click 语义）
+            selfCheckDrag(dt, 40, rhD / 2, 40, 4);   // 行 0 上缘 → 间隙 0 = 原位
+            assert fired[0] == firedBefore && "r1".equals(dm.getValueAtView(0, 0))
+                : "内核：原位释放 no-op（不重排不回调）";
+            // ④ 筛选门控：开启筛选后手势不可用（viewRow↔rawRow 映射不连续）
+            dc.setFilter(0, "r");
+            selfCheckDrag(dt, 40, rhD / 2, 40, 2 * rhD + rhD / 2);
+            assert fired[0] == firedBefore && "r1".equals(dm.getValueAtView(0, 0))
+                : "内核：筛选激活时拖拽不可用";
+            dc.clearFilter();
+            // ⑤ 展开行跳过：raw0 展开（桥行 [r1,详情,r2,r0]）——详情区上间隙归其数据行后（no-op）；
+            //    拖 r0 到末位（间隙 4 == 可见数据行数）为有效落位
+            dm.toggleExpanded(0);
+            dc.refresh();
+            dt.setSize(400, 3 * rhD + AstTableCore.EXPAND_H);
+            dt.doLayout();
+            int firedDetail = fired[0];
+            selfCheckDrag(dt, 40, rhD + AstTableCore.EXPAND_H / 2, 40, rhD + AstTableCore.EXPAND_H / 2 + 6);
+            // 按下点在详情行上：展开详情行的按下被 processMouseEvent 上游拦截（无候选 → 不激活）
+            assert fired[0] == firedDetail : "内核：展开详情行上按下不产生拖拽";
+            // r0（raw2，末行）拖到首行上方 → 间隙 0 → 重排到 raw0（r1 随移到 raw1，展开标记随行）
+            int bottomY = 2 * rhD + AstTableCore.EXPAND_H + rhD / 2;
+            selfCheckDrag(dt, 40, bottomY, 40, 3);
+            assert fired[0] == firedDetail + 1 && fired[1] == 2 && fired[2] == 0
+                : "内核：展开组合下拖拽照常（回调 (2,0)）, got " + fired[0] + " 次";
+            assert "r0".equals(dm.getValueAtView(0, 0)) && dm.isExpanded(1) && !dm.isExpanded(0)
+                : "内核：重排后展开标记随行移动（r1: raw0 → raw1）";
+            // ⑥ 拖拽视觉像素：激活期间离屏绘制——被拖行淡染底 + 2px 插入线
+            dm.clearRows();
+            dm.addRow("a", 1); dm.addRow("b", 2); dm.addRow("c", 3);
+            dc.refresh();
+            dt.setSize(400, 3 * rhD);
+            dt.doLayout();
+            long t0 = System.currentTimeMillis();
+            int modsD = InputEvent.BUTTON1_DOWN_MASK | InputEvent.BUTTON1_MASK;
+            dt.dispatchEvent(new MouseEvent(dt, MouseEvent.MOUSE_PRESSED, t0, modsD, 40, rhD / 2, 1, false));
+            dt.dispatchEvent(new MouseEvent(dt, MouseEvent.MOUSE_DRAGGED, t0 + 10, modsD, 40, 2 * rhD + rhD / 2, 1, false));
+            assert dc.dragActiveForTest() && dc.dragGapForTest() == 3 : "内核：激活且间隙 3（表尾）";
+            assert dt.getCursor() == Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR) : "内核：拖拽中 MOVE 光标";
+            BufferedImage dimg = new BufferedImage(400, 3 * rhD, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D dg2 = dimg.createGraphics();
+            dt.paint(dg2);
+            dg2.dispose();
+            // 被拖行（桥行 0）淡染：行首留白区像素 = dragRowVeil ∘ 实效行底（选中行）
+            Color veiled = ElementTheme.composite(dc.dragRowVeil(), dc.effectiveRowBg(0));
+            assert rgbNear(dimg.getRGB(10, rhD / 2), veiled) : "内核：被拖行淡染底像素";
+            // 表尾插入线（钳制到下缘 2px）：dragInsertInk 全宽横线
+            assert rgbNear(dimg.getRGB(200, 3 * rhD - 1), dc.dragInsertInk())
+                : "内核：插入指示线像素（表尾钳制）";
+            // 未拖到过的对照列（无拖拽时该像素为行底/分隔线，此处只需线上两像素同墨）
+            assert rgbNear(dimg.getRGB(10, 3 * rhD - 1), dc.dragInsertInk()) : "内核：指示线全宽";
+            dt.dispatchEvent(new MouseEvent(dt, MouseEvent.MOUSE_RELEASED, t0 + 20, modsD, 40, 2 * rhD, 1, false));
+            assert !dc.dragActiveForTest() && dt.getCursor() == Cursor.getDefaultCursor()
+                : "内核：释放后拖拽态清空、光标复位";
+            assert fired[0] == firedDetail + 2 && fired[1] == 0 && fired[2] == 2
+                : "内核：⑥ 的拖拽回调 (0,2)";
+        }
+
         // --- 四主题对比度矩阵（绘制同口径派生方法）---
         String saved = ThemeManager.getCurrent().getName();
         try {
@@ -5176,6 +5705,22 @@ class AstTableCore extends JComponent {
                     tn + " P3-T2 脏行条 vs 素行底", 3.0f);
                 ElementTheme.assertContrast(tc.dirtyBarInk(), tc.fillBase(),
                     tn + " P3-T2 脏行条 vs 斑马底", 3.0f);
+                // 行拖拽：插入指示线墨（dragInsertInk 内部双底断言）+ 被拖行淡染底上的行墨
+                // （veil 20% primary 叠加素底/斑马底/选中底三态——文字对比度统一把关）
+                tc.dragInsertInk();
+                Color veil = tc.dragRowVeil();
+                Color vBlank = ElementTheme.composite(veil, tc.fillBlank());
+                ElementTheme.assertContrast(
+                    ElementTheme.composite(ThemeManager.getCurrent().getTextPrimary(), vBlank),
+                    vBlank, tn + " 拖拽行文字 vs 淡染素底");
+                Color vBase = ElementTheme.composite(veil, tc.fillBase());
+                ElementTheme.assertContrast(
+                    ElementTheme.composite(ThemeManager.getCurrent().getTextPrimary(), vBase),
+                    vBase, tn + " 拖拽行文字 vs 淡染斑马底");
+                Color vSel = ElementTheme.composite(veil, tc.selectedBg());
+                ElementTheme.assertContrast(
+                    ElementTheme.composite(ThemeManager.getCurrent().getTextPrimary(), vSel),
+                    vSel, tn + " 拖拽行文字 vs 淡染选中底");
                 // 斑马/hover/状态行（rowInk 内部亦断言；此处显式留矩阵失败信息）
                 ElementTheme.assertContrast(tc.rowInk(1), tc.effectiveRowBg(1), tn + " 斑马行文字");
                 tc.hoverRow = 1;
@@ -5510,6 +6055,16 @@ class AstTableCore extends JComponent {
     private static void layoutTree(Container c) {
         c.doLayout();
         for (Component ch : c.getComponents()) if (ch instanceof Container) layoutTree((Container) ch);
+    }
+
+    /** 自检合成拖拽手势：按下 (x0,y0) → 拖到 (x1,y1) → 释放 + 点击（与真实 AWT 事件序一致）。 */
+    private static void selfCheckDrag(JTable t, int x0, int y0, int x1, int y1) {
+        long now = System.currentTimeMillis();
+        int mods = InputEvent.BUTTON1_DOWN_MASK | InputEvent.BUTTON1_MASK;
+        t.dispatchEvent(new MouseEvent(t, MouseEvent.MOUSE_PRESSED, now, mods, x0, y0, 1, false));
+        t.dispatchEvent(new MouseEvent(t, MouseEvent.MOUSE_DRAGGED, now + 10, mods, x1, y1, 1, false));
+        t.dispatchEvent(new MouseEvent(t, MouseEvent.MOUSE_RELEASED, now + 20, mods, x1, y1, 1, false));
+        t.dispatchEvent(new MouseEvent(t, MouseEvent.MOUSE_CLICKED, now + 20, mods, x1, y1, 1, false));
     }
 
     /** 自检入口（{@code java -ea -cp out org.swelement.ui.AstTableCore}）。 */

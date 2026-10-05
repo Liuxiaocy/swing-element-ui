@@ -39,7 +39,17 @@
 | 无单测 | `test/` 目录 JUnit（`python3 tools/run-checks.py --junit`） |
 | 新增组件自检手工登记清单 | `python3 tools/run-checks.py --discover` 自动核对（漏项当场补跑） |
 
-## 四、常见迁移坑
+## 四、Deprecated int 通道下线策略
+
+九组件的旧 int 常量（如 `AstButton.PRIMARY`）与构造器/setter 目前以 `@Deprecated` 保留，
+与枚举通道（`AstButton.Type.PRIMARY`）行为逐位一致。**下线计划：2.x major 版本移除。**
+
+迁移方式：将 `new AstButton(text, AstButton.PRIMARY, false)` 改为
+`new AstButton(text, AstButton.Type.PRIMARY, false)`——枚举序数与旧 int 值严格一致，
+像素级等价（有奇偶测试背书）。中期计划将内部 switch 也迁至枚举，使 int 常量改为
+`ordinal()` 派生、获得编译期一致性保证（当前靠 selfCheck 断言守护）。
+
+## 五、常见迁移坑
 
 - **EDT 纪律**：所有组件构造与状态变更必须在 EDT；后台线程回 UI 用 `AsyncTasks.run`（回调自动回 EDT）。
 - **键鼠事件合成**：自检/自动化合成 Ctrl+点击要用 `Toolkit.getMenuShortcutKeyMask()`（平台差异），合成 KeyEvent 在 macOS 对无焦点窗口不可达——参照各组件 selfCheck 的自适应回退写法。

@@ -151,6 +151,7 @@ public class AstBadge extends AstDisplayComponent {
      * @param c 内容组件
      */
     public void setContent(JComponent c) {
+        if (c == null) throw new IllegalArgumentException("content must not be null");
         if (content != null) remove(content);
         content = c;
         add(content); // 追加到末尾，index > overlay，先绘制（底层）
@@ -290,7 +291,7 @@ public class AstBadge extends AstDisplayComponent {
     }
 
     /**
-     * 绘制角标：红点模式绘制实心圆，数字模式绘制圆形或圆角矩形（宽文本）。
+     * 绘制角标：红点模式绘制实心圆，数字模式绘制胶囊形（badgeW == badgeH 时即正圆）。
      * <p>支持弹出动画缩放效果（0.6→1.0），角标中心定位在 content 右上角。</p>
      */
     private void paintBadge(Graphics g) {
@@ -303,9 +304,11 @@ public class AstBadge extends AstDisplayComponent {
         String text = badgeText(count, max);
         int textW = dot ? 0 : fm.stringWidth(text);
 
-        // 宽角标左右余量：间距 S3/R5 slack 10→16 = getSpaceMd() 尺码档（文字↔边框慷慨化；
-        // 右缘防裁剪断言 (≤159) 随 cx=max(PAD, w/2+1) 左移公式结构自洽，不裁剪）
-        int badgeW = dot ? dotSize : (count > max ? textW + 16 : badgeH);
+        // 徽标宽度：非 dot 模式取 max(badgeH, textW + 8)——文字宽 + 左右各 4px padding。
+        // 修复：count ≤ max 的多位数字（如 100/999）此前画固定直径圆，文字溢出圆外；
+        // 现统一胶囊形（badgeW > badgeH 时 radius=badgeH/2 圆角矩形，等宽时即正圆）。
+        // 右缘防裁剪断言 (≤159) 随 cx=max(PAD, w/2+1) 左移公式结构自洽，不裁剪。
+        int badgeW = dot ? dotSize : Math.max(badgeH, textW + 8);
 
         // 角标中心定位在 content 的右上角顶点；宽文本（如 "999+"）左移以避免右侧被裁剪
         int cx = getWidth() - Math.max(PAD, badgeW / 2 + 1);
@@ -319,9 +322,8 @@ public class AstBadge extends AstDisplayComponent {
         g2.setColor(colorOf(type));
         if (dot) {
             g2.fillOval(cx - dotSize / 2, cy - dotSize / 2, dotSize, dotSize);
-        } else if (count <= max) {
-            g2.fillOval(cx - badgeH / 2, cy - badgeH / 2, badgeH, badgeH);
         } else {
+            // 数字模式统一胶囊路径：badgeW == badgeH 时 radius=h/2 的圆角矩形即正圆（视觉等价）
             g2.fillRoundRect(cx - badgeW / 2, cy - badgeH / 2, badgeW, badgeH, badgeH / 2, badgeH / 2);
         }
 
@@ -460,6 +462,36 @@ public class AstBadge extends AstDisplayComponent {
         int[] wideBox = countBadgeBox(1000, 999);
         assert wideBox[0] + wideBox[2] <= 159 : "wide badge must not be clipped at right edge, box="
             + wideBox[0] + "+" + wideBox[2];
+
+        // 绘制级：count ≤ max 的三位数字不溢出徽标（胶囊形）——回归：旧实现固定直径圆，
+        // "100" 文字宽于圆径时白字两端悬在圆外
+        {
+            AstBadge b3 = new AstBadge();
+            b3.setMax(999);
+            b3.setCount(100);
+            b3.anim.setProgress("pop", 1f);
+            b3.setContent(new JLabel("X"));
+            java.awt.image.BufferedImage img3 = render(b3, 160, 60);
+            int[] box3 = redBox(img3);
+            int textW3 = img3.getGraphics().getFontMetrics(b3.getFont()).stringWidth("100");
+            assert box3[2] >= textW3 + 6 : "三位数徽标宽应 ≥ 文字+padding（胶囊形）, box=" + box3[2] + " textW=" + textW3;
+            assert box3[2] > box3[3] : "三位数徽标应为宽>高的胶囊形, w=" + box3[2] + " h=" + box3[3];
+            // 白色数字像素必须完整落在徽标底色外接框内（不溢出）
+            int wMinX = Integer.MAX_VALUE, wMaxX = -1;
+            for (int y = 0; y < img3.getHeight(); y++)
+                for (int x = 0; x < img3.getWidth(); x++) {
+                    int p = img3.getRGB(x, y);
+                    int pa = (p >>> 24) & 0xFF, pr = (p >> 16) & 0xFF, pgn = (p >> 8) & 0xFF, pbl = p & 0xFF;
+                    if (pa > 200 && pr > 230 && pgn > 230 && pbl > 230) {
+                        if (x < wMinX) wMinX = x;
+                        if (x > wMaxX) wMaxX = x;
+                    }
+                }
+            assert wMaxX >= 0 : "三位数应绘出白色数字";
+            assert wMinX >= box3[0] && wMaxX <= box3[0] + box3[2] - 1
+                    : "白字须完整落在徽标底色内, white=[" + wMinX + "," + wMaxX
+                      + "] badge=[" + box3[0] + "," + (box3[0] + box3[2] - 1) + "]";
+        }
 
         // 绘制级：hidden 切换后角标不落笔，取消隐藏后恢复
         AstBadge bh = new AstBadge();

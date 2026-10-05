@@ -23,6 +23,7 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.event.ActionEvent;
 import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -290,6 +291,16 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
              * 模型选择变化监听：模型侧写入口（toggleSelectAll 等）反向驱动内核选择（模型口驱动 UI 语义）。
              */
             public void selectionChanged() { applyModelSelectionToCore(); }
+        });
+        // 行拖拽排序：内核拖拽落位（fromRaw/toRaw，重排后）→ 门面多播 RowDragListener
+        core.setRowDragCallback(new RowDragListener() {
+            /**
+             * 内核拖拽回调桥：转发门面多播（raw 索引口径无需翻译）。
+             *
+             * @param fromRaw 拖拽起始 raw 行
+             * @param toRaw 拖拽落位 raw 行
+             */
+            public void onRowDragged(int fromRaw, int toRaw) { fireRowDragged(fromRaw, toRaw); }
         });
     }
 
@@ -649,6 +660,96 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
                     dataRowOfBridgeRow(firstBridgeRow), dataRowOfBridgeRow(lastBridgeRow));
             }
         });
+    }
+
+    // --- 行拖拽排序（AntD Table drag-sort 对齐）---
+
+    /**
+     * 行重排序回调（行拖拽排序）：拖拽松开且落位有效（≠原位）时触发——模型已按
+     * {@code AstTableModel.moveRow(from, to)} 重排（数据与行状态/展开标记/编辑覆盖层随行
+     * 移动）、被拖行已重选。原位释放与 Esc 取消不触发。
+     */
+    public interface RowDragListener {
+        /**
+         * 行重排序回调。
+         *
+         * @param fromRaw 拖拽起始的原始行索引（重排前坐标）
+         * @param toRaw   拖拽落位的原始行索引（{@code DefaultTableModel.moveRow} 坐标系：
+         *                先移除 from 再在 to 插入）
+         */
+        void onRowDragged(int fromRaw, int toRaw);
+    }
+
+    /** 行拖拽回调列表（多播；addRowDragListener/removeRowDragListener 维护）。 */
+    private final List<RowDragListener> rowDragListeners = new ArrayList<RowDragListener>();
+
+    /**
+     * 启用/禁用行拖拽排序（默认禁用）。启用后可拖拽行到新位置重排序：
+     * 普通左键按住数据行移动超过 5px 进入拖拽（MOVE 光标 + 被拖行淡染 + 2px 插入指示线），
+     * 松开落位（模型重排 + {@link RowDragListener} 回调），Esc 取消还原。
+     *
+     * <p><b>约束</b>：</p>
+     * <ul>
+     *   <li><b>排序激活时忽略</b>：{@code setDragSortable(true)} 时若已有激活排序
+     *       （数据重排无意义），日志警告并忽略（开关保持关闭）——先
+     *       {@code setSort(col, SortDir.NONE)} 清除排序再开启；</li>
+     *   <li><b>树模式忽略</b>：父行先行登记的 raw 序为树结构不变量（V1 边界）；</li>
+     *   <li><b>筛选模式下拖拽不可用</b>（含开启后再筛选）：viewRow↔rawRow 映射不连续，
+     *       手势按下时实时判定；</li>
+     *   <li>展开详情行不可拖拽也不可作为拖拽目标（跳过，指示线不落入详情块内部）；
+     *       已展开行的详情块随其数据行整体移动，展开标记/行状态/编辑值随行保留。</li>
+     * </ul>
+     *
+     * @param sortable true 启用；false 禁用（进行中的拖拽即时取消）
+     */
+    public void setDragSortable(boolean sortable) {
+        if (sortable && model.getSortLeaf() >= 0) {
+            System.err.println("[AstTable] setDragSortable(true) 已忽略：排序激活中，数据重排无意义"
+                + "（先 setSort(" + model.getSortLeaf() + ", SortDir.NONE) 清除排序再开启）");
+            core.setDragSortable(false);
+            return;
+        }
+        if (sortable && model.isTreeMode()) {
+            System.err.println("[AstTable] setDragSortable(true) 已忽略：树模式不支持行拖拽排序（V1 边界）");
+            core.setDragSortable(false);
+            return;
+        }
+        core.setDragSortable(sortable);
+    }
+
+    /**
+     * 获取行拖拽排序开关（默认 false）。
+     *
+     * @return true 如果已启用（且启用时刻无激活排序/非树模式）
+     */
+    public boolean isDragSortable() { return core.isDragSortable(); }
+
+    /**
+     * 注册行重排序监听（可多播；重排已生效后按注册序回调）。
+     *
+     * @param l 监听器，不能为 null
+     * @throws IllegalArgumentException 如果 l 为 null
+     */
+    public void addRowDragListener(RowDragListener l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        rowDragListeners.add(l);
+    }
+
+    /**
+     * 移除行重排序监听。
+     *
+     * @param l 监听器，不能为 null
+     * @throws IllegalArgumentException 如果 l 为 null
+     */
+    public void removeRowDragListener(RowDragListener l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        rowDragListeners.remove(l);
+    }
+
+    /** 行重排序多播（快照遍历——回调内增删监听不影响本轮）。 */
+    private void fireRowDragged(int fromRaw, int toRaw) {
+        for (RowDragListener l : new ArrayList<RowDragListener>(rowDragListeners))
+            l.onRowDragged(fromRaw, toRaw);
     }
 
     /**
@@ -1562,7 +1663,10 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      * 双关退素底/无叠加像素断言；MOUSE_MOVED/MOUSE_EXITED 经内核监听器追踪；
      * 开关 round-trip 后默认渲染逐位一致）、
      * 编辑撤销/重做（单格 undo/redo 值往返、同值提交不入栈、新编辑分叉清重做栈、
-     * 粘贴事务一单元一次 undo 整批还原、setRows/clearRows 清栈、空栈 no-op、栈上限 100）。
+     * 粘贴事务一单元一次 undo 整批还原、setRows/clearRows 清栈、空栈 no-op、栈上限 100）、
+     * 行拖拽排序（setDragSortable/isDragSortable 闭环、null 监听 IAE、合成手势重排 +
+     * RowDragListener 回调（raw 口径）+ 被拖行保持选中、阈值防误触、原位 no-op、ESC 取消还原、
+     * 排序激活时忽略、筛选模式手势不可用、展开详情行跳过与展开标记随行、移除监听）。
      */
     @Override
     protected void selfCheck() {
@@ -2983,6 +3087,137 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
             // 未知标题读侧：不抛、true（宽松读，组合层筛选裁定依赖）
             assert cv.isColumnVisible("不存在") : "未知标题读侧应 true（未隐藏）";
         }
+
+        // --- 行拖拽排序（门面：闭环 / 合成手势重排+回调 / 原位 no-op / ESC 取消 / 排序忽略 / 筛选禁用 / 展开行跳过）---
+        {
+            AstTable td = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("甲", 120), new AstTableColumn("乙", 80)});
+            td.addRow("a", 1);
+            td.addRow("b", 2);
+            td.addRow("c", 3);
+            JTable jt = td.core.getTable();
+            jt.setSize(200, 3 * td.getRowHeight());
+            jt.doLayout();
+            int rhD = td.getRowHeight();
+            final int modsD = InputEvent.BUTTON1_DOWN_MASK | InputEvent.BUTTON1_MASK;
+            assert !td.isDragSortable() : "门面：拖拽默认禁用";
+            td.setDragSortable(true);
+            assert td.isDragSortable() : "门面：setDragSortable/isDragSortable 闭环";
+            final int[] dragged = {0, -1, -1};
+            final AstTable.RowDragListener tdL = new AstTable.RowDragListener() {
+                /**
+                 * 自检探针：门面拖拽回调计数与最近一次参数。
+                 *
+                 * @param fromRaw 拖拽起始 raw 行
+                 * @param toRaw 拖拽落位 raw 行
+                 */
+                public void onRowDragged(int fromRaw, int toRaw) {
+                    dragged[0]++; dragged[1] = fromRaw; dragged[2] = toRaw;
+                }
+            };
+            td.addRowDragListener(tdL);
+            boolean tdThrew = false;
+            try { td.addRowDragListener(null); } catch (IllegalArgumentException e) { tdThrew = true; }
+            assert tdThrew : "门面：addRowDragListener(null) 应抛 IAE";
+            tdThrew = false;
+            try { td.removeRowDragListener(null); } catch (IllegalArgumentException e) { tdThrew = true; }
+            assert tdThrew : "门面：removeRowDragListener(null) 应抛 IAE";
+            // ① 合成手势：行 0 按下 → 阈值内不激活 → 拖到行 2 中心（间隙 3）→ 释放
+            //    → 模型重排 [b,c,a] + 回调 (0,2) + 被拖行保持选中（模型镜像同步）
+            long tD = System.currentTimeMillis();
+            jt.dispatchEvent(new MouseEvent(jt, MouseEvent.MOUSE_PRESSED, tD, modsD, 30, rhD / 2, 1, false));
+            jt.dispatchEvent(new MouseEvent(jt, MouseEvent.MOUSE_DRAGGED, tD + 5, modsD, 33, rhD / 2 + 2, 1, false));
+            assert !td.core.dragActiveForTest() : "门面：阈值内位移不进入拖拽（单击选中不受干扰）";
+            jt.dispatchEvent(new MouseEvent(jt, MouseEvent.MOUSE_DRAGGED, tD + 10, modsD, 30, 2 * rhD + rhD / 2, 1, false));
+            assert td.core.dragActiveForTest() && td.core.dragGapForTest() == 3
+                : "门面：超阈值激活且间隙 3, got " + td.core.dragGapForTest();
+            jt.dispatchEvent(new MouseEvent(jt, MouseEvent.MOUSE_RELEASED, tD + 20, modsD, 30, 2 * rhD + rhD / 2, 1, false));
+            jt.dispatchEvent(new MouseEvent(jt, MouseEvent.MOUSE_CLICKED, tD + 20, modsD, 30, 2 * rhD + rhD / 2, 1, false));
+            assert dragged[0] == 1 && dragged[1] == 0 && dragged[2] == 2
+                : "门面：RowDragListener 回调 (0,2), got " + dragged[0] + " 次 (" + dragged[1] + "," + dragged[2] + ")";
+            assert "b".equals(td.getValueAt(0, 0)) && "c".equals(td.getValueAt(1, 0)) && "a".equals(td.getValueAt(2, 0))
+                : "门面：重排后视图 [b,c,a]";
+            assert td.getSelectedRow() == 2 : "门面：重排后被拖行保持选中, got " + td.getSelectedRow();
+            assert td.getModel().getSelectedViewRows().equals(new HashSet<Integer>(Arrays.asList(2)))
+                : "门面：重排后选择镜像到模型侧";
+            // ② 反向拖：末行 a（raw2）拖到顶部（间隙 0）→ [a,b,c] + 回调 (2,0)
+            dragGesture(jt, modsD, 30, 2 * rhD + rhD / 2, 30, 3);
+            assert dragged[0] == 2 && dragged[1] == 2 && dragged[2] == 0
+                : "门面：反向拖回调 (2,0), got " + dragged[0] + " 次 (" + dragged[1] + "," + dragged[2] + ")";
+            assert "a".equals(td.getValueAt(0, 0)) && "b".equals(td.getValueAt(1, 0)) && "c".equals(td.getValueAt(2, 0))
+                : "门面：反向拖后视图还原 [a,b,c]";
+            // ③ 原位释放：行 0 拖到自身上方（间隙 0）→ no-op（不重排不回调）
+            dragGesture(jt, modsD, 30, rhD / 2, 30, 4);
+            assert dragged[0] == 2 && "a".equals(td.getValueAt(0, 0)) : "门面：原位释放 no-op";
+            // ④ ESC 取消还原（真实窗口：Toolkit 键监听焦点无关；isShowing 自愈需可见宿主）
+            final JFrame jfD = new JFrame("行拖拽排序 ESC");
+            try {
+                jfD.getContentPane().setLayout(new BorderLayout());
+                jfD.getContentPane().add(td);
+                jfD.setSize(400, 260);
+                jfD.setVisible(true);
+                jt.setSize(200, 3 * rhD);
+                jt.doLayout();
+                jt.dispatchEvent(new MouseEvent(jt, MouseEvent.MOUSE_PRESSED, tD + 40, modsD, 30, rhD + rhD / 2, 1, false));
+                jt.dispatchEvent(new MouseEvent(jt, MouseEvent.MOUSE_DRAGGED, tD + 50, modsD, 30, 2 * rhD + rhD / 2, 1, false));
+                assert td.core.dragActiveForTest() : "门面：ESC 前置——拖拽激活";
+                td.core.dragEscListenerForTest().eventDispatched(new KeyEvent(jt, KeyEvent.KEY_PRESSED,
+                    tD + 60, 0, KeyEvent.VK_ESCAPE, KeyEvent.CHAR_UNDEFINED));
+                assert !td.core.dragActiveForTest() && jt.getCursor() == java.awt.Cursor.getDefaultCursor()
+                    : "门面：ESC 取消还原（拖拽态清空 + 光标复位）";
+                assert dragged[0] == 2 && "a".equals(td.getValueAt(0, 0)) && "b".equals(td.getValueAt(1, 0))
+                    : "门面：ESC 不写模型不回调";
+            } finally {
+                jfD.dispose();
+            }
+            // ⑤ 排序激活时忽略：setDragSortable(true) 警告并忽略（开关保持关、手势无效）
+            td.setSort(1, AstTableModel.SortDir.ASC);
+            td.setDragSortable(true);
+            assert !td.isDragSortable() : "门面：排序激活时 setDragSortable(true) 忽略";
+            dragGesture(jt, modsD, 30, rhD / 2, 30, 2 * rhD + rhD / 2);
+            assert dragged[0] == 2 && "a".equals(td.getValueAt(0, 0)) : "门面：排序激活时手势无效";
+            td.setSort(1, AstTableModel.SortDir.NONE);
+            td.setDragSortable(true);
+            assert td.isDragSortable() : "门面：清除排序后可开启";
+            // ⑥ 筛选模式下拖拽不可用（viewRow↔rawRow 映射不连续）
+            td.setFilter(0, "a");
+            assert td.getRowCount() == 1 : "门面：筛选前置（仅 1 行可见）";
+            dragGesture(jt, modsD, 30, rhD / 2, 30, rhD / 3);
+            td.clearFilter();
+            assert td.getRowCount() == 3 && "a".equals(td.getValueAt(0, 0)) && "b".equals(td.getValueAt(1, 0))
+                && "c".equals(td.getValueAt(2, 0)) && dragged[0] == 2 : "门面：筛选期间手势不可用（清筛选后原序）";
+            // ⑦ 展开详情行跳过：详情行上按下不产生拖拽；拖 r0 到末位有效且展开标记随行
+            td.setRowExpandText(r -> "详情#" + r);
+            td.getModel().toggleExpanded(0);
+            td.core.refresh();
+            jt.setSize(200, 3 * rhD + AstTableCore.EXPAND_H);
+            jt.doLayout();
+            int detailMid = rhD + AstTableCore.EXPAND_H / 2;
+            dragGesture(jt, modsD, 30, detailMid, 30, detailMid + 6);
+            assert dragged[0] == 2 : "门面：展开详情行上按下不产生拖拽";
+            dragGesture(jt, modsD, 30, rhD / 2, 30, 2 * rhD + AstTableCore.EXPAND_H + rhD / 2);
+            assert dragged[0] == 3 && dragged[1] == 0 && dragged[2] == 2
+                : "门面：展开组合拖拽照常（回调 (0,2)）, got " + dragged[0] + " 次";
+            assert "b".equals(td.getValueAt(0, 0)) && "c".equals(td.getValueAt(1, 0)) && "a".equals(td.getValueAt(2, 0))
+                : "门面：展开组合重排后 [b,c,a]";
+            assert td.getModel().isExpanded(2) && td.getRowCount() == 4
+                : "门面：展开标记随行移动（raw0 → raw2）且行数不变";
+            assert td.getSelectedRow() == 2 : "门面：展开组合重排后被拖行（含详情块）保持选中";
+            // ⑧ removeRowDragListener：数据照常重排、不再回调
+            td.removeRowDragListener(tdL);
+            dragGesture(jt, modsD, 30, rhD / 2, 30, 2 * rhD + rhD / 2 + AstTableCore.EXPAND_H);
+            assert dragged[0] == 3 && "c".equals(td.getValueAt(0, 0)) && "a".equals(td.getValueAt(1, 0))
+                && "b".equals(td.getValueAt(2, 0)) : "门面：移除监听后重排照常、不再回调";
+        }
+    }
+
+    /** 自检合成拖拽手势（门面）：按下 (x0,y0) → 拖到 (x1,y1) → 释放 + 点击（与真实 AWT 事件序一致）。 */
+    private static void dragGesture(JTable jt, int mods, int x0, int y0, int x1, int y1) {
+        long now = System.currentTimeMillis();
+        jt.dispatchEvent(new MouseEvent(jt, MouseEvent.MOUSE_PRESSED, now, mods, x0, y0, 1, false));
+        jt.dispatchEvent(new MouseEvent(jt, MouseEvent.MOUSE_DRAGGED, now + 10, mods, x1, y1, 1, false));
+        jt.dispatchEvent(new MouseEvent(jt, MouseEvent.MOUSE_RELEASED, now + 20, mods, x1, y1, 1, false));
+        jt.dispatchEvent(new MouseEvent(jt, MouseEvent.MOUSE_CLICKED, now + 20, mods, x1, y1, 1, false));
     }
 
     /** 递归布局子树（自检冻结像素断言用；内核 layoutTree 同式）。 */

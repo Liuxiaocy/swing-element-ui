@@ -244,6 +244,10 @@ public class AstHeatmap extends AstDisplayComponent {
 
     private void onMoved(MouseEvent e) {
         if (lastGrid == null || data == null) return;
+        if (e.getX() < lastGrid.x || e.getY() < lastGrid.y) {   // 负偏移截断守卫（二审：同族漏网件）
+            if (hoverRow != -1) { hoverRow = hoverCol = -1; hideTip(); repaint(); }
+            return;
+        }
         int col = (e.getX() - lastGrid.x) * data.getColCount() / Math.max(1, lastGrid.width);
         int row = (e.getY() - lastGrid.y) * data.getRowCount() / Math.max(1, lastGrid.height);
         if (row < 0 || col < 0 || row >= data.getRowCount() || col >= data.getColCount()) {

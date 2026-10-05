@@ -241,8 +241,9 @@ public class AstSpcAnalysisPage extends AstContainerComponent {
     }
 
     /**
-     * 设置类目标签（样本号列显示时间戳/批次号等业务标识）：按<b>当前模式序列源下标</b>
-     * 取用（I/I-MR = 样本下标；X̄-R = 子组号），越界/未设置回退数字号 1..n。
+     * 设置类目标签（样本号列显示时间戳/批次号等业务标识）：I/I-MR 按<b>样本下标</b>取用；
+     * X̄-R 的违规 idx 是<b>子组号</b>，须乘子组大小映射回样本下标再取标签（批 C 修复，
+     * 底层 getViolations 索引 = 子组号），越界/未设置回退数字号 1..n。
      * 空列表 = 清除回数字号。构造快照，后续列表变异不影响。
      *
      * @param labels 标签列表（非 null、元素非 null；长度 ≤ 样本数时超出部分回退数字号）
@@ -442,10 +443,16 @@ public class AstSpcAnalysisPage extends AstContainerComponent {
         repaint();
     }
 
-    /** 样本号列：业务标签优先（序列源下标），未设/越界回退数字号 1..n。 */
+    /** 样本号列：业务标签优先（序列源下标），未设/越界回退数字号 1..n。
+     *  批 C 修复：X̄-R 模式（st.xr != null）下 violations 的 idx 是<b>子组</b>下标
+     *  （底层 getViolations 索引 = 子组号），须乘子组大小映射回<b>样本</b>下标再取标签；
+     *  I / I-MR 模式 idx 即样本下标，原样使用。 */
     private String sampleLabelOf(Stats st, int idx) {
-        if (sampleLabels != null && idx >= 0 && idx < sampleLabels.size()) {
-            return sampleLabels.get(idx);
+        if (sampleLabels != null && idx >= 0) {
+            int sampleIdx = st.xr != null ? idx * chart.getSubgroupSize() : idx;
+            if (sampleIdx < sampleLabels.size()) {
+                return sampleLabels.get(sampleIdx);
+            }
         }
         return String.valueOf(idx + 1);
     }

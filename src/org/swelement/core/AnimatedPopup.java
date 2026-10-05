@@ -154,9 +154,17 @@ public class AnimatedPopup extends JComponent {
                 // 仅当按键发生在弹层所在窗口内（跨窗口 Esc 与本弹层无关）。
                 if (!dismissOnOutsideClick) return;
                 if (AnimatedPopup.this.getParent() == null) return;
+                // 栈顶查找跳过非交互弹层（二审归档修复）：Toast 类（dismissOnOutsideClick=false）
+                // 常驻栈顶数秒期间 Esc 永远关不掉任何弹层——向下找最近的交互弹层作 Esc 目标
                 AnimatedPopup top;
                 synchronized (globalStack) {
-                    top = globalStack.isEmpty() ? null : globalStack.get(globalStack.size() - 1);
+                    top = null;
+                    for (int i = globalStack.size() - 1; i >= 0; i--) {
+                        AnimatedPopup candidate = globalStack.get(i);
+                        if (candidate.dismissOnOutsideClick && candidate.getParent() != null) {
+                            top = candidate; break;
+                        }
+                    }
                 }
                 if (top != AnimatedPopup.this) return;
                 Component ksrc = ((KeyEvent) event).getComponent();
@@ -563,7 +571,7 @@ public class AnimatedPopup extends JComponent {
         if (externalWindow != null) {
             // 外部承载模式：没有宿主分层窗格坐标基准，屏幕约束重定位 + 独立窗口跟随
             if (anchorByDirection) {
-                if (!invoker.isShowing()) return;
+                if (!invoker.isShowing()) { restoreSnapshotHide(snapshotHidesContent); return; }
                 Rectangle inv = new Rectangle(invoker.getLocationOnScreen(), invoker.getSize());
                 PopupPositioner.Result r = new PopupPositioner(size, screenBoundsFor(invoker)).calc(inv, anchorDir);
                 externalWindow.setBounds(r.location.x - SHADOW_PAD, r.location.y - SHADOW_PAD,
@@ -586,21 +594,21 @@ public class AnimatedPopup extends JComponent {
             } else {
                 validate();
             }
-            if (snapshotHidesContent) content.setVisible(false);
+            restoreSnapshotHide(snapshotHidesContent);
             externalWindow.repaint();
             return;
         }
         Window w = SwingUtilities.getWindowAncestor(invoker);
-        if (!(w instanceof RootPaneContainer)) return;
+        if (!(w instanceof RootPaneContainer)) { restoreSnapshotHide(snapshotHidesContent); return; }
         JLayeredPane lp = ((RootPaneContainer) w).getLayeredPane();
-        if (lp != getParent()) return; // 已不在原分层窗格：坐标基准不再成立，宁可不重排
+        if (lp != getParent()) { restoreSnapshotHide(snapshotHidesContent); return; } // 已不在原分层窗格：坐标基准不再成立，宁可不重排
         // 快照动画期间 content 被临时置为不可见，而 Swing 的首选尺寸计算与布局（BorderLayout）
         // 都会跳过不可见子组件 —— 不临时恢复可见，测量只会得到 2×SHADOW_PAD 的空壳（曾把动画中
         // 的级联弹层缩成 16x16），布局也不会把 content 铺到新 bounds。整个重排区间保持可见，
         // 结束再还原隐藏；期间在 EDT 上同步执行，无中间重绘，动画画的是快照而非 content，视觉不受影响。
         Point p;
         if (anchorByDirection) {
-            if (!invoker.isShowing()) return; // 方向模式要取屏幕坐标，宿主不可见时无从计算
+            if (!invoker.isShowing()) { restoreSnapshotHide(snapshotHidesContent); return; } // 方向模式要取屏幕坐标，宿主不可见时无从计算
             // 与 show(方向) 同约束面（宿主分层窗格）：重排后的位置不越窗口边缘，不被窗口裁剪
             Rectangle inv = new Rectangle(invoker.getLocationOnScreen(), invoker.getSize());
             PopupPositioner.Result r = positionWithin(size, inv, anchorDir, hostBounds(lp));
@@ -629,9 +637,16 @@ public class AnimatedPopup extends JComponent {
         } else {
             validate();
         }
-        if (snapshotHidesContent) content.setVisible(false); // 还原快照模式的隐藏态
+        restoreSnapshotHide(snapshotHidesContent); // 还原快照模式的隐藏态
         Rectangle dirty = old.union(getBounds());
         lp.repaint(dirty.x, dirty.y, dirty.width, dirty.height);
+    }
+
+    /** relayout 的快照隐藏态还原（批 C 修复）：方法开头为测量/布局临时恢复可见的
+     *  content，在<b>所有</b>出口（含四条早退路径）前必须还原隐藏，否则快照动画
+     *  结束后 content 仍可见、与快照叠加绘制出现重影。非快照模式（入参 false）无操作。 */
+    private void restoreSnapshotHide(boolean snapshotHidesContent) {
+        if (snapshotHidesContent) content.setVisible(false);
     }
 
     /** 宿主所在屏幕的可视边界（位置计算用）。多显示器：按组件屏幕坐标命中屏幕取；
@@ -804,10 +819,11 @@ public class AnimatedPopup extends JComponent {
      * @param dir     弹出方向
      */
     public void show(Component invoker, Direction dir) {
+        // 先 hide 再覆盖 invoker（同 show(x,y) 二审修复：show(dir) 上轮漏改——旧序摘错宿主监听器）
+        hidePopup();
         this.invoker = invoker;
         anchorByDirection = true;
         anchorDir = dir;
-        hidePopup();
         Window w = SwingUtilities.getWindowAncestor(invoker);
         if (!(w instanceof RootPaneContainer)) return;
         JLayeredPane lp = ((RootPaneContainer) w).getLayeredPane();

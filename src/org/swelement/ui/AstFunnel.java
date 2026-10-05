@@ -30,7 +30,7 @@ public class AstFunnel extends AstDisplayComponent {
     private static final int MIN_LABELED_H = 18;
 
     private ChartData data;
-    private final ChartPalette palette;
+    private ChartPalette palette;
     private int hoverIndex = -1;
 
     /** 数据变更 → 重绘（存为字段，setData 时先解挂旧数据的监听，防重复挂载泄漏——评审中-2）。 */
@@ -202,7 +202,16 @@ public class AstFunnel extends AstDisplayComponent {
      * 断言自检：顶层色板色与左右对称、层宽 ∝ 值递减、层内标签文字与对比度（WCAG AA）、
      * 负值层跳过与 hover 提亮等契约（禁动画确定性断言）。
      */
+    /** 二审修复注在 javadoc 内（去重复 @Override）。 */
+    /** 二审修复：切主题重解析色板（final→可变，同 AstChart.onThemeUpdated 口径）。 */
     @Override
+    protected void onThemeUpdated(org.swelement.core.theme.Theme oldTheme,
+                                   org.swelement.core.theme.Theme newTheme) {
+        super.onThemeUpdated(oldTheme, newTheme);
+        palette = ChartPalette.resolve(newTheme);
+        repaint();
+    }
+
     protected void selfCheck() {
         boolean prev = org.swelement.core.Animator.isAnimationsEnabled();
         try {

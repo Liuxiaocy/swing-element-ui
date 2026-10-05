@@ -57,7 +57,10 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
      */
     public AstCheckbox(String text) {
         super();
-        this.text = text;
+        // null 文本绘制/测量 NPE 守卫（审查批 A）：paintComponent/getPreferredSize 直接使用
+        // text 字段（drawString/stringWidth 对 null 抛 NPE），构造期归一为空串，
+        // getText() 语义随之从"可能返回 null"变为"恒非 null"
+        this.text = text == null ? "" : text;
         updateAccessibleName();
     }
 

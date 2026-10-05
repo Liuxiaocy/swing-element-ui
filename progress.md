@@ -417,3 +417,37 @@
 
 - [x] 批次（2026-10-05）：四 agent 并行深读全库产出 1S+20G+16M 清单。修 15 项：GlassPane ESC 窗口过滤（发现 getWindowAncestor(JFrame)=null JDK 细节）、AnimatedPopup invoker 覆盖序+外部 Esc、Calendar/Input/InputNumber(Locale+NaN)/Tabs(setRowStatus memo)/Select(ESC 劫持)/Transfer(主题色滞留)/Sparkline(NaN)/ListPage(页码)。--all 全绿。
 - 备注：轻微级 16 项清单已归档待批量（LineChart 缓存键/CalendarHeatmap Less/More 硬编码/Carousel resize/TimePicker 倒挂/COMBO null/CrudPage 取消/KpiBoard timer/SPC 错位/ChartZoom reset/Funnel 死代码/Cascader setFormValue/Popover 硬编码/Button setSize/DatePicker x 界/Heatmap 命中偏移/relayout 快照态）。
+
+## 全面审查修复批 2（轻微级 21 项清零，2026-10-05）✅ 完成（2026-10-05）
+
+- [x] 批次（2026-10-05）：三 agent 并行 A(7)+B(6)+C(8) 修复全部轻微项（契约守卫/死代码/javadoc 对齐/i18n 遗漏/缓存键/几何守卫/性能门控/幻影编辑），多个修复带定向行为验证（Carousel 重锚/负值柱色宽/COMBO null/SPC 标签/KpiBoard 门控）。invalidateRowColorMemo 可见性补修。--all 全绿（164 + JUnit 32）。**全面审查行动至此 1 严重 + 20 一般 + 21 轻微全部修复，零遗留**。
+
+## 第二轮全面审查（2026-10-05）✅ 完成（2026-10-05）
+
+- [x] 批次（2026-10-05）：四二审 agent 并行验证上轮 42 修复（全部正确）+ 新发现 12 可修项全修：[严重回归] Select ESC 净空对遗留；[一般] popup show(dir) 漏改 / Transfer 递归序+selection 色 / Input 主题色 / Cascader setEnabled / Tree isEnabled / Funnel palette / Loading 监听器泄漏；[轻微] TextArea null / Heatmap 截断 / Pagination 钳制 / Drawer resize 自摘。--all 全绿（164 + 32）。
+- 备注（归档为已知限制，后续版本按需处理）：**架构级**——AstAbstractComponent 无 dispose 生命周期（ThemeManager 强引用钉住离屏构造件，需 API 设计决策）；CrudPage 在途装载不可取消（需 worker 句柄架构）；AnimatedPopup 非交互弹层占栈顶致 Esc 排队失效（需 Esc 优先级设计决策）；AstTimePicker/AstPopover 构造即 registerGlobal 从未打开实例滞留（同 dispose 决策）。**UX 级**——AstPopover HOVER 模式 120ms 强制关（不可交互富内容）；AstAlert 关闭回缩动画死代码；AstBadge 三位数字溢出圆。**视觉打磨**——Tree/Segmented/Rate hover 渐出空转（paint 不消费独立记忆行号）；Rate 禁用预览不清；InputNumber long 饱和/holdTimer 无 removeNotify；DatePicker 陈旧 hoverDate；AutoComplete vs Input 过滤口径（trim/空文本）；Tag deprecated int 构造无校验；Select/Transfer toLowerCase 默认 locale。
+
+## 已知限制清偿（2026-10-05）✅ 完成（2026-10-05）
+
+- [x] 批次（2026-10-05）：15 项已知限制中 12 项修复——Esc 栈顶跳过非交互弹层 / Popover HOVER 交互 / Tree·Segmented·Rate hover 渐出（RED-GREEN 断言）/ Alert 回缩 / Badge 胶囊 / Rate 禁用清预览 / InputNumber 停表+量程钳 / DatePicker hoverDate / AutoComplete 过滤对齐 / Tag 范围 IAE / TimePicker·Popover 懒注册 / Select·Transfer Locale.ROOT。--all 全绿（164 + 32）。
+- 备注：保留 2 项——AstAbstractComponent dispose 生命周期（ThemeManager 强引用钉住离屏构造件，需 API 设计决策）、AstCrudPage 在途装载取消（需 worker 句柄架构+removeNotify 钩子）。两轮审查+限制清偿累计修复 66 项（42+12+12）。
+
+## 组件变体清偿（2026-10-05）✅ 完成（2026-10-05）
+
+- [x] 批次（2026-10-05）：AntD 变体对照缺口核实（对照表初版误报——textStyle/SplitButton 已存在）→ 真缺口 4 项全修：AstSkeleton 骨架屏（四形态+扫光+交叉过渡+isShowing 门控）、AstSearchInput 搜索框（回车/按钮双触发+无按钮模式）、AstInput addon（prepend/append 灰底色块+档位/主题联动）、AstButton link 变体（AA 派生色+下划线+三向互斥）。两个新组件入清单（164→166）+ demo（83→85）+ 文档 + i18n 批 20。--all 全绿。
+- 备注：剩余路线图项——树形选择（Tree+弹层组合）、虚拟滚动（性能架构）、拖拽排序（DnD 框架），按需立项。至此 AntD 变体对照覆盖率：按钮 14/14 ✅、输入 14/15（缺树形选择）、Table 16/19（缺虚拟滚动/拖拽/多级表头已有——实际 18/19）、表单 9/9 ✅、反馈 9/9 ✅（Skeleton 补齐）、图表 15/15 ✅。
+
+## AstTreeSelect 树形选择（2026-10-05）✅ 完成（2026-10-05）
+
+- [x] 批次（2026-10-05）：下拉弹层 + AstTree 组合——路径选中"/"分隔/DFS 筛选剪枝祖先保留/表单契约/86 断言/i18n 批 21/文档。组件 86、清单 167。--all 全绿。输入族变体 15/15 全覆盖 ✅。
+- 备注：路线图剩余——虚拟滚动（表格模型窗口化）、拖拽排序（DnD 手势框架），均为架构级需 spec 先行。
+
+## AstTable 行拖拽排序（2026-10-05）✅ 完成（2026-10-05）
+
+- [x] 批次（2026-10-05）：三层落地（Model.moveRow / Core 手势+视觉+门控 / Facade 回调）+ 合成手势自检 + 四主题 AA 像素断言。开发中发现两个实现缺陷（坐标换算/valueIsAdjusting 泄漏）当场修复。--all 全绿（167 + 32）。**AntD 变体对照表 6 大族全部全覆盖 ✅**。
+- 备注：虚拟滚动经分析确认为伪缺口——Swing JTable+JScrollPane 架构天然只绘可见行（渲染优化已内建），大数据量场景实际需求是分页装载（AstCrudPage DataLoader 已覆盖），无需额外实现。
+
+## 实现合理性审查修复（2026-10-05）✅ 完成（2026-10-05）
+
+- [x] 批次（2026-10-05）：六对象审查（Skeleton/TreeSelect/SearchInput/拖拽/枚举双轨/Select 换行）4 合理 0 不合理 → 5 项改进落地：SearchInput 基类、TreeSelect setSelected(Node)+行高 token 化、ScopedKeyCancel 提取、migration-guide 下线策略。--all 全绿（167 + 32）。
+- 备注：selfCheck 中 198 处 Thread.sleep 为测试方法基础设施性约束（确定性同步改造涉及全部自检，另行立项）；AnimatedPopup.suppressNextInvokerResizeRelocate 的 600ms 时间窗经审查确认有充分实机证据链支撑（demo 实测调用栈级联派生），不改。

@@ -232,6 +232,17 @@ class AstTableBridgeModel extends AbstractTableModel {
         fireTableDataChanged();
     }
 
+    /**
+     * 行重排后的轻量同步（行拖拽排序）：{@code fireTableRowsUpdated(0, n-1)} —— UPDATE 行
+     * 事件而非 {@link #syncFromSource()} 的全表数据事件：JTable 保留列结构（列宽不重算）与
+     * 当前选择，按新行序重取受影响行取值；桥行映射经 {@code viewGen} 惰性重建
+     * （{@link #syncBridgeMap()} 读时自愈，与通知无关）。
+     */
+    public void syncRowsMoved() {
+        int n = getRowCount();
+        if (n > 0) fireTableRowsUpdated(0, n - 1);
+    }
+
     // --- 行定位核心 ---
 
     /**

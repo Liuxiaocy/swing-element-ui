@@ -1,0 +1,233 @@
+package org.swelement.ui;
+
+import org.swelement.framework.AstAbstractComponent;
+import org.swelement.framework.util.AstMessages;
+
+import javax.swing.*;
+import java.awt.BorderLayout;
+import java.awt.Dimension;
+import java.awt.Graphics2D;
+import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+
+/**
+ * 搜索框（AntD Input.Search）——组合了搜索图标 + 输入框 + 可选搜索按钮的专用组件。
+ * <p>
+ * 内部组合：{@link AstInput}（带 {@link AstIcon#SEARCH} 前缀图标）+
+ * {@link AstButton}("搜索", PRIMARY)；布局 {@link BorderLayout}：CENTER = 输入框、
+ * EAST = 按钮（{@link #setShowButton(boolean)} 为 false 时隐藏，仅回车触发）。
+ * <ul>
+ *   <li><b>回车提交</b>：按键绑定挂本组件 {@code WHEN_ANCESTOR_OF_FOCUSED_COMPONENT}——
+ *       焦点宿主是内层文本域，按键沿祖先链解析到本绑定（AstScanField / AstTableCore
+ *       同式先例）；</li>
+ *   <li><b>按钮提交</b>：右侧 PRIMARY 按钮点击与回车走同一回调；</li>
+ *   <li><b>回调契约</b>：{@link #setSearchListener(Consumer)} 收当前输入文本（不 trim、
+ *       不清空——搜索语义保留关键词以便修改），EDT 上触发；null 仅清除回调。</li>
+ * </ul>
+ *
+ * <p>用法示例：
+ * <pre>
+ *   AstSearchInput search = new AstSearchInput("搜索关键词");
+ *   search.setColumns(24);
+ *   search.setSearchListener(keyword -&gt; doSearch(keyword));   // 回车或点按钮触发
+ *   search.setShowButton(false);                              // 无按钮模式（仅回车）
+ * </pre>
+ */
+public class AstSearchInput extends AstAbstractComponent {
+
+    /** 内嵌输入框（带 SEARCH 前缀图标）。 */
+    private final AstInput input;
+    /** 右侧搜索按钮（PRIMARY 实心；setShowButton(false) 隐藏）。 */
+    private final AstButton button;
+    /** 搜索回调（回车或点按钮触发，EDT；收当前输入文本）。null = 未设置。 */
+    private Consumer<String> searchListener;
+    /** 是否显示右侧搜索按钮（默认 true）。 */
+    private boolean showButton = true;
+
+    /**
+     * 构造搜索框（无占位提示）。
+     */
+    public AstSearchInput() {
+        this("");
+    }
+
+    /**
+     * 构造搜索框。
+     *
+     * @param placeholder 占位提示文字（null 按空串处理）
+     */
+    public AstSearchInput(String placeholder) {
+        setLayout(new BorderLayout(8, 0));   // 输入框与按钮间 8px 间距（spaceSm 档）
+        input = new AstInput(placeholder == null ? "" : placeholder);
+        input.setPrefixIcon(AstIcon.SEARCH);
+        button = new AstButton(AstMessages.get("demo.search.button"), AstButton.Type.PRIMARY, false);
+        button.addActionListener(e -> fireSearch());
+        add(input, BorderLayout.CENTER);
+        add(button, BorderLayout.EAST);
+        // 回车提交：绑定挂本组件 WHEN_ANCESTOR_OF_FOCUSED_COMPONENT——内层文本域聚焦时
+        // 按键沿祖先链解析到本绑定（AstScanField 同式先例）；内层 field 未注册
+        // ActionListener，与本绑定无冲突
+        getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+                .put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "astsearch-submit");
+        getActionMap().put("astsearch-submit", new AbstractAction() {
+            @Override public void actionPerformed(ActionEvent e) { fireSearch(); }
+        });
+    }
+
+    // ==================== 公开 API ====================
+
+    /**
+     * 设置搜索回调（回车或点按钮触发，EDT 上调用；收当前输入文本）。
+     * 传 null 仅清除回调，组件仍可用（提交照常，只是无业务动作）。
+     *
+     * @param listener 回调（Consumer&lt;String&gt;），null 清除
+     */
+    public void setSearchListener(Consumer<String> listener) {
+        this.searchListener = listener;
+    }
+
+    /**
+     * 获取当前输入文本。
+     *
+     * @return 内嵌输入框中的文本
+     */
+    public String getText() {
+        return input.getText();
+    }
+
+    /**
+     * 设置输入文本。
+     *
+     * @param text 要设置的文本
+     */
+    public void setText(String text) {
+        input.setText(text);
+    }
+
+    /**
+     * 是否显示右侧搜索按钮。
+     *
+     * @return {@code true} 显示（默认）
+     */
+    public boolean isShowButton() {
+        return showButton;
+    }
+
+    /**
+     * 设置是否显示右侧搜索按钮（默认 true）。隐藏后仅回车触发搜索，
+     * 首选宽度相应收窄（BorderLayout 不为隐藏组件留位）。
+     *
+     * @param show {@code true} 显示按钮，{@code false} 隐藏
+     */
+    public void setShowButton(boolean show) {
+        if (this.showButton == show) return;
+        this.showButton = show;
+        button.setVisible(show);
+        revalidate();
+        repaint();
+    }
+
+    /**
+     * 设置内嵌输入框列数（透传，决定首选宽度；高度由尺寸档位决定）。
+     *
+     * @param columns 列数
+     */
+    public void setColumns(int columns) {
+        input.setColumns(columns);
+    }
+
+    /** 触发搜索（回车/按钮共用）：回调收当前输入文本（不 trim、不清空）。 */
+    private void fireSearch() {
+        if (searchListener != null) searchListener.accept(input.getText());
+    }
+
+    // ==================== 自检 ====================
+
+    /**
+     * 断言自检：组合结构（SEARCH 前缀图标 + PRIMARY 搜索按钮）、文字传递（getText /
+     * setText 代理）、按钮触发回调、回车触发（绑定存在 + Action 直驱）、无按钮模式
+     * （隐藏 + 首选宽收窄 + 回车仍可触发）、listener 清除与离屏绘制。
+     * <p>键盘口径（AstScanField 先例）：合成 ENTER 离屏可能被焦点管理器吞——
+     * 以 WHEN_ANCESTOR InputMap 绑定存在锚定真实按键路径，行为断言走 Action 直驱。</p>
+     */
+    @Override
+    protected void selfCheck() {
+        // 组合结构：内嵌 AstInput 带 SEARCH 前缀图标 + PRIMARY 搜索按钮（BorderLayout CENTER/EAST）
+        AstSearchInput si = new AstSearchInput("搜索关键词");
+        assert si.isShowButton() : "默认应显示搜索按钮";
+        assert countAstIconsIn(si.input) == 1 : "内嵌输入框应带 SEARCH 前缀图标, got " + countAstIconsIn(si.input);
+        assert AstMessages.get("demo.search.button").equals(si.button.getText())
+                : "按钮文案应取 demo.search.button, got " + si.button.getText();
+        assert si.getComponents().length == 2 : "组合层应恰有输入框 + 按钮两个子组件";
+
+        // 文字传递：getText / setText 代理内嵌输入框
+        si.setText("hello");
+        assert "hello".equals(si.getText()) : "getText/setText 应代理内嵌输入框, got " + si.getText();
+
+        // 搜索回调：按钮触发（文字传递）
+        final List<String> got = new ArrayList<String>();
+        si.setSearchListener(t -> got.add(t));
+        si.button.doClick();
+        assert got.size() == 1 && "hello".equals(got.get(0))
+                : "按钮触发应回传当前文本, got " + got;
+
+        // 回车触发：WHEN_ANCESTOR 层 ENTER 绑定存在 + Action 直驱（合成 ENTER 可能被焦点管理器吞）
+        Object binding = si.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+                .get(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0));
+        assert binding != null : "WHEN_ANCESTOR 层 ENTER 绑定应存在";
+        Action submit = si.getActionMap().get(binding);
+        assert submit != null : "astsearch-submit Action 应存在";
+        si.setText("world");
+        submit.actionPerformed(new ActionEvent(si, ActionEvent.ACTION_PERFORMED, "astsearch-submit"));
+        assert got.size() == 2 && "world".equals(got.get(1))
+                : "回车触发应回传当前文本, got " + got;
+
+        // 无按钮模式：隐藏 + 首选宽收窄 + 回车仍可触发
+        Dimension withBtn = si.getPreferredSize();
+        si.setShowButton(false);
+        assert !si.isShowButton() && !si.button.isVisible() : "无按钮模式应隐藏按钮";
+        assert si.getPreferredSize().width < withBtn.width
+                : "无按钮模式首选宽应变窄: " + si.getPreferredSize().width + " vs " + withBtn.width;
+        submit.actionPerformed(new ActionEvent(si, ActionEvent.ACTION_PERFORMED, "astsearch-submit"));
+        assert got.size() == 3 : "无按钮模式下回车仍应触发, got " + got.size();
+
+        // listener 清除：提交不再触发业务回调
+        si.setSearchListener(null);
+        submit.actionPerformed(new ActionEvent(si, ActionEvent.ACTION_PERFORMED, "astsearch-submit"));
+        assert got.size() == 3 : "listener 清除后不应触发, got " + got.size();
+
+        // 离屏绘制不抛异常（组合层 + 内嵌输入框/按钮整树）
+        si.setShowButton(true);
+        Dimension ps = si.getPreferredSize();
+        si.setSize(ps);
+        si.doLayout();
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
+                ps.width, ps.height, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        try { si.paint(g); } finally { g.dispose(); }
+
+        System.out.println("AstSearchInput self-check OK");
+    }
+
+    /** 测试辅助：统计组件子树中的 AstIcon 数量。 */
+    private static int countAstIconsIn(java.awt.Container c) {
+        int n = 0;
+        for (java.awt.Component cc : c.getComponents()) {
+            if (cc instanceof AstIcon) n++;
+            if (cc instanceof java.awt.Container) n += countAstIconsIn((java.awt.Container) cc);
+        }
+        return n;
+    }
+
+    /**
+     * 自检入口：验证组合结构、文字传递、回车/按钮触发、无按钮模式与绘制契约。
+     *
+     * @param args 命令行参数（未使用）
+     */
+    public static void main(String[] args) {
+        new AstSearchInput("test").selfCheck();
+    }
+}

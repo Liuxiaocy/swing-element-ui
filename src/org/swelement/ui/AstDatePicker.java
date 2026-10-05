@@ -467,10 +467,12 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         popup.hideWithAnimation(null);
     }
 
-    /** 弹层已关闭的收尾：复位 open（所有关闭路径的汇聚点，含内置外部点击关闭）+ 解冻区间会话首选尺寸。 */
+    /** 弹层已关闭的收尾：复位 open（所有关闭路径的汇聚点，含内置外部点击关闭）+ 解冻区间会话首选尺寸
+     * + 清 hoverDate（上一会话残留会导致重开 RangePanel 立即画陈旧高亮带）。 */
     private void onPopupClosed() {
         open = false;
         rangeFrozenPref = null;
+        hoverDate = null;
     }
 
     /**
@@ -681,6 +683,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             if (y < HEADER_H) return null;
             int wky = HEADER_H;
             if (y >= wky + WEEKDAY_H && y < wky + WEEKDAY_H + 6 * CELL_H) {
+                if (x < gridPad()) return null; // 左留白负偏移截断为 0 会误判第 0 列（y 守卫对称）
                 int col = (x - gridPad()) / CELL_W;
                 int row = (y - wky - WEEKDAY_H) / CELL_H;
                 if (col >= 0 && col < 7 && row >= 0 && row < 6) {

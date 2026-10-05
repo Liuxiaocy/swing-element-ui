@@ -1011,7 +1011,14 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
      *
      * <p>执行一系列断言测试，包括参数验证、级联选择、表单值获取、尺寸档位等。</p>
      */
+    /** 二审修复注在 javadoc 内（去重复 @Override）。 */
+    /** 二审修复：禁用级联触发框（同 AstDropdown F13 模式——Swing setEnabled 不传染子组件）。 */
     @Override
+    public void setEnabled(boolean enabled) {
+        super.setEnabled(enabled);
+        if (invoker != null) invoker.setEnabled(enabled);
+    }
+
     protected void selfCheck() {
         // S-12 行高统一：级联选项行 = 32（原 42），与 Select 选项同档；文字居中公式不变
         assert ROW_H == 32 : "级联选项行高应为 32, got " + ROW_H;

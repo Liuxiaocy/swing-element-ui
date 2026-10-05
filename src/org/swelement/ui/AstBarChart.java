@@ -207,7 +207,7 @@ public class AstBarChart extends AstChart {
                                     ? theme().hoverSurface(color) : color;
                             paintBar(g2, new Rectangle(
                                     (int) (inner.x + cs.bandCenter(c) * inner.width - barW / 2d),
-                                    top, barW, h), fill, v > 0, false);
+                                    top, barW, h), fill, true, v > 0);
                         }
                         double to = from + v;
                         if (v > 0) { if (sec) posSec = to; else posMain = to; }
@@ -235,7 +235,7 @@ public class AstBarChart extends AstChart {
                             Color color = seriesColorAt(series, si, c);
                             Color fill = (hoverCategory == c && hoverSeries == absSi)
                                     ? theme().hoverSurface(color) : color;
-                            paintBar(g2, new Rectangle(x, top, barW, h), fill, v > 0, false);
+                            paintBar(g2, new Rectangle(x, top, barW, h), fill, true, v > 0);
                         }
                     }
                 }
@@ -369,9 +369,10 @@ public class AstBarChart extends AstChart {
                 : palette().seriesColor(getChartData().getSeries().indexOf(s));
     }
 
-    /** 画单柱：远基线端两角小圆角（radiusSmall），近基线端直角；登记 lastBars 供命中与自检。 */
+    /** 画单柱：远基线端两角小圆角（radiusSmall），近基线端直角；登记 lastBars 供命中与自检。
+     *  vertical=纵向柱（正值基线在下、负值在上），false=横向（正值基线在左、负值在右）。 */
     private void paintBar(Graphics2D g2, Rectangle r, Color color,
-                          boolean roundTop, boolean roundLeft) {
+                          boolean vertical, boolean positive) {
         if (r.width <= 0 || r.height <= 0) return;
         lastBars.add(new Rectangle(r));
         lastBarSeries.add(recordingSeries);
@@ -379,9 +380,14 @@ public class AstBarChart extends AstChart {
         int rad = Math.min(4, Math.max(1, Math.min(r.width, r.height) / 2));
         g2.setColor(color);
         g2.fillRoundRect(r.x, r.y, r.width, r.height, rad * 2, rad * 2);
-        // 补基线侧直角
-        if (roundTop) g2.fillRect(r.x, r.y + r.height - rad, r.width, rad);
-        if (roundLeft) g2.fillRect(r.x, r.y, rad, r.height);
+        // 补基线端直角（正值/负值柱对称口径）：纵向补底/顶横条，横向补左/右竖条
+        if (vertical) {
+            if (positive) g2.fillRect(r.x, r.y + r.height - rad, r.width, rad);
+            else g2.fillRect(r.x, r.y, r.width, rad);
+        } else {
+            if (positive) g2.fillRect(r.x, r.y, rad, r.height);
+            else g2.fillRect(r.x + r.width - rad, r.y, rad, r.height);
+        }
     }
 
     /** 横向模式：竖网格线 + 底部刻度 + 右轴端线。 */

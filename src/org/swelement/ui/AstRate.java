@@ -112,6 +112,8 @@ public class AstRate extends AstInteractiveComponent implements FormValueProvide
         addMouseListener(new MouseAdapter() {
             @Override public void mouseExited(MouseEvent e) {
                 if (readOnly || !isEnabled()) return;
+                // 批 B：置 -1 前记忆原星——渐出缩放仍作用原星（paint 判定消费 hoverBandIdx）
+                if (hoverValue >= 0f) hoverBandIdx = Math.round(hoverValue) - 1;
                 hoverValue = -1f;
                 anim.stop("hover");
                 anim.goTo("hover", 0f);
@@ -240,6 +242,26 @@ public class AstRate extends AstInteractiveComponent implements FormValueProvide
     public void setReadOnly(boolean ro) { this.readOnly = ro; repaint(); }
 
     /**
+     * 启停联动（批 B）：hover 中被禁用时 mouseExited 的 readOnly/禁用早退不再有机会清
+     * 预览分，而 paint 判定义只豁免 readOnly 不豁免禁用——预览金星将永不清除。
+     * 禁用即静默清 hover 预览（hoverValue 与记忆星 hoverBandIdx）并把 hover 通道进度
+     * 归零（不播退出动画；禁用是模式切换，瞬时清除符合直觉）。
+     *
+     * @param enabled true 启用，false 禁用
+     */
+    @Override
+    public void setEnabled(boolean enabled) {
+        super.setEnabled(enabled);
+        if (!enabled && (hoverValue >= 0f || hoverBandIdx >= 0)) {
+            hoverValue = -1f;
+            hoverBandIdx = -1;
+            anim.stop("hover");
+            anim.setProgress("hover", 0f);
+            repaint();
+        }
+    }
+
+    /**
      * 设置星星像素大小（12~48）。
      *
      * @param s 星星像素大小
@@ -334,9 +356,12 @@ public class AstRate extends AstInteractiveComponent implements FormValueProvide
             if (displayValue >= starVal) filled = 1f;
             else if (displayValue >= starVal - 0.5f) filled = 0.5f;
             else filled = 0f;
+            // 批 B：渐出判定消费记忆星——mouseExited 后 hoverValue=-1 但 hoverBandIdx 记住
+            // 原 hover 星，缩放随 goTo(0f) 渐回 1.0 而非瞬跳（与 hoverStarDirtyBounds 同源）
             boolean isHovered = (hoverValue >= 0 && !readOnly)
                 && hoverValue >= starVal - 0.5f && hoverValue < starVal + 0.5f
-                || (hoverValue >= starVal && i == (int) hoverValue - 1);
+                || (hoverValue >= starVal && i == (int) hoverValue - 1)
+                || (hoverValue < 0 && !readOnly && i == hoverBandIdx);
             float scale = (isHovered && hoverAnim > 0f) ? (1f + 0.12f * hoverAnim) : 1f;
             drawStar(g2, cx, cy, starSize / 2f, filled, scale);
         }
@@ -716,6 +741,43 @@ public class AstRate extends AstInteractiveComponent implements FormValueProvide
                     dirty.x + dirty.width - 1, dirty.y + dirty.height - 1)
                     : "rate hover 星窗裁剪重绘应与整绘（同前帧）逐位一致";
             hr.anim.stopAll();
+        }
+
+        // ---- 批 B：hover 渐出消费记忆星 + hover 中被禁用清除预览分 ----
+        {
+            // ① 渐出：hoverValue=-1 + hoverBandIdx=1 时，淡出进度 1→0 两帧在记忆星窗内有实际差异
+            //    （修复前 hoverValue<0 时 isHovered 恒 false，两帧逐位相同——缩放瞬跳）
+            AstRate fb = new AstRate(5, false, 0);
+            int fw = fb.getPreferredSize().width, fh = fb.getPreferredSize().height;
+            fb.setSize(fw, fh);
+            fb.hoverValue = -1f;              // mouseExited 后现场
+            fb.hoverBandIdx = 1;              // 记忆星 = 原 hover 星
+            fb.anim.setProgress("hover", 1f);
+            java.awt.image.BufferedImage f1 = new java.awt.image.BufferedImage(
+                    fw, fh, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D fg1 = f1.createGraphics();
+            try { fb.paint(fg1); } finally { fg1.dispose(); }
+            fb.anim.setProgress("hover", 0f);
+            java.awt.image.BufferedImage f2 = new java.awt.image.BufferedImage(
+                    fw, fh, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D fg2 = f2.createGraphics();
+            try { fb.paint(fg2); } finally { fg2.dispose(); }
+            int sw = fb.starSize + fb.gap;
+            assert AstTabs.anyDiff(f1, f2, 2 + sw, 2, 2 + sw + fb.starSize - 1, 2 + fb.starSize - 1)
+                    : "批B 渐出期间记忆星应随进度收缩（帧差非空）";
+            fb.anim.stopAll();
+
+            // ② hover 中被禁用：mouseExited 早退不再清 → 禁用即清（否则预览金星永不清除）
+            AstRate db = new AstRate(5, false, 0);
+            db.setSize(db.getPreferredSize().width, db.getPreferredSize().height);
+            db.dispatchEvent(new MouseEvent(db, MouseEvent.MOUSE_MOVED,
+                    System.currentTimeMillis(), 0,
+                    2 + 2 * (db.starSize + db.gap) + db.starSize / 2, db.starSize / 2 + 2, 0, false));
+            assert db.hoverValue == 3f : "批B 前置：悬停第 3 星应预览 3, got " + db.hoverValue;
+            db.setEnabled(false);
+            assert db.hoverValue == -1f && db.hoverBandIdx == -1
+                    : "批B 禁用应清除 hover 预览（hoverValue/hoverBandIdx）";
+            db.setEnabled(true);
         }
 
         System.out.println("AstRate self-check OK");

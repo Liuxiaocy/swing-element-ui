@@ -48,7 +48,8 @@ import java.util.List;
  * <ul>
  *   <li>继承 AstAbstractComponent，实现 FormValueProvider/FormInvalidMarker 表单接口</li>
  *   <li>多选标签换行流式布局（{@link TagsLayout}）：宽度不足自动换行、高度随行数增长；单行时垂直居中保持档位高度</li>
- *   <li>高度恒定（不随选择变化），避免弹层因宿主 resize 自行关闭</li>
+ *   <li>高度随行数自适应（单行内保持档位高度）；选择引起的宿主 resize 经一次性豁免
+ *       （suppressNextInvokerResizeRelocate）避免弹层自关</li>
  *   <li>尺寸档位：SIZE_LARGE(40) / SIZE_DEFAULT(32) / SIZE_SMALL(28)</li>
  *   <li>焦点管理：失焦/点外部/Esc 收起弹层</li>
  *   <li>弹层窗口化（P3-③）：仅视口 ±ROW_H 缓冲内的条目实例化为组件——万级选项打开/筛选/滚动
@@ -148,7 +149,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             g2.dispose();
         }
     };
-    /** 多选标签区：单行左对齐 + 垂直居中（见 {@link TagsLayout}）。 */
+    /** 多选标签区：换行流式布局（见 {@link TagsLayout}）。 */
     private final JPanel tagsPanel = new JPanel(new TagsLayout());
     private final JPanel center = new JPanel(new BorderLayout());
     private final AnimatedPopup popup = new AnimatedPopup();
@@ -179,12 +180,11 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     private static final int FIELD_MIN_W = 80;
     /**
      * 默认宽度（px）。三档字号统一到 14/16/18 后，默认档标签宽 62px，
-     * 历史值 248 曾按 3 标签（3×66）+留白推导；12→16 归档（布局 T13）后实际容纳
-     * 2 标签 + "+N" 折叠。是否加宽属产品决策，暂保持 248。
+     * 历史值 248 曾按 3 标签（3×66）+留白推导；12→16 归档（布局 T13）后单行实际容纳
+     * 约 2 个标签，超出部分换行至下一行（高度自适应）。是否加宽属产品决策，暂保持 248。
      */
     private static final int DEFAULT_W = 248;
-    /** 因宽度不足被折叠的标签数；&gt; 0 时末尾显示 “+N” 指示标签。 */
-    /** 上次据以计算可见标签数的宽度（宽度变化时重算）。 */
+    /** 上次据以重排标签的宽度（宽度变化时重算折行）。 */
     private int laidOutW = -1;
     /** 下拉最多显示多少行，超出则滚动（避免选项很多时弹层高于屏幕）。 */
     private static final int MAX_VISIBLE_ROWS = 6;
@@ -256,8 +256,8 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         tagsPanel.setOpaque(false);
         tagsPanel.setBorder(new EmptyBorder(0, theme().getSpaceMd(), 0, theme().getSpaceXs())); // 归档：TAGS_PAD_L 12→spaceMd、TAGS_PAD_R 4→spaceXs（spec §9.3）
         if (multiple) {
-            // 标签占满 center 的整高，由 TagsLayout 把**单行**标签垂直居中
-            // （原先放 NORTH，标签贴顶、下方留白，即“标签没在框里居中”）。
+            // 标签占满 center 的整高，由 TagsLayout 换行排布（单行场景垂直居中，
+            // 多行自顶向下铺满；原先放 NORTH，标签贴顶、下方留白，即“标签没在框里居中”）。
             center.add(tagsPanel, BorderLayout.CENTER);
         }
         if (filterable) {
@@ -421,13 +421,11 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     }
 
     /**
-     * 高度恒为当前档位高度。
+     * 多选高度 = wrapHeight（按当前宽度折行计算，随行数自适应；单行时即档位高度），
+     * 单选高度恒为档位高度。
      * <p>
-     * <b>关键</b>：多选时标签区恒为**单行**（放不下的折叠成 “+N”，见 {@link #updateDisplay()}），
-     * 所以高度不会随选择变化。这一点必须成立 —— 弹层挂了「宿主 resize 即关闭」监听
-     * （{@code AnimatedPopup.installContextWatchers()} 的 {@code componentResized → dismiss}），
-     * 一旦首次选中导致高度变化，刚打开的下拉就会被自己关掉：这正是
-     * 「空选择时第一次选择弹层自动收起、第二次以后不再收起」的成因。
+     * 多选高度变化引发的「宿主 resize 弹层自关」由 {@code choose} 里的一次性豁免
+     * {@code popup.suppressNextInvokerResizeRelocate} 处理（触发时重锚到新框正下方）。
      */
     @Override
     public Dimension getPreferredSize() {
@@ -440,7 +438,8 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
      * 最小尺寸：宽度可压缩，高度不低于首选高度（档位 40/32/28 不压缩）。
      * <p>默认最小尺寸由内部布局推导（实测高度 0），父容器高度不足或新增组件时
      * 下拉框会被整体压扁（触发框/标签区/清空钮全部错位）。这里钉住高度 = 首选高度；
-     * 弹层「宿主 resize 即关」语义不依赖最小高度，多选标签溢出仍由 “+N” 折叠消化。</p>
+     * 弹层「宿主 resize 即关」语义不依赖最小高度，多选标签溢出由换行多行消化
+     * （高度随行数增长）。</p>
      *
      * @return 最小尺寸（宽度可压缩，高度恒为首选高度）
      */
@@ -449,7 +448,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         return new Dimension(super.getMinimumSize().width, getPreferredSize().height);
     }
 
-    /** 宽度变化时重算可见标签数与 “+N”（变窄要折叠，变宽要把折叠的放回来）。 */
+    /** 宽度变化时重排标签折行（变窄换更多行、变宽回收行数）并联动重算自适应高度。 */
     @Override
     public void doLayout() {
         if (multiple && getWidth() > 0 && getWidth() != laidOutW) {
@@ -628,7 +627,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         selected.clear();
         if (v != null && !v.isEmpty()) {
             for (String tok : v.split(",")) {
-                for (Option o : options) if (String.valueOf(o.value).equals(tok.trim())) { selected.add(o); break; }
+                for (Option o : options) if (String.valueOf(o.value).equals(tok.trim())) { if (!selected.contains(o)) selected.add(o); break; }
             }
         }
         updateDisplay();
@@ -658,7 +657,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
      * @return 是否匹配
      */
     static boolean matches(String label, String filter) {
-        return label.toLowerCase().contains(filter.toLowerCase());
+        return label.toLowerCase(java.util.Locale.ROOT).contains(filter.toLowerCase(java.util.Locale.ROOT));
     }
 
     /**
@@ -831,7 +830,9 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         KeyStroke up = KeyStroke.getKeyStroke(KeyEvent.VK_UP, 0);
         KeyStroke down = KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0);
         KeyStroke enter = KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0);
+        KeyStroke esc = KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0);
         if (popupShown) {
+            im.put(esc, "astselect-close");   // ESC 随弹层装卸（二审修复回归：构造期净空对遗留）
             im.put(up, "astselect-up");
             im.put(down, "astselect-down");
             im.put(enter, "astselect-enter");
@@ -843,6 +844,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                 fim.put(enter, "astselect-enter");
             }
         } else {
+            im.remove(esc);
             im.remove(up);
             im.remove(down);
             im.remove(enter);
@@ -896,10 +898,8 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         // Esc 收起（键盘可达性；不做焦点环，按项目约定）。
         // WHEN_ANCESTOR 而非 WHEN_FOCUSED：filterable 时焦点在内嵌 field（本组件子组件），
         // WHEN_FOCUSED 不命中（与下方 UP/DOWN/ENTER 的绑定条件同口径）
-        // ESC 装入移至 syncKbdBindings（2026-10-05 审查修复：构造期常驻=弹层关后仍劫持 Esc、
-        // 外层 Dialog/OptionPane 的取消语义失效；与 UP/DOWN/ENTER 同装卸纪律）
-        getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke("ESCAPE"), "astselect-close");
-        getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).remove(KeyStroke.getKeyStroke("ESCAPE"));
+        // ESC InputMap 装入在 syncKbdBindings（二审修复：上版 put 后立即 remove 为净空操作
+        // 且 syncKbdBindings 未加 ESC——弹层开态 Esc 完全失效的回归在此修正）
         getActionMap().put("astselect-close", new AbstractAction() {
             @Override public void actionPerformed(ActionEvent e) { hidePopup(); }
         });
@@ -1225,8 +1225,9 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     /**
      * 重建显示区。
      * <p>
-     * 多选时标签**单行**排布：按当前可用宽度放入尽可能多的标签，放不下的折叠成末尾的
-     * “+N” 指示标签（让用户知道还有多少项没显示），从而保证高度恒定、不会被裁掉。
+     * 多选时标签**全量展示**：宽度不足由 {@link TagsLayout} 自动换行成多行，
+     * 组件高度随行数自适应（单行内保持档位高度、垂直居中，见 {@link #getPreferredSize()}）；
+     * filterable 时输入框尾随标签流参与换行。单选显示选中项 label。
      */
     private void updateDisplay() {
         tagsPanel.removeAll();
@@ -1341,25 +1342,6 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         fireSelectionDiff(before);  // B2：标签 × 选中变化通知
     }
 
-    /**
-     * 多选标签区的布局：从左往右**单行**排布、**垂直居中**。
-     * <p>
-     * 为什么不用 {@code FlowLayout}：
-     * <ol>
-     *   <li>它会在宽度不足时换行，而「需要几行」在 preferred-size 阶段算不准
-     *       （那一刻容器宽度还是 0 或旧值，算出来是一行）→ 容器按一行分配高度，
-     *       真正布局时换出的第二行被裁掉，表现为「标签一多就看不见」；</li>
-     *   <li>它的行是贴顶的，标签区被拉满高度后标签会挤在上沿
-     *       （即用户反馈的「标签没居中放在多选框里」）。</li>
-     * </ol>
-     * 这里改为不换行 + 垂直居中；放不下的由 {@link AstSelect#updateDisplay()} 折叠成 “+N”。
-     */
-    /**
-     * 多选标签区布局管理器：从左往右单行排布、垂直居中。
-     * <p>
-     * 不换行，宽度不足时由 {@link AstSelect#updateDisplay()} 折叠为 "+N"。
-     * </p>
-     */
     /**
      * 多行换行流式布局（2026-10-04 需求改造，原单行 + 垂直居中版退役）：
      * 按当前可用宽（组件宽 − 内边距 − 箭头预留）逐项排布，放不下换行，
@@ -1587,7 +1569,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     }
 
     /**
-     * 自检：验证筛选匹配、对比度、可清空、表单值、多选标签、尺寸档位、溢出折叠等。
+     * 自检：验证筛选匹配、对比度、可清空、表单值、多选标签、尺寸档位、溢出换行等。
      */
 
     // ==================== 颜色派生（包私有：自检用同一公式断言，避免绘制与断言两套算法漂移）====================
@@ -1807,7 +1789,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         // --- 多选：已选项用 AstTag 展示（P2.2）---
         final AstSelect mt = new AstSelect(true, false);
         // 归档后标签区左内距 12→spaceMd(16)（spec §9.3），默认宽 248 下第 3 个双字标签
-        // 放不下、按设计折叠为 "+N"；本节需断言 3 个标签的顺序/文案/可关闭，显式加宽至 272。
+        // 放不下、会换行到第二行；本节需断言 3 个标签单行的顺序/文案/可关闭，显式加宽至 272。
         mt.setPreferredSize(new Dimension(272, 40));
         mt.addOption(new AstSelect.Option("北京", "bj"));
         mt.addOption(new AstSelect.Option("上海", "sh"));
@@ -1882,11 +1864,11 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         try { sz.setSize(9); } catch (IllegalArgumentException e) { t2 = true; }
         assert t2 : "Select invalid tier throws";
 
-        // --- 多选：高度恒定 + 标签单行垂直居中 + 溢出折叠 “+N” + 选中不收起下拉 ---
+        // --- 多选：高度随行数自适应 + 单行时垂直居中 + 选中不收起下拉 ---
         final Throwable[] err4 = {null};
         final int[] boxH = {-1, -1};            // 空选择 / 选中 3 项 的首选高度
         final int[] geo = {0, 0, 0};            // tagY / tagH / 框高
-        final int[] hidden = {-1, -1};          // 显示的 AstTag 数 / 折叠数
+        final int[] hidden = {-1, -1};          // 全量 AstTag 数 / 折行行数
         final boolean[] stayedOpen = {false};
         final boolean[] didGeometry = {false};
         final AstSelect[] scRef = {null};   // (4c) 滚动视口场景实例（主线程区断言用）
@@ -1903,7 +1885,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                 p.setBorder(new EmptyBorder(theme().getSpaceSm(), theme().getSpaceSm(), theme().getSpaceSm(), theme().getSpaceSm())); // 归档：10→spaceSm（spec §9.3）
                 p.add(mp, BorderLayout.NORTH);
                 f.setContentPane(p);
-                 f.setSize(340, 220);        // 需宽到放得下 3 个标签，否则会折叠出 “+N” 干扰居中判定
+                 f.setSize(340, 220);        // 需宽到放得下 3 个标签单行，否则换行多行会干扰居中判定
                  // 必须可见/可显示才会建立 peer 并真正走布局；
                 // setSize()+validate() 在未显示的窗口上是空操作（peer 为 null）。
                 f.setLocation(-3000, -3000);        // 挪到屏幕外，避免自检时闪窗抢焦点
@@ -1911,7 +1893,8 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                 f.validate();
                 holder2[0] = f;
 
-                // (1) 高度不得随选择变化 —— 否则弹层会因「宿主 resize 即关闭」而自己收起来
+                // (1) 单行容量内高度不随选择变化（多行增长由 (4) 断言）——
+                //     多行高度变化场景的「宿主 resize 弹层自关」由一次性豁免处理（见 (4b)/(4c)）
                 boxH[0] = mp.getPreferredSize().height;
                 mp.setFormValue("v0,v1,v2");
                 boxH[1] = mp.getPreferredSize().height;

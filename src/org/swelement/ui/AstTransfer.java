@@ -217,7 +217,7 @@ public class AstTransfer extends AstContainerComponent {
             BorderFactory.createEmptyBorder(2, theme().getSpaceSm(), 2, theme().getSpaceSm()))); // S1：搜索框左右垫 6→8（sm token）
         leftSearch.setVisible(false);
         leftSearch.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) {
-            leftFilter = leftSearch.getText().trim().toLowerCase();
+            leftFilter = leftSearch.getText().trim().toLowerCase(java.util.Locale.ROOT);
             refreshModels();
         }});
         // header + search 用 BoxLayout 纵向堆叠在 NORTH 区（BorderLayout 每个方位只能放一个组件）
@@ -268,7 +268,7 @@ public class AstTransfer extends AstContainerComponent {
             BorderFactory.createEmptyBorder(2, theme().getSpaceSm(), 2, theme().getSpaceSm()))); // S1：搜索框左右垫 6→8（sm token）
         rightSearch.setVisible(false);
         rightSearch.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) {
-            rightFilter = rightSearch.getText().trim().toLowerCase();
+            rightFilter = rightSearch.getText().trim().toLowerCase(java.util.Locale.ROOT);
             refreshModels();
         }});
         top.add(rightSearch);
@@ -495,12 +495,12 @@ public class AstTransfer extends AstContainerComponent {
         int leftTotal = 0, rightTotal = 0;
         for (Item it : allItems.values()) {
             if (rightKeys.contains(it.key)) {
-                if (rightFilter.isEmpty() || it.label.toLowerCase().contains(rightFilter)) {
+                if (rightFilter.isEmpty() || it.label.toLowerCase(java.util.Locale.ROOT).contains(rightFilter)) {
                     rightModel.addElement(it.key);
                     rightTotal++;
                 }
             } else {
-                if (leftFilter.isEmpty() || it.label.toLowerCase().contains(leftFilter)) {
+                if (leftFilter.isEmpty() || it.label.toLowerCase(java.util.Locale.ROOT).contains(leftFilter)) {
                     leftModel.addElement(it.key);
                     leftTotal++;
                 }
@@ -696,9 +696,19 @@ public class AstTransfer extends AstContainerComponent {
         super.onThemeUpdated(oldTheme, newTheme);
         // 标题/计数 JLabel 构建期快照色滞留修复（2026-10-05 审查）
         java.awt.Color tp = newTheme.getTextPrimary(), tr = newTheme.getTextRegular();
+        // 先递归刷标题色，再显式覆盖计数色（二审修复：上版顺序反了——递归把计数覆盖为 titlePrimary）
+        for (java.awt.Component c : getComponents()) refreshHeaderColors(c, tp);
         if (leftCount != null) leftCount.setForeground(tr);
         if (rightCount != null) rightCount.setForeground(tr);
-        for (java.awt.Component c : getComponents()) refreshHeaderColors(c, tp);
+        // 选中态配色同源刷新（二审新发现：构建期快照切主题后滞留）
+        if (leftList != null) {
+            leftList.setSelectionBackground(newTheme.getFillBase());
+            leftList.setSelectionForeground(newTheme.getTextPrimary());
+        }
+        if (rightList != null) {
+            rightList.setSelectionBackground(newTheme.getFillBase());
+            rightList.setSelectionForeground(newTheme.getTextPrimary());
+        }
         if (leftList != null) leftList.setBackground(newTheme.getFillBlank());
         if (rightList != null) rightList.setBackground(newTheme.getFillBlank());
     }
