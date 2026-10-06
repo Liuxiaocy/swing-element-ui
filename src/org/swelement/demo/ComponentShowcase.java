@@ -5315,6 +5315,7 @@ public class ComponentShowcase {
     private static JComponent demoRecordList() {
         final AstRecordList list = new AstRecordList();
         list.setSelectable(true);
+        list.setCrossPageSelection(true);   // 批十一 V2：勾选跨页持久（翻页不丢）
         list.setPageSize(3);
         list.setData(deviceRecordSpecs());
         final JLabel echo = lbl(AstMessages.getFmt("demo.record-list.checked-echo", 0));
@@ -5323,6 +5324,11 @@ public class ComponentShowcase {
                 row(null, lblWrap(AstMessages.get("demo.record-list.hint"))),
                 row(null, fixed(list, 680, 380),
                         trigger(AstMessages.get("demo.record-list.refresh"), new Runnable() { public void run() { list.refresh(); } }),
+                        trigger(AstMessages.get("demo.record-list.cross-page"), new Runnable() { public void run() {
+                            list.setCrossPageSelection(!list.isCrossPageSelection());
+                            echo.setText(AstMessages.getFmt("demo.record-list.checked-echo",
+                                    list.getCheckedRecords().size()));
+                        } }),
                         trigger(AstMessages.get("demo.record-list.checked"), new Runnable() { public void run() {
                             echo.setText(AstMessages.getFmt("demo.record-list.checked-echo",
                                     list.getCheckedRecords().size()));

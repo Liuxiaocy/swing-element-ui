@@ -474,3 +474,35 @@ public class AstSectionCard extends AstContainerComponent {
 - 间距全沿用 AstCard/AstTabs 自身 token（本件零裸数字）；V1 无 split 分栏（V2）；
 - selfCheck RED-GREEN 全项；门禁 +1 → 172；词表 v4；demo 节；i18n 批 27（折叠钮双态 2 键）
   + 批 28（demo 键）；文档 sectioncard.md；台账 70 篇 / 组合层 17 件。
+
+## 批十一追加（2026-10-06 · 批九 V1 边界还债）：AstRecordList V2——过滤通道 + 跨页选择
+
+批九申报的两条 V1 边界本批清偿（SectionCard 折叠动画/split 另批）。
+
+### 过滤通道（loader 直通 / 内存谓词）
+
+```java
+public interface RecordLoader {                       // 签名变更（未发布态，自由改）
+    RecordPage load(int page, int pageSize, java.util.Map<String, Object> filterParams);
+}
+public AstRecordList setFilterParams(java.util.Map<String, Object> params)  // null=清空；快照语义，
+                                                                                // 页号回 1 后 loader 模式带参重取
+public void setRecordFilter(java.util.function.Predicate<RecordSpec> p)     // 内存模式谓词过滤
+                                                                            //（null=清空；total 随过滤视图重算）
+```
+
+- RecordSpec 字段异构（title/tag/description），不照搬 CrudPage 的「参数包含匹配」——内存模式经
+  Predicate 全自定义（常见：title contains 查询词）；loader 模式 params 直通（外接 AstFilterBar：
+  `bar.setOnQuery(() -> list.setFilterParams(bar.collectParams()))` 一行接线）。
+
+### 跨页选择
+
+```java
+public void setCrossPageSelection(boolean b)          // 默认 false（V1 页内语义不变）
+public boolean isCrossPageSelection()
+public boolean isRecordChecked(RecordSpec r) / setRecordChecked(RecordSpec r, boolean b)
+public java.util.List<RecordSpec> getCheckedRecords() // 跨页模式=全页勾选并集（内存序）；页内模式=当前页
+```
+
+- 勾选经 RecordSpec 实例身份（Set）跨页持久；翻页恢复当前页勾选态；头部全选仍=当前页
+  （AntD 表格口径）；关闭跨页模式清空集合并回落页内语义。

@@ -65,7 +65,8 @@
 
 - **[AstRecordList](../components/recordlist.md)** — 记录列表（ProList 对应）：RecordSpec 五要素富行
   （头像/标题+标签/描述/元信息/操作）+ 数据双模式（内存分页 / RecordLoader 异步 + 在途作废）+
-  选择（全选头防反馈环）+ 加载态（AstSkeleton 协同，循环仅加载期间运行）+ setRowRenderer 逃生舱。
+  选择（全选头防反馈环；批十一 V2 跨页勾选持久）+ 加载态（AstSkeleton 协同，循环仅加载期间运行）
+  + 过滤通道（setFilterParams 直通 loader / setRecordFilter 内存谓词）+ setRowRenderer 逃生舱。
 
 ### 批七：ProComponents 对齐（ShellPage/FormList/FormDrawer）
 

@@ -164,16 +164,18 @@ public class AstRecordList extends AstContainerComponent {
         }
     }
 
-    /** 异步分页装载器（双模式之一；实现可在任意线程执行耗时部分）。 */
+    /** 异步分页装载器（双模式之一；实现可在任意线程执行耗时部分）。
+     *  批十一：签名扩 filterParams（setFilterParams 快照直通——外接 AstFilterBar 一行接线）。 */
     public interface RecordLoader {
         /**
          * 取一页记录。
          *
          * @param page 页码（1 起）
          * @param pageSize 页大小
+         * @param filterParams 过滤参数快照（恒非 null，可为空 map）
          * @return RecordPage（null 按装载失败处理）
          */
-        RecordPage load(int page, int pageSize);
+        RecordPage load(int page, int pageSize, java.util.Map<String, Object> filterParams);
     }
 
     /** 一页记录（修正契约同 {@link DataLoader.PageResult}：null records → 空列表；totalCount&lt;0 → records.size()）。 */
@@ -215,6 +217,14 @@ public class AstRecordList extends AstContainerComponent {
     private RecordLoader loader;
     /** 在途请求序号（翻页/刷新/模式切换递增作废旧回填）。 */
     private int loadSeq;
+    /** 过滤参数快照（loader 模式直通；批十一）。 */
+    private java.util.Map<String, Object> filterParams = new java.util.LinkedHashMap<String, Object>();
+    /** 内存模式谓词过滤器（null = 不过滤；批十一）。 */
+    private java.util.function.Predicate<RecordSpec> recordFilter;
+    /** 跨页选择开关（默认 false = 页内语义；批十一）。 */
+    private boolean crossPageSelection;
+    /** 跨页勾选集（RecordSpec 实例身份；批十一）。 */
+    private final java.util.Set<RecordSpec> checkedRecords = new java.util.LinkedHashSet<RecordSpec>();
     /** 当前页行（渲染快照）。 */
     private List<RecordSpec> currentRows = new ArrayList<RecordSpec>();
     /** 选择模式开关。 */
@@ -307,7 +317,7 @@ public class AstRecordList extends AstContainerComponent {
         this.memory = new ArrayList<RecordSpec>(allRecords);
         this.loader = null;
         loadSeq++;                                  // 作废在途 loader 回填
-        pager.setTotal(memory.size());
+        pager.setTotal(effectiveMemory().size());
         if (pager.getCurrentPage() != 1) {
             pager.setCurrentPage(1);                // 触发监听 → 渲染
         } else {
@@ -340,10 +350,12 @@ public class AstRecordList extends AstContainerComponent {
         if (loader != null) {
             fetchCurrent();
         } else if (memory != null) {
+            List<RecordSpec> view = effectiveMemory();
+            if (pager.getTotalCount() != view.size()) pager.setTotal(view.size());
             int from = (pager.getCurrentPage() - 1) * pager.getPageSize();
-            int to = Math.min(memory.size(), from + pager.getPageSize());
+            int to = Math.min(view.size(), from + pager.getPageSize());
             currentRows = new ArrayList<RecordSpec>(
-                    from >= memory.size() ? memory.subList(0, 0) : memory.subList(from, to));
+                    from >= view.size() ? view.subList(0, 0) : view.subList(from, to));
             renderRows();
         }
     }
@@ -353,11 +365,13 @@ public class AstRecordList extends AstContainerComponent {
         final RecordLoader l = loader;
         final int page = pager.getCurrentPage();
         final int size = pager.getPageSize();
+        final java.util.Map<String, Object> params =
+                new java.util.LinkedHashMap<String, Object>(filterParams);   // 快照
         final int seq = ++loadSeq;
         setLoadingInternal(true);
         AsyncTasks.run(
                 new AsyncTasks.BackgroundTask<RecordPage>() {
-                    public RecordPage run() { return l.load(page, size); }
+                    public RecordPage run() { return l.load(page, size, params); }
                 },
                 new AsyncTasks.SuccessCallback<RecordPage>() {
                     public void onSuccess(RecordPage result) {
@@ -418,6 +432,101 @@ public class AstRecordList extends AstContainerComponent {
     /** 刷新当前页：内存=重切片 / loader=重取（翻页序号作废旧在途）。 */
     public void refresh() {
         renderCurrentPage();
+    }
+
+    // ==================== 过滤通道（批十一 V2） ====================
+
+    /**
+     * 过滤参数快照（loader 模式直通 RecordLoader.load 第三参；页号回 1 后重取）。
+     * 外接 AstFilterBar 一行接线：{@code bar.setOnQuery(() -> list.setFilterParams(bar.collectParams()))}。
+     *
+     * @param params 参数 map；null = 清空过滤（等价空 map）
+     */
+    public void setFilterParams(java.util.Map<String, Object> params) {
+        this.filterParams = params == null
+                ? new java.util.LinkedHashMap<String, Object>()
+                : new java.util.LinkedHashMap<String, Object>(params);
+        loadSeq++;
+        if (pager.getCurrentPage() != 1) {
+            pager.setCurrentPage(1);                // 触发监听 → 重取
+        } else {
+            renderCurrentPage();
+        }
+    }
+
+    /**
+     * 内存模式谓词过滤器（null = 清空；total 随过滤视图重算、页号回 1）。
+     * RecordSpec 字段异构，不照搬 CrudPage 的参数包含匹配——常见谓词：
+     * {@code r -> r.getTitle().contains(q)}。
+     *
+     * @param p 谓词，null 清空
+     */
+    public void setRecordFilter(java.util.function.Predicate<RecordSpec> p) {
+        this.recordFilter = p;
+        if (pager.getCurrentPage() != 1) {
+            pager.setCurrentPage(1);
+        } else {
+            renderCurrentPage();
+        }
+    }
+
+    /** 内存全量的过滤视图（无谓词即全量）。 */
+    private List<RecordSpec> effectiveMemory() {
+        if (memory == null || recordFilter == null) return memory == null
+                ? new ArrayList<RecordSpec>() : memory;
+        List<RecordSpec> out = new ArrayList<RecordSpec>();
+        for (RecordSpec r : memory) {
+            if (recordFilter.test(r)) out.add(r);
+        }
+        return out;
+    }
+
+    // ==================== 跨页选择（批十一 V2） ====================
+
+    /**
+     * 跨页选择开关（默认 false = 批九页内语义）。开启后勾选经 RecordSpec 实例身份跨页
+     * 持久（翻页恢复当前页勾选态；getCheckedRecords 返回全页并集）；头部全选仍=当前页
+     * （AntD 表格口径）；关闭时清空集合并回落页内语义。
+     *
+     * @param b true 开启
+     */
+    public void setCrossPageSelection(boolean b) {
+        if (this.crossPageSelection == b) return;
+        this.crossPageSelection = b;
+        if (!b) checkedRecords.clear();
+        renderRows();
+    }
+
+    /** @return 是否跨页选择模式 */
+    public boolean isCrossPageSelection() { return crossPageSelection; }
+
+    /**
+     * 指定记录勾选态查询（跨页模式；页内模式等价当前页内查询，不在当前页返回 false）。
+     *
+     * @param r 记录
+     * @return true 已勾选
+     */
+    public boolean isRecordChecked(RecordSpec r) {
+        if (r == null) return false;
+        if (crossPageSelection) return checkedRecords.contains(r);
+        int i = currentRows.indexOf(r);
+        return i >= 0 && i < rowChecks.size() && rowChecks.get(i).isSelected();
+    }
+
+    /**
+     * 勾选/取消指定记录（跨页模式直接落集合并同步当前页勾选框；页内模式仅当前页记录有效）。
+     *
+     * @param r 记录
+     * @param b true 勾选
+     */
+    public void setRecordChecked(RecordSpec r, boolean b) {
+        if (r == null) return;
+        if (crossPageSelection) {
+            if (b) checkedRecords.add(r); else checkedRecords.remove(r);
+        }
+        int i = currentRows.indexOf(r);
+        if (i >= 0 && i < rowChecks.size()) rowChecks.get(i).setSelected(b);
+        syncSelectAll();
     }
 
     /**
@@ -490,8 +599,25 @@ public class AstRecordList extends AstContainerComponent {
         return arr;
     }
 
-    /** @return 勾选行对应的 RecordSpec 列表（与 getCheckedIndices 同序） */
+    /**
+     * 勾选记录列表：跨页模式 = 全页勾选并集（内存序）；页内模式 = 当前页勾选
+     * （与 getCheckedIndices 同序）。
+     *
+     * @return 勾选的 RecordSpec 列表
+     */
     public List<RecordSpec> getCheckedRecords() {
+        if (crossPageSelection) {
+            List<RecordSpec> out = new ArrayList<RecordSpec>();
+            if (memory != null) {
+                for (RecordSpec r : effectiveMemory()) {          // 内存序（稳定）
+                    if (checkedRecords.contains(r)) out.add(r);
+                }
+            }
+            for (RecordSpec r : checkedRecords) {                 // 集合余量（loader 页或乱序）
+                if (!out.contains(r)) out.add(r);
+            }
+            return out;
+        }
         List<RecordSpec> out = new ArrayList<RecordSpec>();
         for (int i = 0; i < rowChecks.size(); i++) {
             if (rowChecks.get(i).isSelected() && i < currentRows.size()) out.add(currentRows.get(i));
@@ -499,9 +625,15 @@ public class AstRecordList extends AstContainerComponent {
         return out;
     }
 
-    /** 全选/全不选当前页（同步头部全选框）。 */
+    /** 全选/全不选当前页（同步头部全选框；跨页模式落集合——仍=当前页口径，AntD 表格语义）。 */
     public void setAllChecked(boolean b) {
-        for (AstCheckbox c : rowChecks) c.setSelected(b);
+        for (int i = 0; i < rowChecks.size(); i++) {
+            rowChecks.get(i).setSelected(b);
+            if (crossPageSelection && i < currentRows.size()) {
+                if (b) checkedRecords.add(currentRows.get(i));
+                else checkedRecords.remove(currentRows.get(i));
+            }
+        }
         if (selectAllCheck != null && selectAllCheck.isSelected() != b) selectAllCheck.setSelected(b);
         repaint();
     }
@@ -541,6 +673,7 @@ public class AstRecordList extends AstContainerComponent {
         rowsPanel.removeAll();
         rowChecks.clear();
         selectAllCheck = null;
+        restoreCrossPageChecks();   // 跨页模式：先建集快照，行构建时恢复勾选态（批十一）
         Theme t = theme();
         if (selectable && !currentRows.isEmpty()) {
             rowsPanel.add(buildSelectAllHeader(t));
@@ -552,6 +685,15 @@ public class AstRecordList extends AstContainerComponent {
         showCard(loading ? CARD_LOADING : (currentRows.isEmpty() ? CARD_EMPTY : CARD_ROWS));
         rowsPanel.revalidate();
         rowsPanel.repaint();
+    }
+
+    /** 跨页勾选恢复快照（restoreCrossPageChecks 建，buildDefaultRow 行勾选框初值用）。 */
+    private java.util.Set<RecordSpec> pendingRestore;
+
+    /** 跨页模式恢复当前页勾选态（翻页后行重建时勾选框按集合勾选；非跨页无操作）。 */
+    private void restoreCrossPageChecks() {
+        pendingRestore = crossPageSelection
+                ? new java.util.LinkedHashSet<RecordSpec>(checkedRecords) : null;
     }
 
     /** 全选头（selectable 时置顶）：全选框 + i18n 文案。 */
@@ -603,8 +745,20 @@ public class AstRecordList extends AstContainerComponent {
         if (selectable) {
             final AstCheckbox check = new AstCheckbox("");   // 行勾选框：无标签纯方框
             check.addItemListener(new java.awt.event.ItemListener() {
+                public void itemStateChanged(java.awt.event.ItemEvent e) {
+                    if (crossPageSelection && r != null) {
+                        if (check.isSelected()) checkedRecords.add(r);
+                        else checkedRecords.remove(r);
+                    }
+                    syncSelectAll();
+                }
+            });
+            check.addItemListener(new java.awt.event.ItemListener() {
                 public void itemStateChanged(java.awt.event.ItemEvent e) { syncSelectAll(); }
             });
+            if (pendingRestore != null && r != null && pendingRestore.contains(r)) {
+                check.setSelected(true);
+            }
             rowChecks.add(check);
             JPanel cw = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
             cw.setOpaque(false);
@@ -822,7 +976,7 @@ public class AstRecordList extends AstContainerComponent {
         // ---- ⑦ loader 模式：异步回填 / total / refresh / 异常路径 loading 复位 ----
         final int[] calls = {0};
         setDataLoader(new RecordLoader() {
-            public RecordPage load(int page, int pageSize) {
+            public RecordPage load(int page, int pageSize, java.util.Map<String, Object> filterParams) {
                 calls[0]++;
                 if (page == 1) {
                     List<RecordSpec> rs = new ArrayList<RecordSpec>();
@@ -853,7 +1007,7 @@ public class AstRecordList extends AstContainerComponent {
         assert getRowCount() == 1 : "异常路径行保持（不动数据）";
         // null 返回按失败路径（loading 复位）
         setDataLoader(new RecordLoader() {
-            public RecordPage load(int page, int pageSize) { return null; }
+            public RecordPage load(int page, int pageSize, java.util.Map<String, Object> filterParams) { return null; }
         });
         ms(400);
         assert !isLoading() : "null 返回应按失败路径复位 loading";
@@ -876,6 +1030,65 @@ public class AstRecordList extends AstContainerComponent {
         setRowRenderer(null);
         assert getRowRenderer() == null && countDescendants(rowsPanel, AstTag.class) == 0
                 : "恢复默认（当前 loader 数据无标签行——L2-1 无 tag）";
+
+        // ---- ⑪ 跨页选择（批十一 V2）：Set 持久 + 翻页恢复 + 并集 + 关闭回落 ----
+        List<RecordSpec> six = new ArrayList<RecordSpec>();
+        for (int i = 1; i <= 6; i++) six.add(new RecordSpec("X" + i));
+        setData(six);                       // pageSize 3 → 两页
+        setSelectable(true);
+        setCrossPageSelection(true);
+        assert isCrossPageSelection() : "跨页开关";
+        setAllChecked(true);                // 页 1 全选（X1..X3 落集合）
+        assert getCheckedRecords().size() == 3 : "页 1 全选并集 3 条";
+        getPagination().setCurrentPage(2);
+        assert getCheckedIndices().length == 0 : "页 2 行勾选初始空";
+        assert getCheckedRecords().size() == 3 : "翻页后并集保持页 1 的 3 条";
+        RecordSpec x5 = getRecord(1);
+        setRecordChecked(x5, true);
+        assert isRecordChecked(x5) && getCheckedRecords().size() == 4 : "页 2 补选 → 并集 4";
+        getPagination().setCurrentPage(1);
+        assert getCheckedIndices().length == 3 : "回页 1 勾选应恢复（跨页集）";
+        assert isRecordChecked(x5) : "跨页记录查询仍选中";
+        setCrossPageSelection(false);
+        assert getCheckedRecords().size() == 0 : "关闭跨页回落页内（行重建未选）";
+
+        // ---- ⑫ 过滤通道（批十一 V2）：params 快照直通 + null 清空 ----
+        final java.util.Map<String, Object> seenParams = new java.util.LinkedHashMap<String, Object>();
+        setDataLoader(new RecordLoader() {
+            public RecordPage load(int page, int pageSize, java.util.Map<String, Object> params) {
+                seenParams.clear();
+                seenParams.putAll(params);
+                return new RecordPage(java.util.Arrays.asList(new RecordSpec("F" + page)), 1);
+            }
+        });
+        ms(400);
+        assert seenParams.isEmpty() : "初始 loader 应收到空参数";
+        java.util.Map<String, Object> q = new java.util.LinkedHashMap<String, Object>();
+        q.put("kw", "CNC");
+        setFilterParams(q);
+        ms(400);
+        assert "CNC".equals(seenParams.get("kw")) : "params 应直通 loader, got " + seenParams;
+        setFilterParams(null);
+        ms(400);
+        assert seenParams.isEmpty() : "null 应清空过滤";
+
+        // ---- ⑬ 内存谓词（批十一 V2）：过滤视图 total 重算 + null 恢复 ----
+        List<RecordSpec> mixed = new ArrayList<RecordSpec>();
+        mixed.add(new RecordSpec("CNC-01"));
+        mixed.add(new RecordSpec("AGV-02"));
+        mixed.add(new RecordSpec("CNC-03"));
+        setData(mixed);
+        assert getPagination().getTotalCount() == 3 : "全量 3 条";
+        setRecordFilter(new java.util.function.Predicate<RecordSpec>() {
+            public boolean test(RecordSpec r) { return r.getTitle().contains("CNC"); }
+        });
+        assert getPagination().getTotalCount() == 2 && getRowCount() == 2
+                : "谓词过滤后应 2 条, total=" + getPagination().getTotalCount()
+                  + " rows=" + getRowCount();
+        assert getRecord(0).getTitle().equals("CNC-01") && getRecord(1).getTitle().equals("CNC-03")
+                : "过滤视图行序";
+        setRecordFilter(null);
+        assert getPagination().getTotalCount() == 3 && getRowCount() == 3 : "清空谓词恢复全量";
 
         // ---- ⑨ 双主题烟雾：两主题构建 + 离屏渲染无异常、行标签墨色非底色 ----
         String savedTheme = t.getName();

@@ -33,7 +33,7 @@ java.util.List<AstRecordList.RecordSpec> allRecords = java.util.Arrays.asList(
         new AstRecordList.RecordSpec("CNC-01"), new AstRecordList.RecordSpec("CNC-02"));
 list.setData(allRecords);
 // loader 模式：AsyncTasks 工作线程取数，回填与 total 驱动在 EDT；在途请求按序号作废
-list.setDataLoader((page, pageSize) -> new AstRecordList.RecordPage(
+list.setDataLoader((page, pageSize, params) -> new AstRecordList.RecordPage(
         java.util.Arrays.asList(new AstRecordList.RecordSpec("远程行-" + page)), 42));
 list.refresh();   // 内存=重切片当前页 / loader=重取当前页
 ```
@@ -56,18 +56,41 @@ list.setRowRenderer((record, rowInPage) -> new javax.swing.JLabel("★ " + recor
 
 全选头与行勾选经同步卫兵防反馈环（行取消 → 头清 → 不反向广播全清）。
 
+## 过滤通道与跨页选择（V2）
+
+```java
+import org.swelement.composite.AstRecordList;
+
+AstRecordList list = new AstRecordList();
+// loader 模式：过滤参数快照直通（外接 AstFilterBar 一行接线示意）
+// bar.setOnQuery(() -> list.setFilterParams(bar.collectParams()));
+list.setFilterParams(null);                        // 清空过滤
+// 内存模式：谓词过滤（total 随过滤视图重算）
+list.setRecordFilter(new java.util.function.Predicate<AstRecordList.RecordSpec>() {
+    public boolean test(AstRecordList.RecordSpec r) { return r.getTitle().contains("CNC"); }
+});
+// 跨页选择：勾选经 RecordSpec 实例身份跨页持久（头部全选仍=当前页，AntD 口径）
+list.setCrossPageSelection(true);
+AstRecordList.RecordSpec record = new AstRecordList.RecordSpec("R1");
+boolean on = list.isRecordChecked(record);
+list.setRecordChecked(record, true);
+java.util.List<AstRecordList.RecordSpec> all = list.getCheckedRecords();   // 全页并集
+```
+
+RecordLoader 签名含 filterParams 第三参（`load(page, pageSize, filterParams)`，恒非 null 可为空 map）。
+
 ## 视觉与实现
 
 - 默认行布局：`[checkbox?] [avatar?] [标题+标签 / 描述×n] ←拉伸→ [extra] [actions]`；标题 fontBase 加粗 textPrimary、描述 textSecondary、标签 AstTag、头像直径 = controlHeight(SMALL) 档。
 - 间距全 token：行内边距 spaceSm 上下 / spaceMd 左右；行间 1px borderBase 分隔线（末行无）；分页器 SOUTH 右对齐，行区滚动（三态卡 rows/loading/empty）。
 - 空态 AstEmpty（复用既有键）；i18n 组件级仅 `record-list.select-all` 一键。
 
-## V1 边界
+## 边界
 
-- 勾选按当前页行索引、翻页重置（跨页选择 V2）；
-- 无 hover 行高亮、无内建筛选（外接 AstFilterBar，V2 通道）；
-- loader 无 filterParams（双通道契约 V2）。
+- ~~跨页选择 / 过滤通道~~：批十一 V2 已内建（见上节）——getCheckedIndices 仍为页内行号口径；
+- 无 hover 行高亮；
+- 内存模式过滤不消费 filterParams（字段异构，经 setRecordFilter 谓词自定义）。
 
 ## 自检
 
-`java -ea -cp out org.swelement.composite.AstRecordList`——RecordSpec 链式与 IAE/构造装配/内存分页切片（3/3/1）/五要素默认渲染（含头像 token 直径）/选择与全选反馈环回归/loader 异步回填与在途作废/异常与 null 返回路径/加载态三态卡/自定义渲染器/双主题渲染烟雾。
+`java -ea -cp out org.swelement.composite.AstRecordList`——RecordSpec 链式与 IAE/构造装配/内存分页切片（3/3/1）/五要素默认渲染（含头像 token 直径）/选择与全选反馈环回归/loader 异步回填与在途作废/异常与 null 返回路径/加载态三态卡/自定义渲染器/**跨页选择（集持久·翻页恢复·并集·关闭回落）/过滤参数直通与清空/内存谓词 total 重算**/双主题渲染烟雾。

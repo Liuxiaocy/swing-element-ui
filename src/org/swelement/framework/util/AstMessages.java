@@ -1347,12 +1347,13 @@ public final class AstMessages {
         DEFAULTS.put("demo.shell.order-status-done", "已完结");
         // 骨架屏演示节（AstSkeleton；批七收尾 2026-10-05）
         DEFAULTS.put("demo.record-list.section", "设备记录（五要素行：头像 / 标题+标签 / 描述 / 元信息 / 操作——7 条内存分页 + 勾选回显 + 刷新）");
-        DEFAULTS.put("demo.record-list.hint", "双模式：setData 全量本地分页（本演示）/ setDataLoader 异步翻页（骨架占位 + 在途作废 + 错误通知）；勾选按当前页、翻页重置（V1 申报）；行渲染可经 setRowRenderer 全自定义");
+        DEFAULTS.put("demo.record-list.hint", "双模式：setData 全量本地分页（本演示）/ setDataLoader 异步翻页（骨架占位 + 在途作废 + 错误通知）；批十一 V2：跨页选择（勾选翻页持久）+ 过滤通道（setFilterParams 直通 loader / setRecordFilter 内存谓词）；行渲染可经 setRowRenderer 全自定义");
         DEFAULTS.put("demo.record-list.detail", "详情");
         DEFAULTS.put("demo.record-list.refresh", "刷新");
         DEFAULTS.put("demo.record-list.checked", "勾选回显");
         DEFAULTS.put("demo.record-list.checked-echo", "已勾选 {0} 条");
         DEFAULTS.put("demo.record-list.extra-t3", "T3 工位");
+        DEFAULTS.put("demo.record-list.cross-page", "跨页选择");   // 批十一 V2：跨页勾选开关（demo 按钮）
         DEFAULTS.put("demo.section-card.section", "区块卡（ProCard 对应：可折叠 / 页签 / 加载覆盖——壳 AstCard + 体 AstTabs + 覆盖 AstSkeleton）");
         DEFAULTS.put("demo.section-card.hint", "内容模式互斥后设生效：setContent 单内容 / setTabs 页签（setTabContent 逐页装配）；折叠瞬时收缩（展开动画 V2 申报）；加载骨架循环仅加载期间运行");
         DEFAULTS.put("demo.section-card.title-stats", "产能统计");
@@ -2380,6 +2381,11 @@ public final class AstMessages {
     /** i18n 批 28 新增键（11；2026-10-06 批十收尾 demo：AstSectionCard 区块卡（ProCard 对应）
      *  聚合分类一节——component/keywords + section/hint + 双卡标题·页签·统计行 + 切换加载钮）：
      *  三包齐落断言用。 */
+    /** i18n 批 29 新增键（1；2026-10-06 批十一 AstRecordList V2——跨页选择 demo 开关；hint 值更新随本批）。 */
+    private static final String[] BATCH29_KEYS = {
+        "demo.record-list.cross-page",
+    };
+
     private static final String[] BATCH28_KEYS = {
         "demo.component.section-card", "demo.keywords.section-card",
         "demo.section-card.section", "demo.section-card.hint",
@@ -2936,6 +2942,9 @@ public final class AstMessages {
         for (String k : BATCH28_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 28 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH29_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 29 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -3023,6 +3032,9 @@ public final class AstMessages {
         }
         for (String k : BATCH28_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 28 键不得为空串: " + k;
+        }
+        for (String k : BATCH29_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 29 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {
