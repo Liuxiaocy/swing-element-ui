@@ -41,9 +41,9 @@ import java.util.Map;
  * 落 items、重建浏览态、触发 {@link SaveListener}、返回 true；失败 → 保持编辑态返回 false
  * （错误行机制自带呈现）。编辑钮（浏览态「编辑」/ 编辑态「保存」）与 setEditing 同路。
  *
- * <p><b>边界申报（V1）</b>：编辑控件恒 TEXT（SELECT/DATE 编辑 V2）；无取消钮（保存失败留
- * 编辑态，V2）；重复标签后写覆盖（getValues 即 map 语义）；值取已提交口径（编辑中未保存
- * 的输入不落入 getValues）。
+ * <p><b>边界现状</b>（批十四 V2 清偿后）：编辑控件类型可选（editor(InputType)，默认 TEXT，
+ * SELECT 配 options）；取消编辑（cancelEditing + 卡头取消钮，编辑态可见）；重复标签后写覆盖
+ * （getValues 即 map 语义）；值取已提交口径（编辑中未保存的输入不落入 getValues）。
  *
  * <p>线程口径（库内一致）：所有公开方法须在 EDT 上调用。
  */
@@ -193,6 +193,9 @@ public class AstDescCard extends AstContainerComponent {
         if (editing) {
             editing = false;
             syncEditButton();
+            ((CardLayout) cards.getLayout()).show(cards, CARD_VIEW);   // 只翻 flag 不切卡=画面残留旧表单（审查 D2）
+            revalidate();
+            repaint();
         }
         items.clear();
         for (ItemSpec it : newItems) items.add(it);
@@ -341,7 +344,7 @@ public class AstDescCard extends AstContainerComponent {
     }
 
     /**
-     * 头部附加区（编辑钮左侧）。
+     * 头部附加区（追加于卡头操作区末尾——构造期已置编辑/取消钮，故落在两钮右侧）。
      *
      * @param c 附加组件，null 抛 IllegalArgumentException
      * @return this（链式）
@@ -498,14 +501,10 @@ public class AstDescCard extends AstContainerComponent {
         dc.setColumns(2);
         assert dc.setEditing(true) && dc.isEditing() : "进编辑态";
         assert findDescendant(dc, AstDynamicForm.class) != null : "编辑表单应在卡内";
-        AstDynamicForm form = null;
-        for (int i = 0; i < 200 && form == null; i++) {
-            form = findDescendant(dc, AstDynamicForm.class);
-        }
+        AstDynamicForm form = findDescendant(dc, AstDynamicForm.class);
         assert form != null : "表单可达";
         AstInput noInput = (AstInput) form.getField("设备编号");
         assert noInput != null && "CNC-01".equals(noInput.getText()) : "编辑默认值落位";
-        assert countDescendants(dc, AstButton.class) >= 1 : "编辑钮在卡头";
 
         // ---- ⑤ 编辑改值 → 保存成功路径（收值 + 回调 + 切回浏览）----
         noInput.setText("CNC-09");

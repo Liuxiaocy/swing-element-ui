@@ -53,7 +53,7 @@ import java.util.Map;
  *
  * <p>加载↔内容切换：{@code setContent(realContent)} + {@code setActive(false)}——骨架
  * 200ms 淡出、content 淡入（reveal 通道交叉过渡，AstLoading fade 先例）；重新
- * {@code setActive(true)} 骨架淡入盖回。过渡续接自当前进度（中途反向不清回调语义见
+ * {@code setActive(true)} 骨架淡入盖回。过渡续接自当前进度（中途反向时回调随 go 清除、
  * {@link #setActive(boolean)}）。
  *
  * <p>用法：
@@ -353,7 +353,9 @@ public class AstSkeleton extends AstDisplayComponent {
         Animator p = anim.get(PULSE);
         if (p == null) return;
         if (active && animated) {
-            if (!p.isRunning()) p.goLoop(styleCycleMs());
+            // isShowing 门控（审查 K1）：未入显示层级的实例不进时钟——showingGate 只跳帧不注销，
+            // 构造即 goLoop 会让 throwaway 实例把共享时钟钉成常驻且不可 GC；入层经 addNotify 启动
+            if (isShowing() && !p.isRunning()) p.goLoop(styleCycleMs());
         } else if (p.isRunning()) {
             p.stop();
         }
@@ -591,6 +593,12 @@ public class AstSkeleton extends AstDisplayComponent {
      */
     @Override
     protected void paintComponent(Graphics g) {
+        // 首绘自愈启动：addNotify 时刻 isShowing 尚为 false，此处确定可见后补启循环（审查 K1）
+        Animator p = anim.get(PULSE);
+        if (p != null && active && animated && isShowing()
+                && !p.isRunning() && Animator.isAnimationsEnabled()) {
+            p.goLoop(styleCycleMs());
+        }
         float reveal = anim.getProgress(REVEAL);
         float alpha = 1f - reveal;
         if (alpha <= 0.005f || getWidth() <= 0 || getHeight() <= 0) return;
@@ -1115,11 +1123,20 @@ public class AstSkeleton extends AstDisplayComponent {
                 + Math.abs((cxB & 0xFF) - (cxA & 0xFF)) >= 10
                 : "扫光不同相位首行中点墨色应有显著差异";
 
-        // ---- ⑨ 循环启停矩阵（同步状态断言）----
+        // ---- ⑨ 循环启停矩阵（真窗口：未入显示层级不进时钟——isShowing 门控〔审查 K1〕）----
         AstSkeleton an = new AstSkeleton();
         instances.add(an);
         assert an.isActive() && an.isAnimated() : "默认应 active+animated";
-        assert an.anim.get(PULSE).isRunning() : "默认 active 下循环应运行";
+        assert !an.anim.get(PULSE).isRunning() : "未入显示层级不应进时钟（构造即建的 throwaway 零时钟）";
+        JFrame matrixFrame = new JFrame("AstSkeleton matrix self-check");
+        matrixFrame.setDefaultCloseOperation(javax.swing.WindowConstants.DISPOSE_ON_CLOSE);
+        matrixFrame.getContentPane().add(an);
+        matrixFrame.setSize(300, 200);
+        matrixFrame.setVisible(true);
+        try {
+            assert waitUntil(new Cond() { public boolean test() { return an.anim.get(PULSE).isRunning(); } }, 2000)
+                    : "入显示层级（首绘）后循环应运行";
+        } catch (InterruptedException e) { throw new RuntimeException(e); }
         an.setActive(false);
         assert !an.anim.get(PULSE).isRunning() : "setActive(false) 后循环应停止";
         an.setActive(true);
@@ -1128,6 +1145,8 @@ public class AstSkeleton extends AstDisplayComponent {
         assert !an.anim.get(PULSE).isRunning() : "setAnimated(false) 后循环应停止";
         an.setAnimated(true);
         assert an.anim.get(PULSE).isRunning() : "setAnimated(true) 后循环应恢复";
+        matrixFrame.getContentPane().remove(an);   // 摘层 stopAll；an 留给 ⑩ reveal 复用
+        matrixFrame.dispose();
 
         // ---- ⑩ active 切换与 content 可见性（真实动画路径：EDT 时钟驱动，轮询等完成）----
         final AstLabelLike content = new AstLabelLike();
@@ -1196,15 +1215,20 @@ public class AstSkeleton extends AstDisplayComponent {
             lifeFrame.getContentPane().add(life);
             lifeFrame.setSize(360, 260);
             lifeFrame.setVisible(true);
-            assert life.anim.get(PULSE).isRunning()
-                    : "addNotify 后循环应运行（goLoop）";
+            try {
+                assert waitUntil(new Cond() { public boolean test() { return life.anim.get(PULSE).isRunning(); } }, 2000)
+                        : "addNotify（首绘）后循环应运行";
+            } catch (InterruptedException e) { throw new RuntimeException(e); }
             lifeFrame.getContentPane().remove(life);
             assert !life.anim.get(PULSE).isRunning()
                     : "removeNotify（基类 stopAll）后循环应停（注册保留）";
             assert life.anim.has(PULSE) : "removeNotify 后 pulse 注册应保留";
             lifeFrame.getContentPane().add(life);
             lifeFrame.revalidate();
-            assert life.anim.get(PULSE).isRunning() : "重挂后循环应恢复";
+            try {
+                assert waitUntil(new Cond() { public boolean test() { return life.anim.get(PULSE).isRunning(); } }, 2000)
+                        : "重挂后循环应恢复";
+            } catch (InterruptedException e) { throw new RuntimeException(e); }
             // 收尾：摘层停循环（goLoop 不停 → JVM 挂住）
             lifeFrame.getContentPane().remove(life);
             life.anim.stopAll();
@@ -1217,6 +1241,7 @@ public class AstSkeleton extends AstDisplayComponent {
             frozenFrame.getContentPane().add(frozen);
             frozenFrame.setSize(200, 120);
             frozenFrame.setVisible(true);
+            try { Thread.sleep(150); } catch (InterruptedException ignored) { }
             assert !frozen.anim.get(PULSE).isRunning()
                     : "禁动画时循环不得进时钟（goLoop 既有降级口径）";
             frozenFrame.getContentPane().remove(frozen);
@@ -1248,7 +1273,6 @@ public class AstSkeleton extends AstDisplayComponent {
                         instances.add(sk);
                         sk.setAnimationStyle(st);
                         BufferedImage bi = render(sk);
-                        assert bi != null && bi.getWidth() > 0 && bi.getHeight() > 0;
                         assert countColored(bi) > 100
                                 : k + "/" + st + " @ " + themeName + " 渲染应有足量灰块像素";
                     }

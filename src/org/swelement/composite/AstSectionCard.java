@@ -47,9 +47,9 @@ import java.util.List;
  *   card.setLoading(true);                     // 取数期间骨架覆盖（与折叠态正交）
  * </pre>
  *
- * <p><b>边界申报（V1）</b>：折叠瞬时切换（revalidate 收缩；展开动画 V2）；折叠态下
- * setLoading 仍切卡但 body 整体隐藏（视觉不变）；无 split 分栏（V2）。间距全沿用
- * AstCard/AstTabs 自身 token，本件零裸数字。
+ * <p><b>边界现状</b>（批十二/十四清偿后）：折叠为动画（animBase 档；全局禁动画瞬时）；
+ * split 分栏方向可水平/垂直（setSplitOrientation）；折叠态下 setLoading 仍切卡但 body
+ * 整体隐藏（视觉不变）。间距全沿用 AstCard/AstTabs 自身 token，本件零裸数字。
  *
  * <p>线程口径（库内一致）：所有公开方法须在 EDT 上调用。
  */
@@ -183,7 +183,7 @@ public class AstSectionCard extends AstContainerComponent {
 
     /**
      * split 分栏模式：卡身水平二分（AstSplit 分隔线可拖拽；与 setContent/setTabs 互斥，
-     * 后设生效；V2 仅水平方向，垂直 V3 申报）。
+     * 后设生效；方向经 setSplitOrientation 水平/垂直。
      *
      * @param first 左侧组件，null 抛 IllegalArgumentException
      * @param second 右侧组件，null 抛 IllegalArgumentException
@@ -268,7 +268,8 @@ public class AstSectionCard extends AstContainerComponent {
             @Override public Dimension getPreferredSize() {
                 int h = Math.round(bodyCards.getPreferredSize().height
                         * anim.getProgress(CHANNEL_COLLAPSE));
-                return new Dimension(0, h);   // 宽 0 交父容器（避免 MAX_VALUE 污染首选宽）
+                // 宽报 bodyCards 实宽：报 0 会让 AstCard 首选宽落 240 地板、宽内容被裁（审查 S4）
+                return new Dimension(bodyCards.getPreferredSize().width, h);
             }
             @Override public Dimension getMaximumSize() { return getPreferredSize(); }
             @Override public boolean isOptimizedDrawingEnabled() { return false; }
@@ -335,7 +336,8 @@ public class AstSectionCard extends AstContainerComponent {
     public boolean isCollapsed() { return collapsed; }
 
     /**
-     * 折叠/展开（瞬时——revalidate 收缩首选高度；展开动画 V2 申报）。
+     * 折叠/展开（动画：animBase 档 easeInOut，状态语义即时、视觉随动画收敛；全局禁动画
+     * 直接跳终值；收起终值隐藏内容体触发 AstCard 隐藏补丁）。
      *
      * @param b true 折叠
      */
@@ -346,7 +348,12 @@ public class AstSectionCard extends AstContainerComponent {
         if (this.collapsed == b) return;
         this.collapsed = b;
         syncCollapseButton();
-        anim.go(CHANNEL_COLLAPSE, anim.getProgress(CHANNEL_COLLAPSE), b ? 0f : 1f);
+        if (!b) bodyWrapComp.setVisible(true);   // 展开起点先复显（收起终态曾隐藏）
+        Animator ch = anim.get(CHANNEL_COLLAPSE);
+        if (ch != null) {
+            ch.go(anim.getProgress(CHANNEL_COLLAPSE), b ? 0f : 1f,
+                    b ? wrapHide : null);        // 收起终值回调隐藏（不依赖 paint，禁动画同步触发）
+        }
         revalidate();   // 动画期间逐帧重布局由 paintComponent 进度钩驱动
         repaint();
     }
@@ -409,6 +416,32 @@ public class AstSectionCard extends AstContainerComponent {
         }
     }
 
+    /** 收起终值回调：藏 wrap（触发 AstCard 隐藏内容补丁，扣除终态体边距——审查 S3）。 */
+    private final Runnable wrapHide = new Runnable() {
+        public void run() {
+            if (collapsed) {
+                bodyWrapComp.setVisible(false);
+                revalidate();
+            }
+        }
+    };
+
+    /** 出层自愈（审查 S2，AstSkeleton reveal 同款）：折叠动画被 removeNotify 的 stopAll 打断后，
+     *  重挂经此向当前 collapsed 目标续接（否则卡片永久半高、isCollapsed 与视觉不一致）。 */
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        float target = collapsed ? 0f : 1f;
+        if (anim.getProgress(CHANNEL_COLLAPSE) != target) {
+            if (!collapsed) bodyWrapComp.setVisible(true);
+            laidOutCollapseProgress = -1f;   // 强制下次 paint 触发 revalidate
+            Animator ch = anim.get(CHANNEL_COLLAPSE);
+            if (ch != null) {
+                ch.go(anim.getProgress(CHANNEL_COLLAPSE), target, collapsed ? wrapHide : null);
+            }
+        }
+    }
+
     // ==================== 自检 ====================
 
     /** 自检辅助：主线程休眠（等动画跑完）。 */
@@ -445,193 +478,280 @@ public class AstSectionCard extends AstContainerComponent {
      * 内容填充/模式互斥/选中页签/附加区/折叠（瞬时收缩 + IAE 守卫 + 钮文案双态）/加载三态卡
      * （骨架仅加载期间动画）/双主题烟雾。
      */
+    /** 自检（审查 S5/S11 口径：状态变更与断言读全在 EDT 岛，动画等待走主线程 waitUntil
+     *  轮询——不在 EDT 上 sleep 堵共享时钟）。 */
     protected void selfCheck() {
-        runSelfCheck();
+        try {
+            runStaticChecks();
+            runAnimationChecks();
+        } catch (InterruptedException e) {
+            throw new RuntimeException(e);
+        }
         System.out.println("AstSectionCard self-check OK");
     }
 
-    /** 自检主体。 */
-    private void runSelfCheck() {
-        boolean threw;
-
-        // ---- ① 构造与 IAE ----
-        threw = false;
-        try { new AstSectionCard(null); } catch (IllegalArgumentException e) { threw = true; }
-        assert threw : "AstSectionCard(null) 应 IAE";
-        threw = false;
-        try { new AstSectionCard("  "); } catch (IllegalArgumentException e) { threw = true; }
-        assert threw : "AstSectionCard(空白) 应 IAE";
-        AstSectionCard sc = new AstSectionCard("设备总览");
-        assert "设备总览".equals(sc.getTitle()) : "getTitle";
-        assert !sc.isCollapsible() && !sc.isCollapsed() && !sc.isLoading() : "默认态";
-        assert sc.getTabCount() == 0 : "默认无页签";
-
-        // ---- ② 单内容装配 ----
-        javax.swing.JLabel single = new javax.swing.JLabel("SINGLE");
-        sc.setContent(single);
-        assert findDescendant(sc, AstSkeleton.class) != null : "加载骨架常驻卡身（三态卡实例复用）";
-        assert countDescendants(sc, javax.swing.JLabel.class) >= 1 : "单内容应在卡内";
-        threw = false;
-        try { sc.setContent(null); } catch (IllegalArgumentException e) { threw = true; }
-        assert threw : "setContent(null) 应 IAE";
-
-        // ---- ③ 页签装配：setTabs + setTabContent + IAE ----
-        sc.setTabs("实时", "历史", "报表");
-        assert sc.getTabCount() == 3 : "三页签";
-        assert findDescendant(sc, AstTabs.class) != null : "页签体应在卡内";
-        assert countDescendants(sc, javax.swing.JLabel.class) == 0 : "切页签后单内容移除";
-        javax.swing.JLabel t2 = new javax.swing.JLabel("TAB2");
-        sc.setTabContent(2, t2);
-        assert findDescendant(sc, javax.swing.JLabel.class) == t2 : "页签 2 内容装入";
-        sc.setSelectedTab(2);
-        assert sc.getSelectedTab() == 2 : "选中页签 2";
-        threw = false;
-        try { sc.setTabs(); } catch (IllegalArgumentException e) { threw = true; }
-        assert threw : "setTabs() 空应 IAE";
-        threw = false;
-        try { sc.setTabs("a", null); } catch (IllegalArgumentException e) { threw = true; }
-        assert threw : "setTabs 含 null 应 IAE";
-        threw = false;
-        try { sc.setTabContent(3, new JPanel()); } catch (IllegalArgumentException e) { threw = true; }
-        assert threw : "setTabContent 越界应 IAE";
-        threw = false;
-        try { sc.setTabContent(0, null); } catch (IllegalArgumentException e) { threw = true; }
-        assert threw : "setTabContent(null) 应 IAE";
-        // 单内容模式下页签 API IAE
-        AstSectionCard single2 = new AstSectionCard("单内容");
-        single2.setContent(new JPanel());
-        threw = false;
-        try { single2.setTabContent(0, new JPanel()); } catch (IllegalArgumentException e) { threw = true; }
-        assert threw : "单内容模式 setTabContent 应 IAE";
-        threw = false;
-        try { single2.getSelectedTab(); } catch (IllegalArgumentException e) { threw = true; }
-        assert threw : "单内容模式 getSelectedTab 应 IAE";
-
-        // ---- ④ 模式互斥（反向：页签 → 单内容）----
-        sc.setContent(new javax.swing.JLabel("BACK-TO-SINGLE"));
-        assert sc.getTabCount() == 0 && findDescendant(sc, AstTabs.class) == null
-                : "单内容后页签体移除";
-
-        // ---- ⑤ 附加区 ----
-        javax.swing.JLabel extra = new javax.swing.JLabel("EXTRA");
-        sc.addExtra(extra);
-        assert findDescendant(sc, javax.swing.JLabel.class) == extra
-                ? true : countDescendants(sc, javax.swing.JLabel.class) >= 1;
-        threw = false;
-        try { sc.addExtra(null); } catch (IllegalArgumentException e) { threw = true; }
-        assert threw : "addExtra(null) 应 IAE";
-
-        // ---- ⑥ 折叠：钮出现/瞬时收缩/IAE 守卫/文案双态 ----
-        threw = false;
-        try { new AstSectionCard("x").setCollapsed(true); } catch (IllegalArgumentException e) { threw = true; }
-        assert threw : "非折叠模式 setCollapsed 应 IAE";
-        sc.setCollapsible(true);
-        assert countDescendants(sc, AstButton.class) >= 1 : "折叠钮应出现";
-        int hOpen = sc.getPreferredSize().height;
-        sc.setCollapsed(true);
-        assert sc.isCollapsed() : "折叠态（状态即时，视觉随动画收敛）";
-        ms(450);   // animBase 档动画跑完（批十二：折叠为动画）
-        assert sc.getPreferredSize().height < hOpen : "折叠动画后首选高应收缩, open=" + hOpen
-                + " collapsed=" + sc.getPreferredSize().height;
-        assert findDescendant(sc, AstSkeleton.class) != null : "折叠不卸卡身（wrap 零高隐藏）";
-        sc.setCollapsed(false);
-        ms(450);
-        assert !sc.isCollapsed() && sc.getPreferredSize().height == hOpen : "展开动画后恢复高度";
-        sc.setCollapsible(false);
-        assert !sc.isCollapsible() && !sc.isCollapsed() : "关折叠模式（折叠态先展开 + 钮移除）";
-
-        // ---- ⑦ 加载三态卡：骨架覆盖 + 动画仅加载期间 ----
-        sc.setLoading(true);
-        assert sc.isLoading() : "loading 标志";
-        assert findDescendant(sc, AstSkeleton.class) != null : "骨架常驻（实例复用）";
-        sc.setLoading(false);
-        assert !sc.isLoading() : "退出加载态";
-        // 折叠 × loading 正交：折叠态下切 loading 无异常、body 仍隐藏
-        sc.setCollapsible(true);
-        sc.setCollapsed(true);
-        sc.setLoading(true);
-        sc.setLoading(false);
-        sc.setCollapsed(false);
-        assert !sc.isLoading() && !sc.isCollapsed() : "正交切换后复位";
-
-        // ---- ⑧ 折叠动画（批十二 V2）：进度中值高度 + 禁动画瞬时 ----
-        sc.setCollapsible(true);
-        sc.setCollapsed(false);
-        ms(450);
-        int full = sc.bodyCards.getPreferredSize().height;
-        sc.anim.setProgress(CHANNEL_COLLAPSE, 0.5f);
-        sc.revalidate();
-        int mid = sc.bodyWrapComp.getPreferredSize().height;
-        assert Math.abs(mid - Math.round(full * 0.5f)) <= 1
-                : "进度 0.5 wrap 高应=半, full=" + full + " mid=" + mid;
-        sc.anim.setProgress(CHANNEL_COLLAPSE, 1f);
-        sc.revalidate();
-        assert sc.bodyWrapComp.getPreferredSize().height >= full - 1 : "进度 1 恢复全高";
-        // 全局禁动画：setCollapsed 直接跳终值（瞬时路径）
-        boolean savedAnim = Animator.isAnimationsEnabled();
-        Animator.setAnimationsEnabled(false);
+    /** EDT 岛：单段状态变更 + 断言。 */
+    private static void edt(Runnable r) {
         try {
-            sc.setCollapsed(true);
-            assert sc.bodyWrapComp.getPreferredSize().height <= 1 : "禁动画折叠应瞬时零高";
-            sc.setCollapsed(false);
-            assert sc.bodyWrapComp.getPreferredSize().height >= full - 1 : "禁动画展开应瞬时全高";
-        } finally {
-            Animator.setAnimationsEnabled(savedAnim);
+            SwingUtilities.invokeAndWait(r);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
         }
+    }
 
-        // ---- ⑧b split 分栏（批十二 V2）：装配/互斥/IAE ----
-        AstSectionCard splitCard = new AstSectionCard("分栏");
-        javax.swing.JLabel lft = new javax.swing.JLabel("L-PART");
-        javax.swing.JLabel rgt = new javax.swing.JLabel("R-PART");
-        splitCard.setSplit(lft, rgt);
-        assert findDescendant(splitCard, AstSplit.class) != null : "分栏体应在卡内";
-        assert findDescendant(splitCard, javax.swing.JLabel.class) == lft : "左件装入";
-        assert splitCard.getTabCount() == 0 : "split 模式无页签";
-        threw = false;
-        try { splitCard.setSplit(null, rgt); } catch (IllegalArgumentException e) { threw = true; }
-        assert threw : "setSplit(null,·) 应 IAE";
-        threw = false;
-        try { splitCard.setSplit(lft, null); } catch (IllegalArgumentException e) { threw = true; }
-        assert threw : "setSplit(·,null) 应 IAE";
-        splitCard.setContent(new javax.swing.JLabel("BACK"));
-        assert findDescendant(splitCard, AstSplit.class) == null : "单内容后分栏体移除";
-        // 垂直分栏（批十四 V2）：记忆位 + 即时生效 + IAE
-        AstSectionCard vs = new AstSectionCard("垂直");
-        vs.setSplit(new javax.swing.JLabel("上"), new javax.swing.JLabel("下"));
-        assert vs.getSplitOrientation() == javax.swing.JSplitPane.HORIZONTAL_SPLIT : "默认水平";
-        vs.setSplitOrientation(javax.swing.JSplitPane.VERTICAL_SPLIT);
-        assert vs.getSplitOrientation() == javax.swing.JSplitPane.VERTICAL_SPLIT : "切垂直";
-        AstSplit vsBody = findDescendant(vs, AstSplit.class);
-        assert vsBody != null && vsBody.getOrientation() == javax.swing.JSplitPane.VERTICAL_SPLIT
-                : "分栏体即时生效垂直";
-        threw = false;
-        try { vs.setSplitOrientation(999); } catch (IllegalArgumentException e) { threw = true; }
-        assert threw : "非法方向值应 IAE";
-
-        // ---- ⑧ 双主题烟雾：构建 + 离屏渲染无异常 ----
-        String savedTheme = ThemeManager.getCurrent().getName();
-        try {
-            for (String tn : new String[]{"element-light", "element-dark"}) {
-                ThemeManager.setCurrent(tn);
-                AstSectionCard smoke = new AstSectionCard("烟雾");
-                smoke.setTabs("A", "B");
-                smoke.setTabContent(0, new javax.swing.JLabel("内容 A"));
-                smoke.setCollapsible(true);
-                smoke.setSize(320, 240);
-                java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(
-                        320, 240, java.awt.image.BufferedImage.TYPE_INT_ARGB);
-                java.awt.Graphics2D g = bi.createGraphics();
-                try { smoke.paint(g); } finally { g.dispose(); }
-                smoke.setCollapsed(true);
-                smoke.setSize(320, 80);
-                bi = new java.awt.image.BufferedImage(320, 80, java.awt.image.BufferedImage.TYPE_INT_ARGB);
-                g = bi.createGraphics();
-                try { smoke.paint(g); } finally { g.dispose(); }
+    /** 主线程轮询等待（条件在 EDT 上求值；不 sleep 在 EDT）。 */
+    private static boolean waitUntil(final java.util.function.BooleanSupplier cond, long timeoutMs)
+            throws InterruptedException {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        final boolean[] ok = {false};
+        while (System.currentTimeMillis() < deadline) {
+            try {
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() { ok[0] = cond.getAsBoolean(); }});
+            } catch (Exception e) {
+                throw new RuntimeException(e);
             }
-        } finally {
-            ThemeManager.setCurrent(savedTheme);
+            if (ok[0]) return true;
+            Thread.sleep(30);
         }
-        assert savedTheme.equals(ThemeManager.getCurrent().getName()) : "自检应恢复主题现场";
+        return false;
+    }
+
+    /** 静态段（单 EDT 岛）：①-⑤⑦⑧b + 烟雾——无动画等待。 */
+    private void runStaticChecks() {
+        edt(new Runnable() { public void run() {
+            boolean threw;
+
+            // ---- ① 构造与 IAE ----
+            threw = false;
+            try { new AstSectionCard(null); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "AstSectionCard(null) 应 IAE";
+            threw = false;
+            try { new AstSectionCard("  "); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "AstSectionCard(空白) 应 IAE";
+            AstSectionCard sc = new AstSectionCard("设备总览");
+            assert "设备总览".equals(sc.getTitle()) : "getTitle";
+            assert !sc.isCollapsible() && !sc.isCollapsed() && !sc.isLoading() : "默认态";
+            assert sc.getTabCount() == 0 : "默认无页签";
+
+            // ---- ② 单内容装配 ----
+            javax.swing.JLabel single = new javax.swing.JLabel("SINGLE");
+            sc.setContent(single);
+            assert countDescendants(sc, javax.swing.JLabel.class) >= 1 : "单内容应在卡内";
+            threw = false;
+            try { sc.setContent(null); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "setContent(null) 应 IAE";
+
+            // ---- ③ 页签装配：setTabs + setTabContent + IAE ----
+            sc.setTabs("实时", "历史", "报表");
+            assert sc.getTabCount() == 3 : "三页签";
+            assert findDescendant(sc, AstTabs.class) != null : "页签体应在卡内";
+            assert countDescendants(sc, javax.swing.JLabel.class) == 0 : "切页签后单内容移除";
+            javax.swing.JLabel t2 = new javax.swing.JLabel("TAB2");
+            sc.setTabContent(2, t2);
+            assert findDescendant(sc, javax.swing.JLabel.class) == t2 : "页签 2 内容装入";
+            sc.setSelectedTab(2);
+            assert sc.getSelectedTab() == 2 : "选中页签 2";
+            threw = false;
+            try { sc.setTabs(); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "setTabs() 空应 IAE";
+            threw = false;
+            try { sc.setTabs("a", null); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "setTabs 含 null 应 IAE";
+            threw = false;
+            try { sc.setTabContent(3, new JPanel()); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "setTabContent 越界应 IAE";
+            threw = false;
+            try { sc.setTabContent(0, null); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "setTabContent(null) 应 IAE";
+            AstSectionCard single2 = new AstSectionCard("单内容");
+            single2.setContent(new JPanel());
+            threw = false;
+            try { single2.setTabContent(0, new JPanel()); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "单内容模式 setTabContent 应 IAE";
+            threw = false;
+            try { single2.getSelectedTab(); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "单内容模式 getSelectedTab 应 IAE";
+
+            // ---- ④ 模式互斥（页签 → 单内容）----
+            sc.setContent(new javax.swing.JLabel("BACK-TO-SINGLE"));
+            assert sc.getTabCount() == 0 && findDescendant(sc, AstTabs.class) == null
+                    : "单内容后页签体移除";
+
+            // ---- ⑤ 附加区（清场后真断言——审查 S8）----
+            sc.setContent(new JPanel());   // 清掉 BACK 标签：卡内无 JLabel 才能断言 extra 落位
+            javax.swing.JLabel extra = new javax.swing.JLabel("EXTRA");
+            sc.addExtra(extra);
+            assert findDescendant(sc, javax.swing.JLabel.class) == extra : "附加区组件应在卡头";
+            threw = false;
+            try { sc.addExtra(null); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "addExtra(null) 应 IAE";
+
+            // ---- ⑦ 加载三态卡 ----
+            sc.setLoading(true);
+            assert sc.isLoading() : "loading 标志";
+            sc.setLoading(false);
+            assert !sc.isLoading() : "退出加载态";
+            sc.setCollapsible(true);
+            sc.setCollapsed(true);
+            sc.setLoading(true);
+            sc.setLoading(false);
+            sc.setCollapsed(false);
+            assert !sc.isLoading() && !sc.isCollapsed() : "正交切换后复位";
+
+            // ---- ⑧b split 分栏：装配/互斥/IAE/垂直 ----
+            AstSectionCard splitCard = new AstSectionCard("分栏");
+            javax.swing.JLabel lft = new javax.swing.JLabel("L-PART");
+            javax.swing.JLabel rgt = new javax.swing.JLabel("R-PART");
+            splitCard.setSplit(lft, rgt);
+            assert findDescendant(splitCard, AstSplit.class) != null : "分栏体应在卡内";
+            assert findDescendant(splitCard, javax.swing.JLabel.class) == lft : "左件装入";
+            assert splitCard.getTabCount() == 0 : "split 模式无页签";
+            threw = false;
+            try { splitCard.setSplit(null, rgt); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "setSplit(null,·) 应 IAE";
+            threw = false;
+            try { splitCard.setSplit(lft, null); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "setSplit(·,null) 应 IAE";
+            splitCard.setContent(new javax.swing.JLabel("BACK"));
+            assert findDescendant(splitCard, AstSplit.class) == null : "单内容后分栏体移除";
+            AstSectionCard vs = new AstSectionCard("垂直");
+            vs.setSplit(new javax.swing.JLabel("上"), new javax.swing.JLabel("下"));
+            assert vs.getSplitOrientation() == javax.swing.JSplitPane.HORIZONTAL_SPLIT : "默认水平";
+            vs.setSplitOrientation(javax.swing.JSplitPane.VERTICAL_SPLIT);
+            assert vs.getSplitOrientation() == javax.swing.JSplitPane.VERTICAL_SPLIT : "切垂直";
+            AstSplit vsBody = findDescendant(vs, AstSplit.class);
+            assert vsBody != null && vsBody.getOrientation() == javax.swing.JSplitPane.VERTICAL_SPLIT
+                    : "分栏体即时生效垂直";
+            threw = false;
+            try { vs.setSplitOrientation(999); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "非法方向值应 IAE";
+
+            // ---- 烟雾：双主题构建 + 宽度补偿断言（审查 S4）----
+            String savedTheme = ThemeManager.getCurrent().getName();
+            try {
+                for (String tn : new String[]{"element-light", "element-dark"}) {
+                    ThemeManager.setCurrent(tn);
+                    AstSectionCard smoke = new AstSectionCard("烟雾");
+                    smoke.setTabs("A", "B");
+                    smoke.setTabContent(0, new javax.swing.JLabel("内容 A"));
+                    smoke.setSize(320, 240);
+                    java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(
+                            320, 240, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    java.awt.Graphics2D g = bi.createGraphics();
+                    try { smoke.paint(g); } finally { g.dispose(); }
+                    final int wideContent = 500;
+                    AstSectionCard wide = new AstSectionCard("宽内容");
+                    wide.setContent(new javax.swing.JLabel("X") {
+                        @Override public java.awt.Dimension getPreferredSize() {
+                            return new java.awt.Dimension(wideContent, 20);
+                        }
+                    });
+                    assert wide.getPreferredSize().width > wideContent
+                            : "首选宽应跟随宽内容（不再落 240 地板）, got " + wide.getPreferredSize().width;
+                }
+            } finally {
+                ThemeManager.setCurrent(savedTheme);
+            }
+        }});
+    }
+
+    /** 动画段：分步 EDT 岛 + waitUntil（折叠收敛/展开恢复/终态隐藏/禁动画瞬时/摘层自愈）。 */
+    private void runAnimationChecks() throws InterruptedException {
+        final AstSectionCard[] box = {null};
+        final int[] hOpen = {0};
+        edt(new Runnable() { public void run() {
+            boolean threw = false;
+            try { new AstSectionCard("x").setCollapsed(true); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "非折叠模式 setCollapsed 应 IAE";
+            AstSectionCard sc = new AstSectionCard("折叠");
+            sc.setContent(new javax.swing.JLabel("BODY"));
+            sc.setCollapsible(true);
+            assert countDescendants(sc, AstButton.class) >= 1 : "折叠钮应出现";
+            box[0] = sc;
+            hOpen[0] = sc.getPreferredSize().height;
+            sc.setCollapsed(true);
+        }});
+        final AstSectionCard sc = box[0];
+        assert waitUntil(new java.util.function.BooleanSupplier() {
+            public boolean getAsBoolean() { return sc.anim.getProgress(CHANNEL_COLLAPSE) <= 0f; }
+        }, 2000) : "折叠动画应收敛到 0";
+        edt(new Runnable() { public void run() {
+            assert sc.isCollapsed() : "折叠态";
+            assert sc.getPreferredSize().height < hOpen[0] : "折叠后首选高应收缩";
+            assert !sc.bodyWrapComp.isVisible() : "收起终值应隐藏内容体（触发 AstCard 补丁）";
+        }});
+        edt(new Runnable() { public void run() { sc.setCollapsed(false); }});
+        assert waitUntil(new java.util.function.BooleanSupplier() {
+            public boolean getAsBoolean() { return sc.anim.getProgress(CHANNEL_COLLAPSE) >= 1f; }
+        }, 2000) : "展开动画应收敛到 1";
+        edt(new Runnable() { public void run() {
+            assert !sc.isCollapsed() && sc.getPreferredSize().height == hOpen[0] : "展开后恢复高度";
+            assert sc.bodyWrapComp.isVisible() : "展开后内容体复显";
+            sc.setCollapsible(false);
+            assert !sc.isCollapsible() && !sc.isCollapsed() : "关折叠模式（折叠态先展开）";
+            AstButton anyBtn = findDescendant(sc, AstButton.class);
+            assert anyBtn != null && !anyBtn.isVisible() : "关折叠后折叠钮应隐藏（藏而不拆——审查 S9）";
+        }});
+
+        // 进度中值高度（确定性：setProgress 直驱）
+        edt(new Runnable() { public void run() {
+            sc.setCollapsible(true);
+            sc.anim.setProgress(CHANNEL_COLLAPSE, 0.5f);
+        }});
+        final int[] full = {0};
+        edt(new Runnable() { public void run() {
+            full[0] = sc.bodyCards.getPreferredSize().height;
+            int mid = sc.bodyWrapComp.getPreferredSize().height;
+            assert Math.abs(mid - Math.round(full[0] * 0.5f)) <= 1
+                    : "进度 0.5 wrap 高应=半, full=" + full[0] + " mid=" + mid;
+            sc.anim.setProgress(CHANNEL_COLLAPSE, 1f);
+        }});
+
+        // 全局禁动画：瞬时（含终值隐藏同步触发）
+        final boolean savedAnim = Animator.isAnimationsEnabled();
+        edt(new Runnable() { public void run() {
+            Animator.setAnimationsEnabled(false);
+            try {
+                sc.setCollapsed(true);
+                assert sc.bodyWrapComp.getPreferredSize().height <= 1 : "禁动画折叠应瞬时零高";
+                assert !sc.bodyWrapComp.isVisible() : "禁动画收起终值隐藏同步触发";
+                sc.setCollapsed(false);
+                assert sc.bodyWrapComp.getPreferredSize().height >= full[0] - 1 : "禁动画展开应瞬时全高";
+            } finally {
+                Animator.setAnimationsEnabled(savedAnim);
+            }
+        }});
+
+        // 摘层自愈（审查 S2）：半途打断 → 重挂续接到目标
+        final javax.swing.JFrame[] frame = {null};
+        edt(new Runnable() { public void run() {
+            javax.swing.JFrame f = new javax.swing.JFrame("AstSectionCard heal self-check");
+            f.setDefaultCloseOperation(javax.swing.JFrame.DISPOSE_ON_CLOSE);
+            f.getContentPane().add(sc);
+            f.setSize(360, 300);
+            f.setVisible(true);
+            frame[0] = f;
+        }});
+        edt(new Runnable() { public void run() {
+            sc.setCollapsed(true);
+            sc.anim.setProgress(CHANNEL_COLLAPSE, 0.5f);   // 模拟半途被打断
+        }});
+        edt(new Runnable() { public void run() { frame[0].getContentPane().remove(sc); }});
+        edt(new Runnable() { public void run() {
+            float stuck = sc.anim.getProgress(CHANNEL_COLLAPSE);
+            assert Math.abs(stuck - 0.5f) < 0.01f : "摘层（stopAll）后停在半途, got " + stuck;
+        }});
+        edt(new Runnable() { public void run() {
+            frame[0].getContentPane().add(sc);
+            frame[0].revalidate();
+        }});
+        assert waitUntil(new java.util.function.BooleanSupplier() {
+            public boolean getAsBoolean() { return sc.anim.getProgress(CHANNEL_COLLAPSE) <= 0f; }
+        }, 2000) : "重挂后折叠动画应自愈收敛到 0";
+        edt(new Runnable() { public void run() {
+            assert sc.getPreferredSize().height < hOpen[0] : "自愈后卡高与折叠态一致";
+            frame[0].dispose();
+        }});
     }
 
     /**

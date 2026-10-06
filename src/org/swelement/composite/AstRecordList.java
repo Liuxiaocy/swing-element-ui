@@ -59,7 +59,7 @@ import java.util.List;
  *                   .description("主轴 8,400 rpm · 温度 82°C", "负责工位 T3"),
  *           new AstRecordList.RecordSpec("CNC-02 待机").tag("停机", AstTag.Type.WARNING)
  *                   .avatar('C')));
- *   // 或异步：list.setDataLoader((page, pageSize) -&gt; dao.page(page, pageSize));
+ *   // 或异步：list.setDataLoader((page, pageSize, filterParams) -&gt; dao.page(page, pageSize, filterParams));
  *   list.setSelectable(true);
  * </pre>
  *
@@ -67,9 +67,9 @@ import java.util.List;
  * borderBase 分隔线（末行无）；标题 fontBase 加粗 + textPrimary；描述 textSecondary；
  * 头像直径 = controlHeight(SMALL) 档。
  *
- * <p><b>V1 边界申报</b>：勾选按当前页行索引、翻页重置（跨页选择 V2）；无 hover 行高亮；
- * 无内建筛选（外接 {@link AstFilterBar}，V2 通道）；loader 错误经 {@link AstNotification}
- * error 呈现（复用 crudpage.load-error-* 键——通用装载错误文案，零新键）。
+ * <p><b>边界现状</b>（批十一/十四 V2 清偿后）：跨页选择可选（默认页内）；hover 行高亮默认开；
+ * 双过滤通道（setFilterParams 直通 loader / setRecordFilter 内存谓词）；getCheckedIndices 恒为
+ * 页内行号口径。loader 错误经 {@link AstNotification} error 呈现（复用 crudpage.load-error-* 键）。
  *
  * <p>线程口径（库内一致）：所有公开方法须在 EDT 上调用。
  */
@@ -317,6 +317,8 @@ public class AstRecordList extends AstContainerComponent {
         this.memory = new ArrayList<RecordSpec>(allRecords);
         this.loader = null;
         loadSeq++;                                  // 作废在途 loader 回填
+        setLoadingInternal(false);                  // 在途回填被作废后无人复位加载态——此处兜底（审查 R1）
+        checkedRecords.clear();                     // 跨数据集：旧勾选滞留=错值+引用泄漏（审查 R3）
         pager.setTotal(effectiveMemory().size());
         if (pager.getCurrentPage() != 1) {
             pager.setCurrentPage(1);                // 触发监听 → 渲染
@@ -337,6 +339,7 @@ public class AstRecordList extends AstContainerComponent {
         this.loader = l;
         this.memory = null;
         loadSeq++;
+        checkedRecords.clear();                     // 跨数据源：旧勾选滞留=错值+引用泄漏（审查 R3）
         if (pager.getCurrentPage() != 1) {
             pager.setCurrentPage(1);
         } else {
@@ -383,6 +386,12 @@ public class AstRecordList extends AstContainerComponent {
                         }
                         currentRows = new ArrayList<RecordSpec>(result.records);
                         pager.setTotal(result.totalCount);
+                        if (pager.getCurrentPage() > pager.getTotalPages()
+                                && pager.getTotalPages() >= 1) {
+                            // 服务端总数收缩：回夹到末页（触发监听再取该页，非一致窗口修正——审查 R5）
+                            pager.setCurrentPage(pager.getTotalPages());
+                            return;
+                        }
                         renderRows();
                     }
                 },
@@ -705,6 +714,7 @@ public class AstRecordList extends AstContainerComponent {
             boolean last = i == currentRows.size() - 1;
             rowsPanel.add(buildRow(currentRows.get(i), i, last));
         }
+        syncSelectAll();   // 行构建期 setSelected 触发的头同步只见部分 rowChecks——终态统一再同步（审查 R4）
         showCard(loading ? CARD_LOADING : (currentRows.isEmpty() ? CARD_EMPTY : CARD_ROWS));
         rowsPanel.revalidate();
         rowsPanel.repaint();
@@ -808,9 +818,6 @@ public class AstRecordList extends AstContainerComponent {
                     }
                     syncSelectAll();
                 }
-            });
-            check.addItemListener(new java.awt.event.ItemListener() {
-                public void itemStateChanged(java.awt.event.ItemEvent e) { syncSelectAll(); }
             });
             if (pendingRestore != null && r != null && pendingRestore.contains(r)) {
                 check.setSelected(true);
@@ -1057,7 +1064,13 @@ public class AstRecordList extends AstContainerComponent {
         getPagination().setCurrentPage(2);
         ms(400);
         assert getRowCount() == 1 && getRecord(0).getTitle().equals("L2-1") : "loader 页 2";
-        getPagination().setCurrentPage(3);   // 异常路径：loading 复位、行保持、无未捕获异常
+        // 异常路径（独立 loader 直接抛）：loading 复位、行保持、无未捕获异常
+        //（原页 3 写法是死码——total=5 两页 clamp 到 2，boom 分支永不触达；审查 R6）
+        setDataLoader(new RecordLoader() {
+            public RecordPage load(int page, int pageSize, java.util.Map<String, Object> filterParams) {
+                throw new IllegalStateException("boom-loader");
+            }
+        });
         ms(400);
         assert !isLoading() : "异常路径 loading 应复位";
         assert getRowCount() == 1 : "异常路径行保持（不动数据）";
