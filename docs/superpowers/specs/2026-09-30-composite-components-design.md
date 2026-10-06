@@ -506,3 +506,28 @@ public java.util.List<RecordSpec> getCheckedRecords() // 跨页模式=全页勾�
 
 - 勾选经 RecordSpec 实例身份（Set）跨页持久；翻页恢复当前页勾选态；头部全选仍=当前页
   （AntD 表格口径）；关闭跨页模式清空集合并回落页内语义。
+
+## 批十二追加（2026-10-06 · 批十 V1 边界还债）：AstSectionCard V2——折叠展开动画 + split 分栏
+
+### 折叠展开动画（AstCollapse 同款机制）
+
+- 通道 `collapse`（progress 1=展开 0=收起；animBase 档 + easeInOut，构造体置初值 1）；
+- bodyCards 外包 bodyWrap（匿名 JPanel）：preferred/maximum 高 = round(bodyFullH × progress)、
+  宽 0 交父容器、isOptimizedDrawingEnabled false；
+- revalidate 钩挂本件 paintComponent（`p != laidOutProgress → revalidate`——收起态 wrap 零高不绘，
+  钩必须挂恒绘的卡体）；AstCard 隐藏内容不计首选的批十补丁 + wrap 零高共同完成收缩；
+- setCollapsed 经 `anim.go(collapse, cur, target)`；全局禁动画直接跳终值（瞬时路径保留）；
+  旧行为差异申报：setCollapsed 现为异步动画，状态语义（isCollapsed）即时、视觉随动画收敛。
+
+### split 分栏
+
+```java
+public AstSectionCard setSplit(javax.swing.JComponent first, javax.swing.JComponent second)
+```
+
+第三内容模式（与 setContent/setTabs 互斥，后设生效）：AstSplit 水平分栏（V2 仅水平，垂直 V3）。
+
+### 验收
+
+selfCheck 增：动画进度中值高度（setProgress 0.5 → wrap 高=半）/折叠展开收敛（go 后等完成断言高度）/
+禁动画瞬时/split 装配与互斥 IAE；既有 ⑥ 折叠断言改等动画完成口径。门禁条数不变（172）。

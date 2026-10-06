@@ -58,8 +58,9 @@
 ### 批十：ProComponents 对齐续（AstSectionCard）
 
 - **[AstSectionCard](../components/sectioncard.md)** — 区块卡（ProCard 对应）：AstCard 壳 +
-  折叠（瞬时收缩，钮文案双态）+ 页签体（AstTabs 逐页装配）+ 加载覆盖（AstSkeleton，
-  循环仅加载期间）+ 头部附加区；内容模式互斥后设生效。
+  折叠（批十二 V2 展开动画——collapse 通道随进度收缩；钮文案双态）+ 页签体（AstTabs 逐页装配）+
+  加载覆盖（AstSkeleton，循环仅加载期间）+ 头部附加区 + split 分栏（批十二 V2，AstSplit）；
+  三内容模式互斥后设生效。
 
 ### 批九：ProComponents 对齐续（AstRecordList）
 

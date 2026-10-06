@@ -3,8 +3,11 @@ package org.swelement.composite;
 import org.swelement.core.theme.ThemeManager;
 import org.swelement.framework.AstContainerComponent;
 import org.swelement.framework.util.AstMessages;
+import org.swelement.core.Animator;
+import org.swelement.core.Easing;
 import org.swelement.ui.AstButton;
 import org.swelement.ui.AstCard;
+import org.swelement.ui.AstSplit;
 import org.swelement.ui.AstSkeleton;
 import org.swelement.ui.AstTabs;
 
@@ -17,6 +20,7 @@ import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.util.ArrayList;
 import java.util.List;
@@ -50,6 +54,11 @@ import java.util.List;
  * <p>线程口径（库内一致）：所有公开方法须在 EDT 上调用。
  */
 public class AstSectionCard extends AstContainerComponent {
+
+    /** 折叠通道名（progress 1=展开 0=收起；AstCollapse "open" 同款语义）。 */
+    private static final String CHANNEL_COLLAPSE = "collapse";
+    /** 上次布局时的折叠进度（paintComponent 钩 revalidate 用——进度每变一次重布局）。 */
+    private float laidOutCollapseProgress = 1f;
 
     /** 卡壳（标题/边框/阴影/头部附加区由 AstCard 承担）。 */
     private final AstCard card;
@@ -91,13 +100,15 @@ public class AstSectionCard extends AstContainerComponent {
         card = new AstCard(title, true, true);
         loadingSkeleton.setAnimated(false);   // 仅加载态期间开动画（零空闲时钟）
         singleHost.setOpaque(false);
+        anim.register(CHANNEL_COLLAPSE, theme().getAnimBase(), Easing::easeInOut);
+        anim.setProgress(CHANNEL_COLLAPSE, 1f);   // 默认展开（progress 1）——构造体置初值
         JPanel loadingWrap = new JPanel(new BorderLayout());
         loadingWrap.setOpaque(false);
         loadingWrap.add(loadingSkeleton, BorderLayout.NORTH);   // 顶对齐：骨架高度不拉伸
         bodyCards.setOpaque(false);
         bodyCards.add(singleHost, BODY_CONTENT);
         bodyCards.add(loadingWrap, BODY_LOADING);
-        card.setContent(bodyCards);
+        card.setContent(bodyWrap());   // bodyWrapComp 字段同装
         setLayout(new BorderLayout());
         add(card, BorderLayout.CENTER);
         ((CardLayout) bodyCards.getLayout()).show(bodyCards, BODY_CONTENT);
@@ -115,6 +126,7 @@ public class AstSectionCard extends AstContainerComponent {
         if (c == null) throw new IllegalArgumentException("content must not be null");
         this.content = c;
         this.tabs = null;
+        this.splitBody = null;
         this.tabHosts.clear();
         applyMode();
         return this;
@@ -132,6 +144,7 @@ public class AstSectionCard extends AstContainerComponent {
             throw new IllegalArgumentException("titles must not be empty");
         }
         this.tabs = new AstTabs();
+        this.splitBody = null;
         this.tabHosts.clear();
         for (String t : titles) {
             if (t == null) throw new IllegalArgumentException("tab title must not be null");
@@ -168,6 +181,26 @@ public class AstSectionCard extends AstContainerComponent {
         return this;
     }
 
+    /**
+     * split 分栏模式：卡身水平二分（AstSplit 分隔线可拖拽；与 setContent/setTabs 互斥，
+     * 后设生效；V2 仅水平方向，垂直 V3 申报）。
+     *
+     * @param first 左侧组件，null 抛 IllegalArgumentException
+     * @param second 右侧组件，null 抛 IllegalArgumentException
+     * @return this（链式）
+     */
+    public AstSectionCard setSplit(JComponent first, JComponent second) {
+        if (first == null || second == null) {
+            throw new IllegalArgumentException("split parts must not be null");
+        }
+        this.splitBody = new AstSplit(first, second);
+        this.tabs = null;
+        this.tabHosts.clear();
+        this.content = null;
+        applyMode();
+        return this;
+    }
+
     /** @return 页签数（单内容模式 0） */
     public int getTabCount() {
         return tabs == null ? 0 : tabHosts.size();
@@ -200,11 +233,36 @@ public class AstSectionCard extends AstContainerComponent {
         }
     }
 
+    /** split 分栏体（setSplit 后非 null；第三内容模式）。 */
+    private AstSplit splitBody;
+
+    /** 折叠动画容器实例（自检进度断言用）。 */
+    private JComponent bodyWrapComp;
+
+    /** 折叠动画容器：首选高随 collapse 进度（AstCollapse contentWrap 同款机制）。 */
+    private JComponent bodyWrap() {
+        JPanel wrap = new JPanel(new BorderLayout()) {
+            @Override public Dimension getPreferredSize() {
+                int h = Math.round(bodyCards.getPreferredSize().height
+                        * anim.getProgress(CHANNEL_COLLAPSE));
+                return new Dimension(0, h);   // 宽 0 交父容器（避免 MAX_VALUE 污染首选宽）
+            }
+            @Override public Dimension getMaximumSize() { return getPreferredSize(); }
+            @Override public boolean isOptimizedDrawingEnabled() { return false; }
+        };
+        wrap.setOpaque(false);
+        wrap.add(bodyCards, BorderLayout.CENTER);
+        bodyWrapComp = wrap;
+        return wrap;
+    }
+
     /** 模式装配：单内容 / 页签体装入卡身内容卡（含空态：两者皆未设时卡身空）。 */
     private void applyMode() {
         singleHost.removeAll();
         if (tabs != null) {
             singleHost.add(tabs, BorderLayout.CENTER);
+        } else if (splitBody != null) {
+            singleHost.add(splitBody, BorderLayout.CENTER);
         } else if (content != null) {
             singleHost.add(content, BorderLayout.CENTER);
         }
@@ -264,9 +322,9 @@ public class AstSectionCard extends AstContainerComponent {
         }
         if (this.collapsed == b) return;
         this.collapsed = b;
-        bodyCards.setVisible(!b);
         syncCollapseButton();
-        revalidate();
+        anim.go(CHANNEL_COLLAPSE, anim.getProgress(CHANNEL_COLLAPSE), b ? 0f : 1f);
+        revalidate();   // 动画期间逐帧重布局由 paintComponent 进度钩驱动
         repaint();
     }
 
@@ -317,7 +375,23 @@ public class AstSectionCard extends AstContainerComponent {
     /** @return 卡标题 */
     public String getTitle() { return card.getTitle(); }
 
+    /** 折叠进度每变一次重布局（AstCollapse 同款钩——收起态 wrap 零高不绘，钩须挂恒绘卡体）。 */
+    @Override
+    protected void paintComponent(java.awt.Graphics g) {
+        super.paintComponent(g);
+        float p = anim.getProgress(CHANNEL_COLLAPSE);
+        if (p != laidOutCollapseProgress) {
+            laidOutCollapseProgress = p;
+            revalidate();
+        }
+    }
+
     // ==================== 自检 ====================
+
+    /** 自检辅助：主线程休眠（等动画跑完）。 */
+    private static void ms(long t) {
+        try { Thread.sleep(t); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+    }
 
     /** 自检辅助：向下找指定类的子孙。 */
     private static <T extends Component> T findDescendant(Component c, Class<T> type) {
@@ -432,12 +506,14 @@ public class AstSectionCard extends AstContainerComponent {
         assert countDescendants(sc, AstButton.class) >= 1 : "折叠钮应出现";
         int hOpen = sc.getPreferredSize().height;
         sc.setCollapsed(true);
-        assert sc.isCollapsed() : "折叠态";
-        assert sc.getPreferredSize().height < hOpen : "折叠后首选高应收缩, open=" + hOpen
+        assert sc.isCollapsed() : "折叠态（状态即时，视觉随动画收敛）";
+        ms(450);   // animBase 档动画跑完（批十二：折叠为动画）
+        assert sc.getPreferredSize().height < hOpen : "折叠动画后首选高应收缩, open=" + hOpen
                 + " collapsed=" + sc.getPreferredSize().height;
-        assert findDescendant(sc, AstSkeleton.class) != null : "折叠不卸卡身（仅隐藏）";
+        assert findDescendant(sc, AstSkeleton.class) != null : "折叠不卸卡身（wrap 零高隐藏）";
         sc.setCollapsed(false);
-        assert !sc.isCollapsed() && sc.getPreferredSize().height == hOpen : "展开恢复高度";
+        ms(450);
+        assert !sc.isCollapsed() && sc.getPreferredSize().height == hOpen : "展开动画后恢复高度";
         sc.setCollapsible(false);
         assert !sc.isCollapsible() && !sc.isCollapsed() : "关折叠模式（折叠态先展开 + 钮移除）";
 
@@ -454,6 +530,48 @@ public class AstSectionCard extends AstContainerComponent {
         sc.setLoading(false);
         sc.setCollapsed(false);
         assert !sc.isLoading() && !sc.isCollapsed() : "正交切换后复位";
+
+        // ---- ⑧ 折叠动画（批十二 V2）：进度中值高度 + 禁动画瞬时 ----
+        sc.setCollapsible(true);
+        sc.setCollapsed(false);
+        ms(450);
+        int full = sc.bodyCards.getPreferredSize().height;
+        sc.anim.setProgress(CHANNEL_COLLAPSE, 0.5f);
+        sc.revalidate();
+        int mid = sc.bodyWrapComp.getPreferredSize().height;
+        assert Math.abs(mid - Math.round(full * 0.5f)) <= 1
+                : "进度 0.5 wrap 高应=半, full=" + full + " mid=" + mid;
+        sc.anim.setProgress(CHANNEL_COLLAPSE, 1f);
+        sc.revalidate();
+        assert sc.bodyWrapComp.getPreferredSize().height >= full - 1 : "进度 1 恢复全高";
+        // 全局禁动画：setCollapsed 直接跳终值（瞬时路径）
+        boolean savedAnim = Animator.isAnimationsEnabled();
+        Animator.setAnimationsEnabled(false);
+        try {
+            sc.setCollapsed(true);
+            assert sc.bodyWrapComp.getPreferredSize().height <= 1 : "禁动画折叠应瞬时零高";
+            sc.setCollapsed(false);
+            assert sc.bodyWrapComp.getPreferredSize().height >= full - 1 : "禁动画展开应瞬时全高";
+        } finally {
+            Animator.setAnimationsEnabled(savedAnim);
+        }
+
+        // ---- ⑧b split 分栏（批十二 V2）：装配/互斥/IAE ----
+        AstSectionCard splitCard = new AstSectionCard("分栏");
+        javax.swing.JLabel lft = new javax.swing.JLabel("L-PART");
+        javax.swing.JLabel rgt = new javax.swing.JLabel("R-PART");
+        splitCard.setSplit(lft, rgt);
+        assert findDescendant(splitCard, AstSplit.class) != null : "分栏体应在卡内";
+        assert findDescendant(splitCard, javax.swing.JLabel.class) == lft : "左件装入";
+        assert splitCard.getTabCount() == 0 : "split 模式无页签";
+        threw = false;
+        try { splitCard.setSplit(null, rgt); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setSplit(null,·) 应 IAE";
+        threw = false;
+        try { splitCard.setSplit(lft, null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setSplit(·,null) 应 IAE";
+        splitCard.setContent(new javax.swing.JLabel("BACK"));
+        assert findDescendant(splitCard, AstSplit.class) == null : "单内容后分栏体移除";
 
         // ---- ⑧ 双主题烟雾：构建 + 离屏渲染无异常 ----
         String savedTheme = ThemeManager.getCurrent().getName();

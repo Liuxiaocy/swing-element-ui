@@ -41,6 +41,21 @@ card.setCollapsed(true);            // 折叠：瞬时收缩（首选高≈标�
 boolean c = card.isCollapsed();
 ```
 
+## 折叠动画与 split 分栏（V2）
+
+折叠经 `collapse` 通道动画（animBase 档 + easeInOut；progress 1=展开 0=收起）——`setCollapsed` 状态语义即时、视觉随动画收敛；全局禁动画直接跳终值（瞬时）。
+
+```java
+import org.swelement.composite.AstSectionCard;
+
+AstSectionCard card = new AstSectionCard("分栏示例");
+card.setSplit(new javax.swing.JLabel("左件"), new javax.swing.JLabel("右件"));   // 水平分栏（AstSplit 可拖拽）
+card.setCollapsible(true);
+card.setCollapsed(true);   // 动画收缩；setCollapsed(false) 动画展开
+```
+
+setSplit 为第三内容模式（与 setContent/setTabs 互斥、后设生效；V2 仅水平方向，垂直 V3 申报）。
+
 ## 视觉与实现
 
 - 壳体/头部/附加区/边框阴影全沿用 AstCard 既有 token；页签沿 AstTabs token——本件零裸数字。
@@ -48,10 +63,11 @@ boolean c = card.isCollapsed();
 - AstCard.getPreferredSize 不计入隐藏内容（折叠收缩的实现基础，批十语义补丁）。
 - i18n 组件级仅折叠钮双态 2 键（section-card.collapse/expand）。
 
-## V1 边界
+## 边界
 
-- 折叠瞬时切换（展开动画 V2）；无 split 分栏（V2）；页签内容不支持关闭页。
+- ~~折叠展开动画 / split 分栏~~：批十二 V2 已内建（见上节）；
+- split 仅水平方向（垂直 V3 申报）；页签内容不支持关闭页。
 
 ## 自检
 
-`java -ea -cp out org.swelement.composite.AstSectionCard`——构造 IAE/单内容装配/页签装配与逐页填充/模式互斥双向/选中页签/附加区/折叠（瞬时收缩 + 非折叠模式 IAE + 钮文案双态）/加载三态卡/折叠×加载正交/双主题渲染烟雾。
+`java -ea -cp out org.swelement.composite.AstSectionCard`——构造 IAE/单内容装配/页签装配与逐页填充/三模式互斥（内容/页签/split）/选中页签/附加区/折叠（动画收缩 + 非折叠模式 IAE + 钮文案双态 + **进度中值高度 + 禁动画瞬时**）/加载三态卡/折叠×加载正交/split 装配与 IAE/双主题渲染烟雾。
