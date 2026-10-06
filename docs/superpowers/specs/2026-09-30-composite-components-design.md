@@ -377,3 +377,65 @@ public class AstFormDrawer {
 SubmitListener 复用 AstFormDialog 的接口（同包可见）。
 
 四件均：组合层规范全项（后缀/单向/selfCheck RED-GREEN/文档页/demo 节/门禁 +4→162）；i18n 前缀 `shell.*`/`skeleton.*`/`formlist.*`（P4 零新键复用 formdialog.*）。
+
+## 批九追加（2026-10-06 · ProComponents 对齐续，ProList 对应）：AstRecordList
+
+ProComponents 剩余最大缺口——AstListPage 是纯布局四槽骨架（筛选/工具行/表格/分页），不覆盖
+「schema 驱动的富记录行列表」（ProList：头像/标题/标签/描述/右侧操作 + 选择 + 分页）。本批建
+`AstRecordList`（List 后缀，词表 v3 内，零词表改动）。
+
+### API 契约
+
+```java
+public class AstRecordList extends AstContainerComponent {
+    // 行 schema（链式，一实例一行）
+    public static final class RecordSpec {
+        public RecordSpec(String title)                       // title 必填（null/空 IAE）
+        public RecordSpec tag(String text)                    // AstTag INFO（默认档）
+        public RecordSpec tag(String text, AstTag.Type type)
+        public RecordSpec description(String... lines)        // 0..n 行描述（textSecondary）
+        public RecordSpec avatar(char c)                      // 直径 = controlHeight(SMALL) token
+        public RecordSpec avatar(char c, java.awt.Color bg)
+        public RecordSpec extra(javax.swing.JComponent c)     // 右侧附加区（元信息等）
+        public RecordSpec actions(javax.swing.JComponent... cs) // 行操作区（按钮等）
+    }
+    // 数据双模式（CrudPage 同款语义：后设生效互斥；loader 走 AsyncTasks，回填 EDT + 在途作废 seq）
+    public AstRecordList setData(java.util.List<RecordSpec> allRecords)  // 内存全量 + 本地分页
+    public AstRecordList setDataLoader(RecordLoader l)                   // 异步分页
+    public interface RecordLoader { RecordPage load(int page, int pageSize); }
+    public static final class RecordPage {                                 // 修正契约同 DataLoader.PageResult
+        public RecordPage(java.util.List<RecordSpec> records, int totalCount)
+    }
+    // 分页 / 状态
+    public AstPagination getPagination()
+    public void setPageSize(int n)                    // ≥1，默认 10；改后回页 1
+    public void refresh()                             // 内存=重切片当前页 / loader=重取当前页
+    public void setLoading(boolean b)                 // 手动加载态（loader 取数期间自动 true）
+    public boolean isLoading()
+    public int getRowCount()                          // 当前页行数
+    public RecordSpec getRecord(int rowInPage)        // 当前页行
+    // 选择（V1：勾选按当前页行索引，翻页重置——边界申报；头部全选行随 selectable 出现）
+    public void setSelectable(boolean b)
+    public boolean isSelectable()
+    public int[] getCheckedIndices()                  // 当前页内升序
+    public java.util.List<RecordSpec> getCheckedRecords()
+    public void setAllChecked(boolean b)
+    // 渲染逃生舱
+    public interface RowRenderer { javax.swing.JComponent render(RecordSpec record, int rowInPage); }
+    public void setRowRenderer(RowRenderer r)         // null = 恢复默认五要素渲染
+}
+```
+
+### 默认行渲染与视觉
+
+- 行布局：`[checkbox?] [avatar?] [标题+标签行 / 描述行×n] ←拉伸→ [extra] [actions]`；
+  行内边距 = spaceSm 上下 / spaceMd 左右，行间 1px borderBase 分隔线（末行无）。
+- 标题 fontBase+textPrimary；描述 textSecondary；标签 AstTag；空态 AstEmpty（复用既有键）；
+  加载态 = AstSkeleton.of(LIST, 3) 占位（批八统一件协同——loader 取数期间自动进入）。
+- 间距全 token；V1 无 hover 高亮 / 无内建筛选（外接 AstFilterBar，V2 通道）。
+
+### 边界与验收
+
+- selfCheck RED-GREEN 全项（装配/IAE/双模式翻页/在途作废/选择/加载/空态/renderer/token/双主题烟雾）；
+- 门禁 +1（org.swelement.composite.AstRecordList）→ 171；demo 节入「聚合组件」分类；
+  文档页 recordlist.md；i18n 批 25（record-list.select-all 1 键）；README/api-checklist/composite-components 台账同步（组合层 15→16 件）。

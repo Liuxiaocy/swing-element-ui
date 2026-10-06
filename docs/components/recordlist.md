@@ -1,0 +1,73 @@
+# RecordList 记录列表
+
+组合层（`org.swelement.composite` 包）：**记录列表**——ProList 对应，schema 驱动的富记录行列表。每行经 `RecordSpec` 声明五要素（头像 / 标题+标签 / 多行描述 / 元信息 / 行操作），组件负责渲染、分页、选择、加载态与空态——替代业务侧反复手写的「行卡片拼装 + 翻页接线」。
+
+> 与 AstListPage 的分工：ListPage 是四槽纯布局骨架（自备表格）；本件是「数据 → 富行」装配件。与 AstCrudPage 的分工：CrudPage 是表格型 CRUD 工作台；本件是卡片行型列表（行操作经 `actions` 逃生舱，无内建增删改通道）。
+
+## 快速开始
+
+```java
+import org.swelement.composite.AstRecordList;
+import org.swelement.ui.AstTag;
+import java.util.Arrays;
+
+AstRecordList list = new AstRecordList();
+list.setPageSize(3);
+list.setData(Arrays.asList(
+        new AstRecordList.RecordSpec("CNC-01 加工中心").tag("运行中", AstTag.Type.SUCCESS)
+                .description("主轴 8,400 rpm · 温度 82°C", "工单 WO-2211 · 工序 精铣")
+                .avatar('C'),
+        new AstRecordList.RecordSpec("AGV-02 搬运车").tag("充电", AstTag.Type.INFO)
+                .description("电量 34% · 充电桩 P2")));
+list.setSelectable(true);
+```
+
+## 数据双模式
+
+```java
+import org.swelement.composite.AstRecordList;
+
+AstRecordList list = new AstRecordList();
+// 内存模式：全量 + 本地分页切片（页号回 1）
+java.util.List<AstRecordList.RecordSpec> allRecords = java.util.Arrays.asList(
+        new AstRecordList.RecordSpec("CNC-01"), new AstRecordList.RecordSpec("CNC-02"));
+list.setData(allRecords);
+// loader 模式：AsyncTasks 工作线程取数，回填与 total 驱动在 EDT；在途请求按序号作废
+list.setDataLoader((page, pageSize) -> new AstRecordList.RecordPage(
+        java.util.Arrays.asList(new AstRecordList.RecordSpec("远程行-" + page)), 42));
+list.refresh();   // 内存=重切片当前页 / loader=重取当前页
+```
+
+`RecordPage(records, totalCount)` 修正契约同 `DataLoader.PageResult`（null records → 空列表；totalCount<0 → records.size()）。取数期间自动进入加载态（AstSkeleton LIST 型占位——循环仅加载态期间运行，零空闲时钟）；装载失败经窗口祖先确定性挂载 AstNotification error（未入窗落 stderr 不炸回调链；复用 `crudpage.load-error-*` 键）。
+
+## 选择与行渲染逃生舱
+
+```java
+import org.swelement.composite.AstRecordList;
+
+AstRecordList list = new AstRecordList();
+list.setData(java.util.Arrays.asList(new AstRecordList.RecordSpec("R1")));
+list.setSelectable(true);                 // 头部全选行 + 行级勾选框
+int[] idx = list.getCheckedIndices();     // 当前页行号（升序）
+java.util.List<AstRecordList.RecordSpec> checked = list.getCheckedRecords();
+list.setAllChecked(true);
+list.setRowRenderer((record, rowInPage) -> new javax.swing.JLabel("★ " + record.getTitle()));   // 全自定义行；null 恢复默认
+```
+
+全选头与行勾选经同步卫兵防反馈环（行取消 → 头清 → 不反向广播全清）。
+
+## 视觉与实现
+
+- 默认行布局：`[checkbox?] [avatar?] [标题+标签 / 描述×n] ←拉伸→ [extra] [actions]`；标题 fontBase 加粗 textPrimary、描述 textSecondary、标签 AstTag、头像直径 = controlHeight(SMALL) 档。
+- 间距全 token：行内边距 spaceSm 上下 / spaceMd 左右；行间 1px borderBase 分隔线（末行无）；分页器 SOUTH 右对齐，行区滚动（三态卡 rows/loading/empty）。
+- 空态 AstEmpty（复用既有键）；i18n 组件级仅 `record-list.select-all` 一键。
+
+## V1 边界
+
+- 勾选按当前页行索引、翻页重置（跨页选择 V2）；
+- 无 hover 行高亮、无内建筛选（外接 AstFilterBar，V2 通道）；
+- loader 无 filterParams（双通道契约 V2）。
+
+## 自检
+
+`java -ea -cp out org.swelement.composite.AstRecordList`——RecordSpec 链式与 IAE/构造装配/内存分页切片（3/3/1）/五要素默认渲染（含头像 token 直径）/选择与全选反馈环回归/loader 异步回填与在途作废/异常与 null 返回路径/加载态三态卡/自定义渲染器/双主题渲染烟雾。

@@ -24,6 +24,7 @@ import org.swelement.composite.AstDeviceMonitorView;
 import org.swelement.composite.AstFilterBar;
 import org.swelement.composite.AstFormDialog;
 import org.swelement.composite.AstFormDrawer;
+import org.swelement.composite.AstRecordList;
 import org.swelement.composite.AstFormList;
 import org.swelement.composite.AstKpiBoard;
 import org.swelement.composite.AstMasterDetailView;
@@ -881,6 +882,9 @@ public class ComponentShowcase {
                 new Supplier<JComponent>() { public JComponent get() { return demoFormList(); } });
         reg(CAT_COMPOSITE, "AstFormDrawer", AstMessages.get("demo.component.formdrawer"), AstMessages.get("demo.keywords.formdrawer"),
                 new Supplier<JComponent>() { public JComponent get() { return demoFormDrawer(); } });
+        // 批九（2026-10-06）：AstRecordList 记录列表（ProList 对应）
+        reg(CAT_COMPOSITE, "AstRecordList", AstMessages.get("demo.component.record-list"), AstMessages.get("demo.keywords.record-list"),
+                new Supplier<JComponent>() { public JComponent get() { return demoRecordList(); } });
 
         // ---------- 布局 ----------
         // 布局体系（P1 原语 + P2 结构/模板）实景页：一页四节由 AstSection 组织——
@@ -5299,6 +5303,54 @@ public class ComponentShowcase {
         return null;
     }
 
+    /**
+     * 聚合组件页（AstRecordList 记录列表，ProList 对应，批九 2026-10-06）：设备记录
+     * 五要素富行（头像/标题+标签/描述/元信息/操作）×7，内存模式分页（pageSize 3）+
+     * 勾选（全选头/行级/回显）+ 刷新按钮；loader 异步通道经 hint 文字说明（V1 demo 内存演示）。
+     */
+    private static JComponent demoRecordList() {
+        final AstRecordList list = new AstRecordList();
+        list.setSelectable(true);
+        list.setPageSize(3);
+        list.setData(deviceRecordSpecs());
+        final JLabel echo = lbl(AstMessages.getFmt("demo.record-list.checked-echo", 0));
+        JPanel p = vstack();
+        p.add(section(AstMessages.get("demo.record-list.section"),
+                row(null, lblWrap(AstMessages.get("demo.record-list.hint"))),
+                row(null, fixed(list, 680, 380),
+                        trigger(AstMessages.get("demo.record-list.refresh"), new Runnable() { public void run() { list.refresh(); } }),
+                        trigger(AstMessages.get("demo.record-list.checked"), new Runnable() { public void run() {
+                            echo.setText(AstMessages.getFmt("demo.record-list.checked-echo",
+                                    list.getCheckedRecords().size()));
+                        } }),
+                        echo)
+        ));
+        return p;
+    }
+
+    /** 设备记录样例数据（五要素各形态覆盖：头像有无/标签色档/描述行数/元信息/行操作）。 */
+    private static java.util.List<AstRecordList.RecordSpec> deviceRecordSpecs() {
+        java.util.List<AstRecordList.RecordSpec> rs = new java.util.ArrayList<AstRecordList.RecordSpec>();
+        rs.add(new AstRecordList.RecordSpec("CNC-01 加工中心").tag("运行中", AstTag.Type.SUCCESS)
+                .description("主轴 8,400 rpm · 温度 82°C", "当前工单 WO-2211 · 工序 精铣")
+                .avatar('C').extra(lbl(AstMessages.get("demo.record-list.extra-t3")))
+                .actions(new AstButton(AstMessages.get("demo.record-list.detail"), AstButton.Type.DEFAULT, true)));
+        rs.add(new AstRecordList.RecordSpec("热处理炉 F-02").tag("升温中", AstTag.Type.WARNING)
+                .description("炉温 612 ℃ · 保温 40min").avatar('F', new java.awt.Color(0xE6A23C)));
+        rs.add(new AstRecordList.RecordSpec("AGV-02 搬运车").tag("充电", AstTag.Type.INFO)
+                .description("电量 34% · 充电桩 P2"));
+        rs.add(new AstRecordList.RecordSpec("质检台 Q-01").tag("空闲", AstTag.Type.INFO)
+                .description("待检批次 0 · 上次完成 14:20"));
+        rs.add(new AstRecordList.RecordSpec("CNC-02 车床").tag("报警", AstTag.Type.DANGER)
+                .description("E201 液压过低 · 已停机", "责任人 王工")
+                .avatar('C').extra(lbl(AstMessages.get("demo.record-list.extra-t3"))));
+        rs.add(new AstRecordList.RecordSpec("装配线 L-01").tag("运行中", AstTag.Type.SUCCESS)
+                .description("节拍 42s/件 · 在制 18"));
+        rs.add(new AstRecordList.RecordSpec("空压机 A-01").tag("待机", AstTag.Type.WARNING)
+                .description("压力 0.62 MPa"));
+        return rs;
+    }
+
     private static JComponent demoCollapse() {
         JPanel p = vstack();
         // 高度自适应（用户反馈 2026-09-27「所有面板都展开后，展开面板高度自动减小，内容被截断」）：
@@ -8100,6 +8152,8 @@ public class ComponentShowcase {
                             {"AstShellPage", "工作台"}, {"AstShellPage", "折叠"},
                             {"AstFormList", "字段组"}, {"AstFormList", "联系方式"},
                             {"AstFormDrawer", "抽屉"}, {"AstFormDrawer", "校验"},
+                            // 组合层批九（2026-10-06）：记录列表 Entry 关键词可检出
+                            {"AstRecordList", "记录列表"}, {"AstRecordList", "全选"},
                     };
                     for (String[] hit : newEntryHits) {
                         Entry ne = findEntry(hit[0]);
@@ -8136,6 +8190,8 @@ public class ComponentShowcase {
                     assert navPositions.containsKey("AstFormList") : "搜索「动态字段组」应命中 AstFormList（聚合组件分类）";
                     buildMenu("抽屉表单");
                     assert navPositions.containsKey("AstFormDrawer") : "搜索「抽屉表单」应命中 AstFormDrawer（聚合组件分类）";
+                    buildMenu("记录列表");
+                    assert navPositions.containsKey("AstRecordList") : "搜索「记录列表」应命中 AstRecordList（聚合组件分类）";
                     buildMenu("");                         // 恢复全量导航键（⑤ 重建菜单会再次覆盖）
 
                     // ---- ② 根骨架 + 宿主窗口（ProgressOverlay 需要 JLayeredPane 祖先）----

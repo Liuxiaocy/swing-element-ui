@@ -444,6 +444,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.form", "表单");
         DEFAULTS.put("demo.component.formdialog", "弹窗表单");
         DEFAULTS.put("demo.component.formdrawer", "抽屉表单");
+        DEFAULTS.put("demo.component.record-list", "记录列表");
         DEFAULTS.put("demo.component.formlist", "动态字段组");
         DEFAULTS.put("demo.component.funnel", "漏斗图");
         DEFAULTS.put("demo.component.gantt", "甘特图");
@@ -943,6 +944,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.form", "form 表单 校验 validate rule");
         DEFAULTS.put("demo.keywords.formdialog", "form dialog 弹窗表单 校验 提交 异步 回填 保窗");
         DEFAULTS.put("demo.keywords.formdrawer", "form drawer DrawerForm 抽屉表单 抽屉 滑出 编辑 校验 Esc setWidth setAsync");
+        DEFAULTS.put("demo.keywords.record-list", "record list 记录列表 行卡片 富行 勾选 全选 分页 RecordSpec setData setDataLoader ProList avatar tag actions");
         DEFAULTS.put("demo.keywords.formlist", "form list 动态字段组 联系方式 组 addGroup removeGroup getValues setValues GroupSpec 模板 序号");
         DEFAULTS.put("demo.keywords.funnel", "funnel chart 漏斗图 转化");
         DEFAULTS.put("demo.keywords.gantt", "gantt chart 甘特图 工序 排程 工单 进度 当前线");
@@ -1342,6 +1344,13 @@ public final class AstMessages {
         DEFAULTS.put("demo.shell.order-status-wait", "待开工");
         DEFAULTS.put("demo.shell.order-status-done", "已完结");
         // 骨架屏演示节（AstSkeleton；批七收尾 2026-10-05）
+        DEFAULTS.put("demo.record-list.section", "设备记录（五要素行：头像 / 标题+标签 / 描述 / 元信息 / 操作——7 条内存分页 + 勾选回显 + 刷新）");
+        DEFAULTS.put("demo.record-list.hint", "双模式：setData 全量本地分页（本演示）/ setDataLoader 异步翻页（骨架占位 + 在途作废 + 错误通知）；勾选按当前页、翻页重置（V1 申报）；行渲染可经 setRowRenderer 全自定义");
+        DEFAULTS.put("demo.record-list.detail", "详情");
+        DEFAULTS.put("demo.record-list.refresh", "刷新");
+        DEFAULTS.put("demo.record-list.checked", "勾选回显");
+        DEFAULTS.put("demo.record-list.checked-echo", "已勾选 {0} 条");
+        DEFAULTS.put("demo.record-list.extra-t3", "T3 工位");
         DEFAULTS.put("demo.skeleton.hint-kinds", "八型各一：TEXT(N) 文本条（AntD 100/100/60/60/30 收尾比）/ TITLE 标题条（50% 宽）/ AVATAR 单圆 / CARD 卡片壳 / IMAGE 图片块 / BUTTON 按钮块 / TABLE(N) 表头 + 斑马行 / LIST(N) 头像 + 双条；行数经 of(Kind, rows) 或 setRows 调整（AVATAR/IMAGE/BUTTON 不参与行数几何）");
         DEFAULTS.put("demo.skeleton.hint-anim", "动画双风格：SHIMMER 扫光带（默认，1500ms 周期）/ PULSE 呼吸（alpha 0.55↔1.0 往返）；setAnimated 总开关；宿主隐藏零帧驱动；setActive(false) 骨架↔内容 200ms 交叉淡化");
         DEFAULTS.put("demo.skeleton.style-shimmer", "扫光 shimmer");
@@ -1750,6 +1759,7 @@ public final class AstMessages {
         DEFAULTS.put("formdialog.submit", "提交");
         DEFAULTS.put("formlist.add", "添加{0}");
         DEFAULTS.put("formlist.empty", "点击添加添加第一组");
+        DEFAULTS.put("record-list.select-all", "全选");   // 批九 AstRecordList（ProList 对应）：全选头文案
         DEFAULTS.put("formlist.group-title", "{0} {1}");
         DEFAULTS.put("formlist.remove", "删除");
         DEFAULTS.put("masterview.load-error", "数据加载失败：{0}");
@@ -2336,6 +2346,25 @@ public final class AstMessages {
         "skeleton.accessible.name",
     };
 
+    /** i18n 批 25 新增键（1；2026-10-06 批九 AstRecordList 记录列表〔ProList 对应〕——
+     *  组件级仅全选头 1 键：行内容经 RecordSpec 由业务自备、加载态复用 AstSkeleton、
+     *  空态复用 AstEmpty、装载错误复用 crudpage.load-error-*，demo 键随 demo 节批入账）：
+     *  三包齐落断言用。 */
+    private static final String[] BATCH25_KEYS = {
+        "record-list.select-all",
+    };
+
+    /** i18n 批 26 新增键（9；2026-10-06 批九收尾 demo：AstRecordList 记录列表（ProList 对应）
+     *  聚合分类一节——component/keywords + section/hint + 详情·刷新·勾选回显三钮 +
+     *  勾选计数回显 {0} + 工位元信息样例）：三包齐落断言用。 */
+    private static final String[] BATCH26_KEYS = {
+        "demo.component.record-list", "demo.keywords.record-list",
+        "demo.record-list.section", "demo.record-list.hint",
+        "demo.record-list.detail", "demo.record-list.refresh",
+        "demo.record-list.checked", "demo.record-list.checked-echo",
+        "demo.record-list.extra-t3",
+    };
+
     /** 自检：zh 默认值 / setLocale(ENGLISH) 英文值 / 四级取值链 / getFmt 参数化 / IAE / 切换回 zh / 三包 completeness。 */
     public static void main(String[] args) {
         // ① zh 默认值（基础包 = zh-CN 内容）
@@ -2863,6 +2892,12 @@ public final class AstMessages {
         for (String k : BATCH24_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 24 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH25_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 25 键三包应齐落, 缺失: " + k;
+        }
+        for (String k : BATCH26_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 26 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -2938,6 +2973,12 @@ public final class AstMessages {
         }
         for (String k : BATCH24_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 24 键不得为空串: " + k;
+        }
+        for (String k : BATCH25_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 25 键不得为空串: " + k;
+        }
+        for (String k : BATCH26_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 26 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {

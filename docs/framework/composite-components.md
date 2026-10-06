@@ -25,11 +25,11 @@
 | `Board` | 看板/墙（N 列卡栅格） | AstKpiBoard |
 | `View` | 视图区聚合（分栏联动） | AstMasterDetailView、AstBomExplorerView、AstTraceabilityView、AstDeviceMonitorView |
 | `Drawer` | 抽屉面板聚合 | AstFormDrawer |
-| `List` | 同构条目组（动态增删） | AstFormList |
+| `List` | 同构条目组（动态增删）/ schema 富行列表 | AstFormList、AstRecordList |
 
 新增组合件必须使用词表内后缀；`tools/CompositeBoundaryCheck`（已入门禁）会拒绝违规类名与反向 import。
 
-## 组件目录（15 件 + 1 契约）
+## 组件目录（16 件 + 1 契约）
 
 ### 列表与 CRUD
 
@@ -53,6 +53,12 @@
 ### 契约与基座
 
 - **DataLoader / PageResult** — 列表类组件的异步数据契约：`load(page, pageSize, filterParams)` 返回 `PageResult(rows, totalCount)`；实现可在任意线程执行耗时部分（组件经 AsyncTasks 包装调度）。
+
+### 批九：ProComponents 对齐续（AstRecordList）
+
+- **[AstRecordList](../components/recordlist.md)** — 记录列表（ProList 对应）：RecordSpec 五要素富行
+  （头像/标题+标签/描述/元信息/操作）+ 数据双模式（内存分页 / RecordLoader 异步 + 在途作废）+
+  选择（全选头防反馈环）+ 加载态（AstSkeleton 协同，循环仅加载期间运行）+ setRowRenderer 逃生舱。
 
 ### 批七：ProComponents 对齐（ShellPage/FormList/FormDrawer）
 

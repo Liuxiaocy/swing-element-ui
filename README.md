@@ -147,6 +147,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | RadarChart 雷达图 | [文档](docs/components/radarchart.md) | Showcase·图表 |
 | Radio 单选框 | [文档](docs/components/radio.md) | Showcase·表单 |
 | Rate 评分 | [文档](docs/components/rate.md) | — |
+| RecordList 记录列表 | [文档](docs/components/recordlist.md) | Showcase·聚合组件 |
 | SankeyChart 桑基图 | [文档](docs/components/sankeychart.md) | Showcase·图表 |
 | ScatterChart 散点图 | [文档](docs/components/scatterchart.md) | Showcase·图表 |
 | ScanField 扫码录入 | [文档](docs/components/scanfield.md) | — |

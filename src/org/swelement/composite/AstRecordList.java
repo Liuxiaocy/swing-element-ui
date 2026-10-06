@@ -1,0 +1,920 @@
+package org.swelement.composite;
+
+import org.swelement.core.theme.Space;
+import org.swelement.core.theme.Theme;
+import org.swelement.core.theme.ThemeManager;
+import org.swelement.framework.AstContainerComponent;
+import org.swelement.framework.AsyncTasks;
+import org.swelement.framework.util.AstMessages;
+import org.swelement.ui.AstAvatar;
+import org.swelement.ui.AstCheckbox;
+import org.swelement.ui.AstEmpty;
+import org.swelement.ui.AstNotification;
+import org.swelement.ui.AstPagination;
+import org.swelement.ui.AstSkeleton;
+import org.swelement.ui.AstTag;
+
+import javax.swing.BorderFactory;
+import javax.swing.BoxLayout;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.SwingUtilities;
+import java.awt.BorderLayout;
+import java.awt.CardLayout;
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.FlowLayout;
+import java.awt.Font;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 记录列表（ProList 对应，批九）——schema 驱动的富记录行列表：每行 = 头像 / 标题+标签 /
+ * 多行描述 / 右侧附加区与操作区，加选择（头部全选 + 行级勾选）、分页（内建 {@link AstPagination}）、
+ * 加载占位（{@link AstSkeleton#of(AstSkeleton.Kind, int) LIST 型}——批八统一件协同）与空态
+ * （{@link AstEmpty}）。
+ *
+ * <p><b>与 {@link AstListPage} 的分工</b>：ListPage 是四槽纯布局骨架（业务自备表格行）；
+ * 本件是「数据 → 富行」的装配件——RecordSpec 声明行内容，组件负责渲染/分页/选择/加载态。
+ * 与 {@link AstCrudPage} 的分工：CrudPage 是表格型 CRUD 工作台；本件是卡片行型只读列表
+ * （行操作经 RecordSpec.actions 逃生舱，无内建增删改通道）。
+ *
+ * <p><b>数据双模式</b>（CrudPage 同款语义，后设生效互斥）：
+ * <ul>
+ *   <li>{@link #setData(List)}——内存全量 + 本地分页切片；</li>
+ *   <li>{@link #setDataLoader(RecordLoader)}——异步分页：{@link AsyncTasks} 工作线程调
+ *       {@code load(page, pageSize)}，回填与分页器 total 驱动在 EDT；在途请求经序号作废
+ *       （翻页/刷新/模式切换后旧回填丢弃）；取数期间自动进入加载态（骨架占位）。</li>
+ * </ul>
+ *
+ * <p>用法：
+ * <pre>
+ *   AstRecordList&lt;无泛型&gt; list = new AstRecordList();
+ *   list.setData(java.util.Arrays.asList(
+ *           new AstRecordList.RecordSpec("CNC-01 运行中").tag("正常", AstTag.Type.SUCCESS)
+ *                   .description("主轴 8,400 rpm · 温度 82°C", "负责工位 T3"),
+ *           new AstRecordList.RecordSpec("CNC-02 待机").tag("停机", AstTag.Type.WARNING)
+ *                   .avatar('C')));
+ *   // 或异步：list.setDataLoader((page, pageSize) -&gt; dao.page(page, pageSize));
+ *   list.setSelectable(true);
+ * </pre>
+ *
+ * <p><b>视觉</b>（间距全 token）：行内边距 = spaceSm 上下 / spaceMd 左右；行间 1px
+ * borderBase 分隔线（末行无）；标题 fontBase 加粗 + textPrimary；描述 textSecondary；
+ * 头像直径 = controlHeight(SMALL) 档。
+ *
+ * <p><b>V1 边界申报</b>：勾选按当前页行索引、翻页重置（跨页选择 V2）；无 hover 行高亮；
+ * 无内建筛选（外接 {@link AstFilterBar}，V2 通道）；loader 错误经 {@link AstNotification}
+ * error 呈现（复用 crudpage.load-error-* 键——通用装载错误文案，零新键）。
+ *
+ * <p>线程口径（库内一致）：所有公开方法须在 EDT 上调用。
+ */
+public class AstRecordList extends AstContainerComponent {
+
+    // ==================== 公共类型 ====================
+
+    /** 行 schema（链式）：一实例描述一行记录的展示内容。 */
+    public static final class RecordSpec {
+        /** 标题（必填非空）。 */
+        private final String title;
+        /** 标签文案（null = 无）。 */
+        private String tag;
+        /** 标签色档（默认 INFO）。 */
+        private AstTag.Type tagType = AstTag.Type.INFO;
+        /** 描述行（0..n）。 */
+        private String[] description = new String[0];
+        /** 头像字符（0 = 无头像）。 */
+        private char avatarChar = 0;
+        /** 头像底色（null = 组件默认主题色）。 */
+        private Color avatarBg;
+        /** 右侧附加区（元信息等；null = 无）。 */
+        private JComponent extra;
+        /** 行操作区（按钮等；空 = 无）。 */
+        private JComponent[] actions = new JComponent[0];
+
+        /**
+         * 构造行 schema。
+         *
+         * @param title 标题，null 或空串抛 IllegalArgumentException
+         */
+        public RecordSpec(String title) {
+            if (title == null || title.trim().isEmpty()) {
+                throw new IllegalArgumentException("title must not be null or empty");
+            }
+            this.title = title;
+        }
+
+        /** @return 标题 */
+        public String getTitle() { return title; }
+        /** @return 标签文案，未设返回 null */
+        public String getTag() { return tag; }
+        /** @return 标签色档（默认 INFO） */
+        public AstTag.Type getTagType() { return tagType; }
+        /** @return 描述行（恒非 null） */
+        public String[] getDescription() { return description; }
+        /** @return 头像字符（0 = 无） */
+        public char getAvatarChar() { return avatarChar; }
+        /** @return 头像底色（null = 默认） */
+        public Color getAvatarBg() { return avatarBg; }
+        /** @return 右侧附加区（null = 无） */
+        public JComponent getExtra() { return extra; }
+        /** @return 行操作区（恒非 null） */
+        public JComponent[] getActions() { return actions; }
+
+        /** 设标签（INFO 色档，链式）。 */
+        public RecordSpec tag(String text) { return tag(text, AstTag.Type.INFO); }
+
+        /** 设标签与色档（链式）。 */
+        public RecordSpec tag(String text, AstTag.Type type) {
+            this.tag = text;
+            this.tagType = type == null ? AstTag.Type.INFO : type;
+            return this;
+        }
+
+        /** 设描述行（链式；lines 为空即无描述）。 */
+        public RecordSpec description(String... lines) {
+            this.description = lines == null ? new String[0] : lines;
+            return this;
+        }
+
+        /** 设头像字符（默认主题底色，链式）。 */
+        public RecordSpec avatar(char c) { return avatar(c, null); }
+
+        /** 设头像字符与底色（链式）。 */
+        public RecordSpec avatar(char c, Color bg) {
+            this.avatarChar = c;
+            this.avatarBg = bg;
+            return this;
+        }
+
+        /** 设右侧附加区（链式）。 */
+        public RecordSpec extra(JComponent c) {
+            this.extra = c;
+            return this;
+        }
+
+        /** 设行操作区（链式）。 */
+        public RecordSpec actions(JComponent... cs) {
+            this.actions = cs == null ? new JComponent[0] : cs;
+            return this;
+        }
+    }
+
+    /** 异步分页装载器（双模式之一；实现可在任意线程执行耗时部分）。 */
+    public interface RecordLoader {
+        /**
+         * 取一页记录。
+         *
+         * @param page 页码（1 起）
+         * @param pageSize 页大小
+         * @return RecordPage（null 按装载失败处理）
+         */
+        RecordPage load(int page, int pageSize);
+    }
+
+    /** 一页记录（修正契约同 {@link DataLoader.PageResult}：null records → 空列表；totalCount&lt;0 → records.size()）。 */
+    public static final class RecordPage {
+        /** 本页记录（恒非 null）。 */
+        public final List<RecordSpec> records;
+        /** 总记录数（恒 ≥ 0）。 */
+        public final int totalCount;
+
+        /**
+         * 构造一页。
+         *
+         * @param records 本页记录（null 修正为空列表）
+         * @param totalCount 总数（&lt;0 修正为 records.size()）
+         */
+        public RecordPage(List<RecordSpec> records, int totalCount) {
+            this.records = records == null ? new ArrayList<RecordSpec>() : records;
+            this.totalCount = totalCount < 0 ? this.records.size() : totalCount;
+        }
+    }
+
+    /** 自定义行渲染逃生舱（null = 恢复默认五要素渲染）。 */
+    public interface RowRenderer {
+        /**
+         * 渲染一行。
+         *
+         * @param record 行 schema
+         * @param rowInPage 当前页内行号（0 起）
+         * @return 行组件（返回 null 按空面板处理）
+         */
+        JComponent render(RecordSpec record, int rowInPage);
+    }
+
+    // ==================== 状态 ====================
+
+    /** 内存模式全量数据（loader 模式为 null）。 */
+    private List<RecordSpec> memory;
+    /** loader 模式装载器（内存模式为 null）。 */
+    private RecordLoader loader;
+    /** 在途请求序号（翻页/刷新/模式切换递增作废旧回填）。 */
+    private int loadSeq;
+    /** 当前页行（渲染快照）。 */
+    private List<RecordSpec> currentRows = new ArrayList<RecordSpec>();
+    /** 选择模式开关。 */
+    private boolean selectable;
+    /** 加载态。 */
+    private boolean loading;
+    /** 自定义行渲染器（null = 默认）。 */
+    private RowRenderer rowRenderer;
+
+    /** 三态内容卡：rows / loading / empty。 */
+    private final JPanel cards = new JPanel(new CardLayout());
+    /** 行列面板（含可选全选头）。 */
+    private final JPanel rowsPanel = new JPanel();
+    /** 加载占位（LIST 型骨架 ×3）。 */
+    private final AstSkeleton loadingSkeleton = AstSkeleton.of(AstSkeleton.Kind.LIST, 3);
+    /** 空态。 */
+    private final AstEmpty emptyView = new AstEmpty();
+    /** 分页器（SOUTH 右对齐）。 */
+    private final AstPagination pager = new AstPagination();
+    /** 当前页行勾选框（渲染快照，与 currentRows 同长）。 */
+    private final List<AstCheckbox> rowChecks = new ArrayList<AstCheckbox>();
+    /** 全选头勾选框（selectable 时在 rowsPanel 顶部）。 */
+    private AstCheckbox selectAllCheck;
+    /** 全选头程序化同步卫兵（行勾选变化回填头状态期间，头监听不反向广播）。 */
+    private boolean syncingSelectAll;
+
+    // ==================== 构造与装配 ====================
+
+    /** 构造记录列表：滚动行区（三态卡）+ 分页器（右对齐）。 */
+    public AstRecordList() {
+        loadingSkeleton.setAnimated(false);   // 仅加载态期间开动画（零空闲时钟，构造即 goLoop 的教训）
+        setLayout(new BorderLayout(0, Space.SM.resolve(theme())));
+        rowsPanel.setLayout(new BoxLayout(rowsPanel, BoxLayout.Y_AXIS));
+        rowsPanel.setOpaque(false);
+        cards.setOpaque(false);
+        cards.add(wrapScroll(rowsPanel), CARD_ROWS);
+        cards.add(wrapScroll(centerPanel(loadingSkeleton)), CARD_LOADING);
+        cards.add(wrapScroll(centerPanel(emptyView)), CARD_EMPTY);
+        add(cards, BorderLayout.CENTER);
+        JPanel south = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        south.setOpaque(false);
+        south.add(pager);
+        add(south, BorderLayout.SOUTH);
+        pager.addPageChangeListener(new java.util.function.IntConsumer() {
+            public void accept(int page) { renderCurrentPage(); }
+        });
+        showCard(CARD_EMPTY);
+    }
+
+    /** 三态卡键。 */
+    private static final String CARD_ROWS = "rows";
+    /** 三态卡键。 */
+    private static final String CARD_LOADING = "loading";
+    /** 三态卡键。 */
+    private static final String CARD_EMPTY = "empty";
+
+    /** 滚动包装（透明滚动区，主题边框色由 LAF/主题决定）。 */
+    private static JScrollPane wrapScroll(JComponent c) {
+        JScrollPane sp = new JScrollPane(c);
+        sp.setBorder(null);
+        sp.setOpaque(false);
+        sp.getViewport().setOpaque(false);
+        return sp;
+    }
+
+    /** 居中容器（空态/骨架水平居中）。 */
+    private static JComponent centerPanel(JComponent c) {
+        JPanel p = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, Space.MD.resolve(
+                ThemeManager.getCurrent())));
+        p.setOpaque(false);
+        p.add(c);
+        return p;
+    }
+
+    /** 切换三态卡。 */
+    private void showCard(String key) {
+        ((CardLayout) cards.getLayout()).show(cards, key);
+    }
+
+    // ==================== 数据双模式 ====================
+
+    /**
+     * 内存模式：全量记录 + 本地分页切片（页号回 1）。进入内存模式（loader 失效置 null）。
+     *
+     * @param allRecords 全量记录，null 抛 IllegalArgumentException
+     * @return this（链式）
+     */
+    public AstRecordList setData(List<RecordSpec> allRecords) {
+        if (allRecords == null) throw new IllegalArgumentException("allRecords must not be null");
+        this.memory = new ArrayList<RecordSpec>(allRecords);
+        this.loader = null;
+        loadSeq++;                                  // 作废在途 loader 回填
+        pager.setTotal(memory.size());
+        if (pager.getCurrentPage() != 1) {
+            pager.setCurrentPage(1);                // 触发监听 → 渲染
+        } else {
+            renderCurrentPage();
+        }
+        return this;
+    }
+
+    /**
+     * loader 模式：异步分页（页号回 1 后取第 1 页）。进入 loader 模式（内存数据失效置 null）。
+     *
+     * @param l 装载器，null 抛 IllegalArgumentException
+     * @return this（链式）
+     */
+    public AstRecordList setDataLoader(RecordLoader l) {
+        if (l == null) throw new IllegalArgumentException("loader must not be null");
+        this.loader = l;
+        this.memory = null;
+        loadSeq++;
+        if (pager.getCurrentPage() != 1) {
+            pager.setCurrentPage(1);
+        } else {
+            renderCurrentPage();
+        }
+        return this;
+    }
+
+    /** 当前模式渲染入口：内存=切片重绘 / loader=异步取当前页。 */
+    private void renderCurrentPage() {
+        if (loader != null) {
+            fetchCurrent();
+        } else if (memory != null) {
+            int from = (pager.getCurrentPage() - 1) * pager.getPageSize();
+            int to = Math.min(memory.size(), from + pager.getPageSize());
+            currentRows = new ArrayList<RecordSpec>(
+                    from >= memory.size() ? memory.subList(0, 0) : memory.subList(from, to));
+            renderRows();
+        }
+    }
+
+    /** loader 模式取当前页（AsyncTasks 工作线程 + EDT 回填 + 在途作废）。 */
+    private void fetchCurrent() {
+        final RecordLoader l = loader;
+        final int page = pager.getCurrentPage();
+        final int size = pager.getPageSize();
+        final int seq = ++loadSeq;
+        setLoadingInternal(true);
+        AsyncTasks.run(
+                new AsyncTasks.BackgroundTask<RecordPage>() {
+                    public RecordPage run() { return l.load(page, size); }
+                },
+                new AsyncTasks.SuccessCallback<RecordPage>() {
+                    public void onSuccess(RecordPage result) {
+                        if (seq != loadSeq) return;            // 在途作废
+                        setLoadingInternal(false);
+                        if (result == null) {                  // 契约：null 按失败路径
+                            notifyLoadError(new IllegalStateException("loader returned null RecordPage"));
+                            return;
+                        }
+                        currentRows = new ArrayList<RecordSpec>(result.records);
+                        pager.setTotal(result.totalCount);
+                        renderRows();
+                    }
+                },
+                new AsyncTasks.FailureCallback() {
+                    public void onFailure(Exception e) {
+                        if (seq != loadSeq) return;
+                        setLoadingInternal(false);
+                        notifyLoadError(e);
+                    }
+                });
+    }
+
+    /** 装载失败呈现（窗口祖先为宿主确定性挂载——不依赖活动窗口解析；未入窗〔自检/无头〕
+     *  无处挂载则落 stderr 不炸回调链；复用 crudpage.load-error-* 通用文案键）。 */
+    private void notifyLoadError(Exception e) {
+        String detail = e.getMessage() == null || e.getMessage().isEmpty() ? e.toString() : e.getMessage();
+        String title = AstMessages.get("crudpage.load-error-title");
+        String message = AstMessages.getFmt("crudpage.load-error", detail);
+        java.awt.Window w = SwingUtilities.getWindowAncestor(this);
+        if (w != null) {
+            AstNotification.show(w, AstNotification.NotificationType.ERROR, title, message);
+        } else {
+            System.err.println("[AstRecordList] " + title + ": " + message);
+        }
+    }
+
+    // ==================== 分页与状态 API ====================
+
+    /** @return 内建分页器（翻页驱动重渲染；total 由数据模式维护） */
+    public AstPagination getPagination() { return pager; }
+
+    /**
+     * 设页大小（≥1；改后页号回 1 并重渲染）。
+     *
+     * @param n 页大小，&lt; 1 抛 IllegalArgumentException
+     */
+    public void setPageSize(int n) {
+        if (n < 1) throw new IllegalArgumentException("pageSize must be >= 1, got " + n);
+        pager.setPageSize(n);
+        if (pager.getCurrentPage() != 1) {
+            pager.setCurrentPage(1);
+        } else {
+            renderCurrentPage();
+        }
+    }
+
+    /** 刷新当前页：内存=重切片 / loader=重取（翻页序号作废旧在途）。 */
+    public void refresh() {
+        renderCurrentPage();
+    }
+
+    /**
+     * 手动加载态开关（loader 取数期间自动 true；手动 true 展示骨架占位卡）。
+     *
+     * @param b true 进入加载态
+     */
+    public void setLoading(boolean b) {
+        setLoadingInternal(b);
+    }
+
+    /** 加载态内部落地（不改语义，幂等）。 */
+    private void setLoadingInternal(boolean b) {
+        if (this.loading == b) return;
+        this.loading = b;
+        loadingSkeleton.setAnimated(b);       // 循环随加载卡启停（离开即零帧零时钟）
+        if (b) {
+            showCard(CARD_LOADING);
+        } else {
+            showCard(currentRows.isEmpty() ? CARD_EMPTY : CARD_ROWS);
+        }
+        revalidate();
+        repaint();
+    }
+
+    /** @return 当前是否处于加载态 */
+    public boolean isLoading() { return loading; }
+
+    /** @return 当前页行数 */
+    public int getRowCount() { return currentRows.size(); }
+
+    /**
+     * 取当前页行 schema。
+     *
+     * @param rowInPage 页内行号（0 起）
+     * @return 行 schema，越界抛 IndexOutOfBoundsException
+     */
+    public RecordSpec getRecord(int rowInPage) {
+        return currentRows.get(rowInPage);
+    }
+
+    // ==================== 选择 ====================
+
+    /**
+     * 选择模式开关（开启后头部出现全选行、行首出现勾选框；重渲染）。
+     *
+     * @param b true 开启
+     */
+    public void setSelectable(boolean b) {
+        if (this.selectable == b) return;
+        this.selectable = b;
+        renderRows();
+    }
+
+    /** @return 是否选择模式 */
+    public boolean isSelectable() { return selectable; }
+
+    /**
+     * 勾选状态（当前页行索引升序；V1：翻页后重置——跨页选择 V2 申报）。
+     *
+     * @return 勾选的页内行号数组
+     */
+    public int[] getCheckedIndices() {
+        List<Integer> idx = new ArrayList<Integer>();
+        for (int i = 0; i < rowChecks.size(); i++) {
+            if (rowChecks.get(i).isSelected()) idx.add(i);
+        }
+        int[] arr = new int[idx.size()];
+        for (int i = 0; i < arr.length; i++) arr[i] = idx.get(i);
+        return arr;
+    }
+
+    /** @return 勾选行对应的 RecordSpec 列表（与 getCheckedIndices 同序） */
+    public List<RecordSpec> getCheckedRecords() {
+        List<RecordSpec> out = new ArrayList<RecordSpec>();
+        for (int i = 0; i < rowChecks.size(); i++) {
+            if (rowChecks.get(i).isSelected() && i < currentRows.size()) out.add(currentRows.get(i));
+        }
+        return out;
+    }
+
+    /** 全选/全不选当前页（同步头部全选框）。 */
+    public void setAllChecked(boolean b) {
+        for (AstCheckbox c : rowChecks) c.setSelected(b);
+        if (selectAllCheck != null && selectAllCheck.isSelected() != b) selectAllCheck.setSelected(b);
+        repaint();
+    }
+
+    /** 头部全选框状态同步（行勾选变化后调用；经卫兵防反馈环广播）。 */
+    private void syncSelectAll() {
+        if (selectAllCheck == null || rowChecks.isEmpty()) return;
+        boolean all = true;
+        for (AstCheckbox c : rowChecks) if (!c.isSelected()) { all = false; break; }
+        if (selectAllCheck.isSelected() != all) {
+            syncingSelectAll = true;
+            try {
+                selectAllCheck.setSelected(all);
+            } finally {
+                syncingSelectAll = false;
+            }
+        }
+    }
+
+    // ==================== 渲染 ====================
+
+    /**
+     * 自定义行渲染逃生舱（null = 恢复默认五要素渲染；重渲染当前页）。
+     *
+     * @param r 渲染器
+     */
+    public void setRowRenderer(RowRenderer r) {
+        this.rowRenderer = r;
+        renderRows();
+    }
+
+    /** 当前行渲染器（null = 默认）。 */
+    RowRenderer getRowRenderer() { return rowRenderer; }
+
+    /** 重绘行区（三态卡切换 + 全选头 + 行装配；勾选状态重置——V1 申报）。 */
+    private void renderRows() {
+        rowsPanel.removeAll();
+        rowChecks.clear();
+        selectAllCheck = null;
+        Theme t = theme();
+        if (selectable && !currentRows.isEmpty()) {
+            rowsPanel.add(buildSelectAllHeader(t));
+        }
+        for (int i = 0; i < currentRows.size(); i++) {
+            boolean last = i == currentRows.size() - 1;
+            rowsPanel.add(buildRow(currentRows.get(i), i, last));
+        }
+        showCard(loading ? CARD_LOADING : (currentRows.isEmpty() ? CARD_EMPTY : CARD_ROWS));
+        rowsPanel.revalidate();
+        rowsPanel.repaint();
+    }
+
+    /** 全选头（selectable 时置顶）：全选框 + i18n 文案。 */
+    private JComponent buildSelectAllHeader(Theme t) {
+        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, Space.SM.resolve(t), 0));
+        p.setOpaque(false);
+        selectAllCheck = new AstCheckbox(AstMessages.get("record-list.select-all"));
+        selectAllCheck.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                if (syncingSelectAll) return;   // 程序化回填不广播（防全选反馈环：行取消→头清→广播全清）
+                boolean b = selectAllCheck.isSelected();
+                for (AstCheckbox c : rowChecks) c.setSelected(b);
+                rowsPanel.repaint();
+            }
+        });
+        p.add(selectAllCheck);
+        p.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, t.getBorderBase()),
+                BorderFactory.createEmptyBorder(Space.XS.resolve(t), Space.MD.resolve(t),
+                        Space.XS.resolve(t), Space.MD.resolve(t))));
+        return p;
+    }
+
+    /** 默认五要素行装配（custom renderer 优先）。 */
+    private JComponent buildRow(RecordSpec r, int idx, boolean last) {
+        JComponent custom = rowRenderer == null ? null : rowRenderer.render(r, idx);
+        JComponent row;
+        if (custom != null) {
+            row = custom;
+        } else {
+            row = buildDefaultRow(r);
+        }
+        Theme t = theme();
+        int sm = Space.SM.resolve(t), md = Space.MD.resolve(t);
+        row.setBorder(BorderFactory.createCompoundBorder(
+                last ? BorderFactory.createEmptyBorder(0, 0, 0, 0)
+                     : BorderFactory.createMatteBorder(0, 0, 1, 0, t.getBorderBase()),
+                BorderFactory.createEmptyBorder(sm, md, sm, md)));
+        return row;
+    }
+
+    /** 默认行：[checkbox?] [avatar?] [标题+标签 / 描述×n] ←拉伸→ [extra] [actions]。 */
+    private JComponent buildDefaultRow(RecordSpec r) {
+        Theme t = theme();
+        int sm = Space.SM.resolve(t), md = Space.MD.resolve(t);
+        JPanel row = new JPanel(new BorderLayout(sm, 0));
+        row.setOpaque(false);
+        // 行首勾选框（选择模式）
+        if (selectable) {
+            final AstCheckbox check = new AstCheckbox("");   // 行勾选框：无标签纯方框
+            check.addItemListener(new java.awt.event.ItemListener() {
+                public void itemStateChanged(java.awt.event.ItemEvent e) { syncSelectAll(); }
+            });
+            rowChecks.add(check);
+            JPanel cw = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+            cw.setOpaque(false);
+            cw.add(check);
+            row.add(cw, BorderLayout.WEST);
+        }
+        // 中部：头像 + 文本列
+        JPanel lead = new JPanel(new BorderLayout(sm, 0));
+        lead.setOpaque(false);
+        if (r.getAvatarChar() != 0) {
+            int d = t.getControlHeight(org.swelement.core.theme.SizeTier.SMALL);
+            lead.add(r.getAvatarBg() != null
+                    ? new AstAvatar(r.getAvatarBg(), String.valueOf(r.getAvatarChar()), d,
+                            AstAvatar.AvatarShape.CIRCLE)
+                    : new AstAvatar(r.getAvatarChar(), d, AstAvatar.AvatarShape.CIRCLE),
+                    BorderLayout.WEST);
+        }
+        JPanel textCol = new JPanel();
+        textCol.setLayout(new BoxLayout(textCol, BoxLayout.Y_AXIS));
+        textCol.setOpaque(false);
+        // 标题行：标题（加粗）+ 标签
+        JPanel titleRow = new JPanel(new FlowLayout(FlowLayout.LEFT, sm, 0));
+        titleRow.setOpaque(false);
+        JLabel title = new JLabel(r.getTitle());
+        title.setFont(t.getFontBase().deriveFont(Font.BOLD));
+        title.setForeground(t.getTextPrimary());
+        titleRow.add(title);
+        if (r.getTag() != null && !r.getTag().isEmpty()) {
+            titleRow.add(new AstTag(r.getTag(), r.getTagType(), false));
+        }
+        textCol.add(titleRow);
+        // 描述行
+        for (String line : r.getDescription()) {
+            if (line == null || line.isEmpty()) continue;
+            JLabel d = new JLabel(line);
+            d.setFont(t.getFontBase());
+            d.setForeground(t.getTextSecondary());
+            textCol.add(d);
+        }
+        lead.add(textCol, BorderLayout.CENTER);
+        row.add(lead, BorderLayout.CENTER);
+        // 尾部：extra + actions
+        boolean hasExtra = r.getExtra() != null;
+        boolean hasActions = r.getActions().length > 0;
+        if (hasExtra || hasActions) {
+            JPanel tail = new JPanel(new FlowLayout(FlowLayout.RIGHT, sm, 0));
+            tail.setOpaque(false);
+            if (hasExtra) tail.add(r.getExtra());
+            for (JComponent a : r.getActions()) tail.add(a);
+            row.add(tail, BorderLayout.EAST);
+        }
+        return row;
+    }
+
+    // ==================== 自检 ====================
+
+    /** 自检辅助：主线程休眠（等 AsyncTasks 回填 EDT）。 */
+    private static void ms(long t) {
+        try { Thread.sleep(t); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+    }
+
+    /** 自检辅助：EDT 屏障。 */
+    private static void edt(Runnable r) {
+        try {
+            SwingUtilities.invokeAndWait(r);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    /** 自检辅助：向下找指定类的子孙。 */
+    private static <T extends Component> T findDescendant(Component c, Class<T> type) {
+        if (type.isInstance(c)) return type.cast(c);
+        if (c instanceof java.awt.Container) {
+            for (Component child : ((java.awt.Container) c).getComponents()) {
+                T found = findDescendant(child, type);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    /** 自检辅助：统计子孙中指定类实例数。 */
+    private static int countDescendants(Component c, Class<? extends Component> type) {
+        int n = 0;
+        if (type.isInstance(c)) n++;
+        if (c instanceof java.awt.Container) {
+            for (Component child : ((java.awt.Container) c).getComponents()) {
+                n += countDescendants(child, type);
+            }
+        }
+        return n;
+    }
+
+    /**
+     * 自检（批九 RED 先行——renderRows 留桩跑红后实现转绿）：装配/IAE/内存分页/翻页切片/
+     * 选择与全选/翻页勾选重置/加载态三态卡/loader 异步回填与在途作废/自定义渲染器/头像
+     * token 直径/双主题烟雾。
+     */
+    protected void selfCheck() {
+        // 主线程直跑（CrudPage 同款口径）：loader 异步回填在 EDT，主线程 ms() 等待不堵 EDT
+        runSelfCheck();
+        System.out.println("AstRecordList self-check OK");
+    }
+
+    /** 自检主体（EDT）。 */
+    private void runSelfCheck() {
+        Theme t = ThemeManager.getCurrent();
+        boolean threw;
+
+        // ---- ① RecordSpec：链式 + getter + IAE ----
+        threw = false;
+        try { new RecordSpec(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "RecordSpec(null) 应 IAE";
+        threw = false;
+        try { new RecordSpec("  "); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "RecordSpec(空白) 应 IAE";
+        RecordSpec spec = new RecordSpec("设备 A")
+                .tag("运行", AstTag.Type.SUCCESS)
+                .description("主轴 8,400 rpm", "温度 82°C")
+                .avatar('A')
+                .extra(new JLabel("META"));
+        assert "设备 A".equals(spec.getTitle()) : "title getter";
+        assert "运行".equals(spec.getTag()) && spec.getTagType() == AstTag.Type.SUCCESS : "tag 链式";
+        assert spec.getDescription().length == 2 : "description 两行";
+        assert spec.getAvatarChar() == 'A' : "avatar 链式";
+        assert spec.getExtra() != null && spec.getActions() != null : "extra/actions 恒非 null";
+        assert new RecordSpec("x").tag(null).getTag() == null
+                && new RecordSpec("x").tag(null).getTagType() == AstTag.Type.INFO
+                : "tag(null) 文案 null 色档回落 INFO";
+
+        // ---- ② 构造装配 + IAE ----
+        assert getPagination() != null : "分页器应内建";
+        assert getPagination().getPageSize() == 10 : "默认页大小 10";
+        assert !isSelectable() && !isLoading() && getRowCount() == 0 : "默认态";
+        threw = false;
+        try { setData(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setData(null) 应 IAE";
+        threw = false;
+        try { setDataLoader(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setDataLoader(null) 应 IAE";
+        threw = false;
+        try { setPageSize(0); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setPageSize(0) 应 IAE";
+
+        // ---- ③ 内存模式分页：7 条 size 3 → 3/3/1 + total 回填 ----
+        setPageSize(3);
+        List<RecordSpec> seven = new ArrayList<RecordSpec>();
+        for (int i = 1; i <= 7; i++) seven.add(new RecordSpec("R" + i));
+        setData(seven);
+        assert getRowCount() == 3 : "页 1 应 3 行, got " + getRowCount();
+        assert getRecord(0).getTitle().equals("R1") && getRecord(2).getTitle().equals("R3")
+                : "页 1 行序 R1..R3";
+        getPagination().setCurrentPage(2);
+        assert getRowCount() == 3 && getRecord(0).getTitle().equals("R4")
+                : "页 2 应 R4..R6";
+        getPagination().setCurrentPage(3);
+        assert getRowCount() == 1 && getRecord(0).getTitle().equals("R7") : "页 3 应 1 行 R7";
+        threw = false;
+        try { getRecord(1); } catch (IndexOutOfBoundsException e) { threw = true; }
+        assert threw : "getRecord 越界应 IOOBE";
+        // 空数据 → 空态卡（AstEmpty 子孙存在、行区不可见）
+        setData(new ArrayList<RecordSpec>());
+        assert getRowCount() == 0 : "空数据 0 行";
+        assert findDescendant(this, AstEmpty.class) != null : "空态应出现 AstEmpty";
+        assert countDescendants(rowsPanel, AstTag.class) == 0 : "空数据无行组件";
+
+        // ---- ④ 五要素默认渲染：标签/描述/头像/extra 均在行区 ----
+        List<RecordSpec> rich = new ArrayList<RecordSpec>();
+        rich.add(new RecordSpec("CNC-01").tag("正常", AstTag.Type.SUCCESS)
+                .description("主轴 8,400 rpm", "温度 82°C").avatar('C')
+                .extra(new JLabel("META-1")));
+        rich.add(new RecordSpec("CNC-02").tag("待机", AstTag.Type.WARNING));
+        setData(rich);
+        assert getRowCount() == 2 : "富行 2 条";
+        assert countDescendants(rowsPanel, AstTag.class) == 2 : "两行各一标签";
+        assert countDescendants(rowsPanel, AstAvatar.class) == 1 : "仅行 1 有头像";
+        assert countDescendants(rowsPanel, JLabel.class) >= 5 : "标题/描述/extra 标签存在";
+        AstAvatar av = findDescendant(rowsPanel, AstAvatar.class);
+        int expectD = t.getControlHeight(org.swelement.core.theme.SizeTier.SMALL);
+        // AstAvatar 首选尺寸 = 直径 + 2×BADGE_PAD（角标留白，AstAvatar 契约）
+        assert av != null && av.getPreferredSize().width == expectD + 2 * AstAvatar.BADGE_PAD
+                : "头像直径应 = controlHeight(SMALL)=" + expectD + "（+2×BADGE_PAD 角标留白）, got "
+                  + (av == null ? "null" : av.getPreferredSize().width);
+
+        // ---- ⑤ 选择：行勾选 / 全选 / 翻页重置 ----
+        setSelectable(true);
+        assert countDescendants(rowsPanel, AstCheckbox.class) == 3 : "全选头 + 2 行勾选框";
+        setAllChecked(true);
+        int[] all = getCheckedIndices();
+        assert all.length == 2 && all[0] == 0 && all[1] == 1 : "全选后 indices [0,1], got "
+                + java.util.Arrays.toString(all);
+        assert getCheckedRecords().size() == 2
+                && getCheckedRecords().get(1).getTitle().equals("CNC-02") : "勾选记录对应";
+        // 行级取消一行（第二个行勾选框）
+        java.util.List<AstCheckbox> boxes = new ArrayList<AstCheckbox>();
+        collectCheckboxes(rowsPanel, boxes);
+        boxes.get(2).setSelected(false);   // 行 2 取消（boxes[0]=全选头）
+        assert getCheckedIndices().length == 1 && getCheckedIndices()[0] == 0 : "取消后仅行 1";
+        // 翻页 → 勾选重置（V1 申报）
+        setData(seven);
+        assert getCheckedIndices().length == 0 : "翻页/重灌后勾选应重置";
+        setSelectable(false);
+        assert countDescendants(rowsPanel, AstCheckbox.class) == 0 : "关闭选择后无勾选框";
+
+        // ---- ⑥ 加载态三态卡：骨架可见 ↔ 行区恢复 ----
+        setLoading(true);
+        assert isLoading() : "loading 标志";
+        assert findDescendant(this, AstSkeleton.class) != null : "加载态应出现骨架占位";
+        setLoading(false);
+        assert !isLoading() && findDescendant(this, AstSkeleton.class) != null
+                : "骨架常驻卡内（三态卡切换显示，实例复用）";
+        assert getRowCount() == 3 : "退出加载态行数恢复";
+
+        // ---- ⑦ loader 模式：异步回填 / total / refresh / 异常路径 loading 复位 ----
+        final int[] calls = {0};
+        setDataLoader(new RecordLoader() {
+            public RecordPage load(int page, int pageSize) {
+                calls[0]++;
+                if (page == 1) {
+                    List<RecordSpec> rs = new ArrayList<RecordSpec>();
+                    for (int i = 1; i <= 2; i++) rs.add(new RecordSpec("L" + page + "-" + i));
+                    return new RecordPage(rs, 5);
+                }
+                if (page == 2) {
+                    return new RecordPage(java.util.Arrays.asList(new RecordSpec("L2-1")), 5);
+                }
+                throw new IllegalStateException("boom-page-" + page);   // 页 3 = 异常路径
+            }
+        });
+        ms(400);
+        assert getRowCount() == 2 && getRecord(0).getTitle().equals("L1-1")
+                : "loader 页 1 应回填 2 行, got " + getRowCount();
+        assert getPagination().getTotalCount() == 5 : "loader total 应回填 5";
+        int callsAfterFirst = calls[0];
+        refresh();
+        ms(400);
+        assert calls[0] == callsAfterFirst + 1 : "refresh 应重取当前页";
+        assert getRowCount() == 2 : "refresh 后行数不变";
+        getPagination().setCurrentPage(2);
+        ms(400);
+        assert getRowCount() == 1 && getRecord(0).getTitle().equals("L2-1") : "loader 页 2";
+        getPagination().setCurrentPage(3);   // 异常路径：loading 复位、行保持、无未捕获异常
+        ms(400);
+        assert !isLoading() : "异常路径 loading 应复位";
+        assert getRowCount() == 1 : "异常路径行保持（不动数据）";
+        // null 返回按失败路径（loading 复位）
+        setDataLoader(new RecordLoader() {
+            public RecordPage load(int page, int pageSize) { return null; }
+        });
+        ms(400);
+        assert !isLoading() : "null 返回应按失败路径复位 loading";
+        // RecordPage 修正契约
+        RecordPage fixed = new RecordPage(null, -3);
+        assert fixed.records.isEmpty() && fixed.totalCount == 0 : "RecordPage null/-负修正";
+        RecordPage keep = new RecordPage(java.util.Arrays.asList(new RecordSpec("k")), 9);
+        assert keep.totalCount == 9 && keep.records.size() == 1 : "RecordPage 原样保留";
+
+        // ---- ⑧ 自定义渲染器：渲染次数 = 行数、组件出现、null 恢复默认 ----
+        final int[] renders = {0};
+        setRowRenderer(new RowRenderer() {
+            public JComponent render(RecordSpec record, int rowInPage) {
+                renders[0]++;
+                return new JLabel("X" + rowInPage + record.getTitle());
+            }
+        });
+        assert renders[0] == getRowCount() : "renderer 调用次数 = 行数";
+        assert countDescendants(rowsPanel, AstTag.class) == 0 : "自定义渲染无默认标签";
+        setRowRenderer(null);
+        assert getRowRenderer() == null && countDescendants(rowsPanel, AstTag.class) == 0
+                : "恢复默认（当前 loader 数据无标签行——L2-1 无 tag）";
+
+        // ---- ⑨ 双主题烟雾：两主题构建 + 离屏渲染无异常、行标签墨色非底色 ----
+        String savedTheme = t.getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
+                ThemeManager.setCurrent(tn);
+                AstRecordList smoke = new AstRecordList();
+                smoke.setData(java.util.Arrays.asList(
+                        new RecordSpec("A").tag("T", AstTag.Type.SUCCESS).description("d"),
+                        new RecordSpec("B").avatar('B')));
+                smoke.setSize(400, 300);
+                java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(
+                        400, 300, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                java.awt.Graphics2D g = bi.createGraphics();
+                try { smoke.paint(g); } finally { g.dispose(); }
+                assert findDescendant(smoke, AstTag.class) != null : tn + " 烟雾行渲染";
+            }
+        } finally {
+            ThemeManager.setCurrent(savedTheme);
+        }
+        assert savedTheme.equals(ThemeManager.getCurrent().getName()) : "自检应恢复主题现场";
+    }
+
+    /** 自检辅助：收集行区勾选框（含全选头，按加入序）。 */
+    private static void collectCheckboxes(Component c, List<AstCheckbox> out) {
+        if (c instanceof AstCheckbox) out.add((AstCheckbox) c);
+        if (c instanceof java.awt.Container) {
+            for (Component child : ((java.awt.Container) c).getComponents()) {
+                collectCheckboxes(child, out);
+            }
+        }
+    }
+
+    /**
+     * 自检入口。
+     *
+     * @param args 命令行参数（未使用）
+     */
+    public static void main(String[] args) {
+        new AstRecordList().selfCheck();
+    }
+}
