@@ -25,6 +25,7 @@ import org.swelement.composite.AstFilterBar;
 import org.swelement.composite.AstFormDialog;
 import org.swelement.composite.AstFormDrawer;
 import org.swelement.composite.AstRecordList;
+import org.swelement.composite.AstApprovalView;
 import org.swelement.composite.AstDescCard;
 import org.swelement.composite.AstSectionCard;
 import org.swelement.composite.AstFormList;
@@ -893,6 +894,9 @@ public class ComponentShowcase {
         // 批十三（2026-10-06）：AstDescCard 描述卡（ProDescriptions 对应）
         reg(CAT_COMPOSITE, "AstDescCard", AstMessages.get("demo.component.desc-card"), AstMessages.get("demo.keywords.desc-card"),
                 new Supplier<JComponent>() { public JComponent get() { return demoDescCard(); } });
+        // 批十六（2026-10-06）：AstApprovalView 审批视图（新场景）
+        reg(CAT_COMPOSITE, "AstApprovalView", AstMessages.get("demo.component.approval"), AstMessages.get("demo.keywords.approval"),
+                new Supplier<JComponent>() { public JComponent get() { return demoApprovalView(); } });
 
         // ---------- 布局 ----------
         // 布局体系（P1 原语 + P2 结构/模板）实景页：一页四节由 AstSection 组织——
@@ -5343,6 +5347,38 @@ public class ComponentShowcase {
     }
 
     /**
+     * 聚合组件页（AstApprovalView 审批视图，新场景批十六 2026-10-06）：工单报工审批——
+     * 记录时间线（五种动作节点色）+ 待审批状态徽标 + 意见/同意/驳回实操（驳回空意见被门禁
+     * 拦下红字提示；通过后业务驱动状态翻转、操作区收起）。
+     */
+    private static JComponent demoApprovalView() {
+        final AstApprovalView view = new AstApprovalView(AstMessages.get("demo.approval.title"));
+        view.setRecords(
+                new AstApprovalView.ApprovalRecord(AstMessages.get("demo.approval.actor-1"))
+                        .action(AstApprovalView.Action.SUBMITTED).time("10-06 09:12"),
+                new AstApprovalView.ApprovalRecord(AstMessages.get("demo.approval.actor-2"))
+                        .action(AstApprovalView.Action.RETURNED).time("10-06 11:40")
+                        .comment(AstMessages.get("demo.approval.c1")),
+                new AstApprovalView.ApprovalRecord(AstMessages.get("demo.approval.actor-3"))
+                        .action(AstApprovalView.Action.TRANSFERRED).time("10-06 13:05"));
+        view.setOnAction(new AstApprovalView.ActionListener() {
+            public void onAction(boolean approved, String comment) {
+                // 记录追加归业务（组件回调语义）；demo 演示状态翻转 + 回显
+                view.setStatus(approved ? AstApprovalView.Status.APPROVED : AstApprovalView.Status.REJECTED);
+                AstNotification.success(
+                        AstMessages.get(approved ? "approval.status.approved" : "approval.status.rejected"),
+                        AstMessages.getFmt("demo.approval.echo", comment));
+            }
+        });
+        JPanel p = vstack();
+        p.add(section(AstMessages.get("demo.approval.section"),
+                row(null, lblWrap(AstMessages.get("demo.approval.hint"))),
+                row(null, fixed(view, 460, 420))
+        ));
+        return p;
+    }
+
+    /**
      * 聚合组件页（AstDescCard 描述卡，ProDescriptions 对应，批十三 2026-10-06）：
      * 设备档案四条目（编号必填）——「编辑」进编辑态（AstDynamicForm：必填校验/错误行
      * 白得）、「保存」提交（校验失败留编辑态、通过落值回浏览 + 通知回显）。
@@ -8237,6 +8273,8 @@ public class ComponentShowcase {
                             {"AstSectionCard", "区块卡"}, {"AstSectionCard", "折叠"},
                             // 组合层批十三（2026-10-06）：描述卡 Entry 关键词可检出
                             {"AstDescCard", "描述卡"}, {"AstDescCard", "编辑"},
+                            // 组合层批十六（2026-10-06）：审批视图 Entry 关键词可检出
+                            {"AstApprovalView", "审批"}, {"AstApprovalView", "驳回"},
                     };
                     for (String[] hit : newEntryHits) {
                         Entry ne = findEntry(hit[0]);
@@ -8279,6 +8317,8 @@ public class ComponentShowcase {
                     assert navPositions.containsKey("AstSectionCard") : "搜索「区块卡」应命中 AstSectionCard（聚合组件分类）";
                     buildMenu("描述卡");
                     assert navPositions.containsKey("AstDescCard") : "搜索「描述卡」应命中 AstDescCard（聚合组件分类）";
+                    buildMenu("审批");
+                    assert navPositions.containsKey("AstApprovalView") : "搜索「审批」应命中 AstApprovalView（聚合组件分类）";
                     buildMenu("");                         // 恢复全量导航键（⑤ 重建菜单会再次覆盖）
 
                     // ---- ② 根骨架 + 宿主窗口（ProgressOverlay 需要 JLayeredPane 祖先）----

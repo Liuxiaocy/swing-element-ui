@@ -570,3 +570,48 @@ public class AstDescCard extends AstContainerComponent {
 - 编辑控件 V1 恒 TEXT（AstInput）；SELECT/DATE 编辑 V2；无取消钮（V2 申报——保存失败留编辑态）；
 - 重复标签未防（后写覆盖，getValues 语义即 map；V1 申报）；i18n 批 30（编辑钮双态 2 键）+ 批 31 demo；
 - selfCheck RED-GREEN（buildEditForm 留桩跑红）；门禁 +1 → 173；docs desccard.md；台账 71 篇/18 件。
+
+## 批十六追加（2026-10-06 · 新场景：审批流）：AstApprovalView
+
+工厂高频场景（报工审批/变更审批/放行审批）——审批状态 + 记录时间线 + 操作区三合一。聚合：
+壳 = AstCard（头部状态徽标 AstTag）、记录 = AstTimeline（动作→节点色映射）、操作区 =
+AstTextArea 意见 + 同意/驳回双钮（驳回必填意见可配，校验失败意见区红字提示不回调）。
+View 后缀 ∈ 词表 v4。
+
+### API 契约
+
+```java
+public class AstApprovalView extends AstContainerComponent {
+    public enum Action { SUBMITTED, APPROVED, REJECTED, RETURNED, TRANSFERRED }
+    public enum Status { PENDING, APPROVED, REJECTED }
+    public static final class ApprovalRecord {           // 链式
+        public ApprovalRecord(String actor)              // 审批人（IAE null/空）
+        public ApprovalRecord action(Action a)           // 默认 SUBMITTED
+        public ApprovalRecord time(String t)             // 时间文本（字符串口径，V1）
+        public ApprovalRecord comment(String c)          // 意见（可空）
+    }
+    public AstApprovalView(String title)                 // IAE
+    public AstApprovalView setStatus(Status s)           // 头部徽标 + 操作区显隐（PENDING 才显示）
+    public Status getStatus()
+    public AstApprovalView setRecords(ApprovalRecord... records)   // 时间线重建（IAE 含 null）
+    public int getRecordCount()
+    public AstApprovalView setActionsEnabled(boolean b)  // 操作区开关（默认 true；false 恒不显示）
+    public AstApprovalView setRejectCommentRequired(boolean b)     // 默认 true
+    public interface ActionListener { void onAction(boolean approved, String comment); }
+    public void setOnAction(ActionListener l)           // 同意/驳回回调（校验通过才触发）
+    public String getComment()                          // 意见输入当前值
+}
+```
+
+### 视觉与边界
+
+- 动作→时间线色：SUBMITTED=PRIMARY / APPROVED=SUCCESS / REJECTED=DANGER / RETURNED=WARNING /
+  TRANSFERRED=INFO；节点 title=「审批人 动作名」，description=意见，timestamp=time。
+- 操作区点击后不自动改状态/追加记录——由业务在回调内 setStatus/setRecords（持久化语义归业务，
+  javadoc 示意）；同意按钮无意见校验。
+- V1：时间字符串口径；无转交按钮（TRANSFERRED 仅历史记录枚举）；无会签。
+
+### 验收
+
+selfCheck RED-GREEN（buildTimeline 留桩跑红）；门禁 +1 → 174；i18n 批 33（组件 12 键）+
+批 34（demo）；docs approvalview.md；台账 72 篇 / 组合层 19 件。

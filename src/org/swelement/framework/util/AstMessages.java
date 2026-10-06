@@ -447,6 +447,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.record-list", "记录列表");
         DEFAULTS.put("demo.component.section-card", "区块卡");
         DEFAULTS.put("demo.component.desc-card", "描述卡");
+        DEFAULTS.put("demo.component.approval", "审批视图");
         DEFAULTS.put("demo.component.formlist", "动态字段组");
         DEFAULTS.put("demo.component.funnel", "漏斗图");
         DEFAULTS.put("demo.component.gantt", "甘特图");
@@ -946,6 +947,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.form", "form 表单 校验 validate rule");
         DEFAULTS.put("demo.keywords.formdialog", "form dialog 弹窗表单 校验 提交 异步 回填 保窗");
         DEFAULTS.put("demo.keywords.formdrawer", "form drawer DrawerForm 抽屉表单 抽屉 滑出 编辑 校验 Esc setWidth setAsync");
+        DEFAULTS.put("demo.keywords.approval", "approval 审批 审批流 时间线 同意 驳回 退回 转交 报工审批 ApprovalRecord setStatus ActionListener");
         DEFAULTS.put("demo.keywords.desc-card", "desc card 描述卡 详情 键值 编辑 保存 ProDescriptions ItemSpec setEditing getValues SaveListener");
         DEFAULTS.put("demo.keywords.section-card", "section card 区块卡 折叠 页签 ProCard collapsible tabs loading setTabs setTabContent setCollapsible addExtra");
         DEFAULTS.put("demo.keywords.record-list", "record list 记录列表 行卡片 富行 勾选 全选 分页 RecordSpec setData setDataLoader ProList avatar tag actions");
@@ -1375,6 +1377,14 @@ public final class AstMessages {
         DEFAULTS.put("demo.desc-card.f-date", "投运日期");
         DEFAULTS.put("demo.desc-card.saved-title", "已保存");
         DEFAULTS.put("demo.desc-card.saved", "已提交 {0} 项，浏览态已刷新");
+        DEFAULTS.put("demo.approval.section", "审批视图（新场景：状态徽标 + 记录时间线〔五动作节点色〕+ 意见/同意/驳回实操——驳回空意见被门禁拦截红字提示）");
+        DEFAULTS.put("demo.approval.hint", "操作区仅待审批态显示；点击后组件不自动改状态——业务在回调内 setStatus/setRecords（持久化归业务）；驳回必填意见可配 setRejectCommentRequired");
+        DEFAULTS.put("demo.approval.title", "WO-2211 报工审批");
+        DEFAULTS.put("demo.approval.actor-1", "张三");
+        DEFAULTS.put("demo.approval.actor-2", "李四");
+        DEFAULTS.put("demo.approval.actor-3", "王五");
+        DEFAULTS.put("demo.approval.c1", "数量与工时凭证不符，退回补充");
+        DEFAULTS.put("demo.approval.echo", "已记录：{0}");
         DEFAULTS.put("demo.skeleton.hint-kinds", "八型各一：TEXT(N) 文本条（AntD 100/100/60/60/30 收尾比）/ TITLE 标题条（50% 宽）/ AVATAR 单圆 / CARD 卡片壳 / IMAGE 图片块 / BUTTON 按钮块 / TABLE(N) 表头 + 斑马行 / LIST(N) 头像 + 双条；行数经 of(Kind, rows) 或 setRows 调整（AVATAR/IMAGE/BUTTON 不参与行数几何）");
         DEFAULTS.put("demo.skeleton.hint-anim", "动画双风格：SHIMMER 扫光带（默认，1500ms 周期）/ PULSE 呼吸（alpha 0.55↔1.0 往返）；setAnimated 总开关；宿主隐藏零帧驱动；setActive(false) 骨架↔内容 200ms 交叉淡化");
         DEFAULTS.put("demo.skeleton.style-shimmer", "扫光 shimmer");
@@ -1788,7 +1798,20 @@ public final class AstMessages {
         DEFAULTS.put("section-card.expand", "展开");
         DEFAULTS.put("desc-card.edit", "编辑");   // 批十三 AstDescCard（ProDescriptions 对应）：编辑钮文案双态
         DEFAULTS.put("desc-card.save", "保存");
-        DEFAULTS.put("desc-card.cancel", "取消");   // 批十四 DescCard V2：取消编辑钮（编辑态可见）   // 批九 AstRecordList（ProList 对应）：全选头文案
+        DEFAULTS.put("desc-card.cancel", "取消");
+        // 审批流（AstApprovalView，批十六）
+        DEFAULTS.put("approval.status.pending", "待审批");
+        DEFAULTS.put("approval.status.approved", "已通过");
+        DEFAULTS.put("approval.status.rejected", "已驳回");
+        DEFAULTS.put("approval.action.submitted", "提交");
+        DEFAULTS.put("approval.action.approved", "通过");
+        DEFAULTS.put("approval.action.rejected", "驳回");
+        DEFAULTS.put("approval.action.returned", "退回");
+        DEFAULTS.put("approval.action.transferred", "转交");
+        DEFAULTS.put("approval.comment-label", "审批意见");
+        DEFAULTS.put("approval.comment-required", "驳回时必须填写意见");
+        DEFAULTS.put("approval.btn-approve", "同意");
+        DEFAULTS.put("approval.btn-reject", "驳回");   // 批十四 DescCard V2：取消编辑钮（编辑态可见）   // 批九 AstRecordList（ProList 对应）：全选头文案
         DEFAULTS.put("formlist.group-title", "{0} {1}");
         DEFAULTS.put("formlist.remove", "删除");
         DEFAULTS.put("masterview.load-error", "数据加载失败：{0}");
@@ -2415,6 +2438,26 @@ public final class AstMessages {
         "desc-card.cancel",
     };
 
+    /** i18n 批 33 新增键（12；2026-10-06 批十六 AstApprovalView 审批流〔新场景〕——
+     *  状态三/动作五/意见标签/驳回必填提示/同意驳回双钮，demo 键随 demo 节批入账）。 */
+    /** i18n 批 34 新增键（10；2026-10-06 批十六收尾 demo：AstApprovalView 审批视图
+     *  聚合分类一节——component/keywords + section/hint + 单号/三审批人/退回意见/回显）。 */
+    private static final String[] BATCH34_KEYS = {
+        "demo.component.approval", "demo.keywords.approval",
+        "demo.approval.section", "demo.approval.hint",
+        "demo.approval.title", "demo.approval.actor-1",
+        "demo.approval.actor-2", "demo.approval.actor-3",
+        "demo.approval.c1", "demo.approval.echo",
+    };
+
+    private static final String[] BATCH33_KEYS = {
+        "approval.status.pending", "approval.status.approved", "approval.status.rejected",
+        "approval.action.submitted", "approval.action.approved", "approval.action.rejected",
+        "approval.action.returned", "approval.action.transferred",
+        "approval.comment-label", "approval.comment-required",
+        "approval.btn-approve", "approval.btn-reject",
+    };
+
     private static final String[] BATCH31_KEYS = {
         "demo.component.desc-card", "demo.keywords.desc-card",
         "demo.desc-card.section", "demo.desc-card.hint",
@@ -2992,6 +3035,12 @@ public final class AstMessages {
         for (String k : BATCH32_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 32 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH33_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 33 键三包应齐落, 缺失: " + k;
+        }
+        for (String k : BATCH34_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 34 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -3091,6 +3140,12 @@ public final class AstMessages {
         }
         for (String k : BATCH32_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 32 键不得为空串: " + k;
+        }
+        for (String k : BATCH33_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 33 键不得为空串: " + k;
+        }
+        for (String k : BATCH34_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 34 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {

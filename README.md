@@ -149,6 +149,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | Rate 评分 | [文档](docs/components/rate.md) | — |
 | RecordList 记录列表 | [文档](docs/components/recordlist.md) | Showcase·聚合组件 |
 | DescCard 描述卡 | [文档](docs/components/desccard.md) | Showcase·聚合组件 |
+| ApprovalView 审批视图 | [文档](docs/components/approvalview.md) | Showcase·聚合组件 |
 | SectionCard 区块卡 | [文档](docs/components/sectioncard.md) | Showcase·聚合组件 |
 | SankeyChart 桑基图 | [文档](docs/components/sankeychart.md) | Showcase·图表 |
 | ScatterChart 散点图 | [文档](docs/components/scatterchart.md) | Showcase·图表 |
