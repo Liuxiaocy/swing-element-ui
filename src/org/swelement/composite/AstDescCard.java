@@ -57,6 +57,10 @@ public class AstDescCard extends AstContainerComponent {
         private String value = "";
         /** 编辑态必填。 */
         private boolean required;
+        /** 编辑控件类型（V2；默认 TEXT）。 */
+        private AstDynamicForm.InputType editorType = AstDynamicForm.InputType.TEXT;
+        /** SELECT 编辑选项（空 = 未设）。 */
+        private java.util.List<String> editorOptions = new java.util.ArrayList<String>();
 
         /**
          * 构造条目。
@@ -87,6 +91,31 @@ public class AstDescCard extends AstContainerComponent {
         public ItemSpec required(boolean b) {
             this.required = b;
             return this;
+        }
+
+        /** 设编辑控件类型（V2 批十四；默认 TEXT；SELECT 需配 options，链式）。 */
+        public ItemSpec editor(AstDynamicForm.InputType type) {
+            this.editorType = type == null ? AstDynamicForm.InputType.TEXT : type;
+            return this;
+        }
+
+        /** 设 SELECT 编辑选项（链式；仅 editor(SELECT) 生效）。 */
+        public ItemSpec options(String... opts) {
+            this.editorOptions.clear();
+            if (opts != null) {
+                for (String o : opts) {
+                    if (o != null) this.editorOptions.add(o);
+                }
+            }
+            return this;
+        }
+
+        /** @return 编辑控件类型 */
+        public AstDynamicForm.InputType getEditorType() { return editorType; }
+
+        /** @return SELECT 编辑选项（快照） */
+        public java.util.List<String> getEditorOptions() {
+            return new java.util.ArrayList<String>(editorOptions);
         }
     }
 
@@ -241,10 +270,14 @@ public class AstDescCard extends AstContainerComponent {
         editHost.removeAll();
         AstDynamicForm form = new AstDynamicForm();
         for (ItemSpec it : items) {
-            form.addFieldSpec(new AstDynamicForm.FieldSpec(it.getLabel(),
-                            AstDynamicForm.InputType.TEXT)
+            AstDynamicForm.FieldSpec fs = new AstDynamicForm.FieldSpec(it.getLabel(),
+                            it.getEditorType())
                     .defaultValue(it.getValue())
-                    .required(it.isRequired()));
+                    .required(it.isRequired());
+            if (!it.getEditorOptions().isEmpty()) {
+                fs.options(it.getEditorOptions().toArray(new String[0]));
+            }
+            form.addFieldSpec(fs);
         }
         form.build();
         editHost.add(form, BorderLayout.NORTH);   // 顶对齐：表单高度不拉伸
@@ -331,7 +364,10 @@ public class AstDescCard extends AstContainerComponent {
     /** @return 卡标题 */
     public String getTitle() { return card.getTitle(); }
 
-    /** 懒建编辑钮（textStyle；文案双态；点击 = setEditing(!editing) 同路）。 */
+    /** 取消钮（编辑态可见；丢弃编辑回浏览）。 */
+    private AstButton cancelBtn;
+
+    /** 懒建编辑钮（textStyle；文案双态；点击 = setEditing(!editing) 同路）+ 取消钮。 */
     private void ensureEditButton() {
         editBtn = new AstButton(editButtonText(), AstButton.Type.DEFAULT, false);
         editBtn.setTextStyle(true);
@@ -341,6 +377,25 @@ public class AstDescCard extends AstContainerComponent {
             }
         });
         card.addHeaderAction(editBtn);
+        cancelBtn = new AstButton(AstMessages.get("desc-card.cancel"), AstButton.Type.DEFAULT, false);
+        cancelBtn.setTextStyle(true);
+        cancelBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                cancelEditing();
+            }
+        });
+        cancelBtn.setVisible(false);   // 浏览态隐藏
+        card.addHeaderAction(cancelBtn);
+    }
+
+    /** 取消编辑（V2 批十四）：丢弃未保存输入回浏览态；非编辑态无操作。 */
+    public void cancelEditing() {
+        if (!editing) return;
+        editing = false;
+        syncEditButton();
+        ((CardLayout) cards.getLayout()).show(cards, CARD_VIEW);
+        revalidate();
+        repaint();
     }
 
     /** 编辑钮文案（浏览态=编辑、编辑态=保存）。 */
@@ -348,9 +403,10 @@ public class AstDescCard extends AstContainerComponent {
         return AstMessages.get(editing ? "desc-card.save" : "desc-card.edit");
     }
 
-    /** 编辑钮文案同步。 */
+    /** 编辑钮文案 + 取消钮可见性同步。 */
     private void syncEditButton() {
         if (editBtn != null) editBtn.setText(editButtonText());
+        if (cancelBtn != null) cancelBtn.setVisible(editing);
     }
 
     // ==================== 自检 ====================
@@ -489,6 +545,32 @@ public class AstDescCard extends AstContainerComponent {
         threw = false;
         try { empty.setEditing(true); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "无条目进编辑应 IAE";
+
+        // ---- ⑩ V2（批十四）：编辑控件类型（SELECT/DATE 往返）+ 取消编辑 ----
+        AstDescCard v2 = new AstDescCard("V2");
+        v2.setItems(
+                new AstDescCard.ItemSpec("类型").value("生产").editor(AstDynamicForm.InputType.SELECT)
+                        .options("生产", "质检", "维修"),
+                new AstDescCard.ItemSpec("日期").value("2026-03-12").editor(AstDynamicForm.InputType.DATE),
+                new AstDescCard.ItemSpec("备注").value("ok"));
+        assert v2.setEditing(true) : "V2 进编辑";
+        AstDynamicForm v2f = v2.currentForm();
+        assert v2f != null && v2f.getField("类型") instanceof org.swelement.ui.AstSelect
+                : "SELECT 编辑控件应装配（options 生效）";
+        assert v2f.getField("日期") instanceof org.swelement.ui.AstDatePicker
+                : "DATE 编辑控件应装配";
+        assert v2f.getField("备注") instanceof org.swelement.ui.AstInput
+                : "默认仍是 TEXT";
+        ((FormValueProvider) v2f.getField("类型")).setFormValue("质检");
+        assert v2.setEditing(false) && "质检".equals(v2.getValue("类型"))
+                : "SELECT 值往返落位, got " + v2.getValue("类型");
+        // 取消编辑：改值不落 + 回浏览态 + 取消钮可见性随编辑态
+        v2.setEditing(true);
+        AstDynamicForm v2f2 = v2.currentForm();
+        ((FormValueProvider) v2f2.getField("备注")).setFormValue("CHANGED");
+        v2.cancelEditing();
+        assert !v2.isEditing() && "ok".equals(v2.getValue("备注"))
+                : "取消后值不落（丢弃编辑）";
 
         // ---- ⑨ 双主题烟雾 ----
         String savedTheme = org.swelement.core.theme.ThemeManager.getCurrent().getName();

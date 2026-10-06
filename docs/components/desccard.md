@@ -40,9 +40,27 @@ card.setOnSaved(new AstDescCard.SaveListener() {
 - 每次进编辑以当前值新建 AstDynamicForm（编辑中状态不污染展示值）；
 - 值取「已提交」口径——保存成功才落入 items/getValues。
 
-## V1 边界
+## 编辑控件类型与取消（V2）
 
-- 编辑控件恒 TEXT（SELECT/DATE 编辑 V2）；无取消钮（保存失败留编辑态，V2）；
+```java
+import org.swelement.composite.AstDescCard;
+import org.swelement.ui.AstDynamicForm;
+
+AstDescCard card = new AstDescCard("档案");
+card.setItems(
+        new AstDescCard.ItemSpec("类型").value("生产")
+                .editor(AstDynamicForm.InputType.SELECT).options("生产", "质检", "维修"),
+        new AstDescCard.ItemSpec("日期").value("2026-03-12").editor(AstDynamicForm.InputType.DATE));
+card.setEditing(true);
+card.cancelEditing();   // 丢弃未保存输入回浏览态（卡头取消钮，编辑态可见）
+```
+
+编辑控件默认 TEXT，可经 editor(InputType) 换 SELECT（配 options）/DATE 等全类型（映射
+AstDynamicForm.FieldSpec——校验机制不变）。
+
+## 边界
+
+- ~~SELECT/DATE 编辑、取消钮~~：批十四 V2 已内建；
 - 重复标签后写覆盖（getValues 即 map 语义）。
 
 ## 自检

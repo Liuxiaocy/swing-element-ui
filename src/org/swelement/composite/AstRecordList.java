@@ -653,6 +653,28 @@ public class AstRecordList extends AstContainerComponent {
         }
     }
 
+    // ==================== hover 行高亮（批十四 V2） ====================
+
+    /**
+     * hover 行高亮开关（默认 true——ProList 对齐；行 hover 时底色 fillBase）。
+     *
+     * @param b true 开启
+     */
+    public void setHighlightOnHover(boolean b) {
+        if (this.highlightOnHover == b) return;
+        this.highlightOnHover = b;
+        repaint();
+    }
+
+    /** @return hover 行高亮是否开启 */
+    public boolean isHighlightOnHover() { return highlightOnHover; }
+
+    /** 自检探针：直接置 hover 行（绕过鼠标事件；生产路径 = wrapRow 鼠标监听）。 */
+    void hoverProbe(int row) {
+        hoverRow = row;
+        repaint();
+    }
+
     // ==================== 渲染 ====================
 
     /**
@@ -673,6 +695,7 @@ public class AstRecordList extends AstContainerComponent {
         rowsPanel.removeAll();
         rowChecks.clear();
         selectAllCheck = null;
+        hoverRow = -1;
         restoreCrossPageChecks();   // 跨页模式：先建集快照，行构建时恢复勾选态（批十一）
         Theme t = theme();
         if (selectable && !currentRows.isEmpty()) {
@@ -686,6 +709,11 @@ public class AstRecordList extends AstContainerComponent {
         rowsPanel.revalidate();
         rowsPanel.repaint();
     }
+
+    /** hover 行高亮开关（默认 true——ProList 对齐；批十四 V2）。 */
+    private boolean highlightOnHover = true;
+    /** 当前 hover 行（页内行号；-1 = 无）。 */
+    private int hoverRow = -1;
 
     /** 跨页勾选恢复快照（restoreCrossPageChecks 建，buildDefaultRow 行勾选框初值用）。 */
     private java.util.Set<RecordSpec> pendingRestore;
@@ -718,6 +746,34 @@ public class AstRecordList extends AstContainerComponent {
     }
 
     /** 默认五要素行装配（custom renderer 优先）。 */
+    /** 行外包装：hover 底色（fillBase）+ 鼠标进出置 hoverRow（页内行号）。 */
+    private JComponent wrapRow(final JComponent inner, final int idx) {
+        JPanel wrap = new JPanel(new BorderLayout()) {
+            @Override protected void paintComponent(java.awt.Graphics g) {
+                if (highlightOnHover && hoverRow == idx) {
+                    g.setColor(theme().getFillBase());
+                    g.fillRect(0, 0, getWidth(), getHeight());
+                }
+                super.paintComponent(g);
+            }
+        };
+        wrap.setOpaque(false);
+        wrap.add(inner, BorderLayout.CENTER);
+        wrap.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override public void mouseEntered(java.awt.event.MouseEvent e) {
+                hoverRow = idx;
+                rowsPanel.repaint();
+            }
+            @Override public void mouseExited(java.awt.event.MouseEvent e) {
+                if (hoverRow == idx) {
+                    hoverRow = -1;
+                    rowsPanel.repaint();
+                }
+            }
+        });
+        return wrap;
+    }
+
     private JComponent buildRow(RecordSpec r, int idx, boolean last) {
         JComponent custom = rowRenderer == null ? null : rowRenderer.render(r, idx);
         JComponent row;
@@ -732,7 +788,7 @@ public class AstRecordList extends AstContainerComponent {
                 last ? BorderFactory.createEmptyBorder(0, 0, 0, 0)
                      : BorderFactory.createMatteBorder(0, 0, 1, 0, t.getBorderBase()),
                 BorderFactory.createEmptyBorder(sm, md, sm, md)));
-        return row;
+        return wrapRow(row, idx);
     }
 
     /** 默认行：[checkbox?] [avatar?] [标题+标签 / 描述×n] ←拉伸→ [extra] [actions]。 */
@@ -1090,6 +1146,30 @@ public class AstRecordList extends AstContainerComponent {
         setRecordFilter(null);
         assert getPagination().getTotalCount() == 3 && getRowCount() == 3 : "清空谓词恢复全量";
 
+        // ---- ⑧c hover 行高亮（批十四 V2）：fillBase 底 + 开关 ----
+        setSelectable(false);   // ⑪ 留下的选择态先关——首子件须是行包装件而非全选头
+        List<RecordSpec> hoverData = new ArrayList<RecordSpec>();
+        hoverData.add(new RecordSpec("H1"));
+        hoverData.add(new RecordSpec("H2"));
+        setData(hoverData);
+        assert isHighlightOnHover() : "默认开启（ProList 对齐）";
+        java.awt.Color fb = ThemeManager.getCurrent().getFillBase();
+        // 行包装件直渲（整树经 JScrollPane 离屏不铺开——子树单渲口径，AstSkeleton render 同法）
+        JComponent rowWrap = (JComponent) rowsPanel.getComponent(0);
+        rowWrap.setSize(320, 60);
+        rowWrap.doLayout();
+        hoverProbe(0);
+        int hot = countFillBase(renderSub(rowWrap), fb);
+        assert hot > 200 : "hover 行应有 fillBase 底色像素, got " + hot;
+        hoverProbe(-1);
+        int calm = countFillBase(renderSub(rowWrap), fb);
+        assert calm < hot / 2 : "取消 hover 底色应消退, " + calm + " vs " + hot;
+        setHighlightOnHover(false);
+        hoverProbe(0);
+        assert countFillBase(renderSub(rowWrap), fb) < hot / 2 : "开关关闭后无底色";
+        setHighlightOnHover(true);
+        hoverProbe(-1);
+
         // ---- ⑨ 双主题烟雾：两主题构建 + 离屏渲染无异常、行标签墨色非底色 ----
         String savedTheme = t.getName();
         try {
@@ -1110,6 +1190,30 @@ public class AstRecordList extends AstContainerComponent {
             ThemeManager.setCurrent(savedTheme);
         }
         assert savedTheme.equals(ThemeManager.getCurrent().getName()) : "自检应恢复主题现场";
+    }
+
+    /** 自检辅助：单组件离屏渲染（子树直渲，不经滚动链）。 */
+    private static java.awt.image.BufferedImage renderSub(JComponent c) {
+        java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(
+                Math.max(1, c.getWidth()), Math.max(1, c.getHeight()),
+                java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        java.awt.Graphics2D g = bi.createGraphics();
+        try { c.paint(g); } finally { g.dispose(); }
+        return bi;
+    }
+
+    /** 自检辅助：fillBase 近似色像素计数（±3）。 */
+    private static int countFillBase(java.awt.image.BufferedImage img, java.awt.Color fb) {
+        int n = 0;
+        for (int y = 0; y < img.getHeight(); y++) {
+            for (int x = 0; x < img.getWidth(); x++) {
+                int px = img.getRGB(x, y);
+                if (Math.abs(((px >> 16) & 0xFF) - fb.getRed()) <= 3
+                        && Math.abs(((px >> 8) & 0xFF) - fb.getGreen()) <= 3
+                        && Math.abs((px & 0xFF) - fb.getBlue()) <= 3) n++;
+            }
+        }
+        return n;
     }
 
     /** 自检辅助：收集行区勾选框（含全选头，按加入序）。 */

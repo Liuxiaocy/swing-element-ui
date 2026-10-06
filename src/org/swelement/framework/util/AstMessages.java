@@ -1787,7 +1787,8 @@ public final class AstMessages {
         DEFAULTS.put("section-card.collapse", "折叠");   // 批十 AstSectionCard（ProCard 对应）：折叠钮文案双态
         DEFAULTS.put("section-card.expand", "展开");
         DEFAULTS.put("desc-card.edit", "编辑");   // 批十三 AstDescCard（ProDescriptions 对应）：编辑钮文案双态
-        DEFAULTS.put("desc-card.save", "保存");   // 批九 AstRecordList（ProList 对应）：全选头文案
+        DEFAULTS.put("desc-card.save", "保存");
+        DEFAULTS.put("desc-card.cancel", "取消");   // 批十四 DescCard V2：取消编辑钮（编辑态可见）   // 批九 AstRecordList（ProList 对应）：全选头文案
         DEFAULTS.put("formlist.group-title", "{0} {1}");
         DEFAULTS.put("formlist.remove", "删除");
         DEFAULTS.put("masterview.load-error", "数据加载失败：{0}");
@@ -2409,6 +2410,11 @@ public final class AstMessages {
     /** i18n 批 31 新增键（12；2026-10-06 批十三收尾 demo：AstDescCard 描述卡
      *  （ProDescriptions 对应）聚合分类一节——component/keywords + section/hint +
      *  卡标题/四字段标签·值 + 保存通知两键）。 */
+    /** i18n 批 32 新增键（1；2026-10-06 批十四 V2 体验清偿——DescCard 取消编辑钮；hover/split 无键）。 */
+    private static final String[] BATCH32_KEYS = {
+        "desc-card.cancel",
+    };
+
     private static final String[] BATCH31_KEYS = {
         "demo.component.desc-card", "demo.keywords.desc-card",
         "demo.desc-card.section", "demo.desc-card.hint",
@@ -2983,6 +2989,9 @@ public final class AstMessages {
         for (String k : BATCH31_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 31 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH32_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 32 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -3079,6 +3088,9 @@ public final class AstMessages {
         }
         for (String k : BATCH31_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 31 键不得为空串: " + k;
+        }
+        for (String k : BATCH32_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 32 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {

@@ -88,7 +88,7 @@ RecordLoader 签名含 filterParams 第三参（`load(page, pageSize, filterPara
 ## 边界
 
 - ~~跨页选择 / 过滤通道~~：批十一 V2 已内建（见上节）——getCheckedIndices 仍为页内行号口径；
-- 无 hover 行高亮；
+- ~~无 hover 行高亮~~：批十四 V2 已内建（默认开，fillBase 行底色，`setHighlightOnHover` 可关）；
 - 内存模式过滤不消费 filterParams（字段异构，经 setRecordFilter 谓词自定义）。
 
 ## 自检

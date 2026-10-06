@@ -59,13 +59,14 @@
 
 - **[AstDescCard](../components/desccard.md)** — 描述卡（ProDescriptions 对应）：键值 ItemSpec
   schema + 浏览（AstDescriptions 列数可配）↔编辑（AstDynamicForm 必填校验白得）切换；保存
-  落值+SaveListener 回调，失败留编辑态；值取已提交口径。
+  落值+SaveListener 回调，失败留编辑态；值取已提交口径；编辑控件类型可选
+  （批十四 V2 SELECT/DATE 等）+ 取消编辑。
 
 ### 批十：ProComponents 对齐续（AstSectionCard）
 
 - **[AstSectionCard](../components/sectioncard.md)** — 区块卡（ProCard 对应）：AstCard 壳 +
   折叠（批十二 V2 展开动画——collapse 通道随进度收缩；钮文案双态）+ 页签体（AstTabs 逐页装配）+
-  加载覆盖（AstSkeleton，循环仅加载期间）+ 头部附加区 + split 分栏（批十二 V2，AstSplit）；
+  加载覆盖（AstSkeleton，循环仅加载期间）+ 头部附加区 + split 分栏（批十二 V2，AstSplit；批十四垂直方向）；
   三内容模式互斥后设生效。
 
 ### 批九：ProComponents 对齐续（AstRecordList）
@@ -73,7 +74,8 @@
 - **[AstRecordList](../components/recordlist.md)** — 记录列表（ProList 对应）：RecordSpec 五要素富行
   （头像/标题+标签/描述/元信息/操作）+ 数据双模式（内存分页 / RecordLoader 异步 + 在途作废）+
   选择（全选头防反馈环；批十一 V2 跨页勾选持久）+ 加载态（AstSkeleton 协同，循环仅加载期间运行）
-  + 过滤通道（setFilterParams 直通 loader / setRecordFilter 内存谓词）+ setRowRenderer 逃生舱。
+  + 过滤通道（setFilterParams 直通 loader / setRecordFilter 内存谓词）+ hover 行高亮
+  （批十四 V2，默认开）+ setRowRenderer 逃生舱。
 
 ### 批七：ProComponents 对齐（ShellPage/FormList/FormDrawer）
 

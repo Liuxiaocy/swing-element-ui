@@ -194,12 +194,33 @@ public class AstSectionCard extends AstContainerComponent {
             throw new IllegalArgumentException("split parts must not be null");
         }
         this.splitBody = new AstSplit(first, second);
+        this.splitBody.setOrientation(splitOrientation);
         this.tabs = null;
         this.tabHosts.clear();
         this.content = null;
         applyMode();
         return this;
     }
+
+    /**
+     * split 方向（批十四 V2）：{@code javax.swing.JSplitPane.HORIZONTAL_SPLIT}（默认）/
+     * {@code VERTICAL_SPLIT}——分栏态即时生效，并记忆供下次 setSplit 套用。
+     *
+     * @param orientation 两常量之一，其它值抛 IllegalArgumentException
+     */
+    public void setSplitOrientation(int orientation) {
+        if (orientation != javax.swing.JSplitPane.HORIZONTAL_SPLIT
+                && orientation != javax.swing.JSplitPane.VERTICAL_SPLIT) {
+            throw new IllegalArgumentException("orientation must be HORIZONTAL_SPLIT or VERTICAL_SPLIT");
+        }
+        this.splitOrientation = orientation;
+        if (splitBody != null) splitBody.setOrientation(orientation);
+        revalidate();
+        repaint();
+    }
+
+    /** @return split 方向（当前生效/记忆值） */
+    public int getSplitOrientation() { return splitOrientation; }
 
     /** @return 页签数（单内容模式 0） */
     public int getTabCount() {
@@ -235,6 +256,8 @@ public class AstSectionCard extends AstContainerComponent {
 
     /** split 分栏体（setSplit 后非 null；第三内容模式）。 */
     private AstSplit splitBody;
+    /** split 方向（默认水平；批十四 V2 垂直清偿——记忆位，setSplit 时套用/在分栏态即时生效）。 */
+    private int splitOrientation = javax.swing.JSplitPane.HORIZONTAL_SPLIT;
 
     /** 折叠动画容器实例（自检进度断言用）。 */
     private JComponent bodyWrapComp;
@@ -572,6 +595,18 @@ public class AstSectionCard extends AstContainerComponent {
         assert threw : "setSplit(·,null) 应 IAE";
         splitCard.setContent(new javax.swing.JLabel("BACK"));
         assert findDescendant(splitCard, AstSplit.class) == null : "单内容后分栏体移除";
+        // 垂直分栏（批十四 V2）：记忆位 + 即时生效 + IAE
+        AstSectionCard vs = new AstSectionCard("垂直");
+        vs.setSplit(new javax.swing.JLabel("上"), new javax.swing.JLabel("下"));
+        assert vs.getSplitOrientation() == javax.swing.JSplitPane.HORIZONTAL_SPLIT : "默认水平";
+        vs.setSplitOrientation(javax.swing.JSplitPane.VERTICAL_SPLIT);
+        assert vs.getSplitOrientation() == javax.swing.JSplitPane.VERTICAL_SPLIT : "切垂直";
+        AstSplit vsBody = findDescendant(vs, AstSplit.class);
+        assert vsBody != null && vsBody.getOrientation() == javax.swing.JSplitPane.VERTICAL_SPLIT
+                : "分栏体即时生效垂直";
+        threw = false;
+        try { vs.setSplitOrientation(999); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "非法方向值应 IAE";
 
         // ---- ⑧ 双主题烟雾：构建 + 离屏渲染无异常 ----
         String savedTheme = ThemeManager.getCurrent().getName();

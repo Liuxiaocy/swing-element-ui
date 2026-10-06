@@ -54,7 +54,9 @@ card.setCollapsible(true);
 card.setCollapsed(true);   // 动画收缩；setCollapsed(false) 动画展开
 ```
 
-setSplit 为第三内容模式（与 setContent/setTabs 互斥、后设生效；V2 仅水平方向，垂直 V3 申报）。
+setSplit 为第三内容模式（与 setContent/setTabs 互斥、后设生效）；方向经
+`setSplitOrientation(javax.swing.JSplitPane.VERTICAL_SPLIT)` 切上下分栏（分栏态即时生效并记忆，
+批十四 V2）。
 
 ## 视觉与实现
 
@@ -66,7 +68,7 @@ setSplit 为第三内容模式（与 setContent/setTabs 互斥、后设生效；
 ## 边界
 
 - ~~折叠展开动画 / split 分栏~~：批十二 V2 已内建（见上节）；
-- split 仅水平方向（垂直 V3 申报）；页签内容不支持关闭页。
+- ~~split 仅水平~~：批十四 V2 已支持垂直；页签内容不支持关闭页。
 
 ## 自检
 
