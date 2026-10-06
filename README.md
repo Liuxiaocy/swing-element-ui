@@ -153,7 +153,6 @@ java -ea -cp out org.swelement.ui.AstPagination
 | Select 选择器 | [文档](docs/components/select.md) | Showcase·表单 |
 | ShellPage 工作台壳 | [文档](docs/components/shellpage.md) | Showcase·聚合组件 |
 | Skeleton 骨架屏 | [文档](docs/components/skeleton.md) | Showcase·反馈 |
-| Skeleton 骨架屏（组合） | [文档](docs/components/skeleton-composite.md) | Showcase·聚合组件 |
 | Slider 滑块 | [文档](docs/components/slider.md) | Showcase·表单 |
 | Sparkline 迷你图 | [文档](docs/components/sparkline.md) | Showcase·图表 |
 | SpcAnalysisPage SPC 分析页 | [文档](docs/components/spcanalysispage.md) | Showcase·聚合组件 |

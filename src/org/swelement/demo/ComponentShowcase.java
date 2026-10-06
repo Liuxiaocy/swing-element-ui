@@ -28,8 +28,6 @@ import org.swelement.composite.AstFormList;
 import org.swelement.composite.AstKpiBoard;
 import org.swelement.composite.AstMasterDetailView;
 import org.swelement.composite.AstShellPage;
-// 注：组合层 AstSkeleton 不再单类型 import——与基础件 ui.AstSkeleton 同名（批七合并 2026-10-05），
-// demoSkeletonComposite 内改用全限定名；ui 侧 import 见下方基础件导入区。
 import org.swelement.composite.AstSpcAnalysisPage;
 import org.swelement.composite.AstTraceabilityView;
 import org.swelement.composite.AstWorkOrderReportPage;
@@ -877,10 +875,8 @@ public class ComponentShowcase {
         // 批七收尾（2026-10-05）：工作台壳 + 骨架屏 + 动态字段组 + 抽屉表单四节
         reg(CAT_COMPOSITE, "AstShellPage", AstMessages.get("demo.component.shellpage"), AstMessages.get("demo.keywords.shellpage"),
                 new Supplier<JComponent>() { public JComponent get() { return demoShellPage(); } });
-        // 组合层骨架屏注册名带（组合）后缀：与基础件 ui.AstSkeleton 同名避让（远端 3c3c4aa 已落地，
-        // 组件名唯一性断言 + findEntry/navPositions 按名索引均要求区分；2026-10-05 批七合并）
-        reg(CAT_COMPOSITE, "AstSkeleton（组合）", AstMessages.get("demo.component.skeleton-composite"), AstMessages.get("demo.keywords.skeleton-composite"),
-                new Supplier<JComponent>() { public JComponent get() { return demoSkeletonComposite(); } });
+        // 批八（2026-10-06）：双骨架统一为单组件 ui.AstSkeleton（八型 + 双风格 + setActive），
+        // 组合层 AstSkeleton 撤除——聚合分类骨架条目随之移除，骨架屏归反馈分类（CAT_FEEDBACK）
         reg(CAT_COMPOSITE, "AstFormList", AstMessages.get("demo.component.formlist"), AstMessages.get("demo.keywords.formlist"),
                 new Supplier<JComponent>() { public JComponent get() { return demoFormList(); } });
         reg(CAT_COMPOSITE, "AstFormDrawer", AstMessages.get("demo.component.formdrawer"), AstMessages.get("demo.keywords.formdrawer"),
@@ -5154,67 +5150,6 @@ public class ComponentShowcase {
     }
 
     /**
-     * 聚合组件页（AstSkeleton 骨架屏，组合层 composite 包，批七收尾 2026-10-05）：
-     * 六型各一（TEXT(3)/TITLE/AVATAR/CARD/TABLE(4)/LIST(3)）+「显示骨架 / 显示数据」
-     * 按钮对——同一区域 CardLayout 双卡互换（TABLE 骨架 ↔ 设备清单真内容），加载
-     * 占位语义演示（数据未就绪占位、就绪后业务方换装）。
-     * 2026-10-05 批七合并：类引用改全限定——基础件 ui.AstSkeleton（远端 3c3c4aa）与本
-     * 组合层类同名，单类型 import 二选一（保留 ui 侧），本方法内走 FQCN。
-     */
-    private static JComponent demoSkeletonComposite() {
-        JComponent kinds = row(null,
-                org.swelement.composite.AstSkeleton.of(org.swelement.composite.AstSkeleton.Kind.TEXT, 3),
-                org.swelement.composite.AstSkeleton.of(org.swelement.composite.AstSkeleton.Kind.TITLE, 1),
-                org.swelement.composite.AstSkeleton.of(org.swelement.composite.AstSkeleton.Kind.AVATAR, 1),
-                org.swelement.composite.AstSkeleton.of(org.swelement.composite.AstSkeleton.Kind.CARD, 3),
-                org.swelement.composite.AstSkeleton.of(org.swelement.composite.AstSkeleton.Kind.TABLE, 4),
-                org.swelement.composite.AstSkeleton.of(org.swelement.composite.AstSkeleton.Kind.LIST, 3));
-        final JPanel host = new JPanel(new CardLayout());
-        host.setOpaque(false);
-        host.add(org.swelement.composite.AstSkeleton.of(org.swelement.composite.AstSkeleton.Kind.TABLE, 4), "skeleton");
-        host.add(skeletonRealData(), "data");
-        final AstButton skelBtn = new AstButton(AstMessages.get("demo.skeleton.to-skeleton"));
-        skelBtn.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent e) {
-                ((CardLayout) host.getLayout()).show(host, "skeleton");
-            }
-        });
-        final AstButton dataBtn = new AstButton(AstMessages.get("demo.skeleton.to-data"), AstButton.Type.PRIMARY, false);
-        dataBtn.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent e) {
-                ((CardLayout) host.getLayout()).show(host, "data");
-            }
-        });
-        JPanel p = vstack();
-        p.add(section(AstMessages.get("demo.skeleton.composite-section"),
-                row(null, lblWrap(AstMessages.get("demo.skeleton.hint-kinds"))),
-                kinds,
-                row(null, lbl(AstMessages.get("demo.skeleton.hint-pulse"))),
-                row(null, lblWrap(AstMessages.get("demo.skeleton.hint-toggle"))),
-                row(null, host),
-                row(AstMessages.get("demo.common.ops"), skelBtn, dataBtn)
-        ));
-        return p;
-    }
-
-    /** 骨架屏演示真内容卡：设备清单（标题 + 三行数据标签；四边距 spaceMd 与 TABLE
-     *  骨架内边距同 token，互换时视觉对位）。 */
-    private static JComponent skeletonRealData() {
-        int pad = Space.MD.resolve(ThemeManager.getCurrent());
-        JPanel p = new JPanel(new GridLayout(0, 1, 0, Space.SM.resolve(ThemeManager.getCurrent())));
-        p.setOpaque(false);
-        p.setBorder(new EmptyBorder(pad, pad, pad, pad));
-        JLabel title = lbl(AstMessages.get("demo.skeleton.data-title"));
-        title.setFont(ThemeManager.getCurrent().getFontBase().deriveFont(Font.BOLD));
-        title.setForeground(ThemeManager.getCurrent().getTextPrimary());
-        p.add(title);
-        p.add(lbl(AstMessages.get("demo.skeleton.data-row-1")));
-        p.add(lbl(AstMessages.get("demo.skeleton.data-row-2")));
-        p.add(lbl(AstMessages.get("demo.skeleton.data-row-3")));
-        return p;
-    }
-
-    /**
      * 聚合组件页（AstFormList 动态字段组，组合层 composite 包，批七收尾 2026-10-05）：
      * 「联系方式」组（类型 SELECT + 号码 TEXT 必填）；setValues 预填 2 组（演示编辑
      * 回填）；底部「添加」/ 组头「删除」实操（删除后序号自动重排 1..N）；「收集值」
@@ -6097,20 +6032,28 @@ public class ComponentShowcase {
         return p;
     }
 
-    /** 骨架屏页（AstSkeleton）：四形态静态展示 + setActive 加载切换（content 淡入）+ 扫光开关。 */
+    /** 骨架屏页（AstSkeleton 批八统一件）：八型各一 + setActive 加载切换（200ms 交叉淡化）
+     *  + 动画总开关 + SHIMMER/PULSE 双风格切换。 */
     private static JComponent demoSkeleton() {
         JPanel p = vstack();
-        // ① 四种形态：段落（默认 3 行）/ 头像（圆 + 两行）/ 图片 / 按钮
+        // ① 八型各一：文本条（AntD 收尾比）/ 标题条 / 头像圆 / 卡片壳 / 图片 / 按钮 / 表格 / 列表行
         p.add(section(AstMessages.get("demo.skeleton.section"),
-                row(null, fixed(new AstSkeleton(AstSkeleton.Shape.PARAGRAPH), 220, 72),
-                        fixed(new AstSkeleton(AstSkeleton.Shape.AVATAR), 216, 44),
-                        fixed(new AstSkeleton(AstSkeleton.Shape.IMAGE), 160, 120),
-                        fixed(new AstSkeleton(AstSkeleton.Shape.BUTTON), 80, 32))
+                row(null, lblWrap(AstMessages.get("demo.skeleton.hint-kinds"))),
+                row(null,
+                        fixed(AstSkeleton.of(AstSkeleton.Kind.TEXT, 3), 250, 140),
+                        fixed(AstSkeleton.of(AstSkeleton.Kind.TITLE, 2), 250, 110),
+                        fixed(AstSkeleton.of(AstSkeleton.Kind.AVATAR, 1), 70, 70),
+                        fixed(AstSkeleton.of(AstSkeleton.Kind.CARD, 3), 290, 240)),
+                row(null,
+                        fixed(AstSkeleton.of(AstSkeleton.Kind.IMAGE, 1), 250, 170),
+                        fixed(AstSkeleton.of(AstSkeleton.Kind.BUTTON, 1), 112, 70),
+                        fixed(AstSkeleton.of(AstSkeleton.Kind.TABLE, 4), 330, 320),
+                        fixed(AstSkeleton.of(AstSkeleton.Kind.LIST, 3), 290, 260)),
+                row(null, lblWrap(AstMessages.get("demo.skeleton.hint-anim")))
         ));
 
-        // ② 加载切换：段落 5 行（末行收窄），setActive(false) 骨架淡出、真实内容卡淡入
-        final AstSkeleton sk = new AstSkeleton();
-        sk.setRows(5);
+        // ② 加载切换：TABLE(5) 骨架 ↔ 设备状态卡——setActive(false) 骨架淡出、content 淡入
+        final AstSkeleton sk = AstSkeleton.of(AstSkeleton.Kind.TABLE, 5);
         AstCard real = new AstCard(AstMessages.get("demo.skeleton.title"));
         JPanel rc = new JPanel(new GridLayout(2, 1, 0, 4));
         rc.setOpaque(false);
@@ -6119,11 +6062,13 @@ public class ComponentShowcase {
         real.setContent(rc);
         sk.setContent(real);
         p.add(section(AstMessages.get("demo.skeleton.switch-section"),
-                row(null, fixed(sk, 300, 150),
+                row(null, fixed(sk, 330, 260),
                         trigger(AstMessages.get("demo.skeleton.start"), new Runnable() { public void run() { sk.setActive(true); } }),
                         trigger(AstMessages.get("demo.skeleton.stop"), new Runnable() { public void run() { sk.setActive(false); } }),
                         trigger(AstMessages.get("demo.skeleton.anim-on"), new Runnable() { public void run() { sk.setAnimated(true); } }),
-                        trigger(AstMessages.get("demo.skeleton.anim-off"), new Runnable() { public void run() { sk.setAnimated(false); } }))
+                        trigger(AstMessages.get("demo.skeleton.anim-off"), new Runnable() { public void run() { sk.setAnimated(false); } }),
+                        trigger(AstMessages.get("demo.skeleton.style-shimmer"), new Runnable() { public void run() { sk.setAnimationStyle(AstSkeleton.AnimationStyle.SHIMMER); } }),
+                        trigger(AstMessages.get("demo.skeleton.style-pulse"), new Runnable() { public void run() { sk.setAnimationStyle(AstSkeleton.AnimationStyle.PULSE); } }))
         ));
 
         // ---- 展示矩阵 rollout 批 2：明暗对照（静态灰块形态，快照捕获期全局动画禁用即静态块）----
@@ -6133,12 +6078,12 @@ public class ComponentShowcase {
         return p;
     }
 
-    /** 明暗对照单元（AstSkeleton 页）：段落 + 头像两枚骨架。 */
+    /** 明暗对照单元（AstSkeleton 页）：文本条 + 列表行两枚骨架。 */
     private static JComponent skeletonCompareUnit() {
         JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
         u.setOpaque(false);
-        u.add(fixed(new AstSkeleton(AstSkeleton.Shape.PARAGRAPH), 200, 72));
-        u.add(fixed(new AstSkeleton(AstSkeleton.Shape.AVATAR), 200, 44));
+        u.add(fixed(AstSkeleton.of(AstSkeleton.Kind.TEXT, 3), 210, 140));
+        u.add(fixed(AstSkeleton.of(AstSkeleton.Kind.LIST, 2), 220, 180));
         return u;
     }
 
@@ -8128,8 +8073,9 @@ public class ComponentShowcase {
                             {"AstDescriptions", "描述列表"}, {"AstUpload", "上传"},
                             {"AstContextMenu", "右键"}, {"AstScanField", "扫码"},
                             {"AstSearchInput", "搜索框"}, {"AstSearchInput", "回车"},
-                            // AstSkeleton（2026-10-03）：骨架屏新组件关键词可检出
+                            // AstSkeleton（2026-10-03 入册；2026-10-06 批八统一双骨架——八型+双风格关键词可检出）
                             {"AstSkeleton", "骨架屏"}, {"AstSkeleton", "扫光"},
+                            {"AstSkeleton", "呼吸"}, {"AstSkeleton", "TABLE"},
                             // AstTreeSelect（2026-10-03）：树形选择新组件关键词可检出
                             {"AstTreeSelect", "树形选择"}, {"AstTreeSelect", "下拉树"},
                             {"AstDynamicForm", "动态表单"}, {"AstWizard", "向导"},
@@ -8149,10 +8095,9 @@ public class ComponentShowcase {
                             {"AstWorkOrderReportPage", "报工"}, {"AstWorkOrderReportPage", "工位"},
                             {"AstBomExplorerView", "BOM"}, {"AstBomExplorerView", "物料清单"},
                             {"AstTraceabilityView", "追溯"}, {"AstTraceabilityView", "谱系"},
-                            // 组合层批七收尾 demo（2026-10-05）：工作台壳/骨架屏/动态字段组/抽屉表单四 Entry 关键词可检出
-                            //（骨架屏组合层 Entry 注册名带（组合）后缀，与基础件 ui.AstSkeleton 避让）
+                            // 组合层批七收尾 demo（2026-10-05）：工作台壳/动态字段组/抽屉表单 Entry 关键词可检出
+                            //（骨架屏条目批八双骨架统一后归反馈分类，风格关键词检出见反馈分类段）
                             {"AstShellPage", "工作台"}, {"AstShellPage", "折叠"},
-                            {"AstSkeleton（组合）", "骨架"}, {"AstSkeleton（组合）", "占位"},
                             {"AstFormList", "字段组"}, {"AstFormList", "联系方式"},
                             {"AstFormDrawer", "抽屉"}, {"AstFormDrawer", "校验"},
                     };
@@ -8186,8 +8131,7 @@ public class ComponentShowcase {
                     buildMenu("工作台壳");
                     assert navPositions.containsKey("AstShellPage") : "搜索「工作台壳」应命中 AstShellPage（聚合组件分类）";
                     buildMenu("骨架屏");
-                    assert navPositions.containsKey("AstSkeleton") : "搜索「骨架屏」应命中 AstSkeleton（反馈分类）";
-                    assert navPositions.containsKey("AstSkeleton（组合）") : "搜索「骨架屏」应命中 AstSkeleton（组合）（聚合组件分类）";
+                    assert navPositions.containsKey("AstSkeleton") : "搜索「骨架屏」应命中 AstSkeleton（反馈分类，批八统一件）";
                     buildMenu("动态字段组");
                     assert navPositions.containsKey("AstFormList") : "搜索「动态字段组」应命中 AstFormList（聚合组件分类）";
                     buildMenu("抽屉表单");
