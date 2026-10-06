@@ -25,6 +25,7 @@ import org.swelement.composite.AstFilterBar;
 import org.swelement.composite.AstFormDialog;
 import org.swelement.composite.AstFormDrawer;
 import org.swelement.composite.AstRecordList;
+import org.swelement.composite.AstAndonBoard;
 import org.swelement.composite.AstApprovalView;
 import org.swelement.composite.AstDescCard;
 import org.swelement.composite.AstSectionCard;
@@ -897,6 +898,9 @@ public class ComponentShowcase {
         // 批十六（2026-10-06）：AstApprovalView 审批视图（新场景）
         reg(CAT_COMPOSITE, "AstApprovalView", AstMessages.get("demo.component.approval"), AstMessages.get("demo.keywords.approval"),
                 new Supplier<JComponent>() { public JComponent get() { return demoApprovalView(); } });
+        // 批十七（2026-10-06）：AstAndonBoard 安灯看板（新场景）
+        reg(CAT_COMPOSITE, "AstAndonBoard", AstMessages.get("demo.component.andon"), AstMessages.get("demo.keywords.andon"),
+                new Supplier<JComponent>() { public JComponent get() { return demoAndonBoard(); } });
 
         // ---------- 布局 ----------
         // 布局体系（P1 原语 + P2 结构/模板）实景页：一页四节由 AstSection 组织——
@@ -5347,6 +5351,49 @@ public class ComponentShowcase {
     }
 
     /**
+     * 聚合组件页（AstAndonBoard 安灯看板，新场景批十七 2026-10-06）：一号产线四呼叫
+     * （设备/质量/物料/求助各一）——统计头随流转刷新；行内操作（响应→解决/升级）实操，
+     * 非法迁移拒绝（终态无钮）；状态过滤按钮（待响应视图 ↔ 全量）。
+     */
+    private static JComponent demoAndonBoard() {
+        final AstAndonBoard board = new AstAndonBoard(AstMessages.get("demo.andon.title"));
+        final AstAndonBoard.AndonCall c1 = new AstAndonBoard.AndonCall(
+                AstAndonBoard.CallType.EQUIPMENT, "T3").line("L1")
+                .reporter(AstMessages.get("demo.approval.actor-1")).time("14:02")
+                .description(AstMessages.get("demo.andon.d1"));
+        final AstAndonBoard.AndonCall c2 = new AstAndonBoard.AndonCall(
+                AstAndonBoard.CallType.QUALITY, "T4").line("L1")
+                .reporter(AstMessages.get("demo.approval.actor-2")).time("14:11")
+                .description(AstMessages.get("demo.andon.d2"));
+        final AstAndonBoard.AndonCall c3 = new AstAndonBoard.AndonCall(
+                AstAndonBoard.CallType.MATERIAL, "T5").line("L1")
+                .reporter(AstMessages.get("demo.approval.actor-3")).time("14:25");
+        final AstAndonBoard.AndonCall c4 = new AstAndonBoard.AndonCall(
+                AstAndonBoard.CallType.HELP, "T6").line("L1")
+                .reporter(AstMessages.get("demo.approval.actor-1")).time("14:30");
+        board.setCalls(c1, c2, c3, c4);
+        board.setOnCallChanged(new AstAndonBoard.CallListener() {
+            public void onCallChanged(AstAndonBoard.AndonCall call,
+                    AstAndonBoard.CallStatus from, AstAndonBoard.CallStatus to) {
+                AstNotification.info(AstMessages.get("demo.andon.changed"),
+                        AstMessages.getFmt("demo.andon.echo", call.getStation(), to.name()));
+            }
+        });
+        JPanel p = vstack();
+        p.add(section(AstMessages.get("demo.andon.section"),
+                row(null, lblWrap(AstMessages.get("demo.andon.hint"))),
+                row(null, fixed(board, 640, 360),
+                        trigger(AstMessages.get("demo.andon.filter-open"), new Runnable() { public void run() {
+                            board.statusFilter(AstAndonBoard.CallStatus.OPEN);
+                        } }),
+                        trigger(AstMessages.get("demo.andon.filter-all"), new Runnable() { public void run() {
+                            board.statusFilter((AstAndonBoard.CallStatus[]) null);
+                        } }))
+        ));
+        return p;
+    }
+
+    /**
      * 聚合组件页（AstApprovalView 审批视图，新场景批十六 2026-10-06）：工单报工审批——
      * 记录时间线（五种动作节点色）+ 待审批状态徽标 + 意见/同意/驳回实操（驳回空意见被门禁
      * 拦下红字提示；通过后业务驱动状态翻转、操作区收起）。
@@ -8275,6 +8322,8 @@ public class ComponentShowcase {
                             {"AstDescCard", "描述卡"}, {"AstDescCard", "编辑"},
                             // 组合层批十六（2026-10-06）：审批视图 Entry 关键词可检出
                             {"AstApprovalView", "审批"}, {"AstApprovalView", "驳回"},
+                            // 组合层批十七（2026-10-06）：安灯看板 Entry 关键词可检出
+                            {"AstAndonBoard", "安灯"}, {"AstAndonBoard", "升级"},
                     };
                     for (String[] hit : newEntryHits) {
                         Entry ne = findEntry(hit[0]);
@@ -8319,6 +8368,8 @@ public class ComponentShowcase {
                     assert navPositions.containsKey("AstDescCard") : "搜索「描述卡」应命中 AstDescCard（聚合组件分类）";
                     buildMenu("审批");
                     assert navPositions.containsKey("AstApprovalView") : "搜索「审批」应命中 AstApprovalView（聚合组件分类）";
+                    buildMenu("安灯");
+                    assert navPositions.containsKey("AstAndonBoard") : "搜索「安灯」应命中 AstAndonBoard（聚合组件分类）";
                     buildMenu("");                         // 恢复全量导航键（⑤ 重建菜单会再次覆盖）
 
                     // ---- ② 根骨架 + 宿主窗口（ProgressOverlay 需要 JLayeredPane 祖先）----

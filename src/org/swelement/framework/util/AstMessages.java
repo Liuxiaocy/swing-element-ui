@@ -448,6 +448,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.section-card", "区块卡");
         DEFAULTS.put("demo.component.desc-card", "描述卡");
         DEFAULTS.put("demo.component.approval", "审批视图");
+        DEFAULTS.put("demo.component.andon", "安灯看板");
         DEFAULTS.put("demo.component.formlist", "动态字段组");
         DEFAULTS.put("demo.component.funnel", "漏斗图");
         DEFAULTS.put("demo.component.gantt", "甘特图");
@@ -947,6 +948,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.form", "form 表单 校验 validate rule");
         DEFAULTS.put("demo.keywords.formdialog", "form dialog 弹窗表单 校验 提交 异步 回填 保窗");
         DEFAULTS.put("demo.keywords.formdrawer", "form drawer DrawerForm 抽屉表单 抽屉 滑出 编辑 校验 Esc setWidth setAsync");
+        DEFAULTS.put("demo.keywords.andon", "andon 安灯 呼叫 设备故障 质量异常 物料短缺 求助 响应 解决 升级 AndonCall respond resolve escalate statusFilter");
         DEFAULTS.put("demo.keywords.approval", "approval 审批 审批流 时间线 同意 驳回 退回 转交 报工审批 ApprovalRecord setStatus ActionListener");
         DEFAULTS.put("demo.keywords.desc-card", "desc card 描述卡 详情 键值 编辑 保存 ProDescriptions ItemSpec setEditing getValues SaveListener");
         DEFAULTS.put("demo.keywords.section-card", "section card 区块卡 折叠 页签 ProCard collapsible tabs loading setTabs setTabContent setCollapsible addExtra");
@@ -1385,6 +1387,15 @@ public final class AstMessages {
         DEFAULTS.put("demo.approval.actor-3", "王五");
         DEFAULTS.put("demo.approval.c1", "数量与工时凭证不符，退回补充");
         DEFAULTS.put("demo.approval.echo", "已记录：{0}");
+        DEFAULTS.put("demo.andon.section", "安灯看板（新场景：统计头 + 呼叫行〔类型/状态双标签 + 行内响应/解决/升级〕——非法迁移拒绝、终态无钮；状态过滤视图）");
+        DEFAULTS.put("demo.andon.hint", "流转矩阵：待响应→处理中/已升级；处理中→已解决/已升级；终态不可再迁移（API 返回 false 不回调）；统计头恒全量、过滤仅影响行视图");
+        DEFAULTS.put("demo.andon.title", "一号产线 安灯");
+        DEFAULTS.put("demo.andon.d1", "主轴异响，请求设备维修");
+        DEFAULTS.put("demo.andon.d2", "外观批退率超阈值");
+        DEFAULTS.put("demo.andon.changed", "呼叫状态变更");
+        DEFAULTS.put("demo.andon.echo", "{0} → {1}");
+        DEFAULTS.put("demo.andon.filter-open", "仅看待响应");
+        DEFAULTS.put("demo.andon.filter-all", "看全部");
         DEFAULTS.put("demo.skeleton.hint-kinds", "八型各一：TEXT(N) 文本条（AntD 100/100/60/60/30 收尾比）/ TITLE 标题条（50% 宽）/ AVATAR 单圆 / CARD 卡片壳 / IMAGE 图片块 / BUTTON 按钮块 / TABLE(N) 表头 + 斑马行 / LIST(N) 头像 + 双条；行数经 of(Kind, rows) 或 setRows 调整（AVATAR/IMAGE/BUTTON 不参与行数几何）");
         DEFAULTS.put("demo.skeleton.hint-anim", "动画双风格：SHIMMER 扫光带（默认，1500ms 周期）/ PULSE 呼吸（alpha 0.55↔1.0 往返）；setAnimated 总开关；宿主隐藏零帧驱动；setActive(false) 骨架↔内容 200ms 交叉淡化");
         DEFAULTS.put("demo.skeleton.style-shimmer", "扫光 shimmer");
@@ -1811,7 +1822,21 @@ public final class AstMessages {
         DEFAULTS.put("approval.comment-label", "审批意见");
         DEFAULTS.put("approval.comment-required", "驳回时必须填写意见");
         DEFAULTS.put("approval.btn-approve", "同意");
-        DEFAULTS.put("approval.btn-reject", "驳回");   // 批十四 DescCard V2：取消编辑钮（编辑态可见）   // 批九 AstRecordList（ProList 对应）：全选头文案
+        DEFAULTS.put("approval.btn-reject", "驳回");
+        // 安灯呼叫（AstAndonBoard，批十七）
+        DEFAULTS.put("andon.type.equipment", "设备故障");
+        DEFAULTS.put("andon.type.quality", "质量异常");
+        DEFAULTS.put("andon.type.material", "物料短缺");
+        DEFAULTS.put("andon.type.help", "求助");
+        DEFAULTS.put("andon.status.open", "待响应");
+        DEFAULTS.put("andon.status.responding", "处理中");
+        DEFAULTS.put("andon.status.resolved", "已解决");
+        DEFAULTS.put("andon.status.escalated", "已升级");
+        DEFAULTS.put("andon.btn-respond", "响应");
+        DEFAULTS.put("andon.btn-resolve", "解决");
+        DEFAULTS.put("andon.btn-escalate", "升级");
+        DEFAULTS.put("andon.summary", "呼叫统计：待响应 {0} · 处理中 {1} · 已解决 {2} · 已升级 {3}");
+        DEFAULTS.put("andon.responder-fmt", "响应人：{0}");   // 批十四 DescCard V2：取消编辑钮（编辑态可见）   // 批九 AstRecordList（ProList 对应）：全选头文案
         DEFAULTS.put("formlist.group-title", "{0} {1}");
         DEFAULTS.put("formlist.remove", "删除");
         DEFAULTS.put("masterview.load-error", "数据加载失败：{0}");
@@ -2442,6 +2467,25 @@ public final class AstMessages {
      *  状态三/动作五/意见标签/驳回必填提示/同意驳回双钮，demo 键随 demo 节批入账）。 */
     /** i18n 批 34 新增键（10；2026-10-06 批十六收尾 demo：AstApprovalView 审批视图
      *  聚合分类一节——component/keywords + section/hint + 单号/三审批人/退回意见/回显）。 */
+    /** i18n 批 35 新增键（13；2026-10-06 批十七 AstAndonBoard 安灯呼叫〔新场景〕——
+     *  类型四/状态四/操作三钮/统计行/响应人回显，demo 键随 demo 节批入账）。 */
+    /** i18n 批 36 新增键（11；2026-10-06 批十七收尾 demo：AstAndonBoard 安灯看板
+     *  聚合分类一节——component/keywords + section/hint + 单号/两描述/变更通知/回显/过滤双钮）。 */
+    private static final String[] BATCH36_KEYS = {
+        "demo.component.andon", "demo.keywords.andon",
+        "demo.andon.section", "demo.andon.hint",
+        "demo.andon.title", "demo.andon.d1", "demo.andon.d2",
+        "demo.andon.changed", "demo.andon.echo",
+        "demo.andon.filter-open", "demo.andon.filter-all",
+    };
+
+    private static final String[] BATCH35_KEYS = {
+        "andon.type.equipment", "andon.type.quality", "andon.type.material", "andon.type.help",
+        "andon.status.open", "andon.status.responding", "andon.status.resolved", "andon.status.escalated",
+        "andon.btn-respond", "andon.btn-resolve", "andon.btn-escalate",
+        "andon.summary", "andon.responder-fmt",
+    };
+
     private static final String[] BATCH34_KEYS = {
         "demo.component.approval", "demo.keywords.approval",
         "demo.approval.section", "demo.approval.hint",
@@ -3041,6 +3085,12 @@ public final class AstMessages {
         for (String k : BATCH34_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 34 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH35_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 35 键三包应齐落, 缺失: " + k;
+        }
+        for (String k : BATCH36_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 36 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -3146,6 +3196,12 @@ public final class AstMessages {
         }
         for (String k : BATCH34_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 34 键不得为空串: " + k;
+        }
+        for (String k : BATCH35_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 35 键不得为空串: " + k;
+        }
+        for (String k : BATCH36_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 36 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {

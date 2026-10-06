@@ -22,7 +22,7 @@
 | `Page` | 整页工作台（自带布局与数据通道） | AstCrudPage、AstSpcAnalysisPage、AstWorkOrderReportPage、AstShellPage |
 | `Dialog` | 模态弹窗聚合 | AstFormDialog |
 | `Bar` | 嵌入式条状件 | AstFilterBar |
-| `Board` | 看板/墙（N 列卡栅格） | AstKpiBoard |
+| `Board` | 看板/墙（N 列卡栅格/呼叫流转） | AstKpiBoard、AstAndonBoard |
 | `View` | 视图区聚合（分栏联动/审批） | AstMasterDetailView、AstBomExplorerView、AstTraceabilityView、AstDeviceMonitorView、AstApprovalView |
 | `Drawer` | 抽屉面板聚合 | AstFormDrawer |
 | `Card` | 卡片聚合（折叠/页签/加载/描述编辑） | AstSectionCard、AstDescCard |
@@ -30,7 +30,7 @@
 
 新增组合件必须使用词表内后缀；`tools/CompositeBoundaryCheck`（已入门禁）会拒绝违规类名与反向 import。
 
-## 组件目录（19 件 + 1 契约）
+## 组件目录（20 件 + 1 契约）
 
 ### 列表与 CRUD
 
@@ -54,6 +54,12 @@
 ### 契约与基座
 
 - **DataLoader / PageResult** — 列表类组件的异步数据契约：`load(page, pageSize, filterParams)` 返回 `PageResult(rows, totalCount)`；实现可在任意线程执行耗时部分（组件经 AsyncTasks 包装调度）。
+
+### 批十七：新场景（AstAndonBoard）
+
+- **[AstAndonBoard](../components/andonboard.md)** — 安灯看板（工位异常呼叫）：统计头 + 呼叫行
+  （类型/状态双 tag + 行内响应/解决/升级，按状态显隐）+ 流转 API（非法迁移拒绝，合法迁移
+  回调；持久化归业务）+ 状态过滤视图。
 
 ### 批十六：新场景（AstApprovalView）
 

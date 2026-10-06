@@ -615,3 +615,49 @@ public class AstApprovalView extends AstContainerComponent {
 
 selfCheck RED-GREEN（buildTimeline 留桩跑红）；门禁 +1 → 174；i18n 批 33（组件 12 键）+
 批 34（demo）；docs approvalview.md；台账 72 篇 / 组合层 19 件。
+
+## 批十七追加（2026-10-06 · 新场景：安灯）：AstAndonBoard
+
+Andon 呼叫看板——工位异常呼叫（设备故障/质量异常/物料短缺/求助）的状态流转面板：统计头
+（四状态计数）+ 呼叫行列表（类型/状态双 tag + 工位 + 描述 + 时间 + 按状态显隐的行内操作钮）
++ 流转 API（非法迁移拒绝）。Board 后缀 ∈ 词表 v4。
+
+### API 契约
+
+```java
+public class AstAndonBoard extends AstContainerComponent {
+    public enum CallType { EQUIPMENT, QUALITY, MATERIAL, HELP }        // 设备/质量/物料/求助
+    public enum CallStatus { OPEN, RESPONDING, RESOLVED, ESCALATED }   // 待响应/处理中/已解决/已升级
+    public static final class AndonCall {
+        public AndonCall(CallType type, String station)                 // IAE null
+        public AndonCall line(String l) / description(String d) / reporter(String r) / time(String t)
+        // status 面板流转管理（默认 OPEN；包内可写）；getters
+    }
+    public AstAndonBoard(String title)                                  // IAE
+    public AstAndonBoard setCalls(AndonCall... calls)                   // 全量（IAE 含 null）
+    public int getCallCount() / getCountByStatus(CallStatus s)
+    public java.util.List<AndonCall> getCallsByStatus(CallStatus s)
+    public AstAndonBoard statusFilter(CallStatus... visible)            // null=全部（过滤视图）
+    public boolean respond(AndonCall c, String responder)               // OPEN→RESPONDING
+    public boolean resolve(AndonCall c)                                 // RESPONDING→RESOLVED
+    public boolean escalate(AndonCall c)                                // OPEN/RESPONDING→ESCALATED
+    public interface CallListener { void onCallChanged(AndonCall call, CallStatus from, CallStatus to); }
+    public void setOnCallChanged(CallListener l)                        // 合法迁移才回调
+    public CallStatus getStatus(AndonCall c)                            // 未知/null → null
+}
+```
+
+### 视觉与流转矩阵
+
+- 类型色：EQUIPMENT=WARNING / QUALITY=DANGER / MATERIAL=INFO / HELP=PRIMARY；
+  状态色：OPEN=WARNING「待响应」/ RESPONDING=PRIMARY「处理中」/ RESOLVED=SUCCESS「已解决」/
+  ESCALATED=DANGER「已升级」。
+- 合法迁移：OPEN→RESPONDING/ESCALATED；RESPONDING→RESOLVED/ESCALATED；RESOLVED/ESCALATED 终态
+  （respond/resolve/escalate 对非法源态返回 false 不回调）。
+- 行内操作钮按当前状态显隐：OPEN=[响应][升级]；RESPONDING=[解决][升级]；终态无钮。
+- V1：无分页（实时少量场景，纵向滚动）；呼叫数即业务写入；升级无自动定时（手动 API）。
+
+### 验收
+
+selfCheck RED-GREEN（buildRows 留桩跑红）；门禁 +1 → 175；i18n 批 35（组件 14 键）+ 批 36（demo）；
+docs andonboard.md；台账 73 篇 / 组合层 20 件。
