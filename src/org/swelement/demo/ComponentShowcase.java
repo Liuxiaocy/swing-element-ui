@@ -25,6 +25,7 @@ import org.swelement.composite.AstFilterBar;
 import org.swelement.composite.AstFormDialog;
 import org.swelement.composite.AstFormDrawer;
 import org.swelement.composite.AstRecordList;
+import org.swelement.composite.AstDescCard;
 import org.swelement.composite.AstSectionCard;
 import org.swelement.composite.AstFormList;
 import org.swelement.composite.AstKpiBoard;
@@ -889,6 +890,9 @@ public class ComponentShowcase {
         // 批十（2026-10-06）：AstSectionCard 区块卡（ProCard 对应）
         reg(CAT_COMPOSITE, "AstSectionCard", AstMessages.get("demo.component.section-card"), AstMessages.get("demo.keywords.section-card"),
                 new Supplier<JComponent>() { public JComponent get() { return demoSectionCard(); } });
+        // 批十三（2026-10-06）：AstDescCard 描述卡（ProDescriptions 对应）
+        reg(CAT_COMPOSITE, "AstDescCard", AstMessages.get("demo.component.desc-card"), AstMessages.get("demo.keywords.desc-card"),
+                new Supplier<JComponent>() { public JComponent get() { return demoDescCard(); } });
 
         // ---------- 布局 ----------
         // 布局体系（P1 原语 + P2 结构/模板）实景页：一页四节由 AstSection 组织——
@@ -5339,6 +5343,36 @@ public class ComponentShowcase {
     }
 
     /**
+     * 聚合组件页（AstDescCard 描述卡，ProDescriptions 对应，批十三 2026-10-06）：
+     * 设备档案四条目（编号必填）——「编辑」进编辑态（AstDynamicForm：必填校验/错误行
+     * 白得）、「保存」提交（校验失败留编辑态、通过落值回浏览 + 通知回显）。
+     */
+    private static JComponent demoDescCard() {
+        final AstDescCard card = new AstDescCard(AstMessages.get("demo.desc-card.title"));
+        card.setItems(
+                new AstDescCard.ItemSpec(AstMessages.get("demo.desc-card.f-no"))
+                        .value("CNC-01").required(true),
+                new AstDescCard.ItemSpec(AstMessages.get("demo.desc-card.f-owner"))
+                        .value(AstMessages.get("demo.desc-card.owner")),
+                new AstDescCard.ItemSpec(AstMessages.get("demo.desc-card.f-loc"))
+                        .value(AstMessages.get("demo.record-list.extra-t3")),
+                new AstDescCard.ItemSpec(AstMessages.get("demo.desc-card.f-date"))
+                        .value("2026-03-12"));
+        card.setOnSaved(new AstDescCard.SaveListener() {
+            public void onSaved(java.util.Map<String, String> newValues) {
+                AstNotification.success(AstMessages.get("demo.desc-card.saved-title"),
+                        AstMessages.getFmt("demo.desc-card.saved", newValues.size()));
+            }
+        });
+        JPanel p = vstack();
+        p.add(section(AstMessages.get("demo.desc-card.section"),
+                row(null, lblWrap(AstMessages.get("demo.desc-card.hint"))),
+                row(null, fixed(card, 460, 300))
+        ));
+        return p;
+    }
+
+    /**
      * 聚合组件页（AstSectionCard 区块卡，ProCard 对应，批十 2026-10-06）：① 折叠卡
      * （产能统计——setCollapsible + 头部 extra 元信息 + 单内容统计行）；② 页签卡
      * （实时/历史两页签 + 切换加载按钮——setLoading 骨架覆盖，循环仅加载期间运行）。
@@ -8201,6 +8235,8 @@ public class ComponentShowcase {
                             {"AstRecordList", "记录列表"}, {"AstRecordList", "全选"},
                             // 组合层批十（2026-10-06）：区块卡 Entry 关键词可检出
                             {"AstSectionCard", "区块卡"}, {"AstSectionCard", "折叠"},
+                            // 组合层批十三（2026-10-06）：描述卡 Entry 关键词可检出
+                            {"AstDescCard", "描述卡"}, {"AstDescCard", "编辑"},
                     };
                     for (String[] hit : newEntryHits) {
                         Entry ne = findEntry(hit[0]);
@@ -8241,6 +8277,8 @@ public class ComponentShowcase {
                     assert navPositions.containsKey("AstRecordList") : "搜索「记录列表」应命中 AstRecordList（聚合组件分类）";
                     buildMenu("区块卡");
                     assert navPositions.containsKey("AstSectionCard") : "搜索「区块卡」应命中 AstSectionCard（聚合组件分类）";
+                    buildMenu("描述卡");
+                    assert navPositions.containsKey("AstDescCard") : "搜索「描述卡」应命中 AstDescCard（聚合组件分类）";
                     buildMenu("");                         // 恢复全量导航键（⑤ 重建菜单会再次覆盖）
 
                     // ---- ② 根骨架 + 宿主窗口（ProgressOverlay 需要 JLayeredPane 祖先）----

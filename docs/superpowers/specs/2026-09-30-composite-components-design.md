@@ -531,3 +531,42 @@ public AstSectionCard setSplit(javax.swing.JComponent first, javax.swing.JCompon
 
 selfCheck 增：动画进度中值高度（setProgress 0.5 → wrap 高=半）/折叠展开收敛（go 后等完成断言高度）/
 禁动画瞬时/split 装配与互斥 IAE；既有 ⑥ 折叠断言改等动画完成口径。门禁条数不变（172）。
+
+## 批十三追加（2026-10-06 · ProDescriptions 对应）：AstDescCard 描述卡
+
+输入族最后一块聚合位——键值对 schema + 浏览↔编辑切换。聚合既有件：壳 = AstCard（头右侧 =
+业务附加区 + 编辑钮）、展示态 = AstDescriptions（columns 可配）、编辑态 = AstDynamicForm
+（FieldSpec TEXT 全量机制：必填校验/错误行呈现白得）。后缀 Card ∈ 词表 v4。
+
+### API 契约
+
+```java
+public class AstDescCard extends AstContainerComponent {
+    public static final class ItemSpec {
+        public ItemSpec(String label)                     // IAE null/空
+        public ItemSpec value(String v)                   // 初始值（null→""）
+        public ItemSpec required(boolean b)               // 编辑态必填校验
+    }
+    public AstDescCard(String title)                      // IAE
+    public AstDescCard setItems(ItemSpec... items)        // IAE 空/含 null
+    public int getItemCount()
+    public AstDescCard setColumns(int n)                  // ≥1；重建展示（默认 2）
+    public int getColumns()
+    /** true 进编辑（以当前值建表单）；false = 保存路径：validateForm 通过→落值+切展示+返 true，
+        失败→保持编辑态返 false（错误行机制自带呈现）。 */
+    public boolean setEditing(boolean b)
+    public boolean isEditing()
+    public java.util.Map<String, String> getValues()      // label→已提交值（未保存编辑不落）
+    public String getValue(String label)
+    public AstDescCard addExtra(JComponent c)             // 头部附加区（编辑钮左侧；IAE null）
+    public interface SaveListener { void onSaved(java.util.Map<String, String> newValues); }
+    public void setOnSaved(SaveListener l)                // 保存成功回调（持久化钩子）
+    public String getTitle()
+}
+```
+
+### 边界与验收
+
+- 编辑控件 V1 恒 TEXT（AstInput）；SELECT/DATE 编辑 V2；无取消钮（V2 申报——保存失败留编辑态）；
+- 重复标签未防（后写覆盖，getValues 语义即 map；V1 申报）；i18n 批 30（编辑钮双态 2 键）+ 批 31 demo；
+- selfCheck RED-GREEN（buildEditForm 留桩跑红）；门禁 +1 → 173；docs desccard.md；台账 71 篇/18 件。

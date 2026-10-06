@@ -1,0 +1,50 @@
+# DescCard 描述卡
+
+组合层（`org.swelement.composite` 包）：**描述卡**——ProDescriptions 对应，键值对 schema + 浏览↔编辑切换。聚合既有件：壳 = AstCard（头右侧 = 业务附加区 + 编辑钮）；浏览态 = AstDescriptions（列数可配，默认 2）；编辑态 = AstDynamicForm（FieldSpec TEXT——必填校验、错误行呈现全量机制白得）。
+
+## 快速开始
+
+```java
+import org.swelement.composite.AstDescCard;
+
+AstDescCard card = new AstDescCard("设备档案");
+card.setItems(
+        new AstDescCard.ItemSpec("设备编号").value("CNC-01").required(true),
+        new AstDescCard.ItemSpec("负责人").value("王工"),
+        new AstDescCard.ItemSpec("安装位置").value("T3 工位"));
+```
+
+## 浏览↔编辑与保存语义
+
+```java
+import org.swelement.composite.AstDescCard;
+import java.util.Map;
+
+AstDescCard card = new AstDescCard("设备档案");
+card.setItems(new AstDescCard.ItemSpec("编号").value("CNC-01").required(true),
+        new AstDescCard.ItemSpec("位置").value("T3"));
+card.setEditing(true);            // 以当前已提交值新建表单（恒成功）
+boolean ok = card.setEditing(false);   // 提交：校验通过→落值+切回浏览+返回 true；
+                                      // 失败→保持编辑态返回 false（错误行自带呈现）
+Map<String, String> values = card.getValues();   // label→已提交值（编辑中未保存不落）
+card.setOnSaved(new AstDescCard.SaveListener() {
+    public void onSaved(Map<String, String> newValues) { System.out.println("persist: " + newValues); }
+});
+```
+
+卡头「编辑/保存」钮与 setEditing 同路；`addExtra(JComponent)` 头部附加区（编辑钮左侧）。
+
+## 视觉与实现
+
+- 三层聚合零自绘：卡壳/浏览/编辑全部复用基础件既有 token；i18n 组件级仅编辑钮双态 2 键；
+- 每次进编辑以当前值新建 AstDynamicForm（编辑中状态不污染展示值）；
+- 值取「已提交」口径——保存成功才落入 items/getValues。
+
+## V1 边界
+
+- 编辑控件恒 TEXT（SELECT/DATE 编辑 V2）；无取消钮（保存失败留编辑态，V2）；
+- 重复标签后写覆盖（getValues 即 map 语义）。
+
+## 自检
+
+`java -ea -cp out org.swelement.composite.AstDescCard`——构造/ItemSpec IAE/浏览态装配与取值/列数重建/编辑表单与默认值落位/保存成功路径（收值+回调+切回浏览）/校验失败留编辑态与已提交口径/修正后再保存/附加区 IAE/空态编辑守卫/双主题渲染烟雾。

@@ -12,7 +12,7 @@
 | README 索引 | `README.md` 组件表行（链接文档页或「—」） |
 | Showcase | `ComponentShowcase` 页内演示入口 |
 
-## 已覆盖（组件文档页 70 = 46 既有 + 2 新增（B3）+ 1（Table 收尾）+ 6（批次 B：Form/Cascader/Tree/Dialog/Message/MessageBox）+ 2（组合层 CrudPage/FormDialog，2026-09-30）+ 2（组合层批二 KpiBoard/MasterDetailView，2026-09-30）+ 2（组合层批三 SpcAnalysisPage/DeviceMonitorView，2026-09-30）+ 3（组合层批四 WorkOrderReportPage/BomExplorerView/TraceabilityView，2026-10-01）+ 3（组合层批七 ShellPage/FormList/FormDrawer，2026-10-05——Skeleton 批八统一并入基础件页）+ 1（Skeleton 统一件页，2026-10-06 批八双骨架合一重写）+ 1（组合层批九 RecordList，2026-10-06）+ 1（组合层批十 SectionCard，2026-10-06））；另有框架页 8 篇，含 README 索引）
+## 已覆盖（组件文档页 71 = 46 既有 + 2 新增（B3）+ 1（Table 收尾）+ 6（批次 B：Form/Cascader/Tree/Dialog/Message/MessageBox）+ 2（组合层 CrudPage/FormDialog，2026-09-30）+ 2（组合层批二 KpiBoard/MasterDetailView，2026-09-30）+ 2（组合层批三 SpcAnalysisPage/DeviceMonitorView，2026-09-30）+ 3（组合层批四 WorkOrderReportPage/BomExplorerView/TraceabilityView，2026-10-01）+ 3（组合层批七 ShellPage/FormList/FormDrawer，2026-10-05——Skeleton 批八统一并入基础件页）+ 1（Skeleton 统一件页，2026-10-06 批八双骨架合一重写）+ 1（组合层批九 RecordList，2026-10-06）+ 1（组合层批十 SectionCard，2026-10-06）+ 1（组合层批十三 DescCard，2026-10-06））；另有框架页 8 篇，含 README 索引）
 
 图表族（19）：BarChart、LineChart、PieChart、Sparkline、RadarChart、ScatterChart、Gauge、
 Funnel、Heatmap、CalendarHeatmap、Treemap、SankeyChart、CandlestickChart、BoxPlotChart、
