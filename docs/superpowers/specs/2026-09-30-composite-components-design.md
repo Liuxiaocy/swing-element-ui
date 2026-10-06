@@ -439,3 +439,38 @@ public class AstRecordList extends AstContainerComponent {
 - selfCheck RED-GREEN 全项（装配/IAE/双模式翻页/在途作废/选择/加载/空态/renderer/token/双主题烟雾）；
 - 门禁 +1（org.swelement.composite.AstRecordList）→ 171；demo 节入「聚合组件」分类；
   文档页 recordlist.md；i18n 批 25（record-list.select-all 1 键）；README/api-checklist/composite-components 台账同步（组合层 15→16 件）。
+
+## 批十追加（2026-10-06 · ProComponents 对齐续，ProCard 对应）：AstSectionCard
+
+ProCard 是 ProComponents 未覆盖的最后一块常用拼图（卡片壳 + 折叠 + 页签 + 加载态）。组合件
+`AstSectionCard`（业务词 Section + 场景后缀 Card——**词表 v3→v4 扩 +Card**），聚合既有基础件：
+壳 = AstCard（bordered + hover shadow，头右侧附加区），页签体 = AstTabs，加载覆盖 = AstSkeleton
+（批八统一件，循环仅加载期间运行——批九口径），折叠钮 = textStyle 小钮（tooltip 双态 i18n）。
+
+### API 契约
+
+```java
+public class AstSectionCard extends AstContainerComponent {
+    public AstSectionCard(String title)                       // null/空 IAE
+    // 内容模式（互斥，后设生效）
+    public AstSectionCard setContent(javax.swing.JComponent c)      // 单内容（IAE null）
+    public AstSectionCard setTabs(String... titles)                // 页签模式（空/含 null IAE）
+    public AstSectionCard setTabContent(int index, JComponent c)   // 页签内容（无页签/越界/null IAE）
+    public int getTabCount()                                        // 单内容模式 0
+    public int getSelectedTab() / setSelectedTab(int)               // 委托 AstTabs（无页签 IAE）
+    // 头部与折叠
+    public AstSectionCard addExtra(JComponent c)                    // 头右侧（折叠钮左侧；IAE null）
+    public AstSectionCard setCollapsible(boolean b)
+    public boolean isCollapsible() / isCollapsed() / setCollapsed(boolean)   // 非 collapsible 时 IAE
+    // 加载
+    public void setLoading(boolean b) / isLoading()                 // 内容区骨架覆盖（动画仅加载期间）
+    public String getTitle()
+}
+```
+
+### 边界与验收
+
+- 折叠 V1 瞬时（revalidate 收缩首选高度；展开动画 V2 通道）；折叠态切 loading = body 整体隐藏；
+- 间距全沿用 AstCard/AstTabs 自身 token（本件零裸数字）；V1 无 split 分栏（V2）；
+- selfCheck RED-GREEN 全项；门禁 +1 → 172；词表 v4；demo 节；i18n 批 27（折叠钮双态 2 键）
+  + 批 28（demo 键）；文档 sectioncard.md；台账 70 篇 / 组合层 17 件。

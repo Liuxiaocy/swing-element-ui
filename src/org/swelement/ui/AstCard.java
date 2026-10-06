@@ -374,8 +374,10 @@ public class AstCard extends AstDisplayComponent {
         int titleH = isHeadless() ? 0 : 48;
         int pad = shadowPadPx(); // 带阴影态首选尺寸含四周阴影外边距
         int padEl = theme().getSpaceGroup(); // 内容区内边距语义 token（S2：element→group，左右 + 上下各一档 → lg=24）
-        int cw = content != null ? content.getPreferredSize().width + 2 * padEl + 2 * pad : 360;
-        int ch = titleH + 2 * padEl + (content != null ? content.getPreferredSize().height : 160) + 2 * pad;
+        // 内容隐藏（如批十 AstSectionCard 折叠态）不贡献首选尺寸——隐藏即标题栏高度语义
+        boolean showBody = content != null && content.isVisible();
+        int cw = showBody ? content.getPreferredSize().width + 2 * padEl + 2 * pad : 360;
+        int ch = titleH + 2 * padEl + (showBody ? content.getPreferredSize().height : 0) + 2 * pad;
         return new Dimension(Math.max(240, cw), Math.max(120, ch));
     }
 

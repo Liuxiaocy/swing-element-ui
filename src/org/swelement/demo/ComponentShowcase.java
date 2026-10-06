@@ -25,6 +25,7 @@ import org.swelement.composite.AstFilterBar;
 import org.swelement.composite.AstFormDialog;
 import org.swelement.composite.AstFormDrawer;
 import org.swelement.composite.AstRecordList;
+import org.swelement.composite.AstSectionCard;
 import org.swelement.composite.AstFormList;
 import org.swelement.composite.AstKpiBoard;
 import org.swelement.composite.AstMasterDetailView;
@@ -885,6 +886,9 @@ public class ComponentShowcase {
         // 批九（2026-10-06）：AstRecordList 记录列表（ProList 对应）
         reg(CAT_COMPOSITE, "AstRecordList", AstMessages.get("demo.component.record-list"), AstMessages.get("demo.keywords.record-list"),
                 new Supplier<JComponent>() { public JComponent get() { return demoRecordList(); } });
+        // 批十（2026-10-06）：AstSectionCard 区块卡（ProCard 对应）
+        reg(CAT_COMPOSITE, "AstSectionCard", AstMessages.get("demo.component.section-card"), AstMessages.get("demo.keywords.section-card"),
+                new Supplier<JComponent>() { public JComponent get() { return demoSectionCard(); } });
 
         // ---------- 布局 ----------
         // 布局体系（P1 原语 + P2 结构/模板）实景页：一页四节由 AstSection 组织——
@@ -5328,6 +5332,41 @@ public class ComponentShowcase {
         return p;
     }
 
+    /**
+     * 聚合组件页（AstSectionCard 区块卡，ProCard 对应，批十 2026-10-06）：① 折叠卡
+     * （产能统计——setCollapsible + 头部 extra 元信息 + 单内容统计行）；② 页签卡
+     * （实时/历史两页签 + 切换加载按钮——setLoading 骨架覆盖，循环仅加载期间运行）。
+     */
+    private static JComponent demoSectionCard() {
+        AstSectionCard stats = new AstSectionCard(AstMessages.get("demo.section-card.title-stats"));
+        stats.setCollapsible(true);
+        stats.addExtra(lbl(AstMessages.get("demo.record-list.extra-t3")));
+        JPanel statBody = vstack();
+        statBody.add(row(null, lbl(AstMessages.get("demo.section-card.live-row-1"))));
+        statBody.add(row(null, lbl(AstMessages.get("demo.section-card.live-row-2"))));
+        stats.setContent(statBody);
+
+        final AstSectionCard tabbed = new AstSectionCard(AstMessages.get("demo.section-card.title-stats"));
+        tabbed.setTabs(AstMessages.get("demo.section-card.tab-live"),
+                AstMessages.get("demo.section-card.tab-history"));
+        JPanel live = vstack();
+        live.add(row(null, lbl(AstMessages.get("demo.section-card.live-row-1"))));
+        live.add(row(null, lbl(AstMessages.get("demo.section-card.live-row-2"))));
+        tabbed.setTabContent(0, live);
+        tabbed.setTabContent(1, row(null, lbl(AstMessages.get("demo.section-card.history-row"))));
+
+        JPanel p = vstack();
+        p.add(section(AstMessages.get("demo.section-card.section"),
+                row(null, lblWrap(AstMessages.get("demo.section-card.hint"))),
+                row(null, fixed(stats, 360, 220),
+                        fixed(tabbed, 360, 220),
+                        trigger(AstMessages.get("demo.section-card.toggle-loading"), new Runnable() { public void run() {
+                            tabbed.setLoading(!tabbed.isLoading());
+                        } }))
+        ));
+        return p;
+    }
+
     /** 设备记录样例数据（五要素各形态覆盖：头像有无/标签色档/描述行数/元信息/行操作）。 */
     private static java.util.List<AstRecordList.RecordSpec> deviceRecordSpecs() {
         java.util.List<AstRecordList.RecordSpec> rs = new java.util.ArrayList<AstRecordList.RecordSpec>();
@@ -8154,6 +8193,8 @@ public class ComponentShowcase {
                             {"AstFormDrawer", "抽屉"}, {"AstFormDrawer", "校验"},
                             // 组合层批九（2026-10-06）：记录列表 Entry 关键词可检出
                             {"AstRecordList", "记录列表"}, {"AstRecordList", "全选"},
+                            // 组合层批十（2026-10-06）：区块卡 Entry 关键词可检出
+                            {"AstSectionCard", "区块卡"}, {"AstSectionCard", "折叠"},
                     };
                     for (String[] hit : newEntryHits) {
                         Entry ne = findEntry(hit[0]);
@@ -8192,6 +8233,8 @@ public class ComponentShowcase {
                     assert navPositions.containsKey("AstFormDrawer") : "搜索「抽屉表单」应命中 AstFormDrawer（聚合组件分类）";
                     buildMenu("记录列表");
                     assert navPositions.containsKey("AstRecordList") : "搜索「记录列表」应命中 AstRecordList（聚合组件分类）";
+                    buildMenu("区块卡");
+                    assert navPositions.containsKey("AstSectionCard") : "搜索「区块卡」应命中 AstSectionCard（聚合组件分类）";
                     buildMenu("");                         // 恢复全量导航键（⑤ 重建菜单会再次覆盖）
 
                     // ---- ② 根骨架 + 宿主窗口（ProgressOverlay 需要 JLayeredPane 祖先）----

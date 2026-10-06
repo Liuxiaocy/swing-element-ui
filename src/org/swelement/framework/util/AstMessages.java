@@ -445,6 +445,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.formdialog", "弹窗表单");
         DEFAULTS.put("demo.component.formdrawer", "抽屉表单");
         DEFAULTS.put("demo.component.record-list", "记录列表");
+        DEFAULTS.put("demo.component.section-card", "区块卡");
         DEFAULTS.put("demo.component.formlist", "动态字段组");
         DEFAULTS.put("demo.component.funnel", "漏斗图");
         DEFAULTS.put("demo.component.gantt", "甘特图");
@@ -944,6 +945,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.form", "form 表单 校验 validate rule");
         DEFAULTS.put("demo.keywords.formdialog", "form dialog 弹窗表单 校验 提交 异步 回填 保窗");
         DEFAULTS.put("demo.keywords.formdrawer", "form drawer DrawerForm 抽屉表单 抽屉 滑出 编辑 校验 Esc setWidth setAsync");
+        DEFAULTS.put("demo.keywords.section-card", "section card 区块卡 折叠 页签 ProCard collapsible tabs loading setTabs setTabContent setCollapsible addExtra");
         DEFAULTS.put("demo.keywords.record-list", "record list 记录列表 行卡片 富行 勾选 全选 分页 RecordSpec setData setDataLoader ProList avatar tag actions");
         DEFAULTS.put("demo.keywords.formlist", "form list 动态字段组 联系方式 组 addGroup removeGroup getValues setValues GroupSpec 模板 序号");
         DEFAULTS.put("demo.keywords.funnel", "funnel chart 漏斗图 转化");
@@ -1351,6 +1353,15 @@ public final class AstMessages {
         DEFAULTS.put("demo.record-list.checked", "勾选回显");
         DEFAULTS.put("demo.record-list.checked-echo", "已勾选 {0} 条");
         DEFAULTS.put("demo.record-list.extra-t3", "T3 工位");
+        DEFAULTS.put("demo.section-card.section", "区块卡（ProCard 对应：可折叠 / 页签 / 加载覆盖——壳 AstCard + 体 AstTabs + 覆盖 AstSkeleton）");
+        DEFAULTS.put("demo.section-card.hint", "内容模式互斥后设生效：setContent 单内容 / setTabs 页签（setTabContent 逐页装配）；折叠瞬时收缩（展开动画 V2 申报）；加载骨架循环仅加载期间运行");
+        DEFAULTS.put("demo.section-card.title-stats", "产能统计");
+        DEFAULTS.put("demo.section-card.tab-live", "实时");
+        DEFAULTS.put("demo.section-card.tab-history", "历史");
+        DEFAULTS.put("demo.section-card.live-row-1", "今日 12,864 件 · 达成率 96.4%");
+        DEFAULTS.put("demo.section-card.live-row-2", "OEE 87.2% · 停机 23min");
+        DEFAULTS.put("demo.section-card.history-row", "近 7 日趋势：↑3.1%（示意）");
+        DEFAULTS.put("demo.section-card.toggle-loading", "切换加载");
         DEFAULTS.put("demo.skeleton.hint-kinds", "八型各一：TEXT(N) 文本条（AntD 100/100/60/60/30 收尾比）/ TITLE 标题条（50% 宽）/ AVATAR 单圆 / CARD 卡片壳 / IMAGE 图片块 / BUTTON 按钮块 / TABLE(N) 表头 + 斑马行 / LIST(N) 头像 + 双条；行数经 of(Kind, rows) 或 setRows 调整（AVATAR/IMAGE/BUTTON 不参与行数几何）");
         DEFAULTS.put("demo.skeleton.hint-anim", "动画双风格：SHIMMER 扫光带（默认，1500ms 周期）/ PULSE 呼吸（alpha 0.55↔1.0 往返）；setAnimated 总开关；宿主隐藏零帧驱动；setActive(false) 骨架↔内容 200ms 交叉淡化");
         DEFAULTS.put("demo.skeleton.style-shimmer", "扫光 shimmer");
@@ -1759,7 +1770,9 @@ public final class AstMessages {
         DEFAULTS.put("formdialog.submit", "提交");
         DEFAULTS.put("formlist.add", "添加{0}");
         DEFAULTS.put("formlist.empty", "点击添加添加第一组");
-        DEFAULTS.put("record-list.select-all", "全选");   // 批九 AstRecordList（ProList 对应）：全选头文案
+        DEFAULTS.put("record-list.select-all", "全选");
+        DEFAULTS.put("section-card.collapse", "折叠");   // 批十 AstSectionCard（ProCard 对应）：折叠钮文案双态
+        DEFAULTS.put("section-card.expand", "展开");   // 批九 AstRecordList（ProList 对应）：全选头文案
         DEFAULTS.put("formlist.group-title", "{0} {1}");
         DEFAULTS.put("formlist.remove", "删除");
         DEFAULTS.put("masterview.load-error", "数据加载失败：{0}");
@@ -2357,6 +2370,25 @@ public final class AstMessages {
     /** i18n 批 26 新增键（9；2026-10-06 批九收尾 demo：AstRecordList 记录列表（ProList 对应）
      *  聚合分类一节——component/keywords + section/hint + 详情·刷新·勾选回显三钮 +
      *  勾选计数回显 {0} + 工位元信息样例）：三包齐落断言用。 */
+    /** i18n 批 27 新增键（2；2026-10-06 批十 AstSectionCard 区块卡〔ProCard 对应〕——
+     *  折叠钮文案双态（折叠态显示「展开」/展开态显示「折叠」），demo 键随 demo 节批入账）：
+     *  三包齐落断言用。 */
+    private static final String[] BATCH27_KEYS = {
+        "section-card.collapse", "section-card.expand",
+    };
+
+    /** i18n 批 28 新增键（11；2026-10-06 批十收尾 demo：AstSectionCard 区块卡（ProCard 对应）
+     *  聚合分类一节——component/keywords + section/hint + 双卡标题·页签·统计行 + 切换加载钮）：
+     *  三包齐落断言用。 */
+    private static final String[] BATCH28_KEYS = {
+        "demo.component.section-card", "demo.keywords.section-card",
+        "demo.section-card.section", "demo.section-card.hint",
+        "demo.section-card.title-stats", "demo.section-card.tab-live",
+        "demo.section-card.tab-history", "demo.section-card.live-row-1",
+        "demo.section-card.live-row-2", "demo.section-card.history-row",
+        "demo.section-card.toggle-loading",
+    };
+
     private static final String[] BATCH26_KEYS = {
         "demo.component.record-list", "demo.keywords.record-list",
         "demo.record-list.section", "demo.record-list.hint",
@@ -2898,6 +2930,12 @@ public final class AstMessages {
         for (String k : BATCH26_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 26 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH27_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 27 键三包应齐落, 缺失: " + k;
+        }
+        for (String k : BATCH28_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 28 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -2979,6 +3017,12 @@ public final class AstMessages {
         }
         for (String k : BATCH26_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 26 键不得为空串: " + k;
+        }
+        for (String k : BATCH27_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 27 键不得为空串: " + k;
+        }
+        for (String k : BATCH28_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 28 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {
