@@ -19,12 +19,13 @@ import java.util.regex.Pattern;
  *   1. 依赖单向：ui/core/framework/chart 四包源码零 {@code import org.swelement.composite}
  *      （含静态 import）——组合层可依赖基础层，反向禁止。违规打印文件与行号。
  *   2. 场景后缀词表封闭：composite 包内 {@code Ast*.java} 类名必须匹配
- *      {@code Ast\w+(Page|Dialog|Bar|Board|View|Drawer|List|Card)\.java}——
+ *      {@code Ast\w+(Page|Dialog|Bar|Board|View|Drawer|List|Card|Log)\.java}——
  *      后缀词表 v1 封闭枚举 {Page,Dialog,Bar,Board,View}，2026-10-05 批七入层扩至 v2
  *      （+Drawer/FormDrawer、+List/AstFormList、+Skeleton/AstSkeleton——随类合并，
  *      批七 feat 分支漏更词表致 HEAD 门禁红，本收尾批补更）；2026-10-06 批八双骨架统一
  *      为单组件 ui.AstSkeleton（组合层类撤除），词表收 v3（-Skeleton）；同日批十 ProCard
- *      对齐扩 v4（+Card/AstSectionCard）。非 {@code Ast} 前缀的
+ *      对齐扩 v4（+Card/AstSectionCard）；同日批十八交接班扩 v5（+Log/AstHandoverLog
+ *      ——日志类聚合件真实类别）。非 {@code Ast} 前缀的
  *      契约类型（如 {@code DataLoader.java}）不占场景后缀，豁免。
  *
  * 用法：javac -encoding UTF-8 -d out tools\CompositeBoundaryCheck.java
@@ -41,9 +42,9 @@ public class CompositeBoundaryCheck {
             Pattern.compile("^\\s*import\\s+(static\\s+)?org\\.swelement\\.composite(\\.[\\w.]+)?\\s*;");
 
     /** composite 包内组件类名词表：Ast + 业务名词（可空）+ 场景后缀
-     *  （v4：v3 + Card——批十 AstSectionCard〔ProCard 对应〕；Skeleton 已于批八收掉）。 */
+     *  （v5：v4 + Log——批十八 AstHandoverLog〔交接班日志〕；Card 批十、Skeleton 批八收掉）。 */
     private static final Pattern SCENE_SUFFIX =
-            Pattern.compile("^Ast\\w*(Page|Dialog|Bar|Board|View|Drawer|List|Card)\\.java$");
+            Pattern.compile("^Ast\\w*(Page|Dialog|Bar|Board|View|Drawer|List|Card|Log)\\.java$");
 
     private static int violations = 0;
 
@@ -94,7 +95,7 @@ public class CompositeBoundaryCheck {
     }
 
     /** 断言 composite 包内 Ast 前缀类名的场景后缀 ∈ v2 词表
-     *  {Page,Dialog,Bar,Board,View,Drawer,List,Card}。 */
+     *  {Page,Dialog,Bar,Board,View,Drawer,List,Card,Log}。 */
     private static void checkSceneSuffix(Path dir) throws IOException {
         if (!Files.isDirectory(dir)) {
             System.err.println("ERROR: 未找到 src/org/swelement/composite 目录");
@@ -106,7 +107,7 @@ public class CompositeBoundaryCheck {
             if (!SCENE_SUFFIX.matcher(name).find()) {
                 violations++;
                 System.err.println("FAIL " + f
-                        + " 组合层组件类名后缀必须 ∈ {Page,Dialog,Bar,Board,View,Drawer,List,Skeleton}（词表 v2 封闭）: " + name);
+                        + " 组合层组件类名后缀必须 ∈ {Page,Dialog,Bar,Board,View,Drawer,List,Card,Log}（词表 v5 封闭）: " + name);
             }
         }
     }

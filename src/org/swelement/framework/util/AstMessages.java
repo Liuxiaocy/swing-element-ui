@@ -449,6 +449,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.desc-card", "描述卡");
         DEFAULTS.put("demo.component.approval", "审批视图");
         DEFAULTS.put("demo.component.andon", "安灯看板");
+        DEFAULTS.put("demo.component.handover", "交接班日志");
         DEFAULTS.put("demo.component.formlist", "动态字段组");
         DEFAULTS.put("demo.component.funnel", "漏斗图");
         DEFAULTS.put("demo.component.gantt", "甘特图");
@@ -948,6 +949,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.form", "form 表单 校验 validate rule");
         DEFAULTS.put("demo.keywords.formdialog", "form dialog 弹窗表单 校验 提交 异步 回填 保窗");
         DEFAULTS.put("demo.keywords.formdrawer", "form drawer DrawerForm 抽屉表单 抽屉 滑出 编辑 校验 Esc setWidth setAsync");
+        DEFAULTS.put("demo.keywords.handover", "handover 交接班 班次 待办移交 确认 滚班 TodoItem HandoverEntry completeTodo confirm carried");
         DEFAULTS.put("demo.keywords.andon", "andon 安灯 呼叫 设备故障 质量异常 物料短缺 求助 响应 解决 升级 AndonCall respond resolve escalate statusFilter");
         DEFAULTS.put("demo.keywords.approval", "approval 审批 审批流 时间线 同意 驳回 退回 转交 报工审批 ApprovalRecord setStatus ActionListener");
         DEFAULTS.put("demo.keywords.desc-card", "desc card 描述卡 详情 键值 编辑 保存 ProDescriptions ItemSpec setEditing getValues SaveListener");
@@ -1396,6 +1398,18 @@ public final class AstMessages {
         DEFAULTS.put("demo.andon.echo", "{0} → {1}");
         DEFAULTS.put("demo.andon.filter-open", "仅看待响应");
         DEFAULTS.put("demo.andon.filter-all", "看全部");
+        DEFAULTS.put("demo.handover.section", "交接班日志（新场景：待办移交〔勾选即完成划线 + 第 N 班警示〕+ 交接记录〔班次流向 + 待确认行内确认 → 已确认落确认人〕）");
+        DEFAULTS.put("demo.handover.hint", "合法流转仅两条：待办未完成→完成（API 或勾选）、记录待确认→已确认（默认接班人确认）；滚班由业务改 carried 重灌——组件只展示警示；空确认人/池外/重复流转均拒绝");
+        DEFAULTS.put("demo.handover.title", "一号产线 交接班");
+        DEFAULTS.put("demo.handover.shift-1", "早班 A");
+        DEFAULTS.put("demo.handover.shift-2", "中班 B");
+        DEFAULTS.put("demo.handover.shift-3", "夜班 C");
+        DEFAULTS.put("demo.handover.t1", "3# 机换刀后首件检未完成");
+        DEFAULTS.put("demo.handover.t2", "补录 WO-2210 报工");
+        DEFAULTS.put("demo.handover.t3", "冷却液浓度复检");
+        DEFAULTS.put("demo.handover.n1", "夜班巡检 2 次");
+        DEFAULTS.put("demo.handover.n2", "AGV 充电桩 P2 故障，夜班先用 P3");
+        DEFAULTS.put("demo.handover.confirmed", "交接已确认");
         DEFAULTS.put("demo.skeleton.hint-kinds", "八型各一：TEXT(N) 文本条（AntD 100/100/60/60/30 收尾比）/ TITLE 标题条（50% 宽）/ AVATAR 单圆 / CARD 卡片壳 / IMAGE 图片块 / BUTTON 按钮块 / TABLE(N) 表头 + 斑马行 / LIST(N) 头像 + 双条；行数经 of(Kind, rows) 或 setRows 调整（AVATAR/IMAGE/BUTTON 不参与行数几何）");
         DEFAULTS.put("demo.skeleton.hint-anim", "动画双风格：SHIMMER 扫光带（默认，1500ms 周期）/ PULSE 呼吸（alpha 0.55↔1.0 往返）；setAnimated 总开关；宿主隐藏零帧驱动；setActive(false) 骨架↔内容 200ms 交叉淡化");
         DEFAULTS.put("demo.skeleton.style-shimmer", "扫光 shimmer");
@@ -1836,7 +1850,18 @@ public final class AstMessages {
         DEFAULTS.put("andon.btn-resolve", "解决");
         DEFAULTS.put("andon.btn-escalate", "升级");
         DEFAULTS.put("andon.summary", "呼叫统计：待响应 {0} · 处理中 {1} · 已解决 {2} · 已升级 {3}");
-        DEFAULTS.put("andon.responder-fmt", "响应人：{0}");   // 批十四 DescCard V2：取消编辑钮（编辑态可见）   // 批九 AstRecordList（ProList 对应）：全选头文案
+        DEFAULTS.put("andon.responder-fmt", "响应人：{0}");
+        // 交接班（AstHandoverLog，批十八）
+        DEFAULTS.put("handover.todo-section", "待办移交");
+        DEFAULTS.put("handover.todo-empty", "无未完成待办");
+        DEFAULTS.put("handover.carried-fmt", "第 {0} 班");
+        DEFAULTS.put("handover.entry-section", "交接记录");
+        DEFAULTS.put("handover.entry-empty", "暂无交接记录");
+        DEFAULTS.put("handover.status-pending", "待确认");
+        DEFAULTS.put("handover.status-confirmed", "已确认");
+        DEFAULTS.put("handover.btn-confirm", "确认");
+        DEFAULTS.put("handover.confirmed-by-fmt", "确认人：{0}");
+        DEFAULTS.put("handover.open-count-fmt", "未完成 {0} 项");
         DEFAULTS.put("formlist.group-title", "{0} {1}");
         DEFAULTS.put("formlist.remove", "删除");
         DEFAULTS.put("masterview.load-error", "数据加载失败：{0}");
@@ -2471,6 +2496,26 @@ public final class AstMessages {
      *  类型四/状态四/操作三钮/统计行/响应人回显，demo 键随 demo 节批入账）。 */
     /** i18n 批 36 新增键（11；2026-10-06 批十七收尾 demo：AstAndonBoard 安灯看板
      *  聚合分类一节——component/keywords + section/hint + 单号/两描述/变更通知/回显/过滤双钮）。 */
+    /** i18n 批 37 新增键（11；2026-10-06 批十八 AstHandoverLog 交接班〔新场景〕——
+     *  待办/交接两节标题与空态/班次警示/状态双态/确认钮/确认人/未完成计数，demo 键随 demo 批入账）。 */
+    /** i18n 批 38 新增键（14；2026-10-06 批十八收尾 demo：AstHandoverLog 交接班
+     *  聚合分类一节——component/keywords + section/hint + 单号/三班次/三待办/两说明/确认通知）。 */
+    private static final String[] BATCH38_KEYS = {
+        "demo.component.handover", "demo.keywords.handover",
+        "demo.handover.section", "demo.handover.hint",
+        "demo.handover.title", "demo.handover.shift-1",
+        "demo.handover.shift-2", "demo.handover.shift-3",
+        "demo.handover.t1", "demo.handover.t2", "demo.handover.t3",
+        "demo.handover.n1", "demo.handover.n2", "demo.handover.confirmed",
+    };
+
+    private static final String[] BATCH37_KEYS = {
+        "handover.todo-section", "handover.todo-empty", "handover.carried-fmt",
+        "handover.entry-section", "handover.entry-empty",
+        "handover.status-pending", "handover.status-confirmed",
+        "handover.btn-confirm", "handover.confirmed-by-fmt", "handover.open-count-fmt",
+    };
+
     private static final String[] BATCH36_KEYS = {
         "demo.component.andon", "demo.keywords.andon",
         "demo.andon.section", "demo.andon.hint",
@@ -3091,6 +3136,12 @@ public final class AstMessages {
         for (String k : BATCH36_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 36 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH37_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 37 键三包应齐落, 缺失: " + k;
+        }
+        for (String k : BATCH38_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 38 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -3202,6 +3253,12 @@ public final class AstMessages {
         }
         for (String k : BATCH36_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 36 键不得为空串: " + k;
+        }
+        for (String k : BATCH37_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 37 键不得为空串: " + k;
+        }
+        for (String k : BATCH38_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 38 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {

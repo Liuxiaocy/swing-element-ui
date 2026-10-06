@@ -27,10 +27,11 @@
 | `Drawer` | 抽屉面板聚合 | AstFormDrawer |
 | `Card` | 卡片聚合（折叠/页签/加载/描述编辑） | AstSectionCard、AstDescCard |
 | `List` | 同构条目组（动态增删）/ schema 富行列表 | AstFormList、AstRecordList |
+| `Log` | 日志类聚合（交接班等） | AstHandoverLog |
 
-新增组合件必须使用词表内后缀；`tools/CompositeBoundaryCheck`（已入门禁）会拒绝违规类名与反向 import。
+后缀词表现为 v5（…+Card 批十 / +Log 批十八）。新增组合件必须使用词表内后缀；`tools/CompositeBoundaryCheck`（已入门禁）会拒绝违规类名与反向 import。
 
-## 组件目录（20 件 + 1 契约）
+## 组件目录（21 件 + 1 契约）
 
 ### 列表与 CRUD
 
@@ -54,6 +55,12 @@
 ### 契约与基座
 
 - **DataLoader / PageResult** — 列表类组件的异步数据契约：`load(page, pageSize, filterParams)` 返回 `PageResult(rows, totalCount)`；实现可在任意线程执行耗时部分（组件经 AsyncTasks 包装调度）。
+
+### 批十八：新场景（AstHandoverLog）
+
+- **[AstHandoverLog](../components/handoverlog.md)** — 交接班日志：待办移交（勾选即完成 +
+  第 N 班滚班警示）+ 交接记录（班次流向 + 待确认→已确认落确认人）；合法流转仅两条，
+  持久化归业务。
 
 ### 批十七：新场景（AstAndonBoard）
 

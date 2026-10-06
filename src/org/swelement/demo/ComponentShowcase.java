@@ -26,6 +26,7 @@ import org.swelement.composite.AstFormDialog;
 import org.swelement.composite.AstFormDrawer;
 import org.swelement.composite.AstRecordList;
 import org.swelement.composite.AstAndonBoard;
+import org.swelement.composite.AstHandoverLog;
 import org.swelement.composite.AstApprovalView;
 import org.swelement.composite.AstDescCard;
 import org.swelement.composite.AstSectionCard;
@@ -901,6 +902,9 @@ public class ComponentShowcase {
         // 批十七（2026-10-06）：AstAndonBoard 安灯看板（新场景）
         reg(CAT_COMPOSITE, "AstAndonBoard", AstMessages.get("demo.component.andon"), AstMessages.get("demo.keywords.andon"),
                 new Supplier<JComponent>() { public JComponent get() { return demoAndonBoard(); } });
+        // 批十八（2026-10-06）：AstHandoverLog 交接班日志（新场景）
+        reg(CAT_COMPOSITE, "AstHandoverLog", AstMessages.get("demo.component.handover"), AstMessages.get("demo.keywords.handover"),
+                new Supplier<JComponent>() { public JComponent get() { return demoHandoverLog(); } });
 
         // ---------- 布局 ----------
         // 布局体系（P1 原语 + P2 结构/模板）实景页：一页四节由 AstSection 组织——
@@ -5351,6 +5355,42 @@ public class ComponentShowcase {
     }
 
     /**
+     * 聚合组件页（AstHandoverLog 交接班日志，新场景批十八 2026-10-06）：早班→中班交接——
+     * 待办移交（三项：一项第 2 班警示、一项完成划线）+ 交接记录（两条：一条已确认、一条
+     * 待确认行内「确认」实操 → 状态翻转 + 通知回显）。
+     */
+    private static JComponent demoHandoverLog() {
+        final AstHandoverLog log = new AstHandoverLog(AstMessages.get("demo.handover.title"));
+        log.setTodos(
+                new AstHandoverLog.TodoItem(AstMessages.get("demo.handover.t1")).carried(2),
+                new AstHandoverLog.TodoItem(AstMessages.get("demo.handover.t2")),
+                new AstHandoverLog.TodoItem(AstMessages.get("demo.handover.t3")));
+        log.setEntries(
+                new AstHandoverLog.HandoverEntry(AstMessages.get("demo.handover.shift-1"))
+                        .toShift(AstMessages.get("demo.handover.shift-2"))
+                        .from(AstMessages.get("demo.approval.actor-1"))
+                        .to(AstMessages.get("demo.approval.actor-2")).time("06:00")
+                        .note(AstMessages.get("demo.handover.n1")),
+                new AstHandoverLog.HandoverEntry(AstMessages.get("demo.handover.shift-2"))
+                        .toShift(AstMessages.get("demo.handover.shift-3"))
+                        .from(AstMessages.get("demo.approval.actor-2"))
+                        .to(AstMessages.get("demo.approval.actor-3")).time("14:00")
+                        .note(AstMessages.get("demo.handover.n2")));
+        log.setOnConfirmed(new AstHandoverLog.ConfirmListener() {
+            public void onConfirmed(AstHandoverLog.HandoverEntry e, String by) {
+                AstNotification.success(AstMessages.get("demo.handover.confirmed"),
+                        AstMessages.getFmt("demo.approval.echo", by));
+            }
+        });
+        JPanel p = vstack();
+        p.add(section(AstMessages.get("demo.handover.section"),
+                row(null, lblWrap(AstMessages.get("demo.handover.hint"))),
+                row(null, fixed(log, 640, 380))
+        ));
+        return p;
+    }
+
+    /**
      * 聚合组件页（AstAndonBoard 安灯看板，新场景批十七 2026-10-06）：一号产线四呼叫
      * （设备/质量/物料/求助各一）——统计头随流转刷新；行内操作（响应→解决/升级）实操，
      * 非法迁移拒绝（终态无钮）；状态过滤按钮（待响应视图 ↔ 全量）。
@@ -8324,6 +8364,8 @@ public class ComponentShowcase {
                             {"AstApprovalView", "审批"}, {"AstApprovalView", "驳回"},
                             // 组合层批十七（2026-10-06）：安灯看板 Entry 关键词可检出
                             {"AstAndonBoard", "安灯"}, {"AstAndonBoard", "升级"},
+                            // 组合层批十八（2026-10-06）：交接班 Entry 关键词可检出
+                            {"AstHandoverLog", "交接班"}, {"AstHandoverLog", "待办"},
                     };
                     for (String[] hit : newEntryHits) {
                         Entry ne = findEntry(hit[0]);
@@ -8370,6 +8412,8 @@ public class ComponentShowcase {
                     assert navPositions.containsKey("AstApprovalView") : "搜索「审批」应命中 AstApprovalView（聚合组件分类）";
                     buildMenu("安灯");
                     assert navPositions.containsKey("AstAndonBoard") : "搜索「安灯」应命中 AstAndonBoard（聚合组件分类）";
+                    buildMenu("交接班");
+                    assert navPositions.containsKey("AstHandoverLog") : "搜索「交接班」应命中 AstHandoverLog（聚合组件分类）";
                     buildMenu("");                         // 恢复全量导航键（⑤ 重建菜单会再次覆盖）
 
                     // ---- ② 根骨架 + 宿主窗口（ProgressOverlay 需要 JLayeredPane 祖先）----

@@ -661,3 +661,51 @@ public class AstAndonBoard extends AstContainerComponent {
 
 selfCheck RED-GREEN（buildRows 留桩跑红）；门禁 +1 → 175；i18n 批 35（组件 14 键）+ 批 36（demo）；
 docs andonboard.md；台账 73 篇 / 组合层 20 件。
+
+## 批十八追加（2026-10-06 · 新场景：交接班）：AstHandoverLog
+
+班次交接面板——两段式：① 待办池（跨班次移交核心：未完成项 checkbox 行 + 完成置灰划线 +
+连续班次警示——同一待办滚入第 N 班加「第 N 班」WARNING tag）；② 交接记录（交班→接班信息行 +
+确认流转：待确认→已确认落确认人）。List 后缀 ∈ 词表 v4。
+
+### API 契约
+
+```java
+public class AstHandoverLog extends AstContainerComponent {
+    public static final class TodoItem {
+        public TodoItem(String text)              // IAE null/空
+        public TodoItem carried(int shifts)       // 连续班次数（默认 1；≥2 警示展示）
+        public boolean isDone()                   // 默认未完成；完成经 completeTodo
+    }
+    public static final class HandoverEntry {
+        public HandoverEntry(String fromShift)    // 交班班次 IAE
+        public HandoverEntry toShift(String s) / from(String p) / to(String p)
+        public HandoverEntry time(String t) / note(String n)
+        // confirmed 经 confirm API 落位（默认待确认）；getters
+    }
+    public AstHandoverLog(String title)                    // IAE
+    public AstHandoverLog setTodos(TodoItem... items)      // 待办池全量（IAE 含 null）
+    public int getTodoCount() / getOpenTodoCount()
+    public boolean completeTodo(TodoItem t)                // 未完成→完成（回调；已完成/池外 false）
+    public interface TodoListener { void onTodoCompleted(TodoItem t); }
+    public void setOnTodoCompleted(TodoListener l)
+    public AstHandoverLog setEntries(HandoverEntry... es)  // 交接记录全量（IAE 含 null）
+    public int getEntryCount() / getPendingEntryCount()
+    public boolean confirm(HandoverEntry e, String by)     // 待确认→已确认落确认人（已确认/池外/空人 false）
+    public interface ConfirmListener { void onConfirmed(HandoverEntry e, String by); }
+    public void setOnConfirmed(ConfirmListener l)
+}
+```
+
+### 视觉与边界
+
+- 待办行：checkbox（勾选即完成）+ 文本（完成置灰划线）+ carried≥2 时「第 N 班」WARNING tag；
+  交接行：交班班次→接班班次 加粗 + 交/接人 + 时间 + note + 状态 tag（待确认 WARNING/已确认
+  SUCCESS+确认人）+ 待确认行内「确认」textStyle 钮。
+- 合法流转仅两条：todo 未完成→完成；entry 待确认→已确认；其余 false 不回调。
+- V1：无内建新建交接表单（业务写入）；待办移交流转（滚班）由业务改 carried 后重灌；无分页。
+
+### 验收
+
+selfCheck RED-GREEN（renderBody 留桩跑红）；门禁 +1 → 176；i18n 批 37（组件 10 键）+ 批 38（demo）；
+docs handoverlog.md；台账 74 篇 / 组合层 21 件。

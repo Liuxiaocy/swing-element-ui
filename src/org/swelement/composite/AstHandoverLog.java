@@ -1,0 +1,619 @@
+package org.swelement.composite;
+
+import org.swelement.framework.AstContainerComponent;
+import org.swelement.framework.util.AstMessages;
+import org.swelement.ui.AstButton;
+import org.swelement.ui.AstCard;
+import org.swelement.ui.AstCheckbox;
+import org.swelement.ui.AstEmpty;
+import org.swelement.ui.AstTag;
+
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.SwingUtilities;
+import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.FlowLayout;
+import java.awt.event.ItemEvent;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * 交接班日志（新场景，批十八）——班次交接面板，两段式：① 待办移交（跨班次核心：未完成项
+ * checkbox 行，完成置灰划线；同一待办滚入第 N 班加「第 N 班」WARNING 警示）；② 交接记录
+ * （交班→接班信息行 + 确认流转：待确认→已确认落确认人）。聚合：壳 = {@link AstCard}、
+ * 勾选 = {@link AstCheckbox}、标签 = {@link AstTag}、空态 = {@link AstEmpty}。
+ *
+ * <p><b>合法流转仅两条</b>：todo 未完成→完成（{@link #completeTodo}，勾选框同路）；
+ * entry 待确认→已确认（{@link #confirm}）。其余返回 false、不回调、不变更。
+ *
+ * <p>用法：
+ * <pre>
+ *   AstHandoverLog log = new AstHandoverLog("一号产线 交接班");
+ *   log.setTodos(
+ *           new AstHandoverLog.TodoItem("T3 设备点检未完成").carried(2),   // 第 2 班警示
+ *           new AstHandoverLog.TodoItem("补录 WO-2210 报工"));
+ *   log.setEntries(
+ *           new AstHandoverLog.HandoverEntry("早班 A").toShift("中班 B")
+ *                   .from("张三").to("李四").time("14:00").note("3# 机换刀后需首件检"));
+ *   log.setOnConfirmed(new AstHandoverLog.ConfirmListener() {
+ *       public void onConfirmed(HandoverEntry e, String by) { dao.save(e); }
+ *   });
+ *   log.confirm(entry, "李四");   // 待确认→已确认
+ * </pre>
+ *
+ * <p><b>边界申报（V1）</b>：无内建新建交接表单（业务写入 setEntries/setTodos）；待办滚班
+ * 由业务改 carried 后重灌（组件展示警示不改数据）；无分页（纵向滚动）。
+ *
+ * <p>线程口径（库内一致）：所有公开方法须在 EDT 上调用。
+ */
+public class AstHandoverLog extends AstContainerComponent {
+
+    /** 待办项（跨班次移交单元）。 */
+    public static final class TodoItem {
+        /** 待办文本（必填）。 */
+        private final String text;
+        /** 连续班次数（默认 1）。 */
+        private int carried = 1;
+        /** 完成态。 */
+        private boolean done;
+
+        /**
+         * 构造待办。
+         *
+         * @param text 文本，null 或空串抛 IllegalArgumentException
+         */
+        public TodoItem(String text) {
+            if (text == null || text.trim().isEmpty()) {
+                throw new IllegalArgumentException("todo text must not be null or empty");
+            }
+            this.text = text;
+        }
+
+        /** @return 文本 */
+        public String getText() { return text; }
+        /** @return 连续班次数 */
+        public int getCarried() { return carried; }
+        /** @return 是否已完成 */
+        public boolean isDone() { return done; }
+
+        /** 设连续班次数（链式；&lt;1 归一 1）。 */
+        public TodoItem carried(int shifts) {
+            this.carried = Math.max(1, shifts);
+            return this;
+        }
+    }
+
+    /** 交接记录。 */
+    public static final class HandoverEntry {
+        /** 交班班次（必填）。 */
+        private final String fromShift;
+        /** 接班班次（可空）。 */
+        private String toShift;
+        /** 交班人（可空）。 */
+        private String from;
+        /** 接班人（可空）。 */
+        private String to;
+        /** 交接时间文本（可空）。 */
+        private String time;
+        /** 交接说明（可空）。 */
+        private String note;
+        /** 确认人（confirm 落位；null = 待确认）。 */
+        private String confirmedBy;
+
+        /**
+         * 构造交接记录。
+         *
+         * @param fromShift 交班班次，null 或空串抛 IllegalArgumentException
+         */
+        public HandoverEntry(String fromShift) {
+            if (fromShift == null || fromShift.trim().isEmpty()) {
+                throw new IllegalArgumentException("fromShift must not be null or empty");
+            }
+            this.fromShift = fromShift;
+        }
+
+        /** @return 交班班次 */
+        public String getFromShift() { return fromShift; }
+        /** @return 接班班次（null = 未设） */
+        public String getToShift() { return toShift; }
+        /** @return 交班人（null = 未设） */
+        public String getFrom() { return from; }
+        /** @return 接班人（null = 未设） */
+        public String getTo() { return to; }
+        /** @return 时间文本（null = 未设） */
+        public String getTime() { return time; }
+        /** @return 说明（null = 未设） */
+        public String getNote() { return note; }
+        /** @return 确认人（null = 待确认） */
+        public String getConfirmedBy() { return confirmedBy; }
+
+        /** 设接班班次（链式）。 */
+        public HandoverEntry toShift(String s) { this.toShift = s; return this; }
+        /** 设交班人（链式）。 */
+        public HandoverEntry from(String p) { this.from = p; return this; }
+        /** 设接班人（链式）。 */
+        public HandoverEntry to(String p) { this.to = p; return this; }
+        /** 设时间文本（链式）。 */
+        public HandoverEntry time(String t) { this.time = t; return this; }
+        /** 设说明（链式）。 */
+        public HandoverEntry note(String n) { this.note = n; return this; }
+    }
+
+    /** 待办完成回调。 */
+    public interface TodoListener {
+        /**
+         * 待办完成。
+         *
+         * @param t 待办（done 已置 true）
+         */
+        void onTodoCompleted(TodoItem t);
+    }
+
+    /** 交接确认回调。 */
+    public interface ConfirmListener {
+        /**
+         * 交接确认。
+         *
+         * @param e 记录（confirmedBy 已落位）
+         * @param by 确认人
+         */
+        void onConfirmed(HandoverEntry e, String by);
+    }
+
+    /** 卡壳。 */
+    private final AstCard card;
+    /** 待办勾选框（与 todos 同序；行重建时重灌）。 */
+    private final List<AstCheckbox> todoChecks = new ArrayList<AstCheckbox>();
+    /** 待办池（数据源）。 */
+    private final List<TodoItem> todos = new ArrayList<TodoItem>();
+    /** 交接记录（数据源）。 */
+    private final List<HandoverEntry> entries = new ArrayList<HandoverEntry>();
+    /** 待办完成回调。 */
+    private TodoListener onTodoCompleted;
+    /** 确认回调。 */
+    private ConfirmListener onConfirmed;
+    /** 待办区宿主。 */
+    private final JPanel todoPanel = new JPanel();
+    /** 交接区宿主。 */
+    private final JPanel entryPanel = new JPanel();
+    /** 未完成计数标签。 */
+    private final JLabel openCountLabel = new JLabel();
+
+    /**
+     * 构造交接班日志。
+     *
+     * @param title 卡标题，null 或空串抛 IllegalArgumentException
+     */
+    public AstHandoverLog(String title) {
+        if (title == null || title.trim().isEmpty()) {
+            throw new IllegalArgumentException("title must not be null or empty");
+        }
+        card = new AstCard(title, true, true);
+        JPanel body = new JPanel();
+        body.setLayout(new javax.swing.BoxLayout(body, javax.swing.BoxLayout.Y_AXIS));
+        body.setOpaque(false);
+        body.add(sectionHeader(AstMessages.get("handover.todo-section"), openCountLabel));
+        todoPanel.setLayout(new javax.swing.BoxLayout(todoPanel, javax.swing.BoxLayout.Y_AXIS));
+        todoPanel.setOpaque(false);
+        body.add(todoPanel);
+        body.add(sectionHeader(AstMessages.get("handover.entry-section"), null));
+        entryPanel.setLayout(new javax.swing.BoxLayout(entryPanel, javax.swing.BoxLayout.Y_AXIS));
+        entryPanel.setOpaque(false);
+        body.add(entryPanel);
+        JScrollPane sp = new JScrollPane(body);
+        sp.setBorder(null);
+        sp.setOpaque(false);
+        sp.getViewport().setOpaque(false);
+        card.setContent(sp);
+        setLayout(new BorderLayout());
+        add(card, BorderLayout.CENTER);
+        renderBody();
+    }
+
+    /** 节标题行（标题加粗 + 右侧附注）。 */
+    private JComponent sectionHeader(String title, JLabel extra) {
+        JPanel p = new JPanel(new BorderLayout());
+        p.setOpaque(false);
+        JLabel l = new JLabel(title);
+        l.setFont(theme().getFontBase().deriveFont(java.awt.Font.BOLD));
+        l.setForeground(theme().getTextPrimary());
+        p.add(l, BorderLayout.WEST);
+        if (extra != null) {
+            extra.setFont(theme().getFontBase());
+            extra.setForeground(theme().getTextSecondary());
+            p.add(extra, BorderLayout.EAST);
+        }
+        p.setBorder(javax.swing.BorderFactory.createEmptyBorder(4, 0, 4, 0));
+        return p;
+    }
+
+    // ==================== 待办池 ====================
+
+    /**
+     * 待办池全量写入（重建行区）。
+     *
+     * @param items 待办（可为空数组；含 null 抛 IllegalArgumentException）
+     * @return this（链式）
+     */
+    public AstHandoverLog setTodos(TodoItem... items) {
+        if (items == null) throw new IllegalArgumentException("items must not be null");
+        for (TodoItem i : items) {
+            if (i == null) throw new IllegalArgumentException("todo item must not be null");
+        }
+        todos.clear();
+        todos.addAll(Arrays.asList(items));
+        renderBody();
+        return this;
+    }
+
+    /** @return 待办总数 */
+    public int getTodoCount() { return todos.size(); }
+
+    /** @return 未完成数 */
+    public int getOpenTodoCount() {
+        int n = 0;
+        for (TodoItem i : todos) {
+            if (!i.done) n++;
+        }
+        return n;
+    }
+
+    /**
+     * 完成待办（未完成→完成；行内勾选框同路）。
+     *
+     * @param t 待办（须在池内）
+     * @return true 成功（回调已触发）；已完成/池外 false
+     */
+    public boolean completeTodo(TodoItem t) {
+        if (t == null || !todos.contains(t) || t.done) return false;
+        t.done = true;
+        renderBody();
+        if (onTodoCompleted != null) onTodoCompleted.onTodoCompleted(t);
+        return true;
+    }
+
+    /**
+     * 设待办完成回调（null 清除）。
+     *
+     * @param l 回调
+     */
+    public void setOnTodoCompleted(TodoListener l) {
+        this.onTodoCompleted = l;
+    }
+
+    // ==================== 交接记录 ====================
+
+    /**
+     * 交接记录全量写入（重建行区）。
+     *
+     * @param es 记录（可为空数组；含 null 抛 IllegalArgumentException）
+     * @return this（链式）
+     */
+    public AstHandoverLog setEntries(HandoverEntry... es) {
+        if (es == null) throw new IllegalArgumentException("entries must not be null");
+        for (HandoverEntry e : es) {
+            if (e == null) throw new IllegalArgumentException("entry must not be null");
+        }
+        entries.clear();
+        entries.addAll(Arrays.asList(es));
+        renderBody();
+        return this;
+    }
+
+    /** @return 记录数 */
+    public int getEntryCount() { return entries.size(); }
+
+    /** @return 待确认数 */
+    public int getPendingEntryCount() {
+        int n = 0;
+        for (HandoverEntry e : entries) {
+            if (e.confirmedBy == null) n++;
+        }
+        return n;
+    }
+
+    /**
+     * 确认交接（待确认→已确认，落确认人）。
+     *
+     * @param e 记录（须在面板内且待确认）
+     * @param by 确认人，null/空返回 false
+     * @return true 成功（回调已触发）
+     */
+    public boolean confirm(HandoverEntry e, String by) {
+        if (e == null || by == null || by.trim().isEmpty()
+                || !entries.contains(e) || e.confirmedBy != null) {
+            return false;
+        }
+        e.confirmedBy = by;
+        renderBody();
+        if (onConfirmed != null) onConfirmed.onConfirmed(e, by);
+        return true;
+    }
+
+    /**
+     * 设确认回调（null 清除）。
+     *
+     * @param l 回调
+     */
+    public void setOnConfirmed(ConfirmListener l) {
+        this.onConfirmed = l;
+    }
+
+    // ==================== 渲染 ====================
+
+    /** 两段行区重建（待办 + 交接 + 计数）。 */
+    private void renderBody() {
+        todoChecks.clear();
+        todoPanel.removeAll();
+        entryPanel.removeAll();
+        // 待办行
+        if (todos.isEmpty()) {
+            todoPanel.add(new AstEmpty(AstMessages.get("handover.todo-empty")));
+        } else {
+            for (final TodoItem t : todos) {
+                todoPanel.add(buildTodoRow(t));
+            }
+        }
+        openCountLabel.setText(AstMessages.getFmt("handover.open-count-fmt", getOpenTodoCount()));
+        // 交接行
+        if (entries.isEmpty()) {
+            entryPanel.add(new AstEmpty(AstMessages.get("handover.entry-empty")));
+        } else {
+            for (final HandoverEntry e : entries) {
+                entryPanel.add(buildEntryRow(e));
+            }
+        }
+        todoPanel.revalidate();
+        todoPanel.repaint();
+        entryPanel.revalidate();
+        entryPanel.repaint();
+    }
+
+    /** 待办行：checkbox + 文本（完成置灰划线）+ carried≥2 警示 tag。 */
+    private JComponent buildTodoRow(final TodoItem t) {
+        JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        row.setOpaque(false);
+        final AstCheckbox check = new AstCheckbox(t.getText());
+        check.setSelected(t.done);
+        if (t.done) {
+            check.setForeground(theme().getTextPlaceholder());
+        }
+        check.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(ItemEvent e) {
+                if (check.isSelected()) completeTodo(t);   // 勾选即完成（completeTodo 内重建）
+            }
+        });
+        todoChecks.add(check);
+        row.add(check);
+        if (t.carried >= 2) {
+            row.add(new AstTag(AstMessages.getFmt("handover.carried-fmt", t.carried),
+                    AstTag.Type.WARNING, false));
+        }
+        row.setBorder(javax.swing.BorderFactory.createEmptyBorder(2, 4, 2, 4));
+        return row;
+    }
+
+    /** 交接行：班次流向加粗 + 交/接人 + 时间/说明 + 状态 tag + 待确认行内确认钮。 */
+    private JComponent buildEntryRow(final HandoverEntry e) {
+        JPanel row = new JPanel(new BorderLayout(8, 0));
+        row.setOpaque(false);
+        JPanel head = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        head.setOpaque(false);
+        JLabel shift = new JLabel(e.fromShift + (e.toShift == null || e.toShift.isEmpty()
+                ? "" : " → " + e.toShift));
+        shift.setFont(theme().getFontBase().deriveFont(java.awt.Font.BOLD));
+        shift.setForeground(theme().getTextPrimary());
+        head.add(shift);
+        head.add(new AstTag(e.confirmedBy == null
+                ? AstMessages.get("handover.status-pending")
+                : AstMessages.get("handover.status-confirmed"),
+                e.confirmedBy == null ? AstTag.Type.WARNING : AstTag.Type.SUCCESS, false));
+        row.add(head, BorderLayout.CENTER);
+        JPanel tail = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        tail.setOpaque(false);
+        appendIfPresent(tail, e.from);
+        appendIfPresent(tail, e.to);
+        appendIfPresent(tail, e.time);
+        appendIfPresent(tail, e.note);
+        if (e.confirmedBy != null) {
+            appendIfPresent(tail, AstMessages.getFmt("handover.confirmed-by-fmt", e.confirmedBy));
+        } else {
+            AstButton btn = new AstButton(AstMessages.get("handover.btn-confirm"),
+                    AstButton.Type.DEFAULT, false);
+            btn.setTextStyle(true);
+            btn.addActionListener(new java.awt.event.ActionListener() {
+                public void actionPerformed(java.awt.event.ActionEvent e2) {
+                    confirm(e, e.to == null || e.to.isEmpty() ? "?" : e.to);   // 默认接班人确认
+                }
+            });
+            tail.add(btn);
+        }
+        row.add(tail, BorderLayout.EAST);
+        row.setBorder(javax.swing.BorderFactory.createCompoundBorder(
+                javax.swing.BorderFactory.createMatteBorder(0, 0, 1, 0, theme().getBorderBase()),
+                javax.swing.BorderFactory.createEmptyBorder(8, 12, 8, 12)));
+        return row;
+    }
+
+    /** 非空文本次要标签追加。 */
+    private void appendIfPresent(JPanel tail, String text) {
+        if (text == null || text.isEmpty()) return;
+        JLabel l = new JLabel(text);
+        l.setFont(theme().getFontBase());
+        l.setForeground(theme().getTextSecondary());
+        tail.add(l);
+    }
+
+    // ==================== 自检 ====================
+
+    /** 自检辅助：向下找指定类的子孙。 */
+    private static <T extends Component> T findDescendant(Component c, Class<T> type) {
+        if (type.isInstance(c)) return type.cast(c);
+        if (c instanceof java.awt.Container) {
+            for (Component child : ((java.awt.Container) c).getComponents()) {
+                T found = findDescendant(child, type);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    /** 自检辅助：统计子孙中指定类实例数。 */
+    private static int countDescendants(Component c, Class<? extends Component> type) {
+        int n = 0;
+        if (type.isInstance(c)) n++;
+        if (c instanceof java.awt.Container) {
+            for (Component child : ((java.awt.Container) c).getComponents()) {
+                n += countDescendants(child, type);
+            }
+        }
+        return n;
+    }
+
+    /** 自检辅助：按文字找 checkbox。 */
+    private static AstCheckbox findCheckbox(Component c, String text) {
+        if (c instanceof AstCheckbox && text.equals(((AstCheckbox) c).getText())) return (AstCheckbox) c;
+        if (c instanceof java.awt.Container) {
+            for (Component child : ((java.awt.Container) c).getComponents()) {
+                AstCheckbox found = findCheckbox(child, text);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 自检（批十八 RED 先行——renderBody 留桩跑红后转绿）：构造/Item·Entry IAE/setTodos·
+     * setEntries 装配/待办完成（API + 勾选同路 + 二次拒绝 + 回调）/未完成计数/carried 警示/
+     * 交接确认（合法 + 已确认/池外/空人拒绝 + 回调 + 默认接班人）/双段空态/双主题烟雾。EDT 岛。
+     */
+    protected void selfCheck() {
+        final Throwable[] err = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    runSelfCheck();
+                } catch (Throwable t) { err[0] = t; }
+            }});
+        } catch (Throwable t) {
+            err[0] = t;
+        }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        System.out.println("AstHandoverLog self-check OK");
+    }
+
+    /** 自检主体（EDT）。 */
+    private void runSelfCheck() {
+        boolean threw;
+
+        // ---- ① 构造与 IAE ----
+        threw = false;
+        try { new AstHandoverLog(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "AstHandoverLog(null) 应 IAE";
+        threw = false;
+        try { new TodoItem(" "); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "TodoItem(空白) 应 IAE";
+        threw = false;
+        try { new HandoverEntry(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "HandoverEntry(null) 应 IAE";
+        TodoItem probe = new TodoItem("x").carried(0);
+        assert probe.getCarried() == 1 && !probe.isDone() : "carried<1 归一 1，默认未完成";
+
+        // ---- ② 装配与待办完成流转 ----
+        AstHandoverLog log = new AstHandoverLog("一号产线 交接班");
+        threw = false;
+        try { log.setTodos(new TodoItem("a"), null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setTodos 含 null 应 IAE";
+        threw = false;
+        try { log.setEntries(new HandoverEntry("a"), null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setEntries 含 null 应 IAE";
+        TodoItem t1 = new TodoItem("T3 设备点检未完成").carried(2);
+        TodoItem t2 = new TodoItem("补录 WO-2210 报工");
+        log.setTodos(t1, t2);
+        assert log.getTodoCount() == 2 && log.getOpenTodoCount() == 2 : "两待办全未完成";
+        assert countDescendants(log.todoPanel, AstCheckbox.class) == 2 : "两勾选行";
+        assert countDescendants(log.todoPanel, AstTag.class) == 1 : "仅 carried≥2 有警示 tag";
+        final List<TodoItem> doneEvents = new ArrayList<TodoItem>();
+        log.setOnTodoCompleted(new TodoListener() {
+            public void onTodoCompleted(TodoItem t) { doneEvents.add(t); }
+        });
+        assert log.completeTodo(t2) : "API 完成";
+        assert t2.isDone() && doneEvents.equals(Arrays.asList(t2)) : "完成回调";
+        assert log.getOpenTodoCount() == 1 : "计数刷新";
+        assert !log.completeTodo(t2) : "二次完成拒绝";
+        assert doneEvents.size() == 1 : "拒绝不回调";
+        assert !log.completeTodo(new TodoItem("池外")) : "池外拒绝";
+        // 勾选框同路（t1 行勾选即完成）
+        AstCheckbox t1Check = findCheckbox(log, t1.getText());
+        assert t1Check != null && !t1Check.isSelected() : "t1 未勾";
+        t1Check.setSelected(true);
+        assert t1.isDone() && doneEvents.size() == 2 : "勾选同路完成 + 回调";
+        assert log.getOpenTodoCount() == 0 : "全清";
+
+        // ---- ③ 交接确认流转 ----
+        HandoverEntry e1 = new HandoverEntry("早班 A").toShift("中班 B")
+                .from("张三").to("李四").time("14:00").note("3# 机换刀后需首件检");
+        HandoverEntry e2 = new HandoverEntry("中班 B").toShift("夜班 C").from("李四");
+        log.setEntries(e1, e2);
+        assert log.getEntryCount() == 2 && log.getPendingEntryCount() == 2 : "两记录全待确认";
+        assert countDescendants(log.entryPanel, AstButton.class) == 2 : "两待确认行各确认钮";
+        final List<String> confirmEvents = new ArrayList<String>();
+        log.setOnConfirmed(new ConfirmListener() {
+            public void onConfirmed(HandoverEntry e, String by) { confirmEvents.add(by); }
+        });
+        assert !log.confirm(e1, null) && !log.confirm(e1, " ") : "空确认人拒绝";
+        assert log.confirm(e1, "李四") : "合法确认";
+        assert "李四".equals(e1.getConfirmedBy()) && confirmEvents.equals(Arrays.asList("李四"))
+                : "确认人落位 + 回调";
+        assert log.getPendingEntryCount() == 1 : "待确认计数刷新";
+        assert !log.confirm(e1, "再确认") : "已确认拒绝";
+        assert confirmEvents.size() == 1 : "拒绝不回调";
+        assert !log.confirm(new HandoverEntry("池外"), "x") : "池外拒绝";
+        assert countDescendants(log.entryPanel, AstButton.class) == 1 : "已确认行确认钮消失";
+
+        // ---- ④ 双段空态 ----
+        log.setTodos();
+        log.setEntries();
+        assert findDescendant(log.todoPanel, AstEmpty.class) != null : "待办空态";
+        assert findDescendant(log.entryPanel, AstEmpty.class) != null : "交接空态";
+
+        // ---- ⑤ 双主题烟雾 ----
+        String savedTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                AstHandoverLog smoke = new AstHandoverLog("烟雾");
+                smoke.setTodos(new TodoItem("a").carried(3), new TodoItem("b"));
+                smoke.setEntries(new HandoverEntry("早班").toShift("中班"));
+                smoke.setSize(380, 300);
+                java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(
+                        380, 300, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                java.awt.Graphics2D g = bi.createGraphics();
+                try { smoke.paint(g); } finally { g.dispose(); }
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedTheme);
+        }
+        assert savedTheme.equals(theme().getName()) : "自检应恢复主题现场";
+    }
+
+    /**
+     * 自检入口。
+     *
+     * @param args 命令行参数（未使用）
+     */
+    public static void main(String[] args) {
+        AstHandoverLog host = new AstHandoverLog("自检");
+        try {
+            host.selfCheck();
+        } catch (Throwable t) {
+            t.printStackTrace();
+            System.exit(1);
+        }
+        System.exit(0);   // 重量级自检（checkbox/按钮动画通道 + EDT）显式退出——库内既定口径
+    }
+}
