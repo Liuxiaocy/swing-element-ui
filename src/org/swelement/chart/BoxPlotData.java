@@ -63,6 +63,7 @@ public final class BoxPlotData {
     }
 
     private final List<BoxItem> items = new ArrayList<BoxItem>();
+    private final java.util.Set<String> categories = new java.util.HashSet<String>();   // 查重索引（与 items 同步）
     private final List<BoxPlotDataListener> listeners = new ArrayList<BoxPlotDataListener>();
 
     /** 创建空数据集（无类目、无监听）。 */
@@ -101,12 +102,11 @@ public final class BoxPlotData {
         if (min > q1 || q1 > median || median > q3 || q3 > max) throw new IllegalArgumentException(
                 "five-number summary must satisfy min <= q1 <= median <= q3 <= max: got "
                         + min + ", " + q1 + ", " + median + ", " + q3 + ", " + max);
-        for (BoxItem it : items) {
-            if (it.getCategory().equals(category)) throw new IllegalArgumentException(
-                    "duplicate category: " + category);
-        }
+        if (categories.contains(category)) throw new IllegalArgumentException(
+                "duplicate category: " + category);   // HashSet 查重（批二十二性能清偿：原 O(n) 线性扫 → O(n²) 构建）
         items.add(new BoxItem(category, min, q1, median, q3, max,
                 Collections.<Double>emptyList()));
+        categories.add(category);
         fireChanged();
     }
 

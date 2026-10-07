@@ -52,6 +52,11 @@ public class AstTreemap extends AstDisplayComponent {
     private final List<TreemapNode> drillStack = new ArrayList<TreemapNode>();
     /** 最近一次 paint 的叶子矩形（布局坐标，未含 pad 平移）；无布局时 null。 */
     private List<Squarify.Rect> lastRects;
+    /** 布局缓存（批二十二性能清偿）：键 = current 引用 × 区域宽高——hover/淡入动画期间
+     *  每帧全量重跑 Squarify（含装箱排序与单行退化 O(n²)）是 60fps 热点，命中即跳过。 */
+    private List<Squarify.Rect> layoutCache;
+    private TreemapNode cacheNode;
+    private double cacheW, cacheH;
     /** 最近一次 paint 的绘制区留白。 */
     private int lastPad;
     /** hover 中的叶子矩形下标（lastRects 内）；无 hover 为 -1。 */
@@ -221,7 +226,11 @@ public class AstTreemap extends AstDisplayComponent {
             FontMetrics capFm = g2.getFontMetrics(theme().getFontCaption());
             int capH = capFm.getHeight();
             ChartPalette palette = ChartPalette.resolve(theme());
-            List<Squarify.Rect> rects = Squarify.layout(current, areaW, areaH);
+            List<Squarify.Rect> rects = layoutCache;
+            if (rects == null || cacheNode != current || cacheW != areaW || cacheH != areaH) {
+                rects = Squarify.layout(current, areaW, areaH);
+                layoutCache = rects; cacheNode = current; cacheW = areaW; cacheH = areaH;
+            }
             lastRects = rects;
             lastPad = pad;
             for (int i = 0; i < rects.size(); i++) {

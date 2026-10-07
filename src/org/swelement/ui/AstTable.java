@@ -1318,9 +1318,9 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      * @throws java.io.IOException 写入失败
      */
     public java.io.File exportTsv(java.io.File out, boolean allRows) throws java.io.IOException {
-        String tsv = org.swelement.framework.util.TableExportUtil.toTsv(
-            leafTitles(), allRows ? exportCellsAllRows() : exportCells());
-        java.nio.file.Files.write(out.toPath(), tsv.getBytes("UTF-8"));
+        // 流式落盘（批二十二性能清偿）：原 toTsv→String→bytes 全量驻留三份，大数据集峰值约 4 倍
+        org.swelement.framework.util.TableExportUtil.writeTsv(
+            out, leafTitles(), allRows ? exportCellsAllRows() : exportCells());
         return out;
     }
 

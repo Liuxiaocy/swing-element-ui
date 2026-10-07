@@ -71,6 +71,28 @@ public final class TableExportUtil {
         return sb.toString();
     }
 
+    /**
+     * 流式落盘 TSV（批二十二性能清偿）：行级 BufferedWriter 写出，免 toTsv 的整段
+     * StringBuilder + toString + getBytes 两份全量拷贝（与 exportCsv 流式口径对齐；
+     * cells 列表本身仍是调用方构建的快照——模型迭代取数属更大重构，不在本批）。
+     *
+     * @param out 目标文件（UTF-8 无 BOM、CRLF 行界——toTsv 同文本口径）
+     * @param headers 表头
+     * @param cells 数据行
+     * @throws IOException 写入失败
+     */
+    public static void writeTsv(File out, List<String> headers, List<List<String>> cells) throws IOException {
+        validate(headers, cells);
+        try (java.io.BufferedWriter w = java.nio.file.Files.newBufferedWriter(
+                out.toPath(), java.nio.charset.StandardCharsets.UTF_8)) {
+            w.write(tsvRow(headers));
+            for (List<String> row : cells) {
+                w.write("\r\n");
+                w.write(tsvRow(row));
+            }
+        }
+    }
+
     /** CSV 字段转义：含逗号/引号/换行/回车则整体加引号，内部引号翻倍（RFC 4180）。 */
     static String csvField(String s) {
         boolean needQuote = s.indexOf(',') >= 0 || s.indexOf('"') >= 0

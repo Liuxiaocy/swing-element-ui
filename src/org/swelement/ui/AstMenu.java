@@ -120,6 +120,28 @@ public class AstMenu extends AstInteractiveComponent {
         boolean isSub() { return subLabels != null; }
     }
 
+    /** paint 热点通道键缓存（批二十二性能清偿：hover 动画期每帧每行每子行拼接分配；
+     *  键随条目结构稳定（entries 只在 setNav 重建），构建时预生成。 */
+    private String[] hoverKeys = new String[0];
+    private String[] expandKeys = new String[0];
+    private String[][] subKeysCache = new String[0][];
+
+    /** 重建通道键缓存（entries 变更后调用）。 */
+    private void rebuildChannelKeys() {
+        int n = entries.size();
+        hoverKeys = new String[n];
+        expandKeys = new String[n];
+        subKeysCache = new String[n][];
+        for (int i = 0; i < n; i++) {
+            hoverKeys[i] = "hover_" + i;
+            expandKeys[i] = "expand_" + i;
+            Entry en = entries.get(i);
+            String[] subs = new String[en.isSub() ? en.subLabels.length : 0];
+            for (int s = 0; s < subs.length; s++) subs[s] = "sh_" + i + "_" + s;
+            subKeysCache[i] = subs;
+        }
+    }
+
     private final List<Entry> entries = new ArrayList<>();
     private int active = -1;
     /** 当前激活的子项索引（在 {@link #active} 这个父项内）；-1 = 未选子项。 */
@@ -308,6 +330,7 @@ public class AstMenu extends AstInteractiveComponent {
     public void addMenuItem(String label, Runnable action) {
         int idx = entries.size();
         entries.add(new Entry(label, action, idx));
+        rebuildChannelKeys();
         // M3-14 无障碍基础：首项确立菜单容器语义名（行项自绘不逐项设）
         updateAccessibleName();
         // perf2-lazy × M3#16 合并口径：构造期不注册——首次悬停命中经 ensureItemChannel
@@ -327,6 +350,7 @@ public class AstMenu extends AstInteractiveComponent {
     public void addSubMenu(String label, String[] subLabels, Runnable[] subActions) {
         int idx = entries.size();
         entries.add(new Entry(label, null, subLabels, subActions, idx));
+        rebuildChannelKeys();
         // M3-14 无障碍基础：首项确立菜单容器语义名（行项自绘不逐项设）
         updateAccessibleName();
         // perf2-lazy × M3#16 合并口径：同 addMenuItem——expand/sh 通道首交互经
@@ -898,7 +922,7 @@ public class AstMenu extends AstInteractiveComponent {
             int y = 0;
             for (int i = 0; i < entries.size(); i++) {
                 Entry en = entries.get(i);
-                float hover = anim.getProgress("hover_" + i);
+                float hover = anim.getProgress(hoverKeys[i]);
                 // 行底 = fillBlank；悬停淡染 → fillBase 灰底（评审批 D：与选中 #ECF5FF 蓝底分层）
                 g2.setColor(hover > 0 ? lerp(rowFill(), theme().getFillBase(), hover) : rowFill());
                 g2.fillRect(0, y, sidebarWidth, ROW_H);
@@ -909,7 +933,7 @@ public class AstMenu extends AstInteractiveComponent {
                 // 行内边距 = element 档（语义层：组件内边距基准，→ md 档；T3 间距 token 化；
                 // 原 16 与 token 本就一致，零视觉变化）
                 g2.drawString(en.label, theme().getSpaceElement(), y + (ROW_H - fm.getHeight()) / 2f + fm.getAscent());
-                if (en.isSub()) paintCaret(g2, y, anim.getProgress("expand_" + i),
+                if (en.isSub()) paintCaret(g2, y, anim.getProgress(expandKeys[i]),
                         i == active || isExpanded(i));
                 y += ROW_H;
 
@@ -919,7 +943,7 @@ public class AstMenu extends AstInteractiveComponent {
                     g2.setClip(new Rectangle(0, y, sidebarWidth, sh));
                     for (int s = 0; s < en.subLabels.length; s++) {
                         int sy = y + s * SUB_ROW_H;
-                        float sh2 = anim.has("sh_" + i + "_" + s) ? anim.getProgress("sh_" + i + "_" + s) : 0f;
+                        float sh2 = anim.has(subKeysCache[i][s]) ? anim.getProgress(subKeysCache[i][s]) : 0f;
                         boolean sel = i == active && s == activeSub;
                         // 子行底 = fillBlank，悬停渐变 → fillBase（light 与旧 白→#F5F7FA 逐像素一致）
                         g2.setColor(sel ? activeFill()

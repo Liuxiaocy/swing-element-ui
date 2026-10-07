@@ -63,6 +63,19 @@ import java.util.function.Consumer;
  */
 public class AstSteps extends AstAbstractComponent {
 
+    /** BOLD 派生字缓存（批二十二性能清偿：原每处调用 new Font；主题切换经键失效）。 */
+    private Font boldFontCache;
+    private org.swelement.core.theme.Theme boldFontTheme;
+
+    Font cachedBoldFont() {
+        if (boldFontCache == null || boldFontTheme != theme()) {
+            boldFontCache = theme().getFontBase().deriveFont(Font.BOLD);
+            boldFontTheme = theme();
+        }
+        return boldFontCache;
+    }
+
+
     /** 步骤条方向：横向或纵向。 */
     public enum Direction { HORIZONTAL, VERTICAL }
 
@@ -504,7 +517,7 @@ public class AstSteps extends AstAbstractComponent {
      * （demo 里「填写信息」只显示「写信息」）。包私有：自检断言共用同一公式。
      */
     int hLabelEdgePad() {
-        FontMetrics fm = getFontMetrics(theme().getFontBase().deriveFont(Font.BOLD));
+        FontMetrics fm = getFontMetrics(cachedBoldFont());
         int maxW = 0;
         for (String s : steps) maxW = Math.max(maxW, fm.stringWidth(s));
         return Math.max(NODE_D / 2, (maxW + 1) / 2 + 2);
@@ -712,7 +725,7 @@ public class AstSteps extends AstAbstractComponent {
         } else if (st == Status.PROCESS) {
             // 进行中节点数字：在主色背景上使用高对比度文字
             Color numColor = pickTextColorForBg(theme().getPrimary());
-            g2.setFont(theme().getFontBase().deriveFont(Font.BOLD));
+            g2.setFont(cachedBoldFont());
             FontMetrics fm = g2.getFontMetrics();
             String num = String.valueOf(i + 1);
             int tx = cx - fm.stringWidth(num) / 2;
@@ -722,7 +735,7 @@ public class AstSteps extends AstAbstractComponent {
             g2.drawString(num, tx, ty);
         } else {
             // 等待态节点数字（白底圆内）：用 TEXT_REGULAR 保证对比度（TEXT_PLACEHOLDER 过淡）
-            g2.setFont(theme().getFontBase().deriveFont(Font.BOLD));
+            g2.setFont(cachedBoldFont());
             FontMetrics fm = g2.getFontMetrics();
             String num = String.valueOf(i + 1);
             int tx = cx - fm.stringWidth(num) / 2;
@@ -794,7 +807,7 @@ public class AstSteps extends AstAbstractComponent {
         // 标签左半都溢出组件边界被裁 —— demo 里「填写信息」只显示「写信息」。
         java.util.List<String> fitLabels = Arrays.asList("填写信息", "确认订单", "支付", "完成");
         AstSteps fit = new AstSteps(fitLabels);
-        FontMetrics fmFit = fit.getFontMetrics(theme().getFontBase().deriveFont(Font.BOLD));
+        FontMetrics fmFit = fit.getFontMetrics(cachedBoldFont());
         int[] fitWidths = { fit.getPreferredSize().width, 736 }; // 首选宽 + demo BoxLayout 拉伸宽
         for (int wt : fitWidths) {
             for (int i = 0; i < fit.getStepCount(); i++) {

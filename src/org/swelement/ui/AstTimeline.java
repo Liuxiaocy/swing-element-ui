@@ -45,6 +45,19 @@ import java.util.List;
  *  - 对比度：标题/描述/时间戳均白底，断言校验。
  */
 public class AstTimeline extends AstDisplayComponent {
+
+    /** BOLD 派生字缓存（批二十二性能清偿：原每处调用 new Font；主题切换经键失效）。 */
+    private Font boldFontCache;
+    private org.swelement.core.theme.Theme boldFontTheme;
+
+    Font cachedBoldFont() {
+        if (boldFontCache == null || boldFontTheme != theme()) {
+            boldFontCache = theme().getFontBase().deriveFont(Font.BOLD);
+            boldFontTheme = theme();
+        }
+        return boldFontCache;
+    }
+
     /** 节点类型枚举，对应不同的主题色。 */
     public enum Type { PRIMARY, SUCCESS, WARNING, DANGER, INFO }
 
@@ -302,7 +315,7 @@ public class AstTimeline extends AstDisplayComponent {
         String key = w + "@" + theme().getName();
         if (layoutKey != null && layoutKey.equals(key)) return;
         int textW = Math.max(20, w - CARD_X - 4 - 2 * CARD_PAD);
-        FontMetrics tfm = getFontMetrics(theme().getFontBase().deriveFont(Font.BOLD));
+        FontMetrics tfm = getFontMetrics(cachedBoldFont());
         FontMetrics sfm = getFontMetrics(theme().getFontSmall());
         int n = items.size();
         itemTop = new int[n]; itemH = new int[n];
@@ -413,7 +426,7 @@ public class AstTimeline extends AstDisplayComponent {
         g2.setColor(theme().getBorderBase());
         g2.setStroke(new BasicStroke(LINE_W));
         g2.drawLine(LINE_X, 0, LINE_X, totalH);
-        FontMetrics tfm = g2.getFontMetrics(theme().getFontBase().deriveFont(Font.BOLD));
+        FontMetrics tfm = g2.getFontMetrics(cachedBoldFont());
         FontMetrics sfm = g2.getFontMetrics(theme().getFontSmall());
         int textW = Math.max(20, getWidth() - CARD_X - 4 - 2 * CARD_PAD);
         // 每项
@@ -466,7 +479,7 @@ public class AstTimeline extends AstDisplayComponent {
                     + (descLineCount > 0 ? gapTitleDesc() + descLineCount * sfm.getHeight() : 0)
                     + gapToTimestamp() + sfm.getAscent();
             // 标题
-            g2.setFont(theme().getFontBase().deriveFont(Font.BOLD));
+            g2.setFont(cachedBoldFont());
             g2.setColor(theme().getTextPrimary());
             assertContrast(theme().getTextPrimary(), bg, "AstTimeline title");
             g2.drawString(ellipsize(g2, tfm, it.title, textW), CARD_X + CARD_PAD, titleBaseline);
@@ -652,7 +665,7 @@ public class AstTimeline extends AstDisplayComponent {
         // 邻近法则：组内(4/8) ≤ 组间(24) 的 50%（12）。
         assert theme().getSpaceXs() <= theme().getSpaceLg() / 2 && theme().getSpaceSm() <= theme().getSpaceLg() / 2
                 : "邻近法则：组内间距不得超过组间的 50%";
-        FontMetrics tfm = tl.getFontMetrics(theme().getFontBase().deriveFont(Font.BOLD));
+        FontMetrics tfm = tl.getFontMetrics(cachedBoldFont());
         FontMetrics sfm = tl.getFontMetrics(theme().getFontSmall());
         int rowNoDesc = theme().getSpaceSm() * 2 + tfm.getHeight()
                 + theme().getSpaceXs() + sfm.getHeight();
@@ -739,7 +752,7 @@ public class AstTimeline extends AstDisplayComponent {
                     try { dtl.paint(dgg); } finally { dgg.dispose(); }
                     // 首行卡片内部右侧无文字区（标题/时间戳起于 x=60，右侧留白）
                     int dNodeCY = theme().getSpaceSm()
-                            + dtl.getFontMetrics(theme().getFontBase().deriveFont(Font.BOLD)).getHeight() / 2;
+                            + dtl.getFontMetrics(cachedBoldFont()).getHeight() / 2;
                     int px = dimg.getRGB(400, dNodeCY);
                     int dSample = Math.abs(((px >> 16) & 0xFF) - dfb.getRed())
                             + Math.abs(((px >> 8) & 0xFF) - dfb.getGreen())
@@ -788,7 +801,7 @@ public class AstTimeline extends AstDisplayComponent {
         Graphics2D lg = limg.createGraphics();
         try { ltl.paint(lg); } finally { lg.dispose(); }
         FontMetrics lsfm = ltl.getFontMetrics(theme().getFontSmall());
-        int lTitleH = ltl.getFontMetrics(theme().getFontBase().deriveFont(Font.BOLD)).getHeight();
+        int lTitleH = ltl.getFontMetrics(cachedBoldFont()).getHeight();
         for (int line = 0; line < 2; line++) {
             int bandY = theme().getSpaceSm() + lTitleH + theme().getSpaceSm()
                     + line * lsfm.getHeight() + lsfm.getAscent();

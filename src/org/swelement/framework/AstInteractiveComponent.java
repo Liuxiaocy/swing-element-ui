@@ -345,6 +345,16 @@ public abstract class AstInteractiveComponent extends AstAbstractComponent
         return selected;
     }
 
+    /** 出层复位布尔交互态（批二十一复审遗留小项）：基类 removeNotify 已复位动画进度，
+     *  但 hovering/pressing 布尔与进度是两条状态——不复位则悬停中摘层的组件 re-add 后
+     *  isHovering()==true 而进度为 0（状态与视觉背离）。 */
+    @Override
+    public void removeNotify() {
+        hovering = false;
+        pressing = false;
+        super.removeNotify();
+    }
+
     /**
      * 设置选中状态。
      * <p>

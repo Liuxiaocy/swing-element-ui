@@ -341,7 +341,15 @@ public class AstBreadcrumb extends AstAbstractComponent {
      * 末段（当前页）字体：{@code fontSmall + BOLD}（S-4 强调字重 + S-9 行文字 small 档 14，EP 惯例——当前页加粗强调）。
      * <p>绘制与自检共用同一公式；常规段仍用 {@code fontSmall} 常规字重（非 BOLD 回归断言兜底）。</p>
      */
-    Font lastSegmentFont() { return theme().getFontSmall().deriveFont(Font.BOLD); }
+    private Font lastSegFontCache;        // BOLD 派生字缓存（批二十二性能清偿：原每帧/每度量 new）
+    private org.swelement.core.theme.Theme lastSegFontTheme;   // 主题切换失效键
+    Font lastSegmentFont() {
+        if (lastSegFontCache == null || lastSegFontTheme != theme()) {
+            lastSegFontCache = theme().getFontSmall().deriveFont(Font.BOLD);
+            lastSegFontTheme = theme();
+        }
+        return lastSegFontCache;
+    }
 
     // --- Self-check ---
     /**

@@ -67,6 +67,12 @@ public class AstSankey extends AstDisplayComponent {
     private SankeyData data;
     /** 最近一次 paint 的布局（未 paint / 尺寸不足为 null）。 */
     private SankeyLayout.Result lastLayout;
+    /** 布局缓存（批二十二性能清偿）：键 = data 引用 × 区域宽高——hover/淡入每帧重跑
+     *  3 轮重心松弛 + 重建全部缎带 Path2D 是 60fps 热点，命中即跳过。 */
+    private SankeyLayout.Result layoutCache;
+    private List<Ribbon> ribbonCache;
+    private SankeyData cacheData;
+    private double cacheW, cacheH;
     /** 最近一次 paint 的消费侧缎带（重排后）。 */
     private List<Ribbon> lastRibbons;
     /** 最近一次 paint 的节点名快照（与 lastLayout 同源；命中测试防陈旧布局窗口）。 */
@@ -309,8 +315,13 @@ public class AstSankey extends AstDisplayComponent {
             float alpha = Math.max(0.15f, anim.getProgress(A_FADE));
             ChartPalette palette = ChartPalette.resolve(theme());
             lastPad = pad;
-            lastLayout = SankeyLayout.layout(data, areaW, areaH, NODE_W, LINK_GAP);
-            lastRibbons = buildRibbons(lastLayout, data);
+            if (layoutCache == null || cacheData != data || cacheW != areaW || cacheH != areaH) {
+                layoutCache = SankeyLayout.layout(data, areaW, areaH, NODE_W, LINK_GAP);
+                ribbonCache = buildRibbons(layoutCache, data);
+                cacheData = data; cacheW = areaW; cacheH = areaH;
+            }
+            lastLayout = layoutCache;
+            lastRibbons = ribbonCache;
             // 缎带（节点下层）：源色 alpha 0.35 × fade 进度
             for (Ribbon r : lastRibbons) {
                 g2.setColor(withAlpha(palette.seriesColor(r.srcIndex), RIBBON_ALPHA * alpha));

@@ -46,6 +46,7 @@ public final class SankeyData {
     private final List<String> nodes = new ArrayList<String>();
     private final Set<String> nodeSet = new HashSet<String>();
     private final List<Link> links = new ArrayList<Link>();
+    private final java.util.Map<String, java.util.List<String>> adjacency = new java.util.HashMap<String, java.util.List<String>>();   // src→dst 邻接表（成环检测用）
     private final List<SankeyDataListener> listeners = new ArrayList<SankeyDataListener>();
 
     /** null/空串（含全空白）抛 IAE；重名抛 IAE。 */
@@ -72,6 +73,9 @@ public final class SankeyData {
         if (reaches(dst, src)) throw new IllegalArgumentException(
                 "link would create a cycle: " + src + " -> " + dst);
         links.add(new Link(src, dst, value));
+        java.util.List<String> adj = adjacency.get(src);
+        if (adj == null) { adj = new java.util.ArrayList<String>(); adjacency.put(src, adj); }
+        adj.add(dst);
         fireChanged();
     }
 
@@ -111,9 +115,8 @@ public final class SankeyData {
             String cur = stack.pop();
             if (cur.equals(target)) return true;
             if (!visited.add(cur)) continue;
-            for (Link l : links) {
-                if (l.src.equals(cur)) stack.push(l.dst);
-            }
+            java.util.List<String> next = adjacency.get(cur);   // 邻接表（批二十二：原全量扫描 links → O(V·E²)）
+            if (next != null) stack.addAll(next);
         }
         return false;
     }

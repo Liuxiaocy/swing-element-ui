@@ -187,6 +187,12 @@ public class AstTree extends AstInteractiveComponent {
      * 父节点状态一律由子节点派生（见 {@link #checkStateOf}）。
      */
     private final java.util.HashSet<TreeNode> checkedNodes = new java.util.HashSet<TreeNode>();
+    /** 三态派生缓存（批二十二性能清偿：原 paint 每可见行每帧递归整棵子树 O(行×子树)）；
+     *  勾选集或根结构变更时整体失效（checkEpoch 递增），IdentityHashMap 键随节点 GC。 */
+    private final java.util.IdentityHashMap<TreeNode, CheckState> checkCache =
+            new java.util.IdentityHashMap<TreeNode, CheckState>();
+    private int checkEpoch = -1;
+    private int cacheEpoch = -2;   // 与 checkEpoch 恒不等的首值（强制首算）
     /** 勾选变化监听器列表 */
     private final List<Consumer<TreeNode>> checkListeners = new ArrayList<Consumer<TreeNode>>();
 
@@ -221,6 +227,7 @@ public class AstTree extends AstInteractiveComponent {
     public AstTree(TreeNode root) {
         if (root == null) throw new IllegalArgumentException("root must not be null");
         this.root = root;
+        invalidateCheckCache();
         rebuildFlatRows();
         applyTier();
         // 焦点由基类 AstInteractiveComponent.installKeyboardSupport() 统一设置
@@ -289,6 +296,7 @@ public class AstTree extends AstInteractiveComponent {
     public void setRoot(TreeNode root) {
         if (root == null) throw new IllegalArgumentException("root must not be null");
         this.root = root;
+        invalidateCheckCache();
         rebuildFlatRows();
         revalidate(); repaint();
     }
@@ -498,6 +506,7 @@ public class AstTree extends AstInteractiveComponent {
             if (r < 0 || r >= flatRows.size()) throw new IllegalArgumentException("row out of range: " + r);
         }
         checkedNodes.clear();
+        invalidateCheckCache();
         TreeNode first = null;
         for (int r : rows) {
             TreeNode n = flatRows.get(r).node;
@@ -532,16 +541,33 @@ public class AstTree extends AstInteractiveComponent {
      * @return 三态结果，不为 null
      */
     CheckState checkStateOf(TreeNode n) {
-        if (!n.hasChildren()) return checkedNodes.contains(n) ? CheckState.CHECKED : CheckState.UNCHECKED;
-        boolean any = false, all = true;
-        for (TreeNode c : n.getChildren()) {
-            CheckState s = checkStateOf(c);
-            if (s == CheckState.PARTIAL) return CheckState.PARTIAL;
-            if (s == CheckState.CHECKED) any = true;
-            else all = false;
+        if (cacheEpoch != checkEpoch) { checkCache.clear(); cacheEpoch = checkEpoch; }
+        CheckState hit = checkCache.get(n);
+        if (hit != null) return hit;
+        CheckState result;
+        if (!n.hasChildren()) {
+            result = checkedNodes.contains(n) ? CheckState.CHECKED : CheckState.UNCHECKED;
+        } else {
+            boolean any = false, all = true;
+            result = CheckState.UNCHECKED;
+            for (TreeNode c : n.getChildren()) {
+                CheckState s = checkStateOf(c);
+                if (s == CheckState.PARTIAL) { result = CheckState.PARTIAL; break; }
+                if (s == CheckState.CHECKED) any = true;
+                else all = false;
+            }
+            if (result != CheckState.PARTIAL) {
+                if (all) result = CheckState.CHECKED;
+                else result = any ? CheckState.PARTIAL : CheckState.UNCHECKED;
+            }
         }
-        if (all) return CheckState.CHECKED;
-        return any ? CheckState.PARTIAL : CheckState.UNCHECKED;
+        checkCache.put(n, result);
+        return result;
+    }
+
+    /** 勾选集/根结构变更失效（所有写点调用）。 */
+    private void invalidateCheckCache() {
+        checkEpoch++;
     }
 
     /** 点击复选框切换：已选 → 取消子树；未选/半选 → 勾选子树。 */
@@ -553,6 +579,7 @@ public class AstTree extends AstInteractiveComponent {
     private void setSubtreeChecked(TreeNode n, boolean checked) {
         if (checked) checkedNodes.add(n);
         else checkedNodes.remove(n);
+        invalidateCheckCache();
         for (TreeNode c : n.getChildren()) setSubtreeChecked(c, checked);
     }
 
