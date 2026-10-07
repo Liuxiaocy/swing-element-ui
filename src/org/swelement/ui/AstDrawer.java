@@ -30,7 +30,7 @@ import java.awt.geom.RoundRectangle2D;
  *  - 基于 GlassPane 全屏遮罩 + 一张抽屉卡片（白底、BORDER_BASE 边框，方向侧圆角）。
  *  - 标题栏 48px：TEXT_MAIN 粗体 16，BORDER_BASE 下分隔线，右上角 ×（AstIcon CLOSE）。
  *  - body 区域 padding 24，可滚动（&gt;视口高度自动 JScrollPane）。
- *  - 滑入/滑出动画：AnimationManager easeInOut 240ms，translateX/translateY 从全宽偏移到 0。
+ *  - 滑入/滑出动画：直持 Animator，时长 = 主题 animBase 档 easeInOut，translateX/translateY 从全宽偏移到 0。
  *  - 关闭：点 ×、点击遮罩外区域、Esc、或调用 close()。
  *  - 宽度/高度可配置：水平方向传 width（默认 360，钳制 [240, ownerW*0.6]）；
  *    垂直方向传 height（默认 280，钳制 [160, ownerH*0.6]）。
@@ -42,6 +42,8 @@ public class AstDrawer {
     private static final String GP_KEY = AstDrawer.class.getName() + ".gp";
     /** 当前抽屉卡片缓存键，存储在 RootPane 的 ClientProperty 中。 */
     private static final String CARD_KEY = AstDrawer.class.getName() + ".card";
+    /** resize 重排监听器挂载键（复用 GlassPane 上成对摘除）。 */
+    private static final String RESIZE_LISTENER_KEY = AstDrawer.class.getName() + ".resizeListener";
 
     /**
      * 以默认尺寸显示抽屉（无关闭回调）。
@@ -126,9 +128,18 @@ public class AstDrawer {
             if (card == null) return;
             card.startSlideOut(new Runnable() { public void run() {
                 gp.remove(card);
+                Object rl = gp.getClientProperty(RESIZE_LISTENER_KEY);
+                if (rl instanceof java.awt.event.ComponentListener) {
+                    gp.removeComponentListener((java.awt.event.ComponentListener) rl);
+                    gp.putClientProperty(RESIZE_LISTENER_KEY, null);
+                }
                 if (card.maskCloser != null) { gp.removeMouseListener(card.maskCloser); card.maskCloser = null; }
                 gp.setActive(false);
                 rpc.getRootPane().putClientProperty(CARD_KEY, null);
+                // Esc 绑定随收口摘除（批二十一复审）：残留时关后再按 Esc 会二次触发 onClosed
+                gp.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
+                        .remove(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0));
+                gp.getActionMap().remove("ast-drawer-close");
                 gp.repaint();
                 if (onClosed != null) { try { onClosed.run(); } catch (Throwable ignore) {} }
             }});
@@ -153,13 +164,16 @@ public class AstDrawer {
         gp.add(card);
         gp.setActive(true);
         // 关键：先 setSize/Location 再启动滑入动画
-        gp.addComponentListener(new java.awt.event.ComponentAdapter() {
+        final java.awt.event.ComponentListener resizeRelayout = new java.awt.event.ComponentAdapter() {
             public void componentResized(java.awt.event.ComponentEvent e) {
                 card.placeIn(gp.getSize());
                 card.validate();
-                // 二审修复：去掉一次性自摘——后续 resize 仍需重排抽屉卡片
             }
-        });
+        };
+        gp.addComponentListener(resizeRelayout);
+        // 成对摘除（批二十一复审）：gp 跨开关复用，每开挂一条永不摘——N 次开关泄漏 N 张卡树
+        // 且 resize 时重排陈旧卡；经 clientProperty 传引用，closeHandler 收口摘除
+        gp.putClientProperty(RESIZE_LISTENER_KEY, resizeRelayout);
         card.placeIn(gp.getSize());
         gp.validate(); // 首次打开：确保 body 子组件完成布局（否则第二次才显示）
         card.startSlideIn();

@@ -211,6 +211,9 @@ public final class SpcStatistics {
     public static double cp(double[] v, double usl, double lsl) {
         checkSpec(usl, lsl);
         double sigma = sigmaFromMR(v);
+        if (!(sigma > 0)) {   // 批二十一复审：全等值样本除零出 ±∞——与判异 sigma>0 卫兵口径对齐
+            throw new IllegalArgumentException("cp undefined: zero variation (all samples equal)");
+        }
         return (usl - lsl) / (6 * sigma);
     }
 
@@ -219,6 +222,9 @@ public final class SpcStatistics {
         checkSpec(usl, lsl);
         double mu = mean(v);
         double sigma = sigmaFromMR(v);
+        if (!(sigma > 0)) {   // 批二十一复审：同 cp 卫兵
+            throw new IllegalArgumentException("cpk undefined: zero variation (all samples equal)");
+        }
         return Math.min((usl - mu) / (3 * sigma), (mu - lsl) / (3 * sigma));
     }
 

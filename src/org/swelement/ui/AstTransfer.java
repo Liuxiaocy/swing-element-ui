@@ -123,6 +123,9 @@ public class AstTransfer extends AstContainerComponent {
         if (items == null) throw new IllegalArgumentException("items must not be null");
         for (Item it : items) {
             if (it == null) throw new IllegalArgumentException("item must not be null");
+            if (allItems.containsKey(it.key)) {
+                throw new IllegalArgumentException("duplicate item key: " + it.key);   // 批二十一复审：静默覆盖致 getSelected 丢项
+            }
             allItems.put(it.key, it);
         }
         setFont(theme().getFontSmall()); // S-9：容器字体走主题（原 LAF 字体）；单元格/搜索/计数本就显式 small 档

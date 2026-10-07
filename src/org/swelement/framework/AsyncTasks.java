@@ -12,7 +12,7 @@ import javax.swing.SwingWorker;
  * {@code docs/framework/async-and-throttle.md}（文档约定，不做代码耦合）。
  * <p>
  * 保证：回调必在 <b>EDT</b>；异常解包为原始异常（去 {@code ExecutionException} 壳）；
- * {@code InterruptedException} 恢复中断标记；回调自身抛错仅记 System.err（不杀 EDT、不影响另一回调）。
+ * {@code InterruptedException} 恢复中断标记；回调自身抛 RuntimeException 仅记 System.err（Error 不拦——批二十一复审口径收窄）（不杀 EDT、不影响另一回调）。
  * 默认失败处理 = System.err 打印堆栈（库内无日志框架的既有口径）。
  * </p>
  */

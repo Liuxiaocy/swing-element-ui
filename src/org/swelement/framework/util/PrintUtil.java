@@ -241,15 +241,19 @@ public final class PrintUtil {
      */
     private static final class PreviewSession {
         final Dimension savedSize;
-        PrintPreviewPane pane;
+        /** 渲染面板弱引用（批二十一复审）：value 链 pane→printable→捕获弱键组件 c 的匿名类，
+         *  强持 pane 会令 WeakHashMap 弱键语义完全失效（孤儿会话永不回收）——降为弱引用。 */
+        volatile java.lang.ref.WeakReference<PrintPreviewPane> paneRef;
 
-        PreviewSession(Dimension savedSize) {
+        PreviewSession(Dimension savedSize, PrintPreviewPane pane) {
             this.savedSize = new Dimension(savedSize);
+            this.paneRef = new java.lang.ref.WeakReference<PrintPreviewPane>(pane);
         }
 
         /** 停会话面板的渲染 worker 并清缓存（幂等；重开取代/关闭共用路径）。 */
         void stopRenderer() {
-            if (pane != null) pane.disposeCache();
+            PrintPreviewPane p = paneRef.get();
+            if (p != null) p.disposeCache();
         }
     }
 
@@ -317,12 +321,12 @@ public final class PrintUtil {
         final Dimension savedSize = prevSession != null
                 ? prevSession.savedSize   // 重开链：保留最早的原尺寸（旧会话回调自此跳过恢复）
                 : c.getSize();
-        final PreviewSession session = new PreviewSession(savedSize);
+        final PreviewSession session = new PreviewSession(savedSize, null);   // paneRef 后置（弱引用语义见类注）
         previewSessions.put(c, session);
         // 兜底（复审 P3）：宿主窗口被程序化 dispose 时卡片结算回调可能不达，组件会滞留
         // preferred 尺寸——windowClosed 时若本会话仍活跃则恢复尺寸并清会话（与结算回调
         // 同款身份守卫，幂等；监听器触发即自摘，多次预览不累积）
-        owner.addWindowListener(new WindowAdapter() {
+        final WindowAdapter ownerClosed = new WindowAdapter() {
             @Override public void windowClosed(WindowEvent e) {
                 ((java.awt.Window) e.getSource()).removeWindowListener(this);
                 if (previewSessions.get(c) == session) {
@@ -331,7 +335,10 @@ public final class PrintUtil {
                     c.setSize(session.savedSize);
                 }
             }
-        });
+        };
+        // HIDE_ON_CLOSE 长寿窗永不走 windowClosed——监听器须在会话结算回调同步摘除
+        // （批二十一复审：每预览累积一条且强持 c/session，dispose 型才有自摘路径）
+        owner.addWindowListener(ownerClosed);
         Dimension pref = validate(c);
         final Printable printable = componentPrintable(c);   // 置 preferred 尺寸（预览会话托管）
         PageFormat pf = PrinterJob.getPrinterJob().defaultPage();   // 页几何与 doPrint 同源
@@ -344,7 +351,7 @@ public final class PrintUtil {
             }
         };
         final PrintPreviewPane pane = new PrintPreviewPane(printable, pf, Math.max(1, total), action);
-        session.pane = pane;   // 供重开取代时停 worker
+        session.paneRef = new java.lang.ref.WeakReference<PrintPreviewPane>(pane);   // 供重开取代时停 worker
 
         // ---- 遮罩与卡片（自绘外壳，P2 备案兑现：GlassPane 既有通道 + PreviewCardPanel）----
         final RootPaneContainer rpc = (RootPaneContainer) owner;
@@ -358,6 +365,7 @@ public final class PrintUtil {
         final PreviewCardPanel card = new PreviewCardPanel(jobName, pane,
                 new Runnable() {   // 会话结算（× / Esc / 关闭按钮 / 被取代 四路汇于此）
                     public void run() {
+                        owner.removeWindowListener(ownerClosed);   // 会话终结即摘（含 HIDE_ON_CLOSE 长寿窗路径）
                         if (previewSessions.get(c) == session) {
                             previewSessions.remove(c);
                             pane.disposeCache();   // 停 worker + 清缓存

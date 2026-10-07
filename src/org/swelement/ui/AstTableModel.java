@@ -352,6 +352,11 @@ public class AstTableModel {
             if (row == null) throw new IllegalArgumentException("row must not be null");
             if (row.length != leafCount())
                 throw new IllegalArgumentException("row length must match leaf columns");
+            for (Object cell : row) {
+                // 批二十一复审：null 格经编辑入撤销栈后 applyUndoUnit 的 equals 比较抛 NPE——
+                // 与 addRow 元素级校验对齐（setRows 原只查行级）
+                if (cell == null) throw new IllegalArgumentException("cell value must not be null (use empty string)");
+            }
             raw.add(Arrays.copyOf(row, row.length));
         }
         parentRaw = new int[raw.size()];

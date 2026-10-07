@@ -493,6 +493,12 @@ public class AstCrudPage extends AstListPage {
                         }
                         table.setRows(new ArrayList<Object[]>(result.rows));
                         pager.setTotal(result.totalCount);
+                        if (pager.getCurrentPage() > pager.getTotalPages() && pager.getTotalPages() >= 1) {
+                            // 服务端总数收缩回夹末页（批二十一复审，AstRecordList 批十五同款）：
+                            // 删除末页数据后 reload 停在越界空页的缺陷
+                            pager.setCurrentPage(pager.getTotalPages());
+                            return;
+                        }
                         dataEpoch++;
                         refreshDirtyBar();
                     }

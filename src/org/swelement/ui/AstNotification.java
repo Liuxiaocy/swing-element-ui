@@ -161,7 +161,7 @@ public class AstNotification {
      * @param message    正文
      * @param durationMs 停留时长（ms；≤0 取默认，实际下限 500）
      * @param pos        出现角位
-     * @param onClose    关闭完成回调（null = 无）
+     * @param onClose    关闭开始回调（淡出动画启动前同步触发；owner 被 dispose 的清算路径不触发）（null = 无）
      * @throws IllegalArgumentException owner/type 为 null 或 owner 不实现 RootPaneContainer
      */
     public static void show(final Window owner, final NotificationType type, final String title, final String message,

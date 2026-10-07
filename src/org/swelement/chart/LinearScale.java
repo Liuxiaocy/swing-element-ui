@@ -36,6 +36,7 @@ public class LinearScale implements Scale {
      */
     @Override
     public double normalize(double v) {
+        if (Double.isNaN(v)) return 0.5;   // NaN→中点（批二十一复审，Log/Quantile 色标同款口径）
         if (max - min < 1e-12) return 0.5;
         return Math.max(0.0, Math.min(1.0, (v - min) / (max - min)));
     }

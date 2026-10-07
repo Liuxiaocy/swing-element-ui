@@ -753,10 +753,23 @@ public class AstLoading extends AstAbstractComponent {
      * 断言自检：WRAP 模式 null 目标与 null 模式 IAE、遮罩 alpha 档位（亮 70%/暗
      * 88%）、EDT 实窗两模式的显示/隐藏与目标包裹。
      */
-    /** 二审修复：Toolkit 全局监听器随 removeNotify 注销（实例泄漏——Toolkit 强引用永不回收）。 */
+    /** 二审修复：Toolkit 全局监听器随 removeNotify 注销；批二十一复审补两件——
+     *  ① freezeListener 改 addNotify 注册（先摘后挂防重），reparent 后冻结保护不再静默失效；
+     *  ② 直持 spinLoop 的 goLoop 出层停表（基类 stopAll 只管 AnimationManager 通道，
+     *     loading 显示中被摘层且未调 hideLoading → 共享时钟永久空转）。 */
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        Toolkit.getDefaultToolkit().removeAWTEventListener(freezeListener);
+        Toolkit.getDefaultToolkit().addAWTEventListener(freezeListener,
+                java.awt.AWTEvent.MOUSE_EVENT_MASK | java.awt.AWTEvent.MOUSE_MOTION_EVENT_MASK
+                        | java.awt.AWTEvent.MOUSE_WHEEL_EVENT_MASK | java.awt.AWTEvent.KEY_EVENT_MASK);
+    }
+
     @Override
     public void removeNotify() {
         Toolkit.getDefaultToolkit().removeAWTEventListener(freezeListener);
+        if (spinLoop != null && spinLoop.isRunning()) spinLoop.stop();
         super.removeNotify();
     }
 

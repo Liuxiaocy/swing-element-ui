@@ -147,6 +147,7 @@ public class AstMasterDetailView extends AstContainerComponent {
         pagerLine.setBorder(new EmptyBorder(theme().getSpaceSm(), 0, 0, 0));
         pagerLine.add(pager);
         pager.setVisible(false);
+        revalidate(); repaint();   // BorderLayout 不重排——可见性切换须显式收敛（批二十一复审）
         pager.addPageChangeListener(new IntConsumer() {
             public void accept(int page) { onPageChanged(page); }
         });
@@ -231,6 +232,7 @@ public class AstMasterDetailView extends AstContainerComponent {
         if (l == null) throw new IllegalArgumentException("loader must not be null");
         loader = l;
         pager.setVisible(true);
+        revalidate(); repaint();
         restartAtFirstPage();
     }
 
@@ -270,6 +272,10 @@ public class AstMasterDetailView extends AstContainerComponent {
                         data = copy;
                         dataVersion++;
                         pager.setTotal(result.totalCount);
+                        if (pager.getCurrentPage() > pager.getTotalPages() && pager.getTotalPages() >= 1) {
+                            pager.setCurrentPage(pager.getTotalPages());   // 总数收缩回夹（批二十一复审同 CrudPage）
+                            return;
+                        }
                         master.setRows(copy);                // 清选事件路 → 回占位
                         refreshDetailFromSelection();        // 无事件路径确定性收口
                     }

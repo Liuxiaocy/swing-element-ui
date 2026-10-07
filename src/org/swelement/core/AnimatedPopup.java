@@ -981,8 +981,10 @@ public class AnimatedPopup extends JComponent {
     public static void registerGlobal(AnimatedPopup p, PopupLayer layer) {
         p.assignedLayer = layer;
         p.globalRegistered = true;
-        globalStack.remove(p);   // 去重：重复注册只保留一条
-        globalStack.add(p);
+        // 懒入栈（批二十一复审）：构造期即入静态强引用栈会把从未展开过的实例连同宿主 UI 树
+        // 永久钉死不可 GC（DatePicker/Cascader/TreeSelect/Dropdown/ContextMenu/Notification/Gantt
+        // 均构造期注册——AstPopover 早已自证此坑改懒注册）。首次真正 show 时经 beginOpen 的
+        // 再入栈逻辑落栈，hide 关闭路径照旧出栈，「栈=存活弹层」语义不变。
     }
 
     /**

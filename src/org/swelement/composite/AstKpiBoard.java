@@ -328,6 +328,7 @@ public class AstKpiBoard extends AstContainerComponent {
     protected void onThemeUpdated(Theme oldTheme, Theme newTheme) {
         super.onThemeUpdated(oldTheme, newTheme);
         unifyHeights();
+        revalidate(); repaint();   // 批二十一复审
     }
 
     /** 手动布局：可见子件（栅格或空态）铺满本件；栅格内卡片随 AstGrid 落位后再摆卡内内容。 */

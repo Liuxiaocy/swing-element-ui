@@ -106,7 +106,9 @@ public class AstAutoComplete extends AstAbstractComponent {
         this.editor = findEditor(input);
         // 行 hover 过渡（评审批 D）：fast 档 150ms（与 Select 行 hover 同节奏）
         anim.register("rowHover", theme().getAnimFast(), Easing::easeInOut);
-        assert editor != null : "AstInput 内未找到文本组件";
+        if (editor == null) {   // 批二十一复审：assert 在 -ea 关闭后变裸 NPE——生产路径用 IAE
+            throw new IllegalArgumentException("AstInput 内未找到文本组件（内部结构变更？）");
+        }
         // 文本变化 → 刷新候选浮层（未挂载/回写守卫时跳过）
         editor.getDocument().addDocumentListener(new DocumentListener() {
             public void insertUpdate(DocumentEvent e) { refresh(); }

@@ -82,7 +82,7 @@ public class AstFormDialog {
          * 提交回调（EDT 上执行）。
          *
          * @param values 全部字段值（标签 → 表单值串，FieldSpec 构造序）
-         * @return true 关窗；false 保窗（含异步场景：先返回 false，完成后自行重新提交/关闭）
+         * @return true 关窗；false 保窗（含异步场景：先返回 false，loading 仅为按钮态——listener 内耗时操作请自起线程（同步执行会冻 EDT），完成后在 EDT 回调自行关闭弹窗）
          * @throws RuntimeException 异常等价返回 false（保窗，堆栈打印 System.err）
          */
         boolean onSubmit(Map<String, String> values);

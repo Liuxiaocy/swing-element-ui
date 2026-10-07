@@ -196,7 +196,8 @@ public final class ThemeManager {
             try {
                 l.onThemeChanged(oldTheme, newTheme);
             } catch (RuntimeException e) {
-                // 单个监听器异常不影响其他
+                // 单个监听器异常不影响其他——但留痕（批二十一复审：空 catch 零日志）
+                System.err.println("[ThemeManager] theme listener threw: " + e);
             }
         }
     }

@@ -654,6 +654,7 @@ public class AstMessage {
         // 注：AstMessage 无手动关闭 API，移除路径只有自动到期定时器（与 purge 兜底），
         // 因此全部用 durationMs=1（钳到 500ms）走自动到期触发 drain，相位间主线程 sleep
         //（EDT 空闲处理定时器与 180ms 关闭动画回调），再 invokeAndWait 屏障同步后断言。
+        try {   // 批二十一复审：cap 压低跨多段——finally 兜底还原，异常不污染同 JVM 后续自检
         setMaxVisible(2);
         final Throwable[] qerr = {null};
         final int[] qphase = {0};
@@ -841,7 +842,10 @@ public class AstMessage {
             } catch (Throwable t) { rerr[0] = t; }
         }}); } catch (Throwable t) { rerr[0] = t; }
         if (rerr[0] != null) throw new RuntimeException(rerr[0]);
+        } finally {
         setMaxVisible(4);   // 恢复默认
+            setMaxVisible(4);
+        }
         disposeAllForTest();
 
         // ---- dark 白底回归：toast 卡底 token 化后，深色主题下卡底像素应为 fillBlank ----

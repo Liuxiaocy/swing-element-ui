@@ -361,6 +361,7 @@ public class AnimationManager {
      * @param value 进度值
      */
     public void setProgress(String name, float value) {
+        checkDisposed();   // 批二十一复审：dispose 后重建 progress 表违反销毁契约（getProgress 返回 0）
         float clamped = Math.max(0f, Math.min(1f, value));
         Animator anim = animations != null ? animations.get(name) : null;
         if (anim != null) {

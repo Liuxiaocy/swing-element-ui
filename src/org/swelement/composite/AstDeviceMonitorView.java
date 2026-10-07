@@ -256,7 +256,7 @@ public class AstDeviceMonitorView extends AstContainerComponent {
     }
 
     /** FAULT 设备实时计数（顶部汇总徽标用；rebuild 重算 + setStatus 增减）。 */
-    public int getFaultCount() { return faultCount; }
+    public int getFaultCount() { return faultCount; }   // EDT 读取（最终一致口径——批二十一复审申报）
 
     // ==================== 装配与布局（AstKpiBoard 同构，独立实现） ====================
 
@@ -325,6 +325,7 @@ public class AstDeviceMonitorView extends AstContainerComponent {
     protected void onThemeUpdated(Theme oldTheme, Theme newTheme) {
         super.onThemeUpdated(oldTheme, newTheme);
         unifyHeights();
+        revalidate(); repaint();   // 批二十一复审
     }
 
     /** 手动布局：可见子件（栅格或空态）铺满本件；栅格内卡片随 AstGrid 落位后再摆卡内内容。 */

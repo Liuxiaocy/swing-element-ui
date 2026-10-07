@@ -215,11 +215,20 @@ public class AstTooltip {
     }
 
     /** 惰性清理（审核 F18）：attach 时顺带摘除已脱离层级组件的注册表条目——
-     *  attached/mouseAdapters 为强引用表，原实现只在显式 detach 时移除。 */
+     *  attached/mouseAdapters 为强引用表，原实现只在显式 detach 时移除。
+     *  批二十一复审补全：只删表项时监听器残留，组件重新入层后 scheduleShow 因 attached
+     *  无记录直接 return——tooltip 静默失效；摘监听 + 停 pending 定时器再删表。 */
     private static void purgeDetached() {
         java.util.Iterator<JComponent> it = mouseAdapters.keySet().iterator();
         while (it.hasNext()) {
-            if (!it.next().isDisplayable()) it.remove();
+            JComponent c = it.next();
+            if (!c.isDisplayable()) {
+                java.awt.event.MouseAdapter ma = mouseAdapters.get(c);
+                if (ma != null) c.removeMouseListener(ma);
+                Timer pt = pendingTimers.remove(c);
+                if (pt != null) pt.stop();
+                it.remove();
+            }
         }
         it = new java.util.ArrayList<JComponent>(attached.keySet()).iterator();
         while (it.hasNext()) {
