@@ -25,13 +25,13 @@
 | `Board` | 看板/墙（N 列卡栅格/呼叫流转） | AstKpiBoard、AstAndonBoard |
 | `View` | 视图区聚合（分栏联动/审批） | AstMasterDetailView、AstBomExplorerView、AstTraceabilityView、AstDeviceMonitorView、AstApprovalView |
 | `Drawer` | 抽屉面板聚合 | AstFormDrawer |
-| `Card` | 卡片聚合（折叠/页签/加载/描述编辑） | AstSectionCard、AstDescCard |
+| `Card` | 卡片聚合（折叠/页签/加载/描述编辑/来料检验） | AstSectionCard、AstDescCard、AstIqcCard |
 | `List` | 同构条目组（动态增删）/ schema 富行列表 | AstFormList、AstRecordList |
 | `Log` | 日志类聚合（交接班等） | AstHandoverLog |
 
 后缀词表现为 v5（…+Card 批十 / +Log 批十八）。新增组合件必须使用词表内后缀；`tools/CompositeBoundaryCheck`（已入门禁）会拒绝违规类名与反向 import。
 
-## 组件目录（21 件 + 1 契约）
+## 组件目录（22 件 + 1 契约）
 
 ### 列表与 CRUD
 
@@ -55,6 +55,12 @@
 ### 契约与基座
 
 - **DataLoader / PageResult** — 列表类组件的异步数据契约：`load(page, pageSize, filterParams)` 返回 `PageResult(rows, totalCount)`；实现可在任意线程执行耗时部分（组件经 AsyncTasks 包装调度）。
+
+### 批十九：新场景（AstIqcCard）
+
+- **[AstIqcCard](../components/iqccard.md)** — 来料检验（IQC）：检验项目逐项判定（互斥改判）+
+  结论建议实时（待检/合格/不合格）+ 让步接收（仅不合格可开，改判自动关）+ 提交（全判才可，
+  回调终值/失败索引，全卡锁定）。
 
 ### 批十八：新场景（AstHandoverLog）
 

@@ -709,3 +709,49 @@ public class AstHandoverLog extends AstContainerComponent {
 
 selfCheck RED-GREEN（renderBody 留桩跑红）；门禁 +1 → 176；i18n 批 37（组件 10 键）+ 批 38（demo）；
 docs handoverlog.md；台账 74 篇 / 组合层 21 件。
+
+## 批十九追加（2026-10-06 · 新场景：来料检验）：AstIqcCard
+
+IQC 来料检验——头部信息行（物料/批次/供应商）+ 检验项目表（项目名+规格+方法+[合格][不合格]
+双钮互斥改判）+ 结论区（自动建议：全合格→PASS / 任一不合格→FAIL / 有未判→PENDING；FAIL 时可
+让步）+ 提交（全部判定才可提交，回调后锁定）。Card 后缀 ∈ 词表 v5。
+
+### API 契约
+
+```java
+public class AstIqcCard extends AstContainerComponent {
+    public enum Verdict { PENDING, PASS, FAIL, CONCESSION }     // 待检/合格/不合格/让步接收
+    public enum ItemResult { UNTESTED, PASS, FAIL }
+    public static final class IqcItem {
+        public IqcItem(String name)                              // IAE null/空
+        public IqcItem spec(String s) / method(String m)         // 规格/检验方法
+    }
+    public AstIqcCard(String title)                              // IAE
+    public AstIqcCard setInfo(String material, String batch, String supplier)  // 空串跳过行
+    public AstIqcCard setItems(IqcItem... items)                 // IAE 空/含 null
+    public int getItemCount() / getUntestedCount()
+    public boolean passItem(int i) / failItem(int i)             // 行内钮同路；submitted 后 false
+    public ItemResult getItemResult(int i)                       // 越界 UNTESTED
+    public Verdict suggestVerdict()
+    public boolean setConcession(boolean b)                      // 仅建议 FAIL 时可 true
+    public boolean isConcession()
+    public interface SubmitListener {
+        void onSubmit(Verdict v, java.util.List<Integer> failIndexes, boolean concession);
+    }
+    public void setOnSubmit(SubmitListener l)
+    public boolean submit()                                      // 有未判 false；成功回调+锁定
+    public boolean isSubmitted()
+}
+```
+
+### 视觉与边界
+
+- 结论区三钮：提交（PRIMARY；有未判禁用文案提示）、让步接收（仅 suggest=FAIL 可用，toggle 态），
+  建议文案 tag 随判定实时刷新（PENDING=WARNING/PASS=SUCCESS/FAIL=DANGER/CONCESSION=INFO）；
+- 提交后全卡锁定（项目判定与让步均拒），verdict 终值 = concession?CONCESSION:suggest；
+- V1：无 AQL 抽样量计算（业务侧）；检验项目无增删（重灌 setItems）。
+
+### 验收
+
+selfCheck RED-GREEN（renderItems 留桩跑红）；门禁 +1 → 177；i18n 批 39（组件 14 键）+ 批 40（demo）；
+docs iqccard.md；台账 75 篇 / 组合层 22 件。

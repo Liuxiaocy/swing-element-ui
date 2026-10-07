@@ -450,6 +450,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.approval", "审批视图");
         DEFAULTS.put("demo.component.andon", "安灯看板");
         DEFAULTS.put("demo.component.handover", "交接班日志");
+        DEFAULTS.put("demo.component.iqc", "来料检验");
         DEFAULTS.put("demo.component.formlist", "动态字段组");
         DEFAULTS.put("demo.component.funnel", "漏斗图");
         DEFAULTS.put("demo.component.gantt", "甘特图");
@@ -949,6 +950,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.form", "form 表单 校验 validate rule");
         DEFAULTS.put("demo.keywords.formdialog", "form dialog 弹窗表单 校验 提交 异步 回填 保窗");
         DEFAULTS.put("demo.keywords.formdrawer", "form drawer DrawerForm 抽屉表单 抽屉 滑出 编辑 校验 Esc setWidth setAsync");
+        DEFAULTS.put("demo.keywords.iqc", "iqc 来料检验 抽检 检验项目 判定 让步接收 IqcItem passItem failItem submit suggestVerdict");
         DEFAULTS.put("demo.keywords.handover", "handover 交接班 班次 待办移交 确认 滚班 TodoItem HandoverEntry completeTodo confirm carried");
         DEFAULTS.put("demo.keywords.andon", "andon 安灯 呼叫 设备故障 质量异常 物料短缺 求助 响应 解决 升级 AndonCall respond resolve escalate statusFilter");
         DEFAULTS.put("demo.keywords.approval", "approval 审批 审批流 时间线 同意 驳回 退回 转交 报工审批 ApprovalRecord setStatus ActionListener");
@@ -1410,6 +1412,21 @@ public final class AstMessages {
         DEFAULTS.put("demo.handover.n1", "夜班巡检 2 次");
         DEFAULTS.put("demo.handover.n2", "AGV 充电桩 P2 故障，夜班先用 P3");
         DEFAULTS.put("demo.handover.confirmed", "交接已确认");
+        DEFAULTS.put("demo.iqc.section", "来料检验（新场景：检验项目逐项判定可改判 + 结论建议实时 + 让步接收〔仅不合格可用〕+ 提交锁定）");
+        DEFAULTS.put("demo.iqc.hint", "建议规则：有未判→待检 / 全合格→合格 / 任一不合格→不合格；让步仅挂在不合格结论（改判脱离自动关）；提交需全判，成功后全卡锁定、重灌 setItems 复位");
+        DEFAULTS.put("demo.iqc.title", "IQC-20261006-01");
+        DEFAULTS.put("demo.iqc.material", "轴承 6204ZZ");
+        DEFAULTS.put("demo.iqc.batch", "B-2210");
+        DEFAULTS.put("demo.iqc.supplier", "华东轴承");
+        DEFAULTS.put("demo.iqc.i1", "外观");
+        DEFAULTS.put("demo.iqc.i1s", "无锈蚀划伤");
+        DEFAULTS.put("demo.iqc.i1m", "目测");
+        DEFAULTS.put("demo.iqc.i2", "外径");
+        DEFAULTS.put("demo.iqc.i2s", "φ20+0/-0.01");
+        DEFAULTS.put("demo.iqc.i2m", "千分尺");
+        DEFAULTS.put("demo.iqc.i3", "径向游隙");
+        DEFAULTS.put("demo.iqc.i3s", "0.005-0.015");
+        DEFAULTS.put("demo.iqc.submitted-title", "检验已提交");
         DEFAULTS.put("demo.skeleton.hint-kinds", "八型各一：TEXT(N) 文本条（AntD 100/100/60/60/30 收尾比）/ TITLE 标题条（50% 宽）/ AVATAR 单圆 / CARD 卡片壳 / IMAGE 图片块 / BUTTON 按钮块 / TABLE(N) 表头 + 斑马行 / LIST(N) 头像 + 双条；行数经 of(Kind, rows) 或 setRows 调整（AVATAR/IMAGE/BUTTON 不参与行数几何）");
         DEFAULTS.put("demo.skeleton.hint-anim", "动画双风格：SHIMMER 扫光带（默认，1500ms 周期）/ PULSE 呼吸（alpha 0.55↔1.0 往返）；setAnimated 总开关；宿主隐藏零帧驱动；setActive(false) 骨架↔内容 200ms 交叉淡化");
         DEFAULTS.put("demo.skeleton.style-shimmer", "扫光 shimmer");
@@ -1862,6 +1879,23 @@ public final class AstMessages {
         DEFAULTS.put("handover.btn-confirm", "确认");
         DEFAULTS.put("handover.confirmed-by-fmt", "确认人：{0}");
         DEFAULTS.put("handover.open-count-fmt", "未完成 {0} 项");
+        // 来料检验（AstIqcCard，批十九）
+        DEFAULTS.put("iqc.info.material", "物料");
+        DEFAULTS.put("iqc.info.batch", "批次");
+        DEFAULTS.put("iqc.info.supplier", "供应商");
+        DEFAULTS.put("iqc.col-item", "检验项目");
+        DEFAULTS.put("iqc.col-spec", "规格要求");
+        DEFAULTS.put("iqc.col-method", "检验方法");
+        DEFAULTS.put("iqc.btn-pass", "合格");
+        DEFAULTS.put("iqc.btn-fail", "不合格");
+        DEFAULTS.put("iqc.verdict.pending", "待检");
+        DEFAULTS.put("iqc.verdict.pass", "合格");
+        DEFAULTS.put("iqc.verdict.fail", "不合格");
+        DEFAULTS.put("iqc.verdict.concession", "让步接收");
+        DEFAULTS.put("iqc.btn-submit", "提交判定");
+        DEFAULTS.put("iqc.btn-concession", "让步接收");
+        DEFAULTS.put("iqc.untested-hint", "尚有 {0} 项未判定");
+        DEFAULTS.put("iqc.submitted", "已提交");
         DEFAULTS.put("formlist.group-title", "{0} {1}");
         DEFAULTS.put("formlist.remove", "删除");
         DEFAULTS.put("masterview.load-error", "数据加载失败：{0}");
@@ -2500,6 +2534,28 @@ public final class AstMessages {
      *  待办/交接两节标题与空态/班次警示/状态双态/确认钮/确认人/未完成计数，demo 键随 demo 批入账）。 */
     /** i18n 批 38 新增键（14；2026-10-06 批十八收尾 demo：AstHandoverLog 交接班
      *  聚合分类一节——component/keywords + section/hint + 单号/三班次/三待办/两说明/确认通知）。 */
+    /** i18n 批 39 新增键（16；2026-10-06 批十九 AstIqcCard 来料检验〔新场景〕——
+     *  信息三/列三/项目判定双钮/结论四态/提交·让步钮/未判提示/已提交，demo 键随 demo 批入账）。 */
+    /** i18n 批 40 新增键（16；2026-10-06 批十九收尾 demo：AstIqcCard 来料检验
+     *  聚合分类一节——component/keywords + section/hint + 单号/物料/批次/供应商/三项目六规格 + 提交通知）。 */
+    private static final String[] BATCH40_KEYS = {
+        "demo.component.iqc", "demo.keywords.iqc",
+        "demo.iqc.section", "demo.iqc.hint",
+        "demo.iqc.title", "demo.iqc.material",
+        "demo.iqc.batch", "demo.iqc.supplier",
+        "demo.iqc.i1", "demo.iqc.i1s", "demo.iqc.i1m",
+        "demo.iqc.i2", "demo.iqc.i2s", "demo.iqc.i2m",
+        "demo.iqc.i3", "demo.iqc.i3s", "demo.iqc.submitted-title",
+    };
+
+    private static final String[] BATCH39_KEYS = {
+        "iqc.info.material", "iqc.info.batch", "iqc.info.supplier",
+        "iqc.col-item", "iqc.col-spec", "iqc.col-method",
+        "iqc.btn-pass", "iqc.btn-fail",
+        "iqc.verdict.pending", "iqc.verdict.pass", "iqc.verdict.fail", "iqc.verdict.concession",
+        "iqc.btn-submit", "iqc.btn-concession", "iqc.untested-hint", "iqc.submitted",
+    };
+
     private static final String[] BATCH38_KEYS = {
         "demo.component.handover", "demo.keywords.handover",
         "demo.handover.section", "demo.handover.hint",
@@ -3142,6 +3198,12 @@ public final class AstMessages {
         for (String k : BATCH38_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 38 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH39_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 39 键三包应齐落, 缺失: " + k;
+        }
+        for (String k : BATCH40_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 40 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -3259,6 +3321,12 @@ public final class AstMessages {
         }
         for (String k : BATCH38_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 38 键不得为空串: " + k;
+        }
+        for (String k : BATCH39_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 39 键不得为空串: " + k;
+        }
+        for (String k : BATCH40_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 40 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {

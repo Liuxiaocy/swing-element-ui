@@ -3331,6 +3331,14 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
                 return;
             } catch (IllegalStateException e) {
                 last = e;
+                // 验证式降级（批十九 2026-10-06）：Windows 剪贴板异常态下 setContentsNative 抛
+                // openClipboard 失败但数据可能已实际生效（强杀持锁进程遗留的悬挂锁实证）——
+                // 读回期望文本即视为写入成功
+                try {
+                    Object got = java.awt.Toolkit.getDefaultToolkit().getSystemClipboard()
+                            .getData(java.awt.datatransfer.DataFlavor.stringFlavor);
+                    if (s.equals(got)) return;
+                } catch (Exception ignore) { }
                 try { Thread.sleep(250); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; }
             }
         }

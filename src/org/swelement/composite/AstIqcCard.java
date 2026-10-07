@@ -1,0 +1,672 @@
+package org.swelement.composite;
+
+import org.swelement.framework.AstContainerComponent;
+import org.swelement.framework.util.AstMessages;
+import org.swelement.ui.AstButton;
+import org.swelement.ui.AstCard;
+import org.swelement.ui.AstTag;
+
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.SwingUtilities;
+import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.FlowLayout;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * 来料检验卡（新场景，批十九）——IQC 抽检判定面板：头部信息行（物料/批次/供应商）+
+ * 检验项目表（项目名+规格+方法+[合格][不合格]互斥改判）+ 结论区（自动建议实时刷新 +
+ * 让步接收〔仅建议不合格可用〕+ 提交〔全部判定后才可，回调后全卡锁定〕）。聚合：壳 =
+ * {@link AstCard}、标签 = {@link AstTag}。
+ *
+ * <p><b>结论建议</b>：有未判项 → PENDING；全合格 → PASS；任一不合格 → FAIL（此态可
+ * {@link #setConcession(true)} 切让步）。提交终值 = concession ? CONCESSION : suggest。
+ * 提交后全卡锁定（项目改判与让步均拒）。
+ *
+ * <p>用法：
+ * <pre>
+ *   AstIqcCard card = new AstIqcCard("IQC-20261006-01");
+ *   card.setInfo("轴承 6204ZZ", "B-2210", "华东轴承");
+ *   card.setItems(
+ *           new AstIqcCard.IqcItem("外观").spec("无锈蚀划伤").method("目测"),
+ *           new AstIqcCard.IqcItem("外径").spec("φ20+0/-0.01").method("千分尺"));
+ *   card.setOnSubmit(new AstIqcCard.SubmitListener() {
+ *       public void onSubmit(Verdict v, List&lt;Integer&gt; failIndexes, boolean concession) {
+ *           dao.save(v, failIndexes, concession);
+ *       }
+ *   });
+ *   card.passItem(0);
+ *   card.failItem(1);
+ *   card.setConcession(true);   // 让步接收（可选）
+ *   card.submit();              // 全判定才成功；成功后锁定
+ * </pre>
+ *
+ * <p><b>边界申报（V1）</b>：无 AQL 抽样量计算（业务侧）；检验项目不可增删（重灌
+ * setItems 复位判定）；提交无二次确认（业务可自加 AstMessageBox.confirm）。
+ *
+ * <p>线程口径（库内一致）：所有公开方法须在 EDT 上调用。
+ */
+public class AstIqcCard extends AstContainerComponent {
+
+    /** 检验结论。 */
+    public enum Verdict { PENDING, PASS, FAIL, CONCESSION }
+
+    /** 单项目判定态。 */
+    public enum ItemResult { UNTESTED, PASS, FAIL }
+
+    /** 检验项目 schema（链式）。 */
+    public static final class IqcItem {
+        /** 项目名（必填）。 */
+        private final String name;
+        /** 规格要求（可空）。 */
+        private String spec;
+        /** 检验方法（可空）。 */
+        private String method;
+
+        /**
+         * 构造项目。
+         *
+         * @param name 项目名，null 或空串抛 IllegalArgumentException
+         */
+        public IqcItem(String name) {
+            if (name == null || name.trim().isEmpty()) {
+                throw new IllegalArgumentException("item name must not be null or empty");
+            }
+            this.name = name;
+        }
+
+        /** @return 项目名 */
+        public String getName() { return name; }
+        /** @return 规格要求（null = 未设） */
+        public String getSpec() { return spec; }
+        /** @return 检验方法（null = 未设） */
+        public String getMethod() { return method; }
+
+        /** 设规格要求（链式）。 */
+        public IqcItem spec(String s) { this.spec = s; return this; }
+        /** 设检验方法（链式）。 */
+        public IqcItem method(String m) { this.method = m; return this; }
+    }
+
+    /** 提交回调（全部判定后 submit 才触发；verdict 为终值）。 */
+    public interface SubmitListener {
+        /**
+         * 提交。
+         *
+         * @param v 终值结论（concession ? CONCESSION : suggest）
+         * @param failIndexes 不合格项目下标（升序）
+         * @param concession 是否让步
+         */
+        void onSubmit(Verdict v, List<Integer> failIndexes, boolean concession);
+    }
+
+    /** 卡壳。 */
+    private final AstCard card;
+    /** 信息行宿主。 */
+    private final JPanel infoPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 2));
+    /** 项目行宿主。 */
+    private final JPanel itemsPanel = new JPanel();
+    /** 结论 tag。 */
+    private AstTag verdictTag;
+    /** 未判提示标签。 */
+    private final JLabel untestedLabel = new JLabel();
+    /** 让步钮。 */
+    private AstButton concessionBtn;
+    /** 提交钮。 */
+    private AstButton submitBtn;
+    /** 项目数据。 */
+    private final List<IqcItem> items = new ArrayList<IqcItem>();
+    /** 项目判定态（与 items 同序）。 */
+    private final List<ItemResult> results = new ArrayList<ItemResult>();
+    /** 信息三字段。 */
+    private String material = "", batch = "", supplier = "";
+    /** 让步开关。 */
+    private boolean concession;
+    /** 提交锁定。 */
+    private boolean submitted;
+    /** 提交回调。 */
+    private SubmitListener onSubmit;
+
+    /**
+     * 构造检验卡。
+     *
+     * @param title 卡标题（检验单号），null 或空串抛 IllegalArgumentException
+     */
+    public AstIqcCard(String title) {
+        if (title == null || title.trim().isEmpty()) {
+            throw new IllegalArgumentException("title must not be null or empty");
+        }
+        card = new AstCard(title, true, true);
+        JPanel body = new JPanel();
+        body.setLayout(new javax.swing.BoxLayout(body, javax.swing.BoxLayout.Y_AXIS));
+        body.setOpaque(false);
+        infoPanel.setOpaque(false);
+        body.add(infoPanel);
+        itemsPanel.setLayout(new javax.swing.BoxLayout(itemsPanel, javax.swing.BoxLayout.Y_AXIS));
+        itemsPanel.setOpaque(false);
+        body.add(itemsPanel);
+        body.add(buildVerdictBar());
+        JScrollPane sp = new JScrollPane(body);
+        sp.setBorder(null);
+        sp.setOpaque(false);
+        sp.getViewport().setOpaque(false);
+        card.setContent(sp);
+        setLayout(new BorderLayout());
+        add(card, BorderLayout.CENTER);
+        renderInfo();
+        renderItems();
+    }
+
+    /** 结论条：建议 tag + 未判提示 + 让步钮 + 提交钮。 */
+    private JComponent buildVerdictBar() {
+        JPanel bar = new JPanel(new BorderLayout(8, 0));
+        bar.setOpaque(false);
+        JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        left.setOpaque(false);
+        verdictTag = new AstTag(verdictText(Verdict.PENDING), AstTag.Type.WARNING, false);
+        left.add(verdictTag);
+        untestedLabel.setFont(theme().getFontBase());
+        untestedLabel.setForeground(theme().getTextSecondary());
+        left.add(untestedLabel);
+        bar.add(left, BorderLayout.CENTER);
+        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        right.setOpaque(false);
+        concessionBtn = new AstButton(AstMessages.get("iqc.btn-concession"),
+                AstButton.Type.DEFAULT, false);
+        concessionBtn.setTextStyle(true);
+        concessionBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                setConcession(!concession);
+            }
+        });
+        right.add(concessionBtn);
+        submitBtn = new AstButton(AstMessages.get("iqc.btn-submit"), AstButton.Type.PRIMARY, false);
+        submitBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) { submit(); }
+        });
+        right.add(submitBtn);
+        bar.add(right, BorderLayout.EAST);
+        bar.setBorder(javax.swing.BorderFactory.createEmptyBorder(8, 4, 4, 4));
+        return bar;
+    }
+
+    // ==================== 信息与项目 ====================
+
+    /**
+     * 头部信息三字段（空串/跳过对应行）。
+     *
+     * @param material 物料（null 归一空串）
+     * @param batch 批次
+     * @param supplier 供应商
+     * @return this（链式）
+     */
+    public AstIqcCard setInfo(String material, String batch, String supplier) {
+        this.material = material == null ? "" : material;
+        this.batch = batch == null ? "" : batch;
+        this.supplier = supplier == null ? "" : supplier;
+        renderInfo();
+        return this;
+    }
+
+    /** 信息行重建（空字段跳过）。 */
+    private void renderInfo() {
+        infoPanel.removeAll();
+        appendInfo(AstMessages.get("iqc.info.material"), material);
+        appendInfo(AstMessages.get("iqc.info.batch"), batch);
+        appendInfo(AstMessages.get("iqc.info.supplier"), supplier);
+        infoPanel.revalidate();
+        infoPanel.repaint();
+    }
+
+    /** 单信息键值标签追加（值空跳过）。 */
+    private void appendInfo(String label, String value) {
+        if (value == null || value.isEmpty()) return;
+        JLabel l = new JLabel(label + "：" + value);
+        l.setFont(theme().getFontBase());
+        l.setForeground(theme().getTextRegular());
+        infoPanel.add(l);
+    }
+
+    /**
+     * 检验项目全量写入（判定态复位为全未判；提交锁解除——新检验单语义）。
+     *
+     * @param newItems 项目（≥1，元素 null 抛 IllegalArgumentException）
+     * @return this（链式）
+     */
+    public AstIqcCard setItems(IqcItem... newItems) {
+        if (newItems == null || newItems.length == 0) {
+            throw new IllegalArgumentException("items must not be empty");
+        }
+        for (IqcItem i : newItems) {
+            if (i == null) throw new IllegalArgumentException("item must not be null");
+        }
+        items.clear();
+        results.clear();
+        items.addAll(Arrays.asList(newItems));
+        for (int i = 0; i < items.size(); i++) results.add(ItemResult.UNTESTED);
+        submitted = false;
+        concession = false;
+        renderItems();
+        return this;
+    }
+
+    /** @return 项目数 */
+    public int getItemCount() { return items.size(); }
+
+    /** @return 未判定项目数 */
+    public int getUntestedCount() {
+        int n = 0;
+        for (ItemResult r : results) {
+            if (r == ItemResult.UNTESTED) n++;
+        }
+        return n;
+    }
+
+    // ==================== 判定与结论 ====================
+
+    /**
+     * 判定第 i 项合格（行内钮同路；submitted 后拒绝）。
+     *
+     * @param i 下标
+     * @return true 生效；越界/锁定 false
+     */
+    public boolean passItem(int i) { return judge(i, ItemResult.PASS); }
+
+    /**
+     * 判定第 i 项不合格。
+     *
+     * @param i 下标
+     * @return true 生效；越界/锁定 false
+     */
+    public boolean failItem(int i) { return judge(i, ItemResult.FAIL); }
+
+    /** 判定落地（改判自由；concession 随 FAIL→非 FAIL 自动清除）。 */
+    private boolean judge(int i, ItemResult r) {
+        if (i < 0 || i >= results.size() || submitted) return false;
+        results.set(i, r);
+        if (r != ItemResult.FAIL) concession = false;   // 让步仅挂在不合格结论上
+        renderItems();
+        return true;
+    }
+
+    /**
+     * 第 i 项判定态。
+     *
+     * @param i 下标
+     * @return 判定态；越界 UNTESTED
+     */
+    public ItemResult getItemResult(int i) {
+        if (i < 0 || i >= results.size()) return ItemResult.UNTESTED;
+        return results.get(i);
+    }
+
+    /**
+     * 结论建议（实时）：有未判 → PENDING；全合格 → PASS；任一不合格 → FAIL。
+     *
+     * @return 建议结论
+     */
+    public Verdict suggestVerdict() {
+        if (getUntestedCount() > 0) return Verdict.PENDING;
+        for (ItemResult r : results) {
+            if (r == ItemResult.FAIL) return Verdict.FAIL;
+        }
+        return Verdict.PASS;
+    }
+
+    /**
+     * 让步开关（仅建议 FAIL 时可开；改判脱离 FAIL 自动关；submitted 后拒绝）。
+     *
+     * @param b true 让步
+     * @return true 生效
+     */
+    public boolean setConcession(boolean b) {
+        if (submitted) return false;
+        if (b && suggestVerdict() != Verdict.FAIL) return false;
+        this.concession = b;
+        renderItems();
+        return true;
+    }
+
+    /** @return 是否让步 */
+    public boolean isConcession() { return concession; }
+
+    /**
+     * 提交（全部判定才成功；成功后回调 + 全卡锁定；verdict 终值 = concession?CONCESSION:suggest）。
+     *
+     * @return true 成功；有未判/已提交 false
+     */
+    public boolean submit() {
+        if (submitted || getUntestedCount() > 0) return false;
+        submitted = true;
+        renderItems();
+        if (onSubmit != null) {
+            List<Integer> fails = new ArrayList<Integer>();
+            for (int i = 0; i < results.size(); i++) {
+                if (results.get(i) == ItemResult.FAIL) fails.add(i);
+            }
+            onSubmit.onSubmit(concession ? Verdict.CONCESSION : suggestVerdict(), fails, concession);
+        }
+        return true;
+    }
+
+    /** @return 是否已提交（锁定） */
+    public boolean isSubmitted() { return submitted; }
+
+    /**
+     * 设提交回调（null 清除）。
+     *
+     * @param l 回调
+     */
+    public void setOnSubmit(SubmitListener l) {
+        this.onSubmit = l;
+    }
+
+    // ==================== 渲染 ====================
+
+    /** 项目行 + 结论条刷新。 */
+    private void renderItems() {
+        itemsPanel.removeAll();
+        // 表头行
+        itemsPanel.add(headerRow());
+        for (int i = 0; i < items.size(); i++) {
+            itemsPanel.add(itemRow(i));
+        }
+        syncVerdictBar();
+        itemsPanel.revalidate();
+        itemsPanel.repaint();
+    }
+
+    /** 表头行：项目/规格/方法/判定 四列标签。 */
+    private JComponent headerRow() {
+        JPanel row = new JPanel(new BorderLayout());
+        row.setOpaque(false);
+        JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        left.setOpaque(false);
+        left.add(headLabel(AstMessages.get("iqc.col-item")));
+        left.add(headLabel(AstMessages.get("iqc.col-spec")));
+        left.add(headLabel(AstMessages.get("iqc.col-method")));
+        row.add(left, BorderLayout.CENTER);
+        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        right.setOpaque(false);
+        right.add(headLabel(AstMessages.get("iqc.btn-pass") + "/"
+                + AstMessages.get("iqc.btn-fail")));
+        row.add(right, BorderLayout.EAST);
+        row.setBorder(javax.swing.BorderFactory.createCompoundBorder(
+                javax.swing.BorderFactory.createMatteBorder(0, 0, 1, 0, theme().getBorderBase()),
+                javax.swing.BorderFactory.createEmptyBorder(6, 8, 6, 8)));
+        return row;
+    }
+
+    /** 表头标签。 */
+    private JLabel headLabel(String text) {
+        JLabel l = new JLabel(text);
+        l.setFont(theme().getFontBase().deriveFont(java.awt.Font.BOLD));
+        l.setForeground(theme().getTextSecondary());
+        return l;
+    }
+
+    /** 项目行：名称加粗 + 规格/方法次要 + [合格][不合格] 双钮（互斥态、锁定禁用）。 */
+    private JComponent itemRow(final int idx) {
+        IqcItem it = items.get(idx);
+        JPanel row = new JPanel(new BorderLayout(8, 0));
+        row.setOpaque(false);
+        JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        left.setOpaque(false);
+        JLabel name = new JLabel(it.getName());
+        name.setFont(theme().getFontBase().deriveFont(java.awt.Font.BOLD));
+        name.setForeground(theme().getTextPrimary());
+        left.add(name);
+        appendSecondary(left, it.getSpec());
+        appendSecondary(left, it.getMethod());
+        row.add(left, BorderLayout.CENTER);
+        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+        right.setOpaque(false);
+        right.add(judgeButton(idx, ItemResult.PASS));
+        right.add(judgeButton(idx, ItemResult.FAIL));
+        row.add(right, BorderLayout.EAST);
+        row.setBorder(javax.swing.BorderFactory.createCompoundBorder(
+                javax.swing.BorderFactory.createMatteBorder(0, 0, 1, 0, theme().getBorderBase()),
+                javax.swing.BorderFactory.createEmptyBorder(8, 8, 8, 8)));
+        return row;
+    }
+
+    /** 次要信息追加（空跳过）。 */
+    private void appendSecondary(JPanel p, String text) {
+        if (text == null || text.isEmpty()) return;
+        JLabel l = new JLabel(text);
+        l.setFont(theme().getFontBase());
+        l.setForeground(theme().getTextSecondary());
+        p.add(l);
+    }
+
+    /** 判定钮（选中态 = 当前判定；点击改判；锁定禁点）。 */
+    private AstButton judgeButton(final int idx, final ItemResult r) {
+        boolean selected = results.get(idx) == r;
+        AstButton b = new AstButton(r == ItemResult.PASS
+                ? AstMessages.get("iqc.btn-pass") : AstMessages.get("iqc.btn-fail"),
+                r == ItemResult.PASS ? AstButton.Type.SUCCESS : AstButton.Type.DANGER,
+                selected);
+        b.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (r == ItemResult.PASS) passItem(idx); else failItem(idx);
+            }
+        });
+        return b;
+    }
+
+    /** 结论条刷新（tag 文案色档 + 未判提示 + 让步/提交可用性）。 */
+    private void syncVerdictBar() {
+        Verdict v = concession ? Verdict.CONCESSION : suggestVerdict();
+        verdictTag.setText(verdictText(v));
+        // AstTag 无 setType——重建（藏旧建新，库内同款口径）
+        if (verdictTag.getParent() != null) {
+            java.awt.Container p = verdictTag.getParent();
+            p.remove(verdictTag);
+            verdictTag = new AstTag(verdictText(v), verdictTagType(v), false);
+            p.add(verdictTag, 0);
+        }
+        int untested = getUntestedCount();
+        untestedLabel.setText(untested > 0
+                ? AstMessages.getFmt("iqc.untested-hint", untested)
+                : (submitted ? AstMessages.get("iqc.submitted") : ""));
+        concessionBtn.setVisible(!submitted && suggestVerdict() == Verdict.FAIL);
+        concessionBtn.setText((concession ? "✓ " : "") + AstMessages.get("iqc.btn-concession"));
+        submitBtn.setEnabled(!submitted && untested == 0);
+    }
+
+    /** 结论名（i18n）。 */
+    private static String verdictText(Verdict v) {
+        switch (v) {
+            case PASS: return AstMessages.get("iqc.verdict.pass");
+            case FAIL: return AstMessages.get("iqc.verdict.fail");
+            case CONCESSION: return AstMessages.get("iqc.verdict.concession");
+            case PENDING:
+            default: return AstMessages.get("iqc.verdict.pending");
+        }
+    }
+
+    /** 结论→tag 色档。 */
+    private static AstTag.Type verdictTagType(Verdict v) {
+        switch (v) {
+            case PASS: return AstTag.Type.SUCCESS;
+            case FAIL: return AstTag.Type.DANGER;
+            case CONCESSION: return AstTag.Type.INFO;
+            case PENDING:
+            default: return AstTag.Type.WARNING;
+        }
+    }
+
+    // ==================== 自检 ====================
+
+    /** 自检辅助：统计子孙中指定类实例数。 */
+    private static int countDescendants(Component c, Class<? extends Component> type) {
+        int n = 0;
+        if (type.isInstance(c)) n++;
+        if (c instanceof java.awt.Container) {
+            for (Component child : ((java.awt.Container) c).getComponents()) {
+                n += countDescendants(child, type);
+            }
+        }
+        return n;
+    }
+
+    /** 自检辅助：按文字找按钮（第 n 个同名者）。 */
+    private static AstButton findButton(Component c, String text, int nth, int[] seen) {
+        if (c instanceof AstButton && text.equals(((AstButton) c).getText())) {
+            if (seen[0]++ == nth) return (AstButton) c;
+        }
+        if (c instanceof java.awt.Container) {
+            for (Component child : ((java.awt.Container) c).getComponents()) {
+                AstButton found = findButton(child, text, nth, seen);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 自检（批十九 RED 先行——renderItems 留桩跑红后转绿）：构造/IqcItem IAE/info 跳空/
+     * 项目判定（含改判 + 越界 + 锁定后拒绝）/结论建议三态实时/让步门禁（仅 FAIL 可开 +
+     * 改判自动关 + 锁定拒）/提交（有未判 false → 全判 true + 回调终值与失败索引 + 锁定全拒）/
+     * setItems 复位/行内钮同路/双主题烟雾。EDT 岛。
+     */
+    protected void selfCheck() {
+        final Throwable[] err = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    runSelfCheck();
+                } catch (Throwable t) { err[0] = t; }
+            }});
+        } catch (Throwable t) {
+            err[0] = t;
+        }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        System.out.println("AstIqcCard self-check OK");
+    }
+
+    /** 自检主体（EDT）。 */
+    private void runSelfCheck() {
+        boolean threw;
+
+        // ---- ① 构造与 IqcItem IAE ----
+        threw = false;
+        try { new AstIqcCard(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "AstIqcCard(null) 应 IAE";
+        threw = false;
+        try { new IqcItem(" "); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "IqcItem(空白) 应 IAE";
+        IqcItem probe = new IqcItem("外观").spec("无锈蚀").method("目测");
+        assert "外观".equals(probe.getName()) && "无锈蚀".equals(probe.getSpec())
+                && "目测".equals(probe.getMethod()) : "IqcItem 链式";
+
+        // ---- ② 装配 + info 空字段跳过 ----
+        AstIqcCard card = new AstIqcCard("IQC-20261006-01");
+        threw = false;
+        try { card.setItems(); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setItems() 空 IAE";
+        threw = false;
+        try { card.setItems(new IqcItem("a"), null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setItems 含 null IAE";
+        card.setInfo("轴承 6204ZZ", "B-2210", null);
+        assert countDescendants(card.infoPanel, JLabel.class) == 2 : "空 supplier 跳行, got "
+                + countDescendants(card.infoPanel, JLabel.class);
+        card.setItems(
+                new IqcItem("外观").spec("无锈蚀划伤").method("目测"),
+                new IqcItem("外径").spec("φ20+0/-0.01").method("千分尺"),
+                new IqcItem("径向游隙").spec("0.005-0.015"));
+        assert card.getItemCount() == 3 && card.getUntestedCount() == 3 : "三项目全未判";
+        assert countDescendants(card.itemsPanel, AstButton.class) == 6 : "三行各双判定钮, got "
+                + countDescendants(card.itemsPanel, AstButton.class);
+
+        // ---- ③ 判定与建议实时 ----
+        assert card.suggestVerdict() == Verdict.PENDING : "有未判 PENDING";
+        assert !card.submit() : "有未判提交拒绝";
+        assert card.passItem(0) && card.passItem(1) : "判定 0/1 合格";
+        assert card.getUntestedCount() == 1 && card.suggestVerdict() == Verdict.PENDING : "仍 PENDING";
+        assert !card.passItem(9) && !card.failItem(-1) : "越界拒绝";
+        assert !card.setConcession(true) : "PENDING 不可让步";
+        assert card.failItem(2) : "判定 2 不合格";
+        assert card.suggestVerdict() == Verdict.FAIL : "任一不合格 FAIL";
+        assert card.setConcession(true) && card.isConcession() : "FAIL 可让步";
+        assert card.passItem(2) : "改判合格";
+        assert !card.isConcession() : "脱离 FAIL 让步自动关";
+        assert card.suggestVerdict() == Verdict.PASS : "全合格 PASS";
+
+        // ---- ④ 提交：门禁 + 回调终值 + 锁定 ----
+        final List<Object[]> submitted = new ArrayList<Object[]>();
+        card.setOnSubmit(new SubmitListener() {
+            public void onSubmit(Verdict v, List<Integer> fails, boolean concession) {
+                submitted.add(new Object[]{v, fails, concession});
+            }
+        });
+        card.failItem(1);
+        assert card.suggestVerdict() == Verdict.FAIL;
+        assert card.submit() : "全判定提交成功";
+        assert submitted.size() == 1 && submitted.get(0)[0] == Verdict.FAIL
+                && ((List<?>) submitted.get(0)[1]).equals(Arrays.asList(1))
+                && Boolean.FALSE.equals(submitted.get(0)[2]) : "回调终值/失败索引/非让步";
+        assert card.isSubmitted() : "锁定";
+        assert !card.passItem(0) && !card.failItem(0) : "锁定后改判拒";
+        assert !card.setConcession(true) : "锁定后让步拒";
+        assert !card.submit() : "重复提交拒";
+
+        // ---- ⑤ 让步提交路径 + setItems 复位 ----
+        card.setItems(new IqcItem("a"), new IqcItem("b"));
+        assert !card.isSubmitted() && card.getUntestedCount() == 2 : "重灌复位";
+        card.failItem(0);
+        card.passItem(1);
+        assert card.setConcession(true) : "FAIL 让步开";
+        assert card.submit();
+        assert submitted.size() == 2 && submitted.get(1)[0] == Verdict.CONCESSION
+                && Boolean.TRUE.equals(submitted.get(1)[2]) : "让步终值 CONCESSION";
+
+        // ---- ⑥ 行内钮同路 ----
+        card.setItems(new IqcItem("x"));
+        int[] seen = {0};
+        AstButton passBtn = findButton(card, AstMessages.get("iqc.btn-pass"), 0, seen);
+        assert passBtn != null : "项目行合格钮可达";
+        passBtn.doClick();
+        assert card.getItemResult(0) == ItemResult.PASS : "行内钮同路判定";
+
+        // ---- ⑦ 双主题烟雾 ----
+        String savedTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                AstIqcCard smoke = new AstIqcCard("烟雾");
+                smoke.setInfo("m", "b", "s");
+                smoke.setItems(new IqcItem("i1").spec("s1"), new IqcItem("i2"));
+                smoke.setSize(380, 300);
+                java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(
+                        380, 300, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                java.awt.Graphics2D g = bi.createGraphics();
+                try { smoke.paint(g); } finally { g.dispose(); }
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedTheme);
+        }
+        assert savedTheme.equals(theme().getName()) : "自检应恢复主题现场";
+    }
+
+    /**
+     * 自检入口。
+     *
+     * @param args 命令行参数（未使用）
+     */
+    public static void main(String[] args) {
+        AstIqcCard host = new AstIqcCard("自检");
+        try {
+            host.selfCheck();
+        } catch (Throwable t) {
+            t.printStackTrace();
+            System.exit(1);
+        }
+        System.exit(0);   // 重量级自检（按钮动画通道 + EDT）显式退出——库内既定口径
+    }
+}

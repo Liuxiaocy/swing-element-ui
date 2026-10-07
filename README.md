@@ -152,6 +152,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | ApprovalView 审批视图 | [文档](docs/components/approvalview.md) | Showcase·聚合组件 |
 | AndonBoard 安灯看板 | [文档](docs/components/andonboard.md) | Showcase·聚合组件 |
 | HandoverLog 交接班日志 | [文档](docs/components/handoverlog.md) | Showcase·聚合组件 |
+| IqcCard 来料检验 | [文档](docs/components/iqccard.md) | Showcase·聚合组件 |
 | SectionCard 区块卡 | [文档](docs/components/sectioncard.md) | Showcase·聚合组件 |
 | SankeyChart 桑基图 | [文档](docs/components/sankeychart.md) | Showcase·图表 |
 | ScatterChart 散点图 | [文档](docs/components/scatterchart.md) | Showcase·图表 |

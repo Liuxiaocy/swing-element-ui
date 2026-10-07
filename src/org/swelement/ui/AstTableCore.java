@@ -5887,6 +5887,13 @@ class AstTableCore extends JComponent {
                 return;
             } catch (IllegalStateException e) {
                 last = e;
+                // 验证式降级（批十九 2026-10-06，与 AstTable.setClipboardText 同款）：读回期望
+                // 文本即视为写入成功（悬挂剪贴板锁下 setContentsNative 抛但数据实际生效实证）
+                try {
+                    Object got = java.awt.Toolkit.getDefaultToolkit().getSystemClipboard()
+                            .getData(java.awt.datatransfer.DataFlavor.stringFlavor);
+                    if (s.equals(got)) return;
+                } catch (Exception ignore) { }
                 try { Thread.sleep(250); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; }
             }
         }

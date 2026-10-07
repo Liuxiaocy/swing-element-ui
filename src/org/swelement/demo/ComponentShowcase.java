@@ -27,6 +27,7 @@ import org.swelement.composite.AstFormDrawer;
 import org.swelement.composite.AstRecordList;
 import org.swelement.composite.AstAndonBoard;
 import org.swelement.composite.AstHandoverLog;
+import org.swelement.composite.AstIqcCard;
 import org.swelement.composite.AstApprovalView;
 import org.swelement.composite.AstDescCard;
 import org.swelement.composite.AstSectionCard;
@@ -905,6 +906,9 @@ public class ComponentShowcase {
         // 批十八（2026-10-06）：AstHandoverLog 交接班日志（新场景）
         reg(CAT_COMPOSITE, "AstHandoverLog", AstMessages.get("demo.component.handover"), AstMessages.get("demo.keywords.handover"),
                 new Supplier<JComponent>() { public JComponent get() { return demoHandoverLog(); } });
+        // 批十九（2026-10-06）：AstIqcCard 来料检验（新场景）
+        reg(CAT_COMPOSITE, "AstIqcCard", AstMessages.get("demo.component.iqc"), AstMessages.get("demo.keywords.iqc"),
+                new Supplier<JComponent>() { public JComponent get() { return demoIqcCard(); } });
 
         // ---------- 布局 ----------
         // 布局体系（P1 原语 + P2 结构/模板）实景页：一页四节由 AstSection 组织——
@@ -5355,6 +5359,37 @@ public class ComponentShowcase {
     }
 
     /**
+     * 聚合组件页（AstIqcCard 来料检验，新场景批十九 2026-10-06）：轴承来料抽检——
+     * 三检验项目逐项判定（可改判）、结论建议实时刷新（待检/合格/不合格）、任一不合格
+     * 时「让步接收」可用、全判后提交（回调 + 全卡锁定）。
+     */
+    private static JComponent demoIqcCard() {
+        final AstIqcCard card = new AstIqcCard(AstMessages.get("demo.iqc.title"));
+        card.setInfo(AstMessages.get("demo.iqc.material"),
+                AstMessages.get("demo.iqc.batch"), AstMessages.get("demo.iqc.supplier"));
+        card.setItems(
+                new AstIqcCard.IqcItem(AstMessages.get("demo.iqc.i1"))
+                        .spec(AstMessages.get("demo.iqc.i1s")).method(AstMessages.get("demo.iqc.i1m")),
+                new AstIqcCard.IqcItem(AstMessages.get("demo.iqc.i2"))
+                        .spec(AstMessages.get("demo.iqc.i2s")).method(AstMessages.get("demo.iqc.i2m")),
+                new AstIqcCard.IqcItem(AstMessages.get("demo.iqc.i3"))
+                        .spec(AstMessages.get("demo.iqc.i3s")));
+        card.setOnSubmit(new AstIqcCard.SubmitListener() {
+            public void onSubmit(AstIqcCard.Verdict v, java.util.List<Integer> failIndexes, boolean concession) {
+                AstNotification.success(AstMessages.get("demo.iqc.submitted-title"),
+                        v.name() + (concession ? " · " + AstMessages.get("iqc.btn-concession") : "")
+                                + " · fail=" + failIndexes);
+            }
+        });
+        JPanel p = vstack();
+        p.add(section(AstMessages.get("demo.iqc.section"),
+                row(null, lblWrap(AstMessages.get("demo.iqc.hint"))),
+                row(null, fixed(card, 560, 360))
+        ));
+        return p;
+    }
+
+    /**
      * 聚合组件页（AstHandoverLog 交接班日志，新场景批十八 2026-10-06）：早班→中班交接——
      * 待办移交（三项：一项第 2 班警示、一项完成划线）+ 交接记录（两条：一条已确认、一条
      * 待确认行内「确认」实操 → 状态翻转 + 通知回显）。
@@ -8366,6 +8401,8 @@ public class ComponentShowcase {
                             {"AstAndonBoard", "安灯"}, {"AstAndonBoard", "升级"},
                             // 组合层批十八（2026-10-06）：交接班 Entry 关键词可检出
                             {"AstHandoverLog", "交接班"}, {"AstHandoverLog", "待办"},
+                            // 组合层批十九（2026-10-06）：来料检验 Entry 关键词可检出
+                            {"AstIqcCard", "来料检验"}, {"AstIqcCard", "让步"},
                     };
                     for (String[] hit : newEntryHits) {
                         Entry ne = findEntry(hit[0]);
@@ -8414,6 +8451,8 @@ public class ComponentShowcase {
                     assert navPositions.containsKey("AstAndonBoard") : "搜索「安灯」应命中 AstAndonBoard（聚合组件分类）";
                     buildMenu("交接班");
                     assert navPositions.containsKey("AstHandoverLog") : "搜索「交接班」应命中 AstHandoverLog（聚合组件分类）";
+                    buildMenu("来料检验");
+                    assert navPositions.containsKey("AstIqcCard") : "搜索「来料检验」应命中 AstIqcCard（聚合组件分类）";
                     buildMenu("");                         // 恢复全量导航键（⑤ 重建菜单会再次覆盖）
 
                     // ---- ② 根骨架 + 宿主窗口（ProgressOverlay 需要 JLayeredPane 祖先）----
