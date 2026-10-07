@@ -113,6 +113,8 @@ public class AstIqcCard extends AstContainerComponent {
     private final JPanel itemsPanel = new JPanel();
     /** 结论 tag。 */
     private AstTag verdictTag;
+    /** 结论条宿主（显式重绘用）。 */
+    private JComponent verdictBar;
     /** 未判提示标签。 */
     private final JLabel untestedLabel = new JLabel();
     /** 让步钮。 */
@@ -165,6 +167,7 @@ public class AstIqcCard extends AstContainerComponent {
     /** 结论条：建议 tag + 未判提示 + 让步钮 + 提交钮。 */
     private JComponent buildVerdictBar() {
         JPanel bar = new JPanel(new BorderLayout(8, 0));
+        verdictBar = bar;
         bar.setOpaque(false);
         JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         left.setOpaque(false);
@@ -311,7 +314,7 @@ public class AstIqcCard extends AstContainerComponent {
      * @return 建议结论
      */
     public Verdict suggestVerdict() {
-        if (getUntestedCount() > 0) return Verdict.PENDING;
+        if (items.isEmpty() || getUntestedCount() > 0) return Verdict.PENDING;   // 空集 vacuous-PASS 排除（审查 B1）
         for (ItemResult r : results) {
             if (r == ItemResult.FAIL) return Verdict.FAIL;
         }
@@ -341,7 +344,7 @@ public class AstIqcCard extends AstContainerComponent {
      * @return true 成功；有未判/已提交 false
      */
     public boolean submit() {
-        if (submitted || getUntestedCount() > 0) return false;
+        if (submitted || items.isEmpty() || getUntestedCount() > 0) return false;   // 空检验单不可提交（审查 B1）
         submitted = true;
         renderItems();
         if (onSubmit != null) {
@@ -444,13 +447,14 @@ public class AstIqcCard extends AstContainerComponent {
         p.add(l);
     }
 
-    /** 判定钮（选中态 = 当前判定；点击改判；锁定禁点）。 */
+    /** 判定钮（实心 = 当前判定；点击改判；锁定禁用）。 */
     private AstButton judgeButton(final int idx, final ItemResult r) {
         boolean selected = results.get(idx) == r;
         AstButton b = new AstButton(r == ItemResult.PASS
                 ? AstMessages.get("iqc.btn-pass") : AstMessages.get("iqc.btn-fail"),
                 r == ItemResult.PASS ? AstButton.Type.SUCCESS : AstButton.Type.DANGER,
-                selected);
+                !selected);   // 第三参 = plain 弱化态：选中者实心、未选者描边（审查 B7 传参倒置修正）
+        b.setEnabled(!submitted);   // 锁定禁点不只靠 judge() 静默拒（审查 B3）
         b.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
                 if (r == ItemResult.PASS) passItem(idx); else failItem(idx);
@@ -459,16 +463,16 @@ public class AstIqcCard extends AstContainerComponent {
         return b;
     }
 
-    /** 结论条刷新（tag 文案色档 + 未判提示 + 让步/提交可用性）。 */
+    /** 结论条刷新（tag 色档重建 + 未判提示 + 让步/提交可用性；显式重绘——审查 B5）。 */
     private void syncVerdictBar() {
         Verdict v = concession ? Verdict.CONCESSION : suggestVerdict();
-        verdictTag.setText(verdictText(v));
-        // AstTag 无 setType——重建（藏旧建新，库内同款口径）
         if (verdictTag.getParent() != null) {
             java.awt.Container p = verdictTag.getParent();
-            p.remove(verdictTag);
+            p.remove(verdictTag);   // AstTag 无 setType——移除重建（父容器引用即刻放手可回收）
             verdictTag = new AstTag(verdictText(v), verdictTagType(v), false);
             p.add(verdictTag, 0);
+            p.revalidate();
+            p.repaint();
         }
         int untested = getUntestedCount();
         untestedLabel.setText(untested > 0
@@ -476,7 +480,11 @@ public class AstIqcCard extends AstContainerComponent {
                 : (submitted ? AstMessages.get("iqc.submitted") : ""));
         concessionBtn.setVisible(!submitted && suggestVerdict() == Verdict.FAIL);
         concessionBtn.setText((concession ? "✓ " : "") + AstMessages.get("iqc.btn-concession"));
-        submitBtn.setEnabled(!submitted && untested == 0);
+        submitBtn.setEnabled(!submitted && untested == 0 && !items.isEmpty());
+        if (verdictBar != null) {
+            verdictBar.revalidate();   // setEnabled 不触发重绘，显式收敛（审查 B5）
+            verdictBar.repaint();
+        }
     }
 
     /** 结论名（i18n）。 */
@@ -633,6 +641,18 @@ public class AstIqcCard extends AstContainerComponent {
         assert passBtn != null : "项目行合格钮可达";
         passBtn.doClick();
         assert card.getItemResult(0) == ItemResult.PASS : "行内钮同路判定";
+
+        // ---- ⑥b 复审补测（批二十）：空项目卡不可提交 / 锁定后判定钮禁用 ----
+        AstIqcCard empty = new AstIqcCard("空单");
+        assert empty.suggestVerdict() == Verdict.PENDING : "空项目建议 PENDING（vacuous-PASS 排除，审查 B1）";
+        assert !empty.submit() : "空检验单不可提交";
+        assert !empty.submitBtn.isEnabled() : "空单提交钮禁用";
+        card.setItems(new IqcItem("锁定探针"));
+        card.passItem(0);
+        card.submit();
+        int[] seen2 = {0};
+        AstButton lockedPass = findButton(card, AstMessages.get("iqc.btn-pass"), 0, seen2);
+        assert lockedPass != null && !lockedPass.isEnabled() : "锁定后判定钮应禁用（审查 B3）";
 
         // ---- ⑦ 双主题烟雾 ----
         String savedTheme = theme().getName();

@@ -4,6 +4,7 @@ import org.swelement.framework.AstContainerComponent;
 import org.swelement.framework.util.AstMessages;
 import org.swelement.ui.AstButton;
 import org.swelement.ui.AstCard;
+import org.swelement.ui.AstEmpty;
 import org.swelement.ui.AstTag;
 import org.swelement.ui.AstTextArea;
 import org.swelement.ui.AstTimeline;
@@ -127,8 +128,9 @@ public class AstApprovalView extends AstContainerComponent {
 
     /** 卡壳。 */
     private final AstCard card;
-    /** 状态徽标（头部最右）。 */
-    private AstTag statusTag;
+    /** 三态常驻徽标（显隐切换——藏旧建新会无界累积，AstCard 头部无移除 API，审查 A3）。 */
+    private final java.util.Map<Status, AstTag> statusTags =
+            new java.util.LinkedHashMap<Status, AstTag>();
     /** 记录列表（时间线数据源）。 */
     private final List<ApprovalRecord> records = new ArrayList<ApprovalRecord>();
     /** 整体状态。 */
@@ -145,6 +147,8 @@ public class AstApprovalView extends AstContainerComponent {
     private final JPanel actionsHost = new JPanel(new BorderLayout());
     /** 回调。 */
     private ActionListener onAction;
+    /** 已触发未收敛标志（重复触发防护——业务 setStatus 后恢复，审查 A9）。 */
+    private boolean actionFired;
 
     /**
      * 构造审批视图。
@@ -156,7 +160,7 @@ public class AstApprovalView extends AstContainerComponent {
             throw new IllegalArgumentException("title must not be null or empty");
         }
         card = new AstCard(title, true, true);
-        card.setContent(buildTimelineHost());
+        card.setContent(buildBody());
         syncStatusTag();
         buildActions();
         setLayout(new BorderLayout());
@@ -185,30 +189,39 @@ public class AstApprovalView extends AstContainerComponent {
     /** @return 记录数 */
     public int getRecordCount() { return records.size(); }
 
-    /** 时间线宿主（滚动包装；空记录时空时间线占位）。 */
-    private JComponent buildTimelineHost() {
-        JPanel host = new JPanel(new BorderLayout());
-        host.setOpaque(false);
-        return host;
+    /** 卡身 = 时间线宿主（CENTER）+ 操作区（SOUTH）——操作区不能 card.add(SOUTH)：AstCard 为
+     *  null 布局仅摆 headerActions 与 content，SOUTH 约束恒 0×0 不可见不可点（审查 A1）。 */
+    private JComponent buildBody() {
+        JPanel body = new JPanel(new BorderLayout(0, 8));
+        body.setOpaque(false);
+        body.add(timelineHost, BorderLayout.CENTER);
+        body.add(actionsHost, BorderLayout.SOUTH);
+        return body;
     }
 
-    /** 记录 → 时间线重建（动作→节点色映射）。 */
+    /** 时间线宿主（滚动包装；空记录时 AstEmpty 占位）。 */
+    private final JPanel timelineHost = new JPanel(new BorderLayout());
+
+    /** 记录 → 时间线重建（动作→节点色映射；空记录挂 AstEmpty——AstTimeline 空 items 抛 IAE，审查 A2）。 */
     private void rebuildTimeline() {
-        JComponent host = (JComponent) card.getContent();
-        host.removeAll();
-        List<AstTimeline.Item> items = new ArrayList<AstTimeline.Item>();
-        for (ApprovalRecord r : records) {
-            items.add(new AstTimeline.Item(r.getTime(),
-                    r.getActor() + " " + actionText(r.getAction()),
-                    r.getComment(), timelineType(r.getAction())));
+        timelineHost.removeAll();
+        if (records.isEmpty()) {
+            timelineHost.add(new AstEmpty(), BorderLayout.CENTER);
+        } else {
+            List<AstTimeline.Item> items = new ArrayList<AstTimeline.Item>();
+            for (ApprovalRecord r : records) {
+                items.add(new AstTimeline.Item(r.getTime(),
+                        r.getActor() + " " + actionText(r.getAction()),
+                        r.getComment(), timelineType(r.getAction())));
+            }
+            JScrollPane sp = new JScrollPane(new AstTimeline(items));
+            sp.setBorder(null);
+            sp.setOpaque(false);
+            sp.getViewport().setOpaque(false);
+            timelineHost.add(sp, BorderLayout.CENTER);
         }
-        JScrollPane sp = new JScrollPane(new AstTimeline(items));
-        sp.setBorder(null);
-        sp.setOpaque(false);
-        sp.getViewport().setOpaque(false);
-        host.add(sp, BorderLayout.CENTER);
-        host.revalidate();
-        host.repaint();
+        timelineHost.revalidate();
+        timelineHost.repaint();
     }
 
     /** 动作 → 时间线节点色。 */
@@ -256,11 +269,16 @@ public class AstApprovalView extends AstContainerComponent {
     /** @return 当前状态 */
     public Status getStatus() { return status; }
 
-    /** 头部徽标刷新（AstCard 头部无移除 API——藏旧建新，SectionCard 折叠钮同款口径）。 */
+    /** 头部徽标刷新：三枚常驻（惰性首建）显隐切换，恒至多三枚不累积。 */
     private void syncStatusTag() {
-        if (statusTag != null) statusTag.setVisible(false);
-        statusTag = new AstTag(statusText(status), statusTagType(status), false);
-        card.addHeaderAction(statusTag);
+        for (java.util.Map.Entry<Status, AstTag> e : statusTags.entrySet()) {
+            e.getValue().setVisible(e.getKey() == status);
+        }
+        if (!statusTags.containsKey(status)) {
+            AstTag tag = new AstTag(statusText(status), statusTagType(status), false);
+            statusTags.put(status, tag);
+            card.addHeaderAction(tag);
+        }
     }
 
     /** 状态名（i18n）。 */
@@ -312,7 +330,7 @@ public class AstApprovalView extends AstContainerComponent {
     /** @return 驳回是否必填意见 */
     public boolean isRejectCommentRequired() { return rejectCommentRequired; }
 
-    /** 操作区装配：意见输入 + 错误提示 + 同意/驳回双钮。 */
+    /** 操作区装配：意见输入 + 错误提示 + 同意/驳回双钮（禁用态与 actionFired 联动）。 */
     private void buildActions() {
         actionsHost.setOpaque(false);
         JPanel top = new JPanel(new BorderLayout());
@@ -334,7 +352,8 @@ public class AstApprovalView extends AstContainerComponent {
         btns.add(reject);
         btns.add(approve);
         actionsHost.add(btns, BorderLayout.SOUTH);
-        card.add(actionsHost, java.awt.BorderLayout.SOUTH);
+        // 操作区挂点在 buildBody 的卡身 SOUTH（此处旧 card.add(SOUTH) 已移除——AstCard null
+        // 布局下同组件二次 add 会把它从 body 挪到无约束位 0×0，审查 A1 元凶）
         syncActionsVisibility();
     }
 
@@ -355,20 +374,43 @@ public class AstApprovalView extends AstContainerComponent {
         return p;
     }
 
-    /** 操作区显隐同步（PENDING × actionsEnabled）。 */
+    /** 操作区显隐同步（PENDING × actionsEnabled）；重入 PENDING（如驳回后重开）时收敛
+     *  actionFired 并复 enable 双钮（重复触发防护的恢复路径）。 */
     private void syncActionsVisibility() {
-        actionsHost.setVisible(status == Status.PENDING && actionsEnabled);
+        boolean show = status == Status.PENDING && actionsEnabled;
+        if (show && actionFired) {
+            actionFired = false;
+            for (Component c : actionsHost.getComponents()) {
+                if (c instanceof JPanel) {
+                    for (Component b : ((JPanel) c).getComponents()) {
+                        if (b instanceof AstButton) ((AstButton) b).setEnabled(true);
+                    }
+                }
+            }
+        }
+        actionsHost.setVisible(show);
     }
 
-    /** 操作触发：驳回门禁校验（必填意见）→ 回调。 */
+    /** 操作触发：驳回门禁校验（必填意见）→ 回调；回调后禁双钮防重复触发（业务 setStatus 收敛）。 */
     private void fire(boolean approved) {
+        if (actionFired) return;                    // 业务未收敛前连点只发一次（审查 A9）
         String comment = commentArea.getText() == null ? "" : commentArea.getText().trim();
         if (!approved && rejectCommentRequired && comment.isEmpty()) {
             errorLabel.setText(AstMessages.get("approval.comment-required"));
             return;
         }
         errorLabel.setText(" ");
-        if (onAction != null) onAction.onAction(approved, comment);
+        if (onAction != null) {
+            actionFired = true;
+            for (Component c : actionsHost.getComponents()) {
+                if (c instanceof JPanel) {
+                    for (Component b : ((JPanel) c).getComponents()) {
+                        if (b instanceof AstButton) ((AstButton) b).setEnabled(false);
+                    }
+                }
+            }
+            onAction.onAction(approved, comment);
+        }
     }
 
     /**
@@ -488,7 +530,7 @@ public class AstApprovalView extends AstContainerComponent {
 
         // ---- ③ 状态徽标三态 + 操作区显隐 ----
         assert view.getStatus() == Status.PENDING : "默认 PENDING";
-        assert countDescendants(view, AstTag.class) >= 1 : "状态徽标在卡头";
+        assert countDescendants(view, AstTag.class) == 1 : "状态徽标单枚（审查 A3 补测）";
         assert findDescendant(view, AstTextArea.class) != null : "操作区默认显示（PENDING）";
         view.setStatus(Status.APPROVED);
         assert findDescendant(view, AstTextArea.class) == null
@@ -526,6 +568,8 @@ public class AstApprovalView extends AstContainerComponent {
         rejectBtn.doClick();
         assert fired[0] && Boolean.FALSE.equals(approvedBox[0]) && "工时与实际不符".equals(commentBox[0])
                 : "驳回应带意见回调";
+        // 业务收敛（审查 A9 口径：回调后重入 PENDING 复 enable 双钮——重复触发防护的恢复路）
+        view.setStatus(Status.PENDING);
         // 关必填 → 空意见驳回直接回调
         view.setRejectCommentRequired(false);
         area.setText("");
@@ -535,6 +579,7 @@ public class AstApprovalView extends AstContainerComponent {
         });
         rejectBtn.doClick();
         assert fired2[0] : "非必填时空意见驳回应回调";
+        view.setStatus(Status.PENDING);   // 收敛后再测同意路
 
         // ---- ⑤ 同意回调（意见可选直传）----
         area.setText("同意放行");
@@ -555,6 +600,28 @@ public class AstApprovalView extends AstContainerComponent {
         view.setStatus(Status.APPROVED);
         assert !actionsHostVisible(view) : "业务置 APPROVED 后操作区隐藏";
         view.setOnAction(null);
+
+        // ---- ⑤b 复审补测（批二十）：空记录占位 / 三态翻转徽标不累积 / 操作区真实布局 ----
+        view.setRecords();
+        assert view.getRecordCount() == 0 && findDescendant(view, AstEmpty.class) != null
+                : "空记录挂 AstEmpty（不构造空时间线——审查 A2）";
+        view.setStatus(Status.APPROVED);
+        view.setStatus(Status.REJECTED);
+        view.setStatus(Status.PENDING);
+        view.setStatus(Status.APPROVED);
+        assert countDescendants(view, AstTag.class) <= 3
+                && countDescendants(view, AstTag.class) >= 2
+                : "三态常驻徽标显隐切换，恒至多三枚不累积, got " + countDescendants(view, AstTag.class);
+        // 操作区真实布局（审查 A1 补测）：挂真窗 pack 后宽度 > 0（null 布局 0×0 缺陷的回归闸）
+        javax.swing.JFrame avFrame = new javax.swing.JFrame("approval-layout");
+        avFrame.setDefaultCloseOperation(javax.swing.JFrame.DISPOSE_ON_CLOSE);
+        AstApprovalView layoutProbe = new AstApprovalView("布局探针");
+        layoutProbe.setStatus(Status.PENDING);
+        avFrame.getContentPane().add(layoutProbe);
+        avFrame.pack();
+        assert layoutProbe.actionsHost.getWidth() > 0 && layoutProbe.actionsHost.getHeight() > 0
+                : "操作区经卡身 BorderLayout SOUTH 应获真实布局";
+        avFrame.dispose();
 
         // ---- ⑥ 双主题烟雾 ----
         String savedTheme = theme().getName();

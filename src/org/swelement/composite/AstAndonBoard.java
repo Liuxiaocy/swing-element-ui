@@ -32,9 +32,9 @@ import java.util.List;
  * <pre>
  *   AstAndonBoard board = new AstAndonBoard("一号产线 安灯");
  *   board.setCalls(
- *           new AstAndonBoard.AndonCall(AndonBoard.CallType.EQUIPMENT, "T3")
+ *           new AstAndonBoard.AndonCall(AstAndonBoard.CallType.EQUIPMENT, "T3")
  *                   .line("L1").reporter("张三").time("14:02").description("主轴异响"),
- *           new AstAndonBoard.AndonCall(AndonBoard.CallType.MATERIAL, "T5").line("L1"));
+ *           new AstAndonBoard.AndonCall(AstAndonBoard.CallType.MATERIAL, "T5").line("L1"));
  *   board.setOnCallChanged(new AstAndonBoard.CallListener() {
  *       public void onCallChanged(AndonCall call, CallStatus from, CallStatus to) { dao.save(call); }
  *   });
@@ -142,6 +142,8 @@ public class AstAndonBoard extends AstContainerComponent {
     private CallStatus[] statusFilter;
     /** 迁移回调。 */
     private CallListener onCallChanged;
+    /** 当前用户（行内响应钮的响应人；未设用 i18n 默认标识——审查 A4）。 */
+    private String currentUser;
 
     /**
      * 构造安灯看板。
@@ -175,18 +177,21 @@ public class AstAndonBoard extends AstContainerComponent {
     // ==================== 数据与过滤 ====================
 
     /**
-     * 全量写入呼叫（重建行区 + 统计）。
+     * 全量写入呼叫（重建行区 + 统计；按实例身份去重——重复实例一行镜像双计是身份语义
+     * 冲突，静默丢弃后者，审查 A5）。
      *
      * @param newCalls 呼叫（可为空数组；含 null 抛 IllegalArgumentException）
      * @return this（链式）
      */
     public AstAndonBoard setCalls(AndonCall... newCalls) {
         if (newCalls == null) throw new IllegalArgumentException("calls must not be null");
+        java.util.Set<AndonCall> unique = new java.util.LinkedHashSet<AndonCall>();
         for (AndonCall c : newCalls) {
             if (c == null) throw new IllegalArgumentException("call must not be null");
+            unique.add(c);
         }
         calls.clear();
-        calls.addAll(Arrays.asList(newCalls));
+        calls.addAll(unique);
         syncSummary();
         renderRows();
         return this;
@@ -237,12 +242,19 @@ public class AstAndonBoard extends AstContainerComponent {
     }
 
     /**
-     * 状态过滤视图（行区仅显示可见状态；统计恒全量；null = 全部）。
+     * 状态过滤视图（行区仅显示可见状态；统计恒全量）。空数组与 null 同义 = 显示全部
+     * （要全隐藏请传一个恒不匹配的状态组合——语义申报，审查 A7）；元素 null 抛
+     * IllegalArgumentException（与 setCalls 口径一致）。
      *
      * @param visible 可见状态集，null 清除过滤
      * @return this（链式）
      */
     public AstAndonBoard statusFilter(CallStatus... visible) {
+        if (visible != null) {
+            for (CallStatus s : visible) {
+                if (s == null) throw new IllegalArgumentException("status must not be null");
+            }
+        }
         this.statusFilter = visible == null || visible.length == 0 ? null : visible.clone();
         renderRows();
         return this;
@@ -322,6 +334,18 @@ public class AstAndonBoard extends AstContainerComponent {
     }
 
     /**
+     * 设当前用户（行内「响应」钮以此落 responder；未设用 i18n 默认标识）。
+     *
+     * @param user 用户名；null/空清除（回落默认标识）
+     */
+    public void setCurrentUser(String user) {
+        this.currentUser = user == null || user.trim().isEmpty() ? null : user.trim();
+    }
+
+    /** @return 当前用户（null = 未设） */
+    public String getCurrentUser() { return currentUser; }
+
+    /**
      * 设迁移回调（合法迁移才触发；null 清除）。
      *
      * @param l 回调
@@ -388,7 +412,11 @@ public class AstAndonBoard extends AstContainerComponent {
     private void appendActionButtons(JPanel tail, final AndonCall c) {
         if (c.status == CallStatus.OPEN) {
             tail.add(actionButton(AstMessages.get("andon.btn-respond"), new Runnable() {
-                public void run() { respond(c, AstMessages.get("andon.btn-respond")); }
+                public void run() {
+                    // 响应人 = 注入的当前用户，未设用默认标识（落按钮文案是数据语义错误——审查 A4）
+                    respond(c, currentUser != null ? currentUser
+                            : AstMessages.get("andon.responder-default"));
+                }
             }));
             tail.add(actionButton(AstMessages.get("andon.btn-escalate"), new Runnable() {
                 public void run() { escalate(c); }
@@ -602,6 +630,22 @@ public class AstAndonBoard extends AstContainerComponent {
         board.setCalls();
         assert board.getCallCount() == 0 && findDescendant(board.rowsPanel, AstEmpty.class) != null
                 : "空数据空态";
+
+        // ---- ⑤b 复审补测（批二十）：重复实例去重 / currentUser / statusFilter IAE ----
+        board.setCalls(a, a, b);
+        assert board.getCallCount() == 2 : "重复实例静默去重（审查 A5）, got " + board.getCallCount();
+        AndonCall fresh = new AndonCall(CallType.HELP, "T7");
+        board.setCalls(fresh);
+        board.setCurrentUser("  ");
+        assert board.getCurrentUser() == null : "空白 currentUser 清除";
+        board.setCurrentUser("赵六");
+        assert board.respond(fresh, board.getCurrentUser() == null ? "?" : board.getCurrentUser())
+                && "赵六".equals(fresh.getResponder()) : "currentUser 落 responder（审查 A4）";
+        threw = false;
+        try { board.statusFilter(CallStatus.OPEN, null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "statusFilter 含 null 应 IAE（审查 A7）";
+        board.statusFilter((CallStatus[]) null);
+        board.setCurrentUser(null);
 
         // ---- ⑥ 双主题烟雾 ----
         String savedTheme = theme().getName();

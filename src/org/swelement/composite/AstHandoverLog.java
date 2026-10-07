@@ -23,7 +23,7 @@ import java.util.List;
 
 /**
  * 交接班日志（新场景，批十八）——班次交接面板，两段式：① 待办移交（跨班次核心：未完成项
- * checkbox 行，完成置灰划线；同一待办滚入第 N 班加「第 N 班」WARNING 警示）；② 交接记录
+ * checkbox 行，完成即勾选锁定禁用（AstCheckbox 禁用态自绘灰字）；同一待办滚入第 N 班加「第 N 班」WARNING 警示）；② 交接记录
  * （交班→接班信息行 + 确认流转：待确认→已确认落确认人）。聚合：壳 = {@link AstCard}、
  * 勾选 = {@link AstCheckbox}、标签 = {@link AstTag}、空态 = {@link AstEmpty}。
  *
@@ -166,8 +166,6 @@ public class AstHandoverLog extends AstContainerComponent {
 
     /** 卡壳。 */
     private final AstCard card;
-    /** 待办勾选框（与 todos 同序；行重建时重灌）。 */
-    private final List<AstCheckbox> todoChecks = new ArrayList<AstCheckbox>();
     /** 待办池（数据源）。 */
     private final List<TodoItem> todos = new ArrayList<TodoItem>();
     /** 交接记录（数据源）。 */
@@ -241,11 +239,15 @@ public class AstHandoverLog extends AstContainerComponent {
      */
     public AstHandoverLog setTodos(TodoItem... items) {
         if (items == null) throw new IllegalArgumentException("items must not be null");
+        java.util.Set<TodoItem> unique = new java.util.LinkedHashSet<TodoItem>();
         for (TodoItem i : items) {
             if (i == null) throw new IllegalArgumentException("todo item must not be null");
+            if (!unique.add(i)) {
+                throw new IllegalArgumentException("duplicate todo item (same instance): " + i.getText());
+            }
         }
         todos.clear();
-        todos.addAll(Arrays.asList(items));
+        todos.addAll(unique);
         renderBody();
         return this;
     }
@@ -295,11 +297,15 @@ public class AstHandoverLog extends AstContainerComponent {
      */
     public AstHandoverLog setEntries(HandoverEntry... es) {
         if (es == null) throw new IllegalArgumentException("entries must not be null");
+        java.util.Set<HandoverEntry> unique = new java.util.LinkedHashSet<HandoverEntry>();
         for (HandoverEntry e : es) {
             if (e == null) throw new IllegalArgumentException("entry must not be null");
+            if (!unique.add(e)) {
+                throw new IllegalArgumentException("duplicate entry (same instance): " + e.getFromShift());
+            }
         }
         entries.clear();
-        entries.addAll(Arrays.asList(es));
+        entries.addAll(unique);
         renderBody();
         return this;
     }
@@ -347,7 +353,6 @@ public class AstHandoverLog extends AstContainerComponent {
 
     /** 两段行区重建（待办 + 交接 + 计数）。 */
     private void renderBody() {
-        todoChecks.clear();
         todoPanel.removeAll();
         entryPanel.removeAll();
         // 待办行
@@ -373,21 +378,18 @@ public class AstHandoverLog extends AstContainerComponent {
         entryPanel.repaint();
     }
 
-    /** 待办行：checkbox + 文本（完成置灰划线）+ carried≥2 警示 tag。 */
+    /** 待办行：checkbox（完成即锁定禁用——防取消勾选致 UI 与模型漂移，审查 B2）+ carried≥2 警示 tag。 */
     private JComponent buildTodoRow(final TodoItem t) {
         JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         row.setOpaque(false);
         final AstCheckbox check = new AstCheckbox(t.getText());
         check.setSelected(t.done);
-        if (t.done) {
-            check.setForeground(theme().getTextPlaceholder());
-        }
+        check.setEnabled(!t.done);
         check.addItemListener(new java.awt.event.ItemListener() {
             public void itemStateChanged(ItemEvent e) {
                 if (check.isSelected()) completeTodo(t);   // 勾选即完成（completeTodo 内重建）
             }
         });
-        todoChecks.add(check);
         row.add(check);
         if (t.carried >= 2) {
             row.add(new AstTag(AstMessages.getFmt("handover.carried-fmt", t.carried),
@@ -574,6 +576,21 @@ public class AstHandoverLog extends AstContainerComponent {
         assert confirmEvents.size() == 1 : "拒绝不回调";
         assert !log.confirm(new HandoverEntry("池外"), "x") : "池外拒绝";
         assert countDescendants(log.entryPanel, AstButton.class) == 1 : "已确认行确认钮消失";
+
+        // ---- ③b 复审补测（批二十）：重复引用 IAE + 完成行勾选禁用 ----
+        TodoItem dup = new TodoItem("重复探针");
+        threw = false;
+        try { log.setTodos(dup, dup); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "重复 TodoItem 实例应 IAE（审查 B8）";
+        HandoverEntry dupE = new HandoverEntry("重复班");
+        threw = false;
+        try { log.setEntries(dupE, dupE); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "重复 HandoverEntry 实例应 IAE";
+        TodoItem doneItem = new TodoItem("已完成探针");
+        log.setTodos(doneItem);
+        log.completeTodo(doneItem);
+        AstCheckbox doneCheck = findCheckbox(log, doneItem.getText());
+        assert doneCheck != null && !doneCheck.isEnabled() : "完成行勾选应禁用（防取消漂移，审查 B2）";
 
         // ---- ④ 双段空态 ----
         log.setTodos();

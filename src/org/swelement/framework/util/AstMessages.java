@@ -1868,6 +1868,7 @@ public final class AstMessages {
         DEFAULTS.put("andon.btn-escalate", "升级");
         DEFAULTS.put("andon.summary", "呼叫统计：待响应 {0} · 处理中 {1} · 已解决 {2} · 已升级 {3}");
         DEFAULTS.put("andon.responder-fmt", "响应人：{0}");
+        DEFAULTS.put("andon.responder-default", "现场响应");   // 批二十复审：行内响应钮默认响应人（setCurrentUser 可注入真实用户）
         // 交接班（AstHandoverLog，批十八）
         DEFAULTS.put("handover.todo-section", "待办移交");
         DEFAULTS.put("handover.todo-empty", "无未完成待办");
@@ -2538,6 +2539,11 @@ public final class AstMessages {
      *  信息三/列三/项目判定双钮/结论四态/提交·让步钮/未判提示/已提交，demo 键随 demo 批入账）。 */
     /** i18n 批 40 新增键（16；2026-10-06 批十九收尾 demo：AstIqcCard 来料检验
      *  聚合分类一节——component/keywords + section/hint + 单号/物料/批次/供应商/三项目六规格 + 提交通知）。 */
+    /** i18n 批 41 新增键（1；2026-10-06 批二十复审——AstAndonBoard 行内响应钮默认响应人标识）。 */
+    private static final String[] BATCH41_KEYS = {
+        "andon.responder-default",
+    };
+
     private static final String[] BATCH40_KEYS = {
         "demo.component.iqc", "demo.keywords.iqc",
         "demo.iqc.section", "demo.iqc.hint",
@@ -3204,6 +3210,9 @@ public final class AstMessages {
         for (String k : BATCH40_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 40 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH41_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 41 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -3327,6 +3336,9 @@ public final class AstMessages {
         }
         for (String k : BATCH40_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 40 键不得为空串: " + k;
+        }
+        for (String k : BATCH41_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 41 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {
