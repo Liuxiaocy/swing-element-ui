@@ -95,6 +95,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | Alert 提示 | [文档](docs/components/alert.md) | Showcase·反馈 |
 | Avatar 头像 | [文档](docs/components/avatar.md) | Showcase·数据展示 |
 | Badge 角标 | [文档](docs/components/badge.md) | Showcase·数据展示 |
+| Barcode 条码（Code 128-B） | [文档](docs/components/barcode.md) | Showcase·数据展示 |
 | BarChart 柱状图 | [文档](docs/components/barchart.md) | Showcase·图表 |
 | BomExplorerView BOM 浏览器 | [文档](docs/components/bomexplorerview.md) | Showcase·聚合组件 |
 | BoxPlotChart 箱线图 | [文档](docs/components/boxplotchart.md) | Showcase·图表 |
