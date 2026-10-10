@@ -14,7 +14,7 @@ Maven 坐标（当前以源码形式分发，见下「构建」；`mvn install` 
 <dependency>
     <groupId>org.swelement</groupId>
     <artifactId>swing-element-ui</artifactId>
-    <version>1.2.0</version>
+    <version>1.3.0</version>
 </dependency>
 ```
 

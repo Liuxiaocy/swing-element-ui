@@ -4,7 +4,9 @@
 
 ---
 
-## [未发布]
+## [1.3.0] — 2026-10-11（视觉补全 / 工程化加固版）
+
+在 1.2.0 的基础上（批三十二～四十三，12 批）：**组件补全**（AstWatermark 水印 + AstBulletChart 第 20 图 + AstTour 新手引导——Tour V2 洞内透传与键盘导航）；**导出双路**（HTML 报表第五路 + 码制 PNG 打印导出——白底深码固定口径）；**测试层 59→68 例**（LinearScale 第七套件）；**工程化**（all-gates.bat 一键全门禁、视觉回归基线 run-visual.bat、基准账面化）；**无障碍**（M3-14 全库审计成文 + 两批回填 37 件）。门禁 181→**184 项**全绿；文档 113 篇；i18n 52 批四源；无 BREAKING。以下为逐批明细：
 - **test(chart): 批四十三 JUnit 第三批——LinearScaleTest 七例（61→68）**：niceTicks 锚（0..100×5 档步长 20；1/2/5×10^n 步长档三样本；min==max 单刻度退化）/ formatTick（步长量级定小数位、HALF_UP 舍入 1.5→2、去尾零）/ normalize（端点中点钳制单调 + NaN→0.5 特例 + 退化域恒 0.5）/ 构造域整理（倒序入参静默交换——实现契约锚定，无 IAE）。run-tests 十套件。验证：ALL DATA-LAYER TESTS PASSED（68 tests）。
 
 - **feat(ui): 批四十二 AstTour V2——洞内鼠标透传（交互式引导）+ 键盘导航（2026-10-11）**：① **透传**：Overlay 覆写 contains——洞内返回 false（事件落到目标组件，引导期可直接操作）；说明卡区域恒 true（卡上按钮可点）；洞外暗幕仍全拦截。② **键盘**：窗口级键绑定（→/Enter 下一步、← 上一步、Esc 结束——WHEN_IN_FOCUSED_WINDOW 不依赖焦点，透传后焦点可在目标上）。③ **顺带修二**：start() 显式落 glassPane bounds（首步布局前 0×0 会让说明卡走钳位分支盖洞）；自检 V2 段（真窗：洞心透传/洞外拦截/四键绑定/Esc 动作收口）——调试插曲：测试布局用 BorderLayout.NORTH 被拉满致洞≈全窗，FlowLayout 包一层保小尺寸。tour.md V1 边界两条改口已落。
