@@ -5,6 +5,8 @@
 ---
 
 ## [未发布]
+- **chore(tools): 批三十六视觉回归基线比对——README 备案项条件落地（2026-10-10）**：`tools/VisualBaselineCheck` + `run-visual.bat`：五个静态组件（Tag/Alert/Divider/Empty/StyledLabel）离屏渲染与 `docs/screenshots-baseline/` 逐像素比对（默认容差 0.2%，`--refresh` 刷基线 / `--tolerance` 调阈）——同机 0.000% 漂移实证闭环。**刻意不入 run-checks 主链**：字体度量随机器差异使像素级断言跨机器不可移植（本会话已实证两类环境性像素抖动）——定位为同机跨版本回归工具；动画组件不入基线集（帧时序不可基线化）。README 已知限制「视觉回归基线备案」改口已落地。
+
 - **chore(build): 批三十五 all-gates.bat 一键全门禁——三链串行统一退出码（2026-10-10）**：build（编译+selfcheck+文档一致性）→ checks（183 项）→ tests（61 例）逐链 `call` + errorlevel 传导（1/2/3 分别标失败链），成功收口 ALL GATES PASSED。发版验证与多批连跑的三连击手工流程归一。
 
 - **feat(framework,ui): 批三十四 HTML 报表导出——导出家族第五路，CSV/TSV/Excel/HTML/打印五路齐整（2026-10-10，三门禁全绿）**：① **`TableExportUtil.writeHtml(File, title, headers, cells)`**：自包含 HTML5——meta charset 中文直开、内联样式（无外链依赖）、@media print 打印友好；标题双重转义入 title/h2；数字单元格右对齐 class（asPureNumber 同口径分派）；行级流式。② **`AstTable.exportHtml(File, boolean)`**：与 exportCsv/exportExcel 双口径完全一致（false=当前视图/true=全量跨页）。③ **测试三链**：selfCheck selfCheckHtml（骨架/转义/class 分派/文档闭合）+ JUnit 2 用例（59→61）。④ 文档：table.md 导出节补片段 + README Table 行改口五路。验证：build.bat BUILD OK + run-checks.bat ALL 183 CHECKS PASSED + run-tests.bat 61 tests。
