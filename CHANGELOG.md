@@ -5,6 +5,8 @@
 ---
 
 ## [未发布]
+- **feat(ui,demo): 批三十三 AstBulletChart 子弹图——第 20 图：KPI 目标 vs 实际 vs 区间带（2026-10-10，三门禁全绿）**：每行一指标——定性区间带（fillBlank/fillBase 交替弱色阶）+ 实际值粗条（primary 自量程下限起）+ 目标值竖线标记（danger 2px 超带高）。① **数据契约**：`BulletRow` 链式不可变——标签非空 / min<max / 分界升序且在开区间内，构造期 IAE；actual/target 渲染钳制 [min,max]（AstGauge 同口径）。② **几何**：行高 44 / 标签列 110（省略号截断）/ 条厚 14 / 数值右置（整数无小数一位小数 + 单位后缀）/ 首选 460×(行×44+8)；xOf/rowCenterY 包私有供自检锚。③ **自检**：BulletRow IAE 家族（标签/min≥max/分界越域/非升序）/ setRows IAE / 钳制与线性映射（中点 ±1px）/ 首选尺寸公式 / 数值格式 / 双主题渲染烟雾（实际条像素 + 目标线宽度与 x 落位 ±1px + 区间带存在）——首跑即绿。④ **消费方**：demo 图表节（OEE/FPY/产出/能耗四行实景——能耗演示「低于目标为好」的目标线语义）+ i18n 批 49（四键三包）+ bulletchart.md（DocSnippetCheck 真编译 112 篇）+ README 图表行 + EXPECTED 89→90（20 图表）+ 门禁 182→**183**。验证：build.bat BUILD OK + run-checks.bat ALL 183 CHECKS PASSED + run-tests.bat 59 tests。
+
 
 - **feat(ui,demo): 批三十二 AstWatermark 水印——包装式平铺旋转文字水印容器（Element/AntD 对齐补缺），打印防泄密/追溯截图带工号（2026-10-10，三门禁全绿）**：① **形态**：包装式容器（原位替换任意内容组件即得水印版）；水印画在子层之后（paint 尾插）——纯装饰不挡交互；首选尺寸透传内容层。② **API**：ctor(内容, 文字) IAE / setText / setGap(≥24, 默认 100) / setRotation(±90, 默认 -22° AntD 同款) / setOpacity(0.02..0.30, 默认 0.10)——越界全 IAE。③ **视觉口径申报**：textPrimary 透明度派生（双主题各取本主题）；刻意低对比是反溯源功能属性（非内容文字不适用 AA），叠加后内容可读性由自检验证。④ **自检**：IAE 家族 / 属性域 / 尺寸透传 / 双主题**双图差分烟雾**（有无水印逐像素差 > 阈值 + 内容 textPrimary 像素仍显著）——调试插曲三则：离屏渲染 validate() 因无 peer 跳过布局（doLayout 才落 bounds——库内离屏自检通用坑）；水印初版按淡墨原色找像素（卡片先铺不透明底，水印是混合色）改双图差分；doc 片段未声明变量被 DocSnippetCheck 拦截（本会话第三次同型——自包含片段为铁律）。⑤ **消费方**：demo 其他节（IQC 实景卡 + 密/陡变体）+ i18n 批 48（四键三包）+ watermark.md（DocSnippetCheck 真编译 111 篇）+ README 行 + EXPECTED 88→89（70 widget）+ 门禁 181→**182**。验证：build.bat BUILD OK + run-checks.bat ALL 182 CHECKS PASSED + run-tests.bat 59 tests。
 

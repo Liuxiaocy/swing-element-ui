@@ -131,6 +131,8 @@ public final class AstMessages {
         DEFAULTS.put("demo.badge.todo", "待办");
         DEFAULTS.put("demo.barcode.hint", "纯手写 Code 128-B 编码（零第三方依赖）：条色 textPrimary、空色透明、静区左右各 10 模块；模块宽 1..4 / 条高 ≥16 可调（越界 IllegalArgumentException）");
         DEFAULTS.put("demo.barcode.section", "条码（Code 128-B 一维码 · 设备铭牌 / 批次标签 / 追溯码 · 与扫码输入框一扫一显成对）");
+        DEFAULTS.put("demo.bulletchart.hint", "每行一指标：定性区间带（弱色阶背景）+ 实际值粗条（primary，自量程下限起）+ 目标值竖线标记（danger）；actual/target 域外自动钳制 [min,max]；BulletRow 构造期校验（标签非空 / min<max / 分界升序且在开区间内——违者 IllegalArgumentException）");
+        DEFAULTS.put("demo.bulletchart.section", "子弹图（KPI 目标 vs 实际 vs 区间带 · 每行一指标——比仪表盘多目标维度、比柱状图省空间）");
         DEFAULTS.put("demo.bom.assembly", "XF-300 变速箱总成");
         DEFAULTS.put("demo.bom.bearing-seat", "轴承座");
         DEFAULTS.put("demo.bom.collapse-all", "全部收起");
@@ -416,6 +418,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.autocomplete", "自动补全");
         DEFAULTS.put("demo.component.avatar", "头像");
         DEFAULTS.put("demo.component.badge", "徽标");
+        DEFAULTS.put("demo.component.bullet-chart", "子弹图");
         DEFAULTS.put("demo.component.barcode", "条码");
         DEFAULTS.put("demo.component.bar", "柱状图");
         DEFAULTS.put("demo.component.bomexplorer", "BOM 浏览器");
@@ -927,6 +930,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.autocomplete", "autocomplete 自动补全 候选");
         DEFAULTS.put("demo.keywords.avatar", "avatar 头像 circle square");
         DEFAULTS.put("demo.keywords.badge", "badge 徽标 角标 dot count");
+        DEFAULTS.put("demo.keywords.bullet-chart", "bullet chart 子弹图 目标 实际 KPI 达成 区间带 对比 gauge");
         DEFAULTS.put("demo.keywords.barcode", "barcode 条码 code128 一维码 标签 铭牌 追溯");
         DEFAULTS.put("demo.keywords.bar", "bar chart 柱状图 分组 堆叠 stacked horizontal 双轴");
         DEFAULTS.put("demo.keywords.bomexplorer", "BOM explorer 物料清单 浏览器 树表 详情 联动 setDetailRenderer expandAll 半成品 原料 用量");
@@ -2697,6 +2701,13 @@ public final class AstMessages {
         "demo.watermark.section", "demo.watermark.hint",
     };
 
+    /** i18n 批 49 新增键（4；2026-10-10 批三十三 AstBulletChart 子弹图：component/keywords +
+     *  section/hint——第 20 图）。 */
+    private static final String[] BATCH49_KEYS = {
+        "demo.component.bullet-chart", "demo.keywords.bullet-chart",
+        "demo.bulletchart.section", "demo.bulletchart.hint",
+    };
+
     private static final String[] BATCH40_KEYS = {
         "demo.component.iqc", "demo.keywords.iqc",
         "demo.iqc.section", "demo.iqc.hint",
@@ -3387,6 +3398,9 @@ public final class AstMessages {
         for (String k : BATCH48_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 48 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH49_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 49 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -3534,6 +3548,9 @@ public final class AstMessages {
         }
         for (String k : BATCH48_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 48 键不得为空串: " + k;
+        }
+        for (String k : BATCH49_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 49 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {

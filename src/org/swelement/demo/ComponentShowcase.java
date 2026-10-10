@@ -59,6 +59,7 @@ import org.swelement.ui.AstBarcode;
 import org.swelement.ui.AstBarChart;
 import org.swelement.ui.AstBoxPlotChart;
 import org.swelement.ui.AstBreadcrumb;
+import org.swelement.ui.AstBulletChart;
 import org.swelement.ui.AstButton;
 import org.swelement.ui.AstCalendar;
 import org.swelement.ui.AstCalendarHeatmap;
@@ -189,7 +190,7 @@ import java.util.function.Supplier;
  * {@link Entry} = {英文类名（导航键）, 中文显示名, 关键词, Supplier&lt;JComponent&gt; 示例工厂
  * [, String codeSample 示例代码片段（试点组件）]}。
  * 菜单/概览网格/详情页标题显示中文组件名（按钮、输入框、级联选择器……）。
- * 覆盖 ui 包全部 89 个公开组件（70 widget + 19 图表，图表页恢复自退役 AstChartDemo——
+ * 覆盖 ui 包全部 90 个公开组件（70 widget + 20 图表，图表页恢复自退役 AstChartDemo——
  * 暗色图表批 T3；MES 扩展批新增 SPC 控制图/帕累托/晶圆图/甘特与描述列表/上传/
  * 右键菜单/扫码框/动态表单/向导/报警面板/列表页；
  * AstTableColumn / AstTableModel 等模型支撑类
@@ -217,9 +218,9 @@ public class ComponentShowcase {
     // ==================== 注册表 ====================
 
     /** 注册表条目数下限（验收硬指标：≥ ui 包公开组件数）。 */
-    static final int MIN_REGISTRY = 89;
+    static final int MIN_REGISTRY = 90;
 
-    /** 覆盖核对清单：ui 包全部公开组件（89 项 = 70 widget + 19 图表）。 */
+    /** 覆盖核对清单：ui 包全部公开组件（90 项 = 70 widget + 20 图表）。 */
     static final String[] EXPECTED_COMPONENTS = { "AstStatistic",
             // 基础组件
             "AstButton", "AstIcon", "AstStyledLabel", "AstTag", "AstDivider", "AstCard",
@@ -255,7 +256,7 @@ public class ComponentShowcase {
             "AstEmpty", "AstCloseButton",
             // 图表组件（数据可视化 V4-V7；暗色图表批 T3 入册）
             "AstBarChart", "AstLineChart", "AstPieChart", "AstScatterChart", "AstRadarChart",
-            "AstBoxPlotChart", "AstCandlestickChart", "AstWaterfallChart", "AstFunnel", "AstGauge",
+            "AstBoxPlotChart", "AstCandlestickChart", "AstWaterfallChart", "AstFunnel", "AstGauge", "AstBulletChart",
             "AstHeatmap", "AstCalendarHeatmap", "AstSankey", "AstTreemap", "AstSparkline",
             // 图表组件（MES 扩展批：SPC/帕累托/晶圆/甘特）
             "AstControlChart", "AstParetoChart", "AstWaferMap", "AstGantt",
@@ -789,6 +790,9 @@ public class ComponentShowcase {
                 new Supplier<JComponent>() { public JComponent get() { return demoWaterfallChart(); } }, CODE_SAMPLE_WATERFALL);
         reg(CAT_CHART, "AstFunnel", AstMessages.get("demo.component.funnel"), AstMessages.get("demo.keywords.funnel"),
                 new Supplier<JComponent>() { public JComponent get() { return demoFunnel(); } }, CODE_SAMPLE_FUNNEL);
+        // 批三十三：子弹图（第 20 图——KPI 目标 vs 实际 vs 区间带）
+        reg(CAT_CHART, "AstBulletChart", AstMessages.get("demo.component.bullet-chart"), AstMessages.get("demo.keywords.bullet-chart"),
+                new Supplier<JComponent>() { public JComponent get() { return demoBulletChart(); } });
         reg(CAT_CHART, "AstGauge", AstMessages.get("demo.component.gauge"), AstMessages.get("demo.keywords.gauge"),
                 new Supplier<JComponent>() { public JComponent get() { return demoGauge(); } }, CODE_SAMPLE_GAUGE);
         reg(CAT_CHART, "AstHeatmap", AstMessages.get("demo.component.heatmap"), AstMessages.get("demo.keywords.heatmap"),
@@ -7915,6 +7919,19 @@ public class ComponentShowcase {
         p.add(chartCompare("AstFunnel", new Supplier<JComponent>() {
             public JComponent get() { return newFunnel(); }
         }, 440, 260));
+        return p;
+    }
+
+    private static JComponent demoBulletChart() {
+        JPanel p = vstack();
+        p.add(caption(AstMessages.get("demo.bulletchart.section")));
+        final AstBulletChart chart = new AstBulletChart(
+                new AstBulletChart.BulletRow("OEE", 82.5, 85, 0, 100, 60, 80),
+                new AstBulletChart.BulletRow("FPY 直通率", 93.2, 95, 0, 100, 85, 92),
+                new AstBulletChart.BulletRow("产出（件）", 1240, 1500, 0, 2000, 800, 1400),
+                new AstBulletChart.BulletRow("能耗（kWh）", 4200, 3800, 0, 6000, 4500, 5200));
+        p.add(row(null, fixed(chart, chart.getPreferredSize().width, chart.getPreferredSize().height)));
+        p.add(row(null, lbl(AstMessages.get("demo.bulletchart.hint"))));
         return p;
     }
 

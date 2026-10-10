@@ -100,6 +100,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | BarChart 柱状图 | [文档](docs/components/barchart.md) | Showcase·图表 |
 | BomExplorerView BOM 浏览器 | [文档](docs/components/bomexplorerview.md) | Showcase·聚合组件 |
 | BoxPlotChart 箱线图 | [文档](docs/components/boxplotchart.md) | Showcase·图表 |
+| BulletChart 子弹图 | [文档](docs/components/bulletchart.md) | Showcase·图表 |
 | Breadcrumb 面包屑 | [文档](docs/components/breadcrumb.md) | Showcase·导航 |
 | Button 按钮 | [文档](docs/components/button.md) | Showcase·表单 |
 | Calendar 日历 | [文档](docs/components/calendar.md) | — |
