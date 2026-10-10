@@ -14,14 +14,14 @@ if not exist out\org\swelement\core\Animator.class (
 
 echo [1/2] Compiling data-layer tests...
 if not exist out-test mkdir out-test
-"%JAVAC%" -encoding UTF-8 -cp "out;lib\junit-4.13.2.jar;lib\hamcrest-core-1.3.jar" -d out-test src\test\java\org\swelement\chart\SquarifyTest.java src\test\java\org\swelement\chart\SpcStatisticsTest.java src\test\java\org\swelement\chart\SankeyDataTest.java src\test\java\org\swelement\framework\util\TableExportUtilTest.java src\test\java\org\swelement\composite\DataLoaderTest.java src\test\java\org\swelement\ui\BarcodeEncoderTest.java src\test\java\org\swelement\ui\QrEncoderTest.java src\test\java\org\swelement\chart\GanttDataTest.java src\test\java\org\swelement\chart\CandleDataTest.java
+"%JAVAC%" -encoding UTF-8 -cp "out;lib\junit-4.13.2.jar;lib\hamcrest-core-1.3.jar" -d out-test src\test\java\org\swelement\chart\SquarifyTest.java src\test\java\org\swelement\chart\SpcStatisticsTest.java src\test\java\org\swelement\chart\SankeyDataTest.java src\test\java\org\swelement\framework\util\TableExportUtilTest.java src\test\java\org\swelement\composite\DataLoaderTest.java src\test\java\org\swelement\ui\BarcodeEncoderTest.java src\test\java\org\swelement\ui\QrEncoderTest.java src\test\java\org\swelement\chart\GanttDataTest.java src\test\java\org\swelement\chart\CandleDataTest.java src\test\java\org\swelement\chart\LinearScaleTest.java
 if errorlevel 1 (
   echo test compile FAILED
   exit /b 1
 )
 
 echo [2/2] Running JUnit suite...
-"%JRUN%" -cp "out;out-test;lib\junit-4.13.2.jar;lib\hamcrest-core-1.3.jar" org.junit.runner.JUnitCore org.swelement.chart.SquarifyTest org.swelement.chart.SpcStatisticsTest org.swelement.chart.SankeyDataTest org.swelement.framework.util.TableExportUtilTest org.swelement.composite.DataLoaderTest org.swelement.ui.BarcodeEncoderTest org.swelement.ui.QrEncoderTest org.swelement.chart.GanttDataTest org.swelement.chart.CandleDataTest
+"%JRUN%" -cp "out;out-test;lib\junit-4.13.2.jar;lib\hamcrest-core-1.3.jar" org.junit.runner.JUnitCore org.swelement.chart.SquarifyTest org.swelement.chart.SpcStatisticsTest org.swelement.chart.SankeyDataTest org.swelement.framework.util.TableExportUtilTest org.swelement.composite.DataLoaderTest org.swelement.ui.BarcodeEncoderTest org.swelement.ui.QrEncoderTest org.swelement.chart.GanttDataTest org.swelement.chart.CandleDataTest org.swelement.chart.LinearScaleTest
 if errorlevel 1 (
   echo ========================================
   echo   DATA-LAYER TESTS FAILED
