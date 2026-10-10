@@ -52,6 +52,7 @@ import org.swelement.framework.util.AstMessages;
 import org.swelement.framework.util.ChartExportUtil;
 import org.swelement.ui.AstAlarmPanel;
 import org.swelement.ui.AstAlert;
+import org.swelement.ui.AstAnchor;
 import org.swelement.ui.AstAutoComplete;
 import org.swelement.ui.AstAvatar;
 import org.swelement.ui.AstBadge;
@@ -193,7 +194,7 @@ import java.util.function.Supplier;
  * {@link Entry} = {英文类名（导航键）, 中文显示名, 关键词, Supplier&lt;JComponent&gt; 示例工厂
  * [, String codeSample 示例代码片段（试点组件）]}。
  * 菜单/概览网格/详情页标题显示中文组件名（按钮、输入框、级联选择器……）。
- * 覆盖 ui 包全部 93 个公开组件（73 widget + 20 图表，图表页恢复自退役 AstChartDemo——
+ * 覆盖 ui 包全部 94 个公开组件（74 widget + 20 图表，图表页恢复自退役 AstChartDemo——
  * 暗色图表批 T3；MES 扩展批新增 SPC 控制图/帕累托/晶圆图/甘特与描述列表/上传/
  * 右键菜单/扫码框/动态表单/向导/报警面板/列表页；
  * AstTableColumn / AstTableModel 等模型支撑类
@@ -221,9 +222,9 @@ public class ComponentShowcase {
     // ==================== 注册表 ====================
 
     /** 注册表条目数下限（验收硬指标：≥ ui 包公开组件数）。 */
-    static final int MIN_REGISTRY = 93;
+    static final int MIN_REGISTRY = 94;
 
-    /** 覆盖核对清单：ui 包全部公开组件（93 项 = 73 widget + 20 图表）。 */
+    /** 覆盖核对清单：ui 包全部公开组件（94 项 = 74 widget + 20 图表）。 */
     static final String[] EXPECTED_COMPONENTS = { "AstStatistic",
             // 基础组件
             "AstButton", "AstIcon", "AstStyledLabel", "AstTag", "AstDivider", "AstCard",
@@ -251,7 +252,7 @@ public class ComponentShowcase {
             // 反馈（MES 扩展批：报警面板）
             "AstAlarmPanel",
             // 导航
-            "AstMenu", "AstTabs", "AstBreadcrumb", "AstPagination", "AstDropdown",
+            "AstMenu", "AstTabs", "AstBreadcrumb", "AstAnchor", "AstPagination", "AstDropdown",
             "AstSplitButton", "AstSteps", "AstSegmented",
             // 导航（MES 扩展批：右键菜单 / 向导）
             "AstContextMenu", "AstWizard",
@@ -855,6 +856,9 @@ public class ComponentShowcase {
                 new Supplier<JComponent>() { public JComponent get() { return demoMenu(); } });
         reg(CAT_NAV, "AstTabs", AstMessages.get("demo.component.tabs"), AstMessages.get("demo.keywords.tabs"),
                 new Supplier<JComponent>() { public JComponent get() { return demoTabs(); } });
+                // 批四十八：锚点导航（AntD Anchor 对齐）
+        reg(CAT_NAV, "AstAnchor", AstMessages.get("demo.component.anchor"), AstMessages.get("demo.keywords.anchor"),
+                new Supplier<JComponent>() { public JComponent get() { return demoAnchor(); } });
         reg(CAT_NAV, "AstBreadcrumb", AstMessages.get("demo.component.breadcrumb"), AstMessages.get("demo.keywords.breadcrumb"),
                 new Supplier<JComponent>() { public JComponent get() { return demoBreadcrumb(); } });
         reg(CAT_NAV, "AstPagination", AstMessages.get("demo.component.pagination"), AstMessages.get("demo.keywords.pagination"),
@@ -5483,6 +5487,34 @@ public class ComponentShowcase {
         });
         p.add(row(null, fixed(layers, 560, 240)));
         p.add(row(null, lbl(AstMessages.get("demo.floatbutton.hint"))));
+        return p;
+    }
+
+    private static JComponent demoAnchor() {
+        JPanel p = vstack();
+        p.add(caption(AstMessages.get("demo.anchor.section")));
+        // 三个目标段 + 滚动窗格 + 右侧锚点条（点击跳转 / 滚动联动高亮）
+        JPanel content = new JPanel();
+        content.setLayout(new javax.swing.BoxLayout(content, javax.swing.BoxLayout.Y_AXIS));
+        AstCard[] secs = new AstCard[3];
+        for (int i = 0; i < 3; i++) {
+            secs[i] = new AstCard(AstMessages.get("demo.anchor.sect") + " " + (i + 1));
+            secs[i].setPreferredSize(new java.awt.Dimension(560, 260));
+            content.add(secs[i]);
+        }
+        final javax.swing.JScrollPane sp = new javax.swing.JScrollPane(content);
+        sp.setPreferredSize(new java.awt.Dimension(580, 240));
+        final AstAnchor anchor = new AstAnchor(
+                new AstAnchor.AnchorItem(AstMessages.get("demo.anchor.sect") + " 1", secs[0]),
+                new AstAnchor.AnchorItem(AstMessages.get("demo.anchor.sect") + " 2", secs[1]),
+                new AstAnchor.AnchorItem(AstMessages.get("demo.anchor.sect") + " 3", secs[2]));
+        anchor.bind(sp);
+        JPanel duo = new JPanel(new BorderLayout(12, 0));
+        duo.setOpaque(false);
+        duo.add(sp, BorderLayout.CENTER);
+        duo.add(anchor, BorderLayout.EAST);
+        p.add(row(null, fixed(duo, 720, 260)));
+        p.add(row(null, lbl(AstMessages.get("demo.anchor.hint"))));
         return p;
     }
 

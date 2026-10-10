@@ -5,6 +5,8 @@
 ---
 
 ## [未发布]
+- **feat(ui,demo): 批四十八 AstAnchor 锚点导航——AntD Anchor 对齐（第四轮盘点④，2026-10-11，三门禁全绿）**：纵向锚点条：点击 scrollRectToVisible 入视（24px 阈值余量）+ bind(JScrollPane) 挂 AdjustmentListener 滚动联动高亮（目标 y ≤ 视口顶+24 的最末者 primary 加粗）；unbind 幂等；setActive 手动（面板外清除）。自检含离屏真滚动窗格联动断言——调试插曲：scroll 未挂窗不落 view 尺寸（内容层显式 setSize 先行）与 setActive 重建行需再布局，两条离屏布局通坑入账。demo 导航节（三段卡 + 滚动 + 右侧锚点条）+ i18n 批 56（五键三包）+ anchor.md（116 篇）+ README 行 + EXPECTED 93→94 + 门禁 186→**187**。
+
 - **a11y(ui): 批四十七 M3-14 无障碍回填第三批——Steps/Collapse/Transfer/Tree 四件（2026-10-11）**：语义名 = 步号进度（locale-neutral 键 "{0}/{1}"）/ 面板标题拼接（内部类私有字段外部直访）/ 待选已选计数 / 根节点标签——全部**每次取用即刷新**模式。i18n 批 55（两枚 locale-neutral 键无需翻译）；四件自检绿；审计改口：已覆盖 41 件、待评估约 10 件（Timeline 内容为 JComponent 无现成文本、Carousel 结构摘要）。
 
 

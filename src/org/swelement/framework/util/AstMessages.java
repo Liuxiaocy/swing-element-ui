@@ -414,6 +414,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.common.refresh", "刷新");
         DEFAULTS.put("demo.common.week", "周");
         DEFAULTS.put("demo.component.alarm-panel", "报警面板");
+        DEFAULTS.put("demo.component.anchor", "锚点导航");
         DEFAULTS.put("demo.component.alert", "警告提示");
         DEFAULTS.put("demo.component.autocomplete", "自动补全");
         DEFAULTS.put("demo.component.avatar", "头像");
@@ -934,6 +935,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.input.addon-section", "前置/后置内容（setPrepend / setAppend 灰色拼接块）");
         DEFAULTS.put("demo.input.addon-hint", "前置 https:// · 后置 .com");
         DEFAULTS.put("demo.keywords.alarm-panel", "alarm panel 报警面板 报警 确认 呼吸 车间");
+        DEFAULTS.put("demo.keywords.anchor", "anchor 锚点 目录 导航 滚动 联动 长页");
         DEFAULTS.put("demo.keywords.alert", "alert 警告 提示条 警告提示 closable");
         DEFAULTS.put("demo.keywords.autocomplete", "autocomplete 自动补全 候选");
         DEFAULTS.put("demo.keywords.avatar", "avatar 头像 circle square");
@@ -1421,6 +1423,9 @@ public final class AstMessages {
         DEFAULTS.put("demo.desc-card.f-date", "投运日期");
         DEFAULTS.put("demo.desc-card.saved-title", "已保存");
         DEFAULTS.put("demo.desc-card.saved", "已提交 {0} 项，浏览态已刷新");
+        DEFAULTS.put("demo.anchor.hint", "纵向锚点条：点击滚目标入视（scrollRectToVisible）+ bind(JScrollPane) 挂视口监听滚动联动高亮（视口顶越过哪枚目标哪枚亮 primary 加粗）；未 bind 时点击跳转 + 手动 setActive");
+        DEFAULTS.put("demo.anchor.section", "锚点导航（长滚动页目录 · 点击跳转 + 滚动联动高亮——AntD Anchor 对齐）");
+        DEFAULTS.put("demo.anchor.sect", "段落");
         DEFAULTS.put("demo.approval.section", "审批视图（新场景：状态徽标 + 记录时间线〔五动作节点色〕+ 意见/同意/驳回实操——驳回空意见被门禁拦截红字提示）");
         DEFAULTS.put("demo.approval.hint", "操作区仅待审批态显示；点击后组件不自动改状态——业务在回调内 setStatus/setRecords（持久化归业务）；驳回必填意见可配 setRejectCommentRequired");
         DEFAULTS.put("demo.approval.title", "WO-2211 报工审批");
@@ -2767,6 +2772,11 @@ public final class AstMessages {
         "steps.accessible.name", "transfer.accessible.name",
     };
 
+    /** i18n 批 56 新增键（5；2026-10-11 批四十八 AstAnchor 锚点导航：component/keywords/section/hint + 段落名）。 */
+    private static final String[] BATCH56_KEYS = {
+        "demo.component.anchor", "demo.keywords.anchor", "demo.anchor.section", "demo.anchor.hint", "demo.anchor.sect",
+    };
+
     private static final String[] BATCH40_KEYS = {
         "demo.component.iqc", "demo.keywords.iqc",
         "demo.iqc.section", "demo.iqc.hint",
@@ -3478,6 +3488,9 @@ public final class AstMessages {
         for (String k : BATCH55_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 55 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH56_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 56 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -3646,6 +3659,9 @@ public final class AstMessages {
         }
         for (String k : BATCH55_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 55 键不得为空串: " + k;
+        }
+        for (String k : BATCH56_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 56 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {
