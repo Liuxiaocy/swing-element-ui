@@ -85,6 +85,18 @@ public class AstStatistic extends AstDisplayComponent {
      */
     public String getLabel() { return label; }
 
+    /** M3-14 无障碍基础（批三十七回填）：惰性 AccessibleJComponent + 语义名 = 标签 当前值。 */
+    @Override
+    public javax.accessibility.AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new javax.swing.JComponent.AccessibleJComponent() { };
+            String v = format != null ? format.format(value)
+                    : java.text.NumberFormat.getNumberInstance().format(value);
+            accessibleContext.setAccessibleName((label == null ? "" : label) + " " + v);
+        }
+        return accessibleContext;
+    }
+
     /**
      * 设置数值格式化器（大数字与首选宽测量共用）。
      *

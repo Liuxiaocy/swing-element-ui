@@ -200,6 +200,16 @@ public class AstAlert extends AstContainerComponent {
         anim.go("in", 0f, 1f);
     }
 
+    /** M3-14 无障碍基础（批三十七回填）：惰性 AccessibleJComponent + 语义名 = 标题。 */
+    @Override
+    public javax.accessibility.AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new javax.swing.JComponent.AccessibleJComponent() { };
+            accessibleContext.setAccessibleName(title);
+        }
+        return accessibleContext;
+    }
+
     /**
      * 布局子组件，将关闭按钮定位到右上角。
      */

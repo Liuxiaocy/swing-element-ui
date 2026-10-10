@@ -300,6 +300,16 @@ public class AstTag extends AstDisplayComponent {
         repaint();
     }
 
+    /** M3-14 无障碍基础（批三十七回填）：惰性 AccessibleJComponent + 语义名。 */
+    @Override
+    public javax.accessibility.AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new javax.swing.JComponent.AccessibleJComponent() { };
+            accessibleContext.setAccessibleName(text);
+        }
+        return accessibleContext;
+    }
+
     /**
      * 获取当前标签文本。
      *
