@@ -269,6 +269,14 @@ public class AstAndonBoard extends AstContainerComponent {
         return false;
     }
 
+    /** 语言切换：统计头与行区按新语言重建（批二十四 V2）。 */
+    @Override
+    protected void onLocaleUpdated(java.util.Locale oldLocale, java.util.Locale newLocale) {
+        super.onLocaleUpdated(oldLocale, newLocale);
+        syncSummary();
+        renderRows();
+    }
+
     /** 统计头刷新（全量口径）。 */
     private void syncSummary() {
         summaryLabel.setText(AstMessages.getFmt("andon.summary",

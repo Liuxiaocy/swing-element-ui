@@ -974,6 +974,19 @@ public class ComponentShowcase {
         });
         searchTimer.start();
 
+        // 语言切换后整体重建 chrome + 当前示例（批二十四 V2：组件经基类钩自动刷新，
+        // showcase 宿主自身的 demo 文案在构建期取值——监听器里重建才能换语言）
+        AstMessages.addLocaleChangeListener(new AstMessages.LocaleChangeListener() {
+            public void onLocaleChanged(java.util.Locale oldL, java.util.Locale newL) {
+                if (ShowcaseSections.isCapturing()) return;   // 快照捕获期禁切换重建
+                SwingUtilities.invokeLater(new Runnable() { public void run() {
+                    if (frame == null) return;
+                    frame.setContentPane(buildRoot());
+                    frame.validate();
+                    frame.repaint();
+                }});
+            }
+        });
         // 主题切换后整体重建 chrome + 当前示例，保证所有自绘文本立即随主题
         ThemeManager.addThemeChangeListener(new ThemeManager.ThemeChangeListener() {
             public void onThemeChanged(Theme oldTheme, Theme newTheme) {

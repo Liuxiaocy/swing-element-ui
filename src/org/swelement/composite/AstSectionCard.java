@@ -382,6 +382,13 @@ public class AstSectionCard extends AstContainerComponent {
         if (collapseBtn != null) collapseBtn.setText(collapseButtonText());
     }
 
+    /** 语言切换：折叠钮/取消钮文案按新语言重建（批二十四 V2——构造期缓存文案重写示范）。 */
+    @Override
+    protected void onLocaleUpdated(java.util.Locale oldLocale, java.util.Locale newLocale) {
+        super.onLocaleUpdated(oldLocale, newLocale);
+        syncCollapseButton();
+    }
+
     // ==================== 加载态 ====================
 
     /**

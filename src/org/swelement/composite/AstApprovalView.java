@@ -269,6 +269,16 @@ public class AstApprovalView extends AstContainerComponent {
     /** @return 当前状态 */
     public Status getStatus() { return status; }
 
+    /** 语言切换：徽标/时间线/操作区文案按新语言重建（批二十四 V2）。 */
+    @Override
+    protected void onLocaleUpdated(java.util.Locale oldLocale, java.util.Locale newLocale) {
+        super.onLocaleUpdated(oldLocale, newLocale);
+        for (java.util.Map.Entry<Status, AstTag> e : statusTags.entrySet()) {
+            e.getValue().setText(statusText(e.getKey()));
+        }
+        rebuildTimeline();
+    }
+
     /** 头部徽标刷新：三枚常驻（惰性首建）显隐切换，恒至多三枚不累积。 */
     private void syncStatusTag() {
         for (java.util.Map.Entry<Status, AstTag> e : statusTags.entrySet()) {

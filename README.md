@@ -212,6 +212,6 @@ java -ea -cp out org.swelement.ui.AstPagination
 
 - **表格树模式不支持分页**：模型登记树形行后 `setPageSize` 抛 `IllegalArgumentException`（客户端分页切片只对平表，AntD 分页同口径）。V1 边界，树形+分页组合待后续版本评估。
 - **AstMessage/AstNotification 全局门面在无活动窗口时抛 `IllegalArgumentException`**：`info/success/warning/error` 无 owner 重载自动解析活动窗口为宿主（活动窗口优先、退焦点窗口），解析不到（尚无窗口显示）即以 IAE 语义拒绝。既定语义——全局用法前确保至少一个窗口已显示，或显式传 owner。
-- **i18n 已渲染组件不自动刷新**：`AstMessages.setLocale` 后新取值生效（`get`/`getFmt` 每次现取），已构建组件需重建或等下一次 `rebuild`；全局 LocaleChange 监听与自动刷新属 V2（见[国际化](docs/framework/i18n.md)）。
+- ~~i18n 已渲染组件不自动刷新~~：**1.1 后已支持（批二十四）**——`setLocale` 广播 `LocaleChangeListener`，基类默认钩 revalidate+repaint（paint 期取文案的组件白得刷新），构造期缓存文案的组合件重写 `onLocaleUpdated` 重建（SectionCard/DescCard/AndonBoard/HandoverLog/IqcCard/ApprovalView 已重写）；组件树整体换语言的最简方式仍是重建宿主（Showcase 内建监听已自动整体重建）。
 - **demo 的 CODE_SAMPLE_* 示例代码不随 locale 切换**：示例源码是 `SampleCodeCheck` 编译级校验的真实 Java 代码，属 demo i18n 键化的既定例外。
 - **HiDPI 细节与视觉回归基线为备案项**：HiDPI 非整数缩放下的动画脏矩形残影、1px 线条发虚两项防护是条件任务（症状出现时实施，见组件设计规范）；视觉回归目前靠 selfCheck 内联像素断言，跨版本基线文件比对在路线图备案。

@@ -2028,11 +2028,68 @@ public final class AstMessages {
         DEFAULTS.put("shell.title.default", "中后台工作台");
     }
 
-    /** 切换语言（null → IAE）；此后 {@link #get} 走新语言，已渲染组件不自动刷新（V1）。 */
+    /**
+     * 语言变更监听器（批二十四 V2 兑现——已渲染组件自动刷新的广播通道）。
+     * <p>镜像 {@code ThemeManager.ThemeChangeListener} 范式：identity 去重幂等注册、
+     * 快照遍历、单监听器异常不阻断其他（留痕 System.err）。须 EDT 注册/触发
+     * （{@link #setLocale} 在 EDT 上调用，广播同步内联）。
+     */
+    public interface LocaleChangeListener {
+        /**
+         * 语言已切换（bundle 已指向新语言——监听器内取值即新文案）。
+         *
+         * @param oldLocale 旧语言
+         * @param newLocale 新语言
+         */
+        void onLocaleChanged(Locale oldLocale, Locale newLocale);
+    }
+
+    /** 监听器表（identity 语义；仅 EDT 访问）。 */
+    private static final java.util.List<LocaleChangeListener> localeListeners =
+            new java.util.ArrayList<LocaleChangeListener>();
+
+    /**
+     * 注册语言变更监听器（identity 去重幂等——重复注册同一实例只保留一条）。
+     *
+     * @param l 监听器；null 忽略
+     */
+    public static void addLocaleChangeListener(LocaleChangeListener l) {
+        if (l != null && !localeListeners.contains(l)) localeListeners.add(l);
+    }
+
+    /**
+     * 摘除语言变更监听器（幂等）。
+     *
+     * @param l 监听器；null 忽略
+     */
+    public static void removeLocaleChangeListener(LocaleChangeListener l) {
+        localeListeners.remove(l);
+    }
+
+    /** 广播语言变更（快照遍历，单监听器 RuntimeException 留痕不阻断）。 */
+    private static void fireLocaleChanged(Locale oldL, Locale newL) {
+        java.util.List<LocaleChangeListener> snapshot =
+                new java.util.ArrayList<LocaleChangeListener>(localeListeners);
+        for (LocaleChangeListener l : snapshot) {
+            try {
+                l.onLocaleChanged(oldL, newL);
+            } catch (RuntimeException e) {
+                System.err.println("[AstMessages] locale listener threw: " + e);
+            }
+        }
+    }
+
+    /**
+     * 切换语言（null → IAE）；此后 {@link #get} 走新语言，并同步广播
+     * {@link LocaleChangeListener}（批二十四 V2：已渲染组件经基类默认钩
+     * revalidate+repaint 自动刷新；构造期缓存文案的组件重写 onLocaleUpdated 重建）。
+     */
     public static void setLocale(Locale l) {
         if (l == null) throw new IllegalArgumentException("locale must not be null");
+        Locale old = locale;
         locale = l;
         bundle = null;
+        if (!old.equals(l)) fireLocaleChanged(old, l);
     }
 
     /** 当前语言。 */

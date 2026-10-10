@@ -410,6 +410,15 @@ public class AstDescCard extends AstContainerComponent {
     private void syncEditButton() {
         if (editBtn != null) editBtn.setText(editButtonText());
         if (cancelBtn != null) cancelBtn.setVisible(editing);
+        if (cancelBtn != null && editing) cancelBtn.setText(AstMessages.get("desc-card.cancel"));
+    }
+
+    /** 语言切换：编辑/取消钮文案按新语言重建 + 浏览态行区重灌（批二十四 V2）。 */
+    @Override
+    protected void onLocaleUpdated(java.util.Locale oldLocale, java.util.Locale newLocale) {
+        super.onLocaleUpdated(oldLocale, newLocale);
+        syncEditButton();
+        if (!editing) rebuildView();   // 浏览态 AstDescriptions 行按新语言重建
     }
 
     // ==================== 自检 ====================

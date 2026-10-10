@@ -371,6 +371,14 @@ public class AstIqcCard extends AstContainerComponent {
 
     // ==================== 渲染 ====================
 
+    /** 语言切换：信息行/项目行/结论条按新语言重建（批二十四 V2）。 */
+    @Override
+    protected void onLocaleUpdated(java.util.Locale oldLocale, java.util.Locale newLocale) {
+        super.onLocaleUpdated(oldLocale, newLocale);
+        renderInfo();
+        renderItems();
+    }
+
     /** 项目行 + 结论条刷新。 */
     private void renderItems() {
         itemsPanel.removeAll();

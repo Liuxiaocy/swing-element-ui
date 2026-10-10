@@ -30,7 +30,8 @@ import java.util.Map;
  * 子类必须实现 {@link #selfCheck()} 自检方法。
  */
 public abstract class AstAbstractComponent extends JComponent
-        implements ThemeManager.ThemeChangeListener {
+        implements ThemeManager.ThemeChangeListener,
+        org.swelement.framework.util.AstMessages.LocaleChangeListener {
 
     /** 动画管理器，管理本组件的所有命名动画 */
     protected final AnimationManager anim;
@@ -46,6 +47,7 @@ public abstract class AstAbstractComponent extends JComponent
         setOpaque(false);
         ThemeManager.ensureDefaultTheme();
         ThemeManager.addThemeChangeListener(this);
+        org.swelement.framework.util.AstMessages.addLocaleChangeListener(this);   // 批二十四 V2：语言切换自动刷新广播
         initComponent();
     }
 
@@ -81,6 +83,25 @@ public abstract class AstAbstractComponent extends JComponent
     @Override
     public final void onThemeChanged(Theme oldTheme, Theme newTheme) {
         onThemeUpdated(oldTheme, newTheme);
+    }
+
+    /**
+     * 语言变更钩子（批二十四 V2），子类可重写以响应 {@link AstMessages#setLocale}。
+     * 默认行为 revalidate + repaint：paint 期取文案的组件（图表轴/标注/自绘标签）
+     * 白得刷新；构造期缓存文案到子组件的组件应重写本钩重建文本（如重灌标签/重建行区）。
+     *
+     * @param oldLocale 旧语言
+     * @param newLocale 新语言
+     */
+    protected void onLocaleUpdated(java.util.Locale oldLocale, java.util.Locale newLocale) {
+        revalidate();
+        repaint();
+    }
+
+    /** 语言变更回调（LocaleChangeListener 接口实现；final——子类重写 {@link #onLocaleUpdated}）。 */
+    @Override
+    public final void onLocaleChanged(java.util.Locale oldLocale, java.util.Locale newLocale) {
+        onLocaleUpdated(oldLocale, newLocale);
     }
 
     // ==================== 初始化钩子 ====================
@@ -347,6 +368,7 @@ public abstract class AstAbstractComponent extends JComponent
     public void addNotify() {
         super.addNotify();
         ThemeManager.addThemeChangeListener(this);
+        org.swelement.framework.util.AstMessages.addLocaleChangeListener(this);
     }
 
     /**
@@ -365,6 +387,7 @@ public abstract class AstAbstractComponent extends JComponent
     public void removeNotify() {
         super.removeNotify();
         ThemeManager.removeThemeChangeListener(this);
+        org.swelement.framework.util.AstMessages.removeLocaleChangeListener(this);
         anim.stopAll();
         // 瞬态指针/焦点状态复位：re-add 后不得残留半程底色（SELECTED 等持久状态保留）
         anim.setProgress(AnimationManager.HOVER, 0f);

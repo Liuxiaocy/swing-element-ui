@@ -351,6 +351,13 @@ public class AstHandoverLog extends AstContainerComponent {
 
     // ==================== 渲染 ====================
 
+    /** 语言切换：两段行区按新语言重建（批二十四 V2）。 */
+    @Override
+    protected void onLocaleUpdated(java.util.Locale oldLocale, java.util.Locale newLocale) {
+        super.onLocaleUpdated(oldLocale, newLocale);
+        renderBody();
+    }
+
     /** 两段行区重建（待办 + 交接 + 计数）。 */
     private void renderBody() {
         todoPanel.removeAll();
