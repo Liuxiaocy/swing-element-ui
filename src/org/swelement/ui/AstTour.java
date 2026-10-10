@@ -45,7 +45,8 @@ import java.util.List;
  *   tour.start(frame.getRootPane());
  * </pre>
  * <p>
- * V1 边界：鼠标全拦截（洞内不透传——交互式引导 V2）；无自动定位探测（目标由业务
+ * <b>V2（批四十二）</b>：洞内鼠标透传（交互式引导——引导期可直接操作目标）；键盘导航
+ * （→/Enter 下一步、← 上一步、Esc 结束——窗口级绑定不依赖焦点）。V1 边界：无自动定位探测（目标由业务
  * 显式给）；单实例（同 RootPane 重入 start 即重建）；无键盘导航（Tab/Enter V2）。
  * <p>
  * 线程口径（库内一致）：所有公开方法须在 EDT 上调用。
@@ -147,6 +148,7 @@ public class AstTour extends AstDisplayComponent {
         overlay = new Overlay();
         rootPane.setGlassPane(overlay);
         overlay.setVisible(true);
+        overlay.setBounds(0, 0, rootPane.getWidth(), rootPane.getHeight());   // 首步布局前显式落界（glassPane 布局前 0×0 会让卡走钳位分支）
         rootPane.addComponentListener(new ComponentAdapter() {
             @Override
             public void componentResized(ComponentEvent e) {
@@ -215,6 +217,32 @@ public class AstTour extends AstDisplayComponent {
         Overlay() {
             setLayout(null);
             setOpaque(false);
+            // V2 键盘导航（批四十二）：窗口级绑定（不依赖焦点——洞内透传后焦点可在目标上）
+            javax.swing.InputMap im = getInputMap(WHEN_IN_FOCUSED_WINDOW);
+            javax.swing.ActionMap am = getActionMap();
+            im.put(javax.swing.KeyStroke.getKeyStroke("RIGHT"), "tour-next");
+            im.put(javax.swing.KeyStroke.getKeyStroke("ENTER"), "tour-next");
+            im.put(javax.swing.KeyStroke.getKeyStroke("LEFT"), "tour-prev");
+            im.put(javax.swing.KeyStroke.getKeyStroke("ESCAPE"), "tour-end");
+            am.put("tour-next", new javax.swing.AbstractAction() {
+                public void actionPerformed(java.awt.event.ActionEvent e) { next(); }
+            });
+            am.put("tour-prev", new javax.swing.AbstractAction() {
+                public void actionPerformed(java.awt.event.ActionEvent e) { previous(); }
+            });
+            am.put("tour-end", new javax.swing.AbstractAction() {
+                public void actionPerformed(java.awt.event.ActionEvent e) { end(); }
+            });
+        }
+
+        /** V2 洞内透传（批四十二）：洞内返回 false（鼠标落到目标组件——交互式引导）；
+         *  说明卡区域恒 true（卡上按钮可点）。 */
+        @Override
+        public boolean contains(int x, int y) {
+            if (card != null && card.getBounds().contains(x, y)) return true;
+            Rectangle hole = holeBounds(steps.isEmpty() ? null : steps.get(index));
+            if (hole != null && hole.contains(x, y)) return false;
+            return super.contains(x, y);
         }
 
         /** 步展示：重挂说明卡。 */
@@ -431,6 +459,42 @@ public class AstTour extends AstDisplayComponent {
             assert !tour.isActive() && finished[0] : "end 幂等";
         } finally {
             frame.dispose();
+        }
+
+        // ---- ③ V2（批四十二）：洞内透传 + 键盘导航 ----
+        JFrame frame2 = new JFrame("tour-v2");
+        frame2.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+        final javax.swing.JLabel focus = new javax.swing.JLabel("目标");
+        focus.setPreferredSize(new Dimension(120, 40));
+        // FlowLayout 包一层保小尺寸（裸 NORTH/CENTER 会被 BorderLayout 拉满致洞≈全窗、
+        // 卡钳位后盖洞——语义上卡优先可点，但测试需要洞与卡分离的干净布局）
+        JPanel north = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        north.setOpaque(false);
+        north.add(focus);
+        frame2.getContentPane().add(north, BorderLayout.NORTH);
+        frame2.setSize(400, 260);
+        frame2.setLocationRelativeTo(null);
+        frame2.setVisible(true);
+        try {
+            AstTour t2 = new AstTour(new TourStep(focus, "目标步", "d"));
+            t2.start(frame2.getRootPane());
+            java.awt.Rectangle hole = t2.overlay.holeBounds(t2.steps.get(0));
+            assert hole != null && hole.width > 0 : "目标可见时洞非空";
+            // 洞中心透传（contains=false——事件落到目标）；说明卡区域恒 true
+            assert !t2.overlay.contains(hole.x + hole.width / 2, hole.y + hole.height / 2)
+                    : "洞内应透传（洞心不在卡上时）";
+            // 洞外暗幕拦截：右下角（洞在左上、卡在上方带）
+            assert t2.overlay.contains(t2.overlay.getWidth() - 10, t2.overlay.getHeight() - 10)
+                    : "洞外暗幕拦截";
+            // 键盘绑定四键（窗口级）
+            javax.swing.InputMap im = t2.overlay.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
+            assert im.keys() != null && im.keys().length >= 4 : "四键绑定, got "
+                    + (im.keys() == null ? 0 : im.keys().length);
+            // Esc 动作直调 = end
+            t2.overlay.getActionMap().get("tour-end").actionPerformed(null);
+            assert !t2.isActive() : "Esc 动作收口";
+        } finally {
+            frame2.dispose();
         }
 
         // ---- ③ 窗外 start IAE ----
