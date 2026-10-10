@@ -38,6 +38,7 @@ import org.swelement.composite.AstMasterDetailView;
 import org.swelement.composite.AstScheduleBoard;
 import org.swelement.composite.AstShellPage;
 import org.swelement.composite.AstSpcAnalysisPage;
+import org.swelement.composite.AstToolLifeView;
 import org.swelement.composite.AstTraceabilityView;
 import org.swelement.composite.AstWorkOrderReportPage;
 import org.swelement.composite.DataLoader;
@@ -948,6 +949,9 @@ public class ComponentShowcase {
         reg(CAT_COMPOSITE, "AstIqcCard", AstMessages.get("demo.component.iqc"), AstMessages.get("demo.keywords.iqc"),
                 new Supplier<JComponent>() { public JComponent get() { return demoIqcCard(); } });
         // 批二十八（2026-10-10）：AstScheduleBoard 排产看板（新场景，与安灯看板同族）
+                // 批四十九（2026-10-11）：AstToolLifeView 刀具寿命（新场景，与设备监控同族）
+        reg(CAT_COMPOSITE, "AstToolLifeView", AstMessages.get("demo.component.toollife"), AstMessages.get("demo.keywords.toollife"),
+                new Supplier<JComponent>() { public JComponent get() { return demoToolLifeView(); } });
         reg(CAT_COMPOSITE, "AstScheduleBoard", AstMessages.get("demo.component.schedule-board"), AstMessages.get("demo.keywords.schedule-board"),
                 new Supplier<JComponent>() { public JComponent get() { return demoScheduleBoard(); } });
         // 批二十九（2026-10-10）：AstChecklistCard 设备点检卡（新场景，与来料检验卡同构）
@@ -5610,6 +5614,32 @@ public class ComponentShowcase {
         });
         p.add(row(null, fixed(card, 720, 320)));
         p.add(row(null, lbl(AstMessages.get("demo.checklistcard.hint"))));
+        return p;
+    }
+
+    private static JComponent demoToolLifeView() {
+        JPanel p = vstack();
+        p.add(caption(AstMessages.get("demo.toollife.section")));
+        final AstToolLifeView view = new AstToolLifeView("一号车间 · 刀具寿命");
+        // 四态实景：临期 92% / 在用 20% / 到期 100% / 已换（60%）
+        final AstToolLifeView.ToolItem t1 =
+                new AstToolLifeView.ToolItem("T01", "φ12 立铣刀", 460, 500).station("CNC-01");
+        final AstToolLifeView.ToolItem t2 =
+                new AstToolLifeView.ToolItem("T02", "φ8 钻头", 120, 600).station("CNC-02");
+        final AstToolLifeView.ToolItem t3 =
+                new AstToolLifeView.ToolItem("T03", "φ10 铰刀", 300, 300).station("CNC-01");
+        final AstToolLifeView.ToolItem t4 =
+                new AstToolLifeView.ToolItem("T04", "φ16 面铣刀", 300, 500).station("CNC-03");
+        view.setTools(t1, t2, t3, t4);
+        view.replace(t4);
+        view.setOnReplaced(new AstToolLifeView.ToolListener() {
+            public void onReplaced(AstToolLifeView.ToolItem tool) {
+                AstNotification.success(AstMessages.get("toollife.status.replaced"),
+                        tool.getCode() + " · " + tool.getStation());
+            }
+        });
+        p.add(row(null, fixed(view, 760, 300)));
+        p.add(row(null, lbl(AstMessages.get("demo.toollife.hint"))));
         return p;
     }
 

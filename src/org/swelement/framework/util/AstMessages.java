@@ -513,6 +513,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.tabs", "标签页");
         DEFAULTS.put("demo.component.tag", "标签");
         DEFAULTS.put("demo.component.tour", "新手引导");
+        DEFAULTS.put("demo.component.toollife", "刀具寿命");
         DEFAULTS.put("demo.component.textarea", "多行输入框");
         DEFAULTS.put("demo.component.time-picker", "时间选择器");
         DEFAULTS.put("demo.component.timeline", "时间线");
@@ -1034,6 +1035,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.tabs", "tabs 标签页 选项卡 vertical");
         DEFAULTS.put("demo.keywords.tag", "tag 标签 closable plain");
         DEFAULTS.put("demo.keywords.tour", "tour 引导 新手引导 onboarding 遮罩 高亮 步骤");
+        DEFAULTS.put("demo.keywords.toollife", "tool life 刀具寿命 换刀 寿命比 临期 到期 消耗件 立铣刀 钻头");
         DEFAULTS.put("demo.keywords.textarea", "textarea 多行输入 文本域");
         DEFAULTS.put("demo.keywords.time-picker", "time picker 时间选择 seconds");
         DEFAULTS.put("demo.keywords.timeline", "timeline 时间线 活动");
@@ -1729,6 +1731,8 @@ public final class AstMessages {
         DEFAULTS.put("demo.trace.step-3", "OP40 精镗");
         DEFAULTS.put("demo.trace.step-4", "OP50 终检");
         DEFAULTS.put("demo.trace.step-5", "OP60 入库");
+        DEFAULTS.put("demo.toollife.hint", "状态派生：寿命比 ≥100% 到期 / ≥80% 临期 / 其余在用；replace 流转已换（终态，usage 不可变 IAE）；累计分钟由业务汇报（域 0..寿命×2 防溢出）；同型号新刀以新实例入列，历史刀留列追溯");
+        DEFAULTS.put("demo.toollife.section", "刀具寿命（消耗件额度追踪 · 状态派生 + 换刀流转——与设备监控同族，监控看状态、刀具看额度）");
         DEFAULTS.put("demo.tour.hint", "start(RootPane) 换装 glassPane：半透明暗幕 + 目标周界圆角镂空 + 洞旁说明卡（标题/描述/步号 + 上一步/下一步/完成）；引导期鼠标全拦截（防误操作）；end() 还原 glassPane 并触发完成回调");
         DEFAULTS.put("demo.tour.section", "新手引导（步骤化遮罩高亮 · 暗幕镂空 + 说明卡导航 · 91 组件演示页的首次使用引导）");
         DEFAULTS.put("demo.tour.start", "开始引导");
@@ -2029,6 +2033,13 @@ public final class AstMessages {
         DEFAULTS.put("spcpage.rule.r4", "连续 14 点交替上下");
         DEFAULTS.put("spcpage.spec-unset", "未设置");
         DEFAULTS.put("steps.accessible.name", "{0}/{1}");
+        DEFAULTS.put("toollife.btn-replace", "换刀");
+        DEFAULTS.put("toollife.minutes", "{0}/{1} 分钟");
+        DEFAULTS.put("toollife.status.active", "在用");
+        DEFAULTS.put("toollife.status.expired", "到期");
+        DEFAULTS.put("toollife.status.replaced", "已换");
+        DEFAULTS.put("toollife.status.warning", "临期");
+        DEFAULTS.put("toollife.summary", "共 {0} 把 · 在用 {1} · 临期 {2} · 到期 {3} · 已换 {4}");
         DEFAULTS.put("transfer.accessible.name", "{0}/{1}");
         DEFAULTS.put("table.accessible.name", "表格：{0} 行 × {1} 列");
         DEFAULTS.put("table.filter.clear", "清除");
@@ -2777,6 +2788,17 @@ public final class AstMessages {
         "demo.component.anchor", "demo.keywords.anchor", "demo.anchor.section", "demo.anchor.hint", "demo.anchor.sect",
     };
 
+    /** i18n 批 57 新增键（8；2026-10-11 批四十九 AstToolLifeView：统计头/四状态/分钟格式/换刀钮）。 */
+    private static final String[] BATCH57_KEYS = {
+        "toollife.summary", "toollife.minutes", "toollife.btn-replace",
+        "toollife.status.active", "toollife.status.warning", "toollife.status.expired", "toollife.status.replaced",
+    };
+
+    /** i18n 批 58 新增键（4；2026-10-11 批四十九 demo：刀具寿命演示节）。 */
+    private static final String[] BATCH58_KEYS = {
+        "demo.component.toollife", "demo.keywords.toollife", "demo.toollife.section", "demo.toollife.hint",
+    };
+
     private static final String[] BATCH40_KEYS = {
         "demo.component.iqc", "demo.keywords.iqc",
         "demo.iqc.section", "demo.iqc.hint",
@@ -3491,6 +3513,12 @@ public final class AstMessages {
         for (String k : BATCH56_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 56 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH57_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 57 键三包应齐落, 缺失: " + k;
+        }
+        for (String k : BATCH58_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 58 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -3662,6 +3690,12 @@ public final class AstMessages {
         }
         for (String k : BATCH56_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 56 键不得为空串: " + k;
+        }
+        for (String k : BATCH57_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 57 键不得为空串: " + k;
+        }
+        for (String k : BATCH58_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 58 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {

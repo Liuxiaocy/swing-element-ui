@@ -181,6 +181,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | TimePicker 时间选择 | [文档](docs/components/timepicker.md) | Showcase·表单 |
 | Timeline 时间线 | [文档](docs/components/timeline.md) | Showcase·数据展示 |
 | Tooltip 文字提示 | [文档](docs/components/tooltip.md) | Showcase·反馈 |
+| ToolLifeView 刀具寿命 | [文档](docs/components/toollifeview.md) | Showcase·聚合组件 |
 | TraceabilityView 批次追溯 | [文档](docs/components/traceabilityview.md) | Showcase·聚合组件 |
 | Transfer 穿梭框 | [文档](docs/components/transfer.md) | — |
 | Tree 树形控件 | [文档](docs/components/tree.md) | — |
