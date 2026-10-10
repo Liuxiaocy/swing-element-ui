@@ -485,6 +485,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.rich-tooltip", "富文本提示");
         DEFAULTS.put("demo.component.sankey", "桑基图");
         DEFAULTS.put("demo.component.scan-field", "扫码输入框");
+        DEFAULTS.put("demo.component.schedule-board", "排产看板");
         DEFAULTS.put("demo.component.search-input", "搜索框");
         DEFAULTS.put("demo.component.scatter", "散点图");
         DEFAULTS.put("demo.component.segmented", "分段控制器");
@@ -993,6 +994,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.rich-tooltip", "rich tooltip 富提示 富文本提示 标题描述");
         DEFAULTS.put("demo.keywords.sankey", "sankey chart 桑基图 能量流 流量");
         DEFAULTS.put("demo.keywords.scan-field", "scan field 扫码输入框 扫码枪 批码 报工 enter");
+        DEFAULTS.put("demo.keywords.schedule-board", "schedule board 排产看板 排程 产线 班次 工单 时段");
         DEFAULTS.put("demo.keywords.search-input", "search input 搜索框 搜索 回车 按钮");
         DEFAULTS.put("demo.keywords.scatter", "scatter chart 散点图 气泡 bubble brush 框选 双轴");
         DEFAULTS.put("demo.keywords.segmented", "segmented 分段控制器 segment");
@@ -1283,6 +1285,8 @@ public final class AstMessages {
         DEFAULTS.put("demo.scanfield.pending", "待检");
         DEFAULTS.put("demo.scanfield.placeholder", "扫描批次条码（如 LOT-2609-118|OK）");
         DEFAULTS.put("demo.scanfield.section", "扫码输入框（扫码枪语义：字符流 + Enter 提交 · 空码脉冲 · 同码去重）");
+        DEFAULTS.put("demo.scheduleboard.hint", "产线 × 时段槽位网格：槽内工单卡（状态 tag + 单号 + 产品 + 数量进度）；点击选中（primary 描边）；流转走 API——start/complete/delay/resume（非法迁移拒绝不回调）；执行中 updateProgress 增量汇报（越界 IllegalArgumentException）");
+        DEFAULTS.put("demo.scheduleboard.section", "排产看板（产线 × 时段 · 工单卡状态流转 · 点击选中 · 行负载汇总——与安灯看板同族，安灯看异常、排产看计划）");
         // 搜索框页（AstSearchInput；demo.search.button 为库组件 AstSearchInput 默认按钮文案）
         DEFAULTS.put("demo.search.button", "搜索");
         DEFAULTS.put("demo.search.placeholder", "搜索关键词");
@@ -1930,6 +1934,14 @@ public final class AstMessages {
         DEFAULTS.put("radar.dimension", "维度 {0}");
         DEFAULTS.put("radar.min.dimensions", "雷达图至少需要 3 个维度");
         DEFAULTS.put("scanfield.accessible.name", "扫码输入：{0}");
+        DEFAULTS.put("scheduleboard.col-line", "产线");
+        DEFAULTS.put("scheduleboard.line-load", "{0} 单 · 计划 {1}");
+        DEFAULTS.put("scheduleboard.qty-fmt", "{0}/{1}");
+        DEFAULTS.put("scheduleboard.status.delayed", "延误");
+        DEFAULTS.put("scheduleboard.status.done", "已完成");
+        DEFAULTS.put("scheduleboard.status.planned", "已排产");
+        DEFAULTS.put("scheduleboard.status.running", "执行中");
+        DEFAULTS.put("scheduleboard.summary", "共 {0} 单 · 执行中 {1} · 延误 {2} · 已完成 {3}");
         DEFAULTS.put("scatter.size", "大小");
         DEFAULTS.put("select.no-match", "无匹配数据");
         DEFAULTS.put("select.selected.count", "已选 {0} 项");
@@ -2623,6 +2635,21 @@ public final class AstMessages {
         "demo.qrcode.section", "demo.qrcode.hint",
     };
 
+    /** i18n 批 44 新增键（8；2026-10-10 批二十八 AstScheduleBoard 排产看板：
+     *  统计头 / 列头 / 行负载 / 数量比 / 四状态名——组件级键）。 */
+    private static final String[] BATCH44_KEYS = {
+        "scheduleboard.summary", "scheduleboard.col-line",
+        "scheduleboard.line-load", "scheduleboard.qty-fmt",
+        "scheduleboard.status.planned", "scheduleboard.status.running",
+        "scheduleboard.status.done", "scheduleboard.status.delayed",
+    };
+
+    /** i18n 批 45 新增键（4；2026-10-10 批二十八 demo：排产看板演示节）。 */
+    private static final String[] BATCH45_KEYS = {
+        "demo.component.schedule-board", "demo.keywords.schedule-board",
+        "demo.scheduleboard.section", "demo.scheduleboard.hint",
+    };
+
     private static final String[] BATCH40_KEYS = {
         "demo.component.iqc", "demo.keywords.iqc",
         "demo.iqc.section", "demo.iqc.hint",
@@ -3298,6 +3325,12 @@ public final class AstMessages {
         for (String k : BATCH43_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 43 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH44_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 44 键三包应齐落, 缺失: " + k;
+        }
+        for (String k : BATCH45_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 45 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -3430,6 +3463,12 @@ public final class AstMessages {
         }
         for (String k : BATCH43_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 43 键不得为空串: " + k;
+        }
+        for (String k : BATCH44_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 44 键不得为空串: " + k;
+        }
+        for (String k : BATCH45_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 45 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {

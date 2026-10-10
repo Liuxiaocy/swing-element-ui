@@ -34,6 +34,7 @@ import org.swelement.composite.AstSectionCard;
 import org.swelement.composite.AstFormList;
 import org.swelement.composite.AstKpiBoard;
 import org.swelement.composite.AstMasterDetailView;
+import org.swelement.composite.AstScheduleBoard;
 import org.swelement.composite.AstShellPage;
 import org.swelement.composite.AstSpcAnalysisPage;
 import org.swelement.composite.AstTraceabilityView;
@@ -919,6 +920,9 @@ public class ComponentShowcase {
         // 批十九（2026-10-06）：AstIqcCard 来料检验（新场景）
         reg(CAT_COMPOSITE, "AstIqcCard", AstMessages.get("demo.component.iqc"), AstMessages.get("demo.keywords.iqc"),
                 new Supplier<JComponent>() { public JComponent get() { return demoIqcCard(); } });
+        // 批二十八（2026-10-10）：AstScheduleBoard 排产看板（新场景，与安灯看板同族）
+        reg(CAT_COMPOSITE, "AstScheduleBoard", AstMessages.get("demo.component.schedule-board"), AstMessages.get("demo.keywords.schedule-board"),
+                new Supplier<JComponent>() { public JComponent get() { return demoScheduleBoard(); } });
 
         // ---------- 布局 ----------
         // 布局体系（P1 原语 + P2 结构/模板）实景页：一页四节由 AstSection 组织——
@@ -5422,6 +5426,40 @@ public class ComponentShowcase {
      * 三检验项目逐项判定（可改判）、结论建议实时刷新（待检/合格/不合格）、任一不合格
      * 时「让步接收」可用、全判后提交（回调 + 全卡锁定）。
      */
+    private static JComponent demoScheduleBoard() {
+        JPanel p = vstack();
+        p.add(caption(AstMessages.get("demo.scheduleboard.section")));
+        final AstScheduleBoard board = new AstScheduleBoard(
+                "十月上旬 · 一车间排产", "早班", "中班", "夜班");
+        // L1：早班执行中（增量汇报过）/ 中班已排 / 夜班延误
+        final AstScheduleBoard.WorkOrder w1 =
+                new AstScheduleBoard.WorkOrder("WO-2601-001", "L1 一号线", "早班", 500).product("XF-300 变速箱");
+        final AstScheduleBoard.WorkOrder w2 =
+                new AstScheduleBoard.WorkOrder("WO-2601-002", "L1 一号线", "中班", 400).product("轴承座");
+        final AstScheduleBoard.WorkOrder w3 =
+                new AstScheduleBoard.WorkOrder("WO-2601-003", "L1 一号线", "夜班", 350).product("输出轴");
+        // L2：早班已完成 / 夜班已排（中班空槽——版位可视化）
+        final AstScheduleBoard.WorkOrder w4 =
+                new AstScheduleBoard.WorkOrder("WO-2601-004", "L2 二号线", "早班", 300).product("法兰盘");
+        final AstScheduleBoard.WorkOrder w5 =
+                new AstScheduleBoard.WorkOrder("WO-2601-005", "L2 二号线", "夜班", 200).product("端盖");
+        board.setOrders(w1, w2, w3, w4, w5);
+        board.start(w1);
+        board.updateProgress(w1, 180);   // 执行中增量汇报（进度条 36%）
+        board.complete(w4);
+        board.delay(w3);
+        // 点击选中回调：右下回显选中单号
+        final JLabel echo = lbl("-");
+        board.setOnOrderClicked(new AstScheduleBoard.OrderClickListener() {
+            public void onOrderClicked(AstScheduleBoard.WorkOrder o) {
+                echo.setText(o.getOrderNo());
+            }
+        });
+        p.add(row(null, fixed(board, 880, 360)));
+        p.add(row(null, lbl(AstMessages.get("demo.scheduleboard.hint")), echo));
+        return p;
+    }
+
     private static JComponent demoIqcCard() {
         final AstIqcCard card = new AstIqcCard(AstMessages.get("demo.iqc.title"));
         card.setInfo(AstMessages.get("demo.iqc.material"),

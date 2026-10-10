@@ -160,6 +160,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | ScatterChart 散点图 | [文档](docs/components/scatterchart.md) | Showcase·图表 |
 | ScanField 扫码录入 | [文档](docs/components/scanfield.md) | — |
 | Select 选择器 | [文档](docs/components/select.md) | Showcase·表单 |
+| ScheduleBoard 排产看板 | [文档](docs/components/scheduleboard.md) | Showcase·聚合组件 |
 | ShellPage 工作台壳 | [文档](docs/components/shellpage.md) | Showcase·聚合组件 |
 | Skeleton 骨架屏 | [文档](docs/components/skeleton.md) | Showcase·反馈 |
 | Slider 滑块 | [文档](docs/components/slider.md) | Showcase·表单 |
