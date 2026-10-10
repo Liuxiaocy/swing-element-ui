@@ -519,6 +519,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.upload", "附件上传");
         DEFAULTS.put("demo.component.wafer", "晶圆图");
         DEFAULTS.put("demo.component.waterfall", "瀑布图");
+        DEFAULTS.put("demo.component.watermark", "水印");
         DEFAULTS.put("demo.component.wizard", "向导");
         DEFAULTS.put("demo.component.woreport", "工单报工台");
         DEFAULTS.put("demo.container.aside", "Aside 侧栏");
@@ -1029,6 +1030,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.upload", "upload 附件上传 上传队列 进度 拖拽 重试");
         DEFAULTS.put("demo.keywords.wafer", "wafer map 晶圆图 die 比对 良品 不良 半导体 缺陷");
         DEFAULTS.put("demo.keywords.waterfall", "waterfall chart 瀑布图 增量 合计 total");
+        DEFAULTS.put("demo.keywords.watermark", "watermark 水印 防泄密 溯源 截图 版权 打印");
         DEFAULTS.put("demo.keywords.wizard", "wizard 向导 步骤 点检 流程 校验");
         DEFAULTS.put("demo.keywords.woreport", "work order report 工单 报工 报工台 连班 工位 班组 合格 不良 报废 setWorkOrder addReport 今日报工 汇总");
         DEFAULTS.put("demo.kpiboard.section", "指标墙（4 列×3 卡 MES 看板 · 数值 400ms 滚动 · sparkline · delta 徽标 · setKpis 整组刷新）");
@@ -1752,6 +1754,8 @@ public final class AstMessages {
         DEFAULTS.put("demo.upload.summary-hint", "文件名含分号时 getFormValue 分号串切分有损，逐名消费改用 getFileNames");
         DEFAULTS.put("demo.upload.summary-row-label", "摘要 API：");
         DEFAULTS.put("demo.upload.tmp-leak", ".tmp 意外入队（过滤器未生效？）");
+        DEFAULTS.put("demo.watermark.hint", "包装式容器：原位替换任意内容组件即得水印版（水印画在子层之上、纯装饰不挡交互）；文字 textPrimary 经透明度派生（默认 0.10——刻意低对比是反溯源功能属性，非内容文字不适用 AA 口径）；平铺间距与旋转角可调（越界 IllegalArgumentException）");
+        DEFAULTS.put("demo.watermark.section", "水印（平铺旋转文字 · 打印防泄密 / 追溯截图带工号 · 内容照常交互）");
         DEFAULTS.put("demo.wizard.confirm-text", "确认前三步信息无误后点击「完成」归档点检记录。");
         DEFAULTS.put("demo.wizard.done", "设备点检记录已归档（模拟），可继续下一台设备");
         DEFAULTS.put("demo.wizard.door", "防护门联锁有效");
@@ -2686,6 +2690,13 @@ public final class AstMessages {
         "demo.checklistcard.section", "demo.checklistcard.hint",
     };
 
+    /** i18n 批 48 新增键（4；2026-10-10 批三十二 AstWatermark 水印：component/keywords +
+     *  section/hint——包装式水印容器）。 */
+    private static final String[] BATCH48_KEYS = {
+        "demo.component.watermark", "demo.keywords.watermark",
+        "demo.watermark.section", "demo.watermark.hint",
+    };
+
     private static final String[] BATCH40_KEYS = {
         "demo.component.iqc", "demo.keywords.iqc",
         "demo.iqc.section", "demo.iqc.hint",
@@ -3373,6 +3384,9 @@ public final class AstMessages {
         for (String k : BATCH47_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 47 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH48_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 48 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -3517,6 +3531,9 @@ public final class AstMessages {
         }
         for (String k : BATCH47_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 47 键不得为空串: " + k;
+        }
+        for (String k : BATCH48_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 48 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {

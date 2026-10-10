@@ -4,6 +4,10 @@
 
 ---
 
+## [未发布]
+
+- **feat(ui,demo): 批三十二 AstWatermark 水印——包装式平铺旋转文字水印容器（Element/AntD 对齐补缺），打印防泄密/追溯截图带工号（2026-10-10，三门禁全绿）**：① **形态**：包装式容器（原位替换任意内容组件即得水印版）；水印画在子层之后（paint 尾插）——纯装饰不挡交互；首选尺寸透传内容层。② **API**：ctor(内容, 文字) IAE / setText / setGap(≥24, 默认 100) / setRotation(±90, 默认 -22° AntD 同款) / setOpacity(0.02..0.30, 默认 0.10)——越界全 IAE。③ **视觉口径申报**：textPrimary 透明度派生（双主题各取本主题）；刻意低对比是反溯源功能属性（非内容文字不适用 AA），叠加后内容可读性由自检验证。④ **自检**：IAE 家族 / 属性域 / 尺寸透传 / 双主题**双图差分烟雾**（有无水印逐像素差 > 阈值 + 内容 textPrimary 像素仍显著）——调试插曲三则：离屏渲染 validate() 因无 peer 跳过布局（doLayout 才落 bounds——库内离屏自检通用坑）；水印初版按淡墨原色找像素（卡片先铺不透明底，水印是混合色）改双图差分；doc 片段未声明变量被 DocSnippetCheck 拦截（本会话第三次同型——自包含片段为铁律）。⑤ **消费方**：demo 其他节（IQC 实景卡 + 密/陡变体）+ i18n 批 48（四键三包）+ watermark.md（DocSnippetCheck 真编译 111 篇）+ README 行 + EXPECTED 88→89（70 widget）+ 门禁 181→**182**。验证：build.bat BUILD OK + run-checks.bat ALL 182 CHECKS PASSED + run-tests.bat 59 tests。
+
 ## [1.2.0] — 2026-10-10（数据链路 / 码制 / 排产场景版）
 
 在 1.1.0 的基础上（批二十三～三十，8 批）：**数据层 JUnit 测试从零到一**（src/test 首批 5 套件 → 九套件 **59 例**，独立门禁 run-tests.bat——无 EDT 无窗口任意 runner 可跑）；**i18n 已渲染组件自动刷新**（LocaleChangeListener 广播 + 基类默认钩 + 六组合件重写重建）；**导出家族第三路 Excel**（SpreadsheetML 2003 双击直开、数字类型保留——四路齐整）；**码制三件套**（AstBarcode Code 128-B 手写编码器 + AstQrCode QR Model 2 Reed-Solomon + AstScanField 扫码输入）；**新场景两件**（AstScheduleBoard 排产看板 / AstChecklistCard 设备点检卡）。门禁 177→**181 项**全绿；i18n 47 批四源同构；文档 110 篇（DocSnippetCheck 真编译）；无 BREAKING（全部新增能力与收紧型修复）。以下为逐批明细：

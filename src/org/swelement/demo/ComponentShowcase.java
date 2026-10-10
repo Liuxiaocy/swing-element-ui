@@ -148,6 +148,7 @@ import org.swelement.ui.AstTreemap;
 import org.swelement.ui.AstTriStateCheckBox;
 import org.swelement.ui.AstWaferMap;
 import org.swelement.ui.AstWaterfallChart;
+import org.swelement.ui.AstWatermark;
 import org.swelement.ui.AstWizard;
 
 import javax.swing.*;
@@ -188,7 +189,7 @@ import java.util.function.Supplier;
  * {@link Entry} = {英文类名（导航键）, 中文显示名, 关键词, Supplier&lt;JComponent&gt; 示例工厂
  * [, String codeSample 示例代码片段（试点组件）]}。
  * 菜单/概览网格/详情页标题显示中文组件名（按钮、输入框、级联选择器……）。
- * 覆盖 ui 包全部 88 个公开组件（69 widget + 19 图表，图表页恢复自退役 AstChartDemo——
+ * 覆盖 ui 包全部 89 个公开组件（70 widget + 19 图表，图表页恢复自退役 AstChartDemo——
  * 暗色图表批 T3；MES 扩展批新增 SPC 控制图/帕累托/晶圆图/甘特与描述列表/上传/
  * 右键菜单/扫码框/动态表单/向导/报警面板/列表页；
  * AstTableColumn / AstTableModel 等模型支撑类
@@ -216,9 +217,9 @@ public class ComponentShowcase {
     // ==================== 注册表 ====================
 
     /** 注册表条目数下限（验收硬指标：≥ ui 包公开组件数）。 */
-    static final int MIN_REGISTRY = 88;
+    static final int MIN_REGISTRY = 89;
 
-    /** 覆盖核对清单：ui 包全部公开组件（88 项 = 69 widget + 19 图表）。 */
+    /** 覆盖核对清单：ui 包全部公开组件（89 项 = 70 widget + 19 图表）。 */
     static final String[] EXPECTED_COMPONENTS = { "AstStatistic",
             // 基础组件
             "AstButton", "AstIcon", "AstStyledLabel", "AstTag", "AstDivider", "AstCard",
@@ -237,6 +238,8 @@ public class ComponentShowcase {
             "AstDescriptions", "AstUpload", "AstListPage",
             // 数据展示（MES 扩展批二十六：条码 / 批二十七：二维码）
             "AstBarcode", "AstQrCode",
+            // 其他（批三十二：水印——包装式装饰容器）
+            "AstWatermark",
             // 反馈
             "AstAlert", "AstMessage", "AstNotification", "AstMessageBox", "AstDialog",
             "AstDrawer", "AstLoading", "AstSkeleton", "AstProgressOverlay", "AstPopover", "AstTooltip",
@@ -863,6 +866,9 @@ public class ComponentShowcase {
         // ---------- 其他 ----------
         reg(CAT_OTHER, "AstEmpty", AstMessages.get("demo.component.empty"), AstMessages.get("demo.keywords.empty"),
                 new Supplier<JComponent>() { public JComponent get() { return demoEmpty(); } });
+        // 批三十二：水印（包装式装饰容器——Element/AntD 对齐补缺）
+        reg(CAT_OTHER, "AstWatermark", AstMessages.get("demo.component.watermark"), AstMessages.get("demo.keywords.watermark"),
+                new Supplier<JComponent>() { public JComponent get() { return demoWatermark(); } });
         reg(CAT_OTHER, "AstCloseButton", AstMessages.get("demo.component.close-button"), AstMessages.get("demo.keywords.close-button"),
                 new Supplier<JComponent>() { public JComponent get() { return demoCloseButton(); } });
 
@@ -5430,6 +5436,26 @@ public class ComponentShowcase {
      * 三检验项目逐项判定（可改判）、结论建议实时刷新（待检/合格/不合格）、任一不合格
      * 时「让步接收」可用、全判后提交（回调 + 全卡锁定）。
      */
+    private static JComponent demoWatermark() {
+        JPanel p = vstack();
+        p.add(caption(AstMessages.get("demo.watermark.section")));
+        // 内层：来料检验实景卡（内容照常交互）——水印原位包装
+        final AstIqcCard card = new AstIqcCard("IQC-20261010-01");
+        card.setInfo("轴承 6204ZZ", "B-2210", "华东轴承");
+        card.setItems(
+                new AstIqcCard.IqcItem("外观").spec("无锈蚀划伤").method("目测"),
+                new AstIqcCard.IqcItem("外径").spec("φ20+0/-0.01").method("千分尺"));
+        final AstWatermark wm = new AstWatermark(card, "内审资料 · 张三");
+        p.add(row(null, fixed(wm, 720, 300)));
+        // 变体：更密 + 更陡
+        final AstWatermark wm2 = new AstWatermark(new AstCard(AstMessages.get("demo.watermark.section")), "工号 10086");
+        wm2.setGap(72);
+        wm2.setRotation(-35);
+        p.add(row(null, fixed(wm2, 360, 140)));
+        p.add(row(null, lbl(AstMessages.get("demo.watermark.hint"))));
+        return p;
+    }
+
     private static JComponent demoChecklistCard() {
         JPanel p = vstack();
         p.add(caption(AstMessages.get("demo.checklistcard.section")));
