@@ -298,6 +298,46 @@ public class AstBarcode extends AstDisplayComponent {
         }
     }
 
+    /**
+     * 导出打印口径 PNG（批四十一）：白底深码固定色（#303133 条 / #FFFFFF 空）——
+     * 兑现「打印/导出以浅色为准」V1 边界（屏幕态随主题，深色主题呈反色码）。
+     * 含左右静区与 HRI；模块像素 = 当前 moduleWidth。
+     *
+     * @param out 目标文件（.png），null 抛 IllegalArgumentException
+     * @return 目标文件
+     * @throws java.io.IOException 写入失败
+     */
+    public java.io.File exportPng(java.io.File out) throws java.io.IOException {
+        if (out == null) throw new IllegalArgumentException("out must not be null");
+        Dimension d = getPreferredSize();
+        java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(
+                Math.max(1, d.width), Math.max(1, d.height), java.awt.image.BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = bi.createGraphics();
+        try {
+            g.setColor(java.awt.Color.WHITE);
+            g.fillRect(0, 0, bi.getWidth(), bi.getHeight());
+            g.setColor(new java.awt.Color(0x30, 0x31, 0x33));
+            int x = 10 * moduleWidth;
+            for (int s : symbols) {
+                String pat = patternOf(s);
+                for (int i = 0; i < pat.length(); i++) {
+                    if (pat.charAt(i) == '1') g.fillRect(x, theme().getSpaceSm(), moduleWidth, barHeight);
+                    x += moduleWidth;
+                }
+            }
+            if (showText) {
+                g.setFont(hriFont());
+                FontMetrics fm = g.getFontMetrics();
+                g.drawString(text, Math.max(0, (bi.getWidth() - fm.stringWidth(text)) / 2),
+                        theme().getSpaceSm() + barHeight + fm.getAscent() + 2);
+            }
+        } finally {
+            g.dispose();
+        }
+        javax.imageio.ImageIO.write(bi, "png", out);
+        return out;
+    }
+
     // ==================== 无障碍（M3-14 口径） ====================
 
     /** M3-14：AccessibleName = 条码文本（读屏可读码值）。 */
@@ -455,6 +495,29 @@ public class AstBarcode extends AstDisplayComponent {
             ThemeManager.setCurrent(savedTheme);
         }
         // AccessibleName
+        // ---- ⑥ PNG 导出（批四十一）：白底深码 + HRI + 回读像素 ----
+        try {
+            java.io.File png = java.io.File.createTempFile("swe-barcode", ".png");
+            png.deleteOnExit();
+            AstBarcode ex = new AstBarcode("PNG-01");
+            ex.exportPng(png);
+            java.awt.image.BufferedImage back = javax.imageio.ImageIO.read(png);
+            assert back != null && back.getWidth() > 50 : "PNG 回读尺寸";
+            assert back.getRGB(2, 2) == java.awt.Color.WHITE.getRGB() : "白底（静区）";
+            int topPx = theme().getSpaceSm();   // 条带自上边距起（批二十六同型教训）
+            boolean darkFound = false;
+            for (int y = topPx; y < Math.min(topPx + 8, back.getHeight()) && !darkFound; y++) {
+                for (int x = 0; x < back.getWidth(); x++) {
+                    if (back.getRGB(x, y) == new java.awt.Color(0x30, 0x31, 0x33).getRGB()) darkFound = true;
+                }
+            }
+            assert darkFound : "PNG 应含深码条像素";
+            boolean threwPng = false;
+            try { ex.exportPng(null); } catch (IllegalArgumentException e) { threwPng = true; }
+            assert threwPng : "null 文件应 IAE";
+        } catch (java.io.IOException e) {
+            throw new RuntimeException(e);
+        }
         assert "SMOKE-01".equals(new AstBarcode("SMOKE-01")
                 .getAccessibleContext().getAccessibleName()) : "AccessibleName = 条码文本";
     }

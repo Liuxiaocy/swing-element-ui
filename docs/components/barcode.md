@@ -53,6 +53,12 @@ bc.setText("SN-20261007-001");                    // 换码重编码 + 重绘（
 | `setBarHeight(int)` | 条高（≥16 px，默认 48）；越界 IAE |
 | `setShowText(boolean)` | HRI 显隐（默认 true） |
 
+## PNG 导出（打印口径，批四十一）
+
+`exportPng(File)`：白底深码固定色（#303133 / #FFFFFF）——兑现「打印/导出以浅色为准」
+边界（屏幕态随主题，深色主题呈反色码）；含静区（条码另含 HRI）；模块像素 = 当前
+moduleWidth；null 文件 IAE。
+
 ## V1 边界
 
 - **Code 128-B 单码集**（A/C 码集自动切换的长度优化不做）——控制字符经

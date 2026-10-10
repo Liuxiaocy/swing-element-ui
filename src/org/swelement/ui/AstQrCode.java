@@ -672,6 +672,40 @@ public class AstQrCode extends AstDisplayComponent {
         }
     }
 
+    /**
+     * 导出打印口径 PNG（批四十一）：白底深码固定色（#303133 模块 / #FFFFFF 底）——
+     * 兑现「打印/导出以浅色为准」V1 边界（屏幕态随主题，深色主题呈反色码）。
+     * 含四周静区；模块像素 = 当前 moduleWidth。
+     *
+     * @param out 目标文件（.png），null 抛 IllegalArgumentException
+     * @return 目标文件
+     * @throws java.io.IOException 写入失败
+     */
+    public java.io.File exportPng(java.io.File out) throws java.io.IOException {
+        if (out == null) throw new IllegalArgumentException("out must not be null");
+        int px = (symbol.size + 2 * QUIET_MODULES) * moduleWidth;
+        java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(
+                Math.max(1, px), Math.max(1, px), java.awt.image.BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = bi.createGraphics();
+        try {
+            g.setColor(java.awt.Color.WHITE);
+            g.fillRect(0, 0, px, px);
+            g.setColor(new java.awt.Color(0x30, 0x31, 0x33));
+            int off = QUIET_MODULES * moduleWidth;
+            for (int r = 0; r < symbol.size; r++) {
+                for (int c = 0; c < symbol.size; c++) {
+                    if (symbol.dark[r][c]) {
+                        g.fillRect(off + c * moduleWidth, off + r * moduleWidth, moduleWidth, moduleWidth);
+                    }
+                }
+            }
+        } finally {
+            g.dispose();
+        }
+        javax.imageio.ImageIO.write(bi, "png", out);
+        return out;
+    }
+
     // ==================== 无障碍（M3-14 口径） ====================
 
     /** M3-14：AccessibleName = 二维码文本（读屏可读码值）。 */
@@ -977,6 +1011,27 @@ public class AstQrCode extends AstDisplayComponent {
             }
         } finally {
             ThemeManager.setCurrent(savedTheme);
+        }
+        // ---- ⑪ PNG 导出（批四十一）：白底深码 + 回读像素 ----
+        try {
+            java.io.File png = java.io.File.createTempFile("swe-qr", ".png");
+            png.deleteOnExit();
+            AstQrCode ex = new AstQrCode("PNG-01");
+            ex.exportPng(png);
+            java.awt.image.BufferedImage back = javax.imageio.ImageIO.read(png);
+            assert back != null && back.getWidth() > 50 : "PNG 回读尺寸";
+            assert back.getRGB(2, 2) == java.awt.Color.WHITE.getRGB() : "白底（静区）";
+            int dark = new java.awt.Color(0x30, 0x31, 0x33).getRGB();
+            int cornerPx = QUIET_MODULES * ex.getModuleWidth() + 1;
+            assert back.getRGB(cornerPx, cornerPx) == dark : "左上寻像外环暗模块（角部）";
+            assert back.getRGB(back.getWidth() - 1, 0) == java.awt.Color.WHITE.getRGB()
+                    || back.getRGB(back.getWidth() - 1, back.getHeight() - 1) == java.awt.Color.WHITE.getRGB()
+                    : "右上角静区留白";
+            boolean threwPng = false;
+            try { ex.exportPng(null); } catch (IllegalArgumentException e) { threwPng = true; }
+            assert threwPng : "null 文件应 IAE";
+        } catch (java.io.IOException e) {
+            throw new RuntimeException(e);
         }
         assert "SMOKE-01".equals(new AstQrCode("SMOKE-01")
                 .getAccessibleContext().getAccessibleName()) : "AccessibleName = 码文本";

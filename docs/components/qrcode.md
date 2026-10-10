@@ -59,6 +59,12 @@ tag.setText("https://mes.example.com/trace/SN-20261007-001");            // 换�
 | `getVersion()` / `getModuleCount()` / `getMask()` | 版本（1..10）/ 模块边长 / 所选掩码号 |
 | `getEcLevel()` / `getText()` / `getModuleWidth()` | 纠错档 / 文本 / 模块像素 |
 
+## PNG 导出（打印口径，批四十一）
+
+`exportPng(File)`：白底深码固定色（#303133 / #FFFFFF）——兑现「打印/导出以浅色为准」
+边界（屏幕态随主题，深色主题呈反色码）；含静区（条码另含 HRI）；模块像素 = 当前
+moduleWidth；null 文件 IAE。
+
 ## V1 边界
 
 - **版本 11..40 不做**（表格扩容即得；MES 标签 271 字节 L 档足用）；

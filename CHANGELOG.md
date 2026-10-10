@@ -5,6 +5,8 @@
 ---
 
 ## [未发布]
+- **feat(ui): 批四十一码制 PNG 打印导出——AstBarcode/AstQrCode 各增 exportPng(File)（2026-10-11）**：白底深码固定色（#303133/#FFFFFF）——兑现两件「打印/导出以浅色为准」V1 边界（屏幕态随主题，深色主题反色码不再影响导出）；条码含静区与 HRI、二维码含四周静区，模块像素随 moduleWidth；null 文件 IAE。自检回读断言（白底 + 深码像素 + QR 寻像角模块——条码扫描带自 spaceSm 起，批二十六同型教训复用）。文档两篇补导出节 + README 行改口。
+
 - **a11y(ui): 批四十 M3-14 无障碍回填第二批——Tabs/Breadcrumb/Table/Chart 基类四件（2026-10-11）**：语义名 = 选中页签名 / 路径拼接（" / "）/ 行×列摘要（i18n 批 52 单键）/ 图表标题（AstChart 基类一次覆盖 19 图）。数据动态组件统一**每次取用即刷新**模式（getAccessibleContext 内重设语义名——行/选择变化不陈旧）；Tabs/Breadcrumb/Table 自检补语义名断言（Tab2 随选刷新 / 路径含分隔符 / 行×列含 ×）；审计文档改口：已覆盖 37 件、待评估约 15 件。
 
 - **chore(bench): 批三十八基准账面化——根目录 6 个游离 benchmark JSON 入库 tools/benchmarks/（2026-10-10）**：批二十二性能专项的帧时/内存探针快照（table.static.frame ~1.3ms 等）随仓库版本可追溯；README 性能节补账目行。消除根目录未跟踪产物。
