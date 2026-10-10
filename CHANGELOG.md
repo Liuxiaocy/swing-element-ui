@@ -4,6 +4,11 @@
 
 ---
 
+## [未发布]
+
+- **feat(ui,demo): 批四十六 AstFloatButton 悬浮按钮——AntD FloatButton 对齐（第四轮盘点②，2026-10-11，三门禁全绿）**：40px 圆形 primary 底 + 白图标（AstIcon 复用）+ hover 放大 1.08/影深（animBase goTo 通道）；角位语义 Corner 四角（定位由宿主 Absolute 承担——demo 给 JLayeredPane 实例）；监听幂等去重 + null IAE；M3-14 语义名 = tooltip。demo 其他节（滚动内容 + 回到顶部/新建工单双钮）+ i18n 批 54（七键三包）+ floatbutton.md（115 篇）+ README 行 + EXPECTED 92→93 + 门禁 185→**186**。
+- **feat(ui,demo): 批四十五 AstResult 结果页——Element/AntD 对齐的流程收口反馈（第四轮盘点①，2026-10-11，三门禁全绿）**：四型（SUCCESS/WARNING/ERROR/INFO → CIRCLE_* 圆环字形 × 语义色，AstIcon 复用）+ 标题/副标题（AA 随 token）+ 居中操作钮区（addAction 链式/clearActions；null IAE）；自定义图标 setIcon；首选尺寸 360×280 下限；自检含嵌套容器递归 doLayout 助手（单层 doLayout 不下渗子层，离屏自检通用）。demo 反馈节（报工完成 + 提交失败双实景）+ i18n 批 53（七键三包）+ result.md（114 篇）+ README 行 + EXPECTED 91→92 + 门禁 184→**185**。
+
 ## [1.3.0] — 2026-10-11（视觉补全 / 工程化加固版）
 
 在 1.2.0 的基础上（批三十二～四十三，12 批）：**组件补全**（AstWatermark 水印 + AstBulletChart 第 20 图 + AstTour 新手引导——Tour V2 洞内透传与键盘导航）；**导出双路**（HTML 报表第五路 + 码制 PNG 打印导出——白底深码固定口径）；**测试层 59→68 例**（LinearScale 第七套件）；**工程化**（all-gates.bat 一键全门禁、视觉回归基线 run-visual.bat、基准账面化）；**无障碍**（M3-14 全库审计成文 + 两批回填 37 件）。门禁 181→**184 项**全绿；文档 113 篇；i18n 52 批四源；无 BREAKING。以下为逐批明细：
