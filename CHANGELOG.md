@@ -5,6 +5,8 @@
 ---
 
 ## [未发布]
+- **a11y(ui): 批四十七 M3-14 无障碍回填第三批——Steps/Collapse/Transfer/Tree 四件（2026-10-11）**：语义名 = 步号进度（locale-neutral 键 "{0}/{1}"）/ 面板标题拼接（内部类私有字段外部直访）/ 待选已选计数 / 根节点标签——全部**每次取用即刷新**模式。i18n 批 55（两枚 locale-neutral 键无需翻译）；四件自检绿；审计改口：已覆盖 41 件、待评估约 10 件（Timeline 内容为 JComponent 无现成文本、Carousel 结构摘要）。
+
 
 - **feat(ui,demo): 批四十六 AstFloatButton 悬浮按钮——AntD FloatButton 对齐（第四轮盘点②，2026-10-11，三门禁全绿）**：40px 圆形 primary 底 + 白图标（AstIcon 复用）+ hover 放大 1.08/影深（animBase goTo 通道）；角位语义 Corner 四角（定位由宿主 Absolute 承担——demo 给 JLayeredPane 实例）；监听幂等去重 + null IAE；M3-14 语义名 = tooltip。demo 其他节（滚动内容 + 回到顶部/新建工单双钮）+ i18n 批 54（七键三包）+ floatbutton.md（115 篇）+ README 行 + EXPECTED 92→93 + 门禁 185→**186**。
 - **feat(ui,demo): 批四十五 AstResult 结果页——Element/AntD 对齐的流程收口反馈（第四轮盘点①，2026-10-11，三门禁全绿）**：四型（SUCCESS/WARNING/ERROR/INFO → CIRCLE_* 圆环字形 × 语义色，AstIcon 复用）+ 标题/副标题（AA 随 token）+ 居中操作钮区（addAction 链式/clearActions；null IAE）；自定义图标 setIcon；首选尺寸 360×280 下限；自检含嵌套容器递归 doLayout 助手（单层 doLayout 不下渗子层，离屏自检通用）。demo 反馈节（报工完成 + 提交失败双实景）+ i18n 批 53（七键三包）+ result.md（114 篇）+ README 行 + EXPECTED 91→92 + 门禁 184→**185**。

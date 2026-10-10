@@ -4,7 +4,7 @@
 
 ## 覆盖总览
 
-- **已覆盖（含语义名）**：37 件（原 29 + 批三十七回填 Tag/Alert/Statistic + 批四十回填 Tabs/Breadcrumb/Table/Chart 基类〔19 图表一次性继承标题语义名〕）——
+- **已覆盖（含语义名）**：41 件（+批四十七回填 Steps〔步号进度，locale-neutral〕/Collapse〔面板标题拼接〕/Transfer〔待选已选计数〕/Tree〔根节点标签〕）——
   全部交互输入件（Input/Select/Checkbox/Radio/Switch/Slider/Rate/DatePicker/
   TimePicker/Cascader/TreeSelect/Transfer/Upload/Switch/ScanField/AutoComplete 系）、
   按钮 / 分页 / 菜单 / 面包屑外导航件、码制双件（Barcode/QrCode）、面板容器
@@ -17,9 +17,9 @@
   窗口类（Dialog/Drawer 继承 JDialog/JComponent 窗口语义）、瞬时反馈
   （Message/Notification/MessageBox/Tooltip/Loading 由其内容文本承担）。
 - **待评估（展示语义可补，优先级中）**：
-  Timeline/Steps（节点摘要）、Collapse（面板标题）、图表族值摘要（标题已由 Chart 基类承担）
+  Timeline（节点摘要——items 为 JComponent 内容无现成文本）、图表族值摘要（标题已由 Chart 基类承担）
   （数据摘要——AstChart 子类建议 AccessibleName = 标题 + 系列/值摘要）、
-  Carousel/Transfer/Tree（结构摘要）。约 15 件，建议随各自后续触碰批次就地补。
+  Carousel（结构摘要）。约 10 件，建议随各自后续触碰批次就地补。
 
 ## 维护口径
 

@@ -147,6 +147,21 @@ public class AstCollapse extends AstAbstractComponent {
      *
      * @return 折叠项数量
      */
+    /** M3-14 无障碍基础（批四十七回填）：语义名 = 面板标题拼接（数据派生，每次取用即刷新）。 */
+    @Override
+    public javax.accessibility.AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new javax.swing.JComponent.AccessibleJComponent() { };
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < items.size() && i < 3; i++) {
+            if (sb.length() > 0) sb.append(" / ");
+            sb.append(items.get(i).title);   // 内部类私有字段外部类直访
+        }
+        accessibleContext.setAccessibleName(sb.toString());
+        return accessibleContext;
+    }
+
     public int getItemCount() { return items.size(); }
 
     /**

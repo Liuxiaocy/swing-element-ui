@@ -286,6 +286,16 @@ public class AstTree extends AstInteractiveComponent {
      *
      * @return 树根节点
      */
+    /** M3-14 无障碍基础（批四十七回填）：语义名 = 根节点标签（数据派生，每次取用即刷新）。 */
+    @Override
+    public javax.accessibility.AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new javax.swing.JComponent.AccessibleJComponent() { };
+        }
+        accessibleContext.setAccessibleName(root != null ? root.label : null);
+        return accessibleContext;
+    }
+
     public TreeNode getRoot() { return root; }
 
     /**

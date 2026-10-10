@@ -2023,6 +2023,8 @@ public final class AstMessages {
         DEFAULTS.put("spcpage.rule.r3", "连续 6 点单调上升或下降");
         DEFAULTS.put("spcpage.rule.r4", "连续 14 点交替上下");
         DEFAULTS.put("spcpage.spec-unset", "未设置");
+        DEFAULTS.put("steps.accessible.name", "{0}/{1}");
+        DEFAULTS.put("transfer.accessible.name", "{0}/{1}");
         DEFAULTS.put("table.accessible.name", "表格：{0} 行 × {1} 列");
         DEFAULTS.put("table.filter.clear", "清除");
         DEFAULTS.put("table.filter.contains", "包含…");
@@ -2760,6 +2762,11 @@ public final class AstMessages {
         "demo.floatbutton.top", "demo.floatbutton.new-wo", "demo.floatbutton.lorem",
     };
 
+    /** i18n 批 55 新增键（2；2026-10-11 批四十七无障碍第三批：Steps/Transfer 语义名——locale-neutral 无需翻译）。 */
+    private static final String[] BATCH55_KEYS = {
+        "steps.accessible.name", "transfer.accessible.name",
+    };
+
     private static final String[] BATCH40_KEYS = {
         "demo.component.iqc", "demo.keywords.iqc",
         "demo.iqc.section", "demo.iqc.hint",
@@ -3468,6 +3475,9 @@ public final class AstMessages {
         for (String k : BATCH54_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 54 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH55_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 55 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -3633,6 +3643,9 @@ public final class AstMessages {
         }
         for (String k : BATCH54_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 54 键不得为空串: " + k;
+        }
+        for (String k : BATCH55_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 55 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {

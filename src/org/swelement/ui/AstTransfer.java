@@ -201,6 +201,17 @@ public class AstTransfer extends AstContainerComponent {
      *
      * @return 当前已选数据的 key 列表
      */
+    /** M3-14 无障碍基础（批四十七回填）：语义名 = 待选/已选计数（locale-neutral，每次取用即刷新）。 */
+    @Override
+    public javax.accessibility.AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new javax.swing.JComponent.AccessibleJComponent() { };
+        }
+        accessibleContext.setAccessibleName(org.swelement.framework.util.AstMessages.getFmt(
+                "transfer.accessible.name", leftModel.size(), rightModel.size()));
+        return accessibleContext;
+    }
+
     public List<String> getSelectedKeys() {
         List<String> out = new ArrayList<String>();
         out.addAll(rightKeys);
