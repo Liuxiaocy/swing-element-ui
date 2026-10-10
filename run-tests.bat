@@ -1,0 +1,34 @@
+@echo off
+rem JUnit data-layer fast lane (batch 23): pure data class unit tests - no EDT,
+rem no windows, any CI runner. Needs main build output out/ (run build.bat first).
+setlocal
+set JAVAC=javac
+set JRUN=java
+if exist "C:\Program Files\Java\jdk1.8.0_311\bin\javac.exe" set JAVAC=C:\Program Files\Java\jdk1.8.0_311\bin\javac.exe
+if exist "C:\Program Files\Java\jdk1.8.0_311\bin\java.exe" set JRUN=C:\Program Files\Java\jdk1.8.0_311\bin\java.exe
+
+if not exist out\org\swelement\core\Animator.class (
+  echo [pre-check] main build output out\ missing, run build.bat first
+  exit /b 2
+)
+
+echo [1/2] Compiling data-layer tests...
+if not exist out-test mkdir out-test
+"%JAVAC%" -encoding UTF-8 -cp "out;lib\junit-4.13.2.jar;lib\hamcrest-core-1.3.jar" -d out-test src\test\java\org\swelement\chart\SquarifyTest.java src\test\java\org\swelement\chart\SpcStatisticsTest.java src\test\java\org\swelement\chart\SankeyDataTest.java src\test\java\org\swelement\framework\util\TableExportUtilTest.java src\test\java\org\swelement\composite\DataLoaderTest.java
+if errorlevel 1 (
+  echo test compile FAILED
+  exit /b 1
+)
+
+echo [2/2] Running JUnit suite...
+"%JRUN%" -cp "out;out-test;lib\junit-4.13.2.jar;lib\hamcrest-core-1.3.jar" org.junit.runner.JUnitCore org.swelement.chart.SquarifyTest org.swelement.chart.SpcStatisticsTest org.swelement.chart.SankeyDataTest org.swelement.framework.util.TableExportUtilTest org.swelement.composite.DataLoaderTest
+if errorlevel 1 (
+  echo ========================================
+  echo   DATA-LAYER TESTS FAILED
+  echo ========================================
+  exit /b 1
+)
+echo ========================================
+echo   ALL DATA-LAYER TESTS PASSED
+echo ========================================
+exit /b 0

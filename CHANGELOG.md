@@ -5,6 +5,7 @@
 ---
 
 ## [未发布]
+- **test(framework,chart,composite): 批二十三数据层 JUnit 测试层从零到一——src/test 首批 5 套件 26 用例 + 独立门禁 run-tests.bat（2026-10-07）**：补齐 M3#17「JUnit 数据层单测」欠账（pom 已有 junit 4.13.2 test 依赖但 src/test 为空，测试全靠 selfCheck 内联——慢链 EDT+真窗口、CI 挑 runner）。① **首批套件**（纯数据类——无 java.awt/javax.swing import，从 26 个纯净类中按风险/热度取五）：SquarifyTest（面积守恒/边界/等值对称/单叶铺满/非正值叶构造期 IAE）、SpcStatisticsTest（mean/MR/σ̂ 手算基准/imr 三限序 {CL,UCL,LCL}/cp-cpk 公式/σ̂=0 卫兵〔批二十一锚〕/Nelson R1 尖峰/空数组与 sigma=0 IAE）、SankeyDataTest（成环检测三态：直接回环/三节点传递环/菱形无环放行——批二十二邻接表化行为锚 + 变更监听回调计数 + 未知端点守卫）、TableExportUtilTest（RFC4180 转义/TSV 逐字符清洗口径〔CR、LF 各一空格〕/批二十二 writeTsv 与 toTsv 落盘字节一致性/列数不匹配 IAE）、DataLoaderTest（PageResult 修正契约/批十一扩参后三参透传/业务异常原样传播）。② **门禁入口** `run-tests.bat`：独立于 177 链（selfCheck 门禁零扰动），前置检查 out/ 存在、lib/ 离线 jar 编译、JUnitCore 跑五套件、退出码 0/1/2 三态——**无 EDT 无窗口，任意 runner 可跑**（回应 enterprise-readiness「必须 Windows runner」软肋；mvn test 同源可用）。③ **契约校准插曲**（写测试即读实现，三处初稿断言与实际契约不符被 JUnit 当场拦截——正是测试层的价值）：imrLimits 返回序是 {CL,UCL,LCL} 非 {CL,LCL,UCL}；TSV 清洗是逐字符替换（CRLF→两空格）非整体单空格；TreemapNode 零/负值叶构造期即 IAE（布局层无零值路径）。selfCheck 原样保留（门禁链不变），JUnit 侧同源快速回归。验证：`run-tests.bat` **ALL DATA-LAYER TESTS PASSED**（26 tests, 0.14s）。
 
 ---
 
