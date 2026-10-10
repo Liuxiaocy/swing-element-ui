@@ -359,6 +359,8 @@ public final class AstMessages {
         DEFAULTS.put("demo.checkbox.section", "多选框（选中 / 未选 / 禁用 / 按钮样式）");
         DEFAULTS.put("demo.checkbox.tier", "档位多选");
         DEFAULTS.put("demo.checkbox.tier-btn", "按钮档位");
+        DEFAULTS.put("demo.checklistcard.hint", "逐项勾检（正常/异常互斥改判）+ 异常备注（danger 色仅异常态渲染，改正常保留供追溯）；全部点检后可提交，提交回调终值（全部正常/存在异常）+ 异常下标并锁定；重灌 setItems 复位（新点检单）");
+        DEFAULTS.put("demo.checklistcard.section", "设备点检卡（班前点检 · 逐项正常/异常 + 异常备注 + 提交锁定——与来料检验卡同构，点检看执行、检验看判定）");
         DEFAULTS.put("demo.circular.hint", "75% / 不确定");
         DEFAULTS.put("demo.circular.section", "环形进度（75% / 不确定态）");
         DEFAULTS.put("demo.city.beijing", "北京");
@@ -427,6 +429,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.carousel", "走马灯");
         DEFAULTS.put("demo.component.cascader", "级联选择器");
         DEFAULTS.put("demo.component.checkbox", "多选框");
+        DEFAULTS.put("demo.component.checklist-card", "设备点检卡");
         DEFAULTS.put("demo.component.circular-progress", "进度环");
         DEFAULTS.put("demo.component.close-button", "关闭按钮");
         DEFAULTS.put("demo.component.collapse", "折叠面板");
@@ -936,6 +939,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.carousel", "carousel 走马灯 轮播 slide");
         DEFAULTS.put("demo.keywords.cascader", "cascader 级联选择 级联选择器 path");
         DEFAULTS.put("demo.keywords.checkbox", "checkbox 多选 复选框 button");
+        DEFAULTS.put("demo.keywords.checklist-card", "checklist card 点检 设备点检 班前点检 TPM 正常 异常 点检卡");
         DEFAULTS.put("demo.keywords.circular-progress", "circular progress 环形进度 进度环 indeterminate");
         DEFAULTS.put("demo.keywords.close-button", "close button 关闭按钮");
         DEFAULTS.put("demo.keywords.collapse", "collapse 折叠面板 accordion 手风琴");
@@ -1892,6 +1896,22 @@ public final class AstMessages {
         DEFAULTS.put("handover.btn-confirm", "确认");
         DEFAULTS.put("handover.confirmed-by-fmt", "确认人：{0}");
         DEFAULTS.put("handover.open-count-fmt", "未完成 {0} 项");
+        // 设备点检（AstChecklistCard，批二十九）
+        DEFAULTS.put("checklist.btn-abnormal", "异常");
+        DEFAULTS.put("checklist.btn-ok", "正常");
+        DEFAULTS.put("checklist.btn-submit", "提交点检");
+        DEFAULTS.put("checklist.col-cycle", "周期");
+        DEFAULTS.put("checklist.col-item", "点检项目");
+        DEFAULTS.put("checklist.col-standard", "点检基准");
+        DEFAULTS.put("checklist.info.checker", "点检人");
+        DEFAULTS.put("checklist.info.code", "设备编号");
+        DEFAULTS.put("checklist.info.device", "设备");
+        DEFAULTS.put("checklist.note-prefix", "备注：");
+        DEFAULTS.put("checklist.result.abnormal", "存在异常");
+        DEFAULTS.put("checklist.result.all-ok", "全部正常");
+        DEFAULTS.put("checklist.result.pending", "待检");
+        DEFAULTS.put("checklist.submitted", "已提交");
+        DEFAULTS.put("checklist.unchecked-hint", "尚有 {0} 项未点检");
         // 来料检验（AstIqcCard，批十九）
         DEFAULTS.put("iqc.info.material", "物料");
         DEFAULTS.put("iqc.info.batch", "批次");
@@ -2650,6 +2670,22 @@ public final class AstMessages {
         "demo.scheduleboard.section", "demo.scheduleboard.hint",
     };
 
+    /** i18n 批 46 新增键（15；2026-10-10 批二十九 AstChecklistCard 设备点检卡：
+     *  头部三字段 / 列三 / 双判定钮与提交 / 三态结论 / 未检提示与已提交 / 备注前缀）。 */
+    private static final String[] BATCH46_KEYS = {
+        "checklist.info.device", "checklist.info.code", "checklist.info.checker",
+        "checklist.col-item", "checklist.col-standard", "checklist.col-cycle",
+        "checklist.btn-ok", "checklist.btn-abnormal", "checklist.btn-submit",
+        "checklist.result.pending", "checklist.result.all-ok", "checklist.result.abnormal",
+        "checklist.unchecked-hint", "checklist.submitted", "checklist.note-prefix",
+    };
+
+    /** i18n 批 47 新增键（4；2026-10-10 批二十九 demo：点检卡演示节）。 */
+    private static final String[] BATCH47_KEYS = {
+        "demo.component.checklist-card", "demo.keywords.checklist-card",
+        "demo.checklistcard.section", "demo.checklistcard.hint",
+    };
+
     private static final String[] BATCH40_KEYS = {
         "demo.component.iqc", "demo.keywords.iqc",
         "demo.iqc.section", "demo.iqc.hint",
@@ -3331,6 +3367,12 @@ public final class AstMessages {
         for (String k : BATCH45_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 45 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH46_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 46 键三包应齐落, 缺失: " + k;
+        }
+        for (String k : BATCH47_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 47 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -3469,6 +3511,12 @@ public final class AstMessages {
         }
         for (String k : BATCH45_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 45 键不得为空串: " + k;
+        }
+        for (String k : BATCH46_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 46 键不得为空串: " + k;
+        }
+        for (String k : BATCH47_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 47 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {

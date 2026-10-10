@@ -19,6 +19,7 @@ import org.swelement.chart.WaferMapData;
 import org.swelement.chart.XYChartData;
 import org.swelement.chart.XYSeries;
 import org.swelement.composite.AstBomExplorerView;
+import org.swelement.composite.AstChecklistCard;
 import org.swelement.composite.AstCrudPage;
 import org.swelement.composite.AstDeviceMonitorView;
 import org.swelement.composite.AstFilterBar;
@@ -923,6 +924,9 @@ public class ComponentShowcase {
         // 批二十八（2026-10-10）：AstScheduleBoard 排产看板（新场景，与安灯看板同族）
         reg(CAT_COMPOSITE, "AstScheduleBoard", AstMessages.get("demo.component.schedule-board"), AstMessages.get("demo.keywords.schedule-board"),
                 new Supplier<JComponent>() { public JComponent get() { return demoScheduleBoard(); } });
+        // 批二十九（2026-10-10）：AstChecklistCard 设备点检卡（新场景，与来料检验卡同构）
+        reg(CAT_COMPOSITE, "AstChecklistCard", AstMessages.get("demo.component.checklist-card"), AstMessages.get("demo.keywords.checklist-card"),
+                new Supplier<JComponent>() { public JComponent get() { return demoChecklistCard(); } });
 
         // ---------- 布局 ----------
         // 布局体系（P1 原语 + P2 结构/模板）实景页：一页四节由 AstSection 组织——
@@ -5426,6 +5430,32 @@ public class ComponentShowcase {
      * 三检验项目逐项判定（可改判）、结论建议实时刷新（待检/合格/不合格）、任一不合格
      * 时「让步接收」可用、全判后提交（回调 + 全卡锁定）。
      */
+    private static JComponent demoChecklistCard() {
+        JPanel p = vstack();
+        p.add(caption(AstMessages.get("demo.checklistcard.section")));
+        final AstChecklistCard card = new AstChecklistCard("CNC-01 班前点检 · 2026-10-10 早班");
+        card.setInfo("立式加工中心 VMC-850", "CNC-01", "张三");
+        card.setItems(
+                new AstChecklistCard.CheckItem("液压油位").standard("两刻度线之间").cycle("班前"),
+                new AstChecklistCard.CheckItem("气压").standard("0.5±0.05 MPa").cycle("班前"),
+                new AstChecklistCard.CheckItem("导轨润滑").cycle("每周"),
+                new AstChecklistCard.CheckItem("急停按钮").standard("按下复位有效").cycle("班前"));
+        // 实景：两项已点检正常、一项异常带备注、一项待检——提交钮因未检置灰
+        card.okItem(0);
+        card.abnormalItem(1);
+        card.setAbnormalNote(1, "表压 0.32，低于下限——已报维修工单 GX-1024");
+        card.okItem(3);
+        card.setOnSubmit(new AstChecklistCard.SubmitListener() {
+            public void onSubmit(AstChecklistCard.CheckResult r, java.util.List<Integer> abnormalIndexes) {
+                AstNotification.success(AstMessages.get("checklist.submitted"),
+                        r.name() + " · abnormal=" + abnormalIndexes);
+            }
+        });
+        p.add(row(null, fixed(card, 720, 320)));
+        p.add(row(null, lbl(AstMessages.get("demo.checklistcard.hint"))));
+        return p;
+    }
+
     private static JComponent demoScheduleBoard() {
         JPanel p = vstack();
         p.add(caption(AstMessages.get("demo.scheduleboard.section")));

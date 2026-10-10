@@ -113,6 +113,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | Collapse 折叠面板 | [文档](docs/components/collapse.md) | Showcase·数据展示 |
 | Container 布局容器 | [文档](docs/components/container.md) | Showcase·布局 |
 | ControlChart 控制图（SPC） | [文档](docs/components/controlchart.md) | Showcase·图表 |
+| ChecklistCard 设备点检卡 | [文档](docs/components/checklistcard.md) | Showcase·聚合组件 |
 | CrudPage 增删改查页 | [文档](docs/components/crudpage.md) | Showcase·聚合组件 |
 | DataLoader 数据装载契约 | [文档](docs/components/crudpage.md)（数据双模式节） | Showcase·聚合组件 |
 | DatePicker 日期选择 | [文档](docs/components/datepicker.md) | Showcase·表单 |
