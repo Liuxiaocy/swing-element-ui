@@ -5,6 +5,8 @@
 ---
 
 ## [未发布]
+- **chore(bench): 批三十八基准账面化——根目录 6 个游离 benchmark JSON 入库 tools/benchmarks/（2026-10-10）**：批二十二性能专项的帧时/内存探针快照（table.static.frame ~1.3ms 等）随仓库版本可追溯；README 性能节补账目行。消除根目录未跟踪产物。
+
 - **a11y(ui): 批三十七 M3-14 无障碍全库审计 + 三处高价值回填（2026-10-10）**：① **审计**：ui 包 88 件 grep 级覆盖盘点 → docs/accessibility-audit.md——已覆盖 32 件（全部交互输入/导航/码制/面板）、豁免类目口径成文（布局原语/纯装饰/模型支撑/窗口/瞬时反馈）、待评估 20 件（Tabs/Table/图表摘要等，建议随触碰批次就地补）+ 新件维护口径。② **回填**：AstTag（语义名=标签文字）/ AstAlert（=标题）/ AstStatistic（=标签+当前值）——M3-14 惰性 AccessibleJComponent 模式（AstButton 同款）。三件自检绿。
 
 - **chore(tools): 批三十六视觉回归基线比对——README 备案项条件落地（2026-10-10）**：`tools/VisualBaselineCheck` + `run-visual.bat`：五个静态组件（Tag/Alert/Divider/Empty/StyledLabel）离屏渲染与 `docs/screenshots-baseline/` 逐像素比对（默认容差 0.2%，`--refresh` 刷基线 / `--tolerance` 调阈）——同机 0.000% 漂移实证闭环。**刻意不入 run-checks 主链**：字体度量随机器差异使像素级断言跨机器不可移植（本会话已实证两类环境性像素抖动）——定位为同机跨版本回归工具；动画组件不入基线集（帧时序不可基线化）。README 已知限制「视觉回归基线备案」改口已落地。
