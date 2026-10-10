@@ -480,6 +480,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.progress-overlay", "进度遮罩");
         DEFAULTS.put("demo.component.radar", "雷达图");
         DEFAULTS.put("demo.component.radio", "单选框");
+        DEFAULTS.put("demo.component.qrcode", "二维码");
         DEFAULTS.put("demo.component.rate", "评分");
         DEFAULTS.put("demo.component.rich-tooltip", "富文本提示");
         DEFAULTS.put("demo.component.sankey", "桑基图");
@@ -987,6 +988,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.progress-overlay", "progress overlay 进度遮罩 全屏");
         DEFAULTS.put("demo.keywords.radar", "radar chart 雷达图 多维 极坐标");
         DEFAULTS.put("demo.keywords.radio", "radio 单选 group");
+        DEFAULTS.put("demo.keywords.qrcode", "qrcode 二维码 QR code128 对码 扫码 标签 追溯 RS 纠错");
         DEFAULTS.put("demo.keywords.rate", "rate 评分 star 星级 half");
         DEFAULTS.put("demo.keywords.rich-tooltip", "rich tooltip 富提示 富文本提示 标题描述");
         DEFAULTS.put("demo.keywords.sankey", "sankey chart 桑基图 能量流 流量");
@@ -1267,6 +1269,8 @@ public final class AstMessages {
         DEFAULTS.put("demo.region.south", "华南");
         DEFAULTS.put("demo.region.tianhe", "天河区");
         DEFAULTS.put("demo.region.xuhui", "徐汇区");
+        DEFAULTS.put("demo.qrcode.hint", "纯手写 QR Model 2 编码（字节模式 UTF-8 + Reed-Solomon 纠错 L/M/Q/H 四档 + 8 掩码罚分择优，零第三方依赖）；暗模块 textPrimary、亮模块透明；版本 1..10 自选，超容量 IllegalArgumentException");
+        DEFAULTS.put("demo.qrcode.section", "二维码（QR Model 2 · 纠错四档 · 版本 1-10 自选 · 与一维条码/扫码框构成码制三件套）");
         DEFAULTS.put("demo.richtip.cmd", "命令面板");
         DEFAULTS.put("demo.richtip.cmd-desc", "Ctrl + Shift + P 打开，输入命令名快速执行");
         DEFAULTS.put("demo.richtip.save-desc", "Ctrl + S 保存当前文档到本地");
@@ -2612,6 +2616,13 @@ public final class AstMessages {
         "demo.barcode.section", "demo.barcode.hint",
     };
 
+    /** i18n 批 43 新增键（4；2026-10-10 批二十七 AstQrCode 二维码：component/keywords +
+     *  section/hint——QR Model 2 展示组件，码制三件套之二）。 */
+    private static final String[] BATCH43_KEYS = {
+        "demo.component.qrcode", "demo.keywords.qrcode",
+        "demo.qrcode.section", "demo.qrcode.hint",
+    };
+
     private static final String[] BATCH40_KEYS = {
         "demo.component.iqc", "demo.keywords.iqc",
         "demo.iqc.section", "demo.iqc.hint",
@@ -3284,6 +3295,9 @@ public final class AstMessages {
         for (String k : BATCH42_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 42 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH43_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 43 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -3413,6 +3427,9 @@ public final class AstMessages {
         }
         for (String k : BATCH42_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 42 键不得为空串: " + k;
+        }
+        for (String k : BATCH43_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 43 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {

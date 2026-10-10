@@ -1,0 +1,70 @@
+# QrCode 二维码
+
+QR Code Model 2 的生成与展示（批二十七）：批次标签 / 追溯铭牌 / 工单卡片——与
+[Barcode](barcode.md)（一维码）、[ScanField](scanfield.md)（扫码输入）构成
+「一维显 · 二维显 · 扫入」**码制三件套**。纯 Java 手写编码器（ISO/IEC 18004，
+零第三方依赖承诺不变）：字节模式 UTF-8 + Reed-Solomon 纠错 + 8 掩码罚分择优。
+
+```java
+import org.swelement.ui.AstQrCode;
+
+AstQrCode qr = new AstQrCode("LOT-2609-118");                            // 默认纠错 M，版本自选
+AstQrCode tag = new AstQrCode("SN-20261007-001", AstQrCode.EcLevel.H);   // 高纠错（≈30% 可恢复）
+tag.setModuleWidth(4);                                                   // 模块像素 1..8（默认 4；越界 IAE）
+tag.setText("https://mes.example.com/trace/SN-20261007-001");            // 换码重编码（版本联动）
+```
+
+## 编码域
+
+- **版本 1..10**（模块 21..57），自选最小可容版本：v10-L 容 271 字节 / v10-M 容
+  213 字节 UTF-8；超容量抛 IllegalArgumentException（消息附字节数）；
+- **字节模式**（UTF-8，按字节计数——中文按 UTF-8 字节数计容量）；数字 / 字母
+  数字模式的容量优化不做（正确性同价，容量损失可由升一版吸收）；
+- **纠错四档** `EcLevel`：L≈7% / M≈15%（默认）/ Q≈25% / H≈30% 可恢复——标签
+  磨损场景选 H；
+- **Reed-Solomon**（GF(256)，本原多项式 0x11D）：数据分块逐块生成 EC 码字，
+  数据 / EC 双交织；块表 10 版本 × 4 档三源核对（EC/块 × 块数 × 总码字 26..346），
+  selfCheck 另以 L/M 容量行 20 枚外锚 + Thonky 名向量（"01234567" v1-M 的 EC
+  码字 `A5 24 D4 C1 ED 36 C7 87 2C 55`）+ 伴随式零性质钉死；
+- **格式信息** BCH(15,5) ⊕ 0x5412（锚：M/掩码0 = 0x5412）；**版本信息**（v≥7）
+  BCH(18,6)（锚：v7 = 0x07C94）——均双拷贝写入并自检回读一致。
+
+## 绘制与尺寸
+
+- **暗模块** = textPrimary（随主题）、**亮模块** = 透明（宿主底即亮）——深色
+  主题呈反色码（多数扫码器可读；打印 / 导出建议浅色宿主卡）；
+- **静区** = 4 模块（规格下限）四周各一，计入首选尺寸；
+- **首选尺寸** = (模块数 + 2×4) × 模块像素，正方形；`setModuleWidth(1..8)`
+  联动 revalidate + repaint（印刷推荐 ≥4px/模块）；
+- 纯装饰件无交互；AccessibleName = 二维码文本（读屏可读码值）。
+
+## 结构自检（selfCheck 内建闸门）
+
+- **几何容量不变量**：非保留模块数 − 8×总码字 = 剩余位 {0,7,7,7,7,7,0,0,0,0}
+  （v1..v10 逐版本实建保留矩阵清点——寻像 / 分隔 / 时序 / 对齐 / 格式 / 版本
+  占位几何的整表看守）；
+- **布码回读往返**：之字形反读 + 反掩码 == 原码字流（掩码可逆 + 布码覆盖恰满）；
+- **掩码罚分最优**：所选掩码罚分 ≤ 全部 8 候选（罚分手算锚内建）；
+- 寻像 / 分隔 / 时序 / 暗模块 / 对齐图案形状逐模块断言。
+
+## QrCode 方法
+
+| 方法 | 说明 |
+|---|---|
+| `AstQrCode(String)` | 构造（纠错 M）；null/空白文本抛 IllegalArgumentException |
+| `AstQrCode(String, EcLevel)` | 构造（指定纠错档）；超容量 IAE |
+| `setText(String)` | 换码（重编码 + 版本联动 + 重绘）；null/空/超容量 IAE |
+| `setEcLevel(EcLevel)` | 换纠错档（重编码）；null IAE |
+| `setModuleWidth(int)` | 模块像素（1..8，默认 4）；越界 IAE |
+| `getVersion()` / `getModuleCount()` / `getMask()` | 版本（1..10）/ 模块边长 / 所选掩码号 |
+| `getEcLevel()` / `getText()` / `getModuleWidth()` | 纠错档 / 文本 / 模块像素 |
+
+## V1 边界
+
+- **版本 11..40 不做**（表格扩容即得；MES 标签 271 字节 L 档足用）；
+- **数字 / 字母数字模式**不做（字节模式恒定）；
+- **结构化追加 / ECI / FNC1（GS1-QR）**不做；
+- **反色码**（深色主题）见绘制节——打印以浅色宿主为准；
+- 旋转不做。
+
+自检：`java -ea -cp out org.swelement.ui.AstQrCode`

@@ -105,6 +105,7 @@ import org.swelement.ui.AstPieChart;
 import org.swelement.ui.AstPopover;
 import org.swelement.ui.AstProgress;
 import org.swelement.ui.AstProgressOverlay;
+import org.swelement.ui.AstQrCode;
 import org.swelement.ui.AstRadarChart;
 import org.swelement.ui.AstRadio;
 import org.swelement.ui.AstRate;
@@ -185,7 +186,7 @@ import java.util.function.Supplier;
  * {@link Entry} = {英文类名（导航键）, 中文显示名, 关键词, Supplier&lt;JComponent&gt; 示例工厂
  * [, String codeSample 示例代码片段（试点组件）]}。
  * 菜单/概览网格/详情页标题显示中文组件名（按钮、输入框、级联选择器……）。
- * 覆盖 ui 包全部 87 个公开组件（68 widget + 19 图表，图表页恢复自退役 AstChartDemo——
+ * 覆盖 ui 包全部 88 个公开组件（69 widget + 19 图表，图表页恢复自退役 AstChartDemo——
  * 暗色图表批 T3；MES 扩展批新增 SPC 控制图/帕累托/晶圆图/甘特与描述列表/上传/
  * 右键菜单/扫码框/动态表单/向导/报警面板/列表页；
  * AstTableColumn / AstTableModel 等模型支撑类
@@ -213,9 +214,9 @@ public class ComponentShowcase {
     // ==================== 注册表 ====================
 
     /** 注册表条目数下限（验收硬指标：≥ ui 包公开组件数）。 */
-    static final int MIN_REGISTRY = 87;
+    static final int MIN_REGISTRY = 88;
 
-    /** 覆盖核对清单：ui 包全部公开组件（87 项 = 68 widget + 19 图表）。 */
+    /** 覆盖核对清单：ui 包全部公开组件（88 项 = 69 widget + 19 图表）。 */
     static final String[] EXPECTED_COMPONENTS = { "AstStatistic",
             // 基础组件
             "AstButton", "AstIcon", "AstStyledLabel", "AstTag", "AstDivider", "AstCard",
@@ -232,8 +233,8 @@ public class ComponentShowcase {
             "AstProgress", "AstCircularProgress",
             // 数据展示（MES 扩展批：描述列表 / 附件上传 / 列表页）
             "AstDescriptions", "AstUpload", "AstListPage",
-            // 数据展示（MES 扩展批二十六：条码）
-            "AstBarcode",
+            // 数据展示（MES 扩展批二十六：条码 / 批二十七：二维码）
+            "AstBarcode", "AstQrCode",
             // 反馈
             "AstAlert", "AstMessage", "AstNotification", "AstMessageBox", "AstDialog",
             "AstDrawer", "AstLoading", "AstSkeleton", "AstProgressOverlay", "AstPopover", "AstTooltip",
@@ -755,6 +756,9 @@ public class ComponentShowcase {
         // 数据展示 MES 扩展批二十六：条码（Code 128-B 一维码展示，与扫码输入一扫一显成对）
         reg(CAT_DATA, "AstBarcode", AstMessages.get("demo.component.barcode"), AstMessages.get("demo.keywords.barcode"),
                 new Supplier<JComponent>() { public JComponent get() { return demoBarcode(); } });
+        // 数据展示 MES 扩展批二十七：二维码（QR Model 2 + Reed-Solomon，码制三件套之二）
+        reg(CAT_DATA, "AstQrCode", AstMessages.get("demo.component.qrcode"), AstMessages.get("demo.keywords.qrcode"),
+                new Supplier<JComponent>() { public JComponent get() { return demoQrCode(); } });
 
         // ---------- 图表（数据可视化 V4-V7）：每图一页；页构建代码恢复自退役 AstChartDemo
         // （git d582830）适配 showcase 的 reg()/Supplier 模式；V6 对数色标开关与 V7 导出 PNG 按钮随页回归 ----
@@ -3904,6 +3908,23 @@ public class ComponentShowcase {
         cards.add(sn);
         p.add(row(null, cards));
         p.add(row(null, lbl(AstMessages.get("demo.barcode.hint"))));
+        return p;
+    }
+
+    private static JComponent demoQrCode() {
+        JPanel p = vstack();
+        p.add(caption(AstMessages.get("demo.qrcode.section")));
+        // 追溯链接（默认纠错 M，版本自选——39 字节 → v3）：扫码进批次详情页
+        final AstQrCode url = new AstQrCode("https://mes.example.com/lot/LOT-2609-118");
+        // 序列号高纠错 H（≈30% 可恢复——标签磨损场景）+ 小模块像素
+        final AstQrCode sn = new AstQrCode("SN-20261007-001", AstQrCode.EcLevel.H);
+        sn.setModuleWidth(3);
+        JPanel cards = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 32, 8));
+        cards.setOpaque(false);
+        cards.add(url);
+        cards.add(sn);
+        p.add(row(null, cards));
+        p.add(row(null, lbl(AstMessages.get("demo.qrcode.hint"))));
         return p;
     }
 
