@@ -148,6 +148,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | PieChart 饼图 | [文档](docs/components/piechart.md) | Showcase·图表 |
 | Popover 弹出框 | [文档](docs/components/popover.md) | Showcase·反馈 |
 | Progress 进度条 | [文档](docs/components/progress.md) | Showcase·反馈 |
+| Result 结果页 | [文档](docs/components/result.md) | Showcase·反馈 |
 | RadarChart 雷达图 | [文档](docs/components/radarchart.md) | Showcase·图表 |
 | Radio 单选框 | [文档](docs/components/radio.md) | Showcase·表单 |
 | Rate 评分 | [文档](docs/components/rate.md) | — |

@@ -488,6 +488,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.radio", "单选框");
         DEFAULTS.put("demo.component.qrcode", "二维码");
         DEFAULTS.put("demo.component.rate", "评分");
+        DEFAULTS.put("demo.component.result", "结果页");
         DEFAULTS.put("demo.component.rich-tooltip", "富文本提示");
         DEFAULTS.put("demo.component.sankey", "桑基图");
         DEFAULTS.put("demo.component.scan-field", "扫码输入框");
@@ -1001,6 +1002,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.radio", "radio 单选 group");
         DEFAULTS.put("demo.keywords.qrcode", "qrcode 二维码 QR code128 对码 扫码 标签 追溯 RS 纠错");
         DEFAULTS.put("demo.keywords.rate", "rate 评分 star 星级 half");
+        DEFAULTS.put("demo.keywords.result", "result 结果页 成功 失败 反馈 收口 报工 提交");
         DEFAULTS.put("demo.keywords.rich-tooltip", "rich tooltip 富提示 富文本提示 标题描述");
         DEFAULTS.put("demo.keywords.sankey", "sankey chart 桑基图 能量流 流量");
         DEFAULTS.put("demo.keywords.scan-field", "scan field 扫码输入框 扫码枪 批码 报工 enter");
@@ -1285,6 +1287,11 @@ public final class AstMessages {
         DEFAULTS.put("demo.region.xuhui", "徐汇区");
         DEFAULTS.put("demo.qrcode.hint", "纯手写 QR Model 2 编码（字节模式 UTF-8 + Reed-Solomon 纠错 L/M/Q/H 四档 + 8 掩码罚分择优，零第三方依赖）；暗模块 textPrimary、亮模块透明；版本 1..10 自选，超容量 IllegalArgumentException");
         DEFAULTS.put("demo.qrcode.section", "二维码（QR Model 2 · 纠错四档 · 版本 1-10 自选 · 与一维条码/扫码框构成码制三件套）");
+        DEFAULTS.put("demo.result.back", "返回列表");
+        DEFAULTS.put("demo.result.hint", "大状态图标（AstIcon 圆环字形复用）+ 标题 + 副标题 + 操作钮区（居中横排）；四型固定映射 SUCCESS/WARNING/ERROR/INFO（自定义图标走 setIcon）；Element/AntD 对齐的流程收口反馈页");
+        DEFAULTS.put("demo.result.print", "打印工单");
+        DEFAULTS.put("demo.result.retry", "重试");
+        DEFAULTS.put("demo.result.section", "结果页（成功 / 失败 · 报工完成与提交失败的标准收口——大图标 + 标题 + 操作钮）");
         DEFAULTS.put("demo.richtip.cmd", "命令面板");
         DEFAULTS.put("demo.richtip.cmd-desc", "Ctrl + Shift + P 打开，输入命令名快速执行");
         DEFAULTS.put("demo.richtip.save-desc", "Ctrl + S 保存当前文档到本地");
@@ -2734,6 +2741,12 @@ public final class AstMessages {
         "table.accessible.name",
     };
 
+    /** i18n 批 53 新增键（7；2026-10-11 批四十五 AstResult 结果页：component/keywords/section/hint + 三钮文案）。 */
+    private static final String[] BATCH53_KEYS = {
+        "demo.component.result", "demo.keywords.result", "demo.result.section", "demo.result.hint",
+        "demo.result.print", "demo.result.back", "demo.result.retry",
+    };
+
     private static final String[] BATCH40_KEYS = {
         "demo.component.iqc", "demo.keywords.iqc",
         "demo.iqc.section", "demo.iqc.hint",
@@ -3436,6 +3449,9 @@ public final class AstMessages {
         for (String k : BATCH52_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 52 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH53_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 53 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -3595,6 +3611,9 @@ public final class AstMessages {
         }
         for (String k : BATCH52_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 52 键不得为空串: " + k;
+        }
+        for (String k : BATCH53_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 53 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {

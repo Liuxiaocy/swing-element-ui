@@ -112,6 +112,7 @@ import org.swelement.ui.AstQrCode;
 import org.swelement.ui.AstRadarChart;
 import org.swelement.ui.AstRadio;
 import org.swelement.ui.AstRate;
+import org.swelement.ui.AstResult;
 import org.swelement.ui.AstRichTooltip;
 import org.swelement.ui.AstRichTooltipManager;
 import org.swelement.ui.AstRow;
@@ -191,7 +192,7 @@ import java.util.function.Supplier;
  * {@link Entry} = {英文类名（导航键）, 中文显示名, 关键词, Supplier&lt;JComponent&gt; 示例工厂
  * [, String codeSample 示例代码片段（试点组件）]}。
  * 菜单/概览网格/详情页标题显示中文组件名（按钮、输入框、级联选择器……）。
- * 覆盖 ui 包全部 91 个公开组件（71 widget + 20 图表，图表页恢复自退役 AstChartDemo——
+ * 覆盖 ui 包全部 92 个公开组件（72 widget + 20 图表，图表页恢复自退役 AstChartDemo——
  * 暗色图表批 T3；MES 扩展批新增 SPC 控制图/帕累托/晶圆图/甘特与描述列表/上传/
  * 右键菜单/扫码框/动态表单/向导/报警面板/列表页；
  * AstTableColumn / AstTableModel 等模型支撑类
@@ -219,9 +220,9 @@ public class ComponentShowcase {
     // ==================== 注册表 ====================
 
     /** 注册表条目数下限（验收硬指标：≥ ui 包公开组件数）。 */
-    static final int MIN_REGISTRY = 91;
+    static final int MIN_REGISTRY = 92;
 
-    /** 覆盖核对清单：ui 包全部公开组件（91 项 = 71 widget + 20 图表）。 */
+    /** 覆盖核对清单：ui 包全部公开组件（92 项 = 72 widget + 20 图表）。 */
     static final String[] EXPECTED_COMPONENTS = { "AstStatistic",
             // 基础组件
             "AstButton", "AstIcon", "AstStyledLabel", "AstTag", "AstDivider", "AstCard",
@@ -243,7 +244,7 @@ public class ComponentShowcase {
             // 其他（批三十二：水印 / 批三十九：新手引导）
             "AstWatermark", "AstTour",
             // 反馈
-            "AstAlert", "AstMessage", "AstNotification", "AstMessageBox", "AstDialog",
+            "AstAlert", "AstMessage", "AstResult", "AstNotification", "AstMessageBox", "AstDialog",
             "AstDrawer", "AstLoading", "AstSkeleton", "AstProgressOverlay", "AstPopover", "AstTooltip",
             "AstRichTooltip",
             // 反馈（MES 扩展批：报警面板）
@@ -817,6 +818,9 @@ public class ComponentShowcase {
                 new Supplier<JComponent>() { public JComponent get() { return demoGantt(); } });
 
         // ---------- 反馈 ----------
+                // 批四十五：结果页（Element 对齐——流程收口反馈）
+        reg(CAT_FEEDBACK, "AstResult", AstMessages.get("demo.component.result"), AstMessages.get("demo.keywords.result"),
+                new Supplier<JComponent>() { public JComponent get() { return demoResult(); } });
         reg(CAT_FEEDBACK, "AstAlert", AstMessages.get("demo.component.alert"), AstMessages.get("demo.keywords.alert"),
                 new Supplier<JComponent>() { public JComponent get() { return demoAlert(); } });
         reg(CAT_FEEDBACK, "AstMessage", AstMessages.get("demo.component.message"), AstMessages.get("demo.keywords.message"),
@@ -5444,6 +5448,27 @@ public class ComponentShowcase {
      * 三检验项目逐项判定（可改判）、结论建议实时刷新（待检/合格/不合格）、任一不合格
      * 时「让步接收」可用、全判后提交（回调 + 全卡锁定）。
      */
+    private static JComponent demoResult() {
+        JPanel p = vstack();
+        p.add(caption(AstMessages.get("demo.result.section")));
+        // 报工完成（SUCCESS + 副标题 + 双钮）
+        final AstResult ok = new AstResult(AstResult.Type.SUCCESS, "报工完成");
+        ok.setSubtitle("工单 WO-2601-001 · 产量 500 件 · 直通率 98.2%");
+        ok.addAction(new AstButton(AstMessages.get("demo.result.print"), AstButton.Type.PRIMARY, false));
+        ok.addAction(new AstButton(AstMessages.get("demo.result.back"), AstButton.Type.DEFAULT, false));
+        // 提交失败（ERROR + 重试）
+        final AstResult fail = new AstResult(AstResult.Type.ERROR, "提交失败");
+        fail.setSubtitle("网络中断 · 已保留本地草稿");
+        fail.addAction(new AstButton(AstMessages.get("demo.result.retry"), AstButton.Type.PRIMARY, false));
+        JPanel duo = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 24, 8));
+        duo.setOpaque(false);
+        duo.add(fixed(ok, 360, 280));
+        duo.add(fixed(fail, 360, 280));
+        p.add(row(null, duo));
+        p.add(row(null, lbl(AstMessages.get("demo.result.hint"))));
+        return p;
+    }
+
     private static JComponent demoTour() {
         JPanel p = vstack();
         p.add(caption(AstMessages.get("demo.tour.section")));
