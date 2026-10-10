@@ -137,6 +137,7 @@ import org.swelement.ui.AstTableColumn;
 import org.swelement.ui.AstTableModel;
 import org.swelement.ui.AstTabs;
 import org.swelement.ui.AstTag;
+import org.swelement.ui.AstTour;
 import org.swelement.ui.AstTextArea;
 import org.swelement.ui.AstTimePicker;
 import org.swelement.ui.AstTimeline;
@@ -190,7 +191,7 @@ import java.util.function.Supplier;
  * {@link Entry} = {英文类名（导航键）, 中文显示名, 关键词, Supplier&lt;JComponent&gt; 示例工厂
  * [, String codeSample 示例代码片段（试点组件）]}。
  * 菜单/概览网格/详情页标题显示中文组件名（按钮、输入框、级联选择器……）。
- * 覆盖 ui 包全部 90 个公开组件（70 widget + 20 图表，图表页恢复自退役 AstChartDemo——
+ * 覆盖 ui 包全部 91 个公开组件（71 widget + 20 图表，图表页恢复自退役 AstChartDemo——
  * 暗色图表批 T3；MES 扩展批新增 SPC 控制图/帕累托/晶圆图/甘特与描述列表/上传/
  * 右键菜单/扫码框/动态表单/向导/报警面板/列表页；
  * AstTableColumn / AstTableModel 等模型支撑类
@@ -218,9 +219,9 @@ public class ComponentShowcase {
     // ==================== 注册表 ====================
 
     /** 注册表条目数下限（验收硬指标：≥ ui 包公开组件数）。 */
-    static final int MIN_REGISTRY = 90;
+    static final int MIN_REGISTRY = 91;
 
-    /** 覆盖核对清单：ui 包全部公开组件（90 项 = 70 widget + 20 图表）。 */
+    /** 覆盖核对清单：ui 包全部公开组件（91 项 = 71 widget + 20 图表）。 */
     static final String[] EXPECTED_COMPONENTS = { "AstStatistic",
             // 基础组件
             "AstButton", "AstIcon", "AstStyledLabel", "AstTag", "AstDivider", "AstCard",
@@ -239,8 +240,8 @@ public class ComponentShowcase {
             "AstDescriptions", "AstUpload", "AstListPage",
             // 数据展示（MES 扩展批二十六：条码 / 批二十七：二维码）
             "AstBarcode", "AstQrCode",
-            // 其他（批三十二：水印——包装式装饰容器）
-            "AstWatermark",
+            // 其他（批三十二：水印 / 批三十九：新手引导）
+            "AstWatermark", "AstTour",
             // 反馈
             "AstAlert", "AstMessage", "AstNotification", "AstMessageBox", "AstDialog",
             "AstDrawer", "AstLoading", "AstSkeleton", "AstProgressOverlay", "AstPopover", "AstTooltip",
@@ -870,6 +871,9 @@ public class ComponentShowcase {
         // ---------- 其他 ----------
         reg(CAT_OTHER, "AstEmpty", AstMessages.get("demo.component.empty"), AstMessages.get("demo.keywords.empty"),
                 new Supplier<JComponent>() { public JComponent get() { return demoEmpty(); } });
+        // 批三十九：新手引导（步骤化遮罩高亮）
+        reg(CAT_OTHER, "AstTour", AstMessages.get("demo.component.tour"), AstMessages.get("demo.keywords.tour"),
+                new Supplier<JComponent>() { public JComponent get() { return demoTour(); } });
         // 批三十二：水印（包装式装饰容器——Element/AntD 对齐补缺）
         reg(CAT_OTHER, "AstWatermark", AstMessages.get("demo.component.watermark"), AstMessages.get("demo.keywords.watermark"),
                 new Supplier<JComponent>() { public JComponent get() { return demoWatermark(); } });
@@ -5440,6 +5444,34 @@ public class ComponentShowcase {
      * 三检验项目逐项判定（可改判）、结论建议实时刷新（待检/合格/不合格）、任一不合格
      * 时「让步接收」可用、全判后提交（回调 + 全卡锁定）。
      */
+    private static JComponent demoTour() {
+        JPanel p = vstack();
+        p.add(caption(AstMessages.get("demo.tour.section")));
+        // 三个伪目标（真实场景 = 页面组件）+ 开始钮启动引导
+        final AstTag t1 = new AstTag("目标一 · 筛选区", AstTag.Type.INFO, false);
+        final AstTag t2 = new AstTag("目标二 · 工单表", AstTag.Type.PRIMARY, false);
+        final AstTag t3 = new AstTag("目标三 · 导出组", AstTag.Type.SUCCESS, false);
+        JPanel targets = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 16, 8));
+        targets.setOpaque(false);
+        targets.add(t1);
+        targets.add(t2);
+        targets.add(t3);
+        final AstTour tour = new AstTour(
+                new AstTour.TourStep(t1, "筛选", "按产线 / 日期过滤工单列表"),
+                new AstTour.TourStep(t2, "工单表", "双击行进入工单详情"),
+                new AstTour.TourStep(t3, "导出", "CSV / TSV / Excel / HTML / 打印五路导出"));
+        AstButton start = new AstButton(AstMessages.get("demo.tour.start"), AstButton.Type.PRIMARY, false);
+        start.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                // 从事件源按钮向上取本演示页 RootPane（遮罩换装 glassPane）
+                tour.start(javax.swing.SwingUtilities.getRootPane((java.awt.Component) e.getSource()));
+            }
+        });
+        p.add(row(null, targets));
+        p.add(row(null, start, lbl(AstMessages.get("demo.tour.hint"))));
+        return p;
+    }
+
     private static JComponent demoWatermark() {
         JPanel p = vstack();
         p.add(caption(AstMessages.get("demo.watermark.section")));

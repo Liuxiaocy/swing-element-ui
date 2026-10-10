@@ -509,6 +509,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.table", "表格");
         DEFAULTS.put("demo.component.tabs", "标签页");
         DEFAULTS.put("demo.component.tag", "标签");
+        DEFAULTS.put("demo.component.tour", "新手引导");
         DEFAULTS.put("demo.component.textarea", "多行输入框");
         DEFAULTS.put("demo.component.time-picker", "时间选择器");
         DEFAULTS.put("demo.component.timeline", "时间线");
@@ -1021,6 +1022,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.table", "table 表格 data grid 列");
         DEFAULTS.put("demo.keywords.tabs", "tabs 标签页 选项卡 vertical");
         DEFAULTS.put("demo.keywords.tag", "tag 标签 closable plain");
+        DEFAULTS.put("demo.keywords.tour", "tour 引导 新手引导 onboarding 遮罩 高亮 步骤");
         DEFAULTS.put("demo.keywords.textarea", "textarea 多行输入 文本域");
         DEFAULTS.put("demo.keywords.time-picker", "time picker 时间选择 seconds");
         DEFAULTS.put("demo.keywords.timeline", "timeline 时间线 活动");
@@ -1708,6 +1710,9 @@ public final class AstMessages {
         DEFAULTS.put("demo.trace.step-3", "OP40 精镗");
         DEFAULTS.put("demo.trace.step-4", "OP50 终检");
         DEFAULTS.put("demo.trace.step-5", "OP60 入库");
+        DEFAULTS.put("demo.tour.hint", "start(RootPane) 换装 glassPane：半透明暗幕 + 目标周界圆角镂空 + 洞旁说明卡（标题/描述/步号 + 上一步/下一步/完成）；引导期鼠标全拦截（防误操作）；end() 还原 glassPane 并触发完成回调");
+        DEFAULTS.put("demo.tour.section", "新手引导（步骤化遮罩高亮 · 暗幕镂空 + 说明卡导航 · 91 组件演示页的首次使用引导）");
+        DEFAULTS.put("demo.tour.start", "开始引导");
         DEFAULTS.put("demo.transfer.item-api", "接口定义");
         DEFAULTS.put("demo.transfer.item-deploy", "部署脚本");
         DEFAULTS.put("demo.transfer.item-design", "设计稿");
@@ -2021,6 +2026,10 @@ public final class AstMessages {
         DEFAULTS.put("trace.placeholder", "输入批次号查看谱系");
         DEFAULTS.put("trace.step.unit", "步骤 {0}");
         DEFAULTS.put("trace.timeline.empty", "暂无工序时间线");
+        DEFAULTS.put("tour.btn-done", "完成");
+        DEFAULTS.put("tour.btn-next", "下一步");
+        DEFAULTS.put("tour.btn-prev", "上一步");
+        DEFAULTS.put("tour.step-of", "{0}/{1}");
         DEFAULTS.put("transfer.empty", "无数据");
         DEFAULTS.put("transfer.title.left", "列表");
         DEFAULTS.put("transfer.title.right", "已选");
@@ -2706,6 +2715,17 @@ public final class AstMessages {
     private static final String[] BATCH49_KEYS = {
         "demo.component.bullet-chart", "demo.keywords.bullet-chart",
         "demo.bulletchart.section", "demo.bulletchart.hint",
+    };
+
+    /** i18n 批 50 新增键（4；2026-10-10 批三十九 AstTour 新手引导：三导航钮 + 步号）。 */
+    private static final String[] BATCH50_KEYS = {
+        "tour.btn-prev", "tour.btn-next", "tour.btn-done", "tour.step-of",
+    };
+
+    /** i18n 批 51 新增键（5；2026-10-10 批三十九 demo：新手引导演示节）。 */
+    private static final String[] BATCH51_KEYS = {
+        "demo.component.tour", "demo.keywords.tour",
+        "demo.tour.section", "demo.tour.hint", "demo.tour.start",
     };
 
     private static final String[] BATCH40_KEYS = {
@@ -3401,6 +3421,12 @@ public final class AstMessages {
         for (String k : BATCH49_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 49 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH50_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 50 键三包应齐落, 缺失: " + k;
+        }
+        for (String k : BATCH51_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 51 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -3551,6 +3577,12 @@ public final class AstMessages {
         }
         for (String k : BATCH49_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 49 键不得为空串: " + k;
+        }
+        for (String k : BATCH50_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 50 键不得为空串: " + k;
+        }
+        for (String k : BATCH51_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 51 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {

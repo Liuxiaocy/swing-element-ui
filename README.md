@@ -185,6 +185,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | Upload 附件上传面板 | [文档](docs/components/upload.md) | — |
 | WaferMap 晶圆图 | [文档](docs/components/wafermap.md) | Showcase·图表 |
 | Watermark 水印 | [文档](docs/components/watermark.md) | Showcase·其他 |
+| Tour 新手引导 | [文档](docs/components/tour.md) | Showcase·其他 |
 | WaterfallChart 瀑布图 | [文档](docs/components/waterfallchart.md) | Showcase·图表 |
 | Wizard 向导 | [文档](docs/components/wizard.md) | — |
 | WorkOrderReportPage 工单报工台 | [文档](docs/components/workorderreportpage.md) | Showcase·聚合组件 |
