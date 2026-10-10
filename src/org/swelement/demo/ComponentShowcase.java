@@ -84,6 +84,7 @@ import org.swelement.ui.AstDrawer;
 import org.swelement.ui.AstDropdown;
 import org.swelement.ui.AstDynamicForm;
 import org.swelement.ui.AstEmpty;
+import org.swelement.ui.AstFloatButton;
 import org.swelement.ui.AstFloatField;
 import org.swelement.ui.AstForm;
 import org.swelement.ui.AstFunnel;
@@ -192,7 +193,7 @@ import java.util.function.Supplier;
  * {@link Entry} = {英文类名（导航键）, 中文显示名, 关键词, Supplier&lt;JComponent&gt; 示例工厂
  * [, String codeSample 示例代码片段（试点组件）]}。
  * 菜单/概览网格/详情页标题显示中文组件名（按钮、输入框、级联选择器……）。
- * 覆盖 ui 包全部 92 个公开组件（72 widget + 20 图表，图表页恢复自退役 AstChartDemo——
+ * 覆盖 ui 包全部 93 个公开组件（73 widget + 20 图表，图表页恢复自退役 AstChartDemo——
  * 暗色图表批 T3；MES 扩展批新增 SPC 控制图/帕累托/晶圆图/甘特与描述列表/上传/
  * 右键菜单/扫码框/动态表单/向导/报警面板/列表页；
  * AstTableColumn / AstTableModel 等模型支撑类
@@ -220,9 +221,9 @@ public class ComponentShowcase {
     // ==================== 注册表 ====================
 
     /** 注册表条目数下限（验收硬指标：≥ ui 包公开组件数）。 */
-    static final int MIN_REGISTRY = 92;
+    static final int MIN_REGISTRY = 93;
 
-    /** 覆盖核对清单：ui 包全部公开组件（92 项 = 72 widget + 20 图表）。 */
+    /** 覆盖核对清单：ui 包全部公开组件（93 项 = 73 widget + 20 图表）。 */
     static final String[] EXPECTED_COMPONENTS = { "AstStatistic",
             // 基础组件
             "AstButton", "AstIcon", "AstStyledLabel", "AstTag", "AstDivider", "AstCard",
@@ -255,7 +256,7 @@ public class ComponentShowcase {
             // 导航（MES 扩展批：右键菜单 / 向导）
             "AstContextMenu", "AstWizard",
             // 其他
-            "AstEmpty", "AstCloseButton",
+            "AstEmpty", "AstCloseButton", "AstFloatButton",
             // 图表组件（数据可视化 V4-V7；暗色图表批 T3 入册）
             "AstBarChart", "AstLineChart", "AstPieChart", "AstScatterChart", "AstRadarChart",
             "AstBoxPlotChart", "AstCandlestickChart", "AstWaterfallChart", "AstFunnel", "AstGauge", "AstBulletChart",
@@ -881,6 +882,9 @@ public class ComponentShowcase {
         // 批三十二：水印（包装式装饰容器——Element/AntD 对齐补缺）
         reg(CAT_OTHER, "AstWatermark", AstMessages.get("demo.component.watermark"), AstMessages.get("demo.keywords.watermark"),
                 new Supplier<JComponent>() { public JComponent get() { return demoWatermark(); } });
+                // 批四十六：悬浮按钮（AntD FloatButton 对齐）
+        reg(CAT_OTHER, "AstFloatButton", AstMessages.get("demo.component.float-button"), AstMessages.get("demo.keywords.float-button"),
+                new Supplier<JComponent>() { public JComponent get() { return demoFloatButton(); } });
         reg(CAT_OTHER, "AstCloseButton", AstMessages.get("demo.component.close-button"), AstMessages.get("demo.keywords.close-button"),
                 new Supplier<JComponent>() { public JComponent get() { return demoCloseButton(); } });
 
@@ -5448,6 +5452,40 @@ public class ComponentShowcase {
      * 三检验项目逐项判定（可改判）、结论建议实时刷新（待检/合格/不合格）、任一不合格
      * 时「让步接收」可用、全判后提交（回调 + 全卡锁定）。
      */
+    private static JComponent demoFloatButton() {
+        JPanel p = vstack();
+        p.add(caption(AstMessages.get("demo.floatbutton.section")));
+        final javax.swing.JTextArea area = new javax.swing.JTextArea(12, 44);
+        area.setEditable(false);
+        area.setText(AstMessages.get("demo.floatbutton.lorem"));
+        final javax.swing.JScrollPane sp = new javax.swing.JScrollPane(area);
+        final AstFloatButton top = new AstFloatButton(AstIcon.Type.CARET_UP,
+                AstMessages.get("demo.floatbutton.top"));
+        top.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                sp.getVerticalScrollBar().setValue(0);
+            }
+        });
+        final AstFloatButton add = new AstFloatButton(AstIcon.Type.PLUS,
+                AstMessages.get("demo.floatbutton.new-wo"));
+        // 悬浮层：JLayeredPane 上层放钮、下层滚动内容（角位 Absolute 定位由宿主承担）
+        final javax.swing.JLayeredPane layers = new javax.swing.JLayeredPane();
+        layers.setPreferredSize(new java.awt.Dimension(560, 240));
+        layers.add(sp, javax.swing.JLayeredPane.DEFAULT_LAYER);
+        layers.add(top, Integer.valueOf(100));
+        layers.add(add, Integer.valueOf(100));
+        layers.addComponentListener(new java.awt.event.ComponentAdapter() {
+            public void componentResized(java.awt.event.ComponentEvent e) {
+                sp.setBounds(12, 12, layers.getWidth() - 24, layers.getHeight() - 24);
+                top.setBounds(layers.getWidth() - 52, layers.getHeight() - 52, 40, 40);
+                add.setBounds(layers.getWidth() - 100, layers.getHeight() - 52, 40, 40);
+            }
+        });
+        p.add(row(null, fixed(layers, 560, 240)));
+        p.add(row(null, lbl(AstMessages.get("demo.floatbutton.hint"))));
+        return p;
+    }
+
     private static JComponent demoResult() {
         JPanel p = vstack();
         p.add(caption(AstMessages.get("demo.result.section")));

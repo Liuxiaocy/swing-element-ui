@@ -449,6 +449,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.dropdown", "下拉菜单");
         DEFAULTS.put("demo.component.dynamic-form", "动态表单");
         DEFAULTS.put("demo.component.empty", "空状态");
+        DEFAULTS.put("demo.component.float-button", "悬浮按钮");
         DEFAULTS.put("demo.component.float-field", "浮动标签输入框");
         DEFAULTS.put("demo.component.form", "表单");
         DEFAULTS.put("demo.component.formdialog", "弹窗表单");
@@ -694,6 +695,11 @@ public final class AstMessages {
         DEFAULTS.put("demo.filter.reset", "重置");
         DEFAULTS.put("demo.filter.search", "查询");
         DEFAULTS.put("demo.filter.status", "状态");
+        DEFAULTS.put("demo.floatbutton.hint", "40px 圆形 primary 底 + 白图标（AstIcon 复用）；hover 放大 1.08 + 影深（animBase 通道，全局禁用直落终值）；本件只画与交互——角位 Absolute 定位由宿主承担（demo 用 JLayeredPane 实例）");
+        DEFAULTS.put("demo.floatbutton.lorem", "滚动内容示例。\n批次 LOT-2609-118 已入库。\n工序五 终检合格。\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n底部");
+        DEFAULTS.put("demo.floatbutton.new-wo", "新建工单");
+        DEFAULTS.put("demo.floatbutton.section", "悬浮按钮（回到顶部 / 快捷动作 · AntD FloatButton 对齐——悬浮层角位锚定）");
+        DEFAULTS.put("demo.floatbutton.top", "回到顶部");
         DEFAULTS.put("demo.float-field.clear", "清除错误");
         DEFAULTS.put("demo.float-field.disabled-hint", "禁用后不可编辑");
         DEFAULTS.put("demo.float-field.email", "请输入邮箱");
@@ -963,6 +969,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.dropdown", "dropdown 下拉菜单");
         DEFAULTS.put("demo.keywords.dynamic-form", "dynamic form 动态表单 schema 检点 spec 校验");
         DEFAULTS.put("demo.keywords.empty", "empty 空状态 无数据");
+        DEFAULTS.put("demo.keywords.float-button", "float button 悬浮按钮 回到顶部 快捷动作 浮动");
         DEFAULTS.put("demo.keywords.float-field", "float field 浮动标签输入");
         DEFAULTS.put("demo.keywords.form", "form 表单 校验 validate rule");
         DEFAULTS.put("demo.keywords.formdialog", "form dialog 弹窗表单 校验 提交 异步 回填 保窗");
@@ -2747,6 +2754,12 @@ public final class AstMessages {
         "demo.result.print", "demo.result.back", "demo.result.retry",
     };
 
+    /** i18n 批 54 新增键（7；2026-10-11 批四十六 AstFloatButton：component/keywords/section/hint + 两钮文案 + 滚动示例文）。 */
+    private static final String[] BATCH54_KEYS = {
+        "demo.component.float-button", "demo.keywords.float-button", "demo.floatbutton.section", "demo.floatbutton.hint",
+        "demo.floatbutton.top", "demo.floatbutton.new-wo", "demo.floatbutton.lorem",
+    };
+
     private static final String[] BATCH40_KEYS = {
         "demo.component.iqc", "demo.keywords.iqc",
         "demo.iqc.section", "demo.iqc.hint",
@@ -3452,6 +3465,9 @@ public final class AstMessages {
         for (String k : BATCH53_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 53 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH54_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 54 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -3614,6 +3630,9 @@ public final class AstMessages {
         }
         for (String k : BATCH53_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 53 键不得为空串: " + k;
+        }
+        for (String k : BATCH54_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 54 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {

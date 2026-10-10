@@ -125,6 +125,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | Dropdown 下拉菜单 | [文档](docs/components/dropdown.md) | — |
 | DynamicForm 动态表单 | [文档](docs/components/dynamicform.md) | — |
 | FilterBar 声明式筛选条 | [文档](docs/components/crudpage.md)（FilterBar 联动节） | Showcase·聚合组件 |
+| FloatButton 悬浮按钮 | [文档](docs/components/floatbutton.md) | Showcase·其他 |
 | Funnel 漏斗图 | [文档](docs/components/funnel.md) | Showcase·图表 |
 | Form 表单 | [文档](docs/components/form.md) | Showcase·表单 |
 | FormDialog 弹窗表单 | [文档](docs/components/formdialog.md) | Showcase·聚合组件 |
