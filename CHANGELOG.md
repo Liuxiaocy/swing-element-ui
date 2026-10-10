@@ -5,6 +5,8 @@
 ---
 
 ## [未发布]
+- **feat(framework,ui): 批三十四 HTML 报表导出——导出家族第五路，CSV/TSV/Excel/HTML/打印五路齐整（2026-10-10，三门禁全绿）**：① **`TableExportUtil.writeHtml(File, title, headers, cells)`**：自包含 HTML5——meta charset 中文直开、内联样式（无外链依赖）、@media print 打印友好；标题双重转义入 title/h2；数字单元格右对齐 class（asPureNumber 同口径分派）；行级流式。② **`AstTable.exportHtml(File, boolean)`**：与 exportCsv/exportExcel 双口径完全一致（false=当前视图/true=全量跨页）。③ **测试三链**：selfCheck selfCheckHtml（骨架/转义/class 分派/文档闭合）+ JUnit 2 用例（59→61）。④ 文档：table.md 导出节补片段 + README Table 行改口五路。验证：build.bat BUILD OK + run-checks.bat ALL 183 CHECKS PASSED + run-tests.bat 61 tests。
+
 - **feat(ui,demo): 批三十三 AstBulletChart 子弹图——第 20 图：KPI 目标 vs 实际 vs 区间带（2026-10-10，三门禁全绿）**：每行一指标——定性区间带（fillBlank/fillBase 交替弱色阶）+ 实际值粗条（primary 自量程下限起）+ 目标值竖线标记（danger 2px 超带高）。① **数据契约**：`BulletRow` 链式不可变——标签非空 / min<max / 分界升序且在开区间内，构造期 IAE；actual/target 渲染钳制 [min,max]（AstGauge 同口径）。② **几何**：行高 44 / 标签列 110（省略号截断）/ 条厚 14 / 数值右置（整数无小数一位小数 + 单位后缀）/ 首选 460×(行×44+8)；xOf/rowCenterY 包私有供自检锚。③ **自检**：BulletRow IAE 家族（标签/min≥max/分界越域/非升序）/ setRows IAE / 钳制与线性映射（中点 ±1px）/ 首选尺寸公式 / 数值格式 / 双主题渲染烟雾（实际条像素 + 目标线宽度与 x 落位 ±1px + 区间带存在）——首跑即绿。④ **消费方**：demo 图表节（OEE/FPY/产出/能耗四行实景——能耗演示「低于目标为好」的目标线语义）+ i18n 批 49（四键三包）+ bulletchart.md（DocSnippetCheck 真编译 112 篇）+ README 图表行 + EXPECTED 89→90（20 图表）+ 门禁 182→**183**。验证：build.bat BUILD OK + run-checks.bat ALL 183 CHECKS PASSED + run-tests.bat 59 tests。
 
 

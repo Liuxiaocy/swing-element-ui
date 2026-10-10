@@ -1343,6 +1343,21 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
     }
 
     /**
+     * HTML 报表导出（导出家族第五路，批三十四）：自包含 HTML5（charset 中文直开 +
+     * 内联样式 + 打印友好）。
+     *
+     * @param out     目标文件（建议 .html 扩展名）
+     * @param allRows true = 全量视图（跨页）；false = 当前视图
+     * @return 目标文件
+     * @throws java.io.IOException 写入失败
+     */
+    public java.io.File exportHtml(java.io.File out, boolean allRows) throws java.io.IOException {
+        org.swelement.framework.util.TableExportUtil.writeHtml(
+            out, null, leafTitles(), allRows ? exportCellsAllRows() : exportCells());
+        return out;
+    }
+
+    /**
      * 生成当前视图的 TSV 文本（剪贴板口径，见 {@link #copyTsvToClipboard()}）。
      * <b>分页口径</b>：分页开启时 = 当前页（与 {@link #exportCsv(java.io.File)} 同口径）；
      * 全量落盘用 {@link #exportTsv(java.io.File, boolean)}。

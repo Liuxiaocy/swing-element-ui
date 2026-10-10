@@ -64,6 +64,36 @@ public class TableExportUtilTest {
         assertEquals("a b\tc  d\tok", lines[1]);   // CR、LF 各替换一个空格（逐字符口径，CRLF→两空格）
     }
 
+    /** 批三十四 writeHtml：自包含骨架（DOCTYPE/charset/标题转义/thead）。 */
+    @org.junit.Test
+    public void htmlSkeleton() throws Exception {
+        java.io.File f = java.io.File.createTempFile("swe-html", ".html");
+        f.deleteOnExit();
+        TableExportUtil.writeHtml(f, "报表<T>", headers("h1", "h2"),
+                rows(new java.util.ArrayList<String>(java.util.Arrays.asList("a", "b"))));
+        String t = new String(java.nio.file.Files.readAllBytes(f.toPath()),
+                java.nio.charset.StandardCharsets.UTF_8);
+        org.junit.Assert.assertTrue(t.startsWith("<!DOCTYPE html>"));
+        org.junit.Assert.assertTrue(t.contains("<meta charset=\"UTF-8\">"));
+        org.junit.Assert.assertTrue(t.contains("<title>报表&lt;T&gt;</title>"));
+        org.junit.Assert.assertTrue(t.contains("<th>h1</th>"));
+        org.junit.Assert.assertTrue(t.trim().endsWith("</html>"));
+    }
+
+    /** 批三十四 writeHtml：转义 + 数字右对齐 class 分派。 */
+    @org.junit.Test
+    public void htmlEscapeAndNumberClass() throws Exception {
+        java.io.File f = java.io.File.createTempFile("swe-html", ".html");
+        f.deleteOnExit();
+        TableExportUtil.writeHtml(f, null, headers("A", "B"),
+                rows(new java.util.ArrayList<String>(java.util.Arrays.asList("x<y & z", "42"))));
+        String t = new String(java.nio.file.Files.readAllBytes(f.toPath()),
+                java.nio.charset.StandardCharsets.UTF_8);
+        org.junit.Assert.assertTrue(t.contains("<td>x&lt;y &amp; z</td>"));
+        org.junit.Assert.assertTrue(t.contains("<td class=\"num\">42</td>"));
+        org.junit.Assert.assertFalse(t.contains("title>报表"));
+    }
+
     /** 批二十二 writeTsv：与 toTsv 落盘字节完全一致（流式与文本口径同源）。 */
     @Test
     public void writeTsvMatchesToTsv() throws IOException {

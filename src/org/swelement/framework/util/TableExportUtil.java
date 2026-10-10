@@ -152,6 +152,52 @@ public final class TableExportUtil {
         return out;
     }
 
+    /**
+     * HTML 报表导出（导出家族第五路）：自包含 HTML5——&lt;meta charset&gt; 保证中文直开、
+     * 内联样式（无外链）、浏览器打印友好（Ctrl+P 即打印预览）。数字单元格右对齐
+     * （asPureNumber 同口径分派）。行级流式（writeTsv 同款口径）。
+     *
+     * @param out     目标文件（建议 .html 扩展名）
+     * @param title   页标题（escape 后入 &lt;title&gt; 与 &lt;h2&gt;；null 归一空串）
+     * @param headers 表头
+     * @param cells   数据行
+     * @return 目标文件
+     * @throws IOException 写入失败
+     */
+    public static File writeHtml(File out, String title, List<String> headers, List<List<String>> cells) throws IOException {
+        if (out == null) throw new IllegalArgumentException("out must not be null");
+        validate(headers, cells);
+        String safeTitle = xmlEscape(title == null ? "" : title);
+        try (Writer w = new BufferedWriter(new OutputStreamWriter(
+                new FileOutputStream(out), "UTF-8"))) {
+            w.write("<!DOCTYPE html>\r\n");
+            w.write("<html lang=\"zh-CN\"><head><meta charset=\"UTF-8\">");
+            w.write("<title>" + safeTitle + "</title>");
+            w.write("<style>body{font-family:system-ui,sans-serif;margin:24px;");
+            w.write("color:#303133}table{border-collapse:collapse;width:100%}");
+            w.write("th,td{border:1px solid #dcdfe6;padding:6px 10px;text-align:left}");
+            w.write("th{background:#f2f3f5}td.num{text-align:right}");
+            w.write("h2{font-size:18px;margin:0 0 16px}");
+            w.write("@media print{body{margin:8mm}}</style></head><body>\r\n");
+            w.write("<h2>" + safeTitle + "</h2>\r\n<table>\r\n<thead><tr>");
+            for (String h : headers) {
+                w.write("<th>" + xmlEscape(h) + "</th>");
+            }
+            w.write("</tr></thead>\r\n<tbody>\r\n");
+            for (List<String> row : cells) {
+                w.write("<tr>");
+                for (String v : row) {
+                    String s = v == null ? "" : v;
+                    String cls = asPureNumber(s) != null ? " class=\"num\"" : "";
+                    w.write("<td" + cls + ">" + xmlEscape(s) + "</td>");
+                }
+                w.write("</tr>\r\n");
+            }
+            w.write("</tbody>\r\n</table>\r\n</body></html>");
+        }
+        return out;
+    }
+
     /** XML 转义（&amp; &lt; &gt; &quot; &apos;——文本/属性双安全；XML 1.0 非法控制字符静默清洗）。 */
     static String xmlEscape(String s) {
         StringBuilder sb = new StringBuilder(s.length() + 16);
@@ -326,5 +372,24 @@ public final class TableExportUtil {
         assert asPureNumber("CNC") == null : "非数字文本";
         writeExcelML(out, h, new java.util.ArrayList<List<String>>());   // 空数据合法（仅表头）
     }
-    public static void main(String[] args) throws IOException { selfCheck(); selfCheckExcelML(); }
+    /** HTML 导出自检（批三十四）：骨架（DOCTYPE/charset/title/h2/thead/tbody）/ 转义 / 数字 class 分派。 */
+    private static void selfCheckHtml() throws IOException {
+        File f = File.createTempFile("swe-html", ".html");
+        f.deleteOnExit();
+        writeHtml(f, "报表<T>", java.util.Arrays.asList("h1", "h2"), java.util.Arrays.asList(
+                java.util.Arrays.asList("a<b", "42"), java.util.Arrays.asList("中&文", "x")));
+        String t2 = new String(java.nio.file.Files.readAllBytes(f.toPath()),
+                java.nio.charset.StandardCharsets.UTF_8);
+        assert t2.startsWith("<!DOCTYPE html>") : "DOCTYPE 首行";
+        assert t2.contains("<meta charset=\"UTF-8\">") : "charset meta";
+        assert t2.contains("<title>报表&lt;T&gt;</title>") : "标题转义";
+        assert t2.contains("<th>h1</th>") && t2.contains("<th>h2</th>") : "表头";
+        assert t2.contains("<td>a&lt;b</td>") : "单元格转义";
+        assert t2.contains("<td class=\"num\">42</td>") : "数字右对齐 class";
+        assert t2.contains("中&amp;文") : "中文与实体转义";
+        assert t2.trim().endsWith("</html>") : "文档闭合";
+        System.out.println("TableExportUtil HTML self-check OK");
+    }
+
+    public static void main(String[] args) throws IOException { selfCheck(); selfCheckExcelML(); selfCheckHtml(); }
 }
