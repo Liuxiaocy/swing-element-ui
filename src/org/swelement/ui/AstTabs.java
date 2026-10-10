@@ -384,6 +384,17 @@ public class AstTabs extends AstAbstractComponent {
      */
     public int getSelectedIndex() { return selected; }
 
+    /** M3-14 无障碍基础（批四十回填）：语义名 = 选中页签名（每次取用即刷新——选择动态）。 */
+    @Override
+    public javax.accessibility.AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new javax.swing.JComponent.AccessibleJComponent() { };
+        }
+        accessibleContext.setAccessibleName(selected >= 0 && selected < titles.size()
+                ? titles.get(selected) : null);
+        return accessibleContext;
+    }
+
     /**
      * 获取当前选中的标签标题。
      *
@@ -737,6 +748,8 @@ public class AstTabs extends AstAbstractComponent {
 
         tabs.setSelectedIndex(1);
         assert tabs.getSelectedIndex() == 1 : "switched to 1";
+        assert "Tab2".equals(tabs.getAccessibleContext().getAccessibleName())
+                : "M3-14 语义名随选中页刷新";
         assert "Tab2".equals(tabs.getSelectedTitle()) : "title 2";
 
         tabs.setSelectedIndex(2);

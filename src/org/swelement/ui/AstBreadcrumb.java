@@ -187,6 +187,21 @@ public class AstBreadcrumb extends AstAbstractComponent {
      */
     public List<String> getItems() { return new ArrayList<String>(items); }
 
+    /** M3-14 无障碍基础（批四十回填）：语义名 = 路径（" / " 连接，每次取用即刷新）。 */
+    @Override
+    public javax.accessibility.AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new javax.swing.JComponent.AccessibleJComponent() { };
+        }
+        StringBuilder path = new StringBuilder();
+        for (String s : items) {
+            if (path.length() > 0) path.append(" / ");
+            path.append(s);
+        }
+        accessibleContext.setAccessibleName(path.toString());
+        return accessibleContext;
+    }
+
     /**
      * 计算首选尺寸：所有路径项和分隔符的水平宽度之和，高度固定为 28px（评审批 D）。
      *
@@ -371,6 +386,9 @@ public class AstBreadcrumb extends AstAbstractComponent {
         assert bc.getItems().size() == 3 : "3 items";
         bc.setItems(Arrays.asList("a", "b"));
         assert bc.getItems().size() == 2 : "2 after setItems";
+        assert bc.getAccessibleContext().getAccessibleName() != null
+                && bc.getAccessibleContext().getAccessibleName().contains(" / ")
+                : "M3-14 语义名 = 路径拼接";
 
         // 对比度
         assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "breadcrumb text on white");

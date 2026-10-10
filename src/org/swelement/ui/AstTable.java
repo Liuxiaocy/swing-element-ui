@@ -769,6 +769,18 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      * @return 叶子列数量
      */
     public int getColumnCount() { return model.leafCount(); }
+
+    /** M3-14 无障碍基础（批四十回填）：语义名 = 行×列摘要（每次取用即刷新——数据动态）。 */
+    @Override
+    public javax.accessibility.AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new javax.swing.JComponent.AccessibleJComponent() { };
+        }
+        accessibleContext.setAccessibleName(
+                org.swelement.framework.util.AstMessages.getFmt(
+                        "table.accessible.name", getRowCount(), getColumnCount()));
+        return accessibleContext;
+    }
     /**
      * 获取数据视图行 row、叶子列 col 处的单元格值（编辑覆盖层优先——2.0 编辑能力）。
      *
@@ -1717,11 +1729,16 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
 
     /** selfCheck 主体（EDT 上执行）。 */
     private void runSelfCheck() throws java.io.IOException {
+
         // S-9 字号映射：表格单元格为正文行文字 → small 档 14（与内核 tierFont 同一公式）
         AstTable f9 = new AstTable(new Column[]{ new Column("甲", 80) });
         f9.core.doLayout();
         assert f9.core.cellFont() != null && f9.core.cellFont().getSize2D() == 14f
                 : "表格单元格字体应为 small 档 14, got " + (f9.core.cellFont() == null ? "null" : f9.core.cellFont().getSize2D());
+        // M3-14 批四十：语义名 = 行×列摘要（i18n 批 52 键）
+        assert f9.getAccessibleContext().getAccessibleName() != null
+                && f9.getAccessibleContext().getAccessibleName().contains("×")
+                : "表格语义名行×列摘要";
 
         // Constructor null guards（1.x 断言原样保留）
         boolean threw = false;

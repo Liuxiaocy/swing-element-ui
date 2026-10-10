@@ -5,6 +5,8 @@
 ---
 
 ## [未发布]
+- **a11y(ui): 批四十 M3-14 无障碍回填第二批——Tabs/Breadcrumb/Table/Chart 基类四件（2026-10-11）**：语义名 = 选中页签名 / 路径拼接（" / "）/ 行×列摘要（i18n 批 52 单键）/ 图表标题（AstChart 基类一次覆盖 19 图）。数据动态组件统一**每次取用即刷新**模式（getAccessibleContext 内重设语义名——行/选择变化不陈旧）；Tabs/Breadcrumb/Table 自检补语义名断言（Tab2 随选刷新 / 路径含分隔符 / 行×列含 ×）；审计文档改口：已覆盖 37 件、待评估约 15 件。
+
 - **chore(bench): 批三十八基准账面化——根目录 6 个游离 benchmark JSON 入库 tools/benchmarks/（2026-10-10）**：批二十二性能专项的帧时/内存探针快照（table.static.frame ~1.3ms 等）随仓库版本可追溯；README 性能节补账目行。消除根目录未跟踪产物。
 
 - **a11y(ui): 批三十七 M3-14 无障碍全库审计 + 三处高价值回填（2026-10-10）**：① **审计**：ui 包 88 件 grep 级覆盖盘点 → docs/accessibility-audit.md——已覆盖 32 件（全部交互输入/导航/码制/面板）、豁免类目口径成文（布局原语/纯装饰/模型支撑/窗口/瞬时反馈）、待评估 20 件（Tabs/Table/图表摘要等，建议随触碰批次就地补）+ 新件维护口径。② **回填**：AstTag（语义名=标签文字）/ AstAlert（=标题）/ AstStatistic（=标签+当前值）——M3-14 惰性 AccessibleJComponent 模式（AstButton 同款）。三件自检绿。

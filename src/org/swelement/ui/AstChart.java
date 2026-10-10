@@ -391,6 +391,16 @@ public abstract class AstChart extends AstDisplayComponent {
      */
     public String getTitle() { return title; }
 
+    /** M3-14 无障碍基础（批四十回填）：语义名 = 图表标题（每次取用即刷新）。 */
+    @Override
+    public javax.accessibility.AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new javax.swing.JComponent.AccessibleJComponent() { };
+        }
+        accessibleContext.setAccessibleName(title);
+        return accessibleContext;
+    }
+
     /**
      * 显示/隐藏图例带（隐藏后绘图区回收图例占位高度）。
      */
