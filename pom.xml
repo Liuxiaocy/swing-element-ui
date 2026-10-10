@@ -7,7 +7,7 @@
     <!-- P0-4: 工程化与发版基础。保持 Java 8，不改动任何源码。 -->
     <groupId>org.swelement</groupId>
     <artifactId>swing-element-ui</artifactId>
-    <version>1.0.0</version>
+    <version>1.1.0</version>
     <packaging>jar</packaging>
 
     <name>Swing Element UI</name>
@@ -34,7 +34,7 @@
         <connection>scm:git:https://github.com/swelement/swing-element-ui.git</connection>
         <developerConnection>scm:git:https://github.com/swelement/swing-element-ui.git</developerConnection>
         <url>https://github.com/swelement/swing-element-ui</url>
-        <tag>v1.0.0</tag>
+        <tag>v1.1.0</tag>
     </scm>
 
     <properties>

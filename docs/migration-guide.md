@@ -19,6 +19,26 @@
 
 **布局**：容器用 `AstContainer`（header/aside/main/footer 四区）或 `AstRow/AstColumn/AstSpace/AstGrid` 家族；不要对库组件 `setLayout(null)` 绝对定位。
 
+## 一·五、1.0.0 → 1.1.0 升级要点
+
+1.0.0 发布于 2026-09-04；1.1.0（2026-10-07）为组合层成型 + 复审加固版。**两处 BREAKING** 与若干收紧行为：
+
+1. **〔BREAKING〕组合层 AstSkeleton 撤除（批八）**：`org.swelement.composite.AstSkeleton` 并入基础件
+   `org.swelement.ui.AstSkeleton`（八型 Kind + SHIMMER/PULSE 双风格 + setActive 交叉淡化）。
+   引用组合层类的代码改 import 即可（API 为两侧并集，`of(Kind, rows)`/`setKind`/`setRows` 全保留）。
+2. **〔BREAKING〕AstRecordList.RecordLoader 签名扩参（批十一）**：`load(page, pageSize)` →
+   `load(page, pageSize, Map<String,Object> filterParams)`——实现方加第三参（`setFilterParams` 快照直通）。
+3. **AstTable.setRows 拒绝 null 单元格（批二十一）**：与 addRow 元素级校验对齐——原 null 格经编辑入撤销栈
+   会 NPE 中断撤销；空值请传空串。`AstTransfer` 构造重复 key 现抛 IAE（原静默覆盖丢项）。
+4. **AstAndonBoard/AstHandoverLog 重复实例去重/拒绝**：setCalls 按实例去重（原重复入列镜像双计）；
+   HandoverLog setTodos/setEntries 重复实例抛 IAE。
+5. **AstPagination 收缩回夹**：setTotal/setPageSize 后越界页号自动回夹末页（原停在越界空页）——
+   依赖「停在越界页」的调用方需改为翻页事件驱动。
+6. **exportTsv 流式化**：大数据集导出内存峰值约 4 倍→1 倍；输出文件字节不变（UTF-8 无 BOM、CRLF）。
+7. **弹层生命周期收口（批二十一）**：AnimatedPopup 改懒入栈（从未展开的 DatePicker/Cascader/TreeSelect/
+   Dropdown/ContextMenu/Notification/Gantt 不再被静态引用钉住——原实现构成缓慢泄漏）；AstDrawer 关闭后
+   Esc 不再二次触发 onClosed。行为不变，但依赖「关后仍可 Esc」的代码需改。
+
 ## 二、跨版本升级（1.x → 1.0.0）
 
 按影响面列出已申报的行为变化，升级前逐条核对：
