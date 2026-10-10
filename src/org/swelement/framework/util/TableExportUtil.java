@@ -93,6 +93,133 @@ public final class TableExportUtil {
         }
     }
 
+    /**
+     * 写 Excel 打开友好的 SpreadsheetML 2003 XML（批二十五：导出家族第三路，零第三方依赖）。
+     * <p>
+     * 格式：{@code .xls} 扩展名的 XML 电子表格（Office 2003 SpreadsheetML）——Excel/WPS 双击
+     * 直接打开（mso-application 处理指令）；UTF-8 编码；表头行加粗灰底；数字单元格按数值
+     * 写出（Excel 内可再计算），纯文本按 String 写出（XML 转义）。列宽按表头/前 100 行抽样
+     * 估算（字符 ×7+14 像素，钳 48..480）。行级流式（与 writeTsv 同口径）。
+     * <p>
+     * 与 CSV 差别：无 BOM/编码/字段转义三重歧义、类型保留（数字/文本）、带表头样式与列宽。
+     *
+     * @param out     目标文件（建议 .xls 扩展名）
+     * @param headers 表头
+     * @param cells   数据行
+     * @return 目标文件
+     * @throws IOException              写入失败
+     * @throws IllegalArgumentException 同 exportCsv（out/headers null、列数不匹配）
+     */
+    public static File writeExcelML(File out, List<String> headers, List<List<String>> cells) throws IOException {
+        if (out == null) throw new IllegalArgumentException("out must not be null");
+        validate(headers, cells);
+        try (Writer w = new BufferedWriter(new OutputStreamWriter(
+                new FileOutputStream(out), "UTF-8"))) {
+            w.write("<?xml version=\"1.0\"?>\r\n");
+            w.write("<?mso-application progid=\"Excel.Sheet\"?>\r\n");
+            w.write("<Workbook xmlns=\"http://schemas.microsoft.com/office/spreadsheetml/2003/main\"");
+            w.write(" xmlns:ss=\"urn:schemas-microsoft-com:office:spreadsheet\">\r\n");
+            w.write("<Styles><Style ss:ID=\"sHead\"><Font ss:Bold=\"1\"/>");
+            w.write("<Interior ss:Color=\"#F2F3F5\" ss:Pattern=\"Solid\"/></Style></Styles>\r\n");
+            w.write("<Worksheet ss:Name=\"Sheet1\"><Table>\r\n");
+            int[] widths = estimateWidths(headers, cells);
+            for (int width : widths) {
+                w.write("<Column ss:AutoFitWidth=\"0\" ss:Width=\"" + width + "\"/>");
+            }
+            w.write("\r\n");
+            w.write("<Row ss:Height=\"22\">");
+            for (String h : headers) {
+                w.write("<Cell ss:StyleID=\"sHead\"><Data ss:Type=\"String\">"
+                        + xmlEscape(h) + "</Data></Cell>");
+            }
+            w.write("</Row>\r\n");
+            for (List<String> row : cells) {
+                w.write("<Row>");
+                for (String v : row) {
+                    String s = v == null ? "" : v;
+                    String num = asPureNumber(s);
+                    if (num != null) {
+                        w.write("<Cell><Data ss:Type=\"Number\">" + num + "</Data></Cell>");
+                    } else {
+                        w.write("<Cell><Data ss:Type=\"String\">" + xmlEscape(s) + "</Data></Cell>");
+                    }
+                }
+                w.write("</Row>\r\n");
+            }
+            w.write("</Table></Worksheet>\r\n");
+            w.write("</Workbook>");
+        }
+        return out;
+    }
+
+    /** XML 转义（&amp; &lt; &gt; &quot; &apos;——文本/属性双安全；XML 1.0 非法控制字符静默清洗）。 */
+    static String xmlEscape(String s) {
+        StringBuilder sb = new StringBuilder(s.length() + 16);
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '&') sb.append("&amp;");
+            else if (c == '<') sb.append("&lt;");
+            else if (c == '>') sb.append("&gt;");
+            else if (c == '"') sb.append("&quot;");
+            else if (c == '\'') sb.append("&apos;");
+            else if (c >= 0x20 || c == '\t' || c == '\n' || c == '\r') sb.append(c);
+            // 其余控制字符丢弃（XML 1.0 非法——清洗优于整文件损坏）
+        }
+        return sb.toString();
+    }
+
+    /**
+     * 纯数值判定与归一：整数字面/十进制小数（可带负号/千分位逗号/尾部百分号）→ Excel Number
+     * 单元格可用串（百分号换算为值）；否则 null（按文本写）。
+     */
+    static String asPureNumber(String s) {
+        if (s == null || s.isEmpty()) return null;
+        String t = s.trim();
+        boolean percent = t.endsWith("%");
+        if (percent) t = t.substring(0, t.length() - 1).trim();
+        if (t.isEmpty()) return null;
+        if (t.contains(",")) {
+            String noComma = t.replace(",", "");
+            if (noComma.length() + countMatches(t, ',') != t.length()) return null;   // 逗号位置异常
+            t = noComma;
+        }
+        if (!t.matches("-?\\d+(\\.\\d+)?")) return null;
+        if (percent) return String.valueOf(Double.parseDouble(t) / 100.0);
+        return t;
+    }
+
+    private static int countMatches(String s, char c) {
+        int n = 0;
+        for (int i = 0; i < s.length(); i++) if (s.charAt(i) == c) n++;
+        return n;
+    }
+
+    /** 列宽估算：max(表头, 前 100 行抽样) 字符数 → 像素宽（×7+14），钳 [48, 480]（CJK 宽字符 ×2 计）。 */
+    private static int[] estimateWidths(List<String> headers, List<List<String>> cells) {
+        int[] widths = new int[headers.size()];
+        for (int c = 0; c < headers.size(); c++) {
+            int max = displayWidth(headers.get(c) == null ? "" : headers.get(c));
+            int sample = Math.min(cells.size(), 100);
+            for (int r = 0; r < sample; r++) {
+                String v = cells.get(r).get(c);
+                if (v == null) continue;
+                int len = displayWidth(v.length() > 60 ? v.substring(0, 60) : v);   // 长文本截断不计宽
+                if (len > max) max = len;
+            }
+            widths[c] = Math.max(48, Math.min(480, max * 7 + 14));
+        }
+        return widths;
+    }
+
+    /** 显示宽度：CJK/全角字符计 2、其余计 1。 */
+    private static int displayWidth(String s) {
+        int n = 0;
+        for (int i = 0; i < s.length(); i++) {
+            n += s.charAt(i) > 0x2E80 ? 2 : 1;
+        }
+        return n;
+    }
+
     /** CSV 字段转义：含逗号/引号/换行/回车则整体加引号，内部引号翻倍（RFC 4180）。 */
     static String csvField(String s) {
         boolean needQuote = s.indexOf(',') >= 0 || s.indexOf('"') >= 0
@@ -181,5 +308,23 @@ public final class TableExportUtil {
     }
 
     /** main：跑自检。 */
-    public static void main(String[] args) throws IOException { selfCheck(); }
+    /** 批二十五自检：ExcelML 结构骨架 + 类型分派 + XML 转义（与 JUnit 同源，门禁链覆盖）。 */
+    private static void selfCheckExcelML() throws IOException {
+        File out = File.createTempFile("excelml-sc", ".xls");
+        out.deleteOnExit();
+        List<String> h = new java.util.ArrayList<String>(java.util.Arrays.asList("设备", "数量", "备注"));
+        List<List<String>> c = new java.util.ArrayList<List<String>>();
+        c.add(new java.util.ArrayList<String>(java.util.Arrays.asList("CNC-01", "42", "a<b>&c")));
+        writeExcelML(out, h, c);
+        String xml = new String(java.nio.file.Files.readAllBytes(out.toPath()), "UTF-8");
+        assert xml.contains("mso-application progid=\"Excel.Sheet\"") : "mso 指令";
+        assert xml.contains("sHead") && xml.contains("ss:Bold=\"1\"") : "表头样式";
+        assert xml.contains("<Data ss:Type=\"Number\">42</Data>") : "数字类型保留";
+        assert xml.contains("a&lt;b&gt;&amp;c") : "XML 转义";
+        assert xmlEscape("x&y").equals("x&amp;y") : "xmlEscape 直测";
+        assert "0.5".equals(asPureNumber("50%")) : "百分号换算";
+        assert asPureNumber("CNC") == null : "非数字文本";
+        writeExcelML(out, h, new java.util.ArrayList<List<String>>());   // 空数据合法（仅表头）
+    }
+    public static void main(String[] args) throws IOException { selfCheck(); selfCheckExcelML(); }
 }

@@ -166,7 +166,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | Statistic 统计数值 | [文档](docs/components/statistic.md) | Showcase·数据展示 |
 | Steps 步骤条 | [文档](docs/components/steps.md) | Showcase·导航 |
 | Switch 开关 | [文档](docs/components/switch.md) | Showcase·表单 |
-| Table 表格 | [文档](docs/components/table.md) | Showcase·数据展示 |
+| Table 表格（导出 CSV/TSV/Excel/打印四路） | [文档](docs/components/table.md) | Showcase·数据展示 |
 | Tabs 标签页 | [文档](docs/components/tabs.md) | Showcase·导航 |
 | Tag 标记 | [文档](docs/components/tag.md) | Showcase·数据展示 |
 | TextArea 多行输入 | [文档](docs/components/textarea.md) | — |

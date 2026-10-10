@@ -1325,6 +1325,24 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
     }
 
     /**
+     * 导出视图为 Excel 打开友好的 XML 电子表格（批二十五：SpreadsheetML 2003，.xls 扩展名
+     * Excel/WPS 双击直开；表头加粗灰底 + 列宽估算 + 数字单元格类型保留——见
+     * {@link org.swelement.framework.util.TableExportUtil#writeExcelML}）。数据口径与
+     * {@link #exportCsv(java.io.File, boolean)} 完全一致：{@code false} = 当前视图
+     * （分页开启 = 当前页）、{@code true} = 全量视图（跨页）。
+     *
+     * @param out     目标文件（建议 .xls 扩展名）
+     * @param allRows true = 全量视图（跨页）；false = 当前视图
+     * @return 目标文件
+     * @throws java.io.IOException 写入失败
+     */
+    public java.io.File exportExcel(java.io.File out, boolean allRows) throws java.io.IOException {
+        org.swelement.framework.util.TableExportUtil.writeExcelML(
+            out, leafTitles(), allRows ? exportCellsAllRows() : exportCells());
+        return out;
+    }
+
+    /**
      * 生成当前视图的 TSV 文本（剪贴板口径，见 {@link #copyTsvToClipboard()}）。
      * <b>分页口径</b>：分页开启时 = 当前页（与 {@link #exportCsv(java.io.File)} 同口径）；
      * 全量落盘用 {@link #exportTsv(java.io.File, boolean)}。

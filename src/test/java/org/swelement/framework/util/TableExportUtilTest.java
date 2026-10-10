@@ -76,6 +76,52 @@ public class TableExportUtilTest {
         assertEquals(TableExportUtil.toTsv(headers("h1", "h2"), cells), streamed);
     }
 
+    /** 批二十五 ExcelML：结构骨架（mso 指令/Workbook/Worksheet/样式/表头）+ 类型分派。 */
+    @Test
+    public void excelMlSkeletonAndTypes() throws IOException {
+        File out = File.createTempFile("excelml", ".xls");
+        out.deleteOnExit();
+        TableExportUtil.writeExcelML(out,
+                headers("设备", "数量", "备注"),
+                rows(headers("CNC-01", "42", "含 <tag> & \"quote\""),
+                     headers("AGV", "3.5", "95%"),
+                     headers("T3", "非数字", "1,234")));
+        String xml = new String(Files.readAllBytes(out.toPath()), StandardCharsets.UTF_8);
+        assertTrue("Excel 双击直开指令", xml.contains("<?mso-application progid=\"Excel.Sheet\"?>"));
+        assertTrue("Workbook 命名空间", xml.contains("urn:schemas-microsoft-com:office:spreadsheet"));
+        assertTrue("表头样式", xml.contains("ss:ID=\"sHead\"") && xml.contains("ss:Bold=\"1\""));
+        assertTrue("列宽元素", xml.contains("<Column ss:AutoFitWidth=\"0\""));
+        // 类型分派：整数字面→Number、小数→Number、百分号→换算值、千分位→归一、非数字→String
+        assertTrue("整数 Number", xml.contains("<Data ss:Type=\"Number\">42</Data>"));
+        assertTrue("小数 Number", xml.contains("<Data ss:Type=\"Number\">3.5</Data>"));
+        assertTrue("百分号换算", xml.contains("<Data ss:Type=\"Number\">0.95</Data>"));
+        assertTrue("千分位归一", xml.contains("<Data ss:Type=\"Number\">1234</Data>"));
+        assertTrue("非数字按 String", xml.contains("<Data ss:Type=\"String\">非数字</Data>"));
+        // XML 转义
+        assertTrue("tag 转义", xml.contains("&lt;tag&gt; &amp; &quot;quote&quot;"));
+    }
+
+    /** xmlEscape 包私有直测：五实体 + 控制字符清洗。 */
+    @Test
+    public void xmlEscapeEntities() {
+        assertEquals("a&amp;b&lt;c&gt;d&quot;e&apos;f",
+                TableExportUtil.xmlEscape("a&b<c>d\"e'f"));
+        assertEquals("控制字符清洗", "ok", TableExportUtil.xmlEscape("ok"));
+    }
+
+    /** asPureNumber 包私有直测：合法/非法样本。 */
+    @Test
+    public void pureNumberDetection() {
+        assertEquals("42", TableExportUtil.asPureNumber("42"));
+        assertEquals("-3.14", TableExportUtil.asPureNumber("-3.14"));
+        assertEquals("1234", TableExportUtil.asPureNumber("1,234"));
+        assertEquals("0.5", TableExportUtil.asPureNumber("50%"));
+        org.junit.Assert.assertNull(TableExportUtil.asPureNumber("CNC-01"));
+        org.junit.Assert.assertNull(TableExportUtil.asPureNumber(""));
+        org.junit.Assert.assertNull(TableExportUtil.asPureNumber("1.2.3"));
+        org.junit.Assert.assertNull(TableExportUtil.asPureNumber(null));
+    }
+
     /** 列数不匹配 IAE（headers 长度 vs 行长度）。 */
     @Test
     public void columnMismatchRejected() {

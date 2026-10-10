@@ -156,6 +156,8 @@ table.addRow("LOT-2601", 500);
 
 File out = table.exportCsv(new File("lots.csv")); // RFC 4180 + UTF-8 BOM（中文 Excel 直开不乱码）
 String tsv = table.toTsv();                       // TSV 文本（\t 分列、\r\n 分行；格内 tab/换行 → 空格）
+table.exportExcel(new File("lots.xls"), true); // 批二十五：SpreadsheetML XML——Excel/WPS 双击直开，
+                                                   // 数字类型保留（Excel 内可计算）+ 表头加粗 + 列宽估算；true = 全量跨页
 table.copyTsvToClipboard();                       // 复制到系统剪贴板（Excel 可直接粘贴）
 ```
 
