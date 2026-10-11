@@ -13,13 +13,13 @@ import org.swelement.ui.AstAffix;
 JPanel bar = new JPanel(new java.awt.BorderLayout(8, 0));
 bar.add(new javax.swing.JLabel("工单 WO-2601-001"), java.awt.BorderLayout.CENTER);
 bar.add(new javax.swing.JLabel("状态 · 已过检"), java.awt.BorderLayout.EAST);
+JPanel longPageContent = new JPanel();   // 宿主页面的长滚动内容（业务自备）
 JScrollPane scrollPane = new JScrollPane(longPageContent);
 AstAffix affix = new AstAffix(bar);
 affix.bind(scrollPane);
 scrollPane.setColumnHeaderView(affix);   // Swing 列头机制 = 原生吸顶
 ```
 
-纯包装组件——`longPageContent` 即宿主页面的长滚动内容（业务自备）。
 
 ## 机制
 
