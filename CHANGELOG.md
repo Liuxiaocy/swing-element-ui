@@ -5,6 +5,8 @@
 ---
 
 ## [未发布]
+- **test(framework): 批五十八 JUnit 第五批——export 字节级 + 列宽度量（76→78）**：exportCsvBytes（UTF-8 BOM 三字节 / RFC4180 含逗号字段整体引号 / CRLF 行界）/ displayWidth（CJK>0x2E80 双宽，"中文a"=5——初版预期 6 是手算错，实现正确）；displayWidth 放宽包私有供 JUnit（xmlEscape 同口径）。
+
 - **chore(tools): 批五十七视觉回归基线扩容 5→13 件（2026-10-11）**：新增 Avatar/AvatarGroup/Badge/Breadcrumb/Result/QR/Barcode/Bullet 八件静态组件入基线集（同机 0.000% 漂移闭环）——码制两件首次进入像素级看守。约束不变：仅无动画通道件（帧时序不可基线化）、同机跨版本工具（字体机器差异不入主链）。
 
 

@@ -64,6 +64,32 @@ public class TableExportUtilTest {
         assertEquals("a b\tc  d\tok", lines[1]);   // CR、LF 各替换一个空格（逐字符口径，CRLF→两空格）
     }
 
+    /** 批五十八 exportCsv 字节级：UTF-8 BOM + RFC4180 引号转义 + CRLF 行界。 */
+    @org.junit.Test
+    public void exportCsvBytes() throws Exception {
+        java.io.File f = java.io.File.createTempFile("swe-csv", ".csv");
+        f.deleteOnExit();
+        TableExportUtil.exportCsv(f, headers("col1", "B"),
+                rows(new java.util.ArrayList<String>(java.util.Arrays.asList("a,b", "中"))));
+        byte[] raw = java.nio.file.Files.readAllBytes(f.toPath());
+        org.junit.Assert.assertEquals((byte) 0xEF, raw[0]);
+        org.junit.Assert.assertEquals((byte) 0xBB, raw[1]);
+        org.junit.Assert.assertEquals((byte) 0xBF, raw[2]);
+        String s = new String(raw, 3, raw.length - 3, java.nio.charset.StandardCharsets.UTF_8);
+        org.junit.Assert.assertTrue("header row: " + s, s.startsWith("col1,B"));
+        org.junit.Assert.assertTrue("quoted comma field: " + s,
+                s.contains("\"a,b\""));
+        org.junit.Assert.assertTrue("CRLF line ends: " + s, s.contains("\r\n"));
+    }
+
+    /** 批五十八 displayWidth：CJK 双宽 / ASCII 单宽（包私有直测）。 */
+    @org.junit.Test
+    public void displayWidthCjk() {
+        org.junit.Assert.assertEquals(5, TableExportUtil.displayWidth("中文a"));
+        org.junit.Assert.assertEquals(3, TableExportUtil.displayWidth("abc"));
+        org.junit.Assert.assertEquals(0, TableExportUtil.displayWidth(""));
+    }
+
     /** 批三十四 writeHtml：自包含骨架（DOCTYPE/charset/标题转义/thead）。 */
     @org.junit.Test
     public void htmlSkeleton() throws Exception {

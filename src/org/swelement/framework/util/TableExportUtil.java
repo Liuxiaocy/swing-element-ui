@@ -258,7 +258,7 @@ public final class TableExportUtil {
     }
 
     /** 显示宽度：CJK/全角字符计 2、其余计 1。 */
-    private static int displayWidth(String s) {
+    static int displayWidth(String s) {   // 批五十八：包私有供 JUnit（xmlEscape 同口径）
         int n = 0;
         for (int i = 0; i < s.length(); i++) {
             n += s.charAt(i) > 0x2E80 ? 2 : 1;
