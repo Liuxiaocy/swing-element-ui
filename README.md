@@ -93,6 +93,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | 组件 | 文档 | Demo |
 |------|------|------|
 | Anchor 锚点导航 | [文档](docs/components/anchor.md) | Showcase·导航 |
+| Affix 吸顶条 | [文档](docs/components/affix.md) | Showcase·导航 |
 | Alert 提示 | [文档](docs/components/alert.md) | Showcase·反馈 |
 | Avatar 头像 | [文档](docs/components/avatar.md) | Showcase·数据展示 |
 | Badge 角标 | [文档](docs/components/badge.md) | Showcase·数据展示 |

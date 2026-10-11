@@ -52,6 +52,7 @@ import org.swelement.framework.AsyncTasks;
 import org.swelement.framework.util.AstMessages;
 import org.swelement.framework.util.ChartExportUtil;
 import org.swelement.ui.AstAlarmPanel;
+import org.swelement.ui.AstAffix;
 import org.swelement.ui.AstAlert;
 import org.swelement.ui.AstAnchor;
 import org.swelement.ui.AstAutoComplete;
@@ -195,7 +196,7 @@ import java.util.function.Supplier;
  * {@link Entry} = {英文类名（导航键）, 中文显示名, 关键词, Supplier&lt;JComponent&gt; 示例工厂
  * [, String codeSample 示例代码片段（试点组件）]}。
  * 菜单/概览网格/详情页标题显示中文组件名（按钮、输入框、级联选择器……）。
- * 覆盖 ui 包全部 94 个公开组件（74 widget + 20 图表，图表页恢复自退役 AstChartDemo——
+ * 覆盖 ui 包全部 95 个公开组件（75 widget + 20 图表，图表页恢复自退役 AstChartDemo——
  * 暗色图表批 T3；MES 扩展批新增 SPC 控制图/帕累托/晶圆图/甘特与描述列表/上传/
  * 右键菜单/扫码框/动态表单/向导/报警面板/列表页；
  * AstTableColumn / AstTableModel 等模型支撑类
@@ -223,9 +224,9 @@ public class ComponentShowcase {
     // ==================== 注册表 ====================
 
     /** 注册表条目数下限（验收硬指标：≥ ui 包公开组件数）。 */
-    static final int MIN_REGISTRY = 94;
+    static final int MIN_REGISTRY = 95;
 
-    /** 覆盖核对清单：ui 包全部公开组件（94 项 = 74 widget + 20 图表）。 */
+    /** 覆盖核对清单：ui 包全部公开组件（95 项 = 75 widget + 20 图表）。 */
     static final String[] EXPECTED_COMPONENTS = { "AstStatistic",
             // 基础组件
             "AstButton", "AstIcon", "AstStyledLabel", "AstTag", "AstDivider", "AstCard",
@@ -253,7 +254,7 @@ public class ComponentShowcase {
             // 反馈（MES 扩展批：报警面板）
             "AstAlarmPanel",
             // 导航
-            "AstMenu", "AstTabs", "AstBreadcrumb", "AstAnchor", "AstPagination", "AstDropdown",
+            "AstMenu", "AstTabs", "AstBreadcrumb", "AstAnchor", "AstAffix", "AstPagination", "AstDropdown",
             "AstSplitButton", "AstSteps", "AstSegmented",
             // 导航（MES 扩展批：右键菜单 / 向导）
             "AstContextMenu", "AstWizard",
@@ -858,6 +859,9 @@ public class ComponentShowcase {
         reg(CAT_NAV, "AstTabs", AstMessages.get("demo.component.tabs"), AstMessages.get("demo.keywords.tabs"),
                 new Supplier<JComponent>() { public JComponent get() { return demoTabs(); } });
                 // 批四十八：锚点导航（AntD Anchor 对齐）
+                // 批五十一：吸顶条（AntD Affix 对齐——列头机制 + 滚动态阴影）
+        reg(CAT_NAV, "AstAffix", AstMessages.get("demo.component.affix"), AstMessages.get("demo.keywords.affix"),
+                new Supplier<JComponent>() { public JComponent get() { return demoAffix(); } });
         reg(CAT_NAV, "AstAnchor", AstMessages.get("demo.component.anchor"), AstMessages.get("demo.keywords.anchor"),
                 new Supplier<JComponent>() { public JComponent get() { return demoAnchor(); } });
         reg(CAT_NAV, "AstBreadcrumb", AstMessages.get("demo.component.breadcrumb"), AstMessages.get("demo.keywords.breadcrumb"),
@@ -5491,6 +5495,30 @@ public class ComponentShowcase {
         });
         p.add(row(null, fixed(layers, 560, 240)));
         p.add(row(null, lbl(AstMessages.get("demo.floatbutton.hint"))));
+        return p;
+    }
+
+    private static JComponent demoAffix() {
+        JPanel p = vstack();
+        p.add(caption(AstMessages.get("demo.affix.section")));
+        // 长内容 + 吸顶条（标题 + 操作钮），列头机制吸顶，滚动出现投影线
+        JPanel longContent = new JPanel();
+        longContent.setLayout(new javax.swing.BoxLayout(longContent, javax.swing.BoxLayout.Y_AXIS));
+        for (int i = 1; i <= 6; i++) {
+            AstCard seg = new AstCard(AstMessages.get("demo.affix.sect") + " " + i);
+            seg.setPreferredSize(new java.awt.Dimension(560, 180));
+            longContent.add(seg);
+        }
+        final javax.swing.JScrollPane sp = new javax.swing.JScrollPane(longContent);
+        sp.setPreferredSize(new java.awt.Dimension(580, 260));
+        JPanel bar = new JPanel(new BorderLayout(12, 0));
+        bar.setOpaque(false);
+        bar.add(lbl("WO-2601-001 · " + AstMessages.get("demo.affix.sect") + " 1-6"), BorderLayout.CENTER);
+        final AstAffix affix = new AstAffix(bar);
+        affix.bind(sp);
+        sp.setColumnHeaderView(affix);   // Swing 列头机制 = 原生吸顶（setColumnHeaderView 收组件）
+        p.add(row(null, fixed(sp, 580, 280)));
+        p.add(row(null, lbl(AstMessages.get("demo.affix.hint"))));
         return p;
     }
 

@@ -5,6 +5,8 @@
 ---
 
 ## [未发布]
+- **feat(ui,demo): 批五十一 AstAffix 吸顶条——AntD Affix 对齐（第五轮盘点②，2026-10-11，三门禁全绿）**：包装任意内容 + setColumnHeader(affix) 原生吸顶（Swing 列头机制零侵入——「定位归宿主、本件管联动」与 Anchor 同口径）；bind(JScrollPane) 挂纵向监听滚动态（滚离顶部底缘 2px 投影线、回顶消；unbind 幂等；未 bind 静态条）。自检：IAE / 透传 / 尺寸公式（内容+内距）/ 离屏滚动条直设触发阴影态联动 / 幂等解绑断联 / 双主题底板像素——首跑即绿。demo 导航节（长内容 + 标题操作条吸顶实景）+ i18n 批 59（五键三包）+ affix.md（118 篇）+ README 行 + EXPECTED 94→95 + 门禁 188→**189**。
+
 - **test(chart): 批五十 JUnit 第四批——ChartMiscDataTest 八例（68→76，十一套件）**：BoxPlotData（五数序违序/NaN/重复类目 IAE + 异常点挂载与未知类目拒 + 监听计数）/ WaferMapData（行列 ≥1/null 阵/参差阵/码 <-1 IAE）/ HeatmapData（尺寸匹配 + NaN 空格语义不拒绝但 ±∞ 拒 + 极值跳空格 + 全空格 0/0 + 深拷贝旁证）/ CalendarHeatmapData（日期域 + 同日覆盖 + 边界日期 + 空数据口径）。初稿按记忆写 Double[][] 空格——实测签名 double[][]（NaN 即空格），按实现契约改写。
 
 - **feat(composite,demo): 批四十九 AstToolLifeView 刀具寿命——新场景收官（第四轮盘点⑤，消耗件额度追踪，2026-10-11，三门禁全绿）**：View 词表内，与设备监控同族（监控看状态、刀具看额度）。① **ToolItem**：链式（code IAE / 寿命 ≥1 / 累计域 0..寿命×2 防溢出）+ **状态派生三档**（寿命比 ≥100% EXPIRED / ≥80% WARNING / 其余 ACTIVE）+ usage 全量汇报（已换终态不可变 IAE）。② **流转**：replace → REPLACED（终态）+ ToolListener 回调；同型号新刀新实例入列、历史留列追溯。③ **视觉**：统计头五计数 + 行内状态 tag 四色档 + 编号/名称/工位加粗 + 分钟格式 + 寿命比 AstProgress + 行内换刀钮（已换行无钮）。④ **自检**：IAE 家族 / 三档派生锚（79.9/80/100%）/ 去重 / 计数 / usage 域与终态拒 / replace 流转 + 回调累序 + 钮显隐 / 空态 / 双主题烟雾——首跑即绿。⑤ **消费方**：demo 聚合组件节（四态实景 + 换刀通知）+ i18n 批 57（组件 8 键）/ 批 58（demo 4 键）+ toollifeview.md（117 篇）+ README 聚合组件行 + 门禁 187→**188**。

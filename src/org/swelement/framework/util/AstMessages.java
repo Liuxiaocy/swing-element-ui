@@ -415,6 +415,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.common.week", "周");
         DEFAULTS.put("demo.component.alarm-panel", "报警面板");
         DEFAULTS.put("demo.component.anchor", "锚点导航");
+        DEFAULTS.put("demo.component.affix", "吸顶条");
         DEFAULTS.put("demo.component.alert", "警告提示");
         DEFAULTS.put("demo.component.autocomplete", "自动补全");
         DEFAULTS.put("demo.component.avatar", "头像");
@@ -937,6 +938,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.input.addon-hint", "前置 https:// · 后置 .com");
         DEFAULTS.put("demo.keywords.alarm-panel", "alarm panel 报警面板 报警 确认 呼吸 车间");
         DEFAULTS.put("demo.keywords.anchor", "anchor 锚点 目录 导航 滚动 联动 长页");
+        DEFAULTS.put("demo.keywords.affix", "affix 吸顶 固定 滚动 sticky 列头 标题条");
         DEFAULTS.put("demo.keywords.alert", "alert 警告 提示条 警告提示 closable");
         DEFAULTS.put("demo.keywords.autocomplete", "autocomplete 自动补全 候选");
         DEFAULTS.put("demo.keywords.avatar", "avatar 头像 circle square");
@@ -1425,6 +1427,9 @@ public final class AstMessages {
         DEFAULTS.put("demo.desc-card.f-date", "投运日期");
         DEFAULTS.put("demo.desc-card.saved-title", "已保存");
         DEFAULTS.put("demo.desc-card.saved", "已提交 {0} 项，浏览态已刷新");
+        DEFAULTS.put("demo.affix.hint", "setColumnHeader(affix) = Swing 列头机制原生吸顶；bind(JScrollPane) 挂纵向监听——滚离顶部底缘投影线出现、回顶消失；未 bind 为静态条");
+        DEFAULTS.put("demo.affix.section", "吸顶条（长滚动页顶部固定 · 滚动态投影暗示——AntD Affix 对齐）");
+        DEFAULTS.put("demo.affix.sect", "段落");
         DEFAULTS.put("demo.anchor.hint", "纵向锚点条：点击滚目标入视（scrollRectToVisible）+ bind(JScrollPane) 挂视口监听滚动联动高亮（视口顶越过哪枚目标哪枚亮 primary 加粗）；未 bind 时点击跳转 + 手动 setActive");
         DEFAULTS.put("demo.anchor.section", "锚点导航（长滚动页目录 · 点击跳转 + 滚动联动高亮——AntD Anchor 对齐）");
         DEFAULTS.put("demo.anchor.sect", "段落");
@@ -2799,6 +2804,11 @@ public final class AstMessages {
         "demo.component.toollife", "demo.keywords.toollife", "demo.toollife.section", "demo.toollife.hint",
     };
 
+    /** i18n 批 59 新增键（5；2026-10-11 批五十一 AstAffix 吸顶条：component/keywords/section/hint/段落名）。 */
+    private static final String[] BATCH59_KEYS = {
+        "demo.component.affix", "demo.keywords.affix", "demo.affix.section", "demo.affix.hint", "demo.affix.sect",
+    };
+
     private static final String[] BATCH40_KEYS = {
         "demo.component.iqc", "demo.keywords.iqc",
         "demo.iqc.section", "demo.iqc.hint",
@@ -3519,6 +3529,9 @@ public final class AstMessages {
         for (String k : BATCH58_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 58 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH59_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 59 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -3696,6 +3709,9 @@ public final class AstMessages {
         }
         for (String k : BATCH58_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 58 键不得为空串: " + k;
+        }
+        for (String k : BATCH59_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 59 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {
