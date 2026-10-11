@@ -96,6 +96,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | Affix 吸顶条 | [文档](docs/components/affix.md) | Showcase·导航 |
 | Alert 提示 | [文档](docs/components/alert.md) | Showcase·反馈 |
 | Avatar 头像 | [文档](docs/components/avatar.md) | Showcase·数据展示 |
+| AvatarGroup 头像组 | [文档](docs/components/avatargroup.md) | Showcase·基础 |
 | Badge 角标 | [文档](docs/components/badge.md) | Showcase·数据展示 |
 | Barcode 条码（Code 128-B · PNG 打印导出） | [文档](docs/components/barcode.md) | Showcase·数据展示 |
 | QrCode 二维码（QR Model 2 + RS 纠错 · PNG 打印导出） | [文档](docs/components/qrcode.md) | Showcase·数据展示 |

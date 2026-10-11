@@ -123,6 +123,8 @@ public final class AstMessages {
         DEFAULTS.put("demo.avatar.pic-only", "纯图片");
         DEFAULTS.put("demo.avatar.pic-section", "图片头像（BufferedImage→ImageIcon）+ setBadgeCount / setBadgeDot");
         DEFAULTS.put("demo.avatar.section", "形状与尺寸（circle / square）");
+        DEFAULTS.put("demo.avatargroup.hint", "成员头像叠加横排（后枚左压 40% 直径、fillBlank 描边环分隔）+「+N」超出尾枚；色环六色档按索引轮换；addMembers 原子（IAE 不留半态）；直径 24..48 统一可调");
+        DEFAULTS.put("demo.avatargroup.section", "头像组（成员集合 · 叠加 + 超出计数——AntD AvatarGroup 对齐，班组/审批链/值班表）");
         DEFAULTS.put("demo.badge.comment", "评论");
         DEFAULTS.put("demo.badge.message", "消息");
         DEFAULTS.put("demo.badge.section", "数字徽标 / 圆点徽标 / 超上限");
@@ -419,6 +421,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.alert", "警告提示");
         DEFAULTS.put("demo.component.autocomplete", "自动补全");
         DEFAULTS.put("demo.component.avatar", "头像");
+        DEFAULTS.put("demo.component.avatar-group", "头像组");
         DEFAULTS.put("demo.component.badge", "徽标");
         DEFAULTS.put("demo.component.bullet-chart", "子弹图");
         DEFAULTS.put("demo.component.barcode", "条码");
@@ -942,6 +945,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.alert", "alert 警告 提示条 警告提示 closable");
         DEFAULTS.put("demo.keywords.autocomplete", "autocomplete 自动补全 候选");
         DEFAULTS.put("demo.keywords.avatar", "avatar 头像 circle square");
+        DEFAULTS.put("demo.keywords.avatar-group", "avatar group 头像组 成员 班组 叠加 团队 人员");
         DEFAULTS.put("demo.keywords.badge", "badge 徽标 角标 dot count");
         DEFAULTS.put("demo.keywords.bullet-chart", "bullet chart 子弹图 目标 实际 KPI 达成 区间带 对比 gauge");
         DEFAULTS.put("demo.keywords.barcode", "barcode 条码 code128 一维码 标签 铭牌 追溯");
@@ -2809,6 +2813,11 @@ public final class AstMessages {
         "demo.component.affix", "demo.keywords.affix", "demo.affix.section", "demo.affix.hint", "demo.affix.sect",
     };
 
+    /** i18n 批 60 新增键（4；2026-10-11 批五十二 AstAvatarGroup 头像组：component/keywords/section/hint）。 */
+    private static final String[] BATCH60_KEYS = {
+        "demo.component.avatar-group", "demo.keywords.avatar-group", "demo.avatargroup.section", "demo.avatargroup.hint",
+    };
+
     private static final String[] BATCH40_KEYS = {
         "demo.component.iqc", "demo.keywords.iqc",
         "demo.iqc.section", "demo.iqc.hint",
@@ -3532,6 +3541,9 @@ public final class AstMessages {
         for (String k : BATCH59_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 59 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH60_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 60 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -3712,6 +3724,9 @@ public final class AstMessages {
         }
         for (String k : BATCH59_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 59 键不得为空串: " + k;
+        }
+        for (String k : BATCH60_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 60 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {

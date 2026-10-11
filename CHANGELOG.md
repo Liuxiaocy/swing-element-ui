@@ -5,6 +5,8 @@
 ---
 
 ## [未发布]
+- **feat(ui,demo): 批五十二 AstAvatarGroup 头像组——AntD AvatarGroup 对齐（第五轮盘点③，2026-10-11，三门禁全绿）**：成员叠加横排（后枚左压 40% 直径、fillBlank 描边环分隔）+「+N」超出尾枚；色环六色档索引轮换；直径 24..48 统一可调（节距联动）。**addMembers 原子化**（先全量校验再添加——自检「空组宽」断言当场抓出逐个添加 IAE 留半态的真缺陷）；getSize 与 Component 冲突改名 getDiameter。自检：IAE/计数/尺寸公式四态（空/单枚/叠加/+N）/双主题色环与尾枚像素。demo 基础节（早班班组 5+3 / 审批链 40px 两实景）+ i18n 批 60（四键三包）+ avatargroup.md（119 篇）+ README 行 + EXPECTED 95→96 + 门禁 189→**190**。
+
 - **feat(ui,demo): 批五十一 AstAffix 吸顶条——AntD Affix 对齐（第五轮盘点②，2026-10-11，三门禁全绿）**：包装任意内容 + setColumnHeader(affix) 原生吸顶（Swing 列头机制零侵入——「定位归宿主、本件管联动」与 Anchor 同口径）；bind(JScrollPane) 挂纵向监听滚动态（滚离顶部底缘 2px 投影线、回顶消；unbind 幂等；未 bind 静态条）。自检：IAE / 透传 / 尺寸公式（内容+内距）/ 离屏滚动条直设触发阴影态联动 / 幂等解绑断联 / 双主题底板像素——首跑即绿。demo 导航节（长内容 + 标题操作条吸顶实景）+ i18n 批 59（五键三包）+ affix.md（118 篇）+ README 行 + EXPECTED 94→95 + 门禁 188→**189**。
 
 - **test(chart): 批五十 JUnit 第四批——ChartMiscDataTest 八例（68→76，十一套件）**：BoxPlotData（五数序违序/NaN/重复类目 IAE + 异常点挂载与未知类目拒 + 监听计数）/ WaferMapData（行列 ≥1/null 阵/参差阵/码 <-1 IAE）/ HeatmapData（尺寸匹配 + NaN 空格语义不拒绝但 ±∞ 拒 + 极值跳空格 + 全空格 0/0 + 深拷贝旁证）/ CalendarHeatmapData（日期域 + 同日覆盖 + 边界日期 + 空数据口径）。初稿按记忆写 Double[][] 空格——实测签名 double[][]（NaN 即空格），按实现契约改写。

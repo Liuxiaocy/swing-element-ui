@@ -57,6 +57,7 @@ import org.swelement.ui.AstAlert;
 import org.swelement.ui.AstAnchor;
 import org.swelement.ui.AstAutoComplete;
 import org.swelement.ui.AstAvatar;
+import org.swelement.ui.AstAvatarGroup;
 import org.swelement.ui.AstBadge;
 import org.swelement.ui.AstBarcode;
 import org.swelement.ui.AstBarChart;
@@ -196,7 +197,7 @@ import java.util.function.Supplier;
  * {@link Entry} = {英文类名（导航键）, 中文显示名, 关键词, Supplier&lt;JComponent&gt; 示例工厂
  * [, String codeSample 示例代码片段（试点组件）]}。
  * 菜单/概览网格/详情页标题显示中文组件名（按钮、输入框、级联选择器……）。
- * 覆盖 ui 包全部 95 个公开组件（75 widget + 20 图表，图表页恢复自退役 AstChartDemo——
+ * 覆盖 ui 包全部 96 个公开组件（76 widget + 20 图表，图表页恢复自退役 AstChartDemo——
  * 暗色图表批 T3；MES 扩展批新增 SPC 控制图/帕累托/晶圆图/甘特与描述列表/上传/
  * 右键菜单/扫码框/动态表单/向导/报警面板/列表页；
  * AstTableColumn / AstTableModel 等模型支撑类
@@ -224,13 +225,13 @@ public class ComponentShowcase {
     // ==================== 注册表 ====================
 
     /** 注册表条目数下限（验收硬指标：≥ ui 包公开组件数）。 */
-    static final int MIN_REGISTRY = 95;
+    static final int MIN_REGISTRY = 96;
 
-    /** 覆盖核对清单：ui 包全部公开组件（95 项 = 75 widget + 20 图表）。 */
+    /** 覆盖核对清单：ui 包全部公开组件（96 项 = 76 widget + 20 图表）。 */
     static final String[] EXPECTED_COMPONENTS = { "AstStatistic",
             // 基础组件
             "AstButton", "AstIcon", "AstStyledLabel", "AstTag", "AstDivider", "AstCard",
-            "AstAvatar", "AstBadge", "AstContainer",
+            "AstAvatar", "AstAvatarGroup", "AstBadge", "AstContainer",
             // 输入组件
             "AstInput", "AstSearchInput", "AstTextArea", "AstFloatField", "AstInputNumber", "AstSelect",
             "AstAutoComplete", "AstCheckbox", "AstRadio", "AstTriStateCheckBox", "AstSwitch",
@@ -690,6 +691,9 @@ public class ComponentShowcase {
                 new Supplier<JComponent>() { public JComponent get() { return demoCard(); } });
         reg(CAT_BASIC, "AstAvatar", AstMessages.get("demo.component.avatar"), AstMessages.get("demo.keywords.avatar"),
                 new Supplier<JComponent>() { public JComponent get() { return demoAvatar(); } });
+                // 批五十二：头像组（AntD AvatarGroup 对齐）
+        reg(CAT_BASIC, "AstAvatarGroup", AstMessages.get("demo.component.avatar-group"), AstMessages.get("demo.keywords.avatar-group"),
+                new Supplier<JComponent>() { public JComponent get() { return demoAvatarGroup(); } });
         reg(CAT_BASIC, "AstBadge", AstMessages.get("demo.component.badge"), AstMessages.get("demo.keywords.badge"),
                 new Supplier<JComponent>() { public JComponent get() { return demoBadge(); } });
         reg(CAT_BASIC, "AstContainer", AstMessages.get("demo.component.container"), AstMessages.get("demo.keywords.container"),
@@ -5495,6 +5499,22 @@ public class ComponentShowcase {
         });
         p.add(row(null, fixed(layers, 560, 240)));
         p.add(row(null, lbl(AstMessages.get("demo.floatbutton.hint"))));
+        return p;
+    }
+
+    private static JComponent demoAvatarGroup() {
+        JPanel p = vstack();
+        p.add(caption(AstMessages.get("demo.avatargroup.section")));
+        // 早班班组：5 展示 + 3 超出
+        final AstAvatarGroup shift = new AstAvatarGroup();
+        shift.addMembers("张三", "李四", "王五", "赵六", "钱七");
+        shift.setOverflow(3);
+        // 审批链：2 展示
+        final AstAvatarGroup chain = new AstAvatarGroup();
+        chain.addMembers("孙九", "周十");
+        chain.setSize(40);
+        p.add(row(null, shift, chain));
+        p.add(row(null, lbl(AstMessages.get("demo.avatargroup.hint"))));
         return p;
     }
 
