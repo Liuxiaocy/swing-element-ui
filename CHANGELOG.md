@@ -5,6 +5,8 @@
 ---
 
 ## [未发布]
+- **fix(ui): 批五十四新组件审查轮——批二十六～五十三产出（15 组件 + 导出双路）六维复审，2 严重全清（2026-10-11，三门禁全绿）**：**R1（严重·监听泄漏）**：AstTour.start() 每次向 rootPane 挂 ComponentListener 而 end() 不摘——反复引导每轮泄漏一枚引用 overlay 的监听；修复为字段持有 + end 成对摘除，并加反复 start/end×5 监听数不增长回归断言。**R2（边界 NPE）**：AstTour.end() 的 originalGlass.setVisible(false) 空引用未防（前一行三元已防 null、此行漏防）——判空守卫。其余维度过审：Anchor/Affix 的 bind-unbind 对称 ✓、FloatButton 监听幂等去重 ✓、Result clearActions 全摘 ✓、组合件三件（排产/点检/刀具）行区重建与 AndonBoard 同款 ✓、导出双路（PNG/HTML）无状态 ✓、i18n 四源同步由缺键闸门看守 ✓。审查方法说明：本轮为直接定向审查（监听生命周期 / 空引用边界 / API 语义三轴逐件扫描），未开并行子代理——产出集中于两处严重即收敛。
+
 - **a11y(ui): 批五十三 M3-14 审计收口——Carousel 补语义名，待评估清零（2026-10-11）**：Carousel = 当前页/总页（locale-neutral "{0}/{1}"，i18n 批 61 单键）；Timeline 申报豁免（items 为 JComponent 内容无现成文本，语义名应由业务内容承担）；图表值摘要维持 Chart 基类标题语义名承担。三轮回填累计 41+1 件，**审计闭环**——后续按维护口径随新件就地落。
 
 - **feat(ui,demo): 批五十二 AstAvatarGroup 头像组——AntD AvatarGroup 对齐（第五轮盘点③，2026-10-11，三门禁全绿）**：成员叠加横排（后枚左压 40% 直径、fillBlank 描边环分隔）+「+N」超出尾枚；色环六色档索引轮换；直径 24..48 统一可调（节距联动）。**addMembers 原子化**（先全量校验再添加——自检「空组宽」断言当场抓出逐个添加 IAE 留半态的真缺陷）；getSize 与 Component 冲突改名 getDiameter。自检：IAE/计数/尺寸公式四态（空/单枚/叠加/+N）/双主题色环与尾枚像素。demo 基础节（早班班组 5+3 / 审批链 40px 两实景）+ i18n 批 60（四键三包）+ avatargroup.md（119 篇）+ README 行 + EXPECTED 95→96 + 门禁 189→**190**。

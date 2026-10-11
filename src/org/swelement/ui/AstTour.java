@@ -94,6 +94,8 @@ public class AstTour extends AstDisplayComponent {
     private Overlay overlay;
     /** 被换下的原 glassPane（end 还原）。 */
     private Component originalGlass;
+    /** 缩放监听（start 挂 / end 摘——批五十四审查 R1：反复引导不泄漏）。 */
+    private java.awt.event.ComponentListener resizeSpy;
     /** 宿主 RootPane。 */
     private JRootPane root;
     /** 完成回调。 */
@@ -149,12 +151,13 @@ public class AstTour extends AstDisplayComponent {
         rootPane.setGlassPane(overlay);
         overlay.setVisible(true);
         overlay.setBounds(0, 0, rootPane.getWidth(), rootPane.getHeight());   // 首步布局前显式落界（glassPane 布局前 0×0 会让卡走钳位分支）
-        rootPane.addComponentListener(new ComponentAdapter() {
+        resizeSpy = new ComponentAdapter() {
             @Override
             public void componentResized(ComponentEvent e) {
                 if (overlay != null) overlay.refresh();
             }
-        });
+        };
+        rootPane.addComponentListener(resizeSpy);
         active = true;
         refreshStep();
     }
@@ -191,8 +194,14 @@ public class AstTour extends AstDisplayComponent {
             overlay = null;
         }
         if (root != null) {
+            if (resizeSpy != null) {
+                root.removeComponentListener(resizeSpy);   // R1：成对摘除
+                resizeSpy = null;
+            }
             root.setGlassPane(originalGlass != null ? originalGlass : new JPanel());
-            originalGlass.setVisible(false);
+            if (originalGlass != null) {
+                originalGlass.setVisible(false);   // R2：空引用防护（原 glass 为 null 的窗）
+            }
             root = null;
         }
         if (onFinished != null) onFinished.run();
@@ -496,6 +505,21 @@ public class AstTour extends AstDisplayComponent {
         } finally {
             frame2.dispose();
         }
+
+        // ---- ②b R1 复审断言：反复 start/end 监听成对（rootPane 监听数不增长）----
+        JFrame frame3 = new JFrame("tour-leak");
+        frame3.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+        frame3.getContentPane().add(new JPanel(), BorderLayout.CENTER);
+        frame3.setSize(300, 200);
+        AstTour t3 = new AstTour(new TourStep(null, "s", null));
+        int before3 = frame3.getRootPane().getComponentListeners().length;
+        for (int i = 0; i < 5; i++) {
+            t3.start(frame3.getRootPane());
+            t3.end();
+        }
+        int after3 = frame3.getRootPane().getComponentListeners().length;
+        assert after3 == before3 : "R1 反复引导监听不泄漏, before=" + before3 + " after=" + after3;
+        frame3.dispose();
 
         // ---- ③ 窗外 start IAE ----
         threw = false;
