@@ -204,6 +204,17 @@ public class AstCarousel extends AstInteractiveComponent {
      *
      * @return 幻灯片数量
      */
+    /** M3-14 无障碍基础（批五十三回填）：语义名 = 当前页/总页（locale-neutral，每次取用即刷新）。 */
+    @Override
+    public javax.accessibility.AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new javax.swing.JComponent.AccessibleJComponent() { };
+        }
+        accessibleContext.setAccessibleName(org.swelement.framework.util.AstMessages.getFmt(
+                "carousel.accessible.name", current + 1, slides.size()));
+        return accessibleContext;
+    }
+
     public int getSlideCount() { return slides.size(); }
 
     /**

@@ -16,10 +16,7 @@
   模型支撑类（TableColumn/TableModel/TableCore/TableBridgeModel/FormValueProvider）、
   窗口类（Dialog/Drawer 继承 JDialog/JComponent 窗口语义）、瞬时反馈
   （Message/Notification/MessageBox/Tooltip/Loading 由其内容文本承担）。
-- **待评估（展示语义可补，优先级中）**：
-  Timeline（节点摘要——items 为 JComponent 内容无现成文本）、图表族值摘要（标题已由 Chart 基类承担）
-  （数据摘要——AstChart 子类建议 AccessibleName = 标题 + 系列/值摘要）、
-  Carousel（结构摘要）。约 10 件，建议随各自后续触碰批次就地补。
+- **收口（批五十三）**：Carousel 已补（当前页/总页，locale-neutral）；Timeline 申报豁免（items 为 JComponent 内容无现成文本，语义名应由业务内容承担）；图表值摘要维持由 Chart 基类标题语义名承担（值摘要是 tooltip 域）。**审计闭环**：待评估清零，后续按维护口径随新件就地落。
 
 ## 维护口径
 
