@@ -1,4 +1,6 @@
 # Swing Element UI 组件库技术文档
+<!-- v1.4.0 刷新（批五十九）：本文为 1.0 时代技术文档的结构性快照；第 1/2/8 章已对齐 v1.4.0 现状，第 7 章「组件详解」为历史快照——现行权威组件文档见 docs/components/*.md（119 篇，DocSnippetCheck 真编译校验）与 README 组件表。 -->
+
 
 ## 目录
 
@@ -15,9 +17,9 @@
 
 ## 1. 项目概览
 
-**Swing Element UI** 是一个将 Vue.js 的 Element UI 设计语言移植到 Java Swing 的桌面端组件库。采用纯矢量自绘方式实现所有组件的外观，不依赖任何外部库（除 JDK 自带的 `FlatLaf` 作为可选的 Swing 增强），支持运行时主题切换、动画过渡、WCAG 2.1 AA 级对比度合规。
+**Swing Element UI** 是一个将 Element UI / Ant Design 设计语言与 ProComponents 范式移植到 Java Swing 的桌面端组件库（当前 v1.4.0：公开组件 96 + 组合层 25 件）。**运行时零第三方依赖**（纯矢量自绘），支持运行时主题切换、动画过渡、WCAG 2.1 AA 级对比度合规、四源 i18n（zh/en，语言切换已渲染组件自动刷新）。
 
-**技术栈：** Java 8+ / Swing / FlatLaf（可选）
+**技术栈：** Java 8 / Swing（零运行时依赖；JUnit 4.13.2 仅测试期）
 
 **入口类：** `org.swelement.demo.ComponentShowcase`（`src/org/swelement/demo/ComponentShowcase.java`）
 
@@ -99,7 +101,7 @@ swing-element-ui/
 ├── docs/
 │   └── component-design-guidelines.md    # 组件设计规范
 └── lib/
-    └── flatlaf-3.6.jar                   # FlatLaf 依赖（可选）
+    └── junit-4.13.2.jar 等               # 仅测试期依赖（运行时零依赖）
 ```
 
 ---
@@ -356,6 +358,9 @@ ThemeManager.setCurrent("dark"); // 切换到暗色主题
 ---
 
 ## 7. UI 组件详解
+
+> **历史快照声明（批五十九）**：本章为 1.0 时代（约 40 组件）的详解，未随版本扩展更新——v1.4.0 全量（96 + 25 组合件）的权威文档见 [docs/components/](components/) 目录（119 篇，DocSnippetCheck 真编译）与 README 组件表。保留本章供架构考古。
+
 
 ### 7.1 AstButton — 按钮
 
@@ -1386,24 +1391,27 @@ close.setEnabled(false);
 
 ## 8. 构建与运行
 
-### 8.1 编译
+### 8.1 编译与门禁（v1.4.0 现状）
 
 ```bash
-# 编译所有源码
-javac -d out -cp "lib/flatlaf-3.6.jar" $(find src -name "*.java")
+build.bat            # 全量编译 + selfCheck 链 + 文档一致性（DocSnippetCheck 119 篇 + SampleCodeCheck）
+run-checks.bat       # 正式自检门禁（190 项，每类独立 JVM——进程隔离是自检链的设计假设）
+run-tests.bat        # 数据层 JUnit（78 例，无 EDT 无窗口）
+all-gates.bat        # 三链一键（build + checks + tests，统一退出码）
+run-visual.bat       # 视觉回归基线比对（同机跨版本，13 静态件；--refresh 刷基线）
 ```
 
 ### 8.2 运行演示
 
 ```bash
-java -cp "out:lib/flatlaf-3.6.jar" org.swelement.demo.ComponentShowcase
+run-demo.bat   # 或 java -cp out org.swelement.demo.ComponentShowcase
 ```
 
 ### 8.3 运行自检
 
 ```bash
 # 启用 assert 运行自检（所有组件的 selfCheck() 会验证对比度、尺寸、功能）
-java -ea -cp "out:lib/flatlaf-3.6.jar" org.swelement.demo.ComponentShowcase
+java -ea -cp out <自检类 FQCN>   # 单组件自检（文档各篇尾注有类名）
 ```
 
 ---

@@ -5,6 +5,8 @@
 ---
 
 ## [未发布]
+- **docs: 批五十九 docs/components.md 技术文档刷新——1.0 时代遗产清偿（2026-10-11）**：概览改口 v1.4.0 现状（96+25 组件、运行时零第三方依赖——原文"FlatLaf 可选"为 1.0 误记；classpath 残留清理）；构建节对齐五链门禁现状（build/run-checks/run-tests/all-gates/run-visual）；第 7 章「组件详解」加历史快照声明——现行权威为 docs/components/ 119 篇（DocSnippetCheck 真编译），本章保留供架构考古。刻意不做全量重写：119 篇现行文档即权威，重写旧章边际价值低。
+
 - **test(framework): 批五十八 JUnit 第五批——export 字节级 + 列宽度量（76→78）**：exportCsvBytes（UTF-8 BOM 三字节 / RFC4180 含逗号字段整体引号 / CRLF 行界）/ displayWidth（CJK>0x2E80 双宽，"中文a"=5——初版预期 6 是手算错，实现正确）；displayWidth 放宽包私有供 JUnit（xmlEscape 同口径）。
 
 - **chore(tools): 批五十七视觉回归基线扩容 5→13 件（2026-10-11）**：新增 Avatar/AvatarGroup/Badge/Breadcrumb/Result/QR/Barcode/Bullet 八件静态组件入基线集（同机 0.000% 漂移闭环）——码制两件首次进入像素级看守。约束不变：仅无动画通道件（帧时序不可基线化）、同机跨版本工具（字体机器差异不入主链）。
