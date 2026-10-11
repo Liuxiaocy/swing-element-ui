@@ -1,7 +1,15 @@
 import org.swelement.core.theme.ThemeManager;
 import org.swelement.ui.AstAlert;
 import org.swelement.ui.AstDivider;
+import org.swelement.ui.AstAvatar;
+import org.swelement.ui.AstAvatarGroup;
+import org.swelement.ui.AstBadge;
+import org.swelement.ui.AstBarcode;
+import org.swelement.ui.AstBreadcrumb;
+import org.swelement.ui.AstBulletChart;
 import org.swelement.ui.AstEmpty;
+import org.swelement.ui.AstQrCode;
+import org.swelement.ui.AstResult;
 import org.swelement.ui.AstStyledLabel;
 import org.swelement.ui.AstTag;
 
@@ -72,6 +80,19 @@ public class VisualBaselineCheck {
                 items.add(new Item("divider", new AstDivider(AstDivider.Direction.HORIZONTAL)));
                 items.add(new Item("empty", new AstEmpty()));
                 items.add(new Item("styled-label", new AstStyledLabel("批次 LOT-2609-118")));
+                // 批五十七扩容：静态件 +8（无动画通道——帧时序不可基线化的约束不变）
+                items.add(new Item("avatar", new AstAvatar('张', 40, AstAvatar.AvatarShape.CIRCLE)));
+                items.add(new Item("avatar-group", buildAvatarGroup()));
+                AstBadge badge = new AstBadge();
+                badge.setCount(9);   // 数字徽标（setter 口径）
+                items.add(new Item("badge", badge));
+                items.add(new Item("breadcrumb", new AstBreadcrumb(
+                        java.util.Arrays.asList("车间", "产线一", "工单"))));
+                items.add(new Item("result", new AstResult(AstResult.Type.SUCCESS, "报工完成")));
+                items.add(new Item("qr-code", new AstQrCode("BASELINE-01")));
+                items.add(new Item("barcode", newAstBarcode()));
+                items.add(new Item("bullet", new AstBulletChart(
+                        new AstBulletChart.BulletRow("OEE", 82.5, 85, 0, 100, 60, 80))));
                 if (!BASELINE_DIR.exists() && !ref) {
                     System.out.println("baseline missing: run with --refresh first");
                     rc[0] = 2;
@@ -134,6 +155,17 @@ public class VisualBaselineCheck {
             }
         }});
         System.exit(rc[0]);
+    }
+
+    static JComponent buildAvatarGroup() {
+        AstAvatarGroup g = new AstAvatarGroup();
+        g.addMembers("张", "李", "王");
+        g.setOverflow(2);
+        return g;
+    }
+
+    static JComponent newAstBarcode() {
+        return new AstBarcode("BASELINE-01");
     }
 
     /** 离屏渲染（setSize + doLayout——validate 需挂窗 peer，本会话实证）。 */
