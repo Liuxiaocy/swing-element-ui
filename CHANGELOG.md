@@ -4,7 +4,9 @@
 
 ---
 
-## [未发布]
+## [1.4.0] — 2026-10-11（组件对齐收官 / 测试加固版）
+
+在 1.3.0 的基础上（批四十五～五十四，10 批）：**组件五件**（AstResult 结果页 / AstFloatButton 悬浮按钮 / AstAnchor 锚点 / AstAffix 吸顶 / AstAvatarGroup 头像组——Element/AntD 对齐收官）+ **新场景一件**（AstToolLifeView 刀具寿命）；**测试层 68→76 例**（图表数据四件）；**无障碍三轮回填 42 件 + 审计闭环**（待评估清零）；**审查轮**（批五十四：新组件六维复审，AstTour 监听泄漏与 NPE 两严重全清）；门禁 184→**190 项**全绿；文档 119 篇；i18n 61 批四源；无 BREAKING。以下为逐批明细：
 - **fix(ui): 批五十四新组件审查轮——批二十六～五十三产出（15 组件 + 导出双路）六维复审，2 严重全清（2026-10-11，三门禁全绿）**：**R1（严重·监听泄漏）**：AstTour.start() 每次向 rootPane 挂 ComponentListener 而 end() 不摘——反复引导每轮泄漏一枚引用 overlay 的监听；修复为字段持有 + end 成对摘除，并加反复 start/end×5 监听数不增长回归断言。**R2（边界 NPE）**：AstTour.end() 的 originalGlass.setVisible(false) 空引用未防（前一行三元已防 null、此行漏防）——判空守卫。其余维度过审：Anchor/Affix 的 bind-unbind 对称 ✓、FloatButton 监听幂等去重 ✓、Result clearActions 全摘 ✓、组合件三件（排产/点检/刀具）行区重建与 AndonBoard 同款 ✓、导出双路（PNG/HTML）无状态 ✓、i18n 四源同步由缺键闸门看守 ✓。审查方法说明：本轮为直接定向审查（监听生命周期 / 空引用边界 / API 语义三轴逐件扫描），未开并行子代理——产出集中于两处严重即收敛。
 
 - **a11y(ui): 批五十三 M3-14 审计收口——Carousel 补语义名，待评估清零（2026-10-11）**：Carousel = 当前页/总页（locale-neutral "{0}/{1}"，i18n 批 61 单键）；Timeline 申报豁免（items 为 JComponent 内容无现成文本，语义名应由业务内容承担）；图表值摘要维持 Chart 基类标题语义名承担。三轮回填累计 41+1 件，**审计闭环**——后续按维护口径随新件就地落。
