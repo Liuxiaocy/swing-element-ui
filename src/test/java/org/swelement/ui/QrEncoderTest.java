@@ -1,6 +1,7 @@
 package org.swelement.ui;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import org.junit.Test;
@@ -151,7 +152,8 @@ public class QrEncoderTest {
     public void versionAutoSelect() {
         assertEquals(1, AstQrCode.encode("HELLO", AstQrCode.EcLevel.M).version);
         assertEquals(1, AstQrCode.encode("LOT-2609-118", AstQrCode.EcLevel.M).version);
-        assertEquals(2, AstQrCode.encode("123456789012345", AstQrCode.EcLevel.M).version);
+        assertEquals(1, AstQrCode.encode("123456789012345", AstQrCode.EcLevel.M).version);  // 数字模式容 34
+        assertEquals(2, AstQrCode.encode("abcdefghij1234!", AstQrCode.EcLevel.M).version);
         StringBuilder big = new StringBuilder();
         for (int i = 0; i < 271; i++) big.append('x');
         assertEquals(10, AstQrCode.encode(big.toString(), AstQrCode.EcLevel.L).version);
@@ -164,6 +166,103 @@ public class QrEncoderTest {
             AstQrCode.encode(repeat('x', 2954), AstQrCode.EcLevel.L);
             fail("2954 bytes should exceed v40-L");
         } catch (IllegalArgumentException expected) { }
+    }
+
+    // ==================== 三模式自选（批六十二） ====================
+
+    /** 模式判定与编码值锚：数字 / 45 字符集（大小写敏感）/ 中文；字符值 0/9/A/Z/空格/冒号。 */
+    @Test
+    public void modeClassification() {
+        assertTrue(AstQrCode.isNumeric("0123456789"));
+        assertFalse(AstQrCode.isNumeric("123a"));
+        assertFalse(AstQrCode.isNumeric(""));
+        assertTrue(AstQrCode.isAlphanumeric("HELLO WORLD 09 $%*+-./:"));
+        assertFalse(AstQrCode.isAlphanumeric("hello"));
+        assertFalse(AstQrCode.isAlphanumeric("批次"));
+        assertEquals(0, AstQrCode.alnumCode('0'));
+        assertEquals(9, AstQrCode.alnumCode('9'));
+        assertEquals(10, AstQrCode.alnumCode('A'));
+        assertEquals(35, AstQrCode.alnumCode('Z'));
+        assertEquals(36, AstQrCode.alnumCode(' '));
+        assertEquals(44, AstQrCode.alnumCode(':'));
+        try {
+            AstQrCode.alnumCode('a');
+            fail("lowercase should not be in alnum charset");
+        } catch (IllegalArgumentException expected) { }
+    }
+
+    /** 模式位长锚：数字 3→10/2→7/1→4 位，字母数字 2→11/1→6 位；计数位宽 v9/v10 边界。 */
+    @Test
+    public void modePayloadBits() {
+        assertEquals(20, AstQrCode.numericPayloadBits("123456"));
+        assertEquals(10, AstQrCode.numericPayloadBits("123"));
+        assertEquals(7, AstQrCode.numericPayloadBits("12"));
+        assertEquals(4, AstQrCode.numericPayloadBits("1"));
+        assertEquals(0, AstQrCode.numericPayloadBits(""));
+        assertEquals(11, AstQrCode.alnumPayloadBits("AB"));
+        assertEquals(6, AstQrCode.alnumPayloadBits("A"));
+        assertEquals(10, AstQrCode.countBits(9, AstQrCode.MODE_NUMERIC));
+        assertEquals(12, AstQrCode.countBits(10, AstQrCode.MODE_NUMERIC));
+        assertEquals(9, AstQrCode.countBits(9, AstQrCode.MODE_ALNUM));
+        assertEquals(13, AstQrCode.countBits(10, AstQrCode.MODE_ALNUM));
+        assertEquals(8, AstQrCode.countBits(9, AstQrCode.MODE_BYTE));
+        assertEquals(16, AstQrCode.countBits(10, AstQrCode.MODE_BYTE));
+        StringBuilder nb = new StringBuilder();
+        AstQrCode.appendNumericBits(nb, "123456");
+        assertEquals("0001111011" + "0111001000", nb.toString());  // 123=0001111011、456=0111001000
+        StringBuilder ab = new StringBuilder();
+        AstQrCode.appendAlnumBits(ab, "AB");
+        assertEquals(Integer.toBinaryString(10 * 45 + 11), Integer.toBinaryString(
+                Integer.parseInt(ab.toString(), 2)));
+        assertEquals(11, ab.length());
+    }
+
+    /** 数字 / 字母数字容量行锚：v1 四档 41/34/27/17 与 25/20/16/10、v40 行 7089/5596/3993/3057
+     *  与 4296/3391/2420/1852；四档 × v1..v40 严格单调。 */
+    @Test
+    public void modeCapacityAnchors() {
+        int[] num1 = {41, 34, 27, 17};
+        int[] aln1 = {25, 20, 16, 10};
+        for (AstQrCode.EcLevel lv : AstQrCode.EcLevel.values()) {
+            assertEquals("num v1 " + lv, num1[lv.ordinal()],
+                    AstQrCode.numericCapacity(1, lv));
+            assertEquals("aln v1 " + lv, aln1[lv.ordinal()],
+                    AstQrCode.alnumCapacity(1, lv));
+        }
+        assertEquals(7089, AstQrCode.numericCapacity(40, AstQrCode.EcLevel.L));
+        assertEquals(5596, AstQrCode.numericCapacity(40, AstQrCode.EcLevel.M));
+        assertEquals(3993, AstQrCode.numericCapacity(40, AstQrCode.EcLevel.Q));
+        assertEquals(3057, AstQrCode.numericCapacity(40, AstQrCode.EcLevel.H));
+        assertEquals(4296, AstQrCode.alnumCapacity(40, AstQrCode.EcLevel.L));
+        assertEquals(3391, AstQrCode.alnumCapacity(40, AstQrCode.EcLevel.M));
+        assertEquals(2420, AstQrCode.alnumCapacity(40, AstQrCode.EcLevel.Q));
+        assertEquals(1852, AstQrCode.alnumCapacity(40, AstQrCode.EcLevel.H));
+        for (int v = 2; v <= 40; v++) {
+            for (AstQrCode.EcLevel lv : AstQrCode.EcLevel.values()) {
+                assertTrue("num monotonic " + lv + " v" + v,
+                        AstQrCode.numericCapacity(v, lv) > AstQrCode.numericCapacity(v - 1, lv));
+                assertTrue("aln monotonic " + lv + " v" + v,
+                        AstQrCode.alnumCapacity(v, lv) > AstQrCode.alnumCapacity(v - 1, lv));
+            }
+        }
+    }
+
+    /** 模式自选：纯数字→数字（v1-M 34 满载 / 35 跃 v2）、45 字符集→字母数字、中文→字节；
+     *  数字模式容量优势（同一版本容 2.75× 字符）。 */
+    @Test
+    public void modeAutoSelect() {
+        AstQrCode.Symbol num = AstQrCode.encode("0123456789", AstQrCode.EcLevel.M);
+        assertEquals(AstQrCode.MODE_NUMERIC, num.mode);
+        assertEquals(1, num.version);
+        AstQrCode.Symbol aln = AstQrCode.encode("HELLO WORLD 09", AstQrCode.EcLevel.M);
+        assertEquals(AstQrCode.MODE_ALNUM, aln.mode);
+        assertEquals(1, aln.version);
+        assertEquals(AstQrCode.MODE_BYTE, AstQrCode.encode("批次-2609", AstQrCode.EcLevel.M).mode);
+        assertEquals(1, AstQrCode.encode(repeat('7', 34), AstQrCode.EcLevel.M).version);
+        assertEquals(2, AstQrCode.encode(repeat('7', 35), AstQrCode.EcLevel.M).version);
+        // 容量优势锚：v1-L 数字 41 vs 字节 17（2.41×）；v10-L 数字 271×2.75≈649 vs 271
+        assertEquals(41, AstQrCode.numericCapacity(1, AstQrCode.EcLevel.L));
+        assertEquals(17, AstQrCode.byteCapacity(1, AstQrCode.EcLevel.L));
     }
 
     // ==================== BCH / 几何 / 布码 ====================

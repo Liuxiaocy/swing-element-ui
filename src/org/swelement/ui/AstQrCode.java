@@ -25,7 +25,10 @@ import java.util.List;
  * <p>
  * <b>编码域</b>：版本 1..40 全域（批六十一扩容；模块 21..177；v10-L 容 271 字节 /
  * v40-L 容 2953 字节 UTF-8——完整铭牌数据直入一码）；纠错四档 {@link EcLevel}
- * （L≈7% / M≈15% / Q≈25% / H≈30% 可恢复，默认 M）；字节模式（UTF-8）恒定，版本自选最小可容。
+ * （L≈7% / M≈15% / Q≈25% / H≈30% 可恢复，默认 M）；三模式自选（批六十二）：纯数字 →
+ * 数字模式（3.33 位/字符，v1-L 容 41 / v40-L 容 7089），纯 45 字符集 → 字母数字模式
+ * （5.5 位/字符，v1-L 容 25 / v40-L 容 4296），其余 → 字节模式（UTF-8）；
+ * 版本自选最小可容（同版本取更短位流，模式按位流长度择优）。
  * <p>
  * <b>纠错</b>：GF(256)（本原多项式 0x11D）上的 Reed-Solomon——数据分块逐块生成 EC 码字，
  * 数据 / EC 双交织；块参数（每块 EC 长 × 块数，40 版本 × 4 档）取自 nayuki 参考实现逐值
@@ -48,9 +51,9 @@ import java.util.List;
  *   qr.setText("https://mes.example.com/lot/LOT-2609-118");        // 换码重编码（v 自选联动）
  * </pre>
  * <p>
- * V1 边界：版本 1..40 全域（批六十一清偿）；字节模式（数字 / 字母数字模式的容量优化
- * 不做——正确性同价，容量损失可由升一版吸收）；结构化追加 / ECI / FNC1 模式不做；
- * 旋转不做；反色码（深色主题）
+ * V1 边界：版本 1..40 全域（批六十一清偿）；数字 / 字母数字 / 字节三模式自选（批六十二
+ * 清偿——单符号单模式，混合分段最优切分不做，分段收益由模式自选已取大头）；结构化追加 /
+ * ECI / FNC1 模式不做；旋转不做；反色码（深色主题）
  * 见绘制节。版本信息（v≥7）与格式信息双拷贝均按规格写入并自检回读。
  * <p>
  * 线程口径（库内一致）：所有公开方法须在 EDT 上调用。
@@ -183,19 +186,25 @@ public class AstQrCode extends AstDisplayComponent {
 
     // ==================== 编码管线（纯函数，JUnit / selfCheck 同源） ====================
 
-    /** 编码产物：版本 / 尺寸 / 档 / 掩码 / 交织后全码字 / 模块矩阵（true=暗）。 */
+    /** 模式指示：数字 0001 / 字母数字 0010 / 字节 0100。 */
+    static final int MODE_NUMERIC = 0b0001, MODE_ALNUM = 0b0010, MODE_BYTE = 0b0100;
+
+    /** 编码产物：版本 / 尺寸 / 档 / 模式 / 掩码 / 交织后全码字 / 模块矩阵（true=暗）。 */
     static final class Symbol {
         final int version;
         final int size;
         final EcLevel level;
+        final int mode;
         final int mask;
         final int[] codewords;
         final boolean[][] dark;
 
-        Symbol(int version, int size, EcLevel level, int mask, int[] codewords, boolean[][] dark) {
+        Symbol(int version, int size, EcLevel level, int mode, int mask, int[] codewords,
+                boolean[][] dark) {
             this.version = version;
             this.size = size;
             this.level = level;
+            this.mode = mode;
             this.mask = mask;
             this.codewords = codewords;
             this.dark = dark;
@@ -203,12 +212,14 @@ public class AstQrCode extends AstDisplayComponent {
     }
 
     /**
-     * QR Model 2 编码（字节模式 UTF-8 + 版本自选 + RS 纠错 + 8 掩码罚分择优）。
+     * QR Model 2 编码（三模式自选：数字 / 字母数字 / 字节 UTF-8 + 版本自选 + RS 纠错 +
+     * 8 掩码罚分择优）。模式择优：最小可容版本优先，同版本取更短位流（纯数字恒取数字
+     * 模式 3.33 位/字符，45 字符集取字母数字 5.5 位/字符，其余字节 8 位/字符）。
      *
      * @param text  文本，null/空抛 IllegalArgumentException
      * @param level 纠错档，null 抛 IllegalArgumentException
      * @return 符号（含模块矩阵）
-     * @throws IllegalArgumentException 超 v40-L 容量（2953 字节）时抛（消息附字节数与容量）
+     * @throws IllegalArgumentException 超 v40-L 容量（2953 字节 / 7089 数字 / 4296 字母数字）时抛
      */
     static Symbol encode(String text, EcLevel level) {
         if (text == null || text.isEmpty()) {
@@ -218,22 +229,45 @@ public class AstQrCode extends AstDisplayComponent {
             throw new IllegalArgumentException("level must not be null");
         }
         byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+        boolean numeric = isNumeric(text);
+        boolean alnum = isAlphanumeric(text);
         int version = -1;
+        int mode = MODE_BYTE;
+        long modeBits = 4L + countBits(MIN_VERSION) + 8L * bytes.length;
         for (int v = MIN_VERSION; v <= MAX_VERSION; v++) {
-            if (4 + countBits(v) + 8 * bytes.length <= 8 * dataCodewords(v, level)) {
+            long dcBits = 8L * dataCodewords(v, level);
+            long byteBits = 4L + countBits(v) + 8L * bytes.length;
+            long numBits = numeric ? 4L + countBits(v, MODE_NUMERIC) + numericPayloadBits(text) : Long.MAX_VALUE;
+            long alnBits = alnum ? 4L + countBits(v, MODE_ALNUM) + alnumPayloadBits(text) : Long.MAX_VALUE;
+            if (byteBits <= dcBits || numBits <= dcBits || alnBits <= dcBits) {
                 version = v;
+                mode = MODE_NUMERIC;
+                modeBits = numBits;
+                if (alnBits < modeBits) { mode = MODE_ALNUM; modeBits = alnBits; }
+                if (byteBits < modeBits) { mode = MODE_BYTE; modeBits = byteBits; }
                 break;
             }
         }
         if (version < 0) {
             throw new IllegalArgumentException("text too long: " + bytes.length
-                    + " UTF-8 bytes exceeds max capacity 2953 (version 40-L)");
+                    + " UTF-8 bytes exceeds max capacity 2953 bytes / 7089 digits / 4296 alnum"
+                    + " (version 40-L)");
         }
         int cap = 8 * dataCodewords(version, level);
         StringBuilder bits = new StringBuilder(cap);
-        appendBits(bits, 0b0100, 4);                                  // 字节模式
-        appendBits(bits, bytes.length, countBits(version));
-        for (byte b : bytes) appendBits(bits, b & 0xFF, 8);
+        if (mode == MODE_NUMERIC) {                                    // 数字模式：3 位→10 位
+            appendBits(bits, mode, 4);
+            appendBits(bits, text.length(), countBits(version, mode));
+            appendNumericBits(bits, text);
+        } else if (mode == MODE_ALNUM) {                              // 字母数字：2 字符→11 位
+            appendBits(bits, mode, 4);
+            appendBits(bits, text.length(), countBits(version, mode));
+            appendAlnumBits(bits, text);
+        } else {                                                       // 字节模式（UTF-8）
+            appendBits(bits, mode, 4);
+            appendBits(bits, bytes.length, countBits(version));
+            for (byte b : bytes) appendBits(bits, b & 0xFF, 8);
+        }
         appendBits(bits, 0, Math.min(4, cap - bits.length()));        // 终止符
         while (bits.length() % 8 != 0) bits.append('0');
         boolean padAlt = false;                                       // 填充 0xEC/0x11 交替
@@ -273,12 +307,77 @@ public class AstQrCode extends AstDisplayComponent {
         }
         int[] codewords = new int[out.size()];
         for (int i = 0; i < codewords.length; i++) codewords[i] = out.get(i);
-        return buildSymbol(version, level, codewords);
+        return buildSymbol(version, level, mode, codewords);
     }
 
     /** 字节模式字符计数指示位宽（v1..9=8，v10..40=16）。 */
     static int countBits(int version) {
+        return countBits(version, MODE_BYTE);
+    }
+
+    /** 字符计数指示位宽：数字（v1..9=10，v10..40=12）/ 字母数字（9/13）/ 字节（8/16）。 */
+    static int countBits(int version, int mode) {
+        if (mode == MODE_NUMERIC) return version <= 9 ? 10 : 12;
+        if (mode == MODE_ALNUM) return version <= 9 ? 9 : 13;
         return version <= 9 ? 8 : 16;
+    }
+
+    /** 字母数字模式 45 字符集（下标即编码值）。 */
+    static final String ALNUM_CHARSET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
+
+    /** 纯数字（0-9，非空）判定。 */
+    static boolean isNumeric(String text) {
+        if (text.isEmpty()) return false;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c < '0' || c > '9') return false;
+        }
+        return true;
+    }
+
+    /** 字母数字 45 字符集判定（含数字；非空）。 */
+    static boolean isAlphanumeric(String text) {
+        if (text.isEmpty()) return false;
+        for (int i = 0; i < text.length(); i++) {
+            if (ALNUM_CHARSET.indexOf(text.charAt(i)) < 0) return false;
+        }
+        return true;
+    }
+
+    /** 字母数字模式字符编码值（0..44；非字符集字符抛 IAE）。 */
+    static int alnumCode(char c) {
+        int idx = ALNUM_CHARSET.indexOf(c);
+        if (idx < 0) throw new IllegalArgumentException("not in alnum charset: " + c);
+        return idx;
+    }
+
+    /** 数字模式有效位长：每组 3 位→10 位，余 2 位→7 位，余 1 位→4 位。 */
+    static long numericPayloadBits(String digits) {
+        return digits.length() / 3L * 10
+                + (digits.length() % 3 == 2 ? 7 : digits.length() % 3 == 1 ? 4 : 0);
+    }
+
+    /** 字母数字模式有效位长：每 2 字符→11 位，余 1 字符→6 位。 */
+    static long alnumPayloadBits(String text) {
+        return text.length() / 2L * 11 + (text.length() % 2) * 6L;
+    }
+
+    /** 数字模式位流（3 位十进制一组 → 10 位）。 */
+    static void appendNumericBits(StringBuilder bits, String digits) {
+        for (int i = 0; i < digits.length(); i += 3) {
+            int n = digits.length() - i;
+            if (n >= 3) appendBits(bits, Integer.parseInt(digits.substring(i, i + 3)), 10);
+            else if (n == 2) appendBits(bits, Integer.parseInt(digits.substring(i, i + 2)), 7);
+            else appendBits(bits, digits.charAt(i) - '0', 4);
+        }
+    }
+
+    /** 字母数字模式位流（2 字符 → 首×45+次 11 位）。 */
+    static void appendAlnumBits(StringBuilder bits, String text) {
+        for (int i = 0; i + 1 < text.length(); i += 2) {
+            appendBits(bits, alnumCode(text.charAt(i)) * 45 + alnumCode(text.charAt(i + 1)), 11);
+        }
+        if (text.length() % 2 == 1) appendBits(bits, alnumCode(text.charAt(text.length() - 1)), 6);
     }
 
     /** (版本, 档) 数据码字总数 = 总码字 − EC×块数（几何闭式推导）。 */
@@ -291,6 +390,19 @@ public class AstQrCode extends AstDisplayComponent {
     /** 字节模式容量（字节）——版本自选的判据。 */
     static int byteCapacity(int version, EcLevel level) {
         return (8 * dataCodewords(version, level) - 4 - countBits(version)) / 8;
+    }
+
+    /** 数字模式容量（字符数）：每 10 位 3 字符，余位 ≥7 容 2、≥4 容 1（外锚 v1-L=41、v40-L=7089）。 */
+    static int numericCapacity(int version, EcLevel level) {
+        long usable = 8L * dataCodewords(version, level) - 4 - countBits(version, MODE_NUMERIC);
+        long r = usable % 10;
+        return (int) (usable / 10 * 3 + (r >= 7 ? 2 : r >= 4 ? 1 : 0));
+    }
+
+    /** 字母数字模式容量（字符数）：每 11 位 2 字符，余位 ≥6 容 1（外锚 v1-L=25、v40-L=4296）。 */
+    static int alnumCapacity(int version, EcLevel level) {
+        long usable = 8L * dataCodewords(version, level) - 4 - countBits(version, MODE_ALNUM);
+        return (int) (usable / 11 * 2 + (usable % 11 >= 6 ? 1 : 0));
     }
 
     static void appendBits(StringBuilder bits, int value, int n) {
@@ -361,7 +473,7 @@ public class AstQrCode extends AstDisplayComponent {
     }
 
     /** 8 掩码罚分择优 → 完整符号（含格式 / 版本信息写入）。 */
-    static Symbol buildSymbol(int version, EcLevel level, int[] codewords) {
+    static Symbol buildSymbol(int version, EcLevel level, int mode, int[] codewords) {
         int size = 17 + 4 * version;
         boolean[][] reserved = reserveFunction(version, size);
         boolean[][] best = null;
@@ -378,7 +490,7 @@ public class AstQrCode extends AstDisplayComponent {
                 best = dark;
             }
         }
-        return new Symbol(version, size, level, bestMask, codewords, best);
+        return new Symbol(version, size, level, mode, bestMask, codewords, best);
     }
 
     /** 之字形布码（右下起、双列左移、跳时序列、上行/下行交替；含掩码与剩余位补 0）。 */
@@ -851,7 +963,7 @@ public class AstQrCode extends AstDisplayComponent {
         // ---- ④ 版本自选 + IAE 家族 ----
         assert encode("HELLO", EcLevel.M).version == 1 : "5 字节 → v1-M";
         assert encode("LOT-2609-118", EcLevel.M).version == 1 : "12 字节 → v1-M（容 14）";
-        assert encode("123456789012345", EcLevel.M).version == 2 : "15 字节 → v2-M（v1-M=14 恰不容）";
+        assert encode("abcdefghij1234!", EcLevel.M).version == 2 : "15 字节非字符集 → v2-M（v1-M=14 恰不容）";
         StringBuilder big = new StringBuilder();
         for (int i = 0; i < 271; i++) big.append('x');
         assert encode(big.toString(), EcLevel.L).version == 10 : "271 字节 → v10-L 满载";
@@ -875,6 +987,51 @@ public class AstQrCode extends AstDisplayComponent {
         assert threw : "2954 字节应 IAE（超 v40-L）";
         // 中文 UTF-8 字节数口径
         assert encode("批次-2609", EcLevel.M).version >= 1 : "UTF-8 中文按字节数计";
+
+        // ---- ⑨ 三模式自选（批六十二）：判定 / 位长 / 容量行 / 择优锚 ----
+        assert isNumeric("0123456789") && !isNumeric("123a") : "纯数字判定";
+        assert isAlphanumeric("HELLO WORLD 09") && !isAlphanumeric("hello") && !isAlphanumeric("批次")
+                : "45 字符集判定（大小写敏感）";
+        assert alnumCode('0') == 0 && alnumCode('9') == 9 && alnumCode('A') == 10
+                && alnumCode('Z') == 35 && alnumCode(' ') == 36 && alnumCode(':') == 44
+                : "字母数字编码值锚（0/9/A/Z/空格/冒号）";
+        assert numericPayloadBits("123456") == 20 && numericPayloadBits("12") == 7
+                && numericPayloadBits("1") == 4 : "数字位长 3→10 / 2→7 / 1→4";
+        assert alnumPayloadBits("AB") == 11 && alnumPayloadBits("A") == 6 : "字母数字位长 2→11 / 1→6";
+        assert countBits(9, MODE_NUMERIC) == 10 && countBits(10, MODE_NUMERIC) == 12
+                && countBits(9, MODE_ALNUM) == 9 && countBits(10, MODE_ALNUM) == 13
+                && countBits(9, MODE_BYTE) == 8 && countBits(10, MODE_BYTE) == 16
+                : "三模式计数位宽 v9/v10 边界";
+        int[] numCap1 = {41, 34, 27, 17};
+        int[] alnCap1 = {25, 20, 16, 10};
+        for (EcLevel lv : EcLevel.values()) {
+            assert numericCapacity(1, lv) == numCap1[lv.ordinal()] : "v1 数字容量行 " + lv;
+            assert alnumCapacity(1, lv) == alnCap1[lv.ordinal()] : "v1 字母数字容量行 " + lv;
+        }
+        assert numericCapacity(40, EcLevel.L) == 7089 && numericCapacity(40, EcLevel.M) == 5596
+                && numericCapacity(40, EcLevel.Q) == 3993 && numericCapacity(40, EcLevel.H) == 3057
+                : "v40 数字容量行 7089/5596/3993/3057";
+        assert alnumCapacity(40, EcLevel.L) == 4296 && alnumCapacity(40, EcLevel.M) == 3391
+                && alnumCapacity(40, EcLevel.Q) == 2420 && alnumCapacity(40, EcLevel.H) == 1852
+                : "v40 字母数字容量行 4296/3391/2420/1852";
+        Symbol n1s = encode("0123456789", EcLevel.M);
+        assert n1s.mode == MODE_NUMERIC && n1s.version == 1 : "纯数字 → 数字模式 v1";
+        Symbol a1s = encode("HELLO WORLD 09", EcLevel.M);
+        assert a1s.mode == MODE_ALNUM && a1s.version == 1 : "45 字符集 → 字母数字 v1";
+        assert encode("批次-2609", EcLevel.M).mode == MODE_BYTE : "中文 → 字节模式";
+        StringBuilder digits = new StringBuilder();
+        for (int i = 0; i < 34; i++) digits.append((char) ('0' + i % 10));
+        assert encode(digits.toString(), EcLevel.M).mode == MODE_NUMERIC
+                && encode(digits.toString(), EcLevel.M).version == 1 : "34 数字 → v1-M 数字满载";
+        assert encode(digits.toString() + "5", EcLevel.M).version == 2 : "35 数字 → v2-M 跃迁";
+        // 位流构造抽样：数字 "123456" → 0011 110100 + 待校位组
+        StringBuilder nb = new StringBuilder();
+        appendNumericBits(nb, "123456");
+        assert nb.length() == 20 && nb.substring(0, 10).equals("0001111011") : "数字组 123 → 10 位";
+        StringBuilder ab = new StringBuilder();
+        appendAlnumBits(ab, "AB");
+        assert ab.length() == 11 && Integer.parseInt(ab.substring(0, 11), 2) == 10 * 45 + 11
+                : "字母数字组 AB → 461";
 
         // ---- ⑤ 格式 / 版本 BCH ----
         assert formatBits(EcLevel.M, 0) == 0x5412 : "M/0 格式锚 0x5412, got "
