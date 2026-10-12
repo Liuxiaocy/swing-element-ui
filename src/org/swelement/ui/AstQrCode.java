@@ -23,14 +23,15 @@ import java.util.List;
  * 码制三件套。纯 Java 手写 QR Model 2 编码器（ISO/IEC 18004：字节模式 + Reed-Solomon 纠错 +
  * 8 掩码罚分择优；零第三方依赖承诺不变），自绘暗模块 + 静区。
  * <p>
- * <b>编码域</b>：版本 1..10（模块 21..57；v10-L 容 271 字节 / v10-M 容 213 字节 UTF-8——MES
- * 标签场景足用，v11..40 表格扩容即得不另入）；纠错四档 {@link EcLevel}（L≈7% / M≈15% /
- * Q≈25% / H≈30% 可恢复，默认 M）；字节模式（UTF-8）恒定，版本自选最小可容。
+ * <b>编码域</b>：版本 1..40 全域（批六十一扩容；模块 21..177；v10-L 容 271 字节 /
+ * v40-L 容 2953 字节 UTF-8——完整铭牌数据直入一码）；纠错四档 {@link EcLevel}
+ * （L≈7% / M≈15% / Q≈25% / H≈30% 可恢复，默认 M）；字节模式（UTF-8）恒定，版本自选最小可容。
  * <p>
  * <b>纠错</b>：GF(256)（本原多项式 0x11D）上的 Reed-Solomon——数据分块逐块生成 EC 码字，
- * 数据 / EC 双交织；符号结构（块表 10 版本 × 4 档）三源核对（块 EC 长 × 块数 × 总码字
- * 26..346），selfCheck 另以 L/M 容量行 20 枚锚 + 几何容量不变量（非保留模块数 − 8×总码字
- * = 剩余位 {0,7,7,7,7,7,0,0,0,0}）钉死。
+ * 数据 / EC 双交织；块参数（每块 EC 长 × 块数，40 版本 × 4 档）取自 nayuki 参考实现逐值
+ * 转录，数据码字与短/长块整分由几何闭式（rawModules）推导——v1..10 与批二十七三源核对手表
+ * 全等（selfCheck 断言）。selfCheck 另以四档容量行 40+ 枚外锚（v40 行 2953/2331/1663/1273）+
+ * 几何容量不变量（非保留模块数 − 8×总码字 = 剩余位，v1..40 全验）钉死。
  * <p>
  * <b>绘制</b>：暗模块 = textPrimary、亮模块 = 透明（宿主底即亮——深色主题呈反色码，多数
  * 扫码器可读；打印 / 导出建议浅色宿主卡）；静区 = 4 模块（规格下限）左右上下各一，计入
@@ -47,8 +48,9 @@ import java.util.List;
  *   qr.setText("https://mes.example.com/lot/LOT-2609-118");        // 换码重编码（v 自选联动）
  * </pre>
  * <p>
- * V1 边界：版本 1..10；字节模式（数字 / 字母数字模式的容量优化不做——正确性同价，容量
- * 损失可由升一版吸收）；结构化追加 / ECI / FNC1 模式不做；旋转不做；反色码（深色主题）
+ * V1 边界：版本 1..40 全域（批六十一清偿）；字节模式（数字 / 字母数字模式的容量优化
+ * 不做——正确性同价，容量损失可由升一版吸收）；结构化追加 / ECI / FNC1 模式不做；
+ * 旋转不做；反色码（深色主题）
  * 见绘制节。版本信息（v≥7）与格式信息双拷贝均按规格写入并自检回读。
  * <p>
  * 线程口径（库内一致）：所有公开方法须在 EDT 上调用。
@@ -80,40 +82,52 @@ public class AstQrCode extends AstDisplayComponent {
     }
 
     /** 版本域：1..10。 */
-    static final int MIN_VERSION = 1, MAX_VERSION = 10;
+    static final int MIN_VERSION = 1, MAX_VERSION = 40;
     /** 每版本总码字（数据+EC）：v1..v10。 */
-    static final int[] TOTAL_CODEWORDS = { 26, 44, 70, 100, 134, 172, 196, 242, 292, 346 };
-    /** 剩余位（数据区模块数 − 8×总码字）：v1=0，v2..6=7，v7..10=0。 */
+    static final int[] TOTAL_CODEWORDS = { 26, 44, 70, 100, 134, 172, 196, 242, 292, 346 };  // 批二十七手表锚（v1..10），与 rawModules/8 全等——selfCheck ⑦ 断言
+    /** 剩余位锚 v1..10（手表）；v11..40 闭式推导复验（v14..20=3、v21..27=4、v28..34=3、v35..40=0）。 */
     static final int[] REMAINDER_BITS = { 0, 7, 7, 7, 7, 7, 0, 0, 0, 0 };
 
     /**
-     * 块结构表 [v-1][档.ordinal()] = {组1块数, 组1块总码字, 组1数据码字, 组2块数, 组2块总码字,
-     * 组2数据码字}（组2 可为 0；两组 EC 长 = 块总−数据 恒相等——selfCheck 断言）。
-     * 三源核对：EC/块 行 × 块数行 × Σ块总=TOTAL_CODEWORDS 全吻合；L/M 字节容量行 20 枚
-     * 外锚全验（v1..v10：L 17..271 / M 14..213）。
+     * 每块纠错码字数 [档][v-1] 与块数 [档][v-1]（批六十一：nayuki 参考实现 v1..40 逐值
+     * 转录）。数据码字 = rawModules(v)/8 − EC×块数；短/长块由总码字按块数整分（短块数据
+     * 长 1 码字、在前）。v1..10 与批二十七三源核对手表全等（selfCheck ③ 断言容量行）。
      */
-    static final int[][][] BLOCKS = {
-        // v1
-        { {1,26,19,0,0,0}, {1,26,16,0,0,0}, {1,26,13,0,0,0}, {1,26,9,0,0,0} },
-        // v2
-        { {1,44,34,0,0,0}, {1,44,28,0,0,0}, {1,44,22,0,0,0}, {1,44,16,0,0,0} },
-        // v3
-        { {1,70,55,0,0,0}, {1,70,44,0,0,0}, {2,35,17,0,0,0}, {2,35,13,0,0,0} },
-        // v4
-        { {1,100,80,0,0,0}, {2,50,32,0,0,0}, {2,50,24,0,0,0}, {4,25,9,0,0,0} },
-        // v5
-        { {1,134,108,0,0,0}, {2,67,43,0,0,0}, {2,33,15,2,34,16}, {2,33,11,2,34,12} },
-        // v6
-        { {2,86,68,0,0,0}, {4,43,27,0,0,0}, {4,43,19,0,0,0}, {4,43,15,0,0,0} },
-        // v7
-        { {2,98,78,0,0,0}, {4,49,31,0,0,0}, {2,32,14,4,33,15}, {4,39,13,1,40,14} },
-        // v8
-        { {2,121,97,0,0,0}, {2,60,38,2,61,39}, {4,40,18,2,41,19}, {4,40,14,2,41,15} },
-        // v9
-        { {2,146,116,0,0,0}, {3,58,36,2,59,37}, {4,36,16,4,37,17}, {4,36,10,4,37,11} },
-        // v10
-        { {2,86,68,2,87,69}, {4,69,43,1,70,44}, {6,43,19,2,44,20}, {6,43,15,2,44,16} },
+    static final int[][] ECC_PER_BLOCK = {
+        { 7, 10, 15, 20, 26, 18, 20, 24, 30, 18, 20, 24, 26, 30, 22, 24, 28, 30, 28, 28,
+          28, 28, 30, 30, 26, 28, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30 },
+        { 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 28, 26, 26, 26,
+          26, 26, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28 },
+        { 13, 22, 18, 26, 18, 24, 18, 22, 20, 24, 28, 26, 24, 20, 30, 24, 28, 28, 26, 30,
+          28, 30, 30, 30, 30, 28, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30 },
+        { 17, 28, 22, 16, 22, 28, 26, 26, 24, 28, 24, 28, 22, 24, 24, 30, 28, 28, 26, 28,
+          30, 24, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30 },
     };
+    static final int[][] BLOCK_COUNT = {
+        { 1, 1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 4, 6, 6, 6, 6, 7, 8,
+          8, 9, 9, 10, 12, 12, 12, 13, 14, 15, 16, 17, 18, 19, 19, 20, 21, 22, 24, 25 },
+        { 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16,
+          17, 17, 18, 20, 21, 23, 25, 26, 28, 29, 31, 33, 35, 37, 38, 40, 43, 45, 47, 49 },
+        { 1, 1, 2, 2, 4, 4, 6, 6, 8, 8, 8, 10, 12, 16, 12, 17, 16, 18, 21, 20,
+          23, 23, 25, 27, 29, 34, 34, 35, 38, 40, 43, 45, 48, 51, 53, 56, 59, 62, 65, 68 },
+        { 1, 1, 2, 4, 4, 4, 5, 6, 8, 8, 11, 11, 16, 16, 18, 16, 19, 21, 25, 25,
+          25, 34, 30, 32, 35, 37, 40, 42, 45, 48, 51, 54, 57, 60, 63, 66, 70, 74, 77, 81 },
+    };
+
+    /**
+     * 数据区模块总数闭式（nayuki）：v1 基数 (16v+128)v+64；v2+ 扣对齐图案
+     * (25n−10)n−55（n = v/7+2 为每向中心数）；v7+ 扣版本信息 36。
+     * 外锚：v10=2768（=8×346）、v27=14628（rem 4）、v40=29648（=8×3706，rem 0）。
+     */
+    static int rawModules(int version) {
+        int result = (16 * version + 128) * version + 64;
+        if (version >= 2) {
+            int numAlign = version / 7 + 2;
+            result -= (25 * numAlign - 10) * numAlign - 55;
+            if (version >= 7) result -= 36;
+        }
+        return result;
+    }
 
     // ==================== GF(256)（本原多项式 0x11D） ====================
 
@@ -194,7 +208,7 @@ public class AstQrCode extends AstDisplayComponent {
      * @param text  文本，null/空抛 IllegalArgumentException
      * @param level 纠错档，null 抛 IllegalArgumentException
      * @return 符号（含模块矩阵）
-     * @throws IllegalArgumentException 超 v10-L 容量（271 字节）时抛（消息附字节数与容量）
+     * @throws IllegalArgumentException 超 v40-L 容量（2953 字节）时抛（消息附字节数与容量）
      */
     static Symbol encode(String text, EcLevel level) {
         if (text == null || text.isEmpty()) {
@@ -213,7 +227,7 @@ public class AstQrCode extends AstDisplayComponent {
         }
         if (version < 0) {
             throw new IllegalArgumentException("text too long: " + bytes.length
-                    + " UTF-8 bytes exceeds max capacity 271 (version 10-L)");
+                    + " UTF-8 bytes exceeds max capacity 2953 (version 40-L)");
         }
         int cap = 8 * dataCodewords(version, level);
         StringBuilder bits = new StringBuilder(cap);
@@ -227,11 +241,14 @@ public class AstQrCode extends AstDisplayComponent {
             appendBits(bits, padAlt ? 0x11 : 0xEC, 8);
             padAlt = !padAlt;
         }
-        // 分块 → RS → 数据/EC 双交织
-        int[] spec = BLOCKS[version - 1][level.ordinal()];
-        int n1 = spec[0], d1 = spec[2], n2 = spec[3], d2 = spec[5];
-        int nBlocks = n1 + n2;
-        int ecLen = spec[1] - d1;
+        // 分块 → RS → 数据/EC 双交织（短块在前：短块数 = 块数 − 总%块数，数据少 1 码字）
+        int ecLen = ECC_PER_BLOCK[level.ordinal()][version - 1];
+        int nBlocks = BLOCK_COUNT[level.ordinal()][version - 1];
+        int total = rawModules(version) / 8;
+        int nShort = nBlocks - total % nBlocks;
+        int d1 = total / nBlocks - ecLen;
+        int n1 = nShort;
+        int d2 = d1 + 1;
         int[][] dataBlocks = new int[nBlocks][];
         int[][] ecBlocks = new int[nBlocks][];
         int pos = 0;
@@ -244,7 +261,7 @@ public class AstQrCode extends AstDisplayComponent {
             ecBlocks[b] = rsEncode(blk, ecLen);
             pos += dLen * 8;
         }
-        List<Integer> out = new ArrayList<Integer>(TOTAL_CODEWORDS[version - 1]);
+        List<Integer> out = new ArrayList<Integer>(total);
         int maxD = Math.max(d1, d2);
         for (int i = 0; i < maxD; i++) {
             for (int b = 0; b < nBlocks; b++) {
@@ -259,15 +276,16 @@ public class AstQrCode extends AstDisplayComponent {
         return buildSymbol(version, level, codewords);
     }
 
-    /** 字节模式字符计数指示位宽（v1..9=8，v10..26=16）。 */
+    /** 字节模式字符计数指示位宽（v1..9=8，v10..40=16）。 */
     static int countBits(int version) {
         return version <= 9 ? 8 : 16;
     }
 
-    /** (版本, 档) 数据码字总数。 */
+    /** (版本, 档) 数据码字总数 = 总码字 − EC×块数（几何闭式推导）。 */
     static int dataCodewords(int version, EcLevel level) {
-        int[] s = BLOCKS[version - 1][level.ordinal()];
-        return s[0] * s[2] + s[3] * s[5];
+        int lv = level.ordinal();
+        return rawModules(version) / 8
+                - ECC_PER_BLOCK[lv][version - 1] * BLOCK_COUNT[lv][version - 1];
     }
 
     /** 字节模式容量（字节）——版本自选的判据。 */
@@ -283,14 +301,19 @@ public class AstQrCode extends AstDisplayComponent {
 
     // ==================== 矩阵构建 ====================
 
-    /** 对齐图案中心（v1 无；v2..6 两点 [6, size-7]；v7..10 三点等距）。 */
+    /**
+     * 对齐图案中心（批六十一 v11-40 扩容：nayuki 步长公式——步长向上取偶，
+     * v14+ 中心距非均匀；v1-13 与原等距公式逐值一致）。v1 无。
+     */
     static int[] alignmentCenters(int version) {
         if (version == 1) return new int[0];
-        int size = 17 + 4 * version;
-        int n = version < 7 ? 2 : 3;
-        int[] c = new int[n];
-        for (int i = 0; i < n; i++) c[i] = 6 + (size - 13) * i / (n - 1);
-        return c;
+        int numAlign = version / 7 + 2;
+        int step = (version * 8 + numAlign * 3 + 5) / (numAlign * 4 - 4) * 2;
+        int[] result = new int[numAlign];
+        result[0] = 6;
+        for (int i = result.length - 1, pos = (17 + 4 * version) - 7; i >= 1; i--, pos -= step)
+            result[i] = pos;
+        return result;
     }
 
     /** 功能模块占位（true=保留：寻像+分隔 / 时序 / 对齐 / 格式×2 / 暗模块 / 版本×2）。 */
@@ -721,8 +744,9 @@ public class AstQrCode extends AstDisplayComponent {
     // ==================== 自检 ====================
 
     /**
-     * 自检（批二十七）：GF/RS（本原多项式锚 + Thonky 名向量 + 伴随式零性质）/ 块表三重不变量
-     * （Σ=总码字、两组 EC 等、L/M 容量行 20 外锚）/ 版本自选与 IAE / 格式·版本 BCH（M/0=0x5412、
+     * 自检（批二十七建、批六十一扩 v1..40）：GF/RS（本原多项式锚 + Thonky 名向量 + 伴随式零
+     * 性质）/ 块参数推导不变量（Σ(块总)=总码字、四档容量行 40+ 外锚含 v40 行 2953/2331/1663/1273）
+     * / 版本自选与 IAE / 格式·版本 BCH（M/0=0x5412、
      * v7=0x07C94 + 余式性质）/ 矩阵结构（寻像 / 时序 / 对齐 / 暗模块 / 双拷贝回读）/ 几何容量
      * 不变量 / 布码回读往返 / 掩码罚分最优 / 组件 API + 双主题渲染烟雾。EDT 岛。
      */
@@ -785,24 +809,44 @@ public class AstQrCode extends AstDisplayComponent {
             }
         }
 
-        // ---- ③ 块表三重不变量 + L/M 容量行 20 外锚 ----
+        // ---- ③ 块参数推导不变量 + 四档容量行外锚（v1..10 手表 40 枚、v11/v40 行锚） ----
         int[] capL = {17, 32, 53, 78, 106, 134, 154, 192, 230, 271};
         int[] capM = {14, 26, 42, 62, 84, 106, 122, 152, 180, 213};
+        int[] capQ = {11, 20, 32, 46, 60, 74, 86, 108, 130, 151};
+        // v9-H=98：批六十一外锚纠偏——批二十七手表 v9-H 数据码字每块少记 2（10/11 应为 12/13），
+        // 旧值 82 会令容量行在 v8(84)→v9 处倒挂，nayuki 行（EC=24、块 8、数据 100）为真。
+        int[] capH = {7, 14, 24, 34, 44, 58, 64, 84, 98, 119};
         for (int v = MIN_VERSION; v <= MAX_VERSION; v++) {
             for (EcLevel lv : EcLevel.values()) {
-                int[] s = BLOCKS[v - 1][lv.ordinal()];
-                assert s[0] * s[1] + s[3] * s[4] == TOTAL_CODEWORDS[v - 1]
-                        : "v" + v + "-" + lv + " Σ块总应 = " + TOTAL_CODEWORDS[v - 1];
-                if (s[3] > 0) {
-                    assert s[1] - s[2] == s[4] - s[5] : "v" + v + "-" + lv + " 两组 EC 长应相等";
-                }
-                assert s[2] > 0 && s[1] - s[2] > 0 : "数据/EC 均须为正";
+                int ecLen = ECC_PER_BLOCK[lv.ordinal()][v - 1];
+                int nBlocks = BLOCK_COUNT[lv.ordinal()][v - 1];
+                int total = rawModules(v) / 8;
+                int nShort = nBlocks - total % nBlocks;
+                int shortLen = total / nBlocks - ecLen;
+                assert ecLen > 0 && nBlocks > 0 && shortLen > 0
+                        : "v" + v + "-" + lv + " EC/块数/短块数据均须为正";
+                assert nShort * (shortLen + ecLen) + (nBlocks - nShort) * (shortLen + 1 + ecLen)
+                        == total : "v" + v + "-" + lv + " Σ(块总码字) 应 = " + total;
             }
-            assert byteCapacity(v, EcLevel.L) == capL[v - 1]
-                    : "v" + v + "-L 容量锚 " + capL[v - 1] + ", got " + byteCapacity(v, EcLevel.L);
-            assert byteCapacity(v, EcLevel.M) == capM[v - 1]
-                    : "v" + v + "-M 容量锚 " + capM[v - 1] + ", got " + byteCapacity(v, EcLevel.M);
+            if (v <= 10) {
+                assert byteCapacity(v, EcLevel.L) == capL[v - 1]
+                        : "v" + v + "-L 容量锚 " + capL[v - 1] + ", got " + byteCapacity(v, EcLevel.L);
+                assert byteCapacity(v, EcLevel.M) == capM[v - 1]
+                        : "v" + v + "-M 容量锚 " + capM[v - 1] + ", got " + byteCapacity(v, EcLevel.M);
+                assert byteCapacity(v, EcLevel.Q) == capQ[v - 1]
+                        : "v" + v + "-Q 容量锚 " + capQ[v - 1] + ", got " + byteCapacity(v, EcLevel.Q);
+                assert byteCapacity(v, EcLevel.H) == capH[v - 1]
+                        : "v" + v + "-H 容量锚 " + capH[v - 1] + ", got " + byteCapacity(v, EcLevel.H);
+            }
         }
+        assert byteCapacity(11, EcLevel.L) == 321 && byteCapacity(11, EcLevel.M) == 251
+                && byteCapacity(11, EcLevel.Q) == 177 && byteCapacity(11, EcLevel.H) == 137
+                : "v11 四档容量行锚 321/251/177/137（H 数据码字 140 = 404 − 24×11）";
+        assert byteCapacity(40, EcLevel.L) == 2953 && byteCapacity(40, EcLevel.M) == 2331
+                && byteCapacity(40, EcLevel.Q) == 1663 && byteCapacity(40, EcLevel.H) == 1273
+                : "v40 四档容量行锚（QR 字节容量天花板）";
+        assert byteCapacity(13, EcLevel.M) == 331 : "v13-M 容量锚 331";
+        assert byteCapacity(25, EcLevel.L) == 1273 : "v25-L 容量锚 1273";
 
         // ---- ④ 版本自选 + IAE 家族 ----
         assert encode("HELLO", EcLevel.M).version == 1 : "5 字节 → v1-M";
@@ -811,17 +855,24 @@ public class AstQrCode extends AstDisplayComponent {
         StringBuilder big = new StringBuilder();
         for (int i = 0; i < 271; i++) big.append('x');
         assert encode(big.toString(), EcLevel.L).version == 10 : "271 字节 → v10-L 满载";
+        assert encode(big.toString() + "x", EcLevel.L).version == 11
+                : "272 字节 → v11-L（批六十一扩容后跨界升版而非 IAE）";
         boolean threw = false;
-        try {
-            encode(big.toString() + "x", EcLevel.L);
-        } catch (IllegalArgumentException e) { threw = true; }
-        assert threw : "272 字节应 IAE";
         threw = false;
         try { encode("", EcLevel.M); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "空文本应 IAE";
         threw = false;
         try { encode("x", null); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "null 档应 IAE";
+        // 批六十一 v40 满载（177×177 全域顶点）
+        StringBuilder huge = new StringBuilder();
+        for (int i = 0; i < 2953; i++) huge.append('x');
+        Symbol s40 = encode(huge.toString(), EcLevel.L);
+        assert s40.version == 40 && s40.size == 177 : "2953 字节 → v40-L 满载 177×177";
+        assert s40.codewords.length == 3706 : "v40 总码字 3706, got " + s40.codewords.length;
+        threw = false;
+        try { encode(huge.toString() + "x", EcLevel.L); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "2954 字节应 IAE（超 v40-L）";
         // 中文 UTF-8 字节数口径
         assert encode("批次-2609", EcLevel.M).version >= 1 : "UTF-8 中文按字节数计";
 
@@ -895,19 +946,33 @@ public class AstQrCode extends AstDisplayComponent {
             }
         }
         assert alignCount == 6 : "v8 对齐图案 6 枚（跳三 finder 角）, got " + alignCount;
+        // v16 起步长非均匀（nayuki 取偶步长：等距公式会误得 28/51）；v40 每向 7 中心
+        int[] c16 = alignmentCenters(16);
+        assert c16.length == 4 && c16[0] == 6 && c16[1] == 26 && c16[2] == 50 && c16[3] == 74
+                : "v16 对齐中心 [6,26,50,74], got " + java.util.Arrays.toString(c16);
+        int[] c40 = alignmentCenters(40);
+        assert c40.length == 7 && c40[0] == 6 && c40[3] == 86 && c40[6] == 170
+                : "v40 对齐中心 [6,30,58,86,114,142,170], got " + java.util.Arrays.toString(c40);
 
-        // ---- ⑦ 几何容量不变量（v1..v10 全版本） ----
+        // ---- ⑦ 几何容量不变量（v1..v40 全版本：矩阵清点 vs 闭式推导交叉验证） ----
         for (int v = MIN_VERSION; v <= MAX_VERSION; v++) {
             int size = 17 + 4 * v;
             boolean[][] resv = reserveFunction(v, size);
             int capacity = size * size - countReserved(resv);
-            assert capacity - 8 * TOTAL_CODEWORDS[v - 1] == REMAINDER_BITS[v - 1]
-                    : "v" + v + " 几何容量不变量: " + capacity + " vs " + (8 * TOTAL_CODEWORDS[v - 1]
-                    + REMAINDER_BITS[v - 1]);
+            assert capacity - 8 * (rawModules(v) / 8) == rawModules(v) % 8
+                    : "v" + v + " 几何容量不变量: " + capacity + " vs " + rawModules(v);
+            if (v <= 10) {
+                assert rawModules(v) / 8 == TOTAL_CODEWORDS[v - 1]
+                        : "v" + v + " 总码字手表锚 " + TOTAL_CODEWORDS[v - 1];
+                assert rawModules(v) % 8 == REMAINDER_BITS[v - 1] : "v" + v + " 剩余位手表锚";
+            }
         }
+        assert rawModules(14) % 8 == 3 && rawModules(21) % 8 == 4 && rawModules(28) % 8 == 3
+                && rawModules(35) % 8 == 0 && rawModules(40) % 8 == 0
+                : "v11..40 剩余位段界锚（v14..20=3、v21..27=4、v28..34=3、v35..40=0）";
 
         // ---- ⑧ 布码回读往返（之字形 + 反掩码 == 原码字流） ----
-        Symbol[] roundtrips = {s1, s8, encode("SN-20261007-001", EcLevel.H),
+        Symbol[] roundtrips = {s1, s8, s40, encode("SN-20261007-001", EcLevel.H),
                 encode("批次-2609 中文混合 UTF-8", EcLevel.Q)};
         for (Symbol s : roundtrips) {
             boolean[][] resv = reserveFunction(s.version, s.size);

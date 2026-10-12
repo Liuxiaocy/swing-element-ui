@@ -66,34 +66,87 @@ public class QrEncoderTest {
 
     // ==================== 块表与容量 ====================
 
-    /** 块表三重不变量：Σ块总 = 总码字、两组 EC 相等、数据/EC 为正（10 版本 × 4 档）。 */
+    /** 块参数推导不变量（v1..v40 × 4 档）：Σ(短块总)+Σ(长块总) = 总码字、短块在前、数据/EC 为正。 */
     @Test
     public void blockTableInvariants() {
-        for (int v = 1; v <= 10; v++) {
+        for (int v = 1; v <= 40; v++) {
             for (AstQrCode.EcLevel lv : AstQrCode.EcLevel.values()) {
-                int[] s = AstQrCode.BLOCKS[v - 1][lv.ordinal()];
-                assertEquals("total v" + v + " " + lv,
-                        AstQrCode.TOTAL_CODEWORDS[v - 1], s[0] * s[1] + s[3] * s[4]);
-                if (s[3] > 0) {
-                    assertEquals("ec-equal v" + v + " " + lv, s[1] - s[2], s[4] - s[5]);
-                }
-                assertTrue(s[2] > 0 && s[1] - s[2] > 0);
+                int ecc = AstQrCode.ECC_PER_BLOCK[lv.ordinal()][v - 1];
+                int cnt = AstQrCode.BLOCK_COUNT[lv.ordinal()][v - 1];
+                int total = AstQrCode.rawModules(v) / 8;
+                int nShort = cnt - total % cnt;
+                int shortLen = total / cnt - ecc;
+                assertTrue("positive v" + v + " " + lv, ecc > 0 && cnt > 0 && shortLen > 0);
+                assertTrue("nShort range v" + v + " " + lv, nShort >= 0 && nShort <= cnt);
+                assertEquals("sum v" + v + " " + lv, total,
+                        nShort * (shortLen + ecc) + (cnt - nShort) * (shortLen + 1 + ecc));
+                assertEquals("dataCodewords v" + v + " " + lv, total - ecc * cnt,
+                        AstQrCode.dataCodewords(v, lv));
             }
         }
     }
 
-    /** 字节容量外锚（L/M 两行 × v1..v10）。 */
+    /** 数据区模块闭式锚：v10=2768、v11=3232、v27=14628、v40=29648 + 剩余位段界。 */
+    @Test
+    public void rawModulesAnchors() {
+        assertEquals(2768, AstQrCode.rawModules(10));
+        assertEquals(3232, AstQrCode.rawModules(11));
+        assertEquals(14628, AstQrCode.rawModules(27));
+        assertEquals(29648, AstQrCode.rawModules(40));
+        for (int v = 1; v <= 10; v++) {
+            assertEquals("total anchor v" + v,
+                    AstQrCode.TOTAL_CODEWORDS[v - 1], AstQrCode.rawModules(v) / 8);
+            assertEquals("remainder anchor v" + v,
+                    AstQrCode.REMAINDER_BITS[v - 1], AstQrCode.rawModules(v) % 8);
+        }
+        assertEquals(3, AstQrCode.rawModules(14) % 8);
+        assertEquals(4, AstQrCode.rawModules(21) % 8);
+        assertEquals(3, AstQrCode.rawModules(28) % 8);
+        assertEquals(0, AstQrCode.rawModules(35) % 8);
+        assertEquals(0, AstQrCode.rawModules(40) % 8);
+    }
+
+    /** 短/长块整分锚：v9-H 数据 100（=4×12+4×13，批六十一纠偏行）与 v13-M 数据 334（=8×37+38）。 */
+    @Test
+    public void blockSplitAnchors() {
+        assertEquals(100, AstQrCode.dataCodewords(9, AstQrCode.EcLevel.H));
+        assertEquals(292 - 24 * 8, AstQrCode.dataCodewords(9, AstQrCode.EcLevel.H));
+        assertEquals(334, AstQrCode.dataCodewords(13, AstQrCode.EcLevel.M));
+        assertEquals(532 - 22 * 9, AstQrCode.dataCodewords(13, AstQrCode.EcLevel.M));
+    }
+
+    /** 字节容量外锚（四档行 × v1..v10 手表 + v11/v13/v25/v40 行锚）+ 严格单调性。 */
     @Test
     public void byteCapacityAnchors() {
         int[] capL = {17, 32, 53, 78, 106, 134, 154, 192, 230, 271};
         int[] capM = {14, 26, 42, 62, 84, 106, 122, 152, 180, 213};
+        int[] capQ = {11, 20, 32, 46, 60, 74, 86, 108, 130, 151};
+        int[] capH = {7, 14, 24, 34, 44, 58, 64, 84, 98, 119};
         for (int v = 1; v <= 10; v++) {
             assertEquals("L v" + v, capL[v - 1], AstQrCode.byteCapacity(v, AstQrCode.EcLevel.L));
             assertEquals("M v" + v, capM[v - 1], AstQrCode.byteCapacity(v, AstQrCode.EcLevel.M));
+            assertEquals("Q v" + v, capQ[v - 1], AstQrCode.byteCapacity(v, AstQrCode.EcLevel.Q));
+            assertEquals("H v" + v, capH[v - 1], AstQrCode.byteCapacity(v, AstQrCode.EcLevel.H));
+        }
+        assertEquals(321, AstQrCode.byteCapacity(11, AstQrCode.EcLevel.L));
+        assertEquals(251, AstQrCode.byteCapacity(11, AstQrCode.EcLevel.M));
+        assertEquals(177, AstQrCode.byteCapacity(11, AstQrCode.EcLevel.Q));
+        assertEquals(137, AstQrCode.byteCapacity(11, AstQrCode.EcLevel.H));
+        assertEquals(331, AstQrCode.byteCapacity(13, AstQrCode.EcLevel.M));
+        assertEquals(1273, AstQrCode.byteCapacity(25, AstQrCode.EcLevel.L));
+        assertEquals(2953, AstQrCode.byteCapacity(40, AstQrCode.EcLevel.L));
+        assertEquals(2331, AstQrCode.byteCapacity(40, AstQrCode.EcLevel.M));
+        assertEquals(1663, AstQrCode.byteCapacity(40, AstQrCode.EcLevel.Q));
+        assertEquals(1273, AstQrCode.byteCapacity(40, AstQrCode.EcLevel.H));
+        for (int v = 2; v <= 40; v++) {
+            for (AstQrCode.EcLevel lv : AstQrCode.EcLevel.values()) {
+                assertTrue("monotonic " + lv + " v" + v,
+                        AstQrCode.byteCapacity(v, lv) > AstQrCode.byteCapacity(v - 1, lv));
+            }
         }
     }
 
-    /** 版本自选：5B→v1-M / 12B→v1-M / 15B→v2-M（v1-M=14 恰不容）/ 271B→v10-L 满载。 */
+    /** 版本自选：5B→v1-M / 15B→v2-M / 271B→v10-L 满载 / 272B→v11-L / 2953B→v40-L 顶点。 */
     @Test
     public void versionAutoSelect() {
         assertEquals(1, AstQrCode.encode("HELLO", AstQrCode.EcLevel.M).version);
@@ -102,9 +155,14 @@ public class QrEncoderTest {
         StringBuilder big = new StringBuilder();
         for (int i = 0; i < 271; i++) big.append('x');
         assertEquals(10, AstQrCode.encode(big.toString(), AstQrCode.EcLevel.L).version);
+        assertEquals(11, AstQrCode.encode(big.toString() + "x", AstQrCode.EcLevel.L).version);
+        AstQrCode.Symbol s40 = AstQrCode.encode(repeat('x', 2953), AstQrCode.EcLevel.L);
+        assertEquals(40, s40.version);
+        assertEquals(177, s40.size);
+        assertEquals(3706, s40.codewords.length);
         try {
-            AstQrCode.encode(big.toString() + "x", AstQrCode.EcLevel.L);
-            fail("272 bytes should exceed v10-L");
+            AstQrCode.encode(repeat('x', 2954), AstQrCode.EcLevel.L);
+            fail("2954 bytes should exceed v40-L");
         } catch (IllegalArgumentException expected) { }
     }
 
@@ -136,17 +194,19 @@ public class QrEncoderTest {
         assertArrayEquals(new int[]{6, 18}, AstQrCode.alignmentCenters(2));
         assertArrayEquals(new int[]{6, 24, 42}, AstQrCode.alignmentCenters(8));
         assertArrayEquals(new int[]{6, 28, 50}, AstQrCode.alignmentCenters(10));
+        assertArrayEquals(new int[]{6, 26, 50, 74}, AstQrCode.alignmentCenters(16));
+        assertArrayEquals(new int[]{6, 30, 58, 86, 114, 142, 170}, AstQrCode.alignmentCenters(40));
     }
 
-    /** 几何容量不变量：非保留模块数 − 8×总码字 = 剩余位（v1..v10 逐版本）。 */
+    /** 几何容量不变量：矩阵清点非保留模块数 − 8×⌊raw/8⌋ = 剩余位（v1..v40 逐版本交叉验证）。 */
     @Test
     public void geometryCapacityInvariant() {
-        for (int v = 1; v <= 10; v++) {
+        for (int v = 1; v <= 40; v++) {
             int size = 17 + 4 * v;
             boolean[][] reserved = AstQrCode.reserveFunction(v, size);
             int capacity = size * size - AstQrCode.countReserved(reserved);
             assertEquals("remainder v" + v,
-                    AstQrCode.REMAINDER_BITS[v - 1], capacity - 8 * AstQrCode.TOTAL_CODEWORDS[v - 1]);
+                    AstQrCode.rawModules(v) % 8, capacity - 8 * (AstQrCode.rawModules(v) / 8));
         }
     }
 
