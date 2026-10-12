@@ -1,6 +1,12 @@
+import org.swelement.core.Animator;
 import org.swelement.core.theme.ThemeManager;
 import org.swelement.ui.AstAlert;
+import org.swelement.ui.AstCard;
+import org.swelement.ui.AstDescriptions;
 import org.swelement.ui.AstDivider;
+import org.swelement.ui.AstSection;
+import org.swelement.ui.AstSteps;
+import org.swelement.ui.AstTimeline;
 import org.swelement.ui.AstAvatar;
 import org.swelement.ui.AstAvatarGroup;
 import org.swelement.ui.AstBadge;
@@ -16,6 +22,8 @@ import org.swelement.ui.AstTag;
 import javax.imageio.ImageIO;
 import javax.swing.JComponent;
 import javax.swing.SwingUtilities;
+import java.awt.Component;
+import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
@@ -24,7 +32,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 视觉回归基线比对（批三十六）——README 已知限制「视觉回归基线备案项」的条件落地：
+ * 视觉回归基线比对（批三十六建、批五十七扩至 13、批六十四扩至 18 并修空渲染）——
+ * README 已知限制「视觉回归基线备案项」的条件落地：
  * 离屏渲染一组<b>静态</b>组件（无动画通道——动画帧时序不可基线化）与基线 PNG 逐像素
  * 比对，超阈值即失败。
  * <p>
@@ -75,6 +84,10 @@ public class VisualBaselineCheck {
                 // 触发主题注册（组件构造先于 setCurrent——本会话实证的顺序坑）
                 new AstTag("init", AstTag.Type.INFO, false);
                 ThemeManager.setCurrent("element-light");
+                // 批六十四修复：关全局动画（入场淡入通道停 0 进度会让 alert/result 离屏渲染
+                // 全空白——基线自批三十六起对这两件是「空过」；关动画即快照终态，全件确定性）
+                boolean prevAnim = Animator.isAnimationsEnabled();
+                Animator.setAnimationsEnabled(false);
                 items.add(new Item("tag", new AstTag("待检", AstTag.Type.WARNING, false)));
                 items.add(new Item("alert", new AstAlert(AstAlert.Type.WARNING, "预警：气压低于下限", null, false)));
                 items.add(new Item("divider", new AstDivider(AstDivider.Direction.HORIZONTAL)));
@@ -93,6 +106,18 @@ public class VisualBaselineCheck {
                 items.add(new Item("barcode", newAstBarcode()));
                 items.add(new Item("bullet", new AstBulletChart(
                         new AstBulletChart.BulletRow("OEE", 82.5, 85, 0, 100, 60, 80))));
+                // 批六十四扩容：静态壳 +5（Card/Section/Steps/Timeline/Descriptions——均无动画通道；
+                // Statistic 有 count-up 动画、Steps.setCurrent 有进度驱动，刻意不入基线）
+                items.add(new Item("card", new AstCard("设备状态卡")));
+                items.add(new Item("section", new AstSection("生产概览", "当日产能与完成率")));
+                items.add(new Item("steps", new AstSteps(java.util.Arrays.asList("领料", "加工", "报工"))));
+                items.add(new Item("timeline", buildTimeline()));
+                AstDescriptions desc = new AstDescriptions(2);
+                desc.addItem("工单", "WO-20261013-001");
+                desc.addItem("产线", "SMT-1");
+                desc.addItem("状态", "进行中");
+                desc.addItem("优先级", "高");
+                items.add(new Item("descriptions", desc));
                 if (!BASELINE_DIR.exists() && !ref) {
                     System.out.println("baseline missing: run with --refresh first");
                     rc[0] = 2;
@@ -102,6 +127,21 @@ public class VisualBaselineCheck {
                 int failures = 0;
                 for (Item it : items) {
                     BufferedImage now = render(it.component);
+                    // 批六十四闸门：渲染近空白（≤100 不透明像素）直接失败——批三十六起
+                    // alert/result 因动画 0 进度 + 单层 doLayout 空渲染而「空过」两批无人察觉
+                    //（阈值取 100：空渲染为 0，而 badge 等小件合法内容即有 300+ 像素）
+                    int opq = 0;
+                    outer:
+                    for (int y = 0; y < H; y++) {
+                        for (int x = 0; x < W; x++) {
+                            if (((now.getRGB(x, y) >>> 24) & 0xFF) > 10 && ++opq > 100) break outer;
+                        }
+                    }
+                    if (opq <= 100) {
+                        System.out.println("[BLANK] " + it.name + ": only " + opq + " opaque pixels");
+                        failures++;
+                        continue;
+                    }
                     File png = new File(BASELINE_DIR, it.name + ".png");
                     if (ref) {
                         ImageIO.write(now, "png", png);
@@ -141,6 +181,7 @@ public class VisualBaselineCheck {
                         System.out.println(String.format("[ok] %s: %.3f%%", it.name, pct));
                     }
                 }
+                Animator.setAnimationsEnabled(prevAnim);
                 if (ref) {
                     System.out.println("baseline refreshed: " + items.size() + " items -> " + BASELINE_DIR);
                 } else if (failures > 0) {
@@ -168,10 +209,17 @@ public class VisualBaselineCheck {
         return new AstBarcode("BASELINE-01");
     }
 
-    /** 离屏渲染（setSize + doLayout——validate 需挂窗 peer，本会话实证）。 */
+    static JComponent buildTimeline() {
+        return new AstTimeline(java.util.Arrays.asList(
+                new AstTimeline.Item("08:00", "开机点检", AstTimeline.Type.SUCCESS),
+                new AstTimeline.Item("10:30", "首件送检", AstTimeline.Type.PRIMARY),
+                new AstTimeline.Item("16:00", "换线预警", AstTimeline.Type.WARNING)));
+    }
+
+    /** 离屏渲染（setSize + 深布局——validate 需挂窗 peer、单层 doLayout 不落嵌套子 bounds，本会话实证）。 */
     static BufferedImage render(JComponent c) {
         c.setSize(new Dimension(W, H));
-        c.doLayout();
+        deepLayout(c);
         BufferedImage bi = new BufferedImage(W, H, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = bi.createGraphics();
         try {
@@ -180,5 +228,13 @@ public class VisualBaselineCheck {
             g.dispose();
         }
         return bi;
+    }
+
+    /** 递归 doLayout：Container.doLayout 只落本层子 bounds，嵌套容器须逐层再排（离屏口径）。 */
+    static void deepLayout(Component c) {
+        c.doLayout();
+        if (c instanceof Container) {
+            for (Component ch : ((Container) c).getComponents()) deepLayout(ch);
+        }
     }
 }
