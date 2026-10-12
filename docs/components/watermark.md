@@ -34,11 +34,14 @@ wm.setText("工号 10086");    // 换水印文字（重绘）
 | `setGap(int)` / `getGap()` | 平铺间距（>= 24，默认 100）；越界 IAE |
 | `setRotation(double)` / `getRotation()` | 旋转角 ±90（默认 -22°）；越界 IAE |
 | `setOpacity(float)` / `getOpacity()` | 透明度 0.02..0.30（默认 0.10）；越界 IAE |
+| `setTile(Image)` / `setTile(Icon)` | 切图片水印（平铺 Logo / 工章；与文字互斥，`null` 切回文字；未加载（宽高 ≤ 0）或 > 512px IAE；步进 = 图尺寸 + gap，透明度 / 旋转沿用） |
+| `getTileImage()` / `getTileIcon()` | 当前图片 / 图标水印（非该模式为 null） |
 | `getContent()` | 被包装内容 |
 
 ## V1 边界
 
-- **文字水印**（图片 / Logo 不做）；
+- 图片水印（Logo / 工章平铺）已于批六十三清偿（原「图片 / Logo 不做」的申报兑现）；
+- 图片单图平铺不做多图混排 / 九宫格变体；
 - **全窗口水印** = 包最外层内容即可（无独立 RootPane 覆盖模式）；
 - **无防删除校验**（水印是 UI 层威慑，截图溯源归业务）；
 - 拖影 / 动效水印不做。

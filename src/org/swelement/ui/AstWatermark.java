@@ -4,20 +4,26 @@ import org.swelement.core.theme.Theme;
 import org.swelement.core.theme.ThemeManager;
 import org.swelement.framework.AstContainerComponent;
 
+import javax.swing.Icon;
 import javax.swing.JComponent;
 import javax.swing.SwingUtilities;
+import java.awt.AlphaComposite;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Image;
 import java.awt.RenderingHints;
 
 /**
  * 水印（批三十二）——在任意内容之上平铺旋转文字水印：打印防泄密、追溯截图带工号、
  * 预览件版权标注。包装式容器（内容居中承载，水印在 {@link #paint} 子层之后叠加——
  * 内容照常交互，水印纯装饰不挡鼠标事件）。
+ * <p>
+ * <b>双模式</b>（批六十三）：文字水印（默认）或图片水印（{@link #setTile(Image)} /
+ * {@link #setTile(Icon)}——Logo / 工章 / 二维码铭牌平铺，与文字互斥，setTile(null) 回文字）。
  * <p>
  * <b>视觉口径</b>：文字 = textPrimary 经透明度派生（{@link #setOpacity(float)}，默认
  * 0.10f——刻意低对比是水印的反溯源功能属性，非内容文字，不适用 AA 对比度口径；内容
@@ -32,9 +38,10 @@ import java.awt.RenderingHints;
  *   wm.setRotation(-30);
  *   panel.add(wm);                 // 原位替换 reportCard 即得水印版
  *   wm.setText("工号 10086");      // 换水印文字（重绘）
+ *   wm.setTile(companyLogo);       // 切图片水印（平铺 Logo，与文字互斥；null 切回文字）
  * </pre>
  * <p>
- * V1 边界：文字水印（图片 / Logo 水印不做）；全窗口水印 = 包最外层内容即可（无独立
+ * V1 边界：图片水印单图平铺（批六十三清偿）；全窗口水印 = 包最外层内容即可（无独立
  * RootPane 覆盖模式）；无防删除校验（水印是 UI 层威慑，截图溯源归业务）；拖影 /
  * 动效水印不做。
  * <p>
@@ -52,6 +59,12 @@ public class AstWatermark extends AstContainerComponent {
     private double rotationDeg = -22;
     /** 透明度（0.02..0.30，默认 0.10）。 */
     private float opacity = 0.10f;
+    /** 图片水印图（与 tileIcon / 文字互斥；null = 非图片模式）。 */
+    private Image tileImage;
+    /** 图标水印（与 tileImage / 文字互斥；null = 非图标模式）。 */
+    private Icon tileIcon;
+    /** 图片水印边长上限（水印不应成为内容主体）。 */
+    static final int TILE_MAX = 512;
 
     /**
      * 构造水印容器。
@@ -139,6 +152,48 @@ public class AstWatermark extends AstContainerComponent {
     /** @return 透明度 */
     public float getOpacity() { return opacity; }
 
+    /**
+     * 切图片水印（平铺 Logo；与文字模式互斥，重复调用换图）。
+     *
+     * @param image 已加载图片（建议 BufferedImage），null 切回文字模式；
+     *              宽/高 ≤ 0（未加载）或 &gt; 512 抛 IllegalArgumentException
+     */
+    public void setTile(Image image) {
+        if (image != null) {
+            int w = image.getWidth(null), h = image.getHeight(null);
+            if (w <= 0 || h <= 0) {
+                throw new IllegalArgumentException("tile image not loaded (size " + w + "x" + h + ")");
+            }
+            if (w > TILE_MAX || h > TILE_MAX) {
+                throw new IllegalArgumentException("tile image max " + TILE_MAX + "px, got " + w + "x" + h);
+            }
+        }
+        this.tileImage = image;
+        this.tileIcon = null;
+        repaint();
+    }
+
+    /**
+     * 切图标水印（与 {@link #setTile(Image)} 等价，适配 Icon 源）。
+     *
+     * @param icon 图标，null 切回文字模式；宽/高 &gt; 512 抛 IllegalArgumentException
+     */
+    public void setTile(Icon icon) {
+        if (icon != null && (icon.getIconWidth() > TILE_MAX || icon.getIconHeight() > TILE_MAX)) {
+            throw new IllegalArgumentException("tile icon max " + TILE_MAX + "px, got "
+                    + icon.getIconWidth() + "x" + icon.getIconHeight());
+        }
+        this.tileIcon = icon;
+        this.tileImage = null;
+        repaint();
+    }
+
+    /** @return 图片水印图（非图片模式为 null） */
+    public Image getTileImage() { return tileImage; }
+
+    /** @return 图标水印（非图标模式为 null） */
+    public Icon getTileIcon() { return tileIcon; }
+
     /** @return 被包装内容 */
     public JComponent getContent() { return content; }
 
@@ -161,20 +216,38 @@ public class AstWatermark extends AstContainerComponent {
             Color base = t.getTextPrimary();
             Color ink = new Color(base.getRed(), base.getGreen(), base.getBlue(),
                     Math.round(opacity * 255));
-            g2.setColor(ink);
-            Font f = t.getFontBase();
-            g2.setFont(f);
-            java.awt.FontMetrics fm = g2.getFontMetrics(f);
             int w = getWidth(), h = getHeight();
-            // 网格覆盖：旋转后文字 footprint 外扩，负边距起铺避免角落空洞
-            int margin = Math.max(fm.stringWidth(text), fm.getHeight());
-            for (int y = -margin; y < h + margin; y += gap) {
-                for (int x = -margin; x < w + margin; x += gap) {
-                    g2.translate(x, y);
-                    g2.rotate(Math.toRadians(rotationDeg));
-                    g2.drawString(text, 0, 0);
-                    g2.rotate(-Math.toRadians(rotationDeg));
-                    g2.translate(-x, -y);
+            if (tileImage != null || tileIcon != null) {         // 图片水印：平铺图（步进 = 图尺寸 + gap）
+                int tw = tileImage != null ? tileImage.getWidth(null) : tileIcon.getIconWidth();
+                int th = tileImage != null ? tileImage.getHeight(null) : tileIcon.getIconHeight();
+                g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, opacity));
+                int stepX = tw + gap, stepY = th + gap;
+                int margin = (int) (Math.max(tw, th) * 1.5);     // 旋转 footprint 外扩
+                for (int y = -margin; y < h + margin; y += stepY) {
+                    for (int x = -margin; x < w + margin; x += stepX) {
+                        g2.translate(x, y);
+                        g2.rotate(Math.toRadians(rotationDeg));
+                        if (tileImage != null) g2.drawImage(tileImage, -tw / 2, -th / 2, null);
+                        else tileIcon.paintIcon(this, g2, -tw / 2, -th / 2);
+                        g2.rotate(-Math.toRadians(rotationDeg));
+                        g2.translate(-x, -y);
+                    }
+                }
+            } else {                                             // 文字水印（原有路径）
+                g2.setColor(ink);
+                Font f = t.getFontBase();
+                g2.setFont(f);
+                java.awt.FontMetrics fm = g2.getFontMetrics(f);
+                // 网格覆盖：旋转后文字 footprint 外扩，负边距起铺避免角落空洞
+                int margin = Math.max(fm.stringWidth(text), fm.getHeight());
+                for (int y = -margin; y < h + margin; y += gap) {
+                    for (int x = -margin; x < w + margin; x += gap) {
+                        g2.translate(x, y);
+                        g2.rotate(Math.toRadians(rotationDeg));
+                        g2.drawString(text, 0, 0);
+                        g2.rotate(-Math.toRadians(rotationDeg));
+                        g2.translate(-x, -y);
+                    }
                 }
             }
         } finally {
@@ -185,7 +258,8 @@ public class AstWatermark extends AstContainerComponent {
     // ==================== 自检 ====================
 
     /**
-     * 自检（批三十二）：构造 IAE / 属性域（gap/rotation/opacity 越界 IAE + 同值直返）/
+     * 自检（批三十二建、批六十三增图片水印）：构造 IAE / 属性域（gap/rotation/opacity 越界
+     * IAE + 同值直返）/ 图片域（超限 IAE、Icon/Image 互斥、null 回文字）/
      * 首选尺寸透传 / 内容交互不受阻（watermark 不透明度为装饰透明态）/
      * 双主题渲染烟雾（水印淡墨像素存在 + 内容文字像素仍显著——叠加可读性）。
      * EDT 岛。
@@ -299,6 +373,80 @@ public class AstWatermark extends AstContainerComponent {
                     }
                 }
                 assert contentPx > 100 : tn + " 内容文字像素仍显著, got " + contentPx;
+            }
+
+            // ---- ⑤ 图片水印：域 / 互斥 / 双主题渲染烟雾 ----
+            AstCard imgCard = new AstCard("图片水印内容");
+            AstWatermark imgWm = new AstWatermark(imgCard, "文字底");
+            assert imgWm.getTileImage() == null && imgWm.getTileIcon() == null : "默认文字模式";
+            java.awt.image.BufferedImage logo = new java.awt.image.BufferedImage(
+                    24, 24, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D lg = logo.createGraphics();
+            try {
+                lg.setColor(new Color(60, 90, 220, 255));
+                lg.fillRect(0, 0, 24, 24);
+                lg.setColor(Color.WHITE);
+                lg.fillRect(6, 6, 12, 12);
+            } finally { lg.dispose(); }
+            imgWm.setTile(logo);
+            assert imgWm.getTileImage() == logo && imgWm.getTileIcon() == null : "Image 模式";
+            javax.swing.ImageIcon icon = new javax.swing.ImageIcon(logo);
+            imgWm.setTile(icon);
+            assert imgWm.getTileIcon() == icon && imgWm.getTileImage() == null : "Icon 模式（与 Image 互斥）";
+            imgWm.setTile((Image) null);
+            assert imgWm.getTileImage() == null && imgWm.getTileIcon() == null : "null 切回文字模式";
+            threw = false;
+            try { imgWm.setTile(new java.awt.image.BufferedImage(
+                    513, 8, java.awt.image.BufferedImage.TYPE_INT_ARGB)); }
+            catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "tile > 512 应 IAE";
+            threw = false;
+            try { imgWm.setTile(new javax.swing.ImageIcon(new java.awt.image.BufferedImage(
+                    8, 600, java.awt.image.BufferedImage.TYPE_INT_ARGB))); }
+            catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "icon > 512 应 IAE";
+            for (String tn : new String[]{"element-light", "element-dark"}) {
+                ThemeManager.setCurrent(tn);
+                AstCard tileCard = new AstCard("TILE 内容");
+                AstWatermark tileProbe = new AstWatermark(tileCard, "底");
+                tileProbe.setTile(logo);
+                tileProbe.setGap(80);
+                tileProbe.setSize(360, 240);
+                tileProbe.doLayout();
+                tileCard.setSize(360, 240);
+                tileCard.doLayout();
+                java.awt.image.BufferedImage plainImg = new java.awt.image.BufferedImage(
+                        360, 240, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                Graphics2D gp2 = plainImg.createGraphics();
+                try { tileCard.paint(gp2); } finally { gp2.dispose(); }
+                java.awt.image.BufferedImage tileImg = new java.awt.image.BufferedImage(
+                        360, 240, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                Graphics2D gt = tileImg.createGraphics();
+                try { tileProbe.paint(gt); } finally { gt.dispose(); }
+                int tileDiff = 0;
+                for (int y = 0; y < 240; y += 2) {
+                    for (int x = 0; x < 360; x += 2) {
+                        int a = plainImg.getRGB(x, y), b = tileImg.getRGB(x, y);
+                        if (Math.abs((a >> 16 & 0xFF) - (b >> 16 & 0xFF)) > 4
+                                || Math.abs((a >> 8 & 0xFF) - (b >> 8 & 0xFF)) > 4
+                                || Math.abs((a & 0xFF) - (b & 0xFF)) > 4) tileDiff++;
+                    }
+                }
+                assert tileDiff > 100 : tn + " 图片水印差分像素应显著, got " + tileDiff;
+                Color base2 = ThemeManager.getCurrent().getTextPrimary();
+                int contentPx2 = 0;
+                for (int y = 0; y < 240; y++) {
+                    for (int x = 0; x < 360; x++) {
+                        int px = tileImg.getRGB(x, y);
+                        if (((px >>> 24) & 0xFF) > 200
+                                && Math.abs(((px >> 16) & 0xFF) - base2.getRed()) < 12
+                                && Math.abs(((px >> 8) & 0xFF) - base2.getGreen()) < 12
+                                && Math.abs((px & 0xFF) - base2.getBlue()) < 12) {
+                            contentPx2++;
+                        }
+                    }
+                }
+                assert contentPx2 > 100 : tn + " 图片模式下内容文字像素仍显著, got " + contentPx2;
             }
         } finally {
             ThemeManager.setCurrent(savedTheme);
