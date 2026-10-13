@@ -55,9 +55,11 @@
     </dependencies>
 
     <build>
-        <!-- 本项目源码直接放在 src/ 下（非 Maven 标准的 src/main/java），显式声明源码根 -->
+        <!-- 本项目源码直接放在 src/ 下（非 Maven 标准的 src/main/java），显式声明源码根。
+             testSourceDirectory 必须指向真实的 src/test/java（曾误指不存在的 test/：src/test/java
+             落入主源码根而 junit 是 test scope——IDEA 里跑 Demo 即报「java: 程序包org.junit不存在」）。 -->
         <sourceDirectory>src</sourceDirectory>
-        <testSourceDirectory>test</testSourceDirectory>
+        <testSourceDirectory>src/test/java</testSourceDirectory>
         <!-- 编译输出统一到 out/：与 build.bat / run-checks.bat / README 的 `-cp out` 完全一致。
              否则 IDEA 以 Maven 模块导入时模块输出默认是 target/classes（空目录），
              运行 Demo 会报「找不到或无法加载主类」。 -->
@@ -72,6 +74,19 @@
                     <release>8</release>
                     <encoding>UTF-8</encoding>
                 </configuration>
+                <executions>
+                    <!-- src/test/java 嵌套在 sourceDirectory src 内：主编译相位显式排除，
+                         否则 mvn compile 会把它当主源码编（junit test scope 不可见 → 编译失败）；
+                         测试相位以 testSourceDirectory=src/test/java 为根正常编（junit 可见）。 -->
+                    <execution>
+                        <id>default-compile</id>
+                        <configuration>
+                            <excludes>
+                                <exclude>test/java/**/*.java</exclude>
+                            </excludes>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
 
             <!-- 附 sources jar，便于企业团队在 IDE 中查看实现与调试 -->

@@ -5,6 +5,7 @@
 ---
 
 ## [未发布]
+- **fix(pom): testSourceDirectory 误指不存在的 test/——IDEA 跑 Demo 报「java: 程序包org.junit不存在」（2026-10-13）**：测试源码实际在 src/test/java（嵌套于 sourceDirectory src 内），testSourceDirectory 却指向 test/（空目录）——Maven/IDEA 导入后 src/test/java 归入主源码根，而 junit 为 test scope（主编译 classpath 不可见）即触本报。修复：testSourceDirectory → src/test/java；default-compile 显式 exclude test/java/**（mvn compile 亦不再误编测试层）。双相位 javac 仿真验证：主相位 204 文件（无 junit）/ 测试相位 11 文件（junit+hamcrest）均过。IDEA 侧操作：Maven 面板 Reload（或「加载 Maven 变更」）后重跑 Demo。
 
 ## [1.5.0] —— 2026-10-13「码制全域」版本
 
