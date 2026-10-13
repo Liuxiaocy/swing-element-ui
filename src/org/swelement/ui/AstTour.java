@@ -286,6 +286,7 @@ public class AstTour extends AstDisplayComponent {
                 x = Math.max(CARD_GAP, Math.min(x, getWidth() - CARD_W - CARD_GAP));
             }
             card.setBounds(x, y, CARD_W, card.getPreferredSize().height);
+            layoutDeep(card);
         }
 
         /** 目标在遮罩坐标系的 bounds（外扩 + null 处理）。 */
@@ -448,6 +449,8 @@ public class AstTour extends AstDisplayComponent {
             assert tour.getCurrentIndex() == 1 : "next 前进";
             int btns2 = countDescendants(glassNow, AstButton.class);
             assert btns2 == 2 : "中间步两钮（上一步+下一步）, got " + btns2;
+            assert descendantsLaid(firstCard(glassNow))
+                    : "步 2 卡子件应全部布局（非 0×0）——换卡后无验证通道回归（demo 白卡空白实证）";
             tour.previous();
             assert tour.getCurrentIndex() == 0 : "previous 回退";
             tour.previous();
@@ -458,6 +461,7 @@ public class AstTour extends AstDisplayComponent {
             assert tour.getCurrentIndex() == 2 : "到末步";
             int btns3 = countDescendants(frame.getRootPane().getGlassPane(), AstButton.class);
             assert btns3 == 2 : "末步两钮（上一步+完成）";
+            assert descendantsLaid(firstCard(frame.getRootPane().getGlassPane())) : "末步卡子件布局";
             tour.next();   // 末步 → end
             assert !tour.isActive() : "末步 next 完成";
             assert finished[0] : "完成回调触发";
@@ -525,6 +529,37 @@ public class AstTour extends AstDisplayComponent {
         threw = false;
         try { tour.start(null); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "null rootPane 应 IAE";
+    }
+
+    /** 递归 doLayout：showStep 换卡后无验证通道（glassPane 安装验证只在首步发生一次），
+     *  不补布局则子件 0×0——卡只剩白底，标题 / 步号 / 描述 / 导航钮全不可见（demo 实证
+     *  步 2 起白卡空白）。peer-free：离屏 / 已显示同口径，refresh() 缩放路径同享。 */
+    private static void layoutDeep(Component c) {
+        if (c instanceof java.awt.Container) {
+            ((java.awt.Container) c).doLayout();
+            for (Component ch : ((java.awt.Container) c).getComponents()) layoutDeep(ch);
+        }
+    }
+
+    /** 自检辅助：glassPane 上首件（= 说明卡）。 */
+    private static Component firstCard(Component glass) {
+        if (glass instanceof java.awt.Container
+                && ((java.awt.Container) glass).getComponentCount() > 0) {
+            return ((java.awt.Container) glass).getComponent(0);
+        }
+        return null;
+    }
+
+    /** 自检辅助：子孙全部非 0×0（换卡布局回归——此前只数结构不断言 bounds 的漏洞）。 */
+    private static boolean descendantsLaid(Component c) {
+        if (c == null) return false;
+        if (c instanceof java.awt.Container) {
+            for (Component ch : ((java.awt.Container) c).getComponents()) {
+                if (ch.getWidth() <= 0 || ch.getHeight() <= 0) return false;
+                if (!descendantsLaid(ch)) return false;
+            }
+        }
+        return true;
     }
 
     /** 自检辅助：统计子孙中指定类实例数。 */

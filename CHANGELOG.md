@@ -5,6 +5,7 @@
 ---
 
 ## [未发布]
+- **fix(tour): 新手引导步 2 起说明卡空白、无法继续——换卡后无验证通道（2026-10-13，用户报障）**：AstTour.showStep 换卡只做 removeAll+add+setBounds，无 validate/revalidate——卡有白底但子件（标题/步号/描述/导航钮）全 0×0；首步正常纯属 glassPane 安装链路顺带触发了一次验证树。修复：layoutCard 尾部补递归 doLayout（layoutDeep，peer-free 离屏同口径；refresh() 缩放路径同享）。回归：selfCheck 中间步/末步加 descendantsLaid 断言（此前只数按钮结构不断言 bounds——漏洞根源）。忠实复现件验证：修前三步子件 0×0、修后三步全部 90×32 按钮级布局。
 - **fix(pom): testSourceDirectory 误指不存在的 test/——IDEA 跑 Demo 报「java: 程序包org.junit不存在」（2026-10-13）**：测试源码实际在 src/test/java（嵌套于 sourceDirectory src 内），testSourceDirectory 却指向 test/（空目录）——Maven/IDEA 导入后 src/test/java 归入主源码根，而 junit 为 test scope（主编译 classpath 不可见）即触本报。修复：testSourceDirectory → src/test/java；default-compile 显式 exclude test/java/**（mvn compile 亦不再误编测试层）。双相位 javac 仿真验证：主相位 204 文件（无 junit）/ 测试相位 11 文件（junit+hamcrest）均过。IDEA 侧操作：Maven 面板 Reload（或「加载 Maven 变更」）后重跑 Demo。
 
 ## [1.5.0] —— 2026-10-13「码制全域」版本
