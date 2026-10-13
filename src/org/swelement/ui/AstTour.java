@@ -270,22 +270,23 @@ public class AstTour extends AstDisplayComponent {
             }
         }
 
-        /** 说明卡定位：洞下方优先，放不下依次上方/右/左/居中。 */
+        /** 说明卡定位：洞下方优先，放不下转上方（钳入视口）；目标 null = 居中。
+         *  描述行高由 buildCard 的显式 <br> 折行保证（偏好尺寸一步到位）。 */
         private void layoutCard(TourStep step) {
             Rectangle hole = holeBounds(step);
+            int ch = card.getPreferredSize().height;
             int x, y;
             if (hole == null) {   // 居中
                 x = (getWidth() - CARD_W) / 2;
-                y = (getHeight() - card.getPreferredSize().height) / 2;
+                y = (getHeight() - ch) / 2;
             } else {
-                int ch = card.getPreferredSize().height;
                 x = hole.x + (hole.width - CARD_W) / 2;
                 y = hole.y + hole.height + CARD_GAP;
                 if (y + ch > getHeight()) y = hole.y - ch - CARD_GAP;
                 if (y < 0) y = CARD_GAP;
                 x = Math.max(CARD_GAP, Math.min(x, getWidth() - CARD_W - CARD_GAP));
             }
-            card.setBounds(x, y, CARD_W, card.getPreferredSize().height);
+            card.setBounds(x, y, CARD_W, ch);
             layoutDeep(card);
         }
 
@@ -344,9 +345,12 @@ public class AstTour extends AstDisplayComponent {
             no.setForeground(theme().getTextSecondary());
             head.add(no, BorderLayout.EAST);
             p.add(head, BorderLayout.NORTH);
-            // 描述
+            // 描述：<html> 自动换行的视图是 paint 时才建的——布局阶段偏好尺寸恒为单行
+            // 口径，两行文本会被压进单行高（上下截断，目标三实证）。构建时按字体度量
+            // 显式折行（<br>），偏好尺寸一步到位、与 paint 时序解耦。
             if (step.getDesc() != null && !step.getDesc().isEmpty()) {
-                JLabel desc = new JLabel("<html>" + step.getDesc() + "</html>");
+                JLabel desc = new JLabel("<html>" + wrapDescHtml(step.getDesc(),
+                        CARD_W - 2 * 15, getFontMetrics(theme().getFontBase())) + "</html>");
                 desc.setFont(theme().getFontBase());
                 desc.setForeground(theme().getTextRegular());
                 p.add(desc, BorderLayout.CENTER);
@@ -510,6 +514,26 @@ public class AstTour extends AstDisplayComponent {
             frame2.dispose();
         }
 
+        // ---- ②c 长描述折行（批六十七回归）：<br> 显式折行 → 卡高自适应，不再上下截断 ----
+        JFrame frame4 = new JFrame("tour-wrap");
+        frame4.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+        frame4.setSize(400, 300);
+        AstTour t4 = new AstTour(new TourStep(null, "导出",
+                "CSV / TSV / Excel / HTML / 打印五路导出与打印预览说明文本"));
+        t4.start(frame4.getRootPane());
+        JLabel html4 = findHtmlLabel(firstCard(frame4.getRootPane().getGlassPane()));
+        assert html4 != null && html4.getPreferredSize().height > 30
+                : "长描述应折为多行, got " + (html4 == null ? -1 : html4.getPreferredSize().height);
+        assert html4.getHeight() >= html4.getPreferredSize().height
+                : "描述行高应容纳折行文本（不上下截断）: " + html4.getHeight()
+                + " < pref " + html4.getPreferredSize().height;
+        t4.end();
+        frame4.dispose();
+        // 折行器纯函数锚：超宽断行 + HTML 转义
+        java.awt.FontMetrics fm4 = new JLabel().getFontMetrics(theme().getFontBase());
+        assert wrapDescHtml("AAAA BBBB", 40, fm4).contains("<br>") : "超宽应断行";
+        assert wrapDescHtml("<b>&", 4000, fm4).equals("&lt;b&gt;&amp;") : "应转义";
+
         // ---- ②b R1 复审断言：反复 start/end 监听成对（rootPane 监听数不增长）----
         JFrame frame3 = new JFrame("tour-leak");
         frame3.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
@@ -541,11 +565,51 @@ public class AstTour extends AstDisplayComponent {
         }
     }
 
+    /** 描述预折行：按可用宽与字体度量贪心断行（&lt;&gt;&amp; 转义、&lt;br&gt; 连接）；
+     *  单字符超宽也强制落行防死循环；行首不吞空格。 */
+    static String wrapDescHtml(String text, int wrapWidth, java.awt.FontMetrics fm) {
+        StringBuilder out = new StringBuilder();
+        int lineW = 0;
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            String esc;
+            int w;
+            if (cp == '<') { esc = "&lt;"; w = fm.stringWidth("<"); }
+            else if (cp == '>') { esc = "&gt;"; w = fm.stringWidth(">"); }
+            else if (cp == '&') { esc = "&amp;"; w = fm.stringWidth("&"); }
+            else { esc = new String(java.lang.Character.toChars(cp)); w = fm.stringWidth(esc); }
+            if (lineW > 0 && lineW + w > wrapWidth) {
+                out.append("<br>");
+                lineW = 0;
+                if (cp == ' ') { i += java.lang.Character.charCount(cp); continue; }
+            }
+            out.append(esc);
+            lineW += w;
+            i += java.lang.Character.charCount(cp);
+        }
+        return out.toString();
+    }
+
     /** 自检辅助：glassPane 上首件（= 说明卡）。 */
     private static Component firstCard(Component glass) {
         if (glass instanceof java.awt.Container
                 && ((java.awt.Container) glass).getComponentCount() > 0) {
             return ((java.awt.Container) glass).getComponent(0);
+        }
+        return null;
+    }
+
+    /** 自检辅助：首个 <html> 文本标签（描述标签）。 */
+    private static JLabel findHtmlLabel(Component c) {
+        if (c instanceof JLabel) {
+            String s = ((JLabel) c).getText();
+            if (s != null && s.startsWith("<html>")) return (JLabel) c;
+        }
+        if (c instanceof java.awt.Container) {
+            for (Component ch : ((java.awt.Container) c).getComponents()) {
+                JLabel r = findHtmlLabel(ch);
+                if (r != null) return r;
+            }
         }
         return null;
     }
