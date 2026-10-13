@@ -18,7 +18,8 @@ layeredPane.add(top, Integer.valueOf(100));   // 悬浮层（JLayeredPane 上层
 
 ## 形态与定位
 
-**非模态锚定件**：本件只负责画与交互（首选尺寸 40×40 参与宿主布局）；**角位
+**非模态锚定件**：本件只负责画与交互（首选尺寸 52×52——40px 圆底 + 四周 6px hover
+放大与投影余量，宿主给到首选尺寸即不会四边截断）；**角位
 Absolute 定位由宿主承担**——demo 给出 JLayeredPane 实例（下层滚动内容、上层
 角位吸附的钮，componentResized 联动重定位）。`setCorner` 是视觉语义申报。
 

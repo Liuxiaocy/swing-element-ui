@@ -20,7 +20,8 @@ import java.util.List;
  * <p>
  * <b>形态</b>：非模态锚定件——加入任意容器后按 {@link #setCorner(Corner)} 与边距
  * 独立定位（Absolute 布局由宿主承担：本件只负责画与交互，不劫持宿主布局——V1
- * 申报：以 {@code getPreferredSize()} 40×40 参与宿主布局，角位吸附需要宿主给
+ * 申报：以 {@code getPreferredSize()} 52×52（40 圆底 + 四周 6px hover 放大与投影
+ * 余量）参与宿主布局，角位吸附需要宿主给
  * Absolute 定位或 JLayer 层；demo 给出右下角定位实例）。
  * <p>
  * <b>视觉</b>：圆底 primary（hover 派生加亮）+ 图标白（对 primary 的对比度经
@@ -46,6 +47,9 @@ public class AstFloatButton extends AstInteractiveComponent {
 
     /** 直径（px）。 */
     private static final int D = 40;
+    /** 四周余量（px）：hover 放大 ×1.08（每侧 ~1.6）+ 投影偏移（+2/+3）+ AA 边——
+     *  组件无余量则放大圆与投影被自身 bounds 截断（demo 实证四边被裁）。 */
+    private static final int PAD = 6;
     /** 图标型。 */
     private AstIcon.Type icon;
     /** 原生 tooltip。 */
@@ -161,9 +165,9 @@ public class AstFloatButton extends AstInteractiveComponent {
 
     // ==================== 尺寸与绘制 ====================
 
-    /** 首选尺寸：40×40 方。 */
+    /** 首选尺寸：52×52（40 圆底 + 四周 6px 余量）。 */
     @Override
-    public Dimension getPreferredSize() { return new Dimension(D, D); }
+    public Dimension getPreferredSize() { return new Dimension(D + 2 * PAD, D + 2 * PAD); }
 
     /** 绘制：圆形 primary 底（hover 加亮 + 放大 + 影）+ 白色图标。 */
     @Override
@@ -176,10 +180,11 @@ public class AstFloatButton extends AstInteractiveComponent {
             hoverT = anim.getProgress("hover");
             float scale = 1f + 0.08f * hoverT;
             int d = Math.round(D * scale);
-            int off = (D - d) / 2;
+            int cx = getWidth() / 2, cy = getHeight() / 2;
+            int half = d / 2;
             // 影（hover 加深）
             g2.setColor(new Color(0, 0, 0, Math.round(40 + 50 * hoverT)));
-            g2.fillOval(off + 2, off + 3, d, d);
+            g2.fillOval(cx - half + 2, cy - half + 3, d, d);
             // 圆底：primary → hover 加亮（RGB 各向白拉 12%×hoverT）
             Color base = theme().getPrimary();
             Color fill = new Color(
@@ -187,10 +192,13 @@ public class AstFloatButton extends AstInteractiveComponent {
                     lerp(base.getGreen(), 255, 0.12f * hoverT),
                     lerp(base.getBlue(), 255, 0.12f * hoverT));
             g2.setColor(fill);
-            g2.fillOval(off, off, d, d);
-            // 图标白（对 primary 对比度走 ElementTheme 既有口径——图标非文字）
+            g2.fillOval(cx - half, cy - half, d, d);
+            // 图标白（对 primary 对比度走 ElementTheme 既有口径——图标非文字）。
+            // paintIcon 画在图形原点——先平移到圆心减半尺寸（此前画在 (0,0) 偏左上）。
             g2.setColor(Color.WHITE);
-            AstIcon.paintIcon(g2, icon, Color.WHITE, d - 12, 0f);
+            int s = d - 12;
+            g2.translate(cx - s / 2, cy - s / 2);
+            AstIcon.paintIcon(g2, icon, Color.WHITE, s, 0f);
         } finally {
             g2.dispose();
         }
@@ -203,8 +211,9 @@ public class AstFloatButton extends AstInteractiveComponent {
     // ==================== 自检 ====================
 
     /**
-     * 自检（批四十六）：构造/参数 IAE / 首选尺寸 / 角位语义 / 监听注册去重与注销 /
-     * 点击触发 / tooltip 联动 / 双主题渲染烟雾（primary 圆底像素 + 白图标像素存在）。
+     * 自检（批四十六建、批六十七修居中/余量）：构造/参数 IAE / 首选尺寸 52×52 / 角位语义 /
+     * 监听注册去重与注销 / 点击触发 / tooltip 联动 / 双主题渲染烟雾（primary 圆底像素 +
+     * 白图标像素存在 + 图标中心=圆心 ±2px + hover 满态放大圆全在 bounds 内不截断）。
      * EDT 岛。
      */
     protected void selfCheck() {
@@ -243,7 +252,8 @@ public class AstFloatButton extends AstInteractiveComponent {
 
         // ---- ② 基础属性 ----
         assert fb.getIcon() == AstIcon.Type.CARET_UP && "回到顶部".equals(fb.getTooltip()) : "基础访问器";
-        assert fb.getPreferredSize().equals(new Dimension(40, 40)) : "首选 40×40";
+        assert fb.getPreferredSize().equals(new Dimension(52, 52))
+                : "首选 52×52（40 圆底 + 四周 6px 余量）";
         assert fb.getCorner() == Corner.BOTTOM_RIGHT : "默认右下";
         fb.setCorner(Corner.TOP_LEFT);
         assert fb.getCorner() == Corner.TOP_LEFT : "换角位";
@@ -264,38 +274,75 @@ public class AstFloatButton extends AstInteractiveComponent {
         fb.fireClickedForTest();
         assert fired[0] == 1 : "注销后不再回调";
 
-        // ---- ④ 双主题渲染烟雾 ----
+        // ---- ④ 双主题渲染烟雾 + 图标居中 + hover 满态不截断 ----
         String savedTheme = theme().getName();
+        boolean prevAnim = org.swelement.core.Animator.isAnimationsEnabled();
+        org.swelement.core.Animator.setAnimationsEnabled(false);   // hover 直落终态可测
         try {
             for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 AstFloatButton probe = new AstFloatButton(AstIcon.Type.CARET_UP, "top");
                 probe.setSize(probe.getPreferredSize());
-                java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(
-                        40, 44, java.awt.image.BufferedImage.TYPE_INT_ARGB);
-                Graphics2D g = bi.createGraphics();
-                try { probe.paint(g); } finally { g.dispose(); }
+                int[] bbox = renderCircleBbox(probe, 0f);   // {minX,minY,maxX,maxY,primaryPx,whiteMinX,whiteMinY,whiteMaxX,whiteMaxY}
                 Color p = theme().getPrimary();
-                int primaryPx = 0, whitePx = 0;
-                for (int y = 0; y < 44; y++) {
-                    for (int x = 0; x < 40; x++) {
-                        int px = bi.getRGB(x, y);
-                        if (Math.abs(((px >> 16) & 0xFF) - p.getRed()) < 14
-                                && Math.abs(((px >> 8) & 0xFF) - p.getGreen()) < 14
-                                && Math.abs((px & 0xFF) - p.getBlue()) < 14) primaryPx++;
-                        if (((px >>> 24) & 0xFF) > 200
-                                && ((px >> 16) & 0xFF) > 235
-                                && ((px >> 8) & 0xFF) > 235
-                                && ((px & 0xFF) > 235)) whitePx++;
-                    }
-                }
-                assert primaryPx > 300 : tn + " primary 圆底像素, got " + primaryPx;
-                assert whitePx > 20 : tn + " 白图标像素, got " + whitePx;
+                assert bbox[4] > 300 : tn + " primary 圆底像素, got " + bbox[4];
+                // 图标居中回归：白图标 bbox 中心 == 圆底 bbox 中心（±2px）
+                int wcX = (bbox[5] + bbox[7]) / 2, wcY = (bbox[6] + bbox[8]) / 2;
+                int pcX = (bbox[0] + bbox[2]) / 2, pcY = (bbox[1] + bbox[3]) / 2;
+                assert Math.abs(wcX - pcX) <= 2 && Math.abs(wcY - pcY) <= 2
+                        : tn + " 图标应居中: icon(" + wcX + "," + wcY + ") vs circle(" + pcX + "," + pcY + ")";
+                // hover 满态（×1.08 放大 + 投影）全部落在组件 bounds 内——不截断
+                int[] hb = renderCircleBbox(probe, 1f);
+                assert hb[0] >= 1 && hb[1] >= 1 && hb[2] <= 50 && hb[3] <= 50
+                        : tn + " hover 满态圆底应在 bounds 内, bbox=" + hb[0] + "," + hb[1] + "," + hb[2] + "," + hb[3];
+                assert hb[2] - hb[0] >= 41 && hb[3] - hb[1] >= 41
+                        : tn + " hover 放大圆应有 ~43px 宽, got " + (hb[2] - hb[0]) + "x" + (hb[3] - hb[1]);
             }
         } finally {
+            org.swelement.core.Animator.setAnimationsEnabled(prevAnim);
             org.swelement.core.theme.ThemeManager.setCurrent(savedTheme);
         }
         assert savedTheme.equals(theme().getName()) : "自检应恢复主题现场";
+    }
+
+    /**
+     * 自检辅助：按指定 hover 进度渲染 52×52，返回圆底与白图标像素 bbox。
+     * 返回 {minX,minY,maxX,maxY,primaryPx, wMinX,wMinY,wMaxX,wMaxY}（无匹配像素时对应 -1）。
+     * 圆底匹配容差 45：hover 满态圆底是 primary 向白拉 12% 的加亮色。
+     */
+    private static int[] renderCircleBbox(AstFloatButton fb, float hoverTo) {
+        if (hoverTo >= 0f) fb.anim.goTo("hover", hoverTo);   // 动画全局禁用 → 直落
+        java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(
+                52, 52, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = bi.createGraphics();
+        try { fb.paint(g); } finally { g.dispose(); }
+        Color p = org.swelement.core.theme.ThemeManager.getCurrent().getPrimary();
+        int minX = -1, minY = -1, maxX = -1, maxY = -1, primaryPx = 0;
+        int wMinX = -1, wMinY = -1, wMaxX = -1, wMaxY = -1;
+        for (int y = 0; y < 52; y++) {
+            for (int x = 0; x < 52; x++) {
+                int px = bi.getRGB(x, y);
+                if (Math.abs(((px >> 16) & 0xFF) - p.getRed()) < 45
+                        && Math.abs(((px >> 8) & 0xFF) - p.getGreen()) < 45
+                        && Math.abs((px & 0xFF) - p.getBlue()) < 45) {
+                    primaryPx++;
+                    if (minX < 0 || x < minX) minX = x;
+                    if (minY < 0 || y < minY) minY = y;
+                    if (x > maxX) maxX = x;
+                    if (y > maxY) maxY = y;
+                }
+                if (((px >>> 24) & 0xFF) > 200
+                        && ((px >> 16) & 0xFF) > 235
+                        && ((px >> 8) & 0xFF) > 235
+                        && ((px & 0xFF) > 235)) {
+                    if (wMinX < 0 || x < wMinX) wMinX = x;
+                    if (wMinY < 0 || y < wMinY) wMinY = y;
+                    if (x > wMaxX) wMaxX = x;
+                    if (y > wMaxY) wMaxY = y;
+                }
+            }
+        }
+        return new int[]{minX, minY, maxX, maxY, primaryPx, wMinX, wMinY, wMaxX, wMaxY};
     }
 
     /** 自检辅助：直触点击（私有 fireClicked 的包私有桥）。 */

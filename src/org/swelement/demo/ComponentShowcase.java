@@ -5493,8 +5493,10 @@ public class ComponentShowcase {
         layers.addComponentListener(new java.awt.event.ComponentAdapter() {
             public void componentResized(java.awt.event.ComponentEvent e) {
                 sp.setBounds(12, 12, layers.getWidth() - 24, layers.getHeight() - 24);
-                top.setBounds(layers.getWidth() - 52, layers.getHeight() - 52, 40, 40);
-                add.setBounds(layers.getWidth() - 100, layers.getHeight() - 52, 40, 40);
+                // 钮 52×52（40 圆底 + 四周 6px hover 放大/投影余量）：定位按圆缘 12px 贴角
+                // ——原点 = 容器边 − (D+PAD+6) = 58；两钮圆缘间距保持 8px
+                top.setBounds(layers.getWidth() - 58, layers.getHeight() - 58, 52, 52);
+                add.setBounds(layers.getWidth() - 106, layers.getHeight() - 58, 52, 52);
             }
         });
         p.add(row(null, fixed(layers, 560, 240)));
