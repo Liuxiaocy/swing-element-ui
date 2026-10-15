@@ -21,3 +21,4 @@ benchmark-results.json
 # 本地解包 JDK（体积大，属环境不属于仓库）
 tools/clean-jdk/
 out-test/
+dist/

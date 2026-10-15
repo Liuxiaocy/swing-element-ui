@@ -1399,7 +1399,12 @@ run-checks.bat       # 正式自检门禁（190 项，每类独立 JVM——进�
 run-tests.bat        # 数据层 JUnit（84 例，无 EDT 无窗口）
 all-gates.bat        # 三链一键（build + checks + tests，统一退出码）
 run-visual.bat       # 视觉回归基线比对（同机跨版本，18 静态件；--refresh 刷基线；批六十四加空渲染闸门）
+package-jar.bat      # 正式交付 jar：干净 staging 编译（排除测试/demo）→ dist/swing-element-ui-<版本>.jar
 ```
+
+`package-jar.bat` 产出的 jar 即「放正式项目 classpath 即用」的交付物：运行时零第三方依赖、
+不含测试与 demo 类、内嵌 i18n properties、带 Automatic-Module-Name（JPMS 消费方可用）；
+脚本自带验收（jar 清单无 Test/demo + 仅凭 jar 本体跑三件组件自检烟雾），版本号自动取自 pom.xml。
 
 ### 8.2 运行演示
 
