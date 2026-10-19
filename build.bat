@@ -19,12 +19,13 @@ rem so write a javac argfile instead. Use relative paths with forward
 rem slashes to avoid quoted-space-path and backslash-escaping problems.
 set "ARGFILE=out\sources.txt"
 type nul > "%ARGFILE%"
-rem Batch 24: src	est\java is the JUnit layer (run-tests.bat compiles it with junit jar)
+rem Batch 68: JUnit layer moved OUT to top-level test/java (compiled by run-tests.bat);
+rem src/ is now pure main sources -- no filter needed
 for /r src %%f in (*.java) do (
   set "rp=%%f"
   set "rp=!rp:%CD%\=!"
   set "rp=!rp:\=/!"
-  echo !rp! | findstr /C:"src/test/java" >nul || >>"%ARGFILE%" echo !rp!
+  >>"%ARGFILE%" echo !rp!
 )
 
 rem JDK 1.8 直接编译即可（默认 -source/-target 8）；若回退到高版本 JDK 则用 --release 8 兜底

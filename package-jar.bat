@@ -26,7 +26,8 @@ for /f "tokens=3 delims=<>" %%v in ('findstr /B /C:"    <version>" "%~dp0pom.xml
 if not defined VER (echo ERROR: cannot parse version from pom.xml & exit /b 1)
 echo Packaging version: %VER%
 
-rem ---- 1) clean staging: all src *.java except src/test/java and demo ----
+rem ---- 1) clean staging: all src *.java (tests excluded defensively if ever
+rem ---- re-created under src; since batch 68 tests live at top-level test/java) ----
 if exist dist rmdir /s /q dist
 mkdir "dist\classes"
 set "ARGFILE=dist\sources.txt"

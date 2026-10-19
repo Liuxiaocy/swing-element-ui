@@ -1396,7 +1396,7 @@ close.setEnabled(false);
 ```bash
 build.bat            # 全量编译 + selfCheck 链 + 文档一致性（DocSnippetCheck 119 篇 + SampleCodeCheck）
 run-checks.bat       # 正式自检门禁（190 项，每类独立 JVM——进程隔离是自检链的设计假设）
-run-tests.bat        # 数据层 JUnit（84 例，无 EDT 无窗口）
+run-tests.bat        # 数据层 JUnit（106 例十五套件，无 EDT 无窗口；批六十八并回首批 4 孤儿套件）
 all-gates.bat        # 三链一键（build + checks + tests，统一退出码）
 run-visual.bat       # 视觉回归基线比对（同机跨版本，18 静态件；--refresh 刷基线；批六十四加空渲染闸门）
 package-jar.bat      # 正式交付 jar：干净 staging 编译（排除测试/demo）→ dist/swing-element-ui-<版本>.jar
