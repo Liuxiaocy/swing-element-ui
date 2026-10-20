@@ -48,6 +48,12 @@ status.setType(AstIcon.ERROR);        // int 常量入口（越界抛 IAE）
 绘制界，放大即四边裁切）；状态图标的「存在感」提示（告警 / 待处理红点语义），与 spin 同律：
 生命周期意图记忆、禁用动画直落静息满尺寸（视觉基线 / 自检确定性口径）。spin 与 pulse 可叠加。
 
+画入（批六十九二期，一次性 animBase 220ms）——`playDrawIn()`：CIRCLE_CHECK / CIRCLE_CLOSE
+的圆环从顶顺时针扫入（前 60% 进度）+ √/× 符号按段长比例画入（后 45%，与圆环微重叠保连续）；
+状态切换类反馈（AstResult setType 已内置接入）。一次性 go ≤ 时长自释放（无空闲负担）；
+移出层级中断即定格完成态（重挂不续播）；禁用动画直落完成态。`paintIcon` 六参重载可传
+drawProgress [0,1]（1 = 与旧签名逐像素一致；其余类型忽略——画入字形范围 V1 申报 √/×）。
+
 ```java
 AstIcon loading = new AstIcon(AstIcon.Type.LOADING, Color.BLUE, 20);
 loading.setSpinEnabled(true);
@@ -96,6 +102,8 @@ AstIcon.paintIcon(img.createGraphics(), AstIcon.Type.CHECK, Color.GREEN, 16, 0f)
 | isSpinRunning / getSpinPhase | 旋转是否运行 / 当前相位（弧度） | — | boolean / float |
 | setPulseEnabled | 开关呼吸（false 停止并复位满尺寸） | boolean on | void |
 | isPulseRunning / getPulseEnvelope | 呼吸是否运行 / 当前包络（0=满尺寸 … 1=最深） | — | boolean / float |
+| playDrawIn | 播放画入（√/× 圆环扫入 + 符号段长画入，一次性） | — | void |
+| isDrawInRunning / getDrawProgress | 画入是否运行 / 当前进度（1=完成） | — | boolean / float |
 | getIconWidth / getIconHeight | Icon 接口尺寸（= 边长） | — | int |
 | paintIcon | 实例绘制（Icon 接口） | Component c, Graphics g, int x, int y | void |
 | paintIcon | 静态零实例绘制（状态图标传 null 色回落主题语义色） | Graphics2D g, Type t, Color c, int size, float spin | void |

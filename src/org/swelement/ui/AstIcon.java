@@ -304,6 +304,11 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     /** 呼吸幅度：向内缩 12%。只缩不放——图标盒即绘制界，放大即四边裁切（FloatButton 同坑）。 */
     static final float PULSE_AMPLITUDE = 0.12f;
 
+    /** 画入进度（1=完成态）；√/× 状态图标的一次性画入（批六十九二期）。 */
+    private float drawProgress = 1f;
+    /** 画入一次性动画（go ≤ animBase 自释放——非循环，无空闲负担）。 */
+    private final Animator drawInAnim;
+
     /**
      * 使用旧版 int 常量构造图标，默认颜色和 16px 尺寸。
      *
@@ -361,6 +366,13 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         pulseLoop = new Animator(PULSE_CYCLE_MS, Easing::linear, new Animator.Listener() {
             public void update(float v) {
                 pulseT = pulseEnvelope(v);
+                repaint();
+            }
+        });
+        // 画入（批六十九二期）：状态切换类过渡 → animBase 档；easeOut 先快后缓
+        drawInAnim = new Animator(theme().getAnimBase(), Easing::easeOut, new Animator.Listener() {
+            public void update(float v) {
+                drawProgress = v;
                 repaint();
             }
         });
@@ -485,6 +497,10 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         super.removeNotify();   // 先 super（库内纪律，AstAbstractComponent.removeNotify 同序）
         spinLoop.stop();
         pulseLoop.stop();   // 呼吸同律（批六十九）
+        if (drawInAnim.isRunning()) {   // 画入中断即定格完成态（一次性：重挂不续播）
+            drawInAnim.stop();
+            drawProgress = 1f;
+        }
     }
 
     /**
@@ -558,6 +574,25 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     }
 
     /**
+     * 播放画入（批六十九二期，一次性 animBase 过渡）：CIRCLE_CHECK / CIRCLE_CLOSE
+     * 的圆环扫入 + √/× 符号段长画入；其余类型无视觉差异（画入字形范围 V1 申报）。
+     * 一次性 go ≤ 时长自释放（非循环，无空闲负担）；禁用动画直落完成态。
+     */
+    public void playDrawIn() {
+        drawInAnim.go(0f, 1f);
+    }
+
+    /** @return 画入动画是否正在运行 */
+    public boolean isDrawInRunning() {
+        return drawInAnim.isRunning();
+    }
+
+    /** @return 当前画入进度（1=完成） */
+    public float getDrawProgress() {
+        return drawProgress;
+    }
+
+    /**
      * 首选尺寸 = size×size（正方形图标）。
      */
     @Override
@@ -608,7 +643,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     @Override
     protected void paintComponent(Graphics g) {
         if (pulseT <= 0f) {
-            paintIcon((Graphics2D) g, type, color, size, spinPhase);
+            paintIcon((Graphics2D) g, type, color, size, spinPhase, drawProgress);
             return;
         }
         Graphics2D g2 = (Graphics2D) g.create();
@@ -619,7 +654,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
             g2.translate(cx, cy);
             g2.scale(s, s);
             g2.translate(-cx, -cy);
-            paintIcon(g2, type, color, size, spinPhase);
+            paintIcon(g2, type, color, size, spinPhase, drawProgress);
         } finally {
             g2.dispose();
         }
@@ -639,6 +674,20 @@ public class AstIcon extends AstDisplayComponent implements Icon {
      * @param spin 旋转相位（弧度，绕图标中心；LOADING 自旋用，通常传 0）
      */
     public static void paintIcon(Graphics2D g, Type t, Color c, int size, float spin) {
+        paintIcon(g, t, c, size, spin, 1f);   // 旧签名 = 完成态（批六十九二期源码兼容）
+    }
+
+    /**
+     * 六参重载（批六十九二期）：drawProgress 画入进度 [0,1]（夹取）——CIRCLE_CHECK /
+     * CIRCLE_CLOSE 的圆环按进度扫入、√/× 符号按段长比例画入；1 = 与旧签名逐像素一致
+     * 的完成态；其余类型忽略该参数（画入字形范围 V1 申报：√/×）。
+     *
+     * @param drawProgress 画入进度 [0,1]（1=完成）
+     */
+    public static void paintIcon(Graphics2D g, Type t, Color c, int size, float spin,
+            float drawProgress) {
+        if (drawProgress < 0f) drawProgress = 0f;
+        if (drawProgress > 1f) drawProgress = 1f;
         if (g == null) throw new IllegalArgumentException("graphics must not be null");
         if (t == null) throw new IllegalArgumentException("type must not be null");
         if (c == null) {
@@ -660,11 +709,11 @@ public class AstIcon extends AstDisplayComponent implements Icon {
             g2.rotate(spin, half, half);
         }
         g2.setColor(c);
-        draw(g2, t, (float) size);
+        draw(g2, t, (float) size, drawProgress);
         g2.dispose();
     }
 
-    private static void draw(Graphics2D g2, Type t, float s) {
+    private static void draw(Graphics2D g2, Type t, float s, float progress) {
         switch (t) {
             case CHECK: drawCheck(g2, s); break;
             case CLOSE: drawClose(g2, s); break;
@@ -718,10 +767,10 @@ public class AstIcon extends AstDisplayComponent implements Icon {
             case COPY: drawCopy(g2, s); break;
             case SHARE: drawShare(g2, s); break;
             case PRINT: drawPrint(g2, s); break;
-            case CIRCLE_CHECK: drawCircleGlyph(g2, s, 0); break;
-            case CIRCLE_CLOSE: drawCircleGlyph(g2, s, 1); break;
-            case CIRCLE_WARNING: drawCircleGlyph(g2, s, 2); break;
-            case CIRCLE_INFO: drawCircleGlyph(g2, s, 3); break;
+            case CIRCLE_CHECK: drawCircleGlyph(g2, s, 0, progress); break;
+            case CIRCLE_CLOSE: drawCircleGlyph(g2, s, 1, progress); break;
+            case CIRCLE_WARNING: drawCircleGlyph(g2, s, 2, 1f); break;   // 画入范围：√/×
+            case CIRCLE_INFO: drawCircleGlyph(g2, s, 3, 1f); break;
             case QUESTION: drawQuestion(g2, s); break;
             case LOADING: drawLoading(g2, s); break;
             case CARET_UP: drawCaret(g2, s, 0); break;
@@ -1339,7 +1388,11 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     }
 
     /** 带圆圈的状态图标。glyph: 0=√ 1=× 2=! 3=i（前景色线条版，统一笔画）。 */
-    private static void drawCircleGlyph(Graphics2D g2, float s, int glyph) {
+    private static void drawCircleGlyph(Graphics2D g2, float s, int glyph, float progress) {
+        if (progress < 1f && (glyph == 0 || glyph == 1)) {   // √/× 画入（批六十九二期）
+            drawCircleGlyphIn(g2, s, glyph, progress);
+            return;
+        }
         stroke(g2, s);
         float r = s * 0.4f;
         g2.draw(new Ellipse2D.Float(cx(s) - r, cx(s) - r, r * 2, r * 2));
@@ -1362,6 +1415,66 @@ public class AstIcon extends AstDisplayComponent implements Icon {
             float d = s * 0.09f;
             g2.fill(new Ellipse2D.Float(cx(s) - d / 2, s * 0.28f, d, d));
         }
+    }
+
+    /**
+     * √/× 画入（批六十九二期）：圆环 p∈[0,0.6] 从顶顺时针扫入；符号 p∈[0.55,1]
+     * 按段长比例画入（√ 三段折走、× 两笔各半；拐点圆角段以直线近似——过渡态容差，
+     * p→1 与完成态逐像素一致由完成态分支保证）。
+     */
+    private static void drawCircleGlyphIn(Graphics2D g2, float s, int glyph, float progress) {
+        stroke(g2, s);
+        float r = s * 0.4f;
+        float sweep = 360f * Math.min(1f, progress / 0.6f);
+        if (sweep > 0f) {
+            g2.draw(new java.awt.geom.Arc2D.Float(
+                    cx(s) - r, cx(s) - r, r * 2, r * 2, 90f, sweep, java.awt.geom.Arc2D.OPEN));
+        }
+        float f = progressFrac(progress, 0.55f, 1f);
+        if (f <= 0f) return;
+        if (glyph == 0) {   // √：A→B 直线 / B→M 圆角拐 / M→E 直线，按段长比例折走
+            float ax = s * 0.34f, ay = s * 0.52f;
+            float bx = s * 0.445f, by = s * 0.625f;
+            float mx = s * 0.475f, my = s * 0.625f;
+            float ex = s * 0.68f, ey = s * 0.36f;
+            float l1 = (float) Math.hypot(bx - ax, by - ay);
+            float l2 = s * 0.04f;   // 拐点圆角段近似长
+            float l3 = (float) Math.hypot(ex - mx, ey - my);
+            float target = f * (l1 + l2 + l3);
+            java.awt.geom.Path2D p = new java.awt.geom.Path2D.Float();
+            p.moveTo(ax, ay);
+            if (target <= l1) {
+                p.lineTo(ax + (bx - ax) * (target / l1), ay + (by - ay) * (target / l1));
+            } else {
+                p.lineTo(bx, by);
+                target -= l1;
+                if (target <= l2) {
+                    p.lineTo(bx + (mx - bx) * (target / l2), by + (my - by) * (target / l2));
+                } else {
+                    target -= l2;
+                    p.lineTo(mx, my);
+                    p.lineTo(mx + (ex - mx) * (target / l3), my + (ey - my) * (target / l3));
+                }
+            }
+            g2.draw(p);
+        } else {   // ×：两笔各半
+            float f1 = Math.min(1f, f * 2f);
+            float f2 = Math.max(0f, f * 2f - 1f);
+            float x1 = s * 0.36f, y1 = s * 0.36f, x2 = s * 0.64f, y2 = s * 0.64f;
+            if (f1 > 0f) {
+                g2.draw(new java.awt.geom.Line2D.Float(
+                        x1, y1, x1 + (x2 - x1) * f1, y1 + (y2 - y1) * f1));
+            }
+            if (f2 > 0f) {
+                g2.draw(new java.awt.geom.Line2D.Float(
+                        x2, y1, x2 + (x1 - x2) * f2, y1 + (y2 - y1) * f2));
+            }
+        }
+    }
+
+    /** 画入进度 → 子区间 [a,b] 局部比例（线性夹取 0..1）。 */
+    static float progressFrac(float p, float a, float b) {
+        return Math.max(0f, Math.min(1f, (p - a) / (b - a)));
     }
 
     private static void drawQuestion(Graphics2D g2, float s) {
@@ -2276,6 +2389,49 @@ public class AstIcon extends AstDisplayComponent implements Icon {
                     assert pl2.isPulseRunning() : "重挂应按 pulseWanted 恢复呼吸";
                     pl2.setPulseEnabled(false);
                     pf.dispose();
+                }
+            });
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+
+        // draw-in（批六十九二期）：进度锚 / 墨迹单调 / 完成态=旧签名 / 一次性启停与中断定格
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() {
+                public void run() {
+                    assert progressFrac(0f, 0.55f, 1f) == 0f
+                            && Math.abs(progressFrac(0.775f, 0.55f, 1f) - 0.5f) < 1e-6f
+                            && progressFrac(1f, 0.55f, 1f) == 1f : "progressFrac 线性夹取锚";
+                    AstIcon di = new AstIcon(Type.CIRCLE_CHECK, Color.BLACK, 20);
+                    di.setBounds(0, 0, 20, 20);
+                    assert di.getDrawProgress() == 1f && !di.isDrawInRunning() : "默认完成态不运行动画";
+                    int full = countInk(paintToImage(di));
+                    boolean[][] mask = renderInkMask(Type.CIRCLE_CHECK, 20);   // 旧签名（5 参委托 1f）
+                    int legacy = 0;
+                    for (boolean[] row : mask) for (boolean b : row) if (b) legacy++;
+                    assert full == legacy : "完成态墨迹应与旧签名一致: " + full + " vs " + legacy;
+                    di.drawProgress = 0.8f;
+                    int p8 = countInk(paintToImage(di));
+                    di.drawProgress = 0.3f;
+                    int p3 = countInk(paintToImage(di));
+                    di.drawProgress = 0f;
+                    int p0 = countInk(paintToImage(di));
+                    assert p0 < p3 && p3 < p8 && p8 < full
+                            : "墨迹随画入进度严格单调: " + p0 + "/" + p3 + "/" + p8 + "/" + full;
+                    boolean prevAnim = org.swelement.core.Animator.isAnimationsEnabled();
+                    org.swelement.core.Animator.setAnimationsEnabled(false);
+                    try {
+                        di.drawProgress = 1f;
+                        di.playDrawIn();
+                        assert di.getDrawProgress() == 1f && !di.isDrawInRunning()
+                                : "禁用动画直落完成态";
+                    } finally {
+                        org.swelement.core.Animator.setAnimationsEnabled(prevAnim);
+                    }
+                    di.playDrawIn();
+                    assert di.isDrawInRunning() && di.getDrawProgress() == 0f : "开启起步首帧 0";
+                    di.removeNotify();   // 中断 → 定格完成态（一次性语义：重挂不续播）
+                    assert di.getDrawProgress() == 1f && !di.isDrawInRunning() : "中断定格完成态";
                 }
             });
         } catch (Exception e) {

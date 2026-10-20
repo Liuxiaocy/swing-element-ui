@@ -1,5 +1,8 @@
 package org.swelement.ui;
 
+import org.swelement.core.Animator;
+import org.swelement.core.Easing;
+import org.swelement.core.theme.ThemeManager;
 import org.swelement.framework.AstContainerComponent;
 
 import javax.swing.JComponent;
@@ -53,6 +56,17 @@ public class AstResult extends AstContainerComponent {
     private Color iconColorOverride;
     /** 图标面板。 */
     private final IconPanel iconPanel = new IconPanel();
+
+    /** 图标画入进度（1=完成；setType 触发一次性 0→1，批六十九二期）。 */
+    private float iconDrawT = 1f;
+    /** 图标画入一次性动画（animBase 档；go ≤ 时长自释放——非循环无空闲负担）。 */
+    private final Animator iconDrawIn = new Animator(
+            ThemeManager.getCurrent().getAnimBase(), Easing::easeOut, new Animator.Listener() {
+        public void update(float v) {
+            iconDrawT = v;
+            iconPanel.repaint();
+        }
+    });
     /** 标题标签。 */
     private final javax.swing.JLabel titleLabel = new javax.swing.JLabel();
     /** 副标题标签。 */
@@ -108,6 +122,7 @@ public class AstResult extends AstContainerComponent {
         if (t == null) throw new IllegalArgumentException("type must not be null");
         if (t == type) return;
         this.type = t;
+        iconDrawIn.go(0f, 1f);   // 图标画入（批六十九二期）：√/× 圆环扫入 + 符号画入
         syncView();
     }
 
@@ -233,7 +248,7 @@ public class AstResult extends AstContainerComponent {
             super.paintComponent(g);
             Graphics2D g2 = (Graphics2D) g.create();
             try {
-                AstIcon.paintIcon(g2, currentIcon(), currentIconColor(), SIZE, 0f);
+                AstIcon.paintIcon(g2, currentIcon(), currentIconColor(), SIZE, 0f, iconDrawT);
             } finally {
                 g2.dispose();
             }
@@ -251,7 +266,8 @@ public class AstResult extends AstContainerComponent {
 
     /**
      * 自检（批四十五）：构造 IAE / 型→图标色映射四型 / 副标题显隐 / 自定义图标 /
-     * 操作钮增删与点击回调 / 首选尺寸下限 / 双主题渲染烟雾（四型字形像素各存在）。
+     * 操作钮增删与点击回调 / 首选尺寸下限 / 双主题渲染烟雾（四型字形像素各存在）/
+     * 图标画入（批六十九二期：setType 触发 animBase 一次性 0→1，禁用直落完成态）。
      * EDT 岛。
      */
     protected void selfCheck() {
@@ -300,6 +316,17 @@ public class AstResult extends AstContainerComponent {
         threw = false;
         try { r.setType(null); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "setType(null) 应 IAE";
+
+        // ---- ②b 图标画入（批六十九二期）：禁用直落完成态 / 开启起步首帧 0 ----
+        boolean prevAnim = org.swelement.core.Animator.isAnimationsEnabled();
+        org.swelement.core.Animator.setAnimationsEnabled(false);
+        AstResult dr = new AstResult(Type.SUCCESS, "画入");
+        dr.setType(Type.ERROR);   // 禁用动画 → go 直落 1（渲染确定性：字形即完整）
+        assert dr.iconDrawT == 1f : "禁用动画 setType 直落完成态";
+        org.swelement.core.Animator.setAnimationsEnabled(true);
+        dr.setType(Type.WARNING);   // 开启 → 首帧 0（画入起步；≤220ms 一次性自释放）
+        assert dr.iconDrawT == 0f : "setType 画入首帧 0";
+        org.swelement.core.Animator.setAnimationsEnabled(prevAnim);
         threw = false;
         try { r.setTitle(""); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "空标题应 IAE";
