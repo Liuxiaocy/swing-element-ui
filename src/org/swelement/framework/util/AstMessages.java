@@ -893,6 +893,9 @@ public final class AstMessages {
         DEFAULTS.put("demo.icon.sort", "排序");
         DEFAULTS.put("demo.icon.spin-hint", "← 旋转中");
         DEFAULTS.put("demo.icon.pulse-hint", "← 呼吸中");
+        DEFAULTS.put("demo.icon.drawin-replay", "重播画入");
+        DEFAULTS.put("demo.icon.drawin-hint", "← 画入");
+        DEFAULTS.put("demo.result.switch", "切换状态（图标画入）");
         DEFAULTS.put("demo.icon.split", "拆批");
         DEFAULTS.put("demo.icon.star", "星标");
         DEFAULTS.put("demo.icon.star-filled", "实心星标");
@@ -2829,6 +2832,12 @@ public final class AstMessages {
         "demo.icon.pulse-hint",
     };
 
+    private static final String[] BATCH63_KEYS = {
+        "demo.icon.drawin-replay",
+        "demo.icon.drawin-hint",
+        "demo.result.switch",
+    };
+
     private static final String[] BATCH40_KEYS = {
         "demo.component.iqc", "demo.keywords.iqc",
         "demo.iqc.section", "demo.iqc.hint",
@@ -3561,6 +3570,9 @@ public final class AstMessages {
         for (String k : BATCH62_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 62 键三包应齐落, 缺失: " + k;
         }
+        for (String k : BATCH63_KEYS) {
+            assert base6.keySet().contains(k) : "i18n 批 63 键三包应齐落, 缺失: " + k;
+        }
         for (String k : base6.keySet()) {
             assert base6.getString(k).equals(zh6.getString(k))
                     : "基础包值应与 zh_CN 包同值: " + k + " '" + base6.getString(k) + "' vs '" + zh6.getString(k) + "'";
@@ -3750,6 +3762,9 @@ public final class AstMessages {
         }
         for (String k : BATCH62_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 62 键不得为空串: " + k;
+        }
+        for (String k : BATCH63_KEYS) {
+            assert !en6.getString(k).isEmpty() : "en 包批 63 键不得为空串: " + k;
         }
         // demo 演示批起泛化：en 包任意键不得为空串（唯一白名单例外 pagination.page，spec §3）
         for (String k : en6.keySet()) {

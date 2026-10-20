@@ -1851,6 +1851,21 @@ public class ComponentShowcase {
         pulse.setPulseEnabled(true);
         r2.add(lbl(AstMessages.get("demo.icon.pulse-hint")));
         r2.add(pulse);
+        // 批六十九二期：画入（√/× 圆环扫入 + 符号段长画入，重播演示）
+        final AstIcon drawOk = new AstIcon(AstIcon.Type.CIRCLE_CHECK, t.getSuccess(), 20);
+        final AstIcon drawNo = new AstIcon(AstIcon.Type.CIRCLE_CLOSE, t.getDanger(), 20);
+        AstButton replay = new AstButton(AstMessages.get("demo.icon.drawin-replay"),
+                AstButton.Type.DEFAULT, true);
+        replay.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                drawOk.playDrawIn();
+                drawNo.playDrawIn();
+            }
+        });
+        r2.add(lbl(AstMessages.get("demo.icon.drawin-hint")));
+        r2.add(drawOk);
+        r2.add(drawNo);
+        r2.add(replay);
         p.add(section(AstMessages.get("demo.icon.semantic"),
                 r2
         ));
@@ -5592,7 +5607,20 @@ public class ComponentShowcase {
         duo.setOpaque(false);
         duo.add(fixed(ok, 360, 280));
         duo.add(fixed(fail, 360, 280));
+        // 批六十九二期：换型触发图标画入（左卡循环 SUCCESS→WARNING→ERROR→INFO）
+        final AstResult.Type[] cycle = {AstResult.Type.WARNING, AstResult.Type.ERROR,
+                AstResult.Type.INFO, AstResult.Type.SUCCESS};
+        final int[] ti = {0};
+        AstButton swap = new AstButton(AstMessages.get("demo.result.switch"),
+                AstButton.Type.PRIMARY, false);
+        swap.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                ok.setType(cycle[ti[0] % cycle.length]);
+                ti[0]++;
+            }
+        });
         p.add(row(null, duo));
+        p.add(row(null, swap));
         p.add(row(null, lbl(AstMessages.get("demo.result.hint"))));
         return p;
     }
