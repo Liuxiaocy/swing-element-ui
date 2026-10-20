@@ -39,9 +39,14 @@ status.setType(AstIcon.Type.ERROR);   // 枚举入口
 status.setType(AstIcon.ERROR);        // int 常量入口（越界抛 IAE）
 ```
 
-## LOADING 旋转
+## 动画（spin 旋转 / pulse 呼吸）
 
-`LOADING` 图标可开启旋转动画（640ms 一周，共享时钟）；组件移出显示层级自动暂停，重新挂载按原意图恢复。
+旋转（640ms 一周，共享时钟）——**任意型可开**（非仅 LOADING：REFRESH / CARET_* 等语义合理即可）；
+组件移出显示层级自动暂停，重新挂载按原意图恢复。
+
+呼吸（批六十九一期，1600ms 一周期）——图标绕中心向内缩 12% 的正弦呼吸（**只缩不放**：图标盒即
+绘制界，放大即四边裁切）；状态图标的「存在感」提示（告警 / 待处理红点语义），与 spin 同律：
+生命周期意图记忆、禁用动画直落静息满尺寸（视觉基线 / 自检确定性口径）。spin 与 pulse 可叠加。
 
 ```java
 AstIcon loading = new AstIcon(AstIcon.Type.LOADING, Color.BLUE, 20);
@@ -49,6 +54,8 @@ loading.setSpinEnabled(true);
 boolean running = loading.isSpinRunning();
 float phase = loading.getSpinPhase();   // 当前旋转相位（弧度）
 loading.setSpinEnabled(false);          // 停止并复位相位
+AstIcon alarm = new AstIcon(AstIcon.Type.ERROR, java.awt.Color.RED, 20);
+alarm.setPulseEnabled(true);            // 呼吸（向内缩 12%，1.6s 一周期）
 ```
 
 ## 静态绘制（自绘组件内嵌图标）
@@ -70,7 +77,8 @@ AstIcon.paintIcon(img.createGraphics(), AstIcon.Type.CHECK, Color.GREEN, 16, 0f)
 | type | 图标类型 | Type 枚举（87 种）/ int 常量 | — | 构造参数 |
 | color | 前景色 | Color | — | 主题 textRegular |
 | size | 边长（px） | int | 12 - 64 | 16 |
-| spin | 是否旋转（LOADING 用） | boolean | — | false |
+| spin | 是否旋转（任意型可开） | boolean | — | false |
+| pulse | 是否呼吸（状态图标存在感，批六十九） | boolean | — | false |
 
 ## Icon 方法
 
@@ -86,6 +94,8 @@ AstIcon.paintIcon(img.createGraphics(), AstIcon.Type.CHECK, Color.GREEN, 16, 0f)
 | setSizeValue / getSizeValue | 设置 / 获取边长（越界抛 IAE） | int s / — | void / int |
 | setSpinEnabled | 开关旋转（false 停止并复位相位） | boolean on | void |
 | isSpinRunning / getSpinPhase | 旋转是否运行 / 当前相位（弧度） | — | boolean / float |
+| setPulseEnabled | 开关呼吸（false 停止并复位满尺寸） | boolean on | void |
+| isPulseRunning / getPulseEnvelope | 呼吸是否运行 / 当前包络（0=满尺寸 … 1=最深） | — | boolean / float |
 | getIconWidth / getIconHeight | Icon 接口尺寸（= 边长） | — | int |
 | paintIcon | 实例绘制（Icon 接口） | Component c, Graphics g, int x, int y | void |
 | paintIcon | 静态零实例绘制（状态图标传 null 色回落主题语义色） | Graphics2D g, Type t, Color c, int size, float spin | void |

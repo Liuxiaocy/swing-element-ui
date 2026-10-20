@@ -1847,6 +1847,10 @@ public class ComponentShowcase {
         spin.setSpinEnabled(true);
         r2.add(lbl(AstMessages.get("demo.icon.spin-hint")));
         r2.add(spin);
+        AstIcon pulse = new AstIcon(AstIcon.Type.ERROR, t.getDanger(), 20);   // 批六十九：呼吸（状态图标存在感）
+        pulse.setPulseEnabled(true);
+        r2.add(lbl(AstMessages.get("demo.icon.pulse-hint")));
+        r2.add(pulse);
         p.add(section(AstMessages.get("demo.icon.semantic"),
                 r2
         ));

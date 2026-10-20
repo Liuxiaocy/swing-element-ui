@@ -38,7 +38,7 @@ import java.awt.geom.*;
  * SF Symbols 风格线条语言：笔画宽统一 max(1.5, s×0.075) 随 size 缩放
  * （评审批 D S-15 描边加粗：16px→1.5、24px→1.8、32px→2.4），
  * 圆头线帽（CAP_ROUND）+ 圆角连接（JOIN_ROUND），直角/尖角转折用 arc/quad 曲线圆角化；
- * LOADING 可配合 spin 相位旋转。
+ * LOADING 可配合 spin 相位旋转（任意型可 spin / pulse——批六十九动画口径）。
  */
 public class AstIcon extends AstDisplayComponent implements Icon {
     // --- Icon type enum (新增 API；序号即旧 int 常量值) ---
@@ -293,6 +293,16 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     private boolean spinWanted;
     /** 旋转周期（ms）= 40ms × 16 步（每步 π/8 rad）：与旧 40ms×π/8rad/tick 转速逐毫秒一致。 */
     private static final int SPIN_CYCLE_MS = 640;
+    /** 呼吸相位包络（0=静息满尺寸；cos 半波 0→1→0）。 */
+    private float pulseT;
+    /** 呼吸循环动画（共享时钟 Animator），仅 pulse 启用时运行。 */
+    private final Animator pulseLoop;
+    /** pulse 语义意图：removeNotify 暂停、addNotify 恢复（与 spin 同律，perf-idle ②）。 */
+    private boolean pulseWanted;
+    /** 呼吸周期（ms）：状态提示节奏——比 spin 慢（自旋语义是"进行中"，呼吸语义是"存在感"）。 */
+    private static final int PULSE_CYCLE_MS = 1600;
+    /** 呼吸幅度：向内缩 12%。只缩不放——图标盒即绘制界，放大即四边裁切（FloatButton 同坑）。 */
+    static final float PULSE_AMPLITUDE = 0.12f;
 
     /**
      * 使用旧版 int 常量构造图标，默认颜色和 16px 尺寸。
@@ -343,6 +353,14 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         spinLoop = new Animator(SPIN_CYCLE_MS, Easing::linear, new Animator.Listener() {
             public void update(float v) {
                 spinPhase = v * 2f * (float) Math.PI;
+                repaint();
+            }
+        });
+        // 呼吸收编共享时钟（批六十九，一期动画图标路线 B）：包络 = cos 半波，
+        // 相位 0 静息满尺寸（禁用动画/基线快照确定性直落此态）。
+        pulseLoop = new Animator(PULSE_CYCLE_MS, Easing::linear, new Animator.Listener() {
+            public void update(float v) {
+                pulseT = pulseEnvelope(v);
                 repaint();
             }
         });
@@ -466,6 +484,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     public void removeNotify() {
         super.removeNotify();   // 先 super（库内纪律，AstAbstractComponent.removeNotify 同序）
         spinLoop.stop();
+        pulseLoop.stop();   // 呼吸同律（批六十九）
     }
 
     /**
@@ -477,6 +496,9 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         super.addNotify();
         if (spinWanted && !spinLoop.isRunning()) {
             spinLoop.goLoop(SPIN_CYCLE_MS);
+        }
+        if (pulseWanted && !pulseLoop.isRunning()) {   // 呼吸同律（批六十九）
+            pulseLoop.goLoop(PULSE_CYCLE_MS);
         }
     }
 
@@ -496,6 +518,43 @@ public class AstIcon extends AstDisplayComponent implements Icon {
      */
     public float getSpinPhase() {
         return spinPhase;
+    }
+
+    /**
+     * 呼吸（脉冲）动画（批六十九一期，默认关）：图标绕中心向内缩 12% 的正弦呼吸，
+     * 周期 1.6s——状态图标的"存在感"提示（告警 / 待处理红点语义）。与 spin 同律：
+     * 生命周期意图记忆（removeNotify 暂停 / addNotify 恢复）、禁用动画直落静息满尺寸。
+     *
+     * @param on true 开启呼吸，false 停止并复位包络（满尺寸）
+     */
+    public void setPulseEnabled(boolean on) {
+        pulseWanted = on;   // 语义意图：与 spinWanted 同律（perf-idle ②）
+        if (on) {
+            pulseLoop.goLoop(PULSE_CYCLE_MS);
+        } else {
+            pulseLoop.stop();
+            pulseT = 0f;   // 复位包络（静息满尺寸——与禁用动画终态一致）
+        }
+    }
+
+    /** @return 呼吸动画是否正在运行 */
+    public boolean isPulseRunning() {
+        return pulseLoop.isRunning();
+    }
+
+    /** @return 当前呼吸包络（0=满尺寸 … 1=最深） */
+    public float getPulseEnvelope() {
+        return pulseT;
+    }
+
+    /** 呼吸包络：循环相位 v∈[0,1) → [0,1]（余弦半波——0 起步满尺寸、半周期最深、整周期回满）。 */
+    static float pulseEnvelope(float v) {
+        return 0.5f - 0.5f * (float) Math.cos(v * 2f * (float) Math.PI);
+    }
+
+    /** 呼吸缩放：包络 0 → 1.0（静息满尺寸），包络 1 → 1 − 幅度（0.88，向内缩）。 */
+    static float pulseScale(float envelope) {
+        return 1f - PULSE_AMPLITUDE * envelope;
     }
 
     /**
@@ -548,7 +607,22 @@ public class AstIcon extends AstDisplayComponent implements Icon {
      */
     @Override
     protected void paintComponent(Graphics g) {
-        paintIcon((Graphics2D) g, type, color, size, spinPhase);
+        if (pulseT <= 0f) {
+            paintIcon((Graphics2D) g, type, color, size, spinPhase);
+            return;
+        }
+        Graphics2D g2 = (Graphics2D) g.create();
+        try {
+            // 呼吸：绕中心向内缩（scale ≤ 1 恒在盒内——不裁切、不占邻位）
+            float s = pulseScale(pulseT);
+            float cx = size / 2f, cy = size / 2f;
+            g2.translate(cx, cy);
+            g2.scale(s, s);
+            g2.translate(-cx, -cy);
+            paintIcon(g2, type, color, size, spinPhase);
+        } finally {
+            g2.dispose();
+        }
     }
 
     /**
@@ -2139,8 +2213,73 @@ public class AstIcon extends AstDisplayComponent implements Icon {
                     sf.dispose();
                 }
             });
-        } catch (Throwable t) {
-            throw new RuntimeException(t);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+
+        // pulse（批六十九一期）：包络纯函数锚 / 启停复位 / 禁用直落静息 / 缩放绘制路径 / 生命周期镜像
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() {
+                public void run() {
+                    assert pulseEnvelope(0f) == 0f
+                            && Math.abs(pulseEnvelope(0.25f) - 0.5f) < 1e-6f
+                            && Math.abs(pulseEnvelope(0.5f) - 1f) < 1e-6f
+                            && Math.abs(pulseEnvelope(0.75f) - 0.5f) < 1e-6f : "包络余弦半波锚";
+                    assert pulseScale(0f) == 1f && Math.abs(pulseScale(1f) - 0.88f) < 1e-6f
+                            : "缩放锚：静息 1.0 / 最深 0.88";
+                    AstIcon pl = new AstIcon(Type.CIRCLE_CHECK, ThemeManager.getCurrent().getSuccess(), 20);
+                    pl.setBounds(0, 0, 20, 20);
+                    assert !pl.isPulseRunning() && pl.getPulseEnvelope() == 0f : "pulse 默认关且静息";
+                    pl.setPulseEnabled(true);
+                    assert pl.isPulseRunning() && pl.getPulseEnvelope() == 0f : "开启注册时钟且起步静息";
+                    pl.setPulseEnabled(false);
+                    assert !pl.isPulseRunning() && pl.getPulseEnvelope() == 0f : "停止复位满尺寸";
+                    // 禁用动画：开启也不入时钟（isRunning=false 兜底）且渲染 = 关闭态逐像素同一
+                    boolean prevAnim = org.swelement.core.Animator.isAnimationsEnabled();
+                    org.swelement.core.Animator.setAnimationsEnabled(false);
+                    try {
+                        pl.setPulseEnabled(true);
+                        assert !pl.isPulseRunning() : "禁用动画下 pulse 不入时钟";
+                        assert pl.getPulseEnvelope() == 0f : "禁用直落静息（beginLoop 落相位 0）";
+                        java.awt.image.BufferedImage a = paintToImage(pl);
+                        pl.setPulseEnabled(false);
+                        java.awt.image.BufferedImage b = paintToImage(pl);
+                        boolean same = a.getWidth() == b.getWidth() && a.getHeight() == b.getHeight();
+                        outer:
+                        for (int y = 0; y < a.getHeight() && same; y++) {
+                            for (int x = 0; x < a.getWidth(); x++) {
+                                if (a.getRGB(x, y) != b.getRGB(x, y)) { same = false; break outer; }
+                            }
+                        }
+                        assert same : "禁用态开启/关闭渲染应逐像素同一（基线确定性口径）";
+                    } finally {
+                        org.swelement.core.Animator.setAnimationsEnabled(prevAnim);
+                    }
+                    // 缩放绘制路径：pulseT=1（最深）→ 墨迹面积小于静息（向内缩 12% 可见）
+                    pl.pulseT = 1f;
+                    int deepInk = countInk(paintToImage(pl));
+                    pl.pulseT = 0f;
+                    int restInk = countInk(paintToImage(pl));
+                    assert deepInk > 0 && deepInk < restInk
+                            : "呼吸最深墨迹应在 (0, 静息) 开区间, got " + deepInk + "/" + restInk;
+                    // 生命周期镜像（perf-idle ② 同律）：移出层级停 / 重挂按意图恢复
+                    AstIcon pl2 = new AstIcon(Type.WARNING, ThemeManager.getCurrent().getWarning(), 20);
+                    pl2.setPulseEnabled(true);
+                    assert pl2.isPulseRunning() : "开启注册时钟";
+                    JFrame pf = new JFrame();
+                    pf.getContentPane().add(pl2);
+                    pf.pack();
+                    assert pl2.isPulseRunning() : "入层不得中断运行中的呼吸";
+                    pf.getContentPane().remove(pl2);
+                    assert !pl2.isPulseRunning() : "移出层级应停呼吸并从时钟注销";
+                    pf.getContentPane().add(pl2);
+                    assert pl2.isPulseRunning() : "重挂应按 pulseWanted 恢复呼吸";
+                    pl2.setPulseEnabled(false);
+                    pf.dispose();
+                }
+            });
+        } catch (Exception e) {
+            throw new RuntimeException(e);
         }
 
         // Icon 接口验证
@@ -2157,6 +2296,34 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         }
 
         System.out.println("AstIcon self-check OK (" + TYPES.length + " icons)");
+    }
+
+    /** selfCheck 辅助：组件本体离屏渲染（白底——墨迹面积可比）。 */
+    private static java.awt.image.BufferedImage paintToImage(AstIcon icon) {
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
+                icon.size, icon.size, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = img.createGraphics();
+        g.setColor(Color.WHITE);
+        g.fillRect(0, 0, icon.size, icon.size);
+        try {
+            icon.paint(g);
+        } finally {
+            g.dispose();
+        }
+        return img;
+    }
+
+    /** selfCheck 辅助：白底图上的墨迹像素数（亮度 < 160）。 */
+    private static int countInk(java.awt.image.BufferedImage img) {
+        int n = 0;
+        for (int y = 0; y < img.getHeight(); y++) {
+            for (int x = 0; x < img.getWidth(); x++) {
+                int p = img.getRGB(x, y);
+                int lum = (((p >> 16) & 0xFF) + ((p >> 8) & 0xFF) + (p & 0xFF)) / 3;
+                if (lum < 160) n++;
+            }
+        }
+        return n;
     }
 
     /**
