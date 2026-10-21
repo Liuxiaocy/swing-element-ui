@@ -31,7 +31,7 @@ textPrimary / 副标题 textSecondary（AA 随主题 token 既有保证）；图
 | 方法 | 说明 |
 |---|---|
 | `AstResult(Type, String)` | 构造（null 型 / 空白标题 IAE） |
-| `setType(Type)` / `getType()` | 换型（图标色重映射 + √/× 图标画入 220ms——批六十九二期；null IAE） |
+| `setType(Type)` / `getType()` | 换型（图标色重映射 + √/× 图标画入 600ms——批六十九二期；null IAE） |
 | `setTitle(String)` / `getTitle()` | 换标题（空白 IAE） |
 | `setSubtitle(String)` / `getSubtitle()` | 副标题（null/空清除） |
 | `setIcon(AstIcon.Type, Color)` | 自定义图标（null 恢复映射） |

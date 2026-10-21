@@ -411,6 +411,16 @@ public interface Theme {
      */
     default int getAnimSlow() { return 300; }
 
+    /**
+     * 动画画入档 600ms：√/× 状态图标的两段式形变（圆环扫入 + 符号画入）。
+     * <p>语义层 token（用途命名，全主题统一，不随明暗变化）。
+     * 三层映射：{@code getAnimDrawIn()}（语义）→ 600ms。
+     * <p>两段式形变在 500..650ms 才具可读性（220ms 一闪而过——批六十九二期用户反馈）。
+     *
+     * @return 画入档时长（毫秒）
+     */
+    default int getAnimDrawIn() { return 600; }
+
     // 间距 token 体系（三层架构，见 .agents/skills/design-tokens-structure 与
     // component-design-guidelines「间距与排版 token」；默认实现，主题禁止覆写为栅格外取值）：
     //   尺码层（primitive 原始值族）—— getSpaceXs..Xxl：上下文无关的 4/8pt 栅格取值，

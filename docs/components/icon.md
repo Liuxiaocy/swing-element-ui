@@ -48,7 +48,8 @@ status.setType(AstIcon.ERROR);        // int 常量入口（越界抛 IAE）
 绘制界，放大即四边裁切）；状态图标的「存在感」提示（告警 / 待处理红点语义），与 spin 同律：
 生命周期意图记忆、禁用动画直落静息满尺寸（视觉基线 / 自检确定性口径）。spin 与 pulse 可叠加。
 
-画入（批六十九二期，一次性 animBase 220ms）——`playDrawIn()`：CIRCLE_CHECK / CIRCLE_CLOSE
+画入（批六十九二期，一次性画入档 `getAnimDrawIn()` 600ms + easeInOut——两段式形变需可读时长，
+初版 animBase 220ms 一闪而过）——`playDrawIn()`：CIRCLE_CHECK / CIRCLE_CLOSE
 的圆环从顶顺时针扫入（前 60% 进度）+ √/× 符号按段长比例画入（后 45%，与圆环微重叠保连续）；
 状态切换类反馈（AstResult setType 已内置接入）。一次性 go ≤ 时长自释放（无空闲负担）；
 移出层级中断即定格完成态（重挂不续播）；禁用动画直落完成态。`paintIcon` 六参重载可传

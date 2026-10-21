@@ -369,8 +369,8 @@ public class AstIcon extends AstDisplayComponent implements Icon {
                 repaint();
             }
         });
-        // 画入（批六十九二期）：状态切换类过渡 → animBase 档；easeOut 先快后缓
-        drawInAnim = new Animator(theme().getAnimBase(), Easing::easeOut, new Animator.Listener() {
+        // 画入（批六十九二期）：画入档 600ms（两段式形变需可读时长）+ easeInOut 匀称分段
+        drawInAnim = new Animator(theme().getAnimDrawIn(), Easing::easeInOut, new Animator.Listener() {
             public void update(float v) {
                 drawProgress = v;
                 repaint();
@@ -574,7 +574,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     }
 
     /**
-     * 播放画入（批六十九二期，一次性 animBase 过渡）：CIRCLE_CHECK / CIRCLE_CLOSE
+     * 播放画入（批六十九二期，一次性画入档 600ms 过渡）：CIRCLE_CHECK / CIRCLE_CLOSE
      * 的圆环扫入 + √/× 符号段长画入；其余类型无视觉差异（画入字形范围 V1 申报）。
      * 一次性 go ≤ 时长自释放（非循环，无空闲负担）；禁用动画直落完成态。
      */
@@ -2399,6 +2399,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         try {
             SwingUtilities.invokeAndWait(new Runnable() {
                 public void run() {
+                    assert theme().getAnimDrawIn() == 600 : "画入档 600ms 锚（可读时长）";
                     assert progressFrac(0f, 0.55f, 1f) == 0f
                             && Math.abs(progressFrac(0.775f, 0.55f, 1f) - 0.5f) < 1e-6f
                             && progressFrac(1f, 0.55f, 1f) == 1f : "progressFrac 线性夹取锚";

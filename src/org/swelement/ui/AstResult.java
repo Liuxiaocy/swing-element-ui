@@ -61,7 +61,7 @@ public class AstResult extends AstContainerComponent {
     private float iconDrawT = 1f;
     /** 图标画入一次性动画（animBase 档；go ≤ 时长自释放——非循环无空闲负担）。 */
     private final Animator iconDrawIn = new Animator(
-            ThemeManager.getCurrent().getAnimBase(), Easing::easeOut, new Animator.Listener() {
+            ThemeManager.getCurrent().getAnimDrawIn(), Easing::easeInOut, new Animator.Listener() {
         public void update(float v) {
             iconDrawT = v;
             iconPanel.repaint();
