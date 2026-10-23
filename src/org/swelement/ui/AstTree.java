@@ -143,6 +143,10 @@ public class AstTree extends AstInteractiveComponent {
     // --- Fields ---
     private TreeNode root;
     private Consumer<TreeNode> nodeClickListener;
+    /** II5 节点双击回调（null=未设置）。 */
+    private Consumer<TreeNode> nodeDoubleClickListener;
+    /** II5 节点右键菜单提供器（null=未设置且右键透传）。 */
+    private java.util.function.Function<TreeNode, AstContextMenu> nodeContextMenuProvider;
     private Consumer<TreeNode> nodeToggleListener;
     // --- 节点级渲染定制（批六追加 B1） ---
     /** 节点 styler：userObject → NodeKind（未设 / userObject 为 null / 返回 null = 默认墨色现状）。 */
@@ -268,9 +272,21 @@ public class AstTree extends AstInteractiveComponent {
                 }
                 boolean clickedExpander = row.node.hasChildren()
                     && p.x >= expX && p.x <= expX + expW;
+                if (SwingUtilities.isRightMouseButton(e)) {
+                    // II5 右键：有 provider 才拦截弹出节点菜单，否则透传
+                    if (nodeContextMenuProvider != null) {
+                        AstContextMenu menu = nodeContextMenuProvider.apply(row.node);
+                        if (menu != null) menu.show(AstTree.this, e.getX(), e.getY());
+                    }
+                    return;
+                }
                 if (clickedExpander) {
                     toggleNode(row.node);
                     if (nodeToggleListener != null) nodeToggleListener.accept(row.node);
+                } else if (e.getClickCount() == 2 && nodeDoubleClickListener != null) {
+                    // II5 双击：select + 双击回调（单击回调不触发，语义与 clickCount 分流）
+                    selectNode(row.node);
+                    nodeDoubleClickListener.accept(row.node);
                 } else {
                     // select
                     selectNode(row.node);
@@ -317,6 +333,21 @@ public class AstTree extends AstInteractiveComponent {
      * @param l 监听器回调，不能为 null
      * @throws IllegalArgumentException 如果 l 为 null
      */
+    /**
+     * II5 节点双击回调：双击（左键）节点时触发一次（单击仍走 nodeClickListener）。
+     *
+     * @param l 双击回调，null 清除
+     */
+    public void setNodeDoubleClickListener(Consumer<TreeNode> l) { this.nodeDoubleClickListener = l; }
+
+    /**
+     * II5 节点右键菜单提供器：右键按下节点时在事件坐标弹出提供的
+     * {@link AstContextMenu}（提供器返回 null 则不弹）。null = 右键透传默认行为。
+     *
+     * @param p 菜单提供器，null 清除
+     */
+    public void setNodeContextMenuProvider(java.util.function.Function<TreeNode, AstContextMenu> p) { this.nodeContextMenuProvider = p; }
+
     public void setNodeClickListener(Consumer<TreeNode> l) {
         if (l == null) throw new IllegalArgumentException("listener must not be null");
         this.nodeClickListener = l;
@@ -1235,6 +1266,25 @@ public class AstTree extends AstInteractiveComponent {
                 try { Thread.sleep(30); } catch (Throwable ignore) {}
                 assert clicked[0] == x : "clicked label → x selected";
                 assert x.isSelected() : "x marked selected";
+                // ---- II5 双击 / 右键 ----
+                final TreeNode[] doubleClicked = new TreeNode[1];
+                final int[] provided = {0};
+                t2.setNodeDoubleClickListener(n -> doubleClicked[0] = n);
+                t2.setNodeContextMenuProvider(n -> { provided[0]++; return null; });   // 返回 null 不弹（避免真实弹窗）
+                // 单击不触发双击回调
+                t2.dispatchEvent(new MouseEvent(t2, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(), 0, labelX, labelY, 1, false));
+                assert doubleClicked[0] == null : "单击不得触发双击回调";
+                // 双击（clickCount=2）
+                t2.dispatchEvent(new MouseEvent(t2, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(), 0, labelX, labelY, 2, false));
+                assert doubleClicked[0] == x : "双击应触发双击回调";
+                // 右键 → provider 被调用（返回 null 不弹）
+                t2.dispatchEvent(new MouseEvent(t2, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
+                        java.awt.event.InputEvent.BUTTON3_DOWN_MASK, labelX, labelY, 1, false, java.awt.event.MouseEvent.BUTTON3));
+                assert provided[0] == 1 : "右键应调用 provider, got " + provided[0];
+                // 双击回调不影响单回调注册（再单击仍走 click）
+                clicked[0] = null;
+                t2.dispatchEvent(new MouseEvent(t2, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(), 0, labelX, labelY, 1, false));
+                assert clicked[0] == x : "注册双击后单击回调仍应工作";
                 // Click expander of x → toggle (collapse)
                 int expX = LEFT_PAD + 1 * INDENT + EXPANDER_W / 2;
                 t2.dispatchEvent(new MouseEvent(t2, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(), 0, expX, labelY, 1, false));

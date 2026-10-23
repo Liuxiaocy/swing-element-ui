@@ -510,7 +510,7 @@ public class AstWaferMap extends AstDisplayComponent {
         if (r < 0) return;
         hoverRow = r;
         hoverCol = c;
-        Timer tm = new Timer(AstTooltip.SHOW_DELAY_MS, null);
+        Timer tm = new Timer(AstTooltip.effectiveShowDelay(), null);
         tm.setRepeats(false);
         tm.addActionListener(new java.awt.event.ActionListener() {
             /**

@@ -1115,6 +1115,7 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
     /** popup trigger 分流：命中数据行 → 同步选中；命中展开详情行 → 不改选中（详情行不可选）；坐标原样交菜单。 */
     private void maybeShowContextMenu(MouseEvent e) {
         if (contextMenu == null || !e.isPopupTrigger()) return;
+        if (core.rowMenuShownRecently()) return;   // II5：行级菜单优先窗口内让位
         JTable t = core.getTable();
         int r = t.rowAtPoint(e.getPoint());
         if (r >= 0 && !core.isExpandedDetailViewRow(r)) {
@@ -1152,6 +1153,26 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
     public void setRowClickListener(Consumer<Integer> l) {
         if (l == null) throw new IllegalArgumentException("listener must not be null");
         core.setRowClickListener(bridgeRow -> l.accept(dataRowOfBridgeRow(bridgeRow)));
+    }
+
+    /**
+     * II5 行双击回调：双击（左键）数据行时触发一次，接收<b>数据视图行索引</b>
+     * （与 {@link #setRowClickListener} 同口径；单击不触发）。
+     *
+     * @param l 双击回调，null 清除
+     */
+    public void setRowDoubleClickListener(final Consumer<Integer> l) {
+        core.setRowDoubleClickListener(bridgeRow -> { if (l != null) l.accept(dataRowOfBridgeRow(bridgeRow)); });
+    }
+
+    /**
+     * II5 行右键菜单提供器：右键按下数据行时在事件坐标弹出提供的
+     * {@link AstContextMenu}（提供器返回 null 则不弹）。null = 右键透传默认行为。
+     *
+     * @param p 菜单提供器（入参为数据视图行索引），null 清除
+     */
+    public void setRowContextMenuProvider(final java.util.function.Function<Integer, AstContextMenu> p) {
+        core.setRowContextMenuProvider(bridgeRow -> p == null ? null : p.apply(dataRowOfBridgeRow(bridgeRow)));
     }
 
     // --- 合并单元格 / 行状态（C9：数据 API + 内核合并视觉渲染，P1-C②）---
@@ -1843,6 +1864,28 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
             // 点击末行之后 → 不改变选择
             press(jt, 10, 5 * rh, 1, 0);
             assert t2.getSelectedRow() == 2 : "below-rows click does not change selection";
+            // ---- II5 行双击 + 行级右键 provider ----
+            final int[] dblFired = {-99};
+            final int[] provFired = {0};
+            t2.setRowDoubleClickListener(ri -> dblFired[0] = ri);
+            t2.setRowContextMenuProvider(ri -> { provFired[0]++; return null; });   // 返回 null 不弹真实菜单
+            // 单击不触发双击（但触发既有单击回调——语义分流验证）
+            clicked[0] = -99;
+            press(jt, 10, clickY, 1, 0);
+            assert clicked[0] == 2 : "单击仍走单回调";
+            assert dblFired[0] == -99 : "单击不得触发行双击";
+            // 双击（clickCount=2）→ 双回调一次、单回调不触发
+            clicked[0] = -99;
+            press(jt, 10, clickY, 2, 0);
+            assert dblFired[0] == 2 : "双击应触发行双击（数据行号）, got " + dblFired[0];
+            assert clicked[0] == -99 : "双击不得触发单回调";
+            // 右键（BUTTON3）→ provider 调用
+            jt.dispatchEvent(new MouseEvent(jt, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
+                    java.awt.event.InputEvent.BUTTON3_DOWN_MASK | java.awt.event.InputEvent.BUTTON3_MASK,
+                    10, clickY, 1, true));
+            assert provFired[0] == 1 : "右键应调用行级 provider, got " + provFired[0];
+            t2.setRowDoubleClickListener(null);
+            t2.setRowContextMenuProvider(null);
         }
 
         // --- P1-C④: setContextMenu 表体右键集成（真实窗口：AnimatedPopup 弹层须挂宿主分层窗格）---
@@ -1922,6 +1965,7 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
                 jt9.dispatchEvent(new MouseEvent(jt9, MouseEvent.MOUSE_RELEASED, now9 + 10,
                         InputEvent.BUTTON3_DOWN_MASK | InputEvent.BUTTON3_MASK, 10, rh9 / 2, 1, true));
                 assert !menuB.isShowing() : "P1-C④ null 撤销后右键无菜单";
+
             } finally {
                 if (menuA.isShowing()) menuA.close();
                 if (menuB.isShowing()) menuB.close();

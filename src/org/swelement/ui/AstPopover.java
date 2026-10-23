@@ -712,7 +712,7 @@ public class AstPopover extends AstAbstractComponent {
         assert savedPopTheme.equals(theme().getName()) : "Popover dark 分支后主题现场应恢复";
 
         // ---- I4 延迟 token 化：token 默认 + 实例覆盖 + 负数 IAE ----
-        AstPopover dp = new AstPopover("t", new javax.swing.JPanel(), AnimatedPopup.Direction.BOTTOM);
+        AstPopover dp = new AstPopover("t", new javax.swing.JPanel(), AnimatedPopup.Direction.BELOW);
         assert dp.getShowDelay() == theme().getDelayPopoverShow() : "默认显示延迟应走 token";
         assert dp.getHideDelay() == theme().getDelayPopoverHide() : "默认隐藏延迟应走 token";
         boolean popDelayThrew = false;

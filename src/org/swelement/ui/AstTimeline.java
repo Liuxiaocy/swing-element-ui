@@ -593,7 +593,7 @@ public class AstTimeline extends AstDisplayComponent {
         if (row >= 0 && descClipped[row] && shownRow == row && descPopup.getParent() != null) return;
         cancelDescPopup();
         if (row < 0 || !descClipped[row]) return; // 短描述（未截断）不触发
-        Timer tm = new Timer(AstTooltip.SHOW_DELAY_MS, null);
+        Timer tm = new Timer(AstTooltip.effectiveShowDelay(), null);   // I4：token 化延迟
         tm.setRepeats(false);
         tm.addActionListener(new java.awt.event.ActionListener() { public void actionPerformed(java.awt.event.ActionEvent e) {
             showDescPopup(row);

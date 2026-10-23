@@ -848,7 +848,7 @@ public class AstDescriptions extends AstDisplayComponent {
             }});
         } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
-        try { Thread.sleep(AstTooltip.SHOW_DELAY_MS + 150); } catch (InterruptedException ignore) {}
+        try { Thread.sleep(AstTooltip.effectiveShowDelay() + 150); } catch (InterruptedException ignore) {}
         try {
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 try {
@@ -903,7 +903,7 @@ public class AstDescriptions extends AstDisplayComponent {
             }});
         } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
-        try { Thread.sleep(AstTooltip.SHOW_DELAY_MS + 150); } catch (InterruptedException ignore) {}
+        try { Thread.sleep(AstTooltip.effectiveShowDelay() + 150); } catch (InterruptedException ignore) {}
         try {
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 try {
@@ -1051,7 +1051,7 @@ public class AstDescriptions extends AstDisplayComponent {
 
     /** ⑼ 探针辅助：停驻等待（SHOW_DELAY_MS + 余量，AstTooltip 既有范式）。 */
     private static void dwellWait() {
-        try { Thread.sleep(AstTooltip.SHOW_DELAY_MS + 150); } catch (InterruptedException ignore) {}
+        try { Thread.sleep(AstTooltip.effectiveShowDelay() + 150); } catch (InterruptedException ignore) {}
     }
 
     /** ⑼ 探针辅助：EDT 同步执行（异常包装上抛）。 */

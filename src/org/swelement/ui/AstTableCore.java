@@ -224,6 +224,12 @@ class AstTableCore extends JComponent {
     Font cellFont() { return cellFont; }
     /** 行点击回调（参数 = 桥行号）。 */
     private Consumer<Integer> rowClickListener;
+    /** II5 行双击回调（模型行号；null=未设置）。 */
+    private java.util.function.IntConsumer rowDoubleClickListener;
+    /** II5 行右键菜单提供器（模型行号 → AstContextMenu；null=未设置且右键透传）。 */
+    private java.util.function.IntFunction<AstContextMenu> rowContextMenuProvider;
+    /** II5 行级菜单最近弹出时刻（ms）：行级优先窗口，组件级 setContextMenu 在窗口内让位。 */
+    private long rowMenuShownAt;
     /** 展开文本函数（按 raw 行）。 */
     private Function<Integer, String> expandTextFn;
     /** 展开组件函数（按 raw 行，优先于文本）。 */
@@ -418,6 +424,26 @@ class AstTableCore extends JComponent {
                 if (hoverRow != -1) { int old = hoverRow; hoverRow = -1; repaintHoverChange(old, -1); }
             }
             @Override public void mousePressed(MouseEvent e) {
+                // II5 右键：有 provider 才拦截弹出（模型行号），否则透传默认行为
+                if (SwingUtilities.isRightMouseButton(e)) {
+                    if (rowContextMenuProvider == null) return;
+                    int rm = rowAtPointClamped(e.getPoint());
+                    if (rm < 0 || isExpandedDetailViewRow(rm)) return;
+                    AstContextMenu menu = rowContextMenuProvider.apply(table.convertRowIndexToModel(rm));
+                    if (menu != null) {
+                        rowMenuShownAt = System.currentTimeMillis();
+                        menu.show(table, e.getX(), e.getY());
+                    }
+                    return;
+                }
+                // II5 双击（左键、clickCount==2）
+                if (e.getClickCount() == 2 && SwingUtilities.isLeftMouseButton(e)
+                        && rowDoubleClickListener != null) {
+                    int rd = rowAtPointClamped(e.getPoint());
+                    if (rd < 0 || isExpandedDetailViewRow(rd)) return;
+                    rowDoubleClickListener.accept(table.convertRowIndexToModel(rd));
+                    return;
+                }
                 if (rowClickListener == null) return;
                 int r = rowAtPointClamped(e.getPoint());
                 if (r < 0 || isExpandedDetailViewRow(r)) return;
@@ -636,6 +662,26 @@ class AstTableCore extends JComponent {
      * @param l 回调；null 清除
      */
     void setRowClickListener(Consumer<Integer> l) { this.rowClickListener = l; }
+
+    /**
+     * II5 行双击回调（内核层模型行号口径；门面 AstTable 负责数据视图行翻译）。
+     *
+     * @param l 双击回调，null 清除
+     */
+    void setRowDoubleClickListener(java.util.function.IntConsumer l) { this.rowDoubleClickListener = l; }
+
+    /**
+     * II5 行右键菜单提供器（内核层模型行号口径）：右键按下时在事件坐标弹出提供的
+     * AstContextMenu；返回 null 不弹。null provider = 右键透传默认行为。
+     *
+     * @param p 菜单提供器，null 清除
+     */
+    void setRowContextMenuProvider(java.util.function.IntFunction<AstContextMenu> p) { this.rowContextMenuProvider = p; }
+
+    /** II5 行级菜单是否在优先窗口内（200ms）——组件级右键菜单在此窗口内让位。 */
+    boolean rowMenuShownRecently() {
+        return System.currentTimeMillis() - rowMenuShownAt < 200;
+    }
 
     /**
      * 设置选择模式（SINGLE↔SINGLE_SELECTION、MULTIPLE↔MULTIPLE_INTERVAL_SELECTION）。
