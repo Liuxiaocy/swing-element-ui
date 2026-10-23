@@ -421,6 +421,23 @@ public final class ThemeManager {
                         : t.getName() + " shadowAlphaMd 应为历史字面值 52, got " + t.getShadowAlphaMd();
             }
 
+            // 测试12.7: 交互延迟 token 族（2026-10-23 高级交互 I4）——延迟非动画，独立成族；
+            // 双主题统一 default、不覆写即继承；焦点环 token 委托 primaryTextDeep（同实例语义）
+            Theme delayProbe = new MockTheme("delay-probe");
+            assert delayProbe.getDelayTooltipShow() == 300 : "delayTooltipShow should be 300";
+            assert delayProbe.getDelayPopoverShow() == 200 : "delayPopoverShow should be 200";
+            assert delayProbe.getDelayPopoverHide() == 120 : "delayPopoverHide should be 120";
+            assert delayProbe.getDelayMenuOpen() == 300 : "delayMenuOpen should be 300";
+            assert delayProbe.getDelayDebounce() == 200 : "delayDebounce should be 200";
+            for (Theme t : themes.values()) {
+                assert t.getDelayTooltipShow() == 300 && t.getDelayPopoverShow() == 200
+                        && t.getDelayPopoverHide() == 120 && t.getDelayMenuOpen() == 300
+                        && t.getDelayDebounce() == 200
+                        : "delay tokens must be uniform across themes: " + t.getName();
+                assert t.getFocusRing().equals(t.getPrimaryTextDeep())
+                        : t.getName() + " focusRing 应委托 primaryTextDeep";
+            }
+
             // 测试13: 间距 token 体系 —— 接口 default 值精确断言（4/8pt 栅格、Airbnb 式克制集，
             // 全主题统一值、不随明暗变化，不覆写即继承）
             Theme mock = new MockTheme("token-probe");

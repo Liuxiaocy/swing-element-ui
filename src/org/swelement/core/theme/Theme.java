@@ -421,6 +421,60 @@ public interface Theme {
      */
     default int getAnimDrawIn() { return 600; }
 
+    // 交互延迟 token 族（2026-10-23 高级交互 I4）：延迟不是动画——进出场「等一会再出现」的
+    // 等待期，与过渡时长（getAnim* 档）正交，独立成族。全主题统一、不随明暗变化。
+    // 组件级覆盖走各组件 setDelay API（如 AstTooltip.setShowDelay），token 是默认口径。
+
+    /**
+     * Tooltip 显示延迟 300ms：悬停后等一会再出现，避免扫过即闪。
+     * <p>语义层 token（用途命名，全主题统一）。三层映射：{@code getDelayTooltipShow()}（语义）→ 300ms。
+     *
+     * @return Tooltip 显示延迟（毫秒）
+     */
+    default int getDelayTooltipShow() { return 300; }
+
+    /**
+     * Popover hover 显示延迟 200ms：hover 触发模式的显示等待期。
+     * <p>三层映射：{@code getDelayPopoverShow()}（语义）→ 200ms。
+     *
+     * @return Popover 显示延迟（毫秒）
+     */
+    default int getDelayPopoverShow() { return 200; }
+
+    /**
+     * Popover hover 隐藏延迟 120ms：移出后的 grace 期（弹层内重入顺延）。
+     * <p>三层映射：{@code getDelayPopoverHide()}（语义）→ 120ms。
+     *
+     * @return Popover 隐藏延迟（毫秒）
+     */
+    default int getDelayPopoverHide() { return 120; }
+
+    /**
+     * 子菜单 hover 展开延迟 300ms：横向菜单子级不即点即开，防扫过误开。
+     * <p>三层映射：{@code getDelayMenuOpen()}（语义）→ 300ms。
+     *
+     * @return 子菜单展开延迟（毫秒）
+     */
+    default int getDelayMenuOpen() { return 300; }
+
+    /**
+     * 搜索类输入统一去抖 200ms：连续键入只在停顿后触发一次过滤。
+     * <p>三层映射：{@code getDelayDebounce()}（语义）→ 200ms。
+     *
+     * @return 去抖窗口（毫秒）
+     */
+    default int getDelayDebounce() { return 200; }
+
+    /**
+     * 焦点环颜色：键盘焦点可见性指示（focus-visible）的唯一取色口。
+     * <p>语义层 token（用途命名）——默认委托 {@link #getPrimaryTextDeep()}（主色深文字变体，
+     * light=#1d6fb5 对白底约 5.3:1，满足非文字部件 WCAG 1.4.11 的 3:1 且从严）。
+     * 组件禁止直写字面值或绕过本 token 取 primary 原色（#409EFF 对白底 ≈2.77:1 不达 1.4.11）。
+     *
+     * @return 焦点环颜色
+     */
+    default Color getFocusRing() { return getPrimaryTextDeep(); }
+
     // 间距 token 体系（三层架构，见 .agents/skills/design-tokens-structure 与
     // component-design-guidelines「间距与排版 token」；默认实现，主题禁止覆写为栅格外取值）：
     //   尺码层（primitive 原始值族）—— getSpaceXs..Xxl：上下文无关的 4/8pt 栅格取值，
