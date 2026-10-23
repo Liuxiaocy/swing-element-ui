@@ -2,6 +2,7 @@ package org.swelement.ui;
 
 import org.swelement.core.Easing;
 import org.swelement.core.GlassPane;
+import org.swelement.core.ModalFocusTrap;
 import org.swelement.core.theme.ThemeManager;
 import org.swelement.framework.AstAbstractComponent;
 import org.swelement.framework.util.AstMessages;
@@ -91,8 +92,11 @@ public class AstDialog {
         }
         final GlassPane gp = tempGp;
         final JComponent[] cardHolder = new JComponent[1];
+        // I2 焦点陷阱：Tab/Shift-Tab 循环限定卡片子树内，初始焦点=确认按钮；卡片关闭时卸载
+        final ModalFocusTrap[] trapHolder = new ModalFocusTrap[1];
         final JComponent card = makeCard(title, okText, cancelText, body, cb, new Runnable() { public void run() {
             // Called once card fade exits; remove from glass pane + deactivate modal glass
+            if (trapHolder[0] != null) { trapHolder[0].uninstall(); trapHolder[0] = null; }
             gp.setActive(false);
             gp.remove(cardHolder[0]);
             rpc.getRootPane().putClientProperty(CARD_KEY, null);
@@ -124,6 +128,8 @@ public class AstDialog {
         // Trigger fade-in of card by starting its cardAnimator via public startFadeIn method
         DialogCardPanel dcp = (DialogCardPanel) card;
         dcp.startFadeIn();
+        // I2 焦点陷阱：安装（初始焦点=确认按钮；二次 show 前卡经 finalizeCancel 同步卸载自己的陷阱）
+        trapHolder[0] = ModalFocusTrap.install(card, owner, dcp.defaultFocusComponent());
         // Esc=取消（AntD Modal 对齐）：GlassPane 内置 Esc 通道（setEscapeAction——Toolkit
         // 级键监听，激活期窗口级生效，setActive(false) 自动清除）；Enter 装在卡片层
         // （见 installKeyBindings），不装窗口级——会劫持正文输入框的 Enter。
@@ -167,6 +173,8 @@ public class AstDialog {
         private Runnable okAction, cancelAction;
         /** 防重入结算闸：Esc/Enter/按钮多通道并发触发只结算一次。 */
         private boolean finished;
+        /** 确认按钮引用（buildLayout 装配）：焦点陷阱初始焦点目标。 */
+        private AstButton okButton;
 
         /**
          * 卡片初始化：注册 fade 关闭过渡通道。
@@ -295,6 +303,7 @@ public class AstDialog {
             footer.setLayout(new FlowLayout(FlowLayout.RIGHT, theme().getSpaceMd(), theme().getSpaceLg()));
             footer.setOpaque(false);
             AstButton okBtn = new AstButton(okText, AstButton.Type.PRIMARY, false);
+            this.okButton = okBtn;
             this.okAction = new Runnable() { public void run() { finish(RESULT_OK); }};
             okBtn.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { okAction.run(); }});
             boolean hasCancel = cancelText != null && cancelText.length() > 0;
@@ -328,6 +337,14 @@ public class AstDialog {
 
         /** 键盘触发（Enter）：等价点击确认按钮。 */
         void triggerConfirm() { if (okAction != null) okAction.run(); }
+
+        /**
+         * 焦点陷阱初始焦点目标：确认按钮（AntD Modal defaultButton 语义；无确认钮场景返回 null
+         * 由陷阱回落首个可聚焦组件）。
+         *
+         * @return 确认按钮，未装配时 null
+         */
+        Component defaultFocusComponent() { return okButton; }
 
         /** 键盘触发（Esc）：等价点击取消按钮；无取消按钮时退化为确认。 */
         void triggerCancel() { if (cancelAction != null) cancelAction.run(); else triggerConfirm(); }
@@ -686,6 +703,40 @@ public class AstDialog {
         if (err[0] != null) throw new RuntimeException(err[0]);
         try { Thread.sleep(300); } catch (InterruptedException ignore) {}
         assert resB[0] == RESULT_OK : "新卡确认应正常, resB=" + resB[0];
+
+        // ---- I2 焦点陷阱：开=陷阱 policy（初始焦点=确认钮、域外钳制），关=policy 还原 ----
+        final java.awt.FocusTraversalPolicy[] savedPolicy = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            savedPolicy[0] = jf.getFocusTraversalPolicy();
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            AstDialog.show(jf, "T7", simpleBody(), new ResultCallback() { public void onResult(int resultCode) { res[0] = resultCode; }});
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        try { Thread.sleep(260); } catch (InterruptedException ignore) {}
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            java.awt.FocusTraversalPolicy pol = jf.getFocusTraversalPolicy();
+            assert pol != savedPolicy[0] : "开卡期宿主 policy 应为焦点陷阱";
+            Component card7 = firstPanelChild((Container) jf.getGlassPane());
+            Component ok7 = findChildByText((Container) card7, AstMessages.get("messagebox.button.ok"));
+            assert ok7 != null : "T7 ok button present";
+            assert pol.getFirstComponent(jf) == ok7 : "陷阱初始焦点应为确认按钮";
+            // 域外钳制：玻璃面板（scope 外）的 After 必须钳回确认钮，Tab 不可逃逸
+            assert pol.getComponentAfter(jf, jf.getGlassPane()) == ok7 : "域外组件应钳回首组件";
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            Component card7 = firstPanelChild((Container) jf.getGlassPane());
+            clickComponent(findChildByText((Container) card7, AstMessages.get("messagebox.button.ok")));
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        try { Thread.sleep(320); } catch (InterruptedException ignore) {}
+        assert res[0] == RESULT_OK : "T7 ok should confirm, actual=" + res[0];
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            assert jf.getFocusTraversalPolicy() == savedPolicy[0] : "关卡后 policy 应还原安装前引用";
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { jf.dispose(); }}); } catch (Throwable ignore) { }
 
         // ---- dark 分支（回归：卡片底/标题/正文曾硬编码白色，深色主题下白字白底不可见）----

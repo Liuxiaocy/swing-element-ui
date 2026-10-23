@@ -3,6 +3,7 @@ package org.swelement.ui;
 import org.swelement.core.Animator;
 import org.swelement.core.Easing;
 import org.swelement.core.GlassPane;
+import org.swelement.core.ModalFocusTrap;
 import org.swelement.framework.AstContainerComponent;
 import org.swelement.framework.AstDisplayComponent;
 import org.swelement.framework.AstInteractiveComponent;
@@ -96,6 +97,7 @@ public class AstDrawer {
         if (existing instanceof DrawerPanel) {
             final DrawerPanel prev = (DrawerPanel) existing;
             prev.stopSlide();
+            if (prev.trap != null) { prev.trap.uninstall(); prev.trap = null; }   // 替换路径同步卸陷阱
             if (prev.maskCloser != null) { gp.removeMouseListener(prev.maskCloser); prev.maskCloser = null; }
             gp.remove(prev);
             gp.setActive(false);
@@ -127,6 +129,7 @@ public class AstDrawer {
             final DrawerPanel card = holder[0];
             if (card == null) return;
             card.startSlideOut(new Runnable() { public void run() {
+                if (card.trap != null) { card.trap.uninstall(); card.trap = null; }   // I2 焦点陷阱卸载
                 gp.remove(card);
                 Object rl = gp.getClientProperty(RESIZE_LISTENER_KEY);
                 if (rl instanceof java.awt.event.ComponentListener) {
@@ -177,6 +180,8 @@ public class AstDrawer {
         card.placeIn(gp.getSize());
         gp.validate(); // 首次打开：确保 body 子组件完成布局（否则第二次才显示）
         card.startSlideIn();
+        // I2 焦点陷阱：Tab/Shift-Tab 循环限定抽屉卡片子树内（初始焦点=卡内首个可聚焦组件）
+        card.trap = ModalFocusTrap.install(card, owner, null);
         // Esc 关闭
         gp.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0), "ast-drawer-close");
         gp.getActionMap().put("ast-drawer-close", new AbstractAction() {
@@ -205,6 +210,8 @@ public class AstDrawer {
          * 表现为重复触发 onClosed 回调。
          */
         MouseListener maskCloser;
+        /** I2 模态焦点陷阱（开卡装/关卡卸/替换路径同步卸，见 openNew 与 show）。 */
+        ModalFocusTrap trap;
 
         /**
          * 构造抽屉卡片面板。
@@ -470,11 +477,13 @@ public class AstDrawer {
         final boolean[] closed = {false};
         final JFrame[] jfHolder = {null};
         final DrawerPanel[] cardHolder = {null};
+        final java.awt.FocusTraversalPolicy[] savedPolicy = {null};
         try {
             // 1) EDT：创建窗体 + 显示抽屉
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 try {
                     jfHolder[0] = new JFrame("AstDrawer SC"); jfHolder[0].setSize(800, 600); jfHolder[0].setVisible(true);
+                    savedPolicy[0] = jfHolder[0].getFocusTraversalPolicy();   // I2：陷阱装前 policy 快照
                     JLabel info = new JLabel("抽屉正文"); info.setForeground(org.swelement.core.theme.ThemeManager.getCurrent().getTextRegular());
                     AstDrawer.show(jfHolder[0], Direction.RIGHT, "详情标题", info, 360, new Runnable() { public void run() { closed[0] = true; }});
                 } catch (Throwable t) { err[0] = t; }
@@ -508,12 +517,23 @@ public class AstDrawer {
                         if (c.getComponent(i) instanceof DrawerPanel) { stillOpen = true; break; }
                     }
                     assert stillOpen : "点击抽屉卡片内部不应关闭抽屉";
+                    // I2 焦点陷阱：开抽屉期宿主 policy 为陷阱、首个焦点组件在抽屉卡内
+                    java.awt.FocusTraversalPolicy pol = jfHolder[0].getFocusTraversalPolicy();
+                    assert pol != savedPolicy[0] : "开抽屉期 policy 应为焦点陷阱";
+                    java.awt.Component firstFocus = pol.getFirstComponent(jfHolder[0]);
+                    assert firstFocus != null && SwingUtilities.isDescendingFrom(firstFocus, cardHolder[0])
+                            : "陷阱首焦点应落在抽屉卡内, got=" + firstFocus;
                     // 2b) 正向：点击遮罩（半透明黑区）应关闭
                     gp.dispatchEvent(mousePress(gp, maskX, maskY));
                 } catch (Throwable t) { err[0] = t; }
             }});
             if (err[0] == null) Thread.sleep(280); // 等待 slide-out 动画完成（240ms）
             if (err[0] == null) assert closed[0] : "点击遮罩应关闭抽屉并触发 onClosed 回调";
+            // I2 焦点陷阱：关卡后 policy 应还原
+            if (err[0] == null) SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                assert jfHolder[0].getFocusTraversalPolicy() == savedPolicy[0]
+                        : "关抽屉后 policy 应还原安装前引用";
+            }});
             // 2c) 重新打开，继续验证 close() 路径未被破坏
             closed[0] = false;
             cardHolder[0] = null;
