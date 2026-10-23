@@ -83,3 +83,8 @@ String value = rate.getFormValue();   // "5"
 | setSize | 尺寸档位（星大小 30 / 24 / 18；int 或 SizeTier 枚举） | int t 或 SizeTier tier | void |
 | getFormValue | 表单取值（整数不带小数点，半星一位小数） | — | String |
 | setFormValue | 表单值写回（钳制到 [0, max] 并对齐步进；脏数据静默忽略） | String value | void |
+
+
+## 高级交互（2026-10-23）
+
+- **方向键盘**：←/→ 评分 ∓1（钳 0~max，无环绕）。

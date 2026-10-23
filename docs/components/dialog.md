@@ -108,3 +108,10 @@ show 参数族（AstDialog 无实例状态，全部经静态方法传入）：
 响应的轻量反馈用 AstMessage。
 
 自检：java -ea -cp out org.swelement.ui.AstDialog
+
+
+## 高级交互（2026-10-23）
+
+- **焦点陷阱**：对话框打开后 Tab/Shift-Tab 在卡片内循环（尾→首环绕），不再逃逸到遮罩下的底层控件；初始焦点=确认按钮（Enter 直接确认）。
+- **点遮罩关闭**：`AstDialog.setDefaultDismissOnMaskClick(true)`（默认 false，模态保守）——点击卡片外遮罩区等价取消。
+- **标题栏拖动**：`AstDialog.setDefaultDragEnabled(true)`（默认 false）——按住标题栏拖动卡片，clamp 在遮罩区内。

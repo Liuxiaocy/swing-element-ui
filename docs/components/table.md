@@ -157,6 +157,7 @@ table.addRow("LOT-2601", 500);
 File out = table.exportCsv(new File("lots.csv")); // RFC 4180 + UTF-8 BOM（中文 Excel 直开不乱码）
 String tsv = table.toTsv();                       // TSV 文本（\t 分列、\r\n 分行；格内 tab/换行 → 空格）
 table.exportExcel(new File("lots.xls"), true); // 批二十五：SpreadsheetML XML——Excel/WPS 双击直开，
+
 table.exportHtml(new File("lots.html"), true); // 批三十四：自包含 HTML5——浏览器直开 + 打印友好
                                                    // 数字类型保留（Excel 内可计算）+ 表头加粗 + 列宽估算；true = 全量跨页
 table.copyTsvToClipboard();                       // 复制到系统剪贴板（Excel 可直接粘贴）
@@ -439,3 +440,9 @@ CHECKBOX, COMBO, DATE}`、`AstTableModel.SelectionMode {SINGLE, MULTIPLE}`（门
 - 直改 `AstTableModel`（addRow/sort/filter/toggleExpanded 等）不刷新内核视图——一律走门面 API。
 
 自检：`java -ea -cp out org.swelement.ui.AstTable`
+
+
+## 高级交互（2026-10-23）
+
+- **行双击**：`setRowDoubleClickListener(Consumer<Integer>)`——双击数据行触发一次（数据视图行号；单击不触发，与 setRowClickListener 语义分流）。
+- **行级右键菜单**：`setRowContextMenuProvider(Function<Integer, AstContextMenu>)`——右键数据行弹出菜单（数据视图行号）；行级优先于组件级 `setContextMenu`（同击 200ms 窗内让位）；null 清除后右键透传。

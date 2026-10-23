@@ -96,3 +96,9 @@ rp.setFormValue("2026-08-01  至  2026-08-10");
 | showDatePicker / hideDatePicker / toggle | 弹出 / 收起 / 切换面板 | — | void |
 | isOpen | 面板是否展开 | — | boolean |
 | getFormValue / setFormValue | 表单值存取（区间形如 `start~end`） | String v | String / void |
+
+
+## 高级交互（2026-10-23）
+
+- **滚轮翻月**：弹层日历面上滚=上月、下滚=下月（`setWheelEnabled(false)` 关闭）。
+- **（延后）弹层方向键/手输解析/可见翻月箭头**：见 spec 范围申报，独立批次实施。

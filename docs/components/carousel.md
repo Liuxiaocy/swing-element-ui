@@ -116,3 +116,10 @@ AstCarousel carousel = new AstCarousel(slides);
 | slideTitleFont | 幻灯片大标题字体（静态方法） | — | Font |
 
 `SlidePainter` 为公开接口，唯一方法 `void paint(Graphics2D g, int w, int h)`：在 (w, h) 大小的矩形内自绘幻灯片内容，对比度由调用方保证。
+
+
+## 高级交互（2026-10-23）
+
+- **方向键盘**：←/→ 循环切换幻灯片。
+- **指示点可点**：点击底部指示点直达对应页（±8px 命中容差）。
+- **滚轮**：聚焦时上滚上一张/下滚下一张（`setWheelEnabled(false)` 关闭）。

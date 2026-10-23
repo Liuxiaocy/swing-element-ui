@@ -144,3 +144,8 @@ menu.addMenuItem("首页", () -> {
 | setMode | 设置菜单朝向（水平 / 竖向） | int mode | void |
 | isVertical | 是否为竖向模式 | — | boolean |
 | setSidebarWidth | 设置竖向侧栏宽度 | int w | void |
+
+
+## 高级交互（2026-10-23）
+
+- **子菜单 hover 延迟展开**（横向模式）：悬停带子菜单的父项停驻 `getDelayMenuOpen()`（默认 300ms）自动展开；命中变化/移出/点击即取消（扫过不误开）。点击父项仍即时展开。

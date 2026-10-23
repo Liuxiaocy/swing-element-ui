@@ -88,3 +88,8 @@ target / text / dir / effect / provider 为 null 均抛 IllegalArgumentException
 富内容（组件级）浮层用 AstPopover 或 AstRichTooltip。
 
 自检：java -ea -cp out org.swelement.ui.AstTooltip
+
+
+## 高级交互（2026-10-23）
+
+- **延迟 token 化**：显示延迟走主题 `getDelayTooltipShow()`（默认 300ms）；全局覆盖 `AstTooltip.setShowDelay(int)` / `resetShowDelay()`（负数抛 IAE）。

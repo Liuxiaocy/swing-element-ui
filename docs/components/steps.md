@@ -143,3 +143,8 @@ steps.setCurrent(2);
 | getStepIcon | 获取某步图标（未设置返回 null） | int idx | AstIcon.Type |
 | setSimple | 设置简洁风格 | boolean b | void |
 | isSimple | 是否为简洁风格 | — | boolean |
+
+
+## 高级交互（2026-10-23）
+
+- **方向键盘**：←/→ 移动 current（钳首尾不环绕）；组件可聚焦。

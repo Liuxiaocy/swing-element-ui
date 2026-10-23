@@ -116,3 +116,10 @@ tree.setNodeLabelFormatter(new java.util.function.Function<Object, String>() { p
 | setShowGuideLines / isShowGuideLines | 层级虚线连接线开关 | boolean b | void / boolean |
 
 节点模型 `AstTree.TreeNode`：公开字段 `label`、`userObject`；构造器 `TreeNode(String label)`（null 抛 IAE）；方法 `addChild`、`getChildren`、`hasChildren`、`isExpanded` / `setExpanded`、`isSelected` / `setSelected`。直接改动子节点列表不会刷新视图，重建走 `setRoot`。
+
+
+## 高级交互（2026-10-23）
+
+- **方向键盘**（JTree 惯例）：↑/↓ 可见行间移动选中；← 折叠已展开节点/去父节点；→ 展开已折叠节点/去首个子节点。
+- **双击**：`setNodeDoubleClickListener(Consumer<TreeNode>)`——双击节点触发一次（单击仍走 nodeClickListener）。
+- **右键菜单**：`setNodeContextMenuProvider(Function<TreeNode, AstContextMenu>)`——右键节点弹出提供的菜单（返回 null 不弹；未设置则右键透传）。

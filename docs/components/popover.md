@@ -91,3 +91,8 @@ hoverPop.setTrigger(AstPopover.Trigger.HOVER);   // 默认为 CLICK
 | isOpen | 查询打开状态 | 无 | boolean |
 
 自检：java -ea -cp out org.swelement.ui.AstPopover
+
+
+## 高级交互（2026-10-23）
+
+- **延迟 token 化**：hover 显示/隐藏延迟走主题 `getDelayPopoverShow()/getDelayPopoverHide()`（默认 200/120ms）；实例覆盖 `setShowDelay(int)` / `setHideDelay(int)`（负数抛 IAE）。

@@ -77,3 +77,9 @@ show 参数族（AstDrawer 无实例状态，全部经静态方法传入）：
 两者共用 GlassPane 模态机制。
 
 自检：java -ea -cp out org.swelement.ui.AstDrawer
+
+
+## 高级交互（2026-10-23）
+
+- **焦点陷阱**：抽屉打开后 Tab 循环限定抽屉卡内；关闭后还原宿主 policy。
+- **边缘拖宽**：`AstDrawer.setResizeEnabled(true)`（默认 false）——朝内容一侧边缘 4px 命中区（方向光标）拖拽调整宽/高，钳制 [240/160, 宿主 60%]。

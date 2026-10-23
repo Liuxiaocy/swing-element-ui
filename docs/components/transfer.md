@@ -81,3 +81,8 @@ transfer.setSize(AstTransfer.SIZE_SMALL);   // 行高 32 / 28 / 28（三档）
 | centerColumnWidth | 中列（按钮列）所需宽度 | — | int |
 
 数据项模型 `AstTransfer.Item`：`Item(String key, String label)`（key / label 均不可为 null），公开终态字段 `key`、`label`。
+
+
+## 高级交互（2026-10-23）
+
+- **面板全选头**：`setSelectAllEnabled(true)`（默认 false）——两面板标题栏三态全选框（无选/半选/全选）：点击全选/清空**当前可见项**（与搜索过滤共存，过滤时只作用于过滤结果）。

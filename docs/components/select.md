@@ -191,3 +191,9 @@ groupSelect.addOption(new AstSelect.Option("上海", "shanghai", "城市名", fa
 | setEnabled | 启用 / 禁用（多选时联动已选标签与其 `×`） | boolean en | void |
 | getFormValue | 取值：多选为逗号连接串，单选为单个值 | — | String |
 | setFormValue | 回填：多选传逗号分隔串，单选传单个值 | String v | void |
+
+
+## 高级交互（2026-10-23）
+
+- **全选/反选行**：`setSelectAllEnabled(true)`（仅多选；默认 false）——弹层顶部固定行：未全选点击=选中当前筛选视图全部；已全选点击=清空（SelectionListener 逐值通知）。
+- **标签折叠**：`setMaxTagCount(n)`（0=不折叠默认）——超出折叠为 `+N` 标签（点击展开全部，「收起」标签回折叠态）；折叠不改选择与 formValue。

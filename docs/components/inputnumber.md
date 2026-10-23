@@ -74,3 +74,8 @@ num.setEnabled(true);         // 重新启用
 | getFormValue | 表单取值（整数返回干净整数串） | — | String |
 | setFormValue | 表单值写回（解析失败设为 0） | String v | void |
 | setInvalid | 校验失败红框开关 | boolean inv | void |
+
+
+## 高级交互（2026-10-23）
+
+- **滚轮**：聚焦时上滚+step/下滚-step（`setWheelEnabled(false)` 关闭；未聚焦不响应）。

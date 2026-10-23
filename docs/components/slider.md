@@ -53,3 +53,9 @@ disabledSlider.setEnabled(false);
 | getValue | 获取当前值 | — | int |
 | setValue | 设置当前值 | int v | void |
 | addChangeListener | 添加值变化监听器 | ChangeListener l | void |
+
+
+## 高级交互（2026-10-23）
+
+- **方向键盘**：←/→ ±1、↑/↓ 与 PgUp/PgDn ±10（↑=增）、Home/End 到最小/最大值；越界钳制不环绕。
+- **滚轮**：聚焦时上滚+1/下滚-1（`setWheelEnabled(false)` 关闭；未聚焦不响应）。
