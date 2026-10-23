@@ -46,6 +46,10 @@ public class AstSearchInput extends AstAbstractComponent {
     private Consumer<String> searchListener;
     /** 是否显示右侧搜索按钮（默认 true）。 */
     private boolean showButton = true;
+    /** 实时搜索开关（I4：开 = 键入停顿去抖后即触发回调，回车/按钮即时触发不受影响）。 */
+    private boolean liveSearch = false;
+    /** 实时搜索去抖器（懒建，getDelayDebounce() 档）。 */
+    private org.swelement.framework.util.Debouncer liveDebouncer;
 
     /**
      * 构造搜索框（无占位提示）。
@@ -87,6 +91,36 @@ public class AstSearchInput extends AstAbstractComponent {
      */
     public void setSearchListener(Consumer<String> listener) {
         this.searchListener = listener;
+    }
+
+    /**
+     * 实时搜索开关（I4 去抖落地，行为性 → Enabled 命名族）。
+     * <p>
+     * 开启后键入停顿 {@code theme().getDelayDebounce()}（默认 200ms）即触发
+     * {@code searchListener}（去抖收敛，只触发末次）；回车/按钮仍即时触发。
+     * 默认关闭（仅回车/按钮提交，语义不变）。
+     *
+     * @param enabled true 开启实时去抖搜索
+     */
+    public void setLiveSearchEnabled(boolean enabled) {
+        this.liveSearch = enabled;
+        if (enabled && liveDebouncer == null) {
+            liveDebouncer = new org.swelement.framework.util.Debouncer(theme().getDelayDebounce());
+            input.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+                @Override public void insertUpdate(javax.swing.event.DocumentEvent e) { liveChanged(); }
+                @Override public void removeUpdate(javax.swing.event.DocumentEvent e) { liveChanged(); }
+                @Override public void changedUpdate(javax.swing.event.DocumentEvent e) { liveChanged(); }
+            });
+        }
+    }
+
+    /** 实时搜索是否开启。 */
+    public boolean isLiveSearchEnabled() { return liveSearch; }
+
+    /** 键入变化 → 去抖后触发实时搜索回调（仅在 liveSearch 开启时）。 */
+    private void liveChanged() {
+        if (!liveSearch) return;
+        liveDebouncer.call(new Runnable() { public void run() { fireSearch(); } });
     }
 
     /**
@@ -208,6 +242,21 @@ public class AstSearchInput extends AstAbstractComponent {
                 ps.width, ps.height, java.awt.image.BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = img.createGraphics();
         try { si.paint(g); } finally { g.dispose(); }
+
+        // ---- I4 实时去抖搜索：默认关；开后键入停顿仅触发末次；回车不受去抖影响 ----
+        AstSearchInput lv = new AstSearchInput("live");
+        assert !lv.isLiveSearchEnabled() : "实时搜索默认关";
+        final List<String> lvGot = new ArrayList<String>();
+        lv.setSearchListener(t -> lvGot.add(t));
+        lv.setText("a");                    // liveSearch 未开：键入不触发
+        try { Thread.sleep(260); } catch (InterruptedException ignore) {}
+        assert lvGot.isEmpty() : "未开实时搜索时键入不得触发回调";
+        lv.setLiveSearchEnabled(true);
+        lv.setText("ab");                   // setText 经 document → 去抖窗口内连续两次
+        lv.setText("abc");
+        try { Thread.sleep(320); } catch (InterruptedException ignore) {}
+        assert lvGot.size() == 1 && "abc".equals(lvGot.get(0))
+                : "去抖应只触发末次文本, got " + lvGot;
 
         System.out.println("AstSearchInput self-check OK");
     }

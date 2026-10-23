@@ -161,6 +161,10 @@ public class AstMenu extends AstInteractiveComponent {
     private float indTargetY = -1f, indTargetH = -1f;
     /** 上一次 mouseMoved 的命中 {父,子}；-2 = 缓存无效（初始/退出后）。命中未变直接短路（perf-idle ⑥）。 */
     private int lastHitParent = -2, lastHitSub = -2;
+    /** 横向子菜单 hover 延迟展开定时器（I4：getDelayMenuOpen 档；null=无待展开）。 */
+    private Timer subHoverTimer;
+    /** hover 待展开锁定的父项索引（-1=无）。 */
+    private int subHoverPendingIdx = -1;
 
     /**
      * 构造菜单组件：注册动画通道，初始化鼠标/键盘事件监听。
@@ -208,6 +212,7 @@ public class AstMenu extends AstInteractiveComponent {
                 // 下面循环清 0，若不复位将被 mouseMoved 短路吞掉，hover 无法恢复（perf-idle ⑥）。
                 lastHitParent = -2;
                 lastHitSub = -2;
+                cancelSubmenuHoverOpen();   // I4：移出即取消待展开的子菜单
                 for (int i = 0; i < entries.size(); i++) {
                     anim.goTo("hover_" + i, 0f);
                     Entry en = entries.get(i);
@@ -236,6 +241,7 @@ public class AstMenu extends AstInteractiveComponent {
                 if (hit[0] == lastHitParent && hit[1] == lastHitSub) return;
                 lastHitParent = hit[0];
                 lastHitSub = hit[1];
+                scheduleSubmenuHoverOpen(hit[0]);   // I4：横向 hover 延迟展开（命中变化重排定时器）
                 for (int i = 0; i < entries.size(); i++) {
                     float t = (i == hit[0] && hit[1] < 0) ? 1f : 0f;
                     if (Math.abs(anim.getProgress("hover_" + i) - t) > 0.01f) {
@@ -736,6 +742,17 @@ public class AstMenu extends AstInteractiveComponent {
             toggleExpanded(i);
             return;
         }
+        cancelSubmenuHoverOpen();   // 点击即时展开，作废 hover 定时器
+        openSubmenuAt(i);
+    }
+
+    /**
+     * 横向模式：在父项下方弹层展开其子菜单（点击即时路径与 hover 延迟路径共用）。
+     *
+     * @param i 父项索引
+     */
+    private void openSubmenuAt(int i) {
+        Entry en = entries.get(i);
         subList.removeAll();
         for (int s = 0; s < en.subLabels.length; s++) {
             final Runnable a = en.subActions[s];
@@ -749,6 +766,40 @@ public class AstMenu extends AstInteractiveComponent {
         for (int k = 0; k < i; k++) x += entryExtent(entries.get(k));
         subPopup.getContent().setPreferredSize(new Dimension(140, subList.getPreferredSize().height));
         subPopup.show(this, x, HEADER_H);            // 向下弹出
+    }
+
+    /**
+     * I4 横向子菜单 hover 延迟展开：命中带子菜单的父项并停驻 {@code getDelayMenuOpen()}
+     * （默认 300ms）后自动展开；命中变化/移出/点击即取消（扫过不误开）。
+     *
+     * @param parentIdx 当前命中的父项索引（-1=未命中主项）
+     */
+    private void scheduleSubmenuHoverOpen(int parentIdx) {
+        cancelSubmenuHoverOpen();
+        if (mode != MODE_HORIZONTAL || parentIdx < 0 || parentIdx >= entries.size()) return;
+        final Entry en = entries.get(parentIdx);
+        if (!en.isSub()) return;
+        final int idx = parentIdx;
+        subHoverPendingIdx = idx;
+        subHoverTimer = new Timer(theme().getDelayMenuOpen(), new java.awt.event.ActionListener() {
+            /** 停驻到期：展开锁定父项的子菜单。 */
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                subHoverTimer = null;
+                subHoverPendingIdx = -1;
+                openSubmenuAt(idx);
+            }
+        });
+        subHoverTimer.setRepeats(false);
+        subHoverTimer.start();
+    }
+
+    /** 取消待展开的子菜单定时器（幂等）。 */
+    private void cancelSubmenuHoverOpen() {
+        if (subHoverTimer != null) {
+            subHoverTimer.stop();
+            subHoverTimer = null;
+        }
+        subHoverPendingIdx = -1;
     }
 
     /** 子菜单项：内部组件，继承 AstInteractiveComponent */
@@ -1294,6 +1345,33 @@ public class AstMenu extends AstInteractiveComponent {
         assert "编辑".equals(sm.subList.getAccessibleContext().getAccessibleName())
                 : "子菜单弹层容器 accessibleName 应为父项「编辑」, got " + sm.subList.getAccessibleContext().getAccessibleName();
         sm.subPopup.setVisible(false);
+
+        // ---- I4 横向子菜单 hover 延迟展开：停驻期内移开=不弹；停驻到期=自动展开 ----
+        // 基线清理：前段 onEntryClick 的开场快照动画落定后动画收口，确保弹层隐藏态干净
+        try { Thread.sleep(theme().getAnimSlow() + 250); } catch (InterruptedException ignore) {}
+        sm.subPopup.hideWithAnimation(null);
+        try { Thread.sleep(theme().getAnimSlow() + 250); } catch (InterruptedException ignore) {}
+        assert sm.subPopup.getParent() == null : "基线：弹层应处于隐藏态（从分层窗格摘除）";
+        int ex1 = sm.entryExtent(sm.entries.get(0));           // 「编辑」起点 x
+        int cx1 = ex1 + sm.entryExtent(sm.entries.get(1)) / 2; // 「编辑」中心
+        // 负向：hover 命中带子菜单父项 → 停驻期内（< delayMenuOpen）移开 → 到期不得弹出
+        sm.dispatchEvent(new MouseEvent(sm, MouseEvent.MOUSE_MOVED,
+                System.currentTimeMillis(), 0, cx1, HEADER_H / 2, 0, false));
+        assert sm.subHoverPendingIdx == 1 : "hover 命中带子菜单父项应登记待展开, got " + sm.subHoverPendingIdx;
+        try { Thread.sleep(120); } catch (InterruptedException ignore) {}   // < 停驻期
+        sm.dispatchEvent(new MouseEvent(sm, MouseEvent.MOUSE_MOVED,
+                System.currentTimeMillis(), 0, 5, HEADER_H / 2, 0, false));
+        assert sm.subHoverPendingIdx == -1 && sm.subHoverTimer == null : "移开应取消待展开定时器";
+        try { Thread.sleep(theme().getDelayMenuOpen() + theme().getAnimSlow() + 200); } catch (InterruptedException ignore) {}
+        assert sm.subPopup.getParent() == null : "停驻期内移开后到期不得弹出";
+        // 正向：停驻到期 → 自动展开
+        sm.dispatchEvent(new MouseEvent(sm, MouseEvent.MOUSE_MOVED,
+                System.currentTimeMillis(), 0, cx1, HEADER_H / 2, 0, false));
+        assert sm.subHoverPendingIdx == 1 : "再次 hover 应重新登记待展开";
+        try { Thread.sleep(theme().getDelayMenuOpen() + theme().getAnimSlow() + 200); } catch (InterruptedException ignore) {}
+        assert sm.subPopup.getParent() != null : "停驻到期后子菜单应自动展开";
+        sm.subPopup.hideWithAnimation(null);
+        try { Thread.sleep(theme().getAnimSlow() + 200); } catch (InterruptedException ignore) {}
         smFrame.dispose();
 
         // ---- perf2-lazy 每项通道惰性：百项菜单构造后 hover_N 计数=0，首次悬停命中才注册 ----

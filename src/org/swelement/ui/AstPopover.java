@@ -48,8 +48,49 @@ public class AstPopover extends AstAbstractComponent {
     private JComponent invokerComp;      // 真正的触发组件（按钮或 wrap 进来的 JComponent）
     private Timer hoverShowTimer;
     private Timer hoverHideTimer;
-    private static final int HOVER_SHOW_DELAY = 200;
-    private static final int HOVER_HIDE_DELAY = 120;
+    /** hover 显示/隐藏延迟覆盖（-1=未覆盖走主题 token，I4 延迟 token 化 2026-10-23）。 */
+    private int hoverShowDelayOverride = -1;
+    private int hoverHideDelayOverride = -1;
+
+    /** 生效 hover 显示延迟：覆盖优先，否则主题 {@code getDelayPopoverShow()}（默认 200）。 */
+    private int effectiveShowDelay() {
+        return hoverShowDelayOverride >= 0 ? hoverShowDelayOverride
+                : org.swelement.core.theme.ThemeManager.getCurrent().getDelayPopoverShow();
+    }
+
+    /** 生效 hover 隐藏延迟：覆盖优先，否则主题 {@code getDelayPopoverHide()}（默认 120）。 */
+    private int effectiveHideDelay() {
+        return hoverHideDelayOverride >= 0 ? hoverHideDelayOverride
+                : org.swelement.core.theme.ThemeManager.getCurrent().getDelayPopoverHide();
+    }
+
+    /**
+     * 覆盖 hover 触发的显示延迟（I4：延迟可配置）。
+     *
+     * @param ms 延迟毫秒数（0=立即）
+     * @throws IllegalArgumentException ms &lt; 0
+     */
+    public void setShowDelay(int ms) {
+        if (ms < 0) throw new IllegalArgumentException("ms must be >= 0, got " + ms);
+        hoverShowDelayOverride = ms;
+    }
+
+    /**
+     * 覆盖 hover 触发的隐藏延迟（grace 期）。
+     *
+     * @param ms 延迟毫秒数（0=立即）
+     * @throws IllegalArgumentException ms &lt; 0
+     */
+    public void setHideDelay(int ms) {
+        if (ms < 0) throw new IllegalArgumentException("ms must be >= 0, got " + ms);
+        hoverHideDelayOverride = ms;
+    }
+
+    /** 当前生效显示延迟（覆盖值或 token）。 */
+    public int getShowDelay() { return effectiveShowDelay(); }
+
+    /** 当前生效隐藏延迟（覆盖值或 token）。 */
+    public int getHideDelay() { return effectiveHideDelay(); }
 
     /**
      * 构造气泡卡片（默认触发按钮文案取 {@code popover.default-trigger} 键，zh「弹出框」/ en「Popover」）。
@@ -272,11 +313,11 @@ public class AstPopover extends AstAbstractComponent {
 
     /**
      * 调度悬停显示定时器。
-     * <p>延迟 HOVER_SHOW_DELAY（200ms）后显示气泡卡片，期间重复调用会取消前一次调度。</p>
+     * <p>延迟 getShowDelay()（默认 200ms，token 化）后显示气泡卡片，期间重复调用会取消前一次调度。</p>
      */
     private void scheduleHoverShow() {
         cancelHoverShow();
-        hoverShowTimer = new Timer(HOVER_SHOW_DELAY, new ActionListener() {
+        hoverShowTimer = new Timer(effectiveShowDelay(), new ActionListener() {
             /**
              * 悬停显示定时到期：宿主仍在层级且未打开时弹出气泡（移出 / 隐藏场景不开）。
              *
@@ -302,12 +343,12 @@ public class AstPopover extends AstAbstractComponent {
 
     /**
      * 调度悬停隐藏定时器。
-     * <p>延迟 HOVER_HIDE_DELAY（120ms）后隐藏气泡卡片（到期时鼠标若已移入弹层范围则顺延重查），
+     * <p>延迟 getHideDelay()（默认 120ms，token 化）后隐藏气泡卡片（到期时鼠标若已移入弹层范围则顺延重查），
      * 期间重复调用会取消前一次调度。</p>
      */
     private void scheduleHoverHide() {
         cancelHoverHide();
-        hoverHideTimer = new Timer(HOVER_HIDE_DELAY, new ActionListener() {
+        hoverHideTimer = new Timer(effectiveHideDelay(), new ActionListener() {
             /**
              * 悬停隐藏定时到期：打开状态且鼠标不在弹层范围内才收起气泡。
              * <p>富内容交互修复：鼠标已从触发器移入弹层（移动途中 120ms 已到）时取消本次
@@ -669,6 +710,20 @@ public class AstPopover extends AstAbstractComponent {
         }}); } catch (Throwable ignore) { }
         if (popDarkErr[0] != null) throw new RuntimeException(popDarkErr[0]);
         assert savedPopTheme.equals(theme().getName()) : "Popover dark 分支后主题现场应恢复";
+
+        // ---- I4 延迟 token 化：token 默认 + 实例覆盖 + 负数 IAE ----
+        AstPopover dp = new AstPopover("t", new javax.swing.JPanel(), AnimatedPopup.Direction.BOTTOM);
+        assert dp.getShowDelay() == theme().getDelayPopoverShow() : "默认显示延迟应走 token";
+        assert dp.getHideDelay() == theme().getDelayPopoverHide() : "默认隐藏延迟应走 token";
+        boolean popDelayThrew = false;
+        try { dp.setShowDelay(-1); } catch (IllegalArgumentException e) { popDelayThrew = true; }
+        assert popDelayThrew : "负数显示延迟应抛 IAE";
+        popDelayThrew = false;
+        try { dp.setHideDelay(-5); } catch (IllegalArgumentException e) { popDelayThrew = true; }
+        assert popDelayThrew : "负数隐藏延迟应抛 IAE";
+        dp.setShowDelay(90);
+        dp.setHideDelay(45);
+        assert dp.getShowDelay() == 90 && dp.getHideDelay() == 45 : "覆盖值应生效";
 
         System.out.println("AstPopover self-check OK");
     }

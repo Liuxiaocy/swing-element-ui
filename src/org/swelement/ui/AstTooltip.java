@@ -24,7 +24,7 @@ import java.util.function.Function;
  * <p><b>动态文案（P2 增强，2026-09-27）</b>：悬停时才知晓文案的自绘组件（如
  * AstDescriptions 截断条目 tooltip——截断与否依赖当前宽度，只在悬停时计算）用
  * {@link #attachDynamic} 挂载 Provider：{@code AstTooltip.attachDynamic(target,
- * point -> point.x < 40 ? "左半区提示" : null)}。悬停停驻 {@value #SHOW_DELAY_MS}ms 后
+ * point -> point.x < 40 ? "左半区提示" : null)}。悬停停驻 主题延迟 token（默认 300ms，{@link #setShowDelay} 可覆盖）后
  * 按当前悬停点解析文案；null = 该点无提示内容（不弹，如未截断条目）；组件内移动即
  * 收起并按新悬停点重新停驻计时（ToolTipManager「移动即隐藏、停驻重显示」同语义），
  * 条目/尺寸变更天然免失效。动态文案气泡宽按文本放开（不受 320 默认上限钳制省略——
@@ -250,7 +250,7 @@ public class AstTooltip {
 
     /**
      * 为指定的 JComponent 绑定<b>动态</b> Tooltip 提示（P2 增强，向后兼容新增）。
-     * 与 {@link #attach} 同一共享弹层与停驻计时（{@value #SHOW_DELAY_MS}ms），区别仅在
+     * 与 {@link #attach} 同一共享弹层与停驻计时（生效显示延迟（{@link #getShowDelay}）），区别仅在
      * 文案来源：计时到期显示时按当前悬停点调用 provider 解析（悬停语义 = 按当下组件
      * 宽度/内容计算，条目与尺寸变更天然免失效）。
      * <ul>
@@ -360,13 +360,37 @@ public class AstTooltip {
         Attached(String t, AnimatedPopup.Direction d, Effect e) { text=t; dir=d; effect=e; }
     }
 
-    /** 显示延迟（ms）：评审批 D 200→300，与 AstRichTooltipManager（500ms）统一到 300-500 区间下限。 */
-    static final int SHOW_DELAY_MS = 300;
+    /** 显示延迟全局覆盖（ms）；-1=未覆盖走主题 token（I4 延迟 token 化，2026-10-23）。
+     *  静态 attach 架构下延迟为全局口径（共享弹层单例），不按 invoker 区分。 */
+    private static int showDelayOverride = -1;
+
+    /** 生效显示延迟：全局覆盖优先，否则主题 {@code getDelayTooltipShow()}（默认 300）。 */
+    static int effectiveShowDelay() {
+        return showDelayOverride >= 0 ? showDelayOverride
+                : org.swelement.core.theme.ThemeManager.getCurrent().getDelayTooltipShow();
+    }
+
+    /**
+     * 全局覆盖 Tooltip 显示延迟（I4：延迟可配置）。
+     *
+     * @param ms 延迟毫秒数（0=立即显示）
+     * @throws IllegalArgumentException ms &lt; 0
+     */
+    public static void setShowDelay(int ms) {
+        if (ms < 0) throw new IllegalArgumentException("ms must be >= 0, got " + ms);
+        showDelayOverride = ms;
+    }
+
+    /** 清除覆盖，回落主题 token（getDelayTooltipShow）。 */
+    public static void resetShowDelay() { showDelayOverride = -1; }
+
+    /** 当前生效显示延迟（覆盖值或 token）。 */
+    public static int getShowDelay() { return effectiveShowDelay(); }
 
     /** 延迟指定时间后显示 Tooltip 弹出层。 */
     private static void scheduleShow(final JComponent target) {
         cancelPendingTimer(target);
-        Timer tm = new Timer(SHOW_DELAY_MS, null); // 评审批 D：200→300（与 RichTooltip 统一 300-500）
+        Timer tm = new Timer(effectiveShowDelay(), null); // I4：token 化延迟（默认 300）
         tm.setRepeats(false);
         final Attached at = attached.get(target);
         if (at == null) return;
@@ -577,7 +601,7 @@ public class AstTooltip {
         if (err[0] != null) throw new RuntimeException(err[0]);
 
         // 评审批 D：显示延迟 200→300 —— 等待必须覆盖新延迟（原 260ms < 300ms，弹层未加即断言失败）
-        try { Thread.sleep(SHOW_DELAY_MS + 150); } catch (InterruptedException ignore) {}
+        try { Thread.sleep(effectiveShowDelay() + 150); } catch (InterruptedException ignore) {}
 
         final boolean[] foundHolder = {false};
         try {
@@ -686,6 +710,17 @@ public class AstTooltip {
         org.swelement.core.ElementTheme.assertContrast(curT.getTooltipDarkFg(), curT.getTooltipDarkBg(),
                 "AstTooltip dark 效果文字", 4.5f);
 
+        // ---- I4 延迟 token 化：token 默认 + 全局覆盖 + 负数 IAE + 复位回落 ----
+        assert AstTooltip.getShowDelay() == org.swelement.core.theme.ThemeManager.getCurrent().getDelayTooltipShow()
+                : "默认应走主题 token";
+        boolean delayThrew = false;
+        try { AstTooltip.setShowDelay(-1); } catch (IllegalArgumentException e) { delayThrew = true; }
+        assert delayThrew : "负数延迟应抛 IAE";
+        AstTooltip.setShowDelay(120);
+        assert AstTooltip.getShowDelay() == 120 : "覆盖值应生效";
+        AstTooltip.resetShowDelay();
+        assert AstTooltip.getShowDelay() == org.swelement.core.theme.ThemeManager.getCurrent().getDelayTooltipShow()
+                : "复位后应回落 token";
         System.out.println("AstTooltip self-check OK");
     }
     /**

@@ -912,6 +912,16 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     }
 
     /**
+     * 暴露内嵌文本域 document（挂 DocumentListener 做输入联动；2026-10-23 高级交互 I4
+     * 为 AstSearchInput 实时去抖搜索而开）。
+     *
+     * @return 内嵌文本域的 Document
+     */
+    public javax.swing.text.Document getDocument() {
+        return field.getDocument();
+    }
+
+    /**
      * 设置列数（透传给内嵌文本框，决定首选宽度；高度由尺寸档位决定）。
      *
      * @param columns 列数
