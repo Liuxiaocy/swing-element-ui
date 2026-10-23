@@ -177,6 +177,48 @@ public class AstSlider extends AstInteractiveComponent {
     protected boolean isToggleMode() { return false; }
 
     /**
+     * II2 方向键盘（基类钩子接入，WHEN_FOCUSED）：←/→ ±step、↑/↓ ±10·step、
+     * PgUp/PgDn ±10·step、Home/End 到 min/max。全部经 setValue 钳制
+     * （越界键无效，无环绕——KeyboardNavSupport 契约）。
+     */
+    @Override
+    protected void installArrowKeyBindings(javax.swing.InputMap im) {
+        javax.swing.ActionMap am = getActionMap();
+        bindSliderKey(im, am, java.awt.event.KeyEvent.VK_LEFT, -1);
+        bindSliderKey(im, am, java.awt.event.KeyEvent.VK_RIGHT, 1);
+        bindSliderKey(im, am, java.awt.event.KeyEvent.VK_UP, 10);
+        bindSliderKey(im, am, java.awt.event.KeyEvent.VK_DOWN, -10);
+        bindSliderKey(im, am, java.awt.event.KeyEvent.VK_PAGE_UP, 10);
+        bindSliderKey(im, am, java.awt.event.KeyEvent.VK_PAGE_DOWN, -10);
+        im.put(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_HOME, 0), "slider-home");
+        am.put("slider-home", new javax.swing.AbstractAction() {
+            /** Home：到最小值。 */
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (isEnabled()) setValue(min);
+            }
+        });
+        im.put(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_END, 0), "slider-end");
+        am.put("slider-end", new javax.swing.AbstractAction() {
+            /** End：到最大值。 */
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (isEnabled()) setValue(max);
+            }
+        });
+    }
+
+    /** 绑定单键 ±steps·step 的值移动动作。 */
+    private void bindSliderKey(javax.swing.InputMap im, javax.swing.ActionMap am, int keyCode, final int steps) {
+        String name = "slider-step-" + keyCode;
+        im.put(javax.swing.KeyStroke.getKeyStroke(keyCode, 0), name);
+        am.put(name, new javax.swing.AbstractAction() {
+            /** 按键步进（启用态）。 */
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (isEnabled()) setValue(value + steps);
+            }
+        });
+    }
+
+    /**
      * 添加值变化监听器。
      *
      * @param l 监听器
@@ -350,7 +392,16 @@ public class AstSlider extends AstInteractiveComponent {
     /**
      * 自检：验证值钳制、ChangeListener、首选尺寸、离屏渲染、拖动跟手等。
      */
-    @Override
+    /** 自检辅助：直驱 WHEN_FOCUSED 键绑定的 Action（不依赖焦点派发）。 */
+    private static void fireKey(AstSlider target, int keyCode) {
+        Object name = target.getInputMap(javax.swing.JComponent.WHEN_FOCUSED)
+                .get(javax.swing.KeyStroke.getKeyStroke(keyCode, 0));
+        assert name != null : "缺少键绑定 " + keyCode;
+        javax.swing.Action a = target.getActionMap().get(name);
+        assert a != null : "缺少动作 " + name;
+        a.actionPerformed(new java.awt.event.ActionEvent(target, 0, "key"));
+    }
+
     protected void selfCheck() {
         // 1. 构造函数边界测试
         AstSlider s0 = this;
@@ -673,6 +724,30 @@ public class AstSlider extends AstInteractiveComponent {
                     : "slider hover 缩放应在圆点窗内产生实际差异";
             fs.anim.stopAll();
         }
+
+        // ---- II2 方向键盘：键位结构断言 + 行为断言（钳制不环绕） ----
+        AstSlider ks = new AstSlider(0, 100, 50);
+        org.swelement.framework.util.KeyboardNavSupport.assertArrowNavigable(ks,
+                new int[]{java.awt.event.KeyEvent.VK_LEFT, java.awt.event.KeyEvent.VK_RIGHT,
+                        java.awt.event.KeyEvent.VK_UP, java.awt.event.KeyEvent.VK_DOWN,
+                        java.awt.event.KeyEvent.VK_PAGE_UP, java.awt.event.KeyEvent.VK_PAGE_DOWN,
+                        java.awt.event.KeyEvent.VK_HOME, java.awt.event.KeyEvent.VK_END}, "AstSlider");
+        fireKey(ks, java.awt.event.KeyEvent.VK_RIGHT);
+        assert ks.getValue() == 51 : "→ 应 +1, got " + ks.getValue();
+        fireKey(ks, java.awt.event.KeyEvent.VK_UP);
+        assert ks.getValue() == 61 : "↑ 应 +10, got " + ks.getValue();
+        fireKey(ks, java.awt.event.KeyEvent.VK_HOME);
+        assert ks.getValue() == 0 : "Home 应到 min";
+        fireKey(ks, java.awt.event.KeyEvent.VK_LEFT);
+        assert ks.getValue() == 0 : "min 处 ← 应保持（无环绕）";
+        fireKey(ks, java.awt.event.KeyEvent.VK_END);
+        assert ks.getValue() == 100 : "End 应到 max";
+        fireKey(ks, java.awt.event.KeyEvent.VK_RIGHT);
+        assert ks.getValue() == 100 : "max 处 → 应保持（无环绕）";
+        fireKey(ks, java.awt.event.KeyEvent.VK_DOWN);
+        assert ks.getValue() == 90 : "↓ 应 -10, got " + ks.getValue();
+        fireKey(ks, java.awt.event.KeyEvent.VK_PAGE_DOWN);
+        assert ks.getValue() == 80 : "PgDn 应 -10, got " + ks.getValue();
 
         System.out.println("AstSlider self-check OK");
     }

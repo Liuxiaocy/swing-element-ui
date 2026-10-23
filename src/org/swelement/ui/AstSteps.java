@@ -135,6 +135,24 @@ public class AstSteps extends AstAbstractComponent {
      * @throws IllegalArgumentException 如果 steps 为 null、为空或包含 null 元素
      */
     public AstSteps(List<String> steps) {
+        // II2 方向键盘：←/→ 移动 current（clamp 不环绕）；键盘可达需要显式可聚焦
+        setFocusable(true);
+        getInputMap(javax.swing.JComponent.WHEN_FOCUSED)
+                .put(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_RIGHT, 0), "steps-next");
+        getInputMap(javax.swing.JComponent.WHEN_FOCUSED)
+                .put(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_LEFT, 0), "steps-prev");
+        getActionMap().put("steps-next", new javax.swing.AbstractAction() {
+            /** →：current+1（钳尾）。 */
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (isEnabled()) setCurrent(org.swelement.framework.util.KeyboardNavSupport.clamp(getCurrent(), 1, steps.size()));
+            }
+        });
+        getActionMap().put("steps-prev", new javax.swing.AbstractAction() {
+            /** ←：current-1（钳首）。 */
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (isEnabled()) setCurrent(org.swelement.framework.util.KeyboardNavSupport.clamp(getCurrent(), -1, steps.size()));
+            }
+        });
         setSteps0(steps);
     }
 
@@ -1064,6 +1082,25 @@ public class AstSteps extends AstAbstractComponent {
         }}); } catch (Throwable ignore) { }
         if (stDarkErr[0] != null) throw new RuntimeException(stDarkErr[0]);
         assert savedStTheme.equals(theme().getName()) : "Steps dark 分支后主题现场应恢复";
+
+        // ---- II2 方向键盘：←/→ 移动 current（clamp 不环绕） ----
+        AstSteps ks = new AstSteps(java.util.Arrays.asList("一", "二", "三"));
+        org.swelement.framework.util.KeyboardNavSupport.assertArrowNavigable(ks,
+                new int[]{java.awt.event.KeyEvent.VK_LEFT, java.awt.event.KeyEvent.VK_RIGHT}, "AstSteps");
+        ks.setCurrent(1);
+        Object kn = ks.getInputMap(javax.swing.JComponent.WHEN_FOCUSED)
+                .get(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_RIGHT, 0));
+        ks.getActionMap().get(kn).actionPerformed(new java.awt.event.ActionEvent(ks, 0, "k"));
+        assert ks.getCurrent() == 2 : "→ 应 current+1, got " + ks.getCurrent();
+        ks.getActionMap().get(kn).actionPerformed(new java.awt.event.ActionEvent(ks, 0, "k"));
+        assert ks.getCurrent() == 2 : "尾步 → 应保持（无环绕）";
+        Object kp = ks.getInputMap(javax.swing.JComponent.WHEN_FOCUSED)
+                .get(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_LEFT, 0));
+        ks.getActionMap().get(kp).actionPerformed(new java.awt.event.ActionEvent(ks, 0, "k"));
+        ks.getActionMap().get(kp).actionPerformed(new java.awt.event.ActionEvent(ks, 0, "k"));
+        assert ks.getCurrent() == 0 : "← 两次应到 0, got " + ks.getCurrent();
+        ks.getActionMap().get(kp).actionPerformed(new java.awt.event.ActionEvent(ks, 0, "k"));
+        assert ks.getCurrent() == 0 : "首步 ← 应保持（无环绕）";
 
         System.out.println("AstSteps self-check OK");
     }

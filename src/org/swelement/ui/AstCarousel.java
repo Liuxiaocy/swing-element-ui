@@ -130,8 +130,11 @@ public class AstCarousel extends AstInteractiveComponent {
             @Override public void mouseExited(java.awt.event.MouseEvent e) { hoverPaused = false; anim.goTo("arrow", 0f); }
             @Override public void mousePressed(java.awt.event.MouseEvent e) {
                 int w = getWidth();
-                if (e.getX() < 44) prev();
-                else if (e.getX() > w - 44) next();
+                if (e.getX() < 44) { prev(); return; }
+                if (e.getX() > w - 44) { next(); return; }
+                // II1/II2 指示点可点：底部点带（±8px 命中容差）→ 直达对应页
+                int hit = dotIndexAt(e.getX(), e.getY());
+                if (hit >= 0) goTo(hit);
             }
         });
         // autoplay 可见性门控（perf-idle ⑤）：隐藏卡页/最小化窗口时停表，重显恢复——
@@ -170,6 +173,24 @@ public class AstCarousel extends AstInteractiveComponent {
      * 切换到下一张幻灯片（循环播放）。
      */
     public void next() { goTo((current + 1) % slides.size()); }
+
+    /**
+     * II2 方向键盘（基类钩子接入）：←/→ 切换幻灯片（循环语义与 next/prev 一致）。
+     */
+    @Override
+    protected void installArrowKeyBindings(javax.swing.InputMap im) {
+        javax.swing.ActionMap am = getActionMap();
+        im.put(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_LEFT, 0), "carousel-prev");
+        am.put("carousel-prev", new javax.swing.AbstractAction() {
+            /** ← 上一张（启用态）。 */
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) { if (isEnabled()) prev(); }
+        });
+        im.put(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_RIGHT, 0), "carousel-next");
+        am.put("carousel-next", new javax.swing.AbstractAction() {
+            /** → 下一张（启用态）。 */
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) { if (isEnabled()) next(); }
+        });
+    }
 
     /**
      * 切换到上一张幻灯片（循环播放）。
@@ -356,6 +377,33 @@ public class AstCarousel extends AstInteractiveComponent {
             }
         }
         g2.dispose();
+    }
+
+    /**
+     * 指示点命中测试（II1/II2 指示点可点）：点带几何与绘制同源
+     * （dotR=4、dotGap=spaceSm、底缘 spaceMd）；y 命中带 ±8px 容差。
+     *
+     * @param px 相对组件 x
+     * @param py 相对组件 y
+     * @return 命中的页索引；-1=不在点带
+     */
+    /** 自检探针：当前页索引（current 私有）。 */
+    int currentIndexForTest() { return current; }
+
+    int dotIndexAt(int px, int py) {
+        int w = getWidth();
+        if (w <= 0 || slides.isEmpty()) return -1;
+        int dotR = 4;
+        int dotGap = theme().getSpaceSm();
+        int dotsW = slides.size() * (dotR * 2) + (slides.size() - 1) * dotGap;
+        int dx0 = (w - dotsW) / 2;
+        int dy = getHeight() - theme().getSpaceMd();
+        if (Math.abs(py - dy) > 8) return -1;
+        for (int i = 0; i < slides.size(); i++) {
+            int cx = dx0 + i * (dotR * 2 + dotGap) + dotR;
+            if (Math.abs(px - cx) <= dotR + 4) return i;
+        }
+        return -1;
     }
 
     /**
@@ -562,6 +610,21 @@ public class AstCarousel extends AstInteractiveComponent {
             org.swelement.core.theme.ThemeManager.setCurrent(savedCarouselTheme);
         }
         assert savedCarouselTheme.equals(theme().getName()) : "AstCarousel 自检应恢复原主题现场";
+
+        // ---- II2 ←/→ 键位 + 指示点命中 ----
+        org.swelement.framework.util.KeyboardNavSupport.assertArrowNavigable(c,
+                new int[]{java.awt.event.KeyEvent.VK_LEFT, java.awt.event.KeyEvent.VK_RIGHT}, "AstCarousel");
+        c.setSize(400, 200);
+        int before = c.currentIndexForTest();
+        Object kn = c.getInputMap(javax.swing.JComponent.WHEN_FOCUSED)
+                .get(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_RIGHT, 0));
+        c.getActionMap().get(kn).actionPerformed(new java.awt.event.ActionEvent(c, 0, "k"));
+        assert c.currentIndexForTest() == (before + 1) % 3 : "→ 应下一张";
+        // 指示点命中：第 2 个点中心 → 直达页 2
+        int dotsW2 = 3 * 8 + 2 * 8;                      // dotR*2=8 ×3 + spaceSm(8) ×2
+        int dot2Cx = (400 - dotsW2) / 2 + 2 * (8 + 8) + 4;   // dx0 + i*(dotR*2+gap)+dotR
+        assert c.dotIndexAt(dot2Cx, 200 - 16) == 2 : "第 2 个指示点中心应命中页 2, got " + c.dotIndexAt(dot2Cx, 200 - 16);
+        assert c.dotIndexAt(10, 20) == -1 : "点带外应不命中";
 
         System.out.println("AstCarousel self-check OK");
     }

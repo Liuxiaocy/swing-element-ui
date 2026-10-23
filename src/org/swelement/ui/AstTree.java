@@ -422,6 +422,97 @@ public class AstTree extends AstInteractiveComponent {
     }
 
     /**
+     * II2 方向键盘（基类钩子接入，Swing JTree 惯例键位）：
+     * ↑/↓ 在可见行间移动选中（clamp 不环绕）；← 折叠已展开节点 / 去父节点；
+     * → 展开已折叠节点 / 去首个子节点。无可展开/折叠语义时为无操作。
+     */
+    @Override
+    protected void installArrowKeyBindings(javax.swing.InputMap im) {
+        javax.swing.ActionMap am = getActionMap();
+        im.put(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_UP, 0), "tree-up");
+        am.put("tree-up", new javax.swing.AbstractAction() {
+            /** ↑：可见行上移选中。 */
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) { if (isEnabled()) moveVertical(-1); }
+        });
+        im.put(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_DOWN, 0), "tree-down");
+        am.put("tree-down", new javax.swing.AbstractAction() {
+            /** ↓：可见行下移选中。 */
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) { if (isEnabled()) moveVertical(1); }
+        });
+        im.put(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_LEFT, 0), "tree-left");
+        am.put("tree-left", new javax.swing.AbstractAction() {
+            /** ←：折叠；已折叠则选中父节点。 */
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) { if (isEnabled()) collapseOrParent(); }
+        });
+        im.put(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_RIGHT, 0), "tree-right");
+        am.put("tree-right", new javax.swing.AbstractAction() {
+            /** →：展开；已展开则选中首个子节点。 */
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) { if (isEnabled()) expandOrChild(); }
+        });
+    }
+
+    /** ↑/↓：当前选中行 ±1（clamp 不环绕；无选中时从首行起）。 */
+    private void moveVertical(int delta) {
+        rebuildFlatRows();
+        if (flatRows.isEmpty()) return;
+        int idx = 0;
+        TreeNode cur = getSelectedNode();
+        if (cur != null) {
+            idx = flatIndexOf(cur);
+            if (idx < 0) idx = 0;
+            else idx = org.swelement.framework.util.KeyboardNavSupport.clamp(idx, delta, flatRows.size());
+        } else if (delta < 0) {
+            idx = flatRows.size() - 1;
+        }
+        selectNode(flatRows.get(idx).node);
+    }
+
+    /** ←：选中节点有子级且已展开 → 折叠；已折叠/无子级 → 选中父节点（根无操作）。 */
+    private void collapseOrParent() {
+        TreeNode cur = getSelectedNode();
+        if (cur == null) return;
+        if (!cur.getChildren().isEmpty() && cur.isExpanded()) {
+            cur.setExpanded(false);
+            rebuildFlatRows();
+            repaint();
+        } else {
+            TreeNode p = parentOf(cur, root);
+            if (p != null) selectNode(p);
+        }
+    }
+
+    /** →：选中节点有子级且已折叠 → 展开；已展开 → 选中首个子节点。 */
+    private void expandOrChild() {
+        TreeNode cur = getSelectedNode();
+        if (cur == null) return;
+        if (!cur.getChildren().isEmpty()) {
+            if (!cur.isExpanded()) {
+                cur.setExpanded(true);
+                rebuildFlatRows();
+                repaint();
+            } else {
+                selectNode(cur.getChildren().get(0));
+            }
+        }
+    }
+
+    /** 节点在可见行列表中的索引（-1=不可见）。 */
+    private int flatIndexOf(TreeNode n) {
+        for (int i = 0; i < flatRows.size(); i++) if (flatRows.get(i).node == n) return i;
+        return -1;
+    }
+
+    /** 在 root 子树中查 target 的父节点（找不到返回 null）。 */
+    private TreeNode parentOf(TreeNode target, TreeNode from) {
+        for (TreeNode c : from.getChildren()) {
+            if (c == target) return from;
+            TreeNode r = parentOf(target, c);
+            if (r != null) return r;
+        }
+        return null;
+    }
+
+    /**
      * 选中指定节点，同时取消其他所有节点的选中状态。
      * @param n 要选中的节点，不能为 null
      * @throws IllegalArgumentException 如果 n 为 null
@@ -999,6 +1090,15 @@ public class AstTree extends AstInteractiveComponent {
      * 断言自检：null 根节点/监听器/节点参数的 IAE 契约、三层样例树的展开/折叠/
      * 选中与渲染像素。
      */
+    /** 自检辅助：直驱 WHEN_FOCUSED 键绑定的 Action。 */
+    private static void fireTreeKey(AstTree target, int keyCode) {
+        Object name = target.getInputMap(javax.swing.JComponent.WHEN_FOCUSED)
+                .get(javax.swing.KeyStroke.getKeyStroke(keyCode, 0));
+        assert name != null : "缺少键绑定 " + keyCode;
+        javax.swing.Action a = target.getActionMap().get(name);
+        a.actionPerformed(new java.awt.event.ActionEvent(target, 0, "key"));
+    }
+
     protected void selfCheck() {
         // Constructor null guard
         boolean threw = false;
@@ -1661,6 +1761,41 @@ public class AstTree extends AstInteractiveComponent {
             assert nearColor8(hbIdle, theme().getFillBlank())
                     : "批B 非记忆行不应受染, got " + hbIdle;
         }
+
+        // ---- II2 方向键盘（JTree 惯例）：↑/↓ 行移 + ←/→ 折叠展开/父子跳转 ----
+        // 自建独立树避免依赖前段展开状态：R(展开) > A(展开) > A1,A2；B(折叠) > B1
+        TreeNode kr = new TreeNode("R");
+        TreeNode ka = new TreeNode("A"); kr.addChild(ka);
+        TreeNode ka1 = new TreeNode("A1"); ka.addChild(ka1);
+        TreeNode ka2 = new TreeNode("A2"); ka.addChild(ka2);
+        TreeNode kb = new TreeNode("B"); kr.addChild(kb);
+        kb.addChild(new TreeNode("B1"));
+        AstTree kt = new AstTree(kr);
+        ka.setExpanded(true);   // 仅根自动展开；手动展开 A 使 A1/A2 可见（键动作会自 rebuild）
+        org.swelement.framework.util.KeyboardNavSupport.assertArrowNavigable(kt,
+                new int[]{java.awt.event.KeyEvent.VK_UP, java.awt.event.KeyEvent.VK_DOWN,
+                        java.awt.event.KeyEvent.VK_LEFT, java.awt.event.KeyEvent.VK_RIGHT}, "AstTree");
+        kt.selectNode(ka2);
+        fireTreeKey(kt, java.awt.event.KeyEvent.VK_DOWN);
+        assert kt.getSelectedNode() == kb : "↓ 应选中 B（A2 的下一可见行）";
+        fireTreeKey(kt, java.awt.event.KeyEvent.VK_UP);
+        assert kt.getSelectedNode() == ka2 : "↑ 应回 A2";
+        kt.selectNode(kr);
+        fireTreeKey(kt, java.awt.event.KeyEvent.VK_UP);
+        assert kt.getSelectedNode() == kr : "首行 ↑ 应保持（无环绕）";
+        kt.selectNode(kb);
+        fireTreeKey(kt, java.awt.event.KeyEvent.VK_RIGHT);
+        assert kb.isExpanded() : "→ 应展开 B";
+        assert kt.getSelectedNode() == kb : "首次 → 只展开不改选中";
+        fireTreeKey(kt, java.awt.event.KeyEvent.VK_RIGHT);
+        assert kt.getSelectedNode() == kb.getChildren().get(0) : "已展开再 → 应去首子";
+        fireTreeKey(kt, java.awt.event.KeyEvent.VK_LEFT);
+        assert kt.getSelectedNode() == kb : "← 应回父 B";
+        fireTreeKey(kt, java.awt.event.KeyEvent.VK_LEFT);
+        assert !kb.isExpanded() : "← 应折叠 B";
+        kt.selectNode(kr);
+        fireTreeKey(kt, java.awt.event.KeyEvent.VK_LEFT);
+        assert kt.getSelectedNode() == kr : "根 ← 应无操作";
 
         System.out.println("AstTree self-check OK");
     }

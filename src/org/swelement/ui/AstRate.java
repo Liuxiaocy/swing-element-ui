@@ -189,6 +189,26 @@ public class AstRate extends AstInteractiveComponent implements FormValueProvide
     @Override
     protected boolean isToggleMode() { return false; }
 
+    /**
+     * II2 方向键盘（基类钩子接入）：←/→ 评分 ∓1（钳 0~max，无环绕）。
+     */
+    @Override
+    protected void installArrowKeyBindings(javax.swing.InputMap im) {
+        javax.swing.ActionMap am = getActionMap();
+        int[][] keys = {{java.awt.event.KeyEvent.VK_LEFT, -1}, {java.awt.event.KeyEvent.VK_RIGHT, 1}};
+        for (int[] k : keys) {
+            final int delta = k[1];
+            String name = "rate-step-" + k[0];
+            im.put(javax.swing.KeyStroke.getKeyStroke(k[0], 0), name);
+            am.put(name, new javax.swing.AbstractAction() {
+                /** 按键 ±1 星（启用态；钳 0~max——Rate.setValue 越界抛 IAE 不钳制）。 */
+                @Override public void actionPerformed(java.awt.event.ActionEvent e) {
+                    if (isEnabled()) setValue(Math.max(0f, Math.min(max, value + delta)));
+                }
+            });
+        }
+    }
+
     // ==================== 表单取值契约（FormValueProvider 清偿） ====================
 
     /**
@@ -779,6 +799,22 @@ public class AstRate extends AstInteractiveComponent implements FormValueProvide
                     : "批B 禁用应清除 hover 预览（hoverValue/hoverBandIdx）";
             db.setEnabled(true);
         }
+
+        // ---- II2 方向键盘：键位结构 + 行为（钳 0~max 无环绕） ----
+        AstRate kr = new AstRate(5, false, 0f);
+        org.swelement.framework.util.KeyboardNavSupport.assertArrowNavigable(kr,
+                new int[]{java.awt.event.KeyEvent.VK_LEFT, java.awt.event.KeyEvent.VK_RIGHT}, "AstRate");
+        Object n1 = kr.getInputMap(javax.swing.JComponent.WHEN_FOCUSED)
+                .get(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_RIGHT, 0));
+        kr.getActionMap().get(n1).actionPerformed(new java.awt.event.ActionEvent(kr, 0, "k"));
+        assert kr.getValue() == 1f : "→ 应 +1 星, got " + kr.getValue();
+        Object n2 = kr.getInputMap(javax.swing.JComponent.WHEN_FOCUSED)
+                .get(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_LEFT, 0));
+        kr.getActionMap().get(n2).actionPerformed(new java.awt.event.ActionEvent(kr, 0, "k"));
+        kr.getActionMap().get(n2).actionPerformed(new java.awt.event.ActionEvent(kr, 0, "k"));
+        assert kr.getValue() == 0f : "← 两次应回 0, got " + kr.getValue();
+        kr.getActionMap().get(n2).actionPerformed(new java.awt.event.ActionEvent(kr, 0, "k"));
+        assert kr.getValue() == 0f : "0 处 ← 应保持（无环绕）";
 
         System.out.println("AstRate self-check OK");
     }
