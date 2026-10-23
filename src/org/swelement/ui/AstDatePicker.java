@@ -594,6 +594,19 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
      * <p>
      * 布局：顶部月份标题（40px）+ 星期行（24px，S-13 统一）+ 6行7列日期格（每格 36×32）+ 底部"今天"按钮。
      */
+    /** II4 滚轮翻月开关（默认 true；日历面上滚动即翻月）。 */
+    private boolean wheelEnabled = true;
+
+    /**
+     * 设置滚轮翻月开关（II4）：弹层日历面上滚=上月、下滚=下月。默认 true。
+     *
+     * @param enabled true 开启
+     */
+    public void setWheelEnabled(boolean enabled) { this.wheelEnabled = enabled; }
+
+    /** 滚轮翻月开关当前状态。 */
+    public boolean isWheelEnabled() { return wheelEnabled; }
+
     private final class CalendarPanel extends JPanel {
         LocalDate viewMonth;
         /** 当前悬停的日期格（null = 无悬停）。 */
@@ -617,6 +630,17 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             addMouseListener(new MouseAdapter() {
                 @Override public void mouseClicked(MouseEvent e) { handleClick(e.getX(), e.getY()); }
                 @Override public void mouseExited(MouseEvent e)  { setHoverDay(null); }
+            });
+            // II4 滚轮翻月（弹层开着时在日历面上滚动即翻月，方向与隐形翻月区同语义：
+            // 上滚=上月、下滚=下月；开关 setWheelEnabled 全局口径默认开）
+            addMouseWheelListener(new java.awt.event.MouseWheelListener() {
+                /** 滚轮翻月：开关开且组件启用才响应。 */
+                @Override public void mouseWheelMoved(java.awt.event.MouseWheelEvent e) {
+                    if (!AstDatePicker.this.wheelEnabled || !AstDatePicker.this.isEnabled()) return;
+                    viewMonth = e.getWheelRotation() < 0 ? viewMonth.minusMonths(1) : viewMonth.plusMonths(1);
+                    repaint();
+                    e.consume();
+                }
             });
             addMouseMotionListener(new MouseMotionAdapter() {
                 @Override public void mouseMoved(MouseEvent e) {

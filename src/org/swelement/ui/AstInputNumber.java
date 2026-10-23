@@ -69,6 +69,19 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
     private boolean holdingPlus, holdingMinus;
     /** 校验无效状态标记。 */
     private boolean invalid = false;
+    /** II4 滚轮开关（默认 true；仅聚焦时响应）。 */
+    private boolean wheelEnabled = true;
+
+    /**
+     * 设置滚轮步进开关（II4）：聚焦时上滚=+step、下滚=-step（钳制语义同步进按钮）。
+     * 默认 true；未聚焦不响应（防误触）。
+     *
+     * @param enabled true 开启
+     */
+    public void setWheelEnabled(boolean enabled) { this.wheelEnabled = enabled; }
+
+    /** 滚轮步进开关当前状态。 */
+    public boolean isWheelEnabled() { return wheelEnabled; }
 
     /** 步进按钮宽度（px）。 */
     private static final int BTN_W = 32;
@@ -138,6 +151,15 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         add(minusBtn, BorderLayout.WEST);
         add(field, BorderLayout.CENTER);
         add(plusBtn, BorderLayout.EAST);
+        // II4 滚轮步进：聚焦时上滚+step/下滚-step
+        addMouseWheelListener(new java.awt.event.MouseWheelListener() {
+            /** 滚轮：聚焦 + 启用 + 开关开才响应。 */
+            @Override public void mouseWheelMoved(java.awt.event.MouseWheelEvent e) {
+                if (!wheelEnabled || !isEnabled() || !isFocusOwner()) return;
+                doStep(e.getWheelRotation() < 0);
+                e.consume();
+            }
+        });
         applyTier();
         // 输入框校验：失焦/回车时解析
         field.addActionListener(e -> commitText());

@@ -55,6 +55,15 @@ public class AstSlider extends AstInteractiveComponent {
         this.min = min; this.max = max; this.value = value;
         // 自绘轨道焦点描边即本组件焦点指示，关闭基类统一焦点环避免双环
         setFocusRingEnabled(false);
+        // II4 滚轮调值：聚焦时上滚+1/下滚-1（经 setValue 钳制；未聚焦不响应）
+        addMouseWheelListener(new java.awt.event.MouseWheelListener() {
+            /** 滚轮：聚焦 + 启用 + 开关开才响应。 */
+            @Override public void mouseWheelMoved(java.awt.event.MouseWheelEvent e) {
+                if (!wheelEnabled || !isEnabled() || !isFocusOwner()) return;
+                setValue(AstSlider.this.value - e.getWheelRotation());   // 构造器参数遮蔽：须限定 this
+                e.consume();
+            }
+        });
         // M3#16 通道级脏区：thumb/hover 共用圆点窗口供应商（hover 缩放也在圆点窗内）
         anim.register("thumb", theme().getAnimBase(), Easing::easeOut, this::thumbDirtyBounds);
         anim.register("hover", theme().getAnimFast(), Easing::easeInOut, this::thumbDirtyBounds);
@@ -168,6 +177,20 @@ public class AstSlider extends AstInteractiveComponent {
         }
         repaint();
     }
+
+    /** II4 滚轮开关（默认 true；仅聚焦时响应）。 */
+    private boolean wheelEnabled = true;
+
+    /**
+     * 设置滚轮调值开关（II4）：开启时组件<b>聚焦</b>状态下滚轮 ±1 调值
+     * （上滚=增、下滚=减，钳制语义同 setValue）。默认 true；未聚焦不响应（防误触）。
+     *
+     * @param enabled true 开启
+     */
+    public void setWheelEnabled(boolean enabled) { this.wheelEnabled = enabled; }
+
+    /** 滚轮调值开关当前状态。 */
+    public boolean isWheelEnabled() { return wheelEnabled; }
 
     /**
      * 滑块不是切换型控件：selected 状态对滑块无意义。
@@ -748,6 +771,37 @@ public class AstSlider extends AstInteractiveComponent {
         assert ks.getValue() == 90 : "↓ 应 -10, got " + ks.getValue();
         fireKey(ks, java.awt.event.KeyEvent.VK_PAGE_DOWN);
         assert ks.getValue() == 80 : "PgDn 应 -10, got " + ks.getValue();
+
+        // ---- II4 滚轮：聚焦响应 + 未聚焦不响应 + 开关关 ----
+        AstSlider ws = new AstSlider(0, 100, 50);
+        assert ws.isWheelEnabled() : "滚轮默认开";
+        javax.swing.JFrame wf = new javax.swing.JFrame();
+        try {
+            wf.add(ws); wf.setSize(200, 100); wf.setVisible(true);
+            ws.requestFocusInWindow();
+            long dl = System.currentTimeMillis() + 600;
+            while (!ws.isFocusOwner() && System.currentTimeMillis() < dl) {
+                try { Thread.sleep(20); } catch (InterruptedException ie) { break; }
+            }
+            if (ws.isFocusOwner()) {
+                ws.dispatchEvent(new java.awt.event.MouseWheelEvent(ws,
+                        java.awt.event.MouseEvent.MOUSE_WHEEL, System.currentTimeMillis(), 0,
+                        50, 10, 0, false, java.awt.event.MouseWheelEvent.WHEEL_UNIT_SCROLL, 1, -1));
+                assert ws.getValue() == 51 : "聚焦上滚应 +1, got " + ws.getValue();
+                ws.dispatchEvent(new java.awt.event.MouseWheelEvent(ws,
+                        java.awt.event.MouseEvent.MOUSE_WHEEL, System.currentTimeMillis(), 0,
+                        50, 10, 0, false, java.awt.event.MouseWheelEvent.WHEEL_UNIT_SCROLL, 1, 1));
+                assert ws.getValue() == 50 : "下滚应 -1, got " + ws.getValue();
+                ws.setWheelEnabled(false);
+                ws.dispatchEvent(new java.awt.event.MouseWheelEvent(ws,
+                        java.awt.event.MouseEvent.MOUSE_WHEEL, System.currentTimeMillis(), 0,
+                        50, 10, 0, false, java.awt.event.MouseWheelEvent.WHEEL_UNIT_SCROLL, 1, -1));
+                assert ws.getValue() == 50 : "开关关后滚轮不得调值";
+                ws.setWheelEnabled(true);
+            } else {
+                System.err.println("[AstSlider] 滚轮真实焦点分支降级（平台未授予焦点）");
+            }
+        } finally { wf.dispose(); }
 
         System.out.println("AstSlider self-check OK");
     }

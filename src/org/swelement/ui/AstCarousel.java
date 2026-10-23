@@ -125,6 +125,15 @@ public class AstCarousel extends AstInteractiveComponent {
         if (slides.isEmpty()) throw new IllegalArgumentException("slides must not be empty");
         for (SlidePainter s : slides) if (s == null) throw new IllegalArgumentException("slide must not be null");
         this.slides = new ArrayList<SlidePainter>(slides);
+        // II4 滚轮切换：聚焦时上滚 prev / 下滚 next
+        addMouseWheelListener(new java.awt.event.MouseWheelListener() {
+            /** 滚轮：聚焦 + 启用 + 开关开才响应。 */
+            @Override public void mouseWheelMoved(java.awt.event.MouseWheelEvent e) {
+                if (!wheelEnabled || !isEnabled() || !isFocusOwner()) return;
+                if (e.getWheelRotation() < 0) prev(); else next();
+                e.consume();
+            }
+        });
         addMouseListener(new java.awt.event.MouseAdapter() {
             @Override public void mouseEntered(java.awt.event.MouseEvent e) { hoverPaused = true; anim.goTo("arrow", 1f); }
             @Override public void mouseExited(java.awt.event.MouseEvent e) { hoverPaused = false; anim.goTo("arrow", 0f); }
@@ -389,6 +398,19 @@ public class AstCarousel extends AstInteractiveComponent {
      */
     /** 自检探针：当前页索引（current 私有）。 */
     int currentIndexForTest() { return current; }
+
+    /** II4 滚轮开关（默认 true；仅聚焦时响应）。 */
+    private boolean wheelEnabled = true;
+
+    /**
+     * 设置滚轮切换开关（II4）：聚焦时上滚=上一张、下滚=下一张。默认 true；未聚焦不响应。
+     *
+     * @param enabled true 开启
+     */
+    public void setWheelEnabled(boolean enabled) { this.wheelEnabled = enabled; }
+
+    /** 滚轮切换开关当前状态。 */
+    public boolean isWheelEnabled() { return wheelEnabled; }
 
     int dotIndexAt(int px, int py) {
         int w = getWidth();
