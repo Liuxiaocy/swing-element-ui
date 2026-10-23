@@ -901,6 +901,10 @@ public class ComponentShowcase {
         reg(CAT_OTHER, "AstCloseButton", AstMessages.get("demo.component.close-button"), AstMessages.get("demo.keywords.close-button"),
                 new Supplier<JComponent>() { public JComponent get() { return demoCloseButton(); } });
 
+        // ---------- 高级交互总览（2026-10-23 一期基座 + 二期组件族，spec advanced-interactions）----------
+        reg(CAT_OTHER, "AdvancedInteractions", AstMessages.get("demo.component.advint"), AstMessages.get("demo.keywords.advint"),
+                new Supplier<JComponent>() { public JComponent get() { return demoAdvancedInteractions(); } });
+
         // ---------- 聚合组件（组合层 composite 包；2026-09-30 demo 批）----------
         // AstFilterBar / DataLoader 无独立 Entry：FilterBar 经 AstCrudPage 演示节的
         // setFilterFields 声明接线真实实例化（TEXT/SELECT/DATE 三控件），DataLoader 经
@@ -6377,6 +6381,184 @@ public class ComponentShowcase {
             public void actionPerformed(java.awt.event.ActionEvent e) { action.run(); }
         });
         return b;
+    }
+
+    /**
+     * 高级交互总览页（2026-10-23）：一期基座（焦点环/焦点陷阱/延迟 token）与二期组件族
+     * （弹层元能力/方向键盘/滚轮/双击右键）的集中演示。六节：
+     * ①键盘焦点环 ②弹层元能力 ③批量选择 ④键盘与滚轮 ⑤行级交互 ⑥延迟与去抖。
+     */
+    private static JComponent demoAdvancedInteractions() {
+        final Theme t = ThemeManager.getCurrent();
+        JPanel p = new JPanel();
+        p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
+        p.setOpaque(false);
+        p.setBorder(new EmptyBorder(0, 0, Space.LG.resolve(t), 0));
+
+        // ---- ① 键盘焦点环（focus-visible）----
+        JPanel focusRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 4));
+        focusRow.setOpaque(false);
+        focusRow.add(new AstButton(AstMessages.get("demo.advint.btn-a"), AstButton.Type.PRIMARY, false));
+        focusRow.add(new AstButton(AstMessages.get("demo.advint.btn-b"), AstButton.Type.DEFAULT, false));
+        focusRow.add(new AstSwitch());
+        p.add(section(AstMessages.get("demo.advint.focus-title"),
+                lbl(AstMessages.get("demo.advint.focus-hint")), focusRow));
+
+        // ---- ② 弹层元能力（Dialog 遮罩关闭+拖动 / Drawer 拖宽）----
+        p.add(section(AstMessages.get("demo.advint.popup-title"),
+                row(null,
+                    trigger(AstMessages.get("demo.advint.dialog-btn"), new Runnable() { public void run() {
+                        if (frame == null) return;
+                        AstDialog.setDefaultDismissOnMaskClick(true);
+                        AstDialog.setDefaultDragEnabled(true);
+                        JPanel body = new JPanel(new BorderLayout());
+                        body.add(lbl(AstMessages.get("demo.advint.dialog-body")), BorderLayout.CENTER);
+                        AstDialog.show(frame, AstMessages.get("demo.advint.dialog-title"), body,
+                                new AstDialog.ResultCallback() {
+                                    public void onResult(int resultCode) {   // 关闭即还原全局默认（模态保守）
+                                        AstDialog.setDefaultDismissOnMaskClick(false);
+                                        AstDialog.setDefaultDragEnabled(false);
+                                    }
+                                });
+                    }}),
+                    trigger(AstMessages.get("demo.advint.drawer-btn"), new Runnable() { public void run() {
+                        if (frame == null) return;
+                        AstDrawer.setResizeEnabled(true);
+                        JPanel body = new JPanel(new BorderLayout());
+                        body.add(lbl(AstMessages.get("demo.advint.drawer-body")), BorderLayout.CENTER);
+                        AstDrawer.show(frame, AstDrawer.Direction.RIGHT,
+                                AstMessages.get("demo.advint.drawer-btn"), body, 360,
+                                new Runnable() { public void run() { AstDrawer.setResizeEnabled(false); } });
+                    }})),
+                lbl(AstMessages.get("demo.advint.dialog-tip"))));
+
+        // ---- ③ 批量选择（Select 全选行+标签折叠 / Transfer 三态全选头）----
+        AstSelect sel = new AstSelect(true, false);
+        for (String v : new String[]{"AOI-01", "AOI-02", "SPI-11", "SPI-12", "REFLOW-3", "TEST-4"}) {
+            sel.addOption(new AstSelect.Option(v, v));
+        }
+        sel.setSelectAllEnabled(true);
+        sel.setMaxTagCount(2);
+        sel.setPreferredSize(new Dimension(320, sel.getPreferredSize().height));
+        java.util.List<AstTransfer.Item> items = new java.util.ArrayList<AstTransfer.Item>();
+        items.add(new AstTransfer.Item("1", "CNC-500"));
+        items.add(new AstTransfer.Item("2", "CNC-800"));
+        items.add(new AstTransfer.Item("3", "EDM-200"));
+        items.add(new AstTransfer.Item("4", "WLM-100"));
+        AstTransfer tr = new AstTransfer(items);
+        tr.setSelectedKeys(java.util.Arrays.asList("2", "4"));
+        tr.setSelectAllEnabled(true);
+        tr.setPreferredSize(new Dimension(360, tr.getPreferredSize().height));
+        p.add(section(AstMessages.get("demo.advint.batch-title"),
+                lbl(AstMessages.get("demo.advint.batch-hint")), sel, tr));
+
+        // ---- ④ 键盘与滚轮（Slider/InputNumber/Rate/Steps/Carousel）----
+        JPanel kbdRow1 = new JPanel(new FlowLayout(FlowLayout.LEFT, 16, 4));
+        kbdRow1.setOpaque(false);
+        AstSlider slider = new AstSlider(0, 100, 40);
+        slider.setPreferredSize(new Dimension(220, slider.getPreferredSize().height));
+        kbdRow1.add(slider);
+        kbdRow1.add(new AstInputNumber(0, 100, 1, 40));
+        kbdRow1.add(new AstRate(5, false, 3f));
+        java.util.List<AstCarousel.SlidePainter> slides = new java.util.ArrayList<AstCarousel.SlidePainter>();
+        for (int i = 0; i < 3; i++) {
+            final int idx = i;
+            slides.add(new AstCarousel.SlidePainter() {
+                public void paint(Graphics2D g, int w, int h) {
+                    g.setColor(idx == 1 ? t.getPrimaryFillTint() : t.getFillBase());
+                    g.fillRect(0, 0, w, h);
+                    g.setColor(t.getTextPrimary());
+                    g.setFont(t.getFontTitle());
+                    String s = "Slide " + (idx + 1);
+                    java.awt.FontMetrics fm = g.getFontMetrics();
+                    g.drawString(s, (w - fm.stringWidth(s)) / 2, h / 2);
+                }
+            });
+        }
+        AstCarousel car = new AstCarousel(slides);
+        car.setPreferredSize(new Dimension(360, 140));
+        JPanel kbdRow2 = new JPanel(new FlowLayout(FlowLayout.LEFT, 16, 4));
+        kbdRow2.setOpaque(false);
+        kbdRow2.add(car);
+        kbdRow2.add(new AstSteps(java.util.Arrays.asList("AOI", "SPI", "REFLOW", "TEST")));
+        p.add(section(AstMessages.get("demo.advint.kbd-title"),
+                lbl(AstMessages.get("demo.advint.kbd-hint")), kbdRow1, kbdRow2));
+
+        // ---- ⑤ 行级交互（Tree/Table 双击 + 右键菜单）----
+        AstTree.TreeNode root = new AstTree.TreeNode("车间");
+        AstTree.TreeNode line1 = new AstTree.TreeNode("一期产线");
+        line1.addChild(new AstTree.TreeNode("CNC-500"));
+        line1.addChild(new AstTree.TreeNode("EDM-200"));
+        AstTree.TreeNode line2 = new AstTree.TreeNode("二期产线");
+        line2.addChild(new AstTree.TreeNode("WLM-100"));
+        root.addChild(line1);
+        root.addChild(line2);
+        AstTree tree = new AstTree(root);
+        tree.setPreferredSize(new Dimension(260, 180));
+        tree.setNodeDoubleClickListener(new java.util.function.Consumer<AstTree.TreeNode>() {
+            public void accept(AstTree.TreeNode n) {
+                if (frame != null) AstMessage.show(frame, AstMessage.MessageType.INFO,
+                        AstMessages.get("demo.advint.dbl-prefix") + n.label);
+            }
+        });
+        tree.setNodeContextMenuProvider(new java.util.function.Function<AstTree.TreeNode, AstContextMenu>() {
+            public AstContextMenu apply(AstTree.TreeNode n) {
+                AstContextMenu m = new AstContextMenu();
+                m.addItem(AstMessages.get("demo.advint.menu-ctx-view") + ": " + n.label, new Runnable() {
+                    public void run() { if (frame != null) AstMessage.show(frame, AstMessage.MessageType.INFO,
+                            AstMessages.get("demo.advint.menu-ctx-view") + ": " + n.label); }
+                });
+                return m;
+            }
+        });
+        AstTable tbl = new AstTable(new AstTable.Column[]{
+                new AstTable.Column("批次", 120), new AstTable.Column("状态", 100)});
+        tbl.addRow("LOT-2101", "加工中");
+        tbl.addRow("LOT-2102", "待检");
+        tbl.addRow("LOT-2103", "完工");
+        tbl.setPreferredSize(new Dimension(280, 140));
+        tbl.setRowDoubleClickListener(new java.util.function.Consumer<Integer>() {
+            public void accept(Integer row) {
+                if (frame != null) AstMessage.show(frame, AstMessage.MessageType.INFO,
+                        AstMessages.get("demo.advint.dbl-prefix") + "行 " + row);
+            }
+        });
+        tbl.setRowContextMenuProvider(new java.util.function.Function<Integer, AstContextMenu>() {
+            public AstContextMenu apply(Integer row) {
+                AstContextMenu m = new AstContextMenu();
+                m.addItem(AstMessages.get("demo.advint.menu-ctx-view") + " 行 " + row, new Runnable() {
+                    public void run() { if (frame != null) AstMessage.show(frame, AstMessage.MessageType.INFO,
+                            AstMessages.get("demo.advint.menu-ctx-view") + " 行 " + row); }
+                });
+                return m;
+            }
+        });
+        p.add(section(AstMessages.get("demo.advint.row-title"),
+                lbl(AstMessages.get("demo.advint.row-hint")),
+                row(null, tree, tbl)));
+
+        // ---- ⑥ 延迟与去抖（Menu 子菜单 hover 延迟 / SearchInput 实时搜索）----
+        AstMenu menu = new AstMenu();
+        menu.addMenuItem("文件", null);
+        menu.addSubMenu("编辑", new String[]{"复制", "粘贴"}, new Runnable[]{null, null});
+        menu.setPreferredSize(new Dimension(180, menu.getPreferredSize().height));
+        final JLabel echo = lbl(AstMessages.get("demo.advint.echo-prefix"));
+        AstSearchInput si = new AstSearchInput();
+        si.setLiveSearchEnabled(true);
+        si.setPreferredSize(new Dimension(240, si.getPreferredSize().height));
+        si.setSearchListener(new java.util.function.Consumer<String>() {
+            public void accept(String text) {
+                echo.setText(AstMessages.get("demo.advint.echo-prefix") + text);
+            }
+        });
+        JPanel delayRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 16, 4));
+        delayRow.setOpaque(false);
+        delayRow.add(menu);
+        delayRow.add(si);
+        delayRow.add(echo);
+        p.add(section(AstMessages.get("demo.advint.delay-title"),
+                lbl(AstMessages.get("demo.advint.delay-hint")), delayRow));
+        return p;
     }
 
     private static JComponent demoMessage() {
