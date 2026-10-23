@@ -16,6 +16,7 @@ import java.awt.event.ActionListener;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseListener;
+import java.awt.event.MouseMotionAdapter;
 import java.awt.geom.Line2D;
 import java.awt.geom.RoundRectangle2D;
 
@@ -45,6 +46,20 @@ public class AstDrawer {
     private static final String CARD_KEY = AstDrawer.class.getName() + ".card";
     /** resize 重排监听器挂载键（复用 GlassPane 上成对摘除）。 */
     private static final String RESIZE_LISTENER_KEY = AstDrawer.class.getName() + ".resizeListener";
+    /** II1 边缘拖宽全局开关（默认 false；AstDrawer 为静态 API 组件，配置亦静态）。 */
+    private static boolean resizeEnabled = false;
+
+    /**
+     * 设置「边缘拖宽」全局开关（II1 弹层元能力）。开启后抽屉朝内容一侧的边缘 4px
+     * 命中区可拖拽调整宽/高（钳制 [240/160, 宿主 60%]，与 placeIn 同口径）。
+     * 默认 false。
+     *
+     * @param v true 开启
+     */
+    public static void setResizeEnabled(boolean v) { resizeEnabled = v; }
+
+    /** 「边缘拖宽」当前全局开关。 */
+    public static boolean isResizeEnabled() { return resizeEnabled; }
 
     /**
      * 以默认尺寸显示抽屉（无关闭回调）。
@@ -235,6 +250,80 @@ public class AstDrawer {
             slide = new Animator(theme().getAnimBase(), new Easing() { public float apply(float t) { return Easing.easeInOut(t); }},
                 new Animator.Listener() { public void update(float v) { progress = v; repositionOffscreen(); repaint(); }});
             buildLayout();
+            installResizeEdge();
+        }
+
+        /**
+         * II1 边缘拖宽：朝内容一侧的边缘 4px 命中区（resize 光标 + 拖拽改 placedW/H，
+         * 钳制与 {@link #placeIn} 同口径；全程按玻璃区当前尺寸锚定贴边侧）。
+         * 全局开关 {@link AstDrawer#isResizeEnabled()} 关闭时不安装任何监听（零行为变化）。
+         */
+        private void installResizeEdge() {
+            if (!AstDrawer.isResizeEnabled()) return;
+            final int EDGE = 4;
+            final int[] startDim = {0};
+            final int[] startPx = {0}, startPy = {0};
+            addMouseListener(new MouseAdapter() {
+                /** 按下：命中内缘条时记录起始尺寸与坐标。 */
+                @Override public void mousePressed(MouseEvent e) {
+                    if (!SwingUtilities.isLeftMouseButton(e)) return;
+                    boolean horiz = (dir == Direction.LEFT || dir == Direction.RIGHT);
+                    boolean onEdge = horiz
+                            ? (dir == Direction.RIGHT ? e.getX() <= EDGE : e.getX() >= getWidth() - EDGE)
+                            : (dir == Direction.BOTTOM ? e.getY() <= EDGE : e.getY() >= getHeight() - EDGE);
+                    if (!onEdge) return;
+                    startDim[0] = horiz ? placedW : placedH;
+                    startPx[0] = e.getX();
+                    startPy[0] = e.getY();
+                }
+            });
+            addMouseMotionListener(new MouseMotionAdapter() {
+                /** 移动：内缘条上换 resize 光标（离开恢复默认）。 */
+                @Override public void mouseMoved(MouseEvent e) {
+                    boolean horiz = (dir == Direction.LEFT || dir == Direction.RIGHT);
+                    boolean onEdge = horiz
+                            ? (dir == Direction.RIGHT ? e.getX() <= EDGE : e.getX() >= getWidth() - EDGE)
+                            : (dir == Direction.BOTTOM ? e.getY() <= EDGE : e.getY() >= getHeight() - EDGE);
+                    Cursor want = onEdge ? resizeCursor() : Cursor.getDefaultCursor();
+                    if (getCursor() != want) setCursor(want);
+                }
+                /** 拖拽：按方向合成新尺寸并钳制，贴边侧锚点同步重算。 */
+                @Override public void mouseDragged(MouseEvent e) {
+                    boolean horiz = (dir == Direction.LEFT || dir == Direction.RIGHT);
+                    Container glass = getParent();
+                    if (glass == null) return;
+                    int dim;
+                    if (horiz) {
+                        int raw = dir == Direction.RIGHT ? startDim[0] + (startPx[0] - e.getX())
+                                                         : startDim[0] + (e.getX() - startPx[0]);
+                        dim = Math.max(240, Math.min(raw, Math.round(glass.getWidth() * 0.6f)));
+                        placedW = dim;
+                        placedX = dir == Direction.RIGHT ? glass.getWidth() - placedW : 0;
+                        placedH = glass.getHeight();
+                    } else {
+                        int raw = dir == Direction.BOTTOM ? startDim[0] + (startPy[0] - e.getY())
+                                                           : startDim[0] + (e.getY() - startPy[0]);
+                        dim = Math.max(160, Math.min(raw, Math.round(glass.getHeight() * 0.6f)));
+                        placedH = dim;
+                        placedY = dir == Direction.BOTTOM ? glass.getHeight() - placedH : 0;
+                        placedW = glass.getWidth();
+                    }
+                    repositionOffscreen();
+                    setSize(placedW, placedH);
+                    revalidate();
+                    repaint();
+                }
+            });
+        }
+
+        /** 拖宽光标（按内缘朝向）。 */
+        private Cursor resizeCursor() {
+            switch (dir) {
+                case RIGHT: return Cursor.getPredefinedCursor(Cursor.W_RESIZE_CURSOR);
+                case LEFT:  return Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR);
+                case TOP:   return Cursor.getPredefinedCursor(Cursor.S_RESIZE_CURSOR);
+                default:    return Cursor.getPredefinedCursor(Cursor.N_RESIZE_CURSOR);
+            }
         }
 
         /**
@@ -558,6 +647,52 @@ public class AstDrawer {
             }});
             if (err[0] == null) Thread.sleep(280); // 等待 slide-out 动画完成（240ms）
             if (err[0] == null) assert closed[0] : "onClosed 回调执行";
+
+            // ---- II1 边缘拖宽：默认关 → 开启后内缘拖拽 +100 拖宽并贴右缘锚定 ----
+            assert !AstDrawer.isResizeEnabled() : "边缘拖宽默认关";
+            AstDrawer.setResizeEnabled(true);
+            closed[0] = false;
+            cardHolder[0] = null;
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    AstDrawer.show(jfHolder[0], Direction.RIGHT, "拖宽", new JLabel("rw"), 360, null);
+                } catch (Throwable t) { err[0] = t; }
+            }});
+            if (err[0] == null) Thread.sleep(280);   // 滑入完成
+            final Throwable[] rwErr = {null};
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    Container c = (Container) jfHolder[0].getGlassPane();
+                    DrawerPanel rw = null;
+                    for (int i = 0; i < c.getComponentCount(); i++) {
+                        if (c.getComponent(i) instanceof DrawerPanel) { rw = (DrawerPanel) c.getComponent(i); break; }
+                    }
+                    assert rw != null : "拖宽测试抽屉卡应挂载";
+                    assert rw.placedW == 360 : "初始宽应为 360, got " + rw.placedW;
+                    long now = System.currentTimeMillis();
+                    int midY = Math.max(1, rw.getHeight() / 2);
+                    rw.dispatchEvent(new MouseEvent(rw, MouseEvent.MOUSE_PRESSED, now,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 2, midY, 1, false, MouseEvent.BUTTON1));
+                    rw.dispatchEvent(new MouseEvent(rw, MouseEvent.MOUSE_DRAGGED, now + 20,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, -98, midY, 0, false));
+                    rw.dispatchEvent(new MouseEvent(rw, MouseEvent.MOUSE_RELEASED, now + 40, 0,
+                            -98, midY, 1, false, MouseEvent.BUTTON1));
+                    assert rw.placedW == 460 : "拖拽 +100 后宽应为 460, got " + rw.placedW;
+                    assert rw.getWidth() == 460 : "bounds 宽应同步 460, got " + rw.getWidth();
+                    assert rw.getX() == c.getWidth() - 460 : "右缘锚定应贴边, got x=" + rw.getX();
+                } catch (Throwable t) { rwErr[0] = t; }
+            }});
+            if (rwErr[0] != null) throw new RuntimeException(rwErr[0]);
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    for (int i = 0; i < ((Container) jfHolder[0].getGlassPane()).getComponentCount(); i++) {
+                        Component ch = ((Container) jfHolder[0].getGlassPane()).getComponent(i);
+                        if (ch instanceof DrawerPanel) { ((DrawerPanel) ch).close(); break; }
+                    }
+                } catch (Throwable t) { err[0] = t; }
+            }});
+            if (err[0] == null) Thread.sleep(280);
+            AstDrawer.setResizeEnabled(false);   // 现场恢复
             // 3) 替换测试：先开 LEFT（带 onClosed），再用 TOP 替换 → LEFT 的 onClosed 应触发
             closed[0] = false;
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {

@@ -32,6 +32,32 @@ public class AstDialog {
     public static final int RESULT_CANCEL = 2;
     private static final String GP_KEY = AstDialog.class.getName() + ".gp";
     private static final String CARD_KEY = AstDialog.class.getName() + ".card";
+    /** II1 默认点遮罩关闭（模态保守：默认 false，业务侧显式开启）。 */
+    private static boolean defaultDismissOnMaskClick = false;
+    /** II1 默认标题栏拖动卡片（默认 false）。 */
+    private static boolean defaultDragEnabled = false;
+
+    /**
+     * 设置「点击遮罩关闭」全局默认（II1 弹层元能力；Element close-on-click-modal 对应物）。
+     * 开启后点击卡片外的遮罩区等价取消（RESULT_CANCEL）。默认 false（模态防误触）。
+     *
+     * @param v true 开启
+     */
+    public static void setDefaultDismissOnMaskClick(boolean v) { defaultDismissOnMaskClick = v; }
+
+    /** 「点击遮罩关闭」当前全局默认。 */
+    public static boolean isDefaultDismissOnMaskClick() { return defaultDismissOnMaskClick; }
+
+    /**
+     * 设置「标题栏拖动卡片」全局默认（II1）。开启后可按住标题栏拖动卡片在遮罩区内移动
+     * （clamp 在玻璃区内，不脱出宿主窗口）。默认 false。
+     *
+     * @param v true 开启
+     */
+    public static void setDefaultDragEnabled(boolean v) { defaultDragEnabled = v; }
+
+    /** 「标题栏拖动卡片」当前全局默认。 */
+    public static boolean isDefaultDragEnabled() { return defaultDragEnabled; }
 
     /**
      * 对话框结果回调接口。用户点击按钮或关闭对话框时触发。
@@ -94,9 +120,13 @@ public class AstDialog {
         final JComponent[] cardHolder = new JComponent[1];
         // I2 焦点陷阱：Tab/Shift-Tab 循环限定卡片子树内，初始焦点=确认按钮；卡片关闭时卸载
         final ModalFocusTrap[] trapHolder = new ModalFocusTrap[1];
+        // II1 点遮罩关闭监听（默认关；挂在 gp 上、落点在卡外才触发，onClosed 成对摘除）
+        final boolean maskDismiss = defaultDismissOnMaskClick;
+        final java.awt.event.MouseListener[] maskListenerHolder = new java.awt.event.MouseListener[1];
         final JComponent card = makeCard(title, okText, cancelText, body, cb, new Runnable() { public void run() {
             // Called once card fade exits; remove from glass pane + deactivate modal glass
             if (trapHolder[0] != null) { trapHolder[0].uninstall(); trapHolder[0] = null; }
+            if (maskListenerHolder[0] != null) { gp.removeMouseListener(maskListenerHolder[0]); maskListenerHolder[0] = null; }
             gp.setActive(false);
             gp.remove(cardHolder[0]);
             rpc.getRootPane().putClientProperty(CARD_KEY, null);
@@ -130,6 +160,21 @@ public class AstDialog {
         dcp.startFadeIn();
         // I2 焦点陷阱：安装（初始焦点=确认按钮；二次 show 前卡经 finalizeCancel 同步卸载自己的陷阱）
         trapHolder[0] = ModalFocusTrap.install(card, owner, dcp.defaultFocusComponent());
+        // II1 点遮罩关闭：默认关；开启时落点在卡片 bounds 外 → 取消（GlassPane.processMouseEvent
+        // 的 consume 不影响监听器通知，AstDrawer maskCloser 同款）
+        if (maskDismiss) {
+            java.awt.event.MouseAdapter maskClick = new java.awt.event.MouseAdapter() {
+                @Override public void mousePressed(java.awt.event.MouseEvent e) {
+                    JComponent cur = cardHolder[0];
+                    if (cur instanceof DialogCardPanel && cur.getParent() == gp
+                            && !cur.getBounds().contains(e.getPoint())) {
+                        ((DialogCardPanel) cur).triggerCancel();
+                    }
+                }
+            };
+            maskListenerHolder[0] = maskClick;
+            gp.addMouseListener(maskClick);
+        }
         // Esc=取消（AntD Modal 对齐）：GlassPane 内置 Esc 通道（setEscapeAction——Toolkit
         // 级键监听，激活期窗口级生效，setActive(false) 自动清除）；Enter 装在卡片层
         // （见 installKeyBindings），不装窗口级——会劫持正文输入框的 Enter。
@@ -277,6 +322,32 @@ public class AstDialog {
             titleBar.setOpaque(false);
             titleBar.setLayout(null); // closeX 绝对定位
             titleBar.add(closeX);
+            // II1 标题栏拖动卡片（默认关；开启后 MOVE 光标 + 拖动改卡片 location，clamp 玻璃区内）
+            if (AstDialog.isDefaultDragEnabled()) {
+                titleBar.setCursor(Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR));
+                final Point[] dragOrigin = new Point[1];
+                titleBar.addMouseListener(new MouseAdapter() {
+                    /** 左键按下：记录拖动起点（相对标题栏坐标）。 */
+                    @Override public void mousePressed(MouseEvent e) {
+                        if (SwingUtilities.isLeftMouseButton(e)) dragOrigin[0] = e.getPoint();
+                    }
+                    /** 释放：结束拖动。 */
+                    @Override public void mouseReleased(MouseEvent e) { dragOrigin[0] = null; }
+                });
+                titleBar.addMouseMotionListener(new MouseMotionAdapter() {
+                    /** 拖动：卡片跟随指针位移，clamp 在玻璃（遮罩）区内不脱出宿主窗口。 */
+                    @Override public void mouseDragged(MouseEvent e) {
+                        if (dragOrigin[0] == null) return;
+                        Container glass = getParent();
+                        if (glass == null) return;
+                        int nx = getX() + e.getX() - dragOrigin[0].x;
+                        int ny = getY() + e.getY() - dragOrigin[0].y;
+                        nx = Math.max(0, Math.min(nx, glass.getWidth() - getWidth()));
+                        ny = Math.max(0, Math.min(ny, glass.getHeight() - getHeight()));
+                        setLocation(nx, ny);
+                    }
+                });
+            }
             add(titleBar, BorderLayout.NORTH);
 
             // Body: CENTER, padding 24 top/bottom, 24 left/right
@@ -737,6 +808,81 @@ public class AstDialog {
             assert jf.getFocusTraversalPolicy() == savedPolicy[0] : "关卡后 policy 应还原安装前引用";
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
+
+        // ---- II1 点遮罩关闭（默认关不误关 → 开启后点遮罩=取消）+ 标题栏拖动 ----
+        final int[] resII = {0};
+        // T8：默认关——点 (5,5)（卡外遮罩区）不关闭
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            AstDialog.show(jf, "T8", simpleBody(), new ResultCallback() { public void onResult(int rc) { resII[0] = rc; }});
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        try { Thread.sleep(260); } catch (InterruptedException ignore) {}
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            Component gp8 = jf.getGlassPane();
+            gp8.dispatchEvent(new MouseEvent(gp8, MouseEvent.MOUSE_PRESSED,
+                    System.currentTimeMillis(), 0, 5, 5, 1, false, MouseEvent.BUTTON1));
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        try { Thread.sleep(200); } catch (InterruptedException ignore) {}
+        assert resII[0] == 0 : "默认关时点遮罩不得关闭, got " + resII[0];
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            Component card8 = firstPanelChild((Container) jf.getGlassPane());
+            clickComponent(findChildByText((Container) card8, AstMessages.get("messagebox.button.ok")));
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        try { Thread.sleep(320); } catch (InterruptedException ignore) {}
+        assert resII[0] == RESULT_OK : "T8 正常确认应不受影响, got " + resII[0];
+        // T9：开启——点遮罩 = 取消
+        AstDialog.setDefaultDismissOnMaskClick(true);
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            AstDialog.show(jf, "T9", simpleBody(), new ResultCallback() { public void onResult(int rc) { resII[0] = rc; }});
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        try { Thread.sleep(260); } catch (InterruptedException ignore) {}
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            Component gp9 = jf.getGlassPane();
+            gp9.dispatchEvent(new MouseEvent(gp9, MouseEvent.MOUSE_PRESSED,
+                    System.currentTimeMillis(), 0, 5, 5, 1, false, MouseEvent.BUTTON1));
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        try { Thread.sleep(320); } catch (InterruptedException ignore) {}
+        assert resII[0] == RESULT_CANCEL : "开启后点遮罩应取消, got " + resII[0];
+        AstDialog.setDefaultDismissOnMaskClick(false);   // 现场恢复
+        // T10：拖动——开启后按住标题栏拖 (+40,+30)，卡片位移一致（窗口 800x600 卡居中不触 clamp）
+        AstDialog.setDefaultDragEnabled(true);
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            AstDialog.show(jf, "T10", simpleBody(), new ResultCallback() { public void onResult(int rc) { resII[0] = rc; }});
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        try { Thread.sleep(260); } catch (InterruptedException ignore) {}
+        final int[] beforeXY = {0, 0};
+        final Throwable[] dragErr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                Container card10 = (Container) firstPanelChild((Container) jf.getGlassPane());
+                beforeXY[0] = card10.getX(); beforeXY[1] = card10.getY();
+                Component tb = ((BorderLayout) card10.getLayout()).getLayoutComponent(BorderLayout.NORTH);
+                assert tb != null : "标题栏应存在";
+                long now = System.currentTimeMillis();
+                tb.dispatchEvent(new MouseEvent(tb, MouseEvent.MOUSE_PRESSED, now,
+                        java.awt.event.InputEvent.BUTTON1_DOWN_MASK, Math.max(1, tb.getWidth() / 2), 12, 1, false, MouseEvent.BUTTON1));
+                tb.dispatchEvent(new MouseEvent(tb, MouseEvent.MOUSE_DRAGGED, now + 20,
+                        java.awt.event.InputEvent.BUTTON1_DOWN_MASK, Math.max(1, tb.getWidth() / 2) + 40, 42, 0, false));
+                tb.dispatchEvent(new MouseEvent(tb, MouseEvent.MOUSE_RELEASED, now + 40, 0,
+                        Math.max(1, tb.getWidth() / 2) + 40, 42, 1, false, MouseEvent.BUTTON1));
+                int dx = card10.getX() - beforeXY[0], dy = card10.getY() - beforeXY[1];
+                assert dx == 40 && dy == 30 : "拖动位移应为 (+40,+30), got (" + dx + "," + dy + ")";
+            } catch (Throwable t) { dragErr[0] = t; }
+        }}); } catch (Throwable t) { dragErr[0] = t; }
+        if (dragErr[0] != null) throw new RuntimeException(dragErr[0]);
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            Container card10b = (Container) firstPanelChild((Container) jf.getGlassPane());
+            clickComponent(findChildByText(card10b, AstMessages.get("messagebox.button.ok")));
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        try { Thread.sleep(320); } catch (InterruptedException ignore) {}
+        assert resII[0] == RESULT_OK : "T10 确认应正常, got " + resII[0];
+        AstDialog.setDefaultDragEnabled(false);   // 现场恢复
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { jf.dispose(); }}); } catch (Throwable ignore) { }
 
         // ---- dark 分支（回归：卡片底/标题/正文曾硬编码白色，深色主题下白字白底不可见）----
