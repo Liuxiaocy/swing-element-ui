@@ -151,6 +151,14 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     };
     /** 多选标签区：换行流式布局（见 {@link TagsLayout}）。 */
     private final JPanel tagsPanel = new JPanel(new TagsLayout());
+    /** II1 全选行开关（仅多选生效；单选下设置静默无效，见 javadoc）。 */
+    private boolean selectAllEnabled = false;
+    /** II1 标签折叠上限（0=不折叠，默认 0=维持全量展示语义）。 */
+    private int maxTagCount = 0;
+    /** II1 折叠态：true=已点开全部标签（「收起」tag 可回折叠态）。 */
+    private boolean tagsExpanded = false;
+    /** II1 全选行（弹层 NORTH 固定行，不参与窗口化；仅 multiple && selectAllEnabled 可见）。 */
+    private final SelectAllRow selectAllRow = new SelectAllRow();
     private final JPanel center = new JPanel(new BorderLayout());
     private final AnimatedPopup popup = new AnimatedPopup();
     private final JPanel optionList = new JPanel();
@@ -361,6 +369,8 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         // 弹层内容区与边缘留白（Element Plus el-select-dropdown 为 padding: 6px 0，本库归档
         // 就近 token：6→spaceSm(8)，spec §9.3）：上下空白，选项文字不贴弹层边缘。左/右为 0 —— 选项行自带左内距。
         popup.getContent().setBorder(new EmptyBorder(theme().getSpaceSm(), 0, theme().getSpaceSm(), 0));
+        popup.getContent().add(selectAllRow, BorderLayout.NORTH);   // II1：默认不可见（refresh 按开关刷新）
+        selectAllRow.setVisible(false);
         popup.getContent().add(optionScroll, BorderLayout.CENTER);
         popup.setDismissListener(() -> {
             if (popupShown) {
@@ -1222,6 +1232,130 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         fireSelectionDiff(before);  // B2：点击/Enter 选中变化通知（同值重选 diff 为空 → 不触发）
     }
 
+    // ==================== II1 全选行 / 标签折叠 ====================
+
+    /**
+     * 设置多选全选行开关（II1）：开启后弹层顶部固定一行「全选 / 取消全选」——
+     * 未全选点击 = 选中当前筛选视图内全部选项；已全选点击 = 清空这些选项
+     * （SelectionListener 逐值通知，与单选/勾选同语义）。
+     * <p>仅多选生效：单选组件设置本开关静默无效（无批量语义）。</p>
+     *
+     * @param enabled true 开启全选行
+     */
+    public void setSelectAllEnabled(boolean enabled) {
+        this.selectAllEnabled = enabled;
+        refreshSelectAllBar();
+    }
+
+    /** 全选行开关当前状态。 */
+    public boolean isSelectAllEnabled() { return selectAllEnabled; }
+
+    /**
+     * 设置多选标签折叠上限（II1）：超出 {@code n} 个已选标签时折叠为 {@code +N}
+     * 标签（点击展开全部，「收起」标签回折叠态）。{@code 0}=不折叠（默认，
+     * 维持既有全量展示语义）。
+     *
+     * @param n 折叠上限（≥0）
+     * @throws IllegalArgumentException n &lt; 0
+     */
+    public void setMaxTagCount(int n) {
+        if (n < 0) throw new IllegalArgumentException("maxTagCount must be >= 0, got " + n);
+        this.maxTagCount = n;
+        this.tagsExpanded = false;
+        updateDisplay();
+    }
+
+    /** 标签折叠上限当前值。 */
+    public int getMaxTagCount() { return maxTagCount; }
+
+    /** 标签是否处于展开态（折叠场景下点过 +N）。 */
+    public boolean isTagsExpanded() { return tagsExpanded; }
+
+    /** 设置标签展开/折叠态（仅 maxTagCount&gt;0 且超出上限时有视觉差异）。 */
+    public void setTagsExpanded(boolean expanded) {
+        this.tagsExpanded = expanded;
+        updateDisplay();
+    }
+
+    /** 当前筛选视图内（entries 中的 Option）选项是否已全部选中（空集视为未全选）。 */
+    boolean allFilteredSelected() {
+        List<Option> view = filteredOptions();
+        if (view.isEmpty()) return false;
+        for (Option o : view) if (!selected.contains(o)) return false;
+        return true;
+    }
+
+    /**
+     * 当前筛选视图内的选项集合：直接从 options 现算（不依赖 entries——弹层未开时
+     * entries 可能是陈旧快照；matches 与 rebuildList 同一过滤口径，null/空=不过滤）。
+     */
+    private List<Option> filteredOptions() {
+        String f = (filterable && field != null) ? field.getText() : null;
+        List<Option> view = new ArrayList<Option>();
+        for (Option o : options) {
+            if (f != null && !f.isEmpty() && !matches(o.label, f)) continue;
+            view.add(o);
+        }
+        return view;
+    }
+
+    /**
+     * 全选/反选当前筛选视图：未全选 → 全选；已全选 → 清空该集。
+     * 批量写点（一次 rebuild/updateDisplay，选择通知逐值触发，与既有语义一致）。
+     * 包内可见（自检直驱，AstTree.toggleCheck 同先例口径）。
+     */
+    void toggleSelectAll() {
+        if (!multiple) return;
+        List<Option> before = selectionSnapshot();
+        List<Option> view = filteredOptions();
+        if (allFilteredSelected()) {
+            selected.removeAll(view);
+        } else {
+            for (Option o : view) if (!selected.contains(o)) selected.add(o);
+        }
+        if (popupShown) popup.suppressNextInvokerResizeRelocate(600);   // 高度可能变化（同 choose）
+        updateDisplay();
+        if (popupShown) rebuildList(filterable ? field.getText() : null, true);
+        repaint();
+        fireSelectionDiff(before);
+    }
+
+    /** 刷新全选行可见性/勾选态（updateDisplay 与 setSelectAllEnabled 的写点）。 */
+    private void refreshSelectAllBar() {
+        selectAllRow.setVisible(multiple && selectAllEnabled);
+        selectAllRow.repaint();
+    }
+
+    /** +N 折叠标签（点击展开全部；不带 ×）。 */
+    private AstTag createMoreTag(int hidden) {
+        AstTag tag = new AstTag(AstMessages.getFmt("select.moreTags", hidden), AstTag.Type.INFO, false);
+        tag.setEffect(AstTag.Effect.LIGHT);
+        tag.setSize(TIER_TAG[tier]);
+        tag.setEnabled(isEnabled());
+        tag.addMouseListener(new MouseAdapter() {
+            /** 点击折叠标签：展开全部已选标签（事件止于本组件，不上溯开弹层）。 */
+            @Override public void mousePressed(MouseEvent e) {
+                if (isEnabled()) setTagsExpanded(true);
+            }
+        });
+        return tag;
+    }
+
+    /** 「收起」标签（展开态点击回到折叠态；不带 ×）。 */
+    private AstTag createCollapseTag() {
+        AstTag tag = new AstTag(AstMessages.get("select.collapseTags"), AstTag.Type.INFO, false);
+        tag.setEffect(AstTag.Effect.LIGHT);
+        tag.setSize(TIER_TAG[tier]);
+        tag.setEnabled(isEnabled());
+        tag.addMouseListener(new MouseAdapter() {
+            /** 点击收起：回到折叠态。 */
+            @Override public void mousePressed(MouseEvent e) {
+                if (isEnabled()) setTagsExpanded(false);
+            }
+        });
+        return tag;
+    }
+
     /**
      * 重建显示区。
      * <p>
@@ -1234,7 +1368,16 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         if (multiple) {
             // 2026-10-04 需求：多选标签全量展示不折叠，宽度不足由 TagsLayout 换行
             // 成多行、组件高度随行数自适应（单行内保持档位高度垂直居中）
-            for (Option o : selected) tagsPanel.add(createTag(o));
+            int limit = (maxTagCount > 0 && !tagsExpanded) ? maxTagCount : Integer.MAX_VALUE;
+            int shown = 0;
+            for (Option o : selected) {
+                if (shown >= limit) break;          // II1 折叠：超出上限不渲染（+N 折叠 tag 承接）
+                tagsPanel.add(createTag(o));
+                shown++;
+            }
+            if (maxTagCount > 0 && selected.size() > maxTagCount) {
+                tagsPanel.add(tagsExpanded ? createCollapseTag() : createMoreTag(selected.size() - shown));
+            }
             if (filterable) tagsPanel.add(field);   // 输入框尾随标签流（换行参与）
             // a11y 最小语义（B4）：多选标签区 AccessibleName = 已选概要
             tagsPanel.getAccessibleContext().setAccessibleName(AstMessages.getFmt("select.selected.count", selected.size()));
@@ -1252,6 +1395,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         updateTriggerAccessibleName();
         tagsPanel.revalidate();
         tagsPanel.repaint();
+        refreshSelectAllBar();   // II1：选择变化刷新全选行勾选态/文案
         updateClear();
     }
 
@@ -1498,6 +1642,59 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     /**
      * 下拉选项行组件：支持 hover 高亮、选中态、禁用态。
      */
+    /**
+     * II1 全选行：弹层 NORTH 固定行（不参与窗口化渲染）。左勾选框（已全选画 √）+
+     * 「全选 / 取消全选」文案；hover 淡染与选项行同款视觉；点击（鼠标/键盘）切换批量选择。
+     */
+    private class SelectAllRow extends AstInteractiveComponent {
+        /** 构造全选行：手型光标（行高与选项行同档）。 */
+        SelectAllRow() {
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        }
+
+        /** 点击（含键盘 Space/Enter 的 doClick 路径）= 批量切换。 */
+        @Override protected void onActionPerformed() { toggleSelectAll(); }
+
+        /** 自检（基类抽象要求）：全选行墨色对 fillBlank 对比度 AA 断言。 */
+        @Override protected void selfCheck() {
+            assertContrast(theme().getPrimaryTextDeep(), theme().getFillBlank(), "AstSelect selectAll check");
+            assertContrast(theme().getTextRegular(), theme().getFillBlank(), "AstSelect selectAll label");
+        }
+
+        /** 首选尺寸：宽随触发框（下限 180），高与选项行同档。 */
+        @Override public Dimension getPreferredSize() {
+            return new Dimension(Math.max(180, AstSelect.this.getWidth()), ROW_H);
+        }
+
+        /** 绘制：hover 淡染底 + 勾选框（已全选 √，primaryTextDeep 对 fillBlank AA）+ 文案。 */
+        @Override protected void paintComponent(Graphics g) {
+            Graphics2D g2 = createGraphics(g);
+            float h = hoverProgress();
+            if (h > 0) {
+                g2.setColor(lerp(theme().getFillBlank(), theme().getFillBase(), h));
+                g2.fillRect(0, 0, getWidth(), getHeight());
+            }
+            Color ink = theme().getPrimaryTextDeep();
+            assertContrast(ink, theme().getFillBlank(), "AstSelect selectAll check");
+            g2.setColor(ink);
+            g2.setStroke(new BasicStroke(1.6f));
+            int bx = theme().getSpaceMd();
+            int by = (getHeight() - 14) / 2;
+            g2.draw(new java.awt.geom.RoundRectangle2D.Float(bx + 0.5f, by + 0.5f, 13, 13, 3, 3));
+            if (allFilteredSelected()) {
+                g2.drawLine(bx + 3, by + 7, bx + 6, by + 10);
+                g2.drawLine(bx + 6, by + 10, bx + 11, by + 3);
+            }
+            g2.setFont(theme().getFontBase());
+            g2.setColor(theme().getTextRegular());
+            assertContrast(theme().getTextRegular(), theme().getFillBlank(), "AstSelect selectAll label");
+            FontMetrics fm = g2.getFontMetrics();
+            g2.drawString(allFilteredSelected() ? AstMessages.get("select.deselectAll")
+                    : AstMessages.get("select.selectAll"), bx + 22, (getHeight() - fm.getHeight()) / 2 + fm.getAscent());
+            g2.dispose();
+        }
+    }
+
     private class OptionRow extends AstInteractiveComponent {
         private final Option option;
 
@@ -1769,6 +1966,54 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         assert "a,c".equals(ms.getFormValue()) : "AstSelect multi getFormValue, got " + ms.getFormValue();
         ms.setFormValue("");
         assert ms.getFormValue().isEmpty() : "AstSelect multi empty after setFormValue('')";
+
+        // --- II1 全选行 / 标签折叠 ---
+        {
+            AstSelect sa = new AstSelect(true, false);
+            for (String v : new String[]{"a", "b", "c", "d"}) sa.addOption(new Option(v, v));
+            assert !sa.isSelectAllEnabled() : "全选行默认关";
+            sa.setSelectAllEnabled(true);
+            assert sa.selectAllRow.isVisible() : "多选+开关开 → 全选行可见";
+            sa.setFormValue("a,b");
+            assert !sa.allFilteredSelected() : "部分选中应判未全选";
+            sa.toggleSelectAll();
+            assert "a,b,c,d".equals(sa.getFormValue()) : "未全选→全选, got " + sa.getFormValue();
+            assert sa.allFilteredSelected() : "全选后应判已全选";
+            sa.toggleSelectAll();
+            assert sa.getFormValue().isEmpty() : "已全选→清空, got " + sa.getFormValue();
+            // 单选静默无效
+            AstSelect ss1 = new AstSelect(new String[]{"x", "y"});
+            ss1.setSelectAllEnabled(true);
+            assert !ss1.selectAllRow.isVisible() : "单选下全选行不得可见（静默无效）";
+            ss1.toggleSelectAll();
+            assert ss1.getFormValue() == null || ss1.getFormValue().isEmpty() : "单选 toggleSelectAll 应空操作";
+        }
+        {
+            AstSelect mt2 = new AstSelect(true, false);
+            for (String v : new String[]{"a", "b", "c", "d", "e"}) mt2.addOption(new Option(v, v));
+            assert mt2.getMaxTagCount() == 0 : "maxTagCount 默认 0（不折叠）";
+            mt2.setFormValue("a,b,c,d,e");
+            assert mt2.tagsPanel.getComponentCount() == 5 : "默认不折叠应 5 标签, got " + mt2.tagsPanel.getComponentCount();
+            boolean neg = false;
+            try { mt2.setMaxTagCount(-1); } catch (IllegalArgumentException e) { neg = true; }
+            assert neg : "maxTagCount<0 应抛 IAE";
+            mt2.setMaxTagCount(2);
+            assert mt2.tagsPanel.getComponentCount() == 3 : "折叠后应 2 标签 + 1 折叠tag, got " + mt2.tagsPanel.getComponentCount();
+            Component moreTag = mt2.tagsPanel.getComponent(2);
+            assert moreTag instanceof AstTag && ((AstTag) moreTag).getText().equals(AstMessages.getFmt("select.moreTags", 3))
+                    : "折叠 tag 文案应为 +3, got " + ((moreTag instanceof AstTag) ? ((AstTag) moreTag).getText() : moreTag);
+            assert "a,b,c,d,e".equals(mt2.getFormValue()) : "折叠不得改选择";
+            // 点击 +N 展开：直接驱展开写点（mousePressed 依赖真实命中）
+            mt2.setTagsExpanded(true);
+            assert mt2.tagsPanel.getComponentCount() == 6 : "展开后应 5 标签 + 1 收起tag, got " + mt2.tagsPanel.getComponentCount();
+            Component collapseTag = mt2.tagsPanel.getComponent(5);
+            assert collapseTag instanceof AstTag && ((AstTag) collapseTag).getText().equals(AstMessages.get("select.collapseTags"))
+                    : "收起 tag 文案应为「收起」";
+            mt2.setTagsExpanded(false);
+            assert mt2.tagsPanel.getComponentCount() == 3 : "收起后回到折叠态";
+            mt2.setMaxTagCount(0);
+            assert mt2.tagsPanel.getComponentCount() == 5 : "上限归零恢复全量展示";
+        }
 
         // --- M3-14 无障碍基础：触发框 AccessibleName 非空 + 选值联动更新 ---
         AstSelect a11yS = new AstSelect(new String[]{"甲", "乙"});

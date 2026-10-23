@@ -459,12 +459,19 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.form", "表单");
         DEFAULTS.put("demo.component.formdialog", "弹窗表单");
         DEFAULTS.put("demo.component.formdrawer", "抽屉表单");
+
         DEFAULTS.put("demo.component.record-list", "记录列表");
+
         DEFAULTS.put("demo.component.section-card", "区块卡");
+
         DEFAULTS.put("demo.component.desc-card", "描述卡");
+
         DEFAULTS.put("demo.component.approval", "审批视图");
+
         DEFAULTS.put("demo.component.andon", "安灯看板");
+
         DEFAULTS.put("demo.component.handover", "交接班日志");
+
         DEFAULTS.put("demo.component.iqc", "来料检验");
         DEFAULTS.put("demo.component.formlist", "动态字段组");
         DEFAULTS.put("demo.component.funnel", "漏斗图");
@@ -988,11 +995,17 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.formdialog", "form dialog 弹窗表单 校验 提交 异步 回填 保窗");
         DEFAULTS.put("demo.keywords.formdrawer", "form drawer DrawerForm 抽屉表单 抽屉 滑出 编辑 校验 Esc setWidth setAsync");
         DEFAULTS.put("demo.keywords.iqc", "iqc 来料检验 抽检 检验项目 判定 让步接收 IqcItem passItem failItem submit suggestVerdict");
+
         DEFAULTS.put("demo.keywords.handover", "handover 交接班 班次 待办移交 确认 滚班 TodoItem HandoverEntry completeTodo confirm carried");
+
         DEFAULTS.put("demo.keywords.andon", "andon 安灯 呼叫 设备故障 质量异常 物料短缺 求助 响应 解决 升级 AndonCall respond resolve escalate statusFilter");
+
         DEFAULTS.put("demo.keywords.approval", "approval 审批 审批流 时间线 同意 驳回 退回 转交 报工审批 ApprovalRecord setStatus ActionListener");
+
         DEFAULTS.put("demo.keywords.desc-card", "desc card 描述卡 详情 键值 编辑 保存 ProDescriptions ItemSpec setEditing getValues SaveListener");
+
         DEFAULTS.put("demo.keywords.section-card", "section card 区块卡 折叠 页签 ProCard collapsible tabs loading setTabs setTabContent setCollapsible addExtra");
+
         DEFAULTS.put("demo.keywords.record-list", "record list 记录列表 行卡片 富行 勾选 全选 分页 RecordSpec setData setDataLoader ProList avatar tag actions");
         DEFAULTS.put("demo.keywords.formlist", "form list 动态字段组 联系方式 组 addGroup removeGroup getValues setValues GroupSpec 模板 序号");
         DEFAULTS.put("demo.keywords.funnel", "funnel chart 漏斗图 转化");
@@ -1415,26 +1428,47 @@ public final class AstMessages {
         DEFAULTS.put("demo.record-list.checked", "勾选回显");
         DEFAULTS.put("demo.record-list.checked-echo", "已勾选 {0} 条");
         DEFAULTS.put("demo.record-list.extra-t3", "T3 工位");
+
         DEFAULTS.put("demo.record-list.cross-page", "跨页选择");   // 批十一 V2：跨页勾选开关（demo 按钮）
+
         DEFAULTS.put("demo.section-card.section", "区块卡（ProCard 对应：可折叠 / 页签 / 加载覆盖——壳 AstCard + 体 AstTabs + 覆盖 AstSkeleton）");
+
         DEFAULTS.put("demo.section-card.hint", "内容模式互斥后设生效：setContent 单内容 / setTabs 页签（setTabContent 逐页装配）；折叠瞬时收缩（展开动画 V2 申报）；加载骨架循环仅加载期间运行");
+
         DEFAULTS.put("demo.section-card.title-stats", "产能统计");
+
         DEFAULTS.put("demo.section-card.tab-live", "实时");
+
         DEFAULTS.put("demo.section-card.tab-history", "历史");
+
         DEFAULTS.put("demo.section-card.live-row-1", "今日 12,864 件 · 达成率 96.4%");
+
         DEFAULTS.put("demo.section-card.live-row-2", "OEE 87.2% · 停机 23min");
+
         DEFAULTS.put("demo.section-card.history-row", "近 7 日趋势：↑3.1%（示意）");
+
         DEFAULTS.put("demo.section-card.toggle-loading", "切换加载");
+
         DEFAULTS.put("demo.desc-card.section", "描述卡（ProDescriptions 对应：键值 schema + 浏览↔编辑切换——浏览态 AstDescriptions / 编辑态 AstDynamicForm 必填校验白得）");
+
         DEFAULTS.put("demo.desc-card.hint", "「编辑」以当前值建表单；「保存」校验通过落值回浏览（失败留编辑态，错误行自带呈现）；保存成功经 SaveListener 通知回显；编辑控件 V1 恒文本框");
+
         DEFAULTS.put("demo.desc-card.title", "设备档案");
+
         DEFAULTS.put("demo.desc-card.f-no", "设备编号");
+
         DEFAULTS.put("demo.desc-card.f-owner", "负责人");
+
         DEFAULTS.put("demo.desc-card.owner", "王工");
+
         DEFAULTS.put("demo.desc-card.f-loc", "安装位置");
+
         DEFAULTS.put("demo.desc-card.f-date", "投运日期");
+
         DEFAULTS.put("demo.desc-card.saved-title", "已保存");
+
         DEFAULTS.put("demo.desc-card.saved", "已提交 {0} 项，浏览态已刷新");
+
         DEFAULTS.put("demo.affix.hint", "setColumnHeader(affix) = Swing 列头机制原生吸顶；bind(JScrollPane) 挂纵向监听——滚离顶部底缘投影线出现、回顶消失；未 bind 为静态条");
         DEFAULTS.put("demo.affix.section", "吸顶条（长滚动页顶部固定 · 滚动态投影暗示——AntD Affix 对齐）");
         DEFAULTS.put("demo.affix.sect", "段落");
@@ -1442,48 +1476,91 @@ public final class AstMessages {
         DEFAULTS.put("demo.anchor.section", "锚点导航（长滚动页目录 · 点击跳转 + 滚动联动高亮——AntD Anchor 对齐）");
         DEFAULTS.put("demo.anchor.sect", "段落");
         DEFAULTS.put("demo.approval.section", "审批视图（新场景：状态徽标 + 记录时间线〔五动作节点色〕+ 意见/同意/驳回实操——驳回空意见被门禁拦截红字提示）");
+
         DEFAULTS.put("demo.approval.hint", "操作区仅待审批态显示；点击后组件不自动改状态——业务在回调内 setStatus/setRecords（持久化归业务）；驳回必填意见可配 setRejectCommentRequired");
+
         DEFAULTS.put("demo.approval.title", "WO-2211 报工审批");
+
         DEFAULTS.put("demo.approval.actor-1", "张三");
+
         DEFAULTS.put("demo.approval.actor-2", "李四");
+
         DEFAULTS.put("demo.approval.actor-3", "王五");
+
         DEFAULTS.put("demo.approval.c1", "数量与工时凭证不符，退回补充");
+
         DEFAULTS.put("demo.approval.echo", "已记录：{0}");
+
         DEFAULTS.put("demo.andon.section", "安灯看板（新场景：统计头 + 呼叫行〔类型/状态双标签 + 行内响应/解决/升级〕——非法迁移拒绝、终态无钮；状态过滤视图）");
+
         DEFAULTS.put("demo.andon.hint", "流转矩阵：待响应→处理中/已升级；处理中→已解决/已升级；终态不可再迁移（API 返回 false 不回调）；统计头恒全量、过滤仅影响行视图");
+
         DEFAULTS.put("demo.andon.title", "一号产线 安灯");
+
         DEFAULTS.put("demo.andon.d1", "主轴异响，请求设备维修");
+
         DEFAULTS.put("demo.andon.d2", "外观批退率超阈值");
+
         DEFAULTS.put("demo.andon.changed", "呼叫状态变更");
+
         DEFAULTS.put("demo.andon.echo", "{0} → {1}");
+
         DEFAULTS.put("demo.andon.filter-open", "仅看待响应");
+
         DEFAULTS.put("demo.andon.filter-all", "看全部");
+
         DEFAULTS.put("demo.handover.section", "交接班日志（新场景：待办移交〔勾选即完成划线 + 第 N 班警示〕+ 交接记录〔班次流向 + 待确认行内确认 → 已确认落确认人〕）");
+
         DEFAULTS.put("demo.handover.hint", "合法流转仅两条：待办未完成→完成（API 或勾选）、记录待确认→已确认（默认接班人确认）；滚班由业务改 carried 重灌——组件只展示警示；空确认人/池外/重复流转均拒绝");
+
         DEFAULTS.put("demo.handover.title", "一号产线 交接班");
+
         DEFAULTS.put("demo.handover.shift-1", "早班 A");
+
         DEFAULTS.put("demo.handover.shift-2", "中班 B");
+
         DEFAULTS.put("demo.handover.shift-3", "夜班 C");
+
         DEFAULTS.put("demo.handover.t1", "3# 机换刀后首件检未完成");
+
         DEFAULTS.put("demo.handover.t2", "补录 WO-2210 报工");
+
         DEFAULTS.put("demo.handover.t3", "冷却液浓度复检");
+
         DEFAULTS.put("demo.handover.n1", "夜班巡检 2 次");
+
         DEFAULTS.put("demo.handover.n2", "AGV 充电桩 P2 故障，夜班先用 P3");
+
         DEFAULTS.put("demo.handover.confirmed", "交接已确认");
+
         DEFAULTS.put("demo.iqc.section", "来料检验（新场景：检验项目逐项判定可改判 + 结论建议实时 + 让步接收〔仅不合格可用〕+ 提交锁定）");
+
         DEFAULTS.put("demo.iqc.hint", "建议规则：有未判→待检 / 全合格→合格 / 任一不合格→不合格；让步仅挂在不合格结论（改判脱离自动关）；提交需全判，成功后全卡锁定、重灌 setItems 复位");
+
         DEFAULTS.put("demo.iqc.title", "IQC-20261006-01");
+
         DEFAULTS.put("demo.iqc.material", "轴承 6204ZZ");
+
         DEFAULTS.put("demo.iqc.batch", "B-2210");
+
         DEFAULTS.put("demo.iqc.supplier", "华东轴承");
+
         DEFAULTS.put("demo.iqc.i1", "外观");
+
         DEFAULTS.put("demo.iqc.i1s", "无锈蚀划伤");
+
         DEFAULTS.put("demo.iqc.i1m", "目测");
+
         DEFAULTS.put("demo.iqc.i2", "外径");
+
         DEFAULTS.put("demo.iqc.i2s", "φ20+0/-0.01");
+
         DEFAULTS.put("demo.iqc.i2m", "千分尺");
+
         DEFAULTS.put("demo.iqc.i3", "径向游隙");
+
         DEFAULTS.put("demo.iqc.i3s", "0.005-0.015");
+
         DEFAULTS.put("demo.iqc.submitted-title", "检验已提交");
         DEFAULTS.put("demo.skeleton.hint-kinds", "八型各一：TEXT(N) 文本条（AntD 100/100/60/60/30 收尾比）/ TITLE 标题条（50% 宽）/ AVATAR 单圆 / CARD 卡片壳 / IMAGE 图片块 / BUTTON 按钮块 / TABLE(N) 表头 + 斑马行 / LIST(N) 头像 + 双条；行数经 of(Kind, rows) 或 setRows 调整（AVATAR/IMAGE/BUTTON 不参与行数几何）");
         DEFAULTS.put("demo.skeleton.hint-anim", "动画双风格：SHIMMER 扫光带（默认，1500ms 周期）/ PULSE 呼吸（alpha 0.55↔1.0 往返）；setAnimated 总开关；宿主隐藏零帧驱动；setActive(false) 骨架↔内容 200ms 交叉淡化");
@@ -1900,50 +1977,95 @@ public final class AstMessages {
         DEFAULTS.put("formdialog.submit", "提交");
         DEFAULTS.put("formlist.add", "添加{0}");
         DEFAULTS.put("formlist.empty", "点击添加添加第一组");
+
         DEFAULTS.put("record-list.select-all", "全选");
+
         DEFAULTS.put("section-card.collapse", "折叠");   // 批十 AstSectionCard（ProCard 对应）：折叠钮文案双态
+
         DEFAULTS.put("section-card.expand", "展开");
+
         DEFAULTS.put("desc-card.edit", "编辑");   // 批十三 AstDescCard（ProDescriptions 对应）：编辑钮文案双态
+
         DEFAULTS.put("desc-card.save", "保存");
+
         DEFAULTS.put("desc-card.cancel", "取消");
+
         // 审批流（AstApprovalView，批十六）
+
         DEFAULTS.put("approval.status.pending", "待审批");
+
         DEFAULTS.put("approval.status.approved", "已通过");
+
         DEFAULTS.put("approval.status.rejected", "已驳回");
+
         DEFAULTS.put("approval.action.submitted", "提交");
+
         DEFAULTS.put("approval.action.approved", "通过");
+
         DEFAULTS.put("approval.action.rejected", "驳回");
+
         DEFAULTS.put("approval.action.returned", "退回");
+
         DEFAULTS.put("approval.action.transferred", "转交");
+
         DEFAULTS.put("approval.comment-label", "审批意见");
+
         DEFAULTS.put("approval.comment-required", "驳回时必须填写意见");
+
         DEFAULTS.put("approval.btn-approve", "同意");
+
         DEFAULTS.put("approval.btn-reject", "驳回");
+
         // 安灯呼叫（AstAndonBoard，批十七）
+
         DEFAULTS.put("andon.type.equipment", "设备故障");
+
         DEFAULTS.put("andon.type.quality", "质量异常");
+
         DEFAULTS.put("andon.type.material", "物料短缺");
+
         DEFAULTS.put("andon.type.help", "求助");
+
         DEFAULTS.put("andon.status.open", "待响应");
+
         DEFAULTS.put("andon.status.responding", "处理中");
+
         DEFAULTS.put("andon.status.resolved", "已解决");
+
         DEFAULTS.put("andon.status.escalated", "已升级");
+
         DEFAULTS.put("andon.btn-respond", "响应");
+
         DEFAULTS.put("andon.btn-resolve", "解决");
+
         DEFAULTS.put("andon.btn-escalate", "升级");
+
         DEFAULTS.put("andon.summary", "呼叫统计：待响应 {0} · 处理中 {1} · 已解决 {2} · 已升级 {3}");
+
         DEFAULTS.put("andon.responder-fmt", "响应人：{0}");
+
         DEFAULTS.put("andon.responder-default", "现场响应");   // 批二十复审：行内响应钮默认响应人（setCurrentUser 可注入真实用户）
+
         // 交接班（AstHandoverLog，批十八）
+
         DEFAULTS.put("handover.todo-section", "待办移交");
+
         DEFAULTS.put("handover.todo-empty", "无未完成待办");
+
         DEFAULTS.put("handover.carried-fmt", "第 {0} 班");
+
         DEFAULTS.put("handover.entry-section", "交接记录");
+
         DEFAULTS.put("handover.entry-empty", "暂无交接记录");
+
         DEFAULTS.put("handover.status-pending", "待确认");
+
         DEFAULTS.put("handover.status-confirmed", "已确认");
+
         DEFAULTS.put("handover.btn-confirm", "确认");
+
         DEFAULTS.put("handover.confirmed-by-fmt", "确认人：{0}");
+
         DEFAULTS.put("handover.open-count-fmt", "未完成 {0} 项");
         // 设备点检（AstChecklistCard，批二十九）
         DEFAULTS.put("checklist.btn-abnormal", "异常");
@@ -2014,6 +2136,10 @@ public final class AstMessages {
         DEFAULTS.put("scatter.size", "大小");
         DEFAULTS.put("select.no-match", "无匹配数据");
         DEFAULTS.put("select.selected.count", "已选 {0} 项");
+        DEFAULTS.put("select.collapseTags", "收起");
+        DEFAULTS.put("select.deselectAll", "取消全选");
+        DEFAULTS.put("select.moreTags", "+{0}");
+        DEFAULTS.put("select.selectAll", "全选");
         // 批七追加 P2（2026-10-05 AstSkeleton 骨架屏）：无障碍名（键前缀 skeleton.*）
         DEFAULTS.put("skeleton.accessible.name", "加载中");
         DEFAULTS.put("spc.mr.ucl", "MR 上限");
@@ -3465,6 +3591,7 @@ public final class AstMessages {
         for (String k : BATCH27_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 27 键三包应齐落, 缺失: " + k;
         }
+
         for (String k : BATCH28_KEYS) {
             assert base6.keySet().contains(k) : "i18n 批 28 键三包应齐落, 缺失: " + k;
         }
@@ -3658,6 +3785,7 @@ public final class AstMessages {
         for (String k : BATCH27_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 27 键不得为空串: " + k;
         }
+
         for (String k : BATCH28_KEYS) {
             assert !en6.getString(k).isEmpty() : "en 包批 28 键不得为空串: " + k;
         }
