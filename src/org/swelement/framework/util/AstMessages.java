@@ -2206,6 +2206,7 @@ public final class AstMessages {
         DEFAULTS.put("transfer.empty", "无数据");
         DEFAULTS.put("transfer.title.left", "列表");
         DEFAULTS.put("transfer.title.right", "已选");
+        DEFAULTS.put("transfer.selectAll", "全选");
         DEFAULTS.put("tree-select.filter-hint", "输入关键词过滤");
         DEFAULTS.put("upload.accessible.name", "附件上传：{0} 个条目");
         DEFAULTS.put("upload.canceled", "已取消");

@@ -72,6 +72,12 @@ public class AstTransfer extends AstContainerComponent {
     private JList<String> leftList, rightList;
     private DefaultListModel<String> leftModel, rightModel;
     private JLabel leftCount, rightCount;
+    /** II1 面板级全选开关（默认关）。 */
+    private boolean selectAllEnabled = false;
+    /** II1 左右面板标题栏三态全选框（makeHeader 装配，开关控制可见性）。 */
+    private AstTriStateCheckBox leftAllBox, rightAllBox;
+    /** 派生态回写防递归（refreshHeaderChecks 的 setState 会再触发 ItemListener）。 */
+    private boolean syncingAllBoxes;
     private JTextField leftSearch, rightSearch;
 
     // --- 尺寸档位（对齐 Element UI）---
@@ -368,6 +374,12 @@ public class AstTransfer extends AstContainerComponent {
         lbl.setBorder(new EmptyBorder(0, 0, theme().getSpaceSm(), 0)); // 归档：8→spaceSm（spec §9.3）
         h.add(lbl, BorderLayout.WEST);
         if (left) leftTitleLbl = lbl; else rightTitleLbl = lbl;
+        // II1 面板级三态全选框：无选/半选/全选（可见项口径，过滤时只作用于过滤结果）
+        AstTriStateCheckBox box = buildSelectAllBox(left);
+        box.setVisible(selectAllEnabled);
+        box.setToolTipText(AstMessages.get("transfer.selectAll"));
+        h.add(box, BorderLayout.EAST);
+        if (left) leftAllBox = box; else rightAllBox = box;
         return h;
     }
 
@@ -522,7 +534,91 @@ public class AstTransfer extends AstContainerComponent {
         }
         leftCount.setText(leftChecked.size() + " / " + leftTotal);
         rightCount.setText(rightChecked.size() + " / " + rightTotal);
+        refreshHeaderChecks();
     }
+
+    // ==================== II1 面板全选/反选 ====================
+
+    /**
+     * 构建面板标题栏三态全选框。点击语义（覆盖三态循环）：
+     * 进入 SELECTED → 勾选当前可见项全部；离开 SELECTED → 清除可见项勾选。
+     * 勾选集合变化后 refreshHeaderChecks 回写派生态（无选/半选/全选）。
+     *
+     * @param left true=左面板（备选），false=右面板（已选）
+     */
+    private AstTriStateCheckBox buildSelectAllBox(final boolean left) {
+        AstTriStateCheckBox box = new AstTriStateCheckBox();
+        box.addItemListener(new java.awt.event.ItemListener() {
+            /** 全选/取消：按点击方向批量改可见项勾选（syncing 期回写不响应）。 */
+            @Override public void itemStateChanged(java.awt.event.ItemEvent e) {
+                if (syncingAllBoxes) return;
+                syncingAllBoxes = true;
+                try {
+                    if (e.getStateChange() == java.awt.event.ItemEvent.SELECTED) {
+                        checkAllVisible(left);
+                    } else {
+                        uncheckAllVisible(left);
+                    }
+                    refreshModels();
+                    fireChange();
+                } finally {
+                    syncingAllBoxes = false;
+                }
+            }
+        });
+        return box;
+    }
+
+    /** 勾选面板当前可见项（过滤时只选过滤结果）。 */
+    void checkAllVisible(boolean left) {
+        DefaultListModel<String> m = left ? leftModel : rightModel;
+        java.util.Set<String> checked = left ? leftChecked : rightChecked;
+        for (int i = 0; i < m.size(); i++) checked.add(m.get(i));
+    }
+
+    /** 清除面板当前可见项的勾选。 */
+    void uncheckAllVisible(boolean left) {
+        DefaultListModel<String> m = left ? leftModel : rightModel;
+        java.util.Set<String> checked = left ? leftChecked : rightChecked;
+        for (int i = 0; i < m.size(); i++) checked.remove(m.get(i));
+    }
+
+    /** 由勾选/可见数量派生标题栏三态框状态（无选/半选/全选；回写期防递归）。 */
+    private void refreshHeaderChecks() {
+        if (leftAllBox == null || rightAllBox == null) return;
+        syncingAllBoxes = true;
+        try {
+            leftAllBox.setState(deriveAllState(leftChecked.size(), leftModel.size()));
+            rightAllBox.setState(deriveAllState(rightChecked.size(), rightModel.size()));
+        } finally {
+            syncingAllBoxes = false;
+        }
+    }
+
+    /** 派生态：0 选或无可见=UNSELECTED；全可见已选=SELECTED；其余=INDETERMINATE。 */
+    private static AstTriStateCheckBox.State deriveAllState(int checked, int visible) {
+        if (visible == 0 || checked == 0) return AstTriStateCheckBox.State.UNSELECTED;
+        if (checked >= visible) return AstTriStateCheckBox.State.SELECTED;
+        return AstTriStateCheckBox.State.INDETERMINATE;
+    }
+
+    /**
+     * 设置面板级全选开关（II1）：开启后两面板标题栏出现三态全选框
+     * （无选→点击全选可见项；全选→点击清空可见项；半选=部分勾选）。
+     * 默认 false。
+     *
+     * @param enabled true 开启
+     */
+    public void setSelectAllEnabled(boolean enabled) {
+        this.selectAllEnabled = enabled;
+        if (leftAllBox != null) leftAllBox.setVisible(enabled);
+        if (rightAllBox != null) rightAllBox.setVisible(enabled);
+        revalidate();
+        repaint();
+    }
+
+    /** 面板级全选开关当前状态。 */
+    public boolean isSelectAllEnabled() { return selectAllEnabled; }
 
     /** 触发变化监听器回调。 */
     private void fireChange() {
@@ -795,6 +891,25 @@ public class AstTransfer extends AstContainerComponent {
         assert !tf.getSelectedKeys().contains("1") : "moveLeft 后 1 不在右";
         assert tf.getSelectedKeys().contains("3");
         assert fired[0] == 2 : "changeListener 第二次 fired=" + fired[0];
+
+        // --- II1 面板全选/反选（三态头） ---
+        assert !tf.isSelectAllEnabled() : "面板全选默认关";
+        tf.setSelectAllEnabled(true);
+        assert tf.isSelectAllEnabled() && tf.leftAllBox.isVisible() && tf.rightAllBox.isVisible()
+                : "开启后两面板三态框应可见";
+        assert tf.leftAllBox.getState() == AstTriStateCheckBox.State.UNSELECTED : "初始应无选";
+        tf.checkAllVisible(true);
+        tf.refreshModels();
+        assert tf.leftChecked.size() == 2 : "左全选应勾 2 可见项(1 已移右后左余 2,3), got " + tf.leftChecked.size();
+        assert tf.leftAllBox.getState() == AstTriStateCheckBox.State.SELECTED : "全勾后应全选态";
+        tf.uncheckAllVisible(true);
+        tf.refreshModels();
+        assert tf.leftChecked.isEmpty() && tf.leftAllBox.getState() == AstTriStateCheckBox.State.UNSELECTED
+                : "清空后应无选态";
+        // 半选派生：勾 3 一项
+        tf.leftChecked.add("3");
+        tf.refreshModels();
+        assert tf.leftAllBox.getState() == AstTriStateCheckBox.State.INDETERMINATE : "部分勾选应半选态";
 
         // filterable 开关
         tf.setFilterable(true);
