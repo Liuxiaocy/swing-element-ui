@@ -56,6 +56,8 @@ public class AstRadio extends AstInteractiveComponent {
     @Override
     protected void initComponent() {
         super.initComponent();
+        // 自绘焦点描边即本组件焦点指示（S-3 锚定），关闭基类统一焦点环避免双环
+        setFocusRingEnabled(false);
         anim.register("dot", theme().getAnimBase(), Easing::easeOut);
         anim.register("border", theme().getAnimBase(), Easing::easeInOut);
         // 按钮态背景填充动画（未选中=浅底，选中=主色），与圆形态 dot/border 共存互不干扰

@@ -2,12 +2,19 @@ package org.swelement.framework;
 
 import org.swelement.core.AnimationManager;
 import org.swelement.core.Easing;
+import org.swelement.core.KeyboardInputSource;
+import org.swelement.core.theme.ThemeManager;
 
+import java.awt.Color;
 import java.awt.Cursor;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.awt.ItemSelectable;
+import java.awt.RenderingHints;
 import java.awt.event.*;
 import java.awt.event.ItemEvent;
 import java.awt.event.ItemListener;
+import java.awt.geom.RoundRectangle2D;
 import javax.swing.AbstractAction;
 import javax.swing.ActionMap;
 import javax.swing.InputMap;
@@ -51,6 +58,8 @@ public abstract class AstInteractiveComponent extends AstAbstractComponent
     private boolean selected = false;
     /** sticky 行为：鼠标按下标记（按下后移出再释放仍切换） */
     private boolean pressStarted = false;
+    /** 焦点环开关（focus-visible，2026-10-23 高级交互 I1），默认开。 */
+    private boolean focusRingEnabled = true;
     /** 选中状态监听器列表 */
     private final EventListenerList itemListenerList = new EventListenerList();
 
@@ -513,6 +522,95 @@ public abstract class AstInteractiveComponent extends AstAbstractComponent
         }
     }
 
+    // ==================== 焦点环（focus-visible，2026-10-23 高级交互 I1） ====================
+
+    /**
+     * 设置焦点环开关。
+     * <p>
+     * 开启时（默认），组件以<b>键盘</b>方式获得焦点后绘制统一焦点环：2px
+     * {@code theme().getFocusRing()} 色圆角描边（内侧，间隔 0.5px），透明度随 FOCUS
+     * 动画通道进度淡入（animBase 档）。鼠标点击获得的焦点<b>不画环</b>（focus-visible
+     * 语义——键盘用户需要看见焦点位置，鼠标用户已知焦点在何处）。
+     * <p>
+     * 命名按三族裁定：行为能力开关 → Enabled。
+     *
+     * @param enabled true 绘制键盘焦点环，false 关闭
+     */
+    public void setFocusRingEnabled(boolean enabled) {
+        this.focusRingEnabled = enabled;
+        repaint();
+    }
+
+    /**
+     * 查询焦点环开关状态。
+     *
+     * @return true 表示键盘焦点环开启
+     */
+    public boolean isFocusRingEnabled() {
+        return focusRingEnabled;
+    }
+
+    /**
+     * 焦点环圆角钩子：默认 {@code radiusBase+2}；圆形组件（circle 按钮等）覆写返回
+     * {@code Math.min(w,h)/2} 使环贴合外形。
+     *
+     * @return 圆角像素值
+     */
+    protected int focusRingArc() {
+        return theme().getRadiusBase() + 2;
+    }
+
+    /**
+     * 统一焦点环绘制（进度显式入参，供自检离屏直调）。
+     * <p>
+     * 2px 描边、边内 0.5px 起笔、圆角 {@link #focusRingArc()}、颜色
+     * {@code theme().getFocusRing()}（非文字部件 WCAG 1.4.11 ≥3:1，token 从严 ≈5.3:1）。
+     *
+     * @param g2       图形上下文（调用方负责 create/dispose）
+     * @param progress 淡入进度 [0,1]（通常传 {@link #focusProgress()}）
+     */
+    protected void paintFocusRing(Graphics2D g2, float progress) {
+        int w = getWidth(), h = getHeight();
+        if (w < 8 || h < 8 || progress <= 0.004f) return;
+        Color ring = theme().getFocusRing();
+        int alpha = Math.round(Math.max(0f, Math.min(1f, progress)) * 255);
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g2.setColor(new Color(ring.getRed(), ring.getGreen(), ring.getBlue(), alpha));
+        g2.setStroke(new java.awt.BasicStroke(2f));
+        float inset = 1.5f;   // 2px 描边占 0.5..2.5px 边内带
+        float arc = focusRingArc();
+        g2.draw(new RoundRectangle2D.Float(inset, inset, w - 2 * inset - 0.5f, h - 2 * inset - 0.5f, arc, arc));
+    }
+
+    /**
+     * 焦点环可见性判定（guarded 绘制入口）。
+     * <p>
+     * 三条件同时满足：开关开 + 本组件真实持有焦点 + 最近输入源为键盘
+     * （{@link KeyboardInputSource#isLastInputKeyboard()}，focus-visible）。
+     *
+     * @return true 时 {@link #paintBorder} 绘制焦点环
+     */
+    protected boolean isKeyboardFocusVisible() {
+        return focusRingEnabled && hasFocus() && KeyboardInputSource.isLastInputKeyboard();
+    }
+
+    /**
+     * 焦点环绘制挂点：JComponent.paint 流程固定回调（不受子类 paintComponent 影响，
+     * 位于内容之上）。子类经 setBorder 装配的边框由 super.paintBorder 保留
+     * （AstTreeSelect 等消费方）。
+     *
+     * @param g 图形上下文（组件坐标系）
+     */
+    @Override
+    protected void paintBorder(Graphics g) {
+        if (isKeyboardFocusVisible()) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            paintFocusRing(g2, focusProgress());
+            g2.dispose();
+        }
+        super.paintBorder(g);
+    }
+
     // ==================== 键盘可达性自检 ====================
 
     /**
@@ -571,5 +669,92 @@ public abstract class AstInteractiveComponent extends AstAbstractComponent
         target.doClick();
         assert actionFire[0] > before
                 : "[KEYBOARD FAIL " + where + "] doClick() 未触发动作钩子，键盘激活无效";
+    }
+
+    /**
+     * 焦点环自检断言（2026-10-23 高级交互 I1）。
+     * <p>
+     * 三层：①直绘像素（离屏 paintFocusRing progress=1，边带出现 focusRing 色、中心不变）
+     * ②无焦点不绘（isKeyboardFocusVisible()==false，paintBorder 零像素差）③真实焦点分支
+     * （可见 JFrame + 键盘源标记 + requestFocusInWindow；平台不给焦点时降级跳过——①②已覆盖
+     * 绘制与判定逻辑）。
+     *
+     * @param target 被测组件实例（将被临时 setSize(120,40) 离屏绘制）
+     * @param where  组件名，用于断言失败信息定位
+     */
+    protected void assertFocusRingBehavior(AstInteractiveComponent target, String where) {
+        target.setSize(120, 40);
+        target.setFocusRingEnabled(true);
+
+        // ① 直绘：progress=1 时边带出现环色（1px 边内采样），中心区不受影响
+        java.awt.image.BufferedImage with = new java.awt.image.BufferedImage(120, 40,
+                java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g2 = with.createGraphics();
+        try { target.paintFocusRing(g2, 1f); } finally { g2.dispose(); }
+        Color ring = ThemeManager.getCurrent().getFocusRing();
+        int edge = with.getRGB(1, 20);
+        int center = with.getRGB(60, 20);
+        int eDist = Math.abs(((edge >> 16) & 0xFF) - ring.getRed())
+                + Math.abs(((edge >> 8) & 0xFF) - ring.getGreen())
+                + Math.abs((edge & 0xFF) - ring.getBlue());
+        assert eDist <= 24 : "[FOCUSRING FAIL " + where + "] 边带像素应为 focusRing 色, got rgb="
+                + Integer.toHexString(edge) + " expect~" + Integer.toHexString(ring.getRGB());
+        assert ((center >>> 24) & 0xFF) == 0 : "[FOCUSRING FAIL " + where + "] 焦点环不得污染中心区";
+
+        // ② 无焦点不绘：isKeyboardFocusVisible 必为 false；paintBorder 与空白零像素差
+        KeyboardInputSource.markKeyboardInputForTest();   // 即使键盘源，无焦点也不得绘环
+        try {
+            assert !target.isKeyboardFocusVisible()
+                    : "[FOCUSRING FAIL " + where + "] 无焦点时不得判定可见";
+            assert !target.hasFocus();
+            java.awt.image.BufferedImage plain = new java.awt.image.BufferedImage(120, 40,
+                    java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D gp = plain.createGraphics();
+            try { target.paintBorder(gp); } finally { gp.dispose(); }
+            int p = plain.getRGB(1, 20);
+            assert ((p >>> 24) & 0xFF) == 0
+                    : "[FOCUSRING FAIL " + where + "] 无焦点 paintBorder 不得绘制环";
+        } finally {
+            KeyboardInputSource.markMouseInputForTest();  // 复位，不污染后续自检
+        }
+
+        // ③ 真实焦点分支（平台不给焦点则降级——Windows run-checks 正常可达）
+        javax.swing.JFrame probe = new javax.swing.JFrame();
+        try {
+            probe.setSize(200, 100);
+            probe.add(target);
+            probe.setVisible(true);
+            KeyboardInputSource.markKeyboardInputForTest();
+            target.requestFocusInWindow();
+            long deadline = System.currentTimeMillis() + 600;
+            while (!target.hasFocus() && System.currentTimeMillis() < deadline) {
+                try { Thread.sleep(20); } catch (InterruptedException ignore) { }
+            }
+            if (target.hasFocus()) {
+                try { Thread.sleep(320); } catch (InterruptedException ignore) { }   // FOCUS 淡入完成
+                assert target.isKeyboardFocusVisible()
+                        : "[FOCUSRING FAIL " + where + "] 键盘源+真实焦点应可见";
+                java.awt.image.BufferedImage shot = new java.awt.image.BufferedImage(120, 40,
+                        java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                Graphics2D gs = shot.createGraphics();
+                try { target.paintBorder(gs); } finally { gs.dispose(); }
+                int e2 = shot.getRGB(1, 20);
+                int e2Dist = Math.abs(((e2 >> 16) & 0xFF) - ring.getRed())
+                        + Math.abs(((e2 >> 8) & 0xFF) - ring.getGreen())
+                        + Math.abs((e2 & 0xFF) - ring.getBlue());
+                assert e2Dist <= 24 : "[FOCUSRING FAIL " + where + "] 真实焦点边带应为环色, got "
+                        + Integer.toHexString(e2);
+                // 鼠标源回落：同一焦点下切鼠标源，判定不可见
+                KeyboardInputSource.markMouseInputForTest();
+                assert !target.isKeyboardFocusVisible()
+                        : "[FOCUSRING FAIL " + where + "] 鼠标源不得显示焦点环";
+                KeyboardInputSource.markKeyboardInputForTest();
+            } else {
+                System.err.println("[FOCUSRING] " + where + " 真实焦点分支降级（平台未授予焦点）；①②已覆盖绘制与判定逻辑");
+            }
+        } finally {
+            KeyboardInputSource.markMouseInputForTest();
+            probe.dispose();
+        }
     }
 }

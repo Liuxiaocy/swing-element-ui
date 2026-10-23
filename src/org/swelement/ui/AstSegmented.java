@@ -127,6 +127,8 @@ public class AstSegmented extends AstInteractiveComponent {
     @Override
     protected void initComponent() {
         super.initComponent();
+        // 自绘焦点描边即本组件焦点指示（S-3 锚定），关闭基类统一焦点环避免双环
+        setFocusRingEnabled(false);
         // 排版：基准字号随主题 token
         setFont(theme().getFontBase());
         // hover 淡灰底动画：goTo 中断续接（快速划过多段速度连续、无闪回）

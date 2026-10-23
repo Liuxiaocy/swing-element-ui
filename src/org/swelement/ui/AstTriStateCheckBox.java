@@ -87,6 +87,8 @@ public class AstTriStateCheckBox extends AstInteractiveComponent {
     @Override
     protected void initComponent() {
         super.initComponent();
+        // 自绘焦点描边即本组件焦点指示（S-3 锚定），关闭基类统一焦点环避免双环
+        setFocusRingEnabled(false);
         anim.register("check", theme().getAnimFast(), Easing::easeInOut); // S-10：勾选微反馈=fast（原 180）
         anim.register("dash", theme().getAnimFast(), Easing::easeInOut);
     }

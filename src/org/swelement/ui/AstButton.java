@@ -231,6 +231,8 @@ public class AstButton extends AstInteractiveComponent {
     @Override
     protected void initComponent() {
         super.initComponent();
+        // 自绘焦点描边即本组件焦点指示（S-3 锚定），关闭基类统一焦点环避免双环
+        setFocusRingEnabled(false);
         anim.register("load", 800, Easing::linear);
     }
 

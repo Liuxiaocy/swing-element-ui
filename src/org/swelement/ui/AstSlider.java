@@ -53,6 +53,8 @@ public class AstSlider extends AstInteractiveComponent {
      */
     public AstSlider(int min, int max, int value) {
         this.min = min; this.max = max; this.value = value;
+        // 自绘轨道焦点描边即本组件焦点指示，关闭基类统一焦点环避免双环
+        setFocusRingEnabled(false);
         // M3#16 通道级脏区：thumb/hover 共用圆点窗口供应商（hover 缩放也在圆点窗内）
         anim.register("thumb", theme().getAnimBase(), Easing::easeOut, this::thumbDirtyBounds);
         anim.register("hover", theme().getAnimFast(), Easing::easeInOut, this::thumbDirtyBounds);

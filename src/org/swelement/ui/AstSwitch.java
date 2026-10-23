@@ -236,6 +236,8 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
      * 创建开关组件，初始状态为未选中。
      */
     public AstSwitch() {
+        // 自绘轨道焦点描边即本组件焦点指示（S-3 断言锚定），关闭基类统一焦点环避免双环
+        setFocusRingEnabled(false);
         updateAccessibleName();
     }
 
@@ -694,6 +696,8 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
         }
 
         assertKeyboardAccessible(this, "AstSwitch");
+        // 高级交互 I1：统一焦点环机制（本组件默认关环走自绘描边，机制经此断言仍全覆盖）
+        assertFocusRingBehavior(new AstSwitch(), "AstSwitch");
 
         // ===== S-3 焦点可见性（真实焦点路径）：窗口显示 + requestFocusInWindow → 轨道焦点描边 =====
         // 终审修复：JDK8 上合成 FocusEvent 会被 KeyboardFocusManager 吞掉（不派发给组件监听器），

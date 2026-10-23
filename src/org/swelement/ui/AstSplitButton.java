@@ -115,6 +115,8 @@ public class AstSplitButton extends AstInteractiveComponent {
     @Override
     protected void initComponent() {
         super.initComponent();
+        // 自绘焦点描边即本组件焦点指示（S-3 锚定），关闭基类统一焦点环避免双环
+        setFocusRingEnabled(false);
         setFont(theme().getFontBase());
         // hover / press 动画：goTo 中断续接（区间切换速度连续、无闪回）
         anim.register("hover", theme().getAnimFast(), Easing::easeInOut);
