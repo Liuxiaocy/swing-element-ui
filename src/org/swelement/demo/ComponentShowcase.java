@@ -2387,6 +2387,22 @@ public class ComponentShowcase {
         p.add(section(AstMessages.get("demo.search.no-button-section"),
                 row(null, noButton)
         ));
+        // ---- 高级交互（2026-10-23 二期）：实时去抖搜索（键入停顿约 0.2s 触发一次） ----
+        final JLabel advEcho = lbl(AstMessages.get("demo.advint.echo-prefix"));
+        AstSearchInput advSi = new AstSearchInput();
+        advSi.setLiveSearchEnabled(true);
+        advSi.setPreferredSize(new Dimension(240, advSi.getPreferredSize().height));
+        advSi.setSearchListener(new java.util.function.Consumer<String>() {
+            public void accept(String text) {
+                advEcho.setText(AstMessages.get("demo.advint.echo-prefix") + text);
+            }
+        });
+        JPanel advRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 0));
+        advRow.setOpaque(false);
+        advRow.add(advSi);
+        advRow.add(advEcho);
+        p.add(section(AstMessages.get("demo.search.advint-title"),
+                lbl(AstMessages.get("demo.search.advint-hint")), advRow));
         return p;
     }
 
@@ -2500,6 +2516,9 @@ public class ComponentShowcase {
         });
         p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.input-number.tip"),
                 row(null, liveNum, numEcho)));
+        // ---- 高级交互（2026-10-23 二期）提示节 ----
+        p.add(section(AstMessages.get("demo.input-number.advint-title"),
+                lbl(AstMessages.get("demo.input-number.advint-hint"))));
         return p;
     }
 
@@ -2562,6 +2581,16 @@ public class ComponentShowcase {
         p.add(section(AstMessages.get("demo.select.group-section"),
                 row(null, grouped, lbl(AstMessages.get("demo.select.group-hint")))
         ));
+        // ---- 高级交互（2026-10-23 二期）：多选全选行 + 标签折叠 ----
+        AstSelect advSel = new AstSelect(true, false);
+        for (String v : new String[]{"AOI-01", "AOI-02", "SPI-11", "SPI-12", "REFLOW-3", "TEST-4"}) {
+            advSel.addOption(new AstSelect.Option(v, v));
+        }
+        advSel.setSelectAllEnabled(true);
+        advSel.setMaxTagCount(2);
+        advSel.setPreferredSize(new Dimension(320, advSel.getPreferredSize().height));
+        p.add(section(AstMessages.get("demo.select.advint-title"),
+                lbl(AstMessages.get("demo.select.advint-hint")), advSel));
         return p;
     }
 
@@ -2831,6 +2860,9 @@ public class ComponentShowcase {
         });
         p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.slider.tip"),
                 row(null, fixed(liveSlider, 220, 36), sliderEcho)));
+        // ---- 高级交互（2026-10-23 二期）提示节 ----
+        p.add(section(AstMessages.get("demo.slider.advint-title"),
+                lbl(AstMessages.get("demo.slider.advint-hint"))));
         return p;
     }
 
@@ -2874,6 +2906,9 @@ public class ComponentShowcase {
         });
         p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.rate.tip"),
                 row(null, liveRate, rateEcho)));
+        // ---- 高级交互（2026-10-23 二期）提示节 ----
+        p.add(section(AstMessages.get("demo.rate.advint-title"),
+                lbl(AstMessages.get("demo.rate.advint-hint"))));
         return p;
     }
 
@@ -2924,6 +2959,9 @@ public class ComponentShowcase {
         p.add(section(AstMessages.get("demo.date-picker.range-section"),
                 row(null, rangeDp, rangeOn, lbl(AstMessages.get("demo.date-picker.range-hint")))
         ));
+        // ---- 高级交互（2026-10-23 二期）提示节 ----
+        p.add(section(AstMessages.get("demo.date-picker.advint-title"),
+                lbl(AstMessages.get("demo.date-picker.advint-hint"))));
         return p;
     }
 
@@ -3181,6 +3219,18 @@ public class ComponentShowcase {
         });
         p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.transfer.tip"),
                 row(null, liveTr, trEcho)));
+        // ---- 高级交互（2026-10-23 二期）：面板级三态全选头 ----------
+        java.util.List<AstTransfer.Item> advItems = new java.util.ArrayList<AstTransfer.Item>();
+        advItems.add(new AstTransfer.Item("a1", "CNC-500"));
+        advItems.add(new AstTransfer.Item("a2", "CNC-800"));
+        advItems.add(new AstTransfer.Item("a3", "EDM-200"));
+        advItems.add(new AstTransfer.Item("a4", "WLM-100"));
+        AstTransfer advTr = new AstTransfer(advItems);
+        advTr.setSelectedKeys(java.util.Arrays.asList("a2", "a4"));
+        advTr.setSelectAllEnabled(true);
+        advTr.setPreferredSize(new Dimension(340, advTr.getPreferredSize().height));
+        p.add(section(AstMessages.get("demo.transfer.advint-title"),
+                lbl(AstMessages.get("demo.transfer.advint-hint")), advTr));
         return p;
     }
 
@@ -3705,6 +3755,30 @@ public class ComponentShowcase {
         p.add(ShowcaseSections.themeCompare("AstTable", new Supplier<JComponent>() {
             public JComponent get() { return tableCompareUnit(); }
         }));
+        // ---- 高级交互（2026-10-23 二期）：行双击 + 行级右键菜单 ----------
+        AstTable advTbl = new AstTable(new AstTable.Column[]{
+                new AstTable.Column("批次", 110), new AstTable.Column("状态", 90)});
+        advTbl.addRow("LOT-3101", "加工中");
+        advTbl.addRow("LOT-3102", "待检");
+        advTbl.setPreferredSize(new Dimension(260, 110));
+        advTbl.setRowDoubleClickListener(new java.util.function.Consumer<Integer>() {
+            public void accept(Integer row) {
+                if (frame != null) AstMessage.show(frame, AstMessage.MessageType.INFO,
+                        AstMessages.get("demo.advint.dbl-prefix") + "行 " + row);
+            }
+        });
+        advTbl.setRowContextMenuProvider(new java.util.function.Function<Integer, AstContextMenu>() {
+            public AstContextMenu apply(Integer row) {
+                AstContextMenu m = new AstContextMenu();
+                m.addItem(AstMessages.get("demo.advint.menu-ctx-view") + " 行 " + row, new Runnable() {
+                    public void run() { if (frame != null) AstMessage.show(frame, AstMessage.MessageType.INFO,
+                            AstMessages.get("demo.advint.menu-ctx-view") + " 行 " + row); }
+                });
+                return m;
+            }
+        });
+        p.add(section(AstMessages.get("demo.table.advint-title"),
+                lbl(AstMessages.get("demo.table.advint-hint")), advTbl));
         return p;
     }
 
@@ -6111,6 +6185,9 @@ public class ComponentShowcase {
         p.add(ShowcaseSections.themeCompare("AstCarousel", new Supplier<JComponent>() {
             public JComponent get() { return carouselCompareUnit(); }
         }));
+        // ---- 高级交互（2026-10-23 二期）提示节 ----
+        p.add(section(AstMessages.get("demo.carousel.advint-title"),
+                lbl(AstMessages.get("demo.carousel.advint-hint"))));
         return p;
     }
 
@@ -6220,6 +6297,31 @@ public class ComponentShowcase {
         p.add(ShowcaseSections.themeCompare("AstTree", new Supplier<JComponent>() {
             public JComponent get() { return treeCompareUnit(); }
         }));
+        // ---- 高级交互（2026-10-23 二期）：节点双击 + 右键菜单 ----
+        AstTree.TreeNode advRoot = new AstTree.TreeNode("设备");
+        AstTree.TreeNode advG1 = new AstTree.TreeNode("CNC");
+        advG1.addChild(new AstTree.TreeNode("CNC-500"));
+        advRoot.addChild(advG1);
+        AstTree advTree = new AstTree(advRoot);
+        advTree.setPreferredSize(new Dimension(240, 130));
+        advTree.setNodeDoubleClickListener(new java.util.function.Consumer<AstTree.TreeNode>() {
+            public void accept(AstTree.TreeNode n) {
+                if (frame != null) AstMessage.show(frame, AstMessage.MessageType.INFO,
+                        AstMessages.get("demo.advint.dbl-prefix") + n.label);
+            }
+        });
+        advTree.setNodeContextMenuProvider(new java.util.function.Function<AstTree.TreeNode, AstContextMenu>() {
+            public AstContextMenu apply(AstTree.TreeNode n) {
+                AstContextMenu m = new AstContextMenu();
+                m.addItem(AstMessages.get("demo.advint.menu-ctx-view") + ": " + n.label, new Runnable() {
+                    public void run() { if (frame != null) AstMessage.show(frame, AstMessage.MessageType.INFO,
+                            AstMessages.get("demo.advint.menu-ctx-view") + ": " + n.label); }
+                });
+                return m;
+            }
+        });
+        p.add(section(AstMessages.get("demo.tree.advint-title"),
+                lbl(AstMessages.get("demo.tree.advint-hint")), advTree));
         return p;
     }
 
@@ -6746,6 +6848,23 @@ public class ComponentShowcase {
         p.add(ShowcaseSections.themeCompare("AstDialog", new Supplier<JComponent>() {
             public JComponent get() { return dialogCompareUnit(); }
         }));
+        // ---- 高级交互（2026-10-23 二期）：点遮罩关闭 + 标题栏拖动 ----------
+        p.add(section(AstMessages.get("demo.dialog.advint-title"),
+                row(null, trigger(AstMessages.get("demo.advint.dialog-btn"), new Runnable() { public void run() {
+                    if (frame == null) return;
+                    AstDialog.setDefaultDismissOnMaskClick(true);
+                    AstDialog.setDefaultDragEnabled(true);
+                    JPanel advBody = new JPanel(new BorderLayout());
+                    advBody.add(lbl(AstMessages.get("demo.advint.dialog-body")), BorderLayout.CENTER);
+                    AstDialog.show(frame, AstMessages.get("demo.advint.dialog-title"), advBody,
+                            new AstDialog.ResultCallback() {
+                                public void onResult(int resultCode) {   // 关闭即还原全局默认
+                                    AstDialog.setDefaultDismissOnMaskClick(false);
+                                    AstDialog.setDefaultDragEnabled(false);
+                                }
+                            });
+                }})),
+                lbl(AstMessages.get("demo.advint.dialog-tip"))));
         return p;
     }
 
@@ -6821,6 +6940,17 @@ public class ComponentShowcase {
         p.add(ShowcaseSections.themeCompare("AstDrawer", new Supplier<JComponent>() {
             public JComponent get() { return drawerCompareUnit(); }
         }));
+        // ---- 高级交互（2026-10-23 二期）：边缘拖宽 ----------
+        p.add(section(AstMessages.get("demo.drawer.advint-title"),
+                row(null, trigger(AstMessages.get("demo.advint.drawer-btn"), new Runnable() { public void run() {
+                    if (frame == null) return;
+                    AstDrawer.setResizeEnabled(true);
+                    JPanel advBody = new JPanel(new BorderLayout());
+                    advBody.add(lbl(AstMessages.get("demo.advint.drawer-body")), BorderLayout.CENTER);
+                    AstDrawer.show(frame, AstDrawer.Direction.RIGHT,
+                            AstMessages.get("demo.advint.drawer-btn"), advBody, 360,
+                            new Runnable() { public void run() { AstDrawer.setResizeEnabled(false); } });
+                }}))));
         return p;
     }
 
@@ -7177,6 +7307,9 @@ public class ComponentShowcase {
         p.add(ShowcaseSections.themeCompare("AstMenu", new Supplier<JComponent>() {
             public JComponent get() { return menuCompareUnit(); }
         }));
+        // ---- 高级交互（2026-10-23 二期）提示节 ----
+        p.add(section(AstMessages.get("demo.menu.advint-title"),
+                lbl(AstMessages.get("demo.menu.advint-hint"))));
         return p;
     }
 
@@ -7467,6 +7600,9 @@ public class ComponentShowcase {
         p.add(ShowcaseSections.themeCompare("AstSteps", new Supplier<JComponent>() {
             public JComponent get() { return stepsCompareUnit(); }
         }));
+        // ---- 高级交互（2026-10-23 二期）提示节 ----
+        p.add(section(AstMessages.get("demo.steps.advint-title"),
+                lbl(AstMessages.get("demo.steps.advint-hint"))));
         return p;
     }
 
