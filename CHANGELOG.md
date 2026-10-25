@@ -5,6 +5,10 @@
 ---
 
 ## [未发布]
+- **feat(ui): AstDatePicker 区间快捷选项（W1-2，spec 2026-10-26-w1-batch §A）**：区间弹层左侧快捷列——`setShortcuts(DateShortcut...)` 预设六工厂（today/yesterday/lastNDays/thisWeek/thisMonth/thisYear，文案走 i18n）+ `of(label, supplier)` 自定义；**点击时刻求值**（「近 7 天」相对点击日）、点击 = setDateRange + fire dateChangeListener（与手动选完区间同口径）+ 关闭弹层；null 数组/元素、lastNDays(n<1)、供给器坏返回全 IAE；空数组清空、仅区间模式渲染（单值静默忽略，V1 边界）。快捷项 hover 色与今日格同源（todayInk AA 派生）、语义名=文案（M3-14）；RangePanel 无快捷列时布局逐位不变。selfCheck 含 IAE 家族/弹层 3 项收集/点击 today 与近 7 天全链路 + REV-1 反向验证。
+- **feat(ui): AstBacktop 回顶按钮（W1-3，AntD BackTop 对齐）**：extends AstFloatButton（圆底/hover/点击分发/语义名全继承）+ 滚动状态机（bind 挂竖向 AdjustmentListener——AstAnchor 同款幂等范式；值 > 阈值浮现，默认 400 Element 同款）+ 平滑回顶（一次性 Animator animSlow+easeOut 逐帧插值，完成自释放，`isScrollAnimating()` 停点查询；setSmoothScrollEnabled(false) 直跳；未 bind 点击 no-op）。角位定位由宿主承担（FloatButton 哲学，demo 有 componentResized 实例）。selfCheck 真窗真实滚动条联动 + AwaitUtil 狗粮等值归零 + 停点断言 + REV-2 反向验证。四覆盖齐：backtop.md（121 篇）/README 行/Showcase 其他页（registry 121→122，MIN_REGISTRY 97→98）/build.bat+run-checks.bat 登记（195→196）。
+- **build(pom): U1 命名空间落地——groupId org.swelement → io.github.Liuxiaocy（Central 发布前置）**：用户裁定 GitHub 用户名 Liuxiaocy；Java 包名 org.swelement.* 与 Automatic-Module-Name 维持不变（包名≠坐标）；central 发布 profile 注释同步。Central 首发待用户侧：Portal 注册验证命名空间 + gpg + settings.xml（步骤见 decision-log U1）。
+- i18n 批 67：组件 7 键（datepicker.shortcut.* 六键 + backtop.tooltip）+ demo 6 键四源同步（脚本按排序位插入，CRLF 保真）。
 
 ## [1.6.0] —— 2026-10-26「高级交互 + Popconfirm」版本
 

@@ -61,6 +61,7 @@ public final class AstMessages {
         DEFAULTS.put("alarm.empty", "无报警");
         DEFAULTS.put("alarm.title", "报警");
         DEFAULTS.put("alarm.unacknowledged", "未确认 {0}");
+        DEFAULTS.put("backtop.tooltip", "回到顶部");
         DEFAULTS.put("boxplot.max", "最大值");
         DEFAULTS.put("boxplot.median", "中位数");
         DEFAULTS.put("boxplot.min", "最小值");
@@ -92,6 +93,12 @@ public final class AstMessages {
         DEFAULTS.put("controlchart.violation", "违规：{0}");
         DEFAULTS.put("datepicker.placeholder", "选择日期");
         DEFAULTS.put("datepicker.range.separator", "  至  ");
+        DEFAULTS.put("datepicker.shortcut.last-n-days", "近 {0} 天");
+        DEFAULTS.put("datepicker.shortcut.this-month", "本月");
+        DEFAULTS.put("datepicker.shortcut.this-week", "本周");
+        DEFAULTS.put("datepicker.shortcut.this-year", "本年");
+        DEFAULTS.put("datepicker.shortcut.today", "今天");
+        DEFAULTS.put("datepicker.shortcut.yesterday", "昨天");
         DEFAULTS.put("datepicker.today.hint", "点击今天: {0}");
         DEFAULTS.put("demo.alarm.ack-all", "全部确认");
         DEFAULTS.put("demo.alarm.acked", "已确认报警 #{0}（呼吸停止，条目保留在已确认组）");
@@ -117,6 +124,12 @@ public final class AstMessages {
         DEFAULTS.put("demo.alert.title-success", "成功提示");
         DEFAULTS.put("demo.alert.title-warning", "警告提示");
         DEFAULTS.put("demo.app.title", "Swing Element UI · 组件展示中心");
+        DEFAULTS.put("demo.backtop.hint", "滚动右侧文本区超过 400px 后按钮浮现，点击平滑回顶");
+        DEFAULTS.put("demo.backtop.section", "回顶按钮（绑定滚动容器 · 阈值 400px · 平滑回顶）");
+        DEFAULTS.put("demo.component.backtop", "回顶按钮");
+        DEFAULTS.put("demo.datepicker.shortcut-hint", "点快捷项即完成区间选择并关闭弹层");
+        DEFAULTS.put("demo.datepicker.shortcut-section", "区间选择 + 快捷选项（今天 / 近 7 天 / 近 30 天 / 本月）");
+        DEFAULTS.put("demo.keywords.backtop", "backtop 回顶 顶部 滚动");
         DEFAULTS.put("demo.select.advint-title", "多选增强（全选行 · 标签折叠）");
         DEFAULTS.put("demo.select.advint-hint", "下拉顶部「全选」行三态切换（未全选→全选、已全选→清空）；已选标签超过 2 个折叠为 +N（点击展开、「收起」回折叠）。");
         DEFAULTS.put("demo.transfer.advint-title", "面板级三态全选头");

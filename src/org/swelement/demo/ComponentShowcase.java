@@ -89,6 +89,7 @@ import org.swelement.ui.AstDropdown;
 import org.swelement.ui.AstDynamicForm;
 import org.swelement.ui.AstEmpty;
 import org.swelement.ui.AstPopconfirm;
+import org.swelement.ui.AstBacktop;
 import org.swelement.ui.AstFloatButton;
 import org.swelement.ui.AstFloatField;
 import org.swelement.ui.AstForm;
@@ -226,7 +227,7 @@ public class ComponentShowcase {
     // ==================== 注册表 ====================
 
     /** 注册表条目数下限（验收硬指标：≥ ui 包公开组件数）。 */
-    static final int MIN_REGISTRY = 97;
+    static final int MIN_REGISTRY = 98;
 
     /** 覆盖核对清单：ui 包全部公开组件（96 项 = 76 widget + 20 图表）。 */
     static final String[] EXPECTED_COMPONENTS = { "AstStatistic",
@@ -261,7 +262,7 @@ public class ComponentShowcase {
             // 导航（MES 扩展批：右键菜单 / 向导）
             "AstContextMenu", "AstWizard",
             // 其他
-            "AstEmpty", "AstCloseButton", "AstFloatButton",
+            "AstEmpty", "AstCloseButton", "AstFloatButton", "AstBacktop",
             // 图表组件（数据可视化 V4-V7；暗色图表批 T3 入册）
             "AstBarChart", "AstLineChart", "AstPieChart", "AstScatterChart", "AstRadarChart",
             "AstBoxPlotChart", "AstCandlestickChart", "AstWaterfallChart", "AstFunnel", "AstGauge", "AstBulletChart",
@@ -902,6 +903,9 @@ public class ComponentShowcase {
                 // 批四十六：悬浮按钮（AntD FloatButton 对齐）
         reg(CAT_OTHER, "AstFloatButton", AstMessages.get("demo.component.float-button"), AstMessages.get("demo.keywords.float-button"),
                 new Supplier<JComponent>() { public JComponent get() { return demoFloatButton(); } });
+        // W1-3：回顶按钮（AntD BackTop 对齐）
+        reg(CAT_OTHER, "AstBacktop", AstMessages.get("demo.component.backtop"), AstMessages.get("demo.keywords.backtop"),
+                new Supplier<JComponent>() { public JComponent get() { return demoBacktop(); } });
         reg(CAT_OTHER, "AstCloseButton", AstMessages.get("demo.component.close-button"), AstMessages.get("demo.keywords.close-button"),
                 new Supplier<JComponent>() { public JComponent get() { return demoCloseButton(); } });
 
@@ -2962,6 +2966,14 @@ public class ComponentShowcase {
         });
         p.add(section(AstMessages.get("demo.date-picker.range-section"),
                 row(null, rangeDp, rangeOn, lbl(AstMessages.get("demo.date-picker.range-hint")))
+        ));
+        // ---- W1-2 快捷选项：区间 + 快捷列（点击即选区间并收起）----
+        final AstDatePicker scDp = new AstDatePicker();
+        scDp.setRangeMode(true);
+        scDp.setShortcuts(AstDatePicker.DateShortcut.today(), AstDatePicker.DateShortcut.lastNDays(7),
+                AstDatePicker.DateShortcut.lastNDays(30), AstDatePicker.DateShortcut.thisMonth());
+        p.add(section(AstMessages.get("demo.datepicker.shortcut-section"),
+                row(null, scDp, lbl(AstMessages.get("demo.datepicker.shortcut-hint")))
         ));
         // ---- 高级交互（2026-10-23 二期）提示节 ----
         p.add(section(AstMessages.get("demo.date-picker.advint-title"),
@@ -5602,6 +5614,38 @@ public class ComponentShowcase {
         });
         p.add(row(null, fixed(layers, 560, 240)));
         p.add(row(null, lbl(AstMessages.get("demo.floatbutton.hint"))));
+        return p;
+    }
+
+    /**
+     * Backtop 演示页（W1-3）：长内容滚动区 + JLayeredPane 右下角回顶钮
+     * （bind 滚动容器，滚过 400px 浮现，点击平滑回顶；角位定位由宿主承担——FloatButton 同款）。
+     */
+    private static JComponent demoBacktop() {
+        JPanel p = vstack();
+        final javax.swing.JTextArea area = new javax.swing.JTextArea(40, 40);
+        area.setEditable(false);
+        area.setText("line 0\n");
+        for (int i = 1; i < 40; i++) area.append("line " + i + "\n");
+        final javax.swing.JScrollPane sp = new javax.swing.JScrollPane(area);
+        final AstBacktop top = new AstBacktop();
+        // 悬浮层：下层滚动内容、上层角位回顶钮（componentResized 联动重定位）
+        final javax.swing.JLayeredPane layers = new javax.swing.JLayeredPane();
+        layers.setPreferredSize(new java.awt.Dimension(560, 260));
+        layers.add(sp, javax.swing.JLayeredPane.DEFAULT_LAYER);
+        layers.add(top, Integer.valueOf(100));
+        layers.addComponentListener(new java.awt.event.ComponentAdapter() {
+            public void componentResized(java.awt.event.ComponentEvent e) {
+                sp.setBounds(12, 12, layers.getWidth() - 24, layers.getHeight() - 24);
+                java.awt.Dimension ps = top.getPreferredSize();
+                top.setBounds(layers.getWidth() - 20 - ps.width, layers.getHeight() - 20 - ps.height, ps.width, ps.height);
+            }
+        });
+        top.bind(sp);
+        p.add(section(AstMessages.get("demo.backtop.section"),
+                row(null, fixed(layers, 560, 260))
+        ));
+        p.add(row(null, lbl(AstMessages.get("demo.backtop.hint"))));
         return p;
     }
 

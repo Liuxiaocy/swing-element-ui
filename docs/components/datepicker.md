@@ -91,6 +91,30 @@ rp.setFormValue("2026-08-01  至  2026-08-10");
 | isRangeMode | 是否处于区间模式 | — | boolean |
 | setDateRange | 设置区间起止（end<start 自动交换；null 抛 `IllegalArgumentException`；非区间抛 `IllegalStateException`） | LocalDate start, LocalDate end | void |
 | getDateRange | 获取区间起止（非区间模式抛 `IllegalStateException`） | — | LocalDate[2] |
+| setShortcuts | 设置区间快捷列（null 数组/元素 IAE；空数组清空；仅区间模式渲染） | DateShortcut... | void |
+| getShortcuts | 读取快捷项（拷贝，未设置为空数组） | — | DateShortcut[] |
+
+## 快捷选项（W1-2 · 2026-10-26）
+
+区间弹层左侧可加快捷列——点选即**按点击时刻求值**完成一次区间选择并收起弹层
+（报表查询最高频路径省 6-8 次点击；「近 7 天」相对点击日而非构造日）。
+
+```java
+import org.swelement.ui.AstDatePicker;
+import org.swelement.ui.AstDatePicker.DateShortcut;
+
+AstDatePicker rp = new AstDatePicker();
+rp.setRangeMode(true);
+rp.setShortcuts(DateShortcut.today(), DateShortcut.lastNDays(30), DateShortcut.thisMonth());
+```
+
+- 预设六工厂：`today()` / `yesterday()` / `lastNDays(n)`（含今日共 n 天，n≥1，n<1 IAE）/
+  `thisWeek()`（周一至周日）/ `thisMonth()` / `thisYear()`——文案走 i18n；
+  自定义：`DateShortcut.of(label, () -> new LocalDate[]{start, end})`（供给器返回
+  null / 长度≠2 / 含 null 抛 IAE）。
+- 点击快捷项 = `setDateRange` + fire `dateChangeListener`（与手动选完区间同口径）+ 关闭弹层。
+- 快捷项 hover 色与「今日格」同源（primary 对面板底 AA 派生），语义名 = 文案（M3-14）。
+- V1 边界：单值模式静默忽略（Element 同款快捷主要用于 range）。
 | setPlaceholder | 设置空态文字 | String s | void |
 | setSize | 设置尺寸档位（0/1/2 = LARGE/DEFAULT/SMALL） | int t | void |
 | showDatePicker / hideDatePicker / toggle | 弹出 / 收起 / 切换面板 | — | void |

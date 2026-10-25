@@ -457,3 +457,8 @@
 - [x] 批次：路线图评审后的第一批（W0 全部 + W1-1）。**W0-1** ci.yml JDK 矩阵分层（8 双平台全量 / 11·17·21 编译+JUnit 冒烟；本地 JDK 26 实证编译零错误 + 三新自检含真窗弹层全绿，决策见 decision-log D1）。**W0-3** AwaitUtil.edtAwait（非 EDT 裸轮询 / EDT SecondaryLoop 嵌套泵双路径；JUnit 5 例 106→111 + selfCheck）+ CONTRIBUTING「维护规则」节（禁新增 sleep 触碰即改 / 巨类触碰即拆）。**W1-1** AstPopconfirm（Element Popconfirm 对齐；AnimatedPopup 直建复刻 Popover 范式，ConfirmCard 紧凑卡片；仅【确定】触发回调、Esc/外部点击零回调——selfCheck 三路径计数断言；确认默认 PRIMARY 可 DANGER、ABOVE、SMALL 钮；REV-A 确认不关弹层 / REV-B 外部点击误触发 均真实 AssertionError）。四覆盖齐（120 篇文档 / README / Showcase registry 120→121 + MIN_REGISTRY 96→97 / run-checks 193→195 + build.bat + run-tests 16 套件）。i18n 批 66（13 键四源，Python CRLF 保真锚点插入）。
 - 沉淀：合成鼠标事件必须 9 参构造器显式 BUTTON1（8 参 NOBUTTON 经 LightweightDispatcher 抛 IAE——D8 留档）；out-test 陈旧 test/java 类树清理（误编译遗留致 --junit 9 例 IllegalAccessError，D 决策日志外记 CHANGELOG）。
 - 待用户决策：U1 Central 命名空间（io.github.* / 买域名保 org.swelement / GitHub Packages）；U2 1.6.0 发版切分（本批后即发 or 含 Backtop）。见 docs/decision-log.md。
+
+## 演进路线图 W1 批次二：DatePicker 快捷选项 + AstBacktop（2026-10-26）✅ 完成（2026-10-26）
+
+- [x] 批次：**W1-2** 区间快捷列（setShortcuts + DateShortcut 六预设工厂 + of 自定义；点击时刻求值；点击=选值+fire+关闭；REV-1 反向验证）；**W1-3** AstBacktop（extends AstFloatButton + bind 滚动状态机 + 一次性 Animator 平滑回顶；REV-2 反向验证；停点断言）；**U1 落地** pom groupId → io.github.Liuxiaocy（包名/模块名不变）。四覆盖：backtop.md（121 篇）/README/Showcase（registry 121→122、MIN_REGISTRY 97→98、datepicker 页快捷节）/build+run-checks（196 项）。i18n 批 67（13 键四源，排序位插入）。
+- 备注：AstBacktop 定位哲学沿 FloatButton（宿主 JLayeredPane 承担角位）；监听生命周期沿 AstAnchor 显式 unbind（A1 dispose 批统一收口）。DatePicker 单值模式快捷为 V1 边界（静默忽略）。demoAvatarGroup 首行曾被误拼（Edit 换行事故）当场修复。

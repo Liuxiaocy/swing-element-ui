@@ -14,6 +14,7 @@ import java.awt.event.*;
 import java.awt.geom.RoundRectangle2D;
 import java.time.LocalDate;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * 日期选择器 — Element UI DatePicker 的 Java 实现。
@@ -230,6 +231,135 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
     public LocalDate[] getDateRange() {
         if (!rangeMode) throw new IllegalStateException("getDateRange 需先 setRangeMode(true)");
         return new LocalDate[]{ startDate, endDate };
+    }
+
+    // ==================== 区间快捷选项（W1-2） ====================
+
+    /** 快捷选项列表（null = 无快捷列；仅区间弹层渲染，单值模式静默忽略——V1 边界）。 */
+    private DateShortcut[] shortcuts;
+
+    /**
+     * 设置区间弹层左侧快捷选项列（点击 = 按点击时刻求值并选定区间 + 关闭弹层，spec 2026-10-26-w1-batch）。
+     * <p>仅区间模式生效；单值模式下设置不报错、不渲染。</p>
+     *
+     * @param list 快捷选项（可变参数）
+     * @throws IllegalArgumentException list 为 null 或含 null 元素
+     */
+    public void setShortcuts(DateShortcut... list) {
+        if (list == null) throw new IllegalArgumentException("shortcuts must not be null");
+        for (DateShortcut s : list) {
+            if (s == null) throw new IllegalArgumentException("shortcut element must not be null");
+        }
+        this.shortcuts = (list.length == 0) ? null : list.clone();
+        if (open && rangeMode) hideDatePicker();   // 打开态改列表：先收起，下次打开按新列表重建（弹层内容随 show 构建）
+    }
+
+    /**
+     * 获取当前快捷选项（拷贝；未设置返回空数组）。
+     *
+     * @return 快捷选项数组
+     */
+    public DateShortcut[] getShortcuts() {
+        return shortcuts == null ? new DateShortcut[0] : shortcuts.clone();
+    }
+
+    /**
+     * 快捷选项（W1-2）：展示文案 + 区间供给器。<b>取值在点击时求值</b>——「近 7 天」相对
+     * 点击日而非构造日；预设六工厂文案走 i18n（datepicker.shortcut.*）。
+     */
+    public static final class DateShortcut {
+        private final String label;
+        private final Supplier<LocalDate[]> rangeSupplier;
+
+        private DateShortcut(String label, Supplier<LocalDate[]> supplier) {
+            if (label == null || label.trim().isEmpty()) throw new IllegalArgumentException("label must not be blank");
+            if (supplier == null) throw new IllegalArgumentException("range supplier must not be null");
+            this.label = label;
+            this.rangeSupplier = supplier;
+        }
+
+        /**
+         * 自定义快捷项。
+         *
+         * @param label    展示文案（空串/空白 IAE）
+         * @param supplier 区间供给器，点击时调用，须返回非 null 的 {start, end}
+         * @return 快捷项
+         * @throws IllegalArgumentException label 空白或 supplier 为 null
+         */
+        public static DateShortcut of(String label, Supplier<LocalDate[]> supplier) {
+            return new DateShortcut(label, supplier);
+        }
+
+        /** 今天（[今日, 今日]）。 */
+        public static DateShortcut today() {
+            return new DateShortcut(AstMessages.get("datepicker.shortcut.today"),
+                    new Supplier<LocalDate[]>() { public LocalDate[] get() { LocalDate t = LocalDate.now(); return new LocalDate[]{t, t}; } });
+        }
+
+        /** 昨天（[昨日, 昨日]）。 */
+        public static DateShortcut yesterday() {
+            return new DateShortcut(AstMessages.get("datepicker.shortcut.yesterday"),
+                    new Supplier<LocalDate[]>() { public LocalDate[] get() { LocalDate y = LocalDate.now().minusDays(1); return new LocalDate[]{y, y}; } });
+        }
+
+        /**
+         * 最近 N 天（[今日-(N-1), 今日]，含今日共 N 天）。
+         *
+         * @param n 天数（≥1）
+         * @return 快捷项
+         * @throws IllegalArgumentException n &lt; 1
+         */
+        public static DateShortcut lastNDays(final int n) {
+            if (n < 1) throw new IllegalArgumentException("n must be >= 1, got " + n);
+            return new DateShortcut(AstMessages.getFmt("datepicker.shortcut.last-n-days", n),
+                    new Supplier<LocalDate[]>() { public LocalDate[] get() {
+                        LocalDate t = LocalDate.now(); return new LocalDate[]{t.minusDays(n - 1), t};
+                    } });
+        }
+
+        /** 本周（[周一, 周日]，ISO 周）。 */
+        public static DateShortcut thisWeek() {
+            return new DateShortcut(AstMessages.get("datepicker.shortcut.this-week"),
+                    new Supplier<LocalDate[]>() { public LocalDate[] get() {
+                        LocalDate t = LocalDate.now();
+                        return new LocalDate[]{t.minusDays(t.getDayOfWeek().getValue() - 1), t.plusDays(7 - t.getDayOfWeek().getValue())};
+                    } });
+        }
+
+        /** 本月（[1 日, 月末]）。 */
+        public static DateShortcut thisMonth() {
+            return new DateShortcut(AstMessages.get("datepicker.shortcut.this-month"),
+                    new Supplier<LocalDate[]>() { public LocalDate[] get() {
+                        LocalDate t = LocalDate.now();
+                        return new LocalDate[]{t.withDayOfMonth(1), t.withDayOfMonth(t.lengthOfMonth())};
+                    } });
+        }
+
+        /** 本年（[1 月 1 日, 12 月 31 日]）。 */
+        public static DateShortcut thisYear() {
+            return new DateShortcut(AstMessages.get("datepicker.shortcut.this-year"),
+                    new Supplier<LocalDate[]>() { public LocalDate[] get() {
+                        LocalDate t = LocalDate.now();
+                        return new LocalDate[]{t.withDayOfYear(1), t.withDayOfYear(t.lengthOfYear())};
+                    } });
+        }
+
+        /** 展示文案。 */
+        String label() { return label; }
+
+        /**
+         * 点击时求值区间（防御校验）。
+         *
+         * @return {start, end}
+         * @throws IllegalArgumentException supplier 返回 null / 长度非 2 / 含 null
+         */
+        LocalDate[] range() {
+            LocalDate[] r = rangeSupplier.get();
+            if (r == null || r.length != 2 || r[0] == null || r[1] == null) {
+                throw new IllegalArgumentException("shortcut range supplier must return [start, end] non-null, got " + java.util.Arrays.toString(r));
+            }
+            return r;
+        }
     }
 
     /**
@@ -904,16 +1034,103 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
      */
     private final class RangePanel extends JPanel {
         RangePanel() {
-            setLayout(new FlowLayout(FlowLayout.CENTER, theme().getSpaceMd(), theme().getSpaceSm())); // S1：区间双面板 gap 12→16（md token），纵向维持 sm
-            setOpaque(false);
-            leftPanel = new CalendarPanel(rangeStartMonth());
-            rightPanel = new CalendarPanel(rangeStartMonth().plusMonths(1));
-            add(leftPanel);
-            add(rightPanel);
+            // W1-2：有快捷列时 WEST=快捷列、CENTER=双日历；无快捷列维持纯 FlowLayout（历史布局逐位不变）
+            if (shortcuts != null && shortcuts.length > 0) {
+                setLayout(new BorderLayout(theme().getSpaceSm(), 0));
+                setOpaque(false);
+                JPanel panels = new JPanel(new FlowLayout(FlowLayout.CENTER, theme().getSpaceMd(), theme().getSpaceSm())); // S1：区间双面板 gap 12→16（md token），纵向维持 sm
+                panels.setOpaque(false);
+                leftPanel = new CalendarPanel(rangeStartMonth());
+                rightPanel = new CalendarPanel(rangeStartMonth().plusMonths(1));
+                panels.add(leftPanel);
+                panels.add(rightPanel);
+                add(new ShortcutPanel(), BorderLayout.WEST);
+                add(panels, BorderLayout.CENTER);
+            } else {
+                setLayout(new FlowLayout(FlowLayout.CENTER, theme().getSpaceMd(), theme().getSpaceSm())); // S1：区间双面板 gap 12→16（md token），纵向维持 sm
+                setOpaque(false);
+                leftPanel = new CalendarPanel(rangeStartMonth());
+                rightPanel = new CalendarPanel(rangeStartMonth().plusMonths(1));
+                add(leftPanel);
+                add(rightPanel);
+            }
         }
-        /** 首选尺寸不手工指定：由 FlowLayout（左右两块日历面板并排）自动累加。
-         *  旧手算值（CAL_W×2+28 宽）小于布局实际需求（含 FlowLayout 自身 hgap/vgap 余量），
-         *  曾与阴影外扩压缩叠加导致右（结束）面板折行到不可见的第二行。 */
+        /** 首选尺寸不手工指定：由布局自动累加（历史教训：手算小于实际需求会让右面板折行）。 */
+    }
+
+    /**
+     * 应用快捷项（点击路径）：按<b>点击时刻</b>求值区间 → setDateRange（含自动交换/触发框/重绘）→
+     * fire dateChangeListener(startDate)（与手动选完区间同口径）→ 关闭弹层（Element Plus 同款）。
+     */
+    void applyShortcut(DateShortcut sc) {
+        LocalDate[] r = sc.range();
+        setDateRange(r[0], r[1]);
+        if (dateChangeListener != null) dateChangeListener.accept(startDate);
+        hideDatePicker();
+    }
+
+    /** 快捷列竖排容器（W1-2）。 */
+    private final class ShortcutPanel extends JPanel {
+        /**
+         * 构建快捷列。
+         */
+        ShortcutPanel() {
+            setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
+            setOpaque(false);
+            for (final DateShortcut sc : shortcuts) add(new ShortcutItem(sc));
+        }
+    }
+
+    /** 单个快捷项：自绘文字项（hover → todayInk 派生色，手型光标，M3-14 语义名=label）。 */
+    private final class ShortcutItem extends AstAbstractComponent {
+        private final DateShortcut sc;
+        private boolean hover;
+
+        /**
+         * 构建快捷项。
+         *
+         * @param sc 快捷定义
+         */
+        ShortcutItem(final DateShortcut sc) {
+            this.sc = sc;
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            addMouseListener(new MouseAdapter() {
+                /** 进入：置 hover 并重绘。 */
+                @Override public void mouseEntered(MouseEvent e) { hover = true; repaint(); }
+                /** 离开：清 hover 并重绘。 */
+                @Override public void mouseExited(MouseEvent e) { hover = false; repaint(); }
+                /** 点击：应用快捷区间。 */
+                @Override public void mousePressed(MouseEvent e) { applyShortcut(sc); }
+            });
+        }
+
+        @Override protected void selfCheck() {}
+        /** 宽 96 / 行高 28（Element 快捷列紧凑口径；metrics 字面量，非间距栅格）。 */
+        @Override public Dimension getPreferredSize() { return new Dimension(96, 28); }
+        @Override public Dimension getMaximumSize() { return new Dimension(96, 28); }
+
+        /** 绘制：左对齐文字（textRegular；hover → todayInk——primary 对面板底 AA 派生，与今日格同源）。 */
+        @Override protected void paintComponent(Graphics g) {
+            Graphics2D g2 = createGraphics(g);
+            g2.setFont(theme().getFontBody());
+            Color ink = hover ? todayInk() : theme().getTextRegular();
+            assertContrast(ink, theme().getFillBlank(), "AstDatePicker shortcut" + (hover ? " hover" : ""));
+            g2.setColor(ink);
+            FontMetrics fm = g2.getFontMetrics();
+            g2.drawString(sc.label(), theme().getSpaceSm(), (getHeight() - fm.getHeight()) / 2 + fm.getAscent());
+            g2.dispose();
+        }
+
+        /** M3-14：惰性语义名 = 快捷文案（交互件口径）。 */
+        @Override public javax.accessibility.AccessibleContext getAccessibleContext() {
+            if (accessibleContext == null) {
+                accessibleContext = new javax.swing.JComponent.AccessibleJComponent() {
+                    /** 语义名 = 快捷文案。 */
+                    @Override public String getAccessibleName() { return sc.label(); }
+                };
+            }
+            return accessibleContext;
+        }
     }
 
     // --- Self-check ---
@@ -1661,7 +1878,92 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         }
         if (errClip[0] != null) throw new RuntimeException(errClip[0]);
 
+        // ===== W1-2 快捷选项：IAE / 弹层含 N 项 / 点击 today 全链路（求值-选值-监听-关闭）=====
+        boolean scThrew = false;
+        AstDatePicker scDp = new AstDatePicker();
+        scDp.setRangeMode(true);
+        try { scDp.setShortcuts((DateShortcut[]) null); } catch (IllegalArgumentException iae) { scThrew = true; }
+        assert scThrew : "null shortcuts 数组必须 IAE"; scThrew = false;
+        try { scDp.setShortcuts(DateShortcut.today(), null); } catch (IllegalArgumentException iae) { scThrew = true; }
+        assert scThrew : "null 元素必须 IAE"; scThrew = false;
+        try { DateShortcut.lastNDays(0); } catch (IllegalArgumentException iae) { scThrew = true; }
+        assert scThrew : "lastNDays(0) 必须 IAE"; scThrew = false;
+        try { DateShortcut.of("  ", () -> null); } catch (IllegalArgumentException iae) { scThrew = true; }
+        assert scThrew : "空白 label 必须 IAE"; scThrew = false;
+        try { DateShortcut.of("坏供给", () -> new LocalDate[]{LocalDate.now(), null}).range(); }
+        catch (IllegalArgumentException iae) { scThrew = true; }
+        assert scThrew : "供给器返回含 null 必须 IAE";
+        assert scDp.getShortcuts().length == 0 : "未设置时 getShortcuts 为空数组";
+        scDp.setShortcuts(DateShortcut.today(), DateShortcut.thisMonth());
+        assert scDp.getShortcuts().length == 2 : "设置后长度可读";
+        scDp.setShortcuts();                                     // 空数组 = 清空
+        assert scDp.getShortcuts().length == 0 : "空数组清空";
+
+        final AstDatePicker scPick = new AstDatePicker();
+        scPick.setRangeMode(true);
+        scPick.setShortcuts(DateShortcut.today(), DateShortcut.lastNDays(7), DateShortcut.thisMonth());
+        final int[] scFired = {0};
+        scPick.setDateChangeListener(d -> scFired[0]++);
+        final Throwable[] scErr = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    JFrame jf = new JFrame("DatePicker SC shortcuts"); jf.setSize(900, 600); jf.setVisible(true);
+                    try {
+                        JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout()); cp.add(scPick); jf.validate();
+                        scPick.showDatePicker();
+                        assert scPick.isOpen();
+                        // 弹层内找 ShortcutPanel（含 2 个 ShortcutItem 的容器）
+                        JLayeredPane lp = jf.getLayeredPane();
+                        java.util.List<ShortcutItem> items = new java.util.ArrayList<ShortcutItem>();
+                        for (int i = 0; i < lp.getComponentCount(); i++) {
+                            Component c = lp.getComponent(i);
+                            if (c instanceof AnimatedPopup) collectShortcutItems((Container) c, items);
+                        }
+                        assert items.size() == 3 : "弹层应含 3 个快捷项，实际=" + items.size();
+                        // 首项 accessible 语义名 = i18n「今天」
+                        assert AstMessages.get("datepicker.shortcut.today").equals(
+                                items.get(0).getAccessibleContext().getAccessibleName()) : "快捷项语义名 = 文案";
+                        // 点击 today：[today,today] + 监听 1 次 + 关闭
+                        ShortcutItem first = items.get(0);
+                        first.dispatchEvent(new MouseEvent(first, MouseEvent.MOUSE_PRESSED,
+                                System.currentTimeMillis(), java.awt.event.InputEvent.BUTTON1_DOWN_MASK,
+                                first.getWidth() / 2, first.getHeight() / 2, 1, false, MouseEvent.BUTTON1));
+                        LocalDate[] got = scPick.getDateRange();
+                        LocalDate t = LocalDate.now();
+                        assert t.equals(got[0]) && t.equals(got[1])
+                                : "点击 today 应选中 [今日,今日]，got=" + got[0] + "~" + got[1];
+                        assert scFired[0] == 1 : "快捷点击应 fire 监听恰一次，fired=" + scFired[0];
+                        assert !scPick.isOpen() : "快捷点击后应关闭弹层";
+                        // 近 7 天口径：[今日-6, 今日]（重开弹层取第 2 项）
+                        scPick.showDatePicker();
+                        items.clear();
+                        for (int i = 0; i < lp.getComponentCount(); i++) {
+                            Component c = lp.getComponent(i);
+                            if (c instanceof AnimatedPopup) collectShortcutItems((Container) c, items);
+                        }
+                        items.get(1).dispatchEvent(new MouseEvent(items.get(1), MouseEvent.MOUSE_PRESSED,
+                                System.currentTimeMillis(), java.awt.event.InputEvent.BUTTON1_DOWN_MASK,
+                                items.get(1).getWidth() / 2, items.get(1).getHeight() / 2, 1, false, MouseEvent.BUTTON1));
+                        got = scPick.getDateRange();
+                        assert t.minusDays(6).equals(got[0]) && t.equals(got[1])
+                                : "近 7 天应选中 [今日-6,今日]，got=" + got[0] + "~" + got[1];
+                    } finally { jf.dispose(); }
+                } catch (Throwable t) { scErr[0] = t; }
+            }});
+        } catch (Throwable t) { scErr[0] = t; }
+        if (scErr[0] != null) throw new RuntimeException(scErr[0]);
+
         System.out.println("AstDatePicker self-check OK");
+    }
+
+    /** 递归收集容器内的全部 ShortcutItem（自检用）。 */
+    private static void collectShortcutItems(Container c, java.util.List<ShortcutItem> out) {
+        for (int i = 0; i < c.getComponentCount(); i++) {
+            Component ch = c.getComponent(i);
+            if (ch instanceof ShortcutItem) out.add((ShortcutItem) ch);
+            if (ch instanceof Container) collectShortcutItems((Container) ch, out);
+        }
     }
 
     /** 获取起始日期（供自检/测试访问）。 */
