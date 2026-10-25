@@ -544,6 +544,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.pagination", "分页");
         DEFAULTS.put("demo.component.pareto", "帕累托图");
         DEFAULTS.put("demo.component.pie", "饼图");
+        DEFAULTS.put("demo.component.popconfirm", "气泡确认框");
         DEFAULTS.put("demo.component.popover", "弹出卡片");
         DEFAULTS.put("demo.component.progress", "进度条");
         DEFAULTS.put("demo.component.progress-overlay", "进度遮罩");
@@ -807,6 +808,9 @@ public final class AstMessages {
         DEFAULTS.put("heatmap.less", "少");
         DEFAULTS.put("heatmap.more", "多");
         // 审查批 A：AstPopover 默认触发钮文案键化（zh 弹出框 / en Popover）
+        DEFAULTS.put("popconfirm.cancel", "取消");
+        DEFAULTS.put("popconfirm.confirm", "确定");
+        DEFAULTS.put("popconfirm.default-trigger", "删除");
         DEFAULTS.put("popover.default-trigger", "弹出框");
         DEFAULTS.put("form.validation.async-error", "后台校验执行异常");
         DEFAULTS.put("demo.form.async-section", "异步校验（用户名查重模拟）");
@@ -1078,6 +1082,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.pagination", "pagination 分页 页码");
         DEFAULTS.put("demo.keywords.pareto", "pareto chart 帕累托图 不良分类 主次 排列 80% 累积");
         DEFAULTS.put("demo.keywords.pie", "pie chart 饼图 环形 donut 引导线标签 label");
+        DEFAULTS.put("demo.keywords.popconfirm", "popconfirm 确认 气泡 删除 危险");
         DEFAULTS.put("demo.keywords.popover", "popover 弹出卡片 点击");
         DEFAULTS.put("demo.keywords.progress", "progress 进度条 linear");
         DEFAULTS.put("demo.keywords.progress-overlay", "progress overlay 进度遮罩 全屏");
@@ -1317,6 +1322,14 @@ public final class AstMessages {
         DEFAULTS.put("demo.person.lin", "林芳");
         DEFAULTS.put("demo.person.wang", "王磊");
         DEFAULTS.put("demo.person.zhao", "赵敏");
+        DEFAULTS.put("demo.popconfirm.delete-msg", "确认删除工单 WO-2609-021？此操作不可撤销。");
+        DEFAULTS.put("demo.popconfirm.delete-trigger", "删除工单");
+        DEFAULTS.put("demo.popconfirm.msg-cancelled", "已取消：{0}");
+        DEFAULTS.put("demo.popconfirm.msg-confirmed", "已确认：{0}");
+        DEFAULTS.put("demo.popconfirm.report-msg", "确认提交本班次报工？");
+        DEFAULTS.put("demo.popconfirm.report-trigger", "提交报工");
+        DEFAULTS.put("demo.popconfirm.section", "危险操作确认（wrap 既有删除钮 · DANGER 确认钮）");
+        DEFAULTS.put("demo.popconfirm.section2", "默认形态（自建触发钮 · PRIMARY 确认钮）");
         DEFAULTS.put("demo.popover.body", "这里是 Popover 正文。");
         DEFAULTS.put("demo.popover.close", "点击外部区域关闭。");
         DEFAULTS.put("demo.popover.dir-section", "悬停触发 + 弹出方位（setTrigger(HOVER) / Direction 构造）");

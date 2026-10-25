@@ -14,7 +14,7 @@ Maven 坐标（当前以源码形式分发，见下「构建」；`mvn install` 
 <dependency>
     <groupId>org.swelement</groupId>
     <artifactId>swing-element-ui</artifactId>
-    <version>1.5.0</version>
+    <version>1.6.0</version>
 </dependency>
 ```
 
@@ -150,6 +150,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | Pagination 分页 | [文档](docs/components/pagination.md) | Showcase·导航 |
 | ParetoChart 帕累托图 | [文档](docs/components/paretochart.md) | Showcase·图表 |
 | PieChart 饼图 | [文档](docs/components/piechart.md) | Showcase·图表 |
+| Popconfirm 气泡确认框 | [文档](docs/components/popconfirm.md) | Showcase·反馈 |
 | Popover 弹出框 | [文档](docs/components/popover.md) | Showcase·反馈 |
 | Progress 进度条 | [文档](docs/components/progress.md) | Showcase·反馈 |
 | Result 结果页 | [文档](docs/components/result.md) | Showcase·反馈 |

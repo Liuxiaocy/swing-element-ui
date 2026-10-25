@@ -88,6 +88,7 @@ import org.swelement.ui.AstDrawer;
 import org.swelement.ui.AstDropdown;
 import org.swelement.ui.AstDynamicForm;
 import org.swelement.ui.AstEmpty;
+import org.swelement.ui.AstPopconfirm;
 import org.swelement.ui.AstFloatButton;
 import org.swelement.ui.AstFloatField;
 import org.swelement.ui.AstForm;
@@ -225,7 +226,7 @@ public class ComponentShowcase {
     // ==================== 注册表 ====================
 
     /** 注册表条目数下限（验收硬指标：≥ ui 包公开组件数）。 */
-    static final int MIN_REGISTRY = 96;
+    static final int MIN_REGISTRY = 97;
 
     /** 覆盖核对清单：ui 包全部公开组件（96 项 = 76 widget + 20 图表）。 */
     static final String[] EXPECTED_COMPONENTS = { "AstStatistic",
@@ -250,7 +251,7 @@ public class ComponentShowcase {
             "AstWatermark", "AstTour",
             // 反馈
             "AstAlert", "AstMessage", "AstResult", "AstNotification", "AstMessageBox", "AstDialog",
-            "AstDrawer", "AstLoading", "AstSkeleton", "AstProgressOverlay", "AstPopover", "AstTooltip",
+            "AstDrawer", "AstLoading", "AstSkeleton", "AstProgressOverlay", "AstPopconfirm", "AstPopover", "AstTooltip",
             "AstRichTooltip",
             // 反馈（MES 扩展批：报警面板）
             "AstAlarmPanel",
@@ -849,6 +850,9 @@ public class ComponentShowcase {
                 new Supplier<JComponent>() { public JComponent get() { return demoProgressOverlay(); } });
         reg(CAT_FEEDBACK, "AstPopover", AstMessages.get("demo.component.popover"), AstMessages.get("demo.keywords.popover"),
                 new Supplier<JComponent>() { public JComponent get() { return demoPopover(); } });
+        // W1-1：气泡确认框（Element Popconfirm 对齐）
+        reg(CAT_FEEDBACK, "AstPopconfirm", AstMessages.get("demo.component.popconfirm"), AstMessages.get("demo.keywords.popconfirm"),
+                new Supplier<JComponent>() { public JComponent get() { return demoPopconfirm(); } });
         reg(CAT_FEEDBACK, "AstTooltip", AstMessages.get("demo.component.tooltip"), AstMessages.get("demo.keywords.tooltip"),
                 new Supplier<JComponent>() { public JComponent get() { return demoTooltip(); } });
         reg(CAT_FEEDBACK, "AstRichTooltip", AstMessages.get("demo.component.rich-tooltip"), AstMessages.get("demo.keywords.rich-tooltip"),
@@ -7170,6 +7174,60 @@ public class ComponentShowcase {
             return (JComponent) ctor.newInstance(AstMessages.get("demo.popover.title"), body);
         } catch (Exception e) {
             throw new IllegalStateException("AstPopover.CardPanel 反射构建失败", e);
+        }
+    }
+
+    /**
+     * Popconfirm 演示页（W1-1）：危险确认（wrap 既有删除钮 · DANGER 确认钮）+
+     * 默认形态（自建触发钮 · PRIMARY 确认钮）+ 操作回显标签 + 明暗对照。
+     */
+    private static JComponent demoPopconfirm() {
+        JPanel p = vstack();
+        final JLabel[] result = {lbl(" ")};
+        // 危险确认：wrap 既有删除钮（主场景——表格行删除等；确认钮改 DANGER）
+        AstButton deleteBtn = new AstButton(AstMessages.get("demo.popconfirm.delete-trigger"), AstButton.Type.DANGER, false);
+        AstPopconfirm danger = new AstPopconfirm(deleteBtn, AstMessages.get("demo.popconfirm.delete-msg"));
+        danger.setConfirmType(AstButton.Type.DANGER);
+        danger.setOnConfirm(new Runnable() {
+            /** 确认回显。 */
+            public void run() { result[0].setText(AstMessages.getFmt("demo.popconfirm.msg-confirmed", "WO-2609-021")); }
+        });
+        danger.setOnCancel(new Runnable() {
+            /** 取消回显。 */
+            public void run() { result[0].setText(AstMessages.getFmt("demo.popconfirm.msg-cancelled", "WO-2609-021")); }
+        });
+        // 默认形态：自建触发钮 + PRIMARY 确认钮
+        AstPopconfirm normal = new AstPopconfirm(AstMessages.get("demo.popconfirm.report-msg"),
+                AstMessages.get("demo.popconfirm.report-trigger"));
+        normal.setOnConfirm(new Runnable() {
+            /** 报工确认回显。 */
+            public void run() { result[0].setText(AstMessages.getFmt("demo.popconfirm.msg-confirmed", "SHIFT-1026")); }
+        });
+        p.add(section(AstMessages.get("demo.popconfirm.section"),
+                row(null, danger, result[0])
+        ));
+        p.add(section(AstMessages.get("demo.popconfirm.section2"),
+                row(null, normal)
+        ));
+        p.add(ShowcaseSections.themeCompare("AstPopconfirm", new Supplier<JComponent>() {
+            public JComponent get() { return popconfirmCompareUnit(); }
+        }));
+        return p;
+    }
+
+    /**
+     * 明暗对照单元（Popconfirm 页）：确认卡片静态形态。ConfirmCard 为包内静态类 →
+     * 反射构建同构卡片（AstPopover.CardPanel 先例），纯静态布局（无弹层、无定时器）。
+     */
+    private static JComponent popconfirmCompareUnit() {
+        try {
+            Class<?> cls = Class.forName("org.swelement.ui.AstPopconfirm$ConfirmCard");
+            java.lang.reflect.Constructor<?> ctor = cls.getDeclaredConstructor(new Class[]{AstPopconfirm.class});
+            ctor.setAccessible(true);
+            return (JComponent) ctor.newInstance(new AstPopconfirm(new javax.swing.JButton("x"),
+                    AstMessages.get("demo.popconfirm.delete-msg")));
+        } catch (Exception e) {
+            throw new IllegalStateException("AstPopconfirm.ConfirmCard 反射构建失败", e);
         }
     }
 

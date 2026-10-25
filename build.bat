@@ -192,6 +192,12 @@ if %ERRORLEVEL% NEQ 0 ( echo AstInputNumber self-check FAILED & exit /b 1 )
 echo --- AstPopover self-check ---
 "%JRUN%" -ea -cp out org.swelement.ui.AstPopover
 if %ERRORLEVEL% NEQ 0 ( echo AstPopover self-check FAILED & exit /b 1 )
+echo --- AstPopconfirm self-check ---
+"%JRUN%" -ea -cp out org.swelement.ui.AstPopconfirm
+if %ERRORLEVEL% NEQ 0 ( echo AstPopconfirm self-check FAILED & exit /b 1 )
+echo --- AwaitUtil self-check ---
+"%JRUN%" -ea -cp out org.swelement.framework.util.AwaitUtil
+if %ERRORLEVEL% NEQ 0 ( echo AwaitUtil self-check FAILED & exit /b 1 )
 
 echo --- AstDrawer self-check ---
 "%JRUN%" -ea -cp out org.swelement.ui.AstDrawer
