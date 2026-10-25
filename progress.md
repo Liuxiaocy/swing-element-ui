@@ -451,3 +451,9 @@
 
 - [x] 批次（2026-10-05）：六对象审查（Skeleton/TreeSelect/SearchInput/拖拽/枚举双轨/Select 换行）4 合理 0 不合理 → 5 项改进落地：SearchInput 基类、TreeSelect setSelected(Node)+行高 token 化、ScopedKeyCancel 提取、migration-guide 下线策略。--all 全绿（167 + 32）。
 - 备注：selfCheck 中 198 处 Thread.sleep 为测试方法基础设施性约束（确定性同步改造涉及全部自检，另行立项）；AnimatedPopup.suppressNextInvokerResizeRelocate 的 600ms 时间窗经审查确认有充分实机证据链支撑（demo 实测调用栈级联派生），不改。
+
+## 演进路线图 W0 准备批 + W1-1 Popconfirm（2026-10-26）✅ 完成（2026-10-26）
+
+- [x] 批次：路线图评审后的第一批（W0 全部 + W1-1）。**W0-1** ci.yml JDK 矩阵分层（8 双平台全量 / 11·17·21 编译+JUnit 冒烟；本地 JDK 26 实证编译零错误 + 三新自检含真窗弹层全绿，决策见 decision-log D1）。**W0-3** AwaitUtil.edtAwait（非 EDT 裸轮询 / EDT SecondaryLoop 嵌套泵双路径；JUnit 5 例 106→111 + selfCheck）+ CONTRIBUTING「维护规则」节（禁新增 sleep 触碰即改 / 巨类触碰即拆）。**W1-1** AstPopconfirm（Element Popconfirm 对齐；AnimatedPopup 直建复刻 Popover 范式，ConfirmCard 紧凑卡片；仅【确定】触发回调、Esc/外部点击零回调——selfCheck 三路径计数断言；确认默认 PRIMARY 可 DANGER、ABOVE、SMALL 钮；REV-A 确认不关弹层 / REV-B 外部点击误触发 均真实 AssertionError）。四覆盖齐（120 篇文档 / README / Showcase registry 120→121 + MIN_REGISTRY 96→97 / run-checks 193→195 + build.bat + run-tests 16 套件）。i18n 批 66（13 键四源，Python CRLF 保真锚点插入）。
+- 沉淀：合成鼠标事件必须 9 参构造器显式 BUTTON1（8 参 NOBUTTON 经 LightweightDispatcher 抛 IAE——D8 留档）；out-test 陈旧 test/java 类树清理（误编译遗留致 --junit 9 例 IllegalAccessError，D 决策日志外记 CHANGELOG）。
+- 待用户决策：U1 Central 命名空间（io.github.* / 买域名保 org.swelement / GitHub Packages）；U2 1.6.0 发版切分（本批后即发 or 含 Backtop）。见 docs/decision-log.md。
