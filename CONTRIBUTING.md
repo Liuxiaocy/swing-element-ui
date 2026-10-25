@@ -18,8 +18,13 @@
    java -ea -cp out org.swelement.ui.AstXxx  # 单组件自检：每个组件都有 main → selfCheck
    ```
 
-3. **提交前全量验证**：`build.bat` 全绿（编译 + i18n 资源拷贝 + 全部组件自检 + DocSnippetCheck 文档一致性 + SampleCodeCheck）；`run-checks.bat` 可单独重跑全量自检套件（当前 147 项）。
+3. **提交前全量验证**：`build.bat` 全绿（编译 + i18n 资源拷贝 + 全部组件自检 + DocSnippetCheck 文档一致性 + SampleCodeCheck）；`run-checks.bat` 可单独重跑全量自检套件（当前 195 项）。
 4. 复杂修改先写实施计划 `docs/superpowers/plans/YYYY-MM-DD-<feature>-plan.md`，按可独立验证、独立提交的任务拆分。
+
+## 维护规则（2026-10-26 W0-3 立档）
+
+- **selfCheck 禁新增 `Thread.sleep`**：条件同步一律用 `framework.util.AwaitUtil.edtAwait(condition, timeoutMs, what)`——条件满足即返回、超时必抛 `AssertionError`（把「等不够的偶发挂」变成确定性失败）、EDT 内（SecondaryLoop 嵌套泵）外（裸轮询）两路径均不阻塞事件派发；存量 sleep 按「**触碰即改**」随批替换。JUnit 数据层用例见 `AwaitUtilTest`。
+- **巨类「触碰即拆」**：单文件超 ~3000 行者（AstTableCore / AstChart / AstTable / AstSelect / AstIcon）逢触碰批次顺手抽出一个内聚类（渲染器 / 手势 / 导出协调等），纯内部重构、公共 API 零变化，像素级自检与视觉基线守护。
 
 ## 组件贡献检查清单
 
