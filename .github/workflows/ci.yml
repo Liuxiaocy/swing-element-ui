@@ -1,7 +1,13 @@
-# 持续集成（2026-10-04 盘点行动第 2 项）
+# 持续集成（2026-10-04 盘点行动第 2 项；2026-10-26 W0-1 扩 JDK 矩阵）
 # GitHub Actions 语法；Gitee Go 已启用「Actions 兼容」时可直接生效，
 # 若使用 Gitee Go 原生编排，把 Build / All checks 两步的命令逐条填入即可
 # （两条命令跨平台通用，Windows runner 用 bash shell）。
+#
+# JDK 矩阵口径（W0-1 决策，见 docs/decision-log.md D1）：
+# - JDK 8 双平台跑全量门禁（像素级自检按 JDK 8 字体栅格校准，是行为基准）；
+# - 11 / 17 / 21 只跑「编译 + 数据层 JUnit」——现代运行时兼容冒烟。
+#   刻意不放全量像素门禁：新 JDK 的 freetype 版本差异会带来环境性像素漂移，
+#   与产品缺陷不可区分；待首个绿跑观察后再评估放宽（本地 JDK 26 已实证编译+JUnit 可行）。
 name: CI
 on: [push, pull_request]
 
@@ -10,15 +16,32 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-13 = x64（Temurin 8 无 arm64 构建）；双平台验证字体度量/焦点/键事件差异
-        os: [windows-latest, macos-13]
+        include:
+          # 全量门禁（行为基准）
+          - os: windows-latest
+            java: '8'
+            suite: full
+          # macos-13 = x64（Temurin 8 无 arm64 构建）；双平台验证字体度量/焦点/键事件差异
+          - os: macos-13
+            java: '8'
+            suite: full
+          # 现代 JDK 兼容冒烟（编译 + 数据层 JUnit）
+          - os: windows-latest
+            java: '11'
+            suite: junit
+          - os: windows-latest
+            java: '17'
+            suite: junit
+          - os: windows-latest
+            java: '21'
+            suite: junit
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '8'
+          java-version: ${{ matrix.java }}
       - name: Build
         shell: bash
         run: |
@@ -27,6 +50,11 @@ jobs:
           javac -encoding UTF-8 -d out @out/sources.txt || javac -encoding UTF-8 --release 8 -d out @out/sources.txt
           mkdir -p out/org/swelement/resources
           cp src/org/swelement/resources/messages*.properties out/org/swelement/resources/
-      - name: All checks (bat 清单 + JUnit + 动态发现)
+      - name: Full checks - bat 清单 + JUnit + 动态发现 (JDK 8)
+        if: matrix.suite == 'full'
         shell: bash
         run: python3 tools/run-checks.py --all
+      - name: Data-layer JUnit (modern JDK compat smoke)
+        if: matrix.suite == 'junit'
+        shell: bash
+        run: python3 tools/run-checks.py --junit

@@ -1,0 +1,111 @@
+# 决策日志（Decision Log）
+
+> 用途：批次执行中的**方向性决策**集中记录，供评审——方向不对的条目在此标记驳回，
+> 后续批次即时纠偏。与 CHANGELOG（版本账）/ progress.md（过程账）分工不同，本文件只记
+> 「为什么这么做」与「备选是什么」。格式：编号 / 决策 / 理由与证据 / 备选项 / 待用户确认。
+
+---
+
+## W0+W1-1 批次（2026-10-26）
+
+### D1 · CI 矩阵分层：JDK 8 全量、11/17/21 只跑「编译 + JUnit」【方向确认】
+
+- **决策**：ci.yml 改 include 矩阵——JDK 8 × (windows, macOS) 跑全量 `--all`；JDK 11/17/21 × windows 只跑
+  编译 + `--junit`（数据层）。**不放**全量像素门禁到新 JDK。
+- **理由**：像素级自检按 JDK 8 字体栅格校准；新 JDK freetype 版本差异会带来环境性像素漂移，与产品缺陷
+  不可区分，盲放全量会让 CI 长红。
+- **证据**：本地已实证 JDK 26（比 CI 矩阵更新的版本）全量编译零错误 + AwaitUtilTest 5 例 + 三个新自检
+  （AstMessages / AwaitUtil / **AstPopconfirm 含真窗弹层**）全绿——「编译 + JUnit」层在新 JDK 上是安全承诺。
+- **备选**：全部 JDK 跑全量（首跑大概率红，且红因多为环境漂移而非缺陷）。
+- **后续放宽条件**：新 JDK 的 junit job 首个绿跑后，可试验性把某个新 JDK 升为全量并观察一周。
+- **备注**：README 尚未加「已在 8/11/17/21 验证」字样——**等 CI 首跑绿了再加**，避免未验证声明。
+
+### D2 · Popconfirm 基于 AnimatedPopup 直建（非组合 AstPopover）
+
+- **决策**：新组件直接持 AnimatedPopup，复刻 AstPopover 的机制范式（懒注册 / wrap 触发件 / toggle /
+  外部点击关闭），但自建无标题栏的紧凑 ConfirmCard。
+- **理由**：AstPopover 的卡片结构固定为「36px 标题栏 + 分隔线 + body」，Element Popconfirm 形态是
+  「图标 + 文案 + 按钮行」；组合 Popover 会带出不想要的标题栏，直建的增量代码很少（机制照抄范式）。
+- **备选**：`new AstPopover(msg, buttonRow, dir)` 组合——标题栏去不掉，形态不符，弃。
+
+### D3 · 确认钮默认 PRIMARY（非 DANGER）、默认方位 ABOVE
+
+- **决策**：确认钮类型默认 `PRIMARY`，删除等危险场景由业务侧 `setConfirmType(DANGER)`（demo 两态都展示）；
+  弹出方位默认 `ABOVE`。
+- **理由**：对齐 Element/AntD 默认（默认 primary / top）；库不应替业务预设危险语义。
+
+### D4 · 确认回调「先关弹层再回调」；Esc/外部点击不触发任何回调
+
+- **决策**：`confirmClicked()` 先 `hidePopconfirm()` 再 `run()` 回调；dismiss 通道（Esc/外部点击/触发件再点）
+  只关闭，零回调。
+- **理由**：回调里常见「弹 AstMessage 成功提示 / 打开下一个 Dialog」，弹层若还在关闭链上会与后续弹窗冲突；
+  「外部点击≠确认」是 Popconfirm 的存在意义（selfCheck 断言计数守卫 + 反向验证 REV-B 实证）。
+
+### D5 · i18n 三组件键 + 十 demo 键四源机械落盘
+
+- **决策**：`popconfirm.default-trigger/confirm/cancel` 三键 + demo 页 10 键，Python 脚本按排序锚点插入
+  四源（3 properties + DEFAULTS），CRLF 保真，未走 DumpDefaults 重生成（避免重写 275KB 文件引入风险）。
+- **理由**：DEFAULTS 手抄禁令的本意是防值漂移，本次由 AstMessages.selfCheck 的 DEFAULTS⇄基础包双向断言
+  闸把关（实测绿）；全量 dump 重生成留待下一个大批次顺手做。
+- **备选**：跑 dump 脚本全量重生成——一次重写整个 DEFAULTS 区，diff 噪声大，本批不值。
+
+### D6 · AwaitUtil 双路径设计（非 EDT 裸轮询 / EDT SecondaryLoop 嵌套泵）
+
+- **决策**：`edtAwait(condition, timeoutMs, what)` 按调用线程自动分流；JUnit 层只测非 EDT 纯逻辑路径
+  （保持「无 EDT 无窗口」runner 哲学），EDT 路径由 selfCheck（run-checks 层）验证。
+- **理由**：selfCheck 主线程等待时 EDT 本就空闲（现 sleep 模式工作的原因），裸轮询足够且零 AWT 依赖；
+  EDT 内等待必须泵事件（SecondaryLoop），两条路径各有其正确性边界。
+- **规则落地**：CONTRIBUTING 新增「维护规则」节——selfCheck 禁新增 Thread.sleep（触碰即改）、
+  巨类触碰即拆；存量约 200 处 sleep 不做一次性大迁移（避免大面积回归风险），按批替换。
+
+### D7 · 门禁计数：run-checks.bat 193 → 195（+AstPopconfirm +AwaitUtil）
+
+- 中途踩坑记录：重编号时一度把分母写成 197（193+2 误算为 197），label 计数复核抓出后当场修正为 195。
+  三只 bat（build/run-checks/run-tests）全部经 Python CRLF 保真写入（项目 2026-10-05 LF 事故既定纪律）。
+
+### D8 · 合成鼠标事件口径（自检基础设施沉淀）
+
+- 8 参 MouseEvent 构造器 `getButton()=NOBUTTON`，经 LightweightDispatcher 派发时
+  `getMaskForButton(0)` 直接抛 IAE——**必须用 9 参构造器显式传 `BUTTON1` 并带
+  `BUTTON1_DOWN_MASK` modifiers**。已在 AstPopconfirm.selfCheck 注释留档（与既有 postEvent 回退口径同页可查）。
+
+---
+
+## 待用户决策（阻塞项）
+
+### U1 · Maven Central 命名空间策略（W0-2，阻塞 Q1 发布）
+
+三选一，**需要你拍板**（涉及账号/域名归属，我无法代办）：
+1. **`io.github.<你的GitHub用户名>`**（推荐）：零成本，用 GitHub 账号在 Central Portal 验证即得；
+   缺点是坐标变更（当前 pom 是 `org.swelement`），1.6.0 前定下最合适；
+2. **保留 `org.swelement` + 购买 swelement 域名**：坐标不变，但要域名年费 + DNS 验证配置；
+3. **GitHub Packages 先行**（`com.github.<user>` 私仓坐标）：无审核最快，但消费方要配 PAT，
+   不适合对外开源分发（适合同步双发）。
+配套准备（已就绪，不阻塞）：pom 的 sources/javadoc jar、Apache-2.0、scm、tag 习惯均满足 Central 要求，
+只差 gpg 密钥与发布 profile（决定命名空间后 10 分钟接入）。
+
+### U1 · Maven Central 命名空间策略（W0-2）——已裁定方向，待一个输入
+
+用户裁定（2026-10-26）：**走 `io.github.<GitHub用户名>`**。执行中发现：origin 是 Gitee（liux1224），
+pom 原 scm 声明的 github.com/swelement/swing-element-ui 实为 404 占位——**GitHub 用户名无法推导**。
+处理：1.6.0 照发（groupId 暂留 org.swelement，Central 尚无坐标消费者，后补切换零成本）；
+pom 已备好惰性 `central` 发布 profile（gpg + central-publishing，仅 -Pcentral 激活）；scm 已改指真实
+Gitee 源。**剩余动作**：用户回复 GitHub 用户名 → 改 groupId + scm 三行（1.6.1 或发布前均可）→
+用户侧注册 Central Portal（用该 GitHub 账号登录验证 io.github 命名空间）+ 生成 gpg 密钥 +
+settings.xml 配 token → `mvn -Pcentral deploy`。
+
+### U2 · 1.6.0 发版切分 ——已裁定：现在就发
+
+未发布区（高级交互两期 + W0/W1-1 批）直接发 1.6.0；Backtop 挪入下一批（与 W1-2 DatePicker 快捷面板
+同批）。scm 404 占位顺手修正为 Gitee 真实源（D10：发布 pom 的元数据不应指向不存在的仓库）。
+
+### D9 · 发布 profile 先备但不激活
+
+central profile 含 gpg 3.2.4 + central-publishing 0.6.0，惰性设计（不 -Pcentral 零影响）；
+版本插件号按 Central Portal 当前主流口径，首次真实发布时如有版本漂移以 Portal 文档为准。
+
+### D10 · scm 指向修正
+
+原 scm 三行指 github.com/swelement/swing-element-ui（404，1.0.0 起的占位）——发布 pom 元数据指向
+不存在的仓库属缺陷，改指真实 origin（gitee.com/liux1224/swing-element-ui）；GitHub 镜像建立后随
+U1 命名空间一并切回。
