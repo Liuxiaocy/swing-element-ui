@@ -84,15 +84,16 @@
 配套准备（已就绪，不阻塞）：pom 的 sources/javadoc jar、Apache-2.0、scm、tag 习惯均满足 Central 要求，
 只差 gpg 密钥与发布 profile（决定命名空间后 10 分钟接入）。
 
-### U1 · Maven Central 命名空间策略（W0-2）——已裁定方向，待一个输入
+### U1 · Maven Central 命名空间策略（W0-2）——✅ 已闭环（2026-10-26 用户名到位）
 
-用户裁定（2026-10-26）：**走 `io.github.<GitHub用户名>`**。执行中发现：origin 是 Gitee（liux1224），
-pom 原 scm 声明的 github.com/swelement/swing-element-ui 实为 404 占位——**GitHub 用户名无法推导**。
-处理：1.6.0 照发（groupId 暂留 org.swelement，Central 尚无坐标消费者，后补切换零成本）；
-pom 已备好惰性 `central` 发布 profile（gpg + central-publishing，仅 -Pcentral 激活）；scm 已改指真实
-Gitee 源。**剩余动作**：用户回复 GitHub 用户名 → 改 groupId + scm 三行（1.6.1 或发布前均可）→
-用户侧注册 Central Portal（用该 GitHub 账号登录验证 io.github 命名空间）+ 生成 gpg 密钥 +
-settings.xml 配 token → `mvn -Pcentral deploy`。
+用户裁定：`io.github.<GitHub用户名>`；GitHub 用户名 = **Liuxiaocy**（用户口述；本环境 TLS 拦截无法
+在线核验 profile，Sonatype 侧注册时自会验证）。已落地：pom groupId → **io.github.Liuxiaocy**（Java 包名
+org.swelement.* 与 Automatic-Module-Name 维持不变——包名≠坐标、模块名稳定）；central profile 注释更新。
+scm 维持指真实 Gitee 源（不预填尚未建立的 GitHub 镜像仓库，避免再造 404 占位——D10 教训）。
+**剩余为用户侧动作**：① Central Portal 注册（Liuxiaocy 账号登录，验证 io.github 命名空间——按提示在
+账号下建验证仓库/文件即可）；② gpg 密钥生成并发布公钥；③ settings.xml 配 central server token；
+④ `mvn -Pcentral deploy` 首发。若 Sonatype 校验对小写有要求（GitHub 用户名匹配应为大小写不敏感，
+若有例外），groupId 一行翻转为全小写即可。
 
 ### U2 · 1.6.0 发版切分 ——已裁定：现在就发
 
@@ -109,3 +110,16 @@ central profile 含 gpg 3.2.4 + central-publishing 0.6.0，惰性设计（不 -P
 原 scm 三行指 github.com/swelement/swing-element-ui（404，1.0.0 起的占位）——发布 pom 元数据指向
 不存在的仓库属缺陷，改指真实 origin（gitee.com/liux1224/swing-element-ui）；GitHub 镜像建立后随
 U1 命名空间一并切回。
+
+### D11 · W1 批次二决策（2026-10-26）
+
+| 决策 | 方向 | 被弃备选（原因） |
+|---|---|---|
+| 快捷项求值时机 | **点击时求值**（Supplier 延迟到点击） | 构造时快照（「近 7 天」会随时间漂移过期） |
+| 快捷项视觉 | 自绘文字项 + hover=todayInk（AA 派生） | AstButton plain/link（chip 形态与 Element 快捷列文字形态不符）；裸 primary hover（2.78:1 违 AA） |
+| 快捷项点击后 | 选值 + fire 监听 + **关闭弹层** | 保持打开（Element Plus 同款即关闭；少一步操作） |
+| 单值模式快捷 | V1 静默忽略（不报错） | 同步支持（单值快捷价值低，摊薄测试面） |
+| Backtop 形态 | extends AstFloatButton + bind 状态机 | 独立组件（重复 40px 圆底/hover/语义名全套）；组合持有（is-a 关系成立，继承更省） |
+| Backtop 定位 | 宿主 JLayeredPane 承担（FloatButton 哲学） | 组件自动挂 layered pane（隐式魔法，A1 dispose 前生命周期难管） |
+| 回顶动画 | 一次性 core.Animator（完成自释放） | AnimationManager 常驻通道（一次性副作用动画不入通道体系，perf-idle 口径） |
+| groupId 大小写 | `io.github.Liuxiaocy`（用户名原样） | 全小写（Sonatype 对 GitHub 用户名匹配应大小写不敏感；若校验从严，一行翻转） |

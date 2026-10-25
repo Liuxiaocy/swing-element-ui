@@ -5,7 +5,11 @@
     <modelVersion>4.0.0</modelVersion>
 
     <!-- P0-4: 工程化与发版基础。保持 Java 8，不改动任何源码。 -->
-    <groupId>org.swelement</groupId>
+    <!-- U1 裁定（2026-10-26）：Central 命名空间走 GitHub 验证的 io.github.<用户名>。
+         Java 包名 org.swelement.* 不随 groupId 变（包名≠坐标，Central 常见惯例）；
+         Automatic-Module-Name 维持 org.swelement（模块名稳定，避免 module-path 消费方破坏）。
+         Sonatype 对 GitHub 用户名的匹配大小写不敏感；若校验口径从严需小写，此处一行翻转。 -->
+    <groupId>io.github.Liuxiaocy</groupId>
     <artifactId>swing-element-ui</artifactId>
     <version>1.6.0</version>
     <packaging>jar</packaging>
@@ -30,7 +34,7 @@
         </developer>
     </developers>
 
-    <!-- scm 指向真实托管源（origin）；GitHub 镜像建立后此处随 U1 命名空间一并切换 -->
+    <!-- scm 指向真实托管源（origin）；github.com/Liuxiaocy/swing-element-ui 镜像建立后此处切换 -->
     <scm>
         <connection>scm:git:https://gitee.com/liux1224/swing-element-ui.git</connection>
         <developerConnection>scm:git:https://gitee.com/liux1224/swing-element-ui.git</developerConnection>
@@ -117,10 +121,10 @@
         </plugins>
         </build>
 
-        <!-- W0-2/U1：Maven Central 发布 profile（Sonatype Central Portal 口径）。
+        <!-- U1：Maven Central 发布 profile（Sonatype Central Portal 口径）。
              惰性——仅显式 -Pcentral 时激活，日常构建零影响。
-             待补齐（decision-log U1）：① GitHub 用户名定夺后 groupId 切 io.github.<user>；
-             ② 本机 settings.xml 配 central 账号 token 与 gpg 密钥。 -->
+             待补齐（用户侧，decision-log U1）：Central Portal 注册（GitHub 账号 Liuxiaocy 登录验证
+             io.github 命名空间）+ gpg 密钥 + settings.xml 配 central server token → mvn -Pcentral deploy。 -->
         <profiles>
             <profile>
                 <id>central</id>
