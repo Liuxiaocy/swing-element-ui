@@ -201,6 +201,24 @@ if %ERRORLEVEL% NEQ 0 ( echo AwaitUtil self-check FAILED & exit /b 1 )
 echo --- AstBacktop self-check ---
 "%JRUN%" -ea -cp out org.swelement.ui.AstBacktop
 if %ERRORLEVEL% NEQ 0 ( echo AstBacktop self-check FAILED & exit /b 1 )
+echo --- BrandTheme self-check ---
+"%JRUN%" -ea -cp out org.swelement.core.theme.BrandTheme
+if %ERRORLEVEL% NEQ 0 ( echo BrandTheme self-check FAILED & exit /b 1 )
+echo --- Density self-check ---
+"%JRUN%" -ea -cp out org.swelement.core.theme.Density
+if %ERRORLEVEL% NEQ 0 ( echo Density self-check FAILED & exit /b 1 )
+echo --- AstCommandPalette self-check ---
+"%JRUN%" -ea -cp out org.swelement.ui.AstCommandPalette
+if %ERRORLEVEL% NEQ 0 ( echo AstCommandPalette self-check FAILED & exit /b 1 )
+echo --- MiniJson self-check ---
+"%JRUN%" -ea -cp out org.swelement.framework.util.MiniJson
+if %ERRORLEVEL% NEQ 0 ( echo MiniJson self-check FAILED & exit /b 1 )
+echo --- DynamicFormSchema self-check ---
+"%JRUN%" -ea -cp out org.swelement.ui.DynamicFormSchema
+if %ERRORLEVEL% NEQ 0 ( echo DynamicFormSchema self-check FAILED & exit /b 1 )
+echo --- AstColorPicker self-check ---
+"%JRUN%" -ea -cp out org.swelement.ui.AstColorPicker
+if %ERRORLEVEL% NEQ 0 ( echo AstColorPicker self-check FAILED & exit /b 1 )
 
 echo --- AstDrawer self-check ---
 "%JRUN%" -ea -cp out org.swelement.ui.AstDrawer
