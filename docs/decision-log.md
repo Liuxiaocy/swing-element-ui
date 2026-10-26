@@ -123,3 +123,15 @@ U1 命名空间一并切回。
 | Backtop 定位 | 宿主 JLayeredPane 承担（FloatButton 哲学） | 组件自动挂 layered pane（隐式魔法，A1 dispose 前生命周期难管） |
 | 回顶动画 | 一次性 core.Animator（完成自释放） | AnimationManager 常驻通道（一次性副作用动画不入通道体系，perf-idle 口径） |
 | groupId 大小写 | `io.github.Liuxiaocy`（用户名原样） | 全小写（Sonatype 对 GitHub 用户名匹配应大小写不敏感；若校验从严，一行翻转） |
+
+### D12 · A1 生命周期批次决策（2026-10-26，spec 2026-10-26-dispose-lifecycle）
+
+| 决策 | 方向 | 被弃备选（原因） |
+|---|---|---|
+| 泄漏根治 | 广播注册表**弱引用化**（防呆兜底） | 仅显式注销（忘调即泄漏——现状病灶本体） |
+| dispose 语义 | 资源收口 + 终态（addNotify 拦截重挂），**不抛** use-after-dispose | 每方法 ISE（侵入 111 个子类，Swing 生态无此惯例） |
+| dispose 结构 | final 模板 + protected onDispose 钩 | 可覆写 dispose（子类漏 super 即破坏注销不变量） |
+| CrudPage 取消时机 | **removeNotify 不取消**，终局取消归 dispose | removeNotify 即取消（瞬态出树可能是暂时的——JTabbedPane 切页/重挂先例，会丢「切页回来已刷新」行为；瞬态串台由世代号守卫兜底）——此为 spec 初稿的实施期修订 |
+| cancel 口径 | cancel(false) 不打断业务线程 | cancel(true)（load 可能持 JDBC/IO 中间态，中断语义属业务层） |
+| WeakListenerList 位置 | core 包（framework→core 依赖方向成立），无独立门禁条目 | framework/util（AstMessages 所在；但 core 不依赖 framework，方向反了） |
+| GC 探针 | 独立方法内注册（帧弹出即无强引用）+ ≤50×(gc+10ms) 循环 | 内联 new（栈槽驻留风险致探针自身 flaky） |

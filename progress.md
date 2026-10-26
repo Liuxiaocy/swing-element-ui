@@ -462,3 +462,9 @@
 
 - [x] 批次：**W1-2** 区间快捷列（setShortcuts + DateShortcut 六预设工厂 + of 自定义；点击时刻求值；点击=选值+fire+关闭；REV-1 反向验证）；**W1-3** AstBacktop（extends AstFloatButton + bind 滚动状态机 + 一次性 Animator 平滑回顶；REV-2 反向验证；停点断言）；**U1 落地** pom groupId → io.github.Liuxiaocy（包名/模块名不变）。四覆盖：backtop.md（121 篇）/README/Showcase（registry 121→122、MIN_REGISTRY 97→98、datepicker 页快捷节）/build+run-checks（196 项）。i18n 批 67（13 键四源，排序位插入）。
 - 备注：AstBacktop 定位哲学沿 FloatButton（宿主 JLayeredPane 承担角位）；监听生命周期沿 AstAnchor 显式 unbind（A1 dispose 批统一收口）。DatePicker 单值模式快捷为 V1 边界（静默忽略）。demoAvatarGroup 首行曾被误拼（Edit 换行事故）当场修复。
+
+## 演进路线图 W2 批次一：A1 组件生命周期契约（2026-10-26）✅ 完成（2026-10-26）
+
+- [x] 批次（W2-0/1/2，spec 2026-10-26-dispose-lifecycle）：**弱引用注册表** core.WeakListenerList + ThemeManager/AstMessages 换装（离屏构造件 GC 自动出表——台账「ThemeManager 强引用钉住离屏构造件」欠账清偿；活组件语义不变；顺带收敛注册竞态）；**dispose 契约**基类 dispose()/onDispose()/isDisposed()（终态防复活、不抛 use-after-dispose）；**CrudPage 在途取消**（句柄 + cancel(false) + isDisposed 守卫 + onDispose 收口；removeNotify 不取消——实施期修订，见 D12）。
+- 验证：四自检（ThemeManager/AstMessages/基类/CrudPage）JDK 8 与 26 双跑全绿（含弱引用 GC 泄漏探针）；REV-A1 反向验证（中和双守卫 → rows=3 落表被断言拦截，附挂死旁证：断言先于 host.dispose 抛出致 AWT 滞留——B7 既知模式）。台账「已知限制」清偿第二项完成。
+- 备注：N2 实时刷新（W2-5）现在有 dispose 钩与句柄范式可依。

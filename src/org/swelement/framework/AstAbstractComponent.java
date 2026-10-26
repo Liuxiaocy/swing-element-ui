@@ -367,6 +367,7 @@ public abstract class AstAbstractComponent extends JComponent
     @Override
     public void addNotify() {
         super.addNotify();
+        if (disposed) return;   // A1：dispose 终态不重挂全局广播（防死而复生半僵态）
         ThemeManager.addThemeChangeListener(this);
         org.swelement.framework.util.AstMessages.addLocaleChangeListener(this);
     }
@@ -395,6 +396,43 @@ public abstract class AstAbstractComponent extends JComponent
         anim.setProgress(AnimationManager.PRESS, 0f);
         anim.setProgress(AnimationManager.FOCUS, 0f);
     }
+
+    // ==================== 显式销毁（A1 · 2026-10-26，spec 2026-10-26-dispose-lifecycle） ====================
+
+    /** dispose 终态标记（addNotify 重挂拦截）。 */
+    private boolean disposed;
+
+    /**
+     * 明确销毁（业务终局，幂等）：注销全局广播监听（主题/语言）+ 停全部动画 + 置终态，
+     * 最后调用子类钩 {@link #onDispose()}。
+     * <p>与 {@link #removeNotify()} 分工：removeNotify 是<b>出树瞬态停摆</b>（可复活——重挂后
+     * 广播与动画恢复）；dispose 是<b>终态</b>——此后 addNotify 不再重挂全局广播（防死而复生
+     * 半僵态），但 Swing 本地操作（add/repaint/validate 等）照常不抛——资源收口而非对象失效，
+     * V1 不引入 use-after-dispose 异常（决策见 spec §4）。</p>
+     * <p>双轨口径：显式 dispose 是确定性第一道；全局广播注册表已弱引用化（防呆兜底），
+     * 除注册表外无强引用的离屏组件随 GC 自动出表。</p>
+     */
+    public final void dispose() {
+        if (disposed) return;
+        disposed = true;
+        ThemeManager.removeThemeChangeListener(this);
+        org.swelement.framework.util.AstMessages.removeLocaleChangeListener(this);
+        anim.stopAll();
+        onDispose();
+    }
+
+    /**
+     * 子类销毁钩（dispose 尾部调用）：释放自持资源——周期 Timer、弹层全局注册、在途 worker
+     * 句柄等。实现<b>必须调用 {@code super.onDispose()}</b>。默认空实现。
+     */
+    protected void onDispose() { }
+
+    /**
+     * 是否已销毁（终态；入树/出树不改变）。
+     *
+     * @return true 表示已 dispose
+     */
+    public final boolean isDisposed() { return disposed; }
 
     // ==================== 自检 ====================
 
@@ -488,6 +526,25 @@ public abstract class AstAbstractComponent extends JComponent
         }});
         assert comp.anim.getProgress(AnimationManager.HOVER) == 0f : "移除后 hover 进度应复位为 0";
         assert comp.anim.getProgress(AnimationManager.SELECTED) == 1f : "持久状态 SELECTED 不得复位";
+
+        // ---- A1（2026-10-26）：dispose 终态契约（幂等 / 钩子恰一次 / 入树不复活）----
+        final int[] disposeHooks = {0};
+        AstAbstractComponent dead = new AstAbstractComponent() {
+            @Override protected void selfCheck() { }
+            /** 记录钩子调用次数。 */
+            @Override protected void onDispose() { disposeHooks[0]++; }
+        };
+        assert !dead.isDisposed() : "构造后非终态";
+        dead.dispose();
+        assert dead.isDisposed() : "dispose 后进入终态";
+        assert disposeHooks[0] == 1 : "onDispose 钩子应恰调用一次";
+        dead.dispose();   // 幂等
+        assert disposeHooks[0] == 1 : "重复 dispose 不得重复回调钩子";
+        javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            frameHolder[0].getContentPane().add(dead);
+            frameHolder[0].revalidate();
+        }});
+        assert dead.isDisposed() : "终态后入树不得复活（addNotify 重挂被终态拦截）";
 
         javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             ThemeManager.setCurrent(initialTheme);   // 恢复主题现场（此时组件已出层，仅复位全局）

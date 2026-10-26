@@ -139,6 +139,9 @@ public class AstCrudPage extends AstListPage {
     private Consumer<int[]> deleteHandler;
     private int selectionMode = SELECTION_NONE;
     private int loadSeq;
+    /** 在途装载句柄（A1 · 2026-10-26）：新装载先 cancel(false) 旧者；dispose 终局收口。
+     *  removeNotify 不取消——瞬态出树可能是暂时的（JTabbedPane 切页/重挂），见 spec §2.3。 */
+    private javax.swing.SwingWorker<?, ?> inFlightLoad;
     /** 数据纪元：每次表内容落表（sliceMemory/loadAsync onSuccess 的 setRows）递增。
      *  删除确认竞态守卫用——confirm（GlassPane 模态）不阻塞 EDT 上已排队的异步回填，
      *  序号不变但内容已换的场景由纪元捕捉（见 onDeleteClicked）。 */
@@ -473,20 +476,22 @@ public class AstCrudPage extends AstListPage {
         return cell != null && String.valueOf(cell).toLowerCase(java.util.Locale.ROOT).contains(needle);
     }
 
-    /** loader 模式异步装载（序号防在途串页；异常/null 回填走 Notification，数据与页号不动）。 */
+    /** loader 模式异步装载（序号防在途串页；A1：句柄保存 + 新装载作废旧者 + dispose 守卫；
+     *  异常/null 回填走 Notification，数据与页号不动）。 */
     private void loadAsync(final int page) {
         final DataLoader l = loader;
         if (l == null || table == null) return;
+        if (inFlightLoad != null) inFlightLoad.cancel(false);   // A1：作废旧回调路径（不打断业务线程）
         final int seq = ++loadSeq;
         final int pageSize = pager.getPageSize();
         final Map<String, Object> params = filterParams;
-        org.swelement.framework.AsyncTasks.run(
+        inFlightLoad = org.swelement.framework.AsyncTasks.run(
                 new org.swelement.framework.AsyncTasks.BackgroundTask<DataLoader.PageResult>() {
                     public DataLoader.PageResult run() { return l.load(page, pageSize, params); }
                 },
                 new org.swelement.framework.AsyncTasks.SuccessCallback<DataLoader.PageResult>() {
                     public void onSuccess(DataLoader.PageResult result) {
-                        if (seq != loadSeq) return;           // 在途作废（翻页/查询/模式切换）
+                        if (isDisposed() || seq != loadSeq) return;   // A1：终局不落死页 + 在途作废
                         if (result == null) {                // 契约：null 按异常路径处理
                             notifyLoadError(new IllegalStateException("loader returned null PageResult"));
                             return;
@@ -505,10 +510,19 @@ public class AstCrudPage extends AstListPage {
                 },
                 new org.swelement.framework.AsyncTasks.FailureCallback() {
                     public void onFailure(Exception e) {
-                        if (seq != loadSeq) return;
+                        if (isDisposed() || seq != loadSeq) return;   // A1：终局/在途均不呈现
                         notifyLoadError(e);
                     }
                 });
+    }
+
+    /** A1 终局收口：作废在途装载（世代号 + cancel）并清句柄。 */
+    @Override
+    protected void onDispose() {
+        loadSeq++;
+        if (inFlightLoad != null) inFlightLoad.cancel(false);
+        inFlightLoad = null;
+        super.onDispose();
     }
 
     /** 装载失败呈现（AstNotification error，宿主=页面窗口祖先——确定性，不依赖活动窗口
@@ -1502,6 +1516,22 @@ public class AstCrudPage extends AstListPage {
         } finally {
             AstMessages.setLocale(java.util.Locale.SIMPLIFIED_CHINESE);
         }
+
+        // ---- A1（2026-10-26）：dispose 终局作废在途装载——慢 loader 回填不落死页 ----
+        final AstCrudPage cp = new AstCrudPage().setColumns(new AstTableColumn("c", 120));
+        cp.setDataLoader(new DataLoader() {
+            /** 慢装载：250ms 后返回 3 行（期间页面已 dispose——回填必须被守卫拦截）。 */
+            public DataLoader.PageResult load(int p, int ps, java.util.Map<String, Object> params) {
+                try { Thread.sleep(250); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                return new DataLoader.PageResult(java.util.Arrays.asList(
+                        new Object[]{"a"}, new Object[]{"b"}, new Object[]{"c"}), 3);
+            }
+        });
+        final int rowsAtDispose = cp.getTable().getRowCount();
+        cp.dispose();                      // 终局：在途回调必须被作废（世代号 + isDisposed 守卫）
+        try { Thread.sleep(600); } catch (InterruptedException ignore) { }
+        assert cp.getTable().getRowCount() == rowsAtDispose
+                : "dispose 后在途回填不得落表（A1 守卫），rows=" + cp.getTable().getRowCount();
 
         host.dispose();
         System.out.println("AstCrudPage self-check OK");

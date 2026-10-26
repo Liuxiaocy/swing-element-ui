@@ -2351,21 +2351,24 @@ public final class AstMessages {
         void onLocaleChanged(Locale oldLocale, Locale newLocale);
     }
 
-    /** 监听器表（identity 语义；仅 EDT 访问）。 */
-    private static final java.util.List<LocaleChangeListener> localeListeners =
-            new java.util.ArrayList<LocaleChangeListener>();
+    /**
+     * 监听器表（identity 语义；A1 · 2026-10-26 弱引用化——离屏构造组件随 GC 自动出表，
+     * 活组件强达不丢广播；WeakListenerList 全操作 synchronized）。
+     */
+    private static final org.swelement.core.WeakListenerList<LocaleChangeListener> localeListeners =
+            new org.swelement.core.WeakListenerList<LocaleChangeListener>();
 
     /**
-     * 注册语言变更监听器（identity 去重幂等——重复注册同一实例只保留一条）。
+     * 注册语言变更监听器（identity 去重幂等——重复注册同一实例只保留一条；null 忽略）。
      *
      * @param l 监听器；null 忽略
      */
     public static void addLocaleChangeListener(LocaleChangeListener l) {
-        if (l != null && !localeListeners.contains(l)) localeListeners.add(l);
+        localeListeners.add(l);
     }
 
     /**
-     * 摘除语言变更监听器（幂等）。
+     * 摘除语言变更监听器（幂等；null 忽略）。
      *
      * @param l 监听器；null 忽略
      */
@@ -2373,10 +2376,9 @@ public final class AstMessages {
         localeListeners.remove(l);
     }
 
-    /** 广播语言变更（快照遍历，单监听器 RuntimeException 留痕不阻断）。 */
+    /** 广播语言变更（活监听器快照——顺带清理死引用；单监听器 RuntimeException 留痕不阻断）。 */
     private static void fireLocaleChanged(Locale oldL, Locale newL) {
-        java.util.List<LocaleChangeListener> snapshot =
-                new java.util.ArrayList<LocaleChangeListener>(localeListeners);
+        java.util.List<LocaleChangeListener> snapshot = localeListeners.snapshot();
         for (LocaleChangeListener l : snapshot) {
             try {
                 l.onLocaleChanged(oldL, newL);
@@ -3977,7 +3979,27 @@ public final class AstMessages {
             assert !en6.getString(k).isEmpty() : "en 包键不得为空串（白名单仅 pagination.page）: " + k;
         }
 
+        // ---- A1 · 2026-10-26 弱引用泄漏防护：离屏注册、强引用即弃 → GC 后自动出表 ----
+        int leakBase = localeListeners.liveCount();
+        registerOffscreenLocaleProbe();
+        assert localeListeners.liveCount() == leakBase + 1 : "离屏注册后活监听器应 +1";
+        boolean purged = false;
+        for (int i = 0; i < 50 && !purged; i++) {
+            System.gc();
+            try { Thread.sleep(10); } catch (InterruptedException ignore) { }
+            purged = localeListeners.liveCount() == leakBase;
+        }
+        assert purged : "离屏语言监听器应随 GC 自动出表（A1 弱引用注册表）";
+
         System.out.println("AstMessages self-check OK");
+    }
+
+    /** A1 泄漏探针：独立方法内离屏注册（帧弹出即无强引用）。 */
+    private static void registerOffscreenLocaleProbe() {
+        addLocaleChangeListener(new LocaleChangeListener() {
+            /** 空回调（仅注册表语义测试用）。 */
+            public void onLocaleChanged(Locale oldLocale, Locale newLocale) { }
+        });
     }
 
     /** completeness 断言辅助：a 键集中不在 b 键集里的键（消息用；不修改任一集合）。 */

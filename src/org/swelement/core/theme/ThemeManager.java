@@ -1,5 +1,7 @@
 package org.swelement.core.theme;
 
+import org.swelement.core.WeakListenerList;
+
 import java.util.*;
 import java.awt.Color;
 import java.awt.Font;
@@ -38,7 +40,12 @@ public final class ThemeManager {
     private static Map<String, Theme> themes = new LinkedHashMap<String, Theme>();
 
     /** 主题变更监听器列表 */
-    private static List<ThemeChangeListener> listeners = new ArrayList<ThemeChangeListener>();
+    /**
+     * 主题变更监听表（A1 · 2026-10-26 弱引用化）：除本表外无强引用的监听器随 GC 自动出表
+     * （离屏构造组件不再被钉死）；活组件可从窗口树强达，广播语义与强引用表一致。
+     * WeakListenerList 全操作 synchronized（旧裸 ArrayList 有构造线程/EDT 注册竞态，顺带收敛）。
+     */
+    private static final WeakListenerList<ThemeChangeListener> listeners = new WeakListenerList<ThemeChangeListener>();
 
     /** 当前激活的主题 */
     private static Theme current;
@@ -149,9 +156,7 @@ public final class ThemeManager {
      *  不重复回调、不残留幽灵监听。
      * @param listener 监听器实例，为 null 时忽略 */
     public static void addThemeChangeListener(ThemeChangeListener listener) {
-        if (listener != null && !listeners.contains(listener)) {
-            listeners.add(listener);
-        }
+        listeners.add(listener);   // null 忽略 + identity 去重幂等（WeakListenerList 语义）
     }
 
     /**
@@ -162,7 +167,7 @@ public final class ThemeManager {
     /** Remove a theme change listener. Safe to call with null (ignored).
      * @param listener 要移除的监听器实例 */
     public static void removeThemeChangeListener(ThemeChangeListener listener) {
-        listeners.remove(listener);
+        listeners.remove(listener);   // null 忽略、幂等
     }
 
     /**
@@ -190,8 +195,8 @@ public final class ThemeManager {
      * @param newTheme 新主题
      */
     private static void fireThemeChanged(Theme oldTheme, Theme newTheme) {
-        // 遍历监听器副本，单个监听器异常不影响其他
-        List<ThemeChangeListener> snapshot = new ArrayList<ThemeChangeListener>(listeners);
+        // 活监听器快照（顺带清理死引用），单个监听器异常不影响其他
+        List<ThemeChangeListener> snapshot = listeners.snapshot();
         for (ThemeChangeListener l : snapshot) {
             try {
                 l.onThemeChanged(oldTheme, newTheme);
@@ -226,7 +231,7 @@ public final class ThemeManager {
         // 保存现场
         Map<String, Theme> savedThemes = new LinkedHashMap<String, Theme>(themes);
         Theme savedCurrent = current;
-        List<ThemeChangeListener> savedListeners = new ArrayList<ThemeChangeListener>(listeners);
+        List<ThemeChangeListener> savedListeners = listeners.snapshot();
 
         try {
             // 重置状态用于测试
@@ -516,6 +521,19 @@ public final class ThemeManager {
                     themes.get("element-light").getFillBlank(), 4.5f).getRGB()
                     : "light dangerText must equal ensureContrast derivation";
 
+            // 测试17（A1 · 2026-10-26）: 弱引用泄漏防护——离屏注册、强引用即弃 → GC 后自动出表。
+            // 经独立方法注册（帧弹出即无强引用；内联 new 有栈槽驻留风险）。
+            int leakBase = listeners.liveCount();
+            registerOffscreenListenerProbe();
+            assert listeners.liveCount() == leakBase + 1 : "离屏注册后活监听器应 +1";
+            boolean purged = false;
+            for (int i = 0; i < 50 && !purged; i++) {
+                System.gc();
+                try { Thread.sleep(10); } catch (InterruptedException ignore) { }
+                purged = listeners.liveCount() == leakBase;
+            }
+            assert purged : "离屏监听器应随 GC 自动出表（A1 弱引用注册表）";
+
             System.out.println("ThemeManager self-check OK");
         } finally {
             // 恢复现场
@@ -523,7 +541,7 @@ public final class ThemeManager {
             themes.putAll(savedThemes);
             current = savedCurrent;
             listeners.clear();
-            listeners.addAll(savedListeners);
+            for (ThemeChangeListener l : savedListeners) listeners.add(l);
         }
     }
 
@@ -536,6 +554,14 @@ public final class ThemeManager {
      */
     public static void main(String[] args) {
         selfCheck();
+    }
+
+    /** A1 泄漏探针：独立方法内离屏注册（帧弹出即无强引用）。 */
+    private static void registerOffscreenListenerProbe() {
+        addThemeChangeListener(new ThemeChangeListener() {
+            /** 空回调（仅注册表语义测试用）。 */
+            public void onThemeChanged(Theme oldTheme, Theme newTheme) { }
+        });
     }
 
     // 自检用的 Mock 主题
