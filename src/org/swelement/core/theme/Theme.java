@@ -592,7 +592,8 @@ public interface Theme {
      */
     default int getControlHeight(SizeTier tier) {
         java.util.Objects.requireNonNull(tier, "size tier must not be null");
-        return tier == SizeTier.LARGE ? 40 : tier == SizeTier.DEFAULT ? 32 : 28;
+        // W3-2 密度档挂接：DEFAULT 档 Density.height 返回 40/32/28——与历史字面值逐位一致（零漂移）
+        return ThemeManager.getDensity().height(tier);
     }
 
     /**

@@ -494,3 +494,8 @@
 
 - [x] 批次（W3-1/U1）：overlay 构建器（build 即注册热替换）+ light/dark 双基座子类（light 三字面量位改公式；dark static final 缓存位显式重算——基座字段覆写会短路接口默认虚调用，实现期发现并同步 javadoc）+ properties 导入导出 + Showcase 主题编辑器页（123 页）。REV-W3 咬合。门禁 196→197。i18n 批 71。
 - 教训：全新 JVM 首个 registerTheme 会成为 current（registerTheme 契约）——广播类自检先归位基线；demo 里 Timer 自引用初始化（先构造后挂监听）。
+
+## 演进路线图 W3 批次二：全局密度档 Density（2026-10-26）✅ 完成（2026-10-26）
+
+- [x] 批次（W3-2/U2）：Density 三档梯表 + ThemeManager.setDensity（复用主题广播，同档 no-op）+ getControlHeight 唯一来源挂接（DEFAULT 零漂移）。REV-W32 咬合。demo 主题编辑器页密度分段钮。i18n 批 72。门禁 197→198。
+- 备注：布局体系 P1 的档位收敛（T11 迁移）在此兑现——AstInput/InputNumber/Select 等主力件早已全数走 getControlHeight，密度档改一层全局生效；AstFloatField {48,44,40} 为浮动标签空间语义有意例外。

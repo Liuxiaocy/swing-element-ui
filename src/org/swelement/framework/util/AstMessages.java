@@ -138,6 +138,10 @@ public final class AstMessages {
         DEFAULTS.put("demo.select.remote-section", "远程搜索 + 创建条目（模拟服务端 300ms · 去抖 200ms · allowCreate）");
         DEFAULTS.put("demo.table.flash-hint", "每 1.5s 刷新一次状态列，变化行蓝底渐隐 2s（setRowFlashOnUpdate）");
         DEFAULTS.put("demo.table.flash-section", "实时刷新行闪示（变化行渐隐 · 10 轮后自停）");
+        DEFAULTS.put("demo.themer.density", "密度档");
+        DEFAULTS.put("demo.themer.density-compact", "紧凑");
+        DEFAULTS.put("demo.themer.density-default", "默认");
+        DEFAULTS.put("demo.themer.density-large", "宽松");
         DEFAULTS.put("demo.themer.hint", "点击色板即全库热切品牌色；「恢复默认」回 Element 蓝");
         DEFAULTS.put("demo.themer.reset", "恢复默认");
         DEFAULTS.put("demo.themer.section", "品牌主题热切（overlay 基座 · 派生族公式重算 · 切换过渡动画）");

@@ -5732,6 +5732,26 @@ public class ComponentShowcase {
         });
         rowSw.add(reset);
         p.add(section(AstMessages.get("demo.themer.section"), rowSw));
+        // W3-2 密度档切换（AstSegmented 三档——全库控件高度梯热切）
+        final org.swelement.ui.AstSegmented densitySeg = new org.swelement.ui.AstSegmented()
+                .addItem(AstMessages.get("demo.themer.density-compact"))
+                .addItem(AstMessages.get("demo.themer.density-default"))
+                .addItem(AstMessages.get("demo.themer.density-large"));
+        densitySeg.addSelectionListener(new java.util.function.IntConsumer() {
+            /** 档切换：COMPACT/DEFAULT/LARGE 热切（广播重排）。 */
+            public void accept(int i) {
+                org.swelement.core.theme.ThemeManager.setDensity(
+                        i == 0 ? org.swelement.core.theme.Density.COMPACT
+                                : i == 2 ? org.swelement.core.theme.Density.LARGE
+                                : org.swelement.core.theme.Density.DEFAULT);
+            }
+        });
+        densitySeg.setSelectedIndex(1);
+        JPanel rowDen = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 8));
+        rowDen.setOpaque(false);
+        rowDen.add(lbl(AstMessages.get("demo.themer.density")));
+        rowDen.add(densitySeg);
+        p.add(section(AstMessages.get("demo.themer.section"), rowDen));
         p.add(row(null, lbl(AstMessages.get("demo.themer.hint"))));
         return p;
     }

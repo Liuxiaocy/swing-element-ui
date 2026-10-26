@@ -39,6 +39,9 @@ public final class ThemeManager {
     /** 已注册的主题映射表，按注册顺序排列 */
     private static Map<String, Theme> themes = new LinkedHashMap<String, Theme>();
 
+    /** 全局密度档（W3-2 · 2026-10-26）：DEFAULT 与历史梯零漂移；切换复用主题广播。 */
+    private static Density density = Density.DEFAULT;
+
     /** 主题变更监听器列表 */
     /**
      * 主题变更监听表（A1 · 2026-10-26 弱引用化）：除本表外无强引用的监听器随 GC 自动出表
@@ -75,6 +78,28 @@ public final class ThemeManager {
      * @param theme 要注册的主题实例
      * @throws IllegalArgumentException 如果 theme 为 null
      */
+    /**
+     * 获取全局密度档（W3-2；默认 DEFAULT = 历史 40/32/28 梯）。
+     *
+     * @return 密度档
+     */
+    public static Density getDensity() { return density; }
+
+    /**
+     * 设置全局密度档：变化时复用主题变更广播（old==new==当前主题——组件默认钩
+     * revalidate+repaint 后按新梯重排；{@link Theme#getControlHeight} 档位唯一来源联动）。
+     *
+     * @param d 密度档
+     * @throws IllegalArgumentException d 为 null
+     */
+    public static void setDensity(Density d) {
+        if (d == null) throw new IllegalArgumentException("density must not be null");
+        if (d == density) return;
+        density = d;
+        Theme cur = getCurrent();
+        fireThemeChanged(cur, cur);
+    }
+
     /** Register a theme. The first registered theme becomes the default current theme.
      * @param theme 要注册的主题实例 */
     public static void registerTheme(Theme theme) {

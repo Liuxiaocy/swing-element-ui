@@ -398,3 +398,13 @@ ThemeManager.setCurrent(brand.getName());
   theme.base / theme.primary / theme.name——零依赖不引 JSON 库）；导入即构建+注册。
 - 深文字 AA 由 ensureContrast 构造保证（「派生即合规」口径，原"构建期校验"收敛于此）。
 - Demo：Showcase「其他」分类的主题编辑器页（预设品牌色板一键热切 + 恢复默认）。
+
+
+## 全局密度档（W3-2 · 2026-10-26）
+
+`ThemeManager.setDensity(Density.COMPACT / DEFAULT / LARGE)`：一键重定全库控件高度梯
+（34/28/24 · 40/32/28 · 46/38/32）——车间密集屏与驾驶舱双场景。挂接点即
+`Theme.getControlHeight(SizeTier)` 档位唯一来源（布局体系 P1 收敛的红利：主力表单件
+全数经此取高，改一层全局生效）；切换复用主题变更广播，已显示组件 revalidate 重排；
+**DEFAULT 档与历史字面值逐位一致（零漂移）**。字号不随密度（V1 边界——排版预设独立）；
+AstFloatField 浮标签系保留独立梯（有意例外）。Demo：主题编辑器页密度分段钮热切。
