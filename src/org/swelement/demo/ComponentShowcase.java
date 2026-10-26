@@ -90,6 +90,7 @@ import org.swelement.ui.AstDynamicForm;
 import org.swelement.ui.AstEmpty;
 import org.swelement.ui.AstPopconfirm;
 import org.swelement.ui.AstBacktop;
+import org.swelement.ui.AstCommandPalette;
 import org.swelement.core.theme.BrandTheme;
 import org.swelement.ui.AstFloatButton;
 import org.swelement.ui.AstFloatField;
@@ -910,6 +911,9 @@ public class ComponentShowcase {
         // W3-1：品牌主题热切（主题编辑器页）
         reg(CAT_OTHER, "ThemeEditor", AstMessages.get("demo.component.themer"), AstMessages.get("demo.keywords.themer"),
                 new Supplier<JComponent>() { public JComponent get() { return demoThemer(); } });
+        // W4-1：命令面板（Ctrl+K）
+        reg(CAT_OTHER, "AstCommandPalette", AstMessages.get("demo.component.palette"), AstMessages.get("demo.keywords.palette"),
+                new Supplier<JComponent>() { public JComponent get() { return demoPalette(); } });
         reg(CAT_OTHER, "AstCloseButton", AstMessages.get("demo.component.close-button"), AstMessages.get("demo.keywords.close-button"),
                 new Supplier<JComponent>() { public JComponent get() { return demoCloseButton(); } });
 
@@ -1035,6 +1039,15 @@ public class ComponentShowcase {
     private static void start() {
         frame = new JFrame(AstMessages.get("demo.app.title"));
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        // W4-1：全局命令面板——挂窗口树承载 Ctrl+K（示例三命令：跳页/主题/密度）
+        sharedPalette = new AstCommandPalette();
+        sharedPalette.register("nav.table", AstMessages.get("demo.component.table"),
+                "table", new Runnable() { public void run() { navigate("AstTable"); } });
+        sharedPalette.register("theme.dark", AstMessages.get("demo.themer.reset"),
+                "theme reset", new Runnable() { public void run() { navigate(currentKey); } });
+        sharedPalette.register("palette.demo", AstMessages.get("demo.component.palette"),
+                "ctrl k", new Runnable() { public void run() { navigate("AstCommandPalette"); } });
+        frame.add(sharedPalette);
         frame.setContentPane(buildRoot());
         frame.setSize(1200, 760);
         frame.setLocationRelativeTo(null);
@@ -5695,6 +5708,23 @@ public class ComponentShowcase {
                 row(null, fixed(layers, 560, 260))
         ));
         p.add(row(null, lbl(AstMessages.get("demo.backtop.hint"))));
+        return p;
+    }
+
+    /** 全局命令面板实例（demo 页注册示例命令 + 挂 Showcase 窗承载 Ctrl+K）。 */
+    private static AstCommandPalette sharedPalette;
+
+    /** W4-1 命令面板 demo 页：说明 + 三条示例命令（点击/热键均可唤起）。 */
+    private static JComponent demoPalette() {
+        JPanel p = vstack();
+        javax.swing.JButton openBtn = new javax.swing.JButton(AstMessages.get("demo.component.palette") + " (Ctrl+K)");
+        openBtn.addActionListener(new java.awt.event.ActionListener() {
+            /** 点钮唤起。 */
+            public void actionPerformed(java.awt.event.ActionEvent e) { sharedPalette.showPalette(); }
+        });
+        p.add(section(AstMessages.get("demo.palette.section"),
+                row(null, openBtn, lbl(AstMessages.get("demo.palette.hint")))
+        ));
         return p;
     }
 

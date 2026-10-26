@@ -1,4 +1,6 @@
 ## [未发布]
+- **feat(ui): AstCommandPalette 命令面板（W4-1/N1，spec 2026-10-26-w4-batch）**：Ctrl+K 唤起的居中搜索面板（TOP_CENTER 弹层，AnimatedPopup 阴影/动画/外部关闭白得）——键入实时过滤（title/keywords 大小写不敏感 contains，**title 命中排前**，空查询列全部）；↑/↓ 移动激活行（clamp）；Enter **先收起再执行**（回调与关闭链解耦）；点击行同径；Esc/外部收起。`register` 幂等（同 id 覆盖）+ `unregister` + `setHotKey`（默认 Ctrl+K，WHEN_IN_FOCUSED_WINDOW——零尺寸组件挂窗口树承载热键）。组装型亮点件：AnimatedPopup + 搜索框导航 + 自绘行（激活 selectedBg 派生 + AA 断言）全复用既有件。selfCheck：IAE/幂等/热键绑定/过滤排序/↑↓/Enter 计数/点击行/关闭复位 + REV-W4 咬合（中和 executeActive → Enter 断言拦截）。commandpalette.md（122 篇）+ README 行 + Showcase demo 页（registry 123→124——**全局面板挂 Showcase 窗注册三命令，Ctrl+K 实机可用**）。i18n 批 73（6 键四源）。门禁 198→199。
+
 - **feat(ui): AstCascader 弹层键盘（W3-3b）**：↑/↓ 移动当前列激活行（clamp 不环绕）；→ 展开有子项（进列游标归零）或选定叶子；← 回上一级（游标回位该级路径项）；Enter = 激活项点击（有子展开、叶选定——单值收起/多选勾选，走既有 onColumnClick 路径回调）。键位随弹层装卸（WHEN_IN_FOCUSED_WINDOW + 关闭即摘 + 游标清空）；激活行 focusRing 内缩环（不触既有行缘像素探针——首测踩中即调内缩 4px）。selfCheck：游标初始/移动/展开进列/叶 Enter 全链路径回调/← 回级/关闭装卸 + REV-W33B 咬合（中和 moveKbd → 移动断言拦截）；cascader.md 增节。高级交互二期申报的「Cascader 弹层键盘」延后项清偿——**二期范围申报全部收口**（余 range 键位/手输属新增申报）。
 
 

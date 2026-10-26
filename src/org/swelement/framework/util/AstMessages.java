@@ -127,11 +127,15 @@ public final class AstMessages {
         DEFAULTS.put("demo.backtop.hint", "滚动右侧文本区超过 400px 后按钮浮现，点击平滑回顶");
         DEFAULTS.put("demo.backtop.section", "回顶按钮（绑定滚动容器 · 阈值 400px · 平滑回顶）");
         DEFAULTS.put("demo.component.backtop", "回顶按钮");
+        DEFAULTS.put("demo.component.palette", "命令面板");
         DEFAULTS.put("demo.component.themer", "主题编辑器");
         DEFAULTS.put("demo.datepicker.shortcut-hint", "点快捷项即完成区间选择并关闭弹层");
         DEFAULTS.put("demo.datepicker.shortcut-section", "区间选择 + 快捷选项（今天 / 近 7 天 / 近 30 天 / 本月）");
         DEFAULTS.put("demo.keywords.backtop", "backtop 回顶 顶部 滚动");
+        DEFAULTS.put("demo.keywords.palette", "palette 命令 快捷 ctrl+k");
         DEFAULTS.put("demo.keywords.themer", "theme brand 主题 品牌 overlay");
+        DEFAULTS.put("demo.palette.hint", "Ctrl+K 唤起 · 键入过滤 · ↑↓ 选择 · Enter 执行（注册了三条示例命令）");
+        DEFAULTS.put("demo.palette.section", "命令面板（Ctrl+K 唤起——第二导航入口）");
         DEFAULTS.put("demo.select.advint-title", "多选增强（全选行 · 标签折叠）");
         DEFAULTS.put("demo.select.advint-hint", "下拉顶部「全选」行三态切换（未全选→全选、已全选→清空）；已选标签超过 2 个折叠为 +N（点击展开、「收起」回折叠）。");
         DEFAULTS.put("demo.select.remote-hint", "键入工单号 / 物料名片段；无精确匹配时首行可「创建」直接录入");
@@ -836,6 +840,8 @@ public final class AstMessages {
         DEFAULTS.put("heatmap.less", "少");
         DEFAULTS.put("heatmap.more", "多");
         // 审查批 A：AstPopover 默认触发钮文案键化（zh 弹出框 / en Popover）
+        DEFAULTS.put("palette.accessible", "命令面板");
+        DEFAULTS.put("palette.placeholder", "搜索命令…");
         DEFAULTS.put("popconfirm.cancel", "取消");
         DEFAULTS.put("popconfirm.confirm", "确定");
         DEFAULTS.put("popconfirm.default-trigger", "删除");

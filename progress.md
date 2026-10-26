@@ -507,3 +507,8 @@
 ## 演进路线图 W3 批次四：Cascader 弹层键盘 + 1.8.0 发版（2026-10-26）✅ 完成（2026-10-26）
 
 - [x] 批次（W3-3b）：↑↓→←/Enter 多级导航（走既有 onColumnClick 路径）；键位随弹层装卸 + focusRing 内缩环（首测踩中行缘像素探针 → 内缩 4px）。REV-W33B 咬合。cascader.md 增节。**W3 全批收官，发 1.8.0「主题定制」**（W3-4 HiDPI 为条件任务待用户侧环境）。
+
+## 演进路线图 W4 批次一：AstCommandPalette 命令面板（2026-10-26）✅ 完成（2026-10-26）
+
+- [x] 批次（W4-1/N1）：Ctrl+K 居中面板（TOP_CENTER）+ 实时过滤（title 排前）+ ↑↓/Enter/点击行（先收起再执行）+ 幂等注册/热键可换（零尺寸组件承载 WHEN_IN_FOCUSED_WINDOW）。REV-W4 咬合。Showcase 挂全局面板（三命令实机 Ctrl+K 可用）。i18n 批 73。门禁 198→199。
+- 备注：Enter 计数断言初版空转（点击步未清计数器）——当场补 reset；a11y selectedBg 派生复用 ElementTheme.ensureContrast（AstCascader memo 版不可跨类）。
