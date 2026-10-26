@@ -468,3 +468,9 @@
 - [x] 批次（W2-0/1/2，spec 2026-10-26-dispose-lifecycle）：**弱引用注册表** core.WeakListenerList + ThemeManager/AstMessages 换装（离屏构造件 GC 自动出表——台账「ThemeManager 强引用钉住离屏构造件」欠账清偿；活组件语义不变；顺带收敛注册竞态）；**dispose 契约**基类 dispose()/onDispose()/isDisposed()（终态防复活、不抛 use-after-dispose）；**CrudPage 在途取消**（句柄 + cancel(false) + isDisposed 守卫 + onDispose 收口；removeNotify 不取消——实施期修订，见 D12）。
 - 验证：四自检（ThemeManager/AstMessages/基类/CrudPage）JDK 8 与 26 双跑全绿（含弱引用 GC 泄漏探针）；REV-A1 反向验证（中和双守卫 → rows=3 落表被断言拦截，附挂死旁证：断言先于 host.dispose 抛出致 AWT 滞留——B7 既知模式）。台账「已知限制」清偿第二项完成。
 - 备注：N2 实时刷新（W2-5）现在有 dispose 钩与句柄范式可依。
+
+## 演进路线图 W2 批次二：Select 远程搜索 + allowCreate（2026-10-26）✅ 完成（2026-10-26）
+
+- [x] 批次（W2-3，spec 2026-10-26-select-remote）：远程供给器（去抖 token/打开即取/整组替换不二次过滤/loading 文案/选中保留/三守卫）+ allowCreate（严格匹配判定、CreateOption 物化走既有 choose 路径）+ setOptions 全量替换。i18n 批 68（4 键四源）。demo 远程节 + select.md 增节。
+- **D13 立案（AnimatedPopup）**：弹层开着关窗 → dispose 级联中同步摘除打断 AWT 迭代（IOOBE 实证）。推迟一拍修复试验挂其自检（同步关闭时序依赖）→ 回退立案待专项批。教训：REV 断言取证被 finally 内 D13 崩溃掩盖（异常替换）——finally 兜底动作也可能吞取证，REV 场景须保证收尾路径与断言解耦。
+- 验证：AstSelect 全量自检 JDK8/26 绿；弹层族 8 组件自检回归绿；DocSnippetCheck 121 篇；全链 --all（见 CHANGELOG 批注）。

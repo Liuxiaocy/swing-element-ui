@@ -132,6 +132,8 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.backtop", "backtop 回顶 顶部 滚动");
         DEFAULTS.put("demo.select.advint-title", "多选增强（全选行 · 标签折叠）");
         DEFAULTS.put("demo.select.advint-hint", "下拉顶部「全选」行三态切换（未全选→全选、已全选→清空）；已选标签超过 2 个折叠为 +N（点击展开、「收起」回折叠）。");
+        DEFAULTS.put("demo.select.remote-hint", "键入工单号 / 物料名片段；无精确匹配时首行可「创建」直接录入");
+        DEFAULTS.put("demo.select.remote-section", "远程搜索 + 创建条目（模拟服务端 300ms · 去抖 200ms · allowCreate）");
         DEFAULTS.put("demo.transfer.advint-title", "面板级三态全选头");
         DEFAULTS.put("demo.transfer.advint-hint", "面板标题复选框：无选→全选当前可见项、全选→清空；半选=部分勾选；搜索过滤时只作用过滤结果。");
         DEFAULTS.put("demo.dialog.advint-title", "点遮罩关闭 · 标题栏拖动");
@@ -2210,7 +2212,9 @@ public final class AstMessages {
         DEFAULTS.put("scheduleboard.status.running", "执行中");
         DEFAULTS.put("scheduleboard.summary", "共 {0} 单 · 执行中 {1} · 延误 {2} · 已完成 {3}");
         DEFAULTS.put("scatter.size", "大小");
+        DEFAULTS.put("select.create", "创建 “{0}”");
         DEFAULTS.put("select.no-match", "无匹配数据");
+        DEFAULTS.put("select.remote-loading", "搜索中…");
         DEFAULTS.put("select.selected.count", "已选 {0} 项");
         DEFAULTS.put("select.collapseTags", "收起");
         DEFAULTS.put("select.deselectAll", "取消全选");

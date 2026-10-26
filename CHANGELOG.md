@@ -1,3 +1,6 @@
+## [未发布]
+- **feat(ui): AstSelect 远程搜索 + allowCreate（W2-3，spec 2026-10-26-select-remote）**：`setRemoteOptionsProvider`（后台线程取数、去抖走 getDelayDebounce token 可覆盖、打开即初始取数、结果整组替换不做客户端二次过滤、取数中弹层 loading 文案、选中集随刷新保留、世代号+句柄+isDisposed 三守卫防串台/终局不落）；`setAllowCreate`（键入无 label 严格匹配 → 首行「创建 "xxx"」，选中物化为干净选项，本地/远程皆可）；顺带补 `setOptions(List)` 全量替换 API。selfCheck 覆盖去抖覆盖/防串台/loading/创建物化/精确匹配抑制/终局停表清句柄（回填守卫端到端 REV 由 AstCrudPage REV-A1 同范式背书——本件中和实验三次行为剧变，单行取证受 D13 时序噪声干扰，如实入档）。demo 远程搜尾示例节 + select.md 增节。i18n 批 68（select.remote-loading/create + demo 2 键四源）。
+- **fix(core): AnimatedPopup 既有潜伏缺陷立案（D13，未修）**：弹层开着直接关窗（dispose 级联）时，层级监听同步 parent.remove 打断 AWT children 迭代 → `Container.removeNotify` 抛 IndexOutOfBounds（本批 Select 自检实证稳定复现，最小路径：open popup → close frame）。实验性「dismissForContextChange 推迟一拍」修复会挂住 AnimatedPopup 自检（992 行依赖同步关闭时序），回退立案——专项批修复（需连同其自检确定性化改造）；临时规避：关窗前先收弹层（ESC/选中收起）。AnimatedPopup/AstSelect 等弹层族自检全部回归绿。
 # Changelog
 
 本文件记录 swing-element-ui 的版本发布与重大变更。版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)（MAJOR.MINOR.PATCH）。

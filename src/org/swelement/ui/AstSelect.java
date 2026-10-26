@@ -8,6 +8,7 @@ import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstAbstractComponent;
 import org.swelement.framework.AstInteractiveComponent;
 import org.swelement.framework.util.AstMessages;
+import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -122,6 +123,49 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
 
     private final List<Option> options = new ArrayList<>();
     private final List<Option> selected = new ArrayList<>();
+
+    // ==================== W2-3 远程搜索 + allowCreate（spec 2026-10-26-select-remote） ====================
+
+    /** 远程供给器契约：后台线程执行；返回 null/抛异常按空结果处理（System.err 留痕）。 */
+    public interface RemoteOptionsProvider {
+        /**
+         * 按关键词取选项（后台线程；勿触碰 Swing）。
+         *
+         * @param keyword 当前输入框文本（可为空串）
+         * @return 选项列表（null = 空结果）
+         * @throws Exception 取数失败（按空结果处理，不弹通知）
+         */
+        List<Option> fetch(String keyword) throws Exception;
+    }
+
+    /**
+     * 「创建 "xxx"」条目（allowCreate）：label 携带 i18n 装饰文案供渲染；typed 保存干净键入文本，
+     * 选中时物化为普通 Option 入 options 后走既有 choose 路径（spec 决策 3）。
+     */
+    static final class CreateOption extends Option {
+        /** 键入的干净文本（创建值）。 */
+        final String typed;
+
+        CreateOption(String typed) {
+            super(AstMessages.getFmt("select.create", typed), typed);
+            this.typed = typed;
+        }
+    }
+
+    /** 远程供给器（null = 本地模式）。 */
+    private RemoteOptionsProvider remoteProvider;
+    /** 远程去抖覆盖（-1 = 主题 getDelayDebounce()）。 */
+    private int remoteDebounceOverride = -1;
+    /** allowCreate 开关。 */
+    private boolean allowCreate = false;
+    /** 远程世代（防串台，A1 范式）。 */
+    private int remoteSeq = 0;
+    /** 在途远程句柄（新请求 cancel(false) 旧者；onDispose 收口）。 */
+    private javax.swing.SwingWorker<?, ?> remoteWorker;
+    /** 远程取数中（弹层空态行显示 loading 文案）。 */
+    private boolean remoteFetching = false;
+    /** 去抖定时器（单发自熄；功能定时器非动画通道，AstSearchInput 先例）。 */
+    private javax.swing.Timer remoteDebounceTimer;
     private final JTextField field;
     /**
      * 单选显示区：文字超出可用宽时省略号截断（不在组件边缘硬裁剪），完整内容经 tooltip 可见。
@@ -548,6 +592,152 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     public void addOption(Option o) { options.add(o); }
 
     /**
+     * 全量替换选项（W2-3）：防御拷贝替换 options；<b>selected 原样保留</b>（远程模式语义同源——
+     * 已选标签不随结果集刷新丢失）。弹层开着时按当前筛选重建。
+     *
+     * @param list 选项列表
+     * @throws IllegalArgumentException list 为 null
+     */
+    public void setOptions(List<Option> list) {
+        if (list == null) throw new IllegalArgumentException("options must not be null");
+        options.clear();
+        options.addAll(list);
+        if (popupShown) rebuildList(filterable ? field.getText() : null);
+        else updateDisplay();
+    }
+
+    /**
+     * 设置远程选项供给器（W2-3）：设置后进入远程模式——filterable 键入不再本地过滤，
+     * 去抖到期后台取数整组替换 options（服务端过滤口径，客户端不二次过滤）；
+     * 弹层打开时以当前输入发起一次初始取数。null 清除回本地模式。
+     *
+     * @param p 供给器（null = 本地模式）
+     */
+    public void setRemoteOptionsProvider(RemoteOptionsProvider p) {
+        this.remoteProvider = p;
+        stopRemoteDebounce();
+        if (remoteWorker != null) { remoteWorker.cancel(false); remoteWorker = null; }
+        remoteSeq++;            // 作废在途
+        remoteFetching = false;
+    }
+
+    /**
+     * 获取远程供给器。
+     *
+     * @return 供给器（未设置为 null）
+     */
+    public RemoteOptionsProvider getRemoteOptionsProvider() { return remoteProvider; }
+
+    /**
+     * 覆盖远程去抖毫秒（默认主题 {@code getDelayDebounce()}，200ms）。
+     *
+     * @param ms 去抖毫秒（0 = 立即）
+     * @throws IllegalArgumentException ms &lt; 0
+     */
+    public void setRemoteDebounceMs(int ms) {
+        if (ms < 0) throw new IllegalArgumentException("debounce ms must be >= 0, got " + ms);
+        this.remoteDebounceOverride = ms;
+    }
+
+    /**
+     * 生效远程去抖毫秒（覆盖值或主题 token）。
+     *
+     * @return 毫秒
+     */
+    public int getRemoteDebounceMs() {
+        return remoteDebounceOverride >= 0 ? remoteDebounceOverride
+                : org.swelement.core.theme.ThemeManager.getCurrent().getDelayDebounce();
+    }
+
+    /**
+     * allowCreate 开关（W2-3）：filterable 键入文本与 options 无 label 严格 equals 匹配时，
+     * 弹层首位显示「创建 "xxx"」行；选中即物化为普通选项并选定（本地/远程模式皆可）。
+     *
+     * @param b 是否允许创建
+     */
+    public void setAllowCreate(boolean b) { this.allowCreate = b; }
+
+    /**
+     * 是否允许创建条目。
+     *
+     * @return true 表示允许
+     */
+    public boolean isAllowCreate() { return allowCreate; }
+
+    /**
+     * 远程取数是否进行中（探针/selfCheck 用）。
+     *
+     * @return true 表示在途
+     */
+    public boolean isRemoteFetching() { return remoteFetching; }
+
+    /** 停去抖定时器（幂等）。 */
+    private void stopRemoteDebounce() {
+        if (remoteDebounceTimer != null) { remoteDebounceTimer.stop(); remoteDebounceTimer = null; }
+    }
+
+    /** 调度远程取数（去抖窗口内重复键入只保留最后一次关键词）。 */
+    private void scheduleRemoteFetch(final String keyword) {
+        stopRemoteDebounce();
+        remoteDebounceTimer = new javax.swing.Timer(getRemoteDebounceMs(), new java.awt.event.ActionListener() {
+            /** 去抖到期：发起后台取数。 */
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                remoteDebounceTimer = null;
+                startRemoteFetch(keyword);
+            }
+        });
+        remoteDebounceTimer.setRepeats(false);
+        remoteDebounceTimer.start();
+        remoteFetching = true;               // 立即进入取数视图（含去抖窗口）
+        if (popupShown) rebuildList(null);   // 空态行显示 loading 文案；旧结果清场
+    }
+
+    /** 发起后台取数（A1 范式：句柄 + 代数 + cancel(false) 旧者）。 */
+    private void startRemoteFetch(final String keyword) {
+        final RemoteOptionsProvider p = remoteProvider;
+        if (p == null) { remoteFetching = false; return; }
+        if (remoteWorker != null) remoteWorker.cancel(false);
+        final int seq = ++remoteSeq;
+        remoteWorker = org.swelement.framework.AsyncTasks.run(
+                new org.swelement.framework.AsyncTasks.BackgroundTask<List<Option>>() {
+                    public List<Option> run() throws Exception { return p.fetch(keyword); }
+                },
+                new org.swelement.framework.AsyncTasks.SuccessCallback<List<Option>>() {
+                    public void onSuccess(List<Option> result) {
+                        if (isDisposed() || seq != remoteSeq) return;   // 终局/串台双守卫
+                        remoteFetching = false;
+                        List<Option> fetched = result == null ? new ArrayList<Option>() : result;
+                        if (remoteProvider != null) {                    // 期间被清回本地模式则不落
+                            options.clear();
+                            options.addAll(fetched);
+                        }
+                        if (popupShown) {
+                            rebuildList(null);
+                            activeIndex = firstSelectableIndex();   // 列表已换 → 激活重置（filterChanged 同口径）
+                        }
+                    }
+                },
+                new org.swelement.framework.AsyncTasks.FailureCallback() {
+                    public void onFailure(Exception e) {
+                        if (isDisposed() || seq != remoteSeq) return;
+                        remoteFetching = false;
+                        System.err.println("[AstSelect] remote fetch failed for '" + keyword + "': " + e);
+                        if (remoteProvider != null) { options.clear(); if (popupShown) rebuildList(null); }
+                    }
+                });
+    }
+
+    /** A1 终局：停去抖、作废在途、清句柄。 */
+    @Override
+    protected void onDispose() {
+        remoteSeq++;
+        stopRemoteDebounce();
+        if (remoteWorker != null) remoteWorker.cancel(false);
+        remoteWorker = null;
+        super.onDispose();
+    }
+
+    /**
      * @return 当前已选选项列表的副本
      */
     public List<Option> getSelected() { return new ArrayList<>(selected); }
@@ -796,6 +986,9 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
      */
     private void showPopup() {
         rebuildList(filterable ? field.getText() : null);
+        if (remoteProvider != null) {                     // W2-3：远程模式打开即以当前输入取数
+            scheduleRemoteFetch(filterable ? field.getText() : "");
+        }
         popup.getContent().setPreferredSize(new Dimension(Math.max(180, getWidth()),
                 popup.getContent().getPreferredSize().height));
         popup.show(this, 0, getHeight());
@@ -817,6 +1010,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         if (!popupShown) return;
         popupShown = false;
         activeIndex = -1;
+        stopRemoteDebounce();   // W2-3：关闭弹层取消挂起的去抖取数（在途请求由世代守卫兜底）
         syncKbdBindings();
     }
 
@@ -975,13 +1169,26 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         // --- 数据段：O(n) 过滤扫描，零组件创建 ---
         entries.clear();
         String lastGroup = null;
+        // W2-3：远程模式不做客户端过滤（服务端已按关键词过滤，双重口径会截胡服务端模糊结果——spec 决策 1）
+        String localFilter = (remoteProvider != null) ? null : filter;
         for (Option o : options) {
-            if (filter != null && !filter.isEmpty() && !matches(o.label, filter)) continue;
+            if (localFilter != null && !localFilter.isEmpty() && !matches(o.label, localFilter)) continue;
             if (o.group != null && !o.group.equals(lastGroup)) {
                 lastGroup = o.group;
                 entries.add(o.group);            // String = 分组标题标记
             }
             entries.add(o);
+        }
+        // W2-3 allowCreate：判定词 = 显式筛选词（远程模式回落键入文本）；无 label 严格 equals
+        // 匹配才在首位插创建行（spec 决策 4）；创建行走既有 OptionRow/键盘/窗口化路径
+        if (allowCreate) {
+            String createFrom = (filter != null && !filter.isEmpty()) ? filter
+                    : ((remoteProvider != null && field != null) ? field.getText() : null);
+            if (createFrom != null && !createFrom.isEmpty()) {
+                boolean exact = false;
+                for (Option o : options) if (createFrom.equals(o.label)) { exact = true; break; }
+                if (!exact) entries.add(0, new CreateOption(createFrom));
+            }
         }
         int groupH = -1, total = 0;
         for (Object e : entries) {
@@ -995,7 +1202,9 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         // --- 布局段准备：清组件树 + 总高口径（组件由 layoutWindow 按窗口实例化）---
         optionList.removeAll();
         if (entries.isEmpty()) {
-            JLabel empty = new JLabel(AstMessages.get("select.no-match"));   // i18n 批 1 键化（select.no-match）
+            // W2-3：远程取数中显示 loading 文案（含去抖窗口），否则无匹配
+            JLabel empty = new JLabel(remoteFetching
+                    ? AstMessages.get("select.remote-loading") : AstMessages.get("select.no-match"));
             empty.setForeground(theme().getTextSecondary()); // S-1：原硬编码 0x909399 系 light 值
             empty.setBorder(new EmptyBorder(theme().getSpaceSm(), theme().getSpaceMd(), theme().getSpaceSm(), 0)); // 归档：10→spaceSm、12→spaceMd（spec §9.3）
             Dimension ep = empty.getPreferredSize();
@@ -1074,6 +1283,10 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
      */
     private void filterChanged() {
         if (popupShown) {
+            if (remoteProvider != null) {
+                scheduleRemoteFetch(field.getText());   // W2-3：远程模式键入去抖取数，不本地过滤
+                return;
+            }
             rebuildList(field.getText());
             activeIndex = firstSelectableIndex();   // V2：筛选变更 → 激活重置首个可选条目（裁定「0」语义）
         }
@@ -1203,6 +1416,13 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
      * @param o 要选择的选项
      */
     private void choose(Option o) {
+        if (o instanceof CreateOption) {   // W2-3 allowCreate：物化为普通选项（干净 label/value）再走既有路径
+            String t = ((CreateOption) o).typed;
+            Option plain = null;
+            for (Option exist : options) if (t.equals(exist.label)) { plain = exist; break; }
+            if (plain == null) { plain = new Option(t, t); options.add(plain); }
+            o = plain;
+        }
         List<Option> before = selectionSnapshot();
         if (multiple) {
             // 换行自适应高度：选中/取消可能引起本组件 resize（高度增长）——先豁免
@@ -3016,6 +3236,139 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             });
         } catch (Throwable t) { errB2[0] = t; }
         if (errB2[0] != null) throw new RuntimeException(errB2[0]);
+
+        // ===== W2-3：远程搜索 + allowCreate（spec 2026-10-26-select-remote）=====
+        boolean remThrew = false;
+        AstSelect rdp0 = new AstSelect(false, true);
+        try { rdp0.setRemoteDebounceMs(-1); } catch (IllegalArgumentException iae) { remThrew = true; }
+        assert remThrew : "负去抖必须 IAE";
+        rdp0.setAllowCreate(true);
+        assert rdp0.isAllowCreate() && rdp0.getRemoteOptionsProvider() == null : "默认本地模式 + 开关可读";
+        try { rdp0.setOptions(null); } catch (IllegalArgumentException iae) { remThrew = true; }
+        assert remThrew : "setOptions(null) 必须 IAE";
+        rdp0.setOptions(java.util.Arrays.asList(new Option("x", "x")));
+        assert rdp0.getOptions().size() == 1 : "setOptions 全量替换";
+
+        final java.util.List<String> fetchedKw = java.util.Collections.synchronizedList(new ArrayList<String>());
+        final AstSelect rs = new AstSelect(false, true);
+        rs.setRemoteDebounceMs(60);      // 测试加速（默认主题 token 200）
+        rs.setAllowCreate(true);
+        rs.setRemoteOptionsProvider(new RemoteOptionsProvider() {
+            /** 模拟服务端：120ms 延迟；ab → [AB-01]，其余 → [A-01, A-02]。 */
+            public List<Option> fetch(String keyword) throws Exception {
+                Thread.sleep(120);
+                fetchedKw.add(keyword);
+                List<Option> out = new ArrayList<Option>();
+                if ("ab".equals(keyword)) out.add(new Option("AB-01", "AB-01"));
+                else { out.add(new Option("A-01", "A-01")); out.add(new Option("A-02", "A-02")); }
+                return out;
+            }
+        });
+        final boolean[] remoteDisposeArmed = {false};
+        final AstSelect slowRs = new AstSelect(false, true);   // 终局守卫用（慢供给 400ms）
+        slowRs.setRemoteDebounceMs(0);
+        slowRs.setRemoteOptionsProvider(new RemoteOptionsProvider() {
+            /** 慢供给：400ms（供 dispose 竞态测试）。 */
+            public List<Option> fetch(String keyword) throws Exception {
+                Thread.sleep(400);
+                List<Option> out = new ArrayList<Option>();
+                out.add(new Option("SLOW", "SLOW"));
+                return out;
+            }
+        });
+        final Throwable[] remErr = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    JFrame jf = new JFrame("AstSelect remote SC"); jf.setSize(600, 400); jf.setVisible(true);
+                    try {
+                        JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout());
+                        cp.add(rs); cp.add(slowRs); jf.validate();
+                        // 去抖窗口内连打 a → ab：初始("") + 最终(ab) 两发，被覆盖的 a 不发
+                        rs.showPopup();
+                        assert rs.isRemoteFetching() : "打开即进入取数视图（初始取数 + 去抖）";
+                        rs.field.setText("a");
+                        rs.field.setText("ab");
+                        AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
+                            public boolean getAsBoolean() { return !rs.isRemoteFetching() && !rs.getOptions().isEmpty(); }
+                        }, 5000, "远程取数 settle");
+                        assert !rs.isRemoteFetching() : "取数完成后 fetching=false";
+                        assert rs.getOptions().size() == 1 && "AB-01".equals(rs.getOptions().get(0).label)
+                                : "防串台：最终关键词 ab 的结果应胜出（初发空串结果被世代作废）, size=" + rs.getOptions().size();
+                        assert fetchedKw.contains("ab") && !fetchedKw.contains("a")
+                                : "去抖覆盖：a 不应发出, fetched=" + fetchedKw;
+                        // 远程结果选择回读
+                        rs.setSelectedValue("AB-01");
+                        assert rs.getSelected().size() == 1 && "AB-01".equals(rs.getSelected().get(0).label)
+                                : "远程结果可选中";
+                        // allowCreate（远程）：键入无精确匹配 → entries[0]=创建行；Enter 物化干净文本
+                        rs.showPopup();
+                        rs.field.setText("ZZ-NEW");
+                        AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
+                            public boolean getAsBoolean() { return !rs.isRemoteFetching() && rs.entries.get(0) instanceof CreateOption; }
+                        }, 5000, "ZZ-NEW 无精确匹配 → 首条创建行");
+                        runSelectAction(rs, "astselect-enter");
+                        assert rs.getSelected().size() == 1 && "ZZ-NEW".equals(rs.getSelected().get(0).label)
+                                : "创建行选中物化为干净文本, got=" + rs.getSelected().get(0).label;
+                        boolean materialized = false;
+                        for (Option o : rs.getOptions()) if ("ZZ-NEW".equals(o.label)) materialized = true;
+                        assert materialized : "创建的选项应已物化入 options";
+                        // 精确匹配存在 → 不出现创建行
+                        rs.showPopup();
+                        rs.field.setText("A-01");
+                        AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
+                            public boolean getAsBoolean() { return !rs.isRemoteFetching() && !rs.entries.isEmpty() && rs.entries.get(0) instanceof Option; }
+                        }, 5000, "A-01 精确匹配场景 settle");
+                        assert !(rs.entries.get(0) instanceof CreateOption)
+                                : "有精确匹配时不得出现创建行";
+                        // dispose 终局（确定性口径）：世代作废/停表/清句柄为 onDispose 职责；
+                        // 「回填不落死页」的端到端守卫与 REV 已在 AstCrudPage 慢 loader 场景
+                        // 验证（同一 A1 句柄/世代/isDisposed 范式），此处断言可观测字段面
+                        slowRs.showPopup();
+                        AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
+                            public boolean getAsBoolean() { return slowRs.remoteWorker != null; }
+                        }, 2000, "remote worker started before dispose");
+                        slowRs.dispose();
+                        assert slowRs.isDisposed() : "dispose 终态";
+                        assert slowRs.remoteDebounceTimer == null : "终局应停去抖定时器";
+                        assert slowRs.remoteWorker == null : "终局应清在途句柄";
+                        // 确定性清理：先经 ESC 动作关弹层（弹层开着直接关窗会触 AnimatedPopup
+                        // 既有潜伏缺陷——dispose 级联中同步摘除打断 AWT 迭代，decision-log D13 立案）
+                        runSelectAction(rs, "astselect-close");
+                        rs.setRemoteOptionsProvider(null);
+                        rs.dispose();
+                    } finally {
+                        try { runSelectAction(slowRs, "astselect-close"); } finally { jf.dispose(); }
+                    }
+                } catch (Throwable t) { remErr[0] = t; }
+            }});
+        } catch (Throwable t) { remErr[0] = t; }
+        if (remErr[0] != null) throw new RuntimeException(remErr[0]);
+
+        // allowCreate（本地模式）：键入无匹配 → 创建行 → Enter 物化
+        final AstSelect lc = new AstSelect(false, true);
+        lc.addOption(new Option("foo", "foo"));
+        lc.setAllowCreate(true);
+        final Throwable[] lcErr = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    JFrame jf = new JFrame("AstSelect create SC"); jf.setSize(500, 300); jf.setVisible(true);
+                    try {
+                        JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout()); cp.add(lc); jf.validate();
+                        lc.showPopup();
+                        lc.field.setText("bar");
+                        assert lc.entries.get(0) instanceof CreateOption : "本地模式无匹配 → 首条创建行";
+                        runSelectAction(lc, "astselect-enter");
+                        assert lc.getSelected().size() == 1 && "bar".equals(lc.getSelected().get(0).label)
+                                : "本地创建物化, got=" + lc.getSelected().get(0).label;
+                        assert lc.getOptions().size() == 2 : "bar 应入 options";
+                        lc.dispose();   // 确定性清理（弹层已随 Enter 选中收起）
+                    } finally { jf.dispose(); }
+                } catch (Throwable t) { lcErr[0] = t; }
+            }});
+        } catch (Throwable t) { lcErr[0] = t; }
+        if (lcErr[0] != null) throw new RuntimeException(lcErr[0]);
 
         System.out.println("AstSelect self-check OK");
     }

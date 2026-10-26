@@ -197,3 +197,30 @@ groupSelect.addOption(new AstSelect.Option("上海", "shanghai", "城市名", fa
 
 - **全选/反选行**：`setSelectAllEnabled(true)`（仅多选；默认 false）——弹层顶部固定行：未全选点击=选中当前筛选视图全部；已全选点击=清空（SelectionListener 逐值通知）。
 - **标签折叠**：`setMaxTagCount(n)`（0=不折叠默认）——超出折叠为 `+N` 标签（点击展开全部，「收起」标签回折叠态）；折叠不改选择与 formValue。
+
+## 远程搜索与创建条目（W2-3 · 2026-10-26）
+
+选项来自服务端（万级物料/客户）时不必一次性灌入：键入（去抖，默认主题 token 200ms，
+`setRemoteDebounceMs` 覆盖）→ 后台取数 → 弹层整组展示；无精确匹配可一键创建。
+
+```java
+import org.swelement.ui.AstSelect;
+import java.util.ArrayList;
+import java.util.List;
+
+AstSelect sel = new AstSelect(false, true);
+sel.setOptions(new ArrayList<AstSelect.Option>());   // 全量替换（选中保留）
+sel.setRemoteOptionsProvider(new AstSelect.RemoteOptionsProvider() {
+    public List<AstSelect.Option> fetch(String keyword) throws Exception {
+        return new ArrayList<AstSelect.Option>();     // 后台线程执行；null/异常按空结果处理
+    }
+});
+sel.setAllowCreate(true);                            // 键入无精确匹配 → 首行「创建 "xxx"」
+```
+
+- **远程模式语义**：键入不本地过滤（服务端口径优先，避免双重过滤截胡模糊结果）；打开弹层即以
+  当前输入发起取数；取数中弹层显示「搜索中…」；**选中集不随结果刷新丢失**（标签常驻）；
+  快速连打只发最后一次关键词，慢旧响应被世代号作废（不串台）。
+- **allowCreate**（本地/远程皆可）：键入文本与选项无 label **严格相等**时首行出现创建行，
+  选中即物化为普通选项并选定（标签/表单值是干净文本）；有精确匹配时不出现。
+- 线程：provider 在后台线程执行（勿触碰 Swing），回填在 EDT；`dispose()` 终局作废在途。

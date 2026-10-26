@@ -2550,6 +2550,27 @@ public class ComponentShowcase {
         p.add(section(AstMessages.get("demo.select.single-section"),
                 row(null, single, lbl(AstMessages.get("demo.select.open-hint")))
         ));
+
+        // ---- W2-3：远程搜索 + allowCreate（模拟服务端 300ms · 去抖走主题 token；选中集随刷新保留）----
+        AstSelect remote = new AstSelect(false, true);
+        remote.setAllowCreate(true);
+        remote.setRemoteOptionsProvider(new AstSelect.RemoteOptionsProvider() {
+            /** 模拟服务端：300ms 延迟，含关键词的工单号候选。 */
+            public java.util.List<AstSelect.Option> fetch(String keyword) throws Exception {
+                Thread.sleep(300);
+                java.util.List<AstSelect.Option> out = new java.util.ArrayList<AstSelect.Option>();
+                String[] pool = {"WO-2609-021", "WO-2609-022", "WO-2610-001", "MT-轴承-6204", "MT-轴承-6205"};
+                for (String s : pool) {
+                    if (keyword == null || keyword.isEmpty() || s.contains(keyword)) {
+                        out.add(new AstSelect.Option(s, s));
+                    }
+                }
+                return out;
+            }
+        });
+        p.add(section(AstMessages.get("demo.select.remote-section"),
+                row(null, remote, lbl(AstMessages.get("demo.select.remote-hint")))
+        ));
         AstSelect multi = new AstSelect(true, true);
         multi.addOption(new AstSelect.Option("Java", "java"));
         multi.addOption(new AstSelect.Option("Kotlin", "kotlin"));

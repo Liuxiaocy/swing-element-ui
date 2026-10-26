@@ -135,3 +135,19 @@ U1 命名空间一并切回。
 | cancel 口径 | cancel(false) 不打断业务线程 | cancel(true)（load 可能持 JDBC/IO 中间态，中断语义属业务层） |
 | WeakListenerList 位置 | core 包（framework→core 依赖方向成立），无独立门禁条目 | framework/util（AstMessages 所在；但 core 不依赖 framework，方向反了） |
 | GC 探针 | 独立方法内注册（帧弹出即无强引用）+ ≤50×(gc+10ms) 循环 | 内联 new（栈槽驻留风险致探针自身 flaky） |
+
+### D13 · AnimatedPopup 关窗级联缺陷（立案未修，2026-10-26 实证）
+
+**现象**：任一弹层（Select/DatePicker 等下拉）处于打开态时直接 dispose 宿主窗口 → 层级/移动监听在 AWT removeNotify 级联中同步 `parent.remove(popup)`，打断 children 迭代 → `Container.removeNotify` 抛 `IndexOutOfBounds: Index 1, Size 1`（最小复现：open popup → close frame；本批 Select 远程自检稳定触发）。**既有潜伏缺陷，非本批引入。**
+**修复试验与回退**：dismissForContextChange 整段推迟一拍（invokeLater）可消除崩溃，但挂住 AnimatedPopup 992 行自检（多处依赖同步关闭时序）——修复需连同其自检确定性化，专项批次实施。
+**临时规避**：关窗前先收弹层（ESC / 选中收起）。
+**REV 取证教训**：断言级取证两次被 finally 内的 D13 崩溃掩盖（Java 异常替换语义）——REV 场景的收尾动作必须与断言路径解耦。
+
+### D14 · F1 批次决策（2026-10-26）
+
+| 决策 | 方向 |
+|---|---|
+| 远程结果不客户端二次过滤 | 服务端模糊口径优先 |
+| provider 异常静默空结果 + err 留痕 | 键入场景不弹通知 |
+| allowCreate 判定 | label 严格 equals；创建行 = CreateOption 子类物化走既有 choose |
+| dispose 断言口径 | 字段级确定性（停表/清句柄）；回填不落的端到端 REV 由 CrudPage REV-A1 同范式背书（本件中和实验三次行为剧变，单行取证受 D13 噪声干扰） |
