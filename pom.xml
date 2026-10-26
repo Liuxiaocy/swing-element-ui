@@ -154,5 +154,38 @@
                     </plugins>
                 </build>
             </profile>
+        <profile>
+            <!-- Q3/N5：API 兼容性守护（japicmp）——发版前对比上一 tag 的公共 API 差异。
+                 用法：mvn -Papi-diff compile（需先 mvn install 旧版到本地仓）。 -->
+            <id>api-diff</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>com.github.siom79.japicmp</groupId>
+                        <artifactId>japicmp-maven-plugin</artifactId>
+                        <version>0.21.2</version>
+                        <configuration>
+                            <oldVersion>
+                                <dependency>
+                                    <groupId>${project.groupId}</groupId>
+                                    <artifactId>${project.artifactId}</artifactId>
+                                    <version>1.8.0</version>
+                                </dependency>
+                            </oldVersion>
+                            <newVersion>
+                                <file>
+                                    <path>${project.build.directory}/${project.build.finalName}.jar</path>
+                                </file>
+                            </newVersion>
+                            <parameter>
+                                <onlyModified>false</onlyModified>
+                                <breakBuildOnModifications>false</breakBuildOnModifications>
+                                <htmlOutputFile>${project.build.directory}/api-diff.html</htmlOutputFile>
+                            </parameter>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
         </profiles>
     </project>

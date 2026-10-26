@@ -540,3 +540,7 @@
 
 - [x] 批次：fireValueChange 自持 PCS 通道 + bind/bindBidirectional/aggregate 三档 + binding.md（125）。门禁 202→203。全链 ALL PASSED。
 - 教训：Component.firePropertyChange(String,Object,Object) 是 protected——外部不可调；解法 = AstBindings 自持 PropertyChangeSupport per component（Map<field, PCS>），不碰组件类层次。
+
+## Backlog N5+Q3：Figma token 导出 + japicmp API 守护（2026-10-26）✅ 完成（2026-10-26）
+
+- [x] 批次：N5 ThemeTokenExporter（32 token 四族 → Figma Tokens JSON）+ Q3 japicmp profile（api-diff HTML 报告，2.0 deprecated 移除护航）。门禁 203→204。全链 ALL PASSED。
