@@ -503,3 +503,7 @@
 ## 演进路线图 W3 批次三：DatePicker 弹层键盘（2026-10-26）✅ 完成（2026-10-26）
 
 - [x] 批次（W3-3 之 DatePicker 件）：方向键移日/PgUp·PgDn 翻月/Enter 选定/Esc 沿用全局栈；键位随弹层装卸 + 游标 focusRing 环（I1 视觉语言）。REV-W33 咬合。demo hint 值更新 + 文档改口。范围申报：range 键位与手输解析仍延后；Cascader 弹层键盘（W3-3 另一半）转下批。
+
+## 演进路线图 W3 批次四：Cascader 弹层键盘 + 1.8.0 发版（2026-10-26）✅ 完成（2026-10-26）
+
+- [x] 批次（W3-3b）：↑↓→←/Enter 多级导航（走既有 onColumnClick 路径）；键位随弹层装卸 + focusRing 内缩环（首测踩中行缘像素探针 → 内缩 4px）。REV-W33B 咬合。cascader.md 增节。**W3 全批收官，发 1.8.0「主题定制」**（W3-4 HiDPI 为条件任务待用户侧环境）。

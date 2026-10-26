@@ -91,3 +91,10 @@ cascader.hideCascader();                    // 收起
 | setSize | 尺寸档位（int 或 SizeTier 枚举，越界抛 IAE） | int t 或 SizeTier tier | void |
 
 选项模型 `AstCascader.Option`：`Option(String label)`（公开终态字段 `label`）、`addChild(Option)`、`getChildren()`、`hasChildren()`。
+
+## 弹层键盘（W3-3b · 2026-10-26）
+
+↑/↓ 移动当前列激活行（clamp 不环绕）；→ 展开有子项（进列、游标归零）或直接选定叶子；
+← 回上一级（游标回位该级路径项）；Enter = 激活项点击（有子展开、叶子选定——单值收起、
+多选勾选，走既有路径回调）。Esc 关闭（AnimatedPopup 全局栈）。键位随弹层装卸
+（关闭即摘、游标清空）；激活行画 focusRing 内缩环（focus-visible 同视觉语言）。

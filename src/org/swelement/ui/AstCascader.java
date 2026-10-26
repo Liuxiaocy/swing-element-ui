@@ -148,6 +148,10 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
 
     /** 弹出面板是否打开 */
     private boolean open;
+    /** W3-3b 键盘导航：激活列（-1 = 未启用/已关闭）。 */
+    private int kbdLevel = -1;
+    /** W3-3b 键盘导航：激活行索引（-1 = 无）。 */
+    private int kbdIndex = -1;
 
     /** 是否处于无效状态 */
     private boolean invalid = false;
@@ -395,11 +399,113 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
     /**
      * 显示级联选择器弹出面板。
      */
+    // ==================== W3-3b 弹层键盘（↑↓ 移动 · → 展开/选定 · ← 回级 · Enter 选定/勾选） ====================
+
+    /** 键位动作名（装卸成对；WHEN_IN_FOCUSED_WINDOW）。 */
+    private static final String[] KBD_ACTIONS = {"csc-up", "csc-down", "csc-right", "csc-left", "csc-enter"};
+    /** 键位 → 动作名（装卸同表）。 */
+    private static final int[] KBD_KEYS = {java.awt.event.KeyEvent.VK_UP, java.awt.event.KeyEvent.VK_DOWN,
+            java.awt.event.KeyEvent.VK_RIGHT, java.awt.event.KeyEvent.VK_LEFT, java.awt.event.KeyEvent.VK_ENTER};
+
+    /** 弹层打开装键位（随弹层装卸——AstDatePicker W3-3 同款口径）。 */
+    private void installKbdBindings() {
+        javax.swing.InputMap im = getInputMap(WHEN_IN_FOCUSED_WINDOW);
+        javax.swing.ActionMap am = getActionMap();
+        for (int i = 0; i < KBD_KEYS.length; i++) {
+            final int idx = i;
+            im.put(javax.swing.KeyStroke.getKeyStroke(KBD_KEYS[i], 0), KBD_ACTIONS[i]);
+            am.put(KBD_ACTIONS[i], new javax.swing.AbstractAction() {
+                /** 键位分发。 */
+                public void actionPerformed(java.awt.event.ActionEvent e) { runKbdAction(idx); }
+            });
+        }
+    }
+
+    /** 弹层关闭摘键位（幂等）。 */
+    private void uninstallKbdBindings() {
+        javax.swing.InputMap im = getInputMap(WHEN_IN_FOCUSED_WINDOW);
+        javax.swing.ActionMap am = getActionMap();
+        for (int i = 0; i < KBD_KEYS.length; i++) {
+            im.remove(javax.swing.KeyStroke.getKeyStroke(KBD_KEYS[i], 0));
+            am.remove(KBD_ACTIONS[i]);
+        }
+    }
+
+    /** 键位分发（未开静默）。 */
+    private void runKbdAction(int idx) {
+        if (!open || kbdLevel < 0) return;
+        if (idx == 0) moveKbd(-1);
+        else if (idx == 1) moveKbd(1);
+        else if (idx == 2) expandKbd();
+        else if (idx == 3) backKbd();
+        else enterKbd();
+    }
+
+    /** ↑/↓ 移动激活行（clamp 不环绕，Menu 先例）。 */
+    private void moveKbd(int delta) {
+        ColumnPanel col = columns.get(kbdLevel);
+        int n = col.optionCount();
+        int next = kbdIndex + delta;
+        if (next < 0) next = 0;
+        if (next > n - 1) next = n - 1;
+        kbdIndex = next;
+        columnsContainer.repaint();
+    }
+
+    /** → 展开（有子且未到最深级）或选定/勾选（叶子）。 */
+    private void expandKbd() {
+        Option o = kbdActiveOption();
+        if (o == null) return;
+        if (o.hasChildren() && kbdLevel < levels - 1) {
+            onColumnClick(kbdLevel, o);   // 展开路径（重建列 + relayout）
+            kbdLevel++;
+            kbdIndex = 0;
+        } else {
+            onColumnClick(kbdLevel, o);   // 叶级：单选定收起 / 多选勾选
+        }
+    }
+
+    /** ← 回上一级（激活行回位到该级路径项）。 */
+    private void backKbd() {
+        if (kbdLevel <= 0) return;
+        kbdLevel--;
+        kbdIndex = Math.max(0, columns.get(kbdLevel).selectedRowIndex());
+        columnsContainer.repaint();
+    }
+
+    /** Enter = 激活项点击（有子展开、叶子选定/勾选——Element 同款）。 */
+    private void enterKbd() { expandKbd(); }
+
+    /** 当前激活选项（越界守卫 null）。 */
+    Option kbdActiveOption() {
+        if (kbdLevel < 0 || kbdLevel >= columns.size()) return null;
+        List<Option> opts = columns.get(kbdLevel).options;
+        if (kbdIndex < 0 || kbdIndex >= opts.size()) return null;
+        return opts.get(kbdIndex);
+    }
+
+    /** 行是否为键盘激活（行高亮探针；包内）。 */
+    boolean isKbdActive(int level, int index) {
+        return open && level == kbdLevel && index == kbdIndex;
+    }
+
+    /**
+     * 键盘激活列/行（探针/selfCheck 用；弹层关闭后 -1）。
+     *
+     * @return {level, index}；未激活返回 null
+     */
+    public int[] getKeyboardActive() {
+        return kbdLevel < 0 ? null : new int[]{kbdLevel, kbdIndex};
+    }
+
+    /** showCascader 原体。 */
     public void showCascader() {
         if (open) return;
         open = true;
         rebuildColumns();
         updatePopupSize();
+        kbdLevel = 0; kbdIndex = 0;      // W3-3b：游标初始化
+        installKbdBindings();            // W3-3b：随弹层装卸
         popup.show(this, AnimatedPopup.Direction.BELOW);
     }
 
@@ -409,6 +515,8 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
     public void hideCascader() {
         if (!open) return;
         open = false;
+        kbdLevel = -1; kbdIndex = -1;   // W3-3b：游标清
+        uninstallKbdBindings();          // W3-3b：键位摘
         popup.hideWithAnimation(null);
     }
 
@@ -911,6 +1019,12 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             }
             g2.setColor(bg);
             g2.fillRect(0, 0, getWidth(), getHeight());
+            // W3-3b 键盘激活行：focusRing 2px 圆角环（focus-visible 同视觉语言）
+            if (AstCascader.this.isKbdActive(parent.level, index)) {
+                g2.setColor(theme().getFocusRing());
+                g2.setStroke(new BasicStroke(1.5f));
+                g2.draw(new java.awt.geom.RoundRectangle2D.Float(4f, 4f, getWidth() - 8, getHeight() - 8, 4f, 4f));
+            }
             // Label: left padding = md token（间距 S1：顺手 token 化，值 16 不变），vertically centered (shared baseline geometry, see rowTextBaselineY)
             g2.setColor(textColor);
             g2.setFont(theme().getFontSmall()); // S-9：级联选项行文字 → small 档 14
@@ -1431,6 +1545,61 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             org.swelement.core.theme.ThemeManager.setCurrent(savedMcTheme);
         }
         assert savedMcTheme.equals(theme().getName()) : "Cascader 多选分支后主题现场应恢复";
+
+        // ===== W3-3b 弹层键盘：↑↓ 移动 / → 展开 / ← 回级 / Enter 选定（单值）/ 关闭装卸 =====
+        // W3-3b fixture：浙江（宁波/杭州，宁波为叶）/ 广东（广州（天河区））——三层树
+        final Option zj = new Option("浙江");
+        zj.addChild(new Option("宁波"));
+        final Option hz = new Option("杭州"); hz.addChild(new Option("西湖区")); zj.addChild(hz);
+        final Option gd2 = new Option("广东");
+        final Option gz2 = new Option("广州"); gz2.addChild(new Option("天河区")); gd2.addChild(gz2);
+        final AstCascader kc = new AstCascader(java.util.Arrays.asList(zj, gd2), 3);
+        final java.util.List<java.util.List<String>> kbPaths =
+                java.util.Collections.synchronizedList(new ArrayList<java.util.List<String>>());
+        kc.setSelectionListener(new java.util.function.Consumer<List<String>>() {
+            /** 收集路径。 */
+            public void accept(List<String> path) { kbPaths.add(new ArrayList<String>(path)); }
+        });
+        final Throwable[] kbErr = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    JFrame jf = new JFrame("Cascader kbd SC"); jf.setSize(700, 500); jf.setVisible(true);
+                    try {
+                        JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout()); cp.add(kc); jf.validate();
+                        kc.showCascader();
+                        assert kc.isOpen();
+                        assert java.util.Arrays.equals(kc.getKeyboardActive(), new int[]{0, 0}) : "游标初始 {0,0}";
+                        javax.swing.InputMap kim = kc.getInputMap(WHEN_IN_FOCUSED_WINDOW);
+                        assert kim.get(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_UP, 0)) != null
+                                : "弹层开：↑ 绑定就位";
+                        kc.getActionMap().get("csc-down").actionPerformed(new java.awt.event.ActionEvent(kc, 0, "csc-down"));
+                        assert java.util.Arrays.equals(kc.getKeyboardActive(), new int[]{0, 1}) : "↓ 移动到行 1";
+                        kc.getActionMap().get("csc-up").actionPerformed(new java.awt.event.ActionEvent(kc, 0, "csc-up"));
+                        assert java.util.Arrays.equals(kc.getKeyboardActive(), new int[]{0, 0}) : "↑ 回行 0（clamp 不环绕）";
+                        // → 展开根级行 0（浙江 有子）→ 列 1 出现，游标 {1,0}
+                        kc.getActionMap().get("csc-right").actionPerformed(new java.awt.event.ActionEvent(kc, 0, "csc-right"));
+                        assert java.util.Arrays.equals(kc.getKeyboardActive(), new int[]{1, 0}) : "→ 展开进列 1";
+                        assert kc.columns.size() == 2 : "展开后应有两列";
+                        // 列 1 行 0 = 宁波（叶）→ Enter → 单值完成收起 + 路径回调
+                        kc.getActionMap().get("csc-enter").actionPerformed(new java.awt.event.ActionEvent(kc, 0, "csc-enter"));
+                        assert !kc.isOpen() : "叶级 Enter 应收起（单值）";
+                        assert kbPaths.size() == 1 && kbPaths.get(0).size() == 2
+                                && "浙江".equals(kbPaths.get(0).get(0)) && "宁波".equals(kbPaths.get(0).get(1))
+                                : "Enter 走既有路径回调, got " + kbPaths;
+                        assert kc.getKeyboardActive() == null : "关闭清游标";
+                        assert kim.get(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_UP, 0)) == null
+                                : "弹层关：绑定应摘除";
+                        // ← 回级：重开 → 展开 → 回级游标回位
+                        kc.showCascader();
+                        kc.getActionMap().get("csc-right").actionPerformed(new java.awt.event.ActionEvent(kc, 0, "csc-right"));
+                        kc.getActionMap().get("csc-left").actionPerformed(new java.awt.event.ActionEvent(kc, 0, "csc-left"));
+                        assert java.util.Arrays.equals(kc.getKeyboardActive(), new int[]{0, 0}) : "← 回级 0 且游标回位";
+                    } finally { jf.dispose(); }
+                } catch (Throwable t) { kbErr[0] = t; }
+            }});
+        } catch (Throwable t) { kbErr[0] = t; }
+        if (kbErr[0] != null) throw new RuntimeException(kbErr[0]);
 
         System.out.println("AstCascader self-check OK");
     }

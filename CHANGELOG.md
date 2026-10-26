@@ -1,4 +1,12 @@
 ## [未发布]
+- **feat(ui): AstCascader 弹层键盘（W3-3b）**：↑/↓ 移动当前列激活行（clamp 不环绕）；→ 展开有子项（进列游标归零）或选定叶子；← 回上一级（游标回位该级路径项）；Enter = 激活项点击（有子展开、叶选定——单值收起/多选勾选，走既有 onColumnClick 路径回调）。键位随弹层装卸（WHEN_IN_FOCUSED_WINDOW + 关闭即摘 + 游标清空）；激活行 focusRing 内缩环（不触既有行缘像素探针——首测踩中即调内缩 4px）。selfCheck：游标初始/移动/展开进列/叶 Enter 全链路径回调/← 回级/关闭装卸 + REV-W33B 咬合（中和 moveKbd → 移动断言拦截）；cascader.md 增节。高级交互二期申报的「Cascader 弹层键盘」延后项清偿——**二期范围申报全部收口**（余 range 键位/手输属新增申报）。
+
+
+## [1.8.0] —— 2026-10-26「主题定制」版本
+
+在 1.7.0 的基础上（W3 全批）：**W3-1 BrandTheme 品牌主题定制**（overlay 构建器 + 派生族公式重算 + properties 导入导出 + 主题编辑器 demo 页）；**W3-2 全局密度档 Density**（COMPACT/DEFAULT/LARGE 一键重定全库控件高度梯，DEFAULT 零漂移）；**W3-3 弹层键盘补齐**（DatePicker 方向键/PgUp·PgDn/Enter + Cascader ↑↓→←/Enter 多级导航——高级交互二期申报的弹层键位延后项全部清偿，range 键位与手输解析仍留）。门禁 196→198 项全绿；JUnit 111 例；文档 121 篇；i18n 批 71-72；无 BREAKING。
+
+
 - **feat(ui): AstDatePicker 弹层键盘（W3-3，单值模式）**：←/→/↑/↓ 移动激活日（跨月自动翻视图月；激活日画 focusRing 2px 环——focus-visible 同视觉语言）；PgUp/PgDn 翻月（激活日随月同移、日钳月长）；Enter 选定激活日（走既有 onDayClick 单值路径：选中 + 回显 + fire + 收起）；Esc 关闭沿用 AnimatedPopup 全局栈。键位随弹层装卸（WHEN_IN_FOCUSED_WINDOW + 关闭即摘 + 游标清空防陈旧）；range 模式键位与数字手输解析按范围申报仍延后。selfCheck：游标初始化/移日/翻月联动/Enter 全链/关闭装卸 + REV-W33 咬合（中和 moveKbdDay → 移日断言拦截）；datepicker.md 高级交互节改口 + demo hint 值更新（i18n 值改四源同步）。清偿高级交互二期申报的「DatePicker 弹层键位」延后项（range 键位/手输仍留）。
 
 - **feat(core.theme): 全局密度档 Density（W3-2/U2）**：`ThemeManager.setDensity(COMPACT/DEFAULT/LARGE)` 一键重定全库控件高度梯（34/28/24 · 40/32/28 · 46/38/32）——挂接点即 `Theme.getControlHeight` 档位唯一来源（布局 P1 收敛红利：主力表单件全数经此取高，改一层全局生效）；切换复用主题变更广播（old==new==当前主题，组件默认钩 revalidate 重排）；**DEFAULT 与历史字面值逐位一致（零漂移，全量门禁即证）**。字号不随密度（V1 边界）；AstFloatField 浮标签系独立梯（有意例外）。selfCheck：梯表/零漂移/全档联动/广播与同档 no-op/组件级实效（AstButton 首选高随档）+ REV-W32 咬合（中和挂接→字面量回归被联动断言拦截）。theme-system.md 增节 + 主题编辑器页密度分段钮热切。i18n 批 72（demo 4 键四源）。门禁 197→198。
