@@ -375,3 +375,26 @@ protected void onThemeUpdated(Theme oldTheme, Theme newTheme) {
 4. **主题切换在 EDT 中执行**，确保线程安全
 5. **组件内不要缓存主题引用**，每次绘制都通过 `theme()` 获取最新主题
 6. **使用扩展方法传递自定义变量**，通过 `getColor` / `getFont` 扩展主题变量而不修改接口
+
+
+## 品牌主题定制（W3-1 · 2026-10-26）
+
+「5 分钟换品牌色」：以任一基座为底、只覆写主色，派生族按公式重算（light 的三个历史字面量
+派生位改 α26/α76 合成与 ensureContrast 公式；dark 基座 static final 缓存位同步显式重算；
+link/focusRing 虚委托自动联动）。`build()` 即注册（同名热替换），切换广播与过渡动画照常。
+
+```java
+import org.swelement.core.theme.BrandTheme;
+import org.swelement.core.theme.ThemeManager;
+import java.awt.Color;
+
+org.swelement.core.theme.Theme brand = BrandTheme.overlay(ThemeManager.getCurrent())
+        .primary(new Color(0x1E, 0x6F, 0xFF))
+        .build();
+ThemeManager.setCurrent(brand.getName());
+```
+
+- 序列化：`BrandTheme.exportTheme(theme, file)` / `importTheme(file)`（properties 格式：
+  theme.base / theme.primary / theme.name——零依赖不引 JSON 库）；导入即构建+注册。
+- 深文字 AA 由 ensureContrast 构造保证（「派生即合规」口径，原"构建期校验"收敛于此）。
+- Demo：Showcase「其他」分类的主题编辑器页（预设品牌色板一键热切 + 恢复默认）。

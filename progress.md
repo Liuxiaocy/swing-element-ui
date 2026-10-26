@@ -489,3 +489,8 @@
 
 - [x] 批次（W2-5，spec 2026-10-26-n2-realtime）：CrudPage 定时刷新（可见性门控 + 终局停表）+ AstTable 行闪示（getRowFlashMs token + primaryFillTint 渐隐 + memo 旁路 + 一次性驱动）。REV-N2 咬合（size=0）。demo 实时刷新实景 + 双文档增节 + i18n 批 70。**W2 全批收官，发 1.7.0「数据链路」**。
 - 教训：混合行尾文件里 python 替换必须 CR 兼容双试；REV 门未编译先移除的时序乌龙；子 shell 引用 $J8 变量失症的并行写法在 Git Bash 下不可靠——sequential 最稳。
+
+## 演进路线图 W3 批次一：BrandTheme 品牌主题定制（2026-10-26）✅ 完成（2026-10-26）
+
+- [x] 批次（W3-1/U1）：overlay 构建器（build 即注册热替换）+ light/dark 双基座子类（light 三字面量位改公式；dark static final 缓存位显式重算——基座字段覆写会短路接口默认虚调用，实现期发现并同步 javadoc）+ properties 导入导出 + Showcase 主题编辑器页（123 页）。REV-W3 咬合。门禁 196→197。i18n 批 71。
+- 教训：全新 JVM 首个 registerTheme 会成为 current（registerTheme 契约）——广播类自检先归位基线；demo 里 Timer 自引用初始化（先构造后挂监听）。

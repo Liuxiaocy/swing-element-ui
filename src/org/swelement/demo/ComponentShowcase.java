@@ -90,6 +90,7 @@ import org.swelement.ui.AstDynamicForm;
 import org.swelement.ui.AstEmpty;
 import org.swelement.ui.AstPopconfirm;
 import org.swelement.ui.AstBacktop;
+import org.swelement.core.theme.BrandTheme;
 import org.swelement.ui.AstFloatButton;
 import org.swelement.ui.AstFloatField;
 import org.swelement.ui.AstForm;
@@ -906,6 +907,9 @@ public class ComponentShowcase {
         // W1-3：回顶按钮（AntD BackTop 对齐）
         reg(CAT_OTHER, "AstBacktop", AstMessages.get("demo.component.backtop"), AstMessages.get("demo.keywords.backtop"),
                 new Supplier<JComponent>() { public JComponent get() { return demoBacktop(); } });
+        // W3-1：品牌主题热切（主题编辑器页）
+        reg(CAT_OTHER, "ThemeEditor", AstMessages.get("demo.component.themer"), AstMessages.get("demo.keywords.themer"),
+                new Supplier<JComponent>() { public JComponent get() { return demoThemer(); } });
         reg(CAT_OTHER, "AstCloseButton", AstMessages.get("demo.component.close-button"), AstMessages.get("demo.keywords.close-button"),
                 new Supplier<JComponent>() { public JComponent get() { return demoCloseButton(); } });
 
@@ -3821,7 +3825,8 @@ public class ComponentShowcase {
         flashTable.setRowFlashOnUpdate(true);
         final String[][] st = {{"CNC-01", "运行"}, {"CNC-02", "运行"}, {"CNC-03", "运行"}};
         final int[] tick = {0};
-        final javax.swing.Timer ft = new javax.swing.Timer(1500, new java.awt.event.ActionListener() {
+        final javax.swing.Timer ft = new javax.swing.Timer(1500, null);
+        ft.addActionListener(new java.awt.event.ActionListener() {
             /** 每轮翻一行状态 → 差异行闪示；10 轮自停。 */
             public void actionPerformed(java.awt.event.ActionEvent e) {
                 int row = tick[0] % 3;
@@ -5690,6 +5695,44 @@ public class ComponentShowcase {
                 row(null, fixed(layers, 560, 260))
         ));
         p.add(row(null, lbl(AstMessages.get("demo.backtop.hint"))));
+        return p;
+    }
+
+    /** W3-1 品牌主题热切页：预设品牌色板一键 overlay + 全库切换（过渡动画白得）+ 恢复默认。 */
+    private static JComponent demoThemer() {
+        JPanel p = vstack();
+        final int[][] swatches = {
+                {0x1E, 0x6F, 0xFF}, {0x00, 0x96, 0x88}, {0x7C, 0x4D, 0xFF},
+                {0xE6, 0x5C, 0x00}, {0xC2, 0x18, 0x5B}, {0x2E, 0x7D, 0x32}};
+        JPanel rowSw = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 8));
+        rowSw.setOpaque(false);
+        for (final int[] rgb : swatches) {
+            final AstButton b = new AstButton(String.format("#%02X%02X%02X", rgb[0], rgb[1], rgb[2]),
+                    AstButton.Type.DEFAULT, true);
+            b.addActionListener(new java.awt.event.ActionListener() {
+                /** 点色板：overlay 当前基座（保持明暗）→ 热切。 */
+                public void actionPerformed(java.awt.event.ActionEvent e) {
+                    org.swelement.core.theme.Theme base = org.swelement.core.theme.ThemeManager.getCurrent().isDark()
+                            ? (org.swelement.core.theme.Theme) new org.swelement.core.theme.ElementDarkTheme()
+                            : (org.swelement.core.theme.Theme) new org.swelement.core.theme.ElementLightTheme();
+                    org.swelement.core.theme.Theme brand = BrandTheme.overlay(base)
+                            .primary(new java.awt.Color(rgb[0], rgb[1], rgb[2])).build();
+                    org.swelement.core.theme.ThemeManager.setCurrent(brand.getName());
+                }
+            });
+            rowSw.add(b);
+        }
+        final AstButton reset = new AstButton(AstMessages.get("demo.themer.reset"));
+        reset.addActionListener(new java.awt.event.ActionListener() {
+            /** 恢复 Element 默认主题。 */
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                org.swelement.core.theme.ThemeManager.setCurrent(
+                        org.swelement.core.theme.ThemeManager.getCurrent().isDark() ? "element-dark" : "element-light");
+            }
+        });
+        rowSw.add(reset);
+        p.add(section(AstMessages.get("demo.themer.section"), rowSw));
+        p.add(row(null, lbl(AstMessages.get("demo.themer.hint"))));
         return p;
     }
 

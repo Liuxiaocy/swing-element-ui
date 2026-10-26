@@ -175,3 +175,13 @@ U1 命名空间一并切回。
 | 闪示差异口径 | 同长度 + Arrays 逐列 equals | 行键比对（业务键未知）；增删行闪新行（V1 边界不闪） |
 | 闪示墨色 AA | 闪示混入行底、墨色走既有实效底派生链 | 单独闪示墨色（两套 AA 口径易漂） |
 | 闪示时长 | 新 Theme default token 2000ms | 复用 animSlow（300ms 太短不可感知） |
+
+### D17 · W3-1 品牌主题决策（2026-10-26）
+
+| 决策 | 方向 | 被弃备选（原因） |
+|---|---|---|
+| 实现形态 | 双基座子类（Light extends ElementLightTheme / Dark extends ElementDarkTheme） | 薄委托包装类（Theme 抽象方法全量手写 60+ 委托样板）；反射 Proxy（default 方法需 MethodHandles 黑魔法） |
+| dark 派生重算 | 显式覆写三派生位 | 依赖接口默认虚调用（基座 static final 字段覆写会短路——实现期实测发现） |
+| AA 保障 | 派生即合规（ensureContrast 链构造保证） | build 时逐对断言（无"坏 primary"硬失败场景——所有消费点自适应） |
+| 序列化格式 | properties 三键 | JSON（零依赖承诺需引库/手写解析器） |
+| build 副作用 | 即注册（同名热替换） | 纯构建（两步式易漏注册；同名 put 语义天然幂等） |
