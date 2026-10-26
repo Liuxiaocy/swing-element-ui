@@ -512,3 +512,8 @@
 
 - [x] 批次（W4-1/N1）：Ctrl+K 居中面板（TOP_CENTER）+ 实时过滤（title 排前）+ ↑↓/Enter/点击行（先收起再执行）+ 幂等注册/热键可换（零尺寸组件承载 WHEN_IN_FOCUSED_WINDOW）。REV-W4 咬合。Showcase 挂全局面板（三命令实机 Ctrl+K 可用）。i18n 批 73。门禁 198→199。
 - 备注：Enter 计数断言初版空转（点击步未清计数器）——当场补 reset；a11y selectedBg 派生复用 ElementTheme.ensureContrast（AstCascader memo 版不可跨类）。
+
+## 演进路线图 W4 批次二：LLM×DynamicForm 契约层（2026-10-26）✅ 完成（2026-10-26）
+
+- [x] 批次（W4-2/N3）：MiniJson（手写 JSON，行:列 定位）+ DynamicFormSchema（validate 错误列表回喂范式 / RADIO 归一 / 未知键严格）+ SCHEMA_DOC + llm-form-schema.md + Demo 贴 JSON 即时渲染页（125 页）。JUnit 111→117（18 套件）；门禁 199→201；i18n 批 74。
+- 教训：python 直写 Java 源码时转义双层的坑（\n/\u 在 python 字面量先爆）——一律 chr() 组装或文件模板 + Edit 修；javadoc 内裸 \b\f\uXXXX 对 javac 非法（措辞规避）。

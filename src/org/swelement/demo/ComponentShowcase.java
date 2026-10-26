@@ -91,6 +91,7 @@ import org.swelement.ui.AstEmpty;
 import org.swelement.ui.AstPopconfirm;
 import org.swelement.ui.AstBacktop;
 import org.swelement.ui.AstCommandPalette;
+import org.swelement.ui.DynamicFormSchema;
 import org.swelement.core.theme.BrandTheme;
 import org.swelement.ui.AstFloatButton;
 import org.swelement.ui.AstFloatField;
@@ -914,6 +915,9 @@ public class ComponentShowcase {
         // W4-1：命令面板（Ctrl+K）
         reg(CAT_OTHER, "AstCommandPalette", AstMessages.get("demo.component.palette"), AstMessages.get("demo.keywords.palette"),
                 new Supplier<JComponent>() { public JComponent get() { return demoPalette(); } });
+        // W4-2：LLM 表单生成（贴 JSON → 校验 → 即时渲染）
+        reg(CAT_OTHER, "LLMForm", AstMessages.get("demo.component.llmform"), AstMessages.get("demo.keywords.llmform"),
+                new Supplier<JComponent>() { public JComponent get() { return demoLlmForm(); } });
         reg(CAT_OTHER, "AstCloseButton", AstMessages.get("demo.component.close-button"), AstMessages.get("demo.keywords.close-button"),
                 new Supplier<JComponent>() { public JComponent get() { return demoCloseButton(); } });
 
@@ -5708,6 +5712,50 @@ public class ComponentShowcase {
                 row(null, fixed(layers, 560, 260))
         ));
         p.add(row(null, lbl(AstMessages.get("demo.backtop.hint"))));
+        return p;
+    }
+
+    /** W4-2 LLM 表单生成页：schema 编辑区 + 生成钮 + 即时渲染区（错误精确回显）。 */
+    private static JComponent demoLlmForm() {
+        JPanel p = vstack();
+        final javax.swing.JTextArea editor = new javax.swing.JTextArea(10, 34);
+        editor.setText("{\"fields\":["
+                + "{\"label\":\"设备编号\",\"type\":\"TEXT\",\"required\":true,\"regex\":\"^CNC-\\d+$\"},"
+                + "{\"label\":\"产线\",\"type\":\"RADIO\",\"options\":[\"一线\",\"二线\",\"三线\"]},"
+                + "{\"label\":\"点检日期\",\"type\":\"DATE\"},"
+                + "{\"label\":\"润滑正常\",\"type\":\"SWITCH\",\"defaultValue\":\"true\"},"
+                + "{\"label\":\"异常备注\",\"type\":\"TEXTAREA\"}]}");
+        final JLabel status = lbl(AstMessages.get("demo.llmform.sample"));
+        final JPanel host = new JPanel(new java.awt.BorderLayout());
+        host.setOpaque(false);
+        final AstButton build = new AstButton(AstMessages.get("demo.llmform.build"), AstButton.Type.PRIMARY, false);
+        build.addActionListener(new java.awt.event.ActionListener() {
+            /** 生成：校验 → 渲染或错误回显。 */
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                java.util.List<String> errs = DynamicFormSchema.validate(editor.getText());
+                host.removeAll();
+                if (errs.isEmpty()) {
+                    AstDynamicForm form = new AstDynamicForm();
+                    for (AstDynamicForm.FieldSpec s : DynamicFormSchema.fromJson(editor.getText())) form.addFieldSpec(s);
+                    form.build();
+                    host.add(form, java.awt.BorderLayout.CENTER);
+                    status.setText(AstMessages.getFmt("demo.llmform.valid", form.getSpecCount()));
+                } else {
+                    StringBuilder sb = new StringBuilder("<html>");
+                    for (String er : errs) sb.append(er).append("<br>");
+                    status.setText(sb.append("</html>").toString());
+                }
+                host.revalidate();
+                host.repaint();
+            }
+        });
+        JPanel top = row(null, build, status);
+        javax.swing.JScrollPane sp = new javax.swing.JScrollPane(editor);
+        sp.setPreferredSize(new java.awt.Dimension(480, 180));
+        p.add(section(AstMessages.get("demo.llmform.section"),
+                top, row(null, sp), row(null, fixed(host, 480, 220)),
+                row(null, lbl(AstMessages.get("demo.llmform.hint")))
+        ));
         return p;
     }
 
