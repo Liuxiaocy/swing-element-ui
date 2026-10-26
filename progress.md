@@ -484,3 +484,8 @@
 
 - [x] 批次：insideAwtTeardown 栈判别器（removeNotify 帧特征）+ hidePopupOnTeardown 静默收尾；AstSelect 回归场景去 ESC 规避改真实路径；REV-D13 中和后 IOOBE 精确复现；弹层族 9 件回归绿；AnimatedPopup 自检逐字不变（判别器方案与"整体推迟"方案的分水岭）。
 - 备注：D13 由 W2-3 批立案，本批清偿。修复哲学：**精准识别不安全窗口期**（栈特征）而非改变全局时序——行为面收窄到崩溃那一帧。
+
+## 演进路线图 W2 批次四：N2 实时数据契约 + 1.7.0 发版（2026-10-26）✅ 完成（2026-10-26）
+
+- [x] 批次（W2-5，spec 2026-10-26-n2-realtime）：CrudPage 定时刷新（可见性门控 + 终局停表）+ AstTable 行闪示（getRowFlashMs token + primaryFillTint 渐隐 + memo 旁路 + 一次性驱动）。REV-N2 咬合（size=0）。demo 实时刷新实景 + 双文档增节 + i18n 批 70。**W2 全批收官，发 1.7.0「数据链路」**。
+- 教训：混合行尾文件里 python 替换必须 CR 兼容双试；REV 门未编译先移除的时序乌龙；子 shell 引用 $J8 变量失症的并行写法在 Git Bash 下不可靠——sequential 最稳。

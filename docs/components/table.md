@@ -446,3 +446,20 @@ CHECKBOX, COMBO, DATE}`、`AstTableModel.SelectionMode {SINGLE, MULTIPLE}`（门
 
 - **行双击**：`setRowDoubleClickListener(Consumer<Integer>)`——双击数据行触发一次（数据视图行号；单击不触发，与 setRowClickListener 语义分流）。
 - **行级右键菜单**：`setRowContextMenuProvider(Function<Integer, AstContextMenu>)`——右键数据行弹出菜单（数据视图行号）；行级优先于组件级 `setContextMenu`（同击 200ms 窗内让位）；null 清除后右键透传。
+
+## 实时刷新行闪示（W2-5 · 2026-10-26）
+
+监控看板场景：`setRowFlashOnUpdate(true)` 后，`setRows` 对**同长度**差异行做 token 化渐隐闪示
+（时长 `Theme.getRowFlashMs()` 默认 2000ms；行底向 primaryFillTint 回落，文字墨色随实效底
+派生、AA 自动保持）——刷新后用户一眼看到"刚才什么变了"。行数变化（增删行）不闪（V1 边界）；
+开关默认关。配合 `AstCrudPage.setRefreshInterval(seconds)` 定时刷新构成实时看板契约。
+
+```java
+import org.swelement.ui.AstTable;
+import java.util.ArrayList;
+import java.util.List;
+
+AstTable monitor = new AstTable(new org.swelement.ui.AstTableColumn[]{new org.swelement.ui.AstTableColumn("设备", 160)});
+monitor.setRowFlashOnUpdate(true);
+monitor.setRows(new java.util.ArrayList<Object[]>());   // 换成你的实时行数据——变化行自动闪示
+```

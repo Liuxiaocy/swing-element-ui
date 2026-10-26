@@ -7,6 +7,7 @@ import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstContainerComponent;
 import org.swelement.framework.AstDisplayComponent;
 import org.swelement.framework.util.AstMessages;
+import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.JComponent;
 import javax.swing.JPanel;
@@ -543,16 +544,44 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
         syncEmptyState();
     }
     /**
+     * 行变更闪示开关（N2-2 · 默认关）：开启后 setRows 对<b>同长度</b>差异行做 token 化渐隐闪示
+     * （时长 {@code Theme.getRowFlashMs()}，默认 2000ms；行底向 primaryFillTint 回落，
+     * 文字墨色随实效底派生、AA 自动保持）。行数变化（增删行）不闪（V1 边界）。
+     *
+     * @param b 是否开启
+     */
+    public void setRowFlashOnUpdate(boolean b) { core.setRowFlashEnabled(b); }
+
+    /**
+     * 行变更闪示是否开启。
+     *
+     * @return true 表示开启
+     */
+    public boolean isRowFlashOnUpdate() { return core.isRowFlashEnabled(); }
+
+    /**
      * 设置所有行数据。整体替换后清空编辑覆盖层与撤销/重做栈（均按 raw 行键控，残留值会错挂到同号新行）。
      *
      * @param data 行数据列表
      */
     public void setRows(List<Object[]> data) {
+        // N2-2 行闪示：开关开启时对同长度差异行（Arrays 逐列 equals）发起渐隐闪示
+        java.util.List<Integer> flashIdx = null;
+        if (core.isRowFlashEnabled()) {
+            java.util.List<Object[]> old = model.rawSnapshot();
+            if (old.size() == data.size()) {
+                flashIdx = new java.util.ArrayList<Integer>();
+                for (int i = 0; i < data.size(); i++) {
+                    if (!java.util.Arrays.equals(old.get(i), data.get(i))) flashIdx.add(i);
+                }
+            }
+        }
         model.setRows(data);
         core.clearEditOverlay();       // T2 审查强制项：整体替换数据后必须清覆盖层
         core.clearUndoHistory();       // 撤销栈同口径清空（raw 键控语义失效）
         core.refresh();
         core.clearSelection();         // 旧 setRows 清空选择（模型口径），JTable 选择同步清
+        if (flashIdx != null && !flashIdx.isEmpty()) core.flashRows(flashIdx);   // N2-2（rev.n2=REV）（rev.n2=REV 临时破坏点）
         syncEmptyState();
     }
     /**
@@ -1745,6 +1774,25 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
             err[0] = t;
         }
         if (err[0] != null) throw new RuntimeException(err[0]);
+        // ===== N2-2 行闪示（W2-5）：差异行发起 / 到期自清 / 行数变化不闪 / 开关即时清 =====
+        AstTable ft = new AstTable(new AstTableColumn[]{new AstTableColumn("A", 100)});
+        ft.setRowFlashOnUpdate(true);
+        assert ft.isRowFlashOnUpdate() : "开关默认可读写";
+        ft.setRows(java.util.Arrays.<Object[]>asList(new Object[]{"1"}, new Object[]{"2"}));
+        ft.setRows(java.util.Arrays.<Object[]>asList(new Object[]{"1"}, new Object[]{"9"}));   // 行 1 变化
+        assert ft.core.flashingRows.contains(1) && ft.core.flashingRows.size() == 1
+                : "同长度差异行应恰一行入闪示集, size=" + ft.core.flashingRows.size();
+        AwaitUtil.edtAwait(() -> ft.core.flashingRows.isEmpty(),
+                theme().getRowFlashMs() + 1500, "闪示到期自清（一次性 Animator 自释放）");
+        ft.setRows(java.util.Arrays.<Object[]>asList(new Object[]{"1"}));   // 行数变化（2→1）
+        assert ft.core.flashingRows.isEmpty() : "行数变化不发起闪示（V1 边界）";
+        ft.setRowFlashOnUpdate(false);
+        assert !ft.isRowFlashOnUpdate();
+        // 关闭后同长度差异行不再发起（且关闭即时清既有闪示集）
+        ft.setRows(java.util.Arrays.<Object[]>asList(new Object[]{"1"}, new Object[]{"9"}));
+        assert ft.core.flashingRows.isEmpty() : "关闭后差异行不得再入闪示集";
+        ft.dispose();
+
         System.out.println("AstTable self-check OK");
     }
 

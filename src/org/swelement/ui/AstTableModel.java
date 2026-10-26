@@ -115,6 +115,9 @@ public class AstTableModel {
     private final List<AstTableColumn> columns;
     /** 原始行数据。 */
     private final List<Object[]> raw = new ArrayList<Object[]>();
+
+    /** 行快照（包内：N2-2 setRows 差异计算用，浅拷贝引用）。 */
+    List<Object[]> rawSnapshot() { return new ArrayList<Object[]>(raw); }
     /**
      * 视图行索引数组：每个元素是对应原始行的索引。排序/筛选后重建（F08 去装箱：
      * 原 {@code List<Integer>} 的全部消费点改为 {@code int[] + viewCount}——逐帧读取

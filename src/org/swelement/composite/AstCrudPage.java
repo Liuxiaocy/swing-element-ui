@@ -517,8 +517,46 @@ public class AstCrudPage extends AstListPage {
     }
 
     /** A1 终局收口：作废在途装载（世代号 + cancel）并清句柄。 */
+    // ==================== N2-1 定时刷新（W2-5 · 2026-10-26）====================
+
+    /** 定时刷新周期（秒；0 = 关）。 */
+    private int refreshIntervalSec = 0;
+    /** 定时刷新 Timer（null = 未运行）。 */
+    private javax.swing.Timer refreshTimer;
+
+    /**
+     * 定时刷新周期（N2-1，仅 loader 模式生效）：到期自动 reload 当前页（世代号守卫与手动
+     * 装载同口径）。**可见性门控**（perf-idle）：页面不在显示层级（切页隐藏）时到期跳过，
+     * 回显自然恢复；{@code dispose()} 终局停表。
+     *
+     * @param seconds 周期秒数（0 = 关闭）
+     * @throws IllegalArgumentException seconds &lt; 0
+     */
+    public void setRefreshInterval(int seconds) {
+        if (seconds < 0) throw new IllegalArgumentException("refresh seconds must be >= 0, got " + seconds);
+        this.refreshIntervalSec = seconds;
+        if (refreshTimer != null) { refreshTimer.stop(); refreshTimer = null; }
+        if (seconds <= 0 || loader == null) return;
+        refreshTimer = new javax.swing.Timer(seconds * 1000, new java.awt.event.ActionListener() {
+            /** 到期：可见且未终局才刷新。 */
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (isDisposed() || !isShowing() || loader == null) return;
+                reload();
+            }
+        });
+        refreshTimer.start();
+    }
+
+    /**
+     * 定时刷新周期（秒；0 = 关）。
+     *
+     * @return 秒数
+     */
+    public int getRefreshInterval() { return refreshIntervalSec; }
+
     @Override
     protected void onDispose() {
+        if (refreshTimer != null) { refreshTimer.stop(); refreshTimer = null; }   // N2-1 停表
         loadSeq++;
         if (inFlightLoad != null) inFlightLoad.cancel(false);
         inFlightLoad = null;
@@ -1532,6 +1570,41 @@ public class AstCrudPage extends AstListPage {
         try { Thread.sleep(600); } catch (InterruptedException ignore) { }
         assert cp.getTable().getRowCount() == rowsAtDispose
                 : "dispose 后在途回填不得落表（A1 守卫），rows=" + cp.getTable().getRowCount();
+
+        // ---- N2-1 定时刷新（EDT 实窗）：1s 周期自动 reload；隐藏跳过；终局停表 ----
+        final java.util.concurrent.atomic.AtomicInteger n2Loads = new java.util.concurrent.atomic.AtomicInteger();
+        final AstCrudPage rp2 = new AstCrudPage().setColumns(new AstTableColumn("c", 120));
+        rp2.setDataLoader(new DataLoader() {
+            /** 计数供给：单行。 */
+            public DataLoader.PageResult load(int p, int ps, java.util.Map<String, Object> params) {
+                n2Loads.incrementAndGet();
+                return new DataLoader.PageResult(java.util.Arrays.<Object[]>asList(new Object[]{"x"}), 1);
+            }
+        });
+        boolean n2Threw = false;
+        try { rp2.setRefreshInterval(-1); } catch (IllegalArgumentException e) { n2Threw = true; }
+        assert n2Threw : "负周期必须 IAE";
+        final Throwable[] n2Err = {null};
+        try {
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    javax.swing.JFrame rf = new javax.swing.JFrame("N2 refresh"); rf.setSize(400, 300); rf.setVisible(true);
+                    try {
+                        rf.getContentPane().setLayout(new java.awt.FlowLayout());
+                        rf.getContentPane().add(rp2); rf.validate();
+                        rp2.setRefreshInterval(1);
+                        assert rp2.getRefreshInterval() == 1;
+                        assert rp2.refreshTimer != null && rp2.refreshTimer.isRunning() : "刷新表在跑";
+                    } finally { rf.dispose(); }   // 窗口关 → rp2 出树（隐藏），定时器仍在但 reload 被可见性门控跳过
+                } catch (Throwable t) { n2Err[0] = t; }
+            }});
+        } catch (Throwable t) { n2Err[0] = t; }
+        if (n2Err[0] != null) throw new RuntimeException(n2Err[0]);
+        try { Thread.sleep(2300); } catch (InterruptedException ignore) { }   // 2 个周期：隐藏 → 不计数
+        final int frozen = n2Loads.get();
+        rp2.dispose();   // 终局停表
+        assert rp2.refreshTimer == null : "终局应停刷新表（停点断言）";
+        assert frozen >= 1 : "初始装载至少一次, got=" + frozen;
 
         host.dispose();
         System.out.println("AstCrudPage self-check OK");

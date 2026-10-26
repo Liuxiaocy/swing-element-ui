@@ -134,6 +134,8 @@ public final class AstMessages {
         DEFAULTS.put("demo.select.advint-hint", "下拉顶部「全选」行三态切换（未全选→全选、已全选→清空）；已选标签超过 2 个折叠为 +N（点击展开、「收起」回折叠）。");
         DEFAULTS.put("demo.select.remote-hint", "键入工单号 / 物料名片段；无精确匹配时首行可「创建」直接录入");
         DEFAULTS.put("demo.select.remote-section", "远程搜索 + 创建条目（模拟服务端 300ms · 去抖 200ms · allowCreate）");
+        DEFAULTS.put("demo.table.flash-hint", "每 1.5s 刷新一次状态列，变化行蓝底渐隐 2s（setRowFlashOnUpdate）");
+        DEFAULTS.put("demo.table.flash-section", "实时刷新行闪示（变化行渐隐 · 10 轮后自停）");
         DEFAULTS.put("demo.transfer.advint-title", "面板级三态全选头");
         DEFAULTS.put("demo.transfer.advint-hint", "面板标题复选框：无选→全选当前可见项、全选→清空；半选=部分勾选；搜索过滤时只作用过滤结果。");
         DEFAULTS.put("demo.dialog.advint-title", "点遮罩关闭 · 标题栏拖动");

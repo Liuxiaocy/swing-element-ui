@@ -421,6 +421,12 @@ public interface Theme {
      */
     default int getAnimDrawIn() { return 600; }
 
+    /**
+     * 行变更闪示时长（N2-2 · 2026-10-26）：监控看板 setRows 差异行渐隐闪示的窗口期。
+     * default method——两内置主题零改动继承（getAnimDrawIn 同款先例）。
+     */
+    default int getRowFlashMs() { return 2000; }
+
     // 交互延迟 token 族（2026-10-23 高级交互 I4）：延迟不是动画——进出场「等一会再出现」的
     // 等待期，与过渡时长（getAnim* 档）正交，独立成族。全主题统一、不随明暗变化。
     // 组件级覆盖走各组件 setDelay API（如 AstTooltip.setShowDelay），token 是默认口径。

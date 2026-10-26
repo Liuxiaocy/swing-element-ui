@@ -165,3 +165,13 @@ U1 命名空间一并切回。
 ### D13 · AnimatedPopup 关窗级联缺陷 —— ✅ 已修复（2026-10-26 专项批）
 
 原立案内容见上（弹层开着关窗 → dispose 级联同步摘除打断 AWT 迭代）。**修复方案**：`insideAwtTeardown()` 栈判别器（java.awt/javax.swing 的 removeNotify 帧在栈上 = 拆除级联）→ `hidePopupOnTeardown()` 静默收尾（无树变更、无 dismissListener 副作用）。**被弃方案**：① isDisplayable 判别（级联期间窗口仍 displayable，实测无效）；② dismissForContextChange 整体推迟一拍（消崩溃但挂 992 行自检的同步关闭时序）。运行期行为逐字不变——判别器只在崩溃那一帧改变路径。REV-D13：中和判别器 → IOOBE 精确复现。
+
+### D16 · N2 决策（2026-10-26）
+
+| 决策 | 方向 | 被弃备选（原因） |
+|---|---|---|
+| 刷新落点 | AstCrudPage（消费方），DataLoader 接口不动 | DataLoader 加调度（业务接口混入 UI 生命周期职责） |
+| 刷新门控 | 到期时 isShowing 检查（跳过本轮） | removeNotify 停表/addNotify 重臂（瞬态出树语义，D12 先例） |
+| 闪示差异口径 | 同长度 + Arrays 逐列 equals | 行键比对（业务键未知）；增删行闪新行（V1 边界不闪） |
+| 闪示墨色 AA | 闪示混入行底、墨色走既有实效底派生链 | 单独闪示墨色（两套 AA 口径易漂） |
+| 闪示时长 | 新 Theme default token 2000ms | 复用 animSlow（300ms 太短不可感知） |

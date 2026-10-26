@@ -1,6 +1,8 @@
 package org.swelement.ui;
 
 import org.swelement.core.AnimatedPopup;
+import org.swelement.core.Animator;
+import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
 import org.swelement.core.theme.Theme;
 import org.swelement.core.theme.ThemeManager;
@@ -2221,10 +2223,63 @@ class AstTableCore extends JComponent {
      * 主题、斑马/hover 开关变化经 {@link #invalidateRowColorMemo()} 显式失效
      * （refresh/applyFilter/themeSync/setStripe/setHighlightOnHover 全覆盖）。</p>
      */
-    Color rowBackground(int viewRow) {
+    // ==================== N2-2 行变更闪示（W2-5 · 2026-10-26）====================
+
+    /** 闪示行集合（模型行号；空 = 无闪示）。 */
+    final java.util.Set<Integer> flashingRows = new java.util.HashSet<Integer>();   // 包内可见：门面自检探针
+    /** 闪示起始纳秒。 */
+    private long flashStartNanos;
+    /** 闪示渐隐驱动（一次性 Animator，完成自释放）。 */
+    private Animator flashAnim;
+    /** 闪示开关（AstTable 门面持有转发；默认关）。 */
+    private boolean flashEnabled;
+
+    /** 闪示开关（门面转发）。 */
+    void setRowFlashEnabled(boolean b) {
+        this.flashEnabled = b;
+        if (!b) {
+            flashingRows.clear();
+            if (flashAnim != null) { flashAnim.stop(); flashAnim = null; }
+            repaint();
+        }
+    }
+
+    /** 闪示开关。 */
+    boolean isRowFlashEnabled() { return flashEnabled; }
+
+    /**
+     * 记录闪示行并驱动渐隐（EDT；AstTable.setRows 差异计算后调用）。
+     * 渐隐 = 行底向 primaryFillTint 线性回落（ink 派生链随行底联动，AA 自动保持）。
+     */
+    void flashRows(java.util.List<Integer> modelRows) {
+        flashingRows.clear();
+        if (modelRows == null || modelRows.isEmpty()) { repaint(); return; }
+        flashingRows.addAll(modelRows);
+        flashStartNanos = System.nanoTime();
+        if (flashAnim != null) flashAnim.stop();
+        flashAnim = new Animator(Math.max(200, th().getRowFlashMs()), Easing::easeOut, new Animator.Listener() {
+            /** 逐帧重绘（渐隐视觉驱动）。 */
+            public void update(float v) { repaint(); }
+        });
+        flashAnim.go(0f, 1f, new Runnable() {
+            /** 完成清集。 */
+            public void run() { flashingRows.clear(); repaint(); }
+        });
+        repaint();
+    }
+
+    /** 行的闪示剩余系数（0..1；无闪示 0）。 */
+    private float flashFraction(int modelRow) {
+        if (flashingRows.isEmpty() || !flashingRows.contains(modelRow)) return 0f;
+        float f = 1f - (System.nanoTime() - flashStartNanos) / 1_000_000f / Math.max(200, th().getRowFlashMs());
+        return Math.max(0f, Math.min(1f, f));
+    }
+
+        Color rowBackground(int viewRow) {
         boolean sel = viewRow >= 0 && viewRow < table.getRowCount() && table.isRowSelected(viewRow);
         boolean hov = viewRow == hoverRow;
-        if (viewRow == rowColorMemoRow && sel == rowColorMemoSelected && hov == rowColorMemoHover)
+        if (flashingRows.isEmpty()
+                && viewRow == rowColorMemoRow && sel == rowColorMemoSelected && hov == rowColorMemoHover)
             return rowColorMemoBg;
         Color bg = computeRowBackground(viewRow, sel);
         rowColorMemoRow = viewRow;
@@ -2241,6 +2296,20 @@ class AstTableCore extends JComponent {
         if (viewRow < 0 || viewRow >= table.getRowCount()) return fillBlank();
         int mr = table.convertRowIndexToModel(viewRow);
         if (sel) return selectedBg();
+        float ff = flashFraction(mr);
+        if (ff > 0f) {
+            // N2-2 闪示：常规行底向 primaryFillTint 渐隐回落（ink 派生链随实效底联动，AA 保持）
+            Color base;
+            if (bridge.isExpandedRow(mr)) base = fillBase();
+            else {
+                int rawT = bridge.rawRowOf(mr);
+                AstTableModel.Status stT = src.getRowStatus(rawT);
+                if (stT != AstTableModel.Status.DEFAULT) base = statusBg(stT);
+                else if (stripe && viewRow % 2 == 1) base = fillBase();
+                else base = fillBlank();
+            }
+            return ElementTheme.lerp(base, th().getPrimaryFillTint(), 0.9f * ff);
+        }
         if (bridge.isExpandedRow(mr)) return fillBase();
         int raw = bridge.rawRowOf(mr);
         AstTableModel.Status st = src.getRowStatus(raw);

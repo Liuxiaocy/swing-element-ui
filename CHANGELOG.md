@@ -1,4 +1,12 @@
 ## [未发布]
+- **feat(composite,ui): N2 实时数据契约（W2-5，spec 2026-10-26-n2-realtime）**：① `AstCrudPage.setRefreshInterval(seconds)`——loader 模式定时 reload 当前页（世代号守卫同手动）；**可见性门控**（perf-idle：切页隐藏跳过、回显恢复）；dispose 终局停表（停点断言入 selfCheck）；负值 IAE。② `AstTable.setRowFlashOnUpdate(boolean)`（默认关）——setRows 对**同长度**差异行做 token 化渐隐闪示（新 token `Theme.getRowFlashMs()` default 2000；行底向 primaryFillTint 回落，墨色随实效底派生链联动 AA 自动保持；一次性 Animator 完成自释放清集；闪示期间行底 memo 旁路）；行数变化不闪（V1 边界）。REV-N2 中和发起守卫 → size=0 断言咬合。demo 表格页实时刷新实景（10 轮定数自熄）；table.md/crudpage.md 增节；i18n 批 70（demo 2 键四源）。
+
+
+## [1.7.0] —— 2026-10-26「数据链路」版本
+
+在 1.6.0 的基础上（W2 全批 + D13 修复）：**A1 组件生命周期契约**（弱引用广播注册表 + dispose 终局 + CrudPage 在途取消）；**F1 Select 远程搜索 + allowCreate**（万级服务端选项接入）；**F2 Tree 懒装载**（千节点组织树按需取子）；**N2 实时数据契约**（CrudPage 定时刷新 + Table 行闪示）；**D13 清偿**（弹层开着关窗的 removeNotify 级联崩溃）。门禁 196 项全绿；JUnit 111 例；文档 121 篇；i18n 批 67-70；BREAKING：无（groupId 已于 1.6.0 后切 io.github.Liuxiaocy，Central 首发待用户侧三步）。
+
+
 - **fix(core): AnimatedPopup 关窗级联崩溃修复（D13 清偿）**：弹层处于打开态时直接 dispose 宿主窗口，层级监听在 AWT removeNotify 级联中同步 `parent.remove` 打断父容器 children 迭代 → `Container.removeNotify` 抛 `IndexOutOfBounds: Index 1, Size 1`（W2-3 批实证立案的既有潜伏缺陷）。修复：`insideAwtTeardown()` 栈判别器（栈上存在 java.awt/javax.swing 的 removeNotify 帧 = 拆除级联——运行期滚动/移动 dismiss 栈上没有它，行为逐字不变；此前的"整体推迟一拍"方案会挂 992 行 AnimatedPopup 自检的同步时序，已试验放弃）+ 级联中走 `hidePopupOnTeardown()` 静默收尾（停动画/清快照/全局监听出栈/摘上下文监听——不做组件树变更、不触发 dismissListener，宿主拆除中视觉收尾与副作用均无意义）。AstSelect 自检的开弹层关窗场景由临时 ESC 规避改回真实回归（无异常通过）；REV-D13 中和判别器后 IOOBE 精确复现（判别器承重实证）；AnimatedPopup 992 行自检逐字不变全绿；弹层族 9 组件（Select/Popover/DatePicker/TimePicker/Cascader/TreeSelect/AutoComplete/Popconfirm/AnimatedPopup）回归全绿。
 ## [未发布]
 - **feat(ui): AstTree 懒装载子节点（W2-4）**：`TreeNode.setLazyChildren(true)`（画箭头、hasChildren 语义含未载）+ `setChildLoader(ChildLoader)`（展开未载节点按需取子——点击箭头/双击/键盘 → 同一 expandNode 汇聚路径；**增量物化**不清整树、兄弟展开与选中态保留；空/null 结果落成叶子收箭头；同节点在途防重入；无供给器回落叶子语义；回调 isDisposed 终局守卫 + onDispose 清在途集）。selfCheck 六场景（同步/空落叶/无载回落/异步+终局守卫——回调引用直持确定性取证）+ REV-F2 反向验证干净咬合（"dispose 后迟到回调不得物化"）。tree.md 增节 + demo 懒加载实景（模拟 300ms）。i18n 批 69（demo 2 键四源）。

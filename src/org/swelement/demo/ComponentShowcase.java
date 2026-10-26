@@ -3816,6 +3816,29 @@ public class ComponentShowcase {
         });
         p.add(section(AstMessages.get("demo.table.advint-title"),
                 lbl(AstMessages.get("demo.table.advint-hint")), advTbl));
+                // ---- W2-5：实时刷新行闪示（变化行渐隐 · 10 轮后自停——perf-idle 定数自熄）----
+        final AstTable flashTable = new AstTable(new AstTableColumn[]{new AstTableColumn("设备", 140), new AstTableColumn("状态", 120)});
+        flashTable.setRowFlashOnUpdate(true);
+        final String[][] st = {{"CNC-01", "运行"}, {"CNC-02", "运行"}, {"CNC-03", "运行"}};
+        final int[] tick = {0};
+        final javax.swing.Timer ft = new javax.swing.Timer(1500, new java.awt.event.ActionListener() {
+            /** 每轮翻一行状态 → 差异行闪示；10 轮自停。 */
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                int row = tick[0] % 3;
+                st[row][1] = "运行".equals(st[row][1]) ? "待机" : "运行";
+                java.util.List<Object[]> next = new java.util.ArrayList<Object[]>();
+                for (String[] r : st) next.add(new Object[]{r[0], r[1]});
+                tick[0]++;
+                if (tick[0] >= 10) ft.stop();
+                flashTable.setRows(next);
+            }
+        });
+        ft.setInitialDelay(800); ft.start();
+        flashTable.setRows(java.util.Arrays.<Object[]>asList(new Object[]{st[0][0], st[0][1]},
+                new Object[]{st[1][0], st[1][1]}, new Object[]{st[2][0], st[2][1]}));
+        p.add(section(AstMessages.get("demo.table.flash-section"),
+                row(null, fixed(flashTable, 320, 140), lbl(AstMessages.get("demo.table.flash-hint")))
+        ));
         return p;
     }
 

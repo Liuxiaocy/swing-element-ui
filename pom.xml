@@ -11,7 +11,7 @@
          Sonatype 对 GitHub 用户名的匹配大小写不敏感；若校验口径从严需小写，此处一行翻转。 -->
     <groupId>io.github.Liuxiaocy</groupId>
     <artifactId>swing-element-ui</artifactId>
-    <version>1.6.0</version>
+    <version>1.7.0</version>
     <packaging>jar</packaging>
 
     <name>Swing Element UI</name>
@@ -39,7 +39,7 @@
         <connection>scm:git:https://gitee.com/liux1224/swing-element-ui.git</connection>
         <developerConnection>scm:git:https://gitee.com/liux1224/swing-element-ui.git</developerConnection>
         <url>https://gitee.com/liux1224/swing-element-ui</url>
-        <tag>v1.6.0</tag>
+        <tag>v1.7.0</tag>
     </scm>
 
     <properties>

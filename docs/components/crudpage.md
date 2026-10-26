@@ -239,3 +239,10 @@ CrudPage 之下两个组合层基件不设独立文档页（按台账裁定，�
 `org.swelement.ui.AstListPage` 为迁移期薄弃用别名（extends 本类，下个大版本
 删除）；纯布局场景继续用 ListPage，CRUD 通道用 [CrudPage](#crudpage-增删改查页)
 （见页首「组合层语义」）。
+
+## 定时刷新（W2-5 · 2026-10-26）
+
+`setRefreshInterval(int seconds)`（仅 loader 模式）：周期到期自动 reload 当前页——设备监控/
+排产看板的"活数据"入口。**可见性门控**（perf-idle）：页面切走隐藏时到期跳过，回显自然恢复；
+`dispose()` 终局停表；负值 IAE、0 关闭。在途与串台由既有世代号守卫；配合表格
+`setRowFlashOnUpdate` 即得"变化行渐隐"的看板体验（demo 见表格页）。
