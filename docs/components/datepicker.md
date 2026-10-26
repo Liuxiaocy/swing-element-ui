@@ -125,4 +125,8 @@ rp.setShortcuts(DateShortcut.today(), DateShortcut.lastNDays(30), DateShortcut.t
 ## 高级交互（2026-10-23）
 
 - **滚轮翻月**：弹层日历面上滚=上月、下滚=下月（`setWheelEnabled(false)` 关闭）。
-- **（延后）弹层方向键/手输解析/可见翻月箭头**：见 spec 范围申报，独立批次实施。
+- **弹层键盘（W3-3 · 2026-10-26，单值模式）**：←/→/↑/↓ 移动激活日（跨月自动翻视图月，
+  激活日画 focusRing 2px 环——focus-visible 同视觉语言）；PgUp/PgDn 翻月（激活日随月同移、
+  日钳月长）；Enter 选定激活日（走既有单值路径：选中 + 回显 + fire 监听 + 收起）；Esc 关闭
+  （AnimatedPopup 全局栈既有）。键位随弹层装卸（关闭即摘、游标清空）。
+- **（仍延后）range 模式键位与数字手输解析**：见 spec 范围申报。

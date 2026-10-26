@@ -499,3 +499,7 @@
 
 - [x] 批次（W3-2/U2）：Density 三档梯表 + ThemeManager.setDensity（复用主题广播，同档 no-op）+ getControlHeight 唯一来源挂接（DEFAULT 零漂移）。REV-W32 咬合。demo 主题编辑器页密度分段钮。i18n 批 72。门禁 197→198。
 - 备注：布局体系 P1 的档位收敛（T11 迁移）在此兑现——AstInput/InputNumber/Select 等主力件早已全数走 getControlHeight，密度档改一层全局生效；AstFloatField {48,44,40} 为浮动标签空间语义有意例外。
+
+## 演进路线图 W3 批次三：DatePicker 弹层键盘（2026-10-26）✅ 完成（2026-10-26）
+
+- [x] 批次（W3-3 之 DatePicker 件）：方向键移日/PgUp·PgDn 翻月/Enter 选定/Esc 沿用全局栈；键位随弹层装卸 + 游标 focusRing 环（I1 视觉语言）。REV-W33 咬合。demo hint 值更新 + 文档改口。范围申报：range 键位与手输解析仍延后；Cascader 弹层键盘（W3-3 另一半）转下批。

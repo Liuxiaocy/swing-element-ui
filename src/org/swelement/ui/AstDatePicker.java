@@ -49,6 +49,8 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
     private LocalDate selectedDate;
     // 区间模式状态
     private boolean rangeMode = false;
+    /** W3-3 键盘激活日（单值模式弹层键位游标；null = 未启用/已关闭）。 */
+    LocalDate kbdActiveDay;
     private LocalDate startDate, endDate;
     private boolean startSelected = false, endSelected = false;
     private LocalDate hoverDate = null;
@@ -535,6 +537,92 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         this.dateChangeListener = l;
     }
 
+    // ==================== W3-3 弹层键盘（单值模式；range 键位与手输解析按范围申报延后） ====================
+
+    /** 键位动作名（装卸成对；WHEN_IN_FOCUSED_WINDOW——弹层期触发器/弹层均可能持焦）。 */
+    private static final String[] KBD_ACTIONS = {"dpk-left", "dpk-right", "dpk-up", "dpk-down", "dpk-pgup", "dpk-pgdn", "dpk-enter"};
+    /** 键位 → 动作名（装卸同表）。 */
+    private static final int[] KBD_KEYS = {java.awt.event.KeyEvent.VK_LEFT, java.awt.event.KeyEvent.VK_RIGHT,
+            java.awt.event.KeyEvent.VK_UP, java.awt.event.KeyEvent.VK_DOWN,
+            java.awt.event.KeyEvent.VK_PAGE_UP, java.awt.event.KeyEvent.VK_PAGE_DOWN, java.awt.event.KeyEvent.VK_ENTER};
+
+    /** 弹层打开时装键位（随弹层装卸——关闭即摘，AstSelect「ESC 随弹层装卸」同款口径）。 */
+    private void installKbdBindings() {
+        javax.swing.InputMap im = getInputMap(WHEN_IN_FOCUSED_WINDOW);
+        javax.swing.ActionMap am = getActionMap();
+        for (int i = 0; i < KBD_KEYS.length; i++) {
+            final int idx = i;
+            im.put(javax.swing.KeyStroke.getKeyStroke(KBD_KEYS[i], 0), KBD_ACTIONS[i]);
+            am.put(KBD_ACTIONS[i], new javax.swing.AbstractAction() {
+                /** 键位分发。 */
+                public void actionPerformed(java.awt.event.ActionEvent e) { runKbdAction(idx); }
+            });
+        }
+    }
+
+    /** 弹层关闭摘键位（幂等）。 */
+    private void uninstallKbdBindings() {
+        javax.swing.InputMap im = getInputMap(WHEN_IN_FOCUSED_WINDOW);
+        javax.swing.ActionMap am = getActionMap();
+        for (int i = 0; i < KBD_KEYS.length; i++) {
+            im.remove(javax.swing.KeyStroke.getKeyStroke(KBD_KEYS[i], 0));
+            am.remove(KBD_ACTIONS[i]);
+        }
+    }
+
+    /** 键位动作分发（未开/区间模式静默——range 键位延后）。 */
+    private void runKbdAction(int idx) {
+        if (!open || rangeMode) return;
+        if (idx == 0) moveKbdDay(-1);
+        else if (idx == 1) moveKbdDay(1);
+        else if (idx == 2) moveKbdDay(-7);
+        else if (idx == 3) moveKbdDay(7);
+        else if (idx == 4) flipKbdMonth(-1);
+        else if (idx == 5) flipKbdMonth(1);
+        else commitKbdDay();
+    }
+
+    /** 键盘游标基日（激活日 → 选中日 → 今日）。 */
+    private LocalDate kbdBase() {
+        return kbdActiveDay != null ? kbdActiveDay : (selectedDate != null ? selectedDate : LocalDate.now());
+    }
+
+    /** 方向键移日（±1/±7；跨月自动翻视图月）。 */
+    private void moveKbdDay(long days) {
+        kbdActiveDay = kbdBase().plusDays(days);
+        syncViewToKbd();
+    }
+
+    /** PgUp/PgDn 翻月（激活日随月同移，日钳月长）。 */
+    private void flipKbdMonth(int delta) {
+        LocalDate b = kbdBase();
+        LocalDate m = b.plusMonths(delta);
+        kbdActiveDay = m.withDayOfMonth(Math.min(b.getDayOfMonth(), m.lengthOfMonth()));
+        syncViewToKbd();
+    }
+
+    /** 激活日出视图月 → 翻到激活日所在月并重绘。 */
+    private void syncViewToKbd() {
+        if (kbdActiveDay.getMonth() != calendarPanel.viewMonth.getMonth()
+                || kbdActiveDay.getYear() != calendarPanel.viewMonth.getYear()) {
+            calendarPanel.viewMonth = kbdActiveDay.withDayOfMonth(1);
+        }
+        repaintPanels();
+    }
+
+    /** Enter 选定激活日（走既有 onDayClick 单值路径：选中 + 回显 + fire + 收起）。 */
+    private void commitKbdDay() {
+        if (kbdActiveDay == null) kbdActiveDay = kbdBase();
+        onDayClick(kbdActiveDay, calendarPanel);
+    }
+
+    /**
+     * 键盘激活日（探针/selfCheck 用；弹层关闭后为 null）。
+     *
+     * @return 激活日
+     */
+    public LocalDate getKeyboardActiveDay() { return kbdActiveDay; }
+
     /**
      * 显示日期选择器弹层。如果已打开则不执行任何操作。
      */
@@ -556,6 +644,8 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             cc.add(calendarPanel, BorderLayout.CENTER);
         }
         if (rangeMode) freezeRangePrefForSession(); // 必须先于 popup.show：冻结若加宽，先同步落位再定位
+        if (!rangeMode) kbdActiveDay = selectedDate != null ? selectedDate : LocalDate.now();   // W3-3：单值模式键位游标初始化
+        installKbdBindings();   // W3-3：随弹层装卸
         popup.show(this, AnimatedPopup.Direction.BELOW);
     }
 
@@ -603,6 +693,8 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         open = false;
         rangeFrozenPref = null;
         hoverDate = null;
+        kbdActiveDay = null;          // W3-3：游标随弹层清（防陈旧）
+        uninstallKbdBindings();       // W3-3：键位随弹层摘
     }
 
     /**
@@ -985,6 +1077,18 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                     int dx = cellX + (CELL_W - dfm.stringWidth(dayStr)) / 2;
                     int dy = cellY + (CELL_H - dfm.getHeight()) / 2 + dfm.getAscent();
                     g2.drawString(dayStr, dx, dy);
+                }
+            }
+
+            // W3-3 键盘激活日环形高亮（focus-visible 视觉语言：focusRing 2px 圆角环）
+            if (!AstDatePicker.this.rangeMode && AstDatePicker.this.kbdActiveDay != null) {
+                long kIdx = java.time.temporal.ChronoUnit.DAYS.between(gridStart, AstDatePicker.this.kbdActiveDay);
+                if (kIdx >= 0 && kIdx < 42) {
+                    int kRow = (int) (kIdx / 7), kCol = (int) (kIdx % 7);
+                    int kx = gridPad() + kCol * CELL_W, ky2 = HEADER_H + WEEKDAY_H + kRow * CELL_H;
+                    g2.setColor(AstDatePicker.this.theme().getFocusRing());
+                    g2.setStroke(new BasicStroke(2f));
+                    g2.draw(new RoundRectangle2D.Float(kx + 1.5f, ky2 + 1.5f, CELL_W - 3, CELL_H - 3, 4, 4));
                 }
             }
 
@@ -1953,6 +2057,46 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             }});
         } catch (Throwable t) { scErr[0] = t; }
         if (scErr[0] != null) throw new RuntimeException(scErr[0]);
+
+        // ===== W3-3 弹层键盘（单值模式）：游标初始化 / 移日 / 翻月联动 / Enter 选定 / 关闭装卸 =====
+        final AstDatePicker kd = new AstDatePicker(LocalDate.of(2026, 8, 21));
+        final LocalDate[] kbPicked = new LocalDate[1];
+        kd.setDateChangeListener(d -> kbPicked[0] = d);
+        final Throwable[] kbErr = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    JFrame jf = new JFrame("DatePicker kbd SC"); jf.setSize(700, 500); jf.setVisible(true);
+                    try {
+                        JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout()); cp.add(kd); jf.validate();
+                        kd.showDatePicker();
+                        assert kd.isOpen();
+                        assert LocalDate.of(2026, 8, 21).equals(kd.getKeyboardActiveDay()) : "游标初始 = 选中日";
+                        javax.swing.InputMap kim = kd.getInputMap(WHEN_IN_FOCUSED_WINDOW);
+                        assert kim.get(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_LEFT, 0)) != null
+                                : "弹层开：方向键绑定应就位";
+                        // 动作直驱（确定性；真实键派发依赖窗口焦点）
+                        javax.swing.Action act = kd.getActionMap().get("dpk-right");
+                        assert act != null : "dpk-right 动作应注册";
+                        act.actionPerformed(new java.awt.event.ActionEvent(kd, 0, "dpk-right"));
+                        assert LocalDate.of(2026, 8, 22).equals(kd.getKeyboardActiveDay()) : "→ 移日 +1";
+                        kd.getActionMap().get("dpk-down").actionPerformed(new java.awt.event.ActionEvent(kd, 0, "dpk-down"));
+                        assert LocalDate.of(2026, 8, 29).equals(kd.getKeyboardActiveDay()) : "↓ 移日 +7";
+                        kd.getActionMap().get("dpk-pgup").actionPerformed(new java.awt.event.ActionEvent(kd, 0, "dpk-pgup"));
+                        assert LocalDate.of(2026, 7, 29).equals(kd.getKeyboardActiveDay()) : "PgUp 翻月带日同移";
+                        assert kd.calendarPanel.viewMonth.equals(LocalDate.of(2026, 7, 1)) : "视图月随游标翻";
+                        kd.getActionMap().get("dpk-enter").actionPerformed(new java.awt.event.ActionEvent(kd, 0, "dpk-enter"));
+                        assert LocalDate.of(2026, 7, 29).equals(kd.getDate()) : "Enter 选定激活日";
+                        assert LocalDate.of(2026, 7, 29).equals(kbPicked[0]) : "Enter 走既有路径 fire 监听";
+                        assert !kd.isOpen() : "Enter 后弹层收起（单值模式）";
+                        assert kd.getKeyboardActiveDay() == null : "关闭清游标（防陈旧）";
+                        assert kim.get(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_LEFT, 0)) == null
+                                : "弹层关：方向键绑定应摘除";
+                    } finally { jf.dispose(); }
+                } catch (Throwable t) { kbErr[0] = t; }
+            }});
+        } catch (Throwable t) { kbErr[0] = t; }
+        if (kbErr[0] != null) throw new RuntimeException(kbErr[0]);
 
         System.out.println("AstDatePicker self-check OK");
     }

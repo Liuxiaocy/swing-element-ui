@@ -160,7 +160,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.steps.advint-title", "键盘");
         DEFAULTS.put("demo.steps.advint-hint", "聚焦后 ←/→ 移动当前步（首尾不回绕）。");
         DEFAULTS.put("demo.date-picker.advint-title", "滚轮翻月");
-        DEFAULTS.put("demo.date-picker.advint-hint", "弹层开着时在日历面上滚动：上滚上月、下滚下月。");
+                DEFAULTS.put("demo.date-picker.advint-hint", "弹层：滚轮翻月 · ←→↑↓ 移日 · PgUp/PgDn 翻月 · Enter 选定（单值模式）");
         DEFAULTS.put("demo.menu.advint-title", "子菜单 hover 延迟展开");
         DEFAULTS.put("demo.menu.advint-hint", "横向模式：悬停带子菜单的父项约 0.3 秒自动展开（扫过不误开、移开取消）；点击父项仍即时展开。");
         DEFAULTS.put("demo.search.advint-title", "实时去抖搜索");
