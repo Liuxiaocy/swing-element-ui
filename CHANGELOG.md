@@ -1,4 +1,6 @@
 ## [未发布]
+- **feat(ui): F6 收官——AstImage 图片预览 + AstEllipsis 文本省略**：Element 全家桶最后两件。① **AstImage**——缩略图 + 点击弹全屏预览（滚轮缩放 / 拖拽平移 / ←→ 旋转 / Esc 关闭）；M3-14 语义名。② **AstEllipsis**——超宽自动截断显示省略号 + tooltip 悬停显示全文（全自动不需调用方测宽；`ellipsize(text, fm, maxWidth)` 公共静态工具）。selfCheck 含 IAE/截断锚/离屏绘制/EDT 弹窗开合。image.md + ellipsis.md（127 篇）+ README 行。i18n 批 76（11 键四源）。门禁 204→206；全链 ALL PASSED。
+
 - **feat(core.theme,build): N5 ThemeTokenExporter + Q3 japicmp（设计工具批）**：① **N5**——`ThemeTokenExporter.export(theme, file)` 把主题全量 token（色板 17 / 间距 10 / 字号 4 / 圆角 1）输出为 **Figma Tokens 插件兼容 JSON**——设计侧导入后与组件库共享同一套值（消除「设计稿一套色、组件一套色」漂移）。格式：`{themeName: {color/space/font/radius: {name: value}}}`（HEX + Npx）。selfCheck：双主题 JSON 可解析/色板核心键/格式断言/文件往返。② **Q3**——pom 新增 `api-diff` profile（japicmp 0.21.2）：发版前对比上一 tag 公共 API 差异（HTML 报告 `target/api-diff.html`），deprecated int 通道 2.0 移除的受影响面工具护航。门禁 203→204；全链 ALL PASSED。
 
 - **feat(framework): AstBindings 属性绑定层（A3）**——企业评审「全库无 firePropertyChange」缺口清偿。三档绑定：`bind(field, map, key)` 单向（组件→Map 零模板胶水）；`bindBidirectional(a, b)` 双向（ThreadLocal 循环抑制——同步写入不反弹）；`aggregate/disaggregate` 表单级聚合快照。**值变更广播**：`fireValueChange(source, old, new)` 组件值变写点一行零侵入 + `addValueChangeListener` 观察——AstBindings **自持 PropertyChangeSupport 通道**（Component 的 firePropertyChange(Object) 是 protected 不能外部调，自持解决）。selfCheck：IAE/广播/单向 bind→map 写入+解绑/双向同步+循环抑制/聚合回填往返。binding.md（125 篇）。门禁 202→203。

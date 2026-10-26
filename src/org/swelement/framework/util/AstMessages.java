@@ -131,13 +131,21 @@ public final class AstMessages {
         DEFAULTS.put("demo.colorpicker.section", "颜色选择器（SV 色域 + 色相条 + hex 输入 + 预设色板）");
         DEFAULTS.put("demo.component.backtop", "回顶按钮");
         DEFAULTS.put("demo.component.colorpicker", "颜色选择器");
+        DEFAULTS.put("demo.component.ellipsis", "文本省略");
+        DEFAULTS.put("demo.component.image", "图片预览");
         DEFAULTS.put("demo.component.llmform", "LLM 表单生成");
         DEFAULTS.put("demo.component.palette", "命令面板");
         DEFAULTS.put("demo.component.themer", "主题编辑器");
         DEFAULTS.put("demo.datepicker.shortcut-hint", "点快捷项即完成区间选择并关闭弹层");
         DEFAULTS.put("demo.datepicker.shortcut-section", "区间选择 + 快捷选项（今天 / 近 7 天 / 近 30 天 / 本月）");
+        DEFAULTS.put("demo.ellipsis.hint", "容器变窄时文字自动截断并显示省略号；tooltip 悬停显示全文");
+        DEFAULTS.put("demo.ellipsis.section", "文本省略（超宽自动截断 + tooltip 显示全文）");
+        DEFAULTS.put("demo.image.hint", "点击缩略图打开全屏预览；滚轮缩放 / 拖拽移动 / 方向键旋转 / Esc 关闭");
+        DEFAULTS.put("demo.image.section", "图片预览（点击开全屏 · 滚轮缩放 · 拖拽平移 · ←→ 旋转 · Esc 关）");
         DEFAULTS.put("demo.keywords.backtop", "backtop 回顶 顶部 滚动");
         DEFAULTS.put("demo.keywords.colorpicker", "color picker 颜色 色板");
+        DEFAULTS.put("demo.keywords.ellipsis", "ellipsis 省略 truncat tooltip");
+        DEFAULTS.put("demo.keywords.image", "image 图片 预览 preview zoom");
         DEFAULTS.put("demo.keywords.llmform", "llm schema json 表单 dynamic form");
         DEFAULTS.put("demo.keywords.palette", "palette 命令 快捷 ctrl+k");
         DEFAULTS.put("demo.keywords.themer", "theme brand 主题 品牌 overlay");
@@ -852,6 +860,8 @@ public final class AstMessages {
         DEFAULTS.put("heatmap.less", "少");
         DEFAULTS.put("heatmap.more", "多");
         // 审查批 A：AstPopover 默认触发钮文案键化（zh 弹出框 / en Popover）
+        DEFAULTS.put("image.accessible", "图片");
+        DEFAULTS.put("image.preview.title", "图片预览");
         DEFAULTS.put("palette.accessible", "命令面板");
         DEFAULTS.put("palette.placeholder", "搜索命令…");
         DEFAULTS.put("popconfirm.cancel", "取消");

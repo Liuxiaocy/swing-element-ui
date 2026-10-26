@@ -544,3 +544,7 @@
 ## Backlog N5+Q3：Figma token 导出 + japicmp API 守护（2026-10-26）✅ 完成（2026-10-26）
 
 - [x] 批次：N5 ThemeTokenExporter（32 token 四族 → Figma Tokens JSON）+ Q3 japicmp profile（api-diff HTML 报告，2.0 deprecated 移除护航）。门禁 203→204。全链 ALL PASSED。
+
+## Backlog F6 收官：AstImage + AstEllipsis（2026-10-26）✅ 完成（2026-10-26）
+
+- [x] 批次：AstImage（缩略图+全屏预览缩放旋转平移）+ AstEllipsis（超宽自动截断+tooltip 全文）。Element 全家桶组件对照 100% 覆盖。image.md + ellipsis.md（127 篇）。门禁 204→206。全链 ALL PASSED。
