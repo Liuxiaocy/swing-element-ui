@@ -130,7 +130,9 @@ public class AstWaterfallChart extends AstChart {
     private double[] runningOf(double[] vals, int n, int totalIdx) {
         double[] run = new double[n];
         double acc = 0d;
-        for (int i = 0; i < n; i++) {
+        int zFrom = zoomStartIndex(n);
+        int zTo = zoomEndIndex(n);
+        for (int i = zFrom; i < zTo; i++) {
             double v = vals[i];
             if (i != totalIdx && !Double.isNaN(v)) acc += v;
             run[i] = acc;
@@ -200,6 +202,10 @@ public class AstWaterfallChart extends AstChart {
      * 绘制瀑布图：逐类目按 run 累计绘制浮动柱（增/减配色，合计柱按绝对值 [0,v] 画
      * 且不推进 run），入场自累计基线生长；paint 后快照 run 数组供自检。
      */
+    /** W4-4/F7：dataZoom 放开瀑布图。 */
+    @Override
+    protected boolean supportsZoom() { return true; }
+
     @Override
     protected void paintPlot(Graphics2D g2, Rectangle plot, float enterP, float tweenP) {
         ChartData d = getChartData();
@@ -216,7 +222,9 @@ public class AstWaterfallChart extends AstChart {
         CategoryScale cs = new CategoryScale(n);
         paintYAxis(g2, plot, vs, ticks);
         paintXLabels(g2, plot, cs, d.getCategories());
-        paintXGridLines(g2, plot, cs, 0, cs.getCount()); // 纵向网格线（类目带中心）
+        int zFrom = zoomStartIndex(n);
+        int zTo = zoomEndIndex(n);
+        paintXGridLines(g2, plot, cs, zFrom, zTo); // 纵向网格线（缩放窗口子集）
         float enter = Math.max(0f, Math.min(1f, enterP));
         int barW = (int) Math.min(MAX_BAR_W, cs.bandExtent() * plot.width * BAR_BAND_RATIO);
         // 错峰偏移按类目数归一（T4 修复先例：固定 0.05 步进 i≥28 恒 0，尾部永久不绘制）

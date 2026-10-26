@@ -150,7 +150,10 @@ public class AstBoxPlotChart extends AstChart {
      * 带端帽）、Q1~Q3 箱体（系列色 alpha 0.15 填充 + 2px 描边）、中位线与空心离群点；
      * 入场自中位线两向展开且逐箱错峰渐入，hover 箱提亮。
      */
+    /** W4-4/F7：dataZoom 放开箱线图。 */
     @Override
+    protected boolean supportsZoom() { return true; }
+
     protected void paintPlot(Graphics2D g2, Rectangle plot, float enterP, float tweenP) {
         BoxPlotData d = getBoxPlotData();
         if (d == null || d.size() == 0) return;
@@ -309,7 +312,9 @@ public class AstBoxPlotChart extends AstChart {
             int boxW = (int) Math.round(cs.bandExtent() * plot.width * BOX_BAND_RATIO);
 
             // ① 五数 y 坐标单调（min 底 max 顶），全部类目
-            for (int i = 0; i < n; i++) {
+            int zFrom = zoomStartIndex(n);
+        int zTo = zoomEndIndex(n);
+        for (int i = zFrom; i < zTo; i++) {
                 BoxPlotData.BoxItem it = k.getBoxPlotData().getItem(i);
                 assert plotY(vs, plot, it.getMin()) > plotY(vs, plot, it.getQ1())
                         && plotY(vs, plot, it.getQ1()) > plotY(vs, plot, it.getMedian())

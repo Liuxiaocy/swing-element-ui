@@ -219,6 +219,45 @@ public class AstCandlestickChart extends AstChart {
         return Math.max(1, (int) Math.min(MAX_CANDLE_W, cs.bandExtent() * plot.width * CANDLE_BAND_RATIO));
     }
 
+    /** 阳线色（ColorMode token）。 */
+    Color upColor() { return colorMode == ColorMode.CHINA ? theme().getDanger() : theme().getSuccess(); }
+    /** 阴线色（ColorMode token）。 */
+    Color downColor() { return colorMode == ColorMode.CHINA ? theme().getSuccess() : theme().getDanger(); }
+
+    /**
+     * 滑块缩略渲染（W4-4/F7）：微缩阴阳烛——全量烛序列按 high/low 极值纵向映射，
+     * 逐烛画影线（high→low 细线）+ 实体（open→close 粗线段），涨跌走 ColorMode token
+     * （色带宽度内烛宽 = band/N，上限 3px；实体缺失时退化为影线）。
+     */
+    @Override
+    protected void paintZoomThumb(Graphics2D g2, Rectangle band) {
+        CandleData d = getCandleData();
+        if (d == null || d.size() < 2) return;
+        double dmin = d.getMinLow(), dmax = d.getMaxHigh();
+        if (dmax - dmin < 1e-12) return;
+        int n = d.size();
+        double candleW = Math.max(1d, Math.min(3d, band.getWidth() / n));
+        for (int i = 0; i < n; i++) {
+            Candle c = d.get(i);
+            double cx = band.x + band.getWidth() * (i + 0.5) / n;
+            int yH = band.y + band.height - (int) ((c.getHigh() - dmin) / (dmax - dmin) * band.height);
+            int yL = band.y + band.height - (int) ((c.getLow() - dmin) / (dmax - dmin) * band.height);
+            boolean up = c.getClose() >= c.getOpen();
+            Color col = up ? upColor() : downColor();
+            g2.setColor(col);
+            // 影线（high→low）
+            g2.setStroke(new java.awt.BasicStroke(1f));
+            g2.drawLine((int) cx, yH, (int) cx, yL);
+            // 实体（open→close，宽 2px 粗线段）
+            int yO = band.y + band.height - (int) ((c.getOpen() - dmin) / (dmax - dmin) * band.height);
+            int yC = band.y + band.height - (int) ((c.getClose() - dmin) / (dmax - dmin) * band.height);
+            if (Math.abs(yO - yC) >= 1) {
+                g2.setStroke(new java.awt.BasicStroke(Math.max(1f, (float) candleW - 1f)));
+                g2.drawLine((int) cx, Math.min(yO, yC), (int) cx, Math.max(yO, yC));
+            }
+        }
+    }
+
     /**
      * 悬停定位：缩放窗口子集内取最近类目带中心（窗外位置吸附窗内最近类目），tooltip
      * 列开/高/低/收与相对开盘的涨跌幅（open=0 按 0 防除零，色随烛色）。

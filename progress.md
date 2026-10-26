@@ -522,3 +522,8 @@
 
 - [x] 批次（W4-3/F5）：SV 两段渐变 + hue 彩虹条 + hex 输入 + 预设色板；表单契约 #RRGGBB。REV-W43 咬合（NPE 型响应）。colorpicker.md（124）+ demo 页（126）。i18n 批 75。门禁 201→202。
 - 备注：hex/parseHex 从包内升 public（DocSnippetCheck 编译文档示例时拦截——公共工具方法本就该开放）；测试序列首版踩了 HSB 状态依赖（SV 拖到黑后 hue 无效——先 SV 到纯色再 hue 才有意义）。
+
+## 演进路线图 W4 批次四：图表增强三件（2026-10-26）✅ 完成（2026-10-26）
+
+- [x] 批次（W4-4/F7）：K 线微缩阴阳烛缩略图 + 瀑布/箱线 dataZoom 放开（窗口化绘制，run 累计全量语义保持）。三图自检回归绿 + 全链 ALL PASSED。
+- 备注：@Override 注解插入位置错序（双 @ 编译错）、CandleData API 是 get() 非 getCandle()、Candle 字段私有走 getter、waterfall zFrom 声明在 gridline 前后重复——四个编译错逐修，全链全绿后入账。
