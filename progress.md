@@ -474,3 +474,8 @@
 - [x] 批次（W2-3，spec 2026-10-26-select-remote）：远程供给器（去抖 token/打开即取/整组替换不二次过滤/loading 文案/选中保留/三守卫）+ allowCreate（严格匹配判定、CreateOption 物化走既有 choose 路径）+ setOptions 全量替换。i18n 批 68（4 键四源）。demo 远程节 + select.md 增节。
 - **D13 立案（AnimatedPopup）**：弹层开着关窗 → dispose 级联中同步摘除打断 AWT 迭代（IOOBE 实证）。推迟一拍修复试验挂其自检（同步关闭时序依赖）→ 回退立案待专项批。教训：REV 断言取证被 finally 内 D13 崩溃掩盖（异常替换）——finally 兜底动作也可能吞取证，REV 场景须保证收尾路径与断言解耦。
 - 验证：AstSelect 全量自检 JDK8/26 绿；弹层族 8 组件自检回归绿；DocSnippetCheck 121 篇；全链 --all（见 CHANGELOG 批注）。
+
+## 演进路线图 W2 批次三：AstTree 懒装载（2026-10-26）✅ 完成（2026-10-26）
+
+- [x] 批次（W2-4）：TreeNode 懒标记（hasChildren 含未载语义）+ ChildLoader 契约（EDT 回调、null/空落叶）+ expandNode 懒路径（增量物化、防重入、终局守卫、onDispose 清在途）。selfCheck 六场景 + REV-F2 干净咬合；tree.md 增节 + demo 实景 + i18n 批 69。
+- 备注：REV 取证采用「回调引用直持 + dispose 后手动投放」——确定性命中，规避 F1 批 D13 时序噪声教训。

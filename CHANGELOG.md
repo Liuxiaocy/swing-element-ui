@@ -1,4 +1,6 @@
 ## [未发布]
+- **feat(ui): AstTree 懒装载子节点（W2-4）**：`TreeNode.setLazyChildren(true)`（画箭头、hasChildren 语义含未载）+ `setChildLoader(ChildLoader)`（展开未载节点按需取子——点击箭头/双击/键盘 → 同一 expandNode 汇聚路径；**增量物化**不清整树、兄弟展开与选中态保留；空/null 结果落成叶子收箭头；同节点在途防重入；无供给器回落叶子语义；回调 isDisposed 终局守卫 + onDispose 清在途集）。selfCheck 六场景（同步/空落叶/无载回落/异步+终局守卫——回调引用直持确定性取证）+ REV-F2 反向验证干净咬合（"dispose 后迟到回调不得物化"）。tree.md 增节 + demo 懒加载实景（模拟 300ms）。i18n 批 69（demo 2 键四源）。
+## [未发布]
 - **feat(ui): AstSelect 远程搜索 + allowCreate（W2-3，spec 2026-10-26-select-remote）**：`setRemoteOptionsProvider`（后台线程取数、去抖走 getDelayDebounce token 可覆盖、打开即初始取数、结果整组替换不做客户端二次过滤、取数中弹层 loading 文案、选中集随刷新保留、世代号+句柄+isDisposed 三守卫防串台/终局不落）；`setAllowCreate`（键入无 label 严格匹配 → 首行「创建 "xxx"」，选中物化为干净选项，本地/远程皆可）；顺带补 `setOptions(List)` 全量替换 API。selfCheck 覆盖去抖覆盖/防串台/loading/创建物化/精确匹配抑制/终局停表清句柄（回填守卫端到端 REV 由 AstCrudPage REV-A1 同范式背书——本件中和实验三次行为剧变，单行取证受 D13 时序噪声干扰，如实入档）。demo 远程搜尾示例节 + select.md 增节。i18n 批 68（select.remote-loading/create + demo 2 键四源）。
 - **fix(core): AnimatedPopup 既有潜伏缺陷立案（D13，未修）**：弹层开着直接关窗（dispose 级联）时，层级监听同步 parent.remove 打断 AWT children 迭代 → `Container.removeNotify` 抛 IndexOutOfBounds（本批 Select 自检实证稳定复现，最小路径：open popup → close frame）。实验性「dismissForContextChange 推迟一拍」修复会挂住 AnimatedPopup 自检（992 行依赖同步关闭时序），回退立案——专项批修复（需连同其自检确定性化改造）；临时规避：关窗前先收弹层（ESC/选中收起）。AnimatedPopup/AstSelect 等弹层族自检全部回归绿。
 # Changelog

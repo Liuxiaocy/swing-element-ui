@@ -6391,6 +6391,31 @@ public class ComponentShowcase {
         });
         p.add(section(AstMessages.get("demo.tree.advint-title"),
                 lbl(AstMessages.get("demo.tree.advint-hint")), advTree));
+                // ---- W2-4：懒装载子节点（车间A 按需取产线 · 状态保留）----
+        AstTree.TreeNode lazyRoot = new AstTree.TreeNode("工厂");
+        final AstTree.TreeNode lazyWs = new AstTree.TreeNode(AstMessages.get("demo.tree.lazy-section"));
+        lazyWs.setLazyChildren(true);
+        AstTree.TreeNode otherWs = new AstTree.TreeNode("车间B");
+        otherWs.addChild(new AstTree.TreeNode("产线B1"));
+        otherWs.setExpanded(true);
+        lazyRoot.addChild(lazyWs); lazyRoot.addChild(otherWs); lazyRoot.setExpanded(true);
+        AstTree lazyTree = new AstTree(lazyRoot);
+        lazyTree.setChildLoader(new AstTree.ChildLoader() {
+            /** 模拟异步装载：300ms 后两产线。 */
+            public void loadChildren(final AstTree.TreeNode node, final java.util.function.Consumer<java.util.List<AstTree.TreeNode>> result) {
+                new javax.swing.Timer(300, new java.awt.event.ActionListener() {
+                    /** 到期投递子节点（EDT）。 */
+                    public void actionPerformed(java.awt.event.ActionEvent e) {
+                        java.util.List<AstTree.TreeNode> cs = new java.util.ArrayList<AstTree.TreeNode>();
+                        cs.add(new AstTree.TreeNode("产线A1")); cs.add(new AstTree.TreeNode("产线A2"));
+                        result.accept(cs);
+                    }
+                }) {{ setRepeats(false); start(); }};
+            }
+        });
+        p.add(section(AstMessages.get("demo.tree.lazy-section"),
+                row(null, fixed(lazyTree, 320, 180), lbl(AstMessages.get("demo.tree.lazy-hint")))
+        ));
         return p;
     }
 

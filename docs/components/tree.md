@@ -123,3 +123,29 @@ tree.setNodeLabelFormatter(new java.util.function.Function<Object, String>() { p
 - **方向键盘**（JTree 惯例）：↑/↓ 可见行间移动选中；← 折叠已展开节点/去父节点；→ 展开已折叠节点/去首个子节点。
 - **双击**：`setNodeDoubleClickListener(Consumer<TreeNode>)`——双击节点触发一次（单击仍走 nodeClickListener）。
 - **右键菜单**：`setNodeContextMenuProvider(Function<TreeNode, AstContextMenu>)`——右键节点弹出提供的菜单（返回 null 不弹；未设置则右键透传）。
+
+## 懒装载子节点（W2-4 · 2026-10-26）
+
+千节点组织树 / 多级物料分类不必一次全量构建——节点标记「有子未载」，首次展开
+（点击箭头 / 双击 / 键盘 →）按需取子，**增量物化**（不清整树、不丢既有展开与选中态）。
+
+```java
+import org.swelement.ui.AstTree;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+
+AstTree.TreeNode workshop = new AstTree.TreeNode("车间A");
+workshop.setLazyChildren(true);                  // 画箭头、首展触发装载
+AstTree tree = new AstTree(root);
+tree.setChildLoader(new AstTree.ChildLoader() {
+    public void loadChildren(AstTree.TreeNode node, Consumer<List<AstTree.TreeNode>> result) {
+        result.accept(queryChildLines(node));    // 同步或异步；回调须在 EDT；null/空 = 落叶
+    }
+});
+```
+
+- `setLazyChildren(true)` 后 `hasChildren()` 为 true（展开箭头照画）；
+- 装载完成懒标记自动清除、子节点增量 addChild；**空/null 结果落成叶子**（箭头收回）；
+- 同节点装载在途防重入；无供给器时懒节点展开回落叶子语义；
+- 回调受 `dispose()` 终局守卫（迟到结果不落弃用树）。

@@ -820,6 +820,8 @@ public final class AstMessages {
         DEFAULTS.put("a11y.star", "{0} 星");
         DEFAULTS.put("a11y.close", "关闭");
         // 修复批 B：AstCalendarHeatmap 图例文案键化（zh 少/多 / en Less/More）
+        DEFAULTS.put("demo.tree.lazy-hint", "展开「车间A」按需取子（模拟装载 300ms）；千节点组织树不必一次全量构建");
+        DEFAULTS.put("demo.tree.lazy-section", "懒装载子节点（车间A 按需取产线 · 状态保留）");
         DEFAULTS.put("heatmap.less", "少");
         DEFAULTS.put("heatmap.more", "多");
         // 审查批 A：AstPopover 默认触发钮文案键化（zh 弹出框 / en Popover）

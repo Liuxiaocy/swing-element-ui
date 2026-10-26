@@ -74,6 +74,8 @@ public class AstTree extends AstInteractiveComponent {
         private final List<TreeNode> children = new ArrayList<TreeNode>();
         boolean expanded;
         boolean selected;
+        /** 懒装载标记（W2-4）：有子未载——画箭头，首次展开经 ChildLoader 取子。 */
+        boolean lazyChildren;
         public Object userObject; // 自由数据
 
         /**
@@ -105,7 +107,7 @@ public class AstTree extends AstInteractiveComponent {
          *
          * @return 有子节点返回 true，否则返回 false
          */
-        public boolean hasChildren() { return !children.isEmpty(); }
+        public boolean hasChildren() { return lazyChildren || !children.isEmpty(); }
         /**
          * 判断当前节点是否处于展开状态。
          *
@@ -130,6 +132,17 @@ public class AstTree extends AstInteractiveComponent {
          * @param s 目标选中状态；true 表示选中、false 表示取消选中
          */
         public void setSelected(boolean s) { this.selected = s; }
+        /**
+         * 标记本节点为「有子未载」（懒装载，W2-4）：置位后 hasChildren 为 true（画展开箭头），
+         * 首次展开（点击箭头 / 双击 / 键盘 →）触发 ChildLoader 取子；装载完成自动清除。
+         * @param b 是否有未载子节点
+         */
+        public void setLazyChildren(boolean b) { this.lazyChildren = b; }
+        /**
+         * 是否为「有子未载」状态（懒装载）。
+         * @return true 表示子节点尚未装载
+         */
+        public boolean isLazyChildren() { return lazyChildren; }
     }
 
     /**
@@ -405,6 +418,21 @@ public class AstTree extends AstInteractiveComponent {
         revalidate(); repaint();
     }
 
+    /**
+     * 设置懒装载供给器（W2-4）：展开 {@code setLazyChildren(true)} 的节点时按需取子
+     * （增量 addChild，不清整树、不丢既有展开/选中态）。null 清除（未载节点回落叶子语义）。
+     *
+     * @param l 供给器
+     */
+    public void setChildLoader(ChildLoader l) { this.childLoader = l; }
+
+    /**
+     * 获取懒装载供给器。
+     *
+     * @return 供给器（未设置为 null）
+     */
+    public ChildLoader getChildLoader() { return childLoader; }
+
     /** 递归折叠所有节点（根节点保持展开）。 */
     public void collapseAll() {
         collapseAllRecursive(root);
@@ -415,16 +443,66 @@ public class AstTree extends AstInteractiveComponent {
     }
 
     /**
+     * 懒装载子节点供给契约（W2-4）：expandNode 遇 {@code isLazyChildren()} 节点时在 EDT 调用；
+     * 实现方自行决定同步/异步，装载完成后<b>在 EDT</b> 上以结果回调（null/空列表 = 节点落成叶子，
+     * 懒标记清除）。在途回调受 isDisposed 守卫（页面终局不落）。
+     */
+    public interface ChildLoader {
+        /**
+         * 装载子节点（EDT 调用；异步实现须保证回调在 EDT）。
+         *
+         * @param node     待装载节点
+         * @param result   结果回调（EDT）：子节点列表；null/空 = 落叶
+         */
+        void loadChildren(TreeNode node, java.util.function.Consumer<List<TreeNode>> result);
+    }
+
+    /** 懒装载供给器（null = 无懒装载；展开未载节点为无操作叶子语义）。 */
+    private ChildLoader childLoader;
+    /** 装载在途节点集（防重入：同节点装载中重复展开被忽略）。 */
+    private final java.util.Set<TreeNode> loadingNodes = new java.util.HashSet<TreeNode>();
+
+    /**
      * 展开指定节点。
      * @param n 要展开的节点，不能为 null
      * @throws IllegalArgumentException 如果 n 为 null
      */
     public void expandNode(TreeNode n) {
         if (n == null) throw new IllegalArgumentException("node must not be null");
+        if (n.isLazyChildren()) { startLazyLoad(n); return; }
         if (!n.hasChildren()) return;
         n.setExpanded(true);
         rebuildFlatRows();
         revalidate(); repaint();
+    }
+
+    /** W2-4 懒装载：首展未载节点——立即置展开（箭头态），EDT 调供给器；
+     *  回调增量物化子节点并重建（null/空 = 落叶清标记）。同节点在途防重入。 */
+    private void startLazyLoad(final TreeNode n) {
+        if (childLoader == null || loadingNodes.contains(n)) { n.setLazyChildren(false); rebuildFlatRows(); revalidate(); repaint(); return; }
+        loadingNodes.add(n);
+        n.setExpanded(true);
+        rebuildFlatRows();
+        revalidate(); repaint();
+        childLoader.loadChildren(n, new java.util.function.Consumer<List<TreeNode>>() {
+            /** 装载完成（EDT）：增量物化。 */
+            public void accept(List<TreeNode> children) {
+                loadingNodes.remove(n);
+                if (isDisposed()) return;   // A1 终局守卫
+                n.setLazyChildren(false);
+                if (children != null) for (TreeNode c : children) n.addChild(c);
+                if (!n.hasChildren()) n.setExpanded(false);   // 空结果落叶（箭头收回）
+                rebuildFlatRows();
+                revalidate(); repaint();
+            }
+        });
+    }
+
+    /** A1 终局：清在途装载集（回调侧另有 isDisposed 守卫）。 */
+    @Override
+    protected void onDispose() {
+        loadingNodes.clear();
+        super.onDispose();
     }
 
     /**
@@ -1846,6 +1924,76 @@ public class AstTree extends AstInteractiveComponent {
         kt.selectNode(kr);
         fireTreeKey(kt, java.awt.event.KeyEvent.VK_LEFT);
         assert kt.getSelectedNode() == kr : "根 ← 应无操作";
+
+        // ===== W2-4：懒装载（spec 2026-10-26-w2-batch §F2）=====
+        AstTree.TreeNode ln = new AstTree.TreeNode("车间A");
+        ln.setLazyChildren(true);
+        assert ln.hasChildren() && ln.isLazyChildren() : "懒标记节点 hasChildren 应为 true（画箭头）";
+        AstTree.TreeNode preExp = new AstTree.TreeNode("车间B");
+        preExp.addChild(new AstTree.TreeNode("产线B1"));
+        preExp.setExpanded(true);
+        AstTree.TreeNode root2 = new AstTree.TreeNode("工厂");
+        root2.addChild(ln); root2.addChild(preExp);
+        preExp.getChildren().get(0).setSelected(true);
+        // ① 同步装载：物化 + 展开 + 兄弟展开/选中保留
+        final java.util.List<String> loadedLabels = new java.util.ArrayList<String>();
+        final AstTree lt = new AstTree(root2);
+        lt.setChildLoader(new AstTree.ChildLoader() {
+            /** 同步装载：两产线。 */
+            public void loadChildren(AstTree.TreeNode node, java.util.function.Consumer<List<AstTree.TreeNode>> result) {
+                loadedLabels.add(node.label);
+                List<AstTree.TreeNode> cs = new ArrayList<AstTree.TreeNode>();
+                cs.add(new AstTree.TreeNode("产线A1")); cs.add(new AstTree.TreeNode("产线A2"));
+                result.accept(cs);
+            }
+        });
+        lt.expandNode(ln);
+        assert !ln.isLazyChildren() && ln.isExpanded() && ln.getChildren().size() == 2 : "同步装载物化两子并展开";
+        assert loadedLabels.contains("车间A") : "供给器按节点调用";
+        assert preExp.isExpanded() && preExp.getChildren().get(0).isSelected()
+                : "兄弟展开态与选中态不得因装载丢失（增量物化）";
+        boolean sawA1 = false, sawB1 = false;
+        lt.rebuildFlatRows();
+        for (FlatRow fr : lt.flatRows) {
+            String rl = fr.node.label;
+            if ("产线A1".equals(rl)) sawA1 = true;
+            if ("产线B1".equals(rl)) sawB1 = true;
+        }
+        assert sawA1 && sawB1 : "装载后行集含新子与既有子, A1=" + sawA1 + " B1=" + sawB1;
+        // ② 空结果 → 落叶（箭头收回）
+        AstTree.TreeNode emptyN = new AstTree.TreeNode("空车间");
+        emptyN.setLazyChildren(true);
+        AstTree lt2 = new AstTree(emptyN);
+        lt2.setChildLoader(new AstTree.ChildLoader() {
+            /** 空结果。 */
+            public void loadChildren(AstTree.TreeNode node, java.util.function.Consumer<List<AstTree.TreeNode>> result) { result.accept(null); }
+        });
+        lt2.expandNode(emptyN);
+        assert !emptyN.isLazyChildren() && !emptyN.hasChildren() && !emptyN.isExpanded()
+                : "空结果落叶：懒标记清、无子、箭头收回";
+        // ③ 无供给器：懒节点展开 → 落叶回落
+        AstTree.TreeNode ln3 = new AstTree.TreeNode("无载车间");
+        ln3.setLazyChildren(true);
+        AstTree lt3 = new AstTree(ln3);
+        lt3.expandNode(ln3);
+        assert !ln3.isLazyChildren() && !ln3.hasChildren() : "无供给器回落叶子语义";
+        // ④ 异步装载 + 终局守卫（回调引用直持——确定性 REV 靶点）
+        final AstTree.TreeNode an = new AstTree.TreeNode("异步车间");
+        an.setLazyChildren(true);
+        final AstTree at = new AstTree(an);
+        final java.util.List<java.util.function.Consumer<List<AstTree.TreeNode>>> pending = new ArrayList<java.util.function.Consumer<List<AstTree.TreeNode>>>();
+        at.setChildLoader(new AstTree.ChildLoader() {
+            /** 异步：扣住回调由测试择机投放。 */
+            public void loadChildren(AstTree.TreeNode node, java.util.function.Consumer<List<AstTree.TreeNode>> result) { pending.add(result); }
+        });
+        at.expandNode(an);
+        assert pending.size() == 1 : "展开即调供给器";
+        at.dispose();   // 终局在途
+        List<AstTree.TreeNode> late = new ArrayList<AstTree.TreeNode>();
+        late.add(new AstTree.TreeNode("迟到子"));
+        pending.get(0).accept(late);   // 迟到回调投放（EDT 守卫应拦截物化——label 仍无子）
+        assert an.getChildren().isEmpty() : "dispose 后迟到回调不得物化（A1 守卫）";
+        // 守卫在清懒标记之前返回——树已 dispose 弃用，标记存留无害（可观察面是子未物化）
 
         System.out.println("AstTree self-check OK");
     }
