@@ -1,4 +1,10 @@
 ## [未发布]
+
+## [1.9.0] —— 2026-10-26「效率工具」版本
+
+在 1.8.0 的基础上（W4 全批）：**N1 Command Palette**（Ctrl+K 居中搜索面板——命令/页面/动作直达）；**N3 LLM×DynamicForm**（JSON schema 契约 + 校验器 + 贴 JSON 即时渲染 demo——一句话建企业表单）；**F5 ColorPicker**（SV 色域 + hue 条 + hex 输入 + 预设——Element 表单族收官）；**F7 图表增强**（K 线 dataZoom 微缩阴阳烛 + 瀑布/箱线 dataZoom 放开）。门禁 202 项全绿；JUnit 117 例（18 套件）；文档 124 篇；i18n 批 73-75；无 BREAKING。
+
+
 - **feat(chart): W4-4/F7 图表增强三件**：① **K 线 dataZoom 缩略图升级**——`AstCandlestickChart.paintZoomThumb` 覆写：全量烛序列微缩阴阳烛（影线 high→low 细线 + 实体 open→close 粗段，涨跌走 ColorMode token；折线微缩先例的 K 线版）——缩略窗从 primary 色带升为**有数据形状**。② **dataZoom 放开瀑布图**——`supportsZoom → true` + paintPlot 类目循环与纵向网格线取缩放窗口子集 `[zFrom, zTo)`（run 累计仍全量算，只窗内绘制——累计语义不因窗口截断）。③ **dataZoom 放开箱线图**——同款 `supportsZoom → true` + 窗口化类目循环。门禁 202 项全绿。
 
 - **feat(ui): AstColorPicker 颜色选择器（W4-3/F5）**：Element 表单族最后一块拼图——SV 色域（两段渐变 + 拖柄环）+ hue 色相条（彩虹渐变 + 拖柄线）+ hex 输入（`#RRGGBB`/`RRGGBB` 回车提交，非法静默恢复）+ 预设色板（Element 十色，`setPresets` 覆写）。弹层复刻 AstPopconfirm 范式（AnimatedPopup 阴影/动画/外部关闭白得）；表单契约 `getFormValue`→`#RRGGBB`（未选空串）、`setFormValue` 兼容带/无 `#`/空；`hex`/`parseHex` 公共工具方法。selfCheck：IAE/hex 往返/HSB 联动（RED≈hue=0,sat=1,bri=1 + SV 拖角/hue 条拖动实时联动）/formValue 契约/EDT 弹层开合 + REV-W43 咬合。colorpicker.md（124 篇）+ README 行 + demo 页（registry 125→126，实时预览联动）。i18n 批 75（5 键四源）。门禁 201→202。

@@ -527,3 +527,7 @@
 
 - [x] 批次（W4-4/F7）：K 线微缩阴阳烛缩略图 + 瀑布/箱线 dataZoom 放开（窗口化绘制，run 累计全量语义保持）。三图自检回归绿 + 全链 ALL PASSED。
 - 备注：@Override 注解插入位置错序（双 @ 编译错）、CandleData API 是 get() 非 getCandle()、Candle 字段私有走 getter、waterfall zFrom 声明在 gridline 前后重复——四个编译错逐修，全链全绿后入账。
+
+## 1.9.0 发版（2026-10-26）✅
+
+- W4 全批收官：CommandPalette + LLM×DynamicForm + ColorPicker + 图表增强。门禁 202 项全绿。
