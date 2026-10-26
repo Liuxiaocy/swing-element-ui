@@ -1,4 +1,6 @@
 ## [未发布]
+- **feat(framework): AstBindings 属性绑定层（A3）**——企业评审「全库无 firePropertyChange」缺口清偿。三档绑定：`bind(field, map, key)` 单向（组件→Map 零模板胶水）；`bindBidirectional(a, b)` 双向（ThreadLocal 循环抑制——同步写入不反弹）；`aggregate/disaggregate` 表单级聚合快照。**值变更广播**：`fireValueChange(source, old, new)` 组件值变写点一行零侵入 + `addValueChangeListener` 观察——AstBindings **自持 PropertyChangeSupport 通道**（Component 的 firePropertyChange(Object) 是 protected 不能外部调，自持解决）。selfCheck：IAE/广播/单向 bind→map 写入+解绑/双向同步+循环抑制/聚合回填往返。binding.md（125 篇）。门禁 202→203。
+
 
 ## [1.9.0] —— 2026-10-26「效率工具」版本
 

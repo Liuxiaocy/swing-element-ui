@@ -535,3 +535,8 @@
 ## Backlog Q5：文档站（2026-10-26）✅ 完成（2026-10-26）
 
 - [x] 批次：docsify 可搜索静态站（124 篇 md——111 组件 + 10 指南 + 3 工程文档）+ 七分类侧栏自动生成 + 全文检索 + 代码高亮/复制 + 图片缩放。启动：`python -m http.server 8080 -d docs` → `http://localhost:8080`。README 加入口行。bat 登记收尾提交（W3/W4 六自检类）。全链 ALL PASSED。
+
+## Backlog A3：属性绑定层 AstBindings（2026-10-26）✅ 完成（2026-10-26）
+
+- [x] 批次：fireValueChange 自持 PCS 通道 + bind/bindBidirectional/aggregate 三档 + binding.md（125）。门禁 202→203。全链 ALL PASSED。
+- 教训：Component.firePropertyChange(String,Object,Object) 是 protected——外部不可调；解法 = AstBindings 自持 PropertyChangeSupport per component（Map<field, PCS>），不碰组件类层次。
