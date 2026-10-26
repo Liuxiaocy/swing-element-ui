@@ -92,6 +92,7 @@ import org.swelement.ui.AstPopconfirm;
 import org.swelement.ui.AstBacktop;
 import org.swelement.ui.AstCommandPalette;
 import org.swelement.ui.DynamicFormSchema;
+import org.swelement.ui.AstColorPicker;
 import org.swelement.core.theme.BrandTheme;
 import org.swelement.ui.AstFloatButton;
 import org.swelement.ui.AstFloatField;
@@ -918,6 +919,9 @@ public class ComponentShowcase {
         // W4-2：LLM 表单生成（贴 JSON → 校验 → 即时渲染）
         reg(CAT_OTHER, "LLMForm", AstMessages.get("demo.component.llmform"), AstMessages.get("demo.keywords.llmform"),
                 new Supplier<JComponent>() { public JComponent get() { return demoLlmForm(); } });
+        // W4-3：颜色选择器
+        reg(CAT_OTHER, "AstColorPicker", AstMessages.get("demo.component.colorpicker"), AstMessages.get("demo.keywords.colorpicker"),
+                new Supplier<JComponent>() { public JComponent get() { return demoColorPicker(); } });
         reg(CAT_OTHER, "AstCloseButton", AstMessages.get("demo.component.close-button"), AstMessages.get("demo.keywords.close-button"),
                 new Supplier<JComponent>() { public JComponent get() { return demoCloseButton(); } });
 
@@ -5712,6 +5716,23 @@ public class ComponentShowcase {
                 row(null, fixed(layers, 560, 260))
         ));
         p.add(row(null, lbl(AstMessages.get("demo.backtop.hint"))));
+        return p;
+    }
+
+    /** W4-3 颜色选择器 demo 页：选色 + 实时预览色块。 */
+    private static JComponent demoColorPicker() {
+        JPanel p = vstack();
+        final AstColorPicker cp = new AstColorPicker(new java.awt.Color(0x40, 0x9E, 0xFF));
+        final JPanel preview = new JPanel();
+        preview.setPreferredSize(new java.awt.Dimension(80, 40));
+        preview.setBackground(cp.getColor());
+        cp.setColorListener(new java.util.function.Consumer<java.awt.Color>() {
+            /** 预览联动。 */
+            public void accept(java.awt.Color c) { preview.setBackground(c); }
+        });
+        p.add(section(AstMessages.get("demo.colorpicker.section"),
+                row(null, cp, preview, lbl(AstMessages.get("demo.colorpicker.hint")))
+        ));
         return p;
     }
 

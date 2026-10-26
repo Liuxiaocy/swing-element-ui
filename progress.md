@@ -517,3 +517,8 @@
 
 - [x] 批次（W4-2/N3）：MiniJson（手写 JSON，行:列 定位）+ DynamicFormSchema（validate 错误列表回喂范式 / RADIO 归一 / 未知键严格）+ SCHEMA_DOC + llm-form-schema.md + Demo 贴 JSON 即时渲染页（125 页）。JUnit 111→117（18 套件）；门禁 199→201；i18n 批 74。
 - 教训：python 直写 Java 源码时转义双层的坑（\n/\u 在 python 字面量先爆）——一律 chr() 组装或文件模板 + Edit 修；javadoc 内裸 \b\f\uXXXX 对 javac 非法（措辞规避）。
+
+## 演进路线图 W4 批次三：AstColorPicker（2026-10-26）✅ 完成（2026-10-26）
+
+- [x] 批次（W4-3/F5）：SV 两段渐变 + hue 彩虹条 + hex 输入 + 预设色板；表单契约 #RRGGBB。REV-W43 咬合（NPE 型响应）。colorpicker.md（124）+ demo 页（126）。i18n 批 75。门禁 201→202。
+- 备注：hex/parseHex 从包内升 public（DocSnippetCheck 编译文档示例时拦截——公共工具方法本就该开放）；测试序列首版踩了 HSB 状态依赖（SV 拖到黑后 hue 无效——先 SV 到纯色再 hue 才有意义）。

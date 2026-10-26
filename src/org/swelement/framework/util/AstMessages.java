@@ -83,6 +83,7 @@ public final class AstMessages {
         DEFAULTS.put("candlestick.low", "低");
         DEFAULTS.put("candlestick.open", "开");
         DEFAULTS.put("cascader.placeholder", "请选择");
+        DEFAULTS.put("colorpicker.placeholder", "选择颜色");
         DEFAULTS.put("common.title.error", "错误");
         DEFAULTS.put("common.title.info", "信息");
         DEFAULTS.put("common.title.success", "成功");
@@ -126,13 +127,17 @@ public final class AstMessages {
         DEFAULTS.put("demo.app.title", "Swing Element UI · 组件展示中心");
         DEFAULTS.put("demo.backtop.hint", "滚动右侧文本区超过 400px 后按钮浮现，点击平滑回顶");
         DEFAULTS.put("demo.backtop.section", "回顶按钮（绑定滚动容器 · 阈值 400px · 平滑回顶）");
+        DEFAULTS.put("demo.colorpicker.hint", "拖动色域/色相条实时联动；hex 输入回车提交；预设色板一键选取");
+        DEFAULTS.put("demo.colorpicker.section", "颜色选择器（SV 色域 + 色相条 + hex 输入 + 预设色板）");
         DEFAULTS.put("demo.component.backtop", "回顶按钮");
+        DEFAULTS.put("demo.component.colorpicker", "颜色选择器");
         DEFAULTS.put("demo.component.llmform", "LLM 表单生成");
         DEFAULTS.put("demo.component.palette", "命令面板");
         DEFAULTS.put("demo.component.themer", "主题编辑器");
         DEFAULTS.put("demo.datepicker.shortcut-hint", "点快捷项即完成区间选择并关闭弹层");
         DEFAULTS.put("demo.datepicker.shortcut-section", "区间选择 + 快捷选项（今天 / 近 7 天 / 近 30 天 / 本月）");
         DEFAULTS.put("demo.keywords.backtop", "backtop 回顶 顶部 滚动");
+        DEFAULTS.put("demo.keywords.colorpicker", "color picker 颜色 色板");
         DEFAULTS.put("demo.keywords.llmform", "llm schema json 表单 dynamic form");
         DEFAULTS.put("demo.keywords.palette", "palette 命令 快捷 ctrl+k");
         DEFAULTS.put("demo.keywords.themer", "theme brand 主题 品牌 overlay");
