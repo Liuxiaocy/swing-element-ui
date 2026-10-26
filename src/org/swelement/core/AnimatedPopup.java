@@ -762,8 +762,51 @@ public class AnimatedPopup extends JComponent {
             }
             return;
         }
+        if (insideAwtTeardown()) {
+            // D13 修复（2026-10-26）：宿主窗口 dispose 等 removeNotify 级联中，父容器正迭代
+            // children——此刻同步 parent.remove 会打断该迭代（实测 Container.removeNotify 抛
+            // IndexOutOfBounds: Index 1, Size 1，弹层开着直接关窗即触发）。随宿主拆除的弹层
+            // 无需视觉收尾与 dismissListener 副作用：仅静默清理全局监听（防 Toolkit 强引用
+            // 残留），不动组件树（窗口整体消亡）；上下文监听随 invoker 一并拆除前的最后一次
+            // 摘除为幂等 no-op 保障。
+            hidePopupOnTeardown();
+            return;
+        }
         hidePopup();
         if (dismissListener != null) dismissListener.run();
+    }
+
+    /**
+     * 当前调用栈是否处于 AWT/Swing 的 removeNotify 拆除级联中（窗口 dispose / 容器整树拆除）。
+     * <p>D13 判别器：级联中的特征是栈上存在 {@code java.awt.*}/{@code javax.swing.*} 的
+     * removeNotify 帧；运行期 dismiss（滚动/移动/缩放/重挂——ComponentEvent 或层次事件直调）
+     * 的栈上没有它，行为逐字不变（整体推迟一拍的方案会挂 AnimatedPopup 自检的同步时序，
+     * 已试验并放弃——见 decision-log D13）。仅 dismiss 路径调用（用户交互级频度），栈遍历
+     * 开销可忽略。</p>
+     *
+     * @return true 表示处于拆除级联中
+     */
+    private static boolean insideAwtTeardown() {
+        StackTraceElement[] st = Thread.currentThread().getStackTrace();
+        for (int i = 2; i < st.length; i++) {
+            StackTraceElement e = st[i];
+            if ("removeNotify".equals(e.getMethodName())) {
+                String c = e.getClassName();
+                if (c.startsWith("java.awt.") || c.startsWith("javax.swing.")) return true;
+            }
+        }
+        return false;
+    }
+
+    /** 拆除级联中的静默收尾（D13）：停动画/清快照、全局监听出栈、摘上下文监听——不做任何组件树变更。 */
+    private void hidePopupOnTeardown() {
+        unregisterGlobal();
+        openAnim.stop();
+        closeAnim.stop();
+        if (snapshot != null) { snapshot.flush(); snapshot = null; }
+        lastSnapshotHoverTarget = null;
+        Toolkit.getDefaultToolkit().removeAWTEventListener(awtDismissListener);
+        uninstallContextWatchers();
     }
 
     /** 卸载宿主和 viewport 上的上下文监听器，避免内存泄漏。 */

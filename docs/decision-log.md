@@ -161,3 +161,7 @@ U1 命名空间一并切回。
 | 空/null 结果 | 落叶收箭头（Element load 空数据同语义） | 报错行（业务侧自行在 loader 内提示更合适） |
 | 终局守卫 | isDisposed 置于回调头（loadingNodes 先除名——树弃用后标记存留无害） | 先清标记再守卫（弃用树上多一次无意义写） |
 | REV 手法 | 回调引用直持 + dispose 后手动投放（确定性） | e2e 线程竞态取证（F1 批 D13 噪声教训） |
+
+### D13 · AnimatedPopup 关窗级联缺陷 —— ✅ 已修复（2026-10-26 专项批）
+
+原立案内容见上（弹层开着关窗 → dispose 级联同步摘除打断 AWT 迭代）。**修复方案**：`insideAwtTeardown()` 栈判别器（java.awt/javax.swing 的 removeNotify 帧在栈上 = 拆除级联）→ `hidePopupOnTeardown()` 静默收尾（无树变更、无 dismissListener 副作用）。**被弃方案**：① isDisplayable 判别（级联期间窗口仍 displayable，实测无效）；② dismissForContextChange 整体推迟一拍（消崩溃但挂 992 行自检的同步关闭时序）。运行期行为逐字不变——判别器只在崩溃那一帧改变路径。REV-D13：中和判别器 → IOOBE 精确复现。

@@ -3332,14 +3332,11 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                         assert slowRs.isDisposed() : "dispose 终态";
                         assert slowRs.remoteDebounceTimer == null : "终局应停去抖定时器";
                         assert slowRs.remoteWorker == null : "终局应清在途句柄";
-                        // 确定性清理：先经 ESC 动作关弹层（弹层开着直接关窗会触 AnimatedPopup
-                        // 既有潜伏缺陷——dispose 级联中同步摘除打断 AWT 迭代，decision-log D13 立案）
-                        runSelectAction(rs, "astselect-close");
+                        // D13 回归场景：弹层开着直接关窗（曾触发 dispose 级联 IOOBE——
+                        // AnimatedPopup.insideAwtTeardown 静默收尾后必须无异常通过）
                         rs.setRemoteOptionsProvider(null);
                         rs.dispose();
-                    } finally {
-                        try { runSelectAction(slowRs, "astselect-close"); } finally { jf.dispose(); }
-                    }
+                    } finally { jf.dispose(); }
                 } catch (Throwable t) { remErr[0] = t; }
             }});
         } catch (Throwable t) { remErr[0] = t; }

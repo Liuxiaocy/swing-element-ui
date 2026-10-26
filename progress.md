@@ -479,3 +479,8 @@
 
 - [x] 批次（W2-4）：TreeNode 懒标记（hasChildren 含未载语义）+ ChildLoader 契约（EDT 回调、null/空落叶）+ expandNode 懒路径（增量物化、防重入、终局守卫、onDispose 清在途）。selfCheck 六场景 + REV-F2 干净咬合；tree.md 增节 + demo 实景 + i18n 批 69。
 - 备注：REV 取证采用「回调引用直持 + dispose 后手动投放」——确定性命中，规避 F1 批 D13 时序噪声教训。
+
+## D13 修复专项：AnimatedPopup 关窗级联崩溃（2026-10-26）✅ 完成（2026-10-26）
+
+- [x] 批次：insideAwtTeardown 栈判别器（removeNotify 帧特征）+ hidePopupOnTeardown 静默收尾；AstSelect 回归场景去 ESC 规避改真实路径；REV-D13 中和后 IOOBE 精确复现；弹层族 9 件回归绿；AnimatedPopup 自检逐字不变（判别器方案与"整体推迟"方案的分水岭）。
+- 备注：D13 由 W2-3 批立案，本批清偿。修复哲学：**精准识别不安全窗口期**（栈特征）而非改变全局时序——行为面收窄到崩溃那一帧。
