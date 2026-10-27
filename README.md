@@ -233,4 +233,4 @@ java -ea -cp out org.swelement.ui.AstPagination
 - **AstMessage/AstNotification 全局门面在无活动窗口时抛 `IllegalArgumentException`**：`info/success/warning/error` 无 owner 重载自动解析活动窗口为宿主（活动窗口优先、退焦点窗口），解析不到（尚无窗口显示）即以 IAE 语义拒绝。既定语义——全局用法前确保至少一个窗口已显示，或显式传 owner。
 - ~~i18n 已渲染组件不自动刷新~~：**1.1 后已支持（批二十四）**——`setLocale` 广播 `LocaleChangeListener`，基类默认钩 revalidate+repaint（paint 期取文案的组件白得刷新），构造期缓存文案的组合件重写 `onLocaleUpdated` 重建（SectionCard/DescCard/AndonBoard/HandoverLog/IqcCard/ApprovalView 已重写）；组件树整体换语言的最简方式仍是重建宿主（Showcase 内建监听已自动整体重建）。
 - **demo 的 CODE_SAMPLE_* 示例代码不随 locale 切换**：示例源码是 `SampleCodeCheck` 编译级校验的真实 Java 代码，属 demo i18n 键化的既定例外。
-- **HiDPI 细节为备案项 / 视觉回归基线已条件落地**：HiDPI 非整数缩放下的动画脏矩形残影、1px 线条发虚两项防护是条件任务（症状出现时实施，见组件设计规范）；视觉回归基线比对落地为 `run-visual.bat`（批三十六）——同机跨版本静态组件像素漂移捕捉，字体度量随机器差异刻意不入 run-checks 主链。
+- ~~HiDPI 非整数缩放实测~~：**已验证通过（2026-10-27 用户实测 125%/150% 缩放）**——全量门禁跑通、动画脏矩形与 1px 线条无异常，两项条件防护（见组件设计规范）不需实施；视觉回归基线比对为 `run-visual.bat`（同机跨版本静态组件像素漂移捕捉）。
