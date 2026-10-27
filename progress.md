@@ -548,3 +548,7 @@
 ## Backlog F6 收官：AstImage + AstEllipsis（2026-10-26）✅ 完成（2026-10-26）
 
 - [x] 批次：AstImage（缩略图+全屏预览缩放旋转平移）+ AstEllipsis（超宽自动截断+tooltip 全文）。Element 全家桶组件对照 100% 覆盖。image.md + ellipsis.md（127 篇）。门禁 204→206。全链 ALL PASSED。
+
+## 1.9.1 发版（2026-10-27）✅
+
+- Backlog 五批收官（文档站/绑定层/Figma 导出/japicmp/Image+Ellipsis）。Element 全家桶 100%。门禁 206 项。

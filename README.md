@@ -14,7 +14,7 @@ Maven 坐标（当前以源码形式分发，见下「构建」；`mvn install` 
 <dependency>
     <groupId>org.swelement</groupId>
     <artifactId>swing-element-ui</artifactId>
-    <version>1.9.0</version>
+    <version>1.9.1</version>
 </dependency>
 ```
 
@@ -97,6 +97,8 @@ java -ea -cp out org.swelement.ui.AstPagination
 | Alert 提示 | [文档](docs/components/alert.md) | Showcase·反馈 |
 | Avatar 头像 | [文档](docs/components/avatar.md) | Showcase·数据展示 |
 | AvatarGroup 头像组 | [文档](docs/components/avatargroup.md) | Showcase·基础 |
+| Image 图片预览 | [文档](docs/components/image.md) | — |
+| Ellipsis 文本省略 | [文档](docs/components/ellipsis.md) | — |
 | ColorPicker 颜色选择器 | [文档](docs/components/colorpicker.md) | — |
 | CommandPalette 命令面板 | [文档](docs/components/commandpalette.md) | Showcase·其他 |
 | Backtop 回顶 | [文档](docs/components/backtop.md) | Showcase·其他 |

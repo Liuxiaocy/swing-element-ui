@@ -1,4 +1,10 @@
 ## [未发布]
+
+## [1.9.1] —— 2026-10-27「工具链与全家桶收官」版本
+
+在 1.9.0 的基础上（Backlog 五批）：**Q5 文档站**（docsify 可搜索静态站，124→127 篇）；**A3 AstBindings 属性绑定层**（单向/双向/聚合三档 + 自持 PCS 通道——企业评审缺口清偿）；**N5 ThemeTokenExporter**（Figma Tokens JSON 导出——设计-开发一致性桥）；**Q3 japicmp**（API 兼容性守护 profile——deprecated 移除护航）；**F6 收官**（AstImage 图片预览 + AstEllipsis 文本省略——**Element 全家桶 100% 覆盖**）。门禁 202→206 项全绿；JUnit 117 例；文档 127 篇；i18n 批 71-76；无 BREAKING。
+
+
 - **feat(ui): F6 收官——AstImage 图片预览 + AstEllipsis 文本省略**：Element 全家桶最后两件。① **AstImage**——缩略图 + 点击弹全屏预览（滚轮缩放 / 拖拽平移 / ←→ 旋转 / Esc 关闭）；M3-14 语义名。② **AstEllipsis**——超宽自动截断显示省略号 + tooltip 悬停显示全文（全自动不需调用方测宽；`ellipsize(text, fm, maxWidth)` 公共静态工具）。selfCheck 含 IAE/截断锚/离屏绘制/EDT 弹窗开合。image.md + ellipsis.md（127 篇）+ README 行。i18n 批 76（11 键四源）。门禁 204→206；全链 ALL PASSED。
 
 - **feat(core.theme,build): N5 ThemeTokenExporter + Q3 japicmp（设计工具批）**：① **N5**——`ThemeTokenExporter.export(theme, file)` 把主题全量 token（色板 17 / 间距 10 / 字号 4 / 圆角 1）输出为 **Figma Tokens 插件兼容 JSON**——设计侧导入后与组件库共享同一套值（消除「设计稿一套色、组件一套色」漂移）。格式：`{themeName: {color/space/font/radius: {name: value}}}`（HEX + Npx）。selfCheck：双主题 JSON 可解析/色板核心键/格式断言/文件往返。② **Q3**——pom 新增 `api-diff` profile（japicmp 0.21.2）：发版前对比上一 tag 公共 API 差异（HTML 报告 `target/api-diff.html`），deprecated int 通道 2.0 移除的受影响面工具护航。门禁 203→204；全链 ALL PASSED。
