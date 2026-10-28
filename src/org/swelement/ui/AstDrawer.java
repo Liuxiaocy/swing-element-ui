@@ -8,6 +8,7 @@ import org.swelement.framework.AstContainerComponent;
 import org.swelement.framework.AstDisplayComponent;
 import org.swelement.framework.AstInteractiveComponent;
 
+import org.swelement.framework.util.AwaitUtil;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
@@ -577,7 +578,7 @@ public class AstDrawer {
                     AstDrawer.show(jfHolder[0], Direction.RIGHT, "详情标题", info, 360, new Runnable() { public void run() { closed[0] = true; }});
                 } catch (Throwable t) { err[0] = t; }
             }});
-            if (err[0] == null) Thread.sleep(200); // 主线程 sleep，EDT Timer 可 tick
+            if (err[0] == null) AwaitUtil.edtAwait(() -> { Component gp0 = jfHolder[0].getGlassPane(); if (gp0 == null || !(gp0 instanceof Container)) return false; for (int i = 0; i < ((Container) gp0).getComponentCount(); i++) { Component ch = ((Container) gp0).getComponent(i); if (ch instanceof DrawerPanel && ch.getWidth() > 0 && ch.getHeight() > 0) return true; } return false; }, 3000, "drawer card mounted and laid out");
             // 2) EDT：断言 glass pane + 找到 card + 点击遮罩关闭
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 try {
@@ -616,7 +617,7 @@ public class AstDrawer {
                     gp.dispatchEvent(mousePress(gp, maskX, maskY));
                 } catch (Throwable t) { err[0] = t; }
             }});
-            if (err[0] == null) Thread.sleep(280); // 等待 slide-out 动画完成（240ms）
+            if (err[0] == null) AwaitUtil.edtAwait(() -> closed[0] && jfHolder[0].getFocusTraversalPolicy() == savedPolicy[0], 3000, "drawer closed and policy restored");
             if (err[0] == null) assert closed[0] : "点击遮罩应关闭抽屉并触发 onClosed 回调";
             // I2 焦点陷阱：关卡后 policy 应还原
             if (err[0] == null) SwingUtilities.invokeAndWait(new Runnable() { public void run() {
@@ -633,7 +634,7 @@ public class AstDrawer {
                             new Runnable() { public void run() { closed[0] = true; }});
                 } catch (Throwable t) { err[0] = t; }
             }});
-            if (err[0] == null) Thread.sleep(200);
+            if (err[0] == null) AwaitUtil.edtAwait(() -> { Component gp0 = jfHolder[0].getGlassPane(); if (gp0 == null || !(gp0 instanceof Container)) return false; for (int i = 0; i < ((Container) gp0).getComponentCount(); i++) { Component ch = ((Container) gp0).getComponent(i); if (ch instanceof DrawerPanel && ch.getWidth() > 0 && ch.getHeight() > 0) return true; } return false; }, 3000, "drawer card mounted and laid out");
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 try {
                     Container c = (Container) jfHolder[0].getGlassPane();
@@ -645,7 +646,7 @@ public class AstDrawer {
                     cardHolder[0].close(); // 触发 slide out → onClosed
                 } catch (Throwable t) { err[0] = t; }
             }});
-            if (err[0] == null) Thread.sleep(280); // 等待 slide-out 动画完成（240ms）
+            if (err[0] == null) AwaitUtil.edtAwait(() -> closed[0] && jfHolder[0].getFocusTraversalPolicy() == savedPolicy[0], 3000, "drawer closed and policy restored");
             if (err[0] == null) assert closed[0] : "onClosed 回调执行";
 
             // ---- II1 边缘拖宽：默认关 → 开启后内缘拖拽 +100 拖宽并贴右缘锚定 ----
@@ -658,7 +659,7 @@ public class AstDrawer {
                     AstDrawer.show(jfHolder[0], Direction.RIGHT, "拖宽", new JLabel("rw"), 360, null);
                 } catch (Throwable t) { err[0] = t; }
             }});
-            if (err[0] == null) Thread.sleep(280);   // 滑入完成
+            if (err[0] == null) AwaitUtil.edtAwait(() -> { Component gp0 = jfHolder[0].getGlassPane(); if (gp0 == null || !(gp0 instanceof Container)) return false; for (int i2 = 0; i2 < ((Container) gp0).getComponentCount(); i2++) { Component ch = ((Container) gp0).getComponent(i2); if (ch instanceof DrawerPanel) return ((DrawerPanel) ch).progress >= 0.999f; } return false; }, 3000, "resize-drawer slide-in finished (progress=1)");
             final Throwable[] rwErr = {null};
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 try {
@@ -691,7 +692,7 @@ public class AstDrawer {
                     }
                 } catch (Throwable t) { err[0] = t; }
             }});
-            if (err[0] == null) Thread.sleep(280);
+            if (err[0] == null) AwaitUtil.edtAwait(() -> { Component gp0 = jfHolder[0].getGlassPane(); if (!(gp0 instanceof Container)) return true; for (int i = 0; i < ((Container) gp0).getComponentCount(); i++) { if (((Container) gp0).getComponent(i) instanceof DrawerPanel) return false; } return true; }, 3000, "drawer card removed after close");
             AstDrawer.setResizeEnabled(false);   // 现场恢复
             // 3) 替换测试：先开 LEFT（带 onClosed），再用 TOP 替换 → LEFT 的 onClosed 应触发
             closed[0] = false;
