@@ -567,3 +567,7 @@
 - [x] 试点批：AstDialog 5 处安全替换（show→edtAwait glassPane 可见 ×3、click→edtAwait result 回调 ×2），26 处保留（15ms 事件间微间隔 + 按键投递等待 + dialog 关闭等待——各有必要语义）。全链 ALL PASSED。
 - **Q2 范式定案**（后续文件逐批推进）：① 识别等待目标（显示/隐藏/回调/动画完成）；② 仅替换「等状态变化」类（条件可判定）；③ 保留「事件间微间隔」（15ms）与「EDT 外按键投递等待」（120-150ms 事件队列序保证）；④ 每文件需逐 sleep 读懂上下文——不可批量正则（Pattern C 死锁教训：dialog 关闭等待被误配为"显示"条件 → edtAwait 3 秒超时 × 多处 → 累积挂起）。
 - 存量 302→297（AstDialog -5），余 20 文件按优先级排序：AstFormDialog(21) / AstCascader(14) / AnimatedPopup(14) / AstMenu(13) / AstFormDrawer(11) 依次推进。
+
+## Backlog N4+Q3b：无头报表 + JaCoCo（2026-10-29）✅
+
+- [x] 批次：ReportExporter（深布局+滚动展开+PNG 导出）+ JaCoCo coverage profile。门禁 206→207。全链 ALL PASSED。

@@ -1,4 +1,6 @@
 ## [未发布]
+- **feat(framework,build): N4 ReportExporter 无头报表 + Q3-b JaCoCo 覆盖率**：① **N4**——`ReportExporter.exportPNG(page, file, scale)` 任意已构建组件（CrudPage/看板/自定义面板）离屏渲染高分辨率 PNG；自动**深布局**（递归 doLayout——离屏无 peer 布局不自动触发）+ **滚动面板展开**（按内容首选尺寸，报表不含滚动条截断）——服务器定时「日报自动生成」场景。② **Q3-b**——pom `coverage` profile（JaCoCo 0.8.12）：`mvn test -Pcoverage` 生成 `target/site/jacoco/` 执行覆盖率报告。report-export.md（128 篇）。门禁 206→207；全链 ALL PASSED。
+
 
 ## [1.9.1] —— 2026-10-27「工具链与全家桶收官」版本
 

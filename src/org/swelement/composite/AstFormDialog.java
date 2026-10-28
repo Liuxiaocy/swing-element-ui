@@ -1,6 +1,7 @@
 package org.swelement.composite;
 
 import org.swelement.framework.util.AstMessages;
+import org.swelement.framework.util.AwaitUtil;
 import org.swelement.ui.AstButton;
 import org.swelement.ui.AstDialog;
 import org.swelement.ui.AstDynamicForm;
@@ -630,7 +631,7 @@ public class AstFormDialog {
                     }
                 });
             }});
-            Thread.sleep(260);
+            AwaitUtil.edtAwait(() -> findDialogCard(f) != null, 3000, "form dialog card mounted");
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 JComponent card = findDialogCard(f);
                 assert card != null : "弹窗卡片应已挂载";
@@ -651,7 +652,7 @@ public class AstFormDialog {
                 findOkButton(findDialogCard(f)).doClick();
                 assert called[0] : "补值后提交应回调 onSubmit";
             }});
-            Thread.sleep(400);
+            AwaitUtil.edtAwait(() -> findDialogCard(f) == null, 3000, "form dialog card removed");
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 assert received[0] != null && "轴承座".equals(received[0].get("名称"))
                         : "listener 值正确（名称）, got " + received[0];
@@ -669,7 +670,7 @@ public class AstFormDialog {
                             public boolean onSubmit(Map<String, String> values) { calledEsc[0] = true; return true; }
                         });
             }});
-            Thread.sleep(260);
+            AwaitUtil.edtAwait(() -> findDialogCard(f) != null, 3000, "form dialog card mounted");
             // EDT 外投递按键（AstDialog selfCheck 同款：invokeAndWait 占用 EDT 时队列事件无法分发）
             java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue().postEvent(
                     new java.awt.event.KeyEvent(f, java.awt.event.KeyEvent.KEY_PRESSED,
@@ -687,7 +688,7 @@ public class AstFormDialog {
                                         System.currentTimeMillis(), 0, java.awt.event.KeyEvent.VK_ESCAPE, '\u001b'));
                     }
                 }});
-                try { Thread.sleep(400); } catch (InterruptedException ignore) { }
+                AwaitUtil.edtAwait(() -> findDialogCard(f) == null, 3000, "form dialog card removed");
                 javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() { } });
             }
             assert !calledEsc[0] : "Esc 取消不应回调 onSubmit";
@@ -701,7 +702,7 @@ public class AstFormDialog {
                         AstDynamicForm.InputType.TEXT)).setWidth(560)
                         .show(f, noopListener());
             }});
-            Thread.sleep(260);
+            AwaitUtil.edtAwait(() -> findDialogCard(f) != null, 3000, "form dialog card mounted");
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 JComponent card = findDialogCard(f);
                 assert card != null : "宽度用例卡片";
@@ -709,18 +710,18 @@ public class AstFormDialog {
                         : "setWidth(560) 卡片首选宽应 560, got " + card.getPreferredSize().width;
                 clickCancelButton(card);
             }});
-            Thread.sleep(400);
+            AwaitUtil.edtAwait(() -> findDialogCard(f) == null, 3000, "form dialog card removed");
 
             // ---- ⑺ 非 EDT marshal：主线程直调 show → invokeLater 后卡片就绪 ----
             new AstFormDialog("marshal 用例", new AstDynamicForm.FieldSpec("名称",
                     AstDynamicForm.InputType.TEXT).defaultValue("x")).show(f, noopListener());
-            Thread.sleep(400);     // 等待 invokeLater 落地 + 淡入
+            AwaitUtil.edtAwait(() -> findDialogCard(f) != null, 3000, "form dialog card mounted (non-EDT marshal)");
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 JComponent card = findDialogCard(f);
                 assert card != null : "非 EDT 调用应经 invokeLater 完成弹层组装";
                 clickCancelButton(card);
             }});
-            Thread.sleep(400);
+            AwaitUtil.edtAwait(() -> findDialogCard(f) == null, 3000, "form dialog card removed");
 
             // ---- ⑻ setAsync：listener 抛异常 → 恢复按钮保窗；返回 false 保窗；返回 true 关窗 ----
             final boolean[] sawLoading = {false};
@@ -739,7 +740,7 @@ public class AstFormDialog {
                             }
                         });
             }});
-            Thread.sleep(260);
+            AwaitUtil.edtAwait(() -> findDialogCard(ff) != null, 3000, "form dialog card mounted");
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 JComponent card = findDialogCard(ff);
                 assert card != null : "异步用例卡片";
@@ -755,7 +756,7 @@ public class AstFormDialog {
                         : "恢复后文案应回默认（setLoading(false) 复原）, got " + ok.getText();
                 clickCancelButton(still);                      // 收官本用例
             }});
-            Thread.sleep(400);
+            AwaitUtil.edtAwait(() -> findDialogCard(ff) == null, 3000, "form dialog card removed");
 
             // ⑻-2 返回 false 保窗（真实产品路径：新弹窗 + listener 返回 false）
             final boolean[] calledFalse = {false};
@@ -767,7 +768,7 @@ public class AstFormDialog {
                             public boolean onSubmit(Map<String, String> values) { calledFalse[0] = true; return false; }
                         });
             }});
-            Thread.sleep(260);
+            AwaitUtil.edtAwait(() -> findDialogCard(ff) != null, 3000, "form dialog card mounted");
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 JComponent card = findDialogCard(ff);
                 assert card != null : "false 用例卡片";
@@ -779,7 +780,7 @@ public class AstFormDialog {
                 assert ok.isEnabled() && !ok.isLoading() : "返回 false 后按钮应恢复且非 loading";
                 clickCancelButton(still);
             }});
-            Thread.sleep(400);
+            AwaitUtil.edtAwait(() -> findDialogCard(ff) == null, 3000, "form dialog card removed");
 
             // ⑻-3 返回 true 关窗（异步链路收官：loading 中直接淡出）
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
@@ -790,11 +791,11 @@ public class AstFormDialog {
                             public boolean onSubmit(Map<String, String> values) { return true; }
                         });
             }});
-            Thread.sleep(260);
+            AwaitUtil.edtAwait(() -> findDialogCard(ff) != null, 3000, "form dialog card mounted");
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 findOkButton(findDialogCard(ff)).doClick();
             }});
-            Thread.sleep(400);
+            AwaitUtil.edtAwait(() -> findDialogCard(ff) == null, 3000, "form dialog card removed");
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 assert findDialogCard(ff) == null : "返回 true 后应关窗";
             }});
@@ -836,7 +837,7 @@ public class AstFormDialog {
                     }
                 });
             }});
-            Thread.sleep(260);
+            AwaitUtil.edtAwait(() -> findDialogCard(f) != null, 3000, "form dialog card mounted");
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 JComponent scard = findDialogCard(f);
                 assert scard != null : "分步用例卡片";
@@ -901,7 +902,7 @@ public class AstFormDialog {
                 findOkButton(scard).doClick();          // 末步提交
                 assert stepCalled[0] : "末步提交应触发 onSubmit";
             }});
-            Thread.sleep(400);
+            AwaitUtil.edtAwait(() -> findDialogCard(f) == null, 3000, "form dialog card removed");
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 assert stepValues[0] != null && "轴承".equals(stepValues[0].get("名称"))
                         && "W123456".equals(stepValues[0].get("工号"))
@@ -922,7 +923,7 @@ public class AstFormDialog {
                     public boolean onSubmit(Map<String, String> values) { jumpCalled[0] = true; return true; }
                 });
             }});
-            Thread.sleep(260);
+            AwaitUtil.edtAwait(() -> findDialogCard(f) != null, 3000, "form dialog card mounted");
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 JComponent jcard = findDialogCard(f);
                 ((FormValueProvider) jd.form.getField("甲名")).setFormValue("甲");
@@ -938,14 +939,14 @@ public class AstFormDialog {
                 assert findDialogCard(f) != null : "校验失败保窗";
                 clickCancelButton(jcard);
             }});
-            Thread.sleep(400);
+            AwaitUtil.edtAwait(() -> findDialogCard(f) == null, 3000, "form dialog card removed");
 
             // ⑼-d 单页模式零变化：无 setSteps → 无步骤指示无上一步按钮
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 new AstFormDialog("单页回归", new AstDynamicForm.FieldSpec("名称",
                         AstDynamicForm.InputType.TEXT)).show(f, noopListener());
             }});
-            Thread.sleep(260);
+            AwaitUtil.edtAwait(() -> findDialogCard(f) != null, 3000, "form dialog card mounted");
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 JComponent pcard = findDialogCard(f);
                 assert pcard != null : "单页回归卡片";
@@ -956,7 +957,7 @@ public class AstFormDialog {
                         : "单页确定按钮仍为提交文案";
                 clickCancelButton(pcard);
             }});
-            Thread.sleep(400);
+            AwaitUtil.edtAwait(() -> findDialogCard(f) == null, 3000, "form dialog card removed");
 
             // ⑼-e i18n：formdialog.step.prev/next zh+en 锚点
             assert "上一步".equals(AstMessages.get("formdialog.step.prev"))
