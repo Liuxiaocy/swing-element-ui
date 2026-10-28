@@ -2032,77 +2032,15 @@ class AstTableCore extends JComponent {
         return out;
     }
 
-    // ===================== P3 共享类型转换（Ruling-2：编辑器提交与粘贴校验单一来源）=====================
+    // ===================== P3 共享类型转换（A4 提取 → TableCellConverter）=====================
 
     /**
-     * 列类型值转换（Ruling-2 单一来源）：类型化编辑器提交（NUMBER 格式器解析）与
-     * 矩形粘贴逐格校验共用本方法，保证两通路同一转换语义。语义：
-     * <ul>
-     *   <li>TEXT：原样返回（字符串不过滤）；</li>
-     *   <li>NUMBER：Number 原样；数字字面量（首尾空白容忍）→ Integer / Long / Double
-     *       （整型优先）；空串 → {@code ""}（清格语义，渲染为空）；其余拒绝；</li>
-     *   <li>CHECKBOX：Boolean 原样；{@code "true"/"1"} → TRUE、{@code "false"/"0"} → FALSE
-     *       （忽略大小写）；其余拒绝；</li>
-     *   <li>COMBO：与列选项精确匹配的字符串原样返回；其余拒绝；</li>
-     *   <li>DATE：LocalDate 原样；ISO-8601（yyyy-MM-dd）文本 → LocalDate（与 DATE 编辑器
-     *       输出类型一致）；空串 → {@code ""}（清格语义）；其余拒绝。</li>
-     * </ul>
-     *
-     * <p>编辑 V2：粘贴路径对非 TEXT 列的空串格（trim 后）由粘贴调用方先行处理为清格
-     * （覆盖层写 {@code ""}），<b>不进入本方法</b>——本方法本体语义不变（NUMBER/DATE
-     * 空串 → {@code ""} 既有口径保留），编辑器提交路径零变更（CHECKBOX 编辑器无空串
-     * 输出、COMBO/DATE 编辑器输出类型化值）。</p>
-     *
-     * @param type 列编辑器类型（null 按 TEXT）
-     * @param v    待转换值（编辑器提交值 / 剪贴板单元格文本）
-     * @param col  列元数据（COMBO 选项来源；可为 null，COMBO 无列元数据时一律拒绝）
-     * @return 转换后的类型化值
-     * @throws java.text.ParseException 转换失败（消息含原值；拒绝口径由调用方决定——
-     *         编辑器拒绝提交、粘贴整批拒绝）
+     * 列类型值转换（Ruling-2 单一来源）——实现已提取到 {@link TableCellConverter}（A4 试点）。
+     * 语义见 TableCellConverter.convert javadoc。
      */
     static Object convertEditorValue(AstTableColumn.EditorType type, Object v, AstTableColumn col)
             throws java.text.ParseException {
-        if (type == null) type = AstTableColumn.EditorType.TEXT;
-        if (v == null) return "";
-        switch (type) {
-            case NUMBER: {
-                if (v instanceof Number) return v;
-                String s = String.valueOf(v).trim();
-                if (s.isEmpty()) return "";
-                try { return Integer.valueOf(s); } catch (NumberFormatException e) { }
-                try { return Long.valueOf(s); } catch (NumberFormatException e) { }
-                try { return Double.valueOf(s); } catch (NumberFormatException e) {
-                    throw new java.text.ParseException("不是有效数字: " + s, 0);
-                }
-            }
-            case CHECKBOX: {
-                if (v instanceof Boolean) return v;
-                String s = String.valueOf(v).trim();
-                if (s.equalsIgnoreCase("true") || s.equals("1")) return Boolean.TRUE;
-                if (s.equalsIgnoreCase("false") || s.equals("0")) return Boolean.FALSE;
-                throw new java.text.ParseException("不是有效布尔值: " + s, 0);
-            }
-            case COMBO: {
-                String s = String.valueOf(v).trim();
-                String[] opts = col == null ? null : col.getComboOptions();
-                if (opts != null) {
-                    for (String o : opts) if (s.equals(o)) return s;
-                }
-                throw new java.text.ParseException("不是有效选项: " + s, 0);
-            }
-            case DATE: {
-                if (v instanceof LocalDate) return v;
-                String s = String.valueOf(v).trim();
-                if (s.isEmpty()) return "";
-                try {
-                    return LocalDate.parse(s);
-                } catch (java.time.format.DateTimeParseException e) {
-                    throw new java.text.ParseException("不是有效日期: " + s, 0);
-                }
-            }
-            default:
-                return v;   // TEXT：原样
-        }
+        return TableCellConverter.convert(type, v, col);
     }
 
     // ===================== mac 渲染层颜色派生（绘制与断言同一口径）=====================

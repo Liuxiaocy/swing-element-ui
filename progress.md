@@ -595,3 +595,8 @@
 - [x] Q2 第二批 35 处替换（233→198）：AstDialog 15（7d6fa5c，试点 26 保留重审——键位相/遮罩/拖动段）/ AstMessage 5（c3585b0，与 Notification 同构）/ AstRichTooltip 3（476e9cf）/ AstDrawer 6（9727489）/ AstDatePicker 6（b5b0733）。Animator 8 处全保留（sleep+tickAll 时间基准构造——sleep 时长本身承载动画进度语义，如「已跨 2 个周期边界」，非等待类）。终验全链 ALL CHECKS PASSED。
 - **条件设计新教训两条（实测踩到）**：① 等断言的真目标而非中间信号——AstDialog T7 首判「回调到达」但焦点陷阱 policy 还原在关闭动画之后（回调早/还原晚），首版在动画期返回致断言红，改为直接等 `policy==savedPolicy`（还原蕴含回调）；AstDrawer 关闭同理等 `closed && policy 还原`。② 几何断言须等动画进度终值——AstDrawer 拖宽用例首判「卡片挂载且宽高>0」在滑入推进期即成立（bounds 挂载即就位、位置随动画平移），拖拽断言拿到中间态 x=784，改为等 `DrawerPanel.progress>=1`。
 - 两处条件变量重置（AstDialog T2/T7 前 res[0]=0——残留值与目标值相同时「!=0」类条件假通过；交接注意事项的实证）。
+
+## Backlog A4 试点：AstTableCore 类型转换提取（2026-10-29）✅
+
+- [x] 试点批：convertEditorValue（73 行静态纯函数）→ TableCellConverter 独立类；AstTableCore 保留委托（调用方零改动）。A4 范式确立：识别→提取→委托。全链 ALL PASSED。
+- A4 后续（触碰即拆渐进）：CoreHeader 内部类(181 行)→顶级（需解外类引用）；CoreTable(769 行)→顶级；颜色派生(118 行)→TableColors；撤销/重做(38 处引用)→TableUndoManager。

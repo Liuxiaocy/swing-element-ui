@@ -1,4 +1,6 @@
 ## [未发布]
+- **refactor(ui): A4 试点——AstTableCore 类型转换提取到 TableCellConverter**：`convertEditorValue`（73 行纯静态函数、零实例依赖——编辑器提交 + 粘贴校验 Ruling-2 单一来源）从 AstTableCore 提取到独立 `TableCellConverter` 类；AstTableCore 保留同名委托（调用方零改动）。AstTableCore 减少 ~70 行。A4"触碰即拆"范式确立：①识别内聚自包含块 → ②提取到独立类 → ③原类保留委托。全链 ALL PASSED。
+
 - **build(ci): Q4 性能基线入 CI**：`perf-baseline.yml` 定时（每日 UTC 18:00 / 手动触发）跑 UiLargeBench + BenchRunner --large，与 `tools/benchmarks/` 入库基线比对，超 2× 阈值告警（非硬失败——runner 性能有波动，后续可收紧）。结果以 Artifact 保留 30 天。
 
 - **feat(chart): F7-c crosshair 轴指针下沉 AstChart 基类**：`setCrosshairEnabled(true)` 任意类目轴图型 hover 时画纵向虚线（{4,3} dash + textSecondary，AstLineChart 同视觉语言泛化到基类）；AstBarChart 默认开。绘制位置在 paintPlot 之后、zoomBand 之前（线在图元之上、滑块带之下）。K 线/箱线/瀑布可 `setCrosshairEnabled(true)` 按需开启。门禁 207 项全绿。
