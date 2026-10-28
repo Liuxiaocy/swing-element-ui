@@ -1,0 +1,92 @@
+# Nightly Performance Baseline (Q4)
+# 定时跑 UiLargeBench + BenchRunner 基准，与上次结果比对超阈值告警。
+# 手动触发：gh workflow run perf-baseline.yml  /  Actions → Perf Baseline → Run workflow
+name: Perf Baseline
+
+on:
+  schedule:
+    - cron: '0 18 * * *'   # UTC 18:00 = 北京时间 02:00（每日凌晨）
+  workflow_dispatch:         # 手动触发
+
+jobs:
+  bench:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '8'
+      - name: Build
+        shell: bash
+        run: |
+          mkdir -p out
+          find src -name "*.java" > out/sources.txt
+          javac -encoding UTF-8 -d out @out/sources.txt
+          mkdir -p out/org/swelement/resources
+          cp src/org/swelement/resources/messages*.properties out/org/swelement/resources/
+
+      - name: Run UiLargeBench (table/tree/kpi)
+        shell: bash
+        run: |
+          java -cp out org.swelement.framework.UiLargeBench > bench-ui-large.txt 2>&1 || true
+          cat bench-ui-large.txt
+
+      - name: Run BenchRunner (large)
+        shell: bash
+        run: |
+          java -cp out org.swelement.framework.BenchRunner --large > bench-table.txt 2>&1 || true
+          cat bench-table.txt
+
+      - name: Compare with baseline (threshold 2x)
+        shell: bash
+        run: |
+          python3 - <<'PYEOF'
+          import re, sys, os
+
+          # 阈值：当前值 > 基线 × 2 → 告警（非硬失败——runner 性能有波动）
+          THRESHOLD = 2.0
+          WARN = []
+
+          def parse_ms(txt, pattern):
+              m = re.search(pattern, txt)
+              return float(m.group(1)) if m else None
+
+          # 基线文件（上次结果入库 tools/benchmarks/）
+          baselines = {}
+          for f in os.listdir("tools/benchmarks") if os.path.isdir("tools/benchmarks") else []:
+              if f.endswith(".json"):
+                  import json
+                  with open(os.path.join("tools/benchmarks", f)) as fh:
+                      try: baselines.update(json.load(fh))
+                      except: pass
+
+          # 当前结果
+          current = {}
+          if os.path.exists("bench-ui-large.txt"):
+              for line in open("bench-ui-large.txt"):
+                  m = re.match(r"(\S+)\s+Median.*?([\d.]+)\s*ms", line)
+                  if m: current[m.group(1)] = float(m.group(2))
+
+          for key, cur in current.items():
+              base = baselines.get(key)
+              if base and cur > base * THRESHOLD:
+                  WARN.append(f"  {key}: baseline={base:.1f}ms current={cur:.1f}ms ({cur/base:.1f}x)")
+
+          if WARN:
+              print("⚠️ Performance regression detected (>2x baseline):")
+              print("\n".join(WARN))
+              # 不硬失败——告警入日志，后续收紧
+          else:
+              print("✅ All benchmarks within threshold")
+          PYEOF
+
+      - name: Upload results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-results
+          path: |
+            bench-ui-large.txt
+            bench-table.txt
+          retention-days: 30

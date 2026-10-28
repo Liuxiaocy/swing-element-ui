@@ -584,3 +584,7 @@
 - **条件与实现同源**：AstSelect 清除 × 用 anim "clear" 通道 progress>0.99（912 行 <0.5 不可点契约同源）；AstMenu 用 hover_N/expand_N 通道与 isSnapshotAnimating()/getParent() 公开 API。
 - 全链 --all：bat 208 项中本批 7 文件全 PASS；5 个既有 flake（AstTable/AstLineChart/AstTableCore/AstMasterDetailView/AstBomExplorerView）连续运行时失败、单独重跑 5/5 通过，与本批改动无依赖（其存量 sleep 是后续批次目标）。
 - **事故记录**：并行会话（N4/Q3-b）在 00:18 提交 3594a13 时 git add 卷入本会话已改好的 AstFormDialog.java（20 处替换随该提交入库且已推送，不拆历史）。后续多会话并行时：只 add 自己的文件、提交前核对暂存区、改完立即提交缩小窗口。
+
+## Backlog Q4：性能基线入 CI（2026-10-29）✅
+
+- [x] perf-baseline.yml：定时跑 UiLargeBench + BenchRunner，2× 阈值告警（非硬失败），Artifact 保留 30 天。
