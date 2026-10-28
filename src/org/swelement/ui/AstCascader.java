@@ -7,6 +7,7 @@ import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstContainerComponent;
 import org.swelement.framework.AstInteractiveComponent;
 import org.swelement.framework.util.AstMessages;
+import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.*;
 import java.awt.*;
@@ -1208,7 +1209,7 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             assert row0 != null : "first row found";
             // Click 广东
             clickRow(row0);
-            try { Thread.sleep(50); } catch (Throwable ignore) {}
+            AwaitUtil.edtAwait(() -> cascader.columns.size() == 2, 3000, "cascader column 2 expanded");
             // --- 回归：新增列必须立即撑宽弹层 ---
             // 此前弹层 bounds 在 show() 时按单列首选尺寸固化（分层窗格里的绝对定位组件不参与上层布局），
             // 第 2 列被压缩在旧窗口里（列内容截断）；现由 AnimatedPopup.relayout() 重算 bounds。
@@ -1240,12 +1241,12 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             Component row1 = findChildByName(popup, "AstCascader$CascaderRow", 2); // after column0's 2 rows
             assert row1 != null : "广州 row found after clicking 广东";
             clickRow(row1);
-            try { Thread.sleep(50); } catch (Throwable ignore) {}
+            AwaitUtil.edtAwait(() -> cascader.columns.size() == 3, 3000, "cascader column 3 expanded");
             // Click 天河区
             Component row2 = findChildByName(popup, "AstCascader$CascaderRow", 4); // after col0(2) + col1(2) rows
             assert row2 != null : "天河区 row found";
             clickRow(row2);
-            try { Thread.sleep(100); } catch (Throwable ignore) {}
+            AwaitUtil.edtAwait(() -> !cascader.isOpen() && selected.size() == 3, 3000, "cascader leaf selected and closed");
             // Check selected path
             assert selected.size() == 3 : "selected path has 3 elements; actual=" + selected.size();
             assert "广东".equals(selected.get(0)) : "level 0 = 广东";
@@ -1434,19 +1435,19 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
                 Component mrow0 = findChildByName(mc.popup, "AstCascader$CascaderRow", 0);
                 assert mrow0 != null : "multi: 广东 row found";
                 clickRow(mrow0);
-                try { Thread.sleep(50); } catch (Throwable ignore) {}
+                AwaitUtil.edtAwait(() -> mc.columns.size() == 2, 3000, "multi cascader column 2 expanded");
                 assert mc.columns.size() == 2 : "点击父节点应展开下一列, got " + mc.columns.size();
                 assert mc.getSelectedPaths().isEmpty() : "父节点不产生勾选";
                 // 点击 广州（父）→ 导航到第三列
                 Component mrow1 = findChildByName(mc.popup, "AstCascader$CascaderRow", 2);
                 clickRow(mrow1);
-                try { Thread.sleep(50); } catch (Throwable ignore) {}
+                AwaitUtil.edtAwait(() -> mc.columns.size() == 3, 3000, "multi cascader column 3 expanded");
                 assert mc.columns.size() == 3 : "三级列展开, got " + mc.columns.size();
                 assert mc.getSelectedPaths().isEmpty() : "父节点不产生勾选";
                 // 点击 天河区（叶）→ 勾选 ON，弹层保持打开
                 Component mrow2 = findChildByName(mc.popup, "AstCascader$CascaderRow", 4);
                 clickRow(mrow2);
-                try { Thread.sleep(50); } catch (Throwable ignore) {}
+                AwaitUtil.edtAwait(() -> mc.getSelectedPaths().size() == 1, 3000, "multi cascader leaf checked");
                 assert mc.isOpen() : "多选叶点击后弹层应保持打开";
                 List<List<String>> paths = mc.getSelectedPaths();
                 assert paths.size() == 1 : "一条勾选路径, got " + paths.size();
@@ -1459,7 +1460,7 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
                 // 点击 越秀区（叶）→ 第二条路径
                 Component mrow3 = findChildByName(mc.popup, "AstCascader$CascaderRow", 5);
                 clickRow(mrow3);
-                try { Thread.sleep(50); } catch (Throwable ignore) {}
+                AwaitUtil.edtAwait(() -> mc.getSelectedPaths().size() == 2, 3000, "multi cascader second path checked");
                 assert mc.getSelectedPaths().size() == 2 : "两条勾选路径, got " + mc.getSelectedPaths().size();
                 // M3-14 无障碍基础：多选勾选后触发框 AccessibleName = 勾选叶标签「，」连接
                 String mA11y = mc.invoker.getAccessibleContext().getAccessibleName();
@@ -1488,7 +1489,7 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
                 // 再次点击 天河区 → 取消勾选
                 Component mrow2b = findChildByName(mc.popup, "AstCascader$CascaderRow", 4);
                 clickRow(mrow2b);
-                try { Thread.sleep(50); } catch (Throwable ignore) {}
+                AwaitUtil.edtAwait(() -> mc.getSelectedPaths().size() == 1, 3000, "multi cascader path unchecked");
                 assert mc.getSelectedPaths().size() == 1 : "取消勾选后剩一条, got " + mc.getSelectedPaths().size();
                 assert "越秀区".equals(mc.getSelectedPaths().get(0).get(2)) : "剩越秀区路径";
                 // 单选 API 口径：multiple 时 getSelectedPath 返回首条
@@ -1498,7 +1499,7 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
                 // 父节点点击不产生勾选（点击 上海 → 导航）
                 Component mrowP = findChildByName(mc.popup, "AstCascader$CascaderRow", 1);
                 clickRow(mrowP);
-                try { Thread.sleep(50); } catch (Throwable ignore) {}
+                AwaitUtil.edtAwait(() -> mc.columns.size() == 2, 3000, "multi cascader navigated to shanghai");
                 assert mc.getSelectedPaths().size() == 1 : "父节点点击不影响勾选";
                 assert mc.columns.size() == 2 : "上海导航展开 2 列, got " + mc.columns.size();
                 // clear 清空多选
@@ -1514,13 +1515,13 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
                 mc.showCascader();
                 Component s0 = findChildByName(mc.popup, "AstCascader$CascaderRow", 0);
                 clickRow(s0);
-                try { Thread.sleep(50); } catch (Throwable ignore) {}
+                AwaitUtil.edtAwait(() -> mc.columns.size() == 2, 3000, "single cascader column 2 expanded");
                 Component s1 = findChildByName(mc.popup, "AstCascader$CascaderRow", 2);
                 clickRow(s1);
-                try { Thread.sleep(50); } catch (Throwable ignore) {}
+                AwaitUtil.edtAwait(() -> mc.columns.size() == 3, 3000, "single cascader column 3 expanded");
                 Component s2 = findChildByName(mc.popup, "AstCascader$CascaderRow", 4);
                 clickRow(s2);
-                try { Thread.sleep(100); } catch (Throwable ignore) {}
+                AwaitUtil.edtAwait(() -> !mc.isOpen() && mc.getSelectedPath().size() == 3, 3000, "single cascader leaf selected and closed");
                 assert !mc.isOpen() : "单选叶点击后弹层关闭";
                 assert mc.getSelectedPath().size() == 3 : "单选路径回归, got " + mc.getSelectedPath();
                 assert "广东 / 广州 / 天河区".equals(mc.getFormValue())
