@@ -1,6 +1,7 @@
 package org.swelement.composite;
 
 import org.swelement.framework.util.AstMessages;
+import org.swelement.framework.util.AwaitUtil;
 import org.swelement.ui.AstButton;
 import org.swelement.ui.AstDrawer;
 import org.swelement.ui.AstDynamicForm;
@@ -599,7 +600,7 @@ public class AstFormDrawer {
                     }
                 });
             }});
-            Thread.sleep(260);
+            AwaitUtil.edtAwait(() -> findDrawerCard(f) != null && findDrawerCard(f).getWidth() > 0 && findDrawerCard(f).getHeight() > 0, 3000, "form drawer card mounted and laid out");
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 JComponent card = findDrawerCard(f);
                 assert card != null : "抽屉卡片应已挂载";
@@ -622,7 +623,7 @@ public class AstFormDrawer {
                 findPrimaryButton(findDrawerCard(f)).doClick();
                 assert called[0] : "补值后提交应回调 onSubmit";
             }});
-            Thread.sleep(400);
+            AwaitUtil.edtAwait(() -> findDrawerCard(f) == null, 3000, "form drawer card removed");
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 assert received[0] != null && "轴承座".equals(received[0].get("名称"))
                         : "listener 值正确（名称）, got " + received[0];
@@ -639,7 +640,7 @@ public class AstFormDrawer {
                             public boolean onSubmit(Map<String, String> values) { calledEsc[0] = true; return true; }
                         });
             }});
-            Thread.sleep(260);
+            AwaitUtil.edtAwait(() -> findDrawerCard(f) != null && findDrawerCard(f).getWidth() > 0 && findDrawerCard(f).getHeight() > 0, 3000, "form drawer card mounted and laid out");
             // EDT 外投递按键（AstFormDialog selfCheck 同款；KeyboardManager 全局键监听分派）
             EventQueue.invokeLater(new Runnable() { public void run() {
                 java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue().postEvent(
@@ -658,7 +659,7 @@ public class AstFormDrawer {
                         if (a != null) a.actionPerformed(new ActionEvent(gp, ActionEvent.ACTION_PERFORMED, ""));
                     }
                 }});
-                try { Thread.sleep(400); } catch (InterruptedException ignore) { }
+                AwaitUtil.edtAwait(() -> findDrawerCard(f) == null, 3000, "form drawer card removed");
                 javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() { } });
             }
             assert !calledEsc[0] : "Esc 关闭不应回调 onSubmit";
@@ -672,7 +673,7 @@ public class AstFormDrawer {
                         AstDynamicForm.InputType.TEXT)).setWidth(560)
                         .show(f, noopListener());
             }});
-            Thread.sleep(260);
+            AwaitUtil.edtAwait(() -> findDrawerCard(f) != null && findDrawerCard(f).getWidth() > 0 && findDrawerCard(f).getHeight() > 0, 3000, "form drawer card mounted and laid out");
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 JComponent card = findDrawerCard(f);
                 assert card != null : "宽度用例卡片";
@@ -680,7 +681,7 @@ public class AstFormDrawer {
                         : "setWidth(560) 抽屉宽应 560, got " + card.getWidth();
                 closeDrawerCard(card);                         // 直连关闭（反射路径本体自证）
             }});
-            Thread.sleep(400);
+            AwaitUtil.edtAwait(() -> findDrawerCard(f) == null, 3000, "form drawer card removed");
 
             // ---- ⑺ setAsync：listener 抛异常 → 恢复按钮保抽屉 ----
             final boolean[] sawLoading = {false};
@@ -696,7 +697,7 @@ public class AstFormDrawer {
                             }
                         });
             }});
-            Thread.sleep(260);
+            AwaitUtil.edtAwait(() -> findDrawerCard(f) != null && findDrawerCard(f).getWidth() > 0 && findDrawerCard(f).getHeight() > 0, 3000, "form drawer card mounted and laid out");
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 JComponent card = findDrawerCard(f);
                 assert card != null : "异步用例卡片";
@@ -708,7 +709,7 @@ public class AstFormDrawer {
                 assert !ok.isLoading() && ok.isEnabled() : "异常后按钮应退出 loading 并恢复可用";
                 closeDrawerCard(still);                        // 收官本用例
             }});
-            Thread.sleep(400);
+            AwaitUtil.edtAwait(() -> findDrawerCard(f) == null, 3000, "form drawer card removed");
 
             // ---- ⑻ 分步缩样：两步推进 + 末步提交 ----
             final boolean[] stepCalled = {false};
@@ -726,7 +727,7 @@ public class AstFormDrawer {
                     }
                 });
             }});
-            Thread.sleep(260);
+            AwaitUtil.edtAwait(() -> findDrawerCard(f) != null && findDrawerCard(f).getWidth() > 0 && findDrawerCard(f).getHeight() > 0, 3000, "form drawer card mounted and laid out");
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 JComponent card = findDrawerCard(f);
                 assert card != null : "分步用例卡片";
@@ -759,7 +760,7 @@ public class AstFormDrawer {
                 findPrimaryButton(card).doClick();              // 提交
                 assert stepCalled[0] : "末步提交应回调 onSubmit";
             }});
-            Thread.sleep(400);
+            AwaitUtil.edtAwait(() -> findDrawerCard(f) == null, 3000, "form drawer card removed");
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 assert stepValues[0] != null && "轴承".equals(stepValues[0].get("名称"))
                         && "W123456".equals(stepValues[0].get("工号"))
