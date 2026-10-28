@@ -3,6 +3,7 @@ package org.swelement.ui;
 import org.swelement.core.AnimatedPopup;
 import org.swelement.framework.AstAbstractComponent;
 
+import org.swelement.framework.util.AwaitUtil;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.MouseEvent;
@@ -346,7 +347,7 @@ public class AstRichTooltip {
             btn[0].dispatchEvent(mouseEvent(btn[0], MouseEvent.MOUSE_EXITED));
             assert mgr.shownInvoker() == null : "离开后 shownInvoker 应清空";
         }});
-        try { Thread.sleep(400); } catch (InterruptedException ignore) {}
+        AwaitUtil.edtAwait(() -> sharedPopup.getParent() == null, 3000, "rich tooltip detached after fade-out");
         onEDT(new Runnable() { public void run() {
             // hideWithAnimation 完成后弹层脱离宿主层级（不翻转 visible 标志）
             assert sharedPopup.getParent() == null : "淡出动画结束后弹层应脱离宿主层级";
@@ -391,7 +392,7 @@ public class AstRichTooltip {
             AstRichTooltip.show(btn[0], "手动标题", "手动描述");
         }});
         // 等开启动画（200ms 快照合成）结束后再断言内容面板可见
-        try { Thread.sleep(400); } catch (InterruptedException ignore) {}
+        AwaitUtil.edtAwait(() -> panel.isShowing() && panel.getWidth() > 0, 3000, "manual-show panel visible and measurable");
         onEDT(new Runnable() { public void run() {
             assert panel.isShowing() && "手动标题".equals(panel.currentTitle())
                     : "手动 show 后内容面板应显示且标题正确";
@@ -400,7 +401,7 @@ public class AstRichTooltip {
             assert "手动描述".equals(panel.currentParagraphs()[0]) : "手动 show 段落内容应一致";
             AstRichTooltip.hide();
         }});
-        try { Thread.sleep(400); } catch (InterruptedException ignore) {}
+        AwaitUtil.edtAwait(() -> sharedPopup.getParent() == null, 3000, "manual-hide popup detached");
         onEDT(new Runnable() { public void run() {
             assert sharedPopup.getParent() == null : "手动 hide 后弹层应脱离宿主层级";
         }});
