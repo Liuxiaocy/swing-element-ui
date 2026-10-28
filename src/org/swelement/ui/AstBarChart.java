@@ -51,7 +51,7 @@ public class AstBarChart extends AstChart {
     /**
      * 创建空数据柱状图（{@code setChartData} 后开始渲染）。
      */
-    public AstBarChart() { }
+    public AstBarChart() { setCrosshairEnabled(true); }
 
     /**
      * 用指定数据创建柱状图（委托 {@code setChartData} 触发首绘与入场动画）。

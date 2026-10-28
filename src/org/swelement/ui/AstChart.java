@@ -119,6 +119,12 @@ public abstract class AstChart extends AstDisplayComponent {
 
     /** hover 状态（子类 locateHover 产出；-1 = 无）。 */
     protected int hoverCategory = -1;
+    /** F7-c：crosshair 轴指针开关（默认关；开启后 hover 类目画纵向虚线）。 */
+    private boolean crosshairEnabled = false;
+    /** crosshair 虚线样式 {4,3}——静态共享。 */
+    private static final java.awt.BasicStroke CROSSHAIR_STROKE = new java.awt.BasicStroke(
+            1f, java.awt.BasicStroke.CAP_BUTT, java.awt.BasicStroke.JOIN_MITER,
+            10f, new float[]{4, 3}, 0);
     protected int hoverSeries = -1;
 
     private Rectangle lastPlot;
@@ -655,6 +661,22 @@ public abstract class AstChart extends AstDisplayComponent {
      * 启用/关闭框选刷选（默认 false）。与 dataZoom 并存：brush 按下优先于 zoom band 命中。
      * 关闭时清空进行中的拖拽与已定格选区。
      */
+    /**
+     * crosshair 轴指针开关（F7-c）：开启后 hover 类目时画纵向虚线（{4,3} dash，
+     * textSecondary 色）——与 AstLineChart 内嵌 crosshair 同视觉语言，泛化到基类
+     * 供柱状/箱线/K 线等类目轴图型消费。
+     *
+     * @param b 是否开启
+     */
+    public void setCrosshairEnabled(boolean b) { this.crosshairEnabled = b; repaint(); }
+
+    /**
+     * crosshair 轴指针是否开启。
+     *
+     * @return true 表示开启
+     */
+    public boolean isCrosshairEnabled() { return crosshairEnabled; }
+
     public void setBrushEnabled(boolean b) {
         brushEnabled = b;
         brushDrag = false;
@@ -1259,6 +1281,18 @@ public abstract class AstChart extends AstDisplayComponent {
         if (zoomEnabled) plot.height = Math.max(0, plot.height - zoomBandStripHeight());
         lastPlot = plot;
         paintPlot(g2, plot, anim.getProgress(A_ENTER), anim.getProgress(A_TWEEN));
+        // F7-c：crosshair 轴指针（paintPlot 之后、zoomBand 之前——线在图元之上、滑块带之下）
+        if (crosshairEnabled && hoverCategory >= 0 && getChartData() != null) {
+            int n = getChartData().getCategoryCount();
+            if (n > 0 && hoverCategory < n) {
+                org.swelement.chart.CategoryScale cs = new org.swelement.chart.CategoryScale(n);
+                int cx = (int) (plot.x + cs.bandCenter(hoverCategory) * plot.width);
+                g2.setColor(theme().getTextSecondary());
+                g2.setStroke(CROSSHAIR_STROKE);
+                g2.drawLine(cx, plot.y, cx, plot.y + plot.height);
+                g2.setStroke(new java.awt.BasicStroke(1f));
+            }
+        }
         if (zoomEnabled) {
             zoomBand = new Rectangle(plot.x, plot.y + plot.height + theme().getSpaceSm(),
                     plot.width, ZOOM_BAND_H);

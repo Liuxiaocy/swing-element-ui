@@ -571,3 +571,7 @@
 ## Backlog N4+Q3b：无头报表 + JaCoCo（2026-10-29）✅
 
 - [x] 批次：ReportExporter（深布局+滚动展开+PNG 导出）+ JaCoCo coverage profile。门禁 206→207。全链 ALL PASSED。
+
+## Backlog F7-c：crosshair 下沉基类（2026-10-29）✅
+
+- [x] AstChart 基类：crosshairEnabled flag + setCrosshairEnabled/isCrosshairEnabled + paintPlot 后绘制纵向虚线（CategoryScale.bandCenter 定位）。AstBarChart 默认开。门禁 207 项全绿。

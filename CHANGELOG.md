@@ -1,4 +1,6 @@
 ## [未发布]
+- **feat(chart): F7-c crosshair 轴指针下沉 AstChart 基类**：`setCrosshairEnabled(true)` 任意类目轴图型 hover 时画纵向虚线（{4,3} dash + textSecondary，AstLineChart 同视觉语言泛化到基类）；AstBarChart 默认开。绘制位置在 paintPlot 之后、zoomBand 之前（线在图元之上、滑块带之下）。K 线/箱线/瀑布可 `setCrosshairEnabled(true)` 按需开启。门禁 207 项全绿。
+
 - **feat(framework,build): N4 ReportExporter 无头报表 + Q3-b JaCoCo 覆盖率**：① **N4**——`ReportExporter.exportPNG(page, file, scale)` 任意已构建组件（CrudPage/看板/自定义面板）离屏渲染高分辨率 PNG；自动**深布局**（递归 doLayout——离屏无 peer 布局不自动触发）+ **滚动面板展开**（按内容首选尺寸，报表不含滚动条截断）——服务器定时「日报自动生成」场景。② **Q3-b**——pom `coverage` profile（JaCoCo 0.8.12）：`mvn test -Pcoverage` 生成 `target/site/jacoco/` 执行覆盖率报告。report-export.md（128 篇）。门禁 206→207；全链 ALL PASSED。
 
 
