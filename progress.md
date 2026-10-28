@@ -588,3 +588,10 @@
 ## Backlog Q4：性能基线入 CI（2026-10-29）✅
 
 - [x] perf-baseline.yml：定时跑 UiLargeBench + BenchRunner，2× 阈值告警（非硬失败），Artifact 保留 30 天。
+
+## Backlog Q2 第二批 + 全链 5 失败根因修复（2026-10-29 深夜）✅
+
+- [x] **run-checks.py JDK 探测缺陷修复（c16d529）**：三轮全链固定 5 失败件（AstTable/AstLineChart/AstTableCore/AstMasterDetailView/AstBomExplorerView）静止环境 100% 复现——systematic-debugging 四阶段排除（sleep 面 0-2 处 / 120s 超时排除（单跑 2-5s）/ 按序复现 57 项全过（硬编码 JDK8））定位：find_java 缺 bat 同款 `jdk1.8.0_311` 硬编码回退 → PATH javapath 指向 JDK 26 → 5 个版本敏感自检断言红。修复后 --all ALL CHECKS PASSED。此前「全链 ALL PASSED」均出自 bat（硬编码 JDK8），py 首次接管全链即暴露。**教训：py/bat 双实现声称等价时，环境探测逻辑必须逐分支对照。**
+- [x] Q2 第二批 35 处替换（233→198）：AstDialog 15（7d6fa5c，试点 26 保留重审——键位相/遮罩/拖动段）/ AstMessage 5（c3585b0，与 Notification 同构）/ AstRichTooltip 3（476e9cf）/ AstDrawer 6（9727489）/ AstDatePicker 6（b5b0733）。Animator 8 处全保留（sleep+tickAll 时间基准构造——sleep 时长本身承载动画进度语义，如「已跨 2 个周期边界」，非等待类）。终验全链 ALL CHECKS PASSED。
+- **条件设计新教训两条（实测踩到）**：① 等断言的真目标而非中间信号——AstDialog T7 首判「回调到达」但焦点陷阱 policy 还原在关闭动画之后（回调早/还原晚），首版在动画期返回致断言红，改为直接等 `policy==savedPolicy`（还原蕴含回调）；AstDrawer 关闭同理等 `closed && policy 还原`。② 几何断言须等动画进度终值——AstDrawer 拖宽用例首判「卡片挂载且宽高>0」在滑入推进期即成立（bounds 挂载即就位、位置随动画平移），拖拽断言拿到中间态 x=784，改为等 `DrawerPanel.progress>=1`。
+- 两处条件变量重置（AstDialog T2/T7 前 res[0]=0——残留值与目标值相同时「!=0」类条件假通过；交接注意事项的实证）。
