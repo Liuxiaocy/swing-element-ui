@@ -6,6 +6,7 @@ import org.swelement.core.ModalFocusTrap;
 import org.swelement.core.theme.ThemeManager;
 import org.swelement.framework.AstAbstractComponent;
 import org.swelement.framework.util.AstMessages;
+import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -630,7 +631,7 @@ public class AstDialog {
             AstDialog.show(jf, "对话框标题", "保存", "取消", body, new AstDialog.ResultCallback() {
                 public void onResult(int resultCode) { res[0] = resultCode; }
             });
-            try { Thread.sleep(260); } catch (InterruptedException ignore) {}
+            AwaitUtil.edtAwait(() -> jf.getGlassPane() != null && jf.getGlassPane().isVisible(), 3000, "dialog glass pane visible");
             Component gp = jf.getGlassPane();
             assert gp != null && gp.isVisible() : "glass pane visible";
             Container c = (Container) gp;
@@ -651,12 +652,12 @@ public class AstDialog {
             }
             assert closeX != null : "close × present in dialog title bar";
             clickComponent(cancel);
-            try { Thread.sleep(300); } catch (InterruptedException ignore) {}
+            AwaitUtil.edtAwait(() -> res[0] != 0, 3000, "cancel result received");
             assert res[0] == RESULT_CANCEL : "canceled → result should be RESULT_CANCEL="+RESULT_CANCEL+" actual="+res[0];
 
             // Second call: default overload — default OK/Cancel buttons with "确定"/"取消" label
             AstDialog.show(jf, "T2", body, new ResultCallback() { public void onResult(int resultCode) { res[0] = resultCode; }});
-            try { Thread.sleep(260); } catch (InterruptedException ignore) {}
+            AwaitUtil.edtAwait(() -> jf.getGlassPane() != null && jf.getGlassPane().isVisible(), 3000, "dialog glass pane visible");
             gp = jf.getGlassPane(); c = (Container) gp;
             card = firstPanelChild(c);
             Component ok2 = findChildByText((Container) card, AstMessages.get("messagebox.button.ok"));
@@ -677,11 +678,11 @@ public class AstDialog {
             assert res[0] == RESULT_CANCEL : "× click should cancel, actual=" + res[0];
             // 第三次：重新打开验证 ok 按钮仍正常
             AstDialog.show(jf, "T3", body, new ResultCallback() { public void onResult(int resultCode) { res[0] = resultCode; }});
-            try { Thread.sleep(260); } catch (InterruptedException ignore) {}
+            AwaitUtil.edtAwait(() -> jf.getGlassPane() != null && jf.getGlassPane().isVisible(), 3000, "dialog glass pane visible");
             card = firstPanelChild((Container) jf.getGlassPane());
             Component ok3 = findChildByText((Container) card, AstMessages.get("messagebox.button.ok"));
             clickComponent(ok3);
-            try { Thread.sleep(300); } catch (InterruptedException ignore) {}
+            AwaitUtil.edtAwait(() -> res[0] != 0, 3000, "ok result received");
             assert res[0] == RESULT_OK : "OK still works after × cancel, actual=" + res[0];
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
