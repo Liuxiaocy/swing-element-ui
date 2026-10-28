@@ -40,7 +40,7 @@ EXE = ".exe" if IS_WIN else ""
 
 
 def find_java(home_env="JAVA8_HOME"):
-    """探测 java：JAVA8_HOME → 旧 JAVA8 约定 → PATH。返回 (java, javac)。"""
+    """探测 java：JAVA8_HOME → 旧 JAVA8 约定 → bat 硬编码路径 → PATH。返回 (java, javac)。"""
     cands = []
     env = os.environ.get(home_env)
     if env:
@@ -49,6 +49,11 @@ def find_java(home_env="JAVA8_HOME"):
         old = os.environ.get("JAVA8")  # run-checks.bat 旧约定
         if old and os.path.isdir(old):
             cands.append(old)
+        # bat 同款硬编码首选路径（run-checks.bat: set "JAVA8=C:\Program Files\Java\jdk1.8.0_311"）。
+        # 缺此回退时 PATH 上的 java 可能不是目标 JDK 1.8——2026-10-29 实证：javapath
+        # 指向 JDK 26，AstTable/AstLineChart 等 5 个版本敏感自检在 JDK26 下断言失败
+        #（JDK8 下全绿；此前"全链 ALL PASSED"均出自 bat，py 首次接管全链即暴露）。
+        cands.append(r"C:\Program Files\Java\jdk1.8.0_311")
     for base in cands:
         j = os.path.join(base, "bin", "java" + EXE)
         c = os.path.join(base, "bin", "javac" + EXE)
