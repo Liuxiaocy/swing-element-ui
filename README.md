@@ -8,11 +8,11 @@ Element UI 风格的 Java Swing 组件库（JDK 8，零依赖）。
 .\run-demo.bat      # 一键构建并启动组件演示（ComponentShowcase）
 ```
 
-Maven 坐标（当前以源码形式分发，见下「构建」；`mvn install` 到本地仓库后即可按坐标引入）：
+Maven 坐标（**已发布到 Maven Central**）：
 
 ```xml
 <dependency>
-    <groupId>org.swelement</groupId>
+    <groupId>io.github.Liuxiaocy</groupId>
     <artifactId>swing-element-ui</artifactId>
     <version>1.9.1</version>
 </dependency>

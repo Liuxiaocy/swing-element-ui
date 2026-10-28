@@ -556,3 +556,8 @@
 ## W3-4 HiDPI 实测闭环（2026-10-27 用户实测）✅
 
 - [x] 用户在 125%/150% 缩放环境下实测：全量门禁通过、动画脏矩形与 1px 线条无异常。W3-4 收官——路线图最后一件用户侧配合项完成。两项条件防护（组件设计规范）确认不需实施。README 已知限制改口。
+
+## Maven Central 首发（2026-10-28）✅
+
+- io.github.Liuxiaocy:swing-element-ui:1.9.1 已发布到 Maven Central——公网坐标可拉。
+- 首发过程：GPG loopback 配置（Windows GnuPG 2.4.9 pinentry 弹窗阻塞→gpg.conf pinentry-mode loopback + agent.conf allow-loopback-pinentry + agent 重启）→ maven-gpg-plugin 3.2.4 在 Windows 与 GnuPG 2.4.9 不兼容（Exit code 2 持续）→ 手动签名+打包（gpg --detach-sign + md5/sha1/sha256/sha512 + Python zipfile 正确路径）→ Portal Upload Bundle 一次通过。

@@ -235,3 +235,12 @@ U1 命名空间一并切回。
 ### D24 · W3-4 HiDPI 实测（2026-10-27 用户实测通过）✅
 
 125%/150% 非整数缩放下全量门禁通过、动画脏矩形残影与 1px 线条发虚两项症状均未出现——条件防护不需实施（备案关闭）。README 已知限制改口"已验证通过"。
+
+### D25 · Maven Central 首发（2026-10-28）✅
+
+**坐标**：`io.github.Liuxiaocy:swing-element-ui:1.9.1` 公网可拉。
+**首发教训**（后续版本部署参考）：
+1. Windows GnuPG 2.4.9 需配 `~/.gnupg/gpg.conf: pinentry-mode loopback` + `~/.gnupg/gpg-agent.conf: allow-loopback-pinentry` + `gpgconf --kill gpg-agent` 重启——否则 pinentry 弹窗阻塞命令行；
+2. maven-gpg-plugin 3.2.4 在 Windows 上与 GnuPG 2.4.x 有兼容问题（Exit code 2 持续，即使 loopback 已配）——**手动签名是可靠回退**：`gpg --detach-sign --armor --pinentry-mode loopback --passphrase <pwd>` + Python zipfile 打正确路径；
+3. central-publishing-maven-plugin 0.6.0 的 `.locks` 目录被打入 bundle 导致 Central 校验拒绝——0.12.0 可能已修，但手动路径更可靠；
+4. bundle 路径必须**不含前缀目录**——`io/github/...` 直起，不能有 `manual-deploy/io/...`。

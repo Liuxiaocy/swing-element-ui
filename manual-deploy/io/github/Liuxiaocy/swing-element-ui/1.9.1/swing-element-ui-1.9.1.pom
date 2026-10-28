@@ -1,0 +1,191 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <!-- P0-4: 工程化与发版基础。保持 Java 8，不改动任何源码。 -->
+    <!-- U1 裁定（2026-10-26）：Central 命名空间走 GitHub 验证的 io.github.<用户名>。
+         Java 包名 org.swelement.* 不随 groupId 变（包名≠坐标，Central 常见惯例）；
+         Automatic-Module-Name 维持 org.swelement（模块名稳定，避免 module-path 消费方破坏）。
+         Sonatype 对 GitHub 用户名的匹配大小写不敏感；若校验口径从严需小写，此处一行翻转。 -->
+    <groupId>io.github.Liuxiaocy</groupId>
+    <artifactId>swing-element-ui</artifactId>
+    <version>1.9.1</version>
+    <packaging>jar</packaging>
+
+    <name>Swing Element UI</name>
+    <description>企业级 Swing 自绘组件库，对齐 Element UI 的视觉与交互（零依赖，Java 8）。</description>
+    <url>https://github.com/swelement/swing-element-ui</url>
+
+    <licenses>
+        <license>
+            <name>The Apache License, Version 2.0</name>
+            <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+
+    <developers>
+        <developer>
+            <name>swelement</name>
+            <organization>swelement</organization>
+            <organizationUrl>https://github.com/swelement</organizationUrl>
+        </developer>
+    </developers>
+
+    <!-- scm 指向真实托管源（origin）；github.com/Liuxiaocy/swing-element-ui 镜像建立后此处切换 -->
+    <scm>
+        <connection>scm:git:https://gitee.com/liux1224/swing-element-ui.git</connection>
+        <developerConnection>scm:git:https://gitee.com/liux1224/swing-element-ui.git</developerConnection>
+        <url>https://gitee.com/liux1224/swing-element-ui</url>
+        <tag>v1.9.1</tag>
+    </scm>
+
+    <properties>
+        <!-- 强制 Java 8 字节码，保证企业环境 JDK 8 可直接消费 -->
+        <maven.compiler.release>8</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+
+    <dependencies>
+        <!-- 仅测试期（test scope 不进发版产物，运行时零依赖承诺不变）；
+             离线环境可用 lib/ 下的同名 jar：javac -cp out:lib/junit-4.13.2.jar:lib/hamcrest-core-1.3.jar -->
+        <dependency>
+            <groupId>junit</groupId>
+            <artifactId>junit</artifactId>
+            <version>4.13.2</version>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <!-- 本项目源码直接放在 src/ 下（非 Maven 标准的 src/main/java），显式声明源码根。
+             测试层在顶层 test/java（批六十八物理迁出 src/——嵌套测试根是 IDEA 反复报
+             「程序包org.junit不存在」的结构性根源：非标准布局的模块映射不可靠）。 -->
+        <sourceDirectory>src</sourceDirectory>
+        <testSourceDirectory>test/java</testSourceDirectory>
+        <!-- 编译输出统一到 out/：与 build.bat / run-checks.bat / README 的 `-cp out` 完全一致。
+             否则 IDEA 以 Maven 模块导入时模块输出默认是 target/classes（空目录），
+             运行 Demo 会报「找不到或无法加载主类」。 -->
+        <outputDirectory>${project.basedir}/out</outputDirectory>
+        <plugins>
+            <!-- 编译：Java 8 字节码 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.13.0</version>
+                <configuration>
+                    <release>8</release>
+                    <encoding>UTF-8</encoding>
+                </configuration>
+            </plugin>
+
+            <!-- 附 sources jar，便于企业团队在 IDE 中查看实现与调试 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-source-plugin</artifactId>
+                <version>3.3.1</version>
+                <executions>
+                    <execution>
+                        <id>attach-sources</id>
+                        <goals>
+                            <goal>jar-no-fork</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!-- 附 javadoc jar。doclint=none + failOnError=false：Javadoc 覆盖率 2026-10-04 已补齐至
+                 库口径 90%（M3-13 完成，方法级 2422/2684）；failOnError 保留 false 是因 doclint 在
+                 跨平台下仍有历史格式告警，收敛后可移除。 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-javadoc-plugin</artifactId>
+                <version>3.5.0</version>
+                <configuration>
+                    <doclint>none</doclint>
+                    <failOnError>false</failOnError>
+                    <release>8</release>
+                    <encoding>UTF-8</encoding>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>attach-javadocs</id>
+                        <goals>
+                            <goal>jar</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+        </build>
+
+        <!-- U1：Maven Central 发布 profile（Sonatype Central Portal 口径）。
+             惰性——仅显式 -Pcentral 时激活，日常构建零影响。
+             待补齐（用户侧，decision-log U1）：Central Portal 注册（GitHub 账号 Liuxiaocy 登录验证
+             io.github 命名空间）+ gpg 密钥 + settings.xml 配 central server token → mvn -Pcentral deploy。 -->
+        <profiles>
+            <profile>
+                <id>central</id>
+                <build>
+                    <plugins>
+                        <plugin>
+                            <groupId>org.apache.maven.plugins</groupId>
+                            <artifactId>maven-gpg-plugin</artifactId>
+                            <version>3.2.4</version>
+                            <executions>
+                                <execution>
+                                    <id>sign-artifacts</id>
+                                    <phase>verify</phase>
+                                    <goals><goal>sign</goal></goals>
+                                </execution>
+                            </executions>
+                        </plugin>
+                        <plugin>
+                            <groupId>org.sonatype.central</groupId>
+                            <artifactId>central-publishing-maven-plugin</artifactId>
+                            <version>0.12.0</version>
+                            <extensions>true</extensions>
+                            <configuration>
+                                <publishingServerId>central</publishingServerId>
+                            </configuration>
+                        </plugin>
+                    </plugins>
+                </build>
+            </profile>
+        <profile>
+            <!-- Q3/N5：API 兼容性守护（japicmp）——发版前对比上一 tag 的公共 API 差异。
+                 用法：mvn -Papi-diff compile（需先 mvn install 旧版到本地仓）。 -->
+            <id>api-diff</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>com.github.siom79.japicmp</groupId>
+                        <artifactId>japicmp-maven-plugin</artifactId>
+                        <version>0.21.2</version>
+                        <configuration>
+                            <oldVersion>
+                                <dependency>
+                                    <groupId>${project.groupId}</groupId>
+                                    <artifactId>${project.artifactId}</artifactId>
+                                    <version>1.8.0</version>
+                                </dependency>
+                            </oldVersion>
+                            <newVersion>
+                                <file>
+                                    <path>${project.build.directory}/${project.build.finalName}.jar</path>
+                                </file>
+                            </newVersion>
+                            <parameter>
+                                <onlyModified>false</onlyModified>
+                                <breakBuildOnModifications>false</breakBuildOnModifications>
+                                <htmlOutputFile>${project.build.directory}/api-diff.html</htmlOutputFile>
+                            </parameter>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        </profiles>
+    </project>

@@ -219,6 +219,18 @@ if %ERRORLEVEL% NEQ 0 ( echo DynamicFormSchema self-check FAILED & exit /b 1 )
 echo --- AstColorPicker self-check ---
 "%JRUN%" -ea -cp out org.swelement.ui.AstColorPicker
 if %ERRORLEVEL% NEQ 0 ( echo AstColorPicker self-check FAILED & exit /b 1 )
+echo --- AstBindings self-check ---
+"%JRUN%" -ea -cp out org.swelement.framework.util.AstBindings
+if %ERRORLEVEL% NEQ 0 ( echo AstBindings self-check FAILED & exit /b 1 )
+echo --- ThemeTokenExporter self-check ---
+"%JRUN%" -ea -cp out org.swelement.core.theme.ThemeTokenExporter
+if %ERRORLEVEL% NEQ 0 ( echo ThemeTokenExporter self-check FAILED & exit /b 1 )
+echo --- AstImage self-check ---
+"%JRUN%" -ea -cp out org.swelement.ui.AstImage
+if %ERRORLEVEL% NEQ 0 ( echo AstImage self-check FAILED & exit /b 1 )
+echo --- AstEllipsis self-check ---
+"%JRUN%" -ea -cp out org.swelement.ui.AstEllipsis
+if %ERRORLEVEL% NEQ 0 ( echo AstEllipsis self-check FAILED & exit /b 1 )
 
 echo --- AstDrawer self-check ---
 "%JRUN%" -ea -cp out org.swelement.ui.AstDrawer
