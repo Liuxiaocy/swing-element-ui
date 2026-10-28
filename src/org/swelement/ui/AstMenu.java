@@ -4,6 +4,7 @@ import org.swelement.core.AnimatedPopup;
 import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
 import org.swelement.framework.AstInteractiveComponent;
+import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.*;
 import java.awt.*;
@@ -1262,7 +1263,7 @@ public class AstMenu extends AstInteractiveComponent {
         // 多开（Bug 9，默认 uniqueOpen=false）：展开另一项 → 前一项保持展开
         am.addSubMenu("帮助", new String[]{"关于"}, new Runnable[]{null});
         am.toggleExpanded(3);
-        try { Thread.sleep(theme().getAnimBase() + 150); } catch (InterruptedException ignore) {}
+        AwaitUtil.edtAwait(() -> am.anim.getProgress("expand_3") > 0.99f, 3000, "multi-open expand_3 animation done");
         am.anim.stopAll();
         float p1 = am.anim.getProgress("expand_1");
         assert p1 > 0.99f : "多开：前一项必须保持展开, expand_1=" + p1;
@@ -1293,7 +1294,7 @@ public class AstMenu extends AstInteractiveComponent {
         um.anim.stopAll();
         um.anim.setProgress("expand_0", 1f);
         um.toggleExpanded(1);
-        try { Thread.sleep(theme().getAnimBase() + 150); } catch (InterruptedException ignore) {}
+        AwaitUtil.edtAwait(() -> um.anim.getProgress("expand_1") > 0.99f, 3000, "accordion expand_1 animation done");
         um.anim.stopAll();
         assert um.isExpanded(1) : "手风琴：新项应展开";
         assert !um.isExpanded(0) : "手风琴：前一项应自动收起";
@@ -1327,7 +1328,7 @@ public class AstMenu extends AstInteractiveComponent {
         repaints[0] = 0;
         sm.dispatchEvent(moveEv);
         assert repaints[0] > 0 : "首次 move 应驱动 hover 通道（repaint>0）";
-        try { Thread.sleep(theme().getAnimFast() + 150); } catch (InterruptedException ignore) {}   // 收敛
+        AwaitUtil.edtAwait(() -> sm.anim.getProgress("hover_0") > 0.99f, 3000, "hover_0 settled to 1");
         repaints[0] = 0;
         sm.dispatchEvent(moveEv);   // 同位置第二次：命中未变 → 必须零 goTo / 零 repaint
         assert repaints[0] == 0
@@ -1335,7 +1336,7 @@ public class AstMenu extends AstInteractiveComponent {
         // 回归守护：退出已把 hover 清 0 且命中缓存失效，同位置再进必须重新驱动
         sm.dispatchEvent(new MouseEvent(sm, MouseEvent.MOUSE_EXITED,
                 System.currentTimeMillis(), 0, -1, -1, 0, false));
-        try { Thread.sleep(theme().getAnimFast() + 150); } catch (InterruptedException ignore) {}
+        AwaitUtil.edtAwait(() -> sm.anim.getProgress("hover_0") < 0.01f, 3000, "hover_0 cleared after exit");
         repaints[0] = 0;
         sm.dispatchEvent(moveEv);
         assert repaints[0] > 0 : "退出后再进同位置不得被命中缓存短路（hover 应重启）";
@@ -1348,9 +1349,9 @@ public class AstMenu extends AstInteractiveComponent {
 
         // ---- I4 横向子菜单 hover 延迟展开：停驻期内移开=不弹；停驻到期=自动展开 ----
         // 基线清理：前段 onEntryClick 的开场快照动画落定后动画收口，确保弹层隐藏态干净
-        try { Thread.sleep(theme().getAnimSlow() + 250); } catch (InterruptedException ignore) {}
+        AwaitUtil.edtAwait(() -> !sm.subPopup.isSnapshotAnimating(), 3000, "sub popup snapshot animation settled");
         sm.subPopup.hideWithAnimation(null);
-        try { Thread.sleep(theme().getAnimSlow() + 250); } catch (InterruptedException ignore) {}
+        AwaitUtil.edtAwait(() -> sm.subPopup.getParent() == null, 3000, "sub popup removed after hide");
         assert sm.subPopup.getParent() == null : "基线：弹层应处于隐藏态（从分层窗格摘除）";
         int ex1 = sm.entryExtent(sm.entries.get(0));           // 「编辑」起点 x
         int cx1 = ex1 + sm.entryExtent(sm.entries.get(1)) / 2; // 「编辑」中心
@@ -1368,10 +1369,10 @@ public class AstMenu extends AstInteractiveComponent {
         sm.dispatchEvent(new MouseEvent(sm, MouseEvent.MOUSE_MOVED,
                 System.currentTimeMillis(), 0, cx1, HEADER_H / 2, 0, false));
         assert sm.subHoverPendingIdx == 1 : "再次 hover 应重新登记待展开";
-        try { Thread.sleep(theme().getDelayMenuOpen() + theme().getAnimSlow() + 200); } catch (InterruptedException ignore) {}
+        AwaitUtil.edtAwait(() -> sm.subPopup.getParent() != null, 3000, "sub popup auto-expanded on hover dwell");
         assert sm.subPopup.getParent() != null : "停驻到期后子菜单应自动展开";
         sm.subPopup.hideWithAnimation(null);
-        try { Thread.sleep(theme().getAnimSlow() + 200); } catch (InterruptedException ignore) {}
+        AwaitUtil.edtAwait(() -> sm.subPopup.getParent() == null, 3000, "sub popup removed after hide");
         smFrame.dispose();
 
         // ---- perf2-lazy 每项通道惰性：百项菜单构造后 hover_N 计数=0，首次悬停命中才注册 ----
@@ -1440,10 +1441,7 @@ public class AstMenu extends AstInteractiveComponent {
         } catch (Exception ex) {
             throw new RuntimeException("子项点击派发失败", ex);
         }
-        long deadline = System.currentTimeMillis() + 2000;
-        while (!subClicked[0] && System.currentTimeMillis() < deadline) {
-            try { Thread.sleep(10); } catch (InterruptedException ignore) {}
-        }
+        AwaitUtil.edtAwait(() -> subClicked[0], 2000, "sub item action fired");
         assert subClicked[0] : "点击内联子项应触发其 action";
         assert cm.getActiveIndex() == 0 && cm.getActiveSubIndex() == 0
                 : "点击后 activeSub 应为 0, got " + cm.getActiveSubIndex();
