@@ -3,6 +3,7 @@ package org.swelement.ui;
 import org.swelement.core.theme.ThemeManager;
 import org.swelement.framework.AstDisplayComponent;
 import org.swelement.framework.util.AstMessages;
+import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.*;
 import java.awt.*;
@@ -274,7 +275,7 @@ public class AstMessageBox {
             try {
             // AstAlert ERROR → click 确定
             AstMessageBox.alert(jf, AstMessageBox.MessageBoxType.ERROR, "发生错误");
-            try { Thread.sleep(260); } catch (InterruptedException ignore) {}
+            AwaitUtil.edtAwait(() -> { Component g0 = jf.getGlassPane(); if (g0 == null) return false; Component card0 = firstPanelChild((Container) g0); return card0 != null && findChildByText((Container) card0, AstMessages.get("messagebox.button.ok")) != null; }, 3000, "messagebox card with ok button shown");
             Component gp = jf.getGlassPane(); assert gp != null && gp.isVisible();
             Component card = firstPanelChild((Container) gp);
             Component ok = findChildByText((Container) card, AstMessages.get("messagebox.button.ok"));
@@ -291,19 +292,19 @@ public class AstMessageBox {
                  */
                 public void onCancel() { cb[1]++; }
             });
-            try { Thread.sleep(260); } catch (InterruptedException ignore) {}
+            AwaitUtil.edtAwait(() -> { Component g0 = jf.getGlassPane(); if (g0 == null) return false; Component card0 = firstPanelChild((Container) g0); return card0 != null && findChildByText((Container) card0, AstMessages.get("messagebox.button.cancel")) != null; }, 3000, "messagebox card with cancel button shown");
             card = firstPanelChild((Container) jf.getGlassPane());
             Component cancel = findChildByText((Container) card, AstMessages.get("messagebox.button.cancel"));
             clickComponent(cancel);
-            try { Thread.sleep(300); } catch (InterruptedException ignore) {}
+            AwaitUtil.edtAwait(() -> cb[1] == 1, 3000, "onCancel fired once");
             assert cb[1] == 1 : "onCancel should fire once";
             // Confirm INFO default type → click 确定 → onConfirm fires
             AstMessageBox.confirm(jf, "ok?", new ConfirmCallback() { public void onConfirm() { cb[0]++; }});
-            try { Thread.sleep(260); } catch (InterruptedException ignore) {}
+            AwaitUtil.edtAwait(() -> { Component g0 = jf.getGlassPane(); if (g0 == null) return false; Component card0 = firstPanelChild((Container) g0); return card0 != null && findChildByText((Container) card0, AstMessages.get("messagebox.button.ok")) != null; }, 3000, "messagebox card with ok button shown");
             card = firstPanelChild((Container) jf.getGlassPane());
             Component ok2 = findChildByText((Container) card, AstMessages.get("messagebox.button.ok"));
             clickComponent(ok2);
-            try { Thread.sleep(300); } catch (InterruptedException ignore) {}
+            AwaitUtil.edtAwait(() -> cb[0] == 1, 3000, "onConfirm fired once");
             assert cb[0] == 1 : "onConfirm should fire once; actual="+cb[0];
 
             // Off-screen paint icon panels for all 5 types
