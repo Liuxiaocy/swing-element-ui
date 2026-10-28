@@ -5,6 +5,7 @@ import org.swelement.core.Easing;
 import org.swelement.core.PopupPositioner;
 import org.swelement.core.ScreenLayer;
 import org.swelement.framework.AstAbstractComponent;
+import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -586,7 +587,8 @@ public class AstMessage {
                 jf.setVisible(true);
 
                 AstMessage.show(jf, MessageType.SUCCESS, "保存成功");
-                try { Thread.sleep(320); } catch (InterruptedException ignore) {}
+                final JFrame tjf = jf;
+                AwaitUtil.edtAwait(() -> openPerOwner.get(tjf) != null && openPerOwner.get(tjf).size() == 1, 3000, "1 toast shown");
 
                 // (1) 不得再挂进 owner 的 JLayeredPane —— 那里会被窗口边界裁剪
                 JLayeredPane lp = jf.getLayeredPane();
@@ -633,7 +635,7 @@ public class AstMessage {
 
                 // (4) 第二条：堆叠偏移仍在屏幕上 > 40px
                 AstMessage.show(jf, MessageType.INFO, "第二条信息", 800);
-                try { Thread.sleep(320); } catch (InterruptedException ignore) {}
+                AwaitUtil.edtAwait(() -> openCount(tjf) == 2, 3000, "2 toasts shown");
                 assert openCount(jf) == 2 : "应有 2 条 Toast，实际 " + openCount(jf);
                 Toast t1 = openPerOwner.get(jf).get(1);
                 int diff = Math.abs(t1.layer.getScreenLocation().y - loc.y);
@@ -678,7 +680,7 @@ public class AstMessage {
             } catch (Throwable t) { if (qerr[0] == null) qerr[0] = t; }
         }}); } catch (Throwable t) { if (qerr[0] == null) qerr[0] = t; }
         // 等 m1/m2 自动到期（500ms）并走完 180ms 关闭动画收尾 → 两次 drain 弹出 m3/m4
-        try { Thread.sleep(900); } catch (InterruptedException ignore) { }
+        AwaitUtil.edtAwait(() -> "m3".equals(toastTextAt(qfHolder[0], 0)) && "m4".equals(toastTextAt(qfHolder[0], 1)) && pendingCount(qfHolder[0]) == 0, 3000, "m1/m2 expired, m3/m4 drained per FIFO");
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {
                 Window qf = qfHolder[0];
@@ -693,7 +695,7 @@ public class AstMessage {
             } catch (Throwable t) { if (qerr[0] == null) qerr[0] = t; }
         }}); } catch (Throwable t) { if (qerr[0] == null) qerr[0] = t; }
         // 等 m3/m4 自动到期并走完关闭动画收尾
-        try { Thread.sleep(1300); } catch (InterruptedException ignore) { }
+        AwaitUtil.edtAwait(() -> getVisibleCount(qfHolder[0]) == 0 && pendingCount(qfHolder[0]) == 0, 3000, "all toasts closed and queue drained");
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {
                 Window qf = qfHolder[0];
@@ -755,7 +757,7 @@ public class AstMessage {
                 if (cfHolder[0] != null) cfHolder[0].dispose();   // windowClosed → 清算钩子
             } catch (Throwable t) { cerr[0] = t; }
         }}); } catch (Throwable t) { if (cerr[0] == null) cerr[0] = t; }
-        try { Thread.sleep(300); } catch (InterruptedException ignore) { }
+        AwaitUtil.edtAwait(() -> getVisibleCount(cfHolder[0]) == 0 && pendingCount(cfHolder[0]) == 0, 3000, "owner dispose cleared toasts");
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {
                 Window cf = cfHolder[0];
