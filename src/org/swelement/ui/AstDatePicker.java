@@ -7,6 +7,7 @@ import org.swelement.core.ElementTheme;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstAbstractComponent;
 import org.swelement.framework.util.AstMessages;
+import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.*;
 import java.awt.*;
@@ -1659,7 +1660,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                     st.showDatePicker();
                 } catch (Throwable t) { err6[0] = t; }
             }});
-            Thread.sleep(400); // 开动画结束（脱离快照期，点击走正常派发路径）
+            AwaitUtil.edtAwait(() -> stRef[0].isOpen() && !stRef[0].popup.isSnapshotAnimating(), 3000, "range popup open animation done");
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 try {
                     AstDatePicker st = stRef[0];
@@ -1677,7 +1678,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                             st.leftPanel, MouseEvent.MOUSE_CLICKED, w1, 0, 134, 148, 1, false));
                 } catch (Throwable t) { err6[0] = t; }
             }});
-            Thread.sleep(300); // 泵 EDT：revalidate 的布局在此落地（首击后的真实时序）
+            AwaitUtil.edtAwait(() -> stRef[0].getStartDate() != null, 3000, "range first click set start date");
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 try {
                     AstDatePicker st = stRef[0];
@@ -1800,7 +1801,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                     hoverPicker[0].invoker.dispatchEvent(new MouseEvent(hoverPicker[0].invoker,
                             MouseEvent.MOUSE_ENTERED, System.currentTimeMillis(), 0, 5, 5, 0, false));
                 }});
-                try { Thread.sleep(400); } catch (Throwable ignore) {}
+                AwaitUtil.edtAwait(() -> hoverPicker[0].boxHoverProgress() > 0.9f, 3000, "date invoker hover border faded in");
                 SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                     try {
                         assert hoverPicker[0].boxHoverProgress() > 0.9f
@@ -1809,7 +1810,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                                 MouseEvent.MOUSE_EXITED, System.currentTimeMillis(), 0, 5, 5, 0, false));
                     } catch (Throwable t) { err4[0] = t; }
                 }});
-                try { Thread.sleep(400); } catch (Throwable ignore) {}
+                AwaitUtil.edtAwait(() -> hoverPicker[0].boxHoverProgress() < 0.1f, 3000, "date invoker hover border faded out");
                 SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                     try {
                         assert hoverPicker[0].boxHoverProgress() < 0.1f
@@ -1940,7 +1941,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                     sp.hideDatePicker(); // 淡出后移除，父容器断言放到下一 EDT 块
                 } catch (Throwable t) { errClip[0] = t; }
             }});
-            Thread.sleep(500); // 关闭淡出（220ms）走真实时钟，主线程睡眠不阻塞 EDT
+            AwaitUtil.edtAwait(() -> clipPopup[0].getParent() == null, 3000, "scenario-A popup removed after fade-out");
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 try {
                     assert clipPopup[0].getParent() == null : "场景A：关闭后弹层应从分层窗格移除";
@@ -1969,7 +1970,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                     tp.hideDatePicker(); // 淡出 + dispose 断言放到下一 EDT 块
                 } catch (Throwable t) { errClip[0] = t; }
             }});
-            Thread.sleep(500);
+            AwaitUtil.edtAwait(() -> clipPopup[0].getParent() == null && !extWin[0].isDisplayable(), 3000, "scenario-B popup removed and window disposed");
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 assert clipPopup[0].getParent() == null : "场景B：关闭后弹层应脱离承载窗口";
                 assert !extWin[0].isDisplayable() : "场景B：承载窗口应已 dispose（残留会挂住 AWT）";
