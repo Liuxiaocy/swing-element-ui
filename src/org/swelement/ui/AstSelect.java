@@ -2076,7 +2076,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                 sel.dispatchEvent(new java.awt.event.MouseEvent(sel, java.awt.event.MouseEvent.MOUSE_ENTERED,
                         System.currentTimeMillis(), 0, 10, 10, 0, false));
             });
-            Thread.sleep(300);
+            AwaitUtil.edtAwait(() -> sel.anim.getProgress("clear") > 0.99f, 3000, "select clear button revealed (hover)");
             SwingUtilities.invokeAndWait(() -> clearBtnClickForTest(sel));
             Thread.sleep(50);
             // 组件树状态必须在 dispose 前捕获——dispose 后 isShowing 恒为 false，断言会失真
@@ -2114,7 +2114,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                 fs.dispatchEvent(new java.awt.event.MouseEvent(fs, java.awt.event.MouseEvent.MOUSE_ENTERED,
                         System.currentTimeMillis(), 0, 10, 10, 0, false));
             });
-            Thread.sleep(300);
+            AwaitUtil.edtAwait(() -> fs.anim.getProgress("clear") > 0.99f, 3000, "filterable select clear button revealed (hover)");
             SwingUtilities.invokeAndWait(() -> clearBtnClickForTest(fs));
             Thread.sleep(50);
             SwingUtilities.invokeAndWait(() -> { fieldText[0] = fs.field.getText(); selValF[0] = fs.getSelectedValue(); });
