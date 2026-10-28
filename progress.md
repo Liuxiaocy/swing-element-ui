@@ -575,3 +575,12 @@
 ## Backlog F7-c：crosshair 下沉基类（2026-10-29）✅
 
 - [x] AstChart 基类：crosshairEnabled flag + setCrosshairEnabled/isCrosshairEnabled + paintPlot 后绘制纵向虚线（CategoryScale.bandCenter 定位）。AstBarChart 默认开。门禁 207 项全绿。
+
+## Backlog Q2 主力批：sleep→edtAwait 64 处 / 8 文件（2026-10-29）✅
+
+- [x] 存量 297→233（-64）。替换：AstFormDialog 20（被并行会话提交 3594a13 卷入入库，见下）/ AstCascader 12（f719184）/ AstMenu 9（1a46c87）/ AstFormDrawer 10（174c13b）/ AstNotification 6（9243edd）/ AstMessageBox 5（7c4f4fe）/ AstSelect 2（34b08f5）。AnimatedPopup 14 处全保留（见判据③）。
+- **保留判据定案**（在试点三类之外新增）：① 事件间微间隔（clickComponent/clickRow 内部 15-20ms + 点击后 50ms 观测缓冲）；② EDT 外按键投递等待（ESC 队列投递 + 平台降级直喂分支——条件等待超时会杀死降级路径，AstFormDrawer 本轮实测降级分支被真实走到）；③ 动画时钟结算组合（sleep+tickAll：条件生产者是 sleep 后的手动 tick，纯条件等待必挂；且 450ms>动画时长+手动结算兜底，本身确定性不 flake）；④ 负向验证（等「没发生」——停驻期内移开不弹 / resize 后弹层不关 / 全链重排泵完不误关，条件等待表达不了）；⑤ 队列接续瞬态（MessageBox 自带队列连续接续，「关闭态」是瞬态，轮询可能错过采样窗口——Pattern C 变体防护）；⑥ fetch 内模拟服务端延迟（业务仿真非测试等待）。
+- **条件设计两教训**：挂载等待须含布局完成度（AstFormDrawer findDrawerCard!=null 在动画中间态 240x0 假通过→断言红，补宽高>0 后通过）；排队相位条件须含队首标识（AstNotification visible==2 在 n1 未摘除的早期态也成立，条件加「n2 为队首」防误判）。
+- **条件与实现同源**：AstSelect 清除 × 用 anim "clear" 通道 progress>0.99（912 行 <0.5 不可点契约同源）；AstMenu 用 hover_N/expand_N 通道与 isSnapshotAnimating()/getParent() 公开 API。
+- 全链 --all：bat 208 项中本批 7 文件全 PASS；5 个既有 flake（AstTable/AstLineChart/AstTableCore/AstMasterDetailView/AstBomExplorerView）连续运行时失败、单独重跑 5/5 通过，与本批改动无依赖（其存量 sleep 是后续批次目标）。
+- **事故记录**：并行会话（N4/Q3-b）在 00:18 提交 3594a13 时 git add 卷入本会话已改好的 AstFormDialog.java（20 处替换随该提交入库且已推送，不拆历史）。后续多会话并行时：只 add 自己的文件、提交前核对暂存区、改完立即提交缩小窗口。
