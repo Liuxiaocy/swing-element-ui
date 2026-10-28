@@ -1,6 +1,7 @@
 package org.swelement.ui;
 
 import org.swelement.core.AnimatedPopup;
+import org.swelement.framework.util.AwaitUtil;
 import org.swelement.core.Easing;
 import org.swelement.core.ScreenLayer;
 import org.swelement.core.theme.ThemeManager;
@@ -727,7 +728,8 @@ public class AstNotification {
                 jf.setVisible(true);
 
                 AstNotification.show(jf, NotificationType.SUCCESS, "成功", "数据已保存");
-                Thread.sleep(320);
+                final JFrame fjd = jf;
+                AwaitUtil.edtAwait(() -> openPerOwner.get(fjd) != null && openPerOwner.get(fjd).size() == 1, 3000, "notification 1 entry shown");
 
                 // (1) 不得再挂进 owner 的 JLayeredPane —— 那里会被窗口边界裁剪
                 JLayeredPane lp = jf.getLayeredPane();
@@ -783,7 +785,7 @@ public class AstNotification {
 
                 // (4) 第二条：验证堆叠位置仍在屏幕上（旧实现在小窗口里会被压到不可见）
                 AstNotification.show(jf, NotificationType.INFO, "提示", "第二条通知", 800);
-                Thread.sleep(320);
+                AwaitUtil.edtAwait(() -> openCount(fjd) == 2, 3000, "notification 2 entries shown");
                 assert openCount(jf) == 2 : "应有 2 条通知，实际 " + openCount(jf);
                 // 注意：期望值不能用 OFFSET 常量自己算（改常量会照样通过），用字面下限；
                 // 且必须扣掉卡片自身高度，否则 OFFSET=0 时「下移了一个卡片高」也会误判为有间距。
@@ -859,7 +861,7 @@ public class AstNotification {
             } catch (Throwable t) { if (qerr[0] == null) qerr[0] = t; }
         }}); } catch (Throwable t) { if (qerr[0] == null) qerr[0] = t; }
         // 等 n1 自动到期（500ms）并走完 180ms 关闭动画收尾 → drain 弹出队首
-        try { Thread.sleep(1100); } catch (InterruptedException ignore) { }
+        AwaitUtil.edtAwait(() -> openPerOwner.get(qfHolder[0]) != null && openPerOwner.get(qfHolder[0]).size() == 2 && "n2".equals(openPerOwner.get(qfHolder[0]).get(0).card.title) && pendingCount(qfHolder[0]) == 1, 3000, "n1 auto-expired and n3 drained per FIFO");
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {
                 Window qf = qfHolder[0];
@@ -878,7 +880,7 @@ public class AstNotification {
                 qphase[0] = 2;
             } catch (Throwable t) { if (qerr[0] == null) qerr[0] = t; }
         }}); } catch (Throwable t) { if (qerr[0] == null) qerr[0] = t; }
-        try { Thread.sleep(600); } catch (InterruptedException ignore) { }  // 等两次关闭动画收尾 drain
+        AwaitUtil.edtAwait(() -> openPerOwner.get(qfHolder[0]) != null && openPerOwner.get(qfHolder[0]).size() == 1 && "n4".equals(openPerOwner.get(qfHolder[0]).get(0).card.title), 3000, "n2/n3 closed, n4 drained");
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {
                 Window qf = qfHolder[0];
@@ -890,7 +892,7 @@ public class AstNotification {
                 qphase[0] = 3;
             } catch (Throwable t) { if (qerr[0] == null) qerr[0] = t; }
         }}); } catch (Throwable t) { if (qerr[0] == null) qerr[0] = t; }
-        try { Thread.sleep(600); } catch (InterruptedException ignore) { }
+        AwaitUtil.edtAwait(() -> getVisibleCount(qfHolder[0]) == 0 && pendingCount(qfHolder[0]) == 0, 3000, "all notifications closed and queue drained");
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {
                 Window qf = qfHolder[0];
@@ -926,7 +928,7 @@ public class AstNotification {
                 if (ofHolder[0] != null) ofHolder[0].dispose();   // windowClosed → 清算钩子
             } catch (Throwable t) { oerr[0] = t; }
         }}); } catch (Throwable t) { if (oerr[0] == null) oerr[0] = t; }
-        try { Thread.sleep(400); } catch (InterruptedException ignore) { }
+        AwaitUtil.edtAwait(() -> getVisibleCount(ofHolder[0]) == 0 && pendingCount(ofHolder[0]) == 0, 3000, "owner dispose cleared notifications");
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {
                 Window cf = ofHolder[0];
