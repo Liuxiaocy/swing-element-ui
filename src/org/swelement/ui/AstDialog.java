@@ -673,8 +673,9 @@ public class AstDialog {
                 }
             }
             assert closeX2 != null : "close × present (second dialog)";
+            res[0] = 0;   // T2 前重置：T1 残留 RESULT_CANCEL 与目标同值
             clickComponent(closeX2);
-            try { Thread.sleep(300); } catch (InterruptedException ignore) {}
+            AwaitUtil.edtAwait(() -> res[0] != 0, 3000, "x-close result received");
             assert res[0] == RESULT_CANCEL : "× click should cancel, actual=" + res[0];
             // 第三次：重新打开验证 ok 按钮仍正常
             AstDialog.show(jf, "T3", body, new ResultCallback() { public void onResult(int resultCode) { res[0] = resultCode; }});
@@ -696,7 +697,7 @@ public class AstDialog {
             AstDialog.show(jf, "T4", simpleBody(), new ResultCallback() { public void onResult(int resultCode) { res[0] = resultCode; }});
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
-        try { Thread.sleep(300); } catch (InterruptedException ignore) {}
+        AwaitUtil.edtAwait(() -> jf.getGlassPane() != null && jf.getGlassPane().isVisible(), 3000, "dialog glass pane visible");
         try { pressKey(jf, KeyEvent.VK_ESCAPE); } catch (Exception e) { throw new RuntimeException(e); }
         try { Thread.sleep(300); } catch (InterruptedException ignore) {}
         if (res[0] != RESULT_CANCEL) {
@@ -710,7 +711,7 @@ public class AstDialog {
                                     KeyEvent.VK_ESCAPE, '\u001b'));
                 }
             }}); } catch (Throwable t) { err[0] = t; }
-            try { Thread.sleep(300); } catch (InterruptedException ignore) {}
+            AwaitUtil.edtAwait(() -> res[0] == RESULT_CANCEL, 3000, "esc degraded-feed cancel received");
         }
         assert res[0] == RESULT_CANCEL : "Esc should cancel, actual=" + res[0];
         // 第五次：Enter=确认（焦点在确认按钮上时派发）
@@ -718,7 +719,7 @@ public class AstDialog {
             AstDialog.show(jf, "T5", simpleBody(), new ResultCallback() { public void onResult(int resultCode) { res[0] = resultCode; }});
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
-        try { Thread.sleep(300); } catch (InterruptedException ignore) {}
+        AwaitUtil.edtAwait(() -> jf.getGlassPane() != null && jf.getGlassPane().isVisible(), 3000, "dialog glass pane visible");
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             Component card5 = firstPanelChild((Container) jf.getGlassPane());
             Component ok5 = findChildByText((Container) card5, AstMessages.get("messagebox.button.ok"));
@@ -746,7 +747,7 @@ public class AstDialog {
                             new java.awt.event.ActionEvent(card5, java.awt.event.ActionEvent.ACTION_PERFORMED, "Enter"));
                 }
             }}); } catch (Throwable t) { err[0] = t; }
-            try { Thread.sleep(300); } catch (InterruptedException ignore) {}
+            AwaitUtil.edtAwait(() -> res[0] == RESULT_OK, 3000, "enter degraded-feed ok received");
         }
         assert res[0] == RESULT_OK : "Enter on OK should confirm, actual=" + res[0];
 
@@ -756,7 +757,7 @@ public class AstDialog {
             AstDialog.show(jf, "T6", simpleBody(), new ResultCallback() { public void onResult(int resultCode) { resA[0] = resultCode; }});
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
-        try { Thread.sleep(260); } catch (InterruptedException ignore) {}
+        AwaitUtil.edtAwait(() -> jf.getGlassPane() != null && jf.getGlassPane().isVisible(), 3000, "dialog glass pane visible");
         final int[] resB = {Integer.MIN_VALUE};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             AstDialog.show(jf, "T6b", simpleBody(), new ResultCallback() { public void onResult(int resultCode) { resB[0] = resultCode; }});
@@ -773,7 +774,7 @@ public class AstDialog {
             clickComponent(ok6);
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
-        try { Thread.sleep(300); } catch (InterruptedException ignore) {}
+        AwaitUtil.edtAwait(() -> resB[0] == RESULT_OK, 3000, "second-dialog ok received");
         assert resB[0] == RESULT_OK : "新卡确认应正常, resB=" + resB[0];
 
         // ---- I2 焦点陷阱：开=陷阱 policy（初始焦点=确认钮、域外钳制），关=policy 还原 ----
@@ -786,7 +787,8 @@ public class AstDialog {
             AstDialog.show(jf, "T7", simpleBody(), new ResultCallback() { public void onResult(int resultCode) { res[0] = resultCode; }});
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
-        try { Thread.sleep(260); } catch (InterruptedException ignore) {}
+        res[0] = 0;   // T7 前重置：T5 残留 RESULT_OK 会令「!=0」条件假通过
+        AwaitUtil.edtAwait(() -> jf.getGlassPane() != null && jf.getGlassPane().isVisible(), 3000, "dialog glass pane visible");
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             java.awt.FocusTraversalPolicy pol = jf.getFocusTraversalPolicy();
             assert pol != savedPolicy[0] : "开卡期宿主 policy 应为焦点陷阱";
@@ -803,7 +805,7 @@ public class AstDialog {
             clickComponent(findChildByText((Container) card7, AstMessages.get("messagebox.button.ok")));
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
-        try { Thread.sleep(320); } catch (InterruptedException ignore) {}
+        AwaitUtil.edtAwait(() -> jf.getFocusTraversalPolicy() == savedPolicy[0], 3000, "T7 closed and focus policy restored");
         assert res[0] == RESULT_OK : "T7 ok should confirm, actual=" + res[0];
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             assert jf.getFocusTraversalPolicy() == savedPolicy[0] : "关卡后 policy 应还原安装前引用";
@@ -817,7 +819,7 @@ public class AstDialog {
             AstDialog.show(jf, "T8", simpleBody(), new ResultCallback() { public void onResult(int rc) { resII[0] = rc; }});
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
-        try { Thread.sleep(260); } catch (InterruptedException ignore) {}
+        AwaitUtil.edtAwait(() -> jf.getGlassPane() != null && jf.getGlassPane().isVisible(), 3000, "dialog glass pane visible");
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             Component gp8 = jf.getGlassPane();
             gp8.dispatchEvent(new MouseEvent(gp8, MouseEvent.MOUSE_PRESSED,
@@ -831,7 +833,7 @@ public class AstDialog {
             clickComponent(findChildByText((Container) card8, AstMessages.get("messagebox.button.ok")));
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
-        try { Thread.sleep(320); } catch (InterruptedException ignore) {}
+        AwaitUtil.edtAwait(() -> resII[0] == RESULT_OK, 3000, "T8 ok received");
         assert resII[0] == RESULT_OK : "T8 正常确认应不受影响, got " + resII[0];
         // T9：开启——点遮罩 = 取消
         AstDialog.setDefaultDismissOnMaskClick(true);
@@ -839,14 +841,14 @@ public class AstDialog {
             AstDialog.show(jf, "T9", simpleBody(), new ResultCallback() { public void onResult(int rc) { resII[0] = rc; }});
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
-        try { Thread.sleep(260); } catch (InterruptedException ignore) {}
+        AwaitUtil.edtAwait(() -> jf.getGlassPane() != null && jf.getGlassPane().isVisible(), 3000, "dialog glass pane visible");
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             Component gp9 = jf.getGlassPane();
             gp9.dispatchEvent(new MouseEvent(gp9, MouseEvent.MOUSE_PRESSED,
                     System.currentTimeMillis(), 0, 5, 5, 1, false, MouseEvent.BUTTON1));
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
-        try { Thread.sleep(320); } catch (InterruptedException ignore) {}
+        AwaitUtil.edtAwait(() -> resII[0] == RESULT_CANCEL, 3000, "mask-click cancel received");
         assert resII[0] == RESULT_CANCEL : "开启后点遮罩应取消, got " + resII[0];
         AstDialog.setDefaultDismissOnMaskClick(false);   // 现场恢复
         // T10：拖动——开启后按住标题栏拖 (+40,+30)，卡片位移一致（窗口 800x600 卡居中不触 clamp）
@@ -855,7 +857,7 @@ public class AstDialog {
             AstDialog.show(jf, "T10", simpleBody(), new ResultCallback() { public void onResult(int rc) { resII[0] = rc; }});
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
-        try { Thread.sleep(260); } catch (InterruptedException ignore) {}
+        AwaitUtil.edtAwait(() -> jf.getGlassPane() != null && jf.getGlassPane().isVisible(), 3000, "dialog glass pane visible");
         final int[] beforeXY = {0, 0};
         final Throwable[] dragErr = {null};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
@@ -881,7 +883,7 @@ public class AstDialog {
             clickComponent(findChildByText(card10b, AstMessages.get("messagebox.button.ok")));
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
-        try { Thread.sleep(320); } catch (InterruptedException ignore) {}
+        AwaitUtil.edtAwait(() -> resII[0] == RESULT_OK, 3000, "T10 ok received");
         assert resII[0] == RESULT_OK : "T10 确认应正常, got " + resII[0];
         AstDialog.setDefaultDragEnabled(false);   // 现场恢复
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { jf.dispose(); }}); } catch (Throwable ignore) { }
