@@ -234,6 +234,9 @@ if %ERRORLEVEL% NEQ 0 ( echo AstEllipsis self-check FAILED & exit /b 1 )
 echo --- ReportExporter self-check ---
 "%JRUN%" -ea -cp out org.swelement.framework.util.ReportExporter
 if %ERRORLEVEL% NEQ 0 ( echo ReportExporter self-check FAILED & exit /b 1 )
+echo --- AstMentions self-check ---
+"%JRUN%" -ea -cp out org.swelement.ui.AstMentions
+if %ERRORLEVEL% NEQ 0 ( echo AstMentions self-check FAILED & exit /b 1 )
 
 echo --- AstDrawer self-check ---
 "%JRUN%" -ea -cp out org.swelement.ui.AstDrawer

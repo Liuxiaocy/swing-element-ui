@@ -600,3 +600,8 @@
 
 - [x] 试点批：convertEditorValue（73 行静态纯函数）→ TableCellConverter 独立类；AstTableCore 保留委托（调用方零改动）。A4 范式确立：识别→提取→委托。全链 ALL PASSED。
 - A4 后续（触碰即拆渐进）：CoreHeader 内部类(181 行)→顶级（需解外类引用）；CoreTable(769 行)→顶级；颜色派生(118 行)→TableColors；撤销/重做(38 处引用)→TableUndoManager。
+
+## Backlog F8：AstMentions 提及输入（2026-10-29）✅
+
+- [x] 批次：@ 触发 + 实时过滤 + 键盘/鼠标选择 + 替换插入 + 提及回调。mentions.md（129）。i18n 批 77。门禁 207→208。全链 ALL PASSED。
+- 教训：replaceRange 期间 DocumentListener 回调读 caret 可能越文本长度（中间态）→ detectTrigger 边界钳制；setText 后需手动 onTextChanged（listener 在 caret 移动前已触发）。

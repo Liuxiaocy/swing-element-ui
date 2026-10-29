@@ -862,6 +862,7 @@ public final class AstMessages {
         // 审查批 A：AstPopover 默认触发钮文案键化（zh 弹出框 / en Popover）
         DEFAULTS.put("image.accessible", "图片");
         DEFAULTS.put("image.preview.title", "图片预览");
+        DEFAULTS.put("mentions.accessible", "提及输入");
         DEFAULTS.put("palette.accessible", "命令面板");
         DEFAULTS.put("palette.placeholder", "搜索命令…");
         DEFAULTS.put("popconfirm.cancel", "取消");

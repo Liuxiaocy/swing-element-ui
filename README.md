@@ -99,6 +99,7 @@ java -ea -cp out org.swelement.ui.AstPagination
 | AvatarGroup 头像组 | [文档](docs/components/avatargroup.md) | Showcase·基础 |
 | Image 图片预览 | [文档](docs/components/image.md) | — |
 | Ellipsis 文本省略 | [文档](docs/components/ellipsis.md) | — |
+| Mentions 提及输入 | [文档](docs/components/mentions.md) | — |
 | ColorPicker 颜色选择器 | [文档](docs/components/colorpicker.md) | — |
 | CommandPalette 命令面板 | [文档](docs/components/commandpalette.md) | Showcase·其他 |
 | Backtop 回顶 | [文档](docs/components/backtop.md) | Showcase·其他 |
