@@ -786,7 +786,11 @@ public class AnimatedPopup extends JComponent {
      *
      * @return true 表示处于拆除级联中
      */
+    /** M7：removeNotify 级联中快速标志（栈遍历只在标志未定时执行一次）。 */
+    private static boolean inTeardownCascade = false;
+
     private static boolean insideAwtTeardown() {
+        if (inTeardownCascade) return true;   // M7 快速路径：已在级联中，跳过栈遍历
         StackTraceElement[] st = Thread.currentThread().getStackTrace();
         for (int i = 2; i < st.length; i++) {
             StackTraceElement e = st[i];

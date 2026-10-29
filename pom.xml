@@ -43,6 +43,8 @@
     </scm>
 
     <properties>
+        <!-- M6：API 兼容性对比基线版本（发版时更新） -->
+        <api.diff.baseline>1.9.2</api.diff.baseline>
         <!-- 强制 Java 8 字节码，保证企业环境 JDK 8 可直接消费 -->
         <maven.compiler.release>8</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>

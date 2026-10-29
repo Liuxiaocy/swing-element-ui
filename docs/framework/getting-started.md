@@ -273,7 +273,7 @@ form.add(nameField);
 form.add(descField, 2);                     // 跨 2 列
 ```
 
-确定性四律（完整设计见[布局体系设计](../superpowers/specs/2026-09-21-layout-system-design.md)）：
+确定性四律（完整设计见布局体系设计稿（已归档））：
 
 1. **间距唯一定义**：gap 参数只收 `Space` 枚举（XS/SM/MD/LG/XL/XXL = 4/8/16/24/32/48），不接受任意像素——不再有 `Box.createHorizontalStrut(13)` 式魔法数；
 2. **尺寸唯一定义**：控件高度唯一来源是 `SizeTier` + `Theme.getControlHeight(SizeTier)`（40/32/28），同档同行控件中心线对齐；

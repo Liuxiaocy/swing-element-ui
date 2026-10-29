@@ -98,7 +98,21 @@ public class AstCommandPalette extends AstInteractiveComponent {
     /**
      * 创建命令面板（组件零尺寸——挂窗口树内承载热键，不占布局位）。
      */
-    public AstCommandPalette() {
+    /** M1：入树时重挂热键（从 CardLayout 隐藏页切回后 Ctrl+K 恢复）。 */
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        getInputMap(WHEN_IN_FOCUSED_WINDOW).put(hotKey, "palette-open");
+    }
+
+    /** M1：出树时摘热键（防移除后仍占全局键位）。 */
+    @Override
+    public void removeNotify() {
+        getInputMap(WHEN_IN_FOCUSED_WINDOW).remove(hotKey);
+        super.removeNotify();
+    }
+
+        public AstCommandPalette() {
         setPreferredSize(new Dimension(1, 1));
         setMaximumSize(new Dimension(1, 1));
         popup.setDismissListener(new Runnable() {

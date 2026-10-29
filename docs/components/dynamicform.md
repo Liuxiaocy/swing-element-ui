@@ -1,7 +1,7 @@
 # DynamicForm 动态表单
 
 阶段三收尾新增：`AstDynamicForm` 继承 Form 表单（`AstForm`，见
-[组件索引](../components.md) §7.15），用 **FieldSpec 声明式字段规格**描述表单，
+组件索引 §7.15），用 **FieldSpec 声明式字段规格**描述表单，
 `build()` 时一次性展开为 `addField` 调用——MES「specs JSON 驱动录入」的落地
 基础（JSON 解析不做：业务侧供 spec 列表，保持零依赖）。
 
