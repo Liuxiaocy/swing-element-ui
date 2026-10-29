@@ -617,3 +617,7 @@
 ## 1.9.2 发版（2026-10-29）✅
 
 - Backlog 六批收官（crosshair/CI 基准/拆分试点/报表/覆盖率/Mentions）。门禁 208 项。路线图 37/39（95%）。
+
+## Backlog U5 前半：日语语言包模板（2026-10-29）✅
+
+- [x] 65 核心键日语翻译（docs/framework/messages_ja.properties 模板——移入 resources 需同步扩展 AstMessages.selfCheck 完备性断言）。i18n 键体系对第三语言支持已验证。路线图 38/39（97%）。
