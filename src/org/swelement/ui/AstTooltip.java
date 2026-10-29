@@ -3,6 +3,7 @@ package org.swelement.ui;
 import org.swelement.core.AnimatedPopup;
 import org.swelement.core.PopupPositioner;
 import org.swelement.framework.AstAbstractComponent;
+import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.*;
 import java.awt.*;
@@ -601,7 +602,7 @@ public class AstTooltip {
         if (err[0] != null) throw new RuntimeException(err[0]);
 
         // 评审批 D：显示延迟 200→300 —— 等待必须覆盖新延迟（原 260ms < 300ms，弹层未加即断言失败）
-        try { Thread.sleep(effectiveShowDelay() + 150); } catch (InterruptedException ignore) {}
+        AwaitUtil.edtAwait(() -> { JLayeredPane lp0 = jfHolder[0].getLayeredPane(); for (int i = 0; i < lp0.getComponentCount(); i++) { if (lp0.getComponent(i) instanceof AnimatedPopup) return true; } return false; }, 3000, "tooltip popup mounted after show delay");
 
         final boolean[] foundHolder = {false};
         try {
