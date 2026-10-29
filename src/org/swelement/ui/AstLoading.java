@@ -3,6 +3,7 @@ package org.swelement.ui;
 import org.swelement.core.Animator;
 import org.swelement.core.Easing;
 import org.swelement.framework.AstAbstractComponent;
+import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.*;
 import java.awt.*;
@@ -1004,7 +1005,7 @@ public class AstLoading extends AstAbstractComponent {
             final float[] mid = new float[1];
             SwingUtilities.invokeAndWait(new Runnable() { public void run() { mid[0] = dref[0].getOverlayAlpha(); }});
             assert mid[0] == 0f : "before delay elapses overlay must stay 0, got " + mid[0];
-            Thread.sleep(500);
+            AwaitUtil.edtAwait(() -> dref[0].getOverlayAlpha() > 0.05f, 3000, "delayed overlay faded in");
             final float[] after = new float[1];
             SwingUtilities.invokeAndWait(new Runnable() { public void run() { after[0] = dref[0].getOverlayAlpha(); }});
             assert after[0] > 0.05f : "after delay elapses overlay must fade in, got " + after[0];
