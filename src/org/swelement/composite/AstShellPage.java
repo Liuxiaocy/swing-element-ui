@@ -12,6 +12,7 @@ import org.swelement.ui.AstColumn;
 import org.swelement.ui.AstIcon;
 import org.swelement.ui.AstMenu;
 import org.swelement.ui.AstRow;
+import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -875,7 +876,7 @@ public class AstShellPage extends AstContainerComponent {
             assert m.getPreferredSize().height == 3 * 40
                     : "菜单收起态高应=3×40, got " + m.getPreferredSize().height;
             m.toggleExpanded(1);
-            try { Thread.sleep(theme().getAnimBase() + 200); } catch (InterruptedException ignore) {}
+            AwaitUtil.edtAwait(() -> m.anim.getProgress("expand_1") > 0.99f, 3000, "shell menu expand_1 animation done");
             assert m.isExpanded(1) : "「系统」组应展开";
             // 展开态首选高 = 3×40 + 2 子项 × 36（AstMenu.SUB_ROW_H=36 数值锚定）
             assert m.getPreferredSize().height == 3 * 40 + 2 * 36
@@ -973,7 +974,7 @@ public class AstShellPage extends AstContainerComponent {
             // ---- 10. 菜单真实点击接线（展开态子行点击 → showPage → 回调）----
             m = shell.menuForTest();
             m.toggleExpanded(1);
-            try { Thread.sleep(theme().getAnimBase() + 200); } catch (InterruptedException ignore) {}
+            AwaitUtil.edtAwait(() -> m.anim.getProgress("expand_1") > 0.99f, 3000, "shell menu re-expand animation done");
             final AstMenu mm = m;
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 mm.doLayout();
