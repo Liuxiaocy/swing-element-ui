@@ -4,9 +4,9 @@ rem New PC setup: compile + resources + verify
 set "JAVA8=C:\Program Files\Java\jdk1.8.0_311"
 set "JAVAC=javac"
 set "JRUN=java"
-if exist "%JAVA8%in\javac.exe" (
-  set "JAVAC=%JAVA8%in\javac.exe"
-  set "JRUN=%JAVA8%in\java.exe"
+if exist "%JAVA8%\bin\javac.exe" (
+  set "JAVAC=%JAVA8%\bin\javac.exe"
+  set "JRUN=%JAVA8%\bin\java.exe"
 )
 
 echo [1/4] Compiling...
@@ -31,8 +31,8 @@ if errorlevel 1 (
 echo OK (Java 8 bytecode)
 
 echo [2/4] Copying resources...
-if not exist out\org\swelementesources mkdir out\org\swelementesources
-copy /y src\org\swelementesources\*.properties out\org\swelementesources\ >nul
+if not exist out\org\swelement\resources mkdir out\org\swelement\resources
+copy /y src\org\swelement\resources\*.properties out\org\swelement\resources\ >nul
 echo OK
 
 echo [3/4] i18n check...
