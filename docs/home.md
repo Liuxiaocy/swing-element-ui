@@ -40,10 +40,10 @@ SwingUtilities.invokeLater(() -> {
 
 ## 文档导航
 
-- [组件文档](components/README.md)——111 篇，每件含 API 表 + 可编译示例
+- 组件文档（docs/components/ 目录）——114 篇，每件含 API 表 + 可编译示例
 - [入门指南](framework/getting-started.md) / [主题系统](framework/theme-system.md) / [动画系统](framework/animation-system.md) / [i18n](framework/i18n.md)
 - [LLM×DynamicForm](framework/llm-form-schema.md) / [异步与节流](framework/async-and-throttle.md) / [打印](framework/printing.md)
-- [迁移指南](migration-guide.md) / [设计原则](设计原则.md)
+- [迁移指南](migration-guide.md)
 - [决策日志](decision-log.md)——方向性决策全程留档
 
 ## 运行 Demo
