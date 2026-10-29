@@ -605,3 +605,11 @@
 
 - [x] 批次：@ 触发 + 实时过滤 + 键盘/鼠标选择 + 替换插入 + 提及回调。mentions.md（129）。i18n 批 77。门禁 207→208。全链 ALL PASSED。
 - 教训：replaceRange 期间 DocumentListener 回调读 caret 可能越文本长度（中间态）→ detectTrigger 边界钳制；setText 后需手动 onTextChanged（listener 在 caret 移动前已触发）。
+
+## Backlog Q2 收官批：剩余 55 文件全量判定（2026-10-29）✅
+
+- [x] 并行会话停止后环境干净，对剩余 198 处 / 55 未审文件全量侦察判定：**12 处替换 / 9 文件**（批次 14-22：AstAlert 2 / AstProgressOverlay 2 / AstTooltip 1 / AstInput 1 / AstSearchInput 1 / AstLoading 1 / AstShellPage 2 / AstDescriptions 1 / AstForm 1），**其余全部判定保留**。存量 198→186；302→186（-116 替换，试点 5 + 主力 64 + 二批 35 + 收官 12）。终验全链 --all ALL CHECKS PASSED。
+- **保留判据补全**（七类，收官批新增三类）：⑦ 已是条件轮询结构（focus 轮询 ×8 文件、GC 轮询 ×3、Debouncer/Throttler/UiLargeBench/PrintUtil/AsyncTasks/awaitTrue 等自制等待——无 flake 面不动）；⑧ **core 包分层约束**（KeyboardInputSource/ThemeTransition/GlassPane 3 处可判定但 core 零 framework import 先例——不为替换破坏包依赖方向）；⑨ **onComplete 时序**（AstInput 实测：可交互性在动画 onComplete 的 syncClear 里设置，仅查 progress>0.99 在倒数帧放行致点击失效——须 !isRunning && progress 双条件）。
+- **收官实测回退 1 处**：AstDescriptions 第二处停驻等待实为负向「不弹」验证窗口（断言即"不应弹出"），误换正向挂载条件 3s 超时挂——判据④负向验证的又一实证。
+- 业务仿真类 sleep（模拟服务端延迟/fetch 往返，ComponentShowcase 5 处等）与 helper 定义（ms()/sleepMs() 包装，实际调用处无数）均非等待点，保留。
+- **Q2 总结**：302→186（消 116 处「等状态变化」类），edtAwait 全仓 126 处；剩余 186 处全部有明确保留理由（微间隔/按键投递/动画时钟结算/时间基准构造/负向验证/队列瞬态/平台降级依赖/GC 与焦点轮询/业务仿真/core 分层/onComplete 时序/helper 定义）。「逐 sleep 读懂上下文」范式全程有效：收官批 12 处替换中 2 处经实测修正（AstInput 时序、AstDescriptions 回退），无一盲换。
