@@ -2,6 +2,7 @@ package org.swelement.ui;
 
 import org.swelement.core.Easing;
 import org.swelement.framework.AstAbstractComponent;
+import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.*;
 import java.awt.*;
@@ -423,7 +424,7 @@ public final class AstProgressOverlay {
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 handleRef[0].remove(); // 淡出后摘除
             }});
-            Thread.sleep(org.swelement.core.theme.ThemeManager.getCurrent().getAnimBase() + 250); // 等待淡出 + detach 回调（EDT）
+            AwaitUtil.edtAwait(() -> !handleRef[0].isInstalled() && handleRef[0].overlay().getParent() == null, 3000, "overlay removed after fade-out");
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 Handle h = handleRef[0];
                 assert !h.isInstalled() : "remove 后 isInstalled 应为 false";
@@ -439,7 +440,7 @@ public final class AstProgressOverlay {
                 assert h2 != h && h2.isInstalled() : "remove 后应可重新 install";
                 h2.remove();
             }});
-            Thread.sleep(org.swelement.core.theme.ThemeManager.getCurrent().getAnimBase() + 250);
+            AwaitUtil.edtAwait(() -> !handleRef[0].isInstalled() && handleRef[0].overlay().getParent() == null, 3000, "overlay re-removed after fade-out");
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 frameRef[0].dispose();
             }});
