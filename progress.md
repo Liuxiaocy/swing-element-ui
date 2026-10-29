@@ -621,3 +621,9 @@
 ## Backlog U5 前半：日语语言包模板（2026-10-29）✅
 
 - [x] 65 核心键日语翻译（docs/framework/messages_ja.properties 模板——移入 resources 需同步扩展 AstMessages.selfCheck 完备性断言）。i18n 键体系对第三语言支持已验证。路线图 38/39（97%）。
+
+## Agent-Ready Phase 1（P0）：清障 + 机器可读索引（2026-10-29）✅
+
+- [x] 批次（8 提交）：setup-idea.bat 转义修复——\b/\r 两字符被删致 JDK 探测与资源拷贝失效（79a75ad）/ 停更快照引用同步 + sidebar 死链清理 ×4（e7da9f2、be5500d）/ 自检计数口径收敛——三处死数字改指 run-checks.bat 权威清单（fd0bd97）/ CatalogGen 生成器——components.json + 主题 token JSON ×2 + 四覆盖校验 v1（aaa0bd4）/ bat 清单校验改行内 token 精确匹配（456f3dc）/ run-checks 挂载 CatalogGen --verify/--selfcheck 门禁两项 208→210（8f08dad）/ AGENTS.md 机器可读入口节——Agent 查组件先读 components.json（a8c9cea）。
+- 背景结案：CodeWiki.md / docs/components.md 删除与构建产物出库由祖先提交 e3aa9db / f18cb06 完成，本阶段核实后按「已被取代」结案；4 个零文档页组件（AstAutoComplete / AstCircularProgress / AstSearchInput / AstSegmented）以 docGap:true 标记（KNOWN_DOC_GAPS），待补页后恢复严格门禁。
+- 门禁证据（all-gates.bat 三段全绿，exit 0，总耗时 595s）：[1/3] build——BUILD OK + 组件自检链全过 + DocSnippetCheck OK（129 篇文档）+ CatalogGen verify OK（3 files）+ SampleCodeCheck OK（24 示例片段）；[2/3] run-checks——ALL 210 CHECKS PASSED；[3/3] run-tests——JUnit OK (117 tests) + ALL DATA-LAYER TESTS PASSED。

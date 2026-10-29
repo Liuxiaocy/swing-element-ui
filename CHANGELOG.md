@@ -1,5 +1,7 @@
 ## [未发布]
 - **docs(i18n): U5 前半——日语语言包模板（65 核心键）**：`docs/framework/messages_ja.properties` 提供 65 个高频键的日语翻译（common/button/select/datepicker/calendar/pagination/form/upload/feedback/misc），验证 i18n 键体系对非中英语言的支持。缺失键自动回落基础中文包（四级取值链既有语义）。**待后续**：将模板移入 `resources/` 需同步更新 AstMessages.selfCheck 的语言包完备性断言（当前仅校验 en 全键完备，新语言包接入需扩展该断言或注册豁免）。
+- **chore(repo): Agent-Ready Phase 1（P0）清障**：删停更快照文档两份（CodeWiki.md / docs/components.md——git 历史即归档，sidebar 死链同步清理）、自检计数口径收敛（三处死数字改指 run-checks.bat 权威清单）、setup-idea.bat 转义修复（\b/\r 两字符被删致 JDK 探测与资源拷贝失效）、构建产物退出索引。
+- **feat(tools): Agent-Ready Phase 1（P0）CatalogGen 生成器**：`docs/generated/`（components.json + 主题 token JSON × 2）+ 四覆盖校验 v1 + run-checks 门禁两项（208→210）；4 个零文档页组件以 docGap:true 标记（KNOWN_DOC_GAPS，待补页后恢复严格门禁）。
 
 
 ## [1.9.2] —— 2026-10-29「Backlog 收官」版本
