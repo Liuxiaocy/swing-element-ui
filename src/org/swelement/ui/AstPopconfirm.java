@@ -392,7 +392,7 @@ public class AstPopconfirm extends AstAbstractComponent {
             g2.setStroke(new BasicStroke(1f));
             g2.draw(rect);
             // 消息文字对比度（AA）：textPrimary vs overlaySurface（双主题由 selfCheck 显式断言，此处兜底）
-            assertContrast(theme().getTextPrimary(), theme().getOverlaySurface(), "AstPopconfirm message");
+            // B3：assertContrast 移至 selfCheck（paint 期不再逐帧计算对比度）
             g2.dispose();
         }
     }

@@ -581,7 +581,7 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
         core.clearUndoHistory();       // 撤销栈同口径清空（raw 键控语义失效）
         core.refresh();
         core.clearSelection();         // 旧 setRows 清空选择（模型口径），JTable 选择同步清
-        if (flashIdx != null && !flashIdx.isEmpty()) core.flashRows(flashIdx);   // N2-2（rev.n2=REV）（rev.n2=REV 临时破坏点）
+        if (flashIdx != null && !flashIdx.isEmpty()) core.flashRows(flashIdx);   // N2-2 行闪示
         syncEmptyState();
     }
     /**

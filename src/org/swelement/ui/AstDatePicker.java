@@ -1211,7 +1211,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         }
 
         @Override protected void selfCheck() {}
-        /** 快捷项尺寸（pref = max，防 BoxLayout 压缩到 max 导致文字截断）。 */
+        /** 快捷项尺寸 150×32（pref=max=min 三口径统一，防 BoxLayout 压缩截断）。 */
         @Override public Dimension getPreferredSize() { return new Dimension(150, 32); }
         @Override public Dimension getMaximumSize() { return new Dimension(150, 32); }
         @Override public Dimension getMinimumSize() { return new Dimension(150, 32); }

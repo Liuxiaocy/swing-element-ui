@@ -5,6 +5,7 @@ import org.swelement.ui.FormValueProvider;
 import java.beans.PropertyChangeListener;
 import java.beans.PropertyChangeSupport;
 import java.util.HashMap;
+import java.util.WeakHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -38,11 +39,9 @@ import java.util.Map;
  */
 public final class AstBindings {
     /** 单向绑定活跃集（Component→PropertyChangeListener），解绑用。 */
-    private static final Map<FormValueProvider, PropertyChangeListener> activeBindings =
-            new HashMap<FormValueProvider, PropertyChangeListener>();
     /** 值变更广播通道（组件 → PropertyChangeSupport；自持——不依赖 Component protected 方法）。 */
     private static final Map<FormValueProvider, PropertyChangeSupport> supports =
-            new HashMap<FormValueProvider, PropertyChangeSupport>();
+            new WeakHashMap<FormValueProvider, PropertyChangeSupport>();   // S2：弱引用防泄漏
 
     private AstBindings() {
     }
@@ -94,7 +93,17 @@ public final class AstBindings {
      * @param field 组件
      * @param l     监听器
      */
-    public static void removeValueChangeListener(FormValueProvider field, PropertyChangeListener l) {
+    /**
+     * 释放组件的全部绑定资源（S2：配合 WeakHashMap 双保险——显式释放 + GC 自动回收）。
+     *
+     * @param field 组件
+     */
+    public static void release(FormValueProvider field) {
+        if (field == null) return;
+        supports.remove(field);
+    }
+
+        public static void removeValueChangeListener(FormValueProvider field, PropertyChangeListener l) {
         PropertyChangeSupport s = supports.get(field);
         if (s != null) s.removePropertyChangeListener(l);
     }

@@ -50,6 +50,8 @@ public class AstMentions extends AstAbstractComponent {
     private int triggerStart = -1;
     /** 提及变更回调。 */
     private Consumer<List<String>> mentionListener;
+    /** setText 期间抑制 DocumentListener（S4：防双触发）。 */
+    private boolean suppressDoc = false;
     /** 已识别的提及集合。 */
     private final Set<String> mentioned = new LinkedHashSet<String>();
 
@@ -67,9 +69,9 @@ public class AstMentions extends AstAbstractComponent {
             public void run() { closePopup(); }
         });
         textArea.getDocument().addDocumentListener(new DocumentListener() {
-            @Override public void insertUpdate(DocumentEvent e) { onTextChanged(); }
-            @Override public void removeUpdate(DocumentEvent e) { onTextChanged(); }
-            @Override public void changedUpdate(DocumentEvent e) { onTextChanged(); }
+            @Override public void insertUpdate(DocumentEvent e) { if (!suppressDoc) onTextChanged(); }
+            @Override public void removeUpdate(DocumentEvent e) { if (!suppressDoc) onTextChanged(); }
+            @Override public void changedUpdate(DocumentEvent e) { if (!suppressDoc) onTextChanged(); }
         });
         installKeyBindings();
     }
@@ -140,9 +142,14 @@ public class AstMentions extends AstAbstractComponent {
      * @param t 文本
      */
     public void setText(String t) {
-        textArea.setText(t);
-        textArea.setCaretPosition(t == null ? 0 : t.length());
-        onTextChanged();
+        suppressDoc = true;
+        try {
+            textArea.setText(t);
+            textArea.setCaretPosition(t == null ? 0 : t.length());
+        } finally {
+            suppressDoc = false;
+        }
+        onTextChanged();   // suppress 后手动触发一次
     }
 
     /** 文本变更 → 检测 @ 触发。 */

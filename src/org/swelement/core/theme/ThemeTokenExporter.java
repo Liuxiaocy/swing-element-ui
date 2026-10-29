@@ -115,10 +115,55 @@ public final class ThemeTokenExporter {
         // ===== Figma Tokens data format 包裹 =====
         Map<String, Object> root = new LinkedHashMap<String, Object>();
         root.put(theme.getName(), tokens);
-        return org.swelement.framework.util.MiniJson.write(root);
+        // S3 解耦：core 不依赖 framework——手写 JSON 序列化（本类 token 均为简单字符串/Map）
+        StringBuilder sb = new StringBuilder(2048);
+        sb.append('{');
+        boolean firstTop = true;
+        for (Map.Entry<String, Object> top : root.entrySet()) {
+            if (!firstTop) sb.append(',');
+            firstTop = false;
+            writeJsonString(sb, top.getKey());
+            sb.append(':');
+            writeJsonValue(sb, top.getValue());
+        }
+        sb.append('}');
+        return sb.toString();
     }
 
-    private static String hex(Color c) {
+    /** JSON 字符串转义 + 输出。 */
+    private static void writeJsonString(StringBuilder sb, String s) {
+        sb.append('"');
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '"') sb.append("\\\""); else if (c == '\\') sb.append("\\\\");
+            else if (c < 0x20) sb.append(String.format("\\u%04x", (int) c));
+            else sb.append(c);
+        }
+        sb.append('"');
+    }
+
+    /** JSON 值递归序列化（Map/List/String）。 */
+    @SuppressWarnings("unchecked")
+    private static void writeJsonValue(StringBuilder sb, Object v) {
+        if (v instanceof Map) {
+            sb.append('{');
+            boolean first = true;
+            for (Map.Entry<String, Object> e : ((Map<String, Object>) v).entrySet()) {
+                if (!first) sb.append(',');
+                first = false;
+                writeJsonString(sb, e.getKey());
+                sb.append(':');
+                writeJsonValue(sb, e.getValue());
+            }
+            sb.append('}');
+        } else if (v instanceof String) {
+            writeJsonString(sb, (String) v);
+        } else {
+            sb.append(String.valueOf(v));
+        }
+    }
+
+        private static String hex(Color c) {
         return String.format("#%02X%02X%02X", c.getRed(), c.getGreen(), c.getBlue());
     }
 
@@ -135,21 +180,12 @@ public final class ThemeTokenExporter {
         Theme light = ThemeManager.getCurrent();
         String json = toJson(light);
         assert json != null && json.length() > 100 : "JSON 非空";
-        // MiniJson 回读验证
-        Object parsed = org.swelement.framework.util.MiniJson.parse(json);
-        @SuppressWarnings("unchecked")
-        Map<String, Object> root = (Map<String, Object>) parsed;
-        assert root.containsKey(light.getName()) : "顶层键 = 主题名";
-        @SuppressWarnings("unchecked")
-        Map<String, Object> tokens = (Map<String, Object>) root.get(light.getName());
-        @SuppressWarnings("unchecked")
-        Map<String, String> colors = (Map<String, Object>) tokens.get("color") != null
-                ? (Map<String, String>) tokens.get("color") : null;
-        assert colors != null && colors.containsKey("primary") : "色板含 primary";
-        assert colors.get("primary").startsWith("#") : "色值 #HEX 格式";
-        @SuppressWarnings("unchecked")
-        Map<String, String> spaces = (Map<String, String>) tokens.get("space");
-        assert spaces.containsKey("md") && spaces.get("md").endsWith("px") : "间距 Npx 格式";
+        // S3 解耦：不再引用 MiniJson——用字符串包含检查替代解析验证
+        assert json.contains("\"" + light.getName() + "\"") : "顶层键 = 主题名: " + light.getName();
+        assert json.contains("\"primary\"") : "色板含 primary";
+        assert json.contains("\"#") : "色值 #HEX 格式";
+        assert json.contains("\"md\"") && json.contains("px") : "间距 Npx 格式";
+        assert json.contains("\"font\"") && json.contains("\"radius\"") : "字号与圆角包含";
         // 文件往返
         File tmp = File.createTempFile("tokens", ".json");
         tmp.deleteOnExit();

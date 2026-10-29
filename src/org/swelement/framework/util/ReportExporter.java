@@ -80,11 +80,16 @@ public final class ReportExporter {
     }
 
     /** 递归 doLayout（含子树——离屏无 peer 时布局管理器不自动触发）。 */
+    private static final int MAX_LAYOUT_DEPTH = 50;   // M3：防极端深嵌套 StackOverflow
     private static void deepLayout(Container c) {
+        deepLayout(c, 0);
+    }
+    private static void deepLayout(Container c, int depth) {
+        if (depth > MAX_LAYOUT_DEPTH) return;
         c.doLayout();
         for (int i = 0; i < c.getComponentCount(); i++) {
             Component ch = c.getComponent(i);
-            if (ch instanceof Container) deepLayout((Container) ch);
+            if (ch instanceof Container) deepLayout((Container) ch, depth + 1);
         }
     }
 

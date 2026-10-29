@@ -126,6 +126,7 @@ public class AstImage extends AstAbstractComponent {
         previewDialog.setSize(owner.getWidth(), owner.getHeight());
         previewDialog.setLocationRelativeTo(owner);
         previewDialog.setVisible(true);
+        pane.requestFocusInWindow();   // M2：确保 Esc 键可达
     }
 
     /** 全屏预览画布。 */

@@ -1282,7 +1282,7 @@ public abstract class AstChart extends AstDisplayComponent {
         lastPlot = plot;
         paintPlot(g2, plot, anim.getProgress(A_ENTER), anim.getProgress(A_TWEEN));
         // F7-c：crosshair 轴指针（paintPlot 之后、zoomBand 之前——线在图元之上、滑块带之下）
-        if (crosshairEnabled && hoverCategory >= 0 && getChartData() != null) {
+        if (crosshairEnabled && hoverCategory >= 0 && isShowing() && getChartData() != null) {   // B5
             int n = getChartData().getCategoryCount();
             if (n > 0 && hoverCategory < n) {
                 org.swelement.chart.CategoryScale cs = new org.swelement.chart.CategoryScale(n);

@@ -22,3 +22,9 @@ benchmark-results.json
 tools/clean-jdk/
 out-test/
 dist/
+
+# 构建产物不入库（B2 审查修复）
+central-bundle.*
+manual-deploy/
+out26/
+target/

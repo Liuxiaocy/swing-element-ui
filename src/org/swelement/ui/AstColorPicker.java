@@ -49,6 +49,10 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
     private int tier = SIZE_DEFAULT;
     /** 预设色板。 */
     private Color[] presets = defaultPresets();
+    /** SV 面板缓存（S1 性能：仅 hue 变化时重建）。 */
+    private transient java.awt.image.BufferedImage svCache;
+    /** 缓存对应的 hue（变化时重建缓存）。 */
+    private float svCacheHue = -1;
     /** 颜色变更回调。 */
     private java.util.function.Consumer<Color> colorListener;
     /** 弹层。 */
@@ -372,16 +376,23 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
             Color hueColor = Color.getHSBColor(hue, 1f, 1f);
             // 横向：hue → white
             // 纵向：transparent → black
-            for (int x = 0; x < w; x++) {
-                float t = x / (float) w;
-                Color c1 = lerpColor(hueColor, Color.WHITE, t);
-                for (int y = 0; y < h; y++) {
-                    float ty = y / (float) h;
-                    Color c = lerpColor(c1, Color.BLACK, ty);
-                    g2.setColor(c);
-                    g2.fillRect(x, y, 1, 1);
+            // S1 性能修复：缓存为 BufferedImage（仅 hue 变化时重建），paintComponent 只 drawImage
+            if (svCache == null || svCacheHue != hue) {
+                svCache = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_RGB);
+                Graphics2D cg = svCache.createGraphics();
+                for (int x = 0; x < w; x++) {
+                    float t = x / (float) w;
+                    Color c1 = lerpColor(hueColor, Color.WHITE, t);
+                    for (int y = 0; y < h; y++) {
+                        float ty = y / (float) h;
+                        cg.setColor(lerpColor(c1, Color.BLACK, ty));
+                        cg.fillRect(x, y, 1, 1);
+                    }
                 }
+                cg.dispose();
+                svCacheHue = hue;
             }
+            g2.drawImage(svCache, 0, 0, null);
             // 拖柄环（sat 反转映射：面板左侧=sat 1，所以 cx = (1-sat)*w 使环跟随鼠标位置）
             int cx = (int) ((1f - sat) * w), cy = (int) ((1 - bri) * h);
             g2.setColor(Color.WHITE);

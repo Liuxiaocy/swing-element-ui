@@ -91,11 +91,16 @@ public enum Density {
             ThemeManager.setDensity(COMPACT);
             assert fired[0] == 0 : "同档重设应 no-op 不广播";
             ThemeManager.removeThemeChangeListener(probe);
-            // 组件级实效：AstButton 首选高随档（档位唯一来源的真实消费方）
-            org.swelement.ui.AstButton b = new org.swelement.ui.AstButton("密度探针");
-            assert b.getPreferredSize().height == 28 : "COMPACT 默认档按钮高应 28, got " + b.getPreferredSize().height;
+            // S3 解耦：用 framework 基类匿名子类测档位联动（不引用 ui 包——core 不应反向依赖 ui）
+            org.swelement.framework.AstAbstractComponent probeC = new org.swelement.framework.AstAbstractComponent() {
+                @Override protected void selfCheck() { }
+                @Override public java.awt.Dimension getPreferredSize() {
+                    return new java.awt.Dimension(100, ThemeManager.getCurrent().getControlHeight(SizeTier.DEFAULT));
+                }
+            };
+            assert probeC.getPreferredSize().height == 28 : "COMPACT 默认档应 28, got " + probeC.getPreferredSize().height;
             ThemeManager.setDensity(LARGE);
-            assert b.getPreferredSize().height == 38 : "LARGE 默认档按钮高应 38, got " + b.getPreferredSize().height;
+            assert probeC.getPreferredSize().height == 38 : "LARGE 默认档应 38, got " + probeC.getPreferredSize().height;
         } finally {
             ThemeManager.setDensity(savedDensity);
             if (!savedTheme.equals(ThemeManager.getCurrent().getName())) {
