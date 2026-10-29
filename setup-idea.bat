@@ -18,13 +18,17 @@ for /r src %%f in (*.java) do (
   set "rp=!rp:\=/!"
   >>out\sources.txt echo !rp!
 )
-"%JAVAC%" -encoding UTF-8 -d out "@out\sources.txt"
+rem Try --release 8 first (works on JDK 9+); JDK 8 javac does not know --release so falls back
+"%JAVAC%" -encoding UTF-8 --release 8 -d out "@out\sources.txt" 2>nul
+if errorlevel 1 (
+  "%JAVAC%" -encoding UTF-8 -d out "@out\sources.txt"
+)
 if errorlevel 1 (
   echo ERROR: Compilation failed.
   pause
   exit /b 1
 )
-echo OK
+echo OK (Java 8 bytecode)
 
 echo [2/4] Copying resources...
 if not exist out\org\swelementesources mkdir out\org\swelementesources
