@@ -19,6 +19,15 @@
 - 禁止：浅色背景配白色/浅色文字（如 plain 模式白字白底、disabled 浅灰字浅蓝底）
 - 每个组件的 `selfCheck()` 必须包含所有状态的对比度断言
 
+## 机器可读入口（Agent 优先读这里）
+
+- 组件目录（FQCN/分层/文档页/selfCheck 命令/截图路径）：`docs/generated/components.json`——
+  由 `tools/CatalogGen.java` 生成，`run-checks.bat` 门禁防漂移，**禁止手工编辑**；刷新：`java -cp out CatalogGen`
+- 主题 token（明/暗两份，Figma Tokens 兼容）：`docs/generated/tokens-light.json` / `tokens-dark.json`
+- 查组件用法的顺序：`components.json` 定位 → 读 `docs/components/<name>.md`（示例经真编译校验）→ 需要实现细节再读 `src/org/swelement/**`
+- 权威自检清单：`run-checks.bat`（跨平台等价入口 `python3 tools/run-checks.py`）；**不要引用任何写死的项数**
+- 历史设计/计划存档在 `docs/superpowers/`（豁免文档门禁的历史稿，非现行 API 依据）
+
 ## 工作流
 
 1. **brainstorming** — 写代码前先澄清需求，通过提问细化设计，分段展示设计方案供确认
