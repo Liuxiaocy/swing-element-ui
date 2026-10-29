@@ -87,14 +87,15 @@ public final class CatalogGen {
         // docs/ 全树零提及；api-checklist「低频/基础待补」在列。
         "org.swelement.ui.AstStyledLabel",
         // —— 布局族 7 件：api-checklist「布局族（缺用户侧布局文档）」整族在列；
-        // 体系设计稿在 docs/superpowers/specs/2026-09-21-layout-system-design.md（过程稿，不校验）。
-        "org.swelement.ui.AstRow",          // getting-started.md/crudpage.md 仅实景引用
-        "org.swelement.ui.AstColumn",       // getting-started.md 仅实景引用
-        "org.swelement.ui.AstGrid",         // crudpage/kpiboard 等页仅实景引用
-        "org.swelement.ui.AstPanel",        // docs/ 全树零提及
+        // 体系设计稿在 docs/superpowers/specs/2026-09-21-layout-system-design.md（过程稿，不校验）；
+        // migration-guide.md:20 的家族提及属迁移实景引用，非组件文档。
+        "org.swelement.ui.AstRow",          // getting-started/crudpage/migration-guide 仅实景引用
+        "org.swelement.ui.AstColumn",       // getting-started/migration-guide 仅实景引用
+        "org.swelement.ui.AstGrid",         // crudpage/kpiboard 等页及 migration-guide 仅实景引用
+        "org.swelement.ui.AstPanel",        // docs/ 全树零提及（全树复核 2026-10-29）
         "org.swelement.ui.AstSection",      // formlist/spcanalysispage 等页仅实景引用（SectionCard 属组合层另一件）
         "org.swelement.ui.AstSplit",        // masterview/shellpage 等页仅实景引用
-        "org.swelement.ui.AstSpace",        // docs/ 全树零提及
+        "org.swelement.ui.AstSpace",        // 仅 migration-guide.md:20 实景引用（Row/Column/Grid 家族并列提及）
         // —— Table 内部件 4 件：规格经 table.md（旗舰页）/getting-started.md 覆盖；
         //    AstTableColumn 亦未入 run-checks.bat 清单（内部件不单列）。
         "org.swelement.ui.AstTableCore",
@@ -153,7 +154,11 @@ public final class CatalogGen {
 
     /** 组件目录：ui/composite 两层的 Ast* 类（EXCLUDED 除外），键为 fqcn（TreeMap 保证字典序稳定）。 */
     static String buildComponentsJson(List<String> errors) throws IOException {
-        String bat = readFileIfExists(CHECKS_BAT);
+        return buildComponentsJson(readFileIfExists(CHECKS_BAT), errors);
+    }
+
+    /** 同上，bat 清单文本可注入（selfCheck 反向验证用）。 */
+    static String buildComponentsJson(String bat, List<String> errors) throws IOException {
         Map<String, Object> catalog = new TreeMap<String, Object>();
         int total = 0;
         for (String layer : LAYERS) {
@@ -188,7 +193,7 @@ public final class CatalogGen {
                 }
                 String batKey = SELF_CHECK_BAT_ALIAS.containsKey(fqcn)
                         ? SELF_CHECK_BAT_ALIAS.get(fqcn) : fqcn;
-                if (bat == null || !bat.contains(batKey)) {
+                if (!batLists(bat, batKey)) {
                     errors.add(fqcn + " 的 selfCheck 未入 run-checks.bat 清单");
                 }
                 Map<String, Object> m = new LinkedHashMap<String, Object>();
@@ -208,6 +213,22 @@ public final class CatalogGen {
         root.put("count", total);
         root.put("components", catalog);
         return MiniJson.write(root);
+    }
+
+    /**
+     * bat 清单命中判定：**行内 token 精确匹配**——某行按空白切分后存在与 fqcn 完全相等
+     * 的 token 才算命中。禁止子串 contains：收录集中存在同层前缀对（AstProgress/AstProgressOverlay、
+     * AstInput/AstInputNumber、AstMessage/AstMessageBox、AstCalendar/AstCalendarHeatmap、
+     * AstTree/AstTreeSelect），子串匹配会让较长者的清单行给较短者静默放行。
+     */
+    private static boolean batLists(String bat, String fqcn) {
+        if (bat == null) return false;
+        for (String line : bat.split("\\r?\\n")) {
+            for (String tok : line.trim().split("\\s+")) {
+                if (tok.equals(fqcn)) return true;
+            }
+        }
+        return false;
     }
 
     /** 截图引用：docs/screenshots/ 下以组件 docName 开头的 png（列表有序，可空）。 */
@@ -251,12 +272,28 @@ public final class CatalogGen {
         String b = buildComponentsJson(errs2);
         assert a.equals(b) : "两次生成结果必须逐字节一致（确定性）";
         assert errs1.equals(errs2) : "两次校验结论必须一致";
+        assert errs1.isEmpty() : "四覆盖校验当前应当全绿（否则收录口径或 bat 清单发生漂移）";
         assert a.contains("\"schemaVersion\":1") : "schemaVersion 字段必须在";
         assert a.contains("org.swelement.ui.AstButton") : "AstButton 必须在目录中";
         assert a.contains("org.swelement.composite.AstCrudPage") : "AstCrudPage 必须在目录中";
         assert a.contains("org.swelement.ui.AstSankey") : "AstSankey（DOC_ALIAS→sankeychart.md）必须在目录中";
         assert a.contains("\"docGap\":true") : "已知文档缺口必须带 docGap 标记";
         assert !a.contains("org.swelement.ui.AstListPage\"") : "弃用薄别名 ui.AstListPage 不得收录";
+
+        // 反向验证（bat 行内 token 精确匹配必须真实抓漏）：从内存中的 bat 文本删掉
+        // AstProgress 的清单行后，其校验必须立即失败——且 AstProgressOverlay 的清单行
+        // 仍在，若退化为子串匹配，该行会替 AstProgress 静默放行，本断言即红。
+        String bat = readFileIfExists(CHECKS_BAT);
+        assert bat != null : "run-checks.bat 必须存在";
+        StringBuilder mutated = new StringBuilder();
+        for (String line : bat.split("\\r?\\n", -1)) {
+            if (!batLists(line, "org.swelement.ui.AstProgress")) mutated.append(line).append('\n');
+        }
+        List<String> errs3 = new ArrayList<String>();
+        buildComponentsJson(mutated.toString(), errs3);
+        assert errs3.size() == 1
+                && errs3.get(0).contains("org.swelement.ui.AstProgress 的 selfCheck 未入")
+                : "删掉 AstProgress 清单行后必须恰好该项校验失败，实际：" + errs3;
         System.out.println("CatalogGen selfCheck OK");
     }
 }
