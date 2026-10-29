@@ -506,6 +506,12 @@ if %ERRORLEVEL% NEQ 0 ( echo DocSnippetCheck compile FAILED & exit /b 1 )
 "%JRUN%" -cp out DocSnippetCheck .
 if %ERRORLEVEL% NEQ 0 ( echo Docs consistency FAILED & exit /b 1 )
 
+echo --- CatalogGen catalog sync (docs/generated) ---
+"%JAVAC%" -encoding UTF-8 -cp out -d out tools\CatalogGen.java
+if %ERRORLEVEL% NEQ 0 ( echo CatalogGen compile FAILED & exit /b 1 )
+"%JRUN%" -cp out CatalogGen --verify
+if %ERRORLEVEL% NEQ 0 ( echo CatalogGen verify FAILED & exit /b 1 )
+
 echo --- Sample code signature check ---
 "%JRUN%" -cp out org.swelement.demo.SampleCodeCheck
 if %ERRORLEVEL% NEQ 0 ( echo SampleCodeCheck FAILED & exit /b 1 )
