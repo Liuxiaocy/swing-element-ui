@@ -6,6 +6,7 @@ import org.swelement.core.Easing;
 import org.swelement.core.PopupPositioner;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstAbstractComponent;
+import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.*;
 import javax.swing.ScrollPaneConstants;
@@ -1067,7 +1068,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
                 in.dispatchEvent(new java.awt.event.MouseEvent(in, java.awt.event.MouseEvent.MOUSE_ENTERED,
                         System.currentTimeMillis(), 0, 10, 10, 0, false));
             });
-            Thread.sleep(300);
+            AwaitUtil.edtAwait(() -> !in.anim.get("clear").isRunning() && in.anim.getProgress("clear") > 0.99f, 3000, "input clear button revealed (hover settled, syncClear done)");
             SwingUtilities.invokeAndWait(() -> clearBtnClickForTest(in));
             Thread.sleep(50);
         } catch (Throwable t) { err[0] = t; }
