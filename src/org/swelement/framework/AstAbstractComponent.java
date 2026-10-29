@@ -37,6 +37,17 @@ public abstract class AstAbstractComponent extends JComponent
     protected final AnimationManager anim;
 
     /**
+     * 获取动画通道进度（公共访问器——跨包测试/组合件访问 anim 用。
+     * IDEA 编译器对 protected 跨实例访问比 javac 严格，公共访问器根治病灶）。
+     *
+     * @param channel 通道名
+     * @return 进度（0..1；未注册通道返回 0）
+     */
+    public float getAnimationProgress(String channel) {
+        return anim.getProgress(channel);
+    }
+
+    /**
      * 构造方法：初始化动画管理器、设置不透明、注册主题监听、调用初始化钩子。
      * <p>
      * 构造期注册保证"尚未入层的组件"也跟随主题切换（AstTable 等缓存 Swing 子组件
