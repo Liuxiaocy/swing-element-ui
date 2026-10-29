@@ -136,7 +136,6 @@
 
 - **工程文档**
   - [Accessibility Audit](accessibility-audit.md)
-  - [Components](components.md)
   - [Decision Log](decision-log.md)
   - [Enterprise Readiness Assessment](enterprise-readiness-assessment.md)
   - [Migration Guide](migration-guide.md)
