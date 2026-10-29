@@ -120,7 +120,7 @@ Dialog · Drawer · Message · Notification · MessageBox · Popconfirm · Popov
 
 ```
 build.bat           # 编译 + 全部组件自检
-run-checks.bat      # 208 项门禁（自检 + JUnit + 文档一致性）
+run-checks.bat      # 全量组件自检（项数以 run-checks.bat 清单为准，含文档-代码一致性校验）
 all-gates.bat       # 三链一次调用（build + checks + tests）
 run-visual.bat      # 视觉回归基线（同机跨版本像素漂移）
 ```
