@@ -6,6 +6,7 @@ import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstContainerComponent;
 import org.swelement.framework.AstInteractiveComponent;
 import org.swelement.framework.util.AstMessages;
+import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -1543,7 +1544,7 @@ public class AstForm extends AstContainerComponent {
             if (fw[0] != null) fw[0].dispose();
             throw new RuntimeException(e2[0]);
         }
-        try { Thread.sleep(500); } catch (Throwable ignore) {}   // 主线程 sleep：让 200ms 动画跑完
+        AwaitUtil.edtAwait(() -> !fr[0].fields.isEmpty() && fr[0].fields.get(0).errorLabel.isVisible() && fr[0].fields.get(0).errorLabel.getHeight() > 8, 3000, "form error row visible with height");
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {
                 // 字段区已迁入 fieldsGrid（AstGrid）：直接子组件不再含 FormField，改按 fields 列表定位
