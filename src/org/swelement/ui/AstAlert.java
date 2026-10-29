@@ -5,6 +5,7 @@ import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
 import org.swelement.core.theme.Theme;
 import org.swelement.framework.AstContainerComponent;
+import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.*;
 import java.awt.*;
@@ -501,7 +502,7 @@ public class AstAlert extends AstContainerComponent {
                 a.setSize(360, 56);
                 a.close(() -> closed[0] = true);
             });
-            Thread.sleep(400);
+            AwaitUtil.edtAwait(() -> closed[0], 3000, "alert onClosed fired after close animation");
         } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
         assert closed[0] : "onClosed callback should fire after close animation";
@@ -517,7 +518,7 @@ public class AstAlert extends AstContainerComponent {
                 : "长描述应为 2 行固定高度, 实际=" + longA.getPreferredSize().height;
         final Throwable[] err2 = {null};
         try {
-            Thread.sleep(350); // 等待入场动画完成，确保绘制时 alpha > 0
+            AwaitUtil.edtAwait(() -> longA.anim.getProgress("in") > 0.99f, 3000, "long alert entrance animation done");
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 longA.setSize(longA.getPreferredSize());
                 java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(longA.getWidth(), longA.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
