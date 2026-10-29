@@ -377,7 +377,7 @@ public class AstPopconfirm extends AstAbstractComponent {
         /** 首选尺寸 = BorderLayout 聚合 + 最小宽 180（Element popconfirm 紧凑形态）。 */
         @Override public Dimension getPreferredSize() {
             Dimension d = super.getPreferredSize();
-            return new Dimension(Math.max(d.width, 180), d.height);
+            return new Dimension(Math.max(d.width, 280), d.height);
         }
 
         /** 自定义绘制：overlaySurface 底圆角矩形（light 0xFFFFFF；dark 0x262727 与窗口底分层）

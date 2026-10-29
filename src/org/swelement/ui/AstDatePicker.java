@@ -1181,6 +1181,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
          */
         ShortcutPanel() {
             setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
+            setBorder(javax.swing.BorderFactory.createEmptyBorder(4, 4, 4, 4));
             setOpaque(false);
             for (final DateShortcut sc : shortcuts) add(new ShortcutItem(sc));
         }
@@ -1211,7 +1212,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
 
         @Override protected void selfCheck() {}
         /** 宽 96 / 行高 28（Element 快捷列紧凑口径；metrics 字面量，非间距栅格）。 */
-        @Override public Dimension getPreferredSize() { return new Dimension(96, 28); }
+        @Override public Dimension getPreferredSize() { return new Dimension(130, 30); }
         @Override public Dimension getMaximumSize() { return new Dimension(96, 28); }
 
         /** 绘制：左对齐文字（textRegular；hover → todayInk——primary 对面板底 AA 派生，与今日格同源）。 */

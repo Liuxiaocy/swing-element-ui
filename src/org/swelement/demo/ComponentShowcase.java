@@ -1057,6 +1057,7 @@ public class ComponentShowcase {
                 "ctrl k", new Runnable() { public void run() { navigate("AstCommandPalette"); } });
         frame.add(sharedPalette);
         frame.setContentPane(buildRoot());
+        frame.add(sharedPalette);
         frame.setSize(1200, 760);
         frame.setLocationRelativeTo(null);
         frame.setVisible(true);
@@ -5774,7 +5775,7 @@ public class ComponentShowcase {
         javax.swing.JScrollPane sp = new javax.swing.JScrollPane(editor);
         sp.setPreferredSize(new java.awt.Dimension(480, 180));
         p.add(section(AstMessages.get("demo.llmform.section"),
-                top, row(null, sp), row(null, fixed(host, 480, 220)),
+                top, row(null, sp), row(null, fixed(host, 480, 300)),
                 row(null, lbl(AstMessages.get("demo.llmform.hint")))
         ));
         return p;
@@ -6588,14 +6589,16 @@ public class ComponentShowcase {
         lazyTree.setChildLoader(new AstTree.ChildLoader() {
             /** 模拟异步装载：300ms 后两产线。 */
             public void loadChildren(final AstTree.TreeNode node, final java.util.function.Consumer<java.util.List<AstTree.TreeNode>> result) {
-                new javax.swing.Timer(300, new java.awt.event.ActionListener() {
+                final javax.swing.Timer[] holder = new javax.swing.Timer[1];
+                holder[0] = new javax.swing.Timer(300, new java.awt.event.ActionListener() {
                     /** 到期投递子节点（EDT）。 */
                     public void actionPerformed(java.awt.event.ActionEvent e) {
                         java.util.List<AstTree.TreeNode> cs = new java.util.ArrayList<AstTree.TreeNode>();
                         cs.add(new AstTree.TreeNode("产线A1")); cs.add(new AstTree.TreeNode("产线A2"));
                         result.accept(cs);
                     }
-                }) {{ setRepeats(false); start(); }};
+                });
+                holder[0].setRepeats(false); holder[0].start();
             }
         });
         p.add(section(AstMessages.get("demo.tree.lazy-section"),

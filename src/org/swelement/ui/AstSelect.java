@@ -1214,7 +1214,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         }
         optionList.setPreferredSize(new Dimension(Math.max(180, getWidth()), total));
         optionScroll.setPreferredSize(new Dimension(Math.max(180, getWidth()),
-                Math.min(total, MAX_VISIBLE_ROWS * ROW_H)));
+                Math.max(ROW_H * 3, Math.min(total, MAX_VISIBLE_ROWS * ROW_H))));
         // 滚动位策略（审查 Fix Round 1）：默认回顶——筛选变更后 entries 总高可能小于原滚动位
         // （视口 y 越界 → 空白弹层），与 Element filterable 语义一致；preserveScroll 时保留
         // 浏览位置并钳制到合法范围。setViewPosition 触发视口 ChangeListener → layoutWindow。

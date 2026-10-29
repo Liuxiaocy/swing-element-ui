@@ -41,7 +41,7 @@ import java.awt.event.AdjustmentListener;
  */
 public class AstBacktop extends AstFloatButton {
     /** 默认浮现阈值（px）——Element visibility-height 同款。 */
-    public static final int DEFAULT_VISIBILITY_HEIGHT = 400;
+    public static final int DEFAULT_VISIBILITY_HEIGHT = 120;
 
     /** 绑定的滚动容器（null = 未绑定）。 */
     private JScrollPane bound;

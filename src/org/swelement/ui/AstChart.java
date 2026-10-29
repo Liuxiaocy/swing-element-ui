@@ -1287,7 +1287,7 @@ public abstract class AstChart extends AstDisplayComponent {
             if (n > 0 && hoverCategory < n) {
                 org.swelement.chart.CategoryScale cs = new org.swelement.chart.CategoryScale(n);
                 int cx = (int) (plot.x + cs.bandCenter(hoverCategory) * plot.width);
-                g2.setColor(theme().getTextSecondary());
+                g2.setColor(theme().getPrimaryTextDeep());
                 g2.setStroke(CROSSHAIR_STROKE);
                 g2.drawLine(cx, plot.y, cx, plot.y + plot.height);
                 g2.setStroke(new java.awt.BasicStroke(1f));

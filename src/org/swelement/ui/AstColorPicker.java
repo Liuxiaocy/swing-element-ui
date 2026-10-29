@@ -218,12 +218,12 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
             public void actionPerformed(java.awt.event.ActionEvent e) { applyHex(); }
         });
         // 预设行
-        JPanel presetRow = new JPanel(new FlowLayout(FlowLayout.LEFT, sm, 0));
+        JPanel presetRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
         presetRow.setOpaque(false);
         presetRow.setBounds(sm, sm + svH + sm + hueH + sm + hexH + sm, w - 2 * sm, presetH);
         for (final Color pc : presets) {
             JPanel sw = new JPanel();
-            sw.setPreferredSize(new Dimension(18, 18));
+            sw.setPreferredSize(new Dimension(14, 14));
             sw.setBackground(pc);
             sw.setBorder(BorderFactory.createLineBorder(theme().getBorderBase()));
             sw.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
@@ -252,7 +252,7 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
     /** SV 面板拖动 → 更新 sat/bri。 */
     private void onSVDrag(int x, int y) {
         int w = svPanel.getWidth(), h = svPanel.getHeight();
-        sat = clamp01(x / (float) w);
+        sat = clamp01(1f - x / (float) w);
         bri = clamp01(1f - y / (float) h);
         Color c = Color.getHSBColor(hue, sat, bri);
         this.color = c;

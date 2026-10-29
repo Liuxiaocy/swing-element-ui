@@ -2246,7 +2246,8 @@ class AstTableCore extends JComponent {
                 else if (stripe && viewRow % 2 == 1) base = fillBase();
                 else base = fillBlank();
             }
-            return ElementTheme.lerp(base, th().getPrimaryFillTint(), 0.9f * ff);
+            Color flashTarget = new Color(th().getPrimary().getRed(), th().getPrimary().getGreen(), th().getPrimary().getBlue(), 80);
+            return ElementTheme.composite(flashTarget, ElementTheme.lerp(base, th().getPrimaryFillTint(), ff));
         }
         if (bridge.isExpandedRow(mr)) return fillBase();
         int raw = bridge.rawRowOf(mr);
