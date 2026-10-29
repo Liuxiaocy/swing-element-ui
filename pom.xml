@@ -65,6 +65,16 @@
              「程序包org.junit不存在」的结构性根源：非标准布局的模块映射不可靠）。 -->
         <sourceDirectory>src</sourceDirectory>
         <testSourceDirectory>test/java</testSourceDirectory>
+        <!-- i18n properties 从 src/ 内嵌位置自动拷贝到输出目录（IDEA/Maven 均生效——
+             此前仅 build.bat 手动 cp，IDEA 编译时资源缺失导致 demo 空白） -->
+        <resources>
+            <resource>
+                <directory>src</directory>
+                <includes>
+                    <include>**/*.properties</include>
+                </includes>
+            </resource>
+        </resources>
         <!-- 编译输出统一到 out/：与 build.bat / run-checks.bat / README 的 `-cp out` 完全一致。
              否则 IDEA 以 Maven 模块导入时模块输出默认是 target/classes（空目录），
              运行 Demo 会报「找不到或无法加载主类」。 -->
