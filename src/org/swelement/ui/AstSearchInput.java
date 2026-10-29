@@ -2,6 +2,7 @@ package org.swelement.ui;
 
 import org.swelement.framework.AstAbstractComponent;
 import org.swelement.framework.util.AstMessages;
+import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.*;
 import java.awt.BorderLayout;
@@ -254,7 +255,7 @@ public class AstSearchInput extends AstAbstractComponent {
         lv.setLiveSearchEnabled(true);
         lv.setText("ab");                   // setText 经 document → 去抖窗口内连续两次
         lv.setText("abc");
-        try { Thread.sleep(320); } catch (InterruptedException ignore) {}
+        AwaitUtil.edtAwait(() -> lvGot.size() == 1 && "abc".equals(lvGot.get(0)), 3000, "debounce delivered last text");
         assert lvGot.size() == 1 && "abc".equals(lvGot.get(0))
                 : "去抖应只触发末次文本, got " + lvGot;
 
