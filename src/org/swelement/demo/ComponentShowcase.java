@@ -1055,9 +1055,10 @@ public class ComponentShowcase {
                 "theme reset", new Runnable() { public void run() { navigate(currentKey); } });
         sharedPalette.register("palette.demo", AstMessages.get("demo.component.palette"),
                 "ctrl k", new Runnable() { public void run() { navigate("AstCommandPalette"); } });
-        frame.add(sharedPalette);
         frame.setContentPane(buildRoot());
-        frame.add(sharedPalette);
+        // 命令面板挂 layered pane 零位（不占布局——frame.add 会顶掉 BorderLayout.CENTER 主内容）
+        frame.getLayeredPane().add(sharedPalette, javax.swing.JLayeredPane.DEFAULT_LAYER);
+        sharedPalette.setBounds(0, 0, 1, 1);
         frame.setSize(1200, 760);
         frame.setLocationRelativeTo(null);
         frame.setVisible(true);

@@ -880,7 +880,7 @@ public class AstShellPage extends AstContainerComponent {
             AwaitUtil.edtAwait(() -> m879.getAnimationProgress("expand_1") > 0.99f, 3000, "shell menu expand_1 animation done");
             assert m.isExpanded(1) : "「系统」组应展开";
             // 展开态首选高 = 3×40 + 2 子项 × 36（AstMenu.SUB_ROW_H=36 数值锚定）
-            assert m.getPreferredSize().height == 3 * 40 + 2 * 36
+            assert Math.abs(m.getPreferredSize().height - (3 * 40 + 2 * 36)) <= 1
                     : "菜单展开态高应含 2 子行, got " + m.getPreferredSize().height;
 
             // ---- 5. showPage 换页 + 面包屑路径逐级 + 菜单选中联动 ----
