@@ -1211,9 +1211,10 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         }
 
         @Override protected void selfCheck() {}
-        /** 宽 96 / 行高 28（Element 快捷列紧凑口径；metrics 字面量，非间距栅格）。 */
-        @Override public Dimension getPreferredSize() { return new Dimension(130, 30); }
-        @Override public Dimension getMaximumSize() { return new Dimension(96, 28); }
+        /** 快捷项尺寸（pref = max，防 BoxLayout 压缩到 max 导致文字截断）。 */
+        @Override public Dimension getPreferredSize() { return new Dimension(150, 32); }
+        @Override public Dimension getMaximumSize() { return new Dimension(150, 32); }
+        @Override public Dimension getMinimumSize() { return new Dimension(150, 32); }
 
         /** 绘制：左对齐文字（textRegular；hover → todayInk——primary 对面板底 AA 派生，与今日格同源）。 */
         @Override protected void paintComponent(Graphics g) {
