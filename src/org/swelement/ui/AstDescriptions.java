@@ -5,6 +5,7 @@ import org.swelement.core.theme.SizeTier;
 import org.swelement.core.theme.Space;
 import org.swelement.framework.AstDisplayComponent;
 import org.swelement.framework.util.AstMessages;
+import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.JFrame;
 import javax.swing.JLayeredPane;
@@ -848,7 +849,7 @@ public class AstDescriptions extends AstDisplayComponent {
             }});
         } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
-        try { Thread.sleep(AstTooltip.effectiveShowDelay() + 150); } catch (InterruptedException ignore) {}
+        AwaitUtil.edtAwait(() -> { JLayeredPane lp0 = jfHolder[0].getLayeredPane(); for (int i = 0; i < lp0.getComponentCount(); i++) { if (lp0.getComponent(i) instanceof AnimatedPopup) return true; } return false; }, 3000, "descriptions tooltip mounted after dwell");
         try {
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 try {
@@ -903,7 +904,7 @@ public class AstDescriptions extends AstDisplayComponent {
             }});
         } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
-        try { Thread.sleep(AstTooltip.effectiveShowDelay() + 150); } catch (InterruptedException ignore) {}
+        try { Thread.sleep(AstTooltip.effectiveShowDelay() + 150); } catch (InterruptedException ignore) { }   // 负向：停驻到期后的"不弹"验证窗口
         try {
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 try {
