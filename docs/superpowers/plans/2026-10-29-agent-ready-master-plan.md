@@ -88,6 +88,14 @@
 - **验收门禁矩阵**：Phase 1 = all-gates + `CatalogGen --verify` + git 索引干净；Phase 2 = all-gates + `--single` 秒级回路演示 + agent 类进 `--discover`；Phase 3 = all-gates + MCP 工具面本地联调记录 + Showcase 拆分后全门禁绿 + 渲染冒烟上线；Phase 4 = all-gates + 「schema→校验→渲染 PNG→SchemaRunner 开窗」端到端演示 + 新文档进 DocSnippetCheck
 - **发版**：全部阶段完成后随下次版本发布（agent 包随 jar 首次面世；发版前跑 `mvn -Papi-diff compile`）
 
+## 四点五、Phase 1 终审遗留（转入 Phase 2+）
+
+- ① 4 个零文档组件补页（autocomplete/searchinput/circularprogress/segmented），补齐后将 tools/CatalogGen.java 的 KNOWN_DOC_GAPS 对应项移除——注意 --selfcheck 有 `docGap:true` 存在性断言，最后一项移除时该断言会红，属预期的强制人工介入；
+- ② api-checklist.md 台账漂移（中频待补含已补页组件、SearchInput 未登记）；
+- ③ bin/、build/ 是否补 .gitignore 的决策（现仅 *.class 覆盖 bin/，非 class 产物会显 untracked）；
+- ④ run-checks.bat 新门禁项（[209][210]）的 javac 行补 `|| set /a FAILED+=1`（现为静默失败，继承 DocSnippetCheck 模式）；
+- ⑤ all-gates.bat 头部中文 rem 被 cmd 误切 3 行噪声（改英文注释或前置 chcp 65001）。
+
 ## 五、阶段范围与计划文件索引
 
 | 阶段 | 范围（需求点） | 详细计划 |
