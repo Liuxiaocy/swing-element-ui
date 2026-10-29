@@ -14,7 +14,7 @@ Maven 坐标（**已发布到 Maven Central**）：
 <dependency>
     <groupId>io.github.Liuxiaocy</groupId>
     <artifactId>swing-element-ui</artifactId>
-    <version>1.9.1</version>
+    <version>1.9.2</version>
 </dependency>
 ```
 

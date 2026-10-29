@@ -1,4 +1,10 @@
 ## [未发布]
+
+## [1.9.2] —— 2026-10-29「Backlog 收官」版本
+
+在 1.9.1 的基础上（Backlog 六批）：**F7-c crosshair 下沉基类**（柱状图默认开）；**Q4 性能基线入 CI**（每日定时跑基准，2× 阈值告警）；**A4 巨类拆分试点**（TableCellConverter 范式确立）；**N4 ReportExporter 无头报表**（深布局 + 滚动展开 + PNG 导出）；**Q3-b JaCoCo 覆盖率**（mvn test -Pcoverage）；**F8 AstMentions 提及输入**（@ 触发 + 键盘/鼠标选择 + 回调）。门禁 208 项全绿；文档 129 篇；无 BREAKING。
+
+
 - **feat(ui): AstMentions 提及输入（F8）**：`@` 触发弹人选列表——键入实时过滤（contains，大小写不敏感）；↑/↓/Enter/Esc 键盘导航；选中替换 `@xx`→`@全名 `（含尾空格）；鼠标点击同径。`addMentionListener` 提及变更回调 + `getMentioned()` 当前名单。JTextArea 基座（多行换行）。selfCheck：IAE/触发检测/过滤/Enter 选中替换/回调名单/@空格不触发。mentions.md（129 篇）+ README 行。i18n 批 77（1 键四源）。门禁 207→208。
 
 - **refactor(ui): A4 试点——AstTableCore 类型转换提取到 TableCellConverter**：`convertEditorValue`（73 行纯静态函数、零实例依赖——编辑器提交 + 粘贴校验 Ruling-2 单一来源）从 AstTableCore 提取到独立 `TableCellConverter` 类；AstTableCore 保留同名委托（调用方零改动）。AstTableCore 减少 ~70 行。A4"触碰即拆"范式确立：①识别内聚自包含块 → ②提取到独立类 → ③原类保留委托。全链 ALL PASSED。
