@@ -382,8 +382,8 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
                     g2.fillRect(x, y, 1, 1);
                 }
             }
-            // 拖柄环
-            int cx = (int) (sat * w), cy = (int) ((1 - bri) * h);
+            // 拖柄环（sat 反转映射：面板左侧=sat 1，所以 cx = (1-sat)*w 使环跟随鼠标位置）
+            int cx = (int) ((1f - sat) * w), cy = (int) ((1 - bri) * h);
             g2.setColor(Color.WHITE);
             g2.setStroke(new BasicStroke(2f));
             g2.drawOval(cx - 6, cy - 6, 12, 12);
