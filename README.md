@@ -37,6 +37,10 @@ SwingUtilities.invokeLater(() -> {
 
 更多见[入门指南](docs/framework/getting-started.md)。版本升级与从 Element UI（Web）迁移见[迁移指南](docs/migration-guide.md)。
 
+## 新电脑首次使用
+
+
+
 ## 构建
 
 ```
