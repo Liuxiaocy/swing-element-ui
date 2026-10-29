@@ -1,0 +1,66 @@
+# 第 4 章：表单族实战
+
+> ⏱ 30 分钟 · 先修：第 3 章
+
+## 这章你将学到
+
+- AstForm 校验规则（同步 + 异步 + 跨字段）
+- DynamicForm JSON Schema 动态表单
+- LLM 一句话生成企业表单
+
+---
+
+## 4.1 AstForm 基础
+
+```java
+AstForm form = new AstForm();
+form.addField("设备编号", new AstInput("WO-2609-021"));
+form.addField("产线", new AstSelect<>());
+form.addRule("设备编号", AstForm.ValidationRule.required());
+form.addRule("设备编号", AstForm.ValidationRule.regex("WO-\d{4}-\d{3}", "格式：WO-XXXX-XXX"));
+```
+
+## 4.2 异步校验
+
+```java
+form.addAsyncRule("设备编号", value -> {
+    // 后台线程——查数据库 / 调 API
+    return !dao.exists(value);   // false = 校验失败（编号已存在）
+});
+form.validateFormAsync(result -> {
+    if (result) submit();
+});
+```
+
+## 4.3 DynamicForm JSON Schema
+
+```java
+String json = "{\"fields\":[{\"label\":\"设备编号\",\"type\":\"TEXT\",\"required\":true},"
+    + "{\"label\":\"产线\",\"type\":\"SELECT\",\"options\":[\"一线\",\"二线\"]}]}";
+
+List<String> errs = DynamicFormSchema.validate(json);
+if (errs.isEmpty()) {
+    AstDynamicForm form = new AstDynamicForm();
+    for (FieldSpec s : DynamicFormSchema.fromJson(json)) form.addFieldSpec(s);
+    form.build();
+}
+```
+
+## 4.4 LLM 生成表单
+
+给 LLM 发 `DynamicFormSchema.SCHEMA_DOC` 作为 prompt 模板，模型返回 JSON → 校验 → 渲染。
+
+```java
+String llmOutput = callYourLLM("生成 CNC 设备班前点检表单...");
+List<String> errs = DynamicFormSchema.validate(llmOutput);
+if (errs.isEmpty()) {
+    // 渲染表单
+}
+// else 把 errs 回喂给 LLM 让它自纠
+```
+
+---
+
+## 下一章
+
+→ [第 5 章：表格与数据](05-data-table.md)

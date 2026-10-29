@@ -38,6 +38,10 @@ SwingUtilities.invokeLater(() -> {
 | **暗色模式** | 内置 + 切换过渡动画 |
 | **i18n** | 中英双语、已渲染组件自动刷新 |
 
+## 📚 新手从这里开始
+
+> [→ 打开教程目录](tutorial/README.md)——12 章渐进式学习路径，从入门到扩展
+
 ## 文档导航
 
 - [组件文档](components/README.md)——111 篇，每件含 API 表 + 可编译示例
