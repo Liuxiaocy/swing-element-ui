@@ -19,7 +19,10 @@ import org.swelement.framework.util.MiniJson;
  *  Exception/AssertionError/FAILED 的行（前 20 条，已 trim，供失败回喂）；hint 为
  *  components.json 里该组件的文档页路径（可选，缺失为 null）。
  *  三态均有定义：绿（ok:true + exitCode:0）、红（ok:false + 非零 exitCode + failures）、
- *  超时（ok:false + error:TIMEOUT，进程被 destroyForcibly）。 */
+ *  超时（ok:false + error:TIMEOUT，进程被 finally destroyForcibly）。
+ *  <p>超时可达性（P2-2.1）：stdout 消费在后台守护线程——子进程若悬挂且不关流，
+ *  主线程 readLine 会永久阻塞、waitFor(timeout) 永不可达；读流转后台后主线程
+ *  waitFor(timeoutMs) 主导超时，finally 无条件 destroyForcibly（对已退出进程为 no-op）。 */
 public final class UiVerifyTool {
     private static final long TIMEOUT_MS = 120_000L;
 
@@ -29,7 +32,14 @@ public final class UiVerifyTool {
             System.err.println("usage: UiVerifyTool <FQCN> [--java <path>] | --selfcheck");
             System.exit(2);
         }
-        String override = flagValue(args, "--java");
+        String override;
+        try {
+            override = flagValue(args, "--java");
+        } catch (IllegalArgumentException e) {   // --java 悬挂值（末位无值）→ usage 提示
+            System.err.println(e.getMessage());
+            System.exit(2);
+            return;
+        }
         System.out.println(MiniJson.write(verify(args[0], override != null ? override : defaultJava())));
     }
 
@@ -60,13 +70,20 @@ public final class UiVerifyTool {
     }
 
     public static Map<String, Object> verify(String fqcn, String javaCmd) {
+        return verify(fqcn, javaCmd, TIMEOUT_MS);
+    }
+
+    /** 三参形态：timeoutMs 可注入短超时（selfCheck 的 TIMEOUT 回归用；生产入口恒
+     *  {@link #TIMEOUT_MS}）。 */
+    static Map<String, Object> verify(String fqcn, String javaCmd, long timeoutMs) {
         Map<String, Object> r = new LinkedHashMap<String, Object>();
         r.put("fqcn", fqcn);
         r.put("java", javaCmd);
         long t0 = System.currentTimeMillis();
-        List<String> failures = new ArrayList<String>();
+        final List<String> failures = new ArrayList<String>();
         Integer exitCode = null;
         String error = null;
+        Process p = null;
         try {
             // 子进程流强制 UTF-8：中文 Windows 下重定向流默认 GBK，父进程按 UTF-8 读会把
             // 断言消息里的中文回喂成乱码（H4 实证）。用 sun.* 形态——JDK8 引入、JEP 400
@@ -75,30 +92,45 @@ public final class UiVerifyTool {
             ProcessBuilder pb = new ProcessBuilder(javaCmd, "-ea",
                     "-Dsun.stdout.encoding=UTF-8", "-Dsun.stderr.encoding=UTF-8", "-cp", "out", fqcn);
             pb.redirectErrorStream(true);
-            Process p = pb.start();
-            BufferedReader in = new BufferedReader(
+            p = pb.start();
+            // stdout 消费转后台守护线程：主线程 readLine 会被「子进程悬挂且不关流」
+            // 卡死（waitFor 永不可达）——线程化后超时判定归还给主线程 waitFor
+            final BufferedReader in = new BufferedReader(
                     new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8));
-            String line;
-            while ((line = in.readLine()) != null) {
-                if (line.contains("Exception") || line.contains("AssertionError")
-                        || line.contains("FAILED")) {
-                    if (failures.size() < 20) failures.add(line.trim());
+            Thread reader = new Thread(new Runnable() { public void run() {
+                String line;
+                try {
+                    while ((line = in.readLine()) != null) {
+                        if (line.contains("Exception") || line.contains("AssertionError")
+                                || line.contains("FAILED")) {
+                            synchronized (failures) {
+                                if (failures.size() < 20) failures.add(line.trim());
+                            }
+                        }
+                    }
+                } catch (java.io.IOException ignore) {
+                    // destroyForcibly 关流后 readLine 抛异常：读线程使命已尽，静默退出
                 }
-            }
-            long remaining = TIMEOUT_MS - (System.currentTimeMillis() - t0);
-            if (!p.waitFor(Math.max(remaining, 1L), java.util.concurrent.TimeUnit.MILLISECONDS)) {
-                p.destroyForcibly();
+            }}, "uiverify-stdout-reader");
+            reader.setDaemon(true);
+            reader.start();
+            if (!p.waitFor(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)) {
                 error = "TIMEOUT";
             } else {
+                reader.join(5_000L);   // 进程已亡，排干残余输出（EOF 很快）再取 exitCode
                 exitCode = Integer.valueOf(p.exitValue());
             }
         } catch (Exception e) {
             error = "LAUNCH_FAILED: " + e;
+        } finally {
+            // 无条件强制回收：超时路径杀悬挂子进程；正常/红路径对已退出进程为 no-op
+            if (p != null) p.destroyForcibly();
         }
         r.put("ok", Boolean.valueOf(error == null && exitCode != null && exitCode.intValue() == 0));
         if (exitCode != null) r.put("exitCode", exitCode);
         if (error != null) r.put("error", error);
-        r.put("failures", failures);
+        // 快照拷贝：TIMEOUT 路径读线程可能尚未退出，直接序列化原 list 有并发修改风险
+        synchronized (failures) { r.put("failures", new ArrayList<String>(failures)); }
         r.put("durationMs", Long.valueOf(System.currentTimeMillis() - t0));
         r.put("hint", docHint(fqcn));
         return r;
@@ -119,10 +151,33 @@ public final class UiVerifyTool {
         return null;
     }
 
-    /** 在 args 中取 "--k value" 形态的值（无则 null）。 */
+    /** 在 args 中取 "--k value" 形态的值（无则 null）。悬挂形态（--k 居末位无值）抛
+     *  IllegalArgumentException——按无值静默忽略会让调用方悄悄回退默认 JVM，与调用者
+     *  显式指定 --java 的意图相悖（P2-2.1）。 */
     private static String flagValue(String[] a, String k) {
-        for (int i = 0; i < a.length - 1; i++) if (k.equals(a[i])) return a[i + 1];
+        for (int i = 0; i < a.length; i++) {
+            if (k.equals(a[i])) {
+                if (i + 1 >= a.length)
+                    throw new IllegalArgumentException(k
+                            + " 须跟一个值（悬挂在末位无值）。usage: UiVerifyTool <FQCN> [--java <path>] | --selfcheck");
+                return a[i + 1];
+            }
+        }
         return null;
+    }
+
+    /** 生成悬挂子进程脚本（selfCheck 的 TIMEOUT 回归用，作 --java 目标）：先向 stdout
+     *  吐一行（管道有数据、永不关闭）再长眠不退出——正是读流线程化要解的形态
+     *  （主线程 readLine 会被此种子进程卡死）。仓库外临时目录，用后即删。 */
+    static File hangingChildScript() throws java.io.IOException {
+        boolean win = File.separatorChar == '\\';
+        File f = File.createTempFile("uiverify-hang", win ? ".bat" : ".sh");
+        String content = win
+                ? "@echo uiverify-hanging-child\r\n@ping -n 60 127.0.0.1 >nul\r\n"
+                : "#!/bin/sh\necho uiverify-hanging-child\nsleep 60\n";
+        java.nio.file.Files.write(f.toPath(), content.getBytes(StandardCharsets.UTF_8));
+        if (!win) f.setExecutable(true);
+        return f;
     }
 
     static void selfCheck() {
@@ -144,6 +199,36 @@ public final class UiVerifyTool {
         assert Boolean.FALSE.equals(launchFail.get("ok"))
                 && String.valueOf(launchFail.get("error")).startsWith("LAUNCH_FAILED")
                 : "--java 指向不存在的 JVM 应走 LAUNCH_FAILED: " + launchFail;
+        // TIMEOUT 路径回归（P2-2.1 核心改动）：悬挂子进程（输出一行后长眠、stdout 不关）
+        // + 注入短超时——主线程须在 timeoutMs 附近返回（读流线程化后 waitFor 可达），
+        // 结构化 {ok:false, error:TIMEOUT} 且无 exitCode；durationMs 上界断言「主进程
+        // 不被 readLine 卡死」（卡死形态下 duration 会是子进程寿命 60s 量级）
+        try {
+            File script = hangingChildScript();
+            try {
+                Map<String, Object> tmo = verify("org.swelement.ui.AstButton",
+                        script.getAbsolutePath(), 2_500L);
+                assert Boolean.FALSE.equals(tmo.get("ok")) && "TIMEOUT".equals(tmo.get("error"))
+                        : "悬挂子进程应走 TIMEOUT: " + tmo;
+                assert !tmo.containsKey("exitCode") : "TIMEOUT 不应有 exitCode: " + tmo;
+                long d = ((Number) tmo.get("durationMs")).longValue();
+                assert d >= 2_400L && d < 20_000L
+                        : "waitFor(timeoutMs) 须主导超时（可达且不被 readLine 卡死）: durationMs=" + d;
+            } finally {
+                script.delete();
+            }
+        } catch (java.io.IOException e) {
+            throw new RuntimeException("悬挂子进程脚本生成失败: " + e, e);
+        }
+        // --java 悬挂值（末位无值）→ 参数错（main 转 stderr usage 提示 + exit 2）
+        boolean dangling = false;
+        try { flagValue(new String[] { "org.swelement.ui.AstButton", "--java" }, "--java"); }
+        catch (IllegalArgumentException e) { dangling = true; }
+        assert dangling : "--java 悬挂末位应抛参数错";
+        assert flagValue(new String[] { "org.swelement.ui.AstButton", "--java", "C:/j/bin/java.exe" },
+                "--java").equals("C:/j/bin/java.exe") : "成对 --java 须正常取值";
+        assert flagValue(new String[] { "org.swelement.ui.AstButton" }, "--java") == null
+                : "无 --java 应返回 null（走默认 JVM）";
         System.out.println("UiVerifyTool selfCheck OK");
     }
 }
