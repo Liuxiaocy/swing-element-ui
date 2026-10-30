@@ -622,13 +622,16 @@ public final class PageSchema {
         }
         shell.setNav(items);   // 自动落 DFS 首页
         if (node.get("form") != null) {
-            // shell 级附属表单：内容区下方下挂（不虚构 nav 项——词汇表外零发明）
+            // shell 级附属表单：内容区下方下挂（不虚构 nav 项——词汇表外零发明）。
+            // SOUTH 带内按 preferred 宽度居中（GridBagLayout 缺省约束）——Task 2 渲染
+            // 实证 BorderLayout.CENTER 会把输入框拉满整幅至窗口右缘（零右边距，
+            // 且横跨侧栏下方与内容栅格脱节），居中后两侧留白对称（W1 单点裁定）
             JComponent form = buildFormNode((Map<String, Object>) node.get("form"));
             JPanel wrap = new JPanel(new java.awt.BorderLayout());
             wrap.add(shell, java.awt.BorderLayout.CENTER);
-            JPanel south = new JPanel(new java.awt.BorderLayout());
+            JPanel south = new JPanel(new java.awt.GridBagLayout());
             south.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
-            south.add(form, java.awt.BorderLayout.CENTER);
+            south.add(form, new java.awt.GridBagConstraints());
             wrap.add(south, java.awt.BorderLayout.SOUTH);
             return wrap;
         }
