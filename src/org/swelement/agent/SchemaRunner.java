@@ -139,11 +139,9 @@ public final class SchemaRunner {
             };
             UiRenderTool.renderAndSnapshot(r, outDir, fileBase, d.width, d.height, 1, same);
         } catch (Exception e) {
-            Throwable cause = e;
-            while (cause.getCause() != null && cause != cause.getCause()) cause = cause.getCause();
+            // 根因解包 + headless 二分收敛至 UiRenderTool 单份实现（四点八#6，包内可见）
             r.put("ok", Boolean.FALSE);
-            r.put("error", cause instanceof java.awt.HeadlessException
-                    ? "HEADLESS_UNSUPPORTED" : "RENDER_FAILED: " + cause);
+            r.put("error", UiRenderTool.classifyRenderError(e));
         }
         return r;
     }
