@@ -125,7 +125,8 @@
 
             <!-- 附 javadoc jar。doclint=none + failOnError=false：Javadoc 覆盖率 2026-10-04 已补齐至
                  库口径 90%（M3-13 完成，方法级 2422/2684）；failOnError 保留 false 是因 doclint 在
-                 跨平台下仍有历史格式告警，收敛后可移除。 -->
+                 跨平台下仍有历史格式告警，收敛后可移除。
+                 excludes 同 compiler/sources：javadoc jar 与二进制/sources 口径一致（demo/agent 均不发）。 -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-javadoc-plugin</artifactId>
@@ -135,6 +136,10 @@
                     <failOnError>false</failOnError>
                     <release>8</release>
                     <encoding>UTF-8</encoding>
+                    <excludes>
+                        <exclude>org/swelement/demo/**</exclude>
+                        <exclude>org/swelement/agent/**</exclude>
+                    </excludes>
                 </configuration>
                 <executions>
                     <execution>
