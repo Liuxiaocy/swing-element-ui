@@ -83,7 +83,7 @@ Claude Desktop（无 `cwd` 字段，用 `cmd /c` 先落仓库根）：
 | `render` | `target`、`w?`、`h?`、`theme?`、`scale?` | tmp_write | `UiRenderTool.render`（L1 反射工厂） |
 | `example` | `name`、`w?`、`h?`、`theme?`、`scale?` | tmp_write | `UiRenderTool.render(--example …)`（L3 示例面板） |
 | `verify` | `fqcn` | read_only | `UiVerifyTool.verify`（子进程 selfCheck） |
-| `page_preview` | `schema`（页面 JSON 字符串） | read_only | `PageSchema.validate` → `SchemaRunner.pngRender`（离屏 tmpdir） |
+| `page_preview` | `schema`（页面 JSON 字符串） | tmp_write | `PageSchema.validate` → `SchemaRunner.pngRender`（离屏 tmpdir） |
 | `impact` | `target`（短名或 FQCN） | read_only | `ImpactTool.impact`（import 静态扫描反查） |
 
 methods：`initialize` / `notifications/*`（静默）/ `ping` / `tools/list` / `tools/call`。
@@ -95,7 +95,7 @@ methods：`initialize` / `notifications/*`（静默）/ `ping` / `tools/list` / 
 ## 权限模型
 
 - **tier 分级**：注册表每项标注 `read_only`（纯读/纯计算）或 `tmp_write`
-  （render/example——产物只写系统临时目录）。
+  （render/example/page_preview——产物只写系统临时目录）。
 - **参数键白名单（server 端强制）**：白名单外的参数键一律 `-32602` 拒绝；
   `out` / `path` 类键额外回显「渲染产物固定写入系统临时目录，不可指定」。
   即 MCP 调用方**无法**指定输出目录——`UiRenderTool.outDir` 的仓库内拒绝白名单

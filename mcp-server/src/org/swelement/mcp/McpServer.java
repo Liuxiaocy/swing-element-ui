@@ -51,7 +51,7 @@ import org.swelement.framework.util.MiniJson;
  *  （page_preview 的 schema 校验失败 failures 回喂、impact 的未知短名
  *  TARGET_NOT_FOUND）是合法调用的正常 result（isError:true），不混入协议错误。
  *  <p><b>权限模型</b>：注册表每项带 tier——read_only（纯读/纯计算）与 tmp_write
- *  （render/example，产物只写系统临时目录）。server 端强制：所有工具一律参数键白名单，
+ *  （render/example/page_preview，产物只写系统临时目录）。server 端强制：所有工具一律参数键白名单，
  *  out/path 类键无条件拒绝（渲染输出目录由 server 固定为 tmpdir，不给调用方开口子；
  *  UiRenderTool.outDir 白名单是第二道防线；page_preview 同落 tmpdir，schema 直传
  *  无路径参数）。
@@ -125,7 +125,7 @@ public final class McpServer {
         m.put("page_preview", new ToolDef("page_preview",
                 "页面 schema 预检+离屏预览：PageSchema 校验（非法 → failures 逐行回喂不抛）"
                         + "→ build → PNG + 组件树快照（写系统临时目录）",
-                "read_only", "schema 为 PageSchema JSON 字符串（schemaVersion:1 封闭词汇表，"
+                "tmp_write", "schema 为 PageSchema JSON 字符串（schemaVersion:1 封闭词汇表，"
                         + "type ∈ shell/kpi/crud/form）", new String[] { "schema" }, "schema"));
         m.put("impact", new ToolDef("impact",
                 "import 静态扫描影响面反查：{target, direct:[引用方 FQCN…], count}"
@@ -625,9 +625,11 @@ public final class McpServer {
         assert "tmp_write".equals(REGISTRY.get("render").tier)
                 && "tmp_write".equals(REGISTRY.get("example").tier) : "渲染类工具应为 tmp_write";
         assert "read_only".equals(REGISTRY.get("verify").tier) : "verify 应为 read_only";
-        assert "read_only".equals(REGISTRY.get("page_preview").tier)
-                && "read_only".equals(REGISTRY.get("impact").tier)
-                : "page_preview/impact 应为 read_only（预检/反查类，产物仅 tmpdir 预览）";
+        assert "tmp_write".equals(REGISTRY.get("page_preview").tier)
+                : "page_preview 应为 tmp_write（产物 PNG/快照只写系统临时目录——按注册表自身"
+                + " tier 定义归类，Ruling 2026-10-30 修正）";
+        assert "read_only".equals(REGISTRY.get("impact").tier)
+                : "impact 应为 read_only（纯读反查，无产物）";
         // 5) render 参数白名单硬拒 out/path（server 端强制，先于工具执行）
         Map<String, Object> rejOut = roundTrip("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\","
                 + "\"params\":{\"name\":\"render\",\"arguments\":{\"target\":\"button\",\"out\":\"D:/somewhere\"}}}");
