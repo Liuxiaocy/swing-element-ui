@@ -119,8 +119,10 @@ public final class SchemaRunner {
     }
 
     /** --png 核心：EDT 内 build → preferredSize 封顶定尺寸 → UiRenderTool 渲染+快照。
-     * 返回结果 map（ok:true 含 png/snapshot/nodeCount；ok:false 含 error），不打印。 */
-    static Map<String, Object> pngRender(String[] args, String json, String fileBase) throws Exception {
+     *  返回结果 map（ok:true 含 png/snapshot/nodeCount；ok:false 含 error），不打印。
+     *  public 供 MCP server（org.swelement.mcp，跨包）page_preview 工具复用——
+     *  「validate → build → 离屏」单份实现，MCP 侧只做参数分发（薄壳约定）。 */
+    public static Map<String, Object> pngRender(String[] args, String json, String fileBase) throws Exception {
         if (SwingUtilities.isEventDispatchThread())
             throw new IllegalStateException("pngRender() 不得在 EDT 上调用（内部 invokeAndWait 会死锁式失败）");
         Map<String, Object> r = new LinkedHashMap<String, Object>();

@@ -27,15 +27,19 @@ if not exist "..\out\org\swelement" (
   exit /b 2
 )
 
-rem ---- 1) refresh the agent four-piece into ..\out (the thin-shell targets;
+rem ---- 1) refresh the agent tool set into ..\out (the thin-shell targets;
 rem ----    assumes out\ pre-populated by build.bat - this is a refresh, not a
-rem ----    clean-checkout bootstrap) ----
+rem ----    clean-checkout bootstrap. P4: +ImpactTool/SchemaRunner/PageSchema
+rem ----    (McpServer page_preview/impact depend on them) ----
 "%JAVAC%" -encoding UTF-8 -cp ..\out -d ..\out ^
   ..\src\org\swelement\agent\CatalogRef.java ^
   ..\src\org\swelement\agent\CatalogTool.java ^
   ..\src\org\swelement\agent\ThemeTool.java ^
   ..\src\org\swelement\agent\UiRenderTool.java ^
-  ..\src\org\swelement\agent\UiVerifyTool.java
+  ..\src\org\swelement\agent\UiVerifyTool.java ^
+  ..\src\org\swelement\agent\ImpactTool.java ^
+  ..\src\org\swelement\agent\SchemaRunner.java ^
+  ..\src\org\swelement\composite\PageSchema.java
 if errorlevel 1 (echo ERROR: agent tools compile failed & exit /b 1)
 
 rem ---- 2) compile the MCP server (all sources under src\; javac does NOT glob
