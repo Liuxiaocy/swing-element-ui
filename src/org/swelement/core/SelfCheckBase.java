@@ -68,29 +68,28 @@ public abstract class SelfCheckBase {
 
     /**
      * 计算颜色的 WCAG 相对亮度。
+     * 实现收敛于 ElementTheme（2026-10-30 四点七①）——本方法为单行委托，
+     * 唯一数学实现见 {@link ElementTheme#luminance(Color)}（系数与求值顺序逐字一致）。
      *
      * @param c 颜色
      * @return 相对亮度值，范围 [0, 1]
      */
     protected float luminance(Color c) {
-        return 0.2126f * srgb(c.getRed())
-                + 0.7152f * srgb(c.getGreen())
-                + 0.0722f * srgb(c.getBlue());
+        return ElementTheme.luminance(c);
     }
 
     /**
      * 计算两个颜色的对比度。
+     * 实现收敛于 ElementTheme（2026-10-30 四点七①）——本方法为单行委托，
+     * 唯一数学实现见 {@link ElementTheme#contrastRatio(Color, Color)}
+     * （max/min 判定与 (lighter+0.05)/(darker+0.05) 公式逐字一致，均 float）。
      *
      * @param a 颜色 a
      * @param b 颜色 b
      * @return 对比度值
      */
     protected float contrastRatio(Color a, Color b) {
-        float l1 = luminance(a);
-        float l2 = luminance(b);
-        float lighter = Math.max(l1, l2);
-        float darker = Math.min(l1, l2);
-        return (lighter + 0.05f) / (darker + 0.05f);
+        return ElementTheme.contrastRatio(a, b);
     }
 
     /**
@@ -120,16 +119,8 @@ public abstract class SelfCheckBase {
         return Math.round(a + (b - a) * t);
     }
 
-    /**
-     * sRGB 线性化转换。
-     *
-     * @param v 8 位颜色分量值 [0, 255]
-     * @return 线性化后的分量值
-     */
-    private static float srgb(int v) {
-        float vv = v / 255f;
-        return vv <= 0.03928f ? vv / 12.92f : (float) Math.pow((vv + 0.055) / 1.055, 2.4);
-    }
+    // （srgb 私有实现已删除：WCAG 数学收敛到 ElementTheme 单源，2026-10-30 四点七①，
+    //   见 luminance/contrastRatio 的单行委托；原实现与 ElementTheme.srgb 逐字一致。）
 
     // === 自检 ===
 
