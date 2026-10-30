@@ -317,6 +317,8 @@ public abstract class AstAbstractComponent extends JComponent
 
     /**
      * 对比度断言（WCAG AA 4.5:1）。
+     * 实现收敛于 ElementTheme（2026-10-30 R9）：唯一数学实现见
+     * {@link ElementTheme#assertContrast(Color, Color, String)}。
      *
      * @param fg    前景色
      * @param bg    背景色
@@ -329,9 +331,10 @@ public abstract class AstAbstractComponent extends JComponent
     /**
      * 指定最小比例的对比度断言。
      * <p>
-     * perf 2026-09-29：对比度计算内联进 assert 表达式——{@code -ea} 下行为与失败消息
-     * 逐字不变；非 {@code -ea} 时零计算（原实现无条件先算 2×6 次 pow，
-     * 全库每帧数百次调用属纯浪费）。失败消息里的数值按需重算，纯函数故与判定值一致。
+     * 实现收敛于 ElementTheme（2026-10-30 R9）——本方法为单行委托，唯一数学实现见
+     * {@link ElementTheme#assertContrast(Color, Color, String, float)}（判定口径与失败消息
+     * 逐字一致）。perf 性质随委托保留：被委托方将对比度计算内联进 assert 表达式，
+     * 非 {@code -ea} 时零计算（原实现无条件先算 2×6 次 pow，全库每帧数百次调用属纯浪费）。
      *
      * @param fg       前景色
      * @param bg       背景色
@@ -339,11 +342,7 @@ public abstract class AstAbstractComponent extends JComponent
      * @param minRatio 最小对比度比例
      */
     protected void assertContrast(Color fg, Color bg, String where, float minRatio) {
-        assert contrastRatio(fg, bg) >= minRatio : "[CONTRAST FAIL " + where + "] ratio="
-                + String.format("%.2f", contrastRatio(fg, bg))
-                + " (need >= " + String.format("%.2f", minRatio) + ")"
-                + " fg=RGB(" + fg.getRed() + "," + fg.getGreen() + "," + fg.getBlue() + ")"
-                + " bg=RGB(" + bg.getRed() + "," + bg.getGreen() + "," + bg.getBlue() + ")";
+        ElementTheme.assertContrast(fg, bg, where, minRatio);
     }
 
     /**
