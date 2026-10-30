@@ -100,22 +100,22 @@ public final class PageSchema {
     static final int MIN_NAV = 1, MAX_NAV = 12;
 
     /** 节点类型全集（page.type 合法域）。 */
-    private static final Set<String> NODE_TYPES = unmodifiable("shell", "kpi", "crud", "form");
+    private static final Set<String> NODE_TYPES = allowedKeys("shell", "kpi", "crud", "form");
 
     /** pages 项类型域（shell 不嵌套 shell——v1 边界）。 */
-    private static final Set<String> PAGE_NODE_TYPES = unmodifiable("kpi", "crud", "form");
+    private static final Set<String> PAGE_NODE_TYPES = allowedKeys("kpi", "crud", "form");
 
     /** kpi trend 合法域。 */
-    private static final Set<String> TRENDS = unmodifiable("up", "down", "flat");
+    private static final Set<String> TRENDS = allowedKeys("up", "down", "flat");
 
     /** 筛选 kind 合法域（与 AstFilterBar.FilterFieldSpec.Type 同名同集；build 经 valueOf 消费）。 */
-    private static final Set<String> FILTER_KINDS = unmodifiable("TEXT", "SELECT", "DATE", "NUMBER");
+    private static final Set<String> FILTER_KINDS = allowedKeys("TEXT", "SELECT", "DATE", "NUMBER");
 
     /**
      * icon 白名单——{@link AstIcon.Type} 枚举名快照（grep 于 2026-10-29，87 项）。
      * 校验层不加载 Swing 类，快照与枚举的同步由 selfCheck 断言兜底。
      */
-    static final Set<String> ICON_NAMES = unmodifiable(
+    static final Set<String> ICON_NAMES = allowedKeys(
             "CHECK", "CLOSE", "ARROW_UP", "ARROW_DOWN", "ARROW_LEFT", "ARROW_RIGHT",
             "PLUS", "MINUS", "SEARCH", "INFO", "SUCCESS", "WARNING", "ERROR",
             "SETTING", "USER", "EYE", "REFRESH", "EDIT", "DELETE", "EYE_OFF",
@@ -154,7 +154,7 @@ public final class PageSchema {
         }
         @SuppressWarnings("unchecked")
         Map<String, Object> top = (Map<String, Object>) root;
-        checkKeys(top, "", unmodifiable("schemaVersion", "page"), errs);
+        checkKeys(top, "", allowedKeys("schemaVersion", "page"), errs);
         Object version = top.get("schemaVersion");
         if (!(version instanceof Number) || ((Number) version).doubleValue() != SCHEMA_VERSION) {
             errs.add("schemaVersion: 必须为 " + SCHEMA_VERSION + "（当前词汇表版本）");
@@ -230,7 +230,7 @@ public final class PageSchema {
 
     /** shell：title/nav/pages 必填 + form 可选 + nav↔pages 双向匹配。 */
     private static void validateShell(Map<String, Object> node, String path, List<String> errs) {
-        checkKeys(node, path, unmodifiable("type", "title", "nav", "pages", "form"), errs);
+        checkKeys(node, path, allowedKeys("type", "title", "nav", "pages", "form"), errs);
         requireNonEmptyString(node.get("title"), path + ".title", errs);
         Object nav = node.get("nav");
         Set<String> ids = new HashSet<String>();
@@ -251,7 +251,7 @@ public final class PageSchema {
                 }
                 @SuppressWarnings("unchecked")
                 Map<String, Object> it = (Map<String, Object>) items.get(i);
-                checkKeys(it, at, unmodifiable("id", "label", "icon"), errs);
+                checkKeys(it, at, allowedKeys("id", "label", "icon"), errs);
                 Object id = it.get("id");
                 requireNonEmptyString(id, at + ".id", errs);
                 if (id instanceof String) {
@@ -310,7 +310,7 @@ public final class PageSchema {
 
     /** kpi：columns∈[1,6] 缺省 3；items ≥1，label 必填，value/unit/trend/delta 可选。 */
     private static void validateKpi(Map<String, Object> node, String path, List<String> errs) {
-        checkKeys(node, path, unmodifiable("type", "columns", "items"), errs);
+        checkKeys(node, path, allowedKeys("type", "columns", "items"), errs);
         Object cols = node.get("columns");
         if (cols != null && !(cols instanceof Number && ((Number) cols).doubleValue() >= 1
                 && ((Number) cols).doubleValue() <= 6
@@ -334,7 +334,7 @@ public final class PageSchema {
             }
             @SuppressWarnings("unchecked")
             Map<String, Object> it = (Map<String, Object>) list.get(i);
-            checkKeys(it, at, unmodifiable("label", "value", "unit", "trend", "delta"), errs);
+            checkKeys(it, at, allowedKeys("label", "value", "unit", "trend", "delta"), errs);
             requireNonEmptyString(it.get("label"), at + ".label", errs);
             Object v = it.get("value");
             if (v != null && !(v instanceof String)) errs.add(at + ".value: value 必须是字符串");
@@ -354,7 +354,7 @@ public final class PageSchema {
 
     /** crud：columns ≥1（key 唯一）；filters kind 枚举 + SELECT options 规则；rows 行长/标量。 */
     private static void validateCrud(Map<String, Object> node, String path, List<String> errs) {
-        checkKeys(node, path, unmodifiable("type", "title", "columns", "filters", "rows"), errs);
+        checkKeys(node, path, allowedKeys("type", "title", "columns", "filters", "rows"), errs);
         Object title = node.get("title");
         if (title != null && !(title instanceof String && !((String) title).trim().isEmpty())) {
             errs.add(path + ".title: title 必须是非空字符串");
@@ -374,7 +374,7 @@ public final class PageSchema {
             }
             @SuppressWarnings("unchecked")
             Map<String, Object> c = (Map<String, Object>) cols.get(i);
-            checkKeys(c, at, unmodifiable("key", "label"), errs);
+            checkKeys(c, at, allowedKeys("key", "label"), errs);
             Object key = c.get("key");
             requireNonEmptyString(key, at + ".key", errs);
             if (key instanceof String && !keys.add((String) key)) {
@@ -397,7 +397,7 @@ public final class PageSchema {
                     }
                     @SuppressWarnings("unchecked")
                     Map<String, Object> f = (Map<String, Object>) fl.get(i);
-                    checkKeys(f, at, unmodifiable("key", "label", "kind", "options"), errs);
+                    checkKeys(f, at, allowedKeys("key", "label", "kind", "options"), errs);
                     Object key = f.get("key");
                     requireNonEmptyString(key, at + ".key", errs);
                     if (key instanceof String && !fkeys.add((String) key)) {
@@ -453,16 +453,24 @@ public final class PageSchema {
      * 形如 {@code page.form.fields[2]: label 必填且非空}）。
      */
     private static void validateFormNode(Map<String, Object> node, String path, List<String> errs) {
-        checkKeys(node, path, unmodifiable("type", "fields"), errs);
+        checkKeys(node, path, allowedKeys("type", "fields"), errs);
         Object type = node.get("type");
         if (!"form".equals(type)) {
             errs.add(path + ".type: form 节点 type 必须为 \"form\"");
         }
         Object fields = node.get("fields");
-        Map<String, Object> wrapped = new LinkedHashMap<String, Object>();
-        wrapped.put("fields", fields instanceof List ? fields : null);
-        for (String e : DynamicFormSchema.validate(MiniJson.write(wrapped))) {
-            errs.add(prefixFormErr(path, e));
+        // fields 缺失/非数组分报两种错误（四点八#5，与 nav 错误索引精度同族）：
+        // 路径精确到 <path>.fields，且「缺失」与「类型错」文案可区分，模型回喂可定位
+        if (fields == null) {
+            errs.add(path + ".fields: fields 必填（form 节点缺失 fields 键）");
+        } else if (!(fields instanceof List)) {
+            errs.add(path + ".fields: fields 必须是数组（当前 " + jsonKind(fields) + "）");
+        } else {
+            Map<String, Object> wrapped = new LinkedHashMap<String, Object>();
+            wrapped.put("fields", fields);
+            for (String e : DynamicFormSchema.validate(MiniJson.write(wrapped))) {
+                errs.add(prefixFormErr(path, e));
+            }
         }
     }
 
@@ -491,6 +499,16 @@ public final class PageSchema {
     private static boolean allStrings(List<?> list) {
         for (Object o : list) if (!(o instanceof String)) return false;
         return true;
+    }
+
+    /** 解析后 JSON 值的种类名（错误消息「当前 对象/字符串/…」回显用）。 */
+    private static String jsonKind(Object v) {
+        if (v instanceof Map) return "对象";
+        if (v instanceof List) return "数组";
+        if (v instanceof String) return "字符串";
+        if (v instanceof Number) return "数值";
+        if (v instanceof Boolean) return "布尔";
+        return v.getClass().getSimpleName();
     }
 
     /** 带符号数值解析（"+2.1"/"-1.5"/"2.1"）；返回 null=合法，否则原因。 */
@@ -843,8 +861,9 @@ public final class PageSchema {
 
     // ==================== 小工具 ====================
 
-    /** 插入序集合（错误消息中「允许: [...]」确定性输出）。 */
-    private static Set<String> unmodifiable(String... items) {
+    /** 词汇表允许键集合（插入序——错误消息中「允许: [...]」确定性输出；LinkedHashSet
+     *  可变，方法名按用途 allowedKeys 而非不可变语义，四点八#3）。 */
+    private static Set<String> allowedKeys(String... items) {
         return new LinkedHashSet<String>(Arrays.asList(items));
     }
 }

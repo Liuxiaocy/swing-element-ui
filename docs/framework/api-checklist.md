@@ -111,6 +111,12 @@ async-and-throttle、i18n、printing、custom-component。
 **docGap 首批清偿（2026-10-29）**：AutoComplete、SearchInput、CircularProgress、Segmented
 四页落地；CatalogGen 的 KNOWN_DOC_GAPS 同日清空，四覆盖校验恢复严格 ERROR 门禁。
 
+**内部件清偿（2026-10-30 遗留清偿批次）**：13 个内部件补独立文档页并入目录
+（components.json 121→134，CatalogGen EXCLUDED 同步移出）：RichTooltip、
+RichTooltipManager、FloatField、SplitButton、TriStateCheckBox、StyledLabel、
+Row、Column、Grid、Panel、Section、Split、Space——selfCheck 此前已在 run-checks.bat
+清单（逐项 grep 核实，无补行），DocSnippetCheck 真编译通过（134→147 篇）。
+
 **后续批次补登（2026-10-29 对账 components.json 121 项，此前台账未逐件登记；均已有
 文档页且 selfCheck 在 run-checks.bat 清单）**：Affix、Anchor、AvatarGroup、Backtop、
 Barcode、BulletChart、ChecklistCard、ColorPicker、CommandPalette、Ellipsis、FloatButton、
@@ -131,19 +137,19 @@ Tooltip、Popover、Loading、Progress、Rate、Calendar、Carousel 均已有文
 ProgressOverlay 经 async-and-throttle.md 别名覆盖（CatalogGen DOC_ALIAS）；ListPage
 经 crudpage.md 覆盖（2026-09-30 迁入 composite 包，见上方「组合层」迁移注记）；
 AutoComplete、CircularProgress、Segmented 本批补齐（见上方「docGap 首批清偿」）。
-仍缺独立页：RichTooltip、FloatField、SplitButton（CatalogGen EXCLUDED 内部件，低优先）。
+RichTooltip、FloatField、SplitButton 独立页 2026-10-30 补齐（见上方「内部件清偿」）。
 
 ### 低频 / 基础
 
 ——已清零（2026-10-29 对账）：Icon（矢量图标目录）、Avatar、Card、Divider、Container、
-CloseButton 均已有文档页。仍缺独立页：StyledLabel、TriStateCheckBox
-（CatalogGen EXCLUDED 内部件，低优先）。
+CloseButton 均已有文档页。StyledLabel、TriStateCheckBox 独立页 2026-10-30 补齐
+（见上方「内部件清偿」）。
 
-### 布局族（缺用户侧布局文档）
+### 布局族
 
-Row、Column、Grid、Panel、Section、Split、Space——布局体系设计文档在
-`docs/superpowers/specs/2026-09-21-layout-system-design.md`（过程稿，不校验），
-面向使用者的布局页待补。
+——已清零（2026-10-30 遗留清偿批次）：Row、Column、Grid、Panel、Section、Split、
+Space 七页落地（见上方「内部件清偿」）；体系设计稿仍在
+`docs/superpowers/specs/2026-09-21-layout-system-design.md`（过程稿，不校验）。
 
 ### 框架类
 

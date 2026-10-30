@@ -244,6 +244,22 @@ public class PageSchemaTest {
         assertTrue("pages 内 form 的非法 regex 透传", errs.toString().contains("page.pages.new.fields[0]"));
     }
 
+    /** form 节点 fields 缺失与非数组分报两种错误（四点八#5）——路径精确到 .fields，文案可区分。 */
+    @Test
+    public void formFieldsMissingAndNonArrayReportedSeparately() {
+        List<String> missing = v(sampleReplace(
+                "\"form\":{\"type\":\"form\",\"fields\":[{\"label\":\"报修原因\",\"type\":\"TEXT\"}]}",
+                "\"form\":{\"type\":\"form\"}"));
+        assertTrue("fields 缺失应恰报一处: " + missing, missing.size() == 1);
+        assertTrue(missing.get(0), missing.get(0).startsWith("page.form.fields: ") && missing.get(0).contains("必填"));
+        List<String> nonArray = v(sampleReplace(
+                "\"form\":{\"type\":\"form\",\"fields\":[{\"label\":\"报修原因\",\"type\":\"TEXT\"}]}",
+                "\"form\":{\"type\":\"form\",\"fields\":\"nope\"}"));
+        assertTrue("fields 非数组应恰报一处: " + nonArray, nonArray.size() == 1);
+        assertTrue(nonArray.get(0), nonArray.get(0).startsWith("page.form.fields: ") && nonArray.get(0).contains("数组"));
+        assertTrue("两种错误文案应可区分", !missing.get(0).equals(nonArray.get(0)));
+    }
+
     // ==================== toJson 往返 ====================
 
     /** toJson：合法性保持、幂等（规范化不动点）、icon 归一大写、结构保真。 */

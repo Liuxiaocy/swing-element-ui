@@ -67,35 +67,16 @@ public final class CatalogGen {
         DOC_ALIAS.put("org.swelement.ui.AstProgressOverlay", "docs/framework/async-and-throttle.md");
     }
 
-    /** 排除：无独立文档页、不在 README 组件总览表的内部件（归属依据逐项 grep docs/ 核实）。 */
+    /** 排除：无独立文档页、不在 README 组件总览表的内部件（归属依据逐项 grep docs/ 核实）。
+     * 2026-10-30 遗留清偿批次：13 个内部件（RichTooltip/RichTooltipManager/FloatField/
+     *  SplitButton/TriStateCheckBox/StyledLabel + 布局族 Row/Column/Grid/Panel/Section/
+     *  Split/Space）补齐独立文档页后移出本表。 */
     private static final Set<String> EXCLUDED = new LinkedHashSet<String>(Arrays.asList(
         // @Deprecated 薄别名 extends composite.AstListPage（源码核实，下大版本删除）；
         // run-checks.bat:541 经本别名跑（继承的）composite selfCheck；api-checklist「迁移注记」。
         "org.swelement.ui.AstListPage",
         // 图表族基类：规格经 19 张图表页覆盖（barchart/linechart/.../printing.md 均引用）。
         "org.swelement.ui.AstChart",
-        // 经 tooltip.md 提及；api-checklist「中频待补」在列，独立页待补。
-        "org.swelement.ui.AstRichTooltip",
-        // 富提示内部管理器，docs/ 全树零提及（纯内部件）。
-        "org.swelement.ui.AstRichTooltipManager",
-        // 仅 theme-system.md 提及（表单域类型口径）；api-checklist「中频待补」在列。
-        "org.swelement.ui.AstFloatField",
-        // docs/ 全树零提及；api-checklist「中频待补」在列。
-        "org.swelement.ui.AstSplitButton",
-        // docs/ 全树零提及；api-checklist「低频/基础待补」在列。
-        "org.swelement.ui.AstTriStateCheckBox",
-        // docs/ 全树零提及；api-checklist「低频/基础待补」在列。
-        "org.swelement.ui.AstStyledLabel",
-        // —— 布局族 7 件：api-checklist「布局族（缺用户侧布局文档）」整族在列；
-        // 体系设计稿在 docs/superpowers/specs/2026-09-21-layout-system-design.md（过程稿，不校验）；
-        // migration-guide.md:20 的家族提及属迁移实景引用，非组件文档。
-        "org.swelement.ui.AstRow",          // getting-started/crudpage/migration-guide 仅实景引用
-        "org.swelement.ui.AstColumn",       // getting-started/migration-guide 仅实景引用
-        "org.swelement.ui.AstGrid",         // crudpage/kpiboard 等页及 migration-guide 仅实景引用
-        "org.swelement.ui.AstPanel",        // docs/ 全树零提及（全树复核 2026-10-29）
-        "org.swelement.ui.AstSection",      // formlist/spcanalysispage 等页仅实景引用（SectionCard 属组合层另一件）
-        "org.swelement.ui.AstSplit",        // masterview/shellpage 等页仅实景引用
-        "org.swelement.ui.AstSpace",        // 仅 migration-guide.md:20 实景引用（Row/Column/Grid 家族并列提及）
         // —— Table 内部件 4 件：规格经 table.md（旗舰页）/getting-started.md 覆盖；
         //    AstTableColumn 亦未入 run-checks.bat 清单（内部件不单列）。
         "org.swelement.ui.AstTableCore",

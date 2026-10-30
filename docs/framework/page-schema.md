@@ -38,7 +38,7 @@
 | 顶层 | `schemaVersion`、`page` | schemaVersion 必填且 = 1；page 必填为对象 |
 | `shell` | `type`、`title`、`nav`、`pages`、`form` | title 必填非空；nav/pages 各 1-12 项；nav↔pages 双向匹配；不嵌套 shell |
 | `kpi` | `type`、`columns`、`items` | columns∈[1,6] 缺省 3；items ≥1；trend ∈ up/down/flat（v1 仅校验不渲染） |
-| `crud` | `type`、`title`、`columns`、`filters`、`rows` | title 可选；key 全页唯一；行长 = 列数；单元格标量 |
+| `crud` | `type`、`title`、`columns`、`filters`、`rows` | title 可选；key 全页唯一；行长 = 列数；单元格标量；columns[].key 与 filters[].key 仅校验词汇，build 层不消费（v1 无列↔筛选联动） |
 | `form` | `type`、`fields` | 字段契约/校验/错误消息原样复用 DynamicFormSchema |
 | nav 项 | `id`、`label`、`icon` | icon 白名单 = AstIcon.Type 枚举名（87 项，大小写不敏感，规范化输出统一大写） |
 | kpi 指标项 | `label`、`value`、`unit`、`trend`、`delta` | value/unit 必须是字符串（数字也要加引号）；delta 须可解析为带符号数值 |
@@ -109,7 +109,7 @@ java -cp out org.swelement.agent.SchemaRunner page.json --png     :: 离屏：�
   供模型核对组件树）。
 - exit code：`0` 成功；`1` schema 非法（failures 逐行）/ 文件缺失（单行
   `{ok:false,error:"FILE_READ_FAILED: …"}`）/ 渲染失败（`RENDER_FAILED`，headless 环境为
-  `HEADLESS_UNSUPPORTED`）；`2` 参数缺失（usage）。
+  `HEADLESS_UNSUPPORTED`）；`2` 参数缺失（usage）/ `--out` 白名单拒绝（目录不存在/仓库内）。
 
 ## MCP 工具 `page_preview`
 

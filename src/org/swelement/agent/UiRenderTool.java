@@ -97,19 +97,23 @@ public final class UiRenderTool {
             final JComponent c = instantiate(Class.forName(CatalogRef.resolve(target)));
             renderAndSnapshot(r, outDir, c.getClass().getSimpleName(), w, h, scale,
                     new Supplier<JComponent>() { public JComponent get() { return c; } });
-        } catch (java.awt.HeadlessException he) {
-            r.put("ok", Boolean.FALSE); r.put("error", "HEADLESS_UNSUPPORTED");
         } catch (Exception e) {
-            // 展到根因再回喂：InvocationTargetException 之类包装消息本身无诊断价值
-            Throwable cause = e;
-            while (cause.getCause() != null && cause != cause.getCause()) cause = cause.getCause();
-            if (cause instanceof java.awt.HeadlessException) {
-                r.put("ok", Boolean.FALSE); r.put("error", "HEADLESS_UNSUPPORTED");
-            } else {
-                r.put("ok", Boolean.FALSE); r.put("error", "RENDER_FAILED: " + cause);
-            }
+            // headless 二分 + 展到根因再回喂：单份实现（见 classifyRenderError）
+            r.put("ok", Boolean.FALSE);
+            r.put("error", classifyRenderError(e));
         }
         return r;
+    }
+
+    /** 渲染异常根因分类（本类 render/renderExample 与 SchemaRunner.pngRender 三处单份，
+     *  四点八#6 收敛）：先展到根因（InvocationTargetException 之类包装消息本身无诊断
+     *  价值），再按 HeadlessException 二分——headless → "HEADLESS_UNSUPPORTED"，
+     *  其余 → "RENDER_FAILED: &lt;根因&gt;"（前缀即 CLI/MCP 消费方判定口径）。 */
+    static String classifyRenderError(Throwable e) {
+        Throwable cause = e;
+        while (cause.getCause() != null && cause != cause.getCause()) cause = cause.getCause();
+        return cause instanceof java.awt.HeadlessException
+                ? "HEADLESS_UNSUPPORTED" : "RENDER_FAILED: " + cause;
     }
 
     /** L3 示例渲染（--example &lt;name&gt;）：ShowcaseRegistry 真实示例面板（业务级排版，
@@ -137,16 +141,10 @@ public final class UiRenderTool {
             renderAndSnapshot(r, outDir, e.name,
                     intArg(args, "--w", 800), intArg(args, "--h", 600), intArg(args, "--scale", 1),
                     e.factory);
-        } catch (java.awt.HeadlessException he) {
-            r.put("ok", Boolean.FALSE); r.put("error", "HEADLESS_UNSUPPORTED");
         } catch (Exception ex) {
-            Throwable cause = ex;
-            while (cause.getCause() != null && cause != cause.getCause()) cause = cause.getCause();
-            if (cause instanceof java.awt.HeadlessException) {
-                r.put("ok", Boolean.FALSE); r.put("error", "HEADLESS_UNSUPPORTED");
-            } else {
-                r.put("ok", Boolean.FALSE); r.put("error", "RENDER_FAILED: " + cause);
-            }
+            // headless 二分 + 展到根因再回喂：单份实现（见 classifyRenderError）
+            r.put("ok", Boolean.FALSE);
+            r.put("error", classifyRenderError(ex));
         }
         return r;
     }
