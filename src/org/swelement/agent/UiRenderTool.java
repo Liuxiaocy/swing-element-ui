@@ -33,7 +33,8 @@ import org.swelement.framework.util.MiniJson;
  *  （--example 模式以条目 name 为文件基名——demo 工厂多返回匿名 JPanel，按类名命名会互相覆盖）；
  *  stdout 一行 {ok, outDir, png, snapshot, nodeCount | error}（--example 另含 example/category/displayName）。
  *  <p>白名单三态：缺省 --out 取 java.io.tmpdir；--out 给了但目录不存在 → 拒绝；
- *  --out 位于仓库内（仓库根以 run-checks.bat 判定）→ 拒绝（渲染产物永不污染工作树）。
+ *  --out 位于仓库内（仓库根自 user.dir 逐级向上找 run-checks.bat/.git 判定，从仓库
+ *  子目录运行同样命中——终审 I1）→ 拒绝（渲染产物永不污染工作树）。
  *  <p>--example 与 FQCN 参数互斥（--example 优先）；条目未注册 →
  *  {ok:false, error:"EXAMPLE_NOT_FOUND", hint:…查看全部}。示例工厂在 EDT 执行
  *  （与 ComponentShowcase selfCheck 同约定），缺省尺寸 800x600（demo 面板为整页排版，
@@ -302,18 +303,44 @@ public final class UiRenderTool {
         return null;
     }
 
-    /** 输出目录白名单：缺省 java.io.tmpdir；--out 必须是已存在目录，且当运行在仓库内
-     *  （仓库根判定：当前目录存在 run-checks.bat）时拒绝一切仓库内路径。 */
+    /** 输出目录白名单：缺省 java.io.tmpdir；--out 必须是已存在目录，且当解析到仓库根
+     *  （{@link #findRepoRoot} 自 user.dir 逐级向上找标记；找不到标记 = 仓库外，仅要求
+     *  目录存在）时拒绝一切仓库内路径。 */
     static File outDir(String[] args) throws java.io.IOException {
         String p = strArg(args, "--out", null);
         if (p == null) return new File(System.getProperty("java.io.tmpdir"));
         File f = new File(p);
         if (!f.isDirectory()) throw new IllegalArgumentException("--out 必须是已存在目录: " + p);
-        if (new File("run-checks.bat").exists() && isInside(f, new File(".").getCanonicalFile())) {
+        File root = repoRoot();
+        if (root != null && isInside(f, root)) {
             throw new IllegalArgumentException(
                     "--out 仓库内路径禁止（渲染产物只允许写到仓库外目录）: " + p);
         }
         return f;
+    }
+
+    /** 当前进程的仓库根（user.dir 起步向上解析）。 */
+    static File repoRoot() {
+        return findRepoRoot(new File(System.getProperty("user.dir")));
+    }
+
+    /** 仓库根解析（终审 I1）：从 startDir 逐级向上找标记（run-checks.bat 或 .git——
+     *  .git 用 exists 而非 isDirectory，兼容 worktree 的 .git 文件形态），命中即返回该
+     *  目录 canonical File；到盘符仍未命中返回 null（调用方按仓库外处理）。此前只看
+     *  CWD 的 run-checks.bat，从仓库子目录（如 src/）运行 {@code --out ../docs} 会被
+     *  绕过——向上解析后任何子目录运行都命中同一根。 */
+    static File findRepoRoot(File startDir) {
+        try {
+            File dir = startDir.getCanonicalFile();
+            while (dir != null) {
+                if (new File(dir, "run-checks.bat").exists()
+                        || new File(dir, ".git").exists()) return dir;
+                dir = dir.getParentFile();
+            }
+            return null;
+        } catch (java.io.IOException e) {
+            return null;   // canonical 解析失败按仓库外兜底（白名单退化为仅要求目录存在）
+        }
     }
 
     private static boolean isInside(File f, File repoRoot) throws java.io.IOException {
@@ -372,6 +399,16 @@ public final class UiRenderTool {
             try { outDir(new String[] { "x", "--out", "docs" }); }
             catch (IllegalArgumentException e) { threw = true; }
             assert threw : "--out 仓库内路径必须拒绝";
+            // I1 仓库根向上解析：run-checks.bat 清单内运行根必须可解析，且从仓库子目录
+            // （src/、深层 src/org/swelement/agent）出发解析到同一 canonical 根——
+            // 模拟子目录场景直接单测解析函数，不必切换真实工作目录
+            File root = repoRoot();
+            assert root != null : "仓库内运行（run-checks.bat 清单）仓库根必须可解析";
+            assert root.equals(findRepoRoot(new File("src")))
+                    && root.equals(findRepoRoot(new File("src/org/swelement/agent")))
+                    : "子目录运行必须解析到同一仓库根: " + root;
+            // 模拟子目录场景的路径判定：src/ 下 --out ../docs 的相对路径仍应判在根内
+            assert isInside(new File("src/../docs"), root) : "src/../docs 应判为仓库内路径";
             assert "org.swelement.ui.AstButton".equals(resolve("button")) : "短名 button 应解析到 AstButton";
             System.out.println("UiRenderTool selfCheck OK");
         } catch (Exception e) {

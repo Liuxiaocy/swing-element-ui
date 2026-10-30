@@ -1,7 +1,7 @@
 @echo off
 setlocal enabledelayedexpansion
 rem ---- Release jar packaging: clean staging compile (main sources only,
-rem ---- excluding tests and demo) + resources + manifest.
+rem ---- excluding tests, demo and agent) + resources + manifest.
 rem ---- Output: dist\swing-element-ui-<version>.jar (zero runtime deps).
 rem ---- NOTE: out\ is NOT trusted (may contain test classes from run-tests.bat).
 rem ---- NOTE: keep this file pure ASCII (GBK console mangles UTF-8 comments).
@@ -28,6 +28,11 @@ echo Packaging version: %VER%
 
 rem ---- 1) clean staging: all src *.java (tests excluded defensively if ever
 rem ---- re-created under src; since batch 68 tests live at top-level test/java) ----
+rem ---- agent/ excluded like demo/: the four agent tools are repo dev-environment
+rem ---- helpers (read CWD-relative docs/generated, spawn "java -cp out", probe
+rem ---- run-checks.bat) and UiRenderTool hard-references demo ShowcaseRegistry,
+rem ---- which is itself excluded - so shipping them makes no sense for jar users
+rem ---- and compiling them without demo breaks this clean staging (final review C1).
 if exist dist rmdir /s /q dist
 mkdir "dist\classes"
 set "ARGFILE=dist\sources.txt"
@@ -39,7 +44,10 @@ for /r src %%f in (*.java) do (
   echo !rp! | findstr /C:"src/test/java" >nul
   if errorlevel 1 (
     echo !rp! | findstr /C:"src/org/swelement/demo" >nul
-    if errorlevel 1 >>"%ARGFILE%" echo !rp!
+    if errorlevel 1 (
+      echo !rp! | findstr /C:"src/org/swelement/agent" >nul
+      if errorlevel 1 >>"%ARGFILE%" echo !rp!
+    )
   )
 )
 "%JAVAC%" -encoding UTF-8 -d "dist\classes" "@%ARGFILE%"
@@ -66,11 +74,13 @@ echo.
 "%JAR%" cfm "dist\swing-element-ui-%VER%.jar" "dist\manifest.mf" -C "dist\classes" .
 if errorlevel 1 (echo JAR FAILED & exit /b 1)
 
-rem ---- 4) acceptance: no test/demo classes inside; smoke self-checks on jar alone ----
+rem ---- 4) acceptance: no test/demo/agent classes inside; smoke self-checks on jar alone ----
 "%JAR%" tf "dist\swing-element-ui-%VER%.jar" | findstr /C:"Test.class" >nul
 if not errorlevel 1 (echo ERROR: jar contains test classes & exit /b 1)
 "%JAR%" tf "dist\swing-element-ui-%VER%.jar" | findstr /C:"/demo/" >nul
 if not errorlevel 1 (echo ERROR: jar contains demo classes & exit /b 1)
+"%JAR%" tf "dist\swing-element-ui-%VER%.jar" | findstr /C:"/agent/" >nul
+if not errorlevel 1 (echo ERROR: jar contains agent classes & exit /b 1)
 set "JARPATH=dist\swing-element-ui-%VER%.jar"
 "%JRUN%" -ea -cp "%JARPATH%" org.swelement.core.theme.ThemeManager >nul 2>nul
 if errorlevel 1 (echo ERROR: jar smoke failed ThemeManager & exit /b 1)

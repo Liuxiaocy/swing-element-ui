@@ -7,7 +7,7 @@
 
 | 维度 | 说明 |
 |------|------|
-| selfCheck | 组件自带 `selfCheck()`，`java -ea` 下断言（build.bat 单项 + run-checks.bat 全量 210 项） |
+| selfCheck | 组件自带 `selfCheck()`，`java -ea` 下断言（build.bat 单项 + run-checks.bat 全量，项数以 run-checks.bat 清单为准） |
 | 文档页 | `docs/components/<name>.md`（DocSnippetCheck 对示例代码真编译，防文档-代码漂移） |
 | README 索引 | `README.md` 组件表行（链接文档页或「—」） |
 | Showcase | `ComponentShowcase` 页内演示入口 |
