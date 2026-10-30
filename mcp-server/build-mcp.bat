@@ -17,8 +17,19 @@ if "%JAVAC%"=="javac" if exist "C:\Program Files\Java\jdk1.8.0_311\bin\javac.exe
 echo Using javac: %JAVAC%
 "%JAVAC%" -version >nul 2>nul || (echo ERROR: javac not found & exit /b 1)
 
+rem ---- PRECONDITION (W4 review): the repo-root build.bat must have been run once.
+rem ---- out\ is gitignored and EMPTY on a fresh clone; this script deliberately
+rem ---- does not replicate build.bat's full source set (the agent four-piece
+rem ---- depends on core/framework/demo classes outside this compile set), so a
+rem ---- missing out\ is a hard stop with a one-line pointer, not a silent fail. ----
+if not exist "..\out\org\swelement" (
+  echo ERROR: ..\out is not populated - run build.bat at the repo root first, then retry.
+  exit /b 2
+)
+
 rem ---- 1) refresh the agent four-piece into ..\out (the thin-shell targets;
-rem ----    keeps a clean checkout usable without running run-checks.bat first) ----
+rem ----    assumes out\ pre-populated by build.bat - this is a refresh, not a
+rem ----    clean-checkout bootstrap) ----
 "%JAVAC%" -encoding UTF-8 -cp ..\out -d ..\out ^
   ..\src\org\swelement\agent\CatalogRef.java ^
   ..\src\org\swelement\agent\CatalogTool.java ^

@@ -14,8 +14,13 @@ build-mcp.bat
 
 JDK8 回退链（与 `UiVerifyTool.defaultJava` / run-checks 门禁一致）：
 `JAVA8_HOME` → `JAVA8` → `C:\Program Files\Java\jdk1.8.0_311` → PATH。
-产物：`mcp-server\classes`（依赖已编译的 `out\`——build-mcp.bat 会先把 agent 四件套
-刷进 `..\out`，无需先跑 run-checks）。
+产物：`mcp-server\classes`。
+
+**前置条件**：仓库根的 `build.bat` 需先跑过一次（或任何填充 `out\` 的门禁，如
+run-checks.bat）——`out\` 是 gitignored 的预填充产物，全新克隆为空。build-mcp.bat 只
+编译 mcp-server 自身并把 agent 四件套刷进 `..\out`，不复制 build.bat 的完整源集
+（四件套依赖 core/framework/demo 类）；检测到 `..\out\org\swelement` 缺失时会提示
+先跑 build.bat 并以 exit 2 退出。
 
 ## 启动与冒烟
 
@@ -94,3 +99,5 @@ methods：`initialize` / `notifications/*`（静默）/ `ping` / `tools/list` / 
 - **日志**：每次 `tools/call` 一行 JSONL 写 `.agent-logs/mcp-YYYYMMDD.jsonl`
   `{ts, id, tool, ok, ms, err?}`；启动时自动清理 >7 天旧文件。
   `render` / `example` 在无显示（headless）环境返回 `HEADLESS_UNSUPPORTED` 结构化红。
+- **已知行为**：缺失必填参数（如 `contrast` 少 `fg`）当前按工具异常返回
+  `-32603`（data 带「缺少必填参数」消息与 hint）；未来版本拟改按参数错 `-32602`。
