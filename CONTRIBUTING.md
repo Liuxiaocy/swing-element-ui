@@ -18,7 +18,7 @@
    java -ea -cp out org.swelement.ui.AstXxx  # 单组件自检：每个组件都有 main → selfCheck
    ```
 
-3. **提交前全量验证**：`build.bat` 全绿（编译 + i18n 资源拷贝 + 全部组件自检 + DocSnippetCheck 文档一致性 + SampleCodeCheck）；`run-checks.bat` 可单独重跑全量自检套件（当前 195 项）。
+3. **提交前全量验证**：`build.bat` 全绿（编译 + i18n 资源拷贝 + 全部组件自检 + DocSnippetCheck 文档一致性 + SampleCodeCheck）；`run-checks.bat` 可单独重跑全量自检套件（项数以 run-checks.bat 清单为准，`tools/run-checks.py --discover` 防漏）。
 4. 复杂修改先写实施计划 `docs/superpowers/plans/YYYY-MM-DD-<feature>-plan.md`，按可独立验证、独立提交的任务拆分。
 
 ## 维护规则（2026-10-26 W0-3 立档）

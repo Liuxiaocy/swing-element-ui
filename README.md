@@ -9,7 +9,7 @@
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.Liuxiaocy/swing-element-ui.svg?label=Maven%20Central)](https://central.sonatype.com/artifact/io.github.Liuxiaocy/swing-element-ui)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![JDK](https://img.shields.io/badge/JDK-8%2B-orange.svg)](pom.xml)
-[![Tests](https://img.shields.io/badge/Gate-208%20items-brightgreen.svg)](.github/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/Gate-Passing-brightgreen.svg)](.github/workflows/ci.yml)
 
 </div>
 
@@ -40,7 +40,7 @@
 - **Ctrl+K 命令面板**——第二导航入口，工业软件效率倍增器
 - **键盘全覆盖**——焦点环 / 方向键 / 弹层键位 / 滚轮交互
 - **中英双语 i18n**——已渲染组件自动刷新
-- **208 项质量门禁**——编译 + 自检 + JUnit 117 例 + 文档-代码一致性 + 像素级视觉基线
+- **质量门禁全绿**——编译 + 自检 + JUnit + 文档-代码一致性 + 像素级视觉基线（项数以 run-checks.bat 清单为准；JUnit 例数以 run-tests.bat 实际结果为准）
 
 ## 快速开始
 
@@ -120,15 +120,15 @@ Dialog · Drawer · Message · Notification · MessageBox · Popconfirm · Popov
 
 ```
 build.bat           # 编译 + 全部组件自检
-run-checks.bat      # 208 项门禁（自检 + JUnit + 文档一致性）
+run-checks.bat      # 全量组件自检（项数以 run-checks.bat 清单为准，含文档-代码一致性校验）
 all-gates.bat       # 三链一次调用（build + checks + tests）
 run-visual.bat      # 视觉回归基线（同机跨版本像素漂移）
 ```
 
 | 指标 | 数值 |
 |---|---|
-| 质量门禁 | **208 项**（全绿） |
-| JUnit 数据层 | **117 例**（18 套件） |
+| 质量门禁 | 全绿（项数以 run-checks.bat 清单为准） |
+| JUnit 数据层 | 通过（例数/套件数以 run-tests.bat 实际结果为准） |
 | 组件文档 | **129 篇**（DocSnippetCheck 编译级校验） |
 | Demo 页 | **126 页**（ComponentShowcase） |
 | CI | Windows + macOS × JDK 8（+ 11/17/21 兼容冒烟） |
