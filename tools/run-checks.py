@@ -265,6 +265,7 @@ def main():
             if not matched:
                 print("ERROR: %s not in checklist, run build first?" % single)
                 sys.exit(2)
+            first_fail_rc = None
             for i, args in enumerate(matched, 1):
                 display = " ".join(args[1:6])
                 t0 = time.time()
@@ -276,8 +277,10 @@ def main():
                 if rc != 0:
                     print(out[-2000:])
                     failed_total.append(display)
+                    if first_fail_rc is None:
+                        first_fail_rc = rc  # 多命中红绿混合时取首个非零，不被后续 PASS 覆盖
             if failed_total:
-                sys.exit(rc)  # 透传子进程退出码（自检断言失败 = 1）
+                sys.exit(first_fail_rc)  # 透传子进程退出码（自检断言失败 = 1）
         if mode in ("bat", "all"):
             cmds = parse_bat_commands()
             print("bat 清单命令 %d 条" % len(cmds))
