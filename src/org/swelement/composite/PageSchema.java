@@ -55,7 +55,8 @@ import javax.swing.SwingUtilities;
  *       pages 1-12 项且每项为 kpi/crud/form 之一（不嵌套 shell）；nav↔pages 双向匹配
  *       （nav 项必须有对应 page，pages 多余键拒绝）；form 可选（附属表单）</li>
  *   <li><b>kpi</b>：columns∈[1,6] 缺省 3；items ≥1，每项 label 必填，
- *       value/unit 可选字符串、trend∈up/down/flat、delta 可解析带符号数值</li>
+ *       value/unit 可选字符串、trend∈up/down/flat（v1 仅校验，build 不渲染——
+ *       与 KpiCardSpec.trend 迷你图 API 不同构）、delta 可解析带符号数值</li>
  *   <li><b>crud</b>：columns ≥1（key/label 必填非空、key 唯一）；filters 可选
  *       （kind∈TEXT/SELECT/DATE/NUMBER；SELECT 必带非空 options、非 SELECT 禁 options）；
  *       rows 每行长 = 列数、单元格为标量</li>
@@ -111,7 +112,7 @@ public final class PageSchema {
     private static final Set<String> FILTER_KINDS = unmodifiable("TEXT", "SELECT", "DATE", "NUMBER");
 
     /**
-     * icon 白名单——{@link AstIcon.Type} 枚举名快照（grep 于 2026-10-29，86 项）。
+     * icon 白名单——{@link AstIcon.Type} 枚举名快照（grep 于 2026-10-29，87 项）。
      * 校验层不加载 Swing 类，快照与枚举的同步由 selfCheck 断言兜底。
      */
     static final Set<String> ICON_NAMES = unmodifiable(
@@ -766,12 +767,21 @@ public final class PageSchema {
         assert validate(canonical).isEmpty() : "规范化输出保持合法";
         assert toJson(canonical).equals(canonical) : "toJson 幂等（不动点）";
         assert canonical.contains("\"icon\":\"SETTING\"") : "icon 归一为大写枚举名";
-        // 白名单与枚举同步（快照防漂移）
+        // 白名单与枚举同步（快照防漂移——双向：快照项皆可 valueOf = 无杜撰；
+        // 枚举项皆在快照 = 无遗漏，否则 validate 会静默拒绝合法 icon/kind 且消息误导）
         for (String name : ICON_NAMES) {
             AstIcon.Type.valueOf(name);
         }
+        for (AstIcon.Type t : AstIcon.Type.values()) {
+            assert ICON_NAMES.contains(t.name())
+                    : "ICON_NAMES 快照缺枚举项 " + t.name() + "（AstIcon.Type 新增图标须同步词汇表）";
+        }
         for (String kind : FILTER_KINDS) {
             AstFilterBar.FilterFieldSpec.Type.valueOf(kind);
+        }
+        for (AstFilterBar.FilterFieldSpec.Type t : AstFilterBar.FilterFieldSpec.Type.values()) {
+            assert FILTER_KINDS.contains(t.name())
+                    : "FILTER_KINDS 快照缺枚举项 " + t.name() + "（FilterFieldSpec.Type 变更须同步词汇表）";
         }
         // build 断言（EDT 纪律：invokeAndWait 包裹）
         final JComponent[] built = new JComponent[1];
