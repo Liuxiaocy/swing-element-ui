@@ -64,7 +64,7 @@ public final class McpServer {
     private static final String PROTOCOL_VERSION = "2025-06-18";
     private static final String SERVER_NAME = "swing-element-ui";
     /** 与 pom.xml &lt;version&gt; 同步维护（发版时一处 pom 一处此处）。 */
-    private static final String SERVER_VERSION = "1.9.2";
+    private static final String SERVER_VERSION = "1.10.0";
 
     // ---------------- 工具注册表（name → 定义；LinkedHashMap 保 tools/list 稳定序） ----------------
 

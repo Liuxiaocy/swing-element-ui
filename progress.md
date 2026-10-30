@@ -651,3 +651,8 @@
 - [x] 批次（5 提交）：docs 勘误三处——page-schema crud 词汇表 key 标注（trend 同款）+ exit 2 档 --out 白名单 + CHANGELOG Phase 4 trend 措辞（bc51975）/ PageSchema unmodifiable→allowedKeys 改名 + form fields 缺失/非数组分报（JUnit +1 例 134→135）+ 渲染根因分类 classifyRenderError 三处收敛（ec8e78a）/ 13 内部件补页并入目录 count 121→134 + api-checklist 三处待补清零（f0ecaec）/ 四点七#2 实测 SERVER_VERSION=pom 1.9.2 一致、javadoc jar 核验留发版期（e643511 空提交登记）/ CHANGELOG + 本台账登记（本提交，Phase 4 同款不列自身哈希）。
 - 背景结案：四点八 #1-#6 全清；四点六尾项（EXCLUDED 内部件 5 件 + 布局族 7 件补页）清；四点七#2 当下可验项完成。13 件 selfCheck 逐项 grep 核实均已在 run-checks.bat 清单（[4]/[7]/[72]-[74]/[123]-[128]/[130]/[157]），无补行、TOTAL 218 不变。
 - 门禁证据：DocSnippetCheck OK（147 篇文档）；CatalogGen --selfcheck/--verify/生成三绿（count 121→134，[213] CatalogTool selfCheck 亦以 134 通过）；run-tests——JUnit OK (135 tests)；run-checks——ALL 218 CHECKS PASSED。
+
+## 1.10.0 发版（2026-10-30）✅
+
+- 版本面 5 处 bump：pom `<version>` 1.9.2→1.10.0 / scm `<tag>` v1.10.0 / `<api.diff.baseline>` 1.10.0 / McpServer SERVER_VERSION "1.10.0" / README Maven 坐标。CHANGELOG 定版：[未发布]→[1.10.0] —— 2026-10-30，顶部新开空 [未发布] 段，段末补定版说明条（发布物口径统一：package-jar.bat 验收语义排除 demo/agent 包；PageSchema 为本版新增公共 API；Agent-Ready 四阶段工具链与文档体系全部入版）。tag v1.10.0 由控制器打（本会话不打 tag 不合并不推送）。
+- 验证证据：① all-gates.bat 三段全绿（exit 0）——ALL 218 CHECKS PASSED + JUnit OK (135 tests) + ALL DATA-LAYER TESTS PASSED + DocSnippetCheck OK（147 篇文档）；② package-jar.bat——Packaging OK: dist\swing-element-ui-1.10.0.jar (3763522 bytes)，验收段过（jar 无 Test/demo/agent 类 + ThemeManager/AstTag/AstQrCode 三冒烟自检）；③ jar 反向检查 + mcp 复验——composite/PageSchema 条目 3（≥1）、/(demo|agent)/ 条目 0、MANIFEST Implementation/Specification-Version 双 1.10.0；mcp-server build-mcp 重编译 Build OK + `--selfcheck` OK（tools=9）。
