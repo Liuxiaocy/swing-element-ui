@@ -105,21 +105,13 @@ public final class CatalogGen {
     ));
 
     /**
-     * 已知文档缺口：README 组件总览表在列、docs/ 全树零覆盖（控制器 2026-10-29 裁定：
-     * 收录 + docGap 标记，文档项降级 WARNING；补齐 docs/components/&lt;name&gt;.md 后
-     * 从本集合移除即自动恢复严格 ERROR 门禁）。
+     * 已知文档缺口（机制保留，当前为空）：README 组件总览表在列、docs/ 全树零覆盖的
+     * 组件临时收录于此并标 docGap（文档项降级 WARNING）；补齐 docs/components/&lt;name&gt;.md
+     * 后从本集合移除即自动恢复严格 ERROR 门禁。
+     * <p>2026-10-29 首批四件（AstAutoComplete / AstSearchInput / AstCircularProgress /
+     * AstSegmented）文档页落地后清空——缺口只出不进，再新增条目须附控制器裁定。</p>
      */
-    private static final Set<String> KNOWN_DOC_GAPS = new LinkedHashSet<String>(Arrays.asList(
-        // README「表单」在列；api-checklist「中频待补」在列；docs/ 仅台账自记。
-        "org.swelement.ui.AstAutoComplete",
-        // README「表单」在列；docs/ 全树零提及，连 api-checklist 台账都未登记（已上报 concerns）。
-        "org.swelement.ui.AstSearchInput",
-        // README「数据展示」在列；api-checklist「中频待补」在列；loading.md 的「环形进度」
-        // 指 Loading 自身旋转指示器，非本件。
-        "org.swelement.ui.AstCircularProgress",
-        // README「反馈 & 导航 & 其他」在列；api-checklist「中频待补」在列；spcanalysispage.md 仅实景引用。
-        "org.swelement.ui.AstSegmented"
-    ));
+    private static final Set<String> KNOWN_DOC_GAPS = Collections.emptySet();
 
     /** selfCheck 清单别名：bat 中以弃用薄别名跑到的（继承）selfCheck。 */
     private static final Map<String, String> SELF_CHECK_BAT_ALIAS = Collections.singletonMap(
@@ -277,7 +269,7 @@ public final class CatalogGen {
         assert a.contains("org.swelement.ui.AstButton") : "AstButton 必须在目录中";
         assert a.contains("org.swelement.composite.AstCrudPage") : "AstCrudPage 必须在目录中";
         assert a.contains("org.swelement.ui.AstSankey") : "AstSankey（DOC_ALIAS→sankeychart.md）必须在目录中";
-        assert a.contains("\"docGap\":true") : "已知文档缺口必须带 docGap 标记";
+        assert !a.contains("\"docGap\"") : "KNOWN_DOC_GAPS 已清空，目录不得再出现 docGap 字段";
         assert !a.contains("org.swelement.ui.AstListPage\"") : "弃用薄别名 ui.AstListPage 不得收录";
 
         // 反向验证（bat 行内 token 精确匹配必须真实抓漏）：从内存中的 bat 文本删掉

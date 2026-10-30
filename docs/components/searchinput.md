@@ -1,0 +1,56 @@
+# SearchInput 搜索框
+
+搜索图标 + 输入框 + 可选搜索按钮的专用组合；回车与按钮触发同一回调。
+
+## 基本用法
+
+```java
+import org.swelement.ui.AstSearchInput;
+
+AstSearchInput search = new AstSearchInput("搜索关键词");
+search.setColumns(24);
+
+// 回车或点击右侧 PRIMARY 按钮触发（EDT 上执行）
+search.setSearchListener(keyword -> System.out.println("搜索: " + keyword));
+```
+
+## 无按钮模式
+
+```java
+import org.swelement.ui.AstSearchInput;
+
+AstSearchInput search = new AstSearchInput("搜索关键词");
+search.setShowButton(false);   // 隐藏右侧按钮，仅回车触发；首选宽度相应收窄
+```
+
+## 实时搜索
+
+```java
+import org.swelement.ui.AstSearchInput;
+
+AstSearchInput search = new AstSearchInput("搜索关键词");
+search.setLiveSearchEnabled(true);   // 键入停顿去抖后触发回调（默认关；回车/按钮仍即时触发）
+```
+
+## SearchInput 属性
+
+| 参数 | 说明 | 类型 | 可选值 | 默认值 |
+|------|------|------|--------|--------|
+| placeholder | 占位提示文字（null 按空串处理） | String | — | "" |
+| columns | 内嵌输入框列数（决定首选宽度） | int | — | — |
+| showButton | 是否显示右侧搜索按钮 | boolean | — | true |
+| liveSearch | 实时去抖搜索开关（去抖档取主题 delayDebounce，默认 200ms） | boolean | — | false |
+
+## 方法
+
+| 方法 | 说明 |
+|---|---|
+| `setSearchListener(Consumer<String>)` | 搜索回调（回车/按钮触发，收当前输入文本；null 仅清除回调） |
+| `getText()` / `setText(String)` | 输入文本读写（代理内嵌输入框） |
+| `isShowButton()` / `setShowButton(boolean)` | 按钮显隐 |
+| `setLiveSearchEnabled(boolean)` / `isLiveSearchEnabled()` | 实时搜索开关 |
+| `setColumns(int)` | 内嵌输入框列数 |
+
+回调契约：收当前输入文本，不 trim、不清空——搜索语义保留关键词以便修改。
+
+自检：`java -ea -cp out org.swelement.ui.AstSearchInput`

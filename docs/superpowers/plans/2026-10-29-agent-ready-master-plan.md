@@ -96,6 +96,16 @@
 - ④ run-checks.bat 新门禁项（[209][210]）的 javac 行补 `|| set /a FAILED+=1`（现为静默失败，继承 DocSnippetCheck 模式）；
 - ⑤ all-gates.bat 头部中文 rem 被 cmd 误切 3 行噪声（改英文注释或前置 chcp 65001）。
 
+## 四点六、Phase 2 终审遗留（转入 Phase 3+）
+
+1. H1 三缺口：AstEllipsis/AstImage/AstMentions 无 Showcase Entry（F 批入册晚于 EXPECTED_COMPONENTS 冻结的纯遗漏）——补 3 个 Entry + 更新 EXPECTED_COMPONENTS + 修正 Showcase 头部过时计数注释（96/94 → 实际值）
+2. UiVerifyTool 健壮性：读流线程化（令超时分支可达、防子进程挂起不关流）；--java 悬挂值给 usage 提示
+3. UiRenderTool 健壮性：getConstructor() 替代 getDeclaredConstructor()（非 public 零参构造兜底）；最短构造并列选取稳定化；writeSnapshot 失败显式化（snapshotWritten:false 或省略路径）；resolve 与 CatalogTool 收敛为单份；EDT 上调用 render() 的防护；L1/L3 实例化时机统一（现 L1 在 EDT 外、L3 在 EDT 内）
+4. run-checks.py：--single 分支循环体与 run_check_list 收敛；--junit --json 输出结构化结果；--all --json 的 idx 跨段连续化
+5. 打包口径统一（pre-existing）：mvn package（Central 发布路径）会打入 demo 与 agent 而 package-jar.bat 排除两者——发布前须统一策略（Q2 由此定稿为"agent/demo 均不进发布产物"）
+6. 文档措辞：CHANGELOG「210 项对账/214 全绿」并列易误读（补范围说明）；api-checklist 既有低优先缺口（EXCLUDED 内部件 5 件 + 布局族 7 件补页）
+7. bat 中文 echo 的 GBK 控制台 mojibake（显示性、不影响退出码）——统一 chcp 65001 或英文标签的决策
+
 ## 五、阶段范围与计划文件索引
 
 | 阶段 | 范围（需求点） | 详细计划 |

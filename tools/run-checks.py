@@ -19,15 +19,23 @@
     python tools/run-checks.py --discover  # 仅输出动态发现与清单 diff
     python tools/run-checks.py --junit     # 仅编译并跑 JUnit
     python tools/run-checks.py --all       # bat 清单 + JUnit + discover 增量漏项
+    python tools/run-checks.py --single org.swelement.ui.AstButton
+                                          # 单项秒级回路：透传子进程退出码
+                                          # （PASS=0/FAIL=1；类不在清单 → exit 2）
+    python tools/run-checks.py --limit 3 --json
+                                          # 结构化输出：stdout 仅最终 JSON 数组
+                                          # [{idx,cmd,status,elapsed_ms}]，进度行进 stderr
 
 平台豁免（PLATFORM_SKIPS）：已知在特定平台环境性失败的自检（与组件自检「尽力断言」
 同哲学——环境不可达时跳过而非误报）。豁免必须注明根因与备案出处。
 """
+import json
 import os
 import re
 import shlex
 import subprocess
 import sys
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BAT = os.path.join(ROOT, "run-checks.bat")
@@ -143,15 +151,21 @@ def run_cmd(args, timeout=120, cwd=ROOT):
         return 127, "not found: " + args[0]
 
 
-def run_check_list(label, cmds):
+def run_check_list(label, cmds, records=None):
+    """批量执行自检命令。records 非 None 时逐条追加 --json 结构化结果
+    [{idx, cmd, status, elapsed_ms}]（cmd 为完整命令行，与执行原语入参等价）。"""
     failed = []
     for i, args in enumerate(cmds, 1):
         display = " ".join(args[1:6])
+        t0 = time.time()
         rc, _ = run_cmd(args)
         status = "PASS" if rc == 0 else "FAIL"
         print("[%s %d/%d] %s  %s" % (label, i, len(cmds), status, display), flush=True)
         if rc != 0:
             failed.append(display)
+        if records is not None:
+            records.append({"idx": i, "cmd": " ".join(args), "status": status,
+                            "elapsed_ms": int(round((time.time() - t0) * 1000))})
     return failed
 
 
@@ -212,51 +226,94 @@ def ensure_resources():
 
 def main():
     mode = "bat"
-    if "--all" in sys.argv: mode = "all"
+    if "--single" in sys.argv: mode = "single"
+    elif "--all" in sys.argv: mode = "all"
     elif "--discover" in sys.argv: mode = "discover"
     elif "--junit" in sys.argv: mode = "junit"
     limit = int(sys.argv[sys.argv.index("--limit") + 1]) if "--limit" in sys.argv else None
+    single = sys.argv[sys.argv.index("--single") + 1] if "--single" in sys.argv else None
+    use_json = "--json" in sys.argv
 
-    if not os.path.exists(JAVA):
-        pass  # PATH 命中由 run 时发现
-    rc, out = run_cmd([JAVA, "-version"])
-    if rc != 0:
-        print("ERROR: java not runnable: %s" % out[:300]); sys.exit(2)
-    print("java: " + JAVA)
-    ensure_resources()
+    records = []  # --json 结构化结果（见 run_check_list docstring）
+    real_stdout = sys.stdout
+    if use_json:
+        # stdout 只留给最终 JSON（保证可被 json.loads 直接解析），人类可读进度行
+        # 全部改走 stderr——最小侵入方案：整体重定向 print 的默认流
+        sys.stdout = sys.stderr
 
-    failed_total = []
-    if mode in ("bat", "all"):
-        cmds = parse_bat_commands()
-        print("bat 清单命令 %d 条" % len(cmds))
-        if limit: cmds = cmds[:limit]
-        skip = PLATFORM_SKIPS.get(sys.platform) or {}
-        cmds = [c for c in cmds
-                if not any(a in skip for a in c)] if skip else cmds
-        for k in skip:
-            print("平台豁免（%s）：%s —— %s" % (sys.platform, k, skip[k]))
-        failed_total += run_check_list("bat", cmds)
-    if mode in ("all", "junit"):
-        failed_total += cmd_junit()
-    if mode in ("all", "discover"):
-        missing = cmd_discover()
-        # --all 不因「未入清单」判失败（提示性），但逐个补跑 discover 增量
-        extra_cmds = []
-        for c in missing:
-            if c in skip_map():
-                print("平台豁免：%s" % c)
-                continue
-            extra_cmds.append([JAVA, "-ea", "-cp", "out", c] + DISCOVER_ARG.get(c, []))
-        if extra_cmds:
-            print("补跑 discover 增量 %d 条" % len(extra_cmds))
-            failed_total += run_check_list("disc", extra_cmds)
+    def emit_json():
+        if use_json:
+            sys.stdout = real_stdout
+            print(json.dumps(records, ensure_ascii=False))
 
-    print("=" * 48)
-    if not failed_total:
-        print("ALL CHECKS PASSED")
-        sys.exit(0)
-    print("%d CHECK FAILURES: %s" % (len(failed_total), failed_total))
-    sys.exit(1)
+    try:
+        if not os.path.exists(JAVA):
+            pass  # PATH 命中由 run 时发现
+        rc, out = run_cmd([JAVA, "-version"])
+        if rc != 0:
+            print("ERROR: java not runnable: %s" % out[:300]); sys.exit(2)
+        print("java: " + JAVA)
+        ensure_resources()
+
+        failed_total = []
+        if mode == "single":
+            # 精确匹配：FQCN 须与清单命令某 token 全等（Phase 1 教训——前缀/子串匹配
+            # 有歧义）。token 全等同时覆盖带参数项（如 ComponentShowcase --selfcheck，
+            # 其 FQCN 非末 token），且不会误中 javac 行（其中类名均带 src/ 前缀与
+            # .java 后缀，不会与 FQCN 全等）。
+            matched = [c for c in parse_bat_commands() if single in c]
+            if not matched:
+                print("ERROR: %s not in checklist, run build first?" % single)
+                sys.exit(2)
+            first_fail_rc = None
+            for i, args in enumerate(matched, 1):
+                display = " ".join(args[1:6])
+                t0 = time.time()
+                rc, out = run_cmd(args)
+                status = "PASS" if rc == 0 else "FAIL"
+                print("[single %d/%d] %s  %s" % (i, len(matched), status, display), flush=True)
+                records.append({"idx": i, "cmd": " ".join(args), "status": status,
+                                "elapsed_ms": int(round((time.time() - t0) * 1000))})
+                if rc != 0:
+                    print(out[-2000:])
+                    failed_total.append(display)
+                    if first_fail_rc is None:
+                        first_fail_rc = rc  # 多命中红绿混合时取首个非零，不被后续 PASS 覆盖
+            if failed_total:
+                sys.exit(first_fail_rc)  # 透传子进程退出码（自检断言失败 = 1）
+        if mode in ("bat", "all"):
+            cmds = parse_bat_commands()
+            print("bat 清单命令 %d 条" % len(cmds))
+            if limit: cmds = cmds[:limit]
+            skip = PLATFORM_SKIPS.get(sys.platform) or {}
+            cmds = [c for c in cmds
+                    if not any(a in skip for a in c)] if skip else cmds
+            for k in skip:
+                print("平台豁免（%s）：%s —— %s" % (sys.platform, k, skip[k]))
+            failed_total += run_check_list("bat", cmds, records)
+        if mode in ("all", "junit"):
+            failed_total += cmd_junit()
+        if mode in ("all", "discover"):
+            missing = cmd_discover()
+            # --all 不因「未入清单」判失败（提示性），但逐个补跑 discover 增量
+            extra_cmds = []
+            for c in missing:
+                if c in skip_map():
+                    print("平台豁免：%s" % c)
+                    continue
+                extra_cmds.append([JAVA, "-ea", "-cp", "out", c] + DISCOVER_ARG.get(c, []))
+            if extra_cmds:
+                print("补跑 discover 增量 %d 条" % len(extra_cmds))
+                failed_total += run_check_list("disc", extra_cmds, records)
+
+        print("=" * 48)
+        if not failed_total:
+            print("ALL CHECKS PASSED")
+            sys.exit(0)
+        print("%d CHECK FAILURES: %s" % (len(failed_total), failed_total))
+        sys.exit(1)
+    finally:
+        emit_json()
 
 
 def skip_map():
