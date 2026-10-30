@@ -109,7 +109,8 @@ public class SampleCodeCheck {
         int samples = 0;
         int skippedLines = 0;
         int typeHits = 0;
-        for (ComponentShowcase.Entry e : ComponentShowcase.allEntries()) {
+        // 经 ComponentShowcase 访问（类装载 static 块构建注册表）；Entry 类型已外移 ShowcaseRegistry
+        for (ShowcaseRegistry.ExampleEntry e : ComponentShowcase.allEntries()) {
             String code = e.codeSample;
             if (code == null || code.isEmpty()) continue;
             samples++;

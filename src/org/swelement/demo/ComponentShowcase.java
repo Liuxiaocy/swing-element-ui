@@ -48,6 +48,7 @@ import org.swelement.core.theme.SizeTier;
 import org.swelement.core.theme.Space;
 import org.swelement.core.theme.Theme;
 import org.swelement.core.theme.ThemeManager;
+import org.swelement.demo.ShowcaseRegistry.ExampleEntry;
 import org.swelement.framework.AsyncTasks;
 import org.swelement.framework.util.AstMessages;
 import org.swelement.framework.util.ChartExportUtil;
@@ -199,8 +200,8 @@ import java.util.function.Supplier;
  *   <li>中央内容区：{@link JScrollPane} 包裹的示例面板，点菜单项切换</li>
  * </ul>
  *
- * <p>注册表驱动：{@link #REGISTRY} 为 {@code LinkedHashMap<分类, List<Entry>>}，
- * {@link Entry} = {英文类名（导航键）, 中文显示名, 关键词, Supplier&lt;JComponent&gt; 示例工厂
+ * <p>注册表驱动（存储外移至 {@link ShowcaseRegistry}）：{@code LinkedHashMap<分类, List<ExampleEntry>>}，
+ * {@link ShowcaseRegistry.ExampleEntry} = {英文类名（导航键）, 中文显示名, 关键词, Supplier&lt;JComponent&gt; 示例工厂
  * [, String codeSample 示例代码片段（试点组件）]}。
  * 菜单/概览网格/详情页标题显示中文组件名（按钮、输入框、级联选择器……）。
  * 覆盖 ui 包全部 96 个公开组件（76 widget + 20 图表，图表页恢复自退役 AstChartDemo——
@@ -281,38 +282,8 @@ public class ComponentShowcase {
     //   AstTable 真实实例化（包私有 AstTableCore / AstTableBridgeModel 同随）；
     // - FormValueProvider / FormInvalidMarker：接口，非组件。
 
-    /** 示例条目：组件类名 + 中文显示名 + 搜索关键词 + 示例面板工厂（+ 可选示例代码片段）。 */
-    static final class Entry {
-        /** 组件类名（导航键，必须唯一）。 */
-        final String name;
-        /** 菜单/概览/详情页显示的本地化名（demo.component.*：zh「按钮」/ en「Button」…）。 */
-        final String displayName;
-        /** 搜索关键词（空格分隔，匹配时不区分大小写）。 */
-        final String keywords;
-        /** 示例面板工厂：真实实例化该组件并排布核心状态。 */
-        final Supplier<JComponent> factory;
-        /**
-         * 示例代码片段（demo 收敛 T3）：8-20 行与页面内容一致的真实 API 用法，
-         * 「示例代码」按钮弹出查看。null = 非试点组件暂不配；
-         * {@link SampleCodeCheck} 挂 build 校验其类型/方法签名不漂移。
-         */
-        final String codeSample;
-
-        Entry(String name, String displayName, String keywords, Supplier<JComponent> factory) {
-            this(name, displayName, keywords, factory, null);
-        }
-
-        Entry(String name, String displayName, String keywords, Supplier<JComponent> factory, String codeSample) {
-            this.name = name;
-            this.displayName = displayName;
-            this.keywords = keywords;
-            this.factory = factory;
-            this.codeSample = codeSample;
-        }
-    }
-
     /** 分类名（顺序即菜单顺序；「聚合组件」= 组合层 composite 包场景件；
-     *  「布局」为布局体系 P1/P2 实景页，非单组件 Entry）。 */
+     *  「布局」为布局体系 P1/P2 实景页，非单组件 ExampleEntry）。 */
     private static final String CAT_BASIC = "demo.category.basic";
     private static final String CAT_INPUT = "demo.category.input";
     private static final String CAT_DATA = "demo.category.data";
@@ -324,48 +295,33 @@ public class ComponentShowcase {
     private static final String CAT_LAYOUT = "demo.category.layout";
 
     /**
-     * 注册表：分类 → 条目列表（LinkedHashMap 保持插入顺序）。
+     * 注册表存储已外移 {@link ShowcaseRegistry}（agent-ready P1 Task 5）：
+     * 本类仅保留薄委托/别名——全部 {@code reg(...)} 调用点零改动，
+     * 访问器（allEntries/findEntry）语义与抽取前一致。
      */
-    private static final LinkedHashMap<String, List<Entry>> REGISTRY = new LinkedHashMap<String, List<Entry>>();
-    /** 组件名 → 所属分类（reg() 时同步维护，供详情页面包屑文案）。 */
-    private static final Map<String, String> ENTRY_CATEGORY = new LinkedHashMap<String, String>();
 
-    /** 取/建分类桶。 */
-    private static List<Entry> cat(String category) {
-        List<Entry> l = REGISTRY.get(category);
-        if (l == null) {
-            l = new ArrayList<Entry>();
-            REGISTRY.put(category, l);
-        }
-        return l;
-    }
-
-    /** 注册一条 Entry（name = 类名导航键；displayName = 菜单/概览显示的中文名）。 */
+    /** 注册一条 ExampleEntry（name = 类名导航键；displayName = 菜单/概览显示的中文名）。 */
     private static void reg(String category, String name, String displayName, String keywords, Supplier<JComponent> factory) {
-        reg(category, name, displayName, keywords, factory, null);
+        ShowcaseRegistry.reg(category, name, displayName, keywords, factory);
     }
 
-    /** 注册一条带示例代码片段的 Entry（试点组件，T3）。 */
+    /** 注册一条带示例代码片段的 ExampleEntry（试点组件，T3）。 */
     private static void reg(String category, String name, String displayName, String keywords,
                             Supplier<JComponent> factory, String codeSample) {
-        cat(category).add(new Entry(name, displayName, keywords, factory, codeSample));
-        ENTRY_CATEGORY.put(name, category);
+        ShowcaseRegistry.reg(category, name, displayName, keywords, factory, codeSample);
     }
 
-    /** 全部条目（跨分类扁平、按注册顺序）。 */
-    static List<Entry> allEntries() {
-        List<Entry> all = new ArrayList<Entry>();
-        for (List<Entry> l : REGISTRY.values()) all.addAll(l);
-        return all;
+    /** 全部条目（跨分类扁平、按注册顺序；薄别名 → ShowcaseRegistry.all()）。 */
+    static List<ExampleEntry> allEntries() {
+        return ShowcaseRegistry.all();
     }
 
     /** 注册表条目总数。 */
-    static int totalEntries() { return allEntries().size(); }
+    static int totalEntries() { return ShowcaseRegistry.total(); }
 
-    /** 按组件名查找 Entry；无则 null。 */
-    static Entry findEntry(String name) {
-        for (Entry e : allEntries()) if (e.name.equals(name)) return e;
-        return null;
+    /** 按组件名查找 ExampleEntry；无则 null（薄别名 → ShowcaseRegistry.byName()）。 */
+    static ExampleEntry findEntry(String name) {
+        return ShowcaseRegistry.byName(name);
     }
 
     /** 关键词归一化：小写、去首尾空白。 */
@@ -374,7 +330,7 @@ public class ComponentShowcase {
     }
 
     /** 匹配规则：中文名、英文名或关键词包含查询串（不区分大小写；空串匹配全部）。 */
-    static boolean matches(Entry e, String query) {
+    static boolean matches(ExampleEntry e, String query) {
         String q = normalize(query);
         if (q.isEmpty()) return true;
         return e.displayName.toLowerCase().contains(q)
@@ -680,8 +636,7 @@ public class ComponentShowcase {
      * 另补描述列表/上传/右键菜单/扫码框/动态表单/向导/报警面板/列表页 8 条。
      */
     private static void buildRegistry() {
-        REGISTRY.clear();          // 幂等清场：selfCheck 锁 zh 后重建（防条目翻倍）
-        ENTRY_CATEGORY.clear();
+        ShowcaseRegistry.clear();   // 幂等清场：selfCheck 锁 zh 后重建（防条目翻倍）
         // ---------- 基础组件 ----------
         reg(CAT_BASIC, "AstButton", AstMessages.get("demo.component.button"), AstMessages.get("demo.keywords.button"),
                 new Supplier<JComponent>() { public JComponent get() { return demoButton(); } }, CODE_SAMPLE_BUTTON);
@@ -1235,22 +1190,22 @@ public class ComponentShowcase {
         m.addMenuItem(AstMessages.get("demo.menu.overview"), new Runnable() { public void run() { navigate(HOME_KEY); } });
 
         int parent = 0;
-        for (Map.Entry<String, List<Entry>> c : REGISTRY.entrySet()) {
-            List<Entry> hits = new ArrayList<Entry>();
-            for (Entry e : c.getValue()) if (matches(e, filter)) hits.add(e);
+        for (String catKey : ShowcaseRegistry.categories()) {
+            List<ExampleEntry> hits = new ArrayList<ExampleEntry>();
+            for (ExampleEntry e : ShowcaseRegistry.byCategory(catKey)) if (matches(e, filter)) hits.add(e);
             if (hits.isEmpty()) continue;               // 无匹配分类隐藏
             parent++;
             String[] labels = new String[hits.size()];
             Runnable[] actions = new Runnable[hits.size()];
             int sub = 0;
-            for (Entry e : hits) {
+            for (ExampleEntry e : hits) {
                 final String key = e.name;
                 labels[sub] = e.displayName;            // 菜单显示中文组件名
                 actions[sub] = new Runnable() { public void run() { navigate(key); } };
                 navPositions.put(key, new int[]{parent, sub});
                 sub++;
             }
-            m.addSubMenu(AstMessages.getFmt("demo.common.category-count", AstMessages.get(c.getKey()), hits.size()), labels, actions);
+            m.addSubMenu(AstMessages.getFmt("demo.common.category-count", AstMessages.get(catKey), hits.size()), labels, actions);
         }
         return m;
     }
@@ -1260,9 +1215,9 @@ public class ComponentShowcase {
      */
     static int[] menuStructure(String filter) {
         int parents = 0, subs = 0;
-        for (List<Entry> l : REGISTRY.values()) {
+        for (String catKey : ShowcaseRegistry.categories()) {
             int n = 0;
-            for (Entry e : l) if (matches(e, filter)) n++;
+            for (ExampleEntry e : ShowcaseRegistry.byCategory(catKey)) if (matches(e, filter)) n++;
             if (n > 0) { parents++; subs += n; }
         }
         return new int[]{parents, subs};
@@ -1286,7 +1241,7 @@ public class ComponentShowcase {
         stopTraceEchoTimer();
         stopLineRealtimeTimer();
         currentKey = key;
-        Entry e = HOME_KEY.equals(key) ? null : findEntry(key);
+        ExampleEntry e = HOME_KEY.equals(key) ? null : findEntry(key);
         JComponent content = e == null ? buildOverview() : buildSection(e);
         if (centerHost != null) {
             centerHost.removeAll();
@@ -1313,12 +1268,13 @@ public class ComponentShowcase {
         desc.setBorder(new EmptyBorder(4, 0, 4, 0));
         desc.setAlignmentX(Component.LEFT_ALIGNMENT);
         p.add(desc);
-        for (Map.Entry<String, List<Entry>> c : REGISTRY.entrySet()) {
-            p.add(caption(AstMessages.getFmt("demo.common.category-count", AstMessages.get(c.getKey()), c.getValue().size())));
+        for (String catKey : ShowcaseRegistry.categories()) {
+            List<ExampleEntry> catEntries = ShowcaseRegistry.byCategory(catKey);
+            p.add(caption(AstMessages.getFmt("demo.common.category-count", AstMessages.get(catKey), catEntries.size())));
             JPanel grid = new JPanel(new GridLayout(0, 4, 8, 8));
             grid.setOpaque(false);
             grid.setAlignmentX(Component.LEFT_ALIGNMENT);
-            for (final Entry e : c.getValue()) {
+            for (final ExampleEntry e : catEntries) {
                 AstButton b = new AstButton(e.displayName);    // 概览网格同步中文组件名
                 b.setTextStyle(true);
                 b.addActionListener(new java.awt.event.ActionListener() {
@@ -1332,7 +1288,7 @@ public class ComponentShowcase {
     }
 
     /** 单组件示例页：中文大标题（含英文类名）+ 分类路径 + 工厂面板（+ 试点组件「示例代码」入口）。 */
-    private static JComponent buildSection(Entry e) {
+    private static JComponent buildSection(ExampleEntry e) {
         Theme t = ThemeManager.getCurrent();
         JPanel p = vstack();
         JLabel title = new JLabel(e.displayName);
@@ -1341,7 +1297,7 @@ public class ComponentShowcase {
         title.setAlignmentX(Component.LEFT_ALIGNMENT);
         p.add(title);
         JLabel path = lbl(AstMessages.getFmt("demo.section.path", e.name,
-                AstMessages.get(ENTRY_CATEGORY.get(e.name)), e.keywords));
+                AstMessages.get(ShowcaseRegistry.categoryOf(e.name)), e.keywords));
         path.setBorder(new EmptyBorder(2, 0, 8, 0));
         path.setAlignmentX(Component.LEFT_ALIGNMENT);
         p.add(path);
@@ -1370,7 +1326,7 @@ public class ComponentShowcase {
     }
 
     /** 弹出示例代码查看器：模态 AstDialog 包裹只读等宽文本区与「复制到剪贴板」按钮。 */
-    private static void showCodeSample(final Entry e) {
+    private static void showCodeSample(final ExampleEntry e) {
         if (frame == null) return;
         AstDialog.show(frame, AstMessages.getFmt("demo.code.title", e.name), buildCodeViewerBody(e.codeSample),
                 new AstDialog.ResultCallback() {
@@ -9364,9 +9320,10 @@ public class ComponentShowcase {
                     // ---- ① 注册表完整性 ----
                     int total = 0;
                     Set<String> names = new LinkedHashSet<String>();
-                    for (Map.Entry<String, List<Entry>> c : REGISTRY.entrySet()) {
-                        assert !c.getValue().isEmpty() : "分类不得为空: " + c.getKey();
-                        for (Entry e : c.getValue()) {
+                    for (String catKey : ShowcaseRegistry.categories()) {
+                        List<ExampleEntry> catEntries = ShowcaseRegistry.byCategory(catKey);
+                        assert !catEntries.isEmpty() : "分类不得为空: " + catKey;
+                        for (ExampleEntry e : catEntries) {
                             total++;
                             names.add(e.name);
                             assert e.keywords != null : "keywords 不得为 null: " + e.name;
@@ -9376,13 +9333,14 @@ public class ComponentShowcase {
                     assert total >= MIN_REGISTRY
                             : "注册表条目数须 ≥ " + MIN_REGISTRY + ", got " + total;
                     assert names.size() == total : "组件名必须唯一: names=" + names.size() + " total=" + total;
-                    assert REGISTRY.size() >= 5 : "分类数须 ≥ 5, got " + REGISTRY.size();
+                    assert ShowcaseRegistry.categoryCount() >= 5
+                            : "分类数须 ≥ 5, got " + ShowcaseRegistry.categoryCount();
                     for (String expect : EXPECTED_COMPONENTS) {
                         assert findEntry(expect) != null : "缺少组件 Entry: " + expect;
                     }
                     // ---- T3：试点组件 codeSample 必须配齐（8 组件试点）----
                     for (String pilot : PILOT_COMPONENTS) {
-                        Entry pe = findEntry(pilot);
+                        ExampleEntry pe = findEntry(pilot);
                         assert pe != null && pe.codeSample != null && !pe.codeSample.isEmpty()
                                 : "试点组件缺 codeSample: " + pilot;
                     }
@@ -9390,7 +9348,7 @@ public class ComponentShowcase {
 
                     // ---- ①b 菜单中文化：displayName 全量合规 + 抽样 5 个中文名 + 中文/英文搜索命中 ----
                     Set<String> dispNames = new LinkedHashSet<String>();
-                    for (Entry e : allEntries()) {
+                    for (ExampleEntry e : allEntries()) {
                         assert e.displayName != null && !e.displayName.isEmpty()
                                 : "displayName 不得为空: " + e.name;
                         assert !e.displayName.startsWith("Ast")
@@ -9404,7 +9362,7 @@ public class ComponentShowcase {
                             {"AstCircularProgress", "进度环"}, {"AstLoading", "加载中"},
                     };
                     for (String[] s : sampleZh) {
-                        Entry e = findEntry(s[0]);
+                        ExampleEntry e = findEntry(s[0]);
                         assert e != null && s[1].equals(e.displayName)
                                 : "抽样中文名: " + s[0] + " 应为「" + s[1]
                                   + "」, got " + (e == null ? "null" : e.displayName);
@@ -9469,7 +9427,7 @@ public class ComponentShowcase {
                             {"AstIqcCard", "来料检验"}, {"AstIqcCard", "让步"},
                     };
                     for (String[] hit : newEntryHits) {
-                        Entry ne = findEntry(hit[0]);
+                        ExampleEntry ne = findEntry(hit[0]);
                         assert ne != null && matches(ne, hit[1])
                                 : "新组件 " + hit[0] + " 应可按关键词「" + hit[1] + "」检出";
                     }
@@ -9529,7 +9487,7 @@ public class ComponentShowcase {
                     // ---- ③ 全量工厂实例化 + 离屏绘制（每条工厂真实实例化组件；
                     //      smoke 收口：非 null 断言 + 构建计数随 OK 行输出）----
                     int built = 0;
-                    for (Entry e : allEntries()) {
+                    for (ExampleEntry e : allEntries()) {
                         JComponent panel = e.factory.get();     // 抛异常即失败
                         assert panel != null : "示例工厂应构建非 null 面板: " + e.name;
                         paintOffscreen(panel);
@@ -9801,7 +9759,7 @@ public class ComponentShowcase {
         if (err[0] != null) failSelfCheck(err[0]);
         System.out.println("ComponentShowcase self-check OK — registry entries=" + totalEntries()
                 + ", components covered=" + EXPECTED_COMPONENTS.length + "/" + EXPECTED_COMPONENTS.length
-                + " (min required " + MIN_REGISTRY + "), categories=" + REGISTRY.size()
+                + " (min required " + MIN_REGISTRY + "), categories=" + ShowcaseRegistry.categoryCount()
                 + "；smoke：共 " + smokeBuilt[0] + " 项示例面板全部构建成功");
         System.exit(0);
     }
