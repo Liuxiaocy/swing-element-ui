@@ -134,6 +134,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.ellipsis", "文本省略");
         DEFAULTS.put("demo.component.image", "图片预览");
         DEFAULTS.put("demo.component.llmform", "LLM 表单生成");
+        DEFAULTS.put("demo.component.mentions", "提及输入");
         DEFAULTS.put("demo.component.palette", "命令面板");
         DEFAULTS.put("demo.component.themer", "主题编辑器");
         DEFAULTS.put("demo.datepicker.shortcut-hint", "点快捷项即完成区间选择并关闭弹层");
@@ -147,6 +148,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.ellipsis", "ellipsis 省略 truncat tooltip");
         DEFAULTS.put("demo.keywords.image", "image 图片 预览 preview zoom");
         DEFAULTS.put("demo.keywords.llmform", "llm schema json 表单 dynamic form");
+        DEFAULTS.put("demo.keywords.mentions", "mentions 提及 at @ 人员");
         DEFAULTS.put("demo.keywords.palette", "palette 命令 快捷 ctrl+k");
         DEFAULTS.put("demo.keywords.themer", "theme brand 主题 品牌 overlay");
         DEFAULTS.put("demo.llmform.build", "生成表单");
@@ -154,6 +156,10 @@ public final class AstMessages {
         DEFAULTS.put("demo.llmform.sample", "点检表单样例已预置——试着改坏一个 type 看错误定位");
         DEFAULTS.put("demo.llmform.section", "LLM 表单生成（贴 JSON → 校验 → 即时渲染；接真模型同回路）");
         DEFAULTS.put("demo.llmform.valid", "校验通过（{0} 字段）");
+        DEFAULTS.put("demo.mentions.hint", "键入 @ 触发候选弹层（紧跟文字实时过滤）；↑↓ 移动 / Enter 选中 / Esc 收起");
+        DEFAULTS.put("demo.mentions.listed", "已提及：{0}");
+        DEFAULTS.put("demo.mentions.nobody", "（尚未提及任何人）");
+        DEFAULTS.put("demo.mentions.section", "提及输入（@ 弹人选 · 键盘/鼠标选择 · 提及回调上报）");
         DEFAULTS.put("demo.palette.hint", "Ctrl+K 唤起 · 键入过滤 · ↑↓ 选择 · Enter 执行（注册了三条示例命令）");
         DEFAULTS.put("demo.palette.section", "命令面板（Ctrl+K 唤起——第二导航入口）");
         DEFAULTS.put("demo.select.advint-title", "多选增强（全选行 · 标签折叠）");

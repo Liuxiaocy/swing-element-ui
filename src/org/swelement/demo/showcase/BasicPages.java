@@ -85,6 +85,7 @@ import org.swelement.ui.AstDatePicker;
 import org.swelement.ui.AstDescriptions;
 import org.swelement.ui.AstDialog;
 import org.swelement.ui.AstDivider;
+import org.swelement.ui.AstEllipsis;
 import org.swelement.ui.AstDrawer;
 import org.swelement.ui.AstDropdown;
 import org.swelement.ui.AstDynamicForm;
@@ -205,6 +206,9 @@ public final class BasicPages {
                 new Supplier<JComponent>() { public JComponent get() { return demoIcon(); } });
         reg(CAT_BASIC, "AstStyledLabel", AstMessages.get("demo.component.styled-label"), AstMessages.get("demo.keywords.styled-label"),
                 new Supplier<JComponent>() { public JComponent get() { return demoStyledLabel(); } });
+        // F6 批（2026-10-26）：文本省略（超宽自动截断 + tooltip 全文；H1 缺口入册）
+        reg(CAT_BASIC, "AstEllipsis", AstMessages.get("demo.component.ellipsis"), AstMessages.get("demo.keywords.ellipsis"),
+                new Supplier<JComponent>() { public JComponent get() { return demoEllipsis(); } });
         reg(CAT_BASIC, "AstTag", AstMessages.get("demo.component.tag"), AstMessages.get("demo.keywords.tag"),
                 new Supplier<JComponent>() { public JComponent get() { return demoTag(); } });
         reg(CAT_BASIC, "AstDivider", AstMessages.get("demo.component.divider"), AstMessages.get("demo.keywords.divider"),
@@ -223,6 +227,19 @@ public final class BasicPages {
     }
 
     // ==================== 示例工厂（每组件一个，展示核心状态） ====================
+
+    /** 文本省略（F6）：容器变窄自动截断 + tooltip 全文；setText 热更新。 */
+    private static JComponent demoEllipsis() {
+        JPanel p = vstack();
+        AstEllipsis longText = new AstEllipsis("超长设备编号 WO-2609-021-CNC-01（工序 40）");
+        AstEllipsis hot = new AstEllipsis("短文本不截断");
+        hot.setText("setText 热更新后的长文本 WO-2609-022-EDM-07");   // 热更新 tooltip 同步
+        p.add(section(AstMessages.get("demo.ellipsis.section"),
+                row(null, fixed(longText, 160, 32), fixed(hot, 200, 32),
+                        lbl(AstMessages.get("demo.ellipsis.hint")))
+        ));
+        return p;
+    }
 
     private static JComponent demoButton() {
         JPanel p = vstack();

@@ -110,6 +110,7 @@ import org.swelement.ui.AstLineChart;
 import org.swelement.ui.AstListPage;
 import org.swelement.ui.AstLoading;
 import org.swelement.ui.AstMenu;
+import org.swelement.ui.AstMentions;
 import org.swelement.ui.AstMessage;
 import org.swelement.ui.AstMessageBox;
 import org.swelement.ui.AstNotification;
@@ -213,6 +214,9 @@ public final class InputPages {
                 new Supplier<JComponent>() { public JComponent get() { return demoSelect(); } }, CODE_SAMPLE_SELECT);
         reg(CAT_INPUT, "AstAutoComplete", AstMessages.get("demo.component.autocomplete"), AstMessages.get("demo.keywords.autocomplete"),
                 new Supplier<JComponent>() { public JComponent get() { return demoAutoComplete(); } });
+        // F8 批（2026-10-29）：提及输入（@ 触发弹人选；H1 缺口入册）
+        reg(CAT_INPUT, "AstMentions", AstMessages.get("demo.component.mentions"), AstMessages.get("demo.keywords.mentions"),
+                new Supplier<JComponent>() { public JComponent get() { return demoMentions(); } });
         reg(CAT_INPUT, "AstCheckbox", AstMessages.get("demo.component.checkbox"), AstMessages.get("demo.keywords.checkbox"),
                 new Supplier<JComponent>() { public JComponent get() { return demoCheckbox(); } });
         reg(CAT_INPUT, "AstRadio", AstMessages.get("demo.component.radio"), AstMessages.get("demo.keywords.radio"),
@@ -248,6 +252,24 @@ public final class InputPages {
     }
 
     // ==================== 示例工厂（每组件一个，展示核心状态） ====================
+
+    /** 提及输入（F8）：@ 弹人选；提及名单经回调回显（文档 listener 用法同构）。 */
+    private static JComponent demoMentions() {
+        JPanel p = vstack();
+        final AstMentions m = new AstMentions();
+        m.setItems("张三", "李四", "王五", "赵六");
+        final JLabel mentioned = lbl(AstMessages.get("demo.mentions.nobody"));
+        m.addMentionListener(new java.util.function.Consumer<java.util.List<String>>() {
+            /** 提及变更回显（DocumentListener 线程 = EDT，直接 setText 安全）。 */
+            public void accept(java.util.List<String> names) {
+                mentioned.setText(AstMessages.getFmt("demo.mentions.listed", String.join("、", names)));
+            }
+        });
+        p.add(section(AstMessages.get("demo.mentions.section"),
+                row(null, m, mentioned, lbl(AstMessages.get("demo.mentions.hint")))
+        ));
+        return p;
+    }
 
     private static JComponent demoInput() {
         JPanel p = vstack();

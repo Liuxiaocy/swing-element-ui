@@ -219,7 +219,7 @@ import static org.swelement.demo.showcase.ShowcaseKit.*;
  * {@link ShowcaseRegistry.ExampleEntry} = {英文类名（导航键）, 中文显示名, 关键词, Supplier&lt;JComponent&gt; 示例工厂
  * [, String codeSample 示例代码片段（试点组件）]}。
  * 菜单/概览网格/详情页标题显示中文组件名（按钮、输入框、级联选择器……）。
- * 覆盖 ui 包全部 96 个公开组件（76 widget + 20 图表，图表页恢复自退役 AstChartDemo——
+ * 覆盖 ui 包全部 101 个公开组件（81 widget + 20 图表，图表页恢复自退役 AstChartDemo——
  * 暗色图表批 T3；MES 扩展批新增 SPC 控制图/帕累托/晶圆图/甘特与描述列表/上传/
  * 右键菜单/扫码框/动态表单/向导/报警面板/列表页；
  * AstTableColumn / AstTableModel 等模型支撑类
@@ -233,7 +233,7 @@ import static org.swelement.demo.showcase.ShowcaseKit.*;
  * <ul>
  *   <li>无参：GUI 展示（EDT 启动）</li>
  *   <li>{@code --selfcheck}：无头构建注册表全部示例面板（invokeAndWait）+
-     *       断言注册表条目数 ≥ {@link #MIN_REGISTRY}(86) 且 ≥ 覆盖清单
+     *       断言注册表条目数 ≥ {@link #MIN_REGISTRY}(101) 且 ≥ 覆盖清单
  *       {@link #EXPECTED_COMPONENTS} 的每一项、每条工厂无异常实例化并离屏绘制、
  *       菜单过滤行数、双主题 setCurrent 往返不抛异常、
  *       {@link ShowcaseSections} 三工厂基本断言（尺寸档位/明暗快照/交互区）、
@@ -247,16 +247,16 @@ public class ComponentShowcase {
     // ==================== 注册表 ====================
 
     /** 注册表条目数下限（验收硬指标：≥ ui 包公开组件数）。 */
-    static final int MIN_REGISTRY = 98;
+    static final int MIN_REGISTRY = 101;
 
-    /** 覆盖核对清单：ui 包全部公开组件（96 项 = 76 widget + 20 图表）。 */
+    /** 覆盖核对清单：ui 包全部公开组件（101 项 = 81 widget + 20 图表）。 */
     static final String[] EXPECTED_COMPONENTS = { "AstStatistic",
             // 基础组件
-            "AstButton", "AstIcon", "AstStyledLabel", "AstTag", "AstDivider", "AstCard",
+            "AstButton", "AstIcon", "AstStyledLabel", "AstEllipsis", "AstTag", "AstDivider", "AstCard",
             "AstAvatar", "AstAvatarGroup", "AstBadge", "AstContainer",
             // 输入组件
             "AstInput", "AstSearchInput", "AstTextArea", "AstFloatField", "AstInputNumber", "AstSelect",
-            "AstAutoComplete", "AstCheckbox", "AstRadio", "AstTriStateCheckBox", "AstSwitch",
+            "AstAutoComplete", "AstMentions", "AstCheckbox", "AstRadio", "AstTriStateCheckBox", "AstSwitch",
             "AstSlider", "AstRate", "AstDatePicker", "AstTimePicker", "AstCalendar",
             "AstCascader", "AstTreeSelect", "AstTransfer", "AstForm",
             // 输入组件（MES 扩展批：扫码输入框 / 动态表单）
@@ -267,7 +267,7 @@ public class ComponentShowcase {
             // 数据展示（MES 扩展批：描述列表 / 附件上传 / 列表页）
             "AstDescriptions", "AstUpload", "AstListPage",
             // 数据展示（MES 扩展批二十六：条码 / 批二十七：二维码）
-            "AstBarcode", "AstQrCode",
+            "AstBarcode", "AstQrCode", "AstImage",
             // 其他（批三十二：水印 / 批三十九：新手引导）
             "AstWatermark", "AstTour",
             // 反馈

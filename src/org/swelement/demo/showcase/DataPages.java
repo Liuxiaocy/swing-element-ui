@@ -104,6 +104,7 @@ import org.swelement.ui.AstGauge;
 import org.swelement.ui.AstGrid;
 import org.swelement.ui.AstHeatmap;
 import org.swelement.ui.AstIcon;
+import org.swelement.ui.AstImage;
 import org.swelement.ui.AstInput;
 import org.swelement.ui.AstInputNumber;
 import org.swelement.ui.AstLineChart;
@@ -226,6 +227,10 @@ public final class DataPages {
         // 数据展示 MES 扩展批二十七：二维码（QR Model 2 + Reed-Solomon，码制三件套之二）
         reg(CAT_DATA, "AstQrCode", AstMessages.get("demo.component.qrcode"), AstMessages.get("demo.keywords.qrcode"),
                 new Supplier<JComponent>() { public JComponent get() { return demoQrCode(); } });
+        // F6 批（2026-10-26）：图片预览（缩略图 + 点击全屏预览；H1 缺口入册）
+        reg(CAT_DATA, "AstImage", AstMessages.get("demo.component.image"), AstMessages.get("demo.keywords.image"),
+                new Supplier<JComponent>() { public JComponent get() { return demoImage(); } });
+
         reg(CAT_DATA, "AstStatistic", AstMessages.get("demo.component.statistic"), AstMessages.get("demo.keywords.statistic"),
                 new Supplier<JComponent>() {
                     public JComponent get() { return demoStatistic(); }
@@ -233,6 +238,25 @@ public final class DataPages {
     }
 
     // ==================== 示例工厂（每组件一个，展示核心状态） ====================
+
+    /** 图片预览（F6）：代码绘制的样例图两种缩略位（点击开全屏预览——无头自检仅构建不点击）。 */
+    private static JComponent demoImage() {
+        JPanel p = vstack();
+        BufferedImage src = new BufferedImage(240, 160, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = src.createGraphics();
+        g.setPaint(new GradientPaint(0, 0, new Color(0x409EFF), 240, 160, new Color(0x67C23A)));
+        g.fillRect(0, 0, 240, 160);
+        g.setColor(Color.WHITE);
+        g.setFont(g.getFont().deriveFont(Font.BOLD, 20f));
+        g.drawString("SWING ELEMENT UI", 22, 90);
+        g.dispose();
+        AstImage thumb = new AstImage(src, 120, 80);    // 缩略位 120×80（保持宽高比居中）
+        AstImage wide = new AstImage(src, 240, 160);
+        p.add(section(AstMessages.get("demo.image.section"),
+                row(null, thumb, wide, lbl(AstMessages.get("demo.image.hint")))
+        ));
+        return p;
+    }
 
     private static JComponent demoTable() {
         JPanel p = vstack();
