@@ -43,14 +43,17 @@ public final class CatalogTool {
     }
 
     /** 解析 components.json → components 映射（FQCN → 条目）。实现收敛至包内共享
-     *  {@link CatalogRef}（P2-2.2，与 UiRenderTool 单份）。 */
-    static Map<String, Object> catalog() throws Exception {
+     *  {@link CatalogRef}（P2-2.2，与 UiRenderTool 单份）。
+     *  public（agent-ready P2 Task 4）：跨包消费方 org.swelement.mcp.McpServer 的
+     *  list_components/show_component 薄壳映射入口（逻辑仍单份在此，MCP 侧零复制）。 */
+    public static Map<String, Object> catalog() throws Exception {
         return CatalogRef.catalog();
     }
 
     /** 短名（button/crudpage/AstButton，大小写不敏感）或 FQCN → FQCN；解析失败抛
-     *  IllegalArgumentException。实现收敛至包内共享 {@link CatalogRef}（P2-2.2）。 */
-    static String resolve(String target) throws Exception {
+     *  IllegalArgumentException。实现收敛至包内共享 {@link CatalogRef}（P2-2.2）。
+     *  public（agent-ready P2 Task 4）：跨包消费方同上。 */
+    public static String resolve(String target) throws Exception {
         return CatalogRef.resolve(target);
     }
 
