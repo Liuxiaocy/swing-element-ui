@@ -3,7 +3,6 @@ package org.swelement.agent;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
-import java.awt.GraphicsEnvironment;
 import java.io.File;
 import java.lang.reflect.Constructor;
 import java.nio.charset.StandardCharsets;
@@ -258,14 +257,12 @@ public final class UiRenderTool {
     static void selfCheck() {
         try {
             Map<String, Object> r = render(new String[] { "org.swelement.ui.AstButton", "--theme", "light" });
-            if (GraphicsEnvironment.isHeadless()) {
-                assert Boolean.FALSE.equals(r.get("ok"))
-                        && "HEADLESS_UNSUPPORTED".equals(r.get("error")) : String.valueOf(r);
-            } else {
-                assert Boolean.TRUE.equals(r.get("ok")) : String.valueOf(r);
-                assert new File(String.valueOf(r.get("png"))).length() > 0 : "PNG 应非空";
-                assert ((Number) r.get("nodeCount")).intValue() >= 1 : "快照至少含根节点";
-            }
+            // headless 与有显示同断言（H5 实证：BufferedImage 离屏渲染在 -Djava.awt.headless=true
+            // 下对 AstButton 照常 ok:true——无显示 CI 上本 selfCheck 不应无端红）；
+            // HEADLESS_UNSUPPORTED 仅作「组件触碰窗口工具包」的结构化兜底，不作断言目标
+            assert Boolean.TRUE.equals(r.get("ok")) : String.valueOf(r);
+            assert new File(String.valueOf(r.get("png"))).length() > 0 : "PNG 应非空";
+            assert ((Number) r.get("nodeCount")).intValue() >= 1 : "快照至少含根节点";
             Map<String, Object> red = render(new String[] { "org.swelement.ui.NoSuchClassForSure" });
             assert Boolean.FALSE.equals(red.get("ok"))
                     && String.valueOf(red.get("error")).startsWith("RENDER_FAILED") : String.valueOf(red);
