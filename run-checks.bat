@@ -840,11 +840,11 @@ echo [208/210] Checking AstMentions (F8)...
 "%JRUN%" -ea -cp out org.swelement.ui.AstMentions || set /a FAILED+=1
 set /a TOTAL+=1
 echo [209/210] CatalogGen --verify（docs/generated 与源同步）
-"%JAVAC%" -encoding UTF-8 -cp out -d out tools\CatalogGen.java >nul 2>nul
+"%JAVAC%" -encoding UTF-8 -cp out -d out tools\CatalogGen.java >nul 2>nul || set /a FAILED+=1
 "%JRUN%" -cp out CatalogGen --verify || set /a FAILED+=1
 set /a TOTAL+=1
 echo [210/210] CatalogGen selfCheck
-"%JAVAC%" -encoding UTF-8 -cp out -d out tools\CatalogGen.java >nul 2>nul
+"%JAVAC%" -encoding UTF-8 -cp out -d out tools\CatalogGen.java >nul 2>nul || set /a FAILED+=1
 "%JRUN%" -ea -cp out CatalogGen --selfcheck || set /a FAILED+=1
 set /a TOTAL+=1
 echo.

@@ -28,3 +28,7 @@ central-bundle.*
 manual-deploy/
 out26/
 target/
+
+# 通用 IDE/构建工具默认输出目录（Eclipse bin/、Gradle/AS build/），防误入库
+bin/
+build/
