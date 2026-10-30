@@ -50,7 +50,7 @@
 <dependency>
     <groupId>io.github.Liuxiaocy</groupId>
     <artifactId>swing-element-ui</artifactId>
-    <version>1.9.2</version>
+    <version>1.10.0</version>
 </dependency>
 ```
 
