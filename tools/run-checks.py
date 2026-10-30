@@ -25,6 +25,9 @@
     python tools/run-checks.py --limit 3 --json
                                           # 结构化输出：stdout 仅最终 JSON 数组
                                           # [{idx,cmd,status,elapsed_ms}]，进度行进 stderr
+                                          #（--junit --json 为单元素数组，cmd=JUnitCore
+                                          # 命令；--all --json 的 idx 跨段连续——junit/disc
+                                          # 段起始偏移 = 前段累计长度，P2-2.3）
 
 平台豁免（PLATFORM_SKIPS）：已知在特定平台环境性失败的自检（与组件自检「尽力断言」
 同哲学——环境不可达时跳过而非误报）。豁免必须注明根因与备案出处。
@@ -151,25 +154,36 @@ def run_cmd(args, timeout=120, cwd=ROOT):
         return 127, "not found: " + args[0]
 
 
-def run_check_list(label, cmds, records=None):
+def run_one(label, idx, total, args, records, timeout=120):
+    """执行单条自检命令的最小单元（single 与批量清单共用，P2-2.3）：
+    进度行走 print（--json 时 stdout 已整体切到 stderr），records 非 None 时追加
+    --json 结构化结果 {idx, cmd, status, elapsed_ms}（records 构造唯一落点——
+    此前 single 与 run_check_list 两处重复）。返回 (rc, out, display)。"""
+    display = " ".join(args[1:6])
+    t0 = time.time()
+    rc, out = run_cmd(args, timeout=timeout)
+    status = "PASS" if rc == 0 else "FAIL"
+    print("[%s %d/%d] %s  %s" % (label, idx, total, status, display), flush=True)
+    if records is not None:
+        records.append({"idx": idx, "cmd": " ".join(args), "status": status,
+                        "elapsed_ms": int(round((time.time() - t0) * 1000))})
+    return rc, out, display
+
+
+def run_check_list(label, cmds, records=None, idx_base=0):
     """批量执行自检命令。records 非 None 时逐条追加 --json 结构化结果
-    [{idx, cmd, status, elapsed_ms}]（cmd 为完整命令行，与执行原语入参等价）。"""
+    [{idx, cmd, status, elapsed_ms}]（cmd 为完整命令行，与执行原语入参等价）。
+    idx_base 为起始编号偏移：--all --json 跨段连续（junit/disc 段起始 =
+    前段累计长度，P2-2.3）。"""
     failed = []
-    for i, args in enumerate(cmds, 1):
-        display = " ".join(args[1:6])
-        t0 = time.time()
-        rc, _ = run_cmd(args)
-        status = "PASS" if rc == 0 else "FAIL"
-        print("[%s %d/%d] %s  %s" % (label, i, len(cmds), status, display), flush=True)
+    for i, args in enumerate(cmds, 1 + idx_base):
+        rc, _out, display = run_one(label, i, len(cmds) + idx_base, args, records)
         if rc != 0:
             failed.append(display)
-        if records is not None:
-            records.append({"idx": i, "cmd": " ".join(args), "status": status,
-                            "elapsed_ms": int(round((time.time() - t0) * 1000))})
     return failed
 
 
-def cmd_junit():
+def cmd_junit(records=None, idx_base=0):
     print("JUnit: 编译 test/ → out-test/")
     os.makedirs("out-test", exist_ok=True)   # JDK8 javac 不自动建 -d 目录
     rc, out = run_cmd([JAVAC, "-encoding", "UTF-8",
@@ -179,7 +193,7 @@ def cmd_junit():
                        for f in fs if f.endswith(".java")], timeout=180)
     if rc != 0:
         print(out[-2000:])
-        return ["junit-compile"]
+        return ["junit-compile"]   # 编译失败则 JUnitCore 未运行：records 不产出条目（[]），失败由退出码承载
     tests = []
     for dp, _d, fs in os.walk("out-test"):
         for f in fs:
@@ -187,7 +201,8 @@ def cmd_junit():
                 rel = os.path.relpath(os.path.join(dp, f), "out-test")
                 tests.append(rel[:-6].replace(os.sep, "."))
     cp = os.pathsep.join(["out", "out-test", LIB_JUNIT, LIB_HAMCREST])
-    rc, out = run_cmd([JAVA, "-cp", cp, "org.junit.runner.JUnitCore"] + sorted(tests), timeout=300)
+    junit_cmd = [JAVA, "-cp", cp, "org.junit.runner.JUnitCore"] + sorted(tests)
+    rc, out, _display = run_one("junit", 1 + idx_base, 1 + idx_base, junit_cmd, records, timeout=300)
     print(out[-1500:])
     tail = [l for l in out.splitlines() if l.startswith(("OK", "FAILURES"))]
     print("JUnit: " + (tail[-1] if tail else "rc=%d" % rc))
@@ -260,20 +275,16 @@ def main():
             # 精确匹配：FQCN 须与清单命令某 token 全等（Phase 1 教训——前缀/子串匹配
             # 有歧义）。token 全等同时覆盖带参数项（如 ComponentShowcase --selfcheck，
             # 其 FQCN 非末 token），且不会误中 javac 行（其中类名均带 src/ 前缀与
-            # .java 后缀，不会与 FQCN 全等）。
+            # .java 后缀，不会与 FQCN 全等）。循环体经 run_one 收敛（P2-2.3）：
+            # records 构造与批量清单同一落点，本分支只保留 single 特有的失败输出
+            # 与退出码透传。
             matched = [c for c in parse_bat_commands() if single in c]
             if not matched:
                 print("ERROR: %s not in checklist, run build first?" % single)
                 sys.exit(2)
             first_fail_rc = None
             for i, args in enumerate(matched, 1):
-                display = " ".join(args[1:6])
-                t0 = time.time()
-                rc, out = run_cmd(args)
-                status = "PASS" if rc == 0 else "FAIL"
-                print("[single %d/%d] %s  %s" % (i, len(matched), status, display), flush=True)
-                records.append({"idx": i, "cmd": " ".join(args), "status": status,
-                                "elapsed_ms": int(round((time.time() - t0) * 1000))})
+                rc, out, display = run_one("single", i, len(matched), args, records)
                 if rc != 0:
                     print(out[-2000:])
                     failed_total.append(display)
@@ -292,7 +303,8 @@ def main():
                 print("平台豁免（%s）：%s —— %s" % (sys.platform, k, skip[k]))
             failed_total += run_check_list("bat", cmds, records)
         if mode in ("all", "junit"):
-            failed_total += cmd_junit()
+            # idx 跨段连续（P2-2.3）：junit 段起始偏移 = 前段（bat）累计长度
+            failed_total += cmd_junit(records, idx_base=len(records))
         if mode in ("all", "discover"):
             missing = cmd_discover()
             # --all 不因「未入清单」判失败（提示性），但逐个补跑 discover 增量
@@ -304,7 +316,8 @@ def main():
                 extra_cmds.append([JAVA, "-ea", "-cp", "out", c] + DISCOVER_ARG.get(c, []))
             if extra_cmds:
                 print("补跑 discover 增量 %d 条" % len(extra_cmds))
-                failed_total += run_check_list("disc", extra_cmds, records)
+                # idx 跨段连续（P2-2.3）：disc 段起始偏移 = bat+junit 累计长度
+                failed_total += run_check_list("disc", extra_cmds, records, idx_base=len(records))
 
         print("=" * 48)
         if not failed_total:
