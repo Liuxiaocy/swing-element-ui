@@ -84,7 +84,7 @@ Claude Desktop（无 `cwd` 字段，用 `cmd /c` 先落仓库根）：
 | `example` | `name`、`w?`、`h?`、`theme?`、`scale?` | tmp_write | `UiRenderTool.render(--example …)`（L3 示例面板） |
 | `verify` | `fqcn` | read_only | `UiVerifyTool.verify`（子进程 selfCheck） |
 | `page_preview` | `schema`（页面 JSON 字符串） | tmp_write | `PageSchema.validate` → `SchemaRunner.pngRender`（离屏 tmpdir） |
-| `impact` | `target`（短名或 FQCN） | read_only | `ImpactTool.impact`（import 静态扫描反查） |
+| `impact` | `target`（短名或 FQCN） | read_only | `ImpactTool.impact`（import 静态扫描反查）。结果为静态近似超集：import 精确匹配 + 同包词边界 token（注释/javadoc 文字会计入，宁多勿漏） |
 
 methods：`initialize` / `notifications/*`（静默）/ `ping` / `tools/list` / `tools/call`。
 错误口径：未知 method → `-32601`；解析异常 → `-32700`；白名单外参数/未知工具/

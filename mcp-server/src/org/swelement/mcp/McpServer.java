@@ -129,7 +129,9 @@ public final class McpServer {
                         + "type ∈ shell/kpi/crud/form）", new String[] { "schema" }, "schema"));
         m.put("impact", new ToolDef("impact",
                 "import 静态扫描影响面反查：{target, direct:[引用方 FQCN…], count}"
-                        + "——重命名/改构造签名前的第一道门（扫 src 主源集，直接引用一层）",
+                        + "——重命名/改构造签名前的第一道门（扫 src 主源集，直接引用一层）"
+                        + "。结果为静态近似超集：import 精确匹配 + 同包词边界 token"
+                        + "（注释/javadoc 文字会计入，宁多勿漏）",
                 "read_only", "target 用短名或 FQCN；未知短名回 TARGET_NOT_FOUND；在仓库根启动",
                 new String[] { "target" }, "target"));
         return m;

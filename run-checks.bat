@@ -863,7 +863,7 @@ echo [214/218] ThemeTool selfCheck（主题/对比度预检）
 "%JAVAC%" -encoding UTF-8 -cp out -d out src\org\swelement\agent\ThemeTool.java >nul 2>nul || set /a FAILED+=1
 "%JRUN%" -ea -cp out org.swelement.agent.ThemeTool --selfcheck || set /a FAILED+=1
 set /a TOTAL+=1
-echo [215/218] McpServer selfCheck（stdio MCP server，7 工具映射四件套）
+echo [215/218] McpServer selfCheck（stdio MCP server，9 工具映射四件套）
 if not exist mcp-server\classes mkdir mcp-server\classes
 "%JAVAC%" -encoding UTF-8 -cp out -d mcp-server\classes mcp-server\src\org\swelement\mcp\McpServer.java >nul 2>nul || set /a FAILED+=1
 "%JRUN%" -ea -cp "out;mcp-server\classes" org.swelement.mcp.McpServer --selfcheck || set /a FAILED+=1
