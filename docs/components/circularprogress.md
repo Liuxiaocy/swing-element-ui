@@ -1,0 +1,58 @@
+# CircularProgress 环形进度
+
+环形进度指示：确定态按 0~100 顺时针生长弧段，不确定态循环旋转。
+
+## 基本用法
+
+```java
+import org.swelement.ui.AstCircularProgress;
+
+AstCircularProgress progress = new AstCircularProgress();  // 默认外径 40、描边 4
+progress.setValue(30);   // 0~100，超范围自动钳制；弧段 300ms 插值生长（可中断续接）
+progress.setValue(70);
+```
+
+## 不确定态
+
+```java
+import org.swelement.ui.AstCircularProgress;
+
+AstCircularProgress spin = new AstCircularProgress();
+spin.setIndeterminate(true);   // 循环旋转的弧段（1000ms/圈，重复调用幂等）
+spin.setIndeterminate(false);  // 停止旋转并续接回目标进度
+```
+
+旋转不会自行停止（含全局动画禁用场景，只落静态首帧），停止一律经 `setIndeterminate(false)` 收口。
+
+## 自定义环径与描边
+
+```java
+import org.swelement.ui.AstCircularProgress;
+
+AstCircularProgress big = new AstCircularProgress();
+big.setDiameter(64);   // 环外径（最小 16，非法值抛 IAE），首选尺寸 = 外径 + 4
+big.setStroke(6);      // 描边宽度，范围 [1, diameter/2]，越界抛 IAE
+big.setValue(50);
+```
+
+## CircularProgress 属性
+
+| 参数 | 说明 | 类型 | 可选值 | 默认值 |
+|------|------|------|--------|--------|
+| value | 进度值（不确定态下仅记录目标值，切回确定态时生效） | int | 0 ~ 100 | 0 |
+| indeterminate | 不确定态开关（开启启动旋转，关闭续接回目标进度） | boolean | — | false |
+| diameter | 环外径（px，影响首选尺寸） | int | ≥ 16 | 40 |
+| stroke | 描边宽度（px） | int | [1, diameter/2] | 4 |
+
+## 方法
+
+| 方法 | 说明 |
+|---|---|
+| `getValue()` / `setValue(int)` | 进度值读写 |
+| `isIndeterminate()` / `setIndeterminate(boolean)` | 不确定态开关 |
+| `getDiameter()` / `setDiameter(int)` | 环外径读写 |
+| `getStroke()` / `setStroke(int)` | 描边宽度读写 |
+
+颜色取主题 token：弧段 primary（对轨道对比度 ≥ 3.0:1，WCAG 1.4.11 非文字图形），轨道 borderLighter；环弧为非文字图形，豁免 4.5:1 文字对比度断言。
+
+自检：`java -ea -cp out org.swelement.ui.AstCircularProgress`
