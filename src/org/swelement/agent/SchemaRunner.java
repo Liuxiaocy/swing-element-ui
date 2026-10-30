@@ -87,12 +87,19 @@ public final class SchemaRunner {
             for (String f : failures) System.out.println(f);   // 逐行回喂
             return 1;
         }
-        if (UiRenderTool.argIndex(args, "--png") >= 0) {
-            System.out.println(MiniJson.write(pngRender(args, json, fileBase(path))));
-            return 0;
-        }
+        if (UiRenderTool.argIndex(args, "--png") >= 0) return runPng(args, json, path);
         showWindow(json);
         return 0;
+    }
+
+    /** run() 的 --png 分支本体（run 委托此处；selfCheck 直调注入失败以断言退出码）：
+     * 打印单行结果 JSON，退出码按 ok 映射——渲染失败（RENDER_FAILED/
+     * HEADLESS_UNSUPPORTED）= 1，CLI 契约，消费方按 exit code 机器判定
+     * （W2 Important-1：此前恒 return 0，与类头/报告的 exit 表不符）。 */
+    static int runPng(String[] args, String json, String path) throws Exception {
+        Map<String, Object> r = pngRender(args, json, fileBase(path));
+        System.out.println(MiniJson.write(r));
+        return Boolean.TRUE.equals(r.get("ok")) ? 0 : 1;
     }
 
     /** 读 schema 文件（UTF-8）；失败打印单行结构化错误并返回 null。 */
@@ -203,9 +210,11 @@ public final class SchemaRunner {
     /**
      * 自检（{@code java -ea} 下运行）：合法样例（计划 Task1 样例实证版，自包含常量）
      * 走 --png 全路径断言 ok:true + PNG 非空 + 快照 MiniJson 可解析且 count 与
-     * nodeCount 一致；非法样例断言 failures 逐行回喂格式 + exit 1；文件缺失断言
-     * 单行结构化错误；EDT 防护；尺寸封顶/标题提取纯函数边界。窗口模式不实测弹窗
-     * （无人值守环境），其代码路径经 --png 的 build 段 + cappedSize/titleOf 断言覆盖。
+     * nodeCount 一致（pngRender 直调断产物，run() 全链路断成功 exit 0）；渲染失败
+     * （经 runPng 注入）断言 exit 1 + 单行 {ok:false, RENDER_FAILED}（W2 Important-1）；
+     * 非法样例断言 failures 逐行回喂格式 + exit 1；文件缺失断言单行结构化错误；
+     * EDT 防护；尺寸封顶/标题提取纯函数边界。窗口模式不实测弹窗（无人值守环境），
+     * 其代码路径经 --png 的 build 段 + cappedSize/titleOf 断言覆盖。
      */
     static void selfCheck() {
         try {
@@ -229,7 +238,8 @@ public final class SchemaRunner {
             try {
                 File jsonFile = new File(dir.toFile(), "sample.json");
                 Files.write(jsonFile.toPath(), sample.getBytes(StandardCharsets.UTF_8));
-                // --png 全路径：ok:true + PNG 非空 + 快照可解析（count ↔ nodeCount 一致）
+                // --png 全路径×2：pngRender 直调断言产物（ok/snapshot/快照可解析）；
+                // run() 全链路断言成功退出码 0 + 单行 JSON ok:true
                 Map<String, Object> r = pngRender(
                         new String[] { jsonFile.getPath(), "--png", "--out", dir.toString() },
                         sample, "sample");
@@ -245,6 +255,12 @@ public final class SchemaRunner {
                 assert ((Number) r.get("nodeCount")).intValue()
                         == ((Number) ((Map<?, ?>) parsed).get("count")).intValue()
                         : "nodeCount 应与快照 count 一致";
+                StringBuilder win = new StringBuilder();
+                int winCode = runCapturing(new String[] { jsonFile.getPath(), "--png", "--out", dir.toString() }, win);
+                assert winCode == 0 : "--png 成功应 exit 0, got " + winCode + ": " + win;
+                Object okLine = MiniJson.parse(win.toString().trim());
+                assert okLine instanceof Map && Boolean.TRUE.equals(((Map<?, ?>) okLine).get("ok"))
+                        : "成功 stdout 须为单行 {ok:true,…}: " + win;
                 // 非法样例：failures 逐行回喂（3 处：未知键/schemaVersion/未知 type）+ exit 1
                 File badFile = new File(dir.toFile(), "bad.json");
                 Files.write(badFile.toPath(), invalid.getBytes(StandardCharsets.UTF_8));
@@ -273,6 +289,22 @@ public final class SchemaRunner {
                     catch (Exception e) { edtThrew[0] = false; }
                 }});
                 assert edtThrew[0] : "EDT 上调用 pngRender() 应抛 IllegalStateException";
+                // 渲染失败退出码（W2 Important-1）：经 runPng（run() 的 --png 分支本体）
+                // 注入失败断言退出码 1。平台实证（JDK8/Windows）：目录或只读文件占位
+                // PNG 目标均被 ImageIO 静默替换、缓存写失败回退内存缓存——IO 侧无法
+                // 确定性强制渲染失败（UiRenderTool snapfail 探针只对 Files.write 的
+                // 快照有效）；故以 validate 过不了 build 的 json 触发 pngRender 的
+                // catch（任何渲染异常同落此分支）→ ok:false + RENDER_FAILED + exit 1
+                out.setLength(0);
+                code = captureOut(new Thunk() { public int run() throws Exception {
+                    return runPng(new String[] { "probe.json", "--png", "--out", dir.toString() },
+                            invalid, "probe.json");
+                }}, out);
+                assert code == 1 : "渲染失败应 exit 1, got " + code + ": " + out;
+                Object rf = MiniJson.parse(out.toString().trim());
+                assert rf instanceof Map && Boolean.FALSE.equals(((Map<?, ?>) rf).get("ok"))
+                        && String.valueOf(((Map<?, ?>) rf).get("error")).startsWith("RENDER_FAILED")
+                        : "渲染失败须回单行 {ok:false, error:RENDER_FAILED…}: " + out;
                 // 纯函数边界：封顶不放大、极小值兜底、标题缺省
                 assert cappedSize(new Dimension(2000, 900)).equals(new Dimension(MAX_W, MAX_H)) : "超限应封顶";
                 assert cappedSize(new Dimension(300, 200)).equals(new Dimension(300, 200)) : "不足不应放大";
@@ -297,16 +329,26 @@ public final class SchemaRunner {
         }
     }
 
-    /** 执行 run 并捕获 stdout（selfCheck 断言 CLI 输出格式用；exit code 返回值携带）。 */
-    static int runCapturing(String[] args, StringBuilder out) throws Exception {
+    /** 捕获 stdout 的执行体（selfCheck 注入 runPng 等任意入口断言 CLI 输出与退出码）。 */
+    interface Thunk {
+        int run() throws Exception;
+    }
+
+    /** 执行 thunk/run 并捕获 stdout（selfCheck 断言 CLI 输出格式用；exit code 返回值携带）。 */
+    static int captureOut(Thunk t, StringBuilder out) throws Exception {
         java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
         PrintStream old = System.out;
         System.setOut(new PrintStream(buf, true, "UTF-8"));
         try {
-            return run(args);
+            return t.run();
         } finally {
             System.setOut(old);
             out.append(new String(buf.toByteArray(), StandardCharsets.UTF_8));
         }
+    }
+
+    /** run(args) 的捕获执行便捷形态（匿名类内以类名限定 run，避免与 Thunk.run 同名遮蔽）。 */
+    static int runCapturing(String[] args, StringBuilder out) throws Exception {
+        return captureOut(new Thunk() { public int run() throws Exception { return SchemaRunner.run(args); } }, out);
     }
 }
