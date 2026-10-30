@@ -1,0 +1,289 @@
+package org.swelement.agent;
+
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.GraphicsEnvironment;
+import java.io.File;
+import java.lang.reflect.Constructor;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import javax.swing.JComponent;
+import javax.swing.SwingUtilities;
+
+import org.swelement.core.Animator;
+import org.swelement.core.theme.ThemeManager;
+import org.swelement.framework.util.ChartExportUtil;
+import org.swelement.framework.util.MiniJson;
+
+/** UiRenderTool——L1 反射工厂离屏渲染 + 组件树结构化快照（D4/D8/D11）。
+ *  用法（须在仓库根执行）：
+ *  <pre>java -cp out org.swelement.agent.UiRenderTool &lt;FQCN|短名&gt;
+ *      [--w 360] [--h 200] [--theme light|dark|element-light|element-dark] [--scale 1]
+ *      [--out &lt;仓库外已存在目录&gt;] | --selfcheck</pre>
+ *  产物：输出目录下 {@code <SimpleName>.png} + {@code <SimpleName>.snapshot.json}；
+ *  stdout 一行 {ok, outDir, png, snapshot, nodeCount | error}。
+ *  <p>白名单三态：缺省 --out 取 java.io.tmpdir；--out 给了但目录不存在 → 拒绝；
+ *  --out 位于仓库内（仓库根以 run-checks.bat 判定）→ 拒绝（渲染产物永不污染工作树）。
+ *  <p>headless：构造/渲染期 HeadlessException → {ok:false, error:"HEADLESS_UNSUPPORTED"}。 */
+public final class UiRenderTool {
+
+    public static void main(String[] args) throws Exception {
+        if (args.length > 0 && "--selfcheck".equals(args[0])) { selfCheck(); return; }
+        if (args.length < 1) {
+            System.err.println("usage: UiRenderTool <FQCN|短名> [--w N] [--h N]"
+                    + " [--theme light|dark] [--scale N] [--out 仓库外已存在目录] | --selfcheck");
+            System.exit(2);
+        }
+        try {
+            System.out.println(MiniJson.write(render(args)));
+        } catch (IllegalArgumentException e) {   // --out 白名单拒绝等参数错：给干净消息而非栈
+            System.err.println(e.getMessage());
+            System.exit(2);
+        }
+    }
+
+    public static Map<String, Object> render(String[] args) throws Exception {
+        Map<String, Object> r = new LinkedHashMap<String, Object>();
+        String target = args[0];
+        int w = intArg(args, "--w", 360), h = intArg(args, "--h", 200), scale = intArg(args, "--scale", 1);
+        String theme = themeArg(args);
+        File outDir = outDir(args);
+        r.put("outDir", outDir.getAbsolutePath());
+        try {
+            // 先注册主题再构造组件（VisualBaselineCheck 实证的顺序坑：setCurrent 先于组件构造）
+            ThemeManager.ensureDefaultTheme();
+            if (theme != null) ThemeManager.setCurrent(theme);
+            final JComponent c = instantiate(Class.forName(resolve(target)));
+            final File png = new File(outDir, c.getClass().getSimpleName() + ".png");
+            final File snap = new File(outDir, c.getClass().getSimpleName() + ".snapshot.json");
+            final int[] nodeCount = new int[1];
+            // 关全局动画取终态快照（VisualBaselineCheck 批六十四实证：0 进度动画会离屏渲染全空白）
+            final boolean prevAnim = Animator.isAnimationsEnabled();
+            Animator.setAnimationsEnabled(false);
+            try {
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    deepLayout(c, w, h);
+                    try { ChartExportUtil.writePNG(c, png, scale, Color.WHITE); }
+                    catch (Exception e) { throw new RuntimeException(e); }
+                    nodeCount[0] = writeSnapshot(c, snap);
+                }});
+            } finally {
+                Animator.setAnimationsEnabled(prevAnim);
+            }
+            r.put("ok", Boolean.TRUE);
+            r.put("png", png.getAbsolutePath());
+            r.put("snapshot", snap.getAbsolutePath());
+            r.put("nodeCount", Integer.valueOf(nodeCount[0]));
+        } catch (java.awt.HeadlessException he) {
+            r.put("ok", Boolean.FALSE); r.put("error", "HEADLESS_UNSUPPORTED");
+        } catch (Exception e) {
+            // 展到根因再回喂：InvocationTargetException 之类包装消息本身无诊断价值
+            Throwable cause = e;
+            while (cause.getCause() != null && cause != cause.getCause()) cause = cause.getCause();
+            if (cause instanceof java.awt.HeadlessException) {
+                r.put("ok", Boolean.FALSE); r.put("error", "HEADLESS_UNSUPPORTED");
+            } else {
+                r.put("ok", Boolean.FALSE); r.put("error", "RENDER_FAILED: " + cause);
+            }
+        }
+        return r;
+    }
+
+    /** 主题参数：light/dark 归一化为 ThemeManager 注册名 element-light/element-dark，
+      *  完整注册名（或自注册主题名）原样透传。 */
+    static String themeArg(String[] args) {
+        String t = strArg(args, "--theme", null);
+        if (t == null) return null;
+        if ("light".equalsIgnoreCase(t)) return "element-light";
+        if ("dark".equalsIgnoreCase(t)) return "element-dark";
+        return t;
+    }
+
+    /** FQCN 直用；短名（如 button/crudpage/AstButton）查 components.json 的
+     *  name / 去掉 Ast 前缀的 name / doc 文件名（大小写不敏感）映射到 fqcn。 */
+    static String resolve(String target) throws Exception {
+        if (target.indexOf('.') >= 0) return target;
+        Object o = MiniJson.parse(new String(Files.readAllBytes(
+                new File("docs/generated/components.json").toPath()), StandardCharsets.UTF_8));
+        for (Object e : ((Map<?, ?>) ((Map<?, ?>) o).get("components")).values()) {
+            Map<?, ?> m = (Map<?, ?>) e;
+            String name = String.valueOf(m.get("name"));
+            String doc = String.valueOf(m.get("doc"));
+            int slash = Math.max(doc.lastIndexOf('/'), doc.lastIndexOf('\\'));
+            String docBase = slash >= 0 ? doc.substring(slash + 1).replaceAll("(?i)\\.md$", "") : doc;
+            String noAst = name.toLowerCase().startsWith("ast") ? name.substring(3) : name;
+            if (target.equalsIgnoreCase(name) || target.equalsIgnoreCase(noAst)
+                    || target.equalsIgnoreCase(docBase)) {
+                return String.valueOf(m.get("fqcn"));
+            }
+        }
+        throw new IllegalArgumentException("catalog 里找不到短名: " + target);
+    }
+
+    /** L1 反射工厂：优先公共无参构造（全目录仅 AstCrudPage/AstListPage 有）；
+     *  缺失时选参数最少的公共构造并合成默认实参——boolean→false、数值→0、char→空格、
+     *  String→""（如 AstButton("测试")→AstButton("")）、枚举→首常量、其余引用→null。 */
+    static JComponent instantiate(Class<?> k) throws Exception {
+        try {
+            return (JComponent) k.getDeclaredConstructor().newInstance();
+        } catch (NoSuchMethodException noZeroArg) {
+            Constructor<?> best = null;
+            for (Constructor<?> c : k.getConstructors()) {
+                if (best == null || c.getParameterCount() < best.getParameterCount()) best = c;
+            }
+            if (best == null) throw new IllegalStateException("无可公共调用的构造器: " + k.getName());
+            Object[] argv = new Object[best.getParameterCount()];
+            for (int i = 0; i < argv.length; i++) argv[i] = defaultArg(best.getParameterTypes()[i]);
+            return (JComponent) best.newInstance(argv);
+        }
+    }
+
+    private static Object defaultArg(Class<?> t) {
+        if (t == boolean.class) return Boolean.FALSE;
+        if (t == int.class) return Integer.valueOf(0);
+        if (t == long.class) return Long.valueOf(0L);
+        if (t == double.class) return Double.valueOf(0d);
+        if (t == float.class) return Float.valueOf(0f);
+        if (t == short.class) return Short.valueOf((short) 0);
+        if (t == byte.class) return Byte.valueOf((byte) 0);
+        if (t == char.class) return Character.valueOf(' ');
+        if (t == String.class) return "";
+        if (t.isEnum()) return t.getEnumConstants()[0];
+        return null;
+    }
+
+    /** 深布局：根按 CLI 尺寸 setSize 后自顶向下逐层 doLayout——对齐
+     *  tools/VisualBaselineCheck 的同名实现（Container.doLayout 只落本层子 bounds，
+     *  嵌套容器须逐层再排；简报伪码按子当前宽高重设子 setSize 会覆盖布局管理器
+     *  刚算好的 bounds，故弃用）。 */
+    static void deepLayout(JComponent root, int w, int h) {
+        root.setSize(w, h);
+        deepLayout((Component) root);
+    }
+
+    private static void deepLayout(Component c) {
+        c.doLayout();
+        if (c instanceof Container) {
+            for (Component ch : ((Container) c).getComponents()) deepLayout(ch);
+        }
+    }
+
+    /** DFS 快照：{schemaVersion, count, root}——root 每 node 含
+     *  path/cls/name/text/bounds/enabled/visible/children（text 尽力提取，无则 null；
+     *  bounds 用 List——MiniJson 不序列化原生数组）。返回节点数（含根）。 */
+    static int writeSnapshot(JComponent c, File f) {
+        Map<String, Object> root = node(c, "");
+        int[] n = new int[1];
+        children(c, root, "", n);
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("schemaVersion", Integer.valueOf(1));
+        out.put("count", Integer.valueOf(n[0] + 1));
+        out.put("root", root);
+        try {
+            Files.write(f.toPath(), (MiniJson.write(out) + "\n").getBytes(StandardCharsets.UTF_8));
+        } catch (Exception ignore) { /* 快照可选：PNG 成功即主产物 */ }
+        return n[0] + 1;
+    }
+
+    private static void children(JComponent c, Map<String, Object> parent, String path, int[] n) {
+        for (int i = 0; i < c.getComponentCount(); i++) {
+            if (!(c.getComponent(i) instanceof JComponent)) continue;
+            JComponent ch = (JComponent) c.getComponent(i);
+            String p = path + "/" + i;
+            n[0]++;
+            Map<String, Object> m = node(ch, p);
+            parent.put("c" + i, m);
+            children(ch, m, p, n);
+        }
+    }
+
+    private static Map<String, Object> node(JComponent c, String path) {
+        Map<String, Object> m = new LinkedHashMap<String, Object>();
+        m.put("path", path);
+        m.put("cls", c.getClass().getName());
+        String nm = c.getAccessibleContext() != null
+                ? c.getAccessibleContext().getAccessibleName() : null;
+        m.put("name", nm != null ? nm : c.getName());
+        m.put("text", textOf(c));
+        m.put("bounds", Arrays.asList(Integer.valueOf(c.getX()), Integer.valueOf(c.getY()),
+                Integer.valueOf(c.getWidth()), Integer.valueOf(c.getHeight())));
+        m.put("enabled", Boolean.valueOf(c.isEnabled()));
+        m.put("visible", Boolean.valueOf(c.isVisible()));
+        return m;
+    }
+
+    private static String textOf(javax.swing.JComponent c) {
+        if (c instanceof javax.swing.AbstractButton) return ((javax.swing.AbstractButton) c).getText();
+        if (c instanceof javax.swing.text.JTextComponent) return ((javax.swing.text.JTextComponent) c).getText();
+        if (c instanceof javax.swing.JLabel) return ((javax.swing.JLabel) c).getText();
+        return null;
+    }
+
+    /** 输出目录白名单：缺省 java.io.tmpdir；--out 必须是已存在目录，且当运行在仓库内
+     *  （仓库根判定：当前目录存在 run-checks.bat）时拒绝一切仓库内路径。 */
+    static File outDir(String[] args) throws java.io.IOException {
+        String p = strArg(args, "--out", null);
+        if (p == null) return new File(System.getProperty("java.io.tmpdir"));
+        File f = new File(p);
+        if (!f.isDirectory()) throw new IllegalArgumentException("--out 必须是已存在目录: " + p);
+        if (new File("run-checks.bat").exists() && isInside(f, new File(".").getCanonicalFile())) {
+            throw new IllegalArgumentException(
+                    "--out 仓库内路径禁止（渲染产物只允许写到仓库外目录）: " + p);
+        }
+        return f;
+    }
+
+    private static boolean isInside(File f, File repoRoot) throws java.io.IOException {
+        String a = f.getCanonicalPath();
+        String b = repoRoot.getCanonicalPath();
+        if (File.separatorChar == '\\') { a = a.toLowerCase(); b = b.toLowerCase(); } // Windows 盘符大小写
+        return a.equals(b) || a.startsWith(b + File.separator);
+    }
+
+    static int intArg(String[] a, String k, int dflt) {
+        String v = strArg(a, k, null);
+        return v == null ? dflt : Integer.parseInt(v);
+    }
+
+    static String strArg(String[] a, String k, String dflt) {
+        for (int i = 1; i < a.length - 1; i++) if (k.equals(a[i])) return a[i + 1];
+        return dflt;
+    }
+
+    static void selfCheck() {
+        try {
+            Map<String, Object> r = render(new String[] { "org.swelement.ui.AstButton", "--theme", "light" });
+            if (GraphicsEnvironment.isHeadless()) {
+                assert Boolean.FALSE.equals(r.get("ok"))
+                        && "HEADLESS_UNSUPPORTED".equals(r.get("error")) : String.valueOf(r);
+            } else {
+                assert Boolean.TRUE.equals(r.get("ok")) : String.valueOf(r);
+                assert new File(String.valueOf(r.get("png"))).length() > 0 : "PNG 应非空";
+                assert ((Number) r.get("nodeCount")).intValue() >= 1 : "快照至少含根节点";
+            }
+            Map<String, Object> red = render(new String[] { "org.swelement.ui.NoSuchClassForSure" });
+            assert Boolean.FALSE.equals(red.get("ok"))
+                    && String.valueOf(red.get("error")).startsWith("RENDER_FAILED") : String.valueOf(red);
+            // 白名单三态：tmpdir 接受 / 不存在目录拒绝 / 仓库内目录拒绝
+            assert outDir(new String[] { "x" })
+                    .equals(new File(System.getProperty("java.io.tmpdir"))) : "缺省应取 tmpdir";
+            boolean threw = false;
+            try { outDir(new String[] { "x", "--out", "docs/definitely-not-a-dir" }); }
+            catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "--out 不存在目录必须拒绝";
+            threw = false;
+            try { outDir(new String[] { "x", "--out", "docs" }); }
+            catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "--out 仓库内路径必须拒绝";
+            assert "org.swelement.ui.AstButton".equals(resolve("button")) : "短名 button 应解析到 AstButton";
+            System.out.println("UiRenderTool selfCheck OK");
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+}
