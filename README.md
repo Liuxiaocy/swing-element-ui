@@ -111,6 +111,7 @@ Dialog · Drawer · Message · Notification · MessageBox · Popconfirm · Popov
 | **主题系统**（BrandTheme / 密度档） | [theme-system.md](docs/framework/theme-system.md) |
 | **属性绑定**（单向/双向/聚合） | [binding.md](docs/framework/binding.md) |
 | **LLM × DynamicForm** | [llm-form-schema.md](docs/framework/llm-form-schema.md) |
+| **LLM × PageSchema**（整页生成） | [page-schema.md](docs/framework/page-schema.md) |
 | **报表导出**（无头 PNG） | [report-export.md](docs/framework/report-export.md) |
 | **迁移指南**（从 Element Web） | [migration-guide.md](docs/migration-guide.md) |
 | **决策日志**（D1-D25） | [decision-log.md](docs/decision-log.md) |

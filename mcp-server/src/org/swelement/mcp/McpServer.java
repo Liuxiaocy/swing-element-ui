@@ -20,9 +20,12 @@ import java.util.Map;
 import java.util.Set;
 
 import org.swelement.agent.CatalogTool;
+import org.swelement.agent.ImpactTool;
+import org.swelement.agent.SchemaRunner;
 import org.swelement.agent.ThemeTool;
 import org.swelement.agent.UiRenderTool;
 import org.swelement.agent.UiVerifyTool;
+import org.swelement.composite.PageSchema;
 import org.swelement.core.theme.ElementDarkTheme;
 import org.swelement.core.theme.ElementLightTheme;
 import org.swelement.core.theme.Theme;
@@ -34,17 +37,24 @@ import org.swelement.framework.util.MiniJson;
  *  （{@link MiniJson#write} 单行）；无 id 的 notification 一律不回包。
  *  <pre>java -cp "out;mcp-server\classes" org.swelement.mcp.McpServer   （仓库根执行）
  *    java -cp … org.swelement.mcp.McpServer --selfcheck</pre>
- *  <p><b>定位：薄壳映射，零业务逻辑。</b>7 个工具全部转发既有 agent 四件套
- *  （CatalogTool/ThemeTool/UiRenderTool/UiVerifyTool），本类只做 JSON-RPC 分帧、
+ *  <p><b>定位：薄壳映射，零业务逻辑。</b>9 个工具全部转发既有 agent 工具
+ *  （CatalogTool/ThemeTool/UiRenderTool/UiVerifyTool/ImpactTool + PageSchema×SchemaRunner），
+ *  本类只做 JSON-RPC 分帧、
  *  参数白名单与日志。methods：{@code initialize} / {@code notifications/*}（静默）/
  *  {@code ping} / {@code tools/list} / {@code tools/call}；未知 method → error
- *  -32601，解析异常 → -32700，参数白名单/未知工具 → -32602，工具抛异常 → -32603
+ *  -32601，解析异常 → -32700，参数白名单/未知工具/缺必填参数 → -32602，工具抛异常 → -32603
  *  带 data{message,hint}（validate-not-throw：工具自身的结构化红如
  *  {ok:false,error:RENDER_FAILED} 是正常 result，不升级为 JSON-RPC error）。
+ *  <p><b>-32602 口径（agent-ready P4 迁移）</b>：缺必填参数是<b>协议级</b>错误——
+ *  dispatch 在调用工具前按注册表 required 键检查，缺键 -32602 data{message,hint}
+ *  （此前按工具异常 -32603，README 已文档化的迁移意向在此兑现）；而<b>业务空结果</b>
+ *  （page_preview 的 schema 校验失败 failures 回喂、impact 的未知短名
+ *  TARGET_NOT_FOUND）是合法调用的正常 result（isError:true），不混入协议错误。
  *  <p><b>权限模型</b>：注册表每项带 tier——read_only（纯读/纯计算）与 tmp_write
- *  （render/example，产物只写系统临时目录）。server 端强制：所有工具一律参数键白名单，
+ *  （render/example/page_preview，产物只写系统临时目录）。server 端强制：所有工具一律参数键白名单，
  *  out/path 类键无条件拒绝（渲染输出目录由 server 固定为 tmpdir，不给调用方开口子；
- *  UiRenderTool.outDir 白名单是第二道防线）。
+ *  UiRenderTool.outDir 白名单是第二道防线；page_preview 同落 tmpdir，schema 直传
+ *  无路径参数）。
  *  <p><b>日志</b>：每次 tools/call 一行 JSONL 写 {@code .agent-logs/mcp-YYYYMMDD.jsonl}
  *  （仓库根解析：user.dir 逐级向上找 run-checks.bat/.git，算法同
  *  UiRenderTool.findRepoRoot——彼处包私有不可跨包引用；找不到则落 user.dir），
@@ -58,19 +68,24 @@ public final class McpServer {
 
     // ---------------- 工具注册表（name → 定义；LinkedHashMap 保 tools/list 稳定序） ----------------
 
-    /** 工具定义：tier ∈ {read_only, tmp_write}；whitelist 为 server 端强制的参数键白名单。 */
+    /** 工具定义：tier ∈ {read_only, tmp_write}；whitelist 为 server 端强制的参数键白名单；
+     *  required 为必填键（缺键 → 协议级 -32602，dispatch 分发前拦截；inputSchema 的
+     *  required 同源于此——单一事实源，不双持）。 */
     private static final class ToolDef {
         final String name;
         final String description;
         final String tier;
         final Set<String> whitelist;
+        final List<String> required;
         /** 工具抛异常时 -32603 data.hint（回喂给模型的自救提示）。 */
         final String hint;
-        ToolDef(String name, String description, String tier, String hint, String... whitelist) {
+        ToolDef(String name, String description, String tier, String hint,
+                String[] required, String... whitelist) {
             this.name = name;
             this.description = description;
             this.tier = tier;
             this.hint = hint;
+            this.required = Arrays.asList(required);
             this.whitelist = new HashSet<String>(Arrays.asList(whitelist));
         }
     }
@@ -81,29 +96,44 @@ public final class McpServer {
         Map<String, ToolDef> m = new LinkedHashMap<String, ToolDef>();
         m.put("list_components", new ToolDef("list_components",
                 "列出组件目录（docs/generated/components.json）：每项 {name,fqcn,layer,doc}，可按 layer 过滤",
-                "read_only", "在仓库根启动 MCP server（components.json 按当前目录相对解析）", "layer"));
+                "read_only", "在仓库根启动 MCP server（components.json 按当前目录相对解析）",
+                new String[0], "layer"));
         m.put("show_component", new ToolDef("show_component",
                 "查单个组件的目录条目（短名如 button 或 FQCN），返回该组件完整条目 JSON",
-                "read_only", "短名大小写不敏感，也可省略 Ast 前缀；全部短名见 list_components", "name"));
+                "read_only", "短名大小写不敏感，也可省略 Ast 前缀；全部短名见 list_components",
+                new String[] { "name" }, "name"));
         m.put("theme_tokens", new ToolDef("theme_tokens",
                 "导出主题 design tokens（Figma Tokens 格式，顶层键 = 主题名）",
-                "read_only", "theme 仅支持 light | dark", "theme"));
+                "read_only", "theme 仅支持 light | dark", new String[] { "theme" }, "theme"));
         m.put("contrast", new ToolDef("contrast",
                 "WCAG 2.1 对比度预检：{ratio(两位小数), aa(≥4.5 判定)}——颜色选型第一道门",
-                "read_only", "fg/bg 须为 #RRGGBB（# 可省略）", "fg", "bg"));
+                "read_only", "fg/bg 须为 #RRGGBB（# 可省略）", new String[] { "fg", "bg" }, "fg", "bg"));
         m.put("render", new ToolDef("render",
                 "L1 反射工厂离屏渲染组件 → PNG + 组件树快照 JSON（写入系统临时目录；"
                         + "out/path 类参数一律拒绝，输出目录由 server 固定）",
                 "tmp_write", "target 用短名或 FQCN（见 list_components）；headless 环境返回 HEADLESS_UNSUPPORTED",
-                "target", "w", "h", "theme", "scale"));
+                new String[] { "target" }, "target", "w", "h", "theme", "scale"));
         m.put("example", new ToolDef("example",
                 "L3 渲染 Showcase 真实示例面板 → PNG + 快照（业务级排版，写入系统临时目录；"
                         + "out/path 类参数一律拒绝）",
                 "tmp_write", "name 为 Showcase 条目名（如 AstButton）；缺省尺寸 800x600",
-                "name", "w", "h", "theme", "scale"));
+                new String[] { "name" }, "name", "w", "h", "theme", "scale"));
         m.put("verify", new ToolDef("verify",
                 "子进程执行单组件 selfCheck，返回 {ok, exitCode, failures[], hint}（约 1-2s）",
-                "read_only", "fqcn 须为完整类名（如 org.swelement.ui.AstButton）；在仓库根启动", "fqcn"));
+                "read_only", "fqcn 须为完整类名（如 org.swelement.ui.AstButton）；在仓库根启动",
+                new String[] { "fqcn" }, "fqcn"));
+        m.put("page_preview", new ToolDef("page_preview",
+                "页面 schema 预检+离屏预览：PageSchema 校验（非法 → failures 逐行回喂不抛）"
+                        + "→ build → PNG + 组件树快照（写系统临时目录）",
+                "tmp_write", "schema 为 PageSchema JSON 字符串（schemaVersion:1 封闭词汇表，"
+                        + "type ∈ shell/kpi/crud/form）", new String[] { "schema" }, "schema"));
+        m.put("impact", new ToolDef("impact",
+                "import 静态扫描影响面反查：{target, direct:[引用方 FQCN…], count}"
+                        + "——重命名/改构造签名前的第一道门（扫 src 主源集，直接引用一层）"
+                        + "。结果为静态近似超集：import 精确匹配 + 同包词边界 token"
+                        + "（注释/javadoc 文字会计入，宁多勿漏）",
+                "read_only", "target 用短名或 FQCN；未知短名回 TARGET_NOT_FOUND；在仓库根启动",
+                new String[] { "target" }, "target"));
         return m;
     }
 
@@ -180,41 +210,41 @@ public final class McpServer {
         return r;
     }
 
-    /** 最小 JSON Schema（type=object + properties + required；枚举值随工具）。 */
+    /** 最小 JSON Schema（type=object + properties + required；required 与 dispatch 前的
+     *  -32602 检查同源于 ToolDef.required——单一事实源；枚举值随工具）。 */
     private static Map<String, Object> inputSchema(ToolDef d) {
         Map<String, Object> props = new LinkedHashMap<String, Object>();
-        List<Object> required = new ArrayList<Object>();
         if ("list_components".equals(d.name)) {
             props.put("layer", prop("string", "可选层过滤", "ui", "composite"));
         } else if ("show_component".equals(d.name)) {
             props.put("name", prop("string", "组件短名（button）或 FQCN"));
-            required.add("name");
         } else if ("theme_tokens".equals(d.name)) {
             props.put("theme", prop("string", "主题名", "light", "dark"));
-            required.add("theme");
         } else if ("contrast".equals(d.name)) {
             props.put("fg", prop("string", "前景色 #RRGGBB"));
             props.put("bg", prop("string", "背景色 #RRGGBB"));
-            required.add("fg");
-            required.add("bg");
         } else if ("render".equals(d.name)) {
             props.put("target", prop("string", "组件短名或 FQCN"));
             props.put("w", prop("integer", "宽（缺省 360）"));
             props.put("h", prop("integer", "高（缺省 200）"));
             props.put("theme", prop("string", "light | dark", "light", "dark"));
             props.put("scale", prop("integer", "缩放倍数（缺省 1）"));
-            required.add("target");
         } else if ("example".equals(d.name)) {
             props.put("name", prop("string", "Showcase 条目名（如 AstButton）"));
             props.put("w", prop("integer", "宽（缺省 800）"));
             props.put("h", prop("integer", "高（缺省 600）"));
             props.put("theme", prop("string", "light | dark", "light", "dark"));
             props.put("scale", prop("integer", "缩放倍数（缺省 1）"));
-            required.add("name");
+        } else if ("page_preview".equals(d.name)) {
+            props.put("schema", prop("string", "PageSchema 页面 JSON 字符串"
+                    + "（{\"schemaVersion\":1,\"page\":{\"type\":\"kpi\",\"items\":[…]}}）"));
+        } else if ("impact".equals(d.name)) {
+            props.put("target", prop("string", "组件短名（button）或 FQCN"));
         } else {   // verify
             props.put("fqcn", prop("string", "组件完整类名"));
-            required.add("fqcn");
         }
+        List<Object> required = new ArrayList<Object>();
+        for (String k : d.required) required.add(k);
         Map<String, Object> schema = new LinkedHashMap<String, Object>();
         schema.put("type", "object");
         schema.put("properties", props);
@@ -233,7 +263,7 @@ public final class McpServer {
 
     // ---------------- tools/call ----------------
 
-    /** tools/call：白名单校验 → 四件套转发 → MCP content 包装 + JSONL 日志。 */
+    /** tools/call：白名单校验 → required 缺参 -32602 → 工具转发 → MCP content 包装 + JSONL 日志。 */
     private static String callTool(Object id, Object paramsObj) {
         if (!(paramsObj instanceof Map))
             return error(id, -32602, "Invalid params", "tools/call 需要 params:{name, arguments}", null);
@@ -257,6 +287,15 @@ public final class McpServer {
                 return error(id, -32602, "Invalid params", "参数不在白名单: " + k, hint);
             }
         }
+        // -32602 迁移：缺必填参数是协议级错误，dispatch 分发前拦截（此前工具内
+        // str() 抛 IAE → -32603；README 已文档化的迁移意向兑现）。键缺失与显式
+        // null 同拒；空串/非法值是业务语义（如 page_preview 的 failures 回喂），不走此
+        for (String k : def.required) {
+            if (arguments.get(k) == null) {
+                log(id, name, false, 0, "缺少必填参数: " + k);
+                return error(id, -32602, "Invalid params", "缺少必填参数: " + k, def.hint);
+            }
+        }
         long t0 = System.currentTimeMillis();
         try {
             Map<String, Object> r = invoke(def, arguments);
@@ -269,7 +308,8 @@ public final class McpServer {
         }
     }
 
-    /** 四件套转发（本类唯一"业务"入口，全部单行委托）。 */
+    /** 工具转发（本类唯一"业务"入口：单行委托为主；page_preview/impact 的业务空
+     *  结果分支也只做结构化包装，校验/扫描本体仍在工具单份实现里）。 */
     private static Map<String, Object> invoke(ToolDef def, Map<String, Object> a) throws Exception {
         if ("list_components".equals(def.name)) {
             String layer = a.get("layer") == null ? null : String.valueOf(a.get("layer"));
@@ -312,6 +352,33 @@ public final class McpServer {
             return UiRenderTool.render(renderArgs(str(a, "target"), a));   // 无 --out：tmpdir 缺省
         if ("example".equals(def.name))
             return UiRenderTool.render(exampleArgs(str(a, "name"), a));    // --example 走同一 render 入口
+        if ("page_preview".equals(def.name)) {
+            // validate-not-throw：schema 非法是合法调用的空结果语义——failures 逐行
+            // 回喂（isError:true），不抛、不升级协议错（与 SchemaRunner CLI 同一纪律）
+            String schema = str(a, "schema");
+            List<String> failures = PageSchema.validate(schema);   // 语法错误也回报为 failures，不抛
+            if (!failures.isEmpty()) {
+                Map<String, Object> r = new LinkedHashMap<String, Object>();
+                r.put("ok", Boolean.FALSE);
+                r.put("failures", new ArrayList<Object>(failures));
+                return r;
+            }
+            // 合法 → SchemaRunner --png 同一实现（单份）：tmpdir 白名单离屏渲染
+            return SchemaRunner.pngRender(new String[] { "--png" }, schema, "page_preview");
+        }
+        if ("impact".equals(def.name)) {
+            try {
+                return ImpactTool.impact(str(a, "target"));
+            } catch (IllegalArgumentException e) {   // 未知短名：业务空结果语义，不升级协议错
+                Map<String, Object> r = new LinkedHashMap<String, Object>();
+                r.put("ok", Boolean.FALSE);
+                r.put("error", "TARGET_NOT_FOUND");
+                r.put("message", e.getMessage());
+                r.put("hint", "短名大小写不敏感（可省略 Ast 前缀）；全部短名见 list_components；"
+                        + "FQCN 直通不查存在性（幽灵类回空影响面）");
+                return r;
+            }
+        }
         // verify
         return UiVerifyTool.verify(str(a, "fqcn"));
     }
@@ -343,6 +410,8 @@ public final class McpServer {
         if (scale != null) { l.add("--scale"); l.add(scale); }
     }
 
+    /** 取必填字符串参数。callTool 已在分发前按 required 键 -32602 拦截，此处缺参
+     *  理论不可达——保留为纵深防御（未来新增工具漏标 required 时不至于 NPE）。 */
     private static String str(Map<String, Object> a, String k) {
         Object v = a.get(k);
         if (v == null) throw new IllegalArgumentException("缺少必填参数: " + k);
@@ -476,11 +545,11 @@ public final class McpServer {
         Map<String, Object> ping = roundTrip(
                 "{\"jsonrpc\":\"2.0\",\"id\":\"abc\",\"method\":\"ping\"}");
         assert "abc".equals(ping.get("id")) && cast(ping.get("result")).isEmpty() : ping;
-        // 2) tools/list：7 工具，name/description/inputSchema 齐
+        // 2) tools/list：9 工具，name/description/inputSchema 齐
         Map<String, Object> tl = roundTrip(
                 "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}");
         List<?> tools = (List<?>) cast(tl.get("result")).get("tools");
-        assert tools.size() == 7 : "应 7 工具，实际 " + tools.size();
+        assert tools.size() == 9 : "应 9 工具，实际 " + tools.size();
         Set<String> names = new HashSet<String>();
         for (Object t : tools) {
             Map<String, Object> tm = cast(t);
@@ -489,7 +558,8 @@ public final class McpServer {
             assert "object".equals(cast(tm.get("inputSchema")).get("type")) : tm;
         }
         assert names.equals(new HashSet<String>(Arrays.asList("list_components", "show_component",
-                "theme_tokens", "contrast", "render", "example", "verify"))) : names;
+                "theme_tokens", "contrast", "render", "example", "verify",
+                "page_preview", "impact"))) : names;
         // 3) tools/call contrast（纯计算，无 cwd/headless 依赖）
         Map<String, Object> ct = roundTrip("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\","
                 + "\"params\":{\"name\":\"contrast\",\"arguments\":{\"fg\":\"#000000\",\"bg\":\"#ffffff\"}}}");
@@ -500,6 +570,47 @@ public final class McpServer {
         double ratio = ((Number) contrast.get("ratio")).doubleValue();
         assert ratio >= 20 && ratio <= 22 : "黑白对比度应≈21: " + ratio;
         assert Boolean.TRUE.equals(contrast.get("aa")) : contrast;
+        // 3b) -32602 迁移：缺必填参数是协议级错误（此前工具异常 -32603）——分发前拦截
+        Map<String, Object> missFg = roundTrip("{\"jsonrpc\":\"2.0\",\"id\":30,\"method\":\"tools/call\","
+                + "\"params\":{\"name\":\"contrast\",\"arguments\":{\"bg\":\"#ffffff\"}}}");
+        assert errCode(missFg) == -32602 : "contrast 缺 fg 应 -32602（迁移后）: " + missFg;
+        assert String.valueOf(cast(missFg.get("error")).get("data")).contains("fg") : missFg;
+        Map<String, Object> missSchema = roundTrip("{\"jsonrpc\":\"2.0\",\"id\":31,\"method\":\"tools/call\","
+                + "\"params\":{\"name\":\"page_preview\",\"arguments\":{}}}");
+        assert errCode(missSchema) == -32602 : "page_preview 缺 schema 应 -32602: " + missSchema;
+        // 3c) page_preview 合法样例：validate → build → 离屏 tmpdir，ok:true + png/snapshot
+        String valid = "{\"schemaVersion\":1,\"page\":{\"type\":\"kpi\",\"items\":[{\"label\":\"OEE\"}]}}";
+        Map<String, Object> pp = roundTrip("{\"jsonrpc\":\"2.0\",\"id\":32,\"method\":\"tools/call\","
+                + "\"params\":{\"name\":\"page_preview\",\"arguments\":{\"schema\":" + quote(valid) + "}}}");
+        assert !pp.containsKey("error") : pp;
+        Map<String, Object> ppRes = cast(pp.get("result"));
+        assert !Boolean.TRUE.equals(ppRes.get("isError")) : ppRes;
+        Map<String, Object> preview = cast(MiniJson.parse(textOf(ppRes)));
+        assert Boolean.TRUE.equals(preview.get("ok")) : preview;
+        assert new File(String.valueOf(preview.get("png"))).length() > 0 : "预览 PNG 应非空: " + preview;
+        assert ((Number) preview.get("nodeCount")).intValue() >= 1 : preview;
+        // 3d) page_preview 非法样例：failures 逐行回喂（isError:true 正常 result，不抛）
+        Map<String, Object> ppBad = roundTrip("{\"jsonrpc\":\"2.0\",\"id\":33,\"method\":\"tools/call\","
+                + "\"params\":{\"name\":\"page_preview\",\"arguments\":{\"schema\":\"{not json\"}}}");
+        assert !ppBad.containsKey("error") : "非法 schema 不得升级 JSON-RPC error: " + ppBad;
+        Map<String, Object> badRes = cast(ppBad.get("result"));
+        assert Boolean.TRUE.equals(badRes.get("isError")) : badRes;
+        Map<String, Object> failures = cast(MiniJson.parse(textOf(badRes)));
+        assert Boolean.FALSE.equals(failures.get("ok"))
+                && ((List<?>) failures.get("failures")).size() >= 1 : failures;
+        // 3e) impact：AstButton 影响 ≥1（src 扫描，须在仓库根）；未知短名 TARGET_NOT_FOUND
+        Map<String, Object> im = roundTrip("{\"jsonrpc\":\"2.0\",\"id\":34,\"method\":\"tools/call\","
+                + "\"params\":{\"name\":\"impact\",\"arguments\":{\"target\":\"button\"}}}");
+        assert !im.containsKey("error") : im;
+        Map<String, Object> impactRes = cast(MiniJson.parse(textOf(cast(im.get("result")))));
+        assert "org.swelement.ui.AstButton".equals(impactRes.get("target"))
+                && ((Number) impactRes.get("count")).intValue() >= 1 : impactRes;
+        Map<String, Object> imMiss = roundTrip("{\"jsonrpc\":\"2.0\",\"id\":35,\"method\":\"tools/call\","
+                + "\"params\":{\"name\":\"impact\",\"arguments\":{\"target\":\"definitely-not-a-name\"}}}");
+        assert !imMiss.containsKey("error") : "未知短名是业务空结果，不是协议错: " + imMiss;
+        Map<String, Object> tnf = cast(MiniJson.parse(textOf(cast(imMiss.get("result")))));
+        assert Boolean.FALSE.equals(tnf.get("ok"))
+                && "TARGET_NOT_FOUND".equals(tnf.get("error")) : tnf;
         // 4) 注册表 tier 完整性 + 白名单不含 out/path 类键
         for (ToolDef d : REGISTRY.values()) {
             assert "read_only".equals(d.tier) || "tmp_write".equals(d.tier)
@@ -509,10 +620,18 @@ public final class McpServer {
                 assert !low.contains("out") && !low.contains("path")
                         : d.name + " 白名单不得含 out/path 类键: " + k;
             }
+            // required ⊆ whitelist：必填键若不在白名单，合法调用会被白名单先拒——矛盾
+            for (String k : d.required)
+                assert d.whitelist.contains(k) : d.name + " required 键必须在白名单内: " + k;
         }
         assert "tmp_write".equals(REGISTRY.get("render").tier)
                 && "tmp_write".equals(REGISTRY.get("example").tier) : "渲染类工具应为 tmp_write";
         assert "read_only".equals(REGISTRY.get("verify").tier) : "verify 应为 read_only";
+        assert "tmp_write".equals(REGISTRY.get("page_preview").tier)
+                : "page_preview 应为 tmp_write（产物 PNG/快照只写系统临时目录——按注册表自身"
+                + " tier 定义归类，Ruling 2026-10-30 修正）";
+        assert "read_only".equals(REGISTRY.get("impact").tier)
+                : "impact 应为 read_only（纯读反查，无产物）";
         // 5) render 参数白名单硬拒 out/path（server 端强制，先于工具执行）
         Map<String, Object> rejOut = roundTrip("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\","
                 + "\"params\":{\"name\":\"render\",\"arguments\":{\"target\":\"button\",\"out\":\"D:/somewhere\"}}}");
@@ -553,8 +672,11 @@ public final class McpServer {
         assert LogRotator.purgeOld(7) >= 1 : "过期日志应被清理";
         assert !ancient.exists() : "2020 年文件必须删除";
         assert today.isFile() : "当日日志不得被误删";
-        System.out.println("McpServer selfCheck OK (tools=7, log=" + LogRotator.dir().getName() + ")");
+        System.out.println("McpServer selfCheck OK (tools=9, log=" + LogRotator.dir().getName() + ")");
     }
+
+    /** 任意文本 → JSON 字符串字面量（MiniJson.write 单值形态；selfCheck 内嵌请求行用）。 */
+    private static String quote(String s) { return MiniJson.write(s); }
 
     /** dispatch → parse → Map（往返断言的公共取值形态）。 */
     private static Map<String, Object> roundTrip(String request) {

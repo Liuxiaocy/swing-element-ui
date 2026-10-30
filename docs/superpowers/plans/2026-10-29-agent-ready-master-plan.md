@@ -113,6 +113,15 @@
 3. MCP v1 已知行为迁移意向：缺必填参数/未知短名改返回 -32602（现 -32603，README 已文档化）
 4. Throttler 自检 wall-clock 时序敏感（已知偶发抖动，单独复跑即绿——若未来高频抖动再评估改虚拟时钟）
 
+## 四点八、Phase 4 终审遗留（低优先，随发版/后续批次）
+
+1. page-schema.md 补 trend 同款标注：crud 的 columns[].key 与 filters[].key 为"仅校验词汇，build 层不消费（无列↔筛选联动）"
+2. page-schema.md exit code 表的 2 档补"--out 白名单拒绝"
+3. PageSchema.unmodifiable() 私有方法名不副实（返回可变 LinkedHashSet），改名或注释
+4. CHANGELOG Phase 4 条目"区块[统计卡/表格/表单/筛选/趋势]"中 trend 措辞（实为 kpi 项字段且 v1 仅校验）
+5. validateFormNode 对 fields 非数组时不区分"类型错/缺失"（与 nav 错误索引精度同族）
+6. W2 pngRender 根因解包 6 行与 UiRenderTool 重复（后续合并提取）
+
 ## 五、阶段范围与计划文件索引
 
 | 阶段 | 范围（需求点） | 详细计划 |
@@ -120,4 +129,4 @@
 | Phase 1（P0） | R1 R2 R3 | [2026-10-29-agent-ready-p0.md](2026-10-29-agent-ready-p0.md)（已产出） |
 | Phase 2（P1） | R4 R5 R6 + spike H1/H2/H4/H5 | 阶段启动时产出 |
 | Phase 3（P2） | R7 R8 R9 R10 + spike H3/H7 | 阶段启动时产出 |
-| Phase 4（P3） | R11（R12 视需要） | 阶段启动时产出 |
+| Phase 4（P3） | R11 R12 R19（PageSchema/SchemaRunner/ImpactTool/MCP 9 工具/-32602/luminance/文档） | [2026-10-30-agent-ready-p3.md](2026-10-30-agent-ready-p3.md)（已执行，all-gates 218 项全绿） |

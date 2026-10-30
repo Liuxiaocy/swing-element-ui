@@ -1,9 +1,10 @@
 # swing-element-ui MCP Server
 
-stdio MCP（Model Context Protocol）server——把本仓库的 agent 四件套
-（`CatalogTool` / `ThemeTool` / `UiRenderTool` / `UiVerifyTool`）以 7 个 MCP 工具的形式
+stdio MCP（Model Context Protocol）server——把本仓库的 agent 工具集
+（`CatalogTool` / `ThemeTool` / `UiRenderTool` / `UiVerifyTool` / `ImpactTool`，
+以及 `PageSchema`×`SchemaRunner` 的页面预检链路）以 9 个 MCP 工具的形式
 暴露给 LLM 客户端（ZCode / Claude 等）。server 本体是**薄壳映射**：JSON-RPC 分帧、
-参数白名单与日志在此，全部业务逻辑仍在四件套单份实现。
+参数白名单与日志在此，全部业务逻辑仍在上述工具的单份实现里。
 
 ## 构建
 
@@ -18,9 +19,9 @@ JDK8 回退链（与 `UiVerifyTool.defaultJava` / run-checks 门禁一致）：
 
 **前置条件**：仓库根的 `build.bat` 需先跑过一次（或任何填充 `out\` 的门禁，如
 run-checks.bat）——`out\` 是 gitignored 的预填充产物，全新克隆为空。build-mcp.bat 只
-编译 mcp-server 自身并把 agent 四件套刷进 `..\out`，不复制 build.bat 的完整源集
-（四件套依赖 core/framework/demo 类）；检测到 `..\out\org\swelement` 缺失时会提示
-先跑 build.bat 并以 exit 2 退出。
+编译 mcp-server 自身并把 agent 工具集（含 `ImpactTool` / `SchemaRunner` / `PageSchema`）
+刷进 `..\out`，不复制 build.bat 的完整源集（工具集依赖 core/framework/demo 类）；
+检测到 `..\out\org\swelement` 缺失时会提示先跑 build.bat 并以 exit 2 退出。
 
 ## 启动与冒烟
 
@@ -32,12 +33,13 @@ java -cp "out;mcp-server\classes" org.swelement.mcp.McpServer            :: stdi
 java -ea -cp "out;mcp-server\classes" org.swelement.mcp.McpServer --selfcheck
 ```
 
-冒烟（三请求逐行进 stdin，每行回一个 JSON 响应）：
+冒烟（三请求逐行进 stdin，每行回一个 JSON 响应：tools/list 应 9 工具、
+page_preview 合法样例 ok、缺参 contrast 回 -32602）：
 
 ```bat
-(echo {"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}
- echo {"jsonrpc":"2.0","id":2,"method":"tools/list"}
- echo {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"contrast","arguments":{"fg":"#000000","bg":"#ffffff"}}}
+(echo {"jsonrpc":"2.0","id":1,"method":"tools/list"}
+ echo {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"page_preview","arguments":{"schema":"{\"schemaVersion\":1,\"page\":{\"type\":\"kpi\",\"items\":[{\"label\":\"OEE\"}]}}"}}}
+ echo {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"contrast","arguments":{"bg":"#ffffff"}}}
 ) | java -cp "out;mcp-server\classes" org.swelement.mcp.McpServer
 ```
 
@@ -70,7 +72,7 @@ Claude Desktop（无 `cwd` 字段，用 `cmd /c` 先落仓库根）：
 }
 ```
 
-## 工具清单（7 个，映射四件套）
+## 工具清单（9 个，映射 agent 工具集）
 
 | 工具 | 参数 | tier | 转发实现 |
 |---|---|---|---|
@@ -81,17 +83,19 @@ Claude Desktop（无 `cwd` 字段，用 `cmd /c` 先落仓库根）：
 | `render` | `target`、`w?`、`h?`、`theme?`、`scale?` | tmp_write | `UiRenderTool.render`（L1 反射工厂） |
 | `example` | `name`、`w?`、`h?`、`theme?`、`scale?` | tmp_write | `UiRenderTool.render(--example …)`（L3 示例面板） |
 | `verify` | `fqcn` | read_only | `UiVerifyTool.verify`（子进程 selfCheck） |
+| `page_preview` | `schema`（页面 JSON 字符串） | tmp_write | `PageSchema.validate` → `SchemaRunner.pngRender`（离屏 tmpdir） |
+| `impact` | `target`（短名或 FQCN） | read_only | `ImpactTool.impact`（import 静态扫描反查）。结果为静态近似超集：import 精确匹配 + 同包词边界 token（注释/javadoc 文字会计入，宁多勿漏） |
 
 methods：`initialize` / `notifications/*`（静默）/ `ping` / `tools/list` / `tools/call`。
-错误口径：未知 method → `-32601`；解析异常 → `-32700`；白名单外参数/未知工具 →
-`-32602`；工具抛异常 → `-32603` 带 `data{message, hint}`。工具自身的结构化红
-（如 `{ok:false, error:"HEADLESS_UNSUPPORTED"}`）是正常 result（`isError:true`），
+错误口径：未知 method → `-32601`；解析异常 → `-32700`；白名单外参数/未知工具/
+**缺必填参数** → `-32602`；工具抛异常 → `-32603` 带 `data{message, hint}`。工具自身的
+结构化红（如 `{ok:false, error:"HEADLESS_UNSUPPORTED"}`）是正常 result（`isError:true`），
 不升级为 JSON-RPC error。
 
 ## 权限模型
 
 - **tier 分级**：注册表每项标注 `read_only`（纯读/纯计算）或 `tmp_write`
-  （render/example——产物只写系统临时目录）。
+  （render/example/page_preview——产物只写系统临时目录）。
 - **参数键白名单（server 端强制）**：白名单外的参数键一律 `-32602` 拒绝；
   `out` / `path` 类键额外回显「渲染产物固定写入系统临时目录，不可指定」。
   即 MCP 调用方**无法**指定输出目录——`UiRenderTool.outDir` 的仓库内拒绝白名单
@@ -99,5 +103,9 @@ methods：`initialize` / `notifications/*`（静默）/ `ping` / `tools/list` / 
 - **日志**：每次 `tools/call` 一行 JSONL 写 `.agent-logs/mcp-YYYYMMDD.jsonl`
   `{ts, id, tool, ok, ms, err?}`；启动时自动清理 >7 天旧文件。
   `render` / `example` 在无显示（headless）环境返回 `HEADLESS_UNSUPPORTED` 结构化红。
-- **已知行为**：缺失必填参数（如 `contrast` 少 `fg`）当前按工具异常返回
-  `-32603`（data 带「缺少必填参数」消息与 hint）；未来版本拟改按参数错 `-32602`。
+- **已知行为**：缺失必填参数（如 `contrast` 少 `fg`）按**参数错 `-32602`**返回
+  （data 带「缺少必填参数」消息与 hint，dispatch 在调用工具前按注册表 required 键
+  拦截）——agent-ready P4 迁移，此前版本按工具异常 `-32603`。业务空结果**不是**协议错：
+  `page_preview` 的 schema 校验失败回 `{ok:false, failures:[…逐行…]}`、`impact` 的
+  未知短名回 `{ok:false, error:"TARGET_NOT_FOUND"}`，均为正常 result（`isError:true`）。
+  `page_preview` 的 PNG/快照固定写系统临时目录（无路径参数可传）。
