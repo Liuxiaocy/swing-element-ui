@@ -1,0 +1,996 @@
+package org.swelement.demo.showcase;
+
+import org.swelement.chart.BoxPlotData;
+import org.swelement.chart.CalendarHeatmapData;
+import org.swelement.chart.Candle;
+import org.swelement.chart.CandleData;
+import org.swelement.chart.ChartData;
+import org.swelement.chart.ColorMode;
+import org.swelement.chart.GanttBar;
+import org.swelement.chart.GanttData;
+import org.swelement.chart.HeatmapData;
+import org.swelement.chart.LinearColorScale;
+import org.swelement.chart.LogColorScale;
+import org.swelement.chart.SankeyData;
+import org.swelement.chart.Series;
+import org.swelement.chart.SpcStatistics.SpcRule;
+import org.swelement.chart.TreemapNode;
+import org.swelement.chart.WaferMapData;
+import org.swelement.chart.XYChartData;
+import org.swelement.chart.XYSeries;
+import org.swelement.composite.AstBomExplorerView;
+import org.swelement.composite.AstChecklistCard;
+import org.swelement.composite.AstCrudPage;
+import org.swelement.composite.AstDeviceMonitorView;
+import org.swelement.composite.AstFilterBar;
+import org.swelement.composite.AstFormDialog;
+import org.swelement.composite.AstFormDrawer;
+import org.swelement.composite.AstRecordList;
+import org.swelement.composite.AstAndonBoard;
+import org.swelement.composite.AstHandoverLog;
+import org.swelement.composite.AstIqcCard;
+import org.swelement.composite.AstApprovalView;
+import org.swelement.composite.AstDescCard;
+import org.swelement.composite.AstSectionCard;
+import org.swelement.composite.AstFormList;
+import org.swelement.composite.AstKpiBoard;
+import org.swelement.composite.AstMasterDetailView;
+import org.swelement.composite.AstScheduleBoard;
+import org.swelement.composite.AstShellPage;
+import org.swelement.composite.AstSpcAnalysisPage;
+import org.swelement.composite.AstToolLifeView;
+import org.swelement.composite.AstTraceabilityView;
+import org.swelement.composite.AstWorkOrderReportPage;
+import org.swelement.composite.DataLoader;
+import org.swelement.core.AnimatedPopup;
+import org.swelement.core.ElementTheme;
+import org.swelement.core.theme.SizeTier;
+import org.swelement.core.theme.Space;
+import org.swelement.core.theme.Theme;
+import org.swelement.core.theme.ThemeManager;
+import org.swelement.demo.ShowcaseRegistry.ExampleEntry;
+import org.swelement.framework.AsyncTasks;
+import org.swelement.framework.util.AstMessages;
+import org.swelement.framework.util.ChartExportUtil;
+import org.swelement.ui.AstAlarmPanel;
+import org.swelement.ui.AstAffix;
+import org.swelement.ui.AstAlert;
+import org.swelement.ui.AstAnchor;
+import org.swelement.ui.AstAutoComplete;
+import org.swelement.ui.AstAvatar;
+import org.swelement.ui.AstAvatarGroup;
+import org.swelement.ui.AstBadge;
+import org.swelement.ui.AstBarcode;
+import org.swelement.ui.AstBarChart;
+import org.swelement.ui.AstBoxPlotChart;
+import org.swelement.ui.AstBreadcrumb;
+import org.swelement.ui.AstBulletChart;
+import org.swelement.ui.AstButton;
+import org.swelement.ui.AstCalendar;
+import org.swelement.ui.AstCalendarHeatmap;
+import org.swelement.ui.AstCandlestickChart;
+import org.swelement.ui.AstCard;
+import org.swelement.ui.AstCarousel;
+import org.swelement.ui.AstCascader;
+import org.swelement.ui.AstChart;
+import org.swelement.ui.AstCheckbox;
+import org.swelement.ui.AstCircularProgress;
+import org.swelement.ui.AstCloseButton;
+import org.swelement.ui.AstCollapse;
+import org.swelement.ui.AstColumn;
+import org.swelement.ui.AstContainer;
+import org.swelement.ui.AstContextMenu;
+import org.swelement.ui.AstControlChart;
+import org.swelement.ui.AstDatePicker;
+import org.swelement.ui.AstDescriptions;
+import org.swelement.ui.AstDialog;
+import org.swelement.ui.AstDivider;
+import org.swelement.ui.AstDrawer;
+import org.swelement.ui.AstDropdown;
+import org.swelement.ui.AstDynamicForm;
+import org.swelement.ui.AstEmpty;
+import org.swelement.ui.AstPopconfirm;
+import org.swelement.ui.AstBacktop;
+import org.swelement.ui.AstCommandPalette;
+import org.swelement.ui.DynamicFormSchema;
+import org.swelement.ui.AstColorPicker;
+import org.swelement.core.theme.BrandTheme;
+import org.swelement.ui.AstFloatButton;
+import org.swelement.ui.AstFloatField;
+import org.swelement.ui.AstForm;
+import org.swelement.ui.AstFunnel;
+import org.swelement.ui.AstGantt;
+import org.swelement.ui.AstGauge;
+import org.swelement.ui.AstGrid;
+import org.swelement.ui.AstHeatmap;
+import org.swelement.ui.AstIcon;
+import org.swelement.ui.AstInput;
+import org.swelement.ui.AstInputNumber;
+import org.swelement.ui.AstLineChart;
+import org.swelement.ui.AstListPage;
+import org.swelement.ui.AstLoading;
+import org.swelement.ui.AstMenu;
+import org.swelement.ui.AstMessage;
+import org.swelement.ui.AstMessageBox;
+import org.swelement.ui.AstNotification;
+import org.swelement.ui.AstPagination;
+import org.swelement.ui.AstPanel;
+import org.swelement.ui.AstParetoChart;
+import org.swelement.ui.AstPieChart;
+import org.swelement.ui.AstPopover;
+import org.swelement.ui.AstProgress;
+import org.swelement.ui.AstProgressOverlay;
+import org.swelement.ui.AstQrCode;
+import org.swelement.ui.AstRadarChart;
+import org.swelement.ui.AstRadio;
+import org.swelement.ui.AstRate;
+import org.swelement.ui.AstResult;
+import org.swelement.ui.AstRichTooltip;
+import org.swelement.ui.AstRichTooltipManager;
+import org.swelement.ui.AstRow;
+import org.swelement.ui.AstSankey;
+import org.swelement.ui.AstScanField;
+import org.swelement.ui.AstScatterChart;
+import org.swelement.ui.AstSearchInput;
+import org.swelement.ui.AstSegmented;
+import org.swelement.ui.AstSection;
+import org.swelement.ui.AstSelect;
+import org.swelement.ui.AstSkeleton;
+import org.swelement.ui.AstSlider;
+import org.swelement.ui.AstSpace;
+import org.swelement.ui.AstSparkline;
+import org.swelement.ui.AstSplit;
+import org.swelement.ui.AstSplitButton;
+import org.swelement.ui.AstStatistic;
+import org.swelement.ui.AstSteps;
+import org.swelement.ui.AstStyledLabel;
+import org.swelement.ui.AstSwitch;
+import org.swelement.ui.AstTable;
+import org.swelement.ui.AstTableColumn;
+import org.swelement.ui.AstTableModel;
+import org.swelement.ui.AstTabs;
+import org.swelement.ui.AstTag;
+import org.swelement.ui.AstTour;
+import org.swelement.ui.AstTextArea;
+import org.swelement.ui.AstTimePicker;
+import org.swelement.ui.AstTimeline;
+import org.swelement.ui.AstTooltip;
+import org.swelement.ui.AstTransfer;
+import org.swelement.ui.AstTree;
+import org.swelement.ui.AstTreeSelect;
+import org.swelement.ui.AstUpload;
+import org.swelement.ui.AstTreemap;
+import org.swelement.ui.AstTriStateCheckBox;
+import org.swelement.ui.AstWaferMap;
+import org.swelement.ui.AstWaterfallChart;
+import org.swelement.ui.AstWatermark;
+import org.swelement.ui.AstWizard;
+
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.io.IOException;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+import org.swelement.demo.ShowcaseRegistry;
+import org.swelement.demo.ShowcaseSections;
+
+import static org.swelement.demo.showcase.ShowcaseKit.*;
+
+/**
+ * Showcase「demo.category.feedback」分类页（agent-ready P2 Task 3 自 ComponentShowcase 拆出）。
+ * register() = 原 buildRegistry 内本分类 reg() 调用块原样搬移（注册顺序不变）；
+ * 示例工厂方法逐行搬移，面板构造逻辑零改动。
+ */
+public final class FeedbackPages {
+    private FeedbackPages() { }
+
+    /** 注册本分类全部示例条目（顺序 = 原 buildRegistry 内注册顺序）。 */
+    public static void register() {
+        // ---------- 反馈 ----------
+                // 批四十五：结果页（Element 对齐——流程收口反馈）
+        reg(CAT_FEEDBACK, "AstResult", AstMessages.get("demo.component.result"), AstMessages.get("demo.keywords.result"),
+                new Supplier<JComponent>() { public JComponent get() { return demoResult(); } });
+        reg(CAT_FEEDBACK, "AstAlert", AstMessages.get("demo.component.alert"), AstMessages.get("demo.keywords.alert"),
+                new Supplier<JComponent>() { public JComponent get() { return demoAlert(); } });
+        reg(CAT_FEEDBACK, "AstMessage", AstMessages.get("demo.component.message"), AstMessages.get("demo.keywords.message"),
+                new Supplier<JComponent>() { public JComponent get() { return demoMessage(); } });
+        reg(CAT_FEEDBACK, "AstNotification", AstMessages.get("demo.component.notification"), AstMessages.get("demo.keywords.notification"),
+                new Supplier<JComponent>() { public JComponent get() { return demoNotification(); } });
+        reg(CAT_FEEDBACK, "AstMessageBox", AstMessages.get("demo.component.message-box"), AstMessages.get("demo.keywords.message-box"),
+                new Supplier<JComponent>() { public JComponent get() { return demoMessageBox(); } });
+        reg(CAT_FEEDBACK, "AstDialog", AstMessages.get("demo.component.dialog"), AstMessages.get("demo.keywords.dialog"),
+                new Supplier<JComponent>() { public JComponent get() { return demoDialog(); } }, CODE_SAMPLE_DIALOG);
+        reg(CAT_FEEDBACK, "AstDrawer", AstMessages.get("demo.component.drawer"), AstMessages.get("demo.keywords.drawer"),
+                new Supplier<JComponent>() { public JComponent get() { return demoDrawer(); } });
+        reg(CAT_FEEDBACK, "AstLoading", AstMessages.get("demo.component.loading"), AstMessages.get("demo.keywords.loading"),
+                new Supplier<JComponent>() { public JComponent get() { return demoLoading(); } });
+        reg(CAT_FEEDBACK, "AstSkeleton", AstMessages.get("demo.component.skeleton"), AstMessages.get("demo.keywords.skeleton"),
+                new Supplier<JComponent>() { public JComponent get() { return demoSkeleton(); } });
+        reg(CAT_FEEDBACK, "AstProgressOverlay", AstMessages.get("demo.component.progress-overlay"), AstMessages.get("demo.keywords.progress-overlay"),
+                new Supplier<JComponent>() { public JComponent get() { return demoProgressOverlay(); } });
+        reg(CAT_FEEDBACK, "AstPopover", AstMessages.get("demo.component.popover"), AstMessages.get("demo.keywords.popover"),
+                new Supplier<JComponent>() { public JComponent get() { return demoPopover(); } });
+        // W1-1：气泡确认框（Element Popconfirm 对齐）
+        reg(CAT_FEEDBACK, "AstPopconfirm", AstMessages.get("demo.component.popconfirm"), AstMessages.get("demo.keywords.popconfirm"),
+                new Supplier<JComponent>() { public JComponent get() { return demoPopconfirm(); } });
+        reg(CAT_FEEDBACK, "AstTooltip", AstMessages.get("demo.component.tooltip"), AstMessages.get("demo.keywords.tooltip"),
+                new Supplier<JComponent>() { public JComponent get() { return demoTooltip(); } });
+        reg(CAT_FEEDBACK, "AstRichTooltip", AstMessages.get("demo.component.rich-tooltip"), AstMessages.get("demo.keywords.rich-tooltip"),
+                new Supplier<JComponent>() { public JComponent get() { return demoRichTooltip(); } });
+        // 反馈 MES 扩展批：报警面板（车间报警墙）
+        reg(CAT_FEEDBACK, "AstAlarmPanel", AstMessages.get("demo.component.alarm-panel"), AstMessages.get("demo.keywords.alarm-panel"),
+                new Supplier<JComponent>() { public JComponent get() { return demoAlarmPanel(); } });
+    }
+
+    // ==================== 示例工厂（每组件一个，展示核心状态） ====================
+
+    private static JComponent demoAlarmPanel() {
+        final AstAlarmPanel panel = new AstAlarmPanel();
+        long now = System.currentTimeMillis();
+        // 种子报警：未确认 CRITICAL 在前并呼吸；同级时间倒序（新在前）
+        panel.addAlarm(AstAlarmPanel.AlarmLevel.CRITICAL, AstMessages.get("demo.alarm.furnace"), now - 3600_000L);
+        panel.addAlarm(AstAlarmPanel.AlarmLevel.CRITICAL, AstMessages.get("demo.alarm.air"), now - 1200_000L);
+        panel.addAlarm(AstAlarmPanel.AlarmLevel.WARNING, AstMessages.get("demo.alarm.tool-life"), now - 1800_000L);
+        panel.addAlarm(AstAlarmPanel.AlarmLevel.INFO, AstMessages.get("demo.alarm.stocked"), now - 600_000L);
+        final JLabel echo = lbl(" ");
+        panel.setAlarmListener(new AstAlarmPanel.AlarmListener() {
+            public void onAdd(long alarmId, AstAlarmPanel.AlarmLevel level) { }
+            public void onAcknowledge(long alarmId, AstAlarmPanel.AlarmLevel level) {
+                echo.setText(AstMessages.getFmt("demo.alarm.acked", alarmId));
+            }
+            public void onRemove(long alarmId, AstAlarmPanel.AlarmLevel level) {
+                echo.setText(AstMessages.getFmt("demo.alarm.removed", alarmId));
+            }
+        });
+        final long[] lastId = {0};
+        AstButton addBtn = new AstButton(AstMessages.get("demo.alarm.add"));
+        addBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent ev) {
+                lastId[0] = panel.addAlarm(AstAlarmPanel.AlarmLevel.WARNING,
+                        AstMessages.getFmt("demo.alarm.new-alarm", new java.text.SimpleDateFormat("HH:mm:ss")
+                                .format(new java.util.Date())),
+                        System.currentTimeMillis());
+            }
+        });
+        AstButton removeBtn = new AstButton(AstMessages.get("demo.alarm.remove-last"));
+        removeBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent ev) {
+                if (lastId[0] > 0) panel.removeAlarm(lastId[0]);
+            }
+        });
+        AstButton ackAllBtn = new AstButton(AstMessages.get("demo.alarm.ack-all"));
+        ackAllBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent ev) {
+                panel.acknowledgeAll();
+                echo.setText(AstMessages.getFmt("demo.alarm.acked-all", panel.getUnacknowledgedCount()));
+            }
+        });
+        JPanel p = vstack();
+        p.add(caption(AstMessages.get("demo.alarm.section")));
+        p.add(row(null, fixed(panel, 420, 300)));
+        p.add(row(AstMessages.get("demo.common.ops"), addBtn, removeBtn, ackAllBtn, echo,
+                lbl(AstMessages.get("demo.alarm.row-hint"))));
+        return p;
+    }
+    private static JComponent demoResult() {
+        JPanel p = vstack();
+        p.add(caption(AstMessages.get("demo.result.section")));
+        // 报工完成（SUCCESS + 副标题 + 双钮）
+        final AstResult ok = new AstResult(AstResult.Type.SUCCESS, "报工完成");
+        ok.setSubtitle("工单 WO-2601-001 · 产量 500 件 · 直通率 98.2%");
+        ok.addAction(new AstButton(AstMessages.get("demo.result.print"), AstButton.Type.PRIMARY, false));
+        ok.addAction(new AstButton(AstMessages.get("demo.result.back"), AstButton.Type.DEFAULT, false));
+        // 提交失败（ERROR + 重试）
+        final AstResult fail = new AstResult(AstResult.Type.ERROR, "提交失败");
+        fail.setSubtitle("网络中断 · 已保留本地草稿");
+        fail.addAction(new AstButton(AstMessages.get("demo.result.retry"), AstButton.Type.PRIMARY, false));
+        JPanel duo = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 24, 8));
+        duo.setOpaque(false);
+        duo.add(fixed(ok, 360, 280));
+        duo.add(fixed(fail, 360, 280));
+        // 批六十九二期：换型触发图标画入（左卡循环 SUCCESS→WARNING→ERROR→INFO）
+        final AstResult.Type[] cycle = {AstResult.Type.WARNING, AstResult.Type.ERROR,
+                AstResult.Type.INFO, AstResult.Type.SUCCESS};
+        final int[] ti = {0};
+        AstButton swap = new AstButton(AstMessages.get("demo.result.switch"),
+                AstButton.Type.PRIMARY, false);
+        swap.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                ok.setType(cycle[ti[0] % cycle.length]);
+                ti[0]++;
+            }
+        });
+        p.add(row(null, duo));
+        p.add(row(null, swap));
+        p.add(row(null, lbl(AstMessages.get("demo.result.hint"))));
+        return p;
+    }
+    private static JComponent demoAlert() {
+        JPanel p = vstack();
+        p.add(section(AstMessages.get("demo.alert.section"),
+                row(null, fixed(new AstAlert(AstAlert.Type.SUCCESS, AstMessages.get("demo.alert.title-success"), AstMessages.get("demo.alert.body-success"), false), 560, 72)),
+                row(null, fixed(new AstAlert(AstAlert.Type.WARNING, AstMessages.get("demo.alert.title-warning"), AstMessages.get("demo.alert.body-warning"), false), 560, 72)),
+                row(null, fixed(new AstAlert(AstAlert.Type.INFO, AstMessages.get("demo.alert.title-info"), AstMessages.get("demo.alert.body-info"), false), 560, 72)),
+                row(null, fixed(new AstAlert(AstAlert.Type.ERROR, AstMessages.get("demo.alert.title-error"), AstMessages.get("demo.alert.body-error"), true), 560, 72))
+        ));
+
+        // ---- 展示矩阵 rollout 批 2：明暗对照
+        //     （AstAlert 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstAlert", new Supplier<JComponent>() {
+            public JComponent get() { return alertCompareUnit(); }
+        }));
+        return p;
+    }
+    /** 明暗对照单元（AstAlert 页）：成功 / 错误（可关闭）两条警告条。 */
+    private static JComponent alertCompareUnit() {
+        JPanel u = new JPanel(new GridLayout(0, 1, 0, 6));
+        u.setOpaque(false);
+        u.add(fixed(new AstAlert(AstAlert.Type.SUCCESS, AstMessages.get("demo.alert.title-success"), AstMessages.get("demo.alert.body-success"), false), 440, 64));
+        u.add(fixed(new AstAlert(AstAlert.Type.ERROR, AstMessages.get("demo.alert.title-error"), AstMessages.get("demo.alert.body-error-short"), true), 440, 64));
+        return u;
+    }
+    private static JComponent demoMessage() {
+        JPanel p = vstack();
+        p.add(section(AstMessages.get("demo.message.section"),
+                row(null,
+                    trigger("Info", new Runnable() { public void run() {
+                    if (frame != null) AstMessage.show(frame, AstMessage.MessageType.INFO, AstMessages.get("demo.message.info"));
+                    }}),
+                    trigger("Success", new Runnable() { public void run() {
+                    if (frame != null) AstMessage.show(frame, AstMessage.MessageType.SUCCESS, AstMessages.get("demo.message.saved"));
+                    }}),
+                    trigger("Warning", new Runnable() { public void run() {
+                    if (frame != null) AstMessage.show(frame, AstMessage.MessageType.WARNING, AstMessages.get("demo.message.risk"));
+                    }}),
+                    trigger("Error", new Runnable() { public void run() {
+                    if (frame != null) AstMessage.show(frame, AstMessage.MessageType.ERROR, AstMessages.get("demo.message.failed"));
+                    }}))
+        ));
+        // ---- 自定义停留时长（demo 补齐批 3）：show(owner, type, text, durationMs)
+        //     四参重载；默认 3000ms，此处 6000ms（下限 500ms 以下被组件钳到 500）。
+        p.add(section(AstMessages.get("demo.message.duration-section"),
+                row(null,
+                    trigger(AstMessages.get("demo.message.six-second-warning"), new Runnable() { public void run() {
+                    if (frame != null) AstMessage.show(frame, AstMessage.MessageType.WARNING,
+                    AstMessages.get("demo.message.offline"), 6000);
+                    }}),
+                    trigger(AstMessages.get("demo.message.one-second-success"), new Runnable() { public void run() {
+                    if (frame != null) AstMessage.show(frame, AstMessage.MessageType.SUCCESS,
+                    AstMessages.get("demo.message.params-sent"), 1000);
+                    }}))
+        ));
+        // ---- 展示矩阵 rollout 批 2：themeCompare 豁免——AstMessage 为全局 toast（右上角浮现自动消失），
+        //      卡片 ToastCard 为包私有、无公开 preview API，且不透明度依赖 show() 专用入场动画，
+        //      构建期无有意义静态形态（豁免清单见 rollout 批 2 报告）----
+        return p;
+    }
+    private static JComponent demoNotification() {
+        JPanel p = vstack();
+        p.add(section(AstMessages.get("demo.notification.section"),
+                row(null,
+                    trigger(AstMessages.get("demo.notification.pop-success"), new Runnable() { public void run() {
+                    if (frame != null) AstNotification.show(frame, AstNotification.NotificationType.SUCCESS,
+                    AstMessages.get("demo.notification.build-ok"), AstMessages.get("demo.notification.build-ok-desc"));
+                    }}),
+                    trigger(AstMessages.get("demo.notification.pop-error"), new Runnable() { public void run() {
+                    if (frame != null) AstNotification.show(frame, AstNotification.NotificationType.ERROR,
+                    AstMessages.get("demo.notification.build-fail"), AstMessages.get("demo.notification.build-fail-desc"));
+                    }}))
+        ));
+        // ---- 四角 Position（demo 补齐批 3）：show 六参重载末段指定弹出角落；
+        //     默认 TOP_RIGHT（上两个按钮即默认位），此处补 TOP_LEFT / BOTTOM_LEFT /
+        //     BOTTOM_RIGHT 三个非默认角；停留 3 秒。
+        JPanel previews = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 4));
+        previews.setOpaque(false);
+        previews.setAlignmentX(Component.LEFT_ALIGNMENT);
+        previews.add(AstNotification.preview(AstNotification.NotificationType.INFO, AstMessages.get("demo.notification.preview-info"), AstMessages.get("demo.notification.preview-text")));
+        previews.add(AstNotification.preview(AstNotification.NotificationType.WARNING, AstMessages.get("demo.notification.preview-warn"), AstMessages.get("demo.notification.preview-text")));
+        p.add(section(AstMessages.get("demo.notification.pos-section"),
+                row(null,
+                    trigger(AstMessages.get("demo.notification.tl"), new Runnable() { public void run() {
+                    if (frame == null) return;
+                    AstNotification.show(frame, AstNotification.NotificationType.INFO,
+                    AstMessages.get("demo.notification.sync"), AstMessages.get("demo.notification.tl-desc"), 3000, AstNotification.Position.TOP_LEFT);
+                    }}),
+                    trigger(AstMessages.get("demo.notification.bl"), new Runnable() { public void run() {
+                    if (frame == null) return;
+                    AstNotification.show(frame, AstNotification.NotificationType.WARNING,
+                    AstMessages.get("demo.notification.feeder"), AstMessages.get("demo.notification.bl-desc"), 3000, AstNotification.Position.BOTTOM_LEFT);
+                    }}),
+                    trigger(AstMessages.get("demo.notification.br"), new Runnable() { public void run() {
+                    if (frame == null) return;
+                    AstNotification.show(frame, AstNotification.NotificationType.SUCCESS,
+                    AstMessages.get("demo.notification.lot-done"), AstMessages.get("demo.notification.br-desc"), 3000, AstNotification.Position.BOTTOM_RIGHT);
+                    }})),
+                previews
+        ));
+
+        // ---- 展示矩阵 rollout 批 2：明暗对照（公开 preview() 静态预览卡即面板形态，实测 grep
+        //      命中故不豁免；AstNotification 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstNotification", new Supplier<JComponent>() {
+            public JComponent get() { return notificationCompareUnit(); }
+        }));
+        return p;
+    }
+    /** 明暗对照单元（AstNotification 页）：两枚公开 preview 静态预览卡（不弹出、无定时器）。 */
+    private static JComponent notificationCompareUnit() {
+        JPanel u = new JPanel(new GridLayout(0, 1, 0, 6));
+        u.setOpaque(false);
+        u.add(AstNotification.preview(AstNotification.NotificationType.INFO, AstMessages.get("demo.notification.build-ok"), AstMessages.get("demo.notification.build-ok-desc")));
+        u.add(AstNotification.preview(AstNotification.NotificationType.WARNING, AstMessages.get("demo.notification.disk"), AstMessages.get("demo.notification.disk-desc")));
+        return u;
+    }
+    private static JComponent demoMessageBox() {
+        JPanel p = vstack();
+        p.add(section(AstMessages.get("demo.messagebox.section"),
+                row(null,
+                    trigger("Alert", new Runnable() { public void run() {
+                    if (frame != null) AstMessageBox.alert(frame, AstMessages.get("demo.messagebox.alert-text"));
+                    }}),
+                    trigger("Confirm", new Runnable() { public void run() {
+                    if (frame != null) AstMessageBox.confirm(frame, AstMessages.get("demo.messagebox.confirm-text"),
+                    new AstMessageBox.ConfirmCallback() {
+                    public void onConfirm() {
+                    if (frame != null) AstMessage.show(frame, AstMessage.MessageType.SUCCESS, AstMessages.get("demo.messagebox.deleted"));
+                    }
+                    });
+                    }}))
+        ));
+        p.add(section(AstMessages.get("demo.messagebox.icons-section"),
+                row(null,
+                    AstMessageBox.makeIconPanel(AstMessageBox.MessageBoxType.INFO),
+                    AstMessageBox.makeIconPanel(AstMessageBox.MessageBoxType.SUCCESS),
+                    AstMessageBox.makeIconPanel(AstMessageBox.MessageBoxType.WARNING),
+                    AstMessageBox.makeIconPanel(AstMessageBox.MessageBoxType.ERROR))
+        ));
+
+        // ---- 展示矩阵 rollout 批 2：明暗对照（confirm 卡片形态：AstMessageBox 弹框即
+        //      AstDialog.makeCard + 图标面板正文，公开 API 组装，参照 Dialog 试点 dialogCompareUnit 先例；
+        //      AstMessageBox 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        // 排版审查（2026-10-04）：confirm 卡首选宽 643 > themeCompare 双栏上限 410——钳制对
+        // 自算 preferred 的自绘卡无效，硬塞双栏必然横向溢出或裁剪；改上下排对照（活卡全宽
+        // ≤ 页内容 916 无冲突 + 暗色快照行），明暗对照语义保留
+        p.add(section(AstMessages.get("demo.matrix.theme-title"),
+                row(null, messageBoxCompareUnit()),
+                row(null, ShowcaseSections.snapshotView("AstMessageBox", new Supplier<JComponent>() {
+                    public JComponent get() { return messageBoxCompareUnit(); }
+                }))
+        ));
+        return p;
+    }
+    /**
+     * 明暗对照单元（AstMessageBox 页）：confirm 卡片形态——与 {@link AstMessageBox#confirm} 的真实构成
+     * 一致（AstDialog.makeCard + makeIconPanel 图标正文，正文结构同私有 buildBody）。
+     * makeCard 离屏 paint 不触发回调；卡片整卡走「fade 通道」，setCardAlpha 包私有 → 反射置 1
+     * （与 dialogCompareUnit 同款，仅 demo 展示用）。
+     */
+    private static JComponent messageBoxCompareUnit() {
+        JPanel wrap = new JPanel(new BorderLayout(24, 8));
+        wrap.setOpaque(false);
+        JComponent icon = AstMessageBox.makeIconPanel(AstMessageBox.MessageBoxType.QUESTION);
+        icon.setPreferredSize(new Dimension(64, 80));
+        icon.setMinimumSize(new Dimension(64, 80));
+        wrap.add(icon, BorderLayout.WEST);
+        JLabel msg = new JLabel("<html><div style='width:360px;'>"
+                + AstMessages.get("demo.messagebox.confirm-text") + "</div></html>", JLabel.LEFT);
+        msg.setFont(ThemeManager.getCurrent().getFontBase());
+        msg.setForeground(ThemeManager.getCurrent().getTextRegular());
+        wrap.add(msg, BorderLayout.CENTER);
+        JComponent card = AstDialog.makeCard(AstMessages.get("messagebox.question.title"),
+                AstMessages.get("demo.dialog.btn-ok"), AstMessages.get("demo.dialog.btn-cancel"), wrap, null, null);
+        try {
+            java.lang.reflect.Method m = card.getClass().getDeclaredMethod("setCardAlpha", float.class);
+            m.setAccessible(true);
+            m.invoke(card, 1.0f);
+        } catch (Exception e) {
+            throw new IllegalStateException("DialogCardPanel.setCardAlpha 反射调用失败", e);
+        }
+        return card;
+    }
+    private static JComponent demoDialog() {
+        JPanel p = vstack();
+        p.add(section(AstMessages.get("demo.dialog.section"),
+                row(null, trigger(AstMessages.get("demo.dialog.open"), new Runnable() { public void run() {
+                    if (frame == null) return;
+                    JPanel body = new JPanel(new BorderLayout(0, 6));
+                    body.setOpaque(false);
+                    body.add(lbl(AstMessages.get("demo.dialog.remark-label")), BorderLayout.NORTH);
+                    body.add(new AstTextArea(AstMessages.get("demo.dialog.remark"), 3, 22), BorderLayout.CENTER);
+                    AstDialog.show(frame, AstMessages.get("demo.dialog.title"), body, new AstDialog.ResultCallback() {
+                    public void onResult(int resultCode) {
+                    System.out.println("[ComponentShowcase] Dialog result=" + resultCode);
+                    }
+                    });
+                    }}))
+        ));
+
+        // ---- 展示矩阵（T2 试点）：明暗对照（AstDialog 无 setSize(SizeTier) 档位 API，无尺寸档位区；
+        //      交互演示省略：上方触发按钮即本页交互）----
+        p.add(ShowcaseSections.themeCompare("AstDialog", new Supplier<JComponent>() {
+            public JComponent get() { return dialogCompareUnit(); }
+        }));
+        // ---- 高级交互（2026-10-23 二期）：点遮罩关闭 + 标题栏拖动 ----------
+        p.add(section(AstMessages.get("demo.dialog.advint-title"),
+                row(null, trigger(AstMessages.get("demo.advint.dialog-btn"), new Runnable() { public void run() {
+                    if (frame == null) return;
+                    AstDialog.setDefaultDismissOnMaskClick(true);
+                    AstDialog.setDefaultDragEnabled(true);
+                    JPanel advBody = new JPanel(new BorderLayout());
+                    advBody.add(lbl(AstMessages.get("demo.advint.dialog-body")), BorderLayout.CENTER);
+                    AstDialog.show(frame, AstMessages.get("demo.advint.dialog-title"), advBody,
+                            new AstDialog.ResultCallback() {
+                                public void onResult(int resultCode) {   // 关闭即还原全局默认
+                                    AstDialog.setDefaultDismissOnMaskClick(false);
+                                    AstDialog.setDefaultDragEnabled(false);
+                                }
+                            });
+                }})),
+                lbl(AstMessages.get("demo.advint.dialog-tip"))));
+        return p;
+    }
+    /** 明暗对照单元（AstDialog 页）：makeCard 卡片（离屏 paint，不触发回调）。 */
+    private static JComponent dialogCompareUnit() {
+        JPanel body = new JPanel(new BorderLayout(0, 6));
+        body.setOpaque(false);
+        body.add(lbl(AstMessages.get("demo.dialog.remark-label")), BorderLayout.NORTH);
+        body.add(new AstTextArea(AstMessages.get("demo.dialog.remark"), 3, 22), BorderLayout.CENTER);
+        JComponent card = AstDialog.makeCard(AstMessages.get("demo.dialog.title"),
+                AstMessages.get("demo.dialog.btn-ok"), AstMessages.get("demo.dialog.btn-cancel"), body, null, null);
+        // 卡片整卡走「fade 通道」淡入（常规由 AstDialog.show 触发 startFadeIn），
+        // 静态展示需直接置满透明度；setCardAlpha 包私有 → 反射置 1（仅 demo 展示用）
+        try {
+            java.lang.reflect.Method m = card.getClass().getDeclaredMethod("setCardAlpha", float.class);
+            m.setAccessible(true);
+            m.invoke(card, 1.0f);
+        } catch (Exception e) {
+            throw new IllegalStateException("DialogCardPanel.setCardAlpha 反射调用失败", e);
+        }
+        return card;
+    }
+    private static JComponent demoDrawer() {
+        JPanel p = vstack();
+        p.add(section(AstMessages.get("demo.drawer.section"),
+                row(null, trigger(AstMessages.get("demo.drawer.open-right"), new Runnable() { public void run() {
+                    if (frame == null) return;
+                    JPanel body = new JPanel(new GridLayout(0, 1, 0, 8));
+                    body.setOpaque(false);
+                    body.add(lbl(AstMessages.get("demo.drawer.title-settings-label")));
+                    body.add(new AstCheckbox(AstMessages.get("demo.drawer.anim")));
+                    body.add(new AstCheckbox(AstMessages.get("demo.drawer.follow-theme")));
+                    body.add(new AstSwitch());
+                    AstDrawer.show(frame, AstDrawer.Direction.RIGHT, AstMessages.get("demo.drawer.title-settings"), body);
+                    }}), lbl(AstMessages.get("demo.drawer.dir-hint")))
+        ));
+
+        // ---- 三方向抽屉（demo 补齐批 3）：Direction.LEFT / TOP / BOTTOM 各一触发
+        //     按钮；抽屉点遮罩或关闭钮即收起（组件自带），不锁死 demo。
+        p.add(section(AstMessages.get("demo.drawer.dir-section"),
+                row(null,
+                    trigger(AstMessages.get("demo.drawer.left"), new Runnable() { public void run() {
+                    if (frame == null) return;
+                    JPanel body = new JPanel(new GridLayout(0, 1, 0, 8));
+                    body.setOpaque(false);
+                    body.add(lbl(AstMessages.get("demo.drawer.process-nav")));
+                    body.add(new AstCheckbox(AstMessages.get("demo.drawer.turning")));
+                    body.add(new AstCheckbox(AstMessages.get("demo.drawer.milling")));
+                    body.add(new AstCheckbox(AstMessages.get("demo.drawer.grinding")));
+                    AstDrawer.show(frame, AstDrawer.Direction.LEFT, AstMessages.get("demo.drawer.process-nav"), body);
+                    }}),
+                    trigger(AstMessages.get("demo.drawer.top"), new Runnable() { public void run() {
+                    if (frame == null) return;
+                    JPanel body = new JPanel(new GridLayout(0, 1, 0, 6));
+                    body.setOpaque(false);
+                    body.add(lbl(AstMessages.get("demo.drawer.nightly")));
+                    body.add(lbl(AstMessages.get("demo.drawer.shift")));
+                    AstDrawer.show(frame, AstDrawer.Direction.TOP, AstMessages.get("demo.drawer.title-notify"), body);
+                    }}),
+                    trigger(AstMessages.get("demo.drawer.bottom"), new Runnable() { public void run() {
+                    if (frame == null) return;
+                    JPanel body = new JPanel(new GridLayout(0, 1, 0, 6));
+                    body.setOpaque(false);
+                    body.add(lbl(AstMessages.get("demo.drawer.lot-summary")));
+                    body.add(lbl(AstMessages.get("demo.drawer.oqc")));
+                    AstDrawer.show(frame, AstDrawer.Direction.BOTTOM, AstMessages.get("demo.drawer.title-batch"), body);
+                    }}))
+        ));
+
+        // ---- 展示矩阵 rollout 批 2：明暗对照（右侧滑出卡片形态；DrawerPanel 包私有 → 按组件自检
+        //      同款离屏路径反射构建；AstDrawer 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstDrawer", new Supplier<JComponent>() {
+            public JComponent get() { return drawerCompareUnit(); }
+        }));
+        // ---- 高级交互（2026-10-23 二期）：边缘拖宽 ----------
+        p.add(section(AstMessages.get("demo.drawer.advint-title"),
+                row(null, trigger(AstMessages.get("demo.advint.drawer-btn"), new Runnable() { public void run() {
+                    if (frame == null) return;
+                    AstDrawer.setResizeEnabled(true);
+                    JPanel advBody = new JPanel(new BorderLayout());
+                    advBody.add(lbl(AstMessages.get("demo.advint.drawer-body")), BorderLayout.CENTER);
+                    AstDrawer.show(frame, AstDrawer.Direction.RIGHT,
+                            AstMessages.get("demo.advint.drawer-btn"), advBody, 360,
+                            new Runnable() { public void run() { AstDrawer.setResizeEnabled(false); } });
+                }}))));
+        return p;
+    }
+    /**
+     * 明暗对照单元（AstDrawer 页）：右侧滑出卡片静态形态。DrawerPanel 为包私有、正常仅能由
+     * show() 挂到 GlassPane → 反射构建同构卡片（与 AstDrawer 自检的离屏绘制路径一致）：
+     * placeIn 定位后 progress 置 1（卡片绘制透明度随动画进度变化，1 = 完全不透明）。
+     * 不调 startSlideIn（无动画、无定时器残留）；快照高度经 paintUnit 钳制（600→300，底部裁剪）。
+     */
+    private static JComponent drawerCompareUnit() {
+        JPanel body = new JPanel(new GridLayout(0, 1, 0, 8));
+        body.setOpaque(false);
+        body.add(lbl(AstMessages.get("demo.drawer.title-settings-label")));
+        body.add(new AstCheckbox(AstMessages.get("demo.drawer.anim")));
+        body.add(new AstSwitch());
+        try {
+            Class<?> cls = Class.forName("org.swelement.ui.AstDrawer$DrawerPanel");
+            java.lang.reflect.Constructor<?> ctor = cls.getDeclaredConstructor(
+                    AstDrawer.Direction.class, String.class, JComponent.class,
+                    int.class, Dimension.class, Runnable.class, Runnable.class);
+            ctor.setAccessible(true);
+            JComponent card = (JComponent) ctor.newInstance(
+                    AstDrawer.Direction.RIGHT, AstMessages.get("demo.drawer.title-settings"), body, 320, new Dimension(800, 600), null, null);
+            java.lang.reflect.Method placeIn = cls.getDeclaredMethod("placeIn", Dimension.class);
+            placeIn.setAccessible(true);
+            placeIn.invoke(card, new Dimension(800, 600));
+            java.lang.reflect.Field progress = cls.getDeclaredField("progress");
+            progress.setAccessible(true);
+            progress.setFloat(card, 1.0f);
+            return card;
+        } catch (Exception e) {
+            throw new IllegalStateException("AstDrawer.DrawerPanel 反射构建失败", e);
+        }
+    }
+    private static JComponent demoLoading() {
+        JPanel p = vstack();
+        AstCard target = new AstCard(AstMessages.get("demo.loading.panel"));
+        JPanel tc = new JPanel(new GridLayout(2, 1, 0, 4));
+        tc.setOpaque(false);
+        tc.add(lbl(AstMessages.get("demo.loading.orders")));
+        tc.add(lbl(AstMessages.get("demo.loading.conv")));
+        target.setContent(tc);
+        final AstLoading loading = new AstLoading(AstLoading.Mode.WRAP, target);
+        p.add(section(AstMessages.get("demo.loading.section"),
+                row(null, fixed(loading, 260, 130),
+                    trigger(AstMessages.get("demo.loading.start"), new Runnable() { public void run() { loading.showLoading(AstMessages.get("demo.loading.text")); }}),
+                    trigger(AstMessages.get("demo.loading.stop"), new Runnable() { public void run() { loading.hideLoading(); }}))
+        ));
+        // ---- 展示矩阵 rollout 批 2：themeCompare 豁免——AstLoading 为局部加载遮罩
+        //      （WRAP / FULLSCREEN 两档均为「叠于宿主面板之上的遮罩」形态），遮罩内为旋转
+        //      spinner 动画，构建期静态快照无独立意义（豁免清单见 rollout 批 2 报告）----
+
+        // ---- FULLSCREEN 全屏遮罩（demo 补齐批 3）：作为宿主窗口 GlassPane，全屏冻结
+        //     鼠标/键盘事件；防锁死——2.5 秒后 Timer 自动 hideLoading 解冻（组件契约：
+        //     hideLoading 淡出后 FULLSCREEN 自行 setVisible(false)）。
+        // 审查 Minor④：两功能块页面整页面板化——全屏遮罩块同样入 section 卡片
+        final AstLoading[] fsLoader = {null};
+        p.add(section(AstMessages.get("demo.loading.fs-section"),
+                row(null,
+                trigger(AstMessages.get("demo.loading.fs-btn"), new Runnable() { public void run() {
+                    if (frame == null) return;
+                    if (fsLoader[0] == null) {          // 惰性单例：首次点击才装 GlassPane
+                        fsLoader[0] = new AstLoading(AstLoading.Mode.FULLSCREEN, null);
+                        frame.setGlassPane(fsLoader[0]);
+                    }
+                    fsLoader[0].showLoading(AstMessages.get("demo.loading.fs-text"));
+                    new javax.swing.Timer(2500, new java.awt.event.ActionListener() {
+                        public void actionPerformed(java.awt.event.ActionEvent e) {
+                            ((javax.swing.Timer) e.getSource()).stop();
+                            fsLoader[0].hideLoading();
+                        }
+                    }).start();
+                }}),
+                lbl(AstMessages.get("demo.loading.fs-hint")))));
+        return p;
+    }
+    /** 骨架屏页（AstSkeleton 批八统一件）：八型各一 + setActive 加载切换（200ms 交叉淡化）
+     *  + 动画总开关 + SHIMMER/PULSE 双风格切换。 */
+    private static JComponent demoSkeleton() {
+        JPanel p = vstack();
+        // ① 八型各一：文本条（AntD 收尾比）/ 标题条 / 头像圆 / 卡片壳 / 图片 / 按钮 / 表格 / 列表行
+        p.add(section(AstMessages.get("demo.skeleton.section"),
+                row(null, lblWrap(AstMessages.get("demo.skeleton.hint-kinds"))),
+                row(null,
+                        fixed(AstSkeleton.of(AstSkeleton.Kind.TEXT, 3), 250, 140),
+                        fixed(AstSkeleton.of(AstSkeleton.Kind.TITLE, 2), 250, 110),
+                        fixed(AstSkeleton.of(AstSkeleton.Kind.AVATAR, 1), 70, 70),
+                        fixed(AstSkeleton.of(AstSkeleton.Kind.CARD, 3), 290, 240)),
+                row(null,
+                        fixed(AstSkeleton.of(AstSkeleton.Kind.IMAGE, 1), 250, 170),
+                        fixed(AstSkeleton.of(AstSkeleton.Kind.BUTTON, 1), 112, 70),
+                        fixed(AstSkeleton.of(AstSkeleton.Kind.TABLE, 4), 330, 320),
+                        fixed(AstSkeleton.of(AstSkeleton.Kind.LIST, 3), 290, 260)),
+                row(null, lblWrap(AstMessages.get("demo.skeleton.hint-anim")))
+        ));
+
+        // ② 加载切换：TABLE(5) 骨架 ↔ 设备状态卡——setActive(false) 骨架淡出、content 淡入
+        final AstSkeleton sk = AstSkeleton.of(AstSkeleton.Kind.TABLE, 5);
+        AstCard real = new AstCard(AstMessages.get("demo.skeleton.title"));
+        JPanel rc = new JPanel(new GridLayout(2, 1, 0, 4));
+        rc.setOpaque(false);
+        rc.add(lbl(AstMessages.get("demo.skeleton.loaded-1")));
+        rc.add(lbl(AstMessages.get("demo.skeleton.loaded-2")));
+        real.setContent(rc);
+        sk.setContent(real);
+        p.add(section(AstMessages.get("demo.skeleton.switch-section"),
+                row(null, fixed(sk, 330, 260),
+                        trigger(AstMessages.get("demo.skeleton.start"), new Runnable() { public void run() { sk.setActive(true); } }),
+                        trigger(AstMessages.get("demo.skeleton.stop"), new Runnable() { public void run() { sk.setActive(false); } }),
+                        trigger(AstMessages.get("demo.skeleton.anim-on"), new Runnable() { public void run() { sk.setAnimated(true); } }),
+                        trigger(AstMessages.get("demo.skeleton.anim-off"), new Runnable() { public void run() { sk.setAnimated(false); } }),
+                        trigger(AstMessages.get("demo.skeleton.style-shimmer"), new Runnable() { public void run() { sk.setAnimationStyle(AstSkeleton.AnimationStyle.SHIMMER); } }),
+                        trigger(AstMessages.get("demo.skeleton.style-pulse"), new Runnable() { public void run() { sk.setAnimationStyle(AstSkeleton.AnimationStyle.PULSE); } }))
+        ));
+
+        // ---- 展示矩阵 rollout 批 2：明暗对照（静态灰块形态，快照捕获期全局动画禁用即静态块）----
+        p.add(ShowcaseSections.themeCompare("AstSkeleton", new Supplier<JComponent>() {
+            public JComponent get() { return skeletonCompareUnit(); }
+        }));
+        return p;
+    }
+    /** 明暗对照单元（AstSkeleton 页）：文本条 + 列表行两枚骨架。 */
+    private static JComponent skeletonCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        u.add(fixed(AstSkeleton.of(AstSkeleton.Kind.TEXT, 3), 210, 140));
+        u.add(fixed(AstSkeleton.of(AstSkeleton.Kind.LIST, 2), 220, 180));
+        return u;
+    }
+    private static JComponent demoProgressOverlay() {
+        JPanel p = vstack();
+        p.add(caption(AstMessages.get("demo.progress-overlay.section")));
+        final JPanel target = new JPanel(new GridLayout(2, 1, 0, 4));
+        target.setBackground(ThemeManager.getCurrent().getFillBase());
+        target.add(lbl(AstMessages.get("demo.progress-overlay.running")));
+        target.add(lbl(AstMessages.get("demo.progress-overlay.click")));
+        fixed(target, 300, 90);
+        final AstProgressOverlay.Handle[] handle = {null};
+        p.add(row(null, target,
+                trigger(AstMessages.get("demo.progress-overlay.install"), new Runnable() { public void run() {
+                    if (handle[0] != null) return;      // 幂等：已装则忽略
+                    handle[0] = AstProgressOverlay.install(target);
+                    // 单发自熄（setRepeats(false)）：默认 repeats=true 会永久空转——
+                    // 首次触发置空 handle 后每 2.5s 空跑，多次点击累积（上方全屏 Loading 同款有显式 stop）
+                    javax.swing.Timer autoRemove = new javax.swing.Timer(2500, new java.awt.event.ActionListener() {
+                        public void actionPerformed(java.awt.event.ActionEvent e) {
+                            if (handle[0] != null && handle[0].isInstalled()) handle[0].remove();
+                            handle[0] = null;
+                        }
+                    });
+                    autoRemove.setRepeats(false);
+                    autoRemove.start();
+                }}),
+                lbl(AstMessages.get("demo.progress-overlay.mounted-hint"))));
+        // ---- 展示矩阵 rollout 批 2：themeCompare 豁免——AstProgressOverlay 为全屏进度遮罩
+        //      （install 到 JLayeredPane 祖先、自动移除定时器），无构建期静态面板形态
+        //      （豁免清单见 rollout 批 2 报告）----
+        return p;
+    }
+    private static JComponent demoPopover() {
+        JPanel p = vstack();
+        JPanel body = new JPanel(new GridLayout(2, 1, 0, 4));
+        body.setOpaque(false);
+        body.add(lbl(AstMessages.get("demo.popover.body")));
+        body.add(lbl(AstMessages.get("demo.popover.close")));
+        AstPopover pop = new AstPopover(AstMessages.get("demo.popover.title"), body, AnimatedPopup.Direction.BELOW, AstMessages.get("demo.popover.trigger"));
+        p.add(section(AstMessages.get("demo.popover.section"),
+                row(null, pop)
+        ));
+
+        // ---- 悬停触发 + 弹出方位（批次④）：setTrigger(HOVER)——悬停弹出、移出收起；
+        //      LEFT/RIGHT 非 BELOW 方位构造实例 ----
+        JPanel hoverBody = new JPanel(new GridLayout(1, 1, 0, 4));
+        hoverBody.setOpaque(false);
+        hoverBody.add(lbl(AstMessages.get("demo.popover.hover-body")));
+        AstPopover hover = new AstPopover(AstMessages.get("demo.popover.hover-title"), hoverBody, AnimatedPopup.Direction.ABOVE, AstMessages.get("demo.popover.hover-trigger"));
+        hover.setTrigger(AstPopover.Trigger.HOVER);
+        JPanel leftBody = new JPanel(new GridLayout(1, 1, 0, 4));
+        leftBody.setOpaque(false);
+        leftBody.add(lbl(AstMessages.get("demo.popover.left-body")));
+        AstPopover leftPop = new AstPopover(AstMessages.get("demo.popover.left-title"), leftBody, AnimatedPopup.Direction.LEFT, AstMessages.get("demo.popover.left-trigger"));
+        JPanel rightBody = new JPanel(new GridLayout(1, 1, 0, 4));
+        rightBody.setOpaque(false);
+        rightBody.add(lbl(AstMessages.get("demo.popover.right-body")));
+        AstPopover rightPop = new AstPopover(AstMessages.get("demo.popover.right-title"), rightBody, AnimatedPopup.Direction.RIGHT, AstMessages.get("demo.popover.right-trigger"));
+        p.add(section(AstMessages.get("demo.popover.dir-section"),
+                row(null, hover, leftPop, rightPop)
+        ));
+
+        // ---- 展示矩阵 rollout 批 2：明暗对照（CardPanel 内容卡片离屏展示，包私有 → 反射构建，
+        //      不触碰共享弹层与触发器；AstPopover 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstPopover", new Supplier<JComponent>() {
+            public JComponent get() { return popoverCompareUnit(); }
+        }));
+        return p;
+    }
+    /**
+     * 明暗对照单元（AstPopover 页）：气泡内容卡片（标题栏 + 分隔线 + 正文）静态形态。
+     * CardPanel 为私有内部类、每次弹出由 updatePopupContent 重建 → 反射构建同构卡片，
+     * 纯静态布局（无定时器、不弹层）。
+     */
+    private static JComponent popoverCompareUnit() {
+        JPanel body = new JPanel(new GridLayout(2, 1, 0, 4));
+        body.setOpaque(false);
+        body.add(lbl(AstMessages.get("demo.popover.body")));
+        body.add(lbl(AstMessages.get("demo.popover.close")));
+        try {
+            Class<?> cls = Class.forName("org.swelement.ui.AstPopover$CardPanel");
+            java.lang.reflect.Constructor<?> ctor = cls.getDeclaredConstructor(String.class, JComponent.class);
+            ctor.setAccessible(true);
+            return (JComponent) ctor.newInstance(AstMessages.get("demo.popover.title"), body);
+        } catch (Exception e) {
+            throw new IllegalStateException("AstPopover.CardPanel 反射构建失败", e);
+        }
+    }
+    /**
+     * Popconfirm 演示页（W1-1）：危险确认（wrap 既有删除钮 · DANGER 确认钮）+
+     * 默认形态（自建触发钮 · PRIMARY 确认钮）+ 操作回显标签 + 明暗对照。
+     */
+    private static JComponent demoPopconfirm() {
+        JPanel p = vstack();
+        final JLabel[] result = {lbl(" ")};
+        // 危险确认：wrap 既有删除钮（主场景——表格行删除等；确认钮改 DANGER）
+        AstButton deleteBtn = new AstButton(AstMessages.get("demo.popconfirm.delete-trigger"), AstButton.Type.DANGER, false);
+        AstPopconfirm danger = new AstPopconfirm(deleteBtn, AstMessages.get("demo.popconfirm.delete-msg"));
+        danger.setConfirmType(AstButton.Type.DANGER);
+        danger.setOnConfirm(new Runnable() {
+            /** 确认回显。 */
+            public void run() { result[0].setText(AstMessages.getFmt("demo.popconfirm.msg-confirmed", "WO-2609-021")); }
+        });
+        danger.setOnCancel(new Runnable() {
+            /** 取消回显。 */
+            public void run() { result[0].setText(AstMessages.getFmt("demo.popconfirm.msg-cancelled", "WO-2609-021")); }
+        });
+        // 默认形态：自建触发钮 + PRIMARY 确认钮
+        AstPopconfirm normal = new AstPopconfirm(AstMessages.get("demo.popconfirm.report-msg"),
+                AstMessages.get("demo.popconfirm.report-trigger"));
+        normal.setOnConfirm(new Runnable() {
+            /** 报工确认回显。 */
+            public void run() { result[0].setText(AstMessages.getFmt("demo.popconfirm.msg-confirmed", "SHIFT-1026")); }
+        });
+        p.add(section(AstMessages.get("demo.popconfirm.section"),
+                row(null, danger, result[0])
+        ));
+        p.add(section(AstMessages.get("demo.popconfirm.section2"),
+                row(null, normal)
+        ));
+        p.add(ShowcaseSections.themeCompare("AstPopconfirm", new Supplier<JComponent>() {
+            public JComponent get() { return popconfirmCompareUnit(); }
+        }));
+        return p;
+    }
+    /**
+     * 明暗对照单元（Popconfirm 页）：确认卡片静态形态。ConfirmCard 为包内静态类 →
+     * 反射构建同构卡片（AstPopover.CardPanel 先例），纯静态布局（无弹层、无定时器）。
+     */
+    private static JComponent popconfirmCompareUnit() {
+        try {
+            Class<?> cls = Class.forName("org.swelement.ui.AstPopconfirm$ConfirmCard");
+            java.lang.reflect.Constructor<?> ctor = cls.getDeclaredConstructor(new Class[]{AstPopconfirm.class});
+            ctor.setAccessible(true);
+            return (JComponent) ctor.newInstance(new AstPopconfirm(new javax.swing.JButton("x"),
+                    AstMessages.get("demo.popconfirm.delete-msg")));
+        } catch (Exception e) {
+            throw new IllegalStateException("AstPopconfirm.ConfirmCard 反射构建失败", e);
+        }
+    }
+    private static JComponent demoTooltip() {
+        JPanel p = vstack();
+        AstButton b1 = new AstButton(AstMessages.get("demo.tooltip.save"));
+        AstTooltip.attach(b1, AstMessages.get("demo.tooltip.save-tip"));
+        AstButton b2 = new AstButton(AstMessages.get("demo.tooltip.delete"));
+        AstTooltip.attach(b2, AstMessages.get("demo.tooltip.delete-tip"));
+        p.add(section(AstMessages.get("demo.tooltip.section"),
+                row(null, b1, b2)
+        ));
+
+        // ---- 四向方位 + 浅色效果（批次④）：attach 三/四参重载——ABOVE/LEFT/RIGHT 三向 +
+        //      双参默认 BELOW；Effect.LIGHT 走公开 attach(target,text,dir,effect) 路径 ----
+        AstButton below = new AstButton(AstMessages.get("demo.tooltip.below"));
+        AstTooltip.attach(below, AstMessages.get("demo.tooltip.below-tip"));
+        AstButton above = new AstButton(AstMessages.get("demo.tooltip.above"));
+        AstTooltip.attach(above, AstMessages.get("demo.tooltip.above-tip"), AnimatedPopup.Direction.ABOVE);
+        AstButton left = new AstButton(AstMessages.get("demo.tooltip.left"));
+        AstTooltip.attach(left, AstMessages.get("demo.tooltip.left-tip"), AnimatedPopup.Direction.LEFT);
+        AstButton right = new AstButton(AstMessages.get("demo.tooltip.right"));
+        AstTooltip.attach(right, AstMessages.get("demo.tooltip.right-tip"), AnimatedPopup.Direction.RIGHT);
+        AstButton light = new AstButton(AstMessages.get("demo.tooltip.light"));
+        AstTooltip.attach(light, AstMessages.get("demo.tooltip.light-tip"), AnimatedPopup.Direction.BELOW, AstTooltip.Effect.LIGHT);
+        p.add(section(AstMessages.get("demo.tooltip.dir-section"),
+                row(null, below, above, left, right, light)
+        ));
+
+        // ---- 展示矩阵 rollout 批 2：明暗对照（balloon 内容气泡静态形态；balloon 为 attach 弹层内
+        //      的共享单例，加入页面会使其脱离弹层父链 → 代理容器原位重绘（paint 委托，不改父子）；
+        //      AstTooltip 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstTooltip", new Supplier<JComponent>() {
+            public JComponent get() { return tooltipCompareUnit(); }
+        }));
+        return p;
+    }
+    /**
+     * 明暗对照单元（AstTooltip 页）：balloon 内容气泡静态形态。balloon 是共享单例
+     * （private static final），不能纳入页面层级（否则脱离弹层父链破坏真实 tooltip）→
+     * 用代理容器 paint 委托原位重绘。文字/效果经反射写入 currentText/currentEffect
+     * （真实 show 前总会重设，无残留影响）；LIGHT 效果取主题 fillBlank/textPrimary，
+     * 明暗两栏均为主题真实配色（组件内 assertContrast 自校验）。
+     */
+    private static JComponent tooltipCompareUnit() {
+        try {
+            java.lang.reflect.Field bf = AstTooltip.class.getDeclaredField("balloon");
+            bf.setAccessible(true);
+            final JComponent balloon = (JComponent) bf.get(null);
+            java.lang.reflect.Field tf = AstTooltip.class.getDeclaredField("currentText");
+            tf.setAccessible(true);
+            tf.set(null, AstMessages.get("demo.tooltip.save-tip"));
+            java.lang.reflect.Field ef = AstTooltip.class.getDeclaredField("currentEffect");
+            ef.setAccessible(true);
+            ef.set(null, AstTooltip.Effect.LIGHT);
+            JPanel u = new JPanel() {
+                @Override protected void paintComponent(Graphics g) {
+                    balloon.setSize(getWidth(), getHeight());
+                    balloon.paint(g);
+                }
+                @Override public Dimension getPreferredSize() { return balloon.getPreferredSize(); }
+            };
+            u.setOpaque(false);
+            u.setAlignmentX(Component.LEFT_ALIGNMENT);
+            return u;
+        } catch (Exception e) {
+            throw new IllegalStateException("AstTooltip balloon 反射访问失败", e);
+        }
+    }
+    private static JComponent demoRichTooltip() {
+        JPanel p = vstack();
+        AstRichTooltipManager mgr = AstRichTooltipManager.getInstance();
+        AstButton save = new AstButton(AstMessages.get("demo.tooltip.save"));
+        mgr.register(save, new AstRichTooltip(AstMessages.get("demo.richtip.save-title"), AstMessages.get("demo.richtip.save-desc")));
+        AstButton shortcut = new AstButton(AstMessages.get("demo.richtip.cmd"));
+        mgr.register(shortcut, new AstRichTooltip(AstMessages.get("demo.richtip.cmd"), AstMessages.get("demo.richtip.cmd-desc")));
+        p.add(section(AstMessages.get("demo.richtip.section"),
+                row(null, save, shortcut)
+        ));
+
+        // ---- 展示矩阵 rollout 批 2：明暗对照（TooltipPanel 内容面板离屏展示，包私有 → 反射新建
+        //      实例，不触碰 Manager 共享单例；AstRichTooltip 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstRichTooltip", new Supplier<JComponent>() {
+            public JComponent get() { return richTooltipCompareUnit(); }
+        }));
+        return p;
+    }
+    /**
+     * 明暗对照单元（AstRichTooltip 页）：内容面板（标题 + 多段描述）静态形态。
+     * TooltipPanel 为包私有且 Manager 持有共享单例 → 反射「新建实例」（单例不可复用，
+     * 加入页面会破坏真实弹出）+ 反射 setContent 灌内容。
+     */
+    private static JComponent richTooltipCompareUnit() {
+        try {
+            Class<?> cls = Class.forName("org.swelement.ui.AstRichTooltip$TooltipPanel");
+            java.lang.reflect.Constructor<?> ctor = cls.getDeclaredConstructor();
+            ctor.setAccessible(true);
+            JComponent panel = (JComponent) ctor.newInstance();
+            java.lang.reflect.Method setContent = cls.getDeclaredMethod("setContent", String.class, String[].class);
+            setContent.setAccessible(true);
+            setContent.invoke(panel, AstMessages.get("demo.richtip.save-title"),
+                    new String[]{AstMessages.get("demo.richtip.save-desc")});
+            panel.setSize(panel.getPreferredSize());
+            return panel;
+        } catch (Exception e) {
+            throw new IllegalStateException("AstRichTooltip.TooltipPanel 反射构建失败", e);
+        }
+    }
+}

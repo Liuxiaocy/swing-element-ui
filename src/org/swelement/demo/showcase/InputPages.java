@@ -1,0 +1,1416 @@
+package org.swelement.demo.showcase;
+
+import org.swelement.chart.BoxPlotData;
+import org.swelement.chart.CalendarHeatmapData;
+import org.swelement.chart.Candle;
+import org.swelement.chart.CandleData;
+import org.swelement.chart.ChartData;
+import org.swelement.chart.ColorMode;
+import org.swelement.chart.GanttBar;
+import org.swelement.chart.GanttData;
+import org.swelement.chart.HeatmapData;
+import org.swelement.chart.LinearColorScale;
+import org.swelement.chart.LogColorScale;
+import org.swelement.chart.SankeyData;
+import org.swelement.chart.Series;
+import org.swelement.chart.SpcStatistics.SpcRule;
+import org.swelement.chart.TreemapNode;
+import org.swelement.chart.WaferMapData;
+import org.swelement.chart.XYChartData;
+import org.swelement.chart.XYSeries;
+import org.swelement.composite.AstBomExplorerView;
+import org.swelement.composite.AstChecklistCard;
+import org.swelement.composite.AstCrudPage;
+import org.swelement.composite.AstDeviceMonitorView;
+import org.swelement.composite.AstFilterBar;
+import org.swelement.composite.AstFormDialog;
+import org.swelement.composite.AstFormDrawer;
+import org.swelement.composite.AstRecordList;
+import org.swelement.composite.AstAndonBoard;
+import org.swelement.composite.AstHandoverLog;
+import org.swelement.composite.AstIqcCard;
+import org.swelement.composite.AstApprovalView;
+import org.swelement.composite.AstDescCard;
+import org.swelement.composite.AstSectionCard;
+import org.swelement.composite.AstFormList;
+import org.swelement.composite.AstKpiBoard;
+import org.swelement.composite.AstMasterDetailView;
+import org.swelement.composite.AstScheduleBoard;
+import org.swelement.composite.AstShellPage;
+import org.swelement.composite.AstSpcAnalysisPage;
+import org.swelement.composite.AstToolLifeView;
+import org.swelement.composite.AstTraceabilityView;
+import org.swelement.composite.AstWorkOrderReportPage;
+import org.swelement.composite.DataLoader;
+import org.swelement.core.AnimatedPopup;
+import org.swelement.core.ElementTheme;
+import org.swelement.core.theme.SizeTier;
+import org.swelement.core.theme.Space;
+import org.swelement.core.theme.Theme;
+import org.swelement.core.theme.ThemeManager;
+import org.swelement.demo.ShowcaseRegistry.ExampleEntry;
+import org.swelement.framework.AsyncTasks;
+import org.swelement.framework.util.AstMessages;
+import org.swelement.framework.util.ChartExportUtil;
+import org.swelement.ui.AstAlarmPanel;
+import org.swelement.ui.AstAffix;
+import org.swelement.ui.AstAlert;
+import org.swelement.ui.AstAnchor;
+import org.swelement.ui.AstAutoComplete;
+import org.swelement.ui.AstAvatar;
+import org.swelement.ui.AstAvatarGroup;
+import org.swelement.ui.AstBadge;
+import org.swelement.ui.AstBarcode;
+import org.swelement.ui.AstBarChart;
+import org.swelement.ui.AstBoxPlotChart;
+import org.swelement.ui.AstBreadcrumb;
+import org.swelement.ui.AstBulletChart;
+import org.swelement.ui.AstButton;
+import org.swelement.ui.AstCalendar;
+import org.swelement.ui.AstCalendarHeatmap;
+import org.swelement.ui.AstCandlestickChart;
+import org.swelement.ui.AstCard;
+import org.swelement.ui.AstCarousel;
+import org.swelement.ui.AstCascader;
+import org.swelement.ui.AstChart;
+import org.swelement.ui.AstCheckbox;
+import org.swelement.ui.AstCircularProgress;
+import org.swelement.ui.AstCloseButton;
+import org.swelement.ui.AstCollapse;
+import org.swelement.ui.AstColumn;
+import org.swelement.ui.AstContainer;
+import org.swelement.ui.AstContextMenu;
+import org.swelement.ui.AstControlChart;
+import org.swelement.ui.AstDatePicker;
+import org.swelement.ui.AstDescriptions;
+import org.swelement.ui.AstDialog;
+import org.swelement.ui.AstDivider;
+import org.swelement.ui.AstDrawer;
+import org.swelement.ui.AstDropdown;
+import org.swelement.ui.AstDynamicForm;
+import org.swelement.ui.AstEmpty;
+import org.swelement.ui.AstPopconfirm;
+import org.swelement.ui.AstBacktop;
+import org.swelement.ui.AstCommandPalette;
+import org.swelement.ui.DynamicFormSchema;
+import org.swelement.ui.AstColorPicker;
+import org.swelement.core.theme.BrandTheme;
+import org.swelement.ui.AstFloatButton;
+import org.swelement.ui.AstFloatField;
+import org.swelement.ui.AstForm;
+import org.swelement.ui.AstFunnel;
+import org.swelement.ui.AstGantt;
+import org.swelement.ui.AstGauge;
+import org.swelement.ui.AstGrid;
+import org.swelement.ui.AstHeatmap;
+import org.swelement.ui.AstIcon;
+import org.swelement.ui.AstInput;
+import org.swelement.ui.AstInputNumber;
+import org.swelement.ui.AstLineChart;
+import org.swelement.ui.AstListPage;
+import org.swelement.ui.AstLoading;
+import org.swelement.ui.AstMenu;
+import org.swelement.ui.AstMessage;
+import org.swelement.ui.AstMessageBox;
+import org.swelement.ui.AstNotification;
+import org.swelement.ui.AstPagination;
+import org.swelement.ui.AstPanel;
+import org.swelement.ui.AstParetoChart;
+import org.swelement.ui.AstPieChart;
+import org.swelement.ui.AstPopover;
+import org.swelement.ui.AstProgress;
+import org.swelement.ui.AstProgressOverlay;
+import org.swelement.ui.AstQrCode;
+import org.swelement.ui.AstRadarChart;
+import org.swelement.ui.AstRadio;
+import org.swelement.ui.AstRate;
+import org.swelement.ui.AstResult;
+import org.swelement.ui.AstRichTooltip;
+import org.swelement.ui.AstRichTooltipManager;
+import org.swelement.ui.AstRow;
+import org.swelement.ui.AstSankey;
+import org.swelement.ui.AstScanField;
+import org.swelement.ui.AstScatterChart;
+import org.swelement.ui.AstSearchInput;
+import org.swelement.ui.AstSegmented;
+import org.swelement.ui.AstSection;
+import org.swelement.ui.AstSelect;
+import org.swelement.ui.AstSkeleton;
+import org.swelement.ui.AstSlider;
+import org.swelement.ui.AstSpace;
+import org.swelement.ui.AstSparkline;
+import org.swelement.ui.AstSplit;
+import org.swelement.ui.AstSplitButton;
+import org.swelement.ui.AstStatistic;
+import org.swelement.ui.AstSteps;
+import org.swelement.ui.AstStyledLabel;
+import org.swelement.ui.AstSwitch;
+import org.swelement.ui.AstTable;
+import org.swelement.ui.AstTableColumn;
+import org.swelement.ui.AstTableModel;
+import org.swelement.ui.AstTabs;
+import org.swelement.ui.AstTag;
+import org.swelement.ui.AstTour;
+import org.swelement.ui.AstTextArea;
+import org.swelement.ui.AstTimePicker;
+import org.swelement.ui.AstTimeline;
+import org.swelement.ui.AstTooltip;
+import org.swelement.ui.AstTransfer;
+import org.swelement.ui.AstTree;
+import org.swelement.ui.AstTreeSelect;
+import org.swelement.ui.AstUpload;
+import org.swelement.ui.AstTreemap;
+import org.swelement.ui.AstTriStateCheckBox;
+import org.swelement.ui.AstWaferMap;
+import org.swelement.ui.AstWaterfallChart;
+import org.swelement.ui.AstWatermark;
+import org.swelement.ui.AstWizard;
+
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.io.IOException;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+import org.swelement.demo.ShowcaseRegistry;
+import org.swelement.demo.ShowcaseSections;
+
+import static org.swelement.demo.showcase.ShowcaseKit.*;
+
+/**
+ * Showcase「demo.category.input」分类页（agent-ready P2 Task 3 自 ComponentShowcase 拆出）。
+ * register() = 原 buildRegistry 内本分类 reg() 调用块原样搬移（注册顺序不变）；
+ * 示例工厂方法逐行搬移，面板构造逻辑零改动。
+ */
+public final class InputPages {
+    private InputPages() { }
+
+    /** 注册本分类全部示例条目（顺序 = 原 buildRegistry 内注册顺序）。 */
+    public static void register() {
+        // ---------- 输入组件 ----------
+        reg(CAT_INPUT, "AstInput", AstMessages.get("demo.component.input"), AstMessages.get("demo.keywords.input"),
+                new Supplier<JComponent>() { public JComponent get() { return demoInput(); } }, CODE_SAMPLE_INPUT);
+        reg(CAT_INPUT, "AstSearchInput", AstMessages.get("demo.component.search-input"), AstMessages.get("demo.keywords.search-input"),
+                new Supplier<JComponent>() { public JComponent get() { return demoSearchInput(); } });
+        reg(CAT_INPUT, "AstTextArea", AstMessages.get("demo.component.textarea"), AstMessages.get("demo.keywords.textarea"),
+                new Supplier<JComponent>() { public JComponent get() { return demoTextArea(); } });
+        reg(CAT_INPUT, "AstFloatField", AstMessages.get("demo.component.float-field"), AstMessages.get("demo.keywords.float-field"),
+                new Supplier<JComponent>() { public JComponent get() { return demoFloatField(); } });
+        reg(CAT_INPUT, "AstInputNumber", AstMessages.get("demo.component.input-number"), AstMessages.get("demo.keywords.input-number"),
+                new Supplier<JComponent>() { public JComponent get() { return demoInputNumber(); } });
+        reg(CAT_INPUT, "AstSelect", AstMessages.get("demo.component.select"), AstMessages.get("demo.keywords.select"),
+                new Supplier<JComponent>() { public JComponent get() { return demoSelect(); } }, CODE_SAMPLE_SELECT);
+        reg(CAT_INPUT, "AstAutoComplete", AstMessages.get("demo.component.autocomplete"), AstMessages.get("demo.keywords.autocomplete"),
+                new Supplier<JComponent>() { public JComponent get() { return demoAutoComplete(); } });
+        reg(CAT_INPUT, "AstCheckbox", AstMessages.get("demo.component.checkbox"), AstMessages.get("demo.keywords.checkbox"),
+                new Supplier<JComponent>() { public JComponent get() { return demoCheckbox(); } });
+        reg(CAT_INPUT, "AstRadio", AstMessages.get("demo.component.radio"), AstMessages.get("demo.keywords.radio"),
+                new Supplier<JComponent>() { public JComponent get() { return demoRadio(); } });
+        reg(CAT_INPUT, "AstTriStateCheckBox", AstMessages.get("demo.component.tri-state"), AstMessages.get("demo.keywords.tri-state"),
+                new Supplier<JComponent>() { public JComponent get() { return demoTriStateCheckBox(); } });
+        reg(CAT_INPUT, "AstSwitch", AstMessages.get("demo.component.switch"), AstMessages.get("demo.keywords.switch"),
+                new Supplier<JComponent>() { public JComponent get() { return demoSwitch(); } });
+        reg(CAT_INPUT, "AstSlider", AstMessages.get("demo.component.slider"), AstMessages.get("demo.keywords.slider"),
+                new Supplier<JComponent>() { public JComponent get() { return demoSlider(); } });
+        reg(CAT_INPUT, "AstRate", AstMessages.get("demo.component.rate"), AstMessages.get("demo.keywords.rate"),
+                new Supplier<JComponent>() { public JComponent get() { return demoRate(); } });
+        reg(CAT_INPUT, "AstDatePicker", AstMessages.get("demo.component.date-picker"), AstMessages.get("demo.keywords.date-picker"),
+                new Supplier<JComponent>() { public JComponent get() { return demoDatePicker(); } }, CODE_SAMPLE_DATE_PICKER);
+        reg(CAT_INPUT, "AstTimePicker", AstMessages.get("demo.component.time-picker"), AstMessages.get("demo.keywords.time-picker"),
+                new Supplier<JComponent>() { public JComponent get() { return demoTimePicker(); } });
+        reg(CAT_INPUT, "AstCalendar", AstMessages.get("demo.component.calendar"), AstMessages.get("demo.keywords.calendar"),
+                new Supplier<JComponent>() { public JComponent get() { return demoCalendar(); } });
+        reg(CAT_INPUT, "AstCascader", AstMessages.get("demo.component.cascader"), AstMessages.get("demo.keywords.cascader"),
+                new Supplier<JComponent>() { public JComponent get() { return demoCascader(); } });
+        // 层级选择件二：树形选择（下拉弹层内嵌 AstTree，路径单选 + filterable 实时过滤）
+        reg(CAT_INPUT, "AstTreeSelect", AstMessages.get("demo.component.tree-select"), AstMessages.get("demo.keywords.tree-select"),
+                new Supplier<JComponent>() { public JComponent get() { return demoTreeSelect(); } });
+        reg(CAT_INPUT, "AstTransfer", AstMessages.get("demo.component.transfer"), AstMessages.get("demo.keywords.transfer"),
+                new Supplier<JComponent>() { public JComponent get() { return demoTransfer(); } });
+        reg(CAT_INPUT, "AstForm", AstMessages.get("demo.component.form"), AstMessages.get("demo.keywords.form"),
+                new Supplier<JComponent>() { public JComponent get() { return demoForm(); } }, CODE_SAMPLE_FORM);
+        // 输入组件 MES 扩展批：扫码输入框（回车提交）/ 动态表单（schema 驱动，AstForm 子类）
+        reg(CAT_INPUT, "AstScanField", AstMessages.get("demo.component.scan-field"), AstMessages.get("demo.keywords.scan-field"),
+                new Supplier<JComponent>() { public JComponent get() { return demoScanField(); } });
+        reg(CAT_INPUT, "AstDynamicForm", AstMessages.get("demo.component.dynamic-form"), AstMessages.get("demo.keywords.dynamic-form"),
+                new Supplier<JComponent>() { public JComponent get() { return demoDynamicForm(); } });
+    }
+
+    // ==================== 示例工厂（每组件一个，展示核心状态） ====================
+
+    private static JComponent demoInput() {
+        JPanel p = vstack();
+        AstInput large = new AstInput(AstMessages.get("demo.input.large"));
+        large.setSize(AstInput.SIZE_LARGE);
+        large.setColumns(14);
+        AstInput def = new AstInput(AstMessages.get("demo.input.default"));
+        def.setColumns(14);
+        AstInput small = new AstInput(AstMessages.get("demo.input.small"));
+        small.setSize(AstInput.SIZE_SMALL);
+        small.setColumns(14);
+        AstInput pwd = new AstInput(AstMessages.get("demo.input.password"), AstInput.Mode.PASSWORD);
+        pwd.setColumns(14);
+        AstInput search = new AstInput(AstMessages.get("demo.input.search"));
+        search.setPrefixIcon(AstIcon.SEARCH);
+        search.setColumns(14);
+        AstInput disabled = new AstInput(AstMessages.get("demo.input.disabled"));
+        disabled.setColumns(14);
+        disabled.setEnabled(false);
+        p.add(section(AstMessages.get("demo.input.section"),
+                row(null, large, def, small),
+                row(null, pwd, search, disabled)
+        ));
+
+        // ---- 展示矩阵（T2 试点）：尺寸档位 / 明暗对照 / 交互演示 ----
+        AstInput tierIn1 = new AstInput(AstMessages.get("demo.input.tier-a"));
+        tierIn1.setColumns(12);
+        AstInput tierIn2 = new AstInput(AstMessages.get("demo.input.tier-b"));
+        tierIn2.setColumns(12);
+        p.add(ShowcaseSections.sizeTierRow(tierIn1, tierIn2));
+        p.add(ShowcaseSections.themeCompare("AstInput", new Supplier<JComponent>() {
+            public JComponent get() { return inputCompareUnit(); }
+        }));
+        // AstInput 未暴露文档监听（顶部搜索框同款约束，见 pollSearch）：交互演示用按钮回显文本
+        final AstInput liveInput = new AstInput(AstMessages.get("demo.input.live"));
+        liveInput.setColumns(12);
+        final JLabel inputEcho = lbl(AstMessages.get("demo.common.not-read"));
+        AstButton readBtn = new AstButton(AstMessages.get("demo.input.read"));
+        readBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                inputEcho.setText(AstMessages.getFmt("demo.input.echo", liveInput.getText()));
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.input.read-tip"),
+                row(null, liveInput, readBtn, inputEcho)));
+
+        // ---- 输入建议候选：setSuggestions 候选集 + setShowSuggestionsOnFocus 聚焦即弹 ----
+        AstInput suggest = new AstInput(AstMessages.get("demo.input.suggest"));
+        suggest.setColumns(16);
+        suggest.setSuggestions("WO-2609-018", "WO-2609-021", "WO-2609-023", "WO-2609-025");
+        suggest.setShowSuggestionsOnFocus(true);
+        p.add(section(AstMessages.get("demo.input.suggest-section"),
+                row(null, suggest, lbl(AstMessages.get("demo.input.suggest-hint")))
+        ));
+
+        // ---- 长度限制 / 后缀图标 ----
+        AstInput limited = new AstInput(AstMessages.get("demo.input.limit"));
+        limited.setColumns(12);
+        limited.setMaxLength(8);
+        AstInput suffixed = new AstInput(AstMessages.get("demo.input.param"));
+        suffixed.setColumns(12);
+        suffixed.setSuffixIcon(AstIcon.SETTING);
+        p.add(section(AstMessages.get("demo.input.limit-section"),
+                row(null, limited, lbl(AstMessages.get("demo.input.limit-hint")), suffixed, lbl(AstMessages.get("demo.input.suffix-hint")))
+        ));
+
+        // ---- 复合型输入框：框内嵌前缀/后缀组件 ----
+        AstInput site = new AstInput("swelement-ui");
+        site.setColumns(12);
+        site.setPrefixComponent(new JLabel("http://"));
+        AstInput qty = new AstInput("480");
+        qty.setColumns(8);
+        qty.setSuffixComponent(new JLabel(AstMessages.get("demo.input.unit-suffix")));
+        p.add(section(AstMessages.get("demo.input.compound-section"),
+                row(null, site, lbl(AstMessages.get("demo.input.prefix-hint")), qty, lbl(AstMessages.get("demo.input.unit-hint")))
+        ));
+
+        // ---- 前置/后置内容（addon）：自绘灰色拼接块（与上方复合型组件路径对照） ----
+        AstInput domain = new AstInput("example");
+        domain.setColumns(10);
+        domain.setPrepend("https://");
+        domain.setAppend(".com");
+        p.add(section(AstMessages.get("demo.input.addon-section"),
+                row(null, domain, lbl(AstMessages.get("demo.input.addon-hint")))
+        ));
+        return p;
+    }
+    /** 明暗对照单元（AstInput 页）：默认 / 禁用两枚输入框。 */
+    private static JComponent inputCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        AstInput a = new AstInput(AstMessages.get("demo.input.placeholder"));
+        a.setColumns(12);
+        AstInput d = new AstInput(AstMessages.get("demo.input.disabled"));
+        d.setColumns(12);
+        d.setEnabled(false);
+        u.add(a);
+        u.add(d);
+        return u;
+    }
+    /** 搜索框页（AstSearchInput）：基础交互回显 + 无按钮模式。 */
+    private static JComponent demoSearchInput() {
+        JPanel p = vstack();
+        // 基础：搜索图标 + 输入 + 搜索按钮，回车/按钮触发 setSearchListener 回显
+        final AstSearchInput search = new AstSearchInput(AstMessages.get("demo.search.placeholder"));
+        search.setColumns(22);
+        final JLabel echo = lbl(AstMessages.get("demo.search.echo-init"));
+        search.setSearchListener(new java.util.function.Consumer<String>() {
+            public void accept(String keyword) {
+                echo.setText(AstMessages.getFmt("demo.search.echo", keyword));
+            }
+        });
+        p.add(section(AstMessages.get("demo.search.section"),
+                row(null, search, echo),
+                row(null, lblWrap(AstMessages.get("demo.search.hint")))
+        ));
+
+        // 无按钮模式：setShowButton(false) 仅回车触发
+        AstSearchInput noButton = new AstSearchInput(AstMessages.get("demo.search.placeholder"));
+        noButton.setColumns(22);
+        noButton.setShowButton(false);
+        p.add(section(AstMessages.get("demo.search.no-button-section"),
+                row(null, noButton)
+        ));
+        // ---- 高级交互（2026-10-23 二期）：实时去抖搜索（键入停顿约 0.2s 触发一次） ----
+        final JLabel advEcho = lbl(AstMessages.get("demo.advint.echo-prefix"));
+        AstSearchInput advSi = new AstSearchInput();
+        advSi.setLiveSearchEnabled(true);
+        advSi.setPreferredSize(new Dimension(240, advSi.getPreferredSize().height));
+        advSi.setSearchListener(new java.util.function.Consumer<String>() {
+            public void accept(String text) {
+                advEcho.setText(AstMessages.get("demo.advint.echo-prefix") + text);
+            }
+        });
+        JPanel advRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 0));
+        advRow.setOpaque(false);
+        advRow.add(advSi);
+        advRow.add(advEcho);
+        p.add(section(AstMessages.get("demo.search.advint-title"),
+                lbl(AstMessages.get("demo.search.advint-hint")), advRow));
+        return p;
+    }
+    private static JComponent demoTextArea() {
+        JPanel p = vstack();
+        AstTextArea disabled = new AstTextArea(AstMessages.get("demo.input.disabled"), 4, 20);
+        disabled.setEnabled(false);
+        p.add(section(AstMessages.get("demo.textarea.section"),
+                row(null, new AstTextArea(AstMessages.get("demo.textarea.placeholder"), 4, 24), fixed(disabled, 240, 90))
+        ));
+
+        // ---- 展示矩阵 rollout 批 1：尺寸档位 / 明暗对照 ----
+        p.add(ShowcaseSections.sizeTierRow(new AstTextArea(AstMessages.get("demo.textarea.tier"), 2, 18)));
+        p.add(ShowcaseSections.themeCompare("AstTextArea", new Supplier<JComponent>() {
+            public JComponent get() { return textAreaCompareUnit(); }
+        }));
+
+        // ---- 失败态：setInvalid 红框（表单校验未通过时的视觉口径）----
+        AstTextArea bad = new AstTextArea(AstMessages.get("demo.textarea.invalid-sample"), 3, 18);
+        bad.setInvalid(true);
+        p.add(section(AstMessages.get("demo.textarea.invalid-section"),
+                row(null, bad, lbl(AstMessages.get("demo.textarea.invalid-hint")))
+        ));
+        return p;
+    }
+    /** 明暗对照单元（AstTextArea 页）：正常 / 禁用两枚文本域。 */
+    private static JComponent textAreaCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        AstTextArea d = new AstTextArea(AstMessages.get("demo.input.disabled"), 3, 14);
+        d.setEnabled(false);
+        u.add(new AstTextArea(AstMessages.get("demo.textarea.placeholder"), 3, 14));
+        u.add(d);
+        return u;
+    }
+    private static JComponent demoFloatField() {
+        JPanel p = vstack();
+        AstFloatField f1 = new AstFloatField(AstMessages.get("demo.form.label-username"));
+        f1.setText("element");
+        p.add(section(AstMessages.get("demo.float-field.section"),
+                row(null, f1, new AstFloatField(AstMessages.get("demo.float-field.email")))
+        ));
+
+        // ---- 展示矩阵 rollout 批 1：尺寸档位 / 明暗对照 ----
+        p.add(ShowcaseSections.sizeTierRow(new AstFloatField(AstMessages.get("demo.float-field.tier"))));
+        p.add(ShowcaseSections.themeCompare("AstFloatField", new Supplier<JComponent>() {
+            public JComponent get() { return floatFieldCompareUnit(); }
+        }));
+
+        // ---- 前导图标 / 禁用态 / 错误文案态 ----
+        AstFloatField scan = new AstFloatField(AstMessages.get("demo.float-field.scan"));
+        scan.setLeadingIcon(AstIcon.Type.SEARCH);
+        AstFloatField lock = new AstFloatField(AstMessages.get("demo.float-field.readonly"));
+        lock.setText("WO-2609-018");
+        lock.setEnabled(false);
+        p.add(section(AstMessages.get("demo.float-field.icon-section"),
+                row(null, scan, lock, lbl(AstMessages.get("demo.float-field.disabled-hint")))
+        ));
+        final AstFloatField voltage = new AstFloatField(AstMessages.get("demo.float-field.voltage"));
+        voltage.setText("380.5");
+        AstButton markErr = new AstButton(AstMessages.get("demo.float-field.mark"));
+        markErr.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                voltage.setError(AstMessages.get("demo.float-field.error"));
+            }
+        });
+        AstButton clearErr = new AstButton(AstMessages.get("demo.float-field.clear"));
+        clearErr.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) { voltage.clearError(); }
+        });
+        p.add(section(AstMessages.get("demo.float-field.error-section"),
+                ShowcaseSections.interactionArea(AstMessages.get("demo.float-field.error-tip"),
+                    row(null, voltage, markErr, clearErr))
+        ));
+        return p;
+    }
+    /** 明暗对照单元（AstFloatField 页）：有值 / 空占位两枚。 */
+    private static JComponent floatFieldCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        AstFloatField f = new AstFloatField(AstMessages.get("demo.form.label-username"));
+        f.setText("element");
+        u.add(f);
+        u.add(new AstFloatField(AstMessages.get("demo.float-field.email")));
+        return u;
+    }
+    private static JComponent demoInputNumber() {
+        JPanel p = vstack();
+        AstInputNumber n1 = new AstInputNumber(0, 100, 1, 10);
+        AstInputNumber n2 = new AstInputNumber(0, 10, 0.1, 1.5, 1);
+        AstInputNumber n3 = new AstInputNumber(0, 100, 1, 0);
+        n3.setEnabled(false);
+        p.add(section(AstMessages.get("demo.input-number.section"),
+                row(null, n1, n2, n3, lbl(AstMessages.get("demo.input-number.hint")))
+        ));
+
+        // ---- 展示矩阵 rollout 批 1：尺寸档位 / 明暗对照 ----
+        p.add(ShowcaseSections.sizeTierRow(new AstInputNumber(0, 100, 1, 10)));
+        p.add(ShowcaseSections.themeCompare("AstInputNumber", new Supplier<JComponent>() {
+            public JComponent get() { return inputNumberCompareUnit(); }
+        }));
+        // setValueListener 值变化监听：步进/提交即时回显
+        final AstInputNumber liveNum = new AstInputNumber(0, 100, 1, 10);
+        final JLabel numEcho = lbl(AstMessages.get("demo.input-number.echo-init"));
+        liveNum.setValueListener(new java.util.function.Consumer<Double>() {
+            public void accept(Double v) { numEcho.setText(AstMessages.getFmt("demo.input-number.echo", v)); }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.input-number.tip"),
+                row(null, liveNum, numEcho)));
+        // ---- 高级交互（2026-10-23 二期）提示节 ----
+        p.add(section(AstMessages.get("demo.input-number.advint-title"),
+                lbl(AstMessages.get("demo.input-number.advint-hint"))));
+        return p;
+    }
+    /** 明暗对照单元（AstInputNumber 页）：正常 / 禁用两枚数字输入。 */
+    private static JComponent inputNumberCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        AstInputNumber d = new AstInputNumber(0, 100, 1, 0);
+        d.setEnabled(false);
+        u.add(new AstInputNumber(0, 100, 1, 10));
+        u.add(d);
+        return u;
+    }
+    private static JComponent demoSelect() {
+        JPanel p = vstack();
+        AstSelect single = new AstSelect(new String[]{AstMessages.get("demo.city.beijing"),
+                AstMessages.get("demo.city.shanghai"), AstMessages.get("demo.city.guangzhou"),
+                AstMessages.get("demo.city.shenzhen")});
+        single.setSelectedValue(AstMessages.get("demo.city.shanghai"));
+        p.add(section(AstMessages.get("demo.select.single-section"),
+                row(null, single, lbl(AstMessages.get("demo.select.open-hint")))
+        ));
+
+        // ---- W2-3：远程搜索 + allowCreate（模拟服务端 300ms · 去抖走主题 token；选中集随刷新保留）----
+        AstSelect remote = new AstSelect(false, true);
+        remote.setAllowCreate(true);
+        remote.setRemoteOptionsProvider(new AstSelect.RemoteOptionsProvider() {
+            /** 模拟服务端：300ms 延迟，含关键词的工单号候选。 */
+            public java.util.List<AstSelect.Option> fetch(String keyword) throws Exception {
+                Thread.sleep(300);
+                java.util.List<AstSelect.Option> out = new java.util.ArrayList<AstSelect.Option>();
+                String[] pool = {"WO-2609-021", "WO-2609-022", "WO-2610-001", "MT-轴承-6204", "MT-轴承-6205"};
+                for (String s : pool) {
+                    if (keyword == null || keyword.isEmpty() || s.contains(keyword)) {
+                        out.add(new AstSelect.Option(s, s));
+                    }
+                }
+                return out;
+            }
+        });
+        p.add(section(AstMessages.get("demo.select.remote-section"),
+                row(null, remote, lbl(AstMessages.get("demo.select.remote-hint")))
+        ));
+        AstSelect multi = new AstSelect(true, true);
+        multi.addOption(new AstSelect.Option("Java", "java"));
+        multi.addOption(new AstSelect.Option("Kotlin", "kotlin"));
+        multi.addOption(new AstSelect.Option("Groovy", "groovy", null, true));
+        multi.addOption(new AstSelect.Option("Scala", "scala"));
+        p.add(section(AstMessages.get("demo.select.multi-section"),
+                row(null, multi)
+        ));
+
+        // ---- 展示矩阵（T2 试点）：尺寸档位 / 明暗对照 / 交互演示 ----
+        p.add(ShowcaseSections.sizeTierRow(new AstSelect(new String[]{AstMessages.get("demo.city.beijing"),
+                AstMessages.get("demo.city.shanghai"), AstMessages.get("demo.city.guangzhou")})));
+        p.add(ShowcaseSections.themeCompare("AstSelect", new Supplier<JComponent>() {
+            public JComponent get() { return selectCompareUnit(); }
+        }));
+        // AstSelect 未暴露选择监听：交互演示用按钮回显选中值
+        final AstSelect liveSel = new AstSelect(new String[]{AstMessages.get("demo.season.spring"),
+                AstMessages.get("demo.season.summer"), AstMessages.get("demo.season.autumn"),
+                AstMessages.get("demo.season.winter")});
+        final JLabel selEcho = lbl(AstMessages.get("demo.common.not-read"));
+        AstButton selBtn = new AstButton(AstMessages.get("demo.select.read"));
+        selBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                selEcho.setText(AstMessages.getFmt("demo.select.echo", liveSel.getSelectedValue()));
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.select.read-tip"),
+                row(null, liveSel, selBtn, selEcho)));
+
+        // ---- Option 分组：第 3 参 group 作为下拉分组标题（4 参构造，第 4 参 = 禁用）----
+        AstSelect grouped = new AstSelect(false, false);
+        grouped.addOption(new AstSelect.Option(AstMessages.get("demo.select.mc"), "mc500", AstMessages.get("demo.select.group-machining"), false));
+        grouped.addOption(new AstSelect.Option(AstMessages.get("demo.select.lathe"), "ck6140", AstMessages.get("demo.select.group-machining"), false));
+        grouped.addOption(new AstSelect.Option(AstMessages.get("demo.select.cmm"), "cmm", AstMessages.get("demo.select.group-inspection"), false));
+        grouped.addOption(new AstSelect.Option(AstMessages.get("demo.select.vision"), "vision", AstMessages.get("demo.select.group-inspection"), true));
+        grouped.addOption(new AstSelect.Option(AstMessages.get("demo.select.agv"), "agv01", AstMessages.get("demo.select.group-logistics"), false));
+        p.add(section(AstMessages.get("demo.select.group-section"),
+                row(null, grouped, lbl(AstMessages.get("demo.select.group-hint")))
+        ));
+        // ---- 高级交互（2026-10-23 二期）：多选全选行 + 标签折叠 ----
+        AstSelect advSel = new AstSelect(true, false);
+        for (String v : new String[]{"AOI-01", "AOI-02", "SPI-11", "SPI-12", "REFLOW-3", "TEST-4"}) {
+            advSel.addOption(new AstSelect.Option(v, v));
+        }
+        advSel.setSelectAllEnabled(true);
+        advSel.setMaxTagCount(2);
+        advSel.setPreferredSize(new Dimension(320, advSel.getPreferredSize().height));
+        p.add(section(AstMessages.get("demo.select.advint-title"),
+                lbl(AstMessages.get("demo.select.advint-hint")), advSel));
+        return p;
+    }
+    /** 明暗对照单元（AstSelect 页）：单选默认值 + 多选两枚。 */
+    private static JComponent selectCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        AstSelect a = new AstSelect(new String[]{AstMessages.get("demo.city.beijing"),
+                AstMessages.get("demo.city.shanghai"), AstMessages.get("demo.city.guangzhou"),
+                AstMessages.get("demo.city.shenzhen")});
+        a.setSelectedValue(AstMessages.get("demo.city.shanghai"));
+        AstSelect b = new AstSelect(true, true);
+        b.addOption(new AstSelect.Option("Java", "java"));
+        b.addOption(new AstSelect.Option("Kotlin", "kotlin"));
+        u.add(a);
+        u.add(b);
+        return u;
+    }
+    private static JComponent demoAutoComplete() {
+        JPanel p = vstack();
+        AstInput input = new AstInput(AstMessages.get("demo.autocomplete.placeholder"));
+        input.setColumns(18);
+        AstAutoComplete ac = new AstAutoComplete(input);
+        ac.setSuggestions("Swing", "SWT", "JavaFX", "Element UI", "Element Plus", "FlatLaf");
+        ac.addCompletionListener(new java.util.function.Consumer<String>() {
+            public void accept(String v) { System.out.println("[ComponentShowcase] AutoComplete 选中: " + v); }
+        });
+        p.add(section(AstMessages.get("demo.autocomplete.section"),
+                row(null, ac)
+        ));
+
+        // ---- 展示矩阵 rollout 批 1：尺寸档位 / 明暗对照 ----
+        AstInput tierAcInput = new AstInput(AstMessages.get("demo.autocomplete.tier"));
+        tierAcInput.setColumns(14);
+        p.add(ShowcaseSections.sizeTierRow(new AstAutoComplete(tierAcInput)));
+        p.add(ShowcaseSections.themeCompare("AstAutoComplete", new Supplier<JComponent>() {
+            public JComponent get() { return autoCompleteCompareUnit(); }
+        }));
+        return p;
+    }
+    /** 明暗对照单元（AstAutoComplete 页）：带候选集的补全输入行。 */
+    private static JComponent autoCompleteCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        AstInput in = new AstInput(AstMessages.get("demo.autocomplete.placeholder"));
+        in.setColumns(16);
+        AstAutoComplete ac = new AstAutoComplete(in);
+        ac.setSuggestions("Swing", "SWT", "JavaFX", "Element UI");
+        u.add(ac);
+        return u;
+    }
+    private static JComponent demoCheckbox() {
+        JPanel p = vstack();
+        AstCheckbox c1 = new AstCheckbox(AstMessages.get("demo.checkbox.option"));
+        AstCheckbox c2 = new AstCheckbox(AstMessages.get("demo.checkbox.checked"));
+        c2.setSelected(true);
+        AstCheckbox c3 = new AstCheckbox(AstMessages.get("demo.common.disabled"));
+        c3.setEnabled(false);
+        AstCheckbox c4 = new AstCheckbox(AstMessages.get("demo.checkbox.btn-style"));
+        c4.setButtonStyle(true);
+        AstCheckbox c5 = new AstCheckbox(AstMessages.get("demo.checkbox.btn-checked"));
+        c5.setButtonStyle(true);
+        c5.setSelected(true);
+        p.add(section(AstMessages.get("demo.checkbox.section"),
+                row(null, c1, c2, c3, c4, c5)
+        ));
+
+        // ---- 展示矩阵 rollout 批 1：尺寸档位 / 明暗对照 ----
+        AstCheckbox tierCb = new AstCheckbox(AstMessages.get("demo.checkbox.tier"));
+        AstCheckbox tierCbBtn = new AstCheckbox(AstMessages.get("demo.checkbox.tier-btn"));
+        tierCbBtn.setButtonStyle(true);
+        p.add(ShowcaseSections.sizeTierRow(tierCb, tierCbBtn));
+        p.add(ShowcaseSections.themeCompare("AstCheckbox", new Supplier<JComponent>() {
+            public JComponent get() { return checkboxCompareUnit(); }
+        }));
+        return p;
+    }
+    /** 明暗对照单元（AstCheckbox 页）：选中 / 未选 / 禁用 / 按钮样式。 */
+    private static JComponent checkboxCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        AstCheckbox sel = new AstCheckbox(AstMessages.get("demo.checkbox.checked"));
+        sel.setSelected(true);
+        AstCheckbox dis = new AstCheckbox(AstMessages.get("demo.common.disabled"));
+        dis.setEnabled(false);
+        AstCheckbox btn = new AstCheckbox(AstMessages.get("demo.checkbox.btn-style"));
+        btn.setButtonStyle(true);
+        u.add(new AstCheckbox(AstMessages.get("demo.checkbox.option")));
+        u.add(sel);
+        u.add(dis);
+        u.add(btn);
+        return u;
+    }
+    private static JComponent demoRadio() {
+        JPanel p = vstack();
+        AstRadio.Group g1 = new AstRadio.Group();
+        AstRadio r1 = new AstRadio(AstMessages.get("demo.city.shanghai"));
+        AstRadio r2 = new AstRadio(AstMessages.get("demo.city.beijing"));
+        AstRadio r3 = new AstRadio(AstMessages.get("demo.city.guangzhou"));
+        r2.setSelected(true);
+        g1.add(r1);
+        g1.add(r2);
+        g1.add(r3);
+        p.add(section(AstMessages.get("demo.radio.section"),
+                row(null, r1, r2, r3)
+        ));
+        AstRadio.Group g2 = new AstRadio.Group();
+        AstRadio b1 = new AstRadio(AstMessages.get("demo.common.day"));
+        AstRadio b2 = new AstRadio(AstMessages.get("demo.common.week"));
+        AstRadio b3 = new AstRadio(AstMessages.get("demo.common.month"));
+        b1.setButtonStyle(true);
+        b2.setButtonStyle(true);
+        b3.setButtonStyle(true);
+        b2.setSelected(true);
+        g2.add(b1);
+        g2.add(b2);
+        g2.add(b3);
+        p.add(section(AstMessages.get("demo.radio.btn-section"),
+                row(null, b1, b2, b3)
+        ));
+
+        // ---- 展示矩阵 rollout 批 1：尺寸档位 / 明暗对照 ----
+        AstRadio tierR1 = new AstRadio(AstMessages.get("demo.radio.tier-a"));
+        AstRadio tierR2 = new AstRadio(AstMessages.get("demo.radio.tier-b"));
+        AstRadio.Group tierG = new AstRadio.Group();
+        tierG.add(tierR1);
+        tierG.add(tierR2);
+        p.add(ShowcaseSections.sizeTierRow(tierR1, tierR2));
+        p.add(ShowcaseSections.themeCompare("AstRadio", new Supplier<JComponent>() {
+            public JComponent get() { return radioCompareUnit(); }
+        }));
+        return p;
+    }
+    /** 明暗对照单元（AstRadio 页）：普通组（选中）/ 按钮样式组。 */
+    private static JComponent radioCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        AstRadio r1 = new AstRadio(AstMessages.get("demo.city.shanghai"));
+        AstRadio r2 = new AstRadio(AstMessages.get("demo.city.beijing"));
+        r2.setSelected(true);
+        u.add(r1);
+        u.add(r2);
+        AstRadio b1 = new AstRadio(AstMessages.get("demo.common.day"));
+        AstRadio b2 = new AstRadio(AstMessages.get("demo.common.week"));
+        b1.setButtonStyle(true);
+        b2.setButtonStyle(true);
+        b2.setSelected(true);
+        u.add(b1);
+        u.add(b2);
+        return u;
+    }
+    private static JComponent demoTriStateCheckBox() {
+        JPanel p = vstack();
+        AstTriStateCheckBox t1 = new AstTriStateCheckBox();
+        AstTriStateCheckBox t2 = new AstTriStateCheckBox();
+        t2.setState(AstTriStateCheckBox.State.INDETERMINATE);
+        AstTriStateCheckBox t3 = new AstTriStateCheckBox();
+        t3.setState(AstTriStateCheckBox.State.SELECTED);
+        p.add(section(AstMessages.get("demo.tri-state.section"),
+                row(null, t1, lbl(AstMessages.get("demo.tri-state.unchecked")), t2,
+                        lbl(AstMessages.get("demo.tri-state.indeterminate")), t3,
+                        lbl(AstMessages.get("demo.tri-state.checked")))
+        ));
+
+        // ---- 展示矩阵 rollout 批 1：明暗对照
+        //     （AstTriStateCheckBox 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstTriStateCheckBox", new Supplier<JComponent>() {
+            public JComponent get() { return triStateCheckBoxCompareUnit(); }
+        }));
+        return p;
+    }
+    /** 明暗对照单元（AstTriStateCheckBox 页）：未选 / 半选 / 全选三态。 */
+    private static JComponent triStateCheckBoxCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        AstTriStateCheckBox t2 = new AstTriStateCheckBox();
+        t2.setState(AstTriStateCheckBox.State.INDETERMINATE);
+        AstTriStateCheckBox t3 = new AstTriStateCheckBox();
+        t3.setState(AstTriStateCheckBox.State.SELECTED);
+        u.add(new AstTriStateCheckBox());
+        u.add(t2);
+        u.add(t3);
+        return u;
+    }
+    private static JComponent demoSwitch() {
+        JPanel p = vstack();
+        AstSwitch on = new AstSwitch();
+        on.setSelected(true);
+        AstSwitch off = new AstSwitch();
+        AstSwitch dis = new AstSwitch();
+        dis.setEnabled(false);
+        AstSwitch drag = new AstSwitch();
+        drag.setDraggable(true);
+        drag.setSelected(true);
+        p.add(section(AstMessages.get("demo.switch.section"),
+                row(null, on, lbl(AstMessages.get("demo.common.on")), off,
+                        lbl(AstMessages.get("demo.common.off")), dis,
+                        lbl(AstMessages.get("demo.common.disabled")), drag,
+                        lbl(AstMessages.get("demo.switch.draggable")))
+        ));
+
+        // ---- 展示矩阵 rollout 批 1：明暗对照
+        //     （AstSwitch 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstSwitch", new Supplier<JComponent>() {
+            public JComponent get() { return switchCompareUnit(); }
+        }));
+
+        // ---- addItemListener 状态回显：MES 设备启停开关 ----
+        final AstSwitch pump = new AstSwitch();
+        final JLabel swEcho = lbl(AstMessages.get("demo.switch.stopped"));
+        pump.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                swEcho.setText(pump.isSelected()
+                        ? AstMessages.get("demo.switch.running") : AstMessages.get("demo.switch.stopped"));
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.switch.tip"),
+                row(null, pump, lbl(AstMessages.get("demo.switch.pump")), swEcho)));
+        return p;
+    }
+    /** 明暗对照单元（AstSwitch 页）：开 / 关 / 禁用。 */
+    private static JComponent switchCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        AstSwitch on = new AstSwitch();
+        on.setSelected(true);
+        AstSwitch dis = new AstSwitch();
+        dis.setEnabled(false);
+        u.add(on);
+        u.add(new AstSwitch());
+        u.add(dis);
+        return u;
+    }
+    private static JComponent demoSlider() {
+        JPanel p = vstack();
+        AstSlider s1 = new AstSlider(0, 100, 40);
+        AstSlider s2 = new AstSlider(0, 100, 70);
+        s2.setEnabled(false);
+        p.add(section(AstMessages.get("demo.slider.section"),
+                row(null, fixed(s1, 220, 36), fixed(s2, 220, 36), lbl("0–100"))
+        ));
+
+        // ---- 展示矩阵 rollout 批 1：明暗对照
+        //     （AstSlider 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstSlider", new Supplier<JComponent>() {
+            public JComponent get() { return sliderCompareUnit(); }
+        }));
+
+        // ---- addChangeListener 拖动回显：高频回调只 setText，不做布局 ----
+        final AstSlider liveSlider = new AstSlider(0, 100, 40);
+        final JLabel sliderEcho = lbl(AstMessages.get("demo.slider.echo-init"));
+        liveSlider.addChangeListener(new javax.swing.event.ChangeListener() {
+            public void stateChanged(javax.swing.event.ChangeEvent e) {
+                sliderEcho.setText(AstMessages.getFmt("demo.slider.echo", liveSlider.getValue()));
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.slider.tip"),
+                row(null, fixed(liveSlider, 220, 36), sliderEcho)));
+        // ---- 高级交互（2026-10-23 二期）提示节 ----
+        p.add(section(AstMessages.get("demo.slider.advint-title"),
+                lbl(AstMessages.get("demo.slider.advint-hint"))));
+        return p;
+    }
+    /** 明暗对照单元（AstSlider 页）：正常 / 禁用两枚滑块。 */
+    private static JComponent sliderCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        AstSlider s = new AstSlider(0, 100, 40);
+        AstSlider d = new AstSlider(0, 100, 70);
+        d.setEnabled(false);
+        u.add(fixed(s, 200, 36));
+        u.add(fixed(d, 200, 36));
+        return u;
+    }
+    private static JComponent demoRate() {
+        JPanel p = vstack();
+        AstRate r1 = new AstRate();
+        r1.setValue(3f);
+        AstRate r2 = new AstRate(5, true, 3.5f);
+        AstRate r3 = new AstRate(5, false, 5f);
+        r3.setReadOnly(true);
+        AstRate r4 = new AstRate(5, false, 2f);
+        r4.setSize(AstRate.SIZE_LARGE);
+        p.add(section(AstMessages.get("demo.rate.section"),
+                row(null, r1, r2, r3, lbl(AstMessages.get("demo.rate.readonly")), r4,
+                        lbl(AstMessages.get("demo.rate.large")))
+        ));
+
+        // ---- 展示矩阵 rollout 批 1：尺寸档位 / 明暗对照 ----
+        p.add(ShowcaseSections.sizeTierRow(new AstRate()));
+        p.add(ShowcaseSections.themeCompare("AstRate", new Supplier<JComponent>() {
+            public JComponent get() { return rateCompareUnit(); }
+        }));
+
+        // ---- setValueListener 评分回显 ----
+        final AstRate liveRate = new AstRate(5, true, 0f);
+        final JLabel rateEcho = lbl(AstMessages.get("demo.rate.echo-init"));
+        liveRate.setValueListener(new java.util.function.Consumer<Float>() {
+            public void accept(Float v) { rateEcho.setText(AstMessages.getFmt("demo.rate.echo", v)); }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.rate.tip"),
+                row(null, liveRate, rateEcho)));
+        // ---- 高级交互（2026-10-23 二期）提示节 ----
+        p.add(section(AstMessages.get("demo.rate.advint-title"),
+                lbl(AstMessages.get("demo.rate.advint-hint"))));
+        return p;
+    }
+    /** 明暗对照单元（AstRate 页）：整数 / 半星 / 只读三枚评分。 */
+    private static JComponent rateCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        AstRate half = new AstRate(5, true, 3.5f);
+        AstRate ro = new AstRate(5, false, 5f);
+        ro.setReadOnly(true);
+        u.add(new AstRate());
+        u.add(half);
+        u.add(ro);
+        return u;
+    }
+    private static JComponent demoDatePicker() {
+        JPanel p = vstack();
+        AstDatePicker d1 = new AstDatePicker();
+        AstDatePicker d2 = new AstDatePicker(LocalDate.now().plusDays(7));
+        AstDatePicker d3 = new AstDatePicker();
+        d3.setSize(AstDatePicker.SIZE_SMALL);
+        p.add(section(AstMessages.get("demo.date-picker.section"),
+                row(null, d1, d2, d3, lbl(AstMessages.get("demo.date-picker.open-hint")))
+        ));
+
+        // ---- 展示矩阵（T2 试点）：尺寸档位 / 明暗对照 / 交互演示 ----
+        p.add(ShowcaseSections.sizeTierRow(new AstDatePicker()));
+        p.add(ShowcaseSections.themeCompare("AstDatePicker", new Supplier<JComponent>() {
+            public JComponent get() { return datePickerCompareUnit(); }
+        }));
+        final JLabel dateEcho = lbl(AstMessages.get("demo.date-picker.not-selected"));
+        AstDatePicker liveDp = new AstDatePicker();
+        liveDp.setDateChangeListener(new java.util.function.Consumer<LocalDate>() {
+            public void accept(LocalDate d) { dateEcho.setText(AstMessages.getFmt("demo.date-picker.selected", d)); }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.date-picker.tip"),
+                row(null, liveDp, dateEcho)));
+
+        // ---- 区间选择：setRangeMode 开关（开 = 起止两端日期）----
+        final AstDatePicker rangeDp = new AstDatePicker();
+        final AstSwitch rangeOn = new AstSwitch();
+        rangeOn.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                rangeDp.setRangeMode(rangeOn.isSelected());
+            }
+        });
+        p.add(section(AstMessages.get("demo.date-picker.range-section"),
+                row(null, rangeDp, rangeOn, lbl(AstMessages.get("demo.date-picker.range-hint")))
+        ));
+        // ---- W1-2 快捷选项：区间 + 快捷列（点击即选区间并收起）----
+        final AstDatePicker scDp = new AstDatePicker();
+        scDp.setRangeMode(true);
+        scDp.setShortcuts(AstDatePicker.DateShortcut.today(), AstDatePicker.DateShortcut.lastNDays(7),
+                AstDatePicker.DateShortcut.lastNDays(30), AstDatePicker.DateShortcut.thisMonth());
+        p.add(section(AstMessages.get("demo.datepicker.shortcut-section"),
+                row(null, scDp, lbl(AstMessages.get("demo.datepicker.shortcut-hint")))
+        ));
+        // ---- 高级交互（2026-10-23 二期）提示节 ----
+        p.add(section(AstMessages.get("demo.date-picker.advint-title"),
+                lbl(AstMessages.get("demo.date-picker.advint-hint"))));
+        return p;
+    }
+    /** 明暗对照单元（AstDatePicker 页）：默认 / 带初值两枚。 */
+    private static JComponent datePickerCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        u.add(new AstDatePicker());
+        u.add(new AstDatePicker(LocalDate.now().plusDays(7)));
+        return u;
+    }
+    private static JComponent demoTimePicker() {
+        JPanel p = vstack();
+        p.add(section(AstMessages.get("demo.time-picker.section"),
+                row(null, new AstTimePicker(true), new AstTimePicker(false),
+                    lbl(AstMessages.get("demo.time-picker.open-hint")))
+        ));
+
+        // ---- 展示矩阵 rollout 批 1：尺寸档位 / 明暗对照 ----
+        p.add(ShowcaseSections.sizeTierRow(new AstTimePicker(true)));
+        p.add(ShowcaseSections.themeCompare("AstTimePicker", new Supplier<JComponent>() {
+            public JComponent get() { return timePickerCompareUnit(); }
+        }));
+
+        // ---- 区间模式：setRangeMode 开关 + setTimeRange 预置起止（白班时段）----
+        final AstTimePicker shiftTp = new AstTimePicker(true);
+        final AstSwitch tpRangeOn = new AstSwitch();
+        tpRangeOn.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                if (tpRangeOn.isSelected()) {
+                    shiftTp.setRangeMode(true);
+                    shiftTp.setTimeRange(8, 0, 0, 17, 30, 0);
+                } else {
+                    shiftTp.setRangeMode(false);
+                }
+            }
+        });
+        // setTimeChangeListener 时间变化监听：点选列块后即时回显
+        final AstTimePicker liveTp = new AstTimePicker(true);
+        final JLabel tpEcho = lbl(AstMessages.get("demo.time-picker.not-selected"));
+        liveTp.setTimeChangeListener(new java.util.function.Consumer<int[]>() {
+            public void accept(int[] hms) {
+                tpEcho.setText(AstMessages.getFmt("demo.time-picker.selected",
+                        String.format("%02d:%02d:%02d", hms[0], hms[1], hms[2])));
+            }
+        });
+        p.add(section(AstMessages.get("demo.time-picker.range-section"),
+                row(null, shiftTp, tpRangeOn, lbl(AstMessages.get("demo.time-picker.range-hint"))),
+                ShowcaseSections.interactionArea(AstMessages.get("demo.time-picker.tip"),
+                    row(null, liveTp, tpEcho))
+        ));
+        return p;
+    }
+    /** 明暗对照单元（AstTimePicker 页）：含秒 / 不含秒两枚。 */
+    private static JComponent timePickerCompareUnit() {
+        JPanel u = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        u.setOpaque(false);
+        u.add(new AstTimePicker(true));
+        u.add(new AstTimePicker(false));
+        return u;
+    }
+    private static JComponent demoCalendar() {
+        JPanel p = vstack();
+        AstCalendar cal = new AstCalendar();
+        java.util.Calendar now = java.util.Calendar.getInstance();
+        cal.setSelected(now.get(java.util.Calendar.YEAR),
+                now.get(java.util.Calendar.MONTH), now.get(java.util.Calendar.DAY_OF_MONTH));
+        p.add(section(AstMessages.get("demo.calendar.section"),
+                row(null, cal)
+        ));
+
+        // ---- 展示矩阵 rollout 批 1：明暗对照
+        //     （AstCalendar 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
+        p.add(ShowcaseSections.themeCompare("AstCalendar", new Supplier<JComponent>() {
+            public JComponent get() { return calendarCompareUnit(); }
+        }));
+
+        // ---- setDateListener 点选回显：int[] = {年, 月(0 起), 日} ----
+        final JLabel calEcho = lbl(AstMessages.get("demo.calendar.not-picked"));
+        cal.setDateListener(new java.util.function.Consumer<int[]>() {
+            public void accept(int[] ymd) {
+                calEcho.setText(AstMessages.getFmt("demo.calendar.picked",
+                        String.format("%d-%02d-%02d", ymd[0], ymd[1] + 1, ymd[2])));
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.calendar.tip"),
+                row(null, calEcho)));
+        return p;
+    }
+    /** 明暗对照单元（AstCalendar 页）：默认选中今天的日历面板。 */
+    private static JComponent calendarCompareUnit() {
+        AstCalendar cal = new AstCalendar();
+        java.util.Calendar now = java.util.Calendar.getInstance();
+        cal.setSelected(now.get(java.util.Calendar.YEAR),
+                now.get(java.util.Calendar.MONTH), now.get(java.util.Calendar.DAY_OF_MONTH));
+        return cal;
+    }
+    private static JComponent demoCascader() {
+        JPanel p = vstack();
+        AstCascader.Option east = new AstCascader.Option(AstMessages.get("demo.region.east"));
+        AstCascader.Option sh = new AstCascader.Option(AstMessages.get("demo.region.shanghai"));
+        sh.addChild(new AstCascader.Option(AstMessages.get("demo.region.pudong")));
+        sh.addChild(new AstCascader.Option(AstMessages.get("demo.region.xuhui")));
+        east.addChild(sh);
+        east.addChild(new AstCascader.Option(AstMessages.get("demo.region.hangzhou")));
+        AstCascader.Option south = new AstCascader.Option(AstMessages.get("demo.region.south"));
+        AstCascader.Option gz = new AstCascader.Option(AstMessages.get("demo.region.guangzhou"));
+        gz.addChild(new AstCascader.Option(AstMessages.get("demo.region.tianhe")));
+        south.addChild(gz);
+        south.addChild(new AstCascader.Option(AstMessages.get("demo.city.shenzhen")));
+        List<AstCascader.Option> opts = new ArrayList<AstCascader.Option>();
+        opts.add(east);
+        opts.add(south);
+        p.add(section(AstMessages.get("demo.cascader.section"),
+                row(null, new AstCascader(opts, 3), lbl(AstMessages.get("demo.cascader.pick-hint")))
+        ));
+
+        // ---- 展示矩阵 rollout 批 1：尺寸档位 / 明暗对照 ----
+        p.add(ShowcaseSections.sizeTierRow(new AstCascader(cascaderSampleOptions(), 3)));
+        p.add(ShowcaseSections.themeCompare("AstCascader", new Supplier<JComponent>() {
+            public JComponent get() { return cascaderCompareUnit(); }
+        }));
+
+        // ---- 多选级联 + 选择监听：叶级勾选多路径，路径实时回显 ----
+        final AstCascader multiCas = new AstCascader(cascaderSampleOptions(), 3);
+        multiCas.setMultiple(true);
+        final JLabel casEcho = lbl(AstMessages.get("demo.cascader.not-checked"));
+        multiCas.setSelectionListener(new java.util.function.Consumer<List<String>>() {
+            public void accept(List<String> path) {
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < path.size(); i++) {
+                    if (i > 0) sb.append(" / ");
+                    sb.append(path.get(i));
+                }
+                casEcho.setText(AstMessages.getFmt("demo.cascader.path", sb.toString()));
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.cascader.tip"),
+                row(null, multiCas, casEcho)));
+        return p;
+    }
+    /** 级联样例数据（华东/华南两级树）：档位行与对照单元各自新建，避免共享 Option 树。 */
+    private static List<AstCascader.Option> cascaderSampleOptions() {
+        AstCascader.Option east = new AstCascader.Option(AstMessages.get("demo.region.east"));
+        AstCascader.Option sh = new AstCascader.Option(AstMessages.get("demo.region.shanghai"));
+        sh.addChild(new AstCascader.Option(AstMessages.get("demo.region.pudong")));
+        east.addChild(sh);
+        east.addChild(new AstCascader.Option(AstMessages.get("demo.region.hangzhou")));
+        AstCascader.Option south = new AstCascader.Option(AstMessages.get("demo.region.south"));
+        AstCascader.Option gz = new AstCascader.Option(AstMessages.get("demo.region.guangzhou"));
+        gz.addChild(new AstCascader.Option(AstMessages.get("demo.region.tianhe")));
+        south.addChild(gz);
+        List<AstCascader.Option> opts = new ArrayList<AstCascader.Option>();
+        opts.add(east);
+        opts.add(south);
+        return opts;
+    }
+    /** 明暗对照单元（AstCascader 页）：三级级联选择器。 */
+    private static JComponent cascaderCompareUnit() {
+        return new AstCascader(cascaderSampleOptions(), 3);
+    }
+    /** 树形选择页（AstTreeSelect）：区域树单选（选中即关）+ 尺寸档位/明暗对照 + filterable 回显。 */
+    private static JComponent demoTreeSelect() {
+        JPanel p = vstack();
+        // ① 基本用法：区域树单选，默认预选一条三级路径展示触发框路径显示
+        AstTreeSelect ts = new AstTreeSelect(treeSelectSampleRoot());
+        ts.setPlaceholder(AstMessages.get("demo.tree-select.placeholder"));
+        ts.setSelectedPath(AstMessages.get("demo.region.east") + "/" + AstMessages.get("demo.region.shanghai")
+                + "/" + AstMessages.get("demo.region.pudong"));
+        p.add(section(AstMessages.get("demo.tree-select.section"),
+                row(null, ts, lbl(AstMessages.get("demo.cascader.pick-hint")))
+        ));
+
+        // ---- 展示矩阵 rollout 批 1：尺寸档位（高 40/32/28）/ 明暗对照 ----
+        p.add(ShowcaseSections.sizeTierRow(new AstTreeSelect(treeSelectSampleRoot())));
+        p.add(ShowcaseSections.themeCompare("AstTreeSelect", new Supplier<JComponent>() {
+            public JComponent get() { return treeSelectCompareUnit(); }
+        }));
+
+        // ② filterable：弹层顶部搜索框实时过滤（匹配节点的祖先保持可见），选中路径回显
+        final AstTreeSelect fts = new AstTreeSelect(treeSelectSampleRoot());
+        fts.setFilterable(true);
+        fts.setPlaceholder(AstMessages.get("demo.tree-select.placeholder"));
+        final JLabel tsEcho = lbl(AstMessages.get("demo.tree-select.none"));
+        fts.setSelectionListener(new Consumer<String>() {
+            public void accept(String path) {
+                tsEcho.setText(path.isEmpty()
+                        ? AstMessages.get("demo.tree-select.none")
+                        : AstMessages.getFmt("demo.tree-select.selected", path));
+            }
+        });
+        p.add(section(AstMessages.get("demo.tree-select.filter-section"),
+                ShowcaseSections.interactionArea(AstMessages.get("demo.tree-select.hint"),
+                        row(null, fts, tsEcho))
+        ));
+        return p;
+    }
+    /** 树形选择样例数据（华东三级区域树）：各演示组件独立新建，避免共享 Node 树。 */
+    private static AstTreeSelect.Node treeSelectSampleRoot() {
+        AstTreeSelect.Node east = new AstTreeSelect.Node(AstMessages.get("demo.region.east"));
+        AstTreeSelect.Node sh = new AstTreeSelect.Node(AstMessages.get("demo.region.shanghai"));
+        sh.addChild(new AstTreeSelect.Node(AstMessages.get("demo.region.pudong")));
+        sh.addChild(new AstTreeSelect.Node(AstMessages.get("demo.region.xuhui")));
+        east.addChild(sh);
+        east.addChild(new AstTreeSelect.Node(AstMessages.get("demo.region.hangzhou")));
+        return east;
+    }
+    /** 明暗对照单元（AstTreeSelect 页）：预选三级路径的树形选择器。 */
+    private static JComponent treeSelectCompareUnit() {
+        AstTreeSelect unit = new AstTreeSelect(treeSelectSampleRoot());
+        unit.setSelectedPath(AstMessages.get("demo.region.east") + "/" + AstMessages.get("demo.region.shanghai")
+                + "/" + AstMessages.get("demo.region.pudong"));
+        return unit;
+    }
+    private static JComponent demoTransfer() {
+        JPanel p = vstack();
+        List<AstTransfer.Item> items = new ArrayList<AstTransfer.Item>();
+        String[] names = {AstMessages.get("demo.transfer.item-design"), AstMessages.get("demo.transfer.item-requirement"),
+                AstMessages.get("demo.transfer.item-api"), AstMessages.get("demo.transfer.item-unit-test"),
+                AstMessages.get("demo.transfer.item-deploy"), AstMessages.get("demo.transfer.item-monitor")};
+        for (int i = 0; i < names.length; i++) items.add(new AstTransfer.Item("k" + i, names[i]));
+        AstTransfer tr = new AstTransfer(items);
+        tr.setTitles(AstMessages.get("demo.transfer.title-all"), AstMessages.get("demo.transfer.title-selected"));
+        tr.setFilterable(true);
+        tr.setSelectedKeys(Arrays.asList("k0", "k2"));
+        p.add(section(AstMessages.get("demo.transfer.section"),
+                row(null, tr)
+        ));
+
+        // ---- 展示矩阵 rollout 批 1：尺寸档位 / 明暗对照 ----
+        p.add(ShowcaseSections.sizeTierRow(new AstTransfer(transferSampleItems())));
+        p.add(ShowcaseSections.themeCompare("AstTransfer", new Supplier<JComponent>() {
+            public JComponent get() { return transferCompareUnit(); }
+        }));
+
+        // ---- setChangeListener 穿梭结果回显：回调只做轻量文本拼接 ----
+        final AstTransfer liveTr = new AstTransfer(transferSampleItems());
+        liveTr.setTitles(AstMessages.get("demo.transfer.title-todo"), AstMessages.get("demo.transfer.title-done"));
+        final JLabel trEcho = lbl(AstMessages.getFmt("demo.transfer.selected-count", 0));
+        liveTr.setChangeListener(new java.util.function.Consumer<List<AstTransfer.Item>>() {
+            public void accept(List<AstTransfer.Item> items) {
+                trEcho.setText(AstMessages.getFmt("demo.transfer.selected-count", items.size()));
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.transfer.tip"),
+                row(null, liveTr, trEcho)));
+        // ---- 高级交互（2026-10-23 二期）：面板级三态全选头 ----------
+        java.util.List<AstTransfer.Item> advItems = new java.util.ArrayList<AstTransfer.Item>();
+        advItems.add(new AstTransfer.Item("a1", "CNC-500"));
+        advItems.add(new AstTransfer.Item("a2", "CNC-800"));
+        advItems.add(new AstTransfer.Item("a3", "EDM-200"));
+        advItems.add(new AstTransfer.Item("a4", "WLM-100"));
+        AstTransfer advTr = new AstTransfer(advItems);
+        advTr.setSelectedKeys(java.util.Arrays.asList("a2", "a4"));
+        advTr.setSelectAllEnabled(true);
+        advTr.setPreferredSize(new Dimension(340, advTr.getPreferredSize().height));
+        p.add(section(AstMessages.get("demo.transfer.advint-title"),
+                lbl(AstMessages.get("demo.transfer.advint-hint")), advTr));
+        return p;
+    }
+    /** 穿梭框样例数据：档位行与对照单元各自新建，避免共享 Item 列表。 */
+    private static List<AstTransfer.Item> transferSampleItems() {
+        List<AstTransfer.Item> items = new ArrayList<AstTransfer.Item>();
+        String[] names = {AstMessages.get("demo.transfer.item-design"), AstMessages.get("demo.transfer.item-requirement"),
+                AstMessages.get("demo.transfer.item-api"), AstMessages.get("demo.transfer.item-unit-test"),
+                AstMessages.get("demo.transfer.item-deploy"), AstMessages.get("demo.transfer.item-monitor")};
+        for (int i = 0; i < names.length; i++) items.add(new AstTransfer.Item("k" + i, names[i]));
+        return items;
+    }
+    /** 明暗对照单元（AstTransfer 页）：可过滤 + 预选两列。 */
+    private static JComponent transferCompareUnit() {
+        AstTransfer tr = new AstTransfer(transferSampleItems());
+        tr.setTitles(AstMessages.get("demo.transfer.title-all"), AstMessages.get("demo.transfer.title-selected"));
+        tr.setFilterable(true);
+        tr.setSelectedKeys(Arrays.asList("k0", "k2"));
+        return tr;
+    }
+    private static JComponent demoForm() {
+        JPanel p = vstack();
+        final AstForm form = new AstForm();
+        AstInput username = new AstInput(AstMessages.get("demo.form.username"));
+        username.setColumns(16);
+        form.addField(AstMessages.get("demo.form.label-username"), username, new AstForm.RequiredRule(), new AstForm.MinLengthRule(3));
+        AstInput email = new AstInput(AstMessages.get("demo.float-field.email"));
+        email.setColumns(16);
+        form.addField(AstMessages.get("demo.form.label-email"), email, new AstForm.RequiredRule(), new AstForm.EmailRule());
+        final JLabel echo = lbl(AstMessages.get("demo.form.echo-init"));
+        AstButton validate = new AstButton(AstMessages.get("demo.form.validate"), AstButton.Type.PRIMARY, false);
+        validate.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                echo.setText(form.validateForm() ? AstMessages.get("demo.form.pass")
+                        : AstMessages.getFmt("demo.form.fail", form.getErrors()));
+            }
+        });
+        p.add(section(AstMessages.get("demo.form.section"),
+                row(null, form, validate, echo)
+        ));
+
+        // ---- 异步校验（M2-8）：同步规则先行，后台 120ms 模拟查重（admin 已占用）----
+        final AstForm asyncForm = new AstForm();
+        final AstInput asyncUser = new AstInput(AstMessages.get("demo.form.async-label"));
+        asyncUser.setColumns(14);
+        asyncForm.addField(AstMessages.get("demo.form.async-label"), asyncUser,
+                new AstForm.RequiredRule(), new AstForm.MinLengthRule(3),
+                new AstForm.AsyncRule(new AstForm.AsyncRule.Checker() {
+                    public String check(String value, String fieldLabel) {
+                        try { Thread.sleep(120); }   // 模拟远程查重往返（后台线程）
+                        catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
+                        return "admin".equals(value)
+                                ? AstMessages.get("demo.form.async-echo-taken") : null;
+                    }
+                }));
+        final JLabel asyncEcho = lbl(AstMessages.get("demo.form.async-hint"));
+        AstButton asyncBtn = new AstButton(AstMessages.get("demo.form.validate"), AstButton.Type.PRIMARY, false);
+        asyncBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                asyncEcho.setText(AstMessages.get("demo.form.async-hint"));
+                asyncForm.validateFormAsync(new java.util.function.Consumer<Boolean>() {
+                    public void accept(Boolean ok) {
+                        asyncEcho.setText(ok ? AstMessages.get("demo.form.async-echo-ok")
+                                : AstMessages.getFmt("demo.form.fail", asyncForm.getErrors()));
+                    }
+                });
+            }
+        });
+        p.add(section(AstMessages.get("demo.form.async-section"),
+                row(null, asyncForm, asyncBtn, asyncEcho)
+        ));
+
+        // ---- 标签位置三态 + 一键还原：setLabelPosition(POS_*) / reset ----
+        final AstSegmented posSeg = new AstSegmented();
+        posSeg.addItem(AstMessages.get("demo.form.pos-left"));
+        posSeg.addItem(AstMessages.get("demo.form.pos-top"));
+        posSeg.addItem(AstMessages.get("demo.form.pos-right"));
+        posSeg.setSelectedIndex(0);
+        posSeg.addSelectionListener(new java.util.function.IntConsumer() {
+            public void accept(int index) {
+                form.setLabelPosition(index == 0 ? AstForm.LabelPosition.LEFT
+                        : index == 1 ? AstForm.LabelPosition.TOP : AstForm.LabelPosition.RIGHT);
+            }
+        });
+        AstButton resetBtn = new AstButton(AstMessages.get("demo.form.reset"));
+        resetBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) { form.reset(); }
+        });
+        p.add(section(AstMessages.get("demo.form.pos-section"),
+                row(null, posSeg, resetBtn, lbl(AstMessages.get("demo.form.pos-hint")))
+        ));
+
+        // ---- 三种校验规则：MaxLengthRule / RegexRule / TypeRule（报工录入样本）----
+        final AstForm report = new AstForm();
+        AstInput wo = new AstInput(AstMessages.get("demo.form.wo-placeholder"));
+        wo.setColumns(14);
+        report.addField(AstMessages.get("demo.form.label-wo"), wo, new AstForm.RequiredRule(),
+                new AstForm.RegexRule("^WO-\\d{4}-\\d{3}$", AstMessages.get("demo.form.wo-rule")));
+        AstInput param = new AstInput(AstMessages.get("demo.form.param-placeholder"));
+        param.setColumns(14);
+        report.addField(AstMessages.get("demo.form.label-param"), param, new AstForm.MaxLengthRule(8));
+        AstInput qtyIn = new AstInput(AstMessages.get("demo.form.qty-placeholder"));
+        qtyIn.setColumns(14);
+        report.addField(AstMessages.get("demo.form.label-qty"), qtyIn, new AstForm.TypeRule(AstForm.TypeRule.Kind.NUMBER));
+        AstInput dateIn = new AstInput(AstMessages.get("demo.form.date-placeholder"));
+        dateIn.setColumns(14);
+        report.addField(AstMessages.get("demo.form.label-date"), dateIn, new AstForm.TypeRule(AstForm.TypeRule.Kind.DATE));
+        final JLabel ruleEcho = lbl(AstMessages.get("demo.form.rule-echo-init"));
+        AstButton ruleBtn = new AstButton(AstMessages.get("demo.form.validate-report"), AstButton.Type.PRIMARY, false);
+        ruleBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                ruleEcho.setText(report.validateForm() ? AstMessages.get("demo.form.report-pass")
+                        : AstMessages.getFmt("demo.form.fail", report.getErrors()));
+            }
+        });
+        p.add(section(AstMessages.get("demo.form.rules-section"),
+                row(null, report, ruleBtn, ruleEcho)
+        ));
+
+        // ---- 展示矩阵（T2 试点）：尺寸档位 + 明暗对照
+        //     （交互演示省略：上方表单已带「校验」按钮与结果回显）----
+        AstForm tierForm = new AstForm();
+        AstInput tierUser = new AstInput(AstMessages.get("demo.form.username"));
+        tierUser.setColumns(14);
+        tierForm.addField(AstMessages.get("demo.form.label-username"), tierUser, new AstForm.RequiredRule());
+        p.add(ShowcaseSections.sizeTierRow(tierForm));
+        p.add(ShowcaseSections.themeCompare("AstForm", new Supplier<JComponent>() {
+            public JComponent get() { return formCompareUnit(); }
+        }));
+        return p;
+    }
+    /** 明暗对照单元（AstForm 页）：单字段表单 + 必填规则。 */
+    private static JComponent formCompareUnit() {
+        AstForm f = new AstForm();
+        AstInput user = new AstInput(AstMessages.get("demo.form.username"));
+        user.setColumns(14);
+        f.addField(AstMessages.get("demo.form.label-username"), user, new AstForm.RequiredRule());
+        return f;
+    }
+    private static JComponent demoScanField() {
+        final java.text.SimpleDateFormat timeFmt = new java.text.SimpleDateFormat("HH:mm:ss");
+        JPanel p = vstack();
+        p.add(caption(AstMessages.get("demo.scanfield.section")));
+        final AstScanField scan = new AstScanField(AstMessages.get("demo.scanfield.placeholder"));
+        scan.setColumns(34);
+        final AstTable log = new AstTable(new AstTableColumn[]{
+                new AstTableColumn(AstMessages.get("demo.scanfield.col-barcode"), 380),
+                new AstTableColumn(AstMessages.get("demo.scanfield.col-verdict"), 240, AstTable.Align.CENTER),
+                new AstTableColumn(AstMessages.get("demo.scanfield.col-time"), 236, AstTable.Align.CENTER),
+        });
+        log.addRow("LOT-2609-116", "OK", timeFmt.format(new java.util.Date()));
+        log.addRow("LOT-2609-117", "NG", timeFmt.format(new java.util.Date()));
+        // 回车提交回调（EDT）：解析「条码|判定」，无「|」按待检入账
+        scan.setScanListener(new java.util.function.Consumer<String>() {
+            public void accept(String code) {
+                String lot = code;
+                String verdict = AstMessages.get("demo.scanfield.pending");
+                int sep = code.indexOf('|');
+                if (sep > 0) {
+                    lot = code.substring(0, sep);
+                    verdict = code.substring(sep + 1).trim().toUpperCase();
+                }
+                log.addRow(lot, verdict, timeFmt.format(new java.util.Date()));
+            }
+        });
+        p.add(row(null, scan));
+        p.add(row(null, fixed(log, 860, 130)));
+        p.add(row(null, lbl(AstMessages.get("demo.scanfield.dedup-hint"))));
+        return p;
+    }
+    private static JComponent demoDynamicForm() {
+        JPanel p = vstack();
+        p.add(caption(AstMessages.get("demo.dynamicform.section")));
+        final AstDynamicForm form = new AstDynamicForm();
+        form.addFieldSpec(new AstDynamicForm.FieldSpec(AstMessages.get("demo.dynamicform.inspector"), AstDynamicForm.InputType.TEXT)
+                .required(true).defaultValue(AstMessages.get("demo.person.chen")));
+        form.addFieldSpec(new AstDynamicForm.FieldSpec(AstMessages.get("demo.dynamicform.cabinet"), AstDynamicForm.InputType.SELECT)
+                .options(AstMessages.get("demo.dynamicform.cabinet-a1"), AstMessages.get("demo.dynamicform.cabinet-a2"),
+                        AstMessages.get("demo.dynamicform.power-b1")).required(true));
+        form.addFieldSpec(new AstDynamicForm.FieldSpec(AstMessages.get("demo.dynamicform.seal"), AstDynamicForm.InputType.CHECKBOX)
+                .required(true));
+        // FieldSpec.regex()：schema 级正则校验钩子（build 时编译为 RegexRule）
+        form.addFieldSpec(new AstDynamicForm.FieldSpec(AstMessages.get("demo.dynamicform.related-wo"), AstDynamicForm.InputType.TEXT)
+                .regex("^WO-\\d{4}-\\d{3}$"));
+        form.addFieldSpec(new AstDynamicForm.FieldSpec(AstMessages.get("demo.dynamicform.voltage"), AstDynamicForm.InputType.NUMBER)
+                .defaultValue("0"));
+        form.addFieldSpec(new AstDynamicForm.FieldSpec(AstMessages.get("demo.dynamicform.date"), AstDynamicForm.InputType.DATE)
+                .defaultValue(java.time.LocalDate.now().toString()));
+        form.build();   // 构建期一次性展开（等价逐个 addField + 内建规则）
+        final JLabel echo = lbl(AstMessages.get("demo.dynamicform.echo-init"));
+        AstButton submit = new AstButton(AstMessages.get("demo.dynamicform.submit"), AstButton.Type.PRIMARY, false);
+        submit.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (form.validateForm()) {
+                    echo.setText(AstMessages.getFmt("demo.dynamicform.submitted",
+                            ((AstSelect) form.getField(AstMessages.get("demo.dynamicform.cabinet"))).getFormValue()));
+                } else {
+                    echo.setText(AstMessages.getFmt("demo.form.fail", form.getErrors()));
+                }
+            }
+        });
+        p.add(row(null, form, submit, echo));
+        return p;
+    }
+}
