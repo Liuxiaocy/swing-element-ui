@@ -32,3 +32,6 @@ target/
 # 通用 IDE/构建工具默认输出目录（Eclipse bin/、Gradle/AS build/），防误入库
 bin/
 build/
+
+# MCP server 调用日志（运行产物，7 天自动轮转，agent-ready P2 Task 4）
+.agent-logs/

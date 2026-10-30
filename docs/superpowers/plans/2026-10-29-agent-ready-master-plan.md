@@ -106,6 +106,13 @@
 6. 文档措辞：CHANGELOG「210 项对账/214 全绿」并列易误读（补范围说明）；api-checklist 既有低优先缺口（EXCLUDED 内部件 5 件 + 布局族 7 件补页）
 7. bat 中文 echo 的 GBK 控制台 mojibake（显示性、不影响退出码）——统一 chcp 65001 或英文标签的决策
 
+## 四点七、Phase 3 终审遗留（转入 Phase 4+）
+
+1. SelfCheckBase 的 protected luminance/contrastRatio 副本收敛（被 AstAlarmPanel/AstDescriptions/AstFloatField/AstGauge/AstStatistic/AstTree/AstTriStateCheckBox 七组件运行时引用，收敛需触组件路径——独立小批次）
+2. 发版检查单补两项：SERVER_VERSION 常量与 pom 版本同步核验；javadoc jar 排除生效核验（mvn 环境下 `jar tf` 复查）
+3. MCP v1 已知行为迁移意向：缺必填参数/未知短名改返回 -32602（现 -32603，README 已文档化）
+4. Throttler 自检 wall-clock 时序敏感（已知偶发抖动，单独复跑即绿——若未来高频抖动再评估改虚拟时钟）
+
 ## 五、阶段范围与计划文件索引
 
 | 阶段 | 范围（需求点） | 详细计划 |

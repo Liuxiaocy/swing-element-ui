@@ -13,6 +13,8 @@ public abstract class SelfCheckBase {
     /**
      * 对比度断言（默认 4.5:1 AA 级）。
      * 仅在 -ea 开启时生效。
+     * 实现收敛于 ElementTheme（2026-10-30 R9）：唯一数学实现见
+     * {@link ElementTheme#assertContrast(Color, Color, String)}。
      *
      * @param fg    前景色
      * @param bg    背景色
@@ -25,6 +27,9 @@ public abstract class SelfCheckBase {
     /**
      * 指定最小比例的对比度断言。
      * 仅在 -ea 开启时生效。
+     * 实现收敛于 ElementTheme（2026-10-30 R9）——本方法为单行委托，
+     * 唯一数学实现见 {@link ElementTheme#assertContrast(Color, Color, String, float)}
+     * （判定口径与失败消息逐字一致）。
      *
      * @param fg       前景色
      * @param bg       背景色
@@ -32,15 +37,7 @@ public abstract class SelfCheckBase {
      * @param minRatio 最小对比度比例（非文本用 3.0f）
      */
     protected void assertContrast(Color fg, Color bg, String where, float minRatio) {
-        float l1 = luminance(fg);
-        float l2 = luminance(bg);
-        float lighter = Math.max(l1, l2);
-        float darker = Math.min(l1, l2);
-        float ratio = (lighter + 0.05f) / (darker + 0.05f);
-        assert ratio >= minRatio : "[CONTRAST FAIL " + where + "] ratio=" + String.format("%.2f", ratio)
-                + " (need >= " + String.format("%.2f", minRatio) + ")"
-                + " fg=RGB(" + fg.getRed() + "," + fg.getGreen() + "," + fg.getBlue() + ")"
-                + " bg=RGB(" + bg.getRed() + "," + bg.getGreen() + "," + bg.getBlue() + ")";
+        ElementTheme.assertContrast(fg, bg, where, minRatio);
     }
 
     /**

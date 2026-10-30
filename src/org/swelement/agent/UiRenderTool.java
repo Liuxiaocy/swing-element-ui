@@ -39,6 +39,13 @@ import org.swelement.framework.util.MiniJson;
  *  {ok:false, error:"EXAMPLE_NOT_FOUND", hint:…查看全部}。示例工厂在 EDT 执行
  *  （与 ComponentShowcase selfCheck 同约定），缺省尺寸 800x600（demo 面板为整页排版，
  *  L1 的 360x200 会大面积裁切）。
+ *  <p>EDT 线程约定（P2-2.2）：{@link #render} 入口设 {@link SwingUtilities}
+ *  {@code isEventDispatchThread()} 防护——EDT 上调用抛 IllegalStateException（内部
+ *  invokeAndWait 在 EDT 上会抛 Error，须前置为可诊断异常）。L1 反射实例化保持在
+ *  EDT 外（理由：纯建对象图、无事件派发假设，失败面是构造器反射错，EDT 外抛错更
+ *  干净且缩短 EDT 临界区）；L3 示例工厂保持 EDT 内执行（理由：demo 工厂可能注册
+ *  监听/触碰 Swing 单例状态，与 ComponentShowcase selfCheck 的「工厂须在 EDT」约定
+ *  一致）——两者差异是「裸对象构造」与「带 UI 副作用的工厂」的边界。
  *  <p>headless：构造/渲染期 HeadlessException → {ok:false, error:"HEADLESS_UNSUPPORTED"}。 */
 public final class UiRenderTool {
 
@@ -55,10 +62,19 @@ public final class UiRenderTool {
         } catch (IllegalArgumentException e) {   // --out 白名单拒绝等参数错：给干净消息而非栈
             System.err.println(e.getMessage());
             System.exit(2);
+        } catch (IllegalStateException e) {   // EDT 防护等编程错：同为干净消息（P2-2.2）
+            System.err.println(e.getMessage());
+            System.exit(2);
         }
     }
 
     public static Map<String, Object> render(String[] args) throws Exception {
+        // EDT 防护（P2-2.2）：render 内部用 invokeAndWait 落 EDT——若调用方已在 EDT，
+        // invokeAndWait 会抛不可诊断的 Error（"Cannot call invokeAndWait from the event
+        // dispatcher thread"），前置为明确异常
+        if (SwingUtilities.isEventDispatchThread())
+            throw new IllegalStateException(
+                    "render() 不得在 EDT 上调用（内部 invokeAndWait 会死锁式失败），请在普通线程调用");
         // L3：--example <name> 与 FQCN 参数互斥，--example 优先
         int ex = argIndex(args, "--example");
         if (ex >= 0) {
@@ -76,7 +92,9 @@ public final class UiRenderTool {
             // 先注册主题再构造组件（VisualBaselineCheck 实证的顺序坑：setCurrent 先于组件构造）
             ThemeManager.ensureDefaultTheme();
             if (theme != null) ThemeManager.setCurrent(theme);
-            final JComponent c = instantiate(Class.forName(resolve(target)));
+            // L1 反射实例化刻意留在 EDT 外（见类头 javadoc 线程约定）：纯建对象图、
+            // 失败面是构造器反射错，EDT 外抛错更干净且缩短 EDT 临界区
+            final JComponent c = instantiate(Class.forName(CatalogRef.resolve(target)));
             renderAndSnapshot(r, outDir, c.getClass().getSimpleName(), w, h, scale,
                     new Supplier<JComponent>() { public JComponent get() { return c; } });
         } catch (java.awt.HeadlessException he) {
@@ -146,13 +164,17 @@ public final class UiRenderTool {
     }
 
     /** 渲染+快照核心（L1/L3 共用）：关全局动画取终态 → EDT 内由 supplier 取组件 →
-     *  深布局 → PNG + 组件树快照 → 恢复动画；ok/png/snapshot/nodeCount 并入 r
-     *  （异常照常上抛，由调用方按根因分类回喂）。 */
+     *  深布局 → PNG + 组件树快照 → 恢复动画。supplier 取组件在 EDT 内——L3 传 demo
+     *  工厂（工厂须在 EDT，见类头线程约定），L1 传预构建实例的直取 supplier（实例化
+     *  已在 EDT 外完成）。快照写失败不整体红：PNG 是主产物，降级
+     *  {snapshotWritten:false} 且不写 snapshot 字段（成功路径保持原 snapshot 字段）。
+     *  其余异常照常上抛，由调用方按根因分类回喂。 */
     static void renderAndSnapshot(Map<String, Object> r, File outDir, String fileBase,
             int w, int h, int scale, final Supplier<JComponent> supplier) throws Exception {
         final File png = new File(outDir, fileBase + ".png");
         final File snap = new File(outDir, fileBase + ".snapshot.json");
         final int[] nodeCount = new int[1];
+        final boolean[] snapWritten = { false };
         // 关全局动画取终态快照（VisualBaselineCheck 批六十四实证：0 进度动画会离屏渲染全空白）
         final boolean prevAnim = Animator.isAnimationsEnabled();
         Animator.setAnimationsEnabled(false);
@@ -162,14 +184,21 @@ public final class UiRenderTool {
                 deepLayout(c, w, h);
                 try { ChartExportUtil.writePNG(c, png, scale, Color.WHITE); }
                 catch (Exception e) { throw new RuntimeException(e); }
-                nodeCount[0] = writeSnapshot(c, snap);
+                try {
+                    writeSnapshot(c, snap, nodeCount);
+                    snapWritten[0] = true;
+                } catch (Exception e) {
+                    // 快照可选（P2-2.2）：降级信号走结果字段而非整体失败
+                    //（nodeCount 已在 writeSnapshot 内先落，写败不吞树统计）
+                }
             }});
         } finally {
             Animator.setAnimationsEnabled(prevAnim);
         }
         r.put("ok", Boolean.TRUE);
         r.put("png", png.getAbsolutePath());
-        r.put("snapshot", snap.getAbsolutePath());
+        if (snapWritten[0]) r.put("snapshot", snap.getAbsolutePath());
+        else r.put("snapshotWritten", Boolean.FALSE);
         r.put("nodeCount", Integer.valueOf(nodeCount[0]));
     }
 
@@ -183,43 +212,49 @@ public final class UiRenderTool {
         return t;
     }
 
-    /** FQCN 直用；短名（如 button/crudpage/AstButton）查 components.json 的
-     *  name / 去掉 Ast 前缀的 name / doc 文件名（大小写不敏感）映射到 fqcn。 */
-    static String resolve(String target) throws Exception {
-        if (target.indexOf('.') >= 0) return target;
-        Object o = MiniJson.parse(new String(Files.readAllBytes(
-                new File("docs/generated/components.json").toPath()), StandardCharsets.UTF_8));
-        for (Object e : ((Map<?, ?>) ((Map<?, ?>) o).get("components")).values()) {
-            Map<?, ?> m = (Map<?, ?>) e;
-            String name = String.valueOf(m.get("name"));
-            String doc = String.valueOf(m.get("doc"));
-            int slash = Math.max(doc.lastIndexOf('/'), doc.lastIndexOf('\\'));
-            String docBase = slash >= 0 ? doc.substring(slash + 1).replaceAll("(?i)\\.md$", "") : doc;
-            String noAst = name.toLowerCase().startsWith("ast") ? name.substring(3) : name;
-            if (target.equalsIgnoreCase(name) || target.equalsIgnoreCase(noAst)
-                    || target.equalsIgnoreCase(docBase)) {
-                return String.valueOf(m.get("fqcn"));
-            }
-        }
-        throw new IllegalArgumentException("catalog 里找不到短名: " + target);
-    }
+    /** FQCN 直用；短名解析收敛至包内共享 {@link CatalogRef}（P2-2.2，与 CatalogTool
+     *  单份实现）——name / 去 Ast 前缀的 name / doc 文件名（大小写不敏感）→ fqcn。 */
 
     /** L1 反射工厂：优先公共无参构造（全目录仅 AstCrudPage/AstListPage 有）；
-     *  缺失时选参数最少的公共构造并合成默认实参——boolean→false、数值→0、char→空格、
-     *  String→""（如 AstButton("测试")→AstButton("")）、枚举→首常量、其余引用→null。 */
+     *  缺失时选参数最少的<b>公共</b>构造（{@link Class#getConstructor} 口径——
+     *  {@code getDeclaredConstructor} 会命中私有构造、newInstance 必抛
+     *  IllegalAccessException）并合成默认实参——boolean→false、数值→0、char→空格、
+     *  String→""（如 AstButton("测试")→AstButton("")）、枚举→首常量、其余引用→null。
+     *  最短参数并列时按「参数类型全名拼接」字典序稳定化（getConstructors 顺序是
+     *  JVM 返回序、跨运行不保证——并列时选定哪个构造须可复现，P2-2.2）。 */
     static JComponent instantiate(Class<?> k) throws Exception {
         try {
-            return (JComponent) k.getDeclaredConstructor().newInstance();
+            return (JComponent) k.getConstructor().newInstance();
         } catch (NoSuchMethodException noZeroArg) {
-            Constructor<?> best = null;
-            for (Constructor<?> c : k.getConstructors()) {
-                if (best == null || c.getParameterCount() < best.getParameterCount()) best = c;
-            }
+            Constructor<?> best = bestPublicConstructor(k);
             if (best == null) throw new IllegalStateException("无可公共调用的构造器: " + k.getName());
             Object[] argv = new Object[best.getParameterCount()];
             for (int i = 0; i < argv.length; i++) argv[i] = defaultArg(best.getParameterTypes()[i]);
             return (JComponent) best.newInstance(argv);
         }
+    }
+
+    /** 参数最少的公共构造；并列取「参数类型全名拼接」（逗号连接 getName()）字典序
+     *  最小者——确定性并列裁决（P2-2.2）。无公共构造返回 null。 */
+    static Constructor<?> bestPublicConstructor(Class<?> k) {
+        Constructor<?> best = null;
+        String bestKey = null;
+        for (Constructor<?> c : k.getConstructors()) {
+            if (best == null || c.getParameterCount() < best.getParameterCount()) {
+                best = c;
+                bestKey = paramKey(c);
+            } else if (c.getParameterCount() == best.getParameterCount()) {
+                String key = paramKey(c);
+                if (key.compareTo(bestKey) < 0) { best = c; bestKey = key; }
+            }
+        }
+        return best;
+    }
+
+    private static String paramKey(Constructor<?> c) {
+        StringBuilder sb = new StringBuilder();
+        for (Class<?> t : c.getParameterTypes()) sb.append(t.getName()).append(',');
+        return sb.toString();
     }
 
     private static Object defaultArg(Class<?> t) {
@@ -254,19 +289,20 @@ public final class UiRenderTool {
 
     /** DFS 快照：{schemaVersion, count, root}——root 每 node 含
      *  path/cls/name/text/bounds/enabled/visible/children（text 尽力提取，无则 null；
-     *  bounds 用 List——MiniJson 不序列化原生数组）。返回节点数（含根）。 */
-    static int writeSnapshot(JComponent c, File f) {
+     *  bounds 用 List——MiniJson 不序列化原生数组）。节点数（含根）经 nodeCountOut[0]
+     *  先于写文件落位——写败上抛 IOException 时树统计不丢（P2-2.2：由
+     *  renderAndSnapshot 降级 snapshotWritten:false，不再静默吞——静默会让结果带一个
+     *  不存在文件的路径）。 */
+    static void writeSnapshot(JComponent c, File f, int[] nodeCountOut) throws java.io.IOException {
         Map<String, Object> root = node(c, "");
         int[] n = new int[1];
         children(c, root, "", n);
+        nodeCountOut[0] = n[0] + 1;
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("schemaVersion", Integer.valueOf(1));
         out.put("count", Integer.valueOf(n[0] + 1));
         out.put("root", root);
-        try {
-            Files.write(f.toPath(), (MiniJson.write(out) + "\n").getBytes(StandardCharsets.UTF_8));
-        } catch (Exception ignore) { /* 快照可选：PNG 成功即主产物 */ }
-        return n[0] + 1;
+        Files.write(f.toPath(), (MiniJson.write(out) + "\n").getBytes(StandardCharsets.UTF_8));
     }
 
     private static void children(JComponent c, Map<String, Object> parent, String path, int[] n) {
@@ -374,10 +410,33 @@ public final class UiRenderTool {
             // HEADLESS_UNSUPPORTED 仅作「组件触碰窗口工具包」的结构化兜底，不作断言目标
             assert Boolean.TRUE.equals(r.get("ok")) : String.valueOf(r);
             assert new File(String.valueOf(r.get("png"))).length() > 0 : "PNG 应非空";
+            assert r.get("snapshot") != null
+                    && new File(String.valueOf(r.get("snapshot"))).length() > 0
+                    : "成功路径应保留 snapshot 字段且文件非空（P2-2.2）";
+            assert !r.containsKey("snapshotWritten")
+                    : "成功路径不应出现 snapshotWritten 字段（P2-2.2，失败专属）";
             assert ((Number) r.get("nodeCount")).intValue() >= 1 : "快照至少含根节点";
             Map<String, Object> red = render(new String[] { "org.swelement.ui.NoSuchClassForSure" });
             assert Boolean.FALSE.equals(red.get("ok"))
                     && String.valueOf(red.get("error")).startsWith("RENDER_FAILED") : String.valueOf(red);
+            // 快照写失败降级（P2-2.2）：目录占位 snapshot 目标路径 → 写必败，但 PNG 成功
+            // 即整体 ok，snapshot 字段省略 + 显式 snapshotWritten:false
+            java.nio.file.Path snapFailDir = java.nio.file.Files.createTempDirectory("uirender-snapfail");
+            try {
+                new File(snapFailDir.toFile(), "AstButton.snapshot.json").mkdir();
+                Map<String, Object> sf = render(new String[] { "org.swelement.ui.AstButton",
+                        "--out", snapFailDir.toFile().getAbsolutePath() });
+                assert Boolean.TRUE.equals(sf.get("ok")) : "PNG 成功即 ok（快照可选）: " + sf;
+                assert !sf.containsKey("snapshot") : "快照失败须省略 snapshot 字段: " + sf;
+                assert Boolean.FALSE.equals(sf.get("snapshotWritten"))
+                        : "快照失败须显式 snapshotWritten:false: " + sf;
+                assert ((Number) sf.get("nodeCount")).intValue() >= 1 : "树遍历不受快照写败影响";
+                assert new File(String.valueOf(sf.get("png"))).length() > 0 : "PNG 仍应非空";
+            } finally {
+                new File(snapFailDir.toFile(), "AstButton.png").delete();
+                new File(snapFailDir.toFile(), "AstButton.snapshot.json").delete();
+                snapFailDir.toFile().delete();
+            }
             // L3 示例渲染：真实示例面板 ok（PNG/快照产物齐）+ 未注册名结构化红
             Map<String, Object> ex = render(new String[] { "--example", "AstButton", "--theme", "light" });
             assert Boolean.TRUE.equals(ex.get("ok")) : String.valueOf(ex);
@@ -388,6 +447,32 @@ public final class UiRenderTool {
                     && "EXAMPLE_NOT_FOUND".equals(exMiss.get("error"))
                     && String.valueOf(exMiss.get("hint")).contains("ComponentShowcase")
                     : String.valueOf(exMiss);
+            // EDT 防护（P2-2.2）：EDT 上调 render 须抛 IllegalStateException（内部
+            // invokeAndWait 在 EDT 上是 Error，前置为可诊断异常）
+            final boolean[] edtThrew = { false };
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    render(new String[] { "org.swelement.ui.AstButton" });
+                } catch (IllegalStateException e) {
+                    edtThrew[0] = true;
+                } catch (Exception e) {
+                    edtThrew[0] = false;
+                }
+            }});
+            assert edtThrew[0] : "EDT 上调用 render() 应抛 IllegalStateException";
+            // 构造选择确定性（P2-2.2）：最短参数并列按「参数类型全名拼接」字典序
+            //（java.lang.StringBuffer < java.lang.StringBuilder）稳定裁决
+            assert bestPublicConstructor(TieProbe.class).getParameterTypes()[0] == StringBuffer.class
+                    : "并列最短构造须按参数类型全名字典序稳定选择";
+            // getConstructor 口径（P2-2.2）：私有无参构造不得命中——旧 getDeclaredConstructor
+            // 形态会选中它且 newInstance 必抛 IllegalAccessException
+            assert NoPublicZeroProbe.class.getDeclaredConstructor().getParameterCount() == 0
+                    : "前置：探针确有（私有）无参构造";
+            assert !java.lang.reflect.Modifier.isPublic(
+                    NoPublicZeroProbe.class.getDeclaredConstructor().getModifiers())
+                    : "前置：该无参构造确为私有";
+            assert bestPublicConstructor(NoPublicZeroProbe.class).getParameterCount() == 1
+                    : "私有无参构造不应被选中，应落公共 1 参构造";
             // 白名单三态：tmpdir 接受 / 不存在目录拒绝 / 仓库内目录拒绝
             assert outDir(new String[] { "x" })
                     .equals(new File(System.getProperty("java.io.tmpdir"))) : "缺省应取 tmpdir";
@@ -409,10 +494,24 @@ public final class UiRenderTool {
                     : "子目录运行必须解析到同一仓库根: " + root;
             // 模拟子目录场景的路径判定：src/ 下 --out ../docs 的相对路径仍应判在根内
             assert isInside(new File("src/../docs"), root) : "src/../docs 应判为仓库内路径";
-            assert "org.swelement.ui.AstButton".equals(resolve("button")) : "短名 button 应解析到 AstButton";
+            assert "org.swelement.ui.AstButton".equals(CatalogRef.resolve("button"))
+                    : "短名 button 应解析到 AstButton（CatalogRef 共享实现）";
             System.out.println("UiRenderTool selfCheck OK");
         } catch (Exception e) {
             throw new RuntimeException(e);
         }
+    }
+
+    /** P2-2.2 构造选择确定性探针：两个公共构造参数数并列（均 1 参），类型全名字典序
+     *  StringBuffer &lt; StringBuilder，期望稳定选中前者。 */
+    public static class TieProbe {
+        public TieProbe(StringBuffer b) { }
+        public TieProbe(StringBuilder b) { }
+    }
+
+    /** P2-2.2 getConstructor 口径探针：私有无参 + 公共 1 参——反射选择不得命中私有者。 */
+    public static class NoPublicZeroProbe {
+        private NoPublicZeroProbe() { }
+        public NoPublicZeroProbe(String s) { }
     }
 }

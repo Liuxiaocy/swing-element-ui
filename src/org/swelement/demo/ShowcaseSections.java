@@ -186,9 +186,9 @@ public final class ShowcaseSections {
     }
 
     /** 快照视图：缓存命中复用图；未命中真实捕获。
-     *  包私有：超宽单元（如 643px 弹框卡 > 双栏上限）改上下排对照的 demo 页复用
+     *  公开：超宽单元（如 643px 弹框卡 > 双栏上限）改上下排对照的 demo 页复用
      *  （themeCompare 双栏放不下的活卡全宽展示 + 本视图作暗色对照行，语义保留）。 */
-    static JComponent snapshotView(String cacheKey, Supplier<JComponent> unitFactory) {
+    public static JComponent snapshotView(String cacheKey, Supplier<JComponent> unitFactory) {
         BufferedImage img = DARK_SNAPSHOTS.get(cacheKey);
         if (img == null) img = captureDarkSnapshot(cacheKey, unitFactory);
         JLabel view = new JLabel(new ImageIcon(img));
