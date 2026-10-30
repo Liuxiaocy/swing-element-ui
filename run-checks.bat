@@ -852,11 +852,11 @@ echo [211/214] UiVerifyTool selfCheck（agent 组件自检子进程，~10s 属�
 "%JRUN%" -ea -cp out org.swelement.agent.UiVerifyTool --selfcheck || set /a FAILED+=1
 set /a TOTAL+=1
 echo [212/214] UiRenderTool selfCheck（L1+L3 渲染+快照+输出白名单）
-"%JAVAC%" -encoding UTF-8 -cp out -d out src\org\swelement\agent\UiRenderTool.java >nul 2>nul || set /a FAILED+=1
+"%JAVAC%" -encoding UTF-8 -cp out -d out src\org\swelement\agent\CatalogRef.java src\org\swelement\agent\UiRenderTool.java >nul 2>nul || set /a FAILED+=1
 "%JRUN%" -ea -cp out org.swelement.agent.UiRenderTool --selfcheck || set /a FAILED+=1
 set /a TOTAL+=1
 echo [213/214] CatalogTool selfCheck（组件目录查询）
-"%JAVAC%" -encoding UTF-8 -cp out -d out src\org\swelement\agent\CatalogTool.java >nul 2>nul || set /a FAILED+=1
+"%JAVAC%" -encoding UTF-8 -cp out -d out src\org\swelement\agent\CatalogRef.java src\org\swelement\agent\CatalogTool.java >nul 2>nul || set /a FAILED+=1
 "%JRUN%" -ea -cp out org.swelement.agent.CatalogTool --selfcheck || set /a FAILED+=1
 set /a TOTAL+=1
 echo [214/214] ThemeTool selfCheck（主题/对比度预检）

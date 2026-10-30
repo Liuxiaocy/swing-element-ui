@@ -42,33 +42,16 @@ public final class CatalogTool {
         }
     }
 
-    /** 解析 docs/generated/components.json → components 映射（FQCN → 条目）。 */
+    /** 解析 components.json → components 映射（FQCN → 条目）。实现收敛至包内共享
+     *  {@link CatalogRef}（P2-2.2，与 UiRenderTool 单份）。 */
     static Map<String, Object> catalog() throws Exception {
-        Object o = MiniJson.parse(new String(Files.readAllBytes(
-                new File("docs/generated/components.json").toPath()), StandardCharsets.UTF_8));
-        @SuppressWarnings("unchecked")
-        Map<String, Object> comps = (Map<String, Object>) ((Map<?, ?>) o).get("components");
-        return comps;
+        return CatalogRef.catalog();
     }
 
     /** 短名（button/crudpage/AstButton，大小写不敏感）或 FQCN → FQCN；解析失败抛
-     *  IllegalArgumentException（与 UiRenderTool 各持一份实现——本批保持逐提交可独立编译，
-     *  收敛时机见报告遗留项）。 */
+     *  IllegalArgumentException。实现收敛至包内共享 {@link CatalogRef}（P2-2.2）。 */
     static String resolve(String target) throws Exception {
-        if (target.indexOf('.') >= 0) return target;
-        for (Object e : catalog().values()) {
-            Map<?, ?> m = (Map<?, ?>) e;
-            String name = String.valueOf(m.get("name"));
-            String doc = String.valueOf(m.get("doc"));
-            int slash = Math.max(doc.lastIndexOf('/'), doc.lastIndexOf('\\'));
-            String docBase = slash >= 0 ? doc.substring(slash + 1).replaceAll("(?i)\\.md$", "") : doc;
-            String noAst = name.toLowerCase().startsWith("ast") ? name.substring(3) : name;
-            if (target.equalsIgnoreCase(name) || target.equalsIgnoreCase(noAst)
-                    || target.equalsIgnoreCase(docBase)) {
-                return String.valueOf(m.get("fqcn"));
-            }
-        }
-        throw new IllegalArgumentException("catalog 里找不到短名: " + target);
+        return CatalogRef.resolve(target);
     }
 
     static String strArg(String[] a, String k, String dflt) {
