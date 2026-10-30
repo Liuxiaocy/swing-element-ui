@@ -9279,15 +9279,64 @@ public class ComponentShowcase {
 
     // ==================== 自检 =====================
 
-    /** 离屏绘制组件（断言渲染不抛异常；尺寸钳制防止超大面板）。 */
-    private static void paintOffscreen(JComponent c) {
+    /**
+     * 离屏绘制组件（断言渲染不抛异常；尺寸钳制防止超大面板）。
+     * 绘前深布局（口径同 tools/VisualBaselineCheck.render：validate 需挂窗 peer，
+     * 单层 doLayout 不落嵌套子 bounds——不深布局则 paint 出纯背景，R10 断言必误报）。
+     *
+     * @return 绘制结果图像，供像素级断言（{@link #assertRendered}）复用
+     */
+    private static BufferedImage paintOffscreen(JComponent c) {
         Dimension d = c.getPreferredSize();
         int w = Math.max(1, Math.min(d.width <= 0 ? 320 : d.width, 900));
         int h = Math.max(1, Math.min(d.height <= 0 ? 120 : d.height, 720));
         c.setSize(w, h);
+        deepLayout(c);
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = img.createGraphics();
         try { c.paint(g); } finally { g.dispose(); }
+        return img;
+    }
+
+    /** 递归 doLayout：Container.doLayout 只落本层子 bounds，嵌套容器须逐层再排（离屏口径，同 VisualBaselineCheck）。 */
+    private static void deepLayout(Component c) {
+        c.doLayout();
+        if (c instanceof Container) {
+            for (Component ch : ((Container) c).getComponents()) deepLayout(ch);
+        }
+    }
+
+    /**
+     * R10 渲染冒烟闸门（2026-10-30）：示例面板离屏绘制后不得空渲染。
+     * <p>
+     * 口径同 tools/VisualBaselineCheck 批六十四空渲染闸门（阈值 100：空渲染为 0，
+     * 而 badge 等小件合法内容即有 300+ 像素）——以采样直方图的众数色为背景参照，
+     * 统计全图与其不同的像素数；空渲染（只刷背景）计数为 0，正常面板的文字/
+     * 组件/边框内容远超阈值。构建成功但 paint 后全空的面板在此直接失败，
+     * 失败消息含 Entry 名与像素计数。
+     *
+     * @param e   示例条目（失败消息锚点）
+     * @param img {@link #paintOffscreen} 的绘制结果
+     */
+    private static void assertRendered(ExampleEntry e, BufferedImage img) {
+        int w = img.getWidth(), h = img.getHeight();
+        int[] px = img.getRGB(0, 0, w, h, null, 0, w);
+        // 背景参照：每 4 像素取 1 的采样直方图众数色（抗 (0,0) 恰为内容色的偏差）
+        LinkedHashMap<Integer, Integer> hist = new LinkedHashMap<Integer, Integer>();
+        for (int i = 0; i < px.length; i += 4) {
+            Integer old = hist.get(px[i]);
+            hist.put(px[i], old == null ? 1 : old + 1);
+        }
+        int bg = px[0], best = -1;
+        for (Map.Entry<Integer, Integer> en : hist.entrySet()) {
+            if (en.getValue() > best) { best = en.getValue(); bg = en.getKey(); }
+        }
+        int diff = 0;
+        for (int i = 0; i < px.length; i++) {
+            if (px[i] != bg) diff++;
+        }
+        assert diff > 100 : "[BLANK] " + e.name + " 空渲染：仅 " + diff + " 个与背景不同的像素"
+                + "（须 >100，口径同 VisualBaselineCheck 空渲染闸门；面板 " + w + "x" + h + "）";
     }
 
     /**
@@ -9295,7 +9344,9 @@ public class ComponentShowcase {
      * ① 注册表完整性（条目数 ≥ {@link #MIN_REGISTRY}(86)、覆盖 {@link #EXPECTED_COMPONENTS} 全集、
      * 名字唯一、每分类非空、中文显示名全量合规 + 抽样 5 个中文名 + 中文/英文搜索命中
      * + MES 补齐批新项关键词可检出——registry 直查与菜单过滤双路径）；
-     * ② 全量示例工厂无异常实例化（面板非 null 断言 + 构建计数）+ 离屏绘制；
+     * ② 全量示例工厂无异常实例化（面板非 null 断言 + 构建计数）+ 离屏绘制
+     * （R10 渲染冒烟闸门：每面板非空像素断言，与背景不同的像素数须 >100——
+     * 口径同 VisualBaselineCheck 空渲染闸门，空渲染面板在此直接失败）；
      * ③ 首页概览构建 + AstIcon 方块网格
      * （60 格 / 每行恰好 10 枚换行 / 图标格内四向等距居中 / 无横向溢出 / 每格中文名 / 抽样 3 格）；
      * ④ 菜单过滤行数（全量 / 命中 / 无匹配只剩概览行）；⑤ AstProgressOverlay 真实安装/移除；
@@ -9485,12 +9536,13 @@ public class ComponentShowcase {
                     frame.setVisible(true);
 
                     // ---- ③ 全量工厂实例化 + 离屏绘制（每条工厂真实实例化组件；
-                    //      smoke 收口：非 null 断言 + 构建计数随 OK 行输出）----
+                    //      smoke 收口：非 null 断言 + 构建计数随 OK 行输出；
+                    //      R10 渲染冒烟闸门：每面板非空像素断言）----
                     int built = 0;
                     for (ExampleEntry e : allEntries()) {
                         JComponent panel = e.factory.get();     // 抛异常即失败
                         assert panel != null : "示例工厂应构建非 null 面板: " + e.name;
-                        paintOffscreen(panel);
+                        assertRendered(e, paintOffscreen(panel));
                         built++;
                     }
                     assert built == totalEntries()
