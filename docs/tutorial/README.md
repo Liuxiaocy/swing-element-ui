@@ -29,6 +29,7 @@
 | 10 | [🔧 扩展指南](10-custom-component.md) | 如何造新组件 | 30 分钟 |
 | 11 | [🔧 维护指南](11-selfcheck.md) | selfCheck / 门禁 / CI | 20 分钟 |
 | 12 | [FAQ](12-faq.md) | 常见问题 | — |
+| 13 | [Agent 编程](13-agent-programming.md) | PageSchema / 六个 Agent 工具 / LLM 生成页面 | 25 分钟 |
 
 > 🔧 标记的章节面向贡献者 / 二次开发者
 

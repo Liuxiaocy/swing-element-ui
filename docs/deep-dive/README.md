@@ -11,3 +11,4 @@
 | [图表引擎](chart-engine.md) | Scale / 布局 / 分层渲染 |
 | [i18n 四级回落](i18n.md) | bundle → base → DEFAULTS → key |
 | [性能优化](performance.md) | 离屏缓存 / 帧预算 / 基准 |
+| [Agent-Ready 架构](agent-architecture.md) | 三层架构 / PageSchema / 工具契约 |

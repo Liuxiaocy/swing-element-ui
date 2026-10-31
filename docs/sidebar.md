@@ -12,6 +12,7 @@
   - [10 扩展指南](tutorial/10-custom-component.md)
   - [11 维护指南](tutorial/11-selfcheck.md)
   - [12 FAQ](tutorial/12-faq.md)
+  - [13 Agent 编程](tutorial/13-agent-programming.md)
 
 - **🔬 技术内幕**
   - [动画引擎](deep-dive/animation.md)
@@ -21,6 +22,7 @@
   - [图表引擎](deep-dive/chart-engine.md)
   - [i18n 四级回落](deep-dive/i18n.md)
   - [性能优化](deep-dive/performance.md)
+  - [Agent-Ready 架构](deep-dive/agent-architecture.md)
 
 - **💬 技术交流**
   - [架构决策记录](community/adr.md)
