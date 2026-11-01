@@ -215,6 +215,7 @@
 <tr><td>11</td><td><a href="11-selfcheck.md">🔧 维护指南</a></td><td>selfCheck / 门禁 / CI</td><td>20 分钟</td></tr>
 <tr><td>12</td><td><a href="12-faq.md">FAQ</a></td><td>常见问题</td><td>—</td></tr>
 <tr><td>13</td><td><a href="13-agent-programming.md">Agent 编程</a></td><td>PageSchema / 六个 Agent 工具 / LLM 生成页面</td><td>25 分钟</td></tr>
+<tr><td>14</td><td><a href="14-cookbook.md">实战 Cookbook</a></td><td>真实项目踩坑与配方（脚手架/主题/滚动条/抽屉装配）</td><td>20 分钟</td></tr>
 </table>
 <p>&gt; 🔧 标记的章节面向贡献者 / 二次开发者</p>
 <h2>深入阅读</h2>
@@ -830,6 +831,50 @@ protected void selfCheck() {
 <p><strong>A</strong>: <code>docs/</code> 目录就是静态站点。Gitee/GitHub 仓库 Settings → Pages → 选 <code>docs/</code> 目录即可。</p>
 <h3>Q: IDEA 打开后 Demo 空白？</h3>
 <p><strong>A</strong>: 先跑 <code>setup-idea.bat</code>（编译+资源+验证），然后 IDEA Maven Reload → Rebuild → Run。</p>
+<p>---</p>
+<h2>实战已知问题与 Workaround</h2>
+<p>以下来自 swing-project-hub 真实项目反馈，<strong>不阻塞使用但需知悉</strong>：</p>
+<h3>自定义主题无法通过 MCP 预览</h3>
+<ul>
+<li><strong>现象</strong>：MCP <code>theme_tokens</code> 硬编码仅接受 <code>light|dark</code>，自定义主题走 MCP 预览抛错</li>
+<li><strong>Workaround</strong>：色板用 <code>contrast</code> 工具逐对预检；组件预览退回内置主题近似 + 真机截图验收</li>
+<li><strong>状态</strong>：open（框架级待改进）</li>
+</ul>
+<h3>MCP render 无法实例化带必选构造参数的组件</h3>
+<ul>
+<li><strong>现象</strong>：如 AstCalendarHeatmap 需要 CalendarHeatmapData + ColorScale，反射工厂无法构造</li>
+<li><strong>Workaround</strong>：直接集成 + 应用内截图验收</li>
+<li><strong>状态</strong>：open</li>
+</ul>
+<h3>深色主题下系统滚动条不适配</h3>
+<ul>
+<li><strong>现象</strong>：JScrollPane 系统滚动条为浅灰白条，深色主题中视觉割裂</li>
+<li><strong>Workaround</strong>：自写 DarkScrollBar（见 <a href="14-cookbook.md">第 14 章 Cookbook §14.4</a>），约 60 行</li>
+<li><strong>状态</strong>：open（建议框架提供主题化滚动条 UI）</li>
+</ul>
+<h3>AstGrid 列宽不随容器收缩</h3>
+<ul>
+<li><strong>现象</strong>：固定 3 列网格在窄容器中被右缘截断</li>
+<li><strong>Workaround</strong>：按视口宽动态重建列数，见 <a href="14-cookbook.md">第 14 章 Cookbook §14.3</a></li>
+<li><strong>状态</strong>：open</li>
+</ul>
+<h3>AstTimeline.Item 无自定义组件槽位</h3>
+<ul>
+<li><strong>现象</strong>：Item 只有 timestamp/title/description 三个文本字段，放不进卡片/按钮</li>
+<li><strong>Workaround</strong>：改用 AstGrid 卡片墙，Timeline 用于纯文本事件流</li>
+<li><strong>状态</strong>：open（建议 Item 支持 setContent(JComponent)）</li>
+</ul>
+<h3>getColor(String) 与实例 getter 脱钩</h3>
+<ul>
+<li><strong>现象</strong>：继承 ElementDarkTheme 覆写 getter 后，getColor("primary") 返回静态常量而非覆写值</li>
+<li><strong>影响</strong>：实测全库零组件走 getColor 键查询（全部走实例 getter），方式二实际有效；但第三方扩展键消费方会踩坑</li>
+<li><strong>状态</strong>：open（建议 getColor 改为调实例 getter）</li>
+</ul>
+<h3>AI 组件族缺失</h3>
+<ul>
+<li><strong>需求</strong>：流式打字机文本 / chat 气泡列表 / markdown 渲染 / 模型推理状态指示器</li>
+<li><strong>状态</strong>：open（组件缺口请求，不阻塞当前项目）</li>
+</ul>
 <p>---</p>
 <h2>反馈</h2>
 <ul>

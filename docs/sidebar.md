@@ -13,6 +13,7 @@
   - [11 维护指南](tutorial/11-selfcheck.md)
   - [12 FAQ](tutorial/12-faq.md)
   - [13 Agent 编程](tutorial/13-agent-programming.md)
+  - [14 实战 Cookbook](tutorial/14-cookbook.md)
 
 - **🔬 技术内幕**
   - [动画引擎](deep-dive/animation.md)

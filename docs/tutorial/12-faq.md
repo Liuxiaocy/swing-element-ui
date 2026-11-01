@@ -31,6 +31,46 @@
 
 ---
 
+## 实战已知问题与 Workaround
+
+以下来自 swing-project-hub 真实项目反馈，**不阻塞使用但需知悉**：
+
+### 自定义主题无法通过 MCP 预览
+- **现象**：MCP `theme_tokens` 硬编码仅接受 `light|dark`，自定义主题走 MCP 预览抛错
+- **Workaround**：色板用 `contrast` 工具逐对预检；组件预览退回内置主题近似 + 真机截图验收
+- **状态**：open（框架级待改进）
+
+### MCP render 无法实例化带必选构造参数的组件
+- **现象**：如 AstCalendarHeatmap 需要 CalendarHeatmapData + ColorScale，反射工厂无法构造
+- **Workaround**：直接集成 + 应用内截图验收
+- **状态**：open
+
+### 深色主题下系统滚动条不适配
+- **现象**：JScrollPane 系统滚动条为浅灰白条，深色主题中视觉割裂
+- **Workaround**：自写 DarkScrollBar（见 [第 14 章 Cookbook §14.4](14-cookbook.md)），约 60 行
+- **状态**：open（建议框架提供主题化滚动条 UI）
+
+### AstGrid 列宽不随容器收缩
+- **现象**：固定 3 列网格在窄容器中被右缘截断
+- **Workaround**：按视口宽动态重建列数，见 [第 14 章 Cookbook §14.3](14-cookbook.md)
+- **状态**：open
+
+### AstTimeline.Item 无自定义组件槽位
+- **现象**：Item 只有 timestamp/title/description 三个文本字段，放不进卡片/按钮
+- **Workaround**：改用 AstGrid 卡片墙，Timeline 用于纯文本事件流
+- **状态**：open（建议 Item 支持 setContent(JComponent)）
+
+### getColor(String) 与实例 getter 脱钩
+- **现象**：继承 ElementDarkTheme 覆写 getter 后，getColor("primary") 返回静态常量而非覆写值
+- **影响**：实测全库零组件走 getColor 键查询（全部走实例 getter），方式二实际有效；但第三方扩展键消费方会踩坑
+- **状态**：open（建议 getColor 改为调实例 getter）
+
+### AI 组件族缺失
+- **需求**：流式打字机文本 / chat 气泡列表 / markdown 渲染 / 模型推理状态指示器
+- **状态**：open（组件缺口请求，不阻塞当前项目）
+
+---
+
 ## 反馈
 
 - [Gitee Issue](https://gitee.com/liux1224/swing-element-ui/issues)
