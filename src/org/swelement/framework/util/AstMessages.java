@@ -869,6 +869,14 @@ public final class AstMessages {
         DEFAULTS.put("image.accessible", "图片");
         DEFAULTS.put("image.preview.title", "图片预览");
         DEFAULTS.put("mentions.accessible", "提及输入");
+        // AI 组件族 B4 AstModelStatus 推理状态指示器（2026-11-02；三包 + DEFAULTS 四源同步）
+        DEFAULTS.put("model.status.idle", "空闲");
+        DEFAULTS.put("model.status.thinking", "思考中…");
+        DEFAULTS.put("model.status.streaming", "生成中");
+        DEFAULTS.put("model.status.done", "完成");
+        DEFAULTS.put("model.status.error", "出错，请重试");
+        DEFAULTS.put("model.status.thought", "思考 {0}s");
+        DEFAULTS.put("model.status.stats", "{0} tok · {1} tok/s · {2}");
         DEFAULTS.put("palette.accessible", "命令面板");
         DEFAULTS.put("palette.placeholder", "搜索命令…");
         DEFAULTS.put("popconfirm.cancel", "取消");
