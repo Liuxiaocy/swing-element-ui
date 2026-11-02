@@ -1009,7 +1009,7 @@ public final class FeedbackPages {
 
     /**
      * Typewriter 演示页（AI 组件族 B5）：200ms 分片定时器流式上屏（预置中英混排分片，
-     * 展示 CJK 逐字折行 + ASCII 词边界断行），分片放完自动 complete()（停光标 + 完成
+     * 展示统一逐字折行 char-level wrapping），分片放完自动 complete()（停光标 + 完成
      * 回调状态行回显）；「重播」setText("") 清空重流。定时器走
      * ShowcaseKit.typewriterDemoTimer 熄火簿记（页面重建/离页停表）。
      */
@@ -1025,7 +1025,7 @@ public final class FeedbackPages {
         final String[] chunks = {
                 "Typewriter 流式打字机：LLM 回复分片逐段上屏，",
                 "流式态末行携带打字光标（方波闪烁）。\n",
-                "中英混排时 CJK 逐字折行，long English words break at word boundary。\n",
+                "中英混排时统一逐字折行（char-level wrapping）。\n",
                 "complete() 结束流式态：停光标并触发完成回调（幂等，不重复触发）。"
         };
         final int[] idx = {0};

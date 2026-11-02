@@ -34,7 +34,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  *       {@code setLayout(null)} 自管 doLayout（同 {@link AstTimeline} 样板）——
  *       y 累进 + {@code Space.MD} 行距；USER 右对齐 / ASSISTANT 左对齐；
  *       气泡宽 = min(容器宽×0.75, 560)（0.75 比例与 560 上限为布局常量，
- *       560 系 AstMarkdown/AstTypewriter 内容件同款上限口径，brief B3 Step 2）；
+ *       560 为 brief B3 Step 2 布局常量，与 AstMarkdown PREF_MAX_W 同值）；
  *       高度按「先 setBounds 定宽 → 内容件 doLayout 透传 → 取 preferred 高」
  *       取得（B2 已知口径：未定宽时 preferred 高按不折行，定宽后才精确），
  *       气泡高 = 内容高 + 上下内边距（spaceSm）。</li>
@@ -66,7 +66,7 @@ public class AstChatList extends AstDisplayComponent implements Scrollable {
     // ===== 布局常量（brief B3 Step 2 口径；间距/圆角/颜色本体全走主题 token） =====
     /** 气泡最大宽度占容器可用宽比例（brief：气泡宽 = min(容器宽×0.75, 560)）。 */
     private static final float BUBBLE_WIDTH_RATIO = 0.75f;
-    /** 气泡宽绝对上限（px）：内容件 AstMarkdown PREF_MAX_W / AstTypewriter 同款 560 上限口径。 */
+    /** 气泡宽绝对上限（px）：brief B3 Step 2 布局常量（与 AstMarkdown PREF_MAX_W 同值）。 */
     private static final int BUBBLE_MAX_W = 560;
     /** 贴底滚动判定阈值（px，brief Step 2）：原视口底距小于该值才跟随滚动。 */
     private static final int STICKY_SCROLL_PX = 40;

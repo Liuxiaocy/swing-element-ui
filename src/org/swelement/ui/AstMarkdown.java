@@ -91,7 +91,7 @@ public class AstMarkdown extends AstDisplayComponent {
         rerender();
     }
 
-    // ==================== 数据模型（包内可见，B3 依赖） ====================
+    // ==================== 数据模型（包内解析模型，selfCheck 直测面） ====================
 
     /** 块种类（v1 语法子集：无表格/图片/嵌套列表/HTML）。 */
     enum BlockKind { HEADING, PARAGRAPH, CODE, LIST, QUOTE, HR }
@@ -175,7 +175,7 @@ public class AstMarkdown extends AstDisplayComponent {
     // ==================== 解析（块级状态机 + 内联单遍扫描） ====================
 
     /**
-     * 解析 markdown 文本为块序列（静态、包内可见，B3 依赖）。null 视为空串；
+     * 解析 markdown 文本为块序列（静态、包内，selfCheck 直测面——无外部消费者）。null 视为空串；
      * 未闭合围栏容忍（累积行为一个 CODE 块）；CRLF 行尾兼容。
      *
      * @param src markdown 原文
@@ -449,7 +449,7 @@ public class AstMarkdown extends AstDisplayComponent {
                 int close = s.indexOf('`', i + 1);
                 if (close >= 0) {
                     if (i > seg) out.add(new Inline(s.substring(seg, i), bold, italic, false, false));
-                    out.add(new Inline(s.substring(i + 1, close), false, false, true, false));
+                    out.add(new Inline(s.substring(i + 1, close), bold, italic, true, false));
                     i = close + 1;
                     seg = i;
                     continue;
@@ -1066,6 +1066,11 @@ public class AstMarkdown extends AstDisplayComponent {
                                 assert StyleConstants.getForeground(lAttr).equals(linkInk())
                                         : "③ 链接前景应为 primary(AA 派生), got " + StyleConstants.getForeground(lAttr);
                                 assert StyleConstants.isUnderline(lAttr) : "③ 链接应下划线";
+                                // 行内码继承外层强调（终审 N-1）：**粗体 `code` 续** 的 code 段 Bold==true
+                                AstMarkdown m3b = new AstMarkdown();
+                                m3b.setMarkdown("**粗体 `code` 续**");
+                                assert StyleConstants.isBold(charAt(m3b.pane, offsetOf(m3b.pane, "code")))
+                                        : "③ **内行内码应继承外层粗体（code 段 Bold==true）";
                             }
                         });
 
