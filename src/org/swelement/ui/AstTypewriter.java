@@ -1,0 +1,733 @@
+package org.swelement.ui;
+
+import org.swelement.core.Animator;
+import org.swelement.core.Easing;
+import org.swelement.core.WeakListenerList;
+import org.swelement.core.theme.Theme;
+import org.swelement.framework.AstDisplayComponent;
+import org.swelement.framework.util.AwaitUtil;
+
+import javax.swing.*;
+import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Typewriter 流式打字机文本（AI 组件族 1/4）——LLM 流式回复上屏的文本组件。
+ *
+ * <p>用法：
+ * <pre>{@code
+ *   AstTypewriter tw = new AstTypewriter();
+ *   panel.add(tw);
+ *   tw.append("你好，");            // 每收到一个流式分片追加一次（任意线程可调）
+ *   tw.append("我是助手。");
+ *   tw.complete();                  // 流结束：停光标、触发完成回调
+ * }</pre></p>
+ *
+ * <p>设计：
+ * <ul>
+ *   <li>流式态：首次 {@link #append(String)} 进入，{@link #complete()} 退出（幂等，
+ *       完成回调只在状态迁移时触发一次）；{@link #setText(String)} 整体替换并复位为非流式
+ *       （不触发完成回调——完成语义只属于 complete）。</li>
+ *   <li>折行：CJK 逐字折行（同 {@link AstTimeline} 描述折行配方），支持 {@code \n} 强制分行；
+ *       布局缓存 key = 宽度@主题名@文本长度（append 只增长，v1 允许整体重算）。</li>
+ *   <li>光标：流式态在末行文本尾部绘制 2px 宽 textPrimary 竖线（高 = 行高×0.8），
+ *       由 {@link Animator} 循环通道以 0↔1 方波驱动（前半周期显、后半周期隐），
+ *       每帧只 repaint 末行脏区；{@code Animator.isAnimationsEnabled()==false} 时光标常显；
+ *       {@link #setTypingCaretEnabled(boolean)} 可整体关闭。</li>
+ *   <li>颜色/间距全走主题 token：正文与光标 textPrimary、底 fillBlank、内边距 spaceSm、
+ *       光标与文字间隙 spaceXs；对比度经 assertContrast 断言。</li>
+ *   <li>线程模型：append/complete/setText 任意线程可调（内部 invokeLater 落 EDT，EDT 直行）；
+ *       {@link #removeNotify()} 停光标通道（直持 Animator 出层停表，AstLoading 同款）。</li>
+ *   <li>完成回调：{@link WeakListenerList} 弱引用注册（离屏组件随 GC 自动出表），
+ *       逐监听器异常隔离。</li>
+ * </ul></p>
+ */
+public class AstTypewriter extends AstDisplayComponent {
+
+    /** 首选宽度（px，同 AstTimeline 惯例：无容器约束时的量尺宽）。 */
+    private static final int PREF_W = 440;
+    /**
+     * 光标闪烁全周期（ms）。循环类动画为周期（blink/spin），不是过渡时长，不归
+     * animFast/Base/Slow 档（Theme 动画 token 注释例外口径；AstLoading.SPIN_CYCLE_MS 同款常量）。
+     */
+    private static final int CARET_BLINK_CYCLE_MS = 1000;
+    /** 光标竖线宽（px）。 */
+    private static final int CARET_W = 2;
+
+    /** 文本缓冲（所有变更只在 EDT；跨线程读经 bufLock 同步）。 */
+    private final StringBuilder buf = new StringBuilder();
+    /** buf 读写的锁（后台线程 append 投递与跨线程 getText 读的 JMM 可见性）。 */
+    private final Object bufLock = new Object();
+    /** 当前是否流式态（volatile：任意线程可读）。 */
+    private volatile boolean streaming = false;
+    /** 打字光标开关（EDT 写、paint 读）。 */
+    private boolean caretEnabled = true;
+    /** 完成回调注册表（弱引用：离屏/弃用组件的监听器随 GC 出表）。 */
+    private final WeakListenerList<Runnable> completionListeners = new WeakListenerList<Runnable>();
+
+    /** 光标闪烁循环通道（直持实例，AstLoading.spinLoop 模式；removeNotify 停表）。 */
+    private final Animator caretLoop;
+    /** 光标闪烁相位 [0,1)（EDT 写，循环回调更新；自检可手动冻结）。 */
+    private float caretPhase;
+
+    // ===== 布局缓存（宽度@主题名@文本长度 为 key） =====
+    /** 布局缓存 key；null = 失效待重算。 */
+    private String layoutKey;
+    /** 折行结果（空文本为 {""}）。 */
+    private String[] lines = new String[]{""};
+
+    /**
+     * 构造空文本的打字机组件。
+     */
+    public AstTypewriter() {
+        caretLoop = new Animator(CARET_BLINK_CYCLE_MS, Easing::linear, new Animator.Listener() {
+            /**
+             * 闪烁循环回调：记录相位并只重绘末行脏区（光标是唯一随相位变化的像素）。
+             *
+             * @param v 循环相位 [0,1)
+             */
+            public void update(float v) {
+                caretPhase = v;
+                Rectangle r = caretDirtyRect();
+                if (r != null) repaint(r.x, r.y, r.width, r.height);
+            }
+        });
+    }
+
+    // ==================== 流式 API ====================
+
+    /**
+     * 追加一个流式分片（任意线程可调；非 EDT 内部 invokeLater 落 EDT）。
+     * 空串/null 为完整 no-op（不改文、不启动流式态）。首次有效 append 进入流式态。
+     *
+     * @param chunk 分片文本
+     */
+    public void append(String chunk) {
+        if (chunk == null || chunk.isEmpty()) return;
+        if (SwingUtilities.isEventDispatchThread()) {
+            appendOnEdt(chunk);
+        } else {
+            final String c = chunk;
+            SwingUtilities.invokeLater(new Runnable() {
+                public void run() { appendOnEdt(c); }
+            });
+        }
+    }
+
+    /**
+     * EDT 上的追加实现：缓冲追加 + 首次进入流式态（起光标通道）+ 布局失效 + 重排重绘。
+     *
+     * @param chunk 分片文本（非 null 非空）
+     */
+    private void appendOnEdt(String chunk) {
+        synchronized (bufLock) {
+            buf.append(chunk);
+        }
+        boolean wasStreaming = streaming;
+        streaming = true;
+        layoutKey = null;
+        if (!wasStreaming) startCaretLoop();
+        revalidate();
+        repaint();
+    }
+
+    /**
+     * 结束流式态（任意线程可调；非 EDT 内部 invokeLater 落 EDT）。幂等：已非流式时
+     * no-op、不重复触发完成回调。状态迁移时触发全部完成回调并停光标通道。
+     */
+    public void complete() {
+        if (SwingUtilities.isEventDispatchThread()) {
+            completeOnEdt();
+        } else {
+            SwingUtilities.invokeLater(new Runnable() {
+                public void run() { completeOnEdt(); }
+            });
+        }
+    }
+
+    /**
+     * EDT 上的完成实现：流式→非流式迁移（停光标、重绘、触发完成回调一次）。
+     */
+    private void completeOnEdt() {
+        if (!streaming) return;
+        streaming = false;
+        stopCaretLoop();
+        repaint();
+        List<Runnable> ls = completionListeners.snapshot();
+        for (Runnable l : ls) {
+            try {
+                l.run();
+            } catch (RuntimeException ignored) {
+                // 逐监听器异常隔离：单个回调异常不影响其余回调与组件状态
+            }
+        }
+    }
+
+    /**
+     * 当前是否流式态。
+     *
+     * @return true 表示流式（光标闪烁中）
+     */
+    public boolean isStreaming() {
+        return streaming;
+    }
+
+    /**
+     * 整体替换文本并复位为非流式态（任意线程可调）。null 视为空串。
+     * 不触发完成回调（完成语义只属于 {@link #complete()}）。
+     *
+     * @param text 新文本
+     */
+    public void setText(String text) {
+        final String t = text == null ? "" : text;
+        if (SwingUtilities.isEventDispatchThread()) {
+            setTextOnEdt(t);
+        } else {
+            SwingUtilities.invokeLater(new Runnable() {
+                public void run() { setTextOnEdt(t); }
+            });
+        }
+    }
+
+    /**
+     * EDT 上的整体替换实现：缓冲重置 + 复位非流式（停光标，不触发完成回调）+ 布局失效。
+     *
+     * @param t 新文本（非 null）
+     */
+    private void setTextOnEdt(String t) {
+        synchronized (bufLock) {
+            buf.setLength(0);
+            buf.append(t);
+        }
+        streaming = false;
+        stopCaretLoop();
+        layoutKey = null;
+        revalidate();
+        repaint();
+    }
+
+    /**
+     * 获取当前全量文本（线程安全读）。
+     *
+     * @return 当前文本
+     */
+    public String getText() {
+        synchronized (bufLock) {
+            return buf.toString();
+        }
+    }
+
+    /**
+     * 注册完成回调（complete 状态迁移时触发一次；弱引用，null 忽略，identity 去重）。
+     *
+     * @param listener 回调
+     */
+    public void addCompletionListener(Runnable listener) {
+        completionListeners.add(listener);
+    }
+
+    /**
+     * 摘除完成回调（幂等，null 忽略）。
+     *
+     * @param listener 回调
+     */
+    public void removeCompletionListener(Runnable listener) {
+        completionListeners.remove(listener);
+    }
+
+    /**
+     * 打字光标开关（默认开）。流式态下关闭即停闪烁通道，重开即恢复。
+     *
+     * @param b true 显示打字光标
+     */
+    public void setTypingCaretEnabled(boolean b) {
+        caretEnabled = b;
+        if (b) {
+            startCaretLoop();
+        } else {
+            stopCaretLoop();
+        }
+        repaint();
+    }
+
+    /**
+     * 查询打字光标开关。
+     *
+     * @return true 表示启用
+     */
+    public boolean isTypingCaretEnabled() {
+        return caretEnabled;
+    }
+
+    // ==================== 光标通道 ====================
+
+    /**
+     * 起光标闪烁通道（流式 + 光标开 + 动画启用时；已在跑则不重起）。
+     */
+    private void startCaretLoop() {
+        if (streaming && caretEnabled && Animator.isAnimationsEnabled() && !caretLoop.isRunning()) {
+            caretLoop.goLoop(CARET_BLINK_CYCLE_MS);
+        }
+    }
+
+    /**
+     * 停光标闪烁通道（幂等）。
+     */
+    private void stopCaretLoop() {
+        if (caretLoop.isRunning()) caretLoop.stop();
+    }
+
+    /**
+     * 光标本帧是否可见：非流式/关闭时不画；动画禁用时常显；否则方波前半周期可见。
+     *
+     * @return true 画光标
+     */
+    private boolean caretVisibleNow() {
+        if (!streaming || !caretEnabled) return false;
+        if (!Animator.isAnimationsEnabled()) return true;   // 无障碍/远程桌面：常显
+        return caretPhase < 0.5f;
+    }
+
+    // ==================== 布局与绘制 ====================
+
+    /**
+     * 文本区内边距（组内语义，spaceSm）。
+     *
+     * @return 内边距（px）
+     */
+    private int pad() {
+        return theme().getSpaceSm();
+    }
+
+    /**
+     * 计算折行缓存（key = 宽度@主题名@文本长度；append 只增长，v1 整体重算）。
+     *
+     * @param w 参与计算的组件宽度
+     */
+    private void ensureLayout(int w) {
+        String text;
+        synchronized (bufLock) {
+            text = buf.toString();
+        }
+        String key = w + "@" + theme().getName() + "@" + text.length();
+        if (layoutKey != null && layoutKey.equals(key)) return;
+        FontMetrics fm = getFontMetrics(theme().getFontBase());
+        int textW = Math.max(20, w - 2 * pad());
+        List<String> raw = wrapAll(fm, text, textW);
+        lines = raw.isEmpty() ? new String[]{""} : raw.toArray(new String[0]);
+        layoutKey = key;
+    }
+
+    /**
+     * 按宽度逐字折行（CJK 友好，同 {@link AstTimeline} 描述折行配方），支持 {@code \n}
+     * 强制分行，无行数上限（流式回复不截断信息）。
+     *
+     * @param fm   字体度量
+     * @param text 待折行文本
+     * @param maxW 最大行宽（px）
+     * @return 行列表（空文本为空表）
+     */
+    private static List<String> wrapAll(FontMetrics fm, String text, int maxW) {
+        List<String> raw = new ArrayList<String>();
+        if (text == null || text.isEmpty()) return raw;
+        StringBuilder cur = new StringBuilder();
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            if (ch == '\n') {
+                raw.add(cur.toString());
+                cur.setLength(0);
+                continue;
+            }
+            if (fm.stringWidth(cur.toString() + ch) > maxW && cur.length() > 0) {
+                raw.add(cur.toString());
+                cur = new StringBuilder(String.valueOf(ch));
+            } else {
+                cur.append(ch);
+            }
+        }
+        if (cur.length() > 0) raw.add(cur.toString());
+        return raw;
+    }
+
+    /**
+     * 首选尺寸：宽 440（无容器约束时的量尺宽），高 = 2×spaceSm 内边距 + 折行数×行高。
+     *
+     * @return 首选尺寸
+     */
+    @Override
+    public Dimension getPreferredSize() {
+        ensureLayout(PREF_W);
+        FontMetrics fm = getFontMetrics(theme().getFontBase());
+        return new Dimension(PREF_W, 2 * pad() + lines.length * fm.getHeight());
+    }
+
+    /**
+     * 自绘：fillBlank 底 + 逐行 drawString（textPrimary）；流式态且光标开时末行尾部
+     * 画 2px textPrimary 竖线（高 = 行高×0.8；动画禁用时常显）。
+     *
+     * @param g 原始画布
+     */
+    @Override
+    protected void paintComponent(Graphics g) {
+        ensureLayout(Math.max(getWidth(), 1));
+        Graphics2D g2 = createGraphics(g);
+        int w = getWidth(), h = getHeight();
+        // 底
+        g2.setColor(theme().getFillBlank());
+        g2.fillRect(0, 0, w, h);
+        // 正文
+        Font f = theme().getFontBase();
+        g2.setFont(f);
+        g2.setColor(theme().getTextPrimary());
+        assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstTypewriter 正文 on fillBlank");
+        FontMetrics fm = g2.getFontMetrics(f);
+        for (int i = 0; i < lines.length; i++) {
+            g2.drawString(lines[i], pad(), pad() + fm.getAscent() + i * fm.getHeight());
+        }
+        // 打字光标（末行尾部）
+        if (caretVisibleNow()) {
+            String last = lines[lines.length - 1];
+            int cx = Math.min(pad() + fm.stringWidth(last) + theme().getSpaceXs(),
+                    Math.max(pad(), w - pad() - CARET_W));
+            int ch = Math.round(fm.getHeight() * 0.8f);
+            int cy = pad() + (lines.length - 1) * fm.getHeight() + (fm.getHeight() - ch) / 2;
+            g2.fillRect(cx, cy, CARET_W, ch);
+        }
+        g2.dispose();
+    }
+
+    /**
+     * 光标末行脏区（闪烁循环 repaint 范围；未布局返回 null）。
+     *
+     * @return 末行矩形；无有效几何返回 null
+     */
+    Rectangle caretDirtyRect() {
+        int w = getWidth(), h = getHeight();
+        if (w <= 0 || h <= 0) return null;
+        ensureLayout(Math.max(w, 1));
+        FontMetrics fm = getFontMetrics(theme().getFontBase());
+        int y = pad() + Math.max(0, lines.length - 1) * fm.getHeight();
+        return new Rectangle(pad(), y, Math.max(1, w - 2 * pad()), fm.getHeight());
+    }
+
+    // ==================== 生命周期 ====================
+
+    /**
+     * 出显示层级：停光标闪烁通道（直持 Animator 出层停表，AstLoading 批二十一复审同款）。
+     */
+    @Override
+    public void removeNotify() {
+        stopCaretLoop();
+        super.removeNotify();
+    }
+
+    /**
+     * 显式销毁钩：停光标通道（防 dispose 时流式中共享时钟永久空转）。
+     */
+    @Override
+    protected void onDispose() {
+        stopCaretLoop();
+        super.onDispose();
+    }
+
+    /**
+     * 主题切换：字号/色板可能变化，折行缓存失效 + 重排重绘。
+     *
+     * @param oldTheme 旧主题
+     * @param newTheme 新主题
+     */
+    @Override
+    protected void onThemeUpdated(Theme oldTheme, Theme newTheme) {
+        layoutKey = null;
+        revalidate();
+        repaint();
+        super.onThemeUpdated(oldTheme, newTheme);
+    }
+
+    // ==================== 自检 ====================
+
+    /**
+     * 分组执行一个断言组，异常收集到 failures（组间隔离——一次运行枚举全部失败组）。
+     */
+    private static void runGroup(final List<String> failures, final String name, final Runnable group) {
+        try {
+            group.run();
+        } catch (Throwable t) {
+            failures.add(name + " -> " + t);
+        }
+    }
+
+    /** 离屏渲染（自检绘制级断言共用）。 */
+    private static BufferedImage renderOffscreen(AstTypewriter tw, int w, int h) {
+        tw.setSize(w, h);
+        BufferedImage img = new BufferedImage(Math.max(1, w), Math.max(1, h), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D gg = img.createGraphics();
+        try {
+            tw.paint(gg);
+        } finally {
+            gg.dispose();
+        }
+        return img;
+    }
+
+    /**
+     * 自检：brief 断言清单 ①-⑧ 全量（基础态/流式/完成回调/空分片/线程安全/
+     * preferred 折行/离屏绘制+对比度/动画禁用），另附 ⑨ 光标方波绘制级断言与
+     * ⑩ removeNotify 停通道。
+     */
+    @Override
+    protected void selfCheck() {
+        final List<String> failures = new ArrayList<String>();
+        final Throwable[] err = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() {
+                public void run() {
+                    try {
+                        // ① 基础态：setText("你好") → getText 相等、isStreaming()==false
+                        runGroup(failures, "① 基础态", new Runnable() {
+                            public void run() {
+                                AstTypewriter t1 = new AstTypewriter();
+                                t1.setText("你好");
+                                assert "你好".equals(t1.getText()) : "① getText 应等于 setText 内容, got " + t1.getText();
+                                assert !t1.isStreaming() : "① setText 后应非流式";
+                            }
+                        });
+
+                        // ② 流式：append → isStreaming()==true；complete() → false；幂等不炸
+                        runGroup(failures, "② 流式态", new Runnable() {
+                            public void run() {
+                                AstTypewriter t2 = new AstTypewriter();
+                                t2.setText("你好");
+                                t2.append(" Hel");
+                                assert t2.isStreaming() : "② append 后应流式";
+                                t2.complete();
+                                assert !t2.isStreaming() : "② complete 后应非流式";
+                                t2.complete();   // 幂等：再 complete 不炸
+                                assert !t2.isStreaming() : "② 重复 complete 保持非流式";
+                                assert "你好 Hel".equals(t2.getText()) : "② 文本应为追加结果, got " + t2.getText();
+                                assert !t2.caretLoop.isRunning() : "② complete 应停光标通道";
+                            }
+                        });
+
+                        // ③ 完成回调：AtomicInteger fired；complete() 后 EDT 上 fired==1
+                        runGroup(failures, "③ 完成回调", new Runnable() {
+                            public void run() {
+                                final AtomicInteger fired = new AtomicInteger();
+                                AstTypewriter t3 = new AstTypewriter();
+                                t3.addCompletionListener(new Runnable() {
+                                    public void run() { fired.incrementAndGet(); }
+                                });
+                                t3.addCompletionListener(null);   // null 注册不炸
+                                t3.append("分片");
+                                t3.complete();
+                                AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
+                                    public boolean getAsBoolean() { return fired.get() == 1; }
+                                }, 3000, "③ 完成回调 fired==1");
+                                t3.complete();   // 幂等：不重复触发
+                                assert fired.get() == 1 : "③ 重复 complete 不得重复回调, got " + fired.get();
+                                // 未进入流式态的 complete 不触发回调
+                                AstTypewriter t3b = new AstTypewriter();
+                                t3b.addCompletionListener(new Runnable() {
+                                    public void run() { fired.incrementAndGet(); }
+                                });
+                                t3b.complete();
+                                assert fired.get() == 1 : "③ 非流式 complete 不触发回调";
+                            }
+                        });
+
+                        // ④ append(null)/append("") 不炸不改文
+                        runGroup(failures, "④ 空分片", new Runnable() {
+                            public void run() {
+                                AstTypewriter t4 = new AstTypewriter();
+                                t4.setText("你好");
+                                t4.append(null);
+                                t4.append("");
+                                assert "你好".equals(t4.getText()) : "④ null/空 append 不得改文, got " + t4.getText();
+                                assert !t4.isStreaming() : "④ 空分片不得启动流式态";
+                            }
+                        });
+
+                        // ⑤ 线程安全：非 EDT 线程 append 100 次后 EDT 等待文本长度正确
+                        runGroup(failures, "⑤ 跨线程 append", new Runnable() {
+                            public void run() {
+                                final AstTypewriter t5 = new AstTypewriter();
+                                Thread bg = new Thread(new Runnable() {
+                                    public void run() {
+                                        for (int i = 0; i < 100; i++) t5.append("字");
+                                    }
+                                });
+                                bg.start();
+                                try { bg.join(5000); } catch (InterruptedException e) {
+                                    throw new RuntimeException("⑤ 后台线程 join 被中断", e);
+                                }
+                                assert !bg.isAlive() : "⑤ 后台 append 线程应已结束";
+                                AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
+                                    public boolean getAsBoolean() { return t5.getText().length() == 100; }
+                                }, 3000, "⑤ 100 次跨线程 append 后文本长度==100");
+                                assert t5.isStreaming() : "⑤ 跨线程 append 后应流式";
+                                t5.complete();
+                            }
+                        });
+
+                        // ⑥ preferred 高度：长文（含 \n）折行后 preferred.height > 单行高；宽度 = 构造给定
+                        runGroup(failures, "⑥ preferred 折行", new Runnable() {
+                            public void run() {
+                                AstTypewriter single = new AstTypewriter();
+                                single.setText("短文一行");
+                                int singleH = single.getPreferredSize().height;
+                                assert single.getPreferredSize().width == PREF_W
+                                        : "⑥ 首选宽应为 " + PREF_W + ", got " + single.getPreferredSize().width;
+                                StringBuilder sb = new StringBuilder();
+                                for (int i = 0; i < 60; i++) sb.append("这是一段用于验证折行的长文本");
+                                sb.append("\n第二段强制换行后的内容也足够长，应当继续逐字折行成多行。");
+                                AstTypewriter multi = new AstTypewriter();
+                                multi.setText(sb.toString());
+                                FontMetrics fm = multi.getFontMetrics(theme().getFontBase());
+                                int oneLineH = 2 * theme().getSpaceSm() + fm.getHeight();
+                                int multiH = multi.getPreferredSize().height;
+                                assert multi.getPreferredSize().width == PREF_W : "⑥ 多行首选宽应为 " + PREF_W;
+                                assert multiH > oneLineH
+                                        : "⑥ 折行后高度应 > 单行高 " + oneLineH + ", got " + multiH;
+                                assert multiH > singleH : "⑥ 多行高度应 > 单行实例高度";
+                                assert multi.lines.length > 1
+                                        : "⑥ 长文应折成多行, got " + multi.lines.length;
+                            }
+                        });
+
+                        // ⑦ 离屏绘制：440×preferred 高 paint 不炸；对比度断言
+                        runGroup(failures, "⑦ 离屏绘制", new Runnable() {
+                            public void run() {
+                                AstTypewriter t7 = new AstTypewriter();
+                                t7.setText("打字机文本离屏绘制校验：包含中文与 English 混排内容，验证逐行绘制与对比度断言。");
+                                Dimension ps = t7.getPreferredSize();
+                                BufferedImage img = renderOffscreen(t7, 440, ps.height);
+                                assertContrast(theme().getTextPrimary(), theme().getFillBlank(),
+                                        "AstTypewriter 正文 on fillBlank");
+                                int ink = 0;
+                                for (int y = 0; y < img.getHeight(); y++)
+                                    for (int x = 0; x < img.getWidth(); x++)
+                                        if (((img.getRGB(x, y) >>> 24) & 0xFF) > 120) ink++;
+                                assert ink > 50 : "⑦ 正文墨迹应存在, ink=" + ink;
+                            }
+                        });
+
+                        // ⑧ 动画禁用回归：禁用下 paint 不炸、isStreaming 语义不变（finally 恢复）
+                        runGroup(failures, "⑧ 动画禁用", new Runnable() {
+                            public void run() {
+                                boolean prev = Animator.isAnimationsEnabled();
+                                try {
+                                    Animator.setAnimationsEnabled(false);
+                                    AstTypewriter ctl = new AstTypewriter();
+                                    ctl.append("对照");
+                                    boolean ctlStreaming = ctl.isStreaming();
+                                    AstTypewriter dis = new AstTypewriter();
+                                    dis.append("动画禁用下流式");
+                                    Dimension dps = dis.getPreferredSize();
+                                    renderOffscreen(dis, 440, dps.height);   // paint 不炸
+                                    assert dis.isStreaming() == ctlStreaming
+                                            : "⑧ 禁用下 isStreaming 语义应不变";
+                                    dis.complete();
+                                    ctl.complete();
+                                    assert dis.isStreaming() == ctl.isStreaming()
+                                            : "⑧ 禁用下 complete 语义应不变";
+                                } finally {
+                                    Animator.setAnimationsEnabled(prev);
+                                }
+                            }
+                        });
+
+                        // ⑨ 光标方波（绘制级）：相位差分 + 限于末行 + 开关/常显等价
+                        runGroup(failures, "⑨ 光标方波", new Runnable() {
+                            public void run() {
+                                if (!Animator.isAnimationsEnabled()) return;   // 全局禁用环境下方波不可测
+                                AstTypewriter t9 = new AstTypewriter();
+                                t9.append("流式打字内容，光标应出现在末行尾部。");
+                                assert t9.caretLoop.isRunning() : "⑨ 流式中光标通道应运行";
+                                t9.caretLoop.stop();   // 冻结真实时钟，相位手动控制
+                                Dimension ps9 = t9.getPreferredSize();
+                                t9.caretPhase = 0.2f;   // 前半周期：光标可见
+                                BufferedImage vis = renderOffscreen(t9, 440, ps9.height);
+                                t9.caretPhase = 0.8f;   // 后半周期：光标隐藏
+                                BufferedImage hid = renderOffscreen(t9, 440, ps9.height);
+                                Rectangle band = t9.caretDirtyRect();
+                                assert band != null : "⑨ 末行脏区应可得";
+                                assert AstTabs.anyDiff(vis, hid, band.x, band.y,
+                                        band.x + band.width - 1, band.y + band.height - 1)
+                                        : "⑨ 相位切换应在末行产生光标差分";
+                                assert AstTabs.diffConfined(vis, hid, band.x, band.y,
+                                        band.x + band.width - 1, band.y + band.height - 1)
+                                        : "⑨ 光标差分应限于末行带 " + band;
+                                // 关闭光标：与隐藏相位渲染逐位一致
+                                t9.setTypingCaretEnabled(false);
+                                t9.caretPhase = 0.2f;
+                                BufferedImage off = renderOffscreen(t9, 440, ps9.height);
+                                assert AstTabs.samePixels(hid, off) : "⑨ 关闭光标后不得有光标像素";
+                                assert !t9.caretLoop.isRunning() : "⑨ 关闭光标应停通道";
+                                t9.setTypingCaretEnabled(true);
+                                // 动画禁用：常显 == 可见相位渲染（相位强制隐藏也应画出光标）
+                                boolean prev = Animator.isAnimationsEnabled();
+                                try {
+                                    Animator.setAnimationsEnabled(false);
+                                    t9.caretPhase = 0.8f;
+                                    BufferedImage always = renderOffscreen(t9, 440, ps9.height);
+                                    assert AstTabs.samePixels(vis, always) : "⑨ 动画禁用光标应常显";
+                                } finally {
+                                    Animator.setAnimationsEnabled(prev);
+                                }
+                                t9.complete();
+                                // complete 后不再画光标：与隐藏相位渲染逐位一致
+                                BufferedImage done = renderOffscreen(t9, 440, ps9.height);
+                                assert AstTabs.samePixels(hid, done) : "⑨ complete 后不得有光标像素";
+                            }
+                        });
+
+                        // ⑩ removeNotify 停通道
+                        runGroup(failures, "⑩ removeNotify", new Runnable() {
+                            public void run() {
+                                if (!Animator.isAnimationsEnabled()) return;
+                                final AstTypewriter t10 = new AstTypewriter();
+                                t10.append("流式");
+                                assert t10.caretLoop.isRunning() : "⑩ 流式中光标通道应运行";
+                                JFrame f = new JFrame("AstTypewriter selfCheck");
+                                f.getContentPane().setLayout(null);
+                                f.setSize(480, 300);
+                                f.getContentPane().add(t10);
+                                f.setVisible(true);
+                                f.getContentPane().remove(t10);   // 触发 removeNotify
+                                assert !t10.caretLoop.isRunning() : "⑩ removeNotify 应停光标通道";
+                                t10.complete();
+                                f.dispose();
+                            }
+                        });
+                    } catch (Throwable t) {
+                        err[0] = t;
+                    }
+                }
+            });
+        } catch (Throwable t) {
+            err[0] = t;
+        }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        assert failures.isEmpty() : "AstTypewriter selfCheck 失败组:\n  " + join(failures);
+        System.out.println("AstTypewriter self-check OK");
+    }
+
+    /** 逐行拼接失败组描述。 */
+    private static String join(List<String> list) {
+        StringBuilder sb = new StringBuilder();
+        for (String s : list) sb.append(s).append("\n  ");
+        return sb.toString().trim();
+    }
+
+    /**
+     * 自检入口。
+     *
+     * @param args 命令行参数（未使用）
+     */
+    public static void main(String[] args) {
+        new AstTypewriter().selfCheck();
+    }
+}
