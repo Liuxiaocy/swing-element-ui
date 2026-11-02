@@ -73,6 +73,7 @@ import org.swelement.ui.AstCard;
 import org.swelement.ui.AstCarousel;
 import org.swelement.ui.AstCascader;
 import org.swelement.ui.AstChart;
+import org.swelement.ui.AstChatList;
 import org.swelement.ui.AstCheckbox;
 import org.swelement.ui.AstCircularProgress;
 import org.swelement.ui.AstCloseButton;
@@ -227,6 +228,10 @@ public final class OtherPages {
                 new Supplier<JComponent>() { public JComponent get() { return demoColorPicker(); } });
         reg(CAT_OTHER, "AstCloseButton", AstMessages.get("demo.component.close-button"), AstMessages.get("demo.keywords.close-button"),
                 new Supplier<JComponent>() { public JComponent get() { return demoCloseButton(); } });
+        // AI 组件族 B5（2026-11-02）：聊天气泡列表——LLM 对话交互场景件，语义归其他
+        // 分类（与 LLMForm 同为 AI/LLM 应用层入口，非基础件/数据展示）
+        reg(CAT_OTHER, "AstChatList", AstMessages.get("demo.component.chatlist"), AstMessages.get("demo.keywords.chatlist"),
+                new Supplier<JComponent>() { public JComponent get() { return demoChatList(); } });
 
         // ---------- 高级交互总览（2026-10-23 一期基座 + 二期组件族，spec advanced-interactions）----------
         reg(CAT_OTHER, "AdvancedInteractions", AstMessages.get("demo.component.advint"), AstMessages.get("demo.keywords.advint"),
@@ -747,5 +752,62 @@ public final class OtherPages {
         u.add(new AstCloseButton());
         u.add(new AstCloseButton(32));
         return u;
+    }
+
+    // ==================== AI 组件族 B5（2026-11-02）：聊天气泡列表 ====================
+
+    /**
+     * ChatList 演示页（AI 组件族 B5）：预置一轮历史对话 + AstInput「发送」把输入作为
+     * USER 气泡入列 → beginStreaming → EDT Timer 分片 appendStreaming 模拟回复 →
+     * endStreaming 换装 Markdown 终渲（append 与 end 同出该 EDT 定时器，同一线程口径
+     * 不丢尾片）。定时器走 ShowcaseKit.chatStreamTimer 熄火簿记（页面重建/离页停表）。
+     */
+    private static JComponent demoChatList() {
+        stopChatStreamTimer();
+        final AstChatList chat = new AstChatList();
+        chat.addMessage(AstChatList.Role.USER, "用三句话介绍一下流式渲染");
+        chat.addMessage(AstChatList.Role.ASSISTANT,
+                "**流式渲染**指分片到达逐段上屏：\n\n- 降低首字等待\n- 视觉反馈连续\n- 结束换装 Markdown 终渲");
+        chat.addMessage(AstChatList.Role.USER, "收到，谢谢！");
+        final AstInput input = new AstInput(AstMessages.get("demo.chatlist.placeholder"));
+        input.setColumns(22);
+        // 模拟回复分片：内联 markdown 语法（endStreaming 终渲后可见粗体/斜体/列表）
+        final String[] reply = {
+                "收到！流式回复经 **打字机** 逐片上屏，",
+                "结束后换装 *Markdown* 终渲：",
+                "\n\n- appendStreaming 任意线程可调\n- endStreaming 保留原文可回读"
+        };
+        AstButton send = trigger(AstMessages.get("demo.chatlist.send"), new Runnable() {
+            /** 发送：USER 气泡入列 → 流式模拟（分片与收尾同出本 EDT 定时器）。 */
+            public void run() {
+                String text = input.getText() == null ? "" : input.getText().trim();
+                if (text.isEmpty() || chat.isStreaming()) return;   // 空输入/流式中忽略
+                chat.addMessage(AstChatList.Role.USER, text);
+                input.setText("");
+                chat.beginStreaming();
+                stopChatStreamTimer();
+                final int[] i = {0};
+                ShowcaseKit.chatStreamTimer = new javax.swing.Timer(300, new java.awt.event.ActionListener() {
+                    public void actionPerformed(java.awt.event.ActionEvent e) {
+                        if (i[0] < reply.length) {
+                            chat.appendStreaming(reply[i[0]++]);   // EDT 口径分片
+                        } else {
+                            stopChatStreamTimer();
+                            chat.endStreaming();                   // 同 EDT 口径收尾（不丢尾片）
+                        }
+                    }
+                });
+                ShowcaseKit.chatStreamTimer.start();
+            }
+        });
+        javax.swing.JScrollPane sp = new javax.swing.JScrollPane(chat);
+        sp.setPreferredSize(new java.awt.Dimension(560, 320));
+        JPanel p = vstack();
+        p.add(section(AstMessages.get("demo.chatlist.section"),
+                row(null, sp),
+                row(null, input, send)
+        ));
+        p.add(row(null, lbl(AstMessages.get("demo.chatlist.hint"))));
+        return p;
     }
 }

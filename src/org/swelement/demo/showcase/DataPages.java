@@ -110,6 +110,7 @@ import org.swelement.ui.AstInputNumber;
 import org.swelement.ui.AstLineChart;
 import org.swelement.ui.AstListPage;
 import org.swelement.ui.AstLoading;
+import org.swelement.ui.AstMarkdown;
 import org.swelement.ui.AstMenu;
 import org.swelement.ui.AstMessage;
 import org.swelement.ui.AstMessageBox;
@@ -235,6 +236,10 @@ public final class DataPages {
                 new Supplier<JComponent>() {
                     public JComponent get() { return demoStatistic(); }
                 }, CODE_SAMPLE_STATISTIC);
+        // AI 组件族 B5（2026-11-02）：markdown 渲染——LLM 回复富文本内容展示件，
+        // 语义归数据展示分类（与 AstDescriptions/AstImage 同为内容渲染展示）
+        reg(CAT_DATA, "AstMarkdown", AstMessages.get("demo.component.markdown"), AstMessages.get("demo.keywords.markdown"),
+                new Supplier<JComponent>() { public JComponent get() { return demoMarkdown(); } });
     }
 
     // ==================== 示例工厂（每组件一个，展示核心状态） ====================
@@ -1384,6 +1389,59 @@ public final class DataPages {
         AstStatistic users = new AstStatistic(AstMessages.get("demo.statistic.users"), 12864);
         users.setDelta(12.5);
         p.add(row(null, users));
+        return p;
+    }
+
+    // ==================== AI 组件族 B5（2026-11-02）：Markdown 渲染 ====================
+
+    /** 样例一：全语法巡礼（标题/段落/粗斜/行内码/链接/双列表/引用/HR/代码块）。
+     *  避开三星 {@code ***} 语法——解析器 v1 已知退化，台账在案。 */
+    private static final String MARKDOWN_SAMPLE_FULL =
+            "# 认识 AstMarkdown\n\n"
+            + "零依赖 markdown 渲染：支持 **粗体**、*斜体*、`行内代码` 与 [链接](https://example.com)。\n\n"
+            + "## 特性清单\n\n- 流式回复终渲\n- 明暗主题全量 token\n- 任意线程 setMarkdown\n\n"
+            + "## 使用步骤\n\n1. setMarkdown 设置原文\n2. 块级状态机解析\n3. JTextPane 渲染\n\n"
+            + "> LLM 回复的 markdown 子集 → Swing 富文本展示。\n\n---\n\n"
+            + "```java\nAstMarkdown md = new AstMarkdown();\nmd.setMarkdown(\"# 回答\");\n```\n";
+
+    /** 样例二：LLM 数据分析回复风（粗体结论 + 有序建议 + 引用出处 + HR + 无序脚注）。 */
+    private static final String MARKDOWN_SAMPLE_REPORT =
+            "## 报工数据分析\n\n"
+            + "本批 **520 件** 检出 *尺寸超差* 3 件，直通率 `99.42%`。\n\n"
+            + "1. 超差集中在轴径 `φ20+0/-0.01`\n2. 建议复核对刀补偿\n\n"
+            + "> 结论基于 SPC 控制图最近 25 组采样。\n\n---\n\n"
+            + "- 数据来源：在线测量站\n- 更新节奏：每 2 小时\n";
+
+    /**
+     * Markdown 演示页（AI 组件族 B5）：预置两份多语法样例文，「切换样例」setMarkdown
+     * 整体替换重渲，回显行演示 getBlockCount() 顶层块数读取（连续列表项合并为一组块）。
+     */
+    private static JComponent demoMarkdown() {
+        final AstMarkdown md = new AstMarkdown();
+        final String[] samples = { MARKDOWN_SAMPLE_FULL, MARKDOWN_SAMPLE_REPORT };
+        final boolean[] alt = {false};
+        final JLabel echo = lbl(" ");
+        final Runnable refresh = new Runnable() {
+            /** 回显顶层块数。 */
+            public void run() {
+                echo.setText(AstMessages.getFmt("demo.markdown.blocks", md.getBlockCount()));
+            }
+        };
+        md.setMarkdown(samples[0]);
+        refresh.run();
+        AstButton swap = trigger(AstMessages.get("demo.markdown.swap"), new Runnable() {
+            /** 两份样例文整体替换重渲（setMarkdown null 亦可清空）。 */
+            public void run() {
+                alt[0] = !alt[0];
+                md.setMarkdown(samples[alt[0] ? 1 : 0]);
+                refresh.run();
+            }
+        });
+        JPanel p = vstack();
+        p.add(section(AstMessages.get("demo.markdown.section"),
+                row(null, fixed(md, 560, 420), swap, echo)
+        ));
+        p.add(row(null, lbl(AstMessages.get("demo.markdown.hint"))));
         return p;
     }
 }
