@@ -1,15 +1,38 @@
 ## [未发布]
 
-- **fix(core,ui,agent): swing-project-hub 反馈批次——8 项实战问题 6 修 2 开放**（feedback.md 2026-11-02）：
+## [1.11.0] —— 2026-11-02「AI 组件族」版本
+
+在 1.10.0 的基础上（AI 组件族四件 + swing-project-hub 反馈批次收口 + Central 发布管道 bundle 构建器）：**AstTypewriter 流式打字机**（CJK 折行 + 光标方波通道 + dispose 终态门）；**AstMarkdown 零依赖 markdown 渲染**（块级/内联两级解析器 + 主题热切重渲 + primary AA 派生）；**AstChatList 聊天气泡列表**（流式 Typewriter→终渲 Markdown 换装 + 贴底滚动 + USER 气泡 primaryFillTint 对比度裁定）；**AstModelStatus 模型推理状态指示器**（Density 高度档 + 计时摘要 + i18n 三包）；反馈批次六修 + 两缺口本版收口；`tools/make-central-bundle.py` bundle 构建器就绪（Central 发布待用户网关）。门禁 219→223 项全绿（py 跨平台运行器 239 条命令 ALL PASSED）；文档 133 篇；demo 129→133 面板；无 BREAKING。
+
+
+- **feat(ui): AstTypewriter 流式打字机文本（AI 组件族 1/4）**：`append(String)` 追加分片（null/空串 no-op；首次有效追加进入流式态；任意线程可调内部落 EDT）、`complete()` 幂等收尾（停光标 + 触发完成回调一次）、`setText/getText`、`addCompletionListener`（弱引用）。**折行**：CJK 逐字折行（同 Timeline 描述折行）+ `\n` 强制分行，无行数上限——流式回复不截断信息；首选宽 440 同 Timeline 惯例。**光标方波通道**：流式态尾部闪烁块，`removeNotify()` 停通道出显示层级零 CPU，重挂后恢复（审查修复：重挂恢复通道）；**dispose 终态门**：dispose 后重挂/复调不得复活通道（复审 Important）。selfCheck 12 组（基础态/流式态/完成回调/空分片/跨线程 append/preferred 折行/离屏绘制/动画禁用/光标方波/removeNotify/停通道后恢复/dispose 终态门）。typewriter.md 文档页；门禁 +1 项。
+
+- **feat(ui): AstMarkdown 零依赖 markdown 渲染（AI 组件族 2/4）**：组合原生 `JTextPane`（只读、透明底、StyledEditorKit 默认换行），不引第三方库。**两级解析器**：块级逐行状态机（围栏/标题/列表/引用/HR/空行分组）+ 内联单遍扫描（`**` `*` `` ` `` `[` 四 token，未配对按字面量保留）——MiniJson 同款手写哲学。语法子集：标题/粗斜体/行内码/链接样式/围栏代码块/有序无序列表/引用/分隔线（v1 裁定：不做表格/图片/嵌套列表/HTML/链接点击回调）。**主题热切重渲**：主题变更原文重放全量重渲；`removeNotify` 摘广播监听、重挂恢复、dispose 后不复活。**primary AA 派生**：行内码/链接前景经 `ensureContrastMemo` 对所在底派生到 WCAG AA；dark 主题原生达标逐位不变。`setMarkdown/getMarkdown/getBlockCount`（任意线程可调）。selfCheck 12 组（解析计数/null 清空/内容属性/代码块/引用/主题热切/removeNotify/对比度/边界/dispose 终态门/跨线程/离屏绘制）。markdown.md 文档页；门禁 +1 项。
+
+- **feat(ui): AstChatList 聊天气泡列表（AI 组件族 3/4，流式 Typewriter→终渲 Markdown 换装）**：`addMessage(Role, String)` 追加完成态消息（USER=纯文本气泡 / ASSISTANT=markdown 终渲）；**流式换装**：`beginStreaming()` 追加空 ASSISTANT 流式气泡（内嵌 Typewriter）→ `appendStreaming()` 透传分片 → `endStreaming()` 先 `complete()` 再换装 Markdown 终渲（组件树不残留 Typewriter）。**贴底滚动**：滚动容器贴底时追加自动跟随到底、用户上翻则不抢滚动。**USER tint 裁定**：USER 气泡底取 `primaryFillTint`（light `#ECF5FF` 对 textPrimary 实测 11.83:1；dark α18 叠 fillBlank 不透明化后 13.93:1——双主题均超 AA 4.5:1，保「user=主色系」语义）；ASSISTANT `fillBase` 底 + `borderBase` 描边。布局 `setLayout(null)` 自管 doLayout（Timeline 样板），气泡宽 = min(容器宽×0.75, 560)；`dispose` 对仍在流式的内嵌打字机逐个 `complete()`（共享时钟收口）。selfCheck 10 组（消息计数/角色布局/宽度上限/流式换装/边界 no-op/跨线程/离屏像素/对比度/dispose 收口/贴底滚动）。chatlist.md 文档页；门禁 +1 项。
+
+- **feat(ui): AstModelStatus 模型推理状态指示器（AI 组件族 4/4）**：`State { IDLE, THINKING, STREAMING, DONE, ERROR }` 单轮生命周期，跨轮 `setState(STREAMING)` 计数计时清零重启；`updateTokens(int)` 同步累计（仅 STREAMING 生效）。**Density 高度**：`getControlHeight(SizeTier.SMALL)` 档位唯一来源——紧凑 24 / 默认 28 / 宽松 32，与单行件同口径。**计时摘要**：THINKING 三点弹跳（Animator 单通道，动画禁用取中位静态帧但计时照走）；STREAMING 实心点 + 实时统计行（tok/s）；DONE 定格终值 + 「思考 X.Xs」摘要。对比度：DONE 文案 success 经 `ensureContrastMemo` AA 派生（纯 success 对白底 2.16:1）；ERROR 走 dangerText。**i18n 三包**：`model.status.*` 七键（messages/messages_en/messages_zh_CN + AstMessages.DEFAULTS 四源同步）。审查修复：三点外接框完整落位（裁切）/跨轮统计前缀/null 前置校验。selfCheck 13 组（初态与状态机/Density 高度档/token 计数/统计格式串/思考摘要/五状态离屏/对比度矩阵/动画禁用/i18n 四源/removeNotify 停表/dispose 终态门/跨线程分路/dark 回归）。modelstatus.md 文档页；门禁 +1 项。
+
+- **feat(demo): AI 组件族四件 Showcase 演示页（129→133 面板）**：Typewriter/Markdown/ChatList/ModelStatus 四页入 Showcase 分区（Feedback/Other/Data），EXPECTED_COMPONENTS 与渲染冒烟门禁同步 129→133；demo i18n 键三包 + AstMessages.DEFAULTS 四源同步；components.json 目录 139 组件。
+
+- **build(central): make-central-bundle.py bundle 构建器（D25 手动路径固化）**：Maven Central 手动发布 bundle 构建器——产出 `dist/central-bundle.zip` 直根结构 `io/github/Liuxiaocy/swing-element-ui/<VER>/`（主件 + sources + javadoc + pom，每主件 .asc/.md5/.sha1；`--skip-sign` 本地结构验证 12 件）。源清单口径与 package-jar.bat 完全一致（排除 demo/agent/test）；前置条件缺一清晰报错退出码 2 不交互阻塞（GnuPG 2.4.x + central-publishing .locks 双教训的可靠回退路径）。**bundle 构建器就绪，Central 发布待用户网关**（portal 上传 → Publish → curl 验证 200 属人工步骤）。
+
+- **fix(core,ui,agent): swing-project-hub 反馈批次——8 项实战问题 6 修 + 2 缺口本版收口**（feedback.md 2026-11-02）：
   - **B2 `ElementDarkTheme.getColor(String)` 与实例 getter 脱钩**：17 键全部从静态常量改走实例 getter（`getPrimary()` 等）——继承覆写 getter 后 `getColor("primary")` 返回覆写值，与组件绘制路径同口径（实测全库组件本就走实例 getter，第三方键消费方不再踩坑）。
   - **B4 新增 `AstScrollBarUI` 主题化滚动条**（UP4 配方框架化）：`install(scrollPane)` 一行安装——thumb/track 走主题 token（明暗热切自适应）、8px 细条、圆角 thumb、零尺寸箭头按钮、步进 16px；替代消费方自写 ~60 行 BasicScrollBarUI。scrollbarui.md 文档页；门禁 218→219。
   - **B5 `AstGrid.setFillWidth(true)`**：窄容器截断右列的根因是 minimum=preferred 钉宽（layoutContainer 本就按容器实际宽等分）——开启后组件级 `getMinimumSize()` 与布局器 `minimumLayoutSize` 均放开宽度下限（每列最低 1px），栅格随容器收缩、列宽实时重分；selfCheck 覆盖默认钉宽/开启放开/压窄满铺右缘/关闭恢复四态。
   - **B3 `AstTimeline.Item` 自定义内容槽位**：完整构造器 +`JComponent content` 参数与便捷构造器 `Item(timestamp, title, type, content)`——content 挂为时间线子件（`setLayout(null)` + `doLayout()` 手工定位），渲染在时间戳下方、x 对齐文字区、宽=textW、高度计入 preferred；setItems/addItem 同步子件。
   - **A3 UiRenderTool 反射工厂库内类型采样合成**：必选构造参数组件（AstCalendarHeatmap 等）此前合成 null 实参被构造器拒绝——新增 `sampleOf` 分层策略：接口注册表（ColorScale→LinearColorScale.blueGreenRed）+ 跨参数一致性定向样本（HeatmapData 1×1）+ 数组单元素（varargs 拒空）+ 库内具体类无参构造/递归最短构造（深度上限 3 防环）；AstCalendarHeatmap/AstHeatmap/AstAutoComplete 已验证可渲染，varargs 组件仍走 `--example`。
   - **A1 自定义主题经 MCP/CLI 预览**：`ThemeTool.resolveTheme` 单份解析（light|dark|FQCN，反射实例化公共无参构造、实现 Theme）——`theme_tokens` 工具、`ThemeTool --tokens`、`render`/`example` 的 `theme` 参数（未注册名经 `applyTheme` 注册后切换）三层全部支持自定义主题 FQCN；MCP schema 枚举放开为描述串。
-  - **开放未修**：AI 组件族缺口（流式文本/chat 气泡/markdown/推理指示器——组件需求池）；Maven Central 坐标 404（待重发版处理）。
+  - **缺口收口（本版）**：AI 组件族缺口（流式文本/chat 气泡/markdown/推理指示器）→ B1-B4 四件落地（见上各条）；Maven Central 坐标 404 → `make-central-bundle.py` bundle 构建器就绪（A1），发布待用户网关。
   - **文档同步**：FAQ 实战已知问题 6 项标 ✅fixed（含新用法）、Cookbook §14.2/14.3/14.4 补「已框架化」更新块、mcp-server README 工具表同步；目录 135 组件、门禁 219 项。
   - **fix(tools): run-checks.py Windows 引号解析**（批次验证中发现的历史潜伏 bug）：`shlex.split(posix=False)` 保留 `-cp "out;mcp-server/classes"` 的包裹引号 → java 收到带字面引号的类路径 → McpServer selfCheck 项 NoClassDefFoundError 必红（bat 直跑不受影响——cmd 正确解析引号，故历次 bat 门禁全绿而 py 路径从未在 Windows 全量跑过）。修复：Windows 分支逐 token 剥包裹引号（cmd 语义「包裹不拆」），McpServer 项 py 路径转绿。
+
+- **fix(tools): run-checks.py mcp-server/classes mkdir 缺口（台账挂账项）**：py 运行器解析 bat 清单只取 `%JAVAC%`/`%JRUN%` 行，`run-checks.bat:867` 的 `if not exist mcp-server\classes mkdir` 守卫不在解析结果内不会执行——worktree/新克隆（目录不存在）跑全量时 McpServer javac 项必红（JDK8 javac 不自动建 `-d` 目录，同 out-test 教训）。修复：解析 bat 命令后、执行前 `ensure_mcp_classes()`（`os.makedirs(exist_ok=True)` 镜像 bat 守卫）。实证：删除 `mcp-server/classes` 模拟新克隆跑全量门禁，McpServer 项（命令 222/223，[223/239]）PASS。
+
+- **chore(gates): AI 四件挂载 run-checks（门禁 219→223 项 / 239 条命令）**：Typewriter/Markdown/ChatList/ModelStatus 各 javac + `--selfcheck` 两行挂载（p1/p2 同款模式）；py 跨平台运行器解析 bat 清单 239 条命令全绿（ALL PASSED）。
+
+- **chore(release): 1.11.0 定版**——版本面五处（pom `<version>`/scm `<tag>` v1.11.0/`<api.diff.baseline>`、McpServer SERVER_VERSION、README Maven 坐标）+ README 组件计数面（126→130 组件 / 133 篇文档 / 130 页 demo，AI 组件族四件入特性亮点与组件总览）；FAQ「AI 组件族缺失」第 7 项标 ✅fixed（含四件新用法）；离线 HTML 重生成。
 
 ## [1.10.0] —— 2026-10-30
 - **docs(i18n): U5 前半——日语语言包模板（65 核心键）**：`docs/framework/messages_ja.properties` 提供 65 个高频键的日语翻译（common/button/select/datepicker/calendar/pagination/form/upload/feedback/misc），验证 i18n 键体系对非中英语言的支持。缺失键自动回落基础中文包（四级取值链既有语义）。**待后续**：将模板移入 `resources/` 需同步更新 AstMessages.selfCheck 的语言包完备性断言（当前仅校验 en 全键完备，新语言包接入需扩展该断言或注册豁免）。

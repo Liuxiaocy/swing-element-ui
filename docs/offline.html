@@ -84,6 +84,7 @@
 <a href="#" onclick="showPage('components_card');return false;" class="nav-link" data-page="components_card">Card</a>
 <a href="#" onclick="showPage('components_carousel');return false;" class="nav-link" data-page="components_carousel">Carousel</a>
 <a href="#" onclick="showPage('components_cascader');return false;" class="nav-link" data-page="components_cascader">Cascader</a>
+<a href="#" onclick="showPage('components_chatlist');return false;" class="nav-link" data-page="components_chatlist">Chatlist</a>
 <a href="#" onclick="showPage('components_checkbox');return false;" class="nav-link" data-page="components_checkbox">Checkbox</a>
 <a href="#" onclick="showPage('components_checklistcard');return false;" class="nav-link" data-page="components_checklistcard">Checklistcard</a>
 <a href="#" onclick="showPage('components_circularprogress');return false;" class="nav-link" data-page="components_circularprogress">Circularprogress</a>
@@ -126,11 +127,13 @@
 <a href="#" onclick="showPage('components_kpiboard');return false;" class="nav-link" data-page="components_kpiboard">Kpiboard</a>
 <a href="#" onclick="showPage('components_linechart');return false;" class="nav-link" data-page="components_linechart">Linechart</a>
 <a href="#" onclick="showPage('components_loading');return false;" class="nav-link" data-page="components_loading">Loading</a>
+<a href="#" onclick="showPage('components_markdown');return false;" class="nav-link" data-page="components_markdown">Markdown</a>
 <a href="#" onclick="showPage('components_masterview');return false;" class="nav-link" data-page="components_masterview">Masterview</a>
 <a href="#" onclick="showPage('components_mentions');return false;" class="nav-link" data-page="components_mentions">Mentions</a>
 <a href="#" onclick="showPage('components_menu');return false;" class="nav-link" data-page="components_menu">Menu</a>
 <a href="#" onclick="showPage('components_message');return false;" class="nav-link" data-page="components_message">Message</a>
 <a href="#" onclick="showPage('components_messagebox');return false;" class="nav-link" data-page="components_messagebox">Messagebox</a>
+<a href="#" onclick="showPage('components_modelstatus');return false;" class="nav-link" data-page="components_modelstatus">Modelstatus</a>
 <a href="#" onclick="showPage('components_notification');return false;" class="nav-link" data-page="components_notification">Notification</a>
 <a href="#" onclick="showPage('components_pagination');return false;" class="nav-link" data-page="components_pagination">Pagination</a>
 <a href="#" onclick="showPage('components_panel');return false;" class="nav-link" data-page="components_panel">Panel</a>
@@ -185,6 +188,7 @@
 <a href="#" onclick="showPage('components_treemap');return false;" class="nav-link" data-page="components_treemap">Treemap</a>
 <a href="#" onclick="showPage('components_treeselect');return false;" class="nav-link" data-page="components_treeselect">Treeselect</a>
 <a href="#" onclick="showPage('components_tristatecheckbox');return false;" class="nav-link" data-page="components_tristatecheckbox">Tristatecheckbox</a>
+<a href="#" onclick="showPage('components_typewriter');return false;" class="nav-link" data-page="components_typewriter">Typewriter</a>
 <a href="#" onclick="showPage('components_upload');return false;" class="nav-link" data-page="components_upload">Upload</a>
 <a href="#" onclick="showPage('components_wafermap');return false;" class="nav-link" data-page="components_wafermap">Wafermap</a>
 <a href="#" onclick="showPage('components_waterfallchart');return false;" class="nav-link" data-page="components_waterfallchart">Waterfallchart</a>
@@ -834,7 +838,7 @@ protected void selfCheck() {
 <p><strong>A</strong>: 先跑 <code>setup-idea.bat</code>（编译+资源+验证），然后 IDEA Maven Reload → Rebuild → Run。</p>
 <p>---</p>
 <h2>实战已知问题与 Workaround</h2>
-<p>以下来自 swing-project-hub 真实项目反馈。<strong>2026-11 批次已修复 6 项</strong>（标注 ✅ 并给出新用法）：</p>
+<p>以下来自 swing-project-hub 真实项目反馈。<strong>2026-11 批次已修复 7 项</strong>（标注 ✅ 并给出新用法）：</p>
 <h3>✅（已修复）自定义主题无法通过 MCP 预览</h3>
 <ul>
 <li><strong>现象</strong>：MCP <code>theme_tokens</code> 硬编码仅接受 <code>light|dark</code>，自定义主题走 MCP 预览抛错</li>
@@ -876,10 +880,12 @@ protected void selfCheck() {
 <li><strong>修复</strong>：<code>getColor(String)</code> 全部 17 键改走实例 getter（B2）——覆写即生效，与组件绘制路径同一取值口径</li>
 <li><strong>状态</strong>：fixed（2026-11-02）</li>
 </ul>
-<h3>AI 组件族缺失</h3>
+<h3>✅（已修复）AI 组件族缺失</h3>
 <ul>
-<li><strong>需求</strong>：流式打字机文本 / chat 气泡列表 / markdown 渲染 / 模型推理状态指示器</li>
-<li><strong>状态</strong>：open（组件缺口请求，不阻塞当前项目）</li>
+<li><strong>现象</strong>：流式打字机文本 / chat 气泡列表 / markdown 渲染 / 模型推理状态指示器四件缺口，此前需自绘或引第三方依赖</li>
+<li><strong>修复</strong>：新增 AI 组件族四件（1.11.0）——<a href="../components/typewriter.md">AstTypewriter</a> / <a href="../components/markdown.md">AstMarkdown</a> / <a href="../components/chatlist.md">AstChatList</a> / <a href="../components/modelstatus.md">AstModelStatus</a>，零依赖、双主题、全状态 WCAG AA</li>
+<li><strong>新用法</strong>：<code>tw.append("分片"); tw.complete();</code> 流式上屏并停光标；<code>md.setMarkdown("# 标题\n\n正文 <strong>粗体</strong>")</code> 零依赖渲染；<code>chat.beginStreaming(); chat.appendStreaming("分片"); chat.endStreaming();</code> 流式气泡结束换装 Markdown 终渲；<code>status.setState(AstModelStatus.State.STREAMING); status.updateTokens(128);</code> 推理状态 + token 计数</li>
+<li><strong>状态</strong>：fixed（2026-11-02）</li>
 </ul>
 <p>---</p>
 <h2>反馈</h2>
@@ -2514,6 +2520,60 @@ cascader.hideCascader();                    // 收起</code></pre>
 <p>← 回上一级（游标回位该级路径项）；Enter = 激活项点击（有子展开、叶子选定——单值收起、</p>
 <p>多选勾选，走既有路径回调）。Esc 关闭（AnimatedPopup 全局栈）。键位随弹层装卸</p>
 <p>（关闭即摘、游标清空）；激活行画 focusRing 内缩环（focus-visible 同视觉语言）。</p></div>
+<div class="page" id="page_components_chatlist"><h1>ChatList 聊天气泡列表</h1>
+<p>LLM 对话的双角色气泡列表（AI 组件族 3/4）：USER 右侧主色淡底纯文本气泡、ASSISTANT 左侧 fillBase 描边气泡（markdown 终渲），组合 Typewriter（B1）实现流式打字上屏、流结束自动换装 Markdown（B2）终渲，明暗主题全量映射 token。</p>
+<h2>基本用法</h2>
+<p><code>addMessage(Role, String)</code> 追加完成态消息（任意线程可调，内部自动落 EDT）：USER 走纯文本气泡，ASSISTANT 走 markdown 终渲气泡。</p>
+<pre><code>import org.swelement.ui.AstChatList;
+import javax.swing.JPanel;
+
+JPanel content = new JPanel();
+AstChatList chat = new AstChatList();
+content.add(chat);
+
+chat.addMessage(AstChatList.Role.USER, "用三句话介绍一下流式渲染");
+chat.addMessage(AstChatList.Role.ASSISTANT, "**流式渲染**指分片到达逐段上屏。\n\n- 降低首字等待\n- 视觉反馈连续");</code></pre>
+<h2>流式回复</h2>
+<p><code>beginStreaming()</code> 追加一个空的 ASSISTANT 流式气泡（内容件为 Typewriter）；<code>appendStreaming(String)</code> 透传打字机追加（任意线程可调）；<code>endStreaming()</code> 把末气泡内容件<strong>换装</strong>为 Markdown 终渲（原文 = 流式累计文本）并重排。连续两次 <code>beginStreaming</code> 会追加两个流式气泡，分片投递末位（活跃）气泡，<code>endStreaming</code> 只换装末气泡。</p>
+<pre><code>import org.swelement.ui.AstChatList;
+import javax.swing.JPanel;
+
+JPanel content = new JPanel();
+AstChatList chat = new AstChatList();
+content.add(chat);
+
+chat.addMessage(AstChatList.Role.USER, "流式问题");
+chat.beginStreaming();                  // 空的 ASSISTANT 流式气泡（打字光标闪烁）
+chat.appendStreaming("流式分片一，");    // 任意线程可调（LLM 网络回调线程直调即可）
+chat.appendStreaming("流式分片二。");
+chat.endStreaming();                    // Typewriter -&gt; Markdown 终渲 + 重排</code></pre>
+<h2>放入滚动容器</h2>
+<p>组件实现 <code>Scrollable</code>：宽度随视口（不出现横向滚动条），高度按内容增长。放在 <code>JScrollPane</code> 中时自带<strong>贴底滚动</strong>——仅当用户原本停在底部附近（视口底距 &lt; 40px）时新内容才跟随滚动，上翻阅读不打扰。可选安装主题化滚动条（AstScrollBarUI）。</p>
+<pre><code>import org.swelement.ui.AstChatList;
+import org.swelement.ui.AstScrollBarUI;
+import javax.swing.JScrollPane;
+
+AstChatList chat = new AstChatList();
+JScrollPane scrollPane = new JScrollPane(chat);
+AstScrollBarUI.install(scrollPane);   // 可选：主题化滚动条</code></pre>
+<h2>ChatList 方法</h2>
+<table class="md-table">
+<tr><th>方法名</th><th>说明</th><th>参数</th><th>返回值</th></tr>
+<tr><td>addMessage</td><td>追加完成态消息（USER=纯文本气泡 / ASSISTANT=markdown 终渲；text 为 null 视为空串；任意线程可调）</td><td>Role, String</td><td>—</td></tr>
+<tr><td>beginStreaming</td><td>开始一轮流式：追加空 ASSISTANT 流式气泡（Typewriter）；连续调用追加多个，末位为活跃（任意线程可调）</td><td>—</td><td>—</td></tr>
+<tr><td>appendStreaming</td><td>追加流式分片（透传末位 Typewriter.append；无活跃气泡 / null / 空串为 no-op；任意线程可调）</td><td>String</td><td>—</td></tr>
+<tr><td>endStreaming</td><td>结束流式：末气泡 Typewriter 换装 Markdown 终渲并重排（无流式气泡时 no-op 不炸；任意线程可调）</td><td>—</td><td>—</td></tr>
+<tr><td>isStreaming</td><td>当前是否有活跃流式气泡</td><td>—</td><td>boolean</td></tr>
+<tr><td>getMessageCount</td><td>消息条数（含进行中的流式气泡）</td><td>—</td><td>int</td></tr>
+</table>
+<h2>设计说明</h2>
+<ul>
+<li>布局：<code>setLayout(null)</code> 自管 doLayout（同 Timeline 样板）——y 累进 + <code>Space.MD</code> 行距；USER 右对齐 / ASSISTANT 左对齐；气泡宽 = min(容器宽×0.75, 560)（0.75 与 560 为布局常量，560 系内容件 Typewriter/Markdown 同款上限口径）；气泡高 = 内容高 + 上下内边距（<code>Space.SM</code>）。</li>
+<li>高度口径：ASSISTANT 的 markdown 高度按「先 setBounds 定宽 → doLayout 透传 → 取 preferred 高」取得（Markdown 未定宽时的首选高按不折行口径，定宽后才精确）；流式/USER 纯文本按打字机同公式直算（CJK 逐字折行 + <code>\n</code> 强制分行）。</li>
+<li>USER 气泡底色（对比度裁定）：取 <code>primaryFillTint</code>（primary 淡底）——light <code>#ECF5FF</code> 对 textPrimary 实测 11.83:1；dark 半透明 α18 叠 fillBlank 不透明化后实测 13.93:1，双主题均超 WCAG AA 4.5:1（备选 fillLight 亦达标，但 primary 淡底保「user=主色系」语义）。ASSISTANT 气泡 <code>fillBase</code> 底 + <code>borderBase</code> 1px 描边。</li>
+<li>流式换装：<code>endStreaming</code> 先 <code>complete()</code> 内嵌打字机（停光标通道、触发其完成回调）再换装；换装后组件树中不再残留 Typewriter。</li>
+<li>生命周期：<code>removeNotify</code> 失效布局缓存；<code>dispose</code> 对仍在流式的内嵌打字机逐个 <code>complete()</code>（共享时钟收口，B1 侧终态门保证不复活）。</li>
+</ul></div>
 <div class="page" id="page_components_checkbox"><h1>Checkbox 多选框</h1>
 <p>一组备选项中进行多选。</p>
 <h2>基本用法</h2>
@@ -5392,6 +5452,69 @@ int spinner = loader.getSpinnerSize();      // 当前指示器外径</code></pre
 <tr><td>getOverlayAlpha</td><td>当前遮罩透明度（0.0–1.0，淡入淡出过程中间值）</td><td>无</td><td>float</td></tr>
 </table>
 <p>自检：java -ea -cp out org.swelement.ui.AstLoading</p></div>
+<div class="page" id="page_components_markdown"><h1>Markdown 渲染器</h1>
+<p>零依赖 markdown 富文本渲染（AI 组件族 2/4）：LLM 回复的常用 markdown 子集 → Swing 富文本展示，JTextPane + StyledDocument 组合实现（自动换行、可选中文本），明暗主题全量映射 token。</p>
+<h2>基本用法</h2>
+<p><code>setMarkdown(String)</code> 设置原文并渲染（任意线程可调，内部自动落 EDT）；<code>null</code> 清空。</p>
+<pre><code>import org.swelement.ui.AstMarkdown;
+import javax.swing.JPanel;
+
+JPanel content = new JPanel();
+AstMarkdown md = new AstMarkdown();
+content.add(md);
+
+md.setMarkdown("# 回答标题\n\n这是助手的回复正文，支持 **粗体** 与 *斜体*。");</code></pre>
+<h2>支持的语法子集</h2>
+<table class="md-table">
+<tr><th>语法</th><th>渲染样式</th></tr>
+<tr><td><code>#</code> ~ <code>######</code></td><td>标题：textPrimary 粗体，字号 = 基础字号 + 档（h1=+2 / h2=+1 / h3~h6=+0）</td></tr>
+<tr><td>段落</td><td>textRegular，连续行以空格合并（软换行），空行分段</td></tr>
+<tr><td><code><strong>粗</strong></code> / <code>*斜*</code></td><td>粗体 / 斜体（未配对标记按字面量保留）</td></tr>
+<tr><td>`<code> </code>行内码<code> </code>`</td><td>primary 前景 + fillLight 底、等宽字体</td></tr>
+<tr><td><code>[文字]（url）</code></td><td>primary 前景 + 下划线（v1 仅样式，无点击回调，URL 不入模型）</td></tr>
+<tr><td><code> </code>`<code>围栏</code>`<code> </code></td><td>代码块：fillLight 段落底 + 等宽字体，缩进保留，未闭合容忍</td></tr>
+<tr><td><code>-</code> / <code>*</code></td><td>无序列表：<code>• </code> 标记 + 左缩进，连续项合并为一组</td></tr>
+<tr><td><code>1.</code></td><td>有序列表：原编号标记 + 左缩进</td></tr>
+<tr><td><code>&gt;</code></td><td>引用：borderBase 左条 + 左缩进 spaceMd + textRegular</td></tr>
+<tr><td><code>---</code></td><td>分隔线：borderBase 水平线</td></tr>
+</table>
+<pre><code>import org.swelement.ui.AstMarkdown;
+import javax.swing.JPanel;
+
+JPanel content = new JPanel();
+AstMarkdown md = new AstMarkdown();
+content.add(md);
+
+md.setMarkdown("- 列表甲\n- 列表乙\n\n&gt; 引用一行\n\n---\n\n```java\nint x = 1;\n```");
+int blocks = md.getBlockCount();   // 4：无序组 / 引用 / 分隔线 / 代码块</code></pre>
+<h2>换文与清空</h2>
+<p><code>getMarkdown()</code> 取回原文（null 输入归一为空串）；<code>getBlockCount()</code> 返回顶层块数（连续列表项合并为一个组块）。</p>
+<pre><code>import org.swelement.ui.AstMarkdown;
+import javax.swing.JPanel;
+
+JPanel content = new JPanel();
+AstMarkdown md = new AstMarkdown();
+content.add(md);
+
+md.setMarkdown("# 一\n\n正文一");
+md.setMarkdown("# 二\n\n正文二\n\n- 项");   // 整体替换重渲
+md.setMarkdown(null);                        // 清空：getBlockCount()==0</code></pre>
+<h2>Markdown 方法</h2>
+<table class="md-table">
+<tr><th>方法名</th><th>说明</th><th>参数</th><th>返回值</th></tr>
+<tr><td>setMarkdown</td><td>设置 markdown 原文并重渲（null 视为空串清空；任意线程可调）</td><td>String</td><td>—</td></tr>
+<tr><td>getMarkdown</td><td>获取当前原文（线程安全读）</td><td>—</td><td>String</td></tr>
+<tr><td>getBlockCount</td><td>顶层块数（标题/段落/代码块/列表组/引用/分隔线各计一）</td><td>—</td><td>int</td></tr>
+</table>
+<h2>设计说明</h2>
+<ul>
+<li>技术路线：组合原生 <code>JTextPane</code>（只读、透明底、StyledEditorKit 默认换行），不引入自定义 EditorKit 与第三方库。</li>
+<li>解析器：块级逐行状态机（围栏/标题/列表/引用/HR/空行分组）+ 内联单遍扫描（<code>**</code> <code>*</code> `<code> </code> `<code> </code>[` 四 token，未配对按字面量保留）——MiniJson 同款手写哲学。</li>
+<li>等宽字体：主题暂无 mono token，取 JDK <code>Font.MONOSPACED</code> 常量族（非硬编码族名），字号取 fontBase 档。</li>
+<li>primary 作前景（行内码/链接）经 <code>ensureContrastMemo</code> 对所在底派生到 WCAG AA；dark 主题原生达标、逐位不变。</li>
+<li>主题热切自动全量重渲（原文重放）；<code>removeNotify()</code> 摘除主题监听（出层零开销），重挂即恢复；<code>dispose()</code> 终态后重挂不复活。</li>
+<li>v1 语法子集裁定：不做表格/图片/嵌套列表/HTML/链接点击回调（spec 2026-11-02 AI 组件族）。</li>
+</ul></div>
 <div class="page" id="page_components_masterview"><h1>MasterDetailView 主从视图</h1>
 <p>组合层（<code>org.swelement.composite</code> 包）聚合组件：左 master（<a href="table.md">AstTable</a></p>
 <p>简列表，单选）+ 右 detail（渲染器换装容器），<code>AstSplit</code> 可拖分栏——「列表选条目、</p>
@@ -5776,6 +5899,56 @@ AstMessageBox.confirm(frame, AstMessageBox.MessageBoxType.WARNING, "删除后不
 <tr><td>makeIconPanel</td><td>类型图标面板（导出 / 自定义布局复用）</td><td>MessageBoxType t</td><td>JComponent</td></tr>
 </table>
 <p>自检：java -ea -cp out org.swelement.ui.AstMessageBox</p></div>
+<div class="page" id="page_components_modelstatus"><h1>ModelStatus 模型推理状态指示器</h1>
+<p>LLM 调用生命周期的单行自绘小件（AI 组件族 4/4）：左 10px 状态区 + 右 i18n 文案，五状态全覆盖——IDLE（灰点）/ THINKING（三点弹跳）/ STREAMING（primary 实心点 + 实时统计行）/ DONE（success ✓ + 思考时长摘要）/ ERROR（danger ✗ + 重试提示）。高度随 Density 控件档联动（紧凑 24 / 默认 28 / 宽松 32）。</p>
+<h2>基本用法</h2>
+<p><code>setState(State)</code> 驱动状态机（任意线程可调，内部自动落 EDT）；<code>getState()</code> 读回当前状态；<code>setState(null)</code> 抛 IllegalArgumentException。</p>
+<pre><code>import org.swelement.ui.AstModelStatus;
+import javax.swing.JPanel;
+
+JPanel content = new JPanel();
+AstModelStatus status = new AstModelStatus();
+content.add(status);
+
+status.setState(AstModelStatus.State.THINKING);   // 思考中（三点弹跳）
+status.setState(AstModelStatus.State.STREAMING);  // 生成中（实心点 + 实时统计行）
+status.updateTokens(128);                         // token 累计数实时刷新
+status.setState(AstModelStatus.State.DONE);       // 定格终值 + 「思考 X.Xs」摘要</code></pre>
+<h2>统计行与终值定格</h2>
+<p>STREAMING 行右侧显示 <code>N tok · X.X tok/s · MM:SS</code>——计时自进入 STREAMING 起（System.nanoTime 差，500ms 周期重绘），速率为 token 数 / 流逝秒。进入 DONE 时定格统计终值并前缀 THINKING 阶段累计的思考时长摘要；DONE 后再 <code>updateTokens</code> 不改计数（终值已冻结）。进入 STREAMING 前 200ms 为预热段（只显状态标签，避免零点附近的失真速率）。</p>
+<pre><code>import org.swelement.ui.AstModelStatus;
+import javax.swing.JPanel;
+
+JPanel content = new JPanel();
+AstModelStatus status = new AstModelStatus();
+content.add(status);
+
+status.setState(AstModelStatus.State.THINKING);
+// ...模型首 token 延迟期间（约数百毫秒），状态区三点弹跳...
+status.setState(AstModelStatus.State.STREAMING);
+status.updateTokens(50);    // 分片到达即同步累计数（任意线程可调）
+status.updateTokens(210);
+status.setState(AstModelStatus.State.DONE);
+status.updateTokens(999);   // no-op：终值已定格，getTokenCount() 仍为 210
+
+status.setState(AstModelStatus.State.ERROR);  // 出错：danger ✗ + 重试提示文案</code></pre>
+<h2>ModelStatus 方法</h2>
+<table class="md-table">
+<tr><th>方法名</th><th>说明</th><th>参数</th><th>返回值</th></tr>
+<tr><td>setState</td><td>切换推理状态（null 抛 IAE；同态重设幂等 no-op；任意线程可调）。THINKING 起算思考时长、STREAMING 起算计时并清零计数、DONE 定格统计终值、IDLE 全复位</td><td>State</td><td>—</td></tr>
+<tr><td>getState</td><td>当前状态（线程安全读）</td><td>—</td><td>State</td></tr>
+<tr><td>updateTokens</td><td>同步 token 累计数（仅 STREAMING 态生效；DONE/其他态 no-op；负数按 0；任意线程可调）</td><td>int</td><td>—</td></tr>
+<tr><td>getTokenCount</td><td>当前 token 累计数（线程安全读；DONE 后为定格终值）</td><td>—</td><td>int</td></tr>
+</table>
+<h2>设计说明</h2>
+<ul>
+<li>状态枚举：<code>State { IDLE, THINKING, STREAMING, DONE, ERROR }</code>——单轮生命周期 IDLE→THINKING→STREAMING→DONE/ERROR；DONE/ERROR 后重新 setState(STREAMING) 即开始新一轮（计数与计时清零）。</li>
+<li>高度：<code>getControlHeight(SizeTier.SMALL)</code>——紧凑 24 / 默认 28 / 宽松 32（Density 档位唯一来源），与单行件同口径；宽度 = 状态区 10px + spaceSm + 当前行文案宽 + spaceSm 尾垫。</li>
+<li>动画：THINKING 三点由 Animator 单通道 0..1 循环驱动（1200ms 周期，相位 0/1/3、2/3 错开，竖直正弦偏移）；<code>Animator.isAnimationsEnabled()==false</code> 时取中位静态代表帧，但 STREAMING 计时照走（计时不属动画）。</li>
+<li>对比度：IDLE/THINKING/STREAMING 文案 textRegular@fillBlank；DONE 文案用 AA 深化 success（纯 success 对白底仅 2.16:1，经 ensureContrastMemo 推进到 ≥4.5:1，派生口径同 Theme.getDangerText()）；ERROR 文案用 dangerText。左区点/勾/叉为伴随文字的装饰性图形（状态语义由 AA 达标文字承载）。</li>
+<li>生命周期：removeNotify 停弹跳通道与计时器；addNotify 按当前状态恢复（计时基于绝对时刻，恢复即续走）；dispose 终态门——dispose 后重挂/复调不得复活通道（B1 教训）。</li>
+<li>i18n：<code>model.status.idle/thinking/streaming/done/error/thought/stats</code> 七键（基础包 zh + en + zh_CN + AstMessages.DEFAULTS 四源同步），语言切换经基类默认钩自动重绘。</li>
+</ul></div>
 <div class="page" id="page_components_notification"><h1>Notification 通知</h1>
 <p>出现在页面四角的轻量通知，用于异步操作结果的反馈。不阻断后台操作，默认 4.5 秒后自动关闭，也可手动关闭。</p>
 <h2>基本用法</h2>
@@ -9195,6 +9368,67 @@ cb.doClick();   // 点击循环推进：INDETERMINATE → SELECTED（鼠标/Spac
 <tr><td><code>doClick()</code></td><td>程序推进循环</td></tr>
 </table>
 <p>自检：<code>java -ea -cp out org.swelement.ui.AstTriStateCheckBox</code></p></div>
+<div class="page" id="page_components_typewriter"><h1>Typewriter 流式打字机</h1>
+<p>LLM 流式回复上屏的文本组件（AI 组件族 1/4）：分片追加、CJK 自动折行、流式态末行打字光标（方波闪烁）、完成回调。</p>
+<h2>基本用法</h2>
+<p><code>append(String)</code> 追加分片（任意线程可调，内部自动落 EDT），流结束后调 <code>complete()</code> 收尾——停光标并触发完成回调。</p>
+<pre><code>import org.swelement.ui.AstTypewriter;
+import javax.swing.JPanel;
+
+JPanel content = new JPanel();
+AstTypewriter tw = new AstTypewriter();
+content.add(tw);
+
+tw.append("你好，");
+tw.append("我是流式回复的助手。");
+tw.complete();   // 流结束：停光标 + 触发完成回调</code></pre>
+<h2>流式回调</h2>
+<p><code>addCompletionListener(Runnable)</code> 注册完成回调（弱引用持有，<code>complete()</code> 状态迁移时触发一次，幂等 <code>complete</code> 不重复触发）。</p>
+<pre><code>import org.swelement.ui.AstTypewriter;
+import javax.swing.JPanel;
+
+JPanel content = new JPanel();
+AstTypewriter tw = new AstTypewriter();
+content.add(tw);
+tw.addCompletionListener(new Runnable() {
+    public void run() {
+        System.out.println("流式完成: " + tw.getText());
+    }
+});
+tw.append("回答分片 1");
+tw.append("回答分片 2");
+tw.complete();</code></pre>
+<h2>关闭打字光标</h2>
+<p>流式态默认在末行尾部绘制 2px 闪烁竖线；<code>setTypingCaretEnabled(false)</code> 可关闭（如截图/无闪烁场景）。全局动画禁用（<code>Animator.setAnimationsEnabled(false)</code>）时光标自动常显。</p>
+<pre><code>import org.swelement.ui.AstTypewriter;
+import javax.swing.JPanel;
+
+JPanel content = new JPanel();
+AstTypewriter tw = new AstTypewriter();
+tw.setTypingCaretEnabled(false);   // 不画打字光标
+content.add(tw);
+tw.append("无光标的流式文本");
+tw.complete();</code></pre>
+<h2>Typewriter 方法</h2>
+<table class="md-table">
+<tr><th>方法名</th><th>说明</th><th>参数</th><th>返回值</th></tr>
+<tr><td>append</td><td>追加一个流式分片（null/空串为 no-op；首次有效追加进入流式态；任意线程可调）</td><td>String</td><td>—</td></tr>
+<tr><td>complete</td><td>结束流式态（幂等；状态迁移时停光标并触发完成回调一次；任意线程可调）</td><td>—</td><td>—</td></tr>
+<tr><td>isStreaming</td><td>当前是否流式态</td><td>—</td><td>boolean</td></tr>
+<tr><td>setText</td><td>整体替换文本并复位为非流式（null 视为空串；不触发完成回调）</td><td>String</td><td>—</td></tr>
+<tr><td>getText</td><td>获取当前全量文本（线程安全）</td><td>—</td><td>String</td></tr>
+<tr><td>addCompletionListener</td><td>注册完成回调（弱引用，null 忽略）</td><td>Runnable</td><td>—</td></tr>
+<tr><td>removeCompletionListener</td><td>摘除完成回调（幂等）</td><td>Runnable</td><td>—</td></tr>
+<tr><td>setTypingCaretEnabled</td><td>打字光标开关（默认开）</td><td>boolean</td><td>—</td></tr>
+<tr><td>isTypingCaretEnabled</td><td>查询打字光标开关</td><td>—</td><td>boolean</td></tr>
+</table>
+<h2>设计说明</h2>
+<ul>
+<li>折行：CJK 逐字折行（同 Timeline 描述折行），支持 <code>\n</code> 强制分行，无行数上限——流式回复不截断信息。</li>
+<li>颜色/间距全走主题 token：正文与光标 <code>textPrimary</code>、底 <code>fillBlank</code>、内边距 <code>spaceSm</code>，明暗主题自适应。</li>
+<li>首选宽 440（同 Timeline 惯例）；放入容器后按实际宽度折行。</li>
+<li><code>removeNotify()</code> 自动停闪烁通道，出显示层级零 CPU。</li>
+</ul></div>
 <div class="page" id="page_components_upload"><h1>Upload 附件上传面板</h1>
 <p>V2 备忘池销账新增：附件上传列表面板——选文件/拖入 → 队列（名称+大小+进度+状态）→</p>
 <p>传输进度与终态 → 移除/重试。组件只负责<strong>队列 UI 与状态机</strong>；真实传输由业务实现</p>

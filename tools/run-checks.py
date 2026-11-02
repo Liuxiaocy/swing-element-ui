@@ -247,6 +247,14 @@ def ensure_resources():
         shutil.copy2(f, dst)
 
 
+def ensure_mcp_classes():
+    """镜像 run-checks.bat:867 的 `if not exist mcp-server\\classes mkdir` 守卫——
+    py 解析只取 "%JAVAC%"/"%JRUN%" 行，该 mkdir 行不在清单内不会被执行；JDK8 javac
+    不自动建 -d 目录（同 cmd_junit 的 out-test 教训），worktree/新克隆无此目录时
+    McpServer javac 项必红（台账挂账项，2026-11-02 修复）。"""
+    os.makedirs(os.path.join(ROOT, "mcp-server", "classes"), exist_ok=True)
+
+
 def main():
     mode = "bat"
     if "--single" in sys.argv: mode = "single"
@@ -302,6 +310,7 @@ def main():
                 sys.exit(first_fail_rc)  # 透传子进程退出码（自检断言失败 = 1）
         if mode in ("bat", "all"):
             cmds = parse_bat_commands()
+            ensure_mcp_classes()  # 解析后、执行前：镜像 bat:867 mkdir 守卫（见函数注释）
             print("bat 清单命令 %d 条" % len(cmds))
             if limit: cmds = cmds[:limit]
             skip = PLATFORM_SKIPS.get(sys.platform) or {}

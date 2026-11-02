@@ -33,7 +33,7 @@
 
 ## 实战已知问题与 Workaround
 
-以下来自 swing-project-hub 真实项目反馈。**2026-11 批次已修复 6 项**（标注 ✅ 并给出新用法）：
+以下来自 swing-project-hub 真实项目反馈。**2026-11 批次已修复 7 项**（标注 ✅ 并给出新用法）：
 
 ### ✅（已修复）自定义主题无法通过 MCP 预览
 - **现象**：MCP `theme_tokens` 硬编码仅接受 `light|dark`，自定义主题走 MCP 预览抛错
@@ -70,9 +70,11 @@
 - **修复**：`getColor(String)` 全部 17 键改走实例 getter（B2）——覆写即生效，与组件绘制路径同一取值口径
 - **状态**：fixed（2026-11-02）
 
-### AI 组件族缺失
-- **需求**：流式打字机文本 / chat 气泡列表 / markdown 渲染 / 模型推理状态指示器
-- **状态**：open（组件缺口请求，不阻塞当前项目）
+### ✅（已修复）AI 组件族缺失
+- **现象**：流式打字机文本 / chat 气泡列表 / markdown 渲染 / 模型推理状态指示器四件缺口，此前需自绘或引第三方依赖
+- **修复**：新增 AI 组件族四件（1.11.0）——[AstTypewriter](../components/typewriter.md) / [AstMarkdown](../components/markdown.md) / [AstChatList](../components/chatlist.md) / [AstModelStatus](../components/modelstatus.md)，零依赖、双主题、全状态 WCAG AA
+- **新用法**：`tw.append("分片"); tw.complete();` 流式上屏并停光标；`md.setMarkdown("# 标题\n\n正文 **粗体**")` 零依赖渲染；`chat.beginStreaming(); chat.appendStreaming("分片"); chat.endStreaming();` 流式气泡结束换装 Markdown 终渲；`status.setState(AstModelStatus.State.STREAMING); status.updateTokens(128);` 推理状态 + token 计数
+- **状态**：fixed（2026-11-02）
 
 ---
 
