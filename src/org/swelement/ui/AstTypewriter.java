@@ -268,9 +268,14 @@ public class AstTypewriter extends AstDisplayComponent {
 
     /**
      * 起光标闪烁通道（流式 + 光标开 + 动画启用时；已在跑则不重起）。
+     * <p>含 dispose 终态门（B1 复审 Important）：已销毁组件经重挂（addNotify）或
+     * 后续分片（append）都不得复活通道——否则共享时钟永久空转 + repaint churn；
+     * 文本缓冲/流式标记等 Swing 本地语义不受影响（V1 口径：dispose 是资源收口
+     * 而非对象失效）。</p>
      */
     private void startCaretLoop() {
-        if (streaming && caretEnabled && Animator.isAnimationsEnabled() && !caretLoop.isRunning()) {
+        if (!isDisposed() && streaming && caretEnabled
+                && Animator.isAnimationsEnabled() && !caretLoop.isRunning()) {
             caretLoop.goLoop(CARET_BLINK_CYCLE_MS);
         }
     }
@@ -489,7 +494,8 @@ public class AstTypewriter extends AstDisplayComponent {
     /**
      * 自检：brief 断言清单 ①-⑧ 全量（基础态/流式/完成回调/空分片/线程安全/
      * preferred 折行/离屏绘制+对比度/动画禁用），另附 ⑨ 光标方波绘制级断言、
-     * ⑩ removeNotify 停通道与 ⑪ 停通道后恢复（B1 审查 Important）。
+     * ⑩ removeNotify 停通道、⑪ 停通道后恢复（B1 审查 Important）与
+     * ⑫ dispose 终态门（B1 复审 Important）。
      */
     @Override
     protected void selfCheck() {
@@ -743,6 +749,30 @@ public class AstTypewriter extends AstDisplayComponent {
                                 assert t11b.caretLoop.isRunning()
                                         : "⑪ 重挂（addNotify）应即时恢复光标通道";
                                 t11b.complete();
+                            }
+                        });
+
+                        // ⑫ dispose 终态门（B1 复审 Important）：
+                        //    流式中 dispose → 重挂/后续分片都不得复活光标通道（共享时钟不得空转）
+                        runGroup(failures, "⑫ dispose 终态门", new Runnable() {
+                            public void run() {
+                                if (!Animator.isAnimationsEnabled()) return;
+                                AstTypewriter t12 = new AstTypewriter();
+                                t12.append("流式");
+                                assert t12.caretLoop.isRunning() : "⑫ 前提：流式中通道运行";
+                                t12.dispose();
+                                assert t12.isDisposed() : "⑫ 前提：已 dispose";
+                                assert !t12.caretLoop.isRunning() : "⑫ 前提：dispose（onDispose）应停通道";
+                                t12.addNotify();   // 重挂：基类 disposed 拦截广播重挂；通道不得复活
+                                assert !t12.caretLoop.isRunning()
+                                        : "⑫ dispose 后重挂不得复活光标通道";
+                                t12.append("分片");   // 同族路径：后续分片也不得复活
+                                assert !t12.caretLoop.isRunning()
+                                        : "⑫ dispose 后 append 不得复活光标通道";
+                                // Swing 本地语义不受终态影响（V1 口径：dispose 是资源收口而非对象失效）
+                                assert t12.isStreaming() && "流式分片".equals(t12.getText())
+                                        : "⑫ dispose 后文本追加语义应照常（不抛不失效）";
+                                t12.complete();   // 收尾（幂等；通道本就未运行）
                             }
                         });
                     } catch (Throwable t) {
