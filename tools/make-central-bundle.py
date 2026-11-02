@@ -7,8 +7,10 @@
   central-publishing-maven-plugin 曾把 .locks 打进 bundle 导致校验拒绝——
   手动路径（javac/jar/javadoc + gpg + Python zipfile）是已验证的可靠回退。
 
-产出 dist/central-bundle.zip，内部结构（D25 教训 4：直根，无任何前缀目录）：
-    io/github/Liuxiaocy/swing-element-ui/<VER>/
+产出 dist/central-bundle.zip，内部结构（D25 教训 4：直根，无任何前缀目录；
+路径前缀由 pom groupId 运行时派生——D26：portal 将 GitHub 命名空间规范为
+全小写，当前为 io/github/liuxiaocy/）：
+    <groupId 点换斜杠>/swing-element-ui/<VER>/
         swing-element-ui-<VER>.jar            （主件，由 package-jar.bat 预先产出）
         swing-element-ui-<VER>-sources.jar    （本脚本产出）
         swing-element-ui-<VER>-javadoc.jar    （本脚本产出）
@@ -42,7 +44,9 @@ import sys
 import zipfile
 
 # ---- 常量 -------------------------------------------------------------
-GROUP_PATH = "io/github/Liuxiaocy/swing-element-ui"   # groupId io.github.Liuxiaocy
+# GROUP_PATH 不再硬编码（D26 教训：portal 将 GitHub 命名空间规范为全小写，
+# 硬编码 io/github/Liuxiaocy 与已验证命名空间 io.github.liuxiaocy 不一致致校验拒绝）
+# ——运行时从 pom.xml groupId 派生（见 parse_group_id）。
 ARTIFACT = "swing-element-ui"
 EXCLUDE_SUBSTRINGS = ("src/test/java", "src/org/swelement/demo", "src/org/swelement/agent")
 JAVA8_BIN = r"C:\Program Files\Java\jdk1.8.0_311\bin"  # 与 package-jar.bat 同一 JDK
@@ -68,11 +72,34 @@ def parse_version(pom_path):
     依赖/插件版本缩进更深不匹配）；bat 的 for /f 循环后写覆盖 → 取最后一个匹配。"""
     ver = None
     with open(pom_path, "r", encoding="utf-8") as fh:
-        for line in fh:
+        for line in pom_lines_until_dependencies(pom_path):
             m = re.match(r"^    <version>([^<]+)</version>", line)
             if m:
                 ver = m.group(1).strip()
     return ver
+
+
+def parse_group_id(pom_path):
+    """取行首恰好 4 空格缩进的首个 <groupId> 行（工程 groupId；依赖/插件的
+    groupId 缩进更深不匹配）。D26：bundle 路径由它派生——portal 将 GitHub
+    命名空间规范为全小写（io.github.liuxiaocy），pom groupId 必须与已验证
+    命名空间完全一致，本函数杜绝脚本侧硬编码漂移。"""
+    with open(pom_path, "r", encoding="utf-8") as fh:
+        for line in fh:
+            m = re.match(r"^    <groupId>([^<]+)</groupId>", line)
+            if m:
+                return m.group(1).strip()
+    return None
+
+
+def pom_lines_until_dependencies(pom_path):
+    """pom 头部工程坐标区行迭代器（到 <dependencies> 截止）——工程
+    <groupId>/<version> 只出现在该区，供 parse_* 双函数共用。"""
+    with open(pom_path, "r", encoding="utf-8") as fh:
+        for line in fh:
+            if "<dependencies>" in line:
+                return
+            yield line
 
 
 def collect_sources():
@@ -130,11 +157,17 @@ def main():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     os.chdir(root)  # 一律仓库根执行，相对路径口径与 package-jar.bat 对齐
 
-    # ---- 1) VER 解析 --------------------------------------------------
+    # ---- 1) VER + GROUP_PATH 解析（均出自 pom，杜绝硬编码漂移） --------
     ver = parse_version("pom.xml")
     if not ver:
         fail("cannot parse version from pom.xml (4-space <version> line)", 2)
     print("Bundle version: " + ver)
+
+    group_id = parse_group_id("pom.xml")
+    if not group_id:
+        fail("cannot parse groupId from pom.xml (4-space <groupId> line)", 2)
+    group_path = group_id.replace(".", "/")
+    print("Bundle groupId:  " + group_id + "  ->  path " + group_path)
 
     main_jar = os.path.join("dist", "%s-%s.jar" % (ARTIFACT, ver))
     sources_jar = os.path.join("dist", "%s-%s-sources.jar" % (ARTIFACT, ver))
@@ -218,11 +251,11 @@ def main():
     for art in main_artifacts:
         write_checksum(art)
 
-    # ---- 8) zipfile 打包：GROUP_PATH/<VER>/ 直根，无前缀（D25 教训 4） --
+    # ---- 8) zipfile 打包：<groupId 路径>/<VER>/ 直根，无前缀（D25 教训 4） --
     bundle = os.path.join("dist", "central-bundle.zip")
     if os.path.isfile(bundle):
         os.remove(bundle)
-    prefix = "%s/%s/" % (GROUP_PATH, ver)
+    prefix = "%s/%s/" % (group_path, ver)
     entries = []
     for art in main_artifacts:
         entries.append((art, prefix + os.path.basename(art)))

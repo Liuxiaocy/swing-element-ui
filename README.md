@@ -6,7 +6,7 @@
 
  JDK 8 · 零依赖 · 130 组件 · Maven Central
 
-[![Maven Central](https://img.shields.io/maven-central/v/io.github.Liuxiaocy/swing-element-ui.svg?label=Maven%20Central)](https://central.sonatype.com/artifact/io.github.Liuxiaocy/swing-element-ui)
+[![Maven Central](https://img.shields.io/maven-central/v/io.github.liuxiaocy/swing-element-ui.svg?label=Maven%20Central)](https://central.sonatype.com/artifact/io.github.liuxiaocy/swing-element-ui)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![JDK](https://img.shields.io/badge/JDK-8%2B-orange.svg)](pom.xml)
 [![Tests](https://img.shields.io/badge/Gate-Passing-brightgreen.svg)](.github/workflows/ci.yml)
@@ -49,7 +49,7 @@
 
 ```xml
 <dependency>
-    <groupId>io.github.Liuxiaocy</groupId>
+    <groupId>io.github.liuxiaocy</groupId>
     <artifactId>swing-element-ui</artifactId>
     <version>1.11.0</version>
 </dependency>

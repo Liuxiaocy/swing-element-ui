@@ -9,7 +9,7 @@
          Java 包名 org.swelement.* 不随 groupId 变（包名≠坐标，Central 常见惯例）；
          Automatic-Module-Name 维持 org.swelement（模块名稳定，避免 module-path 消费方破坏）。
          Sonatype 对 GitHub 用户名的匹配大小写不敏感；若校验口径从严需小写，此处一行翻转。 -->
-    <groupId>io.github.Liuxiaocy</groupId>
+    <groupId>io.github.liuxiaocy</groupId>
     <artifactId>swing-element-ui</artifactId>
     <version>1.11.0</version>
     <packaging>jar</packaging>

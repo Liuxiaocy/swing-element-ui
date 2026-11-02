@@ -252,3 +252,5 @@ U1 命名空间一并切回。
 **修复路径**：①portal 关联 GitHub 账号 Liuxiaocy → ②Namespaces 验证 `io.github.Liuxiaocy`（若 GitHub 规范大小写不同则 pom/README/CHANGELOG 坐标同步改）→ ③`package-jar.bat` + `tools/make-central-bundle.py`（口令走 `CENTRAL_GPG_PASSPHRASE` 环境变量）出 1.11.0 签名 bundle → ④上传 → **显式点 Publish** → ⑤curl repo1 验证 200。
 
 **同批就绪物**：`tools/make-central-bundle.py`（D25 手动路径固化：直根结构/无 .locks/校验和/--skip-sign 本地验证模式；1.10.0 已本地验证 12 件结构）。A1 首发口令 `--passphrase-fd 0` + `--batch` 加固项约定在首次真实签名时一并验证后固化。
+
+**D26 补记（同日）**：用户以 GitHub SSO（Liuxiaocy）登录 portal，Namespaces 页显示已授权命名空间为 **io.github.liuxiaocy（全小写）**——portal 将 GitHub 用户名规范为小写后授权。裁定：pom groupId 及全部坐标引用改小写（1.11.0 发布前修正，无已发布版本需迁移）；make-central-bundle.py 的 GROUP_PATH 硬编码改为 pom groupId 运行时派生（同类漂移一次性根除）。

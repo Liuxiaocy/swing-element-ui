@@ -15,7 +15,8 @@
 
 - **feat(demo): AI 组件族四件 Showcase 演示页（129→133 面板）**：Typewriter/Markdown/ChatList/ModelStatus 四页入 Showcase 分区（Feedback/Other/Data），EXPECTED_COMPONENTS 与渲染冒烟门禁同步 129→133；demo i18n 键三包 + AstMessages.DEFAULTS 四源同步；components.json 目录 139 组件。
 
-- **build(central): make-central-bundle.py bundle 构建器（D25 手动路径固化）**：Maven Central 手动发布 bundle 构建器——产出 `dist/central-bundle.zip` 直根结构 `io/github/Liuxiaocy/swing-element-ui/<VER>/`（主件 + sources + javadoc + pom，每主件 .asc/.md5/.sha1；`--skip-sign` 本地结构验证 12 件）。源清单口径与 package-jar.bat 完全一致（排除 demo/agent/test）；前置条件缺一清晰报错退出码 2 不交互阻塞（GnuPG 2.4.x + central-publishing .locks 双教训的可靠回退路径）。**bundle 构建器就绪，Central 发布待用户网关**（portal 上传 → Publish → curl 验证 200 属人工步骤）。
+- **fix(pom): D26 命名空间大小写修正——groupId `io.github.Liuxiaocy` → `io.github.liuxiaocy`**：portal 将 GitHub 命名空间规范为全小写（用户 GitHub 登录 Liuxiaocy 的已验证命名空间为 io.github.liuxiaocy），大写坐标永不通过校验（10-28 首发失败的真正根因）。pom/README 徽章与坐标/make-central-bundle.py（GROUP_PATH 改为 pom groupId 运行时派生，杜绝硬编码漂移类 bug）三处同步；Java 包名 org.swelement.* 与 Automatic-Module-Name 不受影响（包名≠坐标）。1.11.0 发布前修正，零迁移成本。
+- **build(central): make-central-bundle.py bundle 构建器（D25 手动路径固化）**：Maven Central 手动发布 bundle 构建器——产出 `dist/central-bundle.zip` 直根结构 `io/github/liuxiaocy/swing-element-ui/<VER>/`（主件 + sources + javadoc + pom，每主件 .asc/.md5/.sha1；`--skip-sign` 本地结构验证 12 件）。源清单口径与 package-jar.bat 完全一致（排除 demo/agent/test）；前置条件缺一清晰报错退出码 2 不交互阻塞（GnuPG 2.4.x + central-publishing .locks 双教训的可靠回退路径）。**bundle 构建器就绪，Central 发布待用户网关**（portal 上传 → Publish → curl 验证 200 属人工步骤）。
 
 - **fix(core,ui,agent): swing-project-hub 反馈批次——8 项实战问题 6 修 + 2 缺口本版收口**（feedback.md 2026-11-02）：
   - **B2 `ElementDarkTheme.getColor(String)` 与实例 getter 脱钩**：17 键全部从静态常量改走实例 getter（`getPrimary()` 等）——继承覆写 getter 后 `getColor("primary")` 返回覆写值，与组件绘制路径同口径（实测全库组件本就走实例 getter，第三方键消费方不再踩坑）。
