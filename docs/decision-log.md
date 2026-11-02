@@ -244,3 +244,11 @@ U1 命名空间一并切回。
 2. maven-gpg-plugin 3.2.4 在 Windows 上与 GnuPG 2.4.x 有兼容问题（Exit code 2 持续，即使 loopback 已配）——**手动签名是可靠回退**：`gpg --detach-sign --armor --pinentry-mode loopback --passphrase <pwd>` + Python zipfile 打正确路径；
 3. central-publishing-maven-plugin 0.6.0 的 `.locks` 目录被打入 bundle 导致 Central 校验拒绝——0.12.0 可能已修，但手动路径更可靠；
 4. bundle 路径必须**不含前缀目录**——`io/github/...` 直起，不能有 `manual-deploy/io/...`。
+
+### D26 · Central 命名空间验证失败诊断（2026-11-02）🔍 进行中
+
+**诊断结论**（用户 portal 查证）：10-28 的 1.9.1 bundle 校验失败根因 = **`Namespace 'io.github.Liuxiaocy' is not allowed`**——portal 账号未验证该命名空间。`io.github.<用户名>` 命名空间绑定 GitHub 身份：须以该 GitHub 账号 SSO 登录 portal（或 Account → Linked Accounts 关联），再在 Namespaces 页 Add + Verify；GitHub 用户名**大小写须与规范形式完全一致**（pom groupId 亦须随之）。
+
+**修复路径**：①portal 关联 GitHub 账号 Liuxiaocy → ②Namespaces 验证 `io.github.Liuxiaocy`（若 GitHub 规范大小写不同则 pom/README/CHANGELOG 坐标同步改）→ ③`package-jar.bat` + `tools/make-central-bundle.py`（口令走 `CENTRAL_GPG_PASSPHRASE` 环境变量）出 1.11.0 签名 bundle → ④上传 → **显式点 Publish** → ⑤curl repo1 验证 200。
+
+**同批就绪物**：`tools/make-central-bundle.py`（D25 手动路径固化：直根结构/无 .locks/校验和/--skip-sign 本地验证模式；1.10.0 已本地验证 12 件结构）。A1 首发口令 `--passphrase-fd 0` + `--batch` 加固项约定在首次真实签名时一并验证后固化。
