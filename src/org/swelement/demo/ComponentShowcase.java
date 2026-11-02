@@ -249,7 +249,7 @@ public class ComponentShowcase {
     /** 注册表条目数下限（验收硬指标：≥ ui 包公开组件数）。 */
     static final int MIN_REGISTRY = 101;
 
-    /** 覆盖核对清单：ui 包全部公开组件（101 项 = 81 widget + 20 图表）。 */
+    /** 覆盖核对清单：ui 包全部公开组件（105 项 = 85 widget + 20 图表）。 */
     static final String[] EXPECTED_COMPONENTS = { "AstStatistic",
             // 基础组件
             "AstButton", "AstIcon", "AstStyledLabel", "AstEllipsis", "AstTag", "AstDivider", "AstCard",
@@ -268,6 +268,8 @@ public class ComponentShowcase {
             "AstDescriptions", "AstUpload", "AstListPage",
             // 数据展示（MES 扩展批二十六：条码 / 批二十七：二维码）
             "AstBarcode", "AstQrCode", "AstImage",
+            // 数据展示（AI 组件族 B5：markdown 渲染）
+            "AstMarkdown",
             // 其他（批三十二：水印 / 批三十九：新手引导）
             "AstWatermark", "AstTour",
             // 反馈
@@ -276,6 +278,8 @@ public class ComponentShowcase {
             "AstRichTooltip",
             // 反馈（MES 扩展批：报警面板）
             "AstAlarmPanel",
+            // 反馈（AI 组件族 B5：流式打字机 / 模型推理状态）
+            "AstTypewriter", "AstModelStatus",
             // 导航
             "AstMenu", "AstTabs", "AstBreadcrumb", "AstAnchor", "AstAffix", "AstPagination", "AstDropdown",
             "AstSplitButton", "AstSteps", "AstSegmented",
@@ -283,6 +287,8 @@ public class ComponentShowcase {
             "AstContextMenu", "AstWizard",
             // 其他
             "AstEmpty", "AstCloseButton", "AstFloatButton", "AstBacktop",
+            // 其他（AI 组件族 B5：聊天气泡列表）
+            "AstChatList",
             // 图表组件（数据可视化 V4-V7；暗色图表批 T3 入册）
             "AstBarChart", "AstLineChart", "AstPieChart", "AstScatterChart", "AstRadarChart",
             "AstBoxPlotChart", "AstCandlestickChart", "AstWaterfallChart", "AstFunnel", "AstGauge", "AstBulletChart",
@@ -634,13 +640,17 @@ public class ComponentShowcase {
 
     /** 切换中央内容区到指定导航键。 */
     private static void navigate(String key) {
-        // 离页全局熄火：三个循环演示定时器（设备监控 800ms / 追溯回显 150ms / 折线实时
-        // 100ms）原本只「进页停旧」，离开页面后继续对已脱离层级的组件轮询且经 TimerQueue
-        // 强引用旧页面组件树不可 GC——导航切换时统一停表（null 安全，幂等；目标页构建
-        // 时自行重建自身定时器）
+        // 离页全局熄火：循环演示定时器/Worker（设备监控 800ms / 追溯回显 150ms / 折线实时
+        // 100ms / 打字机流式 200ms / 聊天流式回复 300ms / ModelStatus 模拟推理 Worker）
+        // 原本只「进页停旧」，离开页面后继续对已脱离层级的组件轮询且经 TimerQueue 强引用
+        // 旧页面组件树不可 GC——导航切换时统一停表（null 安全，幂等；目标页构建时自行
+        // 重建自身定时器）
         stopDeviceMonitorTimer();
         stopTraceEchoTimer();
         stopLineRealtimeTimer();
+        stopTypewriterDemoTimer();
+        stopChatStreamTimer();
+        stopModelStatusWorker();
         currentKey = key;
         ExampleEntry e = HOME_KEY.equals(key) ? null : findEntry(key);
         JComponent content = e == null ? buildOverview() : buildSection(e);
@@ -704,9 +714,13 @@ public class ComponentShowcase {
         p.add(path);
         // 离开当前详情页先停实时定时器（审查 Minor ①）：Line 实时开关开启时导航到其他
         // 组件页，被替换的图表会以 10Hz 永久追加——空安全停止，非 Line 页为 no-op。
-        // Carousel 自动轮播同理（审查 R1）：整页重建不停表则旧实例 Timer 泄漏累积
+        // Carousel 自动轮播同理（审查 R1）：整页重建不停表则旧实例 Timer 泄漏累积；
+        // AI 组件族 B5 三件同口径（打字机/聊天定时器 + ModelStatus Worker）
         stopLineRealtimeTimer();
         stopCarouselAutoplay();
+        stopTypewriterDemoTimer();
+        stopChatStreamTimer();
+        stopModelStatusWorker();
         JComponent demo = e.factory.get();
         demo.setAlignmentX(Component.LEFT_ALIGNMENT);
         p.add(demo);
@@ -977,6 +991,9 @@ public class ComponentShowcase {
                             {"AstHandoverLog", "交接班"}, {"AstHandoverLog", "待办"},
                             // 组合层批十九（2026-10-06）：来料检验 Entry 关键词可检出
                             {"AstIqcCard", "来料检验"}, {"AstIqcCard", "让步"},
+                            // AI 组件族 B5（2026-11-02）：四组件 Entry 关键词可检出
+                            {"AstTypewriter", "打字"}, {"AstMarkdown", "渲染"},
+                            {"AstChatList", "气泡"}, {"AstModelStatus", "推理"},
                     };
                     for (String[] hit : newEntryHits) {
                         ExampleEntry ne = findEntry(hit[0]);
@@ -1027,6 +1044,14 @@ public class ComponentShowcase {
                     assert navPositions.containsKey("AstHandoverLog") : "搜索「交接班」应命中 AstHandoverLog（聚合组件分类）";
                     buildMenu("来料检验");
                     assert navPositions.containsKey("AstIqcCard") : "搜索「来料检验」应命中 AstIqcCard（聚合组件分类）";
+                    buildMenu("打字机");
+                    assert navPositions.containsKey("AstTypewriter") : "搜索「打字机」应命中 AstTypewriter（反馈分类，AI 组件族 B5）";
+                    buildMenu("Markdown");
+                    assert navPositions.containsKey("AstMarkdown") : "搜索「Markdown」应命中 AstMarkdown（数据展示分类，AI 组件族 B5）";
+                    buildMenu("聊天气泡");
+                    assert navPositions.containsKey("AstChatList") : "搜索「聊天气泡」应命中 AstChatList（其他分类，AI 组件族 B5）";
+                    buildMenu("推理状态");
+                    assert navPositions.containsKey("AstModelStatus") : "搜索「推理状态」应命中 AstModelStatus（反馈分类，AI 组件族 B5）";
                     buildMenu("");                         // 恢复全量导航键（⑤ 重建菜单会再次覆盖）
 
                     // ---- ② 根骨架 + 宿主窗口（ProgressOverlay 需要 JLayeredPane 祖先）----

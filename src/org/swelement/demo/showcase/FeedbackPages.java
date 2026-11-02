@@ -112,6 +112,7 @@ import org.swelement.ui.AstLoading;
 import org.swelement.ui.AstMenu;
 import org.swelement.ui.AstMessage;
 import org.swelement.ui.AstMessageBox;
+import org.swelement.ui.AstModelStatus;
 import org.swelement.ui.AstNotification;
 import org.swelement.ui.AstPagination;
 import org.swelement.ui.AstPanel;
@@ -158,6 +159,7 @@ import org.swelement.ui.AstTooltip;
 import org.swelement.ui.AstTransfer;
 import org.swelement.ui.AstTree;
 import org.swelement.ui.AstTreeSelect;
+import org.swelement.ui.AstTypewriter;
 import org.swelement.ui.AstUpload;
 import org.swelement.ui.AstTreemap;
 import org.swelement.ui.AstTriStateCheckBox;
@@ -232,6 +234,12 @@ public final class FeedbackPages {
         // 反馈 MES 扩展批：报警面板（车间报警墙）
         reg(CAT_FEEDBACK, "AstAlarmPanel", AstMessages.get("demo.component.alarm-panel"), AstMessages.get("demo.keywords.alarm-panel"),
                 new Supplier<JComponent>() { public JComponent get() { return demoAlarmPanel(); } });
+        // AI 组件族 B5（2026-11-02）：流式打字机 / 模型推理状态——LLM 流式反馈上屏与
+        // 推理周期状态指示，语义归反馈分类（过程反馈/状态回显）
+        reg(CAT_FEEDBACK, "AstTypewriter", AstMessages.get("demo.component.typewriter"), AstMessages.get("demo.keywords.typewriter"),
+                new Supplier<JComponent>() { public JComponent get() { return demoTypewriter(); } });
+        reg(CAT_FEEDBACK, "AstModelStatus", AstMessages.get("demo.component.model-status"), AstMessages.get("demo.keywords.model-status"),
+                new Supplier<JComponent>() { public JComponent get() { return demoModelStatus(); } });
     }
 
     // ==================== 示例工厂（每组件一个，展示核心状态） ====================
@@ -992,5 +1000,146 @@ public final class FeedbackPages {
         } catch (Exception e) {
             throw new IllegalStateException("AstRichTooltip.TooltipPanel 反射构建失败", e);
         }
+    }
+
+    // ==================== AI 组件族 B5（2026-11-02）：流式打字机 / 模型推理状态 ====================
+
+    /** ModelStatus「模拟推理」的 token 步进随机源（每分片 +3~9）。 */
+    private static final java.util.Random MODEL_STATUS_RANDOM = new java.util.Random();
+
+    /**
+     * Typewriter 演示页（AI 组件族 B5）：200ms 分片定时器流式上屏（预置中英混排分片，
+     * 展示统一逐字折行 char-level wrapping），分片放完自动 complete()（停光标 + 完成
+     * 回调状态行回显）；「重播」setText("") 清空重流。定时器走
+     * ShowcaseKit.typewriterDemoTimer 熄火簿记（页面重建/离页停表）。
+     */
+    private static JComponent demoTypewriter() {
+        stopTypewriterDemoTimer();
+        final AstTypewriter tw = new AstTypewriter();
+        final JLabel echo = lbl(AstMessages.get("demo.typewriter.echo-streaming"));
+        tw.addCompletionListener(new Runnable() {
+            /** 完成回调（complete() 状态迁移时触发一次）：状态行回显终态。 */
+            public void run() { echo.setText(AstMessages.get("demo.typewriter.echo-done")); }
+        });
+        // 预置分片：中英混排 + \n 强制分行（流式上屏的折行口径演示素材）
+        final String[] chunks = {
+                "Typewriter 流式打字机：LLM 回复分片逐段上屏，",
+                "流式态末行携带打字光标（方波闪烁）。\n",
+                "中英混排时统一逐字折行（char-level wrapping）。\n",
+                "complete() 结束流式态：停光标并触发完成回调（幂等，不重复触发）。"
+        };
+        final int[] idx = {0};
+        final Runnable[] start = new Runnable[1];
+        start[0] = new Runnable() {
+            /** 开流：清空复位非流式 → 起 200ms 分片定时器（进页自动跑一次，「重播」复用）。 */
+            public void run() {
+                stopTypewriterDemoTimer();
+                tw.setText("");                        // 整体替换并复位（不触发完成回调）
+                idx[0] = 0;
+                echo.setText(AstMessages.get("demo.typewriter.echo-streaming"));
+                ShowcaseKit.typewriterDemoTimer = new javax.swing.Timer(200,
+                        new java.awt.event.ActionListener() {
+                            public void actionPerformed(java.awt.event.ActionEvent e) {
+                                if (idx[0] < chunks.length) {
+                                    tw.append(chunks[idx[0]++]);   // EDT 定时分片上屏
+                                } else {
+                                    stopTypewriterDemoTimer();
+                                    tw.complete();                 // 流末收尾：停光标 + 完成回调
+                                }
+                            }
+                        });
+                ShowcaseKit.typewriterDemoTimer.start();
+            }
+        };
+        start[0].run();
+        JPanel p = vstack();
+        p.add(section(AstMessages.get("demo.typewriter.section"),
+                row(null, fixed(tw, 540, 240)),
+                row(null, trigger(AstMessages.get("demo.typewriter.replay"),
+                        new Runnable() { public void run() { start[0].run(); } }), echo)
+        ));
+        p.add(row(null, lbl(AstMessages.get("demo.typewriter.hint"))));
+        return p;
+    }
+
+    /**
+     * ModelStatus 演示页（AI 组件族 B5）：五状态按钮直切单态 + 「模拟推理」SwingWorker
+     * 全周期（THINKING 300ms → STREAMING 逐 100ms 喂 token +3~9 → 2s 后 DONE 定格）+
+     * 「模拟失败」ERROR；回显行演示 getState()/getTokenCount() 读取口径。Worker 走
+     * ShowcaseKit.modelStatusWorker 熄火簿记（离页/页面重建 cancel(true)）。
+     */
+    private static JComponent demoModelStatus() {
+        stopModelStatusWorker();
+        final AstModelStatus status = new AstModelStatus();
+        final JLabel echo = lbl(" ");
+        final Runnable refresh = new Runnable() {
+            /** 回显 getState()/getTokenCount()（组件文案行之外的读取 API 演示）。 */
+            public void run() {
+                echo.setText(AstMessages.getFmt("demo.model-status.echo",
+                        status.getState(), status.getTokenCount()));
+            }
+        };
+        refresh.run();
+        JPanel stateRow = row(null);
+        for (final AstModelStatus.State s : AstModelStatus.State.values()) {
+            // 按钮文案复用组件自带 model.status.* i18n 键（State 枚举名小写派生，同 iconKey 口径）
+            AstButton b = new AstButton(AstMessages.get(
+                    "model.status." + s.name().toLowerCase(java.util.Locale.ROOT)));
+            b.addActionListener(new java.awt.event.ActionListener() {
+                /** 直切单态（THINKING 三点弹跳 / STREAMING 实时统计等状态内建表现自走）。 */
+                public void actionPerformed(java.awt.event.ActionEvent e) {
+                    stopModelStatusWorker();
+                    status.setState(s);
+                    refresh.run();
+                }
+            });
+            stateRow.add(b);
+        }
+        AstButton simulate = trigger(AstMessages.get("demo.model-status.simulate"), new Runnable() {
+            public void run() {
+                stopModelStatusWorker();
+                ShowcaseKit.modelStatusWorker = new SwingWorker<Void, Void>() {
+                    @Override protected Void doInBackground() {
+                        try {
+                            status.setState(AstModelStatus.State.THINKING);   // 思考 300ms
+                            Thread.sleep(300);
+                            if (isCancelled()) return null;
+                            status.setState(AstModelStatus.State.STREAMING);  // 生成 2s：逐 100ms 喂 token
+                            int tokens = 0;
+                            long deadline = System.currentTimeMillis() + 2000;
+                            while (System.currentTimeMillis() < deadline) {
+                                Thread.sleep(100);
+                                if (isCancelled()) return null;
+                                tokens += 3 + MODEL_STATUS_RANDOM.nextInt(7);   // +3~9
+                                status.updateTokens(tokens);                    // 任意线程可调
+                            }
+                            status.setState(AstModelStatus.State.DONE);       // 定格统计终值
+                        } catch (InterruptedException ex) {
+                            Thread.currentThread().interrupt();   // 熄火中断：安静退出（页面已弃）
+                        }
+                        return null;
+                    }
+                    @Override protected void done() { refresh.run(); }   // done() 在 EDT：回显终态
+                };
+                ShowcaseKit.modelStatusWorker.execute();
+            }
+        });
+        AstButton fail = new AstButton(AstMessages.get("demo.model-status.fail"), AstButton.Type.DANGER, false);
+        fail.addActionListener(new java.awt.event.ActionListener() {
+            /** 模拟失败：ERROR（danger ✗ + 重试提示文案）。 */
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                stopModelStatusWorker();
+                status.setState(AstModelStatus.State.ERROR);
+                refresh.run();
+            }
+        });
+        JPanel p = vstack();
+        p.add(section(AstMessages.get("demo.model-status.section"),
+                row(null, status),
+                stateRow,
+                row(null, simulate, fail, echo)
+        ));
+        p.add(row(null, lbl(AstMessages.get("demo.model-status.hint"))));
+        return p;
     }
 }

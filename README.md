@@ -4,7 +4,7 @@
 
 **Element UI 风格的 Java Swing 组件库**
 
- JDK 8 · 零依赖 · 126 组件 · Maven Central
+ JDK 8 · 零依赖 · 130 组件 · Maven Central
 
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.Liuxiaocy/swing-element-ui.svg?label=Maven%20Central)](https://central.sonatype.com/artifact/io.github.Liuxiaocy/swing-element-ui)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
@@ -30,13 +30,14 @@
 
 ## 特性亮点
 
-- **126 个组件**——表单 25 / 数据展示 19 / 导航 12 / 反馈 14 / 图表 21（含 K 线/SPC/晶圆图）/ 聚合业务件 24（CrudPage/安灯看板/排产看板）
+- **130 个组件**——表单 25 / 数据展示 19 / 导航 12 / 反馈 14 / 图表 21（含 K 线/SPC/晶圆图）/ 聚合业务件 24（CrudPage/安灯看板/排产看板）/ AI 组件 4（Typewriter/Markdown/ChatList/ModelStatus）
 - **Element 全家桶 100% 覆盖**——对照 Element Plus + Ant Design 组件清单无遗漏
 - **品牌主题热切**——`BrandTheme.overlay(base).primary(color).build()` 一行换全库品牌色
 - **全局密度档**——`setDensity(COMPACT / DEFAULT / LARGE)` 车间密集屏 / 管理驾驶舱双场景
 - **实时数据**——`setRefreshInterval(s)` 定时刷新 + `setRowFlashOnUpdate(true)` 变化行渐隐闪示
 - **暗色模式**——内置 + 切换过渡动画，全部组件双主题适配
 - **LLM 表单**——JSON schema 契约 + 校验器，一句话生成企业表单
+- **AI 组件族**——Typewriter 流式打字机 / Markdown 零依赖渲染 / ChatList 聊天气泡（流式→终渲换装）/ ModelStatus 推理状态指示
 - **Ctrl+K 命令面板**——第二导航入口，工业软件效率倍增器
 - **键盘全覆盖**——焦点环 / 方向键 / 弹层键位 / 滚轮交互
 - **中英双语 i18n**——已渲染组件自动刷新
@@ -50,7 +51,7 @@
 <dependency>
     <groupId>io.github.Liuxiaocy</groupId>
     <artifactId>swing-element-ui</artifactId>
-    <version>1.10.0</version>
+    <version>1.11.0</version>
 </dependency>
 ```
 
@@ -69,7 +70,7 @@ SwingUtilities.invokeLater(() -> {
 });
 ```
 
-### 3. 运行 126 页组件演示
+### 3. 运行 130 页组件演示
 
 ```bash
 git clone https://gitee.com/liux1224/swing-element-ui.git
@@ -96,17 +97,21 @@ Bar · Line · Pie · Scatter · Radar · BoxPlot · Candlestick · Waterfall ·
 
 CrudPage · KpiBoard · MasterDetailView · DeviceMonitorView · ScheduleBoard · AndonBoard · HandoverLog · IqcCard · ChecklistCard · ShellPage · FormDialog · FormDrawer · RecordList · SectionCard · DescCard · ApprovalView · BomExplorerView · TraceabilityView · ToolLifeView · WorkOrderReportPage · SpcAnalysisPage · …
 
+### AI 组件（4 件）
+
+Typewriter（流式打字机） · Markdown（零依赖渲染） · ChatList（聊天气泡列表） · ModelStatus（模型推理状态）
+
 ### 反馈 & 导航 & 其他
 
 Dialog · Drawer · Message · Notification · MessageBox · Popconfirm · Popover · Tooltip · Loading · ProgressOverlay · Result · Alert · Skeleton · Menu · Tabs · Breadcrumb · Pagination · Steps · Anchor · Affix · Dropdown · Segmented · CommandPalette · Backtop · Watermark · Tour · FloatButton · …
 
-> 完整 129 篇组件文档（含 API 表 + 可编译示例）→ [docs/components/](docs/components/)
+> 完整 133 篇组件文档（含 API 表 + 可编译示例）→ [docs/components/](docs/components/)
 
 ## 文档
 
 | 资源 | 链接 |
 |---|---|
-| **组件文档**（129 篇） | [docs/components/](docs/components/) |
+| **组件文档**（133 篇） | [docs/components/](docs/components/) |
 | **入门指南** | [getting-started.md](docs/framework/getting-started.md) |
 | **主题系统**（BrandTheme / 密度档） | [theme-system.md](docs/framework/theme-system.md) |
 | **属性绑定**（单向/双向/聚合） | [binding.md](docs/framework/binding.md) |
@@ -130,8 +135,8 @@ run-visual.bat      # 视觉回归基线（同机跨版本像素漂移）
 |---|---|
 | 质量门禁 | 全绿（项数以 run-checks.bat 清单为准） |
 | JUnit 数据层 | 通过（例数/套件数以 run-tests.bat 实际结果为准） |
-| 组件文档 | **129 篇**（DocSnippetCheck 编译级校验） |
-| Demo 页 | **126 页**（ComponentShowcase） |
+| 组件文档 | **133 篇**（DocSnippetCheck 编译级校验） |
+| Demo 页 | **130 页**（ComponentShowcase） |
 | CI | Windows + macOS × JDK 8（+ 11/17/21 兼容冒烟） |
 | 性能基线 | 每日定时跑（2× 阈值告警） |
 

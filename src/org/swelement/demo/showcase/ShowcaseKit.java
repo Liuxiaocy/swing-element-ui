@@ -875,4 +875,34 @@ public final class ShowcaseKit {
             autoplayCarousel = null;
         }
     }
+    /** 打字机演示「流式上屏」的存活定时器（AI 组件族 B5）：页面重建（主题切换等）重新进
+     *  demo 页时先停旧实例防累积（lineRealtimeTimer 同款周期任务自熄规范）。 */
+    public static javax.swing.Timer typewriterDemoTimer;
+    /** 停掉打字机流式演示定时器（null 安全）。 */
+    public static void stopTypewriterDemoTimer() {
+        if (typewriterDemoTimer != null) {
+            typewriterDemoTimer.stop();
+            typewriterDemoTimer = null;
+        }
+    }
+    /** 聊天列表「模拟流式回复」的存活定时器（AI 组件族 B5）：分片 appendStreaming 与
+     *  endStreaming 均由本 Timer 的 EDT 回调驱动（同一线程口径，防尾片丢失）。 */
+    public static javax.swing.Timer chatStreamTimer;
+    /** 停掉聊天流式回复定时器（null 安全；停表不补 endStreaming——离页后组件已弃用）。 */
+    public static void stopChatStreamTimer() {
+        if (chatStreamTimer != null) {
+            chatStreamTimer.stop();
+            chatStreamTimer = null;
+        }
+    }
+    /** ModelStatus「模拟推理」的存活 Worker（AI 组件族 B5）：离页/页面重建 cancel(true)
+     *  中断睡眠期 doInBackground（定时器族之外的 SwingWorker 版自熄）。 */
+    public static javax.swing.SwingWorker<?, ?> modelStatusWorker;
+    /** 停掉 ModelStatus 模拟推理 Worker（null 安全；cancel 幂等）。 */
+    public static void stopModelStatusWorker() {
+        if (modelStatusWorker != null) {
+            modelStatusWorker.cancel(true);
+            modelStatusWorker = null;
+        }
+    }
 }
