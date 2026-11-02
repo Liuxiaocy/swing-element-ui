@@ -75,8 +75,8 @@ public class AstModelStatus extends AstDisplayComponent {
     private static final int IDLE_DOT_D = 6;
     /** STREAMING 实心点直径（px）。 */
     private static final int STREAM_DOT_D = 8;
-    /** THINKING 单点直径（px）。 */
-    private static final int THINK_DOT_D = 4;
+    /** THINKING 单点直径（px；3×D+2×GAP == STATUS_ZONE_W 恰好，selfCheck M1 断言）。 */
+    private static final int THINK_DOT_D = 2;
     /** THINKING 三点横向间距（px）。 */
     private static final int THINK_DOT_GAP = 2;
     /** THINKING 弹跳竖直偏移幅度（px）。 */
@@ -156,6 +156,8 @@ public class AstModelStatus extends AstDisplayComponent {
      * @param s 新状态
      */
     public void setState(final State s) {
+        // null 前置校验（fail-fast）：任意线程调用在投递前即抛，不等 EDT（审查 m2）
+        if (s == null) throw new IllegalArgumentException("state must not be null");
         if (SwingUtilities.isEventDispatchThread()) {
             setStateOnEdt(s);
         } else {
@@ -195,7 +197,12 @@ public class AstModelStatus extends AstDisplayComponent {
                 break;
             case STREAMING:
                 streamStartNanos = now;
-                if (state != State.THINKING) thinkElapsedMs = 0L;
+                // 非 THINKING 来源 = 新一轮无思考：思考时长与起算点一并清零
+                // （thinkStartNanos 残留会让 DONE 误放行「思考 0.0s」陈旧前缀，审查 m1）
+                if (state != State.THINKING) {
+                    thinkStartNanos = 0L;
+                    thinkElapsedMs = 0L;
+                }
                 tokens = 0;
                 frozenStats = "";
                 break;
@@ -475,13 +482,11 @@ public class AstModelStatus extends AstDisplayComponent {
             case THINKING: {
                 // 三点弹跳：相位 i/3 错开，竖直偏移 sin；动画禁用取中位静态代表帧
                 boolean anim = Animator.isAnimationsEnabled();
-                int span = 3 * THINK_DOT_D + 2 * THINK_DOT_GAP;
-                int x0 = cx - span / 2 + THINK_DOT_D / 2;
+                int[] centers = thinkingDotCenters();
                 for (int i = 0; i < 3; i++) {
                     float phase = anim ? (bouncePhase + i / 3f) % 1f : 0f;
                     int yOff = Math.round(-BOUNCE_AMP * (float) Math.sin(2f * (float) Math.PI * phase));
-                    fillDot(g2, x0 + i * (THINK_DOT_D + THINK_DOT_GAP), midY + yOff, THINK_DOT_D,
-                            theme().getPrimary());
+                    fillDot(g2, centers[i], midY + yOff, THINK_DOT_D, theme().getPrimary());
                 }
                 break;
             }
@@ -507,6 +512,19 @@ public class AstModelStatus extends AstDisplayComponent {
         g2.drawString(lineText(), STATUS_ZONE_W + theme().getSpaceSm(),
                 midY - fm.getHeight() / 2 + fm.getAscent());
         g2.dispose();
+    }
+
+    /**
+     * THINKING 三点圆心 x 坐标（span 居中于状态区中线）。
+     * paint 与 selfCheck 几何断言共用单一来源（审查 M1：三点外接框须完整落在
+     * [0, STATUS_ZONE_W] 内，曾因 4px 点 span=16 超宽导致左点被组件左缘裁切）。
+     *
+     * @return 三个圆心 x
+     */
+    private int[] thinkingDotCenters() {
+        int span = 3 * THINK_DOT_D + 2 * THINK_DOT_GAP;
+        int x0 = STATUS_ZONE_W / 2 - span / 2 + THINK_DOT_D / 2;
+        return new int[]{x0, x0 + THINK_DOT_D + THINK_DOT_GAP, x0 + 2 * (THINK_DOT_D + THINK_DOT_GAP)};
     }
 
     /**
@@ -690,10 +708,26 @@ public class AstModelStatus extends AstDisplayComponent {
                                 String done = m5.lineText();
                                 assert done.contains(AstMessages.get("model.status.thought").split("\\{0\\}")[0])
                                         : "⑤ DONE 摘要应含思考前缀, got " + done;
-                                assert done.matches("(?s).*思考\\s\\d+\\.\\ds.*")
+                                // 摘要秒数断言按当前语言包格式串派生（前缀+一位小数+后缀），
+                                // 不硬编码中文文案（审查顺带：绑定 zh 默认 locale 的正则移除）
+                                String[] tp = AstMessages.get("model.status.thought").split("\\{0\\}", -1);
+                                assert done.matches("(?s).*" + java.util.regex.Pattern.quote(tp[0])
+                                        + "\\d+\\.\\d" + java.util.regex.Pattern.quote(tp[1]) + ".*")
                                         : "⑤ DONE 摘要应含思考秒数（X.Xs）, got " + done;
                                 assert done.contains("tok") : "⑤ DONE 应定格统计终值, got " + done;
                                 assert !m5.clockTimer.isRunning() : "⑤ DONE 应停计时器";
+                                // m1 回归：第二轮无思考的 DONE 不得残留陈旧「思考 0.0s」前缀
+                                // （路径 DONE→STREAMING→DONE，未经 THINKING/IDLE 复位）
+                                m5.setState(State.STREAMING);
+                                m5.updateTokens(10);
+                                AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
+                                    public boolean getAsBoolean() { return m5.elapsedMsNow() > STATS_WARMUP_MS; }
+                                }, 3000, "m1 第二轮 STREAMING 过预热");
+                                m5.setState(State.DONE);
+                                String done2 = m5.lineText();
+                                assert !done2.contains(AstMessages.get("model.status.thought").split("\\{0\\}")[0])
+                                        : "m1 跨轮 DONE 不得残留思考前缀, got " + done2;
+                                assert done2.contains("tok") : "m1 跨轮 DONE 应保留统计终值, got " + done2;
                             }
                         });
 
@@ -706,6 +740,22 @@ public class AstModelStatus extends AstDisplayComponent {
                                     if (s == State.STREAMING) m6.updateTokens(120);
                                     Dimension ps = m6.getPreferredSize();
                                     renderOffscreen(m6, 400, ps.height);   // 不炸即过
+                                }
+                                // M1 回归：THINKING 三点外接框完整落在状态区 [0, STATUS_ZONE_W]
+                                // （几何与 paint 共用 thinkingDotCenters 单一来源；曾因 4px 点
+                                // span=16 超宽，左点 fillOval 起点为负被组件左缘裁切 3/4 宽度）
+                                int span = 3 * THINK_DOT_D + 2 * THINK_DOT_GAP;
+                                assert span <= STATUS_ZONE_W
+                                        : "M1 三点 span 应不超状态区, span=" + span
+                                          + " zone=" + STATUS_ZONE_W;
+                                int[] centers = m6.thinkingDotCenters();
+                                assert centers.length == 3 : "M1 三点圆心应可得";
+                                for (int c : centers) {
+                                    int left = c - THINK_DOT_D / 2;
+                                    assert left >= 0 && left + THINK_DOT_D <= STATUS_ZONE_W
+                                            : "M1 三点应完整可见（左点不得被左缘裁切）, center=" + c
+                                              + " left=" + left + " d=" + THINK_DOT_D
+                                              + " zone=" + STATUS_ZONE_W;
                                 }
                             }
                         });
@@ -836,8 +886,13 @@ public class AstModelStatus extends AstDisplayComponent {
                         runGroup(failures, "⑫ 跨线程分路", new Runnable() {
                             public void run() {
                                 final AstModelStatus m12 = new AstModelStatus();
+                                final boolean[] threwOffEdt = {false};
                                 Thread bg = new Thread(new Runnable() {
                                     public void run() {
+                                        // m2 回归：非 EDT 线程 null 在投递前即抛（fail-fast，不等 EDT）
+                                        threwOffEdt[0] = false;
+                                        try { m12.setState(null); }
+                                        catch (IllegalArgumentException e) { threwOffEdt[0] = true; }
                                         m12.setState(State.STREAMING);
                                         m12.updateTokens(77);
                                     }
@@ -847,6 +902,8 @@ public class AstModelStatus extends AstDisplayComponent {
                                     throw new RuntimeException("⑫ 后台线程 join 被中断", e);
                                 }
                                 assert !bg.isAlive() : "⑫ 后台线程应已结束";
+                                assert threwOffEdt[0]
+                                        : "m2 非 EDT setState(null) 应投递前即 IAE（fail-fast）";
                                 AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
                                     public boolean getAsBoolean() {
                                         return m12.getState() == State.STREAMING && m12.getTokenCount() == 77;
