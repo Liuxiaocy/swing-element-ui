@@ -254,3 +254,9 @@ U1 命名空间一并切回。
 **同批就绪物**：`tools/make-central-bundle.py`（D25 手动路径固化：直根结构/无 .locks/校验和/--skip-sign 本地验证模式；1.10.0 已本地验证 12 件结构）。A1 首发口令 `--passphrase-fd 0` + `--batch` 加固项约定在首次真实签名时一并验证后固化。
 
 **D26 补记（同日）**：用户以 GitHub SSO（Liuxiaocy）登录 portal，Namespaces 页显示已授权命名空间为 **io.github.liuxiaocy（全小写）**——portal 将 GitHub 用户名规范为小写后授权。裁定：pom groupId 及全部坐标引用改小写（1.11.0 发布前修正，无已发布版本需迁移）；make-central-bundle.py 的 GROUP_PATH 硬编码改为 pom groupId 运行时派生（同类漂移一次性根除）。
+
+### D26 终局 · Maven Central 上线成功（2026-11-02）✅
+
+**坐标**：`io.github.liuxiaocy:swing-element-ui:1.11.0`——repo1 metadata 200（latest/release=1.11.0）、jar 3,912,158 字节、SHA1 与本地逐位一致（8fbf320e…）。
+**发布链路**（全要素对齐后才过）：命名空间 Verified（portal 将 GitHub 用户名规范全小写）→ pom groupId 小写 → bundle 三段 Maven 布局（groupId/artifactId/version——首次上传丢 artifactId 段被拒）→ GPG loopback 签名（重跑须 --batch --yes，否则 Overwrite? 询问无 tty 挂）→ 公钥在 keyserver.ubuntu.com → 上传 → VALIDATED → **显式点 Publish**（10-28 失败链的最后一环）→ repo1 同步约 10 分钟。
+**教训增补**：①portal 错误消息「File path X is not valid for file Y」= 路径与 pom 坐标不一致，对着 pom 三段逐字核；②bundle 构建器 GROUP_PATH/前缀一律从 pom 派生，永不再手写路径。
