@@ -40,7 +40,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  *   <li>颜色/间距全走主题 token：正文与光标 textPrimary、底 fillBlank、内边距 spaceSm、
  *       光标与文字间隙 spaceXs；对比度经 assertContrast 断言。</li>
  *   <li>线程模型：append/complete/setText 任意线程可调（内部 invokeLater 落 EDT，EDT 直行）；
- *       {@link #removeNotify()} 停光标通道（直持 Animator 出层停表，AstLoading 同款）。</li>
+ *       {@link #removeNotify()} 停光标通道（直持 Animator 出层停表，AstLoading 同款），
+ *       重挂（addNotify）或下一分片（append）即恢复——流式态不随出层复位。</li>
  *   <li>完成回调：{@link WeakListenerList} 弱引用注册（离屏组件随 GC 自动出表），
  *       逐监听器异常隔离。</li>
  * </ul></p>
@@ -126,10 +127,11 @@ public class AstTypewriter extends AstDisplayComponent {
         synchronized (bufLock) {
             buf.append(chunk);
         }
-        boolean wasStreaming = streaming;
         streaming = true;
         layoutKey = null;
-        if (!wasStreaming) startCaretLoop();
+        // 无条件起通道（B1 审查 Important）：removeNotify 停通道后组件重挂仍在流式，
+        // 后续分片须恢复光标——startCaretLoop 内部 isRunning 幂等门防重复 goLoop。
+        startCaretLoop();
         revalidate();
         repaint();
     }
@@ -416,7 +418,18 @@ public class AstTypewriter extends AstDisplayComponent {
     // ==================== 生命周期 ====================
 
     /**
+     * 加入显示层级：流式态下即时重启光标闪烁通道——removeNotify 停表后重挂（基类语义可
+     * 复活），不等下一分片即恢复闪烁（重挂→下一分片窗口期不得无光标，B1 审查 Important）。
+     */
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        startCaretLoop();
+    }
+
+    /**
      * 出显示层级：停光标闪烁通道（直持 Animator 出层停表，AstLoading 批二十一复审同款）。
+     * 流式态不随出层复位——重挂（addNotify）或下一分片（appendOnEdt）即恢复。
      */
     @Override
     public void removeNotify() {
@@ -475,8 +488,8 @@ public class AstTypewriter extends AstDisplayComponent {
 
     /**
      * 自检：brief 断言清单 ①-⑧ 全量（基础态/流式/完成回调/空分片/线程安全/
-     * preferred 折行/离屏绘制+对比度/动画禁用），另附 ⑨ 光标方波绘制级断言与
-     * ⑩ removeNotify 停通道。
+     * preferred 折行/离屏绘制+对比度/动画禁用），另附 ⑨ 光标方波绘制级断言、
+     * ⑩ removeNotify 停通道与 ⑪ 停通道后恢复（B1 审查 Important）。
      */
     @Override
     protected void selfCheck() {
@@ -700,6 +713,36 @@ public class AstTypewriter extends AstDisplayComponent {
                                 assert !t10.caretLoop.isRunning() : "⑩ removeNotify 应停光标通道";
                                 t10.complete();
                                 f.dispose();
+                            }
+                        });
+
+                        // ⑪ 停通道后恢复（B1 审查 Important）：
+                        //    removeNotify 停通道 → 组件重挂仍在流式 → 后续分片/重挂须恢复光标通道
+                        runGroup(failures, "⑪ 停通道后恢复", new Runnable() {
+                            public void run() {
+                                if (!Animator.isAnimationsEnabled()) return;
+                                // 路径一：通道被停（removeNotify 等任意停因）后继续 append → 通道恢复且相位在走
+                                final AstTypewriter t11 = new AstTypewriter();
+                                t11.append("分片一");
+                                assert t11.caretLoop.isRunning() : "⑪ 前提：流式中通道运行";
+                                t11.caretLoop.stop();   // 模拟 removeNotify 停通道（真实出层路径见 ⑩）
+                                assert !t11.caretLoop.isRunning() : "⑪ 前提：通道已停";
+                                t11.append("分片二");
+                                assert t11.caretLoop.isRunning()
+                                        : "⑪ 停通道后再 append 应恢复光标通道";
+                                AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
+                                    public boolean getAsBoolean() { return t11.caretPhase > 0.01f; }
+                                }, 2000, "⑪ 恢复后光标相位应在走");
+                                t11.complete();
+                                // 路径二：removeNotify→addNotify（重挂）即时恢复，不等下一分片
+                                AstTypewriter t11b = new AstTypewriter();
+                                t11b.append("流式");
+                                t11b.removeNotify();   // 出层：基类摘监听 + 停通道（流式态保留）
+                                assert !t11b.caretLoop.isRunning() : "⑪ 前提：出层停通道";
+                                t11b.addNotify();      // 重挂：基类幂等重挂监听 + 通道即时恢复
+                                assert t11b.caretLoop.isRunning()
+                                        : "⑪ 重挂（addNotify）应即时恢复光标通道";
+                                t11b.complete();
                             }
                         });
                     } catch (Throwable t) {
