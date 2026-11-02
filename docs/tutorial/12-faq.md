@@ -33,37 +33,42 @@
 
 ## 实战已知问题与 Workaround
 
-以下来自 swing-project-hub 真实项目反馈，**不阻塞使用但需知悉**：
+以下来自 swing-project-hub 真实项目反馈。**2026-11 批次已修复 6 项**（标注 ✅ 并给出新用法）：
 
-### 自定义主题无法通过 MCP 预览
+### ✅（已修复）自定义主题无法通过 MCP 预览
 - **现象**：MCP `theme_tokens` 硬编码仅接受 `light|dark`，自定义主题走 MCP 预览抛错
-- **Workaround**：色板用 `contrast` 工具逐对预检；组件预览退回内置主题近似 + 真机截图验收
-- **状态**：open（框架级待改进）
+- **修复**：`theme_tokens` 与 `render`/`example` 的 `theme` 参数均接受**自定义主题 FQCN**（公共无参构造、实现 Theme）——`ThemeTool.resolveTheme` 反射实例化（A1）
+- **新用法**：`theme_tokens(theme="com.example.MyTheme")`；CLI `--theme com.example.MyTheme`
+- **状态**：fixed（2026-11-02）
 
-### MCP render 无法实例化带必选构造参数的组件
+### ✅（已修复）MCP render 无法实例化带必选构造参数的组件
 - **现象**：如 AstCalendarHeatmap 需要 CalendarHeatmapData + ColorScale，反射工厂无法构造
-- **Workaround**：直接集成 + 应用内截图验收
-- **状态**：open
+- **修复**：反射工厂新增库内类型采样合成（A3）——接口注册表（ColorScale → LinearColorScale.blueGreenRed）、跨参数一致性类型定向样本（HeatmapData 1×1）、数组单元素、具体类无参构造/递归最短构造
+- **新用法**：`render(target="calendarheatmap")` 直接可渲染；varargs 组件（AstAnchor/AstTour 等需真实数据）仍建议 `example` 渲染真实示例面板
+- **状态**：fixed（2026-11-02，AstCalendarHeatmap/AstHeatmap/AstAutoComplete 已验证）
 
-### 深色主题下系统滚动条不适配
+### ✅（已修复）深色主题下系统滚动条不适配
 - **现象**：JScrollPane 系统滚动条为浅灰白条，深色主题中视觉割裂
-- **Workaround**：自写 DarkScrollBar（见 [第 14 章 Cookbook §14.4](14-cookbook.md)），约 60 行
-- **状态**：open（建议框架提供主题化滚动条 UI）
+- **修复**：新增 `AstScrollBarUI` 组件（B4）——主题 token 配色、8px 细条、圆角 thumb、零尺寸箭头按钮，详见 [ScrollBarUI 文档](../components/scrollbarui.md)
+- **新用法**：`AstScrollBarUI.install(scrollPane);` 一行替代原 60 行自写配方（[§14.4](14-cookbook.md)）
+- **状态**：fixed（2026-11-02）
 
-### AstGrid 列宽不随容器收缩
+### ✅（已修复）AstGrid 列宽不随容器收缩
 - **现象**：固定 3 列网格在窄容器中被右缘截断
-- **Workaround**：按视口宽动态重建列数，见 [第 14 章 Cookbook §14.3](14-cookbook.md)
-- **状态**：open
+- **修复**：新增 `setFillWidth(true)`（B5）——根因是 minimum=preferred 把视口钉在首选宽；开启后 minimum 放开（每列最低 1px），栅格随容器收缩、列宽实时重分
+- **新用法**：`grid.setFillWidth(true)` 可替代 [§14.3](14-cookbook.md) 的动态重建列数方案（Scrollable 视口建议保留）
+- **状态**：fixed（2026-11-02）
 
-### AstTimeline.Item 无自定义组件槽位
+### ✅（已修复）AstTimeline.Item 无自定义组件槽位
 - **现象**：Item 只有 timestamp/title/description 三个文本字段，放不进卡片/按钮
-- **Workaround**：改用 AstGrid 卡片墙，Timeline 用于纯文本事件流
-- **状态**：open（建议 Item 支持 setContent(JComponent)）
+- **修复**：Item 新增 `content` 槽位（B3）——完整构造器 `Item(timestamp, title, description, type, icon, JComponent content)` 与便捷构造器 `Item(timestamp, title, type, content)`；组件渲染在时间戳下方、宽度对齐文字区、高度计入布局
+- **新用法**：`new AstTimeline.Item("2026-11-02", "里程碑", Type.PRIMARY, myCardPanel)`
+- **状态**：fixed（2026-11-02）
 
-### getColor(String) 与实例 getter 脱钩
+### ✅（已修复）getColor(String) 与实例 getter 脱钩
 - **现象**：继承 ElementDarkTheme 覆写 getter 后，getColor("primary") 返回静态常量而非覆写值
-- **影响**：实测全库零组件走 getColor 键查询（全部走实例 getter），方式二实际有效；但第三方扩展键消费方会踩坑
-- **状态**：open（建议 getColor 改为调实例 getter）
+- **修复**：`getColor(String)` 全部 17 键改走实例 getter（B2）——覆写即生效，与组件绘制路径同一取值口径
+- **状态**：fixed（2026-11-02）
 
 ### AI 组件族缺失
 - **需求**：流式打字机文本 / chat 气泡列表 / markdown 渲染 / 模型推理状态指示器

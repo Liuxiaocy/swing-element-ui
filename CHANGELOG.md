@@ -1,5 +1,15 @@
 ## [未发布]
 
+- **fix(core,ui,agent): swing-project-hub 反馈批次——8 项实战问题 6 修 2 开放**（feedback.md 2026-11-02）：
+  - **B2 `ElementDarkTheme.getColor(String)` 与实例 getter 脱钩**：17 键全部从静态常量改走实例 getter（`getPrimary()` 等）——继承覆写 getter 后 `getColor("primary")` 返回覆写值，与组件绘制路径同口径（实测全库组件本就走实例 getter，第三方键消费方不再踩坑）。
+  - **B4 新增 `AstScrollBarUI` 主题化滚动条**（UP4 配方框架化）：`install(scrollPane)` 一行安装——thumb/track 走主题 token（明暗热切自适应）、8px 细条、圆角 thumb、零尺寸箭头按钮、步进 16px；替代消费方自写 ~60 行 BasicScrollBarUI。scrollbarui.md 文档页；门禁 218→219。
+  - **B5 `AstGrid.setFillWidth(true)`**：窄容器截断右列的根因是 minimum=preferred 钉宽（layoutContainer 本就按容器实际宽等分）——开启后组件级 `getMinimumSize()` 与布局器 `minimumLayoutSize` 均放开宽度下限（每列最低 1px），栅格随容器收缩、列宽实时重分；selfCheck 覆盖默认钉宽/开启放开/压窄满铺右缘/关闭恢复四态。
+  - **B3 `AstTimeline.Item` 自定义内容槽位**：完整构造器 +`JComponent content` 参数与便捷构造器 `Item(timestamp, title, type, content)`——content 挂为时间线子件（`setLayout(null)` + `doLayout()` 手工定位），渲染在时间戳下方、x 对齐文字区、宽=textW、高度计入 preferred；setItems/addItem 同步子件。
+  - **A3 UiRenderTool 反射工厂库内类型采样合成**：必选构造参数组件（AstCalendarHeatmap 等）此前合成 null 实参被构造器拒绝——新增 `sampleOf` 分层策略：接口注册表（ColorScale→LinearColorScale.blueGreenRed）+ 跨参数一致性定向样本（HeatmapData 1×1）+ 数组单元素（varargs 拒空）+ 库内具体类无参构造/递归最短构造（深度上限 3 防环）；AstCalendarHeatmap/AstHeatmap/AstAutoComplete 已验证可渲染，varargs 组件仍走 `--example`。
+  - **A1 自定义主题经 MCP/CLI 预览**：`ThemeTool.resolveTheme` 单份解析（light|dark|FQCN，反射实例化公共无参构造、实现 Theme）——`theme_tokens` 工具、`ThemeTool --tokens`、`render`/`example` 的 `theme` 参数（未注册名经 `applyTheme` 注册后切换）三层全部支持自定义主题 FQCN；MCP schema 枚举放开为描述串。
+  - **开放未修**：AI 组件族缺口（流式文本/chat 气泡/markdown/推理指示器——组件需求池）；Maven Central 坐标 404（待重发版处理）。
+  - **文档同步**：FAQ 实战已知问题 6 项标 ✅fixed（含新用法）、Cookbook §14.2/14.3/14.4 补「已框架化」更新块、mcp-server README 工具表同步；目录 135 组件、门禁 219 项。
+  - **fix(tools): run-checks.py Windows 引号解析**（批次验证中发现的历史潜伏 bug）：`shlex.split(posix=False)` 保留 `-cp "out;mcp-server/classes"` 的包裹引号 → java 收到带字面引号的类路径 → McpServer selfCheck 项 NoClassDefFoundError 必红（bat 直跑不受影响——cmd 正确解析引号，故历次 bat 门禁全绿而 py 路径从未在 Windows 全量跑过）。修复：Windows 分支逐 token 剥包裹引号（cmd 语义「包裹不拆」），McpServer 项 py 路径转绿。
 
 ## [1.10.0] —— 2026-10-30
 - **docs(i18n): U5 前半——日语语言包模板（65 核心键）**：`docs/framework/messages_ja.properties` 提供 65 个高频键的日语翻译（common/button/select/datepicker/calendar/pagination/form/upload/feedback/misc），验证 i18n 键体系对非中英语言的支持。缺失键自动回落基础中文包（四级取值链既有语义）。**待后续**：将模板移入 `resources/` 需同步更新 AstMessages.selfCheck 的语言包完备性断言（当前仅校验 en 全键完备，新语言包接入需扩展该断言或注册豁免）。

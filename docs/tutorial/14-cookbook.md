@@ -33,6 +33,9 @@ java -Dfile.encoding=UTF-8 -cp "out;lib\*" com.example.Main
 2. 设计色板后**逐对过 contrast 预检**——主色按钮底最易翻车
 3. 继承 `ElementDarkTheme` 覆写 getter，`registerTheme + setCurrent` 生效
 
+> **2026-11 更新（A1）**：写好主题类后即可用 FQCN 预览，无需先集成——
+> `theme_tokens(theme="com.example.MyTheme")` 导出 tokens、`render(target="button", theme="com.example.MyTheme")` 按该主题渲染组件（公共无参构造即可）。
+
 **易翻车点**：
 ```
 亮青 #2BB3C0 + 白字 = 2.53:1 ❌ 不达标
@@ -46,10 +49,12 @@ java -Dfile.encoding=UTF-8 -cp "out;lib\*" com.example.Main
 
 **场景**：AstGrid 铺响应式卡片墙（3 列网格在窄容器中被截断）。
 
+> **2026-11 更新（B5 已框架化）**：截断的根因是 AstGrid 默认 `minimum = preferred`，视口无法把栅格压到首选宽以下。现在 `grid.setFillWidth(true)` 一行放开宽度下限，列宽随容器实时重分——下面 ① 的动态重建列数可省，②③ 的 Scrollable 铺宽建议保留。
+
 **三个坑的组合解法**：
 
 ```java
-// ① 按视口宽动态计算列数
+// ① 按视口宽动态计算列数（B5 后可由 setFillWidth(true) 替代）
 int cols = (viewportWidth + gap) / (cardW + gap);
 
 // ② view 实现 Scrollable 铺满宽度
@@ -66,6 +71,8 @@ int avail = scrollPane.getViewport().getWidth();
 ## 14.4 深色滚动条（60 行配方）
 
 **场景**：深色主题 + 系统 LaF 的 JScrollPane = 白色滚动条刺眼。
+
+> **2026-11 更新（B4 已框架化）**：本节 60 行配方已收敛为框架组件 `AstScrollBarUI`——`AstScrollBarUI.install(scrollPane);` 一行安装（主题 token 配色、8px 细条、圆角 thumb、自动步进 16），详见 [ScrollBarUI 文档](../components/scrollbarui.md)。以下原配方保留作原理参考。
 
 ```java
 public class DarkScrollBar extends BasicScrollBarUI {

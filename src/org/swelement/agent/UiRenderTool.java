@@ -91,7 +91,7 @@ public final class UiRenderTool {
         try {
             // 先注册主题再构造组件（VisualBaselineCheck 实证的顺序坑：setCurrent 先于组件构造）
             ThemeManager.ensureDefaultTheme();
-            if (theme != null) ThemeManager.setCurrent(theme);
+            if (theme != null) applyTheme(theme);
             // L1 反射实例化刻意留在 EDT 外（见类头 javadoc 线程约定）：纯建对象图、
             // 失败面是构造器反射错，EDT 外抛错更干净且缩短 EDT 临界区
             final JComponent c = instantiate(Class.forName(CatalogRef.resolve(target)));
@@ -137,7 +137,7 @@ public final class UiRenderTool {
         try {
             ThemeManager.ensureDefaultTheme();
             String theme = themeArg(args);
-            if (theme != null) ThemeManager.setCurrent(theme);
+            if (theme != null) applyTheme(theme);
             renderAndSnapshot(r, outDir, e.name,
                     intArg(args, "--w", 800), intArg(args, "--h", 600), intArg(args, "--scale", 1),
                     e.factory);
@@ -201,13 +201,27 @@ public final class UiRenderTool {
     }
 
     /** 主题参数：light/dark 归一化为 ThemeManager 注册名 element-light/element-dark，
-      *  完整注册名（或自注册主题名）原样透传。 */
+      * 完整注册名（或自注册主题名）原样透传。 */
     static String themeArg(String[] args) {
         String t = strArg(args, "--theme", null);
         if (t == null) return null;
         if ("light".equalsIgnoreCase(t)) return "element-light";
         if ("dark".equalsIgnoreCase(t)) return "element-dark";
         return t;
+    }
+
+    /** A1 反馈修复：主题应用——注册名（element-light/element-dark/消费方已注册名）直通
+     *  setCurrent；未注册名按 FQCN 反射实例化（{@link ThemeTool#resolveTheme} 单份实现）
+     *  并注册后切换——自定义主题类（继承 ElementDarkTheme 覆写 getter）可直接作
+     *  --theme 值参与组件/示例预览，不再「只能内置主题近似」。 */
+    static void applyTheme(String theme) {
+        try {
+            ThemeManager.setCurrent(theme);
+        } catch (IllegalArgumentException unknownName) {
+            org.swelement.core.theme.Theme t = ThemeTool.resolveTheme(theme);
+            ThemeManager.registerTheme(t);
+            ThemeManager.setCurrent(t.getName());
+        }
     }
 
     /** FQCN 直用；短名解析收敛至包内共享 {@link CatalogRef}（P2-2.2，与 CatalogTool
@@ -217,7 +231,8 @@ public final class UiRenderTool {
      *  缺失时选参数最少的<b>公共</b>构造（{@link Class#getConstructor} 口径——
      *  {@code getDeclaredConstructor} 会命中私有构造、newInstance 必抛
      *  IllegalAccessException）并合成默认实参——boolean→false、数值→0、char→空格、
-     *  String→""（如 AstButton("测试")→AstButton("")）、枚举→首常量、其余引用→null。
+     *  String→""（如 AstButton("测试")→AstButton("")）、枚举→首常量、库内类型走
+     *  {@link #sampleOf} 采样（A3 反馈修复：带必选构造参数的组件可预览）、其余引用→null。
      *  最短参数并列时按「参数类型全名拼接」字典序稳定化（getConstructors 顺序是
      *  JVM 返回序、跨运行不保证——并列时选定哪个构造须可复现，P2-2.2）。 */
     static JComponent instantiate(Class<?> k) throws Exception {
@@ -266,7 +281,72 @@ public final class UiRenderTool {
         if (t == char.class) return Character.valueOf(' ');
         if (t == String.class) return "";
         if (t.isEnum()) return t.getEnumConstants()[0];
+        try {
+            Object s = sampleOf(t, 0);   // A3：库内类型采样（接口注册表 + 递归最短构造）
+            if (s != null) return s;
+        } catch (Exception ignore) { /* 采样失败回落 null（构造方按旧口径报错） */ }
         return null;
+    }
+
+    /** A3 反馈修复：库内类型采样实例合成——带必选构造参数的组件（如
+     *  AstCalendarHeatmap(CalendarHeatmapData, ColorScale)）此前反射工厂合成
+     *  null 实参被构造器拒绝，无法预览。分层策略（best-effort，失败返回 null 走旧口径）：
+     *  <ol>
+     *  <li>库内接口注册表：公共组件构造器中唯一接口参数 ColorScale →
+     *      LinearColorScale.blueGreenRed()（有意义的色梯，非空壳）；未注册接口 → null</li>
+     *  <li>JDK 常用容器/日期：List/Collection → 空 ArrayList、Map → 空 HashMap、
+     *      LocalDate → now()（无公共构造，静态工厂）</li>
+     *  <li>数组：元素可合成 → 单元素数组（varargs 构造多拒绝空数组），否则零长数组</li>
+     *  <li>具体 JComponent 参数 → 空 JPanel（如 AnchorItem(label, target) 的 target）</li>
+     *  <li>库内具体类：公共无参构造优先（CalendarHeatmapData/SankeyData/ChartData…）；
+     *      无则递归「最短公共构造 + 采样实参」（HeatmapData(List,List,double[][])），
+     *      深度上限 3 防自引用环；仅限 org.swelement.* —— JDK 类保持 null 避免意外副作用</li>
+     *  </ol> */
+    static Object sampleOf(Class<?> t, int depth) {
+        if (t == null || depth > 3) return null;
+        // ① 库内接口注册表
+        if (t == org.swelement.chart.ColorScale.class)
+            return org.swelement.chart.LinearColorScale.blueGreenRed();
+        // 跨参数一致性约束的类型走定向采样：HeatmapData 要求 values 严格 rows×cols，
+        // 通用递归（空 List + 零长数组）无法满足——给最小 1×1 有效样本
+        if (t == org.swelement.chart.HeatmapData.class)
+            return new org.swelement.chart.HeatmapData(
+                    java.util.Collections.singletonList("R1"),
+                    java.util.Collections.singletonList("C1"),
+                    new double[][] { { 0.5 } });
+        // ② JDK 常用容器/日期
+        if (t == java.util.List.class || t == java.util.Collection.class)
+            return new java.util.ArrayList<Object>();
+        if (t == java.util.Map.class) return new java.util.HashMap<Object, Object>();
+        if (t == java.time.LocalDate.class) return java.time.LocalDate.now();
+        if (t == javax.swing.JComponent.class) return new javax.swing.JPanel();
+        // ③ 数组：优先单元素（varargs 构造多拒绝空数组），元素不可合成则零长
+        if (t.isArray()) {
+            Class<?> ct = t.getComponentType();
+            Object one = sampleOf(ct, depth + 1);
+            Object arr = java.lang.reflect.Array.newInstance(ct, one == null ? 0 : 1);
+            if (one != null) java.lang.reflect.Array.set(arr, 0, one);
+            return arr;
+        }
+        // 未注册接口/抽象类放弃（null——构造器按旧口径拒绝并给出自身消息）
+        if (t.isInterface() || java.lang.reflect.Modifier.isAbstract(t.getModifiers())) return null;
+        // 仅对库内具体类递归合成（JDK 类保持 null）
+        if (!t.getName().startsWith("org.swelement.")) return null;
+        try {
+            return t.getConstructor().newInstance();
+        } catch (NoSuchMethodException noZeroArg) {
+            Constructor<?> best = bestPublicConstructor(t);
+            if (best == null) return null;
+            Object[] argv = new Object[best.getParameterCount()];
+            for (int i = 0; i < argv.length; i++) {
+                Class<?> pt = best.getParameterTypes()[i];
+                Object v = sampleOf(pt, depth + 1);
+                argv[i] = v != null ? v : defaultArg(pt);
+            }
+            try { return best.newInstance(argv); } catch (Exception ctorThrew) { return null; }
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /** 深布局：根按 CLI 尺寸 setSize 后自顶向下逐层 doLayout——对齐
@@ -494,6 +574,38 @@ public final class UiRenderTool {
             assert isInside(new File("src/../docs"), root) : "src/../docs 应判为仓库内路径";
             assert "org.swelement.ui.AstButton".equals(CatalogRef.resolve("button"))
                     : "短名 button 应解析到 AstButton（CatalogRef 共享实现）";
+            // A3 反馈修复：带必选构造参数的组件可预览——ColorScale（接口）采样 +
+            // CalendarHeatmapData（无参构造）合成，AstCalendarHeatmap/AstHeatmap 离屏渲染 ok
+            Map<String, Object> hm = render(new String[] { "org.swelement.ui.AstCalendarHeatmap", "--theme", "light" });
+            assert Boolean.TRUE.equals(hm.get("ok"))
+                    : "A3：AstCalendarHeatmap(必选构造参数) 应可渲染: " + hm;
+            assert new File(String.valueOf(hm.get("png"))).length() > 0 : "A3：热力图 PNG 应非空";
+            Map<String, Object> hm2 = render(new String[] { "org.swelement.ui.AstHeatmap", "--theme", "light" });
+            assert Boolean.TRUE.equals(hm2.get("ok"))
+                    : "A3：AstHeatmap(必选构造参数) 应可渲染: " + hm2;
+            // 采样策略单元级断言：接口注册表 / 数组单元素 / 具体类无参构造 / 深度上限不抛
+            assert sampleOf(org.swelement.chart.ColorScale.class, 0) != null
+                    : "ColorScale 应采样为 LinearColorScale.blueGreenRed()";
+            assert sampleOf(org.swelement.chart.ChartData.class, 0) instanceof org.swelement.chart.ChartData
+                    : "库内具体类应经无参构造采样（ChartData）";
+            Object cdArr = sampleOf(org.swelement.chart.ChartData[].class, 0);
+            assert cdArr != null && java.lang.reflect.Array.getLength(cdArr) == 1
+                    && java.lang.reflect.Array.get(cdArr, 0) != null
+                    : "可合成元素的数组应为单元素数组（varargs 构造拒绝空数组）";
+            Object rowArr = sampleOf(Class.forName("[Lorg.swelement.ui.AstBulletChart$BulletRow;"), 0);
+            assert rowArr != null && java.lang.reflect.Array.getLength(rowArr) == 0
+                    : "元素校验拒绝（label 空/min≥max）应降级为零长数组而非抛错（best-effort）";
+            assert sampleOf(org.swelement.chart.ColorScale.class, 99) == null
+                    : "深度超限应返回 null（不抛、不环）";
+            assert sampleOf(Class.forName("org.swelement.chart.Scale"), 0) == null
+                    : "未注册接口应放弃（null）而非抛错";
+            // A1 反馈修复：--theme 自定义主题 FQCN——未注册名走 resolveTheme 反射实例化
+            // + 注册 + 切换，渲染用该主题成功（ProbeCustomTheme 覆写主色 #0B7A8A）
+            Map<String, Object> ct = render(new String[] { "org.swelement.ui.AstButton", "--theme",
+                    "org.swelement.agent.ThemeTool$ProbeCustomTheme" });
+            assert Boolean.TRUE.equals(ct.get("ok"))
+                    : "A1：--theme 自定义主题 FQCN 应可渲染: " + ct;
+            assert new File(String.valueOf(ct.get("png"))).length() > 0 : "A1：自定义主题 PNG 应非空";
             System.out.println("UiRenderTool selfCheck OK");
         } catch (Exception e) {
             throw new RuntimeException(e);

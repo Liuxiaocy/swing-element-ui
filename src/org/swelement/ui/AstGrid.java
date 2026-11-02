@@ -34,6 +34,24 @@ public class AstGrid extends AstContainerComponent {
     private final Space vGap;
     /** 顺序条目（含 span）。 */
     private final List<Item> items = new ArrayList<Item>();
+    /** B5 反馈修复：填满容器宽模式——minimum 不再钉在 preferred，允许容器把栅格压窄。 */
+    private boolean fillWidth = false;
+
+    /**
+     * B5 反馈修复：填满容器宽模式。layoutContainer 本就按容器实际宽等分列（余数归首列），
+     * 窄容器截断的根因是 minimum=preferred 把视口/父容器钉在首选宽——开启后 minimum 放开
+     * （每列最低 1px），栅格可随容器收缩、列宽实时重分（卡片墙自适应场景）。
+     *
+     * @param b 是否允许随容器收缩填满
+     */
+    public void setFillWidth(boolean b) { this.fillWidth = b; revalidate(); repaint(); }
+
+    /**
+     * 是否填满容器宽模式。
+     *
+     * @return true 表示填满
+     */
+    public boolean isFillWidth() { return fillWidth; }
 
     private static final class Item {
         final Component c; final int span;
@@ -72,7 +90,11 @@ public class AstGrid extends AstContainerComponent {
 
     @Override public void removeAll() { items.clear(); super.removeAll(); }
 
-    @Override public Dimension getMinimumSize() { return getPreferredSize(); }
+    /** 默认 minimum=preferred（不压缩）；fillWidth 模式放开宽度下限（B5，详见布局器）。 */
+    @Override public Dimension getMinimumSize() {
+        if (fillWidth) return getLayout().minimumLayoutSize(this);
+        return getPreferredSize();
+    }
 
     /** 行主序分箱：span 放不进当前行剩余列则换行。 */
     private List<List<Item>> rowsOf() {
@@ -137,12 +159,19 @@ public class AstGrid extends AstContainerComponent {
         }
 
         /**
-         * 最小尺寸 = 首选尺寸（本布局不压缩）。
+         * 最小尺寸：默认 = 首选尺寸（不压缩）；fillWidth 模式放开宽度下限
+         * （每列最低 1px + 列距 + insets，B5），视口/父容器可把栅格压窄、列宽实时重分。
          *
          * @param parent 宿主容器
-         * @return 首选尺寸
+         * @return 最小尺寸
          */
-        public Dimension minimumLayoutSize(Container parent) { return preferredLayoutSize(parent); }
+        public Dimension minimumLayoutSize(Container parent) {
+            Dimension p = preferredLayoutSize(parent);
+            if (!fillWidth) return p;
+            int hg = hGap.resolve(theme());
+            Insets in = parent.getInsets();
+            return new Dimension(in.left + in.right + hg * (columns - 1) + columns, p.height);
+        }
 
         /**
          * 栅格排布：等分内容区宽为 columns 列（余数归首列），跨 span 列的项横跨邻列
@@ -152,7 +181,7 @@ public class AstGrid extends AstContainerComponent {
             int hg = hGap.resolve(theme()), vg = vGap.resolve(theme());
             Insets in = parent.getInsets();
             int availW = parent.getWidth() - in.left - in.right;
-            int colW = (availW - hg * (columns - 1)) / columns;
+            int colW = Math.max(1, (availW - hg * (columns - 1)) / columns);
             int rem = (availW - hg * (columns - 1)) - colW * columns; // 余数归首列（每行均从第 0 列起）
             int y = in.top;
             for (List<Item> row : rowsOf()) {
@@ -292,6 +321,27 @@ public class AstGrid extends AstContainerComponent {
                 assert b8.getY() > a8.getY() : "span 超剩余列应换行, a.y=" + a8.getY() + " b.y=" + b8.getY();
                 assert b8.getX() == 0 && Math.abs(b8.getWidth() - 400) <= 1
                         : "换行后 span=2 应独占第二行满宽, got x=" + b8.getX() + " w=" + b8.getWidth();
+                // —— B5 fillWidth：默认 minimum=preferred（钉宽）；开启后 minimum 放开、
+                //    压窄容器列宽实时重分且行右缘满铺（窄容器不截断右列）——
+                AstGrid g9 = new AstGrid(2);
+                JTextField w1 = new JTextField(10), w2 = new JTextField(10);
+                g9.add(w1); g9.add(w2);
+                assert g9.getMinimumSize().width == g9.getPreferredSize().width
+                        : "前置：默认 minimum=preferred";
+                g9.setFillWidth(true);
+                assert g9.isFillWidth() : "fillWidth 开关可读回";
+                assert g9.getMinimumSize().width < g9.getPreferredSize().width
+                        : "fillWidth 后 minimum 应放开（允许容器压窄）, min=" + g9.getMinimumSize().width
+                          + " pref=" + g9.getPreferredSize().width;
+                g9.setSize(120, 100); g9.doLayout();   // 远小于 preferred（~400+md）
+                int expectW2 = 120 - md - (120 - md) / 2;   // 次列宽 = colW
+                assert w2.getX() + w2.getWidth() == 120
+                        : "压窄后行右缘应满铺 120, got " + (w2.getX() + w2.getWidth());
+                assert w2.getWidth() == expectW2
+                        : "压窄后列宽应重分 colW=" + expectW2 + ", got " + w2.getWidth();
+                g9.setFillWidth(false);
+                assert g9.getMinimumSize().width == g9.getPreferredSize().width
+                        : "关闭 fillWidth 恢复 minimum=preferred";
             } catch (Throwable t) { err[0] = t; }
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);

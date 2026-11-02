@@ -89,9 +89,17 @@ def parse_bat_commands():
         s = s.replace("\\", "/")
         s = s.replace('"%JAVAC%"', JAVAC).replace('"%JRUN%"', JAVA)
         try:
-            cmds.append(shlex.split(s, posix=not IS_WIN))
+            toks = shlex.split(s, posix=not IS_WIN)
         except ValueError:
             continue
+        if IS_WIN:
+            # posix=False 保留包裹引号——-cp "out;mcp-server/classes" 的 token 会带
+            # 字面引号传给 java（类路径解析失败：MiniJson NoClassDefFoundError）。
+            # cmd 语义是「引号包裹、内容不拆」：剥掉包裹引号即可（分号值不含空格，
+            # subprocess 列表形态无需再引）。可执行路径 token 不带引号（replace 时
+            # 连引号一起替换掉了），不受影响——CreateProcess 前缀回退仍按现行为工作。
+            toks = [t.strip('"') for t in toks]
+        cmds.append(toks)
     return cmds
 
 

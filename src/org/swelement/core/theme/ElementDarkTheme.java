@@ -435,22 +435,23 @@ public class ElementDarkTheme implements Theme {
      */
     public Color getColor(String key) {
         if (key == null) return null;
-        if ("primary".equals(key)) return PRIMARY;
-        if ("success".equals(key)) return SUCCESS;
-        if ("warning".equals(key)) return WARNING;
-        if ("danger".equals(key)) return DANGER;
-        if ("info".equals(key)) return INFO;
-        if ("textPrimary".equals(key)) return TEXT_PRIMARY;
-        if ("textRegular".equals(key)) return TEXT_REGULAR;
-        if ("textSecondary".equals(key)) return TEXT_SECONDARY;
-        if ("textPlaceholder".equals(key)) return TEXT_PLACEHOLDER;
-        if ("textDisabled".equals(key)) return TEXT_DISABLED;
-        if ("borderBase".equals(key)) return BORDER_BASE;
-        if ("borderLight".equals(key)) return BORDER_LIGHT;
-        if ("borderLighter".equals(key)) return BORDER_LIGHTER;
-        if ("fillBlank".equals(key)) return FILL_BLANK;
-        if ("fillBase".equals(key)) return FILL_BASE;
-        if ("fillLight".equals(key)) return FILL_LIGHT;
+        // B2 修复：改走实例 getter——子类覆写 getter 后 getColor 同步生效（反馈 B2 脱钩问题根治）
+        if ("primary".equals(key)) return getPrimary();
+        if ("success".equals(key)) return getSuccess();
+        if ("warning".equals(key)) return getWarning();
+        if ("danger".equals(key)) return getDanger();
+        if ("info".equals(key)) return getInfo();
+        if ("textPrimary".equals(key)) return getTextPrimary();
+        if ("textRegular".equals(key)) return getTextRegular();
+        if ("textSecondary".equals(key)) return getTextSecondary();
+        if ("textPlaceholder".equals(key)) return getTextPlaceholder();
+        if ("textDisabled".equals(key)) return getTextDisabled();
+        if ("borderBase".equals(key)) return getBorderBase();
+        if ("borderLight".equals(key)) return getBorderLight();
+        if ("borderLighter".equals(key)) return getBorderLighter();
+        if ("fillBlank".equals(key)) return getFillBlank();
+        if ("fillBase".equals(key)) return getFillBase();
+        if ("fillLight".equals(key)) return getFillLight();
         return null;
     }
 

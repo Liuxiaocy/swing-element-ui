@@ -152,6 +152,7 @@
 <a href="#" onclick="showPage('components_scanfield');return false;" class="nav-link" data-page="components_scanfield">Scanfield</a>
 <a href="#" onclick="showPage('components_scatterchart');return false;" class="nav-link" data-page="components_scatterchart">Scatterchart</a>
 <a href="#" onclick="showPage('components_scheduleboard');return false;" class="nav-link" data-page="components_scheduleboard">Scheduleboard</a>
+<a href="#" onclick="showPage('components_scrollbarui');return false;" class="nav-link" data-page="components_scrollbarui">Scrollbarui</a>
 <a href="#" onclick="showPage('components_searchinput');return false;" class="nav-link" data-page="components_searchinput">Searchinput</a>
 <a href="#" onclick="showPage('components_section');return false;" class="nav-link" data-page="components_section">Section</a>
 <a href="#" onclick="showPage('components_sectioncard');return false;" class="nav-link" data-page="components_sectioncard">Sectioncard</a>
@@ -833,42 +834,47 @@ protected void selfCheck() {
 <p><strong>A</strong>: 先跑 <code>setup-idea.bat</code>（编译+资源+验证），然后 IDEA Maven Reload → Rebuild → Run。</p>
 <p>---</p>
 <h2>实战已知问题与 Workaround</h2>
-<p>以下来自 swing-project-hub 真实项目反馈，<strong>不阻塞使用但需知悉</strong>：</p>
-<h3>自定义主题无法通过 MCP 预览</h3>
+<p>以下来自 swing-project-hub 真实项目反馈。<strong>2026-11 批次已修复 6 项</strong>（标注 ✅ 并给出新用法）：</p>
+<h3>✅（已修复）自定义主题无法通过 MCP 预览</h3>
 <ul>
 <li><strong>现象</strong>：MCP <code>theme_tokens</code> 硬编码仅接受 <code>light|dark</code>，自定义主题走 MCP 预览抛错</li>
-<li><strong>Workaround</strong>：色板用 <code>contrast</code> 工具逐对预检；组件预览退回内置主题近似 + 真机截图验收</li>
-<li><strong>状态</strong>：open（框架级待改进）</li>
+<li><strong>修复</strong>：<code>theme_tokens</code> 与 <code>render</code>/<code>example</code> 的 <code>theme</code> 参数均接受<strong>自定义主题 FQCN</strong>（公共无参构造、实现 Theme）——<code>ThemeTool.resolveTheme</code> 反射实例化（A1）</li>
+<li><strong>新用法</strong>：<code>theme_tokens(theme="com.example.MyTheme")</code>；CLI <code>--theme com.example.MyTheme</code></li>
+<li><strong>状态</strong>：fixed（2026-11-02）</li>
 </ul>
-<h3>MCP render 无法实例化带必选构造参数的组件</h3>
+<h3>✅（已修复）MCP render 无法实例化带必选构造参数的组件</h3>
 <ul>
 <li><strong>现象</strong>：如 AstCalendarHeatmap 需要 CalendarHeatmapData + ColorScale，反射工厂无法构造</li>
-<li><strong>Workaround</strong>：直接集成 + 应用内截图验收</li>
-<li><strong>状态</strong>：open</li>
+<li><strong>修复</strong>：反射工厂新增库内类型采样合成（A3）——接口注册表（ColorScale → LinearColorScale.blueGreenRed）、跨参数一致性类型定向样本（HeatmapData 1×1）、数组单元素、具体类无参构造/递归最短构造</li>
+<li><strong>新用法</strong>：<code>render(target="calendarheatmap")</code> 直接可渲染；varargs 组件（AstAnchor/AstTour 等需真实数据）仍建议 <code>example</code> 渲染真实示例面板</li>
+<li><strong>状态</strong>：fixed（2026-11-02，AstCalendarHeatmap/AstHeatmap/AstAutoComplete 已验证）</li>
 </ul>
-<h3>深色主题下系统滚动条不适配</h3>
+<h3>✅（已修复）深色主题下系统滚动条不适配</h3>
 <ul>
 <li><strong>现象</strong>：JScrollPane 系统滚动条为浅灰白条，深色主题中视觉割裂</li>
-<li><strong>Workaround</strong>：自写 DarkScrollBar（见 <a href="14-cookbook.md">第 14 章 Cookbook §14.4</a>），约 60 行</li>
-<li><strong>状态</strong>：open（建议框架提供主题化滚动条 UI）</li>
+<li><strong>修复</strong>：新增 <code>AstScrollBarUI</code> 组件（B4）——主题 token 配色、8px 细条、圆角 thumb、零尺寸箭头按钮，详见 <a href="../components/scrollbarui.md">ScrollBarUI 文档</a></li>
+<li><strong>新用法</strong>：<code>AstScrollBarUI.install(scrollPane);</code> 一行替代原 60 行自写配方（<a href="14-cookbook.md">§14.4</a>）</li>
+<li><strong>状态</strong>：fixed（2026-11-02）</li>
 </ul>
-<h3>AstGrid 列宽不随容器收缩</h3>
+<h3>✅（已修复）AstGrid 列宽不随容器收缩</h3>
 <ul>
 <li><strong>现象</strong>：固定 3 列网格在窄容器中被右缘截断</li>
-<li><strong>Workaround</strong>：按视口宽动态重建列数，见 <a href="14-cookbook.md">第 14 章 Cookbook §14.3</a></li>
-<li><strong>状态</strong>：open</li>
+<li><strong>修复</strong>：新增 <code>setFillWidth(true)</code>（B5）——根因是 minimum=preferred 把视口钉在首选宽；开启后 minimum 放开（每列最低 1px），栅格随容器收缩、列宽实时重分</li>
+<li><strong>新用法</strong>：<code>grid.setFillWidth(true)</code> 可替代 <a href="14-cookbook.md">§14.3</a> 的动态重建列数方案（Scrollable 视口建议保留）</li>
+<li><strong>状态</strong>：fixed（2026-11-02）</li>
 </ul>
-<h3>AstTimeline.Item 无自定义组件槽位</h3>
+<h3>✅（已修复）AstTimeline.Item 无自定义组件槽位</h3>
 <ul>
 <li><strong>现象</strong>：Item 只有 timestamp/title/description 三个文本字段，放不进卡片/按钮</li>
-<li><strong>Workaround</strong>：改用 AstGrid 卡片墙，Timeline 用于纯文本事件流</li>
-<li><strong>状态</strong>：open（建议 Item 支持 setContent(JComponent)）</li>
+<li><strong>修复</strong>：Item 新增 <code>content</code> 槽位（B3）——完整构造器 <code>Item(timestamp, title, description, type, icon, JComponent content)</code> 与便捷构造器 <code>Item(timestamp, title, type, content)</code>；组件渲染在时间戳下方、宽度对齐文字区、高度计入布局</li>
+<li><strong>新用法</strong>：<code>new AstTimeline.Item("2026-11-02", "里程碑", Type.PRIMARY, myCardPanel)</code></li>
+<li><strong>状态</strong>：fixed（2026-11-02）</li>
 </ul>
-<h3>getColor(String) 与实例 getter 脱钩</h3>
+<h3>✅（已修复）getColor(String) 与实例 getter 脱钩</h3>
 <ul>
 <li><strong>现象</strong>：继承 ElementDarkTheme 覆写 getter 后，getColor("primary") 返回静态常量而非覆写值</li>
-<li><strong>影响</strong>：实测全库零组件走 getColor 键查询（全部走实例 getter），方式二实际有效；但第三方扩展键消费方会踩坑</li>
-<li><strong>状态</strong>：open（建议 getColor 改为调实例 getter）</li>
+<li><strong>修复</strong>：<code>getColor(String)</code> 全部 17 键改走实例 getter（B2）——覆写即生效，与组件绘制路径同一取值口径</li>
+<li><strong>状态</strong>：fixed（2026-11-02）</li>
 </ul>
 <h3>AI 组件族缺失</h3>
 <ul>
@@ -6845,6 +6851,26 @@ board.complete(first);              // RUNNING→DONE（完成量落满位）</c
 <li><strong>时段为文本槽位</strong>（非时间轴刻度——时间轴视图见图表族 AstGantt）。</li>
 </ul>
 <p>自检：<code>java -ea -cp out org.swelement.composite.AstScheduleBoard</code></p></div>
+<div class="page" id="page_components_scrollbarui"><h1>ScrollBarUI 主题化滚动条</h1>
+<p>JScrollPane 的主题化滚动条 UI 委托（B4 反馈修复 · 2026-11-02，源自 swing-project-hub 实战反馈 UP4 配方框架化）。深色主题下系统滚动条刺眼（浅灰白条）的根治方案——消费方不再需要自写约 60 行 <code>BasicScrollBarUI</code> 子类。</p>
+<ul>
+<li>颜色全部走主题 token（thumb = borderBase、track = fillBase），明暗主题热切自适应</li>
+<li>滚动条变细（8px）、圆角 thumb、隐藏上下箭头按钮（零尺寸）</li>
+<li>单位滚动步进 16px（比系统默认更跟手）</li>
+</ul>
+<h2>基本用法</h2>
+<pre><code>import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import org.swelement.ui.AstScrollBarUI;
+
+JPanel content = new JPanel();            // 任意内容
+JScrollPane scroll = new JScrollPane(content);
+AstScrollBarUI.install(scroll);   // 一行安装：垂直 + 水平滑条都替换</code></pre>
+<p><code>install</code> 幂等（重复调用无副作用），<code>install(null)</code> 抛 <code>IllegalArgumentException</code>。</p>
+<h2>何时需要</h2>
+<p>Ast 自绘组件内部的滚动（AstTable、AstSelect 下拉等）不经过 JScrollPane，无需本组件；当你把<strong>原生 JScrollPane</strong>（包着任意内容）放进深色界面时使用。透明容器 + 默认白底视口的「白条」问题另见 <a href="../tutorial/14-cookbook.md">实战 Cookbook §14.3</a>。</p>
+<h2>主题联动</h2>
+<p>不需要手工刷新——绘制时实时读取 <code>ThemeManager.getCurrent()</code>，<code>ThemeManager.setCurrent()</code> 热切后下一次重绘即生效。</p></div>
 <div class="page" id="page_components_searchinput"><h1>SearchInput 搜索框</h1>
 <p>搜索图标 + 输入框 + 可选搜索按钮的专用组合；回车与按钮触发同一回调。</p>
 <h2>基本用法</h2>

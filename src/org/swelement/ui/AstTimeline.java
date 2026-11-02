@@ -73,6 +73,8 @@ public class AstTimeline extends AstDisplayComponent {
         public final Type type;
         /** 节点图标；{@code null} 表示不启用，画默认的 12px 类型色实心圆点。 */
         public final AstIcon.Type icon;
+        /** 自定义内容组件（B3 反馈修复；可为 null）。设置后该项在时间戳下方渲染该组件（如卡片/标签/按钮）。 */
+        public final JComponent content;
 
         /**
          * 构造简略项（无描述、无图标）。
@@ -81,7 +83,7 @@ public class AstTimeline extends AstDisplayComponent {
          * @param title     标题
          * @param type      类型
          */
-        public Item(String timestamp, String title, Type type) { this(timestamp, title, null, type, null); }
+        public Item(String timestamp, String title, Type type) { this(timestamp, title, null, type, null, null); }
         /**
          * 构造完整项（含描述、无图标）。
          *
@@ -91,7 +93,7 @@ public class AstTimeline extends AstDisplayComponent {
          * @param type        类型
          */
         public Item(String timestamp, String title, String description, Type type) {
-            this(timestamp, title, description, type, null);
+            this(timestamp, title, description, type, null, null);
         }
         /**
          * 构造带图标项（无描述）。
@@ -102,10 +104,10 @@ public class AstTimeline extends AstDisplayComponent {
          * @param icon      图标类型
          */
         public Item(String timestamp, String title, Type type, AstIcon.Type icon) {
-            this(timestamp, title, null, type, icon);
+            this(timestamp, title, null, type, icon, null);
         }
         /**
-         * 完整构造器。
+         * 完整构造器（无自定义内容）。
          *
          * @param timestamp   时间戳
          * @param title       标题
@@ -115,11 +117,37 @@ public class AstTimeline extends AstDisplayComponent {
          * @throws IllegalArgumentException 如果 timestamp、title 或 type 为 null
          */
         public Item(String timestamp, String title, String description, Type type, AstIcon.Type icon) {
+            this(timestamp, title, description, type, icon, null);
+        }
+        /**
+         * 完整构造器（含自定义内容，B3 反馈修复）：content 渲染在时间戳下方、项带底部，
+         * 高度参与布局（preferred 随之增长），宽度对齐文字区。
+         *
+         * @param timestamp   时间戳
+         * @param title       标题
+         * @param description 描述（可为 null）
+         * @param type        类型
+         * @param icon        图标类型（可为 null）
+         * @param content     自定义内容组件（可为 null）
+         * @throws IllegalArgumentException 如果 timestamp、title 或 type 为 null
+         */
+        public Item(String timestamp, String title, String description, Type type, AstIcon.Type icon, JComponent content) {
             if (timestamp == null) throw new IllegalArgumentException("timestamp must not be null");
             if (title == null) throw new IllegalArgumentException("title must not be null");
             if (type == null) throw new IllegalArgumentException("type must not be null");
             this.timestamp = timestamp; this.title = title; this.description = description;
-            this.type = type; this.icon = icon;
+            this.type = type; this.icon = icon; this.content = content;
+        }
+        /**
+         * 构造自定义内容项（无描述、无图标，B3 反馈修复）。
+         *
+         * @param timestamp 时间戳
+         * @param title     标题
+         * @param type      类型
+         * @param content   自定义内容组件
+         */
+        public Item(String timestamp, String title, Type type, JComponent content) {
+            this(timestamp, title, null, type, null, content);
         }
 
         /**
@@ -128,6 +156,13 @@ public class AstTimeline extends AstDisplayComponent {
          * @return 节点图标类型
          */
         public AstIcon.Type getIcon() { return icon; }
+
+        /**
+         * 获取自定义内容组件（B3）。
+         *
+         * @return 自定义内容组件；未设置为 null
+         */
+        public JComponent getContent() { return content; }
     }
 
     /** 事件项列表（构造后可经 {@link #setItems}/{@link #addItem} 变更，变更走统一失效路径） */
@@ -182,6 +217,8 @@ public class AstTimeline extends AstDisplayComponent {
         if (items.isEmpty()) throw new IllegalArgumentException("items must not be empty");
         for (Item it : items) if (it == null) throw new IllegalArgumentException("item must not be null");
         this.items = new ArrayList<Item>(items);
+        setLayout(null);   // B3：content 子件由 doLayout 手工定位（无布局管理器参与）
+        syncContentChildren();
         for (int i = 0; i < this.items.size(); i++) {
             final int fi = i;
             // M3#16：hover_i 通道 = 项卡行带脏区（卡片底淡染在项带内；hover 不改文字墨）
@@ -233,6 +270,7 @@ public class AstTimeline extends AstDisplayComponent {
         if (newItems.isEmpty()) throw new IllegalArgumentException("items must not be empty");
         for (Item it : newItems) if (it == null) throw new IllegalArgumentException("item must not be null");
         this.items = new ArrayList<Item>(newItems);   // 整组替换内部列表引用（防御拷贝）
+        syncContentChildren();
         itemsChanged();
     }
 
@@ -247,7 +285,17 @@ public class AstTimeline extends AstDisplayComponent {
     public void addItem(Item item) {
         if (item == null) throw new IllegalArgumentException("item must not be null");
         items.add(item);
+        if (item.content != null) add(item.content);
         itemsChanged();
+    }
+
+    /**
+     * 同步自定义内容组件为容器子件（B3）：先清空再按当前 items 重建
+     * （构造与 setItems 共用；addItem 走增量 add）。子件实际位置由 {@link #doLayout} 定位。
+     */
+    private void syncContentChildren() {
+        removeAll();
+        for (Item it : items) if (it.content != null) add(it.content);
     }
 
     /**
@@ -331,6 +379,10 @@ public class AstTimeline extends AstDisplayComponent {
                 contentH += gapTitleDesc() + wr.lines.length * sfm.getHeight();
             }
             contentH += gapToTimestamp() + sfm.getHeight();
+            if (it.content != null) {
+                // B3：自定义内容占位——时间戳下方、项带底部，间距复用组内 token
+                contentH += gapTitleDesc() + it.content.getPreferredSize().height;
+            }
             itemH[i] = rowPadV() * 2 + contentH;
             itemTop[i] = y;
             y += itemH[i] + gapItem();
@@ -400,6 +452,25 @@ public class AstTimeline extends AstDisplayComponent {
     }
     /** 禁用优化绘制以确保动画过渡正确。 */
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
+
+    /**
+     * 定位自定义内容子件（B3）：每项 content 占项带底部槽位——
+     * x 对齐文字区（CARD_X+CARD_PAD 起），y 贴项带底内边距上沿，宽=textW、高=content 首选高。
+     * （ensureLayout 已为其预留高度，见 contentH 累加处。）
+     */
+    @Override public void doLayout() {
+        super.doLayout();
+        ensureLayout(Math.max(getWidth(), 1));
+        if (itemTop == null) return;
+        int textW = Math.max(20, getWidth() - CARD_X - 4 - 2 * CARD_PAD);
+        for (int i = 0; i < items.size(); i++) {
+            Item it = items.get(i);
+            if (it.content == null) continue;
+            int ch = it.content.getPreferredSize().height;
+            int cy = itemTop[i] + itemH[i] - rowPadV() - ch;
+            it.content.setBounds(CARD_X + CARD_PAD, cy, textW, ch);
+        }
+    }
 
     /**
      * 设置内容卡片包裹开关（评审批 D）。默认关闭（纯文字列）；
@@ -732,6 +803,38 @@ public class AstTimeline extends AstDisplayComponent {
         int px1 = mimg.getRGB(NODE_X + 8, top1 + nodeCY0);
         boolean painted1 = ((px1 >>> 24) & 0xFF) > 120 && (px1 & 0xFFFFFF) == infoRgb;
         assert !painted1 : "plain node must stay 12px (nothing painted at r=8)";
+
+        // ===== B3 反馈修复：自定义内容组件（Item content 槽位）=====
+        JButton custom = new JButton("操作");
+        Item withContent = new Item("2026-10-01", "带内容", Type.PRIMARY, custom);
+        assert withContent.getContent() == custom : "content set";
+        assert new Item("2026-10-01", "普通", Type.INFO).getContent() == null : "默认 content null";
+        List<Item> cItems = new ArrayList<Item>();
+        cItems.add(new Item("2026-10-01", "无内容", Type.INFO));
+        cItems.add(withContent);
+        AstTimeline ctl = new AstTimeline(cItems);
+        assert ctl.isAncestorOf(custom) : "content 应挂为时间线子件";
+        // 高度：带内容项比同构无内容项高出 gapTitleDesc + content 首选高
+        List<Item> pItems = new ArrayList<Item>();
+        pItems.add(new Item("2026-10-01", "无内容", Type.INFO));
+        pItems.add(new Item("2026-10-01", "带内容", Type.PRIMARY));
+        int pH = new AstTimeline(pItems).getPreferredSize().height;
+        int cH = ctl.getPreferredSize().height;
+        assert cH == pH + theme().getSpaceSm() + custom.getPreferredSize().height
+                : "content 高度应计入 preferred, Δ=" + (cH - pH);
+        // doLayout 定位：x 对齐文字区、宽=textW、底边贴项带底内边距、位于时间戳之下
+        ctl.setSize(440, cH);
+        ctl.doLayout();
+        Rectangle cb = custom.getBounds();
+        int top2 = ctl.itemTop[1], bandH = ctl.itemH[1];
+        int textW2 = 440 - CARD_X - 4 - 2 * CARD_PAD;
+        assert cb.x == CARD_X + CARD_PAD : "content x 应对齐文字区, got " + cb.x;
+        assert cb.width == textW2 : "content 宽应=textW, got " + cb.width;
+        assert cb.y + cb.height == top2 + bandH - theme().getSpaceSm()
+                : "content 底边应贴项带底内边距, got " + (cb.y + cb.height)
+                  + " expect " + (top2 + bandH - theme().getSpaceSm());
+        int tsBottom2 = top2 + theme().getSpaceSm() + tfm.getHeight() + theme().getSpaceXs() + sfm.getHeight();
+        assert cb.y >= tsBottom2 : "content 应位于时间戳下方, y=" + cb.y + " 时间戳底=" + tsBottom2;
 
         // ---- dark 白底回归：卡片底 token 化后，深色主题下卡片底像素应为 fillBlank ----
         // （卡片底曾硬编码 Color.WHITE，dark 下白底浅字；参照 AstTree 修复模式 → finally 恢复主题）

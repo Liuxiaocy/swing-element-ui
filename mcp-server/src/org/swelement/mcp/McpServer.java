@@ -26,8 +26,6 @@ import org.swelement.agent.ThemeTool;
 import org.swelement.agent.UiRenderTool;
 import org.swelement.agent.UiVerifyTool;
 import org.swelement.composite.PageSchema;
-import org.swelement.core.theme.ElementDarkTheme;
-import org.swelement.core.theme.ElementLightTheme;
 import org.swelement.core.theme.Theme;
 import org.swelement.core.theme.ThemeTokenExporter;
 import org.swelement.framework.util.MiniJson;
@@ -104,7 +102,8 @@ public final class McpServer {
                 new String[] { "name" }, "name"));
         m.put("theme_tokens", new ToolDef("theme_tokens",
                 "导出主题 design tokens（Figma Tokens 格式，顶层键 = 主题名）",
-                "read_only", "theme 仅支持 light | dark", new String[] { "theme" }, "theme"));
+                "read_only", "theme 支持 light | dark | 自定义主题 FQCN（公共无参构造、实现 Theme）",
+                new String[] { "theme" }, "theme"));
         m.put("contrast", new ToolDef("contrast",
                 "WCAG 2.1 对比度预检：{ratio(两位小数), aa(≥4.5 判定)}——颜色选型第一道门",
                 "read_only", "fg/bg 须为 #RRGGBB（# 可省略）", new String[] { "fg", "bg" }, "fg", "bg"));
@@ -219,7 +218,7 @@ public final class McpServer {
         } else if ("show_component".equals(d.name)) {
             props.put("name", prop("string", "组件短名（button）或 FQCN"));
         } else if ("theme_tokens".equals(d.name)) {
-            props.put("theme", prop("string", "主题名", "light", "dark"));
+            props.put("theme", prop("string", "light | dark | 自定义主题 FQCN（公共无参构造，如 com.example.MyTheme）"));
         } else if ("contrast".equals(d.name)) {
             props.put("fg", prop("string", "前景色 #RRGGBB"));
             props.put("bg", prop("string", "背景色 #RRGGBB"));
@@ -227,13 +226,13 @@ public final class McpServer {
             props.put("target", prop("string", "组件短名或 FQCN"));
             props.put("w", prop("integer", "宽（缺省 360）"));
             props.put("h", prop("integer", "高（缺省 200）"));
-            props.put("theme", prop("string", "light | dark", "light", "dark"));
+            props.put("theme", prop("string", "light | dark | 自定义主题 FQCN（未注册名按类反射实例化）"));
             props.put("scale", prop("integer", "缩放倍数（缺省 1）"));
         } else if ("example".equals(d.name)) {
             props.put("name", prop("string", "Showcase 条目名（如 AstButton）"));
             props.put("w", prop("integer", "宽（缺省 800）"));
             props.put("h", prop("integer", "高（缺省 600）"));
-            props.put("theme", prop("string", "light | dark", "light", "dark"));
+            props.put("theme", prop("string", "light | dark | 自定义主题 FQCN（未注册名按类反射实例化）"));
             props.put("scale", prop("integer", "缩放倍数（缺省 1）"));
         } else if ("page_preview".equals(d.name)) {
             props.put("schema", prop("string", "PageSchema 页面 JSON 字符串"
@@ -337,11 +336,10 @@ public final class McpServer {
             return r;
         }
         if ("theme_tokens".equals(def.name)) {
-            // 与 ThemeTool --tokens 同一实现（ThemeTokenExporter 是库内唯一 token 导出）
-            String theme = str(a, "theme");
-            if (!"light".equals(theme) && !"dark".equals(theme))
-                throw new IllegalArgumentException("theme 仅支持 light | dark: " + theme);
-            Theme t = "dark".equals(theme) ? (Theme) new ElementDarkTheme() : (Theme) new ElementLightTheme();
+            // 与 ThemeTool --tokens 同一实现（ThemeTokenExporter 是库内唯一 token 导出）；
+            // A1 反馈修复：theme 解析收敛 ThemeTool.resolveTheme 单份实现——
+            // light | dark | 自定义主题 FQCN（公共无参构造、实现 Theme）
+            Theme t = ThemeTool.resolveTheme(str(a, "theme"));
             @SuppressWarnings("unchecked")
             Map<String, Object> r = (Map<String, Object>) MiniJson.parse(ThemeTokenExporter.toJson(t));
             return r;
@@ -611,6 +609,20 @@ public final class McpServer {
         Map<String, Object> tnf = cast(MiniJson.parse(textOf(cast(imMiss.get("result")))));
         assert Boolean.FALSE.equals(tnf.get("ok"))
                 && "TARGET_NOT_FOUND".equals(tnf.get("error")) : tnf;
+        // 3f) A1 反馈修复：theme_tokens 自定义主题 FQCN（ThemeTool.resolveTheme 反射实例化，
+        //     覆写 getter 的子类导出覆写值）；非法主题名沿既有口径 → 工具异常 -32603
+        Map<String, Object> ttFqcn = roundTrip("{\"jsonrpc\":\"2.0\",\"id\":36,\"method\":\"tools/call\","
+                + "\"params\":{\"name\":\"theme_tokens\",\"arguments\":{\"theme\":"
+                + quote("org.swelement.agent.ThemeTool$ProbeCustomTheme") + "}}}");
+        assert !ttFqcn.containsKey("error") : ttFqcn;
+        Map<String, Object> ttRes = cast(ttFqcn.get("result"));
+        assert !Boolean.TRUE.equals(ttRes.get("isError")) : ttRes;
+        Map<String, Object> customTokens = cast(MiniJson.parse(textOf(ttRes)));
+        assert String.valueOf(customTokens).contains("#0B7A8A")
+                : "自定义主题 tokens 应含覆写主色: " + customTokens;
+        Map<String, Object> ttBad = roundTrip("{\"jsonrpc\":\"2.0\",\"id\":37,\"method\":\"tools/call\","
+                + "\"params\":{\"name\":\"theme_tokens\",\"arguments\":{\"theme\":\"no.such.Theme\"}}}");
+        assert errCode(ttBad) == -32603 : "非法主题名沿工具异常口径 -32603: " + ttBad;
         // 4) 注册表 tier 完整性 + 白名单不含 out/path 类键
         for (ToolDef d : REGISTRY.values()) {
             assert "read_only".equals(d.tier) || "tmp_write".equals(d.tier)
