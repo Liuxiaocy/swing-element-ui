@@ -241,7 +241,11 @@ def main():
     if not args.skip_sign:
         for art in main_artifacts:
             asc = art + ".asc"
-            run([gpg, "--detach-sign", "--armor", "--pinentry-mode", "loopback",
+            # --yes：重跑时 .asc 已存在，gpg 会问 Overwrite? 需 tty（2026-11-02 实证
+            #        "cannot open 'no tty'" 即此）；--batch：绝不弹 pinentry 的双保险
+            #        （D26 约定首次实操验证后固化——两项同日实证）
+            run([gpg, "--batch", "--yes", "--detach-sign", "--armor",
+                 "--pinentry-mode", "loopback",
                  "--local-user", keyid, "--passphrase", passphrase,
                  "--output", asc, art])
             asc_files.append(asc)
@@ -255,7 +259,7 @@ def main():
     bundle = os.path.join("dist", "central-bundle.zip")
     if os.path.isfile(bundle):
         os.remove(bundle)
-    prefix = "%s/%s/" % (group_path, ver)
+    prefix = "%s/%s/%s/" % (group_path, ARTIFACT, ver)   # Maven 布局三段：groupId/artifactId/version
     entries = []
     for art in main_artifacts:
         entries.append((art, prefix + os.path.basename(art)))
