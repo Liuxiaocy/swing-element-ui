@@ -22,7 +22,7 @@ import java.awt.geom.*;
  * 零组件复用（任意 JComponent 内部直接绘制）：
  * AstIcon.paintIcon(g, Type.CARET_DOWN, ThemeManager.getCurrent().getTextRegular(), 12, 0f);
  * <p>
- * 图标清单（87 个，0..1 归一化坐标 ×size）：
+ * 图标清单（112 个，0..1 归一化坐标 ×size）：
  * CHECK, CLOSE, ARROW_UP/DOWN/LEFT/RIGHT, PLUS, MINUS, SEARCH, INFO, SUCCESS,
  * WARNING, ERROR, SETTING, USER, EYE, REFRESH, EDIT, DELETE, EYE_OFF,
  * CALENDAR, CLOCK, STAR, STAR_FILLED, BELL, MESSAGE, MORE, MENU, LINK, LOCATION,
@@ -34,7 +34,10 @@ import java.awt.geom.*;
  * WAFER, DIE, CASSETTE, LOT, MATERIAL, WAREHOUSE,
  * TEMPERATURE, PRESSURE, FLOW, POWER, RECIPE, THICKNESS,
  * SPLIT, MERGE, BYPASS, REWORK,
- * BARCODE, QRCODE, SCAN, ROUTE, TRAVEL_CARD。
+ * BARCODE, QRCODE, SCAN, ROUTE, TRAVEL_CARD,
+ * ROBOT, BRAIN, SPARKLES, CHAT_AI, TERMINAL, CPU, GRAPH, MICROPHONE, SEND, LIGHTNING,
+ * FILE, FOLDER, SAVE, UNDO, REDO, PLAY, PAUSE, ZOOM_IN, ZOOM_OUT, VOLUME, VOLUME_OFF,
+ * USER_GROUP, HEART, SHIELD, CODE。
  * SF Symbols 风格线条语言：笔画宽统一 max(1.5, s×0.075) 随 size 缩放
  * （评审批 D S-15 描边加粗：16px→1.5、24px→1.8、32px→2.4），
  * 圆头线帽（CAP_ROUND）+ 圆角连接（JOIN_ROUND），直角/尖角转折用 arc/quad 曲线圆角化；
@@ -43,7 +46,7 @@ import java.awt.geom.*;
 public class AstIcon extends AstDisplayComponent implements Icon {
     // --- Icon type enum (新增 API；序号即旧 int 常量值) ---
     /**
-     * 图标类型，共 <b>87</b> 个，全部为矢量自绘（线宽随 {@code size} 缩放），下按用途分组：
+     * 图标类型，共 <b>112</b> 个，全部为矢量自绘（线宽随 {@code size} 缩放），下按用途分组：
      * <ul>
      *   <li><b>基础操作</b>：{@link #CHECK} {@link #CLOSE} {@link #PLUS} {@link #MINUS}
      *       {@link #SEARCH} {@link #REFRESH} {@link #EDIT} {@link #DELETE} {@link #COPY}
@@ -71,6 +74,11 @@ public class AstIcon extends AstDisplayComponent implements Icon {
      *   <li><b>MES 工艺参数</b>：{@link #TEMPERATURE} {@link #PRESSURE} {@link #FLOW} {@link #POWER} {@link #RECIPE} {@link #THICKNESS}</li>
      *   <li><b>MES 批次操作</b>：{@link #SPLIT} {@link #MERGE} {@link #BYPASS} {@link #REWORK}</li>
      *   <li><b>MES 扫码流转</b>：{@link #BARCODE} {@link #QRCODE} {@link #SCAN} {@link #ROUTE} {@link #TRAVEL_CARD}</li>
+     *   <li><b>AI / Agent</b>（2026-11-03）：{@link #ROBOT} {@link #BRAIN} {@link #SPARKLES} {@link #CHAT_AI}
+     *       {@link #TERMINAL} {@link #CPU} {@link #GRAPH} {@link #MICROPHONE} {@link #SEND} {@link #LIGHTNING}</li>
+     *   <li><b>通用补充</b>（2026-11-03）：{@link #FILE} {@link #FOLDER} {@link #SAVE} {@link #UNDO} {@link #REDO}
+     *       {@link #PLAY} {@link #PAUSE} {@link #ZOOM_IN} {@link #ZOOM_OUT} {@link #VOLUME} {@link #VOLUME_OFF}
+     *       {@link #USER_GROUP} {@link #HEART} {@link #SHIELD} {@link #CODE}</li>
      * </ul>
      * <p>
      * 每个常量的中文说明见各自的 javadoc（IDE 悬停 / 补全时可提示）。
@@ -252,7 +260,59 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         /** 工序流转（S 形路径 + 三节点）：route、工艺路线 */
         ROUTE,
         /** 随工单（文件 + 行内容 + 签名条）：travel card、批次单据 */
-        TRAVEL_CARD
+        TRAVEL_CARD,
+        // ---------- AI / Agent（2026-11-03 扩展：AI 应用界面高频图形） ----------
+        /** 机器人（天线 + 头 + 双眼）：AI 助手、agent 主体；推荐 pulse 呼吸 */
+        ROBOT,
+        /** 大脑（双叶轮廓 + 中缝 + 突触点）：模型/推理；推荐 pulse */
+        BRAIN,
+        /** 星芒（一大两小四角星）：AI 能力标志 glyph；推荐 pulse（闪烁感） */
+        SPARKLES,
+        /** AI 对话（气泡 + 星芒）：chat with AI；推荐 pulse */
+        CHAT_AI,
+        /** 终端（方框 + &gt;_ 提示符）：命令行/agent 执行环境 */
+        TERMINAL,
+        /** 芯片（方核 + 四边引脚）：算力/推理硬件；推荐 spin */
+        CPU,
+        /** 知识图谱（三节点连线）：agent 编排/依赖图 */
+        GRAPH,
+        /** 麦克风：语音输入/输出；推荐 pulse */
+        MICROPHONE,
+        /** 发送（纸飞机 + 折线）：发送消息 */
+        SEND,
+        /** 闪电（实心折线 bolt）：快速推理/低延迟；推荐 pulse */
+        LIGHTNING,
+        // ---------- 通用补充（2026-11-03 扩展：桌面应用高频缺口） ----------
+        /** 文件（折角页 + 内容行）：文档 */
+        FILE,
+        /** 文件夹（带页签）：目录 */
+        FOLDER,
+        /** 保存（软盘 + 标签槽）：save */
+        SAVE,
+        /** 撤销（逆时针弧 + 箭头）：undo */
+        UNDO,
+        /** 重做（顺时针弧 + 箭头）：redo */
+        REDO,
+        /** 播放（实心三角）：通用媒体控制（RUN 为工业态色语义，此为黑白通用） */
+        PLAY,
+        /** 暂停（双圆角竖条）：通用媒体控制 */
+        PAUSE,
+        /** 放大（放大镜 + 十字）：zoom in */
+        ZOOM_IN,
+        /** 缩小（放大镜 + 竖线）：zoom out */
+        ZOOM_OUT,
+        /** 音量（喇叭 + 双声波弧）：声音开；推荐 pulse */
+        VOLUME,
+        /** 静音（喇叭 + 叉）：声音关 */
+        VOLUME_OFF,
+        /** 团队（双人）：用户组/协作 */
+        USER_GROUP,
+        /** 收藏（心形轮廓）：点赞/收藏 */
+        HEART,
+        /** 安全（盾牌 + 对勾）：权限/防护 */
+        SHIELD,
+        /** 代码（双 chevron + 斜杠）：源码视图（TERMINAL 为终端，此为代码） */
+        CODE
     }
 
     private static final Type[] TYPES = Type.values();
@@ -811,6 +871,33 @@ public class AstIcon extends AstDisplayComponent implements Icon {
             case SCAN: drawScan(g2, s); break;
             case ROUTE: drawRoute(g2, s); break;
             case TRAVEL_CARD: drawTravelCard(g2, s); break;
+            // AI / Agent（2026-11-03）
+            case ROBOT: drawRobot(g2, s); break;
+            case BRAIN: drawBrain(g2, s); break;
+            case SPARKLES: drawSparkles(g2, s); break;
+            case CHAT_AI: drawChatAi(g2, s); break;
+            case TERMINAL: drawTerminal(g2, s); break;
+            case CPU: drawCpu(g2, s); break;
+            case GRAPH: drawGraph(g2, s); break;
+            case MICROPHONE: drawMicrophone(g2, s); break;
+            case SEND: drawSend(g2, s); break;
+            case LIGHTNING: drawLightning(g2, s); break;
+            // 通用补充（2026-11-03）
+            case FILE: drawFile(g2, s); break;
+            case FOLDER: drawFolder(g2, s); break;
+            case SAVE: drawSave(g2, s); break;
+            case UNDO: drawUndo(g2, s); break;
+            case REDO: drawRedo(g2, s); break;
+            case PLAY: drawPlay(g2, s); break;
+            case PAUSE: drawPause(g2, s); break;
+            case ZOOM_IN: drawZoom(g2, s, true); break;
+            case ZOOM_OUT: drawZoom(g2, s, false); break;
+            case VOLUME: drawVolume(g2, s); break;
+            case VOLUME_OFF: drawVolumeOff(g2, s); break;
+            case USER_GROUP: drawUserGroup(g2, s); break;
+            case HEART: drawHeart(g2, s); break;
+            case SHIELD: drawShield(g2, s); break;
+            case CODE: drawCode(g2, s); break;
             default: break;
         }
     }
@@ -1999,6 +2086,358 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         g2.fill(new Rectangle2D.Float(s * 0.32f, s * 0.78f, s * 0.24f, s * 0.05f));
     }
 
+    // ============ AI / Agent 图标（2026-11-03） ============
+
+    /** 四角星（凹边菱形星芒）：cx/cy 中心、r 外接半径、w 腰宽比（0.2~0.3）。 */
+    private static void sparkle(Graphics2D g2, float cx, float cy, float r, float w) {
+        Path2D p = new Path2D.Float();
+        p.moveTo(cx, cy - r);
+        p.lineTo(cx + r * w, cy - r * w);
+        p.lineTo(cx + r, cy);
+        p.lineTo(cx + r * w, cy + r * w);
+        p.lineTo(cx, cy + r);
+        p.lineTo(cx - r * w, cy + r * w);
+        p.lineTo(cx - r, cy);
+        p.lineTo(cx - r * w, cy - r * w);
+        p.closePath();
+        g2.fill(p);
+    }
+
+    /** 机器人：天线 + 圆角头 + 双实心眼 + 嘴线。 */
+    private static void drawRobot(Graphics2D g2, float s) {
+        stroke(g2, s);
+        // 天线
+        g2.draw(new Line2D.Float(s * 0.5f, s * 0.3f, s * 0.5f, s * 0.16f));
+        g2.fill(new Ellipse2D.Float(s * 0.46f, s * 0.08f, s * 0.08f, s * 0.08f));
+        // 头（圆角矩形）
+        g2.draw(new RoundRectangle2D.Float(s * 0.18f, s * 0.3f, s * 0.64f, s * 0.54f,
+                s * 0.14f, s * 0.14f));
+        // 双眼
+        g2.fill(new Ellipse2D.Float(s * 0.31f, s * 0.44f, s * 0.1f, s * 0.1f));
+        g2.fill(new Ellipse2D.Float(s * 0.59f, s * 0.44f, s * 0.1f, s * 0.1f));
+        // 嘴
+        g2.draw(new Line2D.Float(s * 0.38f, s * 0.66f, s * 0.62f, s * 0.66f));
+    }
+
+    /** 大脑：双叶轮廓 + 中缝 + 三突触点。 */
+    private static void drawBrain(Graphics2D g2, float s) {
+        stroke(g2, s);
+        Path2D p = new Path2D.Float();
+        p.moveTo(s * 0.5f, s * 0.14f);
+        p.quadTo(s * 0.66f, s * 0.14f, s * 0.72f, s * 0.28f);
+        p.quadTo(s * 0.88f, s * 0.32f, s * 0.84f, s * 0.5f);
+        p.quadTo(s * 0.9f, s * 0.66f, s * 0.76f, s * 0.74f);
+        p.quadTo(s * 0.7f, s * 0.88f, s * 0.5f, s * 0.86f);
+        p.quadTo(s * 0.3f, s * 0.88f, s * 0.24f, s * 0.74f);
+        p.quadTo(s * 0.1f, s * 0.66f, s * 0.16f, s * 0.5f);
+        p.quadTo(s * 0.12f, s * 0.32f, s * 0.28f, s * 0.28f);
+        p.quadTo(s * 0.34f, s * 0.14f, s * 0.5f, s * 0.14f);
+        p.closePath();
+        g2.draw(p);
+        g2.draw(new Line2D.Float(s * 0.5f, s * 0.16f, s * 0.5f, s * 0.84f));
+        g2.fill(new Ellipse2D.Float(s * 0.32f, s * 0.38f, s * 0.08f, s * 0.08f));
+        g2.fill(new Ellipse2D.Float(s * 0.62f, s * 0.44f, s * 0.08f, s * 0.08f));
+        g2.fill(new Ellipse2D.Float(s * 0.4f, s * 0.62f, s * 0.08f, s * 0.08f));
+    }
+
+    /** 星芒：中央大四角星 + 右上/左下小星（AI 能力 glyph）。 */
+    private static void drawSparkles(Graphics2D g2, float s) {
+        sparkle(g2, s * 0.46f, s * 0.52f, s * 0.3f, 0.26f);
+        sparkle(g2, s * 0.76f, s * 0.26f, s * 0.13f, 0.3f);
+        sparkle(g2, s * 0.24f, s * 0.76f, s * 0.11f, 0.3f);
+    }
+
+    /** AI 对话：圆角气泡 + 尾巴 + 内嵌小星芒 + 两点。 */
+    private static void drawChatAi(Graphics2D g2, float s) {
+        stroke(g2, s);
+        g2.draw(new RoundRectangle2D.Float(s * 0.12f, s * 0.16f, s * 0.76f, s * 0.52f,
+                s * 0.16f, s * 0.16f));
+        Path2D tail = new Path2D.Float();
+        tail.moveTo(s * 0.3f, s * 0.68f);
+        tail.lineTo(s * 0.24f, s * 0.86f);
+        tail.lineTo(s * 0.46f, s * 0.68f);
+        g2.draw(tail);
+        sparkle(g2, s * 0.5f, s * 0.42f, s * 0.14f, 0.28f);
+        g2.fill(new Ellipse2D.Float(s * 0.28f, s * 0.4f, s * 0.06f, s * 0.06f));
+        g2.fill(new Ellipse2D.Float(s * 0.66f, s * 0.4f, s * 0.06f, s * 0.06f));
+    }
+
+    /** 终端：圆角方框 + &gt; 折线 + 下划线。 */
+    private static void drawTerminal(Graphics2D g2, float s) {
+        stroke(g2, s);
+        g2.draw(new RoundRectangle2D.Float(s * 0.1f, s * 0.14f, s * 0.8f, s * 0.72f,
+                s * 0.12f, s * 0.12f));
+        Path2D p = new Path2D.Float();
+        p.moveTo(s * 0.24f, s * 0.34f);
+        p.lineTo(s * 0.4f, s * 0.48f);
+        p.lineTo(s * 0.24f, s * 0.62f);
+        g2.draw(p);
+        g2.draw(new Line2D.Float(s * 0.5f, s * 0.64f, s * 0.72f, s * 0.64f));
+    }
+
+    /** 芯片：方核 + 内实心块 + 四边各三引脚。 */
+    private static void drawCpu(Graphics2D g2, float s) {
+        stroke(g2, s);
+        g2.draw(new RoundRectangle2D.Float(s * 0.26f, s * 0.26f, s * 0.48f, s * 0.48f,
+                s * 0.08f, s * 0.08f));
+        g2.fill(new Rectangle2D.Float(s * 0.42f, s * 0.42f, s * 0.16f, s * 0.16f));
+        Path2D pins = new Path2D.Float();
+        for (float x = 0.36f; x <= 0.64f; x += 0.14f) {
+            pins.moveTo(s * x, s * 0.26f); pins.lineTo(s * x, s * 0.14f);      // 上
+            pins.moveTo(s * x, s * 0.74f); pins.lineTo(s * x, s * 0.86f);      // 下
+            pins.moveTo(s * 0.26f, s * x); pins.lineTo(s * 0.14f, s * x);      // 左
+            pins.moveTo(s * 0.74f, s * x); pins.lineTo(s * 0.86f, s * x);      // 右
+        }
+        g2.draw(pins);
+    }
+
+    /** 知识图谱：三实心节点 + 两两连线。 */
+    private static void drawGraph(Graphics2D g2, float s) {
+        stroke(g2, s);
+        g2.draw(new Line2D.Float(s * 0.26f, s * 0.28f, s * 0.74f, s * 0.4f));
+        g2.draw(new Line2D.Float(s * 0.26f, s * 0.28f, s * 0.42f, s * 0.76f));
+        g2.draw(new Line2D.Float(s * 0.74f, s * 0.4f, s * 0.42f, s * 0.76f));
+        g2.fill(new Ellipse2D.Float(s * 0.17f, s * 0.19f, s * 0.18f, s * 0.18f));
+        g2.fill(new Ellipse2D.Float(s * 0.65f, s * 0.31f, s * 0.18f, s * 0.18f));
+        g2.fill(new Ellipse2D.Float(s * 0.33f, s * 0.67f, s * 0.18f, s * 0.18f));
+    }
+
+    /** 麦克风：胶囊 + 底部托弧 + 立柱 + 底座。 */
+    private static void drawMicrophone(Graphics2D g2, float s) {
+        stroke(g2, s);
+        g2.draw(new RoundRectangle2D.Float(s * 0.34f, s * 0.1f, s * 0.32f, s * 0.46f,
+                s * 0.16f, s * 0.16f));
+        g2.draw(new Arc2D.Float(s * 0.2f, s * 0.22f, s * 0.6f, s * 0.6f,
+                180f, -180f, Arc2D.OPEN));
+        g2.draw(new Line2D.Float(s * 0.5f, s * 0.82f, s * 0.5f, s * 0.9f));
+        g2.draw(new Line2D.Float(s * 0.36f, s * 0.9f, s * 0.64f, s * 0.9f));
+    }
+
+    /** 发送：纸飞机轮廓 + 折线。 */
+    private static void drawSend(Graphics2D g2, float s) {
+        stroke(g2, s);
+        Path2D p = new Path2D.Float();
+        p.moveTo(s * 0.88f, s * 0.12f);
+        p.lineTo(s * 0.12f, s * 0.44f);
+        p.lineTo(s * 0.4f, s * 0.58f);
+        p.lineTo(s * 0.54f, s * 0.88f);
+        p.closePath();
+        g2.draw(p);
+        g2.draw(new Line2D.Float(s * 0.88f, s * 0.12f, s * 0.4f, s * 0.58f));
+    }
+
+    /** 闪电：实心折线 bolt。 */
+    private static void drawLightning(Graphics2D g2, float s) {
+        Path2D p = new Path2D.Float();
+        p.moveTo(s * 0.58f, s * 0.08f);
+        p.lineTo(s * 0.24f, s * 0.54f);
+        p.lineTo(s * 0.44f, s * 0.54f);
+        p.lineTo(s * 0.36f, s * 0.92f);
+        p.lineTo(s * 0.74f, s * 0.42f);
+        p.lineTo(s * 0.52f, s * 0.42f);
+        p.closePath();
+        g2.fill(p);
+    }
+
+    // ============ 通用补充图标（2026-11-03） ============
+
+    /** 文件：折角页 + 两内容行。 */
+    private static void drawFile(Graphics2D g2, float s) {
+        stroke(g2, s);
+        Path2D p = new Path2D.Float();
+        p.moveTo(s * 0.24f, s * 0.1f);
+        p.lineTo(s * 0.58f, s * 0.1f);
+        p.lineTo(s * 0.78f, s * 0.3f);
+        p.lineTo(s * 0.78f, s * 0.9f);
+        p.lineTo(s * 0.24f, s * 0.9f);
+        p.closePath();
+        g2.draw(p);
+        Path2D fold = new Path2D.Float();
+        fold.moveTo(s * 0.58f, s * 0.1f);
+        fold.lineTo(s * 0.58f, s * 0.3f);
+        fold.lineTo(s * 0.78f, s * 0.3f);
+        g2.draw(fold);
+        g2.draw(new Line2D.Float(s * 0.36f, s * 0.5f, s * 0.66f, s * 0.5f));
+        g2.draw(new Line2D.Float(s * 0.36f, s * 0.66f, s * 0.66f, s * 0.66f));
+    }
+
+    /** 文件夹：带页签外形。 */
+    private static void drawFolder(Graphics2D g2, float s) {
+        stroke(g2, s);
+        Path2D p = new Path2D.Float();
+        p.moveTo(s * 0.12f, s * 0.78f);
+        p.lineTo(s * 0.12f, s * 0.24f);
+        p.lineTo(s * 0.38f, s * 0.24f);
+        p.lineTo(s * 0.46f, s * 0.34f);
+        p.lineTo(s * 0.88f, s * 0.34f);
+        p.lineTo(s * 0.88f, s * 0.78f);
+        p.closePath();
+        g2.draw(p);
+    }
+
+    /** 保存：软盘外形 + 上标签槽 + 下标签块。 */
+    private static void drawSave(Graphics2D g2, float s) {
+        stroke(g2, s);
+        g2.draw(new Rectangle2D.Float(s * 0.14f, s * 0.14f, s * 0.72f, s * 0.72f));
+        g2.draw(new Rectangle2D.Float(s * 0.34f, s * 0.14f, s * 0.32f, s * 0.28f));
+        g2.draw(new Line2D.Float(s * 0.58f, s * 0.18f, s * 0.58f, s * 0.3f));
+        g2.fill(new Rectangle2D.Float(s * 0.34f, s * 0.56f, s * 0.32f, s * 0.3f));
+    }
+
+    /** 撤销/重做共用：开口朝右的 C 弧 + 箭头（mirror=true 为镜像重做）。 */
+    private static void drawArcArrow(Graphics2D g2, float s, boolean mirror) {
+        if (mirror) {
+            g2.translate(s, 0f);
+            g2.scale(-1f, 1f);
+        }
+        stroke(g2, s);
+        Path2D p = new Path2D.Float();
+        p.moveTo(s * 0.8f, s * 0.4f);
+        p.quadTo(s * 0.74f, s * 0.14f, s * 0.5f, s * 0.14f);
+        p.quadTo(s * 0.18f, s * 0.14f, s * 0.18f, s * 0.5f);
+        p.quadTo(s * 0.18f, s * 0.84f, s * 0.52f, s * 0.84f);
+        g2.draw(p);
+        // 箭头（弧末端，指向右侧）
+        Path2D a = new Path2D.Float();
+        a.moveTo(s * 0.52f, s * 0.84f);
+        a.lineTo(s * 0.38f, s * 0.72f);
+        a.moveTo(s * 0.52f, s * 0.84f);
+        a.lineTo(s * 0.66f, s * 0.74f);
+        g2.draw(a);
+        if (mirror) {
+            g2.scale(-1f, 1f);
+            g2.translate(s, 0f);
+        }
+    }
+
+    /** 撤销：逆时针弧 + 箭头。 */
+    private static void drawUndo(Graphics2D g2, float s) { drawArcArrow(g2, s, false); }
+
+    /** 重做：撤销的镜像。 */
+    private static void drawRedo(Graphics2D g2, float s) { drawArcArrow(g2, s, true); }
+
+    /** 播放：实心圆角三角。 */
+    private static void drawPlay(Graphics2D g2, float s) {
+        Path2D p = new Path2D.Float();
+        p.moveTo(s * 0.32f, s * 0.2f);
+        p.lineTo(s * 0.32f, s * 0.8f);
+        p.lineTo(s * 0.82f, s * 0.5f);
+        p.closePath();
+        g2.fill(p);
+    }
+
+    /** 暂停：双圆角实心竖条。 */
+    private static void drawPause(Graphics2D g2, float s) {
+        g2.fill(new RoundRectangle2D.Float(s * 0.3f, s * 0.22f, s * 0.14f, s * 0.56f,
+                s * 0.05f, s * 0.05f));
+        g2.fill(new RoundRectangle2D.Float(s * 0.56f, s * 0.22f, s * 0.14f, s * 0.56f,
+                s * 0.05f, s * 0.05f));
+    }
+
+    /** 放大/缩小：放大镜 + 十字（竖线）。 */
+    private static void drawZoom(Graphics2D g2, float s, boolean plus) {
+        stroke(g2, s);
+        g2.draw(new Ellipse2D.Float(s * 0.14f, s * 0.14f, s * 0.54f, s * 0.54f));
+        g2.draw(new Line2D.Float(s * 0.6f, s * 0.6f, s * 0.84f, s * 0.84f));
+        g2.draw(new Line2D.Float(s * 0.41f, s * 0.29f, s * 0.41f, s * 0.53f));
+        if (plus) g2.draw(new Line2D.Float(s * 0.29f, s * 0.41f, s * 0.53f, s * 0.41f));
+    }
+
+    /** 音量：喇叭轮廓 + 双声波弧。 */
+    private static void drawVolume(Graphics2D g2, float s) {
+        stroke(g2, s);
+        Path2D p = new Path2D.Float();
+        p.moveTo(s * 0.14f, s * 0.4f);
+        p.lineTo(s * 0.28f, s * 0.4f);
+        p.lineTo(s * 0.46f, s * 0.24f);
+        p.lineTo(s * 0.46f, s * 0.76f);
+        p.lineTo(s * 0.28f, s * 0.6f);
+        p.lineTo(s * 0.14f, s * 0.6f);
+        p.closePath();
+        g2.draw(p);
+        g2.draw(new Arc2D.Float(s * 0.5f, s * 0.34f, s * 0.26f, s * 0.32f,
+                -55f, 110f, Arc2D.OPEN));
+        g2.draw(new Arc2D.Float(s * 0.56f, s * 0.24f, s * 0.46f, s * 0.52f,
+                -52f, 104f, Arc2D.OPEN));
+    }
+
+    /** 静音：喇叭 + 叉。 */
+    private static void drawVolumeOff(Graphics2D g2, float s) {
+        stroke(g2, s);
+        Path2D p = new Path2D.Float();
+        p.moveTo(s * 0.14f, s * 0.4f);
+        p.lineTo(s * 0.28f, s * 0.4f);
+        p.lineTo(s * 0.46f, s * 0.24f);
+        p.lineTo(s * 0.46f, s * 0.76f);
+        p.lineTo(s * 0.28f, s * 0.6f);
+        p.lineTo(s * 0.14f, s * 0.6f);
+        p.closePath();
+        g2.draw(p);
+        g2.draw(new Line2D.Float(s * 0.56f, s * 0.42f, s * 0.84f, s * 0.7f));
+        g2.draw(new Line2D.Float(s * 0.84f, s * 0.42f, s * 0.56f, s * 0.7f));
+    }
+
+    /** 团队：前人（头+肩弧）+ 后人偏移轮廓。 */
+    private static void drawUserGroup(Graphics2D g2, float s) {
+        stroke(g2, s);
+        // 后人（右上偏移）
+        g2.draw(new Ellipse2D.Float(s * 0.58f, s * 0.16f, s * 0.22f, s * 0.22f));
+        g2.draw(new Arc2D.Float(s * 0.52f, s * 0.46f, s * 0.42f, s * 0.4f,
+                180f, -180f, Arc2D.OPEN));
+        // 前人（左下，实心头）
+        g2.fill(new Ellipse2D.Float(s * 0.2f, s * 0.2f, s * 0.26f, s * 0.26f));
+        g2.draw(new Arc2D.Float(s * 0.12f, s * 0.56f, s * 0.5f, s * 0.44f,
+                180f, -180f, Arc2D.OPEN));
+    }
+
+    /** 收藏：心形轮廓。 */
+    private static void drawHeart(Graphics2D g2, float s) {
+        stroke(g2, s);
+        Path2D p = new Path2D.Float();
+        p.moveTo(s * 0.5f, s * 0.3f);
+        p.quadTo(s * 0.34f, s * 0.12f, s * 0.22f, s * 0.24f);
+        p.quadTo(s * 0.1f, s * 0.36f, s * 0.24f, s * 0.56f);
+        p.quadTo(s * 0.36f, s * 0.72f, s * 0.5f, s * 0.84f);
+        p.quadTo(s * 0.64f, s * 0.72f, s * 0.76f, s * 0.56f);
+        p.quadTo(s * 0.9f, s * 0.36f, s * 0.78f, s * 0.24f);
+        p.quadTo(s * 0.66f, s * 0.12f, s * 0.5f, s * 0.3f);
+        p.closePath();
+        g2.draw(p);
+    }
+
+    /** 安全：盾牌轮廓 + 内对勾。 */
+    private static void drawShield(Graphics2D g2, float s) {
+        stroke(g2, s);
+        Path2D p = new Path2D.Float();
+        p.moveTo(s * 0.5f, s * 0.1f);
+        p.lineTo(s * 0.84f, s * 0.22f);
+        p.lineTo(s * 0.84f, s * 0.5f);
+        p.quadTo(s * 0.84f, s * 0.72f, s * 0.5f, s * 0.9f);
+        p.quadTo(s * 0.16f, s * 0.72f, s * 0.16f, s * 0.5f);
+        p.lineTo(s * 0.16f, s * 0.22f);
+        p.closePath();
+        g2.draw(p);
+        Path2D ck = new Path2D.Float();
+        ck.moveTo(s * 0.38f, s * 0.48f);
+        ck.lineTo(s * 0.47f, s * 0.58f);
+        ck.lineTo(s * 0.64f, s * 0.36f);
+        g2.draw(ck);
+    }
+
+    /** 代码：双 chevron + 斜杠。 */
+    private static void drawCode(Graphics2D g2, float s) {
+        stroke(g2, s);
+        Path2D p = new Path2D.Float();
+        p.moveTo(s * 0.38f, s * 0.28f);
+        p.lineTo(s * 0.18f, s * 0.5f);
+        p.lineTo(s * 0.38f, s * 0.72f);
+        p.moveTo(s * 0.62f, s * 0.28f);
+        p.lineTo(s * 0.82f, s * 0.5f);
+        p.lineTo(s * 0.62f, s * 0.72f);
+        g2.draw(p);
+        g2.draw(new Line2D.Float(s * 0.55f, s * 0.22f, s * 0.45f, s * 0.78f));
+    }
+
     // --- Self-check ---
     /**
      * 断言自检：构造参数防御（类型越界/null 色/尺寸过小抛 IAE）、各类型图标离屏渲染
@@ -2043,7 +2482,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         assert threw : "size too large";
         threw = false;
         try {
-            new AstIcon(CHECK).setType(99);
+            new AstIcon(CHECK).setType(TYPES.length);   // 永远越界（原魔数 99 在 112 型下已合法）
         } catch (IllegalArgumentException e) {
             threw = true;
         }
@@ -2103,7 +2542,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         // 旧 int 构造器与枚举构造器等价
         assert new AstIcon(CLOSE).getTypeEnum() == Type.CLOSE : "int ctor must map to enum";
         assert new AstIcon(Type.LOADING).getType() == Type.LOADING.ordinal() : "enum ctor ordinal";
-        assert TYPES.length == 87 : "icon count, got " + TYPES.length;
+        assert TYPES.length == 112 : "icon count, got " + TYPES.length;
 
         // 每个图标绘制非空（对比白底，非白像素 > 3）
         final Throwable[] err = {null};

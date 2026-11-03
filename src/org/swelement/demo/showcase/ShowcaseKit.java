@@ -699,8 +699,8 @@ public final class ShowcaseKit {
     public static final int ICON_GRID_VISIBLE_ROWS = 3;
     /**
      * 图标显示名 i18n 键（demo 演示批键化：Type 枚举名小写 + 下划线转连字符，
-     * 如 CHECK → demo.icon.check；87 枚举派生键 + 3 个直用键（demo.icon.all /
-     * semantic / spin-hint——图标页分区标题与提示，非枚举成员）= 90 键随三包 +
+     * 如 CHECK → demo.icon.check；112 枚举派生键 + 3 个直用键（demo.icon.all /
+     * semantic / spin-hint——图标页分区标题与提示，非枚举成员）= 115 键随三包 +
      * DEFAULTS 同源，缺键在 -ea 下经缺键闸门爆。注意：派生键 grep 不可见，
      * 删除任意 demo.icon.* 键前须核本方法调用链）。
      */
@@ -767,8 +767,8 @@ public final class ShowcaseKit {
         }
     }
     /**
-     * 构建全部 87 枚图标的方块网格面板：{@code GridLayout(0, 10, spaceInline, spaceInline)}
-     * 固定每行 10 枚、满 10 换行（87 枚 = 9 行）；网格宽随容器均分格宽
+     * 构建全部 112 枚图标的方块网格面板：{@code GridLayout(0, 10, spaceInline, spaceInline)}
+     * 固定每行 10 枚、满 10 换行（112 枚 = 12 行）；网格宽随容器均分格宽
      * （832-1032px 区间格宽在 76-96 间自适应），preferred 宽下限 = 方块可容宽，
      * 容器更窄时才降级出现横向滚动。demoIcon 与 selfcheck 共用。
      */

@@ -112,7 +112,8 @@ public final class PageSchema {
     private static final Set<String> FILTER_KINDS = allowedKeys("TEXT", "SELECT", "DATE", "NUMBER");
 
     /**
-     * icon 白名单——{@link AstIcon.Type} 枚举名快照（grep 于 2026-10-29，87 项）。
+     * icon 白名单——{@link AstIcon.Type} 枚举名快照（grep 于 2026-10-29，87 项；
+     * 2026-11-03 同步 AI/Agent 10 项 + 通用补充 15 项 = 112 项）。
      * 校验层不加载 Swing 类，快照与枚举的同步由 selfCheck 断言兜底。
      */
     static final Set<String> ICON_NAMES = allowedKeys(
@@ -129,7 +130,12 @@ public final class PageSchema {
             "DELETE_FILLED", "EQUIPMENT", "RUN", "STOP", "IDLE", "DOWN", "MAINTENANCE",
             "WAFER", "DIE", "CASSETTE", "LOT", "MATERIAL", "WAREHOUSE", "TEMPERATURE",
             "PRESSURE", "FLOW", "POWER", "RECIPE", "THICKNESS", "SPLIT", "MERGE",
-            "BYPASS", "REWORK", "BARCODE", "QRCODE", "SCAN", "ROUTE", "TRAVEL_CARD");
+            "BYPASS", "REWORK", "BARCODE", "QRCODE", "SCAN", "ROUTE", "TRAVEL_CARD",
+            "ROBOT", "BRAIN", "SPARKLES", "CHAT_AI", "TERMINAL", "CPU", "GRAPH",
+            "MICROPHONE", "SEND", "LIGHTNING",
+            "FILE", "FOLDER", "SAVE", "UNDO", "REDO", "PLAY", "PAUSE",
+            "ZOOM_IN", "ZOOM_OUT", "VOLUME", "VOLUME_OFF", "USER_GROUP", "HEART",
+            "SHIELD", "CODE");
 
     // ==================== 公共签名 ====================
 

@@ -1,5 +1,8 @@
 ## [未发布]
 
+- **feat(ui): AstIcon 扩容 87→112——AI/Agent 组 10 型 + 通用补充组 15 型（动态走既有 spin/pulse）**：AI 组 ROBOT/BRAIN/SPARKLES/CHAT_AI/TERMINAL/CPU/GRAPH/MICROPHONE/SEND/LIGHTNING，通用组 FILE/FOLDER/SAVE/UNDO/REDO/PLAY/PAUSE/ZOOM_IN/ZOOM_OUT/VOLUME/VOLUME_OFF/USER_GROUP/HEART/SHIELD/CODE；全部矢量自绘（SF 线条语言，线宽随 size 缩放），任意型可 `setSpinEnabled` 旋转 / `setPulseEnabled` 呼吸（零新动画机制），视觉校对表 25 型逐个过 AI 视觉 QA。同步面：PageSchema ICON_NAMES 词汇表 +25（页面 schema 可用新型）、demo 图标网格自动纳新（12 行）+ 新增 AI 动态演示行（SPARKLES 呼吸/CPU 自旋/LIGHTNING 呼吸）、i18n 27 键×四源、selfCheck 魔数 99 修复（112 型下变合法→改 TYPES.length 恒越界）、计数锁 112。门禁全绿。
+
+
 ## [1.11.0] —— 2026-11-02「AI 组件族」版本
 
 在 1.10.0 的基础上（AI 组件族四件 + swing-project-hub 反馈批次收口 + Central 发布管道 bundle 构建器）：**AstTypewriter 流式打字机**（CJK 折行 + 光标方波通道 + dispose 终态门）；**AstMarkdown 零依赖 markdown 渲染**（块级/内联两级解析器 + 主题热切重渲 + primary AA 派生）；**AstChatList 聊天气泡列表**（流式 Typewriter→终渲 Markdown 换装 + 贴底滚动 + USER 气泡 primaryFillTint 对比度裁定）；**AstModelStatus 模型推理状态指示器**（Density 高度档 + 计时摘要 + i18n 三包）；反馈批次六修 + 两缺口本版收口；`tools/make-central-bundle.py` bundle 构建器就绪（Central 发布待用户网关）。门禁 219→223 项全绿（py 跨平台运行器 239 条命令 ALL PASSED）；文档 133 篇；demo 129→133 面板；无 BREAKING。

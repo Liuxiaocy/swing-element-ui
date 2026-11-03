@@ -379,6 +379,23 @@ public final class BasicPages {
                 r2
         ));
 
+        // 2026-11-03：AI/Agent 组动态演示——SPARKLES 呼吸（AI 闪烁感）/ CPU 自旋（算力）/
+        // LIGHTNING 呼吸（快速推理）；新型与既有 spin/pulse 动画机制零新增地组合
+        JPanel r3 = row(null);
+        AstIcon aiSpark = new AstIcon(AstIcon.Type.SPARKLES, t.getPrimary(), 20);
+        aiSpark.setPulseEnabled(true);
+        AstIcon aiCpu = new AstIcon(AstIcon.Type.CPU, t.getPrimary(), 20);
+        aiCpu.setSpinEnabled(true);
+        AstIcon aiBolt = new AstIcon(AstIcon.Type.LIGHTNING, t.getPrimary(), 20);
+        aiBolt.setPulseEnabled(true);
+        r3.add(lbl(AstMessages.get("demo.icon.ai-hint")));
+        r3.add(aiSpark);
+        r3.add(aiCpu);
+        r3.add(aiBolt);
+        p.add(section(AstMessages.get("demo.icon.ai-section"),
+                r3
+        ));
+
         // ---- 展示矩阵 rollout 批 1：明暗对照
         //     （AstIcon 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
         p.add(ShowcaseSections.themeCompare("AstIcon", new Supplier<JComponent>() {

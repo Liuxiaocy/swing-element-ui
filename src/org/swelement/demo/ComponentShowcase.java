@@ -1089,12 +1089,12 @@ public class ComponentShowcase {
                     // ---- ④ 首页概览 ----
                     paintOffscreen(buildOverview());
 
-                    // ---- ④b AstIcon 方块网格：87 格 / 每行 10 枚换行 / 图标格内四向居中 / 无横向溢出 ----
+                    // ---- ④b AstIcon 方块网格：112 格 / 每行 10 枚换行 / 图标格内四向居中 / 无横向溢出 ----
                     JPanel iconGrid = createIconGrid();
-                    assert AstIcon.Type.values().length == 87
-                            : "图标总数应为 87, got types=" + AstIcon.Type.values().length;
-                    assert iconGrid.getComponentCount() == 87
-                            : "图标网格格数应 = 87, got " + iconGrid.getComponentCount();
+                    assert AstIcon.Type.values().length == 112
+                            : "图标总数应为 112, got types=" + AstIcon.Type.values().length;
+                    assert iconGrid.getComponentCount() == 112
+                            : "图标网格格数应 = 112, got " + iconGrid.getComponentCount();
                     Theme thm = ThemeManager.getCurrent();
                     GridLayout iconLayout = (GridLayout) iconGrid.getLayout();
                     assert iconLayout.getHgap() == thm.getSpaceSm() && iconLayout.getVgap() == thm.getSpaceSm()
@@ -1119,7 +1119,7 @@ public class ComponentShowcase {
                         cell.getComponent(0).doLayout();    // 方块内 GridBagLayout：30px 图标定位
                     }
 
-                    // 竖向换行：每行恰好 10 枚——同 y 为同行，每逢 10 枚 y 跳增（87 枚 = 9 行）
+                    // 竖向换行：每行恰好 10 枚——同 y 为同行，每逢 10 枚 y 跳增（112 枚 = 12 行）
                     int rowCount = 0;
                     for (int i = 0; i < iconGrid.getComponentCount(); i++) {
                         Component cell = iconGrid.getComponent(i);
@@ -1135,7 +1135,7 @@ public class ComponentShowcase {
                                     : "第 " + i + " 枚应与前一枚同行（不满 10 不换行）";
                         }
                     }
-                    assert rowCount == 9 : "87 枚 ÷ 每行 10 枚应得 9 行, got " + rowCount;
+                    assert rowCount == 12 : "112 枚 ÷ 每行 10 枚应得 12 行（向上取整）, got " + rowCount;
 
                     // 无横向溢出：网格 preferred 宽 ≤ 视口宽（标准容器），网格宽 = 容器宽，全部格落在网格内
                     assert iconGrid.getPreferredSize().width <= stdW

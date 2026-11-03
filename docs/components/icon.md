@@ -1,6 +1,6 @@
 # Icon 图标
 
-矢量图标组件：87 种自绘线稿图标（线宽随尺寸缩放），实现 `javax.swing.Icon` 可直接用于 JLabel / JButton 等组件，另提供零实例的静态绘制入口。
+矢量图标组件：112 种自绘线稿图标（线宽随尺寸缩放），实现 `javax.swing.Icon` 可直接用于 JLabel / JButton 等组件，另提供零实例的静态绘制入口。
 
 ## 基本用法
 
@@ -75,13 +75,13 @@ java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
 AstIcon.paintIcon(img.createGraphics(), AstIcon.Type.CHECK, Color.GREEN, 16, 0f);
 ```
 
-`Type` 枚举共 87 个图标，按用途分组：基础操作（CHECK / CLOSE / PLUS / SEARCH / EDIT / DELETE 等）、方向箭头（ARROW_* 实心、CARET_* 细三角、CHEVRON_* / DOUBLE_CHEVRON_* V 形）、状态提示（INFO / SUCCESS / WARNING / ERROR / QUESTION / LOADING 等）、用户交互（USER / EYE / LOCK / BELL 等）、内容媒体（CALENDAR / CLOCK / UPLOAD / DOWNLOAD 等）与 MES 行业组（EQUIPMENT / WAFER / RECIPE / SCAN 等设备、物料、工艺、扫码图标）。旧 int 常量（`AstIcon.CHECK` 至 `AstIcon.EYE_OFF` 共 20 个）值等于对应枚举序号，保留向后兼容。
+`Type` 枚举共 112 个图标，按用途分组（2026-11-03 新增 AI/Agent 组 10 个与通用补充组 15 个：ROBOT / BRAIN / SPARKLES / CHAT_AI / TERMINAL / CPU / GRAPH / MICROPHONE / SEND / LIGHTNING；FILE / FOLDER / SAVE / UNDO / REDO / PLAY / PAUSE / ZOOM_IN / ZOOM_OUT / VOLUME / VOLUME_OFF / USER_GROUP / HEART / SHIELD / CODE——新型同样可开 `setSpinEnabled` 旋转 / `setPulseEnabled` 呼吸动画）：基础操作（CHECK / CLOSE / PLUS / SEARCH / EDIT / DELETE 等）、方向箭头（ARROW_* 实心、CARET_* 细三角、CHEVRON_* / DOUBLE_CHEVRON_* V 形）、状态提示（INFO / SUCCESS / WARNING / ERROR / QUESTION / LOADING 等）、用户交互（USER / EYE / LOCK / BELL 等）、内容媒体（CALENDAR / CLOCK / UPLOAD / DOWNLOAD 等）与 MES 行业组（EQUIPMENT / WAFER / RECIPE / SCAN 等设备、物料、工艺、扫码图标）。旧 int 常量（`AstIcon.CHECK` 至 `AstIcon.EYE_OFF` 共 20 个）值等于对应枚举序号，保留向后兼容。
 
 ## Icon 属性
 
 | 参数 | 说明 | 类型 | 可选值 | 默认值 |
 |------|------|------|--------|--------|
-| type | 图标类型 | Type 枚举（87 种）/ int 常量 | — | 构造参数 |
+| type | 图标类型 | Type 枚举（112 种）/ int 常量 | — | 构造参数 |
 | color | 前景色 | Color | — | 主题 textRegular |
 | size | 边长（px） | int | 12 - 64 | 16 |
 | spin | 是否旋转（任意型可开） | boolean | — | false |
