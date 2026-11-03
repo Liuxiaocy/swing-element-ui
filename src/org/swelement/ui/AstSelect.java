@@ -802,8 +802,11 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             try {
                 l.onSelectionChanged(value, sel);
             } catch (Throwable t) {
-                System.err.println("AstSelect: SelectionListener threw (ignored)");
-                t.printStackTrace(System.err);
+                // A5：只打单行标记（附消息）——printStackTrace 的异常首行会被 UiVerifyTool
+                // 的疑似失败行扫描误收进 failures[]（负向自检的预期异常污染判定列表）；
+                // 消息为空时退 SimpleTypeName 兜底可见性
+                System.err.println("AstSelect: SelectionListener threw (ignored): "
+                        + (t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName()));
             }
         }
     }

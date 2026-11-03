@@ -202,6 +202,40 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
         updateAccessibleName();   // M3-14：选中态变化联动 AccessibleName
         anim.goTo("fill", selected ? 1f : 0f);
         anim.goTo("check", selected ? 1f : 0f);
+        fireChangeListeners(selected);   // B6：Consumer<Boolean> 口径
+    }
+
+    /** B6 反馈修复：变更监听注册表（弱引用——同库内监听族纪律）。 */
+    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<Boolean>> changeListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<Boolean>>();
+
+    /** B6：变更监听转发（onSelectedChanged 必经——交互与程序 set 同源）。 */
+    private void fireChangeListeners(boolean selected) {
+        for (java.util.function.Consumer<Boolean> l : changeListeners.snapshot()) {
+            l.accept(selected);
+        }
+    }
+
+    /**
+     * B6 反馈修复：注册变更监听——任何值变化（用户交互或程序 {@code setSelected}）时回调新值。
+     * <p>弱引用持有（匿名 lambda 无外部引用会被 GC 回收后静默失效，请保持引用）；
+     * 回调线程跟随 {@code setSelected} 调用线程（交互路径为 EDT，程序设置请按 Swing 惯例在 EDT）。
+     * 既有 AWT 口径 {@code addItemListener(ItemListener)}（继承自基类）保留，两口径同源触发择一使用。</p>
+     *
+     * @param l 监听器（null 抛 IllegalArgumentException）
+     */
+    public void addChangeListener(java.util.function.Consumer<Boolean> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        changeListeners.add(l);
+    }
+
+    /**
+     * 注销变更监听（B6）。
+     *
+     * @param l 此前注册的监听器
+     */
+    public void removeChangeListener(java.util.function.Consumer<Boolean> l) {
+        changeListeners.remove(l);
     }
 
     /**
@@ -368,6 +402,22 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
         assert !c.isSelected() : "setSelected false";
         assert ("选项，" + AstMessages.get("a11y.unselected")).equals(c.getAccessibleContext().getAccessibleName())
                 : "AstCheckbox 取消后 accessibleName 应联动为 未选中, got " + c.getAccessibleContext().getAccessibleName();
+        // B6：addChangeListener——程序 set 触发、同值不触发、remove 生效、null IAE
+        final java.util.List<Boolean> got = new java.util.ArrayList<Boolean>();
+        final java.util.function.Consumer<Boolean> cl = new java.util.function.Consumer<Boolean>() {
+            public void accept(Boolean v) { got.add(v); }
+        };
+        c.addChangeListener(cl);
+        c.setSelected(true);
+        c.setSelected(true);   // 同值早退：不触发
+        c.setFormValue("false");   // FormValue 路径同样触发
+        c.removeChangeListener(cl);
+        c.setSelected(true);
+        assert got.size() == 2 && got.get(0) == Boolean.TRUE && got.get(1) == Boolean.FALSE
+                : "B6：变更监听应 [true,false], got " + got;
+        boolean b6Threw = false;
+        try { c.addChangeListener(null); } catch (IllegalArgumentException e) { b6Threw = true; }
+        assert b6Threw : "B6：null 监听器应 IAE";
         // perf2-lazy：构造基座 = HOVER+fill+check = 3；首次 setSelected 补 SELECTED = 4
         //（旧实现构造即注册 HOVER/ACTIVE/FOCUS/SELECTED+fill+check = 6）
         assert registeredAnimators(c.anim) == 4

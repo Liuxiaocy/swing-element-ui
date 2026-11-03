@@ -64,3 +64,15 @@ b3.setSelected(true);   // 多个可同时选中
 |------|------|
 | `void setButtonStyle(boolean on)` | 启用/关闭按钮样式 |
 | `boolean isButtonStyle()` | 是否处于按钮样式 |
+| `void addChangeListener(Consumer<Boolean> l)` | 注册变更监听（B6 反馈补）——任何值变化（用户交互或程序 `setSelected`/`setFormValue`）回调新值；弱引用持有（匿名 lambda 请保持外部引用）；EDT 约定同 Swing |
+| `void removeChangeListener(Consumer<Boolean> l)` | 注销变更监听 |
+
+```java
+import org.swelement.ui.AstCheckbox;
+import java.util.function.Consumer;
+
+AstCheckbox cb = new AstCheckbox("自动保存");
+Consumer<Boolean> onChange = v -> System.out.println("开关: " + v);   // 持有引用（弱引用防泄漏）
+cb.addChangeListener(onChange);
+cb.setSelected(true);   // 回调 v=true（交互点击同源触发）
+```

@@ -1,6 +1,7 @@
 package org.swelement.ui;
 
 import org.swelement.core.theme.SizeTier;
+import org.swelement.core.theme.ThemeManager;
 import org.swelement.framework.AstAbstractComponent;
 import org.swelement.framework.AstInteractiveComponent;
 import org.swelement.core.theme.Theme;
@@ -224,6 +225,7 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
     @Override
     protected void onThemeUpdated(Theme oldTheme, Theme newTheme) {
         super.onThemeUpdated(oldTheme, newTheme);
+        if (field == null) return;   // B7：构造中断保护——构造器 IAE 时基类已注册监听、字段未赋值
         syncFieldLook();
     }
 
@@ -811,6 +813,24 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
             } catch (Throwable t) { holdErr[0] = t; }
         }}); } catch (Throwable t) { holdErr[0] = t; }
         if (holdErr[0] != null) throw new RuntimeException(holdErr[0]);
+
+        // B7：构造中断实例（构造器 IAE 残留弱引用监听）不得在主题切换时冒监听器噪声
+        try {
+            java.io.PrintStream savedErr = System.err;
+            java.io.ByteArrayOutputStream errBuf = new java.io.ByteArrayOutputStream();
+            System.setErr(new java.io.PrintStream(errBuf, true, "UTF-8"));
+            try {
+                ThemeManager.setCurrent("element-dark");
+                ThemeManager.setCurrent("element-light");
+            } finally {
+                System.setErr(savedErr);
+            }
+            String b7Noise = new String(errBuf.toByteArray(), "UTF-8");
+            assert !b7Noise.contains("theme listener")
+                    : "B7：主题切换冒监听器噪声: " + b7Noise;
+        } catch (java.io.IOException e) {
+            throw new RuntimeException(e);
+        }
 
         System.out.println("AstInputNumber self-check OK");
     }

@@ -1,5 +1,9 @@
 ## [未发布]
 
+- **fix(ui,core,agent): swing-project-hub M6 批反馈三条（B6/B7/A5）**：
+  - **B6 AstCheckbox/AstSwitch 补变更监听**：`addChangeListener(Consumer<Boolean>)`/`removeChangeListener`（弱引用、经 onSelectedChanged 钩子转发——交互与程序 set 同源触发、同值早退）；既有 AWT `addItemListener`（基类本就有、可发现性差——反馈误报为缺失）双口径并存；selfCheck 覆盖触发/同值/remove/null IAE；两页文档补表+示例。
+  - **B7 半构造僵尸监听器 NPE 噪声根除**（根因：构造器 IAE 时基类已注册主题监听、字段未赋值，弱引用残留至 GC，主题切换引爆）：AstInputNumber/AstTable 的 onThemeUpdated 补 null 守卫；fireThemeChanged 噪声日志附监听器类名（此后同类问题一眼定位）；两组件 selfCheck 补 stderr 捕获断言（切主题零「theme listener」行）。
+  - **A5 verify failures[] 语义澄清 + 预期异常不污染**：AstSelect 监听器隔离 catch 弃 printStackTrace（单行标记附消息、不含异常类名——不再命中 UiVerifyTool 疑似失败行扫描）；UiVerifyTool javadoc 明示「failures=疑似失败行宁滥勿缺、判定以 ok/exitCode 为准」并沉淀组件库纪律；验收 verify 三跑（Select/Table/InputNumber）failures 全空。
 - **feat(ui): AstIcon 扩容 87→112——AI/Agent 组 10 型 + 通用补充组 15 型（动态走既有 spin/pulse）**：AI 组 ROBOT/BRAIN/SPARKLES/CHAT_AI/TERMINAL/CPU/GRAPH/MICROPHONE/SEND/LIGHTNING，通用组 FILE/FOLDER/SAVE/UNDO/REDO/PLAY/PAUSE/ZOOM_IN/ZOOM_OUT/VOLUME/VOLUME_OFF/USER_GROUP/HEART/SHIELD/CODE；全部矢量自绘（SF 线条语言，线宽随 size 缩放），任意型可 `setSpinEnabled` 旋转 / `setPulseEnabled` 呼吸（零新动画机制），视觉校对表 25 型逐个过 AI 视觉 QA。同步面：PageSchema ICON_NAMES 词汇表 +25（页面 schema 可用新型）、demo 图标网格自动纳新（12 行）+ 新增 AI 动态演示行（SPARKLES 呼吸/CPU 自旋/LIGHTNING 呼吸）、i18n 27 键×四源、selfCheck 魔数 99 修复（112 型下变合法→改 TYPES.length 恒越界）、计数锁 112。门禁全绿。
 
 

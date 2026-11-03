@@ -18,6 +18,10 @@ import org.swelement.framework.util.MiniJson;
  *  java 为实际使用的子进程 JVM（来源见 {@link #defaultJava()}）；failures 为子进程输出中含
  *  Exception/AssertionError/FAILED 的行（前 20 条，已 trim，供失败回喂）；hint 为
  *  components.json 里该组件的文档页路径（可选，缺失为 null）。
+ *  <p><b>failures 语义（A5 澄清）</b>：疑似失败行、宁滥勿缺——<b>判定以 ok/exitCode 为准</b>，
+ *  failures 非空不等于失败（ok:true 时它是输出卫生的观察窗）。组件库纪律（B7/A5 落地）：
+ *  被组件隔离吞掉的监听器异常只打不含异常类名的单行标记、构造中断实例经 null 守卫不冒栈——
+ *  预期异常因此不再进 failures；自检负向路径请遵守同律（勿 printStackTrace）。
  *  三态均有定义：绿（ok:true + exitCode:0）、红（ok:false + 非零 exitCode + failures）、
  *  超时（ok:false + error:TIMEOUT，进程被 finally destroyForcibly）。
  *  <p>超时可达性（P2-2.1）：stdout 消费在后台守护线程——子进程若悬挂且不关流，

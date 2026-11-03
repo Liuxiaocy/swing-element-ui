@@ -42,7 +42,8 @@ import java.awt.geom.RoundRectangle2D;
  * <pre>{@code
  * AstSwitch sw = new AstSwitch();
  * sw.setSelected(true);
- * sw.addItemListener(e -> System.out.println("开关状态变更"));
+ * sw.addItemListener(e -> System.out.println("开关状态变更"));          // AWT 口径
+ * sw.addChangeListener(v -> System.out.println("开关=" + v));           // B6：Consumer 口径（弱引用，匿名 lambda 请保持外部引用）
  * }</pre>
  *
  * @see AstInteractiveComponent
@@ -87,6 +88,41 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
         super.onSelectedChanged(selected);
         updateAccessibleName();   // M3-14：开/关切换联动 AccessibleName
         anim.goTo("slide", selected ? 0.95f : 0.05f);
+        fireChangeListeners(selected);   // B6：Consumer<Boolean> 口径
+    }
+
+    /** B6 反馈修复：变更监听注册表（弱引用——同库内监听族纪律）。 */
+    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<Boolean>> changeListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<Boolean>>();
+
+    /** B6：变更监听转发（onSelectedChanged 必经——交互与程序 set 同源）。 */
+    private void fireChangeListeners(boolean selected) {
+        for (java.util.function.Consumer<Boolean> l : changeListeners.snapshot()) {
+            l.accept(selected);
+        }
+    }
+
+    /**
+     * B6 反馈修复：注册变更监听——任何值变化（用户交互或程序 {@code setSelected}）时回调新值。
+     * <p>弱引用持有（匿名 lambda 无外部引用会被 GC 回收后静默失效，请保持引用）；
+     * 回调线程跟随 {@code setSelected} 调用线程（交互路径为 EDT，程序设置请按 Swing 惯例在 EDT）。
+     * 既有 AWT 口径 {@code addItemListener(ItemListener)}（继承自基类，类头示例即它）保留，
+     * 两口径同源触发择一使用。</p>
+     *
+     * @param l 监听器（null 抛 IllegalArgumentException）
+     */
+    public void addChangeListener(java.util.function.Consumer<Boolean> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        changeListeners.add(l);
+    }
+
+    /**
+     * 注销变更监听（B6）。
+     *
+     * @param l 此前注册的监听器
+     */
+    public void removeChangeListener(java.util.function.Consumer<Boolean> l) {
+        changeListeners.remove(l);
     }
 
     // ==================== 滑块拖动（Radiance JSwitch selection-factor 参考，默认关闭） ====================
@@ -399,6 +435,22 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
         assert !fvpSw.isSelected() && "false".equals(fvp.getFormValue()) : "非法值应忽略不抛";
         fvp.setFormValue(null);      // null：忽略不抛
         assert !fvpSw.isSelected() : "null 应忽略";
+        // B6：addChangeListener——程序 set/FormValue 触发、同值不触发、remove 生效、null IAE
+        final java.util.List<Boolean> swGot = new java.util.ArrayList<Boolean>();
+        final java.util.function.Consumer<Boolean> swCl = new java.util.function.Consumer<Boolean>() {
+            public void accept(Boolean v) { swGot.add(v); }
+        };
+        fvpSw.addChangeListener(swCl);
+        fvpSw.setSelected(true);
+        fvpSw.setSelected(true);   // 同值早退：不触发
+        fvp.setFormValue("false");
+        fvpSw.removeChangeListener(swCl);
+        fvpSw.setSelected(true);
+        assert swGot.size() == 2 && swGot.get(0) == Boolean.TRUE && swGot.get(1) == Boolean.FALSE
+                : "B6：变更监听应 [true,false], got " + swGot;
+        boolean swB6 = false;
+        try { fvpSw.addChangeListener(null); } catch (IllegalArgumentException e) { swB6 = true; }
+        assert swB6 : "B6：null 监听器应 IAE";
         // 对比度：白色滑块 vs 选中轨道色（PRIMARY）
         // 滑块为图形元素，WCAG 2.1 非文本对比度（1.4.11）要求 3:1
         // Element UI 原生设计下对比度约 2.78:1，略低于 3:1，为保持设计一致性接受此值

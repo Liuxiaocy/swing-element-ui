@@ -1576,6 +1576,7 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      */
     @Override protected void onThemeUpdated(Theme oldTheme, Theme newTheme) {
         super.onThemeUpdated(oldTheme, newTheme);
+        if (core == null) return;   // B7：构造中断保护——构造器 IAE 时基类已注册监听、字段未赋值
         core.themeSync();
         applyFooterTier();
     }
@@ -1792,6 +1793,24 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
         ft.setRows(java.util.Arrays.<Object[]>asList(new Object[]{"1"}, new Object[]{"9"}));
         assert ft.core.flashingRows.isEmpty() : "关闭后差异行不得再入闪示集";
         ft.dispose();
+
+        // B7：构造中断实例（构造器 IAE 残留弱引用监听）不得在主题切换时冒监听器噪声
+        try {
+            java.io.PrintStream savedErr = System.err;
+            java.io.ByteArrayOutputStream errBuf = new java.io.ByteArrayOutputStream();
+            System.setErr(new java.io.PrintStream(errBuf, true, "UTF-8"));
+            try {
+                ThemeManager.setCurrent("element-dark");
+                ThemeManager.setCurrent("element-light");
+            } finally {
+                System.setErr(savedErr);
+            }
+            String b7Noise = new String(errBuf.toByteArray(), "UTF-8");
+            assert !b7Noise.contains("theme listener")
+                    : "B7：主题切换冒监听器噪声: " + b7Noise;
+        } catch (java.io.IOException e) {
+            throw new RuntimeException(e);
+        }
 
         System.out.println("AstTable self-check OK");
     }
