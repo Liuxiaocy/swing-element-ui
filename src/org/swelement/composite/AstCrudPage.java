@@ -1143,6 +1143,13 @@ public class AstCrudPage extends AstListPage {
         resetBtn.doClick();
         sleep(400);
         assert page.currentFilterParams().isEmpty() : "重置后筛选快照为空";
+        // B6 立项项（2026-11-03 落地）：满载下固定墙钟窗漏窗假红——快照前先等在途
+        // 装载静默（两段 100ms 无增长即静默，上限 4s），期望式断言改轮询上限窗
+        for (int i = 0; i < 40; i++) {
+            int s0 = calls.size();
+            sleep(100);
+            if (calls.size() == s0) break;
+        }
         int callsBeforeSwitch = calls.size();
         page.setData(genRows(25));
         assert page.getPagination().getCurrentPage() == 1 : "模式切换页号回 1";
@@ -1158,8 +1165,12 @@ public class AstCrudPage extends AstListPage {
                 return new PageResult(rows, 1);
             }
         });
-        sleep(400);
-        assert "L1".equals(page.getTable().getValueAt(0, 0)) : "loader 再接管首行 L1, got " + page.getTable().getValueAt(0, 0);
+        boolean loaderTookOver = false;
+        for (int i = 0; i < 40 && !loaderTookOver; i++) {
+            sleep(100);
+            loaderTookOver = "L1".equals(page.getTable().getValueAt(0, 0));
+        }
+        assert loaderTookOver : "loader 再接管首行 L1, got " + page.getTable().getValueAt(0, 0);
         assert page.getPagination().getCurrentPage() == 1 : "loader 切入页号回 1";
 
         // ---- ⑼-2 P1 竞态：confirm 开着时在途异步装载回填换数据 → 确认不得把旧索引交回调 ----
@@ -1180,8 +1191,12 @@ public class AstCrudPage extends AstListPage {
                 return new PageResult(rows, 42);
             }
         });
-        sleep(400);
-        assert "行1".equals(page.getTable().getValueAt(0, 0)) : "P1 前置：首载行1, got " + page.getTable().getValueAt(0, 0);
+        boolean p1FirstLoaded = false;
+        for (int i = 0; i < 40 && !p1FirstLoaded; i++) {
+            sleep(100);
+            p1FirstLoaded = "行1".equals(page.getTable().getValueAt(0, 0));
+        }
+        assert p1FirstLoaded : "P1 前置：首载行1, got " + page.getTable().getValueAt(0, 0);
         final List<int[]> staleDeleted = new ArrayList<int[]>();
         page.setDeleteConfirm(new Consumer<int[]>() {
             public void accept(int[] rawRows) { staleDeleted.add(rawRows.clone()); }
@@ -1600,13 +1615,24 @@ public class AstCrudPage extends AstListPage {
             }});
         } catch (Throwable t) { n2Err[0] = t; }
         if (n2Err[0] != null) throw new RuntimeException(n2Err[0]);
-        try { Thread.sleep(2300); } catch (InterruptedException ignore) { }   // 2 个周期：隐藏 → 不计数
+        // B6 立项项：固定 2300ms 窗在满载下漏首个周期装载 → frozen==0 假红。
+        // 改轮询上限窗：等首载落地（cap 10s）+ 1.2s 隐藏观察窗（>1 周期，保住
+        // 「隐藏不计数」的观察语义），语义不变、上限受控。
+        long n2Deadline = System.currentTimeMillis() + 10000;
+        while (n2Loads.get() < 1 && System.currentTimeMillis() < n2Deadline) {
+            try { Thread.sleep(100); } catch (InterruptedException ignore) { }
+        }
+        try { Thread.sleep(1200); } catch (InterruptedException ignore) { }   // 隐藏观察窗（>1 周期）
         final int frozen = n2Loads.get();
         rp2.dispose();   // 终局停表
         assert rp2.refreshTimer == null : "终局应停刷新表（停点断言）";
         assert frozen >= 1 : "初始装载至少一次, got=" + frozen;
 
         host.dispose();
+        // B6 立项项补（2026-11-03 实证）：通知弹层等顶层窗在测试结束时仍处显示期
+        // → AWT-EventQueue/AWT-Shutdown（非守护）不退 → JVM 挂起（全量跑「超时红」
+        // 的真身，jstack 实证 DestroyJavaVM 在等非守护线程）。终局全窗清扫兜底。
+        for (java.awt.Window w : java.awt.Window.getWindows()) w.dispose();
         System.out.println("AstCrudPage self-check OK");
     }
 
