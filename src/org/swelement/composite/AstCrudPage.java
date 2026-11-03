@@ -996,8 +996,18 @@ public class AstCrudPage extends AstListPage {
 
     // ==================== 自检（java -ea） ====================
 
-    /** 自检入口。 */
-    public static void main(String[] args) { new AstCrudPage().selfCheck(); }
+    /** 自检入口。失败路径同样清扫顶层窗（断言红时通知弹层若在显示期，
+     *  AWT 非守护线程会挂住 JVM——全量跑「超时红」的放大器），扫完再抛。 */
+    public static void main(String[] args) {
+        try {
+            new AstCrudPage().selfCheck();
+        } catch (Throwable t) {
+            for (java.awt.Window w : java.awt.Window.getWindows()) {
+                try { w.dispose(); } catch (Throwable ignore) { }
+            }
+            throw t;
+        }
+    }
 
     /**
      * 自检（java -ea）：守卫 IAE → 装配/双模式数据装载口径 → CRUD 三通道回调时序 →
@@ -1050,7 +1060,7 @@ public class AstCrudPage extends AstListPage {
         assert page.getPagination().getTotalCount() == 25
                 : "内存模式 total=25, got " + page.getPagination().getTotalCount();
         assert page.getTable().getRowCount() == 10 : "首屏应 10 行, got " + page.getTable().getRowCount();
-        assert "行1".equals(page.getTable().getValueAt(0, 0)) : "首行 行1, got " + page.getTable().getValueAt(0, 0);
+        awaitCell(page, "行1", "首行 行1");
         page.getPagination().setCurrentPage(2);
         assert page.getTable().getRowCount() == 10 && "行11".equals(page.getTable().getValueAt(0, 0))
                 : "第 2 页应 行11 起, got " + page.getTable().getValueAt(0, 0);
@@ -1058,7 +1068,7 @@ public class AstCrudPage extends AstListPage {
         assert page.getTable().getRowCount() == 5 && "行21".equals(page.getTable().getValueAt(0, 0))
                 : "第 3 页应 5 行且 行21 起";
         page.getPagination().setCurrentPage(1);
-        assert "行1".equals(page.getTable().getValueAt(0, 0)) : "回第 1 页";
+        awaitCell(page, "行1", "回第 1 页");
 
         // ---- ⑷ FilterBar 接线（内存模式前端过滤）：查询→第 1 页+包含匹配；reset→回默认 ----
         page.setFilterFields(new AstFilterBar.FilterFieldSpec("名称", AstFilterBar.FilterFieldSpec.Type.TEXT));
@@ -1072,7 +1082,7 @@ public class AstCrudPage extends AstListPage {
         assert page.getPagination().getTotalCount() == 11
                 : "「行1」包含匹配应 11 行（行1、行10..行19）, got " + page.getPagination().getTotalCount();
         assert page.getTable().getRowCount() == 10 : "过滤后第 1 页 10 行";
-        assert "行1".equals(page.getTable().getValueAt(0, 0)) : "过滤后首行 行1";
+        awaitCell(page, "行1", "过滤后首行 行1");
         Map<String, Object> snap = page.currentFilterParams();
         assert "行1".equals(snap.get("名称")) : "currentFilterParams 应为查询快照, got " + snap;
         AstButton resetBtn = findDefaultButton(page.getFilterBarForTest());
@@ -1108,11 +1118,11 @@ public class AstCrudPage extends AstListPage {
         assert page.getPagination().getTotalCount() == 42 : "totalCount=42 驱动分页, got " + page.getPagination().getTotalCount();
         assert page.getPagination().getTotalPages() == 5 : "42/10 → 5 页, got " + page.getPagination().getTotalPages();
         assert page.getTable().getRowCount() == 10 : "loader 页行灌表";
-        assert "页1行1".equals(page.getTable().getValueAt(0, 0)) : "loader 首行, got " + page.getTable().getValueAt(0, 0);
+        awaitCell(page, "页1行1", "loader 首行");
         page.getPagination().setCurrentPage(3);
         sleep(400);
         assert calls.size() == 2 && calls.get(1)[0] == 3 : "翻页应 load(3,...), got " + Arrays.deepToString(calls.toArray());
-        assert "页3行1".equals(page.getTable().getValueAt(0, 0)) : "第 3 页内容, got " + page.getTable().getValueAt(0, 0);
+        awaitCell(page, "页3行1", "第 3 页内容");
 
         // ---- ⑺ loader 模式查询带 params：查询→第 1 页 + 快照透传 ----
         kw.setText("页3");
@@ -1135,7 +1145,7 @@ public class AstCrudPage extends AstListPage {
         boom[0] = null;
         page.reload();
         sleep(400);
-        assert "页2行1".equals(page.getTable().getValueAt(0, 0)) : "异常恢复后 reload 正常, got " + page.getTable().getValueAt(0, 0);
+        awaitCell(page, "页2行1", "异常恢复后 reload 正常");
 
         // ---- ⑼ 模式切换：setData 后 loader 失效（后者生效）+ 页号回 1 ----
         // 前置：经 FilterBar 重置清掉 ⑦ 的筛选快照（「名称=页3」会把内存行 全滤空——
@@ -1153,11 +1163,11 @@ public class AstCrudPage extends AstListPage {
         int callsBeforeSwitch = calls.size();
         page.setData(genRows(25));
         assert page.getPagination().getCurrentPage() == 1 : "模式切换页号回 1";
-        assert "行1".equals(page.getTable().getValueAt(0, 0)) : "内存接管首行 行1";
+        awaitCell(page, "行1", "内存接管首行 行1");
         sleep(300);
         assert calls.size() == callsBeforeSwitch : "setData 后 loader 不应再被调用, got +" + (calls.size() - callsBeforeSwitch);
         page.getPagination().setCurrentPage(2);
-        assert "行11".equals(page.getTable().getValueAt(0, 0)) : "内存翻页恢复";
+        awaitCell(page, "行11", "内存翻页恢复");
         page.setDataLoader(new DataLoader() {
             public PageResult load(int p, int ps, Map<String, Object> params) {
                 List<Object[]> rows = new ArrayList<Object[]>();
@@ -1276,6 +1286,7 @@ public class AstCrudPage extends AstListPage {
         assert inner.getSelectionModel().getSelectionMode()
                 == javax.swing.ListSelectionModel.MULTIPLE_INTERVAL_SELECTION
                 : "setDeleteConfirm 应自动启用 MULTI 选择, got " + inner.getSelectionModel().getSelectionMode();
+        awaitRowsMin(page, 3, "⑿删除选择前");   // B6：同族竞态门
         page.getTable().setSelectedRows(new int[]{ 0, 2 });
         deleteBtn.doClick();
         AstButton confirmOk = null;
@@ -1299,12 +1310,12 @@ public class AstCrudPage extends AstListPage {
         try { page.removeMemoryRows(null); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "removeMemoryRows(null) 应 IAE"; threw = false;
         page.getPagination().setCurrentPage(2);          // 第 2 页：行11..行20
-        assert "行11".equals(page.getTable().getValueAt(0, 0)) : "P2 前置：第 2 页 行11";
+        awaitCell(page, "行11", "P2 前置：第 2 页 行11");
         page.removeMemoryRows(new int[]{ 0, 2 });        // 视图行 0、2 = 行11、行13
         assert page.getPagination().getCurrentPage() == 1 : "删除后页号回 1（setData 同款语义）";
         assert page.getPagination().getTotalCount() == 23
                 : "内存全量应 25-2=23, got " + page.getPagination().getTotalCount();
-        assert "行1".equals(page.getTable().getValueAt(0, 0)) : "回第 1 页首行 行1";
+        awaitCell(page, "行1", "回第 1 页首行 行1");
         // 被删行确已从内存全量消失（过滤单行计数）、未选行保留
         kw.setText("行11"); queryBtn.doClick();
         assert page.getPagination().getTotalCount() == 0 : "行11 应已删除";
@@ -1314,6 +1325,10 @@ public class AstCrudPage extends AstListPage {
         assert page.getPagination().getTotalCount() == 1 : "未选行 行12 应保留";
         resetBtn.doClick();
         assert page.getPagination().getTotalCount() == 23 : "重置后全量 23";
+        // B6 立项项：分页计数先于表格行回填落地（并发实证 setSelectedRows 撞少行态
+        // 抛 IOOBE row 4）——setSelectedRows 前等门面行数到位（视图=当前页 10 行，
+        // 总量 23 由上断言把守；此处等 ≥6 即所选最大行号 5+1）
+        awaitRowsMin(page, 6, "闭环删除前重置回填");
         // 闭环链路：setDeleteConfirm 回调内 removeMemoryRows → 自动 reload 重切新全量，不复活
         final List<int[]> memDeleted = new ArrayList<int[]>();
         page.setDeleteConfirm(new Consumer<int[]>() {
@@ -1369,7 +1384,7 @@ public class AstCrudPage extends AstListPage {
         sleep(400);
         assert page.getTable().getDirtyRows().length == 0 : "提交后脏行清零";
         assert !page.dirtyBar.isVisible() : "提交后 DirtyBar 消失";
-        assert "行1".equals(page.getTable().getValueAt(0, 0)) : "提交后 reload 回数据源值, got " + page.getTable().getValueAt(0, 0);
+        awaitCell(page, "行1", "提交后 reload 回数据源值");
         editCell(inner, 2, 0, "行3改");
         assert page.dirtyBar.isVisible() : "放弃用例前置条出现";
         page.dirtyBar.discardButton.doClick();
@@ -1396,6 +1411,7 @@ public class AstCrudPage extends AstListPage {
         page.getTable().setSelectedRow(1);
         assert page.getTable().getSelectedRow() == 1 : "SINGLE 可选";
         page.setRowSelection(AstCrudPage.SELECTION_MULTIPLE);
+        awaitRowsMin(page, 3, "⒁多选前");       // B6：同族竞态门
         page.getTable().setSelectedRows(new int[]{ 0, 1, 2 });
         assert page.getTable().getSelectedRows().length == 3 : "MULTI 可多选";
         page.setDeleteConfirm(new Consumer<int[]>() { public void accept(int[] r) { } });
@@ -1637,6 +1653,33 @@ public class AstCrudPage extends AstListPage {
     }
 
     // ==================== 测试辅助（自检专用，非公开 API） ====================
+
+    /** B6 立项项：等首格文本到位——翻页/过滤/装载切换后的回填竞态确定性门。
+     *  瞬时空表（IOOBE）视为未就绪继续轮询，上限 4s。 */
+    private static void awaitCell(AstCrudPage p, String expected, String what) {
+        boolean ok = false;
+        String got = null;
+        for (int i = 0; i < 40 && !ok; i++) {
+            try { got = String.valueOf(p.getTable().getValueAt(0, 0)); }
+            catch (IndexOutOfBoundsException transientEmpty) { got = "<empty>"; }
+            if (expected.equals(got)) ok = true;
+            else sleep(100);
+        }
+        assert ok : what + "：等首格=" + expected + " 超时, got " + got;
+    }
+
+    /** B6 立项项：等门面数据视图行数到位（分页计数与表格回填非原子，并发实证
+     *  setSelectedRows 可撞少行态抛 IOOBE；视图行数=当前页条数而非总量）。
+     *  下限语义——不少于所选最大行号+1 即安全。上限 4s。 */
+    private static void awaitRowsMin(AstCrudPage p, int min, String what) {
+        boolean ok = false;
+        for (int i = 0; i < 40 && !ok; i++) {
+            if (p.getTable().getRowCount() >= min) ok = true;
+            else sleep(100);
+        }
+        assert ok : what + "：等行数≥" + min + " 超时, got " + p.getTable().getRowCount();
+    }
+
 
     AstFilterBar getFilterBarForTest() { return filterBar; }
 
