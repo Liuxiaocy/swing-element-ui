@@ -90,10 +90,12 @@ public final class UiVerifyTool {
         Process p = null;
         try {
             // 子进程流强制 UTF-8：中文 Windows 下重定向流默认 GBK，父进程按 UTF-8 读会把
-            // 断言消息里的中文回喂成乱码（H4 实证）。用 sun.* 形态——JDK8 引入、JEP 400
-            //（JDK19+）仍作为 stdout/stderr.encoding 的兼容别名认领，两代子 JVM 通吃
-            //（JDK19+ 专用的 -Dstdout.encoding 在 JDK8 是 no-op，GBK 乱码会静默复发）
+            // 断言消息里的中文回喂成乱码（H4 实证）。sun.* 形态系 JDK9+ 属性——原注释
+            // 「JDK8 引入」有误，A6 实证 1.8.0_311 上 printStackTrace 仍走 GBK（中文异常
+            // 消息混进 UTF-8 JSON 产出非法编码行）。补 -Dfile.encoding=UTF-8：JDK8 上
+            // 决定 System.err 默认编码（真通吃），JDK18+ 该属性只读、UTF-8 已是缺省（no-op 无害）
             ProcessBuilder pb = new ProcessBuilder(javaCmd, "-ea",
+                    "-Dfile.encoding=UTF-8",
                     "-Dsun.stdout.encoding=UTF-8", "-Dsun.stderr.encoding=UTF-8", "-cp", "out", fqcn);
             pb.redirectErrorStream(true);
             p = pb.start();

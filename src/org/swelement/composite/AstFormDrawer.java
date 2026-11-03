@@ -359,8 +359,10 @@ public class AstFormDrawer {
             }
             close = listener.onSubmit(collectValues());
         } catch (Throwable t) {
-            System.err.println("AstFormDrawer: SubmitListener threw (drawer kept open)");
-            t.printStackTrace(System.err);
+            // A6（A5 同口径）：单行标记附消息、不打栈——异常首行会被 UiVerifyTool
+            // 的疑似失败行扫描误收进 failures[]（负向自检的预期异常污染判定列表）
+            System.err.println("AstFormDrawer: SubmitListener threw (drawer kept open): "
+                    + (t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName()));
         } finally {
             if (async && !close) submitButton.setLoading(false);
         }

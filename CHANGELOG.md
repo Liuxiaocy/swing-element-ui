@@ -1,5 +1,6 @@
 ## [未发布]
 
+- **fix(composite,agent): A6——AstFormDrawer/AstFormDialog 预期异常不进 verify failures[]（A5 同口径补漏）+ 子进程流编码真通吃**：M7 复合层轮发现 AstFormDialog 的负向自检异常（boom）仍污染 failures[]——排查出**两处**同款 printStackTrace 泄漏点（FormDialog:383 与 FormDrawer:363，后者 M7 未报但同病），均改单行标记附消息不打栈；顺带实证并修复 UiVerifyTool 子进程编码真 bug——原注释称 sun.stderr.encoding「JDK8 引入」有误（JDK9+ 属性），1.8.0_311 上 printStackTrace 仍走 GBK、中文异常消息混进 UTF-8 JSON 产出非法编码行，补 `-Dfile.encoding=UTF-8`（JDK8 真通吃、JDK18+ no-op 无害）；验收 verify 两件 failures=0 且 JSON 严格 UTF-8 可解。
 - **fix(ui,core,agent): swing-project-hub M6 批反馈三条（B6/B7/A5）**：
   - **B6 AstCheckbox/AstSwitch 补变更监听**：`addChangeListener(Consumer<Boolean>)`/`removeChangeListener`（弱引用、经 onSelectedChanged 钩子转发——交互与程序 set 同源触发、同值早退）；既有 AWT `addItemListener`（基类本就有、可发现性差——反馈误报为缺失）双口径并存；selfCheck 覆盖触发/同值/remove/null IAE；两页文档补表+示例。
   - **B7 半构造僵尸监听器 NPE 噪声根除**（根因：构造器 IAE 时基类已注册主题监听、字段未赋值，弱引用残留至 GC，主题切换引爆）：AstInputNumber/AstTable 的 onThemeUpdated 补 null 守卫；fireThemeChanged 噪声日志附监听器类名（此后同类问题一眼定位）；两组件 selfCheck 补 stderr 捕获断言（切主题零「theme listener」行）。
