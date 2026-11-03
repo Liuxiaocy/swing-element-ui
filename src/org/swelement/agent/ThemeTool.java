@@ -45,10 +45,15 @@ public final class ThemeTool {
     /** A1 反馈修复：主题名解析（ThemeTool --tokens / McpServer theme_tokens /
      *  UiRenderTool --theme 三处单份实现）——light|dark → 内置实例；其余按 FQCN
      *  反射实例化（公共无参构造、实现 {@link Theme}），自定义主题类由此可预览。
+     *  <p>A4 反馈修复：系统类加载器查不到的 FQCN，经<b>注入类路径</b>再试一次——
+     *  消费方主题类不在本进程启动 classpath 上（MCP server 只挂库自身 out），按
+     *  {@code -Dswing.element.extra.cp=<路径;路径>}（系统属性，CLI/selfCheck 用）
+     *  或 {@code SWING_ELEMENT_EXTRA_CP}（环境变量，MCP client 的 mcp-config
+     *  {@code "env"} 注入用）拼接的 URLClassLoader 加载，两处消费同享单份实现。
      *
      *  @param name light / dark / 自定义主题 FQCN
      *  @return 主题实例
-     *  @throws IllegalArgumentException 名为空 / 类不存在 / 未实现 Theme / 无公共无参构造 / 实例化失败
+     *  @throws IllegalArgumentException 名为空 / 类不存在（含注入路径也不可达）/ 未实现 Theme / 无公共无参构造 / 实例化失败
      */
     public static Theme resolveTheme(String name) {
         if (name == null || name.trim().isEmpty())
@@ -59,8 +64,20 @@ public final class ThemeTool {
         try {
             k = Class.forName(name);
         } catch (ClassNotFoundException e) {
-            throw new IllegalArgumentException(
-                    "theme 仅支持 light | dark | 自定义主题 FQCN，未知: " + name);
+            ClassLoader extra = extraClassLoader();   // A4：消费方类路径注入回退
+            if (extra != null) {
+                try {
+                    k = Class.forName(name, true, extra);
+                } catch (ClassNotFoundException e2) {
+                    throw new IllegalArgumentException("theme 仅支持 light | dark | 自定义主题 FQCN，未知: "
+                            + name + "（消费方类路径经 -Dswing.element.extra.cp=… 或环境变量 "
+                            + "SWING_ELEMENT_EXTRA_CP 注入，条目按 " + java.io.File.pathSeparator + " 分隔）");
+                }
+            } else {
+                throw new IllegalArgumentException("theme 仅支持 light | dark | 自定义主题 FQCN，未知: "
+                        + name + "（消费方类路径经 -Dswing.element.extra.cp=… 或环境变量 "
+                        + "SWING_ELEMENT_EXTRA_CP 注入，条目按 " + java.io.File.pathSeparator + " 分隔）");
+            }
         }
         if (!Theme.class.isAssignableFrom(k))
             throw new IllegalArgumentException(name + " 未实现 org.swelement.core.theme.Theme");
@@ -71,6 +88,35 @@ public final class ThemeTool {
         } catch (Exception e) {
             Throwable cause = e.getCause() != null ? e.getCause() : e;
             throw new IllegalArgumentException(name + " 实例化失败: " + cause);
+        }
+    }
+
+    /** A4：注入类路径的 URLClassLoader（按当前值缓存重建；无配置返回 null）。
+     *  属性优先（-D，进程内可测/CLI 直用），环境变量兜底（MCP client mcp-config
+     *  注入——env 在 JVM 内不可改，属性做测试与 CLI 通道）。双检 + 简单同步：
+     *  解析低频，无竞争热点。 */
+    private static volatile String extraCpCachedFor;
+    private static volatile ClassLoader extraLoaderCached;
+
+    private static ClassLoader extraClassLoader() {
+        String cp = System.getProperty("swing.element.extra.cp");
+        if (cp == null || cp.trim().isEmpty())
+            cp = System.getenv("SWING_ELEMENT_EXTRA_CP");
+        if (cp == null || cp.trim().isEmpty()) return null;
+        synchronized (ThemeTool.class) {
+            if (extraLoaderCached != null && cp.equals(extraCpCachedFor)) return extraLoaderCached;
+            java.util.List<java.net.URL> urls = new java.util.ArrayList<java.net.URL>();
+            for (String p : cp.split(java.io.File.pathSeparator)) {
+                if (p.trim().isEmpty()) continue;
+                try {
+                    urls.add(new java.io.File(p.trim()).toURI().toURL());
+                } catch (java.net.MalformedURLException ignore) { /* 坏条目跳过 */ }
+            }
+            if (urls.isEmpty()) return null;
+            extraLoaderCached = new java.net.URLClassLoader(
+                    urls.toArray(new java.net.URL[0]), ThemeTool.class.getClassLoader());
+            extraCpCachedFor = cp;
+            return extraLoaderCached;
         }
     }
 
@@ -92,7 +138,7 @@ public final class ThemeTool {
         return new Color(Integer.parseInt(h, 16));
     }
 
-    static void selfCheck() {
+    static void selfCheck() throws java.io.IOException {
         Map<String, Object> bw = contrast("#000000", "#ffffff");
         double ratio = ((Number) bw.get("ratio")).doubleValue();
         assert ratio >= 20 && ratio <= 22 : "黑白对比度应≈21，实际 " + ratio;
@@ -126,7 +172,58 @@ public final class ThemeTool {
         assert themeThrew : "非 Theme 类应 IAE"; themeThrew = false;
         try { resolveTheme(""); } catch (IllegalArgumentException e) { themeThrew = true; }
         assert themeThrew : "空名应 IAE";
+        // A4 反馈修复：消费方类路径注入——临时目录现编译 probe 主题（不在系统类路径上），
+        // 属性注入后经 URLClassLoader 解析成功且覆写生效；清属性后同 FQCN 复归「未知」
+        // （证明走的是注入路径而非系统类加载器）。JRE-only（无编译器）时跳过并注明。
+        javax.tools.JavaCompiler compiler = javax.tools.ToolProvider.getSystemJavaCompiler();
+        if (compiler == null) {
+            System.out.println("NOTE: system JavaCompiler unavailable (JRE-only) — A4 inject test skipped");
+        } else {
+            java.io.File probeDir = java.nio.file.Files.createTempDirectory("a4-theme-probe").toFile();
+            try {
+                java.io.File src = new java.io.File(probeDir, "probe/SelfCheckProbeTheme.java");
+                if (!src.getParentFile().mkdirs() && !src.getParentFile().isDirectory())
+                    throw new IllegalStateException("mkdir failed: " + src.getParentFile());
+                java.io.PrintWriter w = new java.io.PrintWriter(src, "UTF-8");
+                try {
+                    w.println("package probe;");
+                    w.println("public class SelfCheckProbeTheme extends org.swelement.core.theme.ElementDarkTheme {");
+                    w.println("    @Override public java.awt.Color getPrimary() {"
+                            + " return new java.awt.Color(0x0B, 0x7A, 0x8A); }");
+                    w.println("}");
+                } finally {
+                    w.close();
+                }
+                int rc = compiler.run(null, null, null, "-encoding", "UTF-8",
+                        "-cp", System.getProperty("java.class.path"),
+                        "-d", probeDir.getAbsolutePath(), src.getAbsolutePath());
+                assert rc == 0 : "A4 前置：probe 主题编译失败 rc=" + rc;
+                System.setProperty("swing.element.extra.cp", probeDir.getAbsolutePath());
+                try {
+                    Theme t4 = resolveTheme("probe.SelfCheckProbeTheme");
+                    assert t4 != null : "A4：注入类路径解析成功";
+                    assert t4.getPrimary().equals(ProbeCustomTheme.PRIMARY_OVERRIDE)
+                            : "A4：注入路径覆写 getter 生效, got " + t4.getPrimary();
+                } finally {
+                    System.clearProperty("swing.element.extra.cp");
+                }
+                boolean a4Threw = false;
+                try { resolveTheme("probe.SelfCheckProbeTheme"); }
+                catch (IllegalArgumentException e) { a4Threw = true; }
+                assert a4Threw : "A4：清注入后应复归未知（前置：probe 确不在系统类路径）";
+            } finally {
+                deleteRecursively(probeDir);
+            }
+        }
         System.out.println("ThemeTool selfCheck OK");
+    }
+
+    /** selfCheck 辅助：递归删临时目录（JDK8 无 Files.walk 删法）。 */
+    private static void deleteRecursively(java.io.File f) {
+        java.io.File[] children = f.listFiles();
+        if (children != null) for (java.io.File c : children) deleteRecursively(c);
+        if (!f.delete() && f.exists())
+            System.out.println("NOTE: temp cleanup skipped: " + f);
     }
 
     /** A1 自检探针：模拟消费方自定义主题（继承 ElementDarkTheme 覆写 getter）——

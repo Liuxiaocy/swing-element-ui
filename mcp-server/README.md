@@ -72,6 +72,25 @@ Claude Desktop（无 `cwd` 字段，用 `cmd /c` 先落仓库根）：
 }
 ```
 
+### 消费方自定义主题预览（A4）
+
+`theme_tokens` / `render` / `example` 的 `theme` 参数支持自定义主题 FQCN（公共无参构造、实现 Theme）——但消费方主题类不在 server 启动 classpath 上时，须经环境变量注入消费方类路径（目录或 jar，多条 `;` 分隔）：
+
+```json
+{
+  "mcpServers": {
+    "swing-element-ui": {
+      "command": "java",
+      "args": ["-cp", "out;mcp-server\\classes", "org.swelement.mcp.McpServer"],
+      "cwd": "D:/code/swing-element-ui",
+      "env": { "SWING_ELEMENT_EXTRA_CP": "D:/code/my-app/out;D:/code/my-app/lib/theme.jar" }
+    }
+  }
+}
+```
+
+注入后 `theme_tokens(theme="com.myapp.HubTheme")` 即可导出 tokens、`render(target="button", theme="com.myapp.HubTheme")` 按该主题渲染。CLI 等价通道：`java -Dswing.element.extra.cp=<路径> -cp out org.swelement.agent.ThemeTool --tokens com.myapp.HubTheme`（系统属性优先于环境变量）。
+
 ## 工具清单（9 个，映射 agent 工具集）
 
 | 工具 | 参数 | tier | 转发实现 |

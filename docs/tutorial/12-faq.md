@@ -38,8 +38,8 @@
 ### ✅（已修复）自定义主题无法通过 MCP 预览
 - **现象**：MCP `theme_tokens` 硬编码仅接受 `light|dark`，自定义主题走 MCP 预览抛错
 - **修复**：`theme_tokens` 与 `render`/`example` 的 `theme` 参数均接受**自定义主题 FQCN**（公共无参构造、实现 Theme）——`ThemeTool.resolveTheme` 反射实例化（A1）
-- **新用法**：`theme_tokens(theme="com.example.MyTheme")`；CLI `--theme com.example.MyTheme`
-- **状态**：fixed（2026-11-02）
+- **新用法**：`theme_tokens(theme="com.example.MyTheme")`；CLI `--theme com.example.MyTheme`；**消费方类路径注入**（A4，2026-11-03 补）：MCP 场景 mcp-config 加 `"env": {"SWING_ELEMENT_EXTRA_CP": "<消费方out或jar路径>"}`，CLI 用 `-Dswing.element.extra.cp=<路径>`——自定义主题类不在工具进程 classpath 上时由此注入（见 [MCP README](../../mcp-server/README.md)）
+- **状态**：fixed（2026-11-02；2026-11-03 A4 类路径可达性补）
 
 ### ✅（已修复）MCP render 无法实例化带必选构造参数的组件
 - **现象**：如 AstCalendarHeatmap 需要 CalendarHeatmapData + ColorScale，反射工厂无法构造

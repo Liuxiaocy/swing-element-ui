@@ -843,8 +843,8 @@ protected void selfCheck() {
 <ul>
 <li><strong>现象</strong>：MCP <code>theme_tokens</code> 硬编码仅接受 <code>light|dark</code>，自定义主题走 MCP 预览抛错</li>
 <li><strong>修复</strong>：<code>theme_tokens</code> 与 <code>render</code>/<code>example</code> 的 <code>theme</code> 参数均接受<strong>自定义主题 FQCN</strong>（公共无参构造、实现 Theme）——<code>ThemeTool.resolveTheme</code> 反射实例化（A1）</li>
-<li><strong>新用法</strong>：<code>theme_tokens(theme="com.example.MyTheme")</code>；CLI <code>--theme com.example.MyTheme</code></li>
-<li><strong>状态</strong>：fixed（2026-11-02）</li>
+<li><strong>新用法</strong>：<code>theme_tokens(theme="com.example.MyTheme")</code>；CLI <code>--theme com.example.MyTheme</code>；<strong>消费方类路径注入</strong>（A4，2026-11-03 补）：MCP 场景 mcp-config 加 <code>"env": {"SWING_ELEMENT_EXTRA_CP": "&lt;消费方out或jar路径&gt;"}</code>，CLI 用 <code>-Dswing.element.extra.cp=&lt;路径&gt;</code>——自定义主题类不在工具进程 classpath 上时由此注入（见 <a href="../../mcp-server/README.md">MCP README</a>）</li>
+<li><strong>状态</strong>：fixed（2026-11-02；2026-11-03 A4 类路径可达性补）</li>
 </ul>
 <h3>✅（已修复）MCP render 无法实例化带必选构造参数的组件</h3>
 <ul>
