@@ -531,15 +531,39 @@ public class AnimatedPopup extends JComponent {
         anchorY = y;
         Window w = SwingUtilities.getWindowAncestor(invoker);
         if (!(w instanceof RootPaneContainer)) return;
-        JLayeredPane lp = ((RootPaneContainer) w).getLayeredPane();
-        Point p = SwingUtilities.convertPoint(invoker, x, y, lp);
+        // 模态宿主感知（2026-11-04 反馈修复）：模态 glass pane 激活时 layered pane
+        // 整体被压——弹层改挂 glass pane（详见 mountHost）
+        Container host = mountHost((RootPaneContainer) w);
+        Point p = SwingUtilities.convertPoint(invoker, x, y, host);
         Dimension size = getPreferredSize();
         setBounds(p.x - SHADOW_PAD, p.y - SHADOW_PAD, size.width, size.height);
-        lp.add(this, layerZ.get(assignedLayer));   // 真实层值（assignedLayer 默认 POPUP=POPUP_LAYER，行为不变）
-        lp.repaint(getBounds());
+        if (host instanceof JLayeredPane) {
+            ((JLayeredPane) host).add(this, layerZ.get(assignedLayer));   // 真实层值（assignedLayer 默认 POPUP=POPUP_LAYER，行为不变）
+        } else {
+            host.add(this);   // glass pane（null 布局模态卡容器）：后加者在模态卡之上
+        }
+        if (host instanceof JComponent) ((JComponent) host).repaint(getBounds());
         ensureDismissListenerRegistered();
         installContextWatchers();
         beginOpen(null);
+    }
+
+    /**
+     * 弹层挂载面决策（2026-11-04 反馈修复）：宿主 root pane 的 glass pane 是库内
+     * {@link GlassPane} 且为模态宿主（{@link GlassPane#isHostForModal()}——可见且
+     * 挂有模态卡）→ 返回 glass pane——glass pane 结构上整体盖在 layered pane 之上，
+     * 挂 layered pane 的弹层在 Dialog/Drawer/MessageBox 内会被模态卡遮挡（用户实证：
+     * dialog 内颜色面板被压），改挂 glass pane 后卡之后加入即更高 z；AstLoading 纯
+     * 遮罩无卡（isHostForModal 判「有卡」排除）不升——遮罩语义就是压住一切。
+     * 否则返回 layered pane（非模态场景零改动）。坐标/宿主矩形按本容器口径换算
+     * （glass pane 与 layered pane 同为整窗覆盖，几何等价）。
+     */
+    static Container mountHost(RootPaneContainer rpc) {
+        Component gp = rpc.getRootPane().getGlassPane();
+        if (gp instanceof GlassPane && ((GlassPane) gp).isHostForModal()) {
+            return (Container) gp;
+        }
+        return rpc.getLayeredPane();
     }
 
     /**
@@ -600,8 +624,10 @@ public class AnimatedPopup extends JComponent {
         }
         Window w = SwingUtilities.getWindowAncestor(invoker);
         if (!(w instanceof RootPaneContainer)) { restoreSnapshotHide(snapshotHidesContent); return; }
-        JLayeredPane lp = ((RootPaneContainer) w).getLayeredPane();
-        if (lp != getParent()) { restoreSnapshotHide(snapshotHidesContent); return; } // 已不在原分层窗格：坐标基准不再成立，宁可不重排
+        // 挂载面泛化（2026-11-04 模态宿主）：与 show 同口径取承载面（模态 glass pane
+        // 或 layered pane）——重排的坐标基准须与挂载时一致
+        Container hostPane = mountHost((RootPaneContainer) w);
+        if (hostPane != getParent()) { restoreSnapshotHide(snapshotHidesContent); return; } // 已不在原挂载面：坐标基准不再成立，宁可不重排
         // 快照动画期间 content 被临时置为不可见，而 Swing 的首选尺寸计算与布局（BorderLayout）
         // 都会跳过不可见子组件 —— 不临时恢复可见，测量只会得到 2×SHADOW_PAD 的空壳（曾把动画中
         // 的级联弹层缩成 16x16），布局也不会把 content 铺到新 bounds。整个重排区间保持可见，
@@ -609,19 +635,19 @@ public class AnimatedPopup extends JComponent {
         Point p;
         if (anchorByDirection) {
             if (!invoker.isShowing()) { restoreSnapshotHide(snapshotHidesContent); return; } // 方向模式要取屏幕坐标，宿主不可见时无从计算
-            // 与 show(方向) 同约束面（宿主分层窗格）：重排后的位置不越窗口边缘，不被窗口裁剪
+            // 与 show(方向) 同约束面（挂载面）：重排后的位置不越窗口边缘，不被窗口裁剪
             Rectangle inv = new Rectangle(invoker.getLocationOnScreen(), invoker.getSize());
-            PopupPositioner.Result r = positionWithin(size, inv, anchorDir, hostBounds(lp));
+            PopupPositioner.Result r = positionWithin(size, inv, anchorDir, hostBounds(hostPane));
             p = new Point(r.location);
-            SwingUtilities.convertPointFromScreen(p, lp);
+            SwingUtilities.convertPointFromScreen(p, hostPane);
             if (snapshot != null) { // 动画进行中：缩放原点跟随实际方向
                 float[] o = originFor(r.actualDirection);
                 originX = o[0];
                 originY = o[1];
             }
         } else {
-            // 坐标模式只用到宿主-分层窗格的相对换算，宿主是否在屏上不影响结果
-            p = SwingUtilities.convertPoint(invoker, anchorX, anchorY, lp);
+            // 坐标模式只用到宿主-挂载面的相对换算，宿主是否在屏上不影响结果
+            p = SwingUtilities.convertPoint(invoker, anchorX, anchorY, hostPane);
         }
         Rectangle old = getBounds();
         setBounds(p.x - SHADOW_PAD, p.y - SHADOW_PAD, size.width, size.height);
@@ -639,7 +665,9 @@ public class AnimatedPopup extends JComponent {
         }
         restoreSnapshotHide(snapshotHidesContent); // 还原快照模式的隐藏态
         Rectangle dirty = old.union(getBounds());
-        lp.repaint(dirty.x, dirty.y, dirty.width, dirty.height);
+        if (hostPane instanceof JComponent) {
+            ((JComponent) hostPane).repaint(dirty.x, dirty.y, dirty.width, dirty.height);
+        }
     }
 
     /** relayout 的快照隐藏态还原（批 C 修复）：方法开头为测量/布局临时恢复可见的
@@ -873,19 +901,25 @@ public class AnimatedPopup extends JComponent {
         anchorDir = dir;
         Window w = SwingUtilities.getWindowAncestor(invoker);
         if (!(w instanceof RootPaneContainer)) return;
-        JLayeredPane lp = ((RootPaneContainer) w).getLayeredPane();
+        // 模态宿主感知（2026-11-04 反馈修复）：模态 glass pane 激活时 layered pane
+        // 整体被压——弹层改挂 glass pane（详见 mountHost）
+        Container hostPane = mountHost((RootPaneContainer) w);
         Dimension size = getPreferredSize();
         Rectangle inv = new Rectangle(invoker.getLocationOnScreen(), invoker.getSize());
-        Rectangle host = hostBounds(lp);
-        if (host.width <= 0 || host.height <= 0) host = screenBoundsFor(invoker); // 分层窗格未定界的极端兜底，退回屏幕约束
+        Rectangle host = hostBounds(hostPane);
+        if (host.width <= 0 || host.height <= 0) host = screenBoundsFor(invoker); // 宿主面未定界的极端兜底，退回屏幕约束
         if (size.width <= host.width && size.height <= host.height) {
             // 窗口内放得下：约束在窗口内定位（不越窗口边缘 ⇒ 不被裁剪）
             PopupPositioner.Result r = positionWithin(size, inv, dir, host);
             Point p = new Point(r.location);
-            SwingUtilities.convertPointFromScreen(p, lp);
+            SwingUtilities.convertPointFromScreen(p, hostPane);
             setBounds(p.x - SHADOW_PAD, p.y - SHADOW_PAD, size.width, size.height);
-            lp.add(this, layerZ.get(assignedLayer));   // 真实层值（审核 F8：原当层内 position 用）
-            lp.repaint(getBounds());
+            if (hostPane instanceof JLayeredPane) {
+                ((JLayeredPane) hostPane).add(this, layerZ.get(assignedLayer));   // 真实层值（审核 F8：原当层内 position 用）
+            } else {
+                hostPane.add(this);   // glass pane（null 布局模态卡容器）：后加者在模态卡之上
+            }
+            if (hostPane instanceof JComponent) ((JComponent) hostPane).repaint(getBounds());
             ensureDismissListenerRegistered();
             installContextWatchers();
             beginOpen(r.actualDirection);
@@ -895,10 +929,11 @@ public class AnimatedPopup extends JComponent {
         showExternal(w, size, inv, dir);
     }
 
-    /** 宿主窗口分层窗格的屏幕矩形：弹层（挂在该分层窗格内）不被窗口裁剪的约束面。 */
-    private static Rectangle hostBounds(JLayeredPane lp) {
-        Point p = lp.getLocationOnScreen();
-        return new Rectangle(p, lp.getSize());
+    /** 宿主挂载面的屏幕矩形：弹层（挂在该面内）不被窗口裁剪的约束面。
+     *  （2026-11-04：layered pane → 泛化为挂载面 Container——glass pane 与其同为整窗覆盖） */
+    private static Rectangle hostBounds(Container host) {
+        Point p = host.getLocationOnScreen();
+        return new Rectangle(p, host.getSize());
     }
 
     /**
@@ -1141,6 +1176,53 @@ public class AnimatedPopup extends JComponent {
             assert javax.swing.JLayeredPane.getLayer(tp) == 350
                 : "TOOL 应落真实层 350, got " + javax.swing.JLayeredPane.getLayer(tp);
             tp.hidePopup();
+        }});
+
+        // 模态宿主挂载面（2026-11-04 反馈修复：dialog 内颜色面板被遮挡的根因钉）：
+        // ① 无模态 → layered pane（现状回归）；② GlassPane 模态卡激活 → 挂 glass pane
+        //（其上后加者更高 z=浮在卡上）；③ 纯遮罩（可见无卡，AstLoading 语义）→ 不升
+        //（遮罩就是要压住一切）；④ 卡撤+失活 → 回落 layered pane。
+        onEDT(new Runnable() { public void run() {
+            javax.swing.JFrame mf = new javax.swing.JFrame();
+            mf.setSize(500, 400);
+            mf.setLocationRelativeTo(null);
+            javax.swing.JButton inv = new javax.swing.JButton("invoker");
+            mf.getContentPane().add(inv);
+            mf.setVisible(true);
+            try {
+                AnimatedPopup mp = new AnimatedPopup();
+                mp.getContent().add(new JLabel("modal-host"));
+                mp.setSize(120, 60);
+                mp.show(inv, AnimatedPopup.Direction.BELOW);   // ① 非模态：layered pane
+                assert mp.getParent() instanceof javax.swing.JLayeredPane
+                        : "① 非模态应挂 layered pane, got " + mp.getParent();
+                mp.hidePopup();
+                GlassPane gp = GlassPane.install(mf);
+                gp.setLayout(null);
+                javax.swing.JLabel card = new javax.swing.JLabel("card");
+                card.setBounds(200, 150, 100, 40);
+                gp.add(card);
+                gp.setActive(true);
+                try {
+                    mp.show(inv, AnimatedPopup.Direction.BELOW);    // ② 模态卡：glass pane
+                    assert mp.getParent() == gp
+                            : "② 模态卡激活应挂 glass pane, got " + mp.getParent();
+                    mp.hidePopup();
+                    gp.removeAll();                                  // ③ 纯遮罩（无卡）
+                    mp.show(inv, AnimatedPopup.Direction.BELOW);
+                    assert mp.getParent() instanceof javax.swing.JLayeredPane
+                            : "③ 纯遮罩不应升挂（AstLoading 语义）, got " + mp.getParent();
+                    mp.hidePopup();
+                } finally {
+                    gp.setActive(false);
+                }
+                mp.show(inv, AnimatedPopup.Direction.BELOW);        // ④ 失活回落
+                assert mp.getParent() instanceof javax.swing.JLayeredPane
+                        : "④ 失活后应回落 layered pane, got " + mp.getParent();
+                mp.hidePopup();
+            } finally {
+                mf.dispose();
+            }
         }});
 
         // Phase 3: 再次 show（首次关闭时监听器应已卸载，这里重装一套全新的）

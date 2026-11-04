@@ -498,6 +498,17 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
                         assert new Color(0x00, 0xFF, 0x00).equals(cp.getColor()) : "hex 提交";
                         cp.hideColorPicker();
                         assert !cp.isOpen() : "hide 后关";
+                        // 模态宿主（2026-11-04 反馈钉：dialog 内颜色面板被遮挡根因）：
+                        // AstDialog 卡（GlassPane 模态）内展开面板 → 弹层须挂 glass pane
+                        //（挂 layered pane 会被 glass pane 整体压制）
+                        AstDialog.show(jf, "picker-in-dialog", cp, new AstDialog.ResultCallback() {
+                            public void onResult(int result) { }
+                        });
+                        cp.showColorPicker();
+                        assert cp.isOpen() : "dialog 内应可展开面板";
+                        assert cp.popup.getParent() instanceof org.swelement.core.GlassPane
+                                : "dialog 内面板应挂模态 glass pane（否则被遮挡）, got " + cp.popup.getParent();
+                        cp.hideColorPicker();
                     } finally { jf.dispose(); }
                 } catch (Throwable t) { err[0] = t; }
             }});

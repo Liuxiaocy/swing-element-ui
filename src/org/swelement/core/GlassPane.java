@@ -116,6 +116,21 @@ public class GlassPane extends JPanel {
     }
 
     /**
+     * 本面板当前是否为「模态宿主」——弹层（AnimatedPopup 族）的挂载面决策依据
+     * （2026-11-04 反馈修复：dialog 内颜色面板被遮挡的根因是 glass pane 整体盖在
+     * layered pane 之上，挂 layered pane 的弹层全部被压）。
+     * <p>判据 = 可见 <b>且其上挂有模态卡</b>（{@code getComponentCount() > 0}）——
+     * 精确区分两种 glass pane 用途：AstDialog/AstDrawer/AstMessageBox 的模态卡
+     * （卡上交互产生的弹层应浮在卡之上 → 升挂本面板）与 AstLoading 的纯遮罩
+     * （遮罩语义就是压住一切内容 → 弹层不升、继续被遮是正确行为）。</p>
+     *
+     * @return true 表示模态宿主（弹层应挂载到本面板以获得正确 z 序）
+     */
+    public boolean isHostForModal() {
+        return isVisible() && getComponentCount() > 0;
+    }
+
+    /**
      * 设置玻璃面板的激活状态。
      *
      * @param active true 表示显示遮罩（淡入），false 表示隐藏遮罩（淡出）
