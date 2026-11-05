@@ -607,6 +607,40 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     }
 
     /**
+     * 删除选项（2026-11-05 批二）：按 value 首个 equals 匹配删除；<b>若该选项已选中则
+     * 同步移除选中态</b>（选中集与选项集不脱钩——与 setOptions「selected 原样保留」的
+     * 远程语义不同：显式删除即用户意图，标签一并消失）并广播选中变化。
+     *
+     * @param value 选项值
+     * @return true 删除成功；false 无匹配
+     */
+    public boolean removeOption(Object value) {
+        Option hit = null;
+        for (Option o : options) {
+            if (o.value == null ? value == null : o.value.equals(value)) { hit = o; break; }
+        }
+        if (hit == null) return false;
+        options.remove(hit);
+        boolean wasSelected = selected.remove(hit);   // equals 依赖同一实例（Option 无值相等语义，selected 存实例引用）
+        if (wasSelected) fireSelectionChanged(hit, false);
+        if (popupShown) rebuildList(filterable ? field.getText() : null);
+        else updateDisplay();
+        return true;
+    }
+
+    /**
+     * 清空全部选项（2026-11-05 批二）：同时<b>清空选中集</b>（逐项广播选中变化）。
+     */
+    public void removeAllOptions() {
+        if (options.isEmpty() && selected.isEmpty()) return;
+        for (Option o : new ArrayList<>(selected)) fireSelectionChanged(o, false);
+        selected.clear();
+        options.clear();
+        if (popupShown) hidePopup();
+        else updateDisplay();
+    }
+
+    /**
      * 设置远程选项供给器（W2-3）：设置后进入远程模式——filterable 键入不再本地过滤，
      * 去抖到期后台取数整组替换 options（服务端过滤口径，客户端不二次过滤）；
      * 弹层打开时以当前输入发起一次初始取数。null 清除回本地模式。
@@ -3369,6 +3403,53 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             }});
         } catch (Throwable t) { lcErr[0] = t; }
         if (lcErr[0] != null) throw new RuntimeException(lcErr[0]);
+
+        // 批二（2026-11-05）：removeOption / removeAllOptions——选中集联动 + 广播
+        final Throwable[] roErr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                JFrame rf = new JFrame("remove-opt"); rf.setSize(320, 200);
+                AstSelect rs = new AstSelect(true, false);   // 多选：选中集可观察
+                final List<String> fired = new ArrayList<String>();
+                rs.addSelectionListener(new SelectionListener() {
+                    public void onSelectionChanged(String value, boolean selected) {
+                        fired.add(value + ":" + selected);
+                    }
+                });
+                rs.addOption(new Option("A", "a"));
+                rs.addOption(new Option("B", "b"));
+                rs.addOption(new Option("C", "c"));
+                rf.add(rs); rf.setVisible(true);
+                try {
+                    rs.setSelectedValue("b");
+                    assert rs.getSelected().size() == 1 : "前置：一项选中";
+                    fired.clear();
+                    // 删除已选项：选项与选中态同失 + 广播
+                    assert rs.removeOption("b") : "removeOption 命中";
+                    assert !rs.removeOption("nope") : "removeOption 未命中应 false";
+                    assert rs.getOptions().size() == 2 : "选项应剩 2";
+                    assert rs.getSelected().isEmpty()
+                            : "选中应清空, got " + rs.getSelected();
+                    assert fired.size() == 1 && fired.get(0).equals("b:false")
+                            : "删已选项应广播 b:false, got " + fired;
+                    // 删除未选项：无选中广播
+                    fired.clear();
+                    rs.addOption(new Option("D", "d"));
+                    rs.removeOption("d");
+                    assert fired.isEmpty() : "删未选项不应广播, got " + fired;
+                    // 清空（含残留选中 a）：逐项广播 + 全失
+                    rs.setSelectedValue("a");
+                    fired.clear();
+                    rs.removeAllOptions();
+                    assert rs.getOptions().isEmpty() && rs.getSelected().isEmpty()
+                            : "清空后选项与选中集应全空";
+                    assert fired.size() == 1 && fired.get(0).equals("a:false")
+                            : "清空应对残留选中广播 a:false, got " + fired;
+                    rs.removeAllOptions();   // 幂等：空清不炸不广播
+                } finally { rf.dispose(); }
+            } catch (Throwable t) { roErr[0] = t; }
+        }}); } catch (Throwable t) { roErr[0] = t; }
+        if (roErr[0] != null) throw new RuntimeException(roErr[0]);
 
         System.out.println("AstSelect self-check OK");
     }

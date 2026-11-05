@@ -1399,6 +1399,31 @@ public class AstLineChart extends AstChart {
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }
+
+        // 批二（2026-11-05）：setSeriesVisible / isSeriesVisible（基类门面）
+        {
+            org.swelement.chart.ChartData d2 = new org.swelement.chart.ChartData(
+                    java.util.Arrays.asList("a", "b", "c"));
+            d2.addSeries(new org.swelement.chart.Series("S1",
+                    new double[]{1, 2, 3}));
+            d2.addSeries(new org.swelement.chart.Series("S2",
+                    new double[]{3, 2, 1}));
+            AstLineChart c2 = new AstLineChart(d2);
+            assert c2.isSeriesVisible(0) && c2.isSeriesVisible(1) : "默认全可见";
+            c2.setSeriesVisible(1, false);
+            assert !c2.isSeriesVisible(1) && c2.isSeriesVisible(0) : "隐藏 S2 生效";
+            assert c2.visibleSeries().size() == 1 && "S1".equals(c2.visibleSeries().get(0).getName())
+                    : "可见系列过滤应剩 S1";
+            c2.setSeriesVisible(1, true);
+            assert c2.isSeriesVisible(1) : "恢复可见";
+            boolean svT = false;
+            try { c2.setSeriesVisible(9, false); } catch (IllegalArgumentException e) { svT = true; }
+            assert svT : "系列序越界应 IAE";
+            AstLineChart empty = new AstLineChart();
+            svT = false;
+            try { empty.isSeriesVisible(0); } catch (IllegalArgumentException e) { svT = true; }
+            assert svT : "无数据应 IAE";
+        }
         System.out.println("AstLineChart self-check OK");
     }
 

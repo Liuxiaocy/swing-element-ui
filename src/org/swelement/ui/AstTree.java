@@ -798,6 +798,95 @@ public class AstTree extends AstInteractiveComponent {
         for (Consumer<TreeNode> l : checkListeners) l.accept(n);
     }
 
+    // ===================== 功能 API（2026-11-05 批二）：查找 / 定位 / 全勾 =====================
+
+    /**
+     * 按谓词查找节点（2026-11-05 批二）：整棵树 DFS 先序遍历（<b>含未展开子树</b>；
+     * 懒装载未触发的子树不可查——装载后可查），返回首个命中。
+     *
+     * @param p 匹配谓词（null 抛 IllegalArgumentException）
+     * @return 首个命中节点；无命中 null
+     */
+    public TreeNode findNode(java.util.function.Predicate<TreeNode> p) {
+        if (p == null) throw new IllegalArgumentException("predicate must not be null");
+        return deepFind(root, p);
+    }
+
+    /** findNode 的 DFS 先序递归体。 */
+    private static TreeNode deepFind(TreeNode n, java.util.function.Predicate<TreeNode> p) {
+        if (p.test(n)) return n;
+        for (TreeNode c : n.getChildren()) {
+            TreeNode hit = deepFind(c, p);
+            if (hit != null) return hit;
+        }
+        return null;
+    }
+
+    /**
+     * 按 userObject 查找节点（2026-11-05 批二；equals 匹配，null 与 null 匹配）。
+     *
+     * @param target 目标用户对象
+     * @return 首个命中节点；无命中 null
+     */
+    public TreeNode findNodeByUserObject(Object target) {
+        final Object t = target;
+        return findNode(new java.util.function.Predicate<TreeNode>() {
+            public boolean test(TreeNode n) {
+                return n.userObject == null ? t == null : n.userObject.equals(t);
+            }
+        });
+    }
+
+    /**
+     * 滚动定位到节点（2026-11-05 批二）：先展开其祖先链（未展开不可见），再滚动
+     * 使该行可见（经外层 JScrollPane 的 scrollRectToVisible 链）。目标不可达
+     * （不在树中 / null）时静默 no-op。
+     *
+     * @param target 目标节点
+     */
+    public void scrollToNode(TreeNode target) {
+        if (target == null) return;
+        java.util.List<TreeNode> path = pathTo(root, target);
+        if (path == null) return;
+        for (int i = 0; i < path.size() - 1; i++) path.get(i).setExpanded(true);
+        rebuildFlatRows();
+        revalidate();
+        repaint();
+        for (int i = 0; i < flatRows.size(); i++) {
+            if (flatRows.get(i).node == target) {
+                scrollRectToVisible(new Rectangle(0, 2 + i * rowH, Math.max(40, getWidth()), rowH));
+                break;
+            }
+        }
+    }
+
+    /** root→target 路径（含两端；不可达 null）。 */
+    private static java.util.List<TreeNode> pathTo(TreeNode n, TreeNode target) {
+        if (n == target) {
+            java.util.List<TreeNode> path = new ArrayList<TreeNode>();
+            path.add(n);
+            return path;
+        }
+        for (TreeNode c : n.getChildren()) {
+            java.util.List<TreeNode> sub = pathTo(c, target);
+            if (sub != null) {
+                sub.add(0, n);
+                return sub;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 全树勾选（2026-11-05 批二；{@link #setNodeChecked(TreeNode, boolean)} 的整树便捷口）。
+     */
+    public void checkAll() { setNodeChecked(root, true); }
+
+    /**
+     * 全树取消勾选（2026-11-05 批二）。
+     */
+    public void uncheckAll() { setNodeChecked(root, false); }
+
     /**
      * 计算组件的首选尺寸。
      * 高度基于可见行数（最多 12 行）和档位行高计算。
@@ -1994,6 +2083,47 @@ public class AstTree extends AstInteractiveComponent {
         pending.get(0).accept(late);   // 迟到回调投放（EDT 守卫应拦截物化——label 仍无子）
         assert an.getChildren().isEmpty() : "dispose 后迟到回调不得物化（A1 守卫）";
         // 守卫在清懒标记之前返回——树已 dispose 弃用，标记存留无害（可观察面是子未物化）
+
+        // 批二（2026-11-05）：findNode/findNodeByUserObject/scrollToNode/checkAll/uncheckAll
+        {
+            AstTree.TreeNode r = new AstTree.TreeNode("root");
+            AstTree.TreeNode n1 = new AstTree.TreeNode("n1");
+            AstTree.TreeNode n11 = new AstTree.TreeNode("n11");
+            n1.userObject = "U-11";
+            n1.addChild(n11);
+            AstTree.TreeNode n2 = new AstTree.TreeNode("n2");
+            r.addChild(n1);
+            r.addChild(n2);
+            n1.setExpanded(false);   // n11 折叠——findNode 仍应可查（深搜含未展开）
+            AstTree ft = new AstTree(r);
+            assert ft.findNode(new java.util.function.Predicate<AstTree.TreeNode>() {
+                public boolean test(AstTree.TreeNode n) { return "n11".equals(n.label); }
+            }) == n11 : "findNode 谓词命中（含折叠子树）";
+            assert ft.findNodeByUserObject("U-11") == n1 : "findNodeByUserObject 命中";
+            assert ft.findNodeByUserObject("nope") == null : "userObject 未命中 null";
+            assert ft.findNodeByUserObject(null) == r : "null 目标匹配首个 null userObject 节点（null==null 语义）";
+            boolean fpT = false;
+            try { ft.findNode(null); } catch (IllegalArgumentException e) { fpT = true; }
+            assert fpT : "findNode(null 谓词) 应 IAE";
+            // scrollToNode：折叠链展开 + 行可见（无滚动容器时 scrollRectToVisible 为 no-op，断言展开态）
+            ft.setSize(200, 500);
+            ft.scrollToNode(n11);
+            assert n1.isExpanded() : "scrollToNode 应展开祖先链";
+            boolean foundVisible = false;
+            for (int i = 0; i < ft.flatRows.size(); i++) {
+                if (ft.flatRows.get(i).node == n11) { foundVisible = true; break; }
+            }
+            assert foundVisible : "scrollToNode 后目标应在可见行";
+            ft.scrollToNode(null);   // null no-op 不炸
+            // checkAll / uncheckAll（setCheckable 前提？——勾选族在 checkable=false 下的行为一致性由既有断言覆盖）
+            ft.setCheckable(true);
+            ft.checkAll();
+            assert ft.getCheckedRows().length == ft.flatRows.size()
+                    : "checkAll 后全部行勾选, got " + ft.getCheckedRows().length
+                      + " of " + ft.flatRows.size();
+            ft.uncheckAll();
+            assert ft.getCheckedRows().length == 0 : "uncheckAll 后清空";
+        }
 
         System.out.println("AstTree self-check OK");
     }

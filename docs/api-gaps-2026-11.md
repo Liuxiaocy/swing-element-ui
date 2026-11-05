@@ -2,6 +2,7 @@
 
 > 背景：全库功能性方法审计（用户发起）。**批一（AstTable 三族）已落地**——本清单为后续批次的选做池，按组件族列出「现状 / 缺口 / 建议 API 形态 / 优先级建议」，每批独立设计确认 + 审查。
 > 优先级：★★★ 高频刚需 · ★★ 常用 · ★ 按需。
+> **批二（2026-11-05）已落地全部 ★★★ 项**：Table `scrollToRow`（全量序 fullView 机制入 model）；Tree `findNode`/`findNodeByUserObject`/`scrollToNode`/`checkAll`/`uncheckAll`（勾选单点 `setNodeChecked` 本就有——盘点笔误）；Select `removeOption`/`removeAllOptions`；Input 族 `addChangeListener`+`setValidator`（AstInput/AstTextArea，共享 TextFieldSupport；**AstInputNumber 已有 setValueListener(Consumer<Double>) 无需新增**——盘点笔误）；Charts `setSeriesVisible`/`isSeriesVisible`（数据层 Series.setVisible 本就有，补组件门面）；AstForm `setFieldVisible`/`setFieldEnabled`（隐藏字段不阻校验）。★★/★ 池仍待后续批次。
 
 ---
 

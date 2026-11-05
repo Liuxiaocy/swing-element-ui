@@ -276,6 +276,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
                 anim.goTo("focus", 0f);
                 updateClear();
                 hideSuggestions();
+                if (!e.isTemporary()) textSupport.validateOnBlur(field.getText(), AstInput.this::setInvalid);   // 批二
             }
         });
         MouseAdapter m = new MouseAdapter() {
@@ -547,7 +548,52 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         updateClear();
         updateCounter();
         refreshSuggestions();
+        textSupport.fireChange(field.getText(), this::setInvalid);   // 批二：变更监听 + 即时复验
     }
+
+    // ===================== 功能 API（2026-11-05 批二）：变更监听 + 校验器 =====================
+
+    /** 批二：文本功能支撑（变更多播 + 校验器；实现与 AstInputNumber/AstTextArea 单份共享）。 */
+    private final org.swelement.framework.util.TextFieldSupport textSupport =
+            new org.swelement.framework.util.TextFieldSupport();
+
+    /**
+     * 注册变更监听（2026-11-05 批二）：任何文本变化（键入或程序 setText）回调新文本。
+     * 弱引用持有（匿名 lambda 请保持外部引用）。
+     *
+     * @param l 监听器 Consumer&lt;新文本&gt;（null 抛 IllegalArgumentException）
+     */
+    public void addChangeListener(java.util.function.Consumer<String> l) { textSupport.addChangeListener(l); }
+
+    /**
+     * 注销变更监听（批二）。
+     *
+     * @param l 此前注册的监听器
+     */
+    public void removeChangeListener(java.util.function.Consumer<String> l) { textSupport.removeChangeListener(l); }
+
+    /**
+     * 设置校验器（2026-11-05 批二）：失焦与 {@link #validateNow()} 时执行——返回非 null
+     * 视为错误消息（红框置位，可经 {@link #getValidationError()} 读回），null 通过。
+     * 校验器置位的红在继续输入时<b>即时复验消红</b>；外部手动 {@code setInvalid(true)} 的红不受影响。
+     *
+     * @param v 校验器 Function&lt;文本, 错误消息或 null&gt;；null 清除校验器
+     */
+    public void setValidator(java.util.function.Function<String, String> v) { textSupport.setValidator(v); }
+
+    /**
+     * 程序即时校验（批二）：执行校验器并置/清红框。
+     *
+     * @return true 通过（或未设校验器）；false 校验失败
+     */
+    public boolean validateNow() { return textSupport.validateNow(field.getText(), this::setInvalid); }
+
+    /**
+     * 最近一次校验错误（批二；null = 通过或尚未校验）。
+     *
+     * @return 错误消息或 null
+     */
+    public String getValidationError() { return textSupport.getValidationError(); }
 
     /** 刷新建议浮层：根据焦点 / 模式 / 输入内容决定显示、重建内容或隐藏。 */
     private void refreshSuggestions() {
@@ -1401,6 +1447,47 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
             } catch (Throwable t) { addonErr[0] = t; }
             if (addonErr[0] != null) throw new RuntimeException(addonErr[0]);
         }
+
+        // 批二（2026-11-05）：addChangeListener + setValidator
+        final Throwable[] b2Err = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                JFrame bf = new JFrame("b2-input"); bf.setSize(300, 150);
+                AstInput bi = new AstInput("");
+                final java.util.List<String> got = new java.util.ArrayList<String>();
+                final java.util.function.Consumer<String> cl = new java.util.function.Consumer<String>() {
+                    public void accept(String s) { got.add(s); }
+                };
+                bi.addChangeListener(cl);
+                bf.add(bi); bf.setVisible(true);
+                try {
+                    bi.setText("ab");            // 程序 set → 触发（Document 整文替换语义，同值也发事件）
+                    assert got.size() == 1 && got.get(0).equals("ab")
+                            : "变更监听应 [ab], got " + got;
+                    got.clear();
+                    // 校验器：程序 validateNow + 红时改字即时复验
+                    bi.setValidator(new java.util.function.Function<String, String>() {
+                        public String apply(String s) { return s.isEmpty() ? "不能为空" : null; }
+                    });
+                    bi.setText("");              // 空 → validateNow 失败
+                    assert !bi.validateNow() && "不能为空".equals(bi.getValidationError())
+                            : "validateNow 失败应带回错误消息";
+                    bi.setText("ok");            // 红时改字 → 即时复验消红
+                    assert bi.getValidationError() == null
+                            : "改字应即时复验消红, got " + bi.getValidationError();
+                    assert bi.validateNow() : "合法值应通过";
+                    assert got.size() == 2 && got.get(1).equals("ok")
+                            : "后续两次 set 应触发, got " + got;
+                    bi.removeChangeListener(cl);
+                    bi.setText("x");
+                    assert got.size() == 2 : "remove 后不再触发, got " + got;
+                    boolean b2T = false;
+                    try { bi.addChangeListener(null); } catch (IllegalArgumentException e) { b2T = true; }
+                    assert b2T : "null 监听应 IAE";
+                } finally { bf.dispose(); }
+            } catch (Throwable t) { b2Err[0] = t; }
+        }}); } catch (Throwable t) { b2Err[0] = t; }
+        if (b2Err[0] != null) throw new RuntimeException(b2Err[0]);
 
         System.out.println("AstInput self-check OK");
     }

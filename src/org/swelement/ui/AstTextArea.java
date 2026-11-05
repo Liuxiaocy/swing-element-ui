@@ -151,19 +151,25 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
              *
              * @param e 文档事件（未使用）
              */
-            public void insertUpdate(javax.swing.event.DocumentEvent e) { hasText = !area.getText().isEmpty(); repaint(); }
+            public void insertUpdate(javax.swing.event.DocumentEvent e) { hasText = !area.getText().isEmpty(); repaint(); textSupport.fireChange(area.getText(), AstTextArea.this::setInvalid); }
             /**
              * 删除文本：按当前是否有内容更新 hasText 标记并重绘。
              *
              * @param e 文档事件（未使用）
              */
-            public void removeUpdate(javax.swing.event.DocumentEvent e) { hasText = !area.getText().isEmpty(); repaint(); }
+            public void removeUpdate(javax.swing.event.DocumentEvent e) { hasText = !area.getText().isEmpty(); repaint(); textSupport.fireChange(area.getText(), AstTextArea.this::setInvalid); }
             /**
              * 属性变化（纯文本无此路）：空实现。
              *
              * @param e 文档事件（未使用）
              */
             public void changedUpdate(javax.swing.event.DocumentEvent e) {}
+        });
+        // 批二：失焦校验（非 temporary 丢失）
+        area.addFocusListener(new java.awt.event.FocusAdapter() {
+            @Override public void focusLost(java.awt.event.FocusEvent e) {
+                if (!e.isTemporary()) textSupport.validateOnBlur(area.getText(), AstTextArea.this::setInvalid);
+            }
         });
         scroll = new JScrollPane(area);
         scroll.setOpaque(false);
@@ -240,6 +246,49 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
     /** 表单校验错误态：true 时边框替换为 danger 派生描边（优先级高于 focus/hover）。 */
     @Override
     public void setInvalid(boolean inv) { this.invalid = inv; repaint(); }
+
+    // ===================== 功能 API（2026-11-05 批二）：变更监听 + 校验器 =====================
+
+    /** 批二：文本功能支撑（与 AstInput/AstInputNumber 单份共享实现）。 */
+    private final org.swelement.framework.util.TextFieldSupport textSupport =
+            new org.swelement.framework.util.TextFieldSupport();
+
+    /**
+     * 注册变更监听（2026-11-05 批二）：任何文本变化（键入或程序 setText）回调新文本；
+     * 弱引用持有（匿名 lambda 请保持外部引用）。
+     *
+     * @param l 监听器 Consumer&lt;新文本&gt;（null 抛 IllegalArgumentException）
+     */
+    public void addChangeListener(java.util.function.Consumer<String> l) { textSupport.addChangeListener(l); }
+
+    /**
+     * 注销变更监听（批二）。
+     *
+     * @param l 此前注册的监听器
+     */
+    public void removeChangeListener(java.util.function.Consumer<String> l) { textSupport.removeChangeListener(l); }
+
+    /**
+     * 设置校验器（批二）：失焦与 {@link #validateNow()} 时执行——非 null 返回视为错误
+     * 消息（红框置位），null 通过；校验器置位的红在继续输入时即时复验消红。
+     *
+     * @param v 校验器 Function&lt;文本, 错误消息或 null&gt;；null 清除校验器
+     */
+    public void setValidator(java.util.function.Function<String, String> v) { textSupport.setValidator(v); }
+
+    /**
+     * 程序即时校验（批二）。
+     *
+     * @return true 通过（或未设校验器）；false 校验失败
+     */
+    public boolean validateNow() { return textSupport.validateNow(area.getText(), this::setInvalid); }
+
+    /**
+     * 最近一次校验错误（批二；null = 通过或尚未校验）。
+     *
+     * @return 错误消息或 null
+     */
+    public String getValidationError() { return textSupport.getValidationError(); }
 
     /** 自绘边框：圆角矩形，支持聚焦光晕、hover 背景过渡、禁用态。 */
     @Override
@@ -453,6 +502,38 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
             org.swelement.core.theme.ThemeManager.setCurrent(savedTaBorderTheme);
         }
         assert savedTaBorderTheme.equals(theme().getName()) : "AstTextArea 非文字矩阵后主题现场应恢复";
+
+        // 批二（2026-11-05）：addChangeListener + setValidator（TextFieldSupport 共享实现）
+        final Throwable[] ta2Err = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                AstTextArea ta = new AstTextArea("", 3, 20);
+                final java.util.List<String> got = new java.util.ArrayList<String>();
+                final java.util.function.Consumer<String> cl = new java.util.function.Consumer<String>() {
+                    public void accept(String s) { got.add(s); }
+                };
+                ta.addChangeListener(cl);
+                ta.setText("hello");
+                ta.area.append("!");   // Document 事件同路（append 无门面）
+                assert got.size() >= 2 && "hello!".equals(got.get(got.size() - 1))
+                        : "变更监听应触发且末值为 hello!, got " + got;
+                ta.setValidator(new java.util.function.Function<String, String>() {
+                    public String apply(String s) { return s.length() > 5 ? "过长" : null; }
+                });
+                assert !ta.validateNow() && "过长".equals(ta.getValidationError())
+                        : "validateNow 失败应带回消息";
+                ta.setText("ok");
+                assert ta.validateNow() && ta.getValidationError() == null : "合法应通过";
+                ta.removeChangeListener(cl);
+                int before = got.size();
+                ta.setText("more");
+                assert got.size() == before : "remove 后不再触发";
+                boolean taT = false;
+                try { ta.addChangeListener(null); } catch (IllegalArgumentException e) { taT = true; }
+                assert taT : "null 监听应 IAE";
+            } catch (Throwable t) { ta2Err[0] = t; }
+        }}); } catch (Throwable t) { ta2Err[0] = t; }
+        if (ta2Err[0] != null) throw new RuntimeException(ta2Err[0]);
 
         System.out.println("AstTextArea self-check OK");
     }

@@ -127,6 +127,11 @@ public class AstTableModel {
     private int[] view = new int[0];
     /** {@link #view} 的有效长度（视图行数；数组容量可能大于它）。 */
     private int viewCount = 0;
+    /** 全量视图序（筛选+排序后、<b>分页切片前</b>；批二 scrollToRow 页号计算用）。
+     *  与 view 同在 rebuildView 落点维护；分页关闭时与 view 前段等值。 */
+    private int[] fullView = new int[0];
+    /** {@link #fullView} 的有效长度。 */
+    private int fullViewCount = 0;
 
     /**
      * 结构代数：{@code view} 或 {@code expanded} 每次变更即自增（2.0 性能修复）。
@@ -501,6 +506,21 @@ public class AstTableModel {
     public int rawRowOf(int v) {
         if (v < 0 || v >= viewCount) throw new IndexOutOfBoundsException("view row " + v);
         return view[v];
+    }
+
+    /**
+     * 全量视图序中查找原始行（2026-11-05 批二；scrollToRow 页号计算用）：
+     * 全量序 = 筛选+排序后、分页切片<b>前</b>的行序——与 {@link #rawRowOf(int)} 的区别
+     * 在于不受当前页切片影响。
+     *
+     * @param rawRow 原始行号
+     * @return 全量视图序（0 基）；不在全量序（被筛选隐藏）返回 -1
+     */
+    public int fullViewIndexOf(int rawRow) {
+        for (int i = 0; i < fullViewCount; i++) {
+            if (fullView[i] == rawRow) return i;
+        }
+        return -1;
     }
 
     /**
@@ -1040,6 +1060,10 @@ public class AstTableModel {
             }
             sortFlatView(base, n);
         }
+        // 批二：全量序留档（筛选+排序后、切片<b>前</b>的 base——view 本体切片后不可反推，
+        // scrollToRow 页号计算用；分页关闭时与 view 前段等值，冗余无扰）
+        fullView = n == 0 ? new int[0] : java.util.Arrays.copyOf(base, n);
+        fullViewCount = n;
         if (pageSize > 0 && !treeMode) {
             int full = n;
             pageCount = Math.max(1, (full + pageSize - 1) / pageSize);

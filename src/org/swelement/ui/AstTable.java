@@ -991,6 +991,37 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      */
     public int getPageCount() { return model.getPageCount(); }
 
+    /**
+     * 滚动定位到指定行（2026-11-05 批二）：分页开启时先自动翻到所在页，再滚动使该行
+     * 可见并触发一次行闪示（定位反馈）。行被当前筛选过滤隐藏（无可见位置）时静默 no-op。
+     *
+     * @param rawRow 原始行号（越界抛 IndexOutOfBoundsException）
+     */
+    public void scrollToRow(int rawRow) {
+        if (rawRow < 0 || rawRow >= model.rawRowCount())
+            throw new IndexOutOfBoundsException("raw row: " + rawRow);
+        // 全量视图序定位（过滤/排序后、分页切片前——view 本体已切片不可反推，见 fullViewIndexOf）
+        int v = model.fullViewIndexOf(rawRow);
+        if (v < 0) return;   // 被过滤隐藏：无可见位置
+        // 分页：翻到所在页（1 基）
+        int ps = model.getPageSize();
+        if (ps > 0) {
+            int want = v / ps + 1;
+            if (want != model.getPage()) setPage(want);
+        }
+        // 桥行定位 → 视图行 → 滚动 + 闪示
+        for (int br = 0, n = core.bridge.getRowCount(); br < n; br++) {
+            if (!core.bridge.isExpandedRow(br) && core.bridge.rawRowOf(br) == rawRow) {
+                int vr = core.table.convertRowIndexToView(br);
+                if (vr >= 0) {
+                    core.table.scrollRectToVisible(core.table.getCellRect(vr, 0, true));
+                    core.flashRows(java.util.Arrays.asList(Integer.valueOf(br)));
+                }
+                return;
+            }
+        }
+    }
+
     // --- 编辑撤销/重做 ---
     /**
      * 撤销最近一次编辑（单格编辑提交或整次粘贴事务），值经编辑覆盖层还原，内核视图刷新。
@@ -2074,6 +2105,30 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
                     lThrew = false;
                     try { t1.addColumnValueListener(9, null); } catch (IllegalArgumentException e) { lThrew = true; }
                     assert lThrew : "列越界/null 应 IAE";
+                    // 批二：scrollToRow——分页自动翻页 + 定位；越界 IAE；被过滤行 no-op
+                    AstTable t2 = new AstTable(new AstTableColumn[]{new AstTableColumn("V", 80)});
+                    JFrame f2 = new JFrame("scroll"); f2.setSize(300, 200);
+                    f2.add(t2); f2.setVisible(true);
+                    try {
+                        java.util.List<Object[]> big = new java.util.ArrayList<Object[]>();
+                        for (int i = 1; i <= 25; i++) big.add(new Object[]{"r" + i});
+                        t2.setRows(big);
+                        t2.setPageSize(10);
+                        t2.scrollToRow(14);   // 第 15 行 → 第 2 页（视图序 14 → 14/10+1=2）
+                        assert t2.getPage() == 2 : "scrollToRow 应翻到第 2 页, got " + t2.getPage();
+                        boolean found = false;
+                        for (int br = 0, n = t2.core.bridge.getRowCount(); br < n; br++) {
+                            if (!t2.core.bridge.isExpandedRow(br)
+                                    && t2.core.bridge.rawRowOf(br) == 14) { found = true; break; }
+                        }
+                        assert found : "翻页后目标行应在当前页桥行中";
+                        boolean srT = false;
+                        try { t2.scrollToRow(99); } catch (IndexOutOfBoundsException e) { srT = true; }
+                        assert srT : "rawRow 越界应 IOOBE";
+                        t2.setFilter(0, "zzz-no-match");   // 全行被滤
+                        t2.scrollToRow(0);                 // 被过滤 no-op 不炸（页保持）
+                        t2.clearFilter();
+                    } finally { f2.dispose(); }
                 } finally { f1.dispose(); }
             } catch (Throwable t) { b1Err[0] = t; }
         }}); } catch (Throwable t) { b1Err[0] = t; }

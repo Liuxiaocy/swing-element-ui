@@ -718,6 +718,51 @@ public class AstForm extends AstContainerComponent {
         if (labelWidthAuto) applyAutoLabelWidth();
     }
 
+    // ===================== 字段动态显隐/禁用（2026-11-05 批二） =====================
+
+    /** 按 label 找字段（批二）。 */
+    private FormField fieldByLabel(String label) {
+        for (FormField f : fields) {
+            if (f.label.equals(label)) return f;
+        }
+        return null;
+    }
+
+    /**
+     * 设置字段可见性（2026-11-05 批二）：隐藏的字段<b>不参与表单校验</b>
+     * （{@code validateForm} 跳过——隐藏即不阻提交），但取值口（getValues/getErrors）
+     * 仍含其值（调用方自行取舍）。字段联动依赖场景（A 显则 B 必填）由此实现。
+     *
+     * @param label   字段标签（addField 时的 label；无此字段抛 IllegalArgumentException）
+     * @param visible 是否可见
+     */
+    public void setFieldVisible(String label, boolean visible) {
+        FormField f = requireField(label, "setFieldVisible");
+        f.setVisible(visible);
+        revalidate();
+        repaint();
+    }
+
+    /**
+     * 设置字段输入件启停（2026-11-05 批二；禁用字段仍参与校验——禁用=只读展示，
+     * 与可见性语义不同：隐藏=不存在）。
+     *
+     * @param label   字段标签
+     * @param enabled 是否启用
+     */
+    public void setFieldEnabled(String label, boolean enabled) {
+        FormField f = requireField(label, "setFieldEnabled");
+        f.input.setEnabled(enabled);
+    }
+
+    /** 字段存在性守卫（批二）。 */
+    private FormField requireField(String label, String what) {
+        if (label == null) throw new IllegalArgumentException(what + ": label must not be null");
+        FormField f = fieldByLabel(label);
+        if (f == null) throw new IllegalArgumentException(what + ": no such field: " + label);
+        return f;
+    }
+
     /**
      * 校验整个表单。
      * <p>
@@ -729,6 +774,7 @@ public class AstForm extends AstContainerComponent {
         fieldErrors.clear();
         boolean allValid = true;
         for (FormField f : fields) {
+            if (!f.isVisible()) continue;   // 批二：隐藏字段不参与校验（setFieldVisible 语义）
             f.touched = true;   // 全量提交后视为已触碰：后续依赖方变更的联动复检可亮其错
             if (!validateField(f)) allValid = false;
         }
@@ -755,6 +801,7 @@ public class AstForm extends AstContainerComponent {
         // EDT 快照：字段 × 当前值 × 异步规则（后台线程只拿不可变快照）
         final java.util.List<Object[]> jobs = new java.util.ArrayList<Object[]>();
         for (final FormField f : fields) {
+            if (!f.isVisible()) continue;   // 批二：隐藏字段不参与校验（与 validateForm 同口径）
             String value = extractValue(f.input);
             for (ValidationRule rule : f.rules) {
                 if (rule instanceof AsyncRule) jobs.add(new Object[]{f, value, (AsyncRule) rule});
@@ -1962,6 +2009,30 @@ public class AstForm extends AstContainerComponent {
                 : "③ 同步失败应短路（后台不执行）, ran=" + A_SYNC_RAN[0];
         assert !A_EX_DONE[0] && A_EX_ERR[0] != null
                 : "④ Checker 异常应包装置错而非裸抛, err=" + A_EX_ERR[0];
+
+        // 批二（2026-11-05）：setFieldVisible / setFieldEnabled——隐藏字段不阻校验
+        {
+            AstForm vf = new AstForm();
+            javax.swing.JTextField req = new javax.swing.JTextField("");   // 空值必填
+            javax.swing.JTextField opt = new javax.swing.JTextField("x");
+            vf.addField("必填", req, new RequiredRule());
+            vf.addField("可选", opt);
+            assert !vf.validateForm() : "前置：必填空值应阻校验";
+            vf.setFieldVisible("必填", false);
+            assert vf.validateForm() : "批二：隐藏字段不阻校验";
+            vf.setFieldVisible("必填", true);
+            assert !vf.validateForm() : "恢复后重新阻校验";
+            vf.setFieldEnabled("可选", false);
+            assert !opt.isEnabled() : "字段应禁用";
+            vf.setFieldEnabled("可选", true);
+            assert opt.isEnabled() : "字段应恢复启用";
+            boolean fvT = false;
+            try { vf.setFieldVisible("不存在", true); } catch (IllegalArgumentException e) { fvT = true; }
+            assert fvT : "未知字段应 IAE";
+            fvT = false;
+            try { vf.setFieldEnabled(null, true); } catch (IllegalArgumentException e) { fvT = true; }
+            assert fvT : "null label 应 IAE";
+        }
         System.out.println("AstForm async self-check OK");
     }
 

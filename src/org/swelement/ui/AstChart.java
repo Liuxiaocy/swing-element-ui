@@ -383,6 +383,38 @@ public abstract class AstChart extends AstDisplayComponent {
     public ChartData getChartData() { return data; }
 
     /**
+     * 设置系列显隐（2026-11-05 批二）：免经手 ChartData/Series 对象的组件级便捷口
+     * （数据层 {@code Series.setVisible} 的门面；渲染/命中/提示全链已按可见性过滤）。
+     *
+     * @param idx 系列绝对序（0..系列数-1）
+     * @param visible 是否可见
+     * @throws IllegalArgumentException 无数据或系列序越界
+     */
+    public void setSeriesVisible(int idx, boolean visible) {
+        if (data == null) throw new IllegalArgumentException("no chart data");
+        java.util.List<Series> ss = data.getSeries();
+        if (idx < 0 || idx >= ss.size())
+            throw new IllegalArgumentException("series index out of range [0," + (ss.size() - 1) + "]: " + idx);
+        ss.get(idx).setVisible(visible);
+        repaint();
+    }
+
+    /**
+     * 读回系列可见性（2026-11-05 批二）。
+     *
+     * @param idx 系列绝对序
+     * @return 可见性
+     * @throws IllegalArgumentException 无数据或系列序越界
+     */
+    public boolean isSeriesVisible(int idx) {
+        if (data == null) throw new IllegalArgumentException("no chart data");
+        java.util.List<Series> ss = data.getSeries();
+        if (idx < 0 || idx >= ss.size())
+            throw new IllegalArgumentException("series index out of range [0," + (ss.size() - 1) + "]: " + idx);
+        return ss.get(idx).isVisible();
+    }
+
+    /**
      * 设置图表标题。
      *
      * @param t 标题文字（null = 不显示标题行，布局相应回收）
