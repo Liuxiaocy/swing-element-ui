@@ -339,8 +339,10 @@ class AstTableCore extends JComponent {
 
     /**
      * 单元格编辑提交监听（编辑覆盖层写入后回调，门面可做持久化）。
+     * 2026-11-05 批一：升 public——经门面 {@code AstTable.addCellEditListener} 暴露
+     * （多播聚合）；编辑提交与批量提交脏行两路都会回调。
      */
-    interface CellEditListener {
+    public interface CellEditListener {
         /**
          * 单元格编辑提交。
          *
@@ -1893,6 +1895,66 @@ class AstTableCore extends JComponent {
         else table.repaint();
     }
 
+    // ===================== 功能 API 覆盖层（2026-11-05 批一）=====================
+    // 格/行自定义底色：格键与 editOverlay 同口径（raw<<16 | leafCol）。优先级裁定：
+    // 格色 > 行色 > Status 色斑 > 斑马纹 > 默认（显式调用=最后意图，压过语义状态）；
+    // 选中/hover/闪示等瞬态交互色仍最高（自定义色不抢占瞬态反馈）。消费方选色须自保
+    // 文字对比度（文字色仍走主题 ink 派生链，库不代选色）。
+
+    /** 格级自定义底色（raw&lt;&lt;16 | leafCol → Color）。 */
+    private final java.util.HashMap<Long, Color> cellBgOverlay = new java.util.HashMap<Long, Color>();
+    /** 行级自定义底色（raw → Color）。 */
+    private final java.util.HashMap<Integer, Color> rowBgOverlay = new java.util.HashMap<Integer, Color>();
+
+    /** 格键（与 editOverlay 同口径）。 */
+    private static long cellBgKey(int raw, int leafCol) { return ((long) raw << 16) | leafCol; }
+
+    /** 格底色写入（null = 清除该格）；重绘对应视觉格。 */
+    void setCellBackground(int raw, int leafCol, Color bg) {
+        if (bg == null) cellBgOverlay.remove(cellBgKey(raw, leafCol));
+        else cellBgOverlay.put(cellBgKey(raw, leafCol), bg);
+        table.repaint();
+    }
+
+    /** 格底色读回（未设置 null）。 */
+    Color cellBackgroundColor(int raw, int leafCol) { return cellBgOverlay.get(cellBgKey(raw, leafCol)); }
+
+    /** 清全部格底色。 */
+    void clearAllCellBackgrounds() { cellBgOverlay.clear(); table.repaint(); }
+
+    /** 行底色写入（null = 清除该行）；重绘。 */
+    void setRowBackground(int raw, Color bg) {
+        if (bg == null) rowBgOverlay.remove(raw);
+        else rowBgOverlay.put(raw, bg);
+        table.repaint();
+    }
+
+    /** 行底色读回（未设置 null）。 */
+    Color rowBackgroundColor(int raw) { return rowBgOverlay.get(raw); }
+
+    /**
+     * 按值查行（2026-11-05 批一）：在<b>实效值</b>（编辑覆盖层优先，同 getValueAt 口径）
+     * 上 equals 匹配指定列，返回全部命中的<b>原始行号</b>（升序；跨排序/过滤稳定，
+     * 与 setRowStatus/setSpan 同口径）。展开详情行不参与。
+     *
+     * @param leafCol 叶子列索引
+     * @param value   目标值（null 不匹配——覆盖层 null 语义即"无编辑"）
+     * @return 升序原始行号数组；无命中为空数组
+     */
+    int[] findRows(int leafCol, Object value) {
+        if (value == null) return new int[0];
+        java.util.List<Integer> hits = new java.util.ArrayList<Integer>();
+        for (int br = 0, n = bridge.getRowCount(); br < n; br++) {
+            if (bridge.isExpandedRow(br)) continue;
+            Object v = cellValueAt(br, leafCol);
+            if (value.equals(v)) hits.add(bridge.rawRowOf(br));
+        }
+        java.util.Collections.sort(hits);
+        int[] out = new int[hits.size()];
+        for (int i = 0; i < out.length; i++) out[i] = hits.get(i);
+        return out;
+    }
+
     // ===================== P3-T2 矩形粘贴（Ctrl+V → TSV → 覆盖层事务写入）=====================
 
     /**
@@ -2241,16 +2303,23 @@ class AstTableCore extends JComponent {
             if (bridge.isExpandedRow(mr)) base = fillBase();
             else {
                 int rawT = bridge.rawRowOf(mr);
-                AstTableModel.Status stT = src.getRowStatus(rawT);
-                if (stT != AstTableModel.Status.DEFAULT) base = statusBg(stT);
-                else if (stripe && viewRow % 2 == 1) base = fillBase();
-                else base = fillBlank();
+                base = plainRowBase(rawT, viewRow);
             }
             Color flashTarget = new Color(th().getPrimary().getRed(), th().getPrimary().getGreen(), th().getPrimary().getBlue(), 80);
             return ElementTheme.composite(flashTarget, ElementTheme.lerp(base, th().getPrimaryFillTint(), ff));
         }
         if (bridge.isExpandedRow(mr)) return fillBase();
         int raw = bridge.rawRowOf(mr);
+        return plainRowBase(raw, viewRow);
+    }
+
+    /**
+     * 常规行底决策链（2026-11-05 批一收敛为单点）：自定义行色 > Status 色斑 >
+     * 斑马纹 > 默认（显式调用=最后意图，压过语义状态；选中/hover/闪示在调用方更高层）。
+     */
+    private Color plainRowBase(int raw, int viewRow) {
+        Color custom = rowBgOverlay.get(raw);
+        if (custom != null) return custom;
         AstTableModel.Status st = src.getRowStatus(raw);
         if (st != AstTableModel.Status.DEFAULT) return statusBg(st);
         if (stripe && viewRow % 2 == 1) return fillBase();
@@ -3332,6 +3401,17 @@ class AstTableCore extends JComponent {
         private void configureDataCell(CoreTable ct, int row, int mc) {
             setOpaque(false);
             setBackground(null);
+            // 格级自定义底色（2026-11-05 批一）：行底由行绘制层承担（plainRowBase 链），
+            // 格色经 renderer 不透明化自绘——优先级最高（格色 > 行色 > Status > 斑马纹），
+            // 选中/hover 行底在格底下不可见属裁定内（显式格色=最后意图）
+            int mr = ct.convertRowIndexToModel(row);
+            if (!bridge.isExpandedRow(mr)) {
+                Color cb = cellBgOverlay.get(cellBgKey(bridge.rawRowOf(mr), mc));
+                if (cb != null) {
+                    setOpaque(true);
+                    setBackground(cb);
+                }
+            }
             setFont(cellFont);
             setForeground(rowInk(row));
             setHorizontalAlignment(ct.swingAlign(src.getLeafColumns().get(mc)));

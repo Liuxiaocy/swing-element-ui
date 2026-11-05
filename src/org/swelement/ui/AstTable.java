@@ -1263,6 +1263,193 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
         core.repaint();
     }
 
+    // ===================== 功能 API 三族（2026-11-05 批一）=====================
+
+    /**
+     * 按值查首个匹配行（2026-11-05 批一）：在<b>实效值</b>（编辑覆盖层优先）上 equals
+     * 匹配指定列，返回首个命中的<b>原始行号</b>（升序首个；跨排序/过滤稳定，
+     * 与 setRowStatus/setSpan 同口径）。
+     *
+     * @param leafCol 叶子列索引（0..getColumnCount()-1）
+     * @param value   目标值（null 不匹配）
+     * @return 命中的原始行号；无匹配 -1
+     * @throws IllegalArgumentException 列越界
+     */
+    public int findRow(int leafCol, Object value) {
+        checkLeafCol(leafCol, "findRow");
+        int[] all = core.findRows(leafCol, value);
+        return all.length == 0 ? -1 : all[0];
+    }
+
+    /**
+     * 按值查全部匹配行（2026-11-05 批一；口径同 {@link #findRow}）。
+     *
+     * @param leafCol 叶子列索引
+     * @param value   目标值
+     * @return 升序原始行号数组；无命中为空数组（非 null）
+     */
+    public int[] findRows(int leafCol, Object value) {
+        checkLeafCol(leafCol, "findRows");
+        return core.findRows(leafCol, value);
+    }
+
+    /** 列参数守卫（批一三族共用）。 */
+    private void checkLeafCol(int leafCol, String what) {
+        if (leafCol < 0 || leafCol >= getColumnCount())
+            throw new IllegalArgumentException(what + ": leafCol out of range [0,"
+                    + (getColumnCount() - 1) + "]: " + leafCol);
+    }
+
+    /**
+     * 设置<b>单元格</b>自定义底色（2026-11-05 批一）。优先级：格色 > 行色
+     * ({@link #setRowBackground}) > 行状态色斑 ({@link #setRowStatus}) > 斑马纹 > 默认
+     * ——显式调用即最后意图，压过语义状态；选中/hover/闪示等瞬态反馈仍最高。
+     * <p>消费方选色须自保文字对比度（文字色走主题 ink 派生链，库不代选色）。</p>
+     *
+     * @param rawRow  原始行号
+     * @param leafCol 叶子列索引
+     * @param bg      底色；null = 清除该格
+     */
+    public void setCellBackground(int rawRow, int leafCol, Color bg) {
+        checkLeafCol(leafCol, "setCellBackground");
+        core.setCellBackground(rawRow, leafCol, bg);
+    }
+
+    /**
+     * 清除单元格自定义底色（2026-11-05 批一）。
+     *
+     * @param rawRow  原始行号
+     * @param leafCol 叶子列索引
+     */
+    public void clearCellBackground(int rawRow, int leafCol) {
+        core.setCellBackground(rawRow, leafCol, null);
+    }
+
+    /**
+     * 清除全部单元格自定义底色（2026-11-05 批一；行色不受影响）。
+     */
+    public void clearAllCellBackgrounds() { core.clearAllCellBackgrounds(); }
+
+    /**
+     * 读回单元格自定义底色（2026-11-05 批一；未设置返回 null）。
+     *
+     * @param rawRow  原始行号
+     * @param leafCol 叶子列索引
+     * @return 底色或 null
+     */
+    public Color getCellBackground(int rawRow, int leafCol) {
+        return core.cellBackgroundColor(rawRow, leafCol);
+    }
+
+    /**
+     * 设置<b>行</b>自定义底色（2026-11-05 批一；整行生效，优先级见
+     * {@link #setCellBackground}）。null = 清除该行。
+     *
+     * @param rawRow 原始行号
+     * @param bg     底色或 null
+     */
+    public void setRowBackground(int rawRow, Color bg) {
+        core.invalidateRowColorMemo();   // 行色 memo 不含自定义色键
+        core.setRowBackground(rawRow, bg);
+    }
+
+    /**
+     * 清除行自定义底色（2026-11-05 批一）。
+     *
+     * @param rawRow 原始行号
+     */
+    public void clearRowBackground(int rawRow) { setRowBackground(rawRow, null); }
+
+    /**
+     * 读回行自定义底色（2026-11-05 批一；未设置返回 null）。
+     *
+     * @param rawRow 原始行号
+     * @return 底色或 null
+     */
+    public Color getRowBackground(int rawRow) { return core.rowBackgroundColor(rawRow); }
+
+    /** 值事件：格编辑监听多播列表（2026-11-05 批一）。 */
+    private final java.util.List<AstTableCore.CellEditListener> cellEditListeners =
+            new java.util.ArrayList<AstTableCore.CellEditListener>();
+    /** 值事件：列值监听（leafCol → 有序列表；2026-11-05 批一）。 */
+    private final java.util.Map<Integer, java.util.List<java.util.function.BiConsumer<Object, Object>>> columnValueListeners =
+            new java.util.LinkedHashMap<Integer, java.util.List<java.util.function.BiConsumer<Object, Object>>>();
+    /** 值事件桥是否已装（core 单槽 → 门面聚合广播只装一次）。 */
+    private boolean editBridgeInstalled;
+
+    /**
+     * 注册单元格编辑监听（2026-11-05 批一）：编辑提交与批量提交脏行
+     * （commitDirtyRows）两路都会回调；raw 行 + 叶子列口径。
+     *
+     * @param l 监听器（null 抛 IllegalArgumentException）
+     */
+    public void addCellEditListener(AstTableCore.CellEditListener l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        cellEditListeners.add(l);
+        installEditBridge();
+    }
+
+    /**
+     * 注销单元格编辑监听（2026-11-05 批一）。
+     *
+     * @param l 此前注册的监听器
+     */
+    public void removeCellEditListener(AstTableCore.CellEditListener l) { cellEditListeners.remove(l); }
+
+    /**
+     * 注册<b>列值监听</b>（2026-11-05 批一）——「某列值变化触发事件」的便捷口：
+     * 该列任何单元格编辑提交（含批量提交脏行路径）时回调 {@code (旧值, 新值)}。
+     * 与 {@link #addCellEditListener} 同源（内部经同一广播）。
+     *
+     * @param leafCol 叶子列索引（越界抛 IllegalArgumentException）
+     * @param l       监听器 BiConsumer&lt;旧值, 新值&gt;（null 抛 IllegalArgumentException）
+     */
+    public void addColumnValueListener(int leafCol, java.util.function.BiConsumer<Object, Object> l) {
+        checkLeafCol(leafCol, "addColumnValueListener");
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        java.util.List<java.util.function.BiConsumer<Object, Object>> list = columnValueListeners.get(leafCol);
+        if (list == null) {
+            list = new java.util.ArrayList<java.util.function.BiConsumer<Object, Object>>();
+            columnValueListeners.put(leafCol, list);
+        }
+        list.add(l);
+        installEditBridge();
+    }
+
+    /**
+     * 注销列值监听（2026-11-05 批一）。
+     *
+     * @param leafCol 叶子列索引
+     * @param l       此前注册的监听器
+     */
+    public void removeColumnValueListener(int leafCol, java.util.function.BiConsumer<Object, Object> l) {
+        java.util.List<java.util.function.BiConsumer<Object, Object>> list = columnValueListeners.get(leafCol);
+        if (list != null) list.remove(l);
+    }
+
+    /**
+     * 值事件桥安装（2026-11-05 批一）：core 是单监听器槽——门面聚合两类监听
+     * （CellEditListener 全量 + 列值过滤）为一次广播，首个注册时装一次。
+     */
+    private void installEditBridge() {
+        if (editBridgeInstalled) return;
+        editBridgeInstalled = true;
+        core.setCellEditListener(new AstTableCore.CellEditListener() {
+            @Override public void cellEdited(int rawRow, int leafCol, Object oldVal, Object newVal) {
+                for (AstTableCore.CellEditListener l : new java.util.ArrayList<AstTableCore.CellEditListener>(cellEditListeners)) {
+                    l.cellEdited(rawRow, leafCol, oldVal, newVal);
+                }
+                java.util.List<java.util.function.BiConsumer<Object, Object>> cs = columnValueListeners.get(leafCol);
+                if (cs != null) {
+                    for (java.util.function.BiConsumer<Object, Object> c
+                            : new java.util.ArrayList<java.util.function.BiConsumer<Object, Object>>(cs)) {
+                        c.accept(oldVal, newVal);
+                    }
+                }
+            }
+        });
+    }
+
     // --- 空状态 ---
 
     /**
@@ -1811,6 +1998,86 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
         } catch (java.io.IOException e) {
             throw new RuntimeException(e);
         }
+
+        // ===================== 功能 API 三族（2026-11-05 批一）=====================
+        final Throwable[] b1Err = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                AstTable t1 = new AstTable(new AstTableColumn[]{
+                        new AstTableColumn("A", 90), new AstTableColumn("B", 90)});
+                JFrame f1 = new JFrame("t1"); f1.setSize(400, 300);
+                f1.add(t1); f1.setVisible(true);
+                try {
+                    t1.setRows(java.util.Arrays.asList(
+                            new Object[]{"x", 1}, new Object[]{"y", 2},
+                            new Object[]{"x", 3}, new Object[]{"z", 4}));
+                    // ① 查询族：全命中/首命中/未命中 + 覆盖层实效值 + 越界 IAE
+                    assert t1.findRow(0, "x") == 0 : "findRow 首命中 raw0, got " + t1.findRow(0, "x");
+                    int[] all = t1.findRows(0, "x");
+                    assert all.length == 2 && all[0] == 0 && all[1] == 2
+                            : "findRows 应 [0,2], got " + java.util.Arrays.toString(all);
+                    assert t1.findRow(0, "nope") == -1 : "未命中应 -1";
+                    assert t1.findRows(0, "nope").length == 0 : "未命中应空数组";
+                    assert t1.findRow(1, 2) == 1 : "B 列按值查行";
+                    t1.core.table.setValueAt("w", 0, 0);   // 编辑覆盖层：实效值变化 → 查询跟随
+                    assert t1.findRow(0, "w") == 0 : "编辑后 findRow 应跟随实效值";
+                    assert t1.findRow(0, "x") == 2 : "编辑后旧值行应只剩 raw2";
+                    boolean colThrew = false;
+                    try { t1.findRow(9, "x"); } catch (IllegalArgumentException e) { colThrew = true; }
+                    assert colThrew : "findRow 列越界应 IAE";
+                    // ② 着色族：格色/行色读写回 + 清除 + renderer 生效 + 优先级（格 > 行 > status）
+                    Color cellC = new Color(0xDD, 0xEE, 0xFF);
+                    Color rowC = new Color(0xFD, 0xE7, 0xD9);
+                    t1.setCellBackground(1, 0, cellC);
+                    assert cellC.equals(t1.getCellBackground(1, 0)) : "格色读回";
+                    t1.setRowBackground(2, rowC);
+                    assert rowC.equals(t1.getRowBackground(2)) : "行色读回";
+                    javax.swing.table.TableCellRenderer rr = t1.core.table.getCellRenderer(1, 0);
+                    java.awt.Component rc = rr.getTableCellRendererComponent(t1.core.table, "y", false, false, 1, 0);
+                    assert rc.isOpaque() && cellC.equals(rc.getBackground())
+                            : "格色应经 renderer 生效, got opaque=" + rc.isOpaque() + " bg=" + rc.getBackground();
+                    java.awt.Component rc2 = rr.getTableCellRendererComponent(t1.core.table, "x", false, false, 2, 0);
+                    assert !rc2.isOpaque() : "行色行上的格（无格色）不应 renderer 不透明";
+                    // 行色在行底决策链：优先级 行色 > status（status 视觉被压）
+                    t1.setRowStatus(3, AstTableModel.Status.WARNING);
+                    t1.setRowBackground(3, rowC);
+                    assert rowC.equals(t1.core.rowBackgroundColor(3)) : "行色与 status 并存读回";
+                    t1.clearCellBackground(1, 0);
+                    assert t1.getCellBackground(1, 0) == null : "清格色";
+                    t1.clearRowBackground(2);
+                    assert t1.getRowBackground(2) == null : "清行色";
+                    t1.setCellBackground(0, 1, cellC);
+                    t1.clearAllCellBackgrounds();
+                    assert t1.getCellBackground(0, 1) == null : "清全部格色";
+                    // ③ 值事件族：cellEdit 全量 + 列值过滤（他列不触发）+ remove + null IAE
+                    final java.util.List<String> edits = new java.util.ArrayList<String>();
+                    final java.util.List<String> colEdits = new java.util.ArrayList<String>();
+                    t1.addCellEditListener(new AstTableCore.CellEditListener() {
+                        public void cellEdited(int rawRow, int leafCol, Object o, Object n) {
+                            edits.add(rawRow + ":" + leafCol + ":" + o + ">" + n);
+                        }
+                    });
+                    t1.addColumnValueListener(1, new java.util.function.BiConsumer<Object, Object>() {
+                        public void accept(Object o, Object n) { colEdits.add(o + ">" + n); }
+                    });
+                    t1.core.table.setValueAt(99, 0, 1);   // B 列编辑 → 两监听都触发
+                    assert edits.size() == 1 && edits.get(0).equals("0:1:1>99")
+                            : "cellEdit 应 [0:1:1>99], got " + edits;
+                    assert colEdits.size() == 1 && colEdits.get(0).equals("1>99")
+                            : "B 列监听应 [1>99], got " + colEdits;
+                    t1.core.table.setValueAt("q", 1, 0);   // A 列编辑 → 仅全量监听
+                    assert edits.size() == 2 : "A 列编辑全量监听应触发";
+                    assert colEdits.size() == 1 : "A 列编辑 B 列监听不应触发";
+                    boolean lThrew = false;
+                    try { t1.addCellEditListener(null); } catch (IllegalArgumentException e) { lThrew = true; }
+                    assert lThrew : "null 监听应 IAE";
+                    lThrew = false;
+                    try { t1.addColumnValueListener(9, null); } catch (IllegalArgumentException e) { lThrew = true; }
+                    assert lThrew : "列越界/null 应 IAE";
+                } finally { f1.dispose(); }
+            } catch (Throwable t) { b1Err[0] = t; }
+        }}); } catch (Throwable t) { b1Err[0] = t; }
+        if (b1Err[0] != null) throw new RuntimeException(b1Err[0]);
 
         System.out.println("AstTable self-check OK");
     }

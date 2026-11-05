@@ -367,6 +367,39 @@ AstTable 门面公开成员全列（3 构造器 + 43 方法；另有自检入口
 | `setSpan(int, int, int, int)` | 合并单元格（raw 行锚点；rowspan/colspan < 1 抛 IAE；rawRow/leafCol 越界抛 IndexOutOfBoundsException） |
 | `setRowStatus(int, Status)` | 行状态底色（null 抛 IAE） |
 
+### 功能 API 三族（2026-11-05 批一）
+
+| 方法 | 说明 |
+|---|---|
+| `findRow(int leafCol, Object value)` | 按值查首个匹配行——实效值（编辑覆盖层优先）equals 匹配，返回**原始行号**（跨排序/过滤稳定）；无匹配 -1；列越界抛 IAE |
+| `findRows(int leafCol, Object value)` | 同上，返回全部命中（升序数组；无命中空数组） |
+| `setCellBackground(int raw, int leafCol, Color)` | 单元格自定义底色（null = 清除该格）；优先级 **格色 > 行色 > 行状态 > 斑马纹**——显式调用压过语义状态；选色须自保文字对比度 |
+| `clearCellBackground(int, int)` / `clearAllCellBackgrounds()` | 清格色（单格 / 全部） |
+| `getCellBackground(int, int)` | 格色读回（未设置 null） |
+| `setRowBackground(int raw, Color)` | 行自定义底色（null = 清除）；整行生效，优先级同上 |
+| `clearRowBackground(int)` / `getRowBackground(int)` | 清行色 / 读回 |
+| `addCellEditListener(CellEditListener)` | 单元格编辑事件（`cellEdited(rawRow, leafCol, old, new)`）——编辑提交与批量提交脏行两路都回调；null 抛 IAE；有 remove 对偶 |
+| `addColumnValueListener(int leafCol, BiConsumer<old,new>)` | **列值事件**——该列任何编辑提交时回调 (旧值, 新值)；列越界 / null 抛 IAE；有 remove 对偶 |
+
+```java
+import org.swelement.ui.AstTable;
+import org.swelement.ui.AstTableColumn;
+import java.awt.Color;
+
+AstTable table = new AstTable(new AstTableColumn[]{
+        new AstTableColumn("状态", 100), new AstTableColumn("数值", 100)});
+table.setRows(java.util.Arrays.asList(
+        new Object[]{"RUN", 1}, new Object[]{"IDLE", 2}));
+
+int idleRow = table.findRow(0, "IDLE");            // 1（原始行号，排序后仍稳定）
+table.setRowBackground(idleRow, new Color(0xFD, 0xE7, 0xD9));   // 整行警示底
+table.setCellBackground(0, 1, new Color(0xDD, 0xEE, 0xFF));     // 单格高亮
+
+// 「数值列一变就触发」：
+table.addColumnValueListener(1, (oldVal, newVal) ->
+        System.out.println("数值列变更: " + oldVal + " -> " + newVal));
+```
+
 ### 合计行
 
 | 方法 | 说明 |
