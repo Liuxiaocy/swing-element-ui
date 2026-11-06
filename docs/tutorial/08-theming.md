@@ -59,6 +59,14 @@ ThemeTokenExporter.export(ThemeManager.getCurrent(), new File("tokens.json"));
 
 32 个 token（色板 17 / 间距 10 / 字号 4 / 圆角 1）→ 设计侧与组件库共享同一套值。
 
+### 深入阅读
+
+WCAG 对比度数学、ensureContrast 迭代与值键 LRU、品牌主题、热切换广播 →
+[主题公式](../deep-dive/theme.md)
+
+---
+
+
 ---
 
 ## 下一章

@@ -76,4 +76,11 @@ chart.appendData("t2", 3.5);               // 实时流追加（ChartData.append
 
 ## 下一章
 
+### 深入阅读
+
+Scale 抽象、分层渲染与单帧 memo、hover→tooltip 管道、色板三级优先 →
+[图表引擎](../deep-dive/chart-engine.md)
+
+---
+
 → [第 7 章：聚合业务件](07-business.md)

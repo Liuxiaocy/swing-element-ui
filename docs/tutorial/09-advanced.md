@@ -119,6 +119,14 @@ sw.setSelected(true);
 ---
 
 
+### 深入阅读
+
+- 弹层（9.6 模态弹层）→ [弹层生命周期](../deep-dive/popup.md)
+- AI 组件族背后的编辑覆盖层与 fullView 机制 → [表格内核](../deep-dive/table-internals.md)
+
+---
+
+
 ---
 
 ## 下一章

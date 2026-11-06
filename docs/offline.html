@@ -453,6 +453,14 @@ public static void main(String[] args) {
 <p>208 项门禁 = 每个组件的 selfCheck + JUnit + 文档一致性 + 视觉基线。</p>
 <p>---</p>
 <h2>下一章</h2>
+<h3>深入阅读</h3>
+<ul>
+<li>主题 Token 体系 → <a href="../deep-dive/theme.md">主题公式：派生链与 AA 数学</a></li>
+<li>AnimatedPopup 弹层机制 → <a href="../deep-dive/popup.md">弹层生命周期</a></li>
+<li>动画系统 → <a href="../deep-dive/animation.md">动画引擎：单时钟与空闲纪律</a></li>
+<li>性能话题 → <a href="../deep-dive/performance.md">性能工程：分配归零与 memo 体系</a></li>
+</ul>
+<p>---</p>
 <p>→ <a href="04-form-deep-dive.md">第 4 章：表单族实战</a>——校验 / 异步 / 动态表单 / LLM 生成</p></div>
 <div class="page" id="page_tutorial_04-form-deep-dive"><h1>第 4 章：表单族实战</h1>
 <p>&gt; ⏱ 30 分钟 · 先修：第 3 章</p>
@@ -593,6 +601,10 @@ table.scrollToRow(0);                                       // 定位回首行�
 <p>---</p>
 <p>---</p>
 <h2>下一章</h2>
+<h3>深入阅读</h3>
+<p>表格四层架构、编辑覆盖层、视图序与分页切片基准、竞态案例 →</p>
+<p><a href="../deep-dive/table-internals.md">表格内核</a></p>
+<p>---</p>
 <p>→ <a href="06-chart-system.md">第 6 章：图表系统</a></p></div>
 <div class="page" id="page_tutorial_06-chart-system"><h1>第 6 章：图表系统</h1>
 <p>&gt; ⏱ 25 分钟 · 先修：第 3 章</p>
@@ -645,6 +657,10 @@ chart.appendData("t2", 3.5);               // 实时流追加（ChartData.append
 <p>---</p>
 <p>---</p>
 <h2>下一章</h2>
+<h3>深入阅读</h3>
+<p>Scale 抽象、分层渲染与单帧 memo、hover→tooltip 管道、色板三级优先 →</p>
+<p><a href="../deep-dive/chart-engine.md">图表引擎</a></p>
+<p>---</p>
 <p>→ <a href="07-business.md">第 7 章：聚合业务件</a></p></div>
 <div class="page" id="page_tutorial_07-business"><h1>第 7 章：聚合业务件</h1>
 <p>&gt; ⏱ 20 分钟 · 先修：第 5 章</p>
@@ -715,6 +731,10 @@ ThemeManager.setCurrent("element-light");</code></pre>
 <pre><code>ThemeTokenExporter.export(ThemeManager.getCurrent(), new File("tokens.json"));
 // Figma → Plugins → Tokens → Import</code></pre>
 <p>32 个 token（色板 17 / 间距 10 / 字号 4 / 圆角 1）→ 设计侧与组件库共享同一套值。</p>
+<h3>深入阅读</h3>
+<p>WCAG 对比度数学、ensureContrast 迭代与值键 LRU、品牌主题、热切换广播 →</p>
+<p><a href="../deep-dive/theme.md">主题公式</a></p>
+<p>---</p>
 <p>---</p>
 <h2>下一章</h2>
 <p>→ <a href="09-advanced.md">第 9 章：高级功能</a></p></div>
@@ -805,6 +825,12 @@ AstSwitch sw = new AstSwitch();
 Consumer&lt;Boolean&gt; on = v -&gt; System.out.println("开关=" + v);   // 持有引用（弱引用）
 sw.addChangeListener(on);
 sw.setSelected(true);</code></pre>
+<p>---</p>
+<h3>深入阅读</h3>
+<ul>
+<li>弹层（9.6 模态弹层）→ <a href="../deep-dive/popup.md">弹层生命周期</a></li>
+<li>AI 组件族背后的编辑覆盖层与 fullView 机制 → <a href="../deep-dive/table-internals.md">表格内核</a></li>
+</ul>
 <p>---</p>
 <p>---</p>
 <h2>下一章</h2>
@@ -1438,54 +1464,137 @@ AstTableCore（内核：CoreTable(JTable 子类) + 渲染/编辑/滚动/冻结/�
 <p><strong>代数失效</strong>（viewGen 让映射缓存无需通知机制）。四层切分的边界在</p>
 <p>「谁拥有行号语义」：model 拥有 raw/view，bridge 拥有桥行，core 拥有</p>
 <p>Swing 视图行——跨层行号转换只经显式转换函数，没有隐式约定。</p></div>
-<div class="page" id="page_deep-dive_chart-engine"><h1>图表引擎</h1>
-<h2>绘制管线</h2>
-<pre><code>AstChart.paintComponent(g)
-  ├── computeLayout() → plot: Rectangle
-  ├── paintPlot(g2, plot, enterP, tweenP)   ← 子类覆写
-  ├── paintCrosshair(g2, plot)              ← F7-c 基类
-  ├── paintZoomBand(g2)                     ← dataZoom 滑块
-  └── paintBrushSelection(g2)               ← 框选选区</code></pre>
-<h2>Scale 抽象</h2>
-<pre><code>Scale (interface)
-  ├── LinearScale   — 数值轴（niceTicks 刻度）
-  └── CategoryScale — 类目轴（bandCenter / bandExtent）</code></pre>
-<h2>分层渲染优化</h2>
+<div class="page" id="page_deep-dive_chart-engine"><h1>图表引擎：Scale 抽象、分层渲染与 tooltip 管道</h1>
+<p>&gt; 本文剖析图表族（AstChart 基类 + Line/Bar/Pie/Scatter/BoxPlot/Candlestick/</p>
+<p>&gt; Gantt/Treemap/Sankey/日历热力等十余图型）的公共引擎。核心问题：十余种</p>
+<p>&gt; 图型如何共享一套坐标轴/hover/图例/zoom 基础设施而不互相污染。</p>
+<h2>1. Scale 抽象：值 → 像素的唯一通道</h2>
+<pre><code>public interface Scale {
+    double normalize(double v);   // 值 → [0,1]，越界钳制，NaN→0.5，退化域→0.5
+}</code></pre>
+<p>所有图型的坐标换算都收敛到 normalize 的 [0,1] 语义，再乘以 plot 区域宽高</p>
+<p>——「值到像素」没有第二套公式。边界语义三个判定值得展开：</p>
+<ul>
+<li><strong>NaN → 0.5</strong>：空缺值落中点而非抛错（热力图空格、折线断点的承载方式；</li>
+</ul>
+<p>  批二十一复审统一，Log/Quantile 色标同款）</p>
+<ul>
+<li><strong>退化域 → 0.5</strong>：max−min &lt; 1e-12（全系列同值）时恒中点——避免除零</li>
+<li><strong>越界钳制</strong>：轴外值不产生屏外坐标（配合 formatter 的步长感知格式化：</li>
+</ul>
+<p>  <code>formatTick(v, step)</code> 整数步长无小数、0.2 步长一位小数——刻度文本与</p>
+<p>  步长语义绑定）</p>
+<h2>2. 分层渲染与单帧 memo</h2>
+<p>一次 paint 的调用链：<code>axisInsets</code>（测轴带）→ domain 快照 → <code>paintSeries</code></p>
+<p>（图元）→ 轴/网格/图例。批 2026-09-29 的性能修复把这条链上的<strong>重复计算</strong></p>
+<p>收敛为单帧 memo（AstChart:895 注释）：</p>
+<ul>
+<li>一次 paint 内 axisInsets → domain 与 paintPlot / paintZoomThumb 各取</li>
+</ul>
+<p>  一次快照（此前 2-3 次全量拆箱拷贝）</p>
+<ul>
+<li><code>visibleSeries()</code> 与 paintSeries 同序——hover 命中、图例、tooltip 三处</li>
+</ul>
+<p>  消费同一可见序，索引语义不会漂移</p>
+<p>绘制顺序（paintPlotLayers）：plot 图元 → crosshair 轴指针（{4,3} 虚线，</p>
+<p>F7-c 下沉基类后 AstBarChart 默认开）→ zoomBand 框选带 → 冻结覆盖层。</p>
+<p><strong>分层顺序即 z 序契约</strong>：线在图元之上、滑块带之下。</p>
+<h2>3. hover → tooltip 管道</h2>
+<pre><code>mouseMoved → locateHover(px,py) → HoverInfo{category, series, tipTitle, tipRows}
+           → showChartTip(带 ScreenLayer 跟随 + 16ms move 定时器平滑趋近)</code></pre>
+<p>三个设计点：</p>
+<p>1. <strong>locateHover 是子类唯一职责</strong>——基类不知道图元形状，只知道 HoverInfo</p>
+<p>   结构；tooltip 面板（ScreenLayer 逐像素透明浮层）完全通用</p>
+<p>2. <strong>离开宽限期</strong>：鼠标移出图元不立即消失（scheduleTipHide）——抖动鼠标</p>
+<p>   不会闪灭</p>
+<p>3. <strong>formatter 钩子</strong>（批三 <code>setTooltipFormatter</code>）：HoverInfo → TipRow 列表</p>
+<p>   的替换点在 TipPanel 构造前统一收敛（<code>effectiveTipRows</code> 两处构造点共用</p>
+<p>   一个函数），formatter 返回 null/空 = 隐藏数据行</p>
+<h2>4. 交互能力矩阵（基类下沉 vs 子类特有）</h2>
 <table class="md-table">
-<tr><th>层</th><th>内容</th><th>缓存</th></tr>
-<tr><td>静态</td><td>轴线/网格线/滑块轨道</td><td>离屏 BufferedImage，键不变帧 blit</td></tr>
-<tr><td>动态</td><td>数据系列/文字/hover/brush</td><td>每帧直绘</td></tr>
+<tr><th>能力</th><th>层</th><th>说明</th></tr>
+<tr><td>crosshair 轴指针</td><td>基类（F7-c）</td><td><code>setCrosshairEnabled(true)</code>；AstBarChart 默认开</td></tr>
+<tr><td>zoom 框选</td><td>基类协议 + 子类实现</td><td><code>hitTestBrush</code>/<code>brushPoints</code> 两个抽象点（散点=点索引、折线=类目索引）</td></tr>
+<tr><td>系列显隐</td><td>数据层 Series.visible + 基类门面</td><td><code>setSeriesVisible(idx,b)</code>；图例点击切换内置（legendItems 的 onToggle → toggleSeries）</td></tr>
+<tr><td>appendData 实时流</td><td>ChartData.append</td><td>增量尾部追加（Series 包私有 appendValue 免全量重建）+ 超窗裁剪 setWindowSize</td></tr>
+<tr><td>副轴</td><td>内层收缩协议</td><td>外层 plot 不动，带宽收缩由子类 paintPlot 承载（paintYAxis 与 paintSecondaryYAxis 共享绘制）</td></tr>
 </table>
-<p>实证依据：几何 blit 逐位一致；文字 AA 因 LCD 子像素合成不可缓存。</p>
-<h2>交互能力</h2>
+<h2>5. 色板三级优先</h2>
+<pre><code>Series.setOverrideColor（数据级）&gt; chart.setPalette(...)（组件级）&gt; 主题默认表</code></pre>
+<p>组件级色板槽位语义 = 系列绝对序，超槽位循环取模；主题热切后覆写仍生效</p>
+<p>（覆写存组件字段而非主题派生）。effectiveColor 是唯一解析点。</p>
+<h2>6. 不变式清单</h2>
 <table class="md-table">
-<tr><th>能力</th><th>API</th><th>支持图型</th></tr>
-<tr><td>dataZoom</td><td><code>setZoomEnabled(true)</code></td><td>折线/散点/K线/瀑布/箱线</td></tr>
-<tr><td>Brush</td><td><code>setBrushEnabled(true)</code></td><td>全部</td></tr>
-<tr><td>Crosshair</td><td><code>setCrosshairEnabled(true)</code></td><td>全部（柱状默认开）</td></tr>
-<tr><td>导出</td><td><code>ChartExportUtil.writePNG()</code></td><td>全部</td></tr>
-</table></div>
-<div class="page" id="page_deep-dive_i18n"><h1>i18n 四级回落</h1>
+<tr><th>不变式</th><th>锚</th></tr>
+<tr><td>值→像素唯一经 Scale.normalize</td><td>各图型 paintPlot</td></tr>
+<tr><td>NaN/退化域 → 0.5</td><td>LinearScale.normalize（Log/Quantile 同口径）</td></tr>
+<tr><td>可见系列序 = paintSeries 序 = 图例序</td><td>visibleSeries 单帧 memo</td></tr>
+<tr><td>tooltip 行经 effectiveTipRows 单点</td><td>setTooltipFormatter</td></tr>
+<tr><td>append 后监听链恰好一次 fireChanged</td><td>ChartData.append javadoc + 自检双路径比对</td></tr>
+</table>
+<h2>7. 小结</h2>
+<p>图表引擎的复杂度控制靠「抽象点最小化」：子类只实现 paintPlot / locateHover /</p>
+<p>axisInsets 三个点，其余（轴、图例、hover 管道、tooltip 面板、crosshair、</p>
+<p>zoom 协议、色板）全部基座化。新增一个图型的成本是「画图元 + 定义命中」，</p>
+<p>而不是「重新实现一遍图表」。</p></div>
+<div class="page" id="page_deep-dive_i18n"><h1>i18n 四级回落与键派生纪律</h1>
+<p>&gt; 本文剖析 <code>AstMessages</code>（framework/util）与 demo 层的键派生机制。</p>
+<p>&gt; i18n 的难点从来不是「查表」，而是<strong>键的生命周期管理</strong>——键从哪来、</p>
+<p>&gt; 改动要同步几处、缺键在什么时候爆。</p>
+<h2>1. 四级回落链</h2>
 <pre><code>get(key)
-  ├── 1. 当前语言包（messages_zh_CN / messages_en）
-  │      └── 未命中 ↓
-  ├── 2. 基础包（messages.properties = zh-CN 内容）
-  │      └── 未命中 ↓
-  ├── 3. DEFAULTS（代码内嵌 2183 键中文默认表）
-  │      └── 未命中 ↓
-  └── 4. key 本身（裸键兜底——永不抛出）</code></pre>
-<h2>DEFAULTS 的意义</h2>
-<p>运行环境 classpath 上的 properties 过期/缺失/被清理时，界面仍显示正确中文。</p>
-<p><strong>已验证</strong>：删除所有 properties 文件 → <code>get("common.title.info")</code> 正确返回 <code>"信息"</code>。</p>
-<h2>弱引用广播</h2>
-<pre><code>// ThemeManager + AstMessages 均已弱引用化
-private static final WeakListenerList&lt;LocaleChangeListener&gt; localeListeners;</code></pre>
-<p>离屏构造、业务已弃用的组件随 GC 自动出表——长时运行零泄漏。</p>
-<h2>已渲染组件自动刷新</h2>
-<pre><code>AstMessages.setLocale(Locale.ENGLISH);
-// 基类默认钩 revalidate + repaint
-// → paint 期取文案的组件白得刷新
-// → 构造期缓存文案的组合件重写 onLocaleUpdated() 重建</code></pre></div>
+  ① 当前语言包（messages_en.properties 等，setLocale 切换）
+  ② 基础包 messages.properties（zh-CN 内容，构建即含全部键）
+  ③ DEFAULTS 内嵌表（代码里 HashMap 字面量，与基础包同文）
+  ④ key 本身（裸键兜底）</code></pre>
+<p>四级各有存在理由：①是运行态；②是构建期完备性锚点；③保证**类路径上</p>
+<p>properties 缺失/损坏时组件仍可渲染**（消费方误删资源的兜底——教学项目</p>
+<p>「缺配置文件也不出问题」的实践沉淀）；④让未知键可被肉眼发现而非静默空白。</p>
+<p><strong>缺键闸门</strong>：<code>-ea</code> 下 get 命中第④级（双缺）立即 AssertionError——缺键</p>
+<p>是「资源/类不同步或笔误」，属构建期错误而非运行期容错项。无 -ea 时才</p>
+<p>退 key 本身。这是「容错语义」与「错误语义」分离的典型案例。</p>
+<h2>2. 四源同步纪律</h2>
+<p>每个键存在于四处：messages.properties（基础）、messages_en、</p>
+<p>messages_zh_CN、<code>AstMessages.DEFAULTS</code>（代码内嵌）。selfCheck 双向断言</p>
+<p>DEFAULTS ⇄ 基础包键集一致——<strong>漏一处即构建期红</strong>。批四 AI 组件、批五</p>
+<p>图标 25 键等新键都走同一流程，这是键规模（数百键）不失控的根因。</p>
+<h2>3. 键派生：静态派生 + grep 警示</h2>
+<p>demo 层的图标键是<strong>派生键</strong>：<code>Type 枚举名小写 + 下划线转连字符</code></p>
+<p>（CHECK → demo.icon.check）。派生键带来一个独特风险——<strong>grep 不可见</strong>：</p>
+<p>源码里搜 <code>demo.icon.travel-card</code> 找不到任何引用（只有派生函数）。</p>
+<p>ShowcaseKit.iconKey 的 javadoc 因此点名警示：</p>
+<p>&gt; 删除任意 demo.icon.* 键前须核本方法调用链</p>
+<p>配合「缺键在 -ea 下经缺键闸门爆」，删除保护形成闭环：静态清扫会破坏</p>
+<p>运行时断言。批五图标 87→112 扩容时 25 个派生键的批量新增正是按此纪律</p>
+<p>执行（四源同步 + AstMessages 完备性自检）。</p>
+<h2>4. 值模板：{0} 占位与 getFmt</h2>
+<p>带参文案走 <code>getFmt(key, args...)</code>（MessageFormat 语义，如</p>
+<p><code>alarm.accessible.summary=报警面板：未确认 {0} 条，共 {1} 条</code>）。语言差异</p>
+<p>不止词序——模板让译者拥有整句的语序控制权，代码侧永远只传参数。</p>
+<h2>5. V1/V2 语义边界</h2>
+<ul>
+<li><strong>V1</strong>：<code>setLocale</code> 后新取值生效，已渲染组件不自动刷新</li>
+<li><strong>V2</strong>（批二十四）：<code>AstMessages.addLocaleChangeListener</code> 全局广播——</li>
+</ul>
+<p>  组件在基类构造注册（与主题监听同款生命周期：removeNotify 摘、</p>
+<p>  addNotify 重挂、dispose 终局），语言切换触发组件自刷</p>
+<p>V2 的接入纪律与主题监听完全同构——这是「全局资源监听」的统一模式</p>
+<p>（注册点/摘除点/终局点三段式），同一模式复用在 ThemeManager 与</p>
+<p>AstMessages 两处。</p>
+<h2>6. 不变式清单</h2>
+<table class="md-table">
+<tr><th>不变式</th><th>锚</th></tr>
+<tr><td>DEFAULTS ⇄ 基础包键集双向一致</td><td>AstMessages selfCheck</td></tr>
+<tr><td>缺键（双缺）= 构建期 AssertionError</td><td>-ea 缺键闸门</td></tr>
+<tr><td>三包键位一致（spec 强制）</td><td>三包对齐断言</td></tr>
+<tr><td>派生键删除前核调用链</td><td>iconKey javadoc 警示</td></tr>
+<tr><td>语言切换监听生命周期三段式</td><td>基类构造/removeNotify/addNotify</td></tr>
+</table>
+<h2>7. 小结</h2>
+<p>i18n 子系统的核心是「把键当作有生命周期的资产」：注册（四源同步）→</p>
+<p>消费（四级回落 + 缺键闸门）→ 派生（枚举驱动 + grep 警示）。四级回落</p>
+<p>的第③④级看似冗余，实则是「库必须对自己的资源缺失兜底」与「错误必须</p>
+<p>尽早暴露」两个目标的分工。</p></div>
 <div class="page" id="page_deep-dive_performance"><h1>性能工程：分配归零、memo 体系与可复核基准</h1>
 <p>&gt; 本文汇总全库的性能工程实践。Swing 性能问题的表现形式几乎总是「paint 热</p>
 <p>&gt; 路径上的分配与重算」，因此这里的手段有高度一致性：**把每帧不变的东西</p>

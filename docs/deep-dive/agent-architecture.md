@@ -1,45 +1,105 @@
-# Agent-Ready 架构
+# Agent-Ready 架构：三层拆分与工具契约
 
-## 三层架构
+> 本文剖析 Agent-Ready 体系（Phase 1~3 + 后续增补）的实现与安全模型。
+> 目标：AI（LLM）能像人类开发者一样「理解组件 → 生成页面 → 看到效果 →
+> 修正 → 验收」，全程无需人工介入。
+
+## 1. 三层架构与发布边界
 
 ```
-┌─────────────────────────────────────────────────────────┐
-│ MCP 壳层（tools/mcp-server/，不进 jar）                │
-│   stdio JSON-RPC ↔ AI 工具（Claude / Cursor / 自建）   │
-├─────────────────────────────────────────────────────────┤
-│ 工具门面层（src/org/swelement/agent/，进 jar）         │
-│   CatalogTool · UiRenderTool · UiVerifyTool            │
-│   ImpactTool · ThemeTool · SchemaRunner               │
-├─────────────────────────────────────────────────────────┤
-│ 既有库层（org.swelement.ui / composite / core）       │
-│   AstShellPage · AstKpiBoard · AstCrudPage · ...      │
-│   selfCheck 体系 · all-gates 门禁                    │
-└─────────────────────────────────────────────────────────┘
+MCP 壳层（mcp-server/，不进 jar）
+  stdio JSON-RPC ↔ AI 工具
+工具门面层（org.swelement.agent/，不进发布 jar）
+  CatalogTool · UiRenderTool · UiVerifyTool · ImpactTool
+  ThemeTool · SchemaRunner
+既有库层（org.swelement.ui / composite / chart / core，发布 jar 本体）
+  组件 + selfCheck 体系 + run-checks 门禁
 ```
 
-## PageSchema 设计决策
+发布边界是刻意的：壳层与门面层读 CWD 相对的 docs/generated、spawn
+`java -cp out` 子进程、探 run-checks.bat——这些是**仓库开发环境能力**，
+打包进 jar 对库使用者毫无价值且引入环境假设。pom/package-jar 双排除
+（demo/agent 同口径）。
 
-| 决策 | 方向 | 原因 |
-|---|---|---|
-| 封闭词汇表 | 四个节点类型（shell/kpi/crud/form） | LLM 输出可控、校验可穷举 |
-| 严格校验 | 未知键/未知 type 一律拒绝 | 防模型幻觉——绝不静默降级 |
-| 错误路径化 | `page.pages.list.columns[2].key: 重复` | 逐字段可回喂 LLM 自纠 |
-| 组装而非新渲染 | 复用 AstShellPage/KpiBoard/CrudPage | Agent 页面 = 真实组件，零双轨维护 |
+## 2. 九工具契约（MCP 面）
 
-## SchemaRunner 双模式
+| 工具 | tier | 职责 | 关键契约 |
+|---|---|---|---|
+| list_components / show_component | read_only | 目录查询 | 139 组件，fqcn/doc/selfCheck 三元组 |
+| theme_tokens | read_only | Figma tokens | theme = light/dark/**自定义 FQCN** |
+| contrast | read_only | WCAG 预检 | {ratio, aa} |
+| render | tmp_write | L1 反射渲染 | 短名/FQCN；必选构造参数自动采样合成 |
+| example | tmp_write | L3 示例面板 | ShowcaseRegistry 真实排版 |
+| verify | read_only | 子进程 selfCheck | {ok, failures[]}；failures 语义=疑似行宁滥勿缺 |
+| page_preview | tmp_write | schema 校验+整页 PNG | 非法 schema failures 回喂不抛 |
+| impact | read_only | import 影响面反查 | 静态近似超集（宁多勿漏） |
 
-| 模式 | 用途 | 输出 |
-|---|---|---|
-| 窗口模式（默认） | 人类查看 | 弹 JFrame |
-| `--png` | Agent 查看 | 离屏 PNG + JSON |
+## 3. 安全模型：tier + 参数键白名单
 
-## 工具调用契约
+两层防线：
 
-所有工具以 **stdout 单行 JSON** 为输出契约（退出码 0=成功、1=失败、2=参数错误），Agent 解析无歧义。
+1. **tier 分级**：read_only（纯读/纯计算）与 tmp_write（产物只写系统
+   临时目录）——任何工具都不接受调用方指定输出路径，`out/path` 类参数
+   键在 server 端**硬拒**（-32602，与白名单同一检查点）
+2. **参数键白名单**：白名单外键一律拒绝；`required ⊆ whitelist` 不变式
+   由 selfCheck 钉（必填键若不在白名单，合法调用会被白名单先拒——矛盾）
 
-## 复用体系
+错误码语义分级：协议错（-32601 未知方法 / -32602 参数错 / -32700 解析错）
+与业务错（工具结构化红 `{ok:false, error:...}` 作 isError:true 的正常
+result）严格分离——消费方（Agent/CI）按 error 字段是否存在区分「协议
+坏了」与「业务没成」。
 
-Agent 工具不另建质量体系——完全复用既有：
-- selfCheck 208 项 → UiVerifyTool 直接调用
-- all-gates 门禁 → Agent 变更验收跑同一条链
-- components.json 目录 → CatalogTool 的数据源（CatalogGen --verify 防漂移）
+## 4. 反射工厂的采样合成（A3）
+
+L1 render 对「带必选构造参数组件」（如 AstCalendarHeatmap 需要
+CalendarHeatmapData + ColorScale）的策略是**库内类型采样**：
+
+```
+接口注册表（ColorScale → LinearColorScale.blueGreenRed()）
+  > 跨参数一致性定向样本（HeatmapData 1×1）
+  > 数组单元素（varargs 构造多拒绝空数组）
+  > 库内具体类：无参构造优先，否则递归最短构造（深度上限 3 防环）
+```
+
+**教训**：通用递归无法满足跨参数约束（HeatmapData 要求 values 严格
+rows×cols，空 List + 零长数组必被拒）——这类类型需要定向样本登记。
+varargs 组件（AstAnchor/AstTour 等）仍然走 `--example`：空数组会被
+构造器拒绝是**正确行为**，真实数据场景本就该渲染真实示例。
+
+## 5. 主题注入通道（A1/A4）
+
+`theme_tokens` / `render` / `example` 的 theme 参数解析单点在
+`ThemeTool.resolveTheme`：light/dark 直通；FQCN 经系统类加载器查，
+未命中走 `SWING_ELEMENT_EXTRA_CP`（env，MCP 客户端注入）或
+`-Dswing.element.extra.cp`（属性，CLI/测试）的 URLClassLoader 回退。
+两层通道的意义：env 在 JVM 内不可改，属性做测试与 CLI 直用通道——
+**同一语义的两种注入介质，消费场景决定用哪种**。
+
+## 6. verify 的结构化回喂
+
+`UiVerifyTool` 子进程化组件 selfCheck：stdout 一行 JSON
+`{ok, fqcn, exitCode, durationMs, failures[], hint}`。failures 是
+「疑似失败行」（输出中含 Exception/AssertionError/FAILED 的行，前 20 条）
+——**语义是宁滥勿缺，判定以 ok/exitCode 为准**（A5/A6 修复沉淀：
+组件隔离吞掉的监听器异常只打不含异常类名的单行标记，预期异常因此
+不进 failures）。AssertionError 消息可回喂模型自纠——这是「AI 编程
+闭环」的最后一环。
+
+## 7. 不变式清单
+
+| 不变式 | 锚 |
+|---|---|
+| 渲染产物只写 tmpdir；out/path 参数硬拒 | server 白名单 + UiRenderTool 三态白名单 |
+| required ⊆ whitelist | McpServer selfCheck |
+| 协议错与业务错分离 | error 字段 vs isError |
+| 主题解析单点 resolveTheme | ThemeTool，三处消费 |
+| verify failures 语义 | UiVerifyTool javadoc（A5 澄清） |
+| 发布 jar 不含 agent/demo 包 | pom 双排除 + package-jar 验收 |
+
+## 8. 小结
+
+Agent-Ready 的架构判断有三：**能力即工具**（组件目录/渲染/校验/影响面
+各成工具而非一个万能工具）、**产物即临时文件**（路径不可指定是安全
+边界不是限制）、**回喂即接口**（failures 与 AssertionError 消息是给
+模型读的，不是给人看的日志）。三层拆分让库本体保持纯净，AI 能力作为
+开发环境的伴生层存在。

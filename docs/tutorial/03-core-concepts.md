@@ -162,4 +162,13 @@ public static void main(String[] args) {
 
 ## 下一章
 
+### 深入阅读
+
+- 主题 Token 体系 → [主题公式：派生链与 AA 数学](../deep-dive/theme.md)
+- AnimatedPopup 弹层机制 → [弹层生命周期](../deep-dive/popup.md)
+- 动画系统 → [动画引擎：单时钟与空闲纪律](../deep-dive/animation.md)
+- 性能话题 → [性能工程：分配归零与 memo 体系](../deep-dive/performance.md)
+
+---
+
 → [第 4 章：表单族实战](04-form-deep-dive.md)——校验 / 异步 / 动态表单 / LLM 生成

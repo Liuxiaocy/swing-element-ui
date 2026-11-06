@@ -96,4 +96,11 @@ table.scrollToRow(0);                                       // 定位回首行�
 
 ## 下一章
 
+### 深入阅读
+
+表格四层架构、编辑覆盖层、视图序与分页切片基准、竞态案例 →
+[表格内核](../deep-dive/table-internals.md)
+
+---
+
 → [第 6 章：图表系统](06-chart-system.md)
