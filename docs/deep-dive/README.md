@@ -13,14 +13,12 @@
 | [表格内核](table-internals.md) | 四层架构 / 编辑覆盖层 / 行底决策链 / fullView 全量序 | CrudPage 12 处断言竞态根除、分页切片基准 |
 | [动画引擎](animation.md) | 单时钟 / 通道惰性注册 / coalesce 语义 / 空闲纪律 | B1~B4 dispose 门模式、B7 监听器类名 |
 | [性能工程](performance.md) | 三级缓存体系 / 分配归零案例 / 基准告警 | ensureContrastMemo 值键、360 renderer 归零 |
+| [selfCheck 体系](selfcheck-system.md) | 三层结构 / 断言裁定纪律 / 进 jar 的质量证明 | B7 噪声、A5/A6 失败卫生、AstCrudPage 竞态 |
+| [监听器生命周期](listener-lifecycle.md) | WeakListenerList / 三段式生命周期 / 广播纪律 | B7 半构造僵尸、dispose 门模式 |
+| [模态栈](modal-stack.md) | 帧内模态 / GlassPane 双重身份 / 焦点陷阱 / 分步校验耦合 | 批二 Form 显隐语义回归 |
 
-## 其余主题（提纲级，待深化）
-
-| 主题 | 内容 |
-|---|---|
-| [图表引擎](chart-engine.md) | Scale / 布局 / 分层渲染 |
-| [i18n 四级回落](i18n.md) | bundle → base → DEFAULTS → key |
-| [Agent-Ready 架构](agent-architecture.md) | 三层架构 / PageSchema / 工具契约 |
+全部八篇均为论文级（统一结构：机制走读 → 设计决策与权衡 → 失效模式与
+真实修复案例 → 不变式清单）。
 
 ## 与教程的关系
 
