@@ -212,18 +212,22 @@ public class AstTooltip {
             }
         };
         target.addMouseListener(ma);
+        markEverDisplayableWhenShown(target);
         mouseAdapters.put(target, ma);
     }
 
-    /** 惰性清理（审核 F18）：attach 时顺带摘除已脱离层级组件的注册表条目——
+    /** 惰性清理（审核 F18）：attach 时顺带摘除<b>曾入层后已脱离</b>组件的注册表条目——
      *  attached/mouseAdapters 为强引用表，原实现只在显式 detach 时移除。
      *  批二十一复审补全：只删表项时监听器残留，组件重新入层后 scheduleShow 因 attached
-     *  无记录直接 return——tooltip 静默失效；摘监听 + 停 pending 定时器再删表。 */
+     *  无记录直接 return——tooltip 静默失效；摘监听 + 停 pending 定时器再删表。
+     *  2026-11-07 修正：判定从「当前不可显示」收紧为「曾入层（everDisplayable）后不可显示」
+     *  ——attach 常发生在组件 add 入容器之前（demo 页构建：连续 attach 多按钮），旧判定把
+     *  还没入层的按钮全部误杀（页内只有最后一个 attach 存活，tooltip 整页失效）。 */
     private static void purgeDetached() {
         java.util.Iterator<JComponent> it = mouseAdapters.keySet().iterator();
         while (it.hasNext()) {
             JComponent c = it.next();
-            if (!c.isDisplayable()) {
+            if (isEverDisplayable(c) && !c.isDisplayable()) {
                 java.awt.event.MouseAdapter ma = mouseAdapters.get(c);
                 if (ma != null) c.removeMouseListener(ma);
                 Timer pt = pendingTimers.remove(c);
@@ -233,7 +237,35 @@ public class AstTooltip {
         }
         it = new java.util.ArrayList<JComponent>(attached.keySet()).iterator();
         while (it.hasNext()) {
-            if (!it.next().isDisplayable()) it.remove();
+            JComponent c = it.next();
+            if (isEverDisplayable(c) && !c.isDisplayable()) it.remove();
+        }
+    }
+
+    /** everDisplayable 标志读取（attached 条目上的标志；无条目按当前可显示态兜底）。 */
+    private static boolean isEverDisplayable(JComponent c) {
+        Attached at = attached.get(c);
+        return at != null ? at.everDisplayable : c.isDisplayable();
+    }
+
+    /** 曾入层标志登记（2026-11-07）：HierarchyListener 在组件首次变为可显示时置位
+     *  attached 条目的 everDisplayable——purge 据此区分「构造期未入层」与「入层后脱离」。
+     *  监听器随组件生命期（弱语义：置位后自摘，一次性标志无需常驻）。 */
+    private static void markEverDisplayableWhenShown(final JComponent target) {
+        target.addHierarchyListener(new java.awt.event.HierarchyListener() {
+            @Override public void hierarchyChanged(java.awt.event.HierarchyEvent e) {
+                if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.DISPLAYABILITY_CHANGED) != 0
+                        && target.isDisplayable()) {
+                    Attached at = attached.get(target);
+                    if (at != null) at.everDisplayable = true;
+                    target.removeHierarchyListener(this);   // 一次性标志：置位即摘
+                }
+            }
+        });
+        // 已入层的组件（attach 晚于 add 的场景）无回调可等——直接置位
+        if (target.isDisplayable()) {
+            Attached at = attached.get(target);
+            if (at != null) at.everDisplayable = true;
         }
     }
 
@@ -322,6 +354,7 @@ public class AstTooltip {
         };
         target.addMouseListener(ma);
         target.addMouseMotionListener(ma);
+        markEverDisplayableWhenShown(target);
         mouseAdapters.put(target, ma);
     }
 
@@ -358,6 +391,11 @@ public class AstTooltip {
         final String text;
         final AnimatedPopup.Direction dir;
         final Effect effect;
+        /** 曾入显示层级（addNotify 后至少一次 isDisplayable=true）。purgeDetached 只清理
+         *  「曾入层后脱离」的条目——构造期（attach 先于 add）尚未入层不算脱离（demo 实证
+         *  2026-11-07：同页连续 attach 多按钮，每次 attach 触发的 purge 把前面还没 add 的
+         *  按钮全部误杀，页内只有最后一个按钮的 tooltip 存活）。HierarchyListener 置位。 */
+        boolean everDisplayable;
         Attached(String t, AnimatedPopup.Direction d, Effect e) { text=t; dir=d; effect=e; }
     }
 

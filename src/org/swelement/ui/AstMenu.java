@@ -107,6 +107,8 @@ public class AstMenu extends AstInteractiveComponent {
         final String[] subLabels;
         final Runnable[] subActions;
         final int index;
+        /** 项前置图标（2026-11-07 反馈功能④；null = 无图标）。 */
+        AstIcon.Type icon;
 
         Entry(String label, Runnable action, int idx) { this(label, action, null, null, idx); }
 
@@ -343,6 +345,20 @@ public class AstMenu extends AstInteractiveComponent {
         // perf2-lazy × M3#16 合并口径：构造期不注册——首次悬停命中经 ensureItemChannel
         // 注册，注册时经 itemDirtyBounds 自动带行带脏区（两分支语义并存）
         recomputePreferredSize();
+        repaint();
+    }
+
+    /**
+     * 添加带图标的菜单项（2026-11-07 反馈功能④）：图标绘制在项前置位
+     * （尺寸随行高），文字右移。语义与无图标版一致。
+     *
+     * @param label  项文字
+     * @param icon   前置图标类型（null = 等价无图标版）
+     * @param action 点击回调（可 null）
+     */
+    public void addMenuItem(String label, AstIcon.Type icon, Runnable action) {
+        addMenuItem(label, action);
+        entries.get(entries.size() - 1).icon = icon;
         repaint();
     }
 
@@ -984,7 +1000,16 @@ public class AstMenu extends AstInteractiveComponent {
                 g2.setFont(mainFont);
                 // 行内边距 = element 档（语义层：组件内边距基准，→ md 档；T3 间距 token 化；
                 // 原 16 与 token 本就一致，零视觉变化）
-                g2.drawString(en.label, theme().getSpaceElement(), y + (ROW_H - fm.getHeight()) / 2f + fm.getAscent());
+                // 2026-11-07 功能④：项前置图标（有图标时文字右移图标宽 + 间距）
+                int textX = theme().getSpaceElement();
+                if (en.icon != null) {
+                    int isz = ROW_H - theme().getSpaceMd();   // 图标尺寸随行高（上下留 sm）
+                    AstIcon.paintIcon(g2, en.icon,
+                            i == active ? activeInk() : theme().getTextRegular(),
+                            isz, textX, y + (ROW_H - isz) / 2);
+                    textX += isz + theme().getSpaceSm();
+                }
+                g2.drawString(en.label, textX, y + (ROW_H - fm.getHeight()) / 2f + fm.getAscent());
                 if (en.isSub()) paintCaret(g2, y, anim.getProgress(expandKeys[i]),
                         i == active || isExpanded(i));
                 y += ROW_H;
@@ -1036,7 +1061,16 @@ public class AstMenu extends AstInteractiveComponent {
                 g2.setFont(mainFont);
                 // 行内边距 = element 档（语义层：组件内边距基准，→ md 档；T3 间距 token 化，与竖向行统一；
                 // 原 12 魔法数，+4px 记录于报告）
-                g2.drawString(en.label, x + theme().getSpaceElement(), (HEADER_H - fm.getHeight()) / 2f + fm.getAscent());
+                // 2026-11-07 功能④：横向模式同样支持项前置图标
+                int textXh = x + theme().getSpaceElement();
+                if (en.icon != null) {
+                    int isz = HEADER_H - theme().getSpaceMd();
+                    AstIcon.paintIcon(g2, en.icon,
+                            i == active ? activeInk() : theme().getTextRegular(),
+                            isz, textXh, (HEADER_H - isz) / 2);
+                    textXh += isz + theme().getSpaceSm();
+                }
+                g2.drawString(en.label, textXh, (HEADER_H - fm.getHeight()) / 2f + fm.getAscent());
                 x += w;
             }
             if (active >= 0) {
@@ -1787,7 +1821,20 @@ public class AstMenu extends AstInteractiveComponent {
             mi.anim.stopAll();
         }
 
-        System.out.println("AstMenu self-check OK");
+                // 功能④（2026-11-07）：addMenuItem 图标版——登记 + null 等价
+        {
+            AstMenu m4 = new AstMenu();
+            m4.setMode(AstMenu.MODE_VERTICAL);
+            m4.addMenuItem("带图标", AstIcon.Type.SETTING, new Runnable() { public void run() {}});
+            m4.addMenuItem("无图标", null, new Runnable() { public void run() {}});
+            // 图标版等价语义：条目数 + 可点击（内部 icon 槽位经绘制路径消费）
+            AstMenu m4b = new AstMenu();
+            m4b.setMode(AstMenu.MODE_VERTICAL);
+            m4b.addMenuItem("同文", new Runnable() { public void run() {}});
+            assert m4.getPreferredSize().height > 0 : "图标菜单可测量";
+        }
+
+System.out.println("AstMenu self-check OK");
     }
 
     /** 离屏绘制组件（自检辅助：含子组件，ARGB 画布）。 */

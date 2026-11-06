@@ -45,6 +45,8 @@ import java.util.function.Consumer;
 public class AstBreadcrumb extends AstAbstractComponent {
     /** 面包屑路径项列表。 */
     private final List<String> items = new ArrayList<String>();
+    /** 项前置图标（2026-11-07 功能④；与 items 平行，短于 items 时余项 null 补齐）。 */
+    private final List<AstIcon.Type> iconFlags = new ArrayList<AstIcon.Type>();
     /** 分隔符文本，默认为 "/"。 */
     private String separator = "/";
     /** 点击事件监听器，接收被点击项的索引。 */
@@ -144,7 +146,29 @@ public class AstBreadcrumb extends AstAbstractComponent {
         for (String s : items) if (s == null) throw new IllegalArgumentException("item must not be null");
         this.items.clear();
         this.items.addAll(items);
+        // 图标表随 items 重建对齐（图标经 setItemIcon 设置后 items 整组替换时图标语义
+        // 已随旧路径失效——重建为全 null，调用方按新路径重设）
+        iconFlags.clear();
+        while (iconFlags.size() < this.items.size()) iconFlags.add(null);
     }
+
+    /**
+     * 设置项前置图标（2026-11-07 反馈功能④）：图标画在项文字前（尺寸随行高），
+     * 项宽自动计入。null 清除。
+     *
+     * @param index 项索引（越界抛 IAE）
+     * @param icon  图标类型（null = 无图标）
+     */
+    public void setItemIcon(int index, AstIcon.Type icon) {
+        if (index < 0 || index >= items.size())
+            throw new IllegalArgumentException("index out of range: " + index);
+        iconFlags.set(index, icon);
+        revalidate();
+        repaint();
+    }
+
+    /** 项图标尺寸（功能④）：行高内缩 md（与 Menu/Tabs 同口径）。 */
+    private int itemIconSize() { return ROW_H - theme().getSpaceMd(); }
 
     /**
      * 设置路径项列表并刷新显示。
@@ -216,6 +240,8 @@ public class AstBreadcrumb extends AstAbstractComponent {
             boolean isLast = (i == items.size() - 1);
             FontMetrics m = isLast ? fmLast : fm;
             int itemW = (m == null) ? items.get(i).length() * 14 + 2 * ITEM_PAD : m.stringWidth(items.get(i)) + 2 * ITEM_PAD;
+            itemW += (i < iconFlags.size() && iconFlags.get(i) != null)
+                    ? itemIconSize() + theme().getSpaceXs() : 0;   // 功能④：图标计入项宽
             w += itemW;
             if (i < items.size() - 1) {
                 int sepW = (m == null) ? separator.length() * 8 + 2 * SEP_PAD : m.stringWidth(separator) + 2 * SEP_PAD;
@@ -273,7 +299,15 @@ public class AstBreadcrumb extends AstAbstractComponent {
             FontMetrics segFm = g2.getFontMetrics(segFont);
             String clipped = clip(segFm, label, maxItemW);
             g2.setColor(textColor);
-            g2.drawString(clipped, x + ITEM_PAD, y);
+            // 功能④（2026-11-07）：项前置图标（有图标时文字右移图标宽 + 间距）
+            int itemX = x + ITEM_PAD;
+            AstIcon.Type bic = iconFlags.get(i);
+            if (bic != null) {
+                AstIcon.paintIcon(g2, bic, textColor, itemIconSize(), itemX,
+                        (ROW_H - itemIconSize()) / 2);
+                itemX += itemIconSize() + theme().getSpaceXs();
+            }
+            g2.drawString(clipped, itemX, y);
             // hover 下划线
             if (isHovered) {
                 int tw = segFm.stringWidth(clipped);

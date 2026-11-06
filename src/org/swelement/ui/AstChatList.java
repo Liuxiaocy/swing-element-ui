@@ -336,6 +336,10 @@ public class AstChatList extends AstDisplayComponent implements Scrollable {
                 AstMarkdown md = (AstMarkdown) e.content;
                 md.setBounds(0, 0, contentW, 1);   // 先 setBounds 定宽（B2 折行精确口径）
                 md.doLayout();                     // 透传内嵌面板布局
+                // 2026-11-07 修复（demo 实证末行底边截断）：JTextPane 的 preferred 高
+                // 在首次布局后才收敛（视图换行异步同步——探针实证 @260w 首轮 64 / 二轮 152）。
+                // 双轮 doLayout：第一轮驱动视图按宽度换行，第二轮后 preferred 即稳定值。
+                md.doLayout();
                 contentH = Math.max(1, md.getPreferredSize().height);   // 定宽后精确高写缓存
             } else if (e.content instanceof AstTypewriter) {
                 contentH = textContentH(fm, ((AstTypewriter) e.content).getText(), contentW);

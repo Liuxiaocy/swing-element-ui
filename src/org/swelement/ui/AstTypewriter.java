@@ -222,6 +222,62 @@ public class AstTypewriter extends AstDisplayComponent {
         }
     }
 
+    /** 逐字打印定时器（typeAll 通道；EDT Timer，dispose/出层停表纪律同光标通道）。 */
+    private javax.swing.Timer typingTimer;
+
+    /**
+     * 逐字打印整段文本（2026-11-07 反馈功能③）：清空后按 {@code intervalMs} 间隔
+     * 逐字符上屏（等宽步进的「打字机」节奏，区别于 {@link #append(String)} 的分片流式）。
+     * 打印期间处于流式态（光标闪烁）；打印完成自动 {@link #complete()}（触发完成回调）。
+     * 重复调用先停上一次打印。任何线程可调（内部落 EDT）。
+     *
+     * @param text       要打印的文本（null/空串 = 等价 setText("") 后立即 complete）
+     * @param intervalMs 字符间隔毫秒（&lt;1 抛 IllegalArgumentException）
+     */
+    public void typeAll(final String text, final int intervalMs) {
+        if (intervalMs < 1) throw new IllegalArgumentException("intervalMs must be >= 1: " + intervalMs);
+        final String t = text == null ? "" : text;
+        if (SwingUtilities.isEventDispatchThread()) {
+            typeAllOnEdt(t, intervalMs);
+        } else {
+            SwingUtilities.invokeLater(new Runnable() {
+                public void run() { typeAllOnEdt(t, intervalMs); }
+            });
+        }
+    }
+
+    /** typeAll 的 EDT 实现（复用 setText 的重置路径 + 逐字符 Timer）。 */
+    private void typeAllOnEdt(String t, int intervalMs) {
+        stopTypingTimer();
+        setTextOnEdt("");         // 复位清空（非流式）——打印从空起步，t 是目标全文
+        if (t.isEmpty()) return;  // 空文本：等价 setText("")，无流式无回调
+        final int[] idx = {0};
+        typingTimer = new javax.swing.Timer(intervalMs, new java.awt.event.ActionListener() {
+            /** 逐字符步进：每次追加 1 字符（appendOnEdt 进入流式态/起光标），完稿停表 + complete。 */
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (isDisposed()) { stopTypingTimer(); return; }   // dispose 终态门
+                int at = idx[0];
+                if (at < t.length()) {
+                    appendOnEdt(String.valueOf(t.charAt(at)));
+                    idx[0]++;
+                }
+                if (idx[0] >= t.length()) {
+                    stopTypingTimer();
+                    complete();   // 流式→非流式（停光标 + 触发完成回调）
+                }
+            }
+        });
+        typingTimer.start();
+    }
+
+    /** 停逐字打印定时器（幂等；typeAll 重入/complete/dispose 路径共用）。 */
+    private void stopTypingTimer() {
+        if (typingTimer != null) {
+            typingTimer.stop();
+            typingTimer = null;
+        }
+    }
+
     /**
      * 注册完成回调（complete 状态迁移时触发一次；弱引用，null 忽略，identity 去重）。
      *
@@ -439,6 +495,7 @@ public class AstTypewriter extends AstDisplayComponent {
     @Override
     public void removeNotify() {
         stopCaretLoop();
+        stopTypingTimer();   // typeAll 逐字打印随出层停表（重挂后需重新发起）
         super.removeNotify();
     }
 
@@ -448,6 +505,7 @@ public class AstTypewriter extends AstDisplayComponent {
     @Override
     protected void onDispose() {
         stopCaretLoop();
+        stopTypingTimer();   // dispose 终局停逐字打印定时器
         super.onDispose();
     }
 
@@ -785,7 +843,32 @@ public class AstTypewriter extends AstDisplayComponent {
         }
         if (err[0] != null) throw new RuntimeException(err[0]);
         assert failures.isEmpty() : "AstTypewriter selfCheck 失败组:\n  " + join(failures);
-        System.out.println("AstTypewriter self-check OK");
+                // 功能③（2026-11-07）：typeAll 逐字打印——interval 步进 + 完成回调 + IAE
+        {
+            AstTypewriter t3 = new AstTypewriter();
+            final int[] done = {0};
+            t3.addCompletionListener(new Runnable() { public void run() { done[0]++; }});
+            t3.typeAll("abc", 30);
+            AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
+                public boolean getAsBoolean() { return t3.isStreaming(); }
+            }, 3000, "typeAll 首字符后进入流式");
+            boolean t3Threw = false;
+            try { t3.typeAll("x", 0); } catch (IllegalArgumentException e) { t3Threw = true; }
+            assert t3Threw : "interval<1 应 IAE";
+            AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
+                public boolean getAsBoolean() { return done[0] > 0 && !t3.isStreaming(); }
+            }, 3000, "typeAll 完成");
+            assert "abc".equals(t3.getText()) : "typeAll 完稿文本, got " + t3.getText();
+            assert done[0] == 1 : "完成回调恰一次, got " + done[0];
+            t3.typeAll("", 10);   // 空文本：等价 setText("")，无回调（非 EDT 投递需泵待落地）
+            AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
+                public boolean getAsBoolean() { return "".equals(t3.getText()); }
+            }, 3000, "空文本重置落地");
+            assert "".equals(t3.getText()) && !t3.isStreaming() : "空文本无流式";
+            assert done[0] == 1 : "空文本不触发完成回调";
+        }
+
+System.out.println("AstTypewriter self-check OK");
     }
 
     /** 逐行拼接失败组描述。 */

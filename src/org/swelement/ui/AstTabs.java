@@ -69,6 +69,8 @@ public class AstTabs extends AstAbstractComponent {
     private final List<Boolean> closableFlags = new ArrayList<Boolean>();
     /** 标签启停标志（批三 setTabEnabled；与 titles 平行同生命周期）：false = 灰显禁点。 */
     private final List<Boolean> enabledFlags = new ArrayList<Boolean>();
+    /** 标签图标（2026-11-07 功能④；与 titles 平行同生命周期，null = 无图标）。 */
+    private final List<AstIcon.Type> iconFlags = new ArrayList<AstIcon.Type>();
     /** 关闭事件监听器（多监听器）：收被关闭标签的（移除前）索引 */
     private final List<Consumer<Integer>> closeListeners = new ArrayList<Consumer<Integer>>();
     /** 监听器列表，用于派发选中变化事件 */
@@ -243,6 +245,7 @@ public class AstTabs extends AstAbstractComponent {
         panels.add(panel);
         closableFlags.add(false);
         enabledFlags.add(true);
+        iconFlags.add(null);
         cardPanel.add(panel, String.valueOf(titles.size() - 1));
         if (titles.size() == 1) cards.show(cardPanel, "0");
         repaint();
@@ -301,6 +304,27 @@ public class AstTabs extends AstAbstractComponent {
     }
 
     /**
+     * 设置指定标签图标（2026-11-07 反馈功能④）：图标绘制在标题文字前置位，
+     * 标签命中宽度自动计入（tabPositions/closeHitAt 同源不漂移）。null 清除。
+     *
+     * @param index 标签索引（越界抛 IAE）
+     * @param icon  图标类型（null = 无图标）
+     */
+    public void setTabIcon(int index, AstIcon.Type icon) {
+        checkTabIndex(index);
+        iconFlags.set(index, icon);
+        repaint();
+    }
+
+    /**
+     * 查询指定标签图标（功能④；未设置 null）。
+     */
+    public AstIcon.Type getTabIcon(int index) {
+        checkTabIndex(index);
+        return iconFlags.get(index);
+    }
+
+    /**
      * 移除指定标签及其内容面板（B1）。移除后：
      * <ul>
      *   <li>关闭的是<b>选中</b>标签 → 选中（焦点）移到相邻标签（优先后继，末位取前驱），
@@ -318,6 +342,7 @@ public class AstTabs extends AstAbstractComponent {
         titles.remove(index);
         closableFlags.remove(index);
         enabledFlags.remove(index);
+        iconFlags.remove(index);
         cardPanel.remove(panels.remove(index));
         // CardLayout 按字符串索引键定位：移除后重排剩余面板的键，维持「索引即键」不变量
         for (int k = 0; k < panels.size(); k++) {
@@ -372,8 +397,14 @@ public class AstTabs extends AstAbstractComponent {
      * 追加 × 命中区 {@value #CLOSE_HIT_W}px（tabPositions/tabIndexAt/slideIndicator 同源，避免漂移）。
      */
     int tabWidth(int i, FontMetrics fm) {
-        return 2 * TAB_PAD_X + fm.stringWidth(titles.get(i)) + (closableFlags.get(i) ? CLOSE_HIT_W : 0);
+        AstIcon.Type ic = iconFlags.get(i);
+        return 2 * TAB_PAD_X + fm.stringWidth(titles.get(i))
+                + (ic != null ? tabIconSize() + theme().getSpaceSm() : 0)
+                + (closableFlags.get(i) ? CLOSE_HIT_W : 0);
     }
+
+    /** 标签图标尺寸（功能④）：标题行高内缩 md（与 Menu 项图标同口径）。 */
+    private int tabIconSize() { return HEADER_H - theme().getSpaceMd(); }
 
     /**
      * × 命中测试（B1）：返回指针所在的<b>可关闭标签</b>索引；未落在任何 × 命中区返回 -1。
@@ -634,11 +665,20 @@ public class AstTabs extends AstAbstractComponent {
             }
             g2.setColor(label);
             assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstTabs unselected text on fillBlank");
+            // 功能④（2026-11-07）：标签图标画在标题前，文字右移图标宽+间距（两模式同律）
+            int tx = TAB_PAD_X;
+            AstIcon.Type tic = iconFlags.get(i);
+            if (tic != null) {
+                AstIcon.paintIcon(g2, tic, label, tabIconSize(), tx,
+                        (mode == MODE_VERTICAL ? i * ROW_H + (ROW_H - tabIconSize()) / 2
+                                : (HEADER_H - tabIconSize()) / 2));
+                tx += tabIconSize() + theme().getSpaceSm();
+            }
             if (mode == MODE_VERTICAL) {
-                g2.drawString(titles.get(i), TAB_PAD_X, i * ROW_H + (ROW_H - fm.getHeight()) / 2f + fm.getAscent());
+                g2.drawString(titles.get(i), tx, i * ROW_H + (ROW_H - fm.getHeight()) / 2f + fm.getAscent());
                 if (closableFlags.get(i)) paintCloseIcon(g2, sidebarWidth - CLOSE_HIT_W, i * ROW_H + (ROW_H - CLOSE_ICON_SIZE) / 2);
             } else {
-                g2.drawString(titles.get(i), xs[i] + TAB_PAD_X, (HEADER_H - fm.getHeight()) / 2f + fm.getAscent());
+                g2.drawString(titles.get(i), xs[i] + tx, (HEADER_H - fm.getHeight()) / 2f + fm.getAscent());
                 if (closableFlags.get(i)) {
                     int w = tabWidth(i, fm);
                     paintCloseIcon(g2, xs[i] + w - CLOSE_HIT_W + (CLOSE_HIT_W - CLOSE_ICON_SIZE) / 2,

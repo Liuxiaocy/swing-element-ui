@@ -325,11 +325,57 @@ public class AnimatedPopup extends JComponent {
      * 无重入/递归风险：{@code dispatchEvent} 直达目标组件，不经 Toolkit 级 AWTEventListener
      * （外部点击判定不会重复处理），事件也不会冒泡回弹层壳再次进入本方法。
      */
+    /** 快照期按压序列的透传目标（PRESSED 定靶 → RELEASED/CLICKED 粘性跟随：
+     *  PRESSED 完成动画后快照态已结束，后续事件需继续发到同一目标才能凑齐
+     *  press→release→click 序列——首击动画跳终态修复的配套簿记）。 */
+    private Component snapshotPressTarget;
+
+    /** 快照态方向（2026-11-07）：true = 开动画（PRESSED 跳终态——视觉/命中一致）；
+     *  false = 关动画（保持纯透传不终止——点击正在消失的弹层不应阻断关闭回调，
+     *  stop 掉 closeAnim 会让 hideWithAnimation 的收尾（从父容器移除）永不执行）。 */
+    private boolean snapshotOpening;
+
     /** 壳鼠标事件入口：快照动画期先透传给 content 子树的真实命中组件，再走默认派发。 */
     @Override
     protected void processMouseEvent(MouseEvent e) {
+        int id = e.getID();
+        if (id == MouseEvent.MOUSE_PRESSED) {
+            if (isSnapshotAnimating() && snapshotOpening) {
+                // 用户实证（2026-11-07 DatePicker 首击无效）：开场缩放动画期间视觉位置随进度
+                // 漂移（缩放原点朝宿主），用户按「当时视觉位置」瞄准点击 → 换算到最终布局后
+                // 落在格间空隙 → handleClick 无动作（「第一次没效果、第二次才选中」）。按下 =
+                // 明确交互意图：立即完成开动画（视觉跳终态，与命中坐标系一致），再透传本
+                // 事件——首击即稳定布局，无需等第二次。关动画不适用（终止会阻断关闭收尾）。
+                openAnim.stop();
+                closeAnim.stop();
+                alpha = 1f;
+                endSnapshotMode();
+                Component t = snapshotForwardTarget(e);
+                if (t != null) {
+                    snapshotPressTarget = t;
+                    t.dispatchEvent(SwingUtilities.convertMouseEvent(this, e, t));
+                    return;   // 已直达目标，不再走壳默认派发
+                }
+            }
+            snapshotPressTarget = null;
+        } else if (id == MouseEvent.MOUSE_RELEASED || id == MouseEvent.MOUSE_CLICKED) {
+            if (snapshotPressTarget != null) {
+                // 粘性跟随：同一按压序列的 release/click 发到 press 的目标（凑齐序列）
+                snapshotPressTarget.dispatchEvent(
+                        SwingUtilities.convertMouseEvent(this, e, snapshotPressTarget));
+                if (id == MouseEvent.MOUSE_CLICKED) snapshotPressTarget = null;
+                return;
+            }
+        }
         if (isSnapshotAnimating()) forwardSnapshotMouse(e);
         super.processMouseEvent(e);
+    }
+
+    /** 快照期事件透传目标解析（坐标 → content 子树最深可见组件；null = 落在阴影壳上）。 */
+    private Component snapshotForwardTarget(MouseEvent e) {
+        int x = e.getX() - content.getX(), y = e.getY() - content.getY();
+        if (x < 0 || y < 0 || x >= content.getWidth() || y >= content.getHeight()) return null;
+        return deepestVisibleEquivalent(content, x, y);
     }
 
     /** 快照动画期间鼠标拖动/移动事件命中透传（MOUSE_MOTION_EVENT_MASK 通路，见 processMouseEvent）。 */
@@ -409,6 +455,7 @@ public class AnimatedPopup extends JComponent {
 
     /** 开动画启动：布局 → 截快照 → 内容不可见 → 纯合成淡入（原点朝宿主）。 */
     private void beginOpen(Direction d) {
+        snapshotOpening = true;   // 快照态方向=开（PRESSED 跳终态的适用域，见字段注释）
         // registerGlobal 过的弹层重新展示时再入栈：hidePopup/show 前置关闭会把条目
         // 摘掉，不重入栈则「栈=存活弹层」失真。三条 show 路径（坐标/方向/外部承载）
         // 均经此处，收口一点。
@@ -1018,6 +1065,7 @@ public class AnimatedPopup extends JComponent {
      */
     public void hideWithAnimation(final Runnable afterHidden) {
         if (getParent() == null) { if (afterHidden != null) afterHidden.run(); return; }
+        snapshotOpening = false;   // 快照态方向=关（PRESSED 不终止——见字段注释）
         unregisterGlobal();
         openAnim.stop();
         closeAnim.stop();
@@ -1450,13 +1498,11 @@ public class AnimatedPopup extends JComponent {
                 // at 已是弹层坐标系（getBounds() 是父容器坐标系，不能直接 contains）
                 assert at.x >= 0 && at.y >= 0 && at.x < p.getWidth() && at.y < p.getHeight() : "前提：采样点应在弹层内";
                 long when = System.currentTimeMillis();
-                p.dispatchEvent(new MouseEvent(p, MouseEvent.MOUSE_PRESSED, when, 0, at.x, at.y, 1, false, MouseEvent.BUTTON1));
-                p.dispatchEvent(new MouseEvent(p, MouseEvent.MOUSE_RELEASED, when, 0, at.x, at.y, 1, false, MouseEvent.BUTTON1));
-                p.dispatchEvent(new MouseEvent(p, MouseEvent.MOUSE_CLICKED, when, 0, at.x, at.y, 1, false, MouseEvent.BUTTON1));
-                assert fired[0] == 1 : "开动画快照期点击必须透传到弹层内按钮且只触发一次, got " + fired[0];
                 // 快照期 hover 透传：ENTERED/MOVED/EXITED 按坐标透传给 content 子树最深组件
                 // （菜单项高亮等 hover 反馈的前提）。MOVED 走 processMouseMotionEvent 通路，
                 // 只有同时 enable MOUSE_MOTION_EVENT_MASK 才收得到——此断言同时守住该前提。
+                // （2026-11-07 顺序调整：hover 断言先于点击断言——点击的 PRESSED 现在会
+                //  立即完成开动画终止快照态，hover 透传的前提「仍在快照期」在其后不成立）
                 final int[] entered = {0}, moved = {0}, exited = {0};
                 java.awt.event.MouseAdapter hoverL = new java.awt.event.MouseAdapter() {
                     /** 自检监听：ENTERED 计数（快照期 hover 透传探针）。 */
@@ -1475,6 +1521,13 @@ public class AnimatedPopup extends JComponent {
                 assert moved[0] == 1 : "开动画快照期 MOVED 必须透传到弹层内按钮, got " + moved[0];
                 p.dispatchEvent(new MouseEvent(p, MouseEvent.MOUSE_EXITED, when, 0, at.x, at.y, 0, false));
                 assert exited[0] == 1 : "快照期 EXITED（content 内）必须透传到弹层内按钮, got " + exited[0];
+                p.dispatchEvent(new MouseEvent(p, MouseEvent.MOUSE_PRESSED, when, 0, at.x, at.y, 1, false, MouseEvent.BUTTON1));
+                // 2026-11-07 修复钉：快照期 PRESSED 立即完成动画（视觉跳终态——首击视觉/命中一致）
+                assert !p.isSnapshotAnimating() && p.getContent().isVisible()
+                        : "快照期 PRESSED 应立即完成动画（视觉/命中一致）";
+                p.dispatchEvent(new MouseEvent(p, MouseEvent.MOUSE_RELEASED, when, 0, at.x, at.y, 1, false, MouseEvent.BUTTON1));
+                p.dispatchEvent(new MouseEvent(p, MouseEvent.MOUSE_CLICKED, when, 0, at.x, at.y, 1, false, MouseEvent.BUTTON1));
+                assert fired[0] == 1 : "开动画快照期点击必须透传到弹层内按钮且只触发一次（粘性序列凑齐）, got " + fired[0];
                 // 关闭动画期间同样透传
                 p.hideWithAnimation(new Runnable() { public void run() { } });
                 assert p.snapshot != null && !p.getContent().isVisible() : "前提：关闭动画进行中";
