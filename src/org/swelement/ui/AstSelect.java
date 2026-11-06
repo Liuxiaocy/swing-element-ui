@@ -641,6 +641,49 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     }
 
     /**
+     * 设置选项禁用态（2026-11-06 批三）：{@code Option.disabled} 为 final——本方法按
+     * value 定位后以同 label/group 新实例替换（禁用项灰显不可点，弹层开着即时重建）。
+     * 禁用<b>已选中</b>项时选中态保留（仅不可再选入；已选标签不消失）。
+     *
+     * @param value    选项值
+     * @param disabled true = 禁用
+     * @return true 命中并替换；false 无匹配
+     */
+    public boolean setOptionDisabled(Object value, boolean disabled) {
+        int idx = -1;
+        for (int i = 0; i < options.size(); i++) {
+            Option o = options.get(i);
+            if (o.value == null ? value == null : o.value.equals(value)) { idx = i; break; }
+        }
+        if (idx < 0) return false;
+        Option old = options.get(idx);
+        if (old.disabled == disabled) return true;   // 幂等
+        Option repl = new Option(old.label, old.value, old.group, disabled);
+        options.set(idx, repl);
+        // 选中集同步换实例（选中态保留——禁用=不可再选入，非取消已选）
+        for (int s = 0; s < selected.size(); s++) {
+            if (selected.get(s) == old) { selected.set(s, repl); break; }
+        }
+        if (popupShown) rebuildList(filterable ? field.getText() : null);
+        else updateDisplay();
+        return true;
+    }
+
+    /**
+     * 按显示文本查找选项（2026-11-06 批三；label 精确 equals）。
+     *
+     * @param text 选项显示文本
+     * @return 首个命中 Option；无匹配 null
+     */
+    public Option findOption(String text) {
+        if (text == null) return null;
+        for (Option o : options) {
+            if (text.equals(o.label)) return o;
+        }
+        return null;
+    }
+
+    /**
      * 设置远程选项供给器（W2-3）：设置后进入远程模式——filterable 键入不再本地过滤，
      * 去抖到期后台取数整组替换 options（服务端过滤口径，客户端不二次过滤）；
      * 弹层打开时以当前输入发起一次初始取数。null 清除回本地模式。
@@ -3451,7 +3494,32 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         }}); } catch (Throwable t) { roErr[0] = t; }
         if (roErr[0] != null) throw new RuntimeException(roErr[0]);
 
-        System.out.println("AstSelect self-check OK");
+                // 批三：setOptionDisabled（实例替换 + 选中态保留）+ findOption
+        final Throwable[] odErr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                AstSelect os = new AstSelect(false, false);
+                os.addOption(new Option("甲", "a"));
+                os.addOption(new Option("乙", "b"));
+                assert os.setOptionDisabled("a", true) : "命中替换";
+                assert os.findOption("乙") != null && "b".equals(os.findOption("乙").value)
+                        : "findOption 按文本命中";
+                assert os.findOption("nope") == null : "未命中 null";
+                Option replaced = null;
+                for (Option o : os.getOptions()) { if ("a".equals(o.value)) replaced = o; }
+                assert replaced != null && replaced.disabled : "替换实例带禁用位";
+                assert os.setOptionDisabled("a", true) : "幂等再调 true";
+                assert !os.setOptionDisabled("zzz", true) : "未命中 false";
+                // 禁用已选项：选中态保留（实例同步换）
+                os.setSelectedValue("b");
+                assert os.setOptionDisabled("b", true);
+                assert "b".equals(os.getSelectedValue()) : "禁用已选项保留选中";
+                assert os.getSelected().get(0).disabled : "选中集指向新实例（禁用位可见）";
+            } catch (Throwable t) { odErr[0] = t; }
+        }}); } catch (Throwable t) { odErr[0] = t; }
+        if (odErr[0] != null) throw new RuntimeException(odErr[0]);
+
+System.out.println("AstSelect self-check OK");
     }
 
     /**

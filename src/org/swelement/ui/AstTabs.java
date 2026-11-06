@@ -67,6 +67,8 @@ public class AstTabs extends AstAbstractComponent {
     private final List<JComponent> panels = new ArrayList<JComponent>();
     /** 可关闭标志列表（与 titles 平行；removeTab 时随索引同步移除） */
     private final List<Boolean> closableFlags = new ArrayList<Boolean>();
+    /** 标签启停标志（批三 setTabEnabled；与 titles 平行同生命周期）：false = 灰显禁点。 */
+    private final List<Boolean> enabledFlags = new ArrayList<Boolean>();
     /** 关闭事件监听器（多监听器）：收被关闭标签的（移除前）索引 */
     private final List<Consumer<Integer>> closeListeners = new ArrayList<Consumer<Integer>>();
     /** 监听器列表，用于派发选中变化事件 */
@@ -165,7 +167,7 @@ public class AstTabs extends AstAbstractComponent {
                 int closeIdx = closeHitAt(e.getX(), e.getY());
                 if (closeIdx >= 0) { removeTab(closeIdx); return; }
                 int idx = tabIndexAt(e.getX(), e.getY());
-                if (idx >= 0) setSelectedIndex(idx);
+                if (idx >= 0 && isTabEnabled(idx)) setSelectedIndex(idx);   // 批三：禁用标签不响应
             }
             /**
              * 移出：清 hover 标签并重绘。
@@ -240,6 +242,7 @@ public class AstTabs extends AstAbstractComponent {
         titles.add(title);
         panels.add(panel);
         closableFlags.add(false);
+        enabledFlags.add(true);
         cardPanel.add(panel, String.valueOf(titles.size() - 1));
         if (titles.size() == 1) cards.show(cardPanel, "0");
         repaint();
@@ -273,6 +276,31 @@ public class AstTabs extends AstAbstractComponent {
     }
 
     /**
+     * 设置指定标签是否可用（2026-11-06 批三）：false = 灰显（textDisabled）且点击/
+     * 键盘不响应；不影响已选中态（禁用选中标签保持显示，仅阻止再进入）。
+     *
+     * @param index   标签索引
+     * @param enabled true = 可用（默认）
+     * @throws IllegalArgumentException 如果 index 越界
+     */
+    public void setTabEnabled(int index, boolean enabled) {
+        checkTabIndex(index);
+        enabledFlags.set(index, enabled);
+        repaint();
+    }
+
+    /**
+     * 查询指定标签是否可用（2026-11-06 批三）。
+     *
+     * @param index 标签索引
+     * @return true 可用
+     */
+    public boolean isTabEnabled(int index) {
+        checkTabIndex(index);
+        return enabledFlags.get(index);
+    }
+
+    /**
      * 移除指定标签及其内容面板（B1）。移除后：
      * <ul>
      *   <li>关闭的是<b>选中</b>标签 → 选中（焦点）移到相邻标签（优先后继，末位取前驱），
@@ -289,6 +317,7 @@ public class AstTabs extends AstAbstractComponent {
         checkTabIndex(index);
         titles.remove(index);
         closableFlags.remove(index);
+        enabledFlags.remove(index);
         cardPanel.remove(panels.remove(index));
         // CardLayout 按字符串索引键定位：移除后重排剩余面板的键，维持「索引即键」不变量
         for (int k = 0; k < panels.size(); k++) {
@@ -596,8 +625,13 @@ public class AstTabs extends AstAbstractComponent {
         FontMetrics fm = g2.getFontMetrics();
         int[] xs = tabPositions();
         for (int i = 0; i < titles.size(); i++) {
-            Color label = i == selected ? selectedInk()
-                    : (i == hoverIndex ? hoverInk() : theme().getTextPrimary());
+            Color label;
+            if (!enabledFlags.get(i)) {
+                label = theme().getTextDisabled();   // 批三：禁用标签灰显
+            } else {
+                label = i == selected ? selectedInk()
+                        : (i == hoverIndex ? hoverInk() : theme().getTextPrimary());
+            }
             g2.setColor(label);
             assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstTabs unselected text on fillBlank");
             if (mode == MODE_VERTICAL) {
@@ -1166,7 +1200,23 @@ public class AstTabs extends AstAbstractComponent {
                     dirty.x + dirty.width - 1, dirty.y + dirty.height - 1)
                     : "竖向指示器位移应在脏区内产生实际差异";
         }
-        System.out.println("AstTabs self-check OK");
+                // 批三：setTabEnabled——标志 + 恢复可选 + 越界 IAE
+        {
+            AstTabs te = new AstTabs();
+            te.addTab("t0", new javax.swing.JPanel());
+            te.addTab("t1", new javax.swing.JPanel());
+            te.setTabEnabled(1, false);
+            assert !te.isTabEnabled(1) && te.isTabEnabled(0) : "enabled 标志";
+            te.setSelectedIndex(0);
+            te.setTabEnabled(1, true);
+            te.setSelectedIndex(1);
+            assert te.getSelectedIndex() == 1 : "恢复后可选";
+            boolean enT = false;
+            try { te.setTabEnabled(9, true); } catch (IllegalArgumentException e) { enT = true; }
+            assert enT : "越界 IAE";
+        }
+
+System.out.println("AstTabs self-check OK");
     }
 
     /** 自检辅助：组件整绘到 ARGB 画布（M3#16 两帧差分用）。 */

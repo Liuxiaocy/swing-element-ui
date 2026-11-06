@@ -2,6 +2,7 @@
 
 > 背景：全库功能性方法审计（用户发起）。**批一（AstTable 三族）已落地**——本清单为后续批次的选做池，按组件族列出「现状 / 缺口 / 建议 API 形态 / 优先级建议」，每批独立设计确认 + 审查。
 > 优先级：★★★ 高频刚需 · ★★ 常用 · ★ 按需。
+> **批三（2026-11-06）已落地 ★★/★ 池全部有效项**：Tree `getNodeByPath`/`setNodeColor`（自定义色走 B1 类型点通道、墨色对行底派生 AA）；Select `setOptionDisabled`（final Option 实例替换 + 选中态保留）/`findOption`；Table 墨色族 `setCellForeground`/`setRowForeground`（格墨>行墨>默认）+ `setColumnWidth`（Swing 列模型口径）；Chart `setTooltipFormatter`/`appendData`（**图例点击切换与 ChartData.append 本就有**——清单笔误，appendData 为门面转发）；Input `setInputFilter`（键入粒度，与 validator 值粒度互补）；快赢组 Collapse `expandAll`/`collapseAll`、Notification `dismissAll`、Tabs `setTabEnabled`（灰显禁点）、Descriptions `setValue` 单字段热更。至此本清单全部条目落地或标注已有，清单归档。
 > **批二（2026-11-05）已落地全部 ★★★ 项**：Table `scrollToRow`（全量序 fullView 机制入 model）；Tree `findNode`/`findNodeByUserObject`/`scrollToNode`/`checkAll`/`uncheckAll`（勾选单点 `setNodeChecked` 本就有——盘点笔误）；Select `removeOption`/`removeAllOptions`；Input 族 `addChangeListener`+`setValidator`（AstInput/AstTextArea，共享 TextFieldSupport；**AstInputNumber 已有 setValueListener(Consumer<Double>) 无需新增**——盘点笔误）；Charts `setSeriesVisible`/`isSeriesVisible`（数据层 Series.setVisible 本就有，补组件门面）；AstForm `setFieldVisible`/`setFieldEnabled`（**显隐纯视觉——隐藏字段仍参与全量校验**：AstDynamicForm 分步向导依赖此语义，末步校验须能抓非当前步首错；首版「隐藏即免校验」裁定被 FormDialog 向导回归否决后修正）。★★/★ 池仍待后续批次。
 
 ---

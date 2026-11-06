@@ -1424,7 +1424,37 @@ public class AstLineChart extends AstChart {
             try { empty.isSeriesVisible(0); } catch (IllegalArgumentException e) { svT = true; }
             assert svT : "无数据应 IAE";
         }
-        System.out.println("AstLineChart self-check OK");
+                // 批三：appendData 门面 + setTooltipFormatter 行替换
+        {
+            org.swelement.chart.ChartData fd = new org.swelement.chart.ChartData(
+                    java.util.Arrays.asList("t0"));
+            fd.addSeries(new org.swelement.chart.Series("S1", new double[]{1.0}));
+            AstLineChart fc = new AstLineChart(fd);
+            fc.appendData("t1", 2.5);
+            assert fd.getCategories().size() == 2 && "t1".equals(fd.getCategories().get(1))
+                    : "appendData 类目入列";
+            assert fd.getSeries().get(0).getValues().size() == 2
+                    && fd.getSeries().get(0).getValues().get(1) == 2.5 : "系列值追加";
+            boolean apT = false;
+            try { fc.appendData("t2"); } catch (IllegalArgumentException e) { apT = true; }
+            assert apT : "值数不符 IAE";
+            // formatter：effectiveTipRows 经包内 formatter() 单元验证
+            fc.setTooltipFormatter(new java.util.function.Function<HoverInfo, java.util.List<TipRow>>() {
+                public java.util.List<TipRow> apply(HoverInfo h) {
+                    java.util.List<TipRow> rows = new ArrayList<TipRow>();
+                    rows.add(new TipRow(java.awt.Color.BLACK, "custom", "9"));
+                    return rows;
+                }
+            });
+            HoverInfo probe = new HoverInfo(0, 0, "", java.util.Arrays.<TipRow>asList(
+                    new TipRow(java.awt.Color.RED, "orig", "1")));
+            java.util.List<TipRow> eff = fc.effectiveTipRows(probe);
+            assert eff.size() == 1 && "custom".equals(eff.get(0).name) : "formatter 行替换";
+            fc.setTooltipFormatter(null);
+            assert fc.effectiveTipRows(probe).get(0).name.equals("orig") : "清除回落默认";
+        }
+
+System.out.println("AstLineChart self-check OK");
     }
 
     /**

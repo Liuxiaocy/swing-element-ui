@@ -1932,6 +1932,33 @@ class AstTableCore extends JComponent {
     /** 行底色读回（未设置 null）。 */
     Color rowBackgroundColor(int raw) { return rowBgOverlay.get(raw); }
 
+    // ===== 墨色族（2026-11-06 批三）：与底色族平行的前景覆盖层 =====
+
+    /** 格级自定义墨色（raw&lt;&lt;16 | leafCol → Color；键同 cellBgOverlay）。 */
+    private final java.util.HashMap<Long, Color> cellFgOverlay = new java.util.HashMap<Long, Color>();
+    /** 行级自定义墨色（raw → Color）。 */
+    private final java.util.HashMap<Integer, Color> rowFgOverlay = new java.util.HashMap<Integer, Color>();
+
+    /** 格墨写入（null = 清除该格）；重绘。 */
+    void setCellForeground(int raw, int leafCol, Color fg) {
+        if (fg == null) cellFgOverlay.remove(cellBgKey(raw, leafCol));
+        else cellFgOverlay.put(cellBgKey(raw, leafCol), fg);
+        table.repaint();
+    }
+
+    /** 格墨读回（未设置 null）。 */
+    Color cellForegroundColor(int raw, int leafCol) { return cellFgOverlay.get(cellBgKey(raw, leafCol)); }
+
+    /** 行墨写入（null = 清除该行）；重绘。 */
+    void setRowForeground(int raw, Color fg) {
+        if (fg == null) rowFgOverlay.remove(raw);
+        else rowFgOverlay.put(raw, fg);
+        table.repaint();
+    }
+
+    /** 行墨读回（未设置 null）。 */
+    Color rowForegroundColor(int raw) { return rowFgOverlay.get(raw); }
+
     /**
      * 按值查行（2026-11-05 批一）：在<b>实效值</b>（编辑覆盖层优先，同 getValueAt 口径）
      * 上 equals 匹配指定列，返回全部命中的<b>原始行号</b>（升序；跨排序/过滤稳定，
@@ -3405,15 +3432,23 @@ class AstTableCore extends JComponent {
             // 格色经 renderer 不透明化自绘——优先级最高（格色 > 行色 > Status > 斑马纹），
             // 选中/hover 行底在格底下不可见属裁定内（显式格色=最后意图）
             int mr = ct.convertRowIndexToModel(row);
-            if (!bridge.isExpandedRow(mr)) {
-                Color cb = cellBgOverlay.get(cellBgKey(bridge.rawRowOf(mr), mc));
+            int raw = bridge.isExpandedRow(mr) ? -1 : bridge.rawRowOf(mr);
+            if (raw >= 0) {
+                Color cb = cellBgOverlay.get(cellBgKey(raw, mc));
                 if (cb != null) {
                     setOpaque(true);
                     setBackground(cb);
                 }
             }
             setFont(cellFont);
-            setForeground(rowInk(row));
+            // 墨色族（2026-11-06 批三）：格墨 > 行墨 > 默认主题墨；自定义墨不对底派生——
+            // 消费方选墨须自保对比度（AA 注释级要求，同批一底色族口径）
+            Color fg = null;
+            if (raw >= 0) {
+                fg = cellFgOverlay.get(cellBgKey(raw, mc));
+                if (fg == null) fg = rowFgOverlay.get(raw);
+            }
+            setForeground(fg != null ? fg : rowInk(row));
             setHorizontalAlignment(ct.swingAlign(src.getLeafColumns().get(mc)));
         }
 

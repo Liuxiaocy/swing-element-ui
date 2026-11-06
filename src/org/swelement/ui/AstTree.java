@@ -166,6 +166,10 @@ public class AstTree extends AstInteractiveComponent {
     private Function<Object, NodeKind> nodeStyler;
     /** 节点显示文案 formatter：userObject → 文案（未设 / userObject 为 null / 返回 null = 回退 node.label）。 */
     private Function<Object, String> nodeLabelFormatter;
+    /** 节点自定义色（批三 setNodeColor；IdentityHashMap——TreeNode 无 equals 语义按实例同一定位）。
+     *  渲染走 B1 类型点同通道：色点 + 对实际行底派生 AA 墨。 */
+    private final java.util.IdentityHashMap<TreeNode, Color> nodeColors =
+            new java.util.IdentityHashMap<TreeNode, Color>();
     /** 类型点直径（px）：画在标签前缀位（expander 列之后的文字起点，不与 ▶/▼ 冲突）。 */
     private static final int KIND_DOT_D = 6;
     /** 类型点与标签文字的间距（px）。 */
@@ -888,6 +892,51 @@ public class AstTree extends AstInteractiveComponent {
     public void uncheckAll() { setNodeChecked(root, false); }
 
     /**
+     * 按 label 路径定位节点（2026-11-06 批三）：自根起逐层按 label equals 匹配下行
+     * （路径<b>不含根</b>——根是构造入参；空路径返回根）。与 getNodeByPath 互补：
+     * 路径唯一时无需写谓词。
+     *
+     * @param labels 逐层 label 路径（不含根；空数组返回根）
+     * @return 命中节点；任一层无匹配返回 null
+     */
+    public TreeNode getNodeByPath(String... labels) {
+        TreeNode cur = root;
+        if (labels == null) return root;
+        for (String lab : labels) {
+            TreeNode next = null;
+            for (TreeNode c : cur.getChildren()) {
+                if (c.label.equals(lab)) { next = c; break; }
+            }
+            if (next == null) return null;
+            cur = next;
+        }
+        return cur;
+    }
+
+    /**
+     * 设置节点自定义色（2026-11-06 批三）：走 B1 类型点同通道渲染（前置色点 +
+     * 文字墨对实际行底派生 AA——消费方选色无需自保对比度，派生机制兜底）。
+     * 优先于 setNodeStyler 的类型映射（显式单点设置胜过批量映射）；null 清除。
+     *
+     * @param n     目标节点（null 抛 IllegalArgumentException）
+     * @param color 自定义色（null = 清除该节点设置）
+     */
+    public void setNodeColor(TreeNode n, Color color) {
+        if (n == null) throw new IllegalArgumentException("node must not be null");
+        if (color == null) nodeColors.remove(n);
+        else nodeColors.put(n, color);
+        repaint();
+    }
+
+    /**
+     * 读回节点自定义色（2026-11-06 批三；未设置 null）。
+     *
+     * @param n 目标节点
+     * @return 自定义色或 null
+     */
+    public Color getNodeColor(TreeNode n) { return n == null ? null : nodeColors.get(n); }
+
+    /**
      * 计算组件的首选尺寸。
      * 高度基于可见行数（最多 12 行）和档位行高计算。
      */
@@ -1042,8 +1091,21 @@ public class AstTree extends AstInteractiveComponent {
         }
         // B1 节点级着色：类型点画在标签前缀位（expander 列之后的文字起点，不与 ▶/▼ 冲突），
         // 文字墨改用类型语义深墨；默认路径（kind == null）绘制语句与原版逐位一致
+        // 批三：setNodeColor 自定义色走同通道（优先于 styler——显式单点设置胜过批量映射）
         NodeKind kind = kindOf(row.node);
-        if (kind != null) {
+        Color nodeCustom = nodeColors.get(row.node);
+        if (nodeCustom != null) {
+            Color canvas = isSelected ? selectedBg()
+                    : ElementTheme.composite(bg, theme().getFillBlank());
+            labelInk = org.swelement.core.ElementTheme.ensureContrastMemo(nodeCustom, canvas, 4.5f);
+            assertContrast(labelInk, canvas, "AstTree custom-colored row ink");
+            Color dotInk = org.swelement.core.ElementTheme.ensureContrastMemo(nodeCustom, canvas, 3.0f);
+            assertContrast(dotInk, canvas, "AstTree custom-colored dot", 3.0f);
+            g2.setColor(dotInk);
+            g2.fillOval(labelX, y + (rowH - KIND_DOT_D) / 2, KIND_DOT_D, KIND_DOT_D);
+            labelX += KIND_DOT_D + KIND_DOT_GAP;
+            g2.setColor(labelInk);
+        } else if (kind != null) {
             // 实际行底（画布底）：默认 fillBlank / 选中 selectedBg / hover 半透明覆盖先合成
             Color canvas = isSelected ? selectedBg()
                     : ElementTheme.composite(bg, theme().getFillBlank());
@@ -2125,7 +2187,31 @@ public class AstTree extends AstInteractiveComponent {
             assert ft.getCheckedRows().length == 0 : "uncheckAll 后清空";
         }
 
-        System.out.println("AstTree self-check OK");
+                // 批三：getNodeByPath + setNodeColor
+        {
+            AstTree.TreeNode pr = new AstTree.TreeNode("root");
+            AstTree.TreeNode pa = new AstTree.TreeNode("a");
+            AstTree.TreeNode pb = new AstTree.TreeNode("b");
+            AstTree.TreeNode pab = new AstTree.TreeNode("ab");
+            pa.addChild(pab);
+            pr.addChild(pa);
+            pr.addChild(pb);
+            AstTree pt = new AstTree(pr);
+            assert pt.getNodeByPath("a", "ab") == pab : "路径命中深层";
+            assert pt.getNodeByPath("b") == pb : "浅层命中";
+            assert pt.getNodeByPath("a", "nope") == null : "断路 null";
+            assert pt.getNodeByPath() == pr : "空路径=根";
+            java.awt.Color nc = new java.awt.Color(0x11, 0x22, 0x33);
+            pt.setNodeColor(pb, nc);
+            assert nc.equals(pt.getNodeColor(pb)) : "nodeColor 读回";
+            pt.setNodeColor(pb, null);
+            assert pt.getNodeColor(pb) == null : "清除";
+            boolean npT = false;
+            try { pt.setNodeColor(null, nc); } catch (IllegalArgumentException e) { npT = true; }
+            assert npT : "null node IAE";
+        }
+
+System.out.println("AstTree self-check OK");
     }
 
     /** S-8 像素采样容差比较（通道差之和 ≤6，与既有离屏采样断言同口径）。 */

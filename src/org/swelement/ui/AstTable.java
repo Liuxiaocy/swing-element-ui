@@ -1399,6 +1399,65 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      */
     public Color getRowBackground(int rawRow) { return core.rowBackgroundColor(rawRow); }
 
+    /**
+     * 设置<b>单元格</b>自定义墨色（2026-11-06 批三）：优先级 格墨 > 行墨 > 默认主题墨。
+     * 自定义墨不参与底色派生——消费方选墨须自保对格底对比度（同批一底色族口径）。
+     *
+     * @param rawRow  原始行号
+     * @param leafCol 叶子列索引（越界抛 IAE）
+     * @param fg      墨色；null = 清除
+     */
+    public void setCellForeground(int rawRow, int leafCol, Color fg) {
+        checkLeafCol(leafCol, "setCellForeground");
+        core.setCellForeground(rawRow, leafCol, fg);
+    }
+
+    /**
+     * 读回单元格自定义墨色（批三；未设置 null）。
+     */
+    public Color getCellForeground(int rawRow, int leafCol) {
+        return core.cellForegroundColor(rawRow, leafCol);
+    }
+
+    /**
+     * 设置<b>行</b>自定义墨色（2026-11-06 批三；整行生效）。null = 清除。
+     */
+    public void setRowForeground(int rawRow, Color fg) { core.setRowForeground(rawRow, fg); }
+
+    /**
+     * 读回行自定义墨色（批三；未设置 null）。
+     */
+    public Color getRowForeground(int rawRow) { return core.rowForegroundColor(rawRow); }
+
+    /**
+     * 动态列宽（2026-11-06 批三）：按列标题（叶子列首个 equals 匹配）设像素宽，
+     * 走 Swing 列模型 setPreferredWidth（即时生效，不重建表格）。
+     *
+     * @param title 列标题（无匹配抛 IllegalArgumentException）
+     * @param width 新宽（&lt; 40 钳制为 40——内核 COL_MIN_W 口径）
+     */
+    public void setColumnWidth(String title, int width) {
+        if (title == null) throw new IllegalArgumentException("title must not be null");
+        java.util.List<AstTableColumn> leaves = model.getLeafColumns();
+        for (int i = 0; i < leaves.size(); i++) {
+            if (title.equals(leaves.get(i).title)) {
+                int w = Math.max(40, width);
+                // 视图列模型定位（隐藏列场景 convertColumnIndexToView = -1 时仍写 preferred，
+                // 恢复可见时生效；configureColumns 同源 setPreferredWidth 口径）
+                javax.swing.table.TableColumn tc =
+                        core.table.getColumnModel().getColumn(
+                                core.table.convertColumnIndexToView(i) < 0
+                                        ? i : core.table.convertColumnIndexToView(i));
+                tc.setPreferredWidth(w);
+                tc.setWidth(w);
+                core.table.doLayout();
+                core.repaint();
+                return;
+            }
+        }
+        throw new IllegalArgumentException("no such column: " + title);
+    }
+
     /** 值事件：格编辑监听多播列表（2026-11-05 批一）。 */
     private final java.util.List<AstTableCore.CellEditListener> cellEditListeners =
             new java.util.ArrayList<AstTableCore.CellEditListener>();
@@ -2134,7 +2193,46 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
         }}); } catch (Throwable t) { b1Err[0] = t; }
         if (b1Err[0] != null) throw new RuntimeException(b1Err[0]);
 
-        System.out.println("AstTable self-check OK");
+                // 批三：墨色族 + setColumnWidth
+        final Throwable[] b3Err = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                AstTable t3 = new AstTable(new AstTableColumn[]{
+                        new AstTableColumn("C1", 90), new AstTableColumn("C2", 90)});
+                JFrame f3 = new JFrame("b3"); f3.setSize(400, 260);
+                f3.add(t3); f3.setVisible(true);
+                try {
+                    t3.setRows(java.util.Arrays.asList(new Object[]{"a", 1}, new Object[]{"b", 2}));
+                    Color fg1 = new Color(0x0A, 0x5A, 0x0A);
+                    Color fg2 = new Color(0x8A, 0x08, 0x08);
+                    t3.setCellForeground(0, 1, fg1);
+                    assert fg1.equals(t3.getCellForeground(0, 1)) : "格墨读回";
+                    t3.setRowForeground(1, fg2);
+                    assert fg2.equals(t3.getRowForeground(1)) : "行墨读回";
+                    javax.swing.table.TableCellRenderer r3 = t3.core.table.getCellRenderer(0, 1);
+                    java.awt.Component c3 = r3.getTableCellRendererComponent(t3.core.table, "1", false, false, 0, 1);
+                    assert fg1.equals(c3.getForeground()) : "格墨 renderer 生效, got " + c3.getForeground();
+                    java.awt.Component c4 = r3.getTableCellRendererComponent(t3.core.table, "2", false, false, 1, 1);
+                    assert fg2.equals(c4.getForeground()) : "行墨 renderer 生效（格墨未设格）, got " + c4.getForeground();
+                    t3.setCellForeground(0, 1, null);
+                    assert t3.getCellForeground(0, 1) == null : "清格墨";
+                    // 列宽：宽 + 越界 IAE + 钳制
+                    int w0 = t3.core.table.getColumnModel().getColumn(0).getWidth();
+                    t3.setColumnWidth("C1", w0 + 60);
+                    assert t3.core.table.getColumnModel().getColumn(0).getPreferredWidth() == w0 + 60
+                            : "列宽生效（preferred 口径）";
+                    boolean cwT = false;
+                    try { t3.setColumnWidth("nope", 100); } catch (IllegalArgumentException e) { cwT = true; }
+                    assert cwT : "未知列 IAE";
+                    t3.setColumnWidth("C1", 5);
+                    assert t3.core.table.getColumnModel().getColumn(0).getPreferredWidth() == 40
+                            : "低于 COL_MIN_W 钳到 40";
+                } finally { f3.dispose(); }
+            } catch (Throwable t) { b3Err[0] = t; }
+        }}); } catch (Throwable t) { b3Err[0] = t; }
+        if (b3Err[0] != null) throw new RuntimeException(b3Err[0]);
+
+System.out.println("AstTable self-check OK");
     }
 
     /** selfCheck 主体（EDT 上执行）。 */

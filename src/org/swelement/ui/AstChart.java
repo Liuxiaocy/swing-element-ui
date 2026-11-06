@@ -414,6 +414,35 @@ public abstract class AstChart extends AstDisplayComponent {
         return ss.get(idx).isVisible();
     }
 
+    /** tooltip 行定制器（批三 setTooltipFormatter；null = 图型默认行）。 */
+    private java.util.function.Function<HoverInfo, java.util.List<TipRow>> tooltipFormatter;
+
+    /**
+     * 定制 tooltip 数据行（2026-11-06 批三）：命中图元时以 formatter 产出替换图型
+     * 默认行（标题保留默认；返回 null / 空列表 = 不显示数据行）。典型用途：数值
+     * 格式化、单位附加、行定制。
+     *
+     * @param f Function&lt;HoverInfo, 数据行列表&gt;；null 清除恢复默认
+     */
+    public void setTooltipFormatter(java.util.function.Function<HoverInfo, java.util.List<TipRow>> f) {
+        this.tooltipFormatter = f;
+    }
+
+    /** tooltip 定制器（批三；内部消费口）。 */
+    java.util.function.Function<HoverInfo, java.util.List<TipRow>> tooltipFormatter() { return tooltipFormatter; }
+
+    /**
+     * 追加一个采样点（2026-11-06 批三·实时流门面）：转发 {@code ChartData.append}
+     * （类目 + 各系列对位值，超窗裁剪与监听链内置；系列数不符抛 IAE）。无数据抛 IAE。
+     *
+     * @param category 新类目名
+     * @param values   每系列一个值（与系列数相等）
+     */
+    public void appendData(String category, double... values) {
+        if (data == null) throw new IllegalArgumentException("no chart data");
+        data.append(category, values);
+    }
+
     /**
      * 设置图表标题。
      *
@@ -2491,11 +2520,20 @@ public abstract class AstChart extends AstDisplayComponent {
      *       贴边鼠标会把面板推出屏外）。</li>
      * </ul>
      */
+    /** tooltip 行实效值（批三）：formatter 产出优先，null/清空时回落图型默认行。 */
+    java.util.List<TipRow> effectiveTipRows(HoverInfo info) {
+        if (tooltipFormatter != null) {
+            java.util.List<TipRow> rows = tooltipFormatter.apply(info);
+            if (rows != null) return rows;
+        }
+        return info.tipRows != null ? info.tipRows : new ArrayList<TipRow>();
+    }
+
     private void showChartTip(int px, int py, HoverInfo info, boolean contentChanged) {
         Window w = SwingUtilities.getWindowAncestor(this);
         if (w == null) return;
         if (tipLayer == null) {
-            TipPanel panel = new TipPanel(info.tipTitle, info.tipRows);
+            TipPanel panel = new TipPanel(info.tipTitle, effectiveTipRows(info));
             Dimension pref = panel.getPreferredSize();
             tipLayer = ScreenLayer.forOwner(w);
             tipLayer.setContent(panel, pref.width, pref.height);
@@ -2507,7 +2545,7 @@ public abstract class AstChart extends AstDisplayComponent {
             return;
         }
         if (contentChanged) {
-            TipPanel panel = new TipPanel(info.tipTitle, info.tipRows);
+            TipPanel panel = new TipPanel(info.tipTitle, effectiveTipRows(info));
             Dimension pref = panel.getPreferredSize();
             tipLayer.setContent(panel, pref.width, pref.height);
         }

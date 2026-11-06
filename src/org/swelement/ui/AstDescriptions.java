@@ -77,10 +77,11 @@ public class AstDescriptions extends AstDisplayComponent {
      */
     static final int PREFERRED_COL_W = 160;
 
-    /** 条目（数据内聚）：label 非 null；value 可 null（渲染空串）；span ≥1。 */
+    /** 条目（数据内聚）：label 非 null；value 可 null（渲染空串）；span ≥1。
+     *  批三：value 放开 final——{@code setValue(String,String)} 单字段热更通道。 */
     private static final class Item {
         final String label;
-        final String value;
+        String value;
         final int span;
 
         Item(String label, String value, int span) {
@@ -192,6 +193,26 @@ public class AstDescriptions extends AstDisplayComponent {
         updateAccessibleName();
         revalidate();
         repaint();
+    }
+
+    /**
+     * 单字段值热更（2026-11-06 批三）：按 label 首个 equals 匹配更新其值，免整表重建。
+     *
+     * @param label 条目标签（null / 无匹配抛 IllegalArgumentException）
+     * @param value 新值（可 null，渲染空串）
+     */
+    public void setValue(String label, String value) {
+        if (label == null) throw new IllegalArgumentException("label cannot be null");
+        for (Item it : items) {
+            if (it.label.equals(label)) {
+                it.value = value;
+                updateAccessibleName();
+                revalidate();
+                repaint();
+                return;
+            }
+        }
+        throw new IllegalArgumentException("no such item: " + label);
     }
 
     /** 清空全部条目（清空后可重填）。变更 → revalidate+repaint。 */
@@ -604,7 +625,19 @@ public class AstDescriptions extends AstDisplayComponent {
         // ⑼ 省略 tooltip 锚点（用户实测缺陷回归）：弹层须锚定悬停命中的格子（BELOW 带内、
         //     水平对中本格；下方放不下翻 ABOVE），而非整组件 bounds
         selfCheckTooltipAnchorProbe();
-        System.out.println("AstDescriptions self-check OK");
+                // 批三：setValue 单字段热更（Item.value 包内可见）
+        {
+            AstDescriptions ds = new AstDescriptions(2);
+            ds.addItem("k1", "v1");
+            ds.addItem("k2", "v2");
+            ds.setValue("k1", "hot");
+            assert "hot".equals(ds.items.get(0).value) : "setValue 生效";
+            boolean svT = false;
+            try { ds.setValue("nope", "x"); } catch (IllegalArgumentException e) { svT = true; }
+            assert svT : "未知 label IAE";
+        }
+
+System.out.println("AstDescriptions self-check OK");
     }
 
     /** ⑴-⑺ 像素/墨迹断言与补充排布用例（须在浅色主题下定锚执行；⑹ 自带双主题循环）。 */

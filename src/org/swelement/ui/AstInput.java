@@ -226,6 +226,14 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
                 }
                 else if (k == KeyEvent.VK_ESCAPE) { hideSuggestions(); e.consume(); }
             }
+            /** 批三输入过滤：keyTyped 拦截非法字符（控制键/退格/粘贴不经此路——
+             *  粘贴整段校验属 validator 职责，两 API 互补）。 */
+            public void keyTyped(KeyEvent e) {
+                if (inputFilter == null) return;
+                char ch = e.getKeyChar();
+                if (ch == KeyEvent.CHAR_UNDEFINED || Character.isISOControl(ch)) return;
+                if (!inputFilter.test(ch)) e.consume();
+            }
         });
         add(field, BorderLayout.CENTER);
         clearBtn.addActionListener(e -> { setText(""); field.requestFocus(); });
@@ -556,6 +564,18 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     /** 批二：文本功能支撑（变更多播 + 校验器；实现与 AstInputNumber/AstTextArea 单份共享）。 */
     private final org.swelement.framework.util.TextFieldSupport textSupport =
             new org.swelement.framework.util.TextFieldSupport();
+
+    /** 批三：输入过滤（逐字符拦截；null = 不过滤）。 */
+    private java.util.function.Predicate<Character> inputFilter;
+
+    /**
+     * 设置输入过滤器（2026-11-06 批三）：键入字符经谓词测试，false 即拦截（consume，
+     * 不入文档）。控制字符/退格恒放行；<b>粘贴不经此路</b>——整段校验属
+     * {@link #setValidator} 职责（两 API 互补：filter 管键入粒度，validator 管值粒度）。
+     *
+     * @param p 谓词（null 清除）
+     */
+    public void setInputFilter(java.util.function.Predicate<Character> p) { this.inputFilter = p; }
 
     /**
      * 注册变更监听（2026-11-05 批二）：任何文本变化（键入或程序 setText）回调新文本。

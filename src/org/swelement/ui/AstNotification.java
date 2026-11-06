@@ -319,6 +319,25 @@ public class AstNotification {
         }
     }
 
+    /**
+     * 一键关闭指定宿主窗口的全部通知卡（2026-11-06 批三）：逐张走既有退出动画
+     * （hideFrom——计时器停 + onClose 回调 + 收尾重排/出队）。该宿主无通知时 no-op。
+     *
+     * @param owner 宿主窗口（null 抛 IllegalArgumentException）
+     */
+    public static void dismissAll(Window owner) {
+        if (owner == null) throw new IllegalArgumentException("owner must not be null");
+        List<Entry> list = openPerOwner.get(owner);
+        if (list == null) return;
+        while (!list.isEmpty()) hideFrom(list, list.size() - 1);
+    }
+
+    /**
+     * 一键关闭当前活动窗口的全部通知卡（2026-11-06 批三；宿主同 {@code info()} 系
+     * 便捷口径）。
+     */
+    public static void dismissAll() { dismissAll(activeWindow()); }
+
     private static void hideFrom(List<Entry> list, int i) {
         final Entry en = list.remove(i);
         if (en.timer != null) { try { en.timer.stop(); } catch (Throwable ignore) { } }

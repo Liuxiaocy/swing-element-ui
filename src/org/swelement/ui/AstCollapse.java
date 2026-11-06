@@ -131,6 +131,28 @@ public class AstCollapse extends AstAbstractComponent {
     }
 
     /**
+     * 展开全部折叠项（2026-11-06 批三）。手风琴模式下「全部展开」语义不成立
+     * （一次只开一个），落为展开首项折叠其余——最接近的语义近似。
+     */
+    public void expandAll() {
+        if (items.isEmpty()) return;
+        if (accordion) {
+            for (int i = 0; i < items.size(); i++) items.get(i).setOpen(i == 0);
+        } else {
+            for (CollapseItem it : items) it.setOpen(true);
+        }
+        fireChange();
+    }
+
+    /**
+     * 折叠全部折叠项（2026-11-06 批三）。
+     */
+    public void collapseAll() {
+        for (CollapseItem it : items) it.setOpen(false);
+        fireChange();
+    }
+
+    /**
      * 查询指定索引的折叠项是否处于展开状态。
      *
      * @param idx 折叠项索引
@@ -656,7 +678,23 @@ public class AstCollapse extends AstAbstractComponent {
         if (colDarkErr[0] != null) throw new RuntimeException(colDarkErr[0]);
         assert savedColTheme.equals(theme().getName()) : "Collapse dark 分支后主题现场应恢复";
 
-        System.out.println("AstCollapse self-check OK");
+                // 批三：expandAll / collapseAll（accordion 近似=开首项）
+        {
+            AstCollapse cb2 = new AstCollapse(false);
+            cb2.addItem("A", new javax.swing.JPanel());
+            cb2.addItem("B", new javax.swing.JPanel());
+            cb2.expandAll();
+            assert cb2.isOpen(0) && cb2.isOpen(1) : "expandAll 后全开";
+            cb2.collapseAll();
+            assert !cb2.isOpen(0) && !cb2.isOpen(1) : "collapseAll 后全关";
+            AstCollapse ac2 = new AstCollapse(true);
+            ac2.addItem("A", new javax.swing.JPanel());
+            ac2.addItem("B", new javax.swing.JPanel());
+            ac2.expandAll();
+            assert ac2.isOpen(0) && !ac2.isOpen(1) : "accordion expandAll=开首项";
+        }
+
+System.out.println("AstCollapse self-check OK");
     }
 
     /**
