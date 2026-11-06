@@ -257,6 +257,11 @@ Server 主类是 `org.swelement.mcp.McpServer`（mcp-server 子工程，编译�
 
 **闭环**：Agent 不需要人类介入就能完成「理解组件 → 生成页面 → 看到效果 → 修正 → 验收」全流程。
 
+### 深入阅读
+
+三层架构、tier 安全模型、反射工厂采样合成、主题注入通道、verify 回喂语义 →
+[Agent-Ready 架构](../deep-dive/agent-architecture.md)
+
 ---
 
 ## 下一章
