@@ -1019,106 +1019,425 @@ protected void selfCheck() {
 <li><a href="https://gitee.com/liux1224/swing-element-ui/issues">Gitee Issue</a></li>
 <li><a href="https://github.com/Liuxiaocy/swing-element-ui/issues">GitHub Issue</a></li>
 </ul></div>
-<div class="page" id="page_deep-dive_animation"><h1>动画引擎</h1>
-<h2>架构</h2>
-<pre><code>AnimationClock（全局唯一时钟）
-  ├── 每 16ms tick（javax.swing.Timer）
-  ├── 驱动所有活跃 Animator
-  └── 空闲时自动停止（零 CPU 占用）
-
-Animator（单动画实例）
-  ├── from → to 插值
-  ├── Easing 缓动函数
-  ├── Listener.update(float) 回调
-  └── onComplete Runnable
-
-AnimationManager（组件级通道注册表）
-  ├── register(name, duration, easing)
-  ├── goTo(name, target) → 驱动到目标
-  └── getProgress(name) → paint 读取</code></pre>
-<h2>关键设计决策</h2>
-<p>1. <strong>全局时钟而非每组件 Timer</strong>——N 个组件只有 1 个 Timer，空闲时归零</p>
-<p>2. <strong>通道注册而非直接回调</strong>——组件 paint 只读进度，动画重绘由 repaint() 触发</p>
-<p>3. <strong>Easing 函数式接口</strong>——<code>Easing::easeOut</code> 方法引用，零对象分配</p>
-<h2>三档时长 Token</h2>
+<div class="page" id="page_deep-dive_animation"><h1>动画引擎：单时钟、通道化与空闲纪律</h1>
+<p>&gt; 本文剖析动画三件套：<code>AnimationClock</code>（单例脉冲源，215 行）、</p>
+<p>&gt; <code>Animator</code>（单通道动画状态机，489 行）、<code>AnimationManager</code>（组件级</p>
+<p>&gt; 通道注册表，751 行）。设计目标一句话：<strong>全库任意多动画，一个 Timer</strong>。</p>
+<h2>1. 架构：单时钟 + 通道表</h2>
+<pre><code>AnimationClock（单例）
+  ├─ active: LinkedHashSet&lt;Animator&gt;   // 活跃动画注册
+  └─ PulseSource: 10ms Swing Timer     // 第一个活跃动画启动，全空即停
+        ↓ tick()
+每个 Animator：cycleMs + Easing + Listener + (from,to) / goLoop(cycleMs)
+每个组件一个 AnimationManager：name → Animator（hover/focus/slide/…）</code></pre>
+<p><strong>为什么 10ms 单 Timer 而非每动画一个 Timer</strong>：N 个动画 N 个 Timer 时，</p>
+<p>AWT TimerQueue 每帧调度 N 次且相互相位漂移；单时钟把 tick 收敛为一次，</p>
+<p>各 Animator 从 <code>System.nanoTime</code> 推导自己的相位——<strong>帧值不依赖帧增量</strong>，</p>
+<p>这是 §2 合并语义正确性的前提。</p>
+<h2>2. 丢帧合并：coalesce=true 的含义反转</h2>
+<p><code>Timer.setCoalesce(true)</code> 让 EDT 拥堵时积压的多次到期<strong>合并为一次投递</strong>。</p>
+<p>合并后单次 tick 必须直达最新相位——由 nanoTime 推导天然满足。若</p>
+<p>coalesce=false，低配机帧间隔 30-60ms 时会排队 3-6 条回调逐条重算**同一</p>
+<p>相位**（时间已流逝），纯浪费的 EDT 占用。旧注释「丢帧宁可后移」在帧值</p>
+<p>改为绝对时间推导后失去依据，语义反转有据可查（perf-idle ③）。</p>
+<h2>3. 空闲纪律：无动画零开销</h2>
+<ul>
+<li>时钟停表条件：<code>active</code> 集空（最后一个动画结束/停止）</li>
+<li><strong>通道惰性注册</strong>：<code>ensureChannel</code> 只在首次驱动某通道时建 Animator</li>
+</ul>
+<p>  （perf2-lazy——纯展示组件零动画常驻；AstCheckbox 构造基座 3 通道，</p>
+<p>  首次 setSelected 才补 SELECTED=4，selfCheck 逐字钉住）</p>
+<ul>
+<li><strong>循环动画是空闲 CPU 的真实漏点</strong>（AstLoading spin / 呼吸类 goLoop</li>
+</ul>
+<p>  永不自停）：宿主出层（removeNotify）即停表、重挂（addNotify）恢复——</p>
+<p>  「pause on detach, resume on attach」语义在基类统一实现</p>
+<ul>
+<li>dispose 终局：停全部通道 + 出层（B1/B3/B4 各组件审查沉淀的</li>
+</ul>
+<p>  <code>!isDisposed()</code> 门模式防「死而复生」）</p>
+<h2>4. 全局开关的分层语义</h2>
+<p><code>Animator.setAnimationsEnabled(false)</code>（或系统属性</p>
+<p><code>swelement.animation=false</code>）：</p>
+<ul>
+<li>过渡类（go）：跳到终点值（语义完成，视觉瞬时）</li>
+<li>循环类（goLoop）：<strong>已知问题</strong>——tick 门控仅覆盖循环模式</li>
+</ul>
+<p>  （<code>isLoopMode</code>），运行中的过渡不受全局开关即时打断（框架级共性，</p>
+<p>  AstLoading 同款；视觉正确因为各组件在 paint 侧有 caretVisibleNow 类</p>
+<p>  短路）。已记入债务池，收口点应在 AnimationClock.tick 统一检查。</p>
+<h2>5. Easing 家族</h2>
+<pre><code>linear          匀速（自旋等循环）
+easeOut         三次方缓出（淡入起步快收尾平滑）
+easeInOut       对称缓入缓出（hover/focus 等状态过渡）</code></pre>
+<p>通道注册时绑定 Easing（<code>register(name, cycleMs, Easing::easeOut)</code>），</p>
+<p><code>go(from, to)</code> 驱动时按相位应用曲线。曲线选择纪律：状态过渡统一</p>
+<p>easeInOut（对称）、出现类统一 easeOut（快进缓出）——不逐组件自定义，</p>
+<p>保证全库动效语言一致（<code>find-animation-opportunities</code> 技能的审查基准）。</p>
+<h2>6. 通道语义：名字即契约</h2>
+<p>AnimationManager 的通道名是组件与其 selfCheck 之间的契约：</p>
+<p>AstCheckbox 的 <code>fill</code>/<code>check</code>、AstSwitch 的 <code>slide</code>、AstTabs 的 <code>indH</code>、</p>
+<p>AnimatedPopup 的 <code>A_HOVER</code>/<code>A_LEGEND</code>……selfCheck 直接断言通道注册数</p>
+<p>（perf2-lazy 钉）与进度值（动画终态钉）。**测试动画的正确姿势是断言</p>
+<p>通道状态而非像素**——像素受主题/抗锯齿影响，通道进度是确定性的。</p>
+<h2>7. 主题联动</h2>
+<p>动画时长全部走 token（<code>getAnimFast/Base/Slow</code> = 150/200/300ms）——</p>
+<p><code>theme()</code> 变化后新动画按新时长驱动，运行中动画不中断（时长在</p>
+<p>register 时绑定）。GlassPane 的 hideTimer 与 alphaAnim 同源同档：</p>
+<p>曾出现硬编码 220ms 在主题改档后比淡出更晚收尾、过早藏起未完成淡出</p>
+<p>的错位（批 C 修复，同为「时长必须同源」的案例）。</p>
+<h2>8. 不变式清单</h2>
 <table class="md-table">
-<tr><th>Token</th><th>时长</th><th>场景</th></tr>
-<tr><td><code>getAnimFast()</code></td><td>150ms</td><td>hover / tooltip</td></tr>
-<tr><td><code>getAnimBase()</code></td><td>200ms</td><td>按钮 / 开关</td></tr>
-<tr><td><code>getAnimSlow()</code></td><td>300ms</td><td>弹层 / 入场</td></tr>
-<tr><td><code>getAnimDrawIn()</code></td><td>600ms</td><td>图标画入</td></tr>
+<tr><th>不变式</th><th>锚</th></tr>
+<tr><td>全库单 Timer；无活跃动画时钟停表</td><td>AnimationClock.add/remove + active 空判</td></tr>
+<tr><td>帧值由 nanoTime 推导（合并不丢相位）</td><td>Animator.tick 首行</td></tr>
+<tr><td>循环动画出层即停、重挂恢复</td><td>基类 removeNotify/addNotify</td></tr>
+<tr><td>dispose 后通道不复活（!isDisposed 门）</td><td>B1~B4 审查沉淀模式</td></tr>
+<tr><td>通道惰性注册；selfCheck 断言注册数</td><td>perf2-lazy</td></tr>
 </table>
-<h2>全局禁用</h2>
-<pre><code>Animator.setAnimationsEnabled(false);   // 或 -Dswelement.animation=false
-// 所有动画直落终态，无中间帧</code></pre></div>
-<div class="page" id="page_deep-dive_popup"><h1>弹层生命周期</h1>
-<h2>AnimatedPopup 架构</h2>
-<pre><code>AnimatedPopup extends JComponent
-  ├── 挂载：JLayeredPane.POPUP_LAYER（随 invoker 窗口）
-  ├── 阴影：PopupShadow 预烘焙 8px PNG（非实时高斯）
-  ├── 动画：openAnim / closeAnim（fade + 位移）
-  ├── 关闭通道 ×3：
-  │   ├── 外部点击（AWT 全局监听）
-  │   ├── Esc（全局栈，只关存活栈顶）
-  │   └── 上下文变化（滚动/缩放/移动 → dismiss）
-  └── D13 修复：insideAwtTeardown() 栈判别器</code></pre>
-<h2>D13：关窗级联崩溃</h2>
-<p><strong>症状</strong>：弹层开着 + dispose 宿主窗口 → <code>IndexOutOfBoundsException</code> in <code>Container.removeNotify</code></p>
-<p><strong>根因</strong>：层级监听在 AWT removeNotify 级联中同步 <code>parent.remove(popup)</code>，打断父容器 children 迭代。</p>
-<p><strong>修复</strong>：<code>insideAwtTeardown()</code> 检查调用栈——有 <code>removeNotify</code> 帧时走 <code>hidePopupOnTeardown()</code>（静默收尾，不动组件树）。</p>
+<h2>9. 小结</h2>
+<p>动画引擎把 Swing 动画的三大坑（Timer 风暴、相位漂移、资源泄漏）分别</p>
+<p>收敛为：单时钟、绝对时间相位、生命周期钩子。它不提供补间语法糖——</p>
+<p><code>go(from, to)</code> + Easing 就是我们认为组件动画需要的全部表达力。</p></div>
+<div class="page" id="page_deep-dive_popup"><h1>弹层生命周期：AnimatedPopup 的完整技术剖析</h1>
+<p>&gt; 本文剖析 <code>org.swelement.core.AnimatedPopup</code>（约 1700 行）——全库 27 个弹层组件</p>
+<p>&gt; （Select 下拉、DatePicker 日历、ColorPicker 面板、Tooltip、Popconfirm、Context</p>
+<p>&gt; Menu 等）共享的浮层基础设施。目标读者：想理解「为什么弹层这样设计、它踩过哪些坑」</p>
+<p>&gt; 的开发者。所有代码路径与修复史均可在仓库中复核。</p>
+<h2>1. 设计问题域</h2>
+<p>Swing 原生给弹层提供了三条路，各有致命缺陷：</p>
+<table class="md-table">
+<tr><th>方案</th><th>缺陷</th></tr>
+<tr><td><code>JPopupMenu</code></td><td>重量级窗口时阴影/圆角/动画均不可控；关闭语义与组件脱节</td></tr>
+<tr><td>手工 <code>JWindow</code></td><td>每个弹层组件重复实现定位/关闭/焦点/内存泄漏防护</td></tr>
+<tr><td><code>PopupFactory</code>（中重量级）</td><td>混合模式下 popup 面板不透明，圆角外露白底</td></tr>
+</table>
+<p>AnimatedPopup 选择第四条：**组件本体挂宿主窗口的分层窗格（JLayeredPane），</p>
+<p>以 Swing 轻量组件绘制**——阴影、圆角、动画全部是库内可控的绘制问题；仅当宿主</p>
+<p>窗口小到放不下弹层时，才降级为独立无框 <code>JWindow</code> 承载（<code>showExternal</code>，§5）。</p>
+<p>这一选择的代价是：弹层必须自己管理完整生命周期（挂载、定位、关闭、拆除），</p>
+<p>本文其余部分就是这条生命周期的工程化。</p>
+<h2>2. 挂载面决策：mountHost</h2>
+<pre><code>show(invoker, dir)
+  └─ mountHost(rpc)
+       ├─ glassPane ∈ GlassPane &amp;&amp; isHostForModal()  →  glass pane
+       └─ 否则                                        →  layered pane</code></pre>
+<p><strong>为什么 glass pane 会赢</strong>：AstDialog / AstDrawer / AstMessageBox 是帧内模态——</p>
+<p>模态卡片挂在 glass pane 上，而 Swing 的 glass pane 结构上整体盖在 layered pane</p>
+<p>之上。2026-11-04 的用户实证：dialog 内展开 ColorPicker 面板被模态卡完全遮挡。</p>
+<p>修复前全库 27 个弹层组件在模态内全部结构性失效；修复后挂载面按</p>
+<p><code>GlassPane.isHostForModal()</code>（可见 <strong>且有模态卡</strong>）切换。</p>
+<p><strong>为什么判据是「有卡」而非「可见」</strong>：AstLoading 也用 GlassPane 画遮罩，但纯</p>
+<p>遮罩没有子组件——遮罩的语义就是压住一切内容，此时弹层继续被遮是正确行为。</p>
+<p><code>getComponentCount() &gt; 0</code> 这一判据把两种用途精确分开。</p>
+<p><strong>几何等价性</strong>：glass pane 与 layered pane 同为整窗覆盖，<code>show(x,y)</code> 坐标换算、</p>
+<p><code>positionWithin</code> 宿主约束矩形、relayout 重排基准在两者间无差异——挂载面切换</p>
+<p>对定位逻辑透明（这是把 <code>hostBounds(JLayeredPane)</code> 泛化为</p>
+<p><code>hostBounds(Container)</code> 的原因）。</p>
+<h2>3. 定位：约束求解而非坐标直算</h2>
+<p>弹层定位不是一个 <code>setLocation</code>，而是一个带约束的求解：</p>
+<p>1. <strong>期望方向</strong>（BELOW/ABOVE/自动）</p>
+<p>2. <code>PopupPositioner.calc</code> 在宿主矩形内求解：优先期望方向 → 放不下翻转到对侧</p>
+<p>   → 仍放不下钳到边缘（宁贴边不越界）</p>
+<p>3. 最终安全钳制：弹层整体（含阴影外扩 SHADOW_PAD）⊆ 宿主矩形</p>
+<p>「日历主体必然完整可见」的保证方式由此而来：弹层含阴影整体 ⊆ 窗口，</p>
+<p>弹层内容是日历主体，故主体必然可见——不需要任何特判。</p>
+<p><strong>relayout 一致性</strong>：内容尺寸变化（如日历翻月）后重排走同一条约束链，且</p>
+<p>坐标基准必须与<strong>挂载时的面</strong>一致（<code>hostPane != getParent()</code> 时宁可不重排——</p>
+<p>坐标参照系已失效，错误重排比不排更糟）。</p>
+<h2>4. 关闭语义：四路关闭与它们的差异</h2>
+<p>弹层有四个关闭触发源，各自的清理路径不同：</p>
+<table class="md-table">
+<tr><th>触发</th><th>路径</th><th>组件树操作</th><th>全局监听</th></tr>
+<tr><td>外部点击 / 滚动 / 移动 / 缩放（运行期 dismiss）</td><td><code>hidePopup()</code></td><td>从挂载面移除</td><td>摘除</td></tr>
+<tr><td>Esc（AWT 全局键监听）</td><td><code>hidePopup()</code> + dismissListener</td><td>同上</td><td>摘除</td></tr>
+<tr><td><strong>宿主窗口 dispose / 容器拆除</strong>（D13）</td><td><code>hidePopupOnTeardown()</code></td><td><strong>不动</strong>（窗口整体消亡）</td><td>仅摘除</td></tr>
+<tr><td>dispose() 显式终局</td><td>完整清理</td><td>移除</td><td>摘除</td></tr>
+</table>
+<h3>4.1 D13 案例：removeNotify 级联崩溃</h3>
+<p><strong>现象</strong>（2026-10-26 实测）：弹层开着直接关宿主窗口，</p>
+<p><code>Container.removeNotify</code> 抛 <code>IndexOutOfBoundsException: Index 1, Size 1</code>。</p>
+<p><strong>根因</strong>：窗口 dispose 触发 removeNotify 级联，此刻父容器正在迭代 children；</p>
+<p>弹层的 dismiss 处理器同步执行 <code>parent.remove(this)</code> 打断了该迭代。</p>
+<p><strong>错误修法</strong>（已试验并放弃）：整体推迟一拍处理——挂掉 AnimatedPopup 自检</p>
+<p>的同步时序断言。</p>
+<p><strong>正确修法</strong>：栈判别器区分两类关闭——</p>
 <pre><code>private static boolean insideAwtTeardown() {
-    for (StackTraceElement e : Thread.currentThread().getStackTrace()) {
-        if ("removeNotify".equals(e.getMethodName())) {
-            String c = e.getClassName();
-            if (c.startsWith("java.awt.") || c.startsWith("javax.swing.")) return true;
-        }
+    StackTraceElement[] st = Thread.currentThread().getStackTrace();
+    for (int i = 2; i &lt; st.length; i++) {
+        if ("removeNotify".equals(st[i].getMethodName())
+                &amp;&amp; st[i].getClassName().startsWith(("java.awt."))) return true;
+        // javax.swing. 同判（节选）
     }
     return false;
 }</code></pre>
-<h2>为什么不用 JPopupMenu？</h2>
-<p>JPopupMenu 有 L&amp;F 依赖、无法自定义阴影/动画、生命周期不受控。AnimatedPopup 完全自绘 = 跨平台视觉一致。</p></div>
-<div class="page" id="page_deep-dive_theme"><h1>主题公式</h1>
-<h2>派生色体系</h2>
-<p>所有颜色从少数种子 token 派生：</p>
-<pre><code>getPrimary()
-  ├── getPrimaryFillTint()     = primary α26 对 fillBlank 合成
-  ├── getPrimaryBorderTint()   = primary α76 对 fillBlank 合成
-  ├── getPrimaryTextDeep()     = ensureContrast(primary, fillBlank, 4.5)
-  ├── getFocusRing()           = primaryTextDeep（委托）
-  ├── getLink()                = primary
-  └── getLinkHover()           = primaryTextDeep</code></pre>
-<h2>AA 对比度保证</h2>
-<pre><code>// ElementTheme.assertContrast 在 selfCheck 中断言
-assertContrast(textPrimary, fillBlank, "normal text");     // ≥ 4.5:1
-assertContrast(white, ensureContrast(primary, white, 4.5), "selected"); // ≥ 4.5:1</code></pre>
-<p><code>ensureContrast</code> 沿"远离参照色"方向加深直到达标。</p>
-<h2>BrandTheme 派生族重算</h2>
-<p>覆写 <code>getPrimary()</code> 后，三个历史字面量位改公式：</p>
+<p>级联中走 <code>hidePopupOnTeardown()</code>：停动画、全局监听出栈、摘上下文监听——</p>
+<p><strong>不做任何组件树变更</strong>（窗口整体消亡，弹层随葬即可）。运行期 dismiss 的栈上</p>
+<p>没有 removeNotify 帧，行为逐字不变。这是「用栈形状区分调用语境」的教科书</p>
+<p>案例：同一方法（removeNotify 触发的 dismiss）在不同调用语境下需要不同副作用。</p>
+<p>M7 追加了级联中的快速标志（<code>inTeardownCascade</code>）跳过重复栈遍历——dismiss</p>
+<p>是用户交互级频度，首次判定后不再遍历。</p>
+<h3>4.2 Esc 全局栈：跳过非交互弹层</h3>
+<p>Esc 处理走 AWT <code>KEY_EVENT_MASK</code> 全局监听（组件 InputMap 在 glass pane 抢</p>
+<p>焦点的结构下不可靠）。栈顶查找有两个过滤：</p>
+<p>1. <strong>跳过 <code>dismissOnOutsideClick=false</code> 的弹层</strong>：Toast 类常驻栈顶数秒，</p>
+<p>   期间 Esc 永远关不掉任何弹层——向下找最近的<strong>交互</strong>弹层作为目标</p>
+<p>2. <strong>窗口归属过滤</strong>：按键窗口 ≠ 弹层窗口时忽略（A 窗按 Esc 误关 B 窗弹层）</p>
+<h2>5. 外部承载：最后的完整可见保障</h2>
+<p>宿主窗口比弹层还小（如 200px 迷你窗里开日历）时，<code>showExternal</code> 降级为</p>
+<p>独立无框 <code>JWindow</code>：</p>
+<ul>
+<li>屏幕坐标定位（<code>PopupPositioner</code> 屏幕约束），不受宿主裁剪</li>
+<li><code>setFocusableWindowState(false)</code> 不抢宿主焦点</li>
+<li>逐像素透明支持（阴影圆角不留白底；不支持时退白底——纹理一致性让位于</li>
+</ul>
+<p>  完整可见性）</p>
+<ul>
+<li><strong>宿主移动/缩放即关</strong>：独立窗口不随宿主联动，停留即脱钩——与「宿主变化</li>
+</ul>
+<p>  即关」的全局语义一致（owner 上挂 ComponentListener，关闭时精确摘除）</p>
+<h2>6. 快照动画：内容与动画解耦</h2>
+<p>开合动画（缩放+fade）期间 content 被临时置为不可见，动画画的是</p>
+<p><code>captureSnapshot()</code> 的离屏 BufferedImage——为什么？</p>
+<p>若动画直接驱动真实 content 的 bounds/paint：① 每帧触发布局（BorderLayout</p>
+<p>对不可见子组件跳过测量，曾把动画中的弹层缩成 16×16 空壳）；② hover 等</p>
+<p>交互动画会与开合动画叠加污染 alpha 合成。快照把「内容长相」与「容器动画」</p>
+<p>解耦：动画期一切输入透传关闭（<code>isInSnapshotMode</code> 是点击命中透传的开关），</p>
+<p>动画结束 <code>endSnapshotMode</code> 恢复 content 可见并 <code>flush()</code> 快照（显式释放</p>
+<p> BufferedImage 原生内存）。</p>
+<p>尺寸变化重排（relayout）时快照同样介入：旧尺寸快照 → 新尺寸测量布局（content</p>
+<p>临时恢复可见）→ 新快照 → 无缝替换。整个重排区间在 EDT 同步执行，无中间重绘。</p>
+<h2>7. 阴影：预烘焙而非实时高斯</h2>
+<p><code>PopupShadow</code> 是 Core Animation 层阴影的软件渲染近似：阴影纹理<strong>预烘焙</strong>成</p>
+<p>BufferedImage，paint 期仅做贴图 + 多边形渐变 alpha 通道，不做实时高斯模糊</p>
+<p>（实时高斯在纯 Java 2D 下每帧成本不可接受）。阴影随弹层 bounds 九宫格拉伸，</p>
+<p>圆角半径与弹层一致。</p>
+<h2>8. 不变式清单（selfCheck 钉）</h2>
 <table class="md-table">
-<tr><th>Token</th><th>light 基座</th><th>dark 基座</th></tr>
-<tr><td><code>getPrimaryFillTint()</code></td><td>α26 合成</td><td>α18 半透明</td></tr>
-<tr><td><code>getPrimaryBorderTint()</code></td><td>α76 合成</td><td>α60 对 fillBase 合成</td></tr>
-<tr><td><code>getPrimaryTextDeep()</code></td><td><code>ensureContrast</code></td><td><code>ensureContrast</code></td></tr>
-</table></div>
-<div class="page" id="page_deep-dive_table-internals"><h1>AstTableCore 架构</h1>
-<h2>6134 行拆解</h2>
-<table class="md-table">
-<tr><th>区段</th><th>行数</th><th>职责</th></tr>
-<tr><td>字段 + 设置</td><td>~1100</td><td>列/行/模型/编辑/监听器</td></tr>
-<tr><td>列冻结</td><td>~775</td><td>冻结覆盖层 + 事件平移命中重定向</td></tr>
-<tr><td>编辑 + 粘贴</td><td>~200</td><td>CellEditor + 矩形粘贴 + 类型转换</td></tr>
-<tr><td>颜色派生</td><td>~120</td><td>全部 token 化（TableColors 候选）</td></tr>
-<tr><td>行闪示</td><td>~155</td><td>W2-5 新增（N2-2）</td></tr>
-<tr><td>CoreTable 内部类</td><td>~769</td><td>JTable 子类（渲染 + 交互覆写）</td></tr>
-<tr><td>CoreHeader 内部类</td><td>~181</td><td>两段式表头（组行 + 叶子行）</td></tr>
-<tr><td>内容渲染器</td><td>~374</td><td>ElementCellRenderer 等</td></tr>
-<tr><td>selfCheck</td><td>~600</td><td>断言族</td></tr>
+<tr><th>不变式</th><th>断言方式</th></tr>
+<tr><td>默认 POPUP 层落 POPUP_LAYER(300)；registerGlobal(TOOL) 落 350</td><td><code>JLayeredPane.getLayer</code> 真实层值比对（审核 F8 回归钉）</td></tr>
+<tr><td>Esc 回收弹层（getParent() == null）</td><td>全局 KeyEvent 投递后轮询</td></tr>
+<tr><td>模态卡激活 → 挂 glass pane；纯遮罩不升；失活回落</td><td>mountHost 四态断言（2026-11-04）</td></tr>
+<tr><td>removeNotify 级联中不动组件树</td><td>teardown 路径后 getParent 保持</td></tr>
+<tr><td>关闭后无残留：全局监听出栈、快照 flush</td><td>各关闭路径后逐一断言</td></tr>
+<tr><td>并发叠层：Toast 常驻栈顶不阻塞 Esc</td><td>栈顶跳过非交互弹层（二审归档修复）</td></tr>
 </table>
-<h2>设计决策</h2>
-<p>1. <strong>不用 JTableHeader 默认渲染</strong>——CoreHeader 两段式支持多级表头</p>
-<p>2. <strong>编辑覆盖层而非直接写模型</strong>——支持 undo/redo + 脏行标记 + 批量提交</p>
-<p>3. <strong>窗口化渲染</strong>——只实例化视口内行的组件（万行级性能）</p>
-<p>4. <strong>桥接模型 AstTableBridgeModel</strong>——排序/筛选/树形/冻结统一映射</p></div>
+<h2>9. 小结</h2>
+<p>AnimatedPopup 的复杂度全部来自三个 Swing 结构性约束：glass pane 盖住</p>
+<p>layered pane（→ 挂载面决策）、removeNotify 级联不可打断（→ 栈判别器分路）、</p>
+<p>重量级窗口混合模式不可控（→ 轻量绘制 + 受控降级）。每一条不变式背后都有</p>
+<p>一个可复核的实测案例。理解这层，就理解了全库 27 个弹层组件的公共行为。</p></div>
+<div class="page" id="page_deep-dive_theme"><h1>主题公式：派生链、AA 对比度数学与品牌主题</h1>
+<p>&gt; 本文剖析主题系统的数学层（<code>org.swelement.core.ElementTheme</code>，636 行）与</p>
+<p>&gt; 品牌主题层（<code>BrandTheme</code>）。主题不是「一组颜色的集合」，而是一条</p>
+<p>&gt; <strong>从语义槽到屏幕像素的派生链</strong>——理解这条链，才能解释为什么换一个主色</p>
+<p>&gt; 整库的视觉仍然自洽。</p>
+<h2>1. 语义槽与派生分层</h2>
+<p><code>Theme</code> 接口暴露约 40 个 getter，但设计上只有<strong>一个自由度</strong>：主色。</p>
+<p>其余颜色分三层：</p>
+<table class="md-table">
+<tr><th>层</th><th>例</th><th>来源</th></tr>
+<tr><td>基座槽</td><td>fillBlank / fillBase / borderBase / textPrimary…</td><td>主题定义（light/dark 各一套手调值）</td></tr>
+<tr><td>主色派生槽</td><td>primaryFillTint / primaryBorderTint / primaryTextDeep</td><td>主色 → 公式</td></tr>
+<tr><td>运行时派生</td><td>hover 淡染、焦点墨、错误shake墨</td><td>paint 期 composite/lerp</td></tr>
+</table>
+<p>关键观察：<strong>派生槽在 Theme 实现里是公式，不是字段</strong>。light 基座的</p>
+<p><code>getPrimaryFillTint()</code> 是 <code>composite(α26 primary, fillBlank)</code>——这意味着</p>
+<p>BrandTheme 覆写主色后，派生槽自动跟随，无需二次配置。</p>
+<h2>2. WCAG 对比度数学</h2>
+<h3>2.1 相对亮度</h3>
+<pre><code>private static float srgb(int v) {
+    float vv = v / 255f;
+    return vv &lt;= 0.03928f ? vv / 12.92f : (float) Math.pow((vv + 0.055) / 1.055, 2.4);
+}
+public static float luminance(Color c) {
+    return 0.2126f * srgb(c.getRed()) + 0.7152f * srgb(c.getGreen())
+         + 0.0722f * srgb(c.getBlue());
+}</code></pre>
+<p>严格按 WCAG 2.1：sRGB 通道先做 gamma 展开（&gt;0.03928 走 2.4 次幂曲线），</p>
+<p>再加权求和（人眼绿敏感权重 0.7152）。对比度 = 亮度大者加 0.05 作分子，</p>
+<p>范围 [1, 21]。</p>
+<h3>2.2 ensureContrast：迭代逼近而非解析解</h3>
+<p>「给颜色 c 找一个对参照面 reference ≥ minRatio 的变体」没有好的解析解</p>
+<p>（对比度对 RGB 是非线性函数），实现是线性搜索：</p>
+<pre><code>1. base = composite(c, reference)        // 先与底合成（半透明输入语义）
+2. 达标（≥ minRatio）→ 返回不透明 base
+3. 不达标 → 向黑或白迭代（底亮走黑、底暗走白，40 步）
+   每步重新合成 + 判比，首个达标即返回</code></pre>
+<p>三个设计点：</p>
+<ul>
+<li><strong>composite 在前</strong>：半透明色（如 α80 的 flash 层）先与实际底合成再判比，</li>
+</ul>
+<p>  否则对比度是虚的</p>
+<ul>
+<li><strong>40 步上限</strong>：STEFS=40 覆盖极端输入；走满仍不达标返回末步（渐进尽力的</li>
+</ul>
+<p>  诚实语义，而非抛错）</p>
+<ul>
+<li><strong>纯函数</strong>：同输入必同输出——这是 §2.3 缓存的前提</li>
+</ul>
+<h3>2.3 热路径缓存：LRU 128</h3>
+<p><code>ensureContrastMemo</code> 是 paint 期专用口。派生迭代最坏 40 步、每步 1-2 个</p>
+<p>Color 分配 + 每次判比 2×3 次 <code>Math.pow</code>——曾是全库最广的每帧 CPU 热点。</p>
+<p>缓存键是<strong>值编码</strong>（两色 ARGB 位模式 + 阈值位模式）而非 Color 引用：</p>
+<p>调用点的入参多为主题单例，但合成参照面（如 hover 行的实效底）每帧新建</p>
+<p>实例，按引用键控会永不命中。容量 128 完整覆盖「双主题 × 语义色 × 参照面 ×</p>
+<p>阈值」的实际组合，满载 &lt; 6KB。</p>
+<h3>2.4 绘制期断言：AA 不是文档是断言</h3>
+<p><code>assertContrast(fg, bg, where)</code> 在 <code>-ea</code> 下每次绘制生效——**对比度合规是</p>
+<p>运行时断言不是评审清单**。这也是为什么批二/批三新增的 setNodeColor /</p>
+<p>setCellForeground 消费方色不自动派生（底色族派生、墨色族不派生）：墨色派生</p>
+<p>会让消费方「设什么色」与「显示什么色」脱钩，改为 javadoc 明示「选墨须自保</p>
+<p>对比度」+ selfCheck 里对库内语义路径全量断言。</p>
+<h2>3. 派生 API 家族</h2>
+<table class="md-table">
+<tr><th>API</th><th>语义</th><th>复杂度</th><th>适用</th></tr>
+<tr><td><code>lerp(a, b, t)</code></td><td>RGB 逐通道线性插值（alpha 同步）</td><td>O(1)</td><td>过渡动画帧</td></tr>
+<tr><td><code>composite(fg, bg)</code></td><td>alpha 合成（Porter-Duff SRC-over 展开式）</td><td>O(1)</td><td>半透明叠层实效色</td></tr>
+<tr><td><code>luminance</code> / <code>contrastRatio</code></td><td>WCAG 2.1</td><td>O(1)（含 Math.pow）</td><td>判定</td></tr>
+<tr><td><code>ensureContrast</code></td><td>迭代派生达标色</td><td>最坏 O(STEPS)</td><td>一次性</td></tr>
+<tr><td><code>ensureContrastMemo</code></td><td>同上 + LRU 128</td><td>命中 O(1)</td><td>paint 期</td></tr>
+</table>
+<h2>4. 品牌主题：一行换主色的实现细节</h2>
+<pre><code>Theme brand = BrandTheme.overlay(ThemeManager.getCurrent())
+        .primary(new Color(0x2BB3C0)).build();</code></pre>
+<p><code>build()</code> 做了三件事：</p>
+<p>1. <strong>按基座暗度选子类</strong>（<code>base.isDark()</code> → Light/Dark 内部类，继承对应</p>
+<p>   基座主题）——不是装饰器包装，而是<strong>继承覆写</strong>：getter 虚调用在 paint</p>
+<p>   热路径上与普通主题无差异</p>
+<p>2. <strong>覆写主色 + 按公式重算三个派生槽</strong>（primaryFillTint / primaryBorderTint /</p>
+<p>   primaryTextDeep）。dark 基座必须显式重算的原因很微妙：<code>ElementDarkTheme</code></p>
+<p>   的部分派生槽以 <code>static final</code> 字段<strong>短路了接口默认的虚调用</strong>（性能历史</p>
+<p>   选择），品牌子类若不重算会静默拿到基座主色的旧值</p>
+<p>3. <strong>registerTheme</strong> 注册（名称缺省按主色 + 明暗自动生成，如 <code>2BB3C0-dark</code>）</p>
+<h3>4.1 B2 案例：getColor 键查询的脱钩</h3>
+<p><code>ElementDarkTheme.getColor("primary")</code> 曾直接返回 <code>static final PRIMARY</code></p>
+<p>常量——继承覆写 <code>getPrimary()</code> 后两条路径返回不同值。实测全库组件走实例</p>
+<p>getter（键查询零消费），但第三方扩展键消费方会踩坑。修复后 17 键全走实例</p>
+<p>getter：<strong>覆写即全局生效，与绘制路径同口径</strong>。教训：同一语义的两条读取</p>
+<p>路径必须在实现层收敛到单点。</p>
+<h2>5. 热切换：名称驱动的监听广播</h2>
+<p><code>ThemeManager.setCurrent(name)</code> → <code>ThemeTransition.crossFade(切换体)</code> →</p>
+<p><code>fireThemeChanged(old, new)</code> 逐监听器回调。组件侧的接入点是基类构造注册 +</p>
+<p><code>onThemeUpdated(Theme, Theme)</code> 钩子——组件不自听 ThemeManager，统一经</p>
+<p><code>AstAbstractComponent</code> 中转（final 方法防覆写漏 super）。</p>
+<p>监听器异常隔离（B7 噪声教训）：单监听器抛错不影响其他监听器，但日志附</p>
+<p><strong>监听器类名</strong>——半构造僵尸实例（构造器 IAE 时基类已注册、字段未赋值）的</p>
+<p>NPE 从「无法定位」变为「一眼定位」。</p>
+<h2>6. 不变式清单</h2>
+<table class="md-table">
+<tr><th>不变式</th><th>锚</th></tr>
+<tr><td>对比度判定 = WCAG 2.1 严格数学，库内唯一实现在 ElementTheme</td><td>各组件基类 protected 委托</td></tr>
+<tr><td>ensureContrast 纯函数 → memo 合法</td><td>值键缓存，128 LRU</td></tr>
+<tr><td>品牌派生槽 = 公式（light）/ 显式重算（dark）</td><td>BrandTheme Light/Dark 内部类</td></tr>
+<tr><td>getColor(String) ≡ 对应实例 getter</td><td>ElementDarkTheme selfCheck 逐键断言</td></tr>
+<tr><td>隐藏字段仍参与全量校验</td><td>AstFormDialog 分步向导回归钉</td></tr>
+<tr><td>绘制期 AA 断言</td><td>assertContrast 遍布 paint 路径</td></tr>
+</table>
+<h2>7. 小结</h2>
+<p>主题系统的核心洞察：<strong>把「颜色」变成「颜色的函数」</strong>。主色是自变量，</p>
+<p>派生槽是函数，paint 期的运行时派生是复合函数，AA 断言是这个函数系的</p>
+<p>边界条件检查。品牌主题一行换色的体验，本质是函数复合的自动重算。</p></div>
+<div class="page" id="page_deep-dive_table-internals"><h1>表格内核：AstTable 的四层架构与编辑覆盖层</h1>
+<p>&gt; 本文剖析表格家族（AstTable 门面 2000+ 行 / AstTableCore 内核 6250 行 /</p>
+<p>&gt; AstTableModel 数据模型 1660 行 / AstTableBridgeModel Swing 桥 486 行）。</p>
+<p>&gt; AstTable 是全库最复杂的组件——本文回答「为什么它长这样」。</p>
+<h2>1. 四层职责切分</h2>
+<pre><code>AstTable（门面，public API + 自检）
+  ↓ 唯一数据源
+AstTableModel（数据模型：raw[] 原始序 / view[] 视图序 / 排序·筛选·分页·树扁平化）
+  ↓ Swing 契约
+AstTableBridgeModel (AbstractTableModel：桥视图行序 = view + 展开详情行交错)
+  ↓ 绘制与交互
+AstTableCore（内核：CoreTable(JTable 子类) + 渲染/编辑/滚动/冻结/闪示）</code></pre>
+<p>为什么桥要单独一层：Swing 的 JTable 行号是<strong>线性连续</strong>的，而表格功能里有</p>
+<p>「展开详情行」——详情行可视但不占数据行号。桥把「数据视图 + 展开行交错」</p>
+<p>的复杂度封装在 <code>getRowCount</code>/<code>getValueAt</code>/<code>isExpandedRow(mr)</code> 三个点后面，</p>
+<p>内核其余部分统一面对「桥行号」线性空间。raw ↔ 桥行的映射缓存以</p>
+<p><code>viewGen</code>（结构代数）判定失效——<strong>view 或 expanded 每次改写必自增</strong>，</p>
+<p>映射读时惰性重建（无通知机制，改写点清单在 model javadoc 逐一点名）。</p>
+<h2>2. 编辑覆盖层：不可变底座上的可变补丁</h2>
+<p>AstTable 的数据流是单向不可变风格：<code>setRows</code> 整表替换 <code>raw</code>（防御拷贝），</p>
+<p>而单元格编辑<strong>不写模型</strong>——写入 <code>editOverlay</code>（HashMap&lt;Long, Object&gt;，</p>
+<p>键 = <code>(long) rawRow &lt;&lt; 16 | leafCol</code>）：</p>
+<pre><code>实效值 cellValueAt(br, col) = editOverlay[key]  ??  bridge.getValueAt(br, col)</code></pre>
+<p>这个设计一举解决了四个问题：</p>
+<p>1. <strong>撤销/重做</strong>：undo 单元记录 (键, old, new)，undo 时 old==模型原值的格</p>
+<p>   直接 <code>overlay.remove</code>（回到未编辑态），否则 put 回旧值——撤销栈与覆盖层</p>
+<p>   同构，无第二份状态</p>
+<p>2. <strong>脏行语义</strong>：<code>dirtyRawRows</code> 与覆盖层同生命周期（setRows/批量提交/丢弃</p>
+<p>   时清）；<code>commitDirtyRows</code> 遍历脏格升序回调 CellEditListener 供消费方</p>
+<p>   持久化</p>
+<p>3. <strong>粘贴事务</strong>：Ctrl+V 的 TSV 矩阵先逐格 <code>convertEditorValue</code> 校验，</p>
+<p>   <strong>全部成功才写</strong> overlay（任一失败整批拒绝，无半写状态）</p>
+<p>4. <strong>查询一致性</strong>：findRow/findRows 的「实效值」口径与 getValueAt 同一</p>
+<p>   函数——编辑后查询自动跟随（批一 selfCheck 钉）</p>
+<p>键空间 16 位列宽是刻意的：<code>(long) raw &lt;&lt; 16 | leafCol</code> 使单元格键可以</p>
+<p>与撤销键、墨色/底色覆盖层键<strong>完全同源</strong>（批三墨色族直接复用 cellBgKey）。</p>
+<h2>3. 视图序与全量序：分页切片的正确基准</h2>
+<p><code>AstTableModel.view[]</code> 是筛选 → 排序 → <strong>分页切片</strong>后的行号数组——这是</p>
+<p>渲染序，也是 <code>rawRowOf(viewIdx)</code> 的语义。坑在批二：scrollToRow 需要</p>
+<p>「目标行在第几页」，而 view 已被切片，<strong>不可反推全量序</strong>。</p>
+<p>修复：rebuildView 在切片前留档 <code>fullView</code>（筛选+排序后、切片前的序）+</p>
+<p><code>fullViewIndexOf(raw)</code>。教训浓缩成一条规则：**当一个数组被多级变换</p>
+<p>（筛选→排序→切片）逐级改写时，任何需要「回溯前级」的功能都必须在前级</p>
+<p>落点留档**，否则只能整链重放。</p>
+<h2>4. 行底决策链与单行 memo</h2>
+<p>渲染热路径每格要问「这个格的底色/墨色是什么」。决策链（批一收敛为</p>
+<p><code>plainRowBase</code> 单点）：</p>
+<pre><code>格自定义色（renderer 不透明化）      ← 批一，最高
+  ▼ 行绘制层：
+自定义行色 &gt; Status 色斑 &gt; 斑马纹 &gt; fillBlank
+  ▼ 叠加（较高层）：
+选中色 &gt; hover 淡染 &gt; 闪示渐隐（N2-2 行变更提示）</code></pre>
+<p>性能关键在 memo：<code>rowBackground(viewRow)</code> 的键是</p>
+<p><code>(viewRow, selected, hover)</code> 三元组，命中直接返回缓存的 bg/ink/effBg</p>
+<p>三值；失效走 <code>invalidateRowColorMemo()</code>（refresh/applyFilter/setStripe/</p>
+<p>setHighlightOnHover 全覆盖）。**批三的墨色族与自定义行色都选择「写时</p>
+<p>invalidate」而非「把键扩展进 memo」**——键扩展会让每格比较变宽，写时</p>
+<p>失效只在写路径付出代价。</p>
+<h2>5. 竞态案例：12 处直取断言的根除</h2>
+<p>AstCrudPage selfCheck 在满载下偶发红（AstCrudPage.java 固定墙钟窗</p>
+<p>sleep(300/400) 断言），并发 4 实例压测 8/12 红。jstack 定位两层根因：</p>
+<p>1. <strong>断言竞态</strong>：<code>setCurrentPage(2)</code> 后直取 <code>getValueAt(0,0)</code>——分页计数</p>
+<p>   先于表格行回填落地，瞬时空表态 <code>bridgeRowOfDataRow</code> 抛 IOOBE。</p>
+<p>   修复：12 处直取断言改 <code>awaitCell</code>/<code>awaitRowsMin</code> 轮询门（上限 4s）</p>
+<p>2. <strong>JVM 挂起放大器</strong>：断言红时通知弹层未关 → AWT 非守护线程不退 →</p>
+<p>   全量跑 120s 超时红。修复：失败路径终局全窗清扫（main catch 块 +</p>
+<p>   selfCheck 尾部双兜底）</p>
+<p>修后同压 12/12 绿。方法论沉淀：**时序敏感断言一律「轮询条件」而非</p>
+<p>「固定 sleep」**——固定窗在负载下必然漏窗，且失败时会留下悬挂的 UI</p>
+<p>资源放大故障。</p>
+<h2>6. 树模式与详情行：两种「行」的互斥</h2>
+<p>树模式（DFS 扁平化 + 缩进 + chevron）与 C7 详情行（行下横跨全宽的展开</p>
+<p>面板）是两套「行膨胀」机制，spec §5 裁定互斥：树模式下详情行语义整体</p>
+<p>让位（渲染路径直分：<code>bridge.isExpandedRow(mr)</code> 的行全列空白 + CoreTable</p>
+<p>.paintExpandDetails 全宽绘制）。互斥的理由不是实现难度，而是语义冲突：</p>
+<p>树节点的「展开」已被 chevron 占用，同一交互不能再承载详情。</p>
+<h2>7. 冻结列：视觉覆盖层 + 事件命中重定向</h2>
+<p>Fixed.LEFT/RIGHT 列水平滚动时钉在视口边缘。实现不是拆表，而是：</p>
+<p>冻结集合 = 按叶子序的<strong>最大连续前缀/后缀</strong>（与边缘被隔开的冻结列不生效</p>
+<p>——最小语义）；绘制走冻结覆盖层带（覆盖滚动内容）；命中测试按覆盖带</p>
+<p>平移重定向。T3 的关键修正是横向滚动只重绘可见矩形、冻结带恒重绘</p>
+<p>（<code>visualRect</code> 视觉口径）。</p>
+<h2>8. 不变式清单</h2>
+<table class="md-table">
+<tr><th>不变式</th><th>锚</th></tr>
+<tr><td>实效值 = 覆盖层优先，与 getValueAt/findRow 同口径</td><td>cellValueAt 单点</td></tr>
+<tr><td>view 改写必自增 viewGen；映射读时惰性重建</td><td>model javadoc 改写点清单</td></tr>
+<tr><td>粘贴事务：全部转换成功才写</td><td>P3-T2 路径</td></tr>
+<tr><td>undo 恢复到模型原值 = overlay.remove</td><td>recordUndo/undo</td></tr>
+<tr><td>时序断言 = 轮询条件（禁固定 sleep）</td><td>awaitCell/awaitRowsMin</td></tr>
+<tr><td>墨色族不自动派生（消费方选墨自保对比度）</td><td>批三 javadoc + AA 断言范围</td></tr>
+<tr><td>树模式与详情行互斥</td><td>spec §5 / 渲染直分</td></tr>
+<tr><td>冻结列 = 连续前缀/后缀最小语义</td><td>冻结集合构造</td></tr>
+</table>
+<h2>9. 小结</h2>
+<p>AstTable 的复杂度控制靠三层手段：<strong>键空间复用</strong>（单元格键三处同源）、</p>
+<p><strong>覆盖层模式</strong>（编辑/着色都是不可变底座上的补丁，撤销与查询因此同构）、</p>
+<p><strong>代数失效</strong>（viewGen 让映射缓存无需通知机制）。四层切分的边界在</p>
+<p>「谁拥有行号语义」：model 拥有 raw/view，bridge 拥有桥行，core 拥有</p>
+<p>Swing 视图行——跨层行号转换只经显式转换函数，没有隐式约定。</p></div>
 <div class="page" id="page_deep-dive_chart-engine"><h1>图表引擎</h1>
 <h2>绘制管线</h2>
 <pre><code>AstChart.paintComponent(g)
@@ -1167,28 +1486,63 @@ private static final WeakListenerList&lt;LocaleChangeListener&gt; localeListener
 // 基类默认钩 revalidate + repaint
 // → paint 期取文案的组件白得刷新
 // → 构造期缓存文案的组合件重写 onLocaleUpdated() 重建</code></pre></div>
-<div class="page" id="page_deep-dive_performance"><h1>性能优化</h1>
-<h2>基准数据</h2>
+<div class="page" id="page_deep-dive_performance"><h1>性能工程：分配归零、memo 体系与可复核基准</h1>
+<p>&gt; 本文汇总全库的性能工程实践。Swing 性能问题的表现形式几乎总是「paint 热</p>
+<p>&gt; 路径上的分配与重算」，因此这里的手段有高度一致性：**把每帧不变的东西</p>
+<p>&gt; 算一次存起来，把每帧必变的东西压到 O(1)**。所有结论有 bench（tools/</p>
+<p>&gt; benchmarks/ 五份 JSON 基线）或 selfCheck 计数断言背书。</p>
+<h2>1. 三级缓存体系</h2>
+<h3>1.1 ensureContrastMemo：值键 LRU（全局）</h3>
+<p>paint 期最广热点是对比度派生迭代（最坏 40 步 × 每步 Math.pow）。缓存键</p>
+<p>是<strong>值编码</strong>而非 Color 引用（ARGB 位模式 + 阈值位模式）——引用键在合成</p>
+<p>参照面每帧新建实例的场合永不命中。LRU 128：双主题 × 语义色 × 参照面 ×</p>
+<p>阈值的组合是有限小集，满载 &lt; 6KB。（详见《主题公式》§2.3）</p>
+<h3>1.2 行级单行 memo（AstTableCore）</h3>
+<p><code>rowBackground(viewRow)</code> 键 = (viewRow, selected, hover) 三元组，命中</p>
+<p>一次返回 bg / ink / effBg 三个派生值；<code>invalidateRowColorMemo()</code> 在</p>
+<p>refresh/filter/setStripe/自定义色写入等结构变化点显式失效。**批三墨色</p>
+<p>族与自定义行色都选「写时失效」而非「扩键」**：每格三键比较已是最小，</p>
+<p>新维度走写路径失效更便宜。</p>
+<h3>1.3 离屏缓存面（图表族）</h3>
+<p>背景网格 / 轴 / 类目带等静态图元进入离屏缓存面，键失效才重绘（AstChart</p>
+<p>分层渲染注释）。配合 N2-2 行闪示的「闪示集 + 渐隐系数」——只闪过的行</p>
+<p>参与重绘，静态内容不被连带。</p>
+<h2>2. 分配归零案例</h2>
 <table class="md-table">
-<tr><th>场景</th><th>指标</th></tr>
-<tr><td>Table 10 万行</td><td>~1.3ms/帧</td></tr>
-<tr><td>Select 万级选项（窗口化）</td><td>组件数 ≤ 12（恒定）</td></tr>
-<tr><td>仪表盘 8 图同屏</td><td>全库分层缓存</td></tr>
-<tr><td>动画空闲 CPU</td><td>0%（时钟自动停止）</td></tr>
+<tr><th>案例</th><th>手段</th><th>效果</th></tr>
+<tr><td>共享 cell renderer</td><td>每格 new DefaultTableCellRenderer → 共享单例（30 行×12 列 ≈ 360 分配/帧归零）</td><td>AstTableCore:181 注释实证</td></tr>
+<tr><td>树缩进 Border 按深度共享</td><td><code>TREE_CELL_BORDERS[depth]</code> 惰性扩长</td><td>逐帧零分配</td></tr>
+<tr><td>动画通道惰性注册</td><td>perf2-lazy：未交互组件零通道（AstCheckbox 构造 3 通道，首次 setSelected 补第 4）</td><td>selfCheck 逐字钉</td></tr>
+<tr><td>Timer 合并</td><td>coalesce=true + nanoTime 相位（详见《动画引擎》§2）</td><td>拥堵时 EDT 回调 6→1</td></tr>
+<tr><td>增量 append</td><td>ChartData.append 经 Series 包私有尾部追加（免每系列 new double[N+1] 全量重建）</td><td>O(N)→O(1)</td></tr>
 </table>
-<h2>关键优化</h2>
-<h3>1. 图表分层渲染</h3>
-<p>静态几何（轴线/网格）缓存到离屏面，帧间 blit。动态（数据/文字/hover）直绘。</p>
-<h3>2. Select 窗口化</h3>
-<p>只实例化视口内 ±1 行的 OptionRow——万级选项组件数恒定 ≤ 12。</p>
-<h3>3. 行颜色 memo</h3>
-<p>AstTableCore 渲染热路径的行底色按（行号，选中态，hover 态）缓存，同行多格命中复用。</p>
-<h3>4. 动画空闲归零</h3>
-<p>AnimationClock 无活跃 Animator 时自动 stop——桌面静止时零 CPU。</p>
-<h3>5. ColorPicker SV 缓存</h3>
-<p>SV 面板按 hue 缓存为 BufferedImage（仅 hue 变化时重建），拖动时 drawImage 而非逐像素。</p>
-<h2>性能基线 CI</h2>
-<p><code>perf-baseline.yml</code> 每日定时跑基准，超 2× 阈值告警。</p></div>
+<p>方法论：<strong>分配归零的顺序永远是「先测量确认热点，再消灭分配点」</strong>——</p>
+<p>ensureContrast 的 Math.pow 热点、360 个 renderer 垃圾，都是先有证据</p>
+<p>（注释里的算式）才有修复。</p>
+<h2>3. 基准与告警</h2>
+<p><code>tools/benchmarks/</code> 五份 JSON 基线（benchmark-ui-large / large /</p>
+<p>memory-probe 等）。CI 侧 <code>perf-baseline.yml</code> 定时跑 UiLargeBench +</p>
+<p>BenchRunner --large，与基线比对<strong>超 2× 阈值告警</strong>（非硬失败——runner</p>
+<p>性能有波动，阈值收紧是后续选项）。基线入库 = 性能回归与代码回归同门禁。</p>
+<h2>4. 已知边界（诚实清单）</h2>
+<ul>
+<li><code>Animator.setAnimationsEnabled(false)</code> 对运行中的过渡不是即时打断</li>
+</ul>
+<p>  （tick 门控仅覆盖循环模式）——框架级共性，收口点在 AnimationClock</p>
+<ul>
+<li>Timer 频率 10ms 是 EDT 友好与流畅度的折中；60fps 追帧不是目标</li>
+</ul>
+<p>  （桌面工具场景 30-60ms 帧间隔已流畅）</p>
+<ul>
+<li>ensureContrastMemo 是进程级缓存，多主题高频热切的极端场景未做分主题</li>
+</ul>
+<p>  隔离（LRU 淘汰自然覆盖）</p>
+<h2>5. 性能审查的固定清单</h2>
+<p>1. paint 路径有分配吗？（new Color / new 对象 / 装箱）</p>
+<p>2. 有每帧重算的纯函数吗？（→ memo，键是「值」不是「引用」）</p>
+<p>3. 循环动画有出层停表吗？（→ removeNotify 纪律）</p>
+<p>4. 新增覆盖层有失效点吗？（→ 写时 invalidate）</p>
+<p>5. 结论有 bench/计数断言吗？（→ 没有证据的优化是猜测）</p></div>
 <div class="page" id="page_community_adr"><h1>架构决策记录（ADR）</h1>
 <p>从 <a href="../decision-log.md">decision-log.md</a> 提取的 25 条决策分类摘要。</p>
 <h2>生命周期</h2>
