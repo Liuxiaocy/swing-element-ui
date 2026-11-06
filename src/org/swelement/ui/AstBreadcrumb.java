@@ -299,12 +299,15 @@ public class AstBreadcrumb extends AstAbstractComponent {
             FontMetrics segFm = g2.getFontMetrics(segFont);
             String clipped = clip(segFm, label, maxItemW);
             g2.setColor(textColor);
-            // 功能④（2026-11-07）：项前置图标（有图标时文字右移图标宽 + 间距）
+            // 功能④（2026-11-07）：项前置图标（有图标时文字右移图标宽 + 间距）。
+            // paintIcon 画在 (0,0)..(size,size)——先 translate 到项内位置再画
             int itemX = x + ITEM_PAD;
             AstIcon.Type bic = iconFlags.get(i);
             if (bic != null) {
-                AstIcon.paintIcon(g2, bic, textColor, itemIconSize(), itemX,
-                        (ROW_H - itemIconSize()) / 2);
+                Graphics2D ig = (Graphics2D) g2.create();
+                ig.translate(itemX, (ROW_H - itemIconSize()) / 2);
+                AstIcon.paintIcon(ig, bic, textColor, itemIconSize(), 0f);
+                ig.dispose();
                 itemX += itemIconSize() + theme().getSpaceXs();
             }
             g2.drawString(clipped, itemX, y);

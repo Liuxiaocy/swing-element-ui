@@ -1025,13 +1025,16 @@ public class AstMenu extends AstInteractiveComponent {
                 g2.setFont(mainFont);
                 // 行内边距 = element 档（语义层：组件内边距基准，→ md 档；T3 间距 token 化；
                 // 原 16 与 token 本就一致，零视觉变化）
-                // 2026-11-07 功能④：项前置图标（有图标时文字右移图标宽 + 间距）
+                // 2026-11-07 功能④：项前置图标（有图标时文字右移图标宽 + 间距）。
+                // paintIcon 画在 (0,0)..(size)——先 translate 到行内位置再画
                 int textX = theme().getSpaceElement();
                 if (en.icon != null) {
                     int isz = ROW_H - theme().getSpaceMd();   // 图标尺寸随行高（上下留 sm）
-                    AstIcon.paintIcon(g2, en.icon,
-                            i == active ? activeInk() : theme().getTextRegular(),
-                            isz, textX, y + (ROW_H - isz) / 2);
+                    Graphics2D ig = (Graphics2D) g2.create();
+                    ig.translate(textX, y + (ROW_H - isz) / 2);
+                    AstIcon.paintIcon(ig, en.icon,
+                            i == active ? activeInk() : theme().getTextRegular(), isz, 0f);
+                    ig.dispose();
                     textX += isz + theme().getSpaceSm();
                 }
                 g2.drawString(en.label, textX, y + (ROW_H - fm.getHeight()) / 2f + fm.getAscent());
@@ -1090,9 +1093,11 @@ public class AstMenu extends AstInteractiveComponent {
                 int textXh = x + theme().getSpaceElement();
                 if (en.icon != null) {
                     int isz = HEADER_H - theme().getSpaceMd();
-                    AstIcon.paintIcon(g2, en.icon,
-                            i == active ? activeInk() : theme().getTextRegular(),
-                            isz, textXh, (HEADER_H - isz) / 2);
+                    Graphics2D ig = (Graphics2D) g2.create();
+                    ig.translate(textXh, (HEADER_H - isz) / 2);
+                    AstIcon.paintIcon(ig, en.icon,
+                            i == active ? activeInk() : theme().getTextRegular(), isz, 0f);
+                    ig.dispose();
                     textXh += isz + theme().getSpaceSm();
                 }
                 g2.drawString(en.label, textXh, (HEADER_H - fm.getHeight()) / 2f + fm.getAscent());

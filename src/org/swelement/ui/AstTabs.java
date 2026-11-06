@@ -665,13 +665,18 @@ public class AstTabs extends AstAbstractComponent {
             }
             g2.setColor(label);
             assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstTabs unselected text on fillBlank");
-            // 功能④（2026-11-07）：标签图标画在标题前，文字右移图标宽+间距（两模式同律）
+            // 功能④（2026-11-07）：标签图标画在标题前，文字右移图标宽+间距（两模式同律）。
+            // 横向模式 x 基准 = xs[i]；纵向 = 0。paintIcon 画在 (0,0)..(size)——先 translate
             int tx = TAB_PAD_X;
             AstIcon.Type tic = iconFlags.get(i);
             if (tic != null) {
-                AstIcon.paintIcon(g2, tic, label, tabIconSize(), tx,
-                        (mode == MODE_VERTICAL ? i * ROW_H + (ROW_H - tabIconSize()) / 2
-                                : (HEADER_H - tabIconSize()) / 2));
+                int iconBaseX = (mode == MODE_VERTICAL ? 0 : xs[i]) + tx;
+                int iconY = (mode == MODE_VERTICAL ? i * ROW_H + (ROW_H - tabIconSize()) / 2
+                        : (HEADER_H - tabIconSize()) / 2);
+                Graphics2D ig = (Graphics2D) g2.create();
+                ig.translate(iconBaseX, iconY);
+                AstIcon.paintIcon(ig, tic, label, tabIconSize(), 0f);
+                ig.dispose();
                 tx += tabIconSize() + theme().getSpaceSm();
             }
             if (mode == MODE_VERTICAL) {
