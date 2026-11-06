@@ -30,7 +30,7 @@ Agent 路线：      读组件清单（JSON）→ 生成页面 Schema → 渲染
 
 ---
 
-## 13.2 六个 Agent 工具
+## 13.2 六个 CLI Agent 工具（MCP 侧映射为 9 工具，见 13.5）
 
 ### ① CatalogTool——组件清单
 
@@ -48,6 +48,8 @@ Agent 通过它知道**有哪些组件、文档在哪、selfCheck 怎么跑**。
 ```bash
 java -cp out org.swelement.agent.UiRenderTool org.swelement.ui.AstButton --theme dark --scale 2
 # 输出 PNG 截图到临时目录 + 组件树快照 JSON
+java -cp out org.swelement.agent.UiRenderTool --example AstChatList
+# L3：渲染 Showcase 真实示例面板（业务级排版；必选构造参数组件走此路）
 ```
 
 Agent 通过它**看到**组件长什么样（不用人眼）。
@@ -73,7 +75,8 @@ Agent 重构前先查**哪些组件会受影响**。
 ### ⑤ ThemeTool——主题 token
 
 ```bash
-java -cp out org.swelement.agent.ThemeTool --list
+java -cp out org.swelement.agent.ThemeTool --tokens dark
+java -cp out org.swelement.agent.ThemeTool --tokens org.myapp.MyTheme   # 自定义主题 FQCN（A1/A4）
 java -cp out org.swelement.agent.ThemeTool --contrast #409EFF #FFFFFF
 # 输出 {ratio:2.78, aa:false}
 ```
@@ -202,21 +205,42 @@ java -cp out org.swelement.agent.SchemaRunner device-page.json
 
 ## 13.5 MCP Server 对接
 
-项目内置 stdio MCP Server（Model Context Protocol），可直接接入支持 MCP 的 AI 工具：
+项目内置 stdio MCP Server（Model Context Protocol），可直接接入支持 MCP 的 AI 工具。
+Server 主类是 `org.swelement.mcp.McpServer`（mcp-server 子工程，编译产物在
+`mcp-server\classes`），**须在仓库根启动**（components.json 按 cwd 相对解析）：
 
 ```json
-// Claude Desktop / 其他 MCP 客户端配置
+// ZCode / Claude Desktop 等 MCP 客户端配置（cwd 指向仓库根）
 {
   "mcpServers": {
     "swing-element-ui": {
       "command": "java",
-      "args": ["-cp", "out", "org.swelement.agent.McpServer"]
+      "args": ["-cp", "out;mcp-server\\classes", "org.swelement.mcp.McpServer"],
+      "cwd": "D:/code/swing-element-ui"
     }
   }
 }
 ```
 
-接入后 AI 自动获得 7 个工具调用能力。
+接入后 AI 自动获得 **9 个工具**：
+
+| 工具 | 能力 | 备注 |
+|---|---|---|
+| `list_components` / `show_component` | 组件目录查询（139 组件） | 可按 layer 过滤 |
+| `theme_tokens` | 导出主题 tokens（Figma 格式） | **支持自定义主题 FQCN**（如 `com.myapp.HubTheme`） |
+| `contrast` | WCAG AA 对比度预检 | 选色第一道门 |
+| `render` / `example` | 离屏渲染组件 / Showcase 示例面板 | PNG + 组件树快照 |
+| `verify` | 子进程跑单组件 selfCheck | `{ok, failures[]}` 结构化回喂 |
+| `page_preview` | PageSchema 校验 + 离屏整页 PNG | 非法 schema failures 逐行回喂 |
+| `impact` | import 静态影响面反查 | 重构前查「砸到谁」 |
+
+**消费自定义主题**（A4）：消费方主题类不在 server classpath 上时，经 env 注入类路径：
+
+```json
+"env": { "SWING_ELEMENT_EXTRA_CP": "D:/code/my-app/out" }
+```
+
+注入后 `theme_tokens(theme="org.myapp.HubTheme")` / `render(target="button", theme="org.myapp.HubTheme")` 直接可用（CLI 等价：`-Dswing.element.extra.cp=…`）。
 
 ---
 

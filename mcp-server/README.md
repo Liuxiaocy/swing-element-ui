@@ -72,6 +72,10 @@ Claude Desktop（无 `cwd` 字段，用 `cmd /c` 先落仓库根）：
 }
 ```
 
+Claude Desktop 无 `cwd` 也无 `env` 字段——自定义主题类路径注入用 JVM 参数等价形式：
+`args` 中 `java` 后追加 `-Dswing.element.extra.cp=D:\code\my-app\out`（与下方 A4 节的
+`SWING_ELEMENT_EXTRA_CP` 环境变量同通道）。
+
 ### 消费方自定义主题预览（A4）
 
 `theme_tokens` / `render` / `example` 的 `theme` 参数支持自定义主题 FQCN（公共无参构造、实现 Theme）——但消费方主题类不在 server 启动 classpath 上时，须经环境变量注入消费方类路径（目录或 jar，多条 `;` 分隔）：
