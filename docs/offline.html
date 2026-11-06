@@ -495,6 +495,36 @@ if (errs.isEmpty()) {
     // 渲染表单
 }
 // else 把 errs 回喂给 LLM 让它自纠</code></pre>
+<h2>输入族与选项增补（2026-11 三批）</h2>
+<p><strong>AstInput / AstTextArea 功能三件</strong>（批二/批三）：</p>
+<pre><code>import org.swelement.ui.AstInput;
+import java.util.function.Consumer;
+
+AstInput input = new AstInput("用户名");
+Consumer&lt;String&gt; onChange = v -&gt; System.out.println("输入: " + v);   // 持有引用（弱引用防泄漏）
+input.addChangeListener(onChange);       // 任何文本变化（键入或程序 setText）
+input.setValidator(s -&gt; s.isEmpty() ? "不能为空" : null);            // 失焦校验；红时改字即时复验消红
+if (!input.validateNow()) {              // 程序即时校验（false 时 getValidationError() 带消息）
+    System.out.println(input.getValidationError());
+}
+input.setInputFilter(Character::isDigit); // 批三：键入粒度拦截（只放行数字；粘贴归 validator）</code></pre>
+<p><strong>AstForm 字段动态显隐/禁用</strong>（批二）——<code>setFieldVisible</code> 为纯视觉（<strong>隐藏字段仍参与全量校验</strong>，分步表单依赖此语义）：</p>
+<pre><code>import org.swelement.ui.AstForm;
+
+AstForm form = new AstForm();
+javax.swing.JTextField other = new javax.swing.JTextField();
+form.addField("其他原因", other, new AstForm.RequiredRule());
+form.setFieldVisible("其他原因", false);   // 隐藏（联动：选"其他"时再 true）
+form.setFieldEnabled("其他原因", false);   // 禁用（只读展示，仍校验）</code></pre>
+<p><strong>AstSelect 选项动态管理</strong>（批二/批三）：</p>
+<pre><code>import org.swelement.ui.AstSelect;
+
+AstSelect select = new AstSelect(false, false);
+select.addOption(new AstSelect.Option("甲", "a"));
+select.removeOption("a");                  // 删除已选项：选中态同失并广播
+select.setOptionDisabled("a", true);       // 灰显不可点（已选中态保留）
+AstSelect.Option hit = select.findOption("甲");   // 按显示文本查</code></pre>
+<p>---</p>
 <p>---</p>
 <h2>下一章</h2>
 <p>→ <a href="05-data-table.md">第 5 章：表格与数据</a></p></div>
@@ -534,6 +564,33 @@ tree.setChildLoader((node, callback) -&gt; {
 page.setDataLoader((p, size, filter) -&gt; dao.page(p, size, filter));
 page.onCreate(() -&gt; showCreateDialog());
 page.setRowEditor((table, row) -&gt; showEditDialog(row));</code></pre>
+<h2>功能 API 速查（2026-11 三批增补）</h2>
+<p>批一~批三为 AstTable 补齐了查询 / 着色 / 事件 / 定位四类功能方法：</p>
+<table class="md-table">
+<tr><th>能力</th><th>API</th><th>说明</th></tr>
+<tr><td>值查行</td><td><code>findRow(col, value)</code> / <code>findRows(col, value)</code></td><td>实效值 equals 匹配（含编辑覆盖层），返回<strong>原始行号</strong>（跨排序/过滤稳定）；无匹配 -1 / 空数组</td></tr>
+<tr><td>格/行底色</td><td><code>setCellBackground(row, col, Color)</code> / <code>setRowBackground(row, Color)</code></td><td>优先级 <strong>格色 &gt; 行色 &gt; 行状态 &gt; 斑马纹</strong>（显式调用压过语义状态）；null 清除；配套 get/clear</td></tr>
+<tr><td>格/行墨色</td><td><code>setCellForeground(row, col, Color)</code> / <code>setRowForeground(row, Color)</code></td><td>优先级 格墨 &gt; 行墨 &gt; 主题墨；消费方选墨须自保对比度</td></tr>
+<tr><td>编辑事件</td><td><code>addCellEditListener(l)</code></td><td>任意格编辑提交回调 <code>(rawRow, col, old, new)</code>（含批量提交脏行路径）</td></tr>
+<tr><td>列值事件</td><td><code>addColumnValueListener(col, (o,n) -&gt; …)</code></td><td>「某列值一变就触发」的便捷口</td></tr>
+<tr><td>滚动定位</td><td><code>scrollToRow(rawRow)</code></td><td>分页自动翻页 + 滚动 + 行闪示；被筛选隐藏时 no-op</td></tr>
+<tr><td>动态列宽</td><td><code>setColumnWidth(title, px)</code></td><td>Swing 列模型即时生效（&lt;40 钳最小宽）</td></tr>
+</table>
+<pre><code>import org.swelement.ui.AstTable;
+import org.swelement.ui.AstTableColumn;
+import java.awt.Color;
+
+AstTable table = new AstTable(new AstTableColumn[]{
+        new AstTableColumn("状态", 100), new AstTableColumn("数值", 100)});
+table.setRows(java.util.Arrays.asList(
+        new Object[]{"RUN", 1}, new Object[]{"IDLE", 2}));
+
+int idleRow = table.findRow(0, "IDLE");                    // 1（原始行号，排序后仍稳定）
+table.setRowBackground(idleRow, new Color(0xFD, 0xE7, 0xD9));
+table.setColumnValueListener(1, (oldVal, newVal) -&gt;        // 数值列一变就触发
+        System.out.println(oldVal + " -&gt; " + newVal));
+table.scrollToRow(0);                                       // 定位回首行（含翻页）</code></pre>
+<p>---</p>
 <p>---</p>
 <h2>下一章</h2>
 <p>→ <a href="06-chart-system.md">第 6 章：图表系统</a></p></div>
@@ -570,6 +627,22 @@ AstCandlestickChart kline = new AstCandlestickChart();
 kline.setCandleData(candles);</code></pre>
 <h2>6.4 导出</h2>
 <pre><code>ChartExportUtil.writePNG(chart, file, 2, null);   // 2× 分辨率 PNG</code></pre>
+<h2>交互增补（2026-11 批二/批三）</h2>
+<pre><code>import org.swelement.ui.AstChart;
+import org.swelement.ui.AstLineChart;
+import org.swelement.chart.ChartData;
+import org.swelement.chart.Series;
+import java.util.Arrays;
+
+ChartData data = new ChartData(Arrays.asList("t0", "t1"));
+data.addSeries(new Series("S1", 1.0, 2.0));
+AstLineChart chart = new AstLineChart(data);
+
+chart.setSeriesVisible(0, false);          // 系列显隐（图例点击切换本就内置——此为程序口）
+chart.setTooltipFormatter(h -&gt;             // tooltip 数据行定制（单位附加/格式化）
+        Arrays.asList(new AstChart.TipRow(java.awt.Color.RED, "定制", "9")));
+chart.appendData("t2", 3.5);               // 实时流追加（ChartData.append 门面，超窗裁剪内置）</code></pre>
+<p>---</p>
 <p>---</p>
 <h2>下一章</h2>
 <p>→ <a href="07-business.md">第 7 章：聚合业务件</a></p></div>
@@ -680,6 +753,59 @@ AstBindings.disaggregate(fields, snapshot);</code></pre>
 <h2>9.4 无头报表</h2>
 <pre><code>ReportExporter.exportPNG(crudPage, new File("daily.png"), 2);
 // 深布局 + 滚动面板展开 + 高分辨率 PNG</code></pre>
+<h2>9.5 AI 组件族（1.11.0）</h2>
+<p>桌面应用接入本地 AI（llama.cpp 等）的四个高频件：</p>
+<pre><code>import org.swelement.ui.AstTypewriter;
+import org.swelement.ui.AstMarkdown;
+import org.swelement.ui.AstChatList;
+import org.swelement.ui.AstModelStatus;
+
+// 流式打字机：LLM 逐 token 上屏（任意线程可调 append）
+AstTypewriter tw = new AstTypewriter();
+tw.append("你"); tw.append("好"); tw.complete();          // complete 停光标
+
+// markdown 渲染：AI 输出几乎都是 markdown
+AstMarkdown md = new AstMarkdown();
+md.setMarkdown("## 标题
+- 列表
+- **粗体**");
+
+// chat 气泡列表：流式期间纯文本即时上屏，endStreaming 一次终渲 markdown
+AstChatList chat = new AstChatList();
+chat.addMessage(AstChatList.Role.USER, "解释一下");
+chat.beginStreaming();
+chat.appendStreaming("因为");       // 工作线程直调（EDT 内部落位）
+chat.endStreaming();
+
+// 推理状态指示器：THINKING → STREAMING → DONE
+AstModelStatus st = new AstModelStatus();
+st.setState(AstModelStatus.State.THINKING);
+st.setState(AstModelStatus.State.STREAMING);
+st.updateTokens(128);               // 自动算 tok/s 与耗时
+st.setState(AstModelStatus.State.DONE);</code></pre>
+<h2>9.6 弹层与杂项增补（2026-11 各批）</h2>
+<p><strong>模态内弹层不再被遮挡</strong>（2026-11-04 根因修复）：AstDialog/Drawer/MessageBox 内的</p>
+<p>Select 下拉 / DatePicker 日历 / ColorPicker 面板等全部 AnimatedPopup 系弹层自动浮在</p>
+<p>模态卡之上（挂载面模态感知，零调用方代码）。</p>
+<p><strong>基础件功能 API</strong>（批二/批三）：</p>
+<table class="md-table">
+<tr><th>组件</th><th>新 API</th></tr>
+<tr><td>AstCheckbox / AstSwitch</td><td><code>addChangeListener(Consumer&lt;Boolean&gt;)</code>——开关即时联动</td></tr>
+<tr><td>AstTree</td><td><code>findNode(Predicate)</code> / <code>findNodeByUserObject</code> / <code>getNodeByPath("a","ab")</code> / <code>scrollToNode(n)</code> / <code>setNodeColor(n, color)</code> / <code>checkAll()</code> / <code>uncheckAll()</code></td></tr>
+<tr><td>AstCollapse</td><td><code>expandAll()</code> / <code>collapseAll()</code></td></tr>
+<tr><td>AstNotification</td><td><code>dismissAll()</code>——一键清全部通知卡</td></tr>
+<tr><td>AstTabs</td><td><code>setTabEnabled(i, b)</code>——灰显禁点</td></tr>
+<tr><td>AstDescriptions</td><td><code>setValue(label, value)</code>——单字段热更免重建</td></tr>
+<tr><td>AstIcon</td><td>112 型（AI/Agent 组 10 型 + 通用补充 15 型）；任意型 <code>setSpinEnabled(true)</code> 旋转 / <code>setPulseEnabled(true)</code> 呼吸</td></tr>
+</table>
+<pre><code>import org.swelement.ui.AstSwitch;
+import java.util.function.Consumer;
+
+AstSwitch sw = new AstSwitch();
+Consumer&lt;Boolean&gt; on = v -&gt; System.out.println("开关=" + v);   // 持有引用（弱引用）
+sw.addChangeListener(on);
+sw.setSelected(true);</code></pre>
+<p>---</p>
 <p>---</p>
 <h2>下一章</h2>
 <p>→ <a href="10-custom-component.md">第 10 章：🔧 扩展指南</a>——如何造新组件</p></div>
@@ -2619,7 +2745,16 @@ b3.setSelected(true);   // 多个可同时选中</code></pre>
 <tr><th>方法</th><th>说明</th></tr>
 <tr><td><code>void setButtonStyle(boolean on)</code></td><td>启用/关闭按钮样式</td></tr>
 <tr><td><code>boolean isButtonStyle()</code></td><td>是否处于按钮样式</td></tr>
-</table></div>
+<tr><td><code>void addChangeListener(Consumer&lt;Boolean&gt; l)</code></td><td>注册变更监听（B6 反馈补）——任何值变化（用户交互或程序 <code>setSelected</code>/<code>setFormValue</code>）回调新值；弱引用持有（匿名 lambda 请保持外部引用）；EDT 约定同 Swing</td></tr>
+<tr><td><code>void removeChangeListener(Consumer&lt;Boolean&gt; l)</code></td><td>注销变更监听</td></tr>
+</table>
+<pre><code>import org.swelement.ui.AstCheckbox;
+import java.util.function.Consumer;
+
+AstCheckbox cb = new AstCheckbox("自动保存");
+Consumer&lt;Boolean&gt; onChange = v -&gt; System.out.println("开关: " + v);   // 持有引用（弱引用防泄漏）
+cb.addChangeListener(onChange);
+cb.setSelected(true);   // 回调 v=true（交互点击同源触发）</code></pre></div>
 <div class="page" id="page_components_checklistcard"><h1>ChecklistCard 设备点检卡</h1>
 <p>班前 / 周期点检的执行记录面板（批二十九，新场景）：头部信息行（设备/编号/点检人）+</p>
 <p>点检项目表（项目名 + 点检基准 + 周期 + [正常][异常] 互斥改判 + 异常备注）+ 结论区</p>
@@ -4907,7 +5042,7 @@ ColorScale qScale = new QuantileColorScale(
 AstHeatmap qHeatmap = new AstHeatmap(data, qScale);</code></pre>
 <p>自检：<code>java -ea -cp out org.swelement.ui.AstHeatmap</code>（数据模型另见 <code>java -ea -cp out org.swelement.chart.HeatmapData</code>）</p></div>
 <div class="page" id="page_components_icon"><h1>Icon 图标</h1>
-<p>矢量图标组件：87 种自绘线稿图标（线宽随尺寸缩放），实现 <code>javax.swing.Icon</code> 可直接用于 JLabel / JButton 等组件，另提供零实例的静态绘制入口。</p>
+<p>矢量图标组件：112 种自绘线稿图标（线宽随尺寸缩放），实现 <code>javax.swing.Icon</code> 可直接用于 JLabel / JButton 等组件，另提供零实例的静态绘制入口。</p>
 <h2>基本用法</h2>
 <p>用 <code>Type</code> 枚举（推荐）或旧 int 常量构造，默认主题色 16px。</p>
 <pre><code>import org.swelement.ui.AstIcon;
@@ -4954,11 +5089,11 @@ alarm.setPulseEnabled(true);            // 呼吸（向内缩 12%，1.6s 一周�
 <pre><code>java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
         32, 32, java.awt.image.BufferedImage.TYPE_INT_ARGB);
 AstIcon.paintIcon(img.createGraphics(), AstIcon.Type.CHECK, Color.GREEN, 16, 0f);</code></pre>
-<p><code>Type</code> 枚举共 87 个图标，按用途分组：基础操作（CHECK / CLOSE / PLUS / SEARCH / EDIT / DELETE 等）、方向箭头（ARROW_* 实心、CARET_* 细三角、CHEVRON_* / DOUBLE_CHEVRON_* V 形）、状态提示（INFO / SUCCESS / WARNING / ERROR / QUESTION / LOADING 等）、用户交互（USER / EYE / LOCK / BELL 等）、内容媒体（CALENDAR / CLOCK / UPLOAD / DOWNLOAD 等）与 MES 行业组（EQUIPMENT / WAFER / RECIPE / SCAN 等设备、物料、工艺、扫码图标）。旧 int 常量（<code>AstIcon.CHECK</code> 至 <code>AstIcon.EYE_OFF</code> 共 20 个）值等于对应枚举序号，保留向后兼容。</p>
+<p><code>Type</code> 枚举共 112 个图标，按用途分组（2026-11-03 新增 AI/Agent 组 10 个与通用补充组 15 个：ROBOT / BRAIN / SPARKLES / CHAT_AI / TERMINAL / CPU / GRAPH / MICROPHONE / SEND / LIGHTNING；FILE / FOLDER / SAVE / UNDO / REDO / PLAY / PAUSE / ZOOM_IN / ZOOM_OUT / VOLUME / VOLUME_OFF / USER_GROUP / HEART / SHIELD / CODE——新型同样可开 <code>setSpinEnabled</code> 旋转 / <code>setPulseEnabled</code> 呼吸动画）：基础操作（CHECK / CLOSE / PLUS / SEARCH / EDIT / DELETE 等）、方向箭头（ARROW_* 实心、CARET_* 细三角、CHEVRON_* / DOUBLE_CHEVRON_* V 形）、状态提示（INFO / SUCCESS / WARNING / ERROR / QUESTION / LOADING 等）、用户交互（USER / EYE / LOCK / BELL 等）、内容媒体（CALENDAR / CLOCK / UPLOAD / DOWNLOAD 等）与 MES 行业组（EQUIPMENT / WAFER / RECIPE / SCAN 等设备、物料、工艺、扫码图标）。旧 int 常量（<code>AstIcon.CHECK</code> 至 <code>AstIcon.EYE_OFF</code> 共 20 个）值等于对应枚举序号，保留向后兼容。</p>
 <h2>Icon 属性</h2>
 <table class="md-table">
 <tr><th>参数</th><th>说明</th><th>类型</th><th>可选值</th><th>默认值</th></tr>
-<tr><td>type</td><td>图标类型</td><td>Type 枚举（87 种）/ int 常量</td><td>—</td><td>构造参数</td></tr>
+<tr><td>type</td><td>图标类型</td><td>Type 枚举（112 种）/ int 常量</td><td>—</td><td>构造参数</td></tr>
 <tr><td>color</td><td>前景色</td><td>Color</td><td>—</td><td>主题 textRegular</td></tr>
 <tr><td>size</td><td>边长（px）</td><td>int</td><td>12 - 64</td><td>16</td></tr>
 <tr><td>spin</td><td>是否旋转（任意型可开）</td><td>boolean</td><td>—</td><td>false</td></tr>
@@ -8040,7 +8175,16 @@ disabledSwitch.setEnabled(false);</code></pre>
 <tr><th>方法名</th><th>说明</th><th>参数</th><th>返回值</th></tr>
 <tr><td>isSelected</td><td>获取开关状态</td><td>—</td><td>boolean</td></tr>
 <tr><td>setSelected</td><td>设置开关状态</td><td>boolean b</td><td>void</td></tr>
-</table></div>
+<tr><td>addChangeListener</td><td>注册变更监听（B6 反馈补）——任何值变化（交互/拖动或程序 set）回调新值；弱引用（匿名 lambda 请保持外部引用）；EDT 约定同 Swing</td><td>Consumer&lt;Boolean&gt; l</td><td>void</td></tr>
+<tr><td>removeChangeListener</td><td>注销变更监听</td><td>Consumer&lt;Boolean&gt; l</td><td>void</td></tr>
+</table>
+<pre><code>import org.swelement.ui.AstSwitch;
+import java.util.function.Consumer;
+
+AstSwitch sw = new AstSwitch();
+Consumer&lt;Boolean&gt; onChange = v -&gt; System.out.println("开关: " + v);   // 持有引用（弱引用防泄漏）
+sw.addChangeListener(onChange);
+sw.setSelected(true);   // 回调 v=true（含滑块拖动路径）</code></pre></div>
 <div class="page" id="page_components_table"><h1>Table 表格</h1>
 <p>MES 最高频组件：批次表、参数录入表、报表共用的数据网格载体。<code>AstTable</code> 为门面</p>
 <p>（JTable 内核 mac 渲染层 + 表尾合计行），配套 <code>AstTableColumn</code> 列定义与</p>
@@ -8380,6 +8524,35 @@ AstTable table = new AstTable(model);                           // 先登记后�
 <tr><td><code>setSpan(int, int, int, int)</code></td><td>合并单元格（raw 行锚点；rowspan/colspan &lt; 1 抛 IAE；rawRow/leafCol 越界抛 IndexOutOfBoundsException）</td></tr>
 <tr><td><code>setRowStatus(int, Status)</code></td><td>行状态底色（null 抛 IAE）</td></tr>
 </table>
+<h3>功能 API 三族（2026-11-05 批一）</h3>
+<table class="md-table">
+<tr><th>方法</th><th>说明</th></tr>
+<tr><td><code>findRow(int leafCol, Object value)</code></td><td>按值查首个匹配行——实效值（编辑覆盖层优先）equals 匹配，返回<strong>原始行号</strong>（跨排序/过滤稳定）；无匹配 -1；列越界抛 IAE</td></tr>
+<tr><td><code>findRows(int leafCol, Object value)</code></td><td>同上，返回全部命中（升序数组；无命中空数组）</td></tr>
+<tr><td><code>setCellBackground(int raw, int leafCol, Color)</code></td><td>单元格自定义底色（null = 清除该格）；优先级 <strong>格色 &gt; 行色 &gt; 行状态 &gt; 斑马纹</strong>——显式调用压过语义状态；选色须自保文字对比度</td></tr>
+<tr><td><code>clearCellBackground(int, int)</code> / <code>clearAllCellBackgrounds()</code></td><td>清格色（单格 / 全部）</td></tr>
+<tr><td><code>getCellBackground(int, int)</code></td><td>格色读回（未设置 null）</td></tr>
+<tr><td><code>setRowBackground(int raw, Color)</code></td><td>行自定义底色（null = 清除）；整行生效，优先级同上</td></tr>
+<tr><td><code>clearRowBackground(int)</code> / <code>getRowBackground(int)</code></td><td>清行色 / 读回</td></tr>
+<tr><td><code>addCellEditListener(CellEditListener)</code></td><td>单元格编辑事件（<code>cellEdited(rawRow, leafCol, old, new)</code>）——编辑提交与批量提交脏行两路都回调；null 抛 IAE；有 remove 对偶</td></tr>
+<tr><td><code>addColumnValueListener(int leafCol, BiConsumer&lt;old,new&gt;)</code></td><td><strong>列值事件</strong>——该列任何编辑提交时回调 (旧值, 新值)；列越界 / null 抛 IAE；有 remove 对偶</td></tr>
+</table>
+<pre><code>import org.swelement.ui.AstTable;
+import org.swelement.ui.AstTableColumn;
+import java.awt.Color;
+
+AstTable table = new AstTable(new AstTableColumn[]{
+        new AstTableColumn("状态", 100), new AstTableColumn("数值", 100)});
+table.setRows(java.util.Arrays.asList(
+        new Object[]{"RUN", 1}, new Object[]{"IDLE", 2}));
+
+int idleRow = table.findRow(0, "IDLE");            // 1（原始行号，排序后仍稳定）
+table.setRowBackground(idleRow, new Color(0xFD, 0xE7, 0xD9));   // 整行警示底
+table.setCellBackground(0, 1, new Color(0xDD, 0xEE, 0xFF));     // 单格高亮
+
+// 「数值列一变就触发」：
+table.addColumnValueListener(1, (oldVal, newVal) -&gt;
+        System.out.println("数值列变更: " + oldVal + " -&gt; " + newVal));</code></pre>
 <h3>合计行</h3>
 <table class="md-table">
 <tr><th>方法</th><th>说明</th></tr>

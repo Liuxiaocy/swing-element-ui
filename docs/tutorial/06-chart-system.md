@@ -50,6 +50,28 @@ kline.setCandleData(candles);
 ChartExportUtil.writePNG(chart, file, 2, null);   // 2× 分辨率 PNG
 ```
 
+## 交互增补（2026-11 批二/批三）
+
+```java
+import org.swelement.ui.AstChart;
+import org.swelement.ui.AstLineChart;
+import org.swelement.chart.ChartData;
+import org.swelement.chart.Series;
+import java.util.Arrays;
+
+ChartData data = new ChartData(Arrays.asList("t0", "t1"));
+data.addSeries(new Series("S1", 1.0, 2.0));
+AstLineChart chart = new AstLineChart(data);
+
+chart.setSeriesVisible(0, false);          // 系列显隐（图例点击切换本就内置——此为程序口）
+chart.setTooltipFormatter(h ->             // tooltip 数据行定制（单位附加/格式化）
+        Arrays.asList(new AstChart.TipRow(java.awt.Color.RED, "定制", "9")));
+chart.appendData("t2", 3.5);               // 实时流追加（ChartData.append 门面，超窗裁剪内置）
+```
+
+---
+
+
 ---
 
 ## 下一章
