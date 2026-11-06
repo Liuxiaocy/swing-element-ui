@@ -311,7 +311,7 @@ public class AstBreadcrumb extends AstAbstractComponent {
                 itemX += itemIconSize() + theme().getSpaceXs();
             }
             g2.drawString(clipped, itemX, y);
-            // hover 下划线
+            // hover 下划线（功能④修正：起点越过图标区，画在文字下）
             if (isHovered) {
                 int tw = segFm.stringWidth(clipped);
                 int uy = y + 2;
@@ -319,9 +319,12 @@ public class AstBreadcrumb extends AstAbstractComponent {
                 Color under = new Color(primary.getRed(), primary.getGreen(), primary.getBlue(), Math.round(255 * hoverAlpha));
                 g2.setColor(under);
                 g2.setStroke(new BasicStroke(1f));
-                g2.drawLine(x + ITEM_PAD, uy, x + ITEM_PAD + tw, uy);
+                g2.drawLine(itemX, uy, itemX + tw, uy);
             }
-            x += segFm.stringWidth(clipped) + 2 * ITEM_PAD;
+            // 功能④修正（2026-11-07）：x 步进漏计图标宽——图标画在项内但步进只算文字宽，
+            // 下一项/分隔符与文字重合。项实际占宽 = 图标（如有）+ 文字 + 2×ITEM_PAD
+            x += (bic != null ? itemIconSize() + theme().getSpaceXs() : 0)
+                    + segFm.stringWidth(clipped) + 2 * ITEM_PAD;
             // separator
             if (!isLast) {
                 g2.setColor(theme().getTextPlaceholder());

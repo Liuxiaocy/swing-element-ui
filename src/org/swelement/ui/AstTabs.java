@@ -626,12 +626,17 @@ public class AstTabs extends AstAbstractComponent {
                 if (i == selected) {
                     indXFrom = indXFrom + (indXTo - indXFrom) * anim.getProgress("indX");
                     indWFrom = indWFrom + (indWTo - indWFrom) * anim.getProgress("indW");
-                    // 评审批 D：指示条宽 = 文字宽 + IND_EXTRA(8)。间距 S3/R6：标签内距 12→16 后
-                    // 条在标签内居中：起点 = x + (2*TAB_PAD_X + textW − (textW+IND_EXTRA))/2
-                    // = x + (2*TAB_PAD_X − IND_EXTRA)/2（文字宽抵消，常量偏移；原 24 系时为 x+8）。
-                    // B1：可关闭标签的标签宽含 × 命中区，指示条仍以标题文字为中心。
-                    indXTo = x + (2 * TAB_PAD_X - IND_EXTRA) / 2;
-                    indWTo = fm.stringWidth(titles.get(i)) + IND_EXTRA;
+                    // 评审批 D：指示条宽 = 内容宽 + IND_EXTRA(8)，在标签内居中。
+                    // 功能④修正（2026-11-07）：内容宽 = 文字宽 +（图标 ? 图标宽+间距 : 0）
+                    // ——有图标时指示条以「图标+文字」整体为中心（原式假设内容恒为纯文字，
+                    // 图标把文字右移后指示条偏左、盖不满标题）。无图标时 contentW = textW，
+                    // 起点化简回 x + (2*TAB_PAD_X − IND_EXTRA)/2（与原式逐位一致，零回归）。
+                    // B1：可关闭标签的标签宽含 × 命中区，指示条仍以标题内容为中心。
+                    AstIcon.Type sic = iconFlags.get(i);
+                    int contentW = fm.stringWidth(titles.get(i))
+                            + (sic != null ? tabIconSize() + theme().getSpaceSm() : 0);
+                    indXTo = x + (w - contentW - IND_EXTRA) / 2;
+                    indWTo = contentW + IND_EXTRA;
                     anim.go("indX", 0f, 1f);
                     anim.go("indW", 0f, 1f);
                     return;
